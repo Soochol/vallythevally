@@ -4,7 +4,6 @@ import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverview
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { MARKET_REFRESH_MS, useMarketIndex } from "../../api/marketOverview";
-import { isMarketOpen } from "../../chart/time";
 import { kstIsoDate } from "../../lib/kst";
 import { isWeekendKst, marketSession, SESSION_LABEL } from "../../lib/marketSession";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
@@ -14,7 +13,7 @@ import { Select } from "../menu/Select";
 import { EmptyState } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
 import { linkUserText } from "../status/linkText";
-import { useMarketClosedToday } from "../status/marketClosed";
+import { useMarketClosedOverride, useMarketClosedToday } from "../status/marketClosed";
 import { useOverviewOn } from "../status/marketFeed";
 import { useServerTime } from "../status/useServerTime";
 import { openSystemSettings } from "../system-settings/open";
@@ -87,22 +86,59 @@ export function formatClosedFreshness(receivedAt: number | null, isHolidayOrWeek
   return `${prefix} · ${basis}`;
 }
 
+export type MarketFreshnessView =
+  | { kind: "empty"; failed: boolean }
+  | { kind: "closed"; text: string }
+  | { kind: "live"; phase: MarketOverviewPhase; sessionLabel: string; receivedAt: number | null };
+
+export function weekendOpenDayOf(resolved: ResolvedFreshness): string | null {
+  if (resolved.phase === null || resolved.phase === "closed" || resolved.receivedAt === null) return null;
+  return isWeekendKst(resolved.receivedAt) ? kstIsoDate(resolved.receivedAt) : null;
+}
+
+export function resolveMarketFreshnessView(
+  resolved: ResolvedFreshness,
+  nowSec: number,
+  closedToday: boolean,
+  liveOverride: boolean | undefined,
+): MarketFreshnessView {
+  if (resolved.phase === null) return { kind: "empty", failed: resolved.failed };
+  const weekendOpenDay = weekendOpenDayOf(resolved);
+  const effectiveOverride =
+    liveOverride !== undefined
+      ? liveOverride
+      : closedToday
+        ? true
+        : weekendOpenDay !== null && weekendOpenDay === kstIsoDate(nowSec)
+          ? false
+          : undefined;
+  const clientSession = marketSession(nowSec, closedToday, effectiveOverride);
+  if (clientSession === "closed") {
+    const holidayOrWeekend = effectiveOverride === false ? false : closedToday || isWeekendKst(nowSec);
+    return { kind: "closed", text: formatClosedFreshness(resolved.receivedAt, holidayOrWeekend) };
+  }
+  const phase: MarketOverviewPhase =
+    resolved.phase !== "closed"
+      ? resolved.phase
+      : clientSession === "nxtAfter"
+        ? "afterMarket"
+        : clientSession === "preMarket" || clientSession === "openingAuction"
+          ? "preMarket"
+          : "regular";
+  return { kind: "live", phase, sessionLabel: SESSION_LABEL[clientSession], receivedAt: resolved.receivedAt };
+}
+
 function MarketFreshness({ resolved }: { resolved: ResolvedFreshness }) {
   const nowSec = useServerTime("minute");
-  const closedToday = useMarketClosedToday();
-  if (resolved.phase === null) return <span>{resolved.failed ? "받지 못함" : "자료를 기다립니다"}</span>;
-  const { phase, receivedAt } = resolved;
-  const serverClosed = phase === "closed";
-  const clientSession = marketSession(nowSec, closedToday);
-  const effectiveClosed = serverClosed || clientSession === "closed";
-  if (effectiveClosed) {
-    const holidayOrWeekend = closedToday || isWeekendKst(nowSec) || (serverClosed && isMarketOpen(nowSec));
-    return <span data-phase="closed">{formatClosedFreshness(receivedAt, holidayOrWeekend)}</span>;
-  }
+  const liveOverride = useMarketClosedOverride();
+  const closedToday = useMarketClosedToday(nowSec);
+  const view = resolveMarketFreshnessView(resolved, nowSec, closedToday, liveOverride);
+  if (view.kind === "empty") return <span>{view.failed ? "받지 못함" : "자료를 기다립니다"}</span>;
+  if (view.kind === "closed") return <span data-phase="closed">{view.text}</span>;
   return (
     <>
-      <span data-phase={phase}>{SESSION_LABEL[clientSession]}</span>
-      <DataAgeNote recordedAt={receivedAt} cadence="marketOverview" live />
+      <span data-phase={view.phase}>{view.sessionLabel}</span>
+      <DataAgeNote recordedAt={view.receivedAt} cadence="marketOverview" live />
       <span>{MARKET_REFRESH_MS / 60_000}분마다 갱신</span>
     </>
   );
@@ -174,7 +210,7 @@ export function MarketPage() {
     <PageFrame
       title="시장 종합"
       freshness={connected ? <MarketFreshness resolved={resolved} /> : null}
-      fresh={connected ? { receivedAt: resolved.receivedAt, live: resolved.phase === "closed" ? false : undefined, failed: resolved.failed } : undefined}
+      fresh={connected ? { receivedAt: resolved.receivedAt, weekendOpenDay: weekendOpenDayOf(resolved), failed: resolved.failed } : undefined}
     >
       {!connected ? (
         <div className="mk-before-connect">

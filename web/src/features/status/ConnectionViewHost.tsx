@@ -5,6 +5,7 @@ import { useBrowserOffline, useConnectionMoments, useSecondsSince } from "../ses
 import { type ConnectionView, connectionView } from "./connectionView";
 import { sameConnectionView, useConnectionViewStore } from "./connectionViewStore";
 import { countsDownSeconds } from "./linkAction";
+import { useMarketClosedToday } from "./marketClosed";
 import { useServerTime } from "./useServerTime";
 
 function useComputedConnectionView(): ConnectionView {
@@ -13,7 +14,8 @@ function useComputedConnectionView(): ConnectionView {
   const offline = useBrowserOffline();
   const serverDownSeconds = useSecondsSince(connection.socket !== "open");
   const now = useServerTime(countsDownSeconds(link) ? "second" : "minute");
-  const base = connectionView(connection, now, link, useSourceBroker(), { offline, serverDownSeconds });
+  const marketClosedToday = useMarketClosedToday(now);
+  const base = connectionView(connection, now, link, useSourceBroker(), { offline, serverDownSeconds, marketClosedToday });
   return useConnectionMoments(base);
 }
 

@@ -1,16 +1,14 @@
 import { useRefetchNamesOnConnect } from "./api/refetchNamesOnConnect";
-import { ConfirmHost } from "./features/overlay/Confirm";
-import { TooltipHost } from "./features/overlay/Tooltip";
 import { useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { PageRail } from "./features/page-rail/PageRail";
+import { RouteShell } from "./features/shell/RouteShell";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageStage } from "./features/page-rail/PageStage";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
 import { useHiddenWorkspaceKeys } from "./features/page-rail/useHiddenWorkspaceKeys";
 import { isContentPage, pageOfPath, type PageId } from "./features/page-rail/pages";
 import { loadKiwoomLink } from "./api/system";
-import { SystemSettingsDialog } from "./features/system-settings/SystemSettingsDialog";
 import { useSymbolInfo } from "./api/queries";
 import type { CellStatus } from "./chart/ChartController";
 import { ChartCell } from "./features/grid/ChartCell";
@@ -24,19 +22,13 @@ import { watchChartSettings } from "./features/indicator-command/settingsHistory
 import { ScreenDialog } from "./features/screen-dialog/ScreenDialog";
 import { PhoneScreener } from "./features/screener/ScreenerPanel";
 import { Landing } from "./features/landing/Landing";
-import { PublicSetupWizard } from "./public-mode/PublicSetupWizard";
-import { usePublicMode } from "./public-mode/serverMode";
-import { SetupWizard } from "./features/setup-wizard/SetupWizard";
-import { needsChoice, useWizardOpening, useWizardStore, wizardVisible } from "./features/setup-wizard/wizardOpen";
+import { needsChoice } from "./features/setup-wizard/wizardOpen";
 import { SetupChangedNotice } from "./features/status/SetupChangedNotice";
-import { ReplaceLocalScreen } from "./features/account/ReplaceLocalScreen";
 import { useAccountStore } from "./stores/account";
-import { HotkeySheet } from "./features/hotkey-sheet/HotkeySheet";
 import { SearchDialog } from "./features/search/SearchDialog";
 import { ConnectionViewHost } from "./features/status/ConnectionViewHost";
 import { ShellBanner } from "./features/status/ShellBanner";
 import { StatusBar } from "./features/status/StatusBar";
-import { Toast } from "./features/toast/Toast";
 import { CoachTourHost } from "./features/coach/CoachTour";
 import { TickReplayHost } from "./features/tick-replay/TickReplayHost";
 import { Topbar } from "./features/topbar/Topbar";
@@ -72,29 +64,18 @@ const isAnySoundEnabled = (): boolean => {
 };
 
 export function ChartRoute() {
-  const publicMode = usePublicMode();
   const rawPage = pageOfPath(useLocation().pathname) ?? "workspace";
   const page: PageId = rawPage;
   const restoring = usePersistStore((s) => s.phase.kind === "restoring");
   const account = useAccountStore((s) => s.status);
-  const wizardOpen = useWizardStore((s) => s.open);
-  useWizardOpening(account);
   useRefetchNamesOnConnect();
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
-  if (account?.state === "signed_out") return <Landing />;
-  if (account?.state === "owner_mismatch") return <ReplaceLocalScreen status={account} />;
   return (
-    <>
+    <RouteShell overlaysEnabled={!restoring}>
       {restoring || needsChoice(account) ? <ShellSkeleton restoring={restoring} /> : <ChartScreen page={page} />}
       {page === "home" && <div className="fixed inset-0 z-50 bg-bg"><Landing /></div>}
-      {wizardVisible(account, wizardOpen) && (publicMode ? <PublicSetupWizard /> : <SetupWizard />)}
-      <HotkeySheet />
-      <SystemSettingsDialog />
-      <Toast />
-      <ConfirmHost />
-      <TooltipHost />
-    </>
+    </RouteShell>
   );
 }
 

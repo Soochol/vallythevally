@@ -92,6 +92,7 @@ pub struct Reads {
     market: Option<Arc<MarketReads>>,
     quotes: Arc<MarketReads>,
     collected: Arc<CollectedReads>,
+    collector_paths: CollectorPaths,
     shared_dir: PathBuf,
     quote_minutes: server::quote_minutes::QuoteCache,
     clock: Clock,
@@ -134,8 +135,8 @@ impl OverviewHost for Reads {
         Broker::Kiwoom
     }
 
-    fn overview_is_trading_day(&self, day: domain::KstDate) -> bool {
-        self.is_trading_day(day)
+    fn overview_calendar_paths(&self) -> CollectorPaths {
+        self.collector_paths.clone()
     }
 }
 
@@ -192,10 +193,10 @@ impl Reads {
         let query = config.query.clone().map(|settings| Arc::new(QueryForward::new(settings, clock.clone()).answering_saved_bars(server::saved_bars::SavedBars::new(screener.clone(), shared.clone(), clock.clone()))));
         let quotes = market.clone().unwrap_or_else(|| Arc::new(MarketReads::new(OperatorMarket::SnapshotOnly, shared.clone(), symbols.clone(), clock.clone(), config.latest_reuse)));
         let paths = CollectorPaths::new(config.hoga_dir.clone(), Some(config.shared_dir.clone())).with_archive(config.archive_dir.clone());
-        let collected = Arc::new(CollectedReads::new(paths, market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
+        let collected = Arc::new(CollectedReads::new(paths.clone(), market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
         let overview = MarketOverview::default();
         overview.set_financial_db_path(config.financial_db.clone());
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, collector_paths: paths, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> Vec<tokio::task::JoinHandle<()>> {
@@ -242,7 +243,19 @@ impl Reads {
     }
 
     pub fn is_trading_day(&self, day: domain::KstDate) -> bool {
-        server::calendar::is_trading_day(&CollectorPaths::new(None, Some(self.shared_dir.clone())), day)
+        server::calendar::is_trading_day(&self.collector_paths, day)
+    }
+
+    pub async fn is_trading_day_async(&self, day: domain::KstDate) -> bool {
+        server::calendar::is_trading_day_async(self.collector_paths.clone(), day).await
+    }
+
+    async fn trading_days_for(&self, now: domain::KstTime) -> (bool, bool) {
+        let today = now.kst_date();
+        let obs = server::market_overview::observation_day(now);
+        let today_open = self.is_trading_day_async(today).await;
+        let obs_open = if obs == today { today_open } else { self.is_trading_day_async(obs).await };
+        (today_open, obs_open)
     }
 
     pub fn clock_now(&self) -> domain::KstTime {
@@ -286,27 +299,28 @@ impl Reads {
             .route("/api/rankings", post(rankings).layer(DefaultBodyLimit::disable()))
             .route("/api/market-overview/index", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();
-                reads::overview_index(&r.shared, &q, now, r.is_trading_day(now.kst_date()))
+                reads::overview_index(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)
             }))
             .route("/api/market-overview/sectors", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();
-                reads::overview_sectors(&r.shared, &q, now, r.is_trading_day(now.kst_date()))
+                reads::overview_sectors(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)
             }))
             .route("/api/market-overview/flow", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();
-                reads::overview_flow(&r.shared, &q, now, r.is_trading_day(now.kst_date()))
+                reads::overview_flow(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)
             }))
             .route("/api/market-overview/turnover", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();
-                reads::overview_turnover(&r.shared, &q, now, r.is_trading_day(now.kst_date()))
+                reads::overview_turnover(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)
             }))
             .route("/api/market-overview/streaks", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();
-                reads::overview_streaks(&r.shared, &q, now, r.is_trading_day(now.kst_date()))
+                reads::overview_streaks(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)
             }))
             .route("/api/market-overview/themes", get(|State(r): State<Arc<Reads>>| async move {
                 let now = r.clock.now();
-                reads::overview_themes(&r.shared, now, r.is_trading_day(now.kst_date()))
+                let (today_open, obs_open) = r.trading_days_for(now).await;
+                reads::overview_themes(&r.shared, now, today_open, obs_open)
             }))
             .route("/api/market-overview/vi", get(vi))
             .route("/api/symbols/{code}/quote-totals", get(|State(r): State<Arc<Reads>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>| async move { server::quote_minutes::totals_from(&r.quote_sources(), &r.quote_minutes, &code, &q).await.map(Json) }))
@@ -441,7 +455,8 @@ async fn rankings(State(r): State<Arc<Reads>>, body: Body) -> Response {
 async fn vi(State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>) -> Response {
     let directory = r.symbols.updates().borrow().clone();
     let now = r.clock.now();
-    match reads::overview_vi(&r.shared, directory.as_deref(), &q, now, r.is_trading_day(now.kst_date())) {
+    let (today_open, obs_open) = r.trading_days_for(now).await;
+    match reads::overview_vi(&r.shared, directory.as_deref(), &q, now, today_open, obs_open) {
         Ok(card) => card.into_response(),
         Err(failure) => failure.into_response(),
     }

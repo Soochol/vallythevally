@@ -25,15 +25,15 @@ pub struct ServerMode {
     pub market_closed_today: Option<bool>,
 }
 
-fn closed_today(st: &AppState) -> Option<bool> {
+async fn closed_today(st: &AppState) -> Option<bool> {
     let day = st.clock.now().kst_date();
-    (!crate::calendar::is_trading_day(&st.collector_paths.snapshot(), day)).then_some(true)
+    (!crate::calendar::is_trading_day_async(st.collector_paths.snapshot(), day).await).then_some(true)
 }
 
 pub async fn local(State(st): State<Arc<AppState>>) -> Json<ServerMode> {
-    Json(ServerMode { mode: ServerModeKind::Local, market_closed_today: closed_today(&st) })
+    Json(ServerMode { mode: ServerModeKind::Local, market_closed_today: closed_today(&st).await })
 }
 
 pub(super) async fn public(State(st): State<Arc<AppState>>) -> Json<ServerMode> {
-    Json(ServerMode { mode: ServerModeKind::Public, market_closed_today: closed_today(&st) })
+    Json(ServerMode { mode: ServerModeKind::Public, market_closed_today: closed_today(&st).await })
 }

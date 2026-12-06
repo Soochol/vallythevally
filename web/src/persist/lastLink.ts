@@ -6,6 +6,7 @@ export const LAST_LINK_STORAGE_KEY = "vally.lastUsedLink";
 interface LastLinkStorage {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 const isLinkColor = (value: unknown): value is LinkColor =>
@@ -31,6 +32,14 @@ export function readLastLink(storage: () => LastLinkStorage | null = browserStor
 export function writeLastLink(link: LinkColor, storage: () => LastLinkStorage | null = browserStorage): void {
   try {
     storage()?.setItem(LAST_LINK_STORAGE_KEY, link);
+  } catch {
+    return;
+  }
+}
+
+export function clearLastLink(storage: () => LastLinkStorage | null = browserStorage): void {
+  try {
+    storage()?.removeItem?.(LAST_LINK_STORAGE_KEY);
   } catch {
     return;
   }

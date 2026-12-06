@@ -50,7 +50,7 @@ const router = createBrowserRouter([
     element: <ShellErrorBoundary><ChartRoute /></ShellErrorBoundary>,
     children: [...registeredPages.map(({ path }) => ({ path })), { path: JOURNAL_ANALYTICS_PATH }],
   },
-  { path: "/collector", element: <CollectorPage /> },
+  { path: "/collector", element: <ShellErrorBoundary><CollectorPage /></ShellErrorBoundary> },
   { path: "*", element: <Navigate to="/" replace /> },
 ]);
 

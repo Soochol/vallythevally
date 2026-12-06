@@ -4,7 +4,7 @@ import { formatKstClockSeconds } from "../../chart/time";
 import { marketSession, sessionLabelOf } from "../../lib/marketSession";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { SessionMoments } from "../session-moments/SessionMoments";
-import { useMarketClosedToday } from "../status/marketClosed";
+import { useMarketClosedOverride, useMarketClosedToday } from "../status/marketClosed";
 
 function nextSecondDelayMs(nowMs: number): number {
   const remainder = ((Math.floor(nowMs) % 1000) + 1000) % 1000;
@@ -26,10 +26,11 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
     return () => clearTimeout(timer);
   }, [origin]);
 
-  const closedToday = useMarketClosedToday();
+  const liveOverride = useMarketClosedOverride();
+  const closedToday = useMarketClosedToday(nowSec);
   const clockText = formatKstClockSeconds(nowSec);
-  const session = marketSession(nowSec, closedToday);
-  const sessionLabel = sessionLabelOf(session, nowSec, closedToday);
+  const session = marketSession(nowSec, closedToday, liveOverride);
+  const sessionLabel = sessionLabelOf(session, nowSec, closedToday, liveOverride);
 
   return (
     <time

@@ -65,12 +65,8 @@ pub fn observation_day(now: KstTime) -> KstDate {
     now.plus_secs(-OBSERVATION_DAY_STARTS_SECS).kst_date()
 }
 
-pub(crate) fn is_weekend_observation(now: KstTime) -> bool {
-    matches!(observation_day(now).weekday(), Weekday::Sat | Weekday::Sun)
-}
-
-pub(crate) fn board_matches_day(observation_date: &str, expected_day: &str, weekend: bool) -> bool {
-    weekend || observation_date == expected_day
+pub(crate) fn board_matches_day(observation_date: &str, expected_day: &str, allow_previous_day: bool) -> bool {
+    allow_previous_day || observation_date == expected_day
 }
 
 pub fn minute_floor(now: KstTime) -> KstTime {

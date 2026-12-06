@@ -17,14 +17,18 @@ interface PageFrameProps {
   children: ReactNode;
 }
 
+const WIDE_TOPBAR_QUERY = "(width >= 80rem) and (not ((height < 30rem) and (pointer: coarse)))";
+
 export function PageFrame({ title, freshness, fresh, actions, fullWidth = false, children }: PageFrameProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  const inlineFreshness = useMediaQuery(WIDE_TOPBAR_QUERY);
   const slot = usePageSlot();
-  const status = <Freshness clock={fresh}>{freshness}</Freshness>;
+  const hasStatus = fresh !== undefined || Boolean(freshness);
+  const status = hasStatus ? <Freshness clock={fresh}>{freshness}</Freshness> : null;
   const topbarContent = (
     <>
       <h1 className="page-frame-title">{title}</h1>
-      {status}
+      {inlineFreshness && status}
       <div className="page-frame-spacer" />
       {actions}
     </>
@@ -32,7 +36,10 @@ export function PageFrame({ title, freshness, fresh, actions, fullWidth = false,
   return (
     <div className="page-frame" data-full-width={fullWidth ? "" : undefined}>
       {desktop ? (
-        slot && createPortal(topbarContent, slot)
+        <>
+          {slot && createPortal(topbarContent, slot)}
+          {!inlineFreshness && status && <div className="page-frame-status-strip">{status}</div>}
+        </>
       ) : (
         <>
           <header className="page-frame-bar">

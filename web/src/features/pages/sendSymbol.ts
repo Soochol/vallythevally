@@ -1,22 +1,13 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router";
 import type { LinkColor } from "../../api/generated/LinkColor";
-import { readLastLink, writeLastLink } from "../../persist/lastLink";
 import { chartWindow, type SymbolTarget, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { pathOfPage } from "../page-rail/pages";
 
-useLayoutStore.subscribe((state, prev) => {
-  if (state.lastUsedLink !== null && state.lastUsedLink !== prev.lastUsedLink) {
-    writeLastLink(state.lastUsedLink);
-  }
-});
-
 export function resolvePageTargetLink(): LinkColor | null {
   const { layout, lastUsedLink } = useLayoutStore.getState();
   if (lastUsedLink !== null) return lastUsedLink;
-  const stored = readLastLink();
-  if (stored !== null) return stored;
   const { activeCell } = useSelectionStore.getState();
   return chartWindow(layout, activeCell)?.link ?? null;
 }

@@ -7,11 +7,17 @@ import { resolvePageTargetLink, sendSymbolToLinkedChart } from "./sendSymbol";
 
 const SK = { code: "000660", name: "SK하이닉스" };
 
-function chartsLinked(...links: (null | "a" | "b" | "c")[]) {
+function buildLayout(id: string, ...links: (null | "a" | "b" | "c")[]) {
   const layout = structuredClone(DEFAULT_LAYOUT);
+  layout.id = id;
   const [first] = chartWindows(layout);
   layout.windows = links.map((link, i) => ({ ...first!, id: windowId(`c${i}`), link, symbol: "005930" }));
-  useLayoutStore.setState({ layout, lastUsedLink: null, revision: 0 });
+  return layout;
+}
+
+function chartsLinked(...links: (null | "a" | "b" | "c")[]) {
+  const layout = buildLayout(DEFAULT_LAYOUT.id, ...links);
+  useLayoutStore.setState({ layout, lastUsedLink: null, revision: 0, session: 0 });
 }
 
 const symbols = () => Object.fromEntries(chartWindows(useLayoutStore.getState().layout).map((c) => [c.id, c.symbol]));
@@ -42,10 +48,11 @@ test("현재 세션의 마지막 선택 연동 색 차트에 종목을 열고 �
   expect(visited).toEqual(["/"]);
 });
 
-test("새로고침 뒤 lastUsedLink가 비어 있으면 localStorage에 남은 직전 연동 색으로 보낸다", () => {
+test("새로고침 뒤 load()가 localStorage의 직전 연동 색을 스토어에 하이드레이션해 SearchDialog·sendSymbol이 같은 색을 쓴다", () => {
   chartsLinked("a", "b");
   writeLastLink("b");
-  expect(useLayoutStore.getState().lastUsedLink).toBeNull();
+  useLayoutStore.getState().load(buildLayout(DEFAULT_LAYOUT.id, "a", "b"));
+  expect(useLayoutStore.getState().lastUsedLink).toBe("b");
   expect(resolvePageTargetLink()).toBe("b");
   const visited: string[] = [];
   sendSymbolToLinkedChart(SK, (to) => visited.push(to));
@@ -53,7 +60,23 @@ test("새로고침 뒤 lastUsedLink가 비어 있으면 localStorage에 남은 �
   expect(visited).toEqual(["/"]);
 });
 
-test("저장된 마지막 연동 색이 없으면 활성 차트의 연동 색을 따르고, 그 색의 차트가 없거나 끔이면 활성 차트에 연다", () => {
+test("다른 레이아웃으로 전환하면 이전 레이아웃의 마지막 연동 색이 초기화되어 새 레이아웃 활성 차트를 가로채지 않는다", () => {
+  chartsLinked("a", "b");
+  useLayoutStore.getState().load(buildLayout("layout-1", "a", "b"));
+  useLayoutStore.getState().setLink(windowId("c1"), "b", windowId("c0"));
+  expect(useLayoutStore.getState().lastUsedLink).toBe("b");
+  expect(readLastLink()).toBe("b");
+
+  useLayoutStore.getState().load(buildLayout("layout-2", "a", "b"));
+  expect(useLayoutStore.getState().lastUsedLink).toBeNull();
+  expect(readLastLink()).toBeNull();
+  activate(windowId("c0"));
+  expect(resolvePageTargetLink()).toBe("a");
+  sendSymbolToLinkedChart(SK, () => {});
+  expect(symbols()).toEqual({ c0: "000660", c1: "005930" });
+});
+
+test("저장된 마지막 연동 색이 없거나 레이아웃에 없는 색이면 활성 차트의 연동 색을 따른다", () => {
   chartsLinked("a", "b");
   activate(windowId("c1"));
   expect(resolvePageTargetLink()).toBe("b");
@@ -65,6 +88,8 @@ test("저장된 마지막 연동 색이 없으면 활성 차트의 연동 색을
   chartsLinked(null, "b");
   activate(windowId("c0"));
   writeLastLink("c");
+  useLayoutStore.getState().load(buildLayout(DEFAULT_LAYOUT.id, null, "b"));
+  expect(useLayoutStore.getState().lastUsedLink).toBeNull();
   sendSymbolToLinkedChart({ code: "035420" }, (to) => visited.push(to));
   expect(symbols()).toEqual({ c0: "035420", c1: "005930" });
 

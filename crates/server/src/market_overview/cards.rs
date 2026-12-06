@@ -9,10 +9,10 @@ use domain::{KstDate, KstTime, Symbol, SymbolKind, TimeOfDay};
 use super::dto::*;
 use super::futures_days::FuturesDayRecord;
 use super::samples::{Sample, SampleValue};
-use super::session::{observation_day, phase, phase_at};
+use super::session::{observation_day, phase_at};
 use super::shared;
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
-use super::{IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, overview_source};
+use super::{IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, host_is_trading_day, overview_source};
 use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, Broker, LinkClosure, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
@@ -36,6 +36,7 @@ pub struct CardEnv<'a> {
     pub priority: Priority,
     pub book: &'a MarketOverview,
     pub futures_days: Option<&'a [FuturesDayRecord]>,
+    pub is_trading_day: bool,
 }
 
 pub type StreakFilter<'a> = Result<&'a (dyn Fn(&StreakRow) -> bool + Sync), ApiErrorBody>;
@@ -84,19 +85,13 @@ impl Answers {
         }
     }
 
-    fn context(&self, clock: &Clock, market: Market) -> MarketOverviewContext {
-        self.context_with_phase(market, phase(clock.now()))
+    fn context(&self, env: &CardEnv<'_>, market: Market) -> MarketOverviewContext {
+        self.context_with_phase(market, phase_at(env.clock.now(), env.is_trading_day))
     }
 
     fn context_with_phase(&self, market: Market, current_phase: MarketOverviewPhase) -> MarketOverviewContext {
         MarketOverviewContext { market, phase: current_phase, received_at: self.latest.map(|t| api::UnixSeconds(t.unix())), source: self.source }
     }
-}
-
-fn with_live_phase<T: shared::HasContext>(st: &AppState, mut card: T) -> Json<T> {
-    let now = st.clock.now();
-    card.set_phase(phase_at(now, st.overview_is_trading_day(now.kst_date())));
-    Json(card)
 }
 
 fn failed(clock: &Clock, error: SourceError) -> ApiErrorBody {
@@ -110,8 +105,13 @@ fn part<T>(result: Result<T, ApiErrorBody>) -> MarketOverviewPart<T> {
     }
 }
 
-fn env_of<'a>(st: &'a AppState, picked: &'a crate::market_source::route::Picked<dyn OverviewSource>, futures_days: Option<&'a [FuturesDayRecord]>) -> CardEnv<'a> {
-    CardEnv { source: picked.source.as_ref(), broker: picked.broker, clock: &st.clock, priority: Priority::Screen, book: &st.market_overview, futures_days }
+fn env_of<'a>(
+    st: &'a AppState,
+    picked: &'a crate::market_source::route::Picked<dyn OverviewSource>,
+    futures_days: Option<&'a [FuturesDayRecord]>,
+    is_trading_day: bool,
+) -> CardEnv<'a> {
+    CardEnv { source: picked.source.as_ref(), broker: picked.broker, clock: &st.clock, priority: Priority::Screen, book: &st.market_overview, futures_days, is_trading_day }
 }
 
 fn unsupported_futures_error() -> ApiErrorBody {
@@ -140,11 +140,12 @@ async fn local_futures_days(st: &AppState) -> Option<Arc<Vec<FuturesDayRecord>>>
 
 pub async fn index(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, policy, params.market, "지수 칸", |cards| cards.index.as_ref()) {
+    if let Some(shared) = shared::answer(&st, policy, params.market, "지수 칸", |cards| cards.index.as_ref(), |card| &mut card.context).await {
         return shared;
     }
     let picked = overview_source(&st);
-    Ok(with_live_phase(&st, index_card(&env_of(&st, &picked, None), params.market).await))
+    let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
+    Ok(Json(index_card(&env_of(&st, &picked, None, is_trading_day), params.market).await))
 }
 
 pub async fn index_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewIndexCard {
@@ -170,7 +171,7 @@ pub async fn index_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewInde
     let index = part(index_result.map(index_dto));
     let investors = Some(part(investors_result));
     let latest = index_answers.latest.max(investor_answers.latest);
-    MarketOverviewIndexCard { context: Answers { latest, source: env.broker }.context(env.clock, market), index, investors }
+    MarketOverviewIndexCard { context: Answers { latest, source: env.broker }.context(env, market), index, investors }
 }
 
 async fn index_investors(
@@ -211,11 +212,12 @@ fn index_dto(snapshot: MarketIndexSnapshot) -> MarketOverviewIndex {
 
 pub async fn sectors(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, policy, params.market, "업종 칸", |cards| cards.sectors.as_ref()) {
+    if let Some(shared) = shared::answer(&st, policy, params.market, "업종 칸", |cards| cards.sectors.as_ref(), |card| &mut card.context).await {
         return shared;
     }
     let picked = overview_source(&st);
-    Ok(with_live_phase(&st, sectors_card(&env_of(&st, &picked, None), params.market).await))
+    let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
+    Ok(Json(sectors_card(&env_of(&st, &picked, None, is_trading_day), params.market).await))
 }
 
 pub async fn sectors_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewSectorsCard {
@@ -225,7 +227,7 @@ pub async fn sectors_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewSe
     let sectors = part(levels.map(|rows| rows.into_iter().map(sector_dto).collect()));
     let flows = part(flows.map(|rows| rows.into_iter().map(sector_flow_dto).collect()));
     let latest = level_answers.latest.max(flow_answers.latest);
-    MarketOverviewSectorsCard { context: Answers { latest, source: env.broker }.context(env.clock, market), sectors, flows }
+    MarketOverviewSectorsCard { context: Answers { latest, source: env.broker }.context(env, market), sectors, flows }
 }
 
 fn sector_dto(row: IndexLevel) -> MarketOverviewSector {
@@ -245,27 +247,29 @@ async fn trading_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewP
 
 pub async fn turnover(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, policy, params.market, "거래대금 칸", |cards| cards.turnover.iter().find(|card| card.period == params.period)) {
+    if let Some(shared) = shared::answer(&st, policy, params.market, "거래대금 칸", |cards| cards.turnover.iter().find(|card| card.period == params.period), |card| &mut card.context).await {
         return shared;
     }
     let picked = overview_source(&st);
-    Ok(with_live_phase(&st, turnover_card(&env_of(&st, &picked, None), params.market, params.period).await))
+    let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
+    Ok(Json(turnover_card(&env_of(&st, &picked, None, is_trading_day), params.market, params.period).await))
 }
 
 pub async fn turnover_card(env: &CardEnv<'_>, market: Market, period: MarketOverviewPeriod) -> MarketOverviewTurnoverCard {
     let mut answers = Answers::new(env.broker);
     let days = part(trading_days(env, market, period, &mut answers).await.map(|days| days.iter().map(|d| MarketOverviewTurnoverDay { date: api::KstDate(d.date), trade_value_eok: d.trade_value_eok }).collect()));
-    MarketOverviewTurnoverCard { context: answers.context(env.clock, market), period, days }
+    MarketOverviewTurnoverCard { context: answers.context(env, market), period, days }
 }
 
 pub async fn flow(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, policy, params.market, "수급 칸", |cards| cards.flow.iter().find(|card| card.period == params.period)) {
+    if let Some(shared) = shared::answer(&st, policy, params.market, "수급 칸", |cards| cards.flow.iter().find(|card| card.period == params.period), |card| &mut card.context).await {
         return shared;
     }
     let picked = overview_source(&st);
     let loaded_futures = local_futures_days(&st).await;
-    Ok(with_live_phase(&st, flow_card(&env_of(&st, &picked, loaded_futures.as_deref().map(Vec::as_slice)), params.market, params.period).await))
+    let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
+    Ok(Json(flow_card(&env_of(&st, &picked, loaded_futures.as_deref().map(Vec::as_slice), is_trading_day), params.market, params.period).await))
 }
 
 fn build_futures_flow(records: Option<&[FuturesDayRecord]>, trading_dates: Option<&[KstDate]>, period: MarketOverviewPeriod) -> MarketOverviewPart<MarketOverviewFuturesFlow> {
@@ -310,7 +314,7 @@ pub async fn flow_card(env: &CardEnv<'_>, market: Market, period: MarketOverview
     };
     let futures = Some(build_futures_flow(env.futures_days, trading_dates.as_deref(), period));
     let latest = investor_answers.latest.max(program_answers.latest);
-    MarketOverviewFlowCard { context: Answers { latest, source: env.broker }.context(env.clock, market), period, investors: part(investors), program: part(program), futures }
+    MarketOverviewFlowCard { context: Answers { latest, source: env.broker }.context(env, market), period, investors: part(investors), program: part(program), futures }
 }
 
 async fn investor_days(env: &CardEnv<'_>, market: Market, period: MarketOverviewPeriod, answers: &mut Answers) -> Result<Vec<MarketOverviewInvestorDay>, ApiErrorBody> {
@@ -389,7 +393,7 @@ fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint>
 
 pub(crate) async fn capture_intraday_flow_snapshots(st: &AppState, now: KstTime, force: bool) {
     let today = observation_day(now);
-    let market_phase = phase_at(now, st.overview_is_trading_day(now.kst_date()));
+    let market_phase = phase_at(now, host_is_trading_day(st, now.kst_date()).await);
     for market in [Market::Kospi, Market::Kosdaq] {
         let (samples, _) = shared::samples_with_broker(st, SourcePolicy::Operator, now, market);
         if samples.is_empty() {
@@ -417,7 +421,7 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, policy: Sour
     let clock = host.overview_clock();
     let now = clock.now();
     let today = observation_day(now);
-    let market_phase = phase_at(now, host.overview_is_trading_day(now.kst_date()));
+    let market_phase = phase_at(now, host_is_trading_day(host, now.kst_date()).await);
     let (samples, source) = shared::samples_with_broker(host, policy, now, params.market);
     let points = build_intraday_points(&samples);
     let scope_key = SnapshotScope::from_market(params.market);
@@ -449,7 +453,7 @@ const MILLION_WON_PER_EOK: f64 = 100.0;
 
 pub async fn streaks(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(query): Query<HashMap<String, String>>) -> Result<Json<MarketOverviewStreaksCard>, ApiFailure> {
     let params = Params::parse(&query)?;
-    if let Some(shared) = shared::answer(&st, policy, params.market, "연속 매매 칸", |cards| cards.streaks.as_ref()) {
+    if let Some(shared) = shared::answer(&st, policy, params.market, "연속 매매 칸", |cards| cards.streaks.as_ref(), |card| &mut card.context).await {
         return shared;
     }
     let picked = overview_source(&st);
@@ -459,7 +463,8 @@ pub async fn streaks(State(st): State<Arc<AppState>>, policy: SourcePolicy, Quer
         Ok(_) => Ok(&shown),
         Err(error) => Err(error.clone()),
     };
-    Ok(with_live_phase(&st, streaks_card(&env_of(&st, &picked, None), params.market, filter).await))
+    let is_trading_day = host_is_trading_day(st.as_ref(), st.clock.now().kst_date()).await;
+    Ok(Json(streaks_card(&env_of(&st, &picked, None, is_trading_day), params.market, filter).await))
 }
 
 pub async fn streaks_card(env: &CardEnv<'_>, market: Market, shown: StreakFilter<'_>) -> MarketOverviewStreaksCard {
@@ -470,7 +475,7 @@ pub async fn streaks_card(env: &CardEnv<'_>, market: Market, shown: StreakFilter
         (Ok(shown), result) => part(result.map(|rows| streak_board(&rows, direction, *shown))),
     };
     let latest = buy_answers.latest.max(sell_answers.latest);
-    MarketOverviewStreaksCard { context: Answers { latest, source: env.broker }.context(env.clock, market), buying: board(buying, 1), selling: board(selling, -1) }
+    MarketOverviewStreaksCard { context: Answers { latest, source: env.broker }.context(env, market), buying: board(buying, 1), selling: board(selling, -1) }
 }
 
 fn streak_board(rows: &[StreakRow], direction: i64, shown: &(dyn Fn(&StreakRow) -> bool + Sync)) -> MarketOverviewStreakBoard {

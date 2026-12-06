@@ -18,8 +18,11 @@ test.each<[string, Connection, number, Omit<ReturnType<typeof connectionView>, "
   ["live, 08:00 정각은 장중", open({}), kst("2026-11-09T08:00:00"), { tone: "mint", text: "실시간 연결됨" }],
   ["live, 20:00은 장 마감", open({}), kst("2026-11-09T20:00:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
   ["live, 07:59는 장 마감", open({}), kst("2026-11-09T07:59:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
-  ["live, 토요일", open({}), kst("2026-11-07T10:00:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
-  ["live, 일요일", open({}), kst("2026-11-08T10:00:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
+  ["live, 토요일", open({}), kst("2026-11-07T10:00:00"), { tone: "mint", text: "휴장: 체결 없음" }],
+  ["live, 일요일", open({}), kst("2026-11-08T10:00:00"), { tone: "mint", text: "휴장: 체결 없음" }],
+  ["live, 평일 공휴일(WS)", open({ marketClosedToday: true }), MON_1000, { tone: "mint", text: "휴장: 체결 없음" }],
+  ["live, 주말 open override(WS)", open({ marketClosedToday: false }), kst("2026-11-07T10:00:00"), { tone: "mint", text: "실시간 연결됨" }],
+  ["live, 주말 open override 장 마감 뒤", open({ marketClosedToday: false }), kst("2026-11-07T20:05:00"), { tone: "mint", text: "장 마감: 체결 없음" }],
   [
     "reconnecting은 since를 보인다",
     open({ realtime: "reconnecting" }),

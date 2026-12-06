@@ -136,6 +136,42 @@ async fn server_mode_is_public_beside_signed_in_shared_reads_while_screener_stat
     assert_eq!(alice.get(&format!("{}/api/screener/status", harness.base)).await.status(), 200);
 }
 
+#[tokio::test]
+async fn server_mode_reports_closed_on_weekend_without_reads_and_respects_hoga_dir_calendar() {
+    let harness = Harness::start().await;
+    let mut browser = harness.browser();
+    assert_eq!(
+        browser.get(&format!("{}/api/server-mode", harness.base)).await.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "mode": "public" }),
+    );
+    harness.clock.advance_ms(86_400 * 1000);
+    assert_eq!(
+        browser.get(&format!("{}/api/server-mode", harness.base)).await.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "mode": "public", "marketClosedToday": true }),
+    );
+    harness.clock.advance_ms(86_400 * 1000);
+    assert_eq!(
+        browser.get(&format!("{}/api/server-mode", harness.base)).await.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "mode": "public", "marketClosedToday": true }),
+    );
+
+    let dir = tempfile::Builder::new().prefix("api-hoga-calendar").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let shared_dir = dir.path().join("shared");
+    let hoga_dir = dir.path().join("hoga");
+    let cal_dir = hoga_dir.join("calendar");
+    std::fs::create_dir_all(&shared_dir).unwrap();
+    std::fs::create_dir_all(&cal_dir).unwrap();
+    std::fs::write(cal_dir.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261109}]}"#).unwrap();
+    let config = ReadsConfig { shared_dir, poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: Some(hoga_dir), archive_dir: None, query: None, latest_reuse: Duration::ZERO };
+    let reads = Reads::new(&config, server::clock::Clock::frozen(KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap()))).unwrap();
+    let holiday_harness = Harness::start_with(Options { reads: Some(reads), ..Options::default() }).await;
+    let mut stranger = holiday_harness.browser();
+    assert_eq!(
+        stranger.get(&format!("{}/api/server-mode", holiday_harness.base)).await.json::<serde_json::Value>().await.unwrap(),
+        serde_json::json!({ "mode": "public", "marketClosedToday": true }),
+    );
+}
+
 fn reads_with_screener_copy(dir: &std::path::Path) -> std::sync::Arc<Reads> {
     let operator = server::shared_reads::ScreenerStore::open(&dir.join("operator.duckdb")).unwrap();
     let screener_copy = dir.join("screener-copy.duckdb");

@@ -22,6 +22,7 @@ import type { WatchView } from "../api/generated/WatchView";
 import type { IndicatorSpec, Placement as IndicatorPlacement } from "../chart/indicators/kinds";
 import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import { clearLastLink, readLastLink, writeLastLink } from "../persist/lastLink";
 import * as edit from "../chart/settings";
 import {
   applyPeriodSettings,
@@ -548,7 +549,17 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     load: (rawLayout) => set((s) => {
       const layout = hydrateBrokerBoardScopes(rawLayout);
       const lockedWindows = layout.windows.filter((w) => w.link !== null && isPinnableWindow(w) && w.symbol !== undefined).map((w) => w.id);
-      return { layout, dockOrigins: readDockOrigins(layout), lastUsedLink: null, groupSymbols: seedGroupSymbols(layout), lockedWindows, steps: [], redos: [], session: s.session + 1 };
+      const switching = s.session > 0 && layout.id !== s.layout.id;
+      let lastUsedLink: LinkColor | null = null;
+      if (switching) {
+        clearLastLink();
+      } else {
+        const stored = readLastLink();
+        if (stored !== null && layout.windows.some((w) => w.link === stored)) {
+          lastUsedLink = stored;
+        }
+      }
+      return { layout, dockOrigins: readDockOrigins(layout), lastUsedLink, groupSymbols: seedGroupSymbols(layout), lockedWindows, steps: [], redos: [], session: s.session + 1 };
     }),
     rename: (name) => set((s) => s.layout.name === name ? s : { layout: { ...s.layout, name }, revision: s.revision + 1 }),
     arrange,
@@ -615,7 +626,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       } else {
         arrangeDock(next, targetGroup ? putTab(dock!, id, targetGroup) : selectTab(fitDock(placement.dock, windowRefs(next)), id));
       }
-      if (link !== null) set({ lastUsedLink: link });
+      if (link !== null) {
+        writeLastLink(link);
+        set({ lastUsedLink: link });
+      }
       reclaimWindowId(get().layout.id, id);
       return id;
     },
@@ -666,7 +680,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         const refs = windowRefs(windows);
         arrangeDock(windows, targetGroup ? putTab(dock!, id, targetGroup) : selectTab(fitDock(room ? placeBeside(dock!, id, source.id, { ...room, windows: refs }) : dock!, refs), id));
       }
-      if (link !== null) set((s) => ({ lastUsedLink: link, ...(targetGroupSymbol === null || s.groupSymbols[link] === undefined ? { groupSymbols: { ...s.groupSymbols, [link]: added.symbol } } : {}) }));
+      if (link !== null) {
+        writeLastLink(link);
+        set((s) => ({ lastUsedLink: link, ...(targetGroupSymbol === null || s.groupSymbols[link] === undefined ? { groupSymbols: { ...s.groupSymbols, [link]: added.symbol } } : {}) }));
+      }
       return id;
     },
     closeWindow: (id, replacement) => {
@@ -740,6 +757,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!hasAnyInLink) return get().setSymbol(activeCell, target);
       const prevSymbol = groupSymbols[link];
       if (prevSymbol !== target.code || get().lastUsedLink !== link) {
+        writeLastLink(link);
         set((s) => ({ groupSymbols: { ...s.groupSymbols, [link]: target.code }, lastUsedLink: link }));
       }
       const charts = chartWindows(layout).filter((w) => w.link === link && !isWindowLocked(w, lockedWindows));
@@ -805,6 +823,7 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         const target = s.layout.windows.find((w) => w.id === id);
         if (!target || WINDOW_KINDS[target.kind].link === "none") return s;
         const nextLastUsedLink = link !== null ? link : s.lastUsedLink;
+        if (link !== null) writeLastLink(link);
         if (target.link === link) {
           return nextLastUsedLink === s.lastUsedLink ? s : { lastUsedLink: nextLastUsedLink };
         }
@@ -1072,5 +1091,8 @@ useLayoutStore.subscribe((state, previous) => {
 onWindowTouch((id) => {
   const state = useLayoutStore.getState();
   const link = state.layout.windows.find((w) => w.id === id)?.link ?? null;
-  if (link !== null && state.lastUsedLink !== link) useLayoutStore.setState({ lastUsedLink: link });
+  if (link !== null && state.lastUsedLink !== link) {
+    writeLastLink(link);
+    useLayoutStore.setState({ lastUsedLink: link });
+  }
 });

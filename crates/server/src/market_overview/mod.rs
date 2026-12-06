@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::routing::get;
-use domain::{KstDate, KstTime, StockCode, Weekday};
+use domain::{KstDate, KstTime, StockCode};
 
 use crate::api::{Broker, Market};
 use crate::clock::Clock;
@@ -34,7 +34,7 @@ use crate::kiwoom_themes::CatalogStore;
 use crate::market_source::route::Picked;
 use crate::market_source::{FuturesFlowSource, GenerationTicket, OverviewSource, SourceGeneration};
 use crate::screener::Screener;
-use crate::shared_data::{FuturesDaysBoard, SharedData};
+use crate::shared_data::{CollectorPaths, FuturesDaysBoard, SharedData};
 use crate::symbols::SymbolDirectory;
 use snapshot_store::SnapshotStore;
 
@@ -186,13 +186,30 @@ pub trait OverviewHost: Send + Sync + 'static {
     fn overview_snapshots(&self) -> &dyn SnapshotStore;
     fn overview_broker(&self) -> Broker;
 
-    fn overview_is_trading_day(&self, day: KstDate) -> bool {
-        !matches!(day.weekday(), Weekday::Sat | Weekday::Sun)
+    fn overview_calendar_paths(&self) -> CollectorPaths {
+        CollectorPaths::default()
     }
 
     fn operator_sources(&self) -> Option<&AppState> {
         None
     }
+}
+
+pub(crate) async fn host_is_trading_day<H: OverviewHost + ?Sized>(host: &H, day: KstDate) -> bool {
+    crate::calendar::is_trading_day_async(host.overview_calendar_paths(), day).await
+}
+
+pub(crate) async fn host_trading_days<H: OverviewHost + ?Sized>(host: &H, now: KstTime) -> (bool, bool) {
+    let paths = host.overview_calendar_paths();
+    let today = now.kst_date();
+    let obs = observation_day(now);
+    let today_open = crate::calendar::is_trading_day_async(paths.clone(), today).await;
+    let obs_open = if obs == today {
+        today_open
+    } else {
+        crate::calendar::is_trading_day_async(paths, obs).await
+    };
+    (today_open, obs_open)
 }
 
 impl OverviewHost for AppState {
@@ -228,8 +245,8 @@ impl OverviewHost for AppState {
         overview_source(self).broker
     }
 
-    fn overview_is_trading_day(&self, day: KstDate) -> bool {
-        crate::calendar::is_trading_day(&self.collector_paths.snapshot(), day)
+    fn overview_calendar_paths(&self) -> CollectorPaths {
+        self.collector_paths.snapshot()
     }
 
     fn operator_sources(&self) -> Option<&AppState> {

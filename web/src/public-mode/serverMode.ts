@@ -12,11 +12,13 @@ export interface ServerModePayload {
 interface ServerModeStore {
   kind: ServerModeKind;
   marketClosedToday: boolean;
+  marketClosedDay: string | null;
 }
 
 export const useServerModeStore = create<ServerModeStore>()(() => ({
   kind: "local",
   marketClosedToday: false,
+  marketClosedDay: null,
 }));
 
 export const isPublicMode = (): boolean => useServerModeStore.getState().kind === "public";

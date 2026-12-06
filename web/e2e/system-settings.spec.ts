@@ -11,7 +11,7 @@ import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const menu = (page: Page, name: string) => dialog(page).getByRole("tab", { name: new RegExp(`^${name}`) });
-const connectionSentence = /실시간 연결됨|장 마감: 체결 없음/;
+const connectionSentence = /실시간 연결됨|(?:장 마감|휴장): 체결 없음/;
 const noHorizontalScroll = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 
 async function openDesktop(page: Page) {

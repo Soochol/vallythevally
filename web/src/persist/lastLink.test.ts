@@ -1,11 +1,12 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { LAST_LINK_STORAGE_KEY, readLastLink, writeLastLink } from "./lastLink";
+import { clearLastLink, LAST_LINK_STORAGE_KEY, readLastLink, writeLastLink } from "./lastLink";
 
 const memoryStorage = () => {
   const map = new Map<string, string>();
   return {
     getItem: (key: string) => map.get(key) ?? null,
     setItem: (key: string, value: string) => void map.set(key, value),
+    removeItem: (key: string) => void map.delete(key),
   };
 };
 
@@ -13,13 +14,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("저장된 마지막 연동 색이 없으면 null, 유효한 색이면 왕복하고 틀린 값은 null로 읽는다", () => {
+test("저장된 마지막 연동 색이 없으면 null, 유효한 색이면 왕복하고 clearLastLink로 비운다", () => {
   const store = memoryStorage();
   const get = () => store;
   expect(readLastLink(get)).toBeNull();
   writeLastLink("b", get);
   expect(store.getItem(LAST_LINK_STORAGE_KEY)).toBe("b");
   expect(readLastLink(get)).toBe("b");
+  clearLastLink(get);
+  expect(readLastLink(get)).toBeNull();
   store.setItem(LAST_LINK_STORAGE_KEY, "z");
   expect(readLastLink(get)).toBeNull();
   store.setItem(LAST_LINK_STORAGE_KEY, "");

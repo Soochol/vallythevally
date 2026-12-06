@@ -24,6 +24,7 @@ const CHROME_VIEWPORTS = [
   { width: 1440, height: 900 },
   { width: 1024, height: 768 },
   { width: 832, height: 900 },
+  { width: 768, height: 900 },
 ] as const;
 const bar = (page: Page) => page.getByRole("toolbar", { name: "페이지 도구 막대" });
 
@@ -70,6 +71,34 @@ test("상단 막대 정렬 묶음은 6개 콘텐츠 페이지를 빠짐없이 �
   expect(CONTENT_SLICES.flatMap((slice) => slice.pages)).toEqual(ALL_CONTENT_PAGES);
 });
 
+async function expectFreshnessNotClipped(page: Page, width: number): Promise<void> {
+  const freshness = page.getByRole("status", { name: "자료 신선도" });
+  if ((await freshness.count()) === 0) return;
+  await expect(freshness).toBeVisible();
+  const text = freshness.locator(".freshness-text");
+  const metrics = await text.evaluate((el) => {
+    const rect = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    return {
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      right: rect.right,
+      innerWidth: window.innerWidth,
+      textOverflow: style.textOverflow,
+      overflowX: style.overflowX,
+      inStrip: el.closest(".page-frame-status-strip") !== null,
+    };
+  });
+  expect(metrics.right).toBeLessThanOrEqual(metrics.innerWidth + 1);
+  if (width < 1280) {
+    expect(metrics.inStrip).toBe(true);
+    expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1);
+  } else if (metrics.scrollWidth > metrics.clientWidth + 1) {
+    expect(metrics.textOverflow).toBe("ellipsis");
+    expect(metrics.overflowX).toBe("hidden");
+  }
+}
+
 for (const viewport of CHROME_VIEWPORTS) {
   for (const slice of CONTENT_SLICES) {
     test(`${viewport.width}×${viewport.height} ${slice.name}: 시계·종목 찾기는 가운데, 계정 메뉴는 오른쪽 끝, 가로 넘침 0`, async ({ page, scenario }) => {
@@ -81,10 +110,30 @@ for (const viewport of CHROME_VIEWPORTS) {
         await page.goto(path);
         await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
         await expectChromeAligned(page);
+        await expectFreshnessNotClipped(page, viewport.width);
       }
     });
   }
 }
+
+test("F6: 모의 배지와 받지 못함 지연 경고가 뜬 상태에서도 1440/1024/832/768px에서 잘리지 않는다", async ({ page, scenario }) => {
+  scenario.live.kiwoomLink = { ...scenario.live.kiwoomLink, environment: "mock" };
+  scenario.hold((url) => url.pathname === "/api/market-overview/index");
+  await page.clock.install({ time: scenario.now });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/market");
+  const freshness = page.getByRole("status", { name: "자료 신선도" });
+  await expect(freshness).toContainText("자료를 기다립니다");
+  await page.clock.runFor(61_000);
+  await expect(freshness).toContainText("받지 못함");
+  await expect(bar(page).getByText("모의투자", { exact: true })).toBeVisible();
+
+  for (const width of [1440, 1024, 832, 768]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectChromeAligned(page);
+    await expectFreshnessNotClipped(page, width);
+  }
+});
 
 test("시장 종합 미연결·히트맵 빈 화면에서도 시계·종목 찾기가 가운데이고 계정 메뉴가 오른쪽 끝이다", async ({ page, scenario }) => {
   scenario.live.kiwoomLink = { ...scenario.live.kiwoomLink, state: "disconnected", message: "시세 연결 전입니다" };

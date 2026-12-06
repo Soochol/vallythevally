@@ -186,10 +186,11 @@ fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i
 }
 
 async fn server_mode(State(state): Shared) -> Json<server::public::ServerMode> {
-    let market_closed_today = state
-        .reads
-        .as_deref()
-        .and_then(|reads| (!reads.is_trading_day(reads.clock_now().kst_date())).then_some(true));
+    let is_trading_day = match state.reads.as_deref() {
+        Some(reads) => reads.is_trading_day_async(reads.clock_now().kst_date()).await,
+        None => server::calendar::is_weekday(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
+    };
+    let market_closed_today = (!is_trading_day).then_some(true);
     Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public, market_closed_today })
 }
 
