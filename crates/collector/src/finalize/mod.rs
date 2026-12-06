@@ -16,6 +16,7 @@ mod complete;
 mod coverage;
 pub mod daily_micro;
 mod merge;
+pub mod micro_minutes;
 mod observation;
 mod prune;
 mod quotes;
@@ -26,6 +27,7 @@ pub mod schema;
 pub use complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, CompleteFile, REPLACED_SUFFIX, publish_store, recover_all_interrupted_swaps, recover_interrupted_swap};
 pub use coverage::{CoverageInput, Gap, Handoff, JournalFact, KeyTimeline, KeyTimelines, StockCoverage, build_coverage};
 pub use daily_micro::{DailyMicroReport, DailyMicroRow, write_daily_micro};
+pub use micro_minutes::{MicroMinutesBackfillReport, MicroMinutesRangeOptions, MicroMinutesReport, backfill_micro_minutes, write_micro_minutes};
 pub use observation::{IndexCheckResult, IndexCheckSummary, JudgedVerdict, JudgmentSummary, MarketOpenSummary, ObservationSummary, TreatedAs};
 pub use prune::{
     CompleteState, DayFacts, KeepReason, PRUNE_LOG_NAME, PruneReport, PrunePlan, RetentionSettings, UnfinalizedCount, delete_planned_day, delete_raw_day,
@@ -52,9 +54,19 @@ const SPILL_FOLDER: &str = ".spill";
 const QUOTES_EXIT_CODE: u8 = 3;
 
 const SPEC: ArgSpec = ArgSpec {
-    value_options: &["date", "threads", "buckets", "keep-early", "keep", "early-period", "shared"],
-    flag_options: &["verify-only", "prune"],
+    value_options: &["date", "from", "to", "threads", "buckets", "keep-early", "keep", "early-period", "shared"],
+    flag_options: &["verify-only", "prune", "micro-minutes", "overwrite"],
 };
+
+#[derive(Debug, Clone)]
+enum FinalizeCommand {
+    Day {
+        options: Options,
+        prune: Option<RetentionSettings>,
+        shared_dir: PathBuf,
+    },
+    MicroMinutesRange(MicroMinutesRangeOptions),
+}
 
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -81,14 +93,46 @@ pub fn temporary_store_dir(data_dir: &Path, date: u32) -> PathBuf {
 }
 
 pub fn run(raw_arguments: &[String]) -> ExitCode {
-    let (options, prune, shared_dir) = match parse_command(raw_arguments) {
+    let command = match parse_command(raw_arguments) {
         Ok(parsed) => parsed,
         Err(message) => {
             eprintln!("finalize: {message}");
             return ExitCode::from(2);
         }
     };
-    match finalize_day_with_shared(&options, &shared_dir) {
+    match command {
+        FinalizeCommand::MicroMinutesRange(range) => run_micro_minutes_range(&range),
+        FinalizeCommand::Day { options, prune, shared_dir } => run_finalize_day(&options, prune.as_ref(), &shared_dir),
+    }
+}
+
+fn run_micro_minutes_range(options: &MicroMinutesRangeOptions) -> ExitCode {
+    match backfill_micro_minutes(options) {
+        Ok(report) => {
+            let rows: u64 = report.written.iter().map(|day| day.rows).sum();
+            let bytes: u64 = report.written.iter().map(|day| day.bytes).sum();
+            println!(
+                "finalize: 분 요약 {}일 만듦({}행, {}B), {}일 건너뜀, {}일 실패",
+                report.written.len(),
+                rows,
+                bytes,
+                report.skipped.len(),
+                report.failed.len()
+            );
+            for (date, detail) in &report.failed {
+                eprintln!("finalize: 분 요약 {date} 실패: {detail}");
+            }
+            if report.failed.is_empty() { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+        }
+        Err(error) => {
+            eprintln!("finalize: 분 요약을 만들 수 없다: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_finalize_day(options: &Options, prune: Option<&RetentionSettings>, shared_dir: &Path) -> ExitCode {
+    match finalize_day_with_shared(options, shared_dir) {
         Ok(report) => {
             println!(
                 "finalize: {} 정리 {}줄, 제어 {}줄, 정리 못 함 {}줄, 원문 대조 {}",
@@ -110,10 +154,10 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             let prune_failed = match prune {
-                Some(settings) => !prune_after_finalize(&options, &settings),
+                Some(settings) => !prune_after_finalize(options, settings),
                 None => false,
             };
-            let quotes_failed = !quotes_after_finalize(&options, &shared_dir);
+            let quotes_failed = !quotes_after_finalize(options, shared_dir);
             if prune_failed {
                 ExitCode::FAILURE
             } else if quotes_failed {
@@ -171,20 +215,66 @@ fn quotes_after_finalize(options: &Options, shared_dir: &Path) -> bool {
     }
 }
 
-fn parse_command(raw_arguments: &[String]) -> Result<(Options, Option<RetentionSettings>, PathBuf), String> {
+fn parse_command(raw_arguments: &[String]) -> Result<FinalizeCommand, String> {
     let arguments = Arguments::parse(raw_arguments, &SPEC).map_err(|error| error.to_string())?;
-    let date = arguments.value("date").ok_or("--date YYYYMMDD가 필요합니다")?;
     let data_dir = arguments.data_dir();
     let shared_dir = arguments.value("shared").map_or_else(|| data_dir.join("shared"), PathBuf::from);
+    let threads = bounded(&arguments, "threads", DEFAULT_THREADS, MAX_THREADS)?;
+    let buckets = bounded(&arguments, "buckets", DEFAULT_BUCKETS, MAX_BUCKETS)?;
+
+    if arguments.flag("micro-minutes") {
+        let retention_given = ["keep-early", "keep", "early-period"].iter().any(|name| arguments.value(name).is_some());
+        if arguments.flag("verify-only") || arguments.flag("prune") || retention_given {
+            return Err("--micro-minutes는 --verify-only, --prune 옵션과 함께 쓸 수 없습니다".to_owned());
+        }
+        let (from, to) = match (arguments.value("from"), arguments.value("to"), arguments.value("date")) {
+            (Some(from_raw), Some(to_raw), None) => {
+                let from = parse_date(from_raw)?;
+                let to = parse_date(to_raw)?;
+                if from > to {
+                    return Err("--from은 --to보다 늦을 수 없습니다".to_owned());
+                }
+                (from, to)
+            }
+            (None, None, Some(date_raw)) => {
+                let date = parse_date(date_raw)?;
+                (date, date)
+            }
+            (Some(_), None, _) | (None, Some(_), _) => {
+                return Err("--from과 --to는 함께 적어야 합니다".to_owned());
+            }
+            (Some(_), Some(_), Some(_)) => {
+                return Err("--date와 --from/--to는 함께 쓸 수 없습니다".to_owned());
+            }
+            (None, None, None) => {
+                return Err("--micro-minutes는 --from YYYYMMDD --to YYYYMMDD 또는 --date YYYYMMDD가 필요합니다".to_owned());
+            }
+        };
+        return Ok(FinalizeCommand::MicroMinutesRange(MicroMinutesRangeOptions {
+            data_dir,
+            shared_dir,
+            from,
+            to,
+            threads,
+            buckets,
+            overwrite: arguments.flag("overwrite"),
+        }));
+    }
+
+    if arguments.value("from").is_some() || arguments.value("to").is_some() || arguments.flag("overwrite") {
+        return Err("--from, --to, --overwrite는 --micro-minutes와 함께 씁니다".to_owned());
+    }
+
+    let date = arguments.value("date").ok_or("--date YYYYMMDD가 필요합니다")?;
     let options = Options {
         data_dir,
         date: parse_date(date)?,
-        threads: bounded(&arguments, "threads", DEFAULT_THREADS, MAX_THREADS)?,
-        buckets: bounded(&arguments, "buckets", DEFAULT_BUCKETS, MAX_BUCKETS)?,
+        threads,
+        buckets,
         verify_only: arguments.flag("verify-only"),
         spill_budget_bytes: DEFAULT_SPILL_BUDGET_BYTES,
     };
-    Ok((options, parse_retention(&arguments)?, shared_dir))
+    Ok(FinalizeCommand::Day { options, prune: parse_retention(&arguments)?, shared_dir })
 }
 
 fn parse_retention(arguments: &Arguments) -> Result<Option<RetentionSettings>, String> {
@@ -228,6 +318,9 @@ pub fn finalize_day_with_shared(options: &Options, shared_dir: &Path) -> io::Res
         }
         if let Err(error) = daily_micro::write_daily_micro(&options.data_dir, shared_dir, options.date, options.threads) {
             tracing::warn!(%error, shared_dir = %shared_dir.display(), date = options.date, "일별 미시구조 요약 파일을 쓰지 못했습니다");
+        }
+        if let Err(error) = micro_minutes::write_micro_minutes(&options.data_dir, shared_dir, options.date, options.threads, options.buckets) {
+            tracing::warn!(%error, shared_dir = %shared_dir.display(), date = options.date, "분 요약 파일을 쓰지 못했습니다");
         }
     }
     Ok(report)
@@ -276,4 +369,66 @@ fn write_buckets(
     let tasks: Vec<(usize, usize)> = scanned.spilled.iter().copied().collect();
     let files = merge::merge(store_dir, &spill, options.threads, &tasks, options.buckets, options.threads)?;
     Ok((scanned.tally, files))
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+
+    fn args(tokens: &[&str]) -> Vec<String> {
+        tokens.iter().map(|token| (*token).to_owned()).collect()
+    }
+
+    #[test]
+    fn parses_micro_minutes_range_and_overwrite() {
+        let parsed = parse_command(&args(&[
+            "--micro-minutes",
+            "--from",
+            "20261101",
+            "--to",
+            "20261130",
+            "--overwrite",
+            "--threads",
+            "2",
+            "--buckets",
+            "16",
+            "--data",
+            "/tmp/data",
+            "--shared",
+            "/tmp/shared",
+        ]))
+        .unwrap();
+        let FinalizeCommand::MicroMinutesRange(opts) = parsed else {
+            panic!("expected MicroMinutesRange");
+        };
+        assert_eq!(opts.from, 20_261_101);
+        assert_eq!(opts.to, 20_261_130);
+        assert!(opts.overwrite);
+        assert_eq!(opts.threads, 2);
+        assert_eq!(opts.buckets, 16);
+        assert_eq!(opts.data_dir, PathBuf::from("/tmp/data"));
+        assert_eq!(opts.shared_dir, PathBuf::from("/tmp/shared"));
+    }
+
+    #[test]
+    fn parses_micro_minutes_single_date() {
+        let parsed = parse_command(&args(&["--micro-minutes", "--date", "20261124"])).unwrap();
+        let FinalizeCommand::MicroMinutesRange(opts) = parsed else {
+            panic!("expected MicroMinutesRange");
+        };
+        assert_eq!(opts.from, 20_261_124);
+        assert_eq!(opts.to, 20_261_124);
+        assert!(!opts.overwrite);
+    }
+
+    #[test]
+    fn rejects_invalid_micro_minutes_option_combinations() {
+        assert!(parse_command(&args(&["--micro-minutes"])).is_err());
+        assert!(parse_command(&args(&["--micro-minutes", "--from", "20261124"])).is_err());
+        assert!(parse_command(&args(&["--micro-minutes", "--from", "20261125", "--to", "20261124"])).is_err());
+        assert!(parse_command(&args(&["--micro-minutes", "--date", "20261124", "--from", "20261124", "--to", "20261125"])).is_err());
+        assert!(parse_command(&args(&["--micro-minutes", "--date", "20261124", "--prune"])).is_err());
+        assert!(parse_command(&args(&["--date", "20261124", "--overwrite"])).is_err());
+        assert!(parse_command(&args(&["--date", "20261124", "--from", "20261101", "--to", "20261124"])).is_err());
+    }
 }
