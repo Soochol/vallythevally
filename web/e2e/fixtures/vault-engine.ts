@@ -37,8 +37,10 @@ export async function mountVault(page: Page): Promise<void> {
           const port = event.ports[0];
           holder.enginePort = port;
           port.onmessage = (portEvent) => {
-            portStore.push(portEvent.data);
-            store.push(portEvent.data);
+            const data = portEvent.data as { type?: string; buffer?: ArrayBuffer };
+            const entry = data.type === "market_bin" && data.buffer instanceof ArrayBuffer ? { ...data, buffer: undefined, bytes: Array.from(new Uint8Array(data.buffer)) } : data;
+            portStore.push(entry);
+            store.push(entry);
           };
           port.start();
         }

@@ -1,3 +1,4 @@
+import { SUNSET_TITLE } from "../src/features/sunset/copy";
 import { BROKERS } from "../src/features/system-settings/brokers";
 import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMeta, storeVaultKey } from "./fixtures/direct-app";
 import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
@@ -55,6 +56,7 @@ test("직결이 켜져 있으면 한투 계좌는 호가를 보이되 안내 띠
   await storeVaultKey(page, KIS_KEY);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("alertdialog", { name: SUNSET_TITLE }).getByRole("button", { name: "확인" }).click();
 
   await openSystemSettings(page);
   const panel = page.getByTestId("gateway-orders");

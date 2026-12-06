@@ -1,6 +1,7 @@
 import { bookFrame, IP_REJECTED, SyntheticKiwoom, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { BROKER_BROWSER_ARGS, ENGINE_VERSION, everything, fingerprintOf, frameReplies, KEY_ONE, KEY_TWO, openVaultWithTwoKeys, ownerOf, post, postPort, replies, startEngine, typed, wanted } from "./fixtures/vault-engine";
 import { GATEWAY_ORIGIN, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
+import { decodeMarketBatch } from "../src/vault/engine/marketWire";
 import { expect, fixedWait, test as base } from "./harness";
 
 const APP_ORIGIN = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
@@ -18,6 +19,11 @@ const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway }>
     await use(gateway);
   },
 });
+
+type MarketItem = { type: string; symbol: string; state?: { asks: { price: number }[] }; prints?: { price: number }[] };
+
+const marketItems = async (page: Parameters<typeof typed>[0]): Promise<MarketItem[]> =>
+  (await typed(page, "market_bin")).flatMap((reply) => (decodeMarketBatch(Uint8Array.from(reply.bytes as number[]).buffer) ?? []) as unknown as MarketItem[]);
 
 test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
@@ -44,9 +50,9 @@ test("두 키로 토큰을 두 번 받고 소켓 둘을 열어, 내 종목을 �
   owner.send(bookFrame("005930", 70_000));
   owner.send(bookFrame("005930", 71_000));
   await expect
-    .poll(async () => (await typed(page, "market")).flatMap((reply) => reply.data as { type: string; symbol: string; state?: { asks: { price: number }[] } }[]).filter((item) => item.type === "book").at(-1)?.state?.asks[0]?.price)
+    .poll(async () => (await marketItems(page)).filter((item) => item.type === "book").at(-1)?.state?.asks[0]?.price)
     .toBe(71_100);
-  const market = (await typed(page, "market")).flatMap((reply) => reply.data as { type: string; symbol: string; prints?: { price: number }[] }[]);
+  const market = await marketItems(page);
   expect(market.filter((item) => item.type === "trades").map((item) => [item.symbol, item.prints![0]!.price])).toEqual([["005930", 71_200]]);
   expect(market.map((item) => item.symbol)).not.toContain("999999");
 
@@ -54,7 +60,7 @@ test("두 키로 토큰을 두 번 받고 소켓 둘을 열어, 내 종목을 �
   expect(events).toEqual(expect.arrayContaining(["key", "seats"]));
   const relayedThroughFrame = (await frameReplies(page)).map((reply) => reply.type);
   expect(relayedThroughFrame).toContain("engine_port");
-  for (const engineType of ["keys", "market", "event", "order_result", "query_result"]) expect(relayedThroughFrame).not.toContain(engineType);
+  for (const engineType of ["keys", "market", "market_bin", "event", "order_result", "query_result"]) expect(relayedThroughFrame).not.toContain(engineType);
   const everythingSent = JSON.stringify(await replies(page));
   for (const secret of [KEY_ONE.appKey, KEY_ONE.appSecret, KEY_TWO.appKey, KEY_TWO.appSecret, "SYNTH-TOKEN"]) expect(everythingSent).not.toContain(secret);
 });
