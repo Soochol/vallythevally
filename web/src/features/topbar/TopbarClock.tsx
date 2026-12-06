@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatKstClockSeconds } from "../../chart/time";
-import { marketSession, SESSION_LABEL } from "../../lib/marketSession";
-import { useRealtimeStore } from "../../stores/realtime";
 import { serverNow, useServerClock } from "../../stores/serverClock";
 import { SessionMoments } from "../session-moments/SessionMoments";
+import { useMarketDayState } from "../status/marketClosed";
 
 function nextSecondDelayMs(nowMs: number): number {
   const remainder = ((Math.floor(nowMs) % 1000) + 1000) % 1000;
@@ -26,10 +25,8 @@ export function TopbarClock({ hidden = false }: { readonly hidden?: boolean } = 
     return () => clearTimeout(timer);
   }, [origin]);
 
-  const closedToday = useRealtimeStore((s) => s.connection.socket === "open" && s.connection.status.marketClosedToday === true);
+  const { closedToday, session, sessionLabel } = useMarketDayState(nowSec);
   const clockText = formatKstClockSeconds(nowSec);
-  const session = marketSession(nowSec);
-  const sessionLabel = SESSION_LABEL[session];
 
   return (
     <time

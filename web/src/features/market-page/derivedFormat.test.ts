@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
 import { attributionBarPercent, bucketTone, formatPercent, formatSnapshotDayLabel, formatViTime, maSparklinePath, maSparklinePoints, scopeLabel, thrustToneOf, viKindLabel } from "./derivedFormat";
-import { resolveFreshness } from "./MarketPage";
+import { formatClosedFreshness, resolveFreshness } from "./MarketPage";
 import { activeMarketOf, scopeOf } from "./marketUrlState";
 
 describe("derivedFormat", () => {
@@ -107,5 +107,13 @@ describe("derivedFormat", () => {
       receivedAt: null,
       failed: true,
     });
+  });
+
+  it("쉬는 날과 평일 장외의 시장 종합 상단 마감 문구를 구분한다", () => {
+    const fridayReceived = Math.floor(Date.parse("2026-12-04T19:59:47+09:00") / 1000);
+    expect(formatClosedFreshness(fridayReceived, true)).toBe("휴장 · 12/04 마감 기준");
+    expect(formatClosedFreshness(fridayReceived, false)).toBe("장 마감 · 12/04 마감 기준");
+    expect(formatClosedFreshness(null, true)).toBe("휴장 · 마지막 거래일 기준");
+    expect(formatClosedFreshness(null, false)).toBe("장 마감 · 마지막 거래일 기준");
   });
 });

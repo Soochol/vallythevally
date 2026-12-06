@@ -152,6 +152,11 @@ impl SharedJob for OverviewJob {
                 .contains(&Broker::Kis)
                 .then(|| read_records(&ledger_path(call.shared_dir)).ok().flatten().map(|(rows, _)| rows))
                 .flatten();
+            let is_trading_day = server::calendar::is_trading_day_async(
+                server::shared_data::CollectorPaths::shared_only(call.shared_dir.to_path_buf()),
+                call.clock.now().kst_date(),
+            )
+            .await;
             let env = CardEnv {
                 source: source.as_ref(),
                 broker: api_broker(broker),
@@ -159,6 +164,7 @@ impl SharedJob for OverviewJob {
                 priority: Priority::Background,
                 book: &self.book,
                 futures_days: futures_days.as_deref(),
+                is_trading_day,
             };
             let listing = match mine.iter().any(|(_, card)| *card == Card::Streaks) {
                 true => Some(exchange_traded_codes(call.shared_dir, call.observation_date)),

@@ -3,7 +3,8 @@ import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Connection } from "../../api/socket";
-import { formatKstClock, isMarketOpen } from "../../chart/time";
+import { formatKstClock } from "../../chart/time";
+import { describeMarketDay } from "../../lib/marketSession";
 import { BROKERS } from "../system-settings/brokers";
 import { linkDotTone } from "../system-settings/linkDot";
 import { actionView, connectingText, disconnectedText, type LinkActionView, linkAction, RESTART_REALTIME } from "./linkAction";
@@ -26,6 +27,7 @@ export interface ConnectionView {
 export interface ConnectionContext {
   offline: boolean;
   serverDownSeconds: number;
+  marketClosedToday?: boolean;
 }
 
 export const SERVER_DOWN_RED_AFTER_SECONDS = 10;
@@ -122,11 +124,14 @@ function connectionBase(c: Connection, now: UnixSeconds, link: KiwoomLinkStatus 
       return { tone: "red", action: RESTART_REALTIME, text: "실시간 멈춤: 실시간 다시 연결을 누르세요" };
     case "reconnecting":
       return { tone: "amber", action: null, text: `시세에 다시 연결하는 중 (${formatKstClock(since)}부터)` };
-    case "live":
+    case "live": {
       if (backfilling) return { tone: "amber", action: null, text: "끊긴 구간 메우는 중" };
-      return isMarketOpen(now)
-        ? { tone: "mint", action: null, text: broker === "kiwoom" ? "실시간 연결됨" : `${name} 실시간 연결됨` }
-        : { tone: "mint", action: null, text: broker === "kiwoom" ? "장 마감: 체결 없음" : `${name} 장 마감: 체결 없음` };
+      const day = describeMarketDay(now, c.status.marketClosedToday ?? context.marketClosedToday);
+      if (day.openNow) {
+        return { tone: "mint", action: null, text: broker === "kiwoom" ? "실시간 연결됨" : `${name} 실시간 연결됨` };
+      }
+      return { tone: "mint", action: null, text: broker === "kiwoom" ? `${day.sessionLabel}: 체결 없음` : `${name} ${day.sessionLabel}: 체결 없음` };
+    }
     default: {
       const _exhaustive: never = realtime;
       return _exhaustive;
