@@ -75,7 +75,7 @@ test("자리가 모자라 밀려난 종목은 허브로 가고 자리를 받은 
   await expect.poll(() => hubStreams(hub).includes(`bars|combined|${OTHER}`)).toBe(false);
 
   const fillers = Array.from({ length: 197 }, (_, index) => `${100_000 + index}`);
-  await postToEngine(page, { type: "engine_command", id: 900, command: { type: "want_symbols", symbols: [CODE, ...fillers, OTHER] } });
+  await postToEngine(page, { type: "command", id: 900, command: { type: "want_symbols", symbols: [CODE, ...fillers, OTHER] } });
   await expect.poll(() => registeredSymbols(kiwoom).has(OTHER)).toBe(false);
   await expect.poll(() => hubStreams(hub).includes(`bars|combined|${OTHER}`)).toBe(true);
   expect(registeredSymbols(kiwoom).has(CODE)).toBe(true);
@@ -91,7 +91,7 @@ test("발급이 8050으로 막히면 모든 소켓이 닫히고 호가는 허브
   await expect(page.getByTestId("book-total-ask")).toHaveText("5,100");
 
   kiwoom.tokenBody = () => IP_REJECTED;
-  await postToEngine(page, { type: "engine_command", id: 901, command: { type: "reconnect" } });
+  await postToEngine(page, { type: "command", id: 901, command: { type: "reconnect" } });
   await expect.poll(() => kiwoom.liveSockets().length).toBe(0);
   await expect(page.getByTestId("book-total-ask")).toHaveText("5,100");
   await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(true);

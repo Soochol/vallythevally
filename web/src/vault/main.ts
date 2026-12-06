@@ -1,6 +1,5 @@
 import "./vault.css";
 import { connectKeys, sealLease, parseConfig, sessionAccount, type VaultConfig } from "./connect";
-import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
 import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
@@ -14,7 +13,6 @@ import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 
 const LABEL_MAX = 20;
 const MAX_KEYS = 10;
-const NOT_CONNECTED: GatewayOutcome = { status: "err", error: { code: "not_connected", manualActionRequired: false } };
 
 type PasswordResult = { readonly kind: "value"; readonly password: string } | { readonly kind: "cancelled" } | { readonly kind: "reset" };
 
@@ -73,6 +71,12 @@ class Vault {
     this.setView("list");
     await this.refresh();
     window.addEventListener("message", (event) => void this.onMessage(event));
+    if (this.vaultChannel) {
+      this.vaultChannel.onmessage = (event) => {
+        if (event.data !== "changed") return;
+        void this.refresh().then(() => this.reply({ type: "changed", reason: "key_saved", status: this.status() }));
+      };
+    }
     window.addEventListener("pagehide", () => {
       this.engineClient?.bye();
       this.vaultChannel?.close();
@@ -102,22 +106,14 @@ class Vault {
     return { keys: this.keyCount, brokers: [...this.brokers], connected: this.connected };
   }
 
-  private reply(message: VaultReply): void {
-    window.parent.postMessage(message, this.config.appOrigin);
+  private reply(message: VaultReply, transfer?: Transferable[]): void {
+    window.parent.postMessage(message, this.config.appOrigin, transfer);
   }
 
   private engine(): EngineClient {
     this.engineClient ??= startPageEngine(this.config.kiwoomRestUrl, this.config.kiwoomWsUrl, this.config.auditUrl ?? this.config.appOrigin, {
-      ready: () => this.reply({ type: "engine_ready", version: ENGINE_VERSION }),
+      handOff: (port) => this.reply({ type: "engine_port", version: ENGINE_VERSION }, [port]),
       unavailable: (reason) => this.reply({ type: "engine_unavailable", reason }),
-      keys: (keys) => this.reply({ type: "engine_keys", keys }),
-      event: (event) => this.reply({ type: "engine_event", event }),
-      market: (data) => this.reply({ type: "engine_market", data }),
-      orderEvent: (event) => this.reply({ type: "engine_order_event", event }),
-      orderResult: (id, key, outcome, text) => this.reply(text === undefined ? { type: "engine_order_result", id, key, outcome } : { type: "engine_order_result", id, key, outcome, text }),
-      queryResult: (id, outcome) => this.reply({ type: "engine_query_result", id, outcome }),
-      done: (id) => this.reply({ type: "result", id, status: this.status() }),
-      failed: (id, code) => this.reply({ type: "failed", id, code, status: this.status() }),
     });
     return this.engineClient;
   }
@@ -201,33 +197,13 @@ class Vault {
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "lock":
         this.engineClient?.lock();
+        this.vaultChannel?.postMessage("lock");
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "engine_hello": {
         if (command.version !== ENGINE_VERSION) return this.reply({ type: "engine_unavailable", reason: "version" });
-        this.engine().hello(command.claimFirst === true);
+        this.engine().hello(command.claimFirst === true, command.measure === true);
         return;
       }
-      case "engine_command": {
-        const client = this.engineClient;
-        if (!client?.isArmed) return this.reply({ type: "failed", id: command.id, code: "unsupported", status: this.status() });
-        return client.command(command.command);
-      }
-      case "engine_order":
-        return this.engineClient?.isArmed
-          ? this.engineClient.order(command.id, command.order)
-          : this.reply({ type: "engine_order_result", id: command.id, key: command.order.idempotencyKey, outcome: NOT_CONNECTED });
-      case "engine_order_switch":
-        return this.engineClient?.isArmed
-          ? this.engineClient.orderSwitch(command.id, command.signed)
-          : this.reply({ type: "failed", id: command.id, code: "unsupported", status: this.status() });
-      case "engine_order_resolve":
-        return this.engineClient?.isArmed
-          ? this.engineClient.orderResolve(command.id, command.resolution)
-          : this.reply({ type: "failed", id: command.id, code: "unsupported", status: this.status() });
-      case "engine_query":
-        return this.engineClient?.isArmed
-          ? this.engineClient.query(command.id, command.target, command.query)
-          : this.reply({ type: "engine_query_result", id: command.id, outcome: NOT_CONNECTED });
       case "public_ip": {
         const ip = await checkPublicIp({ fetch: (url, init) => fetch(url, init), signal: () => AbortSignal.timeout(8_000) });
         return ip ? this.reply({ type: "public_ip", id: command.id, ip }) : this.reply({ type: "failed", id: command.id, code: "ip_check_failed", status: this.status() });

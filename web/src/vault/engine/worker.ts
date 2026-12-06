@@ -3,8 +3,9 @@ import { VaultStore } from "../store";
 import { EngineHost } from "./host";
 import { VAULT_CHANGED_CHANNEL } from "./keys";
 import { DirectAudit } from "./orders";
-import type { PageToWorker } from "./portProtocol";
-import { EngineService, type RunningEngine } from "./service";
+import type { ControlToWorker } from "./portProtocol";
+import { checkPublicIp } from "./publicIp";
+import { EngineService, type RunningEngine, type VaultSignal } from "./service";
 
 const ENGINE_LOCK = "tikk-engine";
 const ENGINE_RETRY_MS = 5_000;
@@ -31,15 +32,16 @@ function watchTab(lockName: string, onGone: () => void): () => void {
   return () => controller.abort();
 }
 
-function onVaultChange(reload: () => void): () => void {
+function onVaultChange(onSignal: (signal: VaultSignal) => void): () => void {
   if (typeof BroadcastChannel !== "function") return () => undefined;
   const channel = new BroadcastChannel(VAULT_CHANGED_CHANNEL);
-  channel.onmessage = () => reload();
+  channel.onmessage = (event) => onSignal(event.data === "lock" ? "lock" : "changed");
   return () => channel.close();
 }
 
 const service = new EngineService({
   now: () => Date.now(),
+  epochNow: () => performance.timeOrigin + performance.now(),
   ownEngine,
   setTimer: (run, ms) => setTimeout(run, ms),
   clearTimer: (handle) => clearTimeout(handle as number),
@@ -51,9 +53,10 @@ const service = new EngineService({
       setTimer: (run, ms) => setTimeout(run, ms),
       clearTimer: (handle) => clearTimeout(handle as number),
     }),
+  checkPublicIp: () => checkPublicIp({ fetch: (url, init) => fetch(url, init), signal: () => AbortSignal.timeout(8_000) }),
   watchTab,
   onVaultChange,
-  startEngine: async (bytes, endpoints, onEvent): Promise<RunningEngine> => {
+  startEngine: async (bytes, endpoints, onEvent, hooks): Promise<RunningEngine> => {
     await init({ module_or_path: bytes });
     const host = new EngineHost(
       {
@@ -64,6 +67,9 @@ const service = new EngineService({
         now: () => Date.now(),
         setTimer: (run, ms) => setTimeout(run, ms),
         clearTimer: (handle) => clearTimeout(handle as number),
+        measure: hooks.measure,
+        epochNow: hooks.epochNow,
+        onOrderSend: hooks.onOrderSend,
       },
       onEvent,
     );
@@ -73,8 +79,15 @@ const service = new EngineService({
 
 const scope = globalThis as unknown as { onconnect: ((event: MessageEvent) => void) | null };
 scope.onconnect = (event) => {
-  const port = event.ports[0];
-  if (!port) return;
-  port.onmessage = (message: MessageEvent<PageToWorker>) => void service.receive(port, message.data);
-  port.start();
+  const control = event.ports[0];
+  if (!control) return;
+  control.onmessage = (message: MessageEvent<ControlToWorker>) => {
+    const appPort = message.ports?.[0];
+    if (appPort) {
+      appPort.onmessage = (appMessage: MessageEvent) => void service.receiveApp(appPort, appMessage.data);
+      appPort.start();
+    }
+    void service.receiveControl(control, message.data, appPort);
+  };
+  control.start();
 };

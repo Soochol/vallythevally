@@ -108,6 +108,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       port.start();
     },
     stop: () => {
+      installEngineCaller(null);
       installDirectControls(null);
       unresolved.stop();
       port.stop();

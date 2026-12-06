@@ -1,5 +1,5 @@
 import { bookFrame, IP_REJECTED, SyntheticKiwoom, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
-import { BROKER_BROWSER_ARGS, ENGINE_VERSION, everything, fingerprintOf, KEY_ONE, KEY_TWO, openVaultWithTwoKeys, ownerOf, post, replies, startEngine, typed, wanted } from "./fixtures/vault-engine";
+import { BROKER_BROWSER_ARGS, ENGINE_VERSION, everything, fingerprintOf, frameReplies, KEY_ONE, KEY_TWO, openVaultWithTwoKeys, ownerOf, post, postPort, replies, startEngine, typed, wanted } from "./fixtures/vault-engine";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { expect, fixedWait, test as base } from "./harness";
 
@@ -28,14 +28,14 @@ test("두 키로 토큰을 두 번 받고 소켓 둘을 열어, 내 종목을 �
 
   expect(kiwoom.tokenRequests.map((request) => request.appKey).sort()).toEqual([KEY_ONE.appKey, KEY_TWO.appKey].sort());
   for (const request of kiwoom.tokenRequests) expect(request).toMatchObject({ origin: VAULT_ORIGIN, apiId: "au10001", authorization: undefined });
-  const listing = (await typed(page, "engine_keys")).at(-1) as unknown as { keys: { id: string; broker: string; alias: string; disabled: boolean }[] };
+  const listing = (await typed(page, "keys")).at(-1) as unknown as { keys: { id: string; broker: string; alias: string; disabled: boolean }[] };
   expect(listing.keys).toEqual([
     { id: await fingerprintOf(KEY_ONE.appKey), broker: "kiwoom", alias: KEY_ONE.label, disabled: false },
     { id: await fingerprintOf(KEY_TWO.appKey), broker: "kiwoom", alias: KEY_TWO.label, disabled: false },
   ]);
 
   const symbols = ["005930", "000660", "035420"];
-  await post(page, { type: "engine_command", id: 2, command: { type: "want_symbols", symbols } });
+  await postPort(page, { type: "command", id: 2, command: { type: "want_symbols", symbols } });
   await expect.poll(() => everything(kiwoom).sort()).toEqual(wanted(symbols));
   const owner = kiwoom.liveSockets().find((socket) => kiwoom.registered(socket).includes("0B:005930_AL"))!;
 
@@ -44,14 +44,17 @@ test("두 키로 토큰을 두 번 받고 소켓 둘을 열어, 내 종목을 �
   owner.send(bookFrame("005930", 70_000));
   owner.send(bookFrame("005930", 71_000));
   await expect
-    .poll(async () => (await typed(page, "engine_market")).flatMap((reply) => reply.data as { type: string; symbol: string; state?: { asks: { price: number }[] } }[]).filter((item) => item.type === "book").at(-1)?.state?.asks[0]?.price)
+    .poll(async () => (await typed(page, "market")).flatMap((reply) => reply.data as { type: string; symbol: string; state?: { asks: { price: number }[] } }[]).filter((item) => item.type === "book").at(-1)?.state?.asks[0]?.price)
     .toBe(71_100);
-  const market = (await typed(page, "engine_market")).flatMap((reply) => reply.data as { type: string; symbol: string; prints?: { price: number }[] }[]);
+  const market = (await typed(page, "market")).flatMap((reply) => reply.data as { type: string; symbol: string; prints?: { price: number }[] }[]);
   expect(market.filter((item) => item.type === "trades").map((item) => [item.symbol, item.prints![0]!.price])).toEqual([["005930", 71_200]]);
   expect(market.map((item) => item.symbol)).not.toContain("999999");
 
-  const events = (await typed(page, "engine_event")).map((reply) => (reply.event as { type: string }).type);
+  const events = (await typed(page, "event")).map((reply) => (reply.event as { type: string }).type);
   expect(events).toEqual(expect.arrayContaining(["key", "seats"]));
+  const relayedThroughFrame = (await frameReplies(page)).map((reply) => reply.type);
+  expect(relayedThroughFrame).toContain("engine_port");
+  for (const engineType of ["keys", "market", "event", "order_result", "query_result"]) expect(relayedThroughFrame).not.toContain(engineType);
   const everythingSent = JSON.stringify(await replies(page));
   for (const secret of [KEY_ONE.appKey, KEY_ONE.appSecret, KEY_TWO.appKey, KEY_TWO.appSecret, "SYNTH-TOKEN"]) expect(everythingSent).not.toContain(secret);
 });
@@ -61,21 +64,21 @@ test("이 키 쓰지 않기는 그 키의 소켓을 닫고 종목을 다른 키�
   await openVaultWithTwoKeys(page);
   await startEngine(page, kiwoom);
   const symbols = ["005930", "000660", "035420"];
-  await post(page, { type: "engine_command", id: 2, command: { type: "want_symbols", symbols } });
+  await postPort(page, { type: "command", id: 2, command: { type: "want_symbols", symbols } });
   await expect.poll(() => everything(kiwoom).sort()).toEqual(wanted(symbols));
 
   const first = ownerOf(kiwoom, KEY_ONE.appKey);
   const second = ownerOf(kiwoom, KEY_TWO.appKey);
   const id = await fingerprintOf(KEY_ONE.appKey);
-  await post(page, { type: "engine_command", id: 3, command: { type: "set_key_disabled", id, disabled: true } });
+  await postPort(page, { type: "command", id: 3, command: { type: "set_key_disabled", id, disabled: true } });
   await expect.poll(() => first.closed).toBe(true);
   await expect.poll(() => kiwoom.registered(second).sort()).toEqual(wanted(symbols));
   expect(kiwoom.tokenRequests).toHaveLength(2);
   await expect
-    .poll(async () => (await typed(page, "engine_event")).some((reply) => JSON.stringify(reply.event) === JSON.stringify({ type: "key", key: id, view: { type: "disabled" } })))
+    .poll(async () => (await typed(page, "event")).some((reply) => JSON.stringify(reply.event) === JSON.stringify({ type: "key", key: id, view: { type: "disabled" } })))
     .toBe(true);
 
-  await post(page, { type: "engine_command", id: 4, command: { type: "set_key_disabled", id, disabled: false } });
+  await postPort(page, { type: "command", id: 4, command: { type: "set_key_disabled", id, disabled: false } });
   await expect.poll(() => kiwoom.tokenRequests.filter((request) => request.appKey === KEY_ONE.appKey).length).toBe(2);
   await expect.poll(() => kiwoom.liveSockets().length).toBe(2);
   await expect.poll(() => everything(kiwoom).sort()).toEqual(wanted(symbols));
@@ -87,7 +90,7 @@ test("8050이면 이 PC의 직결을 모두 멈추고 IP 등록 필요를 알리
   await openVaultWithTwoKeys(page);
   await post(page, { type: "engine_hello", id: 1, version: ENGINE_VERSION });
   await expect
-    .poll(async () => (await typed(page, "engine_event")).some((reply) => (reply.event as { type: string; pool?: { type: string } }).pool?.type === "ip_registration_needed"))
+    .poll(async () => (await typed(page, "event")).some((reply) => (reply.event as { type: string; pool?: { type: string } }).pool?.type === "ip_registration_needed"))
     .toBe(true);
   expect(kiwoom.sockets).toHaveLength(0);
   const attempts = kiwoom.tokenRequests.length;
@@ -96,7 +99,7 @@ test("8050이면 이 PC의 직결을 모두 멈추고 IP 등록 필요를 알리
   expect(kiwoom.tokenRequests).toHaveLength(attempts);
 
   kiwoom.tokenBody = (appKey, attempt) => `{"expires_dt":"20991231235959","token_type":"bearer","token":"SYNTH-TOKEN-${appKey}-${attempt}","return_code":0,"return_msg":""}`;
-  await post(page, { type: "engine_command", id: 2, command: { type: "reconnect" } });
+  await postPort(page, { type: "command", id: 2, command: { type: "reconnect" } });
   await expect.poll(() => kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0).length).toBe(2);
 });
 
@@ -106,22 +109,22 @@ test("버전이 다르면 engine_unavailable(version)만 답하고 토큰도 소
   await post(page, { type: "engine_hello", id: 1, version: ENGINE_VERSION + 1 });
   await expect.poll(async () => (await typed(page, "engine_unavailable")).map((reply) => reply.reason)).toEqual(["version"]);
   await fixedWait(page, 300, "불가 답 뒤에 토큰·소켓이 생기지 않음을 보려면 일정 시간 지켜봐야 한다");
-  expect(await typed(page, "engine_ready")).toHaveLength(0);
+  expect(await typed(page, "engine_port")).toHaveLength(0);
   expect(kiwoom.tokenRequests).toHaveLength(0);
   expect(kiwoom.sockets).toHaveLength(0);
 });
 
-test("앱이 보낼 수 있는 명령은 허용 목록뿐이고, 인사 전의 명령은 받지 않는다", async ({ page, kiwoom, gateway }) => {
+test("앱이 보낼 수 있는 명령은 허용 목록뿐이고, 금고 창은 엔진 명령을 중계하지 않는다", async ({ page, kiwoom, gateway }) => {
   void gateway;
   await openVaultWithTwoKeys(page);
   await post(page, { type: "engine_command", id: 10, command: { type: "want_symbols", symbols: ["005930"] } });
-  await expect.poll(async () => (await typed(page, "failed")).map((reply) => [reply.id, reply.code])).toEqual([[10, "unsupported"]]);
+  await expect.poll(async () => (await typed(page, "failed")).map((reply) => [reply.id, reply.code])).toEqual([[10, "unknown_command"]]);
   await startEngine(page, kiwoom);
   const key = { broker: "kiwoom", label: "x", appKey: "SYNTH-APPKEY-injected", appSecret: "SYNTH-SECRET-injected" };
-  await post(page, { type: "engine_command", id: 11, command: { type: "add_key", id: await fingerprintOf(key.appKey), key } });
-  await post(page, { type: "engine_command", id: 12, command: { type: "place_order", key: "x", command: {} } });
-  await post(page, { type: "engine_command", id: 13, command: { type: "remove_key", id: await fingerprintOf(KEY_ONE.appKey) } });
-  await expect.poll(async () => (await typed(page, "failed")).map((reply) => [reply.id, reply.code])).toEqual([[10, "unsupported"], [11, "unknown_command"], [12, "unknown_command"], [13, "unknown_command"]]);
+  await postPort(page, { type: "command", id: 11, command: { type: "add_key", id: await fingerprintOf(key.appKey), key } });
+  await postPort(page, { type: "command", id: 12, command: { type: "place_order", key: "x", command: {} } });
+  await postPort(page, { type: "command", id: 13, command: { type: "remove_key", id: await fingerprintOf(KEY_ONE.appKey) } });
+  await expect.poll(async () => (await typed(page, "failed")).map((reply) => [reply.id, reply.code])).toEqual([[10, "unknown_command"], [11, "unknown_command"], [12, "unknown_command"], [13, "unknown_command"]]);
   expect(kiwoom.tokenRequests.map((request) => request.appKey)).not.toContain(key.appKey);
   expect(kiwoom.liveSockets()).toHaveLength(2);
 });

@@ -9,6 +9,7 @@ import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import type { VaultFailure } from "../protocol";
+import type { OrderTiming } from "./portProtocol";
 import type { EngineOrderEvent, EngineOrderWire } from "./types";
 
 export const JOURNAL_WINDOW_MS = 24 * 3_600_000;
@@ -156,7 +157,7 @@ export function auditResultOf(outcome: GatewayOutcome): OrderAuditResult {
 }
 
 export interface OrderTarget {
-  orderResult(id: number, key: string, outcome: GatewayOutcome, text?: string): void;
+  orderResult(id: number, key: string, outcome: GatewayOutcome, text?: string, timing?: OrderTiming): void;
   done(id: number): void;
   failed(id: number, code: VaultFailure): void;
 }
@@ -171,6 +172,8 @@ export interface OrderDeskDeps<TPort extends OrderTarget = OrderTarget> {
   readonly isLive?: (port: TPort) => boolean;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
+  readonly measure?: () => boolean;
+  readonly epochNow?: () => number;
 }
 
 type DeskStage = "idle" | "starting" | "ready" | "locked";
@@ -188,10 +191,11 @@ interface InFlight<TPort extends OrderTarget> {
   stage: "claimed" | "permitted" | "sent";
   aborted: boolean;
   text?: string;
+  timing?: { tClick?: number; tWorker: number; tAuditStart?: number; tAuditEnd?: number; tEngineSend?: number };
 }
 
 type QueuedAction<TPort extends OrderTarget> =
-  | { readonly kind: "place"; readonly port: TPort; readonly id: number; readonly order: SignedOrder; readonly timer: unknown }
+  | { readonly kind: "place"; readonly port: TPort; readonly id: number; readonly order: SignedOrder; readonly tClick?: number; readonly timer: unknown }
   | { readonly kind: "switch"; readonly port: TPort; readonly id: number; readonly signed: SignedOrderSwitch; readonly timer: unknown }
   | { readonly kind: "resolve"; readonly port: TPort; readonly id: number; readonly resolution: SignedOrderResolution; readonly timer: unknown };
 
@@ -206,8 +210,13 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private readonly resolutions = new Map<string, { readonly port: TPort; readonly id: number; readonly resolution: SignedOrderResolution }>();
   private readonly reporting = new Map<string, Promise<void>>();
   private startupQueue: QueuedAction<TPort>[] = [];
+  private activeSendFlight: InFlight<TPort> | null = null;
 
   constructor(private readonly deps: OrderDeskDeps<TPort>) {}
+
+  noteOrderSend(atMs: number): void {
+    if (this.activeSendFlight?.timing) this.activeSendFlight.timing.tEngineSend = atMs;
+  }
 
   get currentSwitch(): boolean | null {
     return this.switchKnown ? this.switchOn : null;
@@ -259,7 +268,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     this.drainQueue();
   }
 
-  place(port: TPort, id: number, order: SignedOrder): Promise<void> {
+  place(port: TPort, id: number, order: SignedOrder, tClick?: number): Promise<void> {
     this.pruneExpired();
     const key = order.idempotencyKey;
     if (this.stage === "idle" || this.stage === "locked") {
@@ -267,7 +276,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       return Promise.resolve();
     }
     if (this.stage === "starting") {
-      this.enqueuePlace(port, id, order);
+      this.enqueuePlace(port, id, order, tClick);
       return Promise.resolve();
     }
     const inflight = this.inFlight.get(key);
@@ -296,7 +305,8 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     const atMs = this.deps.now();
     const claimed: JournalRecord = { key, command: order.command, atMs, state: "claimed" };
     this.records.set(key, claimed);
-    const flight: InFlight<TPort> = { key, command: order.command, atMs, waiters: [{ port, id }], stage: "claimed", aborted: false };
+    const timing = this.deps.measure?.() && this.deps.epochNow ? { ...(tClick === undefined ? {} : { tClick }), tWorker: this.deps.epochNow() } : undefined;
+    const flight: InFlight<TPort> = { key, command: order.command, atMs, waiters: [{ port, id }], stage: "claimed", aborted: false, ...(timing === undefined ? {} : { timing }) };
     this.inFlight.set(key, flight);
     return this.runClaim(flight, order, claimed);
   }
@@ -392,8 +402,8 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     return this.deps.isLive ? this.deps.isLive(port) : true;
   }
 
-  private answer(port: TPort, id: number, key: string, outcome: GatewayOutcome, text?: string): void {
-    if (this.isLive(port)) port.orderResult(id, key, outcome, text);
+  private answer(port: TPort, id: number, key: string, outcome: GatewayOutcome, text?: string, timing?: OrderTiming): void {
+    if (this.isLive(port)) port.orderResult(id, key, outcome, text, timing);
   }
 
   private done(port: TPort, id: number): void {
@@ -404,12 +414,13 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     if (this.isLive(port)) port.failed(id, code);
   }
 
-  private enqueuePlace(port: TPort, id: number, order: SignedOrder): void {
+  private enqueuePlace(port: TPort, id: number, order: SignedOrder, tClick?: number): void {
     const item: QueuedAction<TPort> = {
       kind: "place",
       port,
       id,
       order,
+      ...(tClick === undefined ? {} : { tClick }),
       timer: this.deps.setTimer(() => {
         const index = this.startupQueue.indexOf(item);
         if (index < 0) return;
@@ -457,7 +468,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     this.startupQueue = [];
     for (const item of queued) {
       this.deps.clearTimer(item.timer);
-      if (item.kind === "place") void this.place(item.port, item.id, item.order);
+      if (item.kind === "place") void this.place(item.port, item.id, item.order, item.tClick);
       else if (item.kind === "switch") void this.setSwitch(item.port, item.id, item.signed);
       else this.resolve(item.port, item.id, item.resolution);
     }
@@ -479,7 +490,9 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
         return;
       }
     }
+    if (flight.timing && this.deps.epochNow) flight.timing.tAuditStart = this.deps.epochNow();
     const [, firstIntent] = await Promise.all([this.deps.journal.put(claimed), this.deps.audit.intent({ order, origin: "web" })]);
+    if (flight.timing && this.deps.epochNow) flight.timing.tAuditEnd = this.deps.epochNow();
     if (flight.aborted) {
       if ((firstIntent.ok && firstIntent.state === "recorded") || (!firstIntent.ok && firstIntent.code === "not_connected")) {
         await this.markNotSentAndReport(flight);
@@ -537,7 +550,12 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       return;
     }
     flight.stage = "sent";
-    this.deps.send({ type: "place_order", key, command: order.command });
+    this.activeSendFlight = flight;
+    try {
+      this.deps.send({ type: "place_order", key, command: order.command });
+    } finally {
+      this.activeSendFlight = null;
+    }
   }
 
   private async markNotSentAndReport(flight: InFlight<TPort>): Promise<void> {
@@ -556,7 +574,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
 
   private answerWaiters(flight: InFlight<TPort>, outcome: GatewayOutcome, text?: string): void {
     const waiters = flight.waiters.splice(0);
-    for (const waiter of waiters) this.answer(waiter.port, waiter.id, flight.key, outcome, text);
+    for (const waiter of waiters) this.answer(waiter.port, waiter.id, flight.key, outcome, text, flight.timing);
   }
 
   private async settled(key: string, outcome: GatewayOutcome): Promise<void> {

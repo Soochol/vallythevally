@@ -19,7 +19,7 @@ export const ORDER_WAIT_MS = 30_000;
 export const GATEWAY_ACCOUNTS_WAIT_MS = 3_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
-export type EngineChannel = Pick<EnginePort, "request" | "subscribe">;
+export type EngineChannel = Pick<EnginePort, "request" | "subscribe"> & { readonly isMeasuring?: boolean };
 
 export interface EngineAnswer {
   readonly outcome: GatewayOutcome;
@@ -65,19 +65,20 @@ export class EngineTransport {
   }
 
   query(target: EngineAccountTarget, query: EngineAccountQuery): Promise<EngineAnswer> {
-    return this.send("query", { type: "engine_query", target, query }, QUERY_WAIT_MS, false);
+    return this.send("query", { type: "query", target, query }, QUERY_WAIT_MS, false);
   }
 
   order(order: SignedOrder): Promise<EngineAnswer> {
-    return this.send("order", { type: "engine_order", order }, ORDER_WAIT_MS, true);
+    const tClick = this.channel.isMeasuring ? performance.timeOrigin + performance.now() : undefined;
+    return this.send("order", tClick === undefined ? { type: "order", order } : { type: "order", order, tClick }, ORDER_WAIT_MS, true);
   }
 
   orderSwitchTo(signed: SignedOrderSwitch): Promise<EngineAnswer> {
-    return this.send("switch", { type: "engine_order_switch", signed }, ORDER_WAIT_MS, true, signed.enabled);
+    return this.send("switch", { type: "order_switch", signed }, ORDER_WAIT_MS, true, signed.enabled);
   }
 
   resolve(resolution: SignedOrderResolution): Promise<EngineAnswer> {
-    return this.send("resolve", { type: "engine_order_resolve", resolution }, ORDER_WAIT_MS, true);
+    return this.send("resolve", { type: "order_resolve", resolution }, ORDER_WAIT_MS, true);
   }
 
   onEvent(handler: (event: EngineOrderEvent) => void): () => void {
@@ -108,18 +109,18 @@ export class EngineTransport {
 
   private receive(reply: EngineReply): void {
     switch (reply.type) {
-      case "engine_query_result":
+      case "query_result":
         return this.settle(reply.id, ["query"], () => ({ outcome: isOutcome(reply.outcome) ? reply.outcome : failure("unknown") }));
-      case "engine_order_result":
+      case "order_result":
         return this.settle(reply.id, ["order"], () => {
           const outcome = isOutcome(reply.outcome) ? reply.outcome : failure("unknown");
           return typeof reply.text === "string" ? { outcome, text: reply.text } : { outcome };
         });
-      case "result":
+      case "done":
         return this.settle(reply.id, ["switch", "resolve"], (pending) => ({ outcome: pending.kind === "switch" ? { status: "ok", reply: { type: "order_switch", enabled: pending.enabled } } : { status: "ok", reply: { type: "done" } } }));
       case "failed":
         return this.settle(reply.id, ["query", "order", "switch", "resolve"], () => ({ outcome: failure(VAULT_FAILURE_CODES[String(reply.code)] ?? "unknown") }));
-      case "engine_order_event":
+      case "order_event":
         return this.event(reply.event);
     }
   }

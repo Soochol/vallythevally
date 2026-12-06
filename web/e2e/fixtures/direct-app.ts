@@ -177,7 +177,12 @@ export class OrderAuditDesk {
 }
 
 export async function showDirectMeta(context: BrowserContext): Promise<void> {
-  await context.addInitScript(() => {
+  await context.addInitScript((vaultOrigin) => {
+    window.addEventListener("message", (event) => {
+      if (event.origin === vaultOrigin && event.data && typeof event.data === "object" && (event.data as { type?: string }).type === "engine_port" && event.ports[0]) {
+        (window as unknown as { __e2eEnginePort?: MessagePort }).__e2eEnginePort = event.ports[0];
+      }
+    });
     const add = () => {
       if (!document.head) return false;
       if (document.querySelector('meta[name="tikk-direct"]')) return true;
@@ -193,7 +198,7 @@ export async function showDirectMeta(context: BrowserContext): Promise<void> {
       });
       observer.observe(document, { childList: true, subtree: true });
     }
-  });
+  }, VAULT_ORIGIN);
 }
 
 export async function routeHubTickets(context: BrowserContext, hub: FakeFeedHub): Promise<void> {
@@ -228,7 +233,11 @@ export async function storeVaultKey(page: Page, key: { label: string; appKey: st
 export const appFrameCount = (page: Page): Promise<number> => page.locator("iframe[hidden]").count();
 
 export async function postToEngine(page: Page, message: Record<string, unknown>): Promise<void> {
-  await page.evaluate(({ origin, body }) => (document.querySelector("iframe[hidden]") as HTMLIFrameElement).contentWindow!.postMessage(body, origin), { origin: VAULT_ORIGIN, body: message });
+  await page.evaluate((body) => {
+    const port = (window as unknown as { __e2eEnginePort?: MessagePort }).__e2eEnginePort;
+    if (!port) throw new Error("enginePort not attached");
+    port.postMessage(body);
+  }, message);
 }
 
 export const registeredSymbols = (kiwoom: SyntheticKiwoom): Set<string> => {

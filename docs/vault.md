@@ -87,22 +87,26 @@
 - 기기 설정이다. 금고 IndexedDB의 `engineDisabledKeys`(지문 목록, 봉인 저장)에만 두고 동기화 묶음에는 넣지 않는다.
 - 쓰지 않는 키는 `set_key_disabled`를 먼저 보낸 뒤 `add_key`하므로 이 기기에서 토큰을 받지 않는다.
 
-### 앱 포트 메시지
+### 앱 포트 메시지(직통 MessagePort)
 
-- 앱 → 금고: `engine_hello {id, version, claimFirst?}`, `engine_command {id, command}`. 명령은 `want_symbols`(1,000개 이하)·`set_key_disabled`·`key_in_use_elsewhere`·`key_owner {id, owned}`·`retry_key`·`reconnect`만 받는다. `add_key`·`place_order` 등은 `unknown_command`로 거절하고, 인사 전의 명령은 `unsupported`다.
-- 금고 → 앱: `engine_ready {version}`, `engine_unavailable {reason}`(`version`·`no_shared_worker`·`other_engine`·`load_failed`), `engine_keys`, `engine_event`(키·자리·세션), `engine_market`(16ms 묶음, 같은 종목·거래소 호가는 마지막 것만).
-- 버전 상수는 `ENGINE_VERSION`(`protocol.ts`) 하나다.
-- claim 먼저(`claimFirst`): 키움 토큰은 키당 하나만 살아서, 엔진이 토큰을 받으면 다른 곳(앱·다른 브라우저)의 토큰이 무효가 된다. 어느 포트든 `engine_hello`에 `claimFirst: true`를 실으면 그 워커는 키 주인(`key_owner`)이 확인되기 전까지 모든 키를 꺼진 키로 넣는다(`add_key` 앞의 `set_key_disabled(true)`). 선택 칸이라 `ENGINE_VERSION`은 올리지 않고, 없는 인사는 지금처럼 바로 켠다.
+- 포트 넘기기: 앱이 금고 iframe에 `engine_hello {id, version, claimFirst?, measure?}`를 보내면 금고 iframe은 `MessageChannel`을 만들어 한쪽을 SharedWorker에 넘기고 다른 한쪽을 `postMessage({type: "engine_port", version}, appOrigin, [port])`로 부모 탭에 한 번 넘긴다. 그 뒤 모든 엔진 메시지는 이 `MessagePort`를 통해 앱 탭과 SharedWorker 사이에서 직접 오가며 금고 페이지를 지나지 않는다. 금고 iframe에는 워커 띄우기, 포트 넘기기, 탭 생존 잠금만 남는다.
+- 워커 입구 검증: 워커는 포트에서 받은 모든 입력을 믿지 않고 입구 파서(`portProtocol.ts`의 `parseAppPortMessage`)로 모양과 허용 목록을 거른다.
+- 앱 → 워커(포트): `command {id, command}`(`want_symbols` 1,000개 이하·`set_key_disabled`·`key_in_use_elsewhere`·`key_owner {id, owned}`·`retry_key`·`reconnect`), `order {id, order, tClick?}`, `order_switch {id, signed}`, `order_resolve {id, resolution}`, `query {id, target, query}`, `public_ip {id}`, `bye`. `add_key`·`place_order`·`remove_key` 등은 `unknown_command`로 거절한다. 금고 iframe은 `engine_command` 등 엔진 중계 명령을 받지 않는다(`unknown_command`).
+- 워커 → 앱(포트): `ready {version}`, `locked`, `unavailable {reason}`(`version`·`no_shared_worker`·`other_engine`·`load_failed`), `keys`(비밀 없는 목록, 저장소 변경 때마다 모든 포트에 방송), `event`(키·자리·세션·`key_account`), `market`(배처 묶음), `order_result {id, key, outcome, text?, timing?}`, `order_event {event}`, `query_result {id, outcome}`, `done {id}`, `failed {id, code}`.
+- 금고 → 앱(창 메시지): `engine_port {version}`(포트 이전), `engine_unavailable {reason}`. 버전 상수는 `ENGINE_VERSION`(`protocol.ts`, 현재 `2`) 하나다. 판이 다르면 포트를 만들지 않고 `engine_unavailable(version)`만 답한다.
+- 배처(`vault/engine/batcher.ts`): 한가할 때 첫 시세 프레임은 타이머 없이 즉시 보낸다. 직전에 보낸 지 `MARKET_COALESCE_MS`(4ms) 안에 온 것만 모아 창 끝에 한 번 보낸다. 같은 종목·거래소의 호가는 마지막 값만 남긴다.
+- 구간 측정 시각 칸: 문서에 `<meta name="tikk-measure" content="on">`이 있을 때만 `engine_hello`에 `measure: true`를 싣는다. 이 포트에 나가는 `market` 메시지에만 `timing {t1, t2, t3}`(소켓 수신·엔진 출력·포트 전송, `performance.timeOrigin + performance.now()`)이 붙고, 앱이 `t4`(포트 수신)·`t5`(스토어 반영)를 붙여 `window.__tikkMeasure.market`에 쌓는다. 주문도 같은 방식으로 `tClick`·`tWorker`·`tAuditStart`·`tAuditEnd`·`tEngineSend`·`tAppResult`를 `window.__tikkMeasure.orders`에 쌓는다. meta가 없으면 시각 칸도 버퍼도 만들지 않는다.
+- claim 먼저(`claimFirst`): 키움 토큰은 키당 하나만 살아서, 엔진이 토큰을 받으면 다른 곳(앱·다른 브라우저)의 토큰이 무효가 된다. 어느 포트든 `engine_hello`에 `claimFirst: true`를 실으면 그 워커는 키 주인(`key_owner`)이 확인되기 전까지 모든 키를 꺼진 키로 넣는다(`add_key` 앞의 `set_key_disabled(true)`). 없는 인사는 바로 켠다.
 - `key_owner {id, owned}`: 앱이 키 주인 claim 결과를 알린다. `owned: true`이면 주인으로 표시하고 꺼짐을 풀어 토큰을 받는다(앞서 `owned: false`로 막힌 키면 `retry_key`도 함께 보낸다). `owned: false`이면 엔진에 `key_in_use_elsewhere`를 보내고 꺼진 채로 둔다. 저장된 `쓰지 않기` 키는 주인이어도 꺼져 있다. 주인 상태는 워커 메모리에 하나만 두고 저장하지 않으며, `lock`과 목록에서 빠진 키는 다시 "아직 주인 아님"이다.
 - 브라우저에서 연속조회 헤더를 읽을 수 있음을 2026-12-06에 실제 키움 REST로 확인했다(키 없는 요청). 사전 요청은 200이고 `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers`에 `authorization`·`api-id`·`cont-yn`·`next-key`, 응답에 `Access-Control-Expose-Headers: api-id,cont-yn,next-key,resp-cnt,user-data`가 있다. 그래서 엔진의 쪽 읽기(`cont-yn`·`next-key`)가 금고 출처 fetch에서 그대로 된다.
-- `engine_event`는 키 계좌번호를 읽으면 `key_account {key, account}`도 알린다. 키에 계좌번호 칸이 없는 증권사는 토큰을 받은 뒤 엔진이 계좌 조회(`ka00001`)로 읽고, 못 읽으면 5초 뒤 다시 묻는다. 새 포트에도 되풀이한다.
-- 8050이면 엔진이 풀 전체를 멈추고 `engine_event`로 `ip_registration_needed`를 알린다. 앱이 `reconnect`를 보낼 때만 다시 발급한다.
+- `event`는 키 계좌번호를 읽으면 `key_account {key, account}`도 알린다. 키에 계좌번호 칸이 없는 증권사는 토큰을 받은 뒤 엔진이 계좌 조회(`ka00001`)로 읽고, 못 읽으면 5초 뒤 다시 묻는다. 새 포트에도 되풀이한다.
+- 8050이면 엔진이 풀 전체를 멈추고 `event`로 `ip_registration_needed`를 알린다. 앱이 `reconnect`를 보낼 때만 다시 발급한다.
 
 ### 주문(워커 단일 소유, 서명된 주문, 의도 먼저)
 
 - 주문·조회 책상(`OrderDesk`·`QueryDesk`), 멱등 일지, 주문 스위치, 감사 호출은 모두 SharedWorker(`EngineService`) 한 곳만 소유한다. 금고 페이지에는 주문 상태가 없다.
-- 앱 → 금고: `engine_order {id, order}`(`SignedOrder`), `engine_order_switch {id, signed}`(`SignedOrderSwitch`), `engine_order_resolve {id, resolution}`(`SignedOrderResolution`). 모양은 `protocol.ts`의 파서가 거르고, 서명 검증은 하지 않는다. 서명은 감사 경로에서 api가 검증한다.
-- 금고 → 앱: `engine_order_result {id, key, outcome, text?}`(`outcome`은 `GatewayOutcome`, `text`는 1904 같은 중립 문구), `engine_order_event {event}`(`order_result`·`order_unresolved`·`order_manual`·`order_resolved`·`order_switch`·`account`). `account`는 계좌 소켓의 체결·잔고 변화 알림 `{target, update}`이고 계좌번호·주문번호·체결 수량뿐이라 비밀이 없다.
+- 앱 → 워커(포트): `order {id, order, tClick?}`(`SignedOrder`), `order_switch {id, signed}`(`SignedOrderSwitch`), `order_resolve {id, resolution}`(`SignedOrderResolution`). 모양은 `portProtocol.ts`의 `parseAppPortMessage`가 거르고, 서명 검증은 하지 않는다. 서명은 감사 경로에서 api가 검증한다.
+- 워커 → 앱(포트): `order_result {id, key, outcome, text?, timing?}`(`outcome`은 `GatewayOutcome`, `text`는 1904 같은 중립 문구), `order_event {event}`(`order_result`·`order_unresolved`·`order_manual`·`order_resolved`·`order_switch`·`account`). `account`는 계좌 소켓의 체결·잔고 변화 알림 `{target, update}`이고 계좌번호·주문번호·체결 수량뿐이라 비밀이 없다. 새로 붙은 포트에는 끝나지 않은 주문(`order_unresolved`)과 수동 확인 대상(`order_manual`)을 다시 알려 준다.
 - 감사 호출은 워커가 직접 `<앱 출처>/v1/orders/{intent,result,switch,unresolved}`를 `credentials: "include"`로 부른다(15초 제한). `api`는 금고 출처의 CORS와 사전 요청을 허용한다.
 - 책상 단계: `starting`(일지·스위치 읽기 → `claimed`·`permitted`를 `refused(not_connected)`로 정산 → `settled` 보고 밀어내기 → `/v1/orders/unresolved`로 되살리기) → `ready`. `starting` 동안 온 주문은 줄에 세웠다가 처리하고, 10초를 넘으면 `not_connected`로 답한다.
 - 맡음은 동기다: `place`가 들어오면 어떤 `await`보다 먼저 메모리 색인에 키를 올려 같은 키의 둘째 요청이 첫 요청에 합류한다. `claimed` 일지 쓰기와 의도 감사 호출은 함께 시작하고, 둘 다 끝난 뒤 `sent`를 일지에 쓰고 나서야 엔진에 `place_order`를 보낸다. 의도 응답 유실 뒤 같은 맡음 안에서 다시 보낸 `duplicate`만 허가로 보고, 첫 응답 `duplicate`는 수동 확인으로 둔다.
@@ -131,7 +135,7 @@
 
 ### 계좌 조회와 공인 IP
 
-- 앱 → 금고: `engine_query {id, target, query}`. `target`은 `{broker, brokerAccount}`, `query`는 `balance`·`holdings`·`open_orders`·`fills`·`buying_power {symbol, price}`다. 서명이 없다(읽기라서). 금고 → 앱: `engine_query_result {id, outcome}`(`GatewayOutcome`).
+- 앱 → 워커(포트): `query {id, target, query}`. `target`은 `{broker, brokerAccount}`, `query`는 `balance`·`holdings`·`open_orders`·`fills`·`buying_power {symbol, price}`다. 서명이 없다(읽기라서). 워커 → 앱(포트): `query_result {id, outcome}`(`GatewayOutcome`).
 - `QueryDesk`는 워커에 하나만 두고 포트별 대기 표를 관리한다. 포트가 떠나면 그 포트의 대기만 정리하고, 잠그면 대기 중인 조회 모두에 `not_connected`로 답한다. 엔진이 준비되지 않았으면 `not_connected`로 바로 답한다.
 - 앱 → 금고: `public_ip {id}`. 금고 페이지가 이때만 `https://api.ipify.org`를 한 번 부른다(쿠키·참조 주소 없음, 8초 제한, IPv4 모양만 받음). 금고 → 앱: `public_ip {id, ip}`, 실패는 `failed`의 `ip_check_failed`다. 키·토큰은 보내지 않는다.
 
@@ -161,7 +165,7 @@
 | 서명된 주문: 스위치 꺼짐·켜기, 의도 먼저, 같은 키 한 번만, 서버 거절 시 미전송, 1904 중립 문구, 끊긴 주문 unknown과 서명 확정, 계좌번호 읽기 | `e2e/vault-engine-orders.spec.ts`, `src/vault/engine/orders.test.ts`, `crates/direct-engine/tests/trading.rs` |
 | 계좌 조회 요청·결과 짝짓기, 공인 IP 확인(IPv4만, 오류는 null), 조회·IP 명령 모양 | `src/vault/engine/queries.test.ts`, `publicIp.test.ts`, `protocol.test.ts`, `crates/direct-engine/tests/trading.rs`, `e2e/vault-engine-orders.spec.ts` 마지막 시험 |
 | 증권사 카드의 웹 주문 칩, 증권사 안내 두 줄, 이 PC IP 확인(누를 때만 외부 호출, 실패 경고), 한국투자는 IP 칸 없음 | `src/features/key-wizard/*.test.*`, `e2e/key-wizard-broker-picker.spec.ts` |
-| 실행기(http 단계·소켓·단일 타이머)·서비스(키 합집합·잠금·재생)·묶음(16ms·마지막 호가)·명령 허용 목록 | `src/vault/engine/*.test.ts` |
+| 실행기(http 단계·소켓·단일 타이머)·서비스(키 합집합·잠금·재생)·묶음(한가할 때 즉시·4ms 모으기·마지막 호가)·직통 포트 입구 검증 | `src/vault/engine/*.test.ts`, `src/feed/enginePort.test.ts` |
 
 ## 아직 없는 것
 
