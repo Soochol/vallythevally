@@ -1,5 +1,5 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { tapeRowHeightPx } from "../../persist/density";
+import { type Density, tapeRowHeightPx } from "../../persist/density";
 import { useDensity } from "../../stores/ui";
 import { type RowRange, visibleRowRange } from "../order/priceRange";
 
@@ -23,9 +23,9 @@ export interface WindowedRows {
   readonly width: number;
 }
 
-export function useWindowedRows(rowCount: number, rowHeightPx?: number): WindowedRows {
+export function useWindowedRows(rowCount: number, rowHeightPx?: number | ((density: Density) => number)): WindowedRows {
   const density = useDensity();
-  const rowHeight = rowHeightPx ?? tapeRowHeightPx(density);
+  const rowHeight = typeof rowHeightPx === "function" ? rowHeightPx(density) : (rowHeightPx ?? tapeRowHeightPx(density));
   const scroller = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState<Viewport>({ top: 0, height: FIRST_PAINT_HEIGHT_PX, width: FIRST_PAINT_WIDTH_PX });

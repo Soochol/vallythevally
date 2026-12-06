@@ -171,13 +171,16 @@
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { .ui-mode-bar { background:var(--glass-solid); } }
   @media (prefers-reduced-transparency:reduce) { .ui-mode-bar { background:var(--glass-solid); -webkit-backdrop-filter:none; backdrop-filter:none; } }
 
-  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) :where(.ui-seg-item, .ui-chip) { padding-inline:var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); }
-  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-seg[data-size=sm] .ui-seg-item { padding-inline:var(--ctrl-gap-s); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel, .dock-window-host:not([data-window-kind="chart"])) :where(.ui-seg-item, .ui-chip) { padding-inline:var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel, .dock-window-host:not([data-window-kind="chart"])) .ui-seg[data-size=sm] .ui-seg-item { padding-inline:var(--ctrl-gap-s); }
   :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-seg[data-size=xs] .ui-seg-item { height:var(--ctrl-xs); font-size:var(--ctrl-fs-sub); }
-  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-chip[data-size=xs] { font-size:var(--ctrl-fs-sub); }
-  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-field-label { font-size:var(--ctrl-fs-s); }
-  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-notice { gap:var(--ctrl-gap); padding-inline:var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
-  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) :where(.ui-seg-sub, .ui-field-help, .ui-field-error) { font-size:var(--ctrl-fs-sub); }
+  :where(.dock-window-host:not([data-window-kind="chart"])) .ui-seg[data-size=xs] .ui-seg-item { height:calc(var(--ctrl-xs) - var(--size-4)); padding-inline:var(--ctrl-pad-x); font-size:var(--ctrl-fs-sub); }
+  :where(.dock-window-host:not([data-window-kind="chart"])) .ui-badge { height:calc(var(--win-chip-h) + var(--size-2)); font-size:var(--fs-row-sub); }
+  :where(.dock-window-host:not([data-window-kind="chart"])) .ui-live-status { font-size:var(--ctrl-fs-s); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel, .dock-window-host:not([data-window-kind="chart"])) .ui-chip[data-size=xs] { font-size:var(--ctrl-fs-sub); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel, .dock-window-host:not([data-window-kind="chart"])) .ui-field-label { font-size:var(--ctrl-fs-s); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel, .dock-window-host:not([data-window-kind="chart"])) .ui-notice { gap:var(--ctrl-gap); padding-inline:var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel, .dock-window-host:not([data-window-kind="chart"])) :where(.ui-seg-sub, .ui-field-help, .ui-field-error) { font-size:var(--ctrl-fs-sub); }
 
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
     .touch-area { position: relative; }

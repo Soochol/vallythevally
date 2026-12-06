@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
+import { findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -243,6 +243,16 @@ describe("밀도 표 정합", () => {
     expect(findControlDensityViolations(TOKENS_PATH, brokenRatio, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
     const brokenCap = `${tokensText}\n[data-density="max"] { --ctrl-row: 44px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
+  });
+
+  it("창 본문 7단계 밀도 토큰이 단조 증가·compact=:root·글자 비율·폰 리셋을 만족한다", () => {
+    const tokensText = rawSources[TOKENS_PATH]!;
+    expect(findWindowDensityViolations(TOKENS_PATH, tokensText, DENSITY_SCALE)).toEqual([]);
+    const brokenCompact = tokensText.replace("[data-density=\"compact\"] { --win-colhead-h: 24px;", "[data-density=\"compact\"] { --win-colhead-h: 26px;");
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenCompact, DENSITY_SCALE).map((violation) => violation.detail)).toContain(":root --win-colhead-h: 24 !== compact 26px");
+    const brokenMono = tokensText.replace("[data-density=\"ultra\"] { --win-colhead-h: 22px;", "[data-density=\"ultra\"] { --win-colhead-h: 20px;");
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenMono, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro→ultra --win-colhead-h: 20px >= 20px");
+    expect(tokensText).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{[^}]*--win-colhead-h:\s*24px[^}]*--win-pad-x:\s*var\(--s4\)[^}]*--win-pad-xs:\s*var\(--s3\)[^}]*--win-gap:\s*var\(--s2\)[^}]*--win-chip-h:\s*16px/);
   });
 
   it("market-window.css 7단계 호가 블록이 tokens.css 표(--fs-row-N·--fs-row-sub-N)와 DENSITY_SCALE에 일치한다", () => {
