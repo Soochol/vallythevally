@@ -16,7 +16,7 @@ export interface EngineWorkerKey {
 
 export interface AppOnlyAccountListing {
   readonly broker: VaultBroker;
-  readonly brokerAccount: string;
+  readonly brokerAccount: string | null;
   readonly alias: string;
 }
 
@@ -43,7 +43,7 @@ export async function engineKeySet(source: EngineKeySource): Promise<EngineKeySe
   const appOnlyAccounts: AppOnlyAccountListing[] = [];
   for (const key of keys) {
     if (!isBroker(key.broker) || BROKER_PROFILE[key.broker].placement.web !== "app_only") continue;
-    if (key.accountNo && isBrokerAccount(key.accountNo)) appOnlyAccounts.push({ broker: key.broker, brokerAccount: key.accountNo, alias: key.label });
+    appOnlyAccounts.push({ broker: key.broker, brokerAccount: key.accountNo && isBrokerAccount(key.accountNo) ? key.accountNo : null, alias: key.label });
   }
   return {
     workerKeys: direct.map((key, index) => ({

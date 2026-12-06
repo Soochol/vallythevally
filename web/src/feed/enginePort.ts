@@ -94,7 +94,8 @@ export function appOnlyOf(value: unknown): AppOnlyAccountListing[] {
   for (const item of value as unknown[]) {
     if (typeof item !== "object" || item === null) continue;
     const { broker, brokerAccount, alias } = item as { broker?: unknown; brokerAccount?: unknown; alias?: unknown };
-    if (!isBroker(broker) || !isBrokerAccount(brokerAccount) || typeof alias !== "string") continue;
+    if (!isBroker(broker) || typeof alias !== "string") continue;
+    if (brokerAccount !== null && !isBrokerAccount(brokerAccount)) continue;
     items.push({ broker, brokerAccount, alias });
   }
   return items;

@@ -191,7 +191,7 @@ test("직결 모드에서 한투 키만 저장돼 있으면 연결 확인 중에
     deliver(fakeWindow, { type: "ready", status: { keys: 1, brokers: [], connected: false } });
     act(() => {
       useKeyPresenceStore.getState().setEngine("ready");
-      useKeyPresenceStore.getState().receiveKeys([{ id: "K".repeat(43), broker: "kis", alias: "한투", disabled: false }]);
+      useKeyPresenceStore.getState().receiveKeys([], [{ broker: "kis", brokerAccount: "12345678-01", alias: "한투" }]);
     });
     expect(screen.getByTestId("key-connect-status").textContent).toBe("저장됨 · 데스크톱 앱에서 주문");
     client.clear();
@@ -207,6 +207,19 @@ test("직결 모드에서 키움 키가 모두 비활성이면 연결 확인 중
       useKeyPresenceStore.getState().receiveKeys([{ id: "L".repeat(43), broker: "kiwoom", alias: "주계좌", disabled: true }]);
     });
     expect(screen.getByTestId("key-connect-status").textContent).toBe("사용 중지됨");
+    client.clear();
+  });
+});
+
+test("직결 모드에서 키움 키는 꺼져 있고 한투 키가 있으면 앱에서 주문한다고 보인다", () => {
+  withDirectMeta(() => {
+    const { client, fakeWindow } = renderPanel();
+    deliver(fakeWindow, { type: "ready", status: { keys: 2, brokers: [], connected: false } });
+    act(() => {
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys([{ id: "L".repeat(43), broker: "kiwoom", alias: "주계좌", disabled: true }], [{ broker: "kis", brokerAccount: null, alias: "한투" }]);
+    });
+    expect(screen.getByTestId("key-connect-status").textContent).toBe("저장됨 · 데스크톱 앱에서 주문");
     client.clear();
   });
 });

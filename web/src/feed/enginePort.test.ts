@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { installEngineCaller, installedEngineCaller } from "../gateway/transport";
 import { encodeMarketBatch } from "../vault/engine/marketWire";
 import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
-import { ENGINE_READY_WAIT_MS, EnginePort, HIDDEN_RELEASE_MS, type FrameMessageEvent, type MarketMeasureEntry, type OrderMeasureEntry, type WorkerPort } from "./enginePort";
+import { appOnlyOf, ENGINE_READY_WAIT_MS, EnginePort, HIDDEN_RELEASE_MS, type FrameMessageEvent, type MarketMeasureEntry, type OrderMeasureEntry, type WorkerPort } from "./enginePort";
 import { startEnginePort } from "./start";
 
 const ORIGIN = "https://vault.synthetic.test";
@@ -263,5 +263,21 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("앱 전용 키 목록 읽기", () => {
+  test("계좌번호가 없는 한투 키도 목록에 들고, 모르는 증권사와 잘못된 계좌는 버린다", () => {
+    expect(
+      appOnlyOf([
+        { broker: "kis", brokerAccount: "12345678-01", alias: "한투 1" },
+        { broker: "kis", brokerAccount: null, alias: "한투 2" },
+        { broker: "kis", brokerAccount: "abc", alias: "나쁨" },
+        { broker: "other", brokerAccount: null, alias: "모름" },
+      ]),
+    ).toEqual([
+      { broker: "kis", brokerAccount: "12345678-01", alias: "한투 1" },
+      { broker: "kis", brokerAccount: null, alias: "한투 2" },
+    ]);
   });
 });

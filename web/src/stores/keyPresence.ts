@@ -131,7 +131,7 @@ export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "
 export const accountSignatureOf = (state: Pick<KeyPresenceState, "keys"> & Partial<Pick<KeyPresenceState, "appOnlyAccounts">>): string =>
   [
     ...state.keys.flatMap((key) => (key.account === null ? [] : [`${key.broker}:${key.account}`])),
-    ...(state.appOnlyAccounts ?? []).map((item) => `${item.broker}:${item.brokerAccount}`),
+    ...(state.appOnlyAccounts ?? []).flatMap((item) => (item.brokerAccount === null ? [] : [`${item.broker}:${item.brokerAccount}`])),
   ].join("|");
 
 export const hasDirectAccount = (state: Pick<KeyPresenceState, "keys">): boolean =>

@@ -91,7 +91,7 @@ function directRuntimeOver(client: GatewayClient, signer: ReturnType<typeof brow
     appOnlyRows: () =>
       useKeyPresenceStore
         .getState()
-        .appOnlyAccounts.map((row) => ({ target: { broker: row.broker, brokerAccount: row.brokerAccount }, label: row.alias })),
+        .appOnlyAccounts.flatMap((row) => (row.brokerAccount === null ? [] : [{ target: { broker: row.broker, brokerAccount: row.brokerAccount }, label: row.alias }])),
   });
   return {
     client,

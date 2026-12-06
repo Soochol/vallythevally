@@ -43,7 +43,7 @@ const APP_ONLY_STORED_SUMMARY: DirectConnectSummary = {
 const ALL_KEYS_OFF_SUMMARY: DirectConnectSummary = { state: "idle", stage: 0, refusal: null, detail: null, retryKind: null, targetKeyId: null, statusText: "사용 중지됨" };
 
 export function directConnectSummary(
-  presence: { readonly engine: EngineState; readonly pool: EnginePoolView | null; readonly keys: readonly PresenceKey[] },
+  presence: { readonly engine: EngineState; readonly pool: EnginePoolView | null; readonly keys: readonly PresenceKey[]; readonly appOnly?: readonly { readonly broker: Broker }[] },
   hasKeys: boolean,
   broker?: Broker | null,
 ): DirectConnectSummary {
@@ -53,7 +53,9 @@ export function directConnectSummary(
   if (broker && BROKER_PROFILE[broker].placement.web === "app_only") return APP_ONLY_STORED_SUMMARY;
   const matching = presence.keys.filter((key) => broker === undefined || broker === null || key.broker === broker);
   const relevant = matching.filter((key) => BROKER_PROFILE[key.broker].placement.web === "direct" && !key.disabled);
-  if (relevant.length === 0 && matching.length > 0) return matching.some((key) => !key.disabled) ? APP_ONLY_STORED_SUMMARY : ALL_KEYS_OFF_SUMMARY;
+  const appOnlyStored = (presence.appOnly ?? []).some((item) => broker === undefined || broker === null || item.broker === broker);
+  if (relevant.length === 0 && appOnlyStored) return APP_ONLY_STORED_SUMMARY;
+  if (relevant.length === 0 && matching.length > 0) return ALL_KEYS_OFF_SUMMARY;
   if (presence.pool?.type === "ip_registration_needed") {
     return {
       state: "failed",

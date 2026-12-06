@@ -32,6 +32,8 @@ describe("엔진에 먹일 키", () => {
     ]);
     expect(set.workerKeys.map((key) => key.key.appKey)).toEqual(["SYNTH-APPKEY-1", "SYNTH-APPKEY-2"]);
     expect(set.appOnlyAccounts).toEqual([{ broker: "kis", brokerAccount: "12345678-01", alias: "한투 1" }]);
+    const withoutAccount = await engineKeySet(source([{ ...kis, accountNo: undefined }]));
+    expect(withoutAccount.appOnlyAccounts).toEqual([{ broker: "kis", brokerAccount: null, alias: "한투 1" }]);
     expect(JSON.stringify(set.listing)).not.toContain("SYNTH-");
     expect(JSON.stringify(set.appOnlyAccounts)).not.toContain("SYNTH-");
   });

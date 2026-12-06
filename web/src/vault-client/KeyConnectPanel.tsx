@@ -91,6 +91,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
   const engine = useKeyPresenceStore((s) => s.engine);
   const pool = useKeyPresenceStore((s) => s.pool);
   const presenceKeys = useKeyPresenceStore((s) => s.keys);
+  const appOnlyKeys = useKeyPresenceStore((s) => s.appOnlyAccounts);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => client.receive(event);
@@ -143,7 +144,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
   };
 
   const hasKeys = (status?.keys ?? 0) > 0;
-  const directSummary = directMode ? directConnectSummary({ engine, pool, keys: presenceKeys }, hasKeys) : null;
+  const directSummary = directMode ? directConnectSummary({ engine, pool, keys: presenceKeys, appOnly: appOnlyKeys }, hasKeys) : null;
 
   const retryDirect = () => {
     const controls = installedDirectControls();
