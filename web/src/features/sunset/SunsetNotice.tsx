@@ -1,13 +1,16 @@
-import { useId, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useState } from "react";
 import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
-import { useOrdersStatus } from "../../api/system";
 import { readDirectEnabled } from "../../feed/direct/config";
+import { gatewayRuntime } from "../../gateway/start";
 import { useAccountStore } from "../../stores/account";
 import { DialogFrame } from "../dialog/DialogParts";
 import { SUNSET_CONFIRM_ACTION, SUNSET_TEXT, SUNSET_TITLE } from "./copy";
 
 export const SUNSET_SEEN_STORAGE = "tikk.sunset.appOnlyOrders";
+const APP_ONLY_ACCOUNTS_KEY = ["sunset", "app-only-accounts"] as const;
+const NO_ACCOUNTS: readonly OrdersAccount[] = [];
 
 function loadSeen(): ReadonlySet<string> {
   try {
@@ -26,13 +29,30 @@ function saveSeen(seen: ReadonlySet<string>): void {
   }
 }
 
-const appOnly = (account: OrdersAccount): boolean => BROKER_PROFILE[account.broker].placement.web === "app_only";
+const isAppOnly = (account: OrdersAccount): boolean => BROKER_PROFILE[account.broker].placement.web === "app_only";
+
+async function appOnlyAccounts(): Promise<readonly OrdersAccount[]> {
+  const status = await gatewayRuntime()?.orders.status();
+  return status?.accounts.filter(isAppOnly) ?? NO_ACCOUNTS;
+}
+
+function useAppOnlyAccounts(): readonly OrdersAccount[] {
+  const queryClient = useQueryClient();
+  useEffect(
+    () =>
+      gatewayRuntime()?.client.watchLink((view) => {
+        if (view.link === "open") void queryClient.invalidateQueries({ queryKey: APP_ONLY_ACCOUNTS_KEY });
+      }),
+    [queryClient],
+  );
+  return useQuery({ queryKey: APP_ONLY_ACCOUNTS_KEY, queryFn: appOnlyAccounts, staleTime: Infinity, retry: false, refetchOnWindowFocus: false }).data ?? NO_ACCOUNTS;
+}
 
 function SunsetDialog() {
-  const accounts = useOrdersStatus().data?.accounts;
+  const accounts = useAppOnlyAccounts();
   const [seen, setSeen] = useState(loadSeen);
   const titleId = useId();
-  const unseen = (accounts ?? []).filter((account) => appOnly(account) && !seen.has(account.keyId));
+  const unseen = accounts.filter((account) => !seen.has(account.keyId));
   if (unseen.length === 0) return null;
   const confirm = () => {
     const next = new Set([...seen, ...unseen.map((account) => account.keyId)]);
