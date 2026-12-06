@@ -112,13 +112,7 @@ impl<L: LeaseTable> Drop for InFlightGuard<'_, L> {
             self.settle_unknown();
             return;
         }
-        let now = (self.now)();
-        if let Some(book) = self.cell.lock().expect("셀 잠금").book(&self.ctx, now)
-            && book.in_flight(&self.key)
-        {
-            book.forget(&self.key);
-        }
-        self.done = None;
+        self.release(GatewayOutcome::Err { error: error(GatewayErrorCode::BrokerUnavailable) });
     }
 }
 
@@ -178,6 +172,9 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
         Start::Done(outcome) => return duplicated(call, audit, &key, &outcome).await,
         Start::Wait(mut waiting) => {
             let outcome = waiting.wait_for(Option::is_some).await.ok().and_then(|seen| seen.clone()).unwrap_or_else(unknown_outcome);
+            if !still_recorded(call, &key) {
+                return reply_of(&outcome, false);
+            }
             return duplicated(call, audit, &key, &outcome).await;
         }
         Start::Fenced(manual) => {
@@ -191,17 +188,9 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
         Start::Fresh(done) => done,
     };
     let mut guard = InFlightGuard { cell: call.cell, ctx: *call.ctx, now: call.now, key: key.clone(), done: Some(done), sending: false, sent: None };
-    if AnyAdapter::of(command.target().broker).guards_upstream()
-        && let Some(unavailable) = call.upstream_blocked()
-    {
-        return Err(unavailable);
-    }
-    if cash_only {
-        crate::desk::within_cash(call, port, command).await?;
-    }
-    if !audit_event(call, audit, AuditEvent::OrderIntent { idempotency_key: key.clone(), command: command.clone() }).await {
-        tracing::warn!("주문 의도 감사 기록을 남기지 못해 주문을 보내지 않았다");
-        return Err(error(GatewayErrorCode::BrokerUnavailable));
+    if let Err(refusal) = before_sending(call, port, audit, &key, command, cash_only).await {
+        guard.release(GatewayOutcome::Err { error: refusal.clone() });
+        return Err(refusal);
     }
     guard.sending = true;
     guard.sent = Some((command.clone(), (call.now)()));
@@ -226,6 +215,27 @@ pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_,
         tracing::warn!("주문 결과 감사 기록을 남기지 못했다");
     }
     reply_of(&outcome, false)
+}
+
+async fn before_sending<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, key: &contract::gateway::IdempotencyKey, command: &OrderCommand, cash_only: bool) -> Result<(), GatewayError> {
+    if AnyAdapter::of(command.target().broker).guards_upstream()
+        && let Some(unavailable) = call.upstream_blocked()
+    {
+        return Err(unavailable);
+    }
+    if cash_only {
+        crate::desk::within_cash(call, port, command).await?;
+    }
+    if !audit_event(call, audit, AuditEvent::OrderIntent { idempotency_key: key.clone(), command: command.clone() }).await {
+        tracing::warn!("주문 의도 감사 기록을 남기지 못해 주문을 보내지 않았다");
+        return Err(error(GatewayErrorCode::BrokerUnavailable));
+    }
+    Ok(())
+}
+
+fn still_recorded<L: LeaseTable>(call: &Call<'_, L>, key: &contract::gateway::IdempotencyKey) -> bool {
+    let now = (call.now)();
+    call.cell.lock().expect("셀 잠금").book(call.ctx, now).is_some_and(|book| book.record(key).is_some())
 }
 
 async fn duplicated<L: LeaseTable>(call: &Call<'_, L>, audit: &dyn AuditSink, key: &contract::gateway::IdempotencyKey, outcome: &GatewayOutcome) -> Result<GatewayReply, GatewayError> {
