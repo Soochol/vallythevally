@@ -12,6 +12,7 @@ import { ZoomHintSection } from "../features/system-settings/ZoomHintSection";
 import { cancelHotkeyRecording } from "../features/system-settings/hotkeyRecording";
 import { shortcutMenu, type SystemMenuId } from "../features/system-settings/menus";
 import { useSelectionStore } from "../stores/selection";
+import { DirectIpCard } from "../features/direct-feed/DirectIpCard";
 import { DirectKeysPanel } from "../features/direct-feed/DirectKeysPanel";
 import { KeyConnectPanel } from "../vault-client/KeyConnectPanel";
 import { readVaultLocation } from "../vault-client/config";
@@ -65,6 +66,7 @@ function renderMenuContent(
     case "kiwoom":
       return vault ? (
         <div className="flex flex-col gap-4">
+          <DirectIpCard />
           <KeyConnectPanel vault={vault} />
           <DirectKeysPanel />
         </div>
