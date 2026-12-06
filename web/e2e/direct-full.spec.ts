@@ -5,7 +5,7 @@ import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type Syn
 import { CODE, CHART_SETTINGS, hubStreams, kstMs, marketLayout, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
 import type { FakeGateway } from "./fixtures/gateway";
 import { ACCOUNT, BROKER_BROWSER_ARGS, KEY_ONE } from "./fixtures/vault-engine";
-import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
+import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 
@@ -227,7 +227,7 @@ function suite(withGateway: boolean): void {
       await other.setViewportSize({ width: 1440, height: 900 });
       await other.goto("/");
       await expect(cell(other)).toHaveAttribute("aria-busy", "false");
-      await other.waitForTimeout(1_500);
+      await fixedWait(other, 1_500, "두 번째 탭이 키 주인을 다시 묻지 않는지 보려고 잠시 둔다");
       expect(kiwoom.tokenRequests).toHaveLength(1);
       expect(kiwoom.liveSockets().filter((socket) => socket.trnm("LOGIN").length > 0)).toHaveLength(1);
     });
