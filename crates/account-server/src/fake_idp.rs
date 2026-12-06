@@ -34,7 +34,11 @@ pub enum Fault {
 struct Grant {
     subject: String,
     email: String,
+    email_verified: Option<bool>,
     nickname: String,
+    given_name: String,
+    picture: String,
+    scope: String,
     nonce: String,
     state: String,
     redirect_uri: String,
@@ -42,14 +46,20 @@ struct Grant {
     code_challenge: Option<String>,
     code_challenge_method: Option<String>,
     fault: Fault,
+    google_claim_overrides: HashMap<String, serde_json::Value>,
 }
 
+#[derive(Clone)]
 struct Script {
     subject: String,
     email: String,
+    email_verified: Option<bool>,
     nickname: String,
+    given_name: String,
+    picture: String,
     fault: Fault,
     cancel_next: bool,
+    google_claim_overrides: HashMap<String, serde_json::Value>,
 }
 
 struct Inner {
@@ -81,7 +91,17 @@ impl FakeIdp {
             google,
             naver,
             clock,
-            script: Mutex::new(Script { subject: "subject-1".into(), email: "person@example.test".into(), nickname: "fake-nick".into(), fault: Fault::None, cancel_next: false }),
+            script: Mutex::new(Script {
+                subject: "subject-1".into(),
+                email: "person@example.test".into(),
+                email_verified: Some(true),
+                nickname: "fake-nick".into(),
+                given_name: String::new(),
+                picture: String::new(),
+                fault: Fault::None,
+                cancel_next: false,
+                google_claim_overrides: HashMap::new(),
+            }),
             codes: Mutex::default(),
             access_tokens: Mutex::default(),
             authorize_requests: Mutex::default(),
@@ -118,6 +138,26 @@ impl FakeIdp {
         self.inner.script.lock().unwrap().nickname = nickname.to_owned();
     }
 
+    pub fn set_given_name(&self, given_name: &str) {
+        self.inner.script.lock().unwrap().given_name = given_name.to_owned();
+    }
+
+    pub fn set_email_verified(&self, verified: Option<bool>) {
+        self.inner.script.lock().unwrap().email_verified = verified;
+    }
+
+    pub fn set_picture(&self, picture: &str) {
+        self.inner.script.lock().unwrap().picture = picture.to_owned();
+    }
+
+    pub fn set_google_claim(&self, key: &str, value: serde_json::Value) {
+        self.inner.script.lock().unwrap().google_claim_overrides.insert(key.to_owned(), value);
+    }
+
+    pub fn clear_google_claims(&self) {
+        self.inner.script.lock().unwrap().google_claim_overrides.clear();
+    }
+
     pub fn set_fault(&self, fault: Fault) {
         self.inner.script.lock().unwrap().fault = fault;
     }
@@ -150,10 +190,10 @@ impl Inner {
         let field = |name: &str| query.get(name).cloned().unwrap_or_default();
         let redirect_uri = field("redirect_uri");
         let state = field("state");
-        let (cancel, subject, email, nickname, fault) = {
+        let (cancel, script) = {
             let mut script = self.script.lock().unwrap();
             let cancel = std::mem::take(&mut script.cancel_next);
-            (cancel, script.subject.clone(), script.email.clone(), script.nickname.clone(), script.fault)
+            (cancel, script.clone())
         };
         let mut location = url::Url::parse(&redirect_uri).expect("redirect_uri는 주소여야 한다");
         if cancel {
@@ -162,16 +202,21 @@ impl Inner {
             let optional = |name: &str| query.get(name).filter(|value| !value.is_empty()).cloned();
             let code = self.next_id("fake-code");
             let grant = Grant {
-                subject,
-                email,
-                nickname,
+                subject: script.subject,
+                email: script.email,
+                email_verified: script.email_verified,
+                nickname: script.nickname,
+                given_name: script.given_name,
+                picture: script.picture,
+                scope: field("scope"),
                 nonce: field("nonce"),
                 state: state.clone(),
                 redirect_uri,
                 client_id: field("client_id"),
                 code_challenge: optional("code_challenge"),
                 code_challenge_method: optional("code_challenge_method"),
-                fault,
+                fault: script.fault,
+                google_claim_overrides: script.google_claim_overrides,
             };
             self.codes.lock().unwrap().insert(code.clone(), grant);
             location.query_pairs_mut().append_pair("code", &code).append_pair("state", &state);
@@ -222,7 +267,7 @@ async fn google_token(State(inner): State<Arc<Inner>>, Form(form): Form<HashMap<
         return rejected();
     }
     let now = inner.clock.now().0;
-    let claims = json!({
+    let mut claims = json!({
         "iss": if grant.fault == Fault::WrongIssuer { "https://issuer.example.test" } else { "https://accounts.google.com" },
         "aud": match grant.fault {
             Fault::WrongAudience => json!("another-client"),
@@ -233,8 +278,32 @@ async fn google_token(State(inner): State<Arc<Inner>>, Form(form): Form<HashMap<
         "iat": now,
         "nonce": if grant.fault == Fault::WrongNonce { "another-nonce" } else { grant.nonce.as_str() },
         "sub": grant.subject,
-        "email": grant.email,
     });
+    let has_scope = |wanted: &str| grant.scope.split_whitespace().any(|token| token == wanted);
+    if has_scope("profile") {
+        for (key, value) in [
+            ("name", &grant.nickname),
+            ("given_name", &grant.given_name),
+            ("picture", &grant.picture),
+        ] {
+            if !value.is_empty() {
+                claims[key] = json!(value);
+            }
+        }
+    }
+    if has_scope("email") {
+        if !grant.email.is_empty() {
+            claims["email"] = json!(&grant.email);
+        }
+        if let Some(verified) = grant.email_verified {
+            claims["email_verified"] = json!(verified);
+        }
+    }
+    if let Some(object) = claims.as_object_mut() {
+        for (key, value) in grant.google_claim_overrides {
+            object.insert(key, value);
+        }
+    }
     let part = |value: &serde_json::Value| URL_SAFE_NO_PAD.encode(value.to_string());
     let id_token = format!("{}.{}.unsigned", part(&json!({"alg": "none"})), part(&claims));
     Json(json!({"access_token": "fake-google-access", "token_type": "Bearer", "expires_in": 3600, "id_token": id_token})).into_response()

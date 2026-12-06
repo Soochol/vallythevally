@@ -75,6 +75,6 @@ export const SLIDES: readonly Slide[] = [
 export const SERVER_NOTES = [
   { title: "내 PC에만", body: "키움 키와 토큰, 시세, 스크리너 일봉, 재무자료" },
   { title: "계정에 저장", body: "관심종목, 레이아웃, 드로잉, 조건식, 화면 상태" },
-  { title: "네이버 로그인", body: "고유 식별자, 닉네임, 이메일. 계정 표시·알림·계정 찾기에 씁니다" },
-  { title: "받지 않는 것", body: "비밀번호, 실명, 성별, 연령대. Google 로그인은 고유 번호만 받습니다" },
+  { title: "로그인 정보", body: "Google·네이버의 고유 식별자, 이름(닉네임), 이메일. 계정 표시·알림·계정 찾기에 씁니다" },
+  { title: "받지 않는 것", body: "비밀번호, 사진, 성별, 연령대" },
 ] as const;
