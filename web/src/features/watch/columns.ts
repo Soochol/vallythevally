@@ -1,6 +1,6 @@
 import type { WatchColumn } from "../../lib/watchlist";
 import { fitByPriority } from "../list/fitByPriority";
-import { LIST_COLUMN_GAP, LIST_PRICE_WIDTH, LIST_RATE_WIDTH } from "../list/listRow";
+import { LIST_COLUMN_GAP, LIST_EDGE, LIST_PRICE_WIDTH, LIST_RATE_WIDTH } from "../list/listRow";
 
 export type WatchVariant = "desktop" | "phone";
 
@@ -8,7 +8,6 @@ const WIDTH: Record<WatchVariant, Record<WatchColumn, number>> = {
   desktop: { price: LIST_PRICE_WIDTH, change: 60, changeRate: LIST_RATE_WIDTH, tradedValue: 62, volume: 54, program: 64, whale: 64 },
   phone: { price: 76, change: 60, changeRate: LIST_RATE_WIDTH, tradedValue: 58, volume: 52, program: 60, whale: 60 },
 };
-const PADDING_X = 24;
 const NAME_MIN = 96;
 const NAME_MAX = 220;
 const BASE_ROW_FONT_PX = 13;
@@ -22,11 +21,17 @@ const KEEP_ORDER: readonly WatchColumn[] = ["price", "changeRate", "tradedValue"
 export const columnTemplate = (variant: WatchVariant, columns: readonly WatchColumn[], rowFontPx: number) =>
   [variant === "desktop" ? `minmax(${scaled(NAME_MIN, rowFontPx)}px, ${scaled(NAME_MAX, rowFontPx)}px)` : "minmax(0,1fr)", ...columns.map((c) => `${columnWidth(variant, c, rowFontPx)}px`)].join(" ");
 
-export const fittedWidth = (columns: readonly WatchColumn[], rowFontPx: number) =>
-  PADDING_X + scaled(NAME_MIN, rowFontPx) + columns.reduce((w, c) => w + LIST_COLUMN_GAP + columnWidth("desktop", c, rowFontPx), 0);
+export const fittedWidth = (columns: readonly WatchColumn[], rowFontPx: number, edgePx = LIST_EDGE) =>
+  edgePx * 2 + scaled(NAME_MIN, rowFontPx) + columns.reduce((w, c) => w + LIST_COLUMN_GAP + columnWidth("desktop", c, rowFontPx), 0);
 
-export const WATCH_MIN_COLUMN_WIDTH = fittedWidth(["price"], BASE_ROW_FONT_PX);
-export const WATCH_AUTO_COLUMN_WIDTH = fittedWidth(["price", "changeRate"], BASE_ROW_FONT_PX);
+export const watchMinColumnWidth = (rowFontPx: number, edgePx = LIST_EDGE) =>
+  fittedWidth(["price"], rowFontPx, edgePx);
 
-export const fitColumnsAt = (rowFontPx: number) => (columns: readonly WatchColumn[], width: number): readonly WatchColumn[] =>
-  fitByPriority(columns, { keepOrder: KEEP_ORDER, fits: (kept) => fittedWidth(kept, rowFontPx) <= width, minKept: 1 });
+export const watchAutoColumnWidth = (rowFontPx: number, edgePx = LIST_EDGE) =>
+  fittedWidth(["price", "changeRate"], rowFontPx, edgePx);
+
+export const WATCH_MIN_COLUMN_WIDTH = watchMinColumnWidth(BASE_ROW_FONT_PX);
+export const WATCH_AUTO_COLUMN_WIDTH = watchAutoColumnWidth(BASE_ROW_FONT_PX);
+
+export const fitColumnsAt = (rowFontPx: number, edgePx = LIST_EDGE) => (columns: readonly WatchColumn[], width: number): readonly WatchColumn[] =>
+  fitByPriority(columns, { keepOrder: KEEP_ORDER, fits: (kept) => fittedWidth(kept, rowFontPx, edgePx) <= width, minKept: 1 });

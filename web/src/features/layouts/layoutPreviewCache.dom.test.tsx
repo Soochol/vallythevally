@@ -116,12 +116,15 @@ test("150ms 전 이탈은 요청을 막고 언마운트는 진행 중인 요청�
   await Promise.resolve();
 });
 
-test("요청이 실패하면 loading에서 error로 바뀌어 빈 틀을 유지하지 않고 다시 호버 시 재시도한다", async () => {
+test("요청이 실패하면 loading에서 error로 바뀌고 이탈 후 재호버·재열기 재시도 동안 loading을 보인다", async () => {
   let attempt = 0;
-  const fetcher = vi.fn(async (id: string) => {
+  let resolveRetry: ((layout: Layout) => void) | null = null;
+  const fetcher = vi.fn((id: string) => {
     attempt += 1;
-    if (attempt === 1) throw new Error("network");
-    return makeLayout(id, "스캘핑", 1000, 4);
+    if (attempt <= 2) return Promise.reject(new Error("network"));
+    return new Promise<Layout>((resolve) => {
+      resolveRetry = () => resolve(makeLayout(id, "스캘핑", 1000, 4));
+    });
   });
   const other: LayoutSummary = { id: OTHER_ID, name: "스캘핑", updatedAt: 1000 };
   const current: LayoutSummary = { id: CURRENT_ID, name: "기본", updatedAt: 900 };
@@ -134,7 +137,18 @@ test("요청이 실패하면 loading에서 error로 바뀌어 빈 틀을 유지�
 
   rerender(<Harness active target={current} fetcher={fetcher} />);
   rerender(<Harness active target={other} fetcher={fetcher} />);
+  expect(screen.getByTestId("preview").textContent).toBe("loading");
   await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS); });
   expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId("preview").textContent).toBe("error");
+
+  rerender(<Harness active={false} target={other} fetcher={fetcher} />);
+  rerender(<Harness active target={other} fetcher={fetcher} />);
+  expect(screen.getByTestId("preview").textContent).toBe("loading");
+  await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS); });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  expect(screen.getByTestId("preview").textContent).toBe("loading");
+
+  await act(async () => { resolveRetry?.(makeLayout(OTHER_ID, "스캘핑", 1000, 4)); });
   expect(screen.getByTestId("preview").textContent).toBe("4@1000");
 });

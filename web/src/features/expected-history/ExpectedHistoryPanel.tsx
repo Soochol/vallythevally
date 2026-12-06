@@ -1,5 +1,8 @@
 import { useEffect } from "react";
 import { direction as toneOf, formatPercent, formatPrice, formatVolume } from "../../lib/format";
+import { densitySpec } from "../../persist/density";
+import { useDensity } from "../../stores/ui";
+import { readDensityCssPx } from "../../styles/cssDensity";
 import { ChevronIcon, CloseIcon } from "../icons";
 import type { DockPlacement } from "./emptyRowDock";
 import { ExpectedChart } from "./ExpectedChart";
@@ -11,8 +14,7 @@ import {
   trapAlertLabel,
 } from "./model";
 
-const PANEL_TOP_H = 22;
-const PANEL_FOOT_H = 18;
+const PANEL_BORDER_H = 1;
 const MINI_CARD_W = 248;
 const MINI_CHART_H = 56;
 
@@ -52,11 +54,18 @@ export function ExpectedHistoryPanel(props: ExpectedHistoryPanelProps) {
   const { latest, rate } = latestExpectedOf(session, previousClose);
   const timer = resolveExpectedTimer(session);
   const coverageLabel = partialCoverageLabel(session);
+  const density = useDensity();
+  const spec = densitySpec(density);
+  const panelTopH = Math.max(
+    readDensityCssPx("--win-colhead-h", spec.winColheadPx),
+    readDensityCssPx("--ctrl-xs", spec.step >= 4 ? 28 : 24) + 2,
+  );
+  const panelFootH = readDensityCssPx("--win-chip-h", spec.winChipPx) + 2;
   const showDetails = mode === "docked" ? (dock?.showDetails ?? false) : false;
   const chartW = mode === "docked" ? (dock?.widthPx ?? 260) : MINI_CARD_W;
   const chartH =
     mode === "docked"
-      ? Math.max(32, (dock?.heightPx ?? 96) - PANEL_TOP_H - (showDetails ? PANEL_FOOT_H : 0))
+      ? Math.max(36, (dock?.heightPx ?? 96) - PANEL_BORDER_H - panelTopH - (showDetails ? panelFootH : 0))
       : MINI_CHART_H;
   const trapText =
     showTrapInPanel && !ended && session.kind === "vi" && session.trapAlert !== null

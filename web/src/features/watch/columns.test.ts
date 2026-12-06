@@ -55,3 +55,13 @@ test("다열 기준 폭 상수와 열 폭별 축약 경계가 일치한다", () 
   expect(fitColumns(chosen, 275)).toEqual(["price"]);
   expect(fitColumns(chosen, 204)).toEqual(["price"]);
 });
+
+test("좌우 패딩(--win-pad-x) 변화가 폭 계산과 열 축약 경계에 반영된다", () => {
+  const flow = ["price", "changeRate", "tradedValue"] as const;
+  const compactW = fittedWidth(flow, 13, 12);
+  expect(fittedWidth(flow, 13, 6)).toBe(compactW - 12);
+  expect(fittedWidth(flow, 13, 18)).toBe(compactW + 12);
+  expect(fitColumnsAt(13, 12)(flow, compactW)).toEqual(flow);
+  expect(fitColumnsAt(13, 18)(flow, compactW)).toEqual(["price", "changeRate"]);
+  expect(fitColumnsAt(13, 6)(flow, compactW - 12)).toEqual(flow);
+});
