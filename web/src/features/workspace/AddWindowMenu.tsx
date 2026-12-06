@@ -4,6 +4,7 @@ import { isSingleton, MAX_WINDOWS, WINDOW_KINDS, type WindowKind } from "../../l
 import { fittedDock, useLayoutStore } from "../../stores/layout";
 import { PlusIcon } from "../icons";
 import { Menu, type MenuItem, type MenuSelectEvent } from "../menu/Menu";
+import { belowTopbar } from "../overlay/position";
 import { Kbd } from "../ui/Kbd";
 import { focusWithoutActivation } from "./focus";
 import { KIND_ICONS } from "./kindIcons";
@@ -15,7 +16,7 @@ type ActionMenuItem = Extract<MenuItem, { kind: "action" }>;
 function kindItem(kind: WindowKind, count: number, windowCount: number, targetGroup?: string): ActionMenuItem {
   const { name, maxCount, link } = WINDOW_KINDS[kind];
   const Icon = KIND_ICONS[kind];
-  const icon = <Icon size={14} />;
+  const icon = <Icon size={20} />;
   const linkDisplay = LINK_ROLE_DISPLAY[link];
   const meta = linkDisplay.glyph ? (
     <span className="window-palette-link" aria-hidden="true" title={linkDisplay.description}>
@@ -41,6 +42,7 @@ function kindItem(kind: WindowKind, count: number, windowCount: number, targetGr
       title: disabledReason ?? (linkDisplay.description || undefined),
       disabled: chartFull || totalFull,
       disabledReason,
+      reasonHidden: !chartFull && totalFull,
       hint: `${count}/${maxCount}`,
       keepOpen,
       onSelect,
@@ -56,6 +58,7 @@ function kindItem(kind: WindowKind, count: number, windowCount: number, targetGr
         title: WINDOW_LIMIT_REASON,
         disabled: true,
         disabledReason: WINDOW_LIMIT_REASON,
+        reasonHidden: true,
         keepOpen,
         onSelect,
       };
@@ -80,6 +83,7 @@ function kindItem(kind: WindowKind, count: number, windowCount: number, targetGr
       title: WINDOW_LIMIT_REASON,
       disabled: true,
       disabledReason: WINDOW_LIMIT_REASON,
+      reasonHidden: true,
       keepOpen,
       onSelect,
     };
@@ -113,6 +117,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
     items: group.kinds.map((kind) => kindItem(kind, counts.get(kind) ?? 0, windows.length, targetGroup)),
   }));
 
+  const atWindowLimit = windows.length >= MAX_WINDOWS;
   const targetGroupIndex = targetGroup
     ? listGroups(fittedDock(layout).root).findIndex((group) => group.id === targetGroup)
     : -1;
@@ -128,8 +133,9 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
       label="창 더하기"
       root={root}
       items={items}
-      columns={2}
+      columns={3}
       className="window-palette"
+      minTop={targetGroup ? undefined : belowTopbar}
       header={targetHeader}
       filter={{
         label: "창 종류 찾기",
@@ -144,6 +150,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
           &ldquo;{query.trim()}&rdquo;에 맞는 창 종류가 없습니다
         </div>
       )}
+      {atWindowLimit && <div className="window-palette-limit">{WINDOW_LIMIT_REASON}</div>}
       <div className="window-palette-foot">
         <span className="window-palette-foot-group">
           <span className="window-palette-dots" aria-hidden="true">
@@ -155,7 +162,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
         <span>↙ 종목을 따름</span>
         <span>↗ 종목을 보냄</span>
         <span className="window-palette-shift">
-          <Kbd>Shift</Kbd>
+          <Kbd variant="box">Shift</Kbd>
           <span>누른 채 고르면 열어 둠</span>
         </span>
       </div>

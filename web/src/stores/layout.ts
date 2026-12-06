@@ -22,6 +22,7 @@ import type { WatchView } from "../api/generated/WatchView";
 import type { IndicatorSpec, Placement as IndicatorPlacement } from "../chart/indicators/kinds";
 import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { SymbolCode } from "../api/generated/SymbolCode";
+import { clearLastLink, readLastLink, writeLastLink } from "../persist/lastLink";
 import * as edit from "../chart/settings";
 import {
   applyPeriodSettings,
@@ -71,6 +72,7 @@ import {
   chartWithSymbol,
   DEFAULT_LINK_COLOR,
   groupSymbolForLink,
+  hasChartInLink,
   isChartWindow,
   isFollowsWindow,
   isPinnableWindow,
@@ -95,6 +97,7 @@ export {
   chartWindows,
   DEFAULT_LINK_COLOR,
   groupSymbolForLink,
+  hasChartInLink,
   isChartWindow,
   isFollowsWindow,
   isPinnableWindow,
@@ -304,7 +307,7 @@ interface LayoutState {
   setSymbol(cellId: WindowId, target: SymbolTarget): SymbolChange;
   setWindowSymbol(windowId: WindowId, target: SymbolTarget, options?: { unlock?: boolean }): SymbolChange;
   sendSymbol(sender: WindowId | null, cellId: WindowId, target: SymbolTarget): SymbolChange;
-  sendSymbolToLink(link: LinkColor | null, activeCell: WindowId, target: SymbolTarget): SymbolChange;
+  sendSymbolToLink(link: LinkColor | null, activeCell: WindowId, target: SymbolTarget, options?: { requireChart?: boolean }): SymbolChange;
   dropSymbolOnWindow(windowId: WindowId, target: SymbolTarget): SymbolChange;
   commitInlineSymbol(windowId: WindowId, target: SymbolTarget): SymbolChange;
   toggleWindowLock(window: WindowId, activeCell: WindowId): void;
@@ -394,7 +397,7 @@ function switchCellPeriod(cell: ChartWindowState, period: Period, templates: Per
   return withSettingsByPeriod({ ...cell, period, chartSettings: nextChartSettings }, nextMap);
 }
 
-function returnTo(s: Pick<LayoutState, "layout" | "revision" | "groupSymbols">, step: ArrangementStep) {
+function returnTo(s: Pick<LayoutState, "layout" | "revision" | "groupSymbols" | "lastUsedLink">, step: ArrangementStep) {
   const current = new Map(s.layout.windows.map((w) => [w.id, w]));
   const leaders = new Map<LinkColor, ChartWindowState>();
   for (const chart of chartWindows(s.layout)) if (chart.link !== null && !leaders.has(chart.link)) leaders.set(chart.link, chart);
@@ -420,7 +423,9 @@ function returnTo(s: Pick<LayoutState, "layout" | "revision" | "groupSymbols">, 
       groupSymbols[link] = step.groupSymbols[link];
     }
   }
-  return { dockOrigins: step.dockOrigins, groupSymbols: pruneGroupSymbols(windows, groupSymbols), layout: { ...s.layout, windows, placement: step.before.placement }, revision: s.revision + 1 };
+  const validLastUsedLink = (windows: readonly WindowState[], link: LinkColor | null): LinkColor | null =>
+    link !== null && hasChartInLink(windows, link) ? link : null;
+  return { dockOrigins: step.dockOrigins, groupSymbols: pruneGroupSymbols(windows, groupSymbols), lastUsedLink: validLastUsedLink(windows, s.lastUsedLink), layout: { ...s.layout, windows, placement: step.before.placement }, revision: s.revision + 1 };
 }
 
 const withReclaimed = (step: ArrangementStep, reclaimed: ReclaimedWindow | undefined): ArrangementStep => (reclaimed ? { ...step, reclaimed } : step);
@@ -442,7 +447,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     set((s) => {
       if (windows === s.layout.windows && placement === s.layout.placement) return s;
       const step = { id: ++lastStepId, dockOrigins: s.dockOrigins, groupSymbols: s.groupSymbols, before: { windows: s.layout.windows, placement: s.layout.placement } };
-      return { dockOrigins: reconcileOrigins(fittedDock(s.layout), placement.dock, s.dockOrigins), groupSymbols: pruneGroupSymbols(windows, s.groupSymbols), layout: { ...s.layout, windows, placement }, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: [], revision: s.revision + 1 };
+      const lastUsedLink = s.lastUsedLink !== null && hasChartInLink(windows, s.lastUsedLink) ? s.lastUsedLink : null;
+      return { dockOrigins: reconcileOrigins(fittedDock(s.layout), placement.dock, s.dockOrigins), groupSymbols: pruneGroupSymbols(windows, s.groupSymbols), lastUsedLink, layout: { ...s.layout, windows, placement }, steps: [...s.steps, step].slice(-ARRANGEMENT_STEPS), redos: [], revision: s.revision + 1 };
     });
   const arrangeDock = (windows: WindowState[], dock: DockPlacement) => {
     const { layout } = get();
@@ -548,7 +554,10 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
     load: (rawLayout) => set((s) => {
       const layout = hydrateBrokerBoardScopes(rawLayout);
       const lockedWindows = layout.windows.filter((w) => w.link !== null && isPinnableWindow(w) && w.symbol !== undefined).map((w) => w.id);
-      return { layout, dockOrigins: readDockOrigins(layout), lastUsedLink: null, groupSymbols: seedGroupSymbols(layout), lockedWindows, steps: [], redos: [], session: s.session + 1 };
+      const switching = s.session > 0 && layout.id !== s.layout.id;
+      const stored = switching ? null : readLastLink();
+      const lastUsedLink = stored !== null && hasChartInLink(layout.windows, stored) ? stored : null;
+      return { layout, dockOrigins: readDockOrigins(layout), lastUsedLink, groupSymbols: seedGroupSymbols(layout), lockedWindows, steps: [], redos: [], session: s.session + 1 };
     }),
     rename: (name) => set((s) => s.layout.name === name ? s : { layout: { ...s.layout, name }, revision: s.revision + 1 }),
     arrange,
@@ -615,7 +624,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       } else {
         arrangeDock(next, targetGroup ? putTab(dock!, id, targetGroup) : selectTab(fitDock(placement.dock, windowRefs(next)), id));
       }
-      if (link !== null) set({ lastUsedLink: link });
+      if (link !== null && hasChartInLink(next, link)) {
+        set({ lastUsedLink: link });
+      }
       reclaimWindowId(get().layout.id, id);
       return id;
     },
@@ -666,7 +677,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
         const refs = windowRefs(windows);
         arrangeDock(windows, targetGroup ? putTab(dock!, id, targetGroup) : selectTab(fitDock(room ? placeBeside(dock!, id, source.id, { ...room, windows: refs }) : dock!, refs), id));
       }
-      if (link !== null) set((s) => ({ lastUsedLink: link, ...(targetGroupSymbol === null || s.groupSymbols[link] === undefined ? { groupSymbols: { ...s.groupSymbols, [link]: added.symbol } } : {}) }));
+      if (link !== null) {
+        set((s) => ({ lastUsedLink: link, ...(targetGroupSymbol === null || s.groupSymbols[link] === undefined ? { groupSymbols: { ...s.groupSymbols, [link]: added.symbol } } : {}) }));
+      }
       return id;
     },
     closeWindow: (id, replacement) => {
@@ -733,14 +746,34 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!layout.windows.some((w) => w.link === link && isFollowsWindow(w))) return { changed: [], notice: null };
       return get().sendSymbolToLink(link, cellId, target);
     },
-    sendSymbolToLink: (link, activeCell, target) => {
+    sendSymbolToLink: (link, activeCell, target, options) => {
       const { layout, lockedWindows, groupSymbols } = get();
-      if (link === null) return get().setSymbol(activeCell, target);
+      if (link === null) {
+        const targetChart = options?.requireChart ? chartWindow(layout, activeCell) : chartWindows(layout).find((w) => w.id === activeCell);
+        return targetChart ? get().setSymbol(targetChart.id, target) : { changed: [], notice: null };
+      }
+      const linkHasChart = hasChartInLink(layout.windows, link);
+      if (options?.requireChart && !linkHasChart) {
+        const fallbackChart =
+          chartWindows(layout).find((w) => w.id === activeCell && w.link !== null)
+          ?? chartWindows(layout).find((w) => w.link !== null)
+          ?? chartWindow(layout, activeCell);
+        if (!fallbackChart) return { changed: [], notice: null };
+        if (fallbackChart.link !== null) return get().sendSymbolToLink(fallbackChart.link, fallbackChart.id, target, options);
+        return get().setSymbol(fallbackChart.id, target);
+      }
       const hasAnyInLink = layout.windows.some((w) => w.link === link && isFollowsWindow(w));
-      if (!hasAnyInLink) return get().setSymbol(activeCell, target);
+      if (!hasAnyInLink) {
+        const targetChart = chartWindow(layout, activeCell);
+        return targetChart ? get().setSymbol(targetChart.id, target) : { changed: [], notice: null };
+      }
       const prevSymbol = groupSymbols[link];
-      if (prevSymbol !== target.code || get().lastUsedLink !== link) {
-        set((s) => ({ groupSymbols: { ...s.groupSymbols, [link]: target.code }, lastUsedLink: link }));
+      const nextLastUsedLink = linkHasChart ? link : get().lastUsedLink;
+      if (prevSymbol !== target.code || get().lastUsedLink !== nextLastUsedLink) {
+        set((s) => ({
+          groupSymbols: { ...s.groupSymbols, [link]: target.code },
+          ...(linkHasChart ? { lastUsedLink: link } : {}),
+        }));
       }
       const charts = chartWindows(layout).filter((w) => w.link === link && !isWindowLocked(w, lockedWindows));
       if (charts.length > 0) return openIn(charts, target);
@@ -804,8 +837,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       set((s) => {
         const target = s.layout.windows.find((w) => w.id === id);
         if (!target || WINDOW_KINDS[target.kind].link === "none") return s;
-        const nextLastUsedLink = link !== null ? link : s.lastUsedLink;
         if (target.link === link) {
+          const candidate = link !== null && hasChartInLink(s.layout.windows, link) ? link : s.lastUsedLink;
+          const nextLastUsedLink = candidate !== null && hasChartInLink(s.layout.windows, candidate) ? candidate : null;
           return nextLastUsedLink === s.lastUsedLink ? s : { lastUsedLink: nextLastUsedLink };
         }
         const targetGroupSymbol = link === null ? null : groupSymbolForLink(s.layout, link, s.groupSymbols);
@@ -816,6 +850,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
           if (isChartWindow(w) && targetGroupSymbol !== null) return chartWithSymbol({ ...w, link }, targetGroupSymbol);
           return { ...w, link };
         });
+        const candidate = link !== null && hasChartInLink(windows, link) ? link : s.lastUsedLink;
+        const nextLastUsedLink = candidate !== null && hasChartInLink(windows, candidate) ? candidate : null;
         const unlockOnLinkChange = s.lockedWindows.includes(id);
         let groupSymbols = pruneGroupSymbols(windows, s.groupSymbols);
         if (link !== null && isFollowsWindow(target)) {
@@ -1067,10 +1103,16 @@ useLayoutStore.subscribe((state, previous) => {
   if (state.layout !== previous.layout && usePersistStore.getState().phase.kind !== "offline") {
     writeBrokerBoardScopes(state.layout);
   }
+  if (state.lastUsedLink !== previous.lastUsedLink || state.session !== previous.session) {
+    if (state.lastUsedLink !== null) writeLastLink(state.lastUsedLink);
+    else clearLastLink();
+  }
 });
 
 onWindowTouch((id) => {
   const state = useLayoutStore.getState();
   const link = state.layout.windows.find((w) => w.id === id)?.link ?? null;
-  if (link !== null && state.lastUsedLink !== link) useLayoutStore.setState({ lastUsedLink: link });
+  if (link !== null && hasChartInLink(state.layout.windows, link) && state.lastUsedLink !== link) {
+    useLayoutStore.setState({ lastUsedLink: link });
+  }
 });

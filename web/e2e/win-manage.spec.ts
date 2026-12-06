@@ -546,10 +546,10 @@ test("창 더하기 메뉴와 창 머리의 닫기 버튼을 키보드만으로 
   await page.keyboard.press("ArrowDown");
   await expect(kindItem(page, "차트")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(kindItem(page, "유사 패턴")).toBeFocused();
-  await page.keyboard.press("ArrowRight");
   await expect(kindItem(page, "지수 당일")).toBeFocused();
   await page.keyboard.press("ArrowUp");
+  await expect(kindItem(page, "차트")).toBeFocused();
+  await page.keyboard.press("ArrowRight");
   await expect(kindItem(page, "지표")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(windowHeader(page, "지표")).toBeVisible();

@@ -296,7 +296,7 @@ async fn server_mode_answers_public_without_a_session() {
     assert_eq!(response.status(), 200);
     assert_eq!(response.headers().get("cache-control").and_then(|value| value.to_str().ok()), Some("no-store"));
     let body: serde_json::Value = response.json().await.unwrap();
-    assert_eq!(body, serde_json::json!({ "mode": "public" }));
+    assert_eq!(body, serde_json::json!({ "mode": "public", "marketClosedToday": false }));
     let wrong_method = stranger.post("/api/server-mode", "{}").await;
     assert_eq!(wrong_method.status(), 405);
 }

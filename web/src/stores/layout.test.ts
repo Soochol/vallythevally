@@ -665,8 +665,8 @@ test("새 창은 활성 창의 연동 색을 상속하고, 활성 창이 무그�
   state().setLink(tradesId, null, firstChart().id);
   touchWindow(tradesId);
   const orderId = state().openWindow("order")!;
-  expect(state().layout.windows.find((w) => w.id === orderId)?.link).toBeNull();
-  expect(linkedWindowSymbol(state().layout, orderId, windowId("a1"), state().groupSymbols)).toBe("005930");
+  expect(state().layout.windows.find((w) => w.id === orderId)?.link).toBe("b");
+  expect(linkedWindowSymbol(state().layout, orderId, windowId("a1"), state().groupSymbols)).toBe("035420");
 
   resetActiveWindow();
   const unlinked = structuredClone(DEFAULT_LAYOUT);

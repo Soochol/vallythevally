@@ -1,21 +1,41 @@
 use axum::response::Json;
 use domain::KstTime;
 
-use super::OverviewHost;
+use super::dto::{MarketOverviewContext, MarketOverviewPhase};
 use super::samples::Sample;
-use super::session::observation_day;
+use super::session::{observation_day, phase_at};
+use super::{OverviewHost, host_is_trading_day};
 use crate::api::{ApiErrorCode, Broker, Market};
 use crate::http::{ApiFailure, AppState, SourcePolicy};
 use crate::shared_data::{DataKind, MarketCards, SharedData, broker_of_part, to_api_broker};
 
-pub(crate) fn card<T: Clone>(shared: &SharedData, market: Market, card: &str, pick: impl FnOnce(&MarketCards) -> Option<&T>) -> Result<Json<T>, ApiFailure> {
+pub(crate) fn card<T: Clone>(
+    shared: &SharedData,
+    market: Market,
+    card: &str,
+    current_phase: MarketOverviewPhase,
+    pick: impl FnOnce(&MarketCards) -> Option<&T>,
+    context_of: impl FnOnce(&mut T) -> &mut MarketOverviewContext,
+) -> Result<Json<T>, ApiFailure> {
     let board = shared.is_ready(DataKind::MarketOverview).then(|| shared.market_overview.current()).flatten();
-    let found = board.as_ref().and_then(|board| pick(board.body.market(market))).cloned();
+    let mut found = board.as_ref().and_then(|board| pick(board.body.market(market))).cloned();
+    if let Some(item) = &mut found {
+        context_of(item).phase = current_phase;
+    }
     found.map(Json).ok_or_else(|| ApiFailure::new(ApiErrorCode::NotPrepared, format!("수집기가 아직 {card}을(를) 만들지 않았습니다")))
 }
 
-pub(super) fn answer<T: Clone>(st: &AppState, policy: SourcePolicy, market: Market, label: &str, pick: impl FnOnce(&MarketCards) -> Option<&T>) -> Option<Result<Json<T>, ApiFailure>> {
-    match (policy, card(&st.shared_data, market, label, pick)) {
+pub(super) async fn answer<T: Clone>(
+    st: &AppState,
+    policy: SourcePolicy,
+    market: Market,
+    label: &str,
+    pick: impl FnOnce(&MarketCards) -> Option<&T>,
+    context_of: impl FnOnce(&mut T) -> &mut MarketOverviewContext,
+) -> Option<Result<Json<T>, ApiFailure>> {
+    let now = st.clock.now();
+    let current_phase = phase_at(now, host_is_trading_day(st, now.kst_date()).await);
+    match (policy, card(&st.shared_data, market, label, current_phase, pick, context_of)) {
         (SourcePolicy::Operator, Err(_)) => None,
         (_, answered) => Some(answered),
     }

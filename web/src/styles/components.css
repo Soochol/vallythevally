@@ -53,6 +53,7 @@
   .ui-badge[data-tone=down] { border-color:color-mix(in srgb, var(--down) 45%, transparent); background:transparent; color:var(--down); }
 
   .ui-kbd { display:inline-grid; place-items:center; min-width:var(--size-18); height:var(--size-18); }
+  .ui-kbd[data-variant=box] { padding:0 var(--size-5); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:transparent; color:var(--text-2); font-size:var(--ctrl-fs-s); font-weight:400; line-height:1; }
 
   .ui-field-wrap { display:grid; gap:var(--size-4) var(--s5); align-items:start; }
   .ui-field-wrap[data-layout=inline] { grid-template-columns:var(--size-120) minmax(0, 1fr); }

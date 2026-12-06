@@ -137,3 +137,48 @@ test("행의 닫기 단추로 창을 닫으면 포커스가 이웃 행으로 옮
     vi.useRealTimers();
   }
 });
+
+test("머리에 개수를, 꼬리에 Shift 안내를 두고 일부 가려진 줄은 퍼센트 풍선말과 aria-describedby를 연결한다", async () => {
+  seed({
+    ...overlapping,
+    canvas: {
+      ...overlapping.canvas,
+      rects: {
+        ...overlapping.canvas.rects,
+        [watchlist]: { x: 0.3, y: 0.05, w: 0.4, h: 0.6 },
+      },
+    },
+  });
+  renderWithProviders(<OpenWindowsMenu />);
+  fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
+  const dialog = await screen.findByRole("dialog", { name: "열린 창" });
+
+  expect(dialog.querySelector(".ow-head")?.textContent).toContain("열린 창");
+  expect(dialog.querySelector(".ow-head")?.textContent).toContain("3 / 50");
+  expect(dialog.querySelector(".ow-foot")?.textContent).toContain("Shift");
+  expect(dialog.querySelector(".ow-foot")?.textContent).toContain("누른 채 고르면 열어 둠");
+
+  const chartRow = dialog.querySelector<HTMLElement>(`[data-window-row="${chart}"]`);
+  expect(chartRow?.getAttribute("title")).toMatch(/^가려짐 \d+%$/);
+
+  const chartBtn = within(dialog).getByRole("button", { name: "차트" });
+  const describedBy = (chartBtn.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+  const describedText = describedBy.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+  expect(describedText).toContain("일부 가려짐");
+
+  const linkDot = chartRow?.querySelector<HTMLElement>(".ow-link[data-link]");
+  expect(linkDot?.getAttribute("title")).toBe("연동 색");
+  expect(dialog.querySelector(".ow-hint kbd")?.getAttribute("data-variant")).toBe("box");
+});
+
+test("항상 위 고정 상태도 행 단추의 aria-describedby로 전달된다", async () => {
+  seed({ ...overlapping, canvas: { ...overlapping.canvas, alwaysOnTop: [watchlist] } });
+  renderWithProviders(<OpenWindowsMenu />);
+  fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
+  const dialog = await screen.findByRole("dialog", { name: "열린 창" });
+
+  const watchBtn = within(dialog).getByRole("button", { name: "관심종목" });
+  const describedBy = (watchBtn.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+  const describedText = describedBy.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+  expect(describedText).toContain("항상 위");
+});
