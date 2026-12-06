@@ -1,4 +1,4 @@
-use domain::{KstDate, KstTime, StockCode, TimeOfDay, Weekday};
+use domain::{KstDate, KstTime, StockCode, TimeOfDay};
 
 use super::derived::StockCatalog;
 use super::dto::{MarketOverviewScope, MarketOverviewSessionDna, MarketOverviewSessionFutures, MarketOverviewSessionWindow, MarketOverviewSessionWindowId};
@@ -57,11 +57,15 @@ fn futures_window_index_for(time: TimeOfDay) -> Option<usize> {
     })
 }
 
-pub fn active_window_at(now: KstTime) -> Option<MarketOverviewSessionWindowId> {
-    if matches!(now.kst_date().weekday(), Weekday::Sat | Weekday::Sun) {
+pub fn active_window_at_day(now: KstTime, is_trading_day: bool) -> Option<MarketOverviewSessionWindowId> {
+    if !is_trading_day {
         return None;
     }
     window_index_for(now.kst_time_of_day()).map(|idx| WINDOWS[idx].id)
+}
+
+pub fn active_window_at(now: KstTime) -> Option<MarketOverviewSessionWindowId> {
+    active_window_at_day(now, crate::calendar::is_weekday(now.kst_date()))
 }
 
 fn window_index_for(time: TimeOfDay) -> Option<usize> {
@@ -201,6 +205,7 @@ fn scoped_trade_value_eok(snapshot: Option<&Loaded<SnapshotBody>>, catalog: &Sto
 
 pub fn build_session_dna_with_venue_eok(
     now: KstTime,
+    is_trading_day: bool,
     krx_trade_value_eok: f64,
     nxt_trade_value_eok: f64,
 ) -> MarketOverviewSessionDna {
@@ -220,7 +225,7 @@ pub fn build_session_dna_with_venue_eok(
         .collect();
     MarketOverviewSessionDna {
         day: api::KstDate(observation_day(now)),
-        active_window: active_window_at(now),
+        active_window: active_window_at_day(now, is_trading_day),
         krx_trade_value_eok,
         nxt_trade_value_eok,
         windows,
@@ -230,6 +235,18 @@ pub fn build_session_dna_with_venue_eok(
 
 pub fn build_session_dna(
     now: KstTime,
+    scope: MarketOverviewScope,
+    samples: &[Sample],
+    krx: Option<&Loaded<SnapshotBody>>,
+    nxt: Option<&Loaded<SnapshotBody>>,
+    catalog: &StockCatalog,
+) -> Option<MarketOverviewSessionDna> {
+    build_session_dna_for_day(now, crate::calendar::is_weekday(now.kst_date()), scope, samples, krx, nxt, catalog)
+}
+
+pub fn build_session_dna_for_day(
+    now: KstTime,
+    is_trading_day: bool,
     scope: MarketOverviewScope,
     samples: &[Sample],
     krx: Option<&Loaded<SnapshotBody>>,
@@ -270,7 +287,7 @@ pub fn build_session_dna(
     let day: KstDate = observation_day(now);
     Some(MarketOverviewSessionDna {
         day: api::KstDate(day),
-        active_window: active_window_at(now),
+        active_window: active_window_at_day(now, is_trading_day),
         krx_trade_value_eok: scoped_trade_value_eok(krx, catalog, scope),
         nxt_trade_value_eok: scoped_trade_value_eok(nxt, catalog, scope),
         windows,

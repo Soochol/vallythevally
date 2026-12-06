@@ -12,15 +12,63 @@ import type {
   OrderWindowState,
   PinnableWindowState,
   WindowState,
-} from "./layout";
+} from "./layoutModel";
 
 export const DEFAULT_LINK_COLOR: LinkColor = "a";
+export const LOCKED_WINDOW_NOTICE = "종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.";
 
 const PINNABLE: ReadonlySet<WindowKind> = new Set<WindowKind>(["trades", "book", "program", "brokers", "order", "premarket"]);
 
 export const isChartWindow = (w: WindowState): w is ChartWindowState => w.kind === "chart";
 
 export const chartWindows = (layout: EditableLayout): ChartWindowState[] => layout.windows.filter(isChartWindow);
+
+export const hasChartInLink = (windows: readonly WindowState[], link: LinkColor): boolean =>
+  windows.some((w) => isChartWindow(w) && w.link === link);
+
+export const hasUnlockedChartInLink = (
+  windows: readonly WindowState[],
+  lockedWindows: readonly WindowId[],
+  link: LinkColor,
+): boolean => windows.some((w) => isChartWindow(w) && w.link === link && !isWindowLocked(w, lockedWindows));
+
+export function resolveLastUsedLink(
+  windows: readonly WindowState[],
+  preferred: LinkColor | null,
+  fallback: LinkColor | null = null,
+): LinkColor | null {
+  if (preferred !== null && hasChartInLink(windows, preferred)) return preferred;
+  if (fallback !== null && hasChartInLink(windows, fallback)) return fallback;
+  return null;
+}
+
+export type ChartSendTarget =
+  | { kind: "link"; link: LinkColor }
+  | { kind: "chart"; chartId: WindowId }
+  | { kind: "locked" }
+  | { kind: "none" };
+
+export function resolveChartTarget(
+  layout: EditableLayout,
+  lockedWindows: readonly WindowId[],
+  preferredLink: LinkColor | null,
+  activeCell: WindowId,
+): ChartSendTarget {
+  if (preferredLink !== null && hasUnlockedChartInLink(layout.windows, lockedWindows, preferredLink)) {
+    return { kind: "link", link: preferredLink };
+  }
+  const charts = chartWindows(layout);
+  if (charts.length === 0) return { kind: "none" };
+  const unlocked = charts.filter((w) => !isWindowLocked(w, lockedWindows));
+  if (unlocked.length === 0) return { kind: "locked" };
+  const fallback =
+    unlocked.find((w) => w.id === activeCell)
+    ?? unlocked.find((w) => w.link !== null)
+    ?? unlocked[0]!;
+  return fallback.link !== null
+    ? { kind: "link", link: fallback.link }
+    : { kind: "chart", chartId: fallback.id };
+}
 
 export const chartWindow = (layout: EditableLayout, id: WindowId): ChartWindowState =>
   chartWindows(layout).find((w) => w.id === id) ?? chartWindows(layout)[0]!;

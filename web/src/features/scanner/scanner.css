@@ -9,13 +9,13 @@
 }
 .scn-head {
   box-sizing: border-box;
-  height: var(--win-head-h);
+  height: max(var(--win-head-h), calc(var(--ctrl-s) + var(--size-6)));
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--size-6);
+  gap: var(--ctrl-gap-s);
   min-width: 0;
-  padding: 0 var(--s3);
+  padding: 0 var(--win-pad-xs);
   border-bottom: var(--size-1) solid var(--line);
   background: var(--strip-bg, var(--surface));
   overflow: hidden;
@@ -42,8 +42,8 @@
   display: grid;
   grid-template-columns: 72px minmax(90px, 1.2fr) 74px 66px 76px minmax(90px, 1fr);
   align-items: center;
-  gap: var(--s2);
-  padding: 0 var(--s3);
+  gap: var(--win-gap);
+  padding: 0 var(--win-pad-xs);
   font-variant-numeric: tabular-nums;
 }
 @container scn (width < 480px) {
@@ -81,7 +81,7 @@
   border-bottom: var(--size-1) solid var(--line);
   background: var(--strip-cover);
   color: var(--text-3);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-weight: 500;
 }
 .scn-sort-btn {
@@ -160,12 +160,12 @@
   display: flex;
   flex: none;
   align-items: center;
-  height: var(--size-24);
-  padding: 0 var(--s3);
+  height: var(--win-colhead-h);
+  padding: 0 var(--win-pad-xs);
   border-top: var(--size-1) solid var(--line);
   background: var(--strip-bg, var(--surface));
   color: var(--danger);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

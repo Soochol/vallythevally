@@ -74,9 +74,11 @@ export function Topbar() {
         <TopbarClock hidden={replayExpanded} />
       </div>
       <div className="topbar-zone" data-zone="workspace">
-        <WorkspaceMenu />
-        <OpenWindowsMenu />
-        <AddWindowMenu />
+        <div role="group" aria-label="작업영역" className="ws-cluster">
+          <WorkspaceMenu />
+          <OpenWindowsMenu />
+          <AddWindowMenu />
+        </div>
         <span className="tb-sep" />
         <AccountMenuButton />
       </div>

@@ -7,8 +7,8 @@ use domain::{StockCode, Symbol};
 
 use super::derived::parse_scope;
 use super::dto::{MarketOverviewPart, MarketOverviewScope, MarketOverviewThemesCard, MarketOverviewViCard, MarketOverviewViEvent};
-use super::overview_source;
-use super::session::{observation_day, phase};
+use super::session::{board_matches_day, observation_day, phase_at};
+use super::{host_trading_days, overview_source};
 use crate::api::{ApiErrorCode, ApiErrorReason, Broker, Market, SymbolCode, UnixSeconds};
 use crate::bars::BarError;
 use crate::http::{ApiFailure, AppState, Lookup, SourcePolicy};
@@ -72,15 +72,19 @@ fn unsupported_by_source(feature: &str, now: domain::KstTime) -> crate::api::Api
     Lookup::MarketOverview.failure(BarError::Source(refusal), now).into_body()
 }
 
-pub(crate) fn shared_themes(shared: &crate::shared_data::SharedData, now: domain::KstTime) -> Result<Json<MarketOverviewThemesCard>, ApiFailure> {
+pub(crate) fn shared_themes(shared: &crate::shared_data::SharedData, now: domain::KstTime, is_trading_day: bool, obs_is_trading_day: bool) -> Result<Json<MarketOverviewThemesCard>, ApiFailure> {
     let expected_day = observation_day(now).yyyymmdd();
-    let board = shared.is_ready(DataKind::IntradayThemes).then(|| shared.intraday_themes.current()).flatten().filter(|loaded| loaded.header.observation_date == expected_day);
+    let board = shared
+        .is_ready(DataKind::IntradayThemes)
+        .then(|| shared.intraday_themes.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, !obs_is_trading_day));
     let Some(loaded) = board else {
         return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 장중 테마 목록을 만들지 않았습니다"));
     };
     let source = broker_of_part(&loaded.header).map_or(Broker::Kiwoom, to_api_broker);
     Ok(Json(MarketOverviewThemesCard {
-        phase: phase(now),
+        phase: phase_at(now, is_trading_day),
         received_at: Some(UnixSeconds(loaded.header.as_of)),
         source,
         themes: MarketOverviewPart::Ok { value: loaded.body.themes.clone() },
@@ -89,13 +93,15 @@ pub(crate) fn shared_themes(shared: &crate::shared_data::SharedData, now: domain
 
 pub async fn themes(State(st): State<Arc<AppState>>, policy: SourcePolicy) -> Result<Json<MarketOverviewThemesCard>, ApiFailure> {
     let now = st.clock.now();
-    let shared = shared_themes(&st.shared_data, now);
+    let (is_trading_day, obs_is_trading_day) = host_trading_days(st.as_ref(), now).await;
+    let shared = shared_themes(&st.shared_data, now, is_trading_day, obs_is_trading_day);
     if shared.is_ok() || !policy.allows_live_fallback() {
         return shared;
     }
+    let current_phase = phase_at(now, is_trading_day);
     if overview_source(&st).broker == Broker::Kis {
         return Ok(Json(MarketOverviewThemesCard {
-            phase: phase(now),
+            phase: current_phase,
             received_at: None,
             source: Broker::Kis,
             themes: MarketOverviewPart::Failed { error: unsupported_by_source("장중 테마 목록", now) },
@@ -104,13 +110,13 @@ pub async fn themes(State(st): State<Arc<AppState>>, policy: SourcePolicy) -> Re
     let rest = st.route.kiwoom_rest();
     match fetch_theme_list(&rest, 1, Priority::Screen, now).await {
         Ok(list) => Ok(Json(MarketOverviewThemesCard {
-            phase: phase(now),
+            phase: current_phase,
             received_at: Some(list.fetched_at),
             source: Broker::Kiwoom,
             themes: MarketOverviewPart::Ok { value: list.themes },
         })),
         Err(failure) => Ok(Json(MarketOverviewThemesCard {
-            phase: phase(now),
+            phase: current_phase,
             received_at: None,
             source: Broker::Kiwoom,
             themes: MarketOverviewPart::Failed { error: walk_failure_at(failure, now).into_body() },
@@ -118,15 +124,19 @@ pub async fn themes(State(st): State<Arc<AppState>>, policy: SourcePolicy) -> Re
     }
 }
 
-pub(crate) fn shared_vi(shared: &crate::shared_data::SharedData, directory: Option<&Directory>, scope: MarketOverviewScope, now: domain::KstTime) -> Result<Json<MarketOverviewViCard>, ApiFailure> {
+pub(crate) fn shared_vi(shared: &crate::shared_data::SharedData, directory: Option<&Directory>, scope: MarketOverviewScope, now: domain::KstTime, is_trading_day: bool, obs_is_trading_day: bool) -> Result<Json<MarketOverviewViCard>, ApiFailure> {
     let expected_day = observation_day(now).yyyymmdd();
-    let board = shared.is_ready(DataKind::ViEvents).then(|| shared.vi_events.current()).flatten().filter(|loaded| loaded.header.observation_date == expected_day);
+    let board = shared
+        .is_ready(DataKind::ViEvents)
+        .then(|| shared.vi_events.current())
+        .flatten()
+        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, !obs_is_trading_day));
     let Some(loaded) = board else {
         return Err(ApiFailure::new(ApiErrorCode::NotPrepared, "수집기가 아직 VI 발동 목록을 만들지 않았습니다"));
     };
     let source = broker_of_part(&loaded.header).map_or(Broker::Kiwoom, to_api_broker);
     let events = loaded.body.events.iter().map(|row| row_to_dto(row, directory)).filter(|event| matches_scope(event.market, scope)).collect();
-    Ok(Json(MarketOverviewViCard { scope, phase: phase(now), received_at: Some(UnixSeconds(loaded.header.as_of)), source, events: MarketOverviewPart::Ok { value: events } }))
+    Ok(Json(MarketOverviewViCard { scope, phase: phase_at(now, is_trading_day), received_at: Some(UnixSeconds(loaded.header.as_of)), source, events: MarketOverviewPart::Ok { value: events } }))
 }
 
 pub async fn vi(
@@ -136,15 +146,17 @@ pub async fn vi(
 ) -> Result<Json<MarketOverviewViCard>, ApiFailure> {
     let scope = parse_scope(&query)?;
     let now = st.clock.now();
+    let (is_trading_day, obs_is_trading_day) = host_trading_days(st.as_ref(), now).await;
     let directory = st.symbols.updates().borrow().clone();
-    let shared = shared_vi(&st.shared_data, directory.as_deref(), scope, now);
+    let shared = shared_vi(&st.shared_data, directory.as_deref(), scope, now, is_trading_day, obs_is_trading_day);
     if shared.is_ok() || !policy.allows_live_fallback() {
         return shared;
     }
+    let current_phase = phase_at(now, is_trading_day);
     if overview_source(&st).broker == Broker::Kis {
         return Ok(Json(MarketOverviewViCard {
             scope,
-            phase: phase(now),
+            phase: current_phase,
             received_at: None,
             source: Broker::Kis,
             events: MarketOverviewPart::Failed { error: unsupported_by_source("VI 발동 목록", now) },
@@ -169,7 +181,7 @@ pub async fn vi(
             Err(error) => {
                 return Ok(Json(MarketOverviewViCard {
                     scope,
-                    phase: phase(now),
+                    phase: current_phase,
                     received_at: None,
                     source: Broker::Kiwoom,
                     events: MarketOverviewPart::Failed {
@@ -209,7 +221,7 @@ pub async fn vi(
         .collect();
     Ok(Json(MarketOverviewViCard {
         scope,
-        phase: phase(now),
+        phase: current_phase,
         received_at: Some(UnixSeconds(now.unix())),
         source: Broker::Kiwoom,
         events: MarketOverviewPart::Ok { value: events },
