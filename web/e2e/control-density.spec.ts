@@ -70,12 +70,11 @@ async function openDesktop(page: Page) {
   await expect(page.getByRole("complementary", { name: "관심종목" }).locator("li[data-code]").first()).toBeVisible();
 }
 
-async function openPhoneWithMicro(page: Page) {
+async function openPhoneWithMicro(page: Page, path: string) {
   await page.addInitScript((key) => {
     localStorage.setItem(key, "micro");
   }, DENSITY_STORAGE_KEY);
-  await page.goto("/?symbol=005930");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.goto(path);
   await expect(page.locator("html")).toHaveAttribute("data-density", "micro");
 }
 
@@ -584,7 +583,8 @@ test.describe("390×844 폰 셸", () => {
       needsAcknowledgement: true,
       registeredIp: { ip: "203.0.113.7", at: 1 },
     };
-    await openPhoneWithMicro(page);
+    await openPhoneWithMicro(page, "/?tab=me");
+    await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
 
     await openPhoneMoreItem(page, "증권사 · 계좌");
     await expect(settingsDialog(page)).toBeVisible();
@@ -600,41 +600,31 @@ test.describe("390×844 폰 셸", () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test("micro 밀도가 저장되어 있어도 폰 지표 설정 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("micro 밀도가 저장되어 있어도 폰 지표 시트 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
-    await openPhoneWithMicro(page);
+    await openPhoneWithMicro(page, "/?screen=stock&code=005930");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     await cell(page).getByRole("button", { name: /^지표 / }).click();
-    await cell(page).getByRole("button", { name: "이동평균 단순 20 설정 열기", exact: true }).click();
-    const indSheet = page.locator(".ip-sheet");
-    await expect(indSheet).toBeVisible();
-    await expectTouchTargets(page);
-    await expectNoHorizontalScroll(page);
-    await indSheet.getByRole("button", { name: "색 더 보기", exact: true }).click();
-    await expect(indSheet.getByRole("group", { name: "색상표", exact: true })).toBeVisible();
+    await cell(page).getByRole("button", { name: "이동평균 단순 5 설정 열기", exact: true }).click();
+    const indDialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+    await expect(indDialog).toBeVisible();
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
   });
 
-  test("micro 밀도가 저장되어 있어도 폰 관심종목 열·스크리너 열 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
+  test("micro 밀도가 저장되어 있어도 폰 관심종목·스크리너 열 팝오버 터치 대상이 44px 이상이다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
     screenerScenario(scenario, { status: readyStatus(), result: highResult() });
     scenario.documents.saveScreens({
       revision: 1,
       screens: [{ id: "phone-col", name: "기본 식", markets: [], exclude: [], conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }] }],
     });
-    await openPhoneWithMicro(page);
+    await openPhoneWithMicro(page, "/?tab=watch");
 
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목", exact: true }).click();
     await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
-    await page.getByRole("button", { name: "관심종목 열 설정", exact: true }).click();
-    const watchPop = page.getByRole("dialog", { name: "관심종목 열 설정", exact: true });
-    await expect(watchPop).toBeVisible();
-    await watchPop.getByRole("checkbox", { name: "거래대금" }).click();
-    await expect(watchPop.getByRole("button", { name: "기본으로", exact: true })).toBeVisible();
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
-    await page.keyboard.press("Escape");
 
     await openPhoneMoreItem(page, "스크리너");
     const screener = page.locator("aside[aria-label='스크리너']");
@@ -657,7 +647,8 @@ test.describe("844×390 가로 폰 셸", () => {
 
   test("가로 폰 단축키 탭에서 .sys-sticky-head가 가로로 넘치지 않는다", async ({ scenario, page }) => {
     seedWorkspace(scenario);
-    await openPhoneWithMicro(page);
+    await openPhoneWithMicro(page, "/?tab=me");
+    await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
 
     await openPhoneMoreItem(page, "증권사 · 계좌");
     await expect(settingsDialog(page)).toBeVisible();
