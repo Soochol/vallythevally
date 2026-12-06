@@ -22,6 +22,7 @@ export class SeatWants {
   private nextOrder = 0;
   private timer: unknown = null;
   private sent: readonly string[] = [];
+  private suspended = false;
 
   constructor(
     private readonly send: (symbols: readonly string[]) => void,
@@ -36,6 +37,12 @@ export class SeatWants {
     return () => {
       if (this.wants.delete(want)) this.schedule();
     };
+  }
+
+  suspend(on: boolean): void {
+    if (this.suspended === on) return;
+    this.suspended = on;
+    this.schedule();
   }
 
   list(): string[] {
@@ -54,7 +61,7 @@ export class SeatWants {
     if (this.timer !== null) return;
     this.timer = this.deps.setTimer(() => {
       this.timer = null;
-      const next = this.list();
+      const next = this.suspended ? [] : this.list();
       if (next.length === this.sent.length && next.every((symbol, index) => symbol === this.sent[index])) return;
       this.sent = next;
       this.send(next);

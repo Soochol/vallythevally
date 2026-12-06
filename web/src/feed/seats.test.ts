@@ -23,6 +23,21 @@ function rig() {
   return { wants, sent, advance };
 }
 
+describe("원하는 종목 목록 멈춤", () => {
+  test("멈추면 빈 목록을 보내고, 풀면 쌓인 목록을 다시 보낸다", () => {
+    const r = rig();
+    r.wants.add("005930", WANT_PRIORITY.book);
+    r.advance(WANT_DEBOUNCE_MS);
+    r.wants.suspend(true);
+    r.wants.add("000660", WANT_PRIORITY.trades);
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.sent).toEqual([["005930"], []]);
+    r.wants.suspend(false);
+    r.advance(WANT_DEBOUNCE_MS);
+    expect(r.sent).toEqual([["005930"], [], ["005930", "000660"]]);
+  });
+});
+
 describe("원하는 종목 목록", () => {
   test("주문창·호가창, 체결창, 차트, 프로그램·거래원 순서로 줄 세우고 같은 순위는 먼저 연 것이 앞선다", () => {
     const r = rig();

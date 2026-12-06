@@ -13,6 +13,7 @@ export interface PresenceKey {
   readonly owner: KeyOwner;
   readonly ownerDetail: OwnerDetail | null;
   readonly account: string | null;
+  readonly disabled: boolean;
 }
 
 interface KeyPresenceState {
@@ -42,6 +43,7 @@ function derive(listings: readonly EngineKeyListing[], views: KeyPresenceState["
     owner: owners[listing.id]?.owner ?? "pending",
     ownerDetail: owners[listing.id]?.detail ?? null,
     account: accounts[listing.id] ?? null,
+    disabled: listing.disabled === true,
   }));
 }
 

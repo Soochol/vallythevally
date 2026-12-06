@@ -27,7 +27,7 @@ describe("키 보유 스토어", () => {
       return JSON.stringify(state().keys);
     });
     expect(results[0]).toBe(results[1]);
-    expect(state().keys[0]).toEqual({ id: A, broker: "kiwoom", alias: "주계좌", view: { type: "ready" }, owner: "owned", ownerDetail: null, account: "5000000100" });
+    expect(state().keys[0]).toEqual({ id: A, broker: "kiwoom", alias: "주계좌", view: { type: "ready" }, owner: "owned", ownerDetail: null, account: "5000000100", disabled: false });
     expect(state().keys[1]).toMatchObject({ id: B, view: null, owner: "pending", account: null });
   });
 

@@ -5,6 +5,7 @@ import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
 import { createDirectControls, installDirectControls } from "./direct/controls";
+import { lightAwarePresence, lightMode } from "./direct/lightMode";
 import { browserKeyOwnerDeps, KeyOwnerCoordinator } from "./direct/keyOwner";
 import { serverPastBars } from "./direct/pastBars";
 import { browserEnginePortDeps, EnginePort } from "./enginePort";
@@ -67,6 +68,8 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     }),
   );
   const wants = new SeatWants((symbols) => port.command({ type: "want_symbols", symbols }), browserSeatWantsDeps);
+  wants.suspend(lightMode.on());
+  lightMode.subscribe(() => wants.suspend(lightMode.on()));
   const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail));
   installDirectControls(createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) }));
   port.subscribe({
@@ -93,7 +96,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   return {
     engine: {
       feed,
-      presence: { direct: (symbol) => directUsable(presence.getState()) && presence.getState().seats.has(symbol), subscribe: (listener) => presence.subscribe(listener) },
+      presence: lightAwarePresence({ direct: (symbol) => directUsable(presence.getState()) && presence.getState().seats.has(symbol), subscribe: (listener) => presence.subscribe(listener) }, lightMode),
       wants,
     },
     start: () => {
