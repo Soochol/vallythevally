@@ -1,7 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
-import { TODAY_REFETCH_MS, useBookReplayProgramDay } from "../../api/bookReplay";
-import type { BookReplayDays } from "../../api/generated/BookReplayDays";
+import { TODAY_REFETCH_MS, useBookReplayDays, useBookReplayProgramDay } from "../../api/bookReplay";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
@@ -39,10 +37,7 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
     enabled: pointed !== null,
     isToday: pointed?.isToday,
   });
-  const cachedDays = useQuery<BookReplayDays>({
-    queryKey: ["book-replay", "days", code],
-    enabled: false,
-  }).data?.days;
+  const cachedDays = useBookReplayDays(code, false).data?.days;
 
   const retryDelay = (() => {
     if (pointed === null || !pointed.isToday || query.isFetching) return null;
@@ -82,7 +77,7 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
     if (data.coverage === "day_not_collected" || data.coverage === "symbol_not_collected") {
       const edge = resolveHistoryEdge({
         requestedDate: cursor.date,
-        availableDays: Array.isArray(cachedDays) ? cachedDays : undefined,
+        availableDays: cachedDays,
         absence: data.coverage,
       });
       return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };

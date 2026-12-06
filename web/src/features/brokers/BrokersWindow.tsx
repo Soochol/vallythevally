@@ -114,7 +114,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
 
   const day = useBrokerDay(code, activeDate, isToday, brokerDayActive, allowFallback, allowLiveFallback, brokerDayEnabled);
   const brokerDaysQuery = useBrokerDays(code, replayPointed);
-  const brokerDays = Array.isArray(brokerDaysQuery.data?.days) ? brokerDaysQuery.data.days : undefined;
+  const brokerDays = brokerDaysQuery.data?.days;
   const isFallback = !replayPointed && !replayInProgress && day.mode === "fallback" && day.date !== null;
   const displayDate = isFallback ? day.date : activeDate;
   const displayIsToday = isToday && !isFallback;
