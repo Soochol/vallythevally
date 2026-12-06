@@ -1,6 +1,6 @@
 {
 	email {$TIKK_ACME_EMAIL}
-	admin off
+	admin unix//tmp/caddy-admin.sock
 }
 
 (common) {

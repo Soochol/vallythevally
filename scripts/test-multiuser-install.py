@@ -36,7 +36,15 @@ class MultiuserInstallTest(unittest.TestCase):
         (self.root / "web" / "dist").mkdir(parents=True)
         (self.root / "web" / "dist" / "index.html").write_text(INDEX)
         stub(self.stubs, "systemctl", f'echo "systemctl $*" >> "{self.calls}"\n')
-        stub(self.stubs, "docker", f'echo "docker $*" >> "{self.calls}"\n')
+        self.admin_socket = base / "admin-socket"
+        self.reload_fails = base / "reload-fails"
+        self.restart_fails = base / "restart-fails"
+        stub(
+            self.stubs,
+            "docker",
+            f'echo "docker $*" >> "{self.calls}"\n'
+            f'case "$*" in\n  *"test -S"*) [ -e "{self.admin_socket}" ] ;;\n  *"caddy reload"*) [ ! -e "{self.reload_fails}" ] ;;\n  "restart "*) [ ! -e "{self.restart_fails}" ] ;;\nesac\n',
+        )
         stub(self.stubs, "curl", "exit 0\n")
         stub(self.stubs, "sleep", "exit 0\n")
         stub(self.stubs, "rsync", 'for last; do :; done\ncp -a "$(eval echo \\$$(($# - 1)))." "$last"\n')
@@ -51,30 +59,81 @@ class MultiuserInstallTest(unittest.TestCase):
         return (self.web_dir / "index.html").read_text()
 
     def restarted(self):
-        return [line for line in self.calls.read_text().splitlines() if " restart " in line]
+        return [line for line in self.calls.read_text().splitlines() if line.startswith("systemctl ") and " restart " in line]
 
-    def reloads(self):
+    def docker_calls(self):
         return [line for line in self.calls.read_text().splitlines() if line.startswith("docker ")]
 
-    def test_a_changed_vault_csp_import_reloads_caddy_and_an_unchanged_one_does_not(self):
-        self.assertEqual(self.install().returncode, 0)
-        self.assertEqual((self.web_dir / "vault-csp.caddy").read_text(), "import vault-csp-direct\n")
-        self.assertEqual(self.reloads(), ["docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile"])
-        self.assertEqual(self.install().returncode, 0)
-        self.assertEqual(len(self.reloads()), 1)
-        self.assertEqual(self.install(TIKK_DIRECT="off").returncode, 0)
-        self.assertEqual((self.web_dir / "vault-csp.caddy").read_text(), "import vault-csp-gateway\n")
-        self.assertEqual(len(self.reloads()), 2)
+    def reload_calls(self):
+        return [line for line in self.docker_calls() if "caddy reload" in line]
 
-    def test_the_reload_command_can_be_replaced_and_a_failed_reload_fails_the_install(self):
-        result = self.install(TIKK_CADDY_RELOAD="echo custom-reload >> " + str(self.calls))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("custom-reload", self.calls.read_text())
-        self.assertEqual(self.reloads(), [])
-        (self.web_dir / "vault-csp.caddy").write_text("stale\n")
-        failed = self.install(TIKK_CADDY_RELOAD="exit 1")
+    def restart_calls(self):
+        return [line for line in self.docker_calls() if line.startswith("docker restart")]
+
+    def live_csp(self):
+        return (self.web_dir / "vault-csp.caddy").read_text()
+
+    def test_a_changed_vault_csp_import_reloads_caddy_over_its_admin_socket_and_an_unchanged_one_does_not(self):
+        self.admin_socket.touch()
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(self.live_csp(), "import vault-csp-direct\n")
+        self.assertEqual(self.reload_calls(), ["docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock"])
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(len(self.reload_calls()), 1)
+        self.assertEqual(self.install(TIKK_DIRECT="off").returncode, 0)
+        self.assertEqual(self.live_csp(), "import vault-csp-gateway\n")
+        self.assertEqual(len(self.reload_calls()), 2)
+        self.assertEqual(self.restart_calls(), [])
+
+    def test_a_caddy_without_the_admin_socket_is_restarted_once_instead_of_reloaded(self):
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(self.restart_calls(), ["docker restart tikk-caddy"])
+        self.assertEqual(self.reload_calls(), [])
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(len(self.restart_calls()), 1)
+
+    def test_a_failed_reload_fails_the_install_restores_the_old_import_and_the_next_run_reloads_again(self):
+        self.admin_socket.touch()
+        self.assertEqual(self.install(TIKK_DIRECT="off").returncode, 0)
+        self.assertEqual(len(self.reload_calls()), 1)
+        self.reload_fails.touch()
+        failed = self.install()
         self.assertEqual(failed.returncode, 1)
         self.assertIn("vault-csp.caddy", failed.stderr)
+        self.assertEqual(self.live_csp(), "import vault-csp-gateway\n")
+        self.assertEqual(len(self.reload_calls()), 2)
+        again = self.install()
+        self.assertEqual(again.returncode, 1, "재적재가 계속 실패하면 두 번째 실행도 실패해야 한다")
+        self.assertEqual(len(self.reload_calls()), 3)
+        self.reload_fails.unlink()
+        fixed = self.install()
+        self.assertEqual(fixed.returncode, 0, fixed.stderr)
+        self.assertEqual(self.live_csp(), "import vault-csp-direct\n")
+        self.assertEqual(len(self.reload_calls()), 4)
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(len(self.reload_calls()), 4)
+
+    def test_a_failed_first_install_leaves_no_import_file_and_the_next_run_still_reloads(self):
+        self.admin_socket.touch()
+        self.reload_fails.touch()
+        self.assertEqual(self.install().returncode, 1)
+        self.assertFalse((self.web_dir / "vault-csp.caddy").exists())
+        self.reload_fails.unlink()
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(len(self.reload_calls()), 2)
+
+    def test_a_failed_restart_fails_the_install_and_the_next_run_restarts_again(self):
+        self.restart_fails.touch()
+        self.assertEqual(self.install().returncode, 1)
+        self.restart_fails.unlink()
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(len(self.restart_calls()), 2)
+
+    def test_the_caddy_commands_can_be_replaced(self):
+        result = self.install(TIKK_CADDY_ADMIN_PROBE="true", TIKK_CADDY_RELOAD="echo custom-reload >> " + str(self.calls))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("custom-reload", self.calls.read_text())
+        self.assertEqual(self.docker_calls(), [])
 
     def test_by_default_every_tikk_meta_is_injected_and_all_three_services_restart(self):
         result = self.install()
