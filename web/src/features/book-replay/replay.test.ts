@@ -171,7 +171,17 @@ test("replayView는 availableDays가 주어지면 첫 수집일 이전과 범위
     trades: [],
   };
   const sameYear = replayView(missingDay, fiveMinutes(9, 0), LATER, ["20261106", "20261109"]);
-  expect(sameYear).toEqual({ kind: "none", reason: "이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다" });
+  expect(sameYear).toEqual({
+    kind: "none",
+    reason: "이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다",
+    edge: {
+      kind: "before_earliest",
+      title: "이 날짜 이전 자료는 없습니다",
+      detail: "11/06부터 있습니다",
+      earliestDay: "20261106",
+      nearestDay: "20261106",
+    },
+  });
 
   const crossYear = replayView(
     { ...missingDay, date: "20251230" },
@@ -179,7 +189,17 @@ test("replayView는 availableDays가 주어지면 첫 수집일 이전과 범위
     LATER,
     ["20260105", "20260106"],
   );
-  expect(crossYear).toEqual({ kind: "none", reason: "이 날짜 이전 자료는 없습니다 · 2026/01/05부터 있습니다" });
+  expect(crossYear).toEqual({
+    kind: "none",
+    reason: "이 날짜 이전 자료는 없습니다 · 2026/01/05부터 있습니다",
+    edge: {
+      kind: "before_earliest",
+      title: "이 날짜 이전 자료는 없습니다",
+      detail: "2026/01/05부터 있습니다",
+      earliestDay: "20260105",
+      nearestDay: "20260105",
+    },
+  });
 
   const inRangeMissing = replayView(
     { ...missingDay, date: "20261107" },
@@ -187,5 +207,14 @@ test("replayView는 availableDays가 주어지면 첫 수집일 이전과 범위
     LATER,
     ["20261106", "20261109"],
   );
-  expect(inRangeMissing).toEqual({ kind: "none", reason: "이 날은 자료가 없습니다" });
+  expect(inRangeMissing).toEqual({
+    kind: "none",
+    reason: "이 날은 자료가 없습니다",
+    edge: {
+      kind: "missing_day",
+      title: "이 날은 자료가 없습니다",
+      detail: null,
+      nearestDay: "20261106",
+    },
+  });
 });

@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from "react";
-import { TODAY_REFETCH_MS, useBookReplayDay, useBookReplayLockAvailable } from "../../api/bookReplay";
+import { TODAY_REFETCH_MS, useBookReplayDay, useBookReplayDays, useBookReplayLockAvailable } from "../../api/bookReplay";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { serverNow, useServerClock } from "../../stores/serverClock";
@@ -35,6 +35,7 @@ export function useBookReplay(code: SymbolCode, windowId?: WindowId): ReplayView
   const now = Math.floor(serverNow(serverTimeOrigin) / 1000);
 
   const query = useBookReplayDay(code, pointed?.date ?? null, { enabled: pointed !== null });
+  const days = useBookReplayDays(code, pointed !== null).data?.days;
 
   const retryDelay = (() => {
     if (pointed === null || query.isFetching) return null;
@@ -59,8 +60,8 @@ export function useBookReplay(code: SymbolCode, windowId?: WindowId): ReplayView
     if (tickMatch !== null) return projectTickReplayBook(tickMatch, tickFrame);
     if (cursor.kind === "live") return LIVE_VIEW;
     if (cursor.kind === "in_progress") return { kind: "none", reason: REPLAY_REASON.inProgress };
-    if (query.data !== undefined) return replayView(query.data, cursor.bar, cursor.bar.end);
+    if (query.data !== undefined) return replayView(query.data, cursor.bar, cursor.bar.end, days);
     if (query.isPending) return { kind: "none", reason: REPLAY_REASON.loading };
     return { kind: "none", reason: REPLAY_REASON.failed };
-  }, [tickMatch, tickFrame, cursor, query.isPending, query.data]);
+  }, [tickMatch, tickFrame, cursor, query.isPending, query.data, days]);
 }

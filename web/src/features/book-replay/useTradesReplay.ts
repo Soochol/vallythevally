@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { bookReplayTradesQueryKey, TODAY_REFETCH_MS, useBookReplayTrades } from "../../api/bookReplay";
+import { bookReplayTradesQueryKey, TODAY_REFETCH_MS, useBookReplayDays, useBookReplayTrades } from "../../api/bookReplay";
 import type { BookReplayTrades } from "../../api/generated/BookReplayTrades";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
@@ -71,6 +71,7 @@ export function useTradesReplay(
     minWon,
     { enabled: activeTarget !== null, isToday: pointed?.isToday },
   );
+  const days = useBookReplayDays(code, pointed !== null).data?.days;
 
   const retryDelay = (() => {
     if (pointed === null || !pointed.isToday || !targetAligned || query.isFetching) return null;
@@ -99,10 +100,14 @@ export function useTradesReplay(
 
   return useMemo(() => {
     if (tickMatch !== null) return projectTickReplayTrades(tickMatch, tickFrame, minWon);
-    return projectTradesReplay(cursor, {
-      data: targetAligned ? query.data : undefined,
-      isPending: !targetAligned || query.isPending,
-      isError: targetAligned && query.isError,
-    });
-  }, [tickMatch, tickFrame, minWon, cursor, targetAligned, query.data, query.isPending, query.isError]);
+    return projectTradesReplay(
+      cursor,
+      {
+        data: targetAligned ? query.data : undefined,
+        isPending: !targetAligned || query.isPending,
+        isError: targetAligned && query.isError,
+      },
+      days,
+    );
+  }, [tickMatch, tickFrame, minWon, cursor, targetAligned, query.data, query.isPending, query.isError, days]);
 }

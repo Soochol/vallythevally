@@ -643,3 +643,51 @@ test("과거일 복기에서 체결창과 프로그램 체결창이 수집 기�
   await expect(programWin(page).locator(".pg-price.mw-up")).toContainText("120,200");
   await expect(programWin(page).locator(".pg-price.mw-down")).toContainText("119,800");
 });
+
+test("첫 수집일 이전 봉을 가리키면 호가·체결·프로그램·거래원 4창이 모두 MM/DD부터 있습니다를 보인다", async ({ page, scenario }) => {
+  const prevMidnight = MIDNIGHT - 86_400;
+  const prevAt = (hour: number, minute: number) => prevMidnight + hour * 3600 + minute * 60;
+  const prevBars: Bar[] = Array.from({ length: 13 }, (_, i) => ({
+    t: prevAt(8, 30 + i * 5),
+    o: 70_000,
+    h: 70_200,
+    l: 69_900,
+    c: 70_100,
+    v: 500,
+  }));
+  seedFourWindowLayout(scenario);
+  seedBaseMarket(scenario);
+  scenario.reply((url) => url.pathname === "/api/bars", {
+    body: { symbol: CODE, venue: "combined", period: "5m", bars: prevBars, current: null, nextBefore: prevAt(8, 25), seq: null },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/days`, {
+    body: { symbol: CODE, days: ["20261123"] },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/brokers/days`, {
+    body: { symbol: CODE, days: ["20261123"] },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
+    body: { symbol: CODE, date: "20261122", coverage: "day_not_collected", previousClose: null, covered: [], books: [], trades: [] },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades`, {
+    body: { symbol: CODE, date: "20261122", coverage: "day_not_collected", previousClose: null, venue: "combined", gaps: [], cumVolume: 0, cumBuyQty: 0, cumSellQty: 0, strength: null, trades: [] },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/program`, {
+    body: { symbol: CODE, date: "20261122", coverage: "day_not_collected", previousClose: null, gaps: [], rows: [] },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/brokers`, {
+    body: { symbol: CODE, date: "20261122", source: "none", coverage: "day_not_collected", snapshots: [], gaps: [], live: false, cursor: "", reset: true },
+  });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await replayToggle(page).click();
+  await hoverBar(page, prevAt(9, 0));
+
+  for (const win of [bookWin(page), tradesWin(page), programWin(page), brokersWin(page)]) {
+    await expect(win).toHaveAttribute("data-replay", "none");
+    await expect(win.getByTestId("replay-strip")).toHaveText("이 날짜 이전 자료는 없습니다 · 11/23부터 있습니다");
+    await expect(win.locator(".ui-state-title")).toHaveText("이 날짜 이전 자료는 없습니다");
+    await expect(win.locator(".ui-state-body")).toHaveText("11/23부터 있습니다");
+  }
+});

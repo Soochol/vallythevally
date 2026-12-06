@@ -555,7 +555,7 @@ test("KRX 단독 아카이브 수집본을 가리키면 10호가 상태 줄에 K
   await expect(bookWindow(page).getByTestId("replay-archive-badge")).toHaveText("KRX 단독");
 });
 
-test("미수집 날짜와 미수집 종목은 통일된 빈 상태 문구를 보인다", async ({ page, scenario }) => {
+test("첫 수집일 이전 날짜는 MM/DD부터 있습니다를, 미수집 종목은 통일된 빈 상태 문구를 보인다", async ({ page, scenario }) => {
   const prevDay = MIDNIGHT - 86_400;
   const prevAt = (hour: number, minute: number) => prevDay + hour * 3600 + minute * 60;
   const twoDayBars: Bar[] = [
@@ -582,6 +582,9 @@ test("미수집 날짜와 미수집 종목은 통일된 빈 상태 문구를 보
     body: { symbol: CODE, venue: "combined", period: "5m", bars: twoDayBars, current: null, nextBefore: prevAt(8, 55), seq: null },
   });
   scenario.reply("/api/book-replay/access", { body: { available: true } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/days`, {
+    body: { symbol: CODE, days: ["20261123"] },
+  });
   scenario.on(
     (url) => url.pathname === `/api/symbols/${CODE}/book-replay`,
     (request) => {
@@ -609,13 +612,14 @@ test("미수집 날짜와 미수집 종목은 통일된 빈 상태 문구를 보
   await page.mouse.move(missingDayPos.x, missingDayPos.y);
   await frames(page);
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
-  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("이 날은 자료가 없습니다");
-  await expect(bookWindow(page)).toContainText("이 날은 자료가 없습니다");
+  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("이 날짜 이전 자료는 없습니다 · 11/23부터 있습니다");
+  await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("이 날짜 이전 자료는 없습니다");
+  await expect(bookWindow(page).locator(".ui-state-body")).toHaveText("11/23부터 있습니다");
 
   const missingSymbolPos = await barCoordinate(page, at(9, 0));
   await page.mouse.move(missingSymbolPos.x, missingSymbolPos.y);
   await frames(page);
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
   await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("이 종목은 자료가 없습니다");
-  await expect(bookWindow(page)).toContainText("이 종목은 자료가 없습니다");
+  await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("이 종목은 자료가 없습니다");
 });

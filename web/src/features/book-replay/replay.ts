@@ -5,13 +5,13 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { BarInterval } from "../../chart/crosshairSync";
 import { toChartTime } from "../../chart/time";
 import type { BookView } from "../book/bookModel";
-import { formatHistoryEdgeLine, HISTORY_EDGE_TITLE, resolveHistoryEdge } from "../history-edge/historyEdge";
+import { formatHistoryEdgeLine, HISTORY_EDGE_TITLE, resolveHistoryEdge, type HistoryEdge } from "../history-edge/historyEdge";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { TradeRow } from "../trades/tape";
 
 export type ReplayView =
   | { readonly kind: "live" }
-  | { readonly kind: "none"; readonly reason: string }
+  | { readonly kind: "none"; readonly reason: string; readonly edge?: HistoryEdge }
   | {
       readonly kind: "past";
       readonly at: UnixSeconds;
@@ -236,7 +236,7 @@ export function replayView(
       availableDays,
       absence: day.coverage,
     });
-    return { kind: "none", reason: formatHistoryEdgeLine(edge) };
+    return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
   }
   if (day.covered.length === 0) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered };
   const at = bar.end - 1;

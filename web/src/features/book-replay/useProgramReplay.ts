@@ -37,7 +37,7 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
     enabled: pointed !== null,
     isToday: pointed?.isToday,
   });
-  const cachedDays = useBookReplayDays(code, false).data?.days;
+  const cachedDays = useBookReplayDays(code, pointed !== null).data?.days;
 
   const retryDelay = (() => {
     if (pointed === null || !pointed.isToday || query.isFetching) return null;

@@ -4,14 +4,14 @@ import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { gapContaining, kstDayBounds } from "../brokers/history";
-import { formatHistoryEdgeLine, resolveHistoryEdge } from "../history-edge/historyEdge";
+import { formatHistoryEdgeLine, resolveHistoryEdge, type HistoryEdge } from "../history-edge/historyEdge";
 import { secondOfDay, type GapRow, type TapeEntry, type TradeRow } from "../trades/tape";
 import { REPLAY_REASON } from "./replay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 export type TradesReplayView =
   | { readonly kind: "live" }
-  | { readonly kind: "none"; readonly reason: string }
+  | { readonly kind: "none"; readonly reason: string; readonly edge?: HistoryEdge }
   | {
       readonly kind: "past";
       readonly at: UnixSeconds;
@@ -109,7 +109,8 @@ export function projectTradesReplay(
       availableDays,
       absence: data.coverage,
     });
-    return { kind: "none", reason: formatHistoryEdgeLine(edge) };
+    const reason = formatHistoryEdgeLine(edge);
+    return availableDays !== undefined ? { kind: "none", reason, edge } : { kind: "none", reason };
   }
   if (gapContaining(data.gaps, cursor.at) !== null) return { kind: "none", reason: REPLAY_REASON.gap };
 
