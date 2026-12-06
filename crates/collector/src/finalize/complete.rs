@@ -2,7 +2,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use serde::Serialize;
+use domain::KstDate;
+use serde::{Deserialize, Serialize};
 
 use super::check::VerifyReport;
 use super::observation::{ObservationSummary, read_observation};
@@ -17,6 +18,76 @@ use crate::protocol::RealType;
 pub const COMPLETE_FILE_NAME: &str = "complete.json";
 pub const COMPLETE_FORMAT_VERSION: u32 = 1;
 pub const REPLACED_SUFFIX: &str = ".old-";
+const DATE_FOLDER_LEN: usize = 8;
+
+#[derive(Deserialize)]
+pub(super) struct VerifiedComplete {
+    pub format_version: u32,
+    pub verify: VerifiedVerify,
+    pub stocks: Vec<VerifiedStock>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct VerifiedVerify {
+    pub passed: bool,
+}
+
+#[derive(Deserialize)]
+pub(super) struct VerifiedStock {
+    pub code: String,
+    #[serde(default)]
+    pub registered: bool,
+    #[serde(default)]
+    pub received: bool,
+    #[serde(default)]
+    pub gaps: Vec<VerifiedGap>,
+}
+
+#[derive(Deserialize)]
+pub(super) struct VerifiedGap {
+    pub from_ms: i64,
+    pub to_ms: i64,
+}
+
+pub(super) fn read_verified_complete(data_dir: &Path, date: u32) -> io::Result<VerifiedComplete> {
+    let path = store_dir(data_dir, date).join(COMPLETE_FILE_NAME);
+    let bytes = fs::read(&path)?;
+    let complete: VerifiedComplete = serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    if complete.format_version != COMPLETE_FORMAT_VERSION {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("complete.json 형식 버전이 맞지 않는다: {}", complete.format_version),
+        ));
+    }
+    if !complete.verify.passed {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "원문 대조를 통과하지 못한 complete.json이다"));
+    }
+    Ok(complete)
+}
+
+pub(super) fn list_complete_days(data_dir: &Path) -> io::Result<Vec<u32>> {
+    let entries = match fs::read_dir(store_root(data_dir)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut dates = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|text| text.len() == DATE_FOLDER_LEN && KstDate::parse_yyyymmdd(text).is_some()) else {
+            continue;
+        };
+        if entry.file_type()?.is_dir()
+            && let Ok(date) = name.parse::<u32>()
+            && store_dir(data_dir, date).join(COMPLETE_FILE_NAME).is_file()
+        {
+            dates.push(date);
+        }
+    }
+    dates.sort_unstable();
+    Ok(dates)
+}
 
 #[derive(Debug, Serialize)]
 pub struct VerifySummary {
