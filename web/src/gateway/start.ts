@@ -66,7 +66,7 @@ export function startGateway(url: string): GatewayRuntime {
   const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
   const client = new GatewayClient(link, async () => ({ url, ticket: (await fetchTicket(signer, "gw")).ticket }), browserPageLife());
   const routed = new RoutedCaller(client, { engine: installedEngineCaller, directOn: readDirectEnabled, setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
-  return { client, bars: new GatewayBars(client), orders: new GatewayOrders({ gateway: routed, commands: browserCommands(), margins: browserMargins(), signer, now: () => Date.now(), nameOf: cachedNames() }) };
+  return { client, bars: new GatewayBars(client), orders: new GatewayOrders({ gateway: routed, commands: browserCommands(), margins: browserMargins(), signer, now: () => Date.now(), nameOf: cachedNames(), noteOf: (key) => installedEngineCaller()?.takeNote(key) }) };
 }
 
 let runtime: GatewayRuntime | null | undefined;

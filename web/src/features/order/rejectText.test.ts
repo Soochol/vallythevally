@@ -29,3 +29,13 @@ test("실패·끊김 거절 문구는 증권사 이름도 점검·장애 표현�
   for (const text of Object.values(REJECT_TEXT)) expect(text).not.toMatch(/키움|한투|한국투자|점검|장애/);
   expect(statusOfCommand(rejected("off_tick")).text).toBe("거절 · 호가 단위에 맞지 않는 가격입니다");
 });
+
+test("엔진의 중립 거절 문구에도 증권사 이름·원문 코드·점검·장애 표현이 없다", () => {
+  const neutral = ["주문할 수 없는 종목입니다", "이 종목은 지금 주문할 수 없습니다"];
+  for (const note of neutral) {
+    const text = statusOfCommand({ ...rejected("kiwoom_rejected"), note }).text;
+    expect(text).toBe(`거절 · ${note}`);
+    expect(text).not.toMatch(VENDOR_NAME);
+    expect(text).not.toMatch(/점검|장애|NXT 주문 불가 종목입니다\. 종목코드/);
+  }
+});

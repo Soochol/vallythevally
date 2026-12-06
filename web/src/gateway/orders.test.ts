@@ -355,4 +355,23 @@ describe("게이트웨이 주문 어댑터", () => {
     await orders.switchOrders({ enabled: false, confirmAccountTail: null });
     expect(calls.some((call) => call.type === "order_switch")).toBe(true);
   });
+
+  test("엔진이 준 중립 문구는 거절된 명령에 글로 남고 저장된 명령에도 같이 간다", async () => {
+    const calls: GatewayCall[] = [];
+    const notes = new Map([["cmd-00000000-0000-0000-0000-000000000001", "주문할 수 없는 종목입니다"]]);
+    const commands = memoryCommands();
+    const orders = new GatewayOrders({
+      gateway: { call: async (call) => (calls.push(call), call.type === "order" ? err("business_rejected") : ok(ACCOUNTS)) },
+      commands,
+      signer,
+      now: () => 1_764_460_800_000,
+      nameOf: async (code) => code,
+      noteOf: (key) => notes.get(key),
+    });
+    const rejected = await orders.place(place);
+    expect(rejected).toMatchObject({ state: "rejected", reason: "kiwoom_rejected", note: "주문할 수 없는 종목입니다" });
+    expect(commands.load(KIWOOM_REF)[0]).toMatchObject({ note: "주문할 수 없는 종목입니다" });
+    const second = await orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-000000000002" });
+    expect(second).not.toHaveProperty("note");
+  });
 });

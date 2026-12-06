@@ -4,6 +4,7 @@ import type { TradingExecutionHistory } from "../api/generated/TradingExecutionH
 import type { MarginPolicy } from "../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../api/generated/OrdersMargin";
 import { marginLocked } from "../features/order/funds";
+import type { NotedCommand } from "../features/order/statusText";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "../features/order/orderCapabilities";
 import { isBroker } from "../features/system-settings/brokers";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
@@ -48,12 +49,12 @@ export interface GatewayCaller {
 }
 
 export interface CommandStore {
-  load(accountRef: string): OrderCommand[];
-  save(accountRef: string, commands: readonly OrderCommand[]): void;
+  load(accountRef: string): NotedCommand[];
+  save(accountRef: string, commands: readonly NotedCommand[]): void;
 }
 
 export function memoryCommands(): CommandStore {
-  const lists = new Map<string, OrderCommand[]>();
+  const lists = new Map<string, NotedCommand[]>();
   return { load: (ref) => [...(lists.get(ref) ?? [])], save: (ref, commands) => lists.set(ref, [...commands]) };
 }
 
@@ -65,7 +66,7 @@ export function browserCommands(): CommandStore {
     load: (ref) => {
       try {
         const text = localStorage.getItem(COMMANDS_KEY + ref);
-        return text === null ? fallback.load(ref) : (JSON.parse(text) as OrderCommand[]);
+        return text === null ? fallback.load(ref) : (JSON.parse(text) as NotedCommand[]);
       } catch {
         return fallback.load(ref);
       }
@@ -121,6 +122,7 @@ export interface GatewayOrderDeps {
   readonly signer: DeviceSigner;
   readonly now: () => number;
   readonly nameOf: (code: string) => Promise<string>;
+  readonly noteOf?: (idempotencyKey: string) => string | undefined;
 }
 
 const MAX_COMMANDS = 200;
@@ -440,7 +442,7 @@ export class GatewayOrders {
     return this.deps.commands.load(ref).some((command) => command.state === "unknown" && !command.reconciled && command.commandId !== commandId);
   }
 
-  private remember(command: OrderCommand): OrderCommand {
+  private remember(command: NotedCommand): OrderCommand {
     const list = this.deps.commands.load(command.accountRef);
     const next = [command, ...list.filter((item) => item.commandId !== command.commandId)].slice(0, MAX_COMMANDS);
     this.deps.commands.save(command.accountRef, next);
@@ -449,8 +451,8 @@ export class GatewayOrders {
 
   private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">): Promise<OrderCommand> {
     const at = Math.floor(this.deps.now() / 1000);
-    const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null): OrderCommand =>
-      this.remember({ commandId, accountRef: accountRefOf(target), ...base, state, reason, orderNo, reconciled: false, createdAt: at, updatedAt: at });
+    const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null, note?: string): OrderCommand =>
+      this.remember({ commandId, accountRef: accountRefOf(target), ...base, state, reason, orderNo, reconciled: false, createdAt: at, updatedAt: at, ...(note === undefined ? {} : { note }) });
     const first = this.signed.get(commandId) ?? command;
     this.signed.set(commandId, first);
     let outcome;
@@ -464,12 +466,13 @@ export class GatewayOrders {
       }
       throw error;
     }
+    const note = this.deps.noteOf?.(commandId);
     if (outcome.status === "ok") {
       useOutageStore.getState().noteServed();
       return record("accepted", null, outcome.reply.type === "order_accepted" ? outcome.reply.orderNo : null);
     }
     if (outcome.error.code === "unknown" || outcome.error.code === "idempotency_conflict") return record("unknown", null, null);
-    return record("rejected", rejectReasonOf(outcome.error), null);
+    return record("rejected", rejectReasonOf(outcome.error), null, note);
   }
 
   private rejectNow(commandId: string, target: BrokerAccountRef, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">, reason: OrderRejectReason): OrderCommand {

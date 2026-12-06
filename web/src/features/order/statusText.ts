@@ -43,6 +43,8 @@ export const REJECT_TEXT: Readonly<Record<OrderRejectReason, string>> = {
   kiwoom_unavailable: "주문 연결이 응답하지 않습니다",
 };
 
+export type NotedCommand = OrderCommand & { readonly note?: string };
+
 export type StatusTone = "info" | "ok" | "error" | "warn";
 
 export interface OrderStatus {
@@ -62,12 +64,12 @@ const describe = (command: OrderCommand): string => {
   return figures === "" ? side : `${side} ${figures}`;
 };
 
-export function statusOfCommand(command: OrderCommand): OrderStatus {
+export function statusOfCommand(command: NotedCommand): OrderStatus {
   switch (command.state) {
     case "accepted":
       return { tone: "ok", text: `접수 · ${describe(command)}`, undoOrderNo: command.kind === "buy" || command.kind === "sell" ? command.orderNo ?? undefined : undefined };
     case "rejected":
-      return { tone: "error", text: `거절 · ${command.reason ? REJECT_TEXT[command.reason] : "사유를 알 수 없습니다"}` };
+      return { tone: "error", text: `거절 · ${command.note ?? (command.reason ? REJECT_TEXT[command.reason] : "사유를 알 수 없습니다")}` };
     case "unknown":
       return { tone: "warn", text: "결과를 확인하지 못했습니다", unknown: true };
     default:
