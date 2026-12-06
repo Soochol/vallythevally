@@ -1,8 +1,13 @@
+import { type FormEvent, type KeyboardEvent, useState } from "react";
 import type { AccountProvider } from "../../api/generated/AccountProvider";
+import { MAX_DISPLAY_NAME } from "../../persist/profile";
 import type { SessionProfile } from "../../public-mode/session";
+import { useUiStore } from "../../stores/ui";
+import { NO_NICKNAME_TEXT, nicknameDraftToSave, nicknameView } from "./nicknameView";
 import { PROVIDER_NAME } from "./provider";
+import { useReturnFocus } from "./useReturnFocus";
 
-export const NO_NICKNAME_TEXT = "이름 없음";
+export { NO_NICKNAME_TEXT };
 
 interface Props {
   provider: AccountProvider;
@@ -10,20 +15,91 @@ interface Props {
 }
 
 export function MyInfoSection({ provider, profile }: Props) {
+  const customName = useUiStore((s) => s.prefs.profile.displayName);
+  const setDisplayName = useUiStore((s) => s.setDisplayName);
+  const view = nicknameView({ provider, customName, providerNickname: profile?.nickname ?? null });
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const editButton = useReturnFocus<HTMLButtonElement>(editing);
+
+  const startEdit = () => {
+    setDraft(view.initialDraft);
+    setEditing(true);
+  };
+
+  const cancelEdit = () => {
+    setEditing(false);
+  };
+
+  const save = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const decision = nicknameDraftToSave(view, draft);
+    if (decision.changed) setDisplayName(decision.raw);
+    setEditing(false);
+  };
+
+  const revert = () => {
+    setDisplayName("");
+    editButton.current?.focus();
+  };
+
+  const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) {
+      if (event.key === "Enter") event.preventDefault();
+      return;
+    }
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelEdit();
+    }
+  };
+
   return (
     <section aria-label="내 정보" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
       <h3 className="text-m font-semibold">내 정보</h3>
       <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-m max-md:grid-cols-1 max-md:gap-y-1">
-        {profile !== null && (
+        <dt className="text-text-2">닉네임</dt>
+        <dd className="min-w-0 max-md:mb-2">
+          {editing ? (
+            <form noValidate className="flex flex-col gap-2" onSubmit={save}>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  aria-label="닉네임"
+                  className="ui-field min-w-0 flex-1"
+                  value={draft}
+                  maxLength={MAX_DISPLAY_NAME}
+                  autoFocus
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={onInputKeyDown}
+                />
+                <button type="submit" className="btn-primary btn-sm">저장</button>
+                <button type="button" className="btn btn-sm" onClick={cancelEdit}>취소</button>
+              </div>
+              <p className="text-s text-text-2">최대 {MAX_DISPLAY_NAME}자 · 비우고 저장하면 직접 정한 이름이 지워집니다</p>
+            </form>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className={view.kind === "empty" ? "text-text-2 break-words" : "min-w-0 break-words"}>{view.display}</span>
+                <button ref={editButton} type="button" className="btn-ghost btn-sm" onClick={startEdit}>{view.actionLabel}</button>
+              </div>
+              {view.kind === "custom_over_provider" && (
+                <div className="mt-1 flex flex-wrap items-center gap-2 text-s text-text-2">
+                  <span className="min-w-0 break-words">{view.providerNote.text}</span>
+                  <button type="button" className="btn-ghost btn-sm" onClick={revert}>{view.providerNote.revertLabel}</button>
+                </div>
+              )}
+            </>
+          )}
+        </dd>
+        {profile !== null && profile.email !== null && (
           <>
-            <dt className="text-text-2">닉네임</dt>
-            <dd className="min-w-0 break-words max-md:mb-2">{profile.nickname ?? NO_NICKNAME_TEXT}</dd>
-            {profile.email !== null && (
-              <>
-                <dt className="text-text-2">이메일</dt>
-                <dd className="min-w-0 break-all max-md:mb-2">{profile.email}</dd>
-              </>
-            )}
+            <dt className="text-text-2">이메일</dt>
+            <dd className="min-w-0 break-all max-md:mb-2">{profile.email}</dd>
           </>
         )}
         <dt className="text-text-2">로그인 제공자</dt>

@@ -13,7 +13,7 @@ export function AccountMenuButton() {
   const escapeFirst = useRef<(() => boolean) | null>(null);
   if (view === null) return null;
   const closeOnTabOut = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab" || !(event.target instanceof Element) || event.target.closest(".acct-name-field, .acct-confirm") !== null) return;
+    if (event.key !== "Tab" || !(event.target instanceof Element) || event.target.closest(".acct-confirm") !== null) return;
     setOpen(false);
   };
   return (
