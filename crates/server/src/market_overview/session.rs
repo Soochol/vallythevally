@@ -20,9 +20,9 @@ const OBSERVATION_DAY_STARTS_SECS: i64 = (7 * 60 + 45) * 60;
 
 pub const SAMPLE_INTERVAL_SECS: i64 = 60;
 
-pub fn phase(now: KstTime) -> MarketOverviewPhase {
+pub fn phase_at(now: KstTime, is_trading_day: bool) -> MarketOverviewPhase {
     let time = now.kst_time_of_day();
-    if matches!(now.kst_date().weekday(), Weekday::Sat | Weekday::Sun) || time < TRADING_STARTS || time >= TRADING_ENDS {
+    if !is_trading_day || time < TRADING_STARTS || time >= TRADING_ENDS {
         MarketOverviewPhase::Closed
     } else if time < REGULAR_OPENS {
         MarketOverviewPhase::PreMarket
@@ -31,6 +31,10 @@ pub fn phase(now: KstTime) -> MarketOverviewPhase {
     } else {
         MarketOverviewPhase::AfterMarket
     }
+}
+
+pub fn phase(now: KstTime) -> MarketOverviewPhase {
+    phase_at(now, !matches!(now.kst_date().weekday(), Weekday::Sat | Weekday::Sun))
 }
 
 pub fn is_sampling_minute(mark: KstTime) -> bool {
@@ -90,6 +94,17 @@ mod tests {
         assert_eq!(phase(at_time(9, 15, 30, 0)), MarketOverviewPhase::AfterMarket);
         assert_eq!(phase(at_time(9, 20, 0, 0)), MarketOverviewPhase::Closed);
         assert_eq!(phase(at_time(14, 10, 0, 0)), MarketOverviewPhase::Closed);
+    }
+
+    #[test]
+    fn phase_at_respects_trading_day_flag_for_holidays_and_weekend_overrides() {
+        assert_eq!(phase_at(at_time(9, 10, 0, 0), false), MarketOverviewPhase::Closed);
+        assert_eq!(phase_at(at_time(9, 8, 30, 0), false), MarketOverviewPhase::Closed);
+        assert_eq!(phase_at(at_time(9, 17, 0, 0), false), MarketOverviewPhase::Closed);
+        assert_eq!(phase_at(at_time(14, 10, 0, 0), true), MarketOverviewPhase::Regular);
+        assert_eq!(phase_at(at_time(14, 8, 30, 0), true), MarketOverviewPhase::PreMarket);
+        assert_eq!(phase_at(at_time(14, 17, 0, 0), true), MarketOverviewPhase::AfterMarket);
+        assert_eq!(phase_at(at_time(14, 20, 0, 0), true), MarketOverviewPhase::Closed);
     }
 
     #[test]

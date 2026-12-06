@@ -1,5 +1,6 @@
 import { isMarketOpen } from "../../chart/time";
 import { assessDataAge, type DataCadence } from "../../lib/dataAge";
+import { useMarketClosedToday } from "../status/marketClosed";
 import { useServerTime } from "../status/useServerTime";
 import "./dataAge.css";
 
@@ -13,7 +14,8 @@ interface Props {
 
 export function DataAgeNote({ recordedAt, cadence, live }: Props) {
   const now = useServerTime();
-  const { label, stale } = assessDataAge(recordedAt, now, cadence, live ?? isMarketOpen(now));
+  const closedToday = useMarketClosedToday();
+  const { label, stale } = assessDataAge(recordedAt, now, cadence, live ?? (!closedToday && isMarketOpen(now)));
   if (label === null) return null;
   return (
     <span className="data-age" data-testid="data-age" data-stale={stale}>

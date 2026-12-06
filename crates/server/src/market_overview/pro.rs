@@ -12,7 +12,7 @@ use super::disclosures::build_disclosure_radar;
 use super::dto::{MarketOverviewBrokerBook, MarketOverviewPart, MarketOverviewPhase, MarketOverviewProCard, MarketOverviewScope, MarketOverviewSessionDna};
 use super::rrg::{RrgInputs, build_rrg};
 use super::samples::Sample;
-use super::session::{board_matches_day, is_weekend_observation, observation_day, phase};
+use super::session::{board_matches_day, is_weekend_observation, observation_day, phase_at};
 use super::session_dna::{build_session_dna, build_session_dna_with_venue_eok};
 use super::{OverviewHost, shared};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
@@ -371,7 +371,7 @@ pub(crate) async fn capture_pro_snapshots(st: &AppState, now: KstTime, force: bo
         StockCatalog::default()
     };
     let live_rates = live_rates_of(combined.as_deref(), None);
-    let market_phase = phase(now);
+    let market_phase = phase_at(now, st.overview_is_trading_day(now.kst_date()));
     for scope in [MarketOverviewScope::All, MarketOverviewScope::Kospi, MarketOverviewScope::Kosdaq] {
         let scope_key = SnapshotScope::from_scope(scope);
         let scoped_samples: Vec<Sample> = match scope {
@@ -441,7 +441,7 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
 ) -> Result<Json<MarketOverviewProCard>, ApiFailure> {
     let scope = parse_scope(query)?;
     let now = host.overview_clock().now();
-    let market_phase = phase(now);
+    let market_phase = phase_at(now, host.overview_is_trading_day(now.kst_date()));
     let shared_data = host.overview_shared();
     let store_snapshot = host_store_snapshot(host).await;
     let directory = host.overview_symbols().updates().borrow().clone();

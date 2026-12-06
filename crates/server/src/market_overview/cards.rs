@@ -9,7 +9,7 @@ use domain::{KstDate, KstTime, Symbol, SymbolKind, TimeOfDay};
 use super::dto::*;
 use super::futures_days::FuturesDayRecord;
 use super::samples::{Sample, SampleValue};
-use super::session::{observation_day, phase};
+use super::session::{observation_day, phase, phase_at};
 use super::shared;
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use super::{IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, overview_source};
@@ -85,8 +85,18 @@ impl Answers {
     }
 
     fn context(&self, clock: &Clock, market: Market) -> MarketOverviewContext {
-        MarketOverviewContext { market, phase: phase(clock.now()), received_at: self.latest.map(|t| api::UnixSeconds(t.unix())), source: self.source }
+        self.context_with_phase(market, phase(clock.now()))
     }
+
+    fn context_with_phase(&self, market: Market, current_phase: MarketOverviewPhase) -> MarketOverviewContext {
+        MarketOverviewContext { market, phase: current_phase, received_at: self.latest.map(|t| api::UnixSeconds(t.unix())), source: self.source }
+    }
+}
+
+fn with_live_phase<T: shared::HasContext>(st: &AppState, mut card: T) -> Json<T> {
+    let now = st.clock.now();
+    card.set_phase(phase_at(now, st.overview_is_trading_day(now.kst_date())));
+    Json(card)
 }
 
 fn failed(clock: &Clock, error: SourceError) -> ApiErrorBody {
@@ -134,7 +144,7 @@ pub async fn index(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(
         return shared;
     }
     let picked = overview_source(&st);
-    Ok(Json(index_card(&env_of(&st, &picked, None), params.market).await))
+    Ok(with_live_phase(&st, index_card(&env_of(&st, &picked, None), params.market).await))
 }
 
 pub async fn index_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewIndexCard {
@@ -205,7 +215,7 @@ pub async fn sectors(State(st): State<Arc<AppState>>, policy: SourcePolicy, Quer
         return shared;
     }
     let picked = overview_source(&st);
-    Ok(Json(sectors_card(&env_of(&st, &picked, None), params.market).await))
+    Ok(with_live_phase(&st, sectors_card(&env_of(&st, &picked, None), params.market).await))
 }
 
 pub async fn sectors_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewSectorsCard {
@@ -239,7 +249,7 @@ pub async fn turnover(State(st): State<Arc<AppState>>, policy: SourcePolicy, Que
         return shared;
     }
     let picked = overview_source(&st);
-    Ok(Json(turnover_card(&env_of(&st, &picked, None), params.market, params.period).await))
+    Ok(with_live_phase(&st, turnover_card(&env_of(&st, &picked, None), params.market, params.period).await))
 }
 
 pub async fn turnover_card(env: &CardEnv<'_>, market: Market, period: MarketOverviewPeriod) -> MarketOverviewTurnoverCard {
@@ -255,7 +265,7 @@ pub async fn flow(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(q
     }
     let picked = overview_source(&st);
     let loaded_futures = local_futures_days(&st).await;
-    Ok(Json(flow_card(&env_of(&st, &picked, loaded_futures.as_deref().map(Vec::as_slice)), params.market, params.period).await))
+    Ok(with_live_phase(&st, flow_card(&env_of(&st, &picked, loaded_futures.as_deref().map(Vec::as_slice)), params.market, params.period).await))
 }
 
 fn build_futures_flow(records: Option<&[FuturesDayRecord]>, trading_dates: Option<&[KstDate]>, period: MarketOverviewPeriod) -> MarketOverviewPart<MarketOverviewFuturesFlow> {
@@ -379,7 +389,7 @@ fn build_intraday_points(samples: &[Sample]) -> Vec<MarketOverviewIntradayPoint>
 
 pub(crate) async fn capture_intraday_flow_snapshots(st: &AppState, now: KstTime, force: bool) {
     let today = observation_day(now);
-    let market_phase = phase(now);
+    let market_phase = phase_at(now, st.overview_is_trading_day(now.kst_date()));
     for market in [Market::Kospi, Market::Kosdaq] {
         let (samples, _) = shared::samples_with_broker(st, SourcePolicy::Operator, now, market);
         if samples.is_empty() {
@@ -407,7 +417,7 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, policy: Sour
     let clock = host.overview_clock();
     let now = clock.now();
     let today = observation_day(now);
-    let market_phase = phase(now);
+    let market_phase = phase_at(now, host.overview_is_trading_day(now.kst_date()));
     let (samples, source) = shared::samples_with_broker(host, policy, now, params.market);
     let points = build_intraday_points(&samples);
     let scope_key = SnapshotScope::from_market(params.market);
@@ -420,19 +430,19 @@ pub async fn intraday_flow_card<H: OverviewHost + ?Sized>(host: &H, policy: Sour
         )
         .await;
         let latest = samples.iter().map(|s| s.received_at).max().map(KstTime::from_unix);
-        return Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest, source }.context(clock, params.market), day: api::KstDate(today), points, snapshot_day: None }));
+        return Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest, source }.context_with_phase(params.market, market_phase), day: api::KstDate(today), points, snapshot_day: None }));
     }
     if let Some(stored) = load_snapshot::<Vec<MarketOverviewIntradayPoint>>(host.overview_snapshots(), SnapshotMetric::IntradayFlow, scope_key).await
         && !stored.value.is_empty()
     {
         return Ok(Json(MarketOverviewIntradayFlow {
-            context: Answers { latest: Some(KstTime::from_unix(stored.saved_at)), source }.context(clock, params.market),
+            context: Answers { latest: Some(KstTime::from_unix(stored.saved_at)), source }.context_with_phase(params.market, market_phase),
             day: api::KstDate(stored.trading_day),
             points: stored.value,
             snapshot_day: Some(api::KstDate(stored.trading_day)),
         }));
     }
-    Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest: None, source }.context(clock, params.market), day: api::KstDate(today), points, snapshot_day: None }))
+    Ok(Json(MarketOverviewIntradayFlow { context: Answers { latest: None, source }.context_with_phase(params.market, market_phase), day: api::KstDate(today), points, snapshot_day: None }))
 }
 
 const MILLION_WON_PER_EOK: f64 = 100.0;
@@ -449,7 +459,7 @@ pub async fn streaks(State(st): State<Arc<AppState>>, policy: SourcePolicy, Quer
         Ok(_) => Ok(&shown),
         Err(error) => Err(error.clone()),
     };
-    Ok(Json(streaks_card(&env_of(&st, &picked, None), params.market, filter).await))
+    Ok(with_live_phase(&st, streaks_card(&env_of(&st, &picked, None), params.market, filter).await))
 }
 
 pub async fn streaks_card(env: &CardEnv<'_>, market: Market, shown: StreakFilter<'_>) -> MarketOverviewStreaksCard {

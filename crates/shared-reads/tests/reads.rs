@@ -1740,3 +1740,54 @@ async fn a_link_closed_by_an_upstream_that_does_not_answer_is_answered_with_save
         }
     }
 }
+
+#[tokio::test]
+async fn shared_reads_recomputes_market_overview_phase_on_sunday_and_weekday_holidays() {
+    let friday = KstDate::new(2026, 12, 4).unwrap();
+    let friday_received = KstTime::from_kst_civil(friday, TimeOfDay::hms(19, 59, 47).unwrap()).unix();
+    let mut card = index_card("kospi", 2500.0);
+    card["context"]["phase"] = json!("afterMarket");
+    card["context"]["receivedAt"] = json!(friday_received);
+    let mut turnover = turnover_card("kospi", "20", 20.0);
+    turnover["context"]["phase"] = json!("afterMarket");
+    turnover["context"]["receivedAt"] = json!(friday_received);
+    let body: OverviewBody = serde_json::from_value(json!({
+        "kospi": {"index": card, "turnover": [turnover], "flow": []},
+        "kosdaq": {"index": index_card("kosdaq", 800.0), "turnover": [], "flow": []}
+    }))
+    .unwrap();
+
+    let dir = work_dir();
+    let sunday = KstTime::from_kst_civil(KstDate::new(2026, 12, 6).unwrap(), TimeOfDay::hms(19, 11, 0).unwrap());
+    let reads = Reads::new(&config(dir.path()), Clock::frozen(sunday)).unwrap();
+    let h = Harness { app: reads.router(None), reads, dir };
+    let friday_header = Header::new(DataKind::MarketOverview, friday, friday_received, friday_received, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(h.shared(), DataKind::MarketOverview, "20261204", "json"), friday_header, body.clone()).unwrap();
+    h.refresh().await;
+
+    let (status, index) = h.get("/api/market-overview/index?market=kospi").await;
+    assert_eq!(status, 200, "{index}");
+    assert_eq!(index["context"]["phase"], "closed");
+    assert_eq!(index["context"]["receivedAt"], friday_received);
+    let (status, turn) = h.get("/api/market-overview/turnover?market=kospi&period=20").await;
+    assert_eq!(status, 200, "{turn}");
+    assert_eq!(turn["context"]["phase"], "closed");
+    assert_eq!(turn["context"]["receivedAt"], friday_received);
+
+    let holiday_dir = work_dir();
+    let monday = KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap());
+    let cal = holiday_dir.path().join("calendar");
+    std::fs::create_dir_all(&cal).unwrap();
+    std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261109}]}"#).unwrap();
+    let holiday_reads = Reads::new(&config(holiday_dir.path()), Clock::frozen(monday)).unwrap();
+    assert!(!holiday_reads.is_trading_day(monday.kst_date()));
+    assert_eq!(holiday_reads.clock_now(), monday);
+    let h = Harness { app: holiday_reads.router(None), reads: holiday_reads, dir: holiday_dir };
+    write_snapshot_at(data_path(h.shared(), DataKind::MarketOverview, DAY, "json"), header(DataKind::MarketOverview), body).unwrap();
+    h.refresh().await;
+
+    let (status, holiday_index) = h.get("/api/market-overview/index?market=kospi").await;
+    assert_eq!(status, 200, "{holiday_index}");
+    assert_eq!(holiday_index["context"]["phase"], "closed");
+    assert_eq!(holiday_index["context"]["receivedAt"], friday_received);
+}
