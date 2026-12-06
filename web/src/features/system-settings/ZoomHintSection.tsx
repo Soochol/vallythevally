@@ -11,10 +11,10 @@ export function ZoomHintSection() {
     <section aria-label="화면 배율" className="sys-section border-t border-line bg-transparent">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="sys-text-m font-semibold">화면 배율</h3>
-          <p className="sys-text-s text-text-2">전체 크기는 확대/축소로 바꿉니다. 목록 밀도와 곱해집니다</p>
+          <h3 className="text-m font-semibold">화면 배율</h3>
+          <p className="text-s text-text-2">전체 크기는 확대/축소로 바꿉니다. 목록 밀도와 곱해집니다</p>
         </div>
-        <div className="sys-text-s flex flex-none flex-wrap items-center gap-1.5 text-text-2">
+        <div className="text-s flex flex-none flex-wrap items-center gap-1.5 text-text-2">
           {ZOOM_KEYS.map((key, index) => (
             <Fragment key={key}>
               {index > 0 && <span aria-hidden="true" className="text-text-3">·</span>}

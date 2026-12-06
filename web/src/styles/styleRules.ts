@@ -486,6 +486,38 @@ interface CustomPropertyRule {
   readonly props: ReadonlyMap<string, string>;
 }
 
+const DENSITY_VALUE_ATTR = /\[data-density="([^"]+)"\]/;
+const UNCONDITIONAL_ROOT = /^(?::root|html)$/;
+const UNCONDITIONAL_DENSITY_ANY = /^(?::root|html)?\[data-density\]$/;
+const UNCONDITIONAL_DENSITY_VALUE = /^(?::root|html)?\[data-density="([^"]+)"\]$/;
+
+function isRootSelector(selector: string): boolean {
+  return UNCONDITIONAL_ROOT.test(selector);
+}
+
+function isUnconditionalDensityAny(selector: string): boolean {
+  return UNCONDITIONAL_DENSITY_ANY.test(selector);
+}
+
+function unconditionalDensityValue(selector: string): string | null {
+  return UNCONDITIONAL_DENSITY_VALUE.exec(selector)?.[1] ?? null;
+}
+
+function referencedDensityValue(selector: string): string | null {
+  return DENSITY_VALUE_ATTR.exec(selector)?.[1] ?? null;
+}
+
+function isScopedOrCustomSelector(selector: string): boolean {
+  return !isRootSelector(selector) && !isUnconditionalDensityAny(selector) && unconditionalDensityValue(selector) === null;
+}
+
+function ruleAffectsControlTokens(props: ReadonlyMap<string, string>): boolean {
+  for (const key of props.keys()) {
+    if (key.startsWith("--ctrl-") || key.startsWith("--fs-")) return true;
+  }
+  return false;
+}
+
 function normalizeDensitySelector(selector: string): string {
   return selector
     .trim()
@@ -580,13 +612,16 @@ export function parseControlDensityTable(tokensCss: string, scale: readonly Dens
 }
 
 function parseBlockCustomProperties(css: string, selector: string): Map<string, string> | null {
-  const match = new RegExp(`(?:^|\\n)\\s*${escapeSelectorRegExp(selector)}\\s*\\{([^}]*)\\}`).exec(css);
-  if (!match) return null;
+  const pattern = new RegExp(`(?:^|[\\n}])\\s*${escapeSelectorRegExp(selector)}\\s*\\{([^}]*)\\}`, "g");
   const props = new Map<string, string>();
-  for (const decl of match[1]!.matchAll(CUSTOM_PROPERTY_DECL)) {
-    props.set(decl[1]!, decl[2]!.trim());
+  let found = false;
+  for (const match of css.matchAll(pattern)) {
+    found = true;
+    for (const decl of match[1]!.matchAll(CUSTOM_PROPERTY_DECL)) {
+      props.set(decl[1]!, decl[2]!.trim());
+    }
   }
-  return props;
+  return found ? props : null;
 }
 
 function resolveCssPx(name: string, props: ReadonlyMap<string, string>, seen = new Set<string>()): number | null {
@@ -604,25 +639,65 @@ function resolveCssPx(name: string, props: ReadonlyMap<string, string>, seen = n
 export function findControlDensityViolations(tokensPath: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
   const css = tokensCss.replace(BLOCK_COMMENT, "");
   const { topLevel, mediaBlocks } = splitAtMediaBlocks(css);
-  const rootProps = parseBlockCustomProperties(topLevel, ":root");
-  if (!rootProps) {
+  const topRules = parseCustomPropertyRules(topLevel);
+  if (!topRules.some((rule) => rule.selectors.includes(":root"))) {
     return [{ path: tokensPath, rule: "조작 밀도 표 정합", detail: ":root 블록이 없다" }];
   }
+  const rootProps = collectRuleProps(topRules, (selectors) => selectors.some(isRootSelector));
   const violations: RuleViolation[] = [];
-  const report = (detail: string) => violations.push({ path: tokensPath, rule: "조작 밀도 표 정합", detail });
-  const topRules = parseCustomPropertyRules(topLevel);
-  const topDensityAll = collectRuleProps(topRules, (selectors) => selectors.includes("[data-density]"));
-  const topPropsByDensity = new Map<string, Map<string, string>>();
+  const reported = new Set<string>();
+  const report = (detail: string) => {
+    if (reported.has(detail)) return;
+    reported.add(detail);
+    violations.push({ path: tokensPath, rule: "조작 밀도 표 정합", detail });
+  };
+  const topTierMerged = new Map<string, Map<string, string>>();
   const resolvedByDensity = new Map<string, Map<string, number>>();
 
   for (const spec of scale) {
-    const tierSelector = `[data-density="${spec.value}"]`;
-    const blockProps = collectRuleProps(topRules, (selectors) => selectors.includes(tierSelector));
-    topPropsByDensity.set(spec.value, blockProps);
-    const merged = new Map([...rootProps, ...topDensityAll, ...blockProps]);
-    const values = checkControlTokenValues(merged, (detail) => report(`${spec.value} ${detail}`), blockProps);
+    const merged = new Map<string, string>(rootProps);
+    const tierRequired = new Map<string, string>();
+    for (const rule of topRules) {
+      const matchesTier = rule.selectors.some((selector) => unconditionalDensityValue(selector) === spec.value);
+      const matchesAny = rule.selectors.some(isUnconditionalDensityAny);
+      if (!matchesTier && !matchesAny) continue;
+      for (const [key, value] of rule.props) {
+        merged.set(key, value);
+        if (matchesTier) tierRequired.set(key, value);
+      }
+    }
+    topTierMerged.set(spec.value, merged);
+    const values = checkControlTokenValues(merged, (detail) => report(`${spec.value} ${detail}`), tierRequired);
     resolvedByDensity.set(spec.value, values);
   }
+
+  const checkScopedOverlays = (
+    rules: readonly CustomPropertyRule[],
+    baseByTier: ReadonlyMap<string, ReadonlyMap<string, string>>,
+    prefix: string,
+    skipDetails?: ReadonlySet<string>,
+  ) => {
+    const format = (tier: string, detail: string) => `${prefix}${tier} ${detail}`;
+    for (const rule of rules) {
+      if (!ruleAffectsControlTokens(rule.props)) continue;
+      for (const selector of rule.selectors) {
+        if (!isScopedOrCustomSelector(selector)) continue;
+        const targetTier = referencedDensityValue(selector);
+        const tiers = targetTier !== null
+          ? (baseByTier.has(targetTier) ? [targetTier] : [])
+          : scale.map((spec) => spec.value);
+        for (const tier of tiers) {
+          const base = baseByTier.get(tier);
+          if (!base) continue;
+          checkControlTokenValues(new Map([...base, ...rule.props]), (detail) => {
+            if (!skipDetails?.has(detail)) report(format(tier, detail));
+          });
+        }
+      }
+    }
+  };
+
+  checkScopedOverlays(topRules, topTierMerged, "");
 
   const compactValues = resolvedByDensity.get("compact");
   if (compactValues) {
@@ -667,11 +742,10 @@ export function findControlDensityViolations(tokensPath: string, tokensCss: stri
     }
   }
 
-  const densitySelectors = new Set(scale.map((spec) => `[data-density="${spec.value}"]`));
   for (const media of mediaBlocks) {
     const mediaRules = parseCustomPropertyRules(media.body);
     if (mediaRules.every((rule) => rule.props.size === 0)) continue;
-    const mediaRootProps = collectRuleProps(mediaRules, (selectors) => selectors.includes(":root"));
+    const mediaRootProps = collectRuleProps(mediaRules, (selectors) => selectors.some(isRootSelector));
     const mediaRootReported = new Set<string>();
     const reportMediaRoot = (detail: string) => {
       if (mediaRootReported.has(detail)) return;
@@ -681,26 +755,19 @@ export function findControlDensityViolations(tokensPath: string, tokensCss: stri
     if (mediaRootProps.size > 0) {
       checkControlTokenValues(new Map([...rootProps, ...mediaRootProps]), reportMediaRoot);
     }
+    const mediaTierMerged = new Map<string, Map<string, string>>();
     for (const spec of scale) {
-      const tierSelector = `[data-density="${spec.value}"]`;
-      const tierMerged = new Map<string, string>([
-        ...rootProps,
-        ...topDensityAll,
-        ...(topPropsByDensity.get(spec.value) ?? []),
-      ]);
+      const tierMerged = new Map<string, string>(topTierMerged.get(spec.value) ?? rootProps);
       for (const rule of mediaRules) {
-        if (!rule.selectors.some((selector) => selector === ":root" || selector === "[data-density]" || selector === tierSelector)) continue;
+        if (!rule.selectors.some((selector) => isRootSelector(selector) || isUnconditionalDensityAny(selector) || unconditionalDensityValue(selector) === spec.value)) continue;
         for (const [key, value] of rule.props) tierMerged.set(key, value);
       }
+      mediaTierMerged.set(spec.value, tierMerged);
       checkControlTokenValues(tierMerged, (detail) => {
         if (!mediaRootReported.has(detail)) report(`${media.prelude} ${spec.value} ${detail}`);
       });
     }
-    for (const rule of mediaRules) {
-      const hasOtherSelector = rule.selectors.some((selector) => selector !== ":root" && selector !== "[data-density]" && !densitySelectors.has(selector));
-      if (!hasOtherSelector || !CONTROL_DENSITY_TOKENS.some((prop) => rule.props.has(prop))) continue;
-      checkControlTokenValues(new Map([...rootProps, ...mediaRootProps, ...rule.props]), reportMediaRoot);
-    }
+    checkScopedOverlays(mediaRules, mediaTierMerged, `${media.prelude} `, mediaRootReported);
   }
 
   return violations;

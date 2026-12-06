@@ -8,7 +8,7 @@ import { marketChangeText, marketKeyOf, pickerOption } from "./kiwoomKeys";
 import { useCommand } from "./useCommand";
 import { useWaitingClock } from "./useWaitingClock";
 
-const TRIGGER = "h-9 phone:h-11 w-full min-w-0 rounded-m border border-[var(--line-strong)] bg-bg px-3 text-left sys-text-m text-text hover:bg-hover disabled:text-text-3";
+const TRIGGER = "h-9 phone:h-11 w-full min-w-0 rounded-m border border-[var(--line-strong)] bg-bg px-3 text-left text-m text-text hover:bg-hover disabled:text-text-3";
 
 export function MarketKeyPicker({ keys }: { keys: readonly KiwoomKey[] }) {
   const queryClient = useQueryClient();
@@ -16,7 +16,7 @@ export function MarketKeyPicker({ keys }: { keys: readonly KiwoomKey[] }) {
   const now = useWaitingClock(keys.map((key) => key.link.retryAt));
   const market = marketKeyOf(keys);
   if (keys.length === 0) return null;
-  if (keys.length === 1) return <p className="sys-text-m text-text-2">시세 키 · <span className="font-semibold text-text">{keys[0]!.alias}</span></p>;
+  if (keys.length === 1) return <p className="text-m text-text-2">시세 키 · <span className="font-semibold text-text">{keys[0]!.alias}</span></p>;
 
   const choose = async (keyId: string) => {
     const chosen = keys.find((key) => key.keyId === keyId);
@@ -33,11 +33,11 @@ export function MarketKeyPicker({ keys }: { keys: readonly KiwoomKey[] }) {
 
   return (
     <div className="sys-picker flex flex-col gap-1">
-      <div className="sys-text-m flex items-center gap-2 max-md:flex-col max-md:items-stretch max-md:gap-1">
+      <div className="text-m flex items-center gap-2 max-md:flex-col max-md:items-stretch max-md:gap-1">
         <span className="flex-none text-text-2">시세 키</span>
         <Select label="시세 키" className={TRIGGER} value={market?.keyId ?? ""} options={options} disabled={command.busy} onChange={(keyId) => void choose(keyId)} />
       </div>
-      {command.error && <p role="alert" className="sys-text-m text-danger">{command.error}</p>}
+      {command.error && <p role="alert" className="text-m text-danger">{command.error}</p>}
     </div>
   );
 }

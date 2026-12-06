@@ -18,8 +18,8 @@ export const KiwoomUsageCard = memo(function KiwoomUsageCard() {
   const open = userChoice ?? limited;
   const summary = (
     <>
-      <span className="sys-text-m font-semibold">호출 한도</span>
-      <span className="sys-text-s text-text-2">
+      <span className="text-m font-semibold">호출 한도</span>
+      <span className="text-s text-text-2">
         <span data-testid="usage-minute">지난 1분({view.lastMinute})</span> · <span data-testid="usage-total-limited">서버를 켠 뒤 제한 응답 {view.totalRateLimited}건</span>
       </span>
     </>
@@ -29,7 +29,7 @@ export const KiwoomUsageCard = memo(function KiwoomUsageCard() {
       {view.emptyMessage !== null ? (
         <div className="sys-card sys-card-tight">
           <h3 className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">{summary}</h3>
-          <p className="sys-text-m text-text-2">{view.emptyMessage}</p>
+          <p className="text-m text-text-2">{view.emptyMessage}</p>
         </div>
       ) : (
         <>
@@ -41,7 +41,7 @@ export const KiwoomUsageCard = memo(function KiwoomUsageCard() {
           </h3>
           {open && (
             <div className="overflow-x-auto px-4 pb-4">
-              <table aria-label="TR별 호출 한도 사용률" className="sys-text-m w-full border-collapse">
+              <table aria-label="TR별 호출 한도 사용률" className="text-m w-full border-collapse">
                 <thead>
                   <tr>
                     {HEADERS.map((header, i) => (

@@ -6,6 +6,7 @@
 @import "./screener.css";
 @import "./ui.css";
 @import "./components.css";
+@import "../features/system-settings/system-settings.css";
 @import "./shell.css";
 @import "./workspace.css";
 @import "./chart-cell.css";

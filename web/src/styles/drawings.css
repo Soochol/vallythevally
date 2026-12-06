@@ -151,7 +151,7 @@
 .draw-dialog-sub { font-size:var(--ctrl-fs-sub); color:var(--text-3); }
 .draw-dialog-actions { display:flex; align-items:center; gap:var(--size-2); flex:none; }
 .draw-tabs { gap:var(--ctrl-dlg-pad); padding:0 var(--ctrl-pad); border-bottom:var(--size-1) solid var(--line); }
-.draw-tabs button { min-height:var(--ctrl-l); padding-bottom:var(--ctrl-gap-s); font-size:var(--ctrl-fs-s); }
+.draw-tabs button { padding-bottom:var(--ctrl-gap-s); font-size:var(--ctrl-fs-s); }
 .draw-details-body { min-height:0; flex:1 1 auto; overflow-y:auto; padding:var(--ctrl-pad); }
 .draw-panel[hidden] { display:none; }
 .draw-settings-foot { display:flex; align-items:center; gap:var(--ctrl-gap); padding:var(--ctrl-pad-x) var(--ctrl-pad); flex-shrink:0; border-top:var(--size-1) solid var(--line); background:var(--surface); }

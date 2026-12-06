@@ -361,7 +361,7 @@ test.each(COLOR_INVARIANT_CASES)("레지스트리 색 불변식($name): 누르�
   const initial = indicatorOf(id)!;
 
   const { container } = render(<LiveIchimokuHarness cellId={cellId} initial={initial} onRevertReady={() => {}} foldColors />);
-  const themeRows = [...container.querySelectorAll<HTMLElement>("[data-theme-row]")];
+  const themeRows = [...container.querySelectorAll<HTMLElement>('[role="group"][aria-label="테마 색"]')];
 
   for (const row of themeRows) {
     const buttons = [...row.querySelectorAll<HTMLButtonElement>("button")];

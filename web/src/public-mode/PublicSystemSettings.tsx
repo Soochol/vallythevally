@@ -16,7 +16,6 @@ import { useSelectionStore } from "../stores/selection";
 import { KeyConnectPanel } from "../vault-client/KeyConnectPanel";
 import { readVaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
-import "../features/system-settings/system-settings.css";
 
 type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "collector" | "account" | "kiwoom">;
 
@@ -45,8 +44,8 @@ function renderMenuContent(
             <section aria-label="화면 안내" className="sys-section border-t border-line">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <h3 className="sys-text-m font-semibold text-text">화면 안내</h3>
-                  <p className="sys-text-s mt-0.5 text-text-2">주요 기능과 레이아웃 틀·관심종목 묶음·키 연결 위치를 다시 둘러봅니다.</p>
+                  <h3 className="text-m font-semibold text-text">화면 안내</h3>
+                  <p className="text-s mt-0.5 text-text-2">주요 기능과 레이아웃 틀·관심종목 묶음·키 연결 위치를 다시 둘러봅니다.</p>
                 </div>
                 <button type="button" className="btn flex-none" onClick={onReplayCoach}>
                   화면 안내 다시 보기
@@ -108,7 +107,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
         {showList && (
           <nav aria-label="시스템 설정 메뉴" className="sys-nav w-[208px] flex-none overflow-y-auto border-r border-line phone:w-full phone:flex-1 phone:border-r-0">
             <div className="flex items-center justify-between px-2 pb-2 pt-1 phone:h-12 phone:px-4 phone:pb-0">
-              <span aria-hidden="true" className="sys-text-m font-semibold">시스템 설정</span>
+              <span aria-hidden="true" className="text-m font-semibold">시스템 설정</span>
               <button type="button" className="icon-btn hidden phone:grid phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </div>
             <div role="tablist" aria-orientation="vertical" aria-label="시스템 설정 메뉴" onKeyDown={onKeyDown} className="flex flex-col gap-0.5 phone:gap-0">

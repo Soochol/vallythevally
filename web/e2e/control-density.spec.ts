@@ -569,6 +569,122 @@ test("1280×420에서 클램프된 minTop 색상 피커 내부를 휠 스크롤�
   await expect(bottomCell).toHaveAttribute("aria-pressed", "true");
 });
 
+test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails 탭 모양이 깨지지 않는다", async ({ scenario, page }) => {
+  seedWorkspace(scenario);
+  await openDesktop(page);
+
+  await cell(page).locator('[data-indicator-row="m20"] [data-indicator-token]').click();
+  const boxedSeg = rightPanel(page).locator('.ui-seg[data-variant="boxed"]').first();
+  await expect(boxedSeg).toBeVisible();
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.style = "bento";
+  });
+  const bentoSeg = await boxedSeg.evaluate((seg) => {
+    const activeItem = seg.querySelector<HTMLElement>('.ui-seg-item[aria-pressed="true"], .ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
+    return {
+      segRadius: getComputedStyle(seg).borderTopLeftRadius,
+      itemRadius: getComputedStyle(activeItem).borderTopLeftRadius,
+      itemBorderBottom: getComputedStyle(activeItem).borderBottomWidth,
+    };
+  });
+  expect(bentoSeg).toEqual({ segRadius: "999px", itemRadius: "999px", itemBorderBottom: "0px" });
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.style = "editorial";
+  });
+  const editorialSeg = await boxedSeg.evaluate((seg) => {
+    const activeItem = seg.querySelector<HTMLElement>('.ui-seg-item[aria-pressed="true"], .ui-seg-item[aria-checked="true"]') ?? seg.querySelector<HTMLElement>(".ui-seg-item")!;
+    return { itemRadius: getComputedStyle(activeItem).borderTopLeftRadius };
+  });
+  expect(editorialSeg.itemRadius).toBe("2px");
+
+  const details = await openFibDetails(page);
+  const drawTabs = details.locator(".draw-tabs");
+  await expect(drawTabs.locator("button").first()).toBeVisible();
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.style = "bento";
+  });
+  const bentoTabs = await drawTabs.evaluate((tabs) => {
+    const tabBtn = tabs.querySelector<HTMLElement>("button")!;
+    return {
+      tabsBorderBottom: getComputedStyle(tabs).borderBottomWidth,
+      tabRadius: getComputedStyle(tabBtn).borderTopLeftRadius,
+      tabPadTop: parseFloat(getComputedStyle(tabBtn).paddingTop),
+      tabPadBottom: parseFloat(getComputedStyle(tabBtn).paddingBottom),
+    };
+  });
+  expect(bentoTabs).toEqual({ tabsBorderBottom: "0px", tabRadius: "999px", tabPadTop: 0, tabPadBottom: 0 });
+
+  await page.evaluate(() => {
+    document.documentElement.dataset.style = "editorial";
+  });
+  const editorialTabs = await drawTabs.evaluate((tabs) => {
+    const tabBtn = tabs.querySelector<HTMLElement>("button")!;
+    return {
+      tabsBorderBottom: getComputedStyle(tabs).borderBottomWidth,
+      tabRadius: getComputedStyle(tabBtn).borderTopLeftRadius,
+    };
+  });
+  expect(editorialTabs.tabsBorderBottom).toBe("1px");
+  expect(editorialTabs.tabRadius).not.toBe("999px");
+});
+
+test("micro 밀도에서 시스템 설정의 수집 현황판 형제 카드와 데이터 탭 카드가 같은 패딩·글자 규격을 따른다", async ({ scenario, page }) => {
+  seedWorkspace(scenario);
+  scenario.reply("/api/collector/access", { body: { access: "allowed" } });
+  scenario.reply("/api/collector/status", {
+    body: {
+      judgment: "healthy",
+      sent_at: "2026-11-18T09:30:12+09:00",
+      received_at: Date.parse("2026-11-18T09:30:12+09:00") / 1000,
+      status: {
+        date: 20261118,
+        phase: "collecting",
+        today: { planned_stocks: 100, receiving_stocks: 90, register_failed_batches: 0, disconnected_stocks: 0, handed_off_stocks: 0, excluded_stocks: 0 },
+        keys: [],
+        universe_changes: { added: [], removed: [], renamed: [], halt_started: [], halt_lifted: [] },
+        observation_day: { verdict: "observed", reasons: ["평일"] },
+        alerts: [],
+      },
+    },
+  });
+  scenario.reply("/api/collector/coverage", { body: { sent_at: "2026-11-18T09:30:12+09:00", days: [] } });
+  scenario.reply("/api/collector/disk", { body: { sent_at: "2026-11-18T09:30:12+09:00", disk: { filesystem: null, raw: [], store: [] } } });
+  await openDesktop(page);
+
+  await openSystemSettings(page);
+  await settingsDialog(page).getByRole("tab", { name: /^데이터/ }).click();
+  await applyDensityAttr(page, "micro");
+  const dataCard = await settingsDialog(page).locator("section.sys-card").first().evaluate((el) => ({
+    padTop: parseFloat(getComputedStyle(el).paddingTop),
+    headingFs: parseFloat(getComputedStyle(el.querySelector("h3")!).fontSize),
+  }));
+  expect(dataCard).toEqual({ padTop: 10, headingFs: 12 });
+
+  await settingsDialog(page).getByRole("tab", { name: /^수집 현황판/ }).click();
+  const todaySection = settingsDialog(page).locator('section[aria-labelledby="collector-today"]');
+  await expect(todaySection).toBeVisible();
+  const collectorCards = await settingsDialog(page).evaluate(() => {
+    const read = (selector: string) => {
+      const el = document.querySelector<HTMLElement>(selector)!;
+      const note = el.querySelector<HTMLElement>("h3 + span");
+      return {
+        padTop: parseFloat(getComputedStyle(el).paddingTop),
+        headingFs: parseFloat(getComputedStyle(el.querySelector("h3")!).fontSize),
+        noteFs: note ? parseFloat(getComputedStyle(note).fontSize) : null,
+      };
+    };
+    return {
+      today: read('section[aria-labelledby="collector-today"]'),
+      coverage: read('section[aria-labelledby="collector-coverage"]'),
+    };
+  });
+  expect(collectorCards.today).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 11 });
+  expect(collectorCards.coverage).toEqual({ padTop: dataCard.padTop, headingFs: dataCard.headingFs, noteFs: 11 });
+});
+
 test.describe("390×844 폰 셸", () => {
   test.use(PHONE);
 
@@ -588,7 +704,13 @@ test.describe("390×844 폰 셸", () => {
 
     await openPhoneMoreItem(page, "증권사 · 계좌");
     await expect(settingsDialog(page)).toBeVisible();
-    await expect(settingsDialog(page).getByRole("checkbox", { name: /공인 IP를 등록했습니다/ })).toBeVisible();
+    const confirmCheckbox = settingsDialog(page).getByRole("checkbox", { name: /공인 IP를 등록했습니다/ });
+    await expect(confirmCheckbox).toBeVisible();
+    const confirmOverflow = await settingsDialog(page).locator(".sys-confirm-row").first().evaluate((row) => {
+      const card = row.closest("section")!;
+      return Math.round(row.getBoundingClientRect().left - card.getBoundingClientRect().left);
+    });
+    expect(confirmOverflow).toBeGreaterThanOrEqual(0);
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
 

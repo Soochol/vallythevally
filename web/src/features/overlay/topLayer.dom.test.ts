@@ -262,11 +262,33 @@ describe("mountLayer maxHeight 안정성", () => {
     expect(stats.rectReads).toBe(2);
   });
 
-  it("자연 높이가 가용 높이를 0~0.5px 서브픽셀만큼 초과해도 정수 scrollHeight 반올림으로 빠른 경로를 놓치지 않는다", () => {
+  it("자연 높이가 가용 높이에 정확히 맞거나 0.5px 이내로 작아지면 인라인 maxHeight가 빈 문자열로 복원된다", () => {
+    const env = installLayerTestEnv(1280, 360);
+    cleanups.push(() => env.restore());
+    const { panel } = setupPanel(() => 327.5, { scrollMetrics: true });
+    cleanups.push(() => panel.remove());
+
+    const unmount = mountLayer(panel, {
+      anchor: () => ({ left: 200, right: 240, top: 180, bottom: 200 }),
+      minTop: () => 62,
+      onClose: () => {},
+    });
+    cleanups.push(unmount);
+
+    expect(panel.style.maxHeight).toBe(`${360 - 62 - OVERLAY_GAP}px`);
+    expect(panel.scrollHeight).toBe(328);
+
+    env.setViewport(1280, 62 + 328 + OVERLAY_GAP);
+    window.dispatchEvent(new Event("resize"));
+    env.flushRaf();
+
+    expect(panel.style.maxHeight).toBe("");
+  });
+
+  it("자연 높이가 가용 높이를 0~0.5px 서브픽셀만큼 초과해도 진동 없이 클램프와 scrollTop을 유지한다", () => {
     const env = installLayerTestEnv(1280, 460);
     cleanups.push(() => env.restore());
-    const instrumented = setupPanel(() => 390.4, { scrollMetrics: true });
-    const { panel, stats } = instrumented;
+    const { panel } = setupPanel(() => 390.4, { scrollMetrics: true });
     cleanups.push(() => panel.remove());
 
     const unmount = mountLayer(panel, {
@@ -277,17 +299,12 @@ describe("mountLayer maxHeight 안정성", () => {
     cleanups.push(unmount);
 
     expect(panel.style.maxHeight).toBe("390px");
-    expect(panel.scrollHeight).toBe(390);
+    panel.scrollTop = 24;
 
-    instrumented.resetStats();
     env.notifyResize();
     env.flushRaf();
-    document.body.dispatchEvent(new Event("scroll"));
-    env.flushRaf();
-
     expect(panel.style.maxHeight).toBe("390px");
-    expect(stats.emptyMaxHeightDuringRead).toBe(0);
-    expect(stats.rectReads).toBe(2);
+    expect(panel.scrollTop).toBe(24);
 
     env.setViewport(1280, 462);
     window.dispatchEvent(new Event("resize"));

@@ -45,10 +45,10 @@ export function KiwoomKeyForm({ status, command, onSaved, onOpenIpHelp, onEditin
   return (
     <section aria-label="키움 키" className="sys-card rounded-m border border-line bg-surface">
       <div className="flex items-center gap-2">
-        <h3 className="sys-text-m font-semibold">키</h3>
+        <h3 className="text-m font-semibold">키</h3>
         {status.keySource === "env" && <Badge>.env에서 읽음 · 읽기 전용</Badge>}
       </div>
-      <p className="sys-text-s text-text-3">접속 대상: {target ? `${target.kind === "kiwoom" ? "키움 REST" : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""} (고정)` : "—"}</p>
+      <p className="text-s text-text-3">접속 대상: {target ? `${target.kind === "kiwoom" ? "키움 REST" : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""} (고정)` : "—"}</p>
       {status.keySource === "env" ? (
         <div className="flex flex-col gap-2">
           <ReadOnlyRow label="앱키" value={maskedAppKey(status.appKeyTail)} />
@@ -81,17 +81,17 @@ export function KiwoomKeyForm({ status, command, onSaved, onOpenIpHelp, onEditin
           </div>
         </div>
       )}
-      {status.keySource === "env" && <p className="sys-text-s text-text-3">화면에서 바꾸려면 .env에서 두 줄을 지우세요.</p>}
+      {status.keySource === "env" && <p className="text-s text-text-3">화면에서 바꾸려면 .env에서 두 줄을 지우세요.</p>}
     </section>
   );
 }
 
 export function SaveNote({ note, onOpenIpHelp }: { note: ReturnType<typeof keySaveNote>; onOpenIpHelp?(): void }) {
   if (note === null) return null;
-  if (note === "blockedBy8050") return <p className="sys-text-s text-text-2">8050 확인을 마치기 전에는 저장해도 연결하지 않습니다</p>;
-  if (note === "kisConnectsAtOnce") return <p className="sys-text-s text-text-2">저장하면 바로 한투에 연결합니다</p>;
+  if (note === "blockedBy8050") return <p className="text-s text-text-2">8050 확인을 마치기 전에는 저장해도 연결하지 않습니다</p>;
+  if (note === "kisConnectsAtOnce") return <p className="text-s text-text-2">저장하면 바로 한투에 연결합니다</p>;
   return (
-    <p className="sys-text-s text-text-2">
+    <p className="text-s text-text-2">
       저장하면 바로 키움에 연결합니다. 포털에 지금 공인 IP를 먼저 등록하세요.{" "}
       {onOpenIpHelp && <button type="button" className="text-accent underline underline-offset-2" onClick={onOpenIpHelp}>공인 IP 확인 · 포털 안내 열기</button>}
     </p>
@@ -100,7 +100,7 @@ export function SaveNote({ note, onOpenIpHelp }: { note: ReturnType<typeof keySa
 
 export function ReadOnlyRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="sys-text-m flex items-center gap-2 max-md:flex-col max-md:items-start max-md:gap-0.5">
+    <div className="text-m flex items-center gap-2 max-md:flex-col max-md:items-start max-md:gap-0.5">
       <span className="w-16 flex-none text-text-2">{label}</span>
       <span className={`min-w-0 break-all text-text ${value.includes("•") ? "font-mono" : ""}`}>{value}</span>
     </div>
@@ -110,9 +110,9 @@ export function ReadOnlyRow({ label, value }: { label: string; value: string }) 
 function MockKeyNotice({ target }: { target: SystemSettings["kiwoomTarget"] | undefined }) {
   return (
     <section aria-label="키움 키" className="sys-card rounded-m border border-line bg-surface">
-      <h3 className="sys-text-m font-semibold">키</h3>
-      <p className="sys-text-s text-text-3">접속 대상: {target ? `${target.kind === "kiwoom" ? "키움 모의투자" : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""} (고정)` : "—"}</p>
-      <p className="sys-text-m text-text" data-testid="mock-key-notice">{MOCK_KEY_NOTICE}</p>
+      <h3 className="text-m font-semibold">키</h3>
+      <p className="text-s text-text-3">접속 대상: {target ? `${target.kind === "kiwoom" ? "키움 모의투자" : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""} (고정)` : "—"}</p>
+      <p className="text-m text-text" data-testid="mock-key-notice">{MOCK_KEY_NOTICE}</p>
     </section>
   );
 }

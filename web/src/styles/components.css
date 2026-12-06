@@ -1,10 +1,5 @@
 @layer components {
   .ui-seg { box-sizing:border-box; display:inline-flex; align-items:center; gap:var(--size-8); width:max-content; max-width:100%; padding:0; border:0; border-bottom:var(--size-1) solid var(--line); border-radius:0; background:transparent; }
-  .ui-seg[data-variant=boxed] { gap:var(--size-2); padding:var(--size-2); border:var(--size-1) solid var(--line); border-radius:var(--r-m); background:var(--bg); }
-  .ui-seg[data-variant=boxed] .ui-seg-item { margin-bottom:0; border-bottom:0; border-radius:var(--r-s); }
-  .ui-seg[data-variant=boxed] .ui-seg-item[aria-checked=true], .ui-seg[data-variant=boxed] .ui-seg-item[aria-pressed=true], .ui-seg[data-variant=boxed] .ui-seg-item[aria-selected=true] { border-radius:var(--r-s); background:var(--accent-soft); color:var(--text); box-shadow:var(--sel-ring); }
-  .ui-seg[data-variant=boxed] .ui-seg-item[data-tone=up]:is([aria-checked=true], [aria-pressed=true], [aria-selected=true]) { background:var(--up-soft); color:var(--up); box-shadow:inset 0 calc(-1 * var(--size-2)) 0 var(--up); }
-  .ui-seg[data-variant=boxed] .ui-seg-item[data-tone=down]:is([aria-checked=true], [aria-pressed=true], [aria-selected=true]) { background:var(--down-soft); color:var(--down); box-shadow:inset 0 calc(-1 * var(--size-2)) 0 var(--down); }
   .ui-seg[data-layout=grid] { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); align-items:stretch; width:100%; }
   .ui-seg[data-layout=grid] .ui-seg-item { flex-direction:column; gap:var(--size-2); width:100%; min-width:0; height:auto; min-height:var(--ctl-s); padding:var(--size-6) var(--size-8); }
   .ui-seg-label { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -19,6 +14,11 @@
   .ui-seg-item[aria-checked=true], .ui-seg-item[aria-pressed=true], .ui-seg-item[aria-selected=true] { background:var(--accent-soft); border-radius:0; border-bottom-color:var(--sel-edge); color:var(--text); font-weight:600; }
   .ui-seg-item[data-tone=up]:is([aria-checked=true], [aria-pressed=true], [aria-selected=true]) { background:var(--up-soft); border-bottom-color:var(--up); color:var(--up); }
   .ui-seg-item[data-tone=down]:is([aria-checked=true], [aria-pressed=true], [aria-selected=true]) { background:var(--down-soft); border-bottom-color:var(--down); color:var(--down); }
+  .ui-seg:where([data-variant=boxed]) { gap:var(--size-2); padding:var(--size-2); border:var(--size-1) solid var(--line); border-radius:var(--r-m); background:var(--bg); }
+  .ui-seg:where([data-variant=boxed]) .ui-seg-item { margin-bottom:0; border-bottom:0; border-radius:var(--r-s); }
+  .ui-seg:where([data-variant=boxed]) .ui-seg-item:is([aria-checked=true], [aria-pressed=true], [aria-selected=true]) { border-radius:var(--r-s); background:var(--accent-soft); color:var(--text); box-shadow:var(--sel-ring); }
+  .ui-seg:where([data-variant=boxed]) .ui-seg-item[data-tone=up]:is([aria-checked=true], [aria-pressed=true], [aria-selected=true]) { background:var(--up-soft); color:var(--up); box-shadow:inset 0 calc(-1 * var(--size-2)) 0 var(--up); }
+  .ui-seg:where([data-variant=boxed]) .ui-seg-item[data-tone=down]:is([aria-checked=true], [aria-pressed=true], [aria-selected=true]) { background:var(--down-soft); color:var(--down); box-shadow:inset 0 calc(-1 * var(--size-2)) 0 var(--down); }
   .ui-seg-item:disabled, .ui-seg-item[aria-disabled=true] { color:var(--text-3); cursor:not-allowed; opacity:.5; }
   .ui-seg-item:disabled:hover, .ui-seg-item[aria-disabled=true]:hover { background:none; color:var(--text-3); }
 

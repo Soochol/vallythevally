@@ -35,7 +35,7 @@ export function PublicAccountMenu() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="sys-stack">
       <MyInfoSection provider={status.provider} profile={profile} />
       <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-m max-md:grid-cols-1 max-md:gap-y-1">
         <dt className="text-text-2">로그인 시각</dt>
@@ -46,7 +46,7 @@ export function PublicAccountMenu() {
         {!deleting && <button ref={deleteButton} type="button" className="btn text-danger" onClick={() => setDeleting(true)}>계정 삭제</button>}
       </div>
       {deleting && (
-        <section aria-label="계정 삭제" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+        <section aria-label="계정 삭제" className="sys-card rounded-m border border-line bg-surface">
           <p className="text-m">{DELETE_WARNING}</p>
           <Field label={`확인하려면 “${DELETE_PHRASE}”을 입력하세요`} autoFocus value={phrase} autoComplete="off" spellCheck={false} onChange={(e) => setPhrase(e.target.value)} />
           <div className="flex flex-wrap gap-2">

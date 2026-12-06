@@ -91,7 +91,7 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
       const currentRect = panel.getBoundingClientRect();
       const borderY = panel.clientHeight > 0 ? Math.max(0, currentRect.height - panel.clientHeight) : 0;
       const probeHeight = panel.scrollHeight > 0
-        ? Math.max(currentRect.height, panel.scrollHeight + borderY) + 0.5
+        ? Math.max(currentRect.height, panel.scrollHeight + borderY)
         : currentRect.height;
       const probed = resolve({ width: currentRect.width, height: probeHeight });
       if (probed.maxHeight) {

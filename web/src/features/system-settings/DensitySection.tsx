@@ -25,8 +25,8 @@ export function DensitySection() {
   return (
     <section aria-label="목록 밀도" className="sys-section border-t border-line bg-transparent">
       <div className="min-w-0">
-        <h3 className="sys-text-m font-semibold">목록 밀도</h3>
-        <p className="sys-text-s text-text-2">목록·체결·순위 등 시세 목록의 줄 높이와 줄 글자를 고릅니다. 호가창은 아래에서 따를지 정합니다. 설정 창과 메뉴는 최대 밀집·초촘촘·촘촘·보통(여유 이상 동일) 4단계로 함께 조절되며, 위 막대와 창 머리는 바뀌지 않습니다. 목록 밀도는 이 브라우저에, 호가창 설정은 계정에 저장됩니다</p>
+        <h3 className="text-m font-semibold">목록 밀도</h3>
+        <p className="text-s text-text-2">목록·체결·순위 등 시세 목록의 줄 높이와 줄 글자를 고릅니다. 호가창은 아래에서 따를지 정합니다. 설정 창과 메뉴는 최대 밀집·초촘촘·촘촘·보통(여유 이상 동일) 4단계로 함께 조절되며, 위 막대와 창 머리는 바뀌지 않습니다. 목록 밀도는 이 브라우저에, 호가창 설정은 계정에 저장됩니다</p>
       </div>
       <div className="sys-density-control">
         <div className="sys-density-bar">

@@ -97,7 +97,7 @@ export function ScreenerStorageSection() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <span aria-hidden="true" className="conn-dot flex-none" data-tone={dotTone} />
-          <h3 className="sys-text-m font-semibold">KRX 일봉 저장소</h3>
+          <h3 className="text-m font-semibold">KRX 일봉 저장소</h3>
         </div>
         {updating && update ? (
           <button
@@ -139,7 +139,7 @@ export function ScreenerStorageSection() {
       </div>
 
       {statusQuery.isError && (
-        <div role="alert" className="sys-text-s flex flex-wrap items-center justify-between gap-2 rounded-s border border-line bg-raised px-3 py-2 text-danger">
+        <div role="alert" className="text-s flex flex-wrap items-center justify-between gap-2 rounded-s border border-line bg-raised px-3 py-2 text-danger">
           <span className="min-w-0 flex-1">저장소 상태를 다시 읽지 못했습니다: {statusQuery.error.message}</span>
           <button type="button" className="btn btn-sm flex-none" onClick={() => void statusQuery.refetch()}>
             다시 시도
@@ -149,7 +149,7 @@ export function ScreenerStorageSection() {
 
       {updating && update && (
         <div role="status" className="flex flex-col gap-1.5 rounded-s border border-line-subtle bg-raised px-3 py-2.5">
-          <div className="sys-text-s flex items-center gap-2">
+          <div className="text-s flex items-center gap-2">
             <span className="text-accent">
               <SpinnerIcon />
             </span>
@@ -169,22 +169,22 @@ export function ScreenerStorageSection() {
           >
             <span className="block h-full origin-left bg-accent" style={{ transform: `scaleX(${progressPercent(update) / 100})` }} />
           </div>
-          <p className="sys-text-xs leading-[1.45] text-text-2">{PHASE_NOTE[update.phase]}</p>
+          <p className="text-xs leading-[1.45] text-text-2">{PHASE_NOTE[update.phase]}</p>
         </div>
       )}
 
       {stopped && update?.error && retry && (
-        <div role="alert" className="sys-text-s flex flex-col gap-1 rounded-s border border-line-subtle bg-raised px-3 py-2.5">
+        <div role="alert" className="text-s flex flex-col gap-1 rounded-s border border-line-subtle bg-raised px-3 py-2.5">
           <p className="font-semibold text-danger">
             {PHASE_LABEL[update.phase]} {progressText(update)}에서 업데이트가 멈췄습니다: {update.error.message}
           </p>
-          <p className="sys-text-xs text-text-2">
+          <p className="text-xs text-text-2">
             {retry.kind === "operator" ? "운영자가 확인하고 서버를 다시 켤 때까지 요청을 멈춥니다." : retry.note}
           </p>
         </div>
       )}
 
-      <dl className="sys-text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
+      <dl className="text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
         <div className="contents">
           <dt className="text-text-2">저장 기준</dt>
           <dd className="min-w-0 text-text max-md:mb-2">
@@ -219,7 +219,7 @@ export function ScreenerStorageSection() {
         )}
       </dl>
 
-      {showDisabledNotice && <p className="sys-text-s text-text-2">{disabledNotice}</p>}
+      {showDisabledNotice && <p className="text-s text-text-2">{disabledNotice}</p>}
     </section>
   );
 }

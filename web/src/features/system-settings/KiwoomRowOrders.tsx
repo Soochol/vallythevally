@@ -48,34 +48,34 @@ export function KiwoomRowOrders({ entry, order, mock }: { entry: KiwoomKey; orde
 
   return (
     <section aria-label="주문 사용" className="flex flex-col gap-2" data-testid="key-orders">
-      <h4 className="sys-text-s font-semibold text-text-2">주문</h4>
-      {!kis && <p className="sys-text-m text-text-2">계좌번호 <span className="font-mono text-text">{accountNumberOf(order.accountTail)}</span></p>}
+      <h4 className="text-s font-semibold text-text-2">주문</h4>
+      {!kis && <p className="text-m text-text-2">계좌번호 <span className="font-mono text-text">{accountNumberOf(order.accountTail)}</span></p>}
       <Switch
         ariaLabel="주문 사용"
         ariaDescribedBy={stateId}
-        label={<span className="sys-text-m flex-1 text-left">주문 사용</span>}
+        label={<span className="text-m flex-1 text-left">주문 사용</span>}
         checked={checked}
         disabled={command.busy || confirming || !settable || (accountMissing && !checked)}
         onChange={(next) => (next ? startEnabling() : void apply(false))}
       />
-      <p id={stateId} className={`sys-text-s ${inUse && !mock ? "text-warning" : "text-text-2"}`}>{orderStateSentence(order.state, mock)}</p>
+      <p id={stateId} className={`text-s ${inUse && !mock ? "text-warning" : "text-text-2"}`}>{orderStateSentence(order.state, mock)}</p>
       {offOnly && !confirming && <button type="button" className="btn self-start" disabled={command.busy} onClick={() => void apply(false)}>주문 끄기</button>}
-      {accountMissing && !confirming && orderCanTurnOn(order.state) && <p className="sys-text-s text-text-2" data-testid="kis-no-account-note">{NO_ACCOUNT_ORDER_NOTE}</p>}
+      {accountMissing && !confirming && orderCanTurnOn(order.state) && <p className="text-s text-text-2" data-testid="kis-no-account-note">{NO_ACCOUNT_ORDER_NOTE}</p>}
       {confirming && (
         <div role="group" aria-label="주문 켜기 확인" className={`flex flex-col gap-3 rounded-m border p-3 ${mock ? "border-line bg-raised" : "border-warning/40 bg-warning-soft"}`}>
-          <p className="sys-text-m flex items-start gap-2 font-semibold text-text"><span className={mock ? "text-text-2" : "text-warning"}><WarningIcon /></span><span className="min-w-0">{enableWarning(mock)}</span></p>
+          <p className="text-m flex items-start gap-2 font-semibold text-text"><span className={mock ? "text-text-2" : "text-warning"}><WarningIcon /></span><span className="min-w-0">{enableWarning(mock)}</span></p>
           {kis ? (
             <>
-              <p className="sys-text-m text-text-2">이 계좌로 잔고 조회가 됐습니다</p>
-              <label className="sys-text-m flex items-center gap-2">
+              <p className="text-m text-text-2">이 계좌로 잔고 조회가 됐습니다</p>
+              <label className="text-m flex items-center gap-2">
                 <span className="text-text-2">계좌번호 끝 2자리 입력</span>
                 <input className="ui-field w-16 text-center font-mono" type="text" inputMode="numeric" name="kis-confirm-tail" aria-label="계좌번호 끝 2자리 입력" autoComplete="off" maxLength={2} disabled={command.busy} value={typedTail} onChange={(e) => setTypedTail(digitsOnly(e.target.value))} />
               </label>
             </>
           ) : (
             <>
-              <p className="sys-text-m text-text-2">키움이 알려 준 계좌번호(8자리) 끝 2자리: <span className="font-mono text-text">{checkedTail}</span></p>
-              <label className="sys-confirm-row sys-text-m flex min-h-8 items-center gap-2">
+              <p className="text-m text-text-2">키움이 알려 준 계좌번호(8자리) 끝 2자리: <span className="font-mono text-text">{checkedTail}</span></p>
+              <label className="sys-confirm-row text-m flex items-center gap-2">
                 <input type="checkbox" className="size-4 accent-accent" checked={accountConfirmed} onChange={(e) => setAccountConfirmed(e.target.checked)} />
                 이 계좌가 맞습니다
               </label>
@@ -87,7 +87,7 @@ export function KiwoomRowOrders({ entry, order, mock }: { entry: KiwoomKey; orde
           </FormActions>
         </div>
       )}
-      {command.error && <p role="alert" className="sys-text-m text-danger" data-testid="key-orders-error">{command.error}</p>}
+      {command.error && <p role="alert" className="text-m text-danger" data-testid="key-orders-error">{command.error}</p>}
     </section>
   );
 }

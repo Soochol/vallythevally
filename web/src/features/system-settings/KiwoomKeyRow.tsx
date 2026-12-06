@@ -50,8 +50,8 @@ export function KiwoomKeyRow({ entry, order, keys, mock, expanded, now, onToggle
           {showMark && <span className="flex-none" data-testid="key-order-mark" data-tone={mark.tone}><Badge tone={markTone}>{mark.text}</Badge></span>}
         </span>
         <span className="flex min-w-0 items-center gap-2 max-md:basis-full max-md:pl-4">
-          {listing ? <span className="sys-text-s flex-none text-text-2" data-testid="key-account">{kisAccountText(listing)}</span> : order && <span className="sys-text-s flex-none text-text-2" data-testid="key-account">{accountNumberOf(order.accountTail)}</span>}
-          {reason && <span className={`sys-text-s min-w-0 truncate ${reasonTone(entry.link) === "danger" ? "text-danger" : "text-warning"}`}>{reason}</span>}
+          {listing ? <span className="text-s flex-none text-text-2" data-testid="key-account">{kisAccountText(listing)}</span> : order && <span className="text-s flex-none text-text-2" data-testid="key-account">{accountNumberOf(order.accountTail)}</span>}
+          {reason && <span className={`text-s min-w-0 truncate ${reasonTone(entry.link) === "danger" ? "text-danger" : "text-warning"}`}>{reason}</span>}
           <span aria-hidden="true" className={`ml-auto flex-none text-text-3 transition-transform ${expanded ? "" : "-rotate-90"}`}><ChevronIcon size={16} /></span>
         </span>
       </button>
@@ -63,7 +63,7 @@ export function KiwoomKeyRow({ entry, order, keys, mock, expanded, now, onToggle
 function Part({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
-      <h4 className="sys-text-s font-semibold text-text-2">{title}</h4>
+      <h4 className="text-s font-semibold text-text-2">{title}</h4>
       {children}
     </div>
   );
@@ -104,9 +104,9 @@ function KeyDetails({ entry, order, keys, mock, now, onOpenIpHelp }: { entry: Ki
     <div className="flex flex-col gap-4 px-2 pb-3 pl-6 max-md:pl-2">
       <Part title="키">
         <ReadOnlyRow label="앱키" value={maskedAppKey(entry.appKeyTail)} />
-        <p className="sys-text-s text-text-2">{entry.source === "env" ? ".env에서 읽음 · 읽기 전용" : "화면에서 저장"}</p>
+        <p className="text-s text-text-2">{entry.source === "env" ? ".env에서 읽음 · 읽기 전용" : "화면에서 저장"}</p>
         {entry.source === "env" ? (
-          <p className="sys-text-s text-text-2">바꾸려면 .env에서 해당 줄을 지우세요</p>
+          <p className="text-s text-text-2">바꾸려면 .env에서 해당 줄을 지우세요</p>
         ) : editing ? (
           <form aria-label="키 바꾸기" className="flex flex-col gap-3" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (request && !locked) void save(); }}>
             <KeyFields entry={form} dispatch={dispatch} disabled={locked} keyHint="비우면 그대로" errors={errors} />
@@ -152,12 +152,12 @@ function RowConnection({ entry, now, keep }: { entry: KiwoomKey; now: number; ke
   const blockReason = connectBlockReason(view, confirmations);
   return (
     <Part title="연결">
-      {view.stage === "inUseElsewhere" ? <p className="sys-text-m leading-relaxed text-text" data-testid="in-use-elsewhere">{IN_USE_ELSEWHERE_NOTICE}</p> : entry.link.state === "failed" && <p className={`sys-text-m leading-relaxed ${reasonTone(entry.link) === "danger" ? "text-danger" : "text-text-2"}`}>{entry.link.message}</p>}
+      {view.stage === "inUseElsewhere" ? <p className="text-m leading-relaxed text-text" data-testid="in-use-elsewhere">{IN_USE_ELSEWHERE_NOTICE}</p> : entry.link.state === "failed" && <p className={`text-m leading-relaxed ${reasonTone(entry.link) === "danger" ? "text-danger" : "text-text-2"}`}>{entry.link.message}</p>}
       {view.needsConfirmations && <Confirm confirmations={confirmations} onConfirm={(next) => setConfirmations(next)} />}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {showConnect && <button type="button" className="btn-primary" disabled={!view.connect!.enabled || command.busy} onClick={() => void connect(view.connect!.acknowledged)}>{view.connect!.label}</button>}
         {view.disconnect && <button type="button" className="btn" disabled={command.busy} onClick={() => void command.run(async () => keep(await disconnectKiwoomKey(entry.keyId)))}>연결 끊기</button>}
-        {showConnect && blockReason && <p className="sys-text-s min-w-0 text-text-2">{blockReason}</p>}
+        {showConnect && blockReason && <p className="text-s min-w-0 text-text-2">{blockReason}</p>}
       </div>
       <CommandAlert error={command.error} mapped={false} />
     </Part>
@@ -184,9 +184,9 @@ function KisAccountSection({ entry, listing, keep, locked }: { entry: KiwoomKey;
     <div className="flex flex-col gap-2" data-testid="kis-account">
       <ReadOnlyRow label="계좌번호" value={kisAccountText(listing)} />
       <ReadOnlyRow label="HTS ID" value={listing.htsIdSet ? "설정됨" : "없음"} />
-      {kisMissingHtsId(listing) && <p className="sys-text-s text-warning" data-testid="kis-hts-note">{NO_HTS_ID_NOTE}</p>}
+      {kisMissingHtsId(listing) && <p className="text-s text-warning" data-testid="kis-hts-note">{NO_HTS_ID_NOTE}</p>}
       {listing.source === "env" ? (
-        <p className="sys-text-s text-text-2">{ENV_ACCOUNT_NOTE}</p>
+        <p className="text-s text-text-2">{ENV_ACCOUNT_NOTE}</p>
       ) : editing ? (
         <form aria-label="계좌 바꾸기" className="flex flex-col gap-3" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (request && !busy) void save(); }}>
           <KisAccountFields entry={form} dispatch={dispatch} disabled={busy} errors={errors} />

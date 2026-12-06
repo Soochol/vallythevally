@@ -91,16 +91,16 @@ export function HotkeysMenuContent() {
         <button type="button" className="btn" disabled={changedCount === 0} onClick={() => { stopRecording(); setNotice(null); setConfirmingAll(true); }}>모두 기본값으로</button>
       </div>
       {confirmingAll && (
-        <div role="group" aria-label="기본값 확인" className="sys-text-m flex flex-wrap items-center gap-2 rounded-m border border-line bg-raised px-3 py-2">
+        <div role="group" aria-label="기본값 확인" className="text-m flex flex-wrap items-center gap-2 rounded-m border border-line bg-raised px-3 py-2">
           <span className="min-w-0 flex-1">바꾼 키를 모두 되돌릴까요?</span>
           <button type="button" className="btn" onClick={() => setConfirmingAll(false)}>취소</button>
           <button type="button" className="btn-danger" onClick={() => { setHotkeys(resetAllActions()); setConfirmingAll(false); }}>되돌리기</button>
         </div>
       )}
-      {groups.length === 0 && <p className="sys-text-m text-text-2">맞는 단축키가 없습니다</p>}
+      {groups.length === 0 && <p className="text-m text-text-2">맞는 단축키가 없습니다</p>}
       {groups.map(({ group, label, actions }) => (
         <section key={group} aria-label={label} className="flex min-w-0 flex-col">
-          <h3 className="sys-text-s pb-1 font-semibold text-text-2">{label}</h3>
+          <h3 className="text-s pb-1 font-semibold text-text-2">{label}</h3>
           <ul className="flex flex-col">
             {actions.map((a) => {
               const own = keys[a.id] ?? [];
@@ -110,13 +110,13 @@ export function HotkeysMenuContent() {
               return (
                 <li key={a.id} data-action={a.id} data-recording={recording || undefined} className="flex min-w-0 flex-col gap-1 rounded-m border-t border-line px-2 py-1 first:border-t-0 data-[recording]:bg-accent-soft">
                   <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="sys-text-m flex min-w-0 basis-40 items-center gap-2 text-text">
+                    <span className="text-m flex min-w-0 basis-40 items-center gap-2 text-text">
                       <span className="min-w-0 truncate">{a.name}</span>
                       {a.desktopOnly && <Badge>데스크톱</Badge>}
                       {changed && <Badge tone="accent">바꿈</Badge>}
                     </span>
                     <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                      {own.length === 0 && <span className="sys-text-s text-text-3">없음</span>}
+                      {own.length === 0 && <span className="text-s text-text-3">없음</span>}
                       {own.map((key) => (
                         <span key={key} className="ui-chip sys-keychip">
                           <Pieces pieces={keyPieces(key)} />
@@ -149,8 +149,8 @@ export function HotkeysMenuContent() {
       ))}
       {query.trim() === "" && (
         <section aria-label="바꿀 수 없는 키" className="flex min-w-0 flex-col">
-          <h3 className="sys-text-s pb-1 font-semibold text-text-2">바꿀 수 없는 키</h3>
-          <dl className="sys-text-m grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 max-md:grid-cols-1">
+          <h3 className="text-s pb-1 font-semibold text-text-2">바꿀 수 없는 키</h3>
+          <dl className="text-m grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 max-md:grid-cols-1">
             {LOCKED_KEY_ROWS.map(([keysText, what]) => (
               <div key={keysText} className="contents">
                 <dt className="flex min-w-0 flex-wrap items-center gap-1">

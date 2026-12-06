@@ -66,15 +66,15 @@ function IpCheck({ status, checked, command, onCheck, checkButton }: { status: K
   return (
     <div className="flex flex-col items-start gap-2">
       <button ref={checkButton} type="button" className="btn" disabled={command.busy} onClick={onCheck}>내 공인 IP 확인</button>
-      <p className="sys-text-s text-text-2">누를 때만 서버가 외부 서비스에 한 번 묻습니다. 서버의 공인 IP가 그 서비스에 알려지고, 키와 토큰은 보내지 않습니다.</p>
+      <p className="text-s text-text-2">누를 때만 서버가 외부 서비스에 한 번 묻습니다. 서버의 공인 IP가 그 서비스에 알려지고, 키와 토큰은 보내지 않습니다.</p>
       {checked && (
         <div className="flex w-full flex-col gap-1">
           <IpCopyChip ip={checked.ip} copied={copiedText === checked.ip} onCopy={(ip) => void copy(ip)} />
-          <p className="sys-text-s text-text-2">마지막 확인 <time>{formatKstMinute(checked.checkedAt)}</time></p>
+          <p className="text-s text-text-2">마지막 확인 <time>{formatKstMinute(checked.checkedAt)}</time></p>
         </div>
       )}
-      {status?.registeredIp && <p className="sys-text-s text-text-2">마지막으로 포털에 등록한 IP <span className="break-all font-mono">{status.registeredIp.ip}</span></p>}
-      {ipDiffers(checked?.ip ?? null, status) && <p role="alert" className="sys-text-s text-warning">지금 공인 IP와 다릅니다. 공유기·통신사에서 IP가 바뀌었을 수 있습니다</p>}
+      {status?.registeredIp && <p className="text-s text-text-2">마지막으로 포털에 등록한 IP <span className="break-all font-mono">{status.registeredIp.ip}</span></p>}
+      {ipDiffers(checked?.ip ?? null, status) && <p role="alert" className="text-s text-warning">지금 공인 IP와 다릅니다. 공유기·통신사에서 IP가 바뀌었을 수 있습니다</p>}
     </div>
   );
 }

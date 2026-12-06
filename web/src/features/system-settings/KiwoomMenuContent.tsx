@@ -45,10 +45,10 @@ export function KiwoomMenuContent() {
       {canLaunchWizard && (
         <section aria-label="키 등록 마법사" data-testid="kiwoom-wizard-callout" className="sys-card-row rounded-m border border-line bg-surface">
           <div className="flex min-w-0 flex-col gap-0.5">
-            <h3 className="sys-text-m font-semibold">
+            <h3 className="text-m font-semibold">
               {pausedStep > 1 ? `키 등록을 ${pausedStep}단계에서 멈췄습니다` : "처음 연결이라면 마법사로 차례대로 설정하세요"}
             </h3>
-            <p className="sys-text-s text-text-2">공인 IP 등록, 앱키 입력, 연결 테스트와 원인별 복구를 한 흐름으로 안내합니다.</p>
+            <p className="text-s text-text-2">공인 IP 등록, 앱키 입력, 연결 테스트와 원인별 복구를 한 흐름으로 안내합니다.</p>
           </div>
           <button type="button" className="btn-primary" onClick={launchWizard}>
             {pausedStep > 1 ? "이어서 하기" : "키 등록 마법사 열기"}
@@ -60,7 +60,7 @@ export function KiwoomMenuContent() {
         heading="시세 공급원"
         description="차트·호가·체결 시세를 받는 키입니다"
         header={<MarketKeyPicker keys={keys ?? []} />}
-        footer={line && <p className="sys-text-s border-t border-line pt-2 text-text-2" data-testid="feed-line">{line}</p>}
+        footer={line && <p className="text-s border-t border-line pt-2 text-text-2" data-testid="feed-line">{line}</p>}
         ipHelp={<KiwoomIpHelp {...ipHelpProps} inline openByItself />}
         broker={marketKey?.broker}
         status={panel.status}
@@ -72,11 +72,11 @@ export function KiwoomMenuContent() {
         onDisconnect={panel.disconnect}
         onRecheckTokenFile={panel.recheckTokenFile}
       />
-      {panel.command.error && <p role="alert" className="sys-text-m text-danger">{panel.command.error}</p>}
+      {panel.command.error && <p role="alert" className="text-m text-danger">{panel.command.error}</p>}
       <KiwoomAccountList onOpenIpHelp={openIpHelp} />
       <KiwoomUsageCard />
       {!ipHelpInline && <KiwoomIpHelp {...ipHelpProps} openByItself={kiwoom.view.ipHelpOpensByItself} />}
-      {kiwoom.ipCommand.error && <p role="alert" className="sys-text-m text-danger">{kiwoom.ipCommand.error}</p>}
+      {kiwoom.ipCommand.error && <p role="alert" className="text-m text-danger">{kiwoom.ipCommand.error}</p>}
     </div>
   );
 }

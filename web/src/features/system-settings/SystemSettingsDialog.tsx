@@ -22,7 +22,6 @@ import { groupedMenus, menuAfterKey, type SystemMenuId, visibleMenus } from "./m
 import { focusTarget, navigate, openNavigation } from "./navigation";
 import { ReadOnlyMenuContent } from "./ReadOnlyMenuContent";
 import { ScreenerStorageSection } from "./ScreenerStorageSection";
-import "./system-settings.css";
 
 const vault = readVaultLocation();
 
@@ -79,7 +78,7 @@ function SystemSettingsBody({ menu }: { menu: SystemMenuId | null }) {
         {showList && (
           <nav aria-label="시스템 설정 메뉴" className="sys-nav w-[208px] flex-none overflow-y-auto border-r border-line phone:w-full phone:flex-1 phone:border-r-0">
             <div className="flex items-center justify-between px-2 pb-2 pt-1 phone:h-12 phone:px-4 phone:pb-0">
-              <span aria-hidden="true" className="sys-text-m font-semibold">시스템 설정</span>
+              <span aria-hidden="true" className="text-m font-semibold">시스템 설정</span>
               <button type="button" className="icon-btn hidden phone:grid phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </div>
             <div role="tablist" aria-orientation="vertical" aria-label="시스템 설정 메뉴" onKeyDown={onKeyDown} className="flex flex-col">
@@ -101,7 +100,7 @@ function SystemSettingsBody({ menu }: { menu: SystemMenuId | null }) {
                     >
                       <span aria-hidden="true" className="flex-none">{MENU_ICON[m.id]}</span>
                       <span className="min-w-0 flex-1 truncate">{m.label}</span>
-                      {!m.ready && <span className="sys-text-xs flex-none">준비 중</span>}
+                      {!m.ready && <span className="text-xs flex-none">준비 중</span>}
                       {m.id === "kiwoom" && <span aria-hidden="true" className="conn-dot" data-tone={tone} />}
                     </button>
                   ))}

@@ -67,7 +67,7 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
     <div className="color-table-head"><span>{label}</span><span><i style={{ background: themed?.css ?? shownHex }} />{themed?.name ?? colorName(hex)}</span></div>
     {adapted && <div className="color-table-adapt"><i style={{ background: shownHex }} /><span>테마 대비 자동 보정 표시 ({shownHex})</span></div>}
     {theme.length > 0 && <>
-      <div role="group" aria-label="테마 색" className="color-table-row" data-theme-row="">
+      <div role="group" aria-label="테마 색" className="color-table-row">
         <span aria-hidden="true">테마</span>
         <div className="color-table-swatches">
           {theme.map((swatch) => <Swatch key={swatch.value} name={swatch.name} css={swatch.css} hex={resolvedColor(swatch.css)} pressed={swatch.value === value} onClick={() => onChange(swatch.value)} />)}

@@ -16,7 +16,7 @@ export function Status({ tone, children }: { tone: Tone; children: ReactNode }) 
 
 export function Section({ id, title, note, children }: { id: string; title: string; note?: ReactNode; children: ReactNode }) {
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3 rounded-m border border-line bg-surface p-4">
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-[var(--sys-card-gap,var(--size-12))] rounded-m border border-line bg-surface p-[var(--sys-card-pad,var(--size-16))]">
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 id={id} className="text-m font-semibold">{title}</h3>
         {note && <span className="min-w-0 break-words text-s text-text-2 [overflow-wrap:anywhere]">{note}</span>}
