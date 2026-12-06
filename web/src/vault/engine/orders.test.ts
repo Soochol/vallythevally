@@ -218,6 +218,18 @@ describe("주문 데스크: 결과를 모르는 주문", () => {
     expect((await r.storage.orderJournal())[0]?.outcome).toEqual(accepted("0000777"));
   });
 
+  test("수동으로 넘긴 사건은 그대로 앱에 알리고 장부와 감사에는 아무것도 남기지 않는다", async () => {
+    const r = await armed();
+    await r.desk.place(1, signed(PLACE));
+    await r.desk.onEvent({ type: "order_unresolved", key: KEY });
+    await r.desk.onEvent({ type: "order_result", key: KEY, outcome: refused("unknown", true) });
+    const results = r.audit.results.length;
+    const manual: EngineOrderEvent = { type: "order_manual", key: KEY };
+    await r.desk.onEvent(manual);
+    expect(r.replies).toContainEqual({ type: "engine_order_event", event: manual });
+    expect(r.audit.results).toHaveLength(results);
+  });
+
   test("내지 않은 것으로 확정되면 주문번호 없이 남기고 장부에는 다시 보낼 수 있는 실패로 둔다", async () => {
     const r = await armed();
     await r.desk.place(1, signed(PLACE));

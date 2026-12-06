@@ -39,6 +39,7 @@ export class EngineService {
   private readonly sessionViews = new Map<string, EngineAppEvent>();
   private readonly accountViews = new Map<string, EngineAppEvent>();
   private seatsView: EngineAppEvent | null = null;
+  private readonly manualKeys = new Set<string>();
   private readonly seatMap = new Map<string, string>();
   private readonly batcher: MarketBatcher;
 
@@ -129,6 +130,7 @@ export class EngineService {
 
   private replay(port: ServicePort): void {
     for (const event of [...this.keyViews.values(), ...this.accountViews.values(), ...(this.seatsView ? [this.seatsView] : []), ...this.sessionViews.values()]) port.postMessage({ type: "event", event });
+    for (const key of this.manualKeys) port.postMessage({ type: "order_event", event: { type: "order_manual", key } });
   }
 
   private setKeys(port: ServicePort, keys: readonly WorkerKey[]): void {
@@ -175,6 +177,7 @@ export class EngineService {
     this.sessionViews.clear();
     this.accountViews.clear();
     this.seatsView = null;
+    this.manualKeys.clear();
     this.seatMap.clear();
   }
 
@@ -230,7 +233,10 @@ export class EngineService {
       return;
     }
     if (ORDER_EVENT_TYPES.includes(event.type)) {
-      this.broadcast({ type: "order_event", event: event as EngineOrderEvent });
+      const orderEvent = event as EngineOrderEvent;
+      if (orderEvent.type === "order_manual") this.manualKeys.add(orderEvent.key);
+      if (orderEvent.type === "order_resolved") this.manualKeys.delete(orderEvent.key);
+      this.broadcast({ type: "order_event", event: orderEvent });
       return;
     }
     if (!APP_EVENT_TYPES.includes(event.type)) return;

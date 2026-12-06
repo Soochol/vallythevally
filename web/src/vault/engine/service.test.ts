@@ -69,6 +69,21 @@ describe("엔진 서비스 주문 길", () => {
     expect(late.types()).toEqual(["ready"]);
   });
 
+  test("수동으로 넘긴 주문은 늦게 들어온 창에 다시 알리고 확정되면 더는 알리지 않는다", async () => {
+    const r = rig();
+    const a = new Port();
+    await r.start(a);
+    r.emit({ type: "order_unresolved", key: "order-key-0000000001" } as EngineEvent);
+    r.emit({ type: "order_manual", key: "order-key-0000000001" } as EngineEvent);
+    const late = new Port();
+    await r.send(late, { type: "hello", endpoints: ENDPOINTS });
+    expect(late.got.filter((message) => message.type === "order_event")).toEqual([{ type: "order_event", event: { type: "order_manual", key: "order-key-0000000001" } }]);
+    r.emit({ type: "order_resolved", key: "order-key-0000000001", orderNo: null, by: "user" } as EngineEvent);
+    const later = new Port();
+    await r.send(later, { type: "hello", endpoints: ENDPOINTS });
+    expect(later.got.filter((message) => message.type === "order_event")).toEqual([]);
+  });
+
   test("계좌 사건은 주문 사건으로 모든 포트에 알린다", async () => {
     const r = rig();
     const a = new Port();

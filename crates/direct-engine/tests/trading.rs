@@ -301,12 +301,13 @@ fn two_look_alike_orders_leave_the_decision_to_the_user_and_the_user_can_settle_
     rig.lost_place("amb");
     let rows = [open_row("0000701", 1, 1, "1"), open_row("0000702", 1, 1, "1")];
     let out = rig.probe_reads(&open_page(&rows), NO_FILLS);
-    assert!(events(&out).is_empty());
+    assert_eq!(events(&out), vec![&EngineEvent::OrderManual { key: idem("amb") }]);
     assert!(rig.engine.next_wake_ms() > Some(rig.now + 1_000_000));
     let blocked = rig.order("after", place(1));
     assert!(matches!(results(&blocked, &idem("after"))[0], GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, manual_action_required: true, .. } }));
     let settled = rig.command(Command::ResolveOrder { key: idem("amb"), order_no: Some(order_no("0000702")) });
     assert_eq!(events(&settled), vec![&EngineEvent::OrderResolved { key: idem("amb"), order_no: Some(order_no("0000702")), by: OrderResolvedBy::User }]);
+    assert!(events(&rig.send(Input::Tick)).is_empty());
     let next = rig.order("after2", place(1));
     assert_eq!(calls(&next)[0].api_id, "kt10000");
 }
@@ -336,15 +337,45 @@ fn a_fill_notice_wakes_the_probe_early_and_names_the_resolution_by_it() {
 fn a_probe_waits_for_a_usable_key_and_gives_up_to_manual_after_three_answers_that_cannot_be_read() {
     let mut rig = Rig::live();
     rig.lost_place("bad");
+    let mut manual = Vec::new();
     for round in 0..3 {
         let asked = rig.send(Input::Tick);
         let open_id = calls(&asked)[0].id;
         let garbled = rig.reply(open_id, answer("not json"));
         assert!(calls(&garbled).is_empty(), "{round}");
+        manual.extend(events(&garbled).into_iter().cloned());
         rig.now += broker_core::judge::PROBE_RETRY_MS;
     }
+    assert_eq!(manual, vec![EngineEvent::OrderManual { key: idem("bad") }]);
     assert!(rig.engine.next_wake_ms() > Some(rig.now + 1_000_000));
-    assert!(calls(&rig.send(Input::Tick)).is_empty());
+    let after = rig.send(Input::Tick);
+    assert!(calls(&after).is_empty() && events(&after).is_empty());
+    let settled = rig.command(Command::ResolveOrder { key: idem("bad"), order_no: None });
+    assert_eq!(events(&settled), vec![&EngineEvent::OrderResolved { key: idem("bad"), order_no: None, by: OrderResolvedBy::User }]);
+}
+
+#[test]
+fn an_order_from_an_earlier_day_goes_to_manual_once_without_asking_the_broker() {
+    let mut rig = Rig::live();
+    rig.lost_place("old-day");
+    rig.now += 86_400_000;
+    let next_day = rig.send(Input::Tick);
+    assert_eq!(events(&next_day).into_iter().filter(|event| matches!(event, EngineEvent::OrderManual { .. })).collect::<Vec<_>>(), vec![&EngineEvent::OrderManual { key: idem("old-day") }]);
+    assert!(calls(&next_day).iter().all(|call| call.api_id != "ka10075"));
+    let again = rig.send(Input::Tick);
+    assert!(events(&again).iter().all(|event| !matches!(event, EngineEvent::OrderManual { .. })));
+    let settled = rig.command(Command::ResolveOrder { key: idem("old-day"), order_no: Some(order_no("0000900")) });
+    assert_eq!(events(&settled), vec![&EngineEvent::OrderResolved { key: idem("old-day"), order_no: Some(order_no("0000900")), by: OrderResolvedBy::User }]);
+}
+
+#[test]
+fn a_revived_order_from_an_earlier_day_is_manual_at_once() {
+    let mut rig = Rig::live();
+    rig.now += 86_400_000;
+    let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("stale"), command: place(1), at_ms: 500 }], claimed: Vec::new() });
+    assert_eq!(events(&revived), vec![&EngineEvent::OrderUnresolved { key: idem("stale") }, &EngineEvent::OrderManual { key: idem("stale") }]);
+    let tick = rig.send(Input::Tick);
+    assert!(events(&tick).iter().all(|event| !matches!(event, EngineEvent::OrderManual { .. })));
 }
 
 #[test]
