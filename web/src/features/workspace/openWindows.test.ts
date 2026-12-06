@@ -31,7 +31,7 @@ test("캔버스에서 위 층 창이 덮은 비율과 맨 위 표시를 계산�
   };
   const view = describeCanvasWindows({ layout, placement, area, density: "normal" });
   expect(rowOf(view, chart).coveredFraction).toBeCloseTo(0.5, 1);
-  expect(statusLabel(rowOf(view, chart))).toMatch(/^가려짐 \d+%$/);
+  expect(statusLabel(rowOf(view, chart))).toBe("일부 가려짐");
   expect(rowOf(view, watchlist).status).toBe("clear");
   expect(rowOf(view, screener).status).toBe("front");
   expect(view.warnedCount).toBe(1);
