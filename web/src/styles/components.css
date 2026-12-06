@@ -171,6 +171,14 @@
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { .ui-mode-bar { background:var(--glass-solid); } }
   @media (prefers-reduced-transparency:reduce) { .ui-mode-bar { background:var(--glass-solid); -webkit-backdrop-filter:none; backdrop-filter:none; } }
 
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) :where(.ui-seg-item, .ui-chip) { padding-inline:var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-seg[data-size=sm] .ui-seg-item { padding-inline:var(--ctrl-gap-s); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-seg[data-size=xs] .ui-seg-item { height:var(--ctrl-xs); font-size:var(--ctrl-fs-sub); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-chip[data-size=xs] { font-size:var(--ctrl-fs-sub); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-field-label { font-size:var(--ctrl-fs-s); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-notice { gap:var(--ctrl-gap); padding-inline:var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) :where(.ui-seg-sub, .ui-field-help, .ui-field-error) { font-size:var(--ctrl-fs-sub); }
+
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
     .touch-area { position: relative; }
     .touch-area::after { content: ""; position: absolute; inset: 50% auto auto 50%; width: max(100%, var(--touch-min)); height: max(100%, var(--touch-min)); transform: translate(-50%, -50%); }

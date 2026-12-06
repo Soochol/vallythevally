@@ -85,6 +85,8 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
     if (top > position.top) {
       const maxHeight = `${Math.max(0, innerHeight - top - FIT_MARGIN)}px`;
       if (panel.style.maxHeight !== maxHeight) panel.style.maxHeight = maxHeight;
+    } else if (panel.style.maxHeight) {
+      panel.style.maxHeight = "";
     }
     const leftPx = `${position.left}px`;
     const topPx = `${top}px`;

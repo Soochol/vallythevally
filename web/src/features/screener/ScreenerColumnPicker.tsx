@@ -105,14 +105,14 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
           aria-label="스크리너 열 설정"
           solid
           onClose={() => setOpen(false)}
-          className="w-[216px] p-2.5"
+          className="ui-pop-pad w-[216px]"
         >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-xs font-[600] text-text">결과 열 설정</span>
+          <div className="ui-pop-head">
+            <span className="font-[600] text-text">결과 열 설정</span>
             {customized && (
               <button
                 type="button"
-                className="rounded-s px-1.5 py-0.5 text-xs text-text-2 hover:bg-[var(--hover)] hover:text-text"
+                className="ui-pop-sub rounded-s px-1.5 py-0.5 text-text-2 hover:bg-[var(--hover)] hover:text-text"
                 onClick={() => store.resetColumns()}
               >
                 기본으로
@@ -129,7 +129,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
                     type="button"
                     role="checkbox"
                     aria-checked={checked}
-                    className="flex h-7 w-full items-center gap-2 rounded-s px-1.5 text-left text-xs hover:bg-[var(--hover)]"
+                    className="ui-pop-row w-full rounded-s text-left hover:bg-[var(--hover)]"
                     onClick={() => store.toggleColumn(column, isAuto)}
                   >
                     <span
@@ -147,7 +147,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
                     {hidden.includes(column) ? (
                       <NarrowHiddenTag />
                     ) : isAuto ? (
-                      <span className="ml-auto text-xs text-text-3">조건</span>
+                      <span className="ui-pop-sub ml-auto text-text-3">조건</span>
                     ) : null}
                   </button>
                 </li>
@@ -159,7 +159,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
               type="button"
               role="checkbox"
               aria-checked={showBars}
-              className="flex h-7 w-full items-center gap-2 rounded-s px-1.5 text-left text-xs hover:bg-[var(--hover)]"
+              className="ui-pop-row w-full rounded-s text-left hover:bg-[var(--hover)]"
               onClick={() => store.setShowBars(!showBars)}
             >
               <span
