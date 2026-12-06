@@ -36,6 +36,9 @@ function StreamHarness({ live }: { readonly live: boolean }) {
       <button type="button" onPointerDown={stream.onPressStart}>
         누르기
       </button>
+      <button type="button" onClick={stream.toggleManualPause}>
+        수동 멈춤
+      </button>
     </div>
   );
 }
@@ -124,6 +127,10 @@ test("F12: 커밋 전 빠른 탭(pointerdown 직후 동기 pointerup)에서도 �
       watchedCount: 1,
     });
   });
+  expect(screen.getByTestId("top-id").textContent).toBe("11");
+  expect(screen.getByTestId("held-count").textContent).toBe("0");
+
+  fireEvent.click(screen.getByRole("button", { name: "수동 멈춤" }));
   expect(screen.getByTestId("top-id").textContent).toBe("11");
   expect(screen.getByTestId("held-count").textContent).toBe("0");
 });

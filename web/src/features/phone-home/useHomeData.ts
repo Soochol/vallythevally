@@ -114,6 +114,18 @@ export function useHomeData({
 
   const candidatesKey = candidates.join(",");
   const symbolInfos = useSymbolInfos(liveGate ? candidates : EMPTY_SYMBOLS);
+  const knownNamesRef = useRef<Map<SymbolCode, string> | null>(null);
+  if (knownNamesRef.current === null) {
+    const seed = new Map<SymbolCode, string>();
+    for (const item of cachedSnapshot?.movers ?? EMPTY_MOVERS) {
+      if (item.name && item.name !== item.symbol) seed.set(item.symbol, item.name);
+    }
+    knownNamesRef.current = seed;
+  }
+  for (const info of symbolInfos) {
+    knownNamesRef.current.set(info.code, info.name);
+  }
+  const lastRankedMoversRef = useRef<readonly HomeMoverCardModel[] | null>(null);
 
   const quotesQuery = useQuery({
     queryKey: ["phone-home", "quotes", venue, candidatesKey] as const,
@@ -134,14 +146,19 @@ export function useHomeData({
   });
 
   const rankedMovers = useMemo(() => {
+    if (!liveGate && lastRankedMoversRef.current !== null) {
+      return lastRankedMoversRef.current;
+    }
+
     if (candidates.length === 0) {
       if (!watchlistLoaded && cachedSnapshot && cachedSnapshot.movers.length > 0) {
         return cachedSnapshot.movers;
       }
+      lastRankedMoversRef.current = [];
       return [];
     }
 
-    const symbolNames = new Map<SymbolCode, string>();
+    const symbolNames = new Map<SymbolCode, string>(knownNamesRef.current ?? undefined);
     for (const info of symbolInfos) symbolNames.set(info.code, info.name);
 
     const quoteMap = new Map<SymbolCode, Quote>();
@@ -170,7 +187,7 @@ export function useHomeData({
       if (cachedMatching.length > 0) return cachedMatching;
     }
 
-    return rankHomeMovers({
+    const computed = rankHomeMovers({
       symbols: candidates,
       symbolNames,
       quotes: quoteMap,
@@ -180,7 +197,10 @@ export function useHomeData({
       streakBoards,
       limit: HOME_MOVER_LIMIT,
     });
+    lastRankedMoversRef.current = computed;
+    return computed;
   }, [
+    liveGate,
     candidates,
     watchlistLoaded,
     cachedSnapshot,
@@ -333,7 +353,7 @@ export function useHomeData({
     || cachedMovers.length === 0;
 
   useEffect(() => {
-    if (!hasLiveData) return;
+    if (!liveGate || !hasLiveData) return;
     writeHomeSnapshot({
       version: 1,
       savedAt: Date.now(),
@@ -343,7 +363,7 @@ export function useHomeData({
       movers: moversReadyForSnapshot ? movers : cachedMovers,
       sectorTiles,
     });
-  }, [hasLiveData, indices, breadth, subjects, movers, moversReadyForSnapshot, cachedMovers, sectorTiles]);
+  }, [liveGate, hasLiveData, indices, breadth, subjects, movers, moversReadyForSnapshot, cachedMovers, sectorTiles]);
 
   const lastResumeRef = useRef(resumeCount);
   const refetchAll = () => {

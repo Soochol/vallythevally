@@ -187,6 +187,23 @@ afterEach(() => {
   window.localStorage.removeItem(HOME_SNAPSHOT_KEY);
 });
 
+const MOCK_INDEX_CARD = {
+  context: { market: "kospi", phase: "regular", receivedAt: 1_794_186_100, source: "kiwoom" },
+  index: {
+    status: "ok",
+    value: {
+      code: "IDX:001",
+      name: "코스피",
+      level: 2660,
+      changeRate: 1.1,
+      breadth: { rising: 500, flat: 50, falling: 300 },
+      tradeValueEok: 100_000,
+      volatility: null,
+    },
+  },
+  investors: { status: "unavailable", reason: "none" },
+};
+
 describe("PhoneHomeScreen DOM behavior", () => {
   it("paints cached snapshot immediately, handles index/mover/tab/heatmap actions, and keeps copy neutral", () => {
     writeHomeSnapshot(CACHED_SNAPSHOT);
@@ -297,17 +314,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
       }
       if (url.includes("/api/market-overview/index")) {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              index: { status: "ok", value: { code: "IDX:001", name: "코스피", close: 2660, changeRate: 1.1 } },
-              breadth: { status: "ok", value: { rising: 500, flat: 50, falling: 300 } },
-              investors: { status: "unavailable", reason: "none" },
-              program: { status: "unavailable", reason: "none" },
-              phase: "regular",
-              receivedAt: 1_794_186_100,
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
+          new Response(JSON.stringify(MOCK_INDEX_CARD), { status: 200, headers: { "Content-Type": "application/json" } }),
         );
       }
       return new Promise<Response>(() => {});
@@ -359,17 +366,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
       }
       if (url.includes("/api/market-overview/index")) {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              index: { status: "ok", value: { code: "IDX:001", name: "코스피", close: 2660, changeRate: 1.1 } },
-              breadth: { status: "ok", value: { rising: 500, flat: 50, falling: 300 } },
-              investors: { status: "unavailable", reason: "none" },
-              program: { status: "unavailable", reason: "none" },
-              phase: "regular",
-              receivedAt: 1_794_186_100,
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
+          new Response(JSON.stringify(MOCK_INDEX_CARD), { status: 200, headers: { "Content-Type": "application/json" } }),
         );
       }
       return new Promise<Response>(() => {});
@@ -395,5 +392,93 @@ describe("PhoneHomeScreen DOM behavior", () => {
         context: expect.objectContaining({ previewPrice: 214_500 }),
       }),
     );
+  });
+
+  it("F15: 홈 숨김 전환 시 movers 종목명이 코드로 덮어씌워지거나 localStorage 캐시를 오염시키지 않고 복귀 시에도 유지된다", async () => {
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["000660"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+        },
+      ],
+      revision: 1,
+      loadedRevision: 1,
+    });
+
+    const fetchMock = vi.fn((input: unknown) => {
+      const url = String(input);
+      if (url.includes("/api/symbols/000660")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ code: "000660", name: "SK하이닉스", market: "kospi", kind: "common", nxtEnabled: true }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/quotes")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify([
+              { symbol: "000660", price: 214_500, change: 6_500, changeRate: 3.12, volume: 1_000_000, amount: 214_500_000_000 },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/market-overview/index")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(MOCK_INDEX_CARD), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const liveProps = makeProps({ active: true, liveActive: true });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/"]}>
+          <PhoneLiveProvider active visible resumeCount={0}>
+            <PhoneHomeScreen {...liveProps} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("SK하이닉스")).toBeTruthy();
+      expect(readHomeSnapshot()?.movers[0]?.name).toBe("SK하이닉스");
+    });
+
+    const hiddenProps = makeProps({ active: false, liveActive: false });
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/"]}>
+          <PhoneLiveProvider active={false} visible={false} resumeCount={0}>
+            <PhoneHomeScreen {...hiddenProps} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    expect(readHomeSnapshot()?.movers[0]?.name).toBe("SK하이닉스");
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/"]}>
+          <PhoneLiveProvider active visible resumeCount={0}>
+            <PhoneHomeScreen {...liveProps} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    expect(readHomeSnapshot()?.movers[0]?.name).toBe("SK하이닉스");
   });
 });
