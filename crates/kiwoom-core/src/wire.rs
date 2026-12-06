@@ -104,7 +104,8 @@ pub fn unsigned(s: &str) -> Result<u64, WireError> {
 }
 
 pub fn signed(s: &str) -> Result<i64, WireError> {
-    s.trim().strip_prefix('+').unwrap_or(s.trim()).parse().map_err(|_| WireError(format!("정수가 아닙니다: {s:?}")))
+    let magnitude = unsigned(s).ok().and_then(|value| i64::try_from(value).ok()).ok_or_else(|| WireError(format!("정수가 아닙니다: {s:?}")))?;
+    Ok(if s.trim().starts_with('-') { -magnitude } else { magnitude })
 }
 
 pub fn stock_price(s: &str) -> Result<Price, WireError> {
