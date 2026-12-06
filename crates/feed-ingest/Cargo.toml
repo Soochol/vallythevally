@@ -7,12 +7,15 @@ publish.workspace = true
 [dependencies]
 contract = { path = "../contract" }
 domain = { path = "../domain" }
+kiwoom-core = { path = "../kiwoom-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
 server = { path = "../server", default-features = false }
-tokio = { version = "1", features = ["rt", "macros", "sync", "time"] }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net", "io-util"] }
 tracing = "0.1"
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt", "macros", "sync", "time", "test-util"] }
+tokio = { version = "1", features = ["rt", "macros", "sync", "time", "net", "io-util", "test-util"] }
 
 [lints]
 workspace = true

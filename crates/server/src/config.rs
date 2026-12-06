@@ -12,31 +12,7 @@ use crate::account::{AccountServerUrl, ProviderSubject};
 use crate::api::KiwoomEnvironment;
 use crate::kiwoom::wire::parse_kst_datetime;
 
-/// Debug와 Display 모두 "[가림]"만 낸다. 값은 `expose()`로만 꺼낸다(§11.3).
-#[derive(Clone, PartialEq, Eq)]
-pub struct Secret<T>(T);
-
-impl<T> Secret<T> {
-    pub fn new(v: T) -> Self {
-        Secret(v)
-    }
-
-    pub fn expose(&self) -> &T {
-        &self.0
-    }
-}
-
-impl<T> fmt::Debug for Secret<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[가림]")
-    }
-}
-
-impl<T> fmt::Display for Secret<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[가림]")
-    }
-}
+pub use kiwoom_core::secret::Secret;
 
 #[derive(Debug, Clone)]
 pub struct KiwoomCredentials {

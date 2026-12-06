@@ -19,8 +19,9 @@ use crate::live::{CallFailure, Page, Transports};
 use crate::proof::KeyDigest;
 use crate::watch::AccountSocket;
 
-pub use kis::{KIS_APPROVAL_PATH, KIS_FILL_NOTICE_TR, KIS_TOKEN_PATH, kis_code, kis_refusal};
-pub use kiwoom::{kiwoom_code, kiwoom_refusal};
+pub use kis_core::classify::{kis_code, kis_refusal};
+pub use kis_core::wire::{KIS_APPROVAL_PATH, KIS_FILL_NOTICE_TR, KIS_TOKEN_PATH};
+pub use kiwoom_core::classify::{kiwoom_code, kiwoom_refusal};
 
 #[derive(Debug)]
 pub(crate) enum Session {
@@ -99,13 +100,7 @@ pub(crate) struct BarRequest<'a> {
     pub cursor: Option<&'a str>,
 }
 
-pub(crate) fn venue_code(venue: contract::gateway::OrderVenue) -> &'static str {
-    match venue {
-        contract::gateway::OrderVenue::Krx => "KRX",
-        contract::gateway::OrderVenue::Nxt => "NXT",
-        contract::gateway::OrderVenue::Sor => "SOR",
-    }
-}
+pub(crate) use broker_core::account::venue_code;
 
 pub(crate) fn origin_of(origins: Vec<crate::account::OrderOrigin>, original: &OrderNo) -> Result<crate::account::OrderOrigin, Sent> {
     origins.into_iter().find(|origin| origin.order_no == *original).ok_or_else(|| refused(GatewayErrorCode::BusinessRejected))

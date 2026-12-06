@@ -7,7 +7,7 @@ interface StepRailProps {
 }
 
 export function StepRail({ steps, current, facts }: StepRailProps) {
-  const columns = steps.length === 4 ? "grid-cols-4" : "grid-cols-3";
+  const columns = steps.length === 5 ? "grid-cols-5" : steps.length === 4 ? "grid-cols-4" : "grid-cols-3";
   return (
     <ol aria-label="설정 단계" className={`grid gap-2 ${columns}`}>
       {steps.map((step, index) => {

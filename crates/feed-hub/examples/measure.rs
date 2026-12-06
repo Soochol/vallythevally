@@ -3,6 +3,7 @@ use std::time::Instant;
 use contract::SymbolCode;
 use contract::feed::{BookLevel, BookState, FeedChannel, FeedClientMessage, FeedVenue, TradePrint, TradeSide, PrintVenue};
 use contract::ingest::{IngestEvent, MarketData};
+use contract::ticket::AccountId;
 use feed_hub::{ConnId, Hub, HubConfig, Outbox};
 
 const SYMBOLS: u32 = 2_000;
@@ -41,7 +42,9 @@ fn main() {
     let mut outboxes = Vec::new();
     for id in 0..CONNECTIONS {
         let outbox = Outbox::default();
-        hub.connect(ConnId(id), outbox.clone());
+        let mut account = [0; 16];
+        account[..8].copy_from_slice(&id.to_le_bytes());
+        hub.connect(ConnId(id), AccountId::from_bytes(account), outbox.clone());
         for offset in 0..SYMBOLS_PER_CONNECTION {
             let symbol = code(((id * 7 + offset * 13) % u64::from(SYMBOLS)) as u32);
             for channel in [FeedChannel::Trades, FeedChannel::Book] {

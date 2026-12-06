@@ -10,7 +10,7 @@ test("8050 IP 미등록 카드는 확인 두 칸을 모두 체크해야 다시 �
   const onRetry = vi.fn();
   render(<RecoveryCard mode="public" refusal="ip_not_registered" ips={["203.0.113.24"]} onRetry={onRetry} />);
 
-  expect(screen.getByRole("heading", { name: "키움이 이 IP를 거절했습니다 (8050)" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "증권사가 이 IP를 거절했습니다" })).toBeTruthy();
   expect(screen.getByText("203.0.113.24")).toBeTruthy();
   const retry = screen.getByRole("button", { name: "다시 연결" }) as HTMLButtonElement;
   expect(retry.disabled).toBe(true);
@@ -38,7 +38,7 @@ test("키 오류 카드는 점검 목록과 키 다시 넣기 버튼을 보인�
   const onEditKeys = vi.fn();
   render(<RecoveryCard mode="public" refusal="key_rejected" onEditKeys={onEditKeys} />);
 
-  expect(screen.getByRole("heading", { name: "키움이 앱키·시크릿을 받지 않았습니다" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeTruthy();
   expect(screen.getByText(/모의투자 키/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "키 다시 넣기" }));
   expect(onEditKeys).toHaveBeenCalledTimes(1);

@@ -199,6 +199,27 @@ impl TradingCapabilities {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum WebPlacement {
+    Direct,
+    AppOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum AppPlacement {
+    Direct,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Placement {
+    #[ts(inline)]
+    pub web: WebPlacement,
+    #[ts(inline)]
+    pub app: AppPlacement,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/profile/")]
@@ -212,11 +233,17 @@ pub struct BrokerProfile {
     pub client_order_id: ClientOrderId,
     pub trading: TradingCapabilities,
     pub mock: MockRule,
+    #[ts(inline)]
+    pub placement: Placement,
 }
 
 impl BrokerProfile {
     pub fn takes(&self, field: KeyField) -> bool {
         self.key_fields.contains(&field)
+    }
+
+    pub fn orders_on_web(&self) -> bool {
+        self.placement.web == WebPlacement::Direct
     }
 }
 
@@ -237,6 +264,7 @@ const KIWOOM_PROFILE: BrokerProfile = BrokerProfile {
         fill_notice: FillNotice::Socket,
     },
     mock: MockRule::SeparateHost,
+    placement: Placement { web: WebPlacement::Direct, app: AppPlacement::Direct },
 };
 
 const KIS_PROFILE: BrokerProfile = BrokerProfile {
@@ -256,6 +284,7 @@ const KIS_PROFILE: BrokerProfile = BrokerProfile {
         fill_notice: FillNotice::SocketEncrypted,
     },
     mock: MockRule::SeparateHost,
+    placement: Placement { web: WebPlacement::AppOnly, app: AppPlacement::Direct },
 };
 
 pub const BROKER_PROFILES: [BrokerProfile; 2] = [KIWOOM_PROFILE, KIS_PROFILE];
@@ -347,6 +376,33 @@ mod tests {
         let kis = module.find("\"kis\": {").unwrap();
         assert!(kiwoom < kis);
         assert!(module.contains("\"prices\": [\n"));
+    }
+
+    #[test]
+    fn kiwoom_is_direct_on_web_and_app_and_kis_is_app_only_on_web() {
+        assert_eq!(Broker::Kiwoom.profile().placement, Placement { web: WebPlacement::Direct, app: AppPlacement::Direct });
+        assert_eq!(Broker::Kis.profile().placement, Placement { web: WebPlacement::AppOnly, app: AppPlacement::Direct });
+        assert!(Broker::Kiwoom.profile().orders_on_web());
+        assert!(!Broker::Kis.profile().orders_on_web());
+    }
+
+    #[test]
+    fn a_broker_direct_on_web_lists_trading_capabilities() {
+        for profile in &BROKER_PROFILES {
+            if profile.orders_on_web() {
+                assert!(!profile.trading.prices.is_empty() && !profile.trading.venues.is_empty(), "{:?}", profile.broker);
+            }
+        }
+    }
+
+    #[test]
+    fn placement_round_trips_through_snake_case_json() {
+        let direct = Placement { web: WebPlacement::Direct, app: AppPlacement::Direct };
+        let app_only = Placement { web: WebPlacement::AppOnly, app: AppPlacement::Direct };
+        assert_eq!(serde_json::to_string(&direct).unwrap(), "{\"web\":\"direct\",\"app\":\"direct\"}");
+        assert_eq!(serde_json::to_string(&app_only).unwrap(), "{\"web\":\"app_only\",\"app\":\"direct\"}");
+        assert_eq!(serde_json::from_str::<Placement>("{\"web\":\"app_only\",\"app\":\"direct\"}").unwrap(), app_only);
+        assert_eq!(serde_json::from_str::<Placement>("{\"web\":\"direct\",\"app\":\"direct\"}").unwrap(), direct);
     }
 
     fn restricted() -> TradingCapabilities {

@@ -89,6 +89,18 @@ struct KiwoomFrame {
     items: Vec<String>,
 }
 
+struct ClosedSocket {
+    record: Arc<Mutex<Vec<KiwoomFrame>>>,
+    held: Arc<Mutex<Vec<String>>>,
+}
+
+impl Drop for ClosedSocket {
+    fn drop(&mut self) {
+        let items = std::mem::take(&mut *self.held.lock().unwrap());
+        self.record.lock().unwrap().push(KiwoomFrame { trnm: "REMOVE".to_owned(), items });
+    }
+}
+
 struct KiwoomPeer {
     url: String,
     seen: Arc<Mutex<Vec<KiwoomFrame>>>,
@@ -109,6 +121,8 @@ impl KiwoomPeer {
                 let (record, after_reg) = (record.clone(), after_reg.clone());
                 tokio::spawn(async move {
                     let Ok(mut socket) = tokio_tungstenite::accept_async(tcp).await else { return };
+                    let held: Arc<Mutex<Vec<String>>> = Arc::default();
+                    let _closing = ClosedSocket { record: record.clone(), held: held.clone() };
                     while let Some(Ok(Message::Text(text))) = socket.next().await {
                         let body: Value = serde_json::from_str(text.as_str()).unwrap();
                         let trnm = body["trnm"].as_str().unwrap().to_owned();
@@ -116,7 +130,12 @@ impl KiwoomPeer {
                             let _ = socket.send(Message::Text(text)).await;
                             continue;
                         }
-                        let items = body["data"].as_array().into_iter().flatten().flat_map(|entry| entry["item"].as_array().cloned().unwrap_or_default()).filter_map(|item| item.as_str().map(str::to_owned)).collect();
+                        let items: Vec<String> = body["data"].as_array().into_iter().flatten().flat_map(|entry| entry["item"].as_array().cloned().unwrap_or_default()).filter_map(|item| item.as_str().map(str::to_owned)).collect();
+                        match trnm.as_str() {
+                            "REG" => held.lock().unwrap().extend(items.iter().cloned()),
+                            "REMOVE" => held.lock().unwrap().retain(|item| !items.contains(item)),
+                            _ => {}
+                        }
                         record.lock().unwrap().push(KiwoomFrame { trnm: trnm.clone(), items });
                         let ack = json!({"trnm": trnm, "return_code": 0, "return_msg": ""});
                         if socket.send(Message::Text(ack.to_string().into())).await.is_err() {
@@ -212,8 +231,8 @@ impl Client {
         .await
     }
 
-    async fn designate(&self, id: &str) {
-        let (status, body) = self.send(reqwest::Method::PUT, "/api/system/kiwoom/market-key", Some(json!({"keyId": id}))).await;
+    async fn choose_source(&self, id: &str) {
+        let (status, body) = self.send(reqwest::Method::PUT, "/api/system/kiwoom/keys/env/disabled", Some(json!({"disabled": id != "env"}))).await;
         assert_eq!(status, 200, "{body}");
     }
 
@@ -304,7 +323,7 @@ async fn switching_the_source_to_kis_moves_open_subscriptions_off_kiwoom_and_dro
     let kiwoom_charts = kiwoom.api_ids().iter().filter(|id| *id == "ka10081").count();
     assert_eq!(kis.sent_to(KisApiId::DailyChart), 0);
 
-    client.designate("env-kis").await;
+    client.choose_source("env-kis").await;
     let reload = next_reload_because(&mut browser, "daily_reset").await;
     assert_eq!(reload["reason"], "daily_reset", "브라우저는 지금의 비우기 알림 경로로 다시 받는다: {reload}");
     until("키움 세션의 시세 구독이 내려감", || async { (!kiwoom_ws.holds("005930")).then_some(()) }).await;
@@ -312,9 +331,9 @@ async fn switching_the_source_to_kis_moves_open_subscriptions_off_kiwoom_and_dro
     let closes = client.daily_closes().await;
     assert!(closes.iter().all(|close| *close == KIS_CLOSE as f64), "봉 캐시가 비어 다음 봉은 한투에서 받는다: {closes:?}");
     assert_eq!(kiwoom.api_ids().iter().filter(|id| *id == "ka10081").count(), kiwoom_charts, "바꾼 뒤에는 키움으로 봉을 묻지 않는다");
-    assert_eq!(client.key("env").await["link"]["state"], "connected", "키움 키는 연결된 채다");
+    assert_eq!(client.key("env").await["disabled"], true, "키움 키는 이 PC에서 쓰지 않는다");
 
-    client.designate("env").await;
+    client.choose_source("env").await;
     until("키움 세션에 다시 등록", || async { kiwoom_ws.holds("005930").then_some(()) }).await;
     until("한투 세션 구독이 내려감", || async { peer.registered().is_empty().then_some(()) }).await;
     let back = client.daily_closes().await;
@@ -337,7 +356,7 @@ async fn a_kiwoom_chart_answer_that_lands_after_the_switch_is_not_kept_in_the_ba
         async move { client.daily_closes().await }
     });
     held.arrived().await;
-    client.designate("env-kis").await;
+    client.choose_source("env-kis").await;
     held.release();
     let late = slow.await.unwrap();
     assert!(late.iter().all(|close| *close != KIS_CLOSE as f64), "바꾸기 전에 보낸 요청은 자기 응답(키움)을 받는다: {late:?}");
@@ -347,7 +366,7 @@ async fn a_kiwoom_chart_answer_that_lands_after_the_switch_is_not_kept_in_the_ba
 }
 
 #[tokio::test]
-async fn a_kis_source_key_refused_at_issue_or_stopped_by_opsp8996_on_its_stream_leaves_the_kiwoom_key_connected() {
+async fn a_kis_source_key_refused_at_issue_or_stopped_by_opsp8996_on_its_stream_stays_the_source_while_the_kiwoom_key_is_disabled() {
     let (kiwoom, kis, peer, env) = (ScriptedTransport::new(), FakeKis::new(), KisPeer::default(), Env::new());
     peer.answer_in_use.store(true, Ordering::SeqCst);
     let mut extra = vec![START];
@@ -356,12 +375,11 @@ async fn a_kis_source_key_refused_at_issue_or_stopped_by_opsp8996_on_its_stream_
     let client = Client::of(&server).await;
     client.until_key_state("env", "connected").await;
     client.until_key_state("env-kis", "connected").await;
-    client.designate("env-kis").await;
+    client.choose_source("env-kis").await;
     let _browser = subscribe_to_samsung(&server).await;
     let stopped = client.until_key_state("env-kis", "failed").await;
     assert!(stopped["link"]["message"].as_str().is_some_and(|message| message.contains("OPSP8996")), "{stopped}");
-    assert_eq!(client.key("env").await["link"]["state"], "connected");
-    assert_eq!(client.get("/api/system/kiwoom").await.1["state"], "connected");
+    assert_eq!(client.key("env").await["disabled"], true);
     server.stop().await;
 
     let refusing = FakeKis::new();
@@ -369,15 +387,13 @@ async fn a_kis_source_key_refused_at_issue_or_stopped_by_opsp8996_on_its_stream_
     std::fs::remove_file(env.dir().join("kis-token.json")).unwrap();
     let restarted = env.spawn(&ScriptedTransport::new(), &refusing, &KisPeer::default(), &extra);
     let client = Client::of(&restarted).await;
-    client.until_key_state("env", "connected").await;
+    assert_eq!(client.key("env").await["disabled"], true, "쓰지 않기는 다시 켜도 남는다");
     client.until_key_state("env-kis", "failed").await;
-    client.designate("env-kis").await;
     let blocked = client.until_key_state("env-kis", "failed").await;
     assert_eq!((blocked["link"]["problem"].as_str(), blocked["market"].as_bool()), (Some("keyNeedsCheck"), Some(true)), "{blocked}");
     let (status, refused) = client.get("/api/bars?symbol=005930&period=D").await;
     assert_ne!(status, 200, "연결되지 않은 한투 공급원은 봉을 주지 않는다: {refused}");
-    assert_eq!(client.key("env").await["link"]["state"], "connected");
-    assert_eq!(client.get("/api/system/kiwoom").await.1["state"], "connected");
+    assert_eq!(client.key("env").await["disabled"], true);
     restarted.stop().await;
 }
 
@@ -409,13 +425,13 @@ async fn switching_to_kis_and_back_refills_the_vi_states_and_keeps_the_new_sourc
     let asked = || kiwoom.api_ids().iter().filter(|id| *id == "ka10054").count();
     assert_eq!(asked(), 1);
 
-    client.designate("env-kis").await;
+    client.choose_source("env-kis").await;
     until("키움 세션의 시세 구독이 내려감", || async { (!kiwoom_ws.holds("005930")).then_some(()) }).await;
     until_vi_states(&server, "공급원을 바꾸면 비운다", &[]).await;
 
     let vi = json!({"trnm": "REAL", "data": [{"type": "1h", "item": "005930", "values": {"9001": "005930", "9068": "1", "9069": "1", "1221": "881000", "1223": "095959", "1224": "000000", "1236": "800000", "1237": "0"}}]});
     *kiwoom_ws.real_after_reg.lock().unwrap() = Some(vi.to_string());
-    client.designate("env").await;
+    client.choose_source("env").await;
     until_vi_states(&server, "돌아온 키움의 ka10054와 바로 온 1h", &[("000660", false), ("005930", true)]).await;
     assert_eq!(asked(), 2, "되돌아오면 한 번 더 부른다");
     server.stop().await;
@@ -440,7 +456,7 @@ fn feature_names(status: &Value) -> Vec<String> {
 }
 
 #[tokio::test]
-async fn the_market_source_status_follows_the_source_key_and_the_broker_that_receives_rankings() {
+async fn the_market_source_status_follows_the_usable_key_and_the_broker_that_receives_rankings() {
     let (kiwoom, kis, peer, env) = (ScriptedTransport::new(), FakeKis::new(), KisPeer::default(), Env::new());
     let mut extra = vec![START];
     extra.extend(KIS_ENV);
@@ -456,15 +472,9 @@ async fn the_market_source_status_follows_the_source_key_and_the_broker_that_rec
     assert!(on_kiwoom["feedBroker"]["overviewFeatures"].as_array().unwrap().iter().any(|feature| feature == "streaks"), "{on_kiwoom}");
     assert!(!on_kiwoom["feedBroker"]["rankingChoices"].as_array().unwrap().is_empty(), "{on_kiwoom}");
 
-    client.designate("env-kis").await;
-    let on_kis = until_market_source(&client, "한투 공급원, 수신은 키움 그대로", |status| status["broker"] == "kis" && status["state"] == "connected").await;
-    assert_eq!(on_kis["keyId"], "env-kis", "{on_kis}");
-    assert_eq!(on_kis["feedBroker"]["broker"], "kiwoom", "연결된 키움 키가 있으면 공급원이 한투여도 수신은 키움이다: {on_kis}");
-
-    let (status, _) = client.send(reqwest::Method::POST, "/api/system/kiwoom/keys/env/disconnect", None).await;
-    assert_eq!(status, 200);
-    let kis_only = until_market_source(&client, "키움을 끊으면 수신은 한투", |status| status["feedBroker"]["broker"] == "kis").await;
-    assert_eq!(kis_only["broker"], "kis", "{kis_only}");
+    client.choose_source("env-kis").await;
+    let kis_only = until_market_source(&client, "한투 공급원, 수신도 한투", |status| status["broker"] == "kis" && status["state"] == "connected" && status["feedBroker"]["broker"] == "kis").await;
+    assert_eq!(kis_only["keyId"], "env-kis", "{kis_only}");
     let kis_kinds: Vec<&str> = kis_only["feedBroker"]["rankingKinds"].as_array().unwrap().iter().map(|kind| kind.as_str().unwrap()).collect();
     assert!(!kis_kinds.contains(&"foreignStreak") && !kis_kinds.contains(&"program"), "한투에 없는 순위는 기능 집합에 없다: {kis_kinds:?}");
     assert!(!kis_only["feedBroker"]["overviewFeatures"].as_array().unwrap().iter().any(|feature| feature == "streaks"), "{kis_only}");
@@ -525,7 +535,7 @@ async fn the_socket_sends_the_market_source_on_connect_and_again_only_when_it_ch
     assert_eq!(first["status"]["broker"], "kiwoom", "{first}");
     assert_eq!(first["status"]["feedBroker"]["broker"], "kiwoom", "{first}");
 
-    client.designate("env-kis").await;
+    client.choose_source("env-kis").await;
     let mut previous = first["status"].clone();
     let switched = loop {
         let next = next_of_type(&mut ws, "market_source").await["status"].clone();
@@ -537,18 +547,17 @@ async fn the_socket_sends_the_market_source_on_connect_and_again_only_when_it_ch
     };
     assert_eq!(switched["keyId"], "env-kis", "{switched}");
 
-    let (status, _) = client.send(reqwest::Method::POST, "/api/system/kiwoom/keys/env/disconnect", None).await;
-    assert_eq!(status, 200);
+    client.choose_source("env").await;
     let mut previous = switched;
-    let lost_kiwoom = loop {
+    let back = loop {
         let next = next_of_type(&mut ws, "market_source").await["status"].clone();
         assert_ne!(next, previous, "같은 값을 되풀이해 보내지 않는다");
-        if next["feedBroker"]["broker"] == "kis" {
+        if next["broker"] == "kiwoom" && next["state"] == "connected" {
             break next;
         }
         previous = next;
     };
-    assert_eq!(lost_kiwoom["broker"], "kis", "{lost_kiwoom}");
+    assert_eq!(back["keyId"], "env", "{back}");
     server.stop().await;
 }
 
@@ -567,10 +576,9 @@ async fn a_kiwoom_symbol_list_that_lands_after_the_switch_to_kis_does_not_replac
     let client = Client::of(&server).await;
     held.arrived().await;
     client.until_key_state("env-kis", "connected").await;
-    client.designate("env-kis").await;
+    client.choose_source("env-kis").await;
     until("한투 마스터 목록", || async { symbol_found(&client, "247540").await.then_some(()) }).await;
     held.release();
-    client.until_key_state("env", "connected").await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(symbol_found(&client, "247540").await, "한투 목록이 그대로다");
     assert!(!symbol_found(&client, "094800").await, "늦게 온 키움 종목 목록이 디렉터리를 덮지 않는다");
@@ -588,11 +596,11 @@ async fn a_symbol_list_that_arrives_after_switching_away_and_back_is_requested_a
     let client = Client::of(&server).await;
     held.arrived().await;
     client.until_key_state("env-kis", "connected").await;
-    client.designate("env-kis").await;
+    client.choose_source("env-kis").await;
     until("한투 마스터 목록", || async { symbol_found(&client, "247540").await.then_some(()) }).await;
     let switching_back = tokio::spawn({
         let client = Client { base: client.base.clone(), http: reqwest::Client::new() };
-        async move { client.designate("env").await }
+        async move { client.choose_source("env").await }
     });
     until("키움 공급원으로 되돌리는 전환이 한투 구독을 내림", || async { peer.registered().is_empty().then_some(()) }).await;
     tokio::time::sleep(Duration::from_millis(100)).await;
@@ -636,12 +644,12 @@ async fn a_market_key_chosen_among_environment_keys_alone_survives_a_restart() {
     let server = env.spawn(&kiwoom, &kis, &peer, &extra);
     let client = Client::of(&server).await;
     client.until_key_state("env-kis", "connected").await;
-    client.designate("env-kis").await;
+    client.choose_source("env-kis").await;
     server.stop().await;
     let server = env.spawn(&kiwoom, &FakeKis::new(), &peer, &extra);
     let client = Client::of(&server).await;
     assert_eq!(client.key("env-kis").await["market"], true, "고른 시세 공급원이 다시 켠 뒤에도 남는다");
-    client.designate("env").await;
+    client.choose_source("env").await;
     server.stop().await;
     let server = env.spawn(&kiwoom, &FakeKis::new(), &peer, &extra);
     let client = Client::of(&server).await;
@@ -683,7 +691,7 @@ async fn flow_points(client: &Client) -> Value {
 }
 
 async fn switched_to_kis(client: &Client) {
-    client.designate("env-kis").await;
+    client.choose_source("env-kis").await;
     until_market_source(client, "한투 공급원으로 바뀜", |status| status["broker"] == "kis").await;
 }
 

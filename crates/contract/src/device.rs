@@ -1,4 +1,6 @@
+#[cfg(feature = "sign")]
 use ring::digest::{SHA256, digest};
+#[cfg(feature = "sign")]
 use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -19,12 +21,14 @@ impl DevicePublicKey {
         (point[0] == 0x04).then_some(DevicePublicKey(point))
     }
 
+    #[cfg(feature = "sign")]
     pub fn fingerprint(&self) -> DeviceKeyFingerprint {
         let mut out = [0u8; 32];
         out.copy_from_slice(digest(&SHA256, &self.0).as_ref());
         DeviceKeyFingerprint(out)
     }
 
+    #[cfg(feature = "sign")]
     pub fn verify(&self, message: &[u8], signature: &DeviceSignature) -> bool {
         UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &self.0).verify(message, &signature.0).is_ok()
     }
@@ -73,6 +77,7 @@ impl DeviceKeyBinding {
         format!("tikk-device-key-v1\n{}\n{signed_at_ms}", public_key.to_base64url())
     }
 
+    #[cfg(feature = "sign")]
     pub fn verified_key(&self) -> Option<DevicePublicKey> {
         let key = DevicePublicKey::parse(self.public_key.as_bytes())?;
         key.verify(DeviceKeyBinding::signing_input(&key, self.signed_at_ms).as_bytes(), &self.signature).then_some(key)
