@@ -29,8 +29,8 @@ const VARIANTS = {
 } as const;
 
 export const LOGOUT_WARNING = {
-  browser_vault: "이 기기의 로그인과 주문 연결이 끝납니다. 브라우저 금고의 키는 남습니다.",
-  keychain: "이 기기의 로그인과 주문 연결이 끝납니다. 키는 이 PC 키체인에 남습니다.",
+  browser_vault: "이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.",
+  keychain: "이 기기의 로그인이 끝납니다. 키는 이 PC 키체인에 남습니다.",
 } as const;
 
 export function moveMenuFocus(root: HTMLElement | null, key: string): boolean {
