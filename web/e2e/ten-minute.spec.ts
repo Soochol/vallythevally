@@ -148,24 +148,35 @@ test.describe("데스크톱", () => {
 test.describe("휴대폰 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("봉 주기 칩의 5분과 15분 사이에서 10분을 고르고, 다시 열어도 10분 칩이 눌려 있다", async ({ page, scenario }) => {
+  test("분봉 메뉴의 5분과 15분 사이에서 10분을 고르고, 다시 열어도 10분 칩이 눌려 있다", async ({ page, scenario }) => {
     const requested = recordBarRequests(page);
     await page.goto("/?symbol=005930");
     const chips = page.getByRole("navigation", { name: "봉 주기" });
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 일");
-    await expect(chips.getByRole("button")).toHaveText(["5분", "10분", "15분", "60분", "일", "주", "월", "분기", "연"]);
+    await expect(chips.getByRole("button")).toHaveText(["분", "일", "주", "월", "분기", "년"]);
 
-    const saved = layoutSaved(page, { venue: "combined", period: "10m" });
-    await choose(chips, "10분");
+    const minuteChip = chips.locator('[data-period-chip="minute"]');
+    await minuteChip.click();
+    await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 통합 5분");
+    await minuteChip.click();
+    const minuteMenu = page.getByRole("menu", { name: "분봉 주기", exact: true });
+    await expect(minuteMenu.getByRole("menuitemradio")).toHaveText(["1분", "3분", "5분", "10분", "15분", "30분", "60분"]);
+    await minuteMenu.getByRole("menuitemradio", { name: "10분", exact: true }).click();
     await expectTenMinuteBars(page, requested, "삼성전자 통합 10분", { symbol: "005930", venue: "combined", period: "10m" });
     await pickDesktopVenue(page, "KRX");
     await expectTenMinuteBars(page, requested, "삼성전자 KRX 10분", { symbol: "005930", venue: "krx", period: "10m" });
-    await saved;
+    await expect.poll(() =>
+      page.evaluate(() => {
+        const raw = localStorage.getItem("vally.phone.stock");
+        return raw ? (JSON.parse(raw) as { period?: string }).period : null;
+      }),
+    ).toBe("10m");
     await pollSaved(() => scenario.documents.uiState().venue).toBe("krx");
 
     await page.reload();
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 KRX 10분");
-    await expect(chips.getByRole("button", { name: "10분", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(minuteChip).toHaveText("10분");
+    await expect(minuteChip).toHaveAttribute("aria-pressed", "true");
   });
 });
 

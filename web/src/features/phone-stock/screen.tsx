@@ -1,10 +1,11 @@
 import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import type { CellStatus } from "../../chart/ChartController";
 import { useSymbolInfo } from "../../api/queries";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
-import { isIndexCode } from "../../lib/symbol";
+import { isIndexCode, isPeriod } from "../../lib/symbol";
+import { isVenue } from "../../lib/venue";
 import { useDrawingSession } from "../../stores/drawingSession";
 import { useUiStore } from "../../stores/ui";
 import { BookIcon, CollapseIcon, PenIcon } from "../icons";
@@ -69,6 +70,7 @@ export default function PhoneStockScreen({
   const cycleChartHeight = usePhoneStockStore((s) => s.cycleChartHeight);
 
   const location = useLocation();
+  const navigate = useNavigate();
   const info = useSymbolInfo(symbol).data;
   const isIndex = isIndexCode(symbol);
   const isLandscapeViewport = useMediaQuery(PHONE_LANDSCAPE_QUERY);
@@ -103,6 +105,25 @@ export default function PhoneStockScreen({
     setConsensusAxes(undefined);
     useUiStore.getState().pushRecent(symbol);
   }, [symbol, setSymbol]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const hasLegacy = params.has("symbol") || params.has("period") || params.has("venue");
+    if (!hasLegacy) return;
+    const queryPeriod = params.get("period");
+    if (queryPeriod && isPeriod(queryPeriod)) {
+      setPeriod(queryPeriod);
+    }
+    const queryVenue = params.get("venue");
+    if (params.has("symbol") && queryVenue && isVenue(queryVenue)) {
+      useUiStore.getState().setVenue(queryVenue);
+    }
+    const next = new URLSearchParams();
+    next.set("screen", "stock");
+    next.set("code", symbol);
+    if (section) next.set("section", section);
+    navigate(`/?${next.toString()}`, { replace: true });
+  }, [location.search, navigate, section, setPeriod, symbol]);
 
   const listContext = useMemo(
     () => resolveStockListContext(stockContext?.listSymbols, location.search, symbol),

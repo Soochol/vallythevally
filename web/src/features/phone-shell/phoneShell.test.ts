@@ -38,6 +38,11 @@ describe("폰 주소 파싱과 직렬화", () => {
   it("기본 경로는 홈 화면 파일이 있으면 홈, 없으면 종목 화면으로 연다", () => {
     expect(parsePhoneRoute("", { hasHomeScreen: true })).toEqual({ kind: "tab", tab: "home", section: null });
     expect(parsePhoneRoute("", { hasHomeScreen: false })).toEqual({ kind: "stock", symbol: null, section: null });
+    expect(parsePhoneRoute("?symbol=005930&period=5m", { hasHomeScreen: true })).toEqual({
+      kind: "stock",
+      symbol: "005930",
+      section: null,
+    });
   });
 
   it("콘텐츠 페이지마다 소속 탭을 반환한다", () => {

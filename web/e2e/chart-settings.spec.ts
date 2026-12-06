@@ -656,14 +656,30 @@ test("가격 패널에 겹친 거래량의 범례 줄도 범례를 끄면 숨는
   await expect(ohlc(page)).toBeVisible();
 });
 
-test("390x844에서 범례를 끄면 봉 값 줄만 남고 휴대폰 머리의 거래소는 그대로다", async ({ page, scenario }) => {
-  openWith(scenario, { indicators: [...DEFAULT_CHART_SETTINGS.indicators, PRICE_MA], compare: ["000660"] });
-  await open(page);
-  await openSettings(page, "봉 · 선");
-  await legendSwitch(page).click();
-  await pollSaved(() => saved(scenario).showLegend).toBe(false);
-  await closeSettings(page);
+test("390x844에서 범례를 끄면 봉 값 줄만 남고 휴대폰 머리의 거래소는 그대로다", async ({ page }) => {
+  await page.addInitScript(
+    (settings) => {
+      localStorage.setItem(
+        "vally.phone.stock",
+        JSON.stringify({
+          symbol: "005930",
+          period: "D",
+          lastMinute: "5m",
+          priceAlerts: [],
+          chartSettings: settings,
+        }),
+      );
+    },
+    {
+      ...DEFAULT_CHART_SETTINGS,
+      showLegend: false,
+      indicators: [...DEFAULT_CHART_SETTINGS.indicators, PRICE_MA],
+      compare: ["000660"],
+    },
+  );
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?screen=stock&code=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(ohlc(page)).toBeVisible();
   await expect(legendRows(page).maRow).toBeHidden();
   await expect(legendRows(page).compareRow).toBeHidden();

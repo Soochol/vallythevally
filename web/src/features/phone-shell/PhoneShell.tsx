@@ -214,7 +214,8 @@ export function PhoneShell({
   );
 
   const goBack = useCallback(() => {
-    if (typeof window !== "undefined" && window.history.length > 1) {
+    const historyState = typeof window !== "undefined" ? (window.history.state as { idx?: unknown } | null) : null;
+    if (typeof historyState?.idx === "number" && historyState.idx > 0) {
       navigate(-1);
       return;
     }

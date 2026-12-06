@@ -92,7 +92,10 @@ function renderNameContent(row: ScreenerRow, showNewBadge: boolean) {
 function renderPriceContent(row: ScreenerRow, asOf: ScreenerResult["asOf"]) {
   return (
     <PriceText>
-      <span className="inline-flex flex-row-reverse items-center gap-0.5">
+      <span
+        className="inline-flex flex-row-reverse items-center gap-0.5"
+        title={`최신 일봉 ${row.latestBarDate}${row.provisional ? " · 당일 요약 잠정" : ""}`}
+      >
         {formatPrice(row.close, false)}
         {row.provisional && <span aria-label="잠정" className="text-warning">*</span>}
         {row.latestBarDate !== asOf && <span role="img" aria-label={`최신 일봉 ${row.latestBarDate.slice(5)}`} className="mr-0.5 inline-flex text-text-3"><ClockIcon /></span>}
@@ -270,7 +273,6 @@ const ResultRow = memo(function ResultRow({
         data-flash={closeFlash ?? undefined}
         data-flash-turn={closeFlash !== null ? flashTurn : undefined}
         className={`${CELL_AFTER_FIRST} ${closeFlash !== null ? "scr-cell-flash" : ""}`}
-        title={`최신 일봉 ${row.latestBarDate}${row.provisional ? " · 당일 요약 잠정" : ""}`}
       >
         {renderPriceContent(row, asOf)}
       </td>
@@ -482,12 +484,28 @@ export const ResultTable = memo(function ResultTable({
   useEffect(() => {
     if (selected === prevSelectedRef.current) return;
     prevSelectedRef.current = selected;
-    if (!selected) return;
+    if (!selected || phone) return;
     const root = table.current;
     const shouldFocus = Boolean(root && document.activeElement?.closest("tbody") === root.tBodies[0]);
     if (shouldFocus) focusedCodeRef.current = selected;
     revealCode(selected, shouldFocus);
-  }, [selected, revealCode]);
+  }, [selected, revealCode, phone]);
+
+  useLayoutEffect(() => {
+    if (!phone || !selected) return;
+    const scroller = resolveScroller();
+    if (!scroller) return;
+    const row = scroller.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(selected)}"]`);
+    if (row) {
+      row.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const index = rows.findIndex((candidate) => candidate.symbol === selected);
+    if (index >= 0) {
+      scroller.scrollTop = Math.max(0, index * viewport.rowHeight - Math.floor(scroller.clientHeight / 2));
+      measureViewport();
+    }
+  }, [phone, selected, resolveScroller, rows, viewport.rowHeight, measureViewport]);
 
   useLayoutEffect(() => {
     const previous = prevRowsSnapshotRef.current;

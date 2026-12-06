@@ -7,6 +7,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { MarketSocketLike } from "../../api/socket";
 import { useFinancials } from "../../api/financials";
 import { type CellStatus, ChartController } from "../../chart/ChartController";
+import { useDrawingSurface } from "../../chart/drawings/useDrawingSurface";
 import { financialRequest } from "../../chart/indicators/shown";
 import type { ChartSettings } from "../../chart/settings";
 import { readThemeTokens } from "../../chart/theme";
@@ -188,6 +189,8 @@ export function PhoneStockChart({
       gatedSocketRef.current = null;
     };
   }, []);
+
+  useDrawingSurface(ctl, PHONE_STOCK_CELL_ID, { symbol, period });
 
   useEffect(() => {
     const section = sectionEl.current;

@@ -341,11 +341,22 @@ test("바로가기 모드의 칩은 차트 창 머리에 고정되고 캔버스�
   await expect(badge).toBeHidden();
 });
 
-test("390px 휴대폰에서 지표 넷을 띄워도 봉이 보이는 가격 패널이 범례 높이의 두 배 이상이다", async ({ page, scenario }) => {
+test("390px 휴대폰에서 지표 넷을 띄워도 봉이 보이는 가격 패널이 범례 높이의 두 배 이상이다", async ({ page }) => {
   await page.addInitScript(installChartProbe);
-  seedCharts(scenario, [chartWindow("cell-0", { indicators: movingAverages(4) })], { rows: [["cell-0"]] });
+  await page.addInitScript((indicators) => {
+    localStorage.setItem(
+      "vally.phone.stock",
+      JSON.stringify({
+        symbol: "005930",
+        period: "D",
+        lastMinute: "5m",
+        priceAlerts: [],
+        chartSettings: { v: 2, style: "candle", scale: "normal", compare: [], indicators, panels: [] },
+      }),
+    );
+  }, movingAverages(4));
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/");
+  await page.goto("/?screen=stock&code=005930");
   await ready(page);
   const measured = await stable(page);
   expect(measured.tier).toBe("minimal");

@@ -43,8 +43,13 @@ async function openSystemSettings(page: Page) {
 }
 
 async function openKiwoom(page: Page) {
-  await page.goto("/?symbol=005930");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  if ((page.viewportSize()?.width ?? 1440) < 768) {
+    await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  } else {
+    await page.goto("/?symbol=005930");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  }
   await openSystemSettings(page);
   await expect(dialog(page)).toBeVisible();
   if (await panel(page).count() === 0) await dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
@@ -164,8 +169,8 @@ test.describe("360px 폭", () => {
   test("8050 화면과 키 폼이 가로 스크롤 없이 들어간다", async ({ page, scenario }) => {
     scenario.live.kiwoomLink = failed("authBlocked8050", serverSeconds(scenario) + 570, BLOCKED_MESSAGE, { needsAcknowledgement: true, registeredIp: { ip: "2001:db8:aaaa:bbbb:cccc:dddd:eeee:fff0", at: serverSeconds(scenario) } });
     scenario.on(route("POST", "/api/system/kiwoom/ip-check"), () => ({ body: { ip: "2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff", checkedAt: serverSeconds(scenario) } satisfies PublicIpCheck }));
-    await page.goto("/?symbol=005930");
-    await expect(cell(page)).toBeVisible();
+    await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openSystemSettings(page);
     await expect(panel(page)).toContainText(BLOCKED_MESSAGE);
     await panel(page).getByRole("button", { name: "내 공인 IP 확인" }).click();

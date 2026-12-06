@@ -178,6 +178,8 @@ for (const [sliceIndex, slice] of SLICES.entries()) {
       expect((await mirror(page)).find((d) => d.tool === target)?.handles.length).toBeGreaterThan(0);
     }).toPass();
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/?screen=stock&code=IDX:001&period=D");
+    await expect(chart).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
     await expect(page.getByRole("navigation", { name: "드로잉 도구" })).toBeHidden();
     await expect(page.getByRole("toolbar", { name: "드로잉 스타일" })).toBeHidden();
     await expect.poll(async () => (await mirror(page)).map((d) => d.tool).sort()).toEqual(toolNames(slice));

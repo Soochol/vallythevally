@@ -84,7 +84,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
         </>
       );
     }
-    if (variant === "phone" && supportsCalendar) return null;
+    if (variant === "phone") return null;
     if (!calOpen) return null;
     return (
       <>

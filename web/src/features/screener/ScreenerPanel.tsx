@@ -283,7 +283,8 @@ export function ScreenerPanel({
   const queryClient = useQueryClient();
   const unlinked = useLayoutStore((s) => id !== null && (s.layout.windows.find((w) => w.id === id)?.link ?? null) === null);
   const watched = useWatchedSymbol(id);
-  const active = unlinked ? localSelected : watched;
+  const phoneSymbol = usePhoneShellStore((s) => s.symbol);
+  const active = phone ? phoneSymbol : unlinked ? localSelected : watched;
   const [keyboardFocus, setKeyboardFocus] = useState<KeyboardFocusRequest | null>(null);
   const minuteSyncFor = useCallback((code: SymbolCode): MinuteOpenSync | undefined => {
     const period = screen ? firstMinutePeriod(screen) : null;
@@ -309,10 +310,17 @@ export function ScreenerPanel({
     void openResult(queryClient, code, id, minuteSyncFor(code));
   }, [onOpenStock, filteredRows, queryClient, id, unlinked, minuteSyncFor]);
   const selectByKey = useCallback((code: SymbolCode) => {
+    if (onOpenStock) {
+      const target = filteredRows.find((row) => row.symbol === code);
+      if (target) {
+        onOpenStock(target, filteredRows.map((row) => row.symbol));
+        return;
+      }
+    }
     if (unlinked) setLocalSelected(code);
     setKeyboardFocus((previous) => ({ code, seq: (previous?.seq ?? 0) + 1 }));
     void openResult(queryClient, code, id, minuteSyncFor(code));
-  }, [queryClient, id, unlinked, minuteSyncFor]);
+  }, [onOpenStock, filteredRows, queryClient, id, unlinked, minuteSyncFor]);
   const openInCell = useCallback((code: SymbolCode) => {
     if (unlinked) setLocalSelected(code);
     void openResultInCell(queryClient, code, id, minuteSyncFor(code));

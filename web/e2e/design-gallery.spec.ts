@@ -109,11 +109,11 @@ test.describe("휴대폰", () => {
       test(`촬영: ${look} 휴대폰 차트와 관심종목`, async ({ page, scenario }) => {
         await useLook(page, themeKey, density);
         seedWatchlist(scenario);
-        await page.goto("/?symbol=005930");
+        await page.goto("/?screen=stock&code=005930");
         await expect(cell(page)).toHaveAttribute("aria-busy", "false");
         await shot(page, `${look}-phone-chart`);
-        await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
-        await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
+        await page.goto("/?tab=watch");
+        await expect(page.locator("[data-phone-pane='watch']")).toContainText("삼성전자");
         await shot(page, `${look}-phone-watchlist`);
       });
     }

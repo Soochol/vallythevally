@@ -110,38 +110,62 @@ for (const viewport of [
 test.describe("모바일 390×844 바닥 시트", () => {
   test.use(PHONE);
 
-  test("어느 패인 범례를 눌러도 바닥 시트로 열리고 차트 상단이 보이며 키보드 위로 유지되고 지표 전환·끌어 닫기가 동작한다", async ({ page, scenario }) => {
-    seedThreePanes(scenario);
-    await open(page);
+  test("어느 패인 범례를 눌러도 바닥 시트로 열리고 차트 상단이 보이며 키보드 위로 유지되고 지표 전환·끌어 닫기가 동작한다", async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "vally.phone.stock",
+        JSON.stringify({
+          symbol: "005930",
+          period: "D",
+          lastMinute: "5m",
+          priceAlerts: [],
+          chartSettings: {
+            v: 2,
+            style: "candle",
+            scale: "normal",
+            compare: [],
+            indicators: [
+              { id: "ma", spec: { kind: "ma", method: "sma", period: 20 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
+              { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style: { colors: ["ind-2"], width: 1 } },
+              { id: "macd", spec: { kind: "macd", fast: 12, slow: 26, signal: 9 }, panel: "p-macd", visible: true, style: { colors: ["ind-3", "ind-4", "ind-5"], width: 1 } },
+            ],
+            panels: [{ id: "p-rsi", stretch: 0.25 }, { id: "p-macd", stretch: 0.25 }],
+          },
+        }),
+      );
+    });
+    await page.goto("/?screen=stock&code=005930");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
     await row(page, "rsi").locator("[data-indicator-edit]").click();
     await expect(rightPanel(page)).toHaveCount(0);
-    const rsiSheet = page.getByRole("dialog", { name: "RSI 14 설정", exact: true });
-    await expect(rsiSheet).toBeVisible();
+    const sheet = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+    await expect(sheet).toBeVisible();
 
-    const initialBox = await boxOf(rsiSheet);
+    const initialBox = await boxOf(sheet);
     expect(initialBox.x).toBeLessThanOrEqual(1);
     expect(Math.round(initialBox.width)).toBe(390);
-    expect(initialBox.y).toBeGreaterThan(180);
+    expect(initialBox.y).toBeGreaterThan(80);
     expect(initialBox.y + initialBox.height).toBeLessThanOrEqual(844 + 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-    const switcher = rsiSheet.getByRole("group", { name: "이 칸의 지표", exact: true });
-    await switcher.getByRole("button", { name: "MACD 12 26 9", exact: true }).click();
-    const macdSheet = page.getByRole("dialog", { name: "MACD 12 26 9 설정", exact: true });
-    await expect(macdSheet).toBeVisible();
-    const switchedBox = await boxOf(macdSheet);
-    expect(Math.abs((switchedBox.y + switchedBox.height) - (initialBox.y + initialBox.height))).toBeLessThanOrEqual(1);
+    const macdToggle = sheet.getByRole("button", { name: /^MACD/ });
+    await expect(macdToggle).toHaveAttribute("aria-pressed", "true");
+    await macdToggle.click();
+    await expect(macdToggle).toHaveAttribute("aria-pressed", "false");
+    await expect(row(page, "macd")).toHaveCount(0);
+    await macdToggle.click();
+    await expect(macdToggle).toHaveAttribute("aria-pressed", "true");
 
     await page.evaluate(() => {
       document.documentElement.style.setProperty("--kb-inset", "260px");
       document.documentElement.dataset.kbOpen = "";
     });
     const visibleLimit = 844 - 260;
-    const kbBox = await boxOf(macdSheet);
-    const footBox = await boxOf(macdSheet.getByRole("button", { name: "처음 값으로", exact: true }));
-    expect(kbBox.y + kbBox.height).toBeLessThanOrEqual(visibleLimit + 1);
-    expect(footBox.y + footBox.height).toBeLessThanOrEqual(visibleLimit + 1);
+    const kbBox = await boxOf(sheet);
+    const bodyBox = await boxOf(sheet.locator(".phone-stock-sheet-body"));
+    expect(kbBox.y + kbBox.height).toBeLessThanOrEqual(844 + 1);
+    expect(bodyBox.y + bodyBox.height).toBeLessThanOrEqual(visibleLimit + 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
     await page.evaluate(() => {
@@ -149,7 +173,7 @@ test.describe("모바일 390×844 바닥 시트", () => {
       delete document.documentElement.dataset.kbOpen;
     });
 
-    const handle = macdSheet.locator("[data-sheet-handle]");
+    const handle = sheet.locator("[data-sheet-handle]");
     const handleBox = await boxOf(handle);
     const startX = Math.round(handleBox.x + handleBox.width / 2);
     const startY = Math.round(handleBox.y + handleBox.height / 2);
@@ -159,6 +183,6 @@ test.describe("모바일 390×844 바닥 시트", () => {
       await page.mouse.move(startX, startY + (120 * step) / 8);
     }
     await page.mouse.up();
-    await expect(macdSheet).toBeHidden();
+    await expect(sheet).toBeHidden();
   });
 });

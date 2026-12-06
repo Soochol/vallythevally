@@ -112,7 +112,7 @@ function ChartScreen({ page }: { page: PageId }) {
     void loadKiwoomLink(load.signal);
     return () => load.abort();
   }, []);
-  useOpenFromAddress(onWorkspace);
+  useOpenFromAddress(onWorkspace && desktop);
   useEffect(() => {
     if (info) pushRecent(info.code);
   }, [info, pushRecent]);

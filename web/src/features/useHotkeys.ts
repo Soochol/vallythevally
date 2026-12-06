@@ -4,7 +4,9 @@ import { matchHotkey } from "../lib/hotkeys";
 import { isTypingTarget } from "../lib/typingTarget";
 import { DESKTOP_QUERY } from "../lib/media";
 import { openIndicatorAdd } from "./indicator-command/open";
+import { windowId } from "../layout/kinds";
 import { PERIODS } from "../lib/symbol";
+import { controllerFor } from "./grid/controllers";
 import { chartWindows, useLayoutStore } from "../stores/layout";
 import { useJumpBadgeStore } from "../stores/jumpBadge";
 import { periodTargetCellId, periodTargetChart, useSelectionStore } from "../stores/selection";
@@ -46,8 +48,10 @@ export function useHotkeys(enabled: boolean) {
       if (action.kind === "systemSettings") return openSystemSettings();
       if (action.kind === "search") return sel.openSearch();
       const layout = useLayoutStore.getState();
-      const cellId = sel.activeCell;
-      const cell = chartWindows(layout.layout).find((c) => c.id === cellId);
+      const desktop = matchMedia(DESKTOP_QUERY).matches;
+      const phoneCellId = windowId("phone-stock-chart");
+      const cellId = !desktop && controllerFor(phoneCellId) ? phoneCellId : sel.activeCell;
+      const cell = chartWindows(layout.layout).find((c) => c.id === sel.activeCell);
       if (!cell) return;
       switch (action.kind) {
         case "indicators":

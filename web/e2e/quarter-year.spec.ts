@@ -68,8 +68,9 @@ for (const phone of [false, true]) {
         await ready(page, `${name} 일`);
         const group = phone ? page.getByRole("navigation", { name: "봉 주기" }) : page.getByRole("toolbar").getByRole("group", { name: "봉 주기" });
         for (const { period, label } of PERIODS) {
+          const buttonLabel = phone && label === "연" ? "년" : label;
           const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === "/api/bars" && new URL(r.url()).searchParams.get("period") === period && r.ok());
-          await choose(group, label);
+          await choose(group, buttonLabel);
           const data: BarsPage = await (await loaded).json();
           expect(data.symbol).toBe(symbol);
           expect(data.venue).toBe(index ? null : "combined");
@@ -87,14 +88,24 @@ for (const phone of [false, true]) {
           await expect(chart).toHaveAttribute("data-last-bar-t", String(data.current!.t));
         }
         expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
-        await pollSaved(async () => {
-          const stored: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-          return firstChart(stored).period;
-        }).toBe("Y");
+        if (phone) {
+          await expect.poll(() =>
+            page.evaluate(() => {
+              const raw = localStorage.getItem("vally.phone.stock");
+              return raw ? (JSON.parse(raw) as { period?: string }).period : null;
+            }),
+          ).toBe("Y");
+        } else {
+          await pollSaved(async () => {
+            const stored: Layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+            return firstChart(stored).period;
+          }).toBe("Y");
+        }
         await page.reload();
         await ready(page, `${name} 연`);
-        await expect(group.getByRole("button", { name: "연", exact: true })).toHaveAttribute("aria-pressed", "true");
-        await expect(group.getByRole("button", { name: "연", exact: true })).toBeInViewport();
+        const yearLabel = phone ? "년" : "연";
+        await expect(group.getByRole("button", { name: yearLabel, exact: true })).toHaveAttribute("aria-pressed", "true");
+        await expect(group.getByRole("button", { name: yearLabel, exact: true })).toBeInViewport();
       });
     }
   });

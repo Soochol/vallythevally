@@ -60,6 +60,8 @@ function parseChartSettings(raw: unknown): ChartSettings {
   const visibleBars = typeof raw.visibleBars === "number" && Number.isFinite(raw.visibleBars) && raw.visibleBars > 0
     ? raw.visibleBars
     : DEFAULT_CHART_SETTINGS.visibleBars;
+  const showLegend = typeof raw.showLegend === "boolean" ? raw.showLegend : DEFAULT_CHART_SETTINGS.showLegend;
+  const showOhlcChange = typeof raw.showOhlcChange === "boolean" ? raw.showOhlcChange : DEFAULT_CHART_SETTINGS.showOhlcChange;
   return {
     ...DEFAULT_CHART_SETTINGS,
     style,
@@ -68,6 +70,8 @@ function parseChartSettings(raw: unknown): ChartSettings {
     panels,
     compare,
     visibleBars,
+    showLegend,
+    showOhlcChange,
   };
 }
 

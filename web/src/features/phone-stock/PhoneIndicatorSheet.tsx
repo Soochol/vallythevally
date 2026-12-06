@@ -16,6 +16,15 @@ const PHONE_INDICATOR_KINDS: readonly IndicatorKind[] = [
   "volumeProfile",
 ];
 
+const PHONE_FINANCIAL_KINDS: readonly IndicatorKind[] = [
+  "revenue",
+  "operating_income",
+  "owner_roe",
+  "investing_cash_flow",
+  "dps",
+  "debt_ratio",
+];
+
 export interface PhoneIndicatorSheetProps {
   readonly open: boolean;
   readonly onClose: () => void;
@@ -23,11 +32,14 @@ export interface PhoneIndicatorSheetProps {
 
 export function PhoneIndicatorSheet({ open, onClose }: PhoneIndicatorSheetProps) {
   const titleId = useId();
+  const period = usePhoneStockStore((s) => s.period);
   const chartSettings = usePhoneStockStore((s) => s.chartSettings);
   const toggleMaPeriod = usePhoneStockStore((s) => s.toggleMaPeriod);
   const toggleIndicatorKind = usePhoneStockStore((s) => s.toggleIndicatorKind);
 
   if (!open) return null;
+
+  const showFinancials = period === "Q" || period === "Y";
 
   const activeMaPeriods = new Set(
     chartSettings.indicators
@@ -98,6 +110,29 @@ export function PhoneIndicatorSheet({ open, onClose }: PhoneIndicatorSheetProps)
             })}
           </div>
         </section>
+
+        {showFinancials && (
+          <section className="phone-stock-sheet-group">
+            <h3 className="phone-stock-sheet-label">재무 지표</h3>
+            <div className="phone-stock-ind-list">
+              {PHONE_FINANCIAL_KINDS.map((kind) => {
+                const active = chartSettings.indicators.some((item) => item.spec.kind === kind);
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    aria-pressed={active}
+                    className="phone-stock-ind-row"
+                    onClick={() => toggleIndicatorKind(kind)}
+                  >
+                    <span>{KINDS[kind].label}</span>
+                    <span className="phone-stock-ind-state">{active ? "켜짐" : "꺼짐"}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
         <p className="phone-stock-sheet-note">
           이 기기의 폰 차트에만 적용되며 PC 작업 영역은 바뀌지 않습니다.

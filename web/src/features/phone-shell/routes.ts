@@ -54,6 +54,11 @@ export function parsePhoneRoute(
     return { kind: "tab", tab, section };
   }
 
+  const legacySymbol = params.get("symbol");
+  if (legacySymbol) {
+    return { kind: "stock", symbol: legacySymbol, section };
+  }
+
   return options.hasHomeScreen
     ? { kind: "tab", tab: "home", section: null }
     : { kind: "stock", symbol: null, section: null };

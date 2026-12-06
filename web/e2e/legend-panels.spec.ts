@@ -162,16 +162,50 @@ test("손잡이 화살표는 고른 드로잉을 움직이지 않고 범례에�
   await expect(page.getByRole("dialog", { name: "종목 검색", exact: true })).toBeVisible();
 });
 
+async function openPhone(page: Page, scenario: Scenario) {
+  await seed(scenario);
+  await page.addInitScript(installChartProbe);
+  await page.addInitScript(installFrameProbe);
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "vally.phone.stock",
+      JSON.stringify({
+        symbol: "005930",
+        period: "D",
+        lastMinute: "5m",
+        priceAlerts: [],
+        chartSettings: {
+          v: 2,
+          style: "candle",
+          scale: "normal",
+          compare: [],
+          indicators: [
+            { id: "ma", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["#C7F36B"], width: 1 } },
+            { id: "volume", spec: { kind: "volume", maPeriod: null }, panel: "p-volume", visible: true, style: { colors: ["ind-1"], width: 1 } },
+            { id: "rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style: { colors: ["ind-2"], width: 1 } },
+          ],
+          panels: [{ id: "p-volume", stretch: 0.25 }, { id: "p-rsi", stretch: 0.25 }],
+        },
+      }),
+    );
+  });
+  await page.goto("/?screen=stock&code=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(row(page, "ma")).toContainText("이동평균");
+  await expect.poll(() => maLine(page).then((line) => line?.data.length ?? 0)).toBeGreaterThan(0);
+}
+
 for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }]) {
   test(`범례 설정 화면 ${size.width}×${size.height}`, async ({ page, scenario }) => {
     await page.setViewportSize(size);
-    await open(page, scenario);
+    if (size.width < 768) await openPhone(page, scenario);
+    else await open(page, scenario);
     const fold = cell(page).locator('[data-indicator-fold][aria-expanded="false"]:visible');
     if (await fold.count()) await fold.first().click();
     await row(page, "ma").hover();
     await row(page, "ma").getByRole("button", { name: /설정 열기/ }).click();
     if (size.width < 768) {
-      await expect(page.getByRole("dialog", { name: /이동평균.*설정/ })).toBeVisible();
+      await expect(page.getByRole("dialog", { name: "지표 더하기", exact: true })).toBeVisible();
     } else {
       await expect(detailRegion(page, "이동평균 설정")).toBeVisible();
     }
@@ -201,15 +235,21 @@ for (const [id, label, period] of [["rsi", "아래 패널 지표", "9"], ["ma", 
 
 test("모바일 바닥 시트를 연 채 차트의 빈 곳을 누르면 시트가 닫힌다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await open(page, scenario);
+  await openPhone(page, scenario);
   await row(page, "rsi").getByRole("button", { name: /설정 열기/ }).click();
-  const sheet = page.getByRole("dialog", { name: /RSI.*설정/ });
+  const sheet = page.getByRole("dialog", { name: "지표 더하기", exact: true });
   await expect(sheet).toBeVisible();
-  const box = await cell(page).boundingBox();
-  if (!box) throw new Error("차트가 없습니다");
-  await page.mouse.click(box.x + box.width * 0.5, box.y + 80);
+  const sheetBox = await sheet.boundingBox();
+  if (!sheetBox) throw new Error("바닥 시트가 없습니다");
+  await page.mouse.click(195, Math.max(20, Math.floor(sheetBox.y / 2)));
   await expect(sheet).toHaveCount(0);
-  expect((await settings(scenario)).indicators.map((i) => [i.id, i.visible])).toEqual([["ma", true], ["volume", true], ["rsi", true]]);
+  const storedIndicators = await page.evaluate(() => {
+    const raw = localStorage.getItem("vally.phone.stock");
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { chartSettings: { indicators: { id: string; visible: boolean }[] } };
+    return parsed.chartSettings.indicators.map((i) => [i.id, i.visible]);
+  });
+  expect(storedIndicators).toEqual([["ma", true], ["volume", true], ["rsi", true]]);
 });
 
 test("키보드 Enter로 숨기기는 패널과 상관없이 바로 숨긴다", async ({ page, scenario }) => {

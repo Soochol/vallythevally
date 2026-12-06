@@ -164,6 +164,7 @@ export function PhoneTable<T, K extends string = string>({
                     <button
                       type="button"
                       className="phone-table-row-btn"
+                      aria-current={active ? "true" : undefined}
                       onClick={() => onRowClick(row)}
                     >
                       {firstColumn.render(row, rowIndex)}
