@@ -81,6 +81,10 @@ impl LinkSlot {
         }
     }
 
+    fn current(&self) -> u64 {
+        self.seq.load(Ordering::Relaxed)
+    }
+
     fn load_if_newer(&self, sent_generation: u64) -> Option<LinkState> {
         let mut before = self.seq.load(Ordering::Acquire);
         loop {
@@ -107,6 +111,7 @@ impl LinkSlot {
 struct FrameInput {
     recv_ms: i64,
     text: Utf8Bytes,
+    link_generation: u64,
 }
 
 #[derive(Clone)]
@@ -119,7 +124,7 @@ pub struct HubFeed {
 impl HubFeed {
     pub fn offer(&self, recv_ms: i64, text: &Utf8Bytes) {
         if self.admit() {
-            self.enqueue(FrameInput { recv_ms, text: text.clone() });
+            self.enqueue(FrameInput { recv_ms, text: text.clone(), link_generation: self.link.current() });
         }
     }
 
@@ -195,10 +200,14 @@ fn bind(path: &Path) -> io::Result<UnixListener> {
 struct Batch {
     bytes: Vec<u8>,
     records: u64,
+    generation_starts: Vec<(u64, usize)>,
 }
 
 impl Batch {
     fn add(&mut self, input: &FrameInput) {
+        if self.generation_starts.last().is_none_or(|(generation, _)| *generation != input.link_generation) {
+            self.generation_starts.push((input.link_generation, self.bytes.len()));
+        }
         encode_record(&mut self.bytes, input.recv_ms, RecordKind::Frame, input.text.as_str().as_bytes());
         self.records += 1;
     }
@@ -210,6 +219,11 @@ impl Batch {
     fn clear(&mut self) {
         self.bytes.clear();
         self.records = 0;
+        self.generation_starts.clear();
+    }
+
+    fn offset_of_first_frame_after(&self, link_generation: u64) -> usize {
+        self.generation_starts.iter().find(|(generation, _)| *generation >= link_generation).map_or(self.bytes.len(), |(_, offset)| *offset)
     }
 }
 
@@ -387,8 +401,10 @@ impl Lane {
             None => link.write_batch(&self.batch.bytes),
             Some(state) => {
                 let mut wire = Vec::with_capacity(LENGTH_PREFIX_BYTES + FIXED_BODY_BYTES + self.batch.bytes.len());
+                let link_at = self.batch.offset_of_first_frame_after(state.generation);
+                wire.extend_from_slice(&self.batch.bytes[..link_at]);
                 encode_link(&mut wire, state);
-                wire.extend_from_slice(&self.batch.bytes);
+                wire.extend_from_slice(&self.batch.bytes[link_at..]);
                 link.write_batch(&wire)
             }
         };

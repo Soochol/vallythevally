@@ -225,6 +225,19 @@ async fn a_missing_socket_means_interrupted_and_the_collector_coming_up_restores
 }
 
 #[tokio::test]
+async fn a_frame_older_than_the_link_down_never_restores_the_stream() {
+    let mut tap = start("stale", plan(&[("live-1", &["005930"])]));
+    let (_listener, mut stream) = tap.up("live-1").await;
+    tap.demand(&[trades("005930")]).await;
+    send(&mut stream, recv_ms(5), 2, "").await;
+    assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Interrupted));
+    send(&mut stream, recv_ms(4), 0, &trade_frame("005930", "093004", 71_300, "KRX")).await;
+    tap.quiet().await;
+    send(&mut stream, recv_ms(6), 1, "").await;
+    assert_eq!(tap.next_source().await, (trades("005930"), SourceState::Restored));
+}
+
+#[tokio::test]
 async fn a_dropped_connection_interrupts_and_a_reconnect_restores() {
     let mut tap = start("drop", plan(&[("live-1", &["005930"])]));
     let (listener, stream) = tap.up("live-1").await;

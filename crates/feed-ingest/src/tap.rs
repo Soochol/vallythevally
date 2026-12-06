@@ -313,6 +313,7 @@ impl KeyTask {
         interpreter.bars.replace(&seen.desired);
         let mut next_tick = self.clock.now().plus_secs(VI_SETTLE_TICK_SECS);
         let mut phase = LinkPhase::WaitingLink;
+        let mut down_at_ms = i64::MIN;
         loop {
             tokio::select! {
                 changed = self.shared.changed() => {
@@ -341,6 +342,9 @@ impl KeyTask {
                     for record in records {
                         match record.kind {
                             TapKind::Frame => {
+                                if phase == LinkPhase::Down && record.recv_ms <= down_at_ms {
+                                    continue;
+                                }
                                 if phase != LinkPhase::Live {
                                     phase = LinkPhase::Live;
                                     if !self.send(KeyMsg::Link(true)).await {
@@ -371,6 +375,7 @@ impl KeyTask {
                             }
                             TapKind::LinkDown => {
                                 phase = LinkPhase::Down;
+                                down_at_ms = record.recv_ms;
                                 if !self.send(KeyMsg::Link(false)).await {
                                     return false;
                                 }
