@@ -21,38 +21,46 @@ pub const REPLACED_SUFFIX: &str = ".old-";
 const DATE_FOLDER_LEN: usize = 8;
 
 #[derive(Deserialize)]
-pub(super) struct VerifiedComplete {
+pub(super) struct CompleteRecord {
     pub format_version: u32,
-    pub verify: VerifiedVerify,
-    pub stocks: Vec<VerifiedStock>,
+    pub verify: CompleteVerify,
+    #[serde(default)]
+    pub raw_files: Option<RawFiles>,
+    pub stocks: Vec<CompleteStock>,
 }
 
 #[derive(Deserialize)]
-pub(super) struct VerifiedVerify {
+pub(super) struct CompleteVerify {
     pub passed: bool,
+    #[serde(default)]
+    pub buckets: Option<usize>,
 }
 
 #[derive(Deserialize)]
-pub(super) struct VerifiedStock {
+pub(super) struct CompleteStock {
     pub code: String,
     #[serde(default)]
     pub registered: bool,
     #[serde(default)]
     pub received: bool,
     #[serde(default)]
-    pub gaps: Vec<VerifiedGap>,
+    pub gaps: Vec<CompleteGap>,
 }
 
 #[derive(Deserialize)]
-pub(super) struct VerifiedGap {
+pub(super) struct CompleteGap {
     pub from_ms: i64,
     pub to_ms: i64,
 }
 
-pub(super) fn read_verified_complete(data_dir: &Path, date: u32) -> io::Result<VerifiedComplete> {
-    let path = store_dir(data_dir, date).join(COMPLETE_FILE_NAME);
+pub(super) fn read_complete_record(day_store: &Path) -> io::Result<CompleteRecord> {
+    let path = day_store.join(COMPLETE_FILE_NAME);
     let bytes = fs::read(&path)?;
-    let complete: VerifiedComplete = serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+pub(super) fn read_verified_complete(data_dir: &Path, date: u32) -> io::Result<CompleteRecord> {
+    let complete = read_complete_record(&store_dir(data_dir, date))?;
     if complete.format_version != COMPLETE_FORMAT_VERSION {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -75,7 +83,7 @@ pub(super) fn list_complete_days(data_dir: &Path) -> io::Result<Vec<u32>> {
     for entry in entries {
         let entry = entry?;
         let name = entry.file_name();
-        let Some(name) = name.to_str().filter(|text| text.len() == DATE_FOLDER_LEN && KstDate::parse_yyyymmdd(text).is_some()) else {
+        let Some(name) = name.to_str().filter(|text| text.len() == DATE_FOLDER_LEN && !text.starts_with('0') && KstDate::parse_yyyymmdd(text).is_some()) else {
             continue;
         };
         if entry.file_type()?.is_dir()

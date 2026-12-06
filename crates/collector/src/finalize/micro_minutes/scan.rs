@@ -26,7 +26,13 @@ const BUY_NAME_COLS: [&str; BROKER_RANKS] = ["f151", "f152", "f153", "f154", "f1
 const BUY_CODE_COLS: [&str; BROKER_RANKS] = ["f156", "f157", "f158", "f159", "f160"];
 const BUY_QTY_COLS: [&str; BROKER_RANKS] = ["f171", "f172", "f173", "f174", "f175"];
 
-pub(super) fn collect_raw_bucket_names(day_store: &Path) -> io::Result<Vec<String>> {
+struct BrokerMinuteLatest {
+    top5_recv_ms: i64,
+    top5_foreign_net_qty: i64,
+    foreign_est: Option<(i64, i64)>,
+}
+
+pub(super) fn collect_raw_bucket_names(day_store: &Path, raw_buckets: usize) -> io::Result<Vec<String>> {
     let mut names = BTreeSet::new();
     for type_code in [TRADE_TYPE, PROGRAM_TYPE, BROKER_TYPE] {
         let folder = day_store.join(type_code);
@@ -38,7 +44,11 @@ pub(super) fn collect_raw_bucket_names(day_store: &Path) -> io::Result<Vec<Strin
         for entry in entries {
             let entry = entry?;
             if let Some(name) = entry.file_name().to_str()
-                && name.ends_with(".parquet")
+                && let Some(stem) = name.strip_suffix(".parquet")
+                && let Ok(bucket) = stem.parse::<usize>()
+                && bucket < raw_buckets
+                && name == format!("{bucket:03}.parquet")
+                && entry.path().is_file()
             {
                 names.insert(name.to_owned());
             }
@@ -129,6 +139,7 @@ fn scan_programs_file(
     stocks: &mut BTreeMap<String, StockMinuteFolder>,
 ) -> io::Result<()> {
     let reader = projected_reader(path, &[SYMBOL_COLUMN, RECV_MS_COLUMN, "f20", "f204", "f208", "f210", "f212"])?;
+    let mut latest: BTreeMap<String, BTreeMap<usize, (i64, ProgramMinuteSummary)>> = BTreeMap::new();
     for batch in reader {
         let batch = batch.map_err(into_io)?;
         let Some(symbols) = string_col(&batch, SYMBOL_COLUMN) else { continue };
@@ -143,21 +154,36 @@ fn scan_programs_file(
             if symbols.is_null(row) || recvs.is_null(row) || times.is_null(row) {
                 continue;
             }
-            if !bounds.contains_ms(recvs.value(row)) {
+            let recv_ms = recvs.value(row);
+            if !bounds.contains_ms(recv_ms) {
                 continue;
             }
             let Some(code) = allowed_stock_code(symbols.value(row), allowed_stocks) else { continue };
             let Some(hhmmss) = parse_hhmmss(times.value(row)) else { continue };
             let minute_idx = bounds.minute_from_hhmmss(hhmmss);
-            folder_mut(stocks, code).set_program(
-                minute_idx,
-                ProgramMinuteSummary::from_raw(
-                    optional_i64(net_qty_col, row).unwrap_or(0),
-                    optional_i64(net_amt_col, row).unwrap_or(0),
-                    optional_i64(buy_col, row).map_or(0, i64::unsigned_abs),
-                    optional_i64(sell_col, row).map_or(0, i64::unsigned_abs),
-                ),
+            let summary = ProgramMinuteSummary::from_raw(
+                optional_i64(net_qty_col, row).unwrap_or(0),
+                optional_i64(net_amt_col, row).unwrap_or(0),
+                optional_i64(buy_col, row).map_or(0, i64::unsigned_abs),
+                optional_i64(sell_col, row).map_or(0, i64::unsigned_abs),
             );
+            let per_minute = latest_map_mut(&mut latest, code);
+            match per_minute.get_mut(&minute_idx) {
+                Some((last_ms, existing)) if recv_ms >= *last_ms => {
+                    *last_ms = recv_ms;
+                    *existing = summary;
+                }
+                Some(_) => {}
+                None => {
+                    per_minute.insert(minute_idx, (recv_ms, summary));
+                }
+            }
+        }
+    }
+    for (code, per_minute) in latest {
+        let folder = folder_mut(stocks, &code);
+        for (minute_idx, (_, summary)) in per_minute {
+            folder.set_program(minute_idx, summary);
         }
     }
     Ok(())
@@ -181,6 +207,7 @@ fn scan_brokers_file(
     columns.extend_from_slice(&BUY_QTY_COLS);
 
     let reader = projected_reader(path, &columns)?;
+    let mut latest: BTreeMap<String, BTreeMap<usize, BrokerMinuteLatest>> = BTreeMap::new();
     for batch in reader {
         let batch = batch.map_err(into_io)?;
         let Some(symbols) = string_col(&batch, SYMBOL_COLUMN) else { continue };
@@ -208,7 +235,36 @@ fn scan_brokers_file(
             let buy_sum = sum_foreign_broker_side(&buy_codes, &buy_names, &buy_qtys, row);
             let sell_sum = sum_foreign_broker_side(&sell_codes, &sell_names, &sell_qtys, row);
             let top5_net = (buy_sum - sell_sum).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
-            folder_mut(stocks, code).add_broker(minute_idx, foreign_est, top5_net);
+            let per_minute = latest_map_mut(&mut latest, code);
+            match per_minute.get_mut(&minute_idx) {
+                Some(existing) => {
+                    if recv_ms >= existing.top5_recv_ms {
+                        existing.top5_recv_ms = recv_ms;
+                        existing.top5_foreign_net_qty = top5_net;
+                    }
+                    if let Some(est) = foreign_est
+                        && existing.foreign_est.is_none_or(|(last_ms, _)| recv_ms >= last_ms)
+                    {
+                        existing.foreign_est = Some((recv_ms, est));
+                    }
+                }
+                None => {
+                    per_minute.insert(
+                        minute_idx,
+                        BrokerMinuteLatest {
+                            top5_recv_ms: recv_ms,
+                            top5_foreign_net_qty: top5_net,
+                            foreign_est: foreign_est.map(|est| (recv_ms, est)),
+                        },
+                    );
+                }
+            }
+        }
+    }
+    for (code, per_minute) in latest {
+        let folder = folder_mut(stocks, &code);
+        for (minute_idx, entry) in per_minute {
+            folder.add_broker(minute_idx, entry.foreign_est.map(|(_, value)| value), entry.top5_foreign_net_qty);
         }
     }
     Ok(())
@@ -246,6 +302,13 @@ fn folder_mut<'a>(stocks: &'a mut BTreeMap<String, StockMinuteFolder>, code: &st
         stocks.insert(code.to_owned(), StockMinuteFolder::new());
     }
     stocks.get_mut(code).expect("방금 넣은 종목 폴더가 있다")
+}
+
+fn latest_map_mut<'a, T>(map: &'a mut BTreeMap<String, BTreeMap<usize, T>>, code: &str) -> &'a mut BTreeMap<usize, T> {
+    if !map.contains_key(code) {
+        map.insert(code.to_owned(), BTreeMap::new());
+    }
+    map.get_mut(code).expect("방금 넣은 종목 맵이 있다")
 }
 
 fn optional_i64(array: Option<&Int64Array>, row: usize) -> Option<i64> {

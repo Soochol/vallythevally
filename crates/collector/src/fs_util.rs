@@ -1,10 +1,26 @@
 use std::collections::BTreeMap;
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tempfile::NamedTempFile;
+
+const LOCK_FILE: &str = ".lock";
+
+pub struct ArchiveLock {
+    _file: File,
+}
+
+impl ArchiveLock {
+    pub fn acquire(root: &Path) -> io::Result<Self> {
+        fs::create_dir_all(root)?;
+        let file = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join(LOCK_FILE))?;
+        #[cfg(unix)]
+        rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive).map_err(io::Error::from)?;
+        Ok(Self { _file: file })
+    }
+}
 
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
     File::open(dir)?.sync_all()
@@ -96,28 +112,56 @@ pub fn recover_interrupted_dir_swaps(parent: &Path, replaced_suffix: &str, ready
     if grouped.is_empty() {
         return Ok(());
     }
+    let mut recovered_any = false;
     for (base_name, mut replaced) in grouped {
         replaced.sort();
         let published = parent.join(&base_name);
         let temporary = parent.join(format!("{base_name}.tmp"));
-        if published.is_dir() {
-            for path in &replaced {
-                remove_path_if_exists(path)?;
+        match fs::symlink_metadata(&published) {
+            Ok(metadata) if metadata.file_type().is_dir() => {
+                for path in &replaced {
+                    remove_path_if_exists(path)?;
+                }
+                recovered_any = true;
             }
-        } else if ready_marker.is_some_and(|marker| temporary.join(marker).is_file()) {
-            fs::rename(&temporary, &published)?;
-            for path in &replaced {
-                remove_path_if_exists(path)?;
+            Ok(_) => {
+                tracing::warn!(
+                    path = %published.display(),
+                    base_name,
+                    "게시 경로가 폴더가 아니어서 중단된 폴더 교체 복구를 건너뜁니다"
+                );
             }
-        } else {
-            let (newest, older) = replaced.split_last().expect("교체 후보가 비어 있지 않다");
-            fs::rename(newest, &published)?;
-            for path in older {
-                remove_path_if_exists(path)?;
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if ready_marker.is_some_and(|marker| temporary.join(marker).is_file()) {
+                    fs::rename(&temporary, &published)?;
+                    for path in &replaced {
+                        remove_path_if_exists(path)?;
+                    }
+                } else {
+                    let (newest, older) = replaced.split_last().expect("교체 후보가 비어 있지 않다");
+                    fs::rename(newest, &published)?;
+                    for path in older {
+                        remove_path_if_exists(path)?;
+                    }
+                }
+                recovered_any = true;
             }
+            Err(error) => return Err(error),
         }
     }
-    sync_dir(parent)
+    if recovered_any {
+        sync_dir(parent)?;
+    }
+    Ok(())
+}
+
+pub fn remove_entries_with_prefix(parent: &Path, prefix: &str) {
+    let Ok(entries) = fs::read_dir(parent) else { return };
+    for entry in entries.flatten() {
+        if entry.file_name().to_str().is_some_and(|name| name.starts_with(prefix)) {
+            let _ = remove_path_if_exists(&entry.path());
+        }
+    }
 }
 
 pub fn remove_path_if_exists(path: &Path) -> io::Result<()> {

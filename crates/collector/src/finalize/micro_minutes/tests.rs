@@ -2,12 +2,15 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
 use std::path::Path;
+use std::process::ExitCode;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use arrow_array::{Array, Int32Array, Int64Array, StringArray};
+use arrow_array::{Array, Int32Array, Int64Array, RecordBatch, StringArray};
+use arrow_schema::{DataType, Field, Schema};
 use domain::{KstDate, KstTime, StockCode, TimeOfDay};
+use parquet::arrow::ArrowWriter;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::basic::{Compression, Encoding};
 use parquet::file::reader::{FileReader, SerializedFileReader};
@@ -777,4 +780,372 @@ fn synthetic_full_day_summary_size_stays_compact() {
     assert_eq!(report.rows, (stock_count * minutes_per_stock) as u64);
     let bytes_per_stock = report.bytes / stock_count as u64;
     assert!(bytes_per_stock < 64 * 1024);
+}
+
+#[test]
+fn ignores_parquet_files_outside_verify_buckets_and_rejects_mixed_bucket_duplicates() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("data");
+    let shared = dir.path().join("shared");
+    fs::create_dir_all(&data).unwrap();
+    emit_synthetic_day(&data, DATE_1);
+
+    let raw_buckets = 4usize;
+    let options = Options {
+        data_dir: data.clone(),
+        date: DATE_1,
+        threads: 2,
+        buckets: raw_buckets,
+        verify_only: false,
+        spill_budget_bytes: 1 << 20,
+    };
+    assert!(finalize_day_with_shared(&options, &shared).unwrap().passed);
+
+    let day_dir = micro_minutes::day_dir(&shared, &DATE_1.to_string());
+    let baseline = read_all_rows_in_day(&day_dir);
+
+    let full_bucket = crate::finalize::bucket_of(&format!("{FULL_STOCK}_AL"), raw_buckets);
+    let trade_dir = store_dir(&data, DATE_1).join("0B");
+    let source_parquet = trade_dir.join(format!("{full_bucket:03}.parquet"));
+    assert!(source_parquet.is_file());
+
+    fs::copy(&source_parquet, trade_dir.join(format!("{raw_buckets:03}.parquet"))).unwrap();
+    fs::copy(&source_parquet, trade_dir.join("extra.parquet")).unwrap();
+    fs::copy(&source_parquet, trade_dir.join("0.parquet")).unwrap();
+
+    write_micro_minutes(&data, &shared, DATE_1, 2, raw_buckets).unwrap();
+    assert_eq!(read_all_rows_in_day(&day_dir), baseline);
+
+    let sentinel = day_dir.join("keep.sentinel");
+    fs::write(&sentinel, b"preserved").unwrap();
+    let other_bucket = (full_bucket + 1) % raw_buckets;
+    let duplicate_parquet = trade_dir.join(format!("{other_bucket:03}.parquet"));
+    fs::copy(&source_parquet, &duplicate_parquet).unwrap();
+
+    let err = write_micro_minutes(&data, &shared, DATE_1, 2, raw_buckets).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    assert_eq!(fs::read(&sentinel).unwrap(), b"preserved");
+    assert!(!micro_minutes::day_dir(&shared, &format!(".{DATE_1}.tmp-{}", std::process::id())).exists());
+
+    fs::remove_file(&duplicate_parquet).unwrap();
+    fs::write(
+        store_dir(&data, DATE_1).join(COMPLETE_FILE_NAME),
+        json!({"format_version": 1, "date": DATE_1, "verify": {"passed": true, "buckets": 0}, "stocks": []}).to_string(),
+    )
+    .unwrap();
+    let zero_buckets_err = write_micro_minutes(&data, &shared, DATE_1, 2, raw_buckets).unwrap_err();
+    assert_eq!(zero_buckets_err.kind(), io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn single_date_cli_fails_on_missing_unverified_or_corrupt_complete_json() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("data");
+    let shared = dir.path().join("shared");
+    fs::create_dir_all(&data).unwrap();
+
+    let run_cli = |extra: &[&str]| {
+        let mut argv = vec![
+            "--micro-minutes".to_owned(),
+            "--data".to_owned(),
+            data.to_str().unwrap().to_owned(),
+            "--shared".to_owned(),
+            shared.to_str().unwrap().to_owned(),
+        ];
+        argv.extend(extra.iter().map(|token| (*token).to_owned()));
+        crate::finalize::run(&argv)
+    };
+
+    assert_eq!(run_cli(&["--date", &DATE_1.to_string()]), ExitCode::FAILURE);
+
+    let store_failed = store_dir(&data, DATE_2);
+    fs::create_dir_all(&store_failed).unwrap();
+    fs::write(
+        store_failed.join(COMPLETE_FILE_NAME),
+        json!({"format_version": 1, "date": DATE_2, "verify": {"passed": false, "buckets": 4}, "stocks": []}).to_string(),
+    )
+    .unwrap();
+    assert_eq!(run_cli(&["--date", &DATE_2.to_string()]), ExitCode::FAILURE);
+
+    let store_corrupt = store_dir(&data, DATE_3);
+    fs::create_dir_all(&store_corrupt).unwrap();
+    fs::write(store_corrupt.join(COMPLETE_FILE_NAME), "{corrupt").unwrap();
+    assert_eq!(run_cli(&["--date", &DATE_3.to_string()]), ExitCode::FAILURE);
+
+    assert_eq!(run_cli(&["--from", &DATE_1.to_string(), "--to", &DATE_3.to_string()]), ExitCode::SUCCESS);
+
+    emit_synthetic_day(&data, DATE_4);
+    let options = Options {
+        data_dir: data.clone(),
+        date: DATE_4,
+        threads: 2,
+        buckets: 4,
+        verify_only: false,
+        spill_budget_bytes: 1 << 20,
+    };
+    assert!(finalize_day_with_shared(&options, &shared).unwrap().passed);
+    let day_dir = micro_minutes::day_dir(&shared, &DATE_4.to_string());
+    fs::remove_dir_all(&day_dir).unwrap();
+
+    assert_eq!(run_cli(&["--date", &DATE_4.to_string(), "--buckets", "4"]), ExitCode::SUCCESS);
+    assert!(day_dir.is_dir());
+
+    let sentinel = day_dir.join("keep.marker");
+    fs::write(&sentinel, b"stay").unwrap();
+    assert_eq!(run_cli(&["--date", &DATE_4.to_string(), "--buckets", "4"]), ExitCode::SUCCESS);
+    assert_eq!(fs::read(&sentinel).unwrap(), b"stay");
+
+    assert_eq!(run_cli(&["--date", &DATE_4.to_string(), "--buckets", "4", "--overwrite"]), ExitCode::SUCCESS);
+    assert!(!sentinel.exists());
+}
+
+#[test]
+fn global_lock_cleans_stale_tmp_dirs_across_all_dates() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("data");
+    let shared = dir.path().join("shared");
+    fs::create_dir_all(&data).unwrap();
+    emit_synthetic_day(&data, DATE_1);
+
+    let options = Options {
+        data_dir: data.clone(),
+        date: DATE_1,
+        threads: 2,
+        buckets: 4,
+        verify_only: false,
+        spill_budget_bytes: 1 << 20,
+    };
+    assert!(finalize_day_with_shared(&options, &shared).unwrap().passed);
+
+    let root = micro_minutes::root_dir(&shared);
+    let stale_other_1 = root.join(format!(".{DATE_2}.tmp-99999"));
+    let stale_other_2 = root.join(format!(".{DATE_3}.tmp-88888"));
+    let unrelated_dotfile = root.join(".keep");
+    fs::create_dir_all(&stale_other_1).unwrap();
+    fs::create_dir_all(&stale_other_2).unwrap();
+    fs::write(&unrelated_dotfile, b"keep").unwrap();
+
+    write_micro_minutes(&data, &shared, DATE_1, 2, 4).unwrap();
+    assert!(!stale_other_1.exists());
+    assert!(!stale_other_2.exists());
+    assert!(unrelated_dotfile.is_file());
+
+    let stale_on_skip = root.join(format!(".{DATE_4}.tmp-77777"));
+    fs::create_dir_all(&stale_on_skip).unwrap();
+
+    let report = backfill_micro_minutes(&MicroMinutesRangeOptions {
+        data_dir: data.clone(),
+        shared_dir: shared.clone(),
+        from: DATE_1,
+        to: DATE_1,
+        threads: 2,
+        buckets: 4,
+        overwrite: false,
+    })
+    .unwrap();
+    assert_eq!(report.skipped, vec![DATE_1]);
+    assert!(!stale_on_skip.exists());
+    assert!(unrelated_dotfile.is_file());
+}
+
+#[cfg(unix)]
+#[test]
+fn overwrite_false_refuses_non_directory_and_swap_recovery_does_not_block_other_dates() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("data");
+    let shared = dir.path().join("shared");
+    fs::create_dir_all(&data).unwrap();
+
+    for date in [DATE_1, DATE_2, DATE_3, DATE_4] {
+        emit_synthetic_day(&data, date);
+        let options = Options {
+            data_dir: data.clone(),
+            date,
+            threads: 2,
+            buckets: 4,
+            verify_only: false,
+            spill_budget_bytes: 1 << 20,
+        };
+        assert!(finalize_day_with_shared(&options, &shared).unwrap().passed);
+    }
+
+    let root = micro_minutes::root_dir(&shared);
+    let day_1 = micro_minutes::day_dir(&shared, &DATE_1.to_string());
+    let day_2 = micro_minutes::day_dir(&shared, &DATE_2.to_string());
+    let day_3 = micro_minutes::day_dir(&shared, &DATE_3.to_string());
+    let day_4 = micro_minutes::day_dir(&shared, &DATE_4.to_string());
+
+    fs::remove_dir_all(&day_1).unwrap();
+    fs::write(&day_1, b"not-a-dir").unwrap();
+    let day_1_old = root.join(format!("{DATE_1}{REPLACED_SUFFIX}100"));
+    fs::create_dir_all(&day_1_old).unwrap();
+
+    fs::remove_dir_all(&day_2).unwrap();
+    let symlink_target = dir.path().join("external-dir");
+    fs::create_dir_all(&symlink_target).unwrap();
+    std::os::unix::fs::symlink(&symlink_target, &day_2).unwrap();
+
+    fs::remove_dir_all(&day_3).unwrap();
+
+    let day_4_old = root.join(format!("{DATE_4}{REPLACED_SUFFIX}200"));
+    fs::rename(&day_4, &day_4_old).unwrap();
+    fs::write(day_4_old.join("recovered.marker"), b"ok").unwrap();
+
+    let report = backfill_micro_minutes(&MicroMinutesRangeOptions {
+        data_dir: data.clone(),
+        shared_dir: shared.clone(),
+        from: DATE_1,
+        to: DATE_4,
+        threads: 2,
+        buckets: 4,
+        overwrite: false,
+    })
+    .unwrap();
+
+    assert_eq!(report.written.iter().map(|item| item.date).collect::<Vec<_>>(), vec![DATE_3]);
+    assert_eq!(report.skipped, vec![DATE_4]);
+    let failed_dates: Vec<u32> = report.failed.iter().map(|(date, _)| *date).collect();
+    assert_eq!(failed_dates, vec![DATE_1, DATE_2]);
+
+    assert_eq!(fs::read(&day_1).unwrap(), b"not-a-dir");
+    assert!(day_1_old.is_dir());
+    assert!(fs::symlink_metadata(&day_2).unwrap().file_type().is_symlink());
+    assert!(day_3.is_dir());
+    assert!(!day_4_old.exists());
+    assert_eq!(fs::read(day_4.join("recovered.marker")).unwrap(), b"ok");
+
+    let single_err = write_micro_minutes_day(&MicroMinutesDayOptions {
+        data_dir: data.clone(),
+        shared_dir: shared.clone(),
+        date: DATE_1,
+        threads: 2,
+        buckets: 4,
+        overwrite: false,
+    })
+    .unwrap_err();
+    assert_eq!(single_err.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&day_1).unwrap(), b"not-a-dir");
+}
+
+#[test]
+fn scan_programs_and_brokers_pick_latest_by_recv_ms_on_unsorted_parquet() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("data");
+    let shared = dir.path().join("shared");
+    fs::create_dir_all(&data).unwrap();
+    emit_synthetic_day(&data, DATE_1);
+
+    let raw_buckets = 4usize;
+    let options = Options {
+        data_dir: data.clone(),
+        date: DATE_1,
+        threads: 2,
+        buckets: raw_buckets,
+        verify_only: false,
+        spill_budget_bytes: 1 << 20,
+    };
+    assert!(finalize_day_with_shared(&options, &shared).unwrap().passed);
+
+    let item = format!("{FULL_STOCK}_AL");
+    let bucket = crate::finalize::bucket_of(&item, raw_buckets);
+    let bucket_name = format!("{bucket:03}.parquet");
+
+    let program_schema = Arc::new(Schema::new(vec![
+        Field::new("symbol", DataType::Utf8, false),
+        Field::new("recv_ms", DataType::Int64, false),
+        Field::new("f20", DataType::Utf8, true),
+        Field::new("f204", DataType::Int64, true),
+        Field::new("f208", DataType::Int64, true),
+        Field::new("f210", DataType::Int64, true),
+        Field::new("f212", DataType::Int64, true),
+    ]));
+    let program_batch = RecordBatch::try_new(
+        program_schema.clone(),
+        vec![
+            Arc::new(StringArray::from(vec![item.as_str(), item.as_str()])),
+            Arc::new(Int64Array::from(vec![at_ms(DATE_1, 9, 0, 50), at_ms(DATE_1, 9, 0, 10)])),
+            Arc::new(StringArray::from(vec![Some("090050"), Some("090010")])),
+            Arc::new(Int64Array::from(vec![Some(30), Some(10)])),
+            Arc::new(Int64Array::from(vec![Some(80), Some(25)])),
+            Arc::new(Int64Array::from(vec![Some(500), Some(150)])),
+            Arc::new(Int64Array::from(vec![Some(48), Some(15)])),
+        ],
+    )
+    .unwrap();
+    let program_path = store_dir(&data, DATE_1).join("0w").join(&bucket_name);
+    let mut program_writer = ArrowWriter::try_new(File::create(&program_path).unwrap(), program_schema, None).unwrap();
+    program_writer.write(&program_batch).unwrap();
+    program_writer.close().unwrap();
+
+    let broker_schema = Arc::new(Schema::new(vec![
+        Field::new("symbol", DataType::Utf8, false),
+        Field::new("recv_ms", DataType::Int64, false),
+        Field::new("f267", DataType::Int64, true),
+        Field::new("f141", DataType::Utf8, true),
+        Field::new("f146", DataType::Utf8, true),
+        Field::new("f161", DataType::Int64, true),
+        Field::new("f151", DataType::Utf8, true),
+        Field::new("f156", DataType::Utf8, true),
+        Field::new("f171", DataType::Int64, true),
+    ]));
+    let broker_batch = RecordBatch::try_new(
+        broker_schema.clone(),
+        vec![
+            Arc::new(StringArray::from(vec![item.as_str(), item.as_str(), item.as_str()])),
+            Arc::new(Int64Array::from(vec![
+                at_ms(DATE_1, 9, 0, 45),
+                at_ms(DATE_1, 9, 0, 30),
+                at_ms(DATE_1, 9, 0, 15),
+            ])),
+            Arc::new(Int64Array::from(vec![None, Some(1_200), Some(500)])),
+            Arc::new(StringArray::from(vec![Some("모간스탠리"), Some("모간스탠리"), Some("모간스탠리")])),
+            Arc::new(StringArray::from(vec![Some("036"), Some("036"), Some("036")])),
+            Arc::new(Int64Array::from(vec![Some(200), Some(300), Some(400)])),
+            Arc::new(StringArray::from(vec![Some("JP모간"), Some("JP모간"), Some("JP모간")])),
+            Arc::new(StringArray::from(vec![Some("033"), Some("033"), Some("033")])),
+            Arc::new(Int64Array::from(vec![Some(1_100), Some(900), Some(500)])),
+        ],
+    )
+    .unwrap();
+    let broker_path = store_dir(&data, DATE_1).join("0F").join(&bucket_name);
+    let mut broker_writer = ArrowWriter::try_new(File::create(&broker_path).unwrap(), broker_schema, None).unwrap();
+    broker_writer.write(&broker_batch).unwrap();
+    broker_writer.close().unwrap();
+
+    write_micro_minutes(&data, &shared, DATE_1, 2, raw_buckets).unwrap();
+    let rows = read_all_rows_in_day(&micro_minutes::day_dir(&shared, &DATE_1.to_string()));
+    let minute_540 = rows[FULL_STOCK].iter().find(|row| row.minute == 540).unwrap();
+
+    assert_eq!(
+        minute_540.program,
+        Some(ProgramMinuteSummary {
+            net_buy_qty: 500,
+            net_buy_million_won: 48,
+            buy_million_won: 80,
+            sell_million_won: 30,
+        })
+    );
+    assert_eq!(
+        minute_540.broker,
+        Some(BrokerMinuteSummary {
+            foreign_est_net_qty: Some(1_200),
+            top5_foreign_net_qty: 900,
+        })
+    );
+
+    let date_str = DATE_1.to_string();
+    let kst_date = KstDate::parse_yyyymmdd(&date_str).unwrap();
+    let now = KstTime::from_kst_civil(kst_date, TimeOfDay::hms(21, 0, 0).unwrap());
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let collected = Collected::new(CollectedStore::new());
+    let paths = CollectorPaths::new(Some(data.clone()), Some(shared.clone()));
+    let stock = StockCode::parse(FULL_STOCK).unwrap();
+    let (raw_programs, raw_brokers) = runtime.block_on(async {
+        let programs = collected.program_day(paths.clone(), stock, kst_date, &date_str, None, now).await.unwrap();
+        let brokers = collected.broker_day(paths.clone(), stock, kst_date, &date_str, None, now).await.unwrap();
+        (programs.snapshots, brokers.snapshots)
+    });
+    let (_, actual_programs, actual_brokers) = summary_to_buckets(kst_date, &rows[FULL_STOCK]);
+    assert_eq!(actual_programs, bucket_program_by_minute(kst_date, &raw_programs));
+    assert_eq!(actual_brokers, bucket_brokers_by_minute(kst_date, &raw_brokers));
 }

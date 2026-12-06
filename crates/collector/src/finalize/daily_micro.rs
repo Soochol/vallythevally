@@ -14,10 +14,9 @@ use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::arrow::{ArrowWriter, ProjectionMask};
 use parquet::basic::{Compression, ZstdLevel};
 use parquet::file::properties::WriterProperties;
-use serde::Deserialize;
 use server::shared_data::{daily_micro_dir, daily_micro_path};
 
-use super::complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION};
+use super::complete::{COMPLETE_FORMAT_VERSION, read_complete_record};
 use super::merge::into_io;
 use super::schema::{RECV_MS_COLUMN, SYMBOL_COLUMN};
 use super::store_dir;
@@ -64,19 +63,6 @@ pub struct DailyMicroRow {
     pub spoof_cancel_rate_bps: i32,
     pub vi_count: i32,
     pub vwap_close_gap_bps: i32,
-}
-
-#[derive(Deserialize)]
-struct CompleteFile {
-    format_version: u32,
-    stocks: Vec<CompleteStock>,
-}
-
-#[derive(Deserialize)]
-struct CompleteStock {
-    code: String,
-    #[serde(default)]
-    registered: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -378,13 +364,11 @@ fn is_vi_trigger_frame(releases: Option<&StringArray>, row: usize) -> bool {
 }
 
 fn read_registered_stocks(day_store: &Path) -> io::Result<BTreeSet<String>> {
-    let path = day_store.join(COMPLETE_FILE_NAME);
-    let bytes = match fs::read(&path) {
-        Ok(bytes) => bytes,
+    let complete = match read_complete_record(day_store) {
+        Ok(complete) => complete,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
         Err(error) => return Err(error),
     };
-    let complete: CompleteFile = serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     if complete.format_version != COMPLETE_FORMAT_VERSION {
         return Ok(BTreeSet::new());
     }

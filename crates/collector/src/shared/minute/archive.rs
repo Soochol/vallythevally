@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -10,13 +10,12 @@ use server::shared_data::{
     encode_day, encode_quote_day,
 };
 
-use crate::fs_util::{recover_interrupted_dir_swaps, swap_directory, sync_dir, write_atomically};
+use crate::fs_util::{ArchiveLock, recover_interrupted_dir_swaps, swap_directory, sync_dir, write_atomically};
 
 pub const CLOSE_AFTER_MS_OF_DAY: u32 = 20 * 60 * 60 * 1000;
 pub const MINUTE_JSONL_RETAIN_DAYS: usize = 7;
 
 const REPLACED_SUFFIX: &str = ".old-";
-const LOCK_FILE: &str = ".lock";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CloseOutcome {
@@ -43,24 +42,9 @@ pub struct PruneReport {
     pub removed_jsonl_dirs: usize,
 }
 
-struct ArchiveLock {
-    _file: File,
-}
-
-impl ArchiveLock {
-    fn acquire(shared_dir: &Path) -> io::Result<ArchiveLock> {
-        let root = closed_root(shared_dir);
-        fs::create_dir_all(&root)?;
-        let file = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join(LOCK_FILE))?;
-        #[cfg(unix)]
-        rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive).map_err(io::Error::from)?;
-        Ok(ArchiveLock { _file: file })
-    }
-}
-
 pub fn close_day(shared_dir: &Path, date: u32, written_at: i64) -> io::Result<CloseOutcome> {
     let kst_date = parse_date_u32(date)?;
-    let _lock = ArchiveLock::acquire(shared_dir)?;
+    let _lock = ArchiveLock::acquire(&closed_root(shared_dir))?;
     close_day_locked(shared_dir, date, kst_date, written_at)
 }
 
@@ -72,7 +56,7 @@ pub fn publish_quote_day(
     written_at: i64,
 ) -> io::Result<QuotePublishOutcome> {
     let kst_date = parse_date_u32(date)?;
-    let _lock = ArchiveLock::acquire(shared_dir)?;
+    let _lock = ArchiveLock::acquire(&closed_root(shared_dir))?;
     if periods.is_empty() {
         return Ok(QuotePublishOutcome { date, stocks: 0, bars_m1: 0, files_written: 0 });
     }
@@ -126,8 +110,8 @@ pub fn publish_quote_day(
 }
 
 pub fn backfill_missing_days(shared_dir: &Path, today: u32, written_at: i64) -> io::Result<usize> {
-    let _lock = ArchiveLock::acquire(shared_dir)?;
     let root = closed_root(shared_dir);
+    let _lock = ArchiveLock::acquire(&root)?;
     recover_interrupted_dir_swaps(&root, REPLACED_SUFFIX, None)?;
     remove_matching_entries(&root, |name| name.starts_with('.') && name.contains(".tmp-"))?;
 
@@ -169,9 +153,9 @@ pub fn backfill_missing_days(shared_dir: &Path, today: u32, written_at: i64) -> 
 }
 
 pub fn prune_archives(shared_dir: &Path, today: u32) -> io::Result<PruneReport> {
-    let _lock = ArchiveLock::acquire(shared_dir)?;
-    let mut report = PruneReport::default();
     let root = closed_root(shared_dir);
+    let _lock = ArchiveLock::acquire(&root)?;
+    let mut report = PruneReport::default();
     let closed_dates = list_date_dirs(&root)?;
 
     for period in ClosedMinutePeriod::ALL {
@@ -497,6 +481,8 @@ fn parse_date_u32(date: u32) -> io::Result<KstDate> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::OpenOptions;
+
     use server::shared_data::{
         ClosedBar, FeedWriter, available_closed_quote_days, minute_closed, minute_path, read_closed_quote_day,
     };

@@ -17,12 +17,12 @@ use server::shared_data::{
     micro_minutes::parse_hhmmss as parse_hhmmss_time, read_closed_quotes_file, write_closed_quotes,
 };
 
-use super::complete::{REPLACED_SUFFIX, VerifiedGap, list_complete_days, read_verified_complete};
+use super::complete::{CompleteGap, REPLACED_SUFFIX, list_complete_days, read_verified_complete};
 use super::merge::into_io;
 use super::schema::SYMBOL_COLUMN;
 use super::store_dir;
 use crate::calendar::Day;
-use crate::fs_util::remove_path_if_exists;
+use crate::fs_util::{remove_entries_with_prefix, remove_path_if_exists};
 use crate::protocol::STOCK_ITEM_SUFFIX;
 use crate::shared::minute::publish_quote_day;
 
@@ -623,7 +623,7 @@ fn read_day_metadata(data_dir: &Path, date: u32) -> io::Result<DayMetadata> {
     Ok(DayMetadata { registered, gaps })
 }
 
-fn convert_gaps(gaps: &[VerifiedGap], midnight_ms: i64) -> Vec<(u32, u32)> {
+fn convert_gaps(gaps: &[CompleteGap], midnight_ms: i64) -> Vec<(u32, u32)> {
     gaps.iter()
         .map(|gap| (clamp_day_sec(gap.from_ms, midnight_ms), clamp_day_sec(gap.to_ms, midnight_ms)))
         .filter(|(from, to)| from < to)
@@ -660,20 +660,12 @@ pub fn recover_all_interrupted_quote_swaps(shared_dir: &Path) -> io::Result<()> 
 
 fn publish_closed_day(shared_dir: &Path, date_text: &str, tmp_dir: &Path) -> io::Result<()> {
     let final_dir = closed_day_dir(shared_dir, date_text);
-    crate::fs_util::swap_directory(tmp_dir, &final_dir, &format!("{date_text}{REPLACED_SUFFIX}"))?;
-    remove_leftover_replaced(&final_dir, date_text);
-    Ok(())
-}
-
-fn remove_leftover_replaced(final_dir: &Path, date_text: &str) {
-    let Some(parent) = final_dir.parent() else { return };
-    let Ok(entries) = fs::read_dir(parent) else { return };
-    let prefix = format!("{date_text}{REPLACED_SUFFIX}");
-    for entry in entries.flatten() {
-        if entry.file_name().to_str().is_some_and(|name| name.starts_with(&prefix)) {
-            let _ = remove_path_if_exists(&entry.path());
-        }
+    let replaced_prefix = format!("{date_text}{REPLACED_SUFFIX}");
+    crate::fs_util::swap_directory(tmp_dir, &final_dir, &replaced_prefix)?;
+    if let Some(parent) = final_dir.parent() {
+        remove_entries_with_prefix(parent, &replaced_prefix);
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -696,9 +688,9 @@ mod tests {
     fn gaps_clamp_to_the_kst_day_bounds() {
         let midnight = Day::from_yyyymmdd(20_261_124).unwrap().unix_ms_at_kst(0, 0);
         let gaps = [
-            VerifiedGap { from_ms: midnight - 5_000, to_ms: midnight + 12_000 },
-            VerifiedGap { from_ms: midnight + 86_390_000, to_ms: midnight + 90_000_000 },
-            VerifiedGap { from_ms: midnight - 20_000, to_ms: midnight - 10_000 },
+            CompleteGap { from_ms: midnight - 5_000, to_ms: midnight + 12_000 },
+            CompleteGap { from_ms: midnight + 86_390_000, to_ms: midnight + 90_000_000 },
+            CompleteGap { from_ms: midnight - 20_000, to_ms: midnight - 10_000 },
         ];
         assert_eq!(convert_gaps(&gaps, midnight), vec![(0, 12), (86_390, 86_400)]);
     }
