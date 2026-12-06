@@ -3,6 +3,7 @@ import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
+import type { SignedOrderResolution } from "../api/generated/contract/SignedOrderResolution";
 import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwitch";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 
@@ -35,6 +36,14 @@ export async function signOrder(signer: DeviceSigner, command: OrderCommand, ide
 export async function signSwitch(signer: DeviceSigner, enabled: boolean, signedAtMs: number): Promise<SignedOrderSwitch> {
   const signature = await signer.sign(switchSigningInput(enabled, signedAtMs));
   return { deviceKey: base64url(await signer.publicKey()), enabled, signedAtMs, signature: base64url(signature) };
+}
+
+export const resolutionSigningInput = (idempotencyKey: string, orderNo: string | null, signedAtMs: number): string => `tikk-order-resolve-v1\n${idempotencyKey}\n${orderNo ?? "none"}\n${signedAtMs}`;
+
+export async function signResolution(signer: DeviceSigner, idempotencyKey: string, orderNo: string | null, signedAtMs: number): Promise<SignedOrderResolution> {
+  const signature = await signer.sign(resolutionSigningInput(idempotencyKey, orderNo, signedAtMs));
+  const base = { deviceKey: base64url(await signer.publicKey()), idempotencyKey, signedAtMs, signature: base64url(signature) };
+  return orderNo === null ? base : { ...base, orderNo };
 }
 
 const basisText = (basis: AccumulateRule["basis"]): string => (basis.kind === "amount" ? `amount\n${basis.won}` : `quantity\n${basis.shares}`);
