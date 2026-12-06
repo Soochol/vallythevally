@@ -44,10 +44,11 @@ export function StockTradesSection({
   const venue = useShownVenue(code);
   const isIndex = isIndexCode(code);
   const [whaleOnly, setWhaleOnly] = useState(false);
+  const minWon = whaleOnly ? WHALE_THRESHOLD_WON : 0;
 
   const replayEnabled = useBookReplayEnabled(code, cellId);
   const cursor = useWorkspaceReplayCursor(code, cellId);
-  const tradesReplay = useTradesReplay(code, cursor, venue, 0, cellId);
+  const tradesReplay = useTradesReplay(code, cursor, venue, minWon, cellId);
   const gated = beforeConnect !== null && tradesReplay.kind === "live";
   const liveTradesEnabled = !isIndex && liveActive && beforeConnect === null && tradesReplay.kind === "live";
 
@@ -60,13 +61,14 @@ export function StockTradesSection({
         : [],
     [tradesReplay],
   );
-  const allTrades = tradesReplay.kind === "live" ? liveTrades : replayTrades;
   const rows = useMemo(
     () =>
-      whaleOnly
-        ? allTrades.filter((row) => row.price * row.quantity >= WHALE_THRESHOLD_WON)
-        : allTrades,
-    [allTrades, whaleOnly],
+      tradesReplay.kind === "live"
+        ? whaleOnly
+          ? liveTrades.filter((row) => row.price * row.quantity >= WHALE_THRESHOLD_WON)
+          : liveTrades
+        : replayTrades,
+    [tradesReplay.kind, whaleOnly, liveTrades, replayTrades],
   );
 
   const tradesPreviousClose =
@@ -137,15 +139,12 @@ function StockTradesList({
   readonly onToggleWhaleOnly: () => void;
   readonly onRetry: () => void;
 }) {
-  if (replayReason !== null) {
-    return (
+  const body =
+    replayReason !== null ? (
       <div className="phone-stock-section-empty">
         <EmptyState kind="none" title={replayReason} />
       </div>
-    );
-  }
-  if (rows.length === 0) {
-    return (
+    ) : rows.length === 0 ? (
       <div className="phone-stock-section-empty">
         {status === "failed" ? (
           <ErrorState message="체결을 불러오지 못했습니다" retry={onRetry} />
@@ -164,48 +163,51 @@ function StockTradesList({
           />
         )}
       </div>
+    ) : (
+      <>
+        <div className="phone-stock-trades-head">
+          <span>시각</span>
+          <span className="text-right">체결가</span>
+          <span className="text-right">체결량</span>
+          <span className="text-right">크기</span>
+        </div>
+        <div className="phone-stock-trades-scroll num" data-testid="phone-book-trades">
+          {rows.slice(0, MAX_VISIBLE_TRADES).map((row) => {
+            const priceDir =
+              previousClose !== null && previousClose > 0
+                ? direction(row.price - previousClose)
+                : row.side === "buy"
+                  ? "up"
+                  : row.side === "sell"
+                    ? "down"
+                    : "flat";
+            const qtyClass = row.side === "buy" ? "text-up" : row.side === "sell" ? "text-down" : "text-text";
+            const valueWon = row.price * row.quantity;
+            const isWhale = valueWon >= WHALE_THRESHOLD_WON;
+            return (
+              <div key={row.key} data-trade-row="" className="phone-stock-trade-row">
+                <span className="text-text-3">{formatSecond(row.secondOfDay)}</span>
+                <strong className={`text-right text-m font-[600] ${DIR_CLASS[priceDir]}`}>
+                  {formatPrice(row.price, false)}
+                </strong>
+                <span className={`text-right font-[500] ${qtyClass}`}>{formatQuantity(row.quantity)}</span>
+                <span className="text-right">
+                  {isWhale ? (
+                    <span className="phone-stock-whale-tag">{`고래 ${formatWonCompact(valueWon)}`}</span>
+                  ) : (
+                    <span className="text-xs text-text-3">—</span>
+                  )}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </>
     );
-  }
 
   return (
     <>
-      <div className="phone-stock-trades-head">
-        <span>시각</span>
-        <span className="text-right">체결가</span>
-        <span className="text-right">체결량</span>
-        <span className="text-right">크기</span>
-      </div>
-      <div className="phone-stock-trades-scroll num" data-testid="phone-book-trades">
-        {rows.slice(0, MAX_VISIBLE_TRADES).map((row) => {
-          const priceDir =
-            previousClose !== null && previousClose > 0
-              ? direction(row.price - previousClose)
-              : row.side === "buy"
-                ? "up"
-                : row.side === "sell"
-                  ? "down"
-                  : "flat";
-          const qtyClass = row.side === "buy" ? "text-up" : row.side === "sell" ? "text-down" : "text-text";
-          const valueWon = row.price * row.quantity;
-          const isWhale = valueWon >= WHALE_THRESHOLD_WON;
-          return (
-            <div key={row.key} data-trade-row="" className="phone-stock-trade-row">
-              <span className="text-text-3">{formatSecond(row.secondOfDay)}</span>
-              <strong className={`text-right text-m font-[600] ${DIR_CLASS[priceDir]}`}>
-                {formatPrice(row.price, false)}
-              </strong>
-              <span className={`text-right font-[500] ${qtyClass}`}>{formatQuantity(row.quantity)}</span>
-              <span className="text-right">
-                {isWhale ? (
-                  <span className="phone-stock-whale-tag">{`고래 ${formatWonCompact(valueWon)}`}</span>
-                ) : (
-                  <span className="text-xs text-text-3">—</span>
-                )}
-              </span>
-            </div>
-          );
-        })}
-      </div>
+      {body}
       <div className="phone-stock-trades-foot">
         <button
           type="button"

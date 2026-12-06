@@ -1,8 +1,15 @@
+import type { Bar } from "../../api/generated/Bar";
 import type { EtfStockHolders } from "../../api/generated/EtfStockHolders";
 import type { ForeignBrokerSeriesPage } from "../../api/generated/ForeignBrokerSeriesPage";
 import type { ProgramSeriesPage } from "../../api/generated/ProgramSeriesPage";
 import type { TapeVelocityPage } from "../../api/generated/TapeVelocityPage";
 import type { TickCvdPage } from "../../api/generated/TickCvdPage";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { kstDateOf } from "../../chart/barJump";
+import { buildProgramFlowSeries } from "../../chart/indicators/flowSeries";
+import { buildForeignBrokerFlowSeries } from "../../chart/indicators/foreignBrokerFlow";
+import type { ForeignBrokerFlowSpec, ProgramFlowSpec } from "../../chart/indicators/kinds";
+import { isIntraday } from "../../chart/time";
 import {
   CONSENSUS_AXIS_META,
   type ConsensusAxisKey,
@@ -76,10 +83,59 @@ function directionFromSigned(value: number, epsilon = 0.001): PhoneDirection {
 
 function formatSignedEokFromMillion(millionWon: number): string {
   const eok = millionWon / 100;
-  const sign = eok > 0 ? "+" : eok < 0 ? "-" : "";
   const abs = Math.abs(eok);
   const digits = abs >= 100 ? 0 : 1;
-  return `${sign}${abs.toFixed(digits)}억`;
+  const rounded = Number(abs.toFixed(digits));
+  const sign = rounded === 0 ? "" : eok > 0 ? "+" : "-";
+  return `${sign}${rounded.toFixed(digits)}억`;
+}
+
+const PROGRAM_BAR_SPEC: ProgramFlowSpec = {
+  kind: "programFlow",
+  displayMode: "histogram",
+  aggregation: "bar",
+  unit: "eok",
+  showShare: false,
+};
+
+const BROKER_BAR_SPEC: ForeignBrokerFlowSpec = {
+  kind: "foreignBrokerFlow",
+  source: "auto",
+  displayMode: "histogram",
+};
+
+function toBarsAndMap<T extends { readonly t: UnixSeconds }>(
+  points: readonly T[],
+): { readonly bars: readonly Bar[]; readonly byTime: ReadonlyMap<UnixSeconds, T>; readonly sorted: readonly T[] } {
+  const byTime = new Map<UnixSeconds, T>();
+  for (const pt of points) {
+    byTime.set(pt.t, pt);
+  }
+  const sorted = [...byTime.values()].sort((a, b) => a.t - b.t);
+  const bars: Bar[] = sorted.map((pt) => ({ t: pt.t, o: 0, h: 0, l: 0, c: 0, v: 0 }));
+  return { bars, byTime, sorted };
+}
+
+function diffIntradayCumulative(
+  points: readonly { readonly t: UnixSeconds; readonly value: number }[],
+  intraday: boolean,
+): readonly number[] {
+  const deltas: number[] = [];
+  let prevDay: string | null = null;
+  let prevCum: number | null = null;
+  for (const pt of points) {
+    if (!Number.isFinite(pt.value)) continue;
+    if (!intraday) {
+      deltas.push(pt.value);
+      continue;
+    }
+    const day = kstDateOf(pt.t);
+    const delta = prevDay === day && prevCum !== null ? pt.value - prevCum : pt.value;
+    prevDay = day;
+    prevCum = pt.value;
+    deltas.push(delta);
+  }
+  return deltas;
 }
 
 function formatSignedShares(shares: number): string {
@@ -113,8 +169,15 @@ function buildWhaleAxis(page: TickCvdPage | null | undefined): FlowAxisState {
   if (!page || page.state !== "ready" || page.points.length === 0) {
     return { ...meta, kind: "missing", reason: "체결 자료 없음", strip: EMPTY_STRIP };
   }
-  const recent = page.points.slice(-STRIP_BUCKETS);
-  const values = recent.map((point) => point.whaleNetMillionWon);
+  const { sorted } = toBarsAndMap(page.points);
+  const allDeltas = diffIntradayCumulative(
+    sorted.map((point) => ({ t: point.t, value: point.whaleNetMillionWon })),
+    isIntraday(page.period),
+  );
+  if (allDeltas.length === 0) {
+    return { ...meta, kind: "missing", reason: "체결 자료 없음", strip: EMPTY_STRIP };
+  }
+  const values = allDeltas.slice(-STRIP_BUCKETS);
   const totalMillion = values.reduce((sum, item) => sum + item, 0);
   const absSum = values.reduce((sum, item) => sum + Math.abs(item), 0);
   const normalized = absSum > 0 ? clampUnit(totalMillion / absSum) : 0;
@@ -127,7 +190,7 @@ function buildWhaleAxis(page: TickCvdPage | null | undefined): FlowAxisState {
     strength: Math.abs(normalized),
     normalizedValue: normalized,
     valueText: formatSignedEokFromMillion(totalMillion),
-    evidence: `최근 ${recent.length}분 ${action} ${formatSignedEokFromMillion(totalMillion)}`,
+    evidence: `최근 ${values.length}분 ${action} ${formatSignedEokFromMillion(totalMillion)}`,
     strip: normalizeSeriesStrip(values),
   };
 }
@@ -143,13 +206,17 @@ function buildProgramAxis(page: ProgramSeriesPage | null | undefined): FlowAxisS
   if (!page || page.state !== "ready" || page.points.length === 0) {
     return { ...meta, kind: "missing", reason: "프로그램 자료 없음", strip: EMPTY_STRIP };
   }
-  const recent = page.points.slice(-STRIP_BUCKETS);
-  const values = recent.map((point) => point.netBuyAmountMillionWon);
+  const { bars, byTime, sorted } = toBarsAndMap(page.points);
+  const series = buildProgramFlowSeries(bars, page.period, byTime, null, PROGRAM_BAR_SPEC);
+  if (series.bar.length === 0) {
+    return { ...meta, kind: "missing", reason: "프로그램 자료 없음", strip: EMPTY_STRIP };
+  }
+  const values = series.bar.slice(-STRIP_BUCKETS).map((point) => point.v * 100);
   const totalMillion = values.reduce((sum, item) => sum + item, 0);
   const absSum = values.reduce((sum, item) => sum + Math.abs(item), 0);
   const normalized = absSum > 0 ? clampUnit(totalMillion / absSum) : 0;
   const dir = directionFromSigned(totalMillion, 0.5);
-  const latestShare = recent.at(-1)?.programSharePct ?? null;
+  const latestShare = sorted.at(-1)?.programSharePct ?? null;
   const sharePart = latestShare !== null ? ` · 비중 ${latestShare.toFixed(1)}%` : "";
   const action = dir === "up" ? "순매수" : dir === "down" ? "순매도" : "균형";
   return {
@@ -159,7 +226,7 @@ function buildProgramAxis(page: ProgramSeriesPage | null | undefined): FlowAxisS
     strength: Math.abs(normalized),
     normalizedValue: normalized,
     valueText: formatSignedEokFromMillion(totalMillion),
-    evidence: `최근 ${recent.length}분 ${action} ${formatSignedEokFromMillion(totalMillion)}${sharePart}`,
+    evidence: `최근 ${values.length}분 ${action} ${formatSignedEokFromMillion(totalMillion)}${sharePart}`,
     strip: normalizeSeriesStrip(values),
   };
 }
@@ -175,8 +242,12 @@ function buildBrokerAxis(page: ForeignBrokerSeriesPage | null | undefined): Flow
   if (!page || page.state !== "ready" || page.points.length === 0) {
     return { ...meta, kind: "missing", reason: "창구 자료 없음", strip: EMPTY_STRIP };
   }
-  const recent = page.points.slice(-STRIP_BUCKETS);
-  const values = recent.map((point) => point.foreignEstNetQty ?? point.top5ForeignNetQty);
+  const { bars, byTime } = toBarsAndMap(page.points);
+  const series = buildForeignBrokerFlowSeries(bars, byTime, null, BROKER_BAR_SPEC);
+  if (series.bar.length === 0) {
+    return { ...meta, kind: "missing", reason: "창구 자료 없음", strip: EMPTY_STRIP };
+  }
+  const values = series.bar.slice(-STRIP_BUCKETS).map((point) => point.v);
   const totalQty = values.reduce((sum, item) => sum + item, 0);
   const absSum = values.reduce((sum, item) => sum + Math.abs(item), 0);
   const normalized = absSum > 0 ? clampUnit(totalQty / absSum) : 0;
@@ -189,7 +260,7 @@ function buildBrokerAxis(page: ForeignBrokerSeriesPage | null | undefined): Flow
     strength: Math.abs(normalized),
     normalizedValue: normalized,
     valueText: formatSignedShares(totalQty),
-    evidence: `상위 창구 ${recent.length}분 ${action} ${formatSignedShares(totalQty)}`,
+    evidence: `상위 창구 ${values.length}분 ${action} ${formatSignedShares(totalQty)}`,
     strip: normalizeSeriesStrip(values),
   };
 }
