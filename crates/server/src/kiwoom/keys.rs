@@ -27,7 +27,7 @@ use crate::trading::KisAccountSettings;
 
 static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-fn next_serial() -> u64 {
+pub(super) fn next_serial() -> u64 {
     NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -72,11 +72,11 @@ impl LaneFactory {
         TokenFile::held(paths.token.clone(), self.bases.held).with_environment(self.environment)
     }
 
-    fn paths_for(&self, credentials: &KiwoomCredentials, base_taken: bool, listed: &[KiwoomCredentials]) -> KeyPaths {
+    pub(super) fn paths_for(&self, credentials: &KiwoomCredentials, base_taken: bool, listed: &[KiwoomCredentials]) -> KeyPaths {
         paths_for_key(&self.bases, self.environment, credentials, base_taken, listed)
     }
 
-    fn account_lane(&self, paths: &KeyPaths, credentials: &KiwoomCredentials) -> Lane {
+    pub(super) fn account_lane(&self, paths: &KeyPaths, credentials: &KiwoomCredentials) -> Lane {
         let auth = KiwoomAuth::new(credentials.app_key.clone(), credentials.app_secret.clone(), Some(self.token_file(paths)));
         let rest = match self.spacing {
             None => KiwoomRest::for_environment(self.transport.clone(), auth, self.clock.clone(), self.environment),
@@ -106,7 +106,7 @@ pub struct KisFactory {
 }
 
 impl KisFactory {
-    fn lane(&self, token_path: PathBuf, credentials: &KiwoomCredentials) -> KisLane {
+    pub(super) fn lane(&self, token_path: PathBuf, credentials: &KiwoomCredentials) -> KisLane {
         let kis_credentials = KisCredentials { app_key: credentials.app_key.clone(), app_secret: credentials.app_secret.clone() };
         let auth = KisAuth::new(kis_credentials, token_path, self.transport.clone(), self.clock.clone());
         KisLink::lane_with_notices(KisRest::new(self.transport.clone(), auth), self.clock.clone(), self.feed.as_ref().map(|feed| feed.connect.clone()))
@@ -164,20 +164,20 @@ impl fmt::Display for KeyError {
 }
 
 #[derive(Clone)]
-enum EntryLane {
+pub(super) enum EntryLane {
     Kiwoom(Lane),
     Kis(KisLane),
 }
 
 impl EntryLane {
-    fn disconnect(&self) {
+    pub(super) fn disconnect(&self) {
         match self {
             EntryLane::Kiwoom(lane) => lane.link.disconnect(),
             EntryLane::Kis(lane) => lane.link.disconnect(),
         }
     }
 
-    fn connect_at_start(&self) {
+    pub(super) fn connect_at_start(&self) {
         match self {
             EntryLane::Kiwoom(lane) => lane.link.connect_at_start(),
             EntryLane::Kis(lane) => lane.link.connect_at_start(),
@@ -185,30 +185,30 @@ impl EntryLane {
     }
 }
 
-struct Entry {
-    serial: u64,
-    id: KeyId,
-    alias: String,
-    origin: KeyOrigin,
-    broker: Broker,
-    credentials: KiwoomCredentials,
-    paths: KeyPaths,
-    lane: EntryLane,
-    registered_ip: Option<RegisteredIp>,
-    account: KisAccountSettings,
-    disabled: bool,
+pub(super) struct Entry {
+    pub(super) serial: u64,
+    pub(super) id: KeyId,
+    pub(super) alias: String,
+    pub(super) origin: KeyOrigin,
+    pub(super) broker: Broker,
+    pub(super) credentials: KiwoomCredentials,
+    pub(super) paths: KeyPaths,
+    pub(super) lane: EntryLane,
+    pub(super) registered_ip: Option<RegisteredIp>,
+    pub(super) account: KisAccountSettings,
+    pub(super) disabled: bool,
 }
 
 impl Entry {
-    fn stored(&self) -> StoredKey {
+    pub(super) fn stored(&self) -> StoredKey {
         StoredKey { id: self.id.clone(), alias: self.alias.clone(), broker: self.broker, credentials: self.credentials.clone(), account: self.account.clone(), disabled: self.disabled }
     }
 
-    fn halt(&self) -> Option<Halt> {
+    pub(super) fn halt(&self) -> Option<Halt> {
         self.kiwoom_lane().and_then(|lane| lane.rest.auth().halted())
     }
 
-    fn block(&self) -> Option<KeyBlock> {
+    pub(super) fn block(&self) -> Option<KeyBlock> {
         let halt = self.halt()?;
         if halt.is_8050() {
             Some(KeyBlock::IpNotRegistered)
@@ -217,11 +217,11 @@ impl Entry {
         }
     }
 
-    fn usable(&self) -> bool {
+    pub(super) fn usable(&self) -> bool {
         !self.disabled && self.halt().is_none()
     }
 
-    fn kiwoom_lane(&self) -> Option<&Lane> {
+    pub(super) fn kiwoom_lane(&self) -> Option<&Lane> {
         match &self.lane {
             EntryLane::Kiwoom(lane) => Some(lane),
             EntryLane::Kis(_) => None,
@@ -229,29 +229,29 @@ impl Entry {
     }
 }
 
-struct Inner {
-    entries: Vec<Entry>,
-    market: Option<KeyId>,
-    market_lane_holder: Option<KeyId>,
-    idle_registered_ip: Option<RegisteredIp>,
-    ip_halt: Option<i64>,
-    ip_spread: Vec<KeyId>,
+pub(super) struct Inner {
+    pub(super) entries: Vec<Entry>,
+    pub(super) market: Option<KeyId>,
+    pub(super) market_lane_holder: Option<KeyId>,
+    pub(super) idle_registered_ip: Option<RegisteredIp>,
+    pub(super) ip_halt: Option<i64>,
+    pub(super) ip_spread: Vec<KeyId>,
 }
 
-struct Desired {
-    market: Option<KeyId>,
-    holder: Option<usize>,
+pub(super) struct Desired {
+    pub(super) market: Option<KeyId>,
+    pub(super) holder: Option<usize>,
 }
 
 impl Inner {
-    fn file_list(&self) -> KeyList {
+    pub(super) fn file_list(&self) -> KeyList {
         KeyList {
             keys: self.entries.iter().filter(|entry| entry.origin == KeyOrigin::File).map(Entry::stored).collect(),
             disabled_env: self.entries.iter().filter(|entry| entry.origin == KeyOrigin::Env && entry.disabled).map(|entry| entry.id.clone()).collect(),
         }
     }
 
-    fn desired(&self, removing: Option<&KeyId>) -> Desired {
+    pub(super) fn desired(&self, removing: Option<&KeyId>) -> Desired {
         let alive = |entry: &Entry| Some(&entry.id) != removing;
         let usable_kiwoom = self.entries.iter().position(|entry| alive(entry) && entry.broker == Broker::Kiwoom && entry.usable());
         let current_holder = self.market_lane_holder.as_ref().and_then(|holder| self.entries.iter().position(|entry| entry.id == *holder)).filter(|&at| alive(&self.entries[at]) && !self.entries[at].disabled);
@@ -265,29 +265,29 @@ impl Inner {
         Desired { market, holder }
     }
 
-    fn position(&self, id: &KeyId) -> Result<usize, KeyError> {
+    pub(super) fn position(&self, id: &KeyId) -> Result<usize, KeyError> {
         self.entries.iter().position(|entry| entry.id == *id).ok_or(KeyError::Unknown)
     }
 
-    fn file_position(&self, id: &KeyId) -> Result<usize, KeyError> {
+    pub(super) fn file_position(&self, id: &KeyId) -> Result<usize, KeyError> {
         let at = self.position(id)?;
         if self.entries[at].origin == KeyOrigin::Env { Err(KeyError::EnvReadOnly) } else { Ok(at) }
     }
 
-    fn has_app_key(&self, broker: Broker, app_key: &str, except: Option<&KeyId>) -> bool {
+    pub(super) fn has_app_key(&self, broker: Broker, app_key: &str, except: Option<&KeyId>) -> bool {
         self.entries.iter().any(|entry| entry.broker == broker && Some(&entry.id) != except && entry.credentials.app_key.expose() == app_key)
     }
 
-    fn has_account(&self, account: &KisAccountSettings, except: Option<&KeyId>) -> bool {
+    pub(super) fn has_account(&self, account: &KisAccountSettings, except: Option<&KeyId>) -> bool {
         let Some(number) = account.number.as_ref() else { return false };
         self.entries.iter().any(|entry| entry.broker == Broker::Kis && Some(&entry.id) != except && entry.account.number.as_ref() == Some(number))
     }
 
-    fn count(&self, broker: Broker) -> usize {
+    pub(super) fn count(&self, broker: Broker) -> usize {
         self.entries.iter().filter(|entry| entry.broker == broker).count()
     }
 
-    fn source_is_kiwoom(&self) -> bool {
+    pub(super) fn source_is_kiwoom(&self) -> bool {
         self.market.as_ref().and_then(|market| self.entries.iter().find(|entry| entry.id == *market)).is_none_or(|entry| entry.broker == Broker::Kiwoom)
     }
 }
@@ -356,11 +356,11 @@ fn app_key_tail(app_key: &str) -> Option<String> {
     (app_key.chars().count() >= 8).then(|| app_key.chars().rev().take(4).collect::<Vec<_>>().into_iter().rev().collect())
 }
 
-fn identity_parts(factory: &LaneFactory, credentials: &KiwoomCredentials, paths: &KeyPaths) -> Option<(Secret<String>, Secret<String>, Option<TokenFile>)> {
+pub(super) fn identity_parts(factory: &LaneFactory, credentials: &KiwoomCredentials, paths: &KeyPaths) -> Option<(Secret<String>, Secret<String>, Option<TokenFile>)> {
     Some((credentials.app_key.clone(), credentials.app_secret.clone(), Some(factory.token_file(paths))))
 }
 
-enum PreparedHandover {
+pub(super) enum PreparedHandover {
     None,
     Swap { from: usize, to: usize, for_from_lane: Box<PreparedRebind>, for_to_lane: Box<PreparedRebind> },
     Take { to: usize, prepared: Box<PreparedRebind> },
@@ -1035,7 +1035,7 @@ impl KeyRing {
         }
     }
 
-    fn release_owner_if_installed(&self, broker: Broker, app_key: &str) {
+    pub(super) fn release_owner_if_installed(&self, broker: Broker, app_key: &str) {
         if broker != Broker::Kiwoom {
             return;
         }
@@ -1139,7 +1139,7 @@ impl KeyRing {
         changed
     }
 
-    fn settle_market_lane(&self, connect: bool) -> bool {
+    pub(super) fn settle_market_lane(&self, connect: bool) -> bool {
         let (desired, plan) = {
             let inner = self.lock();
             let desired = inner.desired(None);
@@ -1178,7 +1178,7 @@ impl KeyRing {
         changed
     }
 
-    fn plan_handover(&self, inner: &Inner, to: Option<usize>, removing: Option<&KeyId>) -> HandoverPlan {
+    pub(super) fn plan_handover(&self, inner: &Inner, to: Option<usize>, removing: Option<&KeyId>) -> HandoverPlan {
         if self.factory.is_none() {
             return HandoverPlan::None;
         }
@@ -1210,7 +1210,7 @@ impl KeyRing {
         }
     }
 
-    fn prepare_handover(&self, plan: HandoverPlan) -> PreparedHandover {
+    pub(super) fn prepare_handover(&self, plan: HandoverPlan) -> PreparedHandover {
         let Some(factory) = self.factory.as_ref() else { return PreparedHandover::None };
         match plan {
             HandoverPlan::None => PreparedHandover::None,
@@ -1246,7 +1246,7 @@ impl KeyRing {
         }
     }
 
-    fn apply_handover(&self, inner: &mut Inner, prepared: PreparedHandover) -> (bool, Option<PendingClearCredentials>) {
+    pub(super) fn apply_handover(&self, inner: &mut Inner, prepared: PreparedHandover) -> (bool, Option<PendingClearCredentials>) {
         match prepared {
             PreparedHandover::None => (false, None),
             PreparedHandover::Swap { from, to, for_from_lane, mut for_to_lane } => {
@@ -1283,7 +1283,7 @@ impl KeyRing {
     }
 }
 
-struct SwapPlan {
+pub(super) struct SwapPlan {
     from: usize,
     to: usize,
     from_lane: Lane,
@@ -1294,14 +1294,14 @@ struct SwapPlan {
     to_paths: KeyPaths,
 }
 
-struct TakePlan {
+pub(super) struct TakePlan {
     to: usize,
     to_lane: Option<Lane>,
     to_credentials: KiwoomCredentials,
     to_paths: KeyPaths,
 }
 
-enum HandoverPlan {
+pub(super) enum HandoverPlan {
     None,
     Swap(Box<SwapPlan>),
     Take(Box<TakePlan>),
