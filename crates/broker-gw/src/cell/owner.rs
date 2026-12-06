@@ -100,11 +100,7 @@ impl KeyOwnerApi for HttpKeyOwners {
 }
 
 pub(crate) fn owner_fingerprint(print: &BrokerKeyFingerprint) -> KeyOwnerFingerprint {
-    let mut hex = String::with_capacity(64);
-    for byte in print.as_bytes() {
-        let _ = write!(hex, "{byte:02x}");
-    }
-    KeyOwnerFingerprint::parse(&hex).expect("32바이트 지문은 늘 소문자 hex 64자다")
+    KeyOwnerFingerprint::parse(&print.owner_hex()).expect("32바이트 지문은 늘 소문자 hex 64자다")
 }
 
 fn new_holder() -> Option<KeyOwnerHolder> {
@@ -352,10 +348,9 @@ mod tests {
         let key = key(Broker::Kiwoom, "fingerprint");
         let independent = digest(&SHA256, &[b"tikk-broker-key-v1\0".as_slice(), &[Broker::Kiwoom.wire()], key.app_key.expose().as_bytes()].concat());
         let expected: String = independent.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
-        let from_envelope: String = key.fingerprint().as_bytes().iter().map(|byte| format!("{byte:02x}")).collect();
         let owner = owner_fingerprint(&key.fingerprint());
         assert_eq!(owner.as_str(), expected);
-        assert_eq!(owner.as_str(), from_envelope);
+        assert_eq!(owner.as_str(), key.fingerprint().owner_hex());
         assert_eq!(owner.as_str().len(), 64);
         assert!(owner.as_str().bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)));
     }
