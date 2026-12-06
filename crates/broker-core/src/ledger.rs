@@ -157,6 +157,10 @@ impl<C: Clone, W> OrderBook<C, W> {
         self.unresolved.iter_mut().find(|held| held.key == *key)
     }
 
+    pub fn unresolved_keys(&self) -> impl Iterator<Item = &IdempotencyKey> {
+        self.unresolved.iter().map(|held| &held.key)
+    }
+
     pub fn fence(&self, target: &BrokerAccountRef) -> Option<bool> {
         let mut held = self.unresolved.iter().filter(|entry| entry.command.target() == target).peekable();
         held.peek()?;

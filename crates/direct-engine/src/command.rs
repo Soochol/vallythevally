@@ -21,6 +21,7 @@ pub enum Command {
     PlaceOrder { key: IdempotencyKey, command: OrderCommand },
     ResolveOrder { key: IdempotencyKey, order_no: Option<OrderNo> },
     ReviveOrders { orders: Vec<RevivedOrder>, claimed: Vec<OrderNo> },
+    SyncOrders { orders: Vec<RevivedOrder>, claimed: Vec<OrderNo> },
     QueryAccount { request: u64, target: BrokerAccountRef, query: AccountQuery },
 }
 
