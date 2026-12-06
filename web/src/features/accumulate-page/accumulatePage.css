@@ -494,8 +494,8 @@ button.acc-badge:hover:not(:disabled) {
 .acc-dlg-body {
   display: flex;
   flex-direction: column;
-  gap: var(--size-14);
-  padding: var(--size-16) var(--size-24);
+  gap: var(--ctrl-pad);
+  padding: var(--ctrl-dlg-pad);
   overflow-y: auto;
   min-height: 0;
 }
@@ -503,27 +503,27 @@ button.acc-badge:hover:not(:disabled) {
 .acc-field {
   display: grid;
   grid-template-columns: var(--size-96) minmax(0, 1fr);
-  gap: var(--size-6) var(--size-12);
+  gap: var(--ctrl-gap-s) var(--ctrl-pad);
   align-items: center;
 }
 
 .acc-field-label {
   color: var(--text-2);
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
 }
 
 .acc-field-control {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--size-6);
+  gap: var(--ctrl-gap-s);
   min-width: 0;
 }
 
 .acc-field-hint {
   grid-column: 2;
   color: var(--text-3);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
 }
 
 .acc-seg {
@@ -535,9 +535,9 @@ button.acc-badge:hover:not(:disabled) {
 
 .acc-seg button {
   min-height: var(--ctl-s);
-  padding: 0 var(--size-10);
+  padding: 0 var(--ctrl-pad-x);
   color: var(--text-2);
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   white-space: nowrap;
 }
 

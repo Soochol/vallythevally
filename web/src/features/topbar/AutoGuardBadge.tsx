@@ -49,9 +49,9 @@ export function AutoGuardBadge() {
           role="dialog"
           aria-label="자동감시 종목 목록"
           onClose={() => setOpen(false)}
-          className="topbar-popover w-72 border border-line p-3"
+          className="topbar-popover ui-pop-pad w-72 border border-line"
         >
-          <div className="mb-2 flex items-center justify-between border-b border-line pb-2 text-s font-semibold">
+          <div className="ui-pop-head border-b border-line pb-2 font-semibold">
             <span>자동 손절·익절 감시</span>
             <button
               type="button"
@@ -67,17 +67,17 @@ export function AutoGuardBadge() {
               <button
                 key={rule.id}
                 type="button"
-                className="flex flex-col rounded-s border border-line bg-raised px-2.5 py-2 text-left hover:border-accent"
+                className="ui-pop-card flex flex-col rounded-s border border-line bg-raised text-left hover:border-accent"
                 onClick={() => {
                   useLayoutStore.getState().setSymbol(activeCell, { code: rule.symbol as SymbolCode });
                   setOpen(false);
                 }}
               >
-                <div className="flex w-full items-center justify-between text-s font-semibold">
+                <div className="flex w-full items-center justify-between font-semibold">
                   <span>{rule.name}</span>
-                  <span className="tabular-nums text-xs text-text-2">{rule.remainingQuantity}주</span>
+                  <span className="ui-pop-sub tabular-nums text-text-2">{rule.remainingQuantity}주</span>
                 </div>
-                <div className="mt-1 flex w-full justify-between tabular-nums text-xs">
+                <div className="ui-pop-sub mt-1 flex w-full justify-between tabular-nums">
                   <span className="text-down">SL {rule.stopLossPrice.toLocaleString("ko-KR")}</span>
                   <span className="text-up">TP {rule.takeProfit2Price.toLocaleString("ko-KR")}</span>
                 </div>
