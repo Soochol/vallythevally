@@ -6,6 +6,7 @@ import { browserDeviceSigner } from "../feed/ticket";
 import type { GatewayLink } from "../gateway/protocol";
 import { gatewayRuntime } from "../gateway/start";
 import { useAccountStore } from "../stores/account";
+import { hasDirectAccount, useKeyPresenceStore } from "../stores/keyPresence";
 import { readVaultLocation } from "../vault-client/config";
 import { fetchBlob } from "../vault-client/sync";
 import { usePublicMode } from "./serverMode";
@@ -74,7 +75,8 @@ export function useGatewayOpen(enabled = true): boolean {
 export function useIsKeyGated(kind: WindowKind): boolean {
   const publicMode = usePublicMode();
   const gatewayOpen = useGatewayOpen(publicMode && KEY_GATED_KINDS.has(kind));
-  return isKeyGated(kind, publicMode, gatewayOpen);
+  const engineHasAccount = useKeyPresenceStore(hasDirectAccount);
+  return isKeyGated(kind, publicMode, gatewayOpen || engineHasAccount);
 }
 
 export interface KeyGateProps {

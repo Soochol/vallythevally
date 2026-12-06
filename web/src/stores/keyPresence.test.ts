@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import type { EngineAppEvent } from "../vault/engine/types";
-import { directUsable, useKeyPresenceStore } from "./keyPresence";
+import { accountSignatureOf, directUsable, hasDirectAccount, useKeyPresenceStore } from "./keyPresence";
 
 const A = "A".repeat(43);
 const B = "B".repeat(43);
@@ -115,5 +115,17 @@ describe("키 보유 스토어", () => {
     expect(state().keys).toEqual([]);
     expect(state().seats.size).toBe(0);
     expect(state().engine).toBe("unavailable");
+  });
+
+  test("계좌가 알려진 직결 키만 계좌 서명과 직결 계좌 여부에 든다", () => {
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    expect(accountSignatureOf(state())).toBe("");
+    expect(hasDirectAccount(state())).toBe(false);
+    state().receiveEvent({ type: "key_account", key: A, account: "5000000100" });
+    expect(accountSignatureOf(state())).toBe("kiwoom:5000000100");
+    expect(hasDirectAccount(state())).toBe(true);
+    state().setEngine("off");
+    expect(hasDirectAccount(state())).toBe(false);
   });
 });

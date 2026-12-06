@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import type { EngineState } from "../feed/enginePort";
 import type { EngineAppEvent, EngineKeyView, EnginePoolView } from "../vault/engine/types";
@@ -98,5 +99,11 @@ export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
 
 export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
   state.engine === "ready" && (state.pool === null || state.pool.type === "running") && state.keys.some((key) => key.owner === "owned" && key.view?.type === "ready");
+
+export const accountSignatureOf = (state: Pick<KeyPresenceState, "keys">): string =>
+  state.keys.flatMap((key) => (key.account === null ? [] : [`${key.broker}:${key.account}`])).join("|");
+
+export const hasDirectAccount = (state: Pick<KeyPresenceState, "keys">): boolean =>
+  state.keys.some((key) => key.account !== null && BROKER_PROFILE[key.broker].placement.web === "direct");
 
 export const useDirectUsable = (): boolean => useKeyPresenceStore(directUsable);

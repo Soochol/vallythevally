@@ -1,5 +1,5 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { isPublicMode, usePublicMode } from "../public-mode/serverMode";
 import { receiveKiwoomLinkPush, useKiwoomLinkStore } from "../stores/kiwoomLink";
 import type { KiwoomLinkStatus } from "./generated/KiwoomLinkStatus";
@@ -19,6 +19,8 @@ import type { OrdersSwitchInput } from "./generated/OrdersSwitchInput";
 import type { PublicIpCheck } from "./generated/PublicIpCheck";
 import type { RegisteredIpInput } from "./generated/RegisteredIpInput";
 import { gatewayRuntime } from "../gateway/start";
+import { installedEngineCaller } from "../gateway/transport";
+import { accountSignatureOf, useKeyPresenceStore } from "../stores/keyPresence";
 import { ApiRequestError, getJson, putJson, sendJson, sendNoContent } from "./http";
 
 export async function loadKiwoomLink(signal?: AbortSignal): Promise<void> {
@@ -116,6 +118,20 @@ const gatewayOrders = () => gatewayRuntime()?.orders ?? null;
 
 export function useOrdersStatus() {
   const queryClient = useQueryClient();
+  const engineAccounts = useKeyPresenceStore(accountSignatureOf);
+  const lastEngineAccounts = useRef(engineAccounts);
+  useEffect(() => {
+    if (lastEngineAccounts.current === engineAccounts) return;
+    lastEngineAccounts.current = engineAccounts;
+    void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+  }, [engineAccounts, queryClient]);
+  useEffect(
+    () =>
+      installedEngineCaller()?.transport.onEvent((event) => {
+        if (event.type === "order_switch") void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
+      }),
+    [engineAccounts, queryClient],
+  );
   useEffect(() => {
     let previous: string | null = null;
     return gatewayRuntime()?.client.watchLink((view) => {

@@ -54,6 +54,26 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 `web/src/feed/direct/pastBars.ts`의 `PastBars`가 과거 분봉을 받는 유일한 길이다. 지금은 `serverPastBars`(서버 `/api/bars`)다. 원천을 바꾸려면 이 함수 하나를 바꾼다. 엔진 피드와 라우터는 `PastBars` 밖의 사정을 모른다.
 
+## 주문 길
+
+`tikk-direct`가 켜져 있을 때만 계좌별로 길이 갈린다. meta가 없으면 모든 호출이 게이트웨이로 간다.
+
+| 계좌 | 조회·주문 길 |
+| --- | --- |
+| `placement.web=direct`(키움)이고 엔진이 `key_account`로 아는 계좌 | 금고 엔진(`engine_query`·`engine_order`) |
+| `placement.web=app_only`(한투) | 막힘. 호가는 보이고 주문 단추는 잠기며 띠에 "이 계좌는 데스크톱 앱에서 주문할 수 있습니다"가 뜬다 |
+| 그 밖 | 게이트웨이 |
+
+- `web/src/gateway/transport.ts`의 `RoutedCaller`가 `GatewayCaller` 자리를 대신한다. 주문 로직(`GatewayOrders`)은 그대로 쓰고, 멱등 키는 `commandId`다.
+- 계좌 목록은 엔진 행을 앞에 두고 게이트웨이 행을 이어 붙인다. 게이트웨이 응답은 3초까지만 기다린다.
+- 주문 스위치는 직결이 켜져 있으면 엔진에만 보낸다. 엔진 키가 없으면 `not_connected`다.
+- 기간 체결(`fills_range`)은 오늘만 준다. 범위가 오늘을 포함하면 당일 체결을 하루치로 감싸고, 아니면 `unsupported`다.
+- `resolve_order`는 기억한 길을 따르고, 모르면 엔진에 행이 있을 때 엔진으로 보낸다.
+- 감사 중계: 금고가 `engine_audit`로 부탁하면 앱이 같은 출처 `POST /v1/orders/intent|result|switch`, `GET /v1/orders/unresolved`로 보내고 `engine_audit_reply`로 답한다. 네트워크 실패는 상태 0이다. 순서는 스위치 → 멱등 장부 → 의도 감사 → 엔진 → 결과 감사이고 감사 대기는 15초다.
+- 증권사가 주문 불가 종목으로 거절하면 엔진이 중립 문구를 `engine_order_result.text`로 준다. 앱은 그 문구만 거절된 주문 기록에 남기고 원문·번호는 화면에 올리지 않는다.
+- 주문창 열림: 엔진이 아는 직결 계좌가 있으면 게이트웨이 연결이 없어도 키 연결 게이트가 열린다.
+- 계좌 사건(`account`)은 금고가 앱에 넘기고 주문창은 기다리지 않고 잔고·미체결을 다시 읽는다.
+
 ## 알려진 한계
 
 - 직결 호가의 시간외(`after_hours`) 채널은 엔진이 싣지 않아서 허브에서 받는다.
@@ -61,5 +81,7 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 - 금고가 잠기면 키 목록이 비고 직결은 못 쓴다고 보며 허브로 간다.
 
 ## 시험
+
+`web/e2e/direct-orders.spec.ts`는 엔진 조회로 채운 계좌 목록·주문 가능 수량, 의도 감사가 증권사 주문보다 먼저 나가는 순서, 의도 409 시 주문 없음, 주문 불가 거절의 중립 문구, 응답 끊김(결과 모름)과 미체결 조회로의 확인, 계좌 소켓 통지에 따른 재조회를 본다. `web/e2e/order-lock.spec.ts`는 한투 계좌의 잠금 띠와 meta가 없을 때의 불변을 본다.
 
 `web/e2e/direct-feed.spec.ts`가 합성 키움과 합성 허브로 다음을 확인한다. 키 주인 성공 시 직결, 409면 허브, 자리 부족 종목의 허브 이동, 토큰 발급 거절 시 허브 이동과 마지막 값 유지, 직결 체결로 만든 1분봉, meta가 없을 때의 불변. 상위 100종목 칩이 직결에서 사라지는 것도 첫 시나리오에서 본다.

@@ -3,6 +3,7 @@ import type { LayoutWindow } from "../../src/api/generated/LayoutWindow";
 import { DEFAULT_LAYOUT_ID, test as base, type Scenario } from "../harness";
 import type { PublicSession } from "./public-mode-data";
 import { FakeFeedHub, showFeedHubMeta } from "./feed-hub";
+import { FakeGateway, showGatewayMeta } from "./gateway";
 import { SyntheticKiwoom, type SyntheticSocket } from "./kiwoom-direct/synthetic";
 import { SyntheticGateway, VAULT_ORIGIN } from "./vault";
 import { BROKER_BROWSER_ARGS, mountVault, ownerOf, saveVaultKey } from "./vault-engine";
@@ -11,6 +12,7 @@ export { BROKER_BROWSER_ARGS };
 
 export const APP_ORIGIN = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
 export const CODE = "005930";
+export const ACCOUNT_NUMBER = "5000000100";
 export const OTHER = "000660";
 export const CHART_SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 export const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
@@ -119,7 +121,17 @@ export async function routeHubTickets(context: BrowserContext, hub: FakeFeedHub)
     hub.issued.push(ticket);
     return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ticket, audience: "rt", expiresAt: Math.floor(Date.now() / 1000) + 60, cell: null }) });
   });
-  await context.routeWebSocket((url) => url.href.startsWith(hub.url), (ws) => {
+}
+
+export async function routeGatewayTickets(context: BrowserContext, gateway: FakeGateway): Promise<void> {
+  await context.route(/\/v1\/tickets$/, async (route) => {
+    const body = route.request().postDataJSON() as { audience?: string };
+    if (body.audience !== "gw") return route.fallback();
+    const ticket = `gw-ticket-${gateway.issued.length + 1}`;
+    gateway.issued.push(ticket);
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ticket, audience: "gw", expiresAt: Math.floor(Date.now() / 1000) + 60, cell: "cell-a" }) });
+  });
+  await context.routeWebSocket((url) => url.href.startsWith(gateway.url), (ws) => {
     ws.connectToServer();
   });
 }
@@ -203,7 +215,7 @@ export function marketLayout(scenario: Scenario, layout: MarketLayout): void {
   });
 }
 
-export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway; hub: FakeFeedHub; owners: KeyOwnerDesk; audits: OrderAuditDesk }>({
+export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway; hub: FakeFeedHub; owners: KeyOwnerDesk; audits: OrderAuditDesk; orderGateway: FakeGateway }>({
   kiwoom: async ({}, use) => {
     const kiwoom = await SyntheticKiwoom.start(VAULT_ORIGIN);
     await use(kiwoom);
@@ -237,4 +249,13 @@ export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGat
     },
     { auto: true },
   ],
+  orderGateway: async ({ context, gateway }, use) => {
+    void gateway;
+    const fake = await FakeGateway.start();
+    fake.rejectNoKeys = true;
+    await showGatewayMeta(context, fake.url);
+    await routeGatewayTickets(context, fake);
+    await use(fake);
+    await fake.close();
+  },
 });
