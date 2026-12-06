@@ -1,0 +1,112 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { useUiStore } from "../../stores/ui";
+import {
+  cycleChartHeightTier,
+  isStockSectionId,
+  nextChartHeightTier,
+  readPersistedPhoneStockState,
+  usePhoneStockStore,
+} from "./store";
+
+function createMemoryStorage(): Storage {
+  const data = new Map<string, string>();
+  return {
+    get length() {
+      return data.size;
+    },
+    clear() {
+      data.clear();
+    },
+    getItem(key) {
+      return data.get(key) ?? null;
+    },
+    key(index) {
+      return [...data.keys()][index] ?? null;
+    },
+    removeItem(key) {
+      data.delete(key);
+    },
+    setItem(key, value) {
+      data.set(key, value);
+    },
+  };
+}
+
+beforeEach(() => {
+  vi.stubGlobal("localStorage", createMemoryStorage());
+  useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  useUiStore.getState().setLastMinute("1m");
+  usePhoneStockStore.getState().hydrateFromStorage();
+  usePhoneStockStore.getState().setChartHeight("default");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe("phone-stock store isolation and persistence", () => {
+  test("initial defaults use 5m lastMinute and do not read UiPrefs.lastMinute", () => {
+    expect(useUiStore.getState().prefs.lastMinute).toBe("1m");
+    expect(usePhoneStockStore.getState().period).toBe("D");
+    expect(usePhoneStockStore.getState().lastMinute).toBe("5m");
+  });
+
+  test("changing symbol, period, and indicators persists locally without mutating PC layout or UiPrefs.lastMinute", () => {
+    const beforeLayout = structuredClone(useLayoutStore.getState().layout);
+    const beforeLastMinute = useUiStore.getState().prefs.lastMinute;
+
+    usePhoneStockStore.getState().setSymbol("000660");
+    usePhoneStockStore.getState().setPeriod("15m");
+    usePhoneStockStore.getState().toggleMaPeriod(20);
+    usePhoneStockStore.getState().toggleIndicatorKind("rsi");
+
+    expect(useLayoutStore.getState().layout).toEqual(beforeLayout);
+    expect(useUiStore.getState().prefs.lastMinute).toBe(beforeLastMinute);
+
+    const persisted = readPersistedPhoneStockState();
+    expect(persisted.symbol).toBe("000660");
+    expect(persisted.period).toBe("15m");
+    expect(persisted.lastMinute).toBe("15m");
+    expect(persisted.chartSettings.indicators.some((item) => item.spec.kind === "rsi")).toBe(true);
+  });
+
+  test("switching from minute to daily keeps lastMinute intact", () => {
+    usePhoneStockStore.getState().setPeriod("30m");
+    usePhoneStockStore.getState().setPeriod("D");
+
+    expect(usePhoneStockStore.getState().period).toBe("D");
+    expect(usePhoneStockStore.getState().lastMinute).toBe("30m");
+    expect(readPersistedPhoneStockState().lastMinute).toBe("30m");
+  });
+
+  test("chart height tiers step and cycle across collapsed, default, expanded", () => {
+    expect(nextChartHeightTier("default", "up")).toBe("collapsed");
+    expect(nextChartHeightTier("collapsed", "up")).toBe("collapsed");
+    expect(nextChartHeightTier("default", "down")).toBe("expanded");
+    expect(nextChartHeightTier("expanded", "down")).toBe("expanded");
+
+    expect(cycleChartHeightTier("default")).toBe("collapsed");
+    expect(cycleChartHeightTier("collapsed")).toBe("expanded");
+    expect(cycleChartHeightTier("expanded")).toBe("default");
+  });
+
+  test("section id guard accepts only the four hub sections", () => {
+    expect(isStockSectionId("book")).toBe(true);
+    expect(isStockSectionId("trades")).toBe(true);
+    expect(isStockSectionId("flow")).toBe(true);
+    expect(isStockSectionId("info")).toBe(true);
+    expect(isStockSectionId("orders")).toBe(false);
+    expect(isStockSectionId(null)).toBe(false);
+  });
+
+  test("price alert lines add deduplicated and remove cleanly", () => {
+    const created = usePhoneStockStore.getState().addPriceAlert("005930", 72_500);
+    expect(created).not.toBeNull();
+    usePhoneStockStore.getState().addPriceAlert("005930", 72_500);
+    expect(usePhoneStockStore.getState().priceAlerts).toHaveLength(1);
+
+    usePhoneStockStore.getState().removePriceAlert(created!.id);
+    expect(usePhoneStockStore.getState().priceAlerts).toHaveLength(0);
+  });
+});

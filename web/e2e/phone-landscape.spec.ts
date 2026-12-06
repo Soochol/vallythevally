@@ -1,82 +1,89 @@
-import { cell, chartOf, expect, test } from "./harness";
+import type { OrderBook } from "../src/api/generated/OrderBook";
+import { cell, chartOf, expect, type Scenario, test } from "./harness";
+import { FUNDAMENTAL_FIGURES } from "./order-window";
 import { emulateSafeArea, expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE } from "./phone";
 
 const LANDSCAPE_SAFE_AREA = { top: 0, right: 0, bottom: 21, left: 47 } as const;
 
+function seedStockBook(scenario: Scenario, code = "005930") {
+  const book: OrderBook = {
+    symbol: code,
+    asks: Array.from({ length: 10 }, (_, i) => ({ price: 70_000 + 100 * (i + 1), quantity: 100 + i * 10 })),
+    bids: Array.from({ length: 10 }, (_, i) => ({ price: 70_000 - 100 * i, quantity: 120 + i * 10 })),
+    totalAskQuantity: 1450,
+    totalBidQuantity: 1650,
+    afterHoursAskQuantity: null,
+    afterHoursBidQuantity: null,
+    bookTime: null,
+    expected: null,
+  };
+  scenario.reply((url) => url.pathname === `/api/symbols/${code}/order-book`, { body: book });
+  scenario.reply((url) => url.pathname === `/api/symbols/${code}/fundamentals`, {
+    body: { symbol: code, upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
+  });
+}
+
 test.describe("844×390 휴대폰 가로", () => {
   test.use(PHONE_LANDSCAPE);
 
-  test("데스크톱 크롬 없이 왼쪽 세로 레일과 한 줄 머리로 차트 높이 300px 이상을 확보한다", async ({ page }) => {
-    await page.goto("/");
+  test("종목 허브 가로는 데스크톱 크롬·탭 줄 없이 한 줄 머리와 차트 높이 300px 이상을 확보한다", async ({ page }) => {
+    await page.goto("/?screen=stock&code=005930");
     const chart = chartOf(cell(page));
     await expect(chart).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
     await expect(page.locator(".desktop-topbar")).toBeHidden();
     await expect(page.locator(".page-rail")).toHaveCount(0);
     await expect(page.locator(".drawing-toolbar")).toHaveCount(0);
-
-    const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-    await expect(tabs).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
     await expectNoHorizontalScroll(page);
 
     const layout = await page.evaluate(() => {
-      const nav = document.querySelector("nav[aria-label='휴대폰 탭']")!.getBoundingClientRect();
-      const head = document.querySelector("[class*='grid-area:mhead']")!.getBoundingClientRect();
-      const period = document.querySelector("[class*='grid-area:mper']")!.getBoundingClientRect();
+      const head = document.querySelector("[data-testid='phone-stock-landscape-head']")!.getBoundingClientRect();
       const main = document.querySelector("main[aria-label='칸']")!.getBoundingClientRect();
       return {
-        navLeft: Math.round(nav.left),
-        navWidth: Math.round(nav.width),
-        navHeight: Math.round(nav.height),
         headTop: Math.round(head.top),
         headHeight: Math.round(head.height),
-        periodTop: Math.round(period.top),
-        periodHeight: Math.round(period.height),
-        mainLeft: Math.round(main.left),
         mainHeight: Math.round(main.height),
       };
     });
 
-    expect(layout.navLeft).toBe(0);
-    expect(layout.navWidth).toBe(56);
-    expect(layout.navHeight).toBeGreaterThanOrEqual(380);
-    expect(layout.headTop).toBe(layout.periodTop);
+    expect(layout.headTop).toBe(0);
     expect(layout.headHeight).toBeLessThanOrEqual(52);
-    expect(layout.periodHeight).toBeLessThanOrEqual(52);
-    expect(layout.mainLeft).toBeGreaterThanOrEqual(56);
     expect(layout.mainHeight).toBeGreaterThanOrEqual(300);
 
     await expectTouchTargets(page, { allow: [".chart-legend button", "[data-indicator-row] button"] });
   });
 
-  test("가로 safe-area가 있을 때 레일이 --safe-left를 포함하고 차트 높이 300px 이상을 유지한다", async ({ page }) => {
-    await page.goto("/");
+  test("가로 safe-area가 있을 때 탭 화면 레일이 --safe-left를 포함하고 종목 허브도 차트 높이 300px 이상을 유지한다", async ({ page }) => {
+    await page.goto("/?tab=home");
     await emulateSafeArea(page, LANDSCAPE_SAFE_AREA);
     const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
     await expect(tabs).toBeVisible();
 
-    const metrics = await page.evaluate(() => {
+    const tabMetrics = await page.evaluate(() => {
       const nav = document.querySelector("nav[aria-label='휴대폰 탭']")!;
       const navRect = nav.getBoundingClientRect();
-      const mainRect = document.querySelector("main[aria-label='칸']")!.getBoundingClientRect();
       const btnRect = nav.querySelector("button")!.getBoundingClientRect();
       return {
         navWidth: Math.round(navRect.width),
         btnLeft: Math.round(btnRect.left),
         btnWidth: Math.round(btnRect.width),
         btnHeight: Math.round(btnRect.height),
-        mainHeight: Math.round(mainRect.height),
       };
     });
 
-    expect(metrics.navWidth).toBe(56 + LANDSCAPE_SAFE_AREA.left);
-    expect(metrics.btnLeft).toBeGreaterThanOrEqual(LANDSCAPE_SAFE_AREA.left);
-    expect(metrics.btnWidth).toBeGreaterThanOrEqual(44);
-    expect(metrics.btnHeight).toBeGreaterThanOrEqual(44);
-    expect(metrics.mainHeight).toBeGreaterThanOrEqual(300);
+    expect(tabMetrics.navWidth).toBe(56 + LANDSCAPE_SAFE_AREA.left);
+    expect(tabMetrics.btnLeft).toBeGreaterThanOrEqual(LANDSCAPE_SAFE_AREA.left);
+    expect(tabMetrics.btnWidth).toBeGreaterThanOrEqual(44);
+    expect(tabMetrics.btnHeight).toBeGreaterThanOrEqual(44);
+
+    await page.goto("/?screen=stock&code=005930");
+    await emulateSafeArea(page, LANDSCAPE_SAFE_AREA);
+    const mainHeight = await page.locator("main[aria-label='칸']").evaluate((el) => Math.round(el.getBoundingClientRect().height));
+    expect(mainHeight).toBeGreaterThanOrEqual(300);
   });
 
   test("가로에서 관심종목 탭을 열면 왼쪽 레일 옆에 겹침 화면이 표시된다", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?tab=home");
     const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
     await tabs.getByRole("button", { name: "관심종목" }).click();
     const watch = page.locator("section[aria-label='관심종목']");
@@ -94,9 +101,9 @@ test.describe("767×390 휴대폰 가로", () => {
   test.use({ viewport: { width: 767, height: 390 }, isMobile: true, hasTouch: true });
 
   test("767×390에서도 가로 배치와 차트 높이 300px 이상을 유지한다", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?screen=stock&code=005930");
     await expect(page.locator(".desktop-topbar")).toBeHidden();
-    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toBeVisible();
+    await expect(page.getByTestId("phone-stock-landscape-head")).toBeVisible();
     await expectNoHorizontalScroll(page);
     const mainHeight = await page.locator("main[aria-label='칸']").evaluate((el) => Math.round(el.getBoundingClientRect().height));
     expect(mainHeight).toBeGreaterThanOrEqual(300);
@@ -110,7 +117,7 @@ test.describe("태블릿 가로 1024×768 터치", () => {
     await page.goto("/");
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "페이지 메뉴" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toBeHidden();
+    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
   });
 });
 
@@ -120,15 +127,16 @@ test.describe("데스크톱 낮은 창 1440×300 마우스", () => {
   test("정밀 포인터 낮은 창은 데스크톱 위 막대를 유지한다", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toBeHidden();
+    await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
   });
 });
 
 test.describe("세로→가로 회전 유지", () => {
   test.use(PHONE);
 
-  test("390×844에서 844×390으로 회전해도 차트 칸이 다시 마운트되지 않고 봉 수가 유지된다", async ({ page }) => {
-    await page.goto("/");
+  test("390×844에서 844×390으로 회전해도 차트 칸이 다시 마운트되지 않고 봉 수가 유지된다", async ({ page, scenario }) => {
+    seedStockBook(scenario);
+    await page.goto("/?screen=stock&code=005930");
     const chart = chartOf(cell(page));
     await expect(chart).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
     const initialCount = await chart.getAttribute("data-bar-count");
@@ -144,7 +152,7 @@ test.describe("세로→가로 회전 유지", () => {
     });
 
     await page.setViewportSize({ width: 844, height: 390 });
-    await expect.poll(() => page.locator("nav[aria-label='휴대폰 탭']").evaluate((el) => Math.round(el.getBoundingClientRect().width))).toBe(56);
+    await expect(page.getByTestId("phone-stock-landscape-head")).toBeVisible();
 
     const state = await page.evaluate(() => {
       const target = document.querySelector("[data-bar-count]") as HTMLElement | null;

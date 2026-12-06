@@ -1,0 +1,292 @@
+import { type PointerEvent, useEffect, useRef, useState } from "react";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import { useSymbolInfo } from "../../api/queries";
+import type { CellStatus } from "../../chart/ChartController";
+import type { WindowId } from "../../layout/kinds";
+import { direction, formatChange, formatPercent, formatPrice } from "../../lib/format";
+import { isIndexCode, MARKET_LABEL, symbolSub } from "../../lib/symbol";
+import { shownVenue } from "../../lib/venue";
+import { usePublicMode } from "../../public-mode/serverMode";
+import { exitActiveReplay, useTickReplayStore } from "../../stores/tickReplay";
+import { useVenue } from "../../stores/ui";
+import { PhoneReplayBar, PhoneTickReplayScrubber } from "../book-replay/PhoneReplayBar";
+import type { ReplayBarState } from "../book-replay/replayControls";
+import { type ReplayToolbarMode, useReplayToolbarMode } from "../book-replay/ReplayMorph";
+import { useTickReplayScrubber } from "../book-replay/useTickReplayScrubber";
+import { ArrowLeftIcon, CameraIcon, MoreIcon, SearchIcon } from "../icons";
+import { Menu } from "../menu/Menu";
+import { ConsensusDots, type ConsensusAxisPoint } from "../phone-ui";
+import { saveSnapshot } from "../snapshot/saveSnapshot";
+import { ConnectionIndicator, useConnectionView } from "../status/ConnectionIndicator";
+import { useExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
+import { VenueFallbackBadge, VenuePicker } from "../venue/VenuePicker";
+import { ChartJumpChip } from "../workspace/ChartJumpChip";
+
+const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
+const DIR_GLYPH = { up: "▲", down: "▼", flat: "" } as const;
+
+const NEUTRAL_CONSENSUS: readonly ConsensusAxisPoint[] = [
+  { key: "whale", label: "고래", direction: "flat", strength: 0 },
+  { key: "program", label: "프로그램", direction: "flat", strength: 0 },
+  { key: "broker", label: "외국계 창구", direction: "flat", strength: 0 },
+  { key: "etf", label: "ETF", direction: "flat", strength: 0 },
+  { key: "pressure", label: "체결 압력", direction: "flat", strength: 0 },
+];
+
+export interface StockHeaderProps {
+  readonly cellId: WindowId;
+  readonly symbol: SymbolCode;
+  readonly info: SymbolInfo | undefined;
+  readonly status: CellStatus;
+  readonly previewName?: string;
+  readonly previewPrice?: number;
+  readonly previewChangeRate?: number;
+  readonly consensusAxes?: readonly ConsensusAxisPoint[];
+  readonly swipeEnabled?: boolean;
+  readonly listPositionLabel?: string | null;
+  readonly onSwipeStep?: (delta: -1 | 1) => void;
+  readonly onBack: () => void;
+  readonly onOpenSearch: () => void;
+}
+
+const SWIPE_THRESHOLD_PX = 48;
+
+export function StockHeader({
+  cellId,
+  symbol,
+  info,
+  status,
+  previewName,
+  previewPrice,
+  previewChangeRate,
+  consensusAxes = NEUTRAL_CONSENSUS,
+  swipeEnabled = false,
+  listPositionLabel = null,
+  onSwipeStep,
+  onBack,
+  onOpenSearch,
+}: StockHeaderProps) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const swipeStart = useRef<{ readonly id: number; readonly x: number; readonly y: number } | null>(null);
+
+  const appVenue = useVenue();
+  const isIndex = isIndexCode(symbol);
+  const effectiveVenue = shownVenue(symbol, appVenue, info);
+  const connection = useConnectionView();
+  const publicMode = usePublicMode();
+
+  const replayMode = useReplayToolbarMode();
+  const tickState = useTickReplayStore((s) => s.state);
+  const activeTick = tickState.kind === "active" ? tickState : null;
+  const tickSymbolInfo = useSymbolInfo(activeTick ? activeTick.target.symbol : "").data;
+  const tickSymbolName = activeTick ? (tickSymbolInfo?.name ?? activeTick.target.symbol) : "";
+  const exploreActive = replayMode === "explore";
+  const tickActive = replayMode === "tick" && activeTick !== null;
+  const replayActive = exploreActive || tickActive;
+  const phoneReplayMode: ReplayToolbarMode | null =
+    replayMode === null ? null : tickActive ? "tick" : exploreActive ? "explore" : "idle";
+  const exploreTarget = useExploreReplayTarget(exploreActive);
+  const phoneBarState: ReplayBarState | null =
+    tickActive && activeTick !== null
+      ? { mode: "tick", active: activeTick, symbolName: tickSymbolName }
+      : exploreActive
+        ? { mode: "explore", target: exploreTarget }
+        : null;
+  const tickScrubber = useTickReplayScrubber(phoneBarState, { withMs: false });
+  const prevModeRef = useRef<ReplayToolbarMode | null>(phoneReplayMode);
+
+  useEffect(() => {
+    const prev = prevModeRef.current;
+    prevModeRef.current = phoneReplayMode;
+    if (prev === null || phoneReplayMode === null || prev === phoneReplayMode) return;
+    if (phoneReplayMode === "explore" || phoneReplayMode === "tick") {
+      if (toolbarRef.current && toolbarRef.current.getClientRects().length > 0) {
+        toolbarRef.current.focus({ preventScroll: true });
+      }
+    }
+  }, [phoneReplayMode]);
+
+  const ready = status.kind === "ready" ? status : null;
+  const displayName = info?.name ?? previewName ?? symbol;
+  const marketText = info && !isIndex ? `${symbolSub(symbol, info)} · ${MARKET_LABEL[info.market]}` : symbolSub(symbol, info);
+
+  const livePrice = ready ? ready.latest.c : (previewPrice ?? null);
+  const liveChange = ready?.prev ? ready.latest.c - ready.prev.c : null;
+  const liveRate =
+    ready?.prev && ready.prev.c > 0
+      ? ((ready.latest.c - ready.prev.c) / ready.prev.c) * 100
+      : (previewChangeRate ?? null);
+  const priceDir = liveChange !== null ? direction(liveChange) : liveRate !== null ? direction(liveRate) : "flat";
+  const dirClass = DIR_CLASS[priceDir];
+  const glyph = DIR_GLYPH[priceDir];
+
+  const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
+    if (!swipeEnabled || !onSwipeStep || event.button > 0) return;
+    swipeStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  };
+
+  const handlePointerUp = (event: PointerEvent<HTMLElement>) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!swipeEnabled || !onSwipeStep || !start || start.id !== event.pointerId) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) < SWIPE_THRESHOLD_PX) return;
+    if (Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+    onSwipeStep(dx < 0 ? 1 : -1);
+  };
+
+  return (
+    <header
+      className="phone-stock-header"
+      data-testid="phone-stock-header"
+      data-swipe-enabled={swipeEnabled ? "true" : "false"}
+      onPointerDown={handlePointerDown}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={() => { swipeStart.current = null; }}
+    >
+      <div className="phone-stock-head-row">
+        <button
+          type="button"
+          className="phone-stock-icon-btn"
+          aria-label="뒤로"
+          onClick={onBack}
+        >
+          <ArrowLeftIcon size={20} />
+        </button>
+
+        <button
+          type="button"
+          className="phone-stock-title-btn"
+          aria-haspopup="dialog"
+          onClick={onOpenSearch}
+        >
+          <span className="phone-stock-title-line">
+            <b data-testid="phone-stock-name" className="phone-stock-name">{displayName}</b>
+            {listPositionLabel && (
+              <span className="num phone-stock-list-pos">{listPositionLabel}</span>
+            )}
+          </span>
+          <small className="num phone-stock-sub">{marketText}</small>
+        </button>
+
+        <div className="phone-stock-head-actions">
+          {!isIndex && effectiveVenue !== null && effectiveVenue !== appVenue && <VenueFallbackBadge />}
+          <VenuePicker variant="phone" />
+          <button
+            ref={moreRef}
+            type="button"
+            className="phone-stock-icon-btn"
+            aria-label="종목 더 보기"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            <MoreIcon size={20} />
+          </button>
+          {menuOpen && (
+            <Menu
+              root={moreRef}
+              placement="bottom"
+              label="종목 더 보기"
+              onClose={() => setMenuOpen(false)}
+              items={[
+                {
+                  kind: "action",
+                  label: "종목 검색",
+                  icon: <SearchIcon size={16} />,
+                  onSelect: () => {
+                    setMenuOpen(false);
+                    onOpenSearch();
+                  },
+                },
+                {
+                  kind: "action",
+                  label: "차트 이미지 내려받기",
+                  icon: <CameraIcon size={16} />,
+                  onSelect: () => {
+                    setMenuOpen(false);
+                    void saveSnapshot(cellId, "download");
+                  },
+                },
+              ]}
+            />
+          )}
+        </div>
+      </div>
+
+      <div
+        className="phone-replay-row phone-stock-price-row"
+        data-replay={phoneReplayMode ?? "idle"}
+      >
+        <div className="phone-replay-price" aria-hidden={replayActive || undefined}>
+          <div className="phone-stock-price-group">
+            {livePrice !== null ? (
+              <>
+                <strong
+                  data-testid="phone-stock-price"
+                  className={`num phone-stock-price-value ${dirClass}`}
+                >
+                  {formatPrice(livePrice, isIndex)}
+                </strong>
+                {(liveChange !== null || liveRate !== null) && (
+                  <span data-testid="phone-stock-change" className={`num phone-stock-change ${dirClass}`}>
+                    {glyph && <span aria-hidden="true">{glyph} </span>}
+                    {liveChange !== null && <span>{formatChange(liveChange, isIndex)} </span>}
+                    {liveRate !== null && <span>{formatPercent(liveRate)}</span>}
+                  </span>
+                )}
+              </>
+            ) : (
+              <strong data-testid="phone-stock-price" className="num phone-stock-price-value text-text-3">
+                —
+              </strong>
+            )}
+          </div>
+
+          {!isIndex && <ConsensusDots axes={consensusAxes} />}
+          {!publicMode && (
+            <ConnectionIndicator view={connection} short className="phone-stock-conn" />
+          )}
+        </div>
+
+        {phoneBarState !== null && (
+          <div
+            ref={toolbarRef}
+            className="phone-replay-morph"
+            role="toolbar"
+            aria-label="호가 복기 툴바"
+            data-mode={phoneBarState.mode}
+            tabIndex={-1}
+          >
+            <PhoneReplayBar
+              state={phoneBarState}
+              scrubber={tickScrubber}
+              onSwitchToExplore={() => useTickReplayStore.getState().returnToExplore()}
+              onExit={exitActiveReplay}
+            />
+          </div>
+        )}
+      </div>
+
+      <div
+        className="phone-replay-scrubrow"
+        data-open={tickActive ? "true" : "false"}
+        aria-hidden={!tickActive || undefined}
+      >
+        <div>
+          {tickActive && activeTick !== null && (
+            <PhoneTickReplayScrubber active={activeTick} scrubber={tickScrubber} />
+          )}
+        </div>
+      </div>
+
+      <div className="empty:hidden">
+        <ChartJumpChip cellId={cellId} variant="phone" />
+      </div>
+    </header>
+  );
+}
