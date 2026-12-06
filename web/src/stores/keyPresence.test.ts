@@ -161,7 +161,9 @@ describe("키 보유 스토어", () => {
     expect(state().keys[0]!.account).toBe("5000000100");
 
     state().receiveEvent({ type: "key", key: A, view: { type: "blocked", reason: "token_rejected", sinceMs: 3 } });
-    expect(hasDirectAccount(state())).toBe(false);
+    expect(hasDirectAccount(state())).toBe(true);
+    state().receiveEvent({ type: "key", key: A, view: { type: "blocked", reason: "token_lost", sinceMs: 3 } });
+    expect(hasDirectAccount(state())).toBe(true);
     state().receiveEvent({ type: "key", key: A, view: { type: "blocked", reason: "in_use_elsewhere", sinceMs: 4 } });
     expect(hasDirectAccount(state())).toBe(false);
     state().receiveEvent(view(A, "ready"));

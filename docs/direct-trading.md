@@ -77,7 +77,7 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 - `web/src/gateway/transport.ts`의 `DirectCaller`가 `GatewayCaller` 자리를 대신한다. 주문 로직(`GatewayOrders`)은 그대로 쓰고, 멱등 키는 `commandId`다.
 - 계좌 목록은 기다리지 않고 바로 답한다. 엔진 행(`key_account`로 계좌를 배운 키움 키) 뒤에 앱 전용 행(금고 키 목록의 한투 계좌, `appOnlyRows`)을 이어 붙인다. 앱 전용 행은 포트폴리오 표시용이고 주문 스위치 대상이 아니다. 키 설정의 [주문 켜기](`GatewayOrderSwitch`)는 `webOrderLocked` 계좌를 제외한 계좌만 목록과 확인 입력에 쓰고, 앱 전용 계좌뿐이면 주문 켜기 칸을 만들지 않는다.
-- 키 보유 스토어(`stores/keyPresence.ts`)의 키 `account`는 쓸 수 있는 키에서만 나온다. 키가 쓰지 않음·차단·다른 곳 사용(`elsewhere`·`taken_over`)이면 배운 계좌를 키 목록에서 가리고, 다시 쓸 수 있게 되면 새 사건 없이 돌려놓는다. 가려진 동안은 계좌 서명이 바뀌어 주문 계좌 목록을 다시 읽고 키 연결 게이트가 닫혀 주문창의 조회 폴링이 멈춘다.
+- 키 보유 스토어(`stores/keyPresence.ts`)의 키 `account`는 쓸 수 있는 키에서만 나온다. 키가 쓰지 않음·다른 곳 사용(`elsewhere`·`taken_over`, 보기 `in_use_elsewhere`)이면 배운 계좌를 키 목록에서 가리고, 다시 쓸 수 있게 되면 새 사건 없이 돌려놓는다. 토큰 거절·끊김(`token_rejected`·`token_lost`)은 가리지 않아 계좌 모아보기가 흐린 마지막 값과 "다시 연결 필요"를 보인다. 가려진 동안은 계좌 서명이 바뀌어 주문 계좌 목록을 다시 읽고 키 연결 게이트가 닫혀 주문창의 조회 폴링이 멈춘다.
 - 주문 스위치(`order_switch`)는 엔진에만 보낸다. 엔진이 준비되지 않았으면 `not_connected`다.
 - 기간 체결(`fills_range`)은 오늘만 준다. 범위가 오늘을 포함하면 당일 체결을 하루치로 감싸고, 아니면 `unsupported`다. 일지는 `unsupported`를 오류로 보이지 않고 "이 계좌의 체결 내역은 오늘 것만 볼 수 있습니다"와 [오늘로 돌아가기] 단추로 보인다(`TodayOnlyNotice`).
 - `resolve_order`는 엔진이 준비됐으면 엔진으로 보내고, 아니면 `not_connected`다.

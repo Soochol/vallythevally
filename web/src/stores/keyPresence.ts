@@ -43,7 +43,7 @@ interface KeyPresenceState {
 const EMPTY = { listings: [] as readonly EngineKeyListing[], keys: [] as readonly PresenceKey[], appOnlyAccounts: [] as readonly AppOnlyAccountListing[], pool: null, seats: new Map<string, string>(), overflow: new Set<string>(), views: {}, accounts: {}, owners: {} };
 
 function holdsAccount(disabled: boolean, view: EngineKeyView | null, owner: KeyOwner): boolean {
-  return !disabled && view?.type !== "disabled" && view?.type !== "blocked" && owner !== "elsewhere" && owner !== "taken_over";
+  return !disabled && view?.type !== "disabled" && !(view?.type === "blocked" && view.reason === "in_use_elsewhere") && owner !== "elsewhere" && owner !== "taken_over";
 }
 
 function derive(listings: readonly EngineKeyListing[], views: KeyPresenceState["views"], accounts: KeyPresenceState["accounts"], owners: KeyPresenceState["owners"]): PresenceKey[] {
