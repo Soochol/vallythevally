@@ -11,6 +11,8 @@ import { useDensity, useTradeHighlightThreshold, useTradesMinAmount, useUiStore,
 import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
+import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
+import { HISTORY_EDGE_TITLE } from "../history-edge/historyEdge";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
@@ -207,7 +209,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
       {isLive && history === "failed" && <Notice tone="danger" className="mw-notice" action={{ label: "다시 시도", onClick: retry }}>당일 체결을 불러오지 못했습니다</Notice>}
       <div className="tr-body" data-testid="trade-body">
         {replay.kind === "none" ? (
-          <EmptyState title={replay.reason} />
+          replay.edge !== undefined ? <HistoryEdgeEmpty edge={replay.edge} /> : <EmptyState title={replay.reason} />
         ) : (
           <>
             {isLive && pendingCount > 0 && (
@@ -250,7 +252,13 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                   )}
                   {bottom.kind === "start-of-day" && <span>09:00:00 장 시작까지 모두 봤습니다</span>}
                   {bottom.kind === "capped" && <span>최근 5,000건까지 이어 봅니다 · 더 이전은 호가 복기</span>}
-                  {bottom.kind === "unavailable" && <span>이전 체결은 수집 종목에서만 이어 봅니다</span>}
+                  {bottom.kind === "unavailable" && (
+                    <span>
+                      {bottom.reason === "symbol_not_collected"
+                        ? HISTORY_EDGE_TITLE.noSymbolData
+                        : HISTORY_EDGE_TITLE.missingDay}
+                    </span>
+                  )}
                 </div>
               )}
               {empty && (replay.kind === "past" || history !== "failed") && (

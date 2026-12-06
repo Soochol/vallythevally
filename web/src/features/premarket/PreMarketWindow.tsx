@@ -6,6 +6,8 @@ import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { serverNow, useServerClock } from "../../stores/serverClock";
+import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
+import { resolveHistoryEdge } from "../history-edge/historyEdge";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
 import { Popover } from "../overlay/Popover";
@@ -194,7 +196,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
           ) : null}
         </div>
 
-        {stockSymbol !== null && (
+        {stockSymbol !== null && rangeDates.length > 0 && (
           <div className="pm-head-controls">
             <div className="ui-seg" data-size="xs" role="group" aria-label="비교 기간">
               <button
@@ -310,7 +312,14 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
         !connected ? (
           <FeedConnectGate message={linkUserText(link)} />
         ) : (
-          <EmptyState title="수집된 장전 예상체결 자료가 없습니다" />
+          <HistoryEdgeEmpty
+            edge={resolveHistoryEdge({
+              requestedDate: todayKst,
+              availableDays,
+              absence: "empty",
+              today: todayKst,
+            })}
+          />
         )
       ) : (
         <>

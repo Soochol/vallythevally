@@ -18,6 +18,7 @@ import { type InfoPager, useInfoPager, useLadderMarket } from "../market-window/
 import { ExpectedDockedPanel, ExpectedMiniPanelAnchor } from "../expected-history/ExpectedPanelView";
 import { useExpectedPanel } from "../expected-history/useExpectedPanel";
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
+import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { ladderRowHeightPx } from "../order/orderSettings";
 import { ExpectedEndedChip, ExpectedEndedHeaderBar, ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
@@ -75,7 +76,9 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
   );
 
   const ladder = (() => {
-    if (replay.kind === "none") return <EmptyState title={replay.reason} />;
+    if (replay.kind === "none") {
+      return replay.edge !== undefined ? <HistoryEdgeEmpty edge={replay.edge} /> : <EmptyState title={replay.reason} />;
+    }
     if (replay.kind === "past") {
       const ref = market.replayRef!;
       const rows = rowsPerSide >= ROWS_ABOVE_BASE ? market.pastRows : withVisibleRepeats(visibleLadderRows(market.pastRows, rowsPerSide), replay.lastPrice);

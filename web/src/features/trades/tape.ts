@@ -58,6 +58,8 @@ export interface TapeSegment {
   readonly upperSecond: number;
 }
 
+export type TapeUnavailableReason = "day_not_collected" | "symbol_not_collected";
+
 export type TapeBottom =
   | { readonly kind: "idle" }
   | { readonly kind: "more"; readonly untilSecond: number; readonly floorWon: number; readonly cursor?: string }
@@ -65,7 +67,7 @@ export type TapeBottom =
   | { readonly kind: "failed"; readonly untilSecond: number; readonly floorWon: number; readonly cursor?: string }
   | { readonly kind: "start-of-day" }
   | { readonly kind: "capped" }
-  | { readonly kind: "unavailable" };
+  | { readonly kind: "unavailable"; readonly reason: TapeUnavailableReason };
 
 export type OlderRequestState =
   | { readonly kind: "loading"; readonly untilSecond: number; readonly floorWon: number }
@@ -598,7 +600,7 @@ export function tapeReducer(state: TapeState, action: TapeAction): TapeState {
       return state.olderRequest === null ? state : { ...state, olderRequest: null };
     case "older": {
       if (action.page.coverage !== "collected" && action.page.source !== "api") {
-        return { ...state, bottom: { kind: "unavailable" }, olderRequest: null };
+        return { ...state, bottom: { kind: "unavailable", reason: action.page.coverage }, olderRequest: null };
       }
       const rows = tradePrintRows(action.page.trades, state.nextKey);
       const nextKey = state.nextKey + action.page.trades.length;

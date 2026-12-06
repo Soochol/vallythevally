@@ -1,14 +1,24 @@
 // @vitest-environment happy-dom
 import { screen } from "@testing-library/react";
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
+import { barInterval } from "../../chart/crosshairSync";
 import { windowId } from "../../layout/kinds";
+import { useBookReplayStore } from "../../stores/bookReplay";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { useServerClock } from "../../stores/serverClock";
+import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { ProgramWindow } from "./ProgramWindow";
 
 resetDomAfterEach();
+
+afterEach(() => {
+  useBookReplayStore.getState().clear();
+  useUiStore.getState().setBookReplay(false);
+  useServerClock.setState({ serverTimeOrigin: null });
+});
 
 test("순매수 수량이 양수이고 금액이 음수면 금액 표식은 down 방향을 따른다", async () => {
   stubFetch((call) => {
@@ -68,4 +78,105 @@ test("순매수 수량이 양수이고 금액이 음수면 금액 표식은 down
   expect(amount.getAttribute("data-dir")).toBe("down");
   expect(amount.textContent).toBe("−1.23억원");
   client.clear();
+});
+
+test("수집된 날 첫 프로그램 체결 이전과 KRX 아카이브 날은 기존 past 안내를 유지한다", async () => {
+  const bar = barInterval(Date.parse("2026-11-06T09:00:00+09:00") / 1000, "5m");
+  let venueScope: "krx_archive" | undefined;
+  stubFetch((call) => {
+    if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === "/api/symbols/005930/book-replay/days") {
+      return { body: { symbol: "005930", days: ["20261106"] } };
+    }
+    if (call.pathname === "/api/symbols/005930/book-replay/program") {
+      return {
+        body: {
+          symbol: "005930",
+          date: "20261106",
+          coverage: "collected",
+          venueScope,
+          previousClose: 70_000,
+          gaps: [],
+          rows: [],
+        },
+      };
+    }
+    if (call.pathname === "/api/symbols/005930/program-trades") {
+      return { body: { symbol: "005930", skippedRows: 0, points: [] } };
+    }
+    if (call.pathname === "/api/symbols/005930") {
+      return { body: { code: "005930", name: "삼성전자", market: "kospi", listed: true, kind: "stock", nxtEnabled: true } };
+    }
+    return { body: {} };
+  });
+
+  useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-09T10:00:00+09:00") - performance.now() });
+  const cell = windowId("cell-0");
+  useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  useLayoutStore.getState().setSymbol(cell, { code: "005930" });
+  const programId = useLayoutStore.getState().openWindow("program", undefined, { link: null })!;
+  useSelectionStore.setState({ activeCell: cell });
+  useUiStore.getState().setBookReplay(true);
+  useBookReplayStore.getState().point("005930", bar, 70_000, cell);
+
+  const first = renderWithProviders(<ProgramWindow id={programId} />);
+  expect(await screen.findByText("이 시각까지 프로그램 매매 자료가 없습니다")).toBeTruthy();
+  expect(screen.getByTestId("program-window").getAttribute("data-replay")).toBe("past");
+  first.unmount();
+  first.client.clear();
+
+  venueScope = "krx_archive";
+  const archive = renderWithProviders(<ProgramWindow id={programId} />);
+  expect(await screen.findByText("KRX 아카이브에는 프로그램 매매 데이터가 없습니다")).toBeTruthy();
+  expect(screen.getByTestId("program-window").getAttribute("data-replay")).toBe("past");
+  archive.client.clear();
+});
+
+test("프로그램 복기는 archiveDays를 제외하고 실제 프로그램 수집 첫 날부터 있습니다를 보인다", async () => {
+  const bar = barInterval(Date.parse("2026-11-01T09:00:00+09:00") / 1000, "5m");
+  stubFetch((call) => {
+    if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === "/api/symbols/005930/book-replay/days") {
+      return {
+        body: {
+          symbol: "005930",
+          days: ["20261102", "20261106"],
+          archiveDays: ["20261102"],
+        },
+      };
+    }
+    if (call.pathname === "/api/symbols/005930/book-replay/program") {
+      return {
+        body: {
+          symbol: "005930",
+          date: "20261101",
+          coverage: "day_not_collected",
+          previousClose: null,
+          gaps: [],
+          rows: [],
+        },
+      };
+    }
+    if (call.pathname === "/api/symbols/005930/program-trades") {
+      return { body: { symbol: "005930", skippedRows: 0, points: [] } };
+    }
+    if (call.pathname === "/api/symbols/005930") {
+      return { body: { code: "005930", name: "삼성전자", market: "kospi", listed: true, kind: "stock", nxtEnabled: true } };
+    }
+    return { body: {} };
+  });
+
+  useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-09T10:00:00+09:00") - performance.now() });
+  const cell = windowId("cell-0");
+  useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  useLayoutStore.getState().setSymbol(cell, { code: "005930" });
+  const programId = useLayoutStore.getState().openWindow("program", undefined, { link: null })!;
+  useSelectionStore.setState({ activeCell: cell });
+  useUiStore.getState().setBookReplay(true);
+  useBookReplayStore.getState().point("005930", bar, 70_000, cell);
+
+  const view = renderWithProviders(<ProgramWindow id={programId} />);
+  expect(await screen.findByText("이 날짜 이전 자료는 없습니다")).toBeTruthy();
+  expect(await screen.findByText("11/06부터 있습니다")).toBeTruthy();
+  view.client.clear();
 });

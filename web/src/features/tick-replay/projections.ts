@@ -3,6 +3,7 @@ import type { ActiveTickReplayState } from "../../stores/tickReplay";
 import { REPLAY_REASON, type ReplayView } from "../book-replay/replay";
 import type { TradesReplayView } from "../book-replay/tradesReplay";
 import type { ProgramReplayView } from "../book-replay/useProgramReplay";
+import type { HistoryEdge } from "../history-edge/historyEdge";
 import type { BookLevel } from "../market-window/ladder";
 import type { ProgramLine, ProgramRow } from "../program/program";
 import type { ReplayEngineFrame } from "../replay-core/replayEngine";
@@ -10,13 +11,23 @@ import type { TradeRow } from "../trades/tape";
 
 const MAX_BOOK_REPLAY_TRADES = 10;
 
-function unavailableReason(active: ActiveTickReplayState, frame: ReplayEngineFrame | null): string | null {
-  if (active.load.kind === "loading") return REPLAY_REASON.loading;
-  if (active.load.kind === "empty") return active.load.reason;
-  if (active.load.kind === "error") return active.load.message;
-  if (active.session === null || frame === null) return REPLAY_REASON.loading;
-  if (frame.buffering) return REPLAY_REASON.loading;
-  if (frame.inGap) return REPLAY_REASON.gap;
+type UnavailableReplay = {
+  readonly kind: "none";
+  readonly reason: string;
+  readonly edge?: HistoryEdge;
+};
+
+function unavailableView(active: ActiveTickReplayState, frame: ReplayEngineFrame | null): UnavailableReplay | null {
+  if (active.load.kind === "loading") return { kind: "none", reason: REPLAY_REASON.loading };
+  if (active.load.kind === "empty") {
+    return active.load.edge !== undefined
+      ? { kind: "none", reason: active.load.reason, edge: active.load.edge }
+      : { kind: "none", reason: active.load.reason };
+  }
+  if (active.load.kind === "error") return { kind: "none", reason: active.load.message };
+  if (active.session === null || frame === null) return { kind: "none", reason: REPLAY_REASON.loading };
+  if (frame.buffering) return { kind: "none", reason: REPLAY_REASON.loading };
+  if (frame.inGap) return { kind: "none", reason: REPLAY_REASON.gap };
   return null;
 }
 
@@ -42,8 +53,8 @@ export function projectTickReplayBook(
   active: ActiveTickReplayState,
   frame: ReplayEngineFrame | null,
 ): ReplayView {
-  const reason = unavailableReason(active, frame);
-  if (reason !== null) return { kind: "none", reason };
+  const unavailable = unavailableView(active, frame);
+  if (unavailable !== null) return unavailable;
   const session = active.session!;
   const currentFrame = frame!;
   const at = session.dayStartUnix + Math.floor(currentFrame.cursorMs / 1_000);
@@ -87,8 +98,8 @@ export function projectTickReplayTrades(
   frame: ReplayEngineFrame | null,
   minWon: number,
 ): TradesReplayView {
-  const reason = unavailableReason(active, frame);
-  if (reason !== null) return { kind: "none", reason };
+  const unavailable = unavailableView(active, frame);
+  if (unavailable !== null) return unavailable;
   const session = active.session!;
   const currentFrame = frame!;
   const at = session.dayStartUnix + Math.floor(currentFrame.cursorMs / 1_000);
@@ -124,8 +135,8 @@ export function projectTickReplayProgram(
   active: ActiveTickReplayState,
   frame: ReplayEngineFrame | null,
 ): ProgramReplayView {
-  const reason = unavailableReason(active, frame);
-  if (reason !== null) return { kind: "none", reason };
+  const unavailable = unavailableView(active, frame);
+  if (unavailable !== null) return unavailable;
   const session = active.session!;
   const currentFrame = frame!;
   const at = session.dayStartUnix + Math.floor(currentFrame.cursorMs / 1_000);

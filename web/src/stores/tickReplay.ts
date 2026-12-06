@@ -4,6 +4,7 @@ import type { SymbolCode } from "../api/generated/SymbolCode";
 import { barInterval } from "../chart/crosshairSync";
 import type { WindowId } from "../layout/kinds";
 import { clearBookReplayPointing } from "../features/book-replay/pointScheduler";
+import type { HistoryEdge } from "../features/history-edge/historyEdge";
 import {
   DEFAULT_SKIP_IDLE_MS,
   type PlaybackMode,
@@ -96,7 +97,7 @@ export interface TickReplayTarget {
 export type TickReplayLoadState =
   | { readonly kind: "loading" }
   | { readonly kind: "ready" }
-  | { readonly kind: "empty"; readonly reason: string }
+  | { readonly kind: "empty"; readonly reason: string; readonly edge?: HistoryEdge }
   | { readonly kind: "error"; readonly message: string };
 
 export interface ActiveTickReplayState {

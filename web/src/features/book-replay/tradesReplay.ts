@@ -4,13 +4,14 @@ import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { gapContaining, kstDayBounds } from "../brokers/history";
+import { formatHistoryEdgeLine, resolveHistoryEdge, type HistoryEdge } from "../history-edge/historyEdge";
 import { secondOfDay, type GapRow, type TapeEntry, type TradeRow } from "../trades/tape";
 import { REPLAY_REASON } from "./replay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 export type TradesReplayView =
   | { readonly kind: "live" }
-  | { readonly kind: "none"; readonly reason: string }
+  | { readonly kind: "none"; readonly reason: string; readonly edge?: HistoryEdge }
   | {
       readonly kind: "past";
       readonly at: UnixSeconds;
@@ -93,6 +94,8 @@ function buildReplayEntries(
 export function projectTradesReplay(
   cursor: WorkspaceReplayCursor,
   query: TradesReplayQueryState,
+  availableDays?: readonly string[],
+  today?: string,
 ): TradesReplayView {
   if (cursor.kind === "live") return LIVE_TRADES_VIEW;
   if (cursor.kind === "in_progress") return { kind: "none", reason: REPLAY_REASON.inProgress };
@@ -101,8 +104,15 @@ export function projectTradesReplay(
   if (data === undefined) {
     return { kind: "none", reason: query.isError ? REPLAY_REASON.failed : REPLAY_REASON.loading };
   }
-  if (data.coverage === "day_not_collected") return { kind: "none", reason: REPLAY_REASON.dayNotCollected };
-  if (data.coverage === "symbol_not_collected") return { kind: "none", reason: REPLAY_REASON.symbolNotCollected };
+  if (data.coverage === "day_not_collected" || data.coverage === "symbol_not_collected") {
+    const edge = resolveHistoryEdge({
+      requestedDate: cursor.date,
+      availableDays,
+      absence: data.coverage,
+      today,
+    });
+    return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
+  }
   if (gapContaining(data.gaps, cursor.at) !== null) return { kind: "none", reason: REPLAY_REASON.gap };
 
   return {

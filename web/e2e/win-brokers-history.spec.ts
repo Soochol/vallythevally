@@ -215,6 +215,10 @@ test("호가 복기에서 미수집 과거일은 안내를 보이고 수집일 �
   });
   const counts = { past: 0, uncollected: 0 };
   scenario.reply("/api/book-replay/access", { body: { available: true } });
+  scenario.on(
+    (url) => url.pathname === "/api/symbols/005930/brokers/days",
+    () => ({ body: { symbol: "005930", days: [PAST, TODAY] } }),
+  );
   scenario.on((url) => url.pathname === "/api/symbols/005930/brokers", (request) => {
     const query = new URL(request.url()).searchParams;
     const requested = query.get("date");
@@ -243,7 +247,9 @@ test("호가 복기에서 미수집 과거일은 안내를 보이고 수집일 �
   const emptyPos = await barCoordinate(page, at("09:30:00", "2026-11-05"));
   await page.mouse.move(emptyPos.x, emptyPos.y);
   await expect(window_(page).getByTestId("brokers-sync-date")).toHaveText("11-05");
-  await expect(window_(page)).toContainText("이 날은 수집하지 않았습니다");
+  await expect(window_(page).getByTestId("replay-strip")).toHaveText("이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다");
+  await expect(window_(page)).toContainText("이 날짜 이전 자료는 없습니다");
+  await expect(window_(page)).toContainText("11/06부터 있습니다");
   expect(counts.uncollected).toBe(1);
 
   await page.mouse.move(pastPos.x, pastPos.y);

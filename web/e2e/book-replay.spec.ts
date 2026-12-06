@@ -554,3 +554,89 @@ test("KRX 단독 아카이브 수집본을 가리키면 10호가 상태 줄에 K
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
   await expect(bookWindow(page).getByTestId("replay-archive-badge")).toHaveText("KRX 단독");
 });
+
+test("첫 수집일 이전 날짜는 symbol_not_collected여도 MM/DD부터 있습니다를 보인다", async ({ page, scenario }) => {
+  const prevDay = MIDNIGHT - 86_400;
+  const prevAt = (hour: number, minute: number) => prevDay + hour * 3600 + minute * 60;
+  const twoDayBars: Bar[] = [
+    ...Array.from({ length: 15 }, (_, i) => ({
+      t: prevAt(9, i * 5),
+      o: 70_000,
+      h: 70_200,
+      l: 69_900,
+      c: 70_100,
+      v: 500,
+    })),
+    ...Array.from({ length: 15 }, (_, i) => ({
+      t: at(9, i * 5),
+      o: 71_000,
+      h: 71_200,
+      l: 70_900,
+      c: 71_100,
+      v: 600,
+    })),
+  ];
+  seedLayout(scenario);
+  seedMarket(scenario, 80_000);
+  scenario.reply((url) => url.pathname === "/api/bars", {
+    body: { symbol: CODE, venue: "combined", period: "5m", bars: twoDayBars, current: null, nextBefore: prevAt(8, 55), seq: null },
+  });
+  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/days`, {
+    body: { symbol: CODE, days: ["20261123"] },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
+    body: {
+      symbol: CODE,
+      date: "20261122",
+      coverage: "symbol_not_collected",
+      previousClose: null,
+      covered: [],
+      books: [],
+      trades: [],
+    } satisfies BookReplayDay,
+  });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await replayToggle(page).click();
+
+  const missingDayPos = await barCoordinate(page, prevAt(9, 0));
+  await page.mouse.move(missingDayPos.x, missingDayPos.y);
+  await frames(page);
+  await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
+  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("이 날짜 이전 자료는 없습니다 · 11/23부터 있습니다");
+  await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("이 날짜 이전 자료는 없습니다");
+  await expect(bookWindow(page).locator(".ui-state-body")).toHaveText("11/23부터 있습니다");
+});
+
+test("수집된 날이 없는 미수집 종목은 통일된 빈 상태 문구를 보인다", async ({ page, scenario }) => {
+  seedLayout(scenario);
+  seedMarket(scenario, 80_000);
+  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/days`, {
+    body: { symbol: CODE, days: [] },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
+    body: {
+      symbol: CODE,
+      date: "20261123",
+      coverage: "symbol_not_collected",
+      previousClose: null,
+      covered: [],
+      books: [],
+      trades: [],
+    } satisfies BookReplayDay,
+  });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await replayToggle(page).click();
+
+  const missingSymbolPos = await barCoordinate(page, at(9, 0));
+  await page.mouse.move(missingSymbolPos.x, missingSymbolPos.y);
+  await frames(page);
+  await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
+  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("이 종목은 자료가 없습니다");
+  await expect(bookWindow(page).locator(".ui-state-title")).toHaveText("이 종목은 자료가 없습니다");
+});

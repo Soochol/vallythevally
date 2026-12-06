@@ -1,13 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { bookReplayTradesQueryKey, TODAY_REFETCH_MS, useBookReplayTrades } from "../../api/bookReplay";
+import { bookReplayTradesQueryKey, TODAY_REFETCH_MS, useBookReplayDays, useBookReplayTrades } from "../../api/bookReplay";
 import type { BookReplayTrades } from "../../api/generated/BookReplayTrades";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import { gapContaining } from "../brokers/history";
 import { projectTickReplayTrades } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
+import { kstDateOf } from "./replay";
 import { projectTradesReplay, type TradesReplayView } from "./tradesReplay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
@@ -63,6 +65,8 @@ export function useTradesReplay(
 
   const activeTarget = pointed !== null && settled !== null && settled.code === code && settled.date === pointed.date ? settled : null;
   const targetAligned = activeTarget !== null && pointed !== null && activeTarget.untilSec === pointed.secondOfDay;
+  const serverTimeOrigin = useServerClock((state) => (pointed === null ? null : state.serverTimeOrigin));
+  const today = pointed === null ? undefined : kstDateOf(Math.floor(serverNow(serverTimeOrigin) / 1000));
   const query = useBookReplayTrades(
     code,
     activeTarget?.date ?? null,
@@ -71,6 +75,7 @@ export function useTradesReplay(
     minWon,
     { enabled: activeTarget !== null, isToday: pointed?.isToday },
   );
+  const days = useBookReplayDays(code, pointed !== null).data?.days;
 
   const retryDelay = (() => {
     if (pointed === null || !pointed.isToday || !targetAligned || query.isFetching) return null;
@@ -99,10 +104,15 @@ export function useTradesReplay(
 
   return useMemo(() => {
     if (tickMatch !== null) return projectTickReplayTrades(tickMatch, tickFrame, minWon);
-    return projectTradesReplay(cursor, {
-      data: targetAligned ? query.data : undefined,
-      isPending: !targetAligned || query.isPending,
-      isError: targetAligned && query.isError,
-    });
-  }, [tickMatch, tickFrame, minWon, cursor, targetAligned, query.data, query.isPending, query.isError]);
+    return projectTradesReplay(
+      cursor,
+      {
+        data: targetAligned ? query.data : undefined,
+        isPending: !targetAligned || query.isPending,
+        isError: targetAligned && query.isError,
+      },
+      days,
+      today,
+    );
+  }, [tickMatch, tickFrame, minWon, cursor, targetAligned, query.data, query.isPending, query.isError, days, today]);
 }

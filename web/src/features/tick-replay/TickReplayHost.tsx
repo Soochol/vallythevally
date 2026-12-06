@@ -5,6 +5,7 @@ import { isTypingTarget } from "../../lib/typingTarget";
 import { activeListWindow } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import {
   type ActiveTickReplayState,
   exitActiveReplay,
@@ -12,7 +13,8 @@ import {
   useTickReplayStore,
 } from "../../stores/tickReplay";
 import { useBookReplayPref, useVenue } from "../../stores/ui";
-import { REPLAY_REASON } from "../book-replay/replay";
+import { kstDateOf, REPLAY_REASON } from "../book-replay/replay";
+import { formatHistoryEdgeLine, resolveHistoryEdge } from "../history-edge/historyEdge";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
@@ -76,6 +78,7 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
   const groupSymbols = useLayoutStore((s) => s.groupSymbols);
   const layoutSession = useLayoutStore((s) => s.session);
   const venue = useVenue();
+  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
 
   const initialLayoutRef = useRef({ id: layout.id, session: layoutSession, venue });
   const attachedRef = useRef(false);
@@ -99,16 +102,25 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
       store.setLoad(runId, { kind: "error", message: REPLAY_REASON.failed });
       return;
     }
+    const today = kstDateOf(Math.floor(serverNow(serverTimeOrigin) / 1000));
     if (!data.daysPending && data.days.length > 0 && !data.days.includes(target.date)) {
-      store.setLoad(runId, { kind: "empty", reason: REPLAY_REASON.dayNotCollected });
+      const edge = resolveHistoryEdge({
+        requestedDate: target.date,
+        availableDays: data.days,
+        absence: "day_not_collected",
+        today,
+      });
+      store.setLoad(runId, { kind: "empty", reason: formatHistoryEdgeLine(edge), edge });
       return;
     }
     if (data.replayMeta !== null && data.replayMeta.coverage !== "collected") {
-      const reason =
-        data.replayMeta.coverage === "symbol_not_collected"
-          ? REPLAY_REASON.symbolNotCollected
-          : REPLAY_REASON.dayNotCollected;
-      store.setLoad(runId, { kind: "empty", reason });
+      const edge = resolveHistoryEdge({
+        requestedDate: target.date,
+        availableDays: data.daysPending ? undefined : data.days,
+        absence: data.replayMeta.coverage,
+        today,
+      });
+      store.setLoad(runId, { kind: "empty", reason: formatHistoryEdgeLine(edge), edge });
       return;
     }
     if (data.activeDate !== target.date || data.session === null) return;
@@ -152,6 +164,7 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
     data.activeDate,
     data.session,
     data.isArchive,
+    serverTimeOrigin,
   ]);
 
   useEffect(() => {

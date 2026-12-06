@@ -15,6 +15,8 @@ import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useProgramReplay } from "../book-replay/useProgramReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { formatMonthDay, kstDateOf } from "../brokers/history";
+import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
+import { resolveHistoryEdge } from "../history-edge/historyEdge";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
@@ -306,7 +308,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="none">
         <div className="mw-head"><MarketSymbolName windowId={id} code={code} /></div>
-        <EmptyState title={replay.reason} />
+        {replay.edge !== undefined ? <HistoryEdgeEmpty edge={replay.edge} /> : <EmptyState title={replay.reason} />}
         {statusBar}
       </div>
     );
@@ -340,7 +342,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const showData = !(history.isPending && !hasLive) && !(history.isError && !hasLive) && !(history.isSuccess && past.length === 0 && !hasLive);
   const content = history.isPending && !hasLive ? <Skeleton label="프로그램 매매 불러오는 중" />
     : history.isError && !hasLive ? <ErrorState message="프로그램 매매를 불러오지 못했습니다" retry={() => void history.refetch()} />
-    : history.isSuccess && past.length === 0 && !hasLive ? <EmptyState title="이 종목은 프로그램 매매 자료가 없습니다" />
+    : history.isSuccess && past.length === 0 && !hasLive ? <HistoryEdgeEmpty edge={resolveHistoryEdge({ absence: "symbol_not_collected" })} />
     : <Table lines={lines} previousClose={effectivePreviousClose} truncated={history.data?.truncated === true} droppedLines={live.droppedLines} />;
   return (
     <div className="mw-frame pg" data-testid="program-window" data-symbol={code}>

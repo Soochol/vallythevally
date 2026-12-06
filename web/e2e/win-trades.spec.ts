@@ -795,7 +795,7 @@ test("수집 안 된 종목은 안내 문구를 보이고 390px 폭에서 머리
   });
   await expect(tape).toHaveAttribute("data-held", "");
   await expect(page.getByTestId("trade-older")).toHaveAttribute("data-state", "unavailable");
-  await expect(page.getByTestId("trade-older")).toContainText("이전 체결은 수집 종목에서만 이어 봅니다");
+  await expect(page.getByTestId("trade-older")).toContainText("이 종목은 자료가 없습니다");
 
   emit(scenario, sub, [live("10:00:10", 72_000, 50, "krx")]);
   await expect(page.getByTestId("trade-new-pill")).toHaveText("새 체결 1건 ▲");

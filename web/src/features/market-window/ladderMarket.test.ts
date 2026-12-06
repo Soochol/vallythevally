@@ -142,7 +142,7 @@ describe("resolveLadderMarket", () => {
       previousClose: 69_500,
       fundamentals: undefined,
       symbolKind: "common",
-      replay: { kind: "none", reason: "수집하지 않은 날입니다" },
+      replay: { kind: "none", reason: "이 날은 자료가 없습니다" },
       vi: null,
       nowSeconds: 1_764_032_400,
       skipSpreadGap: false,

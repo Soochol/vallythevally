@@ -1,20 +1,22 @@
 import { useEffect, useMemo } from "react";
-import { TODAY_REFETCH_MS, useBookReplayProgramDay } from "../../api/bookReplay";
+import { TODAY_REFETCH_MS, useBookReplayDays, useBookReplayProgramDay } from "../../api/bookReplay";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { WindowId } from "../../layout/kinds";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import { gapContaining } from "../brokers/history";
+import { formatHistoryEdgeLine, resolveHistoryEdge, type HistoryEdge } from "../history-edge/historyEdge";
 import type { ProgramLine, ProgramRow } from "../program/program";
 import { projectTickReplayProgram } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
 import { sliceProgramReplayAt } from "./programReplay";
-import { REPLAY_REASON } from "./replay";
+import { kstDateOf, REPLAY_REASON } from "./replay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 export type ProgramReplayView =
   | { readonly kind: "live" }
-  | { readonly kind: "none"; readonly reason: string }
+  | { readonly kind: "none"; readonly reason: string; readonly edge?: HistoryEdge }
   | {
       readonly kind: "past";
       readonly at: UnixSeconds;
@@ -32,10 +34,18 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
   const tickMatch = useTickReplayMatch(windowId, code);
   const tickFrame = useTickReplayFrame(tickMatch?.engine ?? null);
   const pointed = tickMatch === null && cursor.kind === "pointed" ? cursor : null;
+  const serverTimeOrigin = useServerClock((state) => (pointed === null ? null : state.serverTimeOrigin));
+  const today = pointed === null ? undefined : kstDateOf(Math.floor(serverNow(serverTimeOrigin) / 1000));
   const query = useBookReplayProgramDay(code, pointed?.date ?? null, {
     enabled: pointed !== null,
     isToday: pointed?.isToday,
   });
+  const daysData = useBookReplayDays(code, pointed !== null).data;
+  const programDays = useMemo(() => {
+    if (daysData === undefined) return undefined;
+    const archive = new Set(daysData.archiveDays ?? []);
+    return archive.size === 0 ? daysData.days : daysData.days.filter((day) => !archive.has(day));
+  }, [daysData]);
 
   const retryDelay = (() => {
     if (pointed === null || !pointed.isToday || query.isFetching) return null;
@@ -72,8 +82,15 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
       if (query.isPending) return { kind: "none", reason: REPLAY_REASON.loading };
       return { kind: "none", reason: REPLAY_REASON.failed };
     }
-    if (data.coverage === "day_not_collected") return { kind: "none", reason: REPLAY_REASON.dayNotCollected };
-    if (data.coverage === "symbol_not_collected") return { kind: "none", reason: REPLAY_REASON.symbolNotCollected };
+    if (data.coverage === "day_not_collected" || data.coverage === "symbol_not_collected") {
+      const edge = resolveHistoryEdge({
+        requestedDate: cursor.date,
+        availableDays: programDays,
+        absence: data.coverage,
+        today,
+      });
+      return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
+    }
     if (gapContaining(data.gaps, cursor.at) !== null) return { kind: "none", reason: REPLAY_REASON.gap };
 
     const slice = sliceProgramReplayAt(data.rows, data.gaps, cursor.date, cursor.at);
@@ -84,5 +101,5 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
       venueScope: data.venueScope,
       ...slice,
     };
-  }, [tickMatch, tickFrame, cursor, query.data, query.isPending, query.isError]);
+  }, [tickMatch, tickFrame, cursor, query.data, query.isPending, query.isError, programDays, today]);
 }
