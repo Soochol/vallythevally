@@ -129,15 +129,14 @@ export function sortAccountHoldings(
 
 export function selectVisibleHoldingCodes(
   rows: readonly Pick<AccountHoldingRow, "code">[],
-  visibleCodes: ReadonlySet<string>,
+  visibleCodes: ReadonlySet<string> | null,
   maxQuotes = PHONE_MAX_QUOTE_SUBSCRIPTIONS,
 ): readonly string[] {
   if (rows.length === 0 || maxQuotes <= 0) return [];
   const cap = Math.min(maxQuotes, PHONE_MAX_QUOTE_SUBSCRIPTIONS);
   const picked: string[] = [];
   const seen = new Set<string>();
-  const source = visibleCodes.size > 0 ? rows.filter((row) => visibleCodes.has(row.code)) : rows;
-  const list = source.length > 0 ? source : rows;
+  const list = visibleCodes === null ? rows : rows.filter((row) => visibleCodes.has(row.code));
   for (const row of list) {
     if (seen.has(row.code)) continue;
     seen.add(row.code);

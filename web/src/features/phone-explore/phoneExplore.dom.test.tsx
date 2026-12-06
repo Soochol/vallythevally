@@ -11,6 +11,7 @@ import { screensQuery } from "../../api/screener";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { quoteBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { PhoneLiveProvider, type PhoneScreenProps } from "../phone-shell";
 import PhoneExploreScreen from "./screen";
@@ -169,5 +170,30 @@ describe("PhoneExploreScreen", () => {
     );
 
     expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it("F28: 숨겨진 상태(liveActive=false)에서 거래소를 바꿔도 백그라운드 /api/rankings 요청이 발생하지 않는다", async () => {
+    const fetchSpy = vi.spyOn(rankingsApi, "fetchRanking");
+    const { rerender, props, queryClient } = renderExplore({}, true);
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    });
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=explore"]}>
+          <PhoneLiveProvider active={false} visible={false} resumeCount={0}>
+            <PhoneExploreScreen {...props} active={false} liveActive={false} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    fetchSpy.mockClear();
+    useUiStore.getState().setVenue("krx");
+    await Promise.resolve();
+    expect(fetchSpy).toHaveBeenCalledTimes(0);
+    useUiStore.getState().setVenue("combined");
   });
 });

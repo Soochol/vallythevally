@@ -86,7 +86,8 @@ export function useHomeData({
   const sectorsOn = useOverviewOn("sectors");
   const streaksOn = useOverviewOn("streaks");
 
-  const overviewGate = liveActive && connected;
+  const liveGate = active && liveActive;
+  const overviewGate = liveGate && connected;
   const kospiIndexQuery = useMarketIndex("kospi", { enabled: overviewGate && indexOn });
   const kosdaqIndexQuery = useMarketIndex("kosdaq", { enabled: overviewGate && indexOn });
   const flowQuery = useMarketFlow("kospi", "5", { enabled: overviewGate && flowOn });
@@ -115,18 +116,18 @@ export function useHomeData({
   const quotesQuery = useQuery({
     queryKey: ["phone-home", "quotes", venue, candidatesKey] as const,
     queryFn: ({ signal }) => fetchQuotes(candidates, venue, signal),
-    enabled: active && candidates.length > 0,
+    enabled: liveGate && candidates.length > 0,
     staleTime: HOME_SNAPSHOT_STALE_MS,
-    refetchInterval: liveActive ? HOME_SNAPSHOT_STALE_MS : false,
+    refetchInterval: liveGate ? HOME_SNAPSHOT_STALE_MS : false,
     retry: false,
   });
 
   const microQuery = useQuery({
     queryKey: ["phone-home", "micro", candidatesKey] as const,
     queryFn: ({ signal }) => fetchWatchMicro(candidates, signal),
-    enabled: active && candidates.length > 0,
+    enabled: liveGate && candidates.length > 0,
     staleTime: HOME_SNAPSHOT_STALE_MS,
-    refetchInterval: liveActive ? HOME_SNAPSHOT_STALE_MS : false,
+    refetchInterval: liveGate ? HOME_SNAPSHOT_STALE_MS : false,
     retry: false,
   });
 
@@ -159,14 +160,9 @@ export function useHomeData({
       },
     ];
 
-    const hasAnyCandidateSignal =
-      quotesQuery.data !== undefined
-      || microQuery.data !== undefined
-      || brokerBook !== null
-      || kospiStreaksQuery.data !== undefined
-      || kosdaqStreaksQuery.data !== undefined;
+    const quotesSettled = quotesQuery.data !== undefined || quotesQuery.isError;
 
-    if (!hasAnyCandidateSignal && cachedSnapshot && cachedSnapshot.movers.length > 0) {
+    if (!quotesSettled && cachedSnapshot && cachedSnapshot.movers.length > 0) {
       const candidateSet = new Set(candidates);
       const cachedMatching = cachedSnapshot.movers.filter((item) => candidateSet.has(item.symbol));
       if (cachedMatching.length > 0) return cachedMatching;
@@ -188,6 +184,7 @@ export function useHomeData({
     cachedSnapshot,
     symbolInfos,
     quotesQuery.data,
+    quotesQuery.isError,
     microQuery.data,
     proQuery.data,
     kospiStreaksQuery.data,
@@ -328,6 +325,12 @@ export function useHomeData({
 
   const fromCache = !hasLiveIndex && cachedSnapshot !== null;
 
+  const cachedMovers = cachedSnapshot?.movers ?? [];
+  const moversReadyForSnapshot =
+    candidates.length === 0
+    || quotesQuery.data !== undefined
+    || cachedMovers.length === 0;
+
   useEffect(() => {
     if (!hasLiveData) return;
     writeHomeSnapshot({
@@ -336,10 +339,10 @@ export function useHomeData({
       indices,
       breadth,
       subjects,
-      movers,
+      movers: moversReadyForSnapshot ? movers : cachedMovers,
       sectorTiles,
     });
-  }, [hasLiveData, indices, breadth, subjects, movers, sectorTiles]);
+  }, [hasLiveData, indices, breadth, subjects, movers, moversReadyForSnapshot, cachedMovers, sectorTiles]);
 
   const lastResumeRef = useRef(resumeCount);
   const refetchAll = () => {

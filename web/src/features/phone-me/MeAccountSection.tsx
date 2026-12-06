@@ -145,17 +145,14 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
     key: "weight",
     direction: "desc",
   });
-  const [visibleCodes, setVisibleCodes] = useState<ReadonlySet<string>>(() => new Set());
+  const [visibleCodes, setVisibleCodes] = useState<ReadonlySet<string> | null>(null);
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const rawHoldings = balanceQuery.data?.holdings ?? [];
-  const initialOrderedCodes = useMemo(
-    () =>
-      rawHoldings
-        .filter((holding) => holding.quantity > 0)
-        .map((holding) => ({ code: holding.code })),
-    [rawHoldings],
-  );
+  const initialOrderedCodes = useMemo(() => {
+    if (balanceQuery.data === undefined) return [];
+    const base = buildAccountSummaryView(balanceQuery.data, [], EMPTY_QUOTES);
+    return sortAccountHoldings(base.holdings, sort).map((row) => ({ code: row.code }));
+  }, [balanceQuery.data, sort]);
 
   const leasedCodes = useMemo(
     () => selectVisibleHoldingCodes(initialOrderedCodes, visibleCodes, PHONE_MAX_QUOTE_SUBSCRIPTIONS),
@@ -190,9 +187,15 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
 
   useEffect(() => {
     const container = tableContainerRef.current;
-    if (!container || typeof IntersectionObserver === "undefined" || holdingsSignature === "") return;
+    if (!container || typeof IntersectionObserver === "undefined" || holdingsSignature === "") {
+      setVisibleCodes(null);
+      return;
+    }
     const rows = [...container.querySelectorAll<HTMLElement>("tbody tr[data-row]")];
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      setVisibleCodes(null);
+      return;
+    }
 
     const visible = new Set<string>();
     const observer = new IntersectionObserver(

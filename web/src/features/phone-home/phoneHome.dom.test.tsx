@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,7 +11,7 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { PhoneLiveProvider } from "../phone-shell/usePhoneVisibility";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
-import { HOME_SNAPSHOT_KEY, writeHomeSnapshot } from "./cache";
+import { HOME_SNAPSHOT_KEY, readHomeSnapshot, writeHomeSnapshot } from "./cache";
 import PhoneHomeScreen from "./screen";
 import type { HomeSnapshot } from "./types";
 
@@ -265,5 +265,76 @@ describe("PhoneHomeScreen DOM behavior", () => {
     renderHome(makeProps({ active: true, liveActive: true }));
     const overviewCallsWhenLive = fetchMock.mock.calls.filter(([input]) => String(input).includes("/api/market-overview/"));
     expect(overviewCallsWhenLive.length).toBeGreaterThan(0);
+  });
+
+  it("F19: liveActive=false일 때 quotes·micro 조회를 막고, streaks가 quotes보다 먼저 와도 캐시된 movers 가격을 null로 덮어쓰지 않는다", async () => {
+    writeHomeSnapshot(CACHED_SNAPSHOT);
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["000660"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+        },
+      ],
+      revision: 1,
+      loadedRevision: 1,
+    });
+
+    const fetchMock = vi.fn((input: unknown) => {
+      const url = String(input);
+      if (url.includes("/api/market-overview/streaks")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              buying: { status: "ok", value: { rows: [] } },
+              selling: { status: "ok", value: { rows: [] } },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/market-overview/index")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              index: { status: "ok", value: { code: "IDX:001", name: "코스피", close: 2660, changeRate: 1.1 } },
+              breadth: { status: "ok", value: { rising: 500, flat: 50, falling: 300 } },
+              investors: { status: "unavailable", reason: "none" },
+              program: { status: "unavailable", reason: "none" },
+              phase: "regular",
+              receivedAt: 1_794_186_100,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const hiddenView = renderHome(makeProps({ active: true, liveActive: false }));
+    const hiddenCalls = fetchMock.mock.calls.map(([input]) => String(input));
+    expect(hiddenCalls.some((u) => u.includes("/api/quotes") || u.includes("/api/micro"))).toBe(false);
+    hiddenView.unmount();
+
+    fetchMock.mockClear();
+    const liveProps = makeProps({ active: true, liveActive: true });
+    const liveView = renderHome(liveProps);
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/market-overview/index"))).toBe(true);
+    });
+    const moverCard = liveView.container.querySelector("[data-mover-symbol='000660']");
+    expect(moverCard).not.toBeNull();
+    fireEvent.click(moverCard!);
+    expect(liveProps.onOpenStock).toHaveBeenCalledWith(
+      "000660",
+      expect.objectContaining({
+        context: expect.objectContaining({ previewPrice: 214_500 }),
+      }),
+    );
+    const persisted = readHomeSnapshot();
+    expect(persisted?.movers[0]?.price).toBe(214_500);
   });
 });

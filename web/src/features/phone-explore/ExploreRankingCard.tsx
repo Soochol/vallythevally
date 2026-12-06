@@ -162,15 +162,18 @@ export function ExploreRankingCard({
   }, [isWhale, slice, venue, market, programDirection]);
 
   const kindOn = isWhale ? true : rankingKindOn(source, ranking.kind);
-  const feedEnabled = !isWhale && connected && kindOn;
+  const feedEnabled = !isWhale && liveActive && connected && kindOn;
   const resetSort = useCallback(() => setSort(null), []);
   const feed = useRankingFeed(ranking, feedEnabled, liveActive, resetSort);
   const retryFeed = feed.retry;
+  const prevFeedEnabledRef = useRef(feedEnabled);
 
   useEffect(() => {
+    const wasEnabled = prevFeedEnabledRef.current;
+    prevFeedEnabledRef.current = feedEnabled;
     if (resumeCount === prevResumeRef.current) return;
     prevResumeRef.current = resumeCount;
-    if (feedEnabled && liveActive) {
+    if (wasEnabled && feedEnabled && liveActive) {
       retryFeed();
     }
   }, [resumeCount, feedEnabled, liveActive, retryFeed]);
