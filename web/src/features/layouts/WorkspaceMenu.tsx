@@ -3,8 +3,9 @@ import { LAYOUT_PRESETS, presetById, type LayoutPresetId } from "../../layout/pr
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useLadderDensity, useUiStore } from "../../stores/ui";
-import { ChevronIcon, CopyIcon, DockIcon, Icon, TrashIcon, UndoIcon } from "../icons";
+import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, Icon, PenIcon, PlusIcon, TrashIcon, UndoIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
+import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
 import { layoutCommands, useLayoutsStore } from "./controller";
 import { formatLayoutUpdatedAt, LayoutPreview } from "./LayoutPreview";
@@ -178,54 +179,66 @@ export function WorkspaceMenu() {
           onKeyDown={handleKeyDown}
         >
           <div className="ws-head">
+            <span className="ws-title">레이아웃</span>
+            <span className="ws-meta">
+              <span className="ws-dot" data-state={dotState} aria-hidden="true" />
+              <span>{statusText}</span>
+            </span>
+          </div>
+          <div className="ws-cur">
             {naming ? (
               <InlineNameForm naming={naming} busy={busy} inputRef={nameInput} />
             ) : (
               <>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="ws-name-btn"
-                  aria-label="이름 바꾸기"
-                  title={`이름 바꾸기: ${layout.name}`}
-                  disabled={busy}
-                  onClick={() => layoutMenu.startNaming("rename")}
-                >
-                  <span className="truncate">{layout.name}</span>
-                </button>
-                <span className="ws-meta">
-                  <span className="ws-dot" data-state={dotState} aria-hidden="true" />
-                  <span>{statusText}</span>
-                </span>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="ws-act"
-                  aria-label="새 이름으로 저장"
-                  title="지금 배치를 새 이름으로 저장"
-                  disabled={busy}
-                  onClick={() => layoutMenu.startNaming("saveAs")}
-                >
-                  <CopyIcon size={13} />
-                  <span>복제</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="ws-act ws-act-sq ws-act-danger"
-                  aria-label="지우기"
-                  title={layouts.length <= 1 ? "레이아웃은 하나 이상 있어야 합니다" : "이 레이아웃 지우기"}
-                  disabled={layouts.length <= 1 || busy}
-                  onClick={() => { void layoutMenu.confirmDelete(); }}
-                >
-                  <TrashIcon size={13} />
-                </button>
+                <div className="ws-cur-info">
+                  <span className="ws-cur-label">지금 레이아웃</span>
+                  <strong className="ws-cur-name">{layout.name}</strong>
+                </div>
+                <div className="ws-cur-acts">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ws-act"
+                    aria-label="이름 바꾸기"
+                    title={`이름 바꾸기: ${layout.name}`}
+                    disabled={busy}
+                    onClick={() => layoutMenu.startNaming("rename")}
+                  >
+                    <PenIcon size={13} />
+                    <span>이름 바꾸기</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ws-act"
+                    aria-label="새 이름으로 저장"
+                    title="지금 배치를 새 이름으로 저장"
+                    disabled={busy}
+                    onClick={() => layoutMenu.startNaming("saveAs")}
+                  >
+                    <CopyIcon size={13} />
+                    <span>복제</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ws-act ws-act-danger"
+                    aria-label="지우기"
+                    title={layouts.length <= 1 ? "레이아웃은 하나 이상 있어야 합니다" : "이 레이아웃 지우기"}
+                    disabled={layouts.length <= 1 || busy}
+                    onClick={() => { void layoutMenu.confirmDelete(); }}
+                  >
+                    <TrashIcon size={13} />
+                    <span>지우기</span>
+                  </button>
+                </div>
               </>
             )}
           </div>
           <div className="ws-body">
-            <div className="ws-list">
-              <div role="group" aria-label="레이아웃 목록">
+            <div className="ws-col">
+              <div className="ws-group-label" aria-hidden="true">다른 레이아웃으로 바꾸기</div>
+              <div className="ws-list" role="group" aria-label="레이아웃 목록">
                 {layouts.map((entry, index) => {
                   const isCurrent = entry.id === layout.id;
                   const hint = isCurrent ? "지금" : formatLayoutUpdatedAt(entry.updatedAt, nowSec);
@@ -242,8 +255,19 @@ export function WorkspaceMenu() {
                       onFocus={() => setPreviewTarget({ kind: "saved", id: entry.id })}
                       onClick={() => { void layoutMenu.select(entry.id); }}
                     >
-                      <span className="ws-idx" aria-hidden="true">{index < 9 ? index + 1 : ""}</span>
-                      <span className="ws-row-name">{entry.name}</span>
+                      {index < 9 ? (
+                        <Kbd className="ws-idx" aria-hidden="true">{index + 1}</Kbd>
+                      ) : (
+                        <span className="ws-idx ws-idx-empty" aria-hidden="true" />
+                      )}
+                      <span className="ws-row-main">
+                        <span className="ws-row-name">{entry.name}</span>
+                        {isCurrent && (
+                          <span className="ws-row-chk" aria-hidden="true">
+                            <CheckIcon size={13} />
+                          </span>
+                        )}
+                      </span>
                       {hint && <span className="ws-row-hint" aria-hidden="true">{hint}</span>}
                     </button>
                   );
@@ -251,11 +275,10 @@ export function WorkspaceMenu() {
               </div>
               <div
                 role="group"
-                aria-label="틀에서 새로 만들기"
+                aria-label="새 레이아웃 만들기"
                 data-layout-presets=""
-                className="mt-1.5 border-t border-[var(--line-subtle)] pt-1.5"
+                className="ws-new-group"
               >
-                <div className="px-2 pb-1 text-[11px] font-medium text-[var(--text-2)]">틀에서 새로 만들기</div>
                 {LAYOUT_PRESETS.map((preset) => (
                   <button
                     key={preset.id}
@@ -263,15 +286,15 @@ export function WorkspaceMenu() {
                     role="menuitem"
                     aria-label={preset.name}
                     data-preset-id={preset.id}
-                    className="ws-row"
+                    className="ws-row ws-new-row"
                     disabled={busy}
                     onMouseEnter={() => setPreviewTarget({ kind: "preset", id: preset.id })}
                     onFocus={() => setPreviewTarget({ kind: "preset", id: preset.id })}
                     onClick={() => { void layoutMenu.createFromPreset(preset.id); }}
                   >
-                    <span className="ws-idx" aria-hidden="true">+</span>
-                    <span className="ws-row-name">{preset.name}</span>
-                    <span className="ws-row-hint" aria-hidden="true">창 {preset.windows.length}</span>
+                    <PlusIcon size={14} />
+                    <span className="ws-new-label">새 레이아웃</span>
+                    <span className="ws-new-sub" aria-hidden="true">{preset.name} 틀 · 창 {preset.windows.length}</span>
                   </button>
                 ))}
               </div>
@@ -309,19 +332,19 @@ export function WorkspaceMenu() {
             )}
           </div>
           <div className="ws-foot" role="group" aria-label="배치">
-            <span className="ws-foot-title">배치</span>
+            <span className="ws-foot-title">창 배치</span>
             <button
               type="button"
               role="menuitem"
-              className={`ws-act${overlaps > 0 ? " ws-act-warn" : ""}`}
+              className="ws-act"
               disabled={busy}
               onClick={() => {
                 layoutCommands.resetPlacement();
                 layoutMenu.dismissMenu();
               }}
             >
-              <TidyIcon size={14} />
-              <span>가지런히</span>
+              <TidyIcon size={13} />
+              <span>가지런히 놓기</span>
               {overlaps > 0 && <span className="ws-act-hint">겹침 {overlaps}</span>}
             </button>
             <button
@@ -337,7 +360,7 @@ export function WorkspaceMenu() {
                 keepFocusInPanel(event.currentTarget);
               }}
             >
-              <UndoIcon size={14} />
+              <UndoIcon size={13} />
               <span>되돌리기</span>
             </button>
             {!canUndo && <span id={undoReasonId} className="sr-only">{UNDO_DISABLED_REASON}</span>}
@@ -354,10 +377,11 @@ export function WorkspaceMenu() {
                 keepFocusInPanel(event.currentTarget);
               }}
             >
-              <RedoIcon size={14} />
+              <RedoIcon size={13} />
               <span>다시 하기</span>
             </button>
             {!canRedo && <span id={redoReasonId} className="sr-only">{REDO_DISABLED_REASON}</span>}
+            {layouts.length > 1 && <span className="ws-foot-hint">숫자 키로 바로 열기</span>}
           </div>
         </Popover>
       )}
@@ -367,7 +391,7 @@ export function WorkspaceMenu() {
 
 function InlineNameForm({ naming, busy, inputRef }: { naming: LayoutNaming; busy: boolean; inputRef: React.RefObject<HTMLInputElement | null> }) {
   const id = useId();
-  const title = naming.operation === "saveAs" ? "새 이름으로 저장" : "이름 바꾸기";
+  const title = naming.operation === "saveAs" ? "복제 — 새 이름으로 저장" : "이름 바꾸기";
   const rule = naming.operation === "saveAs"
     ? "지금 배치를 복제합니다 · 1~20자 · Enter 저장 · Esc 취소"
     : "1~20자 · Enter 저장 · Esc 취소";

@@ -182,7 +182,7 @@ test("레이아웃 메뉴에서 틀로 새 레이아웃을 만들면 목록이 2
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
   const menu = await openLayoutMenu(page);
-  const presetGroup = menu.getByRole("group", { name: "틀에서 새로 만들기" });
+  const presetGroup = menu.getByRole("group", { name: "새 레이아웃 만들기" });
   const basicItem = presetGroup.getByRole("menuitem", { name: "기본" });
   await basicItem.hover();
   await expect(menu.locator("[data-layout-preview]")).toContainText("기본");
@@ -324,7 +324,7 @@ test("문서 없는 신규 계정은 8단계 스포트라이트 투어가 자동
   const menu = page.getByRole("menu", { name: "레이아웃" });
   await expect(menu).toBeVisible();
   await expect(tour).toContainText("틀을 하나 골라 보세요");
-  await menu.getByRole("group", { name: "틀에서 새로 만들기" }).getByRole("menuitem", { name: "기본" }).click();
+  await menu.getByRole("group", { name: "새 레이아웃 만들기" }).getByRole("menuitem", { name: "기본" }).click();
 
   await expect(page.locator("[data-layout-trigger]")).toContainText("기본 2");
   await expect(tour).toHaveAttribute("data-coach-step", "watchlist");
