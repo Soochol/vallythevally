@@ -25,16 +25,28 @@ const SESSION_STARTS: readonly (readonly [number, MarketSession])[] = [
   [clockSec(15, 30), "nxtAfter"],
 ];
 
+export function isWeekendKst(unixSeconds: UnixSeconds): boolean {
+  const day = new Date((unixSeconds + KST_OFFSET_SECONDS) * 1000).getUTCDay();
+  return day === 0 || day === 6;
+}
+
 export function secondOfKstDay(unixSeconds: UnixSeconds): number {
   return (((Math.floor(unixSeconds) + KST_OFFSET_SECONDS) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
 }
 
-export function marketSession(unixSeconds: UnixSeconds): MarketSession {
-  if (!isMarketOpen(unixSeconds)) return "closed";
+export function marketSession(unixSeconds: UnixSeconds, closedToday = false): MarketSession {
+  if (closedToday || !isMarketOpen(unixSeconds)) return "closed";
   const second = secondOfKstDay(unixSeconds);
   let current: MarketSession = "preMarket";
   for (const [start, session] of SESSION_STARTS) {
     if (second >= start) current = session;
   }
   return current;
+}
+
+export function sessionLabelOf(session: MarketSession, nowSec: UnixSeconds, closedToday: boolean): string {
+  if (session === "closed") {
+    return closedToday || isWeekendKst(nowSec) ? "휴장" : SESSION_LABEL.closed;
+  }
+  return SESSION_LABEL[session];
 }

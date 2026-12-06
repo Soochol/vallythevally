@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { marketSession, SESSION_LABEL } from "./marketSession";
+import { isWeekendKst, marketSession, SESSION_LABEL, sessionLabelOf } from "./marketSession";
 
 const kst = (iso: string): number => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
 
@@ -21,9 +21,27 @@ describe("marketSession", () => {
     expect(marketSession(kst("2026-11-27T20:00:00"))).toBe("closed");
   });
 
-  it("주말은 하루 종일 장 마감이다", () => {
+  it("주말과 공휴일은 하루 종일 닫힘으로 판정한다", () => {
     expect(marketSession(kst("2026-11-28T10:00:00"))).toBe("closed");
     expect(marketSession(kst("2026-11-29T14:00:00"))).toBe("closed");
+    expect(marketSession(kst("2026-11-27T10:00:00"), true)).toBe("closed");
+    expect(isWeekendKst(kst("2026-11-27T23:59:59"))).toBe(false);
+    expect(isWeekendKst(kst("2026-11-28T00:00:00"))).toBe(true);
+    expect(isWeekendKst(kst("2026-11-29T23:59:59"))).toBe(true);
+    expect(isWeekendKst(kst("2026-11-30T00:00:00"))).toBe(false);
+  });
+
+  it("sessionLabelOf는 주말·공휴일을 휴장으로, 평일 장외를 장 마감으로 보인다", () => {
+    const sunday = kst("2026-12-06T19:11:00");
+    expect(sessionLabelOf(marketSession(sunday, false), sunday, false)).toBe("휴장");
+    const holiday = kst("2026-11-09T10:00:00");
+    expect(sessionLabelOf(marketSession(holiday, true), holiday, true)).toBe("휴장");
+    const weekdayAfterClose = kst("2026-11-09T20:10:00");
+    expect(sessionLabelOf(marketSession(weekdayAfterClose, false), weekdayAfterClose, false)).toBe("장 마감");
+    const weekdayBeforeOpen = kst("2026-11-09T07:30:00");
+    expect(sessionLabelOf(marketSession(weekdayBeforeOpen, false), weekdayBeforeOpen, false)).toBe("장 마감");
+    const regular = kst("2026-11-09T10:00:00");
+    expect(sessionLabelOf(marketSession(regular, false), regular, false)).toBe("정규장");
   });
 });
 

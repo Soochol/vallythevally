@@ -1,5 +1,5 @@
 import { getJson } from "../api/http";
-import { parseServerMode, SERVER_MODE_PATH, useServerModeStore } from "./serverMode";
+import { parseServerModePayload, SERVER_MODE_PATH, useServerModeStore, type ServerModePayload } from "./serverMode";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
 
 export const SERVER_MODE_TIMEOUT_MS = 5_000;
@@ -9,12 +9,12 @@ type ReadMode = (signal: AbortSignal) => Promise<unknown>;
 const readFromServer: ReadMode = (signal) => getJson<unknown>(SERVER_MODE_PATH, signal);
 
 export async function loadServerMode(read: ReadMode = readFromServer): Promise<ServerModeKind> {
-  let kind: ServerModeKind = "local";
+  let parsed: ServerModePayload = { kind: "local", marketClosedToday: false };
   try {
-    kind = parseServerMode(await read(AbortSignal.timeout(SERVER_MODE_TIMEOUT_MS)));
+    parsed = parseServerModePayload(await read(AbortSignal.timeout(SERVER_MODE_TIMEOUT_MS)));
   } catch {
-    kind = "local";
+    parsed = { kind: "local", marketClosedToday: false };
   }
-  useServerModeStore.setState({ kind });
-  return kind;
+  useServerModeStore.setState(parsed);
+  return parsed.kind;
 }
