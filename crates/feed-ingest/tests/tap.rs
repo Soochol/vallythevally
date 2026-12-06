@@ -229,7 +229,7 @@ async fn a_missing_socket_means_interrupted_and_the_collector_coming_up_restores
 
 #[tokio::test]
 async fn a_dropped_connection_interrupts_and_a_reconnect_restores() {
-    let mut tap = start("reconnect", plan(&[("live-1", &["005930"])]));
+    let mut tap = start("drop", plan(&[("live-1", &["005930"])]));
     let (listener, stream) = tap.up("live-1").await;
     tap.demand(&[trades("005930")]).await;
     tap.quiet().await;
@@ -254,7 +254,7 @@ async fn a_demand_that_arrives_while_a_key_is_down_is_announced_at_once() {
 
 #[tokio::test]
 async fn demand_the_collector_does_not_carry_is_interrupted_and_leaving_demand_restores_the_hubs_memory() {
-    let mut tap = start("uncarried", plan(&[("live-1", &["005930"])]));
+    let mut tap = start("extra", plan(&[("live-1", &["005930"])]));
     let (_listener, _stream) = tap.up("live-1").await;
     let after_hours = DemandKey { symbol: code("005930"), channel: FeedChannel::AfterHours, venue: FeedVenue::Combined };
     let uncollected = trades("035420");
