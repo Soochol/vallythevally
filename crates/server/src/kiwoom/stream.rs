@@ -183,7 +183,6 @@ const STABLE: Duration = Duration::from_secs(60);
 const RATE_LIMIT_PAUSE: Duration = Duration::from_secs(1);
 const CONTROL_CAP: Duration = Duration::from_secs(20);
 const REG_SPACING: Duration = Duration::from_millis(200);
-const REG_BATCH: usize = 50;
 const DRAIN_AT_DEADLINE: usize = 1024;
 const OPENING_COALESCE: Duration = Duration::from_secs(1);
 const HALT_RETRY_AFTER: Duration = Duration::from_secs(600);
@@ -357,7 +356,7 @@ impl Control {
             let removed: BTreeSet<Symbol> = accepted.difference(desired).filter(|(k, _)| *k == kind).map(|&(_, symbol)| symbol).collect();
             (!removed.is_empty()).then_some(Control::Remove(kind, removed))
         });
-        let added: Registrations = desired.difference(accepted).take(REG_BATCH).copied().collect();
+        let added: Registrations = desired.difference(accepted).take(kiwoom_core::realtime::REG_BATCH).copied().collect();
         remove.or_else(|| (!added.is_empty()).then_some(Control::Reg(added)))
     }
 
