@@ -35,13 +35,15 @@ const WEEKDAY_HEADS = ["월", "화", "수", "목", "금"] as const;
 type CalendarCellStyle = CSSProperties & { readonly "--cal-pct": string };
 
 export interface MeJournalViewState {
+  readonly accountKey: string | null;
   readonly period: JournalPeriod;
   readonly anchorTouched: boolean;
   readonly filter: MeJournalFilter;
 }
 
-export function createInitialJournalViewState(): MeJournalViewState {
+export function createInitialJournalViewState(accountKey: string | null = null): MeJournalViewState {
   return {
+    accountKey,
     period: { type: "month", anchor: todayKstIso() },
     anchorTouched: false,
     filter: { kind: "none" },
@@ -98,11 +100,20 @@ function MeJournalLocalSection({
   const accountKey = accountRef ?? "__default__";
 
   const fallbackToday = useMemo(() => todayKstIso(), []);
-  const [internalState, setInternalState] = useState<MeJournalViewState>(createInitialJournalViewState);
+  const [internalState, setInternalState] = useState<MeJournalViewState>(() => createInitialJournalViewState());
   const currentState = viewState ?? internalState;
   const updateViewState = onViewStateChange ?? setInternalState;
   const { period, anchorTouched, filter } = currentState;
   const afterCost = true;
+
+  useEffect(() => {
+    if (!accountReady) return;
+    updateViewState((prev) => {
+      if (prev.accountKey === null) return { ...prev, accountKey };
+      if (prev.accountKey === accountKey) return prev;
+      return createInitialJournalViewState(accountKey);
+    });
+  }, [accountReady, accountKey, updateViewState]);
 
   const historyRange = useMemo(() => computeHistoryQueryRange(period, fallbackToday), [period, fallbackToday]);
   const rangeKey = historyRange === null ? "all" : `${historyRange[0]}..${historyRange[1]}`;
@@ -153,7 +164,11 @@ function MeJournalLocalSection({
     if (historyBackfillRef.current.key !== fullKey) {
       historyBackfillRef.current = { key: fullKey, pending: null };
     }
-    if (!historyEnabled || pendingFromServer <= 0 || isFetching || isError) return;
+    if (!historyEnabled || isError || pendingFromServer <= 0) {
+      historyBackfillRef.current = { key: fullKey, pending: null };
+      return;
+    }
+    if (isFetching) return;
     if (historyBackfillRef.current.pending !== null && pendingFromServer >= historyBackfillRef.current.pending) return;
     historyBackfillRef.current = { key: fullKey, pending: pendingFromServer };
     void refetch();
@@ -206,7 +221,11 @@ function MeJournalLocalSection({
     if (contextsBackfillRef.current.key !== fullKey) {
       contextsBackfillRef.current = { key: fullKey, pending: null };
     }
-    if (!contextsEnabled || contextsPending <= 0 || contextsFetching || contextsError) return;
+    if (!contextsEnabled || contextsError || contextsPending <= 0) {
+      contextsBackfillRef.current = { key: fullKey, pending: null };
+      return;
+    }
+    if (contextsFetching) return;
     if (contextsBackfillRef.current.pending !== null && contextsPending >= contextsBackfillRef.current.pending) return;
     contextsBackfillRef.current = { key: fullKey, pending: contextsPending };
     void refetchContexts();
@@ -230,8 +249,8 @@ function MeJournalLocalSection({
   );
 
   const visibleTrades = useMemo(
-    () => filterJournalTrades(view.orderedTrades, filter),
-    [view.orderedTrades, filter],
+    () => filterJournalTrades(view.orderedTrades, filter, view.matrix),
+    [view.orderedTrades, filter, view.matrix],
   );
 
   const isLoading = isPending && allTrades.length === 0;
@@ -247,6 +266,7 @@ function MeJournalLocalSection({
 
   const stepMonth = (dir: -1 | 1) => {
     updateViewState((prev) => ({
+      ...prev,
       period: { type: prev.period.type, anchor: stepPeriodAnchor(prev.period, dir, today) },
       anchorTouched: true,
       filter: { kind: "none" },
@@ -427,7 +447,6 @@ function MeJournalLocalSection({
                                       kind: "cell",
                                       key: cell.key,
                                       label: `${row.label} × ${cell.colLabel}`,
-                                      tradeIds: cell.tradeIds,
                                     },
                               )
                           : undefined

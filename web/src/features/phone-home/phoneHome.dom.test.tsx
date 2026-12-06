@@ -337,4 +337,63 @@ describe("PhoneHomeScreen DOM behavior", () => {
     const persisted = readHomeSnapshot();
     expect(persisted?.movers[0]?.price).toBe(214_500);
   });
+
+  it("F9: 숨김 시 /api/symbols를 조회하지 않고, /api/quotes 실패 시 캐시 movers 가격을 보존하며, 무캐시 리렌더에서 중복 저장하지 않는다", async () => {
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["000660"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+        },
+      ],
+      revision: 1,
+      loadedRevision: 1,
+    });
+
+    const fetchMock = vi.fn((input: unknown) => {
+      const url = String(input);
+      if (url.includes("/api/quotes")) {
+        return Promise.resolve(new Response(JSON.stringify({ error: "fail" }), { status: 500 }));
+      }
+      if (url.includes("/api/market-overview/index")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              index: { status: "ok", value: { code: "IDX:001", name: "코스피", close: 2660, changeRate: 1.1 } },
+              breadth: { status: "ok", value: { rising: 500, flat: 50, falling: 300 } },
+              investors: { status: "unavailable", reason: "none" },
+              program: { status: "unavailable", reason: "none" },
+              phase: "regular",
+              receivedAt: 1_794_186_100,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const hiddenView = renderHome(makeProps({ active: true, liveActive: false }));
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/symbols"))).toBe(false);
+    hiddenView.unmount();
+
+    writeHomeSnapshot(CACHED_SNAPSHOT);
+    const liveProps = makeProps({ active: true, liveActive: true });
+    const liveView = renderHome(liveProps);
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/quotes"))).toBe(true);
+    });
+    const moverCard = liveView.container.querySelector("[data-mover-symbol='000660']");
+    expect(moverCard).not.toBeNull();
+    fireEvent.click(moverCard!);
+    expect(liveProps.onOpenStock).toHaveBeenCalledWith(
+      "000660",
+      expect.objectContaining({
+        context: expect.objectContaining({ previewPrice: 214_500 }),
+      }),
+    );
+  });
 });

@@ -1,12 +1,12 @@
 import type { EtfStockHolders } from "../../api/generated/EtfStockHolders";
 import type { ForeignBrokerSeriesPage } from "../../api/generated/ForeignBrokerSeriesPage";
-import type { ForeignBrokerSeriesPoint } from "../../api/generated/ForeignBrokerSeriesPoint";
 import type { Period } from "../../api/generated/Period";
 import type { ProgramSeriesPage } from "../../api/generated/ProgramSeriesPage";
 import type { TapeVelocityPage } from "../../api/generated/TapeVelocityPage";
 import type { TickCvdPage } from "../../api/generated/TickCvdPage";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstDateOf } from "../../chart/barJump";
+import { diffForeignBrokerPoints } from "../../chart/indicators/foreignBrokerFlow";
 import { isIntraday } from "../../chart/time";
 import {
   CONSENSUS_AXIS_META,
@@ -126,7 +126,7 @@ interface TimedValue {
 interface FlowWindowResult {
   readonly values: readonly number[];
   readonly strip: readonly (number | null)[];
-  readonly spanCount: number;
+  readonly spanLabel: string;
 }
 
 function dedupeSortedByTime<T extends { readonly t: UnixSeconds }>(points: readonly T[]): readonly T[] {
@@ -157,33 +157,10 @@ function diffIntradayCumulative(points: readonly TimedValue[], intraday: boolean
   return deltas;
 }
 
-function diffForeignBrokerCumulative(points: readonly ForeignBrokerSeriesPoint[]): readonly TimedValue[] {
-  const deltas: TimedValue[] = [];
-  let prevDay: string | null = null;
-  let prevCum: number | null = null;
-  let prevKind: "fid267" | "top5" | null = null;
-  for (const pt of points) {
-    if (!Number.isFinite(pt.t)) continue;
-    const hasFid = pt.foreignEstNetQty !== undefined && Number.isFinite(pt.foreignEstNetQty);
-    const hasTop5 = Number.isFinite(pt.top5ForeignNetQty);
-    if (!hasFid && !hasTop5) continue;
-    const day = kstDateOf(pt.t);
-    const sameDay = prevDay === day;
-    const raw: { readonly cum: number; readonly kind: "fid267" | "top5" } = hasFid
-      ? { cum: pt.foreignEstNetQty!, kind: "fid267" }
-      : { cum: pt.top5ForeignNetQty, kind: "top5" };
-    const resolved: { readonly cum: number; readonly kind: "fid267" | "top5" } =
-      sameDay && prevKind === "fid267" && raw.kind === "top5" && prevCum !== null
-        ? { cum: prevCum, kind: "fid267" }
-        : raw;
-    const sourceSwitched = sameDay && prevKind !== null && prevKind !== resolved.kind;
-    const delta = sameDay && prevCum !== null ? (sourceSwitched ? 0 : resolved.cum - prevCum) : resolved.cum;
-    prevDay = day;
-    prevCum = resolved.cum;
-    prevKind = resolved.kind;
-    deltas.push({ t: pt.t, value: delta });
-  }
-  return deltas;
+function formatWindowSpan(spanCount: number, period: Period): string {
+  if (!isIntraday(period)) return `${spanCount}봉`;
+  const stepMinutes = Math.max(1, Math.round(periodStepSeconds(period) / 60));
+  return `${spanCount * stepMinutes}분`;
 }
 
 function formatSignedShares(shares: number): string {
@@ -216,7 +193,7 @@ function buildTimeWindowedSeries(deltas: readonly TimedValue[], period: Period):
   if (deltas.length === 0) return null;
   if (!isIntraday(period)) {
     const tail = deltas.slice(-STRIP_BUCKETS).map((pt) => pt.value);
-    return { values: tail, strip: normalizeSeriesStrip(tail), spanCount: tail.length };
+    return { values: tail, strip: normalizeSeriesStrip(tail), spanLabel: formatWindowSpan(tail.length, period) };
   }
   const stepSec = periodStepSeconds(period);
   const latest = deltas.at(-1)!;
@@ -243,7 +220,7 @@ function buildTimeWindowedSeries(deltas: readonly TimedValue[], period: Period):
   return {
     values: windowValues,
     strip: normalizeSeriesStrip(rawStrip),
-    spanCount,
+    spanLabel: formatWindowSpan(spanCount, period),
   };
 }
 
@@ -262,7 +239,7 @@ function summarizeFlowWindow(
     readonly displayValue: (total: number) => number;
     readonly formatValue: (total: number) => string;
     readonly flatAction: string;
-    readonly evidencePrefix: (spanCount: number) => string;
+    readonly evidencePrefix: (spanLabel: string) => string;
     readonly evidenceSuffix?: string;
   },
 ): FlowAxisAvailable {
@@ -281,7 +258,7 @@ function summarizeFlowWindow(
     strength: Math.abs(normalized),
     normalizedValue: normalized,
     valueText,
-    evidence: `${options.evidencePrefix(window.spanCount)} ${action} ${valueText}${suffix}`,
+    evidence: `${options.evidencePrefix(window.spanLabel)} ${action} ${valueText}${suffix}`,
     strip: window.strip,
   };
 }
@@ -310,7 +287,7 @@ function buildWhaleAxis(page: TickCvdPage | null | undefined): FlowAxisState {
     displayValue: roundedDisplayEok,
     formatValue: formatSignedEokFromMillion,
     flatAction: "균형",
-    evidencePrefix: (span) => `최근 ${span}분`,
+    evidencePrefix: (span) => `최근 ${span}`,
   });
 }
 
@@ -340,7 +317,7 @@ function buildProgramAxis(page: ProgramSeriesPage | null | undefined): FlowAxisS
     displayValue: roundedDisplayEok,
     formatValue: formatSignedEokFromMillion,
     flatAction: "균형",
-    evidencePrefix: (span) => `최근 ${span}분`,
+    evidencePrefix: (span) => `최근 ${span}`,
     evidenceSuffix: sharePart,
   });
 }
@@ -357,7 +334,7 @@ function buildBrokerAxis(page: ForeignBrokerSeriesPage | null | undefined): Flow
     return { ...meta, kind: "missing", reason: "창구 자료 없음", strip: EMPTY_STRIP };
   }
   const sorted = dedupeSortedByTime(page.points);
-  const deltas = diffForeignBrokerCumulative(sorted);
+  const deltas = diffForeignBrokerPoints(sorted, "auto").map((pt) => ({ t: pt.t, value: pt.deltaQty }));
   const window = buildTimeWindowedSeries(deltas, page.period);
   if (window === null) {
     return { ...meta, kind: "missing", reason: "창구 자료 없음", strip: EMPTY_STRIP };
@@ -366,7 +343,7 @@ function buildBrokerAxis(page: ForeignBrokerSeriesPage | null | undefined): Flow
     displayValue: (total) => (Number.isFinite(total) ? Math.round(total) : 0),
     formatValue: formatSignedShares,
     flatAction: "보합",
-    evidencePrefix: (span) => `상위 창구 ${span}분`,
+    evidencePrefix: (span) => `상위 창구 ${span}`,
   });
 }
 
@@ -388,7 +365,8 @@ function buildEtfAxis(data: EtfStockHolders | null | undefined): FlowAxisState {
   for (const holder of data.holders) {
     const flow = holder.fund.netFlow5dWon;
     if (flow === null || !Number.isFinite(flow)) continue;
-    const weight = Math.max(1, holder.weightBps) / 10_000;
+    const safeWeightBps = Number.isFinite(holder.weightBps) ? Math.max(1, holder.weightBps) : 1;
+    const weight = safeWeightBps / 10_000;
     weightedFlowWon += flow * weight;
     absWeightedWon += Math.abs(flow * weight);
     if (flow > 0) inflowCount += 1;
@@ -436,7 +414,8 @@ function buildPressureAxis(page: TapeVelocityPage | null | undefined): FlowAxisS
     const latest = sorted.at(-1)!;
     const latestDay = kstDateOf(latest.t);
     let firstDayT = latest.t;
-    const buckets = new Array<number>(STRIP_BUCKETS).fill(0);
+    const bucketSums = new Array<number>(STRIP_BUCKETS).fill(0);
+    const bucketCounts = new Array<number>(STRIP_BUCKETS).fill(0);
     const inWindow: typeof sorted = [];
     for (const pt of sorted) {
       if (kstDateOf(pt.t) !== latestDay) continue;
@@ -444,19 +423,24 @@ function buildPressureAxis(page: TapeVelocityPage | null | undefined): FlowAxisS
       const age = Math.floor((latest.t - pt.t) / stepSec);
       if (age < 0 || age >= STRIP_BUCKETS) continue;
       const slot = STRIP_BUCKETS - 1 - age;
-      buckets[slot] = (pt.buyRatioPct - 50) / 50;
+      bucketSums[slot] = (bucketSums[slot] ?? 0) + (pt.buyRatioPct - 50) / 50;
+      bucketCounts[slot] = (bucketCounts[slot] ?? 0) + 1;
       inWindow.push(pt);
     }
     recent = inWindow;
     const firstDayAge = Math.max(0, Math.floor((latest.t - firstDayT) / stepSec));
     const firstActiveSlot = Math.max(0, STRIP_BUCKETS - 1 - firstDayAge);
-    stripInput = buckets.map((val, idx) => (idx < firstActiveSlot ? null : val));
+    stripInput = bucketSums.map((sum, idx) =>
+      idx < firstActiveSlot ? null : bucketCounts[idx]! > 0 ? sum / bucketCounts[idx]! : 0,
+    );
   } else {
     stripInput = recent.map((point) => (point.buyRatioPct - 50) / 50);
   }
   const avgBuyRatio = recent.reduce((sum, point) => sum + point.buyRatioPct, 0) / recent.length;
-  const normalized = clampUnit((avgBuyRatio - 50) / 50);
-  const dir = directionFromSigned(avgBuyRatio - 50, 1);
+  const displayPct = Math.round(avgBuyRatio);
+  const displayDelta = displayPct - 50;
+  const dir: PhoneDirection = displayDelta > 0 ? "up" : displayDelta < 0 ? "down" : "flat";
+  const normalized = dir === "flat" ? 0 : clampUnit((avgBuyRatio - 50) / 50);
   const latestStrength = recent.at(-1)?.strength;
   const strengthText =
     latestStrength !== undefined && Number.isFinite(latestStrength)
@@ -468,8 +452,8 @@ function buildPressureAxis(page: TapeVelocityPage | null | undefined): FlowAxisS
     direction: dir,
     strength: Math.abs(normalized),
     normalizedValue: normalized,
-    valueText: `${avgBuyRatio.toFixed(0)}%`,
-    evidence: `매수 비중 ${avgBuyRatio.toFixed(0)}%${strengthText}`,
+    valueText: `${displayPct}%`,
+    evidence: `매수 비중 ${displayPct}%${strengthText}`,
     strip: normalizeSeriesStrip(stripInput),
   };
 }

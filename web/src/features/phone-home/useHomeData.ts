@@ -49,6 +49,8 @@ import {
 
 const HOME_SNAPSHOT_STALE_MS = 60_000;
 const LIVE_QUOTE_THROTTLE_MS = 250;
+const EMPTY_SYMBOLS: readonly SymbolCode[] = [];
+const EMPTY_MOVERS: readonly HomeMoverCardModel[] = [];
 
 export interface HomeDataResult {
   readonly connectionBadge: HomeConnectionBadge;
@@ -111,7 +113,7 @@ export function useHomeData({
   }, [watchlist]);
 
   const candidatesKey = candidates.join(",");
-  const symbolInfos = useSymbolInfos(candidates);
+  const symbolInfos = useSymbolInfos(liveGate ? candidates : EMPTY_SYMBOLS);
 
   const quotesQuery = useQuery({
     queryKey: ["phone-home", "quotes", venue, candidatesKey] as const,
@@ -160,7 +162,7 @@ export function useHomeData({
       },
     ];
 
-    const quotesSettled = quotesQuery.data !== undefined || quotesQuery.isError;
+    const quotesSettled = quotesQuery.data !== undefined;
 
     if (!quotesSettled && cachedSnapshot && cachedSnapshot.movers.length > 0) {
       const candidateSet = new Set(candidates);
@@ -184,7 +186,6 @@ export function useHomeData({
     cachedSnapshot,
     symbolInfos,
     quotesQuery.data,
-    quotesQuery.isError,
     microQuery.data,
     proQuery.data,
     kospiStreaksQuery.data,
@@ -325,7 +326,7 @@ export function useHomeData({
 
   const fromCache = !hasLiveIndex && cachedSnapshot !== null;
 
-  const cachedMovers = cachedSnapshot?.movers ?? [];
+  const cachedMovers = cachedSnapshot?.movers ?? EMPTY_MOVERS;
   const moversReadyForSnapshot =
     candidates.length === 0
     || quotesQuery.data !== undefined

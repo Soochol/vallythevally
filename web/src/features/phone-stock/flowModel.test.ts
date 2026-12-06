@@ -468,4 +468,82 @@ describe("buildStockFlowModel", () => {
     expect(broker?.kind === "available" && broker.valueText).toBe("+400주");
     expect(pressure?.kind === "available" && pressure.valueText).toBe("70%");
   });
+
+  test("F10/F11: aligns pressure direction with rounded %, averages same-bucket samples, guards NaN ETF weightBps, and labels non-1m spans accurately", () => {
+    const t0 = Date.parse("2026-11-10T10:00:00+09:00") / 1000;
+    const upModel = buildStockFlowModel({
+      tickCvd: {
+        symbol: "005930",
+        period: "5m",
+        state: "ready",
+        points: [
+          { t: t0, whaleNetMillionWon: 0, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+          { t: t0 + 300, whaleNetMillionWon: 150, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+        ],
+      },
+      program: null,
+      foreignBroker: null,
+      etf: {
+        code: "005930",
+        name: "삼성전자",
+        ma: { ma20: "above", ma60: "above", ma120: "above" },
+        maAsOf: "2026-11-10",
+        holders: [
+          {
+            weightBps: Number.NaN,
+            fund: {
+              code: "069500",
+              name: "KODEX 200",
+              issuer: "삼성",
+              style: "passive",
+              benchmark: "KOSPI 200",
+              holdingsCount: 200,
+              top5WeightBps: 4200,
+              effectiveHoldings: 40,
+              status: { source: "snapshot", holdingsAsOf: "2026-11-10", lastAttemptAt: null, refreshFailed: false },
+              recentActivity: null,
+              latestAumWon: 5_000_000_000_000,
+              netFlow5dWon: 10_000_000_000,
+            },
+          },
+        ],
+      },
+      tapeVelocity: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, tps: 2, turnoverMillionWon: 10, buyRatioPct: 50.6, strength: 102 },
+          { t: t0 + 20, tps: 2, turnoverMillionWon: 10, buyRatioPct: 50.6, strength: 102 },
+        ],
+      },
+    });
+
+    const whale = upModel.axes[0];
+    const etf = upModel.axes[3];
+    const pressure = upModel.axes[4];
+    expect(whale?.kind === "available" && whale.evidence).toContain("최근 10분");
+    expect(etf?.kind === "available" && etf.direction).toBe("up");
+    expect(etf?.kind === "available" && etf.strength).toBe(1);
+    expect(pressure?.kind === "available" && pressure.valueText).toBe("51%");
+    expect(pressure?.kind === "available" && pressure.direction).toBe("up");
+
+    const flatPressureModel = buildStockFlowModel({
+      tickCvd: null,
+      program: null,
+      foreignBroker: null,
+      etf: null,
+      tapeVelocity: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [{ t: t0, tps: 2, turnoverMillionWon: 10, buyRatioPct: 50.4, strength: 100 }],
+      },
+    });
+    const flatPressure = flatPressureModel.axes[4];
+    expect(flatPressure?.kind === "available" && flatPressure.valueText).toBe("50%");
+    expect(flatPressure?.kind === "available" && flatPressure.direction).toBe("flat");
+    expect(flatPressure?.kind === "available" && flatPressure.strength).toBe(0);
+    expect(flatPressure?.kind === "available" && flatPressure.normalizedValue).toBe(0);
+  });
 });

@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
-import { MeJournalSection } from "./MeJournalSection";
+import { MeJournalSection, type MeJournalViewState } from "./MeJournalSection";
 import PhoneMeScreen from "./screen";
 
 vi.mock("../journal-page/JournalCandleChart", () => ({
@@ -253,4 +253,141 @@ test("F26: 매매 차트를 열었다가 뒤로 돌아와도 이동한 월과 �
   expect(screen.getByTestId("phone-me-journal-filter")).toBeTruthy();
   expect(screen.getAllByTestId("phone-me-trade-row")).toHaveLength(1);
   expect(screen.getByText("삼성전자")).toBeTruthy();
+});
+
+test("F8: pendingDays 백필 중 일시적 오류 뒤 재시도·복구 시 pending 가드가 해제되어 백필을 완료한다", async () => {
+  let failHistory = false;
+  let failedCalls = 0;
+  let recoveredCalls = 0;
+  let contextCalls = 0;
+
+  stubFetch((call) => {
+    if (call.pathname === "/api/system/orders") return { body: ORDERS_BODY };
+    if (call.pathname === "/api/trading/executions/history") {
+      if (failHistory) {
+        failedCalls += 1;
+        return { status: 500, body: { error: "temporary" } };
+      }
+      if (failedCalls === 0) {
+        failHistory = true;
+        return {
+          body: {
+            accountRef: "acc-1",
+            today: "2026-11-27",
+            from: "2026-11-01",
+            to: "2026-11-27",
+            days: [
+              {
+                day: "2026-11-26",
+                executions: [
+                  { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:10:00", venue: "krx" },
+                  { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:30:00", venue: "krx" },
+                ],
+              },
+            ],
+            pendingDays: 2,
+          },
+        };
+      }
+      recoveredCalls += 1;
+      if (recoveredCalls === 1) {
+        return {
+          body: {
+            accountRef: "acc-1",
+            today: "2026-11-27",
+            from: "2026-11-01",
+            to: "2026-11-27",
+            days: [
+              {
+                day: "2026-11-26",
+                executions: [
+                  { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:10:00", venue: "krx" },
+                  { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:30:00", venue: "krx" },
+                ],
+              },
+            ],
+            pendingDays: 2,
+          },
+        };
+      }
+      return {
+        body: {
+          accountRef: "acc-1",
+          today: "2026-11-27",
+          from: "2026-11-01",
+          to: "2026-11-27",
+          days: [
+            {
+              day: "2026-11-26",
+              executions: [
+                { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 10, price: 70_000, time: "09:10:00", venue: "krx" },
+                { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 10, price: 71_000, time: "09:30:00", venue: "krx" },
+              ],
+            },
+            {
+              day: "2026-11-27",
+              executions: [
+                { orderNo: "B2", code: "000660", name: "SK하이닉스", side: "buy", quantity: 5, price: 180_000, time: "10:10:00", venue: "krx" },
+                { orderNo: "S2", code: "000660", name: "SK하이닉스", side: "sell", quantity: 5, price: 185_000, time: "10:30:00", venue: "krx" },
+              ],
+            },
+          ],
+          pendingDays: 0,
+        },
+      };
+    }
+    if (call.pathname === "/api/trading/executions/context") {
+      contextCalls += 1;
+      return {
+        body: {
+          accountRef: "acc-1",
+          from: "2026-11-01",
+          to: "2026-11-27",
+          items: [],
+          pendingDays: 0,
+        },
+      };
+    }
+    return undefined;
+  });
+
+  function ToggleActiveHarness() {
+    const [active, setActive] = useState(true);
+    const [viewState, setViewState] = useState<MeJournalViewState>(() => ({
+      accountKey: "acc-1",
+      period: { type: "month", anchor: "2026-11-27" },
+      anchorTouched: true,
+      filter: { kind: "none" },
+    }));
+    return (
+      <>
+        <button type="button" onClick={() => setActive((prev) => !prev)}>
+          탭 전환
+        </button>
+        <MeJournalSection
+          active={active}
+          onOpenJournalPage={() => {}}
+          viewState={viewState}
+          onViewStateChange={setViewState}
+        />
+      </>
+    );
+  }
+
+  renderWithProviders(<ToggleActiveHarness />);
+
+  await waitFor(() => {
+    expect(failedCalls).toBeGreaterThanOrEqual(1);
+  });
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  failHistory = false;
+
+  fireEvent.click(screen.getByRole("button", { name: "탭 전환" }));
+  fireEvent.click(screen.getByRole("button", { name: "탭 전환" }));
+
+  await waitFor(() => {
+    expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    expect(contextCalls).toBeGreaterThanOrEqual(1);
+  });
+  expect(recoveredCalls).toBeGreaterThanOrEqual(2);
 });
