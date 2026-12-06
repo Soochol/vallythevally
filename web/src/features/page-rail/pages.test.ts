@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ALL_PAGES, isPageShown, pageOfPath, pathOfPage, railPagesFor, RAIL_PAGES, SHORTCUT_PAGES, shortcutPagesFor } from "./pages";
+import { ALL_PAGES, isPageShown, pageOfPath, pathOfPage, PHONE_MORE_PAGES, phoneMorePagesFor, railPagesFor, RAIL_PAGES, SHORTCUT_PAGES, shortcutPagesFor } from "./pages";
 
 test("주소가 페이지로 풀리고 끝의 빗금과 query는 무시한다", () => {
   expect(pageOfPath("/")).toBe("workspace");
@@ -24,17 +24,21 @@ test("모든 페이지는 자기 주소로 돌아온다", () => {
   for (const page of ALL_PAGES) expect(pageOfPath(pathOfPage(page.id))).toBe(page.id);
 });
 
-test("모으기 페이지는 앱 모드의 레일과 바로가기에 있다", () => {
+test("모으기 페이지는 앱 모드의 레일·바로가기·폰 더보기에 있다", () => {
   expect(railPagesFor(false)).toEqual(RAIL_PAGES);
   expect(shortcutPagesFor(false)).toEqual(SHORTCUT_PAGES);
+  expect(phoneMorePagesFor(false)).toEqual(PHONE_MORE_PAGES);
   expect(railPagesFor(false).some((page) => page.id === "accumulate")).toBe(true);
   expect(shortcutPagesFor(false).some((page) => page.id === "accumulate")).toBe(true);
+  expect(phoneMorePagesFor(false).some((page) => page.id === "accumulate")).toBe(true);
   expect(isPageShown("accumulate", false)).toBe(true);
 });
 
-test("모으기 페이지는 공개 모드의 레일과 바로가기에서 빠지고 나머지는 그대로다", () => {
+test("모으기 페이지는 공개 모드의 레일·바로가기·폰 더보기에서 빠지고 나머지는 그대로다", () => {
   expect(railPagesFor(true).map((page) => page.id)).toEqual(RAIL_PAGES.map((page) => page.id).filter((id) => id !== "accumulate"));
   expect(shortcutPagesFor(true).map((page) => page.id)).toEqual(SHORTCUT_PAGES.map((page) => page.id).filter((id) => id !== "accumulate"));
+  expect(phoneMorePagesFor(true).map((page) => page.id)).toEqual(PHONE_MORE_PAGES.map((page) => page.id).filter((id) => id !== "accumulate"));
+  expect(phoneMorePagesFor(true).map((page) => page.id)).toEqual(["heatmap", "etf", "journal", "backtest"]);
   expect(isPageShown("accumulate", true)).toBe(false);
   for (const page of ALL_PAGES.filter((entry) => entry.id !== "accumulate")) expect(isPageShown(page.id, true)).toBe(true);
 });

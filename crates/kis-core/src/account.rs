@@ -132,19 +132,27 @@ pub fn kis_account_parts(account: &BrokerAccountNo) -> Result<KisAccountParts, U
 }
 
 pub fn kis_order_origins(pages: &[KisOpenOrdersPage]) -> Result<Vec<OrderOrigin>, Unreadable> {
-    pages
-        .iter()
-        .flat_map(|page| &page.output)
-        .map(|row| {
-            let route = match row.excg_id_dvsn_cd.trim() {
-                "NXT" => "NXT",
-                "SOR" => "SOR",
-                _ => "KRX",
-            };
-            let branch = Some(row.ord_gno_brno.trim().to_owned()).filter(|branch| !branch.is_empty()).ok_or(Unreadable("주문 지점"))?;
-            Ok(OrderOrigin { order_no: order_no(&row.odno)?, symbol: stock_code(&row.pdno)?, remaining: small(unsigned(&row.psbl_qty)?)?, route, branch: Some(branch) })
-        })
-        .collect()
+    let mut origins = Vec::new();
+    for row in pages.iter().flat_map(|page| &page.output) {
+        let route = match row.excg_id_dvsn_cd.trim() {
+            "KRX" => "KRX",
+            "NXT" => "NXT",
+            "SOR" => "SOR",
+            _ => continue,
+        };
+        let branch = row.ord_gno_brno.trim();
+        if branch.is_empty() {
+            continue;
+        }
+        origins.push(OrderOrigin {
+            order_no: order_no(&row.odno)?,
+            symbol: stock_code(&row.pdno)?,
+            remaining: small(unsigned(&row.psbl_qty)?)?,
+            route,
+            branch: Some(branch.to_owned()),
+        });
+    }
+    Ok(origins)
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -275,4 +283,45 @@ pub fn kis_fills(pages: &[KisFillsPage], now_ms: i64) -> Result<Vec<Fill>, Unrea
         });
     }
     Ok(fills)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn page(rows: serde_json::Value) -> KisOpenOrdersPage {
+        serde_json::from_value(json!({ "output": rows })).unwrap()
+    }
+
+    #[test]
+    fn order_origins_keeps_known_routes_and_skips_blank_branch_or_unknown_exchange() {
+        let cases = [
+            ("0000101", "91252", "KRX", Some(("KRX", "91252"))),
+            ("0000102", " 91253 ", "NXT", Some(("NXT", "91253"))),
+            ("0000103", "91254", "SOR", Some(("SOR", "91254"))),
+            ("0000104", "", "KRX", None),
+            ("0000105", "   ", "NXT", None),
+            ("0000106", "91255", "", None),
+            ("0000107", "91256", "?", None),
+            ("0000108", "91257", "ATS", None),
+        ];
+        let rows: Vec<_> = cases
+            .iter()
+            .map(|(odno, branch, exchange, _)| {
+                json!({
+                    "odno": odno,
+                    "pdno": "005930",
+                    "psbl_qty": "5",
+                    "ord_gno_brno": branch,
+                    "excg_id_dvsn_cd": exchange,
+                })
+            })
+            .collect();
+        let origins = kis_order_origins(&[page(json!(rows))]).unwrap();
+        let got: Vec<(&str, &str, Option<&str>)> = origins.iter().map(|origin| (origin.order_no.as_str(), origin.route, origin.branch.as_deref())).collect();
+        let want: Vec<(&str, &str, Option<&str>)> = cases.iter().filter_map(|(odno, _, _, expected)| expected.map(|(route, branch)| (*odno, route, Some(branch)))).collect();
+        assert_eq!(got, want);
+    }
 }
