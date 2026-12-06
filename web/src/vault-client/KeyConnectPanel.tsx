@@ -211,7 +211,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
           ) : null
         ) : (
           <button type="button" className="btn-primary" disabled={busy || status === null} onClick={() => void connect()}>
-            게이트웨이에 연결
+            주문 서버에 연결
           </button>
         )}
         <span role="status" className="text-m text-text-3" data-testid="key-connect-status">

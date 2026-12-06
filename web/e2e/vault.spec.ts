@@ -357,7 +357,7 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
     });
   });
 
-  await page.getByRole("button", { name: "게이트웨이에 연결" }).click();
+  await page.getByRole("button", { name: "주문 서버에 연결" }).click();
   await expect(page.getByRole("alert").first()).toContainText("증권사가 이 IP를 거절했습니다");
   expect(gateway.received).toHaveLength(0);
 });

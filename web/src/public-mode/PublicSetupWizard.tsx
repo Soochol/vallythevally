@@ -683,7 +683,7 @@ function PublicVaultWizard({
                       ? BROKER_PROFILE[activeBroker].placement.web === "app_only"
                         ? "키를 저장했습니다. 주문은 데스크톱 앱에서 진행합니다."
                         : "이 브라우저에서 증권사 토큰과 연결을 확인했습니다."
-                      : "게이트웨이가 토큰을 받아 금고에 돌려주었습니다. 다음 연결은 발급을 건너뜁니다."}
+                      : "주문 서버가 토큰을 받아 금고에 돌려주었습니다. 다음 연결은 발급을 건너뜁니다."}
                   </p>
                 </div>
                 {gatewayRuntime() ? <GatewayOrderSwitch /> : null}

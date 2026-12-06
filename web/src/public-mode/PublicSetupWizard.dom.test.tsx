@@ -417,7 +417,7 @@ test("직결 모드 마법사는 gw 입장권과 connect 명령을 보내지 않
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
 
-    expect(screen.queryByRole("button", { name: "게이트웨이에 연결" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "주문 서버에 연결" })).toBeNull();
     expect(document.body.textContent).not.toContain("게이트웨이");
 
     act(() => {

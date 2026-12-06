@@ -144,7 +144,7 @@ test("직결 모드에서 KeyConnectPanel은 게이트웨이에 연결 단추와
     fakeWindow.postMessage = (message: unknown) => sent.push(message);
     deliver(fakeWindow, { type: "ready", status: { keys: 1, brokers: ["kiwoom"], connected: false } });
 
-    expect(screen.queryByRole("button", { name: "게이트웨이에 연결" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "주문 서버에 연결" })).toBeNull();
     expect(document.body.textContent).not.toContain("게이트웨이");
 
     act(() => {
