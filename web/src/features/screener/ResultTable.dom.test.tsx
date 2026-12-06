@@ -603,9 +603,7 @@ test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 60→2�
   const disconnected = vi.fn();
   const OriginalResizeObserver = globalThis.ResizeObserver;
   class TrackingResizeObserver {
-    private readonly callback: ResizeObserverCallback;
     constructor(callback: ResizeObserverCallback) {
-      this.callback = callback;
       callbacks.push(callback);
     }
     observe(target: Element) {
@@ -614,9 +612,6 @@ test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 60→2�
     unobserve() {}
     disconnect() {
       disconnected();
-    }
-    trigger() {
-      this.callback([], this as unknown as ResizeObserver);
     }
   }
   globalThis.ResizeObserver = TrackingResizeObserver as unknown as typeof ResizeObserver;

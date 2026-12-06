@@ -89,10 +89,6 @@ export function readPersistedPhoneStockState(): PersistedPhoneStockState {
   return { symbol, period, lastMinute, chartSettings, priceAlerts };
 }
 
-function persistOf(_state: PhoneStockStore): void {
-  persistPhoneState();
-}
-
 export function nextChartHeightTier(current: ChartHeightTier, direction: "up" | "down"): ChartHeightTier {
   const index = CHART_HEIGHT_TIERS.indexOf(current);
   const delta = direction === "up" ? -1 : 1;
@@ -153,12 +149,12 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
 
   setScale: (scale) => {
     set((state) => ({ chartSettings: { ...state.chartSettings, scale } }));
-    persistOf(get());
+    persistPhoneState();
   },
 
   setStyle: (style) => {
     set((state) => ({ chartSettings: { ...state.chartSettings, style } }));
-    persistOf(get());
+    persistPhoneState();
   },
 
   toggleMaPeriod: (maPeriod) => {
@@ -193,7 +189,7 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
         },
       };
     });
-    persistOf(get());
+    persistPhoneState();
   },
 
   toggleIndicatorKind: (kind) => {
@@ -229,7 +225,7 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
         },
       };
     });
-    persistOf(get());
+    persistPhoneState();
   },
 
   removeIndicator: (id) => {
@@ -240,7 +236,7 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
       );
       return { chartSettings: { ...state.chartSettings, indicators: remaining, panels } };
     });
-    persistOf(get());
+    persistPhoneState();
   },
 
   toggleIndicatorVisible: (id) => {
@@ -252,7 +248,7 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
         ),
       },
     }));
-    persistOf(get());
+    persistPhoneState();
   },
 
   addPriceAlert: (symbol, price) => {
@@ -270,13 +266,13 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
     set((state) => ({
       priceAlerts: [alert, ...state.priceAlerts],
     }));
-    persistOf(get());
+    persistPhoneState();
     return alert;
   },
 
   removePriceAlert: (id) => {
     set((state) => ({ priceAlerts: state.priceAlerts.filter((item) => item.id !== id) }));
-    persistOf(get());
+    persistPhoneState();
   },
 
   hydrateFromStorage: () => {
