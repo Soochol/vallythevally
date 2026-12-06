@@ -112,6 +112,8 @@ export class EngineService {
   private locked = false;
   private lockEpoch = 0;
   private keysLoading: Promise<void> | null = null;
+  private loadInFlight = false;
+  private readonly unreadyApps = new Set<AppPort>();
   private claimFirst = false;
   private readonly owned = new Set<string>();
   private readonly elsewhere = new Set<string>();
@@ -278,9 +280,19 @@ export class EngineService {
         return this.askModule(control, appPort);
       case "running":
         await (this.locked ? this.reopen() : this.keysLoading);
-        if (this.locked || !this.appPorts.has(appPort)) return;
-        appPort.postMessage({ type: "ready", version: ENGINE_VERSION });
-        return this.replay(appPort);
+        if (!this.appPorts.has(appPort)) return;
+        this.unreadyApps.add(appPort);
+        if (!this.locked) this.readyUnready();
+    }
+  }
+
+  private readyUnready(): void {
+    const ports = [...this.unreadyApps];
+    this.unreadyApps.clear();
+    for (const port of ports) {
+      if (!this.appPorts.has(port)) continue;
+      port.postMessage({ type: "ready", version: ENGINE_VERSION });
+      this.replay(port);
     }
   }
 
@@ -304,7 +316,7 @@ export class EngineService {
   }
 
   private moduleFailed(control: ControlPort): void {
-    if (this.stage.name !== "loading" || !this.stage.controls.delete(control)) return;
+    if (this.stage.name !== "loading" || !this.stage.controls.delete(control) || this.loadInFlight) return;
     const next = this.stage.controls.values().next();
     if (!next.done) return next.value.postMessage({ type: "need_module" });
     const waitingApps = this.stage.waitingApps;
@@ -315,7 +327,7 @@ export class EngineService {
   }
 
   private dropControl(control: ControlPort): void {
-    if (this.stage.name !== "loading" || !this.stage.controls.delete(control)) return;
+    if (this.stage.name !== "loading" || !this.stage.controls.delete(control) || this.loadInFlight) return;
     const next = this.stage.controls.values().next();
     if (!next.done) next.value.postMessage({ type: "need_module" });
   }
@@ -329,7 +341,8 @@ export class EngineService {
   }
 
   private async load(bytes: ArrayBuffer, control: ControlPort): Promise<void> {
-    if (this.stage.name !== "loading" || !this.endpoints || !this.auditOrigin) return;
+    if (this.stage.name !== "loading" || this.loadInFlight || !this.endpoints || !this.auditOrigin) return;
+    this.loadInFlight = true;
     const waitingApps = this.stage.waitingApps;
     this.stage.controls.add(control);
     const hooks: EngineStartHooks = {
@@ -338,6 +351,7 @@ export class EngineService {
       onOrderSend: (atMs) => this.orderDesk?.noteOrderSend(atMs),
     };
     const [started, opened] = await Promise.allSettled([this.deps.startEngine(bytes, this.endpoints, (event, timing) => this.engineEvent(event, timing), hooks), this.openStore()]);
+    this.loadInFlight = false;
     if (started.status === "rejected" || opened.status === "rejected") {
       if (started.status === "fulfilled") started.value.dispose();
       this.stage = { name: "idle" };
@@ -389,11 +403,11 @@ export class EngineService {
       await this.loadKeys(this.reloadKeys(false));
     }
     for (const waiter of waitingApps) {
-      if (!this.appPorts.has(waiter)) continue;
-      waiter.postMessage({ type: "ready", version: ENGINE_VERSION });
-      this.replay(waiter);
+      if (this.appPorts.has(waiter)) this.unreadyApps.add(waiter);
     }
-    if (!this.locked && this.lockEpoch === lockEpoch) void this.orderDesk.start();
+    if (this.locked) return;
+    this.readyUnready();
+    if (this.lockEpoch === lockEpoch) void this.orderDesk.start();
   }
 
   private replay(port: AppPort): void {
@@ -463,6 +477,7 @@ export class EngineService {
     state.cancelWatch?.();
     state.cancelWatch = null;
     if (this.stage.name === "loading") this.stage.waitingApps.delete(port);
+    this.unreadyApps.delete(port);
     this.appPorts.delete(port);
     this.queryDesk?.drop(state.target);
     this.orderDesk?.drop(state.target);

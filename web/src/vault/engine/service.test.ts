@@ -449,6 +449,55 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(r.commands).toContainEqual({ type: "place_order", key: KEY_ORDER, command: PLACE });
   });
 
+  test("엔진을 띄운 뒤 키를 읽는 사이에 잠기면 기다리던 탭에 ready를 보내지 않고, 다른 탭이 다시 열 때 함께 ready를 보낸다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const readKeys = r.store.keys;
+    r.store.keys = () => gate.then(readKeys);
+    const a = new FakeAppPort();
+    const control = new FakeControl();
+    await r.attach(control, a);
+    const loading = r.sendControl(control, { type: "module", bytes: new ArrayBuffer(8) });
+    await flushMicrotasks();
+    await r.sendControl(control, { type: "lock" });
+    release();
+    await loading;
+    await settle();
+    expect(a.types()).toContain("locked");
+    expect(a.types()).not.toContain("ready");
+    const b = new FakeAppPort();
+    await r.attach(new FakeControl(), b);
+    await settle();
+    expect(a.types().slice(a.types().indexOf("locked"))).toContain("ready");
+    const readyAt = a.types().lastIndexOf("ready");
+    const replayed = a.got.slice(readyAt).find((message) => message.type === "keys") as Extract<WorkerToApp, { type: "keys" }>;
+    expect(replayed.keys.map((key) => key.alias)).toEqual(["주"]);
+  });
+
+  test("엔진을 띄우는 중에 첫 탭이 떠나도 둘째 탭에 모듈을 다시 청하지 않고 엔진을 한 번만 띄운다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const r = rig({ keys: [STORED_A], engineGate: gate });
+    const a = new FakeAppPort();
+    const b = new FakeAppPort();
+    const controlA = new FakeControl();
+    const controlB = new FakeControl();
+    await r.attach(controlA, a);
+    await r.attach(controlB, b);
+    const loading = r.sendControl(controlA, { type: "module", bytes: new ArrayBuffer(8) });
+    await r.sendControl(controlA, { type: "bye" });
+    await r.sendApp(a, { type: "bye" });
+    expect(controlB.got).toEqual([]);
+    const second = r.sendControl(controlB, { type: "module", bytes: new ArrayBuffer(8) });
+    release();
+    await Promise.all([loading, second]);
+    await settle();
+    expect(r.starts()).toBe(1);
+    expect(r.disposed()).toBe(0);
+    expect(b.types()).toContain("ready");
+  });
+
   test("첫 탭이 모듈을 읽지 못하면 다음 탭에 모듈을 청하고, 남은 탭이 없으면 불가를 알린 뒤 다음 인사에서 다시 싣는다", async () => {
     const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
