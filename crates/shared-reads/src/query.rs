@@ -209,7 +209,7 @@ impl QueryForward {
 
     fn refusal(&self, status: StatusCode, code: ApiErrorCode, reason: ApiErrorReason, message: &str, retry_after_secs: i64) -> Response {
         let retry_at = UnixSeconds(self.clock.now().unix() + retry_after_secs);
-        let body = ApiError { error: ApiErrorBody { code, message: message.to_owned(), reason: Some(reason), retry_at: Some(retry_at), manual_action_required: false } };
+        let body = ApiError { error: ApiErrorBody { code, message: message.to_owned(), reason: Some(reason), retry_at: Some(retry_at), manual_action_required: false, link_closure: server::api::LinkClosure::NotClosed } };
         let mut response = (status, axum::Json(body)).into_response();
         if let Ok(value) = HeaderValue::from_str(&retry_after_secs.to_string()) {
             response.headers_mut().insert(RETRY_AFTER, value);

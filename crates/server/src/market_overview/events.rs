@@ -68,13 +68,7 @@ fn row_to_dto(row: &ViEventRow, directory: Option<&Directory>) -> MarketOverview
 }
 
 fn unsupported_by_source(feature: &str, now: domain::KstTime) -> crate::api::ApiErrorBody {
-    let refusal = SourceFailure {
-        code: ApiErrorCode::BadRequest,
-        reason: ApiErrorReason::UnsupportedBySource,
-        message: format!("지금 쓰는 시세 공급원은 {feature}을(를) 받을 수 없습니다"),
-        retry_at: None,
-        manual_action_required: false,
-    };
+    let refusal = SourceFailure::new(ApiErrorCode::BadRequest, ApiErrorReason::UnsupportedBySource, format!("지금 쓰는 시세 공급원은 {feature}을(를) 받을 수 없습니다"));
     Lookup::MarketOverview.failure(BarError::Source(refusal), now).into_body()
 }
 

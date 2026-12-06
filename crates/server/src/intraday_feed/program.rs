@@ -130,7 +130,7 @@ pub(super) async fn program_trades<H: CollectedHost>(State(st): State<Arc<H>>, P
         }
         let walk = match walk_program_trades(st.source_reads().source, stock, today, max_pages, target_rows).await {
             Ok(result) => result,
-            Err(SourceError::Failed(failure)) if failure.reason == api::ApiErrorReason::NotConnected => {
+            Err(SourceError::Failed(failure)) if failure.kiwoom_unusable() => {
                 if let Some((resolved_date, fallback_points)) = collected_program_fallback(st, stock, today, &today_str, now).await {
                     let date = (resolved_date != today_str).then_some(resolved_date);
                     return Ok(Json(api::ProgramTradeTimeline {

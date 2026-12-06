@@ -12,7 +12,7 @@ use crate::api::{self, ApiErrorCode, Broker, KeySource, KiwoomAtStart, KiwoomEnv
 use crate::config::{Config, KiwoomCredentials, Secret};
 use crate::http::{ApiFailure, AppState};
 use crate::kiwoom::key_file::{KEY_LIMIT, KeyId, KeyOrigin};
-use crate::kiwoom::keys::{Connection, KeyError, KeySetup, KisFactory, ListedKey};
+use crate::kiwoom::keys::{Connection, KeyBlock, KeyError, KeySetup, KisFactory, ListedKey};
 use crate::market_source::link::{ConnectStep, LinkState, Problem};
 use crate::kiwoom::private_file::FileError;
 use crate::kiwoom::rest::Usage;
@@ -221,9 +221,9 @@ pub fn routes(state: Arc<AppState>) -> Router<Arc<AppState>> {
         .route("/api/system/kiwoom/keys/{id}/alias", put(rename_key))
         .route("/api/system/kiwoom/keys/{id}/key", put(replace_key))
         .route("/api/system/kiwoom/keys/{id}/account", put(put_kis_account))
+        .route("/api/system/kiwoom/keys/{id}/disabled", put(put_key_disabled))
         .route("/api/system/kiwoom/keys/{id}/connect", post(connect_key))
         .route("/api/system/kiwoom/keys/{id}/disconnect", post(disconnect_key))
-        .route("/api/system/kiwoom/market-key", put(put_market_key))
         .route("/api/system/kiwoom/connect", post(connect))
         .route("/api/system/kiwoom/disconnect", post(disconnect))
         .route("/api/system/kiwoom/ip-check", post(ip_check))
@@ -399,21 +399,29 @@ async fn delete_key_by_id(State(st): State<Arc<AppState>>, Path(id): Path<String
     Ok(Json(key_list(&st)))
 }
 
-async fn put_market_key(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<api::KiwoomKeyList>, ApiFailure> {
-    let input: api::KiwoomMarketKeyInput = read_body(body).await?;
-    let id = key_id(&input.key_id)?;
+async fn put_key_disabled(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: Body) -> Result<Json<api::KiwoomKeyList>, ApiFailure> {
+    let input: api::KiwoomKeyDisabledInput = read_body(body).await?;
+    let id = key_id(&id)?;
     let _write = st.system.write.lock().await;
     refuse_mock(&st)?;
-    st.market_control.designate_market(&id).await.map_err(key_failure)?;
-    tracing::info!("시세 키를 바꿨습니다");
+    st.market_control.set_key_disabled(&id, input.disabled).await.map_err(key_failure)?;
+    tracing::info!(disabled = input.disabled, "이 PC에서 키를 쓰지 않는 설정을 바꿨습니다");
     Ok(Json(key_list(&st)))
+}
+
+fn key_disabled_conflict() -> ApiFailure {
+    ApiFailure::new(ApiErrorCode::Conflict, "이 PC에서 쓰지 않는 키입니다. 쓰지 않기를 끄면 다시 연결합니다")
 }
 
 async fn connect_key(State(st): State<Arc<AppState>>, Path(id): Path<String>, body: Body) -> Result<Json<api::KiwoomKeyList>, ApiFailure> {
     let input: api::KiwoomConnectInput = read_body(body).await?;
     let key = st.keys.listed_key(&key_id(&id)?).ok_or_else(|| key_failure(KeyError::Unknown))?;
+    if key.disabled {
+        return Err(key_disabled_conflict());
+    }
     match key.connection {
-        Connection::Kiwoom { lane, .. } => drop(lane.link.connect_until_waiting(input.acknowledged).await),
+        Connection::Kiwoom { .. } if st.keys.ip_halt_since().is_some() => st.market_control.reconnect_all_kiwoom(input.acknowledged).await,
+        Connection::Kiwoom { lane, .. } => drop(lane.link.connect_until_waiting(input.acknowledged || key.block == Some(KeyBlock::TokenRejected)).await),
         Connection::Kis(lane) => drop(lane.link.connect_until_waiting().await),
     }
     Ok(Json(key_list(&st)))
@@ -431,7 +439,11 @@ async fn disconnect_key(State(st): State<Arc<AppState>>, Path(id): Path<String>)
 async fn connect(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<KiwoomLinkStatus>, ApiFailure> {
     let input: api::KiwoomConnectInput = read_body(body).await?;
     tracing::info!(acknowledged = input.acknowledged, "키움 연결을 요청받았습니다");
-    st.link.connect_until_waiting(input.acknowledged).await;
+    if st.keys.ip_halt_since().is_some() {
+        st.market_control.reconnect_all_kiwoom(input.acknowledged).await;
+    } else {
+        st.link.connect_until_waiting(input.acknowledged).await;
+    }
     Ok(Json(kiwoom_status(&st)))
 }
 
@@ -497,7 +509,7 @@ fn key_source(origin: KeyOrigin) -> KeySource {
 }
 
 fn key_list(st: &AppState) -> api::KiwoomKeyList {
-    api::KiwoomKeyList { limit: KEY_LIMIT as u32, keys: st.keys.listing().iter().map(|key| key_entry(st, key)).collect(), key_file_problem: st.system.key_file_problem() }
+    api::KiwoomKeyList { limit: KEY_LIMIT as u32, keys: st.keys.listing().iter().map(|key| key_entry(st, key)).collect(), ip_halt: st.keys.ip_halt_since().map(UnixSeconds), key_file_problem: st.system.key_file_problem() }
 }
 
 fn key_entry(st: &AppState, key: &ListedKey) -> api::KiwoomKey {
@@ -512,7 +524,15 @@ fn key_entry(st: &AppState, key: &ListedKey) -> api::KiwoomKey {
         hts_id_set: key.account.hts_id.is_some(),
         source,
     });
-    api::KiwoomKey { key_id: key.id.to_string(), alias: key.alias.clone(), broker: key.broker, source, app_key_tail: key.app_key_tail.clone(), market: key.market, link, kis_account }
+    let blocked = key.block.map(|block| match block {
+        KeyBlock::TokenRejected => api::KiwoomKeyBlock::TokenRejected,
+        KeyBlock::IpNotRegistered => api::KiwoomKeyBlock::IpNotRegistered,
+    });
+    let reconnect_at = match (&key.connection, key.block) {
+        (Connection::Kiwoom { lane, .. }, Some(KeyBlock::TokenRejected)) => lane.rest.auth().issue_blocked_until(st.clock.now()).map(|until| UnixSeconds(until.unix())),
+        _ => None,
+    };
+    api::KiwoomKey { key_id: key.id.to_string(), alias: key.alias.clone(), broker: key.broker, source, app_key_tail: key.app_key_tail.clone(), market: key.market, disabled: key.disabled, blocked, reconnect_at, link, kis_account }
 }
 
 fn kis_link_status(st: &AppState, lane: &crate::kis::link::KisLane, key_source: KeySource) -> KiwoomLinkStatus {
@@ -657,6 +677,7 @@ pub(crate) fn problem(problem: Problem) -> KiwoomLinkProblem {
         Problem::IssueIntervalWait => KiwoomLinkProblem::IssueIntervalWait,
         Problem::AuthUncertain => KiwoomLinkProblem::AuthUncertain,
         Problem::Network => KiwoomLinkProblem::Network,
+        Problem::UpstreamNotAnswering => KiwoomLinkProblem::UpstreamNotAnswering,
         Problem::TokenFileUnusable => KiwoomLinkProblem::TokenFileUnusable,
         Problem::PathStopped => KiwoomLinkProblem::PathStopped,
     }

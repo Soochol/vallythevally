@@ -36,6 +36,8 @@ function failedText(problem: KiwoomLinkStatus["problem"], name: string): Pick<Be
       return { title: "이 PC의 IP가 거절되었습니다", next: `${name} 포털에서 이 PC의 공인 IP를 등록한 뒤 시스템 설정을 여세요.` };
     case "network":
       return { title: "시세 연결에 닿지 못했습니다", next: "네트워크를 확인한 뒤 다시 시도하세요." };
+    case "upstreamNotAnswering":
+      return { title: "증권사 서버가 지금 응답하지 않습니다", next: "자동으로 다시 연결합니다. 저장된 자료는 그대로 볼 수 있습니다." };
     case "pathStopped":
       return { title: "실시간 연결이 멈췄습니다", next: "서버를 다시 켠 뒤 화면을 새로 고치세요." };
     case "keyNeedsCheck":

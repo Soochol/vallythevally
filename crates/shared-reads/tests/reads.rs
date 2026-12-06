@@ -426,13 +426,7 @@ impl server::market_source::MarketSource for FakeBroker {
     fn day_summary(&self, code: domain::StockCode, venue: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::DaySummary, server::market_source::SourceError>> {
         self.calls.lock().unwrap().push((domain::Period::Day, format!("day-summary {} {venue:?}", code.as_str()), None));
         if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
-            let failure = server::market_source::SourceFailure {
-                code: server::api::ApiErrorCode::KiwoomAuthFailed,
-                reason: server::api::ApiErrorReason::NotConnected,
-                message: "운영자 앱키 설정 진단: 토큰 발급 거절".to_owned(),
-                retry_at: None,
-                manual_action_required: true,
-            };
+            let failure = server::market_source::SourceFailure::new(server::api::ApiErrorCode::KiwoomAuthFailed, server::api::ApiErrorReason::NotConnected, "운영자 앱키 설정 진단: 토큰 발급 거절").requiring_manual_action();
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
         Box::pin(async { Ok(server::market_source::DaySummary { price_won: Some(71000), base_won: Some(70000), open_won: Some(70500), high_won: Some(71500), low_won: Some(70100), volume: Some(1234), trade_value_won: Some(87_000_000), at: None }) })
@@ -442,13 +436,7 @@ impl server::market_source::MarketSource for FakeBroker {
         let given: usize = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
         self.calls.lock().unwrap().push((key.period, base.to_string(), cursor.map(|cursor| cursor.as_str().to_owned())));
         if self.upstream_down.load(std::sync::atomic::Ordering::SeqCst) {
-            let failure = server::market_source::SourceFailure {
-                code: server::api::ApiErrorCode::KiwoomUnavailable,
-                reason: server::api::ApiErrorReason::UpstreamMaintenance,
-                message: "운영자 진단: 상류 응답 없음".to_owned(),
-                retry_at: Some(clock().now().plus_secs(60)),
-                manual_action_required: false,
-            };
+            let failure = server::market_source::SourceFailure::new(server::api::ApiErrorCode::KiwoomUnavailable, server::api::ApiErrorReason::UpstreamMaintenance, "운영자 진단: 상류 응답 없음").retrying_at(Some(clock().now().plus_secs(60)));
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
         let all: Vec<server::market_source::PeriodBar> = self.rows.iter().filter(|(period, _, _)| *period == key.period).map(|(period, at, price)| server::market_source::PeriodBar {
@@ -465,13 +453,7 @@ impl server::market_source::MarketSource for FakeBroker {
     fn order_book(&self, code: domain::StockCode, venue: domain::Venue, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::OrderBookSnapshot, server::market_source::SourceError>> {
         self.calls.lock().unwrap().push((domain::Period::Day, format!("order-book {} {venue:?}", code.as_str()), None));
         if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
-            let failure = server::market_source::SourceFailure {
-                code: server::api::ApiErrorCode::Internal,
-                reason: server::api::ApiErrorReason::NotConnected,
-                message: "운영자 진단: 키움 프로토콜이 멈춰 수동 조치가 필요합니다".to_owned(),
-                retry_at: None,
-                manual_action_required: true,
-            };
+            let failure = server::market_source::SourceFailure::new(server::api::ApiErrorCode::Internal, server::api::ApiErrorReason::NotConnected, "운영자 진단: 키움 프로토콜이 멈춰 수동 조치가 필요합니다").requiring_manual_action();
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
         Box::pin(async { Ok(server::market_source::OrderBookSnapshot { asks: Vec::new(), bids: Vec::new(), total_ask_quantity: 11, total_bid_quantity: 22, after_hours_ask_quantity: None, after_hours_bid_quantity: None, book_time: Some("100000".into()), expected: None }) })
@@ -488,13 +470,7 @@ impl server::market_source::MarketSource for FakeBroker {
         let page: u32 = cursor.as_ref().map_or(0, |cursor| cursor.as_str().parse().unwrap());
         self.calls.lock().unwrap().push((domain::Period::Day, format!("program {} {page}", code.as_str()), None));
         if self.auth_broken.load(std::sync::atomic::Ordering::SeqCst) {
-            let failure = server::market_source::SourceFailure {
-                code: server::api::ApiErrorCode::KiwoomAuthFailed,
-                reason: server::api::ApiErrorReason::NotConnected,
-                message: "운영자 앱키 설정 진단: 토큰 발급 거절".to_owned(),
-                retry_at: None,
-                manual_action_required: true,
-            };
+            let failure = server::market_source::SourceFailure::new(server::api::ApiErrorCode::KiwoomAuthFailed, server::api::ApiErrorReason::NotConnected, "운영자 앱키 설정 진단: 토큰 발급 거절").requiring_manual_action();
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
         if self.program_empty.load(std::sync::atomic::Ordering::SeqCst) {
@@ -1173,7 +1149,7 @@ impl server::market_source::OverviewSource for FakeOverview {
     fn stock_program_daily(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::StockProgramDailyDay>, server::market_source::SourceError>> {
         if self.program_unreachable {
             self.calls.lock().unwrap().push(("program-daily".to_owned(), range.from(), range.to()));
-            let failure = server::market_source::SourceFailure { code: server::api::ApiErrorCode::KiwoomUnavailable, reason: server::api::ApiErrorReason::NotConnected, message: "끊김".to_owned(), retry_at: None, manual_action_required: false };
+            let failure = server::market_source::SourceFailure::new(server::api::ApiErrorCode::KiwoomUnavailable, server::api::ApiErrorReason::NotConnected, "끊김");
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
         self.record("program-daily", range)

@@ -47,10 +47,14 @@ async fn run() -> Result<(), String> {
             tracing::info!(revoked, "모으기 예약 실행은 꺼져 있다(TIKK_API_ACCUMULATE=on으로 켠다)");
         }
     }
+    let connector: Option<Arc<dyn api::connector::ConnectorVerifier>> = match settings.account_server.as_ref() {
+        Some(url) => Some(Arc::new(api::connector::AccountServerVerifier::new(url).map_err(|error| format!("계정 서버 확인기를 만들지 못했다: {error}"))?)),
+        None => None,
+    };
     let (stop, shutdown) = tokio::sync::watch::channel(false);
     let assist = api::script_assist::Assist::new(settings.assist.clone(), Arc::new(SystemClock));
     tracing::info!(enabled = settings.assist.settings.key.is_some(), model = %settings.assist.settings.model, "AI 스크립트 보조");
-    let app = api::router_with_assist(settings.config.clone(), store, signer, Arc::new(SystemClock), api::Extras { reads, gateway, shutdown, assist });
+    let app = api::router_with_assist(settings.config.clone(), store, signer, Arc::new(SystemClock), api::Extras { reads, gateway, shutdown, assist, connector });
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");
     axum::serve(listener, app).with_graceful_shutdown(async move {

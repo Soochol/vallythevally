@@ -237,6 +237,10 @@ mod tests {
                 restarts: 1,
                 rest: RestProgress::default(),
                 usage: None,
+                hub_connected: false,
+                hub_sent: 0,
+                hub_dropped: 0,
+                hub_dropped_idle: 0,
             }],
             alerts: vec![Alert { at: "2026-11-18T09:00:00+09:00".to_owned(), kind: AlertKind::Handoff, message: "인계했습니다".to_owned() }],
             ..DaemonStatus::default()

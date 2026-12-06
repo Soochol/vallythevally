@@ -191,25 +191,26 @@ pub struct ApiFailure {
     reason: Option<api::ApiErrorReason>,
     retry_at: Option<KstTime>,
     manual_action_required: bool,
+    link_closure: api::LinkClosure,
 }
 
 impl ApiFailure {
     pub(crate) fn kiwoom_absent(&self) -> bool {
-        self.code == api::ApiErrorCode::NotPrepared || self.reason == Some(api::ApiErrorReason::NotConnected)
+        self.code == api::ApiErrorCode::NotPrepared || self.reason.is_some_and(|reason| reason.kiwoom_unusable(self.link_closure))
     }
 
     pub(crate) fn new(code: api::ApiErrorCode, message: impl Into<String>) -> Self {
-        ApiFailure { code, message: message.into(), reason: None, retry_at: None, manual_action_required: false }
+        ApiFailure { code, message: message.into(), reason: None, retry_at: None, manual_action_required: false, link_closure: api::LinkClosure::NotClosed }
     }
 
     fn kiwoom(e: &KiwoomError) -> Self {
         let shown = e.shown();
-        ApiFailure { code: shown.code, message: e.user_message(), reason: Some(shown.reason), retry_at: shown.retry_at, manual_action_required: shown.manual_action_required }
+        ApiFailure { code: shown.code, message: e.user_message(), reason: Some(shown.reason), retry_at: shown.retry_at, manual_action_required: shown.manual_action_required, link_closure: e.link_closure() }
     }
 
     fn source(failure: &SourceFailure) -> Self {
         let message = failure.reason.upstream_message(None, failure.retry_at).unwrap_or_else(|| failure.message.clone());
-        ApiFailure { code: failure.code, message, reason: Some(failure.reason), retry_at: failure.retry_at, manual_action_required: failure.manual_action_required }
+        ApiFailure { code: failure.code, message, reason: Some(failure.reason), retry_at: failure.retry_at, manual_action_required: failure.manual_action_required, link_closure: failure.link_closure }
     }
 
     pub(crate) fn trading(e: crate::trading::TradingError) -> Self {
@@ -337,6 +338,7 @@ impl ApiFailure {
                 reason: self.reason,
                 retry_at: Some(opens.plus_secs(shared_outage_spread())),
                 manual_action_required: false,
+                link_closure: api::LinkClosure::NotClosed,
             });
         }
         SharedFailure(ApiFailure {
@@ -345,6 +347,7 @@ impl ApiFailure {
             reason: self.reason.filter(|reason| matches!(reason, api::ApiErrorReason::SymbolListLoading | api::ApiErrorReason::RateLimited)),
             retry_at: Some(self.retry_at.map_or(latest, |at| at.min(latest).max(earliest))),
             manual_action_required: false,
+            link_closure: api::LinkClosure::NotClosed,
         })
     }
 
@@ -355,6 +358,7 @@ impl ApiFailure {
             reason: self.reason,
             retry_at: self.retry_at.map(|t| api::UnixSeconds(t.unix())),
             manual_action_required: self.manual_action_required,
+            link_closure: self.link_closure,
         }
     }
 }
@@ -826,6 +830,13 @@ fn file_response(bytes: Vec<u8>, content_type: &'static str, cache: Option<&'sta
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_link_interrupted_by_the_upstream_counts_as_the_broker_being_absent() {
+        use crate::kiwoom::rest::KiwoomError;
+        assert!(ApiFailure::kiwoom(&KiwoomError::NotConnected).kiwoom_absent());
+        assert!(ApiFailure::kiwoom(&KiwoomError::Interrupted { retry_at: None }).kiwoom_absent());
+    }
+
     use axum::body::Body;
     use axum::http::Request;
     use http_body_util::BodyExt;
@@ -1022,13 +1033,7 @@ mod tests {
     #[test]
     fn a_source_failure_reaches_the_browser_with_a_neutral_sentence_not_the_broker_text() {
         let now = KstTime::from_unix(1_800_000_000);
-        let failure = |reason, message: &str| crate::market_source::SourceFailure {
-            code: api::ApiErrorCode::KiwoomUnavailable,
-            reason,
-            message: message.to_owned(),
-            retry_at: Some(now),
-            manual_action_required: false,
-        };
+        let failure = |reason, message: &str| crate::market_source::SourceFailure::new(api::ApiErrorCode::KiwoomUnavailable, reason, message).retrying_at(Some(now));
         let kis = crate::kis::market_rest::failure_of(&crate::kis::rest::KisError::BadTokenResponse);
         let crate::market_source::SourceError::Failed(kis) = kis else { panic!("한투 실패는 Failed로 온다") };
         for source in [

@@ -81,12 +81,12 @@ impl FeatureRoute {
     }
 
     pub fn kis_listed_without_connected_kiwoom(&self) -> bool {
-        let kis_listed = self.keys.get().and_then(Weak::upgrade).is_some_and(|keys| keys.listing().iter().any(|key| key.broker == Broker::Kis));
+        let kis_listed = self.keys.get().and_then(Weak::upgrade).is_some_and(|keys| keys.listing().iter().any(|key| key.broker == Broker::Kis && !key.disabled));
         kis_listed && !self.kiwoom_connected()
     }
 
     pub fn kiwoom_key_missing(&self) -> bool {
-        self.keys.get().and_then(Weak::upgrade).is_some_and(|keys| !keys.listing().iter().any(|key| key.broker == Broker::Kiwoom))
+        self.keys.get().and_then(Weak::upgrade).is_some_and(|keys| !keys.listing().iter().any(|key| key.broker == Broker::Kiwoom && !key.disabled))
     }
 
     pub fn rankings(&self) -> Picked<dyn RankingSource> {
@@ -235,6 +235,7 @@ mod tests {
             credentials: KiwoomCredentials { app_key: Secret::new("FAKE-KIWOOM-KEY".into()), app_secret: Secret::new("FAKE-KIWOOM-SECRET".into()) },
             paths: KeyPaths { token: dir.path().join("state/kiwoom-token.json"), registered_ip: dir.path().join("keys/kiwoom-ip.json") },
             account: KisAccountSettings::default(),
+            disabled: false,
         };
         let kis_key = StartupKey {
             id: KeyId::parse("env-kis").unwrap(),
@@ -244,9 +245,10 @@ mod tests {
             credentials: KiwoomCredentials { app_key: Secret::new(app_key.into()), app_secret: Secret::new("FAKE-KIS-SECRET".into()) },
             paths: KeyPaths { token: kis_token_path, registered_ip: dir.path().join("keys/kis-ip.json") },
             account: KisAccountSettings::default(),
+            disabled: false,
         };
         let factory = LaneFactory { transport: kiwoom_transport, clock: clock.clone(), environment: KiwoomEnvironment::Real, spacing: Some(Duration::ZERO), ws_url: None, bases };
-        let keys = Arc::new(KeyRing::with_kis(KeySetup { store: key_file, keys: vec![kiwoom_key, kis_key], market: None, factory }, Some(kis_factory), market_lane));
+        let keys = Arc::new(KeyRing::with_kis(KeySetup { store: key_file, keys: vec![kiwoom_key, kis_key], factory }, Some(kis_factory), market_lane));
         route.bind(&keys);
 
         assert!(route.futures_flow().is_none());

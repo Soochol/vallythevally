@@ -10,7 +10,7 @@ test("8050 IP 미등록 카드는 확인 두 칸을 모두 체크해야 다시 �
   const onRetry = vi.fn();
   render(<RecoveryCard mode="public" refusal="ip_not_registered" ips={["203.0.113.24"]} onRetry={onRetry} />);
 
-  expect(screen.getByRole("heading", { name: "키움이 이 IP를 거절했습니다 (8050)" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "증권사가 이 IP를 거절했습니다" })).toBeTruthy();
   expect(screen.getByText("203.0.113.24")).toBeTruthy();
   const retry = screen.getByRole("button", { name: "다시 연결" }) as HTMLButtonElement;
   expect(retry.disabled).toBe(true);
@@ -38,7 +38,7 @@ test("키 오류 카드는 점검 목록과 키 다시 넣기 버튼을 보인�
   const onEditKeys = vi.fn();
   render(<RecoveryCard mode="public" refusal="key_rejected" onEditKeys={onEditKeys} />);
 
-  expect(screen.getByRole("heading", { name: "키움이 앱키·시크릿을 받지 않았습니다" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeTruthy();
   expect(screen.getByText(/모의투자 키/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "키 다시 넣기" }));
   expect(onEditKeys).toHaveBeenCalledTimes(1);
@@ -103,4 +103,14 @@ test("로컬 8050 카드에 IP가 없으면 내 공인 IP 확인 버튼을 제�
   expect(screen.getByRole("link", { name: "포털 열기" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "내 공인 IP 확인" }));
   expect(onCheckLocalIp).toHaveBeenCalledTimes(1);
+});
+
+test("직결 증권사의 8050 카드는 게이트웨이 출구 대신 이 PC IP와 확인 단추를 준다", () => {
+  const onCheck = vi.fn();
+  render(<RecoveryCard mode="public" direct refusal="ip_not_registered" ips={["203.0.113.7"]} onCheckLocalIp={onCheck} onRetry={() => {}} />);
+  expect(screen.getByText("203.0.113.7")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("tikk 게이트웨이");
+  expect(document.body.textContent).toContain("이 PC의 공인 IP가 등록되지 않았습니다");
+  fireEvent.click(screen.getByRole("button", { name: "내 공인 IP 확인" }));
+  expect(onCheck).toHaveBeenCalledTimes(1);
 });

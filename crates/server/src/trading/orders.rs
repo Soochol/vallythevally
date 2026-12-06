@@ -39,7 +39,7 @@ impl OrderLimits {
     }
 }
 
-enum Work {
+pub(super) enum Work {
     Place { code: StockCode, side: OrderSide, quantity: NonZeroU64, pricing: OrderPricing, venue: Venue, confirmed: bool },
     Modify { order_no: OrderNumber, price: NonZeroU64, confirmed: bool },
     Cancel { order_no: OrderNumber, listed: Option<Box<OpenEntry>> },
@@ -68,7 +68,7 @@ enum Stop {
 }
 
 enum KiwoomBandError {
-    NotConnected,
+    Unusable(KiwoomError),
     Kiwoom(KiwoomError),
     Semantic(OrderRejectReason),
 }
@@ -76,8 +76,7 @@ enum KiwoomBandError {
 impl KiwoomBandError {
     fn into_stop(self) -> Stop {
         match self {
-            KiwoomBandError::NotConnected => OrderRejectReason::NotConnected.into(),
-            KiwoomBandError::Kiwoom(e) => e.into(),
+            KiwoomBandError::Unusable(e) | KiwoomBandError::Kiwoom(e) => e.into(),
             KiwoomBandError::Semantic(reason) => reason.into(),
         }
     }
@@ -136,11 +135,11 @@ fn kiwoom_said_no(failure: &Failure) -> bool {
     }
 }
 
-struct Settled {
-    state: OrderCommandState,
-    reason: Option<OrderRejectReason>,
-    order_no: Option<String>,
-    market_closed: bool,
+pub(super) struct Settled {
+    pub(super) state: OrderCommandState,
+    pub(super) reason: Option<OrderRejectReason>,
+    pub(super) order_no: Option<String>,
+    pub(super) market_closed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,7 +156,7 @@ fn settle(result: Result<Page<OrderAck>, KiwoomError>, transmitted: bool, orders
             Some(number) => Settled { state: OrderCommandState::Accepted, reason: None, order_no: Some(number.as_str().to_owned()), market_closed: false },
             None => unknown(),
         },
-        Err(KiwoomError::NotConnected) if !transmitted && !orders_on => rejected(OrderRejectReason::OrdersOff, false),
+        Err(e) if e.kiwoom_unusable() && !transmitted && !orders_on => rejected(OrderRejectReason::OrdersOff, false),
         Err(e) if !transmitted => rejected(kiwoom_reason(&e), false),
         Err(e) if e.failure().is_some_and(kiwoom_said_no) => {
             let market_closed = e.failure().is_some_and(super::service::is_kiwoom_market_closed);
@@ -358,6 +357,8 @@ impl Trading {
         self.ensure_current_account(&account_ref).await?;
         let cleared = self.journal.mark_reconciled(&account_ref, self.clock.now().unix()).await?;
         tracing::info!(cleared, "미체결과 당일 체결을 다시 조회해 결과 불명 명령을 대조했습니다");
+        let audit = self.clone();
+        tokio::spawn(async move { audit.revive_order_audit().await });
         self.notify(account_ref.clone());
         Ok(api::OrderReconciliation { account_ref, cleared, open_orders: entries.into_iter().map(|e| e.order).collect(), executions: executions.executions })
     }
@@ -400,6 +401,14 @@ impl Trading {
             }
             Err(Stop::Broken(why)) => return Err(TradingError::Journal(why)),
         };
+        let audited = match self.record_audit_intent(command_id, &work).await {
+            Ok(audited) => audited,
+            Err(reason) => {
+                self.journal.reject(command_id, reason, now()).await?;
+                let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;
+                return Ok(PlacedOrder { command, market_closed: false });
+            }
+        };
         self.journal.mark_sending(command_id, now()).await?;
         let orders_on = || self.open.load(std::sync::atomic::Ordering::SeqCst);
         let settled = match outbound {
@@ -430,6 +439,7 @@ impl Trading {
             let _ = self.journal.finish_sending(command_id, OrderCommandState::Unknown, None, None, false, now()).await;
             return Err(e.into());
         }
+        self.report_audit_result(audited, &settled);
         let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;
         Ok(PlacedOrder { command, market_closed: settled.market_closed })
     }
@@ -615,7 +625,7 @@ impl Trading {
     async fn fetch_kiwoom_price_band_on(&self, rest: &crate::kiwoom::rest::KiwoomRest, code: StockCode) -> Result<PriceBand, KiwoomBandError> {
         let reply = match rest.call(&StockBasicInfo::new(code), None, Priority::Order, MergeScope::default()).await {
             Ok(reply) => reply,
-            Err(KiwoomError::NotConnected) => return Err(KiwoomBandError::NotConnected),
+            Err(e) if e.kiwoom_unusable() => return Err(KiwoomBandError::Unusable(e)),
             Err(e) => return Err(KiwoomBandError::Kiwoom(e)),
         };
         let StockBasicInfoResponse::Found { fundamentals, .. } = reply.body else {
@@ -634,7 +644,7 @@ impl Trading {
         if !primary.same_lane(&self.quote_rest) {
             match self.fetch_kiwoom_price_band_on(&self.quote_rest, code).await {
                 Ok(band) => return Ok(band),
-                Err(KiwoomBandError::NotConnected) => {
+                Err(KiwoomBandError::Unusable(_)) => {
                     if let Some(rest) = self.connected_kis_rest() {
                         return self.fetch_kis_price_band(&rest, code).await;
                     }
@@ -643,7 +653,7 @@ impl Trading {
                 Err(fallback_err) => return Err(fallback_err.into_stop()),
             }
         }
-        if matches!(primary_err, KiwoomBandError::NotConnected)
+        if matches!(primary_err, KiwoomBandError::Unusable(_))
             && let Some(rest) = self.connected_kis_rest()
         {
             return self.fetch_kis_price_band(&rest, code).await;

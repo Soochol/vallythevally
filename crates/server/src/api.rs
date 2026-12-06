@@ -1333,6 +1333,7 @@ pub enum KiwoomLinkProblem {
     TokenFileUnusable,
     PathStopped,
     KeyFileUnusable,
+    UpstreamNotAnswering,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -1503,6 +1504,14 @@ pub enum Broker {
     Kis,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum KiwoomKeyBlock {
+    TokenRejected,
+    IpNotRegistered,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1513,6 +1522,9 @@ pub struct KiwoomKey {
     pub source: KeySource,
     pub app_key_tail: Option<String>,
     pub market: bool,
+    pub disabled: bool,
+    pub blocked: Option<KiwoomKeyBlock>,
+    pub reconnect_at: Option<UnixSeconds>,
     pub link: KiwoomLinkStatus,
     pub kis_account: Option<KisAccountListing>,
 }
@@ -1549,6 +1561,7 @@ impl std::fmt::Debug for KisAccountInput {
 pub struct KiwoomKeyList {
     pub limit: u32,
     pub keys: Vec<KiwoomKey>,
+    pub ip_halt: Option<UnixSeconds>,
     pub key_file_problem: Option<String>,
 }
 
@@ -1586,8 +1599,8 @@ pub struct KiwoomKeyAlias {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct KiwoomMarketKeyInput {
-    pub key_id: String,
+pub struct KiwoomKeyDisabledInput {
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
@@ -3121,6 +3134,7 @@ pub enum WindowContent {
         show: Option<TapeMatrixShow>,
     },
     Whale,
+    Portfolio,
     Similar {
         #[serde(default, rename = "lastRef", skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
@@ -3951,6 +3965,10 @@ impl ApiErrorReason {
         }
     }
 
+    pub fn kiwoom_unusable(self, closure: LinkClosure) -> bool {
+        self == ApiErrorReason::NotConnected || closure == LinkClosure::Interrupted
+    }
+
     pub fn upstream_message(self, known: Option<&str>, retry_at: Option<domain::KstTime>) -> Option<String> {
         let text = self.upstream_text()?;
         let known = known.map(|known| format!(". {known}")).unwrap_or_default();
@@ -3958,6 +3976,21 @@ impl ApiErrorReason {
             Some(at) => format!("{text}{known}. {at}에 다시 시도합니다"),
             None => format!("{text}{known}"),
         })
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum LinkClosure {
+    #[default]
+    NotClosed,
+    Interrupted,
+}
+
+impl LinkClosure {
+    pub fn is_not_closed(&self) -> bool {
+        *self == LinkClosure::NotClosed
     }
 }
 
@@ -3971,6 +4004,8 @@ pub struct ApiErrorBody {
     pub reason: Option<ApiErrorReason>,
     pub retry_at: Option<UnixSeconds>,
     pub manual_action_required: bool,
+    #[serde(default, skip_serializing_if = "LinkClosure::is_not_closed")]
+    pub link_closure: LinkClosure,
 }
 
 /// 오류 응답의 본문. HTTP 4xx/5xx와 함께 온다.
@@ -4865,6 +4900,7 @@ mod tests {
                 reason: Some(ApiErrorReason::RateLimited),
                 retry_at: Some(UnixSeconds(1_794_182_430)),
                 manual_action_required: false,
+                link_closure: LinkClosure::NotClosed,
             },
         };
         assert_eq!(

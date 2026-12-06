@@ -53,6 +53,24 @@ pub struct Observed {
     pub authorizations: Mutex<Vec<String>>,
     pub token_bodies: Mutex<Vec<Value>>,
     pub calls: Mutex<Vec<Call>>,
+    pub unscripted: Mutex<Vec<String>>,
+}
+
+impl Observed {
+    pub fn unscripted_message(&self) -> Option<String> {
+        let unscripted = self.unscripted.lock().unwrap();
+        (!unscripted.is_empty()).then(|| format!("대본에 없는 요청이 왔습니다: {}", unscripted.join(" / ")))
+    }
+
+    pub fn fail_on_unscripted(&self) {
+        if let Some(message) = self.unscripted_message() {
+            panic!("{message}");
+        }
+    }
+
+    pub fn request_summary(&self) -> Vec<(String, Option<String>)> {
+        self.calls.lock().unwrap().iter().map(|call| (call.api_id.clone(), call.next_key.clone())).collect()
+    }
 }
 
 const HOLD_WAIT: Duration = Duration::from_secs(30);
@@ -74,6 +92,7 @@ impl Hold {
     pub async fn arrived(&self) {
         let deadline = Instant::now() + HOLD_WAIT;
         while self.held.arrived.load(Ordering::SeqCst) == 0 {
+            self.seen.fail_on_unscripted();
             if Instant::now() >= deadline {
                 panic!("붙잡을 요청 `{}`이 {}초 안에 도착하지 않았습니다. 지금까지 보낸 요청: {:?}", self.held.label, HOLD_WAIT.as_secs(), self.seen.calls.lock().unwrap().iter().map(|call| (&call.api_id, &call.next_key)).collect::<Vec<_>>());
             }
@@ -117,7 +136,7 @@ impl ScriptedTransport {
     pub fn requests(&self) -> usize { self.seen.calls.lock().unwrap().len() }
     pub fn issued(&self) -> usize { self.api_ids().iter().filter(|id| *id == "au10001").count() }
 
-    fn reply(&self, req: &HttpRequest, call: &Call) -> (Duration, HttpResponse) {
+    fn reply(&self, req: &HttpRequest, call: &Call) -> Result<(Duration, HttpResponse), String> {
         let id = req.api_id.as_str();
         let body = call.body.clone();
         let next = call.next_key.clone();
@@ -126,39 +145,39 @@ impl ScriptedTransport {
         self.seen.calls.lock().unwrap().push(call.clone());
         let mut replies = self.replies.lock().unwrap();
         if let Some((status, body)) = replies.raw_scripts.get_mut(id).and_then(VecDeque::pop_front) {
-            return (Duration::ZERO, HttpResponse { status, next_key: None, body });
+            return Ok((Duration::ZERO, HttpResponse { status, next_key: None, body }));
         }
         if let Some(reply) = replies.scripts.get_mut(id).and_then(VecDeque::pop_front) {
             let mut response = response(reply.body, false);
             response.status = reply.status;
-            return (reply.delay, response);
+            return Ok((reply.delay, response));
         }
         let delay = replies.delays.get(id).copied().unwrap_or(Duration::ZERO);
         if let Some((status, body)) = next.as_ref().and_then(|key| replies.continuations.get(&(id.into(), key.clone()))).or_else(|| replies.defaults.get(id)).cloned() {
             let mut response = response(body, false);
             response.status = status;
-            return (delay, response);
+            return Ok((delay, response));
         }
         if req.token.as_ref().is_some_and(|token| replies.rejected.contains(token.expose())) {
-            return (delay, response(json!({"return_code":3,"return_msg":"인증 실패[8005:Token이 유효하지 않습니다]"}), true));
+            return Ok((delay, response(json!({"return_code":3,"return_msg":"인증 실패[8005:Token이 유효하지 않습니다]"}), true)));
         }
         if id == "au10001" {
             self.seen.token_bodies.lock().unwrap().push(body.clone());
-            return (delay, response(json!({"return_code":0,"token":token_for(body["appkey"].as_str().unwrap()),"expires_dt":"20991231000000"}), true));
+            return Ok((delay, response(json!({"return_code":0,"token":token_for(body["appkey"].as_str().unwrap()),"expires_dt":"20991231000000"}), true)));
         }
         if id == "ka10054" {
-            return (delay, response(json!({"return_code":0,"motn_stk":[]}), true));
+            return Ok((delay, response(json!({"return_code":0,"motn_stk":[]}), true)));
         }
         if id == "ka10095" && let Some(rows) = &replies.quotes {
-            return (delay, response(summary::response(rows, &body), true));
+            return Ok((delay, response(summary::response(rows, &body), true)));
         }
         if let Some(market) = &replies.market {
-            if let Some(answer) = investors::answer(market, id, &body, next.as_deref()) { return (delay, answer); }
+            if let Some(answer) = investors::answer(market, id, &body, next.as_deref()) { return Ok((delay, answer)); }
             if let Some(page) = krx::respond(market, id, &body, next.as_deref()) {
-                return (delay, match page {
-                    krx::KrxPage::Page { body, last } => response(body, last),
-                    krx::KrxPage::UnknownNextKey(key) => panic!("unexpected continuation: {key}"),
-                });
+                return match page {
+                    krx::KrxPage::Page { body, last } => Ok((delay, response(body, last))),
+                    krx::KrxPage::UnknownNextKey(key) => Err(format!("unexpected continuation: {key}")),
+                };
             }
         }
         let name = match id {
@@ -186,20 +205,26 @@ impl ScriptedTransport {
             "ka20019" => "ka20019_synthetic",
             "ka90001" => "ka90001_synthetic",
             "ka90002" => "ka90002_synthetic",
-            _ => panic!("unscripted transport request: {id}: {body}"),
+            _ => return Err(format!("unscripted transport request: {id}: {body}")),
         };
         let mut value = fixture(name);
         if next.is_some() {
             for value in value.as_object_mut().unwrap().values_mut() { if let Value::Array(rows) = value { rows.clear(); } }
         }
-        (delay, response(value, next.is_some()))
+        Ok((delay, response(value, next.is_some())))
     }
 }
 
 impl Transport for ScriptedTransport {
     fn send(&self, req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
         let call = Call { api_id: req.api_id.as_str().into(), path: req.api_id.path().into(), body: serde_json::from_str(req.body.expose()).unwrap(), next_key: req.cont.as_ref().map(|key| key.as_str().to_owned()) };
-        let (delay, response) = self.reply(&req, &call);
+        let (delay, response) = match self.reply(&req, &call) {
+            Ok(reply) => reply,
+            Err(unscripted) => {
+                self.seen.unscripted.lock().unwrap().push(unscripted);
+                return Box::pin(async { Err(TransportError::refused()) });
+            }
+        };
         let held = self.holds.lock().unwrap().iter().find(|held| !held.gate.is_closed() && (held.matches)(&call)).cloned();
         if let Some(held) = &held { held.arrived.fetch_add(1, Ordering::SeqCst); }
         Box::pin(async move {

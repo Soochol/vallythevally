@@ -6,6 +6,14 @@ web_dir="${TIKK_WEB_DIR:-$HOME/vally-data/tikk-web}"
 services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service tikk-gw.service}"
 edge="${TIKK_EDGE_URL:-http://127.0.0.1:8081/}"
 limit="${TIKK_RESTART_WAIT:-120}"
+direct="${TIKK_DIRECT:-on}"
+case "$direct" in
+    on|off) ;;
+    *)
+        echo "vally-deploy multiuser-install: TIKK_DIRECT는 on 또는 off여야 합니다(받은 값: $direct)" >&2
+        exit 1
+        ;;
+esac
 dist="$root/web/dist"
 for bin in tikk-api feed-hub broker-gw; do
     if [ ! -x "$root/target/release/$bin" ]; then
@@ -27,6 +35,10 @@ cp -a "$dist/." "$stage/"
 meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />\\
     <meta name=\"tikk-gw\" content=\"wss://gw.$public_host/v1/gateway\" />\\
     <meta name=\"tikk-rt-feed\" content=\"wss://rt.$public_host/v1/feed\" />"
+if [ "$direct" = on ]; then
+    meta="$meta\\
+    <meta name=\"tikk-direct\" content=\"on\" />"
+fi
 if grep -q 'name="tikk-vault"' "$stage/index.html"; then
     echo "vally-deploy multiuser-install: 빌드한 index.html에 이미 tikk meta가 있습니다" >&2
     exit 1
@@ -36,6 +48,12 @@ sed -i "s#</head>#$meta\\
 for name in tikk-vault tikk-gw tikk-rt-feed; do
     grep -q "name=\"$name\"" "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 $name meta를 넣지 못했습니다" >&2; exit 1; }
 done
+if [ "$direct" = on ]; then
+    grep -q 'name="tikk-direct"' "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 tikk-direct meta를 넣지 못했습니다" >&2; exit 1; }
+elif grep -q 'name="tikk-direct"' "$stage/index.html"; then
+    echo "vally-deploy multiuser-install: TIKK_DIRECT=off인데 index.html에 tikk-direct meta가 있습니다" >&2
+    exit 1
+fi
 rsync -a --delete-after "$stage/" "$web_dir/"
 for service in $services; do
     systemctl --user restart "$service"

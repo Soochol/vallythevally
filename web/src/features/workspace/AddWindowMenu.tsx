@@ -1,8 +1,9 @@
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { listGroups } from "../../layout/dock/tree";
 import { isSingleton, MAX_WINDOWS, WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
 import { fittedDock, useLayoutStore } from "../../stores/layout";
 import { PlusIcon } from "../icons";
+import { creatableWindowKinds, refreshAccountSources, useHasAccountSource } from "../portfolio/accountSource";
 import { Menu, type MenuItem, type MenuSelectEvent } from "../menu/Menu";
 import { Kbd } from "../ui/Kbd";
 import { focusWithoutActivation } from "./focus";
@@ -105,7 +106,11 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
     counts.set(window.kind, (counts.get(window.kind) ?? 0) + 1);
   }
 
-  const groups = filterWindowKindGroups(query);
+  const accountSource = useHasAccountSource();
+  useEffect(() => {
+    void refreshAccountSources();
+  }, []);
+  const groups = filterWindowKindGroups(query, creatableWindowKinds(accountSource));
   const items: MenuItem[] = groups.map((group) => ({
     kind: "group",
     label: group.label,

@@ -17,7 +17,7 @@ use super::session::{Finish, Halt, Session, SessionParts, SystemWallClock, Timin
 use super::start::{KIWOOM_WS_URL, exit_status, forward_termination_signals, init_logging};
 use super::ws::{Connector, WebSocketConnector};
 use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, ProtocolError, SessionState, encode_line, parse_command};
-use crate::shared::{LiveTapConfig, spawn_live_tap};
+use crate::shared::{HubTapSetting, LiveTapConfig, spawn_live_tap};
 
 pub const WS_URL_VARIABLE: &str = "VALLY_COLLECTOR_WS_URL";
 const LOOPBACK_HOSTS: [&str; 3] = ["127.0.0.1", "localhost", "[::1]"];
@@ -209,7 +209,7 @@ pub fn is_loopback_ws(url: &str) -> bool {
     port_ok && LOOPBACK_HOSTS.contains(&host.as_str())
 }
 
-pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>) -> ExitCode {
+pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>, hub_tap_dir: Option<PathBuf>) -> ExitCode {
     init_logging();
     match die_with_parent() {
         Ok(ParentWatch::Armed) => {}
@@ -245,7 +245,9 @@ pub fn run(key: KeyName, data_dir: PathBuf, shared_dir: Option<PathBuf>) -> Exit
     let (stop, shutdown) = watch::channel(false);
     let finish = runtime.block_on(async {
         tokio::spawn(forward_termination_signals(stop));
-        let tap = shared_dir.map_or_else(LiveTapConfig::none, |dir| LiveTapConfig::for_shared_dir(dir, &key));
+        let tap = shared_dir
+            .map_or_else(LiveTapConfig::none, |dir| LiveTapConfig::for_shared_dir(dir, &key))
+            .with_hub(hub_tap_dir.map(|dir| HubTapSetting { dir, events: events.clone() }));
         run_session(ChildParts {
             key,
             data_dir,

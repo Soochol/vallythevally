@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -9,6 +9,7 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use contract::SymbolCode;
 use contract::feed::{FeedClientMessage, FeedCloseReason};
 use contract::ingest::{HubDemand, HubId, IngestEvent};
 use contract::ticket::{AccountId, TicketPublicKey, TicketTarget};
@@ -27,9 +28,10 @@ pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT: usize = 5;
 
 pub enum HubCommand {
-    Connect(ConnId, Outbox),
+    Connect(ConnId, AccountId, Outbox),
     Disconnect(ConnId),
     Message(ConnId, FeedClientMessage),
+    Collected(Arc<HashSet<SymbolCode>>),
 }
 
 #[derive(Clone)]
@@ -41,6 +43,10 @@ pub struct HubHandle {
 impl HubHandle {
     fn next_id(&self) -> ConnId {
         ConnId(self.next.fetch_add(1, Ordering::Relaxed))
+    }
+
+    pub async fn send_collected(&self, collected: Arc<HashSet<SymbolCode>>) -> bool {
+        self.commands.send(HubCommand::Collected(collected)).await.is_ok()
     }
 }
 
@@ -60,9 +66,10 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
         loop {
             tokio::select! {
                 command = command_rx.recv() => match command {
-                    Some(HubCommand::Connect(conn, outbox)) => hub.connect(conn, outbox),
+                    Some(HubCommand::Connect(conn, account, outbox)) => hub.connect(conn, account, outbox),
                     Some(HubCommand::Disconnect(conn)) => hub.disconnect(conn),
                     Some(HubCommand::Message(conn, message)) => hub.client_message(conn, message),
+                    Some(HubCommand::Collected(collected)) => hub.set_collected(collected),
                     None => return,
                 },
                 Some(event) = ingest.recv() => hub.ingest(event),
@@ -177,7 +184,7 @@ fn close_code(reason: FeedCloseReason) -> (u16, &'static str) {
 async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
     let id = hub.next_id();
     let outbox = Outbox::default();
-    if hub.commands.send(HubCommand::Connect(id, outbox.clone())).await.is_err() {
+    if hub.commands.send(HubCommand::Connect(id, slot.account, outbox.clone())).await.is_err() {
         return;
     }
     let (mut sink, mut source) = socket.split();

@@ -1017,25 +1017,13 @@ impl ProgramRow {
 
 fn halt_error(halt: &Halt) -> SourceError {
     match halt {
-        Halt::Rejected(failure) => SourceError::Failed(SourceFailure {
-            code: ApiErrorCode::KiwoomAuthFailed,
-            reason: ApiErrorReason::AuthBlocked,
-            message: failure.to_string(),
-            retry_at: None,
-            manual_action_required: true,
-        }),
-        Halt::TokenFileUnreadable(e) => SourceError::Failed(SourceFailure {
-            code: ApiErrorCode::KiwoomAuthFailed,
-            reason: ApiErrorReason::TokenFile,
-            message: format!("한투 토큰 파일: {e}"),
-            retry_at: None,
-            manual_action_required: true,
-        }),
+        Halt::Rejected(failure) => SourceError::Failed(SourceFailure::new(ApiErrorCode::KiwoomAuthFailed, ApiErrorReason::AuthBlocked, failure.to_string()).requiring_manual_action()),
+        Halt::TokenFileUnreadable(e) => SourceError::Failed(SourceFailure::new(ApiErrorCode::KiwoomAuthFailed, ApiErrorReason::TokenFile, format!("한투 토큰 파일: {e}")).requiring_manual_action()),
     }
 }
 
 pub(crate) fn failure_of(error: &KisError) -> SourceError {
-    let unavailable = |reason| SourceFailure { code: ApiErrorCode::KiwoomUnavailable, reason, message: error.to_string(), retry_at: None, manual_action_required: false };
+    let unavailable = |reason| SourceFailure::new(ApiErrorCode::KiwoomUnavailable, reason, error.to_string());
     let failure = match error {
         KisError::Failed(failure) => unavailable(match failure.category() {
             Category::RateLimited => ApiErrorReason::RateLimited,
@@ -1064,7 +1052,7 @@ fn master_failure(error: &MasterError, now: KstTime) -> SourceError {
         MasterError::Download(..) => ApiErrorReason::KiwoomUnreachable,
         _ => ApiErrorReason::Protocol,
     };
-    SourceError::Failed(SourceFailure { code: ApiErrorCode::KiwoomUnavailable, reason, message: error.to_string(), retry_at: Some(now.plus_secs(MASTER_RETRY_SECS)), manual_action_required: false })
+    SourceError::Failed(SourceFailure::new(ApiErrorCode::KiwoomUnavailable, reason, error.to_string()).retrying_at(Some(now.plus_secs(MASTER_RETRY_SECS))))
 }
 
 #[cfg(test)]

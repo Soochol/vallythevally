@@ -364,7 +364,7 @@ async fn a_maintenance_page_while_connecting_answers_chart_bars_from_saved_days_
     let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
     let base = format!("http://{}", server.addr().await);
     let client = reqwest::Client::new();
-    assert!(matches!(server.link_state(), server::kiwoom::link::LinkState::Failed(ref failure) if failure.problem == server::kiwoom::link::Problem::Network), "{:?}", server.link_state());
+    assert!(matches!(server.link_state(), server::kiwoom::link::LinkState::Failed(ref failure) if failure.problem == server::kiwoom::link::Problem::UpstreamNotAnswering), "{:?}", server.link_state());
 
     let (status, page) = get(&client, &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
     assert_eq!(status, 200, "{page}\n{}", server.logs());
@@ -432,3 +432,182 @@ async fn a_connect_that_never_started_or_was_turned_off_still_answers_not_connec
     assert_eq!((status, &failure["error"]["reason"]), (503, &json!("not_connected")), "사용자가 끈 연결은 저장 자료로 넘어가지 않는다: {failure}");
     assert!(!dates.is_empty());
 }
+
+fn failed(state: &server::kiwoom::link::LinkState) -> bool {
+    matches!(state, server::kiwoom::link::LinkState::Failed(_))
+}
+
+#[tokio::test]
+async fn an_acknowledged_8050_connect_that_meets_a_maintenance_page_goes_back_to_the_8050_block() {
+    let fake = ScriptedTransport::new();
+    fake.respond_with("au10001", 200, json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]"}));
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_KIWOOM_CONNECT", "off"), ("VALLY_CLOCK_START", "20261207100000")]);
+    let base = format!("http://{}", server.addr().await);
+    let client = reqwest::Client::new();
+    let blocked = server.connect(false).await;
+    assert!(server.link().needs_acknowledgement(), "{blocked:?}");
+
+    fake.script_raw("au10001", vec![(200, MAINTENANCE_PAGE)]);
+    server.clock().jump(601);
+    let acknowledged = server.connect(true).await;
+    assert!(server.link().needs_acknowledgement(), "{acknowledged:?}");
+    let (status, bars) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
+    assert_eq!((status, &bars["error"]["reason"]), (503, &json!("not_connected")), "8050 차단으로 돌아간 연결은 저장 자료로 답하지 않는다: {bars}");
+    let jump = format!("/api/bars/jump?symbol=005930&period=60m&date={}", dates.last().unwrap());
+    let (_, failure) = get(&client, &base, &jump).await;
+    assert_ne!(failure["error"]["reason"], json!("upstream_maintenance"), "{failure}");
+
+    server.clock().jump(1300);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(fake.issued(), 2, "{:?}", fake.api_ids());
+    assert!(server.link().needs_acknowledgement());
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_user_disconnect_or_key_replacement_during_the_reconnect_wait_stops_the_reconnect() {
+    for replace_key in [false, true] {
+        let fake = ScriptedTransport::new();
+        fake.script_raw("au10001", vec![(200, MAINTENANCE_PAGE)]);
+        let tmp = tempfile::tempdir().unwrap();
+        let (server, _) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
+        server.addr().await;
+        let link = server.link();
+        server.wait_until("첫 연결 실패", || failed(&link.state())).await;
+        if replace_key {
+            link.replace_key(server::config::Secret::new("FAKE-new-key".into()), server::config::Secret::new("FAKE-new-secret".into()));
+        } else {
+            link.disconnect_by_user();
+        }
+        let issued_before = fake.issued();
+        server.clock().jump(1300);
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert_eq!(fake.issued(), issued_before, "replace_key={replace_key}: {:?}", fake.api_ids());
+        server.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn a_symbol_list_maintenance_page_closes_the_link_so_chart_bars_answer_from_saved_days() {
+    let fake = ScriptedTransport::new();
+    fake.script_raw("ka10099", vec![(200, MAINTENANCE_PAGE)]);
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
+    let base = format!("http://{}", server.addr().await);
+    let client = reqwest::Client::new();
+    let link = server.link();
+    server.wait_until("종목 목록 실패", || failed(&link.state())).await;
+    let (status, page) = get(&client, &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
+    assert_eq!(status, 200, "{page}");
+    assert_saved(&page, &dates);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_maintenance_page_while_connecting_tells_the_system_page_the_broker_is_not_answering() {
+    for tr in ["au10001", "ka10099"] {
+        let fake = ScriptedTransport::new();
+        fake.script_raw(tr, vec![(200, MAINTENANCE_PAGE)]);
+        let tmp = tempfile::tempdir().unwrap();
+        let (server, _) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
+        let base = format!("http://{}", server.addr().await);
+        let link = server.link();
+        server.wait_until("연결 실패", || failed(&link.state())).await;
+        let (_, status) = get(&reqwest::Client::new(), &base, "/api/system/kiwoom").await;
+        server.stop().await;
+        assert_eq!(status["problem"], json!("upstreamNotAnswering"), "{tr}: {status}");
+    }
+}
+
+fn failure_of_link(server: &Server) -> server::kiwoom::link::LinkFailure {
+    match server.link_state() {
+        server::kiwoom::link::LinkState::Failed(failure) => failure,
+        other => panic!("연결이 실패 상태가 아니다: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_symbol_list_maintenance_page_reconnects_when_the_issue_interval_ends_and_says_so() {
+    let fake = ScriptedTransport::new();
+    fake.script_raw("ka10099", vec![(200, MAINTENANCE_PAGE)]);
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, _) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
+    server.addr().await;
+    let link = server.link();
+    server.wait_until("종목 목록 실패", || failed(&link.state())).await;
+
+    let first = failure_of_link(&server);
+    let reconnect_at = first.retry_at.expect("다시 연결할 시각을 알려 준다");
+    let wait = reconnect_at.unix() - server.clock().now().unix();
+    assert!((590..=601).contains(&wait), "다시 연결은 종목 목록 관문(30초)이 아니라 발급 간격(10분)에 맞춘다: {wait}초 뒤");
+    assert!(first.message.contains(&reconnect_at.to_string()), "문구는 다시 연결할 시각을 말한다: {}", first.message);
+
+    server.clock().jump(wait - 5);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(server.link_state(), server::kiwoom::link::LinkState::Failed(first.clone()), "발급 간격이 끝나기 전에는 다시 연결하지 않는다");
+    assert_eq!(fake.api_ids().iter().filter(|id| *id == "ka10099").count(), 1);
+
+    server.clock().jump(10);
+    server.wait_until("다시 연결 시도", || server.logs().contains("닫아 둔 연결을 다시 엽니다")).await;
+    server.wait_until("다시 연결 실패", || matches!(server.link_state(), server::kiwoom::link::LinkState::Failed(ref failure) if failure.retry_at != first.retry_at)).await;
+    let second = failure_of_link(&server);
+    let next = second.retry_at.expect("다음 시도 시각이 있다");
+    assert!(next > server.clock().now(), "첫 관문 대기 시각처럼 지난 시각을 내보내지 않는다: {next} / {}", server.clock().now());
+    assert!(second.message.contains(&next.to_string()), "{}", second.message);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn a_reconnect_after_an_interruption_keeps_answering_chart_bars_from_saved_days_until_it_connects() {
+    let fake = ScriptedTransport::new();
+    fake.script_raw("au10001", vec![(200, MAINTENANCE_PAGE)]);
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
+    let base = format!("http://{}", server.addr().await);
+    let client = reqwest::Client::new();
+    let link = server.link();
+    server.wait_until("첫 연결 실패", || failed(&link.state())).await;
+
+    let reconnect_issue = fake.hold("다시 연결하는 발급", |call| call.api_id == "au10001");
+    server.clock().jump(601);
+    reconnect_issue.arrived().await;
+    assert!(matches!(server.link_state(), server::kiwoom::link::LinkState::Connecting(_)), "{:?}", server.link_state());
+
+    let started = std::time::Instant::now();
+    let (status, page) = get(&client, &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
+    assert_eq!(status, 200, "다시 연결하는 중에도 저장 자료로 답한다: {page}");
+    assert_saved(&page, &dates);
+    assert!(started.elapsed() < Duration::from_secs(5), "종목 목록을 기다리지 않는다: {:?}", started.elapsed());
+    let (status, jump) = get(&client, &base, &format!("/api/bars/jump?symbol=005930&period=60m&date={}", dates.last().unwrap())).await;
+    assert_eq!((status, &jump["error"]["reason"]), (503, &json!("upstream_maintenance")), "다시 연결하는 중에도 미연결이 아니라 응답 없음이다: {jump}");
+
+    reconnect_issue.release();
+    server.wait_for_state(|state| *state == server::kiwoom::link::LinkState::Connected).await;
+    let (status, live) = get(&client, &base, "/api/bars?symbol=005930&period=D&limit=10").await;
+    server.stop().await;
+    assert_eq!(status, 200, "{live}");
+    assert_ne!(live["source"], json!("saved"), "연결되면 증권사 봉으로 답한다: {live}");
+}
+
+#[tokio::test]
+async fn a_failed_reconnect_names_the_next_attempt_and_never_a_time_that_has_passed() {
+    let fake = ScriptedTransport::new();
+    fake.script_raw("au10001", vec![(200, MAINTENANCE_PAGE), (200, MAINTENANCE_PAGE)]);
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, _) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
+    server.addr().await;
+    let link = server.link();
+    server.wait_until("첫 연결 실패", || failed(&link.state())).await;
+    let first = failure_of_link(&server);
+
+    server.clock().jump(601);
+    server.wait_until("다시 연결한 발급", || fake.issued() == 2 && failed(&link.state())).await;
+    let second = failure_of_link(&server);
+    let next = second.retry_at.expect("다음 시도 시각이 있다");
+    assert!(next > server.clock().now(), "지난 시각은 내보내지 않는다: {next} / {}", server.clock().now());
+    assert_ne!(Some(next), first.retry_at, "다음 시도 시각이 바뀌면 함께 갱신한다");
+    assert!(second.message.contains(&next.to_string()), "{}", second.message);
+    server.stop().await;
+}
+

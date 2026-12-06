@@ -64,6 +64,8 @@ function failureText(link: KiwoomLinkStatus): string {
       return `인증을 확신할 수 없습니다: ${GO_SETTINGS}`;
     case "network":
       return "시세 연결에 닿지 못했습니다: 네트워크를 확인하세요";
+    case "upstreamNotAnswering":
+      return "증권사 서버가 지금 응답하지 않습니다. 자동으로 다시 연결합니다";
     case "pathStopped":
       return "실시간 멈춤: 서버를 다시 켜야 합니다";
     case null:

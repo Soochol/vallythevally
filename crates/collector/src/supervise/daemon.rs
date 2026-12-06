@@ -22,7 +22,7 @@ use super::status::{Alert, AlertKind, DaemonStatus, DayPhase, KeyState, KeyStatu
 use super::tokens::{Halted, Issue, IssueLane, KeyTokens};
 use crate::keys::{ActiveKey, KeyRole};
 use crate::plan::{PlanError, PlanFile, Violation, check_plan, read_plan};
-use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, ProtocolError, Registration, RegistrationError, SessionState};
+use crate::protocol::{Command, Event, HEARTBEAT_EVERY, HubTapLine, KeyName, ProtocolError, Registration, RegistrationError, SessionState};
 
 const ALERT_LIMIT: usize = 200;
 
@@ -157,6 +157,7 @@ struct KeyRuntime {
     reissue_at: Option<Instant>,
     batches: BTreeMap<(String, u32, u32), bool>,
     messages_per_second: Option<f64>,
+    hub: HubTapLine,
 }
 
 impl SupervisedSlot for KeyRuntime {
@@ -200,6 +201,10 @@ impl KeyRuntime {
             restarts: self.slot.restarts(),
             rest: RestProgress { planned_jobs: self.rest_jobs, finished_jobs: 0 },
             usage: None,
+            hub_connected: self.hub.connected,
+            hub_sent: self.hub.sent,
+            hub_dropped: self.hub.dropped,
+            hub_dropped_idle: self.hub.dropped_idle,
         }
     }
 }
@@ -283,6 +288,7 @@ impl Supervisor {
                 reissue_at: None,
                 batches: BTreeMap::new(),
                 messages_per_second: None,
+                hub: HubTapLine::default(),
             });
         }
         let (inbox, inbox_source) = mpsc::unbounded_channel();
@@ -534,6 +540,7 @@ impl Supervisor {
                 key.sent_generation = None;
                 key.batches.clear();
                 key.messages_per_second = None;
+                key.hub = HubTapLine::default();
                 key.receiving = false;
                 key.down = false;
                 let (pid, restarts) = key.slot.attach_spawned(spawned, Instant::now(), &self.inbox, move |incarnation, message| {
@@ -772,6 +779,7 @@ impl Supervisor {
                 self.keys[index].sent_generation = None;
                 self.acquire_token(index);
             }
+            Event::HubTap(line) => self.keys[index].hub = line,
             Event::Usage { .. } | Event::JobStats { .. } | Event::Lanes { .. } | Event::Source(_) => {}
             Event::Halted { reason, action } => {
                 tracing::error!(%key, %reason, %action, "자식이 멈췄다고 알렸습니다");

@@ -1,0 +1,251 @@
+const ACCOUNT_PATH: &str = "/api/dostk/acnt";
+const ORDER_PATH: &str = "/api/dostk/ordr";
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum TradingApiId {
+    Ka00001,
+    Kt00018,
+    Ka10075,
+    Kt00011,
+    Kt00007,
+    Kt10000,
+    Kt10001,
+    Kt10002,
+    Kt10003,
+}
+
+impl TradingApiId {
+    pub const ORDER_WRITES: [TradingApiId; 4] = [TradingApiId::Kt10000, TradingApiId::Kt10001, TradingApiId::Kt10002, TradingApiId::Kt10003];
+
+    pub fn is_order_write(self) -> bool {
+        Self::ORDER_WRITES.contains(&self)
+    }
+
+    pub const fn path(self) -> &'static str {
+        match self {
+            TradingApiId::Ka00001 | TradingApiId::Kt00018 | TradingApiId::Ka10075 | TradingApiId::Kt00011 | TradingApiId::Kt00007 => ACCOUNT_PATH,
+            TradingApiId::Kt10000 | TradingApiId::Kt10001 | TradingApiId::Kt10002 | TradingApiId::Kt10003 => ORDER_PATH,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TradingApiId::Ka00001 => "ka00001",
+            TradingApiId::Kt00018 => "kt00018",
+            TradingApiId::Ka10075 => "ka10075",
+            TradingApiId::Kt00011 => "kt00011",
+            TradingApiId::Kt00007 => "kt00007",
+            TradingApiId::Kt10000 => "kt10000",
+            TradingApiId::Kt10001 => "kt10001",
+            TradingApiId::Kt10002 => "kt10002",
+            TradingApiId::Kt10003 => "kt10003",
+        }
+    }
+}
+
+impl TradingApiId {
+    pub const BALANCE_READ: TradingApiId = TradingApiId::Kt00018;
+    pub const FILLS_READ: TradingApiId = TradingApiId::Kt00007;
+    pub const OPEN_ORDERS_READ: TradingApiId = TradingApiId::Ka10075;
+    pub const BUYABLE_READ: TradingApiId = TradingApiId::Kt00011;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum ApiId {
+    /// 접근토큰 발급
+    Au10001,
+    /// 종목정보 리스트
+    Ka10099,
+    /// 종목정보 하나
+    Ka10100,
+    /// 지정종목 정보(여러 종목 현재가, 한 번에 100개까지)
+    Ka10095,
+    /// 주식기본정보(시가총액, PER, 250일 최고·최저 등)
+    Ka10001,
+    /// 주식 분봉
+    Ka10080,
+    /// 주식 일봉
+    Ka10081,
+    /// 주식 주봉
+    Ka10082,
+    /// 주식 월봉
+    Ka10083,
+    Ka10094,
+    /// 업종 분봉
+    Ka20005,
+    /// 업종 일봉
+    Ka20006,
+    /// 업종 주봉
+    Ka20007,
+    /// 업종 월봉
+    Ka20008,
+    Ka20019,
+    Ka10008,
+    Ka10059,
+    /// 주식호가(10단 호가와 총잔량)
+    Ka10004,
+    /// 체결정보(당일 체결 목록)
+    Ka10003,
+    /// 종목시간별프로그램매매추이
+    Ka90008,
+    Ka10032,
+    Ka10030,
+    Ka10023,
+    Ka10027,
+    Ka10029,
+    Ka10065,
+    Ka10035,
+    Ka10020,
+    Ka10033,
+    Ka90003,
+    Ka00198,
+    Ka20003,
+    Ka10051,
+    Ka90005,
+    Ka90010,
+    Ka10131,
+    Ka90001,
+    Ka90002,
+    Ka10054,
+    Ka90013,
+}
+
+impl ApiId {
+    pub const ALL: [ApiId; 40] = [ApiId::Au10001, ApiId::Ka10099, ApiId::Ka10100, ApiId::Ka10095, ApiId::Ka10001, ApiId::Ka10080, ApiId::Ka10081, ApiId::Ka10082, ApiId::Ka10083, ApiId::Ka10094, ApiId::Ka20005, ApiId::Ka20006, ApiId::Ka20007, ApiId::Ka20008, ApiId::Ka20019, ApiId::Ka10008, ApiId::Ka10059, ApiId::Ka10004, ApiId::Ka10003, ApiId::Ka90008, ApiId::Ka10032, ApiId::Ka10030, ApiId::Ka10023, ApiId::Ka10027, ApiId::Ka10029, ApiId::Ka10065, ApiId::Ka10035, ApiId::Ka10020, ApiId::Ka10033, ApiId::Ka90003, ApiId::Ka00198, ApiId::Ka20003, ApiId::Ka10051, ApiId::Ka90005, ApiId::Ka90010, ApiId::Ka10131, ApiId::Ka90001, ApiId::Ka90002, ApiId::Ka10054, ApiId::Ka90013];
+
+    pub fn from_wire(text: &str) -> Option<ApiId> {
+        ApiId::ALL.into_iter().find(|id| id.as_str() == text)
+    }
+
+    pub const fn path(self) -> &'static str {
+        match self {
+            ApiId::Au10001 => "/oauth2/token",
+            ApiId::Ka10099
+            | ApiId::Ka10100
+            | ApiId::Ka10095
+            | ApiId::Ka10001
+            | ApiId::Ka10059
+            | ApiId::Ka10003
+            | ApiId::Ka90003
+            | ApiId::Ka10054
+            | ApiId::Ka00198 => "/api/dostk/stkinfo",
+            ApiId::Ka10032
+            | ApiId::Ka10030
+            | ApiId::Ka10023
+            | ApiId::Ka10027
+            | ApiId::Ka10029
+            | ApiId::Ka10065
+            | ApiId::Ka10035
+            | ApiId::Ka10020
+            | ApiId::Ka10033 => "/api/dostk/rkinfo",
+            ApiId::Ka10004 | ApiId::Ka90008 | ApiId::Ka90005 | ApiId::Ka90010 | ApiId::Ka90013 => "/api/dostk/mrkcond",
+            ApiId::Ka10008 | ApiId::Ka10131 => "/api/dostk/frgnistt",
+            ApiId::Ka90001 | ApiId::Ka90002 => "/api/dostk/thme",
+            ApiId::Ka20003 | ApiId::Ka10051 => "/api/dostk/sect",
+            ApiId::Ka10080
+            | ApiId::Ka10081
+            | ApiId::Ka10082
+            | ApiId::Ka10083
+            | ApiId::Ka10094
+            | ApiId::Ka20005
+            | ApiId::Ka20006
+            | ApiId::Ka20007
+            | ApiId::Ka20008
+            | ApiId::Ka20019 => "/api/dostk/chart",
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ApiId::Au10001 => "au10001",
+            ApiId::Ka10099 => "ka10099",
+            ApiId::Ka10100 => "ka10100",
+            ApiId::Ka10095 => "ka10095",
+            ApiId::Ka10001 => "ka10001",
+            ApiId::Ka10080 => "ka10080",
+            ApiId::Ka10081 => "ka10081",
+            ApiId::Ka10082 => "ka10082",
+            ApiId::Ka10083 => "ka10083",
+            ApiId::Ka10094 => "ka10094",
+            ApiId::Ka20005 => "ka20005",
+            ApiId::Ka20006 => "ka20006",
+            ApiId::Ka20007 => "ka20007",
+            ApiId::Ka20008 => "ka20008",
+            ApiId::Ka20019 => "ka20019",
+            ApiId::Ka10008 => "ka10008",
+            ApiId::Ka10059 => "ka10059",
+            ApiId::Ka10004 => "ka10004",
+            ApiId::Ka10003 => "ka10003",
+            ApiId::Ka90008 => "ka90008",
+            ApiId::Ka10032 => "ka10032",
+            ApiId::Ka10030 => "ka10030",
+            ApiId::Ka10023 => "ka10023",
+            ApiId::Ka10027 => "ka10027",
+            ApiId::Ka10029 => "ka10029",
+            ApiId::Ka10065 => "ka10065",
+            ApiId::Ka10035 => "ka10035",
+            ApiId::Ka10020 => "ka10020",
+            ApiId::Ka10033 => "ka10033",
+            ApiId::Ka90003 => "ka90003",
+            ApiId::Ka00198 => "ka00198",
+            ApiId::Ka20003 => "ka20003",
+            ApiId::Ka10051 => "ka10051",
+            ApiId::Ka90005 => "ka90005",
+            ApiId::Ka90010 => "ka90010",
+            ApiId::Ka10131 => "ka10131",
+            ApiId::Ka90001 => "ka90001",
+            ApiId::Ka90002 => "ka90002",
+            ApiId::Ka10054 => "ka10054",
+            ApiId::Ka90013 => "ka90013",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Endpoint {
+    Market(ApiId),
+    Trading(TradingApiId),
+}
+
+impl Endpoint {
+    pub const ISSUE: Endpoint = Endpoint::Market(ApiId::Au10001);
+
+    pub const fn path(self) -> &'static str {
+        match self {
+            Endpoint::Market(id) => id.path(),
+            Endpoint::Trading(id) => id.path(),
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Endpoint::Market(id) => id.as_str(),
+            Endpoint::Trading(id) => id.as_str(),
+        }
+    }
+
+    pub const fn market(self) -> Option<ApiId> {
+        match self {
+            Endpoint::Market(id) => Some(id),
+            Endpoint::Trading(_) => None,
+        }
+    }
+}
+
+impl From<ApiId> for Endpoint {
+    fn from(id: ApiId) -> Endpoint {
+        Endpoint::Market(id)
+    }
+}
+
+impl From<TradingApiId> for Endpoint {
+    fn from(id: TradingApiId) -> Endpoint {
+        Endpoint::Trading(id)
+    }
+}
+
+impl PartialEq<ApiId> for Endpoint {
+    fn eq(&self, other: &ApiId) -> bool {
+        self.market() == Some(*other)
+    }
+}

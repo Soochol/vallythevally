@@ -9,6 +9,7 @@ import { buildDefaultLadder, type LadderRow, ROWS_ABOVE_BASE, withVisibleRepeats
 import { infoSlot, replayTradeSlot, tradeSlot } from "../market-window/LadderSlots";
 import { MarketHead } from "../market-window/MarketHead";
 import { BookStatusBar } from "../market-window/MarketStatusBar";
+import { RelayLimitNotice } from "../relay-limits/RelayLimitNotice";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { LadderFooter, TotalFigure } from "../market-window/parts";
 import { ladderColumns, PriceLadder } from "../market-window/PriceLadder";
@@ -93,6 +94,7 @@ function BookBody({ id, code, pager }: { id: WindowId; code: SymbolCode; pager: 
       ) : (
         <SymbolHead windowId={id} code={code} name={market.symbolInfo?.name ?? null} lastPrice={market.headPrice} previousClose={market.headPreviousClose} nxtTraded={market.symbolInfo?.nxtEnabled === true} mock={false} testIdPrefix="market-symbol" trailing={settingsPopover} />
       )}
+      <RelayLimitNotice code={code} venue={market.venue} />
       {view !== null && (expectedBarActive ? (
         <ExpectedHeaderBar viState={viState} auctionState={auctionState} previousClose={market.headPreviousClose} panelControl={expectedPanel.headerControl} variant="book" />
       ) : expectedPanel.latch.phase === "ended_hold" ? (

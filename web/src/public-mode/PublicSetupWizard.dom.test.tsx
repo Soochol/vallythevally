@@ -104,6 +104,8 @@ test("key_rejected 뒤 키를 다시 저장하면 4단계에서 게이트웨이�
     const vault = attachFakeVault(document.querySelector("iframe")!);
     vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
 
+    fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("203.0.113.24")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
@@ -117,7 +119,7 @@ test("key_rejected 뒤 키를 다시 저장하면 4단계에서 게이트웨이�
     const firstConnect = vault.sent.filter((m) => m.type === "connect").at(-1)!;
     vault.deliver({ type: "failed", id: firstConnect.id, code: "key_rejected", status: { keys: 1, brokers: [], connected: false } });
 
-    expect(await screen.findByRole("heading", { name: "키움이 앱키·시크릿을 받지 않았습니다" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "키 다시 넣기" }));
 
     vault.deliver({ type: "changed", reason: "key_saved", status: { keys: 1, brokers: [], connected: false } });
@@ -126,7 +128,7 @@ test("key_rejected 뒤 키를 다시 저장하면 4단계에서 게이트웨이�
 
     const reconnect = screen.getByRole("button", { name: "게이트웨이에 연결" });
     expect(reconnect).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "키움이 앱키·시크릿을 받지 않았습니다" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeNull();
 
     fireEvent.click(reconnect);
     await waitFor(() => expect(vault.sent.filter((m) => m.type === "connect")).toHaveLength(2));
@@ -226,6 +228,8 @@ test("비밀번호 오입력·취소 시 GET /v1/vault-blob을 재요청하지 �
     const vault = attachFakeVault(document.querySelector("iframe")!);
     vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
 
+    fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("203.0.113.24")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
@@ -276,6 +280,8 @@ test("되살리기 성공 뒤 3단계로 돌아가면 동기화 선택이 유지
     const vault = attachFakeVault(document.querySelector("iframe")!);
     vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
 
+    fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("203.0.113.24")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
@@ -295,7 +301,7 @@ test("되살리기 성공 뒤 3단계로 돌아가면 동기화 선택이 유지
     vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: ["kiwoom"], connected: true } });
 
     fireEvent.click(await screen.findByRole("button", { name: "완료" }));
-    expect(readWizardProgress("user-pub-1")).toEqual({ ipConfirmedAt: null, storageChosen: null });
+    expect(readWizardProgress("user-pub-1")).toEqual({ broker: null, ipConfirmedAt: null, storageChosen: null });
     client.clear();
   } finally {
     cleanupMetas();
@@ -349,4 +355,33 @@ test("useWizardOpening은 공개 모드에서 로그인 표식을 지우기만 �
   expect(sessionStorage.getItem("vv.login-started")).toBeNull();
   local.unmount();
   local.client.clear();
+});
+
+test("직결 meta가 켜져 있으면 키움 준비 단계에서 게이트웨이 출구 IP를 묻지 않고 이 PC IP 칸만 보인다", async () => {
+  const cleanupMetas = installVaultMetas();
+  const direct = document.createElement("meta");
+  direct.name = "tikk-direct";
+  direct.content = "on";
+  document.head.append(direct);
+  try {
+    const api = stubFetch(({ pathname }) => {
+      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
+      if (pathname === "/v1/vault-blob") return { status: 404, body: { code: "not_found" } };
+      return { body: {} };
+    });
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
+    fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    expect(await screen.findByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toBeTruthy();
+    expect(screen.queryByText("203.0.113.24")).toBeNull();
+    expect(screen.queryByRole("button", { name: "IP 다시 불러오기" })).toBeNull();
+    expect(document.body.textContent).not.toContain("게이트웨이 출구");
+    expect(api.callsTo("GET", "/v1/gateway-egress")).toHaveLength(0);
+    client.clear();
+  } finally {
+    direct.remove();
+    cleanupMetas();
+  }
 });

@@ -19,6 +19,7 @@ import type { TradePrint } from "../api/generated/contract/TradePrint";
 import { fetchBarsPage, type SeriesKey } from "../api/bars";
 import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
 import type { HubFeed } from "./client";
+import { reportRelayLimits } from "../features/relay-limits/reporting";
 import type { HubEvent, HubFrameKind, StreamRef } from "./protocol";
 
 export interface FeedRoute {
@@ -77,6 +78,7 @@ function rejectCode(reason: FeedRejectReason): SubErrorCode {
     case "unknown_symbol":
       return "unknown_symbol";
     case "subscription_limit":
+    case "not_collected":
       return "realtime_limit";
     case "unsupported_stream":
       return "bad_request";
@@ -160,7 +162,8 @@ function hubStreamVenue(request: FeedRequest & { kind: HubFeedKind }): StreamRef
   return request.venue ?? "combined";
 }
 
-export function hubFeedRoute(feed: HubFeed): FeedRoute {
+export function hubFeedRoute(hubFeed: Pick<HubFeed, "subscribe">): FeedRoute {
+  const feed = reportRelayLimits(hubFeed);
   return {
     handles: isHubKind,
     subscribe: (request, sub, handler) => {
@@ -528,7 +531,8 @@ interface SharedMinutes {
   readonly stop: () => void;
 }
 
-export function hubBarRoute(feed: HubFeed, fetchSeed: FetchSeed = fetchCurrentBar, now: () => number = Date.now): BarRoute {
+export function hubBarRoute(hubFeed: Pick<HubFeed, "subscribe">, fetchSeed: FetchSeed = fetchCurrentBar, now: () => number = Date.now): BarRoute {
+  const feed = reportRelayLimits(hubFeed);
   const shared = new Map<string, SharedMinutes>();
   const seeds = sharedSeeds(fetchSeed);
   return {

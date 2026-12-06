@@ -3,7 +3,7 @@ use axum::body::Body;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Json, Response};
 
-use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, UnixSeconds};
+use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, UnixSeconds};
 
 pub(super) const KIWOOM_RETRY_SECS: i64 = 5;
 const SHAPED_BODY_LIMIT: usize = 64 * 1024;
@@ -14,7 +14,7 @@ pub(super) const KIWOOM_FIXED: &str = "시세를 지금 받지 못합니다. 잠
 const TOO_LARGE: &str = "요청 본문이 너무 큽니다";
 
 fn body(code: ApiErrorCode, message: &str, reason: Option<ApiErrorReason>, retry_at: Option<i64>) -> api::ApiError {
-    api::ApiError { error: ApiErrorBody { code, message: message.to_owned(), reason, retry_at: retry_at.map(UnixSeconds), manual_action_required: false } }
+    api::ApiError { error: ApiErrorBody { code, message: message.to_owned(), reason, retry_at: retry_at.map(UnixSeconds), manual_action_required: false, link_closure: LinkClosure::NotClosed } }
 }
 
 pub(super) fn retry_after(status: StatusCode, message: &str, now: i64, retry_at: i64) -> Response {

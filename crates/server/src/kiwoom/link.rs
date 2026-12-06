@@ -16,25 +16,48 @@ use crate::screener::Screener;
 use crate::symbols::SymbolDirectory;
 
 const SYMBOL_LIST_RETRY: Duration = Duration::from_secs(10);
+const MIN_RECONNECT_GAP_SECS: i64 = 10;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Attempt {
+    Requested,
+    AfterInterruption,
+}
+
+impl Attempt {
+    fn access(self) -> Access {
+        match self {
+            Attempt::Requested => Access::Connecting,
+            Attempt::AfterInterruption => Access::Reconnecting,
+        }
+    }
+}
 
 fn failure_of(error: &KiwoomError) -> LinkFailure {
+    failure_retrying_at(error, error.retry_at())
+}
+
+fn failure_retrying_at(error: &KiwoomError, retry_at: Option<KstTime>) -> LinkFailure {
     let problem = match error {
         KiwoomError::Gated { cause: GateCause::IssueInterval, .. } => Problem::IssueIntervalWait,
         KiwoomError::Gated { cause: GateCause::Failure(f), .. } => match f.category() {
             Category::AuthIndeterminate => Problem::AuthUncertain,
+            Category::UpstreamDown => Problem::UpstreamNotAnswering,
             _ => Problem::Network,
         },
         KiwoomError::Failed(f) | KiwoomError::Stopped(f) => match f.category() {
             Category::AuthBlocked if f.detail() == Some(super::error::CodeKey::Rest(8050)) => Problem::AuthBlocked8050,
             Category::AuthBlocked => Problem::KeyNeedsCheck,
             Category::AuthIndeterminate | Category::TokenInvalid => Problem::AuthUncertain,
-            Category::RateLimit | Category::Transient | Category::UpstreamDown => Problem::Network,
+            Category::RateLimit => Problem::Network,
+            Category::Transient | Category::UpstreamDown => Problem::UpstreamNotAnswering,
             _ => Problem::PathStopped,
         },
         KiwoomError::TokenFile(_) => Problem::TokenFileUnusable,
-        KiwoomError::NotConnected | KiwoomError::Interrupted { .. } => Problem::Network,
+        KiwoomError::Interrupted { .. } => Problem::UpstreamNotAnswering,
+        KiwoomError::NotConnected => Problem::Network,
     };
-    LinkFailure { problem, retry_at: error.retry_at(), message: error.user_message() }
+    LinkFailure { problem, retry_at, message: error.user_message_retrying_at(retry_at) }
 }
 
 enum Decision {
@@ -55,7 +78,7 @@ struct Inner {
     market_duty: AtomicBool,
     clock: Clock,
     engine: LinkEngine<bool>,
-    released_8050: Mutex<Option<(Halt, Option<TokenGen>)>>,
+    released_halt: Mutex<Option<(Halt, Option<TokenGen>)>>,
 }
 
 #[derive(Clone)]
@@ -78,7 +101,7 @@ impl Link {
             market_duty: AtomicBool::new(true),
             clock,
             engine: LinkEngine::new(LinkState::Disconnected),
-            released_8050: Mutex::new(None),
+            released_halt: Mutex::new(None),
         }));
         link.0.engine.set(link.resting_state());
         link.watch_halts();
@@ -158,7 +181,7 @@ impl Link {
     }
 
     pub fn needs_acknowledgement(&self) -> bool {
-        self.0.rest.auth().halted().is_some_and(|halt| halt.is_8050())
+        self.0.rest.auth().halted().is_some_and(|halt| halt.needs_acknowledgement())
     }
 
     fn resting_state(&self) -> LinkState {
@@ -174,7 +197,7 @@ impl Link {
 
     fn abandon_connect(&self, then: impl FnOnce()) {
         self.0.engine.abandon(|| {
-            self.restore_unsent_8050();
+            self.restore_unsent_halt();
             then();
         });
     }
@@ -183,13 +206,13 @@ impl Link {
         self.0.engine.set(state);
     }
 
-    fn restore_unsent_8050(&self) -> bool {
-        let released = self.0.released_8050.lock().expect("8050 잠금").take();
+    fn restore_unsent_halt(&self) -> bool {
+        let released = self.0.released_halt.lock().expect("멈춤 해제 잠금").take();
         let auth = self.0.rest.auth();
         match released {
             Some((halt, generation_at_release)) if auth.issued_generation() == generation_at_release => {
                 auth.restore_halt(halt);
-                auth.halted().is_some_and(|halt| halt.is_8050())
+                auth.halted().is_some_and(|halt| halt.needs_acknowledgement())
             }
             _ => false,
         }
@@ -218,25 +241,30 @@ impl Link {
     }
 
     fn join_or_start(&self, acknowledged: bool) -> (bool, Flight) {
+        self.0.engine.join_or_start(acknowledged, self.launcher(acknowledged, Attempt::Requested))
+    }
+
+    fn launcher(&self, acknowledged: bool, attempt: Attempt) -> impl FnOnce(u64) -> futures::future::BoxFuture<'static, LinkState> + use<> {
         let link = self.clone();
-        self.0.engine.join_or_start(acknowledged, move |epoch| {
+        move |epoch| {
             Box::pin(async move {
-                let outcome = link.run_connect(acknowledged, epoch).await.unwrap_or_else(|Stale| link.state());
+                let outcome = link.run_connect(acknowledged, epoch, attempt).await.unwrap_or_else(|Stale| link.state());
                 link.0.engine.clear_flight_if_current(epoch);
                 outcome
             })
-        })
+        }
     }
 
-    async fn run_connect(&self, acknowledged: bool, epoch: u64) -> Result<LinkState, Stale> {
+    async fn run_connect(&self, acknowledged: bool, epoch: u64, attempt: Attempt) -> Result<LinkState, Stale> {
         let record_epoch = self.0.rest.auth().record_epoch();
-        let outcome = self.connect_steps(acknowledged, epoch).await;
+        let outcome = self.connect_steps(acknowledged, epoch, attempt).await;
         let (outcome, should_clear_records) = self.0.engine.with_epoch_lock(epoch, |same_epoch| {
             if same_epoch {
                 if matches!(outcome, Ok(LinkState::Connected)) {
-                    self.0.released_8050.lock().expect("8050 잠금").take();
+                    self.0.released_halt.lock().expect("멈춤 해제 잠금").take();
                     return (outcome, true);
-                } else if self.restore_unsent_8050() {
+                } else if self.restore_unsent_halt() {
+                    self.0.rest.set_access(Access::Closed);
                     let blocked = self.resting_state();
                     self.set(blocked.clone());
                     return (Ok(blocked), false);
@@ -255,7 +283,7 @@ impl Link {
         outcome
     }
 
-    async fn connect_steps(&self, acknowledged: bool, epoch: u64) -> Result<LinkState, Stale> {
+    async fn connect_steps(&self, acknowledged: bool, epoch: u64, attempt: Attempt) -> Result<LinkState, Stale> {
         let rest = &self.0.rest;
         let auth = rest.auth();
         let has_token = loop {
@@ -265,7 +293,7 @@ impl Link {
                 Decision::Proceed { has_token } => break has_token,
             }
         };
-        self.open_access(epoch, Access::Connecting)?;
+        self.open_access(epoch, attempt.access())?;
         if has_token {
             tracing::info!("파일의 토큰을 다시 씁니다. 발급하지 않습니다");
         } else {
@@ -318,14 +346,15 @@ impl Link {
             return self.0.engine.finish(epoch, LinkState::NoKey).map(Decision::Done);
         }
         match auth.halted() {
-            Some(halt) if halt.is_8050() && acknowledged => {
+            Some(halt) if halt.needs_acknowledgement() && acknowledged => {
                 let now = self.0.clock.now();
-                if let Some(until) = auth.issue_blocked_until(now) {
+                let token_survives = !halt.is_token_rejected() && auth.issued_generation().is_some();
+                if !token_survives && let Some(until) = auth.issue_blocked_until(now) {
                     return self.0.engine.finish(epoch, LinkState::Failed(failure_of(&KiwoomError::Gated { until, cause: GateCause::IssueInterval }))).map(Decision::Done);
                 }
                 self.0.engine.publish(epoch, || {
-                    auth.release_8050();
-                    *self.0.released_8050.lock().expect("8050 잠금") = Some((halt, auth.issued_generation()));
+                    auth.release_acknowledged();
+                    *self.0.released_halt.lock().expect("멈춤 해제 잠금") = Some((halt, auth.issued_generation()));
                 })?;
             }
             Some(halt) => return self.0.engine.finish(epoch, LinkState::Failed(failure_of(&halt.into()))).map(Decision::Done),
@@ -348,8 +377,10 @@ impl Link {
             return Err(Stale);
         }
         tracing::warn!(error = %error, "키움에 연결하지 못했습니다");
-        let state = LinkState::Failed(failure_of(error));
-        let access = if error.upstream_not_answering() { Access::Interrupted { retry_at: self.reconnect_at(error) } } else { Access::Closed };
+        let interrupted = error.upstream_not_answering();
+        let retry_at = if interrupted { self.reconnect_at(error) } else { error.retry_at() };
+        let state = LinkState::Failed(failure_retrying_at(error, retry_at));
+        let access = if interrupted { Access::Interrupted { retry_at } } else { Access::Closed };
         self.0.engine.publish(epoch, || {
             self.0.rest.set_access(access);
             self.set(state.clone());
@@ -361,8 +392,10 @@ impl Link {
     }
 
     fn reconnect_at(&self, error: &KiwoomError) -> Option<KstTime> {
-        let probe = self.0.rest.next_probe_in().map(|wait| self.0.clock.now().plus_secs(wait.as_secs() as i64 + 1));
-        error.retry_at().into_iter().chain(probe).max()
+        let now = self.0.clock.now();
+        let probe = self.0.rest.next_probe_in().map(|wait| now.plus_secs(wait.as_secs() as i64 + 1));
+        let issue_interval_end = self.0.rest.auth().issue_blocked_until(now);
+        [error.retry_at(), issue_interval_end, probe].into_iter().flatten().max().map(|at| at.max(now.plus_secs(MIN_RECONNECT_GAP_SECS)))
     }
 
     fn reconnect_when_upstream_may_answer(&self, at: KstTime, epoch: u64) {
@@ -373,7 +406,7 @@ impl Link {
             }
             if matches!(link.0.rest.access(), Access::Interrupted { .. }) {
                 tracing::info!(%at, "키움이 응답하지 않아 닫아 둔 연결을 다시 엽니다");
-                link.connect_in_background();
+                drop(link.0.engine.join_or_start_in_epoch(epoch, false, link.launcher(false, Attempt::AfterInterruption)));
             }
         });
     }
@@ -385,7 +418,7 @@ impl Link {
                 Ok(()) => return Ok(()),
                 Err(error) => error,
             };
-            if matches!(error, KiwoomError::Gated { cause: GateCause::IssueInterval, .. }) {
+            if matches!(error, KiwoomError::Gated { cause: GateCause::IssueInterval, .. }) || error.upstream_down() {
                 return Err(error);
             }
             let Some(retry_at) = error.retry_at() else {
@@ -539,6 +572,15 @@ impl Link {
         pending.expect("abandon_connect이 한 번 실행한다")
     }
 
+    pub(crate) fn release_key(&self) {
+        self.abandon_connect(|| {
+            self.0.rest.set_access(Access::Closed);
+            self.0.rest.reset_stopped_paths_for_new_key();
+            drop(self.0.rest.auth().take_clear_credentials());
+            self.set(self.resting_state());
+        });
+    }
+
     pub(crate) fn finish_clear_key(&self, pending: super::auth::PendingClearCredentials) {
         self.0.rest.auth().finish_clear_credentials(pending);
     }
@@ -547,5 +589,36 @@ impl Link {
         let pending = self.take_clear_key();
         self.finish_clear_key(pending);
         self.state()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::api::Endpoint;
+    use super::super::error::{self, Failure};
+    use super::super::transport::TransportError;
+    use super::*;
+
+    fn gated(failure: Failure) -> KiwoomError {
+        KiwoomError::Gated { until: KstTime::from_unix(1_800_000_000), cause: GateCause::Failure(failure) }
+    }
+
+    #[test]
+    fn a_gate_closed_by_an_upstream_that_does_not_answer_is_not_a_network_problem_but_a_real_network_failure_is() {
+        let maintenance = error::judge(Endpoint::ISSUE, 200, "<html>MARKER</html>").unwrap_err();
+        let unreachable = Failure::transport(Endpoint::ISSUE, TransportError::refused());
+        assert_eq!(failure_of(&gated(maintenance)).problem, Problem::UpstreamNotAnswering);
+        assert_eq!(failure_of(&gated(unreachable)).problem, Problem::Network);
+    }
+
+    #[test]
+    fn the_failure_names_the_time_it_is_given_instead_of_the_time_the_gate_closed_for() {
+        let maintenance = error::judge(Endpoint::ISSUE, 200, "<html>MARKER</html>").unwrap_err();
+        let error = gated(maintenance);
+        let later = KstTime::from_unix(1_800_000_600);
+        let shown = failure_retrying_at(&error, Some(later));
+        assert_eq!(shown.retry_at, Some(later));
+        assert!(shown.message.contains(&later.to_string()), "{}", shown.message);
+        assert!(!shown.message.contains(&KstTime::from_unix(1_800_000_000).to_string()), "{}", shown.message);
     }
 }

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { DeviceSigner } from "../feed/ticket";
 import type { AccumulateRule } from "../api/generated/contract/AccumulateRule";
-import { accumulateRuleSigningInput, deviceKeyFingerprint, orderSigningInput, signAccumulateRule, signOrder, switchSigningInput, validIdempotencyKey } from "./signing";
+import { accumulateRuleSigningInput, deviceKeyFingerprint, orderSigningInput, resolutionSigningInput, signAccumulateRule, signOrder, signResolution, switchSigningInput, validIdempotencyKey } from "./signing";
 
 const KIWOOM: BrokerAccountRef = { broker: "kiwoom", brokerAccount: "1234567890" };
 const KEY = "cmd-0000000000000001";
@@ -72,5 +72,22 @@ describe("모으기 규칙 서명 입력", () => {
     expect(fromBase64url(signed.deviceKey)).toHaveLength(32);
     const ok = await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, signer.pair.publicKey, fromBase64url(signed.signature), new TextEncoder().encode(accumulateRuleSigningInput(rule, 1000)));
     expect(ok).toBe(true);
+  });
+});
+
+describe("주문 해소 서명", () => {
+  test("Rust contract의 SignedOrderResolution::signing_input_of와 같은 글자다", () => {
+    expect(resolutionSigningInput(KEY, "0000555", 1000)).toBe("tikk-order-resolve-v1\ncmd-0000000000000001\n0000555\n1000");
+    expect(resolutionSigningInput(KEY, null, 1000)).toBe("tikk-order-resolve-v1\ncmd-0000000000000001\nnone\n1000");
+  });
+
+  test("기기 키로 서명하고 주문번호가 없으면 그 칸을 싣지 않는다", async () => {
+    const signer = await webSigner();
+    const found = await signResolution(signer, KEY, "0000555", 42);
+    expect(found).toMatchObject({ idempotencyKey: KEY, orderNo: "0000555", signedAtMs: 42 });
+    expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, signer.pair.publicKey, fromBase64url(found.signature), new TextEncoder().encode(resolutionSigningInput(KEY, "0000555", 42)))).toBe(true);
+    const absent = await signResolution(signer, KEY, null, 43);
+    expect("orderNo" in absent).toBe(false);
+    expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, signer.pair.publicKey, fromBase64url(absent.signature), new TextEncoder().encode(resolutionSigningInput(KEY, null, 43)))).toBe(true);
   });
 });

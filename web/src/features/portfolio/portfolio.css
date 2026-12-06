@@ -1,0 +1,152 @@
+.pf-root,
+.pf-window {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--text);
+  font-size: var(--fs-xs);
+}
+
+.pf-section {
+  min-height: 0;
+  overflow: auto;
+}
+
+.pf-holdings {
+  flex: 1;
+  border-top: var(--size-1) solid var(--line);
+}
+
+.pf-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pf-head,
+.pf-account,
+.pf-holding-row {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(var(--size-120), 1.6fr) repeat(3, minmax(var(--size-72), 1fr)) minmax(var(--size-120), 1.2fr);
+  align-items: center;
+  gap: var(--size-6);
+  padding: var(--size-4) var(--s3);
+  min-height: var(--size-32);
+}
+
+.pf-head {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  color: var(--text-2);
+  border-bottom: var(--size-1) solid var(--line);
+}
+
+.pf-account {
+  border-bottom: var(--size-1) solid var(--line);
+}
+
+.pf-account[data-dim] .pf-figure {
+  opacity: 0.45;
+}
+
+.pf-holding-row {
+  grid-template-columns: minmax(var(--size-120), 1.6fr) repeat(5, minmax(var(--size-60), 1fr)) minmax(var(--size-60), 0.8fr);
+  width: 100%;
+  border: 0;
+  border-bottom: var(--size-1) solid var(--line);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pf-holding-row:hover {
+  background: var(--raised);
+}
+
+.pf-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pf-name b {
+  font-weight: 600;
+}
+
+.pf-tag,
+.pf-age,
+.pf-count {
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.pf-figure {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pf-figure[data-tone="up"] {
+  color: var(--up);
+}
+
+.pf-figure[data-tone="down"] {
+  color: var(--down);
+}
+
+.pf-note {
+  grid-column: 2 / -1;
+  color: var(--text-2);
+}
+
+.pf-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--size-6);
+  min-width: 0;
+}
+
+.pf-badge {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.pf-badge[data-connection="reauth"],
+.pf-badge[data-connection="lost"],
+.pf-badge[data-connection="ip"] {
+  color: var(--warning);
+}
+
+.pf-pick {
+  margin: 0;
+  padding: var(--size-4) var(--s3);
+  list-style: none;
+  background: var(--surface);
+  border-bottom: var(--size-1) solid var(--line);
+}
+
+.pf-pick-item {
+  width: 100%;
+  min-height: var(--size-24);
+  border: var(--size-1) solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--raised);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pf-pick-locked {
+  min-height: var(--size-24);
+  color: var(--text-3);
+}
