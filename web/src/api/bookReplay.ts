@@ -5,9 +5,8 @@ import type { BookReplayDay } from "./generated/BookReplayDay";
 import type { BookReplayDays } from "./generated/BookReplayDays";
 import type { BookReplayMeta } from "./generated/BookReplayMeta";
 import type { BookReplayProgramDay } from "./generated/BookReplayProgramDay";
-import type { BookReplayTrades } from "./generated/BookReplayTrades";
+import type { BookReplayTradesDay } from "./generated/BookReplayTradesDay";
 import type { SymbolCode } from "./generated/SymbolCode";
-import type { Venue } from "./generated/Venue";
 import { getJson } from "./http";
 
 const GC_TIME_MS = 5 * 60 * 1000;
@@ -89,41 +88,16 @@ export function useBookReplayDays(code: SymbolCode, enabled: boolean) {
   });
 }
 
-export const bookReplayTradesQueryKey = (
+export function useBookReplayTradesDay(
   code: SymbolCode,
   date: string | null,
-  untilSec: number | null,
-  venue: Venue,
-  minWon: number,
-) => ["book-replay", "trades", code, date, untilSec, venue, minWon] as const;
-
-export function useBookReplayTrades(
-  code: SymbolCode,
-  date: string | null,
-  untilSec: number | null,
-  venue: Venue,
-  minWon: number,
   options: { readonly enabled: boolean; readonly isToday?: boolean },
 ) {
   return useQuery({
-    queryKey: bookReplayTradesQueryKey(code, date, untilSec, venue, minWon),
+    queryKey: ["book-replay", "trades-day", code, date] as const,
     queryFn: ({ signal }) =>
-      getJson<BookReplayTrades>(
-        `/api/symbols/${encodeURIComponent(code)}/book-replay/trades?date=${date}&untilSec=${untilSec}&venue=${venue}&minWon=${minWon}&limit=200`,
-        signal,
-      ),
-    enabled: options.enabled && date !== null && untilSec !== null,
-    placeholderData: (prev, prevQuery) => {
-      if (prev === undefined || prevQuery === undefined) return undefined;
-      const [, , prevCode, prevDate, prevUntilSec, prevVenue, prevMinWon] = prevQuery.queryKey;
-      return prevCode === code
-        && prevDate === date
-        && prevUntilSec === untilSec
-        && prevVenue === venue
-        && prevMinWon === minWon
-        ? prev
-        : undefined;
-    },
+      getJson<BookReplayTradesDay>(`/api/symbols/${encodeURIComponent(code)}/book-replay/trades-day?date=${date}`, signal),
+    enabled: options.enabled && date !== null,
     staleTime: options.isToday ? TODAY_REFETCH_MS : Infinity,
     gcTime: GC_TIME_MS,
     retry: false,

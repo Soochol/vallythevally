@@ -47,15 +47,15 @@ export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
   bad_ticket: "입장권을 읽지 못했습니다. 다시 시도하세요.",
   not_signed_in: "금고가 로그인 상태를 확인하지 못해 키를 보내지 않았습니다.",
   account_mismatch: "로그인한 계정과 다른 계정으로 온 요청이라 금고가 키를 보내지 않았습니다.",
-  gateway_key_untrusted: "게이트웨이 키를 확인하지 못해 키를 보내지 않았습니다.",
-  gateway_unreachable: "게이트웨이에 닿지 못했습니다.",
+  gateway_key_untrusted: "주문 서버 키를 확인하지 못해 키를 보내지 않았습니다.",
+  gateway_unreachable: "주문 서버에 닿지 못했습니다.",
   key_in_use: "이 키는 다른 곳에서 쓰고 있습니다.",
-  ip_not_registered: "키움이 이 IP를 거절했습니다(8050). 포털 지정단말기에 게이트웨이 출구 IP를 등록하세요.",
-  key_rejected: "키움이 앱키·시크릿을 받지 않았습니다. 키를 다시 확인하세요.",
-  broker_unavailable: "키움이 지금 응답하지 않습니다. 잠시 뒤 다시 시도하세요.",
+  ip_not_registered: "증권사가 이 IP를 거절했습니다(8050). 포털 지정단말기에 주문 서버 출구 IP를 등록하세요.",
+  key_rejected: "증권사가 앱키·시크릿을 받지 않았습니다. 키를 다시 확인하세요.",
+  broker_unavailable: "증권사가 지금 응답하지 않습니다. 잠시 뒤 다시 시도하세요.",
   busy: "다른 탭에서 연결하고 있습니다. 잠시 뒤 다시 시도하세요.",
   cell_full: "지금 연결 자리가 없습니다. 잠시 뒤 다시 시도하세요.",
-  rejected: "게이트웨이가 키를 받지 않았습니다.",
+  rejected: "주문 서버가 키를 받지 않았습니다.",
   unsupported: "이 금고에서는 지원하지 않는 동작입니다.",
   unknown_command: "금고가 모르는 명령입니다.",
   ticket: "로그인 상태를 확인하지 못했습니다.",
@@ -185,7 +185,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
       </div>
       <div className="flex items-center gap-3">
         <button type="button" className="btn-primary" disabled={busy || status === null} onClick={() => void connect()}>
-          게이트웨이에 연결
+          주문 서버에 연결
         </button>
         <span role="status" className="text-m text-text-3" data-testid="key-connect-status">
           {statusText(status, unavailable)}

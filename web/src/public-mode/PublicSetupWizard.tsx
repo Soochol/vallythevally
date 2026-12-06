@@ -563,7 +563,7 @@ function PublicVaultWizard({
 
             {connectState === "idle" && (
               <button type="button" className="btn-primary self-start" disabled={!vaultReady} onClick={() => void handleConnect()}>
-                게이트웨이에 연결
+                주문 서버에 연결
               </button>
             )}
 
@@ -583,7 +583,7 @@ function PublicVaultWizard({
               <>
                 <div role="status" className="flex flex-col gap-1 rounded-m border border-success bg-success-soft p-4">
                   <strong className="text-m font-semibold text-text">연결했습니다</strong>
-                  <p className="text-s text-text-2">게이트웨이가 토큰을 받아 금고에 돌려주었습니다. 다음 연결은 발급을 건너뜁니다.</p>
+                  <p className="text-s text-text-2">주문 서버가 토큰을 받아 금고에 돌려주었습니다. 다음 연결은 발급을 건너뜁니다.</p>
                 </div>
                 {gatewayRuntime() ? <GatewayOrderSwitch /> : null}
               </>

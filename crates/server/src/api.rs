@@ -2104,6 +2104,25 @@ pub struct BookReplayDay {
     pub trades: Vec<(u32, u32, u64, i64)>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BookReplayTradesDay {
+    pub symbol: SymbolCode,
+    pub date: String,
+    pub coverage: BookReplayCoverage,
+    #[ts(type = "number | null")]
+    pub previous_close: Option<u64>,
+    pub nxt_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub venue_scope: Option<ReplayVenueScope>,
+    #[ts(type = "[number, number][]")]
+    pub gaps: Vec<[i64; 2]>,
+    #[ts(type = "[number, number, number, number, number][]")]
+    pub trades: Vec<(u32, u64, u64, i8, u8)>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]

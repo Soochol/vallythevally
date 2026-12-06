@@ -132,8 +132,9 @@ export function useChartCellRuntime({
   }, [theme, ctl]);
 
   const link = useKiwoomLinkStore((s) => s.status);
+  const broker = useKiwoomLinkStore((s) => s.source?.broker ?? null);
   const refusedBeforeConnect = status.kind === "error" && status.error.reason === "not_connected";
-  const notice = beforeConnect(link) ?? (refusedBeforeConnect && link === null ? NOT_CONNECTED_FALLBACK : null);
+  const notice = beforeConnect(link, broker) ?? (refusedBeforeConnect && link === null ? NOT_CONNECTED_FALLBACK : null);
   const connected = link?.state === "connected";
   const failedRef = useRef(false);
   failedRef.current = status.kind === "error" || (status.kind === "ready" && Boolean(status.refreshError));
