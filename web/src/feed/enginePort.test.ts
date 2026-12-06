@@ -180,15 +180,15 @@ describe("앱 엔진 포트", () => {
     rig.fromVault({ type: "engine_audit", id: 1, call: { kind: "unresolved" } });
     rig.fromVault({ type: "result", id: 1, status: status([]) });
     expect(got).toEqual([
-      ["keys", [{ id: KEY, broker: "kiwoom", alias: "주계좌" }]],
+      ["keys", [{ id: KEY, broker: "kiwoom", alias: "주계좌", disabled: false }]],
       ["event", { type: "key", key: KEY, view: { type: "ready" } }],
       ["market", [{ type: "program", symbol: "005930", rows: [] }]],
     ]);
     expect(rig.posted).toEqual([]);
   });
 
-  test("앱으로 나가는 키 목록 형은 id·증권사·별칭뿐이다", () => {
-    expectTypeOf<keyof EngineKeyListing>().toEqualTypeOf<"id" | "broker" | "alias">();
+  test("앱으로 나가는 키 목록 형은 id·증권사·별칭·쓰지 않기 여부뿐이다", () => {
+    expectTypeOf<keyof EngineKeyListing>().toEqualTypeOf<"id" | "broker" | "alias" | "disabled">();
   });
 
   test("멈추면 금고 창을 지우고 꺼짐으로 돌아간다", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { EngineAppCommand } from "../../vault/protocol";
 import type { DeviceSigner } from "../ticket";
-import { claimSigningInput, fingerprintHex, KEY_OWNER_BEAT_MS, KEY_OWNER_HOLDER_STORAGE, KEY_OWNER_LOCK, KEY_OWNER_RETRY_MS, KeyOwnerCoordinator, type KeyOwner, type OwnerDetail, type OwnerLocks } from "./keyOwner";
+import { claimSigningInput, fingerprintHex, KEY_OWNER_BEAT_MS, KEY_OWNER_HOLDER_STORAGE, KEY_OWNER_LOCK, KEY_OWNER_RETRY_MS, KeyOwnerCoordinator, type KeyOwner, type OwnerChannel, type OwnerDetail, type OwnerLocks, type OwnerRequest } from "./keyOwner";
 
 const ID = "A".repeat(43);
 const LISTING = { id: ID, broker: "kiwoom" as const, alias: "주계좌" };
@@ -25,6 +25,16 @@ class Rig {
   lockRelease: (() => void)[] = [];
   signed: string[] = [];
   withLocks = true;
+  posted: OwnerRequest[] = [];
+  handlers: ((request: OwnerRequest) => void)[] = [];
+
+  readonly channel: OwnerChannel = {
+    post: (request) => void this.posted.push(request),
+    listen: (handler) => {
+      this.handlers.push(handler);
+      return () => void this.handlers.splice(this.handlers.indexOf(handler), 1);
+    },
+  };
 
   readonly locks: OwnerLocks = {
     request: (name, callback) => {
@@ -62,6 +72,7 @@ class Rig {
         locks: this.withLocks ? this.locks : null,
         storage: { getItem: (key) => this.storage.get(key) ?? null, setItem: (key, value) => void this.storage.set(key, value) },
         randomBytes: (length) => new Uint8Array(length).fill(0xab),
+        channel: this.channel,
       },
       { command: (command) => this.commands.push(command) },
       (id, owner, detail) => this.reports.push([id, owner, detail]),
@@ -296,6 +307,119 @@ describe("키 주인 beat와 release", () => {
     owner.start();
     owner.engineState("ready");
     owner.keys([LISTING]);
+    await flush();
+    expect(rig.paths()).toEqual(["claim"]);
+  });
+});
+
+describe("키 주인 가져오기와 쓰지 않기", () => {
+  const claimed = async (rig: Rig) => {
+    const owner = rig.make();
+    owner.start();
+    await rig.grantLock();
+    owner.engineState("ready");
+    owner.keys([LISTING]);
+    await flush();
+    return owner;
+  };
+
+  const elsewhereThen = (rig: Rig, ...answers: Response[]) => {
+    rig.answers.push(() => json(409, { code: "key_in_use", place: "app", sinceMs: 5 }));
+    for (const answer of answers) rig.answers.push(() => answer);
+  };
+
+  test("가져오기는 takeover:true로 서명해 claim하고, 200이면 금고에 owned와 엔진에 retry_key를 보낸다", async () => {
+    const rig = new Rig();
+    elsewhereThen(rig, json(200, { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 }));
+    const owner = rig.make();
+    owner.start();
+    await rig.grantLock();
+    owner.engineState("ready");
+    owner.keys([LISTING]);
+    await flush();
+    rig.commands.length = 0;
+    await owner.takeover(ID);
+    expect(rig.calls[1]!.body).toMatchObject({ takeover: true, place: "web" });
+    expect(rig.signed[1]).toBe(claimSigningInput("kiwoom", "0".repeat(64), "web", "ab".repeat(16), true, 1_000));
+    expect(rig.commands).toEqual([{ type: "key_owner", id: ID, owned: true }, { type: "retry_key", id: ID }]);
+    expect(rig.reports.at(-1)).toEqual([ID, "owned", undefined]);
+  });
+
+  test("다른 계정이 쥔 키는 가져오기가 409로 끝나 retry_key 없이 elsewhere로 남는다", async () => {
+    const rig = new Rig();
+    elsewhereThen(rig, json(409, { code: "key_in_use" }));
+    const owner = rig.make();
+    owner.start();
+    await rig.grantLock();
+    owner.engineState("ready");
+    owner.keys([LISTING]);
+    await flush();
+    rig.commands.length = 0;
+    await owner.takeover(ID);
+    expect(rig.commands).toEqual([{ type: "key_owner", id: ID, owned: false }]);
+    expect(rig.reports.at(-1)![1]).toBe("elsewhere");
+  });
+
+  test("락이 없는 탭의 가져오기는 보내지 않고 채널로 쥔 탭에 넘기며, 쥔 탭이 받아 claim한다", async () => {
+    const waiting = new Rig();
+    const quiet = waiting.make();
+    quiet.start();
+    quiet.engineState("ready");
+    quiet.keys([LISTING]);
+    await quiet.takeover(ID);
+    expect(waiting.calls).toEqual([]);
+    expect(waiting.posted).toEqual([{ type: "takeover", id: ID }]);
+
+    const holder = new Rig();
+    elsewhereThen(holder, json(200, { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 }));
+    const active = holder.make();
+    active.start();
+    await holder.grantLock();
+    active.engineState("ready");
+    active.keys([LISTING]);
+    await flush();
+    holder.handlers[0]!({ type: "takeover", id: ID });
+    await flush();
+    expect(holder.calls[1]!.body).toMatchObject({ takeover: true });
+  });
+
+  test("쓰지 않기는 set_key_disabled를 먼저 보내고 release한 뒤 pending으로 돌린다", async () => {
+    const rig = new Rig();
+    const owner = await claimed(rig);
+    rig.commands.length = 0;
+    rig.calls.length = 0;
+    rig.answers.push(() => empty(204));
+    owner.keepOff(ID);
+    await flush();
+    expect(rig.commands).toEqual([{ type: "set_key_disabled", id: ID, disabled: true }]);
+    expect(rig.paths()).toEqual(["release"]);
+    expect(rig.reports.at(-1)).toEqual([ID, "pending", undefined]);
+    await rig.advance(KEY_OWNER_BEAT_MS * 2);
+    expect(rig.paths()).toEqual(["release"]);
+  });
+
+  test("락이 없는 탭의 쓰지 않기는 명령만 보내고 release는 채널로 넘긴다", async () => {
+    const rig = new Rig();
+    const owner = rig.make();
+    owner.start();
+    owner.engineState("ready");
+    owner.keys([LISTING]);
+    owner.keepOff(ID);
+    expect(rig.commands).toEqual([{ type: "set_key_disabled", id: ID, disabled: true }]);
+    expect(rig.posted).toEqual([{ type: "keep_off", id: ID }]);
+    expect(rig.calls).toEqual([]);
+  });
+
+  test("쓰지 않기로 표시된 키는 claim하지 않는다", async () => {
+    const rig = new Rig();
+    const owner = rig.make();
+    owner.start();
+    await rig.grantLock();
+    owner.engineState("ready");
+    owner.keys([{ ...LISTING, disabled: true }]);
+    await flush();
+    expect(rig.calls).toEqual([]);
+    owner.keys([{ ...LISTING, disabled: false }]);
     await flush();
     expect(rig.paths()).toEqual(["claim"]);
   });

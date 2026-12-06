@@ -58,6 +58,7 @@ export interface EngineKeyListing {
   readonly id: string;
   readonly broker: VaultBroker;
   readonly alias: string;
+  readonly disabled?: boolean;
 }
 
 export const VAULT_COMMANDS: readonly VaultCommand["type"][] = ["connect", "disconnect", "lock", "status", "view", "lease", "sync_seal", "sync_open", "engine_hello", "engine_command", "engine_order", "engine_order_switch", "engine_order_resolve", "engine_audit_reply", "engine_query", "public_ip"];

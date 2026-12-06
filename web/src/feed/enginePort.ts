@@ -20,7 +20,7 @@ export interface EngineSink {
 
 export type EngineReply = { readonly type: string; readonly id?: number; readonly [field: string]: unknown };
 
-const ROUTED_REPLIES: ReadonlySet<string> = new Set(["engine_query_result", "engine_order_result", "engine_order_event", "engine_audit", "result", "failed"]);
+const ROUTED_REPLIES: ReadonlySet<string> = new Set(["engine_query_result", "engine_order_result", "engine_order_event", "engine_audit", "public_ip", "result", "failed"]);
 
 export interface VaultFrame {
   readonly contentWindow: { postMessage(message: unknown, targetOrigin: string): void } | null;
@@ -46,9 +46,9 @@ export function listingsOf(value: unknown): EngineKeyListing[] {
   const listings: EngineKeyListing[] = [];
   for (const item of value as unknown[]) {
     if (typeof item !== "object" || item === null) continue;
-    const { id, broker, alias } = item as { id?: unknown; broker?: unknown; alias?: unknown };
+    const { id, broker, alias, disabled } = item as { id?: unknown; broker?: unknown; alias?: unknown; disabled?: unknown };
     if (typeof id !== "string" || !KEY_ID.test(id) || !isBroker(broker) || typeof alias !== "string") continue;
-    listings.push({ id, broker, alias });
+    listings.push({ id, broker, alias, disabled: disabled === true });
   }
   return listings;
 }

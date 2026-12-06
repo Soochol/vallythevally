@@ -30,7 +30,7 @@ export async function engineKeySet(source: EngineKeySource): Promise<EngineKeySe
       key: { broker: key.broker, label: key.label, appKey: key.appKey, appSecret: key.appSecret, ...(key.htsId ? { htsId: key.htsId } : {}), ...(key.accountNo ? { accountNo: key.accountNo } : {}) },
       disabled: off.has(prints[index]!),
     })),
-    listing: direct.map((key, index) => ({ id: prints[index]!, broker: key.broker, alias: key.label })),
+    listing: direct.map((key, index) => ({ id: prints[index]!, broker: key.broker, alias: key.label, disabled: off.has(prints[index]!) })),
   };
 }
 

@@ -4,6 +4,7 @@ import { directUsable, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
 import { EngineFeed } from "./direct/engineFeed";
+import { createDirectControls, installDirectControls } from "./direct/controls";
 import { browserKeyOwnerDeps, KeyOwnerCoordinator } from "./direct/keyOwner";
 import { serverPastBars } from "./direct/pastBars";
 import { browserEnginePortDeps, EnginePort } from "./enginePort";
@@ -67,6 +68,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   );
   const wants = new SeatWants((symbols) => port.command({ type: "want_symbols", symbols }), browserSeatWantsDeps);
   const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail));
+  installDirectControls(createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) }));
   port.subscribe({
     state: (state) => {
       presence.getState().setEngine(state);
@@ -99,6 +101,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       port.start();
     },
     stop: () => {
+      installDirectControls(null);
       port.stop();
       owner.stop();
     },

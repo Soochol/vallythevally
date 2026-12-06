@@ -20,6 +20,15 @@ export interface OwnerLocks {
   request(name: string, callback: () => Promise<unknown>): Promise<unknown>;
 }
 
+export const KEY_OWNER_CHANNEL = "tikk-key-owner";
+
+export type OwnerRequest = { readonly type: "takeover" | "keep_off"; readonly id: string };
+
+export interface OwnerChannel {
+  post(request: OwnerRequest): void;
+  listen(handler: (request: OwnerRequest) => void): () => void;
+}
+
 export interface KeyOwnerDeps {
   readonly fetch: typeof fetch;
   readonly signer: DeviceSigner;
@@ -29,6 +38,7 @@ export interface KeyOwnerDeps {
   readonly locks: OwnerLocks | null;
   readonly storage: Pick<Storage, "getItem" | "setItem">;
   readonly randomBytes: (length: number) => Uint8Array;
+  readonly channel?: OwnerChannel | null;
 }
 
 export interface KeyOwnerPort {
@@ -69,6 +79,7 @@ export class KeyOwnerCoordinator {
   private engine: EngineState = "off";
   private beatTimer: unknown = null;
   private releaseLock: (() => void) | null = null;
+  private stopChannel: (() => void) | null = null;
 
   constructor(
     private readonly deps: KeyOwnerDeps,
@@ -88,6 +99,7 @@ export class KeyOwnerCoordinator {
   start(): void {
     if (this.started) return;
     this.started = true;
+    this.stopChannel = this.deps.channel?.listen((request) => this.requested(request)) ?? null;
     if (this.deps.locks === null) return this.activate();
     void this.deps.locks.request(KEY_OWNER_LOCK, () => {
       if (!this.started) return Promise.resolve();
@@ -102,6 +114,8 @@ export class KeyOwnerCoordinator {
     if (!this.started) return;
     this.started = false;
     this.active = false;
+    this.stopChannel?.();
+    this.stopChannel = null;
     this.releaseLock?.();
     this.releaseLock = null;
     this.clearBeat();
@@ -127,6 +141,45 @@ export class KeyOwnerCoordinator {
     }
     for (const listing of next) this.listings.set(listing.id, listing);
     this.claimMissing();
+  }
+
+  async takeover(id: string): Promise<void> {
+    const listing = this.listings.get(id);
+    if (!listing) return;
+    if (!this.active) return this.deps.channel?.post({ type: "takeover", id });
+    if (this.claiming.has(id)) return;
+    const handle = this.retries.get(id);
+    if (handle !== undefined) this.deps.clearTimer(handle);
+    this.retries.delete(id);
+    this.claiming.add(id);
+    try {
+      await this.tryClaim(listing, true);
+    } finally {
+      this.claiming.delete(id);
+    }
+  }
+
+  keepOff(id: string): void {
+    const listing = this.listings.get(id);
+    this.port.command({ type: "set_key_disabled", id, disabled: true });
+    if (!listing) return;
+    if (!this.active) return this.deps.channel?.post({ type: "keep_off", id });
+    this.letGo(listing);
+  }
+
+  private requested(request: OwnerRequest): void {
+    if (!this.active) return;
+    if (request.type === "takeover") void this.takeover(request.id);
+    else {
+      const listing = this.listings.get(request.id);
+      if (listing) this.letGo(listing);
+    }
+  }
+
+  private letGo(listing: EngineKeyListing): void {
+    this.forget(listing.id);
+    void this.post("release", listing);
+    this.report(listing.id, "pending");
   }
 
   private activate(): void {
@@ -156,7 +209,7 @@ export class KeyOwnerCoordinator {
   private claimMissing(): void {
     if (!this.active || (this.engine !== "starting" && this.engine !== "ready")) return;
     for (const listing of this.listings.values()) {
-      if (this.owned.has(listing.id) || this.claiming.has(listing.id) || this.retries.has(listing.id)) continue;
+      if (listing.disabled === true || this.owned.has(listing.id) || this.claiming.has(listing.id) || this.retries.has(listing.id)) continue;
       void this.claim(listing);
     }
   }
@@ -181,7 +234,7 @@ export class KeyOwnerCoordinator {
     this.retries.set(listing.id, handle);
   }
 
-  private async tryClaim(listing: EngineKeyListing): Promise<ClaimResult> {
+  private async tryClaim(listing: EngineKeyListing, takeover = false): Promise<ClaimResult> {
     const fingerprint = fingerprintHex(listing.id);
     if (fingerprint === null) return "elsewhere";
     let boundOnce = false;
@@ -189,8 +242,8 @@ export class KeyOwnerCoordinator {
       let response: Response;
       try {
         const signedAtMs = this.deps.now();
-        const signature = base64url(await this.deps.signer.sign(claimSigningInput(listing.broker, fingerprint, "web", this.holder, false, signedAtMs)));
-        response = await this.post("claim", listing, { place: "web", takeover: false, signedAtMs, signature });
+        const signature = base64url(await this.deps.signer.sign(claimSigningInput(listing.broker, fingerprint, "web", this.holder, takeover, signedAtMs)));
+        response = await this.post("claim", listing, { place: "web", takeover, signedAtMs, signature });
       } catch {
         return "failed";
       }
@@ -198,6 +251,7 @@ export class KeyOwnerCoordinator {
         if (!this.active || !this.listings.has(listing.id)) return "owned";
         this.owned.add(listing.id);
         this.port.command({ type: "key_owner", id: listing.id, owned: true });
+        if (takeover) this.port.command({ type: "retry_key", id: listing.id });
         this.report(listing.id, "owned");
         this.ensureBeat();
         return "owned";
@@ -291,6 +345,22 @@ async function conflictOf(response: Response): Promise<OwnerDetail & { code: str
   }
 }
 
+function browserOwnerChannel(): OwnerChannel | null {
+  if (typeof BroadcastChannel === "undefined") return null;
+  const channel = new BroadcastChannel(KEY_OWNER_CHANNEL);
+  return {
+    post: (request) => channel.postMessage(request),
+    listen: (handler) => {
+      const listener = (event: MessageEvent<OwnerRequest>) => {
+        const { type, id } = event.data ?? {};
+        if ((type === "takeover" || type === "keep_off") && typeof id === "string") handler({ type, id });
+      };
+      channel.addEventListener("message", listener);
+      return () => channel.removeEventListener("message", listener);
+    },
+  };
+}
+
 export function browserKeyOwnerDeps(signer: DeviceSigner): KeyOwnerDeps {
   return {
     fetch: (input, init) => fetch(input, init),
@@ -301,5 +371,6 @@ export function browserKeyOwnerDeps(signer: DeviceSigner): KeyOwnerDeps {
     locks: typeof navigator !== "undefined" && navigator.locks ? { request: (name, callback) => navigator.locks.request(name, callback) } : null,
     storage: localStorage,
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
+    channel: browserOwnerChannel(),
   };
 }
