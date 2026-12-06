@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, expect, test, vi } from "vitest";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
 import type { LinkView } from "../../gateway/client";
+import { GatewayRefused } from "../../gateway/orders";
 import * as gatewayStart from "../../gateway/start";
 import { useServerModeStore } from "../../public-mode/serverMode";
 import { useUiStore } from "../../stores/ui";
@@ -275,4 +276,34 @@ test("JournalPage keeps the selected timeframe across unmount and remount", asyn
     within(screen.getByRole("group", { name: "봉 주기" })).getByRole("button", { name: "일봉" }).getAttribute("aria-pressed"),
   ).toBe("true");
   second.client.clear();
+});
+
+test("직결 계좌의 오늘 밖 기간 체결은 오류 띠 없이 오늘만 볼 수 있다는 안내가 되고 오늘로 돌아가면 조회가 이어진다", async () => {
+  useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: "kiwoom:5000000100" });
+  useJournalStore.getState().setPeriod({ type: "week", anchor: "2020-01-08" });
+  const ranges: (readonly [string, string] | null)[] = [];
+  const executionHistory = vi.fn(async (_account: string | null, range: readonly [string, string] | null) => {
+    ranges.push(range);
+    if (range !== null && range[1] < "2026-01-01") throw new GatewayRefused({ code: "unsupported", manualActionRequired: false });
+    return { accountRef: "kiwoom:5000000100", today: "2026-12-04", from: "2026-12-04", to: "2026-12-04", days: [], pendingDays: 0 };
+  });
+  const status: OrdersStatus = { state: "on", accountRef: "kiwoom:5000000100", accountTail: "00", message: "", accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: false, state: "on", accountRef: "kiwoom:5000000100", accountTail: "00" }] };
+  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+    client: { watchLink: () => () => {} },
+    orders: { status: async () => status, executionHistory },
+  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  stubFetch(({ pathname }) => (pathname === "/api/trading/executions/forensics" ? { body: { date: "20261204", account: "kiwoom:5000000100", items: [] } } : { body: {} }));
+  try {
+    const view = renderWithProviders(<JournalPage />, { route: "/journal" });
+    const notice = await screen.findByTestId("journal-today-only");
+    expect(notice.textContent).toContain("이 계좌의 체결 내역은 오늘 것만 볼 수 있습니다");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("매매 복기 데이터를 불러오지 못했습니다")).toBeNull();
+    fireEvent.click(within(notice).getByRole("button", { name: "오늘로 돌아가기" }));
+    await waitFor(() => expect(screen.queryByTestId("journal-today-only")).toBeNull());
+    expect(useJournalStore.getState().period.type).toBe("day");
+    view.client.clear();
+  } finally {
+    spy.mockRestore();
+  }
 });

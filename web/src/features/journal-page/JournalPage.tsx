@@ -22,6 +22,7 @@ import { combineDayExecutionsWithForensics, normalizeDayString } from "./journal
 import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
 import { JournalStudioView } from "./JournalStudioView";
+import { isTodayOnlyError, TodayOnlyNotice } from "./TodayOnlyNotice";
 import "./journalPage.css";
 
 interface AccumulatedHistory {
@@ -205,9 +206,11 @@ export function JournalPage() {
 
   const pendingDays = demoMode ? 0 : pendingFromServer;
   const isSyncingHistory = !demoMode && (historyFetching || pendingDays > 0);
+  const todayOnly = !demoMode && !historyFetching && isTodayOnlyError(historyQuery.error);
   const isInitialLoading = !demoMode && historyPending && realTrades.length === 0;
-  const isInitialError = !demoMode && historyHasError && realTrades.length === 0;
-  const historyError = !demoMode && historyHasError ? "체결 이력을 불러오지 못했습니다" : null;
+  const isInitialError = !demoMode && historyHasError && !todayOnly && realTrades.length === 0;
+  const historyError = !demoMode && historyHasError && !todayOnly ? "체결 이력을 불러오지 못했습니다" : null;
+  const setPeriod = useJournalStore((s) => s.setPeriod);
   const retryHistory = () => {
     void refetchHistory();
     void forensicsQuery.refetch();
@@ -224,6 +227,8 @@ export function JournalPage() {
               <p>공개 모드에서는 체결 이력 조회와 매매 복기를 준비하고 있습니다.</p>
             </EmptyState>
           </div>
+        ) : todayOnly ? (
+          <TodayOnlyNotice onToday={() => setPeriod({ type: "day", anchor: today })} />
         ) : isInitialLoading ? (
           <div className="jrn-state-wrap">
             <Skeleton label="매매 복기 데이터를 불러오는 중" rows={8} />
