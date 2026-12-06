@@ -2,6 +2,7 @@ import { type CSSProperties, memo, type PointerEvent, type UIEvent, useCallback,
 import type { Bar } from "../../api/generated/Bar";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice, formatVolume, MINUS } from "../../lib/format";
+import { observeDensityAttr, readDensityCssPx } from "../../styles/cssDensity";
 import type { BrokerCards } from "../../stores/layout";
 import { formatClock, formatQuantity, withSign } from "../market-window/format";
 import { visibleRowRange } from "../order/priceRange";
@@ -37,7 +38,6 @@ const CARD_GRID_STYLE = { "--br-cols": BOARD_COLUMNS, "--br-rows": Math.ceil(TOP
 const NUMBER_ROW_HEIGHT_PX = 16;
 const NUMBER_ROW_OVERSCAN = 16;
 const NUMBER_VISIBLE_ROWS = 5;
-const NUMBER_VIEWPORT_HEIGHT_PX = NUMBER_ROW_HEIGHT_PX * NUMBER_VISIBLE_ROWS;
 const CURSOR_STEP_SECONDS = 60;
 const EMPTY_OVERFLOW: readonly BrokerTrack[] = [];
 const EMPTY_BARS: readonly Bar[] = [];
@@ -118,34 +118,44 @@ const BrokerNumberRows = memo(function BrokerNumberRows({
   bigThreshold: number;
 }) {
   const [scrollTop, setScrollTop] = useState(0);
-  const [viewportHeight, setViewportHeight] = useState(NUMBER_VIEWPORT_HEIGHT_PX);
+  const [rowHeight, setRowHeight] = useState(() => readDensityCssPx("--win-chip-h", NUMBER_ROW_HEIGHT_PX));
+  const [viewportHeight, setViewportHeight] = useState(() => readDensityCssPx("--win-chip-h", NUMBER_ROW_HEIGHT_PX) * NUMBER_VISIBLE_ROWS);
 
   const nums = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const node = nums.current;
     if (node === null) return;
-    const measure = () => setViewportHeight((prev) => (node.clientHeight > 0 && node.clientHeight !== prev ? node.clientHeight : prev));
+    const measure = () => {
+      const nextRowHeight = readDensityCssPx("--win-chip-h", NUMBER_ROW_HEIGHT_PX);
+      setRowHeight((prev) => (prev === nextRowHeight ? prev : nextRowHeight));
+      const measuredHeight = node.clientHeight > 0 ? node.clientHeight : nextRowHeight * NUMBER_VISIBLE_ROWS;
+      setViewportHeight((prev) => (prev === measuredHeight ? prev : measuredHeight));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
-    return () => observer.disconnect();
+    const unobserveDensity = observeDensityAttr(measure);
+    return () => {
+      observer.disconnect();
+      unobserveDensity();
+    };
   }, []);
 
   const handleScroll = useCallback((event: UIEvent<HTMLSpanElement>) => {
     const el = event.currentTarget;
-    const nextTop = Math.floor(el.scrollTop / NUMBER_ROW_HEIGHT_PX) * NUMBER_ROW_HEIGHT_PX;
-    const nextHeight = el.clientHeight || NUMBER_VIEWPORT_HEIGHT_PX;
+    const nextTop = Math.floor(el.scrollTop / rowHeight) * rowHeight;
+    const nextHeight = el.clientHeight || rowHeight * NUMBER_VISIBLE_ROWS;
     setScrollTop((prev) => (prev === nextTop ? prev : nextTop));
     setViewportHeight((prev) => (prev === nextHeight ? prev : nextHeight));
-  }, []);
+  }, [rowHeight]);
 
   const range = rows.length > 0
-    ? visibleRowRange(scrollTop, viewportHeight, rows.length, NUMBER_ROW_HEIGHT_PX, NUMBER_ROW_OVERSCAN)
+    ? visibleRowRange(scrollTop, viewportHeight, rows.length, rowHeight, NUMBER_ROW_OVERSCAN)
     : { start: 0, end: 0 };
   const visible = rows.slice(range.start, range.end);
-  const paddingTop = range.start * NUMBER_ROW_HEIGHT_PX;
-  const paddingBottom = (rows.length - range.end) * NUMBER_ROW_HEIGHT_PX;
+  const paddingTop = range.start * rowHeight;
+  const paddingBottom = (rows.length - range.end) * rowHeight;
 
   return (
     <span

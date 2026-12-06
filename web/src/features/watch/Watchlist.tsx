@@ -58,7 +58,6 @@ import {
   sameSymbols,
   WATCH_FIRST_PAINT_HEIGHT,
   WATCH_GROUP_GAP,
-  WATCH_GROUP_HEAD_HEIGHT,
   WATCH_PHONE_GROUP_HEAD_HEIGHT,
   WATCH_PHONE_ROW_HEIGHT,
   type WatchSectionSlice,
@@ -416,7 +415,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
     top: 0,
     height: WATCH_FIRST_PAINT_HEIGHT,
     rowHeight: variant === "phone" ? WATCH_PHONE_ROW_HEIGHT : desktopRowHeight,
-    headHeight: variant === "phone" ? WATCH_PHONE_GROUP_HEAD_HEIGHT : WATCH_GROUP_HEAD_HEIGHT,
+    headHeight: variant === "phone" ? WATCH_PHONE_GROUP_HEAD_HEIGHT : desktopRowHeight,
     groupGap: WATCH_GROUP_GAP,
   }));
 
@@ -426,7 +425,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
     const rowHeight = variant === "phone"
       ? WATCH_PHONE_ROW_HEIGHT
       : parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || desktopRowHeight;
-    const headHeight = variant === "phone" ? WATCH_PHONE_GROUP_HEAD_HEIGHT : WATCH_GROUP_HEAD_HEIGHT;
+    const headHeight = variant === "phone" ? WATCH_PHONE_GROUP_HEAD_HEIGHT : rowHeight;
     const rawTop = Math.max(0, element.scrollTop);
     const top = isFlow ? Math.round(rawTop) : Math.floor(rawTop / rowHeight) * rowHeight;
     const height = element.clientHeight > 0 ? element.clientHeight : WATCH_FIRST_PAINT_HEIGHT;

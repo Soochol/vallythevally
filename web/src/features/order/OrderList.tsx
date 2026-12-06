@@ -21,7 +21,7 @@ interface Props {
   onClose: () => void;
 }
 
-const ITEM_CLASS = "group flex h-8 shrink-0 items-center gap-2 rounded-m px-2 text-left hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent phone:h-[40px]";
+const ITEM_CLASS = "group flex min-h-[var(--ctrl-row)] shrink-0 items-center gap-[var(--ctrl-gap)] rounded-m px-[var(--ctrl-pad-x)] text-left text-[var(--ctrl-fs-b)] hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent phone:h-[40px]";
 
 let clearDblClickGuard: (() => void) | null = null;
 
@@ -77,7 +77,7 @@ export function OrderList({ label, items, drag, root, point, placement, onClose 
       className="z-40 flex min-w-[120px] flex-col whitespace-nowrap p-1">
       {items.map((item, i) => {
         if (item.kind === "separator") return <div key={i} role="separator" className="my-1 border-t border-line" />;
-        if (item.kind === "heading") return <div key={i} role="presentation" className="px-2 pb-0.5 pt-1 text-xs text-text-3">{item.label}</div>;
+        if (item.kind === "heading") return <div key={i} role="presentation" className="px-[var(--ctrl-pad-x)] pb-0.5 pt-1 text-[var(--ctrl-fs-sub)] text-text-3">{item.label}</div>;
         const pick = (e: React.MouseEvent) => {
           if (e.detail > 0) suppressFollowingDblClick();
           item.onSelect();

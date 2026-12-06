@@ -273,7 +273,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, variant,
         }
       }}
       style={template}
-      className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-5" : "pl-3"} pr-3 text-left outline-none phone:h-auto phone:min-h-[56px] phone:px-4 phone:py-2 ${
+      className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-5" : "pl-[var(--win-pad-x)]"} pr-[var(--win-pad-x)] text-left outline-none phone:h-auto phone:min-h-[56px] phone:px-4 phone:py-2 ${
         editing ? "phone:pr-[104px]" : ""
       }`}
     >
