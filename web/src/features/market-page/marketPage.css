@@ -420,28 +420,21 @@ th.mk-num, td.mk-num { text-align: right; font-variant-numeric: tabular-nums; }
 .mk-rrg-quad-text[data-quadrant="lagging"] { fill: var(--down); }
 .mk-rrg-quad-text[data-quadrant="improving"] { fill: var(--series-1); }
 .mk-rrg-axis-caption { font-size: var(--fs-s); font-weight: 600; fill: var(--text-2); }
-.mk-rrg-series { cursor: pointer; outline: none; transition: opacity var(--dur-fast) var(--ease); }
-.mk-rrg-series[data-dimmed="true"] { opacity: 0.16; }
-.mk-rrg-series:focus-visible .mk-rrg-trail { stroke-width: 3.6; }
-.mk-rrg-series:focus-visible .mk-rrg-head { stroke: var(--text); stroke-width: 3; }
-.mk-rrg-trail { fill: none; stroke: var(--text-2); stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-.mk-rrg-series[data-active="true"] .mk-rrg-trail { stroke-width: 3.6; }
-.mk-rrg-trail[data-quadrant="leading"] { stroke: var(--up); }
-.mk-rrg-trail[data-quadrant="weakening"] { stroke: var(--warning); }
-.mk-rrg-trail[data-quadrant="lagging"] { stroke: var(--down); }
-.mk-rrg-trail[data-quadrant="improving"] { stroke: var(--series-1); }
-.mk-rrg-dot, .mk-rrg-head, .mk-rrg-arrow { fill: var(--text-2); }
-.mk-rrg-dot[data-quadrant="leading"], .mk-rrg-head[data-quadrant="leading"], .mk-rrg-arrow[data-quadrant="leading"] { fill: var(--up); }
-.mk-rrg-dot[data-quadrant="weakening"], .mk-rrg-head[data-quadrant="weakening"], .mk-rrg-arrow[data-quadrant="weakening"] { fill: var(--warning); }
-.mk-rrg-dot[data-quadrant="lagging"], .mk-rrg-head[data-quadrant="lagging"], .mk-rrg-arrow[data-quadrant="lagging"] { fill: var(--down); }
-.mk-rrg-dot[data-quadrant="improving"], .mk-rrg-head[data-quadrant="improving"], .mk-rrg-arrow[data-quadrant="improving"] { fill: var(--series-1); }
-.mk-rrg-dot { opacity: 0.72; stroke: var(--mk-well); stroke-width: 1; }
-.mk-rrg-arrow { stroke: var(--mk-well); stroke-width: 1; }
+.mk-rrg-series { --rrg-ink: var(--text-2); cursor: pointer; outline: none; transition: opacity var(--dur-fast) var(--ease); }
+.mk-rrg-series[data-quadrant="leading"] { --rrg-ink: var(--up); }
+.mk-rrg-series[data-quadrant="weakening"] { --rrg-ink: var(--warning); }
+.mk-rrg-series[data-quadrant="lagging"] { --rrg-ink: var(--down); }
+.mk-rrg-series[data-quadrant="improving"] { --rrg-ink: var(--series-1); }
+.mk-rrg-svg[data-has-active="true"] .mk-rrg-series:not([data-active="true"]) { opacity: 0.16; }
+.mk-rrg-seg { stroke: color-mix(in srgb, var(--rrg-ink) calc(18% + 82% * var(--age)), var(--mk-well)); stroke-width: calc(1.2px + 2.4px * var(--age)); stroke-linecap: round; fill: none; }
+.mk-rrg-series[data-active="true"] .mk-rrg-seg, .mk-rrg-series:focus-visible .mk-rrg-seg { stroke-width: calc((1.2px + 2.4px * var(--age)) * 1.35); }
+.mk-rrg-dot { fill: color-mix(in srgb, var(--rrg-ink) calc(18% + 82% * var(--age)), var(--mk-well)); stroke: var(--mk-well); stroke-width: 1; }
+.mk-rrg-head, .mk-rrg-arrow { fill: var(--rrg-ink); }
+.mk-rrg-arrow { stroke: var(--mk-well); stroke-width: 1.2; stroke-linejoin: round; }
 .mk-rrg-head { stroke: var(--mk-well); stroke-width: 2; }
-.mk-rrg-head-ring[data-quadrant="leading"] { fill: color-mix(in srgb, var(--up) 11%, transparent); }
-.mk-rrg-head-ring[data-quadrant="weakening"] { fill: color-mix(in srgb, var(--warning) 11%, transparent); }
-.mk-rrg-head-ring[data-quadrant="lagging"] { fill: color-mix(in srgb, var(--down) 11%, transparent); }
-.mk-rrg-head-ring[data-quadrant="improving"] { fill: color-mix(in srgb, var(--series-1) 11%, transparent); }
+.mk-rrg-series:focus-visible .mk-rrg-arrow, .mk-rrg-series:focus-visible .mk-rrg-head { stroke: var(--text); stroke-width: 2; }
+.mk-rrg-hit { fill: transparent; stroke: none; }
+.mk-rrg-head-ring { fill: color-mix(in srgb, var(--rrg-ink) 11%, transparent); }
 .mk-rrg-node-label { font-size: var(--fs-s); font-weight: 600; fill: var(--text); paint-order: stroke; stroke: var(--mk-well); stroke-width: 4; stroke-linejoin: round; pointer-events: none; }
 .mk-rrg-node-label[data-active="true"] { font-size: var(--fs-b); font-weight: 700; fill: var(--tile-ink-strong); }
 .mk-rrg-date-tag { font-size: var(--fs-xs); fill: var(--text-2); paint-order: stroke; stroke: var(--mk-well); stroke-width: 3; stroke-linejoin: round; pointer-events: none; }

@@ -1,4 +1,12 @@
-import { useState } from "react";
+import {
+  useCallback,
+  useMemo,
+  useState,
+  type FocusEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import type { MarketOverviewRrg } from "../../api/generated/MarketOverviewRrg";
 import type { MarketOverviewRrgQuadrant } from "../../api/generated/MarketOverviewRrgQuadrant";
 import type { MarketOverviewRrgSeries } from "../../api/generated/MarketOverviewRrgSeries";
@@ -12,12 +20,11 @@ import {
   computeRrgBounds,
   formatRrgIndex,
   projectRrgPoint,
-  rrgArrowPolygon,
   rrgQuadrantCaption,
   rrgQuadrantLabel,
-  rrgTrailPath,
   type Point2D,
 } from "./proFormat";
+import { RrgSeriesMark, type PlacedLabel } from "./RrgSeriesMark";
 
 const RRG_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-rrg)" } as const;
 const SVG_W = 760;
@@ -54,12 +61,6 @@ interface LabelBox {
   y2: number;
 }
 
-interface PlacedLabel {
-  x: number;
-  y: number;
-  anchor: "start" | "middle" | "end";
-}
-
 function overlaps(a: LabelBox, b: LabelBox): boolean {
   return a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
 }
@@ -88,8 +89,9 @@ function integerTicks(min: number, max: number): number[] {
   return ticks;
 }
 
-function shortDate(date: string): string {
-  return date.length >= 10 ? date.slice(5).replace("-", ".") : date;
+function codeFromTarget(target: EventTarget | null): string | null {
+  if (!(target instanceof Element)) return null;
+  return target.closest("[data-code]")?.getAttribute("data-code") ?? null;
 }
 
 const QUADRANT_BADGE_BOXES: readonly LabelBox[] = [
@@ -100,7 +102,7 @@ const QUADRANT_BADGE_BOXES: readonly LabelBox[] = [
 ];
 
 function placeNodeLabels(
-  entries: readonly { series: MarketOverviewRrgSeries; head: Point2D; isActive: boolean }[],
+  entries: readonly { series: MarketOverviewRrgSeries; head: Point2D }[],
   center: Point2D,
 ): Map<string, PlacedLabel> {
   const placed: LabelBox[] = [
@@ -108,12 +110,11 @@ function placeNodeLabels(
     { x1: center.x - 19, x2: center.x + 19, y1: center.y - 13, y2: center.y + 13 },
   ];
   const positions = new Map<string, PlacedLabel>();
-  const ordered = [...entries].sort((a, b) => {
-    if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
-    return Math.abs(b.series.changeRate) - Math.abs(a.series.changeRate);
-  });
+  const ordered = [...entries].sort(
+    (a, b) => Math.abs(b.series.changeRate) - Math.abs(a.series.changeRate),
+  );
   for (const entry of ordered) {
-    const { series, head, isActive } = entry;
+    const { series, head } = entry;
     const width = Math.max(44, series.name.length * 11 + 14);
     const candidates: { label: PlacedLabel; box: LabelBox }[] = [
       {
@@ -133,7 +134,6 @@ function placeNodeLabels(
         box: { x1: head.x - width / 2, x2: head.x + width / 2, y1: head.y + 8, y2: head.y + 26 },
       },
     ];
-    let chosen: PlacedLabel | null = null;
     for (const candidate of candidates) {
       const { box, label } = candidate;
       const inBounds =
@@ -144,14 +144,10 @@ function placeNodeLabels(
       if (!inBounds) continue;
       if (!placed.some((other) => overlaps(box, other))) {
         placed.push(box);
-        chosen = label;
+        positions.set(series.code, label);
         break;
       }
     }
-    if (chosen === null && isActive) {
-      chosen = candidates[0]!.box.x2 <= SVG_W - PAD_R - 4 ? candidates[0]!.label : candidates[1]!.label;
-    }
-    if (chosen !== null) positions.set(series.code, chosen);
   }
   return positions;
 }
@@ -167,8 +163,6 @@ function RrgPlot({
   const [localPin, setLocalPin] = useState<{ code: string | null; afterSeq: number }>({ code: null, afterSeq: 0 });
   const [localFilter, setLocalFilter] = useState<{ value: QuadrantFilter; afterSeq: number }>({ value: "all", afterSeq: 0 });
 
-  if (seriesList.length === 0) return <EmptyNote>표시할 RRG 궤적 자료가 없습니다</EmptyNote>;
-
   const extSeq = externalPin?.seq ?? 0;
   const hasExternalMatch =
     externalPin !== null && seriesList.some((series) => series.code === externalPin.code);
@@ -177,42 +171,109 @@ function RrgPlot({
   const quadrantFilter: QuadrantFilter =
     hasExternalMatch && extSeq > localFilter.afterSeq ? "all" : localFilter.value;
 
-  const togglePin = (code: string) => {
-    setLocalPin({ code: pinnedCode === code ? null : code, afterSeq: extSeq });
-  };
+  const plotList = useMemo(() => {
+    if (quadrantFilter === "all") return seriesList;
+    const visible = seriesList.filter((series) => series.quadrant === quadrantFilter);
+    return visible.length > 0 ? visible : seriesList;
+  }, [seriesList, quadrantFilter]);
+
+  const bounds = useMemo(() => computeRrgBounds(seriesList), [seriesList]);
+  const center = useMemo(() => projectPlotPoint({ rsRatio: 100, rsMomentum: 100 }, bounds), [bounds]);
+  const xTicks = useMemo(() => integerTicks(bounds.minX, bounds.maxX), [bounds]);
+  const yTicks = useMemo(() => integerTicks(bounds.minY, bounds.maxY), [bounds]);
+
+  const projectedEntries = useMemo(
+    () =>
+      plotList
+        .map((series) => {
+          const projected = series.points.map((point) => projectPlotPoint(point, bounds));
+          const head = projected.at(-1);
+          if (head === undefined) return null;
+          return { series, projected, head };
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => entry !== null),
+    [plotList, bounds],
+  );
+
+  const labelPositions = useMemo(
+    () => placeNodeLabels(projectedEntries, center),
+    [projectedEntries, center],
+  );
+
+  const togglePin = useCallback(
+    (code: string) => {
+      setLocalPin((current) => {
+        const currentPinned =
+          hasExternalMatch && extSeq > current.afterSeq ? externalPin!.code : current.code;
+        return { code: currentPinned === code ? null : code, afterSeq: extSeq };
+      });
+    },
+    [extSeq, externalPin, hasExternalMatch],
+  );
+
   const selectFilter = (next: QuadrantFilter) => {
     setLocalFilter({ value: next, afterSeq: extSeq });
   };
 
-  const visibleList =
-    quadrantFilter === "all"
-      ? seriesList
-      : seriesList.filter((series) => series.quadrant === quadrantFilter);
-  const plotList = visibleList.length > 0 ? visibleList : seriesList;
-  const bounds = computeRrgBounds(seriesList);
-  const center = projectPlotPoint({ rsRatio: 100, rsMomentum: 100 }, bounds);
+  const handlePointerOver = useCallback((event: PointerEvent<SVGSVGElement | HTMLUListElement>) => {
+    const code = codeFromTarget(event.target);
+    if (code !== null) setHoveredCode(code);
+  }, []);
+
+  const handlePointerOut = useCallback((event: PointerEvent<SVGSVGElement | HTMLUListElement>) => {
+    const leaving = codeFromTarget(event.target);
+    if (leaving === null) return;
+    const related =
+      event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)
+        ? codeFromTarget(event.relatedTarget)
+        : null;
+    if (related === null) {
+      setHoveredCode((current) => (current === leaving ? null : current));
+    }
+  }, []);
+
+  const handleFocus = useCallback((event: FocusEvent<SVGSVGElement | HTMLUListElement>) => {
+    const code = codeFromTarget(event.target);
+    if (code !== null) setHoveredCode(code);
+  }, []);
+
+  const handleBlur = useCallback((event: FocusEvent<SVGSVGElement | HTMLUListElement>) => {
+    const leaving = codeFromTarget(event.target);
+    if (leaving === null) return;
+    const related =
+      event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)
+        ? codeFromTarget(event.relatedTarget)
+        : null;
+    if (related === null) {
+      setHoveredCode((current) => (current === leaving ? null : current));
+    }
+  }, []);
+
+  const handleClick = useCallback(
+    (event: MouseEvent<SVGSVGElement | HTMLUListElement>) => {
+      const code = codeFromTarget(event.target);
+      if (code !== null) togglePin(code);
+    },
+    [togglePin],
+  );
+
+  const handleSvgKeyDown = useCallback(
+    (event: KeyboardEvent<SVGSVGElement>) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      const code = codeFromTarget(event.target);
+      if (code === null) return;
+      event.preventDefault();
+      togglePin(code);
+    },
+    [togglePin],
+  );
+
+  if (seriesList.length === 0) return <EmptyNote>표시할 RRG 궤적 자료가 없습니다</EmptyNote>;
+
   const activeCode = hoveredCode ?? pinnedCode;
   const activeSeries = plotList.find((series) => series.code === activeCode) ?? plotList[0]!;
   const activeLast = activeSeries.points.at(-1);
   const activeFirst = activeSeries.points[0];
-  const xTicks = integerTicks(bounds.minX, bounds.maxX);
-  const yTicks = integerTicks(bounds.minY, bounds.maxY);
-
-  const projectedEntries = plotList
-    .map((series) => {
-      const projected = series.points.map((point) => projectPlotPoint(point, bounds));
-      if (projected.length === 0) return null;
-      return {
-        series,
-        projected,
-        head: projected.at(-1)!,
-        isActive: activeSeries.code === series.code,
-      };
-    })
-    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
-
-  const labelPositions = placeNodeLabels(projectedEntries, center);
-  const drawOrder = [...projectedEntries].sort((a, b) => Number(a.isActive) - Number(b.isActive));
 
   const ratioDelta =
     activeLast !== undefined && activeFirst !== undefined && activeSeries.points.length > 1
@@ -229,8 +290,15 @@ function RrgPlot({
         <svg
           className="mk-rrg-svg"
           viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+          data-has-active={activeCode !== null ? "true" : "false"}
           role="img"
           aria-label={`로테이션 RRG 4분면 그래프 ${plotList.length}개 궤적`}
+          onPointerOver={handlePointerOver}
+          onPointerOut={handlePointerOut}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          onClick={handleClick}
+          onKeyDown={handleSvgKeyDown}
         >
           <rect className="mk-rrg-bg" data-quadrant="improving" x={PAD_L} y={PAD_T} width={center.x - PAD_L} height={center.y - PAD_T} />
           <rect className="mk-rrg-bg" data-quadrant="leading" x={center.x} y={PAD_T} width={SVG_W - PAD_R - center.x} height={center.y - PAD_T} />
@@ -289,68 +357,15 @@ function RrgPlot({
           <text className="mk-rrg-axis-caption" x={(PAD_L + SVG_W - PAD_R) / 2} y={SVG_H - 10} textAnchor="middle">RS-Ratio (상대강도 · 100 기준)</text>
           <text className="mk-rrg-axis-caption" x={16} y={(PAD_T + SVG_H - PAD_B) / 2} textAnchor="middle" transform={`rotate(-90 16 ${(PAD_T + SVG_H - PAD_B) / 2})`}>RS-Momentum</text>
 
-          {drawOrder.map(({ series, projected, head, isActive }) => {
-            const trail = rrgTrailPath(projected);
-            const arrow = rrgArrowPolygon(projected, isActive ? 11 : 9, isActive ? 5 : 4);
-            const isDimmed = activeCode !== null && !isActive;
-            const placed = labelPositions.get(series.code);
-            return (
-              <g
-                key={series.code}
-                className="mk-rrg-series"
-                data-code={series.code}
-                data-quadrant={series.quadrant}
-                data-active={isActive ? "true" : "false"}
-                data-dimmed={isDimmed ? "true" : "false"}
-                tabIndex={0}
-                role="button"
-                aria-label={`${series.name} ${rrgQuadrantLabel(series.quadrant)} ${signedRate(series.changeRate)}`}
-                onMouseEnter={() => setHoveredCode(series.code)}
-                onMouseLeave={() => setHoveredCode((current) => (current === series.code ? null : current))}
-                onFocus={() => setHoveredCode(series.code)}
-                onBlur={() => setHoveredCode((current) => (current === series.code ? null : current))}
-                onClick={() => togglePin(series.code)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    togglePin(series.code);
-                  }
-                }}
-              >
-                {trail !== "" && <path className="mk-rrg-trail" data-quadrant={series.quadrant} d={trail} />}
-                {projected.slice(0, -1).map((point, idx) => (
-                  <g key={`${series.code}-${idx}`}>
-                    <circle
-                      className="mk-rrg-dot"
-                      data-quadrant={series.quadrant}
-                      cx={point.x}
-                      cy={point.y}
-                      r={(isActive ? 3.2 : 2.3) + idx * 0.55}
-                    />
-                    {isActive && series.points[idx] !== undefined && (
-                      <text className="mk-rrg-date-tag mk-num" x={point.x} y={point.y - 8} textAnchor="middle">
-                        {shortDate(series.points[idx]!.date)}
-                      </text>
-                    )}
-                  </g>
-                ))}
-                {arrow !== "" && <polygon className="mk-rrg-arrow" data-quadrant={series.quadrant} points={arrow} />}
-                {isActive && <circle className="mk-rrg-head-ring" data-quadrant={series.quadrant} cx={head.x} cy={head.y} r={12} />}
-                <circle className="mk-rrg-head" data-quadrant={series.quadrant} cx={head.x} cy={head.y} r={isActive ? 7 : 5.2} />
-                {placed !== undefined && (
-                  <text
-                    className="mk-rrg-node-label"
-                    data-active={isActive ? "true" : "false"}
-                    x={placed.x}
-                    y={placed.y}
-                    textAnchor={placed.anchor}
-                  >
-                    {series.name}
-                  </text>
-                )}
-              </g>
-            );
-          })}
+          {projectedEntries.map(({ series, projected }) => (
+            <RrgSeriesMark
+              key={series.code}
+              series={series}
+              projected={projected}
+              isActive={activeSeries.code === series.code}
+              placed={labelPositions.get(series.code)}
+            />
+          ))}
         </svg>
       </div>
 
@@ -418,7 +433,15 @@ function RrgPlot({
           })}
         </div>
 
-        <ul className="mk-rrg-chips" aria-label="RRG 궤적 목록">
+        <ul
+          className="mk-rrg-chips"
+          aria-label="RRG 궤적 목록"
+          onPointerOver={handlePointerOver}
+          onPointerOut={handlePointerOut}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          onClick={handleClick}
+        >
           {plotList.map((series) => {
             const isSelected = activeSeries.code === series.code;
             return (
@@ -430,11 +453,6 @@ function RrgPlot({
                   data-quadrant={series.quadrant}
                   aria-pressed={pinnedCode === series.code}
                   data-highlighted={isSelected ? "true" : "false"}
-                  onMouseEnter={() => setHoveredCode(series.code)}
-                  onMouseLeave={() => setHoveredCode((current) => (current === series.code ? null : current))}
-                  onFocus={() => setHoveredCode(series.code)}
-                  onBlur={() => setHoveredCode((current) => (current === series.code ? null : current))}
-                  onClick={() => togglePin(series.code)}
                 >
                   <i className="mk-rrg-chip-dot" data-quadrant={series.quadrant} aria-hidden="true" />
                   <span className="mk-rrg-chip-name">{series.name}</span>
