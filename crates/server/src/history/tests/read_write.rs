@@ -412,3 +412,93 @@ async fn f9_blocking_decode_and_encode_do_not_starve_current_thread_runtime() {
     assert_eq!(all.len(), 25);
     assert!(all_ticks.load(Ordering::Relaxed) > 0);
 }
+
+#[tokio::test]
+async fn fill_progress_all_and_fill_bound_cover_all_series_kinds() {
+    let (_dir, _path, writer) = open_temp_writer().await;
+    let reader = writer.reader();
+
+    let stock = code("005930");
+    let stock_krx = Feed::Stock(stock, Venue::Krx);
+    let kospi = Feed::Index(IndexCode::KOSPI);
+    let d1 = d(2026, 10, 1);
+    let d2 = d(2026, 10, 2);
+    let d3 = d(2026, 10, 5);
+
+    assert!(reader.fill_progress_all().await.unwrap().is_empty());
+    assert_eq!(reader.fill_bound(Series::Daily(stock_krx)).await.unwrap(), None);
+
+    let entries = [
+        (Series::Minute(stock_krx), FillBound { filled_from: d2, earliest: Some(d1) }),
+        (Series::Minute(kospi), FillBound { filled_from: d3, earliest: None }),
+        (Series::Daily(stock_krx), FillBound { filled_from: d1, earliest: Some(d1) }),
+        (Series::Daily(kospi), FillBound { filled_from: d2, earliest: None }),
+        (Series::Investor(stock, Venue::Combined), FillBound { filled_from: d2, earliest: Some(d2) }),
+        (Series::Program(stock, Venue::Nxt), FillBound { filled_from: d3, earliest: None }),
+        (Series::ForeignHolding(stock), FillBound { filled_from: d1, earliest: None }),
+        (Series::Credit(stock), FillBound { filled_from: d2, earliest: Some(d1) }),
+    ];
+    writer.extend_fill_batch(&entries).await.unwrap();
+
+    let all = reader.fill_progress_all().await.unwrap();
+    assert_eq!(all.len(), entries.len());
+    for (series, bound) in entries {
+        assert_eq!(all.get(&series), Some(&bound));
+        assert_eq!(reader.fill_bound(series).await.unwrap(), Some(bound));
+    }
+    assert_eq!(reader.fill_bound(Series::Credit(code("000660"))).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn writer_raw_inspection_helpers_bypass_seals_and_pending_adjustments() {
+    let (_dir, _path, writer) = open_temp_writer().await;
+    let reader = writer.reader();
+
+    let stock = code("005930");
+    let krx = Feed::Stock(stock, Venue::Krx);
+    let nxt = Feed::Stock(stock, Venue::Nxt);
+    let combined = Feed::Stock(stock, Venue::Combined);
+    let day1 = d(2026, 11, 5);
+    let day2 = d(2026, 11, 6);
+    let day3 = d(2026, 11, 9);
+
+    let bar1 = DailyBar { day: day1, ohlcv: ohlcv(10_000, 10_500, 9_500, 10_200, 50), traded_won: Some(500) };
+    let bar2 = DailyBar { day: day2, ohlcv: ohlcv(10_200, 10_800, 10_000, 10_600, 70), traded_won: None };
+    writer.put_daily_bars(krx, &[bar2, bar1]).await.unwrap();
+
+    let min_day = sample_minute_day(day2, 7_000_000);
+    writer.put_minute_days(nxt, std::slice::from_ref(&min_day)).await.unwrap();
+    writer
+        .extend_fill(Series::Daily(combined), FillBound { filled_from: day1, earliest: None })
+        .await
+        .unwrap();
+    writer
+        .extend_fill(Series::ForeignHolding(stock), FillBound { filled_from: day1, earliest: None })
+        .await
+        .unwrap();
+    writer
+        .extend_fill(Series::Credit(stock), FillBound { filled_from: day1, earliest: None })
+        .await
+        .unwrap();
+
+    writer
+        .record_adjustment(stock, day2, AdjustmentRatio::new(1, 2).unwrap(), day3)
+        .await
+        .unwrap();
+
+    assert_eq!(reader.daily_bars(krx, day1, day3).await.unwrap(), SeriesRead::CurrentPath);
+    assert_eq!(reader.minute_days_newest_first(nxt, day3, 5).await.unwrap(), SeriesRead::CurrentPath);
+
+    assert_eq!(writer.stored_daily_bars(krx, day1, day3).await.unwrap(), vec![bar1, bar2]);
+    assert_eq!(writer.stored_daily_bars(krx, day2, day2).await.unwrap(), vec![bar2]);
+    assert_eq!(writer.stored_daily_bars(krx, day3, day1).await.unwrap(), Vec::new());
+
+    assert_eq!(writer.stored_minute_day(nxt, day2).await.unwrap(), Some(min_day));
+    assert_eq!(writer.stored_minute_day(nxt, day1).await.unwrap(), None);
+
+    assert_eq!(
+        writer.stored_venues(stock).await.unwrap(),
+        vec![Venue::Combined, Venue::Krx, Venue::Nxt]
+    );
+    assert_eq!(writer.stored_venues(code("000660")).await.unwrap(), Vec::new());
+}

@@ -254,6 +254,27 @@ pub(super) fn series_key(series: Series) -> (i64, String, i64) {
     }
 }
 
+pub(super) fn parse_series(kind_int: i64, symbol: &str, venue_int: i64) -> Result<Series, HistoryError> {
+    match int_to_kind(kind_int)? {
+        DataKind::Minute => Ok(Series::Minute(parse_feed(symbol, venue_int)?)),
+        DataKind::Daily => Ok(Series::Daily(parse_feed(symbol, venue_int)?)),
+        DataKind::Investor => Ok(Series::Investor(parse_stock_code(symbol)?, int_to_venue(venue_int)?)),
+        DataKind::Program => Ok(Series::Program(parse_stock_code(symbol)?, int_to_venue(venue_int)?)),
+        DataKind::ForeignHolding => {
+            if venue_int != VENUE_NONE {
+                return Err(HistoryError::Corrupt(format!("invalid foreign holding venue: {venue_int}")));
+            }
+            Ok(Series::ForeignHolding(parse_stock_code(symbol)?))
+        }
+        DataKind::Credit => {
+            if venue_int != VENUE_NONE {
+                return Err(HistoryError::Corrupt(format!("invalid credit venue: {venue_int}")));
+            }
+            Ok(Series::Credit(parse_stock_code(symbol)?))
+        }
+    }
+}
+
 pub(super) const fn side_to_int(side: InvestorSide) -> i64 {
     match side {
         InvestorSide::Buy => 1,

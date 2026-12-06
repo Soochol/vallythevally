@@ -8,11 +8,11 @@ use super::codec::{PooledDecoder, run_chunked_parallel};
 use super::open::HistoryReader;
 use super::schema::{
     day_to_int, feed_key, i64_to_u64, int_to_day, int_to_kind, int_to_side, int_to_unit, kind_to_int,
-    minute_venue_to_int, opt_i64_to_u64, parse_feed, parse_stock_code, series_key, venue_to_int,
+    minute_venue_to_int, opt_i64_to_u64, parse_feed, parse_series, parse_stock_code, series_key, venue_to_int,
 };
 use super::types::{
-    AdjustmentRatio, BasisPoints, CreditDay, DailyBar, DataKind, ForeignHoldingDay, HistoryError, InvestorDay,
-    InvestorFlows, MinuteDay, MinuteVenue, PendingAdjustment, ProgramDay, Series, SeriesRead,
+    AdjustmentRatio, BasisPoints, CreditDay, DailyBar, DataKind, FillBound, ForeignHoldingDay, HistoryError,
+    InvestorDay, InvestorFlows, MinuteDay, MinuteVenue, PendingAdjustment, ProgramDay, Series, SeriesRead,
 };
 
 const INLINE_DECODE_THRESHOLD: usize = 16;
@@ -143,6 +143,19 @@ fn decode_price(raw: i64, field: &'static str) -> Result<Price, HistoryError> {
     Price::from_centi(centi).ok_or_else(|| HistoryError::Corrupt(format!("zero price in {field}")))
 }
 
+pub(super) fn decode_daily_bar_row(row: &SqliteRow) -> Result<DailyBar, HistoryError> {
+    let day = int_to_day(row.get::<i64, _>("day"), "daily_bars.day")?;
+    let open = decode_price(row.get("open"), "daily_bars.open")?;
+    let high = decode_price(row.get("high"), "daily_bars.high")?;
+    let low = decode_price(row.get("low"), "daily_bars.low")?;
+    let close = decode_price(row.get("close"), "daily_bars.close")?;
+    let volume = Volume(i64_to_u64(row.get("volume"), "daily_bars.volume")?);
+    let ohlcv = Ohlcv::try_new(open, high, low, close, volume)
+        .map_err(|e| HistoryError::Corrupt(format!("invalid daily_bars ohlcv on {day}: {e}")))?;
+    let traded_won = opt_i64_to_u64(row.get("traded_won"), "daily_bars.traded_won")?;
+    Ok(DailyBar { day, ohlcv, traded_won })
+}
+
 impl HistoryReader {
     pub async fn minute_days_newest_first(
         &self,
@@ -228,17 +241,8 @@ impl HistoryReader {
         tx.rollback().await?;
 
         let mut out = Vec::with_capacity(rows.len());
-        for row in rows {
-            let day = int_to_day(row.get::<i64, _>("day"), "daily_bars.day")?;
-            let open = decode_price(row.get("open"), "daily_bars.open")?;
-            let high = decode_price(row.get("high"), "daily_bars.high")?;
-            let low = decode_price(row.get("low"), "daily_bars.low")?;
-            let close = decode_price(row.get("close"), "daily_bars.close")?;
-            let volume = Volume(i64_to_u64(row.get("volume"), "daily_bars.volume")?);
-            let ohlcv = Ohlcv::try_new(open, high, low, close, volume)
-                .map_err(|e| HistoryError::Corrupt(format!("invalid daily_bars ohlcv on {day}: {e}")))?;
-            let traded_won = opt_i64_to_u64(row.get("traded_won"), "daily_bars.traded_won")?;
-            out.push(DailyBar { day, ohlcv, traded_won });
+        for row in &rows {
+            out.push(decode_daily_bar_row(row)?);
         }
 
         Ok(SeriesRead::History { from: filled_from, through: sealed_through, rows: out })
@@ -515,5 +519,52 @@ impl HistoryReader {
             out.push(PendingAdjustment { code, day, ratio, found_on });
         }
         Ok(out)
+    }
+
+    pub async fn fill_progress_all(&self) -> Result<BTreeMap<Series, FillBound>, HistoryError> {
+        let rows = sqlx::query(
+            "SELECT kind, symbol, venue, filled_from, earliest
+             FROM fill_progress
+             ORDER BY kind ASC, symbol ASC, venue ASC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = BTreeMap::new();
+        for row in rows {
+            let kind: i64 = row.get("kind");
+            let symbol: String = row.get("symbol");
+            let venue: i64 = row.get("venue");
+            let series = parse_series(kind, &symbol, venue)?;
+            let filled_from = int_to_day(row.get::<i64, _>("filled_from"), "fill_progress.filled_from")?;
+            let earliest = row
+                .get::<Option<i64>, _>("earliest")
+                .map(|raw| int_to_day(raw, "fill_progress.earliest"))
+                .transpose()?;
+            out.insert(series, FillBound { filled_from, earliest });
+        }
+        Ok(out)
+    }
+
+    pub async fn fill_bound(&self, series: Series) -> Result<Option<FillBound>, HistoryError> {
+        let (kind_int, symbol, venue_int) = series_key(series);
+        let row = sqlx::query(
+            "SELECT filled_from, earliest
+             FROM fill_progress
+             WHERE kind = ? AND symbol = ? AND venue = ?",
+        )
+        .bind(kind_int)
+        .bind(&symbol)
+        .bind(venue_int)
+        .fetch_optional(&self.pool)
+        .await?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        let filled_from = int_to_day(row.get::<i64, _>("filled_from"), "fill_progress.filled_from")?;
+        let earliest = row
+            .get::<Option<i64>, _>("earliest")
+            .map(|raw| int_to_day(raw, "fill_progress.earliest"))
+            .transpose()?;
+        Ok(Some(FillBound { filled_from, earliest }))
     }
 }
