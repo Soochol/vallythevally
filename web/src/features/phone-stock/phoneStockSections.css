@@ -171,6 +171,11 @@
   font-weight: 600;
 }
 
+.phone-stock-filter-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .phone-stock-trades-head {
   display: grid;
   flex: none;
@@ -191,6 +196,14 @@
   padding: 0 var(--size-12);
   border-bottom: var(--size-1) solid var(--line-subtle);
   font-size: var(--fs-s);
+}
+
+.phone-stock-trade-row[data-hl][data-side="buy"] {
+  background: var(--up-soft);
+}
+
+.phone-stock-trade-row[data-hl][data-side="sell"] {
+  background: var(--down-soft);
 }
 
 .phone-stock-whale-tag {

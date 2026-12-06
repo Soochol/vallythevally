@@ -422,7 +422,7 @@ test("60행 스크롤 뒤 필터로 2행으로 줄였다가 해제하고 다시 
 
   await risingButton.click();
   await expect(risingButton).toHaveAttribute("aria-pressed", "false");
-  await expect(phoneRows(page).first()).toBeVisible();
+  await expect(tableHost.locator('tr[data-row="200000"]')).toBeVisible();
 
   await tableHost.evaluate((root) => {
     const wrap = root.querySelector<HTMLElement>(".phone-table-wrap");

@@ -39,6 +39,7 @@ export interface MeAccountSectionProps {
 }
 
 const EMPTY_QUOTES = new Map<string, WatchQuote>();
+const EMPTY_VISIBLE_CODES: ReadonlySet<string> = new Set();
 const WEIGHT_MAX_PCT = 100;
 
 function useLeasedWatchQuotes(codes: readonly string[]): ReadonlyMap<string, WatchQuote> {
@@ -145,17 +146,16 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
     key: "weight",
     direction: "desc",
   });
-  const [visibleCodes, setVisibleCodes] = useState<ReadonlySet<string>>(() => new Set());
+  const [visibleCodes, setVisibleCodes] = useState<ReadonlySet<string> | null>(() =>
+    typeof IntersectionObserver === "undefined" ? null : EMPTY_VISIBLE_CODES,
+  );
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
 
-  const rawHoldings = balanceQuery.data?.holdings ?? [];
-  const initialOrderedCodes = useMemo(
-    () =>
-      rawHoldings
-        .filter((holding) => holding.quantity > 0)
-        .map((holding) => ({ code: holding.code })),
-    [rawHoldings],
-  );
+  const initialOrderedCodes = useMemo(() => {
+    if (balanceQuery.data === undefined) return [];
+    const base = buildAccountSummaryView(balanceQuery.data, [], EMPTY_QUOTES);
+    return sortAccountHoldings(base.holdings, sort).map((row) => ({ code: row.code }));
+  }, [balanceQuery.data, sort]);
 
   const leasedCodes = useMemo(
     () => selectVisibleHoldingCodes(initialOrderedCodes, visibleCodes, PHONE_MAX_QUOTE_SUBSCRIPTIONS),
@@ -189,10 +189,20 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
   const holdingsSignature = sortedHoldings.map((row) => row.code).join(",");
 
   useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") {
+      setVisibleCodes(null);
+      return;
+    }
     const container = tableContainerRef.current;
-    if (!container || typeof IntersectionObserver === "undefined" || holdingsSignature === "") return;
+    if (!container || holdingsSignature === "") {
+      setVisibleCodes(EMPTY_VISIBLE_CODES);
+      return;
+    }
     const rows = [...container.querySelectorAll<HTMLElement>("tbody tr[data-row]")];
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      setVisibleCodes(EMPTY_VISIBLE_CODES);
+      return;
+    }
 
     const visible = new Set<string>();
     const observer = new IntersectionObserver(

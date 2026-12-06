@@ -12,6 +12,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { registerPhoneSurface } from "../surface/surfacePort";
 import { useHotkeys } from "../useHotkeys";
 import { Topbar } from "./Topbar";
 
@@ -107,4 +108,18 @@ test("호버 차트가 상단 바 봉 주기와 단축키 대상이 되고 비�
   fireEvent.keyDown(window, { key: "]", code: "BracketRight" });
   expect(periodOf(CELL_1)).toBe("W");
   expect(periodOf(CELL_2)).toBe("5m");
+});
+
+test("F31: 폰 비종목 탭(phoneChart 없음)에서는 차트 단축키가 기본 동작을 막지 않고 PC 레이아웃도 바꾸지 않는다", () => {
+  renderHarness();
+  const unregister = registerPhoneSurface({ openStock: () => {}, openScreener: () => {} });
+  try {
+    const beforePeriod = periodOf(CELL_1);
+    const event = new KeyboardEvent("keydown", { key: "5", code: "Digit5", cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(periodOf(CELL_1)).toBe(beforePeriod);
+  } finally {
+    unregister();
+  }
 });

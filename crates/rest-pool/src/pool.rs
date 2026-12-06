@@ -207,6 +207,41 @@ impl RestPool {
         }
     }
 
+    fn lanes_all_cooling_daily_limited(lanes: &Lanes, now: KstTime) -> bool {
+        let mut has_cooling = false;
+        for state in &lanes.states {
+            match state.breaker.health_at(now) {
+                Health::Open | Health::Probing => return false,
+                Health::Cooling { .. } => {
+                    if !state.breaker.daily_limited_at(now) {
+                        return false;
+                    }
+                    has_cooling = true;
+                }
+                Health::NoToken | Health::Halted => {}
+            }
+        }
+        has_cooling
+    }
+
+    pub fn all_cooling_lanes_daily_limited(&self) -> bool {
+        let now = self.clock.now();
+        let lanes = self.lock();
+        Self::lanes_all_cooling_daily_limited(&lanes, now)
+    }
+
+    fn continuation_error(&self, lane: LaneId, closed: Admission) -> PoolError {
+        if matches!(closed, Admission::Cooling { .. }) {
+            let now = self.clock.now();
+            let lanes = self.lock();
+            let this_daily_limited = lanes.states.get(lane.0).is_some_and(|state| state.breaker.daily_limited_at(now));
+            if this_daily_limited && !Self::lanes_all_cooling_daily_limited(&lanes, now) {
+                return PoolError::LaneLost;
+            }
+        }
+        continuation_refusal(closed)
+    }
+
     fn unresolved(&self, shared: Option<KiwoomError>) -> PoolError {
         self.outage().unwrap_or_else(|| shared.map_or(PoolError::Busy, PoolError::Kiwoom))
     }
@@ -321,6 +356,11 @@ impl RestPool {
                 Self::admit(&mut lanes, lane.0, share);
                 Ok(Reservation { pool: self, index: lane.0, share })
             }
+            Admission::Cooling { .. }
+                if state.breaker.daily_limited_at(now) && !Self::lanes_all_cooling_daily_limited(&lanes, now) =>
+            {
+                Err(Refusal::Pool(PoolError::LaneLost))
+            }
             closed => Err(Refusal::Pool(continuation_refusal(closed))),
         }
     }
@@ -335,7 +375,7 @@ impl RestPool {
         drop(reservation);
         match result {
             Ok(value) => Sent::Answered(Pooled { lane: id, value }),
-            Err(_) if matches!(outcome, Outcome::TokenLost | Outcome::Halted | Outcome::Gated { .. }) => Sent::LaneClosed(after),
+            Err(_) if matches!(outcome, Outcome::TokenLost | Outcome::Halted | Outcome::Gated { .. } | Outcome::DailyLimited { .. }) => Sent::LaneClosed(after),
             Err(error) if outcome.worth_another_lane() => Sent::Failed(error, after),
             Err(error) => Sent::Refused(error),
         }
@@ -365,7 +405,7 @@ impl RestPool {
             Sent::Answered(page) => Ok(page),
             Sent::Refused(error) => Err(PoolError::Kiwoom(error)),
             Sent::Failed(error, Admission::Room | Admission::Full) => Err(PoolError::Kiwoom(error)),
-            Sent::Failed(_, closed) | Sent::LaneClosed(closed) => Err(continuation_refusal(closed)),
+            Sent::Failed(_, closed) | Sent::LaneClosed(closed) => Err(self.continuation_error(lane, closed)),
         }
     }
 }
@@ -386,5 +426,195 @@ mod tests {
     fn shared_work_rides_at_screen_bulk_priority() {
         assert_eq!(Share::Shared.sent_at(Priority::Background), Priority::ScreenBulk);
         assert_eq!(Share::Screen.sent_at(Priority::Screen), Priority::Screen);
+    }
+
+    struct UnusedTransport;
+
+    impl Transport for UnusedTransport {
+        fn send(&self, _req: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+            Box::pin(async { unreachable!() })
+        }
+    }
+
+    fn pool_with_lanes(count: usize, now: KstTime) -> RestPool {
+        let specs = (0..count)
+            .map(|i| LaneSpec { name: format!("lane-{i}"), token_path: std::path::PathBuf::from(format!("/nonexistent/token-{i}")), credential: format!("cred-{i}") })
+            .collect();
+        RestPool::new(specs, Arc::new(UnusedTransport), Clock::frozen(now), PoolSettings::default())
+    }
+
+    #[tokio::test]
+    async fn all_cooling_lanes_daily_limited_ignores_no_token_and_halted_siblings() {
+        let now = KstTime::from_unix(1_796_000_000);
+        let pool = pool_with_lanes(3, now);
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        pool.update_breaker(0, now, |b| {
+            b.token_present(true);
+            b.record(Outcome::DailyLimited { until: Some(now.plus_secs(120)) }, now);
+        });
+        pool.update_breaker(1, now, |b| {
+            b.token_present(true);
+            b.record(Outcome::Halted, now);
+        });
+        assert!(pool.all_cooling_lanes_daily_limited());
+
+        pool.update_breaker(2, now, |b| b.token_present(true));
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        pool.update_breaker(2, now, |b| b.record(Outcome::DailyLimited { until: None }, now));
+        assert!(pool.all_cooling_lanes_daily_limited());
+    }
+
+    #[tokio::test]
+    async fn all_cooling_lanes_daily_limited_is_false_for_per_second_or_mixed_cooling() {
+        let now = KstTime::from_unix(1_796_000_000);
+        let pool = pool_with_lanes(2, now);
+
+        pool.update_breaker(0, now, |b| {
+            b.token_present(true);
+            b.record(Outcome::Gated { until: now.plus_secs(60), cause: CoolingCause::RateLimited }, now);
+        });
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        pool.update_breaker(0, now, |b| {
+            b.record(Outcome::DailyLimited { until: Some(now.plus_secs(60)) }, now);
+        });
+        pool.update_breaker(1, now, |b| {
+            b.token_present(true);
+            b.record(Outcome::Gated { until: now.plus_secs(60), cause: CoolingCause::RateLimited }, now);
+        });
+        assert!(!pool.all_cooling_lanes_daily_limited());
+    }
+
+    struct DailyLimitTransport;
+
+    impl Transport for DailyLimitTransport {
+        fn send(&self, _req: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+            Box::pin(async {
+                Ok(server::kiwoom::transport::HttpResponse {
+                    status: 429,
+                    next_key: None,
+                    body: serde_json::json!({"return_code": 5, "return_msg": "[1701:일일 조회 한도 초과]"}).to_string(),
+                })
+            })
+        }
+    }
+
+    fn make_live_lane(root: &std::path::Path, name: &str) -> LaneSpec {
+        let token_path = root.join(name).join("token.json");
+        let credential = server::kiwoom::token_file::credential_id(&format!("FAKE-{name}"));
+        let lock = server::instance::InstanceLock::acquire(&token_path.with_file_name("collector.lock")).unwrap();
+        let saved = server::kiwoom::token_file::Saved {
+            credential: Some(credential.clone()),
+            token: Some(server::kiwoom::token_file::SavedToken {
+                value: format!("TOKEN-{name}"),
+                expires_dt: "20991231000000".to_owned(),
+                issued_at: 1_796_000_000,
+            }),
+            last_request_at: 1_796_000_000,
+            ..server::kiwoom::token_file::Saved::default()
+        };
+        server::kiwoom::token_file::TokenFile::new(token_path.clone(), &lock).save(&saved).unwrap();
+        LaneSpec { name: name.to_owned(), token_path, credential }
+    }
+
+    #[tokio::test]
+    async fn call_on_returns_lane_lost_on_daily_limit_when_sibling_open_and_cooling_when_all_daily_limited() {
+        let root = tempfile::tempdir().unwrap();
+        let now = KstTime::from_unix(1_796_000_000);
+        let specs = vec![make_live_lane(root.path(), "lane-1"), make_live_lane(root.path(), "lane-2")];
+        let pool = RestPool::new(specs, Arc::new(DailyLimitTransport), Clock::frozen(now), PoolSettings::default());
+        pool.refresh_tokens();
+
+        let req = server::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("005930").unwrap());
+        let cont = ContKey::new("p2");
+
+        let first = pool.call_on(LaneId(0), &req, &cont, Priority::Background, MergeScope::default()).await.unwrap_err();
+        assert_eq!(first, PoolError::LaneLost);
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        let reserved_again = pool.call_on(LaneId(0), &req, &cont, Priority::Background, MergeScope::default()).await.unwrap_err();
+        assert_eq!(reserved_again, PoolError::LaneLost);
+
+        let second = pool.call_on(LaneId(1), &req, &cont, Priority::Background, MergeScope::default()).await.unwrap_err();
+        assert!(matches!(second, PoolError::Cooling { .. }), "{second:?}");
+        assert!(pool.all_cooling_lanes_daily_limited());
+
+        let after_both = pool.call_on(LaneId(0), &req, &cont, Priority::Background, MergeScope::default()).await.unwrap_err();
+        assert!(matches!(after_both, PoolError::Cooling { .. }), "{after_both:?}");
+    }
+
+    struct ControlledInFlightTransport {
+        hold_entered: Arc<Notify>,
+        hold_release: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+    }
+
+    impl Transport for ControlledInFlightTransport {
+        fn send(&self, req: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+            if req.cont.as_ref().map(|c| c.as_str()) == Some("hold") {
+                let entered = Arc::clone(&self.hold_entered);
+                let release = self.hold_release.lock().unwrap().take().expect("single held request");
+                return Box::pin(async move {
+                    entered.notify_one();
+                    let _ = release.await;
+                    Ok(server::kiwoom::transport::HttpResponse {
+                        status: 200,
+                        next_key: None,
+                        body: serde_json::json!({"return_code": 0, "return_msg": "정상", "stk_frgnr": []}).to_string(),
+                    })
+                });
+            }
+            Box::pin(async {
+                Ok(server::kiwoom::transport::HttpResponse {
+                    status: 429,
+                    next_key: None,
+                    body: serde_json::json!({"return_code": 5, "return_msg": "[1701:일일 조회 한도 초과]"}).to_string(),
+                })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_in_flight_answer_after_daily_limit_keeps_call_on_returning_lane_lost() {
+        let root = tempfile::tempdir().unwrap();
+        let now = KstTime::from_unix(1_796_000_000);
+        let specs = vec![make_live_lane(root.path(), "lane-1"), make_live_lane(root.path(), "lane-2")];
+        let hold_entered = Arc::new(Notify::new());
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let transport = Arc::new(ControlledInFlightTransport {
+            hold_entered: Arc::clone(&hold_entered),
+            hold_release: Mutex::new(Some(release_rx)),
+        });
+        let settings = PoolSettings { total_per_second: None, max_in_flight_per_lane: 8, shared_percent: 100 };
+        let pool = Arc::new(RestPool::new(specs, transport, Clock::frozen(now), settings));
+        pool.refresh_tokens();
+
+        let req_a = server::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("005930").unwrap());
+        let req_b = server::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("000660").unwrap());
+        let entered = hold_entered.notified();
+        tokio::pin!(entered);
+        entered.as_mut().enable();
+
+        let pool_a = Arc::clone(&pool);
+        let task_a = tokio::spawn(async move {
+            pool_a.call_on(LaneId(0), &req_a, &ContKey::new("hold"), Priority::Background, MergeScope::default()).await
+        });
+        entered.await;
+
+        let err_b = pool.call_on(LaneId(0), &req_b, &ContKey::new("limit"), Priority::Background, MergeScope::default()).await.unwrap_err();
+        assert_eq!(err_b, PoolError::LaneLost);
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        release_tx.send(()).unwrap();
+        assert!(task_a.await.unwrap().is_ok());
+
+        let after_answer = pool.call_on(LaneId(0), &req_b, &ContKey::new("after"), Priority::Background, MergeScope::default()).await.unwrap_err();
+        assert_eq!(after_answer, PoolError::LaneLost);
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        let lane2_err = pool.call_on(LaneId(1), &req_b, &ContKey::new("limit2"), Priority::Background, MergeScope::default()).await.unwrap_err();
+        assert!(matches!(lane2_err, PoolError::Cooling { .. }), "{lane2_err:?}");
+        assert!(pool.all_cooling_lanes_daily_limited());
     }
 }

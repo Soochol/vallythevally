@@ -1081,6 +1081,16 @@ class CollectorRestartTest(FakeCollectorHost):
             self.assertEqual(result.returncode, 0, (path, result.stderr))
         self.assertEqual((self.stubs / "collector").read_text(), "#!/bin/sh\n# next\n")
 
+    def test_promote_moves_pending_history_unit_and_reloads_systemd(self):
+        units = self.home_units()
+        (units / "vally-history.service").write_text("[Service]\nExecStart=/old\n")
+        (units / "vally-history.service.next").write_text("[Service]\nExecStart=/new\n")
+        result = self.restart("--promote")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((units / "vally-history.service").read_text(), "[Service]\nExecStart=/new\n")
+        self.assertFalse((units / "vally-history.service.next").exists())
+        self.assertEqual(self.recorded(), ["systemctl --user daemon-reload"])
+
     def home_units(self):
         folder = Path(self.temp.name) / ".config/systemd/user"
         folder.mkdir(parents=True, exist_ok=True)

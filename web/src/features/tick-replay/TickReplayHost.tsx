@@ -20,6 +20,7 @@ import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
 import { useReplayData } from "../replay-core/useReplayData";
 import { getPhoneChart, usePhoneChartSnapshot } from "../surface/surfacePort";
+import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
 import { shouldStopTickReplayOnLayout } from "./scope";
 import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
@@ -244,7 +245,9 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
 
 function ExploreReplayHost() {
   const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
-  const target = useExploreReplayTarget(onWorkspace);
+  const replayCharts = useWorkspaceReplayCharts();
+  const activeOnSurface = onWorkspace && replayCharts.length > 0;
+  const target = useExploreReplayTarget(activeOnSurface);
 
   const startTickRef = useRef(target.startTick);
   startTickRef.current = target.startTick;
@@ -252,7 +255,7 @@ function ExploreReplayHost() {
   canStartRef.current = target.canStartTick;
 
   useEffect(() => {
-    if (!onWorkspace) return;
+    if (!activeOnSurface) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isBlockedReplayKeyEvent(event)) return;
       if (handleSharedReplayPrefKey(event)) return;
@@ -267,7 +270,7 @@ function ExploreReplayHost() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onWorkspace]);
+  }, [activeOnSurface]);
 
   return null;
 }
