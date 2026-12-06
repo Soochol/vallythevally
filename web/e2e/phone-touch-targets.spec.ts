@@ -2,11 +2,14 @@ import type { Page } from "@playwright/test";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
-import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, PHONE } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, openPhoneSearch, PHONE } from "./phone";
 
 const ALL_SCREENS = [
-  "chart",
-  "phone-more",
+  "stock",
+  "home",
+  "explore",
+  "alerts",
+  "me",
   "indicator-add",
   "watchlist",
   "watchlist-edit",
@@ -20,8 +23,9 @@ type ScreenId = (typeof ALL_SCREENS)[number];
 const SLICE_SIZE = 4;
 
 const SLICES: readonly { readonly name: string; readonly screens: readonly ScreenId[] }[] = [
-  { name: "차트·더보기·지표·관심종목", screens: ["chart", "phone-more", "indicator-add", "watchlist"] },
-  { name: "관심종목편집·스크리너·검색·설정", screens: ["watchlist-edit", "screener", "search", "system-settings"] },
+  { name: "종목·홈·탐색·알림", screens: ["stock", "home", "explore", "alerts"] },
+  { name: "내것·지표·관심종목·관심편집", screens: ["me", "indicator-add", "watchlist", "watchlist-edit"] },
+  { name: "스크리너·검색·설정", screens: ["screener", "search", "system-settings"] },
 ];
 
 const SCREEN_ALLOW: Partial<Record<ScreenId, readonly string[]>> = {};
@@ -39,22 +43,34 @@ async function openScreen(page: Page, screen: ScreenId) {
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
   switch (screen) {
-    case "chart":
+    case "stock":
       return;
-    case "phone-more":
-      await tabs.getByRole("button", { name: "더보기", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: "더보기", exact: true })).toBeVisible();
+    case "home":
+      await tabs.locator("[data-phone-tab='home']").click();
+      await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+      return;
+    case "explore":
+      await tabs.locator("[data-phone-tab='explore']").click();
+      await expect(page.locator("[data-phone-pane='explore']")).toBeVisible();
+      return;
+    case "alerts":
+      await tabs.locator("[data-phone-tab='alerts']").click();
+      await expect(page.locator("[data-phone-pane='alerts']")).toBeVisible();
+      return;
+    case "me":
+      await tabs.locator("[data-phone-tab='me']").click();
+      await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
       return;
     case "indicator-add":
       await page.getByRole("button", { name: "지표", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "지표 더하기" })).toBeVisible();
       return;
     case "watchlist":
-      await tabs.getByRole("button", { name: "관심종목" }).click();
+      await tabs.locator("[data-phone-tab='watch']").click();
       await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
       return;
     case "watchlist-edit":
-      await tabs.getByRole("button", { name: "관심종목" }).click();
+      await tabs.locator("[data-phone-tab='watch']").click();
       await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
       await page.locator("section[aria-label='관심종목']").getByRole("button", { name: "편집" }).click();
       await expect(page.getByRole("button", { name: "삼성전자 순서 끌기" })).toBeVisible();
@@ -64,7 +80,7 @@ async function openScreen(page: Page, screen: ScreenId) {
       await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
       return;
     case "search":
-      await tabs.getByRole("button", { name: "검색" }).click();
+      await openPhoneSearch(page);
       await expect(page.getByRole("dialog", { name: "종목 검색" })).toBeVisible();
       return;
     case "system-settings":
@@ -76,7 +92,7 @@ async function openScreen(page: Page, screen: ScreenId) {
 
 test.use(PHONE);
 
-test("터치 대상 그룹 목록이 8개 화면을 빠짐없이 담고 그룹 크기가 4 이하다", () => {
+test("터치 대상 그룹 목록이 11개 화면을 빠짐없이 담고 그룹 크기가 4 이하다", () => {
   for (const slice of SLICES) {
     expect(slice.screens.length).toBeLessThanOrEqual(SLICE_SIZE);
   }
@@ -112,7 +128,7 @@ test("페이지 머리 아래 빈 띠가 사라지고 연동 색 단추가 44px 
 test("검색 대화상자에서 별 단추가 보이고 44px 이상이며 키보드 안내가 숨겨진다", async ({ page, scenario }) => {
   await seedWatchlist(scenario);
   await page.goto("/");
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "검색" }).click();
+  await openPhoneSearch(page);
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText("Tab 전환")).toBeHidden();

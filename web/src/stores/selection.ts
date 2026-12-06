@@ -47,9 +47,9 @@ export type ChartPop =
   | { kind: "indicator"; cellId: WindowId; indicatorId: string; field: string | null; anchor: HTMLElement }
   | { kind: "add"; cellId: WindowId; section: AddSection; anchor: HTMLElement }
   | { kind: "settings"; cellId: WindowId; anchor: HTMLElement };
-export type PhoneTab = "chart" | "watch" | "screener";
+export type PhoneShellTab = "home" | "watch" | "explore" | "alerts" | "me";
+export type PhoneTab = PhoneShellTab | "chart" | "screener";
 
-/** 저장하지 않는 화면 상태(frontend.md §5.3). */
 interface SelectionState {
   activeCell: WindowId;
   hoveredCell: WindowId | null;
