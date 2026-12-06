@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use contract::audit::{OrderAuditOrigin, OrderAuditResult};
-use contract::gateway::{IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderVenue};
+use contract::audit::{OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
+use contract::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderVenue};
 use contract::orders_user::{OrderAuditResultRequest, OrderIntentOpen, OrderIntentOpenList, OrderIntentRequest};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -25,10 +25,20 @@ enum IntentScript {
     Unreachable,
 }
 
+#[derive(Clone, Copy)]
+enum ResultScript {
+    Ok,
+    FailThenOk(usize),
+    ServerError,
+    Hold,
+}
+
 struct FakeApi {
     requests: Mutex<Vec<AuditRequest>>,
     writes_at_intent: Mutex<Vec<usize>>,
     intent: Mutex<IntentScript>,
+    result: Mutex<ResultScript>,
+    result_release: Arc<tokio::sync::Notify>,
     unresolved: Mutex<OrderIntentOpenList>,
     expire_next_session: Mutex<bool>,
     sessions_issued: Mutex<u32>,
@@ -42,6 +52,8 @@ impl FakeApi {
             requests: Mutex::default(),
             writes_at_intent: Mutex::default(),
             intent: Mutex::new(IntentScript::Recorded),
+            result: Mutex::new(ResultScript::Ok),
+            result_release: Arc::new(tokio::sync::Notify::new()),
             unresolved: Mutex::new(OrderIntentOpenList { orders: Vec::new(), claimed: Vec::new() }),
             expire_next_session: Mutex::new(false),
             sessions_issued: Mutex::new(0),
@@ -79,6 +91,15 @@ fn reply(status: u16, body: &str) -> Result<AuditResponse, Unreached> {
 
 impl AuditTransport for FakeApi {
     fn send(&self, request: AuditRequest) -> BoxFuture<Result<AuditResponse, Unreached>> {
+        if request.path == "/v1/orders/result" && matches!(*self.result.lock().unwrap(), ResultScript::Hold) {
+            self.requests.lock().unwrap().push(request);
+            self.arrived.notify_waiters();
+            let release = Arc::clone(&self.result_release);
+            return Box::pin(async move {
+                release.notified().await;
+                reply(204, "")
+            });
+        }
         let answer = match request.path {
             "/v1/session/connector" => {
                 let mut issued = self.sessions_issued.lock().unwrap();
@@ -101,7 +122,19 @@ impl AuditTransport for FakeApi {
                     }
                 }
             }
-            "/v1/orders/result" => reply(204, ""),
+            "/v1/orders/result" => {
+                let mut script = self.result.lock().unwrap();
+                match *script {
+                    ResultScript::Ok => reply(204, ""),
+                    ResultScript::FailThenOk(0) => reply(204, ""),
+                    ResultScript::FailThenOk(remaining) => {
+                        *script = ResultScript::FailThenOk(remaining - 1);
+                        Err(Unreached)
+                    }
+                    ResultScript::ServerError => reply(500, r#"{"code":"internal","message":"x"}"#),
+                    ResultScript::Hold => unreachable!("보류 분기는 위에서 처리했다"),
+                }
+            }
             "/v1/orders/unresolved" => reply(200, &serde_json::to_string(&*self.unresolved.lock().unwrap()).unwrap()),
             other => panic!("모르는 경로 {other}"),
         };
@@ -159,8 +192,20 @@ async fn post_order(app: &Router, uri: &str, body: Value) -> (StatusCode, Value)
     (status, serde_json::from_slice(&bytes).unwrap())
 }
 
+async fn get_json(app: &Router, uri: &str) -> (StatusCode, Value) {
+    let req = Request::builder().method("GET").uri(uri).header("host", HOST).body(Body::empty()).unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&bytes).unwrap())
+}
+
 fn kiwoom_writes(f: &Fixture) -> usize {
     f.fake.sent().iter().filter(|sent| matches!(sent.api_id, Endpoint::Trading(TradingApiId::Kt10000 | TradingApiId::Kt10001 | TradingApiId::Kt10002 | TradingApiId::Kt10003))).count()
+}
+
+fn kiwoom_open_order_reads(f: &Fixture) -> usize {
+    f.fake.sent().iter().filter(|sent| sent.api_id == Endpoint::Trading(TradingApiId::Ka10075)).count()
 }
 
 #[tokio::test]
@@ -212,11 +257,22 @@ async fn an_intent_the_server_cannot_record_stops_the_order_with_a_neutral_reaso
 }
 
 #[tokio::test]
-async fn a_duplicate_intent_does_not_stop_the_order() {
-    let rig = rig().await;
-    *rig.api.intent.lock().unwrap() = IntentScript::Duplicate;
-    let (_, command) = place(&rig.f.app, "cmd-dup-0000000001").await;
-    assert_eq!(command["state"], "accepted");
+async fn a_duplicate_intent_never_sends_and_returns_existing_or_unknown() {
+    let first_rig = rig().await;
+    *first_rig.api.intent.lock().unwrap() = IntentScript::Duplicate;
+    let (code, command) = place(&first_rig.f.app, "cmd-dup-0000000001").await;
+    assert_eq!((code, command["state"].clone()), (StatusCode::OK, json!("unknown")));
+    assert_eq!(kiwoom_writes(&first_rig.f), 0, "이미 기록된 의도는 증권사로 보내지 않는다");
+    assert!(!first_rig.api.paths().contains(&"/v1/orders/result"), "보내지 않은 중복 의도는 결과를 쓰지 않는다");
+
+    let second_rig = rig().await;
+    let (_, first) = place(&second_rig.f.app, "cmd-0009").await;
+    assert_eq!(first["state"], "accepted");
+    second_rig.api.wait_for("/v1/orders/result", 1).await;
+    *second_rig.api.intent.lock().unwrap() = IntentScript::Duplicate;
+    let (_, second) = place(&second_rig.f.app, "app-order-cmd-0009").await;
+    assert_eq!((second["state"].clone(), second["orderNo"].clone()), (json!("accepted"), json!("0099001")));
+    assert_eq!(kiwoom_writes(&second_rig.f), 1, "저널에 이미 결과가 있으면 다시 보내지 않고 그 결과를 돌려준다");
 }
 
 #[tokio::test]
@@ -242,6 +298,177 @@ async fn an_expired_api_session_is_exchanged_again_once_and_a_new_token_makes_a_
     rig.tokens.set(Some("connector-token-2"));
     place(&rig.f.app, "cmd-third-00000001").await;
     assert_eq!(*rig.api.sessions_issued.lock().unwrap(), 3, "계정 토큰이 바뀌면 새로 교환한다");
+}
+
+#[tokio::test]
+async fn a_failed_result_report_retries_with_backoff_on_fake_clock_and_persists_across_restart() {
+    let rig = rig().await;
+    *rig.api.result.lock().unwrap() = ResultScript::FailThenOk(2);
+    let (_, command) = place(&rig.f.app, "cmd-retry-00000001").await;
+    assert_eq!(command["state"], "accepted");
+    rig.api.wait_for("/v1/orders/result", 1).await;
+    rig.f.state.clock.jump(1);
+    rig.api.wait_for("/v1/orders/result", 2).await;
+    rig.f.state.clock.jump(2);
+    rig.api.wait_for("/v1/orders/result", 3).await;
+    let results = rig.api.bodies_of("/v1/orders/result");
+    assert_eq!(results.len(), 3);
+    assert_eq!(results[2]["idempotencyKey"], "cmd-retry-00000001");
+
+    *rig.api.result.lock().unwrap() = ResultScript::ServerError;
+    let (_, second) = place(&rig.f.app, "cmd-restart-000001").await;
+    assert_eq!(second["state"], "accepted");
+    rig.api.wait_for("/v1/orders/result", 4).await;
+
+    let restarted_api = FakeApi::new();
+    let (key, _) = DeviceKey::generate();
+    let restarted_client = Arc::new(OrderAuditClient::new(restarted_api.clone(), key, rig.tokens.clone(), rig.f.state.clock.clone()));
+    let restarted_journal = super::journal::Journal::new(rig.f.state.db.clone());
+    let restarted_outbox = Arc::new(super::order_audit::AuditOutbox::default());
+    super::order_audit::revive_and_flush(restarted_client, &restarted_journal, &restarted_outbox, &rig.f.state.clock).await;
+    let sent = restarted_api.bodies_of("/v1/orders/result");
+    assert_eq!(sent.len(), 1, "재시작 뒤에도 저널 outbox가 밀린 결과를 보고한다");
+    assert_eq!(sent[0]["idempotencyKey"], "cmd-restart-000001");
+    assert_eq!(sent[0]["result"], json!({"result": "accepted", "orderNo": "0099001"}));
+    assert!(!restarted_journal.has_pending_audit_reports().await.unwrap());
+}
+
+#[tokio::test]
+async fn a_new_order_flushes_pending_reports_before_intent_and_rejects_when_flush_times_out() {
+    let rig = rig().await;
+    *rig.api.result.lock().unwrap() = ResultScript::ServerError;
+    let (_, first) = place(&rig.f.app, "cmd-flush-00000001").await;
+    assert_eq!(first["state"], "accepted");
+    rig.api.wait_for("/v1/orders/result", 1).await;
+
+    *rig.api.result.lock().unwrap() = ResultScript::Ok;
+    let (_, second) = place(&rig.f.app, "cmd-flush-00000002").await;
+    assert_eq!(second["state"], "accepted");
+    rig.api.wait_for("/v1/orders/result", 3).await;
+    let paths = rig.api.paths();
+    let second_intent_pos = paths.iter().enumerate().filter(|(_, p)| **p == "/v1/orders/intent").nth(1).unwrap().0;
+    let flush_result_pos = paths.iter().enumerate().filter(|(_, p)| **p == "/v1/orders/result").nth(1).unwrap().0;
+    assert!(flush_result_pos < second_intent_pos, "밀린 결과 보고가 다음 주문 의도보다 먼저 나간다: {paths:?}");
+
+    *rig.api.result.lock().unwrap() = ResultScript::ServerError;
+    let (_, third) = place(&rig.f.app, "cmd-flush-00000003").await;
+    assert_eq!(third["state"], "accepted");
+    rig.api.wait_for("/v1/orders/result", 4).await;
+
+    *rig.api.result.lock().unwrap() = ResultScript::Hold;
+    let writes_before = kiwoom_writes(&rig.f);
+    let app = rig.f.app.clone();
+    let fourth = tokio::spawn(async move { place(&app, "cmd-flush-00000004").await });
+    rig.api.wait_for("/v1/orders/result", 5).await;
+    rig.f.state.clock.jump(2);
+    let (code, body) = fourth.await.unwrap();
+    rig.api.result_release.notify_waiters();
+    assert_eq!((code, body["state"].clone(), body["reason"].clone()), (StatusCode::OK, json!("rejected"), json!("not_sent")));
+    assert_eq!(kiwoom_writes(&rig.f), writes_before, "밀린 보고 시간 초과 시 새 주문은 키움으로 나가지 않는다");
+}
+
+#[tokio::test]
+async fn reviving_waits_for_journal_recovery_before_reading_or_calling_api() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = crate::clock::Clock::frozen(crate::clock::kst(domain::KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
+    let db = crate::db::AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+    let seed_journal = super::journal::Journal::new(db.clone());
+    seed_journal.recover(clock.now().unix()).await.unwrap();
+    seed_journal
+        .begin(
+            &super::journal::Prepared {
+                command_id: "cmd-unrecovered-01".to_owned(),
+                account_ref: "acc-ref-1".to_owned(),
+                kind: crate::api::OrderCommandKind::Buy,
+                order_type: Some(crate::api::OrderType::Limit),
+                code: Some("005930".to_owned()),
+                venue: Some(domain::Venue::Krx),
+                quantity: Some(1),
+                price: Some(71_000),
+                target_order_no: None,
+            },
+            clock.now().unix(),
+        )
+        .await
+        .unwrap();
+    seed_journal.mark_audit_pending("cmd-unrecovered-01", clock.now().unix()).await.unwrap();
+
+    let fake = Arc::new(crate::kiwoom::rest::testing::FakeTransport::new(std::time::Duration::ZERO, |_| crate::kiwoom::rest::testing::ok(json!({"return_code": 0}), None)));
+    let rest = crate::kiwoom::rest::KiwoomRest::with_send_spacing(Arc::new(fake), crate::kiwoom::auth::KiwoomAuth::new(Secret::new("k".into()), Secret::new("s".into()), None), clock.clone(), std::time::Duration::ZERO);
+    let symbols = Arc::new(crate::symbols::SymbolDirectory::default());
+    let (stream, _desired) = crate::kiwoom::stream::KiwoomStream::detached();
+    let feed = stream.account_feed();
+    let screener_store = crate::screener::store::Store::open(&dir.path().join("screener.duckdb")).unwrap();
+    let source: Arc<dyn crate::market_source::MarketSource> = rest.clone().into();
+    let bars = Arc::new(crate::bars::BarService::new(source, symbols.clone(), clock.clone()));
+    let route = Arc::new(crate::market_source::route::FeatureRoute::new(rest.clone(), clock.clone()));
+    let screener = Arc::new(crate::screener::Screener::new(screener_store, crate::market_source::KiwoomHandle::routed(route), bars, symbols.clone(), clock.clone()));
+    let link = crate::kiwoom::link::Link::new(rest.clone(), symbols.clone(), screener, clock.clone(), false);
+    let ring = Arc::new(crate::kiwoom::keys::KeyRing::unconfigured(crate::kiwoom::keys::Lane::market(rest.clone(), link, feed.clone())));
+    let switch_store = super::switch::SwitchStore::file(crate::kiwoom::private_file::PrivateFile::new(dir.path().join("state").join(super::switch::ORDER_SWITCH_FILE_NAME)), crate::api::KiwoomEnvironment::Real);
+
+    let hold_tx = db.begin_write().await.unwrap();
+    let accounts = super::Accounts::new(ring, rest, feed, clock.clone(), switch_store, db.clone(), symbols);
+    let api = FakeApi::new();
+    let tokens = Tokens::signed_in("connector-token-1");
+    let (key, _) = DeviceKey::generate();
+    let client = Arc::new(OrderAuditClient::new(api.clone(), key, tokens, clock.clone()));
+    assert!(accounts.order_audit_slot().set(client).is_ok());
+
+    let reviving = tokio::spawn({
+        let accounts = accounts.clone();
+        async move { accounts.revive_order_audit().await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(api.paths().is_empty(), "저널 복구가 끝나기 전에는 되살리기가 서버나 저널을 진행하지 않는다");
+
+    drop(hold_tx);
+    reviving.await.unwrap();
+    let results = api.bodies_of("/v1/orders/result");
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0]["idempotencyKey"], "cmd-unrecovered-01");
+    assert_eq!(results[0]["result"], json!({"result": "refused", "code": "broker_unavailable"}));
+}
+
+#[tokio::test]
+async fn unknown_modify_and_cancel_report_unknown_reread_account_and_allow_next_place() {
+    let rig = rig().await;
+    let reads_before = kiwoom_open_order_reads(&rig.f);
+    *rig.f.mode.lock().unwrap() = super::tests::WriteMode::Timeout;
+    let (_, modified) = post_order(&rig.f.app, "/api/trading/commands/modify", json!({"commandId": "cmd-mod-unk-00001", "orderNo": "0012345", "price": 71_100})).await;
+    assert_eq!(modified["state"], "unknown");
+    rig.api.wait_for("/v1/orders/result", 1).await;
+    assert_eq!(rig.api.bodies_of("/v1/orders/result")[0]["result"], json!({"result": "unknown"}));
+    assert!(kiwoom_open_order_reads(&rig.f) >= reads_before + 2, "정정 결과 불명 뒤 미체결을 다시 읽는다");
+    let (_, list) = get_json(&rig.f.app, "/api/trading/commands").await;
+    assert_eq!(list["blocked"], false);
+
+    let reads_before_cancel = kiwoom_open_order_reads(&rig.f);
+    let (_, cancelled) = post_order(&rig.f.app, "/api/trading/commands/cancel", json!({"commandId": "cmd-can-unk-00001", "orderNo": "0012346"})).await;
+    assert_eq!(cancelled["state"], "unknown");
+    rig.api.wait_for("/v1/orders/result", 2).await;
+    assert_eq!(rig.api.bodies_of("/v1/orders/result")[1]["result"], json!({"result": "unknown"}));
+    assert!(kiwoom_open_order_reads(&rig.f) > reads_before_cancel, "취소 결과 불명 뒤 미체결을 다시 읽는다");
+
+    *rig.f.mode.lock().unwrap() = super::tests::WriteMode::Accept;
+    let (_, placed) = place(&rig.f.app, "cmd-after-modcan01").await;
+    assert_eq!(placed["state"], "accepted", "정정·취소 결과 불명 뒤에도 새 주문을 보낸다");
+}
+
+#[tokio::test]
+async fn outside_engine_resolution_sends_a_signed_user_resolution_to_api() {
+    let rig = rig().await;
+    let trading = rig.f.state.accounts.market().await;
+    let key = IdempotencyKey::parse("cmd-other-device01").unwrap();
+    let order_no = OrderNo::parse("0077777").unwrap();
+    trading.resolve_outside_engine(GatewayErrorCode::BusinessRejected, key.clone(), Some(order_no.clone())).await.unwrap();
+    let reqs = rig.api.requests.lock().unwrap().clone();
+    let sent = reqs.iter().find(|r| r.path == "/v1/orders/result").unwrap();
+    let body: OrderAuditResultRequest = serde_json::from_str(sent.body.as_deref().unwrap()).unwrap();
+    assert_eq!(body.idempotency_key, key);
+    assert_eq!(body.result, OrderAuditResult::Resolved { order_no: Some(order_no), by: OrderResolvedBy::User });
+    let resolution = body.resolution.expect("직접 확정은 기기 서명을 싣는다");
+    assert!(resolution.device_key.verify(resolution.signing_input().as_bytes(), &resolution.signature));
 }
 
 fn open_intent(key: &str, origin: OrderAuditOrigin) -> OrderIntentOpen {

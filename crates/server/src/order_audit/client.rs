@@ -1,7 +1,7 @@
 use std::sync::{Arc, OnceLock};
 
-use contract::audit::{OrderAuditOrigin, OrderAuditResult};
-use contract::gateway::{IdempotencyKey, OrderCommand, SignedOrder};
+use contract::audit::{OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
+use contract::gateway::{IdempotencyKey, OrderCommand, OrderNo, SignedOrder, SignedOrderResolution};
 use contract::orders_user::{OrderAuditResultRequest, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState};
 use serde::Deserialize;
 
@@ -16,9 +16,41 @@ pub trait ConnectorTokens: Send + Sync {
     fn current(&self) -> Option<Secret<String>>;
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AuditedIntent {
+    client: Arc<OrderAuditClient>,
+    key: IdempotencyKey,
+}
+
+impl AuditedIntent {
+    pub fn client(&self) -> &Arc<OrderAuditClient> {
+        &self.client
+    }
+
+    pub fn key(&self) -> &IdempotencyKey {
+        &self.key
+    }
+}
+
+pub struct SendPermit {
+    audited: Option<AuditedIntent>,
+}
+
+impl SendPermit {
+    pub(crate) fn local_only() -> SendPermit {
+        SendPermit { audited: None }
+    }
+
+    fn audited(client: Arc<OrderAuditClient>, key: IdempotencyKey) -> SendPermit {
+        SendPermit { audited: Some(AuditedIntent { client, key }) }
+    }
+
+    pub(crate) fn into_audited(self) -> Option<AuditedIntent> {
+        self.audited
+    }
+}
+
 pub enum IntentFence {
-    Recorded,
+    Recorded(SendPermit),
     AlreadyRecorded,
 }
 
@@ -28,6 +60,12 @@ pub enum AuditFailure {
     Unreachable,
     UnknownPending,
     Refused(u16),
+}
+
+impl AuditFailure {
+    pub fn is_retryable(self) -> bool {
+        matches!(self, AuditFailure::Unreachable) || matches!(self, AuditFailure::Refused(status) if status >= 500 || status == 408 || status == 429)
+    }
 }
 
 #[derive(Deserialize)]
@@ -113,8 +151,14 @@ impl OrderAuditClient {
         SignedOrder { device_key: self.key.public_key(), signature, command, idempotency_key: key, signed_at_ms }
     }
 
-    pub async fn record_intent(&self, command: OrderCommand, key: IdempotencyKey) -> Result<IntentFence, AuditFailure> {
-        let order = self.sign_order(command, key);
+    pub fn sign_resolution(&self, key: IdempotencyKey, order_no: Option<OrderNo>) -> SignedOrderResolution {
+        let signed_at_ms = self.clock.now_ms();
+        let signature = self.key.sign(&SignedOrderResolution::signing_input_of(&key, order_no.as_ref(), signed_at_ms));
+        SignedOrderResolution { device_key: self.key.public_key(), idempotency_key: key, order_no, signed_at_ms, signature }
+    }
+
+    pub async fn record_intent(self: &Arc<Self>, command: OrderCommand, key: IdempotencyKey) -> Result<IntentFence, AuditFailure> {
+        let order = self.sign_order(command, key.clone());
         let body = serde_json::to_string(&OrderIntentRequest { order, origin: OrderAuditOrigin::App }).expect("의도 요청은 직렬화된다");
         let response = self.call(Method::Post, "/v1/orders/intent", Some(body)).await?;
         if response.status != 200 {
@@ -122,13 +166,19 @@ impl OrderAuditClient {
         }
         let reply: OrderIntentReply = serde_json::from_str(&response.body).map_err(|_| AuditFailure::Refused(response.status))?;
         Ok(match reply.state {
-            OrderIntentState::Recorded => IntentFence::Recorded,
+            OrderIntentState::Recorded => IntentFence::Recorded(SendPermit::audited(Arc::clone(self), key)),
             OrderIntentState::Duplicate => IntentFence::AlreadyRecorded,
         })
     }
 
     pub async fn record_result(&self, key: IdempotencyKey, result: OrderAuditResult) -> Result<(), AuditFailure> {
         self.post_result(OrderAuditResultRequest { idempotency_key: key, result, resolution: None }).await
+    }
+
+    pub async fn resolve_by_user(&self, key: IdempotencyKey, order_no: Option<OrderNo>) -> Result<(), AuditFailure> {
+        let resolution = self.sign_resolution(key.clone(), order_no.clone());
+        let result = OrderAuditResult::Resolved { order_no, by: OrderResolvedBy::User };
+        self.post_result(OrderAuditResultRequest { idempotency_key: key, result, resolution: Some(resolution) }).await
     }
 
     async fn post_result(&self, request: OrderAuditResultRequest) -> Result<(), AuditFailure> {

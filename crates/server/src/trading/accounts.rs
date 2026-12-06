@@ -288,8 +288,12 @@ impl Accounts {
     }
 
     pub async fn revive_order_audit(&self) {
-        if let Some(client) = self.shared.order_audit.get().filter(|client| client.signed_in()) {
-            super::order_audit::revive(client, &self.shared.journal).await;
+        if let Err(error) = self.shared.ready().await {
+            tracing::error!(%error, "명령 저널 복구에 실패해 주문 감사 되살리기를 건너뜁니다");
+            return;
+        }
+        if let Some(client) = self.shared.order_audit.get().filter(|client| client.signed_in()).cloned() {
+            super::order_audit::revive_and_flush(client, &self.shared.journal, &self.shared.audit_outbox, &self.shared.clock).await;
         }
     }
 
