@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,13 +16,19 @@ use crate::args::Arguments;
 use crate::calendar::{CachedHolidaysOnly, Calendar};
 use crate::collect::config::process_variables;
 use crate::collect::start::{forward_termination_signals, init_logging};
-use crate::history::adjust::{MorningCheckOutcome, RebuildFailure, process_pending_adjustments, run_morning_check};
-use crate::history::backfill::{BackfillOutcome, BackfillScope, import_screener_copy, run_backfill_pass};
+use crate::history::adjust::{
+    MorningCheckOutcome, RebuildFailure, has_morning_snapshot, process_pending_adjustments, run_morning_check,
+};
+use crate::history::backfill::{
+    BackfillOutcome, BackfillScope, ScreenerImportOutcome, import_screener_copy, run_backfill_pass,
+};
 use crate::history::client::{FetchError, HistoryClient};
 use crate::history::config::{RUN_SPEC, RunConfig};
-use crate::history::nightly::{NightlyOutcome, NightlyRetryState, run_nightly_pass, unsealed_days};
+use crate::history::fetch::STATUS_HEARTBEAT_SECS;
+use crate::history::nightly::{NightlyOutcome, NightlyRetryState, NightlyScope, run_nightly_pass, unsealed_days};
 use crate::history::schedule::{
     in_maintenance_window, in_working_window, is_morning_check_window, latest_closed_observation_day, maintenance_ends_at, next_wake_time,
+    retry_delay_for_attempt,
 };
 use crate::history::status::{BackfillStatus, HistoryPhase, HistoryStatus, NightlyStatus, STATUS_FORMAT_VERSION, write_status};
 use crate::history::wire::{HistoryFetchRequest, HistoryFetchResponse};
@@ -182,6 +188,15 @@ async fn load_calendar(data_dir: &Path, now: KstTime) -> Calendar {
     Calendar::load(data_dir, &CachedHolidaysOnly, &Secret::new(String::new()), now.unix().saturating_mul(1_000)).await
 }
 
+fn min_time(a: Option<KstTime>, b: Option<KstTime>) -> Option<KstTime> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (Some(x), None) => Some(x),
+        (None, Some(y)) => Some(y),
+        (None, None) => None,
+    }
+}
+
 async fn wait_for_next_tick(
     clock: &Clock,
     wake_at: Option<KstTime>,
@@ -190,26 +205,52 @@ async fn wait_for_next_tick(
 ) {
     let now = clock.now();
     let target = wake_at.filter(|&at| at > now);
-    match target {
-        Some(at) => {
-            tokio::select! {
-                _ = shutdown.wait_for(|stop| *stop) => {}
-                _ = clock.sleep_until(at) => {}
-                _ = tokio::time::sleep(poll_interval) => {}
+    if poll_interval < Duration::from_secs(1) {
+        match target {
+            Some(at) => {
+                tokio::select! {
+                    _ = shutdown.wait_for(|stop| *stop) => {}
+                    _ = clock.sleep_until(at) => {}
+                    _ = tokio::time::sleep(poll_interval) => {}
+                }
+            }
+            None => {
+                tokio::select! {
+                    _ = shutdown.wait_for(|stop| *stop) => {}
+                    _ = tokio::time::sleep(poll_interval) => {}
+                }
             }
         }
-        None => {
-            tokio::select! {
-                _ = shutdown.wait_for(|stop| *stop) => {}
-                _ = clock.sleep_until(now.plus_secs(1)) => {}
-                _ = tokio::time::sleep(poll_interval) => {}
-            }
-        }
+        return;
+    }
+
+    let poll_secs = i64::try_from(poll_interval.as_secs()).unwrap_or(STATUS_HEARTBEAT_SECS).max(1);
+    let sleep_target = match target {
+        Some(at) => at.min(now.plus_secs(STATUS_HEARTBEAT_SECS.max(poll_secs))),
+        None => now.plus_secs(poll_secs),
+    };
+    tokio::select! {
+        _ = shutdown.wait_for(|stop| *stop) => {}
+        _ = clock.sleep_until(sleep_target) => {}
     }
 }
 
+fn same_status_body(left: &HistoryStatus, right: &HistoryStatus) -> bool {
+    left.version == right.version
+        && left.phase == right.phase
+        && left.seals == right.seals
+        && left.nightly == right.nightly
+        && left.backfill == right.backfill
+        && left.pending_adjustments == right.pending_adjustments
+        && left.dropped_rows == right.dropped_rows
+        && left.requests_day == right.requests_day
+        && left.requests_today == right.requests_today
+        && left.last_error == right.last_error
+        && left.universe_reason == right.universe_reason
+}
+
 struct StatusTracker {
-    state_dir: std::path::PathBuf,
+    state_dir: PathBuf,
     phase: HistoryPhase,
     seals: BTreeMap<String, String>,
     nightly: NightlyStatus,
@@ -218,9 +259,25 @@ struct StatusTracker {
     requests_day: KstDate,
     last_error: Option<String>,
     universe_reason: Option<String>,
+    last_written: Option<HistoryStatus>,
 }
 
 impl StatusTracker {
+    fn new(state_dir: PathBuf, today: KstDate) -> Self {
+        Self {
+            state_dir,
+            phase: HistoryPhase::Starting,
+            seals: BTreeMap::new(),
+            nightly: NightlyStatus::default(),
+            backfill: BackfillStatus::default(),
+            pending_adjustments: 0,
+            requests_day: today,
+            last_error: None,
+            universe_reason: None,
+            last_written: None,
+        }
+    }
+
     fn snapshot(&self, ctx: &FetchContext<'_>, now: KstTime) -> HistoryStatus {
         let mut backfill = self.backfill.clone();
         backfill.ka10008_rows_per_page = ctx.ka10008_rows_per_page();
@@ -240,10 +297,30 @@ impl StatusTracker {
         }
     }
 
-    fn flush(&self, ctx: &FetchContext<'_>, now: KstTime) {
-        let status = self.snapshot(ctx, now);
+    fn write_now(&mut self, status: HistoryStatus) {
         if let Err(err) = write_status(&self.state_dir, &status) {
             tracing::warn!(%err, "히스토리 상태 파일을 쓰지 못했습니다");
+        } else {
+            self.last_written = Some(status);
+        }
+    }
+
+    fn force_flush(&mut self, ctx: &FetchContext<'_>, now: KstTime) {
+        let status = self.snapshot(ctx, now);
+        self.write_now(status);
+    }
+
+    fn flush_if_needed(&mut self, ctx: &FetchContext<'_>, now: KstTime) {
+        let status = self.snapshot(ctx, now);
+        let needs_write = match &self.last_written {
+            None => true,
+            Some(prev) => {
+                now.unix().saturating_sub(prev.updated_at_unix) >= STATUS_HEARTBEAT_SECS
+                    || !same_status_body(prev, &status)
+            }
+        };
+        if needs_write {
+            self.write_now(status);
         }
     }
 
@@ -253,6 +330,94 @@ impl StatusTracker {
         }
         if let Ok(pending) = writer.reader().pending_adjustments().await {
             self.pending_adjustments = pending.len();
+        }
+    }
+}
+
+struct DaemonState {
+    calendar: Calendar,
+    calendar_loaded_day: KstDate,
+    morning_checked_day: Option<KstDate>,
+    backfill_daily_limit_day: Option<KstDate>,
+    nightly_daily_limit_day: Option<KstDate>,
+    screener_imported: bool,
+    backfill_complete_for_day: Option<KstDate>,
+    backfill_retry_attempt: u32,
+    next_backfill_retry_at: Option<KstTime>,
+    retry_state: NightlyRetryState,
+}
+
+enum DaemonAction {
+    Maintenance { ends_at: Option<KstTime> },
+    MorningCheck { today: KstDate },
+    WaitingWindow { wake_at: Option<KstTime>, daily_limited: bool },
+    WorkWindow { today: KstDate, latest_closed: KstDate },
+}
+
+impl DaemonState {
+    async fn init(data_dir: &Path, now: KstTime) -> Self {
+        let today = now.kst_date();
+        let calendar = load_calendar(data_dir, now).await;
+        Self {
+            calendar,
+            calendar_loaded_day: today,
+            morning_checked_day: None,
+            backfill_daily_limit_day: None,
+            nightly_daily_limit_day: None,
+            screener_imported: false,
+            backfill_complete_for_day: None,
+            backfill_retry_attempt: 0,
+            next_backfill_retry_at: None,
+            retry_state: NightlyRetryState::default(),
+        }
+    }
+
+    async fn rollover_day(&mut self, data_dir: &Path, ctx: &FetchContext<'_>, tracker: &mut StatusTracker, now: KstTime) {
+        let today = now.kst_date();
+        if today != tracker.requests_day {
+            ctx.reset_daily_requests();
+            tracker.requests_day = today;
+            if self.backfill_daily_limit_day.is_some_and(|day| day < today) {
+                self.backfill_daily_limit_day = None;
+                tracker.backfill.daily_limit_reached = false;
+            }
+            if self.nightly_daily_limit_day.is_some_and(|day| day < today) {
+                self.nightly_daily_limit_day = None;
+            }
+            self.backfill_retry_attempt = 0;
+            self.next_backfill_retry_at = None;
+        }
+        if today != self.calendar_loaded_day {
+            self.calendar = load_calendar(data_dir, now).await;
+            self.calendar_loaded_day = today;
+        }
+    }
+
+    fn decide_action(&self, now: KstTime) -> DaemonAction {
+        let today = now.kst_date();
+        if in_maintenance_window(now) {
+            return DaemonAction::Maintenance { ends_at: maintenance_ends_at(now) };
+        }
+        if is_morning_check_window(&self.calendar, now) {
+            if self.morning_checked_day != Some(today) && self.backfill_daily_limit_day != Some(today) {
+                return DaemonAction::MorningCheck { today };
+            }
+            let wake = next_wake_time(&self.calendar, now, self.morning_checked_day == Some(today));
+            return DaemonAction::WaitingWindow {
+                wake_at: Some(wake),
+                daily_limited: self.backfill_daily_limit_day == Some(today),
+            };
+        }
+        if !in_working_window(&self.calendar, now) {
+            let wake = next_wake_time(&self.calendar, now, self.morning_checked_day == Some(today));
+            return DaemonAction::WaitingWindow {
+                wake_at: Some(wake),
+                daily_limited: self.backfill_daily_limit_day == Some(today),
+            };
+        }
+        DaemonAction::WorkWindow {
+            today,
+            latest_closed: latest_closed_observation_day(&self.calendar, now),
         }
     }
 }
@@ -273,28 +438,10 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
 
     let client = HistoryClient::new(config.query_socket.clone());
     let ctx = FetchContext::new(&client, &clock, config.max_in_flight);
-    let mut calendar = load_calendar(&config.data_dir, clock.now()).await;
-    let mut calendar_loaded_day = clock.now().kst_date();
-    let mut morning_checked_day: Option<KstDate> = None;
-    let mut daily_limit_day: Option<KstDate> = None;
-    let mut nightly_daily_limit_day: Option<KstDate> = None;
-    let mut screener_imported = false;
-    let mut backfill_complete_for_day: Option<KstDate> = None;
-    let mut retry_state = NightlyRetryState::default();
-
-    let mut tracker = StatusTracker {
-        state_dir: config.state_dir.clone(),
-        phase: HistoryPhase::Starting,
-        seals: BTreeMap::new(),
-        nightly: NightlyStatus::default(),
-        backfill: BackfillStatus::default(),
-        pending_adjustments: 0,
-        requests_day: clock.now().kst_date(),
-        last_error: None,
-        universe_reason: None,
-    };
+    let mut state = DaemonState::init(&config.data_dir, clock.now()).await;
+    let mut tracker = StatusTracker::new(config.state_dir.clone(), clock.now().kst_date());
     tracker.refresh_from_store(&writer).await;
-    tracker.flush(&ctx, clock.now());
+    tracker.force_flush(&ctx, clock.now());
 
     tracing::info!(
         db = %config.db_path.display(),
@@ -309,236 +456,134 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
             break;
         }
         let now = clock.now();
-        let today = now.kst_date();
+        state.rollover_day(&config.data_dir, &ctx, &mut tracker, now).await;
 
-        if today != tracker.requests_day {
-            ctx.reset_daily_requests();
-            tracker.requests_day = today;
-            if daily_limit_day.is_some_and(|day| day < today) {
-                daily_limit_day = None;
-                tracker.backfill.daily_limit_reached = false;
+        match state.decide_action(now) {
+            DaemonAction::Maintenance { ends_at } => {
+                tracker.phase = HistoryPhase::MaintenancePause;
+                tracker.flush_if_needed(&ctx, now);
+                wait_for_next_tick(&clock, ends_at, poll_interval, &mut shutdown).await;
             }
-            if nightly_daily_limit_day.is_some_and(|day| day < today) {
-                nightly_daily_limit_day = None;
+            DaemonAction::WaitingWindow { wake_at, daily_limited } => {
+                tracker.phase = if daily_limited { HistoryPhase::DailyLimitStopped } else { HistoryPhase::WaitingWindow };
+                tracker.flush_if_needed(&ctx, now);
+                wait_for_next_tick(&clock, wake_at, poll_interval, &mut shutdown).await;
             }
-        }
-        if today != calendar_loaded_day {
-            calendar = load_calendar(&config.data_dir, now).await;
-            calendar_loaded_day = today;
-        }
-
-        if in_maintenance_window(now) {
-            tracker.phase = HistoryPhase::MaintenancePause;
-            tracker.flush(&ctx, now);
-            wait_for_next_tick(&clock, maintenance_ends_at(now), poll_interval, &mut shutdown).await;
-            continue;
-        }
-
-        if is_morning_check_window(&calendar, now) {
-            if morning_checked_day != Some(today) && daily_limit_day != Some(today) {
-                match load_universe(&config.data_dir, &config.shared_dir, today) {
+            DaemonAction::MorningCheck { today } => {
+                if !has_morning_snapshot(&config.shared_dir, today) {
+                    tracker.phase = HistoryPhase::WaitingWindow;
+                    tracker.flush_if_needed(&ctx, now);
+                    wait_for_next_tick(&clock, None, poll_interval, &mut shutdown).await;
+                    continue;
+                }
+                let universe = match load_universe(&config.data_dir, &config.shared_dir, today) {
                     Ok(universe) => {
                         tracker.universe_reason = None;
-                        tracker.phase = HistoryPhase::MorningCheck;
-                        tracker.flush(&ctx, now);
-                        let nxt_map: HashMap<StockCode, bool> = universe.iter().map(|s| (s.code, s.nxt_enabled)).collect();
-                        match run_morning_check(&writer, &ctx, &calendar, &config.shared_dir, &nxt_map, today, &mut shutdown).await {
-                            Ok(MorningCheckOutcome::NoSnapshot) => {}
-                            Ok(MorningCheckOutcome::Checked { daily_limit_reached, .. }) => {
-                                if daily_limit_reached {
-                                    daily_limit_day = Some(today);
-                                    tracker.backfill.daily_limit_reached = true;
-                                    tracker.phase = HistoryPhase::DailyLimitStopped;
-                                } else {
-                                    morning_checked_day = Some(today);
-                                }
-                            }
-                            Err(err) => {
-                                tracker.last_error = Some(err);
-                            }
-                        }
-                        tracker.refresh_from_store(&writer).await;
+                        universe
                     }
                     Err(reason) => {
                         tracker.universe_reason = Some(reason);
                         tracker.phase = HistoryPhase::MissingUniverse;
-                        tracker.flush(&ctx, clock.now());
+                        tracker.flush_if_needed(&ctx, clock.now());
                         wait_for_next_tick(&clock, None, poll_interval, &mut shutdown).await;
                         continue;
                     }
-                }
-            }
-            tracker.phase = if daily_limit_day == Some(today) {
-                HistoryPhase::DailyLimitStopped
-            } else {
-                HistoryPhase::WaitingWindow
-            };
-            tracker.flush(&ctx, clock.now());
-            let wake = next_wake_time(&calendar, clock.now(), morning_checked_day == Some(today));
-            wait_for_next_tick(&clock, Some(wake), poll_interval, &mut shutdown).await;
-            continue;
-        }
-
-        if !in_working_window(&calendar, now) {
-            tracker.phase = if daily_limit_day == Some(today) {
-                HistoryPhase::DailyLimitStopped
-            } else {
-                HistoryPhase::WaitingWindow
-            };
-            tracker.flush(&ctx, now);
-            let wake = next_wake_time(&calendar, now, morning_checked_day == Some(today));
-            wait_for_next_tick(&clock, Some(wake), poll_interval, &mut shutdown).await;
-            continue;
-        }
-
-        let latest_closed = latest_closed_observation_day(&calendar, now);
-        let universe = match load_universe(&config.data_dir, &config.shared_dir, latest_closed) {
-            Ok(universe) => {
-                tracker.universe_reason = None;
-                universe
-            }
-            Err(reason) => {
-                tracker.universe_reason = Some(reason);
-                tracker.phase = HistoryPhase::MissingUniverse;
-                tracker.flush(&ctx, now);
-                wait_for_next_tick(&clock, None, poll_interval, &mut shutdown).await;
-                continue;
-            }
-        };
-
-        let seals = match writer.reader().seals().await {
-            Ok(seals) => seals,
-            Err(err) => {
-                tracker.last_error = Some(err.to_string());
-                tracker.flush(&ctx, clock.now());
-                wait_for_next_tick(&clock, None, poll_interval, &mut shutdown).await;
-                continue;
-            }
-        };
-        let mut next_retry_wake: Option<KstTime> = None;
-
-        if nightly_daily_limit_day != Some(today) && !unsealed_days(&seals, &calendar, latest_closed).is_empty() {
-            tracker.phase = HistoryPhase::Nightly;
-            tracker.flush(&ctx, clock.now());
-            match run_nightly_pass(&writer, &ctx, &calendar, &universe, latest_closed, &mut retry_state, &mut shutdown).await {
-                Ok(NightlyOutcome::Done { nightly, next_retry_at, last_error }) => {
-                    tracker.nightly = nightly;
-                    if let Some(err) = last_error {
-                        tracker.last_error = Some(err);
-                    }
-                    next_retry_wake = next_retry_at;
-                    tracker.refresh_from_store(&writer).await;
-                    tracker.flush(&ctx, clock.now());
-                }
-                Ok(NightlyOutcome::DailyLimitReached(msg)) => {
-                    daily_limit_day = Some(today);
-                    nightly_daily_limit_day = Some(today);
-                    tracker.backfill.daily_limit_reached = true;
-                    tracker.last_error = Some(msg);
-                    tracker.phase = HistoryPhase::DailyLimitStopped;
-                    tracker.refresh_from_store(&writer).await;
-                    tracker.flush(&ctx, clock.now());
-                    wait_for_next_tick(&clock, None, poll_interval, &mut shutdown).await;
-                    continue;
-                }
-                Ok(NightlyOutcome::WindowClosed) => {
-                    tracker.refresh_from_store(&writer).await;
-                    tracker.flush(&ctx, clock.now());
-                    continue;
-                }
-                Ok(NightlyOutcome::Shutdown) => break,
-                Err(err) => {
-                    tracker.last_error = Some(err);
-                    tracker.refresh_from_store(&writer).await;
-                    tracker.flush(&ctx, clock.now());
-                }
-            }
-        }
-
-        if in_working_window(&calendar, clock.now()) && !*shutdown.borrow() && daily_limit_day != Some(today) {
-            let pending = writer.reader().pending_adjustments().await.unwrap_or_default();
-            if !pending.is_empty() {
+                };
+                tracker.phase = HistoryPhase::MorningCheck;
+                tracker.flush_if_needed(&ctx, now);
                 let nxt_map: HashMap<StockCode, bool> = universe.iter().map(|s| (s.code, s.nxt_enabled)).collect();
-                match process_pending_adjustments(&writer, &ctx, &calendar, &nxt_map, latest_closed, &mut shutdown).await {
-                    Ok(_) => {}
-                    Err(RebuildFailure::DailyLimit(msg)) => {
-                        daily_limit_day = Some(today);
-                        tracker.backfill.daily_limit_reached = true;
-                        tracker.last_error = Some(msg);
-                        tracker.phase = HistoryPhase::DailyLimitStopped;
-                        tracker.refresh_from_store(&writer).await;
-                        tracker.flush(&ctx, clock.now());
-                        continue;
+                let mut wait_for_snapshot = false;
+                match run_morning_check(&writer, &ctx, &state.calendar, &config.shared_dir, &nxt_map, today, &mut shutdown).await {
+                    Ok(MorningCheckOutcome::NoSnapshot) => {
+                        wait_for_snapshot = true;
                     }
-                    Err(RebuildFailure::Shutdown) => break,
+                    Ok(MorningCheckOutcome::Checked { daily_limit_reached, .. }) => {
+                        if daily_limit_reached {
+                            state.backfill_daily_limit_day = Some(today);
+                            tracker.backfill.daily_limit_reached = true;
+                        } else {
+                            state.morning_checked_day = Some(today);
+                        }
+                    }
                     Err(err) => {
-                        tracker.last_error = Some(err.to_string());
+                        tracker.last_error = Some(err);
                     }
                 }
                 tracker.refresh_from_store(&writer).await;
-                tracker.flush(&ctx, clock.now());
+                tracker.phase = if state.backfill_daily_limit_day == Some(today) {
+                    HistoryPhase::DailyLimitStopped
+                } else {
+                    HistoryPhase::WaitingWindow
+                };
+                tracker.flush_if_needed(&ctx, clock.now());
+                let wake = if wait_for_snapshot {
+                    None
+                } else {
+                    Some(next_wake_time(&state.calendar, clock.now(), state.morning_checked_day == Some(today)))
+                };
+                wait_for_next_tick(&clock, wake, poll_interval, &mut shutdown).await;
             }
-        }
-
-        let current_seals = writer.reader().seals().await.unwrap_or_default();
-        let all_sealed = DataKind::ALL
-            .iter()
-            .all(|kind| current_seals.get(kind).is_some_and(|&day| day >= latest_closed));
-        let pending_count = writer.reader().pending_adjustments().await.map(|v| v.len()).unwrap_or(0);
-        tracker.seals = seals_to_map(&current_seals);
-        tracker.pending_adjustments = pending_count;
-
-        if all_sealed && pending_count == 0 && in_working_window(&calendar, clock.now()) && !*shutdown.borrow() {
-            if daily_limit_day == Some(today) {
-                tracker.phase = HistoryPhase::DailyLimitStopped;
-                tracker.backfill.daily_limit_reached = true;
-                tracker.flush(&ctx, clock.now());
-            } else {
-                if !screener_imported {
-                    if let Some(copy_path) = &config.screener_copy
-                        && let Ok(mut progress) = writer.reader().fill_progress_all().await
-                        && let Err(err) = import_screener_copy(&writer, copy_path, &universe, &mut progress).await
-                    {
-                        tracing::warn!(%err, "스크리너 사본 가져오기에 실패했습니다");
-                        tracker.last_error = Some(err);
+            DaemonAction::WorkWindow { today, latest_closed } => {
+                let universe = match load_universe(&config.data_dir, &config.shared_dir, latest_closed) {
+                    Ok(universe) => {
+                        tracker.universe_reason = None;
+                        universe
                     }
-                    screener_imported = true;
-                }
+                    Err(reason) => {
+                        tracker.universe_reason = Some(reason);
+                        tracker.phase = HistoryPhase::MissingUniverse;
+                        tracker.flush_if_needed(&ctx, now);
+                        wait_for_next_tick(&clock, None, poll_interval, &mut shutdown).await;
+                        continue;
+                    }
+                };
 
-                if backfill_complete_for_day != Some(latest_closed) {
-                    tracker.phase = HistoryPhase::Backfill;
-                    tracker.flush(&ctx, clock.now());
+                let seals = match writer.reader().seals().await {
+                    Ok(seals) => seals,
+                    Err(err) => {
+                        tracker.last_error = Some(err.to_string());
+                        tracker.flush_if_needed(&ctx, clock.now());
+                        wait_for_next_tick(&clock, None, poll_interval, &mut shutdown).await;
+                        continue;
+                    }
+                };
+                state.retry_state.prune_sealed(&seals);
+                let mut next_retry_wake: Option<KstTime> = None;
+
+                if state.nightly_daily_limit_day != Some(today)
+                    && !unsealed_days(&seals, &state.retry_state, &state.calendar, latest_closed).is_empty()
+                {
+                    tracker.phase = HistoryPhase::Nightly;
+                    tracker.force_flush(&ctx, clock.now());
                     let state_dir = config.state_dir.clone();
                     let seals_snapshot = tracker.seals.clone();
-                    let nightly_snapshot = tracker.nightly.clone();
+                    let backfill_snapshot = tracker.backfill.clone();
+                    let pending_snapshot = tracker.pending_adjustments;
                     let requests_day_str = tracker.requests_day.yyyymmdd();
                     let last_error_snapshot = tracker.last_error.clone();
                     let universe_reason_snapshot = tracker.universe_reason.clone();
-                    let scope = BackfillScope {
-                        calendar: &calendar,
-                        data_dir: &config.data_dir,
-                        shared_dir: &config.shared_dir,
+                    let scope = NightlyScope {
+                        calendar: &state.calendar,
                         universe: &universe,
                         latest_closed_day: latest_closed,
                     };
-                    let outcome = run_backfill_pass(
+                    let outcome = run_nightly_pass(
                         &writer,
                         &ctx,
                         scope,
+                        &mut state.retry_state,
                         &mut shutdown,
-                        |bf| {
+                        |nightly| {
+                            let mut bf = backfill_snapshot.clone();
+                            bf.ka10008_rows_per_page = ctx.ka10008_rows_per_page();
                             let status = HistoryStatus {
                                 version: STATUS_FORMAT_VERSION,
                                 updated_at_unix: clock.now().unix(),
-                                phase: if bf.daily_limit_reached {
-                                    HistoryPhase::DailyLimitStopped
-                                } else {
-                                    HistoryPhase::Backfill
-                                },
+                                phase: HistoryPhase::Nightly,
                                 seals: seals_snapshot.clone(),
-                                nightly: nightly_snapshot.clone(),
-                                backfill: bf.clone(),
-                                pending_adjustments: pending_count,
+                                nightly: nightly.clone(),
+                                backfill: bf,
+                                pending_adjustments: pending_snapshot,
                                 dropped_rows: ctx.dropped_rows(),
                                 requests_day: requests_day_str.clone(),
                                 requests_today: ctx.requests_today(),
@@ -549,53 +594,207 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                         },
                     )
                     .await;
+                    tracker.last_written = None;
 
                     match outcome {
-                        Ok(BackfillOutcome::Complete(bf)) => {
-                            tracker.backfill = bf;
-                            tracker.phase = HistoryPhase::Idle;
-                            backfill_complete_for_day = Some(latest_closed);
-                            tracker.flush(&ctx, clock.now());
+                        Ok(NightlyOutcome::Done { nightly, next_retry_at, last_error }) => {
+                            tracker.nightly = nightly;
+                            if let Some(err) = last_error {
+                                tracker.last_error = Some(err);
+                            }
+                            next_retry_wake = next_retry_at;
+                            tracker.refresh_from_store(&writer).await;
+                            tracker.force_flush(&ctx, clock.now());
                         }
-                        Ok(BackfillOutcome::DailyLimitReached { status, message }) => {
-                            daily_limit_day = Some(today);
-                            tracker.backfill = status;
-                            tracker.last_error = Some(message);
+                        Ok(NightlyOutcome::DailyLimitReached(msg)) => {
+                            state.backfill_daily_limit_day = Some(today);
+                            state.nightly_daily_limit_day = Some(today);
+                            tracker.backfill.daily_limit_reached = true;
+                            tracker.last_error = Some(msg);
                             tracker.phase = HistoryPhase::DailyLimitStopped;
-                            tracker.flush(&ctx, clock.now());
+                            tracker.refresh_from_store(&writer).await;
+                            tracker.force_flush(&ctx, clock.now());
+                            wait_for_next_tick(&clock, None, poll_interval, &mut shutdown).await;
                             continue;
                         }
-                        Ok(BackfillOutcome::WindowClosed(bf)) => {
-                            tracker.backfill = bf;
-                            tracker.flush(&ctx, clock.now());
+                        Ok(NightlyOutcome::WindowClosed) => {
+                            tracker.refresh_from_store(&writer).await;
+                            tracker.force_flush(&ctx, clock.now());
                             continue;
                         }
-                        Ok(BackfillOutcome::Shutdown(bf)) => {
-                            tracker.backfill = bf;
-                            break;
-                        }
+                        Ok(NightlyOutcome::Shutdown) => break,
                         Err(err) => {
                             tracker.last_error = Some(err);
-                            tracker.flush(&ctx, clock.now());
+                            tracker.refresh_from_store(&writer).await;
+                            tracker.force_flush(&ctx, clock.now());
                         }
                     }
-                } else {
-                    tracker.phase = HistoryPhase::Idle;
-                    tracker.flush(&ctx, clock.now());
                 }
-            }
-        } else if nightly_daily_limit_day == Some(today) {
-            tracker.phase = HistoryPhase::DailyLimitStopped;
-            tracker.backfill.daily_limit_reached = true;
-            tracker.flush(&ctx, clock.now());
-        }
 
-        wait_for_next_tick(&clock, next_retry_wake, poll_interval, &mut shutdown).await;
+                if in_working_window(&state.calendar, clock.now())
+                    && !*shutdown.borrow()
+                    && state.backfill_daily_limit_day != Some(today)
+                {
+                    let pending = writer.reader().pending_adjustments().await.unwrap_or_default();
+                    if !pending.is_empty() {
+                        let nxt_map: HashMap<StockCode, bool> = universe.iter().map(|s| (s.code, s.nxt_enabled)).collect();
+                        match process_pending_adjustments(&writer, &ctx, &state.calendar, &nxt_map, latest_closed, today, &mut shutdown).await {
+                            Ok(_) => {}
+                            Err(RebuildFailure::DailyLimit(msg)) => {
+                                state.backfill_daily_limit_day = Some(today);
+                                tracker.backfill.daily_limit_reached = true;
+                                tracker.last_error = Some(msg);
+                                tracker.phase = HistoryPhase::DailyLimitStopped;
+                                tracker.refresh_from_store(&writer).await;
+                                tracker.force_flush(&ctx, clock.now());
+                                continue;
+                            }
+                            Err(RebuildFailure::Shutdown) => break,
+                            Err(err) => {
+                                tracker.last_error = Some(err.to_string());
+                            }
+                        }
+                        tracker.refresh_from_store(&writer).await;
+                        tracker.force_flush(&ctx, clock.now());
+                    }
+                }
+
+                let current_seals = writer.reader().seals().await.unwrap_or_default();
+                let all_sealed = DataKind::ALL
+                    .iter()
+                    .all(|kind| current_seals.get(kind).is_some_and(|&day| day >= latest_closed));
+                let pending_count = writer.reader().pending_adjustments().await.map(|v| v.len()).unwrap_or(0);
+                tracker.seals = seals_to_map(&current_seals);
+                tracker.pending_adjustments = pending_count;
+
+                if all_sealed && pending_count == 0 && in_working_window(&state.calendar, clock.now()) && !*shutdown.borrow() {
+                    if state.backfill_daily_limit_day == Some(today) {
+                        tracker.phase = HistoryPhase::DailyLimitStopped;
+                        tracker.backfill.daily_limit_reached = true;
+                        tracker.flush_if_needed(&ctx, clock.now());
+                    } else {
+                        if !state.screener_imported
+                            && let Some(copy_path) = &config.screener_copy
+                            && let Ok(mut progress) = writer.reader().fill_progress_all().await
+                        {
+                            match import_screener_copy(&writer, copy_path, &universe, latest_closed, &mut progress).await {
+                                Ok(ScreenerImportOutcome::Imported(_)) => {
+                                    state.screener_imported = true;
+                                }
+                                Ok(ScreenerImportOutcome::NotPresent) => {}
+                                Err(err) => {
+                                    tracing::warn!(%err, "스크리너 사본 가져오기에 실패했습니다");
+                                    tracker.last_error = Some(err);
+                                }
+                            }
+                        }
+
+                        if state.backfill_complete_for_day != Some(latest_closed) {
+                            if state.next_backfill_retry_at.is_none_or(|at| clock.now() >= at) {
+                                tracker.phase = HistoryPhase::Backfill;
+                                tracker.force_flush(&ctx, clock.now());
+                                let state_dir = config.state_dir.clone();
+                                let seals_snapshot = tracker.seals.clone();
+                                let nightly_snapshot = tracker.nightly.clone();
+                                let requests_day_str = tracker.requests_day.yyyymmdd();
+                                let last_error_snapshot = tracker.last_error.clone();
+                                let universe_reason_snapshot = tracker.universe_reason.clone();
+                                let scope = BackfillScope {
+                                    calendar: &state.calendar,
+                                    data_dir: &config.data_dir,
+                                    shared_dir: &config.shared_dir,
+                                    universe: &universe,
+                                    latest_closed_day: latest_closed,
+                                };
+                                let outcome = run_backfill_pass(&writer, &ctx, scope, &mut shutdown, |bf| {
+                                    let status = HistoryStatus {
+                                        version: STATUS_FORMAT_VERSION,
+                                        updated_at_unix: clock.now().unix(),
+                                        phase: if bf.daily_limit_reached {
+                                            HistoryPhase::DailyLimitStopped
+                                        } else {
+                                            HistoryPhase::Backfill
+                                        },
+                                        seals: seals_snapshot.clone(),
+                                        nightly: nightly_snapshot.clone(),
+                                        backfill: bf.clone(),
+                                        pending_adjustments: pending_count,
+                                        dropped_rows: ctx.dropped_rows(),
+                                        requests_day: requests_day_str.clone(),
+                                        requests_today: ctx.requests_today(),
+                                        last_error: last_error_snapshot.clone(),
+                                        universe_reason: universe_reason_snapshot.clone(),
+                                    };
+                                    let _ = write_status(&state_dir, &status);
+                                })
+                                .await;
+                                tracker.last_written = None;
+
+                                match outcome {
+                                    Ok(BackfillOutcome::Complete(bf)) => {
+                                        tracker.backfill = bf;
+                                        tracker.phase = HistoryPhase::Idle;
+                                        state.backfill_complete_for_day = Some(latest_closed);
+                                        state.backfill_retry_attempt = 0;
+                                        state.next_backfill_retry_at = None;
+                                        tracker.force_flush(&ctx, clock.now());
+                                    }
+                                    Ok(BackfillOutcome::Partial { status, failed_count, last_error }) => {
+                                        tracker.backfill = status;
+                                        tracker.last_error = last_error.or_else(|| Some(format!("백필 {failed_count}건 실패")));
+                                        tracker.phase = HistoryPhase::Backfill;
+                                        let delay = retry_delay_for_attempt(state.backfill_retry_attempt);
+                                        state.backfill_retry_attempt = state.backfill_retry_attempt.saturating_add(1);
+                                        state.next_backfill_retry_at = Some(clock.now().plus_secs(delay.as_secs() as i64));
+                                        tracker.force_flush(&ctx, clock.now());
+                                    }
+                                    Ok(BackfillOutcome::DailyLimitReached { status, message }) => {
+                                        state.backfill_daily_limit_day = Some(today);
+                                        tracker.backfill = status;
+                                        tracker.last_error = Some(message);
+                                        tracker.phase = HistoryPhase::DailyLimitStopped;
+                                        tracker.force_flush(&ctx, clock.now());
+                                        continue;
+                                    }
+                                    Ok(BackfillOutcome::WindowClosed(bf)) => {
+                                        tracker.backfill = bf;
+                                        tracker.force_flush(&ctx, clock.now());
+                                        continue;
+                                    }
+                                    Ok(BackfillOutcome::Shutdown(bf)) => {
+                                        tracker.backfill = bf;
+                                        break;
+                                    }
+                                    Err(err) => {
+                                        tracker.last_error = Some(err);
+                                        tracker.force_flush(&ctx, clock.now());
+                                    }
+                                }
+                            } else {
+                                tracker.flush_if_needed(&ctx, clock.now());
+                            }
+                        } else {
+                            tracker.phase = HistoryPhase::Idle;
+                            tracker.flush_if_needed(&ctx, clock.now());
+                        }
+                    }
+                } else if state.nightly_daily_limit_day == Some(today)
+                    || (state.backfill_daily_limit_day == Some(today) && pending_count > 0)
+                {
+                    tracker.phase = HistoryPhase::DailyLimitStopped;
+                    tracker.backfill.daily_limit_reached = true;
+                    tracker.flush_if_needed(&ctx, clock.now());
+                }
+
+                let wake = min_time(next_retry_wake, state.next_backfill_retry_at);
+                wait_for_next_tick(&clock, wake, poll_interval, &mut shutdown).await;
+            }
+        }
     }
 
     tracker.refresh_from_store(&writer).await;
     tracker.phase = HistoryPhase::Stopped;
-    tracker.flush(&ctx, clock.now());
+    tracker.force_flush(&ctx, clock.now());
     tracing::info!("히스토리 창고 채우기 데몬을 종료합니다");
     ExitCode::SUCCESS
 }

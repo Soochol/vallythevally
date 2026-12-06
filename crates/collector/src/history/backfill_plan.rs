@@ -27,14 +27,45 @@ pub(crate) const STAGE_MINUTE_FINAL_DAYS: usize = 250;
 pub(crate) const STAGE_CREDIT_FINAL_DAYS: usize = 250;
 pub(crate) const STAGE_FLOW_FINAL_DAYS: usize = 490;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScreenerImportOutcome {
+    NotPresent,
+    Imported(usize),
+}
+
+fn screener_bars_consistent(daily_bars: &[DailyBar], existing: &[DailyBar], latest_closed_day: KstDate) -> bool {
+    let Some(newest) = daily_bars.last().map(|bar| bar.day) else {
+        return false;
+    };
+    if existing.is_empty() {
+        return newest >= latest_closed_day;
+    }
+    let existing_by_day: HashMap<KstDate, DailyBar> = existing.iter().copied().map(|bar| (bar.day, bar)).collect();
+    let mut overlap = 0usize;
+    for bar in daily_bars {
+        if let Some(stored) = existing_by_day.get(&bar.day) {
+            overlap += 1;
+            if stored.ohlcv.open() != bar.ohlcv.open()
+                || stored.ohlcv.high() != bar.ohlcv.high()
+                || stored.ohlcv.low() != bar.ohlcv.low()
+                || stored.ohlcv.close() != bar.ohlcv.close()
+            {
+                return false;
+            }
+        }
+    }
+    overlap > 0
+}
+
 pub async fn import_screener_copy(
     writer: &HistoryWriter,
     copy_path: &Path,
     universe: &[UniverseStock],
+    latest_closed_day: KstDate,
     progress: &mut BTreeMap<Series, FillBound>,
-) -> Result<usize, String> {
+) -> Result<ScreenerImportOutcome, String> {
     if !copy_path.exists() {
-        return Ok(0);
+        return Ok(ScreenerImportOutcome::NotPresent);
     }
     let path_owned = copy_path.to_path_buf();
     let store = tokio::task::spawn_blocking(move || Store::open_read_only(&path_owned))
@@ -42,10 +73,21 @@ pub async fn import_screener_copy(
         .map_err(|err| format!("스크리너 사본 열기 작업이 중단됐습니다: {err}"))?
         .map_err(|err| format!("스크리너 사본을 열지 못했습니다: {err}"))?;
     let store = Arc::new(store);
+    let clean_codes = {
+        let store_ref = Arc::clone(&store);
+        tokio::task::spawn_blocking(move || store_ref.complete_clean_codes())
+            .await
+            .map_err(|err| format!("스크리너 종목 상태 조회가 중단됐습니다: {err}"))?
+            .map_err(|err| format!("스크리너 종목 상태를 읽지 못했습니다: {err}"))?
+    };
+
     let origin = KstDate::new(1900, 1, 1).expect("1900-01-01은 유효한 날짜다");
     let mut imported = 0usize;
 
     for stock in universe {
+        if !clean_codes.contains(&stock.code) {
+            continue;
+        }
         let feed = Feed::Stock(stock.code, Venue::Krx);
         let series = Series::Daily(feed);
         if progress.get(&series).is_some_and(|bound| bound.earliest.is_some()) {
@@ -62,17 +104,30 @@ pub async fn import_screener_copy(
         }
         let mut by_day: BTreeMap<KstDate, DailyBar> = BTreeMap::new();
         for bar in bars {
-            by_day.insert(
-                bar.day,
-                DailyBar {
-                    day: bar.day,
-                    ohlcv: bar.ohlcv,
-                    traded_won: Some(bar.traded.0.saturating_mul(WON_PER_MILLION_U64)),
-                },
-            );
+            if bar.day <= latest_closed_day {
+                by_day.insert(
+                    bar.day,
+                    DailyBar {
+                        day: bar.day,
+                        ohlcv: bar.ohlcv,
+                        traded_won: Some(bar.traded.0.saturating_mul(WON_PER_MILLION_U64)),
+                    },
+                );
+            }
         }
         let daily_bars: Vec<DailyBar> = by_day.into_values().collect();
-        let oldest = daily_bars[0].day;
+        let Some(oldest) = daily_bars.first().map(|bar| bar.day) else {
+            continue;
+        };
+        let existing = writer
+            .reader()
+            .stored_daily_bars(feed, oldest, latest_closed_day)
+            .await
+            .map_err(|err| err.to_string())?;
+        if !screener_bars_consistent(&daily_bars, &existing, latest_closed_day) {
+            continue;
+        }
+
         let bound = FillBound { filled_from: oldest, earliest: Some(oldest) };
         writer
             .put_daily_bars_and_extend(feed, &daily_bars, bound)
@@ -83,7 +138,7 @@ pub async fn import_screener_copy(
         imported += 1;
     }
 
-    Ok(imported)
+    Ok(ScreenerImportOutcome::Imported(imported))
 }
 
 pub async fn load_turnover_order(

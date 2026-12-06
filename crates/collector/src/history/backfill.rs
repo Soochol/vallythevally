@@ -1,15 +1,14 @@
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use domain::{Feed, KstDate, StockCode, Venue};
-use futures::stream::{self, StreamExt};
 use server::history::{
-    CreditDay, DailyBar, FillBound, ForeignHoldingDay, HistoryError, HistoryWriter, InvestorDay, MinuteBar, MinuteDay, MinuteOfDay, ProgramDay,
+    CreditDay, DailyBar, FillBound, ForeignHoldingDay, HistoryError, HistoryWriter, InvestorDay, InvestorSide, InvestorUnit, MinuteDay, ProgramDay,
     Series,
 };
+use server::kiwoom::api::ListedMarket;
 use tokio::sync::watch;
 
 use crate::calendar::Calendar;
@@ -17,17 +16,16 @@ use crate::history::backfill_plan::{
     STAGE_FLOW_FINAL_DAYS, STAGE_MEDIUM_DAYS, STAGE_MINUTE_FINAL_DAYS, STAGE_SHALLOW_DAYS, index_feeds, is_series_covered, merge_fill,
     stock_flow_series_ordered, stock_ohlcv_feeds_ordered,
 };
-pub use crate::history::backfill_plan::{compute_backfill_status, import_screener_copy, load_turnover_order};
+pub use crate::history::backfill_plan::{ScreenerImportOutcome, compute_backfill_status, import_screener_copy, load_turnover_order};
 use crate::history::client::FetchError;
-use crate::history::run::{FetchContext, UniverseStock};
-use crate::history::schedule::{in_working_window, is_observation_day, observation_days_back};
-use crate::history::status::BackfillStatus;
-use crate::history::wire::{
-    HistoryCursor, HistoryFetchRequest, HistoryFetchResponse, HistoryPayload, HistoryRequestKind, WireInvestorSide, WireInvestorUnit, WireMarket,
-    WireVenue,
+use crate::history::fetch::{
+    FetchStop, MAX_LANE_LOST_RESTARTS, MinuteFetchPlan, RunnerStop, STATUS_HEARTBEAT_SECS, check_can_continue, fetch_minute_pages, fetch_paged,
+    start_concurrent,
 };
-
-const MAX_LANE_LOST_RESTARTS: usize = 3;
+use crate::history::run::{FetchContext, UniverseStock};
+use crate::history::schedule::{is_observation_day, observation_days_back};
+use crate::history::status::BackfillStatus;
+use crate::history::wire::{HistoryCursor, HistoryFetchRequest, HistoryFetchResponse, HistoryPayload, HistoryRequestKind};
 
 #[derive(Clone, Copy)]
 pub struct BackfillScope<'a> {
@@ -41,36 +39,17 @@ pub struct BackfillScope<'a> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackfillOutcome {
     Complete(BackfillStatus),
+    Partial { status: BackfillStatus, failed_count: usize, last_error: Option<String> },
     DailyLimitReached { status: BackfillStatus, message: String },
     WindowClosed(BackfillStatus),
     Shutdown(BackfillStatus),
 }
 
-enum StepError {
-    DailyLimit(String),
-    WindowClosed,
-    Shutdown,
-    Aborted,
-    Failed(String),
-}
-
-enum BackfillStop {
-    DailyLimit(String),
-    WindowClosed,
-    Shutdown,
-}
-
-impl BackfillStop {
-    fn is_daily_limit(&self) -> bool {
-        matches!(self, BackfillStop::DailyLimit(_))
-    }
-
-    fn into_outcome(self, status: BackfillStatus) -> BackfillOutcome {
-        match self {
-            BackfillStop::DailyLimit(message) => BackfillOutcome::DailyLimitReached { status, message },
-            BackfillStop::WindowClosed => BackfillOutcome::WindowClosed(status),
-            BackfillStop::Shutdown => BackfillOutcome::Shutdown(status),
-        }
+fn runner_stop_into_outcome(stop: RunnerStop, status: BackfillStatus) -> BackfillOutcome {
+    match stop {
+        RunnerStop::DailyLimit(message) => BackfillOutcome::DailyLimitReached { status, message },
+        RunnerStop::WindowClosed => BackfillOutcome::WindowClosed(status),
+        RunnerStop::Shutdown => BackfillOutcome::Shutdown(status),
     }
 }
 
@@ -97,24 +76,6 @@ struct ParsedPage<Row> {
     filtered_oldest: Option<KstDate>,
 }
 
-fn check_can_continue(
-    calendar: &Calendar,
-    ctx: &FetchContext<'_>,
-    shutdown: &watch::Receiver<bool>,
-    aborted: &AtomicBool,
-) -> Result<(), StepError> {
-    if aborted.load(Ordering::Relaxed) {
-        return Err(StepError::Aborted);
-    }
-    if *shutdown.borrow() {
-        return Err(StepError::Shutdown);
-    }
-    if !in_working_window(calendar, ctx.clock.now()) {
-        return Err(StepError::WindowClosed);
-    }
-    Ok(())
-}
-
 fn earliest_fill_bound(oldest_seen: Option<KstDate>, existing: Option<FillBound>, fallback: KstDate) -> FillBound {
     let earliest_day = match (oldest_seen, existing.map(|b| b.filled_from)) {
         (Some(a), Some(b)) => a.min(b),
@@ -125,49 +86,28 @@ fn earliest_fill_bound(oldest_seen: Option<KstDate>, existing: Option<FillBound>
     FillBound { filled_from: earliest_day, earliest: Some(earliest_day) }
 }
 
-fn store_err(err: HistoryError) -> StepError {
-    StepError::Failed(err.to_string())
+fn store_err(err: HistoryError) -> FetchStop {
+    FetchStop::Failed(err.to_string())
 }
 
-fn parse_dated_rows<W, T>(
-    rows: Vec<W>,
+fn filter_dated_rows<T>(
+    rows: Vec<T>,
     empty_response: bool,
     existing: Option<FillBound>,
     day_of: fn(&T) -> KstDate,
-) -> Result<ParsedPage<T>, StepError>
-where
-    T: TryFrom<W, Error = String>,
-{
-    let mut parsed = Vec::with_capacity(rows.len());
+) -> ParsedPage<T> {
+    let mut filtered = Vec::with_capacity(rows.len());
     let mut page_oldest: Option<KstDate> = None;
     let mut filtered_oldest: Option<KstDate> = None;
-    for wire_row in rows {
-        let row = T::try_from(wire_row).map_err(StepError::Failed)?;
+    for row in rows {
         let day = day_of(&row);
         page_oldest = Some(page_oldest.map_or(day, |prev| prev.min(day)));
         if existing.is_none_or(|b| day <= b.filled_from) {
             filtered_oldest = Some(filtered_oldest.map_or(day, |prev| prev.min(day)));
-            parsed.push(row);
+            filtered.push(row);
         }
     }
-    Ok(ParsedPage { rows: parsed, empty_response, page_oldest, filtered_oldest })
-}
-
-fn collect_minute_days(
-    page_days: BTreeMap<KstDate, BTreeMap<MinuteOfDay, MinuteBar>>,
-    filter_before: Option<FillBound>,
-) -> Result<Vec<MinuteDay>, StepError> {
-    let mut minute_days = Vec::with_capacity(page_days.len());
-    for (day, bars_map) in page_days {
-        if filter_before.is_some_and(|bound| day > bound.filled_from) {
-            continue;
-        }
-        let bars: Vec<MinuteBar> = bars_map.into_values().collect();
-        if !bars.is_empty() {
-            minute_days.push(MinuteDay::new(day, bars).map_err(store_err)?);
-        }
-    }
-    Ok(minute_days)
+    ParsedPage { rows: filtered, empty_response, page_oldest, filtered_oldest }
 }
 
 impl BackfillEnv<'_> {
@@ -178,19 +118,19 @@ impl BackfillEnv<'_> {
         aborted: &AtomicBool,
         mut parse_page: Parse,
         mut write_rows: Write,
-    ) -> (Option<FillBound>, Result<(), StepError>)
+    ) -> (Option<FillBound>, Result<(), FetchStop>)
     where
-        Parse: FnMut(HistoryFetchResponse) -> Result<ParsedPage<Row>, StepError>,
+        Parse: FnMut(HistoryFetchResponse) -> Result<ParsedPage<Row>, FetchStop>,
         Write: FnMut(Vec<Row>, FillBound) -> WriteFut,
         WriteFut: Future<Output = Result<(), HistoryError>>,
     {
         let mut current = spec.existing;
-        let result: Result<(), StepError> = async {
+        let result: Result<(), FetchStop> = async {
             'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
                 let mut cursor: Option<HistoryCursor> = None;
                 let mut oldest_seen: Option<KstDate> = None;
                 loop {
-                    check_can_continue(self.calendar, self.ctx, &shutdown, aborted)?;
+                    check_can_continue(Some(self.calendar), self.ctx.clock, &shutdown, aborted)?;
                     let req = HistoryFetchRequest { kind: spec.kind.clone(), cursor };
                     match self.ctx.fetch(&req, &mut shutdown).await {
                         Ok(response) => {
@@ -231,30 +171,23 @@ impl BackfillEnv<'_> {
                             return Ok(());
                         }
                         Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                        Err(FetchError::DailyLimit(msg)) => return Err(StepError::DailyLimit(msg)),
-                        Err(err) => return Err(StepError::Failed(err.to_string())),
+                        Err(FetchError::DailyLimit(msg)) => return Err(FetchStop::DailyLimit(msg)),
+                        Err(err) => return Err(FetchStop::Failed(err.to_string())),
                     }
                 }
             }
-            Err(StepError::Failed("백필 연속조회 재시도 한도를 넘었습니다".to_owned()))
+            Err(FetchStop::Failed("백필 연속조회 재시도 한도를 넘었습니다".to_owned()))
         }
         .await;
         (current, result)
     }
 }
 
-fn feed_request_kind(feed: Feed, existing: Option<FillBound>, latest_closed_day: KstDate, minute: bool) -> (KstDate, HistoryRequestKind) {
-    let base_day = match feed {
+fn feed_base_day(feed: Feed, existing: Option<FillBound>, latest_closed_day: KstDate) -> KstDate {
+    match feed {
         Feed::Stock(_, _) => latest_closed_day,
         Feed::Index(_) => existing.map_or(latest_closed_day, |b| b.filled_from),
-    };
-    let kind = match (feed, minute) {
-        (Feed::Stock(code, venue), true) => HistoryRequestKind::Minute { code: code.as_str().to_owned(), venue: venue.into(), base: base_day.yyyymmdd() },
-        (Feed::Index(code), true) => HistoryRequestKind::IndexMinute { code: code.as_str().to_owned(), base: base_day.yyyymmdd() },
-        (Feed::Stock(code, venue), false) => HistoryRequestKind::Daily { code: code.as_str().to_owned(), venue: venue.into(), base: base_day.yyyymmdd() },
-        (Feed::Index(code), false) => HistoryRequestKind::IndexDaily { code: code.as_str().to_owned(), base: base_day.yyyymmdd() },
-    };
-    (base_day, kind)
+    }
 }
 
 async fn backfill_minute_feed(
@@ -264,88 +197,40 @@ async fn backfill_minute_feed(
     existing: Option<FillBound>,
     mut shutdown: watch::Receiver<bool>,
     aborted: &AtomicBool,
-) -> (Option<FillBound>, Result<(), StepError>) {
-    let BackfillEnv { writer, ctx, calendar, latest_closed_day } = env;
+) -> (Option<FillBound>, Result<(), FetchStop>) {
     let series = Series::Minute(feed);
-    let mut current = existing;
-    let (base_day, kind) = feed_request_kind(feed, existing, latest_closed_day, true);
-
-    let result: Result<(), StepError> = async {
-        'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-            let mut cursor: Option<HistoryCursor> = None;
-            let mut pending_day: Option<(KstDate, BTreeMap<MinuteOfDay, MinuteBar>)> = None;
-            let mut oldest_seen: Option<KstDate> = None;
-            loop {
-                check_can_continue(calendar, ctx, &shutdown, aborted)?;
-                let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-                match ctx.fetch(&req, &mut shutdown).await {
-                    Ok(response) => {
-                        let (rows, empty_response) = match response.payload {
-                            HistoryPayload::Minute { rows, empty_response } => (rows, empty_response),
-                            other => return Err(StepError::Failed(format!("예상치 못한 분봉 응답 형식: {other:?}"))),
-                        };
-                        let mut page_days: BTreeMap<KstDate, BTreeMap<MinuteOfDay, MinuteBar>> = BTreeMap::new();
-                        let mut page_oldest: Option<KstDate> = None;
-                        for wire_row in rows {
-                            let (day, bar) = <(KstDate, MinuteBar)>::try_from(wire_row).map_err(StepError::Failed)?;
-                            page_oldest = Some(page_oldest.map_or(day, |prev| prev.min(day)));
-                            oldest_seen = Some(oldest_seen.map_or(day, |prev| prev.min(day)));
-                            page_days.entry(day).or_default().entry(bar.minute()).or_insert(bar);
-                        }
-                        if let Some((pending_date, pending_bars)) = pending_day.take() {
-                            let entry = page_days.entry(pending_date).or_default();
-                            for (minute, bar) in pending_bars {
-                                entry.entry(minute).or_insert(bar);
-                            }
-                        }
-
-                        let reached_end = empty_response || response.next.is_none();
-                        let reached_target = target_day.is_some_and(|t| page_oldest.is_some_and(|o| o < t));
-                        if reached_end || reached_target {
-                            let minute_days = collect_minute_days(page_days, None)?;
-                            let bound = if reached_end {
-                                earliest_fill_bound(oldest_seen, existing, base_day)
-                            } else {
-                                let target = target_day.unwrap();
-                                FillBound { filled_from: oldest_seen.map_or(target, |o| o.min(target)), earliest: None }
-                            };
-                            if minute_days.is_empty() {
-                                writer.extend_fill(series, bound).await.map_err(store_err)?;
-                            } else {
-                                writer.put_minute_days_and_extend(feed, &minute_days, bound).await.map_err(store_err)?;
-                            }
-                            current = Some(merge_fill(current, bound));
-                            return Ok(());
-                        }
-
-                        if let Some((oldest_key, oldest_bars)) = page_days.pop_first() {
-                            pending_day = Some((oldest_key, oldest_bars));
-                        }
-                        let flush_days = collect_minute_days(page_days, existing)?;
-                        if let Some(first) = flush_days.first() {
-                            let bound = FillBound { filled_from: first.day(), earliest: None };
-                            writer.put_minute_days_and_extend(feed, &flush_days, bound).await.map_err(store_err)?;
-                            current = Some(merge_fill(current, bound));
-                        }
-                        cursor = response.next;
-                    }
-                    Err(FetchError::UnknownSymbol) => {
-                        let earliest_day = existing.map_or(base_day, |b| b.filled_from);
-                        let bound = FillBound { filled_from: earliest_day, earliest: Some(earliest_day) };
-                        writer.extend_fill(series, bound).await.map_err(store_err)?;
-                        current = Some(merge_fill(current, bound));
-                        return Ok(());
-                    }
-                    Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                    Err(FetchError::DailyLimit(msg)) => return Err(StepError::DailyLimit(msg)),
-                    Err(err) => return Err(StepError::Failed(err.to_string())),
-                }
+    let base_day = feed_base_day(feed, existing, env.latest_closed_day);
+    let plan = MinuteFetchPlan {
+        feed,
+        base_day,
+        stop_before_day: target_day,
+        max_day_inclusive: env.latest_closed_day,
+    };
+    match fetch_minute_pages(env.ctx, Some(env.calendar), plan, &mut shutdown, aborted).await {
+        Ok(res) => {
+            let to_write: Vec<MinuteDay> = res
+                .days
+                .into_iter()
+                .filter(|day| existing.is_none_or(|bound| day.day() <= bound.filled_from))
+                .collect();
+            let bound = if res.reached_earliest {
+                earliest_fill_bound(res.oldest_complete_day, existing, base_day)
+            } else {
+                let filled_from = res.oldest_complete_day.or(target_day).unwrap_or(base_day);
+                FillBound { filled_from, earliest: None }
+            };
+            let write_res = if to_write.is_empty() {
+                env.writer.extend_fill(series, bound).await.map_err(store_err)
+            } else {
+                env.writer.put_minute_days_and_extend(feed, &to_write, bound).await.map_err(store_err)
+            };
+            match write_res {
+                Ok(()) => (Some(merge_fill(existing, bound)), Ok(())),
+                Err(err) => (existing, Err(err)),
             }
         }
-        Err(StepError::Failed("분봉 백필 연속조회 재시도 한도를 넘었습니다".to_owned()))
+        Err(err) => (existing, Err(err)),
     }
-    .await;
-    (current, result)
 }
 
 async fn backfill_daily_feed(
@@ -355,8 +240,12 @@ async fn backfill_daily_feed(
     existing: Option<FillBound>,
     shutdown: watch::Receiver<bool>,
     aborted: &AtomicBool,
-) -> (Option<FillBound>, Result<(), StepError>) {
-    let (base_day, kind) = feed_request_kind(feed, existing, env.latest_closed_day, false);
+) -> (Option<FillBound>, Result<(), FetchStop>) {
+    let base_day = feed_base_day(feed, existing, env.latest_closed_day);
+    let kind = match feed {
+        Feed::Stock(code, venue) => HistoryRequestKind::Daily { code: code.as_str().to_owned(), venue, base: base_day.yyyymmdd() },
+        Feed::Index(code) => HistoryRequestKind::IndexDaily { code: code.as_str().to_owned(), base: base_day.yyyymmdd() },
+    };
     let spec = PagedSeriesSpec { series: Series::Daily(feed), kind, target_day, existing, fallback_day: base_day };
     env.backfill_paged_rows(
         spec,
@@ -365,12 +254,11 @@ async fn backfill_daily_feed(
         |response| {
             let (rows, empty_response) = match response.payload {
                 HistoryPayload::Daily { rows, empty_response } => (rows, empty_response),
-                other => return Err(StepError::Failed(format!("예상치 못한 일봉 응답 형식: {other:?}"))),
+                other => return Err(FetchStop::Failed(format!("예상치 못한 일봉 응답 형식: {other:?}"))),
             };
             let mut by_day: BTreeMap<KstDate, DailyBar> = BTreeMap::new();
             let mut page_oldest: Option<KstDate> = None;
-            for wire_row in rows {
-                let bar = DailyBar::try_from(wire_row).map_err(StepError::Failed)?;
+            for bar in rows {
                 page_oldest = Some(page_oldest.map_or(bar.day, |prev| prev.min(bar.day)));
                 by_day.entry(bar.day).or_insert(bar);
             }
@@ -391,75 +279,65 @@ async fn backfill_investor_series(
     existing: Option<FillBound>,
     mut shutdown: watch::Receiver<bool>,
     aborted: &AtomicBool,
-) -> (Option<FillBound>, Result<(), StepError>) {
+) -> (Option<FillBound>, Result<(), FetchStop>) {
     let series = Series::Investor(code, venue);
     let start_dt = existing.map_or(env.latest_closed_day, |b| b.filled_from);
     let combos = [
-        (WireInvestorSide::Buy, WireInvestorUnit::Amount),
-        (WireInvestorSide::Buy, WireInvestorUnit::Quantity),
-        (WireInvestorSide::Sell, WireInvestorUnit::Amount),
-        (WireInvestorSide::Sell, WireInvestorUnit::Quantity),
+        (InvestorSide::Buy, InvestorUnit::Amount),
+        (InvestorSide::Buy, InvestorUnit::Quantity),
+        (InvestorSide::Sell, InvestorUnit::Amount),
+        (InvestorSide::Sell, InvestorUnit::Quantity),
     ];
 
     let mut current = existing;
-    let result: Result<(), StepError> = async {
+    let result: Result<(), FetchStop> = async {
         let mut all_rows: Vec<InvestorDay> = Vec::new();
         let mut oldest_seen: Option<KstDate> = None;
         let mut all_reached_end = true;
 
+        #[derive(Default)]
+        struct ComboAcc {
+            rows: Vec<InvestorDay>,
+            oldest: Option<KstDate>,
+            stopped_at_target: bool,
+        }
+
         for (side, unit) in combos {
             let kind = HistoryRequestKind::InvestorHistory {
                 code: code.as_str().to_owned(),
-                venue: venue.into(),
+                venue,
                 dt: start_dt.yyyymmdd(),
                 side,
                 unit,
             };
-            let mut combo_finished = false;
-            let mut combo_reached_end = false;
-            'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-                let mut cursor: Option<HistoryCursor> = None;
-                let mut combo_rows: Vec<InvestorDay> = Vec::new();
-                loop {
-                    check_can_continue(env.calendar, env.ctx, &shutdown, aborted)?;
-                    let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-                    match env.ctx.fetch(&req, &mut shutdown).await {
-                        Ok(response) => {
-                            let (rows, empty_response) = match response.payload {
-                                HistoryPayload::InvestorHistory { rows, empty_response } => (rows, empty_response),
-                                other => return Err(StepError::Failed(format!("예상치 못한 투자자 이력 응답 형식: {other:?}"))),
-                            };
-                            let mut page_oldest: Option<KstDate> = None;
-                            for wire_row in rows {
-                                let row = InvestorDay::try_from(wire_row).map_err(StepError::Failed)?;
-                                page_oldest = Some(page_oldest.map_or(row.day, |prev| prev.min(row.day)));
-                                oldest_seen = Some(oldest_seen.map_or(row.day, |prev| prev.min(row.day)));
-                                combo_rows.push(row);
-                            }
-                            let reached_end = empty_response || response.next.is_none();
-                            if reached_end || page_oldest.is_some_and(|oldest| oldest <= target_day) {
-                                combo_reached_end = reached_end;
-                                all_rows.extend(combo_rows);
-                                combo_finished = true;
-                                break 'attempt;
-                            }
-                            cursor = response.next;
-                        }
-                        Err(FetchError::UnknownSymbol) => {
-                            combo_reached_end = true;
-                            combo_finished = true;
-                            break 'attempt;
-                        }
-                        Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                        Err(FetchError::DailyLimit(msg)) => return Err(StepError::DailyLimit(msg)),
-                        Err(err) => return Err(StepError::Failed(err.to_string())),
-                    }
+            let acc: ComboAcc = fetch_paged(env.ctx, Some(env.calendar), kind, true, &mut shutdown, aborted, |acc: &mut ComboAcc, response| {
+                let has_next = response.next.is_some();
+                let (rows, empty_response) = match response.payload {
+                    HistoryPayload::InvestorHistory { rows, empty_response } => (rows, empty_response),
+                    other => return Err(FetchStop::Failed(format!("예상치 못한 투자자 이력 응답 형식: {other:?}"))),
+                };
+                let mut page_oldest: Option<KstDate> = None;
+                for row in rows {
+                    page_oldest = Some(page_oldest.map_or(row.day, |prev| prev.min(row.day)));
+                    acc.oldest = Some(acc.oldest.map_or(row.day, |prev| prev.min(row.day)));
+                    acc.rows.push(row);
                 }
+                if empty_response || !has_next {
+                    return Ok(true);
+                }
+                if page_oldest.is_some_and(|oldest| oldest <= target_day) {
+                    acc.stopped_at_target = true;
+                    return Ok(true);
+                }
+                Ok(false)
+            })
+            .await?;
+
+            if let Some(oldest) = acc.oldest {
+                oldest_seen = Some(oldest_seen.map_or(oldest, |prev| prev.min(oldest)));
             }
-            if !combo_finished {
-                return Err(StepError::Failed("투자자 백필 연속조회 재시도 한도를 넘었습니다".to_owned()));
-            }
-            all_reached_end &= combo_reached_end;
+            all_reached_end &= !acc.stopped_at_target;
+            all_rows.extend(acc.rows);
         }
 
         let bound = if all_reached_end {
@@ -482,45 +360,27 @@ async fn backfill_investor_series(
 async fn fetch_program_day_scan(
     env: BackfillEnv<'_>,
     day: KstDate,
-    scan: (WireMarket, WireVenue, Venue),
+    scan: (ListedMarket, Venue),
     universe_nxt_map: &HashMap<StockCode, bool>,
     mut shutdown: watch::Receiver<bool>,
     aborted: &AtomicBool,
-) -> Result<(Vec<(StockCode, Venue, ProgramDay)>, bool), StepError> {
-    let (market, wire_venue, venue) = scan;
-    let kind = HistoryRequestKind::ProgramDaily { market, venue: wire_venue, dt: day.yyyymmdd() };
-    'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-        let mut cursor: Option<HistoryCursor> = None;
-        let mut scan_rows = Vec::new();
-        let mut any_raw_rows = false;
-        loop {
-            check_can_continue(env.calendar, env.ctx, &shutdown, aborted)?;
-            let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-            match env.ctx.fetch(&req, &mut shutdown).await {
-                Ok(response) => {
-                    let (rows, empty_response) = match response.payload {
-                        HistoryPayload::ProgramDaily { rows, empty_response } => (rows, empty_response),
-                        other => return Err(StepError::Failed(format!("예상치 못한 프로그램 응답 형식: {other:?}"))),
-                    };
-                    any_raw_rows |= !empty_response && response.raw_row_count > 0;
-                    for wire_row in rows {
-                        let (code, row) = <(StockCode, ProgramDay)>::try_from(wire_row).map_err(StepError::Failed)?;
-                        if universe_nxt_map.get(&code).is_some_and(|&nxt| venue == Venue::Krx || nxt) {
-                            scan_rows.push((code, venue, row));
-                        }
-                    }
-                    if empty_response || response.next.is_none() {
-                        return Ok((scan_rows, any_raw_rows));
-                    }
-                    cursor = response.next;
-                }
-                Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                Err(FetchError::DailyLimit(msg)) => return Err(StepError::DailyLimit(msg)),
-                Err(err) => return Err(StepError::Failed(err.to_string())),
+) -> Result<(Vec<(StockCode, Venue, ProgramDay)>, bool), FetchStop> {
+    let (market, venue) = scan;
+    let kind = HistoryRequestKind::ProgramDaily { market, venue, dt: day.yyyymmdd() };
+    fetch_paged(env.ctx, Some(env.calendar), kind, false, &mut shutdown, aborted, |(scan_rows, any_raw): &mut (Vec<(StockCode, Venue, ProgramDay)>, bool), response| {
+        let (rows, empty_response) = match response.payload {
+            HistoryPayload::ProgramDaily { rows, empty_response } => (rows, empty_response),
+            other => return Err(FetchStop::Failed(format!("예상치 못한 프로그램 응답 형식: {other:?}"))),
+        };
+        *any_raw |= !empty_response && response.raw_row_count > 0;
+        for (code, row) in rows {
+            if universe_nxt_map.get(&code).is_some_and(|&nxt| venue == Venue::Krx || nxt) {
+                scan_rows.push((code, venue, row));
             }
         }
-    }
-    Err(StepError::Failed("프로그램 백필 연속조회 재시도 한도를 넘었습니다".to_owned()))
+        Ok(empty_response)
+    })
+    .await
 }
 
 async fn extend_program_progress(
@@ -528,108 +388,13 @@ async fn extend_program_progress(
     expected: &[(StockCode, Venue)],
     progress: &mut BTreeMap<Series, FillBound>,
     bound: FillBound,
-) -> Result<(), StepError> {
+) -> Result<(), String> {
     let fills: Vec<(Series, FillBound)> = expected.iter().map(|&(code, venue)| (Series::Program(code, venue), bound)).collect();
-    writer.extend_fill_batch(&fills).await.map_err(store_err)?;
+    writer.extend_fill_batch(&fills).await.map_err(|err| err.to_string())?;
     for &(code, venue) in expected {
         let series = Series::Program(code, venue);
         progress.insert(series, merge_fill(progress.get(&series).copied(), bound));
     }
-    Ok(())
-}
-
-async fn backfill_program_stage(
-    env: BackfillEnv<'_>,
-    ordered: &[UniverseStock],
-    target_day: KstDate,
-    progress: &mut BTreeMap<Series, FillBound>,
-    shutdown: &watch::Receiver<bool>,
-) -> Result<(), StepError> {
-    let expected = stock_flow_series_ordered(ordered);
-    if expected.is_empty() {
-        return Ok(());
-    }
-    let universe_nxt_map: HashMap<StockCode, bool> = ordered.iter().map(|s| (s.code, s.nxt_enabled)).collect();
-    let scans = [
-        (WireMarket::Kospi, WireVenue::Krx, Venue::Krx),
-        (WireMarket::Kospi, WireVenue::Combined, Venue::Combined),
-        (WireMarket::Kosdaq, WireVenue::Krx, Venue::Krx),
-        (WireMarket::Kosdaq, WireVenue::Combined, Venue::Combined),
-    ];
-
-    let mut day = env.latest_closed_day;
-    let mut consecutive_empty_days = 0usize;
-    let mut oldest_non_empty: Option<KstDate> = expected
-        .iter()
-        .filter_map(|&(code, venue)| progress.get(&Series::Program(code, venue)).map(|b| b.filled_from))
-        .min();
-
-    while day >= target_day {
-        if is_observation_day(env.calendar, day) {
-            let all_covered = expected.iter().all(|&(code, venue)| {
-                progress
-                    .get(&Series::Program(code, venue))
-                    .is_some_and(|bound| bound.earliest.is_some() || bound.filled_from <= day)
-            });
-            if !all_covered {
-                let aborted = Arc::new(AtomicBool::new(false));
-                let mut results = stream::iter(scans)
-                    .map(|scan| {
-                        let rx = shutdown.clone();
-                        let aborted = Arc::clone(&aborted);
-                        let nxt_map = &universe_nxt_map;
-                        async move { fetch_program_day_scan(env, day, scan, nxt_map, rx, &aborted).await }
-                    })
-                    .buffer_unordered(env.ctx.max_in_flight);
-
-                let mut day_rows: Vec<(StockCode, Venue, ProgramDay)> = Vec::new();
-                let mut any_raw_rows = false;
-                let mut first_error: Option<StepError> = None;
-
-                while let Some(res) = results.next().await {
-                    match res {
-                        Ok((rows, raw)) => {
-                            day_rows.extend(rows);
-                            any_raw_rows |= raw;
-                        }
-                        Err(StepError::Aborted) => {}
-                        Err(err) => {
-                            aborted.store(true, Ordering::Relaxed);
-                            if first_error.is_none() {
-                                first_error = Some(err);
-                            }
-                        }
-                    }
-                }
-                if let Some(err) = first_error {
-                    return Err(err);
-                }
-
-                if any_raw_rows {
-                    consecutive_empty_days = 0;
-                    oldest_non_empty = Some(oldest_non_empty.map_or(day, |prev| prev.min(day)));
-                    if !day_rows.is_empty() {
-                        env.writer.put_program_days_batch(&day_rows).await.map_err(store_err)?;
-                    }
-                    extend_program_progress(env.writer, &expected, progress, FillBound { filled_from: day, earliest: None }).await?;
-                } else {
-                    consecutive_empty_days += 1;
-                    let (bound, stop_here) = if consecutive_empty_days >= 2 {
-                        let earliest_day = oldest_non_empty.unwrap_or(day);
-                        (FillBound { filled_from: earliest_day, earliest: Some(earliest_day) }, true)
-                    } else {
-                        (FillBound { filled_from: day, earliest: None }, false)
-                    };
-                    extend_program_progress(env.writer, &expected, progress, bound).await?;
-                    if stop_here {
-                        break;
-                    }
-                }
-            }
-        }
-        day = day.add_days(-1);
-    }
-
     Ok(())
 }
 
@@ -640,7 +405,7 @@ async fn backfill_foreign_stock(
     existing: Option<FillBound>,
     shutdown: watch::Receiver<bool>,
     aborted: &AtomicBool,
-) -> (Option<FillBound>, Result<(), StepError>) {
+) -> (Option<FillBound>, Result<(), FetchStop>) {
     let spec = PagedSeriesSpec {
         series: Series::ForeignHolding(code),
         kind: HistoryRequestKind::ForeignHolding { code: code.as_str().to_owned() },
@@ -656,9 +421,9 @@ async fn backfill_foreign_stock(
             env.ctx.record_ka10008_page_rows(response.raw_row_count);
             let (rows, empty_response) = match response.payload {
                 HistoryPayload::ForeignHolding { rows, empty_response } => (rows, empty_response),
-                other => return Err(StepError::Failed(format!("예상치 못한 외국인보유 응답 형식: {other:?}"))),
+                other => return Err(FetchStop::Failed(format!("예상치 못한 외국인보유 응답 형식: {other:?}"))),
             };
-            parse_dated_rows(rows, empty_response, existing, |row: &ForeignHoldingDay| row.day)
+            Ok(filter_dated_rows(rows, empty_response, existing, |row: &ForeignHoldingDay| row.day))
         },
         |rows, bound| async move { env.writer.put_foreign_days_and_extend(code, &rows, bound).await },
     )
@@ -672,7 +437,7 @@ async fn backfill_credit_stock(
     existing: Option<FillBound>,
     shutdown: watch::Receiver<bool>,
     aborted: &AtomicBool,
-) -> (Option<FillBound>, Result<(), StepError>) {
+) -> (Option<FillBound>, Result<(), FetchStop>) {
     let start_dt = existing.map_or(env.latest_closed_day, |b| b.filled_from);
     let spec = PagedSeriesSpec {
         series: Series::Credit(code),
@@ -688,72 +453,200 @@ async fn backfill_credit_stock(
         |response| {
             let (rows, empty_response) = match response.payload {
                 HistoryPayload::CreditBalance { rows, empty_response } => (rows, empty_response),
-                other => return Err(StepError::Failed(format!("예상치 못한 신용잔고 응답 형식: {other:?}"))),
+                other => return Err(FetchStop::Failed(format!("예상치 못한 신용잔고 응답 형식: {other:?}"))),
             };
-            parse_dated_rows(rows, empty_response, existing, |row: &CreditDay| row.day)
+            let no_credit_rows = empty_response || rows.is_empty();
+            Ok(filter_dated_rows(rows, no_credit_rows, existing, |row: &CreditDay| row.day))
         },
         |rows, bound| async move { env.writer.put_credit_days_and_extend(code, &rows, bound).await },
     )
     .await
 }
 
-async fn run_concurrent_backfill<I, Fetch, Fut>(
-    items: Vec<(Series, I)>,
-    target_day: Option<KstDate>,
-    max_in_flight: usize,
-    stage: &str,
-    progress: &mut BTreeMap<Series, FillBound>,
-    shutdown: &watch::Receiver<bool>,
-    fetch: Fetch,
-) -> Option<BackfillStop>
-where
-    Fetch: Fn(I, Option<FillBound>, watch::Receiver<bool>, Arc<AtomicBool>) -> Fut,
-    Fut: Future<Output = (Option<FillBound>, Result<(), StepError>)>,
-{
-    let pending: Vec<(Series, I, Option<FillBound>)> = items
-        .into_iter()
-        .filter(|(series, _)| !is_series_covered(progress, *series, target_day))
-        .map(|(series, item)| (series, item, progress.get(&series).copied()))
-        .collect();
-    if pending.is_empty() {
-        return None;
+struct BackfillRunner<'a, F> {
+    env: BackfillEnv<'a>,
+    universe: &'a [UniverseStock],
+    ordered: Vec<UniverseStock>,
+    progress: BTreeMap<Series, FillBound>,
+    on_status: F,
+    failed_count: usize,
+    last_error: Option<String>,
+}
+
+impl<'a, F: FnMut(&BackfillStatus)> BackfillRunner<'a, F> {
+    fn emit_status(&mut self, stage: Option<&str>, daily_limit: bool) -> BackfillStatus {
+        let status = compute_backfill_status(
+            &self.progress,
+            self.universe,
+            self.env.calendar,
+            self.env.latest_closed_day,
+            stage.map(str::to_owned),
+            daily_limit,
+            self.env.ctx.ka10008_rows_per_page(),
+        );
+        (self.on_status)(&status);
+        status
     }
 
-    let aborted = Arc::new(AtomicBool::new(false));
-    let mut stop: Option<BackfillStop> = None;
+    async fn run_stage<I, Fetch, Fut>(
+        &mut self,
+        stage: &str,
+        announce: bool,
+        items: Vec<(Series, I)>,
+        target_day: Option<KstDate>,
+        shutdown: &watch::Receiver<bool>,
+        fetch: Fetch,
+    ) -> Result<Option<BackfillOutcome>, String>
+    where
+        Fetch: Fn(I, Option<FillBound>, watch::Receiver<bool>, std::sync::Arc<AtomicBool>) -> Fut,
+        Fut: Future<Output = (Option<FillBound>, Result<(), FetchStop>)>,
+    {
+        if announce {
+            self.emit_status(Some(stage), false);
+        }
+        let pending: Vec<(Series, I, Option<FillBound>)> = items
+            .into_iter()
+            .filter(|(series, _)| !is_series_covered(&self.progress, *series, target_day))
+            .map(|(series, item)| (series, item, self.progress.get(&series).copied()))
+            .collect();
+        if pending.is_empty() {
+            return Ok(None);
+        }
 
-    let mut results = stream::iter(pending)
-        .map(|(series, item, existing)| {
-            let fut = fetch(item, existing, shutdown.clone(), Arc::clone(&aborted));
+        let env = self.env;
+        let mut runner = start_concurrent(pending, env.ctx, shutdown, |(series, item, existing), rx, aborted| {
+            let fut = fetch(item, existing, rx, aborted);
             async move { (series, fut.await) }
-        })
-        .buffer_unordered(max_in_flight);
+        });
+        while let Some((series, (updated_bound, result))) = runner.next(env.ctx.clock, |_| { self.emit_status(Some(stage), false); }).await {
+            if let Some(bound) = updated_bound {
+                self.progress.insert(series, bound);
+            }
+            match result {
+                Ok(()) => {}
+                Err(FetchStop::Failed(err)) => {
+                    tracing::warn!(stage, %err, "백필 항목에 실패해 다음 항목으로 넘어갑니다");
+                    self.failed_count += 1;
+                    self.last_error = Some(err);
+                }
+                Err(other) => runner.record_stop(other),
+            }
+        }
 
-    while let Some((series, (updated_bound, result))) = results.next().await {
-        if let Some(bound) = updated_bound {
-            progress.insert(series, bound);
+        if let Some(stop) = runner.into_stop() {
+            let status = self.emit_status(Some(stage), stop.is_daily_limit());
+            return Ok(Some(runner_stop_into_outcome(stop, status)));
         }
-        match result {
-            Ok(()) | Err(StepError::Aborted) => {}
-            Err(StepError::DailyLimit(message)) => {
-                aborted.store(true, Ordering::Relaxed);
-                stop.get_or_insert(BackfillStop::DailyLimit(message));
-            }
-            Err(StepError::WindowClosed) => {
-                aborted.store(true, Ordering::Relaxed);
-                stop.get_or_insert(BackfillStop::WindowClosed);
-            }
-            Err(StepError::Shutdown) => {
-                aborted.store(true, Ordering::Relaxed);
-                stop.get_or_insert(BackfillStop::Shutdown);
-            }
-            Err(StepError::Failed(err)) => {
-                tracing::warn!(stage, %err, "백필 항목에 실패해 다음 항목으로 넘어갑니다");
-            }
-        }
+        Ok(None)
     }
 
-    stop
+    async fn run_program_stage(
+        &mut self,
+        stage: &str,
+        target_day: KstDate,
+        shutdown: &watch::Receiver<bool>,
+    ) -> Result<Option<BackfillOutcome>, String> {
+        self.emit_status(Some(stage), false);
+        let expected = stock_flow_series_ordered(&self.ordered);
+        if expected.is_empty() {
+            return Ok(None);
+        }
+        let universe_nxt_map: HashMap<StockCode, bool> = self.ordered.iter().map(|s| (s.code, s.nxt_enabled)).collect();
+        let scans = vec![
+            (ListedMarket::Kospi, Venue::Krx),
+            (ListedMarket::Kospi, Venue::Combined),
+            (ListedMarket::Kosdaq, Venue::Krx),
+            (ListedMarket::Kosdaq, Venue::Combined),
+        ];
+
+        let mut day = self.env.latest_closed_day;
+        let mut consecutive_empty_days = 0usize;
+        let mut oldest_non_empty: Option<KstDate> = expected
+            .iter()
+            .filter_map(|&(code, venue)| self.progress.get(&Series::Program(code, venue)).map(|b| b.filled_from))
+            .min();
+        let mut last_beat = self.env.ctx.clock.now().unix();
+
+        while day >= target_day {
+            if is_observation_day(self.env.calendar, day) {
+                let all_covered = expected.iter().all(|&(code, venue)| {
+                    self.progress
+                        .get(&Series::Program(code, venue))
+                        .is_some_and(|bound| bound.earliest.is_some() || bound.filled_from <= day)
+                });
+                if !all_covered {
+                    let mut day_rows: Vec<(StockCode, Venue, ProgramDay)> = Vec::new();
+                    let mut any_raw_rows = false;
+                    let mut day_failed = false;
+                    let env = self.env;
+                    let mut runner = start_concurrent(scans.clone(), env.ctx, shutdown, |scan, rx, aborted| {
+                        let nxt_map = &universe_nxt_map;
+                        async move { fetch_program_day_scan(env, day, scan, nxt_map, rx, &aborted).await }
+                    });
+                    while let Some(res) = runner
+                        .next(env.ctx.clock, |now| {
+                            last_beat = now.unix();
+                            self.emit_status(Some(stage), false);
+                        })
+                        .await
+                    {
+                        match res {
+                            Ok((rows, raw)) => {
+                                day_rows.extend(rows);
+                                any_raw_rows |= raw;
+                            }
+                            Err(FetchStop::Failed(err)) => {
+                                tracing::warn!(stage, %err, "프로그램 백필 조회에 실패했습니다");
+                                day_failed = true;
+                                self.failed_count += 1;
+                                self.last_error = Some(err);
+                            }
+                            Err(other) => runner.record_stop(other),
+                        }
+                    }
+
+                    if let Some(stop) = runner.into_stop() {
+                        let status = self.emit_status(Some(stage), stop.is_daily_limit());
+                        return Ok(Some(runner_stop_into_outcome(stop, status)));
+                    }
+                    if day_failed {
+                        day = day.add_days(-1);
+                        continue;
+                    }
+
+                    if any_raw_rows {
+                        consecutive_empty_days = 0;
+                        oldest_non_empty = Some(oldest_non_empty.map_or(day, |prev| prev.min(day)));
+                        if !day_rows.is_empty() {
+                            self.env.writer.put_program_days_batch(&day_rows).await.map_err(|err| err.to_string())?;
+                        }
+                        extend_program_progress(self.env.writer, &expected, &mut self.progress, FillBound { filled_from: day, earliest: None }).await?;
+                    } else {
+                        consecutive_empty_days += 1;
+                        let (bound, stop_here) = if consecutive_empty_days >= 2 {
+                            let earliest_day = oldest_non_empty.unwrap_or(day);
+                            (FillBound { filled_from: earliest_day, earliest: Some(earliest_day) }, true)
+                        } else {
+                            (FillBound { filled_from: day, earliest: None }, false)
+                        };
+                        extend_program_progress(self.env.writer, &expected, &mut self.progress, bound).await?;
+                        if stop_here {
+                            break;
+                        }
+                    }
+
+                    let now = self.env.ctx.clock.now().unix();
+                    if now.saturating_sub(last_beat) >= STATUS_HEARTBEAT_SECS {
+                        self.emit_status(Some(stage), false);
+                        last_beat = now;
+                    }
+                }
+            }
+            day = day.add_days(-1);
+        }
+
+        Ok(None)
+    }
 }
 
 pub async fn run_backfill_pass<F>(
@@ -761,14 +654,13 @@ pub async fn run_backfill_pass<F>(
     ctx: &FetchContext<'_>,
     scope: BackfillScope<'_>,
     shutdown: &mut watch::Receiver<bool>,
-    mut on_status: F,
+    on_status: F,
 ) -> Result<BackfillOutcome, String>
 where
     F: FnMut(&BackfillStatus),
 {
     let BackfillScope { calendar, data_dir, shared_dir, universe, latest_closed_day } = scope;
-
-    let mut progress = writer.reader().fill_progress_all().await.map_err(|err| err.to_string())?;
+    let progress = writer.reader().fill_progress_all().await.map_err(|err| err.to_string())?;
     let ordered = load_turnover_order(data_dir, shared_dir, writer, universe, latest_closed_day).await;
     let stock_feeds = stock_ohlcv_feeds_ordered(&ordered);
     let idx_feeds = index_feeds();
@@ -781,63 +673,46 @@ where
     let d490 = observation_days_back(calendar, latest_closed_day, STAGE_FLOW_FINAL_DAYS);
 
     let env = BackfillEnv { writer, ctx, calendar, latest_closed_day };
-    let report = |stage: &str, progress: &BTreeMap<Series, FillBound>, daily_limit: bool, on_status: &mut F| -> BackfillStatus {
-        let st = compute_backfill_status(progress, universe, calendar, latest_closed_day, Some(stage.to_owned()), daily_limit, ctx.ka10008_rows_per_page());
-        on_status(&st);
-        st
-    };
-
-    macro_rules! run_stage {
-        ($stage:expr, $items:expr, $target:expr, $fetch:expr) => {
-            report($stage, &progress, false, &mut on_status);
-            run_stage!(quiet $stage, $items, $target, $fetch);
-        };
-        (quiet $stage:expr, $items:expr, $target:expr, $fetch:expr) => {
-            if let Some(stop) = run_concurrent_backfill($items, $target, ctx.max_in_flight, $stage, &mut progress, shutdown, $fetch).await {
-                let st = report($stage, &progress, stop.is_daily_limit(), &mut on_status);
-                return Ok(stop.into_outcome(st));
-            }
-        };
-    }
-
-    macro_rules! run_program {
-        ($stage:expr, $target:expr) => {
-            report($stage, &progress, false, &mut on_status);
-            match backfill_program_stage(env, &ordered, $target, &mut progress, shutdown).await {
-                Ok(()) | Err(StepError::Aborted) => {}
-                Err(StepError::DailyLimit(message)) => {
-                    return Ok(BackfillOutcome::DailyLimitReached { status: report($stage, &progress, true, &mut on_status), message });
-                }
-                Err(StepError::WindowClosed) => return Ok(BackfillOutcome::WindowClosed(report($stage, &progress, false, &mut on_status))),
-                Err(StepError::Shutdown) => return Ok(BackfillOutcome::Shutdown(report($stage, &progress, false, &mut on_status))),
-                Err(StepError::Failed(err)) => tracing::warn!(stage = $stage, %err, "백필 항목에 실패해 다음 항목으로 넘어갑니다"),
-            }
-        };
-    }
-
     let minute_items = |feeds: &[Feed]| -> Vec<(Series, Feed)> { feeds.iter().map(|&f| (Series::Minute(f), f)).collect() };
     let daily_items = |feeds: &[Feed]| -> Vec<(Series, Feed)> { feeds.iter().map(|&f| (Series::Daily(f), f)).collect() };
     let investor_items = || -> Vec<(Series, (StockCode, Venue))> { flow_series.iter().map(|&sv| (Series::Investor(sv.0, sv.1), sv)).collect() };
     let foreign_items = || -> Vec<(Series, StockCode)> { ordered.iter().map(|s| (Series::ForeignHolding(s.code), s.code)).collect() };
     let credit_items = || -> Vec<(Series, StockCode)> { ordered.iter().map(|s| (Series::Credit(s.code), s.code)).collect() };
 
-    run_stage!("stage1_20d_minute", minute_items(&all_feeds), Some(d20), |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d20), ex, rx, &ab).await });
-    run_stage!("stage1_20d_daily", daily_items(&all_feeds), Some(d20), |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d20), ex, rx, &ab).await });
-    run_stage!("stage2_120d_minute", minute_items(&all_feeds), Some(d120), |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d120), ex, rx, &ab).await });
-    run_stage!("stage2_120d_daily", daily_items(&all_feeds), Some(d120), |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d120), ex, rx, &ab).await });
-    run_stage!("stage2_120d_investor", investor_items(), Some(d120), |(c, v), ex, rx, ab| async move { backfill_investor_series(env, c, v, d120, ex, rx, &ab).await });
-    run_program!("stage2_120d_program", d120);
-    run_stage!("stage2_120d_foreign", foreign_items(), Some(d120), |c, ex, rx, ab| async move { backfill_foreign_stock(env, c, d120, ex, rx, &ab).await });
-    run_stage!("stage3_250d_minute", minute_items(&stock_feeds), Some(d250), |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d250), ex, rx, &ab).await });
-    run_stage!(quiet "stage3_full_index_minute", minute_items(&idx_feeds), None, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, None, ex, rx, &ab).await });
-    run_stage!("stage3_full_daily", daily_items(&all_feeds), None, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, None, ex, rx, &ab).await });
-    run_stage!("stage3_490d_investor", investor_items(), Some(d490), |(c, v), ex, rx, ab| async move { backfill_investor_series(env, c, v, d490, ex, rx, &ab).await });
-    run_program!("stage3_490d_program", d490);
-    run_stage!("stage3_490d_foreign", foreign_items(), Some(d490), |c, ex, rx, ab| async move { backfill_foreign_stock(env, c, d490, ex, rx, &ab).await });
-    run_stage!("stage4_120d_credit", credit_items(), Some(d120), |c, ex, rx, ab| async move { backfill_credit_stock(env, c, d120, ex, rx, &ab).await });
-    run_stage!("stage4_250d_credit", credit_items(), Some(d250), |c, ex, rx, ab| async move { backfill_credit_stock(env, c, d250, ex, rx, &ab).await });
+    let mut runner = BackfillRunner {
+        env,
+        universe,
+        ordered: ordered.clone(),
+        progress,
+        on_status,
+        failed_count: 0,
+        last_error: None,
+    };
 
-    let final_status = compute_backfill_status(&progress, universe, calendar, latest_closed_day, None, false, ctx.ka10008_rows_per_page());
-    on_status(&final_status);
-    Ok(BackfillOutcome::Complete(final_status))
+    if let Some(out) = runner.run_stage("stage1_20d_minute", true, minute_items(&all_feeds), Some(d20), shutdown, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d20), ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage1_20d_daily", true, daily_items(&all_feeds), Some(d20), shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d20), ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage2_120d_minute", true, minute_items(&all_feeds), Some(d120), shutdown, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d120), ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage2_120d_daily", true, daily_items(&all_feeds), Some(d120), shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d120), ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage2_120d_investor", true, investor_items(), Some(d120), shutdown, |(c, v), ex, rx, ab| async move { backfill_investor_series(env, c, v, d120, ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_program_stage("stage2_120d_program", d120, shutdown).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage2_120d_foreign", true, foreign_items(), Some(d120), shutdown, |c, ex, rx, ab| async move { backfill_foreign_stock(env, c, d120, ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage3_250d_minute", true, minute_items(&stock_feeds), Some(d250), shutdown, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d250), ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage3_full_index_minute", false, minute_items(&idx_feeds), None, shutdown, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, None, ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage3_full_daily", true, daily_items(&all_feeds), None, shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, None, ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage3_490d_investor", true, investor_items(), Some(d490), shutdown, |(c, v), ex, rx, ab| async move { backfill_investor_series(env, c, v, d490, ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_program_stage("stage3_490d_program", d490, shutdown).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage3_490d_foreign", true, foreign_items(), Some(d490), shutdown, |c, ex, rx, ab| async move { backfill_foreign_stock(env, c, d490, ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage4_120d_credit", true, credit_items(), Some(d120), shutdown, |c, ex, rx, ab| async move { backfill_credit_stock(env, c, d120, ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage4_250d_credit", true, credit_items(), Some(d250), shutdown, |c, ex, rx, ab| async move { backfill_credit_stock(env, c, d250, ex, rx, &ab).await }).await? { return Ok(out); }
+
+    let final_status = runner.emit_status(None, false);
+    if runner.failed_count > 0 {
+        Ok(BackfillOutcome::Partial {
+            status: final_status,
+            failed_count: runner.failed_count,
+            last_error: runner.last_error,
+        })
+    } else {
+        Ok(BackfillOutcome::Complete(final_status))
+    }
 }

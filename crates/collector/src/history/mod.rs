@@ -8,6 +8,7 @@ pub mod backfill;
 pub mod backfill_plan;
 pub mod client;
 pub mod config;
+pub mod fetch;
 pub mod nightly;
 pub mod run;
 pub mod schedule;

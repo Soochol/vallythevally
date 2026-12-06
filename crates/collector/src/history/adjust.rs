@@ -1,21 +1,22 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 
-use domain::{Feed, KstDate, StockCode, Venue};
+use domain::{Feed, KstDate, Ohlcv, StockCode, Venue};
 use server::history::{
-    AdjustmentRatio, AdjustmentState, DailyBar, FillBound, HistoryError, HistoryWriter, MinuteBar, MinuteDay, MinuteOfDay, RebuildPlan, Series, VenueRebuild,
+    AdjustmentRatio, AdjustmentState, DailyBar, FillBound, HistoryError, HistoryWriter, MinuteOfDay, RebuildPlan, Series, VenueRebuild,
 };
 use server::shared_data::{Board, DataKind as SharedDataKind, SnapshotBody};
 use tokio::sync::watch;
 
 use crate::calendar::Calendar;
 use crate::history::client::FetchError;
+use crate::history::fetch::{FetchStop, MinuteFetchPlan, fetch_minute_pages, fetch_paged};
 use crate::history::run::FetchContext;
 use crate::history::schedule::{observation_days_back, previous_observation_day};
-use crate::history::wire::{HistoryCursor, HistoryFetchRequest, HistoryPayload, HistoryRequestKind, WireDailyBar, WireMinuteBar, WireVenue};
+use crate::history::wire::{HistoryFetchRequest, HistoryPayload, HistoryRequestKind};
 
-const MAX_LANE_LOST_RESTARTS: usize = 3;
 const REBUILD_MINUTE_DAYS: usize = 250;
 const REGULAR_CLOSE_MINUTE: u16 = 15 * 60 + 30;
 
@@ -42,6 +43,16 @@ impl fmt::Display for RebuildFailure {
 
 impl std::error::Error for RebuildFailure {}
 
+impl From<FetchStop> for RebuildFailure {
+    fn from(stop: FetchStop) -> Self {
+        match stop {
+            FetchStop::DailyLimit(msg) => RebuildFailure::DailyLimit(msg),
+            FetchStop::Shutdown | FetchStop::WindowClosed | FetchStop::Aborted => RebuildFailure::Shutdown,
+            FetchStop::Failed(msg) => RebuildFailure::Fetch(FetchError::Failed(msg)),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MorningCheckOutcome {
     NoSnapshot,
@@ -50,6 +61,13 @@ pub enum MorningCheckOutcome {
         rebuilt: usize,
         daily_limit_reached: bool,
     },
+}
+
+fn ohlc_prices_differ(left: &Ohlcv, right: &Ohlcv) -> bool {
+    left.open() != right.open()
+        || left.high() != right.high()
+        || left.low() != right.low()
+        || left.close() != right.close()
 }
 
 pub fn detect_daily_mismatch(stored: &[DailyBar], fetched: &[DailyBar], target_day: KstDate) -> Option<(KstDate, AdjustmentRatio)> {
@@ -68,7 +86,7 @@ pub fn detect_daily_mismatch(stored: &[DailyBar], fetched: &[DailyBar], target_d
         let Some(&stored_bar) = stored_by_day.get(&bar.day) else {
             continue;
         };
-        if stored_bar.ohlcv != bar.ohlcv {
+        if ohlc_prices_differ(&stored_bar.ohlcv, &bar.ohlcv) && stored_bar.ohlcv.close() != bar.ohlcv.close() {
             let replace = latest_mismatch.is_none_or(|(prev_day, _, _)| bar.day > prev_day);
             if replace {
                 latest_mismatch = Some((bar.day, stored_bar, bar));
@@ -77,7 +95,12 @@ pub fn detect_daily_mismatch(stored: &[DailyBar], fetched: &[DailyBar], target_d
     }
 
     let (mismatch_day, stored_bar, fetched_bar) = latest_mismatch?;
-    let ratio = AdjustmentRatio::new(fetched_bar.ohlcv.close().centi(), stored_bar.ohlcv.close().centi()).ok()?;
+    let num = fetched_bar.ohlcv.close().centi();
+    let den = stored_bar.ohlcv.close().centi();
+    if num == den {
+        return None;
+    }
+    let ratio = AdjustmentRatio::new(num, den).ok()?;
     let adjustment_day = fetched
         .iter()
         .map(|bar| bar.day)
@@ -97,133 +120,33 @@ pub async fn record_detected_adjustment(
     writer.record_adjustment(code, adjustment_day, ratio, found_on).await
 }
 
-fn decode_daily_rows(rows: Vec<WireDailyBar>) -> Result<Vec<DailyBar>, RebuildFailure> {
-    rows.into_iter()
-        .map(|row| DailyBar::try_from(row).map_err(RebuildFailure::InvalidData))
-        .collect()
-}
-
-fn decode_minute_rows(rows: Vec<WireMinuteBar>) -> Result<Vec<(KstDate, MinuteBar)>, RebuildFailure> {
-    rows.into_iter()
-        .map(|row| <(KstDate, MinuteBar)>::try_from(row).map_err(RebuildFailure::InvalidData))
-        .collect()
-}
-
 async fn fetch_full_daily(
     ctx: &FetchContext<'_>,
     code: StockCode,
     venue: Venue,
-    today: KstDate,
+    cutoff_day: KstDate,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<Vec<DailyBar>, RebuildFailure> {
     let kind = HistoryRequestKind::Daily {
         code: code.as_str().to_owned(),
-        venue: venue.into(),
-        base: today.yyyymmdd(),
+        venue,
+        base: cutoff_day.yyyymmdd(),
     };
-    'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-        let mut by_day: BTreeMap<KstDate, DailyBar> = BTreeMap::new();
-        let mut cursor: Option<HistoryCursor> = None;
-        loop {
-            if *shutdown.borrow() {
-                return Err(RebuildFailure::Shutdown);
-            }
-            let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-            match ctx.fetch(&req, shutdown).await {
-                Ok(response) => {
-                    let (rows, empty_response) = match response.payload {
-                        HistoryPayload::Daily { rows, empty_response } => (rows, empty_response),
-                        other => return Err(RebuildFailure::InvalidData(format!("예상치 못한 일봉 응답 형식: {other:?}"))),
-                    };
-                    for bar in decode_daily_rows(rows)? {
-                        by_day.entry(bar.day).or_insert(bar);
-                    }
-                    if empty_response || response.next.is_none() {
-                        return Ok(by_day.into_values().collect());
-                    }
-                    cursor = response.next;
-                }
-                Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => {
-                    continue 'attempt;
-                }
-                Err(FetchError::UnknownSymbol) => return Ok(Vec::new()),
-                Err(FetchError::DailyLimit(msg)) => return Err(RebuildFailure::DailyLimit(msg)),
-                Err(err) => return Err(RebuildFailure::Fetch(err)),
+    let aborted = AtomicBool::new(false);
+    let by_day: BTreeMap<KstDate, DailyBar> = fetch_paged(ctx, None, kind, true, shutdown, &aborted, |by_day: &mut BTreeMap<KstDate, DailyBar>, response| {
+        let (rows, empty_response) = match response.payload {
+            HistoryPayload::Daily { rows, empty_response } => (rows, empty_response),
+            other => return Err(FetchStop::Failed(format!("예상치 못한 일봉 응답 형식: {other:?}"))),
+        };
+        for bar in rows {
+            if bar.day <= cutoff_day {
+                by_day.entry(bar.day).or_insert(bar);
             }
         }
-    }
-    Err(RebuildFailure::Fetch(FetchError::LaneLost("일봉 재구축 연속조회 재시도 한도를 넘었습니다".to_owned())))
-}
-
-async fn fetch_recent_minutes(
-    ctx: &FetchContext<'_>,
-    code: StockCode,
-    venue: Venue,
-    today: KstDate,
-    minute_cutoff: KstDate,
-    shutdown: &mut watch::Receiver<bool>,
-) -> Result<(Vec<MinuteDay>, bool), RebuildFailure> {
-    let kind = HistoryRequestKind::Minute {
-        code: code.as_str().to_owned(),
-        venue: venue.into(),
-        base: today.yyyymmdd(),
-    };
-    for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-        let mut by_day: BTreeMap<KstDate, BTreeMap<MinuteOfDay, MinuteBar>> = BTreeMap::new();
-        let mut cursor: Option<HistoryCursor> = None;
-        let mut reached_earliest = false;
-        let mut restart = false;
-        loop {
-            if *shutdown.borrow() {
-                return Err(RebuildFailure::Shutdown);
-            }
-            let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-            match ctx.fetch(&req, shutdown).await {
-                Ok(response) => {
-                    let (rows, empty_response) = match response.payload {
-                        HistoryPayload::Minute { rows, empty_response } => (rows, empty_response),
-                        other => return Err(RebuildFailure::InvalidData(format!("예상치 못한 분봉 응답 형식: {other:?}"))),
-                    };
-                    let parsed = decode_minute_rows(rows)?;
-                    let oldest_in_page = parsed.iter().map(|(day, _)| *day).min();
-                    for (day, bar) in parsed {
-                        by_day.entry(day).or_default().entry(bar.minute()).or_insert(bar);
-                    }
-                    if empty_response || response.next.is_none() {
-                        reached_earliest = true;
-                        break;
-                    }
-                    if oldest_in_page.is_some_and(|oldest| oldest < minute_cutoff) {
-                        break;
-                    }
-                    cursor = response.next;
-                }
-                Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => {
-                    restart = true;
-                    break;
-                }
-                Err(FetchError::UnknownSymbol) => {
-                    reached_earliest = true;
-                    by_day.clear();
-                    break;
-                }
-                Err(FetchError::DailyLimit(msg)) => return Err(RebuildFailure::DailyLimit(msg)),
-                Err(err) => return Err(RebuildFailure::Fetch(err)),
-            }
-        }
-        if restart {
-            continue;
-        }
-        let mut minute_days = Vec::with_capacity(by_day.len());
-        for (day, bars_map) in by_day {
-            let bars: Vec<MinuteBar> = bars_map.into_values().collect();
-            if !bars.is_empty() {
-                minute_days.push(MinuteDay::new(day, bars).map_err(RebuildFailure::Store)?);
-            }
-        }
-        return Ok((minute_days, reached_earliest));
-    }
-    Err(RebuildFailure::Fetch(FetchError::LaneLost("분봉 재구축 연속조회 재시도 한도를 넘었습니다".to_owned())))
+        Ok(empty_response)
+    })
+    .await?;
+    Ok(by_day.into_values().collect())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,7 +154,8 @@ pub struct RebuildTarget {
     pub code: StockCode,
     pub nxt_enabled: bool,
     pub adjustment_day: KstDate,
-    pub today: KstDate,
+    pub cutoff_day: KstDate,
+    pub rebuilt_on: KstDate,
 }
 
 pub async fn rebuild_stock(
@@ -241,7 +165,7 @@ pub async fn rebuild_stock(
     target: RebuildTarget,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<(), RebuildFailure> {
-    let RebuildTarget { code, nxt_enabled, adjustment_day, today } = target;
+    let RebuildTarget { code, nxt_enabled, adjustment_day, cutoff_day, rebuilt_on } = target;
     let mut venues = BTreeSet::new();
     venues.insert(Venue::Krx);
     if nxt_enabled {
@@ -252,19 +176,26 @@ pub async fn rebuild_stock(
         venues.insert(stored);
     }
 
-    let minute_cutoff = observation_days_back(calendar, today, REBUILD_MINUTE_DAYS);
+    let minute_cutoff = observation_days_back(calendar, cutoff_day, REBUILD_MINUTE_DAYS);
     let mut venue_rebuilds = Vec::with_capacity(venues.len());
+    let aborted = AtomicBool::new(false);
 
     for venue in venues {
-        let daily_bars = fetch_full_daily(ctx, code, venue, today, shutdown).await?;
-        let (minute_days, reached_earliest) = fetch_recent_minutes(ctx, code, venue, today, minute_cutoff, shutdown).await?;
+        let daily_bars = fetch_full_daily(ctx, code, venue, cutoff_day, shutdown).await?;
+        let minute_plan = MinuteFetchPlan {
+            feed: Feed::Stock(code, venue),
+            base_day: cutoff_day,
+            stop_before_day: Some(minute_cutoff),
+            max_day_inclusive: cutoff_day,
+        };
+        let minute_res = fetch_minute_pages(ctx, None, minute_plan, shutdown, &aborted).await?;
 
         let existing_minute = writer
             .reader()
             .fill_bound(Series::Minute(Feed::Stock(code, venue)))
             .await
             .map_err(RebuildFailure::Store)?;
-        let new_oldest_minute = minute_days.first().map(MinuteDay::day);
+        let new_oldest_minute = minute_res.oldest_complete_day;
         let combined_minute_from = match (existing_minute.map(|b| b.filled_from), new_oldest_minute) {
             (Some(a), Some(b)) => Some(a.min(b)),
             (Some(a), None) => Some(a),
@@ -272,7 +203,7 @@ pub async fn rebuild_stock(
             (None, None) => None,
         };
         let minute_fill = combined_minute_from.map(|filled_from| {
-            let earliest = if reached_earliest {
+            let earliest = if minute_res.reached_earliest {
                 match existing_minute.and_then(|b| b.earliest) {
                     Some(prev) => Some(prev.min(filled_from)),
                     None => Some(filled_from),
@@ -289,7 +220,7 @@ pub async fn rebuild_stock(
 
         venue_rebuilds.push(VenueRebuild {
             venue,
-            minute_days,
+            minute_days: minute_res.days,
             minute_fill,
             daily_bars,
             daily_fill,
@@ -299,8 +230,8 @@ pub async fn rebuild_stock(
     let plan = RebuildPlan {
         code,
         adjustment_day,
-        rebuilt_on: today,
-        scale_minutes_before: Some(adjustment_day),
+        rebuilt_on,
+        scale_minutes_before: Some(cutoff_day.add_days(1)),
         venues: venue_rebuilds,
     };
 
@@ -315,7 +246,8 @@ pub async fn process_pending_adjustments(
     ctx: &FetchContext<'_>,
     calendar: &Calendar,
     universe_nxt_map: &HashMap<StockCode, bool>,
-    today: KstDate,
+    cutoff_day: KstDate,
+    rebuilt_on: KstDate,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<usize, RebuildFailure> {
     let pending = writer.reader().pending_adjustments().await.map_err(RebuildFailure::Store)?;
@@ -329,7 +261,8 @@ pub async fn process_pending_adjustments(
             code: event.code,
             nxt_enabled,
             adjustment_day: event.day,
-            today,
+            cutoff_day,
+            rebuilt_on,
         };
         match rebuild_stock(writer, ctx, calendar, target, shutdown).await {
             Ok(()) => {
@@ -344,6 +277,14 @@ pub async fn process_pending_adjustments(
         }
     }
     Ok(rebuilt)
+}
+
+pub fn has_morning_snapshot(shared_dir: &Path, today: KstDate) -> bool {
+    let board = Board::<SnapshotBody>::new(SharedDataKind::SnapshotKrx);
+    board.poll(shared_dir);
+    board
+        .current()
+        .is_some_and(|loaded| loaded.header.observation_date == today.yyyymmdd())
 }
 
 pub async fn run_morning_check(
@@ -396,8 +337,8 @@ pub async fn run_morning_check(
         let req = HistoryFetchRequest {
             kind: HistoryRequestKind::Daily {
                 code: code.as_str().to_owned(),
-                venue: WireVenue::Krx,
-                base: today.yyyymmdd(),
+                venue: Venue::Krx,
+                base: prev_day.yyyymmdd(),
             },
             cursor: None,
         };
@@ -413,11 +354,10 @@ pub async fn run_morning_check(
                 continue;
             }
         };
-        let rows = match response.payload {
-            HistoryPayload::Daily { rows, .. } => rows,
+        let fetched: Vec<DailyBar> = match response.payload {
+            HistoryPayload::Daily { rows, .. } => rows.into_iter().filter(|bar| bar.day <= prev_day).collect(),
             _ => continue,
         };
-        let fetched: Vec<DailyBar> = rows.into_iter().filter_map(|r| DailyBar::try_from(r).ok()).collect();
         let Some(oldest) = fetched.iter().map(|bar| bar.day).min() else {
             continue;
         };
@@ -436,7 +376,8 @@ pub async fn run_morning_check(
                     code,
                     nxt_enabled,
                     adjustment_day,
-                    today,
+                    cutoff_day: prev_day,
+                    rebuilt_on: today,
                 };
                 match rebuild_stock(writer, ctx, calendar, target, shutdown).await {
                     Ok(()) => rebuilt += 1,
@@ -497,5 +438,26 @@ mod tests {
         assert_eq!(adj_day, d(6));
         assert_eq!(ratio.num(), 5_000 * 100);
         assert_eq!(ratio.den(), 10_000 * 100);
+    }
+
+    #[test]
+    fn detect_daily_mismatch_ignores_volume_only_and_same_close_diffs() {
+        let stored = vec![bar(d(5), 10_200, 120)];
+        let volume_only = vec![bar(d(6), 10_500, 150), bar(d(5), 10_200, 999)];
+        assert_eq!(detect_daily_mismatch(&stored, &volume_only, d(6)), None);
+
+        let same_close_diff_open = DailyBar {
+            day: d(5),
+            ohlcv: Ohlcv::try_new(
+                Price::from_centi(10_100 * 100).unwrap(),
+                Price::from_centi(10_300 * 100).unwrap(),
+                Price::from_centi(10_000 * 100).unwrap(),
+                Price::from_centi(10_200 * 100).unwrap(),
+                Volume(120),
+            )
+            .unwrap(),
+            traded_won: None,
+        };
+        assert_eq!(detect_daily_mismatch(&stored, &[bar(d(6), 10_500, 150), same_close_diff_open], d(6)), None);
     }
 }

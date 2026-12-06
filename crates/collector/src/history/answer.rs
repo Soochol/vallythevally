@@ -7,7 +7,7 @@ use axum::http::{HeaderName, HeaderValue};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::post;
 use domain::{IndexCode, KstDate, Period, StockCode};
-use rest_pool::{CoolingCause, PoolError, RestPool};
+use rest_pool::{PoolError, RestPool};
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, UnixSeconds};
 use server::kiwoom::api::{
     AfterCloseInvestorTrade, DailyChart, DailyStockPrice, IndexDailyChart, IndexMinuteChart, MinuteChart, StockForeignHoldings, StockInvestorChart, StockProgramStatus,
@@ -18,8 +18,8 @@ use server::kiwoom::wire::{DroppedChartRow, DroppedHistoryRow, parse_history_dai
 use server::market_source::{Cursor, MergeScope, Priority, SourceError};
 
 use crate::history::wire::{
-    ERROR_KIND_DAILY_LIMIT, ERROR_KIND_HEADER, ERROR_KIND_LANE_LOST, FETCH_PATH, HistoryCursor, HistoryFetchRequest, HistoryFetchResponse, HistoryPayload, HistoryRequestKind,
-    WireCreditDay, WireDailyBar, WireDroppedRow, WireForeignHoldingDay, WireInvestorDay, WireMinuteBar, WireStockInvestorDay, WireStockProgramDay,
+    ERROR_KIND_DAILY_LIMIT, ERROR_KIND_HEADER, ERROR_KIND_LANE_LOST, FETCH_PATH, HistoryCursor, HistoryFetchRequest, HistoryFetchResponse, HistoryPayload,
+    HistoryRequestKind, WireDroppedRow,
 };
 
 pub fn router(pool: Arc<RestPool>) -> Router {
@@ -61,12 +61,10 @@ impl AnswerError {
     }
 
     fn from_pool_with_report(pool: &RestPool, error: PoolError) -> AnswerError {
-        let all_rate_limited = matches!(error, PoolError::Cooling { .. }) && {
-            let report = pool.report();
-            !report.is_empty() && report.iter().all(|lane| lane.cooling_cause == Some(CoolingCause::RateLimited))
-        };
+        let all_daily_limited = matches!(error, PoolError::Cooling { .. }) && pool.all_cooling_lanes_daily_limited();
         let mut answer = Self::from_pool(error);
-        if all_rate_limited {
+        if all_daily_limited {
+            answer.kind = Some(ERROR_KIND_DAILY_LIMIT);
             answer.body.reason = Some(ApiErrorReason::RateLimited);
         }
         answer
@@ -176,6 +174,16 @@ fn history_dropped(target: &str, dropped: Vec<DroppedHistoryRow>) -> Vec<WireDro
         .collect()
 }
 
+fn build_response(pool: &RestPool, payload: HistoryPayload, dropped: Vec<WireDroppedRow>, parsed_count: usize, next: Option<Cursor>) -> HistoryFetchResponse {
+    let raw_row_count = parsed_count + dropped.len();
+    HistoryFetchResponse {
+        payload,
+        dropped,
+        raw_row_count,
+        next: wire_cursor(pool, next),
+    }
+}
+
 async fn fetch(
     State(pool): State<Arc<RestPool>>,
     payload: Result<Json<HistoryFetchRequest>, JsonRejection>,
@@ -186,34 +194,20 @@ async fn fetch(
         HistoryRequestKind::Daily { code, venue, base } => {
             let stock = parse_stock_code(&code)?;
             let base = parse_date(&base, "base")?;
-            let req = DailyChart::new(stock, venue.into(), base);
+            let req = DailyChart::new(stock, venue, base);
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = parse_history_daily_bars(paged.body);
-            let dropped = chart_dropped(stock.as_str(), parsed.dropped);
-            let rows: Vec<WireDailyBar> = parsed.rows.iter().map(WireDailyBar::from).collect();
-            let raw_row_count = rows.len() + dropped.len();
-            HistoryFetchResponse {
-                payload: HistoryPayload::Daily { rows, empty_response: parsed.empty_response },
-                dropped,
-                raw_row_count,
-                next: wire_cursor(&pool, paged.next),
-            }
+            let count = parsed.rows.len();
+            build_response(&pool, HistoryPayload::Daily { rows: parsed.rows, empty_response: parsed.empty_response }, chart_dropped(stock.as_str(), parsed.dropped), count, paged.next)
         }
         HistoryRequestKind::Minute { code, venue, base } => {
             let stock = parse_stock_code(&code)?;
             let base = parse_date(&base, "base")?;
-            let req = MinuteChart::new(stock, venue.into(), Period::M1, base).expect("M1은 분봉 주기다");
+            let req = MinuteChart::new(stock, venue, Period::M1, base).expect("M1은 분봉 주기다");
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = parse_history_minute_bars(paged.body);
-            let dropped = chart_dropped(stock.as_str(), parsed.dropped);
-            let rows: Vec<WireMinuteBar> = parsed.rows.iter().map(|(day, bar)| WireMinuteBar::from((*day, bar))).collect();
-            let raw_row_count = rows.len() + dropped.len();
-            HistoryFetchResponse {
-                payload: HistoryPayload::Minute { rows, empty_response: parsed.empty_response },
-                dropped,
-                raw_row_count,
-                next: wire_cursor(&pool, paged.next),
-            }
+            let count = parsed.rows.len();
+            build_response(&pool, HistoryPayload::Minute { rows: parsed.rows, empty_response: parsed.empty_response }, chart_dropped(stock.as_str(), parsed.dropped), count, paged.next)
         }
         HistoryRequestKind::IndexDaily { code, base } => {
             let index = parse_index_code(&code)?;
@@ -221,15 +215,8 @@ async fn fetch(
             let req = IndexDailyChart::new(index, base);
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = parse_history_daily_bars(paged.body);
-            let dropped = chart_dropped(index.as_str(), parsed.dropped);
-            let rows: Vec<WireDailyBar> = parsed.rows.iter().map(WireDailyBar::from).collect();
-            let raw_row_count = rows.len() + dropped.len();
-            HistoryFetchResponse {
-                payload: HistoryPayload::Daily { rows, empty_response: parsed.empty_response },
-                dropped,
-                raw_row_count,
-                next: wire_cursor(&pool, paged.next),
-            }
+            let count = parsed.rows.len();
+            build_response(&pool, HistoryPayload::Daily { rows: parsed.rows, empty_response: parsed.empty_response }, chart_dropped(index.as_str(), parsed.dropped), count, paged.next)
         }
         HistoryRequestKind::IndexMinute { code, base } => {
             let index = parse_index_code(&code)?;
@@ -237,76 +224,41 @@ async fn fetch(
             let req = IndexMinuteChart::new(index, Period::M1, base).expect("M1은 분봉 주기다");
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = parse_history_minute_bars(paged.body);
-            let dropped = chart_dropped(index.as_str(), parsed.dropped);
-            let rows: Vec<WireMinuteBar> = parsed.rows.iter().map(|(day, bar)| WireMinuteBar::from((*day, bar))).collect();
-            let raw_row_count = rows.len() + dropped.len();
-            HistoryFetchResponse {
-                payload: HistoryPayload::Minute { rows, empty_response: parsed.empty_response },
-                dropped,
-                raw_row_count,
-                next: wire_cursor(&pool, paged.next),
-            }
+            let count = parsed.rows.len();
+            build_response(&pool, HistoryPayload::Minute { rows: parsed.rows, empty_response: parsed.empty_response }, chart_dropped(index.as_str(), parsed.dropped), count, paged.next)
         }
         HistoryRequestKind::InvestorHistory { code, venue, dt, side, unit } => {
             let stock = parse_stock_code(&code)?;
             let dt = parse_date(&dt, "dt")?;
-            let req = StockInvestorChart::new(stock, venue.into(), dt, side.into(), unit.into());
+            let req = StockInvestorChart::new(stock, venue, dt, side, unit);
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
-            let parsed = paged.body.parse_rows(side.into(), unit.into());
-            let dropped = history_dropped(stock.as_str(), parsed.dropped);
-            let rows: Vec<WireInvestorDay> = parsed.rows.iter().map(WireInvestorDay::from).collect();
-            let raw_row_count = rows.len() + dropped.len();
-            HistoryFetchResponse {
-                payload: HistoryPayload::InvestorHistory { rows, empty_response: parsed.empty_response },
-                dropped,
-                raw_row_count,
-                next: wire_cursor(&pool, paged.next),
-            }
+            let parsed = paged.body.parse_rows(side, unit);
+            let count = parsed.rows.len();
+            build_response(&pool, HistoryPayload::InvestorHistory { rows: parsed.rows, empty_response: parsed.empty_response }, history_dropped(stock.as_str(), parsed.dropped), count, paged.next)
         }
         HistoryRequestKind::InvestorAfterClose { market, venue, day, side, unit } => {
             let day = parse_date(&day, "day")?;
-            let req = AfterCloseInvestorTrade::new(market.into(), venue.into(), side.into(), unit.into());
+            let req = AfterCloseInvestorTrade::new(market, venue, side, unit);
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
-            let parsed = paged.body.parse_rows(day, side.into(), unit.into());
-            let dropped = history_dropped("ka10066", parsed.dropped);
-            let rows: Vec<WireStockInvestorDay> = parsed.rows.iter().map(|(stock, row)| WireStockInvestorDay::from((*stock, row))).collect();
-            let raw_row_count = rows.len() + dropped.len();
-            HistoryFetchResponse {
-                payload: HistoryPayload::InvestorAfterClose { rows, empty_response: parsed.empty_response },
-                dropped,
-                raw_row_count,
-                next: wire_cursor(&pool, paged.next),
-            }
+            let parsed = paged.body.parse_rows(day, side, unit);
+            let count = parsed.rows.len();
+            build_response(&pool, HistoryPayload::InvestorAfterClose { rows: parsed.rows, empty_response: parsed.empty_response }, history_dropped("ka10066", parsed.dropped), count, paged.next)
         }
         HistoryRequestKind::ProgramDaily { market, venue, dt } => {
             let dt = parse_date(&dt, "dt")?;
-            let req = StockProgramStatus::new(dt, market.into(), venue.into());
+            let req = StockProgramStatus::new(dt, market, venue);
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = paged.body.parse_rows(dt);
-            let dropped = history_dropped("ka90004", parsed.dropped);
-            let rows: Vec<WireStockProgramDay> = parsed.rows.iter().map(|(stock, row)| WireStockProgramDay::from((*stock, row))).collect();
-            let raw_row_count = rows.len() + dropped.len();
-            HistoryFetchResponse {
-                payload: HistoryPayload::ProgramDaily { rows, empty_response: parsed.empty_response },
-                dropped,
-                raw_row_count,
-                next: wire_cursor(&pool, paged.next),
-            }
+            let count = parsed.rows.len();
+            build_response(&pool, HistoryPayload::ProgramDaily { rows: parsed.rows, empty_response: parsed.empty_response }, history_dropped("ka90004", parsed.dropped), count, paged.next)
         }
         HistoryRequestKind::ForeignHolding { code } => {
             let stock = parse_stock_code(&code)?;
             let req = StockForeignHoldings::new(stock);
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = paged.body.parse_history_rows();
-            let dropped = history_dropped(stock.as_str(), parsed.dropped);
-            let rows: Vec<WireForeignHoldingDay> = parsed.rows.iter().map(WireForeignHoldingDay::from).collect();
-            let raw_row_count = rows.len() + dropped.len();
-            HistoryFetchResponse {
-                payload: HistoryPayload::ForeignHolding { rows, empty_response: parsed.empty_response },
-                dropped,
-                raw_row_count,
-                next: wire_cursor(&pool, paged.next),
-            }
+            let count = parsed.rows.len();
+            build_response(&pool, HistoryPayload::ForeignHolding { rows: parsed.rows, empty_response: parsed.empty_response }, history_dropped(stock.as_str(), parsed.dropped), count, paged.next)
         }
         HistoryRequestKind::CreditBalance { code, qry_dt } => {
             let stock = parse_stock_code(&code)?;
@@ -314,15 +266,8 @@ async fn fetch(
             let req = DailyStockPrice::new(stock, qry_dt);
             let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = paged.body.parse_credit_rows();
-            let dropped = history_dropped(stock.as_str(), parsed.dropped);
-            let rows: Vec<WireCreditDay> = parsed.rows.iter().map(WireCreditDay::from).collect();
-            let raw_row_count = rows.len() + dropped.len();
-            HistoryFetchResponse {
-                payload: HistoryPayload::CreditBalance { rows, empty_response: parsed.empty_response },
-                dropped,
-                raw_row_count,
-                next: wire_cursor(&pool, paged.next),
-            }
+            let count = parsed.rows.len();
+            build_response(&pool, HistoryPayload::CreditBalance { rows: parsed.rows, empty_response: parsed.empty_response }, history_dropped(stock.as_str(), parsed.dropped), count, paged.next)
         }
     };
     Ok(Json(response))
@@ -335,11 +280,14 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
+    use domain::Venue;
     use futures::future::BoxFuture;
     use rest_pool::{LaneSpec, PoolSettings};
     use serde_json::json;
     use server::clock::{Clock, kst};
+    use server::history::{InvestorSide, InvestorUnit};
     use server::instance::InstanceLock;
+    use server::kiwoom::api::ListedMarket;
     use server::kiwoom::token_file::{Saved, SavedToken, TokenFile, credential_id};
     use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
     use tokio::net::UnixListener;
@@ -347,7 +295,6 @@ mod tests {
 
     use super::*;
     use crate::history::client::{FetchError, HistoryClient};
-    use crate::history::wire::{WireInvestorSide, WireInvestorUnit, WireMarket, WireVenue};
 
     fn make_lane(root: &Path, name: &str) -> LaneSpec {
         let token_path = root.join(name).join("token.json");
@@ -436,17 +383,14 @@ mod tests {
         let client = HistoryClient::new(socket);
 
         let page1_req = HistoryFetchRequest {
-            kind: HistoryRequestKind::Daily { code: "005930".to_owned(), venue: WireVenue::Combined, base: "20261106".to_owned() },
+            kind: HistoryRequestKind::Daily { code: "005930".to_owned(), venue: Venue::Combined, base: "20261106".to_owned() },
             cursor: None,
         };
         let page1 = client.fetch(&page1_req).await.unwrap();
         let next_cursor = page1.next.clone().expect("page 1 returns continuation cursor");
         assert_eq!(next_cursor.cont, "CONT-PAGE-2");
 
-        let page2_req = HistoryFetchRequest {
-            kind: page1_req.kind,
-            cursor: Some(next_cursor),
-        };
+        let page2_req = HistoryFetchRequest { kind: page1_req.kind, cursor: Some(next_cursor) };
         let page2 = client.fetch(&page2_req).await.unwrap();
         assert!(page2.next.is_none());
 
@@ -476,9 +420,7 @@ mod tests {
                     body: json!({
                         "return_code": 0,
                         "return_msg": "정상",
-                        "stk_frgnr": [
-                            {"dt": "20261106", "poss_stkcnt": "+5000", "wght": "45.93"}
-                        ]
+                        "stk_frgnr": [{"dt": "20261106", "poss_stkcnt": "+5000", "wght": "45.93"}]
                     })
                     .to_string(),
                 }
@@ -501,11 +443,7 @@ mod tests {
         let server_task = spawn_answer_server(pool.clone(), &socket);
         let client = HistoryClient::new(socket);
 
-        let req = HistoryFetchRequest {
-            kind: HistoryRequestKind::ForeignHolding { code: "005930".to_owned() },
-            cursor: None,
-        };
-
+        let req = HistoryFetchRequest { kind: HistoryRequestKind::ForeignHolding { code: "005930".to_owned() }, cursor: None };
         let first_err = client.fetch(&req).await.unwrap_err();
         assert!(matches!(first_err, FetchError::Failed(_) | FetchError::Cooling { .. }), "{first_err:?}");
 
@@ -521,7 +459,7 @@ mod tests {
                 assert!(!empty_response);
                 assert_eq!(rows.len(), 1);
                 assert_eq!(rows[0].shares, 5_000);
-                assert_eq!(rows[0].weight_bp, 4_593);
+                assert_eq!(rows[0].weight.get(), 4_593);
             }
             other => panic!("unexpected payload: {other:?}"),
         }
@@ -537,42 +475,15 @@ mod tests {
             let api_id = request.api_id.as_str().to_owned();
             self.seen_api_ids.lock().unwrap().push(api_id.clone());
             let body = match api_id.as_str() {
-                "ka10081" => json!({
-                    "return_code": 0, "return_msg": "정상",
-                    "stk_dt_pole_chart_qry": [{"dt": "20261106", "open_pric": "1000", "high_pric": "1200", "low_pric": "900", "cur_prc": "1100", "trde_qty": "50", "trde_prica": "5"}]
-                }),
-                "ka10080" => json!({
-                    "return_code": 0, "return_msg": "정상",
-                    "stk_min_pole_chart_qry": [{"cntr_tm": "20261106090100", "open_pric": "1000", "high_pric": "1100", "low_pric": "900", "cur_prc": "1050", "trde_qty": "10", "trde_prica": "1"}]
-                }),
-                "ka20006" => json!({
-                    "return_code": 0, "return_msg": "정상",
-                    "inds_dt_pole_qry": [{"dt": "20261106", "open_pric": "250000", "high_pric": "255000", "low_pric": "249000", "cur_prc": "253000", "trde_qty": "1000", "trde_prica": "200"}]
-                }),
-                "ka20005" => json!({
-                    "return_code": 0, "return_msg": "정상",
-                    "inds_min_pole_qry": [{"cntr_tm": "20261106090100", "open_pric": "250000", "high_pric": "251000", "low_pric": "249500", "cur_prc": "250500", "trde_qty": "100", "trde_prica": ""}]
-                }),
-                "ka10060" => json!({
-                    "return_code": 0, "return_msg": "정상",
-                    "stk_invsr_orgn_chart": [{"dt": "20261106", "ind_invsr": "10", "frgnr_invsr": "20", "orgn": "30"}]
-                }),
-                "ka10066" => json!({
-                    "return_code": 0, "return_msg": "정상",
-                    "opaf_invsr_trde": [{"stk_cd": "005930_AL", "ind_invsr": "10", "frgnr_invsr": "20"}]
-                }),
-                "ka90004" => json!({
-                    "return_code": 0, "return_msg": "정상",
-                    "stk_prm_trde_prst": [{"stk_cd": "005930_AL", "buy_cntr_qty": "2", "buy_cntr_amt": "3", "sel_cntr_qty": "4", "sel_cntr_amt": "5"}]
-                }),
-                "ka10008" => json!({
-                    "return_code": 0, "return_msg": "정상",
-                    "stk_frgnr": [{"dt": "20261106", "poss_stkcnt": "5000", "wght": "45.93"}]
-                }),
-                "ka10086" => json!({
-                    "return_code": 0, "return_msg": "정상",
-                    "daly_stkpc": [{"date": "20261106", "crd_remn_rt": "1.25"}]
-                }),
+                "ka10081" => json!({"return_code": 0, "return_msg": "정상", "stk_dt_pole_chart_qry": [{"dt": "20261106", "open_pric": "1000", "high_pric": "1200", "low_pric": "900", "cur_prc": "1100", "trde_qty": "50", "trde_prica": "5"}]}),
+                "ka10080" => json!({"return_code": 0, "return_msg": "정상", "stk_min_pole_chart_qry": [{"cntr_tm": "20261106090100", "open_pric": "1000", "high_pric": "1100", "low_pric": "900", "cur_prc": "1050", "trde_qty": "10", "trde_prica": "1"}]}),
+                "ka20006" => json!({"return_code": 0, "return_msg": "정상", "inds_dt_pole_qry": [{"dt": "20261106", "open_pric": "250000", "high_pric": "255000", "low_pric": "249000", "cur_prc": "253000", "trde_qty": "1000", "trde_prica": "200"}]}),
+                "ka20005" => json!({"return_code": 0, "return_msg": "정상", "inds_min_pole_qry": [{"cntr_tm": "20261106090100", "open_pric": "250000", "high_pric": "251000", "low_pric": "249500", "cur_prc": "250500", "trde_qty": "100", "trde_prica": ""}]}),
+                "ka10060" => json!({"return_code": 0, "return_msg": "정상", "stk_invsr_orgn_chart": [{"dt": "20261106", "ind_invsr": "10", "frgnr_invsr": "20", "orgn": "30"}]}),
+                "ka10066" => json!({"return_code": 0, "return_msg": "정상", "opaf_invsr_trde": [{"stk_cd": "005930_AL", "ind_invsr": "10", "frgnr_invsr": "20"}]}),
+                "ka90004" => json!({"return_code": 0, "return_msg": "정상", "stk_prm_trde_prst": [{"stk_cd": "005930_AL", "buy_cntr_qty": "2", "buy_cntr_amt": "3", "sel_cntr_qty": "4", "sel_cntr_amt": "5"}]}),
+                "ka10008" => json!({"return_code": 0, "return_msg": "정상", "stk_frgnr": [{"dt": "20261106", "poss_stkcnt": "5000", "wght": "45.93"}]}),
+                "ka10086" => json!({"return_code": 0, "return_msg": "정상", "daly_stkpc": [{"date": "20261106", "crd_remn_rt": "1.25"}]}),
                 other => panic!("unexpected api_id: {other}"),
             };
             Box::pin(async move { Ok(HttpResponse { status: 200, next_key: None, body: body.to_string() }) })
@@ -594,25 +505,13 @@ mod tests {
         let client = HistoryClient::new(socket).with_timeout(Duration::from_secs(10));
 
         let requests = vec![
-            HistoryRequestKind::Daily { code: "005930".to_owned(), venue: WireVenue::Combined, base: "20261106".to_owned() },
-            HistoryRequestKind::Minute { code: "005930".to_owned(), venue: WireVenue::Krx, base: "20261106".to_owned() },
+            HistoryRequestKind::Daily { code: "005930".to_owned(), venue: Venue::Combined, base: "20261106".to_owned() },
+            HistoryRequestKind::Minute { code: "005930".to_owned(), venue: Venue::Krx, base: "20261106".to_owned() },
             HistoryRequestKind::IndexDaily { code: "001".to_owned(), base: "20261106".to_owned() },
             HistoryRequestKind::IndexMinute { code: "001".to_owned(), base: "20261106".to_owned() },
-            HistoryRequestKind::InvestorHistory {
-                code: "005930".to_owned(),
-                venue: WireVenue::Combined,
-                dt: "20261106".to_owned(),
-                side: WireInvestorSide::Buy,
-                unit: WireInvestorUnit::Amount,
-            },
-            HistoryRequestKind::InvestorAfterClose {
-                market: WireMarket::Kospi,
-                venue: WireVenue::Krx,
-                day: "20261106".to_owned(),
-                side: WireInvestorSide::Sell,
-                unit: WireInvestorUnit::Quantity,
-            },
-            HistoryRequestKind::ProgramDaily { market: WireMarket::Kospi, venue: WireVenue::Combined, dt: "20261106".to_owned() },
+            HistoryRequestKind::InvestorHistory { code: "005930".to_owned(), venue: Venue::Combined, dt: "20261106".to_owned(), side: InvestorSide::Buy, unit: InvestorUnit::Amount },
+            HistoryRequestKind::InvestorAfterClose { market: ListedMarket::Kospi, venue: Venue::Krx, day: "20261106".to_owned(), side: InvestorSide::Sell, unit: InvestorUnit::Quantity },
+            HistoryRequestKind::ProgramDaily { market: ListedMarket::Kospi, venue: Venue::Combined, dt: "20261106".to_owned() },
             HistoryRequestKind::ForeignHolding { code: "005930".to_owned() },
             HistoryRequestKind::CreditBalance { code: "005930".to_owned(), qry_dt: "20261106".to_owned() },
         ];
@@ -632,25 +531,29 @@ mod tests {
 
     impl Transport for ErrorTransport {
         fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
-            let body = if request.api_id.as_str() == "ka10008" {
-                HttpResponse {
+            let body = match request.api_id.as_str() {
+                "ka10008" => HttpResponse {
                     status: 200,
                     next_key: None,
                     body: json!({"return_code": 2, "return_msg": "[1901:종목코드 오류]"}).to_string(),
-                }
-            } else {
-                HttpResponse {
+                },
+                "ka10081" => HttpResponse {
+                    status: 429,
+                    next_key: None,
+                    body: json!({"return_code": 5, "return_msg": "[1700:초당 조회 건수 초과]"}).to_string(),
+                },
+                _ => HttpResponse {
                     status: 429,
                     next_key: None,
                     body: json!({"return_code": 5, "return_msg": "[1701:일일 조회 한도를 초과했습니다]"}).to_string(),
-                }
+                },
             };
             Box::pin(async move { Ok(body) })
         }
     }
 
     #[tokio::test]
-    async fn maps_unknown_lane_unknown_symbol_cooling_and_daily_limit_errors() {
+    async fn maps_unknown_lane_unknown_symbol_per_second_cooling_and_daily_limit_errors() {
         let root = tempfile::Builder::new().prefix("vh").tempdir_in("/tmp").unwrap();
         let lanes = vec![make_lane(root.path(), "collect-01")];
         let clock = Clock::fake(kst(KstDate::new(2026, 11, 9).unwrap(), 21, 0, 0));
@@ -671,22 +574,38 @@ mod tests {
         assert!(matches!(lost_lane, FetchError::LaneLost(_)), "{lost_lane:?}");
 
         let unknown = client
-            .fetch(&HistoryFetchRequest {
-                kind: HistoryRequestKind::ForeignHolding { code: "005930".to_owned() },
-                cursor: None,
-            })
+            .fetch(&HistoryFetchRequest { kind: HistoryRequestKind::ForeignHolding { code: "005930".to_owned() }, cursor: None })
             .await
             .unwrap_err();
         assert_eq!(unknown, FetchError::UnknownSymbol);
 
-        let limited = client
+        let per_sec = client
+            .fetch(&HistoryFetchRequest {
+                kind: HistoryRequestKind::Daily { code: "005930".to_owned(), venue: Venue::Krx, base: "20261106".to_owned() },
+                cursor: None,
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(per_sec, FetchError::Cooling { retry_at: Some(_), .. }), "{per_sec:?}");
+        server_task.abort();
+
+        let root2 = tempfile::Builder::new().prefix("vh2").tempdir_in("/tmp").unwrap();
+        let lanes2 = vec![make_lane(root2.path(), "collect-01")];
+        let clock2 = Clock::fake(kst(KstDate::new(2026, 11, 9).unwrap(), 21, 0, 0));
+        let pool2 = Arc::new(RestPool::new(lanes2, Arc::new(ErrorTransport), clock2, PoolSettings::default()));
+        pool2.refresh_tokens();
+        let socket2 = root2.path().join("query.sock");
+        let server_task2 = spawn_answer_server(pool2, &socket2);
+        let client2 = HistoryClient::new(socket2);
+
+        let limited = client2
             .fetch(&HistoryFetchRequest {
                 kind: HistoryRequestKind::CreditBalance { code: "005930".to_owned(), qry_dt: "20261106".to_owned() },
                 cursor: None,
             })
             .await
             .unwrap_err();
-        assert!(matches!(limited, FetchError::Cooling { retry_at: Some(_), .. }), "{limited:?}");
+        assert!(matches!(limited, FetchError::DailyLimit(_)), "{limited:?}");
 
         let failure = server::kiwoom::error::judge(
             server::kiwoom::api::ApiId::Ka10008,
@@ -699,6 +618,6 @@ mod tests {
             response.headers().get(ERROR_KIND_HEADER).and_then(|value| value.to_str().ok()),
             Some(ERROR_KIND_DAILY_LIMIT)
         );
-        server_task.abort();
+        server_task2.abort();
     }
 }

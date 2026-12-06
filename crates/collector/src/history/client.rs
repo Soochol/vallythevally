@@ -61,11 +61,19 @@ fn decode_chunked(mut raw: &[u8]) -> Result<Vec<u8>, String> {
         if size == 0 {
             return Ok(out);
         }
-        if raw.len() < size + 2 {
+        let total = out.len().checked_add(size).ok_or_else(|| "chunked 크기 오버플로".to_owned())?;
+        if total > MAX_HTTP_BODY_BYTES {
+            return Err("chunked 응답 본문이 최대 크기를 넘었습니다".to_owned());
+        }
+        let needed = size.checked_add(2).ok_or_else(|| "chunked 크기 오버플로".to_owned())?;
+        if raw.len() < needed {
             return Err("chunked 응답 본문이 잘렸습니다".to_owned());
         }
+        if &raw[size..needed] != b"\r\n" {
+            return Err("chunked 응답 줄바꿈이 올바르지 않습니다".to_owned());
+        }
         out.extend_from_slice(&raw[..size]);
-        raw = &raw[size + 2..];
+        raw = &raw[needed..];
     }
     Err("chunked 응답 끝을 찾지 못했습니다".to_owned())
 }
@@ -130,38 +138,30 @@ async fn unix_http_post(socket: &Path, target: &str, body: &[u8], timeout: Durat
         .map_err(|_| FetchError::Unreachable(format!("조회 풀 소켓({}) 응답이 시간 제한({}초)을 넘었습니다", socket.display(), timeout.as_secs())))?
 }
 
-fn classify_api_error_detailed(error_kind: Option<&str>, api: ApiError) -> (FetchError, bool) {
+fn classify_api_error(error_kind: Option<&str>, api: ApiError) -> FetchError {
     let body = api.error;
-    let rate_limited = body.reason == Some(ApiErrorReason::RateLimited);
     if error_kind == Some(ERROR_KIND_DAILY_LIMIT) {
-        return (FetchError::DailyLimit(body.message), true);
+        return FetchError::DailyLimit(body.message);
     }
     if error_kind == Some(ERROR_KIND_LANE_LOST) {
-        return (FetchError::LaneLost(body.message), false);
+        return FetchError::LaneLost(body.message);
     }
     if body.code == ApiErrorCode::UnknownSymbol {
-        return (FetchError::UnknownSymbol, false);
+        return FetchError::UnknownSymbol;
     }
-    if rate_limited
-        && (body.message.contains("[1701]") || body.message.contains("[1702]"))
-    {
-        return (FetchError::DailyLimit(body.message), true);
+    if body.message.contains("[1701]") || body.message.contains("[1702]") {
+        return FetchError::DailyLimit(body.message);
     }
     if body.reason == Some(ApiErrorReason::InvalidRequest) && body.message.contains("커서") {
-        return (FetchError::LaneLost(body.message), false);
+        return FetchError::LaneLost(body.message);
     }
     let retry_at = body.retry_at.map(|ts| KstTime::from_unix(ts.0));
     if retry_at.is_some()
         || matches!(body.reason, Some(ApiErrorReason::RateLimited | ApiErrorReason::KiwoomUnreachable | ApiErrorReason::KiwoomTimeout))
     {
-        return (FetchError::Cooling { retry_at, message: body.message }, rate_limited);
+        return FetchError::Cooling { retry_at, message: body.message };
     }
-    (FetchError::Failed(body.message), rate_limited)
-}
-
-#[cfg(test)]
-fn classify_api_error(error_kind: Option<&str>, api: ApiError) -> FetchError {
-    classify_api_error_detailed(error_kind, api).0
+    FetchError::Failed(body.message)
 }
 
 #[derive(Debug, Clone)]
@@ -183,25 +183,19 @@ impl HistoryClient {
         self
     }
 
-    async fn fetch_classified(&self, request: &HistoryFetchRequest) -> Result<HistoryFetchResponse, (FetchError, bool)> {
+    pub async fn fetch(&self, request: &HistoryFetchRequest) -> Result<HistoryFetchResponse, FetchError> {
         let body = serde_json::to_vec(request)
-            .map_err(|error| (FetchError::Protocol(format!("히스토리 요청 직렬화에 실패했습니다: {error}")), false))?;
-        let response = unix_http_post(&self.query_socket, FETCH_PATH, &body, self.http_timeout)
-            .await
-            .map_err(|error| (error, false))?;
+            .map_err(|error| FetchError::Protocol(format!("히스토리 요청 직렬화에 실패했습니다: {error}")))?;
+        let response = unix_http_post(&self.query_socket, FETCH_PATH, &body, self.http_timeout).await?;
         if (200..300).contains(&response.status) {
             return serde_json::from_slice(&response.body)
-                .map_err(|error| (FetchError::Protocol(format!("히스토리 응답 JSON을 읽지 못했습니다: {error}")), false));
+                .map_err(|error| FetchError::Protocol(format!("히스토리 응답 JSON을 읽지 못했습니다: {error}")));
         }
         if let Ok(api_error) = serde_json::from_slice::<ApiError>(&response.body) {
-            return Err(classify_api_error_detailed(response.error_kind.as_deref(), api_error));
+            return Err(classify_api_error(response.error_kind.as_deref(), api_error));
         }
         let text = String::from_utf8_lossy(&response.body);
-        Err((FetchError::Protocol(format!("조회 풀 HTTP {} 응답: {}", response.status, text.trim())), false))
-    }
-
-    pub async fn fetch(&self, request: &HistoryFetchRequest) -> Result<HistoryFetchResponse, FetchError> {
-        self.fetch_classified(request).await.map_err(|(error, _)| error)
+        Err(FetchError::Protocol(format!("조회 풀 HTTP {} 응답: {}", response.status, text.trim())))
     }
 
     pub async fn fetch_with_cooling_retry(
@@ -212,19 +206,13 @@ impl HistoryClient {
         max_attempts: usize,
     ) -> Result<HistoryFetchResponse, FetchError> {
         let attempts = max_attempts.max(1);
-        let mut rate_limited_streak = 0usize;
         for attempt in 0..attempts {
             if *shutdown.borrow() {
                 return Err(FetchError::Failed("종료 요청으로 히스토리 조회를 중단했습니다".to_owned()));
             }
-            match self.fetch_classified(request).await {
+            match self.fetch(request).await {
                 Ok(response) => return Ok(response),
-                Err((FetchError::Cooling { retry_at, message }, rate_limited)) => {
-                    if rate_limited {
-                        rate_limited_streak += 1;
-                    } else {
-                        rate_limited_streak = 0;
-                    }
+                Err(FetchError::Cooling { retry_at, message }) => {
                     if attempt + 1 < attempts {
                         let now = clock.now();
                         let target = match retry_at {
@@ -237,13 +225,11 @@ impl HistoryClient {
                                 return Err(FetchError::Failed(format!("종료 요청으로 재시도를 중단했습니다: {message}")));
                             }
                         }
-                    } else if attempts >= 2 && rate_limited_streak == attempts {
-                        return Err(FetchError::DailyLimit(message));
                     } else {
                         return Err(FetchError::Cooling { retry_at, message });
                     }
                 }
-                Err((error, _)) => return Err(error),
+                Err(error) => return Err(error),
             }
         }
         unreachable!("attempts is always at least 1")
@@ -270,10 +256,13 @@ mod tests {
     }
 
     #[test]
-    fn decodes_chunked_transfer_encoding() {
+    fn decodes_chunked_transfer_encoding_and_rejects_overflow_or_bad_crlf() {
         let raw = b"5\r\nhello\r\n6\r\n world\r\n0\r\n\r\n";
         assert_eq!(decode_chunked(raw).unwrap(), b"hello world");
         assert!(decode_chunked(b"5\r\nhi").is_err());
+        assert!(decode_chunked(b"ffffffffffffffff\r\nabc").is_err());
+        assert!(decode_chunked(b"fffffffffffffffe\r\nabc").is_err());
+        assert!(decode_chunked(b"5\r\nhelloXX0\r\n\r\n").is_err());
     }
 
     #[test]
@@ -287,11 +276,26 @@ mod tests {
             FetchError::Cooling { retry_at: Some(KstTime::from_unix(1_796_000_060)), message: "쉬는 중".to_owned() }
         );
 
+        let per_second = classify_api_error(
+            None,
+            api_err(ApiErrorCode::KiwoomUnavailable, Some(ApiErrorReason::RateLimited), None, "[1700] 초당 조회 건수 초과"),
+        );
+        assert_eq!(
+            per_second,
+            FetchError::Cooling { retry_at: None, message: "[1700] 초당 조회 건수 초과".to_owned() }
+        );
+
         let daily_limit = classify_api_error(
             Some(ERROR_KIND_DAILY_LIMIT),
             api_err(ApiErrorCode::KiwoomUnavailable, Some(ApiErrorReason::RateLimited), None, "초과"),
         );
         assert_eq!(daily_limit, FetchError::DailyLimit("초과".to_owned()));
+
+        let daily_limit_from_code = classify_api_error(
+            None,
+            api_err(ApiErrorCode::KiwoomUnavailable, Some(ApiErrorReason::RateLimited), None, "[1702] 일일 한도"),
+        );
+        assert_eq!(daily_limit_from_code, FetchError::DailyLimit("[1702] 일일 한도".to_owned()));
 
         let lane_lost = classify_api_error(
             Some(ERROR_KIND_LANE_LOST),
