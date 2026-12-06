@@ -72,7 +72,11 @@ test("가지런히 놓기와 핀·닫기 단추가 목록 안에서 동작한다
   await chip(page).click();
   const tidy = menu(page).getByRole("button", { name: /^가지런히 놓기/ });
   await expect(tidy).toContainText("겹침");
-  await menu(page).locator("[data-window-row=cell-1]").hover();
+  const row1 = menu(page).locator("[data-window-row=cell-1]");
+  const tagBeforeHover = await box(row1.locator(".ow-tag"));
+  await row1.hover();
+  const tagAfterHover = await box(row1.locator(".ow-tag"));
+  expect(Math.abs(tagAfterHover.x - tagBeforeHover.x)).toBeLessThan(1);
   await menu(page).getByRole("button", { name: "차트 2 항상 위" }).click();
   await expect(frame(page, "cell-1")).toHaveAttribute("data-always-on-top", "");
   await tidy.click();

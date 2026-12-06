@@ -159,7 +159,7 @@ export function statusLabel(row: OpenWindowRow): string | null {
   switch (row.status) {
     case "front": return "맨 위";
     case "covered": return "완전히 가려짐";
-    case "partial": return `가려짐 ${Math.round(row.coveredFraction * 100)}%`;
+    case "partial": return "일부 가려짐";
     case "tab-hidden": return "탭에 숨음";
     default: return null;
   }
