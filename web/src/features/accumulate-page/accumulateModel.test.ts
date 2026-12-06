@@ -185,10 +185,11 @@ describe("호가 방식은 계좌 기능 집합으로 거른다", () => {
     expect(settleOrderKind(full, "best_limit", "kiwoom")).toEqual({ kind: "best_limit", notice: null });
   });
 
-  test("지정가만 지원하면 시장가·최유리는 숨기고 고른 방식은 현재가 지정가로 바꿔 알린다", () => {
+  test("지정가만 지원하면 시장가·최유리는 숨기고 고른 방식은 증권사 이름 없이 현재가 지정가로 바꿔 알린다", () => {
     expect(orderKindChoices(limitOnly, "limit_current")).toEqual([{ kind: "limit_current", supported: true }]);
-    expect(settleOrderKind(limitOnly, "best_limit", "kis")).toEqual({ kind: "limit_current", notice: "이 계좌(한투)는 최유리 지정가를 지원하지 않아 현재가 지정가로 바꿨습니다" });
-    expect(settleOrderKind(limitOnly, "market", "kis").notice).toBe("이 계좌(한투)는 시장가를 지원하지 않아 현재가 지정가로 바꿨습니다");
+    expect(settleOrderKind(limitOnly, "best_limit", "kis")).toEqual({ kind: "limit_current", notice: "이 계좌는 최유리 지정가를 지원하지 않아 현재가 지정가로 바꿨습니다" });
+    expect(settleOrderKind(limitOnly, "market", "kis").notice).toBe("이 계좌는 시장가를 지원하지 않아 현재가 지정가로 바꿨습니다");
+    expect(settleOrderKind(limitOnly, "market", "kiwoom").notice).toBe("이 계좌는 시장가를 지원하지 않아 현재가 지정가로 바꿨습니다");
   });
 
   test("저장된 규칙이 집합 밖이면 그 방식을 지원 안 함으로 남겨 보여 준다", () => {

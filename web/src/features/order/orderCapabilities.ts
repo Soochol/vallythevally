@@ -29,10 +29,10 @@ export interface RouteChoice {
   readonly notice: string | null;
 }
 
-export function settleRoute(capabilities: TradingCapabilities, wanted: Venue, mock: boolean, broker: Broker): RouteChoice {
+export function settleRoute(capabilities: TradingCapabilities, wanted: Venue, mock: boolean, _broker: Broker): RouteChoice {
   if (mock) return { venue: "krx", notice: null };
   if (routeSupported(capabilities, wanted)) return { venue: wanted, notice: null };
   const venue = ROUTE_FALLBACK_ORDER.find((route) => routeSupported(capabilities, route));
   if (venue === undefined) return { venue: wanted, notice: null };
-  return { venue, notice: `이 계좌(${BROKERS[broker].shortName})는 ${routeLabel(wanted)} 경로를 지원하지 않아 ${toward(routeLabel(venue))} 바꿨습니다` };
+  return { venue, notice: `이 계좌는 ${routeLabel(wanted)} 경로를 지원하지 않아 ${toward(routeLabel(venue))} 바꿨습니다` };
 }
