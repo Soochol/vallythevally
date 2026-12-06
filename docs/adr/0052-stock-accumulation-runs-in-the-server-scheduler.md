@@ -4,6 +4,8 @@
 
 확정 설계와 현재 코드가 어긋나는 다섯 지점은 아래 기본안으로 구현한다. 사용자가 다른 방향을 원하면 해당 항목을 뒤집고 이 문서를 고친다.
 
+- (2026-12-05 개정) 앱 모으기는 실행 전에 키 주인을 확인한다. 웹 예약 실행은 끈다. [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md).
+
 ## 먼저 확인받을 다섯 기본안
 
 1. **`user_id` 열을 두지 않고, 멱등 키는 `(rule_id, trading_day)`로 둔다.**

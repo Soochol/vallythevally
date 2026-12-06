@@ -10,7 +10,7 @@ import { useSelectionStore } from "../stores/selection";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
-import { LEASE_QUERY_KEY, LeaseControls } from "./LeaseControls";
+import { LEASE_QUERY_KEY } from "./LeaseControls";
 import { rememberedVersion } from "./sync";
 import { VaultSyncControls } from "./VaultSyncControls";
 import { endLease } from "../public-mode/accumulate";
@@ -99,7 +99,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     const stopRemoved = client.onKeyRemoved((next) => {
       setStatus(next);
       void endActorAndLease().then((ended) => {
-        if (!ended) setProblem("키를 지웠지만 서버의 모으기 임대를 끝내지 못했습니다. 모으기 임대의 '임대 끄기'를 다시 눌러 주세요.");
+        if (!ended) setProblem("키를 지웠지만 서버의 모으기 임대를 끝내지 못했습니다. 잠시 뒤 다시 시도하세요.");
         return queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY });
       });
     });
@@ -197,7 +197,6 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
         </p>
       ) : null}
       {gatewayRuntime() ? <GatewayOrderSwitch /> : null}
-      <LeaseControls client={client} signer={signer} ready={status !== null} />
       <VaultSyncControls client={client} signer={signer} ready={status !== null} onStatus={setStatus} />
     </div>
   );
