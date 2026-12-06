@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { KiwoomKey } from "../../api/generated/KiwoomKey";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
-import { accountRequest, addedKey, addInput, addSteps, brokersShown, canAdd, defaultAlias, editRequest, emptyEntry, feedLine, fieldOfError, menuDotTone, nextMarketKey, keyReason, disableText, reasonTone, removeText, shortReason, systemButtonSentence } from "./kiwoomKeys";
+import { accountRequest, addedKey, addInput, addSteps, brokersShown, canAdd, defaultAlias, editRequest, emptyEntry, feedLine, fieldOfError, menuDotTone, nextMarketKey, keyReason, disableText, reasonTone, reconnectNotice, removeText, shortReason, systemButtonSentence } from "./kiwoomKeys";
 import { panelView } from "./kiwoomPanel";
 
 const link = (patch: Partial<KiwoomLinkStatus> = {}): KiwoomLinkStatus => ({
   environment: "real", keySource: "file", appKeyTail: "1234", credentialId: null, state: "connected", problem: null, message: "", retryAt: null, needsAcknowledgement: false,
   step: null, tokenExpiresAt: null, realtimeRegistered: null, symbolCount: null, registeredIp: null, atStart: null, ...patch,
 });
-const key = (keyId: string, alias: string, patch: Partial<KiwoomKey> = {}): KiwoomKey => ({ keyId, alias, broker: "kiwoom", source: "file", appKeyTail: "1234", market: false, disabled: false, blocked: null, link: link(), kisAccount: null, ...patch });
+const key = (keyId: string, alias: string, patch: Partial<KiwoomKey> = {}): KiwoomKey => ({ keyId, alias, broker: "kiwoom", source: "file", appKeyTail: "1234", market: false, disabled: false, blocked: null, reconnectAt: null, link: link(), kisAccount: null, ...patch });
 const blocked = link({ state: "failed", problem: "authBlocked8050" });
 
 describe("키 목록 화면의 판단", () => {
@@ -73,6 +73,24 @@ describe("키 목록 화면의 판단", () => {
     expect(shortReason(link(), 0)).toBeNull();
     expect(shortReason(blocked, 0)).toBe("8050 인증 차단");
     expect(shortReason(link({ state: "failed", problem: "issueIntervalWait", retryAt: 100 }), 40)).toBe("발급 간격 대기 1:00");
+  });
+});
+
+describe("8005로 멈춘 키의 안내", () => {
+  const rejected = (reconnectAt: number | null) => key("k1", "a", { blocked: "tokenRejected", reconnectAt, link: link({ state: "failed", problem: "authUncertain" }) });
+
+  it("증권사 이름·코드 없이 다시 연결을 안내하고 10분에 한 번임을 알린다", () => {
+    expect(reconnectNotice(rejected(null), 1000)).toBe("이 키를 다시 연결해 주세요. 다시 연결은 10분에 한 번 할 수 있어요.");
+  });
+
+  it("남은 시간이 있으면 함께 보이고 지나면 사라진다", () => {
+    expect(reconnectNotice(rejected(1125), 1000)).toBe("이 키를 다시 연결해 주세요. 다시 연결은 10분에 한 번 할 수 있어요. 2:05 뒤에 다시 연결할 수 있어요.");
+    expect(reconnectNotice(rejected(1125), 1200)).toBe("이 키를 다시 연결해 주세요. 다시 연결은 10분에 한 번 할 수 있어요.");
+  });
+
+  it("8005가 아닌 키에는 안내가 없다", () => {
+    expect(reconnectNotice(key("k1", "a"), 0)).toBeNull();
+    expect(reconnectNotice(key("k1", "a", { blocked: "ipNotRegistered" }), 0)).toBeNull();
   });
 });
 

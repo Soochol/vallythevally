@@ -3,8 +3,8 @@ use std::fmt;
 
 use contract::SymbolCode;
 use contract::feed::{
-    BookLevel as FeedBookLevel, BookState, BrokerRow, BrokersState, ExpectedFill, FeedVenue, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, TradePrint,
-    TradeSide as FeedTradeSide,
+    BookLevel as FeedBookLevel, BookState, BrokerRow, BrokersState, ExpectedFill, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, PrintVenue, ProgramRow, TradePrint,
+    TradeSide as FeedTradeSide, ViDirection as FeedViDirection, ViMarket as FeedViMarket, ViRow,
 };
 use contract::ingest::MarketData;
 use domain::{IndexCode, KstTime, Price, StockCode, Symbol, TimeOfDay, Venue, Volume};
@@ -249,7 +249,7 @@ impl RealType {
 
 pub type Registrations = BTreeSet<(RealType, Symbol)>;
 
-pub const MARKET_TYPES: [RealType; 4] = [RealType::Trade, RealType::Book, RealType::Program, RealType::Broker];
+pub const MARKET_TYPES: [RealType; 5] = [RealType::Trade, RealType::Index, RealType::Book, RealType::Program, RealType::Broker];
 
 pub const REG_BATCH: usize = 50;
 
@@ -488,7 +488,8 @@ fn parse_after_hours(item: &str, values: &Value) -> Result<AfterHoursTotals, Wir
     })
 }
 
-const VI_REAL_TYPE: &str = "1h";
+pub const VI_REAL_TYPE: &str = "1h";
+pub const VI_ITEM: &str = "";
 
 fn vi_target(item: &str) -> Option<(StockCode, ViMarket)> {
     let trimmed = item.trim();
@@ -743,6 +744,36 @@ fn trade_data(tick: &RealTick, received_at: KstTime) -> Option<MarketData> {
     Some(MarketData::Trades { symbol: symbol_code(tick.symbol)?, venue: FeedVenue::Combined, prints: vec![print] })
 }
 
+fn index_data(index: IndexCode, hhmmss: TimeOfDay, price: Price, cumulative: u64, change_centi: Option<i64>, received_at: KstTime) -> Option<MarketData> {
+    let state = IndexState {
+        at_ms: at_ms(received_at, hhmmss),
+        level_centi: u32::try_from(price.centi()).unwrap_or(u32::MAX),
+        change_centi: change_centi.map(|change| i32::try_from(change).unwrap_or(if change < 0 { i32::MIN } else { i32::MAX })),
+        cumulative_volume: cumulative,
+    };
+    Some(MarketData::Index { symbol: symbol_code(Symbol::Index(index))?, state })
+}
+
+fn vi_data(alert: &ViAlert, received_at: KstTime) -> MarketData {
+    let row = ViRow {
+        code: alert.code.as_str().to_owned(),
+        market: match alert.market {
+            ViMarket::Krx => FeedViMarket::Krx,
+            ViMarket::Nxt => FeedViMarket::Nxt,
+        },
+        active: alert.released.is_none(),
+        direction: alert.direction.map(|direction| match direction {
+            ViDirection::Up => FeedViDirection::Up,
+            ViDirection::Down => FeedViDirection::Down,
+        }),
+        trigger_price: alert.trigger_price.map(won),
+        base: alert.static_base.map(won),
+        triggered_at_ms: Some(at_ms(received_at, alert.triggered)),
+        released_at_ms: alert.released.map(|released| at_ms(received_at, released)),
+    };
+    MarketData::Vi { reset: false, rows: vec![row] }
+}
+
 fn book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData> {
     if book.venue != Venue::Combined {
         return None;
@@ -793,6 +824,8 @@ pub fn to_market_data(item: &RealItem, received_at: KstTime) -> Vec<MarketData> 
         RealItem::Book(book) => book_data(book, received_at),
         RealItem::Program(row) => program_data(row, received_at),
         RealItem::Broker(snapshot) => brokers_data(snapshot, received_at),
+        RealItem::Index { index, hhmmss, price, cumulative, change_centi } => index_data(*index, *hhmmss, *price, *cumulative, *change_centi, received_at),
+        RealItem::Vi(alert) => Some(vi_data(alert, received_at)),
         _ => None,
     };
     data.into_iter().collect()

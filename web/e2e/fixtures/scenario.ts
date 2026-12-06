@@ -175,7 +175,7 @@ export const KEY_LIMIT = 5;
 export const NO_KIS_ACCOUNT: KisAccountListing = { accountTail: null, accountMasked: null, htsIdSet: false, source: "file" };
 
 export const keyEntry = (keyId: string, alias: string, link: KiwoomLinkStatus, patch: Partial<KiwoomKey> = {}): KiwoomKey =>
-  ({ keyId, alias, broker: "kiwoom", source: link.keySource === "env" ? "env" : "file", appKeyTail: link.appKeyTail, market: false, disabled: false, blocked: null, link, kisAccount: patch.broker === "kis" ? NO_KIS_ACCOUNT : null, ...patch });
+  ({ keyId, alias, broker: "kiwoom", source: link.keySource === "env" ? "env" : "file", appKeyTail: link.appKeyTail, market: false, disabled: false, blocked: null, reconnectAt: null, link, kisAccount: patch.broker === "kis" ? NO_KIS_ACCOUNT : null, ...patch });
 
 export const keyListOf = (...keys: KiwoomKey[]): KiwoomKeyList => ({ limit: KEY_LIMIT, keys, ipHalt: null, keyFileProblem: null });
 

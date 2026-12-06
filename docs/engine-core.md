@@ -39,7 +39,11 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `SetKeyDisabled { id, disabled }` | 이 기기에서 "이 키 쓰지 않기". 켜면 세션을 닫고 몫을 넘긴다 |
 | `KeyInUseElsewhere { id }` | 키 주인이 다른 기기다. 그 키를 막고 몫을 넘긴다 |
 | `RetryKey { id }` | 막힌 키를 풀고 토큰을 다시 받는다. 8005 자동 재발급 금지 규칙이라 사용자 입력이나 새 입력일 때만 부른다 |
-| `WantSymbols { symbols }` | 실시간으로 받고 싶은 종목(우선순위 순서). 자리 풀이 키별로 나눈다 |
+| `WantSymbols { symbols }` | 실시간으로 받고 싶은 종목(우선순위 순서). 자리 풀이 키별로 나눈다. 주식 6자리 코드와 지수 3자리 코드(`001`)를 모두 받는다 |
+| `WantVi { wanted }` | VI(`1h`) 알림을 받을지. 받으면 소켓이 `connected`인 키 가운데 하나(키 id가 가장 앞선 키)에만 한 번 등록하고, 그 키가 멈추면 다른 키로 옮긴다 |
+| `TokenRejected { id }` | 호스트가 빌려 준 토큰이 REST에서 8005로 거절됐다고 알린다. 그 키를 `TokenRejected`로 막고 `RetryKey`만 푼다. 모르는 키는 무시한다 |
+| `IpRejected { id }` | 호스트가 빌려 준 토큰이 8050을 맞았다고 알린다. 엔진 스스로 8050을 본 것과 같게 풀 전체를 멈춘다 |
+| `CallRest { request, key, api_id, body, continue_key }` | 그 키의 토큰으로 시세 REST를 부른다(`api_id`는 `ka10081` 같은 시세 api, 발급 api는 거절). 한도 창은 거치지 않는다 |
 | `Reconnect` | 8050 정지 뒤 사용자가 누르는 "다시 연결" |
 | `SetOrderSwitch { enabled, signed_at_ms }` | 주문 스위치. 더 새 서명만 받는다. 기본은 꺼짐 |
 | `PlaceOrder { key, command }` | 주문·정정·취소(`Place`·`Amend`·`Cancel`, 아래 참고) |
@@ -69,6 +73,7 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `OrderSwitch { enabled }` | 스위치 현재 값 |
 | `OrderResult { key, outcome }` | 주문 결과. 같은 멱등 키의 되풀이는 `duplicate: true`로 한 번 더 나온다 |
 | `OrderUnresolved { key }` | 보냈는데 결과를 모른다. 엔진이 조회로 대조한다 |
+| `RestResult { request, outcome }` | `CallRest`의 답이다. `answered { status, body, next_key }`는 응답을 그대로 돌려주고(응답이 토큰 거절이면 그 키를 막기도 한다: 8005 계열은 `TokenLost`, 8050은 풀 정지), `unreached { timed_out }`은 전송 실패, `refused { reason }`은 호출 없이 거절(`unknown_api`·`not_connected`)이다 |
 | `AccountQueryResult { request, outcome }` | `QueryAccount`의 답이다. `outcome`은 `GatewayOutcome`이고 `reply`는 `Balance`·`Holdings`·`OpenOrders`·`Fills`·`BuyingPower`다 |
 | `OrderResolved { key, order_no, by }` | 대조·확정이 끝났다. `by`는 `probe`·`fill_notice`·`user`이고 `order_no`가 없으면 내지 않은 것이다 |
 | `OrderRefusal { key, text }` | 거절 결과 옆에 보여도 되는 중립 문구. 증권사 이름·코드가 없는 사유만 나온다(지금은 주문 불가 종목 하나) |
@@ -78,7 +83,9 @@ let wake: Option<i64> = engine.next_wake_ms();
 1. `AddKey` → `au10001` 호출. 응답이 성공이면 토큰을 상태에 두고 `WsOpen`.
 2. 8005 같은 토큰 거절은 그 키를 `TokenRejected`로 막고, 시각이 지나도 다시 받지 않는다. `RetryKey`만 푼다.
 3. 8050(지정단말기 인증 실패)은 PC 단위다. 풀 전체를 멈추고(`Seats`에 `ip_registration_needed`, 모든 소켓 닫기, 토큰 버리기) 몫을 다른 키로 옮기지 않는다. `Reconnect`만 재개한다. 정지 중에는 토큰을 받지 않고 새 주문은 `auth_blocked`로 거절한다.
-4. 그 밖의 실패(시간 초과, 5xx, 유량)는 5초 뒤 `Tick`에서 다시 받는다. 만료 5분 전에도 `Tick`에서 갱신한다.
+4. 그 밖의 실패(시간 초과, 5xx, 유량)는 `Policy.retry_ms` 뒤 `Tick`에서 다시 받는다. 만료 5분 전에도 `Tick`에서 갱신한다.
+
+호스트가 재시도 정책을 정한다. `Engine::with_policy(now_ms, Policy { retry_ms, retry_token, learn_account })`이고 `Engine::new`는 기본값(`5000`, 켬, 켬)이다. `retry_ms`는 토큰·소켓·계좌번호 읽기의 재시도 간격이다. `retry_token: false`면 일시 실패한 토큰을 스스로 다시 받지 않고 `RetryKey`를 기다린다(발급 시점을 호스트가 쥘 때). `learn_account: false`면 계좌번호 없는 키의 계좌번호를 엔진이 읽지 않는다. 웹 워커는 `new EngineHandle(now_ms, 5000)`로 지금 값을 넘긴다.
 
 ## 계좌 소켓
 
@@ -111,11 +118,11 @@ let wake: Option<i64> = engine.next_wake_ms();
 
 시세는 계좌와 같은 소켓으로 받는다. 등록과 종목별 해석을 엔진이 하고 호스트는 `Output`만 실행한다(Q88).
 
-- **등록**: `Seats`의 `subscribe`·`release`가 키마다 원하는 종목(`desired`)을 바꾼다. 그 키 소켓이 `connected`일 때만 `REG`·`REMOVE`를 `WsSend`로 낸다. 항목은 `<종목>_AL`, 타입은 `0B`·`0D`·`0w`·`0F`다(`kiwoom-core`의 `MARKET_TYPES`).
+- **등록**: `Seats`의 `subscribe`·`release`가 키마다 원하는 종목(`desired`)을 바꾼다. 그 키 소켓이 `connected`일 때만 `REG`·`REMOVE`를 `WsSend`로 낸다. 주식 항목은 `<종목>_AL`, 타입은 `0B`·`0D`·`0w`·`0F`이고, 지수는 항목 `001` 같은 3자리 코드에 타입 `0J` 하나만 등록한다(`kiwoom-core`의 `MARKET_TYPES`와 `RealType::serves`). VI는 `WantVi`일 때 항목 `""`·타입 `1h`를 한 키에 한 번 등록한다.
 - **한 번에 하나**: 응답에 요청 번호가 없어서 글 하나를 보내면 `REG`·`REMOVE` 응답을 받고서야 다음 글을 보낸다. `REG` 글 하나는 (타입, 종목) 쌍 50개까지(`REG_BATCH`, `server`의 시세 소켓과 같은 값)다. 해지가 먼저고, `REMOVE`는 타입 하나씩 보낸다(`0B`와 `0J`를 섞으면 거절된다).
 - **응답 시간 제한**: 글을 보낸 뒤 10초 안에 응답이 없으면 소켓을 닫고 5초 뒤 `Tick`에서 다시 연다. `next_wake_ms`가 이 시각도 낸다.
 - **다시 열림·정지**: 소켓이 닫히면 등록 기록을 지우고, 다시 `connected`가 되면 그 키의 `desired` 전체를 다시 등록한다. 8050으로 풀이 멈추면 `REMOVE` 없이 소켓만 닫고, `Reconnect` 뒤 다시 등록한다.
-- **해석**: `REAL` 글은 받은 글마다 JSON을 한 번만 읽는다. 항목의 `type`과 `item`이 그 키가 원하는 것이 아니면 값을 읽지 않고 버린다. 읽은 항목은 `kiwoom-core`의 `to_market_data`로 `MarketData`가 되어 `Market` 사건으로 나간다. 받은 시각은 `step`의 `now_ms`다.
+- **해석**: `REAL` 글은 받은 글마다 JSON을 한 번만 읽는다. 항목의 `type`과 `item`이 그 키가 원하는 것이 아니면 값을 읽지 않고 버린다. `1h` 글은 항목이 종목 코드(NXT는 `_NX`)라서, VI를 맡은 키에서만 항목과 상관없이 읽는다. 읽은 항목은 `kiwoom-core`의 `to_market_data`로 `MarketData`(`Trades`·`Book`·`Program`·`Brokers`·`Index`·`Vi`)가 되어 `Market` 사건으로 나간다. `Vi` 행의 `active`는 해제 시각이 없을 때 참이다. 받은 시각은 `step`의 `now_ms`다.
 - **탐침**: `crates/direct-engine/tests/market.rs`의 `probe_ten_thousand_real_frames_…`(`#[ignore]`)가 1만 글(반은 원하지 않는 종목)을 `step`에 넣는 시간을 잰다. `cargo test -p direct-engine --test market -- --ignored --nocapture`로 돌린다.
 
 ## JSON 모양

@@ -702,6 +702,35 @@ async fn a_blocked_key_stays_blocked_after_a_restart() {
     restarted.stop().await;
 }
 
+const EIGHT_OH_OH_FIVE: &str = "인증에 실패했습니다[8005:Token이 유효하지 않습니다]";
+
+#[tokio::test]
+async fn a_key_the_broker_rejected_waits_for_the_user_and_shows_when_it_can_connect_again() {
+    let fake = ScriptedTransport::new();
+    let env = Env::new();
+    let server = env.spawn(&fake, &[OFF, ("VALLY_CLOCK_START", "20261119110000")]);
+    let client = Client::of(&server).await;
+    fake.script("ka10099", vec![ScriptedReply { status: 200, body: json!({"return_code": 3, "return_msg": EIGHT_OH_OH_FIVE}), delay: Duration::ZERO }]);
+    assert_eq!(client.put_market_credentials(FIRST_KEY, FIRST_SECRET).await.0, 200);
+    let rejected = client.until_key_state("k1", "failed").await;
+    assert_eq!(rejected["blocked"], "tokenRejected", "{rejected}");
+    let reconnect_at = rejected["reconnectAt"].as_i64().unwrap_or_else(|| panic!("다시 연결할 수 있는 때가 없다: {rejected}"));
+    let now = server.clock().now().unix();
+    assert!(reconnect_at > now && reconnect_at - now <= 600, "{reconnect_at} {now}");
+
+    server.clock().jump(3_600);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(issued_for(&fake, FIRST_KEY), 1, "거절된 키는 시간이 흘러도 스스로 발급하지 않는다");
+    assert_eq!(client.key("k1").await["blocked"], "tokenRejected");
+
+    let (status, list) = client.send(reqwest::Method::POST, "/api/system/kiwoom/keys/k1/connect", Some(json!({"acknowledged": true}))).await;
+    assert_eq!(status, 200, "{list}");
+    let connected = client.until_key_state("k1", "connected").await;
+    assert!(connected["blocked"].is_null() && connected["reconnectAt"].is_null(), "{connected}");
+    assert_eq!(issued_for(&fake, FIRST_KEY), 2, "다시 연결을 누른 뒤에만 새로 발급한다");
+    server.stop().await;
+}
+
 struct TokenOnlyKis;
 
 impl server::kis::transport::Transport for TokenOnlyKis {

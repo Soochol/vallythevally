@@ -1,8 +1,8 @@
 use std::collections::{BTreeSet, HashSet};
 
 use contract::SymbolCode;
-use domain::{StockCode, Symbol, Venue};
-use kiwoom_core::realtime::{MARKET_TYPES, REG_BATCH, RealType, Registrations, kiwoom_stock_code, reg_message, remove_message};
+use domain::{IndexCode, StockCode, Symbol, Venue};
+use kiwoom_core::realtime::{MARKET_TYPES, REG_BATCH, RealType, Registrations, VI_ITEM, kiwoom_stock_code, reg_message, remove_message, vi_reg_message};
 use kiwoom_core::wire::WsControl;
 
 pub const CONTROL_TIMEOUT_MS: i64 = 10_000;
@@ -10,12 +10,13 @@ pub const CONTROL_TIMEOUT_MS: i64 = 10_000;
 enum Control {
     Reg(Registrations),
     Remove(RealType, BTreeSet<Symbol>),
+    Vi,
 }
 
 impl Control {
     fn kind(&self) -> WsControl {
         match self {
-            Control::Reg(_) => WsControl::Reg,
+            Control::Reg(_) | Control::Vi => WsControl::Reg,
             Control::Remove(..) => WsControl::Remove,
         }
     }
@@ -24,11 +25,13 @@ impl Control {
         match self {
             Control::Reg(registrations) => reg_message(registrations),
             Control::Remove(kind, symbols) => remove_message(*kind, symbols),
+            Control::Vi => vi_reg_message(),
         }
     }
 
-    fn apply(self, accepted: &mut Registrations) {
+    fn apply(self, accepted: &mut Registrations, vi_accepted: &mut bool) {
         match self {
+            Control::Vi => *vi_accepted = true,
             Control::Reg(registrations) => accepted.extend(registrations),
             Control::Remove(kind, symbols) => accepted.retain(|(registered, symbol)| !(*registered == kind && symbols.contains(symbol))),
         }
@@ -40,22 +43,44 @@ pub struct Market {
     desired: BTreeSet<Symbol>,
     items: HashSet<String>,
     accepted: Registrations,
+    vi_wanted: bool,
+    vi_accepted: bool,
     inflight: Option<(Control, i64)>,
 }
 
 impl Market {
-    pub fn want(&mut self, code: &SymbolCode) {
+    fn target(code: &SymbolCode) -> Option<(Symbol, String)> {
         if let Ok(stock) = StockCode::parse(code.as_str()) {
-            self.items.insert(kiwoom_stock_code(stock, Venue::Combined));
-            self.desired.insert(Symbol::Stock(stock));
+            return Some((Symbol::Stock(stock), kiwoom_stock_code(stock, Venue::Combined)));
+        }
+        IndexCode::parse(code.as_str()).ok().map(|index| (Symbol::Index(index), index.as_str().to_owned()))
+    }
+
+    pub fn want(&mut self, code: &SymbolCode) {
+        if let Some((symbol, item)) = Market::target(code) {
+            self.items.insert(item);
+            self.desired.insert(symbol);
         }
     }
 
     pub fn unwant(&mut self, code: &SymbolCode) {
-        if let Ok(stock) = StockCode::parse(code.as_str()) {
-            self.items.remove(&kiwoom_stock_code(stock, Venue::Combined));
-            self.desired.remove(&Symbol::Stock(stock));
+        if let Some((symbol, item)) = Market::target(code) {
+            self.items.remove(&item);
+            self.desired.remove(&symbol);
         }
+    }
+
+    pub fn set_vi(&mut self, wanted: bool) -> bool {
+        if self.vi_wanted == wanted {
+            return false;
+        }
+        self.vi_wanted = wanted;
+        if wanted {
+            self.items.insert(VI_ITEM.to_owned());
+        } else {
+            self.items.remove(VI_ITEM);
+        }
+        true
     }
 
     pub fn items(&self) -> &HashSet<String> {
@@ -64,6 +89,7 @@ impl Market {
 
     pub fn reset(&mut self) {
         self.accepted.clear();
+        self.vi_accepted = false;
         self.inflight = None;
     }
 
@@ -77,7 +103,7 @@ impl Market {
 
     pub fn acked(&mut self, control: WsControl) -> bool {
         let Some((sent, _)) = self.inflight.take_if(|(sent, _)| sent.kind() == control) else { return false };
-        sent.apply(&mut self.accepted);
+        sent.apply(&mut self.accepted, &mut self.vi_accepted);
         true
     }
 
@@ -97,8 +123,8 @@ impl Market {
             (!gone.is_empty()).then_some(Control::Remove(kind, gone))
         });
         removal.or_else(|| {
-            let added: Registrations = self.desired.iter().flat_map(|&symbol| MARKET_TYPES.map(|kind| (kind, symbol))).filter(|pair| !self.accepted.contains(pair)).take(REG_BATCH).collect();
-            (!added.is_empty()).then_some(Control::Reg(added))
+            let added: Registrations = self.desired.iter().flat_map(|&symbol| MARKET_TYPES.into_iter().filter(move |kind| kind.serves(symbol)).map(move |kind| (kind, symbol))).filter(|pair| !self.accepted.contains(pair)).take(REG_BATCH).collect();
+            (!added.is_empty()).then_some(Control::Reg(added)).or_else(|| (self.vi_wanted && !self.vi_accepted).then_some(Control::Vi))
         })
     }
 }

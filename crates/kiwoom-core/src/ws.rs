@@ -4,7 +4,7 @@ use std::fmt;
 use serde_json::{Value, json};
 
 use crate::error::{WsRejection, judge_ws_ack};
-use crate::realtime::{MARKET_TYPES, RealItem, parse_real_item};
+use crate::realtime::{MARKET_TYPES, RealItem, VI_ITEM, VI_REAL_TYPE, parse_real_item};
 use crate::wire::{AccountFill, AccountKind, WsControl};
 
 #[derive(Clone, PartialEq, Eq)]
@@ -76,7 +76,11 @@ fn account_frame(entry: &Value) -> Option<AccountFrame> {
 fn wanted_market_entry(entry: &Value, subscribed: &HashSet<String>) -> bool {
     let kind = entry.get("type").and_then(Value::as_str);
     let item = entry.get("item").and_then(Value::as_str);
-    matches!((kind, item), (Some(kind), Some(item)) if MARKET_TYPES.iter().any(|real| real.as_wire() == kind) && subscribed.contains(item))
+    match (kind, item) {
+        (Some(VI_REAL_TYPE), Some(_)) => subscribed.contains(VI_ITEM),
+        (Some(kind), Some(item)) => MARKET_TYPES.iter().any(|real| real.as_wire() == kind) && subscribed.contains(item),
+        _ => false,
+    }
 }
 
 pub fn parse_ws_frame(text: &str, subscribed: &HashSet<String>) -> Result<WsFrame, WsUnreadable> {
