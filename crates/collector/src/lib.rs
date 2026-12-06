@@ -5,6 +5,7 @@ pub mod collect;
 pub mod finalize;
 pub mod financials;
 pub mod fs_util;
+pub mod history;
 pub mod keys;
 pub mod kst;
 pub mod parse;

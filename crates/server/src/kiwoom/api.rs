@@ -63,6 +63,10 @@ pub enum ApiId {
     Ka90002,
     Ka10054,
     Ka90013,
+    Ka10060,
+    Ka10066,
+    Ka10086,
+    Ka90004,
 }
 
 impl ApiId {
@@ -77,7 +81,8 @@ impl ApiId {
             | ApiId::Ka10003
             | ApiId::Ka90003
             | ApiId::Ka10054
-            | ApiId::Ka00198 => "/api/dostk/stkinfo",
+            | ApiId::Ka00198
+            | ApiId::Ka90004 => "/api/dostk/stkinfo",
             ApiId::Ka10032
             | ApiId::Ka10030
             | ApiId::Ka10023
@@ -87,11 +92,18 @@ impl ApiId {
             | ApiId::Ka10035
             | ApiId::Ka10020
             | ApiId::Ka10033 => "/api/dostk/rkinfo",
-            ApiId::Ka10004 | ApiId::Ka90008 | ApiId::Ka90005 | ApiId::Ka90010 | ApiId::Ka90013 => "/api/dostk/mrkcond",
+            ApiId::Ka10004
+            | ApiId::Ka10066
+            | ApiId::Ka10086
+            | ApiId::Ka90008
+            | ApiId::Ka90005
+            | ApiId::Ka90010
+            | ApiId::Ka90013 => "/api/dostk/mrkcond",
             ApiId::Ka10008 | ApiId::Ka10131 => "/api/dostk/frgnistt",
             ApiId::Ka90001 | ApiId::Ka90002 => "/api/dostk/thme",
             ApiId::Ka20003 | ApiId::Ka10051 => "/api/dostk/sect",
-            ApiId::Ka10080
+            ApiId::Ka10060
+            | ApiId::Ka10080
             | ApiId::Ka10081
             | ApiId::Ka10082
             | ApiId::Ka10083
@@ -146,6 +158,10 @@ impl ApiId {
             ApiId::Ka90002 => "ka90002",
             ApiId::Ka10054 => "ka10054",
             ApiId::Ka90013 => "ka90013",
+            ApiId::Ka10060 => "ka10060",
+            ApiId::Ka10066 => "ka10066",
+            ApiId::Ka10086 => "ka10086",
+            ApiId::Ka90004 => "ka90004",
         }
     }
 }
@@ -1241,6 +1257,117 @@ impl ViTriggeredStocks {
 
 market_request!(ViTriggeredStocks, Ka10054, wire::ViTriggeredStocksResponse);
 
+const HISTORY_INVESTOR_BUY: &str = "1";
+const HISTORY_INVESTOR_SELL: &str = "2";
+const DAILY_PRICE_INDICATOR_DEFAULT: &str = "0";
+
+const fn history_investor_side_code(side: crate::history::InvestorSide) -> &'static str {
+    match side {
+        crate::history::InvestorSide::Buy => HISTORY_INVESTOR_BUY,
+        crate::history::InvestorSide::Sell => HISTORY_INVESTOR_SELL,
+    }
+}
+
+const fn history_investor_unit_code(unit: crate::history::InvestorUnit) -> &'static str {
+    match unit {
+        crate::history::InvestorUnit::Amount => AMOUNT,
+        crate::history::InvestorUnit::Quantity => QUANTITY,
+    }
+}
+
+#[derive(Serialize)]
+pub struct StockInvestorChart {
+    dt: String,
+    stk_cd: String,
+    amt_qty_tp: &'static str,
+    trde_tp: &'static str,
+    unit_tp: &'static str,
+}
+
+impl StockInvestorChart {
+    pub fn new(
+        code: StockCode,
+        venue: Venue,
+        dt: KstDate,
+        side: crate::history::InvestorSide,
+        unit: crate::history::InvestorUnit,
+    ) -> Self {
+        StockInvestorChart {
+            dt: dt.yyyymmdd(),
+            stk_cd: kiwoom_stock_code(code, venue),
+            amt_qty_tp: history_investor_unit_code(unit),
+            trde_tp: history_investor_side_code(side),
+            unit_tp: SINGLE_SHARES,
+        }
+    }
+}
+
+market_request!(StockInvestorChart, Ka10060, wire::StockInvestorChartResponse);
+
+#[derive(Serialize)]
+pub struct AfterCloseInvestorTrade {
+    mrkt_tp: &'static str,
+    amt_qty_tp: &'static str,
+    trde_tp: &'static str,
+    stex_tp: &'static str,
+}
+
+impl AfterCloseInvestorTrade {
+    pub fn new(
+        market: ListedMarket,
+        venue: Venue,
+        side: crate::history::InvestorSide,
+        unit: crate::history::InvestorUnit,
+    ) -> Self {
+        AfterCloseInvestorTrade {
+            mrkt_tp: market.order_book_code(),
+            amt_qty_tp: history_investor_unit_code(unit),
+            trde_tp: history_investor_side_code(side),
+            stex_tp: exchange_code(venue),
+        }
+    }
+}
+
+market_request!(AfterCloseInvestorTrade, Ka10066, wire::AfterCloseInvestorTradeResponse);
+
+#[derive(Serialize)]
+pub struct DailyStockPrice {
+    stk_cd: String,
+    qry_dt: String,
+    indc_tp: &'static str,
+}
+
+impl DailyStockPrice {
+    pub fn new(code: StockCode, qry_dt: KstDate) -> Self {
+        DailyStockPrice {
+            stk_cd: kiwoom_stock_code(code, Venue::Krx),
+            qry_dt: qry_dt.yyyymmdd(),
+            indc_tp: DAILY_PRICE_INDICATOR_DEFAULT,
+        }
+    }
+}
+
+market_request!(DailyStockPrice, Ka10086, wire::DailyStockPriceResponse);
+
+#[derive(Serialize)]
+pub struct StockProgramStatus {
+    dt: String,
+    mrkt_tp: &'static str,
+    stex_tp: &'static str,
+}
+
+impl StockProgramStatus {
+    pub fn new(dt: KstDate, market: ListedMarket, venue: Venue) -> Self {
+        StockProgramStatus {
+            dt: dt.yyyymmdd(),
+            mrkt_tp: market.program_code(),
+            stex_tp: exchange_code(venue),
+        }
+    }
+}
+
+market_request!(StockProgramStatus, Ka90004, wire::StockProgramStatusResponse);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1593,5 +1720,61 @@ mod tests {
             .into();
         assert_eq!(windows, ["5", "1", "2", "3", "4"]);
         assert_eq!(body(MostViewedRanking::new(ViewWindow::Today)), json!({"qry_tp": "4"}));
+    }
+
+    #[test]
+    fn history_warehouse_tr_requests_serialize_exact_bodies_and_routes() {
+        use crate::history::{InvestorSide, InvestorUnit};
+
+        let c = StockCode::parse("005930").unwrap();
+        let d = today();
+
+        assert_eq!((<StockInvestorChart as MarketRequest>::API_ID.as_str(), ApiId::Ka10060.path()), ("ka10060", "/api/dostk/chart"));
+        assert_eq!(
+            body(StockInvestorChart::new(c, Venue::Combined, d, InvestorSide::Buy, InvestorUnit::Amount)),
+            json!({"dt": "20261109", "stk_cd": "005930_AL", "amt_qty_tp": "1", "trde_tp": "1", "unit_tp": "1"})
+        );
+        assert_eq!(
+            body(StockInvestorChart::new(c, Venue::Krx, d, InvestorSide::Sell, InvestorUnit::Quantity)),
+            json!({"dt": "20261109", "stk_cd": "005930", "amt_qty_tp": "2", "trde_tp": "2", "unit_tp": "1"})
+        );
+        assert_eq!(
+            body(StockInvestorChart::new(c, Venue::Nxt, d, InvestorSide::Buy, InvestorUnit::Quantity))["stk_cd"],
+            "005930_NX"
+        );
+
+        assert_eq!((<AfterCloseInvestorTrade as MarketRequest>::API_ID.as_str(), ApiId::Ka10066.path()), ("ka10066", "/api/dostk/mrkcond"));
+        assert_eq!(
+            body(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Krx, InvestorSide::Buy, InvestorUnit::Amount)),
+            json!({"mrkt_tp": "001", "amt_qty_tp": "1", "trde_tp": "1", "stex_tp": "1"})
+        );
+        assert_eq!(
+            body(AfterCloseInvestorTrade::new(ListedMarket::Kosdaq, Venue::Nxt, InvestorSide::Sell, InvestorUnit::Quantity)),
+            json!({"mrkt_tp": "101", "amt_qty_tp": "2", "trde_tp": "2", "stex_tp": "2"})
+        );
+        assert_eq!(
+            body(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Combined, InvestorSide::Sell, InvestorUnit::Amount))["stex_tp"],
+            "3"
+        );
+
+        assert_eq!((<DailyStockPrice as MarketRequest>::API_ID.as_str(), ApiId::Ka10086.path()), ("ka10086", "/api/dostk/mrkcond"));
+        assert_eq!(
+            body(DailyStockPrice::new(c, d)),
+            json!({"stk_cd": "005930", "qry_dt": "20261109", "indc_tp": "0"})
+        );
+
+        assert_eq!((<StockProgramStatus as MarketRequest>::API_ID.as_str(), ApiId::Ka90004.path()), ("ka90004", "/api/dostk/stkinfo"));
+        assert_eq!(
+            body(StockProgramStatus::new(d, ListedMarket::Kospi, Venue::Krx)),
+            json!({"dt": "20261109", "mrkt_tp": "P00101", "stex_tp": "1"})
+        );
+        assert_eq!(
+            body(StockProgramStatus::new(d, ListedMarket::Kosdaq, Venue::Combined)),
+            json!({"dt": "20261109", "mrkt_tp": "P10102", "stex_tp": "3"})
+        );
+        assert_eq!(
+            body(StockProgramStatus::new(d, ListedMarket::Kosdaq, Venue::Nxt))["stex_tp"],
+            "2"
+        );
     }
 }
