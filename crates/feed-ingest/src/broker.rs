@@ -3,11 +3,12 @@ use std::sync::{Arc, Mutex};
 
 use contract::{Broker, SymbolCode};
 use contract::feed::{
-    AfterHoursState, BookLevel, BookState, BrokerRow, BrokersState, ExpectedFill, FeedChannel, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, MinuteBar,
-    MinuteBars, PrintVenue, ProgramRow, TradePrint, TradeSide, is_supported_stream,
+    AfterHoursState, BookLevel, BookState, ExpectedFill, FeedChannel, FeedVenue, IndexState, MinuteBar,
+    MinuteBars, TradePrint, is_supported_stream,
 };
 use contract::ingest::{DemandKey, MarketData};
-use domain::{KstTime, Period, Price, Symbol, TimeOfDay, Venue, Volume};
+use domain::{KstTime, Period, Price, Symbol, TimeOfDay, Venue};
+use kiwoom_core::realtime::{RealItem, to_market_data};
 use server::market_source::stream::{self, BookSnapshot, Exchange, StreamEvent};
 use server::market_source::vi::ViAlert;
 
@@ -42,10 +43,6 @@ fn won(price: Price) -> u32 {
     u32::try_from(price.centi() / 100).unwrap_or(u32::MAX)
 }
 
-fn shares(volume: Volume) -> u32 {
-    u32::try_from(volume.0).unwrap_or(u32::MAX)
-}
-
 fn clamped_i32(value: i64) -> i32 {
     i32::try_from(value).unwrap_or(if value < 0 { i32::MIN } else { i32::MAX })
 }
@@ -58,31 +55,14 @@ fn levels(levels: &[Option<stream::BookLevel>]) -> Vec<BookLevel> {
     levels.iter().flatten().map(|level| BookLevel { price: won(level.price), quantity: level.qty.0 }).collect()
 }
 
-fn truncate_utf8(text: &str, max_bytes: usize) -> String {
-    if text.len() <= max_bytes {
-        return text.to_owned();
+fn book_event(book: BookSnapshot, received_at: KstTime) -> Option<MarketData> {
+    if book.venue == Venue::Combined {
+        return to_market_data(&RealItem::Book(Box::new(book)), received_at).into_iter().next();
     }
-    let mut end = max_bytes;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text[..end].to_owned()
+    exchange_book_data(&book, received_at)
 }
 
-fn broker_rows(entries: &[stream::BrokerEntry]) -> Vec<BrokerRow> {
-    entries
-        .iter()
-        .take(MAX_BROKER_ROWS)
-        .map(|entry| BrokerRow {
-            code: entry.member_code.chars().filter(char::is_ascii).take(MAX_BROKER_CODE_BYTES).collect(),
-            name: truncate_utf8(&entry.member_name, MAX_BROKER_NAME_BYTES),
-            cumulative_qty: entry.cumulative_qty.0,
-            change_qty: entry.change_qty,
-        })
-        .collect()
-}
-
-fn book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData> {
+fn exchange_book_data(book: &BookSnapshot, received_at: KstTime) -> Option<MarketData> {
     let symbol = code(book.symbol)?;
     let state = BookState {
         at_ms: at_ms(received_at, book.hhmmss),
@@ -218,17 +198,13 @@ impl Normalizer {
                     out.push(SessionEvent::Data(MarketData::Index { symbol, state }));
                     return out;
                 }
-                let side = match tick.side {
-                    Some(stream::TradeSide::Buy) => TradeSide::Buy,
-                    Some(stream::TradeSide::Sell) => TradeSide::Sell,
-                    None => TradeSide::Unknown,
+                let exchange = match tick.exchange {
+                    Some(Exchange::Krx) => Some(FeedVenue::Krx),
+                    Some(Exchange::Nxt) => Some(FeedVenue::Nxt),
+                    None => None,
                 };
-                let (exchange, print_venue) = match tick.exchange {
-                    Some(Exchange::Krx) => (Some(FeedVenue::Krx), PrintVenue::Krx),
-                    Some(Exchange::Nxt) => (Some(FeedVenue::Nxt), PrintVenue::Nxt),
-                    None => (None, PrintVenue::Unknown),
-                };
-                let print = TradePrint { at_ms: at_ms(received_at, tick.hhmmss), price: won(tick.price), quantity: shares(tick.qty), side, venue: print_venue };
+                let Some(MarketData::Trades { prints, .. }) = to_market_data(&RealItem::Trade(tick), received_at).into_iter().next() else { return out };
+                let print = prints[0];
                 if let Symbol::Stock(stock) = tick.symbol {
                     self.carry.on_tick(stock, tick.exchange, tick.hhmmss, received_at);
                 }
@@ -242,49 +218,22 @@ impl Normalizer {
             }
             StreamEvent::Book { book, received_at } => {
                 let resolved = self.carry.on_book(&book, received_at);
-                if let Some(data) = book_data(&resolved, received_at) {
+                if let Some(data) = book_event(resolved, received_at) {
                     out.push(SessionEvent::Data(data));
                 }
                 out
             }
             StreamEvent::Expected { quote, received_at } => {
                 let books = self.carry.on_expected(&quote, received_at);
-                out.extend(books.iter().filter_map(|(book, at)| book_data(book, *at)).map(SessionEvent::Data));
+                out.extend(books.into_iter().filter_map(|(book, at)| book_event(book, at)).map(SessionEvent::Data));
                 out
             }
             StreamEvent::Program { row, received_at } => {
-                if matches!(row.symbol, Symbol::Stock(_))
-                    && let Some(symbol) = code(row.symbol)
-                {
-                    let row = ProgramRow {
-                        at_ms: at_ms(received_at, row.hhmmss),
-                        price: row.price.map(won),
-                        sell_qty: row.sell_qty.0,
-                        sell_amount_mw: row.sell_amount_million_won,
-                        buy_qty: row.buy_qty.0,
-                        buy_amount_mw: row.buy_amount_million_won,
-                        net_qty: row.net_buy_qty,
-                        net_qty_change: row.net_buy_qty_change,
-                        net_amount_mw: row.net_buy_amount_million_won,
-                        net_amount_change_mw: row.net_buy_amount_change_million_won,
-                    };
-                    out.push(SessionEvent::Data(MarketData::Program { symbol, rows: vec![row] }));
-                }
+                out.extend(to_market_data(&RealItem::Program(row), received_at).into_iter().map(SessionEvent::Data));
                 out
             }
             StreamEvent::Broker { snapshot, received_at } => {
-                if matches!(snapshot.symbol, Symbol::Stock(_))
-                    && let Some(symbol) = code(snapshot.symbol)
-                {
-                    let state = BrokersState {
-                        at_ms: received_at.unix().saturating_mul(1000),
-                        sells: broker_rows(&snapshot.sells),
-                        buys: broker_rows(&snapshot.buys),
-                        foreign_net: snapshot.foreign_est_net_qty,
-                        foreign_change: snapshot.foreign_est_net_change,
-                    };
-                    out.push(SessionEvent::Data(MarketData::Brokers { symbol, state }));
-                }
+                out.extend(to_market_data(&RealItem::Broker(snapshot), received_at).into_iter().map(SessionEvent::Data));
                 out
             }
             StreamEvent::AfterHours { totals, received_at } => {
