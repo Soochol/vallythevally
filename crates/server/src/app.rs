@@ -515,6 +515,17 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     state.assist.install(crate::script_assist::AssistService::new(config.assist.clone()));
     state.system.bound(bound_addr);
     state.market_control.sync().await;
+    if let (Some(api_url), Some(state_path)) = (&config.order_audit_url, &config.account_state_path)
+        && state.system.account().is_linked()
+    {
+        match crate::order_audit::install::install(&state, api_url, state_path.with_file_name("order-audit-device-key"), clock.clone()) {
+            Ok(()) => tracing::info!("로그인한 앱의 주문은 서버에 의도를 먼저 기록합니다"),
+            Err(error) => {
+                tracing::error!(error = %error, "주문 기록 연결을 만들 수 없습니다");
+                return Err(StartFailure);
+            }
+        }
+    }
     tokio::spawn(daily_maintenance(state.clone()));
     tokio::spawn(crate::account::sync::run(state.clone()));
     tokio::spawn(crate::collector::run(state.clone()));

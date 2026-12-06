@@ -4,7 +4,7 @@
 
 ## 경로
 
-모든 POST는 세션과 같은 출처 JSON을 요구한다. JSON 칸 이름은 camelCase다. 로그인한 앱이 어떤 인증으로 부를지는 [키 주인 표](key-owner.md)와 같은 미확인(I2)이다.
+모든 POST는 세션과 같은 출처 JSON을 요구한다. JSON 칸 이름은 camelCase다. 로그인한 앱은 계정 서버 토큰을 세션으로 바꿔 부른다(아래 「앱 세션 교환」).
 
 | 경로 | 본문 → 응답 |
 |---|---|
@@ -39,3 +39,22 @@
 ## 게이트웨이 입장권 스위치
 
 `TIKK_API_GATEWAY`는 `on`(기본)과 `off` 둘뿐이다(그 밖의 값은 시작 때 거절). `off`면 `POST /v1/tickets`가 `aud=gw` 요청을 `503 gateway_off`("지금은 이 연결을 열 수 없습니다")로 거절한다. 거절은 서명 시각 표시를 올리지 않고 셀도 배정하지 않는다. `aud=rt` 입장권과 이미 발급된 입장권의 수명은 그대로다. 다시 `on`으로 돌리면 데이터를 건드리지 않고 바로 발급이 돌아온다. 게이트웨이 정지(G4) 단계에서만 쓰며, 켜는 조건은 게이트웨이 감사 사건 10거래일 0과 `origin=gateway` 결과 없는 의도 0이다.
+
+## 앱 세션 교환
+
+`api`는 계정 서버의 Bearer 토큰(커넥터 토큰)을 받지 않는다. 로그인한 앱은 먼저 `POST /v1/session/connector`로 그 토큰을 `api` 세션으로 바꾼다.
+
+- 요청: `Authorization: Bearer <앱의 계정 서버 토큰>`, 본문 없음. 같은 출처 검사를 거치지 않는다(앱은 브라우저가 아니다).
+- `api`는 그 토큰으로 계정 서버의 `/v1/me`를 불러 `provider`와 `subject`를 얻고, 로그인 콜백과 같은 `account_for_identity`로 계정을 찾거나 만든다. 같은 `provider:subject`는 웹 로그인과 같은 계정이다.
+- 응답: `200 {sessionToken, cookieName, deviceKeyBound:false}`. 앱은 `cookieName=sessionToken`을 쿠키로 보내고, 이어서 `POST /v1/device-key`로 기기 키를 묶는다.
+- 감사에는 `Login{provider}`가 남는다.
+- 실패: 토큰이 없거나 계정 서버가 거절(401·403)하면 `401`, 계정 서버에 닿지 못하면 `503 connector_unavailable`, 가입 상한이면 `403 account_limit`. 계정 서버 주소(`TIKK_API_ACCOUNT_SERVER_URL`)를 주지 않으면 이 경로는 `404`다.
+
+## 앱 쪽 순서
+
+`VALLY_API_URL`(https 또는 루프백 http의 출처)을 주고 계정 서버에 로그인한 앱만 이 경로를 쓴다. 로그인하지 않았거나 주소가 없으면 서버를 부르지 않고 PC의 저널(`order_commands`)만 쓴다.
+
+1. 저널에 명령을 시작하고(`prepared`), 점검을 마친 뒤, **`POST /v1/orders/intent`에 기기 키로 서명한 의도(`origin: app`)를 기록한다.** 기록하지 못하면 증권사를 부르지 않고 `not_sent`로 거절한다. 서버가 `409 unknown_pending`이면 `unknown_pending`으로 거절한다. `duplicate`는 기록된 것으로 본다.
+2. 증권사로 보내고 저널에 결과를 쓴 뒤 `POST /v1/orders/result`로 `Accepted`·`Refused`·`Unknown`을 남긴다. 이 보고는 주문 응답을 기다리게 하지 않고, 실패하면 다음 되살리기가 다시 보낸다.
+3. 멱등 키는 `command_id`가 16자 이상이면 그대로, 짧으면 `app-order-`를 앞에 붙인 것이다.
+4. 되살리기(앱을 켤 때, 로그인 상태가 바뀔 때, 대조(`reconcile`) 뒤): `GET /v1/orders/unresolved`의 `origin: app` 의도마다 이 PC의 저널을 찾는다. 확정(`accepted`·`rejected`)이면 그 결과를 보낸다. 결과 불명이 대조로 풀렸으면 `Resolved{by: probe}`(서명 없음)를 보낸다. 아직 결과 불명이거나 전송 중이면 그대로 둔다. 이 PC의 저널에 없는 의도는 다른 PC의 것일 수 있어 건드리지 않는다.

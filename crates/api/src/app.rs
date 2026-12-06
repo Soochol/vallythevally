@@ -23,6 +23,7 @@ use std::sync::Arc;
 const SESSION_TOKEN_LENGTH: usize = 43;
 const LOGIN_COOKIE_SECONDS: u32 = 600;
 const BODY_LIMIT: usize = 4096;
+const CONNECTOR_TOKEN_MAX: usize = 256;
 
 pub(crate) struct AppState {
     pub(crate) store: Store,
@@ -37,6 +38,7 @@ pub(crate) struct AppState {
     pub(crate) vault_reads: crate::vault_blob::VaultReads,
     pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
     pub(crate) assist: crate::script_assist::Assist,
+    connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
 }
 
 impl AppState {
@@ -83,14 +85,15 @@ pub struct Extras {
     pub gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
     pub shutdown: tokio::sync::watch::Receiver<bool>,
     pub assist: crate::script_assist::Assist,
+    pub connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
 }
 
 pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>, shutdown: tokio::sync::watch::Receiver<bool>) -> Router {
-    router_with_assist(config, store, signer, clock, Extras { reads, gateway, shutdown, assist: crate::script_assist::Assist::disabled() })
+    router_with_assist(config, store, signer, clock, Extras { reads, gateway, shutdown, assist: crate::script_assist::Assist::disabled(), connector: None })
 }
 
 pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras) -> Router {
-    let Extras { reads, gateway, shutdown, assist } = extras;
+    let Extras { reads, gateway, shutdown, assist, connector } = extras;
     let reads = reads.map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
     let state = Arc::new(AppState {
@@ -106,6 +109,7 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         vault_reads: crate::vault_blob::VaultReads::default(),
         shutdown,
         assist,
+        connector,
     });
     crate::script_assist::spawn_sweeper(&state);
     let signed_in_reads = reads.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
@@ -115,6 +119,7 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         .route("/v1/session/{provider}/start", get(start_login))
         .route("/v1/auth/{provider}/callback", get(callback))
         .route("/v1/session", get(current_session))
+        .route("/v1/session/connector", post(connector_session))
         .route("/v1/session/logout", post(logout))
         .route("/v1/account", delete(delete_account))
         .route("/v1/device-key", post(bind_device_key))
@@ -400,6 +405,40 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
         }
     };
     Ok(with_cookie(response, &clear))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConnectorSession {
+    session_token: String,
+    cookie_name: &'static str,
+    device_key_bound: bool,
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let token = value.strip_prefix("Bearer ")?.trim();
+    (!token.is_empty() && token.len() <= CONNECTOR_TOKEN_MAX).then_some(token)
+}
+
+async fn connector_session(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
+    let verifier = state.connector.as_ref().ok_or_else(ApiError::not_found)?;
+    let token = bearer_token(&headers).ok_or_else(ApiError::unauthorized)?;
+    let identity = verifier.verify(token).await.map_err(|failure| match failure {
+        crate::connector::ConnectorFailure::Rejected => ApiError::unauthorized(),
+        crate::connector::ConnectorFailure::Unavailable => ApiError::connector_unavailable(),
+    })?;
+    let now = state.clock.now_secs();
+    let account = match state.store.account_for_identity(identity.provider, &identity.subject, now, state.config.max_accounts).await? {
+        AccountSlot::Existing(account) | AccountSlot::Created(account) => account,
+        AccountSlot::Full => return Err(ApiError::account_limit()),
+    };
+    let session = random_string(32);
+    state.store.insert_session(&session, account, now).await?;
+    state.store.append_audit(account, state.clock.now_ms(), None, AuditEvent::Login { provider: identity.provider }).await?;
+    tracing::info!(provider = identity.provider.as_str(), account = %account.to_base64url(), "앱 로그인 교환");
+    let body = ConnectorSession { session_token: session, cookie_name: state.session_cookie_name, device_key_bound: false };
+    Ok(([(CACHE_CONTROL, "no-store")], Json(body)).into_response())
 }
 
 fn view(state: &AppState, record: &SessionRecord) -> SessionView {
