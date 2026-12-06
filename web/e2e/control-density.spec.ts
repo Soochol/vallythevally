@@ -460,6 +460,57 @@ test("드로잉 세부 설정·템플릿·minTop 색상 피커가 밀도·하한
   await checkMicroFloors(picker);
 });
 
+test("1280×420 뷰포트에서 클램프된 minTop 색상 피커 내부를 휠 스크롤하면 scrollTop이 유지되고 하단 컨트롤을 누를 수 있다", async ({ scenario, page }) => {
+  seedWorkspace(scenario);
+  await openDesktop(page);
+
+  await cell(page).focus();
+  await page.keyboard.press("F");
+  const first = await chartPoint(page, 0.15, 0.3);
+  const second = await chartPoint(page, 0.35, 0.6);
+  await page.mouse.move(first.x, first.y, { steps: 4 });
+  await page.mouse.click(first.x, first.y);
+  await page.mouse.move(second.x, second.y, { steps: 4 });
+  await page.mouse.click(second.x, second.y);
+  await expect.poll(async () => (await mirror(page)).some((d) => d.tool === "fib" && d.selected)).toBe(true);
+
+  await page.getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
+  const details = page.getByRole("dialog", { name: "피보나치 되돌림 세부 설정", exact: true });
+  await expect(details).toBeVisible();
+
+  await page.setViewportSize({ width: 1280, height: 420 });
+  await applyDensityAttr(page, "normal");
+  await details.locator(".color-trigger").first().click();
+  const picker = colorPop(page);
+  await expect(picker).toBeVisible();
+  await expect.poll(() => picker.evaluate((el) => el.style.maxHeight)).not.toBe("");
+  await expect.poll(() => picker.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+
+  const box = (await picker.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.wheel(0, 180);
+  await expect.poll(() => picker.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+  const rafScrollTops = await picker.evaluate(
+    (el) =>
+      new Promise<number[]>((resolve) => {
+        const seen: number[] = [];
+        const step = () => {
+          seen.push(Math.round(el.scrollTop));
+          if (seen.length >= 6) resolve(seen);
+          else requestAnimationFrame(step);
+        };
+        requestAnimationFrame(step);
+      }),
+  );
+  expect(rafScrollTops.every((top) => top > 0)).toBe(true);
+
+  const bottomCell = picker.locator(".color-cell").last();
+  await bottomCell.scrollIntoViewIfNeeded();
+  await bottomCell.click();
+  await expect(bottomCell).toHaveAttribute("aria-pressed", "true");
+});
+
 test.describe("390×844 폰 셸", () => {
   test.use(PHONE);
 

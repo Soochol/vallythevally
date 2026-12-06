@@ -78,13 +78,40 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   const place = () => {
     const anchor = options.anchor?.();
     if (!anchor) return;
-    if (panel.style.maxHeight) panel.style.maxHeight = "";
-    const naturalRect = panel.getBoundingClientRect();
+    const minTop = options.minTop?.() ?? 0;
+    const prevMaxHeight = panel.style.maxHeight;
+    let naturalRect: { width: number; height: number };
+    let scrollTop = 0;
+    let scrollLeft = 0;
+    let resetMaxHeight = false;
+    if (prevMaxHeight) {
+      const currentRect = panel.getBoundingClientRect();
+      const borderY = panel.clientHeight > 0 ? Math.max(0, currentRect.height - panel.clientHeight) : 0;
+      const probeHeight = panel.scrollHeight > 0 ? Math.max(currentRect.height, panel.scrollHeight + borderY) : currentRect.height;
+      const probe = placeOverlay(anchor, { width: currentRect.width, height: probeHeight }, { width: innerWidth, height: innerHeight }, options.placement);
+      const probeTop = Math.max(probe.top, minTop);
+      const probeAvailable = Math.floor(Math.max(0, innerHeight - probeTop - OVERLAY_GAP));
+      if (probeTop > probe.top && probeHeight > probeAvailable && `${probeAvailable}px` === prevMaxHeight) {
+        naturalRect = { width: currentRect.width, height: probeHeight };
+      } else {
+        scrollTop = panel.scrollTop;
+        scrollLeft = panel.scrollLeft;
+        panel.style.maxHeight = "";
+        resetMaxHeight = true;
+        naturalRect = panel.getBoundingClientRect();
+      }
+    } else {
+      naturalRect = panel.getBoundingClientRect();
+    }
     const position = placeOverlay(anchor, naturalRect, { width: innerWidth, height: innerHeight }, options.placement);
-    const top = Math.max(position.top, options.minTop?.() ?? 0);
+    const top = Math.max(position.top, minTop);
     const available = Math.floor(Math.max(0, innerHeight - top - OVERLAY_GAP));
     const nextMaxHeight = top > position.top && naturalRect.height > available ? `${available}px` : "";
-    if (nextMaxHeight) panel.style.maxHeight = nextMaxHeight;
+    if (panel.style.maxHeight !== nextMaxHeight) panel.style.maxHeight = nextMaxHeight;
+    if (resetMaxHeight && nextMaxHeight) {
+      if (scrollTop) panel.scrollTop = scrollTop;
+      if (scrollLeft) panel.scrollLeft = scrollLeft;
+    }
     const leftPx = `${position.left}px`;
     const topPx = `${top}px`;
     if (panel.style.left !== leftPx) panel.style.left = leftPx;
@@ -120,15 +147,19 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
       restyled.observe(around, { attributes: true, childList: true });
     }
   }
+  const onScroll = (event: Event) => {
+    if (event.target instanceof Node && panel.contains(event.target)) return;
+    schedulePlace();
+  };
   window.addEventListener("resize", schedulePlace);
-  window.addEventListener("scroll", schedulePlace, true);
+  window.addEventListener("scroll", onScroll, true);
   if (options.focus !== false) (panel.querySelector<HTMLElement>("[autofocus]") ?? panel.querySelector<HTMLElement>("button[aria-checked=true]") ?? panel.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled), textarea, [tabindex='0']") ?? panel).focus();
   return () => {
     cancelAnimationFrame(frame);
     observer.disconnect();
     restyled.disconnect();
     window.removeEventListener("resize", schedulePlace);
-    window.removeEventListener("scroll", schedulePlace, true);
+    window.removeEventListener("scroll", onScroll, true);
     const index = layers.indexOf(layer);
     if (index >= 0) layers.splice(index, 1);
     if (!layers.length) {
