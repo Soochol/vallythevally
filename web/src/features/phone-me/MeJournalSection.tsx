@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, useEffect, useMemo, useState } from "react";
+import { type CSSProperties, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../api/system";
 import { useEntryContexts, useTradingExecutionHistory } from "../../api/trading";
@@ -34,13 +34,35 @@ const WEEKDAY_HEADS = ["월", "화", "수", "목", "금"] as const;
 
 type CalendarCellStyle = CSSProperties & { readonly "--cal-pct": string };
 
+export interface MeJournalViewState {
+  readonly period: JournalPeriod;
+  readonly anchorTouched: boolean;
+  readonly filter: MeJournalFilter;
+}
+
+export function createInitialJournalViewState(): MeJournalViewState {
+  return {
+    period: { type: "month", anchor: todayKstIso() },
+    anchorTouched: false,
+    filter: { kind: "none" },
+  };
+}
+
 export interface MeJournalSectionProps {
   readonly active: boolean;
   readonly onOpenJournalPage: () => void;
   readonly onSelectTrade?: (trade: JournalTrade, today: string, afterCost: boolean) => void;
+  readonly viewState?: MeJournalViewState;
+  readonly onViewStateChange?: (updater: (prev: MeJournalViewState) => MeJournalViewState) => void;
 }
 
-export function MeJournalSection({ active, onOpenJournalPage, onSelectTrade }: MeJournalSectionProps) {
+export function MeJournalSection({
+  active,
+  onOpenJournalPage,
+  onSelectTrade,
+  viewState,
+  onViewStateChange,
+}: MeJournalSectionProps) {
   const publicMode = usePublicMode();
   if (publicMode) {
     return (
@@ -56,26 +78,86 @@ export function MeJournalSection({ active, onOpenJournalPage, onSelectTrade }: M
       active={active}
       onOpenJournalPage={onOpenJournalPage}
       onSelectTrade={onSelectTrade}
+      viewState={viewState}
+      onViewStateChange={onViewStateChange}
     />
   );
 }
 
-function MeJournalLocalSection({ active, onOpenJournalPage, onSelectTrade }: MeJournalSectionProps) {
+function MeJournalLocalSection({
+  active,
+  onOpenJournalPage,
+  onSelectTrade,
+  viewState,
+  onViewStateChange,
+}: MeJournalSectionProps) {
   const ordersStatus = useOrdersStatus();
   const orderAccount = useOrderAccount();
   const accountReady = orderAccount.current !== null || ordersStatus.isError;
   const accountRef = orderAccount.current?.ref ?? null;
+  const accountKey = accountRef ?? "__default__";
 
   const fallbackToday = useMemo(() => todayKstIso(), []);
-  const [period, setPeriod] = useState<JournalPeriod>(() => ({ type: "month", anchor: fallbackToday }));
-  const [anchorTouched, setAnchorTouched] = useState(false);
-  const [filter, setFilter] = useState<MeJournalFilter>({ kind: "none" });
+  const [internalState, setInternalState] = useState<MeJournalViewState>(createInitialJournalViewState);
+  const currentState = viewState ?? internalState;
+  const updateViewState = onViewStateChange ?? setInternalState;
+  const { period, anchorTouched, filter } = currentState;
   const afterCost = true;
 
   const historyRange = useMemo(() => computeHistoryQueryRange(period, fallbackToday), [period, fallbackToday]);
+  const rangeKey = historyRange === null ? "all" : `${historyRange[0]}..${historyRange[1]}`;
   const historyEnabled = active && accountReady;
   const historyQuery = useTradingExecutionHistory(accountRef, historyRange, historyEnabled);
   const { data: historyData, dataUpdatedAt: historyUpdatedAt, isPending, isError, isFetching, refetch } = historyQuery;
+
+  const [accumulated, setAccumulated] = useState<{
+    readonly accountKey: string;
+    readonly days: ReadonlyMap<string, readonly TradingExecution[]>;
+  }>(() => ({ accountKey, days: new Map() }));
+
+  useEffect(() => {
+    setAccumulated((prev) => (prev.accountKey === accountKey ? prev : { accountKey, days: new Map() }));
+  }, [accountKey]);
+
+  useEffect(() => {
+    if (historyData === undefined) return;
+    setAccumulated((prev) => {
+      const next =
+        prev.accountKey === accountKey
+          ? new Map(prev.days)
+          : new Map<string, readonly TradingExecution[]>();
+      const returnedDays = new Set<string>();
+      for (const entry of historyData.days) {
+        const day = normalizeDayString(entry.day);
+        returnedDays.add(day);
+        next.set(day, entry.executions);
+      }
+      if ((historyData.pendingDays ?? 0) === 0) {
+        const from = normalizeDayString(historyData.from);
+        const to = normalizeDayString(historyData.to);
+        for (const existingDay of [...next.keys()]) {
+          if (existingDay >= from && existingDay <= to && !returnedDays.has(existingDay)) {
+            next.delete(existingDay);
+          }
+        }
+      }
+      return { accountKey, days: next };
+    });
+  }, [accountKey, historyData]);
+
+  const historyBackfillRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
+  const pendingFromServer = historyData?.pendingDays ?? 0;
+
+  useEffect(() => {
+    const fullKey = `${accountKey}|${rangeKey}`;
+    if (historyBackfillRef.current.key !== fullKey) {
+      historyBackfillRef.current = { key: fullKey, pending: null };
+    }
+    if (!historyEnabled || pendingFromServer <= 0 || isFetching || isError) return;
+    if (historyBackfillRef.current.pending !== null && pendingFromServer >= historyBackfillRef.current.pending) return;
+    historyBackfillRef.current = { key: fullKey, pending: pendingFromServer };
+    void refetch();
+  }, [accountKey, rangeKey, historyEnabled, pendingFromServer, isFetching, isError, refetch]);
 
   const serverToday = useMemo(() => {
     const raw = historyData?.today ?? "";
@@ -86,20 +168,21 @@ function MeJournalLocalSection({ active, onOpenJournalPage, onSelectTrade }: MeJ
 
   useEffect(() => {
     if (anchorTouched || serverToday === "" || period.anchor === serverToday) return;
-    setPeriod({ type: "month", anchor: serverToday });
-  }, [anchorTouched, serverToday, period.anchor]);
+    updateViewState((prev) =>
+      prev.anchorTouched || prev.period.anchor === serverToday
+        ? prev
+        : { ...prev, period: { type: "month", anchor: serverToday } },
+    );
+  }, [anchorTouched, serverToday, period.anchor, updateViewState]);
 
-  const daysMap = useMemo(() => {
-    const map = new Map<string, readonly TradingExecution[]>();
-    for (const entry of historyData?.days ?? []) {
-      map.set(normalizeDayString(entry.day), entry.executions);
-    }
-    return map;
-  }, [historyData?.days]);
+  const daysForAccount = useMemo(
+    () => (accumulated.accountKey === accountKey ? accumulated.days : new Map<string, readonly TradingExecution[]>()),
+    [accumulated, accountKey],
+  );
 
   const mergedHistory = useMemo(
-    () => combineDayExecutionsWithForensics(daysMap, "", []),
-    [daysMap],
+    () => combineDayExecutionsWithForensics(daysForAccount, "", []),
+    [daysForAccount],
   );
 
   const allTrades = useMemo(() => buildRoundTrips(mergedHistory), [mergedHistory]);
@@ -108,10 +191,27 @@ function MeJournalLocalSection({ active, onOpenJournalPage, onSelectTrade }: MeJ
     historyEnabled &&
     historyData !== undefined &&
     !isFetching &&
-    (historyData.pendingDays ?? 0) === 0 &&
+    pendingFromServer === 0 &&
     allTrades.length > 0;
 
   const contextsQuery = useEntryContexts(accountRef, historyRange, historyUpdatedAt, contextsEnabled);
+  const contextsPending = contextsQuery.data?.pendingDays ?? 0;
+  const contextsFetching = contextsQuery.isFetching;
+  const contextsError = contextsQuery.isError;
+  const refetchContexts = contextsQuery.refetch;
+  const contextsBackfillRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
+
+  useEffect(() => {
+    const fullKey = `${accountKey}|${rangeKey}`;
+    if (contextsBackfillRef.current.key !== fullKey) {
+      contextsBackfillRef.current = { key: fullKey, pending: null };
+    }
+    if (!contextsEnabled || contextsPending <= 0 || contextsFetching || contextsError) return;
+    if (contextsBackfillRef.current.pending !== null && contextsPending >= contextsBackfillRef.current.pending) return;
+    contextsBackfillRef.current = { key: fullKey, pending: contextsPending };
+    void refetchContexts();
+  }, [accountKey, rangeKey, contextsEnabled, contextsPending, contextsFetching, contextsError, refetchContexts]);
+
   const patternIndex = useMemo(
     () => patternIndexOf(buildPatternReadings(allTrades, contextsQuery.data?.items ?? [])),
     [allTrades, contextsQuery.data?.items],
@@ -138,10 +238,19 @@ function MeJournalLocalSection({ active, onOpenJournalPage, onSelectTrade }: MeJ
   const hasError = isError && allTrades.length === 0;
   const atToday = isPeriodAtToday(period, view.range, today);
 
+  const setFilter = (updater: MeJournalFilter | ((prev: MeJournalFilter) => MeJournalFilter)) => {
+    updateViewState((prev) => ({
+      ...prev,
+      filter: typeof updater === "function" ? updater(prev.filter) : updater,
+    }));
+  };
+
   const stepMonth = (dir: -1 | 1) => {
-    setAnchorTouched(true);
-    setFilter({ kind: "none" });
-    setPeriod((prev) => ({ type: prev.type, anchor: stepPeriodAnchor(prev, dir, today) }));
+    updateViewState((prev) => ({
+      period: { type: prev.period.type, anchor: stepPeriodAnchor(prev.period, dir, today) },
+      anchorTouched: true,
+      filter: { kind: "none" },
+    }));
   };
 
   if (isLoading) {
