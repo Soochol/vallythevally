@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ORDER_NO_MAX_LENGTH } from "../../api/generated/orderNoLimit";
 import { formatPrice } from "../../lib/format";
 import { SIDE_LABEL } from "./orderRules";
 import type { UnresolvedLine, UnresolvedStage } from "./unresolved";
@@ -143,7 +144,7 @@ export function UnresolvedOrderRow({ line, candidates, onResolve, onResolveOutsi
                       aria-label={UNRESOLVED_ORDER_NO_LABEL}
                       inputMode="numeric"
                       value={typed}
-                      onChange={(event) => setTyped(event.target.value.replace(/[^0-9]/g, "").slice(0, 32))}
+                      onChange={(event) => setTyped(event.target.value.replace(/[^0-9]/g, "").slice(0, ORDER_NO_MAX_LENGTH))}
                     />
                   </label>
                   <button type="submit" className="mw-status-button" disabled={busy || !ORDER_NO_PATTERN.test(typed)}>{UNRESOLVED_SUBMIT}</button>

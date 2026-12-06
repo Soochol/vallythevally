@@ -1,3 +1,4 @@
+import { ORDER_NO_MAX_LENGTH } from "../../api/generated/orderNoLimit";
 import { FORBIDDEN_PUBLIC_COPY } from "../../lib/publicCopy";
 
 export const UNRESOLVED_BAND_TEXT = "결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다. 취소는 할 수 있습니다";
@@ -42,4 +43,4 @@ export const UNRESOLVED_TEXTS: readonly string[] = [
 
 export const acceptedText = (orderNo: string): string => `주문됨 · ${orderNo}`;
 
-export const ORDER_NO_PATTERN = /^[0-9]{1,32}$/;
+export const ORDER_NO_PATTERN = new RegExp(`^[0-9]{1,${ORDER_NO_MAX_LENGTH}}$`);

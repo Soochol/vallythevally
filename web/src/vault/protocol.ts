@@ -1,3 +1,4 @@
+import { ORDER_NO_MAX_LENGTH } from "../api/generated/orderNoLimit";
 import type { Broker } from "../api/generated/contract/Broker";
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
@@ -114,7 +115,7 @@ function isViewMode(value: unknown): value is VaultViewMode {
 }
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,64}$/;
-const ORDER_NO = /^[0-9]{1,10}$/;
+const ORDER_NO = new RegExp(`^[0-9]{1,${ORDER_NO_MAX_LENGTH}}$`);
 const ORDER_SYMBOL = /^[A-Z0-9]{6}$/;
 const SIGNATURE_TEXT = /^[A-Za-z0-9_-]{40,120}$/;
 const DEVICE_KEY_TEXT = /^[A-Za-z0-9_-]{20,100}$/;

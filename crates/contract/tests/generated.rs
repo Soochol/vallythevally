@@ -232,6 +232,23 @@ fn the_broker_profile_data_module_matches_the_committed_file() {
     assert_eq!(text, head, "brokerProfiles.ts가 커밋된 것과 다릅니다. cargo test로 다시 만들고 함께 커밋하세요");
 }
 
+#[test]
+fn the_order_no_limit_module_matches_the_committed_file() {
+    let text = order_no_limit_module();
+    let path = repo_root().join("web/src/api/generated/orderNoLimit.ts");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+        std::fs::write(&path, &text).expect("orderNoLimit.ts를 쓸 수 없습니다");
+    }
+    let head = git(&["show", "HEAD:web/src/api/generated/orderNoLimit.ts"]);
+    assert_eq!(text, head, "orderNoLimit.ts가 커밋된 것과 다릅니다. cargo test로 다시 만들고 함께 커밋하세요");
+}
+
+#[test]
+fn order_numbers_stop_at_the_one_shared_limit() {
+    assert!(OrderNo::parse(&"1".repeat(ORDER_NO_MAX_BYTES)).is_ok());
+    assert!(OrderNo::parse(&"1".repeat(ORDER_NO_MAX_BYTES + 1)).is_err());
+}
+
 fn field_names(declaration: &str) -> Vec<String> {
     let bytes = declaration.as_bytes();
     let mut names = Vec::new();
