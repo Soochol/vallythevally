@@ -91,6 +91,7 @@ pub fn routes_for<H: CollectedHost>() -> Router<Arc<H>> {
         .route("/api/symbols/{code}/book-replay/meta", get(day_meta::<H>))
         .route("/api/symbols/{code}/book-replay/span", get(day_span::<H>))
         .route("/api/symbols/{code}/book-replay/trades", get(day_trades::<H>))
+        .route("/api/symbols/{code}/book-replay/trades-day", get(day_trades_day::<H>))
         .route("/api/symbols/{code}/book-replay/program", get(day_program::<H>))
         .route("/api/symbols/{code}/book-replay", get(day_replay::<H>))
 }
@@ -204,6 +205,10 @@ fn resolve_venue<H: CollectedHost>(st: &H, code: StockCode, requested: domain::V
     effective_venue(requested, nxt_enabled)
 }
 
+fn is_nxt_enabled<H: CollectedHost>(st: &H, code: StockCode) -> bool {
+    st.listing().is_none_or(|directory| directory.get(Symbol::Stock(code)).is_some_and(|info| info.nxt_enabled))
+}
+
 async fn day_trades<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::BookReplayTrades>, H::Failure> {
     st.answer(async {
         let st = st.as_ref();
@@ -250,6 +255,37 @@ async fn day_trades<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path
             cum_buy_qty: slice.cum_buy_qty,
             cum_sell_qty: slice.cum_sell_qty,
             strength: slice.strength,
+            trades: slice.trades,
+        }))
+    })
+    .await
+}
+
+async fn day_trades_day<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::BookReplayTradesDay>, H::Failure> {
+    st.answer(async {
+        let st = st.as_ref();
+        let dirs = replay_dirs(st)?;
+        let stock = parse_stock(&code)?;
+        let (date_str, date, _) = parse_date_query(&q)?;
+        let nxt_enabled = is_nxt_enabled(st, stock);
+        let slice = st.services()
+            .collected
+            .ticks_replay_day(st.collector_paths(), stock, date, &date_str, st.clock().now())
+            .await
+            .map_err(|e| internal_error("호가 복기 일별 체결 자료를 읽지 못했습니다", e))?;
+        let previous_close = if slice.coverage == api::BookReplayCoverage::Collected {
+            resolve_previous_close(st, dirs, stock, date, &date_str).await?
+        } else {
+            None
+        };
+        Ok(Json(api::BookReplayTradesDay {
+            symbol: symbol_code(stock),
+            date: date_str,
+            coverage: slice.coverage,
+            previous_close,
+            nxt_enabled,
+            venue_scope: slice.venue_scope,
+            gaps: slice.gaps,
             trades: slice.trades,
         }))
     })

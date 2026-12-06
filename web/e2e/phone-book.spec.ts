@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
-import type { BookReplayTrades } from "../src/api/generated/BookReplayTrades";
+import type { BookReplayTradesDay } from "../src/api/generated/BookReplayTradesDay";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { OrderBook } from "../src/api/generated/OrderBook";
 import type { TradePrint } from "../src/api/generated/TradePrint";
@@ -341,18 +341,14 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가 �
     ],
     trades: [[540, 32_420, 71_200, 25]],
   };
-  const replayTrades: BookReplayTrades = {
+  const replayTradesDay: BookReplayTradesDay = {
     symbol: CODE,
     date: "20261109",
     coverage: "collected",
     previousClose: 70_000,
-    venue: "combined",
+    nxtEnabled: true,
     gaps: [],
-    cumVolume: 25,
-    cumBuyQty: 25,
-    cumSellQty: 0,
-    strength: 100,
-    trades: [{ secondOfDay: 32_420, price: 71_200, quantity: 25, side: "buy", venue: "krx" }],
+    trades: [[32_420, 71_200, 25, 1, 1]],
   };
 
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -381,7 +377,7 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가 �
   });
   scenario.reply("/api/book-replay/access", { body: { available: true } });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: replayDay });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades`, { body: replayTrades });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, { body: replayTradesDay });
 
   await page.goto("/");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
