@@ -5,6 +5,7 @@ import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } 
 import { confirmAction } from "../overlay/Confirm";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { RefetchStatus } from "../../api/generated/RefetchStatus";
 import type { Screen } from "../../api/generated/Screen";
@@ -47,6 +48,7 @@ import {
   type RunBlock,
   runBlock,
   SCREENER_QUICK_PRESETS,
+  type ScreenerExtraColumn,
   type ScreenerQuickPreset,
   showsUpdateBand,
   todayConfirmed,
@@ -60,7 +62,9 @@ import { serverNow, useServerClock } from "../../stores/serverClock";
 import type { WindowId } from "../../layout/kinds";
 import { type Rerun, rerunReason, type ScreenRun, shownResult, useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
+import { buildPhoneUrl, usePhoneShellStore } from "../phone-shell";
 import { showUpdateCommandError, STATUS_POLL_MS, useAutoRetryClock, useStoreStatus, useUpdateRetry } from "./useScreenerStatusHooks";
 import { ChevronIcon, CloseIcon, EmptyBoxIcon, InfoIcon, MoreIcon, PenIcon, PlusIcon, SearchIcon, SpinnerIcon, WarningIcon } from "../icons";
 import { OVERLAY_GAP, placeOverlay } from "../overlay/position";
@@ -158,15 +162,39 @@ export function ScreenerBadge({ id }: { id: WindowId | null }) {
 export function PhoneScreener() {
   const shown = useSelectionStore((s) => s.phoneTab === "screener");
   const desktop = useMediaQuery(DESKTOP_QUERY);
+  const navigate = useNavigate();
+  const openStock = useCallback(
+    (row: ScreenerRow, listSymbols: readonly SymbolCode[]) => {
+      useSelectionStore.getState().closeDialog();
+      usePhoneShellStore.getState().setSymbol(row.symbol);
+      usePhoneShellStore.getState().setStockContext({
+        listSymbols,
+        previewName: row.name,
+        previewPrice: row.close,
+        previewChangeRate: row.changeRate ?? undefined,
+      });
+      useUiStore.getState().pushRecent(row.symbol);
+      navigate(buildPhoneUrl({ kind: "stock", symbol: row.symbol, section: null }));
+    },
+    [navigate],
+  );
   if (!shown || desktop) return null;
   return (
     <div className="fixed inset-x-0 bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom))] top-[var(--safe-top)] z-30 flex flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)] phone-land:bottom-0 phone-land:left-[calc(var(--phone-tabs-h)+var(--safe-left))] phone-land:pb-[var(--safe-bottom)] phone-land:pl-0">
-      <ScreenerPanel id={null} />
+      <ScreenerPanel id={null} phone onOpenStock={openStock} />
     </div>
   );
 }
 
-export function ScreenerPanel({ id }: { id: WindowId | null }) {
+export function ScreenerPanel({
+  id,
+  phone = false,
+  onOpenStock,
+}: {
+  id: WindowId | null;
+  phone?: boolean;
+  onOpenStock?: (row: ScreenerRow, listSymbols: readonly SymbolCode[]) => void;
+}) {
   const { editing: screenEditing, view, query: screens } = useScreenEditing(id);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const { chosen } = view;
@@ -270,9 +298,16 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
     return { period, jumpDate: null, venue, quoteTotalsShares };
   }, [screen, result]);
   const select = useCallback((code: SymbolCode) => {
+    if (onOpenStock) {
+      const clicked = filteredRows.find((row) => row.symbol === code);
+      if (clicked) {
+        onOpenStock(clicked, filteredRows.map((row) => row.symbol));
+        return;
+      }
+    }
     if (unlinked) setLocalSelected(code);
     void openResult(queryClient, code, id, minuteSyncFor(code));
-  }, [queryClient, id, unlinked, minuteSyncFor]);
+  }, [onOpenStock, filteredRows, queryClient, id, unlinked, minuteSyncFor]);
   const selectByKey = useCallback((code: SymbolCode) => {
     if (unlinked) setLocalSelected(code);
     setKeyboardFocus((previous) => ({ code, seq: (previous?.seq ?? 0) + 1 }));
@@ -369,7 +404,7 @@ export function ScreenerPanel({ id }: { id: WindowId | null }) {
         </div>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {screen ? (
-            <Results windowId={id} screen={screen} draftMinuteMode={draftMinuteMode} onMinuteModeChange={toggleMinuteMode} run={run} livePhase={live.phase} rows={rows} filteredRows={filteredRows} diff={tableDiff} onPurgeExited={resultDiff.purgeExited} filter={resultFilter} status={status} block={block} onRun={startLive} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
+            <Results windowId={id} phone={phone} screen={screen} draftMinuteMode={draftMinuteMode} onMinuteModeChange={toggleMinuteMode} run={run} livePhase={live.phase} rows={rows} filteredRows={filteredRows} diff={tableDiff} onPurgeExited={resultDiff.purgeExited} filter={resultFilter} status={status} block={block} onRun={startLive} onEdit={desktop ? () => setEditing(true) : () => openDialog(id)} selected={active} keyboardFocus={keyboardFocus} onSelect={select} onOpenInCell={openInCell} />
           ) : (
             <div className="min-h-0 flex-1 overflow-y-auto">
               <NoScreen query={screens} onCreate={createScreen} onPreset={createPreset} />
@@ -698,6 +733,7 @@ interface ResultFilterState {
 
 interface ResultsProps {
   windowId: WindowId | null;
+  phone: boolean;
   screen: Screen;
   draftMinuteMode: MinuteBarMode;
   onMinuteModeChange(mode: MinuteBarMode): void;
@@ -733,7 +769,7 @@ function useMinuteConfirmRerun(result: ScreenerResult | null, mode: MinuteBarMod
   return next !== null && due ? { kind: "minute_confirmed", period: next.period, barStart: next.barStart } : null;
 }
 
-function Results({ windowId, screen, draftMinuteMode, onMinuteModeChange, run, livePhase, rows, filteredRows, diff, onPurgeExited, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
+function Results({ windowId, phone, screen, draftMinuteMode, onMinuteModeChange, run, livePhase, rows, filteredRows, diff, onPurgeExited, filter, status, block, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultsProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
@@ -832,7 +868,7 @@ function Results({ windowId, screen, draftMinuteMode, onMinuteModeChange, run, l
   if (result) return (
     <>
       {renderFailureBanner()}
-      <ResultList windowId={windowId} screen={screen} draftMinuteMode={draftMinuteMode} onMinuteModeChange={onMinuteModeChange} result={result} livePhase={livePhase} rows={rows} filteredRows={filteredRows} diff={diff} onPurgeExited={onPurgeExited} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+      <ResultList windowId={windowId} phone={phone} screen={screen} draftMinuteMode={draftMinuteMode} onMinuteModeChange={onMinuteModeChange} result={result} livePhase={livePhase} rows={rows} filteredRows={filteredRows} diff={diff} onPurgeExited={onPurgeExited} filter={filter} status={status} running={run?.kind === "running"} rerun={rerun} onRun={onRun} onEdit={onEdit} selected={selected} keyboardFocus={keyboardFocus} onSelect={onSelect} onOpenInCell={onOpenInCell} />
     </>
   );
   const topLiveStatus = livePhase.kind !== "idle" && livePhase.kind !== "polling" ? (
@@ -995,7 +1031,9 @@ function ResultInfo({ screen, result, refetch }: { screen: Screen; result: Scree
   );
 }
 
-function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, result, livePhase, rows, filteredRows, diff, onPurgeExited, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
+const NO_HIDDEN_EXTRA: readonly ScreenerExtraColumn[] = [];
+
+function ResultList({ windowId, phone, screen, draftMinuteMode, onMinuteModeChange, result, livePhase, rows, filteredRows, diff, onPurgeExited, filter, status, running, rerun, onRun, onEdit, selected, keyboardFocus, onSelect, onOpenInCell }: ResultListProps) {
   const { start } = useUpdateCommands();
   const offline = useFeedBeforeConnect() !== null;
   const needsKiwoom = useScreenerRefreshNeedsKiwoom();
@@ -1010,7 +1048,13 @@ function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, res
     () => activeScreenerColumns(screen.conditions, extraColumns, hiddenAutoColumns),
     [screen.conditions, extraColumns, hiddenAutoColumns],
   );
-  const { shown: fittedExtra, hidden: hiddenExtra } = useFitted(sectionRef, chosenExtra, fitScreenerColumns);
+  const { shown: fittedExtra, hidden: hiddenExtra } = useFitted(
+    sectionRef,
+    phone ? NO_HIDDEN_EXTRA : chosenExtra,
+    fitScreenerColumns,
+  );
+  const effectiveExtra = phone ? chosenExtra : fittedExtra;
+  const effectiveHidden = phone ? NO_HIDDEN_EXTRA : hiddenExtra;
   const left = result.excluded.listedTooShort + result.excluded.historyShort;
   const minuteUncovered = result.excluded.minuteUncovered ?? 0;
   const minuteBasis = result.minuteBasis;
@@ -1039,7 +1083,7 @@ function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, res
         <span className="min-w-0 flex-1 truncate text-right">
           {livePhase.kind === "idle" ? <DataAgeNote recordedAt={result.collectionCompletedAt} cadence="screener" /> : <LiveStatusLine phase={livePhase} />}
         </span>
-        {rows.length > 0 && <ScreenerColumnPicker conditions={screen.conditions} hidden={hiddenExtra} minute={minuteBasis !== undefined || hasMinuteConditions(screen)} />}
+        {rows.length > 0 && <ScreenerColumnPicker conditions={screen.conditions} hidden={effectiveHidden} minute={minuteBasis !== undefined || hasMinuteConditions(screen)} />}
         <ResultInfo screen={screen} result={result} refetch={refetch} />
       </div>
       {minuteBasis && (
@@ -1181,7 +1225,7 @@ function ResultList({ windowId, screen, draftMinuteMode, onMinuteModeChange, res
         </div>
       ) : (
         <div ref={scrollRef} data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
-          <ResultTable windowId={windowId} screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} fittedExtra={fittedExtra} scrollerRef={scrollRef} sort={sort} diff={diff} onPurgeExited={onPurgeExited} onSort={setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
+          <ResultTable windowId={windowId} phone={phone} screen={screen} asOf={result.asOf} rows={filteredRows} selected={selected} keyboardFocus={keyboardFocus} fittedExtra={effectiveExtra} scrollerRef={scrollRef} sort={sort} diff={diff} onPurgeExited={onPurgeExited} onSort={setSort} onSelect={onSelect} onOpenInCell={onOpenInCell} />
         </div>
       )}
     </section>
