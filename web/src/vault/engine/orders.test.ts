@@ -120,6 +120,13 @@ describe("주문 데스크: 의도 먼저, 장부, 스위치", () => {
     expect(r.sent.at(-1)).toEqual({ type: "place_order", key: OTHER, command: PLACE });
   });
 
+  test("계좌 사건은 그대로 앱에 넘긴다", async () => {
+    const r = rig();
+    const event: EngineOrderEvent = { type: "account", target: { broker: "kiwoom", brokerAccount: "5000000100" }, update: { type: "balance_changed" } };
+    await r.desk.onEvent(event);
+    expect(r.replies).toContainEqual({ type: "engine_order_event", event });
+  });
+
   test("스위치를 켤 때 감사가 실패하면 켜지 않지만, 끌 때는 감사가 실패해도 끈다", async () => {
     const r = rig();
     r.audit.switchOk = false;

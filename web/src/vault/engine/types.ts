@@ -1,3 +1,4 @@
+import type { AccountUpdate } from "../../api/generated/contract/AccountUpdate";
 import type { BookState } from "../../api/generated/contract/BookState";
 import type { BrokerSessionState } from "../../api/generated/contract/BrokerSessionState";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
@@ -75,9 +76,10 @@ export type EngineOrderEvent =
   | { readonly type: "order_unresolved"; readonly key: string }
   | { readonly type: "order_resolved"; readonly key: string; readonly orderNo: string | null; readonly by: OrderResolvedBy }
   | { readonly type: "order_switch"; readonly enabled: boolean }
-  | { readonly type: "account_query_result"; readonly request: number; readonly outcome: GatewayOutcome };
+  | { readonly type: "account_query_result"; readonly request: number; readonly outcome: GatewayOutcome }
+  | { readonly type: "account"; readonly target: EngineAccountTarget; readonly update: AccountUpdate };
 
-export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refusal", "order_unresolved", "order_resolved", "order_switch", "account_query_result"];
+export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refusal", "order_unresolved", "order_resolved", "order_switch", "account_query_result", "account"];
 
 export type EngineCommandWire =
   | EngineOrderWire

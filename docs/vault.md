@@ -100,7 +100,7 @@
 ### 주문(서명된 주문, 의도 먼저)
 
 - 앱 → 금고: `engine_order {id, order}`(`SignedOrder`), `engine_order_switch {id, signed}`(`SignedOrderSwitch`), `engine_order_resolve {id, resolution}`(`SignedOrderResolution`). 모양은 `protocol.ts`의 파서가 거르고, 서명 검증은 하지 않는다. 서명은 감사 경로에서 api가 검증한다.
-- 금고 → 앱: `engine_order_result {id, key, outcome, text?}`(`outcome`은 `GatewayOutcome`, `text`는 1904 같은 중립 문구), `engine_order_event {event}`(`order_unresolved`·`order_resolved`·`order_refusal`), `engine_audit {id, call}`.
+- 금고 → 앱: `engine_order_result {id, key, outcome, text?}`(`outcome`은 `GatewayOutcome`, `text`는 1904 같은 중립 문구), `engine_order_event {event}`(`order_unresolved`·`order_resolved`·`order_switch`·`account`), `engine_audit {id, call}`. `account`는 계좌 소켓의 체결·잔고 변화 알림 `{target, update}`이고 계좌번호·주문번호·체결 수량뿐이라 비밀이 없다.
 - 금고 출처는 api의 `/v1/orders/*`를 직접 부를 수 없다(같은 출처 JSON만 받는다). 그래서 `engine_audit {kind: intent|result|switch|unresolved}`를 앱에 보내고, 앱이 api를 부른 뒤 `engine_audit_reply {id, status, body}`로 돌려준다. 15초 안에 답이 없으면 실패로 본다.
 - 순서: 스위치 확인 → 장부(멱등 키) 확인 → 의도 감사(`recorded`·`duplicate`) → 엔진에 `place_order` → 결과가 오면 앱에 답한 뒤 결과 감사. 의도가 기록되지 않으면 엔진에 보내지 않고 사유를 `engine_order_result`로 돌려준다.
 - 스위치는 기기 설정이다. 금고 IndexedDB의 `engineOrderSwitch`(봉인)에 두고 기본은 꺼짐이며, 엔진이 준비되면 저장된 값을 엔진에 되돌린다. 켤 때만 감사가 성공해야 하고, 끌 때는 감사가 실패해도 끈다.

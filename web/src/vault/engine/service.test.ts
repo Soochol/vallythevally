@@ -69,6 +69,14 @@ describe("엔진 서비스 주문 길", () => {
     expect(late.types()).toEqual(["ready"]);
   });
 
+  test("계좌 사건은 주문 사건으로 모든 포트에 알린다", async () => {
+    const r = rig();
+    const a = new Port();
+    await r.start(a);
+    r.emit({ type: "account", target: { broker: "kiwoom", brokerAccount: "5000000100" }, update: { type: "order_changed", orderNo: "0000123", filledQuantity: 3 } } as EngineEvent);
+    expect(a.got.filter((message) => message.type === "order_event")).toEqual([{ type: "order_event", event: { type: "account", target: { broker: "kiwoom", brokerAccount: "5000000100" }, update: { type: "order_changed", orderNo: "0000123", filledQuantity: 3 } } }]);
+  });
+
   test("키의 계좌 알림은 나중에 온 포트에도 되풀이하고, 잠그면 지운다", async () => {
     const r = rig();
     const a = new Port();

@@ -255,6 +255,8 @@ export class OrderDesk {
       case "order_switch":
         this.switchOn = event.enabled;
         return this.deps.reply({ type: "engine_order_event", event });
+      case "account":
+        return this.deps.reply({ type: "engine_order_event", event });
     }
   }
 
