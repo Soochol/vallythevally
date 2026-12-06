@@ -10,9 +10,9 @@ import { SHAPE_TOOLS } from "./groups/shape";
 export { TOOL_REACH, toolReach } from "../toolSpec";
 
 const TOOL_GROUPS: Readonly<Record<Tool["group"], readonly Tool[]>> = {
+  shape: SHAPE_TOOLS,
   line: LINE_TOOLS,
   fib: FIB_TOOLS,
-  shape: SHAPE_TOOLS,
   note: NOTE_TOOLS,
   measure: MEASURE_TOOLS,
   pattern: PATTERN_TOOLS,

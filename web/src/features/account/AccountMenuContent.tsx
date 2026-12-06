@@ -4,7 +4,6 @@ import { ApiRequestError } from "../../api/http";
 import type { SyncStatus } from "../../api/generated/SyncStatus";
 import { useAccountStore } from "../../stores/account";
 import { useSelectionStore } from "../../stores/selection";
-import { DisplayNameField } from "../account-menu/DisplayNameField";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
 import { useCommand } from "../system-settings/useCommand";
 import { Badge } from "../ui/Badge";
@@ -49,7 +48,6 @@ export function AccountMenuContent() {
         <dt className="text-text-2">로그인 시각</dt>
         <dd className="max-md:mb-2">{formatSignedInAt(status.signedInAt)}</dd>
       </dl>
-      <DisplayNameField />
       {status.sync.state === "running" && <SyncCard sync={status.sync} busy={command.busy} onSync={() => void command.run(syncNow)} />}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn" onClick={() => { useSelectionStore.getState().closeDialog(); useWizardStore.getState().show(); }}>셋업 마법사 다시 열기</button>
