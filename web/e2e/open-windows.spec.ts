@@ -214,12 +214,32 @@ test("열린 창 팝오버는 상단 바를 덮지 않고 긴 목록 스크롤 �
   const linkCovered = await box(menu(page).locator("[data-window-row=trades-0] .ow-link"));
   expect(Math.abs(link0.x - linkCovered.x)).toBeLessThanOrEqual(1);
 
+  const unhoveredHit = await menu(page).locator("[data-window-row=trades-0]").evaluate((row) => {
+    const quick = row.querySelector<HTMLElement>(".ow-quick")!;
+    const closeBtn = quick.querySelectorAll<HTMLElement>("button")[1]!;
+    const rect = closeBtn.getBoundingClientRect();
+    const cs = getComputedStyle(quick);
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return {
+      opacity: cs.opacity,
+      pointerEvents: cs.pointerEvents,
+      hitInsideQuick: hit !== null && quick.contains(hit),
+    };
+  });
+  expect(unhoveredHit.opacity).toBe("0");
+  expect(unhoveredHit.pointerEvents).toBe("none");
+  expect(unhoveredHit.hitInsideQuick).toBe(false);
+
   const row1Main = menu(page).locator("[data-window-row=trades-0] .ow-main");
   await row1Main.focus();
   await page.keyboard.press("Shift+Tab");
   await expect(menu(page).getByRole("button", { name: "차트 1 닫기" })).toBeFocused();
-  const quickOpacity = await menu(page).locator("[data-window-row=cell-0] .ow-quick").evaluate((el) => getComputedStyle(el).opacity);
-  expect(quickOpacity).toBe("1");
+  const focusedQuick = await menu(page).locator("[data-window-row=cell-0] .ow-quick").evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return { opacity: cs.opacity, pointerEvents: cs.pointerEvents };
+  });
+  expect(focusedQuick.opacity).toBe("1");
+  expect(focusedQuick.pointerEvents).toBe("auto");
 
   await menu(page).locator("[data-window-row=cell-0] .ow-main").focus();
   for (let step = 0; step < 8; step += 1) {
@@ -240,4 +260,65 @@ test("열린 창 팝오버는 상단 바를 덮지 않고 긴 목록 스크롤 �
   expect(scrollMetrics!.scrollPaddingBottom).toBeGreaterThanOrEqual(28);
   expect(scrollMetrics!.scrollTop).toBeGreaterThan(0);
   expect(scrollMetrics!.clearance).toBeGreaterThanOrEqual(26);
+});
+
+test.describe("터치 겸용 데스크톱의 숨김 빠른 단추(F3)", () => {
+  test.use({ viewport: { width: 1280, height: 720 } });
+
+  test("미호버 행의 보이지 않는 닫기 단추 좌표를 탭해도 창이 닫히지 않는다", async ({ page, scenario }) => {
+    scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", {
+      body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 },
+    });
+    const base = scenario.documents.layout();
+    scenario.documents.saveLayout({
+      ...base,
+      windows: [
+        { ...chartWindow("cell-0"), link: "a" },
+        { id: "trades-0", kind: "trades", link: "b" },
+      ],
+      placement: {
+        v: 1,
+        dock: null,
+        canvas: {
+          rects: {
+            "cell-0": { x: 0.05, y: 0.05, w: 0.5, h: 0.6 },
+            "trades-0": { x: 0.56, y: 0.05, w: 0.35, h: 0.6 },
+          },
+          order: ["trades-0", "cell-0"],
+        },
+      },
+      revision: base.revision + 1,
+    });
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+    const hoverNone = await page.evaluate(() => matchMedia("(hover: none)").matches);
+    expect(hoverNone).toBe(false);
+
+    await chip(page).click();
+    await expect(menu(page)).toBeVisible();
+    await expect(menu(page).locator("[data-window-row]")).toHaveCount(2);
+
+    const target = await menu(page).locator("[data-window-row=trades-0]").evaluate((row) => {
+      const quick = row.querySelector<HTMLElement>(".ow-quick")!;
+      const closeBtn = quick.querySelectorAll<HTMLElement>("button")[1]!;
+      const rect = closeBtn.getBoundingClientRect();
+      const cs = getComputedStyle(quick);
+      return {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+        opacity: cs.opacity,
+        pointerEvents: cs.pointerEvents,
+      };
+    });
+    expect(target.opacity).toBe("0");
+    expect(target.pointerEvents).toBe("none");
+
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: target.x, y: target.y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+    await expect(page.locator("[data-canvas-window]")).toHaveCount(2);
+    await expect(chip(page)).toContainText("2");
+  });
 });

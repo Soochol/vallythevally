@@ -515,9 +515,14 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주�
     await dlg.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
   }
   await dlg.getByRole("group", { name: "증권사 고르기" }).getByRole("button", { name: /^키움증권/ }).click();
-  await expect(dlg.locator(".ui-field-cell .ui-field").first()).toBeVisible();
-  expect((await metricsOf(dlg.locator(".ui-field-cell .ui-field").first())).paddingRight).toBe(120);
+  const keyField = dlg.locator(".ui-field-cell .ui-field").first();
+  await expect(keyField).toBeVisible();
+  expect((await metricsOf(keyField)).paddingRight).toBe(120);
   expect((await metricsOf(dlg.getByRole("button", { name: "저장하고 연결" }))).fontSize).toBe(14);
+  await keyField.fill(" sample-key ");
+  await keyField.blur();
+  await expect(dlg.locator(".ui-field-help").first()).toBeVisible();
+  expect((await metricsOf(dlg.locator(".ui-field-help").first())).fontSize).toBe(12);
   await page.keyboard.press("Escape");
   await expect(dlg).toHaveCount(0);
 
@@ -562,7 +567,13 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주�
   const accountH = (await metricsOf(odWin.locator(".od-account"))).height;
   const tabH = (await metricsOf(odWin.locator(".od-tab").first())).height;
   expect(accountH).toBeGreaterThanOrEqual(tabH + 1);
+  const colheadInnerH = await odWin.locator(".od-colhead").evaluate((el) => el.clientHeight);
+  const explorerH = (await metricsOf(odWin.locator(".od-colhead-explorer"))).height;
+  expect(colheadInnerH).toBeGreaterThanOrEqual(explorerH);
   await applyDensity(page, "micro");
+  const microColheadInnerH = await odWin.locator(".od-colhead").evaluate((el) => el.clientHeight);
+  const microExplorerH = (await metricsOf(odWin.locator(".od-colhead-explorer"))).height;
+  expect(microColheadInnerH).toBeGreaterThanOrEqual(microExplorerH);
   expect((await metricsOf(odWin.locator(".od-total").first())).height).toBeGreaterThanOrEqual(24);
   expect((await metricsOf(odWin.locator(".od-qty .od-preset").first())).height).toBeGreaterThanOrEqual(24);
   expect((await metricsOf(odWin.locator(".od-qty .od-preset-cycle, .od-qty .ui-seg-item").locator("visible=true").first())).height).toBeGreaterThanOrEqual(24);
@@ -570,7 +581,7 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주�
   await applyDensity(page, "compact");
   await activateWindowById(page, "watchlist");
   const watchAside = page.getByRole("complementary", { name: "관심종목" });
-  const singleHead = watchAside.locator("div.border-b.border-line.bg-bg").first();
+  const singleHead = watchAside.locator("[data-list-head]").first();
   await expect(singleHead).toBeVisible();
   for (const density of SAMPLE_DENSITIES) {
     await applyDensity(page, density);
@@ -583,13 +594,15 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주�
   await page.getByRole("button", { name: "관심종목 크게 보기", exact: true }).click();
   await expect(watchAside.locator("[data-watch-column-head]").first()).toBeVisible();
   const watchPadDiffs: number[] = [];
-  for (const density of SAMPLE_DENSITIES) {
+  for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
     const headPad = (await metricsOf(watchAside.locator("[data-watch-column-head]").first())).paddingLeft;
     const rowPad = (await metricsOf(watchAside.locator("li[data-code] button[data-main]").first())).paddingLeft;
     watchPadDiffs.push(Math.abs(headPad - rowPad));
+    const rowOverflow = await watchAside.locator("li[data-code] button[data-main]").first().evaluate((btn) => btn.scrollWidth - btn.clientWidth);
+    expect(rowOverflow, `${density} watch row overflow`).toBeLessThanOrEqual(0);
   }
-  expect(watchPadDiffs).toEqual([0, 0, 0]);
+  expect(watchPadDiffs).toEqual([0, 0, 0, 0, 0, 0, 0]);
 });
 
 test.describe("390×844 폰 셸 세그먼트 44px 터치 타깃 회귀(F2)", () => {

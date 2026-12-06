@@ -269,9 +269,9 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .ow-link[data-link=h] { background:var(--link-h); }
 .ow-link[data-link=i] { background:var(--link-i); }
 .ow-link[data-link=j] { background:var(--link-j); }
-.ow-quick { display:inline-flex; flex:none; align-items:center; gap:var(--size-2); padding-right:var(--size-4); opacity:0; }
-.ow-row:hover .ow-quick, .ow-row:focus-within .ow-quick { opacity:1; }
-@media (hover:none) { .ow-quick { opacity:1; } }
+.ow-quick { display:inline-flex; flex:none; align-items:center; gap:var(--size-2); padding-right:var(--size-4); opacity:0; pointer-events:none; }
+.ow-row:hover .ow-quick, .ow-row:focus-within .ow-quick { opacity:1; pointer-events:auto; }
+@media (hover:none) { .ow-quick { opacity:1; pointer-events:auto; } }
 .ow-act { display:grid; place-items:center; width:var(--ctrl-xs); height:var(--ctrl-xs); border-radius:var(--r-s); color:var(--text-2); }
 .ow-act:hover:not(:disabled) { background:var(--accent-soft); color:var(--text); }
 .ow-act:focus-visible { outline:none; color:var(--text); box-shadow:inset 0 0 0 var(--size-2) var(--accent); }

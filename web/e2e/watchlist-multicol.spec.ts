@@ -430,6 +430,45 @@ test.describe("관심종목 다열 흐름", () => {
     await expect(row(page, codes[0]!)).not.toContainText("실시간 아님");
     await expect(row(page, codes[139]!)).toContainText("실시간 아님");
   });
+
+  test("max 밀도에서 고정 2열은 가격 넘침 없이 축소되고 자동 모드는 2열 분할 직후에도 등락률을 유지한다", async ({ page, scenario }) => {
+    await page.addInitScript((key) => localStorage.setItem(key, "max"), DENSITY_STORAGE_KEY);
+    const codes = makeCodes(12);
+    stubSyntheticSymbols(scenario, codes);
+    seedWatchlist(scenario, codes);
+
+    await page.goto("/");
+    await expect(row(page, codes[0]!)).toBeVisible();
+
+    await setWatchPanelSize(page, 640, 760);
+    await chooseColumns(page, "2열");
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
+
+    await setWatchPanelSize(page, 409, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
+    const narrowOverflow = await panel(page).locator("li[data-code] button[data-main]").first().evaluate((btn) => ({
+      scrollW: btn.scrollWidth,
+      clientW: btn.clientWidth,
+    }));
+    expect(narrowOverflow.scrollW).toBeLessThanOrEqual(narrowOverflow.clientW);
+
+    await setWatchPanelSize(page, 480, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
+    const twoColOverflow = await panel(page).locator('[data-watch-column="0"]').evaluate((col) => {
+      const btn = col.querySelector<HTMLElement>("li[data-code] button[data-main]")!;
+      return { colClientW: col.clientWidth, btnScrollW: btn.scrollWidth };
+    });
+    expect(twoColOverflow.btnScrollW).toBeLessThanOrEqual(twoColOverflow.colClientW);
+
+    await chooseColumns(page, "자동");
+    await setWatchPanelSize(page, 572, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
+    await expect(panel(page).locator("[data-list-head]")).toContainText("등락률");
+
+    await setWatchPanelSize(page, 640, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
+    await expect(panel(page).locator("[data-watch-column-head='0']")).toContainText("등락률");
+  });
 });
 
 test.describe("관심종목 폰 폴백", () => {

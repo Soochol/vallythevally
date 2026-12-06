@@ -1,7 +1,7 @@
 .od { container:od / size; display:flex; flex:1; flex-direction:column; min-height:0; overflow:hidden; }
 .od-gate { display:flex; align-items:center; gap:var(--win-pad-xs); padding:var(--win-pad-xs) var(--win-pad-x); border-bottom:var(--size-1) solid var(--line); background:var(--warning-soft); color:var(--text); font-size:var(--ctrl-fs-sub); }
 .od-gate span { flex:1; }
-.od-colhead.od-replay-banner { display:flex; align-items:center; gap:var(--win-gap); padding:0 var(--win-pad-xs); border-bottom-color:color-mix(in srgb, var(--warning) 35%, transparent); background:var(--warning-soft); color:var(--text); }
+.od-colhead.od-replay-banner { display:flex; align-items:center; gap:var(--win-gap); padding:0 var(--win-pad-xs); --mw-colhead-border:color-mix(in srgb, var(--warning) 35%, transparent); background:var(--warning-soft); color:var(--text); }
 .od-replay-banner-icon { display:inline-flex; flex:none; color:var(--warning); }
 .od-replay-banner-text { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; text-align:left; }
 .od-replay-chip { flex:none; display:inline-flex; align-items:center; gap:var(--size-4); height:calc(var(--win-chip-h) + var(--size-2)); padding:0 var(--size-5); border:var(--size-1) solid color-mix(in srgb, var(--warning) 50%, transparent); border-radius:var(--r-pill); font-size:var(--fs-row-sub); font-weight:700; color:var(--warning); font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -390,11 +390,11 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-confirm-check { display:flex; align-items:center; gap:var(--ctrl-gap); margin-top:var(--ctrl-dlg-pad); font-size:var(--ctrl-fs-s); }
 .od-confirm-actions { display:flex; justify-content:flex-end; gap:var(--ctrl-gap); padding:var(--ctrl-gap) var(--ctrl-dlg-pad) var(--ctrl-dlg-pad); }
 
-.od-xhead { box-sizing:border-box; display:flex; align-items:center; gap:var(--win-gap); height:var(--mw-colhead-h, max(var(--win-colhead-h), var(--ctrl-xs))); width:100%; border:0; box-shadow:inset 0 calc(-1 * var(--size-1)) 0 var(--od-xhead-border, var(--line-strong)); padding:0 var(--win-pad-xs); background:var(--strip-cover); color:var(--text); font-size:var(--fs-row-sub); font-variant-numeric:tabular-nums; overflow:hidden; white-space:nowrap; }
-.od-xhead[data-kind=auction] { background:linear-gradient(90deg, var(--warning-soft), var(--strip-cover) 58%); --od-xhead-border:var(--warning); }
-.od-xhead[data-kind=vi][data-direction=up] { background:linear-gradient(90deg, var(--up-soft), var(--strip-cover) 58%); --od-xhead-border:var(--up); }
-.od-xhead[data-kind=vi][data-direction=down] { background:linear-gradient(90deg, var(--down-soft), var(--strip-cover) 58%); --od-xhead-border:var(--down); }
-.od-xhead[data-ended] { background:linear-gradient(90deg, var(--hover), var(--strip-cover) 58%); --od-xhead-border:var(--line-strong); }
+.od-xhead { box-sizing:border-box; display:flex; align-items:center; gap:var(--win-gap); height:var(--mw-colhead-h, max(var(--win-colhead-h), var(--ctrl-xs))); width:100%; border:0; box-shadow:inset 0 calc(-1 * var(--size-1)) 0 var(--mw-colhead-border, var(--line-strong)); padding:0 var(--win-pad-xs); background:var(--strip-cover); color:var(--text); font-size:var(--fs-row-sub); font-variant-numeric:tabular-nums; overflow:hidden; white-space:nowrap; }
+.od-xhead[data-kind=auction] { background:linear-gradient(90deg, var(--warning-soft), var(--strip-cover) 58%); --mw-colhead-border:var(--warning); }
+.od-xhead[data-kind=vi][data-direction=up] { background:linear-gradient(90deg, var(--up-soft), var(--strip-cover) 58%); --mw-colhead-border:var(--up); }
+.od-xhead[data-kind=vi][data-direction=down] { background:linear-gradient(90deg, var(--down-soft), var(--strip-cover) 58%); --mw-colhead-border:var(--down); }
+.od-xhead[data-ended] { background:linear-gradient(90deg, var(--hover), var(--strip-cover) 58%); --mw-colhead-border:var(--line-strong); }
 .od-xhead-main { flex:1 1 auto; min-width:0; display:flex; align-items:center; gap:inherit; height:100%; padding:0; border:0; background:transparent; color:inherit; font:inherit; text-align:left; cursor:pointer; overflow:hidden; }
 .od-xhead-main:hover { background:var(--hover); }
 .od-xhead-main:focus-visible { outline:var(--size-2) solid var(--accent); outline-offset:calc(-1 * var(--size-2)); }
