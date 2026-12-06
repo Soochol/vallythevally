@@ -199,7 +199,7 @@ pub(super) struct Shared {
 impl Shared {
     pub(super) fn new(clock: Clock, db: crate::db::AppDb, symbols: Arc<SymbolDirectory>, quote_rest: KiwoomRest) -> Shared {
         let history = ExecutionHistoryStore::new(db.clone());
-        Shared { clock, journal: Journal::new(db), history, symbols, bands: Arc::default(), recovered: Arc::default(), changes: broadcast::channel(16).0, quote_rest, order_audit: Arc::default(), audit_outbox: Arc::default() }
+        Shared { clock, journal: Journal::new(db), history, symbols, bands: Arc::default(), recovered: Arc::default(), changes: broadcast::channel(16).0, quote_rest, order_audit: crate::order_audit::OrderAuditSlot::default(), audit_outbox: Arc::default() }
     }
 
     pub(super) fn clone_parts(&self) -> Shared {
