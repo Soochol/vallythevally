@@ -175,3 +175,50 @@ test("받기가 실패하면 정해진 간격으로 세 번까지만 다시 받�
   expect(elapsed).toBe(22_000);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+test("처음 실패한 계좌는 목록을 다시 읽을 때 재시도되고, 진행 중 조회는 다른 계좌의 reload에 버려지지 않는다", async () => {
+  const { portfolio, balances, failing } = rig();
+  failing.add(KIWOOM_A);
+  await portfolio.start();
+  for (const delay of FAILURE_RETRY_DELAYS_MS) await vi.advanceTimersByTimeAsync(delay);
+  expect(portfolio.getSnapshot().accounts[0]!.failed).toBe(true);
+  expect(balances.filter((ref) => ref === KIWOOM_A)).toHaveLength(FAILURE_RETRY_DELAYS_MS.length + 1);
+
+  failing.delete(KIWOOM_A);
+  balances.length = 0;
+  await portfolio.reload();
+  expect(balances).toEqual([KIWOOM_A]);
+  expect(portfolio.getSnapshot().accounts[0]).toMatchObject({ failed: false, fetchedAt: expect.any(Number) });
+  expect(portfolio.getSnapshot().accounts[0]!.balance?.totalEvaluation).toBe(720_000);
+
+  let releaseA!: (balance: TradingBalance) => void;
+  let currentAccounts = [account(KIWOOM_A, "주계좌", "kiwoom")];
+  const racingOrders: PortfolioOrders = {
+    status: async () => ({ state: "on", accountRef: KIWOOM_A, accountTail: "11", message: "", accounts: currentAccounts }),
+    balance: (ref) =>
+      ref === KIWOOM_A
+        ? new Promise<TradingBalance>((resolve) => {
+            releaseA = resolve;
+          })
+        : Promise.resolve(balanceOf(730_000)),
+    orderable: async () => power(5_000_000),
+  };
+  const racing = new PortfolioAccounts({
+    orders: () => racingOrders,
+    watch: () => () => undefined,
+    directOn: () => true,
+    now: () => Date.now(),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
+  });
+  const starting = racing.start();
+  await Promise.resolve();
+  currentAccounts = [account(KIWOOM_A, "주계좌", "kiwoom"), account(KIWOOM_B, "보조", "kiwoom")];
+  const reloading = racing.reload();
+  releaseA(balanceOf(720_000));
+  await Promise.all([starting, reloading]);
+  const byRef = new Map(racing.getSnapshot().accounts.map((view) => [view.ref, view]));
+  expect(byRef.get(KIWOOM_A)?.balance?.totalEvaluation).toBe(720_000);
+  expect(byRef.get(KIWOOM_B)?.balance?.totalEvaluation).toBe(730_000);
+  racing.stop();
+});

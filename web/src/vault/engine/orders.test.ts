@@ -388,6 +388,44 @@ describe("주문 데스크: 일지 상태 기계와 불변식", () => {
     await r.desk.onEvent({ type: "order_result", key: KEY, outcome: refused("business_rejected") });
     expect(r.port.fails).toEqual([[3, "rejected"]]);
   });
+
+  test("409 unknown_pending이고 그 계좌에 쥔 주문이 없으면 열린 목록을 한 번만 읽어 되살리고, 엔진 밖 주문은 방송한다", async () => {
+    const r = await armed();
+    let unresolvedCalls = 0;
+    const webKey = "order-key-0000000091";
+    const appKey = "order-key-0000000092";
+    r.audit.onUnresolved = () => {
+      unresolvedCalls += 1;
+      return Promise.resolve({
+        orders: [
+          { origin: "web", idempotencyKey: webKey, command: PLACE, atMs: 10 },
+          { origin: "app", idempotencyKey: appKey, command: PLACE, atMs: 11 },
+        ],
+        claimed: ["0000001"],
+      });
+    };
+    r.audit.intentAnswer = { ok: false, code: "unknown_pending" };
+    await r.desk.place(r.port, 10, signed(PLACE, KEY));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(unresolvedCalls).toBe(1);
+    expect(r.sent).toEqual([{ type: "revive_orders", orders: [{ key: webKey, command: PLACE, atMs: 10 }], claimed: ["0000001"] }]);
+    expect(r.broadcasts).toContainEqual({ type: "order_unresolved", key: webKey, command: PLACE });
+    expect(r.broadcasts).toContainEqual({ type: "order_unresolved", key: appKey, command: PLACE });
+    expect(r.broadcasts).toContainEqual({ type: "order_outside_engine", key: appKey });
+
+    await r.desk.place(r.port, 11, signed(PLACE, OTHER));
+    await Promise.resolve();
+    expect(unresolvedCalls).toBe(1);
+  });
+
+  test("엔진이 order_outside_engine을 내면 대기 중인 확정을 풀고 밖 주문 사건을 방송한다", async () => {
+    const r = await armed();
+    r.desk.resolve(r.port, 12, { deviceKey: "D".repeat(43), idempotencyKey: KEY, signedAtMs: 9, signature: "S".repeat(86) });
+    await r.desk.onEvent({ type: "order_outside_engine", key: KEY });
+    expect(r.broadcasts).toContainEqual({ type: "order_outside_engine", key: KEY });
+    expect(r.port.fails).toEqual([[12, "rejected"]]);
+  });
 });
 
 describe("직접 감사 호출", () => {

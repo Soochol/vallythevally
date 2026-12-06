@@ -144,12 +144,16 @@ describe("엔진 전송: 요청과 답 짝짓기", () => {
     expect((failure as GatewayUnanswered).sent).toBe(true);
   });
 
-  test("늦게 온 답은 이미 던진 요청에 영향이 없고, 포트가 못 쓰면 보내지 못한 것으로 던진다", async () => {
+  test("늦게 온 답은 이미 던진 요청에 영향이 없고 주문 결과 사건으로 방송되며, 포트가 못 쓰면 보내지 못한 것으로 던진다", async () => {
     const { channel, timers, transport } = rig();
+    const seen: EngineOrderEvent[] = [];
+    transport.onEvent((event) => seen.push(event));
     const order = transport.order(signedOrder()).catch((error: unknown) => error);
     timers.advance(ORDER_WAIT_MS);
     await order;
-    expect(() => channel.fromVault({ type: "order_result", id: 1, key: KEY, outcome: ok({ type: "done" }) })).not.toThrow();
+    const accepted = ok({ type: "order_accepted", orderNo: "0000321", duplicate: false });
+    expect(() => channel.fromVault({ type: "order_result", id: 1, key: KEY, outcome: accepted })).not.toThrow();
+    expect(seen).toEqual([{ type: "order_result", key: KEY, outcome: accepted }]);
     channel.usable = false;
     await expect(transport.query(KIWOOM, { type: "balance" })).rejects.toMatchObject({ sent: false });
   });

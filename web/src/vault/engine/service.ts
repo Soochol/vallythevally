@@ -477,7 +477,7 @@ export class EngineService {
         this.unresolvedKeys.add(orderEvent.key);
         this.manualKeys.add(orderEvent.key);
       }
-      if (orderEvent.type === "order_resolved") {
+      if (orderEvent.type === "order_resolved" || orderEvent.type === "order_outside_engine") {
         this.unresolvedKeys.delete(orderEvent.key);
         this.manualKeys.delete(orderEvent.key);
       }

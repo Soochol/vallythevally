@@ -98,28 +98,33 @@ export class EngineTransport {
     });
   }
 
-  private settle(id: unknown, kinds: readonly PendingKind[], answer: (pending: Pending) => EngineAnswer): void {
-    if (typeof id !== "number") return;
+  private settle(id: unknown, kinds: readonly PendingKind[], answer: (pending: Pending) => EngineAnswer): boolean {
+    if (typeof id !== "number") return false;
     const pending = this.pending.get(id);
-    if (!pending || !kinds.includes(pending.kind)) return;
+    if (!pending || !kinds.includes(pending.kind)) return false;
     this.pending.delete(id);
     this.deps.clearTimer(pending.timer);
     pending.resolve(answer(pending));
+    return true;
   }
 
   private receive(reply: EngineReply): void {
     switch (reply.type) {
       case "query_result":
-        return this.settle(reply.id, ["query"], () => ({ outcome: isOutcome(reply.outcome) ? reply.outcome : failure("unknown") }));
-      case "order_result":
-        return this.settle(reply.id, ["order"], () => {
-          const outcome = isOutcome(reply.outcome) ? reply.outcome : failure("unknown");
-          return typeof reply.text === "string" ? { outcome, text: reply.text } : { outcome };
-        });
+        this.settle(reply.id, ["query"], () => ({ outcome: isOutcome(reply.outcome) ? reply.outcome : failure("unknown") }));
+        return;
+      case "order_result": {
+        const outcome = isOutcome(reply.outcome) ? reply.outcome : failure("unknown");
+        const settled = this.settle(reply.id, ["order"], () => (typeof reply.text === "string" ? { outcome, text: reply.text } : { outcome }));
+        if (!settled && typeof reply.key === "string" && isOutcome(reply.outcome)) this.event({ type: "order_result", key: reply.key, outcome: reply.outcome });
+        return;
+      }
       case "done":
-        return this.settle(reply.id, ["switch", "resolve"], (pending) => ({ outcome: pending.kind === "switch" ? { status: "ok", reply: { type: "order_switch", enabled: pending.enabled } } : { status: "ok", reply: { type: "done" } } }));
+        this.settle(reply.id, ["switch", "resolve"], (pending) => ({ outcome: pending.kind === "switch" ? { status: "ok", reply: { type: "order_switch", enabled: pending.enabled } } : { status: "ok", reply: { type: "done" } } }));
+        return;
       case "failed":
-        return this.settle(reply.id, ["query", "order", "switch", "resolve"], () => ({ outcome: failure(VAULT_FAILURE_CODES[String(reply.code)] ?? "unknown") }));
+        this.settle(reply.id, ["query", "order", "switch", "resolve"], () => ({ outcome: failure(VAULT_FAILURE_CODES[String(reply.code)] ?? "unknown") }));
+        return;
       case "order_event":
         return this.event(reply.event);
     }

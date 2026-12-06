@@ -199,6 +199,8 @@ type QueuedAction<TPort extends OrderTarget> =
   | { readonly kind: "switch"; readonly port: TPort; readonly id: number; readonly signed: SignedOrderSwitch; readonly timer: unknown }
   | { readonly kind: "resolve"; readonly port: TPort; readonly id: number; readonly resolution: SignedOrderResolution; readonly timer: unknown };
 
+const accountKeyOf = (target: OrderCommand["target"]): string => `${target.broker}:${target.brokerAccount}`;
+
 export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private stage: DeskStage = "idle";
   private epoch = 0;
@@ -207,10 +209,12 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private readonly records = new Map<string, JournalRecord>();
   private readonly inFlight = new Map<string, InFlight<TPort>>();
   private readonly revived = new Map<string, { readonly command: OrderCommand; readonly atMs: number }>();
+  private readonly activeUnresolved = new Map<string, string>();
   private readonly resolutions = new Map<string, { readonly port: TPort; readonly id: number; readonly resolution: SignedOrderResolution }>();
   private readonly reporting = new Map<string, Promise<void>>();
   private startupQueue: QueuedAction<TPort>[] = [];
   private activeSendFlight: InFlight<TPort> | null = null;
+  private reviving: Promise<void> | null = null;
 
   constructor(private readonly deps: OrderDeskDeps<TPort>) {}
 
@@ -258,12 +262,8 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     }
     await this.flushSettled();
     if (this.epoch !== myEpoch) return;
-    const open = await this.deps.audit.unresolved();
+    await this.reviveFromAudit(myEpoch, false);
     if (this.epoch !== myEpoch) return;
-    if (open && open.orders.length + open.claimed.length > 0) {
-      for (const order of open.orders) this.revived.set(order.idempotencyKey, { command: order.command, atMs: order.atMs });
-      this.deps.send({ type: "revive_orders", orders: open.orders.map((order) => ({ key: order.idempotencyKey, command: order.command, atMs: order.atMs })), claimed: open.claimed });
-    }
     this.stage = "ready";
     this.drainQueue();
   }
@@ -371,6 +371,8 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     }
     const resolutions = [...this.resolutions.values()];
     this.resolutions.clear();
+    this.activeUnresolved.clear();
+    this.revived.clear();
     for (const res of resolutions) this.fail(res.port, res.id, "unsupported");
   }
 
@@ -383,10 +385,15 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       }
       case "order_result":
         return this.settled(event.key, event.outcome);
-      case "order_unresolved":
-        return this.deps.broadcast(event);
+      case "order_unresolved": {
+        const command = event.command ?? this.revived.get(event.key)?.command ?? this.records.get(event.key)?.command;
+        if (command?.type === "place") this.activeUnresolved.set(event.key, accountKeyOf(command.target));
+        return this.deps.broadcast(command ? { type: "order_unresolved", key: event.key, command } : event);
+      }
       case "order_manual":
         return this.deps.broadcast(event);
+      case "order_outside_engine":
+        return this.outsideEngine(event.key);
       case "order_resolved":
         return this.resolved(event);
       case "order_switch":
@@ -521,17 +528,11 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
         await this.markNotSentAndReport(flight);
         return;
       } else {
-        this.inFlight.delete(key);
-        this.records.delete(key);
-        await this.deps.journal.remove(key);
-        this.answerWaiters(flight, failure(retryIntent.code));
+        await this.rejectIntent(flight, retryIntent.code);
         return;
       }
     } else if (!firstIntent.ok) {
-      this.inFlight.delete(key);
-      this.records.delete(key);
-      await this.deps.journal.remove(key);
-      this.answerWaiters(flight, failure(firstIntent.code));
+      await this.rejectIntent(flight, firstIntent.code);
       return;
     } else if (firstIntent.state === "duplicate") {
       this.inFlight.delete(key);
@@ -556,6 +557,69 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     } finally {
       this.activeSendFlight = null;
     }
+  }
+
+  private async rejectIntent(flight: InFlight<TPort>, code: GatewayErrorCode): Promise<void> {
+    this.inFlight.delete(flight.key);
+    this.records.delete(flight.key);
+    await this.deps.journal.remove(flight.key);
+    this.answerWaiters(flight, failure(code));
+    if (code === "unknown_pending" && !this.hasActiveUnresolvedFor(flight.command.target)) {
+      void this.reviveFromAudit(this.epoch, true);
+    }
+  }
+
+  private hasActiveUnresolvedFor(target: OrderCommand["target"]): boolean {
+    const account = accountKeyOf(target);
+    for (const heldAccount of this.activeUnresolved.values()) {
+      if (heldAccount === account) return true;
+    }
+    return false;
+  }
+
+  private reviveFromAudit(expectedEpoch: number, notify: boolean): Promise<void> {
+    if (this.reviving) return this.reviving;
+    const run = (async () => {
+      const open = await this.deps.audit.unresolved();
+      if (this.epoch !== expectedEpoch || !open) return;
+      const forEngine: { readonly key: string; readonly command: OrderCommand; readonly atMs: number }[] = [];
+      const outside: { readonly key: string; readonly command: OrderCommand }[] = [];
+      for (const order of open.orders) {
+        if (order.command.type !== "place") continue;
+        if (order.origin === "app" || order.origin === "gateway") {
+          outside.push({ key: order.idempotencyKey, command: order.command });
+          continue;
+        }
+        this.revived.set(order.idempotencyKey, { command: order.command, atMs: order.atMs });
+        this.activeUnresolved.set(order.idempotencyKey, accountKeyOf(order.command.target));
+        forEngine.push({ key: order.idempotencyKey, command: order.command, atMs: order.atMs });
+      }
+      if (forEngine.length + open.claimed.length > 0) {
+        this.deps.send({ type: "revive_orders", orders: forEngine, claimed: open.claimed });
+      }
+      if (notify) {
+        for (const order of forEngine) {
+          this.deps.broadcast({ type: "order_unresolved", key: order.key, command: order.command });
+        }
+      }
+      for (const order of outside) {
+        this.deps.broadcast({ type: "order_unresolved", key: order.key, command: order.command });
+        this.deps.broadcast({ type: "order_outside_engine", key: order.key });
+      }
+    })().finally(() => {
+      if (this.reviving === run) this.reviving = null;
+    });
+    this.reviving = run;
+    return run;
+  }
+
+  private outsideEngine(key: string): void {
+    this.activeUnresolved.delete(key);
+    this.revived.delete(key);
+    const pending = this.resolutions.get(key);
+    this.resolutions.delete(key);
+    this.deps.broadcast({ type: "order_outside_engine", key });
+    if (pending) this.fail(pending.port, pending.id, "rejected");
   }
 
   private async markNotSentAndReport(flight: InFlight<TPort>): Promise<void> {
@@ -592,6 +656,9 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     this.deps.broadcast({ type: "order_result", key, outcome });
     const command = flight?.command ?? existing!.command;
     const atMs = flight?.atMs ?? existing!.atMs;
+    if (outcome.status === "err" && outcome.error.code === "unknown" && outcome.error.manualActionRequired && command.type === "place") {
+      this.activeUnresolved.set(key, accountKeyOf(command.target));
+    }
     const auditResult = auditResultOf(outcome);
     const settled: JournalRecord = {
       key,
@@ -611,6 +678,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     const { key } = event;
     const pending = this.resolutions.get(key);
     this.resolutions.delete(key);
+    this.activeUnresolved.delete(key);
     const outcome: GatewayOutcome = event.orderNo === null ? failure("broker_unavailable") : { status: "ok", reply: { type: "order_accepted", orderNo: event.orderNo, duplicate: false } };
     this.deps.broadcast(event);
     if (pending) this.done(pending.port, pending.id);

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { FORBIDDEN_PUBLIC_COPY } from "../../lib/publicCopy";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { UnresolvedLine } from "./unresolved";
@@ -13,12 +14,13 @@ const KEY = "order-key-0000000001";
 const base: UnresolvedLine = { key: KEY, accountRef: "kiwoom:5000000100", stage: "checking", orderNo: null, by: null, symbol: "005930", side: "buy", quantity: 3, price: 71_500 };
 const candidate = (orderNo: string, filled = false): OrderCandidate => ({ orderNo, quantity: 3, price: 71_500, filled });
 
-function mount(line: UnresolvedLine, overrides: { candidates?: () => Promise<readonly OrderCandidate[]>; onResolve?: (key: string, orderNo: string | null) => Promise<boolean>; onDismiss?: (key: string) => void } = {}) {
+function mount(line: UnresolvedLine, overrides: { candidates?: () => Promise<readonly OrderCandidate[]>; onResolve?: (key: string, orderNo: string | null) => Promise<boolean>; onResolveOutside?: (key: string) => Promise<boolean>; onDismiss?: (key: string) => void } = {}) {
   const onResolve = overrides.onResolve ?? vi.fn(() => Promise.resolve(true));
+  const onResolveOutside = overrides.onResolveOutside ?? vi.fn(() => Promise.resolve(true));
   const onDismiss = overrides.onDismiss ?? vi.fn();
   const candidates = overrides.candidates ?? vi.fn(() => Promise.resolve([candidate("0000701"), candidate("0000702", true)]));
-  renderWithProviders(<ul><UnresolvedOrderRow line={line} candidates={candidates} onResolve={onResolve} onDismiss={onDismiss} /></ul>);
-  return { onResolve, onDismiss, candidates };
+  renderWithProviders(<ul><UnresolvedOrderRow line={line} candidates={candidates} onResolve={onResolve} onResolveOutside={onResolveOutside} onDismiss={onDismiss} /></ul>);
+  return { onResolve, onResolveOutside, onDismiss, candidates };
 }
 
 beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
@@ -88,6 +90,23 @@ test("확정이 실패하면 수동으로 남고 다시 시도하라는 문구�
   expect(screen.getByTestId("unresolved-confirm-absent").textContent).toBe("주문 안 됨으로 확정");
 });
 
-test("새 문구에는 증권사 이름·코드·점검·장애 표현이 없다", () => {
+test("엔진 밖 주문 줄은 안내와 확인했어요 단추를 보이고 누르면 서버 직접 확정을 부른다", async () => {
+  const { onResolveOutside, onResolve } = mount({ ...base, stage: "outside" });
+  expect(screen.getByTestId("unresolved-outside-note").textContent).toBe("다른 기기에서 낸 주문입니다. 증권사 앱에서 접수 여부를 확인한 뒤 눌러 주세요.");
+  const confirm = screen.getByTestId("unresolved-confirm-outside");
+  expect(confirm.textContent).toBe("확인했어요");
+  fireEvent.click(confirm);
+  await waitFor(() => expect(onResolveOutside).toHaveBeenCalledWith(KEY));
+  expect(onResolve).not.toHaveBeenCalled();
+});
+
+test("엔진 밖 주문 확정이 실패하면 다시 시도 문구를 보인다", async () => {
+  mount({ ...base, stage: "outside" }, { onResolveOutside: () => Promise.resolve(false) });
+  fireEvent.click(screen.getByTestId("unresolved-confirm-outside"));
+  expect((await screen.findByTestId("unresolved-failed")).textContent).toBe("확정하지 못했습니다. 다시 시도해 주세요");
+});
+
+test("새 문구에는 증권사 이름·코드·점검·장애·게이트웨이 표현이 없고 공용 금지어 상수를 쓴다", () => {
+  expect(UNRESOLVED_FORBIDDEN_WORDS).toBe(FORBIDDEN_PUBLIC_COPY);
   for (const text of UNRESOLVED_TEXTS) expect(text).not.toMatch(UNRESOLVED_FORBIDDEN_WORDS);
 });

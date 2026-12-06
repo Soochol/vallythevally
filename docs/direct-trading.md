@@ -88,13 +88,14 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 ### 결과 모름 주문
 
-엔진 길 계좌에서 새 주문의 결과를 모르면 사람 손 없이 대조하고, 대조기가 포기한 주문만 사람이 정한다.
+결과 모름으로 열려 있을 수 있는 것은 새 매수·매도(Place)뿐이다. 정정·취소의 결과 모름은 의도 행을 닫고 미체결을 다시 불러와 한 번만 알린다("정정·취소 결과를 확인하지 못했습니다. 미체결 목록을 다시 불러왔습니다."). 미해결 목록에는 넣지 않고 뒤따르는 새 주문도 막지 않는다.
 
-- 엔진: 결과를 모르는 새 주문을 `OrderUnresolved`로 알리고 미체결·당일 체결을 조회해 `OrderResolved{by: probe|fill_notice}`를 낸다. 날이 바뀐 주문, 조회가 3번 읽히지 않은 주문, 후보가 둘 이상인 주문은 `OrderManual{key}`를 키마다 한 번 내고 사용자 해소를 기다린다. 재기동으로 되살린 주문이 지난날 것이면 되살린 순간 `OrderManual`이다. 금고(`vault/engine/service.ts`)는 수동 키를 기억해 늦게 들어온 창에 `order_manual`을 다시 알린다.
-- 장부(`features/order/unresolved.ts`): 줄은 `checking`(결과 확인 중) → `manual`(수동) → `resolved`(주문번호 있음 또는 주문되지 않음, `by`)로 간다. 입력은 엔진 사건 `order_unresolved|order_manual|order_resolved`, 이 탭이 `unknown`으로 받은 새 주문, `GET /v1/orders/unresolved`다. 목록은 시작할 때, 엔진이 `ready`가 될 때, 모르는 키의 `order_unresolved`가 올 때 읽고(`gateway/unresolvedWatch.ts`) 같은 키는 하나로 합친다. 확정한 키는 늦게 온 목록으로 되살리지 않고, 확정된 줄은 30초 보여 준 뒤 사라진다.
-- 울타리: 엔진 길 계좌는 `checking`·`manual` 줄이 있으면 새 주문만 `unknown_pending`으로 앱에서 막는다. 정정·취소는 계좌 길에 상관없이 통과한다(엔진 울타리와 같다). 엔진 길 계좌의 "조회로 확인"은 줄을 해제하지 않고 미체결만 다시 읽는다. 게이트웨이 길 계좌의 "조회로 확인"과 상태 줄·사다리 동작은 그대로다.
-- 화면: 주문창 상태 줄 위에 결과 모름 줄(`UnresolvedOrders`)을 둔다. 확인 중은 돌아가는 표시, 수동은 "결과를 확인하지 못했습니다. 미체결·체결 내역을 보고 정해 주세요"와 [주문됨으로 확정]·[주문 안 됨으로 확정]이다. 주문됨은 그 계좌 오늘 미체결·체결 가운데 같은 종목·방향 후보를 골라 확정하고, 후보가 없으면 주문번호(숫자)를 직접 넣는다. 주문 안 됨은 2초 안에 한 번 더 눌러야 나간다. 확정은 `signResolution`(`tikk-order-resolve-v1\n{key}\n{번호|none}\n{signedAtMs}`)으로 서명해 `resolve_order`로 보내고, 실패하면 "확정하지 못했습니다. 다시 시도해 주세요"를 보이며 줄은 수동으로 남는다. 서명한 해소는 금고가 감사 `result`에 싣는다.
-- 문구에는 증권사 이름·코드·원문·"점검"·"장애" 표현이 없다(`unresolvedText.ts`의 문구 목록을 시험이 검사한다).
+- 엔진: 결과를 모르는 새 주문을 `OrderUnresolved`로 알리고 미체결·당일 체결을 조회해 `OrderResolved{by: probe|fill_notice}`를 낸다. 날이 바뀐 주문, 조회가 3번 읽히지 않은 주문, 후보가 둘 이상인 주문은 `OrderManual{key}`를 키마다 한 번 내고 사용자 해소를 기다린다. 재기동으로 되살린 주문이 지난날 것이면 되살린 순간 `OrderManual`이다. `ResolveOrder`가 엔진이 보류 중이지 않은 키를 받으면 `OrderOutsideEngine{key}`를 낸다. 금고(`vault/engine/service.ts`)는 수동 키를 기억해 늦게 들어온 창에 `order_manual`을 다시 알린다.
+- 409 뒤 되살리기: 새 주문 의도가 `unknown_pending`으로 거절됐는데 워커가 그 계좌에 쥔 미해결 주문이 없으면 `/v1/orders/unresolved`를 거절당 한 번만 다시 읽어 웹 주문은 엔진에 되살리고, 다른 기기·옛 게이트웨이 주문(`origin`이 `app`·`gateway`)은 엔진 밖 주문으로 방송한다.
+- 장부(`features/order/unresolved.ts`): 줄은 `checking`(결과 확인 중) → `manual`(수동) 또는 `outside`(엔진 밖 주문) → `resolved`(주문번호 있음 또는 주문되지 않음, `by`)로 간다. 입력은 엔진 사건 `order_unresolved|order_manual|order_outside_engine|order_resolved|order_result`, 이 탭이 `unknown`으로 받은 새 주문, `GET /v1/orders/unresolved`다. 주문 대기(`ORDER_WAIT_MS`) 뒤에 도착한 `order_result` 방송도 대기 중인 요청이 없어도 `checking` 줄과 울타리를 푼다. 확정한 키는 늦게 온 목록으로 되살리지 않고, 확정된 줄은 30초 보여 준 뒤 사라진다.
+- 울타리: 엔진 길 계좌는 `checking`·`manual`·`outside` 줄이 있으면 새 주문만 `unknown_pending`으로 앱에서 막는다. 정정·취소는 계좌 길에 상관없이 통과한다(엔진 울타리와 같다). 엔진 길 계좌의 "조회로 확인"은 줄을 해제하지 않고 미체결만 다시 읽는다.
+- 화면: 주문창 상태 줄 위에 결과 모름 줄(`UnresolvedOrders`)을 둔다. 확인 중은 돌아가는 표시, 수동은 "결과를 확인하지 못했습니다. 미체결·체결 내역을 보고 정해 주세요"와 [주문됨으로 확정]·[주문 안 됨으로 확정]이다. 주문됨은 그 계좌 오늘 미체결·체결 가운데 같은 종목·방향 후보를 골라 확정하고, 후보가 없으면 주문번호(숫자)를 직접 넣는다. 주문 안 됨은 2초 안에 한 번 더 눌러야 나간다. 엔진 밖 주문(다른 기기·옛 게이트웨이 또는 `order_outside_engine`)은 출처를 가리지 않고 "다른 기기에서 낸 주문입니다. 증권사 앱에서 접수 여부를 확인한 뒤 눌러 주세요."와 [확인했어요] 단추를 보이며, 누르면 `signResolution`으로 서명한 `Resolved{by: user}`를 `/v1/orders/result`에 직접 보내 닫는다.
+- 문구에는 증권사 이름·코드·원문·"점검"·"장애"·"게이트웨이" 표현이 없으며 금지어 목록은 `web/src/lib/publicCopy.ts` 한 곳에서 가져온다.
 
 ### 계좌 모아보기 창
 

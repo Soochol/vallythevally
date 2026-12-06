@@ -1,6 +1,6 @@
 import { fetchSymbolInfo } from "../api/queries";
 import { browserPageLife } from "../feed/client";
-import { browserDeviceSigner, fetchTicket } from "../feed/ticket";
+import { bindDeviceKey, browserDeviceSigner, fetchTicket } from "../feed/ticket";
 import { readVaultLocation } from "../vault-client/config";
 import { GatewayClient, type GatewayWorkerLink } from "./client";
 import { closedGatewayLink, closedPageLife } from "./closed";
@@ -15,6 +15,7 @@ import { browserCommands, browserMargins, GatewayOrders } from "./orders";
 import { type GatewayTabMessage, type GatewayWorkerMessage, TAB_HEARTBEAT_MS } from "./protocol";
 import { browserGatewayDeps } from "./socket";
 import { DirectCaller, installedEngineCaller, RoutedCaller } from "./transport";
+import { postOrderResult } from "./unresolvedWatch";
 
 export interface GatewayRuntime {
   readonly client: GatewayClient;
@@ -67,7 +68,21 @@ function cachedNames(): (code: string) => Promise<string> {
 
 function runtimeOver(client: GatewayClient, signer: ReturnType<typeof browserDeviceSigner>): GatewayRuntime {
   const routed = new RoutedCaller(client, { engine: installedEngineCaller, directOn: readDirectEnabled, setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
-  return { client, bars: new GatewayBars(client), orders: new GatewayOrders({ gateway: routed, commands: browserCommands(), margins: browserMargins(), signer, now: () => Date.now(), nameOf: cachedNames(), noteOf: (key) => installedEngineCaller()?.takeNote(key), fence: createOrderFence((target) => readDirectEnabled() && (installedEngineCaller()?.knows(target) ?? false)) }) };
+  return {
+    client,
+    bars: new GatewayBars(client),
+    orders: new GatewayOrders({
+      gateway: routed,
+      commands: browserCommands(),
+      margins: browserMargins(),
+      signer,
+      now: () => Date.now(),
+      nameOf: cachedNames(),
+      noteOf: (key) => installedEngineCaller()?.takeNote(key),
+      fence: createOrderFence((target) => readDirectEnabled() && (installedEngineCaller()?.knows(target) ?? false)),
+      postResult: (request) => postOrderResult(request, fetch, () => bindDeviceKey(signer, fetch, () => Date.now())),
+    }),
+  };
 }
 
 function directRuntimeOver(client: GatewayClient, signer: ReturnType<typeof browserDeviceSigner>): GatewayRuntime {
@@ -91,6 +106,7 @@ function directRuntimeOver(client: GatewayClient, signer: ReturnType<typeof brow
       nameOf: cachedNames(),
       noteOf: (key) => installedEngineCaller()?.takeNote(key),
       fence: createOrderFence((target) => installedEngineCaller()?.knows(target) ?? false),
+      postResult: (request) => postOrderResult(request, fetch, () => bindDeviceKey(signer, fetch, () => Date.now())),
     }),
   };
 }

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import type { EngineAppEvent } from "../vault/engine/types";
+import { countsAsSeatKey } from "../features/direct-feed/keyStates";
+import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
 import { accountSignatureOf, directUsable, hasDirectAccount, useKeyPresenceStore } from "./keyPresence";
 
 const A = "A".repeat(43);
@@ -98,13 +99,30 @@ describe("키 보유 스토어", () => {
     expect(usable()).toBe(true);
   });
 
-  test("락을 못 쥔 탭도 엔진이 준비 상태로 알린 키는 주인으로 본다", () => {
+  test("락을 못 쥔 탭도 엔진 키 상태 전이에 따라 주인과 자리 수를 정확히 집계한다", () => {
+    const cases: readonly { readonly name: string; readonly views: readonly EngineKeyView[]; readonly owner: string; readonly seat: boolean }[] = [
+      { name: "ready", views: [{ type: "ready" }], owner: "owned", seat: true },
+      { name: "issuing", views: [{ type: "issuing" }], owner: "owned", seat: true },
+      { name: "waiting", views: [{ type: "waiting" }], owner: "owned", seat: true },
+      { name: "token_rejected", views: [{ type: "blocked", reason: "token_rejected", sinceMs: 1 }], owner: "owned", seat: true },
+      { name: "in_use_elsewhere", views: [{ type: "blocked", reason: "in_use_elsewhere", sinceMs: 1 }], owner: "elsewhere", seat: false },
+      { name: "takeover(elsewhere->issuing)", views: [{ type: "blocked", reason: "in_use_elsewhere", sinceMs: 1 }, { type: "issuing" }], owner: "owned", seat: true },
+      { name: "taken_over(ready->elsewhere)", views: [{ type: "ready" }, { type: "blocked", reason: "in_use_elsewhere", sinceMs: 2 }], owner: "elsewhere", seat: false },
+      { name: "keepOff(ready->disabled)", views: [{ type: "ready" }, { type: "disabled" }], owner: "pending", seat: false },
+    ];
+    for (const row of cases) {
+      state().setEngine("off");
+      state().setEngine("ready");
+      state().receiveKeys([LIST[0]!]);
+      for (const nextView of row.views) state().receiveEvent({ type: "key", key: A, view: nextView });
+      expect([state().keys[0]!.owner, countsAsSeatKey(state().keys[0]!)], row.name).toEqual([row.owner, row.seat]);
+    }
+    state().setEngine("off");
     state().setEngine("ready");
     state().receiveKeys(LIST);
     state().receiveEvent(view(A, "ready"));
-    expect(state().keys[0]!.owner).toBe("owned");
-    state().receiveEvent({ type: "key", key: B, view: { type: "blocked", reason: "in_use_elsewhere", sinceMs: 1 } });
-    expect(state().keys[1]!.owner).toBe("elsewhere");
+    state().receiveEvent(view(B, "issuing"));
+    expect(state().keys.filter(countsAsSeatKey)).toHaveLength(2);
   });
 
   test("엔진이 물러나면 모두 비운다", () => {

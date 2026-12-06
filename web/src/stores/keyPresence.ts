@@ -17,6 +17,12 @@ export interface PresenceKey {
   readonly disabled: boolean;
 }
 
+interface OwnerRecord {
+  readonly owner: KeyOwner;
+  readonly detail: OwnerDetail | null;
+  readonly inferred?: boolean;
+}
+
 interface KeyPresenceState {
   readonly engine: EngineState;
   readonly listings: readonly EngineKeyListing[];
@@ -27,7 +33,7 @@ interface KeyPresenceState {
   readonly overflow: ReadonlySet<string>;
   readonly views: Readonly<Record<string, EngineKeyView>>;
   readonly accounts: Readonly<Record<string, string>>;
-  readonly owners: Readonly<Record<string, { readonly owner: KeyOwner; readonly detail: OwnerDetail | null }>>;
+  readonly owners: Readonly<Record<string, OwnerRecord>>;
   setEngine(engine: EngineState): void;
   receiveKeys(listings: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   receiveEvent(event: EngineAppEvent): void;
@@ -49,11 +55,20 @@ function derive(listings: readonly EngineKeyListing[], views: KeyPresenceState["
   }));
 }
 
-function inferredOwner(view: EngineKeyView, current: KeyOwner | undefined): KeyOwner | null {
-  if (current !== undefined && current !== "pending") return null;
-  if (view.type === "ready") return "owned";
-  if (view.type === "blocked" && view.reason === "in_use_elsewhere") return "elsewhere";
-  return null;
+function inferredOwner(view: EngineKeyView, current: OwnerRecord | undefined): KeyOwner | null {
+  if (current !== undefined && current.inferred !== true && current.owner !== "pending") return null;
+  switch (view.type) {
+    case "ready":
+    case "issuing":
+    case "waiting":
+      return "owned";
+    case "blocked":
+      return view.reason === "in_use_elsewhere" ? "elsewhere" : "owned";
+    case "disabled":
+      return current?.inferred ? "pending" : null;
+    case "unsupported":
+      return null;
+  }
 }
 
 const only = <T,>(record: Readonly<Record<string, T>>, ids: ReadonlySet<string>): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([id]) => ids.has(id)));
@@ -76,8 +91,8 @@ export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
       switch (event.type) {
         case "key": {
           const views = { ...state.views, [event.key]: event.view };
-          const inferred = inferredOwner(event.view, state.owners[event.key]?.owner);
-          const owners = inferred === null ? state.owners : { ...state.owners, [event.key]: { owner: inferred, detail: null } };
+          const inferred = inferredOwner(event.view, state.owners[event.key]);
+          const owners = inferred === null ? state.owners : { ...state.owners, [event.key]: { owner: inferred, detail: null, inferred: true } };
           return { views, owners, keys: derive(state.listings, views, state.accounts, owners) };
         }
         case "key_account": {

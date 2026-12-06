@@ -16,6 +16,7 @@ import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { GatewayReply } from "../api/generated/contract/GatewayReply";
 import type { Holding } from "../api/generated/contract/Holding";
 import type { OpenOrder } from "../api/generated/contract/OpenOrder";
+import type { OrderAuditResultRequest } from "../api/generated/contract/OrderAuditResultRequest";
 import type { OrderCommand as GatewayCommand } from "../api/generated/contract/OrderCommand";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { OrderVenue } from "../api/generated/contract/OrderVenue";
@@ -126,6 +127,7 @@ export interface GatewayOrderDeps {
   readonly nameOf: (code: string) => Promise<string>;
   readonly noteOf?: (idempotencyKey: string) => string | undefined;
   readonly fence?: OrderFence;
+  readonly postResult?: (request: OrderAuditResultRequest) => Promise<boolean>;
 }
 
 export const NOT_PLACED_TEXT = "주문되지 않음";
@@ -178,6 +180,8 @@ export function rejectReasonOf(error: GatewayError): OrderRejectReason {
       return "kiwoom_unavailable";
     case "over_cash_limit":
       return "buy_over_buying_power";
+    case "unknown_pending":
+      return "unknown_pending";
     default:
       return "not_sent";
   }
@@ -450,7 +454,7 @@ export class GatewayOrders {
   private blocked(ref: string, commandId: string | null): boolean {
     const target = targetOf(ref);
     if (target !== null && this.deps.fence !== undefined && this.engineRoute(target)) return this.deps.fence.held(ref, commandId);
-    return this.deps.commands.load(ref).some((command) => command.state === "unknown" && !command.reconciled && command.commandId !== commandId);
+    return this.deps.commands.load(ref).some((command) => (command.kind === "buy" || command.kind === "sell") && command.state === "unknown" && !command.reconciled && command.commandId !== commandId);
   }
 
   private settledCommands(ref: string): NotedCommand[] {
@@ -475,6 +479,19 @@ export class GatewayOrders {
     try {
       const outcome = await this.deps.gateway.call({ type: "resolve_order", resolution });
       return outcome.status === "ok";
+    } catch {
+      return false;
+    }
+  }
+
+  async resolveOutside(key: string): Promise<boolean> {
+    if (!this.deps.postResult) return false;
+    const resolution = await signResolution(this.deps.signer, key, null, this.deps.now());
+    const request: OrderAuditResultRequest = { idempotencyKey: key, result: { result: "resolved", by: "user" }, resolution };
+    try {
+      const ok = await this.deps.postResult(request);
+      if (ok) this.deps.fence?.resolved?.(key, null, "user");
+      return ok;
     } catch {
       return false;
     }
