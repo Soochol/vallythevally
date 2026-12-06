@@ -603,32 +603,112 @@ test("bento와 editorial 모두에서 boxed Segmented 모양과 DrawingDetails �
   const drawTabs = details.locator(".draw-tabs");
   await expect(drawTabs.locator("button").first()).toBeVisible();
 
+  const readDrawTabs = () =>
+    drawTabs.evaluate((tabs) => {
+      const tabBtn = tabs.querySelector<HTMLElement>("button")!;
+      const tabsStyle = getComputedStyle(tabs);
+      const btnStyle = getComputedStyle(tabBtn);
+      return {
+        tabsBorderBottom: tabsStyle.borderBottomWidth,
+        tabsPadTop: parseFloat(tabsStyle.paddingTop),
+        tabsPadBottom: parseFloat(tabsStyle.paddingBottom),
+        tabHeight: Math.round(tabBtn.getBoundingClientRect().height),
+        tabRadius: btnStyle.borderTopLeftRadius,
+        tabPadTop: parseFloat(btnStyle.paddingTop),
+        tabPadBottom: parseFloat(btnStyle.paddingBottom),
+        tabPadLeft: parseFloat(btnStyle.paddingLeft),
+        tabPadRight: parseFloat(btnStyle.paddingRight),
+      };
+    });
+
   await page.evaluate(() => {
     document.documentElement.dataset.style = "bento";
   });
-  const bentoTabs = await drawTabs.evaluate((tabs) => {
-    const tabBtn = tabs.querySelector<HTMLElement>("button")!;
-    return {
-      tabsBorderBottom: getComputedStyle(tabs).borderBottomWidth,
-      tabRadius: getComputedStyle(tabBtn).borderTopLeftRadius,
-      tabPadTop: parseFloat(getComputedStyle(tabBtn).paddingTop),
-      tabPadBottom: parseFloat(getComputedStyle(tabBtn).paddingBottom),
-    };
+  await applyDensityAttr(page, "compact");
+  expect(await readDrawTabs()).toEqual({
+    tabsBorderBottom: "0px",
+    tabsPadTop: 8,
+    tabsPadBottom: 8,
+    tabHeight: 30,
+    tabRadius: "999px",
+    tabPadTop: 0,
+    tabPadBottom: 0,
+    tabPadLeft: 12,
+    tabPadRight: 12,
   });
-  expect(bentoTabs).toEqual({ tabsBorderBottom: "0px", tabRadius: "999px", tabPadTop: 0, tabPadBottom: 0 });
+
+  await applyDensityAttr(page, "normal");
+  expect(await readDrawTabs()).toEqual({
+    tabsBorderBottom: "0px",
+    tabsPadTop: 12,
+    tabsPadBottom: 12,
+    tabHeight: 34,
+    tabRadius: "999px",
+    tabPadTop: 0,
+    tabPadBottom: 0,
+    tabPadLeft: 16,
+    tabPadRight: 16,
+  });
 
   await page.evaluate(() => {
     document.documentElement.dataset.style = "editorial";
   });
-  const editorialTabs = await drawTabs.evaluate((tabs) => {
-    const tabBtn = tabs.querySelector<HTMLElement>("button")!;
-    return {
-      tabsBorderBottom: getComputedStyle(tabs).borderBottomWidth,
-      tabRadius: getComputedStyle(tabBtn).borderTopLeftRadius,
-    };
+  await applyDensityAttr(page, "compact");
+  const editorialCompact = await readDrawTabs();
+  expect(editorialCompact).toEqual({
+    tabsBorderBottom: "1px",
+    tabsPadTop: 0,
+    tabsPadBottom: 0,
+    tabHeight: 36,
+    tabRadius: "2px",
+    tabPadTop: 0,
+    tabPadBottom: 4,
+    tabPadLeft: 6,
+    tabPadRight: 6,
   });
-  expect(editorialTabs.tabsBorderBottom).toBe("1px");
-  expect(editorialTabs.tabRadius).not.toBe("999px");
+
+  await applyDensityAttr(page, "normal");
+  const editorialNormal = await readDrawTabs();
+  expect(editorialNormal).toEqual({
+    tabsBorderBottom: "1px",
+    tabsPadTop: 0,
+    tabsPadBottom: 0,
+    tabHeight: 40,
+    tabRadius: "2px",
+    tabPadTop: 0,
+    tabPadBottom: 6,
+    tabPadLeft: 6,
+    tabPadRight: 6,
+  });
+
+  const baseEditorialTabs = await details.evaluate((host) => {
+    const probe = document.createElement("div");
+    probe.className = "ui-tabs";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("aria-selected", "true");
+    btn.textContent = "표본";
+    probe.appendChild(btn);
+    host.appendChild(probe);
+    const tabsStyle = getComputedStyle(probe);
+    const btnStyle = getComputedStyle(btn);
+    const result = {
+      tabsPadTop: parseFloat(tabsStyle.paddingTop),
+      tabsPadBottom: parseFloat(tabsStyle.paddingBottom),
+      btnPadLeft: parseFloat(btnStyle.paddingLeft),
+      btnPadRight: parseFloat(btnStyle.paddingRight),
+      btnHeight: Math.round(btn.getBoundingClientRect().height),
+    };
+    probe.remove();
+    return result;
+  });
+  expect(baseEditorialTabs).toEqual({
+    tabsPadTop: 0,
+    tabsPadBottom: 0,
+    btnPadLeft: 6,
+    btnPadRight: 6,
+    btnHeight: 40,
+  });
 });
 
 test("micro 밀도에서 시스템 설정의 수집 현황판 형제 카드와 데이터 탭 카드가 같은 패딩·글자 규격을 따른다", async ({ scenario, page }) => {
@@ -761,6 +841,26 @@ test.describe("390×844 폰 셸", () => {
     await expect(screenerPop.getByRole("button", { name: "기본으로", exact: true })).toBeVisible();
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
+  });
+
+  test("bento와 editorial 모두에서 390×844 폰 /market 탭 버튼이 44px 터치 하한을 지킨다", async ({ scenario, page }) => {
+    seedWorkspace(scenario);
+    await openPhoneWithMicro(page, "/market");
+    const mkTabs = page.locator(".mk-tabs button");
+    await expect(mkTabs.first()).toBeVisible();
+
+    for (const style of ["bento", "editorial"] as const) {
+      await page.evaluate((value) => {
+        document.documentElement.dataset.style = value;
+      }, style);
+      const heights = await mkTabs.evaluateAll((buttons) =>
+        buttons.map((button) => Math.round(button.getBoundingClientRect().height)),
+      );
+      expect(heights.length, style).toBeGreaterThanOrEqual(4);
+      for (const height of heights) {
+        expect(height, style).toBeGreaterThanOrEqual(44);
+      }
+    }
   });
 });
 
