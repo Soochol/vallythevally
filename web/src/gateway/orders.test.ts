@@ -438,9 +438,15 @@ describe("엔진 길 계좌의 결과 모름 울타리", () => {
   test("엔진 밖 항목은 서명된 Resolved(User)를 서버에 직접 보내고 울타리를 푼다", async () => {
     useUnresolvedStore.getState().reset();
     const posted: unknown[] = [];
+    const calls: GatewayCall[] = [];
     const fence = engineKiwoom();
     const orders = new GatewayOrders({
-      gateway: { call: async () => ok({ type: "order_accepted", orderNo: "0000902", duplicate: false }) },
+      gateway: {
+        call: async (call) => {
+          calls.push(call);
+          return ok({ type: "order_accepted", orderNo: "0000902", duplicate: false });
+        },
+      },
       commands: memoryCommands(),
       signer,
       now: () => 1_764_460_800_000,
@@ -463,6 +469,7 @@ describe("엔진 길 계좌의 결과 모름 울타리", () => {
     expect((posted[0] as { resolution: Record<string, unknown> }).resolution).not.toHaveProperty("orderNo");
     expect(String((posted[0] as { resolution: { signature: string } }).resolution.signature).length).toBeGreaterThan(40);
     expect(useUnresolvedStore.getState().lines[KEY]).toMatchObject({ stage: "resolved", orderNo: null, by: "user" });
+    expect(calls).toEqual([{ type: "resolve_order", resolution: (posted[0] as { resolution: unknown }).resolution }]);
     expect((await orders.place({ ...place, commandId: "cmd-after-outside-001" })).state).toBe("accepted");
   });
 

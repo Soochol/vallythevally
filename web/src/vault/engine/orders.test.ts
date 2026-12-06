@@ -638,6 +638,88 @@ describe("결과 보고 뒤에만 울타리를 풀고 주문 대기 경로를 �
   });
 });
 
+describe("재기동·잠금 해제 뒤 열린 줄과 엔진 울타리", () => {
+  test("결과가 이미 정해져 보고만 남은 주문은 재기동 때 엔진에 되살리지 않고 결과를 알린다", async () => {
+    const r = rig();
+    r.storage.switchState = { enabled: true, signedAtMs: 5 };
+    r.storage.records = [{ key: KEY, command: PLACE, atMs: 3, state: "claimed" }];
+    r.audit.open = { orders: [{ origin: "web", idempotencyKey: KEY, command: PLACE, atMs: 3 }], claimed: [] };
+    r.audit.resultOk = () => new Promise<boolean>(() => undefined);
+    await r.desk.start();
+    await flush();
+    const revived = r.sent.filter((command) => command.type === "revive_orders");
+    expect(revived.flatMap((command) => (command.type === "revive_orders" ? command.orders.map((order) => order.key) : []))).toEqual([]);
+    expect(r.broadcasts).toContainEqual({ type: "order_result", key: KEY, outcome: refused("not_connected") });
+    expect(r.desk.replayEvents()).toEqual([]);
+  });
+
+  test("사용자 확정이 서명 없이 남은 채 재기동하면 엔진에 되살리지 않고 수동 확인 줄로 알리며, 새 서명 확정은 감사 보고로 닫힌다", async () => {
+    const r = rig();
+    r.storage.switchState = { enabled: true, signedAtMs: 5 };
+    r.storage.records = [{ key: KEY, command: PLACE, atMs: 3, state: "settled", outcome: accepted("0000555"), auditResult: { result: "resolved", orderNo: "0000555", by: "user" } }];
+    r.audit.open = { orders: [{ origin: "web", idempotencyKey: KEY, command: PLACE, atMs: 3 }], claimed: [] };
+    await r.desk.start();
+    await flush();
+    expect(r.sent.filter((command) => command.type === "revive_orders")).toEqual([]);
+    expect(r.desk.replayEvents()).toEqual([
+      { type: "order_unresolved", key: KEY, command: PLACE },
+      { type: "order_manual", key: KEY },
+    ]);
+    const fresh = resolutionOf(r.clock.nowMs);
+    r.desk.resolve(r.port, 9, fresh);
+    await flush();
+    expect(r.sent.filter((command) => command.type === "resolve_order")).toEqual([]);
+    expect(r.audit.results.at(-1)).toEqual({ key: KEY, result: { result: "resolved", orderNo: "0000555", by: "user" }, resolution: fresh });
+    expect(r.port.dones).toEqual([9]);
+    expect(r.desk.replayEvents()).toEqual([]);
+  });
+
+  test("잠갔다 다시 열어도 엔진이 쥔 수동 확인 줄을 새 탭에 다시 알린다", async () => {
+    const r = await armed();
+    const webKey = "order-key-0000000091";
+    r.audit.open = { orders: [{ origin: "web", idempotencyKey: webKey, command: PLACE, atMs: 10 }], claimed: [] };
+    r.audit.intentAnswer = { ok: false, code: "unknown_pending" };
+    await r.desk.place(r.port, 1, signed(PLACE));
+    await flush();
+    await r.desk.onEvent({ type: "order_manual", key: webKey });
+    r.desk.lock();
+    await r.desk.start();
+    await flush();
+    expect(r.desk.replayEvents()).toEqual([
+      { type: "order_unresolved", key: webKey, command: PLACE },
+      { type: "order_manual", key: webKey },
+    ]);
+  });
+
+  test("엔진 밖 주문 확인은 엔진에 보내지 않고 감사 보고로 닫아 새 탭에 다시 알리지 않으며, 서버 목록에서 빠진 줄은 재기동 때 버린다", async () => {
+    const r = await armed();
+    const appKey = "order-key-0000000092";
+    const goneKey = "order-key-0000000093";
+    r.audit.open = {
+      orders: [
+        { origin: "app", idempotencyKey: appKey, command: PLACE, atMs: 11 },
+        { origin: "gateway", idempotencyKey: goneKey, command: PLACE, atMs: 12 },
+      ],
+      claimed: [],
+    };
+    r.audit.intentAnswer = { ok: false, code: "unknown_pending" };
+    await r.desk.place(r.port, 1, signed(PLACE));
+    await flush();
+    const resolution = { deviceKey: "D".repeat(43), idempotencyKey: appKey, signedAtMs: r.clock.nowMs, signature: "S".repeat(86) };
+    r.desk.resolve(r.port, 2, resolution);
+    await flush();
+    expect(r.sent.filter((command) => command.type === "resolve_order")).toEqual([]);
+    expect(r.audit.results.at(-1)).toEqual({ key: appKey, result: { result: "resolved", by: "user" }, resolution });
+    expect(r.port.dones).toEqual([2]);
+    expect(r.broadcasts).toContainEqual({ type: "order_resolved", key: appKey, orderNo: null, by: "user" });
+    r.audit.open = { orders: [], claimed: [] };
+    r.desk.lock();
+    await r.desk.start();
+    await flush();
+    expect(r.desk.replayEvents()).toEqual([]);
+  });
+});
+
 describe("직접 감사 호출", () => {
   test("네 경로를 credentials: include로 직접 부르고 응답·오류·시간 초과를 옮긴다", async () => {
     const clock = new FakeClock();

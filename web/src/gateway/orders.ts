@@ -490,8 +490,12 @@ export class GatewayOrders {
     const request: OrderAuditResultRequest = { idempotencyKey: key, result: { result: "resolved", by: "user" }, resolution };
     try {
       const ok = await this.deps.postResult(request);
-      if (ok) this.deps.fence?.resolved?.(key, null, "user");
-      return ok;
+      if (!ok) return false;
+      const line = this.deps.fence?.lineOf(key);
+      this.deps.fence?.resolved?.(key, null, "user");
+      const target = line === undefined ? null : targetOf(line.accountRef);
+      if (target !== null && this.engineRoute(target)) void this.deps.gateway.call({ type: "resolve_order", resolution }).catch(() => undefined);
+      return true;
     } catch {
       return false;
     }

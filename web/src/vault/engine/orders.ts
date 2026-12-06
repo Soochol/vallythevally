@@ -308,7 +308,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     }
     if (this.epoch !== myEpoch) return;
     void this.flushSettled();
-    await this.reviveFromAudit(myEpoch, false);
+    await this.reviveFromAudit(myEpoch, true);
     if (this.epoch !== myEpoch) return;
     this.stage = "ready";
     await this.drainQueue(myEpoch);
@@ -371,7 +371,6 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     this.resolutions.clear();
     this.activeUnresolved.clear();
     this.revived.clear();
-    this.openLines.clear();
     for (const entry of resolutions) {
       for (const waiter of entry.waiters) this.fail(waiter.port, waiter.id, "unsupported");
     }
@@ -578,6 +577,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     const key = resolution.idempotencyKey;
     const orderNo = resolution.orderNo ?? null;
     const record = this.records.get(key);
+    if (!record && !this.revived.has(key) && this.openLines.get(key)?.outside) return this.resolveOutside(port, id, resolution);
     const decided = record?.auditResult?.result === "resolved" ? record.auditResult : null;
     if (record && decided && (record.state === "settled" || record.state === "reported")) {
       if (decided.by === "user" && (decided.orderNo ?? null) !== orderNo) return this.fail(port, id, "rejected");
@@ -604,6 +604,42 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     }
     this.resolutions.set(key, { resolution, waiters: [{ port, id }] });
     this.deps.send({ type: "resolve_order", key, orderNo });
+  }
+
+  private resolveOutside(port: TPort, id: number, resolution: SignedOrderResolution): void {
+    const key = resolution.idempotencyKey;
+    const pending = this.resolutions.get(key);
+    if (pending) {
+      if ((pending.resolution.orderNo ?? null) !== (resolution.orderNo ?? null)) return this.fail(port, id, "rejected");
+      pending.resolution = resolution;
+      pending.waiters.push({ port, id });
+      return;
+    }
+    this.resolutions.set(key, { resolution, waiters: [{ port, id }] });
+    void this.reportOutside(key, resolution);
+  }
+
+  private async reportOutside(key: string, resolution: SignedOrderResolution): Promise<void> {
+    const result: ResolvedResult = resolution.orderNo === undefined ? { result: "resolved", by: "user" } : { result: "resolved", orderNo: resolution.orderNo, by: "user" };
+    const answer = await this.deps.audit.result({ idempotencyKey: key, result, resolution });
+    if (answer === "recorded") return this.closeResolved(key, result);
+    this.failResolution(key);
+  }
+
+  private decidedRecord(key: string): JournalRecord | null {
+    const record = this.records.get(key);
+    if (!record || (record.state !== "settled" && record.state !== "reported")) return null;
+    const result = record.auditResult ?? (record.outcome ? auditResultOf(record.outcome) : null);
+    return result !== null && result.result !== "unknown" ? record : null;
+  }
+
+  private announceDecided(record: JournalRecord): void {
+    if (record.auditResult?.result === "resolved") {
+      this.emit({ type: "order_unresolved", key: record.key, command: record.command });
+      if (record.auditResult.by === "user" && !record.resolution) this.emit({ type: "order_manual", key: record.key });
+      return;
+    }
+    if (record.outcome) this.emit({ type: "order_result", key: record.key, outcome: record.outcome });
   }
 
   private pendingResolution(key: string, resolution: SignedOrderResolution): PendingResolution<TPort> {
@@ -742,10 +778,20 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     const run = (async () => {
       const open = await this.deps.audit.unresolved();
       if (this.epoch !== expectedEpoch || !open) return;
+      const listed = new Set(open.orders.map((order) => order.idempotencyKey));
+      for (const key of [...this.openLines.keys()]) {
+        if (!listed.has(key) && !this.inFlight.has(key)) this.openLines.delete(key);
+      }
       const forEngine: { readonly key: string; readonly command: OrderCommand; readonly atMs: number }[] = [];
       const outside: { readonly key: string; readonly command: OrderCommand }[] = [];
+      const decided: JournalRecord[] = [];
       for (const order of open.orders) {
         if (order.command.type !== "place") continue;
+        const known = this.decidedRecord(order.idempotencyKey);
+        if (known) {
+          decided.push(known);
+          continue;
+        }
         if (order.origin === "app" || order.origin === "gateway") {
           outside.push({ key: order.idempotencyKey, command: order.command });
           continue;
@@ -766,6 +812,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
         this.emit({ type: "order_unresolved", key: order.key, command: order.command });
         this.emit({ type: "order_outside_engine", key: order.key });
       }
+      for (const record of decided) this.announceDecided(record);
     })().finally(() => {
       if (this.reviving === run) this.reviving = null;
     });
