@@ -61,9 +61,9 @@ export function MyInfoSection({ provider, profile }: Props) {
   };
 
   return (
-    <section aria-label="내 정보" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+    <section aria-label="내 정보" className="sys-card rounded-m border border-line bg-surface">
       <h3 className="text-m font-semibold">내 정보</h3>
-      <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-m max-md:grid-cols-1 max-md:gap-y-1">
+      <dl className="text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
         <dt className="text-text-2">닉네임</dt>
         <dd className="min-w-0 max-md:mb-2">
           {editing ? (
@@ -92,7 +92,7 @@ export function MyInfoSection({ provider, profile }: Props) {
                 <button ref={editButton} type="button" className={`btn-ghost btn-sm ${ACTION_TOUCH}`} onClick={startEdit}>{view.actionLabel}</button>
               </div>
               {view.kind === "custom_over_provider" && (
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-s text-text-2">
+                <div className="text-s mt-1 flex flex-wrap items-center gap-2 text-text-2">
                   <span className="min-w-0 break-words">{view.providerNote.text}</span>
                   <button type="button" className={`btn-ghost btn-sm ${ACTION_TOUCH}`} onClick={revert}>{view.providerNote.revertLabel}</button>
                 </div>

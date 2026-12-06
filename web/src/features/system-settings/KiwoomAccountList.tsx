@@ -34,7 +34,7 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
   );
 
   return (
-    <section aria-label="계좌 목록" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+    <section aria-label="계좌 목록" className="sys-card rounded-m border border-line bg-surface">
       <p className="text-s text-text-2">접속 대상: {target ? `${target.kind === "kiwoom" ? (mock ? "키움 모의투자" : "키움 REST") : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""} (고정)` : "—"}</p>
       {list.keyFileProblem && <Notice tone="danger">{list.keyFileProblem}</Notice>}
       {brokersShown(list).map((broker) => {

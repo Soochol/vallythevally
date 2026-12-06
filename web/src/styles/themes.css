@@ -115,27 +115,18 @@
 
 [data-style="bento"] .ui-seg-item {
   margin-bottom: 0;
-  padding-inline: var(--size-10);
+  padding-inline: var(--ui-seg-px, var(--size-10));
   border-bottom: 0;
   border-radius: var(--r-pill);
   color: var(--text-2);
 }
 
 [data-style="bento"] .ui-seg[data-size="sm"] .ui-seg-item {
-  padding-inline: var(--s2);
+  padding-inline: var(--ui-seg-px-sm, var(--s2));
 }
 
 [data-style="bento"] .ui-seg[data-size="xs"] .ui-seg-item {
-  padding-inline: var(--size-6);
-}
-
-[data-style="bento"] :is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .ui-seg-item {
-  padding-inline: var(--ctrl-pad-x);
-}
-
-[data-style="bento"] :is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .ui-seg[data-size="sm"] .ui-seg-item,
-[data-style="bento"] :is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .ui-seg[data-size="xs"] .ui-seg-item {
-  padding-inline: var(--ctrl-gap-s);
+  padding-inline: var(--ui-seg-px-sm, var(--size-6));
 }
 
 [data-style="bento"] .ui-seg-item[aria-checked="true"],
@@ -360,32 +351,34 @@
   background: color-mix(in srgb, var(--down) 16%, var(--bg));
 }
 
+[data-style="bento"] :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel, .dock-window-host:not([data-window-kind="chart"])) {
+  --ui-tabs-gap: var(--ctrl-gap-s);
+  --ui-tabs-pad: var(--ctrl-gap) var(--ctrl-dlg-pad);
+  --ui-tabs-btn-h: var(--ctrl-m);
+  --ui-tabs-btn-px: var(--ctrl-pad);
+}
+
 [data-style="bento"] .ui-tabs {
-  gap: var(--size-6);
-  padding: var(--size-8) var(--size-24);
+  gap: var(--ui-tabs-gap, var(--size-6));
+  padding: var(--ui-tabs-pad, var(--size-8) var(--size-24));
   border-bottom: 0;
 }
 
 [data-style="bento"] .ui-tabs button {
-  min-height: var(--ctl-m);
-  padding: 0 var(--size-12);
+  padding: 0 var(--ui-tabs-btn-px, var(--size-12));
   border-bottom: 0;
   border-radius: var(--r-pill);
 }
 
-[data-style="bento"] :is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .ui-tabs {
-  gap: var(--ctrl-gap-s);
-  padding: var(--ctrl-gap) var(--ctrl-dlg-pad);
-}
-
-[data-style="bento"] :is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .ui-tabs button {
-  min-height: var(--ctrl-m);
-  padding: 0 var(--ctrl-pad);
+:where([data-style="bento"] .ui-tabs button),
+[data-style="bento"] .draw-tabs button {
+  min-height: var(--ui-tabs-btn-h, var(--ctl-m));
 }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
-  [data-style="bento"] :is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .ui-tabs button {
-    min-height: var(--size-42);
+  :where([data-style="bento"] .ui-tabs button),
+  [data-style="bento"] .draw-tabs button {
+    min-height: var(--touch-min);
   }
 }
 

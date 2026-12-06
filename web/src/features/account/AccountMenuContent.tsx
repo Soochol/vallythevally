@@ -40,9 +40,9 @@ export function AccountMenuContent() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="sys-stack">
       <MyInfoSection provider={status.provider} profile={null} />
-      <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-m max-md:grid-cols-1 max-md:gap-y-1">
+      <dl className="text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
         <dt className="text-text-2">계정 번호</dt>
         <dd className="font-mono max-md:mb-2">{shortAccountId(status.accountId)}</dd>
         <dt className="text-text-2">로그인 시각</dt>
@@ -55,7 +55,7 @@ export function AccountMenuContent() {
         {!deleting && <button ref={deleteButton} type="button" className="btn text-danger" onClick={() => setDeleting(true)}>계정 삭제</button>}
       </div>
       {deleting && (
-        <section aria-label="계정 삭제" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+        <section aria-label="계정 삭제" className="sys-card rounded-m border border-line bg-surface">
           <p className="text-m">계정 서버에 있는 이 계정과 올려 둔 셋업을 지웁니다. 이 PC의 셋업은 남습니다.</p>
           <Field label={`확인하려면 “${DELETE_PHRASE}”을 입력하세요`} autoFocus value={phrase} autoComplete="off" spellCheck={false} onChange={(e) => setPhrase(e.target.value)} />
           <div className="flex flex-wrap gap-2">
@@ -73,14 +73,14 @@ export function AccountMenuContent() {
 function SyncCard({ sync, busy, onSync }: { sync: Extract<SyncStatus, { state: "running" }>; busy: boolean; onSync(): void }) {
   const band = syncBand(sync);
   return (
-    <section aria-label="동기화" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+    <section aria-label="동기화" className="sys-card rounded-m border border-line bg-surface">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-m font-semibold">동기화</h3>
         {band.kind === "synced" && <Badge tone="success">동기화됨</Badge>}
         {band.kind === "uploading" && <Badge>올리는 중</Badge>}
       </div>
       {band.kind === "error" && <Notice tone="danger" action={{ label: "지금 동기화", onClick: onSync }}>{band.text}</Notice>}
-      <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-m max-md:grid-cols-1 max-md:gap-y-1">
+      <dl className="text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
         <dt className="text-text-2">마지막 성공</dt>
         <dd className="max-md:mb-2">{lastSyncText(sync.lastSuccessAt)}</dd>
         <dt className="text-text-2">올리지 못한 변경</dt>

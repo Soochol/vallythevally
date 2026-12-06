@@ -41,9 +41,9 @@ export function KiwoomMenuContent() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="sys-stack">
       {canLaunchWizard && (
-        <section aria-label="키 등록 마법사" data-testid="kiwoom-wizard-callout" className="flex flex-wrap items-center justify-between gap-3 rounded-m border border-line bg-surface p-4">
+        <section aria-label="키 등록 마법사" data-testid="kiwoom-wizard-callout" className="sys-card-row rounded-m border border-line bg-surface">
           <div className="flex min-w-0 flex-col gap-0.5">
             <h3 className="text-m font-semibold">
               {pausedStep > 1 ? `키 등록을 ${pausedStep}단계에서 멈췄습니다` : "처음 연결이라면 마법사로 차례대로 설정하세요"}
@@ -60,7 +60,7 @@ export function KiwoomMenuContent() {
         heading="시세 공급원"
         description="차트·호가·체결 시세를 받는 키입니다"
         header={<MarketKeyPicker keys={keys ?? []} />}
-        footer={line && <p className="border-t border-line pt-2 text-s text-text-2" data-testid="feed-line">{line}</p>}
+        footer={line && <p className="text-s border-t border-line pt-2 text-text-2" data-testid="feed-line">{line}</p>}
         ipHelp={<KiwoomIpHelp {...ipHelpProps} inline openByItself />}
         broker={marketKey?.broker}
         status={panel.status}

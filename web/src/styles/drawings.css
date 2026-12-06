@@ -127,11 +127,11 @@
 .draw-tpl-save .draw-input { flex:1; min-height:var(--ctrl-s); height:var(--ctrl-s); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); }
 .draw-tpl-save .btn-primary { height:var(--ctrl-s); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); flex:none; }
 .draw-fib-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:var(--ctrl-gap-s); }
-.draw-fib-chip { display:flex; align-items:center; gap:var(--size-6); padding:var(--ctrl-gap-s) var(--ctrl-pad-x); border-radius:var(--r-s); background:var(--raised); font-family:var(--font-mono); font-size:var(--ctrl-fs-sub); color:var(--text-2); cursor:pointer; }
+.draw-fib-chip { display:flex; align-items:center; gap:var(--size-6); min-height:var(--ctrl-xs); padding:var(--ctrl-gap-s) var(--ctrl-pad-x); border-radius:var(--r-s); background:var(--raised); font-family:var(--font-mono); font-size:var(--ctrl-fs-sub); color:var(--text-2); cursor:pointer; }
 .draw-fib-chip[data-on] { color:var(--text); }
 .draw-fib-chip>i { width:var(--size-8); height:var(--size-8); border-radius:var(--r-pill); flex:none; }
 .draw-quick-toggles { display:flex; flex-wrap:wrap; gap:var(--ctrl-gap); padding-top:var(--ctrl-gap-s); border-top:var(--size-1) solid var(--line); font-size:var(--ctrl-fs-sub); color:var(--text-2); }
-.draw-quick-toggles label { display:inline-flex; align-items:center; gap:var(--size-4); cursor:pointer; }
+.draw-quick-toggles label { display:inline-flex; align-items:center; gap:var(--size-4); min-height:var(--ctrl-xs); cursor:pointer; }
 .draw-risk-input { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); font-size:var(--ctrl-fs-sub); color:var(--text-2); }
 .draw-risk-input .draw-input { width:var(--size-120); min-height:var(--ctrl-s); height:var(--ctrl-s); text-align:right; font-family:var(--font-mono); font-size:var(--ctrl-fs-s); }
 .draw-risk-summary { display:flex; flex-direction:column; gap:var(--ctrl-gap-s); padding:var(--ctrl-pad-x); border-radius:var(--r-s); background:var(--raised); font-family:var(--font-mono); font-size:var(--ctrl-fs-sub); }
@@ -199,7 +199,7 @@
 .draw-coordinate label { display:flex; flex-direction:column; gap:var(--size-4); margin:0; }
 .draw-coordinate label>span { font-size:var(--fs-xs); color:var(--text-3); }
 .draw-visibility-top { display:flex; flex-direction:column; gap:var(--size-8); padding-bottom:var(--size-12); border-bottom:var(--size-1) solid var(--line); }
-.draw-visibility-all { display:flex; align-items:center; gap:var(--size-8); font-weight:600; }
+.draw-visibility-all { display:flex; align-items:center; gap:var(--size-8); min-height:var(--ctrl-xs); font-weight:600; cursor:pointer; }
 .draw-period-group { display:flex; flex-direction:column; gap:var(--size-6); padding-top:var(--size-12); }
 .draw-period-title { font-size:var(--fs-xs); font-weight:600; color:var(--text-3); }
 .draw-periods { display:flex; flex-wrap:wrap; gap:var(--size-6); }

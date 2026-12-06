@@ -16,7 +16,6 @@ import { useSelectionStore } from "../stores/selection";
 import { KeyConnectPanel } from "../vault-client/KeyConnectPanel";
 import { readVaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
-import "../features/system-settings/system-settings.css";
 
 type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "collector" | "account" | "kiwoom">;
 
@@ -37,16 +36,16 @@ function renderMenuContent(
   switch (id) {
     case "general":
       return (
-        <div className="flex flex-col gap-4">
+        <div className="sys-stack">
           <ThemeSection />
           <DensitySection />
           <ZoomHintSection />
           {desktop && (
-            <section aria-label="화면 안내" className="border-t border-line pt-4">
+            <section aria-label="화면 안내" className="sys-section border-t border-line">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-m font-semibold text-text">화면 안내</h3>
-                  <p className="mt-0.5 text-s text-text-2">주요 기능과 레이아웃 틀·관심종목 묶음·키 연결 위치를 다시 둘러봅니다.</p>
+                  <p className="text-s mt-0.5 text-text-2">주요 기능과 레이아웃 틀·관심종목 묶음·키 연결 위치를 다시 둘러봅니다.</p>
                 </div>
                 <button type="button" className="btn flex-none" onClick={onReplayCoach}>
                   화면 안내 다시 보기
@@ -106,7 +105,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
       <div className="sys-dialog flex min-h-0 flex-1 phone:flex-col">
         <h2 id={`${ids}-title`} className="sr-only">시스템 설정</h2>
         {showList && (
-          <nav aria-label="시스템 설정 메뉴" className="flex w-[208px] flex-none flex-col gap-1 overflow-y-auto border-r border-line p-3 phone:w-full phone:flex-1 phone:border-r-0 phone:p-0">
+          <nav aria-label="시스템 설정 메뉴" className="sys-nav w-[208px] flex-none overflow-y-auto border-r border-line phone:w-full phone:flex-1 phone:border-r-0">
             <div className="flex items-center justify-between px-2 pb-2 pt-1 phone:h-12 phone:px-4 phone:pb-0">
               <span aria-hidden="true" className="text-m font-semibold">시스템 설정</span>
               <button type="button" className="icon-btn hidden phone:grid phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
@@ -122,7 +121,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
                   aria-controls={showContent ? `${ids}-panel` : undefined}
                   tabIndex={m.id === current.id ? 0 : -1}
                   onClick={() => { setSelected(m.id); setView("content"); }}
-                  className="flex h-9 items-center gap-2 rounded-s px-2 text-left text-text-2 hover:bg-hover hover:text-text aria-selected:bg-hover aria-selected:font-semibold aria-selected:text-text aria-selected:shadow-[inset_2px_0_0_var(--accent)] phone:h-12 phone:rounded-none phone:border-t phone:border-line phone:px-4 phone:aria-selected:bg-transparent phone:aria-selected:text-text phone:aria-selected:shadow-none"
+                  className="sys-nav-tab flex items-center gap-2 rounded-s text-left text-text-2 hover:bg-hover hover:text-text aria-selected:bg-hover aria-selected:font-semibold aria-selected:text-text aria-selected:shadow-[inset_2px_0_0_var(--accent)] phone:rounded-none phone:border-t phone:border-line phone:aria-selected:bg-transparent phone:aria-selected:text-text phone:aria-selected:shadow-none"
                 >
                   <span aria-hidden="true" className="flex-none">{m.icon}</span>
                   <span className="min-w-0 flex-1 truncate">{m.label}</span>
@@ -133,7 +132,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
         )}
         {showContent && (
           <section role="tabpanel" id={`${ids}-panel`} aria-labelledby={showList ? tabId(current.id) : undefined} aria-label={showList ? undefined : current.label} className="flex min-h-0 min-w-0 flex-1 flex-col">
-            <header className="flex h-12 flex-none items-center gap-2 border-b border-line px-5 phone:px-2">
+            <header className="sys-head flex flex-none items-center gap-2 border-b border-line">
               {!desktop && (
                 <button type="button" className="icon-btn !h-11 !w-11 flex-none" aria-label="시스템 설정 목록으로" onClick={() => setView("list")}><span className="rotate-90"><ChevronIcon size={18} /></span></button>
               )}
@@ -141,7 +140,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
               <span className="flex-1 phone:hidden" />
               <button type="button" className="icon-btn flex-none phone:!h-11 phone:!w-11" aria-label="닫기" onClick={close}><CloseIcon /></button>
             </header>
-            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-4 phone:px-4">
+            <div className="sys-body min-h-0 flex-1 overflow-y-auto">
               {renderMenuContent(current.id, vault, desktop, () => {
                 close();
                 replayCoachTour();

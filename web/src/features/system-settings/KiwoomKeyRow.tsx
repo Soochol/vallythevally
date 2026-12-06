@@ -50,8 +50,8 @@ export function KiwoomKeyRow({ entry, order, keys, mock, expanded, now, onToggle
           {showMark && <span className="flex-none" data-testid="key-order-mark" data-tone={mark.tone}><Badge tone={markTone}>{mark.text}</Badge></span>}
         </span>
         <span className="flex min-w-0 items-center gap-2 max-md:basis-full max-md:pl-4">
-          {listing ? <span className="flex-none text-s text-text-2" data-testid="key-account">{kisAccountText(listing)}</span> : order && <span className="flex-none text-s text-text-2" data-testid="key-account">{accountNumberOf(order.accountTail)}</span>}
-          {reason && <span className={`min-w-0 truncate text-s ${reasonTone(entry.link) === "danger" ? "text-danger" : "text-warning"}`}>{reason}</span>}
+          {listing ? <span className="text-s flex-none text-text-2" data-testid="key-account">{kisAccountText(listing)}</span> : order && <span className="text-s flex-none text-text-2" data-testid="key-account">{accountNumberOf(order.accountTail)}</span>}
+          {reason && <span className={`text-s min-w-0 truncate ${reasonTone(entry.link) === "danger" ? "text-danger" : "text-warning"}`}>{reason}</span>}
           <span aria-hidden="true" className={`ml-auto flex-none text-text-3 transition-transform ${expanded ? "" : "-rotate-90"}`}><ChevronIcon size={16} /></span>
         </span>
       </button>
@@ -157,7 +157,7 @@ function RowConnection({ entry, now, keep }: { entry: KiwoomKey; now: number; ke
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         {showConnect && <button type="button" className="btn-primary" disabled={!view.connect!.enabled || command.busy} onClick={() => void connect(view.connect!.acknowledged)}>{view.connect!.label}</button>}
         {view.disconnect && <button type="button" className="btn" disabled={command.busy} onClick={() => void command.run(async () => keep(await disconnectKiwoomKey(entry.keyId)))}>연결 끊기</button>}
-        {showConnect && blockReason && <p className="min-w-0 text-s text-text-2">{blockReason}</p>}
+        {showConnect && blockReason && <p className="text-s min-w-0 text-text-2">{blockReason}</p>}
       </div>
       <CommandAlert error={command.error} mapped={false} />
     </Part>

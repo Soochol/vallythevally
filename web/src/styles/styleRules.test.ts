@@ -245,6 +245,20 @@ describe("밀도 표 정합", () => {
     expect(findControlDensityViolations(TOKENS_PATH, brokenCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
     const brokenMedia = tokensText.replace(":root, [data-density] { --ctrl-xs: 24px;", ":root, [data-density] { --ctrl-xs: 22px;");
     expect(findControlDensityViolations(TOKENS_PATH, brokenMedia, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) --ctrl-xs: 22px < 24px");
+    const brokenMediaDensityFont = `${tokensText}\n@media (width < 60rem) { [data-density=micro] { --ctrl-fs-b: var(--fs-h); } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaDensityFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    const brokenMediaSiblingRoot = `${tokensText}\n@media (width < 60rem) { :root { --fs-xs: 9px; } [data-density="micro"] { --ctrl-fs-sub: var(--fs-xs); } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaSiblingRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) --ctrl-fs-sub: 허용 밖 9px");
+    const brokenSecondRoot = `${tokensText}\n:root { --fs-xs: 9px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenSecondRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-sub: 허용 밖 9px");
+    const brokenRootCompound = `${tokensText}\n:root[data-density="micro"] { --ctrl-xs: 20px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenRootCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
+    const brokenHtmlCompound = `${tokensText}\nhtml[data-density="micro"] { --ctrl-fs-b: var(--fs-h); }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenHtmlCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    const brokenStyleCompound = `${tokensText}\n[data-density="micro"][data-style="bento"] { --ctrl-fs-b: var(--fs-h); }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenStyleCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    const brokenMediaCustomPanel = `${tokensText}\n@media (width < 60rem) { .panel { --ctrl-fs-b: var(--fs-h); } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaCustomPanel, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
   });
 
   it("창 본문 7단계 밀도 토큰이 단조 증가·compact=:root·글자 비율·폰 리셋을 만족한다", () => {

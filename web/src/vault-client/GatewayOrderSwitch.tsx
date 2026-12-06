@@ -32,7 +32,7 @@ export function GatewayOrderSwitch() {
     }
   };
   return (
-    <div className="flex flex-col gap-2" data-testid="gateway-orders">
+    <div className="flex flex-col gap-[var(--sys-tile-py,var(--size-8))]" data-testid="gateway-orders">
       <ul className="text-m">
         {data.accounts.map((account) => (
           <li key={account.keyId}>
