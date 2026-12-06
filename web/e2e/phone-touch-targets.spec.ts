@@ -2,33 +2,27 @@ import type { Page } from "@playwright/test";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
-import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem, openPhoneSearch, PHONE } from "./phone";
+import {
+  expectNoHorizontalScroll,
+  expectTouchTargets,
+  openPhoneMoreItem,
+  openPhoneSearch,
+  PHONE,
+  PHONE_TOUCH_TARGET_SCREENS,
+  type PhoneTouchTargetScreenId,
+} from "./phone";
 
-const ALL_SCREENS = [
-  "stock",
-  "home",
-  "explore",
-  "alerts",
-  "me",
-  "indicator-add",
-  "watchlist",
-  "watchlist-edit",
-  "screener",
-  "search",
-  "system-settings",
-] as const;
+const ALL_SCREENS = PHONE_TOUCH_TARGET_SCREENS;
 
-type ScreenId = (typeof ALL_SCREENS)[number];
+type ScreenId = PhoneTouchTargetScreenId;
 
 const SLICE_SIZE = 4;
 
 const SLICES: readonly { readonly name: string; readonly screens: readonly ScreenId[] }[] = [
-  { name: "종목·홈·탐색·알림", screens: ["stock", "home", "explore", "alerts"] },
-  { name: "내것·지표·관심종목·관심편집", screens: ["me", "indicator-add", "watchlist", "watchlist-edit"] },
-  { name: "스크리너·검색·설정", screens: ["screener", "search", "system-settings"] },
+  { name: "종목·홈·탐색·수급", screens: ["stock", "home", "explore", "flow"] },
+  { name: "알림·내것·지표·관심종목", screens: ["alerts", "me", "indicator-add", "watchlist"] },
+  { name: "관심편집·스크리너·검색·설정", screens: ["watchlist-edit", "screener", "search", "system-settings"] },
 ];
-
-const SCREEN_ALLOW: Partial<Record<ScreenId, readonly string[]>> = {};
 
 async function seedWatchlist(scenario: Scenario) {
   const current = scenario.documents.watchlists();
@@ -39,52 +33,63 @@ async function seedWatchlist(scenario: Scenario) {
 }
 
 async function openScreen(page: Page, screen: ScreenId) {
-  await page.goto("/");
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-  const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
   switch (screen) {
     case "stock":
+      await page.goto("/?screen=stock");
+      await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
       return;
     case "home":
-      await tabs.locator("[data-phone-tab='home']").click();
+      await page.goto("/?tab=home");
       await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
       return;
     case "explore":
-      await tabs.locator("[data-phone-tab='explore']").click();
+      await page.goto("/?tab=explore");
       await expect(page.locator("[data-phone-pane='explore']")).toBeVisible();
       return;
+    case "flow":
+      await page.goto("/?screen=flow");
+      await expect(page.locator("[data-phone-pane='flow']")).toBeVisible();
+      return;
     case "alerts":
-      await tabs.locator("[data-phone-tab='alerts']").click();
+      await page.goto("/?tab=alerts");
       await expect(page.locator("[data-phone-pane='alerts']")).toBeVisible();
       return;
     case "me":
-      await tabs.locator("[data-phone-tab='me']").click();
+      await page.goto("/?tab=me");
       await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
       return;
     case "indicator-add":
+      await page.goto("/?screen=stock");
+      await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
       await page.getByRole("button", { name: "지표", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "지표 더하기" })).toBeVisible();
       return;
     case "watchlist":
-      await tabs.locator("[data-phone-tab='watch']").click();
+      await page.goto("/?tab=watch");
       await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
       return;
     case "watchlist-edit":
-      await tabs.locator("[data-phone-tab='watch']").click();
+      await page.goto("/?tab=watch");
       await expect(page.locator("section[aria-label='관심종목']")).toContainText("삼성전자");
       await page.locator("section[aria-label='관심종목']").getByRole("button", { name: "편집" }).click();
       await expect(page.getByRole("button", { name: "삼성전자 순서 끌기" })).toBeVisible();
       return;
     case "screener":
-      await openPhoneMoreItem(page, "스크리너");
+      await page.goto("/?tab=explore");
+      await expect(page.locator("[data-phone-pane='explore']")).toBeVisible();
+      await page.locator("[data-phone-pane='explore']").getByRole("button", { name: "스크리너", exact: true }).click();
       await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
       return;
     case "search":
-      await openPhoneSearch(page);
+      await page.goto("/?tab=home");
+      await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+      await page.locator("[data-phone-pane='home']").getByRole("button", { name: "종목 검색", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "종목 검색" })).toBeVisible();
       return;
     case "system-settings":
-      await openPhoneMoreItem(page, "증권사 · 계좌");
+      await page.goto("/?tab=me");
+      await expect(page.locator("[data-phone-pane='me']")).toBeVisible();
+      await page.locator("[data-phone-pane='me']").getByRole("button", { name: "증권사 · 계좌", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "시스템 설정" })).toBeVisible();
       return;
   }
@@ -92,7 +97,7 @@ async function openScreen(page: Page, screen: ScreenId) {
 
 test.use(PHONE);
 
-test("터치 대상 그룹 목록이 11개 화면을 빠짐없이 담고 그룹 크기가 4 이하다", () => {
+test("터치 대상 그룹 목록이 12개 화면을 빠짐없이 담고 그룹 크기가 4 이하다", () => {
   for (const slice of SLICES) {
     expect(slice.screens.length).toBeLessThanOrEqual(SLICE_SIZE);
   }
@@ -106,7 +111,7 @@ for (const slice of SLICES) {
     await seedWatchlist(scenario);
     for (const screen of slice.screens) {
       await openScreen(page, screen);
-      await expectTouchTargets(page, { allow: SCREEN_ALLOW[screen] });
+      await expectTouchTargets(page);
       await expectNoHorizontalScroll(page);
     }
   });

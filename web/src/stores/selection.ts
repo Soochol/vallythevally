@@ -41,7 +41,6 @@ export type Dialog =
   | { kind: "screen"; window: WindowId | null }
   | { kind: "hotkey-sheet" }
   | { kind: "system-settings"; menu: SystemMenuId | null }
-  | { kind: "phone-more" }
   | { kind: "phone-book" };
 export type ChartPop =
   | { kind: "indicator"; cellId: WindowId; indicatorId: string; field: string | null; anchor: HTMLElement }
@@ -76,7 +75,6 @@ interface SelectionState {
   openScreenEditor(window: WindowId | null): void;
   openHotkeySheet(): void;
   openSystemSettings(menu: SystemMenuId | null): void;
-  openPhoneMore(): void;
   openPhoneBook(): void;
   closeDialog(): void;
   setPhoneTab(tab: PhoneTab): void;
@@ -206,7 +204,6 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   openScreenEditor: (window) => set({ dialog: { kind: "screen", window } }),
   openHotkeySheet: () => set({ dialog: { kind: "hotkey-sheet" } }),
   openSystemSettings: (menu) => set({ dialog: { kind: "system-settings", menu } }),
-  openPhoneMore: () => set({ dialog: { kind: "phone-more" } }),
   openPhoneBook: () => set({ dialog: { kind: "phone-book" } }),
   closeDialog: () => set({ dialog: null }),
   setPhoneTab: (phoneTab) => set({ phoneTab }),

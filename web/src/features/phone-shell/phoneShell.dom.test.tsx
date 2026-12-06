@@ -3,8 +3,13 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useCallback } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AccountStatus } from "../../api/generated/AccountStatus";
+import { DEFAULT_UI_PREFS } from "../../persist/uiState";
+import { useServerModeStore } from "../../public-mode/serverMode";
+import { useAccountStore } from "../../stores/account";
 import { chartWindows, DEFAULT_LAYOUT } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import {
   createScreenRegistry,
@@ -235,5 +240,44 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole("navigation", { name: "휴대폰 탭" })).toBeNull();
+  });
+
+  it("더보기에 있던 모든 항목이 탐색과 내 것 탭에 배치되고 공개 모드에서도 계정 카드가 보인다", () => {
+    const signedIn: AccountStatus = {
+      state: "signed_in",
+      provider: "naver",
+      accountId: "0123456789abcdef",
+      signedInAt: 1,
+      sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    };
+    useServerModeStore.setState({ kind: "public" });
+    useAccountStore.setState({ status: signedIn });
+    useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
+
+    const registry = createScreenRegistry({});
+    render(
+      <MemoryRouter initialEntries={["/?tab=explore"]}>
+        <PhoneShell
+          page="workspace"
+          cell={DEFAULT_CELL}
+          info={undefined}
+          status={{ kind: "loading" }}
+          onStatus={() => {}}
+          registry={registry}
+        />
+      </MemoryRouter>,
+    );
+
+    const explorePane = document.querySelector("[data-phone-pane='explore']")!;
+    for (const label of ["스크리너", "수급", "히트맵", "ETF"]) {
+      expect(explorePane.textContent).toContain(label);
+    }
+
+    fireEvent.click(screen.getByRole("navigation", { name: "휴대폰 탭" }).querySelector("[data-phone-tab='me']")!);
+    const mePane = document.querySelector("[data-phone-pane='me']")!;
+    expect(screen.getByRole("region", { name: "계정" })).toBeTruthy();
+    for (const label of ["매매 복기", "백테스트", "모으기", "계정 설정", "일반 · 화면 설정"]) {
+      expect(mePane.textContent).toContain(label);
+    }
   });
 });

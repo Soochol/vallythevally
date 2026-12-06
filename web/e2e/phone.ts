@@ -4,6 +4,23 @@ export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, ha
 export const PHONE_LANDSCAPE = { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true } as const;
 export const SAFE_AREA = { top: 47, right: 0, bottom: 34, left: 0 } as const;
 
+export const PHONE_TOUCH_TARGET_SCREENS = [
+  "stock",
+  "home",
+  "explore",
+  "flow",
+  "alerts",
+  "me",
+  "indicator-add",
+  "watchlist",
+  "watchlist-edit",
+  "screener",
+  "search",
+  "system-settings",
+] as const;
+
+export type PhoneTouchTargetScreenId = (typeof PHONE_TOUCH_TARGET_SCREENS)[number];
+
 export interface SafeAreaInset {
   readonly top: number;
   readonly right: number;
@@ -34,6 +51,7 @@ const ME_ITEMS = new Set(["매매 복기", "백테스트", "모으기", "증권�
 
 export async function openPhoneMoreItem(page: Page, name: string): Promise<void> {
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
+  await expect(tabs).toBeVisible();
   if (name === "차트 이미지 내려받기") {
     const moreBtn = page.getByRole("button", { name: "종목 더 보기", exact: true });
     if ((await moreBtn.count()) === 0 || !(await moreBtn.isVisible())) {
