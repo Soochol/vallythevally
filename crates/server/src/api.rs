@@ -1333,6 +1333,7 @@ pub enum KiwoomLinkProblem {
     TokenFileUnusable,
     PathStopped,
     KeyFileUnusable,
+    UpstreamNotAnswering,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
@@ -1503,6 +1504,14 @@ pub enum Broker {
     Kis,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum KiwoomKeyBlock {
+    TokenRejected,
+    IpNotRegistered,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1513,6 +1522,8 @@ pub struct KiwoomKey {
     pub source: KeySource,
     pub app_key_tail: Option<String>,
     pub market: bool,
+    pub disabled: bool,
+    pub blocked: Option<KiwoomKeyBlock>,
     pub link: KiwoomLinkStatus,
     pub kis_account: Option<KisAccountListing>,
 }
@@ -1549,6 +1560,7 @@ impl std::fmt::Debug for KisAccountInput {
 pub struct KiwoomKeyList {
     pub limit: u32,
     pub keys: Vec<KiwoomKey>,
+    pub ip_halt: Option<UnixSeconds>,
     pub key_file_problem: Option<String>,
 }
 
@@ -1586,8 +1598,8 @@ pub struct KiwoomKeyAlias {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct KiwoomMarketKeyInput {
-    pub key_id: String,
+pub struct KiwoomKeyDisabledInput {
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
@@ -3949,6 +3961,10 @@ impl ApiErrorReason {
             SymbolListLoading | MissingDay | Updating | DataChanged | RefetchStarted | RefetchInProgress | RefetchRequired | StaleData | OrdersOff | AccountChanged | UnsupportedBySource
             | MinuteUnavailable | WriterElsewhere | NotConfigured => None,
         }
+    }
+
+    pub fn kiwoom_unusable(self, link_interrupted: bool) -> bool {
+        self == ApiErrorReason::NotConnected || link_interrupted
     }
 
     pub fn upstream_message(self, known: Option<&str>, retry_at: Option<domain::KstTime>) -> Option<String> {

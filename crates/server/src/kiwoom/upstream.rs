@@ -12,6 +12,7 @@ use crate::market_source::health::{BrokerHealth, HealthPhase, HealthSignal, REST
 
 const NOTICE_BACKLOG: usize = 16;
 const REST_TARGET: &str = "kiwoom-rest";
+const CONNECT_REPEAT_WINDOW_SECS: i64 = 3600;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpstreamNotice {
@@ -29,6 +30,7 @@ pub(crate) struct Upstream {
     notices: broadcast::Sender<UpstreamNotice>,
     outage_began: Option<KstTime>,
     down_unanswered: bool,
+    connect_issue_down: Option<KstTime>,
 }
 
 impl Default for Upstream {
@@ -43,6 +45,7 @@ impl Default for Upstream {
             notices: broadcast::channel(NOTICE_BACKLOG).0,
             outage_began: None,
             down_unanswered: false,
+            connect_issue_down: None,
         }
     }
 }
@@ -116,14 +119,31 @@ impl Upstream {
     }
 
     pub(crate) fn answered(&mut self, witness: Witness, failure: Option<&Failure>, now: KstTime) {
+        self.observe_answer(witness, failure, false, now);
+    }
+
+    pub(crate) fn issue_answered(&mut self, failure: Option<&Failure>, connecting: bool, now: KstTime) {
+        let down = failure.is_some_and(|failure| !failure.answered_with_envelope() && failure.category().fault() == Some(UpstreamFault::Down));
+        let repeated_while_connecting = connecting && down && self.connect_issue_down.is_some_and(|at| now.unix() - at.unix() <= CONNECT_REPEAT_WINDOW_SECS);
+        if connecting {
+            self.connect_issue_down = down.then_some(now);
+        }
+        self.observe_answer(witness_of(Endpoint::ISSUE), failure, repeated_while_connecting, now);
+    }
+
+    fn observe_answer(&mut self, witness: Witness, failure: Option<&Failure>, only_witness: bool, now: KstTime) {
         let fault = failure.and_then(|failure| if failure.answered_with_envelope() { None } else { failure.category().fault() });
         let signal = match fault {
+            Some(UpstreamFault::Down) if only_witness => HealthSignal::OnlyWitnessDown { witness },
             Some(fault) => HealthSignal::Failed { witness, fault },
             None => HealthSignal::Served { witness },
         };
         match signal {
-            HealthSignal::Failed { fault: UpstreamFault::Down, .. } => self.down_unanswered = true,
-            HealthSignal::Served { witness: served } if served != witness_of(Endpoint::ISSUE) => self.down_unanswered = false,
+            HealthSignal::Failed { fault: UpstreamFault::Down, .. } | HealthSignal::OnlyWitnessDown { .. } => self.down_unanswered = true,
+            HealthSignal::Served { witness: served } if served != witness_of(Endpoint::ISSUE) => {
+                self.down_unanswered = false;
+                self.connect_issue_down = None;
+            }
             _ => {}
         }
         let at = self.instant(now);
@@ -133,6 +153,10 @@ impl Upstream {
 
     pub(crate) fn down(&self) -> bool {
         matches!(self.health.phase(), HealthPhase::Outage | HealthPhase::Probing)
+    }
+
+    pub(crate) fn forget_connect_issue_down(&mut self) {
+        self.connect_issue_down = None;
     }
 
     pub(crate) fn take_issue_exemption(&mut self) -> bool {

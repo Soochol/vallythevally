@@ -6,6 +6,7 @@
 - (2026-11-23 개정) 임시 장치는 collector-shared-data로 걷었다. 공개 리스너는 공용 자료 폴더에서만 읽고 키움 transport를 부르지 않는다. 아래 "첫 단계 동안의 임시 사실"은 이 개정 전의 결정이다.
 - (2026-11-23 개정) 브라우저에 사용자 키를 보관하고 키움을 직접 부르는 길을 걷었다. 웹 공개판은 운영하지 않고, 사용자 키는 데스크톱 앱의 개인 엔진이 보관한다. 공용 서버는 로그인과 공용 자료만 맡는다. [ADR 0045](0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md).
 - (2026-11-30 개정) 여러 사용자 서비스는 평면 셋으로 다시 짠다. 사용자 키는 브라우저의 별도 출처 금고(`vault.tikk.trading`)에 두지만 브라우저가 증권사를 직접 부르지 않는다. 내가 보는 종목의 실시간은 운영자 키 풀의 공용 시세 평면이 주고, 계좌 실시간과 토큰·계좌 조회·주문은 서버의 게이트웨이 셀이 메모리 토큰으로 한다. 수집이 운영 서버 쪽에서 돈다는 부분은 그대로다. [ADR 0060](0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md).
+- (2026-12-05 개정) 키움 브라우저 직접 호출을 금고 출처 엔진 워커로 되살린다. [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md).
 
 ## 정한 것
 

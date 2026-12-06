@@ -76,8 +76,12 @@ async fn end_lease(State(state): Shared, headers: HeaderMap) -> Result<StatusCod
 }
 
 pub(crate) async fn revoke_actor(state: &AppState, account: AccountId) -> Result<(), String> {
-    let Some(gateway) = state.gateway.as_ref() else { return Ok(()) };
-    let cell = match state.store.assigned_cell(account).await {
+    revoke_actor_through(&state.store, state.gateway.as_deref(), account).await
+}
+
+async fn revoke_actor_through(store: &Store, gateway: Option<&dyn AccumulateGateway>, account: AccountId) -> Result<(), String> {
+    let Some(gateway) = gateway else { return Ok(()) };
+    let cell = match store.assigned_cell(account).await {
         Ok(Some(cell)) => cell,
         Ok(None) => return Ok(()),
         Err(error) => {
@@ -86,6 +90,21 @@ pub(crate) async fn revoke_actor(state: &AppState, account: AccountId) -> Result
         }
     };
     gateway.revoke(account, cell).await.inspect_err(|error| tracing::warn!(%error, "게이트웨이에 Actor 종료를 알리지 못했다"))
+}
+
+pub async fn revoke_remaining_leases(store: &Store, gateway: Option<&dyn AccumulateGateway>, clock: &dyn Clock) -> Result<usize, sqlx::Error> {
+    let mut revoked = 0;
+    for (account, _) in store.documents_of_kind(DocumentKind::AccumulateRules).await? {
+        let Some(lease) = store.lease(account).await? else { continue };
+        if let Err(error) = revoke_actor_through(store, gateway, account).await {
+            tracing::warn!(%error, "임대를 끝내며 Actor를 회수하지 못했다. 임대 봉투는 지운다");
+        }
+        if store.delete_lease(account).await? {
+            store.append_audit(account, clock.now_ms(), Some(lease.device_key), AuditEvent::AccumulateLease { expires_at_ms: None }).await?;
+            revoked += 1;
+        }
+    }
+    Ok(revoked)
 }
 
 async fn runs(State(state): Shared, headers: HeaderMap) -> Result<Json<Vec<AccumulateRunRecord>>, ApiError> {

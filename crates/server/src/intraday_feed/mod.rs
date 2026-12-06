@@ -220,10 +220,6 @@ fn empty_uncollected_older(stock: StockCode, venue: api::Venue, coverage: api::B
     }
 }
 
-fn is_not_connected(err: &SourceError) -> bool {
-    matches!(err, SourceError::Failed(failure) if failure.reason == api::ApiErrorReason::NotConnected)
-}
-
 async fn trades_older<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Path<String>, Query(q): Query<HashMap<String, String>>) -> Result<Json<api::TradeTapeOlder>, H::Failure> {
     st.answer(async {
         let st = st.as_ref();
@@ -269,7 +265,7 @@ async fn trades_older<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Pa
                 source: Some(api::TradeTapeOlderSource::Collected),
             }));
         }
-        if st.source_reads().source.requires(MarketFeature::Trades).is_err() || st.source_reads().source.outage().as_ref().is_some_and(is_not_connected) {
+        if st.source_reads().source.requires(MarketFeature::Trades).is_err() || st.source_reads().source.outage().as_ref().is_some_and(SourceError::kiwoom_unusable) {
             return Ok(Json(empty_uncollected_older(stock, venue.into(), slice.coverage)));
         }
         let listed = listed_stock(st, &code).await?;
@@ -286,7 +282,7 @@ async fn trades_older<H: CollectedHost>(State(st): State<Arc<H>>, Path(code): Pa
                 next_cursor: walk.next_cursor,
                 source: Some(api::TradeTapeOlderSource::Api),
             })),
-            Err(err) if is_not_connected(&err) => Ok(Json(empty_uncollected_older(listed, api_venue.into(), slice.coverage))),
+            Err(err) if err.kiwoom_unusable() => Ok(Json(empty_uncollected_older(listed, api_venue.into(), slice.coverage))),
             Err(err) => Err(Lookup::Trades.failure(err.into(), st.clock().now())),
         }
     })

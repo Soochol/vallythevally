@@ -297,15 +297,16 @@ async fn kis_fixture(account: Option<&str>, hts_id: Option<&str>) -> Kis {
     let dir = tempfile::tempdir().unwrap();
     let lock = InstanceLock::acquire(&dir.path().join("state").join("server.lock")).unwrap();
     let key_file = KeyFile::new(dir.path().join("keys").join("kiwoom-key.json"), &lock);
-    let kiwoom_key = StoredKey { id: KeyId::parse(KIWOOM_KEY).unwrap(), alias: "키움 계좌".into(), broker: Broker::Kiwoom, credentials: KiwoomCredentials { app_key: Secret::new(KIWOOM_APP.into()), app_secret: Secret::new("FAKE-SECRET-kisorders".into()) }, account: KisAccountSettings::default() };
+    let kiwoom_key = StoredKey { id: KeyId::parse(KIWOOM_KEY).unwrap(), alias: "키움 계좌".into(), broker: Broker::Kiwoom, credentials: KiwoomCredentials { app_key: Secret::new(KIWOOM_APP.into()), app_secret: Secret::new("FAKE-SECRET-kisorders".into()) }, account: KisAccountSettings::default(), disabled: false };
     let kis_key = StoredKey {
         id: KeyId::parse(KIS_KEY).unwrap(),
         alias: "한투 계좌".into(),
         broker: Broker::Kis,
         credentials: KiwoomCredentials { app_key: Secret::new(KIS_APP.into()), app_secret: Secret::new(KIS_SECRET.into()) },
         account: KisAccountSettings::read(account, hts_id).unwrap(),
+        disabled: false,
     };
-    key_file.save(&KeyList { keys: vec![kiwoom_key, kis_key], market: KeyId::parse(KIWOOM_KEY) }).unwrap();
+    key_file.save(&KeyList { keys: vec![kiwoom_key, kis_key], disabled_env: Vec::new() }).unwrap();
     let bases = FileBases { token: dir.path().join("state").join("token.json"), registered_ip: dir.path().join("keys").join("kiwoom-ip.json"), held: lock.held() };
     let startup = startup_keys(None, &key_file, KiwoomEnvironment::Real, &bases);
     let fail_kiwoom_band = Arc::new(Mutex::new(false));
@@ -341,7 +342,7 @@ async fn kis_fixture(account: Option<&str>, hts_id: Option<&str>) -> Kis {
         Arc::new(move || Box::new(connector.clone()) as Box<dyn Connector>) as crate::kis::feed::KisConnect
     };
     let kis_factory = KisFactory { transport: kis.clone(), clock: clock.clone(), token_base: dir.path().join("state").join("kis-token.json"), feed: Some(KisFeedParts { connect, master: Arc::new(NoMaster) }) };
-    let key_setup = KeySetup { store: key_file, keys: startup.keys, market: startup.market, factory };
+    let key_setup = KeySetup { store: key_file, keys: startup.keys, factory };
     let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
     let (stream, _desired) = KiwoomStream::detached();
     let (_events, receiver) = tokio::sync::mpsc::channel(8);
@@ -927,11 +928,11 @@ async fn kis_market_and_best_limit_orders_send_ord_dvsn_with_zero_price_and_vet_
     assert_eq!(f.kis.writes().len(), writes_before);
 }
 
-async fn kis_only_fixture(keys: Vec<StoredKey>, market: Option<KeyId>) -> Kis {
+async fn kis_only_fixture(keys: Vec<StoredKey>) -> Kis {
     let dir = tempfile::tempdir().unwrap();
     let lock = InstanceLock::acquire(&dir.path().join("state").join("server.lock")).unwrap();
     let key_file = KeyFile::new(dir.path().join("keys").join("kiwoom-key.json"), &lock);
-    key_file.save(&KeyList { keys, market: market.clone() }).unwrap();
+    key_file.save(&KeyList { keys, disabled_env: Vec::new() }).unwrap();
     let bases = FileBases { token: dir.path().join("state").join("token.json"), registered_ip: dir.path().join("keys").join("kiwoom-ip.json"), held: lock.held() };
     let startup = startup_keys(None, &key_file, KiwoomEnvironment::Real, &bases);
     let kiwoom = Arc::new(FakeTransport::new(Duration::ZERO, |sent| panic!("키움 키가 없는 환경에서 키움으로 나갔다: {:?}", sent.api_id)));
@@ -942,7 +943,7 @@ async fn kis_only_fixture(keys: Vec<StoredKey>, market: Option<KeyId>) -> Kis {
     let factory = LaneFactory { transport: Arc::new(kiwoom.clone()), clock: clock.clone(), environment: KiwoomEnvironment::Real, spacing: Some(Duration::ZERO), ws_url: None, bases };
     let connector = ScriptedConnector::default();
     let kis_factory = KisFactory { transport: kis.clone(), clock: clock.clone(), token_base: dir.path().join("state").join("kis-token.json"), feed: None };
-    let key_setup = KeySetup { store: key_file, keys: startup.keys, market, factory };
+    let key_setup = KeySetup { store: key_file, keys: startup.keys, factory };
     let db = AppDb::open(&dir.path().join("vally.db")).await.unwrap();
     let (stream, _desired) = KiwoomStream::detached();
     let (_events, receiver) = tokio::sync::mpsc::channel(8);
@@ -963,12 +964,13 @@ fn stored_kis_key(id: &str, alias: &str, app_key: &str, account: &str) -> Stored
         broker: Broker::Kis,
         credentials: KiwoomCredentials { app_key: Secret::new(app_key.into()), app_secret: Secret::new(KIS_SECRET.into()) },
         account: KisAccountSettings::read(Some(account), None).unwrap(),
+        disabled: false,
     }
 }
 
 #[tokio::test]
 async fn kis_only_setup_exposes_kis_as_market_account_and_places_uncached_orders_without_kiwoom() {
-    let f = kis_only_fixture(vec![stored_kis_key(KIS_KEY, "한투 단독", KIS_APP, KIS_ACCOUNT)], KeyId::parse(KIS_KEY)).await;
+    let f = kis_only_fixture(vec![stored_kis_key(KIS_KEY, "한투 단독", KIS_APP, KIS_ACCOUNT)]).await;
 
     let (code, initial) = get(&f.app, "/api/system/orders").await;
     assert_eq!((code, initial["state"].clone()), (StatusCode::OK, json!("off")), "{initial}");
@@ -1004,7 +1006,7 @@ async fn kis_only_setup_exposes_kis_as_market_account_and_places_uncached_orders
 
 #[tokio::test]
 async fn kis_only_uncached_price_band_enforces_limits_for_limit_market_and_modify_orders() {
-    let f = kis_only_fixture(vec![stored_kis_key(KIS_KEY, "한투 단독", KIS_APP, KIS_ACCOUNT)], KeyId::parse(KIS_KEY)).await;
+    let f = kis_only_fixture(vec![stored_kis_key(KIS_KEY, "한투 단독", KIS_APP, KIS_ACCOUNT)]).await;
     assert_eq!(f.enable(KIS_KEY, "56").await.0, StatusCode::OK);
     let kis_ref = f.reference(KIS_KEY).await;
 
@@ -1030,20 +1032,22 @@ async fn kis_only_uncached_price_band_enforces_limits_for_limit_market_and_modif
 }
 
 #[tokio::test]
-async fn kis_only_without_designated_market_prefers_enabled_kis_account() {
+async fn kis_only_market_account_is_the_first_usable_kis_key_even_when_another_account_is_enabled() {
     let keys = vec![
         stored_kis_key("k1", "한투 꺼짐", "FAKE-KIS-APPKEY-kisonly-a", "50012351-01"),
         stored_kis_key("k2", "한투 켜짐", "FAKE-KIS-APPKEY-kisonly-b", KIS_ACCOUNT),
     ];
-    let f = kis_only_fixture(keys, None).await;
+    let f = kis_only_fixture(keys).await;
     assert_eq!(f.enable("k2", "56").await.0, StatusCode::OK);
     let kis_ref = f.reference("k2").await;
 
     let (code, status) = get(&f.app, "/api/system/orders").await;
-    assert_eq!((code, status["state"].clone(), status["accountRef"].clone()), (StatusCode::OK, json!("on"), json!(kis_ref)), "{status}");
+    assert_eq!((code, status["state"].clone(), status["accountRef"].clone()), (StatusCode::OK, json!("off"), json!(null)), "{status}");
     let accounts = status["accounts"].as_array().unwrap();
-    assert_eq!((accounts[0]["keyId"].clone(), accounts[0]["market"].clone()), (json!("k1"), json!(false)));
-    assert_eq!((accounts[1]["keyId"].clone(), accounts[1]["market"].clone()), (json!("k2"), json!(true)));
+    assert_eq!((accounts[0]["keyId"].clone(), accounts[0]["market"].clone()), (json!("k1"), json!(true)));
+    assert_eq!((accounts[1]["keyId"].clone(), accounts[1]["market"].clone()), (json!("k2"), json!(false)));
+    let (code, enabled) = get(&f.app, &format!("/api/system/orders?account={kis_ref}")).await;
+    assert_eq!((code, enabled["state"].clone(), enabled["accountRef"].clone()), (StatusCode::OK, json!("on"), json!(kis_ref)), "{enabled}");
 }
 
 #[tokio::test]
@@ -1061,4 +1065,20 @@ async fn kiwoom_order_falls_back_to_kis_price_band_when_kiwoom_quote_rest_is_not
     assert_eq!((code, placed["state"].clone()), (StatusCode::OK, json!("accepted")), "{placed}");
     assert!(f.kis.trs().contains(&crate::kis::api::KisApiId::CurrentPrice.tr_id().to_owned()), "키움 quote_rest가 끊겼을 때 한투로 상하한가를 조회한다: {:?}", f.kis.trs());
     assert!(f.kiwoom_trading().contains(&"kt10000"));
+}
+
+#[tokio::test]
+async fn kiwoom_order_falls_back_to_kis_price_band_when_kiwoom_quote_rest_is_interrupted() {
+    let f = kis_fixture(Some(KIS_ACCOUNT), None).await;
+    let credentials = KiwoomCredentials { app_key: Secret::new("FAKE-APPKEY-kiwoom-second".into()), app_secret: Secret::new("FAKE-SECRET-kiwoom-second".into()) };
+    let second_id = f.state.keys.add("둘째 키움", credentials).unwrap();
+    f.state.keys.view_of(&second_id).unwrap().lane.rest.set_access(Access::Open);
+    assert_eq!(f.enable(second_id.as_str(), "01").await.0, StatusCode::OK);
+    let second_ref = f.reference(second_id.as_str()).await;
+
+    *f.fail_kiwoom_band.lock().unwrap() = true;
+    f.state.rest.set_access(Access::Interrupted { retry_at: None });
+    let (code, placed) = order_call(&f.app, "/api/trading/commands/place", json!({"account": second_ref, "commandId": "cmd-kiwoom-kisband-interrupted", "code": ETN_CODE, "side": "buy", "quantity": 1, "price": 71_000, "venue": "krx"})).await;
+    assert_eq!((code, placed["state"].clone()), (StatusCode::OK, json!("accepted")), "{placed}");
+    assert!(f.kis.trs().contains(&crate::kis::api::KisApiId::CurrentPrice.tr_id().to_owned()), "{:?}", f.kis.trs());
 }

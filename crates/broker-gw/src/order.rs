@@ -149,11 +149,7 @@ pub(crate) enum OrderAuthority {
 }
 
 fn capability_gate<P: AccountPort>(port: &P, command: &OrderCommand) -> Result<(), GatewayError> {
-    if port.trading_capabilities(command.target().broker).allows(command) {
-        Ok(())
-    } else {
-        Err(error(GatewayErrorCode::Unsupported))
-    }
+    broker_core::capability::reject_unsupported(&port.trading_capabilities(command.target().broker), command).map_err(error)
 }
 
 pub(crate) async fn place_command<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P, audit: &dyn AuditSink, key: contract::gateway::IdempotencyKey, command: &OrderCommand, authority: OrderAuthority, cash_only: bool) -> Result<GatewayReply, GatewayError> {

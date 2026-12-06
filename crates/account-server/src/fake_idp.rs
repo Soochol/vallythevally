@@ -34,6 +34,7 @@ pub enum Fault {
 struct Grant {
     subject: String,
     email: String,
+    nickname: String,
     nonce: String,
     state: String,
     redirect_uri: String,
@@ -46,6 +47,7 @@ struct Grant {
 struct Script {
     subject: String,
     email: String,
+    nickname: String,
     fault: Fault,
     cancel_next: bool,
 }
@@ -79,7 +81,7 @@ impl FakeIdp {
             google,
             naver,
             clock,
-            script: Mutex::new(Script { subject: "subject-1".into(), email: "person@example.test".into(), fault: Fault::None, cancel_next: false }),
+            script: Mutex::new(Script { subject: "subject-1".into(), email: "person@example.test".into(), nickname: "fake-nick".into(), fault: Fault::None, cancel_next: false }),
             codes: Mutex::default(),
             access_tokens: Mutex::default(),
             authorize_requests: Mutex::default(),
@@ -110,6 +112,10 @@ impl FakeIdp {
 
     pub fn set_email(&self, email: &str) {
         self.inner.script.lock().unwrap().email = email.to_owned();
+    }
+
+    pub fn set_nickname(&self, nickname: &str) {
+        self.inner.script.lock().unwrap().nickname = nickname.to_owned();
     }
 
     pub fn set_fault(&self, fault: Fault) {
@@ -144,10 +150,10 @@ impl Inner {
         let field = |name: &str| query.get(name).cloned().unwrap_or_default();
         let redirect_uri = field("redirect_uri");
         let state = field("state");
-        let (cancel, subject, email, fault) = {
+        let (cancel, subject, email, nickname, fault) = {
             let mut script = self.script.lock().unwrap();
             let cancel = std::mem::take(&mut script.cancel_next);
-            (cancel, script.subject.clone(), script.email.clone(), script.fault)
+            (cancel, script.subject.clone(), script.email.clone(), script.nickname.clone(), script.fault)
         };
         let mut location = url::Url::parse(&redirect_uri).expect("redirect_uri는 주소여야 한다");
         if cancel {
@@ -158,6 +164,7 @@ impl Inner {
             let grant = Grant {
                 subject,
                 email,
+                nickname,
                 nonce: field("nonce"),
                 state: state.clone(),
                 redirect_uri,
@@ -253,12 +260,15 @@ async fn naver_profile(State(inner): State<Arc<Inner>>, headers: HeaderMap) -> R
     let token = headers.get(AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer "));
     let grant = token.and_then(|token| inner.access_tokens.lock().unwrap().get(token).cloned());
     match grant {
-        Some(grant) if grant.fault != Fault::ProfileFailure => Json(json!({
-            "resultcode": "00",
-            "message": "success",
-            "response": {"id": grant.subject, "email": grant.email, "name": "Fake Person"},
-        }))
-        .into_response(),
+        Some(grant) if grant.fault != Fault::ProfileFailure => {
+            let mut response = json!({"id": grant.subject, "name": "Fake Person"});
+            for (key, value) in [("email", &grant.email), ("nickname", &grant.nickname)] {
+                if !value.is_empty() {
+                    response[key] = json!(value);
+                }
+            }
+            Json(json!({"resultcode": "00", "message": "success", "response": response})).into_response()
+        }
         Some(_) => Json(json!({"resultcode": "024", "message": "Authentication failed"})).into_response(),
         None => (StatusCode::UNAUTHORIZED, Json(json!({"resultcode": "024", "message": "Authentication failed"}))).into_response(),
     }

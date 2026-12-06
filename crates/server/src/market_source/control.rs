@@ -76,6 +76,7 @@ impl MarketControl {
     }
 
     pub async fn sync(&self) {
+        self.keys.reconcile_async().await;
         self.switch.sync().await;
         self.publish();
     }
@@ -135,10 +136,15 @@ impl MarketControl {
         Ok(())
     }
 
-    pub async fn designate_market(&self, id: &KeyId) -> Result<(), KeyError> {
-        self.keys.designate_market_async(id.clone()).await?;
+    pub async fn set_key_disabled(&self, id: &KeyId, disabled: bool) -> Result<(), KeyError> {
+        self.keys.set_disabled_async(id.clone(), disabled).await?;
         self.sync().await;
         Ok(())
+    }
+
+    pub async fn reconnect_all_kiwoom(&self, acknowledged: bool) {
+        self.keys.reconnect_all_kiwoom(acknowledged).await;
+        self.sync().await;
     }
 
     fn publish(&self) {
@@ -254,7 +260,7 @@ mod tests {
             ws_url: None,
             bases,
         };
-        let keys = Arc::new(KeyRing::with_kis(KeySetup { store: key_file, keys: startup.keys, market: startup.market, factory }, None, market_lane));
+        let keys = Arc::new(KeyRing::with_kis(KeySetup { store: key_file, keys: startup.keys, factory }, None, market_lane));
         route.bind(&keys);
         let control = MarketControl::start(
             SwitchParts {

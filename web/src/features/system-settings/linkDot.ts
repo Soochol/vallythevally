@@ -25,6 +25,7 @@ function failureTone(problem: KiwoomLinkStatus["problem"]): ConnectionTone {
     case "issueIntervalWait":
     case "authUncertain":
     case "network":
+    case "upstreamNotAnswering":
       return "amber";
     case "authBlocked8050":
     case "keyNeedsCheck":

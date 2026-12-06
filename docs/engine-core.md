@@ -1,0 +1,131 @@
+# 직결 엔진 코어
+
+`crates/direct-engine`은 증권사 직결 규칙을 한 벌로 둔 sans-IO 엔진이다. 웹은 `crates/engine-wasm`으로 금고 엔진 워커에서, 앱은 `server`의 엔진 호스트에서 같은 코어를 돌린다. 설계 이유는 [ADR 0080](adr/)과 직결 계획을 따른다.
+
+## 규칙
+
+- 엔진은 `tokio`·`reqwest`·`Instant`·트레이트 객체를 쓰지 않는다. 시각은 입력(`now_ms`)으로만 받는다. 시험 `crates/direct-engine/tests/sources.rs`가 소스에서 이 낱말을 검사한다.
+- 엔진은 I/O를 하지 않는다. 입력을 받아 보낼 것(HTTP 호출, WebSocket 열기·보내기·닫기)과 사건을 돌려주면 호스트가 실제로 보낸다.
+- 토큰과 앱키·시크릿은 엔진 상태 안에만 둔다. 밖으로 나가는 사건(`EngineEvent`)에는 시크릿 칸이 없고, 시험이 `event.rs`에 `SecretText`·`token`·`app_secret` 낱말이 없음을 검사한다.
+- 증권사로 가는 호출(`HttpCall`, `Output::WsSend`)은 증권사가 받아야 할 값(앱키·토큰)을 담는다. 이 값은 호스트가 보내는 즉시 쓰고 로그나 저장소에 남기지 않는다. `HttpCall`의 `Debug`는 본문과 토큰을 가린다.
+
+## 한 걸음
+
+```rust
+let mut engine = Engine::new(now_ms);
+let outputs: Vec<Output> = engine.step(now_ms, input);
+let wake: Option<i64> = engine.next_wake_ms();
+```
+
+호스트는 `step`이 돌려준 `Output`을 차례로 실행하고, 결과를 다음 `Input`으로 되먹인다. `next_wake_ms`가 `Some`이면 그 시각(또는 그 뒤)에 `Input::Tick`을 넣는다. 재시도, 토큰 갱신, 한도 창 대기 주문, 소켓 재연결이 `Tick`에서 일어난다.
+
+## 입력 `Input`
+
+| 입력 | 뜻 |
+|---|---|
+| `Command(Command)` | 사용자·앱의 명령 |
+| `Http { id, result }` | `HttpCall`의 결과. `Answered { status, body }` 또는 `Failed { stage, timed_out }`(`connect`·`await_response`·`read_body`) |
+| `WsOpened { key }` | 호스트가 `WsOpen`으로 연 계좌 소켓이 열렸다 |
+| `WsFrame { key, text }` | 소켓에서 받은 글 |
+| `WsClosed { key }` | 소켓이 닫혔다 |
+| `Tick` | 시각만 흐른다 |
+
+### 명령 `Command`
+
+| 명령 | 효과 |
+|---|---|
+| `AddKey { id, key }` | 키를 풀에 넣고 토큰을 받는다. `id`는 `BrokerKeyFingerprint`이고 호스트가 계산해 넘긴다(엔진은 서명 기능 없이 빌드된다). 키움이 아닌 키는 `Unsupported`로 알리고 풀에 넣지 않는다 |
+| `RemoveKey { id }` | 소켓을 닫고 키를 뺀다 |
+| `SetKeyDisabled { id, disabled }` | 이 기기에서 "이 키 쓰지 않기". 켜면 세션을 닫고 몫을 넘긴다 |
+| `KeyInUseElsewhere { id }` | 키 주인이 다른 기기다. 그 키를 막고 몫을 넘긴다 |
+| `RetryKey { id }` | 막힌 키를 풀고 토큰을 다시 받는다. 8005 자동 재발급 금지 규칙이라 사용자 입력이나 새 입력일 때만 부른다 |
+| `WantSymbols { symbols }` | 실시간으로 받고 싶은 종목(우선순위 순서). 자리 풀이 키별로 나눈다 |
+| `Reconnect` | 8050 정지 뒤 사용자가 누르는 "다시 연결" |
+| `SetOrderSwitch { enabled, signed_at_ms }` | 주문 스위치. 더 새 서명만 받는다. 기본은 꺼짐 |
+| `PlaceOrder { key, command }` | 주문·정정·취소(`Place`·`Amend`·`Cancel`, 아래 참고) |
+| `ResolveOrder { key, order_no }` | 결과를 모르는 주문을 사용자가 확정한다. `order_no`가 없으면 "내지 않았다"이다 |
+| `ReviveOrders { orders, claimed }` | 서버 감사에 남은 결과 없는 의도를 되살린다. `claimed`는 이미 다른 의도가 가진 주문번호다 |
+| `QueryAccount { request, target, query }` | 계좌 조회. `query`는 `balance`·`holdings`(`kt00018`)·`open_orders`(`ka10075`)·`fills`(`kt00007`)·`buying_power { symbol, price }`(`kt00011`)다 |
+
+## 출력 `Output`
+
+| 출력 | 호스트가 할 일 |
+|---|---|
+| `Http(HttpCall)` | `path`로 증권사 주소에 POST. 헤더 `api-id`=`api_id`, `content-type: application/json;charset=UTF-8`, `token`이 있으면 `authorization: Bearer`, `continue_key`가 있으면 `cont-yn: Y`와 `next-key`. 결과를 `Input::Http { id }`로 돌려준다. 응답 헤더가 `cont-yn: Y`이면 `Answered`의 `next_key`에 `next-key` 값을 담는다 |
+| `WsOpen { key }` | 그 키의 계좌 WebSocket을 연다. 열리면 `WsOpened` |
+| `WsSend { key, text }` | 소켓으로 글을 보낸다 |
+| `WsClose { key }` | 소켓을 닫는다 |
+| `Event(EngineEvent)` | 화면·저장소·감사에 알린다. 시크릿이 없다 |
+
+### 사건 `EngineEvent`
+
+| 사건 | 뜻 |
+|---|---|
+| `Key { key, view }` | 키 상태 `issuing`·`ready`·`waiting`·`disabled`·`unsupported`·`blocked { reason, since_ms }`. 바뀔 때만 나온다 |
+| `Seats { subscribe, release, overflow, pool }` | 자리 변화. `subscribe`·`release`는 (종목, 키) 목록이고 `overflow`는 자리 밖 종목이다. `pool`은 `running` 또는 `ip_registration_needed { since_ms }`. 시세 `REG`·`REMOVE`는 엔진이 이 변화를 보고 직접 보낸다 |
+| `Session { key, state }` | 계좌 소켓 상태(`connected`·`reconnecting`·`auth_blocked`·`key_in_use_elsewhere`) |
+| `Market { key, data }` | 그 키 소켓으로 받은 시세. `data`는 허브와 같은 `contract::ingest::MarketData`(통합 시장의 `trades`·`book`·`program`·`brokers`)다. 비밀이 없다 |
+| `Account { target, update }` | 계좌 실시간 알림. 자기 키의 계좌와 맞는 것만 나온다 |
+| `OrderSwitch { enabled }` | 스위치 현재 값 |
+| `OrderResult { key, outcome }` | 주문 결과. 같은 멱등 키의 되풀이는 `duplicate: true`로 한 번 더 나온다 |
+| `OrderUnresolved { key }` | 보냈는데 결과를 모른다. 엔진이 조회로 대조한다 |
+| `AccountQueryResult { request, outcome }` | `QueryAccount`의 답이다. `outcome`은 `GatewayOutcome`이고 `reply`는 `Balance`·`Holdings`·`OpenOrders`·`Fills`·`BuyingPower`다 |
+| `OrderResolved { key, order_no, by }` | 대조·확정이 끝났다. `by`는 `probe`·`fill_notice`·`user`이고 `order_no`가 없으면 내지 않은 것이다 |
+| `OrderRefusal { key, text }` | 거절 결과 옆에 보여도 되는 중립 문구. 증권사 이름·코드가 없는 사유만 나온다(지금은 주문 불가 종목 하나) |
+
+## 키와 토큰
+
+1. `AddKey` → `au10001` 호출. 응답이 성공이면 토큰을 상태에 두고 `WsOpen`.
+2. 8005 같은 토큰 거절은 그 키를 `TokenRejected`로 막고, 시각이 지나도 다시 받지 않는다. `RetryKey`만 푼다.
+3. 8050(지정단말기 인증 실패)은 PC 단위다. 풀 전체를 멈추고(`Seats`에 `ip_registration_needed`, 모든 소켓 닫기, 토큰 버리기) 몫을 다른 키로 옮기지 않는다. `Reconnect`만 재개한다. 정지 중에는 토큰을 받지 않고 새 주문은 `auth_blocked`로 거절한다.
+4. 그 밖의 실패(시간 초과, 5xx, 유량)는 5초 뒤 `Tick`에서 다시 받는다. 만료 5분 전에도 `Tick`에서 갱신한다.
+
+## 계좌 소켓
+
+`WsOpened` → `LOGIN` → 성공이면 계좌 `REG`(`00`·`04`) → 성공이면 `connected`이고, 그 뒤에 시세 `REG`를 보낸다. `PING`은 그대로 돌려 보낸다. 닫히면 5초 뒤 `Tick`에서 다시 열도록 `WsOpen`을 낸다. 시크릿 없는 프레임 해석은 `kiwoom-core/src/ws.rs`의 `parse_ws_frame`이다(`REAL` 글은 계좌 항목과 구독한 시세 항목을 한 번에 읽는다). 계좌 번호는 프레임 안에 두고 `Debug`에 찍지 않는다.
+
+## 주문
+
+`PlaceOrder`는 다음 순서로 거른다.
+
+1. 증권사가 키움이 아니면 `unsupported`(한투는 웹에서 직결하지 않는다).
+2. 프로필 기능 집합 밖이면 `unsupported`.
+3. 장부의 같은 멱등 키: 다른 내용이면 `idempotency_conflict`, 진행 중이면 기다렸다가 `duplicate: true`로 같은 결과, 끝났으면 `duplicate: true`로 같은 결과.
+4. 스위치가 꺼져 있으면 `order_switch_off`.
+5. 같은 계좌에 결과를 모르는 주문이 있으면 `unknown_pending`(울타리).
+6. 수량 0은 `business_rejected`, 멈춘 풀은 `auth_blocked`, 계좌에 맞는 키가 없으면 `unknown_broker_account`, 키는 있는데 쓸 수 없으면 `not_connected`.
+7. (키, TR) 한도 창에 자리가 없으면 대기열에 두고 `next_wake_ms`를 그 시각으로 낸다.
+8. `Http(HttpCall)`로 보낸다. 유량 초과 응답은 창이 비면 2번까지 다시 보낸다.
+
+보낸 뒤의 결과: 연결도 못 한 실패는 장부에서 지우고 `broker_unavailable`(같은 키로 다시 보낼 수 있다). 응답을 못 읽었거나 응답 단계 실패는 `Unknown`(수동 확인 필요)으로 남기고 `OrderUnresolved`를 낸다.
+
+정정(`kt10002`)과 취소(`kt10003`)는 같은 순서를 거치되 시장가 정정은 `unsupported`이고 울타리는 걸리지 않는다(취소는 막지 않는다). 보내기 전에 미결 목록(`ka10075`)을 쪽 번호가 끝날 때까지 읽어 원주문의 거래소 경로와 남은 수량을 찾는다. 원주문이 목록에 없으면 `business_rejected`로 거절하고 아무것도 보내지 않으며 같은 멱등 키로 다시 보낼 수 있다. 쪽은 최대 20쪽이고 같은 `next_key`가 되풀이되면 `unknown`으로 멈춘다. 취소 수량이 없으면 남은 수량 전체다.
+
+`Place`의 결과를 모르면 엔진이 `Tick`에서 대조한다. 같은 계좌의 키로 미결 목록과 오늘 체결 목록(`kt00007`)을 읽고 `broker-core`의 `judge`로 가린다. 찾으면 `OrderResolved`(`probe`, 같은 계좌의 체결 알림이 먼저 알려 준 번호면 `fill_notice`)이고, 두 번 연달아 없으면 내지 않은 것으로 확정한다. 후보가 둘 이상이거나, 읽지 못한 답이 세 번 이어지거나, 보낸 날이 지났으면 `manual`로 두어 사용자가 `ResolveOrder`로 확정할 때까지 새 `Place`를 `unknown_pending`(`manual_action_required`)으로 막는다. 대조 읽기는 주문보다 낮은 순위(`Recovery`)로 한도 창에 든다.
+
+계좌 조회(`QueryAccount`)는 주문 스위치와 상관없이 그 계좌번호를 가진 키 가운데 토큰이 있고 막히지 않은 키로 읽는다. 계좌번호를 가진 키가 없으면 `unknown_broker_account`, 있어도 토큰이 없으면 `not_connected`, 풀이 멈췄으면 `auth_blocked`로 호출 없이 답한다. 쪽은 주문 조회와 같은 규칙(최대 20쪽, 되풀이 `next_key`는 `unknown`)으로 읽고, 주문 가능(`kt00011`)은 첫 쪽만 읽는다. 읽을 수 없는 답은 `unknown`이다. 한도 창에서는 대조와 같은 `Recovery` 순위다.
+
+의도 먼저 감사(`POST /v1/orders/intent`)와 기기 서명 검증, 확정 결과 기록은 호스트가 한다. 호스트는 `OrderResolved`와 `OrderResult`를 감사에 남기고, 시작할 때 `GET /v1/orders/unresolved`의 목록을 `ReviveOrders`로 넣는다.
+
+## 시세 소켓
+
+시세는 계좌와 같은 소켓으로 받는다. 등록과 종목별 해석을 엔진이 하고 호스트는 `Output`만 실행한다(Q88).
+
+- **등록**: `Seats`의 `subscribe`·`release`가 키마다 원하는 종목(`desired`)을 바꾼다. 그 키 소켓이 `connected`일 때만 `REG`·`REMOVE`를 `WsSend`로 낸다. 항목은 `<종목>_AL`, 타입은 `0B`·`0D`·`0w`·`0F`다(`kiwoom-core`의 `MARKET_TYPES`).
+- **한 번에 하나**: 응답에 요청 번호가 없어서 글 하나를 보내면 `REG`·`REMOVE` 응답을 받고서야 다음 글을 보낸다. `REG` 글 하나는 (타입, 종목) 쌍 50개까지(`REG_BATCH`, `server`의 시세 소켓과 같은 값)다. 해지가 먼저고, `REMOVE`는 타입 하나씩 보낸다(`0B`와 `0J`를 섞으면 거절된다).
+- **응답 시간 제한**: 글을 보낸 뒤 10초 안에 응답이 없으면 소켓을 닫고 5초 뒤 `Tick`에서 다시 연다. `next_wake_ms`가 이 시각도 낸다.
+- **다시 열림·정지**: 소켓이 닫히면 등록 기록을 지우고, 다시 `connected`가 되면 그 키의 `desired` 전체를 다시 등록한다. 8050으로 풀이 멈추면 `REMOVE` 없이 소켓만 닫고, `Reconnect` 뒤 다시 등록한다.
+- **해석**: `REAL` 글은 받은 글마다 JSON을 한 번만 읽는다. 항목의 `type`과 `item`이 그 키가 원하는 것이 아니면 값을 읽지 않고 버린다. 읽은 항목은 `kiwoom-core`의 `to_market_data`로 `MarketData`가 되어 `Market` 사건으로 나간다. 받은 시각은 `step`의 `now_ms`다.
+- **탐침**: `crates/direct-engine/tests/market.rs`의 `probe_ten_thousand_real_frames_…`(`#[ignore]`)가 1만 글(반은 원하지 않는 종목)을 `step`에 넣는 시간을 잰다. `cargo test -p direct-engine --test market -- --ignored --nocapture`로 돌린다.
+
+## JSON 모양
+
+`engine-wasm`의 `EngineHandle`은 `step(now_ms, input_json) -> output_json`이다. `Input`·`Output`은 `{"type": "...", "value": {...}}` 모양이고, 값 안의 `Command`·`EngineEvent`는 `type` 태그에 필드가 붙는다. 필드 이름은 camelCase, 종류 이름은 snake_case다. 입력을 읽지 못하면 `{"error":"..."}`를 돌려준다. `nextWakeMs()`가 다음 `Tick` 시각이다.
+
+```json
+{"type":"command","value":{"type":"want_symbols","symbols":["005930"]}}
+```
+
+## 빌드
+
+`python3 scripts/web.py wasm`이 `engine-wasm`을 `web/src/wasm/engine/`에 만든다(지표·전략 서비스와 같이). 코어 크레이트는 `cargo build -p direct-engine --target wasm32-unknown-unknown --locked`로도 확인한다.

@@ -1,7 +1,11 @@
 pub mod ai;
 mod ai_memory;
 mod ai_pg;
+mod key_owner;
+mod key_owner_pg;
 mod memory;
+mod order_intents;
+mod order_intents_pg;
 mod postgres;
 
 use crate::config::CellPlan;
@@ -10,16 +14,21 @@ use server::script_assist::ledger::Spend;
 use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
 use contract::accumulate::AccumulateRunRecord;
-use contract::audit::{AuditEvent, AuditPage};
+use contract::audit::{AuditEvent, AuditPage, OrderAuditResult};
+use contract::gateway::IdempotencyKey;
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
+use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace, KeyOwnerView};
 use tokio::sync::broadcast;
 use contract::session::LoginProvider;
+use contract::Broker;
 use contract::ticket::{AccountId, CellId};
 use contract::vault_blob::{VaultBlob, VaultBlobView};
 
+pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
+pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderResultOutcome};
 pub use postgres::PgStore;
 
 pub const PENDING_LOGIN_SECONDS: i64 = 10 * 60;
@@ -53,12 +62,40 @@ pub enum AccountSlot {
     Full,
 }
 
+pub const NICKNAME_MAX_CHARS: usize = 100;
+pub const EMAIL_MAX_CHARS: usize = 254;
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct AccountProfile {
+    pub nickname: Option<String>,
+    pub email: Option<String>,
+}
+
+impl AccountProfile {
+    pub fn new(nickname: Option<String>, email: Option<String>) -> Self {
+        Self { nickname: clean_profile_field(nickname, NICKNAME_MAX_CHARS), email: clean_profile_field(email, EMAIL_MAX_CHARS) }
+    }
+}
+
+impl std::fmt::Debug for AccountProfile {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("AccountProfile").field("nickname", &self.nickname.is_some()).field("email", &self.email.is_some()).finish()
+    }
+}
+
+fn clean_profile_field(value: Option<String>, max_chars: usize) -> Option<String> {
+    let trimmed = value?.trim().to_owned();
+    let usable = !trimmed.is_empty() && trimmed.chars().count() <= max_chars && !trimmed.chars().any(char::is_control);
+    usable.then_some(trimmed)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRecord {
     pub account: AccountId,
     pub provider: LoginProvider,
     pub created_at: i64,
     pub device_key: Option<DevicePublicKey>,
+    pub profile: AccountProfile,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -295,6 +332,10 @@ impl Store {
         dispatch!(self.insert_session(session, account, now))
     }
 
+    pub async fn update_profile(&self, account: AccountId, profile: AccountProfile) -> Result<(), sqlx::Error> {
+        dispatch!(self.update_profile(account, profile))
+    }
+
     pub async fn touch_session(&self, session: &str, now: i64) -> Result<Option<SessionRecord>, sqlx::Error> {
         dispatch!(self.touch_session(session, now))
     }
@@ -464,6 +505,55 @@ impl Store {
 
     pub async fn ai_expire(&self, now_ms: i64) -> Result<u64, sqlx::Error> {
         dispatch!(self.ai_expire(now_ms))
+    }
+
+    pub async fn claim_key_owner(&self, request: KeyOwnerRequest, now_ms: i64) -> Result<KeyOwnerClaimOutcome, sqlx::Error> {
+        dispatch!(self.claim_key_owner(request, now_ms))
+    }
+
+    pub async fn beat_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder, now_ms: i64) -> Result<KeyOwnerBeatOutcome, sqlx::Error> {
+        dispatch!(self.beat_key_owner(account, broker, key_fingerprint, holder, now_ms))
+    }
+
+    pub async fn release_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder) -> Result<Option<KeyOwnerPlace>, sqlx::Error> {
+        dispatch!(self.release_key_owner(account, broker, key_fingerprint, holder))
+    }
+
+    pub async fn key_owners(&self, account: AccountId) -> Result<Vec<KeyOwnerView>, sqlx::Error> {
+        dispatch!(self.key_owners(account))
+    }
+
+    pub async fn key_owner_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.key_owner_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.key_owner_rows_of(account).await,
+        }
+    }
+
+    pub async fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<OrderIntentOutcome, sqlx::Error> {
+        dispatch!(self.record_order_intent(account, device_key, intent, at_ms))
+    }
+
+    pub async fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
+        dispatch!(self.record_order_result(account, device_key, key, result, at_ms))
+    }
+
+    pub async fn mirror_gateway_order_event(&self, account: AccountId, at_ms: i64, event: &AuditEvent) -> Result<(), sqlx::Error> {
+        dispatch!(self.mirror_gateway_order_event(account, at_ms, event))
+    }
+
+    pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.open_order_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.open_order_rows_of(account).await,
+        }
+    }
+
+    pub async fn order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.order_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.order_rows_of(account).await,
+        }
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {

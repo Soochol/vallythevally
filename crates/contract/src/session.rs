@@ -40,6 +40,10 @@ pub struct SessionView {
     pub device_key_bound: bool,
     #[serde(default)]
     pub catalog_editor: bool,
+    #[serde(default)]
+    pub nickname: Option<String>,
+    #[serde(default)]
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

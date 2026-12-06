@@ -17,7 +17,7 @@ use crate::pool::{PoolError, RestPool};
 pub const QUOTE_BATCH_WINDOW: Duration = Duration::from_millis(10);
 
 fn failure(code: ApiErrorCode, reason: ApiErrorReason, message: &str) -> SourceFailure {
-    SourceFailure { code, reason, message: message.to_owned(), retry_at: None, manual_action_required: false }
+    SourceFailure { code, reason, message: message.to_owned(), retry_at: None, manual_action_required: false, link_interrupted: false }
 }
 
 impl From<PoolError> for SourceError {

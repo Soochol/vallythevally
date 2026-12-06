@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ORDERS_QUERY_KEY } from "../api/system";
 import { readWizardProgress, resumeStepNumber } from "../features/key-wizard/flow";
+import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { openKeyWizard } from "../features/setup-wizard/wizardOpen";
 import { browserDeviceSigner, fetchTicket, TicketError } from "../feed/ticket";
 import { gatewayRuntime } from "../gateway/start";
@@ -10,7 +11,7 @@ import { useSelectionStore } from "../stores/selection";
 import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
-import { LEASE_QUERY_KEY, LeaseControls } from "./LeaseControls";
+import { LEASE_QUERY_KEY } from "./LeaseControls";
 import { rememberedVersion } from "./sync";
 import { VaultSyncControls } from "./VaultSyncControls";
 import { endLease } from "../public-mode/accumulate";
@@ -34,8 +35,6 @@ export async function endActorAndLease(end: () => Promise<void> = () => endLease
   return false;
 }
 
-const BROKER_LABEL = { kiwoom: "키움", kis: "한국투자" } as const;
-
 export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
   cancelled: "금고에서 취소했습니다.",
   reset_requested: "서버 저장 초기화를 요청했습니다.",
@@ -50,12 +49,13 @@ export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
   gateway_key_untrusted: "게이트웨이 키를 확인하지 못해 키를 보내지 않았습니다.",
   gateway_unreachable: "게이트웨이에 닿지 못했습니다.",
   key_in_use: "이 키는 다른 곳에서 쓰고 있습니다.",
-  ip_not_registered: "키움이 이 IP를 거절했습니다(8050). 포털 지정단말기에 게이트웨이 출구 IP를 등록하세요.",
-  key_rejected: "키움이 앱키·시크릿을 받지 않았습니다. 키를 다시 확인하세요.",
-  broker_unavailable: "키움이 지금 응답하지 않습니다. 잠시 뒤 다시 시도하세요.",
+  ip_not_registered: "증권사가 이 IP를 거절했습니다. 포털의 허용 IP에 게이트웨이 출구 IP를 등록하세요.",
+  key_rejected: "증권사가 앱키·시크릿을 받지 않았습니다. 키를 다시 확인하세요.",
+  broker_unavailable: "증권사가 지금 응답하지 않습니다. 잠시 뒤 다시 시도하세요.",
   busy: "다른 탭에서 연결하고 있습니다. 잠시 뒤 다시 시도하세요.",
   cell_full: "지금 연결 자리가 없습니다. 잠시 뒤 다시 시도하세요.",
   rejected: "게이트웨이가 키를 받지 않았습니다.",
+  ip_check_failed: "공인 IP를 확인하지 못했습니다. 잠시 뒤 다시 시도하세요.",
   unsupported: "이 금고에서는 지원하지 않는 동작입니다.",
   unknown_command: "금고가 모르는 명령입니다.",
   ticket: "로그인 상태를 확인하지 못했습니다.",
@@ -63,7 +63,7 @@ export const FAILURE_TEXT: Record<VaultFailure | "ticket", string> = {
 
 function statusText(status: VaultStatus | null, unavailable: boolean): string {
   if (!status) return unavailable ? "금고를 열지 못했습니다" : "금고를 여는 중";
-  if (status.connected) return `연결됨 · ${status.brokers.map((broker) => BROKER_LABEL[broker]).join(", ")}`;
+  if (status.connected) return `연결됨 · ${status.brokers.map((broker) => BROKER_GUIDE[broker].shortName).join(", ")}`;
   return status.keys > 0 ? `저장된 키 ${status.keys}개 · 연결 안 됨` : "저장된 키 없음";
 }
 
@@ -99,7 +99,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
     const stopRemoved = client.onKeyRemoved((next) => {
       setStatus(next);
       void endActorAndLease().then((ended) => {
-        if (!ended) setProblem("키를 지웠지만 서버의 모으기 임대를 끝내지 못했습니다. 모으기 임대의 '임대 끄기'를 다시 눌러 주세요.");
+        if (!ended) setProblem("키를 지웠지만 서버의 모으기 임대를 끝내지 못했습니다. 잠시 뒤 다시 시도하세요.");
         return queryClient.invalidateQueries({ queryKey: LEASE_QUERY_KEY });
       });
     });
@@ -197,7 +197,6 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
         </p>
       ) : null}
       {gatewayRuntime() ? <GatewayOrderSwitch /> : null}
-      <LeaseControls client={client} signer={signer} ready={status !== null} />
       <VaultSyncControls client={client} signer={signer} ready={status !== null} onStatus={setStatus} />
     </div>
   );

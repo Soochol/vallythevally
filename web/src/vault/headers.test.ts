@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import CADDYFILE from "../../../deploy/multiuser/Caddyfile?raw";
 import PUBLIC_POLICY from "../../../crates/server/src/public/csp.txt?raw";
-import { appContentSecurityPolicy, vaultContentSecurityPolicy } from "./headers";
+import { appContentSecurityPolicy, vaultContentSecurityPolicy, vaultWorkerContentSecurityPolicy } from "./headers";
 
 function headerIn(site: string, name: string): string[] {
   const start = CADDYFILE.indexOf(`\n${site} {`);
@@ -12,9 +12,15 @@ function headerIn(site: string, name: string): string[] {
 describe("운영 원본 헤더", () => {
   test("금고는 e2e가 걸고 도는 CSP와 같은 값을 금고 문서에만 건다", () => {
     const vaultPolicies = headerIn("vault.tikk.trading", "Content-Security-Policy");
-    expect(vaultPolicies).toEqual([vaultContentSecurityPolicy("https://tikk.trading", "https://gw.tikk.trading")]);
-    expect(vaultPolicies[0]).toContain("style-src 'self';");
-    expect(vaultPolicies[0]).not.toContain("'unsafe-inline'");
+    expect(vaultPolicies).toEqual([vaultWorkerContentSecurityPolicy(), vaultContentSecurityPolicy("https://tikk.trading", "https://gw.tikk.trading")]);
+    const [workerPolicy, pagePolicy] = vaultPolicies as [string, string];
+    expect(pagePolicy).toContain("style-src 'self';");
+    expect(pagePolicy).not.toContain("'unsafe-inline'");
+    expect(pagePolicy).toContain("script-src 'self' 'wasm-unsafe-eval';");
+    expect(pagePolicy).toContain("worker-src 'self';");
+    expect(pagePolicy).toContain("https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org;");
+    expect(workerPolicy).toContain("connect-src https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org");
+    expect(workerPolicy).not.toContain("'unsafe-eval'");
     expect(headerIn("vault.tikk.trading", "Origin-Agent-Cluster")).toEqual(["?1"]);
   });
 

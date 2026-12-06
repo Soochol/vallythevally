@@ -58,6 +58,8 @@ pub struct Options {
     pub catalog_editors: HashSet<AccountId>,
     pub catalog_token: Option<String>,
     pub assist: Option<AssistSetup>,
+    pub accumulate: api::settings::ScheduledRuns,
+    pub gateway_tickets: api::config::GatewayTickets,
 }
 
 pub struct AssistSetup {
@@ -67,7 +69,7 @@ pub struct AssistSetup {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None, gateway: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None, assist: None }
+        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None, gateway: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None, assist: None, accumulate: api::settings::ScheduledRuns::On, gateway_tickets: api::config::GatewayTickets::On }
     }
 }
 
@@ -108,6 +110,8 @@ impl Harness {
             internal_token: Some(Secret::new(INTERNAL_TOKEN)),
             catalog_editors: options.catalog_editors,
             catalog_token: options.catalog_token.map(Secret::new),
+            accumulate: options.accumulate,
+            gateway_tickets: options.gateway_tickets,
         };
         let clock = Arc::new(ManualClock::new(START_SECS * 1000));
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();

@@ -29,6 +29,7 @@ export type PanelStage =
   | "authBlocked"
   | "keyNeedsCheck"
   | "network"
+  | "upstreamNotAnswering"
   | "tokenFileUnusable"
   | "keyFileUnusable"
   | "pathStopped"
@@ -152,6 +153,10 @@ function failedView(base: PanelView, status: KiwoomLinkStatus, now: UnixSeconds,
     case "network": {
       const enabled = elapsed && (!acknowledging || confirmed);
       return { ...base, ...withConfirmations, stage: "network", countdown, connect: retry(countdown && !elapsed ? waitingLabel(countdown) : "다시 시도", enabled, false) };
+    }
+    case "upstreamNotAnswering": {
+      const enabled = elapsed && (!acknowledging || confirmed);
+      return { ...base, ...withConfirmations, stage: "upstreamNotAnswering", countdown, connect: retry(countdown && !elapsed ? waitingLabel(countdown) : "다시 시도", enabled, false) };
     }
     case "keyNeedsCheck":
       return { ...base, stage: "keyNeedsCheck", countdown };

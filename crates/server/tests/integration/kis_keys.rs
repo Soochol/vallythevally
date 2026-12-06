@@ -270,7 +270,7 @@ async fn a_kis_key_added_on_screen_gets_its_own_token_file_and_survives_a_restar
     assert!(derived.exists(), "화면 저장 키는 앱키 해시를 붙인 경로를 쓴다");
     assert!(!env.dir().join("kis-token.json").exists());
     let list: Value = serde_json::from_slice(&std::fs::read(env.list_path()).unwrap()).unwrap();
-    assert_eq!((list["keys"][0]["broker"].as_str(), list["marketKeyId"].as_str()), (Some("kis"), Some("k1")));
+    assert_eq!((list["keys"][0]["broker"].as_str(), list["marketKeyId"].as_str()), (Some("kis"), None));
     server.stop().await;
 
     let restarted_kis = FakeKis::new();
@@ -346,24 +346,27 @@ async fn a_kis_key_the_user_disconnected_stays_disconnected_after_a_restart_unti
 }
 
 #[tokio::test]
-async fn designating_a_kis_key_as_the_market_source_keeps_the_kiwoom_key_connected_and_designating_back_works() {
+async fn disabling_the_kiwoom_key_makes_the_kis_key_the_market_source_and_enabling_it_gives_the_market_back() {
     let (fake, kis, env) = (ScriptedTransport::new(), FakeKis::new(), Env::new());
     let server = env.spawn(&fake, &kis, &WITH_KIS_ENV);
     let client = Client::of(&server).await;
     client.until_key_state("env", "connected").await;
     client.until_key_state("env-kis", "connected").await;
-    let requests_before = fake.requests();
-    let (status, body) = client.send(reqwest::Method::PUT, "/api/system/kiwoom/market-key", Some(json!({"keyId": "env-kis"}))).await;
+    assert_eq!((client.key("env").await["market"].as_bool(), client.key("env-kis").await["market"].as_bool()), (Some(true), Some(false)), "쓸 수 있는 첫 키움 키가 시세 키다");
+    let (status, body) = client.send(reqwest::Method::PUT, "/api/system/kiwoom/keys/env/disabled", Some(json!({"disabled": true}))).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!((client.key("env").await["market"].as_bool(), client.key("env-kis").await["market"].as_bool()), (Some(false), Some(true)));
-    assert_eq!(client.key("env").await["link"]["state"], "connected", "키움 키는 끊기지 않는다");
-    assert_eq!(client.get("/api/system/kiwoom").await.1["state"], "connected");
-    assert_eq!(fake.requests(), requests_before, "키움 키의 토큰은 다시 받지 않는다");
-    let (status, body) = client.send(reqwest::Method::PUT, "/api/system/kiwoom/market-key", Some(json!({"keyId": "nope"}))).await;
+    assert_eq!(client.key("env").await["disabled"], true);
+    let (status, body) = client.send(reqwest::Method::PUT, "/api/system/kiwoom/keys/nope/disabled", Some(json!({"disabled": true}))).await;
     assert_eq!(status, 404, "{body}");
-    let (status, _) = client.send(reqwest::Method::PUT, "/api/system/kiwoom/market-key", Some(json!({"keyId": "env"}))).await;
+    let (status, _) = client.send(reqwest::Method::PUT, "/api/system/kiwoom/keys/env/disabled", Some(json!({"disabled": false}))).await;
     assert_eq!(status, 200);
     assert_eq!((client.key("env").await["market"].as_bool(), client.key("env-kis").await["market"].as_bool()), (Some(true), Some(false)));
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    eprintln!("DBG {}", client.key("env").await);
+    client.until_key_state("env", "connected").await;
+    assert_eq!(client.key("env-kis").await["link"]["state"], "connected", "한투 키는 끊기지 않는다");
+    assert_eq!(client.send(reqwest::Method::PUT, "/api/system/kiwoom/market-key", Some(json!({"keyId": "env-kis"}))).await.0, 404, "시세 키를 손으로 고르는 길은 없다");
     server.stop().await;
 }
 
@@ -403,9 +406,8 @@ async fn the_kiwoom_lane_follows_a_kiwoom_key_while_the_source_is_a_kis_key_and_
     for id in ["k1", "k2", "k3"] {
         client.until_key_state(id, "connected").await;
     }
-    assert_eq!(client.send(reqwest::Method::PUT, "/api/system/kiwoom/market-key", Some(json!({"keyId": "k3"}))).await.0, 200);
     let lane = client.get("/api/system/kiwoom").await.1;
-    assert_eq!((lane["state"].as_str(), lane["appKeyTail"].as_str()), (Some("connected"), Some(&KIWOOM_KEY[KIWOOM_KEY.len() - 4..])), "시세 공급원이 한투여도 키움 레인은 키움 키에 묶여 있다: {lane}");
+    assert_eq!((lane["state"].as_str(), lane["appKeyTail"].as_str()), (Some("connected"), Some(&KIWOOM_KEY[KIWOOM_KEY.len() - 4..])), "키움 레인은 첫 키움 키에 묶여 있다: {lane}");
     assert_eq!(client.send(reqwest::Method::DELETE, "/api/system/kiwoom/keys/k1", None).await.0, 200);
     let lane = until("키움 레인이 둘째 키움 키로 넘어옴", || async {
         let lane = client.get("/api/system/kiwoom").await.1;
@@ -413,7 +415,10 @@ async fn the_kiwoom_lane_follows_a_kiwoom_key_while_the_source_is_a_kis_key_and_
     })
     .await;
     assert_eq!(lane["keySource"], "file");
-    assert_eq!(client.key("k3").await["market"], true, "공급원은 한투 키 그대로");
+    assert_eq!((client.key("k2").await["market"].as_bool(), client.key("k3").await["market"].as_bool()), (Some(true), Some(false)), "남은 첫 키움 키가 시세 키가 된다");
     assert_eq!(client.key("k2").await["link"]["state"], "connected");
+    let (status, _) = client.send(reqwest::Method::PUT, "/api/system/kiwoom/keys/k2/disabled", Some(json!({"disabled": true}))).await;
+    assert_eq!(status, 200);
+    assert_eq!(client.key("k3").await["market"], true, "쓸 수 있는 키움 키가 없으면 첫 한투 키가 시세 키다");
     server.stop().await;
 }

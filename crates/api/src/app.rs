@@ -125,8 +125,10 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         .route("/internal/v1/audit", post(gateway_audit))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
-        .merge(crate::accumulate::routes())
+        .merge(crate::accumulate::routes().layer(axum::middleware::from_fn_with_state(state.clone(), accumulate_lease_gate)))
         .merge(crate::internal_orders::routes())
+        .merge(crate::key_owner::routes())
+        .merge(crate::orders_user::routes())
         .merge(crate::vault_blob::routes())
         .merge(crate::heatmap_catalog::routes())
         .merge(crate::script_assist::routes())
@@ -138,6 +140,14 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         Some(reads) => reads.method_not_allowed_fallback(|| async { server::shared_reads::method_not_allowed() }).layer(axum::middleware::map_response(no_store)).merge(app),
         None => app,
     }
+}
+
+async fn accumulate_lease_gate(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let grants_lease = request.method() == axum::http::Method::PUT && request.uri().path() == "/v1/accumulate/lease";
+    if grants_lease && state.config.accumulate == crate::settings::ScheduledRuns::Off {
+        return ApiError::accumulate_off().into_response();
+    }
+    next.run(request).await
 }
 
 async fn signed_in(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -362,9 +372,12 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
         Err(Refusal::Cancelled)
     } else if let Some(code) = query.get("code") {
         let grant = CodeGrant { code, state: idp_state, nonce: &pending.nonce, code_verifier: pending.idp_code_verifier.as_ref().map(Secret::expose), now_secs: now };
-        match state.idp.subject(provider, grant).await {
-            Ok(subject) => match state.store.account_for_identity(provider, &subject, now, state.config.max_accounts).await? {
-                AccountSlot::Existing(account) | AccountSlot::Created(account) => Ok(account),
+        match state.idp.identity(provider, grant).await {
+            Ok(identity) => match state.store.account_for_identity(provider, &identity.subject, now, state.config.max_accounts).await? {
+                AccountSlot::Existing(account) | AccountSlot::Created(account) => {
+                    state.store.update_profile(account, identity.profile).await?;
+                    Ok(account)
+                }
                 AccountSlot::Full => Err(Refusal::AccountLimit),
             },
             Err(failure) => {
@@ -395,6 +408,8 @@ fn view(state: &AppState, record: &SessionRecord) -> SessionView {
         created_at: record.created_at,
         device_key_bound: record.device_key.is_some(),
         catalog_editor: state.config.catalog_editors.contains(&record.account),
+        nickname: record.profile.nickname.clone(),
+        email: record.profile.email.clone(),
     }
 }
 
@@ -437,6 +452,7 @@ async fn gateway_audit(State(state): Shared, headers: HeaderMap, body: Bytes) ->
     if !record.from_gateway() {
         return Err(ApiError::invalid_request("게이트웨이가 남기는 감사 사건이 아닙니다"));
     }
+    state.store.mirror_gateway_order_event(record.account, record.at_ms, &record.event).await?;
     state.store.append_audit(record.account, record.at_ms, record.device_key, record.event).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -470,6 +486,9 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     state.require_same_origin_json(&headers)?;
     let (token, record) = state.session(&headers).await?;
     let request: TicketRequest = parse_body(&body)?;
+    if request.audience == Audience::Gw && state.config.gateway_tickets == crate::config::GatewayTickets::Off {
+        return Err(ApiError::gateway_off());
+    }
     let device_key = record.device_key.ok_or_else(ApiError::device_key_required)?;
     let now_ms = state.clock.now_ms();
     check_signed_at(request.signed_at_ms, now_ms).map_err(|_| ApiError::stale_signature())?;

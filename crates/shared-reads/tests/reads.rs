@@ -432,6 +432,7 @@ impl server::market_source::MarketSource for FakeBroker {
                 message: "운영자 앱키 설정 진단: 토큰 발급 거절".to_owned(),
                 retry_at: None,
                 manual_action_required: true,
+                link_interrupted: false,
             };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
@@ -448,6 +449,7 @@ impl server::market_source::MarketSource for FakeBroker {
                 message: "운영자 진단: 상류 응답 없음".to_owned(),
                 retry_at: Some(clock().now().plus_secs(60)),
                 manual_action_required: false,
+                link_interrupted: false,
             };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
@@ -471,6 +473,7 @@ impl server::market_source::MarketSource for FakeBroker {
                 message: "운영자 진단: 키움 프로토콜이 멈춰 수동 조치가 필요합니다".to_owned(),
                 retry_at: None,
                 manual_action_required: true,
+                link_interrupted: false,
             };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
@@ -494,6 +497,7 @@ impl server::market_source::MarketSource for FakeBroker {
                 message: "운영자 앱키 설정 진단: 토큰 발급 거절".to_owned(),
                 retry_at: None,
                 manual_action_required: true,
+                link_interrupted: false,
             };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
@@ -1173,7 +1177,7 @@ impl server::market_source::OverviewSource for FakeOverview {
     fn stock_program_daily(&self, _: domain::StockCode, range: server::market_source::DayRange, _: KstTime, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::api::DayHistory<server::api::StockProgramDailyDay>, server::market_source::SourceError>> {
         if self.program_unreachable {
             self.calls.lock().unwrap().push(("program-daily".to_owned(), range.from(), range.to()));
-            let failure = server::market_source::SourceFailure { code: server::api::ApiErrorCode::KiwoomUnavailable, reason: server::api::ApiErrorReason::NotConnected, message: "끊김".to_owned(), retry_at: None, manual_action_required: false };
+            let failure = server::market_source::SourceFailure { code: server::api::ApiErrorCode::KiwoomUnavailable, reason: server::api::ApiErrorReason::NotConnected, message: "끊김".to_owned(), retry_at: None, manual_action_required: false, link_interrupted: false };
             return Box::pin(async move { Err(server::market_source::SourceError::Failed(failure)) });
         }
         self.record("program-daily", range)
@@ -1732,4 +1736,35 @@ async fn a_broker_whose_upstream_is_down_is_answered_with_saved_days_and_recover
     assert_eq!(status, 200, "{live}");
     assert_ne!(live["source"], json!("saved"), "{live}");
     assert_eq!((&live["bars"], &live["current"]["c"]), (&json!([]), &json!(71_000.0)), "저장 봉은 시세 캐시에 남지 않는다: {live}");
+}
+
+struct SilentTransport;
+
+impl server::kiwoom::transport::Transport for SilentTransport {
+    fn send(&self, _: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+        Box::pin(async { Err(server::kiwoom::transport::TransportError::refused()) })
+    }
+}
+
+#[tokio::test]
+async fn a_link_closed_by_an_upstream_that_does_not_answer_is_answered_with_saved_days_but_one_never_connected_is_not() {
+    use server::kiwoom::rest::Access;
+    for (access, answered_saved) in [(Access::Interrupted { retry_at: None }, true), (Access::Closed, false)] {
+        let rest = server::kiwoom::rest::KiwoomRest::new(Arc::new(SilentTransport), server::kiwoom::auth::KiwoomAuth::keyless(None), clock());
+        rest.set_access(access);
+        let dir = work_dir();
+        write_symbols(dir.path());
+        let config = ReadsConfig { screener_db: Some(saved_days_copy(dir.path())), ..config(dir.path()) };
+        let reads = Reads::with_market(&config, clock(), Some(server::shared_reads::OperatorMarket::Kiwoom(rest))).unwrap();
+        let h = Harness { app: reads.router(None), reads, dir };
+        h.refresh().await;
+        let (status, page) = h.get("/api/bars?symbol=005930&period=D").await;
+        if answered_saved {
+            assert_eq!(status, 200, "{access:?}: {page}");
+            assert_saved_days(&page);
+        } else {
+            assert_eq!(status, 503, "{access:?}: {page}");
+            assert!(page.get("bars").is_none(), "{access:?}: {page}");
+        }
+    }
 }
