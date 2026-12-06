@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { IpRegisterCard } from "./IpRegisterCard";
 
@@ -36,4 +36,39 @@ test("웹 직결이 없는 증권사는 앱 주문 안내만 보이고 이 PC IP
 
   expect(screen.getByRole("list", { name: "한국투자 안내" }).textContent).toContain("데스크톱 앱에서 주문할 수 있습니다");
   expect(screen.queryByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toBeNull();
+});
+
+function withDirectMeta(content: string | null): void {
+  document.head.querySelector('meta[name="tikk-direct"]')?.remove();
+  if (content === null) return;
+  const meta = document.createElement("meta");
+  meta.name = "tikk-direct";
+  meta.content = content;
+  document.head.append(meta);
+}
+
+afterEach(() => withDirectMeta(null));
+
+test("직결 meta가 켜지면 키움 준비 단계에 게이트웨이 출구 블록이 없고 이 PC IP 칸 하나만 남는다", () => {
+  withDirectMeta("on");
+  render(<IpRegisterCard mode="public" broker="kiwoom" ipInfo={GATEWAY} ipConfirmed={false} onIpConfirmed={() => {}} onRetryGatewayIp={() => {}} directIp={{ ip: "203.0.113.7", error: null, checking: false, onCheck: () => {} }} />);
+  expect(screen.queryByText("198.51.100.4")).toBeNull();
+  expect(screen.queryByText(/tikk 게이트웨이/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "IP 다시 불러오기" })).toBeNull();
+  const group = screen.getByRole("group", { name: "이 PC에서 직접 연결하는 IP" });
+  expect(group.textContent).toContain("203.0.113.7");
+  expect(screen.getAllByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toHaveLength(1);
+});
+
+test("직결 meta가 꺼져 있으면 게이트웨이 출구 IP가 지금처럼 보인다", () => {
+  withDirectMeta(null);
+  render(<IpRegisterCard mode="public" broker="kiwoom" ipInfo={GATEWAY} ipConfirmed={false} onIpConfirmed={() => {}} directIp={{ ip: null, error: null, checking: false, onCheck: () => {} }} />);
+  expect(screen.getByText("198.51.100.4")).toBeTruthy();
+  expect(screen.getAllByText(/tikk 게이트웨이/).length).toBeGreaterThan(0);
+});
+
+test("직결 meta가 켜져도 앱 전용 증권사는 지금 그대로 게이트웨이 출구 IP를 보인다", () => {
+  withDirectMeta("on");
+  render(<IpRegisterCard mode="public" broker="kis" ipInfo={GATEWAY} ipConfirmed={false} onIpConfirmed={() => {}} directIp={{ ip: null, error: null, checking: false, onCheck: () => {} }} />);
+  expect(screen.getByText("198.51.100.4")).toBeTruthy();
 });

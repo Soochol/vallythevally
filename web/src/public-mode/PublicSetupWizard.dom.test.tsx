@@ -356,3 +356,32 @@ test("useWizardOpening은 공개 모드에서 로그인 표식을 지우기만 �
   local.unmount();
   local.client.clear();
 });
+
+test("직결 meta가 켜져 있으면 키움 준비 단계에서 게이트웨이 출구 IP를 묻지 않고 이 PC IP 칸만 보인다", async () => {
+  const cleanupMetas = installVaultMetas();
+  const direct = document.createElement("meta");
+  direct.name = "tikk-direct";
+  direct.content = "on";
+  document.head.append(direct);
+  try {
+    const api = stubFetch(({ pathname }) => {
+      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
+      if (pathname === "/v1/vault-blob") return { status: 404, body: { code: "not_found" } };
+      return { body: {} };
+    });
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
+    fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    expect(await screen.findByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toBeTruthy();
+    expect(screen.queryByText("203.0.113.24")).toBeNull();
+    expect(screen.queryByRole("button", { name: "IP 다시 불러오기" })).toBeNull();
+    expect(document.body.textContent).not.toContain("게이트웨이 출구");
+    expect(api.callsTo("GET", "/v1/gateway-egress")).toHaveLength(0);
+    client.clear();
+  } finally {
+    direct.remove();
+    cleanupMetas();
+  }
+});
