@@ -53,7 +53,7 @@ pub fn seed_vally_db(dest: &Path) {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
             rt.block_on(async move {
                 let db = AppDb::open_in(&built, KiwoomEnvironment::Real).await.unwrap();
-                drop(db);
+                db.close().await;
             });
         })
         .join()

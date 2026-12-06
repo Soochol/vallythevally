@@ -542,6 +542,12 @@ pub struct Usage {
     pub trs: Vec<TrUsage>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueDepth {
+    pub queued: usize,
+    pub abandoned: usize,
+}
+
 struct Job {
     once: Option<SendOnce>,
     admit: Option<Admission>,
@@ -865,6 +871,23 @@ impl KiwoomRest {
 
     pub fn usage(&self) -> Usage {
         self.inner.usage()
+    }
+
+    pub fn queue_depth(&self, api_id: impl Into<Endpoint>) -> QueueDepth {
+        let api_id = api_id.into();
+        let q = self.inner.lock();
+        let mut queued = 0;
+        let mut abandoned = 0;
+        for id in q.lanes.iter().flatten() {
+            let job = &q.jobs[id];
+            if job.key.api_id == api_id {
+                queued += 1;
+                if job.is_abandoned() {
+                    abandoned += 1;
+                }
+            }
+        }
+        QueueDepth { queued, abandoned }
     }
 
     pub fn auth(&self) -> &KiwoomAuth {

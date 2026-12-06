@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../api/generated/SymbolCode";
 import { barInterval } from "../chart/crosshairSync";
+import { NO_SYMBOL_DATA_EDGE } from "../features/history-edge/historyEdge";
 import { DEFAULT_SKIP_IDLE_MS, ReplayEngine } from "../features/replay-core/replayEngine";
 import { buildReplaySession } from "../features/replay-core/replayModel";
 import { windowId } from "../layout/kinds";
@@ -296,5 +297,51 @@ describe("useTickReplayStore", () => {
       rateHz: 15,
       filter: "book",
     });
+  });
+
+  test("setLoad clears buffering on empty/error and skips duplicate emissions for equal load states", () => {
+    const runId = useTickReplayStore.getState().start({
+      cellId: windowId("cell-0"),
+      symbol: CODE,
+      link: "a",
+      date: "20261125",
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+    const initial = useTickReplayStore.getState().state;
+    expect(initial.kind === "active" && initial.control.buffering).toBe(true);
+
+    const listener = vi.fn();
+    const unsubscribe = useTickReplayStore.subscribe(listener);
+    try {
+      const edge = {
+        kind: "before_earliest" as const,
+        title: "이 날짜 이전 자료는 없습니다" as const,
+        detail: "11/26부터 있습니다",
+      };
+      useTickReplayStore.getState().setLoad(runId, { kind: "empty", edge, programEdge: NO_SYMBOL_DATA_EDGE });
+      const afterEmpty = useTickReplayStore.getState().state;
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(afterEmpty.kind === "active" && afterEmpty.control.buffering).toBe(false);
+
+      useTickReplayStore.getState().setLoad(runId, {
+        kind: "empty",
+        edge: { ...edge },
+        programEdge: { ...NO_SYMBOL_DATA_EDGE },
+      });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(useTickReplayStore.getState().state).toBe(afterEmpty);
+
+      useTickReplayStore.getState().setLoad(runId, { kind: "error", message: "수집 호가를 불러오지 못했습니다" });
+      const afterError = useTickReplayStore.getState().state;
+      expect(listener).toHaveBeenCalledTimes(2);
+      expect(afterError.kind === "active" && afterError.control.buffering).toBe(false);
+
+      useTickReplayStore.getState().setLoad(runId, { kind: "error", message: "수집 호가를 불러오지 못했습니다" });
+      expect(listener).toHaveBeenCalledTimes(2);
+      expect(useTickReplayStore.getState().state).toBe(afterError);
+    } finally {
+      unsubscribe();
+    }
   });
 });

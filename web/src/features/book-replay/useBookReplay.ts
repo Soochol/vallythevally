@@ -7,7 +7,7 @@ import { useBookReplayPref, useUiStore } from "../../stores/ui";
 import { projectTickReplayBook } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
 import { clearBookReplayPointing } from "./pointScheduler";
-import { kstDateOf, REPLAY_REASON, replayView, todayRefreshDelayMs, type ReplayView } from "./replay";
+import { REPLAY_REASON, replayView, todayRefreshDelayMs, type ReplayView } from "./replay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 const LIVE_VIEW: ReplayView = { kind: "live" };
@@ -31,18 +31,16 @@ export function useBookReplay(code: SymbolCode, windowId?: WindowId): ReplayView
   const tickFrame = useTickReplayFrame(tickMatch?.engine ?? null);
   const cursor = useWorkspaceReplayCursor(code, windowId);
   const pointed = tickMatch === null && cursor.kind === "pointed" ? cursor : null;
-  const serverTimeOrigin = useServerClock((state) => (pointed === null ? null : state.serverTimeOrigin));
-  const now = Math.floor(serverNow(serverTimeOrigin) / 1000);
-  const today = kstDateOf(now);
 
   const query = useBookReplayDay(code, pointed?.date ?? null, { enabled: pointed !== null });
   const days = useBookReplayDays(code, pointed !== null).data?.days;
 
   const retryDelay = (() => {
-    if (pointed === null || query.isFetching) return null;
+    if (pointed === null || !pointed.isToday || query.isFetching) return null;
     if (query.isError) return Math.max(0, TODAY_REFETCH_MS - Math.max(0, Date.now() - query.errorUpdatedAt));
     if (query.data === undefined) return null;
-    return todayRefreshDelayMs(query.data, pointed.bar, now, query.dataUpdatedAt, Date.now(), TODAY_REFETCH_MS);
+    const nowSec = Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
+    return todayRefreshDelayMs(query.data, pointed.bar, nowSec, query.dataUpdatedAt, Date.now(), TODAY_REFETCH_MS);
   })();
 
   useEffect(() => {
@@ -61,8 +59,8 @@ export function useBookReplay(code: SymbolCode, windowId?: WindowId): ReplayView
     if (tickMatch !== null) return projectTickReplayBook(tickMatch, tickFrame);
     if (cursor.kind === "live") return LIVE_VIEW;
     if (cursor.kind === "in_progress") return { kind: "none", reason: REPLAY_REASON.inProgress };
-    if (query.data !== undefined) return replayView(query.data, cursor.bar, cursor.bar.end, days, today);
+    if (query.data !== undefined) return replayView(query.data, cursor.bar, cursor.bar.end, days, cursor.today);
     if (query.isPending) return { kind: "none", reason: REPLAY_REASON.loading };
     return { kind: "none", reason: REPLAY_REASON.failed };
-  }, [tickMatch, tickFrame, cursor, query.isPending, query.data, days, today]);
+  }, [tickMatch, tickFrame, cursor, query.isPending, query.data, days]);
 }

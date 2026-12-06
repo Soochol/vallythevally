@@ -24,6 +24,7 @@ import {
 
 const GC_TIME_MS = 5 * 60 * 1000;
 const EMPTY_BARS: readonly Bar[] = [];
+const EMPTY_DAYS: readonly string[] = [];
 
 export function useReplayData(code: SymbolCode, requestedDate: string | null) {
   const accessQuery = useBookReplayAccess();
@@ -31,23 +32,24 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
   const stockCode = isIndexCode(code) ? null : code;
 
   const daysQuery = useBookReplayDays(code, available);
-  const days = daysQuery.data?.days ?? [];
+  const daysLoaded = daysQuery.data !== undefined;
+  const days = daysQuery.data?.days ?? EMPTY_DAYS;
   const archiveDays = useMemo<ReadonlySet<string>>(
-    () => new Set(daysQuery.data?.archiveDays ?? []),
+    () => new Set(daysQuery.data?.archiveDays ?? EMPTY_DAYS),
     [daysQuery.data?.archiveDays],
   );
 
   const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
   const today = kstDateOf(serverNow(serverTimeOrigin));
 
-  const activeDate = useMemo(() => {
-    if (requestedDate !== null && days.includes(requestedDate)) return requestedDate;
-    if (days.length > 0) return days[days.length - 1]!;
-    return requestedDate;
-  }, [requestedDate, days]);
-
+  const activeDate = requestedDate ?? (days.length > 0 ? days[days.length - 1]! : null);
   const isToday = activeDate === today;
-  const loadEnabled = available && stockCode !== null && activeDate !== null;
+  const uncollectedPastDay =
+    activeDate !== null && !isToday && daysLoaded && !days.includes(activeDate);
+  const waitingPastDays =
+    activeDate !== null && !isToday && daysQuery.isPending;
+  const loadEnabled =
+    available && stockCode !== null && activeDate !== null && !uncollectedPastDay && !waitingPastDays;
   const isoDate = activeDate ? formatIsoDay(activeDate) : null;
   const dayStartUnix = activeDate ? kstMidnightUnix(activeDate) : 0;
 
@@ -178,8 +180,11 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     days,
     archiveDays,
     isArchive,
+    daysLoaded,
     daysPending: daysQuery.isPending,
+    uncollectedPastDay,
     activeDate,
+    today,
     isToday,
     replayMeta: metaQuery.data ?? null,
     replayDay: replayDayQuery.data ?? null,

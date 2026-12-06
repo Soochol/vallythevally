@@ -15,7 +15,6 @@ import {
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
-import { BookWindow } from "../book/BookWindow";
 import type { PlaybackMode, ReplayEngine } from "../replay-core/replayEngine";
 import type { ReplaySession } from "../replay-core/replayModel";
 import { TickReplayHost } from "./TickReplayHost";
@@ -437,79 +436,6 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     } finally {
       unregisterWatch();
       unregisterRanking();
-      view.unmount();
-      view.client.clear();
-    }
-  });
-
-  test("ActiveTickReplayHost는 미수집 과거일에 edge를 담아 호가 창이 제목과 보조 줄을 함께 그린다", async () => {
-    stubFetch((call) => {
-      if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
-      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/days`) {
-        return { body: { symbol: SYMBOL, days: [DATE] } };
-      }
-      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/meta`) {
-        return {
-          body: {
-            symbol: SYMBOL,
-            date: "20261124",
-            coverage: "day_not_collected",
-            resolution: "tick",
-            spanMinutes: 5,
-            previousClose: null,
-            covered: [],
-            gapsMs: [],
-            spans: [],
-            minutes: [],
-          },
-        };
-      }
-      if (call.pathname === `/api/symbols/${SYMBOL}`) {
-        return { body: { code: SYMBOL, name: "삼성전자", market: "kospi", listed: true, kind: "stock", nxtEnabled: true } };
-      }
-      return { body: {} };
-    });
-
-    useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-26T10:00:00+09:00") - performance.now() });
-    const chart = prepareWorkspaceLayout();
-    const bookId = useLayoutStore.getState().openWindow("book", undefined, { link: chart.link })!;
-    useSelectionStore.setState({ activeCell: chart.id });
-    useTickReplayStore.getState().start({
-      cellId: chart.id,
-      symbol: SYMBOL,
-      link: chart.link,
-      date: "20261124",
-      start: { kind: "dayStart" },
-      autoPlay: false,
-    });
-
-    const view = renderWithProviders(
-      <>
-        <TickReplayHost />
-        <BookWindow id={bookId} />
-      </>,
-    );
-
-    try {
-      await waitFor(() => {
-        const state = useTickReplayStore.getState().state;
-        expect(state.kind).toBe("active");
-        if (state.kind !== "active") return;
-        expect(state.load).toEqual({
-          kind: "empty",
-          reason: "이 날짜 이전 자료는 없습니다 · 11/25부터 있습니다",
-          edge: {
-            kind: "before_earliest",
-            title: "이 날짜 이전 자료는 없습니다",
-            detail: "11/25부터 있습니다",
-          },
-        });
-      });
-
-      const bookWin = screen.getByTestId("book-window");
-      expect(bookWin.querySelector(".ui-state-title")?.textContent).toBe("이 날짜 이전 자료는 없습니다");
-      expect(bookWin.querySelector(".ui-state-body")?.textContent).toBe("11/25부터 있습니다");
-    } finally {
       view.unmount();
       view.client.clear();
     }
