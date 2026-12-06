@@ -485,16 +485,18 @@ export class GatewayOrders {
   }
 
   async resolveOutside(key: string): Promise<boolean> {
-    if (!this.deps.postResult) return false;
+    const line = this.deps.fence?.lineOf(key);
+    const target = line === undefined ? null : targetOf(line.accountRef);
+    const viaEngine = target !== null && this.engineRoute(target);
+    const postResult = this.deps.postResult;
+    if (!viaEngine && !postResult) return false;
     const resolution = await signResolution(this.deps.signer, key, null, this.deps.now());
-    const request: OrderAuditResultRequest = { idempotencyKey: key, result: { result: "resolved", by: "user" }, resolution };
     try {
-      const ok = await this.deps.postResult(request);
+      const ok = viaEngine
+        ? (await this.deps.gateway.call({ type: "resolve_order", resolution })).status === "ok"
+        : postResult !== undefined && (await postResult({ idempotencyKey: key, result: { result: "resolved", by: "user" }, resolution }));
       if (!ok) return false;
-      const line = this.deps.fence?.lineOf(key);
       this.deps.fence?.resolved?.(key, null, "user");
-      const target = line === undefined ? null : targetOf(line.accountRef);
-      if (target !== null && this.engineRoute(target)) void this.deps.gateway.call({ type: "resolve_order", resolution }).catch(() => undefined);
       return true;
     } catch {
       return false;

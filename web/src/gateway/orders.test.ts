@@ -435,11 +435,11 @@ describe("엔진 길 계좌의 결과 모름 울타리", () => {
     expect((await orders.place({ ...place, commandId: "cmd-after-amend-unk-1" })).state).toBe("accepted");
   });
 
-  test("엔진 밖 항목은 서명된 Resolved(User)를 서버에 직접 보내고 울타리를 푼다", async () => {
+  test("엔진 길이 아닌 계좌의 엔진 밖 항목은 서명된 Resolved(User)를 서버에 한 번 직접 보내고 울타리를 푼다", async () => {
     useUnresolvedStore.getState().reset();
     const posted: unknown[] = [];
     const calls: GatewayCall[] = [];
-    const fence = engineKiwoom();
+    const fence = createOrderFence(() => false);
     const orders = new GatewayOrders({
       gateway: {
         call: async (call) => {
@@ -469,8 +469,43 @@ describe("엔진 길 계좌의 결과 모름 울타리", () => {
     expect((posted[0] as { resolution: Record<string, unknown> }).resolution).not.toHaveProperty("orderNo");
     expect(String((posted[0] as { resolution: { signature: string } }).resolution.signature).length).toBeGreaterThan(40);
     expect(useUnresolvedStore.getState().lines[KEY]).toMatchObject({ stage: "resolved", orderNo: null, by: "user" });
-    expect(calls).toEqual([{ type: "resolve_order", resolution: (posted[0] as { resolution: unknown }).resolution }]);
+    expect(calls).toEqual([]);
     expect((await orders.place({ ...place, commandId: "cmd-after-outside-001" })).state).toBe("accepted");
+  });
+
+  test("F51-4b 엔진 길 엔진 밖 확인은 결과 보고를 워커에 맡겨 앱이 따로 보내지 않고, 실패하면 줄과 울타리를 그대로 둔다", async () => {
+    useUnresolvedStore.getState().reset();
+    const posted: unknown[] = [];
+    const calls: GatewayCall[] = [];
+    const answers: GatewayOutcome[] = [err("not_connected"), ok({ type: "done" })];
+    const orders = new GatewayOrders({
+      gateway: {
+        call: async (call) => {
+          calls.push(call);
+          return call.type === "resolve_order" ? answers.shift()! : ok({ type: "order_accepted", orderNo: "0000902", duplicate: false });
+        },
+      },
+      commands: memoryCommands(),
+      signer,
+      now: () => 1_764_460_800_000,
+      nameOf: async (code) => code,
+      fence: engineKiwoom(),
+      postResult: async (request) => {
+        posted.push(request);
+        return true;
+      },
+    });
+    useUnresolvedStore.getState().merge([{ origin: "app", idempotencyKey: KEY, command: { type: "place", target: { broker: "kiwoom", brokerAccount: "5000000100" }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 71_500 }, quantity: 3 }, atMs: 1 }]);
+    expect(await orders.resolveOutside(KEY)).toBe(false);
+    expect(posted).toEqual([]);
+    expect(useUnresolvedStore.getState().lines[KEY]?.stage).toBe("outside");
+    expect(await orders.resolveOutside(KEY)).toBe(true);
+    expect(posted).toEqual([]);
+    expect(calls.map((call) => call.type)).toEqual(["resolve_order", "resolve_order"]);
+    const sent = calls[1] as Extract<GatewayCall, { type: "resolve_order" }>;
+    expect(sent.resolution).toMatchObject({ idempotencyKey: KEY, signedAtMs: 1_764_460_800_000 });
+    expect(sent.resolution).not.toHaveProperty("orderNo");
+    expect(useUnresolvedStore.getState().lines[KEY]).toMatchObject({ stage: "resolved", orderNo: null, by: "user" });
   });
 
   test("서버 409 unknown_pending 응답은 거절 사유 unknown_pending으로 매핑된다", async () => {
