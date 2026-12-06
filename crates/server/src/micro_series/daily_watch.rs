@@ -16,9 +16,9 @@ use crate::shared_data::CollectorPaths;
 use super::aggregate::rollup_program_daily_bars;
 use super::daily_cache::DEFAULT_DAILY_LOOKBACK_DAYS;
 use super::handlers::{
-    IntradayKind, ProgramAnswer, daily_date_bounds, format_yyyymmdd, internal_error, latest_collected_date, paths_enabled, symbol_code,
+    daily_date_bounds, format_yyyymmdd, internal_error, paths_enabled, symbol_code, ProgramAnswer,
 };
-use super::summary_store::{self, ClosedSummaryRequest, DaySummary, SummaryColumns};
+use super::summary_store::WatchSummaryEntry;
 use super::types::{DailyProgramInput, MicroSeriesState, ProgramSeriesPage, WatchMicroPage, WatchMicroRow};
 use super::{MAX_WATCH_MICRO_SYMBOLS, MicroSeriesCache, WON_PER_MILLION};
 
@@ -209,92 +209,95 @@ fn parse_watch_symbols(q: &HashMap<String, String>, max_symbols: usize) -> Resul
     Ok(stocks)
 }
 
-async fn load_single_closed_summary<H: CollectedHost>(
-    st: &H,
-    paths: &CollectorPaths,
-    stock: StockCode,
-    date: KstDate,
-    columns: SummaryColumns,
-) -> Result<Option<summary_store::DaySummaryBuckets>, ApiFailure> {
-    let loaded = summary_store::load_closed_summaries(ClosedSummaryRequest {
-        store: st.services().collected.store(),
-        paths,
-        stock,
-        closed_dates: &[date],
-        non_closed_days: 0,
-        columns,
-        max_raw_days: 1,
-    })
-    .await
-    .map_err(|err| match err {
-        summary_store::SummaryLoadError::RawLimitExceeded => ApiFailure::bad_request("요약이 없는 닫힌 날 조회 한도를 넘었습니다"),
-        summary_store::SummaryLoadError::Io(detail) => internal_error("분 요약 자료를 읽지 못했습니다", detail),
-    })?;
-    match loaded.days.into_values().next() {
-        Some(DaySummary::Ready(buckets)) => Ok(Some(buckets)),
-        Some(DaySummary::NoSummary) | None => Ok(None),
-    }
-}
-
-async fn latest_program_net<H: CollectedHost>(
-    st: &H,
-    cache: &MicroSeriesCache,
-    paths: CollectorPaths,
-    stock: StockCode,
-    today: KstDate,
-    today_str: &str,
-    now: KstTime,
-) -> Result<Option<f64>, ApiFailure> {
-    let (collected, minutes) = cache
-        .load_program_minutes(st, paths.clone(), stock, today, today_str, now)
-        .await
-        .map_err(|e| internal_error("수집 프로그램 자료를 읽지 못했습니다", e))?;
-    if collected {
-        return Ok(minutes.last().map(|bucket| bucket.net_buy_amount_million_won as f64));
-    }
-    let Some(latest) = latest_collected_date(st, &paths, stock, now, IntradayKind::Program).await? else {
+async fn latest_store_date<H: CollectedHost>(st: &H, paths: &CollectorPaths) -> Result<Option<KstDate>, ApiFailure> {
+    let Some(hoga_dir) = paths.hoga_dir().map(std::path::Path::to_path_buf) else {
         return Ok(None);
     };
-    if latest < today
-        && let Some(buckets) = load_single_closed_summary(st, &paths, stock, latest, SummaryColumns::ProgramWithTicks).await?
+    let store = Arc::clone(st.services().collected.store());
+    let dates = tokio::task::spawn_blocking(move || store.available_dates(&hoga_dir))
+        .await
+        .map_err(|e| internal_error("수집 저장소 날짜 확인 작업이 실패했습니다", e))?
+        .map_err(|e| internal_error("수집 저장소 날짜 목록을 읽지 못했습니다", e))?;
+    Ok(dates.iter().rev().find_map(|raw| KstDate::parse_yyyymmdd(raw)))
+}
+
+async fn fallback_raw_program_net<H: CollectedHost>(
+    st: &H,
+    cache: &MicroSeriesCache,
+    paths: &CollectorPaths,
+    stock: StockCode,
+    summary: Option<WatchSummaryEntry>,
+    latest_store: Option<KstDate>,
+    now: KstTime,
+) -> Result<Option<f64>, ApiFailure> {
+    if let Some(entry) = summary
+        && latest_store.is_none_or(|store_day| store_day <= entry.date)
     {
-        return Ok(buckets.program.last().map(|bucket| bucket.net_buy_amount_million_won as f64));
+        return Ok(entry.program_net_million_won);
     }
-    let latest_fmt = format_yyyymmdd(latest);
+    if latest_store.is_none() {
+        return Ok(summary.and_then(|entry| entry.program_net_million_won));
+    }
+    let available = st
+        .services()
+        .collected
+        .program_days(paths.clone(), stock, now)
+        .await
+        .map_err(|e| internal_error("프로그램 수집 날짜 목록을 읽지 못했습니다", e))?;
+    let Some(latest_str) = available.last() else {
+        return Ok(summary.and_then(|entry| entry.program_net_million_won));
+    };
+    let Some(latest) = KstDate::parse_yyyymmdd(latest_str) else {
+        return Err(internal_error("프로그램 수집 날짜 형식이 잘못되었습니다", latest_str));
+    };
+    if let Some(entry) = summary
+        && entry.date >= latest
+    {
+        return Ok(entry.program_net_million_won);
+    }
     let (_, latest_minutes) = cache
-        .load_program_minutes(st, paths, stock, latest, &latest_fmt, now)
+        .load_program_minutes(st, paths.clone(), stock, latest, latest_str, now)
         .await
         .map_err(|e| internal_error("수집 프로그램 자료를 읽지 못했습니다", e))?;
     Ok(latest_minutes.last().map(|bucket| bucket.net_buy_amount_million_won as f64))
 }
 
-async fn latest_whale_net<H: CollectedHost>(
+async fn fallback_raw_whale_net<H: CollectedHost>(
     st: &H,
     cache: &MicroSeriesCache,
-    paths: CollectorPaths,
+    paths: &CollectorPaths,
     stock: StockCode,
-    today: KstDate,
-    today_str: &str,
+    summary: Option<WatchSummaryEntry>,
+    latest_store: Option<KstDate>,
     now: KstTime,
 ) -> Result<Option<f64>, ApiFailure> {
-    let (collected, minutes) = cache
-        .load_tick_minutes(st, paths.clone(), stock, today, today_str, now)
-        .await
-        .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
-    if collected {
-        return Ok((!minutes.is_empty()).then(|| minutes.iter().map(|bucket| bucket.whale_won).sum::<i128>() as f64 / WON_PER_MILLION));
-    }
-    let Some(latest) = latest_collected_date(st, &paths, stock, now, IntradayKind::Ticks).await? else {
-        return Ok(None);
-    };
-    if latest < today
-        && let Some(buckets) = load_single_closed_summary(st, &paths, stock, latest, SummaryColumns::Ticks).await?
+    if let Some(entry) = summary
+        && latest_store.is_none_or(|store_day| store_day <= entry.date)
     {
-        return Ok((!buckets.ticks.is_empty()).then(|| buckets.ticks.iter().map(|bucket| bucket.whale_won).sum::<i128>() as f64 / WON_PER_MILLION));
+        return Ok(entry.whale_net_million_won);
     }
-    let latest_fmt = format_yyyymmdd(latest);
+    if latest_store.is_none() {
+        return Ok(summary.and_then(|entry| entry.whale_net_million_won));
+    }
+    let available = st
+        .services()
+        .collected
+        .ticks_days(paths.clone(), stock, now)
+        .await
+        .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
+    let Some(latest_str) = available.last() else {
+        return Ok(summary.and_then(|entry| entry.whale_net_million_won));
+    };
+    let Some(latest) = KstDate::parse_yyyymmdd(latest_str) else {
+        return Err(internal_error("체결 수집 날짜 형식이 잘못되었습니다", latest_str));
+    };
+    if let Some(entry) = summary
+        && entry.date >= latest
+    {
+        return Ok(entry.whale_net_million_won);
+    }
     let (_, latest_minutes) = cache
-        .load_tick_minutes(st, paths, stock, latest, &latest_fmt, now)
+        .load_tick_minutes(st, paths.clone(), stock, latest, latest_str, now)
         .await
         .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
     Ok((!latest_minutes.is_empty()).then(|| latest_minutes.iter().map(|bucket| bucket.whale_won).sum::<i128>() as f64 / WON_PER_MILLION))
@@ -318,10 +321,55 @@ pub(super) async fn watch_micro<H: CollectedHost>(
         let now = st.clock().now();
         let today = now.kst_date();
         let today_str = format_yyyymmdd(today);
+
+        let mut today_program: HashMap<StockCode, Option<f64>> = HashMap::with_capacity(stocks.len());
+        let mut today_whale: HashMap<StockCode, Option<f64>> = HashMap::with_capacity(stocks.len());
+        let mut need_past: Vec<StockCode> = Vec::new();
+        for &stock in &stocks {
+            let (prog_collected, prog_minutes) = cache
+                .load_program_minutes(st, paths.clone(), stock, today, &today_str, now)
+                .await
+                .map_err(|e| internal_error("수집 프로그램 자료를 읽지 못했습니다", e))?;
+            if prog_collected {
+                today_program.insert(stock, prog_minutes.last().map(|bucket| bucket.net_buy_amount_million_won as f64));
+            }
+            let (tick_collected, tick_minutes) = cache
+                .load_tick_minutes(st, paths.clone(), stock, today, &today_str, now)
+                .await
+                .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
+            if tick_collected {
+                today_whale.insert(
+                    stock,
+                    (!tick_minutes.is_empty()).then(|| tick_minutes.iter().map(|bucket| bucket.whale_won).sum::<i128>() as f64 / WON_PER_MILLION),
+                );
+            }
+            if !prog_collected || !tick_collected {
+                need_past.push(stock);
+            }
+        }
+
+        let summary_by_stock = if need_past.is_empty() {
+            HashMap::new()
+        } else {
+            cache.load_watch_summaries(st, &paths, &need_past, today).await?
+        };
+        let latest_store = if need_past.is_empty() {
+            None
+        } else {
+            latest_store_date(st, &paths).await?
+        };
+
         let mut rows = Vec::with_capacity(stocks.len());
         for stock in stocks {
-            let program_net_million_won = latest_program_net(st, &cache, paths.clone(), stock, today, &today_str, now).await?;
-            let whale_net_million_won = latest_whale_net(st, &cache, paths.clone(), stock, today, &today_str, now).await?;
+            let summary = summary_by_stock.get(&stock).copied().flatten();
+            let program_net_million_won = match today_program.get(&stock) {
+                Some(&value) => value,
+                None => fallback_raw_program_net(st, &cache, &paths, stock, summary, latest_store, now).await?,
+            };
+            let whale_net_million_won = match today_whale.get(&stock) {
+                Some(&value) => value,
+                None => fallback_raw_whale_net(st, &cache, &paths, stock, summary, latest_store, now).await?,
+            };
             if program_net_million_won.is_some() || whale_net_million_won.is_some() {
                 rows.push(WatchMicroRow {
                     symbol: symbol_code(stock),

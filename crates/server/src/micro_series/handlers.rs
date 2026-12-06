@@ -276,6 +276,7 @@ struct PreparedIntraday {
     now: KstTime,
     dates: Vec<KstDate>,
     summaries: BTreeMap<KstDate, DaySummary>,
+    raw_days: usize,
 }
 
 enum IntradayPrep {
@@ -304,10 +305,10 @@ async fn prepare_intraday<H: CollectedHost>(
             None => return Ok(IntradayPrep::State(MicroSeriesState::NotCollected)),
         },
     };
-    let summaries = cache
+    let (summaries, raw_days) = cache
         .load_closed_summaries(st, &paths, query.stock, &dates, now.kst_date(), kind.summary_columns())
         .await?;
-    Ok(IntradayPrep::Ready(PreparedIntraday { paths, now, dates, summaries }))
+    Ok(IntradayPrep::Ready(PreparedIntraday { paths, now, dates, summaries, raw_days }))
 }
 
 async fn finalize_empty_state<H: CollectedHost>(
@@ -439,6 +440,20 @@ pub(super) async fn foreign_broker_series<H: CollectedHost>(
             (true, Some(dir)) => load_archive_broker_days(st, dir, query.stock).await?,
             _ => HashSet::new(),
         };
+        if !archive_days.is_empty() {
+            let archive_fallback_days = prep
+                .dates
+                .iter()
+                .filter(|date| {
+                    matches!(prep.summaries.get(date), Some(DaySummary::Ready(buckets)) if buckets.brokers.is_empty())
+                        && archive_days.contains(&format_yyyymmdd(**date))
+                })
+                .count();
+            let max_raw_days = st.source_budget().collected_days(MAX_RANGE_DAYS);
+            if (prep.raw_days + archive_fallback_days) as i64 > max_raw_days {
+                return Err(ApiFailure::bad_request(format!("요약이 없는 날 조회는 {max_raw_days}일까지입니다")));
+            }
+        }
 
         let today = prep.now.kst_date();
         let mut any_collected = false;

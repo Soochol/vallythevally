@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use axum::{Router, body::Body, http::Request};
-use domain::{KstDate, TimeOfDay};
+use domain::{KstDate, TimeOfDay, Weekday};
 use duckdb::Connection;
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -539,17 +539,153 @@ async fn micro_series_enforces_point_budget_raw_day_limit_including_today_and_fu
     let (s_shared_10, b_shared_10) = get_json(&shared_app, &format!("/api/symbols/005930/tick-cvd?period=5m&from={from_10d}&to={to}")).await;
     assert_eq!(s_shared_10, 200, "10 raw closed days on shared should pass: {b_shared_10}");
 
+    let mut template_folder = StockMinuteFolder::new();
+    let template_idx = DayBounds::from_date(end_day).minute_from_hhmmss(TimeOfDay::hms(9, 0, 5).unwrap());
+    template_folder.add_tick(template_idx, 100_000, 1_500, Some(TradeSide::Buy));
+    template_folder.set_program(template_idx, 200, 20, 30, 10);
+    template_folder.add_broker(template_idx, Some(400), 250);
+    let template_rows = template_folder.into_rows("005930");
+    let mut first_weekday_file = None;
     for offset in 0..130 {
         let day = end_day.add_days(-offset);
-        std::fs::create_dir_all(micro_minutes::day_dir(&h.shared(), &format_date_yyyymmdd(day))).unwrap();
+        if matches!(day.weekday(), Weekday::Sat | Weekday::Sun) {
+            continue;
+        }
+        let dest = micro_minutes::symbol_bucket_path(&h.shared(), &format_date_yyyymmdd(day), "005930", DEFAULT_BUCKETS);
+        if let Some(src) = &first_weekday_file {
+            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            std::fs::copy(src, &dest).unwrap();
+        } else {
+            write_micro_minutes_parquet(&h.shared(), day, "005930", &template_rows, Some("1"));
+            first_weekday_file = Some(dest);
+        }
     }
     let from_130d = kst(end_day.add_days(-129), 0, 0, 0).unix();
     let (s_130_owner, b_130_owner) = h.get(&format!("/api/symbols/005930/tick-cvd?period=5m&from={from_130d}&to={to}")).await;
-    assert_eq!(s_130_owner, 200, "130 summarized days on 5m owner should pass: {b_130_owner}");
+    assert_eq!(s_130_owner, 200, "130 weekday-only summarized days on 5m owner should pass: {b_130_owner}");
     let (s_130_shared, b_130_shared) = get_json(&shared_app, &format!("/api/symbols/005930/tick-cvd?period=5m&from={from_130d}&to={to}")).await;
-    assert_eq!(s_130_shared, 200, "130 summarized days on 5m shared should pass: {b_130_shared}");
+    assert_eq!(s_130_shared, 200, "130 weekday-only summarized days on 5m shared should pass: {b_130_shared}");
 
     let from_139d = kst(end_day.add_days(-138), 0, 0, 0).unix();
     let (s_139, b_139) = h.get(&format!("/api/symbols/005930/tick-cvd?period=5m&from={from_139d}&to={to}")).await;
     assert_eq!(s_139, 400, "139 days on 5m (20,016 pts) should reject: {b_139}");
+}
+
+#[tokio::test]
+async fn weekday_only_summaries_with_market_holidays_pass_multi_month_ranges_on_all_four_endpoints() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared_dir = tmp.path().join("shared");
+    let end_day = date_of(23);
+    let holiday_1 = date_of(18);
+    let holiday_2 = date_of(19);
+    let cal_dir = shared_dir.join("calendar");
+    std::fs::create_dir_all(&cal_dir).unwrap();
+    std::fs::write(
+        cal_dir.join("holidays-2026.json"),
+        r#"{"version":1,"year":2026,"holidays":[{"date":20261118},{"date":20261119}]}"#,
+    )
+    .unwrap();
+
+    let mut template_folder = StockMinuteFolder::new();
+    let idx = DayBounds::from_date(end_day).minute_from_hhmmss(TimeOfDay::hms(9, 0, 5).unwrap());
+    template_folder.add_tick(idx, 100_000, 1_500, Some(TradeSide::Buy));
+    template_folder.set_program(idx, 200, 20, 30, 10);
+    template_folder.add_broker(idx, Some(400), 250);
+    let template_rows = template_folder.into_rows("005930");
+    let mut src_file = None;
+    for offset in 0..130 {
+        let day = end_day.add_days(-offset);
+        if matches!(day.weekday(), Weekday::Sat | Weekday::Sun) || day == holiday_1 || day == holiday_2 {
+            continue;
+        }
+        let dest = micro_minutes::symbol_bucket_path(&shared_dir, &format_date_yyyymmdd(day), "005930", DEFAULT_BUCKETS);
+        if let Some(src) = &src_file {
+            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            std::fs::copy(src, &dest).unwrap();
+        } else {
+            write_micro_minutes_parquet(&shared_dir, day, "005930", &template_rows, Some("1"));
+            src_file = Some(dest);
+        }
+    }
+
+    let h = Harness::with_paths(CollectorPaths::shared_only(shared_dir)).await;
+    let shared_app = routes_for::<SharedBudgetHost>().with_state(Arc::new(SharedBudgetHost(h.state.clone())));
+    let to = kst(end_day, 23, 59, 59).unix();
+
+    let from_130d = kst(end_day.add_days(-129), 0, 0, 0).unix();
+    let from_120d = kst(end_day.add_days(-119), 0, 0, 0).unix();
+    let from_38d = kst(end_day.add_days(-37), 0, 0, 0).unix();
+    let from_27d = kst(end_day.add_days(-26), 0, 0, 0).unix();
+
+    for endpoint in ["tick-cvd", "tape-velocity", "foreign-broker-series", "program-series"] {
+        let (s1, b1) = h.get(&format!("/api/symbols/005930/{endpoint}?period=5m&from={from_130d}&to={to}")).await;
+        assert_eq!(s1, 200, "owner 130d 5m {endpoint}: {b1}");
+        assert!(!b1["points"].as_array().unwrap().is_empty(), "owner 130d 5m {endpoint}");
+
+        let (s2, b2) = h.get(&format!("/api/symbols/005930/{endpoint}?period=60m&from={from_120d}&to={to}")).await;
+        assert_eq!(s2, 200, "owner 120d 60m {endpoint}: {b2}");
+
+        let (s3, b3) = get_json(&shared_app, &format!("/api/symbols/005930/{endpoint}?period=5m&from={from_38d}&to={to}")).await;
+        assert_eq!(s3, 200, "shared 38d 5m {endpoint}: {b3}");
+
+        let (s4, b4) = get_json(&shared_app, &format!("/api/symbols/005930/{endpoint}?period=1m&from={from_27d}&to={to}")).await;
+        assert_eq!(s4, 200, "shared 27d 1m with holidays {endpoint}: {b4}");
+    }
+}
+
+#[tokio::test]
+async fn foreign_broker_series_counts_hoga_archive_fallback_days_against_raw_limit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared_dir = tmp.path().join("shared");
+    let archive_dir = tmp.path().join("archive");
+    let end_day = date_of(23);
+
+    let mut folder = StockMinuteFolder::new();
+    let idx = DayBounds::from_date(end_day).minute_from_hhmmss(TimeOfDay::hms(9, 0, 5).unwrap());
+    folder.add_tick(idx, 100_000, 1_200, Some(TradeSide::Buy));
+    let ticks_only_rows = folder.into_rows("005930");
+    let mut sum_src = None;
+    let mut trading_days = Vec::new();
+    let mut cursor = end_day;
+    while trading_days.len() < 35 {
+        if !matches!(cursor.weekday(), Weekday::Sat | Weekday::Sun) {
+            let day_str = format_date_yyyymmdd(cursor);
+            let dest = micro_minutes::symbol_bucket_path(&shared_dir, &day_str, "005930", DEFAULT_BUCKETS);
+            if let Some(src) = &sum_src {
+                std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+                std::fs::copy(src, &dest).unwrap();
+            } else {
+                write_micro_minutes_parquet(&shared_dir, cursor, "005930", &ticks_only_rows, Some("1"));
+                sum_src = Some(dest);
+            }
+            write_archive_foreign_brokers(&archive_dir, &day_str, "005930", 5_000, 1_500);
+            trading_days.push(cursor);
+        }
+        cursor = cursor.add_days(-1);
+    }
+
+    let paths = CollectorPaths::shared_only(shared_dir).with_archive(Some(archive_dir));
+    let h = Harness::with_paths(paths).await;
+    let shared_app = routes_for::<SharedBudgetHost>().with_state(Arc::new(SharedBudgetHost(h.state.clone())));
+    let to = kst(end_day, 23, 59, 59).unix();
+
+    let from_15_trading = kst(trading_days[14], 0, 0, 0).unix();
+    let (s_shared_15, b_shared_15) =
+        get_json(&shared_app, &format!("/api/symbols/005930/foreign-broker-series?period=5m&from={from_15_trading}&to={to}")).await;
+    assert_eq!(s_shared_15, 400, "shared 15 archive-fallback days must reject: {b_shared_15}");
+
+    let from_10_trading = kst(trading_days[9], 0, 0, 0).unix();
+    let (s_shared_10, b_shared_10) =
+        get_json(&shared_app, &format!("/api/symbols/005930/foreign-broker-series?period=5m&from={from_10_trading}&to={to}")).await;
+    assert_eq!(s_shared_10, 200, "shared 10 archive-fallback days should pass: {b_shared_10}");
+    assert_eq!(b_shared_10["points"].as_array().unwrap().len(), 10);
+
+    let from_35_trading = kst(trading_days[34], 0, 0, 0).unix();
+    let (s_owner_35, b_owner_35) = h.get(&format!("/api/symbols/005930/foreign-broker-series?period=5m&from={from_35_trading}&to={to}")).await;
+    assert_eq!(s_owner_35, 400, "owner 35 archive-fallback days must reject: {b_owner_35}");
+
+    let from_31_trading = kst(trading_days[30], 0, 0, 0).unix();
+    let (s_owner_31, b_owner_31) = h.get(&format!("/api/symbols/005930/foreign-broker-series?period=5m&from={from_31_trading}&to={to}")).await;
+    assert_eq!(s_owner_31, 200, "owner 31 archive-fallback days should pass: {b_owner_31}");
+    assert_eq!(b_owner_31["points"].as_array().unwrap().len(), 31);
 }

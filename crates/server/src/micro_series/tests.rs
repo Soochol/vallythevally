@@ -702,3 +702,179 @@ async fn bench_250_days_single_stock_1m_summary_read() {
     assert_eq!(total_minutes, 250 * 390);
     assert!(median_ms <= 500.0, "250일 1분 읽기 중앙값이 500ms를 넘었습니다: {median_ms:.1}ms");
 }
+
+fn write_bucket_rows(shared_dir: &Path, day: KstDate, bucket: usize, rows: &[MicroMinuteRow], buckets: usize) {
+    let date_str = format_yyyymmdd(day);
+    let bucket_path = micro_minutes::bucket_path(shared_dir, &date_str, bucket);
+    std::fs::create_dir_all(bucket_path.parent().unwrap()).unwrap();
+    let cols = SCHEMA_COLUMNS
+        .iter()
+        .map(|col| {
+            let ty = match col.data_type {
+                ColumnType::Utf8 => "VARCHAR",
+                ColumnType::Int32 => "INTEGER",
+                ColumnType::Int64 => "BIGINT",
+            };
+            format!("{} {ty}", col.name)
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!("SET threads = 1; CREATE TABLE rows ({cols});")).unwrap();
+    let mut appender = conn.appender("rows").unwrap();
+    for row in rows {
+        let (p_qty, p_net_m, p_buy_m, p_sell_m) = match row.program {
+            Some(p) => (Some(p.net_buy_qty), Some(p.net_buy_million_won), Some(p.buy_million_won), Some(p.sell_million_won)),
+            None => (None, None, None, None),
+        };
+        let (b_est, b_top5) = match row.broker {
+            Some(b) => (b.foreign_est_net_qty, Some(b.top5_foreign_net_qty)),
+            None => (None, None),
+        };
+        appender
+            .append_row(params![
+                row.symbol,
+                row.minute,
+                row.tick.trades,
+                row.tick.buy_volume,
+                row.tick.sell_volume,
+                row.tick.total_traded_won,
+                row.tick.whale_net_won,
+                row.tick.large_net_won,
+                row.tick.mid_net_won,
+                row.tick.retail_net_won,
+                p_qty,
+                p_net_m,
+                p_buy_m,
+                p_sell_m,
+                b_est,
+                b_top5,
+            ])
+            .unwrap();
+    }
+    appender.flush().unwrap();
+    drop(appender);
+    let escaped = bucket_path.to_str().unwrap().replace('\'', "''");
+    conn.execute_batch(&format!(
+        "COPY (SELECT * FROM rows ORDER BY {COL_SYMBOL}, {COL_MINUTE}) TO '{escaped}' \
+         (FORMAT PARQUET, COMPRESSION ZSTD, KV_METADATA {{ '{METADATA_FORMAT_VERSION}': '1', '{METADATA_BUCKETS}': '{buckets}' }});"
+    ))
+    .unwrap();
+}
+
+#[tokio::test]
+async fn watch_micro_batches_all_stocks_in_single_summary_load_and_caches_warm_requests() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared_dir = tmp.path().join("shared");
+    let latest_day = date(23);
+    let older_day = latest_day.add_days(-15);
+
+    let symbols: Vec<String> = (0..40).map(|i| format!("{:06}", 100_000 + i)).collect();
+    let mut latest_by_bucket: std::collections::BTreeMap<usize, Vec<MicroMinuteRow>> = std::collections::BTreeMap::new();
+    let mut older_by_bucket: std::collections::BTreeMap<usize, Vec<MicroMinuteRow>> = std::collections::BTreeMap::new();
+    for (idx, code) in symbols.iter().enumerate() {
+        let bucket = micro_minutes::bucket_of(code, DEFAULT_BUCKETS);
+        let row = sample_row(code, 540);
+        if idx < 30 {
+            latest_by_bucket.entry(bucket).or_default().push(row);
+        } else {
+            older_by_bucket.entry(bucket).or_default().push(row);
+        }
+    }
+    for (bucket, rows) in latest_by_bucket {
+        write_bucket_rows(&shared_dir, latest_day, bucket, &rows, DEFAULT_BUCKETS);
+    }
+    for (bucket, rows) in older_by_bucket {
+        write_bucket_rows(&shared_dir, older_day, bucket, &rows, DEFAULT_BUCKETS);
+    }
+
+    let host = test_collected_reads(kst(date(24), 10, 0, 0), CollectorPaths::shared_only(shared_dir));
+    let cache = Arc::new(MicroSeriesCache::new());
+    let app = routes_with_cache::<CollectedReads>(Arc::clone(&cache)).with_state(host);
+
+    let query = format!("/api/watch/micro?symbols={}", symbols.join(","));
+    let res1 = app.clone().oneshot(Request::get(&query).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res1.status().as_u16(), 200);
+    let body1: Value = serde_json::from_slice(&res1.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(body1["state"], "ready");
+    assert_eq!(body1["rows"].as_array().unwrap().len(), 40);
+    assert_eq!(cache.summary_query_count(), 1);
+
+    let res2 = app.clone().oneshot(Request::get(&query).body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(res2.status().as_u16(), 200);
+    let body2: Value = serde_json::from_slice(&res2.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(body2, body1);
+    assert_eq!(cache.summary_query_count(), 1);
+}
+
+#[tokio::test]
+#[ignore]
+async fn bench_watch_micro_200_stocks_250_days() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared_dir = tmp.path().join("shared");
+    let latest_day = KstDate::new(2026, 11, 23).unwrap();
+    let old_active_day = latest_day.add_days(-70);
+
+    let symbols: Vec<String> = (0..200).map(|i| format!("{:06}", 100_000 + i)).collect();
+    let mut latest_by_bucket: std::collections::BTreeMap<usize, Vec<MicroMinuteRow>> = std::collections::BTreeMap::new();
+    let mut old_by_bucket: std::collections::BTreeMap<usize, Vec<MicroMinuteRow>> = std::collections::BTreeMap::new();
+    for (idx, code) in symbols.iter().enumerate() {
+        let bucket = micro_minutes::bucket_of(code, DEFAULT_BUCKETS);
+        if idx < 150 {
+            latest_by_bucket.entry(bucket).or_default().push(sample_row(code, 540));
+        } else {
+            old_by_bucket.entry(bucket).or_default().push(sample_row(code, 540));
+        }
+    }
+    let filler_bucket = micro_minutes::bucket_of("999999", DEFAULT_BUCKETS);
+    let filler_row = sample_row("999999", 540);
+    let filler_day = latest_day.add_days(-1);
+    write_bucket_rows(&shared_dir, filler_day, filler_bucket, &[filler_row], DEFAULT_BUCKETS);
+    let filler_src = micro_minutes::bucket_path(&shared_dir, &format_yyyymmdd(filler_day), filler_bucket);
+
+    for offset in 0..250 {
+        let day = latest_day.add_days(-offset);
+        if day == latest_day {
+            for (&bucket, rows) in &latest_by_bucket {
+                write_bucket_rows(&shared_dir, day, bucket, rows, DEFAULT_BUCKETS);
+            }
+        } else if day == old_active_day {
+            for (&bucket, rows) in &old_by_bucket {
+                write_bucket_rows(&shared_dir, day, bucket, rows, DEFAULT_BUCKETS);
+            }
+        } else if day != filler_day {
+            let dest = micro_minutes::bucket_path(&shared_dir, &format_yyyymmdd(day), filler_bucket);
+            std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            std::fs::copy(&filler_src, &dest).unwrap();
+        }
+    }
+
+    let host = test_collected_reads(kst(latest_day.add_days(1), 10, 0, 0), CollectorPaths::shared_only(shared_dir));
+    let cache = MicroSeriesCache::new();
+    let stock_codes: Vec<StockCode> = symbols.iter().map(|s| StockCode::parse(s).unwrap()).collect();
+
+    let started_cold = Instant::now();
+    let cold_map = cache
+        .load_watch_summaries(host.as_ref(), &host.collector_paths(), &stock_codes, latest_day.add_days(1))
+        .await
+        .unwrap();
+    let cold_ms = started_cold.elapsed().as_secs_f64() * 1000.0;
+    let found_count = cold_map.values().filter(|v| v.is_some()).count();
+
+    let started_warm = Instant::now();
+    let warm_map = cache
+        .load_watch_summaries(host.as_ref(), &host.collector_paths(), &stock_codes, latest_day.add_days(1))
+        .await
+        .unwrap();
+    let warm_ms = started_warm.elapsed().as_secs_f64() * 1000.0;
+
+    println!(
+        "watch_micro 200 stocks x 250 days (50 active 70d ago): cold={cold_ms:.1} ms, warm={warm_ms:.1} ms, queries={}, found={found_count}/200",
+        cache.summary_query_count()
+    );
+    assert_eq!(found_count, 200);
+    assert_eq!(warm_map.len(), 200);
+    assert_eq!(cache.summary_query_count(), 1);
+    assert!(cold_ms <= 1_000.0, "200종목 250일 cold 읽기가 1초를 넘었습니다: {cold_ms:.1}ms");
+    assert!(warm_ms <= 50.0, "200종목 250일 warm 읽기가 50ms를 넘었습니다: {warm_ms:.1}ms");
+}

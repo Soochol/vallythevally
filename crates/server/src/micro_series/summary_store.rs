@@ -1,14 +1,15 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use domain::{KstDate, StockCode};
 use duckdb::{Connection, Row, params};
 
+use crate::calendar::TradingDayCalendar;
 use crate::collected_store::{self, CollectedStore, DayIndexState};
 use crate::shared_data::CollectorPaths;
-use super::handlers::format_yyyymmdd;
 use crate::shared_data::micro_minutes::{
     self, BrokerMinuteBucket, COL_BUY_VOLUME, COL_FOREIGN_EST_NET_QTY, COL_LARGE_NET_WON, COL_MID_NET_WON, COL_MINUTE,
     COL_PROGRAM_BUY_MILLION_WON, COL_PROGRAM_NET_BUY_MILLION_WON, COL_PROGRAM_NET_BUY_QTY, COL_PROGRAM_SELL_MILLION_WON,
@@ -16,6 +17,9 @@ use crate::shared_data::micro_minutes::{
     DEFAULT_BUCKETS, DayBounds, FORMAT_VERSION, METADATA_BUCKETS, METADATA_FORMAT_VERSION, MINUTES_PER_DAY, ProgramMinuteBucket,
     TickMinuteBucket,
 };
+
+use super::WON_PER_MILLION;
+use super::handlers::format_yyyymmdd;
 
 const LATEST_SCAN_CHUNK_DAYS: usize = 32;
 
@@ -48,8 +52,24 @@ pub(super) enum SummaryLoadError {
 
 pub(super) struct ClosedSummaryLoad {
     pub days: BTreeMap<KstDate, DaySummary>,
+    pub raw_days: usize,
     #[cfg(test)]
     pub ran_duckdb_query: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct WatchSummaryEntry {
+    pub date: KstDate,
+    pub program_net_million_won: Option<f64>,
+    pub whale_net_million_won: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct WatchSummaryStamp {
+    pub dates_count: usize,
+    pub newest_date: Option<KstDate>,
+    pub root_modified: Option<SystemTime>,
+    pub newest_dir_modified: Option<SystemTime>,
 }
 
 struct CandidateDay {
@@ -59,7 +79,8 @@ struct CandidateDay {
 }
 
 struct ScannedClosedDays {
-    no_dir_dates: Vec<KstDate>,
+    missing_trading_dates: Vec<KstDate>,
+    non_trading_missing_dates: Vec<KstDate>,
     empty_summary_dates: Vec<KstDate>,
     candidates: Vec<CandidateDay>,
 }
@@ -103,47 +124,66 @@ async fn load_closed_summaries_inner(
     if closed_dates.is_empty() {
         return Ok(ClosedSummaryLoad {
             days: BTreeMap::new(),
+            raw_days: non_closed_days,
             #[cfg(test)]
             ran_duckdb_query: false,
         });
     }
     let Some(shared_dir) = paths.shared_dir() else {
-        if (non_closed_days + closed_dates.len()) as i64 > max_raw_days {
+        let total_raw = non_closed_days + closed_dates.len();
+        if total_raw as i64 > max_raw_days {
             return Err(SummaryLoadError::RawLimitExceeded);
         }
         return Ok(ClosedSummaryLoad {
             days: closed_dates.iter().map(|&date| (date, DaySummary::NoSummary)).collect(),
+            raw_days: total_raw,
             #[cfg(test)]
             ran_duckdb_query: false,
         });
     };
 
+    let paths_scan = paths.clone();
     let shared_dir_owned = shared_dir.to_path_buf();
-    let hoga_dir_owned = paths.hoga_dir().map(Path::to_path_buf);
     let closed_dates_owned = closed_dates.to_vec();
     let store_scan = Arc::clone(store);
     let scanned = tokio::task::spawn_blocking(move || {
-        scan_closed_day_files(&store_scan, &shared_dir_owned, hoga_dir_owned.as_deref(), stock, &closed_dates_owned)
+        scan_closed_day_files(&store_scan, &paths_scan, &shared_dir_owned, stock, &closed_dates_owned)
     })
     .await
     .map_err(|e| SummaryLoadError::Io(format!("분 요약 폴더 확인 작업이 실패했습니다: {e}")))?
     .map_err(SummaryLoadError::Io)?;
 
-    if (non_closed_days + scanned.no_dir_dates.len()) as i64 > max_raw_days {
+    if (non_closed_days + scanned.missing_trading_dates.len()) as i64 > max_raw_days {
         return Err(SummaryLoadError::RawLimitExceeded);
     }
 
-    let mut out = BTreeMap::new();
-    for date in &scanned.no_dir_dates {
-        out.insert(*date, DaySummary::NoSummary);
-    }
-    for date in &scanned.empty_summary_dates {
-        out.insert(*date, DaySummary::Ready(DaySummaryBuckets::default()));
-    }
-
     if scanned.candidates.is_empty() {
+        let has_valid_summary = !scanned.empty_summary_dates.is_empty();
+        let effective_raw_days = if has_valid_summary {
+            non_closed_days + scanned.missing_trading_dates.len()
+        } else {
+            non_closed_days + closed_dates.len()
+        };
+        if effective_raw_days as i64 > max_raw_days {
+            return Err(SummaryLoadError::RawLimitExceeded);
+        }
+        let mut out = BTreeMap::new();
+        for date in scanned.missing_trading_dates {
+            out.insert(date, DaySummary::NoSummary);
+        }
+        for date in scanned.non_trading_missing_dates {
+            if has_valid_summary {
+                out.insert(date, DaySummary::Ready(DaySummaryBuckets::default()));
+            } else {
+                out.insert(date, DaySummary::NoSummary);
+            }
+        }
+        for date in scanned.empty_summary_dates {
+            out.insert(date, DaySummary::Ready(DaySummaryBuckets::default()));
+        }
         return Ok(ClosedSummaryLoad {
             days: out,
+            raw_days: effective_raw_days,
             #[cfg(test)]
             ran_duckdb_query: false,
         });
@@ -152,22 +192,30 @@ async fn load_closed_summaries_inner(
     let permit = store.acquire_permit().await.map_err(SummaryLoadError::Io)?;
     let store_read = Arc::clone(store);
     let shared_dir_read = shared_dir.to_path_buf();
-    let candidates = scanned.candidates;
-    let base_raw_days = non_closed_days + scanned.no_dir_dates.len();
+    let closed_count = closed_dates.len();
 
-    let queried = tokio::task::spawn_blocking(move || {
+    let (days, raw_days) = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         if let Some(hook) = on_blocking_enter {
             hook();
         }
-        read_candidate_files(&store_read, &shared_dir_read, stock, candidates, columns, base_raw_days, max_raw_days)
+        read_candidate_files(ReadCandidatesParams {
+            store: &store_read,
+            shared_dir: &shared_dir_read,
+            stock,
+            scanned,
+            closed_count,
+            non_closed_days,
+            columns,
+            max_raw_days,
+        })
     })
     .await
     .map_err(|e| SummaryLoadError::Io(format!("분 요약 읽기 작업이 실패했습니다: {e}")))??;
 
-    out.extend(queried);
     Ok(ClosedSummaryLoad {
-        days: out,
+        days,
+        raw_days,
         #[cfg(test)]
         ran_duckdb_query: true,
     })
@@ -192,14 +240,14 @@ pub(super) async fn latest_summary_day(
 
     let permit = store.acquire_permit().await?;
     let store_read = Arc::clone(store);
+    let paths_read = paths.clone();
     let shared_dir_read = shared_dir.to_path_buf();
-    let hoga_dir_read = paths.hoga_dir().map(Path::to_path_buf);
 
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let conn = store_read.connect()?;
         for chunk in desc_dates.chunks(LATEST_SCAN_CHUNK_DAYS) {
-            let scanned = scan_closed_day_files(&store_read, &shared_dir_read, hoga_dir_read.as_deref(), stock, chunk)?;
+            let scanned = scan_closed_day_files(&store_read, &paths_read, &shared_dir_read, stock, chunk)?;
             if scanned.candidates.is_empty() {
                 continue;
             }
@@ -215,6 +263,221 @@ pub(super) async fn latest_summary_day(
     })
     .await
     .map_err(|e| format!("분 요약 최신 날짜 조회 작업이 실패했습니다: {e}"))?
+}
+
+pub(super) async fn read_watch_summary_stamp(
+    paths: &CollectorPaths,
+    before_date: KstDate,
+) -> Result<Option<(WatchSummaryStamp, Vec<KstDate>)>, String> {
+    let Some(shared_dir) = paths.shared_dir() else {
+        return Ok(None);
+    };
+    let shared_dir_owned = shared_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let desc_dates = list_summary_dates_desc(&shared_dir_owned, before_date)?;
+        if desc_dates.is_empty() {
+            return Ok(None);
+        }
+        let root_modified = std::fs::metadata(micro_minutes::root_dir(&shared_dir_owned))
+            .ok()
+            .and_then(|meta| meta.modified().ok());
+        let newest_date = desc_dates.first().copied();
+        let newest_dir_modified = newest_date
+            .and_then(|date| std::fs::metadata(micro_minutes::day_dir(&shared_dir_owned, &format_yyyymmdd(date))).ok())
+            .and_then(|meta| meta.modified().ok());
+        Ok(Some((
+            WatchSummaryStamp { dates_count: desc_dates.len(), newest_date, root_modified, newest_dir_modified },
+            desc_dates,
+        )))
+    })
+    .await
+    .map_err(|e| format!("분 요약 디렉터리 확인 작업이 실패했습니다: {e}"))?
+}
+
+pub(super) async fn load_watch_summaries_batch(
+    store: &Arc<CollectedStore>,
+    paths: &CollectorPaths,
+    stocks: &[StockCode],
+    desc_dates: Vec<KstDate>,
+) -> Result<HashMap<StockCode, Option<WatchSummaryEntry>>, String> {
+    let mut empty: HashMap<StockCode, Option<WatchSummaryEntry>> = stocks.iter().copied().map(|stock| (stock, None)).collect();
+    let Some(shared_dir) = paths.shared_dir() else {
+        return Ok(empty);
+    };
+    if stocks.is_empty() || desc_dates.is_empty() {
+        return Ok(empty);
+    }
+
+    let permit = store.acquire_permit().await?;
+    let store_read = Arc::clone(store);
+    let shared_dir_read = shared_dir.to_path_buf();
+    let stocks_owned = stocks.to_vec();
+
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        let conn = store_read.connect()?;
+        let mut remaining: HashSet<StockCode> = stocks_owned.iter().copied().collect();
+        let mut offset = 0usize;
+        let mut chunk_index = 0usize;
+        while offset < desc_dates.len() && !remaining.is_empty() {
+            let chunk_len = match chunk_index {
+                0 => 1,
+                1 => 7,
+                2 => 16,
+                _ => LATEST_SCAN_CHUNK_DAYS,
+            };
+            let end = (offset + chunk_len).min(desc_dates.len());
+            let chunk = &desc_dates[offset..end];
+            offset = end;
+            chunk_index += 1;
+
+            let valid_days = resolve_chunk_day_buckets(&conn, &shared_dir_read, chunk)?;
+            if valid_days.is_empty() {
+                continue;
+            }
+            let chunk_files = collect_chunk_bucket_files(&shared_dir_read, &valid_days, &remaining)?;
+            if chunk_files.is_empty() {
+                continue;
+            }
+            let chunk_hits = query_watch_chunk_resilient(&conn, &chunk_files, &remaining);
+            for (stock, entry) in chunk_hits {
+                empty.insert(stock, Some(entry));
+                remaining.remove(&stock);
+            }
+        }
+        Ok(empty)
+    })
+    .await
+    .map_err(|e| format!("관심종목 분 요약 일괄 조회 작업이 실패했습니다: {e}"))?
+}
+
+fn resolve_chunk_day_buckets(conn: &Connection, shared_dir: &Path, dates: &[KstDate]) -> Result<Vec<(KstDate, String, usize)>, String> {
+    let mut probes: Vec<(KstDate, String, String)> = Vec::with_capacity(dates.len());
+    for &date in dates {
+        let date_str = format_yyyymmdd(date);
+        let dir = micro_minutes::day_dir(shared_dir, &date_str);
+        if let Some(probe_path) = first_parquet_in_dir(&dir)? {
+            probes.push((date, date_str, probe_path));
+        }
+    }
+    if probes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let probe_paths: Vec<String> = probes.iter().map(|(_, _, path)| path.clone()).collect();
+    let meta = read_kv_metadata_resilient(conn, &probe_paths);
+    let expected_version = FORMAT_VERSION.to_string();
+    let mut valid = Vec::with_capacity(probes.len());
+    for (date, date_str, probe_path) in probes {
+        if let Some(buckets) = parse_valid_buckets(meta.get(&probe_path), &expected_version) {
+            valid.push((date, date_str, buckets));
+        }
+    }
+    Ok(valid)
+}
+
+fn collect_chunk_bucket_files(
+    shared_dir: &Path,
+    valid_days: &[(KstDate, String, usize)],
+    remaining: &HashSet<StockCode>,
+) -> Result<Vec<(KstDate, String)>, String> {
+    let mut files = Vec::new();
+    for (date, date_str, buckets) in valid_days {
+        let mut bucket_ids = BTreeSet::new();
+        for stock in remaining {
+            bucket_ids.insert(micro_minutes::bucket_of(stock.as_str(), *buckets));
+        }
+        for bucket in bucket_ids {
+            let path = micro_minutes::bucket_path(shared_dir, date_str, bucket);
+            if collected_store::file_exists(&path)? {
+                files.push((*date, collected_store::path_str(&path)?.to_owned()));
+            }
+        }
+    }
+    Ok(files)
+}
+
+fn query_watch_chunk_resilient(
+    conn: &Connection,
+    chunk_files: &[(KstDate, String)],
+    remaining: &HashSet<StockCode>,
+) -> HashMap<StockCode, WatchSummaryEntry> {
+    match query_watch_files_batch(conn, chunk_files, remaining) {
+        Ok(hits) => hits,
+        Err(batch_err) => {
+            tracing::warn!(reason = %batch_err, files = chunk_files.len(), "관심종목 분 요약 일괄 조회 실패로 파일별 조회로 전환합니다");
+            let mut merged: HashMap<StockCode, WatchSummaryEntry> = HashMap::new();
+            for item in chunk_files {
+                match query_watch_files_batch(conn, std::slice::from_ref(item), remaining) {
+                    Ok(single_hits) => {
+                        for (stock, entry) in single_hits {
+                            merged
+                                .entry(stock)
+                                .and_modify(|current| {
+                                    if entry.date > current.date {
+                                        *current = entry;
+                                    }
+                                })
+                                .or_insert(entry);
+                        }
+                    }
+                    Err(single_err) => {
+                        tracing::warn!(path = %item.1, reason = %single_err, "손상된 관심종목 분 요약 파일을 건너뜁니다");
+                    }
+                }
+            }
+            merged
+        }
+    }
+}
+
+fn query_watch_files_batch(
+    conn: &Connection,
+    files: &[(KstDate, String)],
+    remaining: &HashSet<StockCode>,
+) -> Result<HashMap<StockCode, WatchSummaryEntry>, String> {
+    let path_to_date: HashMap<&str, KstDate> = files.iter().map(|(date, path)| (path.as_str(), *date)).collect();
+    let paths: Vec<String> = files.iter().map(|(_, path)| path.clone()).collect();
+    let path_list = sql_path_list(&paths);
+    let mut stock_codes: Vec<&str> = remaining.iter().map(StockCode::as_str).collect();
+    stock_codes.sort_unstable();
+    let symbol_list = stock_codes.iter().map(|code| sql_string_literal(code)).collect::<Vec<_>>().join(", ");
+
+    let sql = format!(
+        "SELECT filename, {COL_SYMBOL}, \
+                CAST(SUM(CASE WHEN {COL_TRADES} > 0 THEN {COL_WHALE_NET_WON} ELSE 0 END) AS DOUBLE) AS whale_sum, \
+                COUNT(*) FILTER (WHERE {COL_TRADES} > 0) AS tick_rows, \
+                arg_max({COL_PROGRAM_NET_BUY_MILLION_WON}, {COL_MINUTE}) FILTER (WHERE {COL_PROGRAM_NET_BUY_MILLION_WON} IS NOT NULL) AS last_prog_net \
+         FROM read_parquet([{path_list}], filename = true) \
+         WHERE {COL_SYMBOL} IN ({symbol_list}) \
+         GROUP BY filename, {COL_SYMBOL}"
+    );
+
+    let mut stmt = conn.prepare(&sql).map_err(|e| format!("관심종목 분 요약 질의 준비 실패: {e}"))?;
+    let mut rows = stmt.query([]).map_err(|e| format!("관심종목 분 요약 읽기 실패: {e}"))?;
+    let mut best: HashMap<StockCode, WatchSummaryEntry> = HashMap::new();
+    while let Some(row) = rows.next().map_err(|e| format!("관심종목 분 요약 행 읽기 실패: {e}"))? {
+        let filename: String = row.get(0).map_err(|e| format!("관심종목 파일명 읽기 실패: {e}"))?;
+        let symbol_raw: String = row.get(1).map_err(|e| format!("관심종목 코드 읽기 실패: {e}"))?;
+        let whale_sum: f64 = row.get(2).map_err(|e| format!("관심종목 고래 합계 읽기 실패: {e}"))?;
+        let tick_rows: i64 = row.get(3).map_err(|e| format!("관심종목 체결 행 수 읽기 실패: {e}"))?;
+        let last_prog_net: Option<i64> = row.get(4).map_err(|e| format!("관심종목 프로그램 순매수 읽기 실패: {e}"))?;
+
+        let Some(&date) = path_to_date.get(filename.as_str()) else { continue };
+        let Ok(stock) = StockCode::parse(&symbol_raw) else { continue };
+        let entry = WatchSummaryEntry {
+            date,
+            program_net_million_won: last_prog_net.map(|v| v as f64),
+            whale_net_million_won: (tick_rows > 0).then_some(whale_sum / WON_PER_MILLION),
+        };
+        best.entry(stock)
+            .and_modify(|current| {
+                if entry.date > current.date {
+                    *current = entry;
+                }
+            })
+            .or_insert(entry);
+    }
+    Ok(best)
 }
 
 fn dir_exists(path: &Path) -> Result<bool, String> {
@@ -284,14 +547,24 @@ fn hint_buckets_for_day(store: &CollectedStore, hoga_dir: Option<&Path>, date_st
     }
 }
 
+fn raw_store_day_exists(hoga_dir: Option<&Path>, date_str: &str) -> Result<bool, String> {
+    let Some(dir) = hoga_dir else {
+        return Ok(false);
+    };
+    dir_exists(&dir.join("store").join(date_str))
+}
+
 fn scan_closed_day_files(
     store: &CollectedStore,
+    paths: &CollectorPaths,
     shared_dir: &Path,
-    hoga_dir: Option<&Path>,
     stock: StockCode,
     closed_dates: &[KstDate],
 ) -> Result<ScannedClosedDays, String> {
-    let mut no_dir_dates = Vec::new();
+    let calendar = TradingDayCalendar::load(paths, closed_dates.iter().map(|date| date.year()));
+    let hoga_dir = paths.hoga_dir();
+    let mut missing_trading_dates = Vec::new();
+    let mut non_trading_missing_dates = Vec::new();
     let mut empty_summary_dates = Vec::new();
     let mut candidates = Vec::new();
 
@@ -299,7 +572,11 @@ fn scan_closed_day_files(
         let date_str = format_yyyymmdd(date);
         let day_dir = micro_minutes::day_dir(shared_dir, &date_str);
         if !dir_exists(&day_dir)? {
-            no_dir_dates.push(date);
+            if calendar.is_trading_day(date) || raw_store_day_exists(hoga_dir, &date_str)? {
+                missing_trading_dates.push(date);
+            } else {
+                non_trading_missing_dates.push(date);
+            }
             continue;
         }
         let hint_buckets = hint_buckets_for_day(store, hoga_dir, &date_str);
@@ -318,7 +595,7 @@ fn scan_closed_day_files(
         }
     }
 
-    Ok(ScannedClosedDays { no_dir_dates, empty_summary_dates, candidates })
+    Ok(ScannedClosedDays { missing_trading_dates, non_trading_missing_dates, empty_summary_dates, candidates })
 }
 
 fn sql_string_literal(value: &str) -> String {
@@ -340,7 +617,7 @@ fn query_kv_metadata_batch(conn: &Connection, paths: &[String]) -> Result<FileKv
          FROM parquet_kv_metadata([{path_list}]) \
          WHERE CAST(key AS VARCHAR) IN ({version_key}, {buckets_key})"
     );
-    let mut meta_by_file: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
+    let mut meta_by_file: FileKvMeta = HashMap::new();
     let mut stmt = conn.prepare(&sql).map_err(|e| format!("분 요약 메타데이터 질의 준비 실패: {e}"))?;
     let rows = stmt
         .query_map([], |row| {
@@ -438,34 +715,23 @@ fn resolve_valid_day_files(
     Ok(ResolvedDayFiles { valid_files, empty_dates, invalid_dates })
 }
 
-fn read_candidate_files(
-    store: &CollectedStore,
-    shared_dir: &Path,
+struct ReadCandidatesParams<'a> {
+    store: &'a CollectedStore,
+    shared_dir: &'a Path,
     stock: StockCode,
-    candidates: Vec<CandidateDay>,
+    scanned: ScannedClosedDays,
+    closed_count: usize,
+    non_closed_days: usize,
     columns: SummaryColumns,
-    base_raw_days: usize,
     max_raw_days: i64,
-) -> Result<BTreeMap<KstDate, DaySummary>, SummaryLoadError> {
+}
+
+fn read_candidate_files(params: ReadCandidatesParams<'_>) -> Result<(BTreeMap<KstDate, DaySummary>, usize), SummaryLoadError> {
+    let ReadCandidatesParams { store, shared_dir, stock, scanned, closed_count, non_closed_days, columns, max_raw_days } = params;
     let conn = store.connect().map_err(SummaryLoadError::Io)?;
-    let resolved = resolve_valid_day_files(&conn, shared_dir, stock, &candidates).map_err(SummaryLoadError::Io)?;
+    let resolved = resolve_valid_day_files(&conn, shared_dir, stock, &scanned.candidates).map_err(SummaryLoadError::Io)?;
 
-    let mut total_raw_days = base_raw_days + resolved.invalid_dates.len();
-    if total_raw_days as i64 > max_raw_days {
-        return Err(SummaryLoadError::RawLimitExceeded);
-    }
-
-    let mut out = BTreeMap::new();
-    for date in resolved.invalid_dates {
-        out.insert(date, DaySummary::NoSummary);
-    }
-    for date in resolved.empty_dates {
-        out.insert(date, DaySummary::Ready(DaySummaryBuckets::default()));
-    }
-    if resolved.valid_files.is_empty() {
-        return Ok(out);
-    }
-
+    let mut degraded_days = 0usize;
     let mut by_date: BTreeMap<KstDate, DaySummaryBuckets> = BTreeMap::new();
     let mut path_to_day: HashMap<String, (KstDate, i64)> = HashMap::with_capacity(resolved.valid_files.len());
     let mut valid_paths = Vec::with_capacity(resolved.valid_files.len());
@@ -476,7 +742,10 @@ fn read_candidate_files(
         valid_paths.push(path.clone());
     }
 
-    if let Err(batch_err) = query_summary_files(&conn, &valid_paths, stock.as_str(), columns, &path_to_day, &mut by_date) {
+    let mut degraded_dates = Vec::new();
+    if !valid_paths.is_empty()
+        && let Err(batch_err) = query_summary_files(&conn, &valid_paths, stock.as_str(), columns, &path_to_day, &mut by_date)
+    {
         tracing::warn!(reason = %batch_err, files = valid_paths.len(), "분 요약 일괄 읽기 실패로 파일별 읽기로 전환합니다");
         by_date.clear();
         for (date, path) in &resolved.valid_files {
@@ -484,22 +753,52 @@ fn read_candidate_files(
             if let Err(file_err) = query_summary_files(&conn, std::slice::from_ref(path), stock.as_str(), columns, &path_to_day, &mut by_date) {
                 tracing::warn!(path = %path, reason = %file_err, "손상된 분 요약 파일을 원본 폴백으로 넘깁니다");
                 by_date.remove(date);
-                out.insert(*date, DaySummary::NoSummary);
-                total_raw_days += 1;
+                degraded_dates.push(*date);
+                degraded_days += 1;
             }
-        }
-        if total_raw_days as i64 > max_raw_days {
-            return Err(SummaryLoadError::RawLimitExceeded);
         }
     }
 
+    let valid_summary_days = scanned.empty_summary_dates.len() + resolved.empty_dates.len() + by_date.len();
+    let effective_raw_days = if valid_summary_days > 0 {
+        non_closed_days + scanned.missing_trading_dates.len() + resolved.invalid_dates.len() + degraded_days
+    } else {
+        non_closed_days + closed_count
+    };
+    if effective_raw_days as i64 > max_raw_days {
+        return Err(SummaryLoadError::RawLimitExceeded);
+    }
+
+    let mut out = BTreeMap::new();
+    for date in scanned.missing_trading_dates {
+        out.insert(date, DaySummary::NoSummary);
+    }
+    for date in scanned.non_trading_missing_dates {
+        if valid_summary_days > 0 {
+            out.insert(date, DaySummary::Ready(DaySummaryBuckets::default()));
+        } else {
+            out.insert(date, DaySummary::NoSummary);
+        }
+    }
+    for date in scanned.empty_summary_dates {
+        out.insert(date, DaySummary::Ready(DaySummaryBuckets::default()));
+    }
+    for date in resolved.empty_dates {
+        out.insert(date, DaySummary::Ready(DaySummaryBuckets::default()));
+    }
+    for date in resolved.invalid_dates {
+        out.insert(date, DaySummary::NoSummary);
+    }
+    for date in degraded_dates {
+        out.insert(date, DaySummary::NoSummary);
+    }
     for (date, mut buckets) in by_date {
         buckets.ticks.sort_unstable_by_key(|bucket| bucket.minute_unix);
         buckets.program.sort_unstable_by_key(|bucket| bucket.minute_unix);
         buckets.brokers.sort_unstable_by_key(|bucket| bucket.minute_unix);
         out.insert(date, DaySummary::Ready(buckets));
     }
-    Ok(out)
+    Ok((out, effective_raw_days))
 }
 
 fn find_latest_matching_date(conn: &Connection, valid_files: &[(KstDate, String)], stock_code: &str) -> Option<KstDate> {

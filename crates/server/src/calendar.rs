@@ -1,3 +1,4 @@
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use domain::{KstDate, Weekday};
@@ -94,6 +95,60 @@ pub fn is_closed_by_calendar_files(paths: &CollectorPaths, date: KstDate) -> Opt
         }
     }
     None
+}
+
+pub struct TradingDayCalendar {
+    overrides: HashMap<u32, bool>,
+    holidays: HashSet<u32>,
+}
+
+impl TradingDayCalendar {
+    pub fn load(paths: &CollectorPaths, years: impl IntoIterator<Item = i32>) -> Self {
+        let dirs = calendar_dirs(paths);
+        let mut overrides = HashMap::new();
+        for dir in &dirs {
+            let path = dir.join("overrides.json");
+            let Ok(raw) = std::fs::read_to_string(&path) else { continue };
+            let Ok(file) = serde_json::from_str::<CalendarOverridesFile>(&raw) else { continue };
+            if file.version != 1 {
+                continue;
+            }
+            for entry in file.days {
+                if entry.kind == "open" {
+                    overrides.entry(entry.date).or_insert(false);
+                } else if entry.kind == "closed" {
+                    overrides.entry(entry.date).or_insert(true);
+                }
+            }
+        }
+        let unique_years: HashSet<i32> = years.into_iter().collect();
+        let mut holidays = HashSet::new();
+        for year in unique_years {
+            for dir in &dirs {
+                let path = dir.join(format!("holidays-{year}.json"));
+                let Ok(raw) = std::fs::read_to_string(&path) else { continue };
+                let Ok(file) = serde_json::from_str::<CachedHolidaysFile>(&raw) else { continue };
+                if file.version != 1 || file.year != year || file.holidays.is_empty() {
+                    continue;
+                }
+                for entry in file.holidays {
+                    holidays.insert(entry.date);
+                }
+            }
+        }
+        Self { overrides, holidays }
+    }
+
+    pub fn is_trading_day(&self, date: KstDate) -> bool {
+        let target = date_yyyymmdd_u32(date);
+        if let Some(&closed) = self.overrides.get(&target) {
+            return !closed;
+        }
+        if self.holidays.contains(&target) {
+            return false;
+        }
+        !matches!(date.weekday(), Weekday::Sat | Weekday::Sun)
+    }
 }
 
 pub fn is_trading_day(paths: &CollectorPaths, date: KstDate) -> bool {

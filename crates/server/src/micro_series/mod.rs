@@ -39,7 +39,7 @@ use crate::shared_data::CollectorPaths;
 use aggregate::{merge_broker_minutes, merge_program_minutes, merge_tick_minutes};
 use daily_watch::watch_micro;
 use handlers::{foreign_broker_series, internal_error, program_series, tape_velocity, tick_cvd, volume_profile};
-use summary_store::{ClosedSummaryRequest, DaySummary, SummaryColumns, SummaryLoadError};
+use summary_store::{ClosedSummaryRequest, DaySummary, SummaryColumns, SummaryLoadError, WatchSummaryEntry, WatchSummaryStamp};
 
 pub const MAX_RANGE_DAYS: i64 = 31;
 pub const MAX_WATCH_MICRO_SYMBOLS: usize = 200;
@@ -49,6 +49,7 @@ pub const ANSWERED_BY_KIWOOM: HeaderName = HeaderName::from_static("x-tikk-answe
 const WON_PER_MILLION: f64 = 1_000_000.0;
 const TRADING_DAY_MINUTES: i64 = 720;
 const CACHE_CAPACITY: usize = 256;
+const WATCH_SUMMARY_CACHE_CAPACITY: usize = 4_096;
 
 type CacheKey = (String, String);
 
@@ -84,10 +85,36 @@ impl<V> DayLru<V> {
     }
 }
 
+#[derive(Default)]
+struct WatchSummaryCache {
+    stamp: Option<WatchSummaryStamp>,
+    entries: HashMap<StockCode, Option<WatchSummaryEntry>>,
+}
+
+impl WatchSummaryCache {
+    fn sync_stamp(&mut self, stamp: &WatchSummaryStamp) {
+        if self.stamp.as_ref() != Some(stamp) {
+            self.stamp = Some(stamp.clone());
+            self.entries.clear();
+        }
+    }
+
+    fn insert_batch(&mut self, stamp: &WatchSummaryStamp, batch: &HashMap<StockCode, Option<WatchSummaryEntry>>) {
+        self.sync_stamp(stamp);
+        if self.entries.len() + batch.len() > WATCH_SUMMARY_CACHE_CAPACITY {
+            self.entries.clear();
+        }
+        for (&stock, &entry) in batch {
+            self.entries.insert(stock, entry);
+        }
+    }
+}
+
 pub struct MicroSeriesCache {
     ticks: Mutex<DayLru<TickMinuteBucket>>,
     program: Mutex<DayLru<ProgramMinuteBucket>>,
     brokers: Mutex<DayLru<BrokerMinuteBucket>>,
+    watch_summaries: Mutex<WatchSummaryCache>,
     #[cfg(test)]
     summary_queries: AtomicU64,
 }
@@ -104,6 +131,7 @@ impl MicroSeriesCache {
             ticks: Mutex::new(DayLru::new()),
             program: Mutex::new(DayLru::new()),
             brokers: Mutex::new(DayLru::new()),
+            watch_summaries: Mutex::new(WatchSummaryCache::default()),
             #[cfg(test)]
             summary_queries: AtomicU64::new(0),
         }
@@ -114,6 +142,53 @@ impl MicroSeriesCache {
         self.summary_queries.load(Ordering::Relaxed)
     }
 
+    async fn load_watch_summaries(
+        &self,
+        st: &impl CollectedHost,
+        paths: &CollectorPaths,
+        stocks: &[StockCode],
+        today: KstDate,
+    ) -> Result<HashMap<StockCode, Option<WatchSummaryEntry>>, ApiFailure> {
+        if stocks.is_empty() || paths.shared_dir().is_none() {
+            return Ok(HashMap::new());
+        }
+        let Some((stamp, desc_dates)) = summary_store::read_watch_summary_stamp(paths, today)
+            .await
+            .map_err(|e| internal_error("분 요약 디렉터리를 읽지 못했습니다", e))?
+        else {
+            return Ok(HashMap::new());
+        };
+
+        let mut resolved = HashMap::with_capacity(stocks.len());
+        let mut missing = Vec::new();
+        {
+            let mut guard = self.watch_summaries.lock().expect("micro watch summary cache");
+            guard.sync_stamp(&stamp);
+            for &stock in stocks {
+                if let Some(&cached) = guard.entries.get(&stock) {
+                    resolved.insert(stock, cached);
+                } else {
+                    missing.push(stock);
+                }
+            }
+        }
+        if missing.is_empty() {
+            return Ok(resolved);
+        }
+
+        let fetched = summary_store::load_watch_summaries_batch(st.services().collected.store(), paths, &missing, desc_dates)
+            .await
+            .map_err(|e| internal_error("관심종목 분 요약을 읽지 못했습니다", e))?;
+        #[cfg(test)]
+        self.summary_queries.fetch_add(1, Ordering::Relaxed);
+        {
+            let mut guard = self.watch_summaries.lock().expect("micro watch summary cache");
+            guard.insert_batch(&stamp, &fetched);
+        }
+        resolved.extend(fetched);
+        Ok(resolved)
+    }
+
     async fn load_closed_summaries(
         &self,
         st: &impl CollectedHost,
@@ -122,7 +197,7 @@ impl MicroSeriesCache {
         dates: &[KstDate],
         today: KstDate,
         columns: SummaryColumns,
-    ) -> Result<BTreeMap<KstDate, DaySummary>, ApiFailure> {
+    ) -> Result<(BTreeMap<KstDate, DaySummary>, usize), ApiFailure> {
         let max_raw_days = st.source_budget().collected_days(MAX_RANGE_DAYS);
         let closed_dates: Vec<KstDate> = dates.iter().copied().filter(|&date| date < today).collect();
         let non_closed_days = dates.len() - closed_dates.len();
@@ -146,7 +221,7 @@ impl MicroSeriesCache {
         if loaded.ran_duckdb_query {
             self.summary_queries.fetch_add(1, Ordering::Relaxed);
         }
-        Ok(loaded.days)
+        Ok((loaded.days, loaded.raw_days))
     }
 
     async fn load_tick_minutes(
