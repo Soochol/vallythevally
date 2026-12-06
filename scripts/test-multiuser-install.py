@@ -36,7 +36,7 @@ class MultiuserInstallTest(unittest.TestCase):
         (self.root / "web" / "dist").mkdir(parents=True)
         (self.root / "web" / "dist" / "index.html").write_text(INDEX)
         stub(self.stubs, "systemctl", f'echo "systemctl $*" >> "{self.calls}"\n')
-        stub(self.stubs, "caddy", f'echo "caddy $*" >> "{self.calls}"\n')
+        stub(self.stubs, "docker", f'echo "docker $*" >> "{self.calls}"\n')
         stub(self.stubs, "curl", "exit 0\n")
         stub(self.stubs, "sleep", "exit 0\n")
         stub(self.stubs, "rsync", 'for last; do :; done\ncp -a "$(eval echo \\$$(($# - 1)))." "$last"\n')
@@ -54,12 +54,12 @@ class MultiuserInstallTest(unittest.TestCase):
         return [line for line in self.calls.read_text().splitlines() if " restart " in line]
 
     def reloads(self):
-        return [line for line in self.calls.read_text().splitlines() if line.startswith("caddy ")]
+        return [line for line in self.calls.read_text().splitlines() if line.startswith("docker ")]
 
     def test_a_changed_vault_csp_import_reloads_caddy_and_an_unchanged_one_does_not(self):
         self.assertEqual(self.install().returncode, 0)
         self.assertEqual((self.web_dir / "vault-csp.caddy").read_text(), "import vault-csp-direct\n")
-        self.assertEqual(self.reloads(), ["caddy reload --config /etc/caddy/Caddyfile"])
+        self.assertEqual(self.reloads(), ["docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile"])
         self.assertEqual(self.install().returncode, 0)
         self.assertEqual(len(self.reloads()), 1)
         self.assertEqual(self.install(TIKK_DIRECT="off").returncode, 0)

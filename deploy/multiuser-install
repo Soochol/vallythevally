@@ -6,7 +6,7 @@ web_dir="${TIKK_WEB_DIR:-$HOME/vally-data/tikk-web}"
 services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service tikk-gw.service}"
 edge="${TIKK_EDGE_URL:-http://127.0.0.1:8081/}"
 limit="${TIKK_RESTART_WAIT:-120}"
-caddy_reload="${TIKK_CADDY_RELOAD:-caddy reload --config /etc/caddy/Caddyfile}"
+caddy_reload="${TIKK_CADDY_RELOAD:-docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile}"
 direct="${TIKK_DIRECT:-on}"
 case "$direct" in
     on|off) ;;

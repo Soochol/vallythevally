@@ -50,7 +50,7 @@
 4. 게이트웨이 셀(`tikk-gw@<셀>`): env의 모드가 시작 때 한 번 읽히므로 셀을 다시 띄워야 반영된다. 사용자는 금고에서 키를 다시 연결한다.
 5. 웹 설치(`deploy/multiuser-install`): 새 `index.html`과 `vault-csp.caddy`를 내보내고, `vault-csp.caddy`가 바뀌었으면 Caddy를 다시 읽힌 뒤 서비스 응답을 확인한다.
 
-`vault-csp.caddy`는 Caddy가 설정을 읽을 때만 가져오므로 파일만 바뀌어서는 금고 응답 헤더가 그대로다. 설치가 `TIKK_CADDY_RELOAD`(기본 `caddy reload --config /etc/caddy/Caddyfile`)를 실행한다. Caddy가 컨테이너면 서버 PC의 재적재 명령(예: 컨테이너 안에서 `caddy reload`)으로 이 값을 지정한다. 재적재가 실패하면 설치가 실패한다. 설치 뒤 `https://vault.<공개 호스트>/vault.html` 응답의 `Content-Security-Policy`에 `gw.<공개 호스트>`가 없는지(`TIKK_DIRECT=on`일 때) 확인한다.
+`vault-csp.caddy`는 Caddy가 설정을 읽을 때만 가져오므로 파일만 바뀌어서는 금고 응답 헤더가 그대로다. 설치가 `TIKK_CADDY_RELOAD`(기본 `docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile`)를 실행한다. 서버 PC의 Caddy는 `tikk-caddy` 컨테이너로 돌고, 다른 방식으로 돌면 그 재적재 명령을 이 값으로 지정한다. 재적재가 실패하면 설치가 실패한다. 설치 뒤 `https://vault.<공개 호스트>/vault.html` 응답의 `Content-Security-Policy`에 `gw.<공개 호스트>`가 없는지(`TIKK_DIRECT=on`일 때) 확인한다.
 
 `deploy/multiuser-install`은 `tikk-api`·`tikk-feed`·`tikk-gw`를 모두 다시 띄우므로 5번이 4번까지의 재시작을 한 번 더 돈다. 설치에 셀 재시작을 맡겨도 되지만 셀 env는 먼저 고쳐 둔다. 순서를 나눠 두는 것은 문제가 났을 때 어느 단계인지 가르기 위해서다.
 
