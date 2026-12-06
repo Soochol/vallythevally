@@ -12,6 +12,7 @@ import { resolveReplayPreviousClose } from "../book-replay/replay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
+import { HISTORY_EDGE_TITLE } from "../history-edge/historyEdge";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
@@ -251,7 +252,13 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                   )}
                   {bottom.kind === "start-of-day" && <span>09:00:00 장 시작까지 모두 봤습니다</span>}
                   {bottom.kind === "capped" && <span>최근 5,000건까지 이어 봅니다 · 더 이전은 호가 복기</span>}
-                  {bottom.kind === "unavailable" && <span>이 종목은 자료가 없습니다</span>}
+                  {bottom.kind === "unavailable" && (
+                    <span>
+                      {bottom.reason === "symbol_not_collected"
+                        ? HISTORY_EDGE_TITLE.noSymbolData
+                        : HISTORY_EDGE_TITLE.missingDay}
+                    </span>
+                  )}
                 </div>
               )}
               {empty && (replay.kind === "past" || history !== "failed") && (

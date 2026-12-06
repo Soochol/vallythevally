@@ -65,11 +65,32 @@ describe("projectTradesReplay", () => {
 
     expect(
       projectTradesReplay(POINTED, { data: { ...SAMPLE_DATA, coverage: "day_not_collected", trades: [] }, isPending: false, isError: false }),
-    ).toEqual({ kind: "none", reason: REPLAY_REASON.dayNotCollected });
+    ).toEqual({
+      kind: "none",
+      reason: REPLAY_REASON.dayNotCollected,
+      edge: { kind: "missing_day", title: REPLAY_REASON.dayNotCollected, detail: null },
+    });
 
     expect(
       projectTradesReplay(POINTED, { data: { ...SAMPLE_DATA, coverage: "symbol_not_collected", trades: [] }, isPending: false, isError: false }),
-    ).toEqual({ kind: "none", reason: REPLAY_REASON.symbolNotCollected });
+    ).toEqual({
+      kind: "none",
+      reason: REPLAY_REASON.symbolNotCollected,
+      edge: { kind: "no_symbol_data", title: REPLAY_REASON.symbolNotCollected, detail: null },
+    });
+
+    expect(
+      projectTradesReplay(
+        { ...POINTED, date: "20261122" },
+        { data: { ...SAMPLE_DATA, date: "20261122", coverage: "symbol_not_collected", trades: [] }, isPending: false, isError: false },
+        ["20261123"],
+        "20261125",
+      ),
+    ).toEqual({
+      kind: "none",
+      reason: "이 날짜 이전 자료는 없습니다 · 11/23부터 있습니다",
+      edge: { kind: "before_earliest", title: "이 날짜 이전 자료는 없습니다", detail: "11/23부터 있습니다" },
+    });
 
     const gapCursor: WorkspaceReplayCursor = {
       ...POINTED,

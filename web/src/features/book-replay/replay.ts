@@ -228,6 +228,7 @@ export function replayView(
   bar: BarInterval,
   now: UnixSeconds,
   availableDays?: readonly string[],
+  today: string = kstDateOf(now),
 ): ReplayView {
   if (now < bar.end) return { kind: "none", reason: REPLAY_REASON.inProgress };
   if (day.coverage === "day_not_collected" || day.coverage === "symbol_not_collected") {
@@ -235,6 +236,7 @@ export function replayView(
       requestedDate: day.date,
       availableDays,
       absence: day.coverage,
+      today,
     });
     return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
   }

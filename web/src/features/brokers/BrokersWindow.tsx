@@ -130,20 +130,24 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       || (view === "board" && cards === "both" && !replayLoading && day.source !== "none")
     );
   const bars = useBrokerMinuteBars(code, displayDate, displayIsToday, brokerDayActive && day.source !== "store", minuteBarsEnabled);
-  const uncollectedAbsence =
-    day.coverage === "symbol_not_collected"
-      ? "symbol_not_collected"
-      : day.coverage === "day_not_collected"
-        ? "day_not_collected"
-        : isToday
-          ? "symbol_not_collected"
-          : "day_not_collected";
-  const uncollectedEdge = resolveHistoryEdge({
-    requestedDate: activeDate,
-    availableDays: brokerDays,
-    absence: uncollectedAbsence,
-  });
-  const uncollectedReason = formatHistoryEdgeLine(uncollectedEdge);
+  const needsEmptyEdge = day.source === "none" || (!isToday && grid.times.length === 0);
+  const emptyEdge = useMemo(() => {
+    if (!needsEmptyEdge) return null;
+    const absence =
+      day.coverage === "symbol_not_collected"
+        ? "symbol_not_collected"
+        : day.coverage === "day_not_collected"
+          ? "day_not_collected"
+          : isToday
+            ? "symbol_not_collected"
+            : "day_not_collected";
+    return resolveHistoryEdge({
+      requestedDate: activeDate,
+      availableDays: brokerDays,
+      absence,
+      today,
+    });
+  }, [needsEmptyEdge, day.coverage, isToday, activeDate, brokerDays, today]);
   const displayCursor = staleDay ? null : effectiveCursor;
   const gaps = day.gaps;
   const activeGap = useMemo(() => gapContaining(gaps, displayCursor), [gaps, displayCursor]);
@@ -193,7 +197,7 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     if (replayCursor.kind === "in_progress") return { kind: "none", reason: REPLAY_REASON.inProgress };
     if (replayLoading) return { kind: "none", reason: REPLAY_REASON.loading };
     if (day.failed) return { kind: "none", reason: REPLAY_REASON.failed };
-    if (day.source === "none") return { kind: "none", reason: uncollectedReason };
+    if (day.source === "none" && emptyEdge !== null) return { kind: "none", reason: formatHistoryEdgeLine(emptyEdge) };
     if (activeGap !== null) return { kind: "none", reason: REPLAY_REASON.gap };
     return { kind: "past", at: replayCursor.at, venueScope: day.venueScope ?? (tickMatch?.isArchive ? "krx_archive" : undefined) };
   })();
@@ -261,12 +265,14 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       {replayInProgress && <EmptyState title={REPLAY_REASON.inProgress} />}
       {failed && <ErrorState message="거래원을 받지 못했습니다" retry={retry} />}
       {!replayInProgress && !failed && (day.mode === "loading" || replayLoading) && <Skeleton label="거래원 불러오는 중" retry={retry} />}
-      {showReplayUncollected && <HistoryEdgeEmpty edge={uncollectedEdge} />}
+      {showReplayUncollected && emptyEdge !== null && <HistoryEdgeEmpty edge={emptyEdge} />}
       {showReplayGap && <EmptyState title={REPLAY_REASON.gap} />}
       {showEmpty && (
         isToday
           ? <EmptyState kind="waiting" title="거래원 스냅샷을 기다리는 중입니다" />
-          : <HistoryEdgeEmpty edge={resolveHistoryEdge({ requestedDate: activeDate, availableDays: brokerDays, absence: "day_not_collected" })} />
+          : emptyEdge !== null
+            ? <HistoryEdgeEmpty edge={emptyEdge} />
+            : null
       )}
       {showContent && view === "board" && (
         <>

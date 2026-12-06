@@ -207,5 +207,30 @@ describe("tick-replay projections", () => {
 
     const loadingActive = makeActive({ load: { kind: "loading" }, session: null });
     expect(projectTickReplayBook(loadingActive, null)).toEqual({ kind: "none", reason: REPLAY_REASON.loading });
+
+    const edge = {
+      kind: "before_earliest" as const,
+      title: "이 날짜 이전 자료는 없습니다" as const,
+      detail: "11/26부터 있습니다",
+    };
+    const emptyActive = makeActive({
+      load: { kind: "empty", reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다", edge },
+      session: null,
+    });
+    expect(projectTickReplayBook(emptyActive, null)).toEqual({
+      kind: "none",
+      reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다",
+      edge,
+    });
+    expect(projectTickReplayTrades(emptyActive, null, 0)).toEqual({
+      kind: "none",
+      reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다",
+      edge,
+    });
+    expect(projectTickReplayProgram(emptyActive, null)).toEqual({
+      kind: "none",
+      reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다",
+      edge,
+    });
   });
 });

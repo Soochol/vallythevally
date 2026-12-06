@@ -11,27 +11,23 @@ export type HistoryEdge =
       readonly kind: "before_earliest";
       readonly title: typeof HISTORY_EDGE_TITLE.beforeEarliest;
       readonly detail: string;
-      readonly earliestDay: string;
-      readonly nearestDay: string;
     }
   | {
       readonly kind: "missing_day";
       readonly title: typeof HISTORY_EDGE_TITLE.missingDay;
       readonly detail: null;
-      readonly nearestDay: string | null;
     }
   | {
       readonly kind: "no_symbol_data";
       readonly title: typeof HISTORY_EDGE_TITLE.noSymbolData;
       readonly detail: null;
-      readonly nearestDay: null;
     };
 
 export interface HistoryEdgeInput {
   readonly requestedDate?: string | null;
   readonly availableDays?: readonly string[] | null;
-  readonly earliestDay?: string | null;
   readonly absence: HistoryAbsenceKind;
+  readonly today?: string | null;
 }
 
 interface ParsedCalendarDay {
@@ -40,13 +36,17 @@ interface ParsedCalendarDay {
   readonly month: number;
   readonly day: number;
   readonly compact: string;
-  readonly epochDay: number;
 }
 
-const MS_PER_DAY = 86_400_000;
+const KST_OFFSET_MS = 9 * 60 * 60 * 1_000;
 const CALENDAR_DAY_RE = /^(\d{4})(?:(\d{2})(\d{2})|-(\d{2})-(\d{2}))$/;
 
 const pad2 = (value: number): string => String(value).padStart(2, "0");
+
+function currentKstDay(): string {
+  const date = new Date(Date.now() + KST_OFFSET_MS);
+  return `${String(date.getUTCFullYear()).padStart(4, "0")}${pad2(date.getUTCMonth() + 1)}${pad2(date.getUTCDate())}`;
+}
 
 function parseCalendarDay(raw: string | null | undefined): ParsedCalendarDay | null {
   if (raw === null || raw === undefined) return null;
@@ -71,11 +71,10 @@ function parseCalendarDay(raw: string | null | undefined): ParsedCalendarDay | n
     month,
     day,
     compact: `${String(year).padStart(4, "0")}${pad2(month)}${pad2(day)}`,
-    epochDay: Math.floor(utcMs / MS_PER_DAY),
   };
 }
 
-export function formatDayShortLabel(day: string, referenceDate?: string | null): string {
+function formatDayShortLabel(day: string, referenceDate?: string | null): string {
   const parsed = parseCalendarDay(day);
   if (parsed === null) return day;
   const reference = parseCalendarDay(referenceDate);
@@ -94,69 +93,42 @@ export function formatHistoryEdgeLine(edge: HistoryEdge): string {
   return edge.detail !== null ? `${edge.title} · ${edge.detail}` : edge.title;
 }
 
-function findNearestDay(
-  sortedDays: readonly ParsedCalendarDay[],
-  requested: ParsedCalendarDay | null,
-): string | null {
-  if (sortedDays.length === 0) return null;
-  if (requested === null) return sortedDays[sortedDays.length - 1]!.raw;
-  let best = sortedDays[0]!;
-  let bestDistance = Math.abs(best.epochDay - requested.epochDay);
-  for (let index = 1; index < sortedDays.length; index += 1) {
-    const candidate = sortedDays[index]!;
-    const distance = Math.abs(candidate.epochDay - requested.epochDay);
-    if (distance < bestDistance) {
-      best = candidate;
-      bestDistance = distance;
+function earliestCalendarDay(availableDays: readonly string[] | null | undefined): ParsedCalendarDay | null {
+  if (availableDays === undefined || availableDays === null) return null;
+  let earliest: ParsedCalendarDay | null = null;
+  for (const candidate of availableDays) {
+    const parsed = parseCalendarDay(candidate);
+    if (parsed !== null && (earliest === null || parsed.compact < earliest.compact)) {
+      earliest = parsed;
     }
   }
-  return best.raw;
+  return earliest;
 }
 
 export function resolveHistoryEdge(input: HistoryEdgeInput): HistoryEdge {
-  if (input.absence === "symbol_not_collected") {
-    return {
-      kind: "no_symbol_data",
-      title: HISTORY_EDGE_TITLE.noSymbolData,
-      detail: null,
-      nearestDay: null,
-    };
-  }
-
-  const sortedDays: ParsedCalendarDay[] = [];
-  if (input.availableDays !== undefined && input.availableDays !== null) {
-    for (const candidate of input.availableDays) {
-      const parsed = parseCalendarDay(candidate);
-      if (parsed !== null) sortedDays.push(parsed);
-    }
-    sortedDays.sort((a, b) => a.compact.localeCompare(b.compact));
-  }
-
-  const explicitEarliest = parseCalendarDay(input.earliestDay);
-  const earliest = explicitEarliest ?? sortedDays[0] ?? null;
+  const earliest = earliestCalendarDay(input.availableDays);
   const requested = parseCalendarDay(input.requestedDate);
 
   if (requested !== null && earliest !== null && requested.compact < earliest.compact) {
+    const referenceDay = input.today ?? currentKstDay();
     return {
       kind: "before_earliest",
       title: HISTORY_EDGE_TITLE.beforeEarliest,
-      detail: formatHistoryStart(earliest.raw, requested.raw),
-      earliestDay: earliest.raw,
-      nearestDay: earliest.raw,
+      detail: formatHistoryStart(earliest.raw, referenceDay),
     };
   }
 
   if (
-    input.absence === "empty"
-    && earliest === null
-    && input.availableDays !== undefined
-    && input.availableDays !== null
+    earliest === null
+    && (
+      input.absence === "symbol_not_collected"
+      || (input.absence === "empty" && input.availableDays !== undefined && input.availableDays !== null)
+    )
   ) {
     return {
       kind: "no_symbol_data",
       title: HISTORY_EDGE_TITLE.noSymbolData,
       detail: null,
-      nearestDay: null,
     };
   }
 
@@ -164,6 +136,5 @@ export function resolveHistoryEdge(input: HistoryEdgeInput): HistoryEdge {
     kind: "missing_day",
     title: HISTORY_EDGE_TITLE.missingDay,
     detail: null,
-    nearestDay: findNearestDay(sortedDays, requested),
   };
 }

@@ -5,9 +5,11 @@ import type { BookReplayTrades } from "../../api/generated/BookReplayTrades";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { Venue } from "../../api/generated/Venue";
 import type { WindowId } from "../../layout/kinds";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import { gapContaining } from "../brokers/history";
 import { projectTickReplayTrades } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
+import { kstDateOf } from "./replay";
 import { projectTradesReplay, type TradesReplayView } from "./tradesReplay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
@@ -63,6 +65,8 @@ export function useTradesReplay(
 
   const activeTarget = pointed !== null && settled !== null && settled.code === code && settled.date === pointed.date ? settled : null;
   const targetAligned = activeTarget !== null && pointed !== null && activeTarget.untilSec === pointed.secondOfDay;
+  const serverTimeOrigin = useServerClock((state) => (pointed === null ? null : state.serverTimeOrigin));
+  const today = pointed === null ? undefined : kstDateOf(Math.floor(serverNow(serverTimeOrigin) / 1000));
   const query = useBookReplayTrades(
     code,
     activeTarget?.date ?? null,
@@ -108,6 +112,7 @@ export function useTradesReplay(
         isError: targetAligned && query.isError,
       },
       days,
+      today,
     );
-  }, [tickMatch, tickFrame, minWon, cursor, targetAligned, query.data, query.isPending, query.isError, days]);
+  }, [tickMatch, tickFrame, minWon, cursor, targetAligned, query.data, query.isPending, query.isError, days, today]);
 }

@@ -396,13 +396,27 @@ test("older 합치기는 위 구간과 아래 구간과 floor가 낮은 구간�
   });
   expect(visibleEntries(toStart, "combined", minAmountWon("30m")).bottom).toEqual({ kind: "start-of-day" });
 
-  const unavailable = tapeReducer(initial, {
+  const unavailableSymbol = tapeReducer(initial, {
     type: "older",
     floorWon: 0,
     untilSecond: 35_999,
     page: olderPageOf([], null, "symbol_not_collected"),
   });
-  expect(visibleEntries(unavailable, "combined", 0).bottom).toEqual({ kind: "unavailable" });
+  expect(visibleEntries(unavailableSymbol, "combined", 0).bottom).toEqual({
+    kind: "unavailable",
+    reason: "symbol_not_collected",
+  });
+
+  const unavailableDay = tapeReducer(initial, {
+    type: "older",
+    floorWon: 0,
+    untilSecond: 35_999,
+    page: olderPageOf([], null, "day_not_collected"),
+  });
+  expect(visibleEntries(unavailableDay, "combined", 0).bottom).toEqual({
+    kind: "unavailable",
+    reason: "day_not_collected",
+  });
 });
 
 test("첫 쪽·전체·이전 쪽 도착 순서 6가지 모두 같은 visibleEntries를 만든다", () => {

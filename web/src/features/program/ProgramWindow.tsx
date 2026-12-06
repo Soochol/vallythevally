@@ -308,7 +308,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
     return (
       <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="none">
         <div className="mw-head"><MarketSymbolName windowId={id} code={code} /></div>
-        {replay.edge ? <HistoryEdgeEmpty edge={replay.edge} /> : <EmptyState title={replay.reason} />}
+        {replay.edge !== undefined ? <HistoryEdgeEmpty edge={replay.edge} /> : <EmptyState title={replay.reason} />}
         {statusBar}
       </div>
     );
@@ -319,11 +319,12 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       return (
         <div className="mw-frame pg" data-testid="program-window" data-symbol={code} data-replay="past">
           <div className="mw-head"><MarketSymbolName windowId={id} code={code} /></div>
-          <HistoryEdgeEmpty
-            edge={resolveHistoryEdge({
-              requestedDate: cursor.kind === "pointed" ? cursor.date : null,
-              absence: "day_not_collected",
-            })}
+          <EmptyState
+            title={
+              replay.venueScope === "krx_archive"
+                ? "KRX 아카이브에는 프로그램 매매 데이터가 없습니다"
+                : "이 시각까지 프로그램 매매 자료가 없습니다"
+            }
           />
           {statusBar}
         </div>

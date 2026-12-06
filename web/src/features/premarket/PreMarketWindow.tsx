@@ -317,6 +317,7 @@ export function PreMarketWindow({ id }: { id: WindowId }) {
               requestedDate: todayKst,
               availableDays,
               absence: "empty",
+              today: todayKst,
             })}
           />
         )

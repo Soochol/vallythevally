@@ -95,6 +95,7 @@ export function projectTradesReplay(
   cursor: WorkspaceReplayCursor,
   query: TradesReplayQueryState,
   availableDays?: readonly string[],
+  today?: string,
 ): TradesReplayView {
   if (cursor.kind === "live") return LIVE_TRADES_VIEW;
   if (cursor.kind === "in_progress") return { kind: "none", reason: REPLAY_REASON.inProgress };
@@ -108,9 +109,9 @@ export function projectTradesReplay(
       requestedDate: cursor.date,
       availableDays,
       absence: data.coverage,
+      today,
     });
-    const reason = formatHistoryEdgeLine(edge);
-    return availableDays !== undefined ? { kind: "none", reason, edge } : { kind: "none", reason };
+    return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
   }
   if (gapContaining(data.gaps, cursor.at) !== null) return { kind: "none", reason: REPLAY_REASON.gap };
 
