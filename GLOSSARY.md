@@ -157,11 +157,11 @@ _Avoid_: 모의 모드, 페이퍼
 _Avoid_: 브로커, 거래소(거래소는 통합·KRX·NXT)
 
 **시세 공급원**:
-앱 전체의 차트·현재가·종목 정보·실시간 시세를 받는 증권사 연결. **시세 공급원 키** 하나로 정해지고 앱에 하나다. 바꾸면 메모리 시세 캐시를 모두 버리고 열린 구독을 새 공급원에 다시 등록한다. 순위·시장 개요·투자자는 시세 공급원과 상관없이 연결된 키움 키를 먼저 쓰고, 스크리너 갱신은 연결된 키움 키가 있어야 한다([ADR 0043](docs/adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)). [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)에서 자동 사용으로 바뀌었다(desk·web 트랙 머지 때 본문 교체).
+앱 전체의 차트·현재가·종목 정보·실시간 시세를 받는 증권사 연결. **시세 공급원 키** 하나로 정해지고 앱에 하나다. 바꾸면 메모리 시세 캐시를 모두 버리고 열린 구독을 새 공급원에 다시 등록한다. 순위·시장 개요·투자자는 시세 공급원과 상관없이 연결된 키움 키를 먼저 쓰고, 스크리너 갱신은 연결된 키움 키가 있어야 한다([ADR 0043](docs/adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)). [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)가 시세 공급원 키를 자동으로 정하게 했다.
 _Avoid_: 시세 원천, 데이터 소스
 
 **시세 공급원 키**:
-저장한 키(키움이든 한투든) 가운데 **시세 공급원**이 되는 키 하나. 줄여서 **시세 키**라고 한다. 사용자가 바꾸고, 고른 적이 없거나 고른 키가 없어질 때의 규칙은 [ADR 0043](docs/adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)이 정한다. 나머지 키는 계좌·주문과 자기 계좌의 실시간(키움은 주문체결·잔고, 한투는 체결통보)만 쓴다. 키마다 토큰 파일, 발급 간격, 인증 차단 기록, 자동 연결 상태, 요청 대기열이 따로다. 시세 공급원 키는 계좌를 고르는 것과 별개다. [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)에서 자동 사용으로 바뀌었다(desk·web 트랙 머지 때 본문 교체).
+저장한 키(키움이든 한투든) 가운데 **시세 공급원**이 되는 키 하나. 줄여서 **시세 키**라고 한다. 사용자가 고르지 않고 앱이 정한다. 이 PC에서 쓸 수 있는 첫 키움 키, 없으면 쓸 수 있는 첫 한투 키다. 키마다 「이 PC에서 쓰지 않기」를 켜면 후보에서 빠지고, 시세 키가 막히거나 지워지면 다음 키로 저절로 옮겨 간다. 나머지 키는 계좌·주문과 자기 계좌의 실시간(키움은 주문체결·잔고, 한투는 체결통보)만 쓴다. 키마다 토큰 파일, 발급 간격, 인증 차단 기록, 자동 연결 상태, 요청 대기열이 따로다. 시세 공급원 키는 계좌를 고르는 것과 별개다. [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)가 정했다.
 _Avoid_: 메인 키, 기본 키
 
 **시세 공급원 경계**:

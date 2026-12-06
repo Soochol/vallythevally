@@ -4,6 +4,7 @@ import type { PageToWorker } from "./portProtocol";
 import { EngineService, type RunningEngine } from "./service";
 
 const ENGINE_LOCK = "tikk-engine";
+const ENGINE_RETRY_MS = 5_000;
 
 function ownEngine(): Promise<boolean> {
   return new Promise((resolve) => {
@@ -22,7 +23,7 @@ const service = new EngineService({
     await init({ module_or_path: bytes });
     const host = new EngineHost(
       {
-        engine: new EngineHandle(Date.now()),
+        engine: new EngineHandle(Date.now(), ENGINE_RETRY_MS),
         endpoints,
         fetch: (url, request) => fetch(url, { ...request, credentials: "omit", referrerPolicy: "no-referrer" }),
         openSocket: (url) => new WebSocket(url),

@@ -283,6 +283,16 @@ impl Accounts {
         }
     }
 
+    pub fn order_audit_slot(&self) -> crate::order_audit::OrderAuditSlot {
+        self.shared.order_audit.clone()
+    }
+
+    pub async fn revive_order_audit(&self) {
+        if let Some(client) = self.shared.order_audit.get().filter(|client| client.signed_in()) {
+            super::order_audit::revive(client, &self.shared.journal).await;
+        }
+    }
+
     pub fn subscribe_changes(&self) -> broadcast::Receiver<AccountChanged> {
         self.shared.changes.subscribe()
     }

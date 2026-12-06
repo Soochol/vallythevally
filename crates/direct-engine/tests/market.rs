@@ -305,3 +305,59 @@ fn probe_ten_thousand_real_frames_for_wanted_and_unwanted_symbols() {
     println!("10000 frames (half wanted): {elapsed:?}, {:?} per frame, {produced} market events", elapsed / 10_000);
     assert_eq!(produced, 5_000);
 }
+
+fn index_frame(code: &str) -> String {
+    serde_json::json!({"trnm": "REAL", "data": [{"type": "0J", "item": code, "values": {"20": "093001", "10": "+2650.12", "11": "+12.30", "12": "+0.47", "15": "+1000", "13": "250000"}}]}).to_string()
+}
+
+fn vi_frame(code: &str) -> String {
+    serde_json::json!({"trnm": "REAL", "data": [{"type": "1h", "item": code, "values": {"9068": "1", "9069": "1", "1221": "+70000", "1236": "+63000", "1223": "093001", "1224": "000000"}}]}).to_string()
+}
+
+fn registered_types(outputs: &[Output], key: u8) -> Vec<(String, String)> {
+    sent(outputs, key).iter().filter(|message| message["trnm"] == "REG").flat_map(registered).collect()
+}
+
+#[test]
+fn an_index_is_registered_as_0j_only_and_its_frame_becomes_an_index_event() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    let wanted = rig.command(Command::WantSymbols { symbols: vec![SymbolCode::parse("001").unwrap(), symbol(5930)] });
+    let first = registered_types(&wanted, 1);
+    assert!(first.contains(&("0J".to_owned(), "001".to_owned())));
+    assert!(!first.iter().any(|(kind, item)| item == "001" && kind != "0J"));
+    assert!(!first.iter().any(|(kind, item)| item == "005930_AL" && kind == "0J"));
+    let indexed = rig.frame(1, &index_frame("001"));
+    let [EngineEvent::Market { data, .. }] = events(&indexed)[..] else { panic!("{indexed:?}") };
+    assert!(matches!(data[..], [MarketData::Index { .. }]), "{data:?}");
+    assert!(events(&rig.frame(1, &index_frame("101"))).is_empty(), "구독하지 않은 지수는 버린다");
+}
+
+#[test]
+fn the_vi_feed_is_registered_once_on_one_live_key_and_its_frames_become_vi_events() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.live(2);
+    let wanted = rig.command(Command::WantVi { wanted: true });
+    assert_eq!(registered_types(&wanted, 1), vec![("1h".to_owned(), String::new())]);
+    assert!(registered_types(&wanted, 2).is_empty());
+    assert!(sent(&rig.frame(1, REG_OK), 1).is_empty());
+    let alert = rig.frame(1, &vi_frame("005930"));
+    let [EngineEvent::Market { data, .. }] = events(&alert)[..] else { panic!("{alert:?}") };
+    assert!(matches!(data[..], [MarketData::Vi { .. }]), "{data:?}");
+    assert!(events(&rig.frame(2, &vi_frame("005930"))).is_empty(), "VI를 맡지 않은 키의 프레임은 버린다");
+}
+
+#[test]
+fn the_vi_feed_moves_to_another_key_when_its_holder_stops_and_stops_when_unwanted() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.live(2);
+    rig.command(Command::WantVi { wanted: true });
+    rig.frame(1, REG_OK);
+    let moved = rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: true });
+    assert_eq!(registered_types(&moved, 2), vec![("1h".to_owned(), String::new())]);
+    rig.frame(2, REG_OK);
+    rig.command(Command::WantVi { wanted: false });
+    assert!(events(&rig.frame(2, &vi_frame("005930"))).is_empty());
+}

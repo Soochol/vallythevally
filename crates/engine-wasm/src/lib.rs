@@ -1,4 +1,4 @@
-use direct_engine::{Engine, Input};
+use direct_engine::{Engine, Input, Policy};
 use wasm_bindgen::prelude::*;
 
 pub fn step_json(engine: &mut Engine, now_ms: i64, input: &str) -> String {
@@ -20,8 +20,8 @@ pub struct EngineHandle {
 #[wasm_bindgen]
 impl EngineHandle {
     #[wasm_bindgen(constructor)]
-    pub fn new(now_ms: f64) -> EngineHandle {
-        EngineHandle { engine: Engine::new(now_ms as i64) }
+    pub fn new(now_ms: f64, retry_ms: f64) -> EngineHandle {
+        EngineHandle { engine: Engine::with_policy(now_ms as i64, Policy { retry_ms: retry_ms as i64, ..Policy::default() }) }
     }
 
     pub fn step(&mut self, now_ms: f64, input: &str) -> String {

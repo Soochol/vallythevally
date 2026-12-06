@@ -1,4 +1,5 @@
 mod app;
+pub mod connector;
 pub mod accumulate;
 pub mod clock;
 pub mod config;

@@ -39,6 +39,19 @@ impl Clock {
         Clock(Arc::new(Source::Fake { base: start, start: tokio::time::Instant::now(), flow, jump: AtomicI64::new(0), changed: tokio::sync::Notify::new() }))
     }
 
+    pub fn now_ms(&self) -> i64 {
+        match &*self.0 {
+            Source::System => std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64),
+            Source::Fake { base, start, flow, jump, .. } => {
+                let flowed_ms = match flow {
+                    Flow::WithTokioTime => start.elapsed().as_millis() as i64,
+                    Flow::OnlyByJump => 0,
+                };
+                base.unix() * 1000 + flowed_ms + jump.load(Ordering::SeqCst) * 1000
+            }
+        }
+    }
+
     pub fn now(&self) -> KstTime {
         match &*self.0 {
             Source::System => {

@@ -118,7 +118,7 @@ const keyOf = (keyId: string, state: KiwoomLinkStatus["state"], patch: Partial<K
   appKeyTail: "1234",
   market: false,
   disabled: false,
-  blocked: null,
+  blocked: null, reconnectAt: null,
   link: linkOf(state),
   kisAccount: null,
   ...patch,

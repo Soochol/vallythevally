@@ -39,7 +39,7 @@ impl OrderLimits {
     }
 }
 
-enum Work {
+pub(super) enum Work {
     Place { code: StockCode, side: OrderSide, quantity: NonZeroU64, pricing: OrderPricing, venue: Venue, confirmed: bool },
     Modify { order_no: OrderNumber, price: NonZeroU64, confirmed: bool },
     Cancel { order_no: OrderNumber, listed: Option<Box<OpenEntry>> },
@@ -135,11 +135,11 @@ fn kiwoom_said_no(failure: &Failure) -> bool {
     }
 }
 
-struct Settled {
-    state: OrderCommandState,
-    reason: Option<OrderRejectReason>,
-    order_no: Option<String>,
-    market_closed: bool,
+pub(super) struct Settled {
+    pub(super) state: OrderCommandState,
+    pub(super) reason: Option<OrderRejectReason>,
+    pub(super) order_no: Option<String>,
+    pub(super) market_closed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -357,6 +357,8 @@ impl Trading {
         self.ensure_current_account(&account_ref).await?;
         let cleared = self.journal.mark_reconciled(&account_ref, self.clock.now().unix()).await?;
         tracing::info!(cleared, "미체결과 당일 체결을 다시 조회해 결과 불명 명령을 대조했습니다");
+        let audit = self.clone();
+        tokio::spawn(async move { audit.revive_order_audit().await });
         self.notify(account_ref.clone());
         Ok(api::OrderReconciliation { account_ref, cleared, open_orders: entries.into_iter().map(|e| e.order).collect(), executions: executions.executions })
     }
@@ -399,6 +401,14 @@ impl Trading {
             }
             Err(Stop::Broken(why)) => return Err(TradingError::Journal(why)),
         };
+        let audited = match self.record_audit_intent(command_id, &work).await {
+            Ok(audited) => audited,
+            Err(reason) => {
+                self.journal.reject(command_id, reason, now()).await?;
+                let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;
+                return Ok(PlacedOrder { command, market_closed: false });
+            }
+        };
         self.journal.mark_sending(command_id, now()).await?;
         let orders_on = || self.open.load(std::sync::atomic::Ordering::SeqCst);
         let settled = match outbound {
@@ -429,6 +439,7 @@ impl Trading {
             let _ = self.journal.finish_sending(command_id, OrderCommandState::Unknown, None, None, false, now()).await;
             return Err(e.into());
         }
+        self.report_audit_result(audited, &settled);
         let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;
         Ok(PlacedOrder { command, market_closed: settled.market_closed })
     }

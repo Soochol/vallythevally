@@ -8,6 +8,7 @@ mod journal;
 mod kis;
 mod kis_account;
 mod memory;
+mod order_audit;
 mod orders;
 mod request;
 mod routes;
@@ -29,6 +30,8 @@ pub use tr::{KisTradingApiId, TradingApiId};
 mod accounts_tests;
 #[cfg(test)]
 mod command_tests;
+#[cfg(test)]
+mod order_audit_tests;
 #[cfg(test)]
 mod kis_tests;
 #[cfg(test)]

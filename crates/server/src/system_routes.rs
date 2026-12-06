@@ -528,7 +528,11 @@ fn key_entry(st: &AppState, key: &ListedKey) -> api::KiwoomKey {
         KeyBlock::TokenRejected => api::KiwoomKeyBlock::TokenRejected,
         KeyBlock::IpNotRegistered => api::KiwoomKeyBlock::IpNotRegistered,
     });
-    api::KiwoomKey { key_id: key.id.to_string(), alias: key.alias.clone(), broker: key.broker, source, app_key_tail: key.app_key_tail.clone(), market: key.market, disabled: key.disabled, blocked, link, kis_account }
+    let reconnect_at = match (&key.connection, key.block) {
+        (Connection::Kiwoom { lane, .. }, Some(KeyBlock::TokenRejected)) => lane.rest.auth().issue_blocked_until(st.clock.now()).map(|until| UnixSeconds(until.unix())),
+        _ => None,
+    };
+    api::KiwoomKey { key_id: key.id.to_string(), alias: key.alias.clone(), broker: key.broker, source, app_key_tail: key.app_key_tail.clone(), market: key.market, disabled: key.disabled, blocked, reconnect_at, link, kis_account }
 }
 
 fn kis_link_status(st: &AppState, lane: &crate::kis::link::KisLane, key_source: KeySource) -> KiwoomLinkStatus {
