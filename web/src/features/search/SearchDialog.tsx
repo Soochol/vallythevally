@@ -11,13 +11,9 @@ import { KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
 import { defaultPutGroup } from "../../lib/watchlist";
 import { activeWindowId } from "../../stores/activeWindow";
 import {
-  chartWindow,
   chartWindows,
-  DEFAULT_LINK_COLOR,
   isFollowsWindow,
   isWindowLocked,
-  LOCKED_WINDOW_NOTICE,
-  resolveChartTarget,
   useLayoutStore,
   windowName,
   type EditableLayout,
@@ -49,23 +45,27 @@ import { useSearchQuotes } from "./useSearchQuotes";
 
 type CommandRowGroup = "frequent" | CommandGroup;
 type ResultRow = { kind: "symbol"; info: SymbolInfo; group: SearchGroup } | { kind: "command"; command: SearchCommand; group: CommandRowGroup };
-type SearchTarget = { kind: "link"; link: LinkColor } | { kind: "window"; windowId: WindowId };
+type SearchTarget =
+  | { kind: "link"; link: LinkColor }
+  | { kind: "window"; windowId: WindowId }
+  | { kind: "chart"; link: LinkColor | null };
 
 function resolveInitialSearchTarget(
   layout: EditableLayout,
-  lockedWindows: readonly WindowId[],
   activeWin: WindowState | undefined,
   lastUsedLink: LinkColor | null,
-  activeCell: WindowId,
 ): SearchTarget {
   if (activeWin && isFollowsWindow(activeWin)) {
     return activeWin.link !== null ? { kind: "link", link: activeWin.link } : { kind: "window", windowId: activeWin.id };
   }
-  if (activeWin && activeWin.link !== null) return { kind: "link", link: activeWin.link };
-  const chartTarget = resolveChartTarget(layout, lockedWindows, lastUsedLink, activeCell);
-  if (chartTarget.kind === "link") return { kind: "link", link: chartTarget.link };
-  if (chartTarget.kind === "chart") return { kind: "window", windowId: chartTarget.chartId };
-  return { kind: "link", link: lastUsedLink ?? chartWindow(layout, activeCell)?.link ?? DEFAULT_LINK_COLOR };
+  if (
+    activeWin
+    && activeWin.link !== null
+    && layout.windows.some((w) => w.link === activeWin.link && isFollowsWindow(w))
+  ) {
+    return { kind: "link", link: activeWin.link };
+  }
+  return { kind: "chart", link: lastUsedLink };
 }
 
 const COMMAND_ROW_LABEL: Record<CommandRowGroup, string> = { frequent: "자주 쓰는 명령", ...COMMAND_GROUP_LABEL };
@@ -109,7 +109,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const lastUsedLink = useLayoutStore((s) => s.lastUsedLink);
   const lockedWindows = useLayoutStore((s) => s.lockedWindows);
   const activeWin = layoutWindows.find((w) => w.id === activeWindowId());
-  const searchTarget = resolveInitialSearchTarget(layout, lockedWindows, activeWin, lastUsedLink, cellId);
+  const searchTarget = resolveInitialSearchTarget(layout, activeWin, lastUsedLink);
   const [unlockOnApply, setUnlockOnApply] = useState(false);
   const activeWinLocked = activeWin !== undefined && isWindowLocked(activeWin, lockedWindows) && !unlockOnApply;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -188,6 +188,8 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
         let notice: string | null = null;
         if (searchTarget.kind === "window") {
           notice = store.setWindowSymbol(searchTarget.windowId, info, { unlock: unlockOnApply }).notice;
+        } else if (searchTarget.kind === "chart") {
+          notice = store.sendSymbolToChart(searchTarget.link, cellId, info).notice;
         } else {
           const targetFollowers = store.layout.windows.filter((w) => w.link === searchTarget.link && isFollowsWindow(w));
           const hasUnlockedFollower = targetFollowers.some((w) => !isWindowLocked(w, store.lockedWindows));
@@ -196,8 +198,6 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
             && isWindowLocked(activeWin, store.lockedWindows);
           if (lockedActiveInTarget && (unlockOnApply || !hasUnlockedFollower)) {
             notice = store.setWindowSymbol(activeWin.id, info, { unlock: unlockOnApply }).notice;
-          } else if (targetFollowers.length > 0 && !hasUnlockedFollower) {
-            notice = LOCKED_WINDOW_NOTICE;
           } else {
             notice = store.sendSymbolToLink(searchTarget.link, cellId, info).notice;
           }

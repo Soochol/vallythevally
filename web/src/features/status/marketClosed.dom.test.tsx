@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -141,9 +141,7 @@ describe("F3·F14: 서버 휴장 판정 단일화 및 자정 재조회", () => {
     render(
       <>
         <DataAgeNote recordedAt={monSec - 600} cadence="marketOverview" />
-        <Freshness clock={{ receivedAt: monSec - 120 }}>
-          <span>정규장</span>
-        </Freshness>
+        <Freshness source={{ clock: { receivedAt: monSec - 120 }, content: <span>정규장</span> }} />
       </>,
     );
     expect(screen.getByTestId("data-age").textContent).toContain(STALE_NOTE);
@@ -220,9 +218,7 @@ describe("F14·F11: 주말 open override(스냅샷 전·금요일 시각·20시 
       <>
         <TopbarClock />
         <MarketClock />
-        <Freshness clock={{ receivedAt: null }}>
-          <span>자료를 기다립니다</span>
-        </Freshness>
+        <Freshness source={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }} />
       </>,
     );
     expect(screen.getByTestId("topbar-clock").textContent).toContain("정규장");
@@ -253,9 +249,7 @@ describe("F14·F11: 주말 open override(스냅샷 전·금요일 시각·20시 
       <>
         <TopbarClock />
         <MarketClock />
-        <Freshness clock={{ receivedAt: satClose, live: false }}>
-          <span>장 마감 · 11/07 마감 기준</span>
-        </Freshness>
+        <Freshness source={{ clock: { receivedAt: satClose, live: false }, content: <span>장 마감 · 11/07 마감 기준</span> }} />
       </>,
     );
     expect(screen.getByTestId("topbar-clock").textContent).toContain("장 마감");
@@ -270,9 +264,7 @@ describe("F14·F11: 주말 open override(스냅샷 전·금요일 시각·20시 
     useServerModeStore.setState({ kind: "public", marketClosedToday: true });
 
     render(
-      <Freshness clock={{ receivedAt: null }}>
-        <span>자료를 기다립니다</span>
-      </Freshness>,
+      <Freshness source={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }} />,
     );
     expect(screen.getByRole("status", { name: "자료 신선도" }).getAttribute("data-tone")).toBe("ok");
   });
@@ -415,7 +407,7 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
     render(
       <MemoryRouter>
         <div ref={setPageSlot} data-testid="test-page-slot" />
-        <PageFrame title="시장 종합" fresh={{ receivedAt: null }} freshness={<span>자료를 기다립니다</span>}>
+        <PageFrame title="시장 종합" freshness={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }}>
           <div>본문</div>
         </PageFrame>
       </MemoryRouter>,
@@ -437,6 +429,114 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
     expect(afterNarrow.closest(".page-frame-status-strip")).not.toBeNull();
     expect(afterNarrow.getAttribute("data-tone")).toBe("stale");
     expect(afterNarrow.textContent).toContain("받지 못함");
+  });
+
+  test("F4: 클라이언트 시계가 서버보다 120초 느릴 때 첫 HTTP Date 보정 직후 거짓 stale이 뜨지 않는다", () => {
+    installMarketPageShims(true);
+    const clientMs = Date.parse("2026-11-09T10:00:00+09:00");
+    vi.setSystemTime(clientMs);
+    useServerModeStore.setState({ kind: "public", marketClosedToday: false });
+
+    render(
+      <MemoryRouter>
+        <div ref={setPageSlot} data-testid="test-page-slot" />
+        <PageFrame title="시장 종합" freshness={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }}>
+          <div>본문</div>
+        </PageFrame>
+      </MemoryRouter>,
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(100);
+      useServerClock.getState().observe(new Date(clientMs + 120_100).toUTCString(), performance.now());
+    });
+    const freshness = screen.getByRole("status", { name: "자료 신선도" });
+    expect(freshness.getAttribute("data-tone")).toBe("ok");
+    expect(freshness.textContent).not.toContain("받지 못함");
+
+    act(() => {
+      vi.advanceTimersByTime(61_000);
+    });
+    expect(freshness.getAttribute("data-tone")).toBe("stale");
+    expect(freshness.textContent).toContain("받지 못함");
+  });
+
+  test("F4: MarketPage에서 61초 뒤 미캐시 범위(코스닥)로 전환해도 대기 첫 프레임에 즉시 stale이 뜨지 않는다", async () => {
+    installMarketPageShims(true);
+    const startMs = Date.parse("2026-11-09T10:00:00+09:00");
+    vi.setSystemTime(startMs);
+    useServerModeStore.setState({ kind: "public", marketClosedToday: false });
+    stubFetch(({ pathname, url }) => {
+      if (pathname === "/api/market-overview/index") {
+        const market = (url.searchParams.get("market") ?? "kospi") as Market;
+        if (market === "kosdaq") return new Promise<Response>(() => {});
+        return { body: makeIndexCard("kospi", "regular", Math.floor(Date.now() / 1000) - 5) };
+      }
+      return { body: {} };
+    });
+
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/market?scope=kospi"]}>
+          <div ref={setPageSlot} data-testid="test-page-slot" />
+          <MarketPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const freshness = screen.getByRole("status", { name: "자료 신선도" });
+      expect(freshness.getAttribute("data-tone")).toBe("ok");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(70_000);
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: "코스닥" }));
+      expect(freshness.getAttribute("data-tone")).toBe("ok");
+      expect(freshness.textContent).toContain("자료를 기다립니다");
+      expect(freshness.textContent).not.toContain("받지 못함");
+    } finally {
+      client.clear();
+    }
+  });
+
+  test("F6: 평일 장중 /api/server-mode 실패(serverClosed=undefined)와 캐시 phase=closed에 500 재조회 실패가 겹치면 data-tone=failed를 표시한다", async () => {
+    installMarketPageShims(true);
+    const fridayClose = kstSec("2026-11-06T19:59:47");
+    vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
+    useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+
+    let fail = false;
+    stubFetch(({ pathname, url }) => {
+      if (pathname === "/api/market-overview/index") {
+        if (fail) return { status: 500, body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } } };
+        const market = (url.searchParams.get("market") ?? "kospi") as Market;
+        return { body: makeIndexCard(market, "closed", fridayClose) };
+      }
+      return { body: {} };
+    });
+
+    const { client } = renderMarketPage();
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const freshness = screen.getByRole("status", { name: "자료 신선도" });
+      expect(freshness.getAttribute("data-tone")).toBe("closed");
+
+      fail = true;
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ["market-overview", "index"] });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(freshness.getAttribute("data-tone")).toBe("failed");
+    } finally {
+      client.clear();
+    }
   });
 });
 

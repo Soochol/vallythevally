@@ -52,15 +52,17 @@ export async function refreshServerMode(read: ReadMode = readFromServer): Promis
   }
 }
 
+type RefreshPhase =
+  | { kind: "settled"; day: string }
+  | { kind: "inFlight"; startedDay: string; queuedDay: string | null }
+  | { kind: "retrying"; day: string };
+
 export function startServerModeMidnightRefresh(read: ReadMode = readFromServer): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
-  let inFlightDay: string | null = null;
-  let queuedDay: string | null = null;
-  let retryDay: string | null = null;
   const currentNowMs = () => serverNow(useServerClock.getState().serverTimeOrigin);
   const currentDay = () => kstIsoDate(Math.floor(currentNowMs() / 1000));
-  let settledDay = currentDay();
+  let phase: RefreshPhase = { kind: "settled", day: currentDay() };
 
   const clearTimer = () => {
     if (timer !== null) {
@@ -79,53 +81,66 @@ export function startServerModeMidnightRefresh(read: ReadMode = readFromServer):
     }, waitMs);
   };
 
-  const runRefresh = () => {
-    if (stopped) return;
-    const startedDay = currentDay();
-    if (inFlightDay !== null) {
-      if (startedDay !== inFlightDay) queuedDay = startedDay;
-      return;
-    }
+  const startAttempt = (startedDay: string) => {
     clearTimer();
-    inFlightDay = startedDay;
-    queuedDay = null;
-    retryDay = null;
+    phase = { kind: "inFlight", startedDay, queuedDay: null };
     void refreshServerMode(read).then((ok) => {
-      const completedDay = inFlightDay;
-      inFlightDay = null;
-      if (stopped || completedDay === null) return;
+      if (stopped || phase.kind !== "inFlight") return;
+      const { startedDay: completedDay, queuedDay } = phase;
       const nowDay = currentDay();
-      const pendingDay = queuedDay;
-      queuedDay = null;
-      if (ok) settledDay = completedDay;
-      if (nowDay !== completedDay || (pendingDay !== null && pendingDay !== completedDay)) {
-        runRefresh();
+      if (nowDay !== completedDay || (queuedDay !== null && queuedDay !== completedDay)) {
+        startAttempt(nowDay);
         return;
       }
       if (ok) {
-        retryDay = null;
+        phase = { kind: "settled", day: nowDay };
         schedule();
       } else {
-        retryDay = completedDay;
+        phase = { kind: "retrying", day: nowDay };
         schedule(RETRY_AFTER_FAILURE_MS);
       }
     });
+  };
+
+  const runRefresh = () => {
+    if (stopped) return;
+    const startedDay = currentDay();
+    if (phase.kind === "inFlight") {
+      if (startedDay !== phase.startedDay) {
+        phase = { ...phase, queuedDay: startedDay };
+      }
+      return;
+    }
+    startAttempt(startedDay);
   };
 
   schedule();
   const unsubscribeClock = useServerClock.subscribe((state, prev) => {
     if (stopped || state.serverTimeOrigin === prev.serverTimeOrigin) return;
     const nowDay = kstIsoDate(Math.floor(serverNow(state.serverTimeOrigin) / 1000));
-    if (inFlightDay !== null) {
-      if (nowDay !== inFlightDay) queuedDay = nowDay;
-      return;
+    switch (phase.kind) {
+      case "inFlight":
+        if (nowDay !== phase.startedDay) {
+          phase = { ...phase, queuedDay: nowDay };
+        }
+        return;
+      case "retrying":
+        if (nowDay > phase.day) {
+          runRefresh();
+          return;
+        }
+        if (nowDay < phase.day) {
+          phase = { kind: "retrying", day: nowDay };
+        }
+        return;
+      case "settled":
+        if (nowDay !== phase.day) {
+          runRefresh();
+          return;
+        }
+        schedule();
+        return;
     }
-    if (retryDay === nowDay) return;
-    if (nowDay !== settledDay) {
-      runRefresh();
-      return;
-    }
-    schedule();
   });
 
   return () => {

@@ -1,19 +1,16 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useSymbolInfo } from "../../api/queries";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useUiStore } from "../../stores/ui";
-import { Freshness, type FreshnessClock, type FreshnessRenderer } from "./Freshness";
+import { Freshness, type FreshnessSource, type FreshnessWaitState } from "./Freshness";
 import { usePageSlot } from "./pageSlot";
 import { useSendSymbol } from "./sendSymbol";
 import "./pageFrame.css";
 
 interface PageFrameProps {
   title: string;
-  freshness?: ReactNode;
-  fresh?: FreshnessClock;
-  renderFreshness?: FreshnessRenderer;
+  freshness?: FreshnessSource;
   actions?: ReactNode;
   fullWidth?: boolean;
   children: ReactNode;
@@ -21,24 +18,16 @@ interface PageFrameProps {
 
 const WIDE_TOPBAR_QUERY = "(width >= 80rem) and (not ((height < 30rem) and (pointer: coarse)))";
 
-const currentServerSeconds = (): number => serverNow(useServerClock.getState().serverTimeOrigin) / 1000;
-
-export function PageFrame({ title, freshness, fresh, renderFreshness, actions, fullWidth = false, children }: PageFrameProps) {
+export function PageFrame({ title, freshness, actions, fullWidth = false, children }: PageFrameProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const inlineFreshness = useMediaQuery(WIDE_TOPBAR_QUERY);
   const slot = usePageSlot();
-  const hasStatus = renderFreshness !== undefined || fresh !== undefined || Boolean(freshness);
-  const [since, setSince] = useState<number | null>(() => (hasStatus ? currentServerSeconds() : null));
-  if (hasStatus && since === null) {
-    setSince(currentServerSeconds());
-  } else if (!hasStatus && since !== null) {
-    setSince(null);
-  }
-  const status = hasStatus ? (
-    <Freshness clock={fresh} since={since ?? undefined} render={renderFreshness}>
-      {freshness}
-    </Freshness>
-  ) : null;
+  const waitRef = useRef<FreshnessWaitState | null>(null);
+  const hasStatus = freshness !== undefined;
+  useEffect(() => {
+    if (!hasStatus) waitRef.current = null;
+  }, [hasStatus]);
+  const status = hasStatus ? <Freshness source={freshness} waitRef={waitRef} /> : null;
   const topbarContent = (
     <>
       <h1 className="page-frame-title">{title}</h1>

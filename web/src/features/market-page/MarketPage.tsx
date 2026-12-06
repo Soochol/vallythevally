@@ -123,27 +123,34 @@ export function resolveMarketFreshnessView(
   };
 }
 
-export function marketFreshnessClock(view: MarketFreshnessView, resolved: ResolvedFreshness): FreshnessClock {
+export function marketFreshnessClock(
+  view: MarketFreshnessView,
+  resolved: ResolvedFreshness,
+  openNow = false,
+): FreshnessClock {
   if (view.kind === "empty") return { receivedAt: null, failed: view.failed };
-  if (view.kind === "closed") return { receivedAt: resolved.receivedAt, live: false, failed: false };
+  if (view.kind === "closed") return { receivedAt: resolved.receivedAt, live: false, failed: openNow && resolved.failed };
   return { receivedAt: view.receivedAt, live: true, failed: resolved.failed };
 }
 
 function buildMarketFreshness(
   resolved: ResolvedFreshness,
+  scope: MarketOverviewScope,
   nowSec: number,
   serverClosed: boolean | undefined,
 ): FreshnessState {
   const view = resolveMarketFreshnessView(resolved, nowSec, serverClosed);
-  const clock = marketFreshnessClock(view, resolved);
+  const openNow = describeMarketDay(nowSec, serverClosed).openNow;
+  const clock = marketFreshnessClock(view, resolved, openNow);
   if (view.kind === "empty") {
-    return { clock, content: <span>{view.failed ? "받지 못함" : "자료를 기다립니다"}</span> };
+    return { clock, waitKey: scope, content: <span>{view.failed ? "받지 못함" : "자료를 기다립니다"}</span> };
   }
   if (view.kind === "closed") {
-    return { clock, content: <span data-phase="closed">{view.text}</span> };
+    return { clock, waitKey: scope, content: <span data-phase="closed">{view.text}</span> };
   }
   return {
     clock,
+    waitKey: scope,
     content: (
       <>
         <span data-phase={view.phase}>{view.sessionLabel}</span>
@@ -215,15 +222,15 @@ export function MarketPage() {
   const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled && scope !== "kosdaq" });
   const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled && scope !== "kospi" });
   const resolved = resolveFreshness(scope, kospiQuery, kosdaqQuery);
-  const renderFreshness = useCallback(
-    (nowSec: number, serverClosed: boolean | undefined) => buildMarketFreshness(resolved, nowSec, serverClosed),
-    [resolved],
-  );
 
   return (
     <PageFrame
       title="시장 종합"
-      renderFreshness={connected ? renderFreshness : undefined}
+      freshness={
+        connected
+          ? (nowSec, serverClosed) => buildMarketFreshness(resolved, scope, nowSec, serverClosed)
+          : undefined
+      }
     >
       {!connected ? (
         <div className="mk-before-connect">

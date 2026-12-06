@@ -179,3 +179,20 @@ test("F21: 메뉴가 열린 상태에서 disabled가 true였다가 다시 false�
   expect(screen.queryByRole("menu")).toBeNull();
   expect(screen.getByTestId("account-menu-button").getAttribute("aria-expanded")).toBe("false");
 });
+
+test("F7: 메뉴가 열린 상태에서 로그아웃(view=null)을 거쳐 재로그인해도 메뉴가 저절로 다시 열리지 않는다", () => {
+  render(<AccountMenuButton />);
+  fireEvent.click(screen.getByTestId("account-menu-button"));
+  expect(screen.getByRole("menu", { name: "계정 메뉴" })).toBeTruthy();
+
+  act(() => {
+    useAccountStore.setState({ status: { state: "signed_out" } });
+  });
+  expect(screen.queryByTestId("account-menu-button")).toBeNull();
+
+  act(() => {
+    useAccountStore.setState({ status: SIGNED_IN });
+  });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.getByTestId("account-menu-button").getAttribute("aria-expanded")).toBe("false");
+});

@@ -141,6 +141,75 @@ describe("서버 모드 읽기", () => {
     }
   });
 
+  test("F1: 1초 클라이언트 시계 오차+일시 실패 뒤 서버 시계가 전날로 보정돼도 60초 재시도를 취소하지 않고 실제 자정에 복구한다", async () => {
+    vi.useFakeTimers();
+    const clientStart = Date.parse("2026-11-08T23:59:55+09:00");
+    vi.setSystemTime(clientStart);
+    useServerModeStore.setState({ kind: "public", marketClosedToday: true });
+
+    let calls = 0;
+    const stop = startServerModeMidnightRefresh(async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("temporary");
+      return { mode: "public", marketClosedToday: false };
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(5_600);
+      expect(calls).toBe(1);
+      expect(useServerModeStore.getState().marketClosedToday).toBeNull();
+
+      const serverStillPrevDay = Date.parse("2026-11-08T23:59:59+09:00");
+      useServerClock.getState().observe(new Date(serverStillPrevDay).toUTCString(), performance.now());
+
+      await vi.advanceTimersByTimeAsync(59_000);
+      expect(calls).toBe(1);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(calls).toBe(2);
+      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: false });
+    } finally {
+      stop();
+    }
+  });
+
+  test("F1: 1초 빠른 클라이언트 시계로 자정 요청이 성공하는 중 서버 시계가 전날로 보정돼도 다음 날을 선확정하지 않아 실제 자정에 다시 조회한다", async () => {
+    vi.useFakeTimers();
+    const clientStart = Date.parse("2026-11-08T23:59:55+09:00");
+    vi.setSystemTime(clientStart);
+    useServerModeStore.setState({ kind: "public", marketClosedToday: true });
+
+    let resolveFirst!: (value: unknown) => void;
+    let calls = 0;
+    const stop = startServerModeMidnightRefresh(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return await new Promise((resolve) => {
+          resolveFirst = resolve;
+        });
+      }
+      if (calls === 2) return { mode: "public", marketClosedToday: true };
+      return { mode: "public", marketClosedToday: false };
+    });
+    try {
+      await vi.advanceTimersByTimeAsync(5_600);
+      expect(calls).toBe(1);
+
+      const serverStillPrevDay = Date.parse("2026-11-08T23:59:59+09:00");
+      useServerClock.getState().observe(new Date(serverStillPrevDay).toUTCString(), performance.now());
+
+      resolveFirst({ mode: "public", marketClosedToday: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toBe(2);
+      expect(useServerModeStore.getState().marketClosedToday).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(calls).toBe(3);
+      expect(useServerModeStore.getState()).toEqual({ kind: "public", marketClosedToday: false });
+    } finally {
+      stop();
+    }
+  });
+
   test("F14: KST 자정 경계에서 /api/server-mode를 다시 조회해 공휴일 휴장 상태를 갱신한다", async () => {
     vi.useFakeTimers();
     const sun235950 = Date.parse("2026-11-08T23:59:50+09:00");

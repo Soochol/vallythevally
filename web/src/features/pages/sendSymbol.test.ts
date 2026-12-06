@@ -161,3 +161,29 @@ test("F27: lastUsedLink 차트가 잠겨 있으면 다른 미잠금 차트로 �
   expect(useLayoutStore.getState().groupSymbols.b).toBe("005930");
   expect(useSelectionStore.getState().toast?.text).toBe("종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.");
 });
+
+test("F3: setSymbol과 sendSymbolToLink는 잠긴 차트·잠긴 그룹에서 groupSymbols를 오염시키지 않고 잠금 안내를 반환한다", () => {
+  const layout = buildLayout(DEFAULT_LAYOUT.id, "a");
+  useLayoutStore.getState().load(layout);
+  useLayoutStore.getState().toggleWindowLock(windowId("c0"), windowId("c0"));
+
+  expect(useLayoutStore.getState().setSymbol(windowId("c0"), SK)).toEqual({
+    changed: [],
+    notice: "종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.",
+  });
+  expect(useLayoutStore.getState().groupSymbols.a).toBe("005930");
+  expect(symbols()).toEqual({ c0: "005930" });
+
+  expect(useLayoutStore.getState().sendSymbolToLink("a", windowId("c0"), SK)).toEqual({
+    changed: [],
+    notice: "종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.",
+  });
+  expect(useLayoutStore.getState().groupSymbols.a).toBe("005930");
+
+  expect(useLayoutStore.getState().sendSymbolToLink("c", windowId("c0"), SK)).toEqual({
+    changed: [],
+    notice: "종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.",
+  });
+  expect(useLayoutStore.getState().groupSymbols.a).toBe("005930");
+  expect(useLayoutStore.getState().groupSymbols.c).toBeUndefined();
+});

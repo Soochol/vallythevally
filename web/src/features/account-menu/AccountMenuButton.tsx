@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { Popover } from "../overlay/Popover";
 import { AccountAvatar } from "./AccountAvatar";
 import { AccountMenuBody } from "./AccountMenu";
@@ -11,7 +11,10 @@ export function AccountMenuButton({ disabled = false }: { disabled?: boolean } =
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const escapeFirst = useRef<(() => boolean) | null>(null);
-  if (disabled && open) setOpen(false);
+  const unavailable = disabled || view === null;
+  useEffect(() => {
+    if (unavailable) setOpen(false);
+  }, [unavailable]);
   if (view === null) return null;
   const menuOpen = open && !disabled;
   const closeOnTabOut = (event: KeyboardEvent<HTMLDivElement>) => {
