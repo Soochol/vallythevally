@@ -4,7 +4,7 @@ use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
 use contract::gateway::{AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderPrice, OrderSide, OrderVenue};
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
-use direct_engine::{Command, Engine, EngineEvent, HttpCall, HttpResult, Input, KeyView, Output, PoolView};
+use direct_engine::{Command, Engine, EngineEvent, HttpCall, HttpResult, Input, KeyView, Output, Policy, PoolView, RestOutcome, RestRefusal};
 
 const TOKEN_BODY: &str = r#"{"expires_dt":"20991231235959","token_type":"bearer","token":"FAKE-TOKEN-0000","return_code":0,"return_msg":"정상적으로 처리되었습니다"}"#;
 const BAD_TOKEN_BODY: &str = r#"{"return_code":3,"return_msg":"인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}"#;
@@ -81,6 +81,12 @@ impl Rig {
 
     fn add(&mut self, n: u8) -> Vec<Output> {
         self.command(Command::AddKey { id: key_id(n), key: broker_key(n, Broker::Kiwoom) })
+    }
+
+    fn add_without_account(&mut self, n: u8) -> Vec<Output> {
+        let mut key = broker_key(n, Broker::Kiwoom);
+        key.account_no = None;
+        self.command(Command::AddKey { id: key_id(n), key })
     }
 
     fn reply(&mut self, call: u64, result: HttpResult) -> Vec<Output> {
@@ -405,4 +411,108 @@ fn an_order_for_a_symbol_the_market_cannot_take_is_refused_without_retry_and_kee
     rig.now += 10_000;
     let next = rig.command(Command::PlaceOrder { key: idem("b"), command: place(1, 1) });
     assert_eq!(http_calls(&next).len(), 1);
+}
+
+#[test]
+fn the_host_sets_the_retry_delay_and_can_turn_token_retries_off() {
+    let mut slow = Rig { engine: Engine::with_policy(0, Policy { retry_ms: 60_000, retry_token: true, learn_account: true }), now: 1_000 };
+    let issued = slow.add(1);
+    slow.reply(http_calls(&issued)[0].id, HttpResult::Failed { stage: FailStage::Connect, timed_out: false });
+    assert_eq!(slow.engine.next_wake_ms(), Some(61_000));
+
+    let mut quiet = Rig { engine: Engine::with_policy(0, Policy { retry_ms: 5_000, retry_token: false, learn_account: true }), now: 1_000 };
+    let issued = quiet.add(1);
+    let failed = quiet.reply(http_calls(&issued)[0].id, HttpResult::Failed { stage: FailStage::Connect, timed_out: false });
+    assert!(events(&failed).iter().all(|event| !matches!(event, EngineEvent::Key { view: KeyView::Blocked { .. }, .. })));
+    assert_eq!(quiet.engine.next_wake_ms(), None, "토큰 재시도를 끄면 스스로 깨지 않는다");
+    quiet.now += 3_600_000;
+    assert!(http_calls(&quiet.send(Input::Tick)).is_empty());
+    assert_eq!(http_calls(&quiet.command(Command::RetryKey { id: key_id(1) })).len(), 1, "호스트가 다시 시키면 받는다");
+}
+
+#[test]
+fn a_token_the_host_lent_out_and_saw_rejected_blocks_the_key_and_is_not_reissued_by_time() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.live(2);
+    rig.command(Command::WantSymbols { symbols: (0..100).map(symbol).collect() });
+    let blocked = rig.command(Command::TokenRejected { id: key_id(2) });
+    assert!(events(&blocked).contains(&&EngineEvent::Key { key: key_id(2), view: KeyView::Blocked { reason: direct_engine::event::BlockView::TokenRejected, since_ms: 1_000 } }));
+    assert!(blocked.contains(&Output::WsClose { key: key_id(2) }));
+    rig.now += 3_600_000;
+    assert!(http_calls(&rig.send(Input::Tick)).is_empty());
+    assert_eq!(http_calls(&rig.command(Command::RetryKey { id: key_id(2) })).len(), 1);
+    assert!(rig.command(Command::TokenRejected { id: key_id(9) }).is_empty(), "모르는 키는 무시한다");
+}
+
+#[test]
+fn an_ip_refusal_the_host_saw_on_a_lent_token_stops_the_pool_like_one_from_the_engine() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.live(2);
+    let stopped = rig.command(Command::IpRejected { id: key_id(1) });
+    assert!(stopped.contains(&Output::WsClose { key: key_id(2) }));
+    assert!(events(&stopped).iter().any(|event| matches!(event, EngineEvent::Seats { pool: PoolView::IpRegistrationNeeded { .. }, .. })));
+    assert_eq!(http_calls(&rig.command(Command::Reconnect)).len(), 2);
+}
+
+#[test]
+fn a_host_that_keeps_account_numbers_itself_stops_the_engine_from_asking_for_them() {
+    let mut rig = Rig { engine: Engine::with_policy(0, Policy { retry_ms: 5_000, retry_token: true, learn_account: false }), now: 1_000 };
+    let issued = rig.add_without_account(1);
+    let after_token = rig.reply(http_calls(&issued)[0].id, answer(TOKEN_BODY));
+    assert!(http_calls(&after_token).is_empty());
+    rig.now += 3_600_000;
+    assert!(http_calls(&rig.send(Input::Tick)).iter().all(|call| call.api_id != "ka00001"));
+}
+
+const CHART_BODY: &str = r#"{"stk_cd":"005930","return_code":0,"return_msg":"정상적으로 처리되었습니다"}"#;
+
+fn rest(rig: &mut Rig, request: u64, key: u8, api_id: &str) -> Vec<Output> {
+    rig.command(Command::CallRest { request, key: key_id(key), api_id: api_id.to_owned(), body: "{}".to_owned(), continue_key: Some("PAGE-2".to_owned()) })
+}
+
+fn rest_outcome(outputs: &[Output], request: u64) -> Option<RestOutcome> {
+    events(outputs).into_iter().find_map(|event| match event {
+        EngineEvent::RestResult { request: got, outcome } if *got == request => Some(outcome.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_rest_call_goes_out_with_the_keys_token_and_the_raw_answer_comes_back() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    let sent = rest(&mut rig, 7, 1, "ka10081");
+    let call = http_calls(&sent)[0].clone();
+    assert_eq!((call.api_id.as_str(), call.path.as_str(), call.continue_key.as_deref()), ("ka10081", "/api/dostk/chart", Some("PAGE-2")));
+    assert_eq!(call.token.as_ref().map(|token| token.expose()), Some("FAKE-TOKEN-0000"));
+    let done = rig.reply(call.id, HttpResult::Answered { status: 200, body: CHART_BODY.to_owned(), next_key: Some("PAGE-3".to_owned()) });
+    assert_eq!(rest_outcome(&done, 7), Some(RestOutcome::Answered { status: 200, body: CHART_BODY.to_owned(), next_key: Some("PAGE-3".to_owned()) }));
+}
+
+#[test]
+fn a_rest_call_is_refused_for_the_issue_api_an_unknown_api_or_a_key_without_a_token() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    assert_eq!(rest_outcome(&rest(&mut rig, 1, 1, "au10001"), 1), Some(RestOutcome::Refused { reason: RestRefusal::UnknownApi }));
+    assert_eq!(rest_outcome(&rest(&mut rig, 2, 1, "zz99999"), 2), Some(RestOutcome::Refused { reason: RestRefusal::UnknownApi }));
+    assert_eq!(rest_outcome(&rest(&mut rig, 3, 9, "ka10081"), 3), Some(RestOutcome::Refused { reason: RestRefusal::NotConnected }));
+}
+
+#[test]
+fn a_rest_answer_that_rejects_the_token_blocks_the_key_and_a_lost_connection_is_reported() {
+    let mut rig = Rig::new();
+    rig.live(1);
+    rig.live(2);
+    let first = http_calls(&rest(&mut rig, 1, 1, "ka10081"))[0].id;
+    let blocked = rig.reply(first, answer(BAD_TOKEN_BODY));
+    assert!(matches!(rest_outcome(&blocked, 1), Some(RestOutcome::Answered { .. })));
+    assert!(events(&blocked).iter().any(|event| matches!(event, EngineEvent::Key { key, view: KeyView::Blocked { .. } } if *key == key_id(1))));
+    let second = http_calls(&rest(&mut rig, 2, 2, "ka10081"))[0].id;
+    let lost = rig.reply(second, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    assert_eq!(rest_outcome(&lost, 2), Some(RestOutcome::Unreached { timed_out: true }));
+    let ip = http_calls(&rest(&mut rig, 3, 2, "ka10081"))[0].id;
+    let stopped = rig.reply(ip, answer(IP_BODY));
+    assert!(events(&stopped).iter().any(|event| matches!(event, EngineEvent::Seats { pool: PoolView::IpRegistrationNeeded { .. }, .. })));
 }

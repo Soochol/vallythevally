@@ -6,11 +6,11 @@ use contract::Broker;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
-use direct_engine::{Command, Engine, EngineEvent, HttpCall, HttpResult, Input, KeyView, Output, PoolView};
+use direct_engine::{Command, Engine, EngineEvent, HttpCall, HttpResult, Input, KeyView, Output, Policy, PoolView};
 use futures::future::BoxFuture;
 use futures::{SinkExt, StreamExt};
 use kiwoom_core::api_id::Endpoint as CoreEndpoint;
-use kiwoom_core::error::{Category, Failure, judge};
+use kiwoom_core::error::{Category, CodeKey, Failure, judge};
 use kiwoom_core::transport::{Stage, TransportError};
 use kiwoom_core::wire::{TokenResponse, parse_kst_datetime};
 use tokio::sync::{broadcast, mpsc, oneshot};
@@ -29,6 +29,7 @@ pub const LEASE_WAIT: Duration = Duration::from_secs(30);
 const IDLE_BEFORE_EXPIRY_MS: i64 = 7 * 60_000;
 const IDLE_WITHOUT_EXPIRY_MS: i64 = 24 * 3_600_000;
 const EVENT_BACKLOG: usize = 256;
+const ENGINE_RETRY_MS: i64 = 5_000;
 
 pub trait HttpIo: Send + Sync + 'static {
     fn call(&self, call: HttpCall) -> BoxFuture<'static, HttpResult>;
@@ -65,6 +66,7 @@ enum Msg {
     Frame { key: KeyId, serial: u64, text: String },
     Closed { key: KeyId, serial: u64 },
     Lease { key: BrokerKey, reply: oneshot::Sender<LeaseReply> },
+    Rejected { token: SecretText, ip: bool },
 }
 
 #[derive(Clone)]
@@ -80,6 +82,10 @@ impl EngineHandle {
 
     pub fn subscribe(&self) -> broadcast::Receiver<EngineEvent> {
         self.events.subscribe()
+    }
+
+    pub fn token_rejected(&self, token: &str, ip: bool) {
+        let _ = self.inbox.send(Msg::Rejected { token: SecretText::new(token.to_owned()), ip });
     }
 
     pub async fn lease(&self, key: BrokerKey, wait: Duration) -> Result<LeaseAnswer, LeaseError> {
@@ -105,7 +111,7 @@ impl EngineHost {
         let (events, _) = broadcast::channel(EVENT_BACKLOG);
         let handle = EngineHandle { inbox: inbox.clone(), events: events.clone() };
         let actor = Actor {
-            engine: Engine::new(clock.now_ms()),
+            engine: Engine::with_policy(clock.now_ms(), Policy { retry_ms: ENGINE_RETRY_MS, retry_token: false, learn_account: false }),
             clock,
             http,
             sockets,
@@ -126,6 +132,7 @@ impl EngineHost {
 
 struct Issued {
     serial: u64,
+    token: SecretText,
     expires_ms: Option<i64>,
     answer: LeaseAnswer,
 }
@@ -135,7 +142,9 @@ struct Lease {
     view: Option<KeyView>,
     issued: Option<Issued>,
     handed: Option<u64>,
+    handed_token: Option<SecretText>,
     issues: u64,
+    failed: bool,
     last_answer: Option<LeaseAnswer>,
     waiters: Vec<oneshot::Sender<LeaseReply>>,
     idle_at_ms: Option<i64>,
@@ -227,6 +236,7 @@ impl Actor {
                 }
             }
             Msg::Lease { key, reply } => self.lease(key, reply),
+            Msg::Rejected { token, ip } => self.rejected(token, ip),
         }
     }
 
@@ -293,7 +303,7 @@ impl Actor {
     fn note_answer(&mut self, id: u64, result: &HttpResult) -> Option<KeyId> {
         let key = self.token_calls.remove(&id)?;
         let lease = self.leases.get_mut(&key)?;
-        let HttpResult::Answered { status, body } = result else { return Some(key) };
+        let HttpResult::Answered { status, body, .. } = result else { return Some(key) };
         let answer = LeaseAnswer { status: *status, body: body.clone() };
         lease.last_answer = Some(answer.clone());
         match judge(CoreEndpoint::ISSUE, *status, body) {
@@ -303,23 +313,29 @@ impl Actor {
                 let Some(issued) = issued else { return Some(key) };
                 let expires_ms = parse_kst_datetime(&issued.expires_dt).map(|time| time.unix() * 1000);
                 lease.issues += 1;
-                lease.issued = Some(Issued { serial: lease.issues, expires_ms, answer });
+                lease.issued = Some(Issued { serial: lease.issues, token: SecretText::new(issued.token), expires_ms, answer });
                 None
             }
         }
     }
 
     fn give_up(&mut self, key: KeyId, result: HttpResult) {
-        let Some(lease) = self.leases.remove(&key) else { return };
-        self.by_app_key.retain(|_, id| *id != key);
+        let Some(lease) = self.leases.get_mut(&key) else { return };
+        lease.failed = true;
+        let waiters = std::mem::take(&mut lease.waiters);
         let reply: LeaseReply = match result {
-            HttpResult::Answered { status, body } => Ok(LeaseAnswer { status, body }),
+            HttpResult::Answered { status, body, .. } => Ok(LeaseAnswer { status, body }),
             HttpResult::Failed { stage, timed_out } => Err(TransportError { stage: transport_stage(stage), timed_out }),
         };
-        for waiter in lease.waiters {
+        for waiter in waiters {
             let _ = waiter.send(reply.clone());
         }
-        self.input(Input::Command(Command::RemoveKey { id: key }));
+    }
+
+    fn rejected(&mut self, token: SecretText, ip: bool) {
+        let Some(id) = self.leases.iter().find(|(_, lease)| lease.handed_token.as_ref() == Some(&token)).map(|(id, _)| *id) else { return };
+        let command = if ip { Command::IpRejected { id } } else { Command::TokenRejected { id } };
+        self.input(Input::Command(command));
     }
 
     fn open(&mut self, key: KeyId) {
@@ -370,7 +386,7 @@ impl Actor {
         let Some(lease) = self.leases.get_mut(&id) else { return };
         lease.waiters.push(reply);
         lease.idle_at_ms = Some(now + IDLE_WITHOUT_EXPIRY_MS);
-        let command = if matches!(lease.view, Some(KeyView::Blocked { .. })) {
+        let command = if matches!(lease.view, Some(KeyView::Blocked { .. })) || std::mem::take(&mut lease.failed) {
             Some(Command::RetryKey { id })
         } else if lease.issued.as_ref().is_some_and(|issued| lease.handed == Some(issued.serial)) {
             lease.issued = None;
@@ -394,6 +410,7 @@ impl Actor {
             let answer = if let Some(issued) = fresh {
                 lease.idle_at_ms = Some(issued.expires_ms.map_or(now + IDLE_WITHOUT_EXPIRY_MS, |expires| expires - IDLE_BEFORE_EXPIRY_MS));
                 lease.handed = Some(issued.serial);
+                lease.handed_token = Some(issued.token.clone());
                 Some(Ok(issued.answer.clone()))
             } else if pool_halted || matches!(lease.view, Some(KeyView::Blocked { .. })) {
                 lease.last_answer.clone().map(Ok)
@@ -463,7 +480,7 @@ impl HttpIo for TransportIo {
             }
             let request = HttpRequest { api_id: Endpoint::ISSUE, token: call.token.as_ref().map(|token| Secret::new(token.expose().to_owned())), cont: None, body: Secret::new(call.body.expose().to_owned()) };
             match transport.send(request).await {
-                Ok(HttpResponse { status, body, .. }) => HttpResult::Answered { status, body },
+                Ok(HttpResponse { status, body, next_key }) => HttpResult::Answered { status, body, next_key },
                 Err(TransportError { stage, timed_out }) => HttpResult::Failed { stage: fail_stage(stage), timed_out },
             }
         })
@@ -519,6 +536,18 @@ impl SocketIo for WebSocketIo {
     }
 }
 
+fn report_rejection(host: &EngineHandle, endpoint: Endpoint, token: &str, response: &HttpResponse) {
+    if !(response.body.contains("8005") || response.body.contains("8050")) {
+        return;
+    }
+    let Err(failure) = judge(endpoint, response.status, &response.body) else { return };
+    match (failure.category(), failure.detail()) {
+        (Category::AuthBlocked, Some(CodeKey::Rest(8050))) => host.token_rejected(token, true),
+        (Category::TokenInvalid, _) => host.token_rejected(token, false),
+        _ => {}
+    }
+}
+
 pub struct LeaseTransport {
     inner: Arc<dyn Transport>,
     host: EngineHandle,
@@ -539,7 +568,17 @@ impl LeaseTransport {
 impl Transport for LeaseTransport {
     fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
         if request.api_id != Endpoint::ISSUE {
-            return self.inner.send(request);
+            let lent = request.token.as_ref().map(|token| token.expose().to_owned());
+            let endpoint = request.api_id;
+            let pending = self.inner.send(request);
+            let host = self.host.clone();
+            return Box::pin(async move {
+                let result = pending.await;
+                if let (Some(token), Ok(response)) = (lent, &result) {
+                    report_rejection(&host, endpoint, &token, response);
+                }
+                result
+            });
         }
         let host = self.host.clone();
         let wait = self.wait;
@@ -584,11 +623,11 @@ mod tests {
 
     fn token(n: usize, lives_secs: i64) -> HttpResult {
         let expires = format_kst_datetime(KstTime::from_unix(START_UNIX + lives_secs));
-        HttpResult::Answered { status: 200, body: json!({"token": format!("tok-{n}"), "expires_dt": expires, "return_code": 0, "return_msg": "정상"}).to_string() }
+        HttpResult::Answered { next_key: None, status: 200, body: json!({"token": format!("tok-{n}"), "expires_dt": expires, "return_code": 0, "return_msg": "정상"}).to_string() }
     }
 
     fn refused(code: u16) -> HttpResult {
-        HttpResult::Answered { status: 200, body: json!({"return_code": code, "return_msg": format!("인증에 실패했습니다[{code}:시험]")}).to_string() }
+        HttpResult::Answered { next_key: None, status: 200, body: json!({"return_code": code, "return_msg": format!("인증에 실패했습니다[{code}:시험]")}).to_string() }
     }
 
     fn unreachable() -> HttpResult {
@@ -782,14 +821,39 @@ mod tests {
         assert_eq!(script.issues("A"), 1);
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_lent_token_the_caller_saw_rejected_blocks_the_key_until_the_next_request() {
+        let script = Arc::new(Script::default());
+        let host = host(&script);
+        let mut events = host.handle.subscribe();
+        host.handle.lease(key("A"), LEASE_WAIT).await.unwrap();
+        host.handle.token_rejected("tok-1", false);
+        settle().await;
+        let mut blocked = false;
+        while let Ok(event) = events.try_recv() {
+            blocked |= matches!(event, EngineEvent::Key { view: KeyView::Blocked { .. }, .. });
+        }
+        assert!(blocked, "빌린 토큰이 거절되면 엔진도 그 키를 막는다");
+        tokio::time::advance(Duration::from_secs(3_600)).await;
+        settle().await;
+        assert_eq!(script.issues("A"), 1);
+        let again = host.handle.lease(key("A"), LEASE_WAIT).await.unwrap();
+        assert_eq!(body_of(again)["token"], "tok-2");
+        host.handle.token_rejected("not-lent", false);
+        settle().await;
+        assert_eq!(script.issues("A"), 2, "빌려 준 적 없는 토큰의 거절은 무시한다");
+    }
+
     struct Inner {
         sent: Mutex<Vec<String>>,
+        reply: Mutex<String>,
     }
 
     impl Transport for Inner {
         fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
             self.sent.lock().unwrap().push(request.api_id.as_str().to_owned());
-            Box::pin(async { Ok(HttpResponse { status: 200, next_key: None, body: "{}".to_owned() }) })
+            let body = self.reply.lock().unwrap().clone();
+            Box::pin(async move { Ok(HttpResponse { status: 200, next_key: None, body }) })
         }
     }
 
@@ -797,7 +861,7 @@ mod tests {
     async fn the_lease_transport_hands_token_requests_to_the_engine_and_passes_everything_else_through() {
         let script = Arc::new(Script::default());
         let host = host(&script);
-        let inner = Arc::new(Inner { sent: Mutex::new(Vec::new()) });
+        let inner = Arc::new(Inner { sent: Mutex::new(Vec::new()), reply: Mutex::new("{}".to_owned()) });
         let lease = LeaseTransport::new(inner.clone(), host.handle.clone());
         let issue = HttpRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body: Secret::new(json!({"grant_type": "client_credentials", "appkey": "KEY-A", "secretkey": "SECRET-A"}).to_string()) };
         let answered = lease.send(issue).await.unwrap();
@@ -807,5 +871,30 @@ mod tests {
         let other = HttpRequest { api_id: Endpoint::Market(crate::kiwoom::api::ApiId::Ka10095), token: None, cont: None, body: Secret::new("{}".to_owned()) };
         lease.send(other).await.unwrap();
         assert_eq!(inner.sent.lock().unwrap().as_slice(), ["ka10095"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_lease_transport_tells_the_engine_when_a_lent_token_is_refused_on_another_request() {
+        let script = Arc::new(Script::default());
+        let host = host(&script);
+        let mut events = host.handle.subscribe();
+        let inner = Arc::new(Inner { sent: Mutex::new(Vec::new()), reply: Mutex::new("{}".to_owned()) });
+        let lease = LeaseTransport::new(inner.clone(), host.handle.clone());
+        let issue = HttpRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body: Secret::new(json!({"appkey": "KEY-A", "secretkey": "SECRET-A"}).to_string()) };
+        lease.send(issue).await.unwrap();
+        let chart = |token: &str| HttpRequest { api_id: Endpoint::Market(crate::kiwoom::api::ApiId::Ka10095), token: Some(Secret::new(token.to_owned())), cont: None, body: Secret::new("{}".to_owned()) };
+        lease.send(chart("tok-1")).await.unwrap();
+        settle().await;
+        while let Ok(event) = events.try_recv() {
+            assert!(!matches!(event, EngineEvent::Key { view: KeyView::Blocked { .. }, .. }), "정상 응답은 엔진에 알리지 않는다");
+        }
+        *inner.reply.lock().unwrap() = json!({"return_code": 3, "return_msg": "인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}).to_string();
+        lease.send(chart("tok-1")).await.unwrap();
+        settle().await;
+        let mut blocked = false;
+        while let Ok(event) = events.try_recv() {
+            blocked |= matches!(event, EngineEvent::Key { view: KeyView::Blocked { .. }, .. });
+        }
+        assert!(blocked);
     }
 }

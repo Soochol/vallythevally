@@ -13,7 +13,7 @@ use contract::audit::OrderResolvedBy;
 use contract::gateway::{AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderCommand, OrderNo, OrderPrice};
 use contract::secret::SecretText;
 use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomFillsPage, KiwoomOpenOrdersPage, KiwoomOrderAck, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_fills, kiwoom_fills_body, kiwoom_holdings, kiwoom_open_orders, kiwoom_order_origins};
-use kiwoom_core::api_id::{Endpoint, TradingApiId};
+use kiwoom_core::api_id::{ApiId, Endpoint, TradingApiId};
 use kiwoom_core::classify::kiwoom_code;
 use kiwoom_core::error::{Category, CodeKey, Failure, judge};
 use kiwoom_core::order::{amend_request, cancel_request, place_request};
@@ -26,7 +26,7 @@ use serde::de::DeserializeOwned;
 
 use crate::call::{FailStage, HttpCall, HttpResult, Output};
 use crate::command::{AccountQuery, Command, RevivedOrder};
-use crate::event::{BlockView, EngineEvent, KeyView, PoolView};
+use crate::event::{BlockView, EngineEvent, KeyView, PoolView, RestOutcome, RestRefusal};
 use crate::input::Input;
 use crate::market::Market;
 
@@ -97,12 +97,30 @@ enum Plan {
 }
 
 enum Pending {
+    Rest { request: u64, key: KeyId, api: ApiId },
     Token(KeyId),
     Order(Outbound),
     Read(Read),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Policy {
+    pub retry_ms: i64,
+    pub retry_token: bool,
+    pub learn_account: bool,
+}
+
+impl Default for Policy {
+    fn default() -> Policy {
+        Policy { retry_ms: RETRY_MS, retry_token: true, learn_account: true }
+    }
+}
+
 pub struct Engine {
+    retry_ms: i64,
+    retry_token: bool,
+    learn_account: bool,
+    vi_wanted: bool,
     pool: SeatPool,
     keys: BTreeMap<KeyId, Entry>,
     book: OrderBook<(), ()>,
@@ -153,7 +171,15 @@ fn block_view(reason: BlockReason) -> BlockView {
 
 impl Engine {
     pub fn new(now_ms: i64) -> Engine {
+        Engine::with_policy(now_ms, Policy::default())
+    }
+
+    pub fn with_policy(now_ms: i64, policy: Policy) -> Engine {
         Engine {
+            retry_ms: policy.retry_ms,
+            retry_token: policy.retry_token,
+            learn_account: policy.learn_account,
+            vi_wanted: false,
             pool: SeatPool::new(),
             keys: BTreeMap::new(),
             book: OrderBook::new(now_ms),
@@ -202,8 +228,20 @@ impl Engine {
             Input::WsClosed { key } => self.ws_closed(now_ms, key, &mut out),
             Input::Tick => self.tick(now_ms, &mut out),
         }
+        self.sync_vi(now_ms, &mut out);
         self.show_keys(&mut out);
         out
+    }
+
+    fn sync_vi(&mut self, now_ms: i64, out: &mut Vec<Output>) {
+        let holder = self.keys.iter().find(|(id, entry)| entry.socket == Socket::Live && self.usable(**id)).map(|(id, _)| *id).filter(|_| self.vi_wanted);
+        let ids: Vec<KeyId> = self.keys.keys().copied().collect();
+        for id in ids {
+            let changed = self.keys.get_mut(&id).is_some_and(|entry| entry.market.set_vi(holder == Some(id)));
+            if changed {
+                self.pump_market(now_ms, id, out);
+            }
+        }
     }
 
     fn command(&mut self, now_ms: i64, command: Command, out: &mut Vec<Output>) {
@@ -225,6 +263,9 @@ impl Engine {
                 self.apply_plan(now_ms, plan, out);
             }
             Command::KeyInUseElsewhere { id } => self.block(now_ms, id, BlockReason::InUseElsewhere, out),
+            Command::TokenRejected { id } if self.keys.contains_key(&id) => self.block(now_ms, id, BlockReason::TokenRejected, out),
+            Command::IpRejected { id } if self.keys.contains_key(&id) => self.reject_ip(now_ms, id, out),
+            Command::TokenRejected { .. } | Command::IpRejected { .. } => {}
             Command::RetryKey { id } => {
                 let plan = self.pool.unblock_key(id);
                 self.apply_plan(now_ms, plan, out);
@@ -234,6 +275,8 @@ impl Engine {
                 let plan = self.pool.want(symbols);
                 self.apply_plan(now_ms, plan, out);
             }
+            Command::WantVi { wanted } => self.vi_wanted = wanted,
+            Command::CallRest { request, key, api_id, body, continue_key } => self.call_rest(request, key, &api_id, body, continue_key, out),
             Command::Reconnect => {
                 let plan = self.pool.reconnect();
                 self.apply_plan(now_ms, plan, out);
@@ -378,11 +421,42 @@ impl Engine {
 
     fn http(&mut self, now_ms: i64, id: u64, result: HttpResult, out: &mut Vec<Output>) {
         match self.pending.remove(&id) {
+            Some(Pending::Rest { request, key, api }) => self.rest_reply(now_ms, request, key, api, result, out),
             Some(Pending::Token(key)) => self.token_reply(now_ms, key, result, out),
             Some(Pending::Order(sent)) => self.order_reply(now_ms, sent, result, out),
             Some(Pending::Read(read)) => self.read_reply(now_ms, read, result, out),
             None => {}
         }
+    }
+
+    fn call_rest(&mut self, request: u64, id: KeyId, api_id: &str, body: String, continue_key: Option<String>, out: &mut Vec<Output>) {
+        let refuse = |out: &mut Vec<Output>, reason: RestRefusal| out.push(Output::Event(EngineEvent::RestResult { request, outcome: RestOutcome::Refused { reason } }));
+        let Some(api) = ApiId::from_wire(api_id).filter(|api| *api != ApiId::Au10001) else { return refuse(out, RestRefusal::UnknownApi) };
+        let token = match self.keys.get(&id).map(|entry| &entry.token) {
+            Some(Token::Ready { value, .. }) if self.usable(id) => value.clone(),
+            _ => return refuse(out, RestRefusal::NotConnected),
+        };
+        let call_id = self.fresh_id();
+        out.push(Output::Http(HttpCall { id: call_id, path: api.path().to_owned(), api_id: api.as_str().to_owned(), token: Some(token), body: SecretText::new(body), continue_key }));
+        self.pending.insert(call_id, Pending::Rest { request, key: id, api });
+    }
+
+    fn rest_reply(&mut self, now_ms: i64, request: u64, id: KeyId, api: ApiId, result: HttpResult, out: &mut Vec<Output>) {
+        let outcome = match result {
+            HttpResult::Failed { timed_out, .. } => RestOutcome::Unreached { timed_out },
+            HttpResult::Answered { status, body, next_key } => {
+                if let Err(failure) = judge(api, status, &body) {
+                    match failure.category() {
+                        Category::AuthBlocked if failure.detail() == Some(CodeKey::Rest(8050)) => self.reject_ip(now_ms, id, out),
+                        Category::AuthBlocked => self.block(now_ms, id, BlockReason::TokenRejected, out),
+                        Category::TokenInvalid => self.block(now_ms, id, BlockReason::TokenLost, out),
+                        _ => {}
+                    }
+                }
+                RestOutcome::Answered { status, body, next_key }
+            }
+        };
+        out.push(Output::Event(EngineEvent::RestResult { request, outcome }));
     }
 
     fn token_reply(&mut self, now_ms: i64, id: KeyId, result: HttpResult, out: &mut Vec<Output>) {
@@ -408,7 +482,7 @@ impl Engine {
             Some(Category::AuthBlocked | Category::TokenInvalid | Category::AuthIndeterminate) => self.block(now_ms, id, BlockReason::TokenRejected, out),
             _ => {
                 if let Some(entry) = self.keys.get_mut(&id) {
-                    entry.token = Token::Retry { at_ms: now_ms + RETRY_MS };
+                    entry.token = if self.retry_token { Token::Retry { at_ms: now_ms + self.retry_ms } } else { Token::Absent };
                 }
             }
         }
@@ -442,7 +516,7 @@ impl Engine {
         entry.socket = Socket::Closed;
         entry.market.reset();
         if usable && matches!(entry.token, Token::Ready { .. }) {
-            entry.socket_retry_at_ms = Some(now_ms + RETRY_MS);
+            entry.socket_retry_at_ms = Some(now_ms + self.retry_ms);
             out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
         }
     }
@@ -493,7 +567,7 @@ impl Engine {
                 _ => {
                     self.close_socket(id, out);
                     if let Some(entry) = self.keys.get_mut(&id) {
-                        entry.socket_retry_at_ms = Some(now_ms + RETRY_MS);
+                        entry.socket_retry_at_ms = Some(now_ms + self.retry_ms);
                     }
                     out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
                 }
@@ -530,7 +604,7 @@ impl Engine {
             if entry.socket == Socket::Live && entry.market.timed_out(now_ms) {
                 self.close_socket(id, out);
                 if let Some(entry) = self.keys.get_mut(&id) {
-                    entry.socket_retry_at_ms = Some(now_ms + RETRY_MS);
+                    entry.socket_retry_at_ms = Some(now_ms + self.retry_ms);
                 }
                 out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
                 continue;
@@ -804,7 +878,7 @@ impl Engine {
 
     fn ask_account(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         let Some(entry) = self.keys.get_mut(&id) else { return };
-        if entry.key.account_no.is_some() || entry.asking_account {
+        if !self.learn_account || entry.key.account_no.is_some() || entry.asking_account {
             return;
         }
         entry.asking_account = true;
@@ -821,7 +895,7 @@ impl Engine {
                 entry.key.account_no = Some(account.clone());
                 out.push(Output::Event(EngineEvent::KeyAccount { key: id, account }));
             }
-            None => entry.account_retry_at_ms = Some(now_ms + RETRY_MS),
+            None => entry.account_retry_at_ms = Some(now_ms + self.retry_ms),
         }
     }
 
@@ -830,7 +904,7 @@ impl Engine {
             Purpose::Account => {
                 if let Some(entry) = self.keys.get_mut(&read.key) {
                     entry.asking_account = false;
-                    entry.account_retry_at_ms = Some(now_ms + RETRY_MS);
+                    entry.account_retry_at_ms = Some(now_ms + self.retry_ms);
                 }
             }
             Purpose::Query { request, .. } => out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(code) })),

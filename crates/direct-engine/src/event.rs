@@ -46,4 +46,20 @@ pub enum EngineEvent {
     OrderRefusal { key: IdempotencyKey, text: String },
     OrderResolved { key: IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy },
     AccountQueryResult { request: u64, outcome: GatewayOutcome },
+    RestResult { request: u64, outcome: RestOutcome },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RestRefusal {
+    UnknownApi,
+    NotConnected,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum RestOutcome {
+    Answered { status: u16, body: String, next_key: Option<String> },
+    Unreached { timed_out: bool },
+    Refused { reason: RestRefusal },
 }
