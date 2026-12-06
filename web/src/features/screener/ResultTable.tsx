@@ -491,13 +491,13 @@ export const ResultTable = memo(function ResultTable({
     revealCode(selected, shouldFocus);
   }, [selected, revealCode, phone]);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (!phone || !selected) return;
     const scroller = resolveScroller();
     if (!scroller) return;
     const row = scroller.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(selected)}"]`);
     if (row) {
-      row.scrollIntoView({ block: "nearest" });
+      row.scrollIntoView({ block: "center" });
       return;
     }
     const index = rows.findIndex((candidate) => candidate.symbol === selected);
