@@ -411,6 +411,6 @@ test.describe("휴대폰 히트맵 보기", () => {
     await expectTouchTargets(page);
 
     await sheet.getByRole("button", { name: "차트에서 열기", exact: true }).click();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(new RegExp(`\\/\\?screen=stock&code=${CODES[0]!}$`));
   });
 });

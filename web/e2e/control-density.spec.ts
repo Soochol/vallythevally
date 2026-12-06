@@ -519,8 +519,8 @@ test.describe("390×844 폰 셸", () => {
     await page.addInitScript((key) => {
       localStorage.setItem(key, "micro");
     }, DENSITY_STORAGE_KEY);
-    await page.goto("/?symbol=005930");
-    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-density", "micro");
 
     await openPhoneMoreItem(page, "증권사 · 계좌");
