@@ -7,7 +7,7 @@ import { installedEngineCaller } from "../../gateway/transport";
 import { accountSignatureOf, useKeyPresenceStore } from "../../stores/keyPresence";
 import { fetchExecutions, fetchOpenOrders } from "./orderApi";
 import { ORDER_QUERY_KEY } from "./useOrderWrites";
-import { linesOf, type UnresolvedLine, useUnresolvedStore } from "./unresolved";
+import { holdsOrders, linesOf, type UnresolvedLine, useUnresolvedStore } from "./unresolved";
 import { type OrderCandidate, UnresolvedOrderRow } from "./UnresolvedOrderRow";
 
 async function candidatesOf(accountRef: string, line: UnresolvedLine): Promise<readonly OrderCandidate[]> {
@@ -24,6 +24,10 @@ export function useEngineRoute(accountRef: string | null): boolean {
     const target = accountRef === null ? null : targetOf(accountRef);
     return target !== null && readDirectEnabled() && (installedEngineCaller()?.knows(target) ?? false);
   }, [accountRef, signature]);
+}
+
+export function useEngineHold(accountRef: string | null): boolean {
+  return useUnresolvedStore((state) => accountRef !== null && holdsOrders(state.lines, accountRef));
 }
 
 export function UnresolvedOrders({ accountRef }: { readonly accountRef: string | null }) {

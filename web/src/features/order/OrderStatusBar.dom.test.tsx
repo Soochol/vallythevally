@@ -35,6 +35,11 @@ test("게이트웨이 길 계좌는 조회로 확인 단추로 해제한다", ()
   expect(onReconcile).toHaveBeenCalledTimes(1);
 });
 
+test("엔진 길 계좌는 울타리가 풀리면 끝난 결과 모름 상태 문구를 더 보이지 않는다", () => {
+  renderWithProviders(<OrderStatusBar status={{ tone: "warn", text: "결과를 확인하지 못했습니다", unknown: true }} queued={0} blocked={false} engineChecks onUndo={noop} onReconcile={noop} onDismiss={noop} />);
+  expect(screen.queryByTestId("order-status")).toBeNull();
+});
+
 test("막히지 않았으면 띠가 없다", () => {
   mount({ blocked: false });
   expect(screen.queryByTestId("order-status")).toBeNull();

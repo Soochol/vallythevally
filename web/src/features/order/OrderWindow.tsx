@@ -34,7 +34,7 @@ import { type BuyRatioPercent, type PriceGroup, type PriceKey, typedQuantity } f
 import { ladderRowHeightPx, type PresetMode } from "./orderSettings";
 import { OrderSettingsPopover } from "./OrderSettingsPopover";
 import { OrderStatusBar } from "./OrderStatusBar";
-import { UnresolvedOrders, useEngineRoute } from "./UnresolvedOrders";
+import { UnresolvedOrders, useEngineHold, useEngineRoute } from "./UnresolvedOrders";
 import { OrderTotalCell } from "./OrderTotals";
 import { fullRangePrices, hasFullRangeBounds } from "./priceRange";
 import { QuantityRow } from "./QuantityRow";
@@ -186,8 +186,9 @@ function OrderBody({
   }, [replayLocked, writes.status?.text, writes.dismiss]);
 
   const holding = useMemo(() => atLivePrice(holdingOf(data.balance?.holdings ?? [], code), feed.lastPrice), [data.balance, code, feed.lastPrice]);
-  const writable = access.open;
   const engineChecks = useEngineRoute(accountRef);
+  const writable = access.open && (engineChecks || (!data.blocked && writes.status?.unknown !== true));
+  const engineHold = useEngineHold(accountRef);
   const canOrder = writable && !replayLocked;
   const quantity = typedQuantity(input);
   const buyRatioActive = settings.presetMode === "buy" ? buyRatio : null;
@@ -359,7 +360,7 @@ function OrderBody({
         drag={drag}
       />
       <UnresolvedOrders accountRef={accountRef} />
-      <OrderStatusBar status={writes.status} queued={writes.queued} blocked={data.blocked} engineChecks={engineChecks} dataProblem={data.problem} feed={feedStatus} replay={market.replayEnabled ? replay : null} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
+      <OrderStatusBar status={writes.status} queued={writes.queued} blocked={engineChecks ? engineHold : data.blocked} engineChecks={engineChecks} dataProblem={data.problem} feed={feedStatus} replay={market.replayEnabled ? replay : null} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
       <DragGhost drag={drag} />
       {commands.confirm && <HighValueConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
     </div>

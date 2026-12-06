@@ -18,12 +18,13 @@ interface Props {
   readonly onDismiss: () => void;
 }
 
-
-export function OrderStatusBar({ status, queued, blocked, engineChecks = false, dataProblem = null, feed = null, replay = null, onUndo, onReconcile, onDismiss }: Props) {
+export function OrderStatusBar({ status: reported, queued, blocked, engineChecks = false, dataProblem = null, feed = null, replay = null, onUndo, onReconcile, onDismiss }: Props) {
+  const status = engineChecks && !blocked && reported?.unknown === true ? null : reported;
   const unknown = blocked || status?.unknown === true;
   const shown = status !== null || queued > 0 || unknown;
   const tone: StatusTone = unknown ? "warn" : status?.tone ?? "info";
-  const text = status !== null && status.unknown !== true ? status.text : unknown ? UNRESOLVED_BAND_TEXT : null;
+  const reportedText = engineChecks && status?.unknown === true ? null : status?.text ?? null;
+  const text = reportedText ?? (unknown ? UNRESOLVED_BAND_TEXT : null);
   const feedAlert = hasFeedStatusAlert(feed, replay?.kind ?? "live");
   const problemText = dataProblem === null
     ? null

@@ -110,7 +110,7 @@ test("주문 응답이 끊겨 결과를 모르면 확인하지 못했다고 보�
   answering(kiwoom, (request) => (request.apiId === "kt10000" ? "reset" : undefined));
   await readyWith(page, scenario, context, kiwoom);
   await cellAt(page, "buy", BASE).dblclick();
-  await expect(status(page)).toContainText("결과를 확인하지 못했습니다");
+  await expect(status(page)).toContainText("결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다");
   answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: OPEN_PAGE([OPEN_ROW("0000555", 10, 10)]) } : undefined));
   await expect(page.getByTestId("order-chip")).toHaveCount(1, { timeout: 30_000 });
 });
