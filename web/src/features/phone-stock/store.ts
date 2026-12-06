@@ -5,7 +5,12 @@ import { initialColorsFor, KINDS, type IndicatorKind, type IndicatorSpec } from 
 import { type ChartSettings, type ChartStyle, type IndicatorConfig, type PriceScale, sanitizeChartSettings } from "../../chart/settings";
 import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
 import { draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
-import { patchPhoneStateRecord, readPhoneStateRecord, usePhoneShellStore } from "../phone-shell/phoneState";
+import {
+  persistPhoneState,
+  readPhoneStateRecord,
+  registerPhoneStateSlice,
+  usePhoneShellStore,
+} from "../phone-shell/phoneState";
 
 const DEFAULT_SYMBOL: SymbolCode = "005930";
 const DEFAULT_PERIOD: Period = "D";
@@ -84,11 +89,8 @@ export function readPersistedPhoneStockState(): PersistedPhoneStockState {
   return { symbol, period, lastMinute, chartSettings, priceAlerts };
 }
 
-function writePersistedStockSettings(state: PersistedStockSettings): void {
-  patchPhoneStateRecord({
-    chartSettings: state.chartSettings,
-    priceAlerts: state.priceAlerts,
-  });
+function persistOf(_state: PhoneStockStore): void {
+  persistPhoneState();
 }
 
 export function nextChartHeightTier(current: ChartHeightTier, direction: "up" | "down"): ChartHeightTier {
@@ -137,13 +139,6 @@ function buildDefaultSpec(kind: IndicatorKind): IndicatorSpec {
 }
 
 const initial = readPersistedPhoneStockState();
-
-function persistOf(state: PhoneStockStore): void {
-  writePersistedStockSettings({
-    chartSettings: state.chartSettings,
-    priceAlerts: state.priceAlerts,
-  });
-}
 
 export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
   chartSettings: initial.chartSettings,
@@ -290,3 +285,11 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
     set({ chartSettings: persisted.chartSettings, priceAlerts: persisted.priceAlerts });
   },
 }));
+
+registerPhoneStateSlice(() => {
+  const state = usePhoneStockStore.getState();
+  return {
+    chartSettings: state.chartSettings,
+    priceAlerts: state.priceAlerts,
+  };
+});

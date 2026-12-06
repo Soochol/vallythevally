@@ -24,7 +24,7 @@ const LazyPageStage = lazy(() =>
   import("../page-rail/PageStage").then((module) => ({ default: module.PageStage })),
 );
 const LazyPhoneScreener = lazy(() =>
-  import("../screener/ScreenerPanel").then((module) => ({ default: module.PhoneScreener })),
+  import("../screener/PhoneScreener").then((module) => ({ default: module.PhoneScreener })),
 );
 
 function MissingScreenFallback({
@@ -222,7 +222,6 @@ export function PhoneShell({
             context: target.name ? { previewName: target.name } : undefined,
           }),
         openScreener,
-        closeScreener: () => setScreenerOpen(false),
       }),
     [openStock, openScreener],
   );

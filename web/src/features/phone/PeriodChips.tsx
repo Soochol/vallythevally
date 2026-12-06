@@ -12,11 +12,8 @@ import {
   PERIOD_LABEL,
 } from "../../lib/symbol";
 import { useJumpBadge, useJumpBadgeStore, useJumpCalendarOpen } from "../../stores/jumpBadge";
-import { type ChartWindowState, useLayoutStore } from "../../stores/layout";
-import { useSelectionStore } from "../../stores/selection";
 import { useActionKeys } from "../../stores/ui";
 import { CalendarIcon, CheckIcon, ChevronIcon, IndicatorIcon } from "../icons";
-import { toggleIndicatorAdd } from "../indicator-command/open";
 import { Popover } from "../overlay/Popover";
 import { menuIndex } from "../overlay/position";
 import { CellJumpCalendar } from "../workspace/ChartJumpChip";
@@ -223,39 +220,5 @@ export function PhonePeriodBar({
         </Popover>
       )}
     </div>
-  );
-}
-
-export function PeriodChips({ cell }: { cell: ChartWindowState }) {
-  const setPeriod = useLayoutStore((s) => s.setPeriod);
-  const [lastMinute, setLastMinute] = useState<MinutePeriod>(() =>
-    isMinutePeriod(cell.period) ? cell.period : "5m",
-  );
-
-  const handleSelectPeriod = useCallback(
-    (next: Period) => {
-      if (isMinutePeriod(next)) setLastMinute(next);
-      setPeriod(cell.id, next);
-    },
-    [cell.id, setPeriod],
-  );
-
-  const handleOpenIndicators = useCallback(
-    (anchor: HTMLElement) => {
-      useSelectionStore.getState().setActiveCell(cell.id);
-      toggleIndicatorAdd(cell.id, anchor);
-    },
-    [cell.id],
-  );
-
-  return (
-    <PhonePeriodBar
-      cellId={cell.id}
-      period={cell.period}
-      lastMinute={isMinutePeriod(cell.period) ? cell.period : lastMinute}
-      onSelectPeriod={handleSelectPeriod}
-      onOpenIndicators={handleOpenIndicators}
-      className="[grid-area:mper]"
-    />
   );
 }

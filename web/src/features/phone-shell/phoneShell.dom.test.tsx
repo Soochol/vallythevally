@@ -29,7 +29,7 @@ function setDocumentVisibility(state: DocumentVisibilityState): void {
 beforeEach(() => {
   installDomShims();
   setDocumentVisibility("visible");
-  useSelectionStore.setState({ dialog: null, phoneTab: "home" });
+  useSelectionStore.setState({ dialog: null });
   usePhoneShellStore.setState({ unreadAlerts: 0, symbol: "005930", lastTab: "home" });
   usePhoneAlertsStore.setState({ records: [], disabledScreenIds: [] });
   useScreenerStore.setState({ runs: {} });

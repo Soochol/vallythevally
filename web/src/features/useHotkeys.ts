@@ -1,5 +1,7 @@
 import { ownsChartKeyboard } from "./overlay/topLayer";
 import { useEffect } from "react";
+import type { Period } from "../api/generated/Period";
+import type { WindowId } from "../layout/kinds";
 import { matchHotkey } from "../lib/hotkeys";
 import { isTypingTarget } from "../lib/typingTarget";
 import { DESKTOP_QUERY } from "../lib/media";
@@ -24,7 +26,58 @@ function opensHotkeySheet(e: KeyboardEvent): boolean {
   return e.code === "Slash" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof Element && e.target.closest(CHART_CELL));
 }
 
-/** 화면 전체의 단축키. 대화상자가 열려 있거나 입력칸에 초점이 있으면 쓰지 않는다. */
+interface ChartHotkeyTarget {
+  readonly cellId: WindowId;
+  openIndicators(): void;
+  setPeriod(period: Period): void;
+  stepPeriod(step: -1 | 1): void;
+  toggleLog(): void;
+  readonly showWatchlist?: () => void;
+}
+
+function nextSteppedPeriod(current: Period, step: -1 | 1): Period | undefined {
+  const index = PERIODS.indexOf(current);
+  return PERIODS[Math.min(PERIODS.length - 1, Math.max(0, index + step))];
+}
+
+function resolveChartHotkeyTarget(
+  sel: ReturnType<typeof useSelectionStore.getState>,
+): ChartHotkeyTarget | null {
+  if (getPhoneSurface() !== null) {
+    const phoneChart = getPhoneChart();
+    if (!phoneChart) return null;
+    return {
+      cellId: phoneChart.snapshot.cellId,
+      openIndicators: () => phoneChart.openIndicators(),
+      setPeriod: (period) => phoneChart.setPeriod(period),
+      stepPeriod: (step) => {
+        const next = nextSteppedPeriod(phoneChart.snapshot.period, step);
+        if (next) phoneChart.setPeriod(next);
+      },
+      toggleLog: () => phoneChart.setScale(phoneChart.snapshot.scale === "log" ? "normal" : "log"),
+    };
+  }
+  const layout = useLayoutStore.getState();
+  const cellId = sel.activeCell;
+  const cell = chartWindows(layout.layout).find((c) => c.id === cellId);
+  if (!cell) return null;
+  return {
+    cellId,
+    openIndicators: () => openIndicatorAdd(cellId),
+    setPeriod: (period) => layout.setPeriod(periodTargetCellId(layout.layout, sel), period),
+    stepPeriod: (step) => {
+      const target = periodTargetChart(layout.layout, sel);
+      const next = nextSteppedPeriod(target.period, step);
+      if (next) layout.setPeriod(target.id, next);
+    },
+    toggleLog: () => {
+      const next = pressScale(cell.chartSettings, "log");
+      if (next) layout.setScale(cellId, next);
+    },
+    showWatchlist: () => layout.showWindow("watchlist"),
+  };
+}
+
 export function useHotkeys(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
@@ -43,75 +96,41 @@ export function useHotkeys(enabled: boolean) {
       }
       const action = matchHotkey(e, matchMedia(DESKTOP_QUERY).matches ? "desktop" : "phone", currentActionKeys());
       if (!action) return;
-      e.preventDefault();
-      if (action.kind === "systemSettings") return openSystemSettings();
-      if (action.kind === "search") return sel.openSearch();
-      if (getPhoneSurface() !== null) {
-        const phoneChart = getPhoneChart();
-        if (!phoneChart) return;
-        const phoneCellId = phoneChart.snapshot.cellId;
-        switch (action.kind) {
-          case "indicators":
-            return phoneChart.openIndicators();
-          case "showWatchlist":
-            return;
-          case "period":
-            return phoneChart.setPeriod(action.period);
-          case "periodStep": {
-            const i = PERIODS.indexOf(phoneChart.snapshot.period);
-            const next = PERIODS[Math.min(PERIODS.length - 1, Math.max(0, i + action.step))];
-            if (next) phoneChart.setPeriod(next);
-            return;
-          }
-          case "snapshot":
-            return saveSnapshot(phoneCellId, action.mode);
-          case "jump":
-            return void jumpToBar(phoneCellId);
-          case "jumpDayStep":
-            return void stepCellJumpDate(phoneCellId, action.dir);
-          case "jumpCalendar":
-            return useJumpBadgeStore.getState().toggleCalendar(phoneCellId);
-          case "jumpLive":
-            return exitCellJumpMode(phoneCellId);
-          case "toggleLog":
-            return phoneChart.setScale(phoneChart.snapshot.scale === "log" ? "normal" : "log");
-          default: {
-            const _exhaustive: never = action;
-            return _exhaustive;
-          }
-        }
+      if (action.kind === "systemSettings") {
+        e.preventDefault();
+        return openSystemSettings();
       }
-      const layout = useLayoutStore.getState();
-      const cellId = sel.activeCell;
-      const cell = chartWindows(layout.layout).find((c) => c.id === cellId);
-      if (!cell) return;
+      if (action.kind === "search") {
+        e.preventDefault();
+        return sel.openSearch();
+      }
+      const target = resolveChartHotkeyTarget(sel);
+      if (!target) return;
+      if (action.kind === "showWatchlist") {
+        if (!target.showWatchlist) return;
+        e.preventDefault();
+        return target.showWatchlist();
+      }
+      e.preventDefault();
       switch (action.kind) {
         case "indicators":
-          return openIndicatorAdd(cellId);
-        case "showWatchlist":
-          return layout.showWindow("watchlist");
+          return target.openIndicators();
         case "period":
-          return layout.setPeriod(periodTargetCellId(layout.layout, sel), action.period);
-        case "periodStep": {
-          const target = periodTargetChart(layout.layout, sel);
-          const i = PERIODS.indexOf(target.period);
-          const next = PERIODS[Math.min(PERIODS.length - 1, Math.max(0, i + action.step))];
-          return next && layout.setPeriod(target.id, next);
-        }
+          return target.setPeriod(action.period);
+        case "periodStep":
+          return target.stepPeriod(action.step);
         case "snapshot":
-          return saveSnapshot(cellId, action.mode);
+          return saveSnapshot(target.cellId, action.mode);
         case "jump":
-          return void jumpToBar(cellId);
+          return void jumpToBar(target.cellId);
         case "jumpDayStep":
-          return void stepCellJumpDate(cellId, action.dir);
+          return void stepCellJumpDate(target.cellId, action.dir);
         case "jumpCalendar":
-          return useJumpBadgeStore.getState().toggleCalendar(cellId);
+          return useJumpBadgeStore.getState().toggleCalendar(target.cellId);
         case "jumpLive":
-          return exitCellJumpMode(cellId);
-        case "toggleLog": {
-          const next = pressScale(cell.chartSettings, "log");
-          return next && layout.setScale(cellId, next);
-        }
+          return exitCellJumpMode(target.cellId);
+        case "toggleLog":
+          return target.toggleLog();
         default: {
           const _exhaustive: never = action;
           return _exhaustive;

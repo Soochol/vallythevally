@@ -459,7 +459,6 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     const unregisterPhone = registerPhoneSurface({
       openStock: vi.fn(),
       openScreener: vi.fn(),
-      closeScreener: vi.fn(),
     });
     const view = renderWithProviders(
       <>

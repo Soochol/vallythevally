@@ -79,7 +79,7 @@ function renderExplore(overrides: Partial<PhoneScreenProps> = {}, live = true) {
 
 beforeEach(() => {
   installDomShims();
-  useSelectionStore.setState({ dialog: null, phoneTab: "explore" });
+  useSelectionStore.setState({ dialog: null });
   useKiwoomLinkStore.setState({ status: null, kiwoom: null, source: null });
   vi.spyOn(rankingsApi, "fetchRanking").mockResolvedValue(SAMPLE_PAGE);
 });

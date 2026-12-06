@@ -104,6 +104,13 @@ export default function PhoneStockScreen({
     }
   }, [isLandscape]);
 
+  useEffect(
+    () => () => {
+      useDrawingSession.getState().setTool(PHONE_STOCK_CELL_ID, null);
+    },
+    [],
+  );
+
   const drawingEditable = isLandscape && drawingTool !== null;
 
   useEffect(
@@ -114,13 +121,12 @@ export default function PhoneStockScreen({
           symbol,
           period,
           scale: chartSettings.scale,
-          drawingEditable,
         },
         setPeriod,
         setScale,
         openIndicators: () => setIndicatorOpen(true),
       }),
-    [symbol, period, chartSettings.scale, drawingEditable, setPeriod, setScale],
+    [symbol, period, chartSettings.scale, setPeriod, setScale],
   );
 
   const activeSection: StockSectionId = isStockSectionId(section)
@@ -337,6 +343,7 @@ export default function PhoneStockScreen({
           info={info}
           previewName={stockContext?.previewName}
           liveActive={liveActive}
+          drawingEditable={drawingEditable}
           status={status}
           onStatus={setStatus}
           onOpenSearch={onOpenSearch}

@@ -89,6 +89,7 @@ export interface PhoneStockChartProps {
   readonly info: SymbolInfo | undefined;
   readonly previewName?: string;
   readonly liveActive: boolean;
+  readonly drawingEditable: boolean;
   readonly status: CellStatus;
   readonly onStatus: (next: CellStatus) => void;
   readonly onOpenSearch: () => void;
@@ -104,6 +105,7 @@ export function PhoneStockChart({
   info,
   previewName,
   liveActive,
+  drawingEditable,
   status,
   onStatus,
   onOpenSearch,
@@ -160,7 +162,7 @@ export function PhoneStockChart({
     };
   }, []);
 
-  useDrawingSurface(ctl, PHONE_STOCK_CELL_ID, { symbol, period });
+  useDrawingSurface(ctl, PHONE_STOCK_CELL_ID, { symbol, period, editable: drawingEditable });
 
   useEffect(() => {
     const resumed = gatedSocketRef.current?.setLive(liveActive) ?? false;

@@ -46,7 +46,6 @@ export type ChartPop =
   | { kind: "add"; cellId: WindowId; section: AddSection; anchor: HTMLElement }
   | { kind: "settings"; cellId: WindowId; anchor: HTMLElement };
 export type PhoneShellTab = "home" | "watch" | "explore" | "alerts" | "me";
-export type PhoneTab = PhoneShellTab | "chart" | "screener";
 
 interface SelectionState {
   activeCell: WindowId;
@@ -54,7 +53,6 @@ interface SelectionState {
   dialog: null | Dialog;
   chartPop: ChartPop | null;
   chartRightPanels: Readonly<Partial<Record<WindowId, ChartRightPanelState>>>;
-  phoneTab: PhoneTab;
   toast: ToastEntry | null;
   toasts: readonly ToastEntry[];
   putTarget: PutTarget | null;
@@ -75,7 +73,6 @@ interface SelectionState {
   openHotkeySheet(): void;
   openSystemSettings(menu: SystemMenuId | null): void;
   closeDialog(): void;
-  setPhoneTab(tab: PhoneTab): void;
   showToast(text: string, options?: ToastUndo | ToastOptions): void;
   clearToast(id: number): void;
   clearToasts(): void;
@@ -89,7 +86,6 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   dialog: null,
   chartPop: null,
   chartRightPanels: {},
-  phoneTab: "chart",
   toast: null,
   toasts: [],
   putTarget: null,
@@ -203,7 +199,6 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   openHotkeySheet: () => set({ dialog: { kind: "hotkey-sheet" } }),
   openSystemSettings: (menu) => set({ dialog: { kind: "system-settings", menu } }),
   closeDialog: () => set({ dialog: null }),
-  setPhoneTab: (phoneTab) => set({ phoneTab }),
   showToast: (text, options = {}) => set((s) => {
     const { tone = "info", undo } = isUndo(options) ? { undo: options } : options;
     const entry: ToastEntry = { id: ++toastId, text, tone, undo };
