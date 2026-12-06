@@ -177,13 +177,15 @@ impl<C: Clone, W> OrderBook<C, W> {
 
     pub fn wake_account(&mut self, target: &BrokerAccountRef, order_no: Option<&OrderNo>, now_ms: i64) {
         for entry in self.unresolved.iter_mut().filter(|entry| entry.phase == Phase::Probing && entry.command.target() == target) {
-            entry.due_ms = entry.due_ms.min(now_ms);
+            if entry.due_ms != i64::MAX {
+                entry.due_ms = entry.due_ms.min(now_ms);
+            }
             entry.noticed = order_no.cloned().or(entry.noticed.take());
         }
     }
 
     pub fn wake_all(&mut self, now_ms: i64) {
-        for entry in self.unresolved.iter_mut().filter(|entry| entry.phase == Phase::Probing) {
+        for entry in self.unresolved.iter_mut().filter(|entry| entry.phase == Phase::Probing && entry.due_ms != i64::MAX) {
             entry.due_ms = entry.due_ms.min(now_ms);
         }
     }
@@ -283,6 +285,18 @@ mod tests {
         assert_eq!((due[0].key.clone(), due[0].noticed.clone()), (key("order-0001-aaaa"), Some(order_no)));
         book.wake_all(600);
         assert_eq!(book.due(600).len(), 2);
+    }
+
+    #[test]
+    fn a_notice_never_makes_a_probe_in_flight_due_again_but_still_remembers_the_order_no() {
+        let mut book = Book::new(0);
+        book.hold(Unresolved::new(1, key("order-0001-aaaa"), place("12345678"), 100, i64::MAX));
+        let order_no = OrderNo::parse("7").unwrap();
+        book.wake_account(&target("12345678"), Some(&order_no), 500);
+        book.wake_all(600);
+        assert!(book.due(i64::MAX - 1).is_empty());
+        assert_eq!(book.next_due_ms(), None);
+        assert_eq!(book.unresolved_mut(&key("order-0001-aaaa")).unwrap().noticed, Some(order_no));
     }
 
     #[test]

@@ -366,6 +366,23 @@ fn a_fill_notice_wakes_the_probe_early_and_names_the_resolution_by_it() {
 }
 
 #[test]
+fn a_fill_notice_during_a_probe_in_flight_does_not_start_a_second_probe() {
+    let mut rig = Rig::live();
+    rig.lost_place("g");
+    let asked = rig.send(Input::Tick);
+    assert_eq!(calls(&asked)[0].api_id, "ka10075");
+    let open_id = calls(&asked)[0].id;
+    let notice = r#"{"trnm":"REAL","data":[{"type":"00","item":"","values":{"9201":"50000001","9203":"0000555","913":"체결","915":"+1"}}]}"#;
+    rig.send(Input::WsFrame { key: key_id(), text: notice.to_owned() });
+    assert!(calls(&rig.send(Input::Tick)).is_empty());
+    let fills_asked = rig.reply(open_id, answer(NO_OPEN));
+    let fills_id = calls(&fills_asked)[0].id;
+    let absent_once = rig.reply(fills_id, answer(NO_FILLS));
+    assert!(events(&absent_once).is_empty());
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + broker_core::judge::ABSENT_RECHECK_MS));
+}
+
+#[test]
 fn a_probe_waits_for_a_usable_key_and_gives_up_to_manual_after_three_answers_that_cannot_be_read() {
     let mut rig = Rig::live();
     rig.lost_place("bad");
