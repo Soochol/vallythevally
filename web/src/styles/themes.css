@@ -448,7 +448,7 @@
   background: transparent;
 }
 
-[data-style="bento"] kbd:not(.ui-mode-bar-kbd) {
+[data-style="bento"] kbd:not(.ui-mode-bar-kbd):not([data-variant="box"]) {
   padding: 1px var(--size-5);
   border: 0;
   border-radius: var(--r-s);

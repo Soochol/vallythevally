@@ -300,6 +300,8 @@ const WINDOW_ROW_SELECTORS = new Set([
   ".pg-gap",
   ".pm-day-row",
   ".br-row",
+  ".br-tbl-row",
+  ".inv-tr",
   ".wh-table tbody tr",
   ".mw-lr",
   ".bk .mw-qty-value",
@@ -698,6 +700,95 @@ export function findControlDensityViolations(tokensPath: string, tokensCss: stri
       const hasOtherSelector = rule.selectors.some((selector) => selector !== ":root" && selector !== "[data-density]" && !densitySelectors.has(selector));
       if (!hasOtherSelector || !CONTROL_DENSITY_TOKENS.some((prop) => rule.props.has(prop))) continue;
       checkControlTokenValues(new Map([...rootProps, ...mediaRootProps, ...rule.props]), reportMediaRoot);
+    }
+  }
+
+  return violations;
+}
+
+export const WINDOW_DENSITY_TOKENS = [
+  "--win-colhead-h",
+  "--win-pad-x",
+  "--win-pad-xs",
+  "--win-gap",
+  "--win-chip-h",
+] as const;
+
+export function findWindowDensityViolations(tokensPath: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
+  const css = tokensCss.replace(BLOCK_COMMENT, "");
+  const rootProps = parseBlockCustomProperties(css, ":root");
+  if (!rootProps) {
+    return [{ path: tokensPath, rule: "창 본문 밀도 표 정합", detail: ":root 블록이 없다" }];
+  }
+  const violations: RuleViolation[] = [];
+  const report = (detail: string) => violations.push({ path: tokensPath, rule: "창 본문 밀도 표 정합", detail });
+  const resolvedByDensity = new Map<string, Map<string, number>>();
+
+  for (const spec of scale) {
+    const blockProps = parseMatchingCustomProperties(css, `[data-density="${spec.value}"]`);
+    const merged = new Map([...rootProps, ...blockProps]);
+    const values = new Map<string, number>();
+    for (const prop of WINDOW_DENSITY_TOKENS) {
+      if (!blockProps.has(prop)) {
+        report(`${spec.value} ${prop}: 선언이 없다`);
+        continue;
+      }
+      const px = resolveCssPx(prop, merged);
+      if (px === null) {
+        report(`${spec.value} ${prop}: px로 풀 수 없다 (${blockProps.get(prop)})`);
+        continue;
+      }
+      values.set(prop, px);
+    }
+    resolvedByDensity.set(spec.value, values);
+    const expectedWindowPairs: readonly (readonly [string, number])[] = [
+      ["--win-colhead-h", spec.winColheadPx],
+      ["--win-pad-x", spec.winPadXPx],
+      ["--win-pad-xs", spec.winPadXsPx],
+      ["--win-gap", spec.winGapPx],
+      ["--win-chip-h", spec.winChipPx],
+    ];
+    for (const [prop, expectedPx] of expectedWindowPairs) {
+      const actualPx = values.get(prop);
+      if (actualPx !== undefined && actualPx !== expectedPx) {
+        report(`${spec.value} ${prop}: CSS ${actualPx}px !== density.ts ${expectedPx}px`);
+      }
+    }
+    const chipH = values.get("--win-chip-h");
+    if (chipH !== undefined && spec.rowSubFontPx > chipH * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
+      report(`${spec.value} --win-chip-h: ${spec.rowSubFontPx}px > ${chipH}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);
+    }
+    const colheadH = values.get("--win-colhead-h");
+    if (colheadH !== undefined && spec.rowSubFontPx > colheadH * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
+      report(`${spec.value} --win-colhead-h: ${spec.rowSubFontPx}px > ${colheadH}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);
+    }
+  }
+
+  const compactValues = resolvedByDensity.get("compact");
+  if (compactValues) {
+    for (const prop of WINDOW_DENSITY_TOKENS) {
+      const rootPx = resolveCssPx(prop, rootProps);
+      const compactPx = compactValues.get(prop);
+      if (compactPx !== undefined && rootPx !== compactPx) {
+        report(`:root ${prop}: ${rootPx ?? "없음"} !== compact ${compactPx}px`);
+      }
+    }
+  }
+
+  for (let index = 1; index < scale.length; index += 1) {
+    const prevSpec = scale[index - 1]!;
+    const nextSpec = scale[index]!;
+    const prev = resolvedByDensity.get(prevSpec.value);
+    const next = resolvedByDensity.get(nextSpec.value);
+    if (!prev || !next) continue;
+    for (const prop of WINDOW_DENSITY_TOKENS) {
+      const prevPx = prev.get(prop);
+      const nextPx = next.get(prop);
+      if (prevPx === undefined || nextPx === undefined) continue;
+      const strict = prop === "--win-colhead-h" || prop === "--win-chip-h";
+      if (strict ? nextPx <= prevPx : nextPx < prevPx) {
+        report(`${prevSpec.value}→${nextSpec.value} ${prop}: ${prevPx}px ${strict ? ">=" : ">"} ${nextPx}px`);
+      }
     }
   }
 

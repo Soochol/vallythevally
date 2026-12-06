@@ -74,3 +74,38 @@ test.describe("360px 폭", () => {
     await expect.poll(() => p.locator("main").evaluate((main) => main.scrollWidth - main.clientWidth)).toBe(0);
   });
 });
+
+test("F5: 수집 현황판 계정 메뉴에서 키 등록 마법사를 열고 로컬 로그아웃 시 홈으로 벗어난다", async ({ page: p, scenario }) => {
+  scenario.live.account = {
+    state: "signed_in",
+    provider: "google",
+    accountId: "0123456789abcdef0123",
+    signedInAt: RECEIVED_AT,
+    sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+  };
+  scenario.live.kiwoomLink = { ...scenario.live.kiwoomLink, state: "noKey" };
+  scenario.on(
+    (url, req) => url.pathname === "/api/account/logout" && req.method() === "POST",
+    () => {
+      scenario.live.setAccount({ state: "signed_out" });
+      return { body: { state: "signed_out" } };
+    },
+  );
+  serve(scenario, "allowed");
+  await p.goto("/collector");
+  await expect(p.getByRole("heading", { name: "수집 현황판" })).toBeVisible();
+
+  await p.getByTestId("account-menu-button").click();
+  await p.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "키 등록 시작" }).click();
+  const wizard = p.getByRole("dialog", { name: "처음 설정" });
+  await expect(wizard).toBeVisible();
+  await wizard.getByRole("button", { name: "나중에 하기" }).click();
+  await expect(wizard).toBeHidden();
+
+  await p.getByTestId("account-menu-button").click();
+  const menu = p.getByRole("menu", { name: "계정 메뉴" });
+  await menu.getByRole("menuitem", { name: "로그아웃" }).click();
+  await menu.getByRole("alertdialog", { name: "로그아웃 확인" }).getByRole("button", { name: "로그아웃", exact: true }).click();
+  await expect(p).toHaveURL(/\/$/);
+  await expect(p.getByTestId("landing")).toBeVisible();
+});

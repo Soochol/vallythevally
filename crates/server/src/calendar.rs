@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
 
 use domain::{KstDate, Weekday};
 use serde::Deserialize;
@@ -28,6 +30,125 @@ struct CalendarOverridesFile {
 struct CalendarOverrideEntry {
     kind: String,
     date: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileStamp {
+    modified: Option<SystemTime>,
+    len: u64,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(unix)]
+    ctime: i64,
+    #[cfg(unix)]
+    ctime_nsec: i64,
+}
+
+impl FileStamp {
+    fn of(path: &Path) -> Option<FileStamp> {
+        let meta = std::fs::metadata(path).ok()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            Some(FileStamp {
+                modified: meta.modified().ok(),
+                len: meta.len(),
+                ino: meta.ino(),
+                ctime: meta.ctime(),
+                ctime_nsec: meta.ctime_nsec(),
+            })
+        }
+        #[cfg(not(unix))]
+        {
+            Some(FileStamp { modified: meta.modified().ok(), len: meta.len() })
+        }
+    }
+}
+
+#[derive(Default)]
+struct CalendarFileCache {
+    overrides: HashMap<PathBuf, (FileStamp, HashMap<u32, bool>)>,
+    holidays: HashMap<PathBuf, (FileStamp, i32, HashSet<u32>)>,
+    #[cfg(test)]
+    parse_count: usize,
+}
+
+impl CalendarFileCache {
+    fn override_for(&mut self, path: &Path, target: u32) -> Option<bool> {
+        let Some(stamp) = FileStamp::of(path) else {
+            self.overrides.remove(path);
+            return None;
+        };
+        if let Some((cached_stamp, map)) = self.overrides.get(path)
+            && *cached_stamp == stamp
+        {
+            return map.get(&target).copied();
+        }
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            self.overrides.remove(path);
+            return None;
+        };
+        #[cfg(test)]
+        {
+            self.parse_count += 1;
+        }
+        let parsed = match serde_json::from_str::<CalendarOverridesFile>(&raw) {
+            Ok(file) if file.version == 1 => {
+                let mut map = HashMap::new();
+                for entry in file.days {
+                    if entry.kind == "open" {
+                        map.entry(entry.date).or_insert(false);
+                    } else if entry.kind == "closed" {
+                        map.entry(entry.date).or_insert(true);
+                    }
+                }
+                map
+            }
+            _ => HashMap::new(),
+        };
+        let answer = parsed.get(&target).copied();
+        self.overrides.insert(path.to_path_buf(), (stamp, parsed));
+        answer
+    }
+
+    fn holiday_for(&mut self, path: &Path, year: i32, target: u32) -> bool {
+        let Some(stamp) = FileStamp::of(path) else {
+            self.holidays.remove(path);
+            return false;
+        };
+        if let Some((cached_stamp, cached_year, dates)) = self.holidays.get(path)
+            && *cached_stamp == stamp
+            && *cached_year == year
+        {
+            return dates.contains(&target);
+        }
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            self.holidays.remove(path);
+            return false;
+        };
+        #[cfg(test)]
+        {
+            self.parse_count += 1;
+        }
+        let parsed = match serde_json::from_str::<CachedHolidaysFile>(&raw) {
+            Ok(file) if file.version == 1 && file.year == year && !file.holidays.is_empty() => {
+                file.holidays.into_iter().map(|entry| entry.date).collect()
+            }
+            _ => HashSet::new(),
+        };
+        let answer = parsed.contains(&target);
+        self.holidays.insert(path.to_path_buf(), (stamp, year, parsed));
+        answer
+    }
+}
+
+fn cache() -> &'static Mutex<CalendarFileCache> {
+    static CACHE: OnceLock<Mutex<CalendarFileCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(CalendarFileCache::default()))
+}
+
+pub fn is_weekday(date: KstDate) -> bool {
+    !matches!(date.weekday(), Weekday::Sat | Weekday::Sun)
 }
 
 pub fn date_yyyymmdd_u32(date: KstDate) -> u32 {
@@ -64,33 +185,25 @@ fn calendar_dirs(paths: &CollectorPaths) -> Vec<PathBuf> {
 }
 
 pub fn is_closed_by_calendar_files(paths: &CollectorPaths, date: KstDate) -> Option<bool> {
+    if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
+        return None;
+    }
     let target = date_yyyymmdd_u32(date);
     let year = date.year();
     let dirs = calendar_dirs(paths);
+    if dirs.is_empty() {
+        return None;
+    }
+    let mut guard = cache().lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     for dir in &dirs {
         let path = dir.join("overrides.json");
-        let Ok(raw) = std::fs::read_to_string(&path) else { continue };
-        let Ok(file) = serde_json::from_str::<CalendarOverridesFile>(&raw) else { continue };
-        if file.version != 1 {
-            continue;
-        }
-        if let Some(entry) = file.days.iter().find(|entry| entry.date == target) {
-            if entry.kind == "open" {
-                return Some(false);
-            }
-            if entry.kind == "closed" {
-                return Some(true);
-            }
+        if let Some(closed) = guard.override_for(&path, target) {
+            return Some(closed);
         }
     }
     for dir in &dirs {
         let path = dir.join(format!("holidays-{year}.json"));
-        let Ok(raw) = std::fs::read_to_string(&path) else { continue };
-        let Ok(file) = serde_json::from_str::<CachedHolidaysFile>(&raw) else { continue };
-        if file.version != 1 || file.year != year || file.holidays.is_empty() {
-            continue;
-        }
-        if file.holidays.iter().any(|entry| entry.date == target) {
+        if guard.holiday_for(&path, year, target) {
             return Some(true);
         }
     }
@@ -154,8 +267,17 @@ impl TradingDayCalendar {
 pub fn is_trading_day(paths: &CollectorPaths, date: KstDate) -> bool {
     match is_closed_by_calendar_files(paths, date) {
         Some(closed) => !closed,
-        None => !matches!(date.weekday(), Weekday::Sat | Weekday::Sun),
+        None => is_weekday(date),
     }
+}
+
+pub async fn is_trading_day_async(paths: CollectorPaths, date: KstDate) -> bool {
+    if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
+        return is_weekday(date);
+    }
+    tokio::task::spawn_blocking(move || is_trading_day(&paths, date))
+        .await
+        .unwrap_or_else(|_| is_weekday(date))
 }
 
 #[cfg(test)]
@@ -185,5 +307,33 @@ mod tests {
         assert!(is_trading_day(&paths, day(2026, 12, 25)));
         assert_eq!(is_closed_by_calendar_files(&paths, day(2026, 12, 31)), Some(true));
         assert!(!is_trading_day(&paths, day(2026, 12, 31)));
+    }
+
+    #[test]
+    fn calendar_cache_reuses_parsed_files_until_changed_and_reads_hoga_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        let hoga = dir.path().join("hoga");
+        let shared = dir.path().join("shared");
+        let cal = hoga.join("calendar");
+        std::fs::create_dir_all(&cal).unwrap();
+        std::fs::create_dir_all(&shared).unwrap();
+        let paths = CollectorPaths::new(Some(hoga), Some(shared));
+        let holidays_path = cal.join("holidays-2026.json");
+        std::fs::write(&holidays_path, r#"{"version":1,"year":2026,"holidays":[{"date":20261111}]}"#).unwrap();
+
+        let mut local = CalendarFileCache::default();
+        assert!(local.holiday_for(&holidays_path, 2026, 20261111));
+        assert_eq!(local.parse_count, 1);
+
+        assert!(local.holiday_for(&holidays_path, 2026, 20261111));
+        assert!(!local.holiday_for(&holidays_path, 2026, 20261112));
+        assert_eq!(local.parse_count, 1);
+
+        std::fs::write(&holidays_path, r#"{"version":1,"year":2026,"holidays":[{"date":20261111},{"date":20261112}]}"#).unwrap();
+        assert!(local.holiday_for(&holidays_path, 2026, 20261112));
+        assert_eq!(local.parse_count, 2);
+
+        assert!(!is_trading_day(&paths, day(2026, 11, 11)));
+        assert!(!is_trading_day(&paths, day(2026, 11, 12)));
     }
 }

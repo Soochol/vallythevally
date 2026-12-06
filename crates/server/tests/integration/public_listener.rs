@@ -604,7 +604,9 @@ async fn no_public_settings_open_no_second_port() {
     let site = Spec::new(&work, &idp).without_public().start().await;
     assert!(site.public.is_empty(), "공개 리스너가 떠 있다");
     let local = site.operator_get("/api/server-mode").await;
-    assert_eq!((local.status, local.json()), (200, json!({"mode": "local"})));
+    assert_eq!(local.status, 200);
+    assert_eq!(local.json()["mode"], "local");
+    assert!(local.json()["marketClosedToday"].is_boolean());
 }
 
 #[tokio::test]
@@ -815,7 +817,9 @@ async fn without_a_session_the_api_is_signed_out_but_server_mode_and_the_screen_
     assert_eq!(rankings.status, 401);
     assert_eq!(rankings.json()["error"]["code"], "signed_out");
     let mode = site.get_anonymous("/api/server-mode").await;
-    assert_eq!((mode.status, mode.json()), (200, json!({"mode": "public"})));
+    assert_eq!(mode.status, 200);
+    assert_eq!(mode.json()["mode"], "public");
+    assert!(mode.json()["marketClosedToday"].is_boolean());
     for path in ["/", "/index.html", "/assets/app-1a2b3c.js"] {
         assert_eq!(site.get_anonymous(path).await.status, 200, "{path}");
     }
@@ -1448,7 +1452,9 @@ async fn a_full_total_in_flight_cap_refuses_public_requests_while_the_operator_l
     assert_retry_matches(&site, &refused);
     let status = site.operator_get("/api/screener/status").await;
     assert_eq!(status.status, 200, "{}", head(&status.text()));
-    assert_eq!(site.operator_get("/api/server-mode").await.json(), json!({"mode": "local"}));
+    let mode = site.operator_get("/api/server-mode").await.json();
+    assert_eq!(mode["mode"], "local");
+    assert!(mode["marketClosedToday"].is_boolean());
     site.held.release();
     for reply in pending {
         assert_eq!(reply.await.unwrap().status, 200);
@@ -1735,9 +1741,15 @@ async fn server_mode_differs_by_listener_and_public_usage_is_operator_only() {
     let idp = start_idp().await;
     let site = Spec::new(&work, &idp).start().await;
     let who = site.login("alice").await;
-    assert_eq!(site.operator_get("/api/server-mode").await.json(), json!({"mode": "local"}));
-    assert_eq!(site.get_anonymous("/api/server-mode").await.json(), json!({"mode": "public"}));
-    assert_eq!(site.get(&who, "/api/server-mode").await.json(), json!({"mode": "public"}));
+    let local_mode = site.operator_get("/api/server-mode").await.json();
+    let anon_mode = site.get_anonymous("/api/server-mode").await.json();
+    let user_mode = site.get(&who, "/api/server-mode").await.json();
+    assert_eq!(local_mode["mode"], "local");
+    assert_eq!(anon_mode["mode"], "public");
+    assert_eq!(user_mode["mode"], "public");
+    assert!(local_mode["marketClosedToday"].is_boolean());
+    assert!(anon_mode["marketClosedToday"].is_boolean());
+    assert!(user_mode["marketClosedToday"].is_boolean());
     let usage = site.operator_get("/api/public-usage").await;
     assert_eq!(usage.status, 200, "{}", head(&usage.text()));
     assert!(usage.json()["bundles"].is_object());

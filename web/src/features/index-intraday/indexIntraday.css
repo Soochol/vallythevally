@@ -13,10 +13,10 @@
 .idx-head {
   display: flex;
   align-items: center;
-  gap: var(--size-4);
-  height: var(--win-colhead-h);
+  gap: var(--win-gap);
+  height: max(var(--win-colhead-h), var(--ctrl-xs));
   flex: none;
-  padding: 0 var(--size-6);
+  padding: 0 calc(var(--win-gap) + var(--size-2));
   border-bottom: var(--size-1) solid var(--line-subtle);
   background: var(--surface);
   min-width: 0;
@@ -26,7 +26,7 @@
 .idx-chips {
   display: flex;
   align-items: center;
-  gap: var(--size-4);
+  gap: var(--win-gap);
   flex: 1;
   min-width: 0;
   overflow: hidden;
@@ -35,10 +35,10 @@
 .idx-chip {
   flex: 0 1 auto;
   min-width: 0;
-  height: var(--size-20);
-  padding: 0 var(--size-6);
-  gap: var(--size-4);
-  font-size: var(--fs-xs);
+  height: var(--ctrl-xs);
+  padding: 0 min(calc(var(--win-gap) + var(--size-2)), var(--size-6));
+  gap: min(var(--win-gap), var(--size-4));
+  font-size: var(--ctrl-fs-sub);
   white-space: nowrap;
 }
 
@@ -106,8 +106,8 @@
 }
 
 .idx-gear-btn {
-  width: var(--size-20);
-  height: var(--size-20);
+  width: var(--ctrl-xs);
+  height: var(--ctrl-xs);
 }
 
 .idx-hud {
@@ -118,12 +118,12 @@
   z-index: 2;
   display: flex;
   align-items: center;
-  gap: var(--size-8);
-  padding: 0 var(--size-6);
+  gap: var(--win-pad-xs);
+  padding: 0 calc(var(--win-gap) + var(--size-2));
   overflow: hidden;
   background: var(--surface);
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   white-space: nowrap;
   pointer-events: none;
 }
@@ -176,13 +176,13 @@
 }
 
 .idx-axis-text {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-variant-numeric: tabular-nums;
   user-select: none;
 }
 
 .idx-band-label {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   fill: var(--text-3);
   user-select: none;
 }
@@ -192,7 +192,7 @@
 }
 
 .idx-end-tag-text {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-weight: 600;
   fill: var(--on-data);
   font-variant-numeric: tabular-nums;
@@ -223,9 +223,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-4);
-  padding: var(--size-2) var(--size-6);
-  font-size: var(--fs-xs);
+  gap: var(--win-gap);
+  padding: var(--size-2) calc(var(--win-gap) + var(--size-2));
+  font-size: var(--fs-row-sub);
   flex: none;
 }
 

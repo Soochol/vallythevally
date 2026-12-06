@@ -4,13 +4,18 @@ import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverview
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { MARKET_REFRESH_MS, useMarketIndex } from "../../api/marketOverview";
+import { kstIsoDate } from "../../lib/kst";
+import { describeMarketDay, SESSION_LABEL, type MarketSession } from "../../lib/marketSession";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { Select } from "../menu/Select";
 import { EmptyState } from "../overlay/State";
 import { PageFrame } from "../pages/PageFrame";
+import { linkUserText } from "../status/linkText";
+import { useServerMarketClosed } from "../status/marketClosed";
 import { useOverviewOn } from "../status/marketFeed";
+import { useServerTime } from "../status/useServerTime";
 import { openSystemSettings } from "../system-settings/open";
 import { Segmented } from "../ui/Segmented";
 import { BreadthXrayCard } from "./BreadthXrayCard";
@@ -27,6 +32,7 @@ import { SectorCard } from "./SectorCard";
 import { SessionDnaCard } from "./SessionDnaCard";
 import { StockTabs } from "./StockTabs";
 import { TurnoverCard } from "./TurnoverCard";
+import { formatSnapshotDayLabel } from "./derivedFormat";
 import { MARKET_SECTIONS, type MarketSectionId } from "./marketSections";
 import {
   activeMarketOf,
@@ -37,10 +43,6 @@ import {
   type MarketUrlPatch,
 } from "./marketUrlState";
 import "./marketPage.css";
-import { linkUserText } from "../status/linkText";
-import { SESSION_LABEL } from "../../lib/marketSession";
-
-const PHASE_LABEL: Record<MarketOverviewPhase, string> = { closed: SESSION_LABEL.closed, preMarket: SESSION_LABEL.preMarket, regular: SESSION_LABEL.regular, afterMarket: SESSION_LABEL.nxtAfter };
 
 const [PULSE_SECTION, BREADTH_SECTION, FLOW_SECTION, ROTATION_SECTION, STOCKS_SECTION] = MARKET_SECTIONS;
 
@@ -78,13 +80,52 @@ export function resolveFreshness(
   };
 }
 
-function Freshness({ resolved }: { resolved: ResolvedFreshness }) {
-  if (resolved.phase === null) return <span>{resolved.failed ? "받지 못함" : "자료를 기다립니다"}</span>;
-  const { phase, receivedAt } = resolved;
+export function formatClosedFreshness(receivedAt: number | null, isHolidayOrWeekend: boolean): string {
+  const prefix = isHolidayOrWeekend ? "휴장" : SESSION_LABEL.closed;
+  const basis = receivedAt !== null ? formatSnapshotDayLabel(kstIsoDate(receivedAt)) : "마지막 거래일 기준";
+  return `${prefix} · ${basis}`;
+}
+
+export type MarketFreshnessView =
+  | { kind: "empty"; failed: boolean }
+  | { kind: "closed"; text: string }
+  | { kind: "live"; phase: MarketOverviewPhase; sessionLabel: string; receivedAt: number | null };
+
+function livePhaseOf(phase: MarketOverviewPhase, session: MarketSession): MarketOverviewPhase {
+  if (phase !== "closed") return phase;
+  if (session === "nxtAfter") return "afterMarket";
+  if (session === "preMarket" || session === "openingAuction") return "preMarket";
+  return "regular";
+}
+
+export function resolveMarketFreshnessView(
+  resolved: ResolvedFreshness,
+  nowSec: number,
+  serverClosed: boolean | undefined,
+): MarketFreshnessView {
+  if (resolved.phase === null) return { kind: "empty", failed: resolved.failed };
+  const day = describeMarketDay(nowSec, serverClosed);
+  if (!day.openNow || (resolved.phase === "closed" && serverClosed !== false)) {
+    return { kind: "closed", text: formatClosedFreshness(resolved.receivedAt, day.closedToday) };
+  }
+  return {
+    kind: "live",
+    phase: livePhaseOf(resolved.phase, day.session),
+    sessionLabel: day.sessionLabel,
+    receivedAt: resolved.receivedAt,
+  };
+}
+
+function MarketFreshness({ resolved }: { resolved: ResolvedFreshness }) {
+  const nowSec = useServerTime("minute");
+  const serverClosed = useServerMarketClosed();
+  const view = resolveMarketFreshnessView(resolved, nowSec, serverClosed);
+  if (view.kind === "empty") return <span>{view.failed ? "받지 못함" : "자료를 기다립니다"}</span>;
+  if (view.kind === "closed") return <span data-phase="closed">{view.text}</span>;
   return (
     <>
-      <span data-phase={phase}>{PHASE_LABEL[phase]}</span>
-      <DataAgeNote recordedAt={receivedAt} cadence="marketOverview" live={phase !== "closed"} />
+      <span data-phase={view.phase}>{view.sessionLabel}</span>
+      <DataAgeNote recordedAt={view.receivedAt} cadence="marketOverview" live />
       <span>{MARKET_REFRESH_MS / 60_000}분마다 갱신</span>
     </>
   );
@@ -151,12 +192,13 @@ export function MarketPage() {
   const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled && scope !== "kosdaq" });
   const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled && scope !== "kospi" });
   const resolved = resolveFreshness(scope, kospiQuery, kosdaqQuery);
+  const serverClosed = useServerMarketClosed();
 
   return (
     <PageFrame
       title="시장 종합"
-      freshness={connected ? <Freshness resolved={resolved} /> : null}
-      fresh={connected ? { receivedAt: resolved.receivedAt, live: resolved.phase === null ? undefined : resolved.phase !== "closed", failed: resolved.failed } : undefined}
+      freshness={connected ? <MarketFreshness resolved={resolved} /> : null}
+      fresh={connected ? { receivedAt: resolved.receivedAt, live: resolved.phase === "closed" && serverClosed !== false ? false : undefined, failed: resolved.failed } : undefined}
     >
       {!connected ? (
         <div className="mk-before-connect">

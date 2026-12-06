@@ -17,6 +17,7 @@ export interface PreviewBox {
   readonly w: number;
   readonly h: number;
   readonly wide: boolean;
+  readonly label: string;
 }
 
 export interface WindowKindCount {
@@ -63,7 +64,12 @@ export function previewBoxes(input: {
       const rect = rects[id];
       const kind = kindById.get(id);
       if (!rect || !kind) continue;
-      boxes.push({ id, ...normalizeCanvasRect(rect, area), wide: WINDOW_KINDS[kind].home === "wide" });
+      boxes.push({
+        id,
+        ...normalizeCanvasRect(rect, area),
+        wide: WINDOW_KINDS[kind].home === "wide",
+        label: WINDOW_KINDS[kind].name,
+      });
     }
     return boxes;
   }
@@ -71,6 +77,9 @@ export function previewBoxes(input: {
   const laid = layoutDock(dock.root, DOCK_VIRTUAL_AREA, DOCK_VIRTUAL_GAP);
   const boxes: PreviewBox[] = laid.groups.map(({ group, rect }) => {
     const activeKind = kindById.get(group.active) ?? kindById.get(group.tabs[0]!);
+    const baseName = activeKind !== undefined ? WINDOW_KINDS[activeKind].name : "";
+    const extraTabs = group.tabs.length - 1;
+    const label = baseName && extraTabs > 0 ? `${baseName} +${extraTabs}` : baseName;
     return {
       id: group.id,
       x: (rect.x / DOCK_VIRTUAL_AREA.w) * 100,
@@ -78,6 +87,7 @@ export function previewBoxes(input: {
       w: (rect.w / DOCK_VIRTUAL_AREA.w) * 100,
       h: (rect.h / DOCK_VIRTUAL_AREA.h) * 100,
       wide: activeKind !== undefined && WINDOW_KINDS[activeKind].home === "wide",
+      label,
     };
   });
   for (const float of dock.floats) {
@@ -89,6 +99,7 @@ export function previewBoxes(input: {
       w: clamp(float.rect.w, 0.04, 1) * 100,
       h: clamp(float.rect.h, 0.06, 1) * 100,
       wide: kind !== undefined && WINDOW_KINDS[kind].home === "wide",
+      label: kind !== undefined ? WINDOW_KINDS[kind].name : "",
     });
   }
   return boxes;
@@ -120,12 +131,13 @@ export interface LayoutPreviewProps {
   updatedLabel: string;
   windows?: readonly WindowIdentity[];
   placement?: Placement;
+  loadState?: "loading" | "error";
   mode: LayoutMode;
   canvasArea?: Area | null;
   density?: Density;
 }
 
-export function LayoutPreview({ name, updatedLabel, windows, placement, mode, canvasArea, density }: LayoutPreviewProps) {
+export function LayoutPreview({ name, updatedLabel, windows, placement, loadState = "loading", mode, canvasArea, density }: LayoutPreviewProps) {
   const ready = windows !== undefined && placement !== undefined;
   const boxes = ready ? previewBoxes({ windows, placement, mode, canvasArea, density }) : [];
   const kinds = ready ? summarizeWindowKinds(windows) : [];
@@ -133,7 +145,7 @@ export function LayoutPreview({ name, updatedLabel, windows, placement, mode, ca
 
   return (
     <div className="ws-prev" data-layout-preview="">
-      {ready && (
+      {ready ? (
         <div className="ws-mm" aria-hidden="true">
           {boxes.map((box) => (
             <span
@@ -146,10 +158,16 @@ export function LayoutPreview({ name, updatedLabel, windows, placement, mode, ca
                 width: `calc(${box.w}% - var(--size-1))`,
                 height: `calc(${box.h}% - var(--size-1))`,
               }}
-            />
+            >
+              {box.label && <span className="ws-mm-label">{box.label}</span>}
+            </span>
           ))}
         </div>
-      )}
+      ) : loadState === "loading" ? (
+        <div className="ws-mm ws-mm-empty" aria-hidden="true">
+          <span className="ws-mm-loading">불러오는 중</span>
+        </div>
+      ) : null}
       <strong className="ws-prev-name">{name}</strong>
       {metaParts.length > 0 && <div className="ws-prev-meta">{metaParts.join(" · ")}</div>}
       {kinds.length > 0 && (
