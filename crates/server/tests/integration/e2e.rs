@@ -108,7 +108,7 @@ async fn put(client: &reqwest::Client, base: &str, path: &str, body: &Value) -> 
 #[tokio::test]
 async fn user_data_survives_a_restart_and_quotes_come_from_kiwoom() {
     let fake = ScriptedTransport::new();
-    let tmp = tempfile::tempdir_in("target").unwrap();
+    let tmp = tempfile::tempdir().unwrap();
     let lock = tmp.path().join("run/server.lock");
     let dist = static_dir(tmp.path());
     let server = Server::spawn(&fake, &lock, &dist);

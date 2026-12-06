@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use domain::{KstTime, TimeOfDay};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tracing::{Level, Metadata};
 use tracing_subscriber::{Layer, Registry};
 use tracing_subscriber::filter::{FilterExt, filter_fn};
@@ -50,6 +50,18 @@ pub(crate) const DAILY_RESET_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
     None => unreachable!(),
 };
 const DAILY_LIST_RETRY: Duration = Duration::from_secs(5 * 60);
+const LISTEN_BACKLOG: u32 = 1024;
+
+pub(crate) fn bind_listener(addr: std::net::SocketAddr) -> std::io::Result<TcpListener> {
+    let socket = match addr {
+        std::net::SocketAddr::V4(_) => TcpSocket::new_v4()?,
+        std::net::SocketAddr::V6(_) => TcpSocket::new_v6()?,
+    };
+    #[cfg(unix)]
+    socket.set_reuseaddr(true)?;
+    socket.bind(addr)?;
+    socket.listen(LISTEN_BACKLOG)
+}
 
 pub fn main() -> ExitCode {
     let (config, warnings) = match Config::from_env() {
@@ -411,7 +423,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
             }
         },
     };
-    let listener = match TcpListener::bind(config.bind.socket_addr()).await {
+    let listener = match bind_listener(config.bind.socket_addr()) {
         Ok(l) => l,
         Err(e) => {
             tracing::error!(addr = %config.bind.socket_addr(), error = %e, "포트를 열 수 없습니다");
