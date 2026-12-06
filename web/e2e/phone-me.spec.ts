@@ -166,6 +166,10 @@ function seedAccumulateAndBacktest(scenario: Scenario) {
     (url) => url.pathname === "/api/strategies",
     () => ({ status: 200, body: strategies }),
   );
+  scenario.on(
+    (url) => url.pathname === "/api/backtest/run",
+    () => ({ status: 200, body: { kind: "invalid", diagnostics: [] } }),
+  );
 }
 
 test.use(PHONE);

@@ -1,8 +1,9 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuSheetPart } from "../account-menu/AccountMenuSheetPart";
 import { AccumulateIcon, BacktestIcon, JournalIcon } from "../icons";
+import type { JournalTrade } from "../journal-page/journalTypes";
 import { type PageId, pathOfPage } from "../page-rail/pages";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { tabForContentPage } from "../phone-shell/routes";
@@ -12,9 +13,16 @@ import { MeAccountSection } from "./MeAccountSection";
 import { MeAccumulateSection } from "./MeAccumulateSection";
 import { MeBacktestSection } from "./MeBacktestSection";
 import { MeHeader } from "./MeHeader";
+import { MeJournalChartView } from "./MeJournalChartView";
 import { MeJournalSection } from "./MeJournalSection";
 import { ME_SECTIONS, type MeSectionId, parseMeSection } from "./meModel";
 import "./phone-me.css";
+
+interface SelectedJournalTrade {
+  readonly trade: JournalTrade;
+  readonly today: string;
+  readonly afterCost: boolean;
+}
 
 export default function PhoneMeScreen({
   active,
@@ -27,6 +35,7 @@ export default function PhoneMeScreen({
 }: PhoneScreenProps) {
   const navigate = useNavigate();
   const activeSection: MeSectionId = parseMeSection(section);
+  const [selectedTrade, setSelectedTrade] = useState<SelectedJournalTrade | null>(null);
 
   const openPage = useCallback(
     (target: Exclude<PageId, "home" | "workspace">) => {
@@ -37,6 +46,22 @@ export default function PhoneMeScreen({
     },
     [navigate],
   );
+
+  const handleSelectTrade = useCallback((trade: JournalTrade, today: string, afterCost: boolean) => {
+    setSelectedTrade({ trade, today, afterCost });
+  }, []);
+
+  if (selectedTrade !== null) {
+    return (
+      <MeJournalChartView
+        trade={selectedTrade.trade}
+        today={selectedTrade.today}
+        initialAfterCost={selectedTrade.afterCost}
+        onBack={() => setSelectedTrade(null)}
+        onOpenStock={(symbol) => onOpenStock(symbol)}
+      />
+    );
+  }
 
   return (
     <div className="phone-shell-screen" data-testid="phone-me-screen">
@@ -61,6 +86,7 @@ export default function PhoneMeScreen({
             <MeJournalSection
               active={active}
               onOpenJournalPage={() => openPage("journal")}
+              onSelectTrade={handleSelectTrade}
             />
           )}
           {activeSection === "accumulate" && (
