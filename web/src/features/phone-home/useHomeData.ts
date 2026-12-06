@@ -86,7 +86,7 @@ export function useHomeData({
   const sectorsOn = useOverviewOn("sectors");
   const streaksOn = useOverviewOn("streaks");
 
-  const overviewGate = active && connected;
+  const overviewGate = liveActive && connected;
   const kospiIndexQuery = useMarketIndex("kospi", { enabled: overviewGate && indexOn });
   const kosdaqIndexQuery = useMarketIndex("kosdaq", { enabled: overviewGate && indexOn });
   const flowQuery = useMarketFlow("kospi", "5", { enabled: overviewGate && flowOn });

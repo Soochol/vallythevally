@@ -660,7 +660,15 @@ function ResultList({
           </StatePanel>
         </div>
       ) : (
-        <div ref={scrollRef} data-screener-scroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">
+        <div
+          ref={scrollRef}
+          data-screener-scroll
+          className={
+            renderTable
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+              : "min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]"
+          }
+        >
           {renderTable ? renderTable(tableProps) : <ResultTable {...tableProps} />}
         </div>
       )}

@@ -253,4 +253,17 @@ describe("PhoneHomeScreen DOM behavior", () => {
     fireEvent.click(screen.getByRole("button", { name: "관심 탭 열기" }));
     expect(props.onOpenTab).toHaveBeenCalledWith("watch");
   });
+
+  it("stops market-overview polling when liveActive becomes false even while active stays true", () => {
+    const fetchMock = vi.fn((_input: unknown) => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderHome(makeProps({ active: true, liveActive: false }));
+    const overviewCallsWhenHidden = fetchMock.mock.calls.filter(([input]) => String(input).includes("/api/market-overview/"));
+    expect(overviewCallsWhenHidden).toHaveLength(0);
+
+    renderHome(makeProps({ active: true, liveActive: true }));
+    const overviewCallsWhenLive = fetchMock.mock.calls.filter(([input]) => String(input).includes("/api/market-overview/"));
+    expect(overviewCallsWhenLive.length).toBeGreaterThan(0);
+  });
 });

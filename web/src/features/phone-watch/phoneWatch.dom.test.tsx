@@ -171,4 +171,34 @@ describe("PhoneWatchScreen DOM", () => {
     expect(usePhoneShellStore.getState().symbol).toBe("005930");
     expect(onOpenTab).toHaveBeenCalledWith("alerts");
   });
+
+  it("빈 관심종목에 첫 종목이 추가되면 scrollRef가 실제 목록 스크롤러에 연결된다", () => {
+    const { container, props } = renderWatch([]);
+    expect(container.querySelector("li[data-code]")).toBeNull();
+
+    act(() => {
+      useWatchlistStore.getState().addAll(FIRST_WATCHLIST_ID, ["005930"]);
+    });
+
+    const row = container.querySelector("li[data-code='005930']");
+    expect(row).not.toBeNull();
+    expect(props.scrollRef.current).not.toBeNull();
+    expect(props.scrollRef.current?.contains(row!)).toBe(true);
+  });
+
+  it("순서 끌기 도중 언마운트되면 window 포인터 리스너를 정리해 스토어 순서를 변조하지 않는다", () => {
+    const { container, unmount } = renderWatch(["005930", "000660"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "편집" }));
+    const handle = container.querySelector("li[data-code='005930'] [data-watch-drag-handle]")!;
+    fireEvent.pointerDown(handle, { pointerId: 7, button: 0, clientY: 10 });
+
+    unmount();
+
+    fireEvent.pointerMove(window, { pointerId: 7, clientY: 80 });
+    fireEvent.pointerUp(window, { pointerId: 7, clientY: 80 });
+
+    const symbols = useWatchlistStore.getState().lists[0]!.symbols;
+    expect(symbols).toEqual(["005930", "000660"]);
+  });
 });

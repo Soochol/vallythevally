@@ -1,4 +1,4 @@
-import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
@@ -56,6 +56,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
   onSort,
   onSelect,
 }: PhoneResultTableProps) {
+  const tableWrapRef = useRef<HTMLDivElement | null>(null);
   const phoneDensity = usePhoneShellStore((s) => s.density);
   const phoneRowHeight = PHONE_DENSITY_HEIGHT[phoneDensity];
   const extraColumns = useScreenerStore((s) => s.extraColumns);
@@ -67,8 +68,12 @@ export const PhoneResultTable = memo(function PhoneResultTable({
     rowHeight: phoneRowHeight,
   }));
 
+  const resolveScroller = useCallback((): HTMLDivElement | null => {
+    return tableWrapRef.current ?? scrollerRef?.current ?? null;
+  }, [scrollerRef]);
+
   const measureViewport = useCallback(() => {
-    const scroller = scrollerRef?.current ?? null;
+    const scroller = resolveScroller();
     if (!scroller) {
       setViewport((prev) => (prev.rowHeight === phoneRowHeight ? prev : { ...prev, rowHeight: phoneRowHeight }));
       return;
@@ -80,11 +85,11 @@ export const PhoneResultTable = memo(function PhoneResultTable({
         ? prev
         : { top, height, rowHeight: phoneRowHeight },
     );
-  }, [phoneRowHeight, scrollerRef]);
+  }, [phoneRowHeight, resolveScroller]);
 
   useLayoutEffect(() => {
     measureViewport();
-    const scroller = scrollerRef?.current ?? null;
+    const scroller = resolveScroller();
     if (!scroller) return;
     scroller.addEventListener("scroll", measureViewport, { passive: true });
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureViewport) : null;
@@ -93,11 +98,11 @@ export const PhoneResultTable = memo(function PhoneResultTable({
       scroller.removeEventListener("scroll", measureViewport);
       observer?.disconnect();
     };
-  }, [measureViewport, scrollerRef]);
+  }, [measureViewport, resolveScroller]);
 
   useEffect(() => {
     if (!selected) return;
-    const scroller = scrollerRef?.current ?? null;
+    const scroller = resolveScroller();
     if (!scroller) return;
     const row = scroller.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(selected)}"]`);
     if (row) {
@@ -109,7 +114,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
       scroller.scrollTop = Math.max(0, index * viewport.rowHeight - Math.floor(scroller.clientHeight / 2));
       measureViewport();
     }
-  }, [selected, scrollerRef, rows, viewport.rowHeight, measureViewport]);
+  }, [selected, resolveScroller, rows, viewport.rowHeight, measureViewport]);
 
   const activeExtra = useMemo(
     () => fittedExtra ?? activeScreenerColumns(screen.conditions, extraColumns, hiddenAutoColumns),
@@ -177,7 +182,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
   const visibleRows = rows.slice(rawRange.start, end);
 
   return (
-    <div data-phone-screener-table="true">
+    <div data-phone-screener-table="true" className="flex min-h-0 flex-1 flex-col">
       {diff?.announcement !== undefined && (
         <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
           {diff.announcement}
@@ -196,7 +201,6 @@ export const PhoneResultTable = memo(function PhoneResultTable({
           </button>
         </div>
       )}
-      {topSpacer > 0 && <div aria-hidden="true" style={{ height: topSpacer }} />}
       <PhoneTable
         columns={phoneColumns}
         rows={visibleRows}
@@ -207,8 +211,11 @@ export const PhoneResultTable = memo(function PhoneResultTable({
         onRowClick={(row) => onSelect(row.symbol)}
         activeRowKey={selected}
         ariaLabel={`${screen.name} 결과`}
+        className="phone-table-wrap-fill"
+        scrollRef={tableWrapRef}
+        topSpacer={topSpacer}
+        bottomSpacer={bottomSpacer}
       />
-      {bottomSpacer > 0 && <div aria-hidden="true" style={{ height: bottomSpacer }} />}
     </div>
   );
 });

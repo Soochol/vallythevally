@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { PHONE_VIRTUAL_OVERSCAN } from "./types";
 
 export interface VirtualWindowInput {
@@ -36,10 +36,13 @@ export function computeVirtualWindow({
     return { start: 0, end: 0, visibleStart: 0, visibleEnd: 0, offsetY: 0, totalHeight: 0 };
   }
 
-  const visibleStart = Math.max(0, Math.min(count, Math.floor(safeScrollTop / safeRowHeight)));
+  const maxScrollTop = Math.max(0, totalHeight - safeViewportHeight);
+  const clampedScrollTop = Math.min(safeScrollTop, maxScrollTop);
+
+  const visibleStart = Math.max(0, Math.min(count, Math.floor(clampedScrollTop / safeRowHeight)));
   const visibleEnd = Math.max(
     visibleStart,
-    Math.min(count, Math.ceil((safeScrollTop + safeViewportHeight) / safeRowHeight)),
+    Math.min(count, Math.ceil((clampedScrollTop + safeViewportHeight) / safeRowHeight)),
   );
   const start = Math.max(0, visibleStart - safeOverscan);
   const end = Math.min(count, visibleEnd + safeOverscan);
@@ -107,16 +110,28 @@ export function VirtualList<T>({
   }, [hostRef, viewportHeight, hasListHost]);
 
   const effectiveHeight = viewportHeight ?? measuredHeight;
+  const maxScrollTop = Math.max(0, items.length * Math.max(1, rowHeight) - Math.max(Math.max(1, rowHeight), effectiveHeight));
+  const clampedScrollTop = Math.min(scrollTop, maxScrollTop);
+
+  useLayoutEffect(() => {
+    if (scrollTop <= maxScrollTop) return;
+    setScrollTop(maxScrollTop);
+    const host = hostRef.current;
+    if (host && host.scrollTop > maxScrollTop) {
+      host.scrollTop = maxScrollTop;
+    }
+  }, [scrollTop, maxScrollTop, hostRef]);
+
   const windowState = useMemo(
     () =>
       computeVirtualWindow({
         totalCount: items.length,
         rowHeight,
-        scrollTop,
+        scrollTop: clampedScrollTop,
         viewportHeight: effectiveHeight,
         overscan,
       }),
-    [items.length, rowHeight, scrollTop, effectiveHeight, overscan],
+    [items.length, rowHeight, clampedScrollTop, effectiveHeight, overscan],
   );
 
   useEffect(() => {

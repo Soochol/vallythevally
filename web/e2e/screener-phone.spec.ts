@@ -368,6 +368,18 @@ test("긴 스크리너 결과는 폰에서 30줄 안쪽으로만 그리고 PC �
   expect(renderedRows).toBeGreaterThan(0);
   expect(renderedRows).toBeLessThanOrEqual(30);
 
+  const stickyHeader = await tableHost.evaluate((root) => {
+    const wrap = root.querySelector<HTMLElement>(".phone-table-wrap");
+    const th = root.querySelector<HTMLElement>("thead th");
+    if (!wrap || !th) throw new Error("phone screener sticky elements missing");
+    wrap.scrollTop = 420;
+    const wrapTop = wrap.getBoundingClientRect().top;
+    const thTop = th.getBoundingClientRect().top;
+    return { scrollTop: wrap.scrollTop, delta: Math.abs(thTop - wrapTop) };
+  });
+  expect(stickyHeader.scrollTop).toBeGreaterThan(100);
+  expect(stickyHeader.delta).toBeLessThanOrEqual(2);
+
   await page.setViewportSize(DESKTOP);
   await openScreener(page);
   await expect(rows(page).first()).toBeVisible();

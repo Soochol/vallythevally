@@ -172,17 +172,23 @@ function seedJournalHistory(scenario: Scenario, days: readonly HistoryDayFixture
   seedOrdersAccount(scenario, holdingCount);
   scenario.on(
     (url) => url.pathname === "/api/trading/executions/history",
-    () => ({
-      status: 200,
-      body: {
-        accountRef: "acc-1",
-        today: "2026-11-27",
-        from: "2026-11-01",
-        to: "2026-11-27",
-        days,
-        pendingDays: 0,
-      },
-    }),
+    (request) => {
+      const parsed = new URL(request.url());
+      const from = parsed.searchParams.get("from") ?? "2026-11-01";
+      const to = parsed.searchParams.get("to") ?? "2026-11-27";
+      const filteredDays = days.filter((item) => item.day >= from && item.day <= to);
+      return {
+        status: 200,
+        body: {
+          accountRef: "acc-1",
+          today: "2026-11-27",
+          from,
+          to,
+          days: filteredDays,
+          pendingDays: 0,
+        },
+      };
+    },
   );
   scenario.on(
     (url) => url.pathname === "/api/trading/executions/context",
@@ -369,6 +375,12 @@ test("내 것 탭에서 구획 전환, 일별 손익 달력, 8건 기준 승률 
   await calendar.locator("[data-day='2026-11-26']").click();
   await expect(mePane.getByTestId("phone-me-trade-row")).toHaveCount(8);
 
+  await mePane.getByRole("button", { name: "이전 달", exact: true }).click();
+  await expect(mePane.getByTestId("phone-me-journal-range")).toBeVisible();
+  await expect(mePane.getByText("일지 자료가 없습니다")).toBeVisible();
+  await mePane.getByRole("button", { name: "다음 달", exact: true }).click();
+  await expect(mePane.getByTestId("phone-me-journal-kpis")).toContainText("10건");
+
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
@@ -384,14 +396,14 @@ test("내 것 탭에서 구획 전환, 일별 손익 달력, 8건 기준 승률 
   await expect(page.getByRole("dialog", { name: "시스템 설정" })).toBeVisible();
 });
 
-test("일지 자료가 없으면 EmptyState로 알리고 범위 문구를 숨긴다", async ({ page, scenario }) => {
+test("일지 자료가 없으면 EmptyState로 알리되 기간 이동 막대는 유지한다", async ({ page, scenario }) => {
   seedJournalHistory(scenario, []);
 
   await page.goto("/?tab=me&section=journal");
   const mePane = page.locator("[data-phone-pane='me']");
   const journal = mePane.getByTestId("phone-me-journal-section");
   await expect(journal).toContainText("일지 자료가 없습니다");
-  await expect(mePane.getByTestId("phone-me-journal-range")).toHaveCount(0);
+  await expect(mePane.getByTestId("phone-me-journal-range")).toBeVisible();
   await expect(mePane.getByTestId("phone-me-journal-kpis")).toHaveCount(0);
   await expect(mePane.getByTestId("phone-me-calendar")).toHaveCount(0);
   await expect(mePane.getByTestId("phone-me-matrix")).toHaveCount(0);

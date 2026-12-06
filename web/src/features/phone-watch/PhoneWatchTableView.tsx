@@ -185,13 +185,7 @@ export function PhoneWatchTableView({
   };
 
   return (
-    <div
-      className="phone-watch-table-host"
-      style={{
-        ["--pw-table-pad-top" as string]: `${paddingTop}px`,
-        ["--pw-table-pad-bottom" as string]: `${paddingBottom}px`,
-      }}
-    >
+    <div className="phone-watch-table-host">
       <PhoneTable
         columns={columns}
         rows={rows}
@@ -203,7 +197,10 @@ export function PhoneWatchTableView({
         activeRowKey={activeSymbol}
         ariaLabel="관심종목 시세 표"
         emptyTitle="표시할 종목이 없습니다"
+        className="phone-table-wrap-fill"
         scrollRef={handleTableScrollRef}
+        topSpacer={paddingTop}
+        bottomSpacer={paddingBottom}
       />
     </div>
   );

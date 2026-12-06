@@ -290,4 +290,38 @@ describe("VirtualList", () => {
     const windowEl = container.querySelector(".phone-vlist-window") as HTMLDivElement;
     expect(windowEl.style.transform).toBe(`translateY(${74 * PHONE_DENSITY_HEIGHT.normal}px)`);
   });
+
+  it("items 길이가 줄면 scrollTop을 클램프해 상단 행(index 0)이 DOM에 유지된다", () => {
+    const longItems = Array.from({ length: 120 }, (_, index) => ({ id: `row-${index}`, label: `종목 ${index}` }));
+    const shortItems = longItems.slice(0, 3);
+    const { container, rerender } = render(
+      <VirtualList
+        items={longItems}
+        rowHeight={PHONE_DENSITY_HEIGHT.normal}
+        viewportHeight={312}
+        getKey={(item) => item.id}
+        renderRow={(item) => <div>{item.label}</div>}
+        ariaLabel="축소 검증 목록"
+      />,
+    );
+
+    const list = container.querySelector(".phone-vlist") as HTMLDivElement;
+    list.scrollTop = PHONE_DENSITY_HEIGHT.normal * 60;
+    fireEvent.scroll(list);
+    expect(container.querySelector("[data-virtual-index='0']")).toBeNull();
+
+    rerender(
+      <VirtualList
+        items={shortItems}
+        rowHeight={PHONE_DENSITY_HEIGHT.normal}
+        viewportHeight={312}
+        getKey={(item) => item.id}
+        renderRow={(item) => <div>{item.label}</div>}
+        ariaLabel="축소 검증 목록"
+      />,
+    );
+
+    expect(container.querySelector("[data-virtual-index='0']")).not.toBeNull();
+    expect(list.scrollTop).toBe(0);
+  });
 });

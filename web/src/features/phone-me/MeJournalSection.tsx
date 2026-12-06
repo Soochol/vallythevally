@@ -160,9 +160,35 @@ function MeJournalLocalSection({ active, onOpenJournalPage, onSelectTrade }: MeJ
     );
   }
 
+  const periodBar = (
+    <div className="phone-me-period-bar" data-testid="phone-me-journal-range">
+      <span className="phone-me-period-label">{view.periodLabel}</span>
+      <div className="phone-me-period-nav">
+        <button
+          type="button"
+          className="phone-shell-icon-btn"
+          aria-label="이전 달"
+          onClick={() => stepMonth(-1)}
+        >
+          <ChevronLeftIcon size={16} />
+        </button>
+        <button
+          type="button"
+          className="phone-shell-icon-btn"
+          aria-label="다음 달"
+          disabled={atToday}
+          onClick={() => stepMonth(1)}
+        >
+          <ChevronRightIcon size={16} />
+        </button>
+      </div>
+    </div>
+  );
+
   if (view.summary.count === 0) {
     return (
       <div className="phone-me-section-body" data-testid="phone-me-journal-section">
+        {periodBar}
         <EmptyState kind="none" title="일지 자료가 없습니다">
           체결 기록이 쌓이면 기간 손익과 승률 요약을 보여 드립니다.
         </EmptyState>
@@ -172,28 +198,7 @@ function MeJournalLocalSection({ active, onOpenJournalPage, onSelectTrade }: MeJ
 
   return (
     <div className="phone-me-section-body" data-testid="phone-me-journal-section">
-      <div className="phone-me-period-bar" data-testid="phone-me-journal-range">
-        <span className="phone-me-period-label">{view.periodLabel}</span>
-        <div className="phone-me-period-nav">
-          <button
-            type="button"
-            className="phone-shell-icon-btn"
-            aria-label="이전 달"
-            onClick={() => stepMonth(-1)}
-          >
-            <ChevronLeftIcon size={16} />
-          </button>
-          <button
-            type="button"
-            className="phone-shell-icon-btn"
-            aria-label="다음 달"
-            disabled={atToday}
-            onClick={() => stepMonth(1)}
-          >
-            <ChevronRightIcon size={16} />
-          </button>
-        </div>
-      </div>
+      {periodBar}
 
       <div className="phone-me-kpi-grid" data-testid="phone-me-journal-kpis">
         <div className="phone-me-kpi">

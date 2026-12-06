@@ -11,13 +11,28 @@
 
 .phone-table-wrap {
   max-width: 100%;
-  overflow-x: auto;
+  max-height: min(65dvh, 520px);
+  overflow: auto;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 
+.phone-table-wrap-fill {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none;
+  overscroll-behavior-y: contain;
+}
+
 .phone-table-wrap::-webkit-scrollbar {
   display: none;
+}
+
+.phone-table-spacer td {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .phone-table {

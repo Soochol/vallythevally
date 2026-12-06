@@ -45,6 +45,8 @@ export interface PhoneTableProps<T, K extends string = string> {
   readonly ariaLabel?: string;
   readonly className?: string;
   readonly scrollRef?: Ref<HTMLDivElement>;
+  readonly topSpacer?: number;
+  readonly bottomSpacer?: number;
 }
 
 export function PhoneTable<T, K extends string = string>({
@@ -66,6 +68,8 @@ export function PhoneTable<T, K extends string = string>({
   ariaLabel,
   className = "",
   scrollRef,
+  topSpacer = 0,
+  bottomSpacer = 0,
 }: PhoneTableProps<T, K>) {
   if (loading && rows.length === 0) {
     return <Skeleton shape="row" rows={6} retry={onRetry} />;
@@ -138,6 +142,11 @@ export function PhoneTable<T, K extends string = string>({
           </tr>
         </thead>
         <tbody>
+          {topSpacer > 0 && (
+            <tr aria-hidden="true" className="phone-table-spacer">
+              <td colSpan={columns.length} style={{ height: topSpacer }} />
+            </tr>
+          )}
           {rows.map((row, rowIndex) => {
             const key = getRowKey(row, rowIndex);
             const active = activeRowKey !== null && activeRowKey === key;
@@ -189,6 +198,11 @@ export function PhoneTable<T, K extends string = string>({
               </tr>
             );
           })}
+          {bottomSpacer > 0 && (
+            <tr aria-hidden="true" className="phone-table-spacer">
+              <td colSpan={columns.length} style={{ height: bottomSpacer }} />
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

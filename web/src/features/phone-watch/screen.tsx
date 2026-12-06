@@ -178,8 +178,10 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     setListViewport((prev) => (prev.top === snappedTop && prev.height === height ? prev : { top: snappedTop, height }));
   }, [rowHeight]);
 
+  const hasSymbols = list.symbols.length > 0;
+
   useLayoutEffect(() => {
-    if (viewMode !== "list") return;
+    if (viewMode !== "list" || !hasSymbols) return;
     const box = listScrollerRef.current;
     if (!box) return;
     scrollRef.current = box;
@@ -188,7 +190,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     const observer = new ResizeObserver(measureListViewport);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [viewMode, measureListViewport, scrollRef]);
+  }, [viewMode, hasSymbols, measureListViewport, scrollRef]);
 
   const handleTableScrollMetrics = useCallback(
     (scrollTop: number, viewportHeight: number) => {
@@ -273,7 +275,14 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
     if (restoreFocus) menuFocusRef.current?.focus();
   }, []);
 
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => {
+    dragCleanupRef.current?.();
+  }, []);
+
   const startPointerDrag = useCallback((pointerId: number, initialY: number, row: WatchRowRef) => {
+    dragCleanupRef.current?.();
     setSwipedRow(null);
     setDragged(row);
     setDropBeforeKey(null);
@@ -321,15 +330,24 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       if (raf === null) raf = requestAnimationFrame(updateTarget);
     };
 
-    const finish = (event: PointerEvent) => {
-      if (event.pointerId !== pointerId) return;
+    const detach = () => {
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("pointercancel", finish);
       if (raf !== null) {
         cancelAnimationFrame(raf);
-        if (event.type === "pointerup") updateTarget();
+        raf = null;
       }
+      if (dragCleanupRef.current === detach) {
+        dragCleanupRef.current = null;
+      }
+    };
+
+    const finish = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      const hadPendingFrame = raf !== null;
+      detach();
+      if (hadPendingFrame && event.type === "pointerup") updateTarget();
       if (event.type === "pointerup" && targetHit !== null) {
         const currentList = listRef.current;
         const store = useWatchlistStore.getState();
@@ -345,6 +363,7 @@ export default function PhoneWatchScreen(props: PhoneScreenProps) {
       setDropBeforeKey(null);
     };
 
+    dragCleanupRef.current = detach;
     window.addEventListener("pointermove", onMove, { passive: true });
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
