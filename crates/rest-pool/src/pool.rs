@@ -207,6 +207,25 @@ impl RestPool {
         }
     }
 
+    pub fn all_cooling_lanes_daily_limited(&self) -> bool {
+        let now = self.clock.now();
+        let lanes = self.lock();
+        let mut has_cooling = false;
+        for state in &lanes.states {
+            match state.breaker.health_at(now) {
+                Health::Open | Health::Probing => return false,
+                Health::Cooling { .. } => {
+                    if !state.breaker.daily_limited_at(now) {
+                        return false;
+                    }
+                    has_cooling = true;
+                }
+                Health::NoToken | Health::Halted => {}
+            }
+        }
+        has_cooling
+    }
+
     fn unresolved(&self, shared: Option<KiwoomError>) -> PoolError {
         self.outage().unwrap_or_else(|| shared.map_or(PoolError::Busy, PoolError::Kiwoom))
     }
@@ -335,7 +354,7 @@ impl RestPool {
         drop(reservation);
         match result {
             Ok(value) => Sent::Answered(Pooled { lane: id, value }),
-            Err(_) if matches!(outcome, Outcome::TokenLost | Outcome::Halted | Outcome::Gated { .. }) => Sent::LaneClosed(after),
+            Err(_) if matches!(outcome, Outcome::TokenLost | Outcome::Halted | Outcome::Gated { .. } | Outcome::DailyLimited { .. }) => Sent::LaneClosed(after),
             Err(error) if outcome.worth_another_lane() => Sent::Failed(error, after),
             Err(error) => Sent::Refused(error),
         }
@@ -386,5 +405,64 @@ mod tests {
     fn shared_work_rides_at_screen_bulk_priority() {
         assert_eq!(Share::Shared.sent_at(Priority::Background), Priority::ScreenBulk);
         assert_eq!(Share::Screen.sent_at(Priority::Screen), Priority::Screen);
+    }
+
+    struct UnusedTransport;
+
+    impl Transport for UnusedTransport {
+        fn send(&self, _req: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+            Box::pin(async { unreachable!() })
+        }
+    }
+
+    fn pool_with_lanes(count: usize, now: KstTime) -> RestPool {
+        let specs = (0..count)
+            .map(|i| LaneSpec { name: format!("lane-{i}"), token_path: std::path::PathBuf::from(format!("/nonexistent/token-{i}")), credential: format!("cred-{i}") })
+            .collect();
+        RestPool::new(specs, Arc::new(UnusedTransport), Clock::frozen(now), PoolSettings::default())
+    }
+
+    #[tokio::test]
+    async fn all_cooling_lanes_daily_limited_ignores_no_token_and_halted_siblings() {
+        let now = KstTime::from_unix(1_796_000_000);
+        let pool = pool_with_lanes(3, now);
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        pool.update_breaker(0, now, |b| {
+            b.token_present(true);
+            b.record(Outcome::DailyLimited { until: Some(now.plus_secs(120)) }, now);
+        });
+        pool.update_breaker(1, now, |b| {
+            b.token_present(true);
+            b.record(Outcome::Halted, now);
+        });
+        assert!(pool.all_cooling_lanes_daily_limited());
+
+        pool.update_breaker(2, now, |b| b.token_present(true));
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        pool.update_breaker(2, now, |b| b.record(Outcome::DailyLimited { until: None }, now));
+        assert!(pool.all_cooling_lanes_daily_limited());
+    }
+
+    #[tokio::test]
+    async fn all_cooling_lanes_daily_limited_is_false_for_per_second_or_mixed_cooling() {
+        let now = KstTime::from_unix(1_796_000_000);
+        let pool = pool_with_lanes(2, now);
+
+        pool.update_breaker(0, now, |b| {
+            b.token_present(true);
+            b.record(Outcome::Gated { until: now.plus_secs(60), cause: CoolingCause::RateLimited }, now);
+        });
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        pool.update_breaker(0, now, |b| {
+            b.record(Outcome::DailyLimited { until: Some(now.plus_secs(60)) }, now);
+        });
+        pool.update_breaker(1, now, |b| {
+            b.token_present(true);
+            b.record(Outcome::Gated { until: now.plus_secs(60), cause: CoolingCause::RateLimited }, now);
+        });
+        assert!(!pool.all_cooling_lanes_daily_limited());
     }
 }

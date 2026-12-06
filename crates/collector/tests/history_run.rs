@@ -1465,7 +1465,7 @@ async fn adjustment_detection_atomic_rebuild_no_double_scale_and_crash_recovery(
             .unwrap(),
         0
     );
-    let after_recheck = writer.stored_minute_day(feed, pre_250).await.unwrap().unwrap();
+    let after_recheck = writer.reader().stored_minute_day(feed, pre_250).await.unwrap().unwrap();
     assert_eq!(after_recheck.bars()[0].ohlcv().close().centi(), 35_000 * 100);
     assert_eq!(after_recheck.bars()[0].ohlcv().volume().0, 200);
 }
@@ -1600,7 +1600,7 @@ async fn morning_candidate_check_queries_only_mismatched_stocks() {
     assert!(calls.iter().all(|c| c.body["stk_cd"] == "000660"));
     assert!(writer.reader().pending_adjustments().await.unwrap().is_empty());
 
-    let rebuilt = writer.stored_daily_bars(Feed::Stock(s2, Venue::Krx), prev_day, prev_day).await.unwrap();
+    let rebuilt = writer.reader().stored_daily_bars(Feed::Stock(s2, Venue::Krx), prev_day, prev_day).await.unwrap();
     assert_eq!(rebuilt[0].ohlcv.close().centi(), (s2_prev / 2) * 100);
 }
 

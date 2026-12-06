@@ -248,7 +248,7 @@ pub async fn rebuild_stock(
         venues.insert(Venue::Combined);
         venues.insert(Venue::Nxt);
     }
-    for stored in writer.stored_venues(code).await.map_err(RebuildFailure::Store)? {
+    for stored in writer.reader().stored_venues(code).await.map_err(RebuildFailure::Store)? {
         venues.insert(stored);
     }
 
@@ -381,7 +381,7 @@ pub async fn run_morning_check(
             continue;
         };
         let feed = Feed::Stock(code, Venue::Krx);
-        let Some(minute_day) = writer.stored_minute_day(feed, prev_day).await.map_err(|err| err.to_string())? else {
+        let Some(minute_day) = writer.reader().stored_minute_day(feed, prev_day).await.map_err(|err| err.to_string())? else {
             continue;
         };
         let Some(close_bar) = minute_day.bars().iter().rev().find(|bar| bar.minute() <= regular_close) else {
@@ -422,6 +422,7 @@ pub async fn run_morning_check(
             continue;
         };
         let stored = writer
+            .reader()
             .stored_daily_bars(feed, oldest, prev_day)
             .await
             .map_err(|err| err.to_string())?;

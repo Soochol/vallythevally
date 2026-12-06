@@ -450,7 +450,7 @@ async fn fill_progress_all_and_fill_bound_cover_all_series_kinds() {
 }
 
 #[tokio::test]
-async fn writer_raw_inspection_helpers_bypass_seals_and_pending_adjustments() {
+async fn reader_raw_inspection_helpers_bypass_seals_and_pending_adjustments() {
     let (_dir, _path, writer) = open_temp_writer().await;
     let reader = writer.reader();
 
@@ -489,16 +489,16 @@ async fn writer_raw_inspection_helpers_bypass_seals_and_pending_adjustments() {
     assert_eq!(reader.daily_bars(krx, day1, day3).await.unwrap(), SeriesRead::CurrentPath);
     assert_eq!(reader.minute_days_newest_first(nxt, day3, 5).await.unwrap(), SeriesRead::CurrentPath);
 
-    assert_eq!(writer.stored_daily_bars(krx, day1, day3).await.unwrap(), vec![bar1, bar2]);
-    assert_eq!(writer.stored_daily_bars(krx, day2, day2).await.unwrap(), vec![bar2]);
-    assert_eq!(writer.stored_daily_bars(krx, day3, day1).await.unwrap(), Vec::new());
+    assert_eq!(reader.stored_daily_bars(krx, day1, day3).await.unwrap(), vec![bar1, bar2]);
+    assert_eq!(reader.stored_daily_bars(krx, day2, day2).await.unwrap(), vec![bar2]);
+    assert_eq!(reader.stored_daily_bars(krx, day3, day1).await.unwrap(), Vec::new());
 
-    assert_eq!(writer.stored_minute_day(nxt, day2).await.unwrap(), Some(min_day));
-    assert_eq!(writer.stored_minute_day(nxt, day1).await.unwrap(), None);
+    assert_eq!(reader.stored_minute_day(nxt, day2).await.unwrap(), Some(min_day));
+    assert_eq!(reader.stored_minute_day(nxt, day1).await.unwrap(), None);
 
     assert_eq!(
-        writer.stored_venues(stock).await.unwrap(),
+        reader.stored_venues(stock).await.unwrap(),
         vec![Venue::Combined, Venue::Krx, Venue::Nxt]
     );
-    assert_eq!(writer.stored_venues(code("000660")).await.unwrap(), Vec::new());
+    assert_eq!(reader.stored_venues(code("000660")).await.unwrap(), Vec::new());
 }

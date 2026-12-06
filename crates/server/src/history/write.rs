@@ -2,13 +2,12 @@ use std::future::Future;
 use std::pin::Pin;
 
 use domain::{Feed, KstDate, StockCode, Venue};
-use sqlx::{Row, SqliteConnection};
+use sqlx::SqliteConnection;
 
-use super::codec::{PooledDecoder, encode_minute_day, run_chunked_parallel};
+use super::codec::{encode_minute_day, run_chunked_parallel};
 use super::open::{HistoryReader, HistoryWriter};
-use super::read::decode_daily_bar_row;
 use super::schema::{
-    day_to_int, feed_key, int_to_day, int_to_venue, kind_to_int, opt_u64_to_i64, series_key, side_to_int,
+    day_to_int, feed_key, int_to_day, kind_to_int, opt_u64_to_i64, series_key, side_to_int,
     u64_to_i64, unit_to_int, venue_to_int,
 };
 use super::types::{
@@ -589,82 +588,5 @@ impl HistoryWriter {
         let sealed = int_to_day(current_raw, "seals.sealed_through")?;
         tx.commit().await?;
         Ok(sealed)
-    }
-
-    pub async fn stored_daily_bars(
-        &self,
-        feed: Feed,
-        from: KstDate,
-        through: KstDate,
-    ) -> Result<Vec<DailyBar>, HistoryError> {
-        let from_int = day_to_int(from)?;
-        let through_int = day_to_int(through)?;
-        if from_int > through_int {
-            return Ok(Vec::new());
-        }
-        let (symbol, venue_int) = feed_key(feed);
-        let rows = sqlx::query(
-            "SELECT day, open, high, low, close, volume, traded_won
-             FROM daily_bars
-             WHERE symbol = ? AND venue = ? AND day >= ? AND day <= ?
-             ORDER BY day ASC",
-        )
-        .bind(&symbol)
-        .bind(venue_int)
-        .bind(from_int)
-        .bind(through_int)
-        .fetch_all(&self.read.pool)
-        .await?;
-        let mut out = Vec::with_capacity(rows.len());
-        for row in &rows {
-            out.push(decode_daily_bar_row(row)?);
-        }
-        Ok(out)
-    }
-
-    pub async fn stored_minute_day(&self, feed: Feed, day: KstDate) -> Result<Option<MinuteDay>, HistoryError> {
-        let day_int = day_to_int(day)?;
-        let (symbol, venue_int) = feed_key(feed);
-        let row = sqlx::query(
-            "SELECT bars, body
-             FROM minute_days
-             WHERE symbol = ? AND venue = ? AND day = ?",
-        )
-        .bind(&symbol)
-        .bind(venue_int)
-        .bind(day_int)
-        .fetch_optional(&self.read.pool)
-        .await?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let expected_bars: i64 = row.get("bars");
-        let body: &[u8] = row.get("body");
-        let mut decoder = PooledDecoder::checkout()?;
-        Ok(Some(decoder.decode_with_count(day, expected_bars, body)?))
-    }
-
-    pub async fn stored_venues(&self, code: StockCode) -> Result<Vec<Venue>, HistoryError> {
-        let symbol = code.as_str();
-        let venue_ints: Vec<i64> = sqlx::query_scalar(
-            "SELECT DISTINCT venue FROM (
-               SELECT venue FROM minute_days WHERE symbol = ?
-               UNION
-               SELECT venue FROM daily_bars WHERE symbol = ?
-               UNION
-               SELECT venue FROM fill_progress WHERE kind IN (0, 1) AND symbol = ?
-             ) ORDER BY venue ASC",
-        )
-        .bind(symbol)
-        .bind(symbol)
-        .bind(symbol)
-        .fetch_all(&self.read.pool)
-        .await?;
-        let mut venues = Vec::with_capacity(venue_ints.len());
-        for venue_int in venue_ints {
-            venues.push(int_to_venue(venue_int)?);
-        }
-        venues.sort();
-        Ok(venues)
     }
 }

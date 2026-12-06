@@ -657,7 +657,7 @@ pub async fn run_nightly_pass(
                         && let Some(oldest) = bars.iter().map(|bar| bar.day).min()
                         && oldest < target_day
                     {
-                        let stored = writer.stored_daily_bars(feed, oldest, target_day.add_days(-1)).await.map_err(|err| err.to_string())?;
+                        let stored = writer.reader().stored_daily_bars(feed, oldest, target_day.add_days(-1)).await.map_err(|err| err.to_string())?;
                         if let Some((adjustment_day, ratio)) = detect_daily_mismatch(&stored, &bars, target_day) {
                             let _ = record_detected_adjustment(writer, code, adjustment_day, ratio, target_day).await.map_err(|err| err.to_string())?;
                         }

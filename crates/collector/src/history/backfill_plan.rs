@@ -125,7 +125,7 @@ pub async fn load_turnover_order(
     if turnover.is_empty() {
         let from = today.add_days(-TURNOVER_LOOKBACK_DAYS);
         for stock in universe {
-            if let Ok(bars) = writer.stored_daily_bars(Feed::Stock(stock.code, Venue::Krx), from, today).await
+            if let Ok(bars) = writer.reader().stored_daily_bars(Feed::Stock(stock.code, Venue::Krx), from, today).await
                 && let Some(last) = bars.last()
                 && let Some(won) = last.traded_won
             {
