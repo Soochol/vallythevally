@@ -591,3 +591,42 @@ test("과거 보기 진입 시 실시간 0B·0w 구독을 해제하고 오늘 �
   await expect(cvdRow).toContainText("초대형 +70백만");
   await expect(programRow).toContainText("순매수 +45백만");
 });
+
+test("수급 지표 응답이 not_collected이면 통일된 빈 상태 문구를 보인다", async ({ page, scenario }) => {
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/tick-cvd$/.test(url.pathname),
+    () => ({
+      body: {
+        symbol: "005930",
+        period: "1m",
+        state: "not_collected",
+        points: [],
+      } satisfies TickCvdPage,
+    }),
+  );
+  scenario.on(
+    (url, request) => request.method() === "GET" && /^\/api\/symbols\/[^/]+\/program-series$/.test(url.pathname),
+    () => ({
+      body: {
+        symbol: "005930",
+        period: "1m",
+        state: "not_collected",
+        points: [],
+      } satisfies ProgramSeriesPage,
+    }),
+  );
+
+  await page.goto("/?symbol=005930&period=1m");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  const dialog = await openAdd(page);
+  await dialog.getByRole("option", { name: "계층별 CVD", exact: true }).click();
+  await dialog.getByRole("option", { name: "프로그램 수급", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.mouse.move(2, 2);
+
+  const cvdRow = page.locator("[data-indicator-row]").filter({ hasText: "계층별 CVD" });
+  const programRow = page.locator("[data-indicator-row]").filter({ hasText: "프로그램 수급" });
+  await expect(cvdRow).toContainText("이 종목은 자료가 없습니다");
+  await expect(programRow).toContainText("이 종목은 자료가 없습니다");
+});

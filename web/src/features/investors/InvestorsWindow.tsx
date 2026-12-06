@@ -13,6 +13,8 @@ import { isIndexCode } from "../../lib/symbol";
 import { isPublicMode } from "../../public-mode/serverMode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { DEFAULT_INVESTOR_VIEW, useLayoutStore } from "../../stores/layout";
+import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
+import { formatHistoryStart, resolveHistoryEdge } from "../history-edge/historyEdge";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { MarketSymbolName } from "../market-window/MarketHead";
 import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
@@ -152,6 +154,7 @@ const InvestorsTable = memo(function InvestorsTable({
   estimatedDays,
   preset,
   unit,
+  today,
   hasNextPage,
   isFetchingNextPage,
   endReason,
@@ -161,6 +164,7 @@ const InvestorsTable = memo(function InvestorsTable({
   readonly estimatedDays: ReadonlySet<KstDate>;
   readonly preset: InvestorPreset;
   readonly unit: InvestorViewUnit;
+  readonly today: KstDate;
   readonly hasNextPage: boolean;
   readonly isFetchingNextPage: boolean;
   readonly endReason: HistoryEndReason;
@@ -192,7 +196,7 @@ const InvestorsTable = memo(function InvestorsTable({
   const footerText = isFetchingNextPage
     ? "이전 기간 불러오는 중..."
     : endReason.kind === "kiwoom_starts_later"
-      ? `키움이 준 가장 오래된 날 (${endReason.firstDay})`
+      ? formatHistoryStart(endReason.firstDay, today)
       : endReason.kind === "public_limit"
         ? "공용 모드는 최근 1년까지"
         : null;
@@ -416,7 +420,7 @@ function InvestorsStockBody({
   } else if (data.rows.length === 0) {
     body = (
       <div className="mw-gate" data-testid="investors-empty">
-        <EmptyState title="일별 투자자 자료가 없습니다" />
+        <HistoryEdgeEmpty edge={resolveHistoryEdge({ absence: "symbol_not_collected" })} />
       </div>
     );
   } else {
@@ -433,6 +437,7 @@ function InvestorsStockBody({
           estimatedDays={data.estimatedDays}
           preset={view.preset}
           unit={effectiveUnit}
+          today={data.today}
           hasNextPage={data.hasNextPage}
           isFetchingNextPage={data.isFetchingNextPage}
           endReason={data.endReason}

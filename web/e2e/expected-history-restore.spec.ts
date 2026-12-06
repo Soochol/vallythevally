@@ -238,4 +238,49 @@ test.describe("VI 도중 진입 및 종목 전환 복원", () => {
     await expect(page.getByTestId("order-vi-sparkline").locator("rect.od-vi-spark-bar")).toHaveCount(3);
     await expect(page.getByTestId("order-vi-expected-latest")).toContainText("223,000");
   });
+
+  test("예상체결 이력이 없는 채로 종료된 VI 패널은 이 날은 자료가 없습니다를 보인다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    ordersOn(scenario);
+    tradingApi(scenario);
+    setupOrderLayout(scenario);
+    scenario.documents.saveUiState({ ...scenario.documents.uiState(), venue: "krx" });
+    setupSymbolApi(scenario, SAMSUNG, 70_000);
+    setupSymbolApi(scenario, HYNIX, 200_000);
+
+    const triggeredAt = VI_NOW_SEC - 40;
+    scenario.on(
+      (url) => url.pathname === `/api/symbols/${HYNIX}/expected-history`,
+      (): { body: ExpectedHistoryDay } => ({
+        body: {
+          symbol: HYNIX,
+          day: "2026-11-09",
+          asOf: VI_NOW_SEC,
+          sessions: [],
+        },
+      }),
+    );
+
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await switchSymbol(page, HYNIX);
+    await activateWindow(page, "호가주문");
+    await expect(page.getByTestId("order-window")).toHaveAttribute("data-symbol", HYNIX);
+
+    scenario.live.emit({
+      type: "vi_update",
+      state: { symbol: HYNIX, market: "krx", active: true, direction: "up", triggerPrice: 220_000, base: 200_000, triggeredAt, releasedAt: null },
+    });
+    await expect(page.getByTestId("order-vi-top")).toBeVisible();
+
+    scenario.live.emit({
+      type: "vi_update",
+      state: { symbol: HYNIX, market: "krx", active: false, direction: "up", triggerPrice: 220_000, base: 200_000, triggeredAt, releasedAt: VI_NOW_SEC },
+    });
+
+    const endedBar = page.getByTestId("order-expected-ended");
+    await expect(endedBar).toBeVisible();
+    await endedBar.locator("button.od-xhead-main").click();
+    await expect(page.locator(".xh-chart-empty")).toHaveText("이 날은 자료가 없습니다");
+  });
 });

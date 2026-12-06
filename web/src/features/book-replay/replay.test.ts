@@ -63,8 +63,8 @@ test("수집 호가가 없는 봉은 이유마다 다른 글을 준다", () => {
   expect(reason(DAY, fiveMinutes(9, 0), at(9, 4, 59))).toBe("아직 진행 중인 봉입니다");
   expect(reason(DAY, fiveMinutes(9, 0), at(9, 5))).toBe("past");
   const empty = { covered: [], books: [], trades: [] };
-  expect(reason({ ...DAY, ...empty, coverage: "day_not_collected" })).toBe("이 날은 수집하지 않았습니다");
-  expect(reason({ ...DAY, ...empty, coverage: "symbol_not_collected" })).toBe("수집하지 않는 종목입니다");
+  expect(reason({ ...DAY, ...empty, coverage: "day_not_collected" })).toBe("이 날은 자료가 없습니다");
+  expect(reason({ ...DAY, ...empty, coverage: "symbol_not_collected" })).toBe("이 종목은 자료가 없습니다");
   expect(reason(DAY, barInterval(at(10, 1), "1m"))).toBe("수집이 끊긴 시각입니다");
   expect(reason(DAY, barInterval(at(10, 0), "1m"))).toBe("past");
   expect(reason(DAY, barInterval(at(15, 1), "1m"))).toBe("아직 수집되지 않은 구간입니다");
@@ -159,4 +159,33 @@ test("09:00 이후부터 수집된 날은 시가를 비우고 고·저가만 주
   };
   const exactOpenView = replayView(exactOpenDay, fiveMinutes(9, 5), LATER);
   expect(exactOpenView.kind === "past" && exactOpenView.dayPrices).toEqual({ open: 71_200, high: 71_400, low: 71_000 });
+});
+
+test("replayView는 availableDays가 주어지면 첫 수집일 이전과 범위 안 누락일을 구분한다", () => {
+  const missingDay: BookReplayDay = {
+    ...DAY,
+    date: "20261105",
+    coverage: "day_not_collected",
+    covered: [],
+    books: [],
+    trades: [],
+  };
+  const sameYear = replayView(missingDay, fiveMinutes(9, 0), LATER, ["20261106", "20261109"]);
+  expect(sameYear).toEqual({ kind: "none", reason: "이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다" });
+
+  const crossYear = replayView(
+    { ...missingDay, date: "20251230" },
+    fiveMinutes(9, 0),
+    LATER,
+    ["20260105", "20260106"],
+  );
+  expect(crossYear).toEqual({ kind: "none", reason: "이 날짜 이전 자료는 없습니다 · 2026/01/05부터 있습니다" });
+
+  const inRangeMissing = replayView(
+    { ...missingDay, date: "20261107" },
+    fiveMinutes(9, 0),
+    LATER,
+    ["20261106", "20261109"],
+  );
+  expect(inRangeMissing).toEqual({ kind: "none", reason: "이 날은 자료가 없습니다" });
 });

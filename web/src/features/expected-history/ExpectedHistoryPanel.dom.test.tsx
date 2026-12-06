@@ -96,6 +96,35 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
     expect(sparkH0 / sparkH1).toBeCloseTo(2, 1);
   });
 
+  it("빈 예상체결 차트는 진행 중이면 대기 문구를, 종료 후에는 이 날은 자료가 없습니다를 보인다", () => {
+    const emptySession = { ...sampleViSession(), expectedSeries: [] };
+    const { rerender } = render(
+      <ExpectedChart
+        session={emptySession}
+        previousClose={70_000}
+        widthPx={248}
+        heightPx={56}
+        showAxis={false}
+        ended={false}
+        testId="empty-chart"
+      />,
+    );
+    expect(screen.getByTestId("empty-chart").textContent).toBe("대기 · 첫 예상체결을 기다리는 중");
+
+    rerender(
+      <ExpectedChart
+        session={emptySession}
+        previousClose={70_000}
+        widthPx={248}
+        heightPx={56}
+        showAxis={false}
+        ended
+        testId="empty-chart"
+      />,
+    );
+    expect(screen.getByTestId("empty-chart").textContent).toBe("이 날은 자료가 없습니다");
+  });
+
   it("도킹 패널은 region 역할과 aria-live off를 가지며 바깥 클릭을 가로채지 않는다", () => {
     const onClose = vi.fn();
     const onOutsideClick = vi.fn();

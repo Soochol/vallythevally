@@ -250,7 +250,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                   )}
                   {bottom.kind === "start-of-day" && <span>09:00:00 장 시작까지 모두 봤습니다</span>}
                   {bottom.kind === "capped" && <span>최근 5,000건까지 이어 봅니다 · 더 이전은 호가 복기</span>}
-                  {bottom.kind === "unavailable" && <span>이전 체결은 수집 종목에서만 이어 봅니다</span>}
+                  {bottom.kind === "unavailable" && <span>이 종목은 자료가 없습니다</span>}
                 </div>
               )}
               {empty && (replay.kind === "past" || history !== "failed") && (

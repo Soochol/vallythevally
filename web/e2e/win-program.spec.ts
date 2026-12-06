@@ -160,7 +160,7 @@ test("돌아왔다가 재조회 응답 전에 다시 떠나면 숨은 동안 온
 test("프로그램매매 자료가 없는 종목은 빈 상태를 보인다", async ({ page, scenario }) => {
   linkStock(scenario, "0000D0", []);
   await openProgramWindow(page);
-  await expect(page.getByText("이 종목은 프로그램 매매 자료가 없습니다")).toBeVisible();
+  await expect(page.getByText("이 종목은 자료가 없습니다")).toBeVisible();
   await expect(rowsOf(page)).toHaveCount(0);
 });
 

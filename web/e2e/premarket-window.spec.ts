@@ -665,3 +665,24 @@ test("최소 폭 420px에서도 실시간 배지와 비교 칩이 잘리지 않�
   expect(chipBox!.x).toBeGreaterThanOrEqual(wrapBox!.x - 1);
   expect(chipBox!.x + chipBox!.width).toBeLessThanOrEqual(wrapBox!.x + wrapBox!.width + 1);
 });
+
+test("장전 예상체결 자료가 없는 종목은 통일된 빈 상태를 보이고 머리 기간 컨트롤을 숨긴다", async ({ page, scenario }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "premarket", link: "a", kind: "premarket" },
+    ...layout.windows.filter((w) => w.kind !== "chart"),
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+  scenario.on(
+    (url) => /^\/api\/symbols\/005930\/premarket\/days$/.test(url.pathname),
+    () => ({ body: { symbol: "005930", days: [] } }),
+  );
+
+  await page.goto("/");
+  await tabOf(page, "premarket").click();
+  const win = page.getByTestId("premarket-window");
+  await expect(win).toContainText("이 종목은 자료가 없습니다");
+  await expect(win.getByTestId("premarket-range-5")).toHaveCount(0);
+});

@@ -1,5 +1,6 @@
 import { direction as toneOf, formatPrice } from "../../lib/format";
 import { VI_DURATION_SEC, type ViExpectedPoint } from "../../stores/viSession";
+import { HISTORY_EDGE_TITLE } from "../history-edge/historyEdge";
 import {
   type ActiveExpectedSession,
   type ExpectedSparkDirection,
@@ -123,7 +124,7 @@ export function ExpectedChart({
   if (series.length === 0) {
     return (
       <div className="xh-chart-empty" data-testid={testId}>
-        대기 · 첫 예상체결을 기다리는 중
+        {ended ? HISTORY_EDGE_TITLE.missingDay : "대기 · 첫 예상체결을 기다리는 중"}
       </div>
     );
   }

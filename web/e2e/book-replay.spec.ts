@@ -554,3 +554,68 @@ test("KRX 단독 아카이브 수집본을 가리키면 10호가 상태 줄에 K
   await expect(bookWindow(page)).toHaveAttribute("data-replay", "past");
   await expect(bookWindow(page).getByTestId("replay-archive-badge")).toHaveText("KRX 단독");
 });
+
+test("미수집 날짜와 미수집 종목은 통일된 빈 상태 문구를 보인다", async ({ page, scenario }) => {
+  const prevDay = MIDNIGHT - 86_400;
+  const prevAt = (hour: number, minute: number) => prevDay + hour * 3600 + minute * 60;
+  const twoDayBars: Bar[] = [
+    ...Array.from({ length: 15 }, (_, i) => ({
+      t: prevAt(9, i * 5),
+      o: 70_000,
+      h: 70_200,
+      l: 69_900,
+      c: 70_100,
+      v: 500,
+    })),
+    ...Array.from({ length: 15 }, (_, i) => ({
+      t: at(9, i * 5),
+      o: 71_000,
+      h: 71_200,
+      l: 70_900,
+      c: 71_100,
+      v: 600,
+    })),
+  ];
+  seedLayout(scenario);
+  seedMarket(scenario, 80_000);
+  scenario.reply((url) => url.pathname === "/api/bars", {
+    body: { symbol: CODE, venue: "combined", period: "5m", bars: twoDayBars, current: null, nextBefore: prevAt(8, 55), seq: null },
+  });
+  scenario.reply("/api/book-replay/access", { body: { available: true } });
+  scenario.on(
+    (url) => url.pathname === `/api/symbols/${CODE}/book-replay`,
+    (request) => {
+      const date = new URL(request.url()).searchParams.get("date") ?? "";
+      const coverage = date === "20261122" ? "day_not_collected" : "symbol_not_collected";
+      return {
+        body: {
+          symbol: CODE,
+          date,
+          coverage,
+          previousClose: null,
+          covered: [],
+          books: [],
+          trades: [],
+        } satisfies BookReplayDay,
+      };
+    },
+  );
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await replayToggle(page).click();
+
+  const missingDayPos = await barCoordinate(page, prevAt(9, 0));
+  await page.mouse.move(missingDayPos.x, missingDayPos.y);
+  await frames(page);
+  await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
+  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("이 날은 자료가 없습니다");
+  await expect(bookWindow(page)).toContainText("이 날은 자료가 없습니다");
+
+  const missingSymbolPos = await barCoordinate(page, at(9, 0));
+  await page.mouse.move(missingSymbolPos.x, missingSymbolPos.y);
+  await frames(page);
+  await expect(bookWindow(page)).toHaveAttribute("data-replay", "none");
+  await expect(bookWindow(page).getByTestId("replay-strip")).toHaveText("이 종목은 자료가 없습니다");
+  await expect(bookWindow(page)).toContainText("이 종목은 자료가 없습니다");
+});

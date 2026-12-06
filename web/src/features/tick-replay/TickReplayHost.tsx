@@ -13,6 +13,7 @@ import {
 } from "../../stores/tickReplay";
 import { useBookReplayPref, useVenue } from "../../stores/ui";
 import { REPLAY_REASON } from "../book-replay/replay";
+import { formatHistoryEdgeLine, resolveHistoryEdge } from "../history-edge/historyEdge";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
@@ -100,15 +101,25 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
       return;
     }
     if (!data.daysPending && data.days.length > 0 && !data.days.includes(target.date)) {
-      store.setLoad(runId, { kind: "empty", reason: REPLAY_REASON.dayNotCollected });
+      const edge = resolveHistoryEdge({
+        requestedDate: target.date,
+        availableDays: data.days,
+        absence: "day_not_collected",
+      });
+      store.setLoad(runId, { kind: "empty", reason: formatHistoryEdgeLine(edge) });
       return;
     }
     if (data.replayMeta !== null && data.replayMeta.coverage !== "collected") {
-      const reason =
+      const absence =
         data.replayMeta.coverage === "symbol_not_collected"
-          ? REPLAY_REASON.symbolNotCollected
-          : REPLAY_REASON.dayNotCollected;
-      store.setLoad(runId, { kind: "empty", reason });
+          ? "symbol_not_collected"
+          : "day_not_collected";
+      const edge = resolveHistoryEdge({
+        requestedDate: target.date,
+        availableDays: data.days,
+        absence,
+      });
+      store.setLoad(runId, { kind: "empty", reason: formatHistoryEdgeLine(edge) });
       return;
     }
     if (data.activeDate !== target.date || data.session === null) return;

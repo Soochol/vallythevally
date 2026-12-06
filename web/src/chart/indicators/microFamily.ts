@@ -22,6 +22,7 @@ import {
   type MicroRange,
 } from "../../api/microSeries";
 import { isIndexCode } from "../../lib/symbol";
+import { HISTORY_EDGE_TITLE } from "../../features/history-edge/historyEdge";
 import { kstDateOf } from "../barJump";
 import { microRangeDays } from "../../public-mode/sharedLimits";
 import { type DateRange, mergeRanges, missingFromRanges, missingUnchunked, rangesContain } from "../quotes/coverage";
@@ -275,14 +276,14 @@ export type MicroFeedState = "loading" | MicroSeriesState | "unsupported" | "fai
 
 const MICRO_STATE_TEXT: Readonly<Partial<Record<MicroFeedState, string>>> = {
   disabled: "수집 폴더 미설정",
-  not_collected: "수집하지 않는 종목",
+  not_collected: HISTORY_EDGE_TITLE.noSymbolData,
   unsupported: "주식·ETF 분봉 전용",
   failed: "수급 자료 조회 실패",
 };
 
 const PROGRAM_STATE_TEXT: Readonly<Partial<Record<MicroFeedState, string>>> = {
   disabled: "수집 폴더 미설정",
-  not_collected: "수집하지 않는 종목",
+  not_collected: HISTORY_EDGE_TITLE.noSymbolData,
   unsupported: "주식·ETF 전용",
   failed: "수급 자료 조회 실패",
 };

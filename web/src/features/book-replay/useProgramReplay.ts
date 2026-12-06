@@ -1,10 +1,13 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { TODAY_REFETCH_MS, useBookReplayProgramDay } from "../../api/bookReplay";
+import type { BookReplayDays } from "../../api/generated/BookReplayDays";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { WindowId } from "../../layout/kinds";
 import { gapContaining } from "../brokers/history";
+import { formatHistoryEdgeLine, resolveHistoryEdge, type HistoryEdge } from "../history-edge/historyEdge";
 import type { ProgramLine, ProgramRow } from "../program/program";
 import { projectTickReplayProgram } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
@@ -14,7 +17,7 @@ import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 export type ProgramReplayView =
   | { readonly kind: "live" }
-  | { readonly kind: "none"; readonly reason: string }
+  | { readonly kind: "none"; readonly reason: string; readonly edge?: HistoryEdge }
   | {
       readonly kind: "past";
       readonly at: UnixSeconds;
@@ -36,6 +39,10 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
     enabled: pointed !== null,
     isToday: pointed?.isToday,
   });
+  const cachedDays = useQuery<BookReplayDays>({
+    queryKey: ["book-replay", "days", code],
+    enabled: false,
+  }).data?.days;
 
   const retryDelay = (() => {
     if (pointed === null || !pointed.isToday || query.isFetching) return null;
@@ -72,8 +79,14 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
       if (query.isPending) return { kind: "none", reason: REPLAY_REASON.loading };
       return { kind: "none", reason: REPLAY_REASON.failed };
     }
-    if (data.coverage === "day_not_collected") return { kind: "none", reason: REPLAY_REASON.dayNotCollected };
-    if (data.coverage === "symbol_not_collected") return { kind: "none", reason: REPLAY_REASON.symbolNotCollected };
+    if (data.coverage === "day_not_collected" || data.coverage === "symbol_not_collected") {
+      const edge = resolveHistoryEdge({
+        requestedDate: cursor.date,
+        availableDays: Array.isArray(cachedDays) ? cachedDays : undefined,
+        absence: data.coverage,
+      });
+      return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
+    }
     if (gapContaining(data.gaps, cursor.at) !== null) return { kind: "none", reason: REPLAY_REASON.gap };
 
     const slice = sliceProgramReplayAt(data.rows, data.gaps, cursor.date, cursor.at);
@@ -84,5 +97,5 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
       venueScope: data.venueScope,
       ...slice,
     };
-  }, [tickMatch, tickFrame, cursor, query.data, query.isPending, query.isError]);
+  }, [tickMatch, tickFrame, cursor, query.data, query.isPending, query.isError, cachedDays]);
 }

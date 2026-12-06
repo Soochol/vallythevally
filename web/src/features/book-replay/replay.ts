@@ -5,6 +5,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { BarInterval } from "../../chart/crosshairSync";
 import { toChartTime } from "../../chart/time";
 import type { BookView } from "../book/bookModel";
+import { formatHistoryEdgeLine, HISTORY_EDGE_TITLE, resolveHistoryEdge } from "../history-edge/historyEdge";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { TradeRow } from "../trades/tape";
 
@@ -24,8 +25,8 @@ export type ReplayView =
 
 export const REPLAY_REASON = {
   inProgress: "아직 진행 중인 봉입니다",
-  dayNotCollected: "이 날은 수집하지 않았습니다",
-  symbolNotCollected: "수집하지 않는 종목입니다",
+  dayNotCollected: HISTORY_EDGE_TITLE.missingDay,
+  symbolNotCollected: HISTORY_EDGE_TITLE.noSymbolData,
   afterLastCovered: "아직 수집되지 않은 구간입니다",
   beforeFirstCovered: "이 시각의 수집 호가가 없습니다",
   gap: "수집이 끊긴 시각입니다",
@@ -222,10 +223,21 @@ export function todayRefreshDelayMs(
   return Math.max(0, intervalMs - Math.max(0, nowMs - updatedAtMs));
 }
 
-export function replayView(day: BookReplayDay, bar: BarInterval, now: UnixSeconds): ReplayView {
+export function replayView(
+  day: BookReplayDay,
+  bar: BarInterval,
+  now: UnixSeconds,
+  availableDays?: readonly string[],
+): ReplayView {
   if (now < bar.end) return { kind: "none", reason: REPLAY_REASON.inProgress };
-  if (day.coverage === "day_not_collected") return { kind: "none", reason: REPLAY_REASON.dayNotCollected };
-  if (day.coverage === "symbol_not_collected") return { kind: "none", reason: REPLAY_REASON.symbolNotCollected };
+  if (day.coverage === "day_not_collected" || day.coverage === "symbol_not_collected") {
+    const edge = resolveHistoryEdge({
+      requestedDate: day.date,
+      availableDays,
+      absence: day.coverage,
+    });
+    return { kind: "none", reason: formatHistoryEdgeLine(edge) };
+  }
   if (day.covered.length === 0) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered };
   const at = bar.end - 1;
   const minute = kstMinuteOf(at);

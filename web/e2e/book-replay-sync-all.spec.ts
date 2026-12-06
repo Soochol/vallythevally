@@ -517,7 +517,7 @@ test("진행 중 봉, 수집 끊김, 미수집 종목 상태에서 4창이 일�
   await hoverBar(page, at(9, 0));
   for (const win of [bookWin(page), tradesWin(page), programWin(page), brokersWin(page)]) {
     await expect(win).toHaveAttribute("data-replay", "none");
-    await expect(win.getByTestId("replay-strip")).toHaveText("수집하지 않는 종목입니다");
+    await expect(win.getByTestId("replay-strip")).toHaveText("이 종목은 자료가 없습니다");
   }
   await pollSaved(() => activeFeedSubs(scenario, "book")).toHaveLength(0);
   await pollSaved(() => activeFeedSubs(scenario, "trades")).toHaveLength(0);

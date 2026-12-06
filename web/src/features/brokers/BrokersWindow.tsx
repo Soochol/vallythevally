@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router";
+import { useBrokerDays } from "../../api/brokers";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { WindowId } from "../../layout/kinds";
@@ -9,6 +10,8 @@ import { serverNow, useServerClock } from "../../stores/serverClock";
 import { REPLAY_ARCHIVE_TITLE, ReplayStrip, type ReplayStripView } from "../book-replay/ReplayStrip";
 import { REPLAY_REASON } from "../book-replay/replay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
+import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
+import { formatHistoryEdgeLine, resolveHistoryEdge } from "../history-edge/historyEdge";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { MarketSymbolName } from "../market-window/MarketHead";
 import { MarketStatusLine, MarketStatusSlot } from "../market-window/MarketStatusBar";
@@ -110,6 +113,8 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const setBrokersBoardScope = useLayoutStore((s) => s.setBrokersBoardScope);
 
   const day = useBrokerDay(code, activeDate, isToday, brokerDayActive, allowFallback, allowLiveFallback, brokerDayEnabled);
+  const brokerDaysQuery = useBrokerDays(code, replayPointed);
+  const brokerDays = Array.isArray(brokerDaysQuery.data?.days) ? brokerDaysQuery.data.days : undefined;
   const isFallback = !replayPointed && !replayInProgress && day.mode === "fallback" && day.date !== null;
   const displayDate = isFallback ? day.date : activeDate;
   const displayIsToday = isToday && !isFallback;
@@ -125,14 +130,20 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       || (view === "board" && cards === "both" && !replayLoading && day.source !== "none")
     );
   const bars = useBrokerMinuteBars(code, displayDate, displayIsToday, brokerDayActive && day.source !== "store", minuteBarsEnabled);
-  const uncollectedReason =
+  const uncollectedAbsence =
     day.coverage === "symbol_not_collected"
-      ? REPLAY_REASON.symbolNotCollected
+      ? "symbol_not_collected"
       : day.coverage === "day_not_collected"
-        ? REPLAY_REASON.dayNotCollected
+        ? "day_not_collected"
         : isToday
-          ? REPLAY_REASON.symbolNotCollected
-          : REPLAY_REASON.dayNotCollected;
+          ? "symbol_not_collected"
+          : "day_not_collected";
+  const uncollectedEdge = resolveHistoryEdge({
+    requestedDate: activeDate,
+    availableDays: brokerDays,
+    absence: uncollectedAbsence,
+  });
+  const uncollectedReason = formatHistoryEdgeLine(uncollectedEdge);
   const displayCursor = staleDay ? null : effectiveCursor;
   const gaps = day.gaps;
   const activeGap = useMemo(() => gapContaining(gaps, displayCursor), [gaps, displayCursor]);
@@ -250,9 +261,13 @@ function BrokersBody({ id, code }: { id: WindowId; code: SymbolCode }) {
       {replayInProgress && <EmptyState title={REPLAY_REASON.inProgress} />}
       {failed && <ErrorState message="거래원을 받지 못했습니다" retry={retry} />}
       {!replayInProgress && !failed && (day.mode === "loading" || replayLoading) && <Skeleton label="거래원 불러오는 중" retry={retry} />}
-      {showReplayUncollected && <EmptyState title={uncollectedReason} />}
+      {showReplayUncollected && <HistoryEdgeEmpty edge={uncollectedEdge} />}
       {showReplayGap && <EmptyState title={REPLAY_REASON.gap} />}
-      {showEmpty && <EmptyState kind={isToday ? "waiting" : "none"} title={isToday ? "거래원 스냅샷을 기다리는 중입니다" : "이 날의 거래원 자료가 없습니다"} />}
+      {showEmpty && (
+        isToday
+          ? <EmptyState kind="waiting" title="거래원 스냅샷을 기다리는 중입니다" />
+          : <HistoryEdgeEmpty edge={resolveHistoryEdge({ requestedDate: activeDate, availableDays: brokerDays, absence: "day_not_collected" })} />
+      )}
       {showContent && view === "board" && (
         <>
           <BoardView

@@ -314,3 +314,64 @@ test("단위 전환(억·백만·주), 누적 요약 바 합계, 바닥 스크�
   await expect.poll(() => requests.filter((r) => r.unit === "shares").length).toBe(1);
   await expect(summary.locator('[data-summary-actor="foreign"]')).toContainText("+15,000주");
 });
+
+test("투자자 이력 끝과 빈 종목은 공급원 이름 없이 MM/DD부터 있습니다와 통일된 빈 상태를 보인다", async ({ page, scenario }) => {
+  scenario.on(
+    (url) => /^\/api\/symbols\/[^/]+\/investor-days$/.test(url.pathname),
+    (request) => {
+      const url = new URL(request.url());
+      const symbol = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+      const from = url.searchParams.get("from") ?? "2026-08-11";
+      const to = url.searchParams.get("to") ?? "2026-11-09";
+      const unitParam = url.searchParams.get("unit") === "shares" ? "shares" : "amount";
+      if (symbol === "000660") {
+        const emptyBody: InvestorDayHistory = {
+          unit: unitParam,
+          symbol,
+          from,
+          to,
+          coverage: { kind: "no_readable_dates" },
+          days: [],
+          source: "kiwoom",
+          skippedDays: [],
+          undatedRows: [],
+        };
+        return { body: emptyBody };
+      }
+      const body: InvestorDayHistory = {
+        unit: unitParam,
+        symbol,
+        from,
+        to,
+        coverage: { kind: "kiwoom_starts_later", firstDay: "2026-06-15" },
+        days: buildTradingDays("2026-11-02", to, unitParam),
+        source: "kiwoom",
+        skippedDays: [],
+        undatedRows: [],
+      };
+      return { body };
+    },
+  );
+
+  const base = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const chart = base.windows.find((w) => w.kind === "chart");
+  if (!chart || chart.kind !== "chart") throw new Error("기본 차트 창이 없습니다");
+  scenario.documents.saveLayout({
+    ...base,
+    revision: base.revision + 1,
+    windows: [
+      { ...chart, link: "a", symbol: "005930" },
+      { id: "investors", link: "a", kind: "investors" },
+    ],
+  });
+
+  await page.goto("/");
+  const win = page.getByTestId("investors-window");
+  await expect(win.getByTestId("investors-footer")).toHaveText("06/15부터 있습니다");
+  await expect(win).not.toContainText("키움");
+
+  await selectSymbol(page, "000660");
+  await expect(win).toHaveAttribute("data-symbol", "000660");
+  await expect(win.getByTestId("investors-empty")).toContainText("이 종목은 자료가 없습니다");
+  await expect(win).not.toContainText("키움");
+});
