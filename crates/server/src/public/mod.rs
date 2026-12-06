@@ -30,7 +30,7 @@ pub use self::server_mode::{ServerMode, ServerModeKind, local as server_mode_loc
 use self::settings::{Limits, PublicOrigin, PublicSettings};
 use self::static_files::StaticSite;
 use self::usage::{Bundle, SharedReading, Usage, UsageSnapshot};
-use crate::app::StartFailure;
+use crate::app::{StartFailure, bind_listener};
 use crate::clock::Clock;
 use crate::config::Config;
 use crate::http::AppState;
@@ -76,7 +76,7 @@ pub async fn start(config: &Config, state: Arc<AppState>, financial_routes: Rout
     let PublicSettings { bind, origin, account, limits } = settings;
     let listener = match opened {
         Some(opened) => adopt_opened(opened, bind.socket_addr())?,
-        None => TcpListener::bind(bind.socket_addr()).await.map_err(|e| {
+        None => bind_listener(bind.socket_addr()).map_err(|e| {
             tracing::error!(addr = %bind.socket_addr(), error = %e, "공개 포트를 열 수 없습니다");
             StartFailure
         })?,

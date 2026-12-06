@@ -10,6 +10,7 @@ use common::{ScriptedTransport, Server};
 use domain::{KstDate, Ohlcv, Price, StockCode, Volume, Weekday};
 use common::support::Call;
 use common::support::krx::{DailyAnswer, KrxBar, KrxMarket, KrxStock};
+use futures::stream::StreamExt;
 use indicators::{Columns, LineId, MaMethod, Spec, ValidSpec};
 use serde_json::{Value, json};
 use server::api::Market;
@@ -781,7 +782,11 @@ async fn runs_racing_into_recent_read_the_store_from_before_recent_or_are_refuse
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert!(calendar_calls() > seen, "업데이트가 목록을 바꾸고 코스피 달력을 묻는 중이다");
-    let racing = futures::future::join_all((0..400).map(|_| api.run(&new_high))).await;
+    const MAX_CONCURRENT_RUNS: usize = 64;
+    let racing: Vec<_> = futures::stream::iter((0..400).map(|_| api.run(&new_high)))
+        .buffer_unordered(MAX_CONCURRENT_RUNS)
+        .collect()
+        .await;
     let mut outcomes = std::collections::BTreeMap::new();
     for (status, body) in &racing {
         let outcome = match (*status, body["asOf"].as_str()) {

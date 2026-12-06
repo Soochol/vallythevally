@@ -727,7 +727,7 @@ mod tests {
 
     #[tokio::test]
     async fn migration_preserves_single_group_data_and_revision_then_allows_overlap() {
-        let tmp = tempfile::tempdir_in("target").unwrap();
+        let tmp = tempfile::tempdir().unwrap();
         let path = tmp.path().join("vally.db");
         {
             let pool = SqlitePoolOptions::new().connect_with(SqliteConnectOptions::new().filename(&path).create_if_missing(true)).await.unwrap();
