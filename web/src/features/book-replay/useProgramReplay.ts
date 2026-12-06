@@ -10,7 +10,7 @@ import type { ProgramLine, ProgramRow } from "../program/program";
 import { projectTickReplayProgram } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
 import { sliceProgramReplayAt } from "./programReplay";
-import { REPLAY_REASON } from "./replay";
+import { filterProgramDays, REPLAY_REASON } from "./replay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 export type ProgramReplayView =
@@ -38,11 +38,10 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
     isToday: pointed?.isToday,
   });
   const daysData = useBookReplayDays(code, pointed !== null).data;
-  const programDays = useMemo(() => {
-    if (daysData === undefined) return undefined;
-    const archive = new Set(daysData.archiveDays ?? []);
-    return archive.size === 0 ? daysData.days : daysData.days.filter((day) => !archive.has(day));
-  }, [daysData]);
+  const programDays = useMemo(
+    () => (daysData === undefined ? undefined : filterProgramDays(daysData.days, daysData.archiveDays)),
+    [daysData],
+  );
 
   const retryDelay = (() => {
     if (pointed === null || !pointed.isToday || query.isFetching) return null;

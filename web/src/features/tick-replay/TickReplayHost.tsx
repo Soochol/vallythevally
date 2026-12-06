@@ -13,8 +13,8 @@ import {
   useTickReplayStore,
 } from "../../stores/tickReplay";
 import { useBookReplayPref, useVenue } from "../../stores/ui";
-import { REPLAY_REASON } from "../book-replay/replay";
-import { resolveHistoryEdge, resolveHistoryEdgeNotice } from "../history-edge/historyEdge";
+import { filterProgramDays, REPLAY_REASON } from "../book-replay/replay";
+import { resolveHistoryEdge } from "../history-edge/historyEdge";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
@@ -97,31 +97,42 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
 
   useEffect(() => {
     const store = useTickReplayStore.getState();
-    const programDays =
-      data.archiveDays.size === 0
-        ? data.days
-        : data.days.filter((day) => !data.archiveDays.has(day));
+    if (attachedRef.current) {
+      if (data.activeDate === target.date && data.session !== null) {
+        store.updateSession(runId, data.session, data.isArchive);
+      }
+      return;
+    }
+    const programDays = filterProgramDays(data.days, data.archiveDays);
     const setEmptyLoad = (
       availableDays: readonly string[] | undefined,
       programAvailableDays: readonly string[] | undefined,
       absence: Exclude<BookReplayCoverage, "collected">,
     ) => {
-      const notice = resolveHistoryEdgeNotice({
+      const edge = resolveHistoryEdge({
         requestedDate: target.date,
         availableDays,
         absence,
         today: data.today,
       });
+      const programAbsence: Exclude<BookReplayCoverage, "collected"> =
+        programAvailableDays !== undefined && programAvailableDays.length === 0
+          ? "symbol_not_collected"
+          : absence;
       const programEdge = resolveHistoryEdge({
         requestedDate: target.date,
         availableDays: programAvailableDays,
-        absence,
+        absence: programAbsence,
         today: data.today,
       });
-      store.setLoad(runId, { kind: "empty", ...notice, programEdge });
+      store.setLoad(runId, { kind: "empty", edge, programEdge });
     };
-    if (!data.daysPending && data.days.length > 0 && !data.days.includes(target.date)) {
-      setEmptyLoad(data.days, programDays, "day_not_collected");
+    if (data.uncollectedPastDay) {
+      setEmptyLoad(
+        data.days,
+        programDays,
+        data.days.length === 0 ? "symbol_not_collected" : "day_not_collected",
+      );
       return;
     }
     if (data.replayFailed) {
@@ -130,17 +141,13 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
     }
     if (data.replayMeta !== null && data.replayMeta.coverage !== "collected") {
       setEmptyLoad(
-        data.daysPending ? undefined : data.days,
-        data.daysPending ? undefined : programDays,
+        data.daysLoaded ? data.days : undefined,
+        data.daysLoaded ? programDays : undefined,
         data.replayMeta.coverage,
       );
       return;
     }
     if (data.activeDate !== target.date || data.session === null) return;
-    if (attachedRef.current) {
-      store.updateSession(runId, data.session, data.isArchive);
-      return;
-    }
 
     attachedRef.current = true;
     const engine = new ReplayEngine({
@@ -171,7 +178,8 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
     target.start,
     target.autoPlay,
     data.replayFailed,
-    data.daysPending,
+    data.daysLoaded,
+    data.uncollectedPastDay,
     data.days,
     data.archiveDays,
     data.today,

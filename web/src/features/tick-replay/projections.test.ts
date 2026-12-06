@@ -3,6 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { windowId } from "../../layout/kinds";
 import type { ActiveTickReplayState } from "../../stores/tickReplay";
 import { REPLAY_REASON } from "../book-replay/replay";
+import { tickScrubOverlayFor } from "../book-replay/replayControls";
 import type { ReplayEngineFrame } from "../replay-core/replayEngine";
 import { kstMidnightUnix, type ReplaySession } from "../replay-core/replayModel";
 import { projectTickReplayBook, projectTickReplayProgram, projectTickReplayTrades } from "./projections";
@@ -219,8 +220,12 @@ describe("tick-replay projections", () => {
       detail: "11/06부터 있습니다",
     };
     const emptyActive = makeActive({
-      load: { kind: "empty", reason: "이 날짜 이전 자료는 없습니다 · 11/02부터 있습니다", edge, programEdge },
+      load: { kind: "empty", edge, programEdge },
       session: null,
+    });
+    expect(tickScrubOverlayFor(emptyActive, false)).toEqual({
+      testId: "tick-replay-error",
+      text: "이 날짜 이전 자료는 없습니다 · 11/02부터 있습니다",
     });
     expect(projectTickReplayBook(emptyActive, null)).toEqual({
       kind: "none",

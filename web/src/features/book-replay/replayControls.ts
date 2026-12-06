@@ -6,6 +6,7 @@ import {
   syncPrefsFromMode,
   useTickReplayStore,
 } from "../../stores/tickReplay";
+import { formatHistoryEdgeLine } from "../history-edge/historyEdge";
 import type { PlaybackMode, TickEventFilter } from "../replay-core/replayEngine";
 import { REGULAR_END_MIN, REGULAR_START_MIN } from "../replay-core/replayModel";
 import type { ExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
@@ -83,7 +84,7 @@ export function tickScrubOverlayFor(active: ActiveTickReplayState, ended: boolea
     return { testId: "tick-replay-buffering", text: "불러오는 중" };
   }
   if (load.kind === "empty") {
-    return { testId: "tick-replay-error", text: load.reason };
+    return { testId: "tick-replay-error", text: formatHistoryEdgeLine(load.edge) };
   }
   if (load.kind === "error") {
     return { testId: "tick-replay-error", text: load.message, tone: "error" };

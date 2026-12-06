@@ -23,19 +23,18 @@ export type HistoryEdge =
       readonly detail: null;
     };
 
-export type HistoryEdgeInput =
-  | {
-      readonly requestedDate: string | null;
-      readonly availableDays?: readonly string[] | null;
-      readonly absence: HistoryAbsenceKind;
-      readonly today: string;
-    }
-  | {
-      readonly requestedDate?: undefined;
-      readonly availableDays?: readonly string[] | null;
-      readonly absence: HistoryAbsenceKind;
-      readonly today?: string | null;
-    };
+export const NO_SYMBOL_DATA_EDGE: HistoryEdge = {
+  kind: "no_symbol_data",
+  title: HISTORY_EDGE_TITLE.noSymbolData,
+  detail: null,
+};
+
+export interface HistoryEdgeInput {
+  readonly requestedDate?: string | null;
+  readonly availableDays?: readonly string[] | null;
+  readonly absence: HistoryAbsenceKind;
+  readonly today: string;
+}
 
 export interface HistoryEdgeNotice {
   readonly edge: HistoryEdge;
@@ -130,11 +129,7 @@ export function resolveHistoryEdge(input: HistoryEdgeInput): HistoryEdge {
       || (input.absence === "empty" && input.availableDays !== undefined && input.availableDays !== null)
     )
   ) {
-    return {
-      kind: "no_symbol_data",
-      title: HISTORY_EDGE_TITLE.noSymbolData,
-      detail: null,
-    };
+    return NO_SYMBOL_DATA_EDGE;
   }
 
   return {

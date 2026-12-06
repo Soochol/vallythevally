@@ -20,16 +20,12 @@ type UnavailableReplay = {
 function unavailableView(
   active: ActiveTickReplayState,
   frame: ReplayEngineFrame | null,
-  forProgram = false,
+  edgeKey: "edge" | "programEdge",
 ): UnavailableReplay | null {
   if (active.load.kind === "loading") return { kind: "none", reason: REPLAY_REASON.loading };
   if (active.load.kind === "empty") {
-    const edge = forProgram ? active.load.programEdge : active.load.edge;
-    return {
-      kind: "none",
-      reason: forProgram ? formatHistoryEdgeLine(edge) : active.load.reason,
-      edge,
-    };
+    const edge = active.load[edgeKey];
+    return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
   }
   if (active.load.kind === "error") return { kind: "none", reason: active.load.message };
   if (active.session === null || frame === null) return { kind: "none", reason: REPLAY_REASON.loading };
@@ -60,7 +56,7 @@ export function projectTickReplayBook(
   active: ActiveTickReplayState,
   frame: ReplayEngineFrame | null,
 ): ReplayView {
-  const unavailable = unavailableView(active, frame);
+  const unavailable = unavailableView(active, frame, "edge");
   if (unavailable !== null) return unavailable;
   const session = active.session!;
   const currentFrame = frame!;
@@ -105,7 +101,7 @@ export function projectTickReplayTrades(
   frame: ReplayEngineFrame | null,
   minWon: number,
 ): TradesReplayView {
-  const unavailable = unavailableView(active, frame);
+  const unavailable = unavailableView(active, frame, "edge");
   if (unavailable !== null) return unavailable;
   const session = active.session!;
   const currentFrame = frame!;
@@ -142,7 +138,7 @@ export function projectTickReplayProgram(
   active: ActiveTickReplayState,
   frame: ReplayEngineFrame | null,
 ): ProgramReplayView {
-  const unavailable = unavailableView(active, frame, true);
+  const unavailable = unavailableView(active, frame, "programEdge");
   if (unavailable !== null) return unavailable;
   const session = active.session!;
   const currentFrame = frame!;

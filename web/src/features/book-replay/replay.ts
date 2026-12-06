@@ -202,6 +202,15 @@ export function replayReference(
   };
 }
 
+export function filterProgramDays(
+  days: readonly string[],
+  archiveDays: ReadonlySet<string> | readonly string[] | undefined,
+): readonly string[] {
+  if (archiveDays === undefined) return days;
+  const archive = archiveDays instanceof Set ? archiveDays : new Set(archiveDays);
+  return archive.size === 0 ? days : days.filter((day) => !archive.has(day));
+}
+
 export function todayRefreshDelayMs(
   day: BookReplayDay,
   bar: BarInterval,
@@ -209,15 +218,14 @@ export function todayRefreshDelayMs(
   updatedAtMs: number,
   nowMs: number,
   intervalMs: number,
-  today: string = kstDateOf(now),
 ): number | null {
   if (now < bar.end) return null;
-  if (kstDateOf(bar.end - 1) !== today) return null;
+  if (kstDateOf(bar.end - 1) !== kstDateOf(now)) return null;
   const uncollected =
     day.coverage === "day_not_collected" ||
     day.coverage === "symbol_not_collected" ||
     (() => {
-      const view = replayView(day, bar, now, undefined, today);
+      const view = replayView(day, bar, now);
       return view.kind === "none" && view.reason === REPLAY_REASON.afterLastCovered;
     })();
   if (!uncollected) return null;

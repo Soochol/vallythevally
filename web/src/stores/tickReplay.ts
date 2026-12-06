@@ -99,7 +99,6 @@ export type TickReplayLoadState =
   | { readonly kind: "ready" }
   | {
       readonly kind: "empty";
-      readonly reason: string;
       readonly edge: HistoryEdge;
       readonly programEdge: HistoryEdge;
     }

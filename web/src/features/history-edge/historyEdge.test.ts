@@ -3,6 +3,7 @@ import {
   formatHistoryEdgeLine,
   formatHistoryStart,
   HISTORY_EDGE_TITLE,
+  NO_SYMBOL_DATA_EDGE,
   resolveHistoryEdge,
   resolveHistoryEdgeNotice,
 } from "./historyEdge";
@@ -192,13 +193,14 @@ describe("resolveHistoryEdge", () => {
         },
         reason: "이 날은 자료가 없습니다",
       });
-      expect(resolveHistoryEdgeNotice({ absence: "symbol_not_collected" })).toEqual({
-        edge: {
-          kind: "no_symbol_data",
-          title: HISTORY_EDGE_TITLE.noSymbolData,
-          detail: null,
-        },
+      expect(resolveHistoryEdgeNotice({ absence: "symbol_not_collected", today: "20261109" })).toEqual({
+        edge: NO_SYMBOL_DATA_EDGE,
         reason: "이 종목은 자료가 없습니다",
+      });
+      expect(NO_SYMBOL_DATA_EDGE).toEqual({
+        kind: "no_symbol_data",
+        title: HISTORY_EDGE_TITLE.noSymbolData,
+        detail: null,
       });
     } finally {
       vi.useRealTimers();
