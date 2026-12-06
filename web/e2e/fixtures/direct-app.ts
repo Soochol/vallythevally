@@ -1,0 +1,194 @@
+import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { LayoutWindow } from "../../src/api/generated/LayoutWindow";
+import { DEFAULT_LAYOUT_ID, test as base, type Scenario } from "../harness";
+import type { PublicSession } from "./public-mode-data";
+import { FakeFeedHub, showFeedHubMeta } from "./feed-hub";
+import { SyntheticKiwoom, type SyntheticSocket } from "./kiwoom-direct/synthetic";
+import { SyntheticGateway, VAULT_ORIGIN } from "./vault";
+import { BROKER_BROWSER_ARGS, mountVault, ownerOf, saveVaultKey } from "./vault-engine";
+
+export { BROKER_BROWSER_ARGS };
+
+export const APP_ORIGIN = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
+export const CODE = "005930";
+export const OTHER = "000660";
+export const CHART_SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
+export const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
+
+export interface OwnerCall {
+  readonly path: "claim" | "beat" | "release";
+  readonly body: Record<string, unknown>;
+}
+
+export interface OwnerAnswer {
+  readonly status: number;
+  readonly body?: unknown;
+}
+
+export class KeyOwnerDesk {
+  readonly calls: OwnerCall[] = [];
+  answers: Record<OwnerCall["path"], OwnerAnswer> = {
+    claim: { status: 200, body: { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 } },
+    beat: { status: 204 },
+    release: { status: 204 },
+  };
+
+  static async install(context: BrowserContext): Promise<KeyOwnerDesk> {
+    const desk = new KeyOwnerDesk();
+    await context.route(`${APP_ORIGIN}/v1/key-owners/*`, (route) => desk.serve(route));
+    return desk;
+  }
+
+  of(path: OwnerCall["path"]): OwnerCall[] {
+    return this.calls.filter((call) => call.path === path);
+  }
+
+  private async serve(route: Route): Promise<void> {
+    const path = new URL(route.request().url()).pathname.split("/").pop() as OwnerCall["path"];
+    this.calls.push({ path, body: (route.request().postDataJSON() ?? {}) as Record<string, unknown> });
+    const answer = this.answers[path];
+    if (answer.body === undefined) return route.fulfill({ status: answer.status });
+    return route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) });
+  }
+}
+
+export async function showDirectMeta(context: BrowserContext): Promise<void> {
+  await context.addInitScript(() => {
+    const add = () => {
+      if (!document.head) return false;
+      if (document.querySelector('meta[name="tikk-direct"]')) return true;
+      const meta = document.createElement("meta");
+      meta.name = "tikk-direct";
+      meta.content = "on";
+      document.head.append(meta);
+      return true;
+    };
+    if (!add()) {
+      const observer = new MutationObserver(() => {
+        if (add()) observer.disconnect();
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    }
+  });
+}
+
+export async function routeHubTickets(context: BrowserContext, hub: FakeFeedHub): Promise<void> {
+  await context.route(/\/v1\/tickets$/, async (route) => {
+    const body = route.request().postDataJSON() as { audience?: string };
+    if (body.audience !== "rt") return route.fallback();
+    const ticket = `rt-ticket-${hub.issued.length + 1}`;
+    hub.issued.push(ticket);
+    return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ticket, audience: "rt", expiresAt: Math.floor(Date.now() / 1000) + 60, cell: null }) });
+  });
+  await context.routeWebSocket((url) => url.href.startsWith(hub.url), (ws) => {
+    ws.connectToServer();
+  });
+}
+
+export async function storeVaultKey(page: Page, key: { label: string; appKey: string; appSecret: string }): Promise<void> {
+  await mountVault(page);
+  await saveVaultKey(page, key);
+  await page.evaluate(() => document.querySelector('iframe[title="엔진 시험 금고"]')?.remove());
+}
+
+export const appFrameCount = (page: Page): Promise<number> => page.locator("iframe[hidden]").count();
+
+export async function postToEngine(page: Page, message: Record<string, unknown>): Promise<void> {
+  await page.evaluate(({ origin, body }) => (document.querySelector("iframe[hidden]") as HTMLIFrameElement).contentWindow!.postMessage(body, origin), { origin: VAULT_ORIGIN, body: message });
+}
+
+export const registeredSymbols = (kiwoom: SyntheticKiwoom): Set<string> => {
+  const live = new Set<string>();
+  for (const socket of kiwoom.liveSockets()) {
+    for (const message of socket.received) {
+      if (message.trnm !== "REG" && message.trnm !== "REMOVE") continue;
+      for (const entry of (message.data as { type: string[]; item: string[] }[]) ?? []) {
+        for (const item of entry.item) {
+          if (item === "") continue;
+          const symbol = item.replace("_AL", "");
+          if (message.trnm === "REG") live.add(symbol);
+          else live.delete(symbol);
+        }
+      }
+    }
+  }
+  return live;
+};
+
+export const hubStreams = (hub: FakeFeedHub): string[] => hub.open().flatMap((connection) => [...connection.streams]);
+
+export const todayKst = (): string => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+export const kstMs = (clock: string): number => Date.parse(`${todayKst()}T${clock}+09:00`);
+
+export const timedTrade = (code: string, price: number, clock: string, quantity: number): string =>
+  JSON.stringify({ trnm: "REAL", data: [{ type: "0B", item: `${code}_AL`, values: { "20": clock.replaceAll(":", ""), "10": `+${price}`, "15": `+${quantity}`, "13": "700", "11": "0", "9081": "KRX" } }] });
+
+export const sendTo = (kiwoom: SyntheticKiwoom, appKey: string, text: string): SyntheticSocket => {
+  const socket = ownerOf(kiwoom, appKey);
+  socket.send(text);
+  return socket;
+};
+
+export interface MarketLayout {
+  readonly chart: { readonly symbol: string; readonly period: "D" | "1m" };
+  readonly bars?: { readonly history: number; readonly current?: { o: number; h: number; l: number; c: number; v: number }; readonly asOfClock?: string };
+}
+
+export function marketLayout(scenario: Scenario, layout: MarketLayout): void {
+  const saved = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: null, kind: "chart", symbol: layout.chart.symbol, venue: "combined", period: layout.chart.period, chartSettings: CHART_SETTINGS },
+    ...saved.windows.filter((w) => w.kind !== "chart" && w.kind !== "trades" && w.kind !== "book"),
+    { id: "trades", link: null, kind: "trades", symbol: CODE },
+    { id: "book", link: null, kind: "book", symbol: CODE },
+  ];
+  scenario.documents.saveLayout({ ...saved, windows, placement: {}, revision: saved.revision + 1 });
+  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/trades`, () => ({ body: { symbol: CODE, venue: "combined", trades: [], skippedRows: 0 } }));
+  const fundamentals = { marketCap: null, listedShares: null, per: null, pbr: null, roe: null, eps: null, bps: null, foreignExhaustionRate: null, high52w: null, low52w: null };
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, { body: { symbol: CODE, upperLimit: 91_000, lowerLimit: 49_000, ...fundamentals } });
+  const levels = (from: number, step: number, quantity: number) => Array.from({ length: 10 }, (_, i) => ({ price: from + step * i, quantity }));
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: { symbol: CODE, asks: levels(71_500, 100, 10), bids: levels(71_400, -100, 20), totalAskQuantity: 1_000, totalBidQuantity: 3_000, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: null, expected: null } });
+  scenario.on((url) => url.pathname === "/api/bars", (request) => {
+    const query = new URL(request.url()).searchParams;
+    const period = query.get("period") ?? "D";
+    const symbol = query.get("symbol") ?? CODE;
+    if (period === "1m") {
+      const start = kstMs("09:30:00");
+      const history = Array.from({ length: layout.bars?.history ?? 5 }, (_, i) => ({ t: (start - (i + 1) * 60_000) / 1000, o: 70_000, h: 70_200, l: 69_900, c: 70_100, v: 100 })).reverse();
+      const current = layout.bars?.current ? { t: start / 1000, ...layout.bars.current } : null;
+      const asOf = layout.bars?.asOfClock ? kstMs(layout.bars.asOfClock) / 1000 : undefined;
+      return { body: { symbol, venue: "combined", period, bars: history, current, nextBefore: null, seq: null, ...(asOf === undefined ? {} : { asOf }) } };
+    }
+    const day = (offset: number) => Date.parse(`2026-11-0${offset}T00:00:00+09:00`) / 1000;
+    return { body: { symbol, venue: "combined", period, bars: [3, 4, 5, 6].map((d) => ({ t: day(d), o: 70_000, h: 70_500, l: 69_500, c: 70_000, v: 1_000 })), current: null, nextBefore: null, seq: null } };
+  });
+}
+
+export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway; hub: FakeFeedHub; owners: KeyOwnerDesk }>({
+  kiwoom: async ({}, use) => {
+    const kiwoom = await SyntheticKiwoom.start(VAULT_ORIGIN);
+    await use(kiwoom);
+    await kiwoom.stop();
+  },
+  gateway: async ({ context, scenario, kiwoom }, use) => {
+    scenario.publicMode.enable(PUBLIC_SESSION);
+    const gateway = await SyntheticGateway.install(context, APP_ORIGIN);
+    gateway.brokerEndpoints = { restUrl: kiwoom.restUrl, wsUrl: kiwoom.wsUrl, connectSources: kiwoom.connectSources };
+    await use(gateway);
+  },
+  hub: async ({ context, gateway }, use) => {
+    void gateway;
+    const hub = await FakeFeedHub.start();
+    await showFeedHubMeta(context, hub.url);
+    await routeHubTickets(context, hub);
+    await use(hub);
+    await hub.close();
+  },
+  owners: [
+    async ({ context, gateway }, use) => {
+      void gateway;
+      await use(await KeyOwnerDesk.install(context));
+    },
+    { auto: true },
+  ],
+});

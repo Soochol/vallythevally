@@ -69,17 +69,16 @@ class Rig {
   }
 }
 
-const status = (brokers: string[]) => ({ keys: brokers.length, brokers, connected: false });
+const status = (brokers: string[], keys = brokers.length) => ({ keys, brokers, connected: false });
 
 describe("앱 엔진 포트", () => {
-  test("직결 키가 없으면 인사하지 않고, 직결 키가 있을 때만 claimFirst 인사를 보낸다", () => {
+  test("금고에 키가 없으면 인사하지 않고, 키가 생기면 게이트웨이 연결과 무관하게 claimFirst 인사를 한 번 보낸다", () => {
     const rig = new Rig();
     rig.port.start();
     rig.fromVault({ type: "ready", status: status([]) });
-    rig.fromVault({ type: "ready", status: status(["kis"]) });
     expect(rig.posted).toEqual([]);
     expect(rig.port.state).toBe("off");
-    rig.fromVault({ type: "changed", reason: "key_saved", status: status(["kis", "kiwoom"]) });
+    rig.fromVault({ type: "changed", reason: "key_saved", status: status([], 1) });
     expect(rig.posted).toEqual([{ message: { type: "engine_hello", version: 1, claimFirst: true, id: 1 }, origin: ORIGIN }]);
     expect(rig.port.state).toBe("starting");
     rig.fromVault({ type: "changed", reason: "key_saved", status: status(["kiwoom"]) });

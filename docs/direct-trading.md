@@ -1,0 +1,65 @@
+# 직결 시세
+
+웹 키 사용자의 시세를 키 주인 브라우저의 엔진에서 직접 받는 경로다. 금고 출처의 숨은 iframe 안 `tikk-engine` SharedWorker가 `direct-engine`(WASM)을 돌리고, 앱은 `postMessage`로만 말한다. 금고와 엔진 규약은 [`vault.md`](vault.md)를 따른다.
+
+## 켜는 조건
+
+meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라도 없으면 금고 창도, 키 주인 요청도, 토큰 발급도 없고 조립은 허브·REST 대체 경로 그대로다. 로그인 상태(`signed_in`)일 때만 엔진 포트를 열고, 로그아웃하면 닫는다.
+
+## 라우터 순서
+
+1. 직결: 엔진이 자리를 준 종목만. 자리 사건은 엔진이 알린다.
+2. 허브 보충: 자리가 없는 종목, 직결이 내려간 동안, 엔진이 싣지 않는 채널.
+3. 실시간 아님: 허브가 `not_collected`·`subscription_limit`으로 거절하면 REST 조회와 relayux 배지.
+
+엔진이 싣는 것은 통합(`combined`) 거래소의 체결·호가·프로그램·거래원·분봉이다. 그 밖의 구독은 엔진 피드가 `unsupported_stream`으로 거절하고 허브로 간다. 코드는 `web/src/feed/router.ts`(`directFeedRoute`, `directBarRoute`)다.
+
+## 자리와 우선순위
+
+앱은 보고 있는 종목을 `SeatWants`(`web/src/feed/seats.ts`)로 엔진에 `want_symbols`로 보낸다. 우선순위는 호가, 체결, 분봉, 그 밖의 순이다. 50ms 묶음으로 보내고 같은 목록은 다시 보내지 않으며 1000종목에서 자른다. 종목당 자리는 키마다 198개이고 모자라면 뒤 종목이 밀려나 허브로 간다. 늦게 연 탭에는 엔진 서비스가 지금까지 모은 자리 상태를 다시 알려 준다.
+
+## 전환 규칙
+
+- 직결에서 허브로(내려감)는 바로 한다. 화면은 마지막 값을 지킨다.
+- 허브에서 직결로(올라감)는 직결이 5초(`UPGRADE_HYSTERESIS_MS`) 이어진 뒤에 한다. 오르내림 떨림을 막는다.
+- 원천을 바꾸는 동안 새 원천의 첫 사건을 받을 때까지 옛 원천을 최대 2초(`HANDOVER_MAX_MS`) 붙들어 빈틈을 줄인다.
+- 직결이 있으면 relayux의 "키 없음" 칩을 숨긴다. 직결이 쓸 수 있는 조건은 엔진이 `ready`이고, 풀이 돌고 있으며, 주인이 된 키 중 보기가 `ready`인 것이 하나 이상인 경우다. 풀 상태를 아직 모르면 도는 것으로 본다.
+
+## 키 주인
+
+키움 토큰은 키마다 하나만 산다. 그래서 엔진은 `claimFirst`로 시작하고, 앱이 키 주인 API에서 이긴 키만 `key_owner owned:true`로 풀어 준다. 풀기 전 키는 비활성으로 올라가 토큰을 받지 않는다. 한 브라우저에는 키 주인 조정기가 하나만 돈다(Web Lock `tikk-key-owner`).
+
+- `POST /v1/key-owners/{claim,beat,release}`. 본문 필드는 camelCase다.
+- claim 서명 입력은 `tikk-key-owner-claim-v1\n{broker}\n{hex}\nweb\n{holder}\n{takeover}\n{signedAtMs}`이고 `hex`는 키 지문 32바이트의 소문자 16진 64자다. 금고의 키 id(base64url 43자)와 다르다.
+- 홀더는 `localStorage`의 `tikk.keyOwnerHolder`(16진 32자)다.
+- 박동은 30초, 낡음은 90초다. `409 key_in_use`면 `owned:false`로 알리고 다른 곳에서 쓰는 중이라고 보고한다. `taken_over`는 뺏긴 것이고 `not_owner`는 다시 claim한다.
+- `device_key_required`면 기기 키를 한 번 묶고 다시 claim한다.
+- 놓기(release)는 키가 목록에서 사라질 때와 엔진이 못 쓸 때만 한다. 앱을 닫아도 놓지 않고 낡아서 풀리게 둔다.
+- 금고 `ready`의 `status.brokers`는 게이트웨이에 연결된 증권사라서 엔진을 켜는 근거로 쓰지 않는다. 금고에 키가 있으면(`status.keys > 0`) 엔진 인사를 보낸다.
+- 보이지 않는 채로 60초가 지나면 `want_symbols []`로 자리를 내놓고 다시 보이면 되돌린다.
+- 엔진이 10초 안에 `engine_ready`나 `engine_unavailable`을 주지 않으면 못 쓰는 것으로 보고 다시 시도하지 않는다.
+
+## 진행 중 분봉
+
+직결 체결로 1분봉을 만든다(`web/src/feed/direct/tradeMinutes.ts`).
+
+- 씨앗은 `PastBars`로 한 번 받은 마지막 1분봉(`limit:1`)이다. 10초 안에 못 받으면 씨앗 없이 간다.
+- 씨앗이 있으면 씨앗이 덮은 시각(`asOf`) 이전 체결은 버리고 그 분부터 `coveredFromMs`로 알린다. 겹치는 구간은 버려서 이중 계산을 피한다.
+- 씨앗이 없으면 첫 체결의 다음 분부터를 덮은 것으로 알리고, 첫 부분 분봉도 내보낸다. 그 앞 구간은 모른다.
+- 씨앗을 기다리는 동안 체결은 쌓아 둔다. 처음에는 `snapshot`, 이후는 바뀐 분만 `delta`로 보낸다.
+- 같은 분에 늦게 온 체결은 고가·저가·거래량에는 반영하고 종가는 더 새 체결일 때만 바꾼다.
+- 120분까지 들고 있는다.
+
+## 과거 자료 이음매
+
+`web/src/feed/direct/pastBars.ts`의 `PastBars`가 과거 분봉을 받는 유일한 길이다. 지금은 `serverPastBars`(서버 `/api/bars`)다. 원천을 바꾸려면 이 함수 하나를 바꾼다. 엔진 피드와 라우터는 `PastBars` 밖의 사정을 모른다.
+
+## 알려진 한계
+
+- 직결 호가의 시간외(`after_hours`) 채널은 엔진이 싣지 않아서 허브에서 받는다.
+- 엔진 피드는 체결·프로그램 구독의 첫 스냅샷을 비워서 보낸다. 직결로 바뀐 시점 이전의 체결은 허브·REST가 채운다.
+- 금고가 잠기면 키 목록이 비고 직결은 못 쓴다고 보며 허브로 간다.
+
+## 시험
+
+`web/e2e/direct-feed.spec.ts`가 합성 키움과 합성 허브로 다음을 확인한다. 키 주인 성공 시 직결, 409면 허브, 자리 부족 종목의 허브 이동, 토큰 발급 거절 시 허브 이동과 마지막 값 유지, 직결 체결로 만든 1분봉, meta가 없을 때의 불변. 상위 100종목 칩이 직결에서 사라지는 것도 첫 시나리오에서 본다.

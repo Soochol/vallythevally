@@ -1,4 +1,3 @@
-import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { isBroker } from "../vault/brokerKeys";
 import type { EngineAppEvent, EngineMarketData } from "../vault/engine/types";
 import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
@@ -36,8 +35,6 @@ export interface EnginePortDeps {
   readonly clearTimer: (handle: unknown) => void;
   readonly visibility: PageVisibility;
 }
-
-const hasDirectBroker = (status: VaultStatus): boolean => status.brokers.some((broker) => isBroker(broker) && BROKER_PROFILE[broker].placement.web === "direct");
 
 export function listingsOf(value: unknown): EngineKeyListing[] {
   if (!Array.isArray(value)) return [];
@@ -155,7 +152,7 @@ export class EnginePort {
   }
 
   private vaultStatus(status: VaultStatus | undefined): void {
-    if (this.current !== "off" || !status || !Array.isArray(status.brokers) || !hasDirectBroker(status)) return;
+    if (this.current !== "off" || !status || !(status.keys > 0)) return;
     this.setState("starting");
     this.readyTimer = this.deps.setTimer(() => {
       this.readyTimer = null;
