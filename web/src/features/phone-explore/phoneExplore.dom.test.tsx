@@ -1,0 +1,171 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
+import { MemoryRouter } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RankingPage } from "../../api/generated/RankingPage";
+import { ApiRequestError } from "../../api/http";
+import * as rankingsApi from "../../api/rankings";
+import { screensQuery } from "../../api/screener";
+import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { quoteBook } from "../../stores/realtime";
+import { useSelectionStore } from "../../stores/selection";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { PhoneLiveProvider, type PhoneScreenProps } from "../phone-shell";
+import PhoneExploreScreen from "./screen";
+
+const SAMPLE_PAGE: RankingPage = {
+  rows: Array.from({ length: 12 }, (_, index) => ({
+    rank: index + 1,
+    code: String(100_000 + index),
+    name: index === 0 ? "SK하이닉스" : index === 1 ? "삼성전자" : `종목 ${index + 1}`,
+    listed: true,
+    price: 70_000 + index * 1_000,
+    changeRate: index % 2 === 0 ? 1.66 : -0.79,
+    figures: {
+      kind: "tradeAmount",
+      tradeAmount: (1_000 - index * 50) * 100_000_000,
+      volume: 1_200_000 + index * 10_000,
+      placesGained: 0,
+    },
+  })),
+  pages: 1,
+  end: true,
+  limited: false,
+  hidden: 0,
+  fetchedAt: Math.floor(Date.now() / 1000) - 12,
+  source: "kiwoom",
+};
+
+function renderExplore(overrides: Partial<PhoneScreenProps> = {}, live = true) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+  });
+  queryClient.setQueryData(screensQuery.queryKey, {
+    revision: 1,
+    screens: [
+      { id: "s1", name: "신고가 돌파", markets: [], exclude: [], conditions: [] },
+      { id: "s2", name: "거래대금 급증", markets: [], exclude: [], conditions: [] },
+    ],
+  });
+  const props: PhoneScreenProps = {
+    active: true,
+    liveActive: live,
+    scrollRef: createRef<HTMLDivElement>(),
+    symbol: "005930",
+    section: null,
+    stockContext: null,
+    onOpenStock: vi.fn(),
+    onOpenTab: vi.fn(),
+    onOpenFlow: vi.fn(),
+    onSetSection: vi.fn(),
+    onBack: vi.fn(),
+    onOpenSearch: vi.fn(),
+    ...overrides,
+  };
+  const utils = render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/?tab=explore"]}>
+        <PhoneLiveProvider active={props.active} visible={live} resumeCount={0}>
+          <PhoneExploreScreen {...props} />
+        </PhoneLiveProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { ...utils, props, queryClient };
+}
+
+beforeEach(() => {
+  installDomShims();
+  useSelectionStore.setState({ dialog: null, phoneTab: "explore" });
+  useKiwoomLinkStore.setState({ status: null, kiwoom: null, source: null });
+  vi.spyOn(rankingsApi, "fetchRanking").mockResolvedValue(SAMPLE_PAGE);
+});
+
+resetDomAfterEach();
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("PhoneExploreScreen", () => {
+  it("renders 8 shortcuts, limits preview rows and quote leases to visible rows, and opens stock on row click", async () => {
+    const leaseSpy = vi.spyOn(quoteBook, "lease").mockReturnValue(() => {});
+    const { props, container } = renderExplore();
+
+    const shortcuts = screen.getByRole("group", { name: "탐색 바로가기" });
+    expect(shortcuts.querySelectorAll("button")).toHaveLength(8);
+    expect(screen.getByRole("button", { name: "스크리너" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "수급" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "히트맵" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "ETF" })).toBeTruthy();
+
+    await waitFor(() => {
+      expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    });
+
+    const rankingSection = container.querySelector("#phone-explore-ranking");
+    expect(rankingSection).not.toBeNull();
+    expect(rankingSection?.getAttribute("data-explore-rendered-rows")).toBe("6");
+    expect(rankingSection?.getAttribute("data-explore-quote-leases")).toBe("6");
+    expect(leaseSpy).toHaveBeenCalledWith(["100000", "100001", "100002", "100003", "100004", "100005"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "종목 · 조건식 · 기능 찾기" }));
+    expect(props.onOpenSearch).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "수급" }));
+    expect(props.onOpenFlow).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "장전" }));
+    expect(screen.getByTestId("explore-pending-notice").textContent).toContain("준비 중입니다");
+
+    fireEvent.click(screen.getByRole("button", { name: /SK하이닉스/ }));
+    expect(props.onOpenStock).toHaveBeenCalledWith(
+      "100000",
+      expect.objectContaining({
+        context: expect.objectContaining({
+          previewName: "SK하이닉스",
+          listSymbols: ["100000", "100001", "100002", "100003", "100004", "100005"],
+        }),
+      }),
+    );
+
+    expect(screen.getByText("신고가 돌파")).toBeTruthy();
+    expect(screen.getByText("거래대금 급증")).toBeTruthy();
+  });
+
+  it("shows public mode not_prepared message neutrally without broker names", async () => {
+    vi.spyOn(rankingsApi, "fetchRanking").mockRejectedValue(
+      new ApiRequestError("not_prepared", "공개 모드에서 준비되지 않은 조건입니다"),
+    );
+    renderExplore();
+
+    await waitFor(() => {
+      expect(screen.getByText("미리 만든 조건만 볼 수 있습니다")).toBeTruthy();
+    });
+    expect(document.body.textContent).not.toMatch(/키움|한투|한국투자|점검|장애/);
+  });
+
+  it("releases quote leases when liveActive becomes false", async () => {
+    const release = vi.fn();
+    vi.spyOn(quoteBook, "lease").mockReturnValue(release);
+    const { rerender, props, queryClient } = renderExplore({}, true);
+
+    await waitFor(() => {
+      expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    });
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=explore"]}>
+          <PhoneLiveProvider active={false} visible={false} resumeCount={0}>
+            <PhoneExploreScreen {...props} active={false} liveActive={false} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+});
