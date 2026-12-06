@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>시세 자료 구조 — 어디서 받아 어떻게 보여 주나</title>
+<title>시세 자료 구조 — 창고·봉인·열린 날</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -152,26 +152,27 @@ footer{padding:48px 0 64px;color:var(--faint);font-size:13px}
 
 <header class="hero">
   <div class="wrap">
-    <div class="eyebrow">시세 자료 구조 · 2026-12-06</div>
+    <div class="eyebrow">시세 자료 구조 · 2026-12-06 승인 · 구현 중</div>
     <h1>시세 자료는 어디서 받아 어떻게 보여 주나</h1>
-    <p class="lede"><b>실시간과 주문만 사용자 PC에서 키움으로 바로 가고</b>, 나머지는 키가 있든 없든 <b>서버 API 한 길</b>로 받는다. 서버는 지난 자료를 <b>창고</b>(키움 값, 전 종목)와 <b>수집 저장소</b>(수집기 자료, 수집 종목)에 미리 두어, 키움을 기다리지 않고 바로 준다.</p>
+    <p class="lede"><b>밤에 키움에서 전 종목의 지난 자료를 받아 창고에 넣고 그날을 봉인한다.</b> 낮에는 창고와 수집기 자료만 읽는다. 그래서 과거 차트를 넘길 때 키움을 기다리지 않는다. <b>실시간과 주문만</b> 사용자 PC에서 키움으로 바로 가고, 나머지는 키가 있든 없든 <b>서버 API 한 길</b>이다.</p>
     <nav class="toc">
-      <a href="#principles">원칙</a>
-      <a href="#map">한눈에 보기</a>
-      <a href="#stores">저장소 세 가지</a>
+      <a href="#map">세 층과 봉인</a>
+      <a href="#stores">저장소</a>
       <a href="#matrix">자료별 표</a>
-      <a href="#minute">분봉: 오늘과 지난 날</a>
-      <a href="#speed">왜 빠른가</a>
-      <a href="#ops">운영</a>
+      <a href="#users">키 유무</a>
+      <a href="#night">밤 채우기</a>
+      <a href="#adjust">수정주가</a>
+      <a href="#speed">빨라지는 곳</a>
+      <a href="#past">지난 순위·되감기</a>
       <a href="#order">만드는 순서</a>
       <a href="#terms">용어</a>
     </nav>
     <div class="principles" id="principles">
       <div class="principle"><b>직결은 실시간과 주문만</b><span>키 사용자의 시세 구독과 계좌·주문만 자기 키로 키움에 바로 간다.</span></div>
-      <div class="principle"><b>나머지는 서버 API 한 길</b><span>차트, 지난 자료, 스크리너는 두 사용자 모두 같은 서버 API로 받는다.</span></div>
-      <div class="principle"><b>창고에는 키움 값만</b><span>키움이 과거를 주는 자료는 전 종목을 밤마다 키움에서 받아 둔다.</span></div>
-      <div class="principle"><b>수집 자료는 수집 저장소에</b><span>키움이 과거를 주지 않는 자료는 수집기가 받은 것만, 수집 종목만 있다.</span></div>
-      <div class="principle"><b>없으면 언제부터인지 보인다</b><span>빈 화면 대신 "MM/DD부터 있습니다"를 보인다.</span></div>
+      <div class="principle"><b>나머지는 서버 API 한 길</b><span>차트, 지난 자료, 순위, 스크리너는 두 사용자 모두 같은 서버 API로 받는다.</span></div>
+      <div class="principle"><b>창고는 밤에 키움 값만</b><span>키움이 과거를 주는 자료는 전 종목을 밤에 받아 넣고 그날을 봉인한다. 수집기 값은 넣지 않는다.</span></div>
+      <div class="principle"><b>결과가 아니라 원재료</b><span>순위·히트맵·되감기는 저장하지 않고 창고에서 볼 때 계산한다.</span></div>
+      <div class="principle"><b>없으면 언제부터인지</b><span>빈 화면 대신 "MM/DD부터 있습니다"를 보인다.</span></div>
     </div>
   </div>
 </header>
@@ -179,67 +180,70 @@ footer{padding:48px 0 64px;color:var(--faint);font-size:13px}
 <main class="wrap">
 
 <section id="map">
-  <h2><span class="n">01</span>한눈에 보기</h2>
-  <p class="sub">시간 층 세 개로 나눈다. 키 사용자와 키 없는 사용자는 <b>실시간</b>과 <b>계좌·주문</b>만 다르다.</p>
+  <h2><span class="n">01</span>세 층과 봉인선</h2>
+  <p class="sub">경계는 <b>봉인일</b> 하나다. 밤 채우기가 그날 전 종목을 다 넣으면 그날을 봉인한다. 봉인된 날은 창고만, 아직 봉인 안 된 날은 열린 날 층만 읽는다. 종목·날마다 "빠짐없는 하루"를 판정하거나 두 출처를 대조하는 일이 없다.</p>
   <div class="layers">
     <div class="layer">
-      <div class="layer-name ln-live">실시간<small>장중 지금 이 순간</small></div>
+      <div class="layer-name ln-live">실시간<small>지금 이 순간</small></div>
       <div class="lanes two">
-        <div class="lane"><div class="who">키 사용자</div><div class="what">직결 — 자기 키로 키움 WebSocket</div><div class="how">모든 종목. 자리가 넘치면 허브로 보충한다. 계좌·주문도 자기 PC에서 키움으로 바로 간다.</div></div>
-        <div class="lane"><div class="who">키 없는 사용자</div><div class="what">서버 허브</div><div class="how">수집 종목 1,900개만. 그 밖 종목은 실시간이 없다. 계좌·주문 없음.</div></div>
+        <div class="lane"><div class="who">키 사용자</div><div class="what">직결 — 자기 키로 키움 WebSocket</div><div class="how">전 종목. 진행 중인 1분봉은 브라우저가 직결 체결로 만든다. 계좌·주문도 자기 PC에서 바로 간다.</div></div>
+        <div class="lane"><div class="who">키 없는 사용자</div><div class="what">서버 허브</div><div class="how">수집 종목 약 1,900개만. 계좌·주문 없음.</div></div>
       </div>
     </div>
     <div class="serverbar">아래 두 층은 <b>두 사용자 모두 같은 서버 API</b>로 받는다</div>
     <div class="layer">
-      <div class="layer-name ln-today">오늘<small>장 시작부터 지금까지</small></div>
-      <div class="lanes two">
-        <div class="lane"><div class="who">수집 종목</div><div class="what"><span class="c co">수집</span> 수집기 자료</div><div class="how">서버에 이미 있어 바로 나간다. 키움 호출 0.</div></div>
-        <div class="lane"><div class="who">수집 밖 종목</div><div class="what"><span class="c ask">키움 조회</span> 서버가 키움에 묻는다</div><div class="how">한 번에 1~2초. 같은 종목은 잠깐 나눠 쓴다.</div></div>
+      <div class="layer-name ln-today">열린 날<small>아직 봉인 안 된 날, 보통 오늘</small></div>
+      <div class="lanes three">
+        <div class="lane"><div class="what"><span class="c co">수집기 1분봉</span></div><div class="how">수집 종목과 지수 3개. 서버에 이미 있어 바로 나간다.</div></div>
+        <div class="lane"><div class="what"><span class="c lv">시세 판</span></div><div class="how">전 종목 현재가 판(30초). 오늘 일봉 캔들과 현재가를 만든다.</div></div>
+        <div class="lane"><div class="what"><span class="c ask">키움 1회</span></div><div class="how">수집 밖 종목의 오늘 분봉만. 열 때 한 번 받고 메모리에 둔다.</div></div>
       </div>
     </div>
     <div class="layer">
-      <div class="layer-name ln-past">지난 날<small>어제 이전</small></div>
-      <div class="lanes three">
-        <div class="lane"><div class="what"><span class="c st">창고</span></div><div class="how">키움이 과거를 주는 자료. 전 종목, 키움 값, 밤마다 채운다.</div></div>
-        <div class="lane"><div class="what"><span class="c co">수집 저장소</span></div><div class="how">키움이 과거를 안 주는 자료. 수집 종목, 원본과 분 요약 2년.</div></div>
-        <div class="lane"><div class="what"><span class="c no">없음</span></div><div class="how">순위·시장 개요처럼 지금 값만 의미 있는 자료. 이력이 없다.</div></div>
+      <div class="layer-name ln-past">봉인된 날<small>밤 채우기가 끝난 날</small></div>
+      <div class="lanes two">
+        <div class="lane"><div class="what"><span class="c st">창고</span> history.db</div><div class="how">키움이 과거를 주는 자료. 전 종목, 키움 값만. 낮에 키움 호출 0.</div></div>
+        <div class="lane"><div class="what"><span class="c co">수집 저장소</span> parquet</div><div class="how">키움이 과거를 주지 않는 자료. 수집 종목만, 수집한 날부터.</div></div>
       </div>
     </div>
   </div>
+  <div class="callout"><b>밤 채우기가 실패하면?</b> 그날은 봉인되지 않아 열린 날이 이틀이 된다. 수집기 1분봉은 봉인될 때까지 지우지 않으므로 구멍이 생기지 않는다.</div>
 </section>
 
 <section id="stores">
-  <h2><span class="n">02</span>서버 저장소 세 가지</h2>
-  <p class="sub">나누는 기준은 하나다. <b>키움이 지난 날 자료를 주는가.</b></p>
+  <h2><span class="n">02</span>저장소</h2>
+  <p class="sub">나누는 기준은 <b>키움이 지난 날 자료를 주는가</b>다. 이 기준이 채우는 법, 종목 범위, 다시 구할 수 있는지를 한꺼번에 정한다.</p>
   <div class="grid g3">
     <div class="card store-card">
       <div class="tag"><span class="c st">창고 · history.db</span></div>
       <div class="big">키움이 과거를 주는 자료</div>
       <dl>
-        <dt>자료</dt><dd>주식 분봉·일봉(KRX·NXT·통합), 지수 3개(코스피·코스닥·코스피200) 분봉·일봉, 투자자 일별 매수·매도 수량, 프로그램 일별 매수·매도</dd>
-        <dt>종목</dt><dd>전 종목</dd>
-        <dt>기간</dt><dd>분봉 2년(키움이 1년을 주고 그 뒤 쌓인다), 일봉 상장일부터, 나머지 2년</dd>
-        <dt>채움</dt><dd>밤마다 키움에서 받는다. 값은 언제나 키움 값이다</dd>
+        <dt>자료</dt><dd>주식 1분봉·일봉(KRX·NXT·통합), 지수 3개(코스피·코스닥·코스피200) 분봉·일봉, 투자자 일별(매수·매도 × 수량·금액), 프로그램 일별(매수·매도), 외국인 보유·비중, 신용잔고율</dd>
+        <dt>종목</dt><dd>전 종목 약 4,330</dd>
+        <dt>형식</dt><dd>SQLite(쪽 16K), 종목·거래소·날 한 행. 1분봉만 두고 3~60분봉은 읽을 때 접는다</dd>
+        <dt>크기</dt><dd>1년 약 3.3G(1분봉 KRX 1.4G 실측). 지우지 않는다</dd>
+        <dt>채움</dt><dd>밤마다 키움에서만. 1년 넘은 분봉은 키움이 다시 주지 않는다</dd>
       </dl>
     </div>
     <div class="card store-card">
       <div class="tag"><span class="c co">수집 저장소 · parquet</span></div>
       <div class="big">키움이 과거를 안 주는 자료</div>
       <dl>
-        <dt>자료</dt><dd>체결 틱, 호가, 거래원, 프로그램 흐름, VI, 예상체결, 고래, 미시 지표</dd>
-        <dt>종목</dt><dd>수집 종목 1,900개</dd>
-        <dt>기간</dt><dd>원본 2년, 분 요약 2년</dd>
-        <dt>채움</dt><dd>수집기가 실시간으로 받는다. 장 마감 때 분 요약을 만든다</dd>
+        <dt>자료</dt><dd>체결, 호가복기, 거래원, 프로그램 흐름, VI, 예상체결, 고래, 미시 사건, 장전, 호가 요약</dd>
+        <dt>종목</dt><dd>수집 종목 약 1,900</dd>
+        <dt>형식</dt><dd>원본 그대로 + 자주 보는 것은 분 요약</dd>
+        <dt>크기</dt><dd>원본 하루 1.8G, 2년 약 900G. 무손실로 줄일 여지는 20~30%뿐이라 2TB급 증설</dd>
+        <dt>보관</dt><dd>원본 2년. 다시 구할 수 없으므로 다른 디스크에 한 벌 더</dd>
       </dl>
     </div>
     <div class="card store-card">
-      <div class="tag"><span class="c no">없음</span></div>
-      <div class="big">지금 값만 의미 있는 자료</div>
+      <div class="tag"><span class="c lv">열린 날 층</span></div>
+      <div class="big">봉인 전까지만 쓰는 자료</div>
       <dl>
-        <dt>자료</dt><dd>순위, 시장 개요, 테마, 히트맵</dd>
-        <dt>종목</dt><dd>—</dd>
-        <dt>기간</dt><dd>지금 값만</dd>
-        <dt>채움</dt><dd>—</dd>
+        <dt>1분봉</dt><dd>수집기 <span class="mono">shared/minute</span>. 봉인되면 지운다</dd>
+        <dt>시세 판</dt><dd>전 종목 현재가 판, 30초마다, 거래소별. 최신 한 장만</dd>
+        <dt>순위</dt><dd>수집기가 10초마다 35조건. 최신만</dd>
+        <dt>테마</dt><dd>테마 구성표는 날짜별로 남긴다(2년 2.4MB)</dd>
       </dl>
     </div>
   </div>
@@ -247,128 +251,187 @@ footer{padding:48px 0 64px;color:var(--faint);font-size:13px}
 
 <section id="matrix">
   <h2><span class="n">03</span>자료별로 무엇을 보여 주나</h2>
-  <p class="sub">수집 종목이 아닌 종목에서 <span class="c co">수집</span> 칸은 <span class="c no">MM/DD부터 있습니다</span>로 보인다. <span class="c co">시세 판</span>은 수집기가 전 종목을 받는 현재가 판이라 모든 종목에 있다.</p>
+  <p class="sub">수집 종목이 아닌 종목에서 <span class="c co">수집</span> 칸은 <span class="c no">MM/DD부터 있습니다</span>로 보인다.</p>
   <div class="legend">
     <span class="item"><span class="c lv">실시간</span> 직결 또는 허브</span>
     <span class="item"><span class="c st">창고</span> 전 종목, 키움 값</span>
     <span class="item"><span class="c co">수집</span> 수집 종목만</span>
+    <span class="item"><span class="c lv">시세 판</span> 전 종목, 30초</span>
     <span class="item"><span class="c ask">키움 조회</span> 서버가 그때 묻는다</span>
     <span class="item"><span class="c no">없음</span></span>
   </div>
   <div class="scroll">
   <table class="tbl">
-    <thead><tr><th style="width:20%">자료</th><th style="width:16%">장중 실시간</th><th style="width:32%">오늘 지난 시간</th><th>지난 날</th></tr></thead>
+    <thead><tr><th style="width:20%">자료</th><th style="width:14%">장중 실시간</th><th style="width:33%">열린 날 (오늘)</th><th>봉인된 날</th></tr></thead>
     <tbody>
       <tr class="grp"><td colspan="4">차트</td></tr>
-      <tr><td>주식 분봉</td><td><span class="c lv">실시간</span></td><td><div class="cell"><span class="c co">수집</span><small>수집 종목</small><span class="c ask">키움 조회</span><small>수집 밖</small></div></td><td><div class="cell"><span class="c st">창고</span><small>전 종목, 2년</small></div></td></tr>
-      <tr><td>주식 일·주·월봉</td><td><span class="c lv">실시간</span></td><td><div class="cell"><span class="c co">시세 판</span><small>전 종목, 수집기가 주기적으로 받는 현재가 판의 시가·고가·저가·현재가·거래량</small></div></td><td><div class="cell"><span class="c st">창고</span><small>전 종목, 상장일부터</small></div></td></tr>
-      <tr><td>지수 3개 분봉·일봉</td><td><span class="c lv">실시간</span></td><td><span class="c ask">키움 조회</span></td><td><div class="cell"><span class="c st">창고</span><small>코스피·코스닥·코스피200</small></div></td></tr>
-      <tr><td>다른 업종 지수</td><td><span class="c lv">실시간</span></td><td><span class="c ask">키움 조회</span></td><td><div class="cell"><span class="c ask">키움 조회</span><small>볼 때마다, 메모리에 잠깐</small></div></td></tr>
-      <tr class="grp"><td colspan="4">체결·호가</td></tr>
-      <tr><td>체결 목록(틱)</td><td><span class="c lv">실시간</span></td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>원본 2년</small></div></td></tr>
-      <tr><td>호가복기</td><td>—</td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>원본 2년</small></div></td></tr>
+      <tr><td>주식 분봉 1~60분</td><td><span class="c lv">실시간</span></td><td><div class="cell"><span class="c co">수집</span><small>수집 종목</small><span class="c ask">키움 조회</span><small>수집 밖, 열 때 1회</small></div></td><td><div class="cell"><span class="c st">창고</span><small>1분봉을 접어서, 전 종목</small></div></td></tr>
+      <tr><td>주식 일·주·월봉</td><td><span class="c lv">실시간</span></td><td><div class="cell"><span class="c lv">시세 판</span><small>오늘 캔들, 전 종목</small></div></td><td><div class="cell"><span class="c st">창고</span><small>상장일부터, 주·월은 접어서</small></div></td></tr>
+      <tr><td>지수 3개 분봉·일봉</td><td><span class="c lv">실시간</span></td><td><div class="cell"><span class="c co">수집</span><small>지수 실시간 등록 뒤. 그 전엔 키움 조회</small></div></td><td><span class="c st">창고</span></td></tr>
+      <tr><td>다른 업종 지수</td><td><span class="c lv">실시간</span></td><td><span class="c ask">키움 조회</span></td><td><span class="c ask">키움 조회</span></td></tr>
       <tr class="grp"><td colspan="4">수급</td></tr>
-      <tr><td>프로그램 흐름</td><td>—</td><td><div class="cell"><span class="c co">수집</span><small>수집 종목</small><span class="c ask">키움 조회</span><small>수집 밖, 15초마다</small></div></td><td><div class="cell"><span class="c co">수집</span><small>분 요약 2년</small></div></td></tr>
-      <tr><td>프로그램 일별</td><td>—</td><td><span class="c ask">키움 조회</span></td><td><div class="cell"><span class="c st">창고</span><small>매수·매도, 2년</small></div></td></tr>
-      <tr><td>투자자 일별</td><td>—</td><td><span class="c ask">키움 조회</span></td><td><div class="cell"><span class="c st">창고</span><small>매수·매도 수량, 2년</small></div></td></tr>
-      <tr><td>외국인 보유</td><td>—</td><td><span class="c ask">키움 조회</span></td><td><span class="c ask">키움 조회</span></td></tr>
-      <tr><td>거래원</td><td>—</td><td><div class="cell"><span class="c co">수집</span><small>수집 종목</small><span class="c ask">키움 조회</span><small>수집 밖, 합계만</small></div></td><td><span class="c co">수집</span></td></tr>
-      <tr class="grp"><td colspan="4">미시·사건</td></tr>
-      <tr><td>미시 지표</td><td>—</td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>분 요약 2년</small></div></td></tr>
-      <tr><td>VI·예상체결·장전·고래</td><td>—</td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>원본 2년</small></div></td></tr>
-      <tr class="grp"><td colspan="4">지금 값만</td></tr>
-      <tr><td>순위·시장 개요·테마</td><td>지금 값</td><td>지금 값</td><td><span class="c no">없음</span></td></tr>
+      <tr><td>투자자 일별</td><td>—</td><td><div class="cell"><span class="c ask">키움 조회</span><small>장중 추정</small></div></td><td><div class="cell"><span class="c st">창고</span><small>매수·매도 × 수량·금액</small></div></td></tr>
+      <tr><td>프로그램 일별</td><td>—</td><td><div class="cell"><span class="c co">수집</span><small>수집 종목</small><span class="c ask">키움 조회</span><small>수집 밖, 15초</small></div></td><td><span class="c st">창고</span></td></tr>
+      <tr><td>외국인 보유·신용잔고율</td><td>—</td><td><small style="color:var(--muted)">전날 값이 최신</small></td><td><span class="c st">창고</span></td></tr>
+      <tr><td>프로그램 흐름·미시 지표</td><td><span class="c lv">실시간</span></td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>분 요약 2년</small></div></td></tr>
+      <tr><td>거래원</td><td><span class="c lv">실시간</span></td><td><div class="cell"><span class="c co">수집</span><small>수집 종목</small><span class="c ask">키움 조회</span><small>수집 밖, 상위 5 합계</small></div></td><td><span class="c co">수집</span></td></tr>
+      <tr class="grp"><td colspan="4">체결·호가·사건</td></tr>
+      <tr><td>체결 목록·호가복기</td><td><span class="c lv">실시간</span></td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>원본 2년</small></div></td></tr>
+      <tr><td>VI·예상체결·장전·고래</td><td><span class="c lv">실시간</span></td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>원본 2년</small></div></td></tr>
+      <tr class="grp"><td colspan="4">시장 전체</td></tr>
+      <tr><td>현재가·오늘 요약</td><td><span class="c lv">실시간</span></td><td><span class="c lv">시세 판</span></td><td><div class="cell"><span class="c st">창고</span><small>일봉이 곧 이력</small></div></td></tr>
+      <tr><td>순위 (거래대금·거래량·등락률 등)</td><td>—</td><td><small style="color:var(--muted)">10초마다 지금 값</small></td><td><div class="cell"><span class="c st">창고에서 계산</span><small>마감 기준</small></div></td></tr>
+      <tr><td>순위 (예상체결·호가 잔량·조회)</td><td>—</td><td><small style="color:var(--muted)">지금 값</small></td><td><span class="c no">없음</span></td></tr>
+      <tr><td>히트맵·시장 개요</td><td>—</td><td><span class="c lv">시세 판</span></td><td><div class="cell"><span class="c st">창고에서 계산</span><small>2단계</small></div></td></tr>
+      <tr><td>테마</td><td>—</td><td><span class="c lv">시세 판</span></td><td><div class="cell"><span class="c st">창고</span><small>+ 날짜별 구성표</small></div></td></tr>
       <tr class="grp"><td colspan="4">그 밖</td></tr>
-      <tr><td>스크리너</td><td>—</td><td colspan="2"><div class="cell"><small>일봉 조건</small><span class="c st">창고</span><small>전 종목 · 분봉·호가 조건</small><span class="c co">수집</span><small>수집 종목</small></div></td></tr>
+      <tr><td>스크리너</td><td>—</td><td colspan="2"><div class="cell"><small>일봉 조건</small><span class="c st">창고</span><small>전 종목 · 분봉 조건은 창고 1분봉에서 접어 올림 · 호가 칸</small><span class="c co">수집</span></div></td></tr>
       <tr><td>계좌·주문</td><td><span class="c ky">키 사용자만 직결</span></td><td colspan="2"><small style="color:var(--muted)">키 없는 사용자는 없다. 서버는 주문 의도와 감사만 기록한다.</small></td></tr>
     </tbody>
   </table>
   </div>
 </section>
 
-<section id="minute">
-  <h2><span class="n">04</span>분봉: 오늘은 수집기, 지난 날은 키움</h2>
-  <p class="sub">같은 분봉이라도 오늘과 지난 날의 출처가 다르다. 하루 안에서는 섞지 않는다.</p>
+<section id="users">
+  <h2><span class="n">04</span>키 있는 사용자와 없는 사용자</h2>
+  <p class="sub">차이는 <b>실시간</b>, <b>계좌·주문</b>, 그리고 <b>종목 범위</b>뿐이다.</p>
+  <div class="scroll">
+  <table class="tbl">
+    <thead><tr><th style="width:22%"></th><th>키 사용자</th><th>키 없는 사용자</th></tr></thead>
+    <tbody>
+      <tr><td>실시간</td><td>직결, 전 종목</td><td>허브, 수집 종목만</td></tr>
+      <tr><td>계좌·주문</td><td>직결</td><td>없음</td></tr>
+      <tr><td>오늘 지난 시간</td><td>서버 API. 수집 밖 종목의 오늘 분봉만 서버가 키움에 한 번 묻는다</td><td>서버 API, 수집 종목</td></tr>
+      <tr><td>지난 날 (창고)</td><td>서버 API, 전 종목</td><td>지금은 수집 종목. <b>2단계에서 전 종목과 30초 현재가를 연다</b>(키움 호출 0)</td></tr>
+      <tr><td>지난 날 (수집 저장소)</td><td colspan="2">둘 다 수집 종목</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="night">
+  <h2><span class="n">05</span>밤 채우기</h2>
+  <p class="sub">평일 20:05부터. 키움 정기 단절(월~토 07:50~07:55, 일 05:00~05:15)과 겹치지 않는다. 사용자 요청이 언제나 먼저다.</p>
+  <div class="scroll">
+  <table class="tbl">
+    <thead><tr><th style="width:6%">순서</th><th>일</th><th style="width:22%">호출 수</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>일봉 전 종목. 겹친 지난 날을 저장 값과 견줘 수정주가도 찾는다</td><td>약 5,500</td></tr>
+      <tr><td>2</td><td>1분봉 전 종목. 오늘 하루는 한 쪽에 들어간다</td><td>약 5,500</td></tr>
+      <tr><td>3</td><td>지수 3개 분봉·일봉</td><td>6</td></tr>
+      <tr><td>4</td><td>투자자 오늘분(전 종목 묶음 조회)</td><td>약 320</td></tr>
+      <tr><td>5</td><td>프로그램 일별(묶음 조회가 되면 약 100)</td><td>100~4,330</td></tr>
+      <tr><td>6</td><td>외국인 보유·신용잔고율</td><td>4,330</td></tr>
+      <tr><td>7</td><td>수정주가 사건 종목 다시 받기</td><td>사건당 약 500</td></tr>
+      <tr><td>8</td><td>모두 끝나면 그날을 봉인</td><td>—</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <div class="ops" style="margin-top:16px">
+    <div class="op"><div class="k">매일 밤</div><div class="v">1.6만~2만 회 · 7~8분</div><p>초당 40회(키 10개 × 초당 4회). 초당 10회로 낮춰도 33분이다.</p></div>
+    <div class="op"><div class="k">처음 다 채우기</div><div class="v">약 60만 회 · 3~6시간</div><p>평일 밤 하루. 최근 날부터, 거래대금 큰 종목부터. 사용자가 연 종목은 맨 앞으로.</p></div>
+  </div>
+</section>
+
+<section id="adjust">
+  <h2><span class="n">06</span>수정주가</h2>
+  <p class="sub">창고에는 언제나 <b>오늘 기준으로 맞춘 가격</b>만 둔다. 읽는 쪽은 계산할 게 없다.</p>
   <div class="compare">
     <div class="card">
-      <h3><span class="c co">오늘 장중</span>수집기 1분봉</h3>
-      <div class="flow"><span class="step">수집기 실시간 체결</span><span class="arr">→</span><span class="step">1분봉</span><span class="arr">→</span><span class="step">서버 API</span></div>
-      <p class="note">서버에 이미 있어 바로 나가고, 수집기 키 한도를 쓰지 않는다. 수집 밖 종목은 서버가 키움에 묻는다.</p>
+      <h3><span class="c st">밤</span>겹친 날 대조</h3>
+      <div class="flow"><span class="step">일봉 첫 쪽 받기</span><span class="arr">→</span><span class="step">저장 일봉과 비교</span><span class="arr">→</span><span class="step">다르면 다시 받아 바꿔 씀</span></div>
+      <p class="note">따로 드는 호출이 없다. 1년보다 앞의 분봉은 키움이 주지 않으므로 사건 비율을 곱해 바꿔 쓴다.</p>
     </div>
     <div class="card">
-      <h3><span class="c st">지난 날</span>밤에 받은 키움 분봉</h3>
-      <div class="flow"><span class="step">장 마감 뒤 밤</span><span class="arr">→</span><span class="step">키움 분봉 조회</span><span class="arr">→</span><span class="step">창고</span><span class="arr">→</span><span class="step">서버 API</span></div>
-      <p class="note">수집 종목도 수집 밖 종목도 모두 키움 값이다. 수집기 1분봉은 창고에 넣지 않는다.</p>
+      <h3><span class="c lv">아침 08:00</span>후보 검사</h3>
+      <div class="flow"><span class="step">시세 판 기준가</span><span class="arr">↔</span><span class="step">창고 전날 정규장 종가</span><span class="arr">→</span><span class="step">다르면 바로 다시 받기</span></div>
+      <p class="note">분할·병합 당일 낮에 지난 봉이 틀어져 보이지 않게 한다.</p>
     </div>
   </div>
-  <div class="callout"><b>왜 창고에는 키움 값만 넣나.</b> 수집기는 매일 종목마다 1~16초씩 끊긴다. 수집기 분봉을 넣으려면 마감 시세와 대조해 빠짐없는 하루인지 판정하고, 떨어진 날을 다시 받아야 한다. 키움 값만 넣으면 그 대조가 필요 없고, 모든 종목이 같은 기준을 갖는다. 늘어나는 호출은 밤마다 약 3천 번이다.</div>
 </section>
 
 <section id="speed">
-  <h2><span class="n">05</span>왜 빠른가</h2>
-  <p class="sub">서버 안 처리는 Rust라 수 ms다. 체감 속도는 <b>자료가 이미 서버에 있느냐</b>가 정한다.</p>
+  <h2><span class="n">07</span>빨라지는 곳</h2>
+  <p class="sub">창고 읽기는 망 왕복보다 짧다. 낮에 과거 차트·일봉 첫 쪽·날짜 바로가기·투자자 창이 부르는 키움 호출은 <b>0회</b>가 된다.</p>
   <div class="speed">
     <div class="card">
-      <h3>창고에 있을 때</h3>
+      <h3>창고에서 읽을 때</h3>
       <div class="bar"><i style="width:4%;background:var(--store)"></i></div>
-      <div class="mono">약 0.05초 = 서버 처리 수 ms + 망 수십 ms</div>
-      <p class="note">과거 차트를 넘길 때 대부분 여기에 해당한다.</p>
+      <div class="mono">약 0.05초 = 서버 안 1ms 미만 + 망</div>
+      <p class="note">60분봉 1,000개(143일치) 0.7ms, 하루 전 종목 44ms 실측.</p>
     </div>
     <div class="card">
-      <h3>서버가 키움에 물을 때</h3>
+      <h3>지금: 키움에 물을 때</h3>
       <div class="bar"><i style="width:100%;background:var(--ask)"></i></div>
-      <div class="mono">약 1~2초 = 키움 응답 대기</div>
-      <p class="note">어떤 언어로도 줄일 수 없다. 그래서 밤에 미리 받아 둔다.</p>
+      <div class="mono">1.4~2.0초 = 키움 응답 대기</div>
+      <p class="note">쪽을 넘길 때마다 기다린다.</p>
     </div>
+  </div>
+  <div class="scroll" style="margin-top:16px">
+  <table class="tbl">
+    <thead><tr><th style="width:30%">화면</th><th>지금</th><th>바뀐 뒤</th></tr></thead>
+    <tbody>
+      <tr><td>분봉 과거 한 쪽</td><td>1.4~2.0초</td><td>약 0.05초</td></tr>
+      <tr><td>일·주·월봉 첫 열기</td><td>1.4~2초</td><td>약 0.05초 (창고 + 시세 판)</td></tr>
+      <tr><td>날짜 바로가기</td><td>키움 분봉 1회 + 일봉 2회</td><td>창고 읽기</td></tr>
+      <tr><td>투자자 창 366일</td><td>키움 여러 쪽</td><td>수 ms</td></tr>
+      <tr><td>수집 밖 종목 과거 분봉</td><td>키움</td><td>창고 (전 종목)</td></tr>
+    </tbody>
+  </table>
   </div>
 </section>
 
-<section id="ops">
-  <h2><span class="n">06</span>운영</h2>
-  <p class="sub">밤 채우기는 수집이 끝난 뒤 시작하고, 사용자 요청이 언제나 먼저다.</p>
-  <div class="ops">
-    <div class="op"><div class="k">밤 채우기</div><div class="v">20:05 → 07:40</div><p>키움 정기 단절(월~토 07:50~07:55, 일 05:00~05:15)은 피한다. 키당 초당 4회로 시작한다.</p></div>
-    <div class="op"><div class="k">처음 다 채우기</div><div class="v">약 75만 회 · 평일 밤 하루</div><p>그 뒤로는 밤마다 약 1.5만 회(전 종목 분봉·일별·수정주가 대조).</p></div>
-    <div class="op"><div class="k">수정주가</div><div class="v">밤마다 겹침 대조</div><p>전 종목 일봉 첫 쪽을 창고와 견줘 분할·병합을 찾고, 읽을 때 비율을 곱한다. 저장한 값은 고치지 않는다.</p></div>
-    <div class="op"><div class="k">원본 보관</div><div class="v">하루 1.8G · 2년 약 900G</div><p>호가 1.4G, 체결 0.35G, 나머지 0.08G. 디스크를 늘리고, 다시 받을 수 없는 원본은 사본을 둔다.</p></div>
-    <div class="op"><div class="k">창고 크기</div><div class="v">1년 약 8~12G</div><p>압축 뒤 어림. 창고는 키움에서 다시 채울 수 있어 백업이 필요 없다.</p></div>
-    <div class="op"><div class="k">실측</div><div class="v">구현 전 한 번</div><p>쓰지 않는 키로 쪽당 행 수, 가장 이른 날, 하루 호출 상한을 확인한다.</p></div>
+<section id="past">
+  <h2><span class="n">08</span>지난 순위·히트맵·되감기</h2>
+  <p class="sub">결과 화면을 저장하지 않는다. 창고에 전 종목 1분봉과 일봉이 있으니 볼 때 계산한다.</p>
+  <div class="grid g2">
+    <div class="card">
+      <h3>마감 기준 순위</h3>
+      <p class="note">거래대금·거래량·회전율·급증·상승률·하락률은 창고 일봉으로, 외국인·프로그램·신용비율은 창고 투자자·프로그램·신용잔고율로 계산한다. 예상체결·호가 잔량·실시간 조회 순위는 마감 값에 뜻이 없어 이력을 두지 않는다.</p>
+    </div>
+    <div class="card">
+      <h3>장중 되감기 (2단계)</h3>
+      <p class="note">"어제 14:00의 순위·히트맵"은 창고 1분봉으로 계산한다(첫 계산 0.1~0.2초). 시세 판을 1분마다 저장하면 2년에 73G지만, 이 방식은 추가 저장이 0이다.</p>
+    </div>
   </div>
 </section>
 
 <section id="order">
-  <h2><span class="n">07</span>만드는 순서</h2>
-  <p class="sub">체감 효과가 큰 것부터 만든다.</p>
+  <h2><span class="n">09</span>만드는 순서</h2>
+  <p class="sub">창고 트랙이 바탕이고, 나머지는 의존에 따라 나란히 간다.</p>
   <div class="timeline">
-    <div class="tl"><div class="t">1 · 창고와 밤 채우기</div><div class="d">봉, 지수 3개, 투자자 일별, 프로그램 일별을 전 종목 받아 둔다.</div></div>
-    <div class="tl"><div class="t">2 · 차트·투자자 창이 창고를 먼저 읽기</div><div class="d">없는 날만 서버가 키움에서 받고, 받은 날은 창고에 넣는다.</div><span class="gain">과거 차트 1~2초 → 0.05초</span></div>
-    <div class="tl"><div class="t">3 · 수집 분 요약</div><div class="d">장 마감 때 분 단위 요약을 만들고, 쌓인 원본에서 지난 날 요약도 만든다.</div><span class="gain">미시 지표·프로그램 분봉 31일 → 2년</span></div>
-    <div class="tl"><div class="t">4 · 스크리너 원천 교체</div><div class="d">일봉을 창고에서 읽는다. 결과는 KRX 기준 그대로다.</div></div>
-    <div class="tl"><div class="t">5 · "이전 자료 없음" 화면, 수집 밖 거래원 합계</div><div class="d">빈 화면 대신 언제부터 있는지 보인다.</div></div>
-    <div class="tl later"><div class="t">별도 · 원본 보관</div><div class="d">디스크를 늘린 뒤 원본 경로를 옮긴다. 정리가 없으면 약 55거래일 뒤 디스크가 찬다.</div></div>
-    <div class="tl later"><div class="t">나중 · 스크리너 거래소 선택</div><div class="d">통합·NXT 기준을 고를 수 있게 한다. 결과가 바뀌므로 따로 한다.</div></div>
+    <div class="tl"><div class="t">W1 · 창고 저장소</div><div class="d">스키마, 묶음 부호화, 범위 읽기, 주기 접기, 봉인 표. 합성 1년 성능 시험.</div></div>
+    <div class="tl"><div class="t">W2 · 밤 채우기</div><div class="d">한 바퀴, 첫 채우기, 수정 감지, 봉인. 시작 전에 쓰지 않는 키로 키움 실측을 한 번 한다.</div></div>
+    <div class="tl"><div class="t">W3 · 분봉 창고 읽기</div><div class="d">봉인 뒤 수집기 1분봉 정리. 저장 대체도 창고에서.</div><span class="gain">분봉 과거 1.4~2초 → 0.05초</span></div>
+    <div class="tl"><div class="t">W4 · 일·주·월봉과 날짜 바로가기</div><div class="d">첫 쪽 = 창고 + 시세 판 오늘 캔들.</div><span class="gain">일봉 첫 열기 즉시</span></div>
+    <div class="tl"><div class="t">W5 · 투자자·보유 창고 읽기</div><div class="d">투자자 일별(수량·금액), 외국인 보유·신용잔고율을 창고에서.</div><span class="gain">투자자 창 즉시</span></div>
+    <div class="tl"><div class="t">W6 · 수집 밖 거래원 · W7 · ADR·문서</div><div class="d">수집 밖 종목 거래원 창이 비지 않는다.</div></div>
+    <div class="tl"><div class="t">나란히 · 분 요약(M) · 스크리너 원천(S) · 마감 순위(P) · 경계 문구(E)</div><div class="d">미시 지표·프로그램 분봉 31일 → 2년, 스크리너 결과 그대로 키움 없이, 순위 창 날짜 고르기, "MM/DD부터 있습니다".</div></div>
+    <div class="tl"><div class="t">I1 · 지수 3개 실시간 등록</div><div class="d">직결 작업이 합쳐진 뒤. 시세 판에 코스피200 줄도 더한다.</div></div>
+    <div class="tl later"><div class="t">2단계</div><div class="d">옛 분봉 파일 제거, 스크리너 거래소 선택, 장중 되감기, 히트맵·시장 개요 지난 날, 키 없는 사용자 범위 넓히기.</div></div>
+    <div class="tl later"><div class="t">별도 · 디스크</div><div class="d">2TB급 증설과 원본 사본. 지금 속도면 2027년 2월 중순에 찬다.</div></div>
   </div>
 </section>
 
 <section id="terms">
-  <h2><span class="n">08</span>용어</h2>
+  <h2><span class="n">10</span>용어</h2>
   <div class="terms">
-    <div class="term"><b>수집 종목</b><span>수집기가 실시간으로 받는 거래대금 상위 1,900종목(키 10개 × 190).</span></div>
-    <div class="term"><b>수집 밖 종목</b><span>그 밖의 상장 종목, 약 2,400개.</span></div>
-    <div class="term"><b>키 사용자</b><span>자기 증권사 키를 등록한 사용자. 실시간과 주문이 직결이다.</span></div>
+    <div class="term"><b>창고(history.db)</b><span>키움이 과거를 주는 자료를 전 종목 모아 두는 서버 SQLite 저장소.</span></div>
+    <div class="term"><b>봉인</b><span>밤 채우기가 그날 전 종목을 다 넣었다는 표시. 봉인된 날은 창고만 읽는다.</span></div>
+    <div class="term"><b>열린 날</b><span>아직 봉인 안 된 날. 보통 오늘 하루.</span></div>
+    <div class="term"><b>시세 판</b><span>수집기가 30초마다 받는 전 종목 현재가 표(시가·고가·저가·현재가·거래량).</span></div>
+    <div class="term"><b>수집 종목</b><span>수집기가 실시간으로 받는 약 1,900종목(키 10개 × 190).</span></div>
+    <div class="term"><b>수집 저장소</b><span>수집기가 받은 원본(parquet)과 분 요약.</span></div>
+    <div class="term"><b>분 요약</b><span>원본을 분 단위로 접은 작은 파일. 미시 지표를 빠르게 읽게 한다.</span></div>
     <div class="term"><b>직결</b><span>사용자 PC가 자기 키로 키움에 바로 연결하는 것.</span></div>
     <div class="term"><b>허브</b><span>서버가 수집기 실시간을 여러 사용자에게 나눠 보내는 곳.</span></div>
-    <div class="term"><b>창고(history.db)</b><span>키움이 과거를 주는 자료를 전 종목 모아 두는 서버 저장소.</span></div>
-    <div class="term"><b>수집 저장소</b><span>수집기가 받은 원본(parquet)과 분 요약.</span></div>
-    <div class="term"><b>밤 채우기</b><span>수집이 끝난 밤에 창고의 빈 날을 키움에서 받아 채우는 일.</span></div>
-    <div class="term"><b>분 요약</b><span>원본을 분 단위로 접은 작은 파일. 미시 지표를 빠르게 읽게 한다.</span></div>
   </div>
 </section>
 
 </main>
 
 <footer class="wrap">
-  관련 문서: <span class="mono">docs/adr/0003-market-data-is-a-cache.md</span>(창고 도입으로 개정 예정) · <span class="mono">docs/kiwoom-scheduled-disconnects.md</span> · <span class="mono">docs/architecture-and-policies.html</span> · <span class="mono">TODO.md</span>
+  설계 근거: market-data-direction(2026-12-06 승인). 관련 문서: <span class="mono">docs/adr/0003-market-data-is-a-cache.md</span>(창고 도입으로 개정 예정) · <span class="mono">docs/adr/0010</span> · <span class="mono">docs/kiwoom-scheduled-disconnects.md</span> · <span class="mono">docs/architecture-and-policies.html</span> · <span class="mono">TODO.md</span>
 </footer>
 
 </body>
