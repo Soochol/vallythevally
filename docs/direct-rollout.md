@@ -54,7 +54,7 @@
 
 첫 전환은 한 번만 사람이 먼저 한다. 서버 PC의 Caddyfile(컨테이너 `/etc/caddy/Caddyfile`에 거는 호스트 파일)을 이 저장소의 `deploy/multiuser/Caddyfile`로 바꿔 둔다. 이전 Caddyfile은 `admin off`라 소켓이 없으므로, 설치가 소켓이 없음을 알아보면 `docker restart tikk-caddy`(`TIKK_CADDY_RESTART`)를 한 번 한다. 재시작은 연결과 웹소켓을 끊으므로 장 밖에서 한다. 소켓이 생긴 뒤로는 재적재만 하고 연결을 끊지 않는다.
 
-새 `vault-csp.caddy`를 Caddy가 읽은 것이 확인되어야 적용 기록(`<공개 웹 폴더>.csp-applied`)을 남긴다. 재적재·재시작이 실패하면 설치는 이전 `vault-csp.caddy`로 되돌리고 실패로 끝나며, 다시 실행하면 재적재를 다시 시도한다. 설치 뒤 `https://vault.<공개 호스트>/vault.html` 응답의 `Content-Security-Policy`에 `gw.<공개 호스트>`가 없는지(`TIKK_DIRECT=on`일 때) 확인한다.
+설치는 새 웹 폴더 내용(`index.html`·에셋·`vault-csp.caddy`)을 임시 폴더에 만들고 이전 폴더를 백업한 뒤 채운다. 그 다음 Caddy를 재적재(또는 첫 전환의 재시작)하고, 관리 소켓이 살아난 것을 `TIKK_CADDY_WAIT`초(기본 30) 안에 확인해야 적용 기록(`<공개 웹 폴더>.csp-applied`)을 남긴다. 명령의 종료 코드만 믿지 않는다. 재적재·재시작이 실패하거나 소켓이 확인되지 않으면 웹 폴더와 `vault-csp.caddy`를 모두 이전 상태로 되돌리고 실패로 끝나며, 서비스는 다시 띄우지 않는다. 다시 실행하면 재적재를 다시 시도한다. `TIKK_CADDY_RELOAD`만 지정하면 기본 소켓 확인(docker)은 건너뛰고 항상 그 명령으로 재적재한다. `TIKK_WEB_DIR` 끝의 `/`는 무시한다. 설치 뒤 `https://vault.<공개 호스트>/vault.html` 응답의 `Content-Security-Policy`에 `gw.<공개 호스트>`가 없는지(`TIKK_DIRECT=on`일 때) 확인한다.
 
 `deploy/multiuser-install`은 `tikk-api`·`tikk-feed`·`tikk-gw`를 모두 다시 띄우므로 5번이 4번까지의 재시작을 한 번 더 돈다. 설치에 셀 재시작을 맡겨도 되지만 셀 env는 먼저 고쳐 둔다. 순서를 나눠 두는 것은 문제가 났을 때 어느 단계인지 가르기 위해서다.
 

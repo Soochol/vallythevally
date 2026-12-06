@@ -3,11 +3,17 @@ set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 public_host="${TIKK_PUBLIC_HOST:-tikk.trading}"
 web_dir="${TIKK_WEB_DIR:-$HOME/vally-data/tikk-web}"
+web_dir="$(printf '%s' "$web_dir" | sed 's#/*$##')"
 services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service tikk-gw.service}"
 edge="${TIKK_EDGE_URL:-http://127.0.0.1:8081/}"
 limit="${TIKK_RESTART_WAIT:-120}"
 caddy_reload="${TIKK_CADDY_RELOAD:-docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock}"
-caddy_admin_probe="${TIKK_CADDY_ADMIN_PROBE:-docker exec tikk-caddy test -S /tmp/caddy-admin.sock}"
+if [ -n "${TIKK_CADDY_RELOAD:-}" ]; then
+    caddy_admin_probe="${TIKK_CADDY_ADMIN_PROBE:-true}"
+else
+    caddy_admin_probe="${TIKK_CADDY_ADMIN_PROBE:-docker exec tikk-caddy test -S /tmp/caddy-admin.sock}"
+fi
+caddy_wait="${TIKK_CADDY_WAIT:-30}"
 caddy_restart="${TIKK_CADDY_RESTART:-docker restart tikk-caddy}"
 direct="${TIKK_DIRECT:-on}"
 case "$direct" in
@@ -84,25 +90,43 @@ csp_changed=1
 if [ -f "$csp_applied" ] && cmp -s "$stage/vault-csp.caddy" "$csp_applied"; then
     csp_changed=0
 fi
-if [ -f "$web_dir/vault-csp.caddy" ]; then
-    cp -p "$web_dir/vault-csp.caddy" "$stage.previous"
-fi
-rsync -a --delete-after "$stage/" "$web_dir/"
-if [ "$csp_changed" = 1 ]; then
-    if sh -c "$caddy_admin_probe" >/dev/null 2>&1; then
-        sh -c "$caddy_reload"
+previous="$stage.previous"
+mkdir "$previous"
+cp -a "$web_dir/." "$previous/"
+restore_published() {
+    rsync -a --delete-after "$previous/" "$web_dir/" || echo "vally-deploy multiuser-install: 공개 웹 폴더를 이전 상태로 되돌리지 못했습니다. $web_dir를 직접 확인하세요" >&2
+}
+caddy_is_up() {
+    sh -c "$caddy_admin_probe" >/dev/null 2>&1
+}
+wait_for_caddy() {
+    caddy_waited=0
+    while [ "$caddy_waited" -lt "$caddy_wait" ]; do
+        caddy_is_up && return 0
+        caddy_waited=$((caddy_waited + 1))
+        sleep 1
+    done
+    return 1
+}
+apply_caddy() {
+    if caddy_is_up; then
+        sh -c "$caddy_reload" && wait_for_caddy
     else
         echo "vally-deploy multiuser-install: Caddy 관리 소켓이 없어 Caddy를 한 번 다시 시작합니다(이 뒤로는 재적재만 합니다)" >&2
-        sh -c "$caddy_restart"
-    fi || {
-        if [ -f "$stage.previous" ]; then
-            cp -p "$stage.previous" "$web_dir/vault-csp.caddy"
-        else
-            rm -f "$web_dir/vault-csp.caddy"
-        fi
-        echo "vally-deploy multiuser-install: vault-csp.caddy를 바꿨지만 Caddy가 새 설정을 읽지 못해 이전 파일로 되돌렸습니다. TIKK_CADDY_RELOAD·TIKK_CADDY_ADMIN_PROBE·TIKK_CADDY_RESTART로 서버의 Caddy 명령을 확인하세요" >&2
+        sh -c "$caddy_restart" && wait_for_caddy
+    fi
+}
+if ! rsync -a --delete-after "$stage/" "$web_dir/"; then
+    restore_published
+    echo "vally-deploy multiuser-install: 공개 웹 폴더를 채우지 못해 이전 상태로 되돌렸습니다" >&2
+    exit 1
+fi
+if [ "$csp_changed" = 1 ]; then
+    if ! apply_caddy; then
+        restore_published
+        echo "vally-deploy multiuser-install: Caddy가 새 vault-csp.caddy로 다시 읽히거나 관리 소켓이 살아나는 것을 확인하지 못해 웹 폴더와 vault-csp.caddy를 이전 상태로 되돌렸습니다. TIKK_CADDY_RELOAD·TIKK_CADDY_ADMIN_PROBE·TIKK_CADDY_RESTART로 서버의 Caddy 명령을 확인하세요" >&2
         exit 1
-    }
+    fi
     cp "$stage/vault-csp.caddy" "$csp_applied"
 fi
 for service in $services; do

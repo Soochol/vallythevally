@@ -39,19 +39,20 @@ class MultiuserInstallTest(unittest.TestCase):
         self.admin_socket = base / "admin-socket"
         self.reload_fails = base / "reload-fails"
         self.restart_fails = base / "restart-fails"
+        self.restart_leaves_no_socket = base / "restart-leaves-no-socket"
         stub(
             self.stubs,
             "docker",
             f'echo "docker $*" >> "{self.calls}"\n'
-            f'case "$*" in\n  *"test -S"*) [ -e "{self.admin_socket}" ] ;;\n  *"caddy reload"*) [ ! -e "{self.reload_fails}" ] ;;\n  "restart "*) [ ! -e "{self.restart_fails}" ] ;;\nesac\n',
+            f'case "$*" in\n  *"test -S"*) [ -e "{self.admin_socket}" ] ;;\n  *"caddy reload"*) [ ! -e "{self.reload_fails}" ] ;;\n  "restart "*) [ ! -e "{self.restart_fails}" ] && {{ [ -e "{self.restart_leaves_no_socket}" ] || touch "{self.admin_socket}"; }} ;;\nesac\n',
         )
         stub(self.stubs, "curl", "exit 0\n")
         stub(self.stubs, "sleep", "exit 0\n")
-        stub(self.stubs, "rsync", 'for last; do :; done\ncp -a "$(eval echo \\$$(($# - 1)))." "$last"\n')
+        stub(self.stubs, "rsync", 'shift 2\nfind "$2" -mindepth 1 -delete\ncp -a "$1." "$2"\n')
 
     def install(self, **env):
         full = {key: value for key, value in os.environ.items() if not key.startswith("TIKK_")}
-        full.update({"HOME": self.temp.name, "PATH": f"{self.stubs}:{full['PATH']}", "TIKK_WEB_DIR": str(self.web_dir), "TIKK_PUBLIC_HOST": "tikk.test", "TIKK_RESTART_WAIT": "2"})
+        full.update({"HOME": self.temp.name, "PATH": f"{self.stubs}:{full['PATH']}", "TIKK_WEB_DIR": str(self.web_dir), "TIKK_PUBLIC_HOST": "tikk.test", "TIKK_RESTART_WAIT": "2", "TIKK_CADDY_WAIT": "2"})
         full.update(env)
         return subprocess.run([str(self.root / "deploy" / "multiuser-install")], cwd="/", env=full, capture_output=True, text=True, timeout=60)
 
@@ -128,6 +129,56 @@ class MultiuserInstallTest(unittest.TestCase):
         self.restart_fails.unlink()
         self.assertEqual(self.install().returncode, 0)
         self.assertEqual(len(self.restart_calls()), 2)
+
+    def test_a_failed_rollback_to_the_gateway_mode_puts_back_both_the_published_page_and_the_import_file(self):
+        self.admin_socket.touch()
+        self.assertEqual(self.install().returncode, 0)
+        self.assertIn('name="tikk-direct"', self.published())
+        self.reload_fails.touch()
+        failed = self.install(TIKK_DIRECT="off")
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn('name="tikk-direct"', self.published())
+        self.assertEqual(self.live_csp(), "import vault-csp-direct\n")
+        self.assertEqual(len(self.reload_calls()), 2)
+        self.assertEqual(len(self.restarted()), 3, "실패한 설치는 서비스를 다시 띄우지 않는다")
+        self.reload_fails.unlink()
+        self.assertEqual(self.install(TIKK_DIRECT="off").returncode, 0)
+        self.assertNotIn('name="tikk-direct"', self.published())
+        self.assertEqual(self.live_csp(), "import vault-csp-gateway\n")
+        self.assertEqual(len(self.reload_calls()), 3)
+
+    def test_a_restart_that_exits_zero_but_leaves_no_socket_is_a_failure_and_is_not_recorded_as_applied(self):
+        self.restart_leaves_no_socket.touch()
+        failed = self.install()
+        self.assertEqual(failed.returncode, 1)
+        self.assertEqual(list(self.web_dir.iterdir()), [])
+        self.assertFalse(Path(str(self.web_dir) + ".csp-applied").exists())
+        self.restart_leaves_no_socket.unlink()
+        self.admin_socket.touch()
+        again = self.install()
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(len(self.reload_calls()), 1)
+        self.assertTrue(Path(str(self.web_dir) + ".csp-applied").exists())
+
+    def test_a_restart_that_brings_the_socket_up_is_recorded_and_not_repeated(self):
+        self.assertEqual(self.install().returncode, 0)
+        self.assertTrue(self.admin_socket.exists())
+        self.assertEqual(Path(str(self.web_dir) + ".csp-applied").read_text(), "import vault-csp-direct\n")
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(len(self.restart_calls()), 1)
+
+    def test_a_trailing_slash_on_the_web_folder_keeps_the_applied_record_beside_it(self):
+        self.admin_socket.touch()
+        self.assertEqual(self.install(TIKK_WEB_DIR=str(self.web_dir) + "/").returncode, 0)
+        self.assertTrue(Path(str(self.web_dir) + ".csp-applied").exists())
+        self.assertEqual(self.install(TIKK_WEB_DIR=str(self.web_dir) + "/").returncode, 0)
+        self.assertEqual(len(self.reload_calls()), 1)
+
+    def test_replacing_only_the_reload_command_skips_the_default_socket_check(self):
+        result = self.install(TIKK_CADDY_RELOAD="echo custom-reload >> " + str(self.calls))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("custom-reload", self.calls.read_text())
+        self.assertEqual(self.docker_calls(), [])
 
     def test_the_caddy_commands_can_be_replaced(self):
         result = self.install(TIKK_CADDY_ADMIN_PROBE="true", TIKK_CADDY_RELOAD="echo custom-reload >> " + str(self.calls))
