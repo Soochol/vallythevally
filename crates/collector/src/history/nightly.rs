@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -11,17 +12,35 @@ use tokio::sync::watch;
 
 use crate::calendar::Calendar;
 use crate::history::adjust::{RebuildFailure, detect_daily_mismatch, process_pending_adjustments, record_detected_adjustment};
+use crate::history::backfill_plan::{index_feeds, stock_flow_series_ordered, stock_ohlcv_feeds_ordered};
 use crate::history::client::FetchError;
 use crate::history::run::{FetchContext, UniverseStock, kind_name};
 use crate::history::schedule::{in_working_window, observation_days_between, retry_delay_for_attempt};
 use crate::history::status::{KindProgress, NightlyStatus};
 use crate::history::wire::{
-    HistoryCursor, HistoryFetchRequest, HistoryPayload, HistoryRequestKind, WireInvestorSide, WireInvestorUnit, WireMarket, WireVenue,
+    HistoryCursor, HistoryFetchRequest, HistoryFetchResponse, HistoryPayload, HistoryRequestKind, WireInvestorSide, WireInvestorUnit, WireMarket,
+    WireVenue,
 };
-use crate::history::{INDEX_CODES, ROWS_PER_PAGE_KA20005};
+use crate::history::ROWS_PER_PAGE_KA20005;
 
 const MAX_LANE_LOST_RESTARTS: usize = 3;
 const MINUTE_PAGE_ROWS: usize = 900;
+
+fn market_from_flag(flag: u8) -> WireMarket {
+    if flag == 0 { WireMarket::Kospi } else { WireMarket::Kosdaq }
+}
+
+fn wire_venue_from_flag(flag: u8) -> WireVenue {
+    if flag == 0 { WireVenue::Krx } else { WireVenue::Combined }
+}
+
+fn venue_from_flag(flag: u8) -> Venue {
+    if flag == 0 { Venue::Krx } else { Venue::Combined }
+}
+
+fn all_scan_pairs() -> Vec<(u8, u8)> {
+    vec![(0, 0), (0, 1), (1, 0), (1, 1)]
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InvestorScanKey {
@@ -34,28 +53,12 @@ pub struct InvestorScanKey {
 impl InvestorScanKey {
     fn all() -> Vec<Self> {
         let mut keys = Vec::with_capacity(16);
-        for market in 0..2u8 {
-            for venue in 0..2u8 {
-                for side in 0..2u8 {
-                    for unit in 0..2u8 {
-                        keys.push(Self { market, venue, side, unit });
-                    }
-                }
+        for (market, venue) in all_scan_pairs() {
+            for (side, unit) in all_scan_pairs() {
+                keys.push(Self { market, venue, side, unit });
             }
         }
         keys
-    }
-
-    fn wire_market(self) -> WireMarket {
-        if self.market == 0 { WireMarket::Kospi } else { WireMarket::Kosdaq }
-    }
-
-    fn wire_venue(self) -> WireVenue {
-        if self.venue == 0 { WireVenue::Krx } else { WireVenue::Combined }
-    }
-
-    fn venue(self) -> Venue {
-        if self.venue == 0 { Venue::Krx } else { Venue::Combined }
     }
 
     fn wire_side(self) -> WireInvestorSide {
@@ -75,25 +78,7 @@ pub struct ProgramScanKey {
 
 impl ProgramScanKey {
     fn all() -> Vec<Self> {
-        let mut keys = Vec::with_capacity(4);
-        for market in 0..2u8 {
-            for venue in 0..2u8 {
-                keys.push(Self { market, venue });
-            }
-        }
-        keys
-    }
-
-    fn wire_market(self) -> WireMarket {
-        if self.market == 0 { WireMarket::Kospi } else { WireMarket::Kosdaq }
-    }
-
-    fn wire_venue(self) -> WireVenue {
-        if self.venue == 0 { WireVenue::Krx } else { WireVenue::Combined }
-    }
-
-    fn venue(self) -> Venue {
-        if self.venue == 0 { Venue::Krx } else { Venue::Combined }
+        all_scan_pairs().into_iter().map(|(market, venue)| Self { market, venue }).collect()
     }
 }
 
@@ -132,17 +117,12 @@ impl NightlyRetryState {
     }
 
     fn record_failure(&mut self, day: KstDate, kind: DataKind, failed: FailedTargets, now: KstTime) -> KstTime {
-        let prev_attempt = self.entries.get(&(day, kind)).map(|entry| entry.attempt);
-        let delay_attempt = prev_attempt.unwrap_or(0);
+        let delay_attempt = self.entries.get(&(day, kind)).map_or(0, |entry| entry.attempt);
         let delay = retry_delay_for_attempt(delay_attempt);
         let next_retry_at = now.plus_secs(delay.as_secs() as i64);
         self.entries.insert(
             (day, kind),
-            KindRetry {
-                failed,
-                attempt: delay_attempt.saturating_add(1),
-                next_retry_at,
-            },
+            KindRetry { failed, attempt: delay_attempt.saturating_add(1), next_retry_at },
         );
         next_retry_at
     }
@@ -165,7 +145,89 @@ enum TargetError {
     DailyLimit(String),
     WindowClosed,
     Shutdown,
+    Aborted,
     Failed(String),
+}
+
+enum StepStop {
+    DailyLimit(String),
+    WindowClosed,
+    Shutdown,
+}
+
+impl StepStop {
+    fn into_outcome(self) -> NightlyOutcome {
+        match self {
+            StepStop::DailyLimit(msg) => NightlyOutcome::DailyLimitReached(msg),
+            StepStop::WindowClosed => NightlyOutcome::WindowClosed,
+            StepStop::Shutdown => NightlyOutcome::Shutdown,
+        }
+    }
+}
+
+struct StepOutcome<K> {
+    progress: KindProgress,
+    failed: BTreeSet<K>,
+    stop: Option<StepStop>,
+    last_error: Option<String>,
+}
+
+#[derive(Clone, Copy)]
+struct NightlyEnv<'a> {
+    ctx: &'a FetchContext<'a>,
+    calendar: &'a Calendar,
+}
+
+impl NightlyEnv<'_> {
+    fn check_can_continue(&self, shutdown: &watch::Receiver<bool>, aborted: &AtomicBool) -> Result<(), TargetError> {
+        if aborted.load(Ordering::Relaxed) {
+            return Err(TargetError::Aborted);
+        }
+        if *shutdown.borrow() {
+            return Err(TargetError::Shutdown);
+        }
+        if !in_working_window(self.calendar, self.ctx.clock.now()) {
+            return Err(TargetError::WindowClosed);
+        }
+        Ok(())
+    }
+
+    async fn fetch_pages<Acc, Step>(
+        &self,
+        kind: HistoryRequestKind,
+        unknown_as_empty: bool,
+        shutdown: &mut watch::Receiver<bool>,
+        aborted: &AtomicBool,
+        mut step: Step,
+    ) -> Result<Acc, TargetError>
+    where
+        Acc: Default,
+        Step: FnMut(&mut Acc, HistoryFetchResponse) -> Result<bool, TargetError>,
+    {
+        'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
+            let mut cursor: Option<HistoryCursor> = None;
+            let mut acc = Acc::default();
+            loop {
+                self.check_can_continue(shutdown, aborted)?;
+                let req = HistoryFetchRequest { kind: kind.clone(), cursor };
+                match self.ctx.fetch(&req, shutdown).await {
+                    Ok(response) => {
+                        let next = response.next.clone();
+                        let done = step(&mut acc, response)?;
+                        if done || next.is_none() {
+                            return Ok(acc);
+                        }
+                        cursor = next;
+                    }
+                    Err(FetchError::UnknownSymbol) if unknown_as_empty => return Ok(Acc::default()),
+                    Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
+                    Err(FetchError::DailyLimit(msg)) => return Err(TargetError::DailyLimit(msg)),
+                    Err(err) => return Err(TargetError::Failed(err.to_string())),
+                }
+            }
+        }
+        Err(TargetError::Failed("연속조회 재시도 한도를 넘었습니다".to_owned()))
+    }
 }
 
 pub fn unsealed_days(seals: &BTreeMap<DataKind, KstDate>, calendar: &Calendar, latest: KstDate) -> Vec<KstDate> {
@@ -173,8 +235,7 @@ pub fn unsealed_days(seals: &BTreeMap<DataKind, KstDate>, calendar: &Calendar, l
         return vec![latest];
     }
     let min_sealed = seals.values().copied().min().unwrap();
-    let all_sealed = DataKind::ALL.iter().all(|kind| seals.contains_key(kind));
-    if all_sealed {
+    if DataKind::ALL.iter().all(|kind| seals.contains_key(kind)) {
         observation_days_between(calendar, min_sealed, latest)
     } else {
         let mut days = Vec::new();
@@ -187,226 +248,119 @@ pub fn unsealed_days(seals: &BTreeMap<DataKind, KstDate>, calendar: &Calendar, l
 }
 
 fn all_ohlcv_feeds(universe: &[UniverseStock]) -> Vec<Feed> {
-    let mut feeds = Vec::with_capacity(universe.len() * 2 + INDEX_CODES.len());
-    for stock in universe {
-        feeds.push(Feed::Stock(stock.code, Venue::Krx));
-        if stock.nxt_enabled {
-            feeds.push(Feed::Stock(stock.code, Venue::Combined));
-            feeds.push(Feed::Stock(stock.code, Venue::Nxt));
-        }
-    }
-    for index in INDEX_CODES {
-        feeds.push(Feed::Index(index));
-    }
+    let mut feeds = stock_ohlcv_feeds_ordered(universe);
+    feeds.extend(index_feeds());
     feeds
 }
 
-fn all_investor_or_program_series(universe: &[UniverseStock]) -> Vec<(StockCode, Venue)> {
-    let mut out = Vec::with_capacity(universe.len() * 2);
-    for stock in universe {
-        out.push((stock.code, Venue::Krx));
-        if stock.nxt_enabled {
-            out.push((stock.code, Venue::Combined));
+fn match_single_day_page<W, T>(
+    rows: Vec<W>,
+    empty_response: bool,
+    target_day: KstDate,
+    matched: &mut Option<T>,
+    day_of: fn(&T) -> KstDate,
+) -> Result<bool, TargetError>
+where
+    T: TryFrom<W, Error = String>,
+{
+    let mut oldest_in_page: Option<KstDate> = None;
+    for wire_row in rows {
+        let row = T::try_from(wire_row).map_err(TargetError::Failed)?;
+        let day = day_of(&row);
+        oldest_in_page = Some(oldest_in_page.map_or(day, |prev| prev.min(day)));
+        if day == target_day && matched.is_none() {
+            *matched = Some(row);
         }
     }
-    out
-}
-
-fn check_can_continue(calendar: &Calendar, ctx: &FetchContext<'_>, shutdown: &watch::Receiver<bool>, aborted: &AtomicBool) -> Result<(), TargetError> {
-    if aborted.load(Ordering::Relaxed) {
-        return Err(TargetError::WindowClosed);
-    }
-    if *shutdown.borrow() {
-        return Err(TargetError::Shutdown);
-    }
-    if !in_working_window(calendar, ctx.clock.now()) {
-        return Err(TargetError::WindowClosed);
-    }
-    Ok(())
+    Ok(empty_response || oldest_in_page.is_some_and(|oldest| oldest <= target_day))
 }
 
 async fn fetch_daily_for_feed(
-    ctx: &FetchContext<'_>,
-    calendar: &Calendar,
-    feed: Feed,
-    target_day: KstDate,
-    latest_closed_day: KstDate,
-    mut shutdown: watch::Receiver<bool>,
-    aborted: &AtomicBool,
+    env: NightlyEnv<'_>, feed: Feed, target_day: KstDate, latest_closed_day: KstDate, mut shutdown: watch::Receiver<bool>, aborted: &AtomicBool,
 ) -> Result<Vec<DailyBar>, TargetError> {
     let kind = match feed {
-        Feed::Stock(code, venue) => HistoryRequestKind::Daily {
-            code: code.as_str().to_owned(),
-            venue: venue.into(),
-            base: latest_closed_day.yyyymmdd(),
-        },
-        Feed::Index(code) => HistoryRequestKind::IndexDaily {
-            code: code.as_str().to_owned(),
-            base: target_day.yyyymmdd(),
-        },
+        Feed::Stock(code, venue) => HistoryRequestKind::Daily { code: code.as_str().to_owned(), venue: venue.into(), base: latest_closed_day.yyyymmdd() },
+        Feed::Index(code) => HistoryRequestKind::IndexDaily { code: code.as_str().to_owned(), base: target_day.yyyymmdd() },
     };
     let single_page = matches!(feed, Feed::Index(_)) || target_day == latest_closed_day;
-    'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-        let mut cursor: Option<HistoryCursor> = None;
-        let mut by_day: BTreeMap<KstDate, DailyBar> = BTreeMap::new();
-        loop {
-            check_can_continue(calendar, ctx, &shutdown, aborted)?;
-            let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-            match ctx.fetch(&req, &mut shutdown).await {
-                Ok(response) => {
-                    let (rows, empty_response) = match response.payload {
-                        HistoryPayload::Daily { rows, empty_response } => (rows, empty_response),
-                        other => return Err(TargetError::Failed(format!("예상치 못한 일봉 응답 형식: {other:?}"))),
-                    };
-                    let mut oldest_in_page: Option<KstDate> = None;
-                    for wire_row in rows {
-                        let bar = DailyBar::try_from(wire_row).map_err(TargetError::Failed)?;
-                        oldest_in_page = Some(oldest_in_page.map_or(bar.day, |prev| prev.min(bar.day)));
-                        by_day.entry(bar.day).or_insert(bar);
-                    }
-                    if single_page
-                        || empty_response
-                        || response.next.is_none()
-                        || oldest_in_page.is_some_and(|oldest| oldest <= target_day)
-                    {
-                        return Ok(by_day.into_values().collect());
-                    }
-                    cursor = response.next;
-                }
-                Err(FetchError::UnknownSymbol) => return Ok(Vec::new()),
-                Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                Err(FetchError::DailyLimit(msg)) => return Err(TargetError::DailyLimit(msg)),
-                Err(err) => return Err(TargetError::Failed(err.to_string())),
+    let by_day: BTreeMap<KstDate, DailyBar> = env
+        .fetch_pages(kind, true, &mut shutdown, aborted, |by_day: &mut BTreeMap<KstDate, DailyBar>, response| {
+            let (rows, empty_response) = match response.payload {
+                HistoryPayload::Daily { rows, empty_response } => (rows, empty_response),
+                other => return Err(TargetError::Failed(format!("예상치 못한 일봉 응답 형식: {other:?}"))),
+            };
+            let mut oldest_in_page: Option<KstDate> = None;
+            for wire_row in rows {
+                let bar = DailyBar::try_from(wire_row).map_err(TargetError::Failed)?;
+                oldest_in_page = Some(oldest_in_page.map_or(bar.day, |prev| prev.min(bar.day)));
+                by_day.entry(bar.day).or_insert(bar);
             }
-        }
-    }
-    Err(TargetError::Failed("일봉 연속조회 재시도 한도를 넘었습니다".to_owned()))
+            Ok(single_page || empty_response || oldest_in_page.is_some_and(|oldest| oldest <= target_day))
+        })
+        .await?;
+    Ok(by_day.into_values().collect())
 }
 
 async fn fetch_minute_for_feed(
-    ctx: &FetchContext<'_>,
-    calendar: &Calendar,
-    feed: Feed,
-    target_day: KstDate,
-    latest_closed_day: KstDate,
-    mut shutdown: watch::Receiver<bool>,
-    aborted: &AtomicBool,
+    env: NightlyEnv<'_>, feed: Feed, target_day: KstDate, latest_closed_day: KstDate, mut shutdown: watch::Receiver<bool>, aborted: &AtomicBool,
 ) -> Result<Option<MinuteDay>, TargetError> {
     let (kind, page_limit) = match feed {
-        Feed::Stock(code, venue) => (
-            HistoryRequestKind::Minute {
-                code: code.as_str().to_owned(),
-                venue: venue.into(),
-                base: latest_closed_day.yyyymmdd(),
-            },
-            MINUTE_PAGE_ROWS,
-        ),
-        Feed::Index(code) => (
-            HistoryRequestKind::IndexMinute {
-                code: code.as_str().to_owned(),
-                base: target_day.yyyymmdd(),
-            },
-            ROWS_PER_PAGE_KA20005,
-        ),
+        Feed::Stock(code, venue) => (HistoryRequestKind::Minute { code: code.as_str().to_owned(), venue: venue.into(), base: latest_closed_day.yyyymmdd() }, MINUTE_PAGE_ROWS),
+        Feed::Index(code) => (HistoryRequestKind::IndexMinute { code: code.as_str().to_owned(), base: target_day.yyyymmdd() }, ROWS_PER_PAGE_KA20005),
     };
     let same_day_base = matches!(feed, Feed::Index(_)) || target_day == latest_closed_day;
-    'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-        let mut cursor: Option<HistoryCursor> = None;
-        let mut bars_for_day: BTreeMap<MinuteOfDay, MinuteBar> = BTreeMap::new();
-        loop {
-            check_can_continue(calendar, ctx, &shutdown, aborted)?;
-            let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-            match ctx.fetch(&req, &mut shutdown).await {
-                Ok(response) => {
-                    let (rows, empty_response) = match response.payload {
-                        HistoryPayload::Minute { rows, empty_response } => (rows, empty_response),
-                        other => return Err(TargetError::Failed(format!("예상치 못한 분봉 응답 형식: {other:?}"))),
-                    };
-                    let mut oldest_in_page: Option<KstDate> = None;
-                    for wire_row in rows {
-                        let (day, bar) = <(KstDate, MinuteBar)>::try_from(wire_row).map_err(TargetError::Failed)?;
-                        oldest_in_page = Some(oldest_in_page.map_or(day, |prev| prev.min(day)));
-                        if day == target_day {
-                            bars_for_day.entry(bar.minute()).or_insert(bar);
-                        }
-                    }
-                    let done = empty_response
-                        || response.next.is_none()
-                        || oldest_in_page.is_some_and(|oldest| oldest < target_day)
-                        || (same_day_base && response.raw_row_count < page_limit);
-                    if done {
-                        if bars_for_day.is_empty() {
-                            return Ok(None);
-                        }
-                        let bars: Vec<MinuteBar> = bars_for_day.into_values().collect();
-                        let minute_day = MinuteDay::new(target_day, bars).map_err(|err| TargetError::Failed(err.to_string()))?;
-                        return Ok(Some(minute_day));
-                    }
-                    cursor = response.next;
+    let bars_for_day: BTreeMap<MinuteOfDay, MinuteBar> = env
+        .fetch_pages(kind, true, &mut shutdown, aborted, |bars_for_day: &mut BTreeMap<MinuteOfDay, MinuteBar>, response| {
+            let raw_row_count = response.raw_row_count;
+            let (rows, empty_response) = match response.payload {
+                HistoryPayload::Minute { rows, empty_response } => (rows, empty_response),
+                other => return Err(TargetError::Failed(format!("예상치 못한 분봉 응답 형식: {other:?}"))),
+            };
+            let mut oldest_in_page: Option<KstDate> = None;
+            for wire_row in rows {
+                let (day, bar) = <(KstDate, MinuteBar)>::try_from(wire_row).map_err(TargetError::Failed)?;
+                oldest_in_page = Some(oldest_in_page.map_or(day, |prev| prev.min(day)));
+                if day == target_day {
+                    bars_for_day.entry(bar.minute()).or_insert(bar);
                 }
-                Err(FetchError::UnknownSymbol) => return Ok(None),
-                Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                Err(FetchError::DailyLimit(msg)) => return Err(TargetError::DailyLimit(msg)),
-                Err(err) => return Err(TargetError::Failed(err.to_string())),
             }
-        }
+            Ok(empty_response || oldest_in_page.is_some_and(|oldest| oldest < target_day) || (same_day_base && raw_row_count < page_limit))
+        })
+        .await?;
+    if bars_for_day.is_empty() {
+        return Ok(None);
     }
-    Err(TargetError::Failed("분봉 연속조회 재시도 한도를 넘었습니다".to_owned()))
+    MinuteDay::new(target_day, bars_for_day.into_values().collect()).map(Some).map_err(|err| TargetError::Failed(err.to_string()))
+}
+
+fn collect_scan_rows<W, T>(rows: Vec<W>, empty_response: bool, out: &mut Vec<(StockCode, T)>) -> Result<bool, TargetError>
+where
+    (StockCode, T): TryFrom<W, Error = String>,
+{
+    for wire_row in rows {
+        out.push(<(StockCode, T)>::try_from(wire_row).map_err(TargetError::Failed)?);
+    }
+    Ok(empty_response)
 }
 
 async fn fetch_investor_scan(
-    ctx: &FetchContext<'_>,
-    calendar: &Calendar,
-    scan: InvestorScanKey,
-    target_day: KstDate,
-    mut shutdown: watch::Receiver<bool>,
-    aborted: &AtomicBool,
+    env: NightlyEnv<'_>, scan: InvestorScanKey, target_day: KstDate, mut shutdown: watch::Receiver<bool>, aborted: &AtomicBool,
 ) -> Result<Vec<(StockCode, InvestorDay)>, TargetError> {
     let kind = HistoryRequestKind::InvestorAfterClose {
-        market: scan.wire_market(),
-        venue: scan.wire_venue(),
+        market: market_from_flag(scan.market),
+        venue: wire_venue_from_flag(scan.venue),
         day: target_day.yyyymmdd(),
         side: scan.wire_side(),
         unit: scan.wire_unit(),
     };
-    'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-        let mut cursor: Option<HistoryCursor> = None;
-        let mut out = Vec::new();
-        loop {
-            check_can_continue(calendar, ctx, &shutdown, aborted)?;
-            let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-            match ctx.fetch(&req, &mut shutdown).await {
-                Ok(response) => {
-                    let (rows, empty_response) = match response.payload {
-                        HistoryPayload::InvestorAfterClose { rows, empty_response } => (rows, empty_response),
-                        other => return Err(TargetError::Failed(format!("예상치 못한 장마감 투자자 응답 형식: {other:?}"))),
-                    };
-                    for wire_row in rows {
-                        let parsed = <(StockCode, InvestorDay)>::try_from(wire_row).map_err(TargetError::Failed)?;
-                        out.push(parsed);
-                    }
-                    if empty_response || response.next.is_none() {
-                        return Ok(out);
-                    }
-                    cursor = response.next;
-                }
-                Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                Err(FetchError::DailyLimit(msg)) => return Err(TargetError::DailyLimit(msg)),
-                Err(err) => return Err(TargetError::Failed(err.to_string())),
-            }
-        }
-    }
-    Err(TargetError::Failed("장마감 투자자 연속조회 재시도 한도를 넘었습니다".to_owned()))
+    env.fetch_pages(kind, false, &mut shutdown, aborted, |out, response| match response.payload {
+        HistoryPayload::InvestorAfterClose { rows, empty_response } => collect_scan_rows(rows, empty_response, out),
+        other => Err(TargetError::Failed(format!("예상치 못한 장마감 투자자 응답 형식: {other:?}"))),
+    }).await
 }
 
 async fn fetch_past_investor_for_stock(
-    ctx: &FetchContext<'_>,
-    calendar: &Calendar,
-    code: StockCode,
-    venue: Venue,
-    target_day: KstDate,
-    mut shutdown: watch::Receiver<bool>,
-    aborted: &AtomicBool,
+    env: NightlyEnv<'_>, code: StockCode, venue: Venue, target_day: KstDate, mut shutdown: watch::Receiver<bool>, aborted: &AtomicBool,
 ) -> Result<Vec<InvestorDay>, TargetError> {
     let combos = [
         (WireInvestorSide::Buy, WireInvestorUnit::Amount),
@@ -416,216 +370,211 @@ async fn fetch_past_investor_for_stock(
     ];
     let mut collected = Vec::new();
     for (side, unit) in combos {
-        let kind = HistoryRequestKind::InvestorHistory {
-            code: code.as_str().to_owned(),
-            venue: venue.into(),
-            dt: target_day.yyyymmdd(),
-            side,
-            unit,
-        };
-        let mut found_for_combo = false;
-        for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-            let mut cursor: Option<HistoryCursor> = None;
-            let mut combo_rows = Vec::new();
-            let mut restart = false;
-            loop {
-                check_can_continue(calendar, ctx, &shutdown, aborted)?;
-                let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-                match ctx.fetch(&req, &mut shutdown).await {
-                    Ok(response) => {
-                        let (rows, empty_response) = match response.payload {
-                            HistoryPayload::InvestorHistory { rows, empty_response } => (rows, empty_response),
-                            other => return Err(TargetError::Failed(format!("예상치 못한 투자자 이력 응답 형식: {other:?}"))),
-                        };
-                        let mut oldest_in_page: Option<KstDate> = None;
-                        for wire_row in rows {
-                            let row = InvestorDay::try_from(wire_row).map_err(TargetError::Failed)?;
-                            oldest_in_page = Some(oldest_in_page.map_or(row.day, |prev| prev.min(row.day)));
-                            if row.day == target_day {
-                                combo_rows.push(row);
-                            }
-                        }
-                        if empty_response
-                            || response.next.is_none()
-                            || oldest_in_page.is_some_and(|oldest| oldest <= target_day)
-                        {
-                            collected.extend(combo_rows);
-                            found_for_combo = true;
-                            break;
-                        }
-                        cursor = response.next;
+        let kind = HistoryRequestKind::InvestorHistory { code: code.as_str().to_owned(), venue: venue.into(), dt: target_day.yyyymmdd(), side, unit };
+        let combo_rows: Vec<InvestorDay> = env
+            .fetch_pages(kind, true, &mut shutdown, aborted, |combo_rows: &mut Vec<InvestorDay>, response| {
+                let (rows, empty_response) = match response.payload {
+                    HistoryPayload::InvestorHistory { rows, empty_response } => (rows, empty_response),
+                    other => return Err(TargetError::Failed(format!("예상치 못한 투자자 이력 응답 형식: {other:?}"))),
+                };
+                let mut oldest_in_page: Option<KstDate> = None;
+                for wire_row in rows {
+                    let row = InvestorDay::try_from(wire_row).map_err(TargetError::Failed)?;
+                    oldest_in_page = Some(oldest_in_page.map_or(row.day, |prev| prev.min(row.day)));
+                    if row.day == target_day {
+                        combo_rows.push(row);
                     }
-                    Err(FetchError::UnknownSymbol) => {
-                        found_for_combo = true;
-                        break;
-                    }
-                    Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => {
-                        restart = true;
-                        break;
-                    }
-                    Err(FetchError::DailyLimit(msg)) => return Err(TargetError::DailyLimit(msg)),
-                    Err(err) => return Err(TargetError::Failed(err.to_string())),
                 }
-            }
-            if !restart {
-                break;
-            }
-        }
-        if !found_for_combo {
-            return Err(TargetError::Failed("투자자 이력 연속조회 재시도 한도를 넘었습니다".to_owned()));
-        }
+                Ok(empty_response || oldest_in_page.is_some_and(|oldest| oldest <= target_day))
+            })
+            .await?;
+        collected.extend(combo_rows);
     }
     Ok(collected)
 }
 
 async fn fetch_program_scan(
-    ctx: &FetchContext<'_>,
-    calendar: &Calendar,
-    scan: ProgramScanKey,
-    target_day: KstDate,
-    mut shutdown: watch::Receiver<bool>,
-    aborted: &AtomicBool,
+    env: NightlyEnv<'_>, scan: ProgramScanKey, target_day: KstDate, mut shutdown: watch::Receiver<bool>, aborted: &AtomicBool,
 ) -> Result<Vec<(StockCode, ProgramDay)>, TargetError> {
-    let kind = HistoryRequestKind::ProgramDaily {
-        market: scan.wire_market(),
-        venue: scan.wire_venue(),
-        dt: target_day.yyyymmdd(),
-    };
-    'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-        let mut cursor: Option<HistoryCursor> = None;
-        let mut out = Vec::new();
-        loop {
-            check_can_continue(calendar, ctx, &shutdown, aborted)?;
-            let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-            match ctx.fetch(&req, &mut shutdown).await {
-                Ok(response) => {
-                    let (rows, empty_response) = match response.payload {
-                        HistoryPayload::ProgramDaily { rows, empty_response } => (rows, empty_response),
-                        other => return Err(TargetError::Failed(format!("예상치 못한 프로그램 응답 형식: {other:?}"))),
-                    };
-                    for wire_row in rows {
-                        let parsed = <(StockCode, ProgramDay)>::try_from(wire_row).map_err(TargetError::Failed)?;
-                        out.push(parsed);
-                    }
-                    if empty_response || response.next.is_none() {
-                        return Ok(out);
-                    }
-                    cursor = response.next;
-                }
-                Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                Err(FetchError::DailyLimit(msg)) => return Err(TargetError::DailyLimit(msg)),
-                Err(err) => return Err(TargetError::Failed(err.to_string())),
-            }
-        }
-    }
-    Err(TargetError::Failed("프로그램 연속조회 재시도 한도를 넘었습니다".to_owned()))
+    let kind = HistoryRequestKind::ProgramDaily { market: market_from_flag(scan.market), venue: wire_venue_from_flag(scan.venue), dt: target_day.yyyymmdd() };
+    env.fetch_pages(kind, false, &mut shutdown, aborted, |out, response| match response.payload {
+        HistoryPayload::ProgramDaily { rows, empty_response } => collect_scan_rows(rows, empty_response, out),
+        other => Err(TargetError::Failed(format!("예상치 못한 프로그램 응답 형식: {other:?}"))),
+    }).await
 }
 
 async fn fetch_foreign_for_stock(
-    ctx: &FetchContext<'_>,
-    calendar: &Calendar,
-    code: StockCode,
-    target_day: KstDate,
-    mut shutdown: watch::Receiver<bool>,
-    aborted: &AtomicBool,
+    env: NightlyEnv<'_>, code: StockCode, target_day: KstDate, mut shutdown: watch::Receiver<bool>, aborted: &AtomicBool,
 ) -> Result<Option<ForeignHoldingDay>, TargetError> {
     let kind = HistoryRequestKind::ForeignHolding { code: code.as_str().to_owned() };
-    'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-        let mut cursor: Option<HistoryCursor> = None;
-        let mut matched: Option<ForeignHoldingDay> = None;
-        loop {
-            check_can_continue(calendar, ctx, &shutdown, aborted)?;
-            let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-            match ctx.fetch(&req, &mut shutdown).await {
-                Ok(response) => {
-                    ctx.record_ka10008_page_rows(response.raw_row_count);
-                    let (rows, empty_response) = match response.payload {
-                        HistoryPayload::ForeignHolding { rows, empty_response } => (rows, empty_response),
-                        other => return Err(TargetError::Failed(format!("예상치 못한 외국인보유 응답 형식: {other:?}"))),
-                    };
-                    let mut oldest_in_page: Option<KstDate> = None;
-                    for wire_row in rows {
-                        let row = ForeignHoldingDay::try_from(wire_row).map_err(TargetError::Failed)?;
-                        oldest_in_page = Some(oldest_in_page.map_or(row.day, |prev| prev.min(row.day)));
-                        if row.day == target_day && matched.is_none() {
-                            matched = Some(row);
-                        }
-                    }
-                    if empty_response
-                        || response.next.is_none()
-                        || oldest_in_page.is_some_and(|oldest| oldest <= target_day)
-                    {
-                        return Ok(matched);
-                    }
-                    cursor = response.next;
-                }
-                Err(FetchError::UnknownSymbol) => return Ok(None),
-                Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                Err(FetchError::DailyLimit(msg)) => return Err(TargetError::DailyLimit(msg)),
-                Err(err) => return Err(TargetError::Failed(err.to_string())),
-            }
-        }
-    }
-    Err(TargetError::Failed("외국인보유 연속조회 재시도 한도를 넘었습니다".to_owned()))
+    env.fetch_pages(kind, true, &mut shutdown, aborted, |matched, response| {
+        env.ctx.record_ka10008_page_rows(response.raw_row_count);
+        let (rows, empty_response) = match response.payload {
+            HistoryPayload::ForeignHolding { rows, empty_response } => (rows, empty_response),
+            other => return Err(TargetError::Failed(format!("예상치 못한 외국인보유 응답 형식: {other:?}"))),
+        };
+        match_single_day_page(rows, empty_response, target_day, matched, |row: &ForeignHoldingDay| row.day)
+    }).await
 }
 
 async fn fetch_credit_for_stock(
-    ctx: &FetchContext<'_>,
-    calendar: &Calendar,
-    code: StockCode,
-    target_day: KstDate,
-    mut shutdown: watch::Receiver<bool>,
-    aborted: &AtomicBool,
+    env: NightlyEnv<'_>, code: StockCode, target_day: KstDate, mut shutdown: watch::Receiver<bool>, aborted: &AtomicBool,
 ) -> Result<Option<CreditDay>, TargetError> {
-    let kind = HistoryRequestKind::CreditBalance {
-        code: code.as_str().to_owned(),
-        qry_dt: target_day.yyyymmdd(),
-    };
-    'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-        let mut cursor: Option<HistoryCursor> = None;
-        let mut matched: Option<CreditDay> = None;
-        loop {
-            check_can_continue(calendar, ctx, &shutdown, aborted)?;
-            let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-            match ctx.fetch(&req, &mut shutdown).await {
-                Ok(response) => {
-                    let (rows, empty_response) = match response.payload {
-                        HistoryPayload::CreditBalance { rows, empty_response } => (rows, empty_response),
-                        other => return Err(TargetError::Failed(format!("예상치 못한 신용잔고 응답 형식: {other:?}"))),
-                    };
-                    let mut oldest_in_page: Option<KstDate> = None;
-                    for wire_row in rows {
-                        let row = CreditDay::try_from(wire_row).map_err(TargetError::Failed)?;
-                        oldest_in_page = Some(oldest_in_page.map_or(row.day, |prev| prev.min(row.day)));
-                        if row.day == target_day && matched.is_none() {
-                            matched = Some(row);
-                        }
-                    }
-                    if empty_response
-                        || response.next.is_none()
-                        || oldest_in_page.is_some_and(|oldest| oldest <= target_day)
-                    {
-                        return Ok(matched);
-                    }
-                    cursor = response.next;
+    let kind = HistoryRequestKind::CreditBalance { code: code.as_str().to_owned(), qry_dt: target_day.yyyymmdd() };
+    env.fetch_pages(kind, true, &mut shutdown, aborted, |matched, response| {
+        let (rows, empty_response) = match response.payload {
+            HistoryPayload::CreditBalance { rows, empty_response } => (rows, empty_response),
+            other => return Err(TargetError::Failed(format!("예상치 못한 신용잔고 응답 형식: {other:?}"))),
+        };
+        match_single_day_page(rows, empty_response, target_day, matched, |row: &CreditDay| row.day)
+    }).await
+}
+
+async fn run_concurrent_step<K, T, Fetch, FetchFut, Handle, HandleFut>(
+    targets: Vec<K>,
+    max_in_flight: usize,
+    shutdown: &watch::Receiver<bool>,
+    fetch: Fetch,
+    mut on_ok: Handle,
+) -> Result<StepOutcome<K>, String>
+where
+    K: Copy + Ord,
+    Fetch: Fn(K, watch::Receiver<bool>, Arc<AtomicBool>) -> FetchFut,
+    FetchFut: Future<Output = Result<T, TargetError>>,
+    Handle: FnMut(K, T) -> HandleFut,
+    HandleFut: Future<Output = Result<bool, String>>,
+{
+    let mut progress = KindProgress { total: targets.len(), ..KindProgress::default() };
+    let mut failed = BTreeSet::new();
+    let aborted = Arc::new(AtomicBool::new(false));
+    let mut stop: Option<StepStop> = None;
+    let mut last_error: Option<String> = None;
+
+    let mut results = stream::iter(targets)
+        .map(|item| {
+            let fut = fetch(item, shutdown.clone(), Arc::clone(&aborted));
+            async move { (item, fut.await) }
+        })
+        .buffer_unordered(max_in_flight);
+
+    while let Some((item, result)) = results.next().await {
+        match result {
+            Ok(value) => {
+                if on_ok(item, value).await? {
+                    progress.missing_day += 1;
                 }
-                Err(FetchError::UnknownSymbol) => return Ok(None),
-                Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                Err(FetchError::DailyLimit(msg)) => return Err(TargetError::DailyLimit(msg)),
-                Err(err) => return Err(TargetError::Failed(err.to_string())),
+                progress.done += 1;
+            }
+            Err(TargetError::Aborted) => {}
+            Err(TargetError::DailyLimit(msg)) => {
+                aborted.store(true, Ordering::Relaxed);
+                stop.get_or_insert(StepStop::DailyLimit(msg));
+            }
+            Err(TargetError::Shutdown) => {
+                aborted.store(true, Ordering::Relaxed);
+                stop.get_or_insert(StepStop::Shutdown);
+            }
+            Err(TargetError::WindowClosed) => {
+                aborted.store(true, Ordering::Relaxed);
+                stop.get_or_insert(StepStop::WindowClosed);
+            }
+            Err(TargetError::Failed(msg)) => {
+                last_error = Some(msg);
+                progress.failed += 1;
+                failed.insert(item);
             }
         }
     }
-    Err(TargetError::Failed("신용잔고 연속조회 재시도 한도를 넘었습니다".to_owned()))
+
+    Ok(StepOutcome { progress, failed, stop, last_error })
 }
 
-enum StepStop {
-    DailyLimit(String),
-    WindowClosed,
-    Shutdown,
+struct PassState {
+    status: NightlyStatus,
+    blocked_kinds: BTreeSet<DataKind>,
+    last_error: Option<String>,
 }
 
-#[allow(clippy::too_many_arguments)]
+impl PassState {
+    fn is_eligible(
+        &self,
+        kind: DataKind,
+        target_day: KstDate,
+        now: KstTime,
+        seals: &BTreeMap<DataKind, KstDate>,
+        retry: &NightlyRetryState,
+    ) -> bool {
+        !self.blocked_kinds.contains(&kind)
+            && seals.get(&kind).is_none_or(|&sealed| sealed < target_day)
+            && retry.get(target_day, kind).is_none_or(|entry| now >= entry.next_retry_at)
+    }
+
+    fn apply_step<K>(
+        &mut self,
+        target_day: KstDate,
+        kind: DataKind,
+        step: StepOutcome<K>,
+        wrap_failed: fn(BTreeSet<K>) -> FailedTargets,
+        retry_state: &mut NightlyRetryState,
+        now: KstTime,
+    ) -> Result<bool, NightlyOutcome> {
+        self.status.kinds.insert(kind_name(kind).to_owned(), step.progress);
+        if let Some(err) = step.last_error {
+            self.last_error = Some(err);
+        }
+        if let Some(stop) = step.stop {
+            return Err(stop.into_outcome());
+        }
+        if step.failed.is_empty() {
+            Ok(true)
+        } else {
+            retry_state.record_failure(target_day, kind, wrap_failed(step.failed), now);
+            self.blocked_kinds.insert(kind);
+            Ok(false)
+        }
+    }
+}
+
+fn filter_venue_rows<T>(rows: Vec<(StockCode, T)>, venue: Venue, nxt_map: &HashMap<StockCode, bool>) -> Vec<(StockCode, Venue, T)> {
+    rows.into_iter()
+        .filter(|(code, _)| nxt_map.get(code).is_some_and(|&nxt| venue == Venue::Krx || nxt))
+        .map(|(code, row)| (code, venue, row))
+        .collect()
+}
+
+async fn store_optional_row<T, Put, Fut>(
+    writer: &HistoryWriter,
+    series: Series,
+    bound: FillBound,
+    maybe_row: Option<T>,
+    put: Put,
+) -> Result<bool, String>
+where
+    Put: FnOnce(T) -> Fut,
+    Fut: Future<Output = Result<(), server::history::HistoryError>>,
+{
+    if let Some(row) = maybe_row {
+        put(row).await.map_err(|err| err.to_string())?;
+        Ok(false)
+    } else {
+        writer.extend_fill(series, bound).await.map_err(|err| err.to_string())?;
+        Ok(true)
+    }
+}
+
+async fn extend_flow_fills(
+    writer: &HistoryWriter,
+    universe: &[UniverseStock],
+    bound: FillBound,
+    make_series: fn(StockCode, Venue) -> Series,
+) -> Result<(), String> {
+    let fills: Vec<(Series, FillBound)> = stock_flow_series_ordered(universe)
+        .into_iter()
+        .map(|(code, venue)| (make_series(code, venue), bound))
+        .collect();
+    writer.extend_fill_batch(&fills).await.map_err(|err| err.to_string())
+}
+
 pub async fn run_nightly_pass(
     writer: &HistoryWriter,
     ctx: &FetchContext<'_>,
@@ -637,18 +586,17 @@ pub async fn run_nightly_pass(
 ) -> Result<NightlyOutcome, String> {
     let mut seals = writer.reader().seals().await.map_err(|err| err.to_string())?;
     let days = unsealed_days(&seals, calendar, latest_closed_day);
-    let mut status = NightlyStatus::default();
+    let mut pass = PassState { status: NightlyStatus::default(), blocked_kinds: BTreeSet::new(), last_error: None };
     if days.is_empty() {
         return Ok(NightlyOutcome::Done {
-            nightly: status,
+            nightly: pass.status,
             next_retry_at: retry_state.earliest_retry_at(),
             last_error: None,
         });
     }
 
+    let env = NightlyEnv { ctx, calendar };
     let universe_nxt_map: HashMap<StockCode, bool> = universe.iter().map(|stock| (stock.code, stock.nxt_enabled)).collect();
-    let mut blocked_kinds: BTreeSet<DataKind> = BTreeSet::new();
-    let mut last_error: Option<String> = None;
 
     for target_day in days {
         if *shutdown.borrow() {
@@ -658,552 +606,177 @@ pub async fn run_nightly_pass(
             return Ok(NightlyOutcome::WindowClosed);
         }
 
-        status.target_day = Some(target_day.yyyymmdd());
-        status.kinds.clear();
+        pass.status.target_day = Some(target_day.yyyymmdd());
+        pass.status.kinds.clear();
         let mut completed_kinds: Vec<DataKind> = Vec::new();
         let bound = FillBound { filled_from: target_day, earliest: None };
-
-        let kind_eligible = |kind: DataKind, seals: &BTreeMap<DataKind, KstDate>, blocked: &BTreeSet<DataKind>, retry: &NightlyRetryState| -> bool {
-            if blocked.contains(&kind) {
-                return false;
-            }
-            if seals.get(&kind).is_some_and(|&sealed| sealed >= target_day) {
-                return false;
-            }
-            if let Some(entry) = retry.get(target_day, kind)
-                && ctx.clock.now() < entry.next_retry_at
-            {
-                return false;
-            }
-            true
-        };
+        let now = ctx.clock.now();
 
         for kind in DataKind::ALL {
-            if let Some(entry) = retry_state.get(target_day, kind)
-                && ctx.clock.now() < entry.next_retry_at
-            {
-                blocked_kinds.insert(kind);
+            if retry_state.get(target_day, kind).is_some_and(|entry| now < entry.next_retry_at) {
+                pass.blocked_kinds.insert(kind);
             }
         }
 
-        if kind_eligible(DataKind::Daily, &seals, &blocked_kinds, retry_state) {
-            let targets: Vec<Feed> = match retry_state.get(target_day, DataKind::Daily) {
-                Some(KindRetry { failed: FailedTargets::Feeds(failed), .. }) => failed.iter().copied().collect(),
-                _ => all_ohlcv_feeds(universe),
-            };
-            let mut progress = KindProgress { total: targets.len(), ..KindProgress::default() };
-            let mut failed_feeds = BTreeSet::new();
-            let aborted = Arc::new(AtomicBool::new(false));
-            let mut stop: Option<StepStop> = None;
-
-            let mut results = stream::iter(targets)
-                .map(|feed| {
-                    let rx = shutdown.clone();
-                    let aborted = Arc::clone(&aborted);
-                    async move {
-                        let res = fetch_daily_for_feed(ctx, calendar, feed, target_day, latest_closed_day, rx, &aborted).await;
-                        (feed, res)
-                    }
-                })
-                .buffer_unordered(ctx.max_in_flight);
-
-            while let Some((feed, result)) = results.next().await {
-                match result {
-                    Ok(bars) => {
-                        if let Feed::Stock(code, _) = feed
-                            && let Some(oldest) = bars.iter().map(|bar| bar.day).min()
-                            && oldest < target_day
-                        {
-                            let stored = writer
-                                .stored_daily_bars(feed, oldest, target_day.add_days(-1))
-                                .await
-                                .map_err(|err| err.to_string())?;
-                            if let Some((adjustment_day, ratio)) = detect_daily_mismatch(&stored, &bars, target_day) {
-                                let _ = record_detected_adjustment(writer, code, adjustment_day, ratio, target_day)
-                                    .await
-                                    .map_err(|err| err.to_string())?;
-                            }
-                        }
-                        if let Some(bar) = bars.into_iter().find(|bar| bar.day == target_day) {
-                            writer.put_daily_bars_and_extend(feed, &[bar], bound).await.map_err(|err| err.to_string())?;
-                        } else {
-                            writer.extend_fill(Series::Daily(feed), bound).await.map_err(|err| err.to_string())?;
-                            progress.missing_day += 1;
-                        }
-                        progress.done += 1;
-                    }
-                    Err(TargetError::DailyLimit(msg)) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::DailyLimit(msg));
-                    }
-                    Err(TargetError::Shutdown) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::Shutdown);
-                    }
-                    Err(TargetError::WindowClosed) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::WindowClosed);
-                    }
-                    Err(TargetError::Failed(msg)) => {
-                        last_error = Some(msg);
-                        progress.failed += 1;
-                        failed_feeds.insert(feed);
-                    }
+        macro_rules! retry_targets {
+            ($kind:expr, $variant:ident, $default:expr) => {
+                match retry_state.get(target_day, $kind) {
+                    Some(KindRetry { failed: FailedTargets::$variant(failed), .. }) => failed.iter().copied().collect(),
+                    _ => $default,
                 }
-            }
-            status.kinds.insert(kind_name(DataKind::Daily).to_owned(), progress);
-            if let Some(stop) = stop {
-                return Ok(match stop {
-                    StepStop::DailyLimit(msg) => NightlyOutcome::DailyLimitReached(msg),
-                    StepStop::WindowClosed => NightlyOutcome::WindowClosed,
-                    StepStop::Shutdown => NightlyOutcome::Shutdown,
-                });
-            }
-            if failed_feeds.is_empty() {
-                completed_kinds.push(DataKind::Daily);
-            } else {
-                retry_state.record_failure(target_day, DataKind::Daily, FailedTargets::Feeds(failed_feeds), ctx.clock.now());
-                blocked_kinds.insert(DataKind::Daily);
-            }
-        }
-
-        if kind_eligible(DataKind::Minute, &seals, &blocked_kinds, retry_state) {
-            let targets: Vec<Feed> = match retry_state.get(target_day, DataKind::Minute) {
-                Some(KindRetry { failed: FailedTargets::Feeds(failed), .. }) => failed.iter().copied().collect(),
-                _ => all_ohlcv_feeds(universe),
             };
-            let mut progress = KindProgress { total: targets.len(), ..KindProgress::default() };
-            let mut failed_feeds = BTreeSet::new();
-            let aborted = Arc::new(AtomicBool::new(false));
-            let mut stop: Option<StepStop> = None;
-
-            let mut results = stream::iter(targets)
-                .map(|feed| {
-                    let rx = shutdown.clone();
-                    let aborted = Arc::clone(&aborted);
-                    async move {
-                        let res = fetch_minute_for_feed(ctx, calendar, feed, target_day, latest_closed_day, rx, &aborted).await;
-                        (feed, res)
-                    }
-                })
-                .buffer_unordered(ctx.max_in_flight);
-
-            while let Some((feed, result)) = results.next().await {
-                match result {
-                    Ok(Some(minute_day)) => {
-                        writer
-                            .put_minute_days_and_extend(feed, &[minute_day], bound)
-                            .await
-                            .map_err(|err| err.to_string())?;
-                        progress.done += 1;
-                    }
-                    Ok(None) => {
-                        writer.extend_fill(Series::Minute(feed), bound).await.map_err(|err| err.to_string())?;
-                        progress.missing_day += 1;
-                        progress.done += 1;
-                    }
-                    Err(TargetError::DailyLimit(msg)) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::DailyLimit(msg));
-                    }
-                    Err(TargetError::Shutdown) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::Shutdown);
-                    }
-                    Err(TargetError::WindowClosed) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::WindowClosed);
-                    }
-                    Err(TargetError::Failed(msg)) => {
-                        last_error = Some(msg);
-                        progress.failed += 1;
-                        failed_feeds.insert(feed);
-                    }
-                }
-            }
-            status.kinds.insert(kind_name(DataKind::Minute).to_owned(), progress);
-            if let Some(stop) = stop {
-                return Ok(match stop {
-                    StepStop::DailyLimit(msg) => NightlyOutcome::DailyLimitReached(msg),
-                    StepStop::WindowClosed => NightlyOutcome::WindowClosed,
-                    StepStop::Shutdown => NightlyOutcome::Shutdown,
-                });
-            }
-            if failed_feeds.is_empty() {
-                completed_kinds.push(DataKind::Minute);
-            } else {
-                retry_state.record_failure(target_day, DataKind::Minute, FailedTargets::Feeds(failed_feeds), ctx.clock.now());
-                blocked_kinds.insert(DataKind::Minute);
-            }
         }
 
-        if kind_eligible(DataKind::Investor, &seals, &blocked_kinds, retry_state) {
+        macro_rules! finish_kind {
+            ($kind:expr, $step:expr, $wrap:expr) => {
+                match pass.apply_step(target_day, $kind, $step, $wrap, retry_state, ctx.clock.now()) {
+                    Ok(true) => completed_kinds.push($kind),
+                    Ok(false) => {}
+                    Err(outcome) => return Ok(outcome),
+                }
+            };
+            ($kind:expr, $step:expr, $wrap:expr, $on_complete:expr) => {
+                match pass.apply_step(target_day, $kind, $step, $wrap, retry_state, ctx.clock.now()) {
+                    Ok(true) => {
+                        $on_complete.await?;
+                        completed_kinds.push($kind);
+                    }
+                    Ok(false) => {}
+                    Err(outcome) => return Ok(outcome),
+                }
+            };
+        }
+
+        if pass.is_eligible(DataKind::Daily, target_day, ctx.clock.now(), &seals, retry_state) {
+            let targets = retry_targets!(DataKind::Daily, Feeds, all_ohlcv_feeds(universe));
+            let step = run_concurrent_step(
+                targets, ctx.max_in_flight, shutdown,
+                |feed, rx, aborted| async move { fetch_daily_for_feed(env, feed, target_day, latest_closed_day, rx, &aborted).await },
+                |feed, bars| async move {
+                    if let Feed::Stock(code, _) = feed
+                        && let Some(oldest) = bars.iter().map(|bar| bar.day).min()
+                        && oldest < target_day
+                    {
+                        let stored = writer.stored_daily_bars(feed, oldest, target_day.add_days(-1)).await.map_err(|err| err.to_string())?;
+                        if let Some((adjustment_day, ratio)) = detect_daily_mismatch(&stored, &bars, target_day) {
+                            let _ = record_detected_adjustment(writer, code, adjustment_day, ratio, target_day).await.map_err(|err| err.to_string())?;
+                        }
+                    }
+                    if let Some(bar) = bars.into_iter().find(|bar| bar.day == target_day) {
+                        writer.put_daily_bars_and_extend(feed, &[bar], bound).await.map_err(|err| err.to_string())?;
+                        Ok(false)
+                    } else {
+                        writer.extend_fill(Series::Daily(feed), bound).await.map_err(|err| err.to_string())?;
+                        Ok(true)
+                    }
+                },
+            ).await?;
+            finish_kind!(DataKind::Daily, step, FailedTargets::Feeds);
+        }
+
+        if pass.is_eligible(DataKind::Minute, target_day, ctx.clock.now(), &seals, retry_state) {
+            let targets = retry_targets!(DataKind::Minute, Feeds, all_ohlcv_feeds(universe));
+            let step = run_concurrent_step(
+                targets, ctx.max_in_flight, shutdown,
+                |feed, rx, aborted| async move { fetch_minute_for_feed(env, feed, target_day, latest_closed_day, rx, &aborted).await },
+                |feed, maybe_day| async move {
+                    store_optional_row(writer, Series::Minute(feed), bound, maybe_day, |day| async move {
+                        writer.put_minute_days_and_extend(feed, &[day], bound).await
+                    }).await
+                },
+            ).await?;
+            finish_kind!(DataKind::Minute, step, FailedTargets::Feeds);
+        }
+
+        if pass.is_eligible(DataKind::Investor, target_day, ctx.clock.now(), &seals, retry_state) {
             if target_day == latest_closed_day {
-                let scans: Vec<InvestorScanKey> = match retry_state.get(target_day, DataKind::Investor) {
-                    Some(KindRetry { failed: FailedTargets::InvestorScans(failed), .. }) => failed.iter().copied().collect(),
-                    _ => InvestorScanKey::all(),
-                };
-                let mut progress = KindProgress { total: scans.len(), ..KindProgress::default() };
-                let mut failed_scans = BTreeSet::new();
-                let aborted = Arc::new(AtomicBool::new(false));
-                let mut stop: Option<StepStop> = None;
-
-                let mut results = stream::iter(scans)
-                    .map(|scan| {
-                        let rx = shutdown.clone();
-                        let aborted = Arc::clone(&aborted);
+                let scans = retry_targets!(DataKind::Investor, InvestorScans, InvestorScanKey::all());
+                let step = run_concurrent_step(
+                    scans, ctx.max_in_flight, shutdown,
+                    |scan, rx, aborted| async move { fetch_investor_scan(env, scan, target_day, rx, &aborted).await },
+                    |scan, rows| {
+                        let nxt_map = &universe_nxt_map;
                         async move {
-                            let res = fetch_investor_scan(ctx, calendar, scan, target_day, rx, &aborted).await;
-                            (scan, res)
-                        }
-                    })
-                    .buffer_unordered(ctx.max_in_flight);
-
-                while let Some((scan, result)) = results.next().await {
-                    match result {
-                        Ok(rows) => {
-                            let venue = scan.venue();
-                            let filtered: Vec<(StockCode, Venue, InvestorDay)> = rows
-                                .into_iter()
-                                .filter(|(code, _)| match universe_nxt_map.get(code) {
-                                    Some(&nxt) => venue == Venue::Krx || nxt,
-                                    None => false,
-                                })
-                                .map(|(code, row)| (code, venue, row))
-                                .collect();
+                            let filtered = filter_venue_rows(rows, venue_from_flag(scan.venue), nxt_map);
                             if !filtered.is_empty() {
                                 writer.put_investor_days_batch(&filtered).await.map_err(|err| err.to_string())?;
                             }
-                            progress.done += 1;
+                            Ok(false)
                         }
-                        Err(TargetError::DailyLimit(msg)) => {
-                            aborted.store(true, Ordering::Relaxed);
-                            stop = Some(StepStop::DailyLimit(msg));
-                        }
-                        Err(TargetError::Shutdown) => {
-                            aborted.store(true, Ordering::Relaxed);
-                            stop = Some(StepStop::Shutdown);
-                        }
-                        Err(TargetError::WindowClosed) => {
-                            aborted.store(true, Ordering::Relaxed);
-                            stop = Some(StepStop::WindowClosed);
-                        }
-                        Err(TargetError::Failed(msg)) => {
-                            last_error = Some(msg);
-                            progress.failed += 1;
-                            failed_scans.insert(scan);
-                        }
-                    }
-                }
-                status.kinds.insert(kind_name(DataKind::Investor).to_owned(), progress);
-                if let Some(stop) = stop {
-                    return Ok(match stop {
-                        StepStop::DailyLimit(msg) => NightlyOutcome::DailyLimitReached(msg),
-                        StepStop::WindowClosed => NightlyOutcome::WindowClosed,
-                        StepStop::Shutdown => NightlyOutcome::Shutdown,
-                    });
-                }
-                if failed_scans.is_empty() {
-                    let fills: Vec<(Series, FillBound)> = all_investor_or_program_series(universe)
-                        .into_iter()
-                        .map(|(code, venue)| (Series::Investor(code, venue), bound))
-                        .collect();
-                    writer.extend_fill_batch(&fills).await.map_err(|err| err.to_string())?;
-                    completed_kinds.push(DataKind::Investor);
-                } else {
-                    retry_state.record_failure(target_day, DataKind::Investor, FailedTargets::InvestorScans(failed_scans), ctx.clock.now());
-                    blocked_kinds.insert(DataKind::Investor);
-                }
+                    },
+                ).await?;
+                finish_kind!(DataKind::Investor, step, FailedTargets::InvestorScans, extend_flow_fills(writer, universe, bound, Series::Investor));
             } else {
-                let targets: Vec<(StockCode, Venue)> = match retry_state.get(target_day, DataKind::Investor) {
-                    Some(KindRetry { failed: FailedTargets::StockVenues(failed), .. }) => failed.iter().copied().collect(),
-                    _ => all_investor_or_program_series(universe),
-                };
-                let mut progress = KindProgress { total: targets.len(), ..KindProgress::default() };
-                let mut failed_targets = BTreeSet::new();
-                let aborted = Arc::new(AtomicBool::new(false));
-                let mut stop: Option<StepStop> = None;
-
-                let mut results = stream::iter(targets)
-                    .map(|(code, venue)| {
-                        let rx = shutdown.clone();
-                        let aborted = Arc::clone(&aborted);
-                        async move {
-                            let res = fetch_past_investor_for_stock(ctx, calendar, code, venue, target_day, rx, &aborted).await;
-                            ((code, venue), res)
+                let targets = retry_targets!(DataKind::Investor, StockVenues, stock_flow_series_ordered(universe));
+                let step = run_concurrent_step(
+                    targets, ctx.max_in_flight, shutdown,
+                    |(code, venue), rx, aborted| async move { fetch_past_investor_for_stock(env, code, venue, target_day, rx, &aborted).await },
+                    |(code, venue), rows| async move {
+                        if rows.is_empty() {
+                            writer.extend_fill(Series::Investor(code, venue), bound).await.map_err(|err| err.to_string())?;
+                            Ok(true)
+                        } else {
+                            writer.put_investor_days_and_extend(code, venue, &rows, bound).await.map_err(|err| err.to_string())?;
+                            Ok(false)
                         }
-                    })
-                    .buffer_unordered(ctx.max_in_flight);
-
-                while let Some(((code, venue), result)) = results.next().await {
-                    match result {
-                        Ok(rows) => {
-                            if rows.is_empty() {
-                                writer.extend_fill(Series::Investor(code, venue), bound).await.map_err(|err| err.to_string())?;
-                                progress.missing_day += 1;
-                            } else {
-                                writer
-                                    .put_investor_days_and_extend(code, venue, &rows, bound)
-                                    .await
-                                    .map_err(|err| err.to_string())?;
-                            }
-                            progress.done += 1;
-                        }
-                        Err(TargetError::DailyLimit(msg)) => {
-                            aborted.store(true, Ordering::Relaxed);
-                            stop = Some(StepStop::DailyLimit(msg));
-                        }
-                        Err(TargetError::Shutdown) => {
-                            aborted.store(true, Ordering::Relaxed);
-                            stop = Some(StepStop::Shutdown);
-                        }
-                        Err(TargetError::WindowClosed) => {
-                            aborted.store(true, Ordering::Relaxed);
-                            stop = Some(StepStop::WindowClosed);
-                        }
-                        Err(TargetError::Failed(msg)) => {
-                            last_error = Some(msg);
-                            progress.failed += 1;
-                            failed_targets.insert((code, venue));
-                        }
-                    }
-                }
-                status.kinds.insert(kind_name(DataKind::Investor).to_owned(), progress);
-                if let Some(stop) = stop {
-                    return Ok(match stop {
-                        StepStop::DailyLimit(msg) => NightlyOutcome::DailyLimitReached(msg),
-                        StepStop::WindowClosed => NightlyOutcome::WindowClosed,
-                        StepStop::Shutdown => NightlyOutcome::Shutdown,
-                    });
-                }
-                if failed_targets.is_empty() {
-                    completed_kinds.push(DataKind::Investor);
-                } else {
-                    retry_state.record_failure(target_day, DataKind::Investor, FailedTargets::StockVenues(failed_targets), ctx.clock.now());
-                    blocked_kinds.insert(DataKind::Investor);
-                }
+                    },
+                ).await?;
+                finish_kind!(DataKind::Investor, step, FailedTargets::StockVenues);
             }
         }
 
-        if kind_eligible(DataKind::Program, &seals, &blocked_kinds, retry_state) {
-            let scans: Vec<ProgramScanKey> = match retry_state.get(target_day, DataKind::Program) {
-                Some(KindRetry { failed: FailedTargets::ProgramScans(failed), .. }) => failed.iter().copied().collect(),
-                _ => ProgramScanKey::all(),
-            };
-            let mut progress = KindProgress { total: scans.len(), ..KindProgress::default() };
-            let mut failed_scans = BTreeSet::new();
-            let aborted = Arc::new(AtomicBool::new(false));
-            let mut stop: Option<StepStop> = None;
-
-            let mut results = stream::iter(scans)
-                .map(|scan| {
-                    let rx = shutdown.clone();
-                    let aborted = Arc::clone(&aborted);
+        if pass.is_eligible(DataKind::Program, target_day, ctx.clock.now(), &seals, retry_state) {
+            let scans = retry_targets!(DataKind::Program, ProgramScans, ProgramScanKey::all());
+            let step = run_concurrent_step(
+                scans, ctx.max_in_flight, shutdown,
+                |scan, rx, aborted| async move { fetch_program_scan(env, scan, target_day, rx, &aborted).await },
+                |scan, rows| {
+                    let nxt_map = &universe_nxt_map;
                     async move {
-                        let res = fetch_program_scan(ctx, calendar, scan, target_day, rx, &aborted).await;
-                        (scan, res)
-                    }
-                })
-                .buffer_unordered(ctx.max_in_flight);
-
-            while let Some((scan, result)) = results.next().await {
-                match result {
-                    Ok(rows) => {
-                        let venue = scan.venue();
-                        let filtered: Vec<(StockCode, Venue, ProgramDay)> = rows
-                            .into_iter()
-                            .filter(|(code, _)| match universe_nxt_map.get(code) {
-                                Some(&nxt) => venue == Venue::Krx || nxt,
-                                None => false,
-                            })
-                            .map(|(code, row)| (code, venue, row))
-                            .collect();
+                        let filtered = filter_venue_rows(rows, venue_from_flag(scan.venue), nxt_map);
                         if !filtered.is_empty() {
                             writer.put_program_days_batch(&filtered).await.map_err(|err| err.to_string())?;
                         }
-                        progress.done += 1;
+                        Ok(false)
                     }
-                    Err(TargetError::DailyLimit(msg)) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::DailyLimit(msg));
-                    }
-                    Err(TargetError::Shutdown) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::Shutdown);
-                    }
-                    Err(TargetError::WindowClosed) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::WindowClosed);
-                    }
-                    Err(TargetError::Failed(msg)) => {
-                        last_error = Some(msg);
-                        progress.failed += 1;
-                        failed_scans.insert(scan);
-                    }
-                }
-            }
-            status.kinds.insert(kind_name(DataKind::Program).to_owned(), progress);
-            if let Some(stop) = stop {
-                return Ok(match stop {
-                    StepStop::DailyLimit(msg) => NightlyOutcome::DailyLimitReached(msg),
-                    StepStop::WindowClosed => NightlyOutcome::WindowClosed,
-                    StepStop::Shutdown => NightlyOutcome::Shutdown,
-                });
-            }
-            if failed_scans.is_empty() {
-                let fills: Vec<(Series, FillBound)> = all_investor_or_program_series(universe)
-                    .into_iter()
-                    .map(|(code, venue)| (Series::Program(code, venue), bound))
-                    .collect();
-                writer.extend_fill_batch(&fills).await.map_err(|err| err.to_string())?;
-                completed_kinds.push(DataKind::Program);
-            } else {
-                retry_state.record_failure(target_day, DataKind::Program, FailedTargets::ProgramScans(failed_scans), ctx.clock.now());
-                blocked_kinds.insert(DataKind::Program);
-            }
+                },
+            ).await?;
+            finish_kind!(DataKind::Program, step, FailedTargets::ProgramScans, extend_flow_fills(writer, universe, bound, Series::Program));
         }
 
-        if kind_eligible(DataKind::ForeignHolding, &seals, &blocked_kinds, retry_state) {
-            let targets: Vec<StockCode> = match retry_state.get(target_day, DataKind::ForeignHolding) {
-                Some(KindRetry { failed: FailedTargets::Stocks(failed), .. }) => failed.iter().copied().collect(),
-                _ => universe.iter().map(|stock| stock.code).collect(),
-            };
-            let mut progress = KindProgress { total: targets.len(), ..KindProgress::default() };
-            let mut failed_stocks = BTreeSet::new();
-            let aborted = Arc::new(AtomicBool::new(false));
-            let mut stop: Option<StepStop> = None;
-
-            let mut results = stream::iter(targets)
-                .map(|code| {
-                    let rx = shutdown.clone();
-                    let aborted = Arc::clone(&aborted);
-                    async move {
-                        let res = fetch_foreign_for_stock(ctx, calendar, code, target_day, rx, &aborted).await;
-                        (code, res)
-                    }
-                })
-                .buffer_unordered(ctx.max_in_flight);
-
-            while let Some((code, result)) = results.next().await {
-                match result {
-                    Ok(Some(row)) => {
-                        writer.put_foreign_days_and_extend(code, &[row], bound).await.map_err(|err| err.to_string())?;
-                        progress.done += 1;
-                    }
-                    Ok(None) => {
-                        writer.extend_fill(Series::ForeignHolding(code), bound).await.map_err(|err| err.to_string())?;
-                        progress.missing_day += 1;
-                        progress.done += 1;
-                    }
-                    Err(TargetError::DailyLimit(msg)) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::DailyLimit(msg));
-                    }
-                    Err(TargetError::Shutdown) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::Shutdown);
-                    }
-                    Err(TargetError::WindowClosed) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::WindowClosed);
-                    }
-                    Err(TargetError::Failed(msg)) => {
-                        last_error = Some(msg);
-                        progress.failed += 1;
-                        failed_stocks.insert(code);
-                    }
-                }
-            }
-            status.kinds.insert(kind_name(DataKind::ForeignHolding).to_owned(), progress);
-            if let Some(stop) = stop {
-                return Ok(match stop {
-                    StepStop::DailyLimit(msg) => NightlyOutcome::DailyLimitReached(msg),
-                    StepStop::WindowClosed => NightlyOutcome::WindowClosed,
-                    StepStop::Shutdown => NightlyOutcome::Shutdown,
-                });
-            }
-            if failed_stocks.is_empty() {
-                completed_kinds.push(DataKind::ForeignHolding);
-            } else {
-                retry_state.record_failure(target_day, DataKind::ForeignHolding, FailedTargets::Stocks(failed_stocks), ctx.clock.now());
-                blocked_kinds.insert(DataKind::ForeignHolding);
-            }
+        if pass.is_eligible(DataKind::ForeignHolding, target_day, ctx.clock.now(), &seals, retry_state) {
+            let targets = retry_targets!(DataKind::ForeignHolding, Stocks, universe.iter().map(|s| s.code).collect());
+            let step = run_concurrent_step(
+                targets, ctx.max_in_flight, shutdown,
+                |code, rx, aborted| async move { fetch_foreign_for_stock(env, code, target_day, rx, &aborted).await },
+                |code, maybe_row| async move {
+                    store_optional_row(writer, Series::ForeignHolding(code), bound, maybe_row, |row| async move {
+                        writer.put_foreign_days_and_extend(code, &[row], bound).await
+                    }).await
+                },
+            ).await?;
+            finish_kind!(DataKind::ForeignHolding, step, FailedTargets::Stocks);
         }
 
-        if kind_eligible(DataKind::Credit, &seals, &blocked_kinds, retry_state) {
-            let targets: Vec<StockCode> = match retry_state.get(target_day, DataKind::Credit) {
-                Some(KindRetry { failed: FailedTargets::Stocks(failed), .. }) => failed.iter().copied().collect(),
-                _ => universe.iter().map(|stock| stock.code).collect(),
-            };
-            let mut progress = KindProgress { total: targets.len(), ..KindProgress::default() };
-            let mut failed_stocks = BTreeSet::new();
-            let aborted = Arc::new(AtomicBool::new(false));
-            let mut stop: Option<StepStop> = None;
-
-            let mut results = stream::iter(targets)
-                .map(|code| {
-                    let rx = shutdown.clone();
-                    let aborted = Arc::clone(&aborted);
-                    async move {
-                        let res = fetch_credit_for_stock(ctx, calendar, code, target_day, rx, &aborted).await;
-                        (code, res)
-                    }
-                })
-                .buffer_unordered(ctx.max_in_flight);
-
-            while let Some((code, result)) = results.next().await {
-                match result {
-                    Ok(Some(row)) => {
-                        writer.put_credit_days_and_extend(code, &[row], bound).await.map_err(|err| err.to_string())?;
-                        progress.done += 1;
-                    }
-                    Ok(None) => {
-                        writer.extend_fill(Series::Credit(code), bound).await.map_err(|err| err.to_string())?;
-                        progress.missing_day += 1;
-                        progress.done += 1;
-                    }
-                    Err(TargetError::DailyLimit(msg)) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::DailyLimit(msg));
-                    }
-                    Err(TargetError::Shutdown) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::Shutdown);
-                    }
-                    Err(TargetError::WindowClosed) => {
-                        aborted.store(true, Ordering::Relaxed);
-                        stop = Some(StepStop::WindowClosed);
-                    }
-                    Err(TargetError::Failed(msg)) => {
-                        last_error = Some(msg);
-                        progress.failed += 1;
-                        failed_stocks.insert(code);
-                    }
-                }
-            }
-            status.kinds.insert(kind_name(DataKind::Credit).to_owned(), progress);
-            if let Some(stop) = stop {
-                return Ok(match stop {
-                    StepStop::DailyLimit(msg) => NightlyOutcome::DailyLimitReached(msg),
-                    StepStop::WindowClosed => NightlyOutcome::WindowClosed,
-                    StepStop::Shutdown => NightlyOutcome::Shutdown,
-                });
-            }
-            if failed_stocks.is_empty() {
-                completed_kinds.push(DataKind::Credit);
-            } else {
-                retry_state.record_failure(target_day, DataKind::Credit, FailedTargets::Stocks(failed_stocks), ctx.clock.now());
-                blocked_kinds.insert(DataKind::Credit);
-            }
+        if pass.is_eligible(DataKind::Credit, target_day, ctx.clock.now(), &seals, retry_state) {
+            let targets = retry_targets!(DataKind::Credit, Stocks, universe.iter().map(|s| s.code).collect());
+            let step = run_concurrent_step(
+                targets, ctx.max_in_flight, shutdown,
+                |code, rx, aborted| async move { fetch_credit_for_stock(env, code, target_day, rx, &aborted).await },
+                |code, maybe_row| async move {
+                    store_optional_row(writer, Series::Credit(code), bound, maybe_row, |row| async move {
+                        writer.put_credit_days_and_extend(code, &[row], bound).await
+                    }).await
+                },
+            ).await?;
+            finish_kind!(DataKind::Credit, step, FailedTargets::Stocks);
         }
 
         match process_pending_adjustments(writer, ctx, calendar, &universe_nxt_map, latest_closed_day, shutdown).await {
             Ok(_) => {}
             Err(RebuildFailure::DailyLimit(msg)) => return Ok(NightlyOutcome::DailyLimitReached(msg)),
             Err(RebuildFailure::Shutdown) => return Ok(NightlyOutcome::Shutdown),
-            Err(err) => {
-                last_error = Some(err.to_string());
-            }
+            Err(err) => pass.last_error = Some(err.to_string()),
         }
 
         for kind in completed_kinds {
@@ -1214,8 +787,8 @@ pub async fn run_nightly_pass(
     }
 
     Ok(NightlyOutcome::Done {
-        nightly: status,
+        nightly: pass.status,
         next_retry_at: retry_state.earliest_retry_at(),
-        last_error,
+        last_error: pass.last_error,
     })
 }

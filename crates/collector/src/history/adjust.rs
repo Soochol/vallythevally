@@ -226,17 +226,22 @@ async fn fetch_recent_minutes(
     Err(RebuildFailure::Fetch(FetchError::LaneLost("분봉 재구축 연속조회 재시도 한도를 넘었습니다".to_owned())))
 }
 
-#[allow(clippy::too_many_arguments)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RebuildTarget {
+    pub code: StockCode,
+    pub nxt_enabled: bool,
+    pub adjustment_day: KstDate,
+    pub today: KstDate,
+}
+
 pub async fn rebuild_stock(
     writer: &HistoryWriter,
     ctx: &FetchContext<'_>,
     calendar: &Calendar,
-    code: StockCode,
-    nxt_enabled: bool,
-    adjustment_day: KstDate,
-    today: KstDate,
+    target: RebuildTarget,
     shutdown: &mut watch::Receiver<bool>,
 ) -> Result<(), RebuildFailure> {
+    let RebuildTarget { code, nxt_enabled, adjustment_day, today } = target;
     let mut venues = BTreeSet::new();
     venues.insert(Venue::Krx);
     if nxt_enabled {
@@ -320,7 +325,13 @@ pub async fn process_pending_adjustments(
             return Err(RebuildFailure::Shutdown);
         }
         let nxt_enabled = universe_nxt_map.get(&event.code).copied().unwrap_or(false);
-        match rebuild_stock(writer, ctx, calendar, event.code, nxt_enabled, event.day, today, shutdown).await {
+        let target = RebuildTarget {
+            code: event.code,
+            nxt_enabled,
+            adjustment_day: event.day,
+            today,
+        };
+        match rebuild_stock(writer, ctx, calendar, target, shutdown).await {
             Ok(()) => {
                 rebuilt += 1;
                 tracing::info!(code = event.code.as_str(), adjustment_day = %event.day, "수정주가 재구축을 마쳤습니다");
@@ -335,7 +346,6 @@ pub async fn process_pending_adjustments(
     Ok(rebuilt)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub async fn run_morning_check(
     writer: &HistoryWriter,
     ctx: &FetchContext<'_>,
@@ -421,7 +431,13 @@ pub async fn run_morning_check(
                 .map_err(|err| err.to_string())?;
             if matches!(state, AdjustmentState::Pending { .. }) {
                 let nxt_enabled = universe_nxt_map.get(&code).copied().unwrap_or(false);
-                match rebuild_stock(writer, ctx, calendar, code, nxt_enabled, adjustment_day, today, shutdown).await {
+                let target = RebuildTarget {
+                    code,
+                    nxt_enabled,
+                    adjustment_day,
+                    today,
+                };
+                match rebuild_stock(writer, ctx, calendar, target, shutdown).await {
                     Ok(()) => rebuilt += 1,
                     Err(RebuildFailure::DailyLimit(_)) => {
                         daily_limit_reached = true;

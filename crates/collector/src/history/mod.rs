@@ -5,6 +5,7 @@ use domain::IndexCode;
 pub mod adjust;
 pub mod answer;
 pub mod backfill;
+pub mod backfill_plan;
 pub mod client;
 pub mod config;
 pub mod nightly;

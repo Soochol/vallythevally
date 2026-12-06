@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,7 +14,7 @@ use collector::history::adjust::{
     MorningCheckOutcome, detect_daily_mismatch, process_pending_adjustments, record_detected_adjustment, run_morning_check,
 };
 use collector::history::answer::router as history_router;
-use collector::history::backfill::{BackfillOutcome, import_screener_copy, run_backfill_pass};
+use collector::history::backfill::{BackfillOutcome, BackfillScope, import_screener_copy, run_backfill_pass};
 use collector::history::client::HistoryClient;
 use collector::history::config::RunConfig;
 use collector::history::nightly::{NightlyOutcome, NightlyRetryState, run_nightly_pass};
@@ -1176,20 +1176,17 @@ async fn backfill_runs_shallow_stage_first_in_turnover_order_resumes_sets_earlie
     assert_eq!(imported, 3);
 
     let client = HistoryClient::new(rig.socket.clone());
-    let ctx = FetchContext::new(&client, &clock, 4);
-    let partial = run_backfill_pass(
-        &writer,
-        &ctx,
-        &calendar,
-        &rig.data_dir,
-        &rig.shared_dir,
-        &universe,
-        latest,
-        &mut stop_rx,
-        |_| {},
-    )
-    .await
-    .unwrap();
+    let ctx = FetchContext::new(&client, &clock, 1);
+    let scope = BackfillScope {
+        calendar: &calendar,
+        data_dir: &rig.data_dir,
+        shared_dir: &rig.shared_dir,
+        universe: &universe,
+        latest_closed_day: latest,
+    };
+    let partial = run_backfill_pass(&writer, &ctx, scope, &mut stop_rx, |_| {})
+        .await
+        .unwrap();
     assert!(matches!(partial, BackfillOutcome::Shutdown(_)));
     let mid_progress = writer.reader().fill_progress_all().await.unwrap();
     assert!(mid_progress.contains_key(&Series::Minute(Feed::Stock(code("005930"), Venue::Krx))));
@@ -1197,19 +1194,9 @@ async fn backfill_runs_shallow_stage_first_in_turnover_order_resumes_sets_earlie
     let mid_call_count = rig.transport.call_count();
     rig.transport.state.lock().unwrap().stop_after_calls = None;
     let (_tx2, mut stop_rx2) = watch::channel(false);
-    let completed = run_backfill_pass(
-        &writer,
-        &ctx,
-        &calendar,
-        &rig.data_dir,
-        &rig.shared_dir,
-        &universe,
-        latest,
-        &mut stop_rx2,
-        |_| {},
-    )
-    .await
-    .unwrap();
+    let completed = run_backfill_pass(&writer, &ctx, scope, &mut stop_rx2, |_| {})
+        .await
+        .unwrap();
     let BackfillOutcome::Complete(bf_status) = completed else {
         panic!("expected Complete, got {completed:?}");
     };
@@ -1735,4 +1722,183 @@ async fn deterministic_synthetic_timing_measurement() {
         "synthetic_timing: sample_requests={sample_requests} wall_ms={} simulated_40rps_secs={simulated_sample_secs:.2} prod_nightly_requests={prod_nightly_requests} prod_nightly_secs={prod_nightly_secs:.1} prod_1y_backfill_requests={prod_year_total_reqs} prod_1y_backfill_hours={prod_year_hours:.2}",
         wall_elapsed.as_millis()
     );
+}
+
+#[tokio::test]
+async fn backfill_completes_concurrently_with_max_in_flight_four() {
+    let trading_days = vec![d(2026, 11, 2), d(2026, 11, 3), d(2026, 11, 4), d(2026, 11, 5), d(2026, 11, 6)];
+    let latest = d(2026, 11, 6);
+    let spec = vec![("005930", true), ("000660", false), ("035420", false), ("051910", false)];
+    let universe = to_universe_stocks(&spec);
+
+    let state = SyntheticState {
+        stock_codes: spec.iter().map(|(c, _)| (*c).to_owned()).collect(),
+        trading_days: trading_days.clone(),
+        multi_page_backfill: true,
+        delay: Duration::from_millis(5),
+        ..SyntheticState::default()
+    };
+    let clock = Clock::frozen(kst(latest, 21, 0, 0));
+    let rig = TestRig::new(state, clock.clone(), 4);
+    write_test_turnover(&rig.data_dir, 20261106, &[("005930", 900), ("000660", 500), ("035420", 300), ("051910", 100)]);
+    let calendar = load_test_calendar(&rig.data_dir).await;
+    let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+    for kind in DataKind::ALL {
+        writer.advance_seal(kind, latest).await.unwrap();
+    }
+
+    let client = HistoryClient::new(rig.socket.clone());
+    let ctx = FetchContext::new(&client, &clock, 4);
+    let scope = BackfillScope {
+        calendar: &calendar,
+        data_dir: &rig.data_dir,
+        shared_dir: &rig.shared_dir,
+        universe: &universe,
+        latest_closed_day: latest,
+    };
+    let (_tx, mut shutdown) = watch::channel(false);
+    let outcome = run_backfill_pass(&writer, &ctx, scope, &mut shutdown, |_| {}).await.unwrap();
+    let BackfillOutcome::Complete(status) = outcome else {
+        panic!("expected Complete, got {outcome:?}");
+    };
+    assert_eq!(status.completed_series, status.total_series);
+    assert!(status.total_series > 0);
+    assert!(rig.transport.call_count() > 0);
+}
+
+#[tokio::test]
+async fn daily_limit_stops_only_backfill_while_nightly_still_runs_when_evening_opens() {
+    let day1 = d(2026, 11, 5);
+    let day2 = d(2026, 11, 6);
+    let root = tempfile::Builder::new().prefix("vhlimsc").tempdir_in("/tmp").unwrap();
+    let data_dir = root.path().join("data");
+    let shared_dir = data_dir.join("shared");
+    let state_dir = root.path().join("state");
+    let db_path = shared_dir.join("history").join("history.db");
+    let socket = root.path().join("query.sock");
+    std::fs::create_dir_all(&shared_dir).unwrap();
+    std::fs::create_dir_all(&state_dir).unwrap();
+    write_calendar_cache(&data_dir, &[]);
+    write_test_listing(&data_dir, 20261105, &[("005930", false)]);
+    {
+        let w = HistoryWriter::open(&db_path).await.unwrap();
+        for kind in DataKind::ALL {
+            w.advance_seal(kind, day1).await.unwrap();
+        }
+    }
+
+    let clock = Clock::frozen(kst(day2, 2, 0, 0));
+    let state = SyntheticState {
+        stock_codes: vec!["005930".to_owned()],
+        trading_days: vec![day1, day2],
+        ..SyntheticState::default()
+    };
+    let transport = SyntheticTransport::new(state);
+    let lanes = vec![make_lane(root.path(), "collect-01")];
+    let pool = Arc::new(RestPool::new(
+        lanes,
+        transport.clone(),
+        clock.clone(),
+        PoolSettings {
+            total_per_second: None,
+            max_in_flight_per_lane: 8,
+            shared_percent: 100,
+        },
+    ));
+    pool.refresh_tokens();
+
+    let limit_active = Arc::new(AtomicBool::new(true));
+    let gate = Arc::clone(&limit_active);
+    let app = history_router(pool).layer(axum::middleware::from_fn(move |req, next: axum::middleware::Next| {
+        let gate = Arc::clone(&gate);
+        async move {
+            if gate.load(Ordering::SeqCst) {
+                let mut resp = (
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    Json(ApiError {
+                        error: ApiErrorBody {
+                            code: ApiErrorCode::KiwoomUnavailable,
+                            message: "[1701] 일일 조회 한도 초과".to_owned(),
+                            reason: Some(ApiErrorReason::RateLimited),
+                            retry_at: None,
+                            manual_action_required: false,
+                            link_closure: LinkClosure::NotClosed,
+                        },
+                    }),
+                )
+                    .into_response();
+                resp.headers_mut().insert(
+                    HeaderName::from_static(ERROR_KIND_HEADER),
+                    HeaderValue::from_static(ERROR_KIND_DAILY_LIMIT),
+                );
+                return resp;
+            }
+            next.run(req).await
+        }
+    }));
+    let server_task = spawn_answer_router(app, &socket);
+
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let handle = tokio::spawn(run_daemon(
+        HistoryRuntime {
+            config: RunConfig {
+                db_path: db_path.clone(),
+                data_dir,
+                shared_dir,
+                state_dir: state_dir.clone(),
+                query_socket: socket,
+                screener_copy: None,
+                max_in_flight: 4,
+            },
+            clock: clock.clone(),
+            poll_interval: Duration::from_millis(15),
+        },
+        stop_rx,
+    ));
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Ok(Some(st)) = read_status(&state_dir)
+            && st.phase == HistoryPhase::DailyLimitStopped
+            && st.backfill.daily_limit_reached
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "backfill did not hit DailyLimitStopped at 02:00");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    limit_active.store(false, Ordering::SeqCst);
+    clock.jump(18 * 3600 + 5 * 60);
+
+    let reader = HistoryReader::open(&db_path).await.unwrap().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let seals = reader.seals().await.unwrap();
+        if DataKind::ALL.iter().all(|kind| seals.get(kind) == Some(&day2)) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "nightly did not seal day2 after evening opened: {seals:?}");
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Ok(Some(st)) = read_status(&state_dir)
+            && st.phase == HistoryPhase::DailyLimitStopped
+            && st.backfill.daily_limit_reached
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "backfill did not stay DailyLimitStopped after nightly sealed day2");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let calls_after_nightly = transport.call_count();
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    assert_eq!(transport.call_count(), calls_after_nightly);
+
+    let _ = stop_tx.send(true);
+    assert_eq!(handle.await.unwrap(), ExitCode::SUCCESS);
+    server_task.abort();
 }
