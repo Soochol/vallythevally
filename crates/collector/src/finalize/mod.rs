@@ -3,10 +3,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use domain::KstDate;
 use server::config::Secret;
 
 use crate::args::{ArgSpec, Arguments};
-use crate::build::day::parse_date;
 use crate::calendar::{CachedHolidaysOnly, Calendar, Day};
 use crate::raw_read::read_day;
 
@@ -93,6 +93,7 @@ pub fn temporary_store_dir(data_dir: &Path, date: u32) -> PathBuf {
 }
 
 pub fn run(raw_arguments: &[String]) -> ExitCode {
+    crate::collect::start::init_logging();
     let command = match parse_command(raw_arguments) {
         Ok(parsed) => parsed,
         Err(message) => {
@@ -229,15 +230,15 @@ fn parse_command(raw_arguments: &[String]) -> Result<FinalizeCommand, String> {
         }
         let (from, to) = match (arguments.value("from"), arguments.value("to"), arguments.value("date")) {
             (Some(from_raw), Some(to_raw), None) => {
-                let from = parse_date(from_raw)?;
-                let to = parse_date(to_raw)?;
+                let from = parse_calendar_date(from_raw)?;
+                let to = parse_calendar_date(to_raw)?;
                 if from > to {
                     return Err("--from은 --to보다 늦을 수 없습니다".to_owned());
                 }
                 (from, to)
             }
             (None, None, Some(date_raw)) => {
-                let date = parse_date(date_raw)?;
+                let date = parse_calendar_date(date_raw)?;
                 (date, date)
             }
             (Some(_), None, _) | (None, Some(_), _) => {
@@ -268,13 +269,19 @@ fn parse_command(raw_arguments: &[String]) -> Result<FinalizeCommand, String> {
     let date = arguments.value("date").ok_or("--date YYYYMMDD가 필요합니다")?;
     let options = Options {
         data_dir,
-        date: parse_date(date)?,
+        date: parse_calendar_date(date)?,
         threads,
         buckets,
         verify_only: arguments.flag("verify-only"),
         spill_budget_bytes: DEFAULT_SPILL_BUDGET_BYTES,
     };
     Ok(FinalizeCommand::Day { options, prune: parse_retention(&arguments)?, shared_dir })
+}
+
+fn parse_calendar_date(raw: &str) -> Result<u32, String> {
+    KstDate::parse_yyyymmdd(raw)
+        .and_then(|_| raw.parse::<u32>().ok())
+        .ok_or_else(|| format!("날짜는 유효한 YYYYMMDD여야 합니다: {raw:?}"))
 }
 
 fn parse_retention(arguments: &Arguments) -> Result<Option<RetentionSettings>, String> {
@@ -430,5 +437,17 @@ mod command_tests {
         assert!(parse_command(&args(&["--micro-minutes", "--date", "20261124", "--prune"])).is_err());
         assert!(parse_command(&args(&["--date", "20261124", "--overwrite"])).is_err());
         assert!(parse_command(&args(&["--date", "20261124", "--from", "20261101", "--to", "20261124"])).is_err());
+    }
+
+    #[test]
+    fn rejects_impossible_calendar_dates_with_exit_code_2_and_inits_tracing() {
+        assert!(parse_command(&args(&["--micro-minutes", "--date", "20260230"])).is_err());
+        assert!(parse_command(&args(&["--micro-minutes", "--date", "20260229"])).is_err());
+        assert!(parse_command(&args(&["--micro-minutes", "--from", "20260430", "--to", "20260431"])).is_err());
+        assert!(parse_command(&args(&["--date", "20260230"])).is_err());
+        assert!(parse_command(&args(&["--micro-minutes", "--date", "20240229"])).is_ok());
+
+        assert_eq!(run(&args(&["--micro-minutes", "--date", "20260230"])), ExitCode::from(2));
+        assert!(tracing::dispatcher::has_been_set());
     }
 }

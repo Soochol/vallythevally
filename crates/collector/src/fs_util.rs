@@ -120,7 +120,7 @@ pub fn recover_interrupted_dir_swaps(parent: &Path, replaced_suffix: &str, ready
     sync_dir(parent)
 }
 
-fn remove_path_if_exists(path: &Path) -> io::Result<()> {
+pub fn remove_path_if_exists(path: &Path) -> io::Result<()> {
     let metadata = match fs::symlink_metadata(path) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),

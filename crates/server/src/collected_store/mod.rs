@@ -14,8 +14,6 @@ use crate::hoga_archive::HogaArchive;
 pub(crate) use cache::StampLru;
 pub(crate) use day_index::{DayIndexCache, DayIndexState, FileStamp, StockCoverage, read_path_stamp, read_stamp};
 
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01b3;
 const MAX_CONCURRENT_QUERIES: usize = 2;
 
 pub struct CollectedStore {
@@ -75,12 +73,7 @@ impl CollectedStore {
 }
 
 pub(crate) fn fnv1a_bucket(symbol: &str, buckets: u64) -> u64 {
-    let mut hash = FNV_OFFSET_BASIS;
-    for byte in symbol.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    hash % buckets
+    crate::shared_data::micro_minutes::bucket_of(symbol, buckets as usize) as u64
 }
 
 pub(crate) fn bucket_file_name(symbol: &str, buckets: u64) -> String {
