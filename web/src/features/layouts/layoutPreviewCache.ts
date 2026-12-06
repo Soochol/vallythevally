@@ -20,8 +20,8 @@ export type HoveredLayoutPreview =
   | { readonly status: "error" };
 
 type SettledPreview =
-  | { readonly id: string; readonly updatedAt: number; readonly status: "ready"; readonly entry: LayoutPreviewEntry }
-  | { readonly id: string; readonly updatedAt: number; readonly status: "error" };
+  | { readonly seq: number; readonly status: "ready"; readonly entry: LayoutPreviewEntry }
+  | { readonly seq: number; readonly status: "error" };
 
 const previewCache = new Map<string, LayoutPreviewEntry>();
 
@@ -46,10 +46,19 @@ export function useHoveredLayoutPreview(options: {
   const { active, target, currentId, fetcher = fetchLayout } = options;
   const targetId = active && target && target.id !== currentId ? target.id : null;
   const targetUpdatedAt = targetId !== null && target ? target.updatedAt : null;
+  const requestKey = targetId !== null && targetUpdatedAt !== null ? `${targetId}:${targetUpdatedAt}` : null;
 
   const cached = targetId !== null ? previewCache.get(targetId) : undefined;
   const freshCached = cached && cached.updatedAt === targetUpdatedAt ? cached : null;
 
+  const [attempt, setAttempt] = useState<{ readonly key: string | null; readonly seq: number }>({
+    key: requestKey,
+    seq: 0,
+  });
+  if (attempt.key !== requestKey) {
+    setAttempt({ key: requestKey, seq: attempt.seq + 1 });
+  }
+  const activeSeq = attempt.key === requestKey ? attempt.seq : attempt.seq + 1;
   const [settled, setSettled] = useState<SettledPreview | null>(null);
 
   useEffect(() => {
@@ -63,11 +72,11 @@ export function useHoveredLayoutPreview(options: {
           if (signal.aborted) return;
           const entry = toPreviewEntry(targetUpdatedAt, layout);
           previewCache.set(targetId, entry);
-          setSettled({ id: targetId, updatedAt: targetUpdatedAt, status: "ready", entry });
+          setSettled({ seq: activeSeq, status: "ready", entry });
         },
         () => {
           if (signal.aborted) return;
-          setSettled({ id: targetId, updatedAt: targetUpdatedAt, status: "error" });
+          setSettled({ seq: activeSeq, status: "error" });
         },
       );
     }, LAYOUT_PREVIEW_DELAY_MS);
@@ -75,11 +84,11 @@ export function useHoveredLayoutPreview(options: {
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [targetId, targetUpdatedAt, freshCached, fetcher]);
+  }, [targetId, targetUpdatedAt, activeSeq, freshCached, fetcher]);
 
   if (targetId === null || targetUpdatedAt === null) return { status: "idle" };
   if (freshCached) return { status: "ready", entry: freshCached };
-  if (settled && settled.id === targetId && settled.updatedAt === targetUpdatedAt) {
+  if (settled && settled.seq === activeSeq) {
     return settled.status === "ready" ? { status: "ready", entry: settled.entry } : { status: "error" };
   }
   return { status: "loading" };

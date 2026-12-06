@@ -1,3 +1,4 @@
+import "./styles/index.css";
 import { serverModeProbe } from "./public-mode/modeProbe";
 import { startServerModeMidnightRefresh } from "./public-mode/serverModeLoad";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -16,7 +17,6 @@ import { scriptCompiles } from "./public-mode/sourceCheck";
 import { start } from "./persist/start";
 import { useAccountStore } from "./stores/account";
 import { startRealtime } from "./stores/realtime";
-import "./styles/index.css";
 
 installSourceCheck(scriptCompiles);
 

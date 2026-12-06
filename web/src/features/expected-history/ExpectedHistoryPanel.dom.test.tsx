@@ -3,6 +3,8 @@ import { useRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeCallAuction } from "../../stores/expectedHistory";
+import { applyDensity } from "../../persist/density";
+import { resetDensityCssCache } from "../../styles/cssDensity";
 import { installDomShims } from "../../test/domSetup";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { DialogFrame } from "../dialog/DialogParts";
@@ -414,6 +416,53 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
     const anchor = container.querySelector(".xh-mini-anchor");
     expect(anchor?.getAttribute("data-inset")).toBe("order");
     expect(screen.getByTestId("order-expected-popover").closest(".xh-mini-anchor")).toBe(anchor);
+  });
+
+  it("도킹 패널은 현재 밀도의 머리·꼬리·테두리 높이를 뺀 viewBox 높이로 차트를 그린다", () => {
+    resetDensityCssCache();
+    applyDensity("compact");
+    try {
+      const session = sampleViSession();
+      const dock = {
+        position: "top" as const,
+        startRow: 0,
+        rowCount: 7,
+        topPx: 4,
+        leftPx: 0,
+        heightPx: 168,
+        widthPx: 320,
+        showDetails: true,
+      };
+      const { rerender } = render(
+        <ExpectedHistoryPanel
+          mode="docked"
+          session={session}
+          previousClose={70_000}
+          dock={dock}
+          sparkTestId="dock-chart-svg"
+          onClose={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 123");
+
+      act(() => {
+        applyDensity("max");
+      });
+      rerender(
+        <ExpectedHistoryPanel
+          mode="docked"
+          session={session}
+          previousClose={70_000}
+          dock={dock}
+          sparkTestId="dock-chart-svg"
+          onClose={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 109");
+    } finally {
+      applyDensity("compact");
+      resetDensityCssCache();
+    }
   });
 });
 

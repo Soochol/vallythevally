@@ -1,9 +1,9 @@
-import { type RefObject, useRef, useState } from "react";
+import { type RefObject, useId, useRef, useState } from "react";
 import { listGroups } from "../../layout/dock/tree";
 import { isSingleton, MAX_WINDOWS, WINDOW_KINDS, type WindowKind } from "../../layout/kinds";
 import { fittedDock, useLayoutStore } from "../../stores/layout";
 import { PlusIcon } from "../icons";
-import { Menu, type MenuItem, type MenuSelectEvent } from "../menu/Menu";
+import { Menu, type MenuItem } from "../menu/Menu";
 import { belowTopbar } from "../overlay/position";
 import { Kbd } from "../ui/Kbd";
 import { focusWithoutActivation } from "./focus";
@@ -13,90 +13,49 @@ import { filterWindowKindGroups, LINK_ROLE_DISPLAY } from "./windowPalette";
 
 type ActionMenuItem = Extract<MenuItem, { kind: "action" }>;
 
-function kindItem(kind: WindowKind, count: number, windowCount: number, targetGroup?: string): ActionMenuItem {
+function kindItem(
+  kind: WindowKind,
+  count: number,
+  windowCount: number,
+  limitNoticeId: string,
+  targetGroup?: string,
+): ActionMenuItem {
   const { name, maxCount, link } = WINDOW_KINDS[kind];
   const Icon = KIND_ICONS[kind];
-  const icon = <Icon size={20} />;
   const linkDisplay = LINK_ROLE_DISPLAY[link];
-  const meta = linkDisplay.glyph ? (
-    <span className="window-palette-link" aria-hidden="true" title={linkDisplay.description}>
-      {linkDisplay.glyph}
-    </span>
-  ) : undefined;
-  const keepOpen = (event: MenuSelectEvent) => event.shiftKey;
-  const onSelect = (event?: MenuSelectEvent) => {
-    const id = addWindow(kind, workspaceRoom(), targetGroup);
-    if (targetGroup && id && !event?.shiftKey) {
-      requestAnimationFrame(() => focusWithoutActivation(document.getElementById(`window-tab-${id}`)));
-    }
-  };
-  if (kind === "chart") {
-    const chartFull = count >= maxCount;
-    const totalFull = windowCount >= MAX_WINDOWS;
-    const disabledReason = chartFull ? CHART_LIMIT_REASON : totalFull ? WINDOW_LIMIT_REASON : undefined;
-    return {
-      kind: "action",
-      icon,
-      meta,
-      label: name,
-      title: disabledReason ?? (linkDisplay.description || undefined),
-      disabled: chartFull || totalFull,
-      disabledReason,
-      reasonHidden: !chartFull && totalFull,
-      hint: `${count}/${maxCount}`,
-      keepOpen,
-      onSelect,
-    };
-  }
-  if (isSingleton(kind)) {
-    if (count === 0 && windowCount >= MAX_WINDOWS) {
-      return {
-        kind: "action",
-        icon,
-        meta,
-        label: name,
-        title: WINDOW_LIMIT_REASON,
-        disabled: true,
-        disabledReason: WINDOW_LIMIT_REASON,
-        reasonHidden: true,
-        keepOpen,
-        onSelect,
-      };
-    }
-    return {
-      kind: "action",
-      icon,
-      meta,
-      label: name,
-      title: count > 0 ? "이미 열려 있습니다. 고르면 앞으로 올립니다" : (linkDisplay.description || undefined),
-      hint: count > 0 ? "열려 있음" : undefined,
-      keepOpen,
-      onSelect,
-    };
-  }
-  if (windowCount >= MAX_WINDOWS) {
-    return {
-      kind: "action",
-      icon,
-      meta,
-      label: name,
-      title: WINDOW_LIMIT_REASON,
-      disabled: true,
-      disabledReason: WINDOW_LIMIT_REASON,
-      reasonHidden: true,
-      keepOpen,
-      onSelect,
-    };
-  }
+  const singleton = isSingleton(kind);
+  const chartFull = kind === "chart" && count >= maxCount;
+  const totalBlocked = windowCount >= MAX_WINDOWS && (!singleton || count === 0);
+  const blockedReason = chartFull ? CHART_LIMIT_REASON : totalBlocked ? WINDOW_LIMIT_REASON : undefined;
+  const hint = kind === "chart"
+    ? `${count}/${maxCount}`
+    : count > 0
+      ? (singleton ? "열려 있음" : `${count}개 열림`)
+      : undefined;
+  const defaultTitle = singleton && count > 0
+    ? "이미 열려 있습니다. 고르면 앞으로 올립니다"
+    : (linkDisplay.description || undefined);
   return {
     kind: "action",
-    icon,
-    meta,
+    icon: <Icon size={20} />,
+    meta: linkDisplay.glyph ? (
+      <span className="window-palette-link" aria-hidden="true" title={linkDisplay.description}>
+        {linkDisplay.glyph}
+      </span>
+    ) : undefined,
     label: name,
-    title: linkDisplay.description || undefined,
-    hint: count > 0 ? `${count}개 열림` : undefined,
-    keepOpen,
-    onSelect,
+    title: blockedReason ?? defaultTitle,
+    disabled: blockedReason !== undefined,
+    disabledReason: chartFull ? CHART_LIMIT_REASON : undefined,
+    describedBy: !chartFull && totalBlocked ? limitNoticeId : undefined,
+    hint,
+    keepOpen: (event) => event.shiftKey,
+    onSelect: (event) => {
+      const id = addWindow(kind, workspaceRoom(), targetGroup);
+      if (targetGroup && id && !event?.shiftKey) {
+        requestAnimationFrame(() => focusWithoutActivation(document.getElementById(`window-tab-${id}`)));
+      }
+    },
   };
 }
 
@@ -104,6 +63,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
   const layout = useLayoutStore((s) => s.layout);
   const windows = layout.windows;
   const [query, setQuery] = useState("");
+  const limitNoticeId = useId();
   const counts = new Map<WindowKind, number>();
   for (const window of windows) {
     counts.set(window.kind, (counts.get(window.kind) ?? 0) + 1);
@@ -114,7 +74,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
     kind: "group",
     label: group.label,
     labelShown: true,
-    items: group.kinds.map((kind) => kindItem(kind, counts.get(kind) ?? 0, windows.length, targetGroup)),
+    items: group.kinds.map((kind) => kindItem(kind, counts.get(kind) ?? 0, windows.length, limitNoticeId, targetGroup)),
   }));
 
   const atWindowLimit = windows.length >= MAX_WINDOWS;
@@ -135,7 +95,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
       items={items}
       columns={3}
       className="window-palette"
-      minTop={targetGroup ? undefined : belowTopbar}
+      minTop={belowTopbar}
       header={targetHeader}
       filter={{
         label: "창 종류 찾기",
@@ -150,7 +110,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
           &ldquo;{query.trim()}&rdquo;에 맞는 창 종류가 없습니다
         </div>
       )}
-      {atWindowLimit && <div className="window-palette-limit">{WINDOW_LIMIT_REASON}</div>}
+      {atWindowLimit && <div id={limitNoticeId} className="window-palette-limit">{WINDOW_LIMIT_REASON}</div>}
       <div className="window-palette-foot">
         <span className="window-palette-foot-group">
           <span className="window-palette-dots" aria-hidden="true">

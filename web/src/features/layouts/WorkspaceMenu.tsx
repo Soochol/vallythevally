@@ -5,6 +5,7 @@ import { usePersistStore } from "../../stores/persist";
 import { useLadderDensity, useUiStore } from "../../stores/ui";
 import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, Icon, PenIcon, PlusIcon, TidyIcon, TrashIcon, UndoIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
+import { belowTopbar } from "../overlay/position";
 import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
 import { layoutCommands, useLayoutsStore } from "./controller";
@@ -171,6 +172,7 @@ export function WorkspaceMenu() {
           panelRef={panel}
           anchor={trigger}
           focusTarget={trigger}
+          minTop={belowTopbar}
           onClose={handlePopoverClose}
           role="menu"
           aria-label="레이아웃"

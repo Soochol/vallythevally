@@ -104,8 +104,9 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     const describedBy = tradesItem.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
     const reasonEl = document.getElementById(describedBy!);
+    expect(reasonEl).toBe(limitNotice);
     expect(reasonEl?.textContent).toBe(WINDOW_LIMIT_REASON);
-    expect(reasonEl?.className).toContain("sr-only");
+    expect(tradesItem.querySelector(".ui-menu-reason")).toBeNull();
     expect(menu.querySelector(".window-palette-foot kbd")?.getAttribute("data-variant")).toBe("box");
   });
 
@@ -129,5 +130,22 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     const reasonEl = document.getElementById(describedBy!);
     expect(reasonEl?.textContent).toBe(CHART_LIMIT_REASON);
     expect(reasonEl?.className).toBe("ui-menu-reason");
+  });
+
+  test("targetGroup 팔레트도 상단 막대 아래 minTop을 지킨다", () => {
+    const initialDock = fittedDock(useLayoutStore.getState().layout);
+    const firstGroup = listGroups(initialDock.root)[0]!;
+    const topbar = document.createElement("div");
+    topbar.className = "desktop-topbar";
+    topbar.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1024, bottom: 48, width: 1024, height: 48, x: 0, y: 0, toJSON: () => ({}) });
+    document.body.appendChild(topbar);
+    try {
+      render(<AddWindowMenu targetGroup={firstGroup.id} />);
+      fireEvent.click(screen.getByRole("button", { name: "이 묶음에 창 더하기" }));
+      const menu = screen.getByRole("menu", { name: "창 더하기" });
+      expect(Number.parseFloat(menu.style.top)).toBeGreaterThanOrEqual(56);
+    } finally {
+      topbar.remove();
+    }
   });
 });
