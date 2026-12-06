@@ -132,12 +132,12 @@ async fn another_holder_of_the_same_account_is_refused_until_it_takes_over() {
     let claimed_at = harness.now_ms() - 1_000;
     let refused = conflict(seat.claim(&harness, Claim { place: KeyOwnerPlace::App, ..claim_for(holder('b')) }).await).await;
     assert_eq!(refused, (409, KeyOwnerConflict { code: KeyOwnerErrorCode::KeyInUse, place: Some(KeyOwnerPlace::Web), since_ms: Some(claimed_at) }));
-    assert_eq!(seat.beat("/v1/key-owners/beat", KEY, &holder('a')).await.status(), 204);
+    assert_eq!(seat.beat("/v1/key-owners/beat", KEY, &holder('a')).await.status(), 200);
 
     owned(seat.claim(&harness, Claim { place: KeyOwnerPlace::App, takeover: true, ..claim_for(holder('b')) }).await).await;
     let outcome = conflict(seat.beat("/v1/key-owners/beat", KEY, &holder('a')).await).await;
     assert_eq!(outcome, (409, KeyOwnerConflict { code: KeyOwnerErrorCode::TakenOver, place: None, since_ms: None }));
-    assert_eq!(seat.beat("/v1/key-owners/beat", KEY, &holder('b')).await.status(), 204);
+    assert_eq!(seat.beat("/v1/key-owners/beat", KEY, &holder('b')).await.status(), 200);
     assert_eq!(seat.owners().await[0].place, KeyOwnerPlace::App);
     let (events, _) = seat.audit_events().await;
     assert!(events.iter().any(|event| matches!(event, AuditEvent::KeyOwner { change: KeyOwnerChange::TookOver, place: KeyOwnerPlace::App, .. })));
@@ -186,7 +186,7 @@ async fn a_beat_extends_the_hold_and_a_release_frees_the_key_at_once() {
     owned(first.claim(&harness, claim_for(holder('a'))).await).await;
     let claimed_at = harness.now_ms();
     harness.clock.advance_ms(60_000);
-    assert_eq!(first.beat("/v1/key-owners/beat", KEY, &holder('a')).await.status(), 204);
+    assert_eq!(first.beat("/v1/key-owners/beat", KEY, &holder('a')).await.status(), 200);
     assert_eq!(first.owners().await[0].beat_at_ms, claimed_at + 60_000);
     harness.clock.advance_ms(60_000);
     assert_eq!(second.claim(&harness, claim_for(holder('b'))).await.status(), 409);
@@ -312,7 +312,7 @@ async fn many_simultaneous_store_claims_have_one_winner() {
     let winners: Vec<&KeyOwnerHolder> = results.iter().filter(|(_, outcome)| matches!(outcome, KeyOwnerClaimOutcome::Owned { .. })).map(|(holder, _)| holder).collect();
     assert_eq!(winners.len(), 1);
     let kept = holder(winners[0].as_str().chars().next().unwrap());
-    assert_eq!(seat.beat("/v1/key-owners/beat", KEY, &kept).await.status(), 204);
+    assert_eq!(seat.beat("/v1/key-owners/beat", KEY, &kept).await.status(), 200);
 }
 
 #[tokio::test]

@@ -113,6 +113,21 @@ impl OrderAuditResult {
             OrderAuditResult::Accepted { .. } | OrderAuditResult::Refused { .. } | OrderAuditResult::Resolved { .. } => true,
         }
     }
+
+    pub const fn order_no(&self) -> Option<&OrderNo> {
+        match self {
+            OrderAuditResult::Accepted { order_no } | OrderAuditResult::Resolved { order_no: Some(order_no), .. } => Some(order_no),
+            _ => None,
+        }
+    }
+
+    pub const fn carries_broker_order_no(&self) -> bool {
+        matches!(self, OrderAuditResult::Accepted { .. } | OrderAuditResult::Resolved { order_no: Some(_), by: OrderResolvedBy::Probe | OrderResolvedBy::FillNotice })
+    }
+
+    pub const fn replaces(&self, settled: &OrderAuditResult) -> bool {
+        matches!(settled, OrderAuditResult::Resolved { order_no: None, .. }) && self.carries_broker_order_no()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
@@ -444,6 +459,28 @@ mod tests {
             assert!(OrderAuditResult::Refused { code: GatewayErrorCode::BusinessRejected }.settles(kind));
             assert!(OrderAuditResult::Resolved { order_no: None, by: OrderResolvedBy::User }.settles(kind));
         }
+    }
+
+    #[test]
+    fn only_a_broker_backed_numbered_result_replaces_an_unnumbered_resolution() {
+        let no = || OrderNo::parse("0000222").unwrap();
+        let accepted = OrderAuditResult::Accepted { order_no: no() };
+        let probed = OrderAuditResult::Resolved { order_no: Some(no()), by: OrderResolvedBy::Probe };
+        let noticed = OrderAuditResult::Resolved { order_no: Some(no()), by: OrderResolvedBy::FillNotice };
+        let user_numbered = OrderAuditResult::Resolved { order_no: Some(no()), by: OrderResolvedBy::User };
+        let refused = OrderAuditResult::Refused { code: GatewayErrorCode::BusinessRejected };
+        for unnumbered in [OrderResolvedBy::User, OrderResolvedBy::Probe, OrderResolvedBy::FillNotice].map(|by| OrderAuditResult::Resolved { order_no: None, by }) {
+            assert!(accepted.replaces(&unnumbered));
+            assert!(probed.replaces(&unnumbered));
+            assert!(noticed.replaces(&unnumbered));
+            assert!(!user_numbered.replaces(&unnumbered));
+            assert!(!refused.replaces(&unnumbered));
+            assert!(!OrderAuditResult::Unknown.replaces(&unnumbered));
+            assert!(!unnumbered.replaces(&accepted));
+        }
+        assert!(!probed.replaces(&accepted));
+        assert!(!accepted.replaces(&refused));
+        assert!(!accepted.replaces(&user_numbered));
     }
 
     #[test]

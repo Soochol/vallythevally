@@ -166,6 +166,14 @@ pub struct KeyOwnerBeat {
     pub holder: KeyOwnerHolder,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct KeyOwnerBeatReply {
+    #[ts(type = "number")]
+    pub order_version: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "contract/")]

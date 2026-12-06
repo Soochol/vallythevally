@@ -8,7 +8,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use contract::audit::AuditEvent;
 use contract::device::{DeviceKeyFingerprint, check_signed_at};
-use contract::key_owner::{GatewayKeyOwnerBeat, GatewayKeyOwnerClaim, KeyOwnerBeat, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerView};
+use contract::key_owner::{GatewayKeyOwnerBeat, GatewayKeyOwnerClaim, KeyOwnerBeat, KeyOwnerBeatReply, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerView};
 use contract::ticket::AccountId;
 
 use crate::app::{AppState, Shared, parse_body};
@@ -64,10 +64,10 @@ async fn finish_claim(state: &AppState, request: &KeyOwnerRequest, now_ms: i64, 
     }
 }
 
-async fn beat_key(state: &AppState, account: AccountId, beat: &KeyOwnerBeat) -> Result<Response, ApiError> {
+async fn beat_key(state: &AppState, account: AccountId, beat: &KeyOwnerBeat, beaten: impl FnOnce(i64) -> Response) -> Result<Response, ApiError> {
     let outcome = state.store.beat_key_owner(account, beat.broker, &beat.key_fingerprint, &beat.holder, state.clock.now_ms()).await?;
     Ok(match outcome {
-        KeyOwnerBeatOutcome::Beat => StatusCode::NO_CONTENT.into_response(),
+        KeyOwnerBeatOutcome::Beat { order_version } => beaten(order_version),
         KeyOwnerBeatOutcome::TakenOver => conflict(KeyOwnerErrorCode::TakenOver, None, None),
         KeyOwnerBeatOutcome::NotOwner => conflict(KeyOwnerErrorCode::NotOwner, None, None),
     })
@@ -103,7 +103,7 @@ async fn claim(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<
 async fn beat(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
     let (_, record) = state.session(&headers).await?;
     let beat: KeyOwnerBeat = parse_body(&body)?;
-    beat_key(&state, record.account, &beat).await
+    beat_key(&state, record.account, &beat, |order_version| Json(KeyOwnerBeatReply { order_version }).into_response()).await
 }
 
 async fn release(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
@@ -139,7 +139,7 @@ async fn gateway_claim(State(state): Shared, headers: HeaderMap, body: Bytes) ->
 async fn gateway_beat(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
     state.require_internal(&headers)?;
     let beat: GatewayKeyOwnerBeat = parse_body(&body)?;
-    beat_key(&state, beat.account, &KeyOwnerBeat { broker: beat.broker, key_fingerprint: beat.key_fingerprint, holder: beat.holder }).await
+    beat_key(&state, beat.account, &KeyOwnerBeat { broker: beat.broker, key_fingerprint: beat.key_fingerprint, holder: beat.holder }, |_| StatusCode::NO_CONTENT.into_response()).await
 }
 
 async fn gateway_release(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {

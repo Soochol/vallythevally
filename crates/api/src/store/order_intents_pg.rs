@@ -1,10 +1,12 @@
 use super::PgStore;
-use super::order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderResultOutcome, command_text, needs_fence, result_text};
+use super::order_intents::{NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, Settlement, command_text, needs_fence, push_claimed, result_text, window_start};
 use super::postgres::append_audit_in;
 use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
-use contract::gateway::IdempotencyKey;
+use contract::gateway::{IdempotencyKey, OrderNo};
+use contract::orders_user::{OrderIntentOpen, OrderLedgerResult};
 use contract::ticket::AccountId;
+use sqlx::Row;
 
 const INSERT_INTENT: &str = "INSERT INTO order_intents (account_id, idempotency_key, broker, broker_account, command, origin, at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7)";
 
@@ -12,12 +14,56 @@ const MIRROR_INTENT: &str = "INSERT INTO order_intents (account_id, idempotency_
     SELECT $1, $2, $3, $4, $5, $6, $7 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $1)
     ON CONFLICT (account_id, idempotency_key) DO NOTHING";
 
+const BUMP_VERSION: &str = "UPDATE accounts SET order_version = order_version + 1 WHERE id = $1";
+
+const LEDGER: &str = "SELECT a.order_version, i.origin, i.idempotency_key, i.command, i.at_ms, i.result
+    FROM accounts a
+    LEFT JOIN order_intents i ON i.account_id = a.id
+        AND ((i.result IS NULL AND i.kind = 'place' AND i.at_ms >= $2) OR (i.result IS NOT NULL AND i.idempotency_key = ANY($3)))
+    WHERE a.id = $1
+    ORDER BY i.at_ms, i.idempotency_key";
+
+fn decode_error(message: String) -> sqlx::Error {
+    sqlx::Error::Decode(message.into())
+}
+
+fn parse_result(text: &str) -> Result<OrderAuditResult, sqlx::Error> {
+    serde_json::from_str(text).map_err(|error| decode_error(format!("주문 결과를 읽을 수 없다: {error}")))
+}
+
+fn parse_kind(text: &str) -> Result<OrderIntentKind, sqlx::Error> {
+    OrderIntentKind::parse(text).ok_or_else(|| decode_error(format!("알 수 없는 주문 종류: {text}")))
+}
+
+async fn locked_row_in(connection: &mut sqlx::PgConnection, owner: &[u8], key: &IdempotencyKey) -> Result<Option<(OrderIntentKind, Option<OrderAuditResult>)>, sqlx::Error> {
+    let row: Option<(Option<String>, String)> =
+        sqlx::query_as("SELECT result, kind FROM order_intents WHERE account_id = $1 AND idempotency_key = $2 FOR UPDATE").bind(owner).bind(key.as_str()).fetch_optional(&mut *connection).await?;
+    let Some((settled, kind)) = row else { return Ok(None) };
+    Ok(Some((parse_kind(&kind)?, settled.as_deref().map(parse_result).transpose()?)))
+}
+
+async fn settle_row_in(connection: &mut sqlx::PgConnection, owner: &[u8], key: &IdempotencyKey, result: &OrderAuditResult, at_ms: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4").bind(result_text(result)).bind(at_ms).bind(owner).bind(key.as_str()).execute(&mut *connection).await?;
+    sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *connection).await?;
+    Ok(())
+}
+
+async fn settle_in(connection: &mut sqlx::PgConnection, owner: &[u8], key: &IdempotencyKey, result: &OrderAuditResult, at_ms: i64) -> Result<Option<Settlement>, sqlx::Error> {
+    let Some((kind, settled)) = locked_row_in(connection, owner, key).await? else { return Ok(None) };
+    let settlement = Settlement::of(kind, settled.as_ref(), result);
+    if settlement.writes() {
+        settle_row_in(connection, owner, key, result, at_ms).await?;
+    }
+    Ok(Some(settlement))
+}
+
 impl PgStore {
     pub async fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<OrderIntentOutcome, sqlx::Error> {
         let owner = account.as_bytes().as_slice();
+        let since_ms = window_start(at_ms);
         let mut transaction = self.pool.begin().await?;
         sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *transaction).await?;
-        sqlx::query("DELETE FROM order_intents WHERE account_id = $1 AND at_ms < $2").bind(owner).bind(at_ms.saturating_sub(ORDER_LEDGER_WINDOW_MS)).execute(&mut *transaction).await?;
+        sqlx::query("DELETE FROM order_intents WHERE account_id = $1 AND at_ms < $2").bind(owner).bind(since_ms).execute(&mut *transaction).await?;
         let command = command_text(&intent.command);
         let existing: Option<String> = sqlx::query_scalar("SELECT command FROM order_intents WHERE account_id = $1 AND idempotency_key = $2").bind(owner).bind(intent.key.as_str()).fetch_optional(&mut *transaction).await?;
         if let Some(existing) = existing {
@@ -33,7 +79,7 @@ impl PgStore {
                 .bind(owner)
                 .bind(broker)
                 .bind(target.broker_account.as_str())
-                .bind(at_ms.saturating_sub(ORDER_LEDGER_WINDOW_MS))
+                .bind(since_ms)
                 .fetch_optional(&mut *transaction)
                 .await?;
             if blocked.is_some() {
@@ -42,6 +88,7 @@ impl PgStore {
             }
         }
         sqlx::query(INSERT_INTENT).bind(owner).bind(intent.key.as_str()).bind(broker).bind(target.broker_account.as_str()).bind(&command).bind(intent.origin.label()).bind(at_ms).execute(&mut *transaction).await?;
+        sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *transaction).await?;
         let event = AuditEvent::UserOrderIntent { origin: intent.origin, idempotency_key: intent.key, command: intent.command };
         append_audit_in(&mut transaction, account, at_ms, device_key, event).await?;
         transaction.commit().await?;
@@ -52,19 +99,17 @@ impl PgStore {
         let owner = account.as_bytes().as_slice();
         let mut transaction = self.pool.begin().await?;
         sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *transaction).await?;
-        let row: Option<(Option<String>, String)> = sqlx::query_as("SELECT result, kind FROM order_intents WHERE account_id = $1 AND idempotency_key = $2 FOR UPDATE").bind(owner).bind(key.as_str()).fetch_optional(&mut *transaction).await?;
-        let Some((settled, raw_kind)) = row else { return Ok(OrderResultOutcome::NotFound) };
-        let kind = OrderIntentKind::parse(&raw_kind).ok_or_else(|| sqlx::Error::Decode(format!("알 수 없는 주문 종류: {raw_kind}").into()))?;
-        let text = result_text(&result);
-        if let Some(settled) = settled {
-            return Ok(if settled == text { OrderResultOutcome::Recorded } else { OrderResultOutcome::Conflict });
-        }
-        if result.settles(kind) {
-            sqlx::query("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4").bind(&text).bind(at_ms).bind(owner).bind(key.as_str()).execute(&mut *transaction).await?;
-        }
-        append_audit_in(&mut transaction, account, at_ms, device_key, AuditEvent::OrderResult { idempotency_key: key.clone(), result }).await?;
+        let outcome = match settle_in(&mut transaction, owner, key, &result, at_ms).await? {
+            None => OrderResultOutcome::NotFound,
+            Some(Settlement::Same) => OrderResultOutcome::Recorded,
+            Some(Settlement::Conflict) => OrderResultOutcome::Conflict,
+            Some(Settlement::Close | Settlement::Replace | Settlement::StayOpen) => {
+                append_audit_in(&mut transaction, account, at_ms, device_key, AuditEvent::OrderResult { idempotency_key: key.clone(), result }).await?;
+                OrderResultOutcome::Recorded
+            }
+        };
         transaction.commit().await?;
-        Ok(OrderResultOutcome::Recorded)
+        Ok(outcome)
     }
 
     pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
@@ -73,6 +118,43 @@ impl PgStore {
         mirror_gateway_order_event_in(&mut transaction, account, at_ms, &event).await?;
         append_audit_in(&mut transaction, account, at_ms, device_key, event).await?;
         transaction.commit().await
+    }
+
+    pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
+        let asked: Vec<&str> = asked.iter().map(IdempotencyKey::as_str).collect();
+        let rows = sqlx::query(LEDGER).bind(account.as_bytes().as_slice()).bind(window_start(now_ms)).bind(&asked).fetch_all(&self.pool).await?;
+        let mut read = OrderLedgerRead::default();
+        for row in rows {
+            read.snapshot.version = row.try_get("order_version")?;
+            let Some(key) = row.try_get::<Option<String>, _>("idempotency_key")? else { continue };
+            let idempotency_key = IdempotencyKey::parse(&key).map_err(|_| decode_error(format!("주문 멱등 키 모양이 맞지 않는다: {key}")))?;
+            if let Some(result) = row.try_get::<Option<String>, _>("result")? {
+                read.results.push(OrderLedgerResult { idempotency_key, result: parse_result(&result)? });
+                continue;
+            }
+            let origin: String = row.try_get("origin")?;
+            let command: String = row.try_get("command")?;
+            read.snapshot.open.push(OrderIntentOpen {
+                origin: OrderAuditOrigin::parse(&origin).ok_or_else(|| decode_error(format!("알 수 없는 주문 출처: {origin}")))?,
+                idempotency_key,
+                command: serde_json::from_str(&command).map_err(|error| decode_error(format!("주문 명령을 읽을 수 없다: {error}")))?,
+                at_ms: row.try_get("at_ms")?,
+            });
+        }
+        Ok(read)
+    }
+
+    pub async fn claimed_order_nos(&self, account: AccountId, now_ms: i64) -> Result<Vec<OrderNo>, sqlx::Error> {
+        let results: Vec<String> = sqlx::query_scalar("SELECT result FROM order_intents WHERE account_id = $1 AND result IS NOT NULL AND settled_at_ms >= $2 ORDER BY settled_at_ms, idempotency_key")
+            .bind(account.as_bytes().as_slice())
+            .bind(window_start(now_ms))
+            .fetch_all(&self.pool)
+            .await?;
+        let mut claimed = Vec::new();
+        for text in results {
+            push_claimed(&mut claimed, &parse_result(&text)?);
+        }
+        Ok(claimed)
     }
 
     pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
@@ -89,7 +171,7 @@ async fn mirror_gateway_order_event_in(connection: &mut sqlx::PgConnection, acco
     match event {
         AuditEvent::OrderIntent { idempotency_key, command } => {
             let target = command.target();
-            sqlx::query(MIRROR_INTENT)
+            let inserted = sqlx::query(MIRROR_INTENT)
                 .bind(owner)
                 .bind(idempotency_key.as_str())
                 .bind(i16::from(target.broker.wire()))
@@ -99,17 +181,12 @@ async fn mirror_gateway_order_event_in(connection: &mut sqlx::PgConnection, acco
                 .bind(at_ms)
                 .execute(&mut *connection)
                 .await?;
+            if inserted.rows_affected() == 1 {
+                sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *connection).await?;
+            }
         }
         AuditEvent::OrderResult { idempotency_key, result } => {
-            let query = match (result.settles(OrderIntentKind::Place), result.settles(OrderIntentKind::Cancel)) {
-                (true, true) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL"),
-                (false, true) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL AND kind <> 'place'"),
-                (false, false) => None,
-                (true, false) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL AND kind = 'place'"),
-            };
-            if let Some(sql) = query {
-                sqlx::query(sql).bind(result_text(result)).bind(at_ms).bind(owner).bind(idempotency_key.as_str()).execute(&mut *connection).await?;
-            }
+            settle_in(connection, owner, idempotency_key, result, at_ms).await?;
         }
         _ => {}
     }

@@ -86,16 +86,18 @@ impl PgStore {
     }
 
     pub async fn beat_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder, now_ms: i64) -> Result<KeyOwnerBeatOutcome, sqlx::Error> {
-        let beat = sqlx::query("UPDATE key_owners SET beat_at_ms = $1 WHERE broker = $2 AND key_fingerprint = $3 AND account_id = $4 AND holder = $5")
+        let beat: Option<Option<i64>> = sqlx::query_scalar(
+            "UPDATE key_owners SET beat_at_ms = $1 WHERE broker = $2 AND key_fingerprint = $3 AND account_id = $4 AND holder = $5 RETURNING (SELECT order_version FROM accounts WHERE id = $4)",
+        )
             .bind(now_ms)
             .bind(i16::from(broker.wire()))
             .bind(key_fingerprint.as_str())
             .bind(account.as_bytes().as_slice())
             .bind(holder.as_str())
-            .execute(&self.pool)
+            .fetch_optional(&self.pool)
             .await?;
-        if beat.rows_affected() == 1 {
-            return Ok(KeyOwnerBeatOutcome::Beat);
+        if let Some(order_version) = beat {
+            return Ok(KeyOwnerBeatOutcome::Beat { order_version: order_version.unwrap_or(0) });
         }
         let held: Option<String> = sqlx::query_scalar("SELECT holder FROM key_owners WHERE broker = $1 AND key_fingerprint = $2 AND account_id = $3")
             .bind(i16::from(broker.wire()))

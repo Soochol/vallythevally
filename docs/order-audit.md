@@ -9,9 +9,14 @@
 | 경로 | 본문 → 응답 |
 |---|---|
 | `POST /v1/orders/intent` | `{order: SignedOrder, origin: web\|app}` → `200 {state: recorded\|duplicate}` |
+| `POST /v1/orders/intent?ledger=1` | 같은 본문 → `200 {state, ledger: {version, open}, result?}`. 409 본문은 `{code, message, ledger}` |
 | `POST /v1/orders/result` | `{idempotencyKey, result: OrderAuditResult, resolution?}` → `204` |
+| `POST /v1/orders/result?ledger=1` | 같은 본문 → `200 {result, ledger}`(`result`는 서버가 지킨 결과). `409 result_conflict` 본문은 `{code, message, ledger, result}` |
 | `POST /v1/orders/switch` | `SignedOrderSwitch` → `204` |
+| `GET /v1/orders/ledger?results=k1,k2` | `{version, open: [{origin, idempotencyKey, command, atMs}], claimed: [orderNo], results: [{idempotencyKey, result}]}` |
 | `GET /v1/orders/unresolved` | `{orders: [{origin, idempotencyKey, command, atMs}], claimed: [orderNo]}` |
+
+`ledger=1`이 없는 응답은 예전 모양 그대로라 데스크톱 앱이 그대로 쓴다. 웹 주문 데스크는 늘 `ledger=1`로 부른다.
 
 ## 기기 서명
 
@@ -26,7 +31,8 @@
 
 - 같은 키로 같은 명령을 다시 보내면 `duplicate`(감사는 늘리지 않는다), 다른 명령이면 `409 idempotency_conflict`다.
 - 같은 계정·증권사 계좌에 결과 없는 `Place` 의도가 하나라도 있으면 새 `Place`를 `409 unknown_pending`으로 거절한다. 새 정정·취소는 늘 허용하며, 정정·취소 행은 새 `Place`를 막지 않는다. 게이트웨이가 남긴 의도도 같은 표로 거울처럼 담아 같은 울타리에 든다(`/internal/v1/audit`가 먼저 표에 담고 감사를 남긴다).
-- `Accepted`·`Refused`·`Resolved`는 모든 명령 종류의 의도를 닫고, `Duplicate`는 닫지 않는다. `Unknown`은 `Place`에서는 의도를 열어 두고 `Amend`·`Cancel`에서는 즉시 닫는다. 닫힌 의도에 같은 결과를 다시 보내면 그대로 받고, 다른 결과면 `409 result_conflict`, 모르는 키면 `404 order_intent_not_found`다.
+- `Accepted`·`Refused`·`Resolved`는 모든 명령 종류의 의도를 닫고, `Duplicate`는 닫지 않는다. `Unknown`은 `Place`에서는 의도를 열어 두고 `Amend`·`Cancel`에서는 즉시 닫는다. 닫힌 의도에 같은 결과를 다시 보내면 그대로 받고, 모르는 키면 `404 order_intent_not_found`다.
+- 닫힌 결과가 주문번호 없는 확정(`Resolved{orderNo 없음}`)이고 새 결과가 증권사 근거의 주문번호 있는 결과(`Accepted`, `Resolved{orderNo, by: probe|fill_notice}`)면 새 결과로 바꾸고 감사 사건을 하나 더 잇는다. 사용자 확정과 엔진 결과가 엇갈려도 거짓 "주문되지 않음"이 최종이 되지 않는다. 그 밖의 다른 결과는 `409 result_conflict`다. 게이트웨이가 보낸 결과도 같은 규칙으로 표에 담는다.
 
 | 명령 종류 | 결과 모름(`Unknown`) 처리 | 새 `Place` 차단 | 열린 목록(`/v1/orders/unresolved`) |
 |---|---|---|---|
@@ -36,11 +42,20 @@
 - 의도는 24시간 창(`ORDER_LEDGER_WINDOW_MS`)만 지킨다. 그보다 오래된 행은 다음 의도 기록 때 지우고 울타리에서도 뺀다.
 - 두 요청이 동시에 와도 계정 행 잠금으로 순서를 세워 `Place` 하나만 통과한다.
 
+## 장부 버전과 스냅샷
+
+[ADR 0083](adr/0083-the-server-order-ledger-is-the-only-truth-of-unresolved-orders-and-clients-swap-in-versioned-snapshots.md)을 따른다.
+
+- `accounts.order_version`(마이그레이션 `0022_order_ledger_version.sql`)은 계정의 장부 버전이다. 의도 행이 생기거나(사용자 경로·게이트웨이 거울), 행이 닫히거나, 위 규칙으로 결과가 바뀌는 트랜잭션에서 계정 행 잠금 안에 1 오른다. 중복 의도, 울타리·멱등 거절, 행을 닫지 않는 결과(`Place`의 `Unknown`, `Duplicate`), 같은 결과 재전송은 올리지 않는다. 24시간 창을 넘긴 행은 읽을 때 `open`에서 빠질 뿐 버전은 그대로다.
+- 스냅샷 `{version, open}`의 `open`은 창 안의 열린 `Place`를 `atMs`·키 순으로 담는다. 의도·결과 응답의 스냅샷은 쓰기 뒤 한 SQL 문으로 읽으므로 그 사이 다른 쓰기가 끼면 더 새 상태가 실린다. 받는 쪽은 `받은 version >= 쥔 version`일 때만 통째로 갈아 끼운다.
+- `GET /v1/orders/ledger`의 `results`는 물은 키(쉼표로 32개까지, 넘거나 모양이 틀리면 400) 가운데 닫힌 행의 결과다. 열린 키와 모르는 키는 빠진다. `claimed`는 24시간 안에 닫힌 행의 주문번호(`Accepted`, 주문번호 있는 `Resolved`)를 닫힌 순서로 겹치지 않게 담는다.
+- `POST /v1/key-owners/beat`(사용자 자리)는 `200 {orderVersion}`을 낸다. 게이트웨이 내부 박동은 `204` 그대로다.
+
 ## 감사 사건
 
 - `UserOrderIntent { origin, idempotencyKey, command }`: 웹·앱 의도. 게이트웨이 의도는 기존 `OrderIntent`이고 `origin`은 `gateway`로 본다.
 - 결과는 기존 `OrderResult`, 스위치는 기존 `OrderSwitch`를 쓴다. 기기 키 지문이 사건에 함께 남는다.
-- `GET /v1/orders/unresolved`는 감사 사슬을 최근 24시간까지 훑어 열린 `Place`만 낸다. 게이트웨이용 `/internal/v1/orders/unresolved`는 `OrderIntent` 중 열린 `Place`만 보고 사용자 경로 의도를 섞지 않는다.
+- `GET /v1/orders/unresolved`는 `GET /v1/orders/ledger`와 같은 표 조회로 열린 `Place`와 `claimed`를 낸다. 게이트웨이용 `/internal/v1/orders/unresolved`는 `OrderIntent` 중 열린 `Place`만 보고 사용자 경로 의도를 섞지 않는다.
 
 ## 게이트웨이 입장권 스위치
 
