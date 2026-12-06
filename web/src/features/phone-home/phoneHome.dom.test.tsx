@@ -1,0 +1,256 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { createRef } from "react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
+import { useRealtimeStore } from "../../stores/realtime";
+import { useWatchlistStore } from "../../stores/watchlist";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import type { PhoneScreenProps } from "../phone-shell/registry";
+import { PhoneLiveProvider } from "../phone-shell/usePhoneVisibility";
+import { WindowVisibleProvider } from "../workspace/windowVisibility";
+import { HOME_SNAPSHOT_KEY, writeHomeSnapshot } from "./cache";
+import PhoneHomeScreen from "./screen";
+import type { HomeSnapshot } from "./types";
+
+const CACHED_SNAPSHOT: HomeSnapshot = {
+  version: 1,
+  savedAt: 1_794_186_000_000,
+  indices: [
+    {
+      id: "kospi",
+      symbol: "IDX:001",
+      name: "코스피",
+      level: 2650.12,
+      changeRate: 0.85,
+      direction: "up",
+      spark: [2630, 2640, 2650.12],
+      prevClose: 2627.8,
+    },
+    {
+      id: "kosdaq",
+      symbol: "IDX:101",
+      name: "코스닥",
+      level: 850.5,
+      changeRate: -0.3,
+      direction: "down",
+      spark: [854, 852, 850.5],
+      prevClose: 853.1,
+    },
+    {
+      id: "kospi200",
+      symbol: "IDX:201",
+      name: "코스피200",
+      level: 381.52,
+      changeRate: 0.92,
+      direction: "up",
+      spark: [378, 380, 381.52],
+      prevClose: 378.0,
+    },
+    {
+      id: "vkospi",
+      symbol: null,
+      name: "VKOSPI",
+      level: 18.4,
+      changeRate: -1.2,
+      direction: "down",
+      spark: [18.62, 18.4],
+      prevClose: 18.62,
+    },
+  ],
+  breadth: {
+    market: "kospi",
+    rising: 520,
+    flat: 60,
+    falling: 310,
+    shares: { up: 58.4, flat: 6.7, down: 34.8 },
+    receivedAt: 1_794_186_000,
+    phase: "regular",
+  },
+  subjects: [
+    { subject: "foreign", label: "외국인", valueEok: 12_480, direction: "up" },
+    { subject: "institution", label: "기관", valueEok: 3_120, direction: "up" },
+    { subject: "individual", label: "개인", valueEok: -15_600, direction: "down" },
+    { subject: "program", label: "프로그램", valueEok: 1_930, direction: "up" },
+  ],
+  movers: [
+    {
+      symbol: "000660",
+      name: "SK하이닉스",
+      price: 214_500,
+      changeRate: 1.66,
+      direction: "up",
+      axes: [
+        { key: "whale", label: "고래", direction: "up", strength: 0.9 },
+        { key: "program", label: "프로그램", direction: "up", strength: 0.8 },
+        { key: "broker", label: "외국계 창구", direction: "up", strength: 0.7 },
+        { key: "etf", label: "기관 · ETF", direction: "up", strength: 0.6 },
+        { key: "pressure", label: "체결 압력", direction: "up", strength: 0.7 },
+      ],
+      evidenceText: "고래 +38억 · 프로그램 +12억 · 창구 3일 매수",
+      consensusSummary: "5축 중 5 매수 · 비용 높음",
+      costTier: "high",
+      crossConfirmed: true,
+    },
+  ],
+  sectorTiles: [
+    {
+      id: "013",
+      label: "전기전자",
+      sublabel: "+2.10%",
+      weight: 30_000,
+      changeRate: 2.1,
+      direction: "up",
+    },
+  ],
+};
+
+function makeProps(overrides: Partial<PhoneScreenProps> = {}): PhoneScreenProps {
+  return {
+    active: true,
+    liveActive: true,
+    scrollRef: createRef<HTMLDivElement | null>(),
+    symbol: "005930",
+    section: null,
+    stockContext: null,
+    onOpenStock: vi.fn(),
+    onOpenTab: vi.fn(),
+    onOpenFlow: vi.fn(),
+    onSetSection: vi.fn(),
+    onBack: vi.fn(),
+    onOpenSearch: vi.fn(),
+    ...overrides,
+  };
+}
+
+function renderHome(
+  props: PhoneScreenProps,
+  options: { readonly resumeCount?: number; readonly queryClient?: QueryClient } = {},
+) {
+  const queryClient =
+    options.queryClient
+    ?? new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/?tab=home"]}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <PhoneLiveProvider
+                active={props.active}
+                visible={props.liveActive}
+                resumeCount={options.resumeCount ?? 0}
+              >
+                <WindowVisibleProvider value={props.liveActive}>
+                  <PhoneHomeScreen {...props} />
+                </WindowVisibleProvider>
+              </PhoneLiveProvider>
+            }
+          />
+          <Route path="/heatmap" element={<div data-testid="heatmap-route">히트맵 페이지</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  installDomShims();
+  window.localStorage.removeItem(HOME_SNAPSHOT_KEY);
+  useRealtimeStore.setState({
+    connection: { socket: "open", status: { realtime: "live", since: 1_794_186_000, backfilling: false } },
+  });
+  useWatchlistStore.setState({
+    lists: [
+      {
+        id: FIRST_WATCHLIST_ID,
+        name: "기본",
+        symbols: [],
+        groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: [] }],
+      },
+    ],
+    revision: 0,
+    loadedRevision: 0,
+  });
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+});
+
+resetDomAfterEach();
+
+afterEach(() => {
+  window.localStorage.removeItem(HOME_SNAPSHOT_KEY);
+});
+
+describe("PhoneHomeScreen DOM behavior", () => {
+  it("paints cached snapshot immediately, handles index/mover/tab/heatmap actions, and keeps copy neutral", () => {
+    writeHomeSnapshot(CACHED_SNAPSHOT);
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["000660"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+        },
+      ],
+      revision: 1,
+      loadedRevision: 1,
+    });
+
+    const props = makeProps();
+    const { container } = renderHome(props);
+
+    const root = container.querySelector(".ph-home")!;
+    expect(root.getAttribute("data-phone-home-hydrated")).toBe("cache");
+    expect(Number(root.getAttribute("data-phone-home-subs"))).toBeLessThanOrEqual(12);
+    expect(Number(root.getAttribute("data-phone-home-subs"))).toBe(4);
+
+    expect(screen.getByText("2,650.12")).toBeTruthy();
+    expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    expect(screen.getByText("5축 중 5 매수 · 비용 높음")).toBeTruthy();
+    expect(screen.getByTestId("home-connection-badge").textContent).toBe("정규장");
+    expect(root.textContent).not.toMatch(/키움|한투|점검|장애/);
+
+    fireEvent.click(container.querySelector("[data-index-id='kospi']")!);
+    expect(props.onOpenStock).toHaveBeenCalledWith(
+      "IDX:001",
+      expect.objectContaining({
+        context: expect.objectContaining({ previewName: "코스피", previewPrice: 2650.12 }),
+      }),
+    );
+
+    expect(container.querySelector("[data-index-id='vkospi']")?.tagName).toBe("DIV");
+
+    fireEvent.click(container.querySelector("[data-mover-symbol='000660']")!);
+    expect(props.onOpenStock).toHaveBeenCalledWith(
+      "000660",
+      expect.objectContaining({
+        context: expect.objectContaining({ previewName: "SK하이닉스" }),
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "전체" }));
+    expect(props.onOpenTab).toHaveBeenCalledWith("watch");
+
+    fireEvent.click(screen.getByRole("button", { name: "히트맵" }));
+    expect(screen.getByTestId("heatmap-route")).toBeTruthy();
+  });
+
+  it("shows empty state for an empty watchlist and drops live subscriptions to 0 when hidden", () => {
+    const props = makeProps({ liveActive: false });
+    const { container } = renderHome(props);
+
+    const root = container.querySelector(".ph-home")!;
+    expect(root.getAttribute("data-phone-home-subs")).toBe("0");
+    expect(screen.getByText("관심종목이 비어 있습니다")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "관심 탭 열기" }));
+    expect(props.onOpenTab).toHaveBeenCalledWith("watch");
+  });
+});
