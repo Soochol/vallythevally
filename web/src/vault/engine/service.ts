@@ -4,6 +4,7 @@ import { MarketBatcher, type BatcherDeps, type BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
 import { StoreOrderJournal, StoreOrderSwitch, type JournalStorage } from "./journal";
 import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineKeySource, type EngineWorkerKey } from "./keys";
+import { encodeMarketBatch } from "./marketWire";
 import { OrderDesk, type OrderAudit, type OrderTarget } from "./orders";
 import {
   APP_EVENT_TYPES,
@@ -21,7 +22,7 @@ export interface ControlPort {
 }
 
 export interface AppPort {
-  postMessage(message: WorkerToApp): void;
+  postMessage(message: WorkerToApp, transfer?: Transferable[]): void;
 }
 
 export interface RunningEngine {
@@ -501,14 +502,17 @@ export class EngineService {
   }
 
   private broadcastMarket(data: readonly EngineMarketData[], timing?: BatcherTiming): void {
-    const plain: WorkerToApp = { type: "market", data };
-    let timed: WorkerToApp | null = null;
+    const count = this.appPorts.size;
+    if (count === 0) return;
+    const encoded = encodeMarketBatch(data);
+    let index = 0;
     for (const [port, state] of this.appPorts) {
+      index += 1;
+      const buffer = index < count ? encoded.slice(0) : encoded;
       if (state.measure && timing !== undefined) {
-        timed ??= { type: "market", data, timing: { t1: timing.t1, t2: timing.t2, t3: this.epochNow() } };
-        port.postMessage(timed);
+        port.postMessage({ type: "market_bin", buffer, timing: { t1: timing.t1, t2: timing.t2, t3: this.epochNow() } }, [buffer]);
       } else {
-        port.postMessage(plain);
+        port.postMessage({ type: "market_bin", buffer }, [buffer]);
       }
     }
   }

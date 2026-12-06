@@ -5,6 +5,7 @@ import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { gatewayRuntime } from "../../gateway/start";
 import { useAccountStore } from "../../stores/account";
+import { accountSignatureOf, useKeyPresenceStore } from "../../stores/keyPresence";
 import { DialogFrame } from "../dialog/DialogParts";
 import { SUNSET_CONFIRM_ACTION, SUNSET_TEXT, SUNSET_TITLE } from "./copy";
 
@@ -38,6 +39,7 @@ async function appOnlyAccounts(): Promise<readonly OrdersAccount[]> {
 
 function useAppOnlyAccounts(): readonly OrdersAccount[] {
   const queryClient = useQueryClient();
+  const signature = useKeyPresenceStore(accountSignatureOf);
   useEffect(
     () =>
       gatewayRuntime()?.client.watchLink((view) => {
@@ -45,7 +47,7 @@ function useAppOnlyAccounts(): readonly OrdersAccount[] {
       }),
     [queryClient],
   );
-  return useQuery({ queryKey: APP_ONLY_ACCOUNTS_KEY, queryFn: appOnlyAccounts, staleTime: Infinity, retry: false, refetchOnWindowFocus: false }).data ?? NO_ACCOUNTS;
+  return useQuery({ queryKey: [...APP_ONLY_ACCOUNTS_KEY, signature], queryFn: appOnlyAccounts, staleTime: Infinity, retry: false, refetchOnWindowFocus: false }).data ?? NO_ACCOUNTS;
 }
 
 function SunsetDialog() {
