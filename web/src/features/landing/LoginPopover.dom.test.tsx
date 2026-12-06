@@ -42,6 +42,14 @@ describe("LoginPopover", () => {
     expect(onLogin.mock.calls).toEqual([["naver"], ["google"]]);
   });
 
+  test("Google과 네이버 로그인의 수집 정보 안내를 표시한다", () => {
+    installDomShims();
+    render(<Harness onLogin={vi.fn()} />);
+
+    expect(screen.getByText("Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.")).toBeTruthy();
+    expect(screen.queryByText(/Google 로그인은 고유 번호만 받습니다/)).toBeNull();
+  });
+
   test("tokens.css가 모든 테마에서 네이버 공식 브랜드 색 토큰을 유지한다", () => {
     for (const theme of THEME_KEYS) {
       const tokens = parseThemeProperties(tokensCss, theme);

@@ -38,7 +38,7 @@ test("키 오류 카드는 점검 목록과 키 다시 넣기 버튼을 보인�
   const onEditKeys = vi.fn();
   render(<RecoveryCard mode="public" refusal="key_rejected" onEditKeys={onEditKeys} />);
 
-  expect(screen.getByRole("heading", { name: "키움이 앱키·시크릿을 받지 않았습니다" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeTruthy();
   expect(screen.getByText(/모의투자 키/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "키 다시 넣기" }));
   expect(onEditKeys).toHaveBeenCalledTimes(1);
@@ -79,19 +79,19 @@ test("다른 곳 사용 중·진행 중·셀 가득 참·로그인 불일치 카
   expect(onRelogin).toHaveBeenCalledTimes(1);
 });
 
-test("게이트웨이 연결 실패 카드는 키움 탓을 하지 않고 게이트웨이 오류와 상세 이유를 보인다", () => {
+test("주문 서버 연결 실패 카드는 증권사 탓을 하지 않고 주문 서버 오류와 상세 이유를 보인다", () => {
   const onRetry = vi.fn();
   render(
     <RecoveryCard
       mode="public"
       refusal="gateway_unavailable"
-      detail="게이트웨이 키를 확인하지 못해 키를 보내지 않았습니다."
+      detail="주문 서버 키를 확인하지 못해 키를 보내지 않았습니다."
       onRetry={onRetry}
     />,
   );
-  expect(screen.getByRole("heading", { name: "tikk 게이트웨이에 연결하지 못했습니다" })).toBeTruthy();
-  expect(screen.getByText("게이트웨이 키를 확인하지 못해 키를 보내지 않았습니다.")).toBeTruthy();
-  expect(screen.queryByText(/키움이 지금 응답하지 않습니다/)).toBeNull();
+  expect(screen.getByRole("heading", { name: "주문 서버에 연결하지 못했습니다" })).toBeTruthy();
+  expect(screen.getByText("주문 서버 키를 확인하지 못해 키를 보내지 않았습니다.")).toBeTruthy();
+  expect(screen.queryByText(/증권사가 지금 응답하지 않습니다/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
   expect(onRetry).toHaveBeenCalledWith(false);
 });

@@ -112,7 +112,7 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
             {customized && (
               <button
                 type="button"
-                className="ui-pop-sub rounded-s px-1.5 py-0.5 text-text-2 hover:bg-[var(--hover)] hover:text-text"
+                className="ui-pop-sub inline-flex min-h-[var(--ctrl-xs)] items-center rounded-s px-1.5 text-text-2 hover:bg-[var(--hover)] hover:text-text"
                 onClick={() => store.resetColumns()}
               >
                 기본으로

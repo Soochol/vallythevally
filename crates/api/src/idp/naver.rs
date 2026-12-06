@@ -1,6 +1,6 @@
 use super::{AuthorizeParams, CodeGrant, IdpFailure, IdpIdentity, transport_failure};
 use crate::config::NaverConfig;
-use crate::store::AccountProfile;
+use crate::store::{AccountProfile, ProfileUpdate};
 use serde::Deserialize;
 use url::Url;
 
@@ -66,7 +66,7 @@ pub async fn identity(
     }
     let profile: ProfileResponse = response.json().await.map_err(|_| IdpFailure("Naver 프로필 응답을 읽지 못했다"))?;
     match (profile.resultcode.as_str(), profile.response) {
-        ("00", Some(profile)) => Ok(IdpIdentity { subject: profile.id, profile: AccountProfile::new(profile.nickname, profile.email) }),
+        ("00", Some(profile)) => Ok(IdpIdentity { subject: profile.id, profile: ProfileUpdate::from_profile(AccountProfile::new(profile.nickname, profile.email)) }),
         _ => Err(IdpFailure("Naver 프로필 결과가 실패다")),
     }
 }

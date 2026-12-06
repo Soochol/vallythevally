@@ -21,7 +21,7 @@ interface Props {
   onClose: () => void;
 }
 
-const ITEM_CLASS = "group flex min-h-[var(--ctrl-row)] shrink-0 items-center gap-[var(--ctrl-gap)] rounded-m px-[var(--ctrl-pad-x)] text-left text-[var(--ctrl-fs-b)] hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent phone:h-[40px]";
+const ITEM_CLASS = "ui-menu-item group hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent";
 
 let clearDblClickGuard: (() => void) | null = null;
 
@@ -74,10 +74,10 @@ export function OrderList({ label, items, drag, root, point, placement, onClose 
   const register = (el: HTMLButtonElement | null) => { buttons.current.push(el); };
   return (
     <Popover anchor={trigger} point={point} placement={placement} focusTarget={focusTarget} onClose={(reason) => { if (reason === "escape") drag.abort(); onClose(); }} role="menu" aria-label={label} onKeyDown={onKeyDown}
-      className="z-40 flex min-w-[120px] flex-col whitespace-nowrap p-1">
+      className="ui-menu z-40">
       {items.map((item, i) => {
         if (item.kind === "separator") return <div key={i} role="separator" className="my-1 border-t border-line" />;
-        if (item.kind === "heading") return <div key={i} role="presentation" className="px-[var(--ctrl-pad-x)] pb-0.5 pt-1 text-[var(--ctrl-fs-sub)] text-text-3">{item.label}</div>;
+        if (item.kind === "heading") return <div key={i} role="presentation" className="ui-menu-heading">{item.label}</div>;
         const pick = (e: React.MouseEvent) => {
           if (e.detail > 0) suppressFollowingDblClick();
           item.onSelect();

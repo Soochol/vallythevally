@@ -26,7 +26,7 @@ const TR_MEANINGS: Readonly<Record<string, string>> = {
 
 export const HIT_LIMIT_LABEL = "한도에 닿음";
 export const RATE_LIMITED_LABEL = "제한 응답 있음";
-export const NO_ROWS_MESSAGE = "지난 1분에 보낸 키움 조회가 없습니다";
+export const NO_ROWS_MESSAGE = "지난 1분에 보낸 조회가 없습니다";
 export const FIRST_MINUTE_MESSAGE = "1분 뒤부터 보입니다";
 
 export interface UsageRowView {

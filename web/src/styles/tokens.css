@@ -200,5 +200,5 @@
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   :root { --fs-row: max(var(--fs-m), var(--fs-row-7)); --fs-row-sub: var(--fs-s); }
-  :root, [data-density] { --ctrl-xs: 22px; --ctrl-s: 26px; --ctrl-m: 30px; --ctrl-l: 36px; --ctrl-row: 32px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m); --ctrl-gap-s: var(--s2); --ctrl-gap: var(--s3); --ctrl-pad-x: var(--s3); --ctrl-pad: var(--s4); --ctrl-dlg-pad: var(--s5); --ctrl-pop-w-sm: var(--size-220); --win-colhead-h: 24px; --win-pad-x: var(--s4); --win-pad-xs: var(--s3); --win-gap: var(--s2); --win-chip-h: 16px; }
+  :root, [data-density] { --ctrl-xs: 24px; --ctrl-s: 26px; --ctrl-m: 30px; --ctrl-l: 36px; --ctrl-row: 32px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m); --ctrl-gap-s: var(--s2); --ctrl-gap: var(--s3); --ctrl-pad-x: var(--s3); --ctrl-pad: var(--s4); --ctrl-dlg-pad: var(--s5); --ctrl-pop-w-sm: var(--size-220); --win-colhead-h: 24px; --win-pad-x: var(--s4); --win-pad-xs: var(--s3); --win-gap: var(--s2); --win-chip-h: 16px; }
 }

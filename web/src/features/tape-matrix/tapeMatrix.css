@@ -246,7 +246,8 @@
 }
 .tm-pop-plus {
   flex: none;
-  height: var(--size-20);
+  min-width: var(--ctrl-xs);
+  height: var(--ctrl-xs);
   padding: 0 var(--size-6);
   border: var(--size-1) solid var(--line-strong);
   border-radius: var(--r-s);

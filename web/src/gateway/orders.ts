@@ -125,7 +125,7 @@ const MAX_FILL_RANGE_DAYS = 31;
 const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
-export const NOT_CONNECTED_TEXT = "게이트웨이에 연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 연결하세요";
+export const NOT_CONNECTED_TEXT = "연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 연결하세요";
 
 export const accountRefOf = (target: BrokerAccountRef): string => `${target.broker}:${target.brokerAccount}`;
 
@@ -139,7 +139,7 @@ const tailOf = (account: string): string => account.replace(/-/g, "").slice(-2);
 
 export class GatewayRefused extends ApiRequestError {
   constructor(readonly error: GatewayError) {
-    super(error.code === "not_connected" ? "not_prepared" : error.code === "rate_limited" ? "conflict" : "kiwoom_unavailable", error.code === "not_connected" ? NOT_CONNECTED_TEXT : `게이트웨이 거절: ${error.code}`, {
+    super(error.code === "not_connected" ? "not_prepared" : error.code === "rate_limited" ? "conflict" : "kiwoom_unavailable", error.code === "not_connected" ? NOT_CONNECTED_TEXT : `주문 서버 거절: ${error.code}`, {
       reason: error.code === "rate_limited" ? "rate_limited" : error.code === "not_connected" ? "not_connected" : error.code === "auth_blocked" ? "auth_blocked" : null,
       retryAt: error.retryAtMs === undefined ? null : Math.ceil(error.retryAtMs / 1000),
       manualActionRequired: error.manualActionRequired,
@@ -247,7 +247,7 @@ export class GatewayOrders {
       }
       throw error;
     }
-    if (reply.type !== "accounts") throw new ApiRequestError("internal", "게이트웨이 답이 계좌 목록이 아니다");
+    if (reply.type !== "accounts") throw new ApiRequestError("internal", "주문 서버 답이 계좌 목록이 아니다");
     this.accounts = reply.items;
     const state = reply.orderSwitch ? "on" : "off";
     const accounts = reply.items.map((item) => ({ keyId: accountRefOf(item.target), broker: item.target.broker, alias: item.label, market: false, state, accountRef: accountRefOf(item.target), accountTail: tailOf(item.target.brokerAccount) }) as const);
@@ -269,7 +269,7 @@ export class GatewayOrders {
   async checkAccount(keyId: string): Promise<OrdersAccountCheck> {
     await this.status();
     const found = this.accounts.find((item) => accountRefOf(item.target) === keyId);
-    if (!found) throw new ApiRequestError("not_found", "게이트웨이에서 이 계좌를 찾지 못했습니다");
+    if (!found) throw new ApiRequestError("not_found", "주문 서버에서 이 계좌를 찾지 못했습니다");
     return { broker: found.target.broker, accountTail: tailOf(found.target.brokerAccount) };
   }
 
@@ -294,7 +294,7 @@ export class GatewayOrders {
     const target = await this.target(account);
     const holdings = await this.askOrNetwork({ type: "holdings", target });
     const balance = await this.askOrNetwork({ type: "balance", target });
-    if (holdings.type !== "holdings" || balance.type !== "balance") throw new ApiRequestError("internal", "게이트웨이 답이 잔고가 아니다");
+    if (holdings.type !== "holdings" || balance.type !== "balance") throw new ApiRequestError("internal", "주문 서버 답이 잔고가 아니다");
     const rows = await Promise.all(holdings.items.map(async (item) => ({ credit: item.credit, row: await this.holding(item) })));
     return {
       accountRef: accountRefOf(target),
@@ -308,7 +308,7 @@ export class GatewayOrders {
 
   private async fetchOpen(target: BrokerAccountRef): Promise<OpenOrder[]> {
     const reply = await this.askOrNetwork({ type: "open_orders", target });
-    if (reply.type !== "open_orders") throw new ApiRequestError("internal", "게이트웨이 답이 미체결이 아니다");
+    if (reply.type !== "open_orders") throw new ApiRequestError("internal", "주문 서버 답이 미체결이 아니다");
     this.openCache.set(accountRefOf(target), reply.items);
     return reply.items;
   }
@@ -346,7 +346,7 @@ export class GatewayOrders {
       const chunkEnd = addDays(start, MAX_FILL_RANGE_DAYS - 1);
       const end = chunkEnd < last ? chunkEnd : last;
       const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(start), to: compact(end) });
-      if (reply.type !== "fills_range") throw new ApiRequestError("internal", "게이트웨이 답이 기간 체결 내역이 아니다");
+      if (reply.type !== "fills_range") throw new ApiRequestError("internal", "주문 서버 답이 기간 체결 내역이 아니다");
       fills.push(...reply.days);
     }
     const days = await Promise.all(
@@ -363,7 +363,7 @@ export class GatewayOrders {
   async executions(account: string | null): Promise<TradingExecutions> {
     const target = await this.target(account);
     const reply = await this.askOrNetwork({ type: "fills", target });
-    if (reply.type !== "fills") throw new ApiRequestError("internal", "게이트웨이 답이 체결 내역이 아니다");
+    if (reply.type !== "fills") throw new ApiRequestError("internal", "주문 서버 답이 체결 내역이 아니다");
     const executions = await Promise.all(
       reply.items.map(async (fill) => ({
         orderNo: fill.orderNo,
@@ -383,7 +383,7 @@ export class GatewayOrders {
     if (!Number.isInteger(price) || price <= 0) throw new ApiRequestError("bad_request", "가격은 0보다 커야 합니다");
     const target = await this.target(account);
     const reply = await this.askOrNetwork({ type: "buying_power", target, symbol: code, price });
-    if (reply.type !== "buying_power") throw new ApiRequestError("internal", "게이트웨이 답이 주문 가능 금액이 아니다");
+    if (reply.type !== "buying_power") throw new ApiRequestError("internal", "주문 서버 답이 주문 가능 금액이 아니다");
     const power = reply.power;
     const rate = (centi: number | undefined) => (centi === undefined ? null : centi / 100);
     const policy = this.margins().load(accountRefOf(target));

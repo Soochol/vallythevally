@@ -111,7 +111,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 ### 출처와 IdP 등록값
 
 - **공용 서버 출처**: `VALLY_PUBLIC_ORIGIN=https://tikk.trading` (데스크톱 앱 개인 엔진의 `VALLY_ACCOUNT_SERVER_URL`도 같은 값)
-- **Google Cloud OAuth 클라이언트("웹 애플리케이션")**: 승인된 도메인 `tikk.trading`, 승인된 리디렉션 URI `https://tikk.trading/v1/auth/google/callback`, 자바스크립트 원본 비움, 범위 `openid`만 요청(이메일·프로필 수집 없음)
+- **Google Cloud OAuth 클라이언트("웹 애플리케이션")**: 승인된 도메인 `tikk.trading`, 승인된 리디렉션 URI `https://tikk.trading/v1/auth/google/callback`, 자바스크립트 원본 비움, 정문 `tikk-api` 기준 범위 `openid profile email` 요청(`name`·`given_name`과 `email_verified=true`인 `email`만 저장, `picture` 무시. 커넥터 계정 서버 `account-server`는 기존처럼 `openid`만 유지)
 - **네이버 개발자센터(PC 웹)**: 서비스 URL `https://tikk.trading`, Callback URL `https://tikk.trading/v1/auth/naver/callback`, 제공 정보는 회원 고유 번호(`response.id`)와 별명(`response.nickname`)·이메일(`response.email`) 세 가지다. 성별·연령대는 받지 않는다. 네이버 `id`는 애플리케이션마다 다르므로 운영 앱은 하나만 만들어 유지하고 개발용 앱을 따로 둔다.
 
 공개 리스너 문(`crates/server/src/public/gate.rs`)이 `/api/*`를 세션 필요 경로로 분류하므로 callback은 `/api/auth/...`가 아니라 `/v1/auth/{provider}/callback`으로 등록한다. 커넥터 흐름과 브라우저 흐름은 같은 callback을 쓴다.
@@ -123,9 +123,9 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 | 로그인 | 받는 정보 | 쓰임 |
 |---|---|---|
 | 네이버 | 고유 식별자, 닉네임, 이메일 | 계정 표시, 알림, 계정 찾기 |
-| Google | 고유 번호(`sub`)만 | 계정 식별 |
+| Google | 고유 번호(`sub`), 이름(`name`/`given_name`), 확인된 이메일(`email`) | 계정 표시, 알림, 계정 찾기 |
 
-닉네임과 이메일은 로그인할 때마다 최신 값으로 계정 행(`accounts.nickname`, `accounts.email`)을 덮어쓴다. 네이버가 값을 주지 않으면(동의 안 함) 비워 둔다. 이메일로 다른 계정을 잇지 않는다. 로그·감사 기록에는 닉네임과 이메일을 남기지 않고, 계정을 지우면 행과 함께 사라진다.
+정문 `tikk-api` 기준 이름(닉네임)과 이메일은 로그인할 때마다 최신 값으로 계정 행(`accounts.nickname`, `accounts.email`)을 덮어쓴다. 공급자가 값을 주지 않거나 Google 이메일이 미확인(`email_verified != true`)이면 비워 둔다. 이름 값이 왔지만 쓸 수 없으면 기존에 저장한 이름을 그대로 둔다. 커넥터 계정 서버(`account-server`)는 기존처럼 `openid`만 쓰고 이름·이메일을 저장하지 않는다. 이메일로 다른 계정을 잇지 않는다. 로그·감사 기록에는 이름(닉네임)과 이메일을 남기지 않고, 계정을 지우면 행과 함께 사라진다.
 
 ### `cloudflared`와 Cloudflare 엣지 설정
 

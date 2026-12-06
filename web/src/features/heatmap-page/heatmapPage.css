@@ -351,7 +351,7 @@
 .hm-cat-item-label { display: flex; flex: 1; align-items: center; gap: var(--ctrl-gap); min-width: 0; cursor: pointer; }
 .hm-cat-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: var(--ctrl-fs-b); }
 .hm-cat-item-count { flex: none; color: var(--text-3); font-size: var(--ctrl-fs-sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hm-cat-exp { flex: none; display: inline-grid; place-items: center; width: var(--size-22); height: var(--size-22); border-radius: var(--r-s); color: var(--text-3); }
+.hm-cat-exp { flex: none; display: inline-grid; place-items: center; width: var(--ctrl-xs); height: var(--ctrl-xs); border-radius: var(--r-s); color: var(--text-3); }
 .hm-cat-exp:hover { background: var(--hover); color: var(--text); }
 .hm-cat-chips { display: flex; flex-wrap: wrap; gap: var(--size-4); padding: 0 var(--ctrl-dlg-pad) var(--ctrl-pad-x) var(--size-40); }
 .hm-cat-chip { padding: var(--size-2) var(--size-8); border: var(--size-1) solid var(--line); border-radius: var(--r-s); color: var(--text-2); font-size: var(--ctrl-fs-sub); white-space: nowrap; }

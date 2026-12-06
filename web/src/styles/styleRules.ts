@@ -429,6 +429,7 @@ export const CONTROL_DENSITY_TOKENS = [
   "--ctrl-dlg-pad",
   "--ctrl-pop-w-sm",
 ] as const;
+export type ControlDensityToken = (typeof CONTROL_DENSITY_TOKENS)[number];
 
 const CONTROL_TARGET_TOKENS = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctrl-row"] as const;
 const CONTROL_FONT_TOKENS = ["--ctrl-fs-sub", "--ctrl-fs-s", "--ctrl-fs-b", "--ctrl-fs-m"] as const;
@@ -451,18 +452,20 @@ function escapeSelectorRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function stripAtMediaBlocks(css: string): string {
-  let out = "";
+function splitAtMediaBlocks(css: string): { topLevel: string; mediaBlocks: { prelude: string; body: string }[] } {
+  let topLevel = "";
+  const mediaBlocks: { prelude: string; body: string }[] = [];
   let index = 0;
   while (index < css.length) {
     const start = css.indexOf("@media", index);
     if (start < 0) {
-      out += css.slice(index);
+      topLevel += css.slice(index);
       break;
     }
-    out += css.slice(index, start);
+    topLevel += css.slice(index, start);
     const open = css.indexOf("{", start);
     if (open < 0) break;
+    const prelude = css.slice(start, open).trim().replace(/\s+/g, " ");
     let depth = 1;
     let cursor = open + 1;
     while (cursor < css.length && depth > 0) {
@@ -470,14 +473,15 @@ function stripAtMediaBlocks(css: string): string {
       else if (css[cursor] === "}") depth -= 1;
       cursor += 1;
     }
+    mediaBlocks.push({ prelude, body: css.slice(open + 1, cursor - 1) });
     index = cursor;
   }
-  return out;
+  return { topLevel, mediaBlocks };
 }
 
 function parseMatchingCustomProperties(css: string, selector: string): Map<string, string> {
   const props = new Map<string, string>();
-  const topLevel = stripAtMediaBlocks(css);
+  const { topLevel } = splitAtMediaBlocks(css);
   for (const match of topLevel.matchAll(CSS_RULE_BLOCK)) {
     const selectors = match[1]!.split(",").map((part) => part.trim().replace(/\s+/g, " "));
     if (!selectors.includes(selector)) continue;
@@ -486,6 +490,25 @@ function parseMatchingCustomProperties(css: string, selector: string): Map<strin
     }
   }
   return props;
+}
+
+export function parseControlDensityTable(tokensCss: string, scale: readonly DensitySpec[]): Map<string, Record<ControlDensityToken, number>> {
+  const css = tokensCss.replace(BLOCK_COMMENT, "");
+  const rootProps = parseBlockCustomProperties(css, ":root");
+  if (!rootProps) throw new Error(":root 블록이 없다");
+  const table = new Map<string, Record<ControlDensityToken, number>>();
+  for (const spec of scale) {
+    const blockProps = parseMatchingCustomProperties(css, `[data-density="${spec.value}"]`);
+    const merged = new Map([...rootProps, ...blockProps]);
+    const row = {} as Record<ControlDensityToken, number>;
+    for (const prop of CONTROL_DENSITY_TOKENS) {
+      const px = resolveCssPx(prop, merged);
+      if (px === null) throw new Error(`${spec.value} ${prop}을 px로 풀 수 없다`);
+      row[prop] = px;
+    }
+    table.set(spec.value, row);
+  }
+  return table;
 }
 
 function parseBlockCustomProperties(css: string, selector: string): Map<string, string> | null {
@@ -598,6 +621,44 @@ export function findControlDensityViolations(tokensPath: string, tokensCss: stri
       const strict = (CONTROL_STRICT_MONOTONIC_TOKENS as readonly string[]).includes(prop);
       if (strict ? nextPx <= prevPx : nextPx < prevPx) {
         report(`${prevName}→${nextName} ${prop}: ${prevPx}px ${strict ? ">=" : ">"} ${nextPx}px`);
+      }
+    }
+  }
+
+  for (const media of splitAtMediaBlocks(css).mediaBlocks) {
+    for (const match of media.body.matchAll(CSS_RULE_BLOCK)) {
+      const blockProps = new Map<string, string>();
+      for (const decl of match[2]!.matchAll(CUSTOM_PROPERTY_DECL)) {
+        blockProps.set(decl[1]!, decl[2]!.trim());
+      }
+      const touched = CONTROL_DENSITY_TOKENS.filter((prop) => blockProps.has(prop));
+      if (touched.length === 0) continue;
+      const merged = new Map([...rootProps, ...blockProps]);
+      const values = new Map<string, number>();
+      for (const prop of CONTROL_DENSITY_TOKENS) {
+        const px = resolveCssPx(prop, merged);
+        if (px !== null) values.set(prop, px);
+      }
+      for (const prop of touched) {
+        const px = resolveCssPx(prop, merged);
+        if (px === null) {
+          report(`${media.prelude} ${prop}: px로 풀 수 없다 (${blockProps.get(prop)})`);
+          continue;
+        }
+        if ((CONTROL_FONT_TOKENS as readonly string[]).includes(prop) && !ALLOWED_FONT_SIZES_PX.includes(px)) {
+          report(`${media.prelude} ${prop}: 허용 밖 ${px}px`);
+        }
+        if ((CONTROL_TARGET_TOKENS as readonly string[]).includes(prop) && px < MIN_CONTROL_TARGET_PX) {
+          report(`${media.prelude} ${prop}: ${px}px < ${MIN_CONTROL_TARGET_PX}px`);
+        }
+      }
+      for (const [fontProp, heightProp] of CONTROL_FONT_HEIGHT_PAIRS) {
+        if (!blockProps.has(fontProp) && !blockProps.has(heightProp)) continue;
+        const fontPx = values.get(fontProp);
+        const heightPx = values.get(heightProp);
+        if (fontPx !== undefined && heightPx !== undefined && fontPx > heightPx * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
+          report(`${media.prelude} ${fontProp}/${heightProp}: ${fontPx}px > ${heightPx}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);
+        }
       }
     }
   }
