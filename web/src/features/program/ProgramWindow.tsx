@@ -16,7 +16,7 @@ import { useProgramReplay } from "../book-replay/useProgramReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { formatMonthDay, kstDateOf } from "../brokers/history";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
-import { resolveHistoryEdge } from "../history-edge/historyEdge";
+import { NO_SYMBOL_DATA_EDGE } from "../history-edge/historyEdge";
 import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
@@ -342,7 +342,7 @@ function ProgramBody({ id, code }: { id: WindowId; code: SymbolCode }) {
   const showData = !(history.isPending && !hasLive) && !(history.isError && !hasLive) && !(history.isSuccess && past.length === 0 && !hasLive);
   const content = history.isPending && !hasLive ? <Skeleton label="프로그램 매매 불러오는 중" />
     : history.isError && !hasLive ? <ErrorState message="프로그램 매매를 불러오지 못했습니다" retry={() => void history.refetch()} />
-    : history.isSuccess && past.length === 0 && !hasLive ? <HistoryEdgeEmpty edge={resolveHistoryEdge({ absence: "symbol_not_collected" })} />
+    : history.isSuccess && past.length === 0 && !hasLive ? <HistoryEdgeEmpty edge={NO_SYMBOL_DATA_EDGE} />
     : <Table lines={lines} previousClose={effectivePreviousClose} truncated={history.data?.truncated === true} droppedLines={live.droppedLines} />;
   return (
     <div className="mw-frame pg" data-testid="program-window" data-symbol={code}>

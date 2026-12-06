@@ -20,6 +20,7 @@ export type WorkspaceReplayCursor =
       readonly symbol: SymbolCode;
       readonly bar: BarInterval;
       readonly date: string;
+      readonly today: string;
       readonly at: UnixSeconds;
       readonly secondOfDay: number;
       readonly minute: number;
@@ -49,15 +50,17 @@ export function resolveWorkspaceReplayCursor(
     return { kind: "in_progress", bar: pointed.bar, date };
   }
   const sec = secondOfDay(at);
+  const today = kstDateOf(nowSec);
   return {
     kind: "pointed",
     symbol: pointed.symbol,
     bar: pointed.bar,
     date,
+    today,
     at,
     secondOfDay: sec,
     minute: Math.floor(sec / 60),
-    isToday: date === kstDateOf(nowSec),
+    isToday: date === today,
     close: pointed.close,
   };
 }
@@ -109,6 +112,7 @@ export function useWorkspaceReplayCursor(code: SymbolCode, windowId?: WindowId):
         symbol: code,
         bar: barInterval(tickDayStart + minute * 60, "1m"),
         date: tickDate,
+        today: todayDate,
         at,
         secondOfDay: tickSec,
         minute,

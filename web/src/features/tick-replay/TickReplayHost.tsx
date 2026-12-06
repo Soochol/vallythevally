@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { useBookReplayAvailable } from "../../api/bookReplay";
+import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { activeListWindow } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { serverNow, useServerClock } from "../../stores/serverClock";
 import {
   type ActiveTickReplayState,
   exitActiveReplay,
@@ -13,8 +13,8 @@ import {
   useTickReplayStore,
 } from "../../stores/tickReplay";
 import { useBookReplayPref, useVenue } from "../../stores/ui";
-import { kstDateOf, REPLAY_REASON } from "../book-replay/replay";
-import { formatHistoryEdgeLine, resolveHistoryEdge } from "../history-edge/historyEdge";
+import { filterProgramDays, REPLAY_REASON } from "../book-replay/replay";
+import { resolveHistoryEdge } from "../history-edge/historyEdge";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
@@ -78,7 +78,6 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
   const groupSymbols = useLayoutStore((s) => s.groupSymbols);
   const layoutSession = useLayoutStore((s) => s.session);
   const venue = useVenue();
-  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
 
   const initialLayoutRef = useRef({ id: layout.id, session: layoutSession, venue });
   const attachedRef = useRef(false);
@@ -98,36 +97,57 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
 
   useEffect(() => {
     const store = useTickReplayStore.getState();
+    if (attachedRef.current) {
+      if (data.activeDate === target.date && data.session !== null) {
+        store.updateSession(runId, data.session, data.isArchive);
+      }
+      return;
+    }
+    const programDays = filterProgramDays(data.days, data.archiveDays);
+    const setEmptyLoad = (
+      availableDays: readonly string[] | undefined,
+      programAvailableDays: readonly string[] | undefined,
+      absence: Exclude<BookReplayCoverage, "collected">,
+    ) => {
+      const edge = resolveHistoryEdge({
+        requestedDate: target.date,
+        availableDays,
+        absence,
+        today: data.today,
+      });
+      const programAbsence: Exclude<BookReplayCoverage, "collected"> =
+        programAvailableDays !== undefined && programAvailableDays.length === 0
+          ? "symbol_not_collected"
+          : absence;
+      const programEdge = resolveHistoryEdge({
+        requestedDate: target.date,
+        availableDays: programAvailableDays,
+        absence: programAbsence,
+        today: data.today,
+      });
+      store.setLoad(runId, { kind: "empty", edge, programEdge });
+    };
+    if (data.uncollectedPastDay) {
+      setEmptyLoad(
+        data.days,
+        programDays,
+        data.days.length === 0 ? "symbol_not_collected" : "day_not_collected",
+      );
+      return;
+    }
     if (data.replayFailed) {
       store.setLoad(runId, { kind: "error", message: REPLAY_REASON.failed });
       return;
     }
-    const today = kstDateOf(Math.floor(serverNow(serverTimeOrigin) / 1000));
-    if (!data.daysPending && data.days.length > 0 && !data.days.includes(target.date)) {
-      const edge = resolveHistoryEdge({
-        requestedDate: target.date,
-        availableDays: data.days,
-        absence: "day_not_collected",
-        today,
-      });
-      store.setLoad(runId, { kind: "empty", reason: formatHistoryEdgeLine(edge), edge });
-      return;
-    }
     if (data.replayMeta !== null && data.replayMeta.coverage !== "collected") {
-      const edge = resolveHistoryEdge({
-        requestedDate: target.date,
-        availableDays: data.daysPending ? undefined : data.days,
-        absence: data.replayMeta.coverage,
-        today,
-      });
-      store.setLoad(runId, { kind: "empty", reason: formatHistoryEdgeLine(edge), edge });
+      setEmptyLoad(
+        data.daysLoaded ? data.days : undefined,
+        data.daysLoaded ? programDays : undefined,
+        data.replayMeta.coverage,
+      );
       return;
     }
     if (data.activeDate !== target.date || data.session === null) return;
-    if (attachedRef.current) {
-      store.updateSession(runId, data.session, data.isArchive);
-      return;
-    }
 
     attachedRef.current = true;
     const engine = new ReplayEngine({
@@ -158,13 +178,15 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
     target.start,
     target.autoPlay,
     data.replayFailed,
-    data.daysPending,
+    data.daysLoaded,
+    data.uncollectedPastDay,
     data.days,
+    data.archiveDays,
+    data.today,
     data.replayMeta,
     data.activeDate,
     data.session,
     data.isArchive,
-    serverTimeOrigin,
   ]);
 
   useEffect(() => {

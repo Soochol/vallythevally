@@ -16,15 +16,19 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { DEFAULT_SKIP_IDLE_MS, type PlaybackMode, type ReplayEngine, type ReplayEngineFrame } from "../replay-core/replayEngine";
 import type { ReplaySession } from "../replay-core/replayModel";
 import type { ExploreReplayTarget } from "../tick-replay/useExploreReplayTarget";
+import { PhoneTickReplayScrubber } from "./PhoneReplayBar";
 import { ReplayMorph, type ReplayToolbarMode } from "./ReplayMorph";
+import { REPLAY_REASON } from "./replay";
 import {
   hasActiveReplayOption,
   parseJumpClockSec,
   type ReplayBarState,
   sessionPillFor,
   speedChipLabel,
+  tickScrubOverlayFor,
 } from "./replayControls";
 import { ReplayDesktopBar } from "./TickReplayToolbar";
+import { useTickReplayScrubber } from "./useTickReplayScrubber";
 
 function makeTarget(overrides: Partial<ExploreReplayTarget> = {}): ExploreReplayTarget {
   return {
@@ -381,6 +385,76 @@ describe("ReplayDesktopBar", () => {
     expect(view.onSwitchToExplore).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByTestId("tick-replay-exit"));
     expect(view.onExit).toHaveBeenCalledTimes(1);
+  });
+
+  test("start 직후 empty·error로 전이해도 데스크톱·모바일 스크럽 바가 불러오는 중에 고정되지 않고 오류 문구를 보인다", () => {
+    const edge = {
+      kind: "before_earliest" as const,
+      title: "이 날짜 이전 자료는 없습니다" as const,
+      detail: "11/26부터 있습니다",
+    };
+
+    const bufferingEmpty = makeActiveTick(null, {
+      session: null,
+      load: { kind: "empty", edge, programEdge: edge },
+      control: {
+        playing: false,
+        buffering: true,
+        mode: { kind: "time", speed: 1, skipIdleMs: null },
+        activeSecond: 9 * 3600,
+        loadedSpanCount: 0,
+      },
+    });
+    expect(tickScrubOverlayFor(bufferingEmpty, false)).toEqual({
+      testId: "tick-replay-error",
+      text: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다",
+    });
+    expect(
+      tickScrubOverlayFor({ ...bufferingEmpty, load: { kind: "error", message: REPLAY_REASON.failed } }, false),
+    ).toEqual({
+      testId: "tick-replay-error",
+      text: REPLAY_REASON.failed,
+      tone: "error",
+    });
+
+    const runId = useTickReplayStore.getState().start({
+      cellId: windowId("cell-0"),
+      symbol: "005930" as SymbolCode,
+      link: "a",
+      date: "20261124",
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+    useTickReplayStore.getState().setLoad(runId, { kind: "empty", edge, programEdge: edge });
+    const emptyActive = useTickReplayStore.getState().state;
+    if (emptyActive.kind !== "active") throw new Error("active state expected");
+
+    function PhoneScrubberHarness({ active }: { readonly active: ActiveTickReplayState }) {
+      const scrubber = useTickReplayScrubber({ mode: "tick", active, symbolName: "삼성전자" }, { withMs: false });
+      return <PhoneTickReplayScrubber active={active} scrubber={scrubber} />;
+    }
+
+    const desktopView = renderDesktopBar({ mode: "tick", active: emptyActive, symbolName: "삼성전자" });
+    expect(screen.queryByTestId("tick-replay-buffering")).toBeNull();
+    expect(screen.getByTestId("tick-replay-error").textContent).toBe("이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다");
+
+    useTickReplayStore.getState().setLoad(runId, { kind: "error", message: REPLAY_REASON.failed });
+    const errorActive = useTickReplayStore.getState().state;
+    if (errorActive.kind !== "active") throw new Error("active state expected");
+
+    desktopView.rerenderState({ mode: "tick", active: errorActive, symbolName: "삼성전자" });
+    expect(screen.queryByTestId("tick-replay-buffering")).toBeNull();
+    expect(screen.getByTestId("tick-replay-error").textContent).toBe(REPLAY_REASON.failed);
+    desktopView.unmount();
+
+    const phoneView = render(<PhoneScrubberHarness active={emptyActive} />);
+    expect(screen.queryByTestId("tick-replay-buffering")).toBeNull();
+    expect(screen.getByTestId("tick-replay-error").textContent).toBe("이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다");
+
+    phoneView.rerender(<PhoneScrubberHarness active={errorActive} />);
+    expect(screen.queryByTestId("tick-replay-buffering")).toBeNull();
+    expect(screen.getByTestId("tick-replay-error").textContent).toBe(REPLAY_REASON.failed);
+    phoneView.unmount();
   });
 });
 

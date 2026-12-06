@@ -17,6 +17,7 @@ const POINTED: WorkspaceReplayCursor = {
   symbol: CODE,
   bar: barInterval(unixAt(9, 10), "5m"),
   date: DATE,
+  today: DATE,
   at: unixAt(9, 14, 59),
   secondOfDay: secAt(9, 14, 59),
   minute: 9 * 60 + 14,
@@ -81,15 +82,26 @@ describe("projectTradesReplay", () => {
 
     expect(
       projectTradesReplay(
-        { ...POINTED, date: "20261122" },
+        { ...POINTED, date: "20261122", today: "20261125" },
         { data: { ...SAMPLE_DATA, date: "20261122", coverage: "symbol_not_collected", trades: [] }, isPending: false, isError: false },
         ["20261123"],
-        "20261125",
       ),
     ).toEqual({
       kind: "none",
       reason: "이 날짜 이전 자료는 없습니다 · 11/23부터 있습니다",
       edge: { kind: "before_earliest", title: "이 날짜 이전 자료는 없습니다", detail: "11/23부터 있습니다" },
+    });
+
+    expect(
+      projectTradesReplay(
+        { ...POINTED, date: "20251105", today: "20260210" },
+        { data: { ...SAMPLE_DATA, date: "20251105", coverage: "day_not_collected", trades: [] }, isPending: false, isError: false },
+        ["20251106"],
+      ),
+    ).toEqual({
+      kind: "none",
+      reason: "이 날짜 이전 자료는 없습니다 · 2025/11/06부터 있습니다",
+      edge: { kind: "before_earliest", title: "이 날짜 이전 자료는 없습니다", detail: "2025/11/06부터 있습니다" },
     });
 
     const gapCursor: WorkspaceReplayCursor = {
