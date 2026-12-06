@@ -1,13 +1,15 @@
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use super::auth::{Halt, KiwoomAuth, PendingClearCredentials, PreparedRebind};
+use super::error::{CodeKey, Failure};
 use super::key_file::{FileBases, KEY_LIMIT, derived_paths, KeyFile, KeyId, KeyList, KeyOrigin, KeyPaths, StartupKey, StoredKey, checked_alias, kiwoom_lane_key, kis_token_path, paths_for_key, registered_ip_file};
+use crate::key_owner_client::{KeyOwnerClient, KeyOwnerEvent, broker_key_fingerprint, contract_broker};
 use crate::kis::auth::KisAuth;
 use crate::kis::link::{KisLane, KisLink};
 use crate::kis::rest::KisRest;
@@ -347,6 +349,7 @@ pub struct KeyRing {
     factory: Option<LaneFactory>,
     kis: Option<KisFactory>,
     market_lane: Lane,
+    key_owner: Arc<OnceLock<Arc<KeyOwnerClient>>>,
 }
 
 fn app_key_tail(app_key: &str) -> Option<String> {
@@ -366,7 +369,7 @@ enum PreparedHandover {
 
 impl KeyRing {
     pub fn unconfigured(market_lane: Lane) -> KeyRing {
-        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None, ip_halt: None, ip_spread: Vec::new() }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane }
+        KeyRing { inner: Mutex::new(Inner { entries: Vec::new(), market: None, market_lane_holder: None, idle_registered_ip: None, ip_halt: None, ip_spread: Vec::new() }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: None, factory: None, kis: None, market_lane, key_owner: Arc::default() }
     }
 
     pub fn new(setup: KeySetup, market_lane: Lane) -> KeyRing {
@@ -402,7 +405,7 @@ impl KeyRing {
             })
             .collect();
         let idle_registered_ip = if kiwoom_holder.is_none() { load_ip(&factory.bases.registered_ip) } else { None };
-        let ring = KeyRing { inner: Mutex::new(Inner { entries, market: None, market_lane_holder: kiwoom_holder, idle_registered_ip, ip_halt: None, ip_spread: Vec::new() }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane };
+        let ring = KeyRing { inner: Mutex::new(Inner { entries, market: None, market_lane_holder: kiwoom_holder, idle_registered_ip, ip_halt: None, ip_spread: Vec::new() }), mutation_lock: Mutex::new(()), changes: watch::channel(0).0, store: Some(store), factory: Some(factory), kis, market_lane, key_owner: Arc::default() };
         ring.apply_ip_halt();
         ring.settle_market_lane(false);
         ring
@@ -873,6 +876,7 @@ impl KeyRing {
         if !(was_lane_holder && next_holder_is_none) {
             removed.lane.disconnect();
         }
+        self.release_owner_if_installed(removed.broker, removed.credentials.app_key.expose());
         if moved {
             self.market_lane.link.connect_at_start();
         }
@@ -923,9 +927,14 @@ impl KeyRing {
         self.lock().entries[at].disabled = disabled;
         self.apply_ip_halt();
         self.settle_market_lane(true);
-        let lane = self.lock().entries[at].lane.clone();
+        let (lane, broker, app_key) = {
+            let inner = self.lock();
+            let entry = &inner.entries[at];
+            (entry.lane.clone(), entry.broker, entry.credentials.app_key.expose().clone())
+        };
         if disabled {
             lane.disconnect();
+            self.release_owner_if_installed(broker, &app_key);
         } else {
             lane.connect_at_start();
         }
@@ -967,8 +976,121 @@ impl KeyRing {
         entry.block().map(KeyUnusable::Blocked)
     }
 
+    pub fn install_key_owner(self: &Arc<Self>, owner: Arc<KeyOwnerClient>) {
+        if self.key_owner.set(owner.clone()).is_err() {
+            return;
+        }
+        let ring = Arc::downgrade(self);
+        let mut events = owner.subscribe();
+        tokio::spawn(async move {
+            loop {
+                match events.recv().await {
+                    Ok(KeyOwnerEvent::Lost { broker, fingerprint }) => {
+                        let Some(ring) = ring.upgrade() else { return };
+                        ring.halt_key_in_use(broker, fingerprint, Arc::clone(&owner));
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                }
+            }
+        });
+    }
+
+    pub fn is_key_owner(&self, id: &KeyId) -> bool {
+        let Some(owner) = self.key_owner.get() else { return true };
+        let found = {
+            let inner = self.lock();
+            inner
+                .entries
+                .iter()
+                .find(|entry| entry.id == *id)
+                .filter(|entry| entry.broker == Broker::Kiwoom)
+                .map(|entry| (contract_broker(entry.broker), broker_key_fingerprint(contract_broker(entry.broker), entry.credentials.app_key.expose())))
+        };
+        match found {
+            Some((broker, fp)) => owner.is_owner_for_order(broker, fp),
+            None => true,
+        }
+    }
+
+    pub async fn claim_active_keys(&self) {
+        let Some(owner) = self.key_owner.get().cloned() else { return };
+        let targets: Vec<(contract::Broker, contract::envelope::BrokerKeyFingerprint)> = {
+            let inner = self.lock();
+            inner
+                .entries
+                .iter()
+                .filter(|entry| !entry.disabled && entry.broker == Broker::Kiwoom && entry.halt().is_none())
+                .map(|entry| (contract_broker(entry.broker), broker_key_fingerprint(contract_broker(entry.broker), entry.credentials.app_key.expose())))
+                .collect()
+        };
+        for (broker, fp) in targets {
+            let _ = owner.claim_before_issue(broker, fp).await;
+        }
+    }
+
+    pub async fn release_key_owners(&self) {
+        if let Some(owner) = self.key_owner.get() {
+            owner.release_all().await;
+        }
+    }
+
+    fn release_owner_if_installed(&self, broker: Broker, app_key: &str) {
+        if broker != Broker::Kiwoom {
+            return;
+        }
+        let Some(owner) = self.key_owner.get().cloned() else { return };
+        let cb = contract_broker(broker);
+        let fp = broker_key_fingerprint(cb, app_key);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move { owner.release(cb, fp).await });
+        }
+    }
+
+    fn halt_key_in_use(self: &Arc<Self>, broker: contract::Broker, fingerprint: contract::envelope::BrokerKeyFingerprint, owner: Arc<KeyOwnerClient>) {
+        let lane = {
+            let inner = self.lock();
+            inner
+                .entries
+                .iter()
+                .find(|entry| contract_broker(entry.broker) == broker && broker_key_fingerprint(broker, entry.credentials.app_key.expose()) == fingerprint)
+                .and_then(|entry| entry.kiwoom_lane().cloned())
+        };
+        let Some(lane) = lane else { return };
+        lane.rest.auth().restore_halt(Halt::Rejected(Failure::restored_auth_block(CodeKey::Rest(8005))));
+        lane.link.disconnect();
+        let mut halted = lane.rest.auth().watch_halted();
+        tokio::spawn(async move {
+            while halted.changed().await.is_ok() {
+                if halted.borrow().is_none() {
+                    owner.arm_takeover(broker, fingerprint);
+                    return;
+                }
+            }
+        });
+        let ring = Arc::clone(self);
+        tokio::spawn(async move { ring.reconcile_async().await });
+    }
+
     pub async fn reconnect_all_kiwoom(self: &Arc<Self>, acknowledged: bool) {
-        let lanes: Vec<Lane> = self.lock().entries.iter().filter(|entry| !entry.disabled).filter_map(|entry| entry.kiwoom_lane().cloned()).collect();
+        let (lanes, targets): (Vec<Lane>, Vec<(contract::Broker, contract::envelope::BrokerKeyFingerprint)>) = {
+            let inner = self.lock();
+            let mut lanes = Vec::new();
+            let mut targets = Vec::new();
+            for entry in inner.entries.iter().filter(|entry| !entry.disabled) {
+                if let Some(lane) = entry.kiwoom_lane() {
+                    lanes.push(lane.clone());
+                    let cb = contract_broker(entry.broker);
+                    targets.push((cb, broker_key_fingerprint(cb, entry.credentials.app_key.expose())));
+                }
+            }
+            (lanes, targets)
+        };
+        if acknowledged && let Some(owner) = self.key_owner.get() {
+            for (broker, fp) in targets {
+                owner.arm_takeover(broker, fp);
+            }
+        }
         futures::future::join_all(lanes.iter().map(|lane| lane.link.connect_until_waiting(acknowledged))).await;
         self.reconcile_async().await;
     }

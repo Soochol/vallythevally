@@ -39,6 +39,7 @@ pub const KIWOOM_BASE_URL: &str = "https://api.kiwoom.com";
 pub const KIWOOM_WS_URL: &str = "wss://api.kiwoom.com:10000/api/dostk/websocket";
 pub const KIWOOM_MOCK_BASE_URL: &str = "https://mockapi.kiwoom.com";
 pub const KIWOOM_MOCK_WS_URL: &str = "wss://mockapi.kiwoom.com:10000/api/dostk/websocket";
+pub const DEFAULT_API_URL: &str = "https://tikk.trading";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError(pub String);
@@ -507,7 +508,11 @@ impl Config {
         if mock && account_server_url.is_some() {
             return Err(ConfigError("VALLY_KIWOOM_ENV=mock이면 VALLY_ACCOUNT_SERVER_URL을 쓰지 않습니다. 셋업 동기화가 실전과 모의의 레이아웃·설정을 한 문서로 합칩니다".into()));
         }
-        let order_audit_url = url("VALLY_API_URL").map(|value| AccountServerUrl::parse(&value).map_err(|e| ConfigError(format!("VALLY_API_URL: {e}")))).transpose()?;
+        let order_audit_url = match url("VALLY_API_URL") {
+            Some(value) => Some(AccountServerUrl::parse(&value).map_err(|e| ConfigError(format!("VALLY_API_URL: {e}")))?),
+            None if account_server_url.is_some() && clock_start.is_none() => Some(AccountServerUrl::parse(DEFAULT_API_URL).expect("기본 API 주소는 유효한 HTTPS 출처다")),
+            None => None,
+        };
         let account_state_path = match (vars.get("VALLY_ACCOUNT_STATE_PATH"), &account_server_url) {
             (Some(p), _) => Some(PathBuf::from(p)),
             (None, Some(_)) => Some(default_account()?),
@@ -1404,10 +1409,22 @@ mod tests {
     }
 
     #[test]
-    fn the_order_audit_api_is_optional_and_only_https_or_a_loopback_origin() {
+    fn the_order_audit_api_uses_the_build_default_when_linked_and_only_https_or_loopback() {
         let start = |pairs: &[(&str, &str)]| Config::from_vars(vars(&[]), vars(pairs), lock, token, key, account).map(|(config, _)| config.order_audit_url.map(|url| url.as_str().to_owned()));
-        assert_eq!(start(&[]).unwrap(), None, "주소가 없으면 주문 기록을 켜지 않는다");
+        assert_eq!(start(&[]).unwrap(), None, "계정이 연결되지 않으면 주문 기록 주소를 기본으로 넣지 않는다");
         assert_eq!(start(&[("VALLY_API_URL", "")]).unwrap(), None);
+        assert_eq!(start(&[("VALLY_ACCOUNT_SERVER_URL", "https://account.example.com")]).unwrap().as_deref(), Some(DEFAULT_API_URL), "계정이 연결되고 주소가 없으면 빌드 기본값을 쓴다");
+        assert_eq!(
+            start(&[
+                ("VALLY_ACCOUNT_SERVER_URL", "http://127.0.0.1:8090"),
+                ("VALLY_CLOCK_START", "20261106203000"),
+                ("VALLY_KIWOOM_BASE_URL", "http://127.0.0.1:1"),
+                ("VALLY_KIWOOM_WS_URL", "ws://127.0.0.1:1"),
+            ])
+            .unwrap(),
+            None,
+            "시험 시계에서는 주소가 비어 있을 때 운영 기본값을 부르지 않는다"
+        );
         assert_eq!(start(&[("VALLY_API_URL", "https://api.example.com/")]).unwrap().as_deref(), Some("https://api.example.com"));
         for bad in ["http://api.example.com", "https://api.example.com/v1", "api.example.com"] {
             let error = start(&[("VALLY_API_URL", bad)]).expect_err(bad).to_string();

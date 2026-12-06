@@ -43,6 +43,7 @@ pub mod instance;
 pub mod investor_days;
 pub mod investors;
 pub mod jump_bars;
+pub mod key_owner_client;
 pub mod kis;
 pub mod kiwoom;
 pub mod market;
