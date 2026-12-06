@@ -1,0 +1,97 @@
+import type { OrderAuditOrigin } from "../../api/generated/contract/OrderAuditOrigin";
+import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
+import type { OrderAuditResultRequest } from "../../api/generated/contract/OrderAuditResultRequest";
+import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
+import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
+import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
+import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
+import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
+import { resultText, type IntentVerdict, type OrderAudit, type ResultVerdict } from "./orderAudit";
+import { accountRefOfTarget } from "./orderLedger";
+
+interface FakeRow {
+  readonly key: string;
+  readonly origin: OrderAuditOrigin;
+  readonly command: OrderCommand;
+  readonly atMs: number;
+  result: OrderAuditResult | null;
+}
+
+const numbered = (result: OrderAuditResult): boolean => result.result === "accepted" || (result.result === "resolved" && result.orderNo !== undefined && result.by !== "user");
+
+export const replacesUnnumbered = (settled: OrderAuditResult, incoming: OrderAuditResult): boolean => settled.result === "resolved" && settled.orderNo === undefined && numbered(incoming);
+
+export class FakeLedgerServer implements OrderAudit {
+  version = 0;
+  nowMs = 1_000;
+  down = false;
+  readonly rows = new Map<string, FakeRow>();
+  readonly calls: { readonly path: "intent" | "result" | "ledger" | "switch"; readonly body?: unknown }[] = [];
+
+  snapshot(): OrderLedgerSnapshot {
+    const open = [...this.rows.values()].filter((row) => row.result === null).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs }));
+    return { version: this.version, open };
+  }
+
+  open(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web"): void {
+    this.rows.set(key, { key, origin, command, atMs: this.nowMs, result: null });
+    this.version += 1;
+  }
+
+  async intent(request: OrderIntentRequest): Promise<IntentVerdict> {
+    this.calls.push({ path: "intent", body: request });
+    if (this.down) return { kind: "unreachable" };
+    const { order, origin } = request;
+    const key = order.idempotencyKey;
+    const prior = this.rows.get(key);
+    if (prior !== undefined) {
+      if (JSON.stringify(prior.command) !== JSON.stringify(order.command)) return { kind: "refused", code: "idempotency_conflict", ledger: this.snapshot() };
+      return { kind: "duplicate", ledger: this.snapshot(), result: prior.result };
+    }
+    const account = accountRefOfTarget(order.command.target);
+    const fenced = order.command.type === "place" && [...this.rows.values()].some((row) => row.result === null && row.command.type === "place" && accountRefOfTarget(row.command.target) === account);
+    if (fenced) return { kind: "refused", code: "unknown_pending", ledger: this.snapshot() };
+    this.open(key, order.command, origin);
+    return { kind: "recorded", ledger: this.snapshot() };
+  }
+
+  async result(request: OrderAuditResultRequest): Promise<ResultVerdict> {
+    this.calls.push({ path: "result", body: request });
+    if (this.down) return { kind: "retry" };
+    const row = this.rows.get(request.idempotencyKey);
+    if (row === undefined) return { kind: "gone" };
+    const incoming = request.result;
+    if (row.result === null) {
+      if (incoming.result === "unknown" && row.command.type === "place") return { kind: "recorded", result: incoming, ledger: this.snapshot() };
+      row.result = incoming;
+      this.version += 1;
+      return { kind: "recorded", result: incoming, ledger: this.snapshot() };
+    }
+    if (resultText(row.result) === resultText(incoming)) return { kind: "recorded", result: row.result, ledger: this.snapshot() };
+    if (replacesUnnumbered(row.result, incoming)) {
+      row.result = incoming;
+      this.version += 1;
+      return { kind: "recorded", result: incoming, ledger: this.snapshot() };
+    }
+    return { kind: "conflict", result: row.result, ledger: this.snapshot() };
+  }
+
+  async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
+    this.calls.push({ path: "ledger", body: keys });
+    if (this.down) return null;
+    const results = keys.flatMap((key) => {
+      const result = this.rows.get(key)?.result;
+      return result === null || result === undefined ? [] : [{ idempotencyKey: key, result }];
+    });
+    return { ...this.snapshot(), claimed: [], results };
+  }
+
+  async switchChanged(_signed: SignedOrderSwitch): Promise<boolean> {
+    this.calls.push({ path: "switch" });
+    return !this.down;
+  }
+
+  count(path: "intent" | "result" | "ledger" | "switch"): number {
+    return this.calls.filter((call) => call.path === path).length;
+  }
+}
