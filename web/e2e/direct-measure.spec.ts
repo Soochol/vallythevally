@@ -13,7 +13,7 @@ const FRAME_INTERVAL_MS = 5;
 const PHASE_MS = Number(process.env.VALLY_MEASURE_PHASE_MS ?? 15_000);
 const FILLERS = Array.from({ length: 19 }, (_, index) => String(100_100 + index));
 const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
-const TRADES_DAY_TOTAL = 1_234_567;
+const TRADE_PRICE_BASE = 50_000;
 const BOOK_KEY = `book|combined|${CODE}`;
 
 interface Row {
@@ -50,6 +50,7 @@ interface Watch {
   readonly name: string;
   readonly selector: string;
   readonly attribute?: string;
+  readonly newestRowPrice?: boolean;
   readonly base: number;
 }
 
@@ -61,7 +62,8 @@ async function watch(page: Page, watches: readonly Watch[]): Promise<void> {
       store[target.name] = [];
       const element = document.querySelector(target.selector);
       if (!element) throw new Error(`관찰할 요소가 없습니다: ${target.selector}`);
-      const read = (): number => Number((target.attribute ? element.getAttribute(target.attribute) : element.textContent)?.replace(/[^0-9]/g, "") ?? "NaN") - target.base;
+      const newest = (): number => Math.max(0, ...Array.from(element.querySelectorAll('[data-testid="trade-row"]')).map((row) => Number(row.getAttribute("data-price"))));
+      const read = (): number => (target.newestRowPrice ? newest() : Number((target.attribute ? element.getAttribute(target.attribute) : element.textContent)?.replace(/[^0-9]/g, "") ?? "NaN")) - target.base;
       new MutationObserver(() => {
         const value = read();
         requestAnimationFrame(() => store[target.name]!.push([value, performance.timeOrigin + performance.now()]));
@@ -91,7 +93,7 @@ async function stream(kiwoom: SyntheticKiwoom, durationMs: number, trades: Map<n
     if (slot === 0) {
       start.trade += 1;
       trades.set(start.trade, epochNow());
-      socket.send(timedTrade(CODE, 70_000, "09:30:30", 1));
+      socket.send(timedTrade(CODE, TRADE_PRICE_BASE + start.trade, "09:30:30", 1));
     } else if (slot === 4) {
       start.book += 1;
       books.set(start.book, epochNow());
@@ -132,7 +134,7 @@ test("직결 사건이 호가·체결·진행 중 분봉 화면에 반영되는 
   const before = counters.trade;
   await activateWindow(page, "체결");
   await expect(page.getByTestId("trades-window")).toBeVisible();
-  await watch(page, [{ name: "trades", selector: '[data-testid="trade-cumulative"]', base: TRADES_DAY_TOTAL }]);
+  await watch(page, [{ name: "trades", selector: '[data-testid="trade-tape"]', newestRowPrice: true, base: TRADE_PRICE_BASE }]);
   const phaseTrades = new Map<number, number>();
   const counterTwo = { trade: before, book: counters.book };
   await stream(kiwoom, PHASE_MS, phaseTrades, new Map(), counterTwo);
