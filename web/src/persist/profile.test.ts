@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { MAX_DISPLAY_NAME, NO_PROFILE, normalizeDisplayName, parseProfilePrefs } from "./profile";
+import { MAX_DISPLAY_NAME, NO_PROFILE, normalizeDisplayName, normalizeProviderNickname, parseProfilePrefs, resolveNickname } from "./profile";
+
+const LONG_PROVIDER = "긴네이버닉네임열다섯글자이상임";
 
 describe("normalizeDisplayName", () => {
   it("앞뒤 공백을 자르고 빈 값은 null이다", () => {
@@ -8,12 +10,38 @@ describe("normalizeDisplayName", () => {
   });
 
   it("제어 문자를 지운다", () => {
-    expect(normalizeDisplayName("a\u0000b​c\n")).toBe("abc");
+    expect(normalizeDisplayName("a\u0000b\u200Bc\n")).toBe("abc");
   });
 
   it("12자로 자르되 글자를 쪼개지 않는다", () => {
     expect(normalizeDisplayName("가".repeat(20))).toBe("가".repeat(MAX_DISPLAY_NAME));
     expect(Array.from(normalizeDisplayName("😀".repeat(20))!)).toHaveLength(MAX_DISPLAY_NAME);
+  });
+});
+
+describe("normalizeProviderNickname", () => {
+  it("앞뒤 공백과 제어 문자를 지우고 12자를 넘겨도 자르지 않는다", () => {
+    expect(Array.from(LONG_PROVIDER).length).toBeGreaterThan(MAX_DISPLAY_NAME);
+    expect(normalizeProviderNickname("  별빛  ")).toBe("별빛");
+    expect(normalizeProviderNickname("별\u200B빛\u0000")).toBe("별빛");
+    expect(normalizeProviderNickname(`  ${LONG_PROVIDER}  `)).toBe(LONG_PROVIDER);
+  });
+
+  it("비었거나 제어 문자뿐이거나 없으면 null이다", () => {
+    expect(normalizeProviderNickname("   ")).toBeNull();
+    expect(normalizeProviderNickname("\u200B\u0000\n")).toBeNull();
+    expect(normalizeProviderNickname(null)).toBeNull();
+    expect(normalizeProviderNickname(undefined)).toBeNull();
+  });
+});
+
+describe("resolveNickname", () => {
+  it("직접 정한 이름이 우선이고 없으면 정규화한 제공자 닉네임을 쓴다", () => {
+    expect(resolveNickname("  수진 ", "별빛")).toBe("수진");
+    expect(resolveNickname(null, "  별\u200B빛  ")).toBe("별빛");
+    expect(resolveNickname("  \u200B ", ` ${LONG_PROVIDER} `)).toBe(LONG_PROVIDER);
+    expect(resolveNickname("   ", " \u200B ")).toBeNull();
+    expect(resolveNickname(null, null)).toBeNull();
   });
 });
 

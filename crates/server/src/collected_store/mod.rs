@@ -73,7 +73,7 @@ impl CollectedStore {
 }
 
 pub(crate) fn fnv1a_bucket(symbol: &str, buckets: u64) -> u64 {
-    crate::shared_data::micro_minutes::bucket_of(symbol, buckets as usize) as u64
+    crate::shared_data::fnv1a_bucket(symbol, buckets as usize) as u64
 }
 
 pub(crate) fn bucket_file_name(symbol: &str, buckets: u64) -> String {

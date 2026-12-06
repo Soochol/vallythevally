@@ -208,6 +208,8 @@ describe("tick-replay projections", () => {
 
     const loadingActive = makeActive({ load: { kind: "loading" }, session: null });
     expect(projectTickReplayBook(loadingActive, null)).toEqual({ kind: "none", reason: REPLAY_REASON.loading });
+    expect(projectTickReplayTrades(loadingActive, null, 0)).toEqual({ kind: "none", reason: REPLAY_REASON.tradesLoading });
+    expect(projectTickReplayProgram(loadingActive, null)).toEqual({ kind: "none", reason: REPLAY_REASON.programLoading });
 
     const edge = {
       kind: "before_earliest" as const,

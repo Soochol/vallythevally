@@ -15,7 +15,7 @@ export function ownsWorkspaceTab(target: EventTarget | null): boolean {
 }
 const onKey = (event: KeyboardEvent) => {
   const top = layers.at(-1);
-  if (top && event.key === "Escape" && !event.isComposing) {
+  if (top && event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
     event.preventDefault(); event.stopImmediatePropagation(); top.options.onClose("escape");
   }
 };

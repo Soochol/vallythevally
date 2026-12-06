@@ -23,6 +23,7 @@ interface CachedAxis {
   input: AxisInput | null;
   collectedAt: number | null;
   formattedAt: number | null;
+  formattedFresh: boolean;
   invalidatedAt: number | null;
   pending: boolean;
   failed: boolean;
@@ -56,6 +57,7 @@ export class AxisLabelCache {
     const axis = this.axis(key, side);
     const time = document.timeline.currentTime;
     axis.formattedAt = typeof time === "number" ? time : null;
+    axis.formattedFresh = true;
     if (axis.failures > MAX_CONSECUTIVE_FAILURES) return;
     this.requestFrame();
   }
@@ -79,13 +81,13 @@ export class AxisLabelCache {
     this.requestFrame();
   }
 
-  refresh(frame: number): boolean {
+  refresh(frame: number, frameTime = frame): boolean {
     let deferred = false;
     for (const pane of this.chart.panes()) {
       const key = pane.getHTMLElement();
       if (!key) continue;
-      if (this.refreshSide(pane, key, "right", frame)) deferred = true;
-      if (this.leftVisible(pane) && this.refreshSide(pane, key, "left", frame)) deferred = true;
+      if (this.refreshSide(pane, key, "right", frame, frameTime)) deferred = true;
+      if (this.leftVisible(pane) && this.refreshSide(pane, key, "left", frame, frameTime)) deferred = true;
     }
     return deferred;
   }
@@ -98,14 +100,16 @@ export class AxisLabelCache {
     }
   }
 
-  private refreshSide(pane: Pane, key: HTMLElement, side: AxisSide, frame: number): boolean {
+  private refreshSide(pane: Pane, key: HTMLElement, side: AxisSide, frame: number, frameTime: number): boolean {
     let deferred = false;
     const axis = this.axis(key, side);
     if (axis.collectedAt !== frame) {
       axis.collectedAt = frame;
+      const formattedFresh = axis.formattedFresh;
+      axis.formattedFresh = false;
       try {
         const input = this.input(pane, side);
-        const alreadyFormatted = axis.input !== null && axis.formattedAt === frame && sameScaleConfig(axis.input, input);
+        const alreadyFormatted = axis.input !== null && formattedFresh && axis.formattedAt === frameTime && sameScaleConfig(axis.input, input);
         if (!alreadyFormatted) axis.pending ||= !axis.input || !sameInput(axis.input, input);
         axis.input = input;
         axis.failures = 0;
@@ -121,11 +125,12 @@ export class AxisLabelCache {
       deferred = true;
     }
     if (!axis.pending) return deferred;
-    if (axis.formattedAt === frame || axis.invalidatedAt === frame) return true;
+    if (axis.formattedAt === frameTime || axis.invalidatedAt === frameTime) return true;
     axis.pending = false;
-    axis.invalidatedAt = frame;
+    axis.invalidatedAt = frameTime;
     try {
       pane.priceScale(side).applyOptions({});
+      axis.formattedFresh = false;
       if (axis.input) axis.failed = false;
     } catch (error) {
       this.fail(axis, error);
@@ -137,7 +142,7 @@ export class AxisLabelCache {
   private axis(key: HTMLElement, side: AxisSide): CachedAxis {
     let pair = this.axes.get(key);
     if (!pair) {
-      const empty = (): CachedAxis => ({ input: null, collectedAt: null, formattedAt: null, invalidatedAt: null, pending: false, failed: false, failures: 0 });
+      const empty = (): CachedAxis => ({ input: null, collectedAt: null, formattedAt: null, formattedFresh: false, invalidatedAt: null, pending: false, failed: false, failures: 0 });
       pair = { right: empty(), left: empty() };
       this.axes.set(key, pair);
     }

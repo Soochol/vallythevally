@@ -31,6 +31,8 @@ export const REPLAY_REASON = {
   beforeFirstCovered: "이 시각의 수집 호가가 없습니다",
   gap: "수집이 끊긴 시각입니다",
   loading: "수집 호가를 불러오는 중입니다",
+  tradesLoading: "체결을 불러오는 중입니다",
+  programLoading: "프로그램 매매를 불러오는 중입니다",
   failed: "수집 호가를 불러오지 못했습니다",
 } as const;
 

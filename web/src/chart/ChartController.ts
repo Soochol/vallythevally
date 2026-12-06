@@ -265,6 +265,7 @@ export class ChartController {
   private readonly el: HTMLElement;
   private readonly chart: IChartApi;
   private readonly axisLabels: AxisLabelCache;
+  private axisFrame = 0;
   private main: MainSeries;
   private financialHoverTime: number | null = null;
   private readonly indicators: IndicatorLayer;
@@ -1687,7 +1688,7 @@ export class ChartController {
     this.compare.flush(this.bars);
     this.indicators.flush();
     this.fitAxisWidth();
-    if (this.axisLabels.refresh(time)) this.scheduleFrame();
+    if (this.axisLabels.refresh(++this.axisFrame, time)) this.scheduleFrame();
     this.renderLegend();
     this.renderExtremes();
     this.crosshairMarker.refresh();

@@ -70,6 +70,24 @@ impl TradeWindowSlice {
     }
 }
 
+pub struct TradesReplayDaySlice {
+    pub coverage: api::BookReplayCoverage,
+    pub venue_scope: Option<api::ReplayVenueScope>,
+    pub gaps: Vec<[i64; 2]>,
+    pub trades: Vec<(u32, u64, u64, i8, u8)>,
+}
+
+impl TradesReplayDaySlice {
+    fn empty(coverage: api::BookReplayCoverage) -> Self {
+        Self {
+            coverage,
+            venue_scope: None,
+            gaps: Vec::new(),
+            trades: Vec::new(),
+        }
+    }
+}
+
 pub struct ProgramDaySlice {
     pub coverage: api::BookReplayCoverage,
     pub venue_scope: Option<api::ReplayVenueScope>,
@@ -363,6 +381,49 @@ impl Collected {
         self.read_archive_trade_window(&archive_dir, query.stock, query.date, &query.date_str, params, primary.coverage).await
     }
 
+    pub async fn ticks_replay_day(
+        self: &Arc<Self>,
+        paths: CollectorPaths,
+        stock: StockCode,
+        date: KstDate,
+        date_str: &str,
+        now: KstTime,
+    ) -> Result<TradesReplayDaySlice, String> {
+        let key = ReplayDayKey {
+            stock,
+            date,
+            date_str: date_str.to_owned(),
+            now,
+        };
+        let primary = self
+            .read_replay_day::<TradeTicks, _, _, _, _>(
+                |c| &c.ticks,
+                paths.clone(),
+                key,
+                |day| TradesReplayDaySlice {
+                    coverage: api::BookReplayCoverage::Collected,
+                    venue_scope: None,
+                    gaps: day.gaps.clone(),
+                    trades: build_trades_day_tuples(&day.snapshots, |tick| tick),
+                },
+                |rows, gaps| TradesReplayDaySlice {
+                    coverage: api::BookReplayCoverage::Collected,
+                    venue_scope: None,
+                    gaps: gaps.to_vec(),
+                    trades: build_trades_day_tuples(rows, |(_, tick)| tick),
+                },
+                TradesReplayDaySlice::empty,
+            )
+            .await?;
+        if primary.coverage == api::BookReplayCoverage::Collected {
+            return Ok(primary);
+        }
+        let Some(archive_dir) = paths.archive_dir().map(Path::to_path_buf) else {
+            return Ok(primary);
+        };
+        self.read_archive_trades_day(&archive_dir, stock, date, date_str, primary.coverage).await
+    }
+
     pub async fn program_replay_day(
         self: &Arc<Self>,
         paths: CollectorPaths,
@@ -467,6 +528,50 @@ impl Collected {
         params: TradeWindowParams,
         fallback_coverage: api::BookReplayCoverage,
     ) -> Result<TradeWindowSlice, String> {
+        let ticks = match self.load_archive_ticks_or_coverage(archive_dir, stock, date, date_str, fallback_coverage).await? {
+            Ok(ticks) => ticks,
+            Err(coverage) => return Ok(TradeWindowSlice::empty(coverage)),
+        };
+        let archive_params = TradeWindowParams { venue: domain::Venue::Krx, ..params };
+        let mut slice = tokio::task::spawn_blocking(move || aggregate_trade_window(&ticks, &[], archive_params, |tick| tick))
+            .await
+            .map_err(|e| format!("아카이브 체결 집계 작업이 멈췄습니다: {e}"))?;
+        slice.venue_override = Some(api::Venue::Krx);
+        slice.venue_scope = Some(api::ReplayVenueScope::KrxArchive);
+        Ok(slice)
+    }
+
+    async fn read_archive_trades_day(
+        self: &Arc<Self>,
+        archive_dir: &Path,
+        stock: StockCode,
+        date: KstDate,
+        date_str: &str,
+        fallback_coverage: api::BookReplayCoverage,
+    ) -> Result<TradesReplayDaySlice, String> {
+        let ticks = match self.load_archive_ticks_or_coverage(archive_dir, stock, date, date_str, fallback_coverage).await? {
+            Ok(ticks) => ticks,
+            Err(coverage) => return Ok(TradesReplayDaySlice::empty(coverage)),
+        };
+        let trades = tokio::task::spawn_blocking(move || build_trades_day_tuples(&ticks, |tick| tick))
+            .await
+            .map_err(|e| format!("아카이브 일별 체결 변환 작업이 멈췄습니다: {e}"))?;
+        Ok(TradesReplayDaySlice {
+            coverage: api::BookReplayCoverage::Collected,
+            venue_scope: Some(api::ReplayVenueScope::KrxArchive),
+            gaps: Vec::new(),
+            trades,
+        })
+    }
+
+    async fn load_archive_ticks_or_coverage(
+        self: &Arc<Self>,
+        archive_dir: &Path,
+        stock: StockCode,
+        date: KstDate,
+        date_str: &str,
+        fallback_coverage: api::BookReplayCoverage,
+    ) -> Result<Result<Arc<Vec<CollectedTradeTick>>, api::BookReplayCoverage>, String> {
         let collected = Arc::clone(self);
         let dir = archive_dir.to_path_buf();
         let date_owned = date_str.to_owned();
@@ -477,38 +582,30 @@ impl Collected {
         let (hogaplay_dir, stamp) = match lookup {
             ArchiveDayLookup::Found { hogaplay_dir, stamp } => (hogaplay_dir, stamp),
             ArchiveDayLookup::MissingStock if fallback_coverage == api::BookReplayCoverage::DayNotCollected => {
-                return Ok(TradeWindowSlice::empty(api::BookReplayCoverage::SymbolNotCollected));
+                return Ok(Err(api::BookReplayCoverage::SymbolNotCollected));
             }
             ArchiveDayLookup::MissingDay | ArchiveDayLookup::MissingStock => {
-                return Ok(TradeWindowSlice::empty(fallback_coverage));
+                return Ok(Err(fallback_coverage));
             }
         };
         let cache_key = (stock.as_str().to_owned(), date_str.to_owned());
-        let ticks = if let Some(cached) = self.archive_ticks.lock().expect("archive ticks cache").get(&cache_key, &stamp) {
-            cached
-        } else {
-            let permit = self.store.acquire_permit().await.map_err(|e| format!("아카이브 체결 조회 허가를 얻지 못했습니다: {e}"))?;
-            let store = Arc::clone(&self.store);
-            let loaded = tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                read_trade_ticks(&store, &hogaplay_dir, date)
-            })
-            .await
-            .map_err(|e| format!("아카이브 체결 조회 작업이 멈췄습니다: {e}"))??;
-            let shared = Arc::new(loaded);
-            self.archive_ticks
-                .lock()
-                .expect("archive ticks cache")
-                .insert(cache_key, stamp, Arc::clone(&shared));
-            shared
-        };
-        let archive_params = TradeWindowParams { venue: domain::Venue::Krx, ..params };
-        let mut slice = tokio::task::spawn_blocking(move || aggregate_trade_window(&ticks, &[], archive_params, |tick| tick))
-            .await
-            .map_err(|e| format!("아카이브 체결 집계 작업이 멈췄습니다: {e}"))?;
-        slice.venue_override = Some(api::Venue::Krx);
-        slice.venue_scope = Some(api::ReplayVenueScope::KrxArchive);
-        Ok(slice)
+        if let Some(cached) = self.archive_ticks.lock().expect("archive ticks cache").get(&cache_key, &stamp) {
+            return Ok(Ok(cached));
+        }
+        let permit = self.store.acquire_permit().await.map_err(|e| format!("아카이브 체결 조회 허가를 얻지 못했습니다: {e}"))?;
+        let store = Arc::clone(&self.store);
+        let loaded = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            read_trade_ticks(&store, &hogaplay_dir, date)
+        })
+        .await
+        .map_err(|e| format!("아카이브 체결 조회 작업이 멈췄습니다: {e}"))??;
+        let shared = Arc::new(loaded);
+        self.archive_ticks
+            .lock()
+            .expect("archive ticks cache")
+            .insert(cache_key, stamp, Arc::clone(&shared));
+        Ok(Ok(shared))
     }
 
     pub async fn micro_day(
@@ -818,6 +915,40 @@ fn map_exchange(exchange: Exchange) -> api::Venue {
         Exchange::Krx => api::Venue::Krx,
         Exchange::Nxt => api::Venue::Nxt,
     }
+}
+
+fn map_exchange_code(exchange: Option<Exchange>) -> u8 {
+    match exchange {
+        None => 0,
+        Some(Exchange::Krx) => 1,
+        Some(Exchange::Nxt) => 2,
+    }
+}
+
+fn map_side_code(side: Option<TradeSide>) -> i8 {
+    match side {
+        Some(TradeSide::Buy) => 1,
+        Some(TradeSide::Sell) => -1,
+        None => 0,
+    }
+}
+
+fn build_trades_day_tuples<T>(rows: &[T], tick_of: impl Fn(&T) -> &CollectedTradeTick) -> Vec<(u32, u64, u64, i8, u8)> {
+    let mut tuples: Vec<(u32, u64, u64, i8, u8)> = rows
+        .iter()
+        .map(|row| {
+            let tick = tick_of(row);
+            (
+                tick.hhmmss.secs(),
+                tick.price_won,
+                tick.qty(),
+                map_side_code(tick.side()),
+                map_exchange_code(tick.exchange),
+            )
+        })
+        .collect();
+    tuples.sort_by_key(|row| row.0);
+    tuples
 }
 
 fn aggregate_trade_window<T>(

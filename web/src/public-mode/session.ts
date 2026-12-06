@@ -3,6 +3,7 @@ import type { AccountProvider } from "../api/generated/AccountProvider";
 import type { AccountStatus } from "../api/generated/AccountStatus";
 import type { SyncStatus } from "../api/generated/SyncStatus";
 import { ApiRequestError } from "../api/http";
+import { normalizeProviderNickname } from "../persist/profile";
 import { useAccountStore } from "../stores/account";
 import { usePublicMode } from "./serverMode";
 
@@ -41,7 +42,7 @@ interface ParsedSession {
   readonly profile: SessionProfile;
 }
 
-const textOrNull = (value: unknown): string | null => (typeof value === "string" && value.trim() !== "" ? value : null);
+const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value.trim() || null : null);
 
 export function parseSessionView(body: unknown): ParsedSession | null {
   if (typeof body !== "object" || body === null) return null;
@@ -63,7 +64,10 @@ export function parseSessionView(body: unknown): ParsedSession | null {
       sync: NO_SYNC,
     },
     catalogEditor: catalogEditor === true,
-    profile: { nickname: textOrNull(nickname), email: textOrNull(email) },
+    profile: {
+      nickname: normalizeProviderNickname(typeof nickname === "string" ? nickname : null),
+      email: textOrNull(email),
+    },
   };
 }
 

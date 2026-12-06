@@ -9,6 +9,7 @@ import { DensitySection } from "../features/system-settings/DensitySection";
 import { HotkeysMenuContent } from "../features/system-settings/HotkeysMenuContent";
 import { ThemeSection } from "../features/system-settings/ThemeSection";
 import { ZoomHintSection } from "../features/system-settings/ZoomHintSection";
+import { cancelNicknameEdit } from "../features/account/nicknameEditing";
 import { cancelHotkeyRecording } from "../features/system-settings/hotkeyRecording";
 import { shortcutMenu, type SystemMenuId } from "../features/system-settings/menus";
 import { useSelectionStore } from "../stores/selection";
@@ -101,7 +102,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
   };
 
   return (
-    <DialogFrame solid panelClassName="dialog-raised" labelledBy={`${ids}-title`} width="h-[min(680px,calc(100dvh-48px))] w-[min(940px,calc(100vw-48px))] phone:h-[85dvh]" onClose={(reason) => { if (reason !== "outside" && cancelHotkeyRecording()) return; close(); }}>
+    <DialogFrame solid panelClassName="dialog-raised" labelledBy={`${ids}-title`} width="h-[min(680px,calc(100dvh-48px))] w-[min(940px,calc(100vw-48px))] phone:h-[85dvh]" onClose={(reason) => { if (reason !== "outside" && (cancelHotkeyRecording() || cancelNicknameEdit())) return; close(); }}>
       <div className="sys-dialog flex min-h-0 flex-1 phone:flex-col">
         <h2 id={`${ids}-title`} className="sr-only">시스템 설정</h2>
         {showList && (

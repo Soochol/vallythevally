@@ -11,7 +11,6 @@ import { openSystemSettings } from "../system-settings/open";
 import { useCommand } from "../system-settings/useCommand";
 import { rovingTarget } from "../ui/roving";
 import { AccountAvatar } from "./AccountAvatar";
-import { DisplayNameField } from "./DisplayNameField";
 import type { AccountMenuView } from "./accountMenuView";
 import "./account-menu.css";
 
@@ -29,7 +28,10 @@ const VARIANTS = {
   sheet: { itemRole: undefined, themeRole: undefined, themeSelection: "pressed", showKeyHints: false, showHotkeySheet: false },
 } as const;
 
-export const LOGOUT_WARNING = "게이트웨이 연결과 이 기기 세션이 끝납니다. 브라우저 금고의 키는 남습니다.";
+export const LOGOUT_WARNING = {
+  browser_vault: "이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.",
+  keychain: "이 기기의 로그인이 끝납니다. 키는 이 PC 키체인에 남습니다.",
+} as const;
 
 export function moveMenuFocus(root: HTMLElement | null, key: string): boolean {
   if (root === null) return false;
@@ -54,18 +56,15 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   const mode = useSyncExternalStore(subscribeTheme, () => appliedThemeMode(), () => DEFAULT_THEME_MODE);
   const publicMode = usePublicMode();
   const command = useCommand();
-  const [renaming, setRenaming] = useState(false);
   const [confirmingLogout, setConfirmingLogout] = useState(false);
   const logoutItem = useRef<HTMLButtonElement>(null);
-  const renameItem = useRef<HTMLButtonElement>(null);
-  const focusBack = useRef<"logout" | "rename" | null>(null);
+  const focusBack = useRef(false);
   const replayCoachTour = useReplayCoachTour();
   const { head, key, items } = view;
   const variant = VARIANTS[sheet ? "sheet" : "menu"];
   const itemRole = variant.itemRole;
 
-  const cancelConfirm = () => { focusBack.current = "logout"; setConfirmingLogout(false); };
-  const finishRename = () => { focusBack.current = "rename"; setRenaming(false); };
+  const cancelConfirm = () => { focusBack.current = true; setConfirmingLogout(false); };
 
   useEffect(() => {
     if (escapeRef) escapeRef.current = confirmingLogout ? () => { cancelConfirm(); return true; } : null;
@@ -73,11 +72,10 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   }, [escapeRef, confirmingLogout]);
 
   useEffect(() => {
-    if (confirmingLogout || renaming) return;
-    const target = focusBack.current === "logout" ? logoutItem.current : focusBack.current === "rename" ? renameItem.current : null;
-    focusBack.current = null;
-    target?.focus({ preventScroll: true });
-  }, [confirmingLogout, renaming]);
+    if (confirmingLogout || !focusBack.current) return;
+    focusBack.current = false;
+    logoutItem.current?.focus({ preventScroll: true });
+  }, [confirmingLogout]);
 
   const run = (action: () => void) => { onDone(); action(); };
 
@@ -94,7 +92,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   if (confirmingLogout) {
     return (
       <section role="alertdialog" aria-label="로그아웃 확인" className="acct-confirm" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); cancelConfirm(); } }}>
-        <p className="text-m">{LOGOUT_WARNING}</p>
+        <p className="text-m">{LOGOUT_WARNING[key.storage]}</p>
         {command.error && <p role="alert" className="text-m text-danger">{command.error}</p>}
         <div className="acct-confirm-actions">
           <button type="button" className="btn" autoFocus disabled={command.busy} onClick={cancelConfirm}>취소</button>
@@ -105,7 +103,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   }
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.nativeEvent.isComposing || (event.target instanceof HTMLInputElement)) return;
+    if (event.nativeEvent.isComposing) return;
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) && moveMenuFocus(panel?.current ?? event.currentTarget, event.key)) event.preventDefault();
   };
 
@@ -117,13 +115,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
           <b title={head.title}>{head.title}</b>
           <span>{head.sub}</span>
         </div>
-        {head.canRename && !renaming && (
-          <button ref={renameItem} type="button" role={itemRole} className="acct-link" onClick={() => setRenaming(true)}>
-            {view.trigger.mark.kind === "initials" ? "이름 바꾸기" : "이름 정하기"}
-          </button>
-        )}
       </div>
-      {renaming && <DisplayNameField autoFocus onDone={finishRename} />}
       <section aria-label="시세 연결" className="acct-key" data-tone={key.tone}>
         <div className="acct-key-line">
           <span className="conn-dot" data-tone={key.tone} aria-hidden="true" />

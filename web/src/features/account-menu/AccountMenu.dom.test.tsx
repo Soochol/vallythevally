@@ -65,40 +65,34 @@ test("↑↓로 항목 사이를 옮기고 Esc는 단추로 초점을 돌린다"
 test("로그아웃은 한 단계 확인을 거치고 취소하면 메뉴로 돌아온다", () => {
   openMenu();
   fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
-  expect(screen.getByRole("alertdialog", { name: "로그아웃 확인" })).toBeTruthy();
+  const confirm = screen.getByRole("alertdialog", { name: "로그아웃 확인" });
+  expect(confirm.textContent).toContain("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
+  expect(confirm.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
   fireEvent.click(screen.getByRole("button", { name: "취소" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.getByRole("menuitem", { name: "로그아웃" })).toBeTruthy();
 });
 
-test("이름은 Enter로 확정하면 아바타 글자가 바뀐다", () => {
+test("로컬 모드 로그아웃 확인은 키체인 보관과 모순 없는 문구를 보인다", () => {
+  useServerModeStore.setState({ kind: "local" });
   openMenu();
-  expect(screen.getByTestId("account-menu-button").querySelector(".acct-avatar-text")).toBeNull();
-  fireEvent.click(screen.getByRole("menuitem", { name: "이름 정하기" }));
-  const field = screen.getByRole("textbox", { name: "표시 이름(선택)" });
-  act(() => {
-    fireEvent.change(field, { target: { value: "수진" } });
-  });
-  expect(useUiStore.getState().prefs.profile.displayName).toBeNull();
-  fireEvent.keyDown(field, { key: "Enter" });
-  expect(screen.getByTestId("account-menu-button").querySelector(".acct-avatar-text")?.textContent).toBe("수");
-  expect(useUiStore.getState().prefs.profile.displayName).toBe("수진");
+  fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
+  const confirm = screen.getByRole("alertdialog", { name: "로그아웃 확인" });
+  expect(confirm.textContent).toContain("이 기기의 로그인이 끝납니다. 키는 이 PC 키체인에 남습니다.");
+  expect(confirm.textContent).not.toContain("브라우저 금고");
+  expect(confirm.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
 });
 
-test("이름을 입력한 채 탭이 숨겨지면 저장 전송보다 먼저 이름을 확정한다", () => {
-  const seenByFlush: (string | null)[] = [];
-  const flush = () => { seenByFlush.push(useUiStore.getState().prefs.profile.displayName); };
-  document.addEventListener("visibilitychange", flush);
+test("직접 정한 닉네임이 바뀌면 아바타 이니셜과 메뉴 제목이 갱신된다", () => {
   openMenu();
-  fireEvent.click(screen.getByRole("menuitem", { name: "이름 정하기" }));
+  expect(screen.getByTestId("account-menu-button").querySelector(".acct-avatar-text")).toBeNull();
+  expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toBe("네이버 계정 계정 메뉴");
   act(() => {
-    fireEvent.change(screen.getByRole("textbox", { name: "표시 이름(선택)" }), { target: { value: "수진" } });
+    useUiStore.getState().setDisplayName("수진");
   });
-  Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
-  document.dispatchEvent(new Event("visibilitychange"));
-  document.removeEventListener("visibilitychange", flush);
-  Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
-  expect(seenByFlush).toEqual(["수진"]);
+  expect(screen.getByTestId("account-menu-button").querySelector(".acct-avatar-text")?.textContent).toBe("수");
+  expect(screen.getByTestId("account-menu-button").getAttribute("aria-label")).toBe("수진 계정 메뉴");
+  expect(screen.getByRole("menu", { name: "계정 메뉴" }).textContent).toContain("수진");
 });
 
 test("local_only는 톱니 단추이고 로그아웃이 없다", () => {
@@ -132,24 +126,6 @@ test("로그아웃 확인에서 Esc는 확인만 취소하고 메뉴는 남긴�
   expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "로그아웃" }));
   fireEvent.keyDown(window, { key: "Escape" });
   expect(screen.queryByRole("menu")).toBeNull();
-});
-
-test("이름 바꾸기를 마치면 이름 단추로 초점이 돌아온다", () => {
-  openMenu();
-  fireEvent.click(screen.getByRole("menuitem", { name: "이름 정하기" }));
-  fireEvent.click(screen.getByRole("button", { name: "완료" }));
-  expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "이름 정하기" }));
-});
-
-test("공백이 든 이름을 지워도 입력 중에는 공백이 사라지지 않는다", () => {
-  useUiStore.setState({ prefs: { ...DEFAULT_UI_PREFS, profile: { displayName: "Kim L" } } });
-  openMenu();
-  fireEvent.click(screen.getByRole("menuitem", { name: "이름 바꾸기" }));
-  const field = screen.getByRole("textbox", { name: "표시 이름(선택)" }) as HTMLInputElement;
-  act(() => {
-    fireEvent.change(field, { target: { value: "Kim " } });
-  });
-  expect(field.value).toBe("Kim ");
 });
 
 test("Tab으로 메뉴 밖으로 나가면 메뉴가 닫힌다", () => {

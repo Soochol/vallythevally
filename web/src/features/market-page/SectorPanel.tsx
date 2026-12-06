@@ -15,7 +15,7 @@ export type SectorPanelMode = "sectors" | "themes";
 
 const PANEL_MODES: readonly SegmentedOption<SectorPanelMode>[] = [
   { value: "sectors", label: "업종 수급" },
-  { value: "themes", label: "장중 키움 테마" },
+  { value: "themes", label: "장중 테마" },
 ];
 
 const FLOW_SUBJECTS = [

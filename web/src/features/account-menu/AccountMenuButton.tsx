@@ -14,7 +14,7 @@ export function AccountMenuButton({ disabled = false }: { disabled?: boolean } =
   if (view === null) return null;
   const menuOpen = open && !disabled;
   const closeOnTabOut = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== "Tab" || !(event.target instanceof Element) || event.target.closest(".acct-name-field, .acct-confirm") !== null) return;
+    if (event.key !== "Tab" || !(event.target instanceof Element) || event.target.closest(".acct-confirm") !== null) return;
     setOpen(false);
   };
   return (
