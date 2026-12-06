@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시세 자료 구조 — 어디서 받아 어떻게 보여 주나</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#f6f7f9;--surface:#fff;--surface-2:#eef1f5;--line:#dde2ea;--line-strong:#bcc4d0;
+  --text:#17202c;--muted:#5a6576;--faint:#8b95a5;
+  --accent:#2f6bff;--accent-soft:rgba(47,107,255,.10);
+  --store:#11845b;--store-soft:rgba(17,132,91,.11);
+  --coll:#2f6bff;--coll-soft:rgba(47,107,255,.11);
+  --ask:#c27c0e;--ask-soft:rgba(194,124,14,.12);
+  --none:#7b8596;--none-soft:rgba(123,133,150,.12);
+  --live:#7a4fd6;--live-soft:rgba(122,79,214,.10);
+  --key:#d0446b;--key-soft:rgba(208,68,107,.10);
+  --shadow:0 1px 2px rgba(16,24,40,.05),0 10px 30px rgba(16,24,40,.06);
+  --radius:16px;
+  --sans:"IBM Plex Sans KR","Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --bg:#0c1017;--surface:#131923;--surface-2:#1a2230;--line:#263043;--line-strong:#36435b;
+    --text:#e6ebf3;--muted:#9aa6b8;--faint:#6d7a8f;
+    --accent:#6d9bff;--accent-soft:rgba(109,155,255,.14);
+    --store:#39c98f;--store-soft:rgba(57,201,143,.13);
+    --coll:#6d9bff;--coll-soft:rgba(109,155,255,.14);
+    --ask:#e7a73c;--ask-soft:rgba(231,167,60,.14);
+    --none:#8d98aa;--none-soft:rgba(141,152,170,.14);
+    --live:#a786ff;--live-soft:rgba(167,134,255,.13);
+    --key:#ff6f95;--key-soft:rgba(255,111,149,.12);
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 10px 30px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:15.5px;line-height:1.65;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px}
+header.hero{padding:72px 0 40px;background:
+  radial-gradient(900px 300px at 10% -10%,var(--accent-soft),transparent 70%),
+  radial-gradient(700px 260px at 95% 0%,var(--store-soft),transparent 70%)}
+.eyebrow{font-family:var(--mono);font-size:12.5px;letter-spacing:.08em;color:var(--muted);text-transform:uppercase}
+h1{font-size:40px;line-height:1.2;margin:10px 0 14px;letter-spacing:-.02em}
+.lede{font-size:18px;color:var(--muted);max-width:760px;margin:0}
+.lede b{color:var(--text)}
+nav.toc{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
+nav.toc a{font-size:13.5px;color:var(--muted);text-decoration:none;border:1px solid var(--line);background:var(--surface);padding:6px 12px;border-radius:999px}
+nav.toc a:hover{color:var(--text);border-color:var(--line-strong)}
+section{padding:44px 0 8px}
+h2{font-size:25px;margin:0 0 6px;letter-spacing:-.01em}
+h2 .n{font-family:var(--mono);font-size:14px;color:var(--faint);margin-right:10px;font-weight:600}
+.sub{color:var(--muted);margin:0 0 22px}
+h3{font-size:17px;margin:0 0 8px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:22px 24px}
+.grid{display:grid;gap:16px}
+.g3{grid-template-columns:repeat(3,1fr)}
+.g2{grid-template-columns:repeat(2,1fr)}
+@media (max-width:860px){.g3,.g2{grid-template-columns:1fr}h1{font-size:31px}}
+.c{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:2px 9px;border-radius:999px;white-space:nowrap;line-height:1.7}
+.c::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.c.st{color:var(--store);background:var(--store-soft)}
+.c.co{color:var(--coll);background:var(--coll-soft)}
+.c.ask{color:var(--ask);background:var(--ask-soft)}
+.c.no{color:var(--none);background:var(--none-soft)}
+.c.lv{color:var(--live);background:var(--live-soft)}
+.c.ky{color:var(--key);background:var(--key-soft)}
+.legend{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:0 0 18px;font-size:14px;color:var(--muted)}
+.legend span.item{display:inline-flex;gap:8px;align-items:center}
+.principles{counter-reset:p;display:grid;gap:12px;margin-top:30px;grid-template-columns:repeat(5,1fr)}
+@media (max-width:980px){.principles{grid-template-columns:1fr 1fr}}
+@media (max-width:620px){.principles{grid-template-columns:1fr}}
+.principle{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 16px 14px;position:relative}
+.principle::before{counter-increment:p;content:counter(p);font-family:var(--mono);font-size:12px;font-weight:600;color:var(--accent);background:var(--accent-soft);width:24px;height:24px;border-radius:7px;display:inline-grid;place-items:center;margin-bottom:8px}
+.principle b{display:block;font-size:15px;margin-bottom:3px}
+.principle span{font-size:13.5px;color:var(--muted)}
+.layers{display:grid;gap:12px}
+.layer{display:grid;grid-template-columns:150px 1fr;gap:14px;align-items:stretch}
+@media (max-width:760px){.layer{grid-template-columns:1fr}}
+.layer-name{border-radius:14px;padding:16px;display:flex;flex-direction:column;justify-content:center;font-weight:700}
+.layer-name small{font-weight:500;color:var(--muted);font-size:12.5px;margin-top:2px}
+.ln-live{background:var(--live-soft);color:var(--live)}
+.ln-today{background:var(--ask-soft);color:var(--ask)}
+.ln-past{background:var(--store-soft);color:var(--store)}
+.lanes{display:grid;gap:10px}
+.lanes.two{grid-template-columns:1fr 1fr}
+.lanes.three{grid-template-columns:repeat(3,1fr)}
+@media (max-width:760px){.lanes.two,.lanes.three{grid-template-columns:1fr}}
+.lane{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.lane .who{font-size:12.5px;color:var(--faint);font-weight:600;margin-bottom:4px}
+.lane .what{font-weight:600}
+.lane .how{font-size:13.5px;color:var(--muted);margin-top:4px}
+.serverbar{margin:6px 0 2px;padding:10px 16px;border-radius:12px;border:1px dashed var(--line-strong);font-size:13.5px;color:var(--muted);text-align:center}
+.serverbar b{color:var(--text)}
+.store-card .tag{margin-bottom:10px}
+.store-card dl{margin:12px 0 0;display:grid;grid-template-columns:72px 1fr;gap:6px 10px;font-size:14px}
+.store-card dt{color:var(--faint);font-weight:600}
+.store-card dd{margin:0}
+.store-card .big{font-size:20px;font-weight:700;margin:2px 0 0;letter-spacing:-.01em}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);font-size:14.2px}
+.tbl th,.tbl td{padding:11px 14px;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+.tbl thead th{background:var(--surface-2);font-size:12.5px;color:var(--muted);font-weight:600;letter-spacing:.02em;position:sticky;top:0}
+.tbl tbody tr:last-child td{border-bottom:0}
+.tbl td:first-child{font-weight:600;white-space:nowrap}
+.tbl .grp td{background:var(--surface-2);font-size:12.5px;color:var(--faint);font-weight:700;letter-spacing:.04em;padding:7px 14px}
+.cell{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.cell small{color:var(--muted);font-size:12.5px}
+.scroll{overflow-x:auto;border-radius:var(--radius)}
+.scroll .tbl{min-width:820px}
+.compare{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.compare{grid-template-columns:1fr}}
+.compare .card h3{display:flex;gap:10px;align-items:center}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:10px 0 4px;font-size:14px}
+.flow .step{background:var(--surface-2);border:1px solid var(--line);padding:6px 11px;border-radius:10px}
+.flow .arr{color:var(--faint)}
+.note{font-size:13.5px;color:var(--muted);margin:10px 0 0}
+.callout{border-left:3px solid var(--accent);background:var(--accent-soft);padding:14px 18px;border-radius:0 12px 12px 0;margin:18px 0 0;font-size:14.5px}
+.callout b{color:var(--text)}
+.ops{display:grid;grid-template-columns:repeat(2,1fr);gap:14px}
+@media (max-width:760px){.ops{grid-template-columns:1fr}}
+.op{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.op .k{font-size:12.5px;color:var(--faint);font-weight:700;letter-spacing:.04em}
+.op .v{font-size:19px;font-weight:700;margin:2px 0 4px}
+.op p{margin:0;font-size:13.8px;color:var(--muted)}
+.timeline{position:relative;margin-left:10px;padding-left:26px;border-left:2px solid var(--line)}
+.tl{position:relative;padding:0 0 22px}
+.tl::before{content:"";position:absolute;left:-34px;top:4px;width:14px;height:14px;border-radius:50%;background:var(--surface);border:3px solid var(--accent)}
+.tl.later::before{border-color:var(--faint)}
+.tl .t{font-weight:700}
+.tl .d{color:var(--muted);font-size:14px}
+.tl .gain{display:inline-block;margin-top:4px;font-family:var(--mono);font-size:12.5px;color:var(--store);background:var(--store-soft);padding:2px 8px;border-radius:7px}
+.speed{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:760px){.speed{grid-template-columns:1fr}}
+.bar{height:12px;border-radius:6px;background:var(--surface-2);overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;border-radius:6px}
+.mono{font-family:var(--mono);font-size:13px}
+.terms{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+@media (max-width:760px){.terms{grid-template-columns:1fr}}
+.term{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 15px;font-size:14px}
+.term b{display:block;margin-bottom:2px}
+.term span{color:var(--muted)}
+footer{padding:48px 0 64px;color:var(--faint);font-size:13px}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div class="eyebrow">시세 자료 구조 · 2026-12-06</div>
+    <h1>시세 자료는 어디서 받아 어떻게 보여 주나</h1>
+    <p class="lede"><b>실시간과 주문만 사용자 PC에서 키움으로 바로 가고</b>, 나머지는 키가 있든 없든 <b>서버 API 한 길</b>로 받는다. 서버는 지난 자료를 <b>창고</b>(키움 값, 전 종목)와 <b>수집 저장소</b>(수집기 자료, 수집 종목)에 미리 두어, 키움을 기다리지 않고 바로 준다.</p>
+    <nav class="toc">
+      <a href="#principles">원칙</a>
+      <a href="#map">한눈에 보기</a>
+      <a href="#stores">저장소 세 가지</a>
+      <a href="#matrix">자료별 표</a>
+      <a href="#minute">분봉: 오늘과 지난 날</a>
+      <a href="#speed">왜 빠른가</a>
+      <a href="#ops">운영</a>
+      <a href="#order">만드는 순서</a>
+      <a href="#terms">용어</a>
+    </nav>
+    <div class="principles" id="principles">
+      <div class="principle"><b>직결은 실시간과 주문만</b><span>키 사용자의 시세 구독과 계좌·주문만 자기 키로 키움에 바로 간다.</span></div>
+      <div class="principle"><b>나머지는 서버 API 한 길</b><span>차트, 지난 자료, 스크리너는 두 사용자 모두 같은 서버 API로 받는다.</span></div>
+      <div class="principle"><b>창고에는 키움 값만</b><span>키움이 과거를 주는 자료는 전 종목을 밤마다 키움에서 받아 둔다.</span></div>
+      <div class="principle"><b>수집 자료는 수집 저장소에</b><span>키움이 과거를 주지 않는 자료는 수집기가 받은 것만, 수집 종목만 있다.</span></div>
+      <div class="principle"><b>없으면 언제부터인지 보인다</b><span>빈 화면 대신 "MM/DD부터 있습니다"를 보인다.</span></div>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+<section id="map">
+  <h2><span class="n">01</span>한눈에 보기</h2>
+  <p class="sub">시간 층 세 개로 나눈다. 키 사용자와 키 없는 사용자는 <b>실시간</b>과 <b>계좌·주문</b>만 다르다.</p>
+  <div class="layers">
+    <div class="layer">
+      <div class="layer-name ln-live">실시간<small>장중 지금 이 순간</small></div>
+      <div class="lanes two">
+        <div class="lane"><div class="who">키 사용자</div><div class="what">직결 — 자기 키로 키움 WebSocket</div><div class="how">모든 종목. 자리가 넘치면 허브로 보충한다. 계좌·주문도 자기 PC에서 키움으로 바로 간다.</div></div>
+        <div class="lane"><div class="who">키 없는 사용자</div><div class="what">서버 허브</div><div class="how">수집 종목 1,900개만. 그 밖 종목은 실시간이 없다. 계좌·주문 없음.</div></div>
+      </div>
+    </div>
+    <div class="serverbar">아래 두 층은 <b>두 사용자 모두 같은 서버 API</b>로 받는다</div>
+    <div class="layer">
+      <div class="layer-name ln-today">오늘<small>장 시작부터 지금까지</small></div>
+      <div class="lanes two">
+        <div class="lane"><div class="who">수집 종목</div><div class="what"><span class="c co">수집</span> 수집기 자료</div><div class="how">서버에 이미 있어 바로 나간다. 키움 호출 0.</div></div>
+        <div class="lane"><div class="who">수집 밖 종목</div><div class="what"><span class="c ask">키움 조회</span> 서버가 키움에 묻는다</div><div class="how">한 번에 1~2초. 같은 종목은 잠깐 나눠 쓴다.</div></div>
+      </div>
+    </div>
+    <div class="layer">
+      <div class="layer-name ln-past">지난 날<small>어제 이전</small></div>
+      <div class="lanes three">
+        <div class="lane"><div class="what"><span class="c st">창고</span></div><div class="how">키움이 과거를 주는 자료. 전 종목, 키움 값, 밤마다 채운다.</div></div>
+        <div class="lane"><div class="what"><span class="c co">수집 저장소</span></div><div class="how">키움이 과거를 안 주는 자료. 수집 종목, 원본과 분 요약 2년.</div></div>
+        <div class="lane"><div class="what"><span class="c no">없음</span></div><div class="how">순위·시장 개요처럼 지금 값만 의미 있는 자료. 이력이 없다.</div></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="stores">
+  <h2><span class="n">02</span>서버 저장소 세 가지</h2>
+  <p class="sub">나누는 기준은 하나다. <b>키움이 지난 날 자료를 주는가.</b></p>
+  <div class="grid g3">
+    <div class="card store-card">
+      <div class="tag"><span class="c st">창고 · history.db</span></div>
+      <div class="big">키움이 과거를 주는 자료</div>
+      <dl>
+        <dt>자료</dt><dd>주식 분봉·일봉(KRX·NXT·통합), 지수 3개(코스피·코스닥·코스피200) 분봉·일봉, 투자자 일별 매수·매도 수량, 프로그램 일별 매수·매도</dd>
+        <dt>종목</dt><dd>전 종목</dd>
+        <dt>기간</dt><dd>분봉 2년(키움이 1년을 주고 그 뒤 쌓인다), 일봉 상장일부터, 나머지 2년</dd>
+        <dt>채움</dt><dd>밤마다 키움에서 받는다. 값은 언제나 키움 값이다</dd>
+      </dl>
+    </div>
+    <div class="card store-card">
+      <div class="tag"><span class="c co">수집 저장소 · parquet</span></div>
+      <div class="big">키움이 과거를 안 주는 자료</div>
+      <dl>
+        <dt>자료</dt><dd>체결 틱, 호가, 거래원, 프로그램 흐름, VI, 예상체결, 고래, 미시 지표</dd>
+        <dt>종목</dt><dd>수집 종목 1,900개</dd>
+        <dt>기간</dt><dd>원본 2년, 분 요약 2년</dd>
+        <dt>채움</dt><dd>수집기가 실시간으로 받는다. 장 마감 때 분 요약을 만든다</dd>
+      </dl>
+    </div>
+    <div class="card store-card">
+      <div class="tag"><span class="c no">없음</span></div>
+      <div class="big">지금 값만 의미 있는 자료</div>
+      <dl>
+        <dt>자료</dt><dd>순위, 시장 개요, 테마, 히트맵</dd>
+        <dt>종목</dt><dd>—</dd>
+        <dt>기간</dt><dd>지금 값만</dd>
+        <dt>채움</dt><dd>—</dd>
+      </dl>
+    </div>
+  </div>
+</section>
+
+<section id="matrix">
+  <h2><span class="n">03</span>자료별로 무엇을 보여 주나</h2>
+  <p class="sub">수집 종목이 아닌 종목에서 <span class="c co">수집</span> 칸은 <span class="c no">MM/DD부터 있습니다</span>로 보인다. <span class="c co">시세 판</span>은 수집기가 전 종목을 받는 현재가 판이라 모든 종목에 있다.</p>
+  <div class="legend">
+    <span class="item"><span class="c lv">실시간</span> 직결 또는 허브</span>
+    <span class="item"><span class="c st">창고</span> 전 종목, 키움 값</span>
+    <span class="item"><span class="c co">수집</span> 수집 종목만</span>
+    <span class="item"><span class="c ask">키움 조회</span> 서버가 그때 묻는다</span>
+    <span class="item"><span class="c no">없음</span></span>
+  </div>
+  <div class="scroll">
+  <table class="tbl">
+    <thead><tr><th style="width:20%">자료</th><th style="width:16%">장중 실시간</th><th style="width:32%">오늘 지난 시간</th><th>지난 날</th></tr></thead>
+    <tbody>
+      <tr class="grp"><td colspan="4">차트</td></tr>
+      <tr><td>주식 분봉</td><td><span class="c lv">실시간</span></td><td><div class="cell"><span class="c co">수집</span><small>수집 종목</small><span class="c ask">키움 조회</span><small>수집 밖</small></div></td><td><div class="cell"><span class="c st">창고</span><small>전 종목, 2년</small></div></td></tr>
+      <tr><td>주식 일·주·월봉</td><td><span class="c lv">실시간</span></td><td><div class="cell"><span class="c co">시세 판</span><small>전 종목, 수집기가 주기적으로 받는 현재가 판의 시가·고가·저가·현재가·거래량</small></div></td><td><div class="cell"><span class="c st">창고</span><small>전 종목, 상장일부터</small></div></td></tr>
+      <tr><td>지수 3개 분봉·일봉</td><td><span class="c lv">실시간</span></td><td><span class="c ask">키움 조회</span></td><td><div class="cell"><span class="c st">창고</span><small>코스피·코스닥·코스피200</small></div></td></tr>
+      <tr><td>다른 업종 지수</td><td><span class="c lv">실시간</span></td><td><span class="c ask">키움 조회</span></td><td><div class="cell"><span class="c ask">키움 조회</span><small>볼 때마다, 메모리에 잠깐</small></div></td></tr>
+      <tr class="grp"><td colspan="4">체결·호가</td></tr>
+      <tr><td>체결 목록(틱)</td><td><span class="c lv">실시간</span></td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>원본 2년</small></div></td></tr>
+      <tr><td>호가복기</td><td>—</td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>원본 2년</small></div></td></tr>
+      <tr class="grp"><td colspan="4">수급</td></tr>
+      <tr><td>프로그램 흐름</td><td>—</td><td><div class="cell"><span class="c co">수집</span><small>수집 종목</small><span class="c ask">키움 조회</span><small>수집 밖, 15초마다</small></div></td><td><div class="cell"><span class="c co">수집</span><small>분 요약 2년</small></div></td></tr>
+      <tr><td>프로그램 일별</td><td>—</td><td><span class="c ask">키움 조회</span></td><td><div class="cell"><span class="c st">창고</span><small>매수·매도, 2년</small></div></td></tr>
+      <tr><td>투자자 일별</td><td>—</td><td><span class="c ask">키움 조회</span></td><td><div class="cell"><span class="c st">창고</span><small>매수·매도 수량, 2년</small></div></td></tr>
+      <tr><td>외국인 보유</td><td>—</td><td><span class="c ask">키움 조회</span></td><td><span class="c ask">키움 조회</span></td></tr>
+      <tr><td>거래원</td><td>—</td><td><div class="cell"><span class="c co">수집</span><small>수집 종목</small><span class="c ask">키움 조회</span><small>수집 밖, 합계만</small></div></td><td><span class="c co">수집</span></td></tr>
+      <tr class="grp"><td colspan="4">미시·사건</td></tr>
+      <tr><td>미시 지표</td><td>—</td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>분 요약 2년</small></div></td></tr>
+      <tr><td>VI·예상체결·장전·고래</td><td>—</td><td><span class="c co">수집</span></td><td><div class="cell"><span class="c co">수집</span><small>원본 2년</small></div></td></tr>
+      <tr class="grp"><td colspan="4">지금 값만</td></tr>
+      <tr><td>순위·시장 개요·테마</td><td>지금 값</td><td>지금 값</td><td><span class="c no">없음</span></td></tr>
+      <tr class="grp"><td colspan="4">그 밖</td></tr>
+      <tr><td>스크리너</td><td>—</td><td colspan="2"><div class="cell"><small>일봉 조건</small><span class="c st">창고</span><small>전 종목 · 분봉·호가 조건</small><span class="c co">수집</span><small>수집 종목</small></div></td></tr>
+      <tr><td>계좌·주문</td><td><span class="c ky">키 사용자만 직결</span></td><td colspan="2"><small style="color:var(--muted)">키 없는 사용자는 없다. 서버는 주문 의도와 감사만 기록한다.</small></td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section id="minute">
+  <h2><span class="n">04</span>분봉: 오늘은 수집기, 지난 날은 키움</h2>
+  <p class="sub">같은 분봉이라도 오늘과 지난 날의 출처가 다르다. 하루 안에서는 섞지 않는다.</p>
+  <div class="compare">
+    <div class="card">
+      <h3><span class="c co">오늘 장중</span>수집기 1분봉</h3>
+      <div class="flow"><span class="step">수집기 실시간 체결</span><span class="arr">→</span><span class="step">1분봉</span><span class="arr">→</span><span class="step">서버 API</span></div>
+      <p class="note">서버에 이미 있어 바로 나가고, 수집기 키 한도를 쓰지 않는다. 수집 밖 종목은 서버가 키움에 묻는다.</p>
+    </div>
+    <div class="card">
+      <h3><span class="c st">지난 날</span>밤에 받은 키움 분봉</h3>
+      <div class="flow"><span class="step">장 마감 뒤 밤</span><span class="arr">→</span><span class="step">키움 분봉 조회</span><span class="arr">→</span><span class="step">창고</span><span class="arr">→</span><span class="step">서버 API</span></div>
+      <p class="note">수집 종목도 수집 밖 종목도 모두 키움 값이다. 수집기 1분봉은 창고에 넣지 않는다.</p>
+    </div>
+  </div>
+  <div class="callout"><b>왜 창고에는 키움 값만 넣나.</b> 수집기는 매일 종목마다 1~16초씩 끊긴다. 수집기 분봉을 넣으려면 마감 시세와 대조해 빠짐없는 하루인지 판정하고, 떨어진 날을 다시 받아야 한다. 키움 값만 넣으면 그 대조가 필요 없고, 모든 종목이 같은 기준을 갖는다. 늘어나는 호출은 밤마다 약 3천 번이다.</div>
+</section>
+
+<section id="speed">
+  <h2><span class="n">05</span>왜 빠른가</h2>
+  <p class="sub">서버 안 처리는 Rust라 수 ms다. 체감 속도는 <b>자료가 이미 서버에 있느냐</b>가 정한다.</p>
+  <div class="speed">
+    <div class="card">
+      <h3>창고에 있을 때</h3>
+      <div class="bar"><i style="width:4%;background:var(--store)"></i></div>
+      <div class="mono">약 0.05초 = 서버 처리 수 ms + 망 수십 ms</div>
+      <p class="note">과거 차트를 넘길 때 대부분 여기에 해당한다.</p>
+    </div>
+    <div class="card">
+      <h3>서버가 키움에 물을 때</h3>
+      <div class="bar"><i style="width:100%;background:var(--ask)"></i></div>
+      <div class="mono">약 1~2초 = 키움 응답 대기</div>
+      <p class="note">어떤 언어로도 줄일 수 없다. 그래서 밤에 미리 받아 둔다.</p>
+    </div>
+  </div>
+</section>
+
+<section id="ops">
+  <h2><span class="n">06</span>운영</h2>
+  <p class="sub">밤 채우기는 수집이 끝난 뒤 시작하고, 사용자 요청이 언제나 먼저다.</p>
+  <div class="ops">
+    <div class="op"><div class="k">밤 채우기</div><div class="v">20:05 → 07:40</div><p>키움 정기 단절(월~토 07:50~07:55, 일 05:00~05:15)은 피한다. 키당 초당 4회로 시작한다.</p></div>
+    <div class="op"><div class="k">처음 다 채우기</div><div class="v">약 75만 회 · 평일 밤 하루</div><p>그 뒤로는 밤마다 약 1.5만 회(전 종목 분봉·일별·수정주가 대조).</p></div>
+    <div class="op"><div class="k">수정주가</div><div class="v">밤마다 겹침 대조</div><p>전 종목 일봉 첫 쪽을 창고와 견줘 분할·병합을 찾고, 읽을 때 비율을 곱한다. 저장한 값은 고치지 않는다.</p></div>
+    <div class="op"><div class="k">원본 보관</div><div class="v">하루 1.8G · 2년 약 900G</div><p>호가 1.4G, 체결 0.35G, 나머지 0.08G. 디스크를 늘리고, 다시 받을 수 없는 원본은 사본을 둔다.</p></div>
+    <div class="op"><div class="k">창고 크기</div><div class="v">1년 약 8~12G</div><p>압축 뒤 어림. 창고는 키움에서 다시 채울 수 있어 백업이 필요 없다.</p></div>
+    <div class="op"><div class="k">실측</div><div class="v">구현 전 한 번</div><p>쓰지 않는 키로 쪽당 행 수, 가장 이른 날, 하루 호출 상한을 확인한다.</p></div>
+  </div>
+</section>
+
+<section id="order">
+  <h2><span class="n">07</span>만드는 순서</h2>
+  <p class="sub">체감 효과가 큰 것부터 만든다.</p>
+  <div class="timeline">
+    <div class="tl"><div class="t">1 · 창고와 밤 채우기</div><div class="d">봉, 지수 3개, 투자자 일별, 프로그램 일별을 전 종목 받아 둔다.</div></div>
+    <div class="tl"><div class="t">2 · 차트·투자자 창이 창고를 먼저 읽기</div><div class="d">없는 날만 서버가 키움에서 받고, 받은 날은 창고에 넣는다.</div><span class="gain">과거 차트 1~2초 → 0.05초</span></div>
+    <div class="tl"><div class="t">3 · 수집 분 요약</div><div class="d">장 마감 때 분 단위 요약을 만들고, 쌓인 원본에서 지난 날 요약도 만든다.</div><span class="gain">미시 지표·프로그램 분봉 31일 → 2년</span></div>
+    <div class="tl"><div class="t">4 · 스크리너 원천 교체</div><div class="d">일봉을 창고에서 읽는다. 결과는 KRX 기준 그대로다.</div></div>
+    <div class="tl"><div class="t">5 · "이전 자료 없음" 화면, 수집 밖 거래원 합계</div><div class="d">빈 화면 대신 언제부터 있는지 보인다.</div></div>
+    <div class="tl later"><div class="t">별도 · 원본 보관</div><div class="d">디스크를 늘린 뒤 원본 경로를 옮긴다. 정리가 없으면 약 55거래일 뒤 디스크가 찬다.</div></div>
+    <div class="tl later"><div class="t">나중 · 스크리너 거래소 선택</div><div class="d">통합·NXT 기준을 고를 수 있게 한다. 결과가 바뀌므로 따로 한다.</div></div>
+  </div>
+</section>
+
+<section id="terms">
+  <h2><span class="n">08</span>용어</h2>
+  <div class="terms">
+    <div class="term"><b>수집 종목</b><span>수집기가 실시간으로 받는 거래대금 상위 1,900종목(키 10개 × 190).</span></div>
+    <div class="term"><b>수집 밖 종목</b><span>그 밖의 상장 종목, 약 2,400개.</span></div>
+    <div class="term"><b>키 사용자</b><span>자기 증권사 키를 등록한 사용자. 실시간과 주문이 직결이다.</span></div>
+    <div class="term"><b>직결</b><span>사용자 PC가 자기 키로 키움에 바로 연결하는 것.</span></div>
+    <div class="term"><b>허브</b><span>서버가 수집기 실시간을 여러 사용자에게 나눠 보내는 곳.</span></div>
+    <div class="term"><b>창고(history.db)</b><span>키움이 과거를 주는 자료를 전 종목 모아 두는 서버 저장소.</span></div>
+    <div class="term"><b>수집 저장소</b><span>수집기가 받은 원본(parquet)과 분 요약.</span></div>
+    <div class="term"><b>밤 채우기</b><span>수집이 끝난 밤에 창고의 빈 날을 키움에서 받아 채우는 일.</span></div>
+    <div class="term"><b>분 요약</b><span>원본을 분 단위로 접은 작은 파일. 미시 지표를 빠르게 읽게 한다.</span></div>
+  </div>
+</section>
+
+</main>
+
+<footer class="wrap">
+  관련 문서: <span class="mono">docs/adr/0003-market-data-is-a-cache.md</span>(창고 도입으로 개정 예정) · <span class="mono">docs/kiwoom-scheduled-disconnects.md</span> · <span class="mono">docs/architecture-and-policies.html</span> · <span class="mono">TODO.md</span>
+</footer>
+
+</body>
+</html>
