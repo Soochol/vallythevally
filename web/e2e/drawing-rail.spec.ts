@@ -62,6 +62,23 @@ test("막대는 칸 밖 작업 영역 왼쪽에 하나뿐이고 포인터 없이
   expect(bar.x + bar.width).toBeLessThanOrEqual(area.x);
 });
 
+test("초기 막대의 첫 그룹 도구는 붓이고 도형 도구 메뉴 맨 위에 붓과 형광펜이 있다", async ({ page, scenario }) => {
+  await ready(page, scenario);
+  const groupButtons = rail(page).locator(".draw-rail-scroll > .draw-group > button.draw-tool");
+  await expect(groupButtons.nth(0)).toHaveAttribute("aria-label", "붓");
+  await expect(groupButtons.nth(0)).toBeVisible();
+  await expect(groupButtons.nth(1)).toHaveAttribute("aria-label", "추세선");
+  const brushBox = (await groupButtons.nth(0).boundingBox())!;
+  const trendBox = (await groupButtons.nth(1).boundingBox())!;
+  expect(brushBox.y).toBeLessThan(trendBox.y);
+  await rail(page).getByRole("button", { name: "도형 도구 펼치기", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "도형 도구", exact: true });
+  await expect(menu).toBeVisible();
+  const items = menu.getByRole("menuitem");
+  await expect(items.nth(0).getByText("붓", { exact: true })).toBeVisible();
+  await expect(items.nth(1).getByText("형광펜", { exact: true })).toBeVisible();
+});
+
 test("칸 2에서 막대로 고른 추세선은 칸 2에 그려지고 막대 자리는 활성 칸과 상관없다", async ({ page, scenario }) => {
   await ready(page, scenario);
   const first = await placed(page);
