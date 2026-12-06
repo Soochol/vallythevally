@@ -30,6 +30,8 @@ enum ResultScript {
     Ok,
     FailThenOk(usize),
     ServerError,
+    Conflict,
+    IntentGone,
     Hold,
 }
 
@@ -132,6 +134,8 @@ impl AuditTransport for FakeApi {
                         Err(Unreached)
                     }
                     ResultScript::ServerError => reply(500, r#"{"code":"internal","message":"x"}"#),
+                    ResultScript::Conflict => reply(409, r#"{"code":"result_conflict","message":"x"}"#),
+                    ResultScript::IntentGone => reply(404, r#"{"code":"order_intent_not_found","message":"x"}"#),
                     ResultScript::Hold => unreachable!("보류 분기는 위에서 처리했다"),
                 }
             }
@@ -341,6 +345,44 @@ async fn a_failed_result_report_retries_with_backoff_on_fake_clock_and_persists_
     assert_eq!(sent[0]["idempotencyKey"], "cmd-restart-000001");
     assert_eq!(sent[0]["result"], json!({"result": "accepted", "orderNo": "0099001"}));
     assert!(!restarted_journal.has_pending_audit_reports().await.unwrap());
+}
+
+#[tokio::test]
+async fn a_batch_cancel_with_a_long_batch_id_still_gets_a_valid_audit_key_per_child() {
+    let rig = rig().await;
+    let batch_id = "b".repeat(64);
+    let (status, result) = post_order(&rig.f.app, "/api/trading/commands/cancel-batch", json!({"batchId": batch_id, "code": "005930", "side": "buy", "price": 71_000})).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let commands = result["commands"].as_array().unwrap();
+    assert_eq!(commands.len(), 1, "{result}");
+    assert_eq!((commands[0]["state"].clone(), commands[0]["reason"].clone()), (json!("accepted"), Value::Null), "{result}");
+    let intents = rig.api.bodies_of("/v1/orders/intent");
+    assert_eq!(intents.len(), 1);
+    assert!(intents[0]["order"]["idempotencyKey"].as_str().unwrap().len() <= 64);
+}
+
+#[tokio::test]
+async fn a_result_the_server_already_decided_never_locks_later_orders() {
+    for script in [ResultScript::Conflict, ResultScript::IntentGone] {
+        let rig = rig().await;
+        *rig.api.result.lock().unwrap() = script;
+        let (_, first) = place(&rig.f.app, "cmd-decided-0000001").await;
+        assert_eq!(first["state"], "accepted");
+        rig.api.wait_for("/v1/orders/result", 1).await;
+
+        let (status, second) = place(&rig.f.app, "cmd-decided-0000002").await;
+        assert_eq!((status, second["state"].clone()), (StatusCode::OK, json!("accepted")));
+        let journal = super::journal::Journal::new(rig.f.state.db.clone());
+        for _ in 0..200 {
+            if !journal.has_pending_audit_reports().await.unwrap() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        assert!(!journal.has_pending_audit_reports().await.unwrap(), "서버가 이미 정한 결과는 보고 완료로 정리한다");
+        let (status, third) = place(&rig.f.app, "cmd-decided-0000003").await;
+        assert_eq!((status, third["state"].clone()), (StatusCode::OK, json!("accepted")));
+    }
 }
 
 #[tokio::test]

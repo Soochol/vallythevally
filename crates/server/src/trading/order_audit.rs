@@ -66,6 +66,12 @@ impl AuditOutbox {
                         return FlushOutcome::RetryableFailure;
                     }
                 }
+                Err(AuditFailure::ResultAlreadyDecided | AuditFailure::IntentNotFound) => {
+                    if let Err(error) = journal.mark_audit_reported(&command.command_id, clock.now().unix()).await {
+                        tracing::warn!(%error, "서버가 이미 정한 주문 결과의 보고 완료 표시를 저널에 쓰지 못했습니다");
+                        return FlushOutcome::RetryableFailure;
+                    }
+                }
                 Err(AuditFailure::NotSignedIn) => return FlushOutcome::Stopped,
                 Err(failure) => {
                     tracing::warn!(?failure, "주문 결과를 서버에 기록하지 못했습니다. 다시 시도합니다");

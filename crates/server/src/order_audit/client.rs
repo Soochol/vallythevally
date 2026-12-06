@@ -80,6 +80,8 @@ pub enum AuditFailure {
     NotSignedIn,
     Unreachable,
     UnknownPending,
+    ResultAlreadyDecided,
+    IntentNotFound,
     Refused(u16),
 }
 
@@ -251,6 +253,8 @@ struct ErrorBody {
 fn failure_of(response: &AuditResponse) -> AuditFailure {
     match (response.status, serde_json::from_str::<ErrorBody>(&response.body)) {
         (409, Ok(body)) if body.code == "unknown_pending" => AuditFailure::UnknownPending,
+        (409, Ok(body)) if body.code == "result_conflict" => AuditFailure::ResultAlreadyDecided,
+        (404, Ok(body)) if body.code == "order_intent_not_found" => AuditFailure::IntentNotFound,
         (401, _) => AuditFailure::NotSignedIn,
         (status, _) => AuditFailure::Refused(status),
     }

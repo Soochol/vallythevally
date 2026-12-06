@@ -1,8 +1,10 @@
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use domain::{StockCode, Symbol, SymbolInfo, Venue};
+use sha2::{Digest, Sha256};
 
 use super::journal::{BatchBegun, Begun, JournalError, Prepared, PreparedBatch};
 use super::kis::{KisOrigin, KisOutbound, KisTarget, kis_order_number, kis_reason, settle_kis};
@@ -171,6 +173,19 @@ fn valid_command_id(id: &str) -> bool {
     COMMAND_ID_LEN.contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+fn batch_child_command_id(batch_id: &str, order_no: &str) -> String {
+    let joined = format!("{batch_id}_{order_no}");
+    if joined.len() <= *COMMAND_ID_LEN.end() {
+        return joined;
+    }
+    let digest = Sha256::digest(joined.as_bytes());
+    let mut id = String::from("batch_");
+    for byte in &digest[..24] {
+        let _ = write!(id, "{byte:02x}");
+    }
+    id
+}
+
 fn positive(value: u64, what: &'static str) -> Result<NonZeroU64, TradingError> {
     NonZeroU64::new(value).filter(|v| i64::try_from(v.get()).is_ok()).ok_or(TradingError::BadRequest(what))
 }
@@ -292,7 +307,7 @@ impl Trading {
         let listed: HashMap<String, OpenEntry> = entries.into_iter().filter(|e| e.order.code == code.as_str() && e.order.side == input.side && e.order.price == input.price && e.order.open_quantity > 0).map(|e| (e.order.order_no.clone(), e)).collect();
         let mut targets: Vec<String> = listed.keys().cloned().collect();
         targets.sort();
-        let cancels: Vec<Prepared> = targets.iter().map(|order_no| Prepared { command_id: format!("{}_{order_no}", input.batch_id), account_ref: account_ref.clone(), kind: OrderCommandKind::Cancel, order_type: None, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.clone()) }).collect();
+        let cancels: Vec<Prepared> = targets.iter().map(|order_no| Prepared { command_id: batch_child_command_id(&input.batch_id, order_no), account_ref: account_ref.clone(), kind: OrderCommandKind::Cancel, order_type: None, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.clone()) }).collect();
         let begun = self.journal.begin_batch(&batch, &cancels, self.clock.now().unix()).await?;
         let BatchBegun::Created(commands) = &begun else {
             return self.batch_reply(account_ref, begun).await;
@@ -537,11 +552,11 @@ impl Trading {
                 false
             }
         };
-        if self.journal.blocking_unknown(account_ref).await? > 0 {
-            return Err(OrderRejectReason::UnknownPending.into());
-        }
         match work {
             Work::Place { code, side, quantity, pricing, venue, confirmed } => {
+                if self.journal.blocking_unknown(account_ref).await? > 0 {
+                    return Err(OrderRejectReason::UnknownPending.into());
+                }
                 if mock && *venue != Venue::Krx {
                     return Err(OrderRejectReason::MockKrxOnly.into());
                 }
