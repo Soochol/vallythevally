@@ -1,0 +1,569 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import {
+  dropRow,
+  type DropTarget,
+  MAX_WATCH_GROUPS,
+  rowExists,
+  rowKey,
+  type WatchRowRef,
+  type WatchSection,
+  watchSections,
+} from "../../lib/watchlist";
+import { quoteBook } from "../../stores/realtime";
+import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
+import { watchMicroBook } from "../../stores/watchMicro";
+import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { PlusIcon } from "../icons";
+import { type PhoneScreenProps, usePhoneShellStore } from "../phone-shell";
+import { EmptyState, PHONE_DENSITY_HEIGHT, PHONE_MAX_QUOTE_SUBSCRIPTIONS } from "../phone-ui";
+import { useBeforeConnect } from "../status/beforeConnect";
+import { setCollapsed, startGroup } from "../watch/groupActions";
+import { applyWatchPackToList } from "../watch/membershipActions";
+import { WATCH_PACKS } from "../watch/packs";
+import { useWatchWindowLease } from "../watch/watchLease";
+import { sameSymbols, WATCH_FIRST_PAINT_HEIGHT, WATCH_GROUP_GAP, WATCH_PHONE_GROUP_HEAD_HEIGHT } from "../watch/watchVirtual";
+import {
+  type PhoneWatchSortState,
+  type PhoneWatchViewMode,
+  planPhoneWatchList,
+  planPhoneWatchTable,
+  sortSectionSymbols,
+  type WatchSortSnapshot,
+} from "./model";
+import { PhoneWatchGroupHead } from "./PhoneWatchGroupHead";
+import { PhoneWatchHeader, putGroupForPhoneList } from "./PhoneWatchHeader";
+import { PhoneWatchMapView } from "./PhoneWatchMapView";
+import { PhoneWatchRow } from "./PhoneWatchRow";
+import { PhoneWatchRowMenu, type PhoneWatchRowMenuState } from "./PhoneWatchRowMenu";
+import { PhoneWatchTableView } from "./PhoneWatchTableView";
+import { PhoneWatchToolbar } from "./PhoneWatchToolbar";
+import "./phoneWatch.css";
+
+const NO_COLLAPSED: readonly string[] = [];
+
+export default function PhoneWatchScreen(props: PhoneScreenProps) {
+  const { active, liveActive, scrollRef, symbol, onOpenStock, onOpenTab, onOpenSearch } = props;
+  const list = useActiveWatchlist();
+  const queryClient = useQueryClient();
+  const density = usePhoneShellStore((s) => s.density);
+  const rowHeight = PHONE_DENSITY_HEIGHT[density];
+  const collapsed = useUiStore((s) => s.prefs.collapsedWatchGroups);
+  const offline = useBeforeConnect() !== null;
+  const panelPrefix = useId();
+
+  const [viewMode, setViewMode] = useState<PhoneWatchViewMode>("list");
+  const [sort, setSort] = useState<PhoneWatchSortState>({ key: "manual", direction: "asc" });
+  const [editing, setEditing] = useState(false);
+  const [namingGroup, setNamingGroup] = useState<string | null>(null);
+  const [swipedRow, setSwipedRow] = useState<string | null>(null);
+  const [rowMenu, setRowMenu] = useState<PhoneWatchRowMenuState | null>(null);
+  const [focusRow, setFocusRow] = useState<WatchRowRef | null>(null);
+  const [dragged, setDragged] = useState<WatchRowRef | null>(null);
+  const [dropBeforeKey, setDropBeforeKey] = useState<string | null>(null);
+  const [sortSnapshots, setSortSnapshots] = useState<ReadonlyMap<SymbolCode, WatchSortSnapshot>>(() => new Map());
+  const [listViewport, setListViewport] = useState<{ top: number; height: number }>({
+    top: 0,
+    height: WATCH_FIRST_PAINT_HEIGHT,
+  });
+  const [tableViewport, setTableViewport] = useState<{ top: number; height: number }>({
+    top: 0,
+    height: WATCH_FIRST_PAINT_HEIGHT,
+  });
+
+  const listScrollerRef = useRef<HTMLDivElement>(null);
+  const swipedRowRef = useRef<string | null>(null);
+  swipedRowRef.current = swipedRow;
+  const menuFocusRef = useRef<HTMLElement | null>(null);
+  const listRef = useRef(list);
+  listRef.current = list;
+
+  useEffect(() => {
+    if (editing) setSwipedRow(null);
+  }, [editing]);
+
+  useEffect(() => {
+    if (viewMode !== "list" && editing) setEditing(false);
+  }, [viewMode, editing]);
+
+  useEffect(() => {
+    if (rowMenu && rowMenu.kind !== "addGroup" && !rowExists(list, rowMenu.row)) {
+      setRowMenu(null);
+    }
+  }, [list, rowMenu]);
+
+  const grouped = list.groups.length > 1;
+  const effectiveCollapsed = grouped ? collapsed : NO_COLLAPSED;
+
+  const baseSections = useMemo(() => watchSections(list), [list]);
+
+  const collectSnapshots = useCallback((): ReadonlyMap<SymbolCode, WatchSortSnapshot> => {
+    const next = new Map<SymbolCode, WatchSortSnapshot>();
+    for (const code of list.symbols) {
+      next.set(code, {
+        name: queryClient.getQueryData<SymbolInfo>(["symbol", code])?.name,
+        quote: quoteBook.get(code).quote,
+        micro: watchMicroBook.get(code),
+      });
+    }
+    return next;
+  }, [list.symbols, queryClient]);
+
+  useEffect(() => {
+    if (sort.key === "manual" || list.symbols.length === 0) return;
+    setSortSnapshots(collectSnapshots());
+    let raf: number | null = null;
+    const refresh = () => {
+      if (raf !== null) return;
+      raf = requestAnimationFrame(() => {
+        raf = null;
+        setSortSnapshots(collectSnapshots());
+      });
+    };
+    const unsubs: (() => void)[] = [];
+    if (sort.key === "name") {
+      unsubs.push(queryClient.getQueryCache().subscribe(refresh));
+    } else if (sort.key === "program" || sort.key === "whale") {
+      for (const code of list.symbols) unsubs.push(watchMicroBook.subscribe(code, refresh));
+    } else {
+      for (const code of list.symbols) unsubs.push(quoteBook.subscribe(code, refresh));
+    }
+    return () => {
+      if (raf !== null) cancelAnimationFrame(raf);
+      for (const unsub of unsubs) unsub();
+    };
+  }, [sort.key, list.symbols, queryClient, collectSnapshots]);
+
+  const snapshotOf = useCallback(
+    (code: SymbolCode): WatchSortSnapshot =>
+      sortSnapshots.get(code) ?? {
+        name: queryClient.getQueryData<SymbolInfo>(["symbol", code])?.name,
+        quote: quoteBook.get(code).quote,
+        micro: watchMicroBook.get(code),
+      },
+    [sortSnapshots, queryClient],
+  );
+
+  const sortedSections = useMemo<readonly WatchSection[]>(() => {
+    if (sort.key === "manual") return baseSections;
+    return baseSections.map((section) => ({
+      group: section.group,
+      symbols: sortSectionSymbols(section.symbols, sort, snapshotOf),
+    }));
+  }, [baseSections, sort, snapshotOf]);
+
+  const flatSymbols = useMemo<readonly SymbolCode[]>(() => {
+    const seen = new Set<SymbolCode>();
+    const ordered: SymbolCode[] = [];
+    for (const section of baseSections) {
+      for (const code of section.symbols) {
+        if (!seen.has(code)) {
+          seen.add(code);
+          ordered.push(code);
+        }
+      }
+    }
+    return sort.key === "manual" ? ordered : sortSectionSymbols(ordered, sort, snapshotOf);
+  }, [baseSections, sort, snapshotOf]);
+
+  const measureListViewport = useCallback(() => {
+    const box = listScrollerRef.current;
+    if (!box) return;
+    const rawTop = Math.max(0, box.scrollTop);
+    const snappedTop = Math.floor(rawTop / rowHeight) * rowHeight;
+    const height = box.clientHeight > 0 ? box.clientHeight : WATCH_FIRST_PAINT_HEIGHT;
+    setListViewport((prev) => (prev.top === snappedTop && prev.height === height ? prev : { top: snappedTop, height }));
+  }, [rowHeight]);
+
+  useLayoutEffect(() => {
+    if (viewMode !== "list") return;
+    const box = listScrollerRef.current;
+    if (!box) return;
+    scrollRef.current = box;
+    measureListViewport();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measureListViewport);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [viewMode, measureListViewport, scrollRef]);
+
+  const handleTableScrollMetrics = useCallback(
+    (scrollTop: number, viewportHeight: number) => {
+      const snappedTop = Math.floor(Math.max(0, scrollTop) / rowHeight) * rowHeight;
+      setTableViewport((prev) =>
+        prev.top === snappedTop && prev.height === viewportHeight ? prev : { top: snappedTop, height: viewportHeight },
+      );
+    },
+    [rowHeight],
+  );
+
+  const listPlan = useMemo(
+    () =>
+      planPhoneWatchList({
+        sections: sortedSections,
+        grouped,
+        collapsed: effectiveCollapsed,
+        rowHeight,
+        headHeight: WATCH_PHONE_GROUP_HEAD_HEIGHT,
+        groupGap: WATCH_GROUP_GAP,
+        scrollTop: listViewport.top,
+        viewportHeight: listViewport.height,
+      }),
+    [sortedSections, grouped, effectiveCollapsed, rowHeight, listViewport.top, listViewport.height],
+  );
+
+  const tablePlan = useMemo(
+    () =>
+      planPhoneWatchTable({
+        totalCount: flatSymbols.length,
+        rowHeight,
+        scrollTop: tableViewport.top,
+        viewportHeight: tableViewport.height,
+      }),
+    [flatSymbols.length, rowHeight, tableViewport.top, tableViewport.height],
+  );
+
+  const rawLeased = useMemo<readonly SymbolCode[]>(() => {
+    if (list.symbols.length === 0) return [];
+    if (viewMode === "list") return listPlan.leasedSymbols;
+    if (viewMode === "table") return flatSymbols.slice(tablePlan.visibleStart, tablePlan.visibleEnd);
+    return flatSymbols.slice(0, PHONE_MAX_QUOTE_SUBSCRIPTIONS);
+  }, [list.symbols.length, viewMode, listPlan.leasedSymbols, flatSymbols, tablePlan.visibleStart, tablePlan.visibleEnd]);
+
+  const stableLeasedRef = useRef<readonly SymbolCode[]>(rawLeased);
+  if (!sameSymbols(stableLeasedRef.current, rawLeased)) {
+    stableLeasedRef.current = rawLeased;
+  }
+  const leasedSymbols = stableLeasedRef.current;
+
+  const renderedRowCount =
+    list.symbols.length === 0
+      ? 0
+      : viewMode === "list"
+        ? listPlan.renderedRowCount
+        : viewMode === "table"
+          ? tablePlan.renderedRowCount
+          : Math.min(flatSymbols.length, PHONE_MAX_QUOTE_SUBSCRIPTIONS);
+
+  const needsMicro = (viewMode === "list" && !editing) || viewMode === "table";
+
+  useWatchWindowLease(liveActive, leasedSymbols, needsMicro);
+
+  useEffect(() => {
+    if (focusRow === null) return;
+    const key = rowKey(focusRow);
+    const button = listScrollerRef.current?.querySelector<HTMLElement>(`[data-row="${CSS.escape(key)}"] [data-main]`);
+    button?.focus();
+    setFocusRow(null);
+  }, [focusRow, list]);
+
+  const openRowMenu = useCallback(
+    (row: WatchRowRef, name: string, x: number, y: number, trigger: HTMLElement | null) => {
+      menuFocusRef.current = trigger;
+      setRowMenu({ row, name, kind: "actions", x, y });
+    },
+    [],
+  );
+
+  const closeRowMenu = useCallback((restoreFocus: boolean) => {
+    setRowMenu(null);
+    if (restoreFocus) menuFocusRef.current?.focus();
+  }, []);
+
+  const startPointerDrag = useCallback((pointerId: number, initialY: number, row: WatchRowRef) => {
+    setSwipedRow(null);
+    setDragged(row);
+    setDropBeforeKey(null);
+    let raf: number | null = null;
+    let lastY = initialY;
+    let targetHit: { target: DropTarget; index: number | null } | null = null;
+
+    const updateTarget = () => {
+      raf = null;
+      const box = listScrollerRef.current;
+      if (!box) return;
+      const items = box.querySelectorAll<HTMLLIElement>("li[data-row]");
+      let hit: { target: DropTarget; index: number | null } | null = null;
+      for (const item of items) {
+        const rect = item.getBoundingClientRect();
+        if (lastY >= rect.top && lastY <= rect.bottom) {
+          const code = item.dataset.code;
+          const groupId = item.dataset.groupId;
+          const idx = Number(item.dataset.rowIndex);
+          if (code && groupId) {
+            hit = {
+              target: { groupId, before: code },
+              index: Number.isFinite(idx) ? idx : null,
+            };
+          }
+          break;
+        }
+      }
+      targetHit = hit;
+      if (!hit || hit.target.before === null) {
+        setDropBeforeKey(null);
+        return;
+      }
+      const currentList = listRef.current;
+      if (row.groupId !== hit.target.groupId && "refusal" in dropRow(currentList, row, hit.target, "move")) {
+        setDropBeforeKey(null);
+        return;
+      }
+      setDropBeforeKey(rowKey({ code: hit.target.before, groupId: hit.target.groupId }));
+    };
+
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      lastY = event.clientY;
+      if (raf === null) raf = requestAnimationFrame(updateTarget);
+    };
+
+    const finish = (event: PointerEvent) => {
+      if (event.pointerId !== pointerId) return;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      if (raf !== null) {
+        cancelAnimationFrame(raf);
+        if (event.type === "pointerup") updateTarget();
+      }
+      if (event.type === "pointerup" && targetHit !== null) {
+        const currentList = listRef.current;
+        const store = useWatchlistStore.getState();
+        const { target, index: targetIndex } = targetHit;
+        if (row.groupId === target.groupId) {
+          if (targetIndex !== null) store.move(currentList.id, row, targetIndex);
+        } else if ("list" in dropRow(currentList, row, target, "move")) {
+          store.dropRow(currentList.id, row, target, "move");
+          setCollapsed(target.groupId, false);
+        }
+      }
+      setDragged(null);
+      setDropBeforeKey(null);
+    };
+
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  }, []);
+
+  const openPutSearch = () => {
+    useSelectionStore.getState().openSearch("watch", { listId: list.id, groupId: putGroupForPhoneList(list) });
+  };
+
+  const canReorder = sort.key === "manual";
+
+  const renderSectionRows = (section: WatchSection, start: number, end: number) => {
+    const visibleCodes = section.symbols.slice(start, end);
+    return visibleCodes.map((code, offset) => {
+      const index = start + offset;
+      const key = rowKey({ code, groupId: section.group.id });
+      return (
+        <PhoneWatchRow
+          key={key}
+          list={list}
+          listSymbols={flatSymbols}
+          code={code}
+          groupId={section.group.id}
+          index={index}
+          rowHeight={rowHeight}
+          density={density}
+          activeSymbol={symbol}
+          editing={editing}
+          canReorder={canReorder}
+          menuOpen={rowMenu !== null && rowMenu.row.code === code && rowMenu.row.groupId === section.group.id}
+          swipeOpen={swipedRow === key}
+          onSwipeOpen={setSwipedRow}
+          dropBefore={dropBeforeKey === key}
+          dragging={dragged !== null && dragged.code === code && dragged.groupId === section.group.id}
+          onOpenStock={onOpenStock}
+          onOpenTab={onOpenTab}
+          onMoved={setFocusRow}
+          onOpenMenu={openRowMenu}
+          onPointerDragStart={startPointerDrag}
+        />
+      );
+    });
+  };
+
+  const slicePadding = (paddingTop: number, paddingBottom: number) =>
+    paddingTop > 0 || paddingBottom > 0 ? { paddingTop, paddingBottom } : undefined;
+
+  const tableRows = useMemo(
+    () => flatSymbols.slice(tablePlan.start, tablePlan.end),
+    [flatSymbols, tablePlan.start, tablePlan.end],
+  );
+
+  return (
+    <section
+      aria-label={active ? "관심종목" : undefined}
+      data-phone-screen="watch"
+      data-watch-view={viewMode}
+      data-rendered-rows={renderedRowCount}
+      data-leased-count={liveActive ? leasedSymbols.length : 0}
+      className="phone-shell-screen phone-watch-screen"
+    >
+      <PhoneWatchHeader
+        list={list}
+        editing={editing}
+        onToggleEditing={() => {
+          setViewMode("list");
+          setEditing((prev) => {
+            if (!prev) setSort({ key: "manual", direction: "asc" });
+            return !prev;
+          });
+        }}
+        onNamingGroup={setNamingGroup}
+        onOpenSearch={onOpenSearch}
+      />
+
+      <PhoneWatchToolbar
+        viewMode={viewMode}
+        onViewModeChange={(next) => {
+          setViewMode(next);
+          if (next !== "list") setSwipedRow(null);
+        }}
+        sort={sort}
+        onSortChange={setSort}
+      />
+
+      {offline && <div className="phone-watch-offline">저장된 목록 · 시세 없음</div>}
+
+      {list.symbols.length === 0 ? (
+        <div ref={listScrollerRef} className="phone-watch-scroll">
+          <EmptyState kind="none" title={`${list.name}에 종목이 없습니다`}>
+            <p>관심 있는 종목을 담아 흐름을 한눈에 볼 수 있습니다</p>
+            <button type="button" className="btn-primary phone-watch-empty-cta" onClick={openPutSearch}>
+              종목 넣기
+            </button>
+            <div className="phone-watch-packs" role="group" aria-label="관심종목 묶음 넣기">
+              {WATCH_PACKS.map((pack) => (
+                <button
+                  key={pack.id}
+                  type="button"
+                  data-watch-pack={pack.id}
+                  className="phone-watch-pack-btn"
+                  onClick={() => applyWatchPackToList(list.id, pack)}
+                >
+                  {`+ ${pack.name} ${pack.codes.length}`}
+                </button>
+              ))}
+            </div>
+          </EmptyState>
+        </div>
+      ) : viewMode === "table" ? (
+        <PhoneWatchTableView
+          rows={tableRows}
+          allSymbols={flatSymbols}
+          density={density}
+          activeSymbol={symbol}
+          sort={sort}
+          paddingTop={tablePlan.paddingTop}
+          paddingBottom={tablePlan.paddingBottom}
+          scrollRef={scrollRef}
+          onScrollMetrics={handleTableScrollMetrics}
+          onSortChange={setSort}
+          onOpenStock={onOpenStock}
+        />
+      ) : viewMode === "map" ? (
+        <PhoneWatchMapView
+          codes={flatSymbols}
+          totalUniqueCount={flatSymbols.length}
+          allSymbols={flatSymbols}
+          scrollRef={scrollRef}
+          onOpenStock={onOpenStock}
+        />
+      ) : (
+        <>
+          {!editing && (
+            <div aria-hidden="true" className="phone-watch-colhead">
+              <span className="phone-watch-colhead-name">종목</span>
+              <span className="phone-watch-colhead-spark">오늘</span>
+              <span className="phone-watch-colhead-price">현재가 · 등락</span>
+              <span className="phone-watch-colhead-consensus">합의</span>
+            </div>
+          )}
+          <div
+            ref={listScrollerRef}
+            tabIndex={-1}
+            role={grouped ? "group" : undefined}
+            aria-label={grouped ? list.name : undefined}
+            className="phone-watch-scroll"
+            onScroll={() => {
+              if (swipedRowRef.current !== null) setSwipedRow(null);
+              measureListViewport();
+            }}
+          >
+          {!grouped ? (
+            <ul
+              aria-label={list.name}
+              style={slicePadding(listPlan.slices[0]!.paddingTop, listPlan.slices[0]!.paddingBottom)}
+            >
+              {renderSectionRows(sortedSections[0]!, listPlan.slices[0]!.start, listPlan.slices[0]!.end)}
+            </ul>
+          ) : (
+            sortedSections.map((section, index) => {
+              const slice = listPlan.slices[index]!;
+              const isCollapsed = effectiveCollapsed.includes(section.group.id);
+              const panelId = `${panelPrefix}-${section.group.id}`;
+              return (
+                <div key={section.group.id} data-watch-group={section.group.id} className="phone-watch-group">
+                  <PhoneWatchGroupHead
+                    list={list}
+                    group={section.group}
+                    collapsed={isCollapsed}
+                    naming={namingGroup === section.group.id}
+                    onNaming={setNamingGroup}
+                    panelId={panelId}
+                  />
+                  {!isCollapsed && section.symbols.length > 0 && (
+                    <ul
+                      id={panelId}
+                      aria-label={section.group.name}
+                      style={slicePadding(slice.paddingTop, slice.paddingBottom)}
+                    >
+                      {renderSectionRows(section, slice.start, slice.end)}
+                    </ul>
+                  )}
+                </div>
+              );
+            })
+          )}
+          <div className="phone-watch-new-group-wrap">
+            <button
+              type="button"
+              disabled={list.groups.length >= MAX_WATCH_GROUPS}
+              title={list.groups.length >= MAX_WATCH_GROUPS ? `그룹은 ${MAX_WATCH_GROUPS}개까지입니다` : "새 그룹"}
+              aria-label="새 그룹"
+              className="phone-watch-new-group-btn"
+              onClick={() => startGroup(list, setNamingGroup)}
+            >
+              <PlusIcon size={14} />
+              <span>{list.groups.length >= MAX_WATCH_GROUPS ? `그룹은 ${MAX_WATCH_GROUPS}개까지입니다` : "새 그룹"}</span>
+            </button>
+          </div>
+          </div>
+        </>
+      )}
+
+      {rowMenu && (
+        <PhoneWatchRowMenu
+          list={list}
+          listSymbols={flatSymbols}
+          menu={rowMenu}
+          root={listScrollerRef}
+          focusTarget={menuFocusRef}
+          onOpenStock={onOpenStock}
+          onOpenTab={onOpenTab}
+          onMoved={setFocusRow}
+          onNaming={setNamingGroup}
+          onChangeKind={(kind) => setRowMenu((prev) => (prev ? { ...prev, kind } : null))}
+          onClose={closeRowMenu}
+        />
+      )}
+    </section>
+  );
+}

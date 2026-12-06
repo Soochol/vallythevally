@@ -140,21 +140,7 @@ export function WatchPanel({ id }: { id: WindowId }) {
 }
 
 export function PhoneWatch() {
-  const shown = useSelectionStore((s) => s.phoneTab === "watch");
-  const [editing, setEditing] = useState(false);
-  const chosen = useUiStore((s) => s.prefs.watchColumns);
-  const [naming, onNaming] = useState<string | null>(null);
-  if (!shown) return null;
-  return (
-    <section aria-label="관심종목" className="fixed inset-x-0 bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom))] top-[var(--safe-top)] z-30 hidden flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)] phone:flex phone-land:bottom-0 phone-land:left-[calc(var(--phone-tabs-h)+var(--safe-left))] phone-land:pb-[var(--safe-bottom)] phone-land:pl-0">
-      <WatchHead window={null} hidden={NO_COLUMNS} onNaming={onNaming}>
-        <button type="button" className="tb-btn h-11 min-w-11 justify-center text-s" aria-pressed={editing} onClick={() => setEditing(!editing)}>
-          {editing ? "완료" : "편집"}
-        </button>
-      </WatchHead>
-      <WatchList variant="phone" sender={null} editing={editing} naming={naming} onNaming={onNaming} columns={editing ? NO_COLUMNS : chosen} columnCount={1} />
-    </section>
-  );
+  return null;
 }
 
 type Naming = { kind: "create" } | { kind: "rename"; id: string };

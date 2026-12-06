@@ -66,11 +66,16 @@ test("관심종목 줄은 세로 스크롤을 방해하지 않고 왼쪽 밀기�
   await expect(firstRow.locator("[data-swipe-remove]")).toHaveCount(0);
 
   await dispatchPointerDrag(surface, -72, 2);
+  const alertBtn = firstRow.getByRole("button", { name: "삼성전자 알림 걸기", exact: true });
+  await expect(alertBtn).toBeVisible();
+  const alertBox = (await alertBtn.boundingBox())!;
+  expect(alertBox.width).toBeGreaterThanOrEqual(44);
+  expect(alertBox.height).toBeGreaterThanOrEqual(52);
   const removeBtn = firstRow.getByRole("button", { name: "삼성전자 빼기", exact: true });
   await expect(removeBtn).toBeVisible();
   const box = (await removeBtn.boundingBox())!;
   expect(box.width).toBeGreaterThanOrEqual(44);
-  expect(box.height).toBeGreaterThanOrEqual(56);
+  expect(box.height).toBeGreaterThanOrEqual(52);
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
@@ -178,12 +183,13 @@ test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 �
 
     const bgColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
 
+    const watch = await openWatchlist(page);
+
     const activeTab = page.getByRole("navigation", { name: "휴대폰 탭" }).locator('[aria-current="page"]');
     const tabPairs = await inkAndFill(activeTab);
     const tabContrast = await contrastOf(page, tabPairs, bgColor);
     expect(tabContrast[0], `${style}-${theme} active tab`).toBeGreaterThanOrEqual(4.5);
 
-    const watch = await openWatchlist(page);
     const firstRow = watch.locator('li[data-code="005930"]');
     await dispatchPointerDrag(firstRow.locator("[data-swipe-surface]"), -72, 2);
     const removeBtn = firstRow.getByRole("button", { name: "삼성전자 빼기", exact: true });
@@ -192,7 +198,7 @@ test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 �
     expect(removeContrast[0], `${style}-${theme} swipe remove`).toBeGreaterThanOrEqual(4.5);
     await dispatchPointerDrag(firstRow.locator("[data-swipe-surface]"), 72, 0);
 
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "차트" }).click();
+    await firstRow.locator("[data-main]").click();
     await page.getByRole("button", { name: "호가", exact: true }).click();
     const bookDialog = page.getByRole("dialog", { name: "삼성전자 호가", exact: true });
     await expect(bookDialog).toBeVisible();

@@ -1,0 +1,203 @@
+import { memo, type RefObject, useEffect, useMemo, useRef } from "react";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { useSymbolInfo } from "../../api/queries";
+import {
+  direction,
+  formatChange,
+  formatMillionWonCompact,
+  formatPercent,
+  formatPrice,
+  formatSignedMillionWonCompact,
+  formatVolume,
+} from "../../lib/format";
+import { isIndexCode } from "../../lib/symbol";
+import { isMicroWatchColumn, WATCH_COLUMN_LABEL, type WatchColumn } from "../../lib/watchlist";
+import { quoteBook } from "../../stores/realtime";
+import { useWatchMicro } from "../../stores/watchMicro";
+import { useWatchQuote } from "../../stores/watchQuote";
+import { DIRECTION_TEXT, PriceText, RateBadge, SymbolName } from "../list/listRow";
+import type { PhoneStockContext } from "../phone-shell";
+import { type PhoneDensity, PhoneTable, type PhoneTableColumn, type PhoneTableSort } from "../phone-ui";
+import { WATCH_FIRST_PAINT_HEIGHT } from "../watch/watchVirtual";
+import type { PhoneWatchSortState } from "./model";
+
+type TableSortKey = "name" | WatchColumn;
+
+const TABLE_COLUMNS_ORDER: readonly WatchColumn[] = [
+  "price",
+  "changeRate",
+  "tradedValue",
+  "program",
+  "whale",
+  "change",
+  "volume",
+];
+
+const MISSING = <span aria-hidden="true">—</span>;
+
+const TableSymbolCell = memo(function TableSymbolCell({ code }: { readonly code: SymbolCode }) {
+  const info = useSymbolInfo(code).data;
+  return <SymbolName name={info?.name ?? code} code={code} />;
+});
+
+const TableMetricCell = memo(function TableMetricCell({
+  code,
+  column,
+}: {
+  readonly code: SymbolCode;
+  readonly column: WatchColumn;
+}) {
+  const { quote } = useWatchQuote(code);
+  const micro = useWatchMicro(code, isMicroWatchColumn(column));
+  const isIndex = isIndexCode(code);
+  const rowDir = quote && Number.isFinite(quote.change) ? direction(quote.change) : "flat";
+
+  switch (column) {
+    case "price":
+      return (
+        <PriceText>
+          {quote && Number.isFinite(quote.price) ? formatPrice(quote.price, isIndex) : MISSING}
+        </PriceText>
+      );
+    case "changeRate":
+      if (!quote || !Number.isFinite(quote.changeRate)) return <span className="text-text-3">{MISSING}</span>;
+      return <RateBadge direction={rowDir}>{formatPercent(quote.changeRate)}</RateBadge>;
+    case "change":
+      if (!quote || !Number.isFinite(quote.change)) return <span className="text-text-3">{MISSING}</span>;
+      return <span className={`font-[600] ${DIRECTION_TEXT[rowDir]}`}>{formatChange(quote.change, isIndex)}</span>;
+    case "tradedValue":
+      if (quote?.tradedMillionWon === undefined || !Number.isFinite(quote.tradedMillionWon)) {
+        return <span className="text-text-3">{MISSING}</span>;
+      }
+      return <span className="text-text-2">{formatMillionWonCompact(quote.tradedMillionWon)}</span>;
+    case "volume":
+      if (!quote || !Number.isFinite(quote.volume)) return <span className="text-text-3">{MISSING}</span>;
+      return <span className="text-text-2">{formatVolume(quote.volume)}</span>;
+    case "program": {
+      const value = micro.programNetMillionWon;
+      if (value === undefined || !Number.isFinite(value)) return <span className="text-text-3">{MISSING}</span>;
+      return <span className={`font-[500] ${DIRECTION_TEXT[direction(value)]}`}>{formatSignedMillionWonCompact(value)}</span>;
+    }
+    case "whale": {
+      const value = micro.whaleNetMillionWon;
+      if (value === undefined || !Number.isFinite(value)) return <span className="text-text-3">{MISSING}</span>;
+      return <span className={`font-[500] ${DIRECTION_TEXT[direction(value)]}`}>{formatSignedMillionWonCompact(value)}</span>;
+    }
+  }
+});
+
+export interface PhoneWatchTableViewProps {
+  readonly rows: readonly SymbolCode[];
+  readonly allSymbols: readonly SymbolCode[];
+  readonly density: PhoneDensity;
+  readonly activeSymbol: string;
+  readonly sort: PhoneWatchSortState;
+  readonly paddingTop: number;
+  readonly paddingBottom: number;
+  readonly scrollRef: RefObject<HTMLDivElement | null>;
+  readonly onScrollMetrics: (scrollTop: number, viewportHeight: number) => void;
+  readonly onSortChange: (next: PhoneWatchSortState) => void;
+  readonly onOpenStock: (
+    symbol: string,
+    options?: { readonly section?: string; readonly context?: PhoneStockContext },
+  ) => void;
+}
+
+export function PhoneWatchTableView({
+  rows,
+  allSymbols,
+  density,
+  activeSymbol,
+  sort,
+  paddingTop,
+  paddingBottom,
+  scrollRef,
+  onScrollMetrics,
+  onSortChange,
+  onOpenStock,
+}: PhoneWatchTableViewProps) {
+  const hostRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    const wrap = host.querySelector<HTMLDivElement>(".phone-table-wrap");
+    if (!wrap) return;
+    scrollRef.current = wrap;
+
+    const sync = () => {
+      onScrollMetrics(Math.max(0, wrap.scrollTop), wrap.clientHeight > 0 ? wrap.clientHeight : WATCH_FIRST_PAINT_HEIGHT);
+    };
+    sync();
+    wrap.addEventListener("scroll", sync, { passive: true });
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : null;
+    observer?.observe(wrap);
+    return () => {
+      wrap.removeEventListener("scroll", sync);
+      observer?.disconnect();
+    };
+  }, [onScrollMetrics, scrollRef]);
+
+  const columns = useMemo<readonly [PhoneTableColumn<SymbolCode, TableSortKey>, ...PhoneTableColumn<SymbolCode, TableSortKey>[]]>(
+    () => [
+      {
+        key: "name",
+        label: "종목",
+        align: "left",
+        sortable: true,
+        defaultSort: "asc",
+        render: (code) => <TableSymbolCell code={code} />,
+      },
+      ...TABLE_COLUMNS_ORDER.map(
+        (col): PhoneTableColumn<SymbolCode, TableSortKey> => ({
+          key: col,
+          label: WATCH_COLUMN_LABEL[col],
+          align: "right",
+          numeric: true,
+          sortable: true,
+          defaultSort: "desc",
+          render: (code) => <TableMetricCell code={code} column={col} />,
+        }),
+      ),
+    ],
+    [],
+  );
+
+  const tableSort: PhoneTableSort<TableSortKey> | null =
+    sort.key === "manual" ? null : { key: sort.key, direction: sort.direction };
+
+  const handleRowClick = (code: SymbolCode) => {
+    const quote = quoteBook.get(code).quote;
+    onOpenStock(code, {
+      context: {
+        listSymbols: allSymbols,
+        previewPrice: quote?.price,
+        previewChangeRate: quote?.changeRate,
+      },
+    });
+  };
+
+  return (
+    <div
+      ref={hostRef}
+      className="phone-watch-table-host"
+      style={{
+        ["--pw-table-pad-top" as string]: `${paddingTop}px`,
+        ["--pw-table-pad-bottom" as string]: `${paddingBottom}px`,
+      }}
+    >
+      <PhoneTable
+        columns={columns}
+        rows={rows}
+        getRowKey={(code) => code}
+        density={density}
+        sort={tableSort}
+        onSortChange={(next) => onSortChange({ key: next.key, direction: next.direction })}
+        onRowClick={handleRowClick}
+        activeRowKey={activeSymbol}
+        ariaLabel="관심종목 시세 표"
+        emptyTitle="표시할 종목이 없습니다"
+      />
+    </div>
+  );
+}
