@@ -372,3 +372,70 @@ async fn a_first_record_stamped_with_an_older_link_change_still_decides_the_stat
     assert!(matches!(tap.next_data().await, MarketData::Trades { .. }));
     tap.quiet().await;
 }
+
+fn raw_frame(kind: &str, item: &str, values: serde_json::Value) -> String {
+    serde_json::json!({"trnm": "REAL", "data": [{"type": kind, "item": item, "values": values}]}).to_string()
+}
+
+fn golden_frames() -> Vec<(i64, String)> {
+    let trade = |item: &str, time: &str, price: &str, qty: &str, cumulative: &str, exchange: &str| {
+        raw_frame("0B", item, serde_json::json!({"20": time, "10": price, "15": qty, "13": cumulative, "9081": exchange, "11": "+500"}))
+    };
+    vec![
+        (1, trade("005930_AL", "093001", "+71200", "+15", "100", "KRX")),
+        (2, trade("005930_AL", "093001", "-71100", "-7", "107", "NXT")),
+        (3, trade("005930_AL", "093059", "71300", "3", "110", "1")),
+        (4, trade("005930_AL", "093101", "71400", "9", "119", "KRX")),
+        (5, trade("000660_AL", "093102", "130000", "7", "7", "KRX")),
+        (6, book_frame("005930", "093102")),
+        (7, raw_frame("0w", "005930_AL", serde_json::json!({"20": "093102", "10": "+71200", "202": "100", "204": "7", "206": "300", "208": "21", "210": "200", "211": "-5", "212": "14", "213": "-1"}))),
+        (
+            8,
+            raw_frame(
+                "0F",
+                "005930_AL",
+                serde_json::json!({"141": "미래에셋", "142": "키움", "146": "001", "147": "002", "161": "5000", "162": "4000", "166": "-30", "167": "+12", "151": "삼성", "156": "003", "171": "3000", "176": "9", "267": "1,200", "268": "-3"}),
+            ),
+        ),
+        (9, trade("005930_AL", "093103", "71500", "2", "121", "NXT")),
+    ]
+}
+
+#[tokio::test]
+async fn the_tap_path_turns_raw_frames_into_the_recorded_events_byte_for_byte() {
+    let mut tap = start("golden", plan(&[("live-1", &["005930", "000660"])]));
+    let (_listener, mut stream) = tap.up("live-1").await;
+    let demand = |symbol: &str, channel: FeedChannel, venue: FeedVenue| DemandKey { symbol: code(symbol), channel, venue };
+    tap.demand(&[
+        demand("005930", FeedChannel::Trades, FeedVenue::Combined),
+        demand("005930", FeedChannel::Trades, FeedVenue::Krx),
+        demand("005930", FeedChannel::Trades, FeedVenue::Nxt),
+        demand("005930", FeedChannel::Bars, FeedVenue::Combined),
+        demand("005930", FeedChannel::Bars, FeedVenue::Krx),
+        demand("005930", FeedChannel::Book, FeedVenue::Combined),
+        demand("005930", FeedChannel::Program, FeedVenue::Combined),
+        demand("005930", FeedChannel::Brokers, FeedVenue::Combined),
+        demand("000660", FeedChannel::Trades, FeedVenue::Combined),
+    ])
+    .await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    for (offset, text) in golden_frames() {
+        send(&mut stream, recv_ms(offset), 0, &text).await;
+    }
+    let mut lines = Vec::new();
+    while let Ok(Some(event)) = timeout(Duration::from_millis(500), tap.events.recv()).await {
+        if let IngestEvent::Data { data } = event
+            && !matches!(data, MarketData::Vi { .. })
+        {
+            lines.push(serde_json::to_string(&data).unwrap());
+        }
+    }
+    let actual = lines.join("\n") + "\n";
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/tap_events.jsonl");
+    if std::env::var_os("TIKK_WRITE_GOLDEN").is_some() {
+        std::fs::write(&path, &actual).unwrap();
+    }
+    let expected = std::fs::read_to_string(&path).expect("골든 파일이 없다");
+    assert!(lines.len() >= 20, "사건이 너무 적다: {}", lines.len());
+    assert_eq!(actual, expected);
+}
