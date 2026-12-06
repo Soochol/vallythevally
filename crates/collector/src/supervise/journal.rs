@@ -56,6 +56,19 @@ pub fn has_event(path: &Path, event: &str) -> bool {
     text.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()).any(|record| record["event"] == event)
 }
 
+pub fn last_handoff(path: &Path) -> Option<(KeyName, KeyName)> {
+    let text = read_lossy(path).ok()?;
+    text.lines().rev().find_map(|line| {
+        let record: serde_json::Value = serde_json::from_str(line).ok()?;
+        if record.get("event")?.as_str()? != "handoff" {
+            return None;
+        }
+        let from = KeyName::parse(record.get("from")?.as_str()?).ok()?;
+        let to = KeyName::parse(record.get("to")?.as_str()?).ok()?;
+        Some((from, to))
+    })
+}
+
 fn ends_inside_a_line(file: &mut File) -> io::Result<bool> {
     if file.metadata()?.len() == 0 {
         return Ok(false);

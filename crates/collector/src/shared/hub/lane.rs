@@ -4,7 +4,7 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::net::{UnixListener, UnixStream};
@@ -14,7 +14,7 @@ use tokio::sync::mpsc::error::TryRecvError;
 use tokio::time::{Instant, Interval, sleep_until};
 use tokio_tungstenite::tungstenite::Utf8Bytes;
 
-use super::socket::{FOLDER_MODE, MAX_BATCH_BYTES, RecordKind, SOCKET_MODE, encode_record, socket_path};
+use super::socket::{FIXED_BODY_BYTES, FOLDER_MODE, LENGTH_PREFIX_BYTES, MAX_BATCH_BYTES, RecordKind, SOCKET_MODE, encode_record, socket_path};
 use crate::collect::link::Events;
 use crate::protocol::{HubTapLine, KeyName};
 use crate::shared::live_tap::{INPUT_CAPACITY, REPORT_EVERY, delayed_interval, finish_task};
@@ -47,26 +47,84 @@ impl HubStats {
     }
 }
 
-enum HubInput {
-    Frame { recv_ms: i64, text: Utf8Bytes },
-    Link { recv_ms: i64, live: bool },
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct LinkState {
+    generation: u64,
+    recv_ms: i64,
+    live: bool,
+}
+
+#[derive(Default)]
+struct LinkSlot {
+    seq: AtomicU64,
+    recv_ms: AtomicI64,
+    live: AtomicBool,
+}
+
+impl LinkSlot {
+    fn store(&self, recv_ms: i64, live: bool) {
+        loop {
+            let current = self.seq.load(Ordering::Relaxed);
+            if current & 1 != 0 {
+                std::hint::spin_loop();
+                continue;
+            }
+            let writing = current.wrapping_add(1);
+            if self.seq.compare_exchange_weak(current, writing, Ordering::Acquire, Ordering::Relaxed).is_ok() {
+                self.recv_ms.store(recv_ms, Ordering::Relaxed);
+                self.live.store(live, Ordering::Relaxed);
+                let next = current.wrapping_add(2);
+                let published = if next == 0 { 2 } else { next };
+                self.seq.store(published, Ordering::Release);
+                return;
+            }
+        }
+    }
+
+    fn load_if_newer(&self, sent_generation: u64) -> Option<LinkState> {
+        let mut before = self.seq.load(Ordering::Acquire);
+        loop {
+            if before == 0 || before == sent_generation {
+                return None;
+            }
+            if before & 1 != 0 {
+                std::hint::spin_loop();
+                before = self.seq.load(Ordering::Acquire);
+                continue;
+            }
+            let recv_ms = self.recv_ms.load(Ordering::Relaxed);
+            let live = self.live.load(Ordering::Relaxed);
+            std::sync::atomic::fence(Ordering::Acquire);
+            let after = self.seq.load(Ordering::Relaxed);
+            if before == after {
+                return Some(LinkState { generation: before, recv_ms, live });
+            }
+            before = after;
+        }
+    }
+}
+
+struct FrameInput {
+    recv_ms: i64,
+    text: Utf8Bytes,
 }
 
 #[derive(Clone)]
 pub struct HubFeed {
-    input: mpsc::Sender<HubInput>,
+    input: mpsc::Sender<FrameInput>,
+    link: Arc<LinkSlot>,
     stats: Arc<HubStats>,
 }
 
 impl HubFeed {
     pub fn offer(&self, recv_ms: i64, text: &Utf8Bytes) {
         if self.admit() {
-            self.enqueue(HubInput::Frame { recv_ms, text: text.clone() });
+            self.enqueue(FrameInput { recv_ms, text: text.clone() });
         }
     }
 
     pub fn link(&self, recv_ms: i64, live: bool) {
-        self.enqueue(HubInput::Link { recv_ms, live });
+        self.link.store(recv_ms, live);
     }
 
     pub fn queued(&self) -> usize {
@@ -81,7 +139,7 @@ impl HubFeed {
         false
     }
 
-    fn enqueue(&self, input: HubInput) {
+    fn enqueue(&self, input: FrameInput) {
         if self.input.try_send(input).is_err() {
             self.stats.dropped.fetch_add(1, Ordering::Relaxed);
         }
@@ -113,9 +171,10 @@ pub fn spawn(setting: HubTapSetting, key: &KeyName) -> Option<(HubFeed, HubWorke
         }
     };
     let (input, frames) = mpsc::channel(INPUT_CAPACITY);
+    let link = Arc::new(LinkSlot::default());
     let stats = Arc::new(HubStats::default());
-    let task = tokio::spawn(run(frames, listener, path, stats.clone(), setting.events));
-    Some((HubFeed { input, stats: stats.clone() }, HubWorker { task, stats }))
+    let task = tokio::spawn(run(frames, link.clone(), listener, path, stats.clone(), setting.events));
+    Some((HubFeed { input, link, stats: stats.clone() }, HubWorker { task, stats }))
 }
 
 fn bind(path: &Path) -> io::Result<UnixListener> {
@@ -139,12 +198,8 @@ struct Batch {
 }
 
 impl Batch {
-    fn add(&mut self, input: &HubInput) {
-        match input {
-            HubInput::Frame { recv_ms, text } => encode_record(&mut self.bytes, *recv_ms, RecordKind::Frame, text.as_str().as_bytes()),
-            HubInput::Link { recv_ms, live: true } => encode_record(&mut self.bytes, *recv_ms, RecordKind::LinkUp, &[]),
-            HubInput::Link { recv_ms, live: false } => encode_record(&mut self.bytes, *recv_ms, RecordKind::LinkDown, &[]),
-        }
+    fn add(&mut self, input: &FrameInput) {
+        encode_record(&mut self.bytes, input.recv_ms, RecordKind::Frame, input.text.as_str().as_bytes());
         self.records += 1;
     }
 
@@ -253,10 +308,16 @@ impl Link {
 struct Lane {
     link: Option<Link>,
     poll: Option<Interval>,
-    last_link: Option<(i64, bool)>,
+    link_slot: Arc<LinkSlot>,
+    sent_generation: u64,
     batch: Batch,
     stats: Arc<HubStats>,
     events: Events,
+}
+
+fn encode_link(out: &mut Vec<u8>, state: LinkState) {
+    let kind = if state.live { RecordKind::LinkUp } else { RecordKind::LinkDown };
+    encode_record(out, state.recv_ms, kind, &[]);
 }
 
 impl Lane {
@@ -264,17 +325,16 @@ impl Lane {
         self.close_link();
         self.link = Some(Link::new(stream));
         self.poll = Some(delayed_interval(BATCH_WINDOW));
+        self.sent_generation = 0;
         self.stats.connected.store(true, Ordering::Relaxed);
-        if let Some((recv_ms, live)) = self.last_link {
-            self.batch.add(&HubInput::Link { recv_ms, live });
-            self.flush();
-        }
+        self.flush();
         self.report();
     }
 
     fn close_link(&mut self) {
         let was_connected = self.link.take().is_some();
         self.poll = None;
+        self.sent_generation = 0;
         self.stats.dropped.fetch_add(self.batch.records, Ordering::Relaxed);
         self.batch.clear();
         if was_connected {
@@ -287,20 +347,15 @@ impl Lane {
         self.events.hub_tap(self.stats.snapshot());
     }
 
-    fn receive(&mut self, input: &HubInput) {
-        if let HubInput::Link { recv_ms, live } = input {
-            self.last_link = Some((*recv_ms, *live));
-        }
+    fn receive(&mut self, input: &FrameInput) {
         if self.link.is_none() {
-            if matches!(input, HubInput::Frame { .. }) {
-                self.stats.dropped_idle.fetch_add(1, Ordering::Relaxed);
-            }
+            self.stats.dropped_idle.fetch_add(1, Ordering::Relaxed);
             return;
         }
         self.batch.add(input);
     }
 
-    fn drain(&mut self, frames: &mut mpsc::Receiver<HubInput>) -> bool {
+    fn drain(&mut self, frames: &mut mpsc::Receiver<FrameInput>) -> bool {
         loop {
             while !self.batch.is_full() {
                 match frames.try_recv() {
@@ -320,16 +375,30 @@ impl Lane {
     }
 
     fn flush(&mut self) {
-        if self.batch.records == 0 {
+        let pending_link = self.link_slot.load_if_newer(self.sent_generation);
+        if self.batch.records == 0 && pending_link.is_none() {
             return;
         }
         let Some(link) = self.link.as_mut() else {
             self.close_link();
             return;
         };
-        match link.write_batch(&self.batch.bytes) {
+        let outcome = match pending_link {
+            None => link.write_batch(&self.batch.bytes),
+            Some(state) => {
+                let mut wire = Vec::with_capacity(LENGTH_PREFIX_BYTES + FIXED_BODY_BYTES + self.batch.bytes.len());
+                encode_link(&mut wire, state);
+                wire.extend_from_slice(&self.batch.bytes);
+                link.write_batch(&wire)
+            }
+        };
+        match outcome {
             Written::Whole | Written::Partial => {
-                self.stats.sent.fetch_add(self.batch.records, Ordering::Relaxed);
+                let link_records = u64::from(pending_link.is_some());
+                if let Some(state) = pending_link {
+                    self.sent_generation = state.generation;
+                }
+                self.stats.sent.fetch_add(self.batch.records + link_records, Ordering::Relaxed);
                 self.batch.clear();
             }
             Written::Nothing => {
@@ -343,7 +412,10 @@ impl Lane {
     fn on_writable(&mut self) {
         let Some(link) = self.link.as_mut() else { return };
         match link.flush_unsent() {
-            Flush::Done => link.blocked_since = None,
+            Flush::Done => {
+                link.blocked_since = None;
+                self.flush();
+            }
             Flush::Blocked => {}
             Flush::Broken => self.close_link(),
         }
@@ -379,7 +451,7 @@ async fn polled(poll: &mut Option<Interval>) {
     }
 }
 
-async fn queued(frames: &mut mpsc::Receiver<HubInput>, waiting: bool) -> Option<HubInput> {
+async fn queued(frames: &mut mpsc::Receiver<FrameInput>, waiting: bool) -> Option<FrameInput> {
     if waiting { frames.recv().await } else { pending().await }
 }
 
@@ -390,8 +462,8 @@ async fn until(deadline: Option<Instant>) {
     }
 }
 
-async fn run(mut frames: mpsc::Receiver<HubInput>, listener: UnixListener, path: PathBuf, stats: Arc<HubStats>, events: Events) {
-    let mut lane = Lane { link: None, poll: None, last_link: None, batch: Batch::default(), stats, events };
+async fn run(mut frames: mpsc::Receiver<FrameInput>, link_slot: Arc<LinkSlot>, listener: UnixListener, path: PathBuf, stats: Arc<HubStats>, events: Events) {
+    let mut lane = Lane { link: None, poll: None, link_slot, sent_generation: 0, batch: Batch::default(), stats, events };
     let mut report = delayed_interval(REPORT_EVERY);
     loop {
         let stall_at = lane.link.as_ref().and_then(|link| link.blocked_since).map(|since| since + STALL_LIMIT);

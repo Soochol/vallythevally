@@ -104,11 +104,13 @@ async fn a_connected_client_receives_every_record_in_order_with_the_original_byt
 
     let frames: Vec<Utf8Bytes> = (0..300).map(frame).collect();
     feed.on_link(BASE_MS + 1, false);
-    for (number, text) in frames.iter().enumerate() {
+    for (number, text) in frames.iter().enumerate().take(151) {
         feed.offer_frame(BASE_MS + 10 + number as i64, text);
-        if number == 150 {
-            feed.on_link(BASE_MS + 5_000, true);
-        }
+    }
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    feed.on_link(BASE_MS + 5_000, true);
+    for (number, text) in frames.iter().enumerate().skip(151) {
+        feed.offer_frame(BASE_MS + 10 + number as i64, text);
     }
     let records = read_records(&mut client, 302).await;
     assert_eq!(records.len(), 302);
@@ -302,6 +304,126 @@ async fn a_stale_socket_file_is_replaced_and_an_unusable_folder_leaves_collectio
     let (feed, worker) = spawn_live_tap(hub_only(&not_a_folder), key(), Arc::new(FixedWall(BASE_MS))).unwrap();
     assert!(worker.hub_stats().is_none());
     feed.offer_frame(BASE_MS, &frame(1));
+    drop(feed);
+    worker.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_link_down_survives_a_brief_wouldblock_batch_drop_and_is_delivered_next() {
+    let dir = tempdir().unwrap();
+    let (feed, worker, stats) = start(dir.path());
+    let mut client = connected_client(dir.path(), &stats).await;
+
+    feed.on_link(BASE_MS + 1, true);
+    let initial = read_records(&mut client, 1).await;
+    assert_eq!(initial[0], DecodedRecord { recv_ms: BASE_MS + 1, kind: RecordKind::LinkUp, payload: Vec::new() });
+
+    let big = bulky_frame(40_000);
+    for _ in 0..200 {
+        for _ in 0..8 {
+            feed.offer_frame(BASE_MS + 10, &big);
+        }
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        if stats.snapshot().dropped > 0 {
+            break;
+        }
+    }
+    let before_down = stats.snapshot();
+    assert!(before_down.connected && before_down.dropped > 0, "{before_down:?}");
+
+    feed.on_link(BASE_MS + 500, false);
+    for _ in 0..5 {
+        for _ in 0..4 {
+            feed.offer_frame(BASE_MS + 501, &big);
+        }
+        tokio::time::sleep(Duration::from_millis(2)).await;
+    }
+    let while_blocked = stats.snapshot();
+    assert!(while_blocked.connected && while_blocked.dropped > before_down.dropped, "{while_blocked:?}");
+
+    let mut raw = Vec::new();
+    let mut saw_link_down = false;
+    for _ in 0..500 {
+        let mut chunk = vec![0u8; 262_144];
+        match timeout(Duration::from_millis(20), client.read(&mut chunk)).await {
+            Ok(Ok(read)) if read > 0 => {
+                raw.extend_from_slice(&chunk[..read]);
+                if let Ok(records) = decode_records(&raw)
+                    && records.iter().any(|record| record.kind == RecordKind::LinkDown && record.recv_ms == BASE_MS + 500)
+                {
+                    saw_link_down = true;
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(saw_link_down, "짧은 WouldBlock 동안 버려진 묶음 뒤에도 LinkDown이 전달돼야 한다");
+    assert!(stats.snapshot().connected);
+    drop(feed);
+    worker.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_full_data_channel_never_drops_a_link_state_update() {
+    let dir = tempdir().unwrap();
+    let (feed, worker, stats) = start(dir.path());
+    let mut client = connected_client(dir.path(), &stats).await;
+
+    let sample = frame(9);
+    for number in 0..20_000i64 {
+        feed.offer_frame(BASE_MS + number, &sample);
+    }
+    assert!(stats.snapshot().dropped > 0, "데이터 채널이 가득 찼어야 한다");
+    feed.on_link(BASE_MS + 99_999, false);
+
+    let mut raw = Vec::new();
+    let mut first = None;
+    for _ in 0..200 {
+        let mut chunk = vec![0u8; 262_144];
+        let read = timeout(Duration::from_secs(5), client.read(&mut chunk)).await.unwrap().unwrap();
+        assert!(read > 0);
+        raw.extend_from_slice(&chunk[..read]);
+        if let Ok(records) = decode_records(&raw)
+            && !records.is_empty()
+        {
+            first = Some(records[0].clone());
+            break;
+        }
+    }
+    assert_eq!(first, Some(DecodedRecord { recv_ms: BASE_MS + 99_999, kind: RecordKind::LinkDown, payload: Vec::new() }));
+    drop(feed);
+    worker.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconnecting_after_a_stall_delivers_the_current_link_state_first() {
+    let dir = tempdir().unwrap();
+    let (feed, worker, stats) = start(dir.path());
+    let mut first = connected_client(dir.path(), &stats).await;
+
+    feed.on_link(BASE_MS + 1, true);
+    let initial = read_records(&mut first, 1).await;
+    assert_eq!(initial[0].kind, RecordKind::LinkUp);
+
+    let big = bulky_frame(40_000);
+    for _ in 0..200 {
+        for _ in 0..8 {
+            feed.offer_frame(BASE_MS + 10, &big);
+        }
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        if stats.snapshot().dropped > 0 {
+            break;
+        }
+    }
+    feed.on_link(BASE_MS + 900, false);
+    tokio::time::sleep(Duration::from_millis(1_200)).await;
+    until_connected(&stats, false).await;
+    drop(first);
+
+    let mut reconnected = connected_client(dir.path(), &stats).await;
+    let records = read_records(&mut reconnected, 1).await;
+    assert_eq!(records[0], DecodedRecord { recv_ms: BASE_MS + 900, kind: RecordKind::LinkDown, payload: Vec::new() });
     drop(feed);
     worker.finish().await;
 }

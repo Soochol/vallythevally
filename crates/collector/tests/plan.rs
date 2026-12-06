@@ -7,7 +7,7 @@ use collector::collect::config::Variables;
 use collector::keys::{KeyIdentity, KeyList, KeyRole, KeysError};
 use collector::kst::KstTime;
 use collector::plan::{
-    KEY_CAPACITY, KeyShare, MARKET_TYPES, PlanError, PlanFile, PlanInput, Violation, build_plan, check_plan, plan_path, read_plan, write_plan,
+    KEY_CAPACITY, KeyShare, MARKET_TYPES, PlanError, PlanFile, PlanInput, Violation, build_plan, check_plan, plan_path, read_plan, replace_plan, write_plan,
 };
 use collector::protocol::{KeyName, RealType, Scope};
 use collector::supervise::{STOCK_TYPES, effective_plan, registrations_of};
@@ -286,6 +286,11 @@ fn an_existing_plan_file_is_never_overwritten() {
     assert_eq!(fs::read(plan_path(data.path(), DATE)).unwrap(), bytes);
     let names: Vec<_> = fs::read_dir(plan_path(data.path(), DATE).parent().unwrap()).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
     assert_eq!(names, [format!("{DATE}.json")], "임시 파일이 남지 않는다");
+
+    replace_plan(data.path(), &second).unwrap();
+    assert_eq!(read_plan(data.path(), DATE).unwrap(), second);
+    let names: Vec<_> = fs::read_dir(plan_path(data.path(), DATE).parent().unwrap()).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+    assert_eq!(names, [format!("{DATE}.json")], "원자 교체 뒤에도 임시 파일이 남지 않는다");
 }
 
 struct KeyFiles {

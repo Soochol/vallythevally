@@ -7,11 +7,15 @@ use contract::SymbolCode;
 use contract::feed::{FeedChannel, FeedVenue, SourceState};
 use contract::ingest::{DemandKey, IngestEvent, MarketData};
 use domain::{IndexCode, KstTime, Symbol, Volume};
+pub use hub_tap::{
+    Decoder as TapDecoder, FORMAT_FOLDER as TAP_FOLDER, FormatError as TapFormatError, MAX_KEY_NAME_LEN, MAX_RECORD_BYTES, Record as TapRecord,
+    RecordKind as TapKind, SOCKET_SUFFIX, is_valid_key_name,
+};
+use kiwoom_core::realtime::{DayTotals, RealItem, RealTick, parse_real_item};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use server::clock::Clock;
-use server::kiwoom::wire::{self, RealItem, WsFrame};
-use server::market_source::stream::{DayTotals, RealTick, StreamEvent};
+use server::market_source::stream::StreamEvent;
 use server::market_source::vi::ViSignal;
 use tokio::io::AsyncReadExt;
 use tokio::net::UnixStream;
@@ -25,77 +29,12 @@ use crate::engine::{COMMAND_BUFFER, IngestCommand, IngestConfig, SESSION_EVENT_B
 use crate::expected::NxtListing;
 use crate::pool::KeyName;
 
-pub const TAP_FOLDER: &str = "hub-tap-v1";
-pub const SOCKET_SUFFIX: &str = ".sock";
 pub const RECONNECT_DELAY: Duration = Duration::from_secs(1);
-pub const MAX_RECORD_BYTES: usize = 16 * 1024 * 1024;
-const LENGTH_BYTES: usize = 4;
-const FIXED_BODY_BYTES: usize = 9;
 const READ_BYTES: usize = 64 * 1024;
 const VI_SETTLE_TICK_SECS: i64 = 5;
 
 pub fn socket_path(dir: &Path, key: &KeyName) -> PathBuf {
-    dir.join(TAP_FOLDER).join(format!("{}{SOCKET_SUFFIX}", key.0))
-}
-
-fn safe_key_name(name: &str) -> bool {
-    !name.is_empty() && name.len() <= 40 && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TapKind {
-    Frame,
-    LinkUp,
-    LinkDown,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TapRecord {
-    pub recv_ms: i64,
-    pub kind: TapKind,
-    pub payload: Vec<u8>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TapFormatError(pub String);
-
-#[derive(Debug, Default)]
-pub struct TapDecoder {
-    buffer: Vec<u8>,
-}
-
-impl TapDecoder {
-    pub fn push(&mut self, bytes: &[u8]) -> Result<Vec<TapRecord>, TapFormatError> {
-        self.buffer.extend_from_slice(bytes);
-        let mut records = Vec::new();
-        let mut consumed = 0;
-        loop {
-            let rest = &self.buffer[consumed..];
-            let Some((length, after_length)) = rest.split_first_chunk::<LENGTH_BYTES>() else { break };
-            let body_len = u32::from_le_bytes(*length) as usize;
-            if !(FIXED_BODY_BYTES..=MAX_RECORD_BYTES).contains(&body_len) {
-                return Err(TapFormatError(format!("본문 길이 {body_len}가 맞지 않습니다")));
-            }
-            if after_length.len() < body_len {
-                break;
-            }
-            let (recv_ms, kind_and_payload) = after_length[..body_len].split_first_chunk::<8>().expect("본문은 9바이트 이상이다");
-            let kind = match kind_and_payload[0] {
-                0 => TapKind::Frame,
-                1 => TapKind::LinkUp,
-                2 => TapKind::LinkDown,
-                other => return Err(TapFormatError(format!("모르는 종류 {other}"))),
-            };
-            records.push(TapRecord { recv_ms: i64::from_le_bytes(*recv_ms), kind, payload: kind_and_payload[1..].to_vec() });
-            consumed += LENGTH_BYTES + body_len;
-        }
-        self.buffer.drain(..consumed);
-        Ok(records)
-    }
-
-    pub fn clear(&mut self) {
-        self.buffer.clear();
-    }
+    hub_tap::socket_path(dir, &key.0)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,6 +117,7 @@ impl Wanted {
         match kind {
             "0B" => stock(|wants| wants.trades),
             "0D" => stock(|wants| wants.book),
+            "0H" => stock(|wants| wants.book || wants.trades),
             "0w" => stock(|wants| wants.program),
             "0F" => stock(|wants| wants.brokers),
             "0J" => self.indexes.contains(item),
@@ -254,12 +194,12 @@ impl Interpreter {
             return Vec::new();
         }
         let at = self.advance(received_at(recv_ms));
-        let narrowed = format!(r#"{{"trnm":"REAL","data":[{}]}}"#, entries.join(","));
-        let Ok(WsFrame::Real(items)) = wire::parse_ws_frame(&narrowed) else { return Vec::new() };
         let mut out = Vec::new();
-        for item in items {
-            let event = match item {
+        for raw in entries {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) else { continue };
+            let event = match parse_real_item(&value) {
                 Ok(RealItem::Trade(tick)) => StreamEvent::Tick { tick, received_at: at },
+                Ok(RealItem::Expected(quote)) => StreamEvent::Expected { quote, received_at: at },
                 Ok(RealItem::Index { index, hhmmss, price, cumulative, change_centi }) => {
                     let before = self.index_cumulative.insert(index, cumulative);
                     let qty = before.map_or(0, |before| cumulative.saturating_sub(before));
@@ -282,22 +222,23 @@ impl Interpreter {
         out
     }
 
-    fn link(&mut self, live: bool, recv_ms: i64) -> Vec<MarketData> {
+    fn link_up(&mut self, recv_ms: i64) -> MarketData {
         let at = self.advance(received_at(recv_ms));
         self.index_cumulative.clear();
-        if live {
-            let mut out = Self::data(self.normalizer.push(StreamEvent::Live { since: at }));
-            out.push(self.normalizer.vi_snapshot(at));
-            out
-        } else {
-            Self::data(self.normalizer.push(StreamEvent::Down { at }))
-        }
+        let _ = self.normalizer.push(StreamEvent::Live { since: at });
+        self.normalizer.vi_snapshot(at)
     }
 
-    fn reset(&mut self, at: KstTime) -> Vec<MarketData> {
+    fn link_down(&mut self, recv_ms: i64) {
+        let at = self.advance(received_at(recv_ms));
+        self.index_cumulative.clear();
+        let _ = self.normalizer.push(StreamEvent::Down { at });
+    }
+
+    fn reset(&mut self, at: KstTime) {
         self.index_cumulative.clear();
         let advanced = self.advance(at);
-        Self::data(self.normalizer.push(StreamEvent::Down { at: advanced }))
+        let _ = self.normalizer.push(StreamEvent::Down { at: advanced });
     }
 
     fn settle(&mut self, clock_now: KstTime) -> Option<MarketData> {
@@ -306,10 +247,18 @@ impl Interpreter {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LinkPhase {
+    WaitingLink,
+    Live,
+    Down,
+}
+
 #[derive(Debug)]
 enum KeyMsg {
     Socket(bool),
     Link(bool),
+    ViSnapshot(MarketData),
     Data(MarketData),
 }
 
@@ -346,11 +295,7 @@ impl KeyTask {
             if !self.send(KeyMsg::Socket(true)).await {
                 return;
             }
-            let now = self.clock.now();
-            let reset = interpreter.reset(now);
-            if !self.send_all(reset).await || !self.send_all(vec![interpreter.normalizer.vi_snapshot(now)]).await {
-                return;
-            }
+            interpreter.reset(self.clock.now());
             if !self.serve(stream, &mut interpreter).await {
                 return;
             }
@@ -367,7 +312,7 @@ impl KeyTask {
         let mut seen = self.shared.borrow_and_update().clone();
         interpreter.bars.replace(&seen.desired);
         let mut next_tick = self.clock.now().plus_secs(VI_SETTLE_TICK_SECS);
-        let mut known_live = false;
+        let mut phase = LinkPhase::WaitingLink;
         loop {
             tokio::select! {
                 changed = self.shared.changed() => {
@@ -380,7 +325,7 @@ impl KeyTask {
                 () = self.clock.sleep_until(next_tick) => {
                     let now = self.clock.now();
                     next_tick = now.plus_secs(VI_SETTLE_TICK_SECS);
-                    if let Some(vi) = interpreter.settle(now) && !self.send(KeyMsg::Data(vi)).await {
+                    if let Some(vi) = interpreter.settle(now) && phase == LinkPhase::Live && !self.send(KeyMsg::ViSnapshot(vi)).await {
                         return false;
                     }
                 }
@@ -394,30 +339,43 @@ impl KeyTask {
                         return true;
                     };
                     for record in records {
-                        let output = match record.kind {
+                        match record.kind {
                             TapKind::Frame => {
-                                if !known_live {
-                                    known_live = true;
+                                if phase != LinkPhase::Live {
+                                    phase = LinkPhase::Live;
                                     if !self.send(KeyMsg::Link(true)).await {
                                         return false;
                                     }
+                                    let snapshot = interpreter.link_up(record.recv_ms);
+                                    if !self.send(KeyMsg::ViSnapshot(snapshot)).await {
+                                        return false;
+                                    }
                                 }
-                                match std::str::from_utf8(&record.payload) {
+                                let output = match std::str::from_utf8(&record.payload) {
                                     Ok(text) => interpreter.frame(text, &seen.wanted, record.recv_ms),
                                     Err(_) => Vec::new(),
-                                }
-                            }
-                            TapKind::LinkUp | TapKind::LinkDown => {
-                                let live = record.kind == TapKind::LinkUp;
-                                known_live = live;
-                                if !self.send(KeyMsg::Link(live)).await {
+                                };
+                                if !self.send_all(output).await {
                                     return false;
                                 }
-                                interpreter.link(live, record.recv_ms)
                             }
-                        };
-                        if !self.send_all(output).await {
-                            return false;
+                            TapKind::LinkUp => {
+                                phase = LinkPhase::Live;
+                                if !self.send(KeyMsg::Link(true)).await {
+                                    return false;
+                                }
+                                let snapshot = interpreter.link_up(record.recv_ms);
+                                if !self.send(KeyMsg::ViSnapshot(snapshot)).await {
+                                    return false;
+                                }
+                            }
+                            TapKind::LinkDown => {
+                                phase = LinkPhase::Down;
+                                if !self.send(KeyMsg::Link(false)).await {
+                                    return false;
+                                }
+                                interpreter.link_down(record.recv_ms);
+                            }
                         }
                     }
                 }
@@ -454,6 +412,8 @@ struct Coordinator {
     index_home: Option<KeyName>,
     vi_home: Option<KeyName>,
     overrides: HashMap<SymbolCode, KeyName>,
+    index_override: Option<KeyName>,
+    vi_override: Option<KeyName>,
     states: BTreeMap<KeyName, KeyState>,
     tasks: BTreeMap<KeyName, AbortOnDrop>,
     announced: BTreeSet<DemandKey>,
@@ -476,6 +436,8 @@ pub fn spawn_tap(config: TapConfig, clock: Clock, plan: watch::Receiver<Arc<TapP
         index_home: None,
         vi_home: None,
         overrides: HashMap::new(),
+        index_override: None,
+        vi_override: None,
         states: BTreeMap::new(),
         tasks: BTreeMap::new(),
         announced: BTreeSet::new(),
@@ -529,7 +491,9 @@ impl Coordinator {
         self.overrides.clear();
         self.index_home = None;
         self.vi_home = None;
-        let names: BTreeSet<KeyName> = plan.keys.iter().filter(|key| safe_key_name(&key.name.0)).map(|key| key.name.clone()).collect();
+        self.index_override = None;
+        self.vi_override = None;
+        let names: BTreeSet<KeyName> = plan.keys.iter().filter(|key| is_valid_key_name(&key.name.0)).map(|key| key.name.clone()).collect();
         for key in plan.keys.iter().filter(|key| names.contains(&key.name)) {
             for stock in &key.stocks {
                 self.homes.insert(stock.clone(), key.name.clone());
@@ -555,15 +519,19 @@ impl Coordinator {
 
     fn serving_key(&self, demand: &DemandKey) -> Option<&KeyName> {
         match demand.channel {
-            FeedChannel::Vi => self.vi_home.as_ref(),
-            FeedChannel::Index => self.index_home.as_ref(),
+            FeedChannel::Vi => self.vi_override.as_ref().or(self.vi_home.as_ref()),
+            FeedChannel::Index => self.index_override.as_ref().or(self.index_home.as_ref()),
             _ if tap_serves(demand) => self.overrides.get(&demand.symbol).or_else(|| self.homes.get(&demand.symbol)),
             _ => None,
         }
     }
 
+    fn key_up(&self, name: &KeyName) -> bool {
+        self.states.get(name).is_some_and(|state| state.up())
+    }
+
     fn interrupted(&self, demand: &DemandKey) -> bool {
-        self.serving_key(demand).and_then(|name| self.states.get(name)).is_none_or(|state| !state.up())
+        self.serving_key(demand).is_none_or(|name| !self.key_up(name))
     }
 
     async fn emit(&self, key: DemandKey, state: SourceState) {
@@ -608,8 +576,20 @@ impl Coordinator {
                 }
                 self.reconcile().await;
             }
+            KeyMsg::ViSnapshot(data) => self.on_vi_snapshot(name, data).await,
             KeyMsg::Data(data) => self.on_data(name, data).await,
         }
+    }
+
+    async fn on_vi_snapshot(&mut self, name: KeyName, data: MarketData) {
+        let key = data.key();
+        if !self.shared.borrow().desired.contains(&key) {
+            return;
+        }
+        if self.serving_key(&key) != Some(&name) || !self.key_up(&name) {
+            return;
+        }
+        let _ = self.outlet.send(IngestEvent::Data { data }).await;
     }
 
     async fn on_data(&mut self, name: KeyName, data: MarketData) {
@@ -617,16 +597,18 @@ impl Coordinator {
         if !self.shared.borrow().desired.contains(&key) {
             return;
         }
-        match key.channel {
-            FeedChannel::Vi if self.vi_home.as_ref() != Some(&name) => return,
-            FeedChannel::Index if self.index_home.as_ref() != Some(&name) => return,
-            FeedChannel::Vi | FeedChannel::Index => {}
-            _ => {
-                if self.serving_key(&key) != Some(&name) {
+        if self.serving_key(&key) != Some(&name) {
+            if self.serving_key(&key).is_some_and(|owner| self.key_up(owner)) {
+                return;
+            }
+            match key.channel {
+                FeedChannel::Vi => self.vi_override = Some(name),
+                FeedChannel::Index => self.index_override = Some(name),
+                _ => {
                     self.overrides.insert(key.symbol.clone(), name);
-                    self.reconcile().await;
                 }
             }
+            self.reconcile().await;
         }
         if self.announced.remove(&key) {
             self.emit(key, SourceState::Restored).await;
@@ -639,20 +621,17 @@ impl Coordinator {
 mod tests {
     use super::*;
 
-    fn record(recv_ms: i64, kind: u8, payload: &[u8]) -> Vec<u8> {
+    fn record(recv_ms: i64, kind: TapKind, payload: &[u8]) -> Vec<u8> {
         let mut bytes = Vec::new();
-        bytes.extend_from_slice(&u32::try_from(FIXED_BODY_BYTES + payload.len()).unwrap().to_le_bytes());
-        bytes.extend_from_slice(&recv_ms.to_le_bytes());
-        bytes.push(kind);
-        bytes.extend_from_slice(payload);
+        hub_tap::encode_record(&mut bytes, recv_ms, kind, payload);
         bytes
     }
 
     #[test]
     fn the_decoder_follows_the_documented_byte_table_across_split_reads() {
-        let mut bytes = record(0x0102_0304_0506_0708, 1, b"");
-        bytes.extend(record(-5, 0, "{\"trnm\":\"REAL\"}".as_bytes()));
-        bytes.extend(record(9, 2, b""));
+        let mut bytes = record(0x0102_0304_0506_0708, TapKind::LinkUp, b"");
+        bytes.extend(record(-5, TapKind::Frame, "{\"trnm\":\"REAL\"}".as_bytes()));
+        bytes.extend(record(9, TapKind::LinkDown, b""));
         assert_eq!(&bytes[..13], [9, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1, 1]);
         let mut decoder = TapDecoder::default();
         let mut seen = Vec::new();
@@ -665,7 +644,9 @@ mod tests {
 
     #[test]
     fn the_decoder_refuses_unknown_kinds_and_bad_lengths() {
-        assert!(TapDecoder::default().push(&record(1, 7, b"")).is_err());
+        let mut bad_kind = record(1, TapKind::Frame, b"");
+        bad_kind[12] = 7;
+        assert!(TapDecoder::default().push(&bad_kind).is_err());
         assert!(TapDecoder::default().push(&5u32.to_le_bytes()).is_err());
         assert!(TapDecoder::default().push(&u32::MAX.to_le_bytes()).is_err());
     }
@@ -682,9 +663,23 @@ mod tests {
     #[test]
     fn only_demanded_entries_are_picked_for_parsing() {
         let wanted = Wanted::from_demand(&BTreeSet::from([demand("005930", FeedChannel::Trades), demand("000660", FeedChannel::Book), demand("IDX:001", FeedChannel::Index), DemandKey::vi()]));
-        let text = real(&[("0B", "005930_AL"), ("0B", "000660_AL"), ("0B", "035420_AL"), ("0D", "000660_AL"), ("0D", "005930_AL"), ("0J", "001"), ("0J", "101"), ("1h", "005930"), ("0w", "005930_AL"), ("0E", "005930_AL")]);
+        let text = real(&[
+            ("0B", "005930_AL"),
+            ("0B", "000660_AL"),
+            ("0B", "035420_AL"),
+            ("0D", "000660_AL"),
+            ("0D", "005930_AL"),
+            ("0H", "000660_AL"),
+            ("0H", "005930_AL"),
+            ("0H", "035420_AL"),
+            ("0J", "001"),
+            ("0J", "101"),
+            ("1h", "005930"),
+            ("0w", "005930_AL"),
+            ("0E", "005930_AL"),
+        ]);
         let picked: Vec<String> = wanted_entries(&text, &wanted).iter().map(|entry| serde_json::from_str::<serde_json::Value>(entry).unwrap()).map(|entry| format!("{}:{}", entry["type"].as_str().unwrap(), entry["item"].as_str().unwrap())).collect();
-        assert_eq!(picked, vec!["0B:005930_AL", "0D:000660_AL", "0J:001", "1h:005930"]);
+        assert_eq!(picked, vec!["0B:005930_AL", "0D:000660_AL", "0H:000660_AL", "0H:005930_AL", "0J:001", "1h:005930"]);
     }
 
     #[test]
@@ -699,7 +694,7 @@ mod tests {
     fn a_frame_for_nothing_demanded_is_not_interpreted_at_all() {
         let mut interpreter = Interpreter::new();
         let nothing = Wanted::default();
-        assert!(interpreter.frame(&real(&[("0B", "005930_AL")]), &nothing, 1_796_000_000_000).is_empty());
+        assert!(interpreter.frame(&real(&[("0B", "005930_AL"), ("0H", "005930_AL")]), &nothing, 1_796_000_000_000).is_empty());
         assert_eq!(interpreter.last_at, None);
     }
 
@@ -712,8 +707,10 @@ mod tests {
 
     #[test]
     fn key_names_that_cannot_be_a_socket_file_are_refused() {
-        assert!(safe_key_name("live-1"));
-        assert!(!safe_key_name("../x"));
-        assert!(!safe_key_name(""));
+        assert!(is_valid_key_name("live-1"));
+        assert!(is_valid_key_name(&"k".repeat(MAX_KEY_NAME_LEN)));
+        assert!(!is_valid_key_name(&"k".repeat(MAX_KEY_NAME_LEN + 1)));
+        assert!(!is_valid_key_name("../x"));
+        assert!(!is_valid_key_name(""));
     }
 }
