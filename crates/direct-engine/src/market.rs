@@ -1,7 +1,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use contract::SymbolCode;
-use domain::{IndexCode, StockCode, Symbol, Venue};
+use domain::{IndexCode, Symbol, Venue};
 use kiwoom_core::realtime::{MARKET_TYPES, REG_BATCH, RealType, Registrations, VI_ITEM, kiwoom_stock_code, reg_message, remove_message, vi_reg_message};
 use kiwoom_core::wire::WsControl;
 
@@ -49,11 +49,15 @@ pub struct Market {
 }
 
 impl Market {
+    pub fn parse_symbol(code: &SymbolCode) -> Option<Symbol> {
+        Symbol::parse(code.as_str()).ok().or_else(|| IndexCode::parse(code.as_str()).ok().map(Symbol::Index))
+    }
+
     fn target(code: &SymbolCode) -> Option<(Symbol, String)> {
-        if let Ok(stock) = StockCode::parse(code.as_str()) {
-            return Some((Symbol::Stock(stock), kiwoom_stock_code(stock, Venue::Combined)));
+        match Market::parse_symbol(code)? {
+            Symbol::Stock(stock) => Some((Symbol::Stock(stock), kiwoom_stock_code(stock, Venue::Combined))),
+            Symbol::Index(index) => Some((Symbol::Index(index), index.as_str().to_owned())),
         }
-        IndexCode::parse(code.as_str()).ok().map(|index| (Symbol::Index(index), index.as_str().to_owned()))
     }
 
     pub fn want(&mut self, code: &SymbolCode) {

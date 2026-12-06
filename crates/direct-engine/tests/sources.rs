@@ -1,4 +1,17 @@
-const SOURCES: [&str; 7] = [include_str!("../src/lib.rs"), include_str!("../src/call.rs"), include_str!("../src/command.rs"), include_str!("../src/engine.rs"), include_str!("../src/event.rs"), include_str!("../src/input.rs"), include_str!("../src/market.rs")];
+const SOURCES: [&str; 12] = [
+    include_str!("../src/lib.rs"),
+    include_str!("../src/call.rs"),
+    include_str!("../src/command.rs"),
+    include_str!("../src/engine/mod.rs"),
+    include_str!("../src/engine/key.rs"),
+    include_str!("../src/engine/orders.rs"),
+    include_str!("../src/engine/reads.rs"),
+    include_str!("../src/engine/reconcile.rs"),
+    include_str!("../src/engine/view.rs"),
+    include_str!("../src/event.rs"),
+    include_str!("../src/input.rs"),
+    include_str!("../src/market.rs"),
+];
 
 #[test]
 fn the_engine_sources_use_no_runtime_clock_io_or_trait_object() {
