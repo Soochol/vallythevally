@@ -10,7 +10,7 @@ use server::collected_store::CollectedStore;
 use server::micro_series::{bucket_brokers_by_minute, bucket_program_by_minute, bucket_ticks_by_minute};
 use server::shared_data::CollectorPaths;
 use server::shared_data::micro_minutes::{
-    self, DELTA_ENCODED_COLUMNS, METADATA_BUCKET, METADATA_BUCKETS, METADATA_FORMAT_VERSION, MicroMinuteRow,
+    self, METADATA_BUCKET, METADATA_BUCKETS, METADATA_FORMAT_VERSION, MicroMinuteRow,
 };
 use tempfile::tempdir;
 
@@ -58,7 +58,7 @@ fn micro_minutes_matches_server_bucketing_and_contract() {
                 let col_meta = row_group.column(col_idx);
                 assert!(matches!(col_meta.compression(), Compression::ZSTD(_)));
                 let col_name = col_meta.column_descr().name();
-                if DELTA_ENCODED_COLUMNS.contains(&col_name) {
+                if micro_minutes::is_delta_encoded(col_name) {
                     assert!(
                         col_meta.encodings().any(|enc| enc == Encoding::DELTA_BINARY_PACKED),
                         "column {col_name} missing DELTA_BINARY_PACKED"

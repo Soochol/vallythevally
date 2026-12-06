@@ -7,7 +7,7 @@ use arrow_array::{Array, Int64Array, StringArray};
 use domain::StockCode;
 use server::market_source::stream::TradeSide;
 use server::micro_series::is_foreign_broker_name;
-use server::shared_data::micro_minutes::{DayBounds, ProgramMinuteSummary, StockMinuteFolder, parse_hhmmss};
+use server::shared_data::micro_minutes::{DayBounds, ProgramMinuteBucket, StockMinuteFolder, parse_hhmmss};
 
 use super::super::daily_micro::{bool_col, int64_col, projected_reader, string_col};
 use super::super::merge::into_io;
@@ -180,7 +180,7 @@ fn scan_programs_file(
     stocks: &mut BTreeMap<String, StockMinuteFolder>,
 ) -> io::Result<()> {
     let reader = projected_reader(path, &[SYMBOL_COLUMN, RECV_MS_COLUMN, "f20", "f204", "f208", "f210", "f212"])?;
-    let mut latest: BTreeMap<String, BTreeMap<usize, Option<LatestByRecvMs<ProgramMinuteSummary>>>> = BTreeMap::new();
+    let mut latest: BTreeMap<String, BTreeMap<usize, Option<LatestByRecvMs<ProgramMinuteBucket>>>> = BTreeMap::new();
     for batch in reader {
         let batch = batch.map_err(into_io)?;
         let Some(symbols) = string_col(&batch, SYMBOL_COLUMN) else { continue };
@@ -205,13 +205,12 @@ fn scan_programs_file(
             let Some(hhmmss) = parse_hhmmss(times.value(row)) else { continue };
             let minute_idx = bounds.minute_from_hhmmss(hhmmss);
             let slot = entry_mut_by_str(&mut latest, code).entry(minute_idx).or_insert(None);
-            LatestByRecvMs::update(slot, recv_ms, || {
-                ProgramMinuteSummary::from_raw(
-                    optional_i64(net_qty_col, row).unwrap_or(0),
-                    optional_i64(net_amt_col, row).unwrap_or(0),
-                    optional_i64(buy_col, row).map_or(0, i64::unsigned_abs),
-                    optional_i64(sell_col, row).map_or(0, i64::unsigned_abs),
-                )
+            LatestByRecvMs::update(slot, recv_ms, || ProgramMinuteBucket {
+                minute_unix: 0,
+                net_buy_qty: optional_i64(net_qty_col, row).unwrap_or(0),
+                net_buy_amount_million_won: optional_i64(net_amt_col, row).unwrap_or(0),
+                buy_amount_million_won: optional_i64(buy_col, row).map_or(0, i64::unsigned_abs),
+                sell_amount_million_won: optional_i64(sell_col, row).map_or(0, i64::unsigned_abs),
             });
         }
     }
@@ -219,7 +218,14 @@ fn scan_programs_file(
         let folder = entry_mut_by_str(stocks, &code);
         for (minute_idx, slot) in per_minute {
             if let Some(entry) = slot {
-                folder.set_program(minute_idx, entry.value);
+                let p = entry.value;
+                folder.set_program(
+                    minute_idx,
+                    p.net_buy_qty,
+                    p.net_buy_amount_million_won,
+                    p.buy_amount_million_won,
+                    p.sell_amount_million_won,
+                );
             }
         }
     }
