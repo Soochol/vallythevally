@@ -1,0 +1,293 @@
+// @vitest-environment happy-dom
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import {
+  ConsensusDots,
+  DirectionBar,
+  MatrixCell,
+  MatrixGrid,
+  MiniHeatmap,
+  PHONE_DENSITY_HEIGHT,
+  PHONE_VIRTUAL_MAX_ROWS,
+  PhoneTable,
+  type PhoneTableColumn,
+  type PhoneTableSort,
+  PriceText,
+  RateBadge,
+  SectionTabs,
+  Sparkline,
+  SymbolName,
+  VirtualList,
+} from "./index";
+
+interface SampleRow {
+  readonly code: string;
+  readonly name: string;
+  readonly price: string;
+  readonly rate: string;
+  readonly direction: "up" | "down" | "flat";
+  readonly series: readonly number[];
+}
+
+const SAMPLE_ROWS: readonly SampleRow[] = [
+  { code: "000660", name: "SK하이닉스", price: "214,500", rate: "+1.66%", direction: "up", series: [210000, 212000, 214500] },
+  { code: "035420", name: "NAVER", price: "198,700", rate: "−1.44%", direction: "down", series: [201600, 199800, 198700] },
+];
+
+const COLUMNS: readonly [PhoneTableColumn<SampleRow, "name" | "price" | "rate" | "spark">, ...PhoneTableColumn<SampleRow, "name" | "price" | "rate" | "spark">[]] = [
+  { key: "name", label: "종목", sortable: true, render: (row) => <SymbolName name={row.name} code={row.code} /> },
+  { key: "price", label: "현재가", numeric: true, sortable: true, render: (row) => <PriceText>{row.price}</PriceText> },
+  { key: "rate", label: "등락", numeric: true, sortable: true, render: (row) => <RateBadge direction={row.direction}>{row.rate}</RateBadge> },
+  { key: "spark", label: "오늘", align: "center", render: (row) => <Sparkline values={row.series} prevClose={row.series[0]} /> },
+];
+
+beforeEach(() => {
+  installDomShims();
+});
+
+resetDomAfterEach();
+
+describe("PhoneTable", () => {
+  it("첫 열 고정 표와 정렬·행 선택·밀도·기존 listRow 부품을 연결한다", () => {
+    const onSort = vi.fn<(next: PhoneTableSort<"name" | "price" | "rate" | "spark">) => void>();
+    const onRow = vi.fn<(row: SampleRow) => void>();
+    const { container, rerender } = render(
+      <PhoneTable
+        columns={COLUMNS}
+        rows={SAMPLE_ROWS}
+        getRowKey={(row) => row.code}
+        density="compact"
+        sort={{ key: "price", direction: "desc" }}
+        onSortChange={onSort}
+        onRowClick={onRow}
+        activeRowKey="000660"
+        ariaLabel="종목 시세 표"
+      />,
+    );
+
+    const table = screen.getByRole("table", { name: "종목 시세 표" });
+    expect(table.getAttribute("data-density")).toBe("compact");
+    expect(container.querySelector(".phone-table-wrap")).toBeTruthy();
+
+    const priceHeader = container.querySelector("th[data-col='price']")!;
+    expect(priceHeader.getAttribute("aria-sort")).toBe("descending");
+    fireEvent.click(screen.getByRole("button", { name: "현재가" }));
+    expect(onSort).toHaveBeenCalledWith({ key: "price", direction: "asc" });
+
+    fireEvent.click(screen.getByRole("button", { name: "SK하이닉스" }));
+    expect(onRow).toHaveBeenCalledTimes(1);
+    expect(onRow).toHaveBeenCalledWith(SAMPLE_ROWS[0]);
+
+    fireEvent.click(screen.getByText("198,700"));
+    expect(onRow).toHaveBeenCalledTimes(2);
+    expect(onRow).toHaveBeenLastCalledWith(SAMPLE_ROWS[1]);
+
+    const svgs = container.querySelectorAll("tbody tr svg.phone-spark");
+    expect(svgs).toHaveLength(2);
+
+    rerender(
+      <PhoneTable
+        columns={COLUMNS}
+        rows={SAMPLE_ROWS}
+        getRowKey={(row) => row.code}
+        density="spacious"
+      />,
+    );
+    expect(container.querySelector("table")?.getAttribute("data-density")).toBe("spacious");
+  });
+
+  it("빈·불러오기·오류 상태를 기존 State 부품으로 보인다", () => {
+    const retry = vi.fn();
+    const { rerender } = render(<PhoneTable columns={COLUMNS} rows={[]} getRowKey={(row) => row.code} loading />);
+    expect(screen.getByRole("status", { name: "불러오는 중" })).toBeTruthy();
+
+    rerender(<PhoneTable columns={COLUMNS} rows={[]} getRowKey={(row) => row.code} error="시세를 받지 못했습니다" onRetry={retry} />);
+    expect(screen.getByRole("alert")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    rerender(<PhoneTable columns={COLUMNS} rows={[]} getRowKey={(row) => row.code} emptyTitle="관심종목이 없습니다" emptyKind="none" />);
+    expect(screen.getByText("관심종목이 없습니다")).toBeTruthy();
+  });
+});
+
+describe("시각화 부품", () => {
+  it("Sparkline은 줄마다 SVG 하나와 전일 종가 기준 점선을 그린다", () => {
+    const { container } = render(<Sparkline values={[10, 12, 15]} prevClose={11} filled label="오늘 흐름" />);
+    const svgs = container.querySelectorAll("svg");
+    expect(svgs).toHaveLength(1);
+    expect(svgs[0]!.getAttribute("data-direction")).toBe("up");
+    expect(svgs[0]!.querySelector("line.phone-spark-base")).toBeTruthy();
+    expect(svgs[0]!.querySelector("polygon.phone-spark-fill")).toBeTruthy();
+    expect(svgs[0]!.querySelector("polyline.phone-spark-line")).toBeTruthy();
+  });
+
+  it("DirectionBar와 ConsensusDots가 방향과 접근성 요약을 제공한다", () => {
+    const { container } = render(
+      <>
+        <DirectionBar value={-35} maxAbs={100} label="외국인 순매도" />
+        <ConsensusDots
+          axes={[
+            { key: "whale", label: "고래", direction: "up", strength: 0.9 },
+            { key: "program", label: "프로그램", direction: "down", strength: 0.7 },
+          ]}
+        />
+      </>,
+    );
+    const bar = screen.getByRole("img", { name: "외국인 순매도" });
+    expect(bar.getAttribute("data-direction")).toBe("down");
+    expect(container.querySelectorAll(".phone-consensus-dot")).toHaveLength(5);
+    expect(screen.getByRole("img", { name: /합의 5점 매수 1 · 매도 1/ })).toBeTruthy();
+  });
+
+  it("MiniHeatmap은 캔버스 한 장으로 그리고 클릭한 타일을 알려 준다", () => {
+    const fillRect = vi.fn();
+    const fillText = vi.fn();
+    const clearRect = vi.fn();
+    const setTransform = vi.fn();
+    const save = vi.fn();
+    const restore = vi.fn();
+    const measureText = vi.fn((text: string) => ({ width: text.length * 7 }));
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
+      () =>
+        ({
+          fillRect,
+          fillText,
+          clearRect,
+          setTransform,
+          save,
+          restore,
+          measureText,
+          fillStyle: "",
+          font: "",
+          globalAlpha: 1,
+          textBaseline: "top",
+        }) as unknown as CanvasRenderingContext2D,
+    );
+
+    const onSelect = vi.fn();
+    const { container } = render(
+      <MiniHeatmap
+        width={200}
+        height={40}
+        variant="strip"
+        tiles={[
+          { id: "semi", label: "반도체", weight: 50, changeRate: 2.2 },
+          { id: "ship", label: "조선", weight: 50, changeRate: -1.8 },
+        ]}
+        onSelect={onSelect}
+      />,
+    );
+
+    const canvases = container.querySelectorAll("canvas");
+    expect(canvases).toHaveLength(1);
+    expect(fillRect).toHaveBeenCalled();
+
+    const canvas = canvases[0]!;
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+      x: 0,
+      y: 0,
+      top: 0,
+      left: 0,
+      right: 200,
+      bottom: 40,
+      width: 200,
+      height: 40,
+      toJSON: () => ({}),
+    });
+    fireEvent.click(canvas, { clientX: 160, clientY: 20 });
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "ship" }));
+    getContext.mockRestore();
+  });
+
+  it("MatrixGrid와 MatrixCell이 교차 칸과 클릭 동작을 그린다", () => {
+    const onClick = vi.fn();
+    render(
+      <MatrixGrid columns={2} ariaLabel="교차표">
+        <MatrixCell value="72" tone="up" intensity={0.8} label="장초반 상승" onClick={onClick} />
+        <MatrixCell value="—" empty />
+      </MatrixGrid>,
+    );
+    const cellButton = screen.getByRole("button", { name: "장초반 상승" });
+    expect(cellButton.getAttribute("data-tone")).toBe("up");
+    fireEvent.click(cellButton);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("—").getAttribute("data-empty")).toBe("true");
+  });
+});
+
+describe("SectionTabs", () => {
+  it("탭 클릭과 가로 밀기로 구획을 바꾸고 표 가로 스크롤 안의 밀기는 무시한다", () => {
+    const onChange = vi.fn();
+    render(
+      <SectionTabs
+        label="종목 구획"
+        idPrefix="hub"
+        items={[
+          { id: "book", label: "호가" },
+          { id: "trades", label: "체결" },
+          { id: "flow", label: "수급" },
+        ]}
+        value="book"
+        onChange={onChange}
+      >
+        <div data-testid="panel-body">
+          <div data-swipe-ignore="true" className="phone-table-wrap" data-testid="inner-table">
+            <svg data-testid="inner-svg" width="20" height="10" />
+          </div>
+        </div>
+      </SectionTabs>,
+    );
+
+    fireEvent.click(screen.getByRole("tab", { name: "체결" }));
+    expect(onChange).toHaveBeenCalledWith("trades");
+
+    onChange.mockClear();
+    const panel = screen.getByRole("tabpanel");
+    fireEvent.pointerDown(panel, { pointerId: 1, button: 0, clientX: 220, clientY: 100 });
+    fireEvent.pointerUp(panel, { pointerId: 1, button: 0, clientX: 120, clientY: 104 });
+    expect(onChange).toHaveBeenCalledWith("trades");
+
+    onChange.mockClear();
+    const innerSvg = screen.getByTestId("inner-svg");
+    fireEvent.pointerDown(innerSvg, { pointerId: 2, button: 0, clientX: 220, clientY: 100 });
+    fireEvent.pointerUp(innerSvg, { pointerId: 2, button: 0, clientX: 100, clientY: 100 });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("VirtualList", () => {
+  it("200줄 목록에서 화면과 앞뒤 6줄만 그려 상한 30줄을 넘지 않고 transform으로 이동한다", () => {
+    const items = Array.from({ length: 200 }, (_, index) => ({ id: `row-${index}`, label: `종목 ${index}` }));
+    const onVisible = vi.fn();
+    const { container } = render(
+      <VirtualList
+        items={items}
+        rowHeight={PHONE_DENSITY_HEIGHT.normal}
+        viewportHeight={624}
+        getKey={(item) => item.id}
+        renderRow={(item) => <div>{item.label}</div>}
+        onVisibleRangeChange={onVisible}
+        ariaLabel="가상 종목 목록"
+      />,
+    );
+
+    const list = container.querySelector(".phone-vlist") as HTMLDivElement;
+    const initialRows = container.querySelectorAll("[data-virtual-index]");
+    expect(initialRows.length).toBeLessThanOrEqual(PHONE_VIRTUAL_MAX_ROWS);
+    expect(initialRows.length).toBe(18);
+    expect(onVisible).toHaveBeenLastCalledWith(0, 12);
+
+    list.scrollTop = PHONE_DENSITY_HEIGHT.normal * 80;
+    fireEvent.scroll(list);
+
+    const scrolledRows = container.querySelectorAll("[data-virtual-index]");
+    expect(scrolledRows.length).toBeLessThanOrEqual(PHONE_VIRTUAL_MAX_ROWS);
+    expect(scrolledRows.length).toBe(24);
+    expect(onVisible).toHaveBeenLastCalledWith(80, 92);
+
+    const windowEl = container.querySelector(".phone-vlist-window") as HTMLDivElement;
+    expect(windowEl.style.transform).toBe(`translateY(${74 * PHONE_DENSITY_HEIGHT.normal}px)`);
+  });
+});
