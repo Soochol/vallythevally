@@ -32,6 +32,7 @@ pub mod expected_history;
 pub mod fundamentals;
 pub mod heatmap_board;
 pub mod heatmap_flow;
+pub mod history;
 pub mod hoga_archive;
 pub mod kiwoom_themes;
 pub mod intraday_feed;
