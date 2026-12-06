@@ -125,7 +125,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 | 네이버 | 고유 식별자, 닉네임, 이메일 | 계정 표시, 알림, 계정 찾기 |
 | Google | 고유 번호(`sub`), 이름(`name`/`given_name`), 확인된 이메일(`email`) | 계정 표시, 알림, 계정 찾기 |
 
-정문 `tikk-api` 기준 이름(닉네임)과 이메일은 로그인할 때마다 최신 값으로 계정 행(`accounts.nickname`, `accounts.email`)을 덮어쓴다. 공급자가 값을 주지 않거나 Google 이메일이 미확인(`email_verified != true`)이면 비워 둔다. 커넥터 계정 서버(`account-server`)는 기존처럼 `openid`만 쓰고 프로필을 저장하지 않는다. 이메일로 다른 계정을 잇지 않는다. 로그·감사 기록에는 이름(닉네임)과 이메일을 남기지 않고, 계정을 지우면 행과 함께 사라진다.
+정문 `tikk-api` 기준 이름(닉네임)과 이메일은 로그인할 때마다 최신 값으로 계정 행(`accounts.nickname`, `accounts.email`)을 덮어쓴다. 공급자가 값을 주지 않거나 Google 이메일이 미확인(`email_verified != true`)이면 비워 둔다. 이름 값이 왔지만 쓸 수 없으면 기존에 저장한 이름을 그대로 둔다. 커넥터 계정 서버(`account-server`)는 기존처럼 `openid`만 쓰고 이름·이메일을 저장하지 않는다. 이메일로 다른 계정을 잇지 않는다. 로그·감사 기록에는 이름(닉네임)과 이메일을 남기지 않고, 계정을 지우면 행과 함께 사라진다.
 
 ### `cloudflared`와 Cloudflare 엣지 설정
 
