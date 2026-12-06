@@ -21,6 +21,7 @@ test("일반 메뉴에 7단계 목록 밀도 슬라이더와 조작부 없는 �
   renderWithProviders(<GeneralMenuContent />, { withToast: false });
 
   const densitySection = screen.getByRole("region", { name: "목록 밀도" });
+  expect(densitySection.textContent).toContain("설정 창과 메뉴는 최대 밀집·초촘촘·촘촘·보통(여유 이상 동일) 4단계로 함께 조절되며, 위 막대와 창 머리는 바뀌지 않습니다");
   const slider = within(densitySection).getByRole<HTMLInputElement>("slider", { name: "목록 밀도" });
   expect(slider.min).toBe("1");
   expect(slider.max).toBe("7");

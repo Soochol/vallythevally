@@ -173,7 +173,7 @@
 
   :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) :where(.ui-seg-item, .ui-chip) { padding-inline:var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); }
   :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-seg[data-size=sm] .ui-seg-item { padding-inline:var(--ctrl-gap-s); }
-  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-seg[data-size=xs] .ui-seg-item { font-size:var(--ctrl-fs-sub); }
+  :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-seg[data-size=xs] .ui-seg-item { height:var(--ctrl-xs); font-size:var(--ctrl-fs-sub); }
   :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-chip[data-size=xs] { font-size:var(--ctrl-fs-sub); }
   :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-field-label { font-size:var(--ctrl-fs-s); }
   :where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-notice { gap:var(--ctrl-gap); padding-inline:var(--ctrl-pad); font-size:var(--ctrl-fs-s); }

@@ -239,8 +239,8 @@ button.mw-card-row:focus-visible { outline:var(--size-1) solid var(--accent); ou
 .mw-head-nxt { display:flex; flex:none; }
 .mw-head-nxt .ui-badge { height:var(--size-16); padding:0 var(--size-4); }
 .mw-head-div { flex:none; width:var(--size-1); height:var(--size-12); background:var(--line); }
-.mw-head .ui-seg { flex:none; }
-.mw-head .ui-seg .ui-seg-item { height:var(--size-20); min-width:0; padding:0 var(--size-5); font-size:var(--fs-xs); white-space:nowrap; }
+.mw-head > .ui-seg, .mw-head > :not(.ui-popover) > .ui-seg { flex:none; }
+.mw-head > .ui-seg .ui-seg-item, .mw-head > :not(.ui-popover) > .ui-seg .ui-seg-item { height:var(--size-20); min-width:0; padding:0 var(--size-5); font-size:var(--fs-xs); white-space:nowrap; }
 .pg { container:pg / inline-size; display:flex; flex:1; flex-direction:column; min-height:0; font-variant-numeric:tabular-nums; }
 .pg > .ui-state { flex:1; }
 .pg-head { gap:var(--size-6); }
