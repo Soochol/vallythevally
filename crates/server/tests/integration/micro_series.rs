@@ -12,8 +12,9 @@ use serde_json::{Value, json};
 use server::app::{ApplicationInputs, application};
 use server::clock::{Clock, kst};
 use server::collected::kind::{Brokers, CollectedKind, CollectedTradeTick, ProgramFlow, TradeTicks};
+use server::collected_host::{CollectedHost, CollectedServices, SourceBudget};
 use server::config::{KisCredentials, Secret};
-use server::http::{AppState, router};
+use server::http::{ApiFailure, AppState, SourceReads, router};
 use server::kis::auth::KisAuth;
 use server::kis::overview::KisOverview;
 use server::kis::rest::KisRest;
@@ -24,9 +25,18 @@ use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
 use server::kiwoom::transport::Transport;
 use server::market_source::OverviewSource;
-use server::micro_series::aggregate_tick_cvd_day;
+use server::market_source::route::Picked;
+use server::market_source::stream::TradeSide;
+use server::micro_series::{MicroSeriesCache, aggregate_tick_cvd_day, routes_with_cache};
+use server::screener::Screener;
+use server::shared_data::micro_minutes::{
+    self, COL_BUY_VOLUME, COL_FOREIGN_EST_NET_QTY, COL_LARGE_NET_WON, COL_MID_NET_WON, COL_MINUTE, COL_PROGRAM_BUY_MILLION_WON,
+    COL_PROGRAM_NET_BUY_MILLION_WON, COL_PROGRAM_NET_BUY_QTY, COL_PROGRAM_SELL_MILLION_WON, COL_RETAIL_NET_WON, COL_SELL_VOLUME, COL_SYMBOL,
+    COL_TOP5_FOREIGN_NET_QTY, COL_TOTAL_TRADED_WON, COL_TRADES, COL_WHALE_NET_WON, DEFAULT_BUCKETS, DayBounds, METADATA_BUCKETS,
+    METADATA_FORMAT_VERSION, MicroMinuteRow, ProgramMinuteSummary, StockMinuteFolder,
+};
 use server::shared_data::{CollectorPaths, FlowDescription, FlowRow, FlowWriter, daily_micro_path, flow_links_path, flow_path};
-use server::symbols::SymbolDirectory;
+use server::symbols::{Directory, SymbolDirectory};
 use support::{ScriptedReply, ScriptedTransport};
 use tower::ServiceExt;
 
@@ -1320,4 +1330,413 @@ async fn tape_velocity_and_foreign_broker_series_handle_disabled_not_collected_a
     assert_eq!(fb_pts[1]["t"], at_sec(24, 9, 6, 0));
     assert_eq!(fb_pts[1]["foreignEstNetQty"], 18_500);
     assert_eq!(fb_pts[1]["top5ForeignNetQty"], 6_000);
+}
+
+fn broker_sql(recv_ms: i64, buy_qty: u64, sell_qty: u64, foreign_est: Option<i64>) -> String {
+    let mut cols = vec![format!("'005930_AL' AS symbol"), format!("{recv_ms}::BIGINT AS recv_ms")];
+    for &fid in Brokers::fids() {
+        let expr = match fid {
+            141 => "'유비에스증권'::VARCHAR".to_owned(),
+            146 => "'045'::VARCHAR".to_owned(),
+            151 => "'모간스탠리'::VARCHAR".to_owned(),
+            156 => "'044'::VARCHAR".to_owned(),
+            161 => format!("{sell_qty}::BIGINT"),
+            171 => format!("{buy_qty}::BIGINT"),
+            267 => match foreign_est {
+                Some(v) => format!("{v}::BIGINT"),
+                None => "CAST(NULL AS BIGINT)".to_owned(),
+            },
+            142..=160 => "CAST(NULL AS VARCHAR)".to_owned(),
+            _ => "CAST(NULL AS BIGINT)".to_owned(),
+        };
+        cols.push(format!("{expr} AS f{fid}"));
+    }
+    format!("SELECT {}", cols.join(", "))
+}
+
+fn format_date_yyyymmdd(date: KstDate) -> String {
+    format!("{:04}{:02}{:02}", date.year(), date.month(), date.day())
+}
+
+fn write_micro_minutes_parquet(shared_dir: &Path, date: KstDate, symbol: &str, rows: &[MicroMinuteRow], format_version: Option<&str>) {
+    let date_str = format_date_yyyymmdd(date);
+    let path = micro_minutes::symbol_bucket_path(shared_dir, &date_str, symbol, DEFAULT_BUCKETS);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(&format!(
+        "SET threads = 1;
+         CREATE TABLE rows (
+            {COL_SYMBOL} VARCHAR NOT NULL,
+            {COL_MINUTE} INTEGER NOT NULL,
+            {COL_TRADES} BIGINT NOT NULL,
+            {COL_BUY_VOLUME} BIGINT NOT NULL,
+            {COL_SELL_VOLUME} BIGINT NOT NULL,
+            {COL_TOTAL_TRADED_WON} BIGINT NOT NULL,
+            {COL_WHALE_NET_WON} BIGINT NOT NULL,
+            {COL_LARGE_NET_WON} BIGINT NOT NULL,
+            {COL_MID_NET_WON} BIGINT NOT NULL,
+            {COL_RETAIL_NET_WON} BIGINT NOT NULL,
+            {COL_PROGRAM_NET_BUY_QTY} BIGINT,
+            {COL_PROGRAM_NET_BUY_MILLION_WON} BIGINT,
+            {COL_PROGRAM_BUY_MILLION_WON} BIGINT,
+            {COL_PROGRAM_SELL_MILLION_WON} BIGINT,
+            {COL_FOREIGN_EST_NET_QTY} BIGINT,
+            {COL_TOP5_FOREIGN_NET_QTY} BIGINT
+         );"
+    ))
+    .unwrap();
+    let mut appender = conn.appender("rows").unwrap();
+    for row in rows {
+        let (p_qty, p_net_m, p_buy_m, p_sell_m) = match row.program {
+            Some(p) => (Some(p.net_buy_qty), Some(p.net_buy_million_won), Some(p.buy_million_won), Some(p.sell_million_won)),
+            None => (None, None, None, None),
+        };
+        let (b_est, b_top5) = match row.broker {
+            Some(b) => (b.foreign_est_net_qty, Some(b.top5_foreign_net_qty)),
+            None => (None, None),
+        };
+        appender
+            .append_row(duckdb::params![
+                row.symbol,
+                row.minute,
+                row.tick.trades,
+                row.tick.buy_volume,
+                row.tick.sell_volume,
+                row.tick.total_traded_won,
+                row.tick.whale_net_won,
+                row.tick.large_net_won,
+                row.tick.mid_net_won,
+                row.tick.retail_net_won,
+                p_qty,
+                p_net_m,
+                p_buy_m,
+                p_sell_m,
+                b_est,
+                b_top5,
+            ])
+            .unwrap();
+    }
+    appender.flush().unwrap();
+    drop(appender);
+    let escaped = path.to_string_lossy().replace('\'', "''");
+    let kv_clause = match format_version {
+        Some(version) => format!(
+            ", KV_METADATA {{ '{METADATA_FORMAT_VERSION}': '{version}', '{METADATA_BUCKETS}': '{DEFAULT_BUCKETS}' }}"
+        ),
+        None => String::new(),
+    };
+    conn.execute_batch(&format!(
+        "COPY (SELECT * FROM rows ORDER BY {COL_SYMBOL}, {COL_MINUTE}) TO '{escaped}' (FORMAT PARQUET, COMPRESSION ZSTD{kv_clause});"
+    ))
+    .unwrap();
+}
+
+struct SharedBudgetHost(Arc<AppState>);
+
+impl CollectedHost for SharedBudgetHost {
+    type Failure = ApiFailure;
+
+    fn fail(&self, failure: ApiFailure) -> ApiFailure {
+        failure
+    }
+
+    fn clock(&self) -> &Clock {
+        self.0.clock()
+    }
+
+    fn collector_paths(&self) -> CollectorPaths {
+        self.0.collector_paths()
+    }
+
+    fn services(&self) -> CollectedServices<'_> {
+        self.0.services()
+    }
+
+    fn listing(&self) -> Option<Arc<Directory>> {
+        self.0.listing()
+    }
+
+    fn source_reads(&self) -> SourceReads<'_> {
+        self.0.source_reads()
+    }
+
+    fn source_budget(&self) -> SourceBudget {
+        SourceBudget::Shared
+    }
+
+    fn overview_source(&self) -> Option<Picked<dyn OverviewSource>> {
+        self.0.overview_source()
+    }
+
+    fn screener(&self) -> Option<&Screener> {
+        self.0.screener()
+    }
+}
+
+async fn get_json(app: &Router, path: &str) -> (u16, Value) {
+    let response = app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+    let status = response.status().as_u16();
+    (status, serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap_or(Value::Null))
+}
+
+#[tokio::test]
+async fn micro_minutes_summary_matches_raw_store_across_all_four_endpoints_and_periods() {
+    let raw_h = Harness::start(true).await;
+    let closed_date = date_of(23);
+    write_complete(&raw_h.data, CLOSED);
+
+    let tick_specs = [
+        (9, 0, 5, "090005", 4_999_999u64, 1i64),
+        (9, 0, 15, "090015", 5_000_000, -1),
+        (9, 1, 20, "090120", 30_000_000, 1),
+        (9, 4, 40, "090440", 100_000_000, 1),
+        (9, 5, 10, "090510", 100_000, -1_200),
+        (19, 59, 45, "195945", 100_000, 1_000),
+        (20, 0, 4, "200004", 100_000, 1_500),
+    ];
+    let tick_sqls: Vec<String> = tick_specs
+        .iter()
+        .map(|&(hh, mm, ss, hhmmss, price, qty)| tick_sql(at_sec(23, hh, mm, ss) * 1000, hhmmss, price, qty))
+        .collect();
+    write_parquet(&raw_h.data, CLOSED, TradeTicks::TYPE_CODE, "005930_AL", &tick_sqls);
+
+    let prog_specs = [
+        (9, 0, 10, "090010", 10u64, 25u64, 150i64, 15i64),
+        (9, 0, 50, "090050", 15, 45, 300, 30),
+        (9, 4, 30, "090430", 25, 75, 500, 50),
+        (9, 5, 15, "090515", 100, 260, 1_600, 160),
+        (19, 59, 40, "195940", 120, 300, 1_800, 180),
+        (20, 0, 4, "200004", 130, 350, 2_200, 220),
+    ];
+    let prog_sqls: Vec<String> = prog_specs
+        .iter()
+        .map(|&(hh, mm, ss, hhmmss, sell, buy, net_qty, net_m)| program_sql(at_sec(23, hh, mm, ss) * 1000, hhmmss, sell, buy, net_qty, net_m))
+        .collect();
+    write_parquet(&raw_h.data, CLOSED, ProgramFlow::TYPE_CODE, "005930_AL", &prog_sqls);
+
+    let broker_specs = [
+        (9, 0, 10, 3_000u64, 1_000u64, Some(5_000i64)),
+        (9, 0, 40, 4_000, 1_500, None),
+        (9, 5, 15, 6_000, 2_000, Some(9_000)),
+        (19, 59, 30, 8_000, 2_500, Some(11_000)),
+        (20, 0, 4, 9_500, 3_000, None),
+    ];
+    let broker_sqls: Vec<String> = broker_specs
+        .iter()
+        .map(|&(hh, mm, ss, buy, sell, est)| broker_sql(at_sec(23, hh, mm, ss) * 1000, buy, sell, est))
+        .collect();
+    write_parquet(&raw_h.data, CLOSED, Brokers::TYPE_CODE, "005930_AL", &broker_sqls);
+
+    let bounds = DayBounds::from_date(closed_date);
+    let mut folder = StockMinuteFolder::new();
+    for &(hh, mm, ss, _, price, qty) in &tick_specs {
+        let minute_idx = bounds.minute_from_hhmmss(TimeOfDay::hms(hh, mm, ss).unwrap());
+        let side = if qty > 0 { Some(TradeSide::Buy) } else { Some(TradeSide::Sell) };
+        folder.add_tick(minute_idx, price, qty.unsigned_abs(), side);
+    }
+    for &(hh, mm, ss, _, sell, buy, net_qty, net_m) in &prog_specs {
+        let minute_idx = bounds.minute_from_hhmmss(TimeOfDay::hms(hh, mm, ss).unwrap());
+        folder.set_program(minute_idx, ProgramMinuteSummary::from_raw(net_qty, net_m, buy, sell));
+    }
+    for &(hh, mm, ss, buy, sell, est) in &broker_specs {
+        let minute_idx = bounds.minute_from_unix_sec(at_sec(23, hh, mm, ss)).unwrap();
+        folder.add_broker(minute_idx, est, buy as i64 - sell as i64);
+    }
+    let summary_rows = folder.into_rows("005930");
+
+    let summary_h = Harness::start(true).await;
+    write_micro_minutes_parquet(&summary_h.shared(), closed_date, "005930", &summary_rows, Some("1"));
+    assert!(!summary_h.data.join("store").exists());
+
+    let from = at_sec(23, 0, 0, 0);
+    let to = at_sec(23, 23, 59, 59);
+    for endpoint in ["tick-cvd", "tape-velocity", "foreign-broker-series", "program-series"] {
+        for period in ["1m", "5m", "60m"] {
+            let path = format!("/api/symbols/005930/{endpoint}?period={period}&from={from}&to={to}");
+            let (raw_status, raw_body) = raw_h.get(&path).await;
+            let (sum_status, sum_body) = summary_h.get(&path).await;
+            assert_eq!(raw_status, 200, "raw {endpoint} {period}: {raw_body}");
+            assert_eq!(sum_status, 200, "summary {endpoint} {period}: {sum_body}");
+            assert_eq!(sum_body["state"], "ready", "{endpoint} {period}");
+            assert!(!sum_body["points"].as_array().unwrap().is_empty(), "{endpoint} {period}");
+            assert_eq!(sum_body, raw_body, "parity mismatch for {endpoint} {period}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn micro_minutes_falls_back_to_raw_when_missing_and_keeps_today_on_live_path() {
+    let h = Harness::start(true).await;
+    let d_raw = date_of(22);
+    let d_sum = date_of(23);
+    let d_today = date_of(24);
+    let d_raw_str = format_date_yyyymmdd(d_raw);
+
+    write_complete(&h.data, &d_raw_str);
+    write_parquet(&h.data, &d_raw_str, TradeTicks::TYPE_CODE, "005930_AL", &[tick_sql(at_sec(22, 9, 0, 5) * 1000, "090005", 100_000, 1_100)]);
+
+    let mut folder_sum = StockMinuteFolder::new();
+    let bounds_sum = DayBounds::from_date(d_sum);
+    folder_sum.add_tick(bounds_sum.minute_from_hhmmss(TimeOfDay::hms(9, 0, 5).unwrap()), 100_000, 2_200, Some(TradeSide::Buy));
+    write_micro_minutes_parquet(&h.shared(), d_sum, "005930", &folder_sum.into_rows("005930"), Some("1"));
+
+    let mut folder_decoy_today = StockMinuteFolder::new();
+    let bounds_today = DayBounds::from_date(d_today);
+    folder_decoy_today.add_tick(bounds_today.minute_from_hhmmss(TimeOfDay::hms(9, 0, 5).unwrap()), 100_000, 9_900, Some(TradeSide::Buy));
+    write_micro_minutes_parquet(&h.shared(), d_today, "005930", &folder_decoy_today.into_rows("005930"), Some("1"));
+
+    h.write_links(TODAY, "collect-01", &[(at_sec(24, 9, 0, 0), "connected")]);
+    h.write_flow::<TradeTicks>(TODAY, "collect-01", &[tick_flow_row(at_sec(24, 9, 0, 10) * 1000, "090010", 100_000, 3_300)]);
+
+    let from = at_sec(22, 0, 0, 0);
+    let to = at_sec(24, 23, 59, 59);
+    let (status, body) = h.get(&format!("/api/symbols/005930/tick-cvd?period=1m&from={from}&to={to}")).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["state"], "ready");
+    let pts = body["points"].as_array().unwrap();
+    assert_eq!(pts.len(), 3, "{body}");
+    assert_eq!(pts[0]["t"], at_sec(22, 9, 0, 0));
+    assert!((pts[0]["whaleNetMillionWon"].as_f64().unwrap() - 110.0).abs() < 1e-6);
+    assert_eq!(pts[1]["t"], at_sec(23, 9, 0, 0));
+    assert!((pts[1]["whaleNetMillionWon"].as_f64().unwrap() - 220.0).abs() < 1e-6);
+    assert_eq!(pts[2]["t"], at_sec(24, 9, 0, 0));
+    assert!((pts[2]["whaleNetMillionWon"].as_f64().unwrap() - 330.0).abs() < 1e-6);
+}
+
+#[tokio::test]
+async fn micro_minutes_empty_stock_day_returns_no_points_and_preserves_state_rule() {
+    let h = Harness::start(true).await;
+    let closed_date = date_of(23);
+    let mut folder = StockMinuteFolder::new();
+    let bounds = DayBounds::from_date(closed_date);
+    folder.add_tick(bounds.minute_from_hhmmss(TimeOfDay::hms(9, 0, 5).unwrap()), 100_000, 1_500, Some(TradeSide::Buy));
+    write_micro_minutes_parquet(&h.shared(), closed_date, "000660", &folder.into_rows("000660"), Some("1"));
+
+    let from = at_sec(23, 0, 0, 0);
+    let to = at_sec(23, 23, 59, 59);
+    let (status1, body1) = h.get(&format!("/api/symbols/005930/tick-cvd?period=1m&from={from}&to={to}")).await;
+    assert_eq!(status1, 200, "{body1}");
+    assert_eq!(body1["state"], "not_collected");
+    assert_eq!(body1["points"], json!([]));
+
+    write_complete(&h.data, "20261120");
+    let (status2, body2) = h.get(&format!("/api/symbols/005930/tick-cvd?period=1m&from={from}&to={to}")).await;
+    assert_eq!(status2, 200, "{body2}");
+    assert_eq!(body2["state"], "ready");
+    assert_eq!(body2["points"], json!([]));
+}
+
+#[tokio::test]
+async fn micro_minutes_non_v1_format_version_falls_back_to_raw() {
+    let h = Harness::start(true).await;
+    let d_v2 = date_of(22);
+    let d_missing_ver = date_of(23);
+    let d_v2_str = format_date_yyyymmdd(d_v2);
+
+    write_complete(&h.data, &d_v2_str);
+    write_parquet(&h.data, &d_v2_str, TradeTicks::TYPE_CODE, "005930_AL", &[tick_sql(at_sec(22, 9, 0, 5) * 1000, "090005", 100_000, 1_400)]);
+    write_complete(&h.data, CLOSED);
+    write_parquet(&h.data, CLOSED, TradeTicks::TYPE_CODE, "005930_AL", &[tick_sql(at_sec(23, 9, 0, 5) * 1000, "090005", 100_000, 1_600)]);
+
+    let mut decoy = StockMinuteFolder::new();
+    let bounds = DayBounds::from_date(d_v2);
+    decoy.add_tick(bounds.minute_from_hhmmss(TimeOfDay::hms(9, 0, 5).unwrap()), 100_000, 9_900, Some(TradeSide::Buy));
+    let decoy_rows = decoy.into_rows("005930");
+    write_micro_minutes_parquet(&h.shared(), d_v2, "005930", &decoy_rows, Some("2"));
+    write_micro_minutes_parquet(&h.shared(), d_missing_ver, "005930", &decoy_rows, None);
+
+    let from = at_sec(22, 0, 0, 0);
+    let to = at_sec(23, 23, 59, 59);
+    let (status, body) = h.get(&format!("/api/symbols/005930/tick-cvd?period=1m&from={from}&to={to}")).await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["state"], "ready");
+    let pts = body["points"].as_array().unwrap();
+    assert_eq!(pts.len(), 2, "{body}");
+    assert!((pts[0]["whaleNetMillionWon"].as_f64().unwrap() - 140.0).abs() < 1e-6);
+    assert!((pts[1]["whaleNetMillionWon"].as_f64().unwrap() - 160.0).abs() < 1e-6);
+}
+
+#[tokio::test]
+async fn micro_series_enforces_point_budget_and_raw_fallback_day_limits_for_owner_and_shared() {
+    let h = Harness::start(true).await;
+    let end_day = date_of(23);
+    let to = kst(end_day, 23, 59, 59).unix();
+
+    let from_28d = kst(end_day.add_days(-27), 0, 0, 0).unix();
+    for endpoint in ["tick-cvd", "tape-velocity", "foreign-broker-series", "program-series"] {
+        let (status, body) = h.get(&format!("/api/symbols/005930/{endpoint}?period=1m&from={from_28d}&to={to}")).await;
+        assert_eq!(status, 400, "28d 1m should reject {endpoint}: {body}");
+        assert_eq!(body["error"]["code"], "bad_request");
+    }
+
+    let from_27d = kst(end_day.add_days(-26), 0, 0, 0).unix();
+    let (s_27d, b_27d) = h.get(&format!("/api/symbols/005930/tick-cvd?period=1m&from={from_27d}&to={to}")).await;
+    assert_eq!(s_27d, 200, "27d 1m should pass: {b_27d}");
+
+    let from_32d = kst(end_day.add_days(-31), 0, 0, 0).unix();
+    let (s_raw_32, b_raw_32) = h.get(&format!("/api/symbols/005930/tick-cvd?period=5m&from={from_32d}&to={to}")).await;
+    assert_eq!(s_raw_32, 400, "32 raw closed days on owner should reject: {b_raw_32}");
+
+    let from_31d = kst(end_day.add_days(-30), 0, 0, 0).unix();
+    let (s_raw_31, b_raw_31) = h.get(&format!("/api/symbols/005930/tick-cvd?period=5m&from={from_31d}&to={to}")).await;
+    assert_eq!(s_raw_31, 200, "31 raw closed days on owner should pass: {b_raw_31}");
+
+    let shared_app = routes_with_cache::<SharedBudgetHost>(Arc::new(MicroSeriesCache::new()))
+        .with_state(Arc::new(SharedBudgetHost(h.state.clone())));
+    let from_11d = kst(end_day.add_days(-10), 0, 0, 0).unix();
+    let (s_shared_11, b_shared_11) = get_json(&shared_app, &format!("/api/symbols/005930/tick-cvd?period=5m&from={from_11d}&to={to}")).await;
+    assert_eq!(s_shared_11, 400, "11 raw closed days on shared should reject: {b_shared_11}");
+
+    let from_10d = kst(end_day.add_days(-9), 0, 0, 0).unix();
+    let (s_shared_10, b_shared_10) = get_json(&shared_app, &format!("/api/symbols/005930/tick-cvd?period=5m&from={from_10d}&to={to}")).await;
+    assert_eq!(s_shared_10, 200, "10 raw closed days on shared should pass: {b_shared_10}");
+
+    for offset in 0..130 {
+        let day = end_day.add_days(-offset);
+        std::fs::create_dir_all(micro_minutes::day_dir(&h.shared(), &format_date_yyyymmdd(day))).unwrap();
+    }
+    let from_130d = kst(end_day.add_days(-129), 0, 0, 0).unix();
+    let (s_130_owner, b_130_owner) = h.get(&format!("/api/symbols/005930/tick-cvd?period=5m&from={from_130d}&to={to}")).await;
+    assert_eq!(s_130_owner, 200, "130 summarized days on 5m owner should pass: {b_130_owner}");
+    let (s_130_shared, b_130_shared) = get_json(&shared_app, &format!("/api/symbols/005930/tick-cvd?period=5m&from={from_130d}&to={to}")).await;
+    assert_eq!(s_130_shared, 200, "130 summarized days on 5m shared should pass: {b_130_shared}");
+
+    let from_139d = kst(end_day.add_days(-138), 0, 0, 0).unix();
+    let (s_139, b_139) = h.get(&format!("/api/symbols/005930/tick-cvd?period=5m&from={from_139d}&to={to}")).await;
+    assert_eq!(s_139, 400, "139 days on 5m (20,016 pts) should reject: {b_139}");
+}
+
+#[tokio::test]
+async fn micro_minutes_multi_day_request_runs_single_batch_query() {
+    let h = Harness::start(true).await;
+    let cache = Arc::new(MicroSeriesCache::new());
+    let app = routes_with_cache::<AppState>(Arc::clone(&cache)).with_state(h.state.clone());
+
+    let end_day = date_of(23);
+    for offset in 0..10 {
+        let day = end_day.add_days(-offset);
+        let bounds = DayBounds::from_date(day);
+        let mut folder = StockMinuteFolder::new();
+        let idx = bounds.minute_from_hhmmss(TimeOfDay::hms(9, 0, 5).unwrap());
+        folder.add_tick(idx, 100_000, 1_500, Some(TradeSide::Buy));
+        folder.set_program(idx, ProgramMinuteSummary::from_raw(300, 30, 45, 15));
+        folder.add_broker(idx, Some(500), 250);
+        write_micro_minutes_parquet(&h.shared(), day, "005930", &folder.into_rows("005930"), Some("1"));
+    }
+
+    let from = kst(end_day.add_days(-9), 0, 0, 0).unix();
+    let to = kst(end_day, 23, 59, 59).unix();
+
+    for (expected_count, endpoint) in [
+        (1u64, "tick-cvd"),
+        (2, "tape-velocity"),
+        (3, "foreign-broker-series"),
+        (4, "program-series"),
+    ] {
+        let (status, body) = get_json(&app, &format!("/api/symbols/005930/{endpoint}?period=1m&from={from}&to={to}")).await;
+        assert_eq!(status, 200, "{endpoint}: {body}");
+        assert_eq!(body["state"], "ready", "{endpoint}");
+        assert_eq!(body["points"].as_array().unwrap().len(), 10, "{endpoint}: {body}");
+        assert_eq!(cache.summary_query_count(), expected_count, "{endpoint} should run exactly one summary query");
+    }
 }

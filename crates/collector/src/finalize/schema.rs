@@ -152,7 +152,7 @@ pub fn type_index(code: &str) -> Option<usize> {
 }
 
 pub fn bucket_of(symbol: &str, buckets: usize) -> usize {
-    server::shared_data::micro_minutes::bucket_of(symbol, buckets)
+    server::shared_data::fnv1a_bucket(symbol, buckets)
 }
 
 #[cfg(test)]

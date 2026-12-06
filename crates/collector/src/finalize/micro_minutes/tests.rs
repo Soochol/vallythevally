@@ -21,7 +21,7 @@ use server::micro_series::{
 use server::shared_data::micro_minutes::{
     self, BrokerMinuteSummary, COL_BUY_VOLUME, COL_FOREIGN_EST_NET_QTY, COL_LARGE_NET_WON, COL_MID_NET_WON, COL_MINUTE,
     COL_PROGRAM_BUY_MILLION_WON, COL_PROGRAM_NET_BUY_MILLION_WON, COL_PROGRAM_NET_BUY_QTY, COL_PROGRAM_SELL_MILLION_WON, COL_RETAIL_NET_WON,
-    COL_SELL_VOLUME, COL_SYMBOL, COL_TOP5_FOREIGN_NET_QTY, COL_TOTAL_TRADED_WON, COL_TRADES, COL_WHALE_NET_WON, DELTA_ENCODED_COLUMNS,
+    COL_SELL_VOLUME, COL_SYMBOL, COL_TOP5_FOREIGN_NET_QTY, COL_TOTAL_TRADED_WON, COL_TRADES, COL_WHALE_NET_WON,
     METADATA_BUCKET, METADATA_BUCKETS, METADATA_FORMAT_VERSION, MicroMinuteRow, ProgramMinuteSummary, TickMinuteSummary,
 };
 use server::shared_data::{CollectorPaths, daily_micro_path};
@@ -347,7 +347,7 @@ fn micro_minutes_matches_server_bucketing_and_contract() {
                 let col_meta = row_group.column(col_idx);
                 assert!(matches!(col_meta.compression(), Compression::ZSTD(_)));
                 let col_name = col_meta.column_descr().name();
-                if DELTA_ENCODED_COLUMNS.contains(&col_name) {
+                if micro_minutes::is_delta_encoded(col_name) {
                     assert!(
                         col_meta.encodings().any(|enc| enc == Encoding::DELTA_BINARY_PACKED),
                         "column {col_name} missing DELTA_BINARY_PACKED"
