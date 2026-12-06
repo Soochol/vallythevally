@@ -65,10 +65,10 @@
 
 ### `sectors`
 
-- `sectors`: `ka20003`의 업종 행. 종합지수 행과 VKOSPI는 뺀다. `level`, `changeRate`, `tradeValueEok`.
-- `flows`: `ka10051`의 모든 행. `wholeMarket`이 참인 행이 시장 종합(기준선)이다. `individualEok`, `foreignEok`, `institutionEok`은 억원이다.
+- `sectors`: `ka20003`의 업종 행 가운데 업종 분류 표(`sector_taxonomy`)의 실제 업종(코스피 21개·코스닥 21개)과 업종의 일부(코스피 `024` 증권·`025` 보험)만 남긴다. 종합지수, VKOSPI, 크기별·제조·전략·소속부 등 묶음 지수와 표에 없는 코드는 제외한다. 각 행은 `level`, `changeRate`, `tradeValueEok`, `partOf`(상위 업종 코드 또는 `null`, `024`·`025`는 `"021"`)를 담는다.
+- `flows`: `ka10051`의 행 가운데 시장 종합(`wholeMarket: true`)과 위 분류 표에 속하는 업종·업종의 일부 행만 남긴다. `individualEok`, `foreignEok`, `institutionEok`은 억원이다.
 
-두 구역을 `code`로 잇는다. 한쪽이 실패해도 다른 쪽은 온다.
+수집기가 미리 만든 공용 자료 판을 읽을 때도 같은 분류 거름을 적용해 배포 전 판에 남아 있던 묶음 지수를 빼고 `partOf`를 채운다. 두 구역을 `code`로 잇는다. 한쪽이 실패해도 다른 쪽은 온다.
 
 ### `flow`
 

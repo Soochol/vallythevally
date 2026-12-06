@@ -13,6 +13,7 @@ pub mod pro;
 pub mod rrg;
 mod sampler;
 mod samples;
+pub mod sector_taxonomy;
 mod session;
 pub mod session_dna;
 mod shared;
@@ -44,6 +45,7 @@ pub use futures_days::{FUTURES_DAYS_FILE, FUTURES_DAYS_FOLDER, FuturesDayRecord,
 pub use kiwoom_overview::KiwoomOverview;
 pub use sampler::{futures as futures_sample, investors as investor_sample, program as program_sample, start};
 pub use samples::{Sample, SampleBook, SampleValue};
+pub use sector_taxonomy::{SectorRole, filter_sectors_card, is_tracked_sector, sector_role, tracked_sector_codes};
 pub use session::{SAMPLE_INTERVAL_SECS, is_futures_close_confirm_window, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day, phase};
 
 const INDEX_QUOTE_TTL_SECS: i64 = 60;

@@ -251,7 +251,7 @@ async fn the_sectors_card_joins_returns_and_flows_by_code_and_keeps_the_whole_ma
     h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
     h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893"), ("013_AL", "전기전자", "-100", "+50", "+25")]));
     let body = h.ok("/api/market-overview/sectors?market=kospi").await;
-    assert_eq!(body["sectors"]["value"], json!([{"code": "013", "name": "전기전자", "level": 3100.5, "changeRate": 1.25, "tradeValueEok": 40000.0}]));
+    assert_eq!(body["sectors"]["value"], json!([{"code": "013", "name": "전기전자", "level": 3100.5, "changeRate": 1.25, "tradeValueEok": 40000.0, "partOf": null}]));
     assert_eq!(
         body["flows"]["value"],
         json!([
@@ -841,4 +841,129 @@ async fn local_futures_days_reuses_futures_days_board_and_counts_io_errors() {
     let broken = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
     assert_eq!(broken["futures"]["status"], "failed");
     assert_eq!(h.state.market_overview.local_futures_days().errors(), 1);
+}
+
+#[tokio::test]
+async fn sectors_card_filters_bundles_and_unknowns_and_tags_part_of_for_live_and_legacy_shared_files() {
+    let kospi_codes = [
+        "002", "003", "004", "005", "006", "007", "008", "009", "010", "011", "012", "013", "014", "015",
+        "016", "017", "018", "019", "020", "021", "024", "025", "026", "027", "028", "029", "030", "604", "605", "999",
+    ];
+    let kosdaq_codes = [
+        "103", "106", "107", "108", "110", "111", "115", "116", "117", "118", "119", "120", "121", "122", "123", "124", "125",
+        "126", "127", "128", "129", "138", "139", "140", "141", "142", "143", "144", "145", "150", "151", "160", "165", "998",
+    ];
+
+    let make_ka20003 = |whole_code: &str, codes: &[&str]| {
+        let mut rows = vec![json!({
+            "stk_cd": whole_code, "stk_nm": "종합", "cur_prc": "+2600.00", "flu_rt": "+0.50",
+            "rising": "400", "stdns": "50", "fall": "300", "upl": "2", "lst": "0", "trde_prica": "10000000"
+        })];
+        for (idx, code) in codes.iter().enumerate() {
+            rows.push(json!({
+                "stk_cd": code, "stk_nm": format!("지수{code}"), "cur_prc": "+1000.00",
+                "flu_rt": format!("+{:.2}", (idx % 5) as f64 * 0.3), "trde_prica": "100000"
+            }));
+        }
+        json!({"all_inds_idex": rows, "return_code": 0, "return_msg": "정상적으로 처리되었습니다"})
+    };
+    let make_ka10051 = |whole_code: &str, codes: &[&str]| {
+        let mut rows = vec![json!({
+            "inds_cd": format!("{whole_code}_AL"), "inds_nm": "종합", "cur_prc": "+260000", "flu_rt": "50",
+            "ind_netprps": "-100", "frgnr_netprps": "+80", "orgn_netprps": "+20"
+        })];
+        for code in codes {
+            rows.push(json!({
+                "inds_cd": format!("{code}_AL"), "inds_nm": format!("지수{code}"), "cur_prc": "+100000", "flu_rt": "10",
+                "ind_netprps": "10", "frgnr_netprps": "-5", "orgn_netprps": "-5"
+            }));
+        }
+        json!({"inds_netprps": rows, "return_code": 0, "return_msg": "정상적으로 처리되었습니다"})
+    };
+
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    h.fake.respond_with("ka20003", 200, make_ka20003("001", &kospi_codes));
+    h.fake.respond_with("ka10051", 200, make_ka10051("001", &kospi_codes));
+    let kospi = h.ok("/api/market-overview/sectors?market=kospi").await;
+    let kospi_sectors = kospi["sectors"]["value"].as_array().unwrap();
+    assert_eq!(kospi_sectors.len(), 23);
+    for excluded in ["002", "003", "004", "027", "604", "605", "999"] {
+        assert!(!kospi_sectors.iter().any(|row| row["code"] == excluded), "{excluded}는 제외돼야 한다");
+    }
+    for sub in ["024", "025"] {
+        let row = kospi_sectors.iter().find(|row| row["code"] == sub).unwrap();
+        assert_eq!(row["partOf"], "021");
+    }
+    assert!(kospi_sectors.iter().filter(|row| row["code"] != "024" && row["code"] != "025").all(|row| row["partOf"].is_null()));
+    let kospi_flows = kospi["flows"]["value"].as_array().unwrap();
+    assert!(kospi_flows.iter().any(|row| row["wholeMarket"] == true && row["code"] == "001"));
+    assert_eq!(kospi_flows.len(), 24);
+
+    h.fake.respond_with("ka20003", 200, make_ka20003("101", &kosdaq_codes));
+    h.fake.respond_with("ka10051", 200, make_ka10051("101", &kosdaq_codes));
+    let kosdaq = h.ok("/api/market-overview/sectors?market=kosdaq").await;
+    let kosdaq_sectors = kosdaq["sectors"]["value"].as_array().unwrap();
+    assert_eq!(kosdaq_sectors.len(), 21);
+    for excluded in ["106", "138", "139", "140", "142", "143", "144", "145", "150", "151", "160", "165", "998"] {
+        assert!(!kosdaq_sectors.iter().any(|row| row["code"] == excluded), "{excluded}는 제외돼야 한다");
+    }
+    assert!(kosdaq_sectors.iter().all(|row| row["partOf"].is_null()));
+    let kosdaq_flows = kosdaq["flows"]["value"].as_array().unwrap();
+    assert!(kosdaq_flows.iter().any(|row| row["wholeMarket"] == true && row["code"] == "101"));
+    assert_eq!(kosdaq_flows.len(), 22);
+
+    let shared_dir = h._tmp.path().join("legacy-shared");
+    let legacy_body: server::shared_data::OverviewBody = serde_json::from_value(json!({
+        "kospi": {
+            "index": null,
+            "sectors": {
+                "context": {"market": "kospi", "phase": "regular", "receivedAt": at(MONDAY, 10, 0, 0).unix(), "source": "kiwoom"},
+                "sectors": {
+                    "status": "ok",
+                    "value": [
+                        {"code": "002", "name": "대형주", "level": 3000.0, "changeRate": 1.0, "tradeValueEok": 50000.0},
+                        {"code": "027", "name": "제조", "level": 2000.0, "changeRate": 0.5, "tradeValueEok": 40000.0},
+                        {"code": "013", "name": "전기/전자", "level": 3100.0, "changeRate": 1.2, "tradeValueEok": 30000.0},
+                        {"code": "024", "name": "증권", "level": 1800.0, "changeRate": 2.1, "tradeValueEok": 2000.0},
+                        {"code": "999", "name": "미등록", "level": 100.0, "changeRate": 0.0, "tradeValueEok": 10.0}
+                    ]
+                },
+                "flows": {
+                    "status": "ok",
+                    "value": [
+                        {"code": "001", "name": "종합", "wholeMarket": true, "individualEok": -100, "foreignEok": 80, "institutionEok": 20},
+                        {"code": "002", "name": "대형주", "wholeMarket": false, "individualEok": -50, "foreignEok": 40, "institutionEok": 10},
+                        {"code": "024", "name": "증권", "wholeMarket": false, "individualEok": 5, "foreignEok": -3, "institutionEok": -2}
+                    ]
+                }
+            },
+            "flow": [],
+            "turnover": [],
+            "streaks": null
+        },
+        "kosdaq": {"index": null, "sectors": null, "flow": [], "turnover": [], "streaks": null}
+    }))
+    .unwrap();
+    let legacy_header = server::shared_data::Header::new(
+        server::shared_data::DataKind::MarketOverview,
+        KstDate::new(2026, 11, MONDAY).unwrap(),
+        at(MONDAY, 10, 0, 0).unix(),
+        at(MONDAY, 10, 0, 0).unix(),
+        vec![server::shared_data::SourceKey { key_name: "rest-01".into(), broker: server::shared_data::Broker::Kiwoom }],
+    );
+    server::shared_data::write_snapshot(&shared_dir, legacy_header, legacy_body).unwrap();
+    h.state.shared_data.enable(shared_dir.clone());
+    h.state.shared_data.poll_once(&shared_dir).await;
+
+    let legacy_res = h.ok("/api/market-overview/sectors?market=kospi").await;
+    let legacy_sectors = legacy_res["sectors"]["value"].as_array().unwrap();
+    assert_eq!(legacy_sectors.len(), 2);
+    assert_eq!(legacy_sectors[0]["code"], "013");
+    assert!(legacy_sectors[0]["partOf"].is_null());
+    assert_eq!(legacy_sectors[1]["code"], "024");
+    assert_eq!(legacy_sectors[1]["partOf"], "021");
+    let legacy_flows = legacy_res["flows"]["value"].as_array().unwrap();
+    assert_eq!(legacy_flows.len(), 2);
+    assert!(legacy_flows.iter().any(|row| row["wholeMarket"] == true && row["code"] == "001"));
+    assert!(legacy_flows.iter().any(|row| row["code"] == "024"));
 }

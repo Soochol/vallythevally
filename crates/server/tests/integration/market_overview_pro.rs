@@ -552,11 +552,11 @@ async fn pro_endpoint_serves_all_four_blocks_scopes_properly_and_makes_zero_brok
         today,
         AS_OF,
         vec![
-            MarketOverviewSector { code: "013".into(), name: "전기전자".into(), level: 1000.0, change_rate: 2.5, trade_value_eok: 500.0 },
-            MarketOverviewSector { code: "005".into(), name: "음식료".into(), level: 500.0, change_rate: -0.5, trade_value_eok: 100.0 },
+            MarketOverviewSector { code: "013".into(), name: "전기전자".into(), level: 1000.0, change_rate: 2.5, trade_value_eok: 500.0, part_of: None },
+            MarketOverviewSector { code: "005".into(), name: "음식료".into(), level: 500.0, change_rate: -0.5, trade_value_eok: 100.0, part_of: None },
         ],
         vec![
-            MarketOverviewSector { code: "201".into(), name: "코스닥 IT".into(), level: 800.0, change_rate: 3.1, trade_value_eok: 300.0 },
+            MarketOverviewSector { code: "129".into(), name: "코스닥 IT".into(), level: 800.0, change_rate: 3.1, trade_value_eok: 300.0, part_of: None },
         ],
     );
     write_samples_file(
@@ -1065,7 +1065,7 @@ async fn session_dna_and_rrg_reject_stale_previous_day_snapshots_and_sectors() {
         &h.shared,
         yesterday,
         yesterday_ts,
-        vec![MarketOverviewSector { code: "013".into(), name: "전기전자".into(), level: 1000.0, change_rate: 9.0, trade_value_eok: 500.0 }],
+        vec![MarketOverviewSector { code: "013".into(), name: "전기전자".into(), level: 1000.0, change_rate: 9.0, trade_value_eok: 500.0, part_of: None }],
         vec![],
     );
     h.poll().await;
@@ -1285,7 +1285,7 @@ async fn weekend_pro_endpoint_retains_latest_friday_closing_boards() {
         &h.shared,
         friday,
         friday_ts,
-        vec![MarketOverviewSector { code: "013".into(), name: "전기전자".into(), level: 1000.0, change_rate: 1.5, trade_value_eok: 500.0 }],
+        vec![MarketOverviewSector { code: "013".into(), name: "전기전자".into(), level: 1000.0, change_rate: 1.5, trade_value_eok: 500.0, part_of: None }],
         vec![],
     );
     h.poll().await;
@@ -1633,4 +1633,52 @@ fn session_dna_futures_uses_futures_windows_does_not_double_count_all_scope_and_
     }))
     .unwrap();
     assert!(legacy_dna.windows[0].futures.is_none());
+}
+
+#[tokio::test]
+async fn rrg_sectors_excludes_bundle_and_unknown_indices_from_shared_board() {
+    let today = day(2026, 11, 9);
+    let h = Harness::start(at(today, 10, 0, 0), vec![], vec![]).await;
+    let row = |code: &str, name: &str, rate: f64| MarketOverviewSector {
+        code: code.into(),
+        name: name.into(),
+        level: 1000.0,
+        change_rate: rate,
+        trade_value_eok: 500.0,
+        part_of: None,
+    };
+    write_overview_sectors(
+        &h.shared,
+        today,
+        AS_OF,
+        vec![
+            row("002", "대형주", 5.0),
+            row("027", "제조", 4.5),
+            row("013", "전기/전자", 2.1),
+            row("024", "증권", 1.8),
+            row("999", "미등록", 9.0),
+        ],
+        vec![
+            row("106", "제조", 4.0),
+            row("150", "KOSDAQ 150", 3.5),
+            row("129", "IT 서비스", 2.4),
+            row("998", "미등록", 8.0),
+        ],
+    );
+    h.poll().await;
+
+    let (status, body) = h.get("/api/market-overview/pro?scope=all").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["rrg"]["status"], "ok");
+    let codes: Vec<&str> = body["rrg"]["value"]["sectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["code"].as_str().unwrap())
+        .collect();
+    assert_eq!(codes.len(), 3, "{codes:?}");
+    assert!(codes.contains(&"013") && codes.contains(&"024") && codes.contains(&"129"));
+    for excluded in ["002", "027", "106", "150", "999", "998"] {
+        assert!(!codes.contains(&excluded), "{excluded}는 RRG 업종에서 제외돼야 한다");
+    }
 }

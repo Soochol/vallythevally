@@ -8,6 +8,7 @@ const makeSector = (code: string, changeRate: number, tradeValueEok = 1000): Mar
   level: 100,
   changeRate,
   tradeValueEok,
+  partOf: null,
 });
 
 describe("pickSectorHighlights", () => {

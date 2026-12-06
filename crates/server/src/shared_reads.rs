@@ -19,7 +19,7 @@ pub fn overview_index(shared: &SharedData, query: &HashMap<String, String>) -> R
 
 pub fn overview_sectors(shared: &SharedData, query: &HashMap<String, String>) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
     let params = OverviewParams::parse(query)?;
-    shared_card(shared, params.market, "업종 칸", |cards| cards.sectors.as_ref())
+    shared_card(shared, params.market, "업종 칸", |cards| cards.sectors.as_ref()).map(|Json(card)| Json(crate::market_overview::filter_sectors_card(card)))
 }
 
 pub fn overview_flow(shared: &SharedData, query: &HashMap<String, String>) -> Result<Json<MarketOverviewFlowCard>, ApiFailure> {

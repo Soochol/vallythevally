@@ -7,6 +7,7 @@ use super::dto::{
     MarketOverviewPart, MarketOverviewRrg, MarketOverviewRrgPoint, MarketOverviewRrgQuadrant, MarketOverviewRrgSeries, MarketOverviewScope,
     MarketOverviewSector,
 };
+use super::sector_taxonomy::is_tracked_sector;
 use crate::api::{self, Market};
 use crate::kiwoom_themes::{StoredCatalog, members_of};
 use crate::shared_data::{IntradayThemesBody, Loaded, OverviewBody, SnapshotBody};
@@ -331,7 +332,7 @@ fn build_sector_series(
         if let Some(card) = board.body.market(market).sectors.as_ref()
             && let MarketOverviewPart::Ok { value } = &card.sectors
         {
-            rows.extend(value.iter());
+            rows.extend(value.iter().filter(|sector| is_tracked_sector(market, &sector.code)));
         }
     }
     if rows.is_empty() {
