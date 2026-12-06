@@ -200,7 +200,10 @@ export const usePhoneAlertsStore = create<PhoneAlertsState>()((set, get) => ({
   },
 }));
 
-export function startScreenerEntryObserver(): () => void {
+let activeObserverRefs = 0;
+let stopActiveObserver: (() => void) | null = null;
+
+function createScreenerEntryObserver(): () => void {
   let previousRuns = useScreenerStore.getState().runs;
 
   const unsubscribeScreener = useScreenerStore.subscribe((state) => {
@@ -236,6 +239,23 @@ export function startScreenerEntryObserver(): () => void {
     unsubscribeScreener();
     if (typeof window !== "undefined") {
       window.removeEventListener("storage", onStorage);
+    }
+  };
+}
+
+export function startScreenerEntryObserver(): () => void {
+  if (activeObserverRefs === 0) {
+    stopActiveObserver = createScreenerEntryObserver();
+  }
+  activeObserverRefs += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    activeObserverRefs = Math.max(0, activeObserverRefs - 1);
+    if (activeObserverRefs === 0 && stopActiveObserver !== null) {
+      stopActiveObserver();
+      stopActiveObserver = null;
     }
   };
 }

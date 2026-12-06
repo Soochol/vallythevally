@@ -8,9 +8,11 @@ import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useServerModeStore } from "../../public-mode/serverMode";
 import { useAccountStore } from "../../stores/account";
 import { chartWindows, DEFAULT_LAYOUT } from "../../stores/layout";
+import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { usePhoneAlertsStore } from "../phone-alerts/alertStore";
 import {
   createScreenRegistry,
   PHONE_VISIBILITY_GRACE_MS,
@@ -37,6 +39,8 @@ beforeEach(() => {
   setDocumentVisibility("visible");
   useSelectionStore.setState({ dialog: null, phoneTab: "home" });
   usePhoneShellStore.setState({ unreadAlerts: 0, symbol: "005930", lastTab: "home" });
+  usePhoneAlertsStore.setState({ records: [], disabledScreenIds: [] });
+  useScreenerStore.setState({ runs: {} });
 });
 
 resetDomAfterEach();
@@ -242,7 +246,7 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
     expect(screen.queryByRole("navigation", { name: "휴대폰 탭" })).toBeNull();
   });
 
-  it("더보기에 있던 모든 항목이 탐색과 내 것 탭에 배치되고 공개 모드에서도 계정 카드가 보인다", () => {
+  it("더보기에 있던 모든 항목이 탐색과 내 것 탭에 배치되고 공개 모드에서도 계정 카드가 보인다", async () => {
     const signedIn: AccountStatus = {
       state: "signed_in",
       provider: "naver",
@@ -268,16 +272,77 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
       </MemoryRouter>,
     );
 
+    await waitFor(() => {
+      const explorePane = document.querySelector("[data-phone-pane='explore']");
+      expect(explorePane?.textContent).toContain("스크리너");
+    });
     const explorePane = document.querySelector("[data-phone-pane='explore']")!;
     for (const label of ["스크리너", "수급", "히트맵", "ETF"]) {
       expect(explorePane.textContent).toContain(label);
     }
 
     fireEvent.click(screen.getByRole("navigation", { name: "휴대폰 탭" }).querySelector("[data-phone-tab='me']")!);
+    await waitFor(() => expect(screen.getByRole("region", { name: "계정" })).toBeTruthy());
     const mePane = document.querySelector("[data-phone-pane='me']")!;
-    expect(screen.getByRole("region", { name: "계정" })).toBeTruthy();
     for (const label of ["매매 복기", "백테스트", "모으기", "계정 설정", "일반 · 화면 설정"]) {
       expect(mePane.textContent).toContain(label);
     }
+  });
+
+  it("알림 탭을 열기 전에 발생한 스크리너 진입도 기록되고 읽지 않은 점에 반영된다", () => {
+    const screenDef = {
+      id: "scr-pre-open",
+      name: "사전 진입 감시",
+      markets: [],
+      exclude: [],
+      conditions: [{ kind: "new_high" as const, period: "D" as const, recentBars: 5, field: "high" as const, n: 20 }],
+    };
+    const makeRow = (symbol: string, name: string) => ({
+      symbol,
+      name,
+      close: 50_000,
+      changeRate: 3.1,
+      matchedDate: "2026-11-09",
+      latestBarDate: "2026-11-09",
+      provisional: false,
+    });
+    const makeResult = (rows: ReturnType<typeof makeRow>[]) => ({
+      asOf: "2026-11-09",
+      collectionStartedAt: 1_794_186_000,
+      collectionCompletedAt: 1_794_186_010,
+      missingSummary: 0,
+      universe: 2_000,
+      excluded: { listedTooShort: 0, historyShort: 0, unconfirmed: 0 },
+      rows,
+    });
+
+    const registry = createScreenRegistry({});
+    const { container } = render(
+      <MemoryRouter initialEntries={["/?tab=home"]}>
+        <PhoneShell
+          page="workspace"
+          cell={DEFAULT_CELL}
+          info={undefined}
+          status={{ kind: "loading" }}
+          onStatus={() => {}}
+          registry={registry}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(container.querySelector("[data-unread-dot='false']")).toBeTruthy();
+
+    act(() => {
+      useScreenerStore.getState().beginLivePoll(screenDef);
+      useScreenerStore.getState().recordLiveResult(screenDef, makeResult([makeRow("005930", "삼성전자")]));
+      useScreenerStore.getState().beginLivePoll(screenDef);
+      useScreenerStore
+        .getState()
+        .recordLiveResult(screenDef, makeResult([makeRow("005930", "삼성전자"), makeRow("000660", "SK하이닉스")]));
+    });
+
+    expect(usePhoneAlertsStore.getState().records).toHaveLength(1);
+    expect(usePhoneAlertsStore.getState().records[0]?.symbol).toBe("000660");
+    expect(container.querySelector("[data-unread-dot='true']")).toBeTruthy();
   });
 });

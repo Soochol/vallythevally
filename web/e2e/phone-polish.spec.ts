@@ -125,7 +125,7 @@ test("관심종목 편집 모드는 끌기 손잡이 하나로 순서를 바꾸�
 });
 
 test("휴대폰 차트 지표 범례 줄은 높이 44px 한 덩어리 단추로 동작한다", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/?screen=stock");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   const volumeRow = cell(page).locator("[data-indicator-row]").filter({ hasText: "거래량" });
@@ -138,17 +138,16 @@ test("휴대폰 차트 지표 범례 줄은 높이 44px 한 덩어리 단추로 
   await page.getByRole("button", { name: "지표", exact: true }).click();
   const addDialog = page.getByRole("dialog", { name: "지표 더하기" });
   await expect(addDialog).toBeVisible();
-  const input = addDialog.getByRole("combobox", { name: "지표·비교 찾기" });
-  await input.fill("이평 9");
-  await input.press("Enter");
+  await addDialog.getByRole("button", { name: "MA 10", exact: true }).click();
   await page.keyboard.press("Escape");
+  await expect(addDialog).toHaveCount(0);
 
   const foldBtn = cell(page).locator("[data-indicator-fold]:visible");
   if (await foldBtn.count()) {
     expect((await foldBtn.first().boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
     await foldBtn.first().click();
   }
-  const maRow = cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" });
+  const maRow = cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 10" });
   await expect(maRow).toBeVisible();
   const maBox = (await maRow.boundingBox())!;
   expect(maBox.height).toBeGreaterThanOrEqual(43.5);
@@ -156,7 +155,7 @@ test("휴대폰 차트 지표 범례 줄은 높이 44px 한 덩어리 단추로 
   await expectNoHorizontalScroll(page);
 
   await maRow.click({ position: { x: Math.max(4, maBox.width - 6), y: maBox.height / 2 } });
-  await expect(page.getByRole("dialog", { name: /이동평균/ })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "지표 더하기" })).toBeVisible();
 });
 
 const THEME_COMBOS = [
@@ -172,8 +171,9 @@ test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 �
     body: { symbol: "005930", upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
   });
   scenario.reply((url) => url.pathname === "/api/symbols/005930/order-book", { body: sampleBook("005930", 70_000) });
-  await page.goto("/?symbol=005930");
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  await page.goto("/?tab=watch");
+  const watchSection = page.locator("section[aria-label='관심종목']");
+  await expect(watchSection).toContainText("삼성전자");
 
   for (const { style, theme } of THEME_COMBOS) {
     await page.evaluate(({ s, t }) => {
@@ -183,14 +183,12 @@ test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 �
 
     const bgColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
 
-    const watch = await openWatchlist(page);
-
     const activeTab = page.getByRole("navigation", { name: "휴대폰 탭" }).locator('[aria-current="page"]');
     const tabPairs = await inkAndFill(activeTab);
     const tabContrast = await contrastOf(page, tabPairs, bgColor);
     expect(tabContrast[0], `${style}-${theme} active tab`).toBeGreaterThanOrEqual(4.5);
 
-    const firstRow = watch.locator('li[data-code="005930"]');
+    const firstRow = watchSection.locator('li[data-code="005930"]');
     await dispatchPointerDrag(firstRow.locator("[data-swipe-surface]"), -72, 2);
     const removeBtn = firstRow.getByRole("button", { name: "삼성전자 빼기", exact: true });
     await expect(removeBtn).toBeVisible();
@@ -199,29 +197,38 @@ test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 �
     await dispatchPointerDrag(firstRow.locator("[data-swipe-surface]"), 72, 0);
 
     await firstRow.locator("[data-main]").click();
-    await page.getByRole("button", { name: "호가", exact: true }).click();
-    const bookDialog = page.getByRole("dialog", { name: "삼성전자 호가", exact: true });
-    await expect(bookDialog).toBeVisible();
+    await expect(page).toHaveURL(/screen=stock/);
+    const priceCell = page.locator('[data-book-row="ask"] strong').first();
+    await expect(priceCell).toBeVisible();
+    const bookColors = await priceCell.evaluate((el) => {
+      const panel = el.closest("[data-phone-pane='stock']") ?? document.body;
+      return {
+        priceColor: getComputedStyle(el).color,
+        surfaceBg: getComputedStyle(panel).backgroundColor,
+      };
+    });
+    const [baseRgba, surfaceRgba, priceRgba] = await resolveColors(page, [bgColor, bookColors.surfaceBg, bookColors.priceColor]);
+    const stockSurface = over(surfaceRgba!, baseRgba!);
+    expect(contrastRatio(over(priceRgba!, stockSurface), stockSurface), `${style}-${theme} book price`).toBeGreaterThanOrEqual(4.5);
 
-    const handleColors = await bookDialog.evaluate((dialog) => {
+    await page.getByRole("button", { name: "지표", exact: true }).click();
+    const indicatorDialog = page.getByRole("dialog", { name: "지표 더하기" });
+    await expect(indicatorDialog).toBeVisible();
+    const handleColors = await indicatorDialog.evaluate((dialog) => {
       const handle = dialog.querySelector("[data-sheet-handle] > span")!;
       return {
         handleBg: getComputedStyle(handle).backgroundColor,
         dialogBg: getComputedStyle(dialog).backgroundColor,
       };
     });
-    const [baseRgba, dialogRgba, handleRgba] = await resolveColors(page, [bgColor, handleColors.dialogBg, handleColors.handleBg]);
+    const [dialogRgba, handleRgba] = await resolveColors(page, [handleColors.dialogBg, handleColors.handleBg]);
     const dialogSurface = over(dialogRgba!, baseRgba!);
     const handleComposite = over(handleRgba!, dialogSurface);
     expect(contrastRatio(handleComposite, dialogSurface), `${style}-${theme} sheet handle`).toBeGreaterThanOrEqual(1.2);
-
-    const priceCell = bookDialog.locator('[data-book-row="ask"] strong').first();
-    await expect(priceCell).toBeVisible();
-    const priceColor = await priceCell.evaluate((el) => getComputedStyle(el).color);
-    const [priceRgba] = await resolveColors(page, [priceColor]);
-    expect(contrastRatio(over(priceRgba!, dialogSurface), dialogSurface), `${style}-${theme} book price`).toBeGreaterThanOrEqual(4.5);
-
     await page.keyboard.press("Escape");
-    await expect(bookDialog).toHaveCount(0);
+    await expect(indicatorDialog).toHaveCount(0);
+
+    await page.goBack();
+    await expect(watchSection).toBeVisible();
   }
 });

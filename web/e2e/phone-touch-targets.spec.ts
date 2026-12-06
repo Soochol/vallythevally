@@ -174,9 +174,12 @@ test("스크리너 빈 상태가 휴대폰 문구를 보인다", async ({ page, 
 });
 
 for (const width of [320, 360]) {
-  test(`좁은 폭 ${width}px에서 작업 영역 머리가 가로로 넘치지 않는다`, async ({ page }) => {
+  test(`좁은 폭 ${width}px에서 홈과 종목 허브 머리가 가로로 넘치지 않는다`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await page.goto("/?screen=stock");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
     await expectNoHorizontalScroll(page);
   });

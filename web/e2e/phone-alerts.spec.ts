@@ -230,8 +230,8 @@ test.describe("모바일 알림 탭 실시간 진입 흐름", () => {
     });
 
     await page.clock.install({ time: kstMs("2026-11-09T10:00:00") });
-    await page.goto("/?tab=alerts");
-    await expect(page.locator("[data-phone-pane='alerts']")).toBeVisible();
+    await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
 
     await openPhoneMoreItem(page, "스크리너");
     const screenerAside = page.locator("aside[aria-label='스크리너']");

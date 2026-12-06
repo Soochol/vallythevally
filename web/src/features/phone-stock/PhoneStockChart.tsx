@@ -4,6 +4,7 @@ import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { MarketSocketLike } from "../../api/socket";
 import { useFinancials } from "../../api/financials";
 import { type CellStatus, ChartController } from "../../chart/ChartController";
 import { financialRequest } from "../../chart/indicators/shown";
@@ -38,6 +39,57 @@ import { VenueFallbackBadge } from "../venue/VenuePicker";
 import { usePhoneStockStore } from "./store";
 
 export const PHONE_STOCK_CELL_ID = windowId("phone-stock-chart");
+
+interface GatedSubscription {
+  readonly open: () => () => void;
+  close: (() => void) | null;
+}
+
+interface GatedChartSocket {
+  readonly socket: MarketSocketLike;
+  setLive(next: boolean): boolean;
+}
+
+function createGatedChartSocket(base: MarketSocketLike, initialLive: boolean): GatedChartSocket {
+  let live = initialLive;
+  const entries = new Set<GatedSubscription>();
+
+  const track = (open: () => () => void): (() => void) => {
+    const entry: GatedSubscription = { open, close: live ? open() : null };
+    entries.add(entry);
+    return () => {
+      entries.delete(entry);
+      entry.close?.();
+      entry.close = null;
+    };
+  };
+
+  const socket: MarketSocketLike = {
+    subscribe: (key, handler) => track(() => base.subscribe(key, handler)),
+    subscribeFeed: (request, handler) => track(() => base.subscribeFeed(request, handler)),
+    watch: (listener) => base.watch(listener),
+    setWatch: (symbols, venue) => base.setWatch(symbols, venue),
+    onQuotes: (handler) => base.onQuotes(handler),
+  };
+
+  const setLive = (next: boolean): boolean => {
+    if (next === live) return false;
+    live = next;
+    if (!next) {
+      for (const entry of entries) {
+        entry.close?.();
+        entry.close = null;
+      }
+      return false;
+    }
+    for (const entry of entries) {
+      if (entry.close === null) entry.close = entry.open();
+    }
+    return true;
+  };
+
+  return { socket, setLive };
+}
 
 export interface PhoneStockChartProps {
   readonly symbol: SymbolCode;
@@ -94,6 +146,9 @@ export function PhoneStockChart({
   const sectionEl = useRef<HTMLElement>(null);
   const chartEl = useRef<HTMLDivElement>(null);
   const ctl = useRef<ChartController | null>(null);
+  const gatedSocketRef = useRef<GatedChartSocket | null>(null);
+  const liveActiveRef = useRef(liveActive);
+  liveActiveRef.current = liveActive;
   const [venueAnchor, setVenueAnchor] = useState<HTMLElement | null>(null);
   const [sourceAnchor, setSourceAnchor] = useState<HTMLElement | null>(null);
   const [source, setSource] = useState<ChartSource | null>(null);
@@ -104,11 +159,13 @@ export function PhoneStockChart({
   onOpenIndicatorsRef.current = onOpenIndicators;
 
   useEffect(() => {
+    const gated = createGatedChartSocket(marketSocket, liveActiveRef.current);
+    gatedSocketRef.current = gated;
     const controller = new ChartController(chartEl.current!, {
       cellId: PHONE_STOCK_CELL_ID,
       tokens: readThemeTokens(),
       onStatus: (next) => onStatusRef.current(next),
-      socket: marketSocket,
+      socket: gated.socket,
       onJumpBadge: (next) => useJumpBadgeStore.getState().setJumpBadge(PHONE_STOCK_CELL_ID, next),
       onNotice: (message) => useSelectionStore.getState().showToast(message),
       onIndicatorCommand: (id, command) => {
@@ -128,6 +185,7 @@ export function PhoneStockChart({
       useJumpBadgeStore.getState().clearJumpBadge(PHONE_STOCK_CELL_ID);
       controller.dispose();
       ctl.current = null;
+      gatedSocketRef.current = null;
     };
   }, []);
 
@@ -138,7 +196,9 @@ export function PhoneStockChart({
   }, []);
 
   useEffect(() => {
+    const resumed = gatedSocketRef.current?.setLive(liveActive) ?? false;
     ctl.current?.setActive(liveActive);
+    if (resumed) ctl.current?.reload();
   }, [liveActive]);
 
   useEffect(() => {

@@ -168,6 +168,12 @@
   align-items: center;
   gap: var(--size-2);
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.phone-period-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .phone-period-chip {
@@ -293,7 +299,7 @@
 }
 
 .phone-stock-chart-stage[data-chart-height="expanded"] {
-  height: var(--size-360);
+  height: clamp(var(--size-360), 58dvh, 520px);
 }
 
 .phone-stock-chart-cell {

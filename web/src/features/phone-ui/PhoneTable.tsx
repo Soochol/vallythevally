@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { SortIcon } from "../icons";
 import { type EmptyKind, EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import type { PhoneDensity, PhoneTableSort, SortDirection } from "./types";
@@ -44,6 +44,7 @@ export interface PhoneTableProps<T, K extends string = string> {
   readonly caption?: string;
   readonly ariaLabel?: string;
   readonly className?: string;
+  readonly scrollRef?: Ref<HTMLDivElement>;
 }
 
 export function PhoneTable<T, K extends string = string>({
@@ -64,6 +65,7 @@ export function PhoneTable<T, K extends string = string>({
   caption,
   ariaLabel,
   className = "",
+  scrollRef,
 }: PhoneTableProps<T, K>) {
   if (loading && rows.length === 0) {
     return <Skeleton shape="row" rows={6} retry={onRetry} />;
@@ -122,7 +124,11 @@ export function PhoneTable<T, K extends string = string>({
   };
 
   return (
-    <div data-swipe-ignore="true" className={className ? `phone-table-wrap ${className}` : "phone-table-wrap"}>
+    <div
+      ref={scrollRef}
+      data-swipe-ignore="true"
+      className={className ? `phone-table-wrap ${className}` : "phone-table-wrap"}
+    >
       <table className="phone-table" data-density={density} aria-label={ariaLabel}>
         {caption && <caption className="sr-only">{caption}</caption>}
         <thead>

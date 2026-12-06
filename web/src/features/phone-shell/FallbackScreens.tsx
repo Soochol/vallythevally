@@ -6,24 +6,6 @@ import type { PageId } from "../page-rail/pages";
 import { Attribution } from "../status/attribution";
 import { PhoneShellHeader } from "./PhoneShellHeader";
 
-export interface SimpleFallbackProps {
-  readonly title: string;
-  readonly scrollRef: RefObject<HTMLDivElement | null>;
-  readonly onOpenSearch: () => void;
-  readonly onBack?: () => void;
-}
-
-export function MissingScreenFallback({ title, scrollRef, onOpenSearch, onBack }: SimpleFallbackProps) {
-  return (
-    <div className="phone-shell-screen">
-      <PhoneShellHeader title={title} onOpenSearch={onOpenSearch} onBack={onBack} />
-      <div ref={scrollRef} className="phone-shell-scroll">
-        <EmptyState kind="none" title="준비 중입니다" />
-      </div>
-    </div>
-  );
-}
-
 export interface ExploreFallbackProps {
   readonly scrollRef: RefObject<HTMLDivElement | null>;
   readonly onOpenSearch: () => void;

@@ -139,10 +139,6 @@ export function WatchPanel({ id }: { id: WindowId }) {
   );
 }
 
-export function PhoneWatch() {
-  return null;
-}
-
 type Naming = { kind: "create" } | { kind: "rename"; id: string };
 
 function putGroupIn(list: Watchlist): string {

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { Period } from "../../api/generated/Period";
 import { isPastViewPeriod } from "../../chart/jumpBadge";
 import type { WindowId } from "../../layout/kinds";
@@ -61,12 +61,37 @@ export function PhonePeriodBar({
   const calOpen = useJumpCalendarOpen(cellId);
   const toggleCalendar = useJumpBadgeStore((s) => s.toggleCalendar);
   const [minuteOpen, setMinuteOpen] = useState(false);
+  const navRef = useRef<HTMLElement>(null);
   const minuteTriggerRef = useRef<HTMLButtonElement>(null);
   const calBtnRef = useRef<HTMLButtonElement>(null);
 
   const inMinute = isMinutePeriod(period);
   const calendarChips = compact ? COMPACT_CALENDAR_CHIPS : CALENDAR_CHIPS;
   const showCalendarTrigger = showCalendar && !compact && isPastViewPeriod(period) && jumpBadge === null;
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const selected = nav?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+    if (!nav || !selected) return;
+    let active = true;
+    const keepSelectedVisible = () => {
+      if (active && nav.clientWidth > 0) selected.scrollIntoView({ block: "nearest", inline: "center" });
+    };
+    keepSelectedVisible();
+    const resize = typeof ResizeObserver !== "undefined" ? new ResizeObserver(keepSelectedVisible) : null;
+    if (resize) {
+      resize.observe(nav);
+      for (const chip of nav.children) resize.observe(chip, { box: "border-box" });
+    }
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    fonts?.addEventListener("loadingdone", keepSelectedVisible);
+    void fonts?.ready.then(keepSelectedVisible);
+    return () => {
+      active = false;
+      resize?.disconnect();
+      fonts?.removeEventListener("loadingdone", keepSelectedVisible);
+    };
+  }, [period, compact]);
 
   const chooseMinute = useCallback(
     (next: MinutePeriod) => {
@@ -96,7 +121,7 @@ export function PhonePeriodBar({
       data-testid="phone-period-bar"
       className={className ? `phone-period-bar ${className}` : "phone-period-bar"}
     >
-      <nav aria-label="봉 주기" className="phone-period-nav">
+      <nav ref={navRef} aria-label="봉 주기" className="phone-period-nav">
         <button
           ref={minuteTriggerRef}
           type="button"

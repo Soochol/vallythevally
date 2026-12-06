@@ -1,4 +1,4 @@
-import { memo, type RefObject, useEffect, useMemo, useRef } from "react";
+import { memo, type RefObject, useCallback, useEffect, useMemo, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { useSymbolInfo } from "../../api/queries";
 import {
@@ -116,27 +116,34 @@ export function PhoneWatchTableView({
   onSortChange,
   onOpenStock,
 }: PhoneWatchTableViewProps) {
-  const hostRef = useRef<HTMLDivElement>(null);
+  const [wrapEl, setWrapEl] = useState<HTMLDivElement | null>(null);
+
+  const handleTableScrollRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      scrollRef.current = node;
+      setWrapEl(node);
+    },
+    [scrollRef],
+  );
 
   useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    const wrap = host.querySelector<HTMLDivElement>(".phone-table-wrap");
-    if (!wrap) return;
-    scrollRef.current = wrap;
+    if (!wrapEl) return;
 
     const sync = () => {
-      onScrollMetrics(Math.max(0, wrap.scrollTop), wrap.clientHeight > 0 ? wrap.clientHeight : WATCH_FIRST_PAINT_HEIGHT);
+      onScrollMetrics(
+        Math.max(0, wrapEl.scrollTop),
+        wrapEl.clientHeight > 0 ? wrapEl.clientHeight : WATCH_FIRST_PAINT_HEIGHT,
+      );
     };
     sync();
-    wrap.addEventListener("scroll", sync, { passive: true });
+    wrapEl.addEventListener("scroll", sync, { passive: true });
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(sync) : null;
-    observer?.observe(wrap);
+    observer?.observe(wrapEl);
     return () => {
-      wrap.removeEventListener("scroll", sync);
+      wrapEl.removeEventListener("scroll", sync);
       observer?.disconnect();
     };
-  }, [onScrollMetrics, scrollRef]);
+  }, [wrapEl, onScrollMetrics]);
 
   const columns = useMemo<readonly [PhoneTableColumn<SymbolCode, TableSortKey>, ...PhoneTableColumn<SymbolCode, TableSortKey>[]]>(
     () => [
@@ -179,7 +186,6 @@ export function PhoneWatchTableView({
 
   return (
     <div
-      ref={hostRef}
       className="phone-watch-table-host"
       style={{
         ["--pw-table-pad-top" as string]: `${paddingTop}px`,
@@ -197,6 +203,7 @@ export function PhoneWatchTableView({
         activeRowKey={activeSymbol}
         ariaLabel="관심종목 시세 표"
         emptyTitle="표시할 종목이 없습니다"
+        scrollRef={handleTableScrollRef}
       />
     </div>
   );

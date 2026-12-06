@@ -158,3 +158,27 @@ test("행동 막대의 관심·가격 알림선 시트가 동작하고 입력칸
   await expect(dialog).toHaveCount(0);
   await expect(actionBar.getByRole("button", { name: "알림선 1", exact: true })).toBeVisible();
 });
+
+test("화면이 숨겨진 뒤 5초가 지나면 차트와 호가 구독이 모두 0이 되고 복귀하면 다시 잇는다", async ({ page, scenario }) => {
+  await page.clock.install({ time: Date.parse("2026-11-09T10:30:00+09:00") });
+  await page.goto(`/?screen=stock&code=${CODE}&section=book`);
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  await pollSaved(() => activeFeedCount(scenario, "book")).toBe(1);
+  await pollSaved(() => scenario.live.subscriptions().length).toBeGreaterThan(0);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.fastForward(5_100);
+
+  await pollSaved(() => activeFeedCount(scenario, "book")).toBe(0);
+  await pollSaved(() => scenario.live.subscriptions().length).toBe(0);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await pollSaved(() => activeFeedCount(scenario, "book")).toBe(1);
+  await pollSaved(() => scenario.live.subscriptions().length).toBeGreaterThan(0);
+});

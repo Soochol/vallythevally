@@ -3,17 +3,22 @@ import { emulateSafeArea, expectNoHorizontalScroll, expectSafeAreaRespected, ope
 
 test.use(PHONE);
 
-test("종목 머리와 다섯 탭 줄이 safe-area 안에 놓이고 탭 단추 높이가 48px 이상이다", async ({ page }) => {
+test("홈 머리와 다섯 탭 줄, 종목 머리가 safe-area 안에 놓이고 탭 단추 높이가 48px 이상이다", async ({ page }) => {
   await page.goto("/");
   await emulateSafeArea(page);
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-  const header = page.locator("[class*='grid-area:mhead']");
+  const homeHeader = page.locator("[data-phone-pane='home'] .phone-shell-header");
   await expectSafeAreaRespected(page, tabs);
-  await expectSafeAreaRespected(page, header);
+  await expectSafeAreaRespected(page, homeHeader);
   await expectNoHorizontalScroll(page);
   const buttonHeights = await tabs.getByRole("button").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
   expect(buttonHeights.length).toBe(5);
   for (const height of buttonHeights) expect(height).toBeGreaterThanOrEqual(48);
+
+  await page.goto("/?screen=stock");
+  await emulateSafeArea(page);
+  await expectSafeAreaRespected(page, page.getByTestId("phone-stock-header"));
+  await expectNoHorizontalScroll(page);
 });
 
 test("관심종목 화면이 safe-area 안에 놓인다", async ({ page, scenario }) => {

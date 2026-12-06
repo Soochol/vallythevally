@@ -16,26 +16,22 @@ const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.pars
 
 test.use(PHONE);
 
-test("다섯 탭을 오가고 화면 파일이 없는 탭은 준비 중입니다를 보이며 뒤로 가기와 탐색 두 번 검색이 동작한다", async ({ page }) => {
+test("다섯 탭을 오가고 홈 기본 진입과 알림 화면, 뒤로 가기, 탐색 두 번 검색이 동작한다", async ({ page }) => {
   await page.goto("/");
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
   await expect(tabs.getByRole("button")).toHaveCount(5);
-
-  await tabs.locator("[data-phone-tab='home']").click();
-  await expect(page).toHaveURL(/tab=home/);
   await expect(tabs.locator("[data-phone-tab='home']")).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("[data-phone-pane='home']")).toContainText("준비 중입니다");
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.locator("[data-phone-pane='home']").getByRole("button", { name: "종목 검색", exact: true })).toBeVisible();
   await expectNoHorizontalScroll(page);
 
   await tabs.locator("[data-phone-tab='alerts']").click();
   await expect(page).toHaveURL(/tab=alerts/);
   await expect(tabs.locator("[data-phone-tab='alerts']")).toHaveAttribute("aria-current", "page");
-  await expect(page.locator("[data-phone-pane='alerts']")).toContainText("준비 중입니다");
+  await expect(page.locator("[data-phone-pane='alerts']")).toContainText("받은 알림이 없습니다");
 
   await page.goBack();
-  await expect(page).toHaveURL(/tab=home/);
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(tabs.locator("[data-phone-tab='home']")).toHaveAttribute("aria-current", "page");
 
   await tabs.locator("[data-phone-tab='explore']").click();
@@ -63,9 +59,9 @@ test("다섯 탭을 오가고 화면 파일이 없는 탭은 준비 중입니다
   await expect(tabs.locator("[data-phone-tab='me']")).toHaveAttribute("aria-current", "page");
 });
 
-test("관심종목·스크리너가 열린 채 다른 탭으로 가면 닫히고 종목 화면으로 돌아오면 차트가 보인다", async ({ page }) => {
+test("관심종목·스크리너가 열린 채 다른 탭으로 가면 숨겨지고 종목 화면으로 돌아오면 차트가 보인다", async ({ page }) => {
   await page.goto("/");
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
 
   await tabs.locator("[data-phone-tab='watch']").click();
@@ -73,7 +69,7 @@ test("관심종목·스크리너가 열린 채 다른 탭으로 가면 닫히고
   await expect(tabs.locator("[data-phone-tab='watch']")).toHaveAttribute("aria-current", "page");
 
   await tabs.locator("[data-phone-tab='home']").click();
-  await expect(page.locator("section[aria-label='관심종목']")).toHaveCount(0);
+  await expect(page.locator("section[aria-label='관심종목']")).toBeHidden();
 
   await openPhoneMoreItem(page, "스크리너");
   await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
@@ -81,7 +77,7 @@ test("관심종목·스크리너가 열린 채 다른 탭으로 가면 닫히고
   await expect(page.locator("aside[aria-label='스크리너']")).toHaveCount(0);
 
   await page.goto("/?screen=stock");
-  await expect(cell(page)).toBeVisible();
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 });
 
 test("랜딩과 로그아웃 화면에는 하단 탭 줄이 없다", async ({ page, scenario }) => {
