@@ -542,6 +542,12 @@ pub struct Usage {
     pub trs: Vec<TrUsage>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QueueDepth {
+    pub queued: usize,
+    pub abandoned: usize,
+}
+
 struct Job {
     once: Option<SendOnce>,
     admit: Option<Admission>,
@@ -868,6 +874,23 @@ impl KiwoomRest {
         self.inner.usage()
     }
 
+    pub fn queue_depth(&self, api_id: impl Into<Endpoint>) -> QueueDepth {
+        let api_id = api_id.into();
+        let q = self.inner.lock();
+        let mut queued = 0;
+        let mut abandoned = 0;
+        for id in q.lanes.iter().flatten() {
+            let job = &q.jobs[id];
+            if job.key.api_id == api_id {
+                queued += 1;
+                if job.is_abandoned() {
+                    abandoned += 1;
+                }
+            }
+        }
+        QueueDepth { queued, abandoned }
+    }
+
     pub fn auth(&self) -> &KiwoomAuth {
         &self.inner.auth
     }
@@ -1154,7 +1177,6 @@ impl Inner {
             if once.is_none() {
                 q.by_key.insert(key.clone(), id);
             }
-            tracing::trace!(api_id = key.api_id.as_str(), "키움 대기열에 요청을 넣었습니다");
             q.jobs.insert(
                 id,
                 Job {
