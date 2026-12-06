@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import { barInterval } from "../../chart/crosshairSync";
-import { replayDate, replayView } from "./replay";
+import { filterProgramDays, replayDate, replayView } from "./replay";
 
 const MIDNIGHT = Date.UTC(2026, 10, 22, 15, 0, 0) / 1000;
 const at = (hour: number, minute: number, second = 0) => MIDNIGHT + hour * 3600 + minute * 60 + second;
@@ -231,4 +231,13 @@ test("replayView는 availableDays가 주어지면 첫 수집일 이전과 범위
       detail: null,
     },
   });
+});
+
+test("filterProgramDays는 archiveDays를 제외하고 비어 있으면 원본을 그대로 반환한다", () => {
+  const days = ["20261102", "20261106", "20261109"];
+  expect(filterProgramDays(days, undefined)).toBe(days);
+  expect(filterProgramDays(days, [])).toBe(days);
+  expect(filterProgramDays(days, new Set())).toBe(days);
+  expect(filterProgramDays(days, ["20261102"])).toEqual(["20261106", "20261109"]);
+  expect(filterProgramDays(days, new Set(["20261102", "20261106", "20261109"]))).toEqual([]);
 });

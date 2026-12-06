@@ -3,6 +3,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { windowId } from "../../layout/kinds";
 import type { ActiveTickReplayState } from "../../stores/tickReplay";
 import { REPLAY_REASON } from "../book-replay/replay";
+import { tickScrubOverlayFor } from "../book-replay/replayControls";
 import type { ReplayEngineFrame } from "../replay-core/replayEngine";
 import { kstMidnightUnix, type ReplaySession } from "../replay-core/replayModel";
 import { projectTickReplayBook, projectTickReplayProgram, projectTickReplayTrades } from "./projections";
@@ -211,26 +212,35 @@ describe("tick-replay projections", () => {
     const edge = {
       kind: "before_earliest" as const,
       title: "이 날짜 이전 자료는 없습니다" as const,
-      detail: "11/26부터 있습니다",
+      detail: "11/02부터 있습니다",
+    };
+    const programEdge = {
+      kind: "before_earliest" as const,
+      title: "이 날짜 이전 자료는 없습니다" as const,
+      detail: "11/06부터 있습니다",
     };
     const emptyActive = makeActive({
-      load: { kind: "empty", reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다", edge },
+      load: { kind: "empty", edge, programEdge },
       session: null,
+    });
+    expect(tickScrubOverlayFor(emptyActive, false)).toEqual({
+      testId: "tick-replay-error",
+      text: "이 날짜 이전 자료는 없습니다 · 11/02부터 있습니다",
     });
     expect(projectTickReplayBook(emptyActive, null)).toEqual({
       kind: "none",
-      reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다",
+      reason: "이 날짜 이전 자료는 없습니다 · 11/02부터 있습니다",
       edge,
     });
     expect(projectTickReplayTrades(emptyActive, null, 0)).toEqual({
       kind: "none",
-      reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다",
+      reason: "이 날짜 이전 자료는 없습니다 · 11/02부터 있습니다",
       edge,
     });
     expect(projectTickReplayProgram(emptyActive, null)).toEqual({
       kind: "none",
-      reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다",
-      edge,
+      reason: "이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다",
+      edge: programEdge,
     });
   });
 });

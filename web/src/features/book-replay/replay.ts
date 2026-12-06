@@ -5,7 +5,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { BarInterval } from "../../chart/crosshairSync";
 import { toChartTime } from "../../chart/time";
 import type { BookView } from "../book/bookModel";
-import { formatHistoryEdgeLine, HISTORY_EDGE_TITLE, resolveHistoryEdge, type HistoryEdge } from "../history-edge/historyEdge";
+import { HISTORY_EDGE_TITLE, resolveHistoryEdgeNotice, type HistoryEdge } from "../history-edge/historyEdge";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { TradeRow } from "../trades/tape";
 
@@ -202,6 +202,15 @@ export function replayReference(
   };
 }
 
+export function filterProgramDays(
+  days: readonly string[],
+  archiveDays: ReadonlySet<string> | readonly string[] | undefined,
+): readonly string[] {
+  if (archiveDays === undefined) return days;
+  const archive = archiveDays instanceof Set ? archiveDays : new Set(archiveDays);
+  return archive.size === 0 ? days : days.filter((day) => !archive.has(day));
+}
+
 export function todayRefreshDelayMs(
   day: BookReplayDay,
   bar: BarInterval,
@@ -232,13 +241,15 @@ export function replayView(
 ): ReplayView {
   if (now < bar.end) return { kind: "none", reason: REPLAY_REASON.inProgress };
   if (day.coverage === "day_not_collected" || day.coverage === "symbol_not_collected") {
-    const edge = resolveHistoryEdge({
-      requestedDate: day.date,
-      availableDays,
-      absence: day.coverage,
-      today,
-    });
-    return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
+    return {
+      kind: "none",
+      ...resolveHistoryEdgeNotice({
+        requestedDate: day.date,
+        availableDays,
+        absence: day.coverage,
+        today,
+      }),
+    };
   }
   if (day.covered.length === 0) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered };
   const at = bar.end - 1;

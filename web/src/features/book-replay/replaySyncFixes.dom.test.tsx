@@ -6,7 +6,6 @@ import { TODAY_REFETCH_MS } from "../../api/bookReplay";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import type { BookReplayProgramDay } from "../../api/generated/BookReplayProgramDay";
 import type { BookReplayTrades } from "../../api/generated/BookReplayTrades";
-import type { BrokerDay } from "../../api/generated/BrokerDay";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { barInterval } from "../../chart/crosshairSync";
 import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
@@ -18,23 +17,20 @@ import { marketSocket } from "../../stores/realtime";
 import { useServerClock } from "../../stores/serverClock";
 import { DEFAULT_PLAYBACK_PREFS, useTickReplayStore } from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
-import { installMockWebSocket, renderWithProviders, stubFetch } from "../../test/domHarness";
+import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { BookWindow } from "../book/BookWindow";
-import { BrokersWindow } from "../brokers/BrokersWindow";
 import { OrderWindow } from "../order/OrderWindow";
 import { BASE, ORDER_BOOK, setupOrderEnv } from "../order/orderTestHarness";
 import { TradesWindow } from "../trades/TradesWindow";
 import { REPLAY_REASON } from "./replay";
+import { useBookReplay } from "./useBookReplay";
 import { useProgramReplay } from "./useProgramReplay";
 import { useTradesReplay } from "./useTradesReplay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 const CODE = "005930" as SymbolCode;
 const TODAY = "20261123";
-const PAST_A = "20261120";
-const PAST_B = "20261119";
-const PAST_C = "20261118";
 
 const unixKst = (isoDate: string, clock: string) => Date.parse(`${isoDate}T${clock}+09:00`) / 1000;
 const secAt = (hour: number, minute: number, second = 0) => hour * 3600 + minute * 60 + second;
@@ -48,6 +44,7 @@ function pointedCursor(isoDate: string, compactDate: string, barHour: number, ba
     symbol: CODE,
     bar,
     date: compactDate,
+    today: TODAY,
     at,
     secondOfDay: secAt(barHour, endMinute, 59),
     minute: barHour * 60 + endMinute,
@@ -369,131 +366,52 @@ test("useTradesReplay does not leak placeholder data across untilSec, venue, or 
   view.client.clear();
 });
 
-test("BrokersWindow shows loading across past-day switches, hides cards with EmptyState during gap, and uses BrokerDay.coverage", async () => {
+test("useBookReplay does not poll past-day failures every TODAY_REFETCH_MS but retries today failures", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(Date.parse("2026-11-23T10:00:00+09:00"));
-  useServerClock.setState({ serverTimeOrigin: null });
+  useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-23T10:00:00+09:00") - performance.now() });
+  useUiStore.setState({ prefs: { ...DEFAULT_UI_PREFS, bookReplay: true } });
 
-  useUiStore.setState({
-    prefs: {
-      ...DEFAULT_UI_PREFS,
-      bookReplay: true,
-    },
-  });
-  useLayoutStore.setState((s) => ({
-    ...s,
-    layout: {
-      ...s.layout,
-      windows: [
-        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
-        { id: windowId("brokers-0"), link: "a", kind: "brokers" },
-      ],
-    },
-  }));
-
-  let resolvePastB: ((reply: { body: BrokerDay }) => void) | null = null;
+  const callsByDate = new Map<string, number>();
   stubFetch(({ pathname, url }) => {
     if (pathname === "/api/book-replay/access") return { body: { available: true } };
-    if (pathname === `/api/symbols/${CODE}`) {
-      return { body: { code: CODE, name: "삼성전자", kind: "stock", market: "kospi", nxtEnabled: true } };
-    }
-    if (pathname === `/api/symbols/${CODE}/brokers`) {
-      const date = url.searchParams.get("date");
-      if (date === PAST_A) {
-        const body: BrokerDay = {
-          symbol: CODE,
-          date: PAST_A,
-          source: "store",
-          coverage: "collected",
-          snapshots: [
-            {
-              t: unixKst("2026-11-20", "09:04:00"),
-              buys: [{ code: "151", name: "키움", qty: 500, qtyChange: 500 }],
-              sells: [{ code: "141", name: "삼성", qty: 200, qtyChange: 200 }],
-            },
-          ],
-          gaps: [[unixKst("2026-11-20", "09:20:00"), unixKst("2026-11-20", "09:26:00")]],
-          live: false,
-          cursor: "s:0",
-          reset: true,
-        };
-        return { body };
-      }
-      if (date === PAST_B) {
-        return new Promise<{ body: BrokerDay }>((resolve) => {
-          resolvePastB = resolve;
-        });
-      }
-      if (date === PAST_C) {
-        const body: BrokerDay = {
-          symbol: CODE,
-          date: PAST_C,
-          source: "none",
-          coverage: "day_not_collected",
-          snapshots: [],
-          gaps: [],
-          live: false,
-          cursor: "",
-          reset: true,
-        };
-        return { body };
-      }
+    if (pathname === `/api/symbols/${CODE}/book-replay/days`) return { body: { symbol: CODE, days: ["20261120", TODAY] } };
+    if (pathname === `/api/symbols/${CODE}/book-replay`) {
+      const date = url.searchParams.get("date") ?? "";
+      callsByDate.set(date, (callsByDate.get(date) ?? 0) + 1);
+      return {
+        status: 500,
+        body: { error: { code: "internal", message: "boom", reason: null, retryAt: null, manualActionRequired: false } },
+      };
     }
     return { body: {} };
   });
-  installMockWebSocket(marketSocket, { serverTime: unixKst("2026-11-23", "10:00:00") });
+
+  function BookReplayProbe() {
+    const view = useBookReplay(CODE);
+    return <div data-testid="book-probe" data-kind={view.kind} data-reason={view.kind === "none" ? view.reason : ""} />;
+  }
 
   useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
-  const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
+  const view = renderWithProviders(<BookReplayProbe />);
 
-  await waitFor(() => expect(screen.getByTestId("brokers-window").getAttribute("data-replay")).toBe("past"));
-  expect(screen.getAllByTestId("broker-card").length).toBeGreaterThan(0);
-
-  await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-20", "09:20:00"), "5m"), 71_300);
-  });
-  await waitFor(() => expect(screen.getByTestId("brokers-window").getAttribute("data-replay")).toBe("none"));
-  expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.gap);
-  expect(screen.queryAllByTestId("broker-card")).toHaveLength(0);
-  expect(screen.getAllByText(REPLAY_REASON.gap).length).toBeGreaterThanOrEqual(2);
+  await waitFor(() => expect(screen.getByTestId("book-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.failed));
+  expect(callsByDate.get("20261120")).toBe(1);
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-19", "09:00:00"), "5m"), 70_900);
+    vi.advanceTimersByTime(TODAY_REFETCH_MS * 2 + 1_000);
   });
-  await waitFor(() => expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.loading));
-  expect(screen.getByRole("status", { name: "거래원 불러오는 중" })).toBeTruthy();
-  expect(screen.queryAllByTestId("broker-card")).toHaveLength(0);
-  expect(screen.getByTestId("brokers-time").textContent).toBe("");
-  expect(screen.getByTestId("brokers-price").textContent).toBe("-");
+  expect(callsByDate.get("20261120")).toBe(1);
 
   await act(async () => {
-    vi.advanceTimersByTime(150);
+    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-23", "09:00:00"), "5m"), 71_500);
   });
-  await waitFor(() => expect(resolvePastB).not.toBeNull());
-  await act(async () => {
-    resolvePastB!({
-      body: {
-        symbol: CODE,
-        date: PAST_B,
-        source: "none",
-        coverage: "symbol_not_collected",
-        snapshots: [],
-        gaps: [],
-        live: false,
-        cursor: "",
-        reset: true,
-      },
-    });
-  });
-  await waitFor(() => expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.symbolNotCollected));
-  expect(screen.getAllByText(REPLAY_REASON.symbolNotCollected).length).toBeGreaterThanOrEqual(2);
+  await waitFor(() => expect(callsByDate.get(TODAY)).toBe(1));
 
   await act(async () => {
-    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-18", "09:00:00"), "5m"), 70_500);
-    vi.advanceTimersByTime(150);
+    vi.advanceTimersByTime(TODAY_REFETCH_MS + 100);
   });
-  await waitFor(() => expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.dayNotCollected));
-  expect(screen.getAllByText(REPLAY_REASON.dayNotCollected).length).toBeGreaterThanOrEqual(2);
+  await waitFor(() => expect(callsByDate.get(TODAY)).toBe(2));
   view.client.clear();
 });
 

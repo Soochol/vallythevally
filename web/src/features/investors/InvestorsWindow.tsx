@@ -14,7 +14,7 @@ import { isPublicMode } from "../../public-mode/serverMode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { DEFAULT_INVESTOR_VIEW, useLayoutStore } from "../../stores/layout";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
-import { formatHistoryStart, resolveHistoryEdge } from "../history-edge/historyEdge";
+import { formatHistoryStart, NO_SYMBOL_DATA_EDGE } from "../history-edge/historyEdge";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { MarketSymbolName } from "../market-window/MarketHead";
 import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
@@ -420,7 +420,7 @@ function InvestorsStockBody({
   } else if (data.rows.length === 0) {
     body = (
       <div className="mw-gate" data-testid="investors-empty">
-        <HistoryEdgeEmpty edge={resolveHistoryEdge({ absence: "symbol_not_collected" })} />
+        <HistoryEdgeEmpty edge={NO_SYMBOL_DATA_EDGE} />
       </div>
     );
   } else {

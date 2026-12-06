@@ -97,7 +97,11 @@ export interface TickReplayTarget {
 export type TickReplayLoadState =
   | { readonly kind: "loading" }
   | { readonly kind: "ready" }
-  | { readonly kind: "empty"; readonly reason: string; readonly edge?: HistoryEdge }
+  | {
+      readonly kind: "empty";
+      readonly edge: HistoryEdge;
+      readonly programEdge: HistoryEdge;
+    }
   | { readonly kind: "error"; readonly message: string };
 
 export interface ActiveTickReplayState {
@@ -164,6 +168,21 @@ function samePlaybackMode(a: PlaybackMode, b: PlaybackMode): boolean {
     return a.rateHz === b.rateHz && a.filter === b.filter;
   }
   return false;
+}
+
+function sameHistoryEdge(a: HistoryEdge, b: HistoryEdge): boolean {
+  return a.kind === b.kind && a.title === b.title && a.detail === b.detail;
+}
+
+function sameLoad(a: TickReplayLoadState, b: TickReplayLoadState): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "empty" && b.kind === "empty") {
+    return sameHistoryEdge(a.edge, b.edge) && sameHistoryEdge(a.programEdge, b.programEdge);
+  }
+  if (a.kind === "error" && b.kind === "error") {
+    return a.message === b.message;
+  }
+  return true;
 }
 
 function sameControl(a: ReplayEngineControlState, b: ReplayEngineControlState): boolean {
@@ -262,7 +281,12 @@ export const useTickReplayStore = create<TickReplayStore>()((set, get) => {
     setLoad: (runId, load) => {
       set((store) => {
         if (store.state.kind !== "active" || store.state.runId !== runId) return store;
-        return { state: { ...store.state, load } };
+        const nextControl =
+          (load.kind === "empty" || load.kind === "error") && store.state.control.buffering
+            ? { ...store.state.control, buffering: false }
+            : store.state.control;
+        if (sameLoad(store.state.load, load) && nextControl === store.state.control) return store;
+        return { state: { ...store.state, load, control: nextControl } };
       });
     },
     setControl: (runId, control) => {

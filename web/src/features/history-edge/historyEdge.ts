@@ -23,11 +23,22 @@ export type HistoryEdge =
       readonly detail: null;
     };
 
+export const NO_SYMBOL_DATA_EDGE: HistoryEdge = {
+  kind: "no_symbol_data",
+  title: HISTORY_EDGE_TITLE.noSymbolData,
+  detail: null,
+};
+
 export interface HistoryEdgeInput {
   readonly requestedDate?: string | null;
   readonly availableDays?: readonly string[] | null;
   readonly absence: HistoryAbsenceKind;
-  readonly today?: string | null;
+  readonly today: string;
+}
+
+export interface HistoryEdgeNotice {
+  readonly edge: HistoryEdge;
+  readonly reason: string;
 }
 
 interface ParsedCalendarDay {
@@ -38,15 +49,9 @@ interface ParsedCalendarDay {
   readonly compact: string;
 }
 
-const KST_OFFSET_MS = 9 * 60 * 60 * 1_000;
 const CALENDAR_DAY_RE = /^(\d{4})(?:(\d{2})(\d{2})|-(\d{2})-(\d{2}))$/;
 
 const pad2 = (value: number): string => String(value).padStart(2, "0");
-
-function currentKstDay(): string {
-  const date = new Date(Date.now() + KST_OFFSET_MS);
-  return `${String(date.getUTCFullYear()).padStart(4, "0")}${pad2(date.getUTCMonth() + 1)}${pad2(date.getUTCDate())}`;
-}
 
 function parseCalendarDay(raw: string | null | undefined): ParsedCalendarDay | null {
   if (raw === null || raw === undefined) return null;
@@ -110,11 +115,10 @@ export function resolveHistoryEdge(input: HistoryEdgeInput): HistoryEdge {
   const requested = parseCalendarDay(input.requestedDate);
 
   if (requested !== null && earliest !== null && requested.compact < earliest.compact) {
-    const referenceDay = input.today ?? currentKstDay();
     return {
       kind: "before_earliest",
       title: HISTORY_EDGE_TITLE.beforeEarliest,
-      detail: formatHistoryStart(earliest.raw, referenceDay),
+      detail: formatHistoryStart(earliest.raw, input.today),
     };
   }
 
@@ -125,11 +129,7 @@ export function resolveHistoryEdge(input: HistoryEdgeInput): HistoryEdge {
       || (input.absence === "empty" && input.availableDays !== undefined && input.availableDays !== null)
     )
   ) {
-    return {
-      kind: "no_symbol_data",
-      title: HISTORY_EDGE_TITLE.noSymbolData,
-      detail: null,
-    };
+    return NO_SYMBOL_DATA_EDGE;
   }
 
   return {
@@ -137,4 +137,9 @@ export function resolveHistoryEdge(input: HistoryEdgeInput): HistoryEdge {
     title: HISTORY_EDGE_TITLE.missingDay,
     detail: null,
   };
+}
+
+export function resolveHistoryEdgeNotice(input: HistoryEdgeInput): HistoryEdgeNotice {
+  const edge = resolveHistoryEdge(input);
+  return { edge, reason: formatHistoryEdgeLine(edge) };
 }
