@@ -335,7 +335,7 @@ export function AccumulatePage() {
     mutations.updateSettings.isPending;
 
   return (
-    <PageFrame title="주식 모으기" hideLinkColorPicker>
+    <PageFrame title="주식 모으기">
       <div className="acc-page" data-testid="accumulate-page">
         {publicMode ? (
           <PublicAccumulatePage />

@@ -32,7 +32,6 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     orderSettings: DEFAULT_UI_PREFS.orderSettings,
     orderEntries: {},
     hotkeys: {},
-    pageLink: "a",
     bookReplay: false,
     brokers: DEFAULT_UI_PREFS.brokers,
     chartPeriodTemplates: {},
@@ -43,7 +42,7 @@ test("옛 라이트 설정은 다크로 옮기고 다른 설정과 모르는 키
     profile: DEFAULT_UI_PREFS.profile,
   });
   expect(extra).toEqual({ phone: { symbol: "000660" } });
-  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", layoutMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, pageLink: "a", bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinAmount: "all", keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
+  expect(toUiState(prefs, extra)).toEqual({ ...raw, theme: "dark", layoutMode: "canvas", orderSettings: DEFAULT_UI_PREFS.orderSettings, orderEntries: {}, hotkeys: {}, bookReplay: false, brokers: DEFAULT_UI_PREFS.brokers, chartPeriodTemplates: {}, tradeHighlight: DEFAULT_UI_PREFS.tradeHighlight, tradesMinAmount: "all", keepDateOnPeriodChange: false, crosshairSync: DEFAULT_UI_PREFS.crosshairSync, profile: DEFAULT_UI_PREFS.profile });
 });
 
 test("마이그레이션이 넣은 처음 값(접힘·최근 종목 없음)은 경고 없이 기본값을 채운다", () => {
@@ -188,16 +187,15 @@ test("바꾼 단축키는 그대로 왕복하고 기본값과 같은 동작은 �
   expect(warn).not.toHaveBeenCalled();
 });
 
-test("페이지에서 보낼 연동 색은 없으면 경고 없이 A, 색 이름이나 끔(null)이면 그대로 왕복하고 틀리면 A로 연다", () => {
+test("없어진 pageLink 설정은 값이 틀려도 경고 없이 읽고 버려 다시 저장하지 않는다", () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const warned = () => warn.mock.calls.filter(([text]) => String(text).includes("pageLink")).length;
-  expect(parseUiState({}).prefs.pageLink).toBe("a");
-  expect(warned()).toBe(0);
-  expect(parseUiState({ pageLink: "d" }).prefs.pageLink).toBe("d");
-  expect(parseUiState({ pageLink: null }).prefs.pageLink).toBeNull();
-  expect(toUiState(parseUiState({ pageLink: null }).prefs, {})).toMatchObject({ pageLink: null });
-  expect(parseUiState({ pageLink: "z" }).prefs.pageLink).toBe("a");
-  expect(warned()).toBe(1);
+  for (const pageLink of ["a", "d", null, "z", 3]) {
+    const { prefs, extra } = parseUiState({ ...DEFAULT_UI_PREFS, pageLink, future: 1 });
+    expect(prefs).toEqual(DEFAULT_UI_PREFS);
+    expect(extra).toEqual({ future: 1 });
+    expect(toUiState(prefs, extra)).not.toHaveProperty("pageLink");
+  }
+  expect(warn).not.toHaveBeenCalled();
 });
 
 test("호가주문 기억은 틀린 항목만 버리고 저장 때 그대로 돌려준다", () => {

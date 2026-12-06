@@ -842,3 +842,26 @@ async fn local_futures_days_reuses_futures_days_board_and_counts_io_errors() {
     assert_eq!(broken["futures"]["status"], "failed");
     assert_eq!(h.state.market_overview.local_futures_days().errors(), 1);
 }
+
+#[tokio::test]
+async fn live_market_overview_and_server_mode_respect_weekday_holiday_calendar() {
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-10", "+20", "-10")]));
+
+    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": false}));
+    assert_eq!(h.ok("/api/market-overview/index?market=kospi").await["context"]["phase"], "regular");
+
+    let shared_dir = tempfile::tempdir().unwrap();
+    let cal = shared_dir.path().join("calendar");
+    std::fs::create_dir_all(&cal).unwrap();
+    std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261109}]}"#).unwrap();
+    h.state.collector_paths.configure(server::shared_data::CollectorPaths::shared_only(shared_dir.path().to_path_buf()));
+
+    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": true}));
+    assert_eq!(h.ok("/api/market-overview/index?market=kospi").await["context"]["phase"], "closed");
+    assert_eq!(h.ok("/api/market-overview/flow/intraday?market=kospi").await["context"]["phase"], "closed");
+
+    std::fs::write(cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261109}]}"#).unwrap();
+    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": false}));
+}

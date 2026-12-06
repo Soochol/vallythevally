@@ -216,7 +216,7 @@ export function JournalPage() {
   const pageTitle = isAnalytics ? "수익 분석" : "매매 복기";
 
   return (
-    <PageFrame title={pageTitle} fullWidth hideLinkColorPicker>
+    <PageFrame title={pageTitle} fullWidth>
       <div className="jrn-root" data-testid="journal-page">
         {publicMode ? (
           <div className="jrn-state-wrap" data-testid="public-unavailable">
