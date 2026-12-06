@@ -15,7 +15,7 @@ type ActionMenuItem = Extract<MenuItem, { kind: "action" }>;
 function kindItem(kind: WindowKind, count: number, windowCount: number, targetGroup?: string): ActionMenuItem {
   const { name, maxCount, link } = WINDOW_KINDS[kind];
   const Icon = KIND_ICONS[kind];
-  const icon = <Icon size={14} />;
+  const icon = <Icon size={20} />;
   const linkDisplay = LINK_ROLE_DISPLAY[link];
   const meta = linkDisplay.glyph ? (
     <span className="window-palette-link" aria-hidden="true" title={linkDisplay.description}>
@@ -113,6 +113,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
     items: group.kinds.map((kind) => kindItem(kind, counts.get(kind) ?? 0, windows.length, targetGroup)),
   }));
 
+  const atWindowLimit = windows.length >= MAX_WINDOWS;
   const targetGroupIndex = targetGroup
     ? listGroups(fittedDock(layout).root).findIndex((group) => group.id === targetGroup)
     : -1;
@@ -128,7 +129,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
       label="창 더하기"
       root={root}
       items={items}
-      columns={2}
+      columns={3}
       className="window-palette"
       header={targetHeader}
       filter={{
@@ -144,6 +145,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
           &ldquo;{query.trim()}&rdquo;에 맞는 창 종류가 없습니다
         </div>
       )}
+      {atWindowLimit && <div className="window-palette-limit">{WINDOW_LIMIT_REASON}</div>}
       <div className="window-palette-foot">
         <span className="window-palette-foot-group">
           <span className="window-palette-dots" aria-hidden="true">
