@@ -20,6 +20,7 @@ import { toggleIndicatorAdd } from "../indicator-command/open";
 import { Popover } from "../overlay/Popover";
 import { menuIndex } from "../overlay/position";
 import { CellJumpCalendar } from "../workspace/ChartJumpChip";
+import "./periodBar.css";
 
 const CALENDAR_CHIPS = ["D", "W", "M", "Q", "Y"] as const satisfies readonly CalendarPeriod[];
 const COMPACT_CALENDAR_CHIPS = ["D", "W", "M"] as const satisfies readonly CalendarPeriod[];

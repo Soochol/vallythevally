@@ -2,11 +2,11 @@ import { create } from "zustand";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { initialColorsFor, KINDS, type IndicatorKind, type IndicatorSpec } from "../../chart/indicators/kinds";
-import { type ChartSettings, type ChartStyle, DEFAULT_CHART_SETTINGS, type IndicatorConfig, type PriceScale, sanitizeChartSettings } from "../../chart/settings";
+import { type ChartSettings, type ChartStyle, type IndicatorConfig, type PriceScale, sanitizeChartSettings } from "../../chart/settings";
 import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
 import { draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
+import { patchPhoneStateRecord, readPhoneStateRecord, usePhoneShellStore } from "../phone-shell/phoneState";
 
-const STORAGE_KEY = "vally.phone.stock";
 const DEFAULT_SYMBOL: SymbolCode = "005930";
 const DEFAULT_PERIOD: Period = "D";
 const DEFAULT_LAST_MINUTE: MinutePeriod = "5m";
@@ -38,12 +38,13 @@ interface PersistedPhoneStockState {
   readonly priceAlerts: readonly PhonePriceAlert[];
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
+interface PersistedStockSettings {
+  readonly chartSettings: ChartSettings;
+  readonly priceAlerts: readonly PhonePriceAlert[];
 }
 
-function parseChartSettings(raw: unknown): ChartSettings {
-  return sanitizeChartSettings(raw);
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
 }
 
 function parsePriceAlerts(raw: unknown): readonly PhonePriceAlert[] {
@@ -70,42 +71,24 @@ function parsePriceAlerts(raw: unknown): readonly PhonePriceAlert[] {
   return parsed;
 }
 
-function defaultPersistedState(): PersistedPhoneStockState {
-  return {
-    symbol: DEFAULT_SYMBOL,
-    period: DEFAULT_PERIOD,
-    lastMinute: DEFAULT_LAST_MINUTE,
-    chartSettings: DEFAULT_CHART_SETTINGS,
-    priceAlerts: [],
-  };
-}
-
 export function readPersistedPhoneStockState(): PersistedPhoneStockState {
-  try {
-    const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
-    if (!raw) return defaultPersistedState();
-    const parsed: unknown = JSON.parse(raw);
-    if (!isRecord(parsed)) return defaultPersistedState();
-    const symbol = typeof parsed.symbol === "string" && parsed.symbol.trim() !== "" ? parsed.symbol : DEFAULT_SYMBOL;
-    const period = typeof parsed.period === "string" && isPeriod(parsed.period) ? parsed.period : DEFAULT_PERIOD;
-    const lastMinute =
-      typeof parsed.lastMinute === "string" && isMinutePeriod(parsed.lastMinute)
-        ? parsed.lastMinute
-        : DEFAULT_LAST_MINUTE;
-    const chartSettings = parseChartSettings(parsed.chartSettings);
-    const priceAlerts = parsePriceAlerts(parsed.priceAlerts);
-    return { symbol, period, lastMinute, chartSettings, priceAlerts };
-  } catch {
-    return defaultPersistedState();
-  }
+  const record = readPhoneStateRecord();
+  const symbol = typeof record.symbol === "string" && record.symbol.trim() !== "" ? record.symbol : DEFAULT_SYMBOL;
+  const period = typeof record.period === "string" && isPeriod(record.period) ? record.period : DEFAULT_PERIOD;
+  const lastMinute =
+    typeof record.lastMinute === "string" && isMinutePeriod(record.lastMinute)
+      ? record.lastMinute
+      : DEFAULT_LAST_MINUTE;
+  const chartSettings = sanitizeChartSettings(record.chartSettings);
+  const priceAlerts = parsePriceAlerts(record.priceAlerts);
+  return { symbol, period, lastMinute, chartSettings, priceAlerts };
 }
 
-function writePersistedPhoneStockState(state: PersistedPhoneStockState): void {
-  try {
-    globalThis.localStorage?.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    return;
-  }
+function writePersistedStockSettings(state: PersistedStockSettings): void {
+  patchPhoneStateRecord({
+    chartSettings: state.chartSettings,
+    priceAlerts: state.priceAlerts,
+  });
 }
 
 export function nextChartHeightTier(current: ChartHeightTier, direction: "up" | "down"): ChartHeightTier {
@@ -126,11 +109,8 @@ export function cycleChartHeightTier(current: ChartHeightTier): ChartHeightTier 
   }
 }
 
-export interface PhoneStockStore extends PersistedPhoneStockState {
+export interface PhoneStockStore extends PersistedStockSettings {
   readonly chartHeight: ChartHeightTier;
-  setSymbol(symbol: SymbolCode): void;
-  setPeriod(period: Period): void;
-  setLastMinute(period: MinutePeriod): void;
   setChartHeight(tier: ChartHeightTier): void;
   stepChartHeight(direction: "up" | "down"): void;
   cycleChartHeight(): void;
@@ -159,35 +139,16 @@ function buildDefaultSpec(kind: IndicatorKind): IndicatorSpec {
 const initial = readPersistedPhoneStockState();
 
 function persistOf(state: PhoneStockStore): void {
-  writePersistedPhoneStockState({
-    symbol: state.symbol,
-    period: state.period,
-    lastMinute: state.lastMinute,
+  writePersistedStockSettings({
     chartSettings: state.chartSettings,
     priceAlerts: state.priceAlerts,
   });
 }
 
 export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
-  ...initial,
+  chartSettings: initial.chartSettings,
+  priceAlerts: initial.priceAlerts,
   chartHeight: "default",
-
-  setSymbol: (symbol) => {
-    if (!symbol.trim() || get().symbol === symbol) return;
-    set({ symbol });
-    persistOf(get());
-  },
-
-  setPeriod: (period) => {
-    const lastMinute = isMinutePeriod(period) ? period : get().lastMinute;
-    set({ period, lastMinute });
-    persistOf(get());
-  },
-
-  setLastMinute: (period) => {
-    set({ lastMinute: period });
-    persistOf(get());
-  },
 
   setChartHeight: (chartHeight) => set({ chartHeight }),
 
@@ -324,7 +285,8 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
   },
 
   hydrateFromStorage: () => {
+    usePhoneShellStore.getState().hydrateFromStorage();
     const persisted = readPersistedPhoneStockState();
-    set({ ...persisted });
+    set({ chartSettings: persisted.chartSettings, priceAlerts: persisted.priceAlerts });
   },
 }));

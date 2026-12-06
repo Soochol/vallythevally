@@ -2,6 +2,7 @@ import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { Connection } from "../../api/socket";
 import { MINUS } from "../../lib/format";
 import { type ScreenRun, shownResult } from "../../stores/screener";
+import { SPOOFING_COST_WORD } from "../phone-ui/consensusModel";
 import {
   type AlertEvidenceLine,
   type AlertFilterScope,
@@ -23,11 +24,7 @@ const TIME_INPUT_PATTERN = /^(\d{2}):(\d{2})$/;
 
 export type AlertChangeDirection = "up" | "down" | "flat";
 
-export const SPOOFING_COST_LABEL: Readonly<Record<AlertSpoofingCost, string>> = {
-  high: "높음",
-  medium: "중간",
-  low: "낮음",
-};
+export const SPOOFING_COST_LABEL: Readonly<Record<AlertSpoofingCost, string>> = SPOOFING_COST_WORD;
 
 function readProperty(source: object, key: string): unknown {
   return Object.getOwnPropertyDescriptor(source, key)?.value;

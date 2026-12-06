@@ -3,14 +3,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useCallback } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountStatus } from "../../api/generated/AccountStatus";
-import { DEFAULT_UI_PREFS } from "../../persist/uiState";
-import { useServerModeStore } from "../../public-mode/serverMode";
-import { useAccountStore } from "../../stores/account";
-import { chartWindows, DEFAULT_LAYOUT } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { usePhoneAlertsStore } from "../phone-alerts/alertStore";
 import {
@@ -23,8 +17,6 @@ import {
   usePhoneShellStore,
   usePhoneSubscription,
 } from "./index";
-
-const DEFAULT_CELL = chartWindows(DEFAULT_LAYOUT)[0]!;
 
 function setDocumentVisibility(state: DocumentVisibilityState): void {
   Object.defineProperty(document, "visibilityState", {
@@ -97,14 +89,7 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
 
     const { container } = render(
       <MemoryRouter initialEntries={["/"]}>
-        <PhoneShell
-          page="workspace"
-          cell={DEFAULT_CELL}
-          info={undefined}
-          status={{ kind: "loading" }}
-          onStatus={() => {}}
-          registry={registry}
-        />
+        <PhoneShell page="workspace" registry={registry} />
       </MemoryRouter>,
     );
 
@@ -154,14 +139,7 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
 
     render(
       <MemoryRouter initialEntries={["/?tab=home"]}>
-        <PhoneShell
-          page="workspace"
-          cell={DEFAULT_CELL}
-          info={undefined}
-          status={{ kind: "loading" }}
-          onStatus={() => {}}
-          registry={registry}
-        />
+        <PhoneShell page="workspace" registry={registry} />
       </MemoryRouter>,
     );
 
@@ -205,14 +183,7 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
 
     const { container } = render(
       <MemoryRouter initialEntries={["/?tab=home"]}>
-        <PhoneShell
-          page="workspace"
-          cell={DEFAULT_CELL}
-          info={undefined}
-          status={{ kind: "loading" }}
-          onStatus={() => {}}
-          registry={registry}
-        />
+        <PhoneShell page="workspace" registry={registry} />
       </MemoryRouter>,
     );
 
@@ -233,64 +204,10 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
     const registry = createScreenRegistry({});
     render(
       <MemoryRouter initialEntries={["/home"]}>
-        <PhoneShell
-          page="home"
-          cell={DEFAULT_CELL}
-          info={undefined}
-          status={{ kind: "loading" }}
-          onStatus={() => {}}
-          registry={registry}
-        />
+        <PhoneShell page="home" registry={registry} />
       </MemoryRouter>,
     );
     expect(screen.queryByRole("navigation", { name: "휴대폰 탭" })).toBeNull();
-  });
-
-  it("더보기에 있던 모든 항목이 탐색과 내 것 탭에 배치되고 공개 모드에서도 계정 카드가 보인다", async () => {
-    const signedIn: AccountStatus = {
-      state: "signed_in",
-      provider: "naver",
-      accountId: "0123456789abcdef",
-      signedInAt: 1,
-      sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
-    };
-    useServerModeStore.setState({ kind: "public" });
-    useAccountStore.setState({ status: signedIn });
-    useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
-
-    await import("./FallbackScreens");
-    const registry = createScreenRegistry({});
-    render(
-      <MemoryRouter initialEntries={["/?tab=explore"]}>
-        <PhoneShell
-          page="workspace"
-          cell={DEFAULT_CELL}
-          info={undefined}
-          status={{ kind: "loading" }}
-          onStatus={() => {}}
-          registry={registry}
-        />
-      </MemoryRouter>,
-    );
-
-    await waitFor(
-      () => {
-        const explorePane = document.querySelector("[data-phone-pane='explore']");
-        expect(explorePane?.textContent).toContain("스크리너");
-      },
-      { timeout: 5_000 },
-    );
-    const explorePane = document.querySelector("[data-phone-pane='explore']")!;
-    for (const label of ["스크리너", "수급", "히트맵", "ETF"]) {
-      expect(explorePane.textContent).toContain(label);
-    }
-
-    fireEvent.click(screen.getByRole("navigation", { name: "휴대폰 탭" }).querySelector("[data-phone-tab='me']")!);
-    await waitFor(() => expect(screen.getByRole("region", { name: "계정" })).toBeTruthy());
-    const mePane = document.querySelector("[data-phone-pane='me']")!;
-    for (const label of ["매매 복기", "백테스트", "모으기", "계정 설정", "일반 · 화면 설정"]) {
-      expect(mePane.textContent).toContain(label);
-    }
   });
 
   it("알림 탭을 열기 전에 발생한 스크리너 진입도 기록되고 읽지 않은 점에 반영된다", () => {
@@ -323,14 +240,7 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
     const registry = createScreenRegistry({});
     const { container } = render(
       <MemoryRouter initialEntries={["/?tab=home"]}>
-        <PhoneShell
-          page="workspace"
-          cell={DEFAULT_CELL}
-          info={undefined}
-          status={{ kind: "loading" }}
-          onStatus={() => {}}
-          registry={registry}
-        />
+        <PhoneShell page="workspace" registry={registry} />
       </MemoryRouter>,
     );
 

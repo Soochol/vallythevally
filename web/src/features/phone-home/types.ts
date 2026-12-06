@@ -4,7 +4,8 @@ import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhas
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { BreadthShares } from "../market-page/breadth";
 import type { Subject } from "../market-page/cumulativeLines";
-import type { ConsensusAxisPoint, MiniMapTile, PhoneDirection } from "../phone-ui/types";
+import type { ConsensusAxisPoint, MiniMapTile, PhoneDirection, SpoofingCostTier } from "../phone-ui";
+export type { SpoofingCostTier };
 
 export const HOME_MAX_LIVE_SUBSCRIPTIONS = 12;
 export const HOME_MOVER_LIMIT = 3;
@@ -49,8 +50,6 @@ export interface HomeSubjectFlowRow {
   readonly valueEok: number | null;
   readonly direction: PhoneDirection;
 }
-
-export type SpoofingCostTier = "high" | "medium" | "low";
 
 export interface HomeMoverCardModel {
   readonly symbol: SymbolCode;

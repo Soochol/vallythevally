@@ -87,9 +87,6 @@
   flex-direction: column;
   gap: var(--size-2);
   padding: var(--size-10) var(--size-10);
-  border: var(--size-1) solid var(--line);
-  border-radius: var(--r-m);
-  background: var(--surface);
   min-width: 0;
 }
 
@@ -101,18 +98,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.phone-me-kpi-value[data-tone="up"] {
-  color: var(--up);
-}
-
-.phone-me-kpi-value[data-tone="down"] {
-  color: var(--down);
-}
-
-.phone-me-kpi-value[data-tone="flat"] {
-  color: var(--flat);
 }
 
 .phone-me-kpi-label {
@@ -380,30 +365,10 @@
   color: var(--text);
 }
 
-.phone-me-row-val[data-tone="up"] {
-  color: var(--up);
-}
-
-.phone-me-row-val[data-tone="down"] {
-  color: var(--down);
-}
-
-.phone-me-row-val[data-tone="flat"] {
-  color: var(--flat);
-}
-
 .phone-me-row-rate {
   font-size: var(--fs-s);
   font-weight: 500;
   color: var(--text-2);
-}
-
-.phone-me-row-rate[data-tone="up"] {
-  color: var(--up);
-}
-
-.phone-me-row-rate[data-tone="down"] {
-  color: var(--down);
 }
 
 .phone-me-action-btn {
@@ -489,21 +454,6 @@
   font-size: var(--fs-h);
   font-weight: 700;
   color: var(--text);
-}
-
-.phone-me-chart-pnl[data-tone="up"],
-.phone-me-chart-ret[data-tone="up"] {
-  color: var(--up);
-}
-
-.phone-me-chart-pnl[data-tone="down"],
-.phone-me-chart-ret[data-tone="down"] {
-  color: var(--down);
-}
-
-.phone-me-chart-pnl[data-tone="flat"],
-.phone-me-chart-ret[data-tone="flat"] {
-  color: var(--flat);
 }
 
 .phone-me-chart-ret {
@@ -747,9 +697,6 @@
   flex-direction: column;
   gap: var(--size-6);
   padding: var(--size-14);
-  border: var(--size-1) solid var(--line);
-  border-radius: var(--r-m);
-  background: var(--surface);
 }
 
 .phone-me-bal-meta {
@@ -778,16 +725,6 @@
   color: var(--flat);
 }
 
-.phone-me-bal-profit[data-tone="up"],
-.phone-me-cell-tone[data-tone="up"] {
-  color: var(--up);
-}
-
-.phone-me-bal-profit[data-tone="down"],
-.phone-me-cell-tone[data-tone="down"] {
-  color: var(--down);
-}
-
 .phone-me-rate-pill {
   display: inline-flex;
   align-items: center;
@@ -797,16 +734,6 @@
   color: var(--flat);
   font-size: var(--fs-s);
   font-weight: 600;
-}
-
-.phone-me-rate-pill[data-tone="up"] {
-  background: var(--up-soft);
-  color: var(--up);
-}
-
-.phone-me-rate-pill[data-tone="down"] {
-  background: var(--down-soft);
-  color: var(--down);
 }
 
 .phone-me-weight-wrap {

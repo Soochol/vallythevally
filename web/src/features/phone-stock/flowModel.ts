@@ -3,15 +3,17 @@ import type { ForeignBrokerSeriesPage } from "../../api/generated/ForeignBrokerS
 import type { ProgramSeriesPage } from "../../api/generated/ProgramSeriesPage";
 import type { TapeVelocityPage } from "../../api/generated/TapeVelocityPage";
 import type { TickCvdPage } from "../../api/generated/TickCvdPage";
-import type { ConsensusAxisKey, ConsensusAxisPoint, PhoneDirection } from "../phone-ui";
+import {
+  CONSENSUS_AXIS_META,
+  type ConsensusAxisKey,
+  type ConsensusAxisPoint,
+  type PhoneDirection,
+  SPOOFING_COST_LABEL,
+  type SpoofingCostTier,
+} from "../phone-ui";
 
-export type SpoofingCost = "high" | "medium" | "low";
-
-export const SPOOFING_COST_LABEL: Readonly<Record<SpoofingCost, string>> = {
-  high: "속이기 비용 높음",
-  medium: "속이기 비용 중간",
-  low: "속이기 비용 낮음",
-};
+export type SpoofingCost = SpoofingCostTier;
+export { SPOOFING_COST_LABEL };
 
 export interface FlowAxisAvailable {
   readonly kind: "available";
@@ -102,11 +104,11 @@ function normalizeSeriesStrip(values: readonly number[]): readonly (number | nul
 
 function buildWhaleAxis(page: TickCvdPage | null | undefined): FlowAxisState {
   const meta = {
-    key: "whale" as const,
+    key: CONSENSUS_AXIS_META.whale.key,
     label: "고래 체결",
-    shortLabel: "고래",
-    colorVar: "--series-1",
-    cost: "high" as const,
+    shortLabel: CONSENSUS_AXIS_META.whale.shortLabel,
+    colorVar: CONSENSUS_AXIS_META.whale.colorVar,
+    cost: CONSENSUS_AXIS_META.whale.cost,
   };
   if (!page || page.state !== "ready" || page.points.length === 0) {
     return { ...meta, kind: "missing", reason: "체결 자료 없음", strip: EMPTY_STRIP };
@@ -132,11 +134,11 @@ function buildWhaleAxis(page: TickCvdPage | null | undefined): FlowAxisState {
 
 function buildProgramAxis(page: ProgramSeriesPage | null | undefined): FlowAxisState {
   const meta = {
-    key: "program" as const,
-    label: "프로그램",
-    shortLabel: "프로그",
-    colorVar: "--series-2",
-    cost: "high" as const,
+    key: CONSENSUS_AXIS_META.program.key,
+    label: CONSENSUS_AXIS_META.program.label,
+    shortLabel: CONSENSUS_AXIS_META.program.shortLabel,
+    colorVar: CONSENSUS_AXIS_META.program.colorVar,
+    cost: CONSENSUS_AXIS_META.program.cost,
   };
   if (!page || page.state !== "ready" || page.points.length === 0) {
     return { ...meta, kind: "missing", reason: "프로그램 자료 없음", strip: EMPTY_STRIP };
@@ -164,11 +166,11 @@ function buildProgramAxis(page: ProgramSeriesPage | null | undefined): FlowAxisS
 
 function buildBrokerAxis(page: ForeignBrokerSeriesPage | null | undefined): FlowAxisState {
   const meta = {
-    key: "broker" as const,
-    label: "외국계 창구",
-    shortLabel: "외국계",
-    colorVar: "--series-3",
-    cost: "medium" as const,
+    key: CONSENSUS_AXIS_META.broker.key,
+    label: CONSENSUS_AXIS_META.broker.label,
+    shortLabel: CONSENSUS_AXIS_META.broker.shortLabel,
+    colorVar: CONSENSUS_AXIS_META.broker.colorVar,
+    cost: CONSENSUS_AXIS_META.broker.cost,
   };
   if (!page || page.state !== "ready" || page.points.length === 0) {
     return { ...meta, kind: "missing", reason: "창구 자료 없음", strip: EMPTY_STRIP };
@@ -194,11 +196,11 @@ function buildBrokerAxis(page: ForeignBrokerSeriesPage | null | undefined): Flow
 
 function buildEtfAxis(data: EtfStockHolders | null | undefined): FlowAxisState {
   const meta = {
-    key: "etf" as const,
+    key: CONSENSUS_AXIS_META.etf.key,
     label: "ETF 매집",
-    shortLabel: "ETF",
-    colorVar: "--series-4",
-    cost: "medium" as const,
+    shortLabel: CONSENSUS_AXIS_META.etf.shortLabel,
+    colorVar: CONSENSUS_AXIS_META.etf.colorVar,
+    cost: CONSENSUS_AXIS_META.etf.cost,
   };
   if (!data || data.holders.length === 0) {
     return { ...meta, kind: "missing", reason: "편입 ETF 자료 없음", strip: EMPTY_STRIP };
@@ -237,11 +239,11 @@ function buildEtfAxis(data: EtfStockHolders | null | undefined): FlowAxisState {
 
 function buildPressureAxis(page: TapeVelocityPage | null | undefined): FlowAxisState {
   const meta = {
-    key: "pressure" as const,
-    label: "체결 압력",
-    shortLabel: "체결",
-    colorVar: "--series-5",
-    cost: "low" as const,
+    key: CONSENSUS_AXIS_META.pressure.key,
+    label: CONSENSUS_AXIS_META.pressure.label,
+    shortLabel: CONSENSUS_AXIS_META.pressure.shortLabel,
+    colorVar: CONSENSUS_AXIS_META.pressure.colorVar,
+    cost: CONSENSUS_AXIS_META.pressure.cost,
   };
   if (!page || page.state !== "ready" || page.points.length === 0) {
     return { ...meta, kind: "missing", reason: "체결 압력 자료 없음", strip: EMPTY_STRIP };

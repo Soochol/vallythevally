@@ -1,7 +1,7 @@
 import { useRefetchNamesOnConnect } from "./api/refetchNamesOnConnect";
 import { ConfirmHost } from "./features/overlay/Confirm";
 import { TooltipHost } from "./features/overlay/Tooltip";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useLocation } from "react-router";
 import { PageRail } from "./features/page-rail/PageRail";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
@@ -12,7 +12,6 @@ import { isContentPage, pageOfPath, type PageId } from "./features/page-rail/pag
 import { loadKiwoomLink } from "./api/system";
 import { SystemSettingsDialog } from "./features/system-settings/SystemSettingsDialog";
 import { useSymbolInfo } from "./api/queries";
-import type { CellStatus } from "./chart/ChartController";
 import { ChartPopHost } from "./features/indicator-command/ChartPopHost";
 import { watchChartSettings } from "./features/indicator-command/settingsHistory";
 import { ScreenDialog } from "./features/screen-dialog/ScreenDialog";
@@ -49,7 +48,6 @@ import { installKeyboardInset } from "./lib/keyboardInset";
 import { DESKTOP_QUERY, useMediaQuery } from "./lib/media";
 import { installSoundPrimer } from "./lib/sound/tonePlayer";
 import { isTradeHighlightSoundEnabled } from "./features/trades/highlight";
-import type { WindowId } from "./layout/kinds";
 import { applyStoredDensity } from "./persist/density";
 import { applyStoredTheme } from "./persist/theme";
 
@@ -86,21 +84,49 @@ export function ChartRoute() {
   );
 }
 
-function ChartScreen({ page }: { page: PageId }) {
+function DesktopWorkspaceShell({ page }: { page: PageId }) {
   const onWorkspace = page === "workspace";
   const cellId = useSelectionStore((s) => s.activeCell);
   const cell = useCell(cellId);
   const info = useSymbolInfo(cell.symbol).data;
   const pushRecent = useUiStore((s) => s.pushRecent);
+
+  useWorkspaceTabGuard(onWorkspace);
+  useOpenFromAddress(onWorkspace);
+  useEffect(() => {
+    if (info) pushRecent(info.code);
+  }, [info, pushRecent]);
+
+  const shownPage = isContentPage(page) ? page : null;
+
+  return (
+    <>
+      {onWorkspace ? <Topbar /> : <PageTopbar page={page} />}
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="relative flex min-h-0 min-w-0 flex-1">
+          <div inert={!onWorkspace} className={"absolute inset-0 flex" + (onWorkspace ? "" : " invisible")}>
+            <WindowVisibleProvider value={onWorkspace}>
+              <DrawingToolbar />
+              <Workspace />
+            </WindowVisibleProvider>
+          </div>
+          {shownPage && <PageStage page={shownPage} />}
+        </div>
+        <PageRail page={page} />
+      </div>
+      <StatusBar />
+    </>
+  );
+}
+
+function ChartScreen({ page }: { page: PageId }) {
+  const onWorkspace = page === "workspace";
   const desktop = useMediaQuery(DESKTOP_QUERY);
-  const [phoneStatus, setPhoneStatus] = useState<{ cellId: WindowId; status: CellStatus } | null>(null);
-  const status: CellStatus = phoneStatus?.cellId === cellId ? phoneStatus.status : { kind: "loading" };
 
   useHiddenWorkspaceKeys(!onWorkspace);
   useHotkeys(onWorkspace);
   useSimilarHotkeys(onWorkspace);
   useArrangementKeys(onWorkspace);
-  useWorkspaceTabGuard(onWorkspace && desktop);
   useEffect(() => {
     const { loginFailure, showLoginFailure } = useAccountStore.getState();
     if (loginFailure === null) return;
@@ -112,15 +138,6 @@ function ChartScreen({ page }: { page: PageId }) {
     void loadKiwoomLink(load.signal);
     return () => load.abort();
   }, []);
-  useOpenFromAddress(onWorkspace && desktop);
-  useEffect(() => {
-    if (info) pushRecent(info.code);
-  }, [info, pushRecent]);
-  useEffect(() => {
-    if (page !== "workspace") useSelectionStore.getState().setPhoneTab("chart");
-  }, [page]);
-
-  const shownPage = isContentPage(page) ? page : null;
 
   return (
     <div
@@ -132,25 +149,10 @@ function ChartScreen({ page }: { page: PageId }) {
     >
       <ConnectionViewHost />
       {desktop ? (
-        <>
-          {onWorkspace ? <Topbar /> : <PageTopbar page={page} />}
-          <div className="flex min-h-0 min-w-0 flex-1">
-            <div className="relative flex min-h-0 min-w-0 flex-1">
-              <div inert={!onWorkspace} className={"absolute inset-0 flex" + (onWorkspace ? "" : " invisible")}>
-                <WindowVisibleProvider value={onWorkspace}>
-                  <DrawingToolbar />
-                  <Workspace />
-                </WindowVisibleProvider>
-              </div>
-              {shownPage && <PageStage page={shownPage} />}
-            </div>
-            <PageRail page={page} />
-          </div>
-          <StatusBar />
-        </>
+        <DesktopWorkspaceShell page={page} />
       ) : (
         <Suspense fallback={null}>
-          <PhoneShell page={page} cell={cell} info={info} status={status} onStatus={(next) => setPhoneStatus({ cellId, status: next })} />
+          <PhoneShell page={page} />
         </Suspense>
       )}
       <ShellBanner />

@@ -7,6 +7,7 @@ import {
   DirectionBar,
   EmptyState,
   MiniHeatmap,
+  RateBadge,
   Sparkline,
   type PhoneDirection,
 } from "../phone-ui";
@@ -20,12 +21,6 @@ import {
 import { HOME_INDEX_SYMBOLS, type HomeIndexCardModel } from "./types";
 import { useHomeData } from "./useHomeData";
 import "./phoneHome.css";
-
-const DIRECTION_MARK: Readonly<Record<PhoneDirection, string>> = {
-  up: "▲",
-  down: "▼",
-  flat: "",
-};
 
 const SECTOR_MAP_HEIGHT = 104;
 
@@ -43,17 +38,10 @@ function RatePill({
       </span>
     );
   }
-  const signed = signedRate(rate);
-  const magnitude = signed.replace(/^[+−]/, "");
-  const mark = DIRECTION_MARK[direction];
   return (
-    <span className="ph-rate-chip num" data-direction={direction}>
-      <span aria-hidden="true">
-        {mark ? `${mark} ` : ""}
-        {magnitude}
-      </span>
-      <span className="sr-only">{signed}</span>
-    </span>
+    <RateBadge direction={direction} className="ph-rate-chip num">
+      {signedRate(rate)}
+    </RateBadge>
   );
 }
 

@@ -370,7 +370,7 @@ test("좁은 차트 폭에서 총잔량 4모드 레전드 이름·값·단위가
   for (const [unit, buttonName, expectedText] of modeExpectations) {
     await page.addInitScript((nextUnit) => {
       localStorage.setItem(
-        "vally.phone.stock",
+        "vally.phone.state",
         JSON.stringify({
           symbol: "005930",
           period: "5m",

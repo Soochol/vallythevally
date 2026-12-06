@@ -345,7 +345,7 @@ test("390px 휴대폰에서 지표 넷을 띄워도 봉이 보이는 가격 패�
   await page.addInitScript(installChartProbe);
   await page.addInitScript((indicators) => {
     localStorage.setItem(
-      "vally.phone.stock",
+      "vally.phone.state",
       JSON.stringify({
         symbol: "005930",
         period: "D",

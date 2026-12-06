@@ -1,6 +1,6 @@
 import { CheckIcon } from "../icons";
 import type { PhoneStockContext } from "../phone-shell/registry";
-import { Badge } from "../phone-ui";
+import { Badge, RateBadge } from "../phone-ui";
 import {
   alertSourceLabel,
   formatAlertRateParts,
@@ -38,14 +38,9 @@ export function AlertCard({ record, onOpenStock, onMarkRead }: AlertCardProps) {
             {record.symbolName}
           </b>
           {rateParts !== null && (
-            <span className="phone-alert-rate num" data-direction={rateParts.direction}>
-              <span aria-hidden="true">
-                {rateParts.mark}
-                {rateParts.mark ? " " : ""}
-                {rateParts.magnitude}
-              </span>
-              <span className="sr-only">{rateParts.spoken}</span>
-            </span>
+            <RateBadge direction={rateParts.direction} className="phone-alert-rate num">
+              {rateParts.spoken}
+            </RateBadge>
           )}
         </div>
         <time className="phone-alert-time num" dateTime={new Date(record.triggeredAtMs).toISOString()}>

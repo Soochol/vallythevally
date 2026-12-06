@@ -7,11 +7,18 @@ import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WatchMicroRow } from "../../api/generated/WatchMicroRow";
 import type { WhaleStockSummary } from "../../api/generated/WhaleStockSummary";
-import { formatSignedMillionWonCompact } from "../../lib/format";
+import { direction, formatSignedMillionWonCompact } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { signedEok, signedRate, toneOf } from "../market-page/marketFormat";
-import type { ConsensusAxisKey, ConsensusAxisPoint, PhoneDirection } from "../phone-ui/types";
-import { HOME_MOVER_LIMIT, type HomeMoverCardModel, type SpoofingCostTier } from "./types";
+import {
+  clamp01,
+  CONSENSUS_AXIS_META,
+  formatConsensusSummary,
+  resolveConsensusCostTier,
+  scaleSignalStrength,
+} from "../phone-ui/consensusModel";
+import type { ConsensusAxisPoint, PhoneDirection } from "../phone-ui/types";
+import { HOME_MOVER_LIMIT, type HomeMoverCardModel } from "./types";
 
 export interface StreakBoardPair {
   readonly buying: MarketOverviewStreakBoard | null;
@@ -49,40 +56,21 @@ interface RankedCandidate {
   readonly order: number;
 }
 
-const AXIS_WEIGHT: Readonly<Record<ConsensusAxisKey, number>> = {
-  whale: 3,
-  program: 3,
-  broker: 2,
-  etf: 2,
-  pressure: 1,
-};
-
-const COST_LABEL: Readonly<Record<SpoofingCostTier, string>> = {
-  high: "비용 높음",
-  medium: "비용 중간",
-  low: "비용 낮음",
-};
-
 const WHALE_SATURATION_MILLION = 3_000;
 const PROGRAM_SATURATION_MILLION = 2_000;
 const BROKER_SATURATION_EOK = 500;
 const MIN_MICRO_MILLION = 10;
 const MIN_QUOTE_PRESSURE_RATE = 0.5;
 
-function clamp01(value: number): number {
-  if (!Number.isFinite(value) || value <= 0) return 0;
-  return value >= 1 ? 1 : value;
-}
-
-function directionOf(value: number): PhoneDirection {
-  if (!Number.isFinite(value) || value === 0) return "flat";
-  return value > 0 ? "up" : "down";
-}
-
-function signalStrength(absValue: number, saturation: number, minActive = 0.25): number {
-  if (!Number.isFinite(absValue) || absValue <= 0) return 0;
-  return Math.max(minActive, clamp01(absValue / saturation));
-}
+const directionOf = (value: number): PhoneDirection => (Number.isFinite(value) ? direction(value) : "flat");
+const signalStrength = scaleSignalStrength;
+const AXIS_WEIGHT = {
+  whale: CONSENSUS_AXIS_META.whale.weight,
+  program: CONSENSUS_AXIS_META.program.weight,
+  broker: CONSENSUS_AXIS_META.broker.weight,
+  etf: CONSENSUS_AXIS_META.etf.weight,
+  pressure: CONSENSUS_AXIS_META.pressure.weight,
+} as const;
 
 function indexLeaders(leaders: readonly MarketOverviewFlowLeader[]): Map<SymbolCode, MarketOverviewFlowLeader> {
   const map = new Map<SymbolCode, MarketOverviewFlowLeader>();
@@ -276,12 +264,6 @@ function buildPressureAxis(
   };
 }
 
-function resolveCostTier(aligned: readonly ConsensusAxisPoint[]): SpoofingCostTier {
-  if (aligned.some((axis) => axis.key === "whale" || axis.key === "program")) return "high";
-  if (aligned.some((axis) => axis.key === "broker" || axis.key === "etf")) return "medium";
-  return "low";
-}
-
 function buildEvidenceText(params: {
   readonly whaleMillion: number | null;
   readonly programMillion: number | null;
@@ -319,22 +301,6 @@ function buildEvidenceText(params: {
     return `등락률 ${signedRate(params.quote.changeRate)} · 수급 교차 대기`;
   }
   return "수급 자료 대기";
-}
-
-function buildConsensusSummary(
-  dominant: PhoneDirection,
-  alignedCount: number,
-  crossConfirmed: boolean,
-  costTier: SpoofingCostTier,
-): string {
-  if (crossConfirmed && dominant !== "flat") {
-    const verb = dominant === "up" ? "매수" : "매도";
-    return `5축 중 ${alignedCount} ${verb} · ${COST_LABEL[costTier]}`;
-  }
-  if (alignedCount === 1) {
-    return `단일 축 · ${COST_LABEL[costTier]}`;
-  }
-  return "교차 대기";
 }
 
 export function rankHomeMovers(input: RankHomeMoversInput): readonly HomeMoverCardModel[] {
@@ -415,7 +381,7 @@ export function rankHomeMovers(input: RankHomeMoversInput): readonly HomeMoverCa
     const alignedAxes = scoredAxes
       .map((item) => item.axis)
       .filter((axis) => dominant !== "flat" && axis.direction === dominant);
-    const costTier = resolveCostTier(alignedAxes);
+    const costTier = resolveConsensusCostTier(alignedAxes);
     const weightedScore = Math.abs(upWeight - downWeight) + alignedStrength;
     const changeRate =
       quote?.changeRate
@@ -452,7 +418,7 @@ export function rankHomeMovers(input: RankHomeMoversInput): readonly HomeMoverCa
       sellPressure,
       quote,
     });
-    const consensusSummary = buildConsensusSummary(dominant, alignedCount, crossConfirmed, costTier);
+    const consensusSummary = formatConsensusSummary(dominant, alignedCount, crossConfirmed, costTier);
 
     ranked.push({
       model: {

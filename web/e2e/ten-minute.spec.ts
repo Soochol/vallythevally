@@ -167,7 +167,7 @@ test.describe("휴대폰 390px", () => {
     await expectTenMinuteBars(page, requested, "삼성전자 KRX 10분", { symbol: "005930", venue: "krx", period: "10m" });
     await expect.poll(() =>
       page.evaluate(() => {
-        const raw = localStorage.getItem("vally.phone.stock");
+        const raw = localStorage.getItem("vally.phone.state");
         return raw ? (JSON.parse(raw) as { period?: string }).period : null;
       }),
     ).toBe("10m");

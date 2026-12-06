@@ -5,6 +5,18 @@ export {
   summarizeConsensusAxes,
 } from "./ConsensusDots";
 export {
+  clamp01,
+  CONSENSUS_AXIS_META,
+  type ConsensusAxisMeta,
+  formatConsensusSummary,
+  resolveConsensusCostTier,
+  scaleSignalStrength,
+  SPOOFING_COST_LABEL,
+  SPOOFING_COST_SHORT_LABEL,
+  SPOOFING_COST_WORD,
+  type SpoofingCostTier,
+} from "./consensusModel";
+export {
   computeDirectionBarSpan,
   DirectionBar,
   type DirectionBarProps,
@@ -68,7 +80,7 @@ export {
   type VirtualWindowInput,
 } from "./VirtualList";
 
-export { PriceText, RateBadge, SymbolName } from "../list/listRow";
+export { PriceText, RateBadge, stripSignPrefix, SymbolName } from "../list/listRow";
 export { EmptyState, ErrorState, Skeleton, type EmptyKind, type SkeletonShape } from "../overlay/State";
 export { Badge, type BadgeSize, type BadgeTone } from "../ui/Badge";
 export { Chip, type ChipSize } from "../ui/Chip";

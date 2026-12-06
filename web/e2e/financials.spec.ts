@@ -128,7 +128,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       await expect(sheet).toBeHidden();
       await expect.poll(() =>
         page.evaluate(() => {
-          const raw = localStorage.getItem("vally.phone.stock");
+          const raw = localStorage.getItem("vally.phone.state");
           if (!raw) return null;
           const parsed = JSON.parse(raw) as { chartSettings: ChartSettings };
           return parsed.chartSettings.indicators.some((i) => i.spec.kind === "revenue");
@@ -172,9 +172,9 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     await page.addInitScript(installFrameProbe);
     if (phone) {
       await page.addInitScript((chartSettings) => {
-        if (!localStorage.getItem("vally.phone.stock")) {
+        if (!localStorage.getItem("vally.phone.state")) {
           localStorage.setItem(
-            "vally.phone.stock",
+            "vally.phone.state",
             JSON.stringify({ symbol: "005930", period: "Y", lastMinute: "5m", priceAlerts: [], chartSettings }),
           );
         }

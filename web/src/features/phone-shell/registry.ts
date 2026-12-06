@@ -74,6 +74,23 @@ export function createScreenRegistry(
   };
 }
 
+export interface PhoneObserverModule {
+  readonly startPhoneObserver?: () => () => void;
+}
+
 const discoveredScreens = import.meta.glob<PhoneScreenModule>("../phone-*/screen.tsx");
+const discoveredObservers = import.meta.glob<PhoneObserverModule>("../phone-*/observer.ts", { eager: true });
 
 export const phoneScreenRegistry: PhoneScreenRegistry = createScreenRegistry(discoveredScreens);
+
+export function startDiscoveredObservers(): () => void {
+  const cleanups: (() => void)[] = [];
+  for (const mod of Object.values(discoveredObservers)) {
+    if (typeof mod.startPhoneObserver === "function") {
+      cleanups.push(mod.startPhoneObserver());
+    }
+  }
+  return () => {
+    for (const cleanup of cleanups) cleanup();
+  };
+}

@@ -58,9 +58,6 @@
   flex-direction: column;
   gap: var(--size-10);
   padding: var(--size-12);
-  border: var(--size-1) solid var(--line);
-  border-radius: var(--r-m);
-  background: var(--surface);
   min-width: 0;
 }
 
@@ -337,18 +334,6 @@
   max-width: 100%;
 }
 
-.phone-flow-kv-val[data-tone="up"] {
-  color: var(--up);
-}
-
-.phone-flow-kv-val[data-tone="down"] {
-  color: var(--down);
-}
-
-.phone-flow-kv-val[data-tone="flat"] {
-  color: var(--flat);
-}
-
 .phone-flow-kv-label {
   font-size: var(--fs-s);
   color: var(--text-3);
@@ -413,18 +398,6 @@
   font-weight: 600;
   text-align: right;
   white-space: nowrap;
-}
-
-.phone-flow-bar-val[data-tone="up"] {
-  color: var(--up);
-}
-
-.phone-flow-bar-val[data-tone="down"] {
-  color: var(--down);
-}
-
-.phone-flow-bar-val[data-tone="flat"] {
-  color: var(--flat);
 }
 
 .phone-flow-symbol-banner {
@@ -523,10 +496,6 @@
   font-size: var(--fs-b);
   font-weight: 500;
 }
-
-.phone-flow-cell-val[data-tone="up"] { color: var(--up); }
-.phone-flow-cell-val[data-tone="down"] { color: var(--down); }
-.phone-flow-cell-val[data-tone="flat"] { color: var(--flat); }
 
 .phone-flow-actors-foot {
   display: flex;

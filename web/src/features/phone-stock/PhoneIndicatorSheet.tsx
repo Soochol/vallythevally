@@ -3,6 +3,7 @@ import { type IndicatorKind, KINDS } from "../../chart/indicators/kinds";
 import { QUICK_MA_PERIODS } from "../indicator-command/model";
 import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon } from "../icons";
+import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { usePhoneStockStore } from "./store";
 
 const PHONE_INDICATOR_KINDS: readonly IndicatorKind[] = [
@@ -32,7 +33,7 @@ export interface PhoneIndicatorSheetProps {
 
 export function PhoneIndicatorSheet({ open, onClose }: PhoneIndicatorSheetProps) {
   const titleId = useId();
-  const period = usePhoneStockStore((s) => s.period);
+  const period = usePhoneShellStore((s) => s.period);
   const chartSettings = usePhoneStockStore((s) => s.chartSettings);
   const toggleMaPeriod = usePhoneStockStore((s) => s.toggleMaPeriod);
   const toggleIndicatorKind = usePhoneStockStore((s) => s.toggleIndicatorKind);

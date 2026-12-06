@@ -18,7 +18,6 @@ import { type PageId, pathOfPage } from "../page-rail/pages";
 import {
   type PhoneScreenProps,
   PhoneShellHeader,
-  tabForContentPage,
 } from "../phone-shell";
 import { ExploreRankingCard } from "./ExploreRankingCard";
 import { ExploreScreensCard } from "./ExploreScreensCard";
@@ -88,9 +87,7 @@ export default function PhoneExploreScreen({
 
   const openPage = useCallback(
     (page: Extract<PageId, "heatmap" | "etf">) => {
-      const selection = useSelectionStore.getState();
-      selection.closeDialog();
-      selection.setPhoneTab(tabForContentPage(page));
+      useSelectionStore.getState().closeDialog();
       navigate(pathOfPage(page));
     },
     [navigate],

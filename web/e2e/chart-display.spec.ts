@@ -44,7 +44,7 @@ async function seedPhoneChartDisplay(page: Page, period: "Y" | "Q"): Promise<voi
         },
         priceAlerts: [],
       };
-      window.localStorage.setItem("vally.phone.stock", JSON.stringify(state));
+      window.localStorage.setItem("vally.phone.state", JSON.stringify(state));
     },
     { p: period, metrics: PHONE_STOCK_METRICS },
   );

@@ -270,7 +270,7 @@ test.describe("축 표시 회귀", () => {
       await page.evaluate(
         (scale) => {
           localStorage.setItem(
-            "vally.phone.stock",
+            "vally.phone.state",
             JSON.stringify({
               symbol: "000660",
               period: "Y",

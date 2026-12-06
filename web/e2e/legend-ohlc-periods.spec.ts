@@ -200,7 +200,7 @@ test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 등락률이 
   await popover.getByRole("button", { name: "패널 닫기", exact: true }).click();
   await page.evaluate((settings) => {
     localStorage.setItem(
-      "vally.phone.stock",
+      "vally.phone.state",
       JSON.stringify({ symbol: "005930", period: "5m", lastMinute: "5m", priceAlerts: [], chartSettings: settings }),
     );
   }, { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, showLegend: false, showOhlcChange: true });

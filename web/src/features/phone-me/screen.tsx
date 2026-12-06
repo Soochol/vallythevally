@@ -6,7 +6,6 @@ import { AccumulateIcon, BacktestIcon, JournalIcon } from "../icons";
 import type { JournalTrade } from "../journal-page/journalTypes";
 import { type PageId, pathOfPage } from "../page-rail/pages";
 import type { PhoneScreenProps } from "../phone-shell/registry";
-import { tabForContentPage } from "../phone-shell/routes";
 import { SectionTabs } from "../phone-ui";
 import { Attribution } from "../status/attribution";
 import { MeAccountSection } from "./MeAccountSection";
@@ -39,9 +38,7 @@ export default function PhoneMeScreen({
 
   const openPage = useCallback(
     (target: Exclude<PageId, "home" | "workspace">) => {
-      const selection = useSelectionStore.getState();
-      selection.closeDialog();
-      selection.setPhoneTab(tabForContentPage(target));
+      useSelectionStore.getState().closeDialog();
       navigate(pathOfPage(target));
     },
     [navigate],

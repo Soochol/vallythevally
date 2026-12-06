@@ -368,7 +368,7 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가·
 
   await page.addInitScript(() => {
     localStorage.setItem(
-      "vally.phone.stock",
+      "vally.phone.state",
       JSON.stringify({ symbol: "005930", period: "5m", lastMinute: "5m" }),
     );
   });

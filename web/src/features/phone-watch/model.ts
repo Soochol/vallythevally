@@ -4,12 +4,14 @@ import { direction, formatPercent } from "../../lib/format";
 import type { WatchSection } from "../../lib/watchlist";
 import type { WatchMicroEntry } from "../../stores/watchMicro";
 import {
+  CONSENSUS_AXIS_META,
   type ConsensusAxisPoint,
   type MiniMapTile,
   PHONE_MAX_QUOTE_SUBSCRIPTIONS,
   PHONE_VIRTUAL_MAX_ROWS,
   PHONE_VIRTUAL_OVERSCAN,
   type PhoneDirection,
+  scaleSignalStrength,
   type SortDirection,
 } from "../phone-ui";
 
@@ -185,8 +187,7 @@ export function summarizeGroup(
 }
 
 function scaledStrength(absValue: number, cap: number): number {
-  if (!Number.isFinite(absValue) || absValue <= 0) return 0;
-  return Math.min(1, Math.max(MIN_ACTIVE_STRENGTH, absValue / cap));
+  return scaleSignalStrength(absValue, cap, MIN_ACTIVE_STRENGTH);
 }
 
 export function deriveWatchConsensus(
@@ -216,11 +217,11 @@ export function deriveWatchConsensus(
   const pressureStrength = hasPressure ? scaledStrength(Math.abs(quote.changeRate), PRESSURE_RATE_CAP) : 0;
 
   return [
-    { key: "whale", label: "고래", direction: whaleDir, strength: whaleStrength },
-    { key: "program", label: "프로그램", direction: programDir, strength: programStrength },
-    { key: "broker", label: "외국계 창구", direction: "flat", strength: 0 },
-    { key: "etf", label: "ETF", direction: "flat", strength: 0 },
-    { key: "pressure", label: "체결 압력", direction: pressureDir, strength: pressureStrength },
+    { key: "whale", label: CONSENSUS_AXIS_META.whale.label, direction: whaleDir, strength: whaleStrength },
+    { key: "program", label: CONSENSUS_AXIS_META.program.label, direction: programDir, strength: programStrength },
+    { key: "broker", label: CONSENSUS_AXIS_META.broker.label, direction: "flat", strength: 0 },
+    { key: "etf", label: CONSENSUS_AXIS_META.etf.label, direction: "flat", strength: 0 },
+    { key: "pressure", label: CONSENSUS_AXIS_META.pressure.label, direction: pressureDir, strength: pressureStrength },
   ];
 }
 

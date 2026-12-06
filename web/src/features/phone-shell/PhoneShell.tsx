@@ -1,15 +1,11 @@
 import { createRef, lazy, type RefObject, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
-import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import type { CellStatus } from "../../chart/ChartController";
-import type { ChartWindowState } from "../../stores/layout";
 import { type PhoneShellTab, useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { EmptyState, Skeleton } from "../overlay/State";
-import { isContentPage, type PageId, pathOfPage } from "../page-rail/pages";
+import { isContentPage, type PageId } from "../page-rail/pages";
 import { PhoneSaveBand } from "../status/SaveStatus";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
-import { startScreenerEntryObserver } from "../phone-alerts/alertStore";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { PhoneBottomNav } from "./PhoneBottomNav";
 import { PhoneShellHeader } from "./PhoneShellHeader";
@@ -19,6 +15,7 @@ import {
   phoneScreenRegistry,
   type PhoneScreenRegistry,
   type PhoneStockContext,
+  startDiscoveredObservers,
 } from "./registry";
 import { buildPhoneUrl, parsePhoneRoute, PHONE_TAB_META, PHONE_TABS, type PhoneScreenName, tabForContentPage } from "./routes";
 import { PhoneLiveProvider, usePhoneVisibility } from "./usePhoneVisibility";
@@ -28,15 +25,6 @@ const LazyPageStage = lazy(() =>
 );
 const LazyPhoneScreener = lazy(() =>
   import("../screener/ScreenerPanel").then((module) => ({ default: module.PhoneScreener })),
-);
-const LazyExploreFallback = lazy(() =>
-  import("./FallbackScreens").then((module) => ({ default: module.ExploreFallback })),
-);
-const LazyMeFallback = lazy(() =>
-  import("./FallbackScreens").then((module) => ({ default: module.MeFallback })),
-);
-const LazyLegacyPhoneStock = lazy(() =>
-  import("./LegacyPhoneStock").then((module) => ({ default: module.LegacyPhoneStock })),
 );
 
 function MissingScreenFallback({
@@ -62,19 +50,11 @@ function MissingScreenFallback({
 
 export interface PhoneShellProps {
   readonly page: PageId;
-  readonly cell: ChartWindowState;
-  readonly info: SymbolInfo | undefined;
-  readonly status: CellStatus;
-  readonly onStatus: (next: CellStatus) => void;
   readonly registry?: PhoneScreenRegistry;
 }
 
 export function PhoneShell({
   page,
-  cell,
-  info,
-  status,
-  onStatus,
   registry = phoneScreenRegistry,
 }: PhoneShellProps) {
   const location = useLocation();
@@ -109,7 +89,7 @@ export function PhoneShell({
   const stockScrollRef = useRef<HTMLDivElement | null>(null);
   const flowScrollRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => startScreenerEntryObserver(), []);
+  useEffect(() => startDiscoveredObservers(), []);
 
   useEffect(() => {
     if (!onWorkspace || route.kind !== "tab") return;
@@ -207,16 +187,6 @@ export function PhoneShell({
     openTab(lastTab);
   }, [navigate, openTab, lastTab]);
 
-  const openPage = useCallback(
-    (target: Exclude<PageId, "home" | "workspace">) => {
-      const selection = useSelectionStore.getState();
-      selection.closeDialog();
-      setScreenerOpen(false);
-      navigate(pathOfPage(target));
-    },
-    [navigate],
-  );
-
   const openScreener = useCallback(() => {
     const selection = useSelectionStore.getState();
     selection.closeDialog();
@@ -278,44 +248,17 @@ export function PhoneShell({
     const scrollRef = tabScrollRefs.current[tab];
     const section = route.kind === "tab" && route.tab === tab ? route.section : null;
 
-    let content = null;
-    if (Discovered) {
-      content = (
-        <Suspense fallback={<Skeleton shape="card" rows={4} />}>
-          <Discovered {...makeScreenProps(tab, active, scrollRef, section)} />
-        </Suspense>
-      );
-    } else if (tab === "explore") {
-      content = (
-        <Suspense fallback={<Skeleton shape="card" rows={4} />}>
-          <LazyExploreFallback
-            scrollRef={scrollRef}
-            onOpenSearch={openSearch}
-            onOpenScreener={openScreener}
-            onOpenFlow={() => openFlow()}
-            onOpenPage={openPage}
-          />
-        </Suspense>
-      );
-    } else if (tab === "me") {
-      content = (
-        <Suspense fallback={<Skeleton shape="card" rows={4} />}>
-          <LazyMeFallback
-            scrollRef={scrollRef}
-            onOpenSearch={openSearch}
-            onOpenPage={openPage}
-          />
-        </Suspense>
-      );
-    } else {
-      content = (
-        <MissingScreenFallback
-          title={PHONE_TAB_META[tab].title}
-          scrollRef={scrollRef}
-          onOpenSearch={openSearch}
-        />
-      );
-    }
+    const content = Discovered ? (
+      <Suspense fallback={<Skeleton shape="card" rows={4} />}>
+        <Discovered {...makeScreenProps(tab, active, scrollRef, section)} />
+      </Suspense>
+    ) : (
+      <MissingScreenFallback
+        title={PHONE_TAB_META[tab].title}
+        scrollRef={scrollRef}
+        onOpenSearch={openSearch}
+      />
+    );
 
     return (
       <div
@@ -356,14 +299,11 @@ export function PhoneShell({
                 {DiscoveredStock ? (
                   <DiscoveredStock {...makeScreenProps("stock", true, stockScrollRef, route.section)} />
                 ) : (
-                  <LazyLegacyPhoneStock
-                    active={visible}
-                    cell={cell}
-                    info={info}
-                    status={status}
-                    onStatus={onStatus}
-                    onBack={goBack}
+                  <MissingScreenFallback
+                    title="종목"
+                    scrollRef={stockScrollRef}
                     onOpenSearch={openSearch}
+                    onBack={goBack}
                   />
                 )}
               </Suspense>

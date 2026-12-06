@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
+import { PHONE_STATE_STORAGE_KEY, usePhoneShellStore } from "../phone-shell/phoneState";
 import {
   parseListSymbolsFromSearch,
   resolveStockListContext,
@@ -53,21 +54,23 @@ afterEach(() => {
 describe("phone-stock store isolation and persistence", () => {
   test("initial defaults use 5m lastMinute and do not read UiPrefs.lastMinute", () => {
     expect(useUiStore.getState().prefs.lastMinute).toBe("1m");
-    expect(usePhoneStockStore.getState().period).toBe("D");
-    expect(usePhoneStockStore.getState().lastMinute).toBe("5m");
+    expect(usePhoneShellStore.getState().period).toBe("D");
+    expect(usePhoneShellStore.getState().lastMinute).toBe("5m");
   });
 
-  test("changing symbol, period, and indicators persists locally without mutating PC layout or UiPrefs.lastMinute", () => {
+  test("changing symbol, period, and indicators persists into unified vally.phone.state without mutating PC layout or UiPrefs.lastMinute", () => {
     const beforeLayout = structuredClone(useLayoutStore.getState().layout);
     const beforeLastMinute = useUiStore.getState().prefs.lastMinute;
 
-    usePhoneStockStore.getState().setSymbol("000660");
-    usePhoneStockStore.getState().setPeriod("15m");
+    usePhoneShellStore.getState().setSymbol("000660");
+    usePhoneShellStore.getState().setPeriod("15m");
     usePhoneStockStore.getState().toggleMaPeriod(20);
     usePhoneStockStore.getState().toggleIndicatorKind("rsi");
 
     expect(useLayoutStore.getState().layout).toEqual(beforeLayout);
     expect(useUiStore.getState().prefs.lastMinute).toBe(beforeLastMinute);
+    expect(localStorage.getItem("vally.phone.stock")).toBeNull();
+    expect(localStorage.getItem(PHONE_STATE_STORAGE_KEY)).not.toBeNull();
 
     const persisted = readPersistedPhoneStockState();
     expect(persisted.symbol).toBe("000660");
@@ -77,11 +80,11 @@ describe("phone-stock store isolation and persistence", () => {
   });
 
   test("switching from minute to daily keeps lastMinute intact", () => {
-    usePhoneStockStore.getState().setPeriod("30m");
-    usePhoneStockStore.getState().setPeriod("D");
+    usePhoneShellStore.getState().setPeriod("30m");
+    usePhoneShellStore.getState().setPeriod("D");
 
-    expect(usePhoneStockStore.getState().period).toBe("D");
-    expect(usePhoneStockStore.getState().lastMinute).toBe("30m");
+    expect(usePhoneShellStore.getState().period).toBe("D");
+    expect(usePhoneShellStore.getState().lastMinute).toBe("30m");
     expect(readPersistedPhoneStockState().lastMinute).toBe("30m");
   });
 
@@ -148,6 +151,8 @@ describe("phone-stock store isolation and persistence", () => {
     );
 
     usePhoneStockStore.getState().hydrateFromStorage();
+    expect(localStorage.getItem("vally.phone.stock")).toBeNull();
+    expect(localStorage.getItem(PHONE_STATE_STORAGE_KEY)).not.toBeNull();
     const { chartSettings } = usePhoneStockStore.getState();
     expect(chartSettings.indicators.map((item) => item.id)).toEqual(["good-rsi"]);
     expect(chartSettings.panels.map((item) => item.id)).toEqual(["p-rsi"]);

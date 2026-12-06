@@ -10,6 +10,7 @@ import { useDrawingSession } from "../../stores/drawingSession";
 import { useUiStore } from "../../stores/ui";
 import { BookIcon, CollapseIcon, PenIcon } from "../icons";
 import { PhonePeriodBar } from "../phone/PeriodChips";
+import { usePhoneShellStore } from "../phone-shell/phoneState";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { type ConsensusAxisPoint, SectionTabs } from "../phone-ui";
 import { registerPhoneChart } from "../surface/surfacePort";
@@ -31,6 +32,7 @@ import {
   usePhoneStockStore,
 } from "./store";
 import "./phoneStock.css";
+import "./phoneStockSections.css";
 
 const SECTION_ITEMS = [
   { id: "book", label: "호가" },
@@ -59,13 +61,13 @@ export default function PhoneStockScreen({
   onBack,
   onOpenSearch,
 }: PhoneScreenProps) {
-  const period = usePhoneStockStore((s) => s.period);
-  const lastMinute = usePhoneStockStore((s) => s.lastMinute);
+  const period = usePhoneShellStore((s) => s.period);
+  const lastMinute = usePhoneShellStore((s) => s.lastMinute);
+  const setSymbol = usePhoneShellStore((s) => s.setSymbol);
+  const setPeriod = usePhoneShellStore((s) => s.setPeriod);
   const chartSettings = usePhoneStockStore((s) => s.chartSettings);
   const chartHeight = usePhoneStockStore((s) => s.chartHeight);
   const priceAlerts = usePhoneStockStore((s) => s.priceAlerts);
-  const setSymbol = usePhoneStockStore((s) => s.setSymbol);
-  const setPeriod = usePhoneStockStore((s) => s.setPeriod);
   const setScale = usePhoneStockStore((s) => s.setScale);
   const setChartHeight = usePhoneStockStore((s) => s.setChartHeight);
   const stepChartHeight = usePhoneStockStore((s) => s.stepChartHeight);

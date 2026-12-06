@@ -113,7 +113,7 @@ test.describe("모바일 390×844 바닥 시트", () => {
   test("어느 패인 범례를 눌러도 바닥 시트로 열리고 차트 상단이 보이며 키보드 위로 유지되고 지표 전환·끌어 닫기가 동작한다", async ({ page }) => {
     await page.addInitScript(() => {
       localStorage.setItem(
-        "vally.phone.stock",
+        "vally.phone.state",
         JSON.stringify({
           symbol: "005930",
           period: "D",

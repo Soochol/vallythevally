@@ -109,7 +109,9 @@ describe("PhoneExploreScreen", () => {
     expect(rankingSection).not.toBeNull();
     expect(rankingSection?.getAttribute("data-explore-rendered-rows")).toBe("6");
     expect(rankingSection?.getAttribute("data-explore-quote-leases")).toBe("6");
-    expect(leaseSpy).toHaveBeenCalledWith(["100000", "100001", "100002", "100003", "100004", "100005"]);
+    await waitFor(() => {
+      expect(leaseSpy).toHaveBeenCalledWith(["100000", "100001", "100002", "100003", "100004", "100005"]);
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "종목 · 조건식 · 기능 찾기" }));
     expect(props.onOpenSearch).toHaveBeenCalledTimes(1);

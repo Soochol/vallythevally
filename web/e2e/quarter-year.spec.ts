@@ -91,7 +91,7 @@ for (const phone of [false, true]) {
         if (phone) {
           await expect.poll(() =>
             page.evaluate(() => {
-              const raw = localStorage.getItem("vally.phone.stock");
+              const raw = localStorage.getItem("vally.phone.state");
               return raw ? (JSON.parse(raw) as { period?: string }).period : null;
             }),
           ).toBe("Y");

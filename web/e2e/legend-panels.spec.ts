@@ -168,7 +168,7 @@ async function openPhone(page: Page, scenario: Scenario) {
   await page.addInitScript(installFrameProbe);
   await page.addInitScript(() => {
     localStorage.setItem(
-      "vally.phone.stock",
+      "vally.phone.state",
       JSON.stringify({
         symbol: "005930",
         period: "D",
@@ -244,7 +244,7 @@ test("모바일 바닥 시트를 연 채 차트의 빈 곳을 누르면 시트�
   await page.mouse.click(195, Math.max(20, Math.floor(sheetBox.y / 2)));
   await expect(sheet).toHaveCount(0);
   const storedIndicators = await page.evaluate(() => {
-    const raw = localStorage.getItem("vally.phone.stock");
+    const raw = localStorage.getItem("vally.phone.state");
     if (!raw) return [];
     const parsed = JSON.parse(raw) as { chartSettings: { indicators: { id: string; visible: boolean }[] } };
     return parsed.chartSettings.indicators.map((i) => [i.id, i.visible]);

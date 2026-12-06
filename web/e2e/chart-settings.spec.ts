@@ -660,7 +660,7 @@ test("390x844에서 범례를 끄면 봉 값 줄만 남고 휴대폰 머리의 �
   await page.addInitScript(
     (settings) => {
       localStorage.setItem(
-        "vally.phone.stock",
+        "vally.phone.state",
         JSON.stringify({
           symbol: "005930",
           period: "D",
