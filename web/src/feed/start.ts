@@ -1,3 +1,5 @@
+import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
+import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../gateway/transport";
 import { directUsable, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
@@ -53,6 +55,16 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   const presence = useKeyPresenceStore;
   const port = new EnginePort(browserEnginePortDeps(vault));
   const feed = new EngineFeed({ past: serverPastBars, now });
+  installEngineCaller(
+    new EngineCaller(new EngineTransport(port, browserTransportDeps()), {
+      rows: () =>
+        presence
+          .getState()
+          .keys.filter((key) => key.account !== null && BROKER_PROFILE[key.broker].placement.web === "direct")
+          .map((key) => ({ target: { broker: key.broker, brokerAccount: key.account! }, label: key.alias })),
+      now,
+    }),
+  );
   const wants = new SeatWants((symbols) => port.command({ type: "want_symbols", symbols }), browserSeatWantsDeps);
   const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail));
   port.subscribe({

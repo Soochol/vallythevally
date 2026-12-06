@@ -15,7 +15,12 @@ export interface EngineSink {
   keys?(keys: readonly EngineKeyListing[]): void;
   event?(event: EngineAppEvent): void;
   market?(data: readonly EngineMarketData[]): void;
+  reply?(reply: EngineReply): void;
 }
+
+export type EngineReply = { readonly type: string; readonly id?: number; readonly [field: string]: unknown };
+
+const ROUTED_REPLIES: ReadonlySet<string> = new Set(["engine_query_result", "engine_order_result", "engine_order_event", "engine_audit", "result", "failed"]);
 
 export interface VaultFrame {
   readonly contentWindow: { postMessage(message: unknown, targetOrigin: string): void } | null;
@@ -101,6 +106,17 @@ export class EnginePort {
     this.post({ type: "engine_command", command });
   }
 
+  request(message: Record<string, unknown>): number | null {
+    if (this.current !== "ready" || this.frame === null) return null;
+    const id = this.nextId++;
+    this.frame.contentWindow?.postMessage({ ...message, id }, this.deps.vault.origin);
+    return id;
+  }
+
+  answer(message: Record<string, unknown>): void {
+    this.frame?.contentWindow?.postMessage(message, this.deps.vault.origin);
+  }
+
   private post(message: Record<string, unknown>): void {
     this.frame?.contentWindow?.postMessage({ ...message, id: this.nextId++ }, this.deps.vault.origin);
   }
@@ -123,6 +139,10 @@ export class EnginePort {
     if (frame === null || event.origin !== this.deps.vault.origin || event.source === null || event.source !== frame.contentWindow) return;
     const reply = event.data as { type?: unknown } | null;
     if (typeof reply !== "object" || reply === null) return;
+    if (typeof reply.type === "string" && ROUTED_REPLIES.has(reply.type)) {
+      for (const sink of [...this.sinks]) sink.reply?.(reply as EngineReply);
+      return;
+    }
     switch (reply.type) {
       case "ready":
       case "changed":
