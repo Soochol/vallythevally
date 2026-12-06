@@ -1,0 +1,394 @@
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Quote } from "../../api/generated/Quote";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { WatchMicroRow } from "../../api/generated/WatchMicroRow";
+import {
+  useMarketFlow,
+  useMarketIndex,
+  useMarketPro,
+  useMarketSectors,
+  useMarketStreaks,
+} from "../../api/marketOverview";
+import { fetchWatchMicro } from "../../api/microSeries";
+import { useSymbolInfos } from "../../api/queries";
+import { fetchQuotes } from "../../api/userData";
+import { isIndexCode } from "../../lib/symbol";
+import { displayOrder } from "../../lib/watchlist";
+import { useFeedLink } from "../../stores/kiwoomLink";
+import { quoteBook, useRealtimeStore, whaleBook } from "../../stores/realtime";
+import { useVenue } from "../../stores/ui";
+import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
+import { useIntradaySeries } from "../index-intraday/intradayData";
+import { toneOf } from "../market-page/marketFormat";
+import { usePhoneLive } from "../phone-shell/usePhoneVisibility";
+import type { MiniMapTile } from "../phone-ui/types";
+import { useOverviewOn } from "../status/marketFeed";
+import { readHomeSnapshot, writeHomeSnapshot } from "./cache";
+import {
+  buildBreadthModel,
+  buildIndexCards,
+  buildSectorTiles,
+  buildSubjectFlowRows,
+  resolveConnectionBadge,
+} from "./model";
+import { rankHomeMovers } from "./movers";
+import {
+  HOME_CANDIDATE_LIMIT,
+  HOME_INDEX_SERIES,
+  HOME_INDEX_SYMBOLS,
+  HOME_MAX_LIVE_SUBSCRIPTIONS,
+  HOME_MOVER_LIMIT,
+  type HomeBreadthModel,
+  type HomeConnectionBadge,
+  type HomeIndexCardModel,
+  type HomeMoverCardModel,
+  type HomeSnapshot,
+  type HomeSubjectFlowRow,
+} from "./types";
+
+const HOME_SNAPSHOT_STALE_MS = 60_000;
+const LIVE_QUOTE_THROTTLE_MS = 250;
+
+export interface HomeDataResult {
+  readonly connectionBadge: HomeConnectionBadge;
+  readonly indices: readonly HomeIndexCardModel[];
+  readonly breadth: HomeBreadthModel;
+  readonly subjects: readonly HomeSubjectFlowRow[];
+  readonly movers: readonly HomeMoverCardModel[];
+  readonly sectorTiles: readonly MiniMapTile[];
+  readonly hasWatchlistSymbols: boolean;
+  readonly watchlistLoading: boolean;
+  readonly sectorsLoading: boolean;
+  readonly fromCache: boolean;
+  readonly liveSubscriptionCount: number;
+  readonly renderedRowCount: number;
+}
+
+export function useHomeData({
+  active,
+  liveActive,
+}: {
+  readonly active: boolean;
+  readonly liveActive: boolean;
+}): HomeDataResult {
+  const [cachedSnapshot] = useState<HomeSnapshot | null>(() => readHomeSnapshot());
+  const { resumeCount } = usePhoneLive();
+  const connection = useRealtimeStore((state) => state.connection);
+  const link = useFeedLink();
+  const venue = useVenue();
+  const watchlist = useActiveWatchlist();
+  const watchlistLoaded = useWatchlistStore((state) => state.loadedRevision !== null);
+
+  const connected = link === null || link.state === "connected";
+  const indexOn = useOverviewOn("index");
+  const flowOn = useOverviewOn("flow");
+  const sectorsOn = useOverviewOn("sectors");
+  const streaksOn = useOverviewOn("streaks");
+
+  const overviewGate = liveActive && connected;
+  const kospiIndexQuery = useMarketIndex("kospi", { enabled: overviewGate && indexOn });
+  const kosdaqIndexQuery = useMarketIndex("kosdaq", { enabled: overviewGate && indexOn });
+  const flowQuery = useMarketFlow("kospi", "5", { enabled: overviewGate && flowOn });
+  const sectorsQuery = useMarketSectors("kospi", { enabled: overviewGate && sectorsOn });
+  const proQuery = useMarketPro("all", { enabled: overviewGate && indexOn });
+  const kospiStreaksQuery = useMarketStreaks("kospi", { enabled: overviewGate && streaksOn });
+  const kosdaqStreaksQuery = useMarketStreaks("kosdaq", { enabled: overviewGate && streaksOn });
+
+  const intraday = useIntradaySeries(HOME_INDEX_SERIES);
+
+  const candidates = useMemo(() => {
+    const unique: SymbolCode[] = [];
+    const seen = new Set<SymbolCode>();
+    for (const code of displayOrder(watchlist)) {
+      if (seen.has(code) || isIndexCode(code)) continue;
+      seen.add(code);
+      unique.push(code);
+      if (unique.length >= HOME_CANDIDATE_LIMIT) break;
+    }
+    return unique;
+  }, [watchlist]);
+
+  const candidatesKey = candidates.join(",");
+  const symbolInfos = useSymbolInfos(candidates);
+
+  const quotesQuery = useQuery({
+    queryKey: ["phone-home", "quotes", venue, candidatesKey] as const,
+    queryFn: ({ signal }) => fetchQuotes(candidates, venue, signal),
+    enabled: active && candidates.length > 0,
+    staleTime: HOME_SNAPSHOT_STALE_MS,
+    refetchInterval: liveActive ? HOME_SNAPSHOT_STALE_MS : false,
+    retry: false,
+  });
+
+  const microQuery = useQuery({
+    queryKey: ["phone-home", "micro", candidatesKey] as const,
+    queryFn: ({ signal }) => fetchWatchMicro(candidates, signal),
+    enabled: active && candidates.length > 0,
+    staleTime: HOME_SNAPSHOT_STALE_MS,
+    refetchInterval: liveActive ? HOME_SNAPSHOT_STALE_MS : false,
+    retry: false,
+  });
+
+  const rankedMovers = useMemo(() => {
+    if (candidates.length === 0) {
+      if (!watchlistLoaded && cachedSnapshot && cachedSnapshot.movers.length > 0) {
+        return cachedSnapshot.movers;
+      }
+      return [];
+    }
+
+    const symbolNames = new Map<SymbolCode, string>();
+    for (const info of symbolInfos) symbolNames.set(info.code, info.name);
+
+    const quoteMap = new Map<SymbolCode, Quote>();
+    for (const quote of quotesQuery.data ?? []) quoteMap.set(quote.symbol, quote);
+
+    const microMap = new Map<SymbolCode, WatchMicroRow>();
+    for (const row of microQuery.data?.rows ?? []) microMap.set(row.symbol, row);
+
+    const brokerBook = proQuery.data?.brokerBook.status === "ok" ? proQuery.data.brokerBook.value : null;
+    const streakBoards = [
+      {
+        buying: kospiStreaksQuery.data?.buying.status === "ok" ? kospiStreaksQuery.data.buying.value : null,
+        selling: kospiStreaksQuery.data?.selling.status === "ok" ? kospiStreaksQuery.data.selling.value : null,
+      },
+      {
+        buying: kosdaqStreaksQuery.data?.buying.status === "ok" ? kosdaqStreaksQuery.data.buying.value : null,
+        selling: kosdaqStreaksQuery.data?.selling.status === "ok" ? kosdaqStreaksQuery.data.selling.value : null,
+      },
+    ];
+
+    const hasAnyCandidateSignal =
+      quotesQuery.data !== undefined
+      || microQuery.data !== undefined
+      || brokerBook !== null
+      || kospiStreaksQuery.data !== undefined
+      || kosdaqStreaksQuery.data !== undefined;
+
+    if (!hasAnyCandidateSignal && cachedSnapshot && cachedSnapshot.movers.length > 0) {
+      const candidateSet = new Set(candidates);
+      const cachedMatching = cachedSnapshot.movers.filter((item) => candidateSet.has(item.symbol));
+      if (cachedMatching.length > 0) return cachedMatching;
+    }
+
+    return rankHomeMovers({
+      symbols: candidates,
+      symbolNames,
+      quotes: quoteMap,
+      microRows: microMap,
+      whaleSummaries: whaleBook.getSnapshot().summaries,
+      brokerBook,
+      streakBoards,
+      limit: HOME_MOVER_LIMIT,
+    });
+  }, [
+    candidates,
+    watchlistLoaded,
+    cachedSnapshot,
+    symbolInfos,
+    quotesQuery.data,
+    microQuery.data,
+    proQuery.data,
+    kospiStreaksQuery.data,
+    kosdaqStreaksQuery.data,
+  ]);
+
+  const topMoverSymbols = useMemo(
+    () => rankedMovers.map((item) => item.symbol).slice(0, HOME_MOVER_LIMIT),
+    [rankedMovers],
+  );
+  const topMoverKey = topMoverSymbols.join(",");
+
+  const [liveQuotes, setLiveQuotes] = useState<ReadonlyMap<SymbolCode, Quote>>(() => new Map());
+
+  useEffect(() => {
+    if (!liveActive || topMoverKey === "") return;
+    const leased = topMoverKey.split(",");
+    const release = quoteBook.lease(leased);
+
+    let dirty = false;
+    let rafId = 0;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let lastFlushAt = 0;
+
+    const flush = () => {
+      rafId = 0;
+      if (!dirty) return;
+      dirty = false;
+      lastFlushAt = performance.now();
+      setLiveQuotes((prev) => {
+        let changed = false;
+        const next = new Map(prev);
+        for (const sym of leased) {
+          const incoming = quoteBook.get(sym).quote;
+          if (incoming !== undefined && prev.get(sym) !== incoming) {
+            next.set(sym, incoming);
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+
+    const scheduleRaf = () => {
+      if (rafId !== 0) return;
+      rafId = requestAnimationFrame(flush);
+    };
+
+    const markDirty = () => {
+      dirty = true;
+      const elapsed = performance.now() - lastFlushAt;
+      if (elapsed >= LIVE_QUOTE_THROTTLE_MS) {
+        if (timerId !== null) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+        scheduleRaf();
+        return;
+      }
+      if (timerId === null) {
+        timerId = setTimeout(() => {
+          timerId = null;
+          scheduleRaf();
+        }, LIVE_QUOTE_THROTTLE_MS - elapsed);
+      }
+    };
+
+    const unsubs = leased.map((sym) => quoteBook.subscribe(sym, markDirty));
+    markDirty();
+
+    return () => {
+      release();
+      for (const unsub of unsubs) unsub();
+      if (timerId !== null) clearTimeout(timerId);
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+    };
+  }, [liveActive, topMoverKey]);
+
+  const movers = useMemo(
+    () =>
+      rankedMovers.map((item) => {
+        const liveQuote = liveQuotes.get(item.symbol);
+        if (liveQuote === undefined) return item;
+        return {
+          ...item,
+          price: liveQuote.price,
+          changeRate: liveQuote.changeRate,
+          direction: toneOf(liveQuote.changeRate),
+        };
+      }),
+    [rankedMovers, liveQuotes],
+  );
+
+  const indices = useMemo(
+    () =>
+      buildIndexCards({
+        kospiCard: kospiIndexQuery.data,
+        kosdaqCard: kosdaqIndexQuery.data,
+        intradaySeries: intraday.series,
+        cached: cachedSnapshot?.indices,
+      }),
+    [kospiIndexQuery.data, kosdaqIndexQuery.data, intraday.series, cachedSnapshot],
+  );
+
+  const breadth = useMemo(
+    () => buildBreadthModel(kospiIndexQuery.data, cachedSnapshot?.breadth),
+    [kospiIndexQuery.data, cachedSnapshot],
+  );
+
+  const subjects = useMemo(
+    () => buildSubjectFlowRows(kospiIndexQuery.data, flowQuery.data, cachedSnapshot?.subjects),
+    [kospiIndexQuery.data, flowQuery.data, cachedSnapshot],
+  );
+
+  const sectorTiles = useMemo(
+    () => buildSectorTiles(sectorsQuery.data, cachedSnapshot?.sectorTiles),
+    [sectorsQuery.data, cachedSnapshot],
+  );
+
+  const connectionBadge = useMemo(
+    () =>
+      resolveConnectionBadge({
+        connection,
+        link,
+        phase: breadth.phase,
+      }),
+    [connection, link, breadth.phase],
+  );
+
+  const hasLiveIndex =
+    kospiIndexQuery.data !== undefined || kosdaqIndexQuery.data !== undefined;
+
+  const hasLiveData =
+    hasLiveIndex
+    || flowQuery.data !== undefined
+    || sectorsQuery.data !== undefined
+    || intraday.anyLoaded;
+
+  const fromCache = !hasLiveIndex && cachedSnapshot !== null;
+
+  useEffect(() => {
+    if (!hasLiveData) return;
+    writeHomeSnapshot({
+      version: 1,
+      savedAt: Date.now(),
+      indices,
+      breadth,
+      subjects,
+      movers,
+      sectorTiles,
+    });
+  }, [hasLiveData, indices, breadth, subjects, movers, sectorTiles]);
+
+  const lastResumeRef = useRef(resumeCount);
+  const refetchAll = () => {
+    if (connected && indexOn) {
+      void kospiIndexQuery.refetch();
+      void kosdaqIndexQuery.refetch();
+      void proQuery.refetch();
+    }
+    if (connected && flowOn) void flowQuery.refetch();
+    if (connected && sectorsOn) void sectorsQuery.refetch();
+    if (connected && streaksOn) {
+      void kospiStreaksQuery.refetch();
+      void kosdaqStreaksQuery.refetch();
+    }
+    if (candidates.length > 0) {
+      void quotesQuery.refetch();
+      void microQuery.refetch();
+    }
+  };
+  const refetchAllRef = useRef(refetchAll);
+  refetchAllRef.current = refetchAll;
+
+  useEffect(() => {
+    if (!liveActive || resumeCount <= lastResumeRef.current) return;
+    lastResumeRef.current = resumeCount;
+    refetchAllRef.current();
+  }, [liveActive, resumeCount]);
+
+  const liveSubscriptionCount = liveActive
+    ? Math.min(HOME_MAX_LIVE_SUBSCRIPTIONS, HOME_INDEX_SYMBOLS.length + topMoverSymbols.length)
+    : 0;
+
+  const renderedRowCount = indices.length + subjects.length + movers.length + sectorTiles.length;
+  const hasWatchlistSymbols = candidates.length > 0;
+  const watchlistLoading = !watchlistLoaded && cachedSnapshot === null;
+  const sectorsLoading = sectorsQuery.isPending && sectorTiles.length === 0;
+
+  return {
+    connectionBadge,
+    indices,
+    breadth,
+    subjects,
+    movers,
+    sectorTiles,
+    hasWatchlistSymbols,
+    watchlistLoading,
+    sectorsLoading,
+    fromCache,
+    liveSubscriptionCount,
+    renderedRowCount,
+  };
+}

@@ -206,8 +206,12 @@ async function assertAxisRendered(page: Page) {
   }).toPass({ timeout: 3000 });
 }
 
-async function resizeChart(page: Page, target: { viewport: Parameters<Page["setViewportSize"]>[0]; layout: "작업 영역" | "칸" }) {
+async function resizeChart(
+  page: Page,
+  target: { viewport: Parameters<Page["setViewportSize"]>[0]; layout: "작업 영역" | "칸"; url?: string },
+) {
   await page.setViewportSize(target.viewport);
+  if (target.url) await page.goto(target.url);
   const main = page.getByRole("main", { name: target.layout, exact: true });
   await expect(main).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
@@ -263,9 +267,24 @@ test.describe("축 표시 회귀", () => {
       await page.evaluate((saved) => { if (saved) window.chartProbe.chart.timeScale().setVisibleLogicalRange(saved); }, range);
       await page.evaluate(() => window.chartProbe.chart.panes()[0]!.setHeight(180));
       await assertAxisRendered(page);
-      await resizeChart(page, { viewport: { width: 390, height: 844 }, layout: "칸" });
+      await page.evaluate(
+        (scale) => {
+          localStorage.setItem(
+            "vally.phone.state",
+            JSON.stringify({
+              symbol: "000660",
+              period: "Y",
+              lastMinute: "5m",
+              priceAlerts: [],
+              chartSettings: { v: 2, style: "candle", scale, compare: [], indicators: [], panels: [] },
+            }),
+          );
+        },
+        log ? "log" : "normal",
+      );
+      await resizeChart(page, { viewport: { width: 390, height: 844 }, layout: "칸", url: "/?screen=stock&code=000660&period=Y" });
       await assertAxisRendered(page);
-      await resizeChart(page, { viewport: { width: 1440, height: 900 }, layout: "작업 영역" });
+      await resizeChart(page, { viewport: { width: 1440, height: 900 }, layout: "작업 영역", url: "/" });
     }
   });
 

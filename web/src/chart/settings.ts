@@ -416,6 +416,55 @@ export function parseChartSettings(raw: unknown): ChartSettings {
   return DEFAULT_CHART_SETTINGS;
 }
 
+export function sanitizeChartSettings(raw: unknown): ChartSettings {
+  const exact = readChartSettings(raw);
+  if (exact) return exact;
+  if (!isRecord(raw)) return DEFAULT_CHART_SETTINGS;
+  const style = isOneOf(CHART_STYLES, raw.style) ? raw.style : DEFAULT_CHART_SETTINGS.style;
+  const scale = isOneOf(PRICE_SCALES, raw.scale) ? raw.scale : DEFAULT_CHART_SETTINGS.scale;
+  const visibleBars = raw.visibleBars === null || isVisibleBars(raw.visibleBars)
+    ? raw.visibleBars
+    : DEFAULT_CHART_SETTINGS.visibleBars;
+  const showLegend = typeof raw.showLegend === "boolean" ? raw.showLegend : DEFAULT_CHART_SETTINGS.showLegend;
+  const showOhlcChange = typeof raw.showOhlcChange === "boolean" ? raw.showOhlcChange : DEFAULT_CHART_SETTINGS.showOhlcChange;
+  const compare = isCompareList(raw.compare) ? raw.compare : [];
+  const rawPanels = Array.isArray(raw.panels) ? raw.panels : [];
+  const validPanels: Panel[] = [];
+  const panelIds = new Set<string>();
+  for (const item of rawPanels) {
+    const parsedPanel = readPanel(item);
+    if (parsedPanel && !panelIds.has(parsedPanel.id)) {
+      panelIds.add(parsedPanel.id);
+      validPanels.push(parsedPanel);
+    }
+  }
+  const rawIndicators = Array.isArray(raw.indicators) ? raw.indicators : null;
+  if (rawIndicators === null) {
+    return { ...DEFAULT_CHART_SETTINGS, style, scale, visibleBars, showLegend, showOhlcChange, compare };
+  }
+  const validIndicators: IndicatorConfig[] = [];
+  const indicatorIds = new Set<string>();
+  for (const item of rawIndicators) {
+    const parsedIndicator = readIndicator(item);
+    if (!parsedIndicator || indicatorIds.has(parsedIndicator.id)) continue;
+    if (parsedIndicator.panel !== "price" && !panelIds.has(parsedIndicator.panel)) continue;
+    indicatorIds.add(parsedIndicator.id);
+    validIndicators.push(parsedIndicator);
+  }
+  const panels = prunePanels(validPanels, validIndicators);
+  return {
+    ...DEFAULT_CHART_SETTINGS,
+    style,
+    scale,
+    visibleBars,
+    showLegend,
+    showOhlcChange,
+    compare,
+    indicators: validIndicators,
+    panels,
+  };
+}
+
 export function parseChartSettingsBundle(raw: unknown, period: Period): { chartSettings: ChartSettings; settingsByPeriod?: PeriodSettingsMap } {
   const chartSettings = readChartSettings(raw);
   if (!chartSettings) {

@@ -72,6 +72,7 @@ test("7자리 경계 봉에서도 108만 축약이나 우측 Y축 폭 진동이 
   }
 
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?screen=stock&code=005930&period=D");
   const mobileMain = page.getByRole("main", { name: "칸", exact: true });
   await expect(mobileMain).toBeVisible();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

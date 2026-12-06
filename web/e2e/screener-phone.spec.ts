@@ -1,9 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
 import type { Screen } from "../src/api/generated/Screen";
+import type { ScreenerResult } from "../src/api/generated/ScreenerResult";
 import type { Screens } from "../src/api/generated/Screens";
-import { openPhoneMoreItem } from "./phone";
+import { expectNoHorizontalScroll, expectTouchTargets, openPhoneMoreItem } from "./phone";
 import { type Scenario, expect, test } from "./screener-harness";
-import { openScreener, panel, rows, runButton, savedTo, screenChooser } from "./screener-page";
+import { openScreener, panel, results, rows, runButton, savedTo, screenChooser } from "./screener-page";
 import { allResult, readyStatus } from "./fixtures/screener";
 import { renameScreen, sentenceEditor } from "./sentence-editor";
 
@@ -210,7 +211,7 @@ test("조건식 초안은 휴대폰과 데스크톱 폭을 넘나들어도 남�
   await renameScreen(editor, "데스크톱 초안");
 
   await page.setViewportSize(PHONE);
-  await openPhone(page);
+  await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toBeVisible();
   await expect(screenChooser(page)).toHaveAccessibleName("조건식: 데스크톱 초안");
   await expect(unsaved(page)).toBeVisible();
   await expectPicker(page, [`데스크톱 초안${CHANGED}`]);
@@ -252,16 +253,181 @@ test("휴대폰 대화상자의 조건은 문장 한 줄로 120px 안에 들고 
   expect(field.y).toBeGreaterThan(name.y + name.height - 1);
 });
 
-test("휴대폰 결과 줄은 48px이고 실행 버튼에 키 안내가 없다", async ({ scenario, screener, page }) => {
+const phoneRows = (page: Page) => results(page).locator("tr[data-row]");
+
+test("휴대폰 결과 줄은 48px 이상이고 실행 버튼에 키 안내가 없다", async ({ scenario, screener, page }) => {
   screener.showStatus(readyStatus());
   screener.showResult(allResult());
   await startPhone(scenario, page, [{ id: "r", name: "결과", markets: [], exclude: [], conditions: [] }]);
   await expect(runButton(page).locator("kbd")).toBeHidden();
   await runButton(page).click();
-  await expect(rows(page).first()).toBeVisible();
-  expect((await rows(page).first().boundingBox())!.height).toBe(48);
-  await rows(page).nth(0).getByRole("button").focus();
+  await expect(phoneRows(page).first()).toBeVisible();
+  expect((await phoneRows(page).first().boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await phoneRows(page).nth(0).getByRole("button").focus();
   await page.keyboard.press("Tab");
-  await expect(rows(page).nth(1).getByRole("button")).toBeFocused();
-  expect(await rows(page).nth(1).getByRole("button").evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+  await expect(phoneRows(page).nth(1).getByRole("button")).toBeFocused();
+  expect(await phoneRows(page).nth(1).getByRole("button").evaluate((el) => el.matches(":focus-visible"))).toBe(true);
+});
+
+test("휴대폰 스크리너 결과는 열을 숨기지 않고 첫 열 고정 가로 스크롤 표로 그리며 줄을 누르면 종목 허브로 연다", async ({ scenario, screener, page }) => {
+  const base = allResult();
+  const microResult: ScreenerResult = {
+    ...base,
+    rows: base.rows.map((row, index) => ({
+      ...row,
+      name: index === 0 ? "한화에어로스페이스긴이름" : row.name,
+      tradedMillionWon: 120_000 - index * 5_000,
+      programNetMillionWon: index % 2 === 0 ? 1_800 : -900,
+      whaleNetMillionWon: index % 2 === 0 ? 2_400 : -1_100,
+      viCount: index + 1,
+    })),
+  };
+  screener.showStatus(readyStatus());
+  screener.showResult(microResult);
+  const microScreen: Screen = {
+    id: "micro",
+    name: "교차 수급 식",
+    markets: [],
+    exclude: [],
+    conditions: [
+      { kind: "program_net_buy", days: 1, minMillionWon: 100, maxMillionWon: null },
+      { kind: "whale_net_buy", days: 1, minMillionWon: 100, maxMillionWon: null },
+      { kind: "vi_triggered", days: 1, minCount: 1 },
+    ],
+  };
+  await startPhone(scenario, page, [microScreen]);
+  await runButton(page).click();
+
+  const tableHost = results(page).locator("[data-phone-screener-table='true']");
+  await expect(tableHost).toBeVisible();
+  await expect(tableHost.locator("thead th")).toHaveCount(6);
+  await expect(tableHost).toContainText("프로그램");
+  await expect(tableHost).toContainText("고래");
+  await expect(tableHost).toContainText("VI");
+
+  await expectNoHorizontalScroll(page);
+  await expectTouchTargets(page);
+
+  const stickyCheck = await tableHost.evaluate((root) => {
+    const wrap = root.querySelector<HTMLElement>(".phone-table-wrap");
+    const firstCell = root.querySelector<HTMLElement>("tbody tr th:first-child");
+    const lastCell = root.querySelector<HTMLElement>("tbody tr td:last-child");
+    if (!wrap || !firstCell || !lastCell) {
+      throw new Error("phone screener table elements missing");
+    }
+    const beforeFirstLeft = firstCell.getBoundingClientRect().left;
+    const beforeLastLeft = lastCell.getBoundingClientRect().left;
+    wrap.scrollLeft = Math.max(80, wrap.scrollWidth - wrap.clientWidth);
+    const afterFirstLeft = firstCell.getBoundingClientRect().left;
+    const afterLastLeft = lastCell.getBoundingClientRect().left;
+    return {
+      overflows: wrap.scrollWidth > wrap.clientWidth,
+      firstDelta: Math.abs(afterFirstLeft - beforeFirstLeft),
+      lastMoved: beforeLastLeft - afterLastLeft,
+      firstWidth: Math.round(firstCell.getBoundingClientRect().width),
+    };
+  });
+
+  expect(stickyCheck.overflows).toBe(true);
+  expect(stickyCheck.firstDelta).toBeLessThanOrEqual(1);
+  expect(stickyCheck.lastMoved).toBeGreaterThan(20);
+  expect(stickyCheck.firstWidth).toBeLessThanOrEqual(150);
+
+  const firstCode = await phoneRows(page).first().getAttribute("data-row");
+  expect(firstCode).toBeTruthy();
+  await phoneRows(page).first().getByRole("button").click();
+  await expect(page).toHaveURL(new RegExp(`screen=stock.*code=${firstCode}`));
+  await expect(panel(page)).toBeHidden();
+
+  await page.getByRole("button", { name: "뒤로" }).click();
+  await openPhone(page);
+  await phoneRows(page).first().getByRole("button").click();
+  await expect(page).toHaveURL(new RegExp(`screen=stock.*code=${firstCode}`));
+  await expect(panel(page)).toBeHidden();
+});
+
+test("긴 스크리너 결과는 폰에서 30줄 안쪽으로만 그리고 PC 스크리너 표는 바뀌지 않는다", async ({ scenario, screener, page }) => {
+  const base = allResult();
+  const manyRows = Array.from({ length: 60 }, (_, index) => ({
+    symbol: String(200_000 + index),
+    name: `테스트종목 ${index + 1}`,
+    close: 50_000 + index * 100,
+    changeRate: index % 2 === 0 ? 1.5 : -0.8,
+    matchedDate: base.asOf,
+    latestBarDate: base.asOf,
+    provisional: false,
+  }));
+  screener.showStatus(readyStatus());
+  screener.showResult({ ...base, rows: manyRows });
+  await startPhone(scenario, page, [screenOf("many", "긴 결과 식")]);
+  await runButton(page).click();
+
+  const tableHost = results(page).locator("[data-phone-screener-table='true']");
+  await expect(tableHost).toBeVisible();
+  const renderedRows = await phoneRows(page).count();
+  expect(renderedRows).toBeGreaterThan(0);
+  expect(renderedRows).toBeLessThanOrEqual(30);
+
+  const stickyHeader = await tableHost.evaluate((root) => {
+    const wrap = root.querySelector<HTMLElement>(".phone-table-wrap");
+    const th = root.querySelector<HTMLElement>("thead th");
+    if (!wrap || !th) throw new Error("phone screener sticky elements missing");
+    wrap.scrollTop = 420;
+    const wrapTop = wrap.getBoundingClientRect().top;
+    const thTop = th.getBoundingClientRect().top;
+    return { scrollTop: wrap.scrollTop, delta: Math.abs(thTop - wrapTop) };
+  });
+  expect(stickyHeader.scrollTop).toBeGreaterThan(100);
+  expect(stickyHeader.delta).toBeLessThanOrEqual(2);
+
+  await page.setViewportSize(DESKTOP);
+  await openScreener(page);
+  await expect(rows(page).first()).toBeVisible();
+  await expect(results(page).locator("[data-phone-screener-table='true']")).toHaveCount(0);
+});
+
+test("60행 스크롤 뒤 필터로 2행으로 줄였다가 해제하고 다시 스크롤해도 행이 정상 갱신된다", async ({ scenario, screener, page }) => {
+  const base = allResult();
+  const manyRows = Array.from({ length: 60 }, (_, index) => ({
+    symbol: String(200_000 + index),
+    name: `테스트종목 ${index + 1}`,
+    close: 50_000 + index * 100,
+    changeRate: index < 2 ? 2.5 - index * 0.5 : -0.5 - index * 0.05,
+    matchedDate: base.asOf,
+    latestBarDate: base.asOf,
+    provisional: false,
+  }));
+  screener.showStatus(readyStatus());
+  screener.showResult({ ...base, rows: manyRows });
+  await startPhone(scenario, page, [screenOf("many-filter", "필터 스크롤 식")]);
+  await runButton(page).click();
+
+  const tableHost = results(page).locator("[data-phone-screener-table='true']");
+  const risingButton = panel(page).getByRole("button", { name: "상승", exact: true });
+  await expect(tableHost).toBeVisible();
+  await expect(phoneRows(page).first()).toBeVisible();
+
+  await tableHost.evaluate((root) => {
+    const wrap = root.querySelector<HTMLElement>(".phone-table-wrap");
+    if (!wrap) throw new Error("phone table wrap missing");
+    wrap.scrollTop = 2400;
+  });
+  await expect(tableHost.locator('tr[data-row="200045"]')).toBeVisible();
+
+  await risingButton.click();
+  await expect(risingButton).toHaveAttribute("aria-pressed", "true");
+  await expect(phoneRows(page)).toHaveCount(2);
+  await expect(tableHost.locator('tr[data-row="200000"]')).toBeVisible();
+  await expect(tableHost.locator('tr[data-row="200001"]')).toBeVisible();
+
+  await risingButton.click();
+  await expect(risingButton).toHaveAttribute("aria-pressed", "false");
+  await expect(phoneRows(page).first()).toBeVisible();
+
+  await tableHost.evaluate((root) => {
+    const wrap = root.querySelector<HTMLElement>(".phone-table-wrap");
+    if (!wrap) throw new Error("phone table wrap missing after filter reset");
+    wrap.scrollTop = 2400;
+  });
+  await expect(tableHost.locator('tr[data-row="200045"]')).toBeVisible();
 });

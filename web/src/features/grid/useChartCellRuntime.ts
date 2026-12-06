@@ -1,0 +1,167 @@
+import { type RefObject, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import type { Period } from "../../api/generated/Period";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { Venue } from "../../api/generated/Venue";
+import { useFinancials } from "../../api/financials";
+import type { CellStatus, ChartController } from "../../chart/ChartController";
+import { financialRequest } from "../../chart/indicators/shown";
+import type { ChartSettings } from "../../chart/settings";
+import { readThemeTokens } from "../../chart/theme";
+import { isIntraday } from "../../chart/time";
+import { attachChartPageZoomGuard } from "../../chart/wheelZoomGuard";
+import type { WindowId } from "../../layout/kinds";
+import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
+import { appliedThemeKey, DEFAULT_THEME_KEY, subscribeTheme } from "../../persist/theme";
+import { useBookReplayStore } from "../../stores/bookReplay";
+import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { useSymbolVi } from "../../stores/symbolVi";
+import { useTickReplayStore } from "../../stores/tickReplay";
+import { replayPointScheduler } from "../book-replay/pointScheduler";
+import { useBookReplayEnabled } from "../book-replay/useBookReplay";
+import { beforeConnect, NOT_CONNECTED_FALLBACK } from "../status/beforeConnect";
+import { openSystemSettings } from "../system-settings/open";
+import { useTickReplayMatch } from "../tick-replay/scope";
+import { type CellAction, cellErrorView, keptBarsView, olderErrorView } from "./cellError";
+
+export function useSymbolViTimes(symbol: SymbolCode, venue: Venue | null): readonly UnixSeconds[] {
+  const krxVi = useSymbolVi(symbol, "krx");
+  const nxtVi = useSymbolVi(symbol, "nxt");
+  return useMemo(() => {
+    const times: UnixSeconds[] = [];
+    if ((venue === null || venue === "combined" || venue === "krx") && krxVi?.triggeredAt != null) {
+      times.push(krxVi.triggeredAt);
+    }
+    if ((venue === null || venue === "combined" || venue === "nxt") && nxtVi?.triggeredAt != null) {
+      if (!times.includes(nxtVi.triggeredAt)) times.push(nxtVi.triggeredAt);
+    }
+    times.sort((a, b) => a - b);
+    return times;
+  }, [venue, krxVi?.triggeredAt, nxtVi?.triggeredAt]);
+}
+
+export interface ChartCellRuntimeOptions {
+  readonly cellId: WindowId;
+  readonly ctl: RefObject<ChartController | null>;
+  readonly sectionEl: RefObject<HTMLElement | null>;
+  readonly symbol: SymbolCode;
+  readonly venue: Venue | null;
+  readonly period: Period;
+  readonly chartSettings: ChartSettings;
+  readonly status: CellStatus;
+  readonly onOpenSearch: () => void;
+}
+
+export function useChartCellRuntime({
+  cellId,
+  ctl,
+  sectionEl,
+  symbol,
+  venue,
+  period,
+  chartSettings,
+  status,
+  onOpenSearch,
+}: ChartCellRuntimeOptions) {
+  const request = financialRequest(period, chartSettings);
+  const financial = useFinancials(symbol, request.period, request.enabled);
+  const viTimes = useSymbolViTimes(symbol, venue);
+  const theme = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
+  const replayEnabled = useBookReplayEnabled();
+  const tickReplayActive = useTickReplayStore((s) => s.state.kind === "active");
+  const tickReplay = useTickReplayMatch(cellId, symbol);
+  const exploreMode = replayEnabled && !tickReplayActive;
+
+  useEffect(() => {
+    const section = sectionEl.current;
+    if (!section) return;
+    return attachChartPageZoomGuard(section);
+  }, [sectionEl]);
+
+  useEffect(() => {
+    if (!exploreMode) {
+      replayPointScheduler.cancel();
+      useBookReplayStore.getState().clearHovered(cellId);
+      return;
+    }
+    const controller = ctl.current;
+    if (!controller) return;
+    const stock = !isIndexCode(symbol);
+    const unsub = controller.subscribePointedBar((bar, close) => {
+      if (bar === null) {
+        useBookReplayStore.getState().clearHovered(cellId);
+        return;
+      }
+      if (!isIntraday(bar.period)) {
+        useBookReplayStore.getState().clearHovered(cellId);
+      } else if (stock) {
+        useBookReplayStore.getState().setHovered({ cellId, symbol, bar, close });
+      }
+      replayPointScheduler.push(symbol, bar, close, cellId);
+    });
+    return () => {
+      unsub();
+      useBookReplayStore.getState().clearHovered(cellId);
+    };
+  }, [exploreMode, cellId, symbol, ctl]);
+
+  useEffect(() => {
+    const controller = ctl.current;
+    if (!controller) return;
+    if (tickReplay !== null && isMinutePeriod(period) && tickReplay.session !== null && tickReplay.engine !== null) {
+      controller.setTickReplay({
+        session: tickReplay.session,
+        engine: tickReplay.engine,
+        isArchive: tickReplay.isArchive,
+      });
+    } else {
+      controller.setTickReplay(null);
+    }
+  }, [tickReplay?.session, tickReplay?.engine, tickReplay?.isArchive, period, ctl]);
+
+  useEffect(() => {
+    ctl.current?.setFinancials(financial.data ?? null, financial.error ? "재무자료 조회 실패" : undefined);
+  }, [symbol, period, financial.data, financial.error, ctl]);
+
+  useEffect(() => {
+    ctl.current?.setViTimes(viTimes);
+  }, [viTimes, ctl]);
+
+  useEffect(() => {
+    ctl.current?.setTheme(readThemeTokens());
+  }, [theme, ctl]);
+
+  const link = useKiwoomLinkStore((s) => s.status);
+  const broker = useKiwoomLinkStore((s) => s.source?.broker ?? null);
+  const refusedBeforeConnect = status.kind === "error" && status.error.reason === "not_connected";
+  const notice = beforeConnect(link, broker) ?? (refusedBeforeConnect && link === null ? NOT_CONNECTED_FALLBACK : null);
+  const connected = link?.state === "connected";
+  const failedRef = useRef(false);
+  failedRef.current = status.kind === "error" || (status.kind === "ready" && Boolean(status.refreshError));
+
+  useEffect(() => {
+    if (connected && failedRef.current) ctl.current?.reload();
+  }, [connected, ctl]);
+
+  const tickReplayAttached =
+    tickReplay !== null && isMinutePeriod(period) && tickReplay.session !== null && tickReplay.engine !== null;
+  const showLoading = status.kind === "loading" && !tickReplayAttached;
+  const error = status.kind === "error" && notice === null && !tickReplayAttached ? cellErrorView(status.error, symbol) : null;
+  const olderError = status.kind === "ready" && status.olderError ? olderErrorView(status.olderError, symbol) : null;
+  const keptBars = status.kind === "ready" && status.refreshError && notice === null ? keptBarsView(status.refreshError, symbol) : null;
+
+  const runCellAction = (action: CellAction) => {
+    if (action === "retry") ctl.current?.reload();
+    else if (action === "search") onOpenSearch();
+    else openSystemSettings("kiwoom");
+  };
+
+  return {
+    showLoading,
+    error,
+    olderError,
+    keptBars,
+    notice,
+    runCellAction,
+  };
+}

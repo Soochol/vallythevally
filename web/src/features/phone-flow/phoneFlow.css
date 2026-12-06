@@ -1,0 +1,624 @@
+.phone-flow {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.phone-flow-tabs {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.phone-flow-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.phone-flow-scroll {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--size-12);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding: var(--size-12) var(--size-16) var(--size-24);
+}
+
+.phone-flow-whale {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.phone-flow-scatter-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--size-6);
+  padding: var(--size-12) var(--size-16) var(--size-10);
+  border-bottom: var(--size-1) solid var(--line);
+  background: var(--surface);
+}
+
+.phone-flow-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-10);
+  padding: var(--size-12);
+  min-width: 0;
+}
+
+.phone-flow-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+  min-width: 0;
+}
+
+.phone-flow-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--size-6);
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-m);
+  font-weight: 600;
+  color: var(--text);
+}
+
+.phone-flow-sub {
+  font-size: var(--fs-s);
+  font-weight: 400;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone-flow-scatter-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: var(--size-180);
+  border: var(--size-1) solid var(--line-subtle);
+  border-radius: var(--r-s);
+  background: var(--bg);
+}
+
+.phone-flow-quad-buy {
+  fill: var(--up-soft);
+}
+
+.phone-flow-quad-sell {
+  fill: var(--down-soft);
+}
+
+.phone-flow-axis-line {
+  stroke: var(--line-strong);
+  stroke-width: 1;
+}
+
+.phone-flow-quad-label {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  fill: var(--text-3);
+}
+
+.phone-flow-quad-label[data-tone="up"] {
+  fill: var(--up);
+}
+
+.phone-flow-quad-label[data-tone="down"] {
+  fill: var(--down);
+}
+
+.phone-flow-axis-caption {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  fill: var(--text-3);
+}
+
+.phone-flow-dot-group {
+  cursor: pointer;
+}
+
+.phone-flow-dot {
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+
+.phone-flow-dot[data-tone="up"] {
+  fill: var(--up);
+}
+
+.phone-flow-dot[data-tone="down"] {
+  fill: var(--down);
+}
+
+.phone-flow-dot[data-tone="flat"] {
+  fill: var(--flat);
+}
+
+.phone-flow-dot-label {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  fill: var(--text-2);
+}
+
+.phone-flow-scatter-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+  font-size: var(--fs-s);
+  color: var(--text-2);
+  flex-wrap: wrap;
+}
+
+.phone-flow-scatter-counts {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-8);
+  min-width: 0;
+}
+
+.phone-flow-tone-up {
+  color: var(--up);
+}
+
+.phone-flow-tone-down {
+  color: var(--down);
+}
+
+.phone-flow-tone-flat {
+  color: var(--flat);
+}
+
+.phone-flow-stream-wrap {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.phone-flow-stream-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+  min-height: var(--touch-min);
+  padding: 0 var(--size-12) 0 var(--size-16);
+  border-bottom: var(--size-1) solid var(--line);
+  background: var(--bg);
+}
+
+.phone-flow-stream-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-6);
+  flex: none;
+}
+
+.phone-flow-list-host {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.phone-flow-vlist {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.phone-flow-whale-row {
+  display: grid;
+  grid-template-columns: var(--size-54) minmax(0, 1fr) var(--size-64) var(--size-84);
+  align-items: center;
+  gap: var(--size-8);
+  width: 100%;
+  height: 100%;
+  min-height: var(--touch-min);
+  padding: 0 var(--size-16);
+  border: 0;
+  border-bottom: var(--size-1) solid var(--line-subtle);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.phone-flow-whale-row:active {
+  background: var(--raised);
+}
+
+.phone-flow-whale-time {
+  font-size: var(--fs-s);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.phone-flow-whale-name {
+  min-width: 0;
+  font-size: var(--fs-m);
+  font-weight: 600;
+  color: var(--text-name);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone-flow-whale-bar-track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--size-6);
+  border-radius: var(--r-s);
+  background: var(--line-subtle);
+  overflow: hidden;
+}
+
+.phone-flow-whale-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-s);
+}
+
+.phone-flow-whale-bar-fill[data-side="buy"] {
+  background: var(--up);
+}
+
+.phone-flow-whale-bar-fill[data-side="sell"] {
+  background: var(--down);
+}
+
+.phone-flow-whale-amt {
+  font-size: var(--fs-s);
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.phone-flow-whale-amt[data-side="buy"] {
+  color: var(--up);
+}
+
+.phone-flow-whale-amt[data-side="sell"] {
+  color: var(--down);
+}
+
+.phone-flow-kv3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--size-8);
+}
+
+.phone-flow-kv {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--size-2);
+  padding: var(--size-8) var(--size-6);
+  border: var(--size-1) solid var(--line-subtle);
+  border-radius: var(--r-s);
+  background: var(--bg);
+  min-width: 0;
+}
+
+.phone-flow-kv-val {
+  font-size: var(--fs-m);
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.phone-flow-kv-label {
+  font-size: var(--fs-s);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.phone-flow-spark-host {
+  width: 100%;
+  overflow: hidden;
+}
+
+.phone-flow-spark-svg {
+  display: block;
+  width: 100%;
+  height: var(--size-84);
+}
+
+.phone-flow-bar-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phone-flow-bar-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-96) var(--size-72);
+  align-items: center;
+  gap: var(--size-8);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 0 var(--size-4);
+  border: 0;
+  border-bottom: var(--size-1) solid var(--line-subtle);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.phone-flow-bar-row:last-child {
+  border-bottom: 0;
+}
+
+.phone-flow-bar-row:active {
+  background: var(--raised);
+}
+
+.phone-flow-bar-name {
+  min-width: 0;
+  font-size: var(--fs-m);
+  font-weight: 600;
+  color: var(--text-name);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone-flow-bar-val {
+  font-size: var(--fs-b);
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.phone-flow-symbol-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: var(--size-6) var(--size-10);
+  border: var(--size-1) solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--bg);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.phone-flow-symbol-banner:active {
+  background: var(--raised);
+}
+
+.phone-flow-symbol-left {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-2);
+  min-width: 0;
+}
+
+.phone-flow-symbol-right {
+  display: flex;
+  align-items: center;
+  gap: var(--size-8);
+  flex: none;
+}
+
+.phone-flow .ui-live-pause {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  width: var(--touch-min);
+  height: var(--touch-min);
+}
+
+.phone-flow .ui-seg button {
+  min-height: var(--touch-min);
+  padding: 0 var(--size-12);
+}
+
+.phone-flow-actor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-120) var(--size-72);
+  align-items: center;
+  gap: var(--size-8);
+  min-height: var(--size-38);
+  padding: var(--size-4) 0;
+  border-bottom: var(--size-1) solid var(--line-subtle);
+}
+
+.phone-flow-actor-row:last-child {
+  border-bottom: 0;
+}
+
+.phone-flow-actor-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-6);
+  min-width: 0;
+  font-size: var(--fs-m);
+  font-weight: 500;
+  color: var(--text-name);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone-flow-swatch {
+  flex: none;
+  width: var(--size-8);
+  height: var(--size-8);
+  border-radius: var(--r-round);
+  background: var(--series-1);
+}
+
+.phone-flow-swatch[data-series="1"] { background: var(--series-1); }
+.phone-flow-swatch[data-series="2"] { background: var(--series-2); }
+.phone-flow-swatch[data-series="3"] { background: var(--series-3); }
+.phone-flow-swatch[data-series="4"] { background: var(--series-4); }
+.phone-flow-swatch[data-series="5"] { background: var(--series-5); }
+.phone-flow-swatch[data-series="6"] { background: var(--series-6); }
+.phone-flow-swatch[data-series="7"] { background: var(--series-7); }
+.phone-flow-swatch[data-series="8"] { background: var(--series-8); }
+.phone-flow-swatch[data-series="9"] { background: var(--series-9); }
+.phone-flow-swatch[data-series="10"] { background: var(--series-10); }
+
+.phone-flow-cell-val {
+  font-size: var(--fs-b);
+  font-weight: 500;
+}
+
+.phone-flow-actors-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+  padding-top: var(--size-6);
+  border-top: var(--size-1) solid var(--line-subtle);
+}
+
+.phone-flow-foot-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--size-8);
+}
+
+.phone-flow-all-btn {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--size-12);
+  font-size: var(--fs-b);
+  font-weight: 500;
+}
+
+.phone-flow-mirror-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--text-3);
+  padding: 0 var(--size-2);
+}
+
+.phone-flow-mirror-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phone-flow-mirror-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-64) var(--size-64) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--size-6);
+  min-height: var(--size-32);
+}
+
+.phone-flow-mirror-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4);
+  min-width: 0;
+  font-size: var(--fs-b);
+  font-weight: 500;
+  color: var(--text-name);
+}
+
+.phone-flow-mirror-name[data-side="sell"] {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.phone-flow-mirror-name[data-side="buy"] {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.phone-flow-mirror-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-flow-mirror-track {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--size-10);
+  border-radius: var(--r-s);
+  background: var(--line-subtle);
+  overflow: hidden;
+}
+
+.phone-flow-mirror-track[data-side="sell"] {
+  justify-content: flex-end;
+}
+
+.phone-flow-mirror-track[data-side="buy"] {
+  justify-content: flex-start;
+}
+
+.phone-flow-mirror-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-s);
+}
+
+.phone-flow-mirror-fill[data-side="sell"] {
+  background: var(--down);
+}
+
+.phone-flow-mirror-fill[data-side="buy"] {
+  background: var(--up);
+}
+
+@media (orientation: landscape) and (height < 30rem) {
+  .phone-flow-whale {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .phone-flow-scatter-card {
+    border-right: var(--size-1) solid var(--line);
+    border-bottom: 0;
+    overflow-y: auto;
+  }
+
+  .phone-flow-scatter-svg {
+    max-height: var(--size-168);
+  }
+}
