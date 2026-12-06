@@ -3,20 +3,27 @@ use std::fmt;
 
 use serde_json::{Value, json};
 
-use crate::error::{WsRejection, judge_ws_ack};
+use crate::error::WsRejection;
+use crate::realtime::parse::{WsEnvelope, parse_account_event, parse_ws_envelope};
 use crate::realtime::{MARKET_TYPES, RealItem, VI_ITEM, VI_REAL_TYPE, parse_real_item};
+use crate::secret::{AccountNumber, Secret, SecretString};
 use crate::wire::{AccountFill, AccountKind, WsControl};
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub struct AccountFrame {
     pub kind: AccountKind,
     pub fill: Option<AccountFill>,
-    account: String,
+    account: AccountNumber,
 }
 
 impl AccountFrame {
     pub fn is_for(&self, account: &str) -> bool {
-        self.account.trim().replace('-', "") == account.trim().replace('-', "")
+        self.account
+            .expose()
+            .trim()
+            .bytes()
+            .filter(|&b| b != b'-')
+            .eq(account.trim().bytes().filter(|&b| b != b'-'))
     }
 }
 
@@ -26,7 +33,7 @@ impl fmt::Debug for AccountFrame {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum WsFrame {
     Ping,
     Ack { control: WsControl, result: Result<(), WsRejection> },
@@ -37,40 +44,13 @@ pub enum WsFrame {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WsUnreadable;
 
-pub fn login_message(token: &str) -> String {
-    json!({"trnm": "LOGIN", "token": token}).to_string()
-}
-
-fn positive(values: &Value, fid: &str) -> Option<u64> {
-    let text = match values.get(fid)? {
-        Value::String(text) => text.trim().to_owned(),
-        Value::Number(number) => number.to_string(),
-        _ => return None,
-    };
-    text.trim_start_matches(['+', '-']).parse().ok().filter(|quantity| *quantity > 0)
-}
-
-fn account_fill(values: &Value) -> Option<AccountFill> {
-    let status = values.get("913").and_then(Value::as_str).map(str::trim);
-    let quantity = positive(values, "915");
-    let cumulative_quantity = positive(values, "911");
-    if status != Some("체결") && quantity.is_none() {
-        return None;
-    }
-    let order_no = values.get("9203").and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_owned);
-    Some(AccountFill { order_no, quantity, cumulative_quantity })
+pub fn login_message(token: &str) -> SecretString {
+    Secret::new(json!({"trnm": "LOGIN", "token": token}).to_string())
 }
 
 fn account_frame(entry: &Value) -> Option<AccountFrame> {
-    let kind = match entry.get("type").and_then(Value::as_str)? {
-        "00" => AccountKind::OrderFill,
-        "04" => AccountKind::Balance,
-        _ => return None,
-    };
-    let values = entry.get("values")?;
-    let account = values.get("9201").and_then(Value::as_str)?.trim().to_owned();
-    let fill = (kind == AccountKind::OrderFill).then(|| account_fill(values)).flatten();
-    Some(AccountFrame { kind, fill, account })
+    let event = parse_account_event(entry)?;
+    Some(AccountFrame { kind: event.kind, fill: event.fill, account: event.account })
 }
 
 fn wanted_market_entry(entry: &Value, subscribed: &HashSet<String>) -> bool {
@@ -84,14 +64,13 @@ fn wanted_market_entry(entry: &Value, subscribed: &HashSet<String>) -> bool {
 }
 
 pub fn parse_ws_frame(text: &str, subscribed: &HashSet<String>) -> Result<WsFrame, WsUnreadable> {
-    let Ok(Value::Object(frame)) = serde_json::from_str::<Value>(text) else { return Err(WsUnreadable) };
-    let control = match frame.get("trnm").and_then(Value::as_str).ok_or(WsUnreadable)? {
-        "PING" => return Ok(WsFrame::Ping),
-        "REAL" => {
-            let Some(Value::Array(data)) = frame.get("data") else { return Err(WsUnreadable) };
+    match parse_ws_envelope(text).map_err(|_| WsUnreadable)? {
+        WsEnvelope::Ping => Ok(WsFrame::Ping),
+        WsEnvelope::Ack { control, result } => Ok(WsFrame::Ack { control, result }),
+        WsEnvelope::Real(data) => {
             let mut accounts = Vec::new();
             let mut market = Vec::new();
-            for entry in data {
+            for entry in &data {
                 if let Some(account) = account_frame(entry) {
                     accounts.push(account);
                 } else if wanted_market_entry(entry, subscribed)
@@ -100,14 +79,10 @@ pub fn parse_ws_frame(text: &str, subscribed: &HashSet<String>) -> Result<WsFram
                     market.push(item);
                 }
             }
-            return Ok(WsFrame::Real { accounts, market });
+            Ok(WsFrame::Real { accounts, market })
         }
-        "LOGIN" => WsControl::Login,
-        "REG" => WsControl::Reg,
-        "REMOVE" => WsControl::Remove,
-        _ => return Ok(WsFrame::Other),
-    };
-    Ok(WsFrame::Ack { control, result: judge_ws_ack(&frame) })
+        WsEnvelope::Other(_) => Ok(WsFrame::Other),
+    }
 }
 
 #[cfg(test)]
@@ -177,7 +152,9 @@ mod tests {
     }
 
     #[test]
-    fn the_login_message_carries_the_token_under_the_login_name() {
-        assert_eq!(serde_json::from_str::<Value>(&login_message("tok")).unwrap(), json!({"trnm": "LOGIN", "token": "tok"}));
+    fn the_login_message_carries_the_token_and_hides_it_in_debug_and_display() {
+        let message = login_message("tok-secret-123");
+        assert_eq!(serde_json::from_str::<Value>(message.expose()).unwrap(), json!({"trnm": "LOGIN", "token": "tok-secret-123"}));
+        assert!(!format!("{message:?} {message}").contains("tok-secret-123"));
     }
 }

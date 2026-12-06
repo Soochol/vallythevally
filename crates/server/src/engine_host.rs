@@ -118,7 +118,6 @@ impl EngineHost {
             weak: inbox.downgrade(),
             events,
             leases: HashMap::new(),
-            by_app_key: HashMap::new(),
             token_calls: HashMap::new(),
             live: HashMap::new(),
             next_serial: 1,
@@ -164,7 +163,6 @@ struct Actor {
     weak: mpsc::WeakUnboundedSender<Msg>,
     events: broadcast::Sender<EngineEvent>,
     leases: HashMap<KeyId, Lease>,
-    by_app_key: HashMap<String, KeyId>,
     token_calls: HashMap<u64, KeyId>,
     live: HashMap<KeyId, Live>,
     next_serial: u64,
@@ -202,7 +200,6 @@ impl Actor {
         let idle: Vec<KeyId> = self.leases.iter().filter(|(_, lease)| lease.waiters.is_empty() && lease.idle_at_ms.is_some_and(|at| at <= now)).map(|(id, _)| *id).collect();
         for id in idle {
             self.leases.remove(&id);
-            self.by_app_key.retain(|_, key| *key != id);
             self.input(Input::Command(Command::RemoveKey { id }));
         }
         self.input(Input::Tick);
@@ -296,11 +293,8 @@ impl Actor {
     }
 
     fn http(&mut self, call: HttpCall) {
-        if call.api_id == CoreEndpoint::ISSUE.as_str() {
-            let app_key = serde_json::from_str::<serde_json::Value>(call.body.expose()).ok().and_then(|body| body.get("appkey").and_then(|value| value.as_str().map(str::to_owned)));
-            if let Some(key) = app_key.and_then(|app_key| self.by_app_key.get(&app_key).copied()) {
-                self.token_calls.insert(call.id, key);
-            }
+        if let Some(key) = self.engine.pending_token_key(call.id) {
+            self.token_calls.insert(call.id, key);
         }
         let id = call.id;
         let weak = self.weak.clone();
@@ -390,9 +384,8 @@ impl Actor {
         if self.pool_halted {
             self.input(Input::Command(Command::Reconnect));
         }
-        if !self.leases.contains_key(&id) {
-            self.by_app_key.insert(key.app_key.expose().to_owned(), id);
-            self.leases.insert(id, Lease { waiters: vec![reply], idle_at_ms: Some(now + IDLE_WITHOUT_EXPIRY_MS), ..Lease::default() });
+        if let std::collections::hash_map::Entry::Vacant(slot) = self.leases.entry(id) {
+            slot.insert(Lease { waiters: vec![reply], idle_at_ms: Some(now + IDLE_WITHOUT_EXPIRY_MS), ..Lease::default() });
             self.input(Input::Command(Command::AddKey { id, key }));
             return;
         }
@@ -444,7 +437,6 @@ impl Actor {
     fn forget_keys(&mut self) {
         let ids: Vec<KeyId> = self.leases.keys().copied().collect();
         self.leases.clear();
-        self.by_app_key.clear();
         for id in ids {
             let outputs = self.engine.step(self.clock.now_ms(), Input::Command(Command::RemoveKey { id }));
             for output in outputs {
@@ -593,12 +585,16 @@ impl Transport for LeaseTransport {
                 result
             });
         }
+        #[derive(serde::Deserialize)]
+        struct IssueBody<'a> {
+            appkey: &'a str,
+            secretkey: &'a str,
+        }
         let host = self.host.clone();
         let wait = self.wait;
-        let credentials = serde_json::from_str::<serde_json::Value>(request.body.expose()).ok().and_then(|body| {
-            let text = |name: &str| body.get(name).and_then(|value| value.as_str()).map(str::to_owned);
-            Some((text("appkey")?, text("secretkey")?))
-        });
+        let credentials = serde_json::from_str::<IssueBody>(request.body.expose())
+            .ok()
+            .map(|body| (body.appkey.to_owned(), body.secretkey.to_owned()));
         let inner = self.inner.clone();
         Box::pin(async move {
             let Some((app_key, app_secret)) = credentials else { return inner.send(request).await };
@@ -909,5 +905,46 @@ mod tests {
             blocked |= matches!(event, EngineEvent::Key { view: KeyView::Blocked { .. }, .. });
         }
         assert!(blocked);
+    }
+
+    struct CapturingTransport {
+        bodies: Mutex<Vec<String>>,
+        reply: String,
+    }
+
+    impl Transport for CapturingTransport {
+        fn send(&self, request: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            self.bodies.lock().unwrap().push(request.body.expose().to_owned());
+            let body = self.reply.clone();
+            Box::pin(async move { Ok(HttpResponse { status: 200, next_key: None, body }) })
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_lease_transport_sends_single_layer_json_through_transport_io() {
+        let expires = format_kst_datetime(KstTime::from_unix(START_UNIX + 3_600));
+        let upstream = Arc::new(CapturingTransport {
+            bodies: Mutex::new(Vec::new()),
+            reply: json!({"token": "tok-1", "expires_dt": expires, "return_code": 0, "return_msg": "정상"}).to_string(),
+        });
+        let host = EngineHost::spawn(clock(), Arc::new(TransportIo::new(upstream.clone())), None);
+        let inner = Arc::new(Inner { sent: Mutex::new(Vec::new()), reply: Mutex::new("{}".to_owned()) });
+        let lease = LeaseTransport::new(inner, host.handle.clone());
+        let issue = HttpRequest {
+            api_id: Endpoint::ISSUE,
+            token: None,
+            cont: None,
+            body: Secret::new(json!({"grant_type": "client_credentials", "appkey": "KEY-A", "secretkey": "SECRET-A"}).to_string()),
+        };
+        let answered = lease.send(issue).await.unwrap();
+        let bodies = upstream.bodies.lock().unwrap();
+        assert_eq!(bodies.len(), 1);
+        let parsed: serde_json::Value = serde_json::from_str(&bodies[0]).unwrap();
+        assert!(parsed.is_object());
+        assert_eq!(parsed["grant_type"], "client_credentials");
+        assert_eq!(parsed["appkey"], "KEY-A");
+        assert_eq!(parsed["secretkey"], "SECRET-A");
+        let reply: serde_json::Value = serde_json::from_str(&answered.body).unwrap();
+        assert_eq!(reply["token"], "tok-1");
     }
 }
