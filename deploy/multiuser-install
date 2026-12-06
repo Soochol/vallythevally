@@ -14,6 +14,14 @@ case "$direct" in
         exit 1
         ;;
 esac
+web_gw="${TIKK_WEB_GW:-on}"
+case "$web_gw" in
+    on|off) ;;
+    *)
+        echo "vally-deploy multiuser-install: TIKK_WEB_GW는 on 또는 off여야 합니다(받은 값: $web_gw)" >&2
+        exit 1
+        ;;
+esac
 dist="$root/web/dist"
 for bin in tikk-api feed-hub broker-gw; do
     if [ ! -x "$root/target/release/$bin" ]; then
@@ -32,8 +40,12 @@ fi
 stage="$(mktemp -d "$web_dir.stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 cp -a "$dist/." "$stage/"
-meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />\\
-    <meta name=\"tikk-gw\" content=\"wss://gw.$public_host/v1/gateway\" />\\
+meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />"
+if [ "$web_gw" = on ]; then
+    meta="$meta\\
+    <meta name=\"tikk-gw\" content=\"wss://gw.$public_host/v1/gateway\" />"
+fi
+meta="$meta\\
     <meta name=\"tikk-rt-feed\" content=\"wss://rt.$public_host/v1/feed\" />"
 if [ "$direct" = on ]; then
     meta="$meta\\
@@ -45,9 +57,15 @@ if grep -q 'name="tikk-vault"' "$stage/index.html"; then
 fi
 sed -i "s#</head>#$meta\\
   </head>#" "$stage/index.html"
-for name in tikk-vault tikk-gw tikk-rt-feed; do
+for name in tikk-vault tikk-rt-feed; do
     grep -q "name=\"$name\"" "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 $name meta를 넣지 못했습니다" >&2; exit 1; }
 done
+if [ "$web_gw" = on ]; then
+    grep -q 'name="tikk-gw"' "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 tikk-gw meta를 넣지 못했습니다" >&2; exit 1; }
+elif grep -q 'name="tikk-gw"' "$stage/index.html"; then
+    echo "vally-deploy multiuser-install: TIKK_WEB_GW=off인데 index.html에 tikk-gw meta가 있습니다" >&2
+    exit 1
+fi
 if [ "$direct" = on ]; then
     grep -q 'name="tikk-direct"' "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 tikk-direct meta를 넣지 못했습니다" >&2; exit 1; }
 elif grep -q 'name="tikk-direct"' "$stage/index.html"; then

@@ -175,6 +175,7 @@ function suite(withGateway: boolean): void {
 
     test("한투 계좌는 모아보기에 안내 줄로 있고 이 창에서는 게이트웨이로 값을 읽지 않으며 게이트웨이가 없으면 줄이 없다", async ({ page, context, scenario, kiwoom }) => {
       await showDirectMeta(context);
+      await context.addInitScript((ref) => localStorage.setItem("tikk.sunset.appOnlyOrders", JSON.stringify([ref])), `kis:${KIS_ACCOUNT}`);
       if (fake !== null) {
         fake.rejectNoKeys = false;
         fake.accountTarget = { broker: "kis", brokerAccount: KIS_ACCOUNT };

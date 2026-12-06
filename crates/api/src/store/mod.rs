@@ -1,6 +1,7 @@
 pub mod ai;
 mod ai_memory;
 mod ai_pg;
+mod gateway_drain;
 mod key_owner;
 mod key_owner_pg;
 mod memory;
@@ -26,6 +27,9 @@ use contract::Broker;
 use contract::ticket::{AccountId, CellId};
 use contract::vault_blob::{VaultBlob, VaultBlobView};
 
+pub use gateway_drain::{GATEWAY_EVENT_TYPES, GatewayDrain};
+#[cfg(test)]
+pub(crate) use gateway_drain::is_gateway_event;
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderResultOutcome};
@@ -540,6 +544,10 @@ impl Store {
 
     pub async fn mirror_gateway_order_event(&self, account: AccountId, at_ms: i64, event: &AuditEvent) -> Result<(), sqlx::Error> {
         dispatch!(self.mirror_gateway_order_event(account, at_ms, event))
+    }
+
+    pub async fn gateway_drain(&self, since_ms: i64, unresolved_since_ms: i64) -> Result<GatewayDrain, sqlx::Error> {
+        dispatch!(self.gateway_drain(since_ms, unresolved_since_ms))
     }
 
     pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {

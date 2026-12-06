@@ -92,6 +92,77 @@
 - 같은 키 지문을 다른 Actor가 잡으면 `KeyInUse`다(PR 10의 입구가 `409 key_in_use`로 돌려준다). 일부 키만 잡혔다가 실패하면 잡은 임대를 모두 돌려준다.
 - 지금 구현은 프로세스 안의 `MemoryLeases`다. 셀은 DB 자격증명이 없으므로 셀 사이 공유 저장소는 따로 정한다.
 
+## G0 동결과 운전 모드
+
+direct 거래 전환 동안 게이트웨이를 단계로 줄인다. 단계마다 쓰는 손잡이는 아래 설정 한 줄이다.
+
+| 단계 | 게이트웨이 상태 |
+|---|---|
+| G0 | 동결. 새 기능과 새 증권사를 더하지 않고 고장 수정만 한다 |
+| G1 | 공존. 키 주인 표에 참여한다. 웹 엔진·앱과 같은 키를 동시에 쓰지 못한다(기본 `on`) |
+| G2 | 봉 대체를 끈다(`TIKK_GW_BARS=off`) |
+| G3 | 새 주문을 받지 않는다(`TIKK_GW_KIWOOM=drain`, `TIKK_GW_KIS=drain`) |
+| G4 | 증권사별로 끈다(`off`). 입장권은 `api`의 `TIKK_API_GATEWAY=off`가 막는다 |
+
+증권사별 운전 모드는 `TIKK_GW_KIWOOM`, `TIKK_GW_KIS`다. 값은 `on`, `drain`, `off`이고 비우면 `on`이다. 그 밖의 값(`ON`, `pause` 따위)은 시작 때 설정 오류다. 시작 로그에 모드가 한 줄로 남는다. `/internal/v1/health` 응답에는 싣지 않는다.
+
+| 호출 | `on` | `drain` | `off` |
+|---|---|---|---|
+| 키 연결(키 봉투, 모으기 임대) | 그 증권사 키를 연결한다 | 연결한다 | 그 증권사 키는 claim·발급·설치하지 않는다. 남는 키가 없으면 `unsupported` |
+| 신규 주문(`Place`), 정정(`Amend`) | 받는다 | `unsupported`. 감사·의도 기록 전에 거절한다 | `unsupported` |
+| 취소(`Cancel`), 사람이 맞추기(`ResolveOrder`) | 받는다 | 받는다 | 취소는 `unsupported`. 맞추기는 그 증권사 연결이 없어 대상이 없다 |
+| 조회(`Balance`·`Holdings`·`OpenOrders`·`BuyingPower`·`Fills`·`FillsRange`), 계좌 알림 구독 | 받는다 | 받는다 | 그 증권사 계좌면 `unsupported` |
+| 불확정 대조 | 돈다 | 돈다 | 연결이 없어 대상이 없다 |
+| 모으기 실행(`/internal/v1/accumulate/run`) | 한다 | `refused(unsupported)` | `refused(unsupported)` |
+
+모드는 시작할 때 한 번 읽는다. 바꾸려면 env를 고치고 셀을 다시 띄운다. 다시 띄우면 Actor가 사라지므로 사용자는 금고에서 키를 다시 연결한다. `TIKK_GW_BARS`는 `on`(기본)이나 `off`다. `off`면 `GatewayCall::Bars`에 `unsupported`로 답한다.
+
+되돌리는 법은 값을 `on`으로 돌려 셀을 다시 띄우는 것 하나다. 코드나 계약은 바뀌지 않는다.
+
+## G2·G3·G4 절차와 되돌리기
+
+단계마다 서버 PC에서 쓰는 설정과 되돌리는 법이다. 통합 배포의 전체 순서와 시간 제약은 [직결 통합 배포 절차서](direct-rollout.md)가 맡는다. 설정 파일은 서버 PC 안에서만 고치고 값은 저장소·보고에 적지 않는다.
+
+### G2·G3: 직결을 켜고 게이트웨이를 비운다
+
+- **켜는 법**: 웹을 `TIKK_DIRECT=on`으로 설치하고(`deploy/multiuser-install`), 셀 env(`/etc/tikk/gw/<셀>.env`)에서 `TIKK_GW_KIWOOM=drain`, `TIKK_GW_KIS=drain`으로 바꾼 뒤 셀을 다시 띄운다. `TIKK_GW_BARS`는 G2에서 `off`로 둔다. `drain`은 새 주문을 받지 않고 조회·취소·불확정 대조는 계속한다.
+- **첫날 확인**: [직결 시세](direct-trading.md)의 "켠 첫날 점검표"를 따른다.
+- **되돌리기**: 웹을 `TIKK_DIRECT=off`로 다시 설치하고, 셀 env를 `TIKK_GW_KIWOOM=on`, `TIKK_GW_KIS=on`, `TIKK_GW_BARS=on`으로 돌려 셀을 다시 띄운다. 코드·계약은 바뀌지 않는다. 셀을 다시 띄우면 사용자는 금고에서 키를 다시 연결한다.
+
+### G4: 게이트웨이를 멈춘다
+
+- **조건**: `deploy/gw-stop check --days 10`이 종료 0이다. 서버 PC에서 `api` env(`/etc/tikk/api.env`, root 600)를 읽을 수 있는 계정으로 돌린다. 읽기만 하며 서비스·설정은 바꾸지 않는다.
+  - 최근 10거래일 동안 게이트웨이가 남긴 감사 사건이 0이고 `origin=gateway`인 결과 없는 의도(24시간 창)가 0이면 0, 하나라도 있으면 1, `api`를 부르지 못하거나 설정을 읽지 못하면 2다.
+  - 거래일은 `collector`의 `calendar/holidays-<연도>.json`·`overrides.json` 캐시로 센다(`crates/server/src/calendar.rs`와 같은 규칙, 캐시가 없는 날은 평일). `--calendar-dir`로 폴더를 주고, 달력을 못 믿으면 `--since <YYYY-MM-DD>`로 시작일을 직접 준다. 시작일은 오늘 직전 거래일부터 거꾸로 10번째 거래일 00:00 KST다.
+  - `api` 쪽은 `GET /internal/v1/gateway/drain-status?since_ms=`(내부 토큰, 루프백)다.
+- **순서**
+  1. `api` env의 `TIKK_API_GATEWAY=off`로 바꾸고 `api`를 다시 띄운다. `aud=gw` 입장권이 `503 gateway_off`로 막힌다([주문 감사](order-audit.md)).
+  2. `TIKK_WEB_GW=off`로 웹을 다시 설치한다. `index.html`에 `tikk-gw` meta가 빠진다(`tikk-vault`·`tikk-rt-feed`·`tikk-direct`는 그대로). 설치는 기본 목록의 서비스를 모두 다시 띄우므로 셀을 멈춘 뒤에는 목록에서 빼야 한다: `TIKK_SERVICES="tikk-api.service tikk-feed.service"`를 함께 준다. G4 뒤 설치에는 늘 준다.
+  3. `tikk-gw@<셀>.service`를 정지하고 자동 시작을 끈다(`systemctl stop`, `systemctl disable`). 유닛 파일과 바이너리는 지우지 않는다.
+- **남은 불확정**: 게이트웨이가 쥐던 결과 모름 주문은 없다(G4 조건이 0이다). 엔진 길 주문의 결과 모름은 엔진이 `api` 기록(`GET /v1/orders/unresolved`)으로 이어받는다([결과 모름 주문](direct-trading.md#결과-모름-주문)).
+- **되돌리기(역순)**: 셀을 켜고(`systemctl enable --now tikk-gw@<셀>.service`) → `TIKK_WEB_GW=on`으로 웹을 다시 설치하고(`TIKK_SERVICES`를 줬으면 같이 되돌린다) → `TIKK_API_GATEWAY=on`으로 바꿔 `api`를 다시 띄운다. 셀을 먼저 켜야 입장권이 다시 열릴 때 닿을 곳이 있다.
+
+### G5
+
+`broker-gw`·봉투·금고 `lease`·`connect`·`gateway/bars.ts`·배포 파일 삭제는 별도 작업이다. G4를 한 뒤 충분히 지켜본 다음 삭제 목록만 따로 낸다.
+
+## 키 주인 참여(`cell/owner.rs`)
+
+키움은 키 하나가 계좌 하나다. 게이트웨이도 `api`의 키 주인 표([키 주인](key-owner.md))에 `place=gateway`로 참여해, 웹 엔진 워커·앱이 쥔 키는 쓰지 않는다. 같은 계좌를 게이트웨이와 엔진이 동시에 주문하는 일도 이 표 하나로 막힌다. 키 주인 API를 꽂지 않은 셀(시험, 설정 없는 구성)은 참여하지 않고 예전처럼 돈다. 배포 바이너리는 `TIKK_GW_API_URL`과 내부 토큰으로 `HttpKeyOwners`를 꽂는다.
+
+- **claim 시점**: `connect_keys`가 키마다 토큰 재사용·발급 **전에** `POST {api}/internal/v1/key-owners/claim`(`takeover: false`)을 한다. 모든 키의 claim이 `owned`일 때만 토큰 단계로 간다.
+  - `409 key_in_use`: 연결을 `key_in_use`로 끝낸다. 앞서 claim한 키는 release한다. 발급은 0회다.
+  - 닿지 못함(시간 초과, 5xx, 없는 계정 `404` 따위): 닫힌 쪽으로 처리해 `broker_unavailable`로 끝내고 앞서 claim한 키를 release 시도한다. 키당 토큰 하나 규칙을 지키려고 토큰을 받지 않는다.
+  - 같은 키 묶음으로 다시 붙는 재부착은 이미 쥔 claim을 그대로 쓴다. 키 묶음이 바뀌어 Actor를 갈아 끼울 때도 겹치는 키는 다시 claim하지 않고, 빠지는 키만 release한다.
+  - 모으기 임대 실행도 `connect_keys`를 타므로 같은 규칙이다. claim이 `key_in_use`면 `refused(key_in_use)`다.
+- **holder**: 연결마다 키별로 `SystemRandom` 16바이트를 소문자 hex 32자로 만든다.
+- **beat**: `spawn_ticker`가 살아 있는 Actor의 키를 `beatEveryMs`(30초)마다 `POST …/beat`한다. 닿지 못하면 10초 뒤 다시 시도한다. 셀 잠금을 쥔 채 HTTP를 부르지 않는다(대상을 복사해 잠금을 놓고 부른다).
+  - `409 taken_over`·`409 not_owner`: 그 계정 Actor를 지운다(토큰 0으로 덮기 포함). 다시 발급하지 않는다. 8005 자동 재발급 금지와 같은 정신이다.
+  - 마지막 성공 beat가 **85초**를 넘으면 그 Actor를 스스로 지운다. 서버가 90초에 낡음으로 보기 전에 놓는 것이다.
+- **release**: Actor가 사라지는 모든 길(`Detach`, `revoke`, 유예 만료, 위 `Lost`·85초, 연결 실패)에서 그 키들을 `POST …/release`한다. 사라질 때 쌓아 두었다가 1초 주기와 `Detach`·`revoke`·`connect` 직후에 보낸다. 실패하면 로그만 남긴다. 낡음(90초)이 정리한다.
+- **지문 규칙**: 키 주인 표의 `keyFingerprint`는 봉투 지문 `BrokerKeyFingerprint::of(broker, appKey)`의 32바이트(SHA-256(`"tikk-broker-key-v1\0"` ‖ broker wire 1바이트 ‖ 앱키))를 **소문자 hex 64자**로 쓴 것이다. 게이트웨이는 `owner_fingerprint`로 만든다. 웹 금고의 `keyFingerprint`(`web/src/vault/store.ts`)도 같은 지문이다. 웹 엔진과 앱도 이 규칙을 따라야 같은 키가 같은 행이 된다.
+- 게이트웨이의 `OrderIntent`는 `/internal/v1/audit`가 `order_intents`에 거울로 담아 사용자 경로의 `unknown_pending` 울타리가 본다. 반대로 게이트웨이가 엔진 의도를 보지는 못한다. 그 빈틈은 위 키 주인 표가 막는다.
+
 ## 한도 창
 
 `crates/server/src/kiwoom/rest.rs`의 창 계수(ADR 0035)를 옮겼다. 창은 (앱키, TR)마다이므로 Actor의 키마다 `RateWindows`를 하나씩 둔다. 테넌트끼리도, 한 테넌트의 두 키끼리도 창을 나누지 않는다. 키 전체 합계 창(`TOTAL_PER_SECOND_LIMIT`)은 서버에서도 꺼져 있어 옮기지 않았다.

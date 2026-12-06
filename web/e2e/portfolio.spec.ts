@@ -12,6 +12,7 @@ test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } }
 
 const ACCOUNT_TWO = "5000000207";
 const KIS_ACCOUNT = "12345678-01";
+const markSunsetSeen = (context: Parameters<typeof showDirectMeta>[0]) => context.addInitScript((ref) => localStorage.setItem("tikk.sunset.appOnlyOrders", JSON.stringify([ref])), `kis:${KIS_ACCOUNT}`);
 const FORBIDDEN = /8005|8050|1904|점검|장애/;
 const APP_ONLY = "이 계좌는 데스크톱 앱에서 볼 수 있습니다";
 const TOKEN_LOST = JSON.stringify({ return_code: 3, return_msg: "인증에 실패했습니다[8005:Token이 유효하지 않습니다]" });
@@ -96,6 +97,7 @@ async function screenWithoutNames(page: Page): Promise<string> {
 
 test("직결 계좌 둘과 게이트웨이 앱 전용 계좌 하나가 줄 셋으로 모이고 합계와 종목 합계가 맞는다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
   await showDirectMeta(context);
+  await markSunsetSeen(context);
   withKisGateway(orderGateway);
   answering(kiwoom);
   await openPortfolio(page, scenario, kiwoom);
@@ -143,6 +145,7 @@ test("같은 종목을 가진 계좌가 둘이면 종목 줄은 하나이고 누
 
 test("앱 전용 계좌는 게이트웨이로 조회하지 않고 안내 줄로 보이며 오류 표시가 없다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
   await showDirectMeta(context);
+  await markSunsetSeen(context);
   withKisGateway(orderGateway);
   answering(kiwoom);
   await openPortfolio(page, scenario, kiwoom);
@@ -171,6 +174,7 @@ test("토큰이 거절되면 그 계좌 줄은 다시 연결 필요로 바뀌고
 
 test("끊김·다시 연결 필요·앱 전용이 섞인 화면에도 증권사 코드나 점검·장애 표현이 없다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
   await showDirectMeta(context);
+  await markSunsetSeen(context);
   withKisGateway(orderGateway);
   answering(kiwoom);
   await openPortfolio(page, scenario, kiwoom);

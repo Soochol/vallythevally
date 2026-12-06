@@ -509,6 +509,20 @@ impl MemoryStore {
         audit_page_of(records, after, limit, head_seq, head_hash)
     }
 
+    pub(super) fn gateway_audit_since(&self, since_ms: i64) -> (u64, Option<i64>) {
+        let tables = self.tables();
+        let mut events = 0;
+        let mut last: Option<i64> = None;
+        for record in tables.audit.values().flatten() {
+            let Ok(entry) = record.entry() else { continue };
+            if entry.at_ms >= since_ms && super::gateway_drain::is_gateway_event(&entry.event) {
+                events += 1;
+                last = last.max(Some(entry.at_ms));
+            }
+        }
+        (events, last)
+    }
+
     pub fn claim_refusal_audit(&self, session: &str, now_ms: i64, window_ms: i64) -> bool {
         let mut tables = self.tables();
         match tables.sessions.get_mut(&sha256(session)) {

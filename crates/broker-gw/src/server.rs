@@ -127,12 +127,15 @@ pub fn spawn_reconciler<L: LeaseTable + 'static, B: BrokerPort + AccountPort + '
 pub fn spawn_ticker<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(TICK_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
             let ended = gateway.tick();
             if ended > 0 {
                 tracing::info!(ended, "유예가 끝난 테넌트 Actor를 지웠다");
             }
+            let now = || gateway.now.now_ms();
+            crate::cell::keep_beats(&gateway.cell, &now).await;
         }
     })
 }
@@ -270,6 +273,7 @@ async fn revoke<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, 
     if gateway.cell.lock().expect("셀 잠금").revoke(request.account) {
         tracing::info!("api 요청으로 테넌트 Actor를 끝냈다");
     }
+    crate::cell::flush_releases(&gateway.cell).await;
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -332,6 +336,9 @@ async fn serve_account<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 's
                 let detaching = matches!(request.call, GatewayCall::Detach);
                 let now = || gateway.now.now_ms();
                 let response = crate::desk::handle(&gateway.cell, &gateway.broker, &gateway.socket, gateway.audit.as_ref(), &ctx, request, &now).await;
+                if detaching {
+                    crate::cell::flush_releases(&gateway.cell).await;
+                }
                 if answered.send((response, detaching)).await.is_err() {
                     break;
                 }

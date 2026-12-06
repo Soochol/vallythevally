@@ -7,6 +7,7 @@ pub mod documents;
 mod heatmap_catalog;
 pub mod read_limit;
 mod error;
+mod gateway_drain;
 mod idp;
 mod internal_orders;
 mod key_owner;

@@ -132,6 +132,7 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         .merge(crate::documents::routes())
         .merge(crate::accumulate::routes().layer(axum::middleware::from_fn_with_state(state.clone(), accumulate_lease_gate)))
         .merge(crate::internal_orders::routes())
+        .merge(crate::gateway_drain::routes())
         .merge(crate::key_owner::routes())
         .merge(crate::orders_user::routes())
         .merge(crate::vault_blob::routes())
