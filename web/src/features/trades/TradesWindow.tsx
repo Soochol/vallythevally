@@ -8,7 +8,7 @@ import { tapeRowHeightPx } from "../../persist/density";
 import { marketSocket } from "../../stores/realtime";
 import { useTradeSoundWatch } from "../../stores/tradeSound";
 import { useDensity, useTradeHighlightThreshold, useTradesMinAmount, useUiStore, useVenue } from "../../stores/ui";
-import { resolveReplayPreviousClose } from "../book-replay/replay";
+import { REPLAY_REASON, resolveReplayPreviousClose } from "../book-replay/replay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
@@ -40,6 +40,15 @@ function isBusy(entries: readonly TapeEntry[]): boolean {
 export function TradesWindow({ id }: { id: WindowId }) {
   const venue = useVenue();
   return <MarketWindowGate id={id}>{(code) => <TradesBody key={`${code}:${venue}`} id={id} code={code} venue={venue} />}</MarketWindowGate>;
+}
+
+interface TradesContentSnapshot {
+  readonly mode: "live" | "past";
+  readonly entries: readonly TapeEntry[];
+  readonly strength: number | null;
+  readonly cumulative: number | null;
+  readonly previousClose: number | null;
+  readonly integratedOnly: boolean;
 }
 
 function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue: Venue }) {
@@ -77,23 +86,47 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
 
   const loadOlder = useOlderTrades(code, effectiveVenue, minWon, windowVisible && isLive, dispatch);
   const liveView = isLive ? visibleEntries(state, effectiveVenue, minWon) : null;
-  const entries = replay.kind === "past" ? replay.entries : replay.kind === "live" ? liveView!.entries : [];
+  const lastContentRef = useRef<TradesContentSnapshot | null>(null);
+  const currentContent: TradesContentSnapshot | null =
+    replay.kind === "past"
+      ? {
+          mode: "past",
+          entries: replay.entries,
+          strength: replay.strength,
+          cumulative: replay.cumVolume,
+          previousClose,
+          integratedOnly: replay.venue === "combined" && venue !== "combined",
+        }
+      : replay.kind === "live"
+        ? {
+            mode: "live",
+            entries: liveView!.entries,
+            strength: state.strength,
+            cumulative: cumulativeDayVolume(state, effectiveVenue, quote.volume, activeDayAnchor?.liveTotals),
+            previousClose,
+            integratedOnly: state.historyVenue === "combined" && venue !== "combined",
+          }
+        : null;
+
+  if (currentContent !== null) {
+    if (currentContent.mode === "past" || currentContent.entries.length > 0) {
+      lastContentRef.current = currentContent;
+    }
+  } else if (replay.kind === "none" && replay.reason !== REPLAY_REASON.tradesLoading) {
+    lastContentRef.current = null;
+  }
+
+  const shownContent =
+    currentContent ?? (replay.kind === "none" && replay.reason === REPLAY_REASON.tradesLoading ? lastContentRef.current : null);
+
+  const entries = shownContent?.entries ?? [];
   const bottom = liveView?.bottom ?? null;
   const blocked = liveView?.blocked ?? false;
   const pendingCount = isLive ? pendingTradeCount(state, effectiveVenue, minWon) : 0;
-  const strength = replay.kind === "past" ? replay.strength : replay.kind === "live" ? state.strength : null;
-  const cumulative =
-    replay.kind === "past"
-      ? replay.cumVolume
-      : replay.kind === "live"
-        ? cumulativeDayVolume(state, effectiveVenue, quote.volume, activeDayAnchor?.liveTotals)
-        : null;
-  const integratedOnly =
-    replay.kind === "past"
-      ? replay.venue === "combined" && venue !== "combined"
-      : replay.kind === "live"
-        ? state.historyVenue === "combined" && venue !== "combined"
-        : false;
+  const strength = shownContent?.strength ?? null;
+  const cumulative = shownContent?.cumulative ?? null;
+  const shownPreviousClose = shownContent?.previousClose ?? previousClose;
+  const integratedOnly = shownContent?.integratedOnly ?? false;
   const split = recentBuySell(entries);
   const windowed = useWindowedRows(entries.length);
   const empty = entries.length === 0;
@@ -208,7 +241,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
       </div>
       {isLive && history === "failed" && <Notice tone="danger" className="mw-notice" action={{ label: "다시 시도", onClick: retry }}>당일 체결을 불러오지 못했습니다</Notice>}
       <div className="tr-body" data-testid="trade-body">
-        {replay.kind === "none" ? (
+        {shownContent === null && replay.kind === "none" ? (
           replay.edge !== undefined ? <HistoryEdgeEmpty edge={replay.edge} /> : <EmptyState title={replay.reason} />
         ) : (
           <>
@@ -230,7 +263,7 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                       끊김 {formatSecond(entry.fromSecond)}{entry.toSecond === null ? " · 이어지기를 기다립니다" : ` → 이어짐 ${formatSecond(entry.toSecond)}`}
                     </div>
                   ) : (
-                    <TradeRow key={entry.key} row={entry} previousClose={previousClose} thresholdWon={highlightThreshold} />
+                    <TradeRow key={entry.key} row={entry} previousClose={shownPreviousClose} thresholdWon={highlightThreshold} />
                   ),
                 )}
               </div>
@@ -261,9 +294,9 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
                   )}
                 </div>
               )}
-              {empty && (replay.kind === "past" || history !== "failed") && (
+              {empty && (shownContent?.mode === "past" || history !== "failed") && (
                 <p className="tr-empty">
-                  {replay.kind === "past"
+                  {shownContent?.mode === "past"
                     ? minKey === "all"
                       ? "이 시각까지 기록된 체결이 없습니다"
                       : "이 금액 이상의 체결이 없습니다"

@@ -356,6 +356,20 @@ async fn live_today_trades_and_program_read_symbol_flow_and_report_coverage() {
     assert_eq!((status, &missing_trade_sym["coverage"]), (200, &json!("symbol_not_collected")), "{missing_trade_sym}");
     let (status, missing_prog_sym) = get(&app, &format!("/api/symbols/035420/book-replay/program?date={DATE}")).await;
     assert_eq!((status, &missing_prog_sym["coverage"]), (200, &json!("symbol_not_collected")), "{missing_prog_sym}");
+
+    let (status, trades_day) = get(&app, &format!("/api/symbols/005930/book-replay/trades-day?date={DATE}")).await;
+    assert_eq!(status, 200, "{trades_day}");
+    assert_eq!(trades_day["coverage"], json!("collected"));
+    assert_eq!(trades_day["gaps"], expected_gap);
+    assert_eq!(
+        trades_day["trades"],
+        json!([
+            [32_410, 100_000, 500, 1, 1],
+            [32_460, 100_000, 200, -1, 2],
+            [32_465, 100_000, 100, 1, 1],
+            [32_466, 100_000, 900, 1, 1],
+        ])
+    );
 }
 
 #[tokio::test]

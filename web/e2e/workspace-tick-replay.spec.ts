@@ -416,18 +416,14 @@ function seedTickReplayMarket(scenario: Scenario, overrides: TickReplayMarketOve
       trades: [],
     },
   });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades`, {
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, {
     body: {
       symbol: CODE,
       date: DATE,
       coverage: "collected",
       previousClose: 70_000,
-      venue: "combined",
+      nxtEnabled: true,
       gaps: [],
-      cumVolume: 0,
-      cumBuyQty: 0,
-      cumSellQty: 0,
-      strength: null,
       trades: [],
     },
   });
