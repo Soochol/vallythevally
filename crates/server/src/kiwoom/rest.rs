@@ -1154,6 +1154,7 @@ impl Inner {
             if once.is_none() {
                 q.by_key.insert(key.clone(), id);
             }
+            tracing::trace!(api_id = key.api_id.as_str(), "키움 대기열에 요청을 넣었습니다");
             q.jobs.insert(
                 id,
                 Job {
