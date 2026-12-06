@@ -98,11 +98,20 @@ pub(super) fn finalize_output_bucket(
 
     let mut stocks = 0usize;
     let mut last_symbol: Option<&str> = None;
+    let mut last_minute: Option<i32> = None;
     for row in &rows {
-        if last_symbol != Some(row.symbol.as_str()) {
+        if last_symbol == Some(row.symbol.as_str()) {
+            if last_minute == Some(row.minute) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("중복된 분 요약 행이 있다: {} {}분", row.symbol, row.minute),
+                ));
+            }
+        } else {
             stocks += 1;
             last_symbol = Some(row.symbol.as_str());
         }
+        last_minute = Some(row.minute);
     }
 
     let path = tmp_dir.join(micro_minutes::bucket_file_name(out_bucket));
@@ -217,7 +226,6 @@ fn write_bucket_parquet(path: &Path, rows: &[MicroMinuteRow], bucket: usize, buc
         writer.flush().map_err(into_io)?;
     }
     writer.close().map_err(into_io)?;
-    File::open(path)?.sync_all()?;
     Ok(fs::metadata(path)?.len())
 }
 

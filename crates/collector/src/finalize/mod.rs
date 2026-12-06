@@ -27,7 +27,10 @@ pub mod schema;
 pub use complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, CompleteFile, REPLACED_SUFFIX, publish_store, recover_all_interrupted_swaps, recover_interrupted_swap};
 pub use coverage::{CoverageInput, Gap, Handoff, JournalFact, KeyTimeline, KeyTimelines, StockCoverage, build_coverage};
 pub use daily_micro::{DailyMicroReport, DailyMicroRow, write_daily_micro};
-pub use micro_minutes::{MicroMinutesBackfillReport, MicroMinutesRangeOptions, MicroMinutesReport, backfill_micro_minutes, write_micro_minutes};
+pub use micro_minutes::{
+    MicroMinutesBackfillReport, MicroMinutesDayOptions, MicroMinutesDayOutcome, MicroMinutesRangeOptions, MicroMinutesReport,
+    backfill_micro_minutes, write_micro_minutes, write_micro_minutes_day,
+};
 pub use observation::{IndexCheckResult, IndexCheckSummary, JudgedVerdict, JudgmentSummary, MarketOpenSummary, ObservationSummary, TreatedAs};
 pub use prune::{
     CompleteState, DayFacts, KeepReason, PRUNE_LOG_NAME, PruneReport, PrunePlan, RetentionSettings, UnfinalizedCount, delete_planned_day, delete_raw_day,
@@ -65,6 +68,7 @@ enum FinalizeCommand {
         prune: Option<RetentionSettings>,
         shared_dir: PathBuf,
     },
+    MicroMinutesDay(MicroMinutesDayOptions),
     MicroMinutesRange(MicroMinutesRangeOptions),
 }
 
@@ -102,8 +106,26 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
         }
     };
     match command {
+        FinalizeCommand::MicroMinutesDay(day) => run_micro_minutes_day(&day),
         FinalizeCommand::MicroMinutesRange(range) => run_micro_minutes_range(&range),
         FinalizeCommand::Day { options, prune, shared_dir } => run_finalize_day(&options, prune.as_ref(), &shared_dir),
+    }
+}
+
+fn run_micro_minutes_day(options: &MicroMinutesDayOptions) -> ExitCode {
+    match write_micro_minutes_day(options) {
+        Ok(MicroMinutesDayOutcome::Written(report)) => {
+            println!("finalize: 분 요약 1일 만듦({}행, {}B), 0일 건너뜀, 0일 실패", report.rows, report.bytes);
+            ExitCode::SUCCESS
+        }
+        Ok(MicroMinutesDayOutcome::Skipped) => {
+            println!("finalize: 분 요약 0일 만듦(0행, 0B), 1일 건너뜀, 0일 실패");
+            ExitCode::SUCCESS
+        }
+        Err(error) => {
+            eprintln!("finalize: 분 요약 {} 실패: {error}", options.date);
+            ExitCode::FAILURE
+        }
     }
 }
 
@@ -228,18 +250,34 @@ fn parse_command(raw_arguments: &[String]) -> Result<FinalizeCommand, String> {
         if arguments.flag("verify-only") || arguments.flag("prune") || retention_given {
             return Err("--micro-minutes는 --verify-only, --prune 옵션과 함께 쓸 수 없습니다".to_owned());
         }
-        let (from, to) = match (arguments.value("from"), arguments.value("to"), arguments.value("date")) {
+        let overwrite = arguments.flag("overwrite");
+        match (arguments.value("from"), arguments.value("to"), arguments.value("date")) {
             (Some(from_raw), Some(to_raw), None) => {
                 let from = parse_calendar_date(from_raw)?;
                 let to = parse_calendar_date(to_raw)?;
                 if from > to {
                     return Err("--from은 --to보다 늦을 수 없습니다".to_owned());
                 }
-                (from, to)
+                return Ok(FinalizeCommand::MicroMinutesRange(MicroMinutesRangeOptions {
+                    data_dir,
+                    shared_dir,
+                    from,
+                    to,
+                    threads,
+                    buckets,
+                    overwrite,
+                }));
             }
             (None, None, Some(date_raw)) => {
                 let date = parse_calendar_date(date_raw)?;
-                (date, date)
+                return Ok(FinalizeCommand::MicroMinutesDay(MicroMinutesDayOptions {
+                    data_dir,
+                    shared_dir,
+                    date,
+                    threads,
+                    buckets,
+                    overwrite,
+                }));
             }
             (Some(_), None, _) | (None, Some(_), _) => {
                 return Err("--from과 --to는 함께 적어야 합니다".to_owned());
@@ -250,16 +288,7 @@ fn parse_command(raw_arguments: &[String]) -> Result<FinalizeCommand, String> {
             (None, None, None) => {
                 return Err("--micro-minutes는 --from YYYYMMDD --to YYYYMMDD 또는 --date YYYYMMDD가 필요합니다".to_owned());
             }
-        };
-        return Ok(FinalizeCommand::MicroMinutesRange(MicroMinutesRangeOptions {
-            data_dir,
-            shared_dir,
-            from,
-            to,
-            threads,
-            buckets,
-            overwrite: arguments.flag("overwrite"),
-        }));
+        }
     }
 
     if arguments.value("from").is_some() || arguments.value("to").is_some() || arguments.flag("overwrite") {
@@ -279,6 +308,9 @@ fn parse_command(raw_arguments: &[String]) -> Result<FinalizeCommand, String> {
 }
 
 fn parse_calendar_date(raw: &str) -> Result<u32, String> {
+    if raw.starts_with('0') {
+        return Err(format!("날짜는 유효한 YYYYMMDD여야 합니다: {raw:?}"));
+    }
     KstDate::parse_yyyymmdd(raw)
         .and_then(|_| raw.parse::<u32>().ok())
         .ok_or_else(|| format!("날짜는 유효한 YYYYMMDD여야 합니다: {raw:?}"))
@@ -420,11 +452,10 @@ mod command_tests {
     #[test]
     fn parses_micro_minutes_single_date() {
         let parsed = parse_command(&args(&["--micro-minutes", "--date", "20261124"])).unwrap();
-        let FinalizeCommand::MicroMinutesRange(opts) = parsed else {
-            panic!("expected MicroMinutesRange");
+        let FinalizeCommand::MicroMinutesDay(opts) = parsed else {
+            panic!("expected MicroMinutesDay");
         };
-        assert_eq!(opts.from, 20_261_124);
-        assert_eq!(opts.to, 20_261_124);
+        assert_eq!(opts.date, 20_261_124);
         assert!(!opts.overwrite);
     }
 
@@ -449,5 +480,14 @@ mod command_tests {
 
         assert_eq!(run(&args(&["--micro-minutes", "--date", "20260230"])), ExitCode::from(2));
         assert!(tracing::dispatcher::has_been_set());
+    }
+
+    #[test]
+    fn rejects_leading_zero_eight_digit_dates_with_exit_code_2() {
+        assert!(parse_command(&args(&["--micro-minutes", "--date", "00261124"])).is_err());
+        assert!(parse_command(&args(&["--micro-minutes", "--from", "00261124", "--to", "20261124"])).is_err());
+        assert!(parse_command(&args(&["--micro-minutes", "--from", "20261124", "--to", "09991231"])).is_err());
+        assert!(parse_command(&args(&["--date", "00261124"])).is_err());
+        assert_eq!(run(&args(&["--micro-minutes", "--date", "00261124"])), ExitCode::from(2));
     }
 }
