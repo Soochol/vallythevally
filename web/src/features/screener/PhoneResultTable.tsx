@@ -1,4 +1,4 @@
-import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
@@ -56,7 +56,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
   onSort,
   onSelect,
 }: PhoneResultTableProps) {
-  const tableWrapRef = useRef<HTMLDivElement | null>(null);
+  const [tableWrapEl, setTableWrapEl] = useState<HTMLDivElement | null>(null);
   const phoneDensity = usePhoneShellStore((s) => s.density);
   const phoneRowHeight = PHONE_DENSITY_HEIGHT[phoneDensity];
   const extraColumns = useScreenerStore((s) => s.extraColumns);
@@ -68,12 +68,9 @@ export const PhoneResultTable = memo(function PhoneResultTable({
     rowHeight: phoneRowHeight,
   }));
 
-  const resolveScroller = useCallback((): HTMLDivElement | null => {
-    return tableWrapRef.current ?? scrollerRef?.current ?? null;
-  }, [scrollerRef]);
+  const scroller = tableWrapEl ?? scrollerRef?.current ?? null;
 
   const measureViewport = useCallback(() => {
-    const scroller = resolveScroller();
     if (!scroller) {
       setViewport((prev) => (prev.rowHeight === phoneRowHeight ? prev : { ...prev, rowHeight: phoneRowHeight }));
       return;
@@ -85,11 +82,10 @@ export const PhoneResultTable = memo(function PhoneResultTable({
         ? prev
         : { top, height, rowHeight: phoneRowHeight },
     );
-  }, [phoneRowHeight, resolveScroller]);
+  }, [phoneRowHeight, scroller]);
 
   useLayoutEffect(() => {
     measureViewport();
-    const scroller = resolveScroller();
     if (!scroller) return;
     scroller.addEventListener("scroll", measureViewport, { passive: true });
     const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureViewport) : null;
@@ -98,11 +94,27 @@ export const PhoneResultTable = memo(function PhoneResultTable({
       scroller.removeEventListener("scroll", measureViewport);
       observer?.disconnect();
     };
-  }, [measureViewport, resolveScroller]);
+  }, [measureViewport, scroller]);
+
+  const maxTop = Math.max(0, rows.length * phoneRowHeight - viewport.height);
+  const clampedTop = Math.min(viewport.top, maxTop);
+
+  useLayoutEffect(() => {
+    if (scroller) {
+      const maxDomScroll =
+        scroller.scrollHeight > 0 ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : maxTop;
+      if (scroller.scrollTop > maxDomScroll) {
+        scroller.scrollTop = maxDomScroll;
+      }
+    }
+    setViewport((prev) => {
+      const nextTop = Math.min(prev.top, maxTop);
+      return nextTop === prev.top ? prev : { ...prev, top: nextTop };
+    });
+  }, [maxTop, scroller]);
 
   useEffect(() => {
     if (!selected) return;
-    const scroller = resolveScroller();
     if (!scroller) return;
     const row = scroller.querySelector<HTMLElement>(`tr[data-row="${CSS.escape(selected)}"]`);
     if (row) {
@@ -114,7 +126,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
       scroller.scrollTop = Math.max(0, index * viewport.rowHeight - Math.floor(scroller.clientHeight / 2));
       measureViewport();
     }
-  }, [selected, resolveScroller, rows, viewport.rowHeight, measureViewport]);
+  }, [selected, scroller, rows, viewport.rowHeight, measureViewport]);
 
   const activeExtra = useMemo(
     () => fittedExtra ?? activeScreenerColumns(screen.conditions, extraColumns, hiddenAutoColumns),
@@ -170,7 +182,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
 
   const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
   const rawRange = visibleRowRange(
-    viewport.top,
+    clampedTop,
     viewport.height,
     rows.length,
     phoneRowHeight,
@@ -212,7 +224,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
         activeRowKey={selected}
         ariaLabel={`${screen.name} 결과`}
         className="phone-table-wrap-fill"
-        scrollRef={tableWrapRef}
+        scrollRef={setTableWrapEl}
         topSpacer={topSpacer}
         bottomSpacer={bottomSpacer}
       />

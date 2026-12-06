@@ -385,3 +385,49 @@ test("긴 스크리너 결과는 폰에서 30줄 안쪽으로만 그리고 PC �
   await expect(rows(page).first()).toBeVisible();
   await expect(results(page).locator("[data-phone-screener-table='true']")).toHaveCount(0);
 });
+
+test("60행 스크롤 뒤 필터로 2행으로 줄였다가 해제하고 다시 스크롤해도 행이 정상 갱신된다", async ({ scenario, screener, page }) => {
+  const base = allResult();
+  const manyRows = Array.from({ length: 60 }, (_, index) => ({
+    symbol: String(200_000 + index),
+    name: `테스트종목 ${index + 1}`,
+    close: 50_000 + index * 100,
+    changeRate: index < 2 ? 2.5 - index * 0.5 : -0.5 - index * 0.05,
+    matchedDate: base.asOf,
+    latestBarDate: base.asOf,
+    provisional: false,
+  }));
+  screener.showStatus(readyStatus());
+  screener.showResult({ ...base, rows: manyRows });
+  await startPhone(scenario, page, [screenOf("many-filter", "필터 스크롤 식")]);
+  await runButton(page).click();
+
+  const tableHost = results(page).locator("[data-phone-screener-table='true']");
+  const risingButton = panel(page).getByRole("button", { name: "상승", exact: true });
+  await expect(tableHost).toBeVisible();
+  await expect(phoneRows(page).first()).toBeVisible();
+
+  await tableHost.evaluate((root) => {
+    const wrap = root.querySelector<HTMLElement>(".phone-table-wrap");
+    if (!wrap) throw new Error("phone table wrap missing");
+    wrap.scrollTop = 2400;
+  });
+  await expect(tableHost.locator('tr[data-row="200045"]')).toBeVisible();
+
+  await risingButton.click();
+  await expect(risingButton).toHaveAttribute("aria-pressed", "true");
+  await expect(phoneRows(page)).toHaveCount(2);
+  await expect(tableHost.locator('tr[data-row="200000"]')).toBeVisible();
+  await expect(tableHost.locator('tr[data-row="200001"]')).toBeVisible();
+
+  await risingButton.click();
+  await expect(risingButton).toHaveAttribute("aria-pressed", "false");
+  await expect(phoneRows(page).first()).toBeVisible();
+
+  await tableHost.evaluate((root) => {
+    const wrap = root.querySelector<HTMLElement>(".phone-table-wrap");
+    if (!wrap) throw new Error("phone table wrap missing after filter reset");
+    wrap.scrollTop = 2400;
+  });
+  await expect(tableHost.locator('tr[data-row="200045"]')).toBeVisible();
+});
