@@ -1,15 +1,24 @@
 import { useId, useRef } from "react";
 import { useNavigate } from "react-router";
+import { usePublicMode } from "../../public-mode/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuSheetPart } from "../account-menu/AccountMenuSheetPart";
 import { DialogFrame } from "../dialog/DialogParts";
 import { AccumulateIcon, BacktestIcon, CameraIcon, CloseIcon, EtfIcon, FunnelIcon, HeatmapIcon, JournalIcon } from "../icons";
-import { type PageId, pathOfPage } from "../page-rail/pages";
+import { type PageId, type PhoneMorePageId, pathOfPage, phoneMorePagesFor } from "../page-rail/pages";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { Attribution } from "../status/attribution";
 
 const MORE_ROW =
   "flex min-h-[52px] w-full items-center gap-3 px-4 text-left text-m text-text hover:bg-hover active:bg-raised aria-[current=page]:font-[600] aria-[current=page]:text-accent aria-pressed:font-[600] aria-pressed:text-accent";
+
+const MORE_PAGE_ICONS: Readonly<Record<PhoneMorePageId, typeof HeatmapIcon>> = {
+  heatmap: HeatmapIcon,
+  etf: EtfIcon,
+  journal: JournalIcon,
+  backtest: BacktestIcon,
+  accumulate: AccumulateIcon,
+};
 
 export function PhoneMore({ page }: { page: PageId }) {
   const open = useSelectionStore((s) => s.dialog?.kind === "phone-more");
@@ -20,11 +29,12 @@ function PhoneMoreSheet({ page }: { page: PageId }) {
   const titleId = useId();
   const escapeFirst = useRef<(() => boolean) | null>(null);
   const navigate = useNavigate();
+  const morePages = phoneMorePagesFor(usePublicMode());
   const phoneTab = useSelectionStore((s) => s.phoneTab);
   const cellId = useSelectionStore((s) => s.activeCell);
   const { closeDialog, setPhoneTab } = useSelectionStore.getState();
 
-  const goPage = (target: Exclude<PageId, "home" | "workspace">) => {
+  const goPage = (target: PhoneMorePageId) => {
     closeDialog();
     setPhoneTab("chart");
     if (page !== target) navigate(pathOfPage(target));
@@ -55,26 +65,15 @@ function PhoneMoreSheet({ page }: { page: PageId }) {
           <FunnelIcon size={20} />
           <span>스크리너</span>
         </button>
-        <button type="button" className={MORE_ROW} aria-current={page === "heatmap" ? "page" : undefined} onClick={() => goPage("heatmap")}>
-          <HeatmapIcon size={20} />
-          <span>히트맵</span>
-        </button>
-        <button type="button" className={MORE_ROW} aria-current={page === "etf" ? "page" : undefined} onClick={() => goPage("etf")}>
-          <EtfIcon size={20} />
-          <span>ETF</span>
-        </button>
-        <button type="button" className={MORE_ROW} aria-current={page === "journal" ? "page" : undefined} onClick={() => goPage("journal")}>
-          <JournalIcon size={20} />
-          <span>매매 복기</span>
-        </button>
-        <button type="button" className={MORE_ROW} aria-current={page === "backtest" ? "page" : undefined} onClick={() => goPage("backtest")}>
-          <BacktestIcon size={20} />
-          <span>백테스트</span>
-        </button>
-        <button type="button" className={MORE_ROW} aria-current={page === "accumulate" ? "page" : undefined} onClick={() => goPage("accumulate")}>
-          <AccumulateIcon size={20} />
-          <span>모으기</span>
-        </button>
+        {morePages.map(({ id, label }) => {
+          const Glyph = MORE_PAGE_ICONS[id];
+          return (
+            <button key={id} type="button" className={MORE_ROW} aria-current={page === id ? "page" : undefined} onClick={() => goPage(id)}>
+              <Glyph size={20} />
+              <span>{label}</span>
+            </button>
+          );
+        })}
         <div className="my-1 border-t border-line" />
         <button type="button" className={MORE_ROW} onClick={downloadSnapshot}>
           <CameraIcon size={20} />

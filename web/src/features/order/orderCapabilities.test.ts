@@ -24,9 +24,10 @@ test("지원하는 경로는 그대로 두고 안내도 없다", () => {
   expect(settleRoute(FULL, "nxt", false, "kiwoom")).toEqual({ venue: "nxt", notice: null });
 });
 
-test("계좌를 바꿔 사라진 경로는 지원하는 경로로 바꾸고 한 줄로 알린다", () => {
-  expect(settleRoute(KRX_ONLY, "combined", false, "kis")).toEqual({ venue: "krx", notice: "이 계좌(한투)는 SOR 경로를 지원하지 않아 KRX로 바꿨습니다" });
-  expect(settleRoute(SOR_ONLY, "krx", false, "kis")).toEqual({ venue: "combined", notice: "이 계좌(한투)는 KRX 경로를 지원하지 않아 SOR로 바꿨습니다" });
+test("계좌를 바꿔 사라진 경로는 지원하는 경로로 바꾸고 증권사 이름 없이 한 줄로 알린다", () => {
+  expect(settleRoute(KRX_ONLY, "combined", false, "kis")).toEqual({ venue: "krx", notice: "이 계좌는 SOR 경로를 지원하지 않아 KRX로 바꿨습니다" });
+  expect(settleRoute(SOR_ONLY, "krx", false, "kis")).toEqual({ venue: "combined", notice: "이 계좌는 KRX 경로를 지원하지 않아 SOR로 바꿨습니다" });
+  expect(settleRoute(KRX_ONLY, "nxt", false, "kiwoom")).toEqual({ venue: "krx", notice: "이 계좌는 NXT 경로를 지원하지 않아 KRX로 바꿨습니다" });
 });
 
 test("모의 환경은 늘 KRX이고 안내하지 않는다", () => {

@@ -10,7 +10,7 @@ mod store;
 pub use assign::{PlanInput, build_plan};
 pub use check::{Violation, check_plan};
 pub use model::{FORMAT_VERSION, InputSummary, KEY_CAPACITY, KeyShare, MARKET_TYPES, PlanFile};
-pub use store::{plan_path, read_plan, write_plan};
+pub use store::{plan_path, read_plan, replace_plan, write_plan};
 
 #[derive(Debug)]
 pub enum PlanError {
