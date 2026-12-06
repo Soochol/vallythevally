@@ -850,6 +850,10 @@ export class ChartController {
   /** 같은 봉 열을 처음부터 다시 받는다(오류 뒤 `다시 시도`). */
   reload(): void {
     if (!this.view) return;
+    if (this.tickReplay !== null && this.tickReplay.priorBars.length > 0) {
+      this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
+      return;
+    }
     this.jumpToken++;
     this.enteringJump = null;
     this.exitingJump = null;
@@ -1893,6 +1897,8 @@ export class ChartController {
           priorBars: displayBars(raw),
           priorPeriod: this.tickReplay.priorPeriod ?? this.view.period,
         };
+        this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
+      } else if (this.ready === null) {
         this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
       } else {
         this.updateIntradayEnd();

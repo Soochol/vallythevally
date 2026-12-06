@@ -52,10 +52,15 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
   }, [live]);
 
   useEffect(() => {
+    if (!frozen) {
+      setFrozenSnapshot(null);
+    }
+  }, [frozen]);
+
+  useEffect(() => {
     if (!pressing) return;
     const release = () => {
       setPressing(false);
-      setFrozenSnapshot((prev) => (manualPaused ? prev : null));
     };
     window.addEventListener("pointerup", release);
     window.addEventListener("pointercancel", release);
@@ -63,7 +68,7 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
       window.removeEventListener("pointerup", release);
       window.removeEventListener("pointercancel", release);
     };
-  }, [pressing, manualPaused]);
+  }, [pressing]);
 
   const toggleManualPause = useCallback(() => {
     setManualPaused((wasPaused) => {

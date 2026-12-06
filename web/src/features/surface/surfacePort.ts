@@ -78,6 +78,14 @@ export function isPhoneSurface(): boolean {
   return activeSurface !== null;
 }
 
+export function useIsPhoneSurface(): boolean {
+  return useSyncExternalStore(
+    subscribeSurfacePort,
+    () => activeSurface !== null,
+    () => false,
+  );
+}
+
 export function usePhoneChartSnapshot(): PhoneChartSnapshot | null {
   return useSyncExternalStore(
     subscribeSurfacePort,

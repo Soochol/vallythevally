@@ -151,8 +151,10 @@ export default function PhoneStockScreen({
     next.set("screen", "stock");
     next.set("code", symbol);
     if (section) next.set("section", section);
-    navigate(`/?${next.toString()}`, { replace: true });
-  }, [location.search, navigate, section, setPeriod, symbol]);
+    const queryList = params.get("list");
+    if (queryList) next.set("list", queryList);
+    navigate(`/?${next.toString()}`, { replace: true, state: location.state });
+  }, [location.search, location.state, navigate, section, setPeriod, symbol]);
 
   const listContext = useMemo(
     () => resolveStockListContext(stockContext?.listSymbols, location.search, symbol),

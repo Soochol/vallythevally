@@ -8,7 +8,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { useTickReplayStore } from "../../stores/tickReplay";
 import { kstDateOf } from "../book-replay/replay";
 import { formatShortDay } from "../replay-core/replayModel";
-import { usePhoneChartSnapshot } from "../surface/surfacePort";
+import { useIsPhoneSurface, usePhoneChartSnapshot } from "../surface/surfacePort";
 import { secondOfDay } from "../trades/tape";
 
 export interface ExploreReplayTarget {
@@ -28,6 +28,7 @@ export function useExploreReplayTarget(enabled: boolean): ExploreReplayTarget {
   const activeCell = useSelectionStore((s) => s.activeCell);
   const layout = useLayoutStore((s) => s.layout);
   const phoneChart = usePhoneChartSnapshot();
+  const onPhone = useIsPhoneSurface();
 
   const charts = chartWindows(layout);
   const sourcePoint = enabled
@@ -44,10 +45,12 @@ export function useExploreReplayTarget(enabled: boolean): ExploreReplayTarget {
       ? phoneChart.symbol === sourcePoint.symbol && isMinutePeriod(phoneChart.period)
         ? { id: phoneChart.cellId, link: null }
         : null
-      : charts.find((c) => c.id === sourcePoint.cellId && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-        ?? charts.find((c) => c.id === activeCell && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-        ?? charts.find((c) => c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-        ?? null;
+      : onPhone
+        ? null
+        : charts.find((c) => c.id === sourcePoint.cellId && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
+          ?? charts.find((c) => c.id === activeCell && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
+          ?? charts.find((c) => c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
+          ?? null;
 
   const symbol = sourcePoint?.symbol ?? null;
   const stockSymbol = symbol !== null && !isIndexCode(symbol) ? symbol : null;

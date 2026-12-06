@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useCallback } from "react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
@@ -258,5 +258,89 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
     expect(usePhoneAlertsStore.getState().records).toHaveLength(1);
     expect(usePhoneAlertsStore.getState().records[0]?.symbol).toBe("000660");
     expect(container.querySelector("[data-unread-dot='true']")).toBeTruthy();
+  });
+
+  it("F23: URL ?list= 종목 허브에서 구획 전환 시 list=를 보존하고 다른 종목 URL 복귀 시 이전 stockContext를 비운다", async () => {
+    const seen: { readonly list: string | null; readonly previewName: string | undefined }[] = [];
+    const stockScreen = (props: PhoneScreenProps) => {
+      const search = new URLSearchParams(window.location.search);
+      return (
+        <div>
+          <span data-testid="stock-symbol">{props.symbol}</span>
+          <span data-testid="stock-section">{props.section ?? "none"}</span>
+          <span data-testid="stock-preview">{props.stockContext?.previewName ?? "none"}</span>
+          <button
+            type="button"
+            onClick={() => {
+              seen.push({ list: search.get("list"), previewName: props.stockContext?.previewName });
+              props.onSetSection("trades");
+            }}
+          >
+            체결 구획
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              props.onOpenStock("000660", {
+                context: { previewName: "SK하이닉스" },
+              })
+            }
+          >
+            하이닉스 열기
+          </button>
+          <button type="button" onClick={props.onBack}>
+            뒤로
+          </button>
+        </div>
+      );
+    };
+
+    const registry = createScreenRegistry({
+      "../phone-stock/screen.tsx": async () => ({ default: stockScreen }),
+    });
+
+    const LocationProbe = () => {
+      const loc = useLocation();
+      const nav = useNavigate();
+      return (
+        <>
+          <span data-testid="probe-search">{loc.search}</span>
+          <button type="button" onClick={() => nav(-1)}>
+            히스토리 뒤로
+          </button>
+        </>
+      );
+    };
+
+    render(
+      <MemoryRouter initialEntries={["/?screen=stock&code=005930&list=005930,000660"]}>
+        <PhoneShell page="workspace" registry={registry} />
+        <LocationProbe />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("stock-symbol").textContent).toBe("005930");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "체결 구획" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("stock-section").textContent).toBe("trades");
+    });
+    expect(screen.getByTestId("probe-search").textContent).toContain("list=005930%2C000660");
+
+    fireEvent.click(screen.getByRole("button", { name: "하이닉스 열기" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("stock-symbol").textContent).toBe("000660");
+      expect(screen.getByTestId("stock-preview").textContent).toBe("SK하이닉스");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "히스토리 뒤로" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("stock-symbol").textContent).toBe("005930");
+      expect(screen.getByTestId("stock-preview").textContent).toBe("none");
+    });
+
+    expect(seen).toHaveLength(1);
   });
 });

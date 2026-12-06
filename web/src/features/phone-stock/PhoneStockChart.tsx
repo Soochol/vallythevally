@@ -165,7 +165,7 @@ export function PhoneStockChart({
   useEffect(() => {
     const resumed = gatedSocketRef.current?.setLive(liveActive) ?? false;
     ctl.current?.setActive(liveActive);
-    if (resumed) ctl.current?.reload();
+    if (resumed && !ctl.current?.isTickReplayActive()) ctl.current?.reload();
   }, [liveActive]);
 
   useEffect(() => {

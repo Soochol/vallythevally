@@ -76,3 +76,16 @@ test("배치 되돌리기 명령은 되돌릴 것이 없으면 알리고 단축�
   find("page-market").run({ queryClient: client, cellId: windowId("cell-0"), navigate: (path) => paths.push(path) });
   expect(paths).toEqual(["/market"]);
 });
+
+test("F24: 폰 surface 활성 중에는 데스크톱 전용 창 추가·배치 되돌리기 명령이 노출되지 않는다", () => {
+  const unregister = registerPhoneSurface({ openStock: vi.fn(), openScreener: vi.fn(), closeScreener: vi.fn() });
+  try {
+    const ids = defaultSearchCommands(DEFAULT_KEYS).map((command) => command.id);
+    expect(ids.some((id) => id.startsWith("add-window-"))).toBe(false);
+    expect(ids).not.toContain("layout-undo");
+    expect(ids).not.toContain("watch-panel");
+    expect(ids).toContain("screener-run");
+  } finally {
+    unregister();
+  }
+});
