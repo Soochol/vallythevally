@@ -15,7 +15,7 @@ import { type SearchPurpose, useSelectionStore } from "../../stores/selection";
 import { useActionKeys, useUiStore } from "../../stores/ui";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { putSymbolWithToast } from "../watch/groupActions";
-import { getPhoneSurface, isPhoneSurface, useIsPhoneSurface } from "../surface/surfacePort";
+import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSurface";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { PutTargetPill } from "./PutTargetPill";
 import { COMMAND_GROUPS, COMMAND_GROUP_LABEL, type CommandGroup, type SearchCommand, searchCommandsSnapshot, subscribeSearchCommands } from "../commands/registry";
@@ -75,7 +75,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const watchlist = (purpose === "watch" ? lists.find((l) => l.id === putTarget?.listId) : undefined) ?? activeList;
   const watch = useSymbolInfos(watchlist.symbols);
   const recent = useSymbolInfos(useUiStore((s) => s.prefs.recentSymbols));
-  const onPhone = useIsPhoneSurface();
+  const surface = useWorkspaceSurface();
   const registered = useSyncExternalStore(subscribeSearchCommands, searchCommandsSnapshot);
   const commands = [...defaultSearchCommands(useActionKeys()).filter((c) => !registered.some((r) => r.id === c.id)), ...registered];
   const queryClient = useQueryClient();
@@ -90,7 +90,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const activeWin = layoutWindows.find((w) => w.id === activeWindowId());
   const searchTarget = resolveInitialSearchTarget(activeWin, lastUsedLink);
   const [unlockOnApply, setUnlockOnApply] = useState(false);
-  const activeWinLocked = !onPhone && activeWin !== undefined && isWindowLocked(activeWin, lockedWindows) && !unlockOnApply;
+  const activeWinLocked = surface.supportsWindowLayout && activeWin !== undefined && isWindowLocked(activeWin, lockedWindows) && !unlockOnApply;
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     inputRef.current?.focus();
@@ -141,7 +141,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
     queryClient.setQueryData(["symbol", info.code], info);
     const selection = useSelectionStore.getState();
     if (action === "compare") {
-      if (isPhoneSurface()) {
+      if (!getWorkspaceSurface().supportsCompare) {
         close();
         return;
       }
@@ -161,10 +161,11 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
         return;
       }
     } else if (action === "open" || action === "page") {
-      const phoneSurface = getPhoneSurface();
-      if (phoneSurface) {
-        phoneSurface.openStock(info);
-      } else if (purpose === "page") {
+      if (getWorkspaceSurface().openStock(info)) {
+        close();
+        return;
+      }
+      if (purpose === "page") {
         sendToLinkedChart(info);
       } else {
         const store = useLayoutStore.getState();
@@ -195,7 +196,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
     if (row.kind === "symbol") {
       const action = (modifiers.ctrlKey || modifiers.metaKey)
         ? "toggleWatch"
-        : modifiers.shiftKey && !onPhone
+        : modifiers.shiftKey && surface.supportsCompare
           ? "compare"
           : purpose;
       return chooseSymbol(row.info, action);

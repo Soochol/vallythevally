@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { whaleBook } from "../../stores/realtime";
 import type { WhaleBookSnapshot } from "../../stores/whaleBook";
 import { isStreamFrozen } from "./flowModel";
@@ -32,12 +32,25 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
   const [manualPaused, setManualPaused] = useState(false);
   const [pressing, setPressing] = useState(false);
   const [fetchedAt, setFetchedAt] = useState<number | null>(null);
+  const releaseCleanupRef = useRef<(() => void) | null>(null);
 
   const frozen = isStreamFrozen({ manualPaused, pressing });
 
+  const clearPressListeners = useCallback(() => {
+    releaseCleanupRef.current?.();
+    releaseCleanupRef.current = null;
+  }, []);
+
+  const releasePress = useCallback(() => {
+    clearPressListeners();
+    setPressing(false);
+  }, [clearPressListeners]);
+
+  useEffect(() => clearPressListeners, [clearPressListeners]);
+
   useEffect(() => {
     if (!live) {
-      setPressing(false);
+      releasePress();
       return;
     }
 
@@ -49,26 +62,13 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
 
     sync();
     return whaleBook.subscribe(sync);
-  }, [live]);
+  }, [live, releasePress]);
 
   useEffect(() => {
     if (!frozen) {
       setFrozenSnapshot(null);
     }
   }, [frozen]);
-
-  useEffect(() => {
-    if (!pressing) return;
-    const release = () => {
-      setPressing(false);
-    };
-    window.addEventListener("pointerup", release);
-    window.addEventListener("pointercancel", release);
-    return () => {
-      window.removeEventListener("pointerup", release);
-      window.removeEventListener("pointercancel", release);
-    };
-  }, [pressing]);
 
   const toggleManualPause = useCallback(() => {
     setManualPaused((wasPaused) => {
@@ -83,9 +83,20 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
   }, [pressing]);
 
   const onPressStart = useCallback(() => {
+    if (!live) return;
     setFrozenSnapshot((prev) => prev ?? whaleBook.getSnapshot());
+    clearPressListeners();
+    const onEnd = () => {
+      releasePress();
+    };
+    window.addEventListener("pointerup", onEnd);
+    window.addEventListener("pointercancel", onEnd);
+    releaseCleanupRef.current = () => {
+      window.removeEventListener("pointerup", onEnd);
+      window.removeEventListener("pointercancel", onEnd);
+    };
     setPressing(true);
-  }, []);
+  }, [live, clearPressListeners, releasePress]);
 
   const displayedSnapshot = frozen && frozenSnapshot !== null ? frozenSnapshot : liveSnapshot;
   const heldCount = frozen && frozenSnapshot !== null ? countNewerEvents(liveSnapshot, frozenSnapshot) : 0;

@@ -19,7 +19,8 @@ import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
 import { useReplayData } from "../replay-core/useReplayData";
-import { getPhoneChart, useIsPhoneSurface, usePhoneChartSnapshot } from "../surface/surfacePort";
+import { getPhoneChart, usePhoneChartSnapshot } from "../surface/surfacePort";
+import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
 import { shouldStopTickReplayOnLayout } from "./scope";
 import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
@@ -244,9 +245,8 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
 
 function ExploreReplayHost() {
   const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
-  const onPhone = useIsPhoneSurface();
-  const phoneChart = usePhoneChartSnapshot();
-  const activeOnSurface = onWorkspace && (!onPhone || phoneChart !== null);
+  const replayCharts = useWorkspaceReplayCharts();
+  const activeOnSurface = onWorkspace && replayCharts.length > 0;
   const target = useExploreReplayTarget(activeOnSurface);
 
   const startTickRef = useRef(target.startTick);

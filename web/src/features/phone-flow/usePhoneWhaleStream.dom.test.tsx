@@ -90,3 +90,40 @@ test("F22: 누름 도중 live가 끊겼다가 복귀하면 이전 스냅샷이 �
   expect(screen.getByTestId("top-id").textContent).toBe("3");
   expect(screen.getByTestId("held-count").textContent).toBe("0");
 });
+
+test("F12: 커밋 전 빠른 탭(pointerdown 직후 동기 pointerup)에서도 누름이 해제되어 스트림이 동결되지 않는다", () => {
+  let emitWhale: ((event: WhaleSocketEvent) => void) | null = null;
+  vi.spyOn(marketSocket, "subscribeWhales").mockImplementation((handler) => {
+    emitWhale = handler;
+    return () => {
+      if (emitWhale === handler) emitWhale = null;
+    };
+  });
+
+  renderWithProviders(<StreamHarness live />);
+  act(() => {
+    emitWhale?.({
+      type: "whale_snapshot",
+      events: [makeEvent(10, 1_700_000_010)],
+      summaries: [],
+      watchedCount: 1,
+    });
+  });
+
+  const button = screen.getByRole("button", { name: "누르기" });
+  act(() => {
+    button.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    window.dispatchEvent(new Event("pointerup"));
+  });
+
+  act(() => {
+    emitWhale?.({
+      type: "whale_snapshot",
+      events: [makeEvent(11, 1_700_000_011), makeEvent(10, 1_700_000_010)],
+      summaries: [],
+      watchedCount: 1,
+    });
+  });
+  expect(screen.getByTestId("top-id").textContent).toBe("11");
+  expect(screen.getByTestId("held-count").textContent).toBe("0");
+});

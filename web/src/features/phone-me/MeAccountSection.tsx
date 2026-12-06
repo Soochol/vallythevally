@@ -39,6 +39,7 @@ export interface MeAccountSectionProps {
 }
 
 const EMPTY_QUOTES = new Map<string, WatchQuote>();
+const EMPTY_VISIBLE_CODES: ReadonlySet<string> = new Set();
 const WEIGHT_MAX_PCT = 100;
 
 function useLeasedWatchQuotes(codes: readonly string[]): ReadonlyMap<string, WatchQuote> {
@@ -145,7 +146,9 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
     key: "weight",
     direction: "desc",
   });
-  const [visibleCodes, setVisibleCodes] = useState<ReadonlySet<string> | null>(null);
+  const [visibleCodes, setVisibleCodes] = useState<ReadonlySet<string> | null>(() =>
+    typeof IntersectionObserver === "undefined" ? null : EMPTY_VISIBLE_CODES,
+  );
   const tableContainerRef = useRef<HTMLDivElement | null>(null);
 
   const initialOrderedCodes = useMemo(() => {
@@ -186,14 +189,18 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
   const holdingsSignature = sortedHoldings.map((row) => row.code).join(",");
 
   useEffect(() => {
-    const container = tableContainerRef.current;
-    if (!container || typeof IntersectionObserver === "undefined" || holdingsSignature === "") {
+    if (typeof IntersectionObserver === "undefined") {
       setVisibleCodes(null);
+      return;
+    }
+    const container = tableContainerRef.current;
+    if (!container || holdingsSignature === "") {
+      setVisibleCodes(EMPTY_VISIBLE_CODES);
       return;
     }
     const rows = [...container.querySelectorAll<HTMLElement>("tbody tr[data-row]")];
     if (rows.length === 0) {
-      setVisibleCodes(null);
+      setVisibleCodes(EMPTY_VISIBLE_CODES);
       return;
     }
 
