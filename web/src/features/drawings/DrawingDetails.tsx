@@ -204,16 +204,23 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
   }, [centerModal]);
 
   useEffect(() => {
-    const onResize = () => {
+    const clampCurrent = () => {
       const el = headRef.current?.closest<HTMLElement>(".draw-details");
       if (!el) return;
       setPos((prev) => {
         if (!prev) return prev;
-        return clampPosition(prev.x, prev.y, el.offsetWidth || 468, el.offsetHeight || 480);
+        const next = clampPosition(prev.x, prev.y, el.offsetWidth || 468, el.offsetHeight || 480);
+        return next.x === prev.x && next.y === prev.y ? prev : next;
       });
     };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    window.addEventListener("resize", clampCurrent);
+    const el = headRef.current?.closest<HTMLElement>(".draw-details");
+    const observer = el ? new ResizeObserver(clampCurrent) : null;
+    if (el && observer) observer.observe(el);
+    return () => {
+      window.removeEventListener("resize", clampCurrent);
+      observer?.disconnect();
+    };
   }, []);
 
   const surface = surfaceFor(cellId);
