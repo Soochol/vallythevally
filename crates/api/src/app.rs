@@ -37,6 +37,7 @@ pub(crate) struct AppState {
     pub(crate) vault_reads: crate::vault_blob::VaultReads,
     pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
     pub(crate) assist: crate::script_assist::Assist,
+    reads: Option<Arc<shared_reads::Reads>>,
 }
 
 impl AppState {
@@ -91,7 +92,7 @@ pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigne
 
 pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras) -> Router {
     let Extras { reads, gateway, shutdown, assist } = extras;
-    let reads = reads.map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
+    let reads_router = reads.as_ref().map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
     let state = Arc::new(AppState {
         store,
@@ -106,9 +107,10 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         vault_reads: crate::vault_blob::VaultReads::default(),
         shutdown,
         assist,
+        reads,
     });
     crate::script_assist::spawn_sweeper(&state);
-    let signed_in_reads = reads.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
+    let signed_in_reads = reads_router.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
     let app = Router::new()
         .route("/api/server-mode", get(server_mode))
         .route("/v1/auth/{provider}/start", get(start_login))
@@ -183,8 +185,12 @@ fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i
     response
 }
 
-async fn server_mode() -> Json<server::public::ServerMode> {
-    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public })
+async fn server_mode(State(state): Shared) -> Json<server::public::ServerMode> {
+    let market_closed_today = state
+        .reads
+        .as_deref()
+        .and_then(|reads| (!reads.is_trading_day(reads.clock_now().kst_date())).then_some(true));
+    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public, market_closed_today })
 }
 
 async fn health(State(state): Shared) -> Response {

@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex};
 
 use axum::Router;
 use axum::routing::get;
-use domain::{KstDate, KstTime, StockCode};
+use domain::{KstDate, KstTime, StockCode, Weekday};
 
 use crate::api::{Broker, Market};
 use crate::clock::Clock;
@@ -44,7 +44,7 @@ pub use futures_days::{FUTURES_DAYS_FILE, FUTURES_DAYS_FOLDER, FuturesDayRecord,
 pub use kiwoom_overview::KiwoomOverview;
 pub use sampler::{futures as futures_sample, investors as investor_sample, program as program_sample, start};
 pub use samples::{Sample, SampleBook, SampleValue};
-pub use session::{SAMPLE_INTERVAL_SECS, is_futures_close_confirm_window, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day, phase};
+pub use session::{SAMPLE_INTERVAL_SECS, is_futures_close_confirm_window, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day, phase, phase_at};
 
 const INDEX_QUOTE_TTL_SECS: i64 = 60;
 const INDEX_INVESTOR_TTL_SECS: i64 = 60;
@@ -186,6 +186,10 @@ pub trait OverviewHost: Send + Sync + 'static {
     fn overview_snapshots(&self) -> &dyn SnapshotStore;
     fn overview_broker(&self) -> Broker;
 
+    fn overview_is_trading_day(&self, day: KstDate) -> bool {
+        !matches!(day.weekday(), Weekday::Sat | Weekday::Sun)
+    }
+
     fn operator_sources(&self) -> Option<&AppState> {
         None
     }
@@ -222,6 +226,10 @@ impl OverviewHost for AppState {
 
     fn overview_broker(&self) -> Broker {
         overview_source(self).broker
+    }
+
+    fn overview_is_trading_day(&self, day: KstDate) -> bool {
+        crate::calendar::is_trading_day(&self.collector_paths.snapshot(), day)
     }
 
     fn operator_sources(&self) -> Option<&AppState> {

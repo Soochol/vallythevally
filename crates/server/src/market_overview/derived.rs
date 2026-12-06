@@ -7,7 +7,7 @@ use domain::{KstDate, KstTime, Price, StockCode, Symbol, SymbolKind, Venue};
 use futures::future::join_all;
 
 use super::dto::*;
-use super::session::{board_matches_day, is_weekend_observation, observation_day, phase};
+use super::session::{board_matches_day, is_weekend_observation, observation_day, phase_at};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use super::{IndexQuoteSnapshot, OverviewHost, overview_source};
 use crate::api::{self, ApiErrorCode, ExcludeKind, Market, SymbolCode, UnixSeconds};
@@ -1068,7 +1068,7 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
         .then(|| st.shared_data.market_overview.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, weekend));
-    let market_phase = phase(now);
+    let market_phase = phase_at(now, st.overview_is_trading_day(now.kst_date()));
     for scope in [MarketOverviewScope::All, MarketOverviewScope::Kospi, MarketOverviewScope::Kosdaq] {
         let scope_key = SnapshotScope::from_scope(scope);
         if scope == MarketOverviewScope::All || !catalog.is_empty() {
@@ -1196,7 +1196,7 @@ pub async fn derived_card<H: OverviewHost + ?Sized>(
 ) -> Result<Json<MarketOverviewDerivedCard>, ApiFailure> {
     let scope = parse_scope(query)?;
     let now = host.overview_clock().now();
-    let market_phase = phase(now);
+    let market_phase = phase_at(now, host.overview_is_trading_day(now.kst_date()));
     let shared = host.overview_shared();
     let operator = host.operator_sources();
     let store_snapshot = host_store_snapshot(host).await;
