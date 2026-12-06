@@ -1,7 +1,9 @@
 import { PhoneShellHeader } from "../phone-shell/PhoneShellHeader";
 import type { PhoneScreenProps } from "../phone-shell/registry";
-import { EmptyState, SectionTabs } from "../phone-ui";
+import { SectionTabs } from "../phone-ui";
+import { BrokersSection } from "./BrokersSection";
 import { FLOW_SECTION_ITEMS, type FlowSectionId, resolveFlowSection } from "./flowModel";
+import { InvestorsSection } from "./InvestorsSection";
 import { ProgramSection } from "./ProgramSection";
 import { WhaleSection } from "./WhaleSection";
 import "./phoneFlow.css";
@@ -24,17 +26,9 @@ export default function PhoneFlowScreen({
       case "program":
         return <ProgramSection live={liveActive} symbol={symbol} onOpenStock={onOpenStock} />;
       case "investors":
-        return (
-          <div className="phone-flow-scroll" data-testid="flow-investors-section">
-            <EmptyState kind="none" title="준비 중입니다" />
-          </div>
-        );
+        return <InvestorsSection live={liveActive} symbol={symbol} onOpenStock={onOpenStock} />;
       case "brokers":
-        return (
-          <div className="phone-flow-scroll" data-testid="flow-brokers-section">
-            <EmptyState kind="none" title="준비 중입니다" />
-          </div>
-        );
+        return <BrokersSection live={liveActive} symbol={symbol} onOpenStock={onOpenStock} />;
       default: {
         const exhaustive: never = current;
         return exhaustive;

@@ -473,6 +473,170 @@
   padding: 0 var(--size-12);
 }
 
+.phone-flow-actor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-120) var(--size-72);
+  align-items: center;
+  gap: var(--size-8);
+  min-height: var(--size-38);
+  padding: var(--size-4) 0;
+  border-bottom: var(--size-1) solid var(--line-subtle);
+}
+
+.phone-flow-actor-row:last-child {
+  border-bottom: 0;
+}
+
+.phone-flow-actor-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-6);
+  min-width: 0;
+  font-size: var(--fs-m);
+  font-weight: 500;
+  color: var(--text-name);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.phone-flow-swatch {
+  flex: none;
+  width: var(--size-8);
+  height: var(--size-8);
+  border-radius: var(--r-round);
+  background: var(--series-1);
+}
+
+.phone-flow-swatch[data-series="1"] { background: var(--series-1); }
+.phone-flow-swatch[data-series="2"] { background: var(--series-2); }
+.phone-flow-swatch[data-series="3"] { background: var(--series-3); }
+.phone-flow-swatch[data-series="4"] { background: var(--series-4); }
+.phone-flow-swatch[data-series="5"] { background: var(--series-5); }
+.phone-flow-swatch[data-series="6"] { background: var(--series-6); }
+.phone-flow-swatch[data-series="7"] { background: var(--series-7); }
+.phone-flow-swatch[data-series="8"] { background: var(--series-8); }
+.phone-flow-swatch[data-series="9"] { background: var(--series-9); }
+.phone-flow-swatch[data-series="10"] { background: var(--series-10); }
+
+.phone-flow-cell-val {
+  font-size: var(--fs-b);
+  font-weight: 500;
+}
+
+.phone-flow-cell-val[data-tone="up"] { color: var(--up); }
+.phone-flow-cell-val[data-tone="down"] { color: var(--down); }
+.phone-flow-cell-val[data-tone="flat"] { color: var(--flat); }
+
+.phone-flow-actors-foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+  padding-top: var(--size-6);
+  border-top: var(--size-1) solid var(--line-subtle);
+}
+
+.phone-flow-foot-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--size-8);
+}
+
+.phone-flow-all-btn {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--size-12);
+  font-size: var(--fs-b);
+  font-weight: 500;
+}
+
+.phone-flow-mirror-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  color: var(--text-3);
+  padding: 0 var(--size-2);
+}
+
+.phone-flow-mirror-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phone-flow-mirror-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--size-64) var(--size-64) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--size-6);
+  min-height: var(--size-32);
+}
+
+.phone-flow-mirror-name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4);
+  min-width: 0;
+  font-size: var(--fs-b);
+  font-weight: 500;
+  color: var(--text-name);
+}
+
+.phone-flow-mirror-name[data-side="sell"] {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.phone-flow-mirror-name[data-side="buy"] {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.phone-flow-mirror-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-flow-mirror-track {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--size-10);
+  border-radius: var(--r-s);
+  background: var(--line-subtle);
+  overflow: hidden;
+}
+
+.phone-flow-mirror-track[data-side="sell"] {
+  justify-content: flex-end;
+}
+
+.phone-flow-mirror-track[data-side="buy"] {
+  justify-content: flex-start;
+}
+
+.phone-flow-mirror-fill {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-s);
+}
+
+.phone-flow-mirror-fill[data-side="sell"] {
+  background: var(--down);
+}
+
+.phone-flow-mirror-fill[data-side="buy"] {
+  background: var(--up);
+}
+
 @media (orientation: landscape) and (height < 30rem) {
   .phone-flow-whale {
     display: grid;

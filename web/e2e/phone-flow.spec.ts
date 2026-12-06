@@ -1,5 +1,9 @@
+import type { Bar } from "../src/api/generated/Bar";
+import type { BrokerDay } from "../src/api/generated/BrokerDay";
+import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { FeedProgramRow } from "../src/api/generated/FeedProgramRow";
-import type { MarketOverviewFlowCard } from "../src/api/generated/MarketOverviewFlowCard";
+import type { InvestorDay } from "../src/api/generated/InvestorDay";
+import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory";
 import type { MarketOverviewIntradayFlow } from "../src/api/generated/MarketOverviewIntradayFlow";
 import type { ServerMessage } from "../src/api/generated/ServerMessage";
 import type { WhaleEvent } from "../src/api/generated/WhaleEvent";
@@ -71,11 +75,16 @@ function makeWhaleEvents(count: number): readonly WhaleEvent[] {
   });
 }
 
-function makeProgramOverviewCard(): MarketOverviewFlowCard {
+function makeProgramOverviewCard() {
   return {
     context: { market: "kospi", phase: "regular", receivedAt: kstSeconds("10:30:00"), source: "kiwoom" },
     period: "5",
-    investors: { status: "ok", value: [] },
+    investors: {
+      status: "ok",
+      value: [
+        { date: "2026-11-09", individualEok: -1690, foreignEok: 2840, institutionEok: -650 },
+      ],
+    },
     program: {
       status: "ok",
       value: [
@@ -84,6 +93,130 @@ function makeProgramOverviewCard(): MarketOverviewFlowCard {
       ],
     },
   };
+}
+
+function makeInvestorHistory(symbol: string): InvestorDayHistory {
+  const days: InvestorDay[] = [
+    {
+      day: "2026-11-05",
+      closeWon: 192_000,
+      changeRateBp: 80,
+      volume: 120_000,
+      turnoverMillionWon: 23_000,
+      individual: -80_000,
+      foreign: 110_000,
+      institution: -30_000,
+      financialInvestment: -20_000,
+      investmentTrust: -5_000,
+      pensionFund: 15_000,
+      privateFund: 5_000,
+      insurance: 2_000,
+      bank: 1_000,
+      otherFinancial: -1_000,
+      government: 0,
+      otherCorporation: -10_000,
+      domesticForeign: 500,
+    },
+    {
+      day: "2026-11-06",
+      closeWon: 194_000,
+      changeRateBp: 105,
+      volume: 135_000,
+      turnoverMillionWon: 26_000,
+      individual: -120_000,
+      foreign: 190_000,
+      institution: -45_000,
+      financialInvestment: -50_000,
+      investmentTrust: -12_000,
+      pensionFund: 28_000,
+      privateFund: 11_000,
+      insurance: 4_000,
+      bank: 1_500,
+      otherFinancial: -1_200,
+      government: 300,
+      otherCorporation: -18_000,
+      domesticForeign: 800,
+    },
+    {
+      day: "2026-11-09",
+      closeWon: 196_000,
+      changeRateBp: 103,
+      volume: 150_000,
+      turnoverMillionWon: 29_400,
+      individual: -169_000,
+      foreign: 284_000,
+      institution: 45_000,
+      financialInvestment: -96_000,
+      investmentTrust: -17_000,
+      pensionFund: 41_000,
+      privateFund: 22_000,
+      insurance: 8_000,
+      bank: 3_000,
+      otherFinancial: -2_000,
+      government: 1_000,
+      otherCorporation: -35_000,
+      domesticForeign: 500,
+    },
+  ];
+  return {
+    unit: "amount",
+    symbol,
+    from: "2026-08-11",
+    to: "2026-11-09",
+    coverage: { kind: "whole_range" },
+    days,
+    source: "kiwoom",
+    skippedDays: [],
+    undatedRows: [],
+  };
+}
+
+function makeBrokerDayResponse(symbol: string): BrokerDay {
+  const snapshots: FeedBrokers[] = [
+    {
+      t: kstSeconds("09:20:00"),
+      sells: [
+        { code: "141", name: "삼성", qty: 100, qtyChange: 0 },
+        { code: "142", name: "미래", qty: 70, qtyChange: 0 },
+        { code: "143", name: "신한", qty: 40, qtyChange: 0 },
+      ],
+      buys: [
+        { code: "033", name: "JP모간", qty: 120, qtyChange: 0 },
+        { code: "042", name: "모건스탠리", qty: 60, qtyChange: 0 },
+        { code: "151", name: "키움", qty: 40, qtyChange: 0 },
+      ],
+    },
+    {
+      t: kstSeconds("10:25:00"),
+      sells: [
+        { code: "141", name: "삼성", qty: 600, qtyChange: 500 },
+        { code: "142", name: "미래", qty: 190, qtyChange: 120 },
+        { code: "143", name: "신한", qty: 90, qtyChange: 50 },
+      ],
+      buys: [
+        { code: "033", name: "JP모간", qty: 650, qtyChange: 530 },
+        { code: "042", name: "모건스탠리", qty: 210, qtyChange: 150 },
+        { code: "151", name: "키움", qty: 110, qtyChange: 70 },
+      ],
+    },
+  ];
+  return {
+    symbol,
+    date: "20261109",
+    source: "flow",
+    snapshots,
+    gaps: [],
+    live: true,
+    cursor: "c2",
+    reset: true,
+  };
+}
+
+function makeBrokerMinuteBars(): readonly Bar[] {
+  return [
+    { t: kstSeconds("09:20:00"), o: 195_000, h: 195_500, l: 194_800, c: 195_200, v: 300 },
+    { t: kstSeconds("10:25:00"), o: 195_200, h: 196_200, l: 195_000, c: 196_000, v: 650 },
+  ];
 }
 
 function makeProgramIntradayFlow(): MarketOverviewIntradayFlow {
@@ -354,13 +487,108 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await expect(page.getByTestId("flow-program-active-symbol")).toContainText("+15.60억원");
   });
 
-  test("구획 전환 뒤 보이지 않는 구획의 구독이 0이 되고 24종목 상한·터치·안전영역·중립 문구를 지킨다", async ({ page, scenario }) => {
+  test("투자자 구획은 크기 순 주요 7개 방향 막대와 전체 13주체 PhoneTable 전환을 제공한다", async ({ page, scenario }) => {
+    scenario.reply((url) => url.pathname === "/api/market-overview/flow", { body: makeProgramOverviewCard() });
+    scenario.reply((url) => /^\/api\/symbols\/[^/]+\/investor-days$/.test(url.pathname), {
+      body: makeInvestorHistory("005930"),
+    });
+
+    await page.goto("/?screen=flow&section=investors");
+    const section = page.getByTestId("flow-investors-section");
+    await expect(section).toBeVisible();
+
+    const marketCard = page.getByTestId("flow-investors-market");
+    await expect(marketCard.locator('[data-subject="foreign"]')).toContainText("+2,840억");
+    await expect(marketCard.locator('[data-subject="individual"]')).toContainText("−1,690억");
+    await expect(marketCard.locator('[data-subject="program"]')).toContainText("+2,590억");
+
+    const top7 = page.getByTestId("flow-investors-top7");
+    await expect(top7.locator("[data-actor]")).toHaveCount(7);
+    const top7Keys = await top7.locator("[data-actor]").evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("data-actor")),
+    );
+    expect(top7Keys).toEqual([
+      "foreign",
+      "individual",
+      "financialInvestment",
+      "institution",
+      "pensionFund",
+      "otherCorporation",
+      "privateFund",
+    ]);
+    await expect(top7.locator(".phone-dirbar")).toHaveCount(7);
+
+    await page.getByTestId("flow-investors-show-all").click();
+    const tableWrap = page.getByTestId("flow-investors-table");
+    await expect(tableWrap).toBeVisible();
+    await expect(tableWrap.locator("thead th")).toHaveCount(14);
+    await expect(tableWrap.locator("tbody tr")).toHaveCount(3);
+    await expect(tableWrap.locator("thead th").first()).toContainText("일자");
+
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("거래원 구획은 폰 고유 종목을 따라 매도·매수 상위 마주 보는 막대와 외국계·연속·이동 추정을 보인다", async ({ page, scenario }) => {
+    scenario.reply((url) => url.pathname === "/api/symbols/000660/brokers", {
+      body: makeBrokerDayResponse("000660"),
+    });
+    scenario.reply((url) => url.pathname === "/api/symbols/000660/investor-days", {
+      body: makeInvestorHistory("000660"),
+    });
+    scenario.reply((url) => url.pathname === "/api/symbols/000660/bars" && url.searchParams.get("period") === "1m", {
+      body: { symbol: "000660", venue: "combined", period: "1m", bars: [...makeBrokerMinuteBars()], current: null, nextBefore: null },
+    });
+
+    await page.goto("/?screen=stock&code=000660");
+    await expect(page.locator('[data-phone-pane="stock"]')).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem("vally.phone.state") ?? "{}").symbol))
+      .toBe("000660");
+    await page.goto("/?screen=flow&section=brokers");
+
+    const section = page.getByTestId("flow-brokers-section");
+    await expect(section).toBeVisible();
+    await expect(section).toHaveAttribute("data-symbol", "000660");
+    await expect(section).toContainText("SK하이닉스");
+
+    const mirror = page.getByTestId("flow-brokers-mirror");
+    await expect(mirror.locator("[data-rank]")).toHaveCount(3);
+    await expect(mirror.locator('[data-rank="1"]')).toContainText("삼성");
+    await expect(mirror.locator('[data-rank="1"]')).toContainText("JP모간");
+    await expect(mirror.locator('[data-rank="3"]')).toContainText("키움");
+
+    const kpis = page.getByTestId("flow-brokers-kpis");
+    await expect(kpis.locator('[data-kpi="foreignNet"]')).toContainText("+860");
+    await expect(kpis.locator('[data-kpi="foreignStreak"]')).toContainText("▲ 3일");
+    await expect(kpis.locator('[data-kpi="transfer"]')).toContainText("삼성→JP모간");
+
+    await expectTouchTargets(page);
+    await expectNoHorizontalScroll(page);
+  });
+
+  test("네 구획을 오가도 보이지 않는 구획의 구독·요청이 0이고 24종목 상한·터치·안전영역·중립 문구를 지킨다", async ({ page, scenario }) => {
     const thirtySymbols = Array.from({ length: 30 }, (_, index) => String(100000 + index));
     seedWatchlist(scenario, thirtySymbols);
     scenario.reply((url) => url.pathname === "/api/market-overview/flow", { body: makeProgramOverviewCard() });
     scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", { body: makeProgramIntradayFlow() });
     scenario.reply((url) => url.pathname === "/api/symbols/005930/program-trades", {
       body: { symbol: "005930", date: "20261109", points: [], skippedRows: 0 },
+    });
+    scenario.reply((url) => url.pathname === "/api/symbols/005930/investor-days", {
+      body: makeInvestorHistory("005930"),
+    });
+    scenario.reply((url) => url.pathname === "/api/symbols/005930/brokers", {
+      body: {
+        symbol: "005930",
+        date: "20261109",
+        source: "none",
+        snapshots: [],
+        gaps: [],
+        live: true,
+        cursor: "",
+        reset: true,
+      },
     });
 
     await page.goto("/?screen=flow");
@@ -370,6 +598,9 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(1);
     await pollSaved(() => latestWatchCount(scenario)).toBe(24);
     expect(activeFeedSubs(scenario, "program").length).toBe(0);
+    expect(activeFeedSubs(scenario, "brokers").length).toBe(0);
+    expect(scenario.requests.some((r) => /\/investor-days/.test(r.url()))).toBe(false);
+    expect(scenario.requests.some((r) => /\/brokers(\?|$)/.test(r.url()))).toBe(false);
 
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
@@ -383,25 +614,39 @@ test.describe("모바일 수급 화면 (390×844)", () => {
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(0);
     await pollSaved(() => latestWatchCount(scenario)).toBe(0);
     await pollSaved(() => activeFeedSubs(scenario, "program").length).toBe(1);
+    expect(activeFeedSubs(scenario, "brokers").length).toBe(0);
+    expect(scenario.requests.some((r) => /\/investor-days/.test(r.url()))).toBe(false);
+    expect(scenario.requests.some((r) => /\/brokers(\?|$)/.test(r.url()))).toBe(false);
 
     await expectTouchTargets(page);
     await expectNoHorizontalScroll(page);
 
     await tabs.getByRole("tab", { name: "투자자", exact: true }).click();
-    await expect(page.getByTestId("flow-investors-section")).toContainText("준비 중입니다");
+    await expect(page.getByTestId("flow-investors-section")).toBeVisible();
 
     await pollSaved(() => activeWhaleSubCount(scenario)).toBe(0);
     await pollSaved(() => activeFeedSubs(scenario, "program").length).toBe(0);
+    await pollSaved(() => activeFeedSubs(scenario, "brokers").length).toBe(0);
     await pollSaved(() => latestWatchCount(scenario)).toBe(0);
+    await pollSaved(() => scenario.requests.some((r) => /\/investor-days/.test(r.url()))).toBe(true);
+    expect(scenario.requests.some((r) => /\/brokers(\?|$)/.test(r.url()))).toBe(false);
+
+    const investorsText = await page.getByTestId("phone-flow-screen").innerText();
+    expect(investorsText).not.toMatch(/키움|한투|한국투자|점검|장애/);
 
     await tabs.getByRole("tab", { name: "거래원", exact: true }).click();
-    await expect(page.getByTestId("flow-brokers-section")).toContainText("준비 중입니다");
-    expect(activeWhaleSubCount(scenario)).toBe(0);
-    expect(activeFeedSubs(scenario).length).toBe(0);
-    expect(latestWatchCount(scenario)).toBe(0);
+    await expect(page.getByTestId("flow-brokers-section")).toBeVisible();
 
-    const screenText = await page.getByTestId("phone-flow-screen").innerText();
-    expect(screenText).not.toMatch(/키움|한투|한국투자|점검|장애/);
+    await pollSaved(() => activeWhaleSubCount(scenario)).toBe(0);
+    await pollSaved(() => activeFeedSubs(scenario, "program").length).toBe(0);
+    await pollSaved(() => activeFeedSubs(scenario, "brokers").length).toBe(1);
+    await pollSaved(() => latestWatchCount(scenario)).toBe(0);
+
+    await tabs.getByRole("tab", { name: "고래", exact: true }).click();
+    await expect(page.getByTestId("flow-whale-section")).toBeVisible();
+    await pollSaved(() => activeFeedSubs(scenario, "brokers").length).toBe(0);
+    await pollSaved(() => activeFeedSubs(scenario, "program").length).toBe(0);
+    await pollSaved(() => activeWhaleSubCount(scenario)).toBe(1);
   });
 
   test("화면이 숨겨진 뒤 5초가 지나면 고래·시세 구독이 0이 되고 복귀하면 다시 연다", async ({ page, scenario }) => {
