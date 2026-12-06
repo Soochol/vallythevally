@@ -16,6 +16,10 @@ use crate::market_source::stream::{AfterHoursTotals, BOOK_DEPTH, BookLevel, Book
 use crate::config::Secret;
 use crate::market_source::vi::{ViAlert, ViDirection, ViMarket};
 
+#[path = "wire_history.rs"]
+mod wire_history;
+pub use wire_history::*;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WireError(pub String);
 
@@ -581,7 +585,7 @@ fn optional<T>(s: &str, parse: fn(&str) -> Result<T, WireError>) -> Result<Optio
 }
 
 fn signed(s: &str) -> Result<i64, WireError> {
-    s.trim().strip_prefix('+').unwrap_or(s.trim()).parse().map_err(|_| WireError(format!("정수가 아닙니다: {s:?}")))
+    signed_quantity(s)
 }
 
 fn decimal(s: &str) -> Result<f64, WireError> {

@@ -33,7 +33,6 @@ import { ChevronIcon, MoreIcon, PenIcon, PlusIcon, SpinnerIcon } from "../icons"
 import { Menu, type MenuItem } from "../menu/Menu";
 import { confirmAction } from "../overlay/Confirm";
 import { ownsChartKeyboard } from "../overlay/topLayer";
-import { usePhoneShellStore } from "../phone-shell";
 import { draftMinuteBars, draftOf, setMinuteBars } from "../screen-dialog/screenForm";
 import { useFeedBeforeConnect } from "../status/beforeConnect";
 import { SCREENER_REFRESH_TOOLTIP, useScreenerRefreshNeedsKiwoom } from "../status/marketFeed";
@@ -49,7 +48,6 @@ import {
   useEntryNotificationAccess,
 } from "./entryAlert";
 import { LiveControl } from "./LiveControl";
-import { PhoneResultTable } from "./PhoneResultTable";
 import { dropPendingOpen, type MinuteOpenSync, openResult, openResultInCell, pendingResultCode } from "./resultActions";
 import { type ResultTableDiff, useResultDiff } from "./resultDiff";
 import { nextResult, resultKeyAction } from "./results";
@@ -137,71 +135,6 @@ export interface ScreenerSurface {
   readonly renderTable: (props: ScreenerTableSlotProps) => ReactNode;
 }
 
-const renderPhoneScreenerTable = (props: ScreenerTableSlotProps) => (
-  <PhoneResultTable
-    screen={props.screen}
-    asOf={props.asOf}
-    rows={props.rows}
-    selected={props.selected}
-    fittedExtra={props.fittedExtra}
-    scrollerRef={props.scrollerRef}
-    sort={props.sort}
-    diff={props.diff}
-    onPurgeExited={props.onPurgeExited}
-    onSort={props.onSort}
-    onSelect={props.onSelect}
-  />
-);
-
-export function PhoneScreener({
-  open,
-  onOpenStock,
-}: {
-  readonly open: boolean;
-  readonly onOpenStock: (
-    symbol: SymbolCode,
-    options?: {
-      readonly context?: {
-        readonly listSymbols?: readonly SymbolCode[];
-        readonly previewName?: string;
-        readonly previewPrice?: number;
-        readonly previewChangeRate?: number;
-      };
-    },
-  ) => void;
-}) {
-  const desktop = useMediaQuery(DESKTOP_QUERY);
-  const phoneSymbol = usePhoneShellStore((s) => s.symbol);
-  const openStock = useCallback(
-    (row: ScreenerRow, listSymbols: readonly SymbolCode[]) => {
-      onOpenStock(row.symbol, {
-        context: {
-          listSymbols,
-          previewName: row.name,
-          previewPrice: row.close,
-          previewChangeRate: row.changeRate ?? undefined,
-        },
-      });
-    },
-    [onOpenStock],
-  );
-  const surface = useMemo<ScreenerSurface>(
-    () => ({
-      selectedSymbol: phoneSymbol,
-      fitColumns: false,
-      onOpenStock: openStock,
-      renderTable: renderPhoneScreenerTable,
-    }),
-    [phoneSymbol, openStock],
-  );
-  if (!open || desktop) return null;
-  return (
-    <div className="fixed inset-x-0 bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom))] top-[var(--safe-top)] z-30 flex flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)] phone-land:bottom-0 phone-land:left-[calc(var(--phone-tabs-h)+var(--safe-left))] phone-land:pb-[var(--safe-bottom)] phone-land:pl-0">
-      <ScreenerPanel id={null} surface={surface} />
-    </div>
-  );
-}
-
 export function ScreenerPanel({
   id,
   surface,
@@ -210,7 +143,8 @@ export function ScreenerPanel({
   surface?: ScreenerSurface;
 }) {
   const { editing: screenEditing, view, query: screens } = useScreenEditing(id);
-  const desktop = useMediaQuery(DESKTOP_QUERY);
+  const desktopMedia = useMediaQuery(DESKTOP_QUERY);
+  const desktop = surface === undefined && desktopMedia;
   const { chosen } = view;
   const screen = chosen?.screen ?? null;
   const run = chosen?.run ?? null;

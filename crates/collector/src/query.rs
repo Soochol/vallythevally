@@ -65,7 +65,7 @@ impl Prepared {
     }
 
     fn start(self) -> (Vec<JoinHandle<()>>, Router) {
-        (self.reads.start(&self.config), self.reads.router(None).merge(screener_answer::router(self.pool)))
+        (self.reads.start(&self.config), self.reads.router(None).merge(screener_answer::router(self.pool.clone())).merge(crate::history::answer::router(self.pool)))
     }
 }
 

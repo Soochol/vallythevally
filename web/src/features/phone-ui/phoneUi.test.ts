@@ -128,6 +128,19 @@ describe("가상 목록 창 상한", () => {
       expect(middle.totalHeight).toBe(500 * rowHeight);
     }
   });
+
+  it("높은 뷰포트·촘촘 밀도에서도 가시 행을 잘라내지 않고 오버스캔만 줄여 30줄 상한을 지킨다", () => {
+    const tall = computeVirtualWindow({
+      totalCount: 500,
+      rowHeight: PHONE_DENSITY_HEIGHT.compact,
+      scrollTop: PHONE_DENSITY_HEIGHT.compact * 100,
+      viewportHeight: 880,
+      overscan: PHONE_VIRTUAL_OVERSCAN,
+    });
+    expect(tall.end - tall.start).toBeLessThanOrEqual(PHONE_VIRTUAL_MAX_ROWS);
+    expect(tall.start).toBeLessThanOrEqual(tall.visibleStart);
+    expect(tall.end).toBeGreaterThanOrEqual(tall.visibleEnd);
+  });
 });
 
 describe("표 정렬 전환과 phone.css 규칙", () => {
@@ -143,6 +156,8 @@ describe("표 정렬 전환과 phone.css 규칙", () => {
     expect(phoneCss).toContain("--phone-row-spacious: 60px");
     expect(phoneCss).toContain("--phone-sticky-max-w: 150px");
     expect(phoneCss).toContain("background: var(--strip-cover)");
+    expect(phoneCss).toContain(".phone-table tbody tr.phone-table-spacer td:first-child");
+    expect(phoneCss).toContain("position: static");
     expect(phoneCss).not.toContain("--strip-bg");
   });
 });

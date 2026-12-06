@@ -260,6 +260,9 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   const feedRef = useRef<JumpableFeed | null>(null);
   const pendingScrollRef = useRef<PendingScroll | null>(null);
   const barsRef = useRef<readonly JournalBar[]>([]);
+  const barsTfRef = useRef<JournalTf | null>(null);
+  const dataGenRef = useRef(0);
+  const layoutSettledRef = useRef(false);
   const settingDataRef = useRef(false);
   const tokensRef = useRef<ThemeTokens>(readThemeTokens());
 
@@ -293,6 +296,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     const volume = volumeRef.current;
     const overlay = overlayRef.current;
     barsRef.current = [];
+    barsTfRef.current = null;
+    layoutSettledRef.current = false;
     if (candle && volume) {
       settingDataRef.current = true;
       try {
@@ -313,6 +318,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       box.dataset.barCount = "0";
       box.dataset.firstBarT = "";
       box.dataset.lastBarT = "";
+      delete box.dataset.loadedTf;
       delete box.dataset.markerPoints;
     }
   };
@@ -340,11 +346,11 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   const syncMarkerDataset = () => {
     const box = boxRef.current;
     if (!box) return;
-    if (propsRef.current.onPickFills === undefined) {
+    const { trades: curTrades, tf: curTf, onPickFills: curOnPickFills } = propsRef.current;
+    if (curOnPickFills === undefined || !layoutSettledRef.current || barsTfRef.current !== curTf || barsRef.current.length === 0) {
       delete box.dataset.markerPoints;
       return;
     }
-    const { trades: curTrades, tf: curTf } = propsRef.current;
     const points = computeMarkerPoints(barsRef.current, curTrades, curTf).map((item) => ({
       barIdx: item.cluster.barIdx,
       side: item.cluster.side,
@@ -361,8 +367,12 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     const overlay = overlayRef.current;
     if (!chart || !candle || !volume || !overlay) return;
 
+    const { trades: curTrades, tf: curTf, afterCost: curAfterCost, highlightFill: curHighlight } = propsRef.current;
+    const gen = dataGenRef.current;
     const prevRange = shiftLogicalBy !== null ? chart.timeScale().getVisibleLogicalRange() : null;
     barsRef.current = bars;
+    barsTfRef.current = curTf;
+    layoutSettledRef.current = false;
     const tokens = tokensRef.current;
 
     settingDataRef.current = true;
@@ -393,7 +403,6 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       settingDataRef.current = false;
     }
 
-    const { trades: curTrades, tf: curTf, afterCost: curAfterCost, highlightFill: curHighlight } = propsRef.current;
     overlay.setState({ trades: curTrades, tf: curTf, bars, afterCost: curAfterCost, highlightFill: curHighlight });
     daySepsRef.current?.sync();
 
@@ -402,6 +411,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       box.dataset.barCount = String(bars.length);
       box.dataset.firstBarT = String(bars[0]?.t ?? "");
       box.dataset.lastBarT = String(bars[bars.length - 1]?.t ?? "");
+      box.dataset.loadedTf = curTf;
+      delete box.dataset.markerPoints;
     }
 
     if (shiftLogicalBy === null && bars.length > 0) {
@@ -409,9 +420,10 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       chart.timeScale().setVisibleLogicalRange(focus);
       updateLegendForIndex(defaultLegendIndex(bars, curTrades, curTf));
     }
-    syncMarkerDataset();
     requestAnimationFrame(() => {
-      if (chartRef.current === chart) syncMarkerDataset();
+      if (chartRef.current !== chart || dataGenRef.current !== gen) return;
+      layoutSettledRef.current = true;
+      syncMarkerDataset();
     });
   };
 
@@ -558,7 +570,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
-    if (boxRef.current) delete boxRef.current.dataset.markerPoints;
+    dataGenRef.current += 1;
+    clearChartData();
     chart.applyOptions(chartOptionsOf(tokensRef.current, period));
     feedRef.current?.dispose();
     feedRef.current = null;
@@ -689,15 +702,15 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return;
       const pick = propsRef.current.onPickFills;
       if (pick === undefined) return;
+      const { trades: curTrades, tf: curTf } = propsRef.current;
       const bars = barsRef.current;
-      if (bars.length === 0) {
+      if (bars.length === 0 || barsTfRef.current !== curTf) {
         pick([], null);
         return;
       }
       const rect = element.getBoundingClientRect();
       const localX = event.clientX - rect.left;
       const localY = event.clientY - rect.top;
-      const { trades: curTrades, tf: curTf } = propsRef.current;
       const allClusters = buildBarFillClusters(bars, curTrades, curTf);
       const rawTime = chart.timeScale().coordinateToTime(localX);
       const exactBarIdx =
@@ -721,7 +734,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
 
   useEffect(() => {
     const overlay = overlayRef.current;
-    if (!overlay || barsRef.current.length === 0) return;
+    if (!overlay || barsRef.current.length === 0 || barsTfRef.current !== tf) return;
     overlay.setState({ trades, tf, bars: barsRef.current, afterCost, highlightFill });
   }, [trades, tf, afterCost, highlightFill]);
 

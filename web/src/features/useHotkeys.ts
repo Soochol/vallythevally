@@ -3,18 +3,14 @@ import { useEffect } from "react";
 import { matchHotkey } from "../lib/hotkeys";
 import { isTypingTarget } from "../lib/typingTarget";
 import { DESKTOP_QUERY } from "../lib/media";
-import { openIndicatorAdd } from "./indicator-command/open";
-import { PERIODS } from "../lib/symbol";
-import { chartWindows, useLayoutStore } from "../stores/layout";
 import { useJumpBadgeStore } from "../stores/jumpBadge";
-import { periodTargetCellId, periodTargetChart, useSelectionStore } from "../stores/selection";
-import { pressScale } from "./indicator-dialog/compareForm";
+import { useSelectionStore } from "../stores/selection";
 import { exitCellJumpMode, stepCellJumpDate } from "./jump/jumpDateAction";
 import { jumpToBar } from "./jump/jumpToBar";
 import { saveSnapshot } from "./snapshot/saveSnapshot";
 import { openSystemSettings } from "./system-settings/open";
 import { wizardVisible, useWizardStore } from "./setup-wizard/wizardOpen";
-import { getPhoneChart, getPhoneSurface } from "./surface/surfacePort";
+import { getWorkspaceSurface } from "./surface/workspaceSurface";
 import { useAccountStore } from "../stores/account";
 import { currentActionKeys } from "../stores/ui";
 
@@ -24,7 +20,6 @@ function opensHotkeySheet(e: KeyboardEvent): boolean {
   return e.code === "Slash" && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof Element && e.target.closest(CHART_CELL));
 }
 
-/** 화면 전체의 단축키. 대화상자가 열려 있거나 입력칸에 초점이 있으면 쓰지 않는다. */
 export function useHotkeys(enabled: boolean) {
   useEffect(() => {
     if (!enabled) return;
@@ -43,75 +38,42 @@ export function useHotkeys(enabled: boolean) {
       }
       const action = matchHotkey(e, matchMedia(DESKTOP_QUERY).matches ? "desktop" : "phone", currentActionKeys());
       if (!action) return;
-      e.preventDefault();
-      if (action.kind === "systemSettings") return openSystemSettings();
-      if (action.kind === "search") return sel.openSearch();
-      if (getPhoneSurface() !== null) {
-        const phoneChart = getPhoneChart();
-        if (!phoneChart) return;
-        const phoneCellId = phoneChart.snapshot.cellId;
-        switch (action.kind) {
-          case "indicators":
-            return phoneChart.openIndicators();
-          case "showWatchlist":
-            return;
-          case "period":
-            return phoneChart.setPeriod(action.period);
-          case "periodStep": {
-            const i = PERIODS.indexOf(phoneChart.snapshot.period);
-            const next = PERIODS[Math.min(PERIODS.length - 1, Math.max(0, i + action.step))];
-            if (next) phoneChart.setPeriod(next);
-            return;
-          }
-          case "snapshot":
-            return saveSnapshot(phoneCellId, action.mode);
-          case "jump":
-            return void jumpToBar(phoneCellId);
-          case "jumpDayStep":
-            return void stepCellJumpDate(phoneCellId, action.dir);
-          case "jumpCalendar":
-            return useJumpBadgeStore.getState().toggleCalendar(phoneCellId);
-          case "jumpLive":
-            return exitCellJumpMode(phoneCellId);
-          case "toggleLog":
-            return phoneChart.setScale(phoneChart.snapshot.scale === "log" ? "normal" : "log");
-          default: {
-            const _exhaustive: never = action;
-            return _exhaustive;
-          }
-        }
+      if (action.kind === "systemSettings") {
+        e.preventDefault();
+        return openSystemSettings();
       }
-      const layout = useLayoutStore.getState();
-      const cellId = sel.activeCell;
-      const cell = chartWindows(layout.layout).find((c) => c.id === cellId);
-      if (!cell) return;
+      if (action.kind === "search") {
+        e.preventDefault();
+        return sel.openSearch();
+      }
+      const surface = getWorkspaceSurface();
+      const target = surface.activeChart();
+      if (!target) return;
+      if (action.kind === "showWatchlist") {
+        if (!surface.supportsWatchlistWindow) return;
+        e.preventDefault();
+        return surface.showWatchlist();
+      }
+      e.preventDefault();
       switch (action.kind) {
         case "indicators":
-          return openIndicatorAdd(cellId);
-        case "showWatchlist":
-          return layout.showWindow("watchlist");
+          return target.openIndicators();
         case "period":
-          return layout.setPeriod(periodTargetCellId(layout.layout, sel), action.period);
-        case "periodStep": {
-          const target = periodTargetChart(layout.layout, sel);
-          const i = PERIODS.indexOf(target.period);
-          const next = PERIODS[Math.min(PERIODS.length - 1, Math.max(0, i + action.step))];
-          return next && layout.setPeriod(target.id, next);
-        }
+          return target.setPeriod(action.period);
+        case "periodStep":
+          return target.stepPeriod(action.step);
         case "snapshot":
-          return saveSnapshot(cellId, action.mode);
+          return saveSnapshot(target.cellId, action.mode);
         case "jump":
-          return void jumpToBar(cellId);
+          return void jumpToBar(target.cellId);
         case "jumpDayStep":
-          return void stepCellJumpDate(cellId, action.dir);
+          return void stepCellJumpDate(target.cellId, action.dir);
         case "jumpCalendar":
-          return useJumpBadgeStore.getState().toggleCalendar(cellId);
+          return useJumpBadgeStore.getState().toggleCalendar(target.cellId);
         case "jumpLive":
-          return exitCellJumpMode(cellId);
-        case "toggleLog": {
-          const next = pressScale(cell.chartSettings, "log");
-          return next && layout.setScale(cellId, next);
-        }
+          return exitCellJumpMode(target.cellId);
+        case "toggleLog":
+          return target.toggleLog();
         default: {
           const _exhaustive: never = action;
           return _exhaustive;

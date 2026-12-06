@@ -70,8 +70,14 @@ export function StockHeader({
   const [menuOpen, setMenuOpen] = useState(false);
   const moreRef = useRef<HTMLButtonElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const swipeStart = useRef<{ readonly id: number; readonly x: number; readonly y: number } | null>(null);
+  const swipeStart = useRef<{
+    readonly id: number;
+    readonly x: number;
+    readonly y: number;
+    readonly onTitleBtn: boolean;
+  } | null>(null);
   const swipedRef = useRef(false);
+  const clearSwipedTimerRef = useRef<number | null>(null);
 
   const appVenue = useVenue();
   const isIndex = isIndexCode(symbol);
@@ -124,10 +130,42 @@ export function StockHeader({
   const dirClass = DIR_CLASS[priceDir];
   const glyph = DIR_GLYPH[priceDir];
 
+  useEffect(() => {
+    const clearPendingSwipe = () => {
+      swipeStart.current = null;
+      swipedRef.current = false;
+      if (clearSwipedTimerRef.current !== null) {
+        window.clearTimeout(clearSwipedTimerRef.current);
+        clearSwipedTimerRef.current = null;
+      }
+    };
+    if (!swipeEnabled) {
+      clearPendingSwipe();
+      return;
+    }
+    const onWindowPointerEnd = (event: globalThis.PointerEvent) => {
+      const start = swipeStart.current;
+      if (!start || start.id !== event.pointerId) return;
+      clearPendingSwipe();
+    };
+    window.addEventListener("pointerup", onWindowPointerEnd);
+    window.addEventListener("pointercancel", onWindowPointerEnd);
+    return () => {
+      window.removeEventListener("pointerup", onWindowPointerEnd);
+      window.removeEventListener("pointercancel", onWindowPointerEnd);
+      clearPendingSwipe();
+    };
+  }, [swipeEnabled]);
+
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
-    if (!swipeEnabled || !onSwipeStep || event.button > 0) return;
+    if (clearSwipedTimerRef.current !== null) {
+      window.clearTimeout(clearSwipedTimerRef.current);
+      clearSwipedTimerRef.current = null;
+    }
     swipedRef.current = false;
-    swipeStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    if (!swipeEnabled || !onSwipeStep || event.button > 0) return;
+    const onTitleBtn = event.target instanceof Element && event.target.closest(".phone-stock-title-btn") !== null;
+    swipeStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY, onTitleBtn };
   };
 
   const handlePointerMove = (event: PointerEvent<HTMLElement>) => {
@@ -141,13 +179,26 @@ export function StockHeader({
   const handlePointerUp = (event: PointerEvent<HTMLElement>) => {
     const start = swipeStart.current;
     swipeStart.current = null;
-    if (!swipeEnabled || !onSwipeStep || !start || start.id !== event.pointerId) return;
+    if (!swipeEnabled || !onSwipeStep || !start || start.id !== event.pointerId) {
+      swipedRef.current = false;
+      return;
+    }
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    if (Math.abs(dx) < SWIPE_THRESHOLD_PX) return;
-    if (Math.abs(dx) <= Math.abs(dy) * 1.4) return;
-    swipedRef.current = true;
-    onSwipeStep(dx < 0 ? 1 : -1);
+    const didSwipe = Math.abs(dx) >= SWIPE_THRESHOLD_PX && Math.abs(dx) > Math.abs(dy) * 1.4;
+    if (didSwipe) {
+      onSwipeStep(dx < 0 ? 1 : -1);
+    }
+    const upOnTitleBtn = event.target instanceof Element && event.target.closest(".phone-stock-title-btn") !== null;
+    if (start.onTitleBtn && upOnTitleBtn && (didSwipe || swipedRef.current)) {
+      swipedRef.current = true;
+      clearSwipedTimerRef.current = window.setTimeout(() => {
+        clearSwipedTimerRef.current = null;
+        swipedRef.current = false;
+      }, 0);
+    } else {
+      swipedRef.current = false;
+    }
   };
 
   return (
