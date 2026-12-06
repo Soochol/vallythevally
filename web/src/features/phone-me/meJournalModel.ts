@@ -185,7 +185,7 @@ export function buildTimeContextMatrix(
   const condition = pickPatternCondition(trades, patternIndex);
   const columns: readonly MeMatrixColumn[] =
     condition !== null
-      ? condition.bins.slice(0, 4).map((bin) => ({ key: bin, label: shortContextLabel(bin) }))
+      ? condition.bins.map((bin) => ({ key: bin, label: shortContextLabel(bin) }))
       : WHERE_STYLES.map((style) => ({ key: String(style.idx), label: style.name }));
 
   const colOfTrade = (trade: JournalTrade): string | null => {

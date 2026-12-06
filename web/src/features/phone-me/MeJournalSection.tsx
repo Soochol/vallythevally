@@ -280,54 +280,56 @@ function MeJournalLocalSection({ active, onOpenJournalPage, onSelectTrade }: MeJ
           <h2 className="phone-me-block-title">시간대 × {view.matrix.contextName}</h2>
           <span className="phone-me-block-sub">승률(%)</span>
         </div>
-        <MatrixGrid columns={view.matrix.columns.length} rowHeaderWidth="56px" ariaLabel="시간대 진입 맥락 승률 교차표">
-          <span className="phone-matrix-head" aria-hidden="true" />
-          {view.matrix.columns.map((column) => (
-            <span key={column.key} className="phone-matrix-head">
-              {column.label}
-            </span>
-          ))}
-          {view.matrix.rows.map((row) => (
-            <Fragment key={row.id}>
-              <span className="phone-me-matrix-rowhead">{row.label}</span>
-              {row.cells.map((cell) => {
-                const selected = filter.kind === "cell" && filter.key === cell.key;
-                const display = cell.hidden || cell.winRate === null ? "·" : `${Math.round(cell.winRate)}`;
-                const ariaLabel = cell.count === 0
-                  ? `${row.label} ${cell.colLabel} 매매 없음`
-                  : cell.hidden
-                    ? `${row.label} ${cell.colLabel} ${cell.count}건 표본 부족`
-                    : `${row.label} ${cell.colLabel} 승률 ${Math.round(cell.winRate ?? 0)}% ${cell.count}건`;
-                return (
-                  <MatrixCell
-                    key={cell.key}
-                    value={display}
-                    tone={cell.tone}
-                    intensity={cell.intensity}
-                    empty={cell.hidden}
-                    label={ariaLabel}
-                    className={selected ? "phone-me-matrix-cell-active" : ""}
-                    onClick={
-                      cell.count > 0
-                        ? () =>
-                            setFilter((prev) =>
-                              prev.kind === "cell" && prev.key === cell.key
-                                ? { kind: "none" }
-                                : {
-                                    kind: "cell",
-                                    key: cell.key,
-                                    label: `${row.label} × ${cell.colLabel}`,
-                                    tradeIds: cell.tradeIds,
-                                  },
-                            )
-                        : undefined
-                    }
-                  />
-                );
-              })}
-            </Fragment>
-          ))}
-        </MatrixGrid>
+        <div className="phone-me-matrix-scroll">
+          <MatrixGrid columns={view.matrix.columns.length} rowHeaderWidth="56px" ariaLabel="시간대 진입 맥락 승률 교차표">
+            <span className="phone-matrix-head" aria-hidden="true" />
+            {view.matrix.columns.map((column) => (
+              <span key={column.key} className="phone-matrix-head">
+                {column.label}
+              </span>
+            ))}
+            {view.matrix.rows.map((row) => (
+              <Fragment key={row.id}>
+                <span className="phone-me-matrix-rowhead">{row.label}</span>
+                {row.cells.map((cell) => {
+                  const selected = filter.kind === "cell" && filter.key === cell.key;
+                  const display = cell.hidden || cell.winRate === null ? "·" : `${Math.round(cell.winRate)}`;
+                  const ariaLabel = cell.count === 0
+                    ? `${row.label} ${cell.colLabel} 매매 없음`
+                    : cell.hidden
+                      ? `${row.label} ${cell.colLabel} ${cell.count}건 표본 부족`
+                      : `${row.label} ${cell.colLabel} 승률 ${Math.round(cell.winRate ?? 0)}% ${cell.count}건`;
+                  return (
+                    <MatrixCell
+                      key={cell.key}
+                      value={display}
+                      tone={cell.tone}
+                      intensity={cell.intensity}
+                      empty={cell.hidden}
+                      label={ariaLabel}
+                      className={selected ? "phone-me-matrix-cell-active" : ""}
+                      onClick={
+                        cell.count > 0
+                          ? () =>
+                              setFilter((prev) =>
+                                prev.kind === "cell" && prev.key === cell.key
+                                  ? { kind: "none" }
+                                  : {
+                                      kind: "cell",
+                                      key: cell.key,
+                                      label: `${row.label} × ${cell.colLabel}`,
+                                      tradeIds: cell.tradeIds,
+                                    },
+                              )
+                          : undefined
+                      }
+                    />
+                  );
+                })}
+              </Fragment>
+            ))}
+          </MatrixGrid>
+        </div>
         <p className="phone-me-hint">
           칸을 누르면 해당 조건의 매매 목록을 봅니다. {view.matrix.minTrades}건 미만 칸은 숫자를 감춥니다.
         </p>
