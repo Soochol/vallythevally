@@ -212,13 +212,20 @@ test("작은 데스크톱 창에서도 문서가 넘치지 않는다", async ({ 
   }
 });
 
-test("휴대폰 화면은 머리·봉 주기 칩·차트·아래 탭을 그대로 보인다", async ({ page }) => {
+test("휴대폰 화면은 홈·아래 탭과 종목 허브의 머리·봉 주기 칩·차트를 보인다", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(page.getByRole("banner")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "봉 주기" })).toBeVisible();
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toBeVisible();
+  await expect(workspace(page)).toHaveCount(0);
+  await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeHidden();
+  await expect(page.getByRole("contentinfo")).toBeHidden();
+  expect(await pageScroll(page)).toEqual([0, 0]);
+
+  await page.goto("/?screen=stock");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByTestId("phone-stock-header")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "봉 주기" })).toBeVisible();
   await expect(cell(page)).toBeVisible();
   await expect(workspace(page)).toHaveCount(0);
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" })).toBeHidden();

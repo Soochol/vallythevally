@@ -272,8 +272,8 @@ test.describe("검색에서 스크리너 실행", () => {
 for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]] as const) {
   test(`검색 입력·빈 입력 화면은 ${width}×${height} 안에 들어간다`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await page.goto(width < 768 ? "/?screen=stock&code=000660" : "/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await page.keyboard.press("/");
     const dialog = page.getByRole("dialog", { name: "종목 검색" });
     const input = dialog.getByRole("combobox");

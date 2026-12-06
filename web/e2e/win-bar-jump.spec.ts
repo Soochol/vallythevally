@@ -1162,7 +1162,11 @@ test("일봉 차트에서 단축키 Alt+←·달력·Alt+→·Alt+End가 정상 
 test("휴대폰 세로 화면의 과거 보기 필은 종목명을 가리지 않고 44px 터치 영역을 지킨다", async ({ page, scenario }) => {
   seed(scenario, [MINUTE]);
   await page.setViewportSize(PHONE.viewport);
-  await ready(page, 1);
+  await page.goto(`/?screen=stock&code=${SYMBOL}`);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "분", exact: true }).click();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
 
   await cell(page, 1).focus();
   await page.keyboard.press("Alt+ArrowLeft");
@@ -1239,7 +1243,11 @@ test("주봉 차트에서 Alt+←와 Alt+→로 봉 단위로 이동하고 최�
 test("휴대폰 세로 화면에서 과거 보기 필로 달력을 열어도 모든 버튼이 44px 터치 영역과 가로 스크롤 없음을 지킨다", async ({ page, scenario }) => {
   seed(scenario, [MINUTE]);
   await page.setViewportSize(PHONE.viewport);
-  await ready(page, 1);
+  await page.goto(`/?screen=stock&code=${SYMBOL}`);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "분", exact: true }).click();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
 
   await cell(page, 1).focus();
   await page.keyboard.press("Alt+ArrowLeft");
@@ -1415,7 +1423,11 @@ test("일봉 차트 창 머리에도 달력 트리거가 보이고 날짜를 고
 test("휴대폰 봉 주기 줄 끝의 달력 버튼으로 분봉과 일봉에서 과거 날짜를 열고 44px 터치 영역을 지킨다", async ({ page, scenario }) => {
   seed(scenario, [MINUTE]);
   await page.setViewportSize(PHONE.viewport);
-  await ready(page, 1);
+  await page.goto(`/?screen=stock&code=${SYMBOL}`);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
+  await page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "분", exact: true }).click();
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /5분$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-busy", "false");
 
   const phoneCalBtn = page.locator("[data-jump-cal-trigger]");
   await expect(phoneCalBtn).toBeVisible();

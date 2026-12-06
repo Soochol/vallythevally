@@ -28,11 +28,26 @@ async function seed(scenario: Scenario, period: "Q" | "Y" = "Y", alsoPeriods: re
 }
 
 async function choosePeriod(page: Page, phone: boolean, label: string) {
+  const effectiveLabel = phone && label === "연" ? "년" : label;
   const group = phone ? page.getByRole("navigation", { name: "봉 주기" }) : page.getByRole("toolbar").getByRole("group", { name: "봉 주기" });
-  const button = group.getByRole("button", { name: label, exact: true });
+  const button = group.getByRole("button", { name: effectiveLabel, exact: true });
   await button.scrollIntoViewIfNeeded();
   await button.click();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+}
+
+async function addPhoneFinancials(page: Page) {
+  await page.getByRole("button", { name: "지표", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+  await expect(dialog).toBeVisible();
+  for (const label of LABELS) {
+    const toggle = dialog.getByRole("button", { name: new RegExp(`^${label}`) });
+    if ((await toggle.getAttribute("aria-pressed")) !== "true") {
+      await toggle.click();
+    }
+  }
+  await dialog.getByRole("button", { name: "지표 닫기", exact: true }).click();
+  await expect(dialog).toBeHidden();
 }
 
 async function refresh(page: Page) {
@@ -51,12 +66,16 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     await page.addInitScript(installFrameProbe);
     await page.goto("/?symbol=005930&period=Q");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    const dialog = await openAdd(page);
-    for (const label of LABELS) {
-      await dialog.getByRole("option", { name: `${label}`, exact: true }).click();
+    if (phone) {
+      await addPhoneFinancials(page);
+    } else {
+      const dialog = await openAdd(page);
+      for (const label of LABELS) {
+        await dialog.getByRole("option", { name: `${label}`, exact: true }).click();
+      }
+      await page.keyboard.press("Escape");
+      await page.mouse.move(2, 2);
     }
-    await page.keyboard.press("Escape");
-    await page.mouse.move(2, 2);
     await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
     await expect(page.locator("[data-indicator-row]").filter({ hasText: "DPS" })).toContainText("연간 전용");
     await choosePeriod(page, phone, "일");
@@ -64,12 +83,16 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     await choosePeriod(page, phone, "분기");
     await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
     await choosePeriod(page, phone, "연");
-    const annualDialog = await openAdd(page);
-    for (const label of LABELS) {
-      await annualDialog.getByRole("option", { name: `${label}`, exact: true }).click();
+    if (phone) {
+      await addPhoneFinancials(page);
+    } else {
+      const annualDialog = await openAdd(page);
+      for (const label of LABELS) {
+        await annualDialog.getByRole("option", { name: `${label}`, exact: true }).click();
+      }
+      await page.keyboard.press("Escape");
+      await page.mouse.move(2, 2);
     }
-    await page.keyboard.press("Escape");
-    await page.mouse.move(2, 2);
     await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
     await expect.poll(() => page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type === "Histogram").flatMap((s) => s.data).some((p) => "value" in p && p.value < 0))).toBe(true);
     await expect.poll(() => page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type === "Histogram").flatMap((s) => s.data).some((p) => "value" in p && p.value === 0))).toBe(true);
@@ -90,30 +113,49 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       await choosePeriod(page, phone, "연");
     }
     const revenue = page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ });
-    await revenue.locator("[data-indicator-edit]").click();
-    const place = phone
-      ? page.getByRole("dialog", { name: "매출액 설정", exact: true })
-      : page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "매출액 설정", exact: true });
-    await place.getByRole("button", { name: /자세히/ }).click();
-    await place.getByRole("button", { name: "아래로", exact: true }).click();
     if (phone) {
-      await place.getByRole("button", { name: "지표 숨기기", exact: true }).click();
-      await page.keyboard.press("Escape");
+      await page.getByTestId("phone-stock-chart-handle").click();
+      await page.getByTestId("phone-stock-chart-handle").click();
+      await expect(page.getByTestId("phone-stock-chart-stage")).toHaveAttribute("data-chart-height", "expanded");
+      await revenue.locator("[data-indicator-edit]").click();
+      const sheet = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+      await expect(sheet).toBeVisible();
+      const revToggle = sheet.getByRole("button", { name: /^매출액/ });
+      await expect(revToggle).toHaveAttribute("aria-pressed", "true");
+      await revToggle.click();
+      await expect(revToggle).toHaveAttribute("aria-pressed", "false");
+      await sheet.getByRole("button", { name: "지표 닫기", exact: true }).click();
+      await expect(sheet).toBeHidden();
+      await expect.poll(() =>
+        page.evaluate(() => {
+          const raw = localStorage.getItem("vally.phone.state");
+          if (!raw) return null;
+          const parsed = JSON.parse(raw) as { chartSettings: ChartSettings };
+          return parsed.chartSettings.indicators.some((i) => i.spec.kind === "revenue");
+        }),
+      ).toBe(false);
+      await page.reload();
+      await expect(page.locator("[data-indicator-row]")).toHaveCount(6 + DEFAULT_MA_ROWS);
+      await expect(page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ })).toHaveCount(0);
     } else {
+      await revenue.locator("[data-indicator-edit]").click();
+      const place = page.getByRole("complementary", { name: "차트 설정 패널" }).getByRole("region", { name: "매출액 설정", exact: true });
+      await place.getByRole("button", { name: /자세히/ }).click();
+      await place.getByRole("button", { name: "아래로", exact: true }).click();
       await page.keyboard.press("Escape");
       await revenue.getByRole("button", { name: /숨기기/ }).click({ force: true });
+      await pollSaved(async () => {
+        const saved: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
+        const settings = parseChartSettings(firstChart(saved).chartSettings);
+        return settings.indicators.find((i) => i.spec.kind === "revenue")?.visible;
+      }).toBe(false);
+      const before: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
+      await page.reload();
+      await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
+      await expect(page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ }).getByRole("button", { name: /보이기/ })).toHaveCount(1);
+      const after: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
+      expect(firstChart(after).chartSettings).toEqual(firstChart(before).chartSettings);
     }
-    await pollSaved(async () => {
-      const saved: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
-      const settings = parseChartSettings(firstChart(saved).chartSettings);
-      return settings.indicators.find((i) => i.spec.kind === "revenue")?.visible;
-    }).toBe(false);
-    const before: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
-    await page.reload();
-    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
-    await expect(page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ }).getByRole("button", { name: /보이기/ })).toHaveCount(1);
-    const after: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
-    expect(firstChart(after).chartSettings).toEqual(firstChart(before).chartSettings);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     expect(errors).toEqual([]);
   });
@@ -126,9 +168,19 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       if (revenue?.points[0]) revenue.points[0] = { ...revenue.points[0], status: "failed", value: null };
       financial.show("ready", { status: "partial_failure", series: partial });
     };
-    await seed(scenario, "Y", ["Q", "D"]);
+    const seededSettings = await seed(scenario, "Y", ["Q", "D"]);
     await page.addInitScript(installFrameProbe);
-    await page.goto("/");
+    if (phone) {
+      await page.addInitScript((chartSettings) => {
+        if (!localStorage.getItem("vally.phone.state")) {
+          localStorage.setItem(
+            "vally.phone.state",
+            JSON.stringify({ symbol: "005930", period: "Y", lastMinute: "5m", priceAlerts: [], chartSettings }),
+          );
+        }
+      }, seededSettings);
+    }
+    await page.goto(phone ? "/?screen=stock&code=005930" : "/");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(row(page, "revenue")).toContainText("미수집");
     await choosePeriod(page, phone, "분기");
@@ -152,6 +204,11 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
     financial.show();
     await refresh(page);
     await expect(row(page, "revenue")).toContainText("확인 완료");
+    if (phone) {
+      await page.getByTestId("phone-stock-chart-handle").click();
+      await page.getByTestId("phone-stock-chart-handle").click();
+      await expect(page.getByTestId("phone-stock-chart-stage")).toHaveAttribute("data-chart-height", "expanded");
+    }
     await row(page, "revenue").locator("summary").click();
     await expect(row(page, "revenue").locator("details")).toContainText("마지막 확인");
     await selectOption(row(page, "revenue").getByRole("combobox"), { index: 1 });

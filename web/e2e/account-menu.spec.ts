@@ -215,13 +215,15 @@ test("설정 창에서 닉네임을 고치는 중 Esc는 편집만 취소하고 
 test.describe("휴대폰 폭", () => {
   test.use(PHONE);
 
-  test("더보기 시트의 계정 카드에 닉네임이 보이고 계정 설정의 내 정보가 화면 안에 들어온다", async ({ page, scenario }) => {
+  test("내 것 탭의 계정 카드에 닉네임이 보이고 계정 설정의 내 정보가 화면 안에 들어온다", async ({ page, scenario }) => {
     scenario.publicMode.enable(NAVER_SESSION);
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: /^더보기/ }).click();
-    await expect(page.getByRole("dialog", { name: "더보기", exact: true }).getByText("별빛", { exact: true })).toBeVisible();
-    await page.getByRole("dialog", { name: "더보기", exact: true }).getByRole("button", { name: "계정 설정", exact: true }).click();
+    await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='me']").click();
+    const mePane = page.locator("[data-phone-pane='me']");
+    await expect(mePane).toBeVisible();
+    await expect(mePane.getByText("별빛", { exact: true })).toBeVisible();
+    await mePane.getByRole("button", { name: "계정 설정", exact: true }).click();
     await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
     await expect(myInfo(page).getByText("star@example.test", { exact: true })).toBeVisible();
     await expect(myInfo(page).getByText("네이버", { exact: true })).toBeVisible();
