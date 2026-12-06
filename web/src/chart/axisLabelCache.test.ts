@@ -152,3 +152,56 @@ test("연속 입력 실패가 한도를 넘으면 다음 프레임 재시도를 
   expect(cache.refresh(4)).toBe(false);
   expect(error).toHaveBeenCalledTimes(1);
 });
+
+test("연속 rAF가 같은 타임스탬프를 전달해도 새 입력을 수집하고 프레임당 1회만 무효화한 뒤 다음 프레임으로 넘긴다", () => {
+  const { cache, panes, timeline } = fixture();
+  timeline.currentTime = 10;
+  expect(cache.refresh(1, 10)).toBe(false);
+  expect(panes[0]!.apply).toHaveBeenCalledTimes(1);
+  expect(panes[1]!.apply).toHaveBeenCalledTimes(1);
+  for (const pane of panes) pane.apply.mockClear();
+
+  panes[1]!.last.mockReturnValue({ noData: false, price: 120 });
+  expect(cache.refresh(2, 10)).toBe(true);
+  expect(panes[1]!.apply).not.toHaveBeenCalled();
+
+  timeline.currentTime = 11;
+  expect(cache.refresh(3, 11)).toBe(false);
+  expect(panes[0]!.apply).not.toHaveBeenCalled();
+  expect(panes[1]!.apply).toHaveBeenCalledTimes(1);
+});
+
+test("같은 타임스탬프의 직전 rAF에서 소비된 record는 lastValueVisible이 꺼진 시리즈의 새 범위 변화를 가리지 않는다", () => {
+  const timeline = { currentTime: 10 };
+  vi.stubGlobal("document", { timeline });
+  let scaleRange = { from: 0, to: 1000 };
+  const element = {} as HTMLElement;
+  const series = {
+    options: () => ({ visible: true, lastValueVisible: false }),
+    lastValueData: () => ({ noData: false, price: 1000 }),
+    priceToCoordinate: (price: number) => price * 0.2,
+  };
+  const apply = vi.fn();
+  const pane = {
+    getHTMLElement: () => element,
+    getHeight: () => 200,
+    priceScale: () => ({ getVisibleRange: () => scaleRange, options: () => ({ mode: PriceScaleMode.Normal, invertScale: false }), applyOptions: apply }),
+    getSeries: () => [series],
+  } as unknown as ReturnType<IChartApi["panes"]>[number];
+  const chart = { panes: () => [pane], timeScale: () => ({ getVisibleLogicalRange: () => ({ from: 0, to: 50 }) }), options: () => ({ layout: { fontFamily: "sans-serif", fontSize: 11 } }) } as unknown as IChartApi;
+  const cache = new AxisLabelCache(chart, () => {});
+
+  cache.refresh(1, 10);
+  apply.mockClear();
+  cache.record(pane);
+  expect(cache.refresh(2, 10)).toBe(false);
+  expect(apply).not.toHaveBeenCalled();
+
+  scaleRange = { from: 0, to: 1001 };
+  expect(cache.refresh(3, 10)).toBe(true);
+  expect(apply).not.toHaveBeenCalled();
+
+  timeline.currentTime = 11;
+  expect(cache.refresh(4, 11)).toBe(false);
+  expect(apply).toHaveBeenCalledTimes(1);
+});

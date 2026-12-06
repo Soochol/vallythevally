@@ -14,9 +14,9 @@ type PasswordResult = { readonly kind: "value"; readonly password: string } | { 
 const CONNECT_FAIL_NOTE: Partial<Record<VaultFailure, string>> = {
   key_in_use: "이 키는 다른 곳에서 쓰고 있습니다.",
   account_mismatch: "로그인한 계정과 다른 계정으로 온 요청이라 키를 보내지 않았습니다.",
-  ip_not_registered: "키움이 이 IP를 거절했습니다(8050).",
-  key_rejected: "키움이 앱키·시크릿을 받지 않았습니다.",
-  broker_unavailable: "키움이 지금 응답하지 않습니다.",
+  ip_not_registered: "증권사가 이 IP를 거절했습니다(8050).",
+  key_rejected: "증권사가 앱키·시크릿을 받지 않았습니다.",
+  broker_unavailable: "증권사가 지금 응답하지 않습니다.",
   busy: "다른 탭에서 연결하고 있습니다.",
   cell_full: "지금 연결 자리가 없습니다.",
 };
@@ -43,7 +43,7 @@ class Vault {
   private keyCount = 0;
   private viewMode: VaultViewMode = "list";
   private readonly heading = element("h1", {}, "증권사 키 금고");
-  private readonly lead = element("p", { className: "vault-lead" }, "키는 이 금고에만 저장되고, 게이트웨이로 갈 때는 봉투로 암호화됩니다. 앱 화면은 키를 읽을 수 없습니다.");
+  private readonly lead = element("p", { className: "vault-lead" }, "키는 이 금고에만 저장되고, 주문 서버로 갈 때는 봉투로 암호화됩니다. 앱 화면은 키를 읽을 수 없습니다.");
   private readonly list = element("ul", { className: "vault-keys" });
   private readonly formWrap = element("div", { className: "vault-form-wrap" });
   private readonly note = element("p", { className: "vault-note", role: "status" });
@@ -103,7 +103,7 @@ class Vault {
         if (outcome.ok) {
           this.connected = true;
           this.brokers = outcome.brokers;
-          this.note.textContent = "게이트웨이에 연결했습니다.";
+          this.note.textContent = "주문 서버에 연결했습니다.";
           return this.reply({ type: "result", id: command.id, status: this.status() });
         }
         this.note.textContent = CONNECT_FAIL_NOTE[outcome.code] ?? "연결하지 못했습니다.";

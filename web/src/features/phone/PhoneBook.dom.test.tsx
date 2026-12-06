@@ -2,7 +2,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
-import type { BookReplayTrades } from "../../api/generated/BookReplayTrades";
+import type { BookReplayTradesDay } from "../../api/generated/BookReplayTradesDay";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { barInterval } from "../../chart/crosshairSync";
@@ -66,20 +66,16 @@ const REPLAY_DAY: BookReplayDay = {
   ],
 };
 
-const REPLAY_TRADES: BookReplayTrades = {
+const REPLAY_TRADES_DAY: BookReplayTradesDay = {
   symbol: CODE,
   date: "20261109",
   coverage: "collected",
   previousClose: 70_000,
-  venue: "combined",
+  nxtEnabled: true,
   gaps: [],
-  cumVolume: 40,
-  cumBuyQty: 25,
-  cumSellQty: 15,
-  strength: 166.7,
   trades: [
-    { secondOfDay: secAt(9, 2, 20), price: 71_200, quantity: 25, side: "buy", venue: "krx" },
-    { secondOfDay: secAt(9, 1, 10), price: 71_100, quantity: 15, side: "sell", venue: "krx" },
+    [secAt(9, 1, 10), 71_100, 15, -1, 1],
+    [secAt(9, 2, 20), 71_200, 25, 1, 1],
   ],
 };
 
@@ -118,7 +114,7 @@ test("PhoneBook connects to book-replay explore mode and renders live guidance, 
       }
       return { body: REPLAY_DAY };
     }
-    if (call.pathname === `/api/symbols/${CODE}/book-replay/trades`) return { body: REPLAY_TRADES };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay/trades-day`) return { body: REPLAY_TRADES_DAY };
     if (call.pathname === `/api/symbols/${CODE}/order-book`) return { body: ORDER_BOOK };
     return baseFetch(call.url.href, { method: call.method, headers: call.headers, body: call.rawBody ?? undefined });
   });

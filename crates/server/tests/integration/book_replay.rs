@@ -358,6 +358,32 @@ async fn closed_day_trades_filter_by_cutoff_venue_min_won_and_limit() {
     std::fs::write(unsupported.join("complete.json"), r#"{"format_version":99,"stocks":[]}"#).unwrap();
     let (status, bad_ver) = harness.get("/api/symbols/005930/book-replay/trades?date=20261121&untilSec=32530").await;
     assert_eq!((status, &bad_ver["coverage"]), (200, &json!("day_not_collected")));
+
+    let (status, day_body) = harness.get("/api/symbols/005930/book-replay/trades-day?date=20261123").await;
+    assert_eq!(status, 200, "{day_body}");
+    assert_eq!(day_body["symbol"], json!("005930"));
+    assert_eq!(day_body["date"], json!("20261123"));
+    assert_eq!(day_body["coverage"], json!("collected"));
+    assert_eq!(day_body["nxtEnabled"], json!(true));
+    assert_eq!(day_body["gaps"], body["gaps"]);
+    assert_eq!(
+        day_body["trades"],
+        json!([
+            [32_405, 100_000, 1_100, 1, 1],
+            [32_470, 100_000, 400, 1, 2],
+            [32_520, 100_000, 500, -1, 1],
+            [32_530, 100_000, 100, 0, 0],
+            [32_531, 100_000, 999, 1, 1],
+        ])
+    );
+    let (status, naver_day) = harness.get("/api/symbols/035420/book-replay/trades-day?date=20261123").await;
+    assert_eq!(status, 200, "{naver_day}");
+    assert_eq!(naver_day["nxtEnabled"], json!(false));
+    assert_eq!(naver_day["trades"], json!([[32_401, 200_000, 10, 1, 1], [32_402, 200_000, 5, 1, 2]]));
+    let (status, missing_sym_day) = harness.get("/api/symbols/000660/book-replay/trades-day?date=20261123").await;
+    assert_eq!((status, &missing_sym_day["coverage"]), (200, &json!("symbol_not_collected")));
+    let (status, missing_day_day) = harness.get("/api/symbols/005930/book-replay/trades-day?date=20261122").await;
+    assert_eq!((status, &missing_day_day["coverage"]), (200, &json!("day_not_collected")));
 }
 
 #[tokio::test]
@@ -418,6 +444,7 @@ async fn trades_and_program_validate_inputs_and_respect_disabled_flag() {
     let off = Harness::start(false).await;
     for path in [
         "/api/symbols/005930/book-replay/trades?date=20261123&untilSec=32400",
+        "/api/symbols/005930/book-replay/trades-day?date=20261123",
         "/api/symbols/005930/book-replay/program?date=20261123",
     ] {
         let (status, body) = off.get(path).await;
@@ -435,6 +462,9 @@ async fn trades_and_program_validate_inputs_and_respect_disabled_flag() {
         "/api/symbols/005930/book-replay/trades?date=20261123&untilSec=32400&limit=501",
         "/api/symbols/005930/book-replay/trades?date=2026-11-23&untilSec=32400",
         "/api/symbols/IDX:001/book-replay/trades?date=20261123&untilSec=32400",
+        "/api/symbols/005930/book-replay/trades-day",
+        "/api/symbols/005930/book-replay/trades-day?date=bad",
+        "/api/symbols/IDX:001/book-replay/trades-day?date=20261123",
         "/api/symbols/005930/book-replay/program",
         "/api/symbols/005930/book-replay/program?date=bad",
         "/api/symbols/IDX:001/book-replay/program?date=20261123",
@@ -476,6 +506,18 @@ async fn closed_day_trades_cutoff_aligns_on_hhmmss_despite_recv_skew() {
     assert_eq!(next["cumVolume"], json!(800));
     assert_eq!(next["cumBuyQty"], json!(600));
     assert_eq!(next["cumSellQty"], json!(200));
+
+    let (status, trades_day) = harness.get("/api/symbols/005930/book-replay/trades-day?date=20261123").await;
+    assert_eq!(status, 200, "{trades_day}");
+    assert_eq!(
+        trades_day["trades"],
+        json!([
+            [32_460, 100_000, 100, 1, 1],
+            [32_460, 100_000, 200, -1, 1],
+            [32_461, 100_000, 500, 1, 1],
+            [32_466, 100_000, 900, 1, 1],
+        ])
+    );
 }
 
 #[tokio::test]
@@ -755,6 +797,14 @@ async fn hogaplay_archive_only_serves_catalog_days_meta_span_day_trades_and_prog
         (&program["coverage"], &program["venueScope"], &program["previousClose"], &program["rows"]),
         (&json!("collected"), &json!("krx_archive"), &json!(75_000), &json!([]))
     );
+
+    let (status, trades_day) = app_get_json(&app, "/api/symbols/005930/book-replay/trades-day?date=20240827").await;
+    assert_eq!(status, 200, "{trades_day}");
+    assert_eq!(
+        (&trades_day["coverage"], &trades_day["venueScope"], &trades_day["previousClose"]),
+        (&json!("collected"), &json!("krx_archive"), &json!(75_000))
+    );
+    assert_eq!(trades_day["trades"], json!([[32_410, 76_000, 150, 1, 1], [32_480, 76_100, 50, -1, 1]]));
 }
 
 #[tokio::test]

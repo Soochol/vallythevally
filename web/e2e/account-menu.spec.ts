@@ -15,6 +15,8 @@ const settings = (page: Page) => page.getByRole("dialog", { name: "시스템 설
 const myInfo = (page: Page) => settings(page).getByRole("region", { name: "내 정보" });
 const NAVER_SESSION: PublicSession = { provider: "naver", createdAt: SESSION.createdAt, nickname: "별빛", email: "star@example.test" };
 const NAVER_WITHOUT_PROFILE: PublicSession = { provider: "naver", createdAt: SESSION.createdAt, nickname: null, email: null };
+const GOOGLE_SESSION: PublicSession = { provider: "google", createdAt: SESSION.createdAt, nickname: "하늘", email: "sky@example.test" };
+const GOOGLE_WITHOUT_PROFILE: PublicSession = { provider: "google", createdAt: SESSION.createdAt, nickname: null, email: null };
 
 test("작업 영역과 히트맵 위 막대 오른쪽 끝에서 아바타 메뉴가 열리고 닫힌다", async ({ page, scenario }) => {
   scenario.publicMode.enable(SESSION);
@@ -46,6 +48,7 @@ test("메뉴 안에서 테마를 바꾸고 로그아웃 확인에서 취소하�
   await menu(page).getByRole("menuitem", { name: "로그아웃" }).click();
   const confirm = page.getByRole("alertdialog", { name: "로그아웃 확인" });
   await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
   await confirm.getByRole("button", { name: "취소" }).click();
   await expect(menu(page).getByRole("menuitem", { name: "로그아웃" })).toBeVisible();
 
@@ -126,6 +129,34 @@ test("닉네임과 이메일을 받지 못한 계정은 닉네임 없음으로 �
   await expect(myInfo(page).getByText("이메일", { exact: true })).toHaveCount(0);
   await expect(settings(page).getByRole("textbox")).toHaveCount(0);
   await expect(myInfo(page).getByText("네이버", { exact: true })).toBeVisible();
+});
+
+test("Google 로그인의 이름이 계정 표시에 쓰이고 계정 설정의 내 정보에 닉네임·이메일·로그인 제공자가 보인다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(GOOGLE_SESSION);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(avatar(page)).toHaveAccessibleName(/하늘 계정 메뉴/);
+  await expect(avatar(page).locator(".acct-avatar-text")).toHaveText("하");
+
+  await avatar(page).click();
+  await expect(menu(page).getByText("하늘", { exact: true })).toBeVisible();
+  await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
+  await expect(myInfo(page)).toBeVisible();
+  await expect(myInfo(page).getByText("하늘", { exact: true })).toBeVisible();
+  await expect(myInfo(page).getByText("sky@example.test", { exact: true })).toBeVisible();
+  await expect(myInfo(page).getByText("Google", { exact: true })).toBeVisible();
+});
+
+test("Google 로그인에서 이름과 이메일을 받지 못한 계정은 닉네임 없음으로 보이고 이메일 줄이 없다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(GOOGLE_WITHOUT_PROFILE);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(avatar(page)).toHaveAccessibleName(/^Google 계정/);
+  await avatar(page).click();
+  await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
+  await expect(myInfo(page).getByText("닉네임 없음", { exact: true })).toBeVisible();
+  await expect(myInfo(page).getByText("이메일", { exact: true })).toHaveCount(0);
+  await expect(myInfo(page).getByText("Google", { exact: true })).toBeVisible();
 });
 
 test("네이버 닉네임을 직접 바꿨다가 되돌리면 아바타와 저장 상태가 함께 따라간다", async ({ page, scenario }) => {
