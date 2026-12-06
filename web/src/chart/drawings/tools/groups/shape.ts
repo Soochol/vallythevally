@@ -8,11 +8,11 @@ import { rect } from "../rect";
 import { triangle } from "../triangle";
 
 export const SHAPE_TOOLS: readonly Tool[] = [
+  brush,
+  highlighter,
   rect,
   ellipse,
   triangle,
   curve,
   path,
-  brush,
-  highlighter,
 ];

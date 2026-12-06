@@ -1,5 +1,6 @@
 import type { AccountStatus } from "../../api/generated/AccountStatus";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
+import { resolveNickname } from "../../persist/profile";
 import type { ConnectionTone } from "../status/connectionView";
 import { PROVIDER_NAME, shortAccountId } from "../account/provider";
 import { linkDotTone } from "../system-settings/linkDot";
@@ -19,9 +20,11 @@ export interface AccountMenuItem {
   hint: string | null;
 }
 
-export type AccountMenuHead =
-  | { local: false; title: string; sub: string; canRename: true }
-  | { local: true; title: string; sub: string; canRename: false };
+export interface AccountMenuHead {
+  local: boolean;
+  title: string;
+  sub: string;
+}
 
 export interface AccountMenuView {
   trigger: { label: string; mark: AvatarMark; dot: Exclude<ConnectionTone, "gray" | "mint"> | null };
@@ -64,7 +67,7 @@ function keyCard(link: KiwoomLinkStatus | null, publicMode: boolean): AccountMen
 
 export function accountMenuView({ status, link, publicMode, displayName: chosenName, nickname = null, settingsKey = null }: AccountMenuInput): AccountMenuView | null {
   if (status?.state === "signed_out") return null;
-  const displayName = chosenName ?? nickname;
+  const displayName = resolveNickname(chosenName, nickname);
   const mark = avatarMark(status, displayName) ?? { kind: "local" as const };
   const tone = linkDotTone(link);
   const dot = tone === "amber" || tone === "red" ? tone : null;
@@ -74,7 +77,7 @@ export function accountMenuView({ status, link, publicMode, displayName: chosenN
   if (status === null) {
     return {
       trigger: { label: `설정${sentence}`, mark, dot },
-      head: { local: true, title: "설정", sub: "계정 상태를 확인하지 못했습니다", canRename: false },
+      head: { local: true, title: "설정", sub: "계정 상태를 확인하지 못했습니다" },
       key,
       items: settingsItems,
       canLogout: false,
@@ -83,7 +86,7 @@ export function accountMenuView({ status, link, publicMode, displayName: chosenN
   if (status.state === "local_only") {
     return {
       trigger: { label: `설정${sentence}`, mark, dot },
-      head: { local: true, title: "이 PC 전용", sub: "계정 서버를 쓰지 않습니다", canRename: false },
+      head: { local: true, title: "이 PC 전용", sub: "계정 서버를 쓰지 않습니다" },
       key,
       items: settingsItems,
       canLogout: false,
@@ -94,7 +97,7 @@ export function accountMenuView({ status, link, publicMode, displayName: chosenN
   const accountNumber = status.accountId === "" ? "" : ` · 번호 ${shortAccountId(status.accountId)}`;
   return {
     trigger: { label: `${title} 계정 메뉴${sentence}`, mark, dot },
-    head: { local: false, title, sub: `${provider} 로그인${accountNumber}`, canRename: true },
+    head: { local: false, title, sub: `${provider} 로그인${accountNumber}` },
     key,
     items: withSettingsKey([ITEMS.account, ITEMS.kiwoom, ITEMS.general], settingsKey, publicMode),
     canLogout: true,
