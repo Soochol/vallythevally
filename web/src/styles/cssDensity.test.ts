@@ -26,4 +26,42 @@ describe("cssDensity cache", () => {
     expect(readDensityCssPx("--win-chip-h", 16)).toBe(24);
     expect(spy).toHaveBeenCalledTimes(2);
   });
+
+  it("data-density가 같아도 폰 미디어 경계가 바뀌면 캐시를 갱신한다", () => {
+    let phone = false;
+    const listeners = new Set<() => void>();
+    vi.spyOn(window, "matchMedia").mockImplementation((query: string) => ({
+      media: query,
+      get matches() { return phone; },
+      onchange: null,
+      addEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => {
+        if (typeof listener === "function") listeners.add(listener as () => void);
+      },
+      removeEventListener: (_type: string, listener: EventListenerOrEventListenerObject) => {
+        if (typeof listener === "function") listeners.delete(listener as () => void);
+      },
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => true,
+    }) as MediaQueryList);
+
+    applyDensity("max");
+    document.documentElement.style.setProperty("--win-chip-h", "24px");
+    const spy = vi.spyOn(window, "getComputedStyle");
+
+    expect(readDensityCssPx("--win-chip-h", 16)).toBe(24);
+    expect(readDensityCssPx("--win-chip-h", 16)).toBe(24);
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    phone = true;
+    document.documentElement.style.setProperty("--win-chip-h", "16px");
+    expect(readDensityCssPx("--win-chip-h", 16)).toBe(16);
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    phone = false;
+    document.documentElement.style.setProperty("--win-chip-h", "24px");
+    for (const listener of listeners) listener();
+    expect(readDensityCssPx("--win-chip-h", 16)).toBe(24);
+    expect(spy).toHaveBeenCalledTimes(3);
+  });
 });

@@ -60,9 +60,9 @@
 .ui-pop-chip { height:var(--ctrl-xs); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-sub); }
 .ui-pop-sub { font-size:var(--ctrl-fs-sub); }
 .ui-pop-card { padding:var(--ctrl-pad-x) var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
-:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:not([data-window-kind="chart"])) :is(.btn, .btn-ghost, .btn-danger, .btn-primary) { font-size:var(--ctrl-fs-b); padding-inline:var(--ctrl-pad); }
-:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:not([data-window-kind="chart"])) .btn-sm { font-size:var(--ctrl-fs-s); padding-inline:var(--ctrl-pad-x); }
-:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:not([data-window-kind="chart"])) .btn-lg { font-size:var(--ctrl-fs-m); }
+:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:where(:not([data-window-kind="chart"]))) :is(.btn, .btn-ghost, .btn-danger, .btn-primary) { font-size:var(--ctrl-fs-b); padding-inline:var(--ctrl-pad); }
+:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:where(:not([data-window-kind="chart"]))) .btn-sm { font-size:var(--ctrl-fs-s); padding-inline:var(--ctrl-pad-x); }
+:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:where(:not([data-window-kind="chart"]))) .btn-lg { font-size:var(--ctrl-fs-m); }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .ui-menu-item { min-height:var(--touch-min); }
   .ui-menu-filter { height:var(--touch-min); font-size:var(--fs-l); }

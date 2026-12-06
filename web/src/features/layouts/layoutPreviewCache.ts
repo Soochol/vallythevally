@@ -74,6 +74,7 @@ export function useHoveredLayoutPreview(options: {
     return () => {
       clearTimeout(timer);
       controller?.abort();
+      setSettled((prev) => (prev?.id === targetId && prev.status === "error" ? null : prev));
     };
   }, [targetId, targetUpdatedAt, freshCached, fetcher]);
 

@@ -2,8 +2,8 @@
 @layer components {
   .sys-dialog { --sys-body-px: calc(var(--ctrl-dlg-pad) + var(--size-4)); font-size: var(--ctrl-fs-m); }
   .sys-theme-seg { flex-wrap: wrap; row-gap: var(--size-6); }
-  .sys-dialog :is(.btn, .btn-ghost, .btn-primary, .btn-danger) { font-size: var(--ctrl-fs-m); }
-  .sys-dialog .btn-sm { font-size: var(--ctrl-fs-s); }
+  :is(.ui-dialog .sys-dialog, .sys-dialog) :is(.btn, .btn-ghost, .btn-primary, .btn-danger) { font-size: var(--ctrl-fs-m); }
+  :is(.ui-dialog .sys-dialog, .sys-dialog) .btn-sm { font-size: var(--ctrl-fs-s); }
   .sys-dialog .ui-field-help, .sys-dialog .ui-field-error { font-size: var(--ctrl-fs-s); }
   .sys-dialog .sys-picker > div > span:last-child { display: flex; width: 100%; flex: 1; }
   .sys-keychip { gap: var(--size-4); padding: 0 var(--size-4) 0 var(--size-8); color: var(--text); }
@@ -13,7 +13,7 @@
   .sys-density-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); min-width: 0; font-variant-numeric: tabular-nums; }
   .sys-density-label { color: var(--text); font-size: var(--ctrl-fs-m); font-weight: 600; }
   .sys-density-metrics { color: var(--text-2); font-size: var(--ctrl-fs-s); font-weight: 400; }
-  .sys-dialog .sys-density-reset, .sys-density-reset { flex: none; font-size: var(--ctrl-fs-s); }
+  :is(.ui-dialog .sys-dialog, .sys-dialog) .sys-density-reset, .sys-density-reset { flex: none; font-size: var(--ctrl-fs-s); }
   .sys-density-phone-note { display: none; margin: 0; color: var(--text-3); font-size: var(--fs-xs); }
   .sys-density-ladder { padding-top: var(--s3); border-top: var(--size-1) solid var(--line-subtle); }
   .sys-density-ladder fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }

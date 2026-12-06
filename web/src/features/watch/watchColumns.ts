@@ -20,6 +20,7 @@ export interface ColumnPlanInput {
   readonly choice: WatchColumnCount;
   readonly chosen: readonly WatchColumn[];
   readonly rowFontPx: number;
+  readonly edgePx?: number;
   readonly variant: WatchVariant;
 }
 
@@ -124,7 +125,7 @@ export function planWatchColumns(input: ColumnPlanInput): ColumnPlan {
     return { count, columnWidth, narrowed, shown: input.chosen, hidden: [] };
   }
 
-  const shown = fitColumnsAt(input.rowFontPx)(input.chosen, columnWidth);
+  const shown = fitColumnsAt(input.rowFontPx, input.edgePx)(input.chosen, columnWidth);
   const hidden = input.chosen.filter((column) => !shown.includes(column));
   return { count, columnWidth, narrowed, shown, hidden };
 }

@@ -13,7 +13,7 @@ import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, tes
 import { serveRankings } from "./fixtures/ranking-data";
 import { allResult, readyStatus, screenerScenario } from "./fixtures/screener";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
-import { BASE, CODE, snapshot } from "./order-window";
+import { BASE, CODE, pickLadderSpacing, snapshot } from "./order-window";
 import { openPhoneMoreItem, PHONE } from "./phone";
 import { openSystemSettings } from "./system-menu";
 
@@ -257,11 +257,13 @@ test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 
     const cardName = await metricsOf(win.locator(".br-card-name").first());
     const rank = await metricsOf(win.locator(".br-rank").first());
     const scopeBtn = await metricsOf(win.locator(".br-scope-toggle").first());
+    const foot = await metricsOf(win.locator(".br-foot").first());
     numRowH.push(numRow.height);
     numRowFs.push(numRow.fontSize);
     cardNameFs.push(cardName.fontSize);
     rankH.push(rank.height);
     scopeBtnH.push(scopeBtn.height);
+    expect(foot.height, `${density} .br-foot`).toBeGreaterThanOrEqual(scopeBtn.height + 1);
   }
   expect(numRowH).toEqual([14, 15, 16, 18, 20, 22, 24]);
   expect(rankH).toEqual([14, 15, 16, 18, 20, 22, 24]);
@@ -515,6 +517,7 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주�
   await dlg.getByRole("group", { name: "증권사 고르기" }).getByRole("button", { name: /^키움증권/ }).click();
   await expect(dlg.locator(".ui-field-cell .ui-field").first()).toBeVisible();
   expect((await metricsOf(dlg.locator(".ui-field-cell .ui-field").first())).paddingRight).toBe(120);
+  expect((await metricsOf(dlg.getByRole("button", { name: "저장하고 연결" }))).fontSize).toBe(14);
   await page.keyboard.press("Escape");
   await expect(dlg).toHaveCount(0);
 
@@ -539,11 +542,26 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주�
   await activateWindowById(page, "order");
   const odWin = page.locator(".od").first();
   await expect(odWin).toBeVisible();
-  await odWin.evaluate((el) => el.setAttribute("data-ladder-density", "micro"));
+  await odWin.locator(".od-gear").click();
+  const odPop = page.locator(".od-settings-pop");
+  await expect(odPop).toBeVisible();
+  await pickLadderSpacing(odPop, "micro");
+  await page.keyboard.press("Escape");
+  await expect(odPop).toHaveCount(0);
   await applyDensity(page, "max");
+  await expect(odWin).toHaveAttribute("data-ladder-density", "micro");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "max");
   const summaryH = (await metricsOf(odWin.locator(".od-summary"))).height;
   const kvH = (await metricsOf(odWin.locator(".od-kv").first())).height;
   expect(summaryH).toBeGreaterThanOrEqual(kvH);
+  const footerH = (await metricsOf(odWin.locator(".mw-footer"))).height;
+  const ratioBtnH = (await metricsOf(odWin.locator(".mw-strip-ratio-btn"))).height;
+  expect(footerH).toBeGreaterThanOrEqual(ratioBtnH + 3);
+  const statusH = (await metricsOf(odWin.locator(".mw-status-slot"))).height;
+  expect(statusH).toBeGreaterThanOrEqual(28);
+  const accountH = (await metricsOf(odWin.locator(".od-account"))).height;
+  const tabH = (await metricsOf(odWin.locator(".od-tab").first())).height;
+  expect(accountH).toBeGreaterThanOrEqual(tabH + 1);
   await applyDensity(page, "micro");
   expect((await metricsOf(odWin.locator(".od-total").first())).height).toBeGreaterThanOrEqual(24);
   expect((await metricsOf(odWin.locator(".od-qty .od-preset").first())).height).toBeGreaterThanOrEqual(24);
@@ -551,8 +569,18 @@ test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주�
 
   await applyDensity(page, "compact");
   await activateWindowById(page, "watchlist");
-  await page.getByRole("button", { name: "관심종목 크게 보기", exact: true }).click();
   const watchAside = page.getByRole("complementary", { name: "관심종목" });
+  const singleHead = watchAside.locator("div.border-b.border-line.bg-bg").first();
+  await expect(singleHead).toBeVisible();
+  for (const density of SAMPLE_DENSITIES) {
+    await applyDensity(page, density);
+    const headMetrics = await metricsOf(singleHead);
+    const rowMetrics = await metricsOf(watchAside.locator("li[data-code] button[data-main]").first());
+    expect(headMetrics.paddingLeft).toBe(rowMetrics.paddingLeft);
+    expect(headMetrics.paddingRight).toBe(rowMetrics.paddingRight);
+  }
+  await applyDensity(page, "compact");
+  await page.getByRole("button", { name: "관심종목 크게 보기", exact: true }).click();
   await expect(watchAside.locator("[data-watch-column-head]").first()).toBeVisible();
   const watchPadDiffs: number[] = [];
   for (const density of SAMPLE_DENSITIES) {

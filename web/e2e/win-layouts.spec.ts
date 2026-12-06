@@ -615,4 +615,20 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
   expect(focusedInView!.scrollTop).toBeGreaterThan(0);
   expect(focusedInView!.topOk).toBe(true);
   expect(focusedInView!.bottomOk).toBe(true);
+
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await trigger(page).click();
+  await expect(menu(page)).toBeVisible();
+  const barBox = (await topbar(page).boundingBox())!;
+  const menuBox = (await menu(page).boundingBox())!;
+  expect(menuBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 0.5);
+
+  await menu(page).getByRole("menuitem", { name: "이름 바꾸기", exact: true }).click();
+  await menu(page).getByRole("textbox", { name: "레이아웃 이름" }).fill(" ");
+  await menu(page).getByRole("button", { name: "저장", exact: true }).click();
+  await expect(menu(page)).toContainText("1~20자");
+  const expandedBox = (await menu(page).boundingBox())!;
+  expect(expandedBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 0.5);
+  expect(expandedBox.y + expandedBox.height).toBeLessThanOrEqual(640);
 });

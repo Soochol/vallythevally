@@ -97,6 +97,7 @@ function useWatchColumnPlan(
   choice: WatchColumnCount,
   chosen: readonly WatchColumn[],
   rowFontPx: number,
+  edgePx: number,
 ): ColumnPlan {
   const fallback = useMemo<ColumnPlan>(
     () => ({ count: 1, columnWidth: 0, narrowed: false, shown: chosen, hidden: NO_COLUMNS }),
@@ -109,7 +110,7 @@ function useWatchColumnPlan(
     const read = () => {
       const width = element.clientWidth;
       const next = width > 0
-        ? planWatchColumns({ width, choice, chosen, rowFontPx, variant: "desktop" })
+        ? planWatchColumns({ width, choice, chosen, rowFontPx, edgePx, variant: "desktop" })
         : { count: 1, columnWidth: 0, narrowed: false, shown: chosen, hidden: NO_COLUMNS };
       setPlan((now) => (now !== null && sameColumnPlan(now, next) ? now : next));
     };
@@ -117,7 +118,7 @@ function useWatchColumnPlan(
     observer.observe(element);
     read();
     return () => observer.disconnect();
-  }, [ref, choice, chosen, rowFontPx]);
+  }, [ref, choice, chosen, rowFontPx, edgePx]);
   return plan ?? fallback;
 }
 
@@ -125,9 +126,9 @@ export function WatchPanel({ id }: { id: WindowId }) {
   const [naming, onNaming] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const chosen = useUiStore((s) => s.prefs.watchColumns);
-  const rowFontPx = densitySpec(useDensity()).rowFontPx;
+  const spec = densitySpec(useDensity());
   const view = useWindowWatchView(id);
-  const columnPlan = useWatchColumnPlan(scroller, view.columns, chosen, rowFontPx);
+  const columnPlan = useWatchColumnPlan(scroller, view.columns, chosen, spec.rowFontPx, spec.winPadXPx);
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead window={id} hidden={columnPlan.hidden} columnPlan={columnPlan} onNaming={onNaming} />
@@ -629,7 +630,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
           ))}
         </div>
       ) : (
-        <ListHead template={template} className="overflow-hidden [scrollbar-gutter:stable] phone:px-4" indent={grouped ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
+        <ListHead template={template} className="overflow-hidden [scrollbar-gutter:stable]" indent={grouped ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
           <span>종목</span>
           {columns.map((c) => (
             <span key={c} className="text-right">

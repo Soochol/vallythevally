@@ -5,6 +5,7 @@ import { layoutCommands } from "../layouts/controller";
 import { useOverlapCount } from "../layouts/useOverlapCount";
 import { CloseIcon, Icon, PinIcon, TidyIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
+import { belowTopbar } from "../overlay/position";
 import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
 import { KIND_ICONS } from "./kindIcons";
@@ -91,6 +92,7 @@ export function OpenWindowsMenu() {
           panelRef={panel}
           anchor={trigger}
           focusTarget={trigger}
+          minTop={belowTopbar}
           role="dialog"
           aria-label="열린 창"
           className="ow-pop"

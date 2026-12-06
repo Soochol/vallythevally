@@ -184,7 +184,8 @@ test("창 49개가 든 레이아웃에서 하나를 더하면 50개가 되고 �
   await addButton(page).click();
   await expect(menu(page).getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.length);
   for (const item of await menu(page).getByRole("menuitem").all()) await expect(item).toBeDisabled();
-  await expect(kindItem(page, "체결")).toContainText(WINDOW_LIMIT);
+  await expect(menu(page)).toContainText(WINDOW_LIMIT);
+  await expect(kindItem(page, "체결")).toHaveAccessibleDescription(WINDOW_LIMIT);
   await page.keyboard.press("Escape");
 
   await page.reload();
