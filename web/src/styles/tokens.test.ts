@@ -272,6 +272,60 @@ describe("공통 치수 토큰", () => {
     expect(["--ctl-xs", "--ctl-s", "--ctl-m", "--ctl-l"].map(token)).toEqual(["22px", "26px", "30px", "36px"]);
   });
 
+  it("4묶음 조작 밀도 토큰이 단조 증가·하한·보통 상한·폰 셸 가드를 만족한다", () => {
+    const resolvePx = (value: string, props: ReadonlyMap<string, string>): number => {
+      const px = /^([\d.]+)px$/.exec(value);
+      if (px) return Number(px[1]);
+      const ref = /^var\((--[\w-]+)\)$/.exec(value);
+      if (!ref) throw new Error(`px로 풀 수 없다: ${value}`);
+      const next = props.get(ref[1]!);
+      if (next === undefined) throw new Error(`${ref[1]}이 없다`);
+      return resolvePx(next, props);
+    };
+    const topLevelCss = tokensCss.replace(/@media[\s\S]*$/m, "");
+    const readDensity = (density: string): Map<string, string> => {
+      const merged = new Map(rootTokens);
+      for (const match of topLevelCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selectors = match[1]!.split(",").map((part) => part.trim());
+        if (!selectors.includes(`[data-density="${density}"]`)) continue;
+        for (const decl of match[2]!.matchAll(/(--[\w-]+)\s*:\s*([^;]+)/g)) {
+          merged.set(decl[1]!, decl[2]!.trim());
+        }
+      }
+      return merged;
+    };
+    const names = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctrl-row", "--ctrl-fs-sub", "--ctrl-fs-s", "--ctrl-fs-b", "--ctrl-fs-m", "--ctrl-gap-s", "--ctrl-gap", "--ctrl-pad-x", "--ctrl-pad", "--ctrl-dlg-pad", "--ctrl-pop-w-sm"] as const;
+    const readRow = (density: string) => {
+      const props = readDensity(density);
+      return Object.fromEntries(names.map((name) => [name, resolvePx(props.get(name)!, props)])) as Record<(typeof names)[number], number>;
+    };
+    const micro = readRow("micro");
+    const ultra = readRow("ultra");
+    const compact = readRow("compact");
+    const normal = readRow("normal");
+    expect([micro["--ctrl-row"], ultra["--ctrl-row"], compact["--ctrl-row"], normal["--ctrl-row"]]).toEqual([24, 28, 32, 38]);
+    expect([micro["--ctrl-m"], ultra["--ctrl-m"], compact["--ctrl-m"], normal["--ctrl-m"]]).toEqual([26, 28, 30, 34]);
+    expect([micro["--ctrl-l"], ultra["--ctrl-l"], compact["--ctrl-l"], normal["--ctrl-l"]]).toEqual([28, 32, 36, 40]);
+    expect([micro["--ctrl-pop-w-sm"], ultra["--ctrl-pop-w-sm"], compact["--ctrl-pop-w-sm"], normal["--ctrl-pop-w-sm"]]).toEqual([220, 220, 220, 260]);
+    for (const capped of ["spacious", "relaxed", "max"] as const) {
+      expect(readRow(capped), capped).toEqual(normal);
+    }
+    for (const tier of [micro, ultra, compact, normal]) {
+      for (const target of ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctrl-row"] as const) {
+        expect(tier[target], target).toBeGreaterThanOrEqual(24);
+      }
+      for (const font of ["--ctrl-fs-sub", "--ctrl-fs-s", "--ctrl-fs-b", "--ctrl-fs-m"] as const) {
+        expect(tier[font], font).toBeGreaterThanOrEqual(11);
+      }
+    }
+    for (const name of names) {
+      expect(micro[name], name).toBeLessThanOrEqual(ultra[name]);
+      expect(ultra[name], name).toBeLessThanOrEqual(compact[name]);
+      expect(compact[name], name).toBeLessThanOrEqual(normal[name]);
+    }
+    expect(tokensCss).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{[^}]*--ctrl-xs:\s*22px[^}]*--ctrl-s:\s*26px[^}]*--ctrl-m:\s*30px[^}]*--ctrl-l:\s*36px[^}]*--ctrl-row:\s*32px[^}]*--ctrl-pop-w-sm:\s*var\(--size-220\)/);
+  });
+
   it("소프트 카드 다크·화이트 조형과 잉크 강조 토큰이 규격과 일치한다", () => {
     const bentoDark = parseThemeProperties(tokensCss, "bento-dark");
     expect(["--bg", "--chart-bg", "--surface", "--r-s", "--r-m", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => bentoDark.get(name))).toEqual(["#06080B", "#0B0E14", "#0F1319", "8px", "12px", "16px", "999px", "10px", "#EFF3F8"]);

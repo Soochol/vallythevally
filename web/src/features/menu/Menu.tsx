@@ -225,7 +225,7 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
       currentRunRow = null;
       currentRunCol = 0;
       return (
-        <div key={key} role="presentation" className={`px-2 pb-0.5 pt-1 text-xs text-text-3 ${isGrid ? "col-span-full" : ""}`}>
+        <div key={key} role="presentation" className={`ui-menu-heading ${isGrid ? "col-span-full" : ""}`}>
           {item.label}
         </div>
       );
@@ -254,7 +254,7 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
       aria-label={label}
       onKeyDown={onKeyDown}
       style={{ minWidth: style?.minWidth }}
-      className={`flex min-w-[120px] flex-col whitespace-nowrap p-1 ${className ?? ""}`}
+      className={`ui-menu ${className ?? ""}`}
     >
       {header}
       {filter && <MenuFilterInput filter={filter} inputRef={filterInputRef} />}
@@ -272,7 +272,7 @@ function MenuFilterInput({ filter, inputRef }: { filter: MenuFilter; inputRef: R
   useEffect(() => inputRef.current?.focus(), [inputRef]);
   return <input ref={inputRef} data-menu-filter="" type="text" aria-label={filter.label} placeholder={filter.placeholder} value={filter.value} autoComplete="off" spellCheck={false}
     onChange={(e) => filter.onChange(e.target.value)}
-    className="mb-1 h-8 flex-none rounded-m border border-line bg-transparent px-2 text-s text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:text-l" />;
+    className="ui-menu-filter placeholder:text-text-3 focus:border-accent phone:h-11 phone:text-l" />;
 }
 
 function MenuGroup({ item, columns, onClose, onAfterKeepOpen, registers }: { item: Extract<MenuItem, { kind: "group" }>; columns: number; onClose: Props["onClose"]; onAfterKeepOpen(el: HTMLButtonElement): void; registers: readonly ((el: HTMLButtonElement | null) => void)[] }) {
@@ -285,7 +285,7 @@ function MenuGroup({ item, columns, onClose, onAfterKeepOpen, registers }: { ite
   return (
     <div role="group" className={`flex flex-col ${isGrid ? "col-span-full" : ""}`} {...(item.labelShown ? { "aria-labelledby": labelId } : { "aria-label": item.label })}>
       {item.labelShown && (
-        <div id={labelId} data-menu-group-label="" className="px-2 pb-0.5 pt-1 text-xs text-text-3">
+        <div id={labelId} data-menu-group-label="" className="ui-menu-heading">
           {item.label}
         </div>
       )}
@@ -316,7 +316,7 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
       data-option-value={checkable ? item.value : undefined}
       title={title}
       disabled={item.disabled}
-      className={`group flex min-h-8 shrink-0 items-center gap-2 rounded-m px-2 text-left hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent aria-checked:text-accent phone:min-h-11 ${item.kind === "action" && item.danger ? "text-danger" : ""}`}
+      className={`ui-menu-item group hover:bg-[var(--hover)] focus-visible:bg-[var(--hover)] disabled:hover:bg-transparent aria-checked:text-accent phone:min-h-11 ${item.kind === "action" && item.danger ? "text-danger" : ""}`}
       onClick={(e) => {
         const keepOpen = item.kind === "check"
           || (item.kind === "action" && (typeof item.keepOpen === "function" ? item.keepOpen(e) : Boolean(item.keepOpen)));
@@ -328,12 +328,12 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
     >
       <span className="grid w-4 place-items-center">{item.kind === "action" ? item.icon : item.checked && <CheckIcon />}</span>
       {item.kind !== "action" && item.icon}
-      <span className="flex min-w-0 flex-col py-1">
+      <span className="flex min-w-0 flex-col py-0.5">
         <span id={labelId} className="truncate group-disabled:text-text-3">{item.label}</span>
-        {reason && <span id={reasonId} className="whitespace-normal text-xs text-text-2">{reason}</span>}
+        {reason && <span id={reasonId} className="ui-menu-reason">{reason}</span>}
       </span>
       {item.kind === "action" && item.meta}
-      {"hint" in item && item.hint && <span data-menu-hint="" className="ml-auto pl-4 text-xs text-text-2">{item.hint}</span>}
+      {"hint" in item && item.hint && <span data-menu-hint="" className="ui-menu-hint">{item.hint}</span>}
       {item.shortcut && <Kbd className={"hint" in item && item.hint ? "" : "ml-auto"} aria-hidden="true">{item.shortcut}</Kbd>}
     </button>
   );
