@@ -384,8 +384,8 @@ impl Actor {
         if self.pool_halted {
             self.input(Input::Command(Command::Reconnect));
         }
-        if !self.leases.contains_key(&id) {
-            self.leases.insert(id, Lease { waiters: vec![reply], idle_at_ms: Some(now + IDLE_WITHOUT_EXPIRY_MS), ..Lease::default() });
+        if let std::collections::hash_map::Entry::Vacant(slot) = self.leases.entry(id) {
+            slot.insert(Lease { waiters: vec![reply], idle_at_ms: Some(now + IDLE_WITHOUT_EXPIRY_MS), ..Lease::default() });
             self.input(Input::Command(Command::AddKey { id, key }));
             return;
         }
