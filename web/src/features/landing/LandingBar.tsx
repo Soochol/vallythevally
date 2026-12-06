@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { Link } from "react-router";
+import { AccountMenuButton } from "../account-menu/AccountMenuButton";
 import { BrandWordmark } from "../brand";
 import { BrandIcon } from "../icons";
 import { pathOfPage } from "../page-rail/pages";
@@ -23,7 +24,10 @@ export function LandingBar({ signedOut, loginOpen, loginRef, onToggleLogin }: Pr
           로그인
         </button>
       ) : (
-        <Link to={pathOfPage("workspace")} className="landing-login">작업 영역 열기</Link>
+        <div className="landing-bar-actions">
+          <Link to={pathOfPage("workspace")} className="landing-login">작업 영역 열기</Link>
+          <AccountMenuButton />
+        </div>
       )}
     </header>
   );

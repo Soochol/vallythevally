@@ -150,6 +150,71 @@ test("tikk 로고를 누르면 랜딩으로 가고, 로그인 상태 랜딩에 �
   await expect(workspace(page)).toBeVisible();
 });
 
+test("로그인 상태 랜딩 오른쪽 위 계정 메뉴에서 단축키와 시스템 설정이 열리고 닫힌다", async ({ page, scenario }) => {
+  scenario.live.account = SIGNED_IN;
+  await page.goto("/home");
+  await expect(landing(page)).toBeVisible();
+  const header = page.locator(".landing-bar");
+  const avatar = header.getByTestId("account-menu-button");
+  await expect(avatar).toBeVisible();
+  const headerBox = (await header.boundingBox())!;
+  const avatarBox = (await avatar.boundingBox())!;
+  expect(avatarBox.x + avatarBox.width).toBeLessThanOrEqual(headerBox.x + headerBox.width);
+  expect(avatarBox.x).toBeGreaterThan(headerBox.x + headerBox.width / 2);
+
+  await avatar.click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
+  const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
+  await expect(hotkeys).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hotkeys).toHaveCount(0);
+
+  await avatar.click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "일반 · 화면 설정" }).click();
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await expect(settings).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+});
+
+test("수집 현황판 헤더 오른쪽 끝에 계정 메뉴가 있고 단축키 판이 열린다", async ({ page, scenario }) => {
+  scenario.live.account = SIGNED_IN;
+  scenario.reply("/api/collector/access", { body: { access: "allowed" } });
+  scenario.reply("/api/collector/status", {
+    body: {
+      judgment: "healthy",
+      status: {
+        date: 20261109,
+        phase: "collecting",
+        today: { planned_stocks: 2600, receiving_stocks: 2380, register_failed_batches: 0, disconnected_stocks: 0, handed_off_stocks: 0, excluded_stocks: 0 },
+        keys: [],
+        universe_changes: { added: [], removed: [], renamed: [], halt_started: [], halt_lifted: [] },
+        observation_day: { verdict: "observed", reasons: ["평일"] },
+        alerts: [],
+      },
+      sent_at: "2026-11-09T10:00:00+09:00",
+      received_at: Math.floor(scenario.now / 1000),
+    },
+  });
+  scenario.reply("/api/collector/coverage", { body: { sent_at: "2026-11-09T10:00:00+09:00", days: [] } });
+  scenario.reply("/api/collector/disk", { body: { sent_at: "2026-11-09T10:00:00+09:00", disk: { filesystem: { free_bytes: 800 * 1024 ** 3, total_bytes: 2048 * 1024 ** 3 }, raw: [], store: [] } } });
+  await page.goto("/collector");
+  const header = page.locator("main header");
+  await expect(header.getByRole("heading", { name: "수집 현황판" })).toBeVisible();
+  const avatar = header.getByTestId("account-menu-button");
+  await expect(avatar).toBeVisible();
+  const headerBox = (await header.boundingBox())!;
+  const avatarBox = (await avatar.boundingBox())!;
+  expect(headerBox.x + headerBox.width - (avatarBox.x + avatarBox.width)).toBeLessThanOrEqual(8);
+
+  await avatar.click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
+  const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
+  await expect(hotkeys).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hotkeys).toHaveCount(0);
+});
+
 test("페이지의 로고도 랜딩으로 가고, 바로가기로 다른 페이지에 간다", async ({ page, scenario }) => {
   scenario.live.account = SIGNED_IN;
   await page.goto("/etf");

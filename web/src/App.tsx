@@ -89,6 +89,11 @@ export function ChartRoute() {
       {restoring || needsChoice(account) ? <ShellSkeleton restoring={restoring} /> : <ChartScreen page={page} />}
       {page === "home" && <div className="fixed inset-0 z-50 bg-bg"><Landing /></div>}
       {wizardVisible(account, wizardOpen) && (publicMode ? <PublicSetupWizard /> : <SetupWizard />)}
+      <HotkeySheet />
+      <SystemSettingsDialog />
+      <Toast />
+      <ConfirmHost />
+      <TooltipHost />
     </>
   );
 }
@@ -142,7 +147,7 @@ function ChartScreen({ page }: { page: PageId }) {
       }
     >
       <ConnectionViewHost />
-      {onWorkspace ? <Topbar /> : <PageTopbar page={page} />}
+      {onWorkspace ? <Topbar /> : <PageTopbar />}
       {onWorkspace && <PhoneHeader cell={cell} info={info} status={status} />}
       {onWorkspace && <PeriodChips cell={cell} />}
       {desktop ? (
@@ -177,16 +182,11 @@ function ChartScreen({ page }: { page: PageId }) {
       <PhoneScreener />
       <PhoneSaveBand />
       <SearchDialog />
-      <HotkeySheet />
       <ChartPopHost />
       <TickReplayHost />
       <ScreenDialog />
-      <SystemSettingsDialog />
       <SetupChangedNotice />
-      <Toast />
       <CoachTourHost page={page} />
-      <ConfirmHost />
-      <TooltipHost />
     </div>
   );
 }
