@@ -119,6 +119,33 @@ direct 거래 전환 동안 게이트웨이를 단계로 줄인다. 단계마다
 
 되돌리는 법은 값을 `on`으로 돌려 셀을 다시 띄우는 것 하나다. 코드나 계약은 바뀌지 않는다.
 
+## G2·G3·G4 절차와 되돌리기
+
+단계마다 서버 PC에서 쓰는 설정과 되돌리는 법이다. 통합 배포의 전체 순서와 시간 제약은 [직결 통합 배포 절차서](direct-rollout.md)가 맡는다. 설정 파일은 서버 PC 안에서만 고치고 값은 저장소·보고에 적지 않는다.
+
+### G2·G3: 직결을 켜고 게이트웨이를 비운다
+
+- **켜는 법**: 웹을 `TIKK_DIRECT=on`으로 설치하고(`deploy/multiuser-install`), 셀 env(`/etc/tikk/gw/<셀>.env`)에서 `TIKK_GW_KIWOOM=drain`, `TIKK_GW_KIS=drain`으로 바꾼 뒤 셀을 다시 띄운다. `TIKK_GW_BARS`는 G2에서 `off`로 둔다. `drain`은 새 주문을 받지 않고 조회·취소·불확정 대조는 계속한다.
+- **첫날 확인**: [직결 시세](direct-trading.md)의 "켠 첫날 점검표"를 따른다.
+- **되돌리기**: 웹을 `TIKK_DIRECT=off`로 다시 설치하고, 셀 env를 `TIKK_GW_KIWOOM=on`, `TIKK_GW_KIS=on`, `TIKK_GW_BARS=on`으로 돌려 셀을 다시 띄운다. 코드·계약은 바뀌지 않는다. 셀을 다시 띄우면 사용자는 금고에서 키를 다시 연결한다.
+
+### G4: 게이트웨이를 멈춘다
+
+- **조건**: `deploy/gw-stop check --days 10`이 종료 0이다. 서버 PC에서 `api` env(`/etc/tikk/api.env`, root 600)를 읽을 수 있는 계정으로 돌린다. 읽기만 하며 서비스·설정은 바꾸지 않는다.
+  - 최근 10거래일 동안 게이트웨이가 남긴 감사 사건이 0이고 `origin=gateway`인 결과 없는 의도(24시간 창)가 0이면 0, 하나라도 있으면 1, `api`를 부르지 못하거나 설정을 읽지 못하면 2다.
+  - 거래일은 `collector`의 `calendar/holidays-<연도>.json`·`overrides.json` 캐시로 센다(`crates/server/src/calendar.rs`와 같은 규칙, 캐시가 없는 날은 평일). `--calendar-dir`로 폴더를 주고, 달력을 못 믿으면 `--since <YYYY-MM-DD>`로 시작일을 직접 준다. 시작일은 오늘 직전 거래일부터 거꾸로 10번째 거래일 00:00 KST다.
+  - `api` 쪽은 `GET /internal/v1/gateway/drain-status?since_ms=`(내부 토큰, 루프백)다.
+- **순서**
+  1. `api` env의 `TIKK_API_GATEWAY=off`로 바꾸고 `api`를 다시 띄운다. `aud=gw` 입장권이 `503 gateway_off`로 막힌다([주문 감사](order-audit.md)).
+  2. `TIKK_WEB_GW=off`로 웹을 다시 설치한다. `index.html`에 `tikk-gw` meta가 빠진다(`tikk-vault`·`tikk-rt-feed`·`tikk-direct`는 그대로). 설치는 기본 목록의 서비스를 모두 다시 띄우므로 셀을 멈춘 뒤에는 목록에서 빼야 한다: `TIKK_SERVICES="tikk-api.service tikk-feed.service"`를 함께 준다. G4 뒤 설치에는 늘 준다.
+  3. `tikk-gw@<셀>.service`를 정지하고 자동 시작을 끈다(`systemctl stop`, `systemctl disable`). 유닛 파일과 바이너리는 지우지 않는다.
+- **남은 불확정**: 게이트웨이가 쥐던 결과 모름 주문은 없다(G4 조건이 0이다). 엔진 길 주문의 결과 모름은 엔진이 `api` 기록(`GET /v1/orders/unresolved`)으로 이어받는다([결과 모름 주문](direct-trading.md#결과-모름-주문)).
+- **되돌리기(역순)**: 셀을 켜고(`systemctl enable --now tikk-gw@<셀>.service`) → `TIKK_WEB_GW=on`으로 웹을 다시 설치하고(`TIKK_SERVICES`를 줬으면 같이 되돌린다) → `TIKK_API_GATEWAY=on`으로 바꿔 `api`를 다시 띄운다. 셀을 먼저 켜야 입장권이 다시 열릴 때 닿을 곳이 있다.
+
+### G5
+
+`broker-gw`·봉투·금고 `lease`·`connect`·`gateway/bars.ts`·배포 파일 삭제는 별도 작업이다. G4를 한 뒤 충분히 지켜본 다음 삭제 목록만 따로 낸다.
+
 ## 키 주인 참여(`cell/owner.rs`)
 
 키움은 키 하나가 계좌 하나다. 게이트웨이도 `api`의 키 주인 표([키 주인](key-owner.md))에 `place=gateway`로 참여해, 웹 엔진 워커·앱이 쥔 키는 쓰지 않는다. 같은 계좌를 게이트웨이와 엔진이 동시에 주문하는 일도 이 표 하나로 막힌다. 키 주인 API를 꽂지 않은 셀(시험, 설정 없는 구성)은 참여하지 않고 예전처럼 돈다. 배포 바이너리는 `TIKK_GW_API_URL`과 내부 토큰으로 `HttpKeyOwners`를 꽂는다.

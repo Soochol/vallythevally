@@ -171,3 +171,5 @@ G2·G3(직결 켜기와 게이트웨이 비우기) 첫날에 서버 PC에서 차
 4. 결과 모름 주문이 0건인지 본다(`GET /v1/orders/unresolved`).
 5. 한투 계좌는 잠금 띠가 보이고, G3 첫 방문 안내가 한 번 뜨는지 본다(retire-2의 `features/sunset/**`).
 6. 되돌리기: `TIKK_DIRECT=off`로 다시 배포하고 `TIKK_GW_KIWOOM=on`, `TIKK_GW_KIS=on`으로 게이트웨이를 켠다.
+
+통합 배포의 전체 순서와 시간 제약은 [직결 통합 배포 절차서](direct-rollout.md)가 맡는다.
