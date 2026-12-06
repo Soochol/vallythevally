@@ -577,7 +577,7 @@ async fn expected_trade_0h_synthesizes_onto_a_demanded_book_during_call_auction(
 
 #[tokio::test]
 async fn vi_does_not_flicker_before_the_first_link_record_arrives() {
-    let mut tap = start("vi_no_flicker", plan(&[("live-1", &["005930"])]));
+    let mut tap = start("viflick", plan(&[("live-1", &["005930"])]));
     tap.demand(&[DemandKey::vi()]).await;
     assert_eq!(next_raw(&mut tap.events).await, IngestEvent::Source { key: DemandKey::vi(), state: SourceState::Interrupted });
 
