@@ -92,7 +92,7 @@ class FakeAudit implements OrderAudit {
   unresolved = () => Promise.resolve(this.open);
 }
 
-function rig(options: { owns?: boolean; failLoad?: boolean; keys?: StoredKey[]; disabled?: string[]; switchOn?: boolean } = {}) {
+function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: number; engineGate?: Promise<void>; keys?: StoredKey[]; disabled?: string[]; switchOn?: boolean } = {}) {
   const clock = new FakeClock();
   const store = new MemoryStore();
   store.storedKeys = [...(options.keys ?? [])];
@@ -102,6 +102,8 @@ function rig(options: { owns?: boolean; failLoad?: boolean; keys?: StoredKey[]; 
   const commands: EngineCommandWire[] = [];
   let onEvent: (event: EngineEvent, timing?: BatcherTiming) => void = () => undefined;
   let starts = 0;
+  let disposed = 0;
+  let storeOpens = 0;
   let triggerVaultSignal: (signal: VaultSignal) => void = () => undefined;
   const tabWatchers = new Map<string, { onGone: () => void; cancelled: boolean }>();
   const service = new EngineService({
@@ -110,7 +112,10 @@ function rig(options: { owns?: boolean; failLoad?: boolean; keys?: StoredKey[]; 
     ownEngine: () => Promise.resolve(options.owns ?? true),
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
-    openStore: () => Promise.resolve(store),
+    openStore: () => {
+      storeOpens += 1;
+      return storeOpens <= (options.failStoreTimes ?? 0) ? Promise.reject(new Error("store")) : Promise.resolve(store);
+    },
     createAudit: () => audit,
     watchTab: (lockName, onGone) => {
       const entry = { onGone, cancelled: false };
@@ -128,8 +133,13 @@ function rig(options: { owns?: boolean; failLoad?: boolean; keys?: StoredKey[]; 
       expect(endpoints).toEqual(ENDPOINTS);
       onEvent = handler;
       if (options.failLoad) return Promise.reject(new Error("bad module"));
-      const engine: RunningEngine = { command: (command) => commands.push(command), dispose: () => undefined };
-      return Promise.resolve(engine);
+      const engine: RunningEngine = {
+        command: (command) => commands.push(command),
+        dispose: () => {
+          disposed += 1;
+        },
+      };
+      return (options.engineGate ?? Promise.resolve()).then(() => engine);
     },
   });
   const sendControl = (control: FakeControl, message: ControlToWorker, app?: FakeAppPort) => service.receiveControl(control, message, app);
@@ -156,6 +166,8 @@ function rig(options: { owns?: boolean; failLoad?: boolean; keys?: StoredKey[]; 
     start,
     emit: (event: EngineEvent, timing?: BatcherTiming) => onEvent(event, timing),
     starts: () => starts,
+    disposed: () => disposed,
+    storeOpens: () => storeOpens,
     vaultSignal: async (signal: VaultSignal) => {
       triggerVaultSignal(signal);
       await new Promise((resolve) => setTimeout(resolve, 10));
@@ -172,6 +184,8 @@ const flushMicrotasks = async () => {
 };
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+const NOT_CONNECTED: GatewayOutcome = { status: "err", error: { code: "not_connected", manualActionRequired: false } };
 
 describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   test("탭 A가 주문한 뒤 닫혀도 워커가 결과를 감사에 보고하고 탭 B에 방송한다", async () => {
@@ -325,6 +339,151 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     const queryWire = r.commands.find((command) => command.type === "query_account") as Extract<EngineCommandWire, { type: "query_account" }>;
     r.emit({ type: "account_query_result", request: queryWire.request, outcome: { status: "ok", reply: { type: "done" } } } as EngineEvent);
     expect(port.got).toContainEqual({ type: "query_result", id: 2, outcome: { status: "ok", reply: { type: "done" } } });
+  });
+
+  test("같은 앱키의 시크릿·이름을 고쳐 저장하면 엔진에서 빼고 새 자격으로 다시 넣는다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const a = new FakeAppPort();
+    await r.start(a);
+    const id = await idOf(STORED_A);
+    r.commands.length = 0;
+    const fixed: StoredKey = { ...STORED_A, label: "주2", appSecret: "SYNTH-SECRET-A2" };
+    r.store.storedKeys = [fixed];
+    await r.vaultSignal("changed");
+    expect(r.commands).toEqual([
+      { type: "remove_key", id },
+      { type: "set_key_disabled", id, disabled: false },
+      { type: "add_key", id, key: fixed },
+    ]);
+    r.commands.length = 0;
+    await r.vaultSignal("changed");
+    expect(r.commands).toEqual([]);
+  });
+
+  test("한 탭이 잠근 뒤 다른 탭이 다시 열면 먼저 있던 탭에도 키를 다시 알리고 주문을 받는다", async () => {
+    const r = rig({ keys: [STORED_A], switchOn: true });
+    const a = new FakeAppPort();
+    const b = new FakeAppPort();
+    const controlA = await r.start(a);
+    await r.attach(new FakeControl(), b);
+    await settle();
+    await r.sendControl(controlA, { type: "lock" });
+    const lockedAt = a.got.length;
+    expect(a.got.at(-1)).toEqual({ type: "locked" });
+    await r.attach(new FakeControl(), b);
+    await settle();
+    const relisted = a.got.slice(lockedAt).filter((message) => message.type === "keys") as Extract<WorkerToApp, { type: "keys" }>[];
+    expect(relisted.at(-1)?.keys.map((key) => key.alias)).toEqual(["주"]);
+    await r.sendApp(a, { type: "order", id: 5, order: signed() });
+    await settle();
+    expect(r.commands).toContainEqual({ type: "place_order", key: KEY_ORDER, command: PLACE });
+  });
+
+  test("다시 여는 중에 붙은 탭은 키를 다 읽은 뒤에야 ready를 받는다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const a = new FakeAppPort();
+    const controlA = await r.start(a);
+    await r.sendControl(controlA, { type: "lock" });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const readKeys = r.store.keys;
+    r.store.keys = () => gate.then(readKeys);
+    const b = new FakeAppPort();
+    const c = new FakeAppPort();
+    const attachB = r.attach(new FakeControl(), b);
+    const attachC = r.attach(new FakeControl(), c);
+    await flushMicrotasks();
+    expect(b.types()).not.toContain("ready");
+    expect(c.types()).not.toContain("ready");
+    release();
+    await Promise.all([attachB, attachC]);
+    for (const port of [b, c]) {
+      const readyAt = port.types().indexOf("ready");
+      expect(readyAt).toBeGreaterThanOrEqual(0);
+      const replayed = port.got.slice(readyAt).find((message) => message.type === "keys") as Extract<WorkerToApp, { type: "keys" }>;
+      expect(replayed.keys.map((key) => key.alias)).toEqual(["주"]);
+    }
+  });
+
+  test("엔진을 싣는 중에 잠기면 주문 데스크를 열지 않아 의도를 남기지 않고 연결 안 됨으로 답한다", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const r = rig({ keys: [STORED_A], switchOn: true, engineGate: gate });
+    const a = new FakeAppPort();
+    const control = new FakeControl();
+    await r.attach(control, a);
+    const loading = r.sendControl(control, { type: "module", bytes: new ArrayBuffer(8) });
+    await r.sendControl(control, { type: "lock" });
+    release();
+    await loading;
+    await settle();
+    await r.sendApp(a, { type: "order", id: 3, order: signed() });
+    await settle();
+    expect(r.audit.intents).toEqual([]);
+    expect(a.got).toContainEqual({ type: "order_result", id: 3, key: KEY_ORDER, outcome: NOT_CONNECTED });
+  });
+
+  test("엔진이 키를 읽는 중에 잠기고 다른 탭이 바로 다시 열어도 그 탭은 키와 함께 ready를 받고 주문이 된다", async () => {
+    const r = rig({ keys: [STORED_A], switchOn: true });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const readKeys = r.store.keys;
+    r.store.keys = () => gate.then(readKeys);
+    const a = new FakeAppPort();
+    const control = new FakeControl();
+    await r.attach(control, a);
+    const loading = r.sendControl(control, { type: "module", bytes: new ArrayBuffer(8) });
+    await flushMicrotasks();
+    await r.sendControl(control, { type: "lock" });
+    const b = new FakeAppPort();
+    const reopening = r.attach(new FakeControl(), b);
+    release();
+    await Promise.all([loading, reopening]);
+    await settle();
+    const readyAt = b.types().indexOf("ready");
+    expect(readyAt).toBeGreaterThanOrEqual(0);
+    const replayed = b.got.slice(readyAt).find((message) => message.type === "keys") as Extract<WorkerToApp, { type: "keys" }>;
+    expect(replayed.keys.map((key) => key.alias)).toEqual(["주"]);
+    await r.sendApp(b, { type: "order", id: 4, order: signed() });
+    await settle();
+    expect(r.commands).toContainEqual({ type: "place_order", key: KEY_ORDER, command: PLACE });
+  });
+
+  test("첫 탭이 모듈을 읽지 못하면 다음 탭에 모듈을 청하고, 남은 탭이 없으면 불가를 알린 뒤 다음 인사에서 다시 싣는다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const a = new FakeAppPort();
+    const b = new FakeAppPort();
+    const controlA = new FakeControl();
+    const controlB = new FakeControl();
+    await r.attach(controlA, a);
+    await r.attach(controlB, b);
+    expect(controlA.got).toEqual([{ type: "need_module" }]);
+    expect(controlB.got).toEqual([]);
+    await r.sendControl(controlA, { type: "module_failed" });
+    expect(controlB.got).toEqual([{ type: "need_module" }]);
+    await r.sendControl(controlB, { type: "module_failed" });
+    expect(b.got).toContainEqual({ type: "unavailable", reason: "load_failed" });
+    const c = new FakeAppPort();
+    const controlC = new FakeControl();
+    await r.attach(controlC, c);
+    expect(controlC.got).toEqual([{ type: "need_module" }]);
+  });
+
+  test("저장소를 열지 못하면 띄운 엔진을 정리하고 다음 시도에서 저장소를 다시 연다", async () => {
+    const r = rig({ keys: [STORED_A], failStoreTimes: 1 });
+    const a = new FakeAppPort();
+    const control = new FakeControl();
+    await r.attach(control, a);
+    await r.sendControl(control, { type: "module", bytes: new ArrayBuffer(8) });
+    expect(a.got).toContainEqual({ type: "unavailable", reason: "load_failed" });
+    expect(r.disposed()).toBe(1);
+    const b = new FakeAppPort();
+    const controlB = new FakeControl();
+    await r.attach(controlB, b);
+    await r.sendControl(controlB, { type: "module", bytes: new ArrayBuffer(8) });
+    await settle();
+    expect(b.types()).toContain("ready");
+    expect(r.storeOpens()).toBe(2);
   });
 
   test("새로 붙은 탭은 409 뒤 되살린 주문을 명령과 함께 다시 받는다", async () => {

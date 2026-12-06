@@ -74,6 +74,13 @@ type Stage =
   | { readonly name: "loading"; readonly controls: Set<ControlPort>; readonly waitingApps: Set<AppPort> }
   | { readonly name: "running"; readonly engine: RunningEngine };
 
+interface AppliedKey {
+  readonly disabled: boolean;
+  readonly credential: string;
+}
+
+const credentialOf = (key: EngineWorkerKey["key"]): string => JSON.stringify([key.broker, key.label, key.appKey, key.appSecret, key.htsId ?? null, key.accountNo ?? null]);
+
 const NOT_CONNECTED: GatewayOutcome = { status: "err", error: { code: "not_connected", manualActionRequired: false } };
 
 function makeTarget(port: AppPort, measure: () => boolean): PortTarget {
@@ -100,9 +107,11 @@ export class EngineService {
   private readonly heldKeys = new Map<string, EngineWorkerKey>();
   private listing: readonly EngineKeyListing[] = [];
   private appOnlyAccounts: readonly AppOnlyAccountListing[] = [];
-  private readonly applied = new Map<string, boolean>();
+  private readonly applied = new Map<string, AppliedKey>();
   private appliedWants = "[]";
   private locked = false;
+  private lockEpoch = 0;
+  private keysLoading: Promise<void> | null = null;
   private claimFirst = false;
   private readonly owned = new Set<string>();
   private readonly elsewhere = new Set<string>();
@@ -142,6 +151,8 @@ export class EngineService {
         return this.attachApp(control, appPort, message.endpoints, message.auditOrigin, message.claimFirst === true, message.measure === true, message.tabLock);
       case "module":
         return this.load(message.bytes, control);
+      case "module_failed":
+        return this.moduleFailed(control);
       case "lock":
         return this.lock();
       case "bye":
@@ -204,8 +215,13 @@ export class EngineService {
   }
 
   private openStore(): Promise<WorkerStore> {
-    this.storePromise ??= this.deps.openStore();
-    return this.storePromise;
+    if (this.storePromise) return this.storePromise;
+    const opening = this.deps.openStore();
+    this.storePromise = opening;
+    opening.catch(() => {
+      if (this.storePromise === opening) this.storePromise = null;
+    });
+    return opening;
   }
 
   private ensureAppPort(port: AppPort, measure: boolean): AppPortState {
@@ -247,8 +263,6 @@ export class EngineService {
     this.endpoints ??= endpoints;
     this.auditOrigin ??= auditOrigin;
     this.watchAppPort(appPort, tabLock);
-    const wasLocked = this.locked;
-    this.locked = false;
     if (claimFirst && !this.claimFirst) {
       this.claimFirst = true;
       this.reconcile();
@@ -260,17 +274,43 @@ export class EngineService {
       case "other_engine":
         return appPort.postMessage({ type: "unavailable", reason: "other_engine" });
       case "loading":
+        this.locked = false;
         return this.askModule(control, appPort);
       case "running":
-        if (wasLocked) {
-          this.orderDesk?.beginStarting();
-          await this.reloadKeys(false);
-          if (this.locked) return;
-          void this.orderDesk?.start();
-        }
-        if (!this.appPorts.has(appPort)) return;
+        await (this.locked ? this.reopen() : this.keysLoading);
+        if (this.locked || !this.appPorts.has(appPort)) return;
         appPort.postMessage({ type: "ready", version: ENGINE_VERSION });
         return this.replay(appPort);
+    }
+  }
+
+  private reopen(): Promise<void> {
+    const epoch = this.lockEpoch;
+    this.locked = false;
+    this.orderDesk?.beginStarting();
+    return this.loadKeys(
+      this.reloadKeys(true).then(() => {
+        if (this.lockEpoch === epoch && !this.locked) void this.orderDesk?.start();
+      }),
+    );
+  }
+
+  private loadKeys(work: Promise<void>): Promise<void> {
+    const run = work.catch(() => undefined).finally(() => {
+      if (this.keysLoading === run) this.keysLoading = null;
+    });
+    this.keysLoading = run;
+    return run;
+  }
+
+  private moduleFailed(control: ControlPort): void {
+    if (this.stage.name !== "loading" || !this.stage.controls.delete(control)) return;
+    const next = this.stage.controls.values().next();
+    if (!next.done) return next.value.postMessage({ type: "need_module" });
+    const waitingApps = this.stage.waitingApps;
+    this.stage = { name: "idle" };
+    for (const waiter of waitingApps) {
+      if (this.appPorts.has(waiter)) waiter.postMessage({ type: "unavailable", reason: "load_failed" });
     }
   }
 
@@ -292,22 +332,23 @@ export class EngineService {
     if (this.stage.name !== "loading" || !this.endpoints || !this.auditOrigin) return;
     const waitingApps = this.stage.waitingApps;
     this.stage.controls.add(control);
-    let engine: RunningEngine;
-    let store: WorkerStore;
     const hooks: EngineStartHooks = {
       measure: () => this.isMeasuring(),
       epochNow: () => this.epochNow(),
       onOrderSend: (atMs) => this.orderDesk?.noteOrderSend(atMs),
     };
-    try {
-      [engine, store] = await Promise.all([this.deps.startEngine(bytes, this.endpoints, (event, timing) => this.engineEvent(event, timing), hooks), this.openStore()]);
-    } catch {
+    const [started, opened] = await Promise.allSettled([this.deps.startEngine(bytes, this.endpoints, (event, timing) => this.engineEvent(event, timing), hooks), this.openStore()]);
+    if (started.status === "rejected" || opened.status === "rejected") {
+      if (started.status === "fulfilled") started.value.dispose();
       this.stage = { name: "idle" };
       for (const waiter of waitingApps) {
         if (this.appPorts.has(waiter)) waiter.postMessage({ type: "unavailable", reason: "load_failed" });
       }
       return;
     }
+    const engine = started.value;
+    const store = opened.value;
+    const lockEpoch = this.lockEpoch;
     const sendOrder = (command: EngineCommandWire) => {
       if (this.stage.name === "running" && !this.locked) this.stage.engine.command(command);
     };
@@ -340,14 +381,19 @@ export class EngineService {
         else void this.reloadKeys();
       });
     }
-    this.orderDesk.beginStarting();
-    await this.reloadKeys(false);
+    if (this.locked) {
+      this.queryDesk.lock();
+      this.orderDesk.lock();
+    } else {
+      this.orderDesk.beginStarting();
+      await this.loadKeys(this.reloadKeys(false));
+    }
     for (const waiter of waitingApps) {
       if (!this.appPorts.has(waiter)) continue;
       waiter.postMessage({ type: "ready", version: ENGINE_VERSION });
       this.replay(waiter);
     }
-    void this.orderDesk.start();
+    if (!this.locked && this.lockEpoch === lockEpoch) void this.orderDesk.start();
   }
 
   private replay(port: AppPort): void {
@@ -391,6 +437,7 @@ export class EngineService {
 
   private lock(): void {
     this.locked = true;
+    this.lockEpoch += 1;
     this.owned.clear();
     this.elsewhere.clear();
     this.notifiedElsewhere.clear();
@@ -439,14 +486,21 @@ export class EngineService {
     }
     for (const [id, heldKey] of held) {
       const disabled = heldKey.disabled || (this.claimFirst && !this.owned.has(id));
+      const credential = credentialOf(heldKey.key);
       const known = this.applied.get(id);
-      if (known === undefined) {
+      if (known !== undefined && known.credential !== credential) {
+        engine.command({ type: "remove_key", id });
+        this.applied.delete(id);
+        this.notifiedElsewhere.delete(id);
+      }
+      const applied = this.applied.get(id);
+      if (applied === undefined) {
         engine.command({ type: "set_key_disabled", id, disabled });
         engine.command({ type: "add_key", id, key: heldKey.key });
-        this.applied.set(id, disabled);
-      } else if (known !== disabled) {
+        this.applied.set(id, { disabled, credential });
+      } else if (applied.disabled !== disabled) {
         engine.command({ type: "set_key_disabled", id, disabled });
-        this.applied.set(id, disabled);
+        this.applied.set(id, { disabled, credential });
       }
       if (this.elsewhere.has(id) && !this.notifiedElsewhere.has(id)) {
         engine.command({ type: "key_in_use_elsewhere", id });

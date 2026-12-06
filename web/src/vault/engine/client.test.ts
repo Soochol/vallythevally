@@ -96,5 +96,20 @@ describe("금고 페이지의 엔진 클라이언트(직통 포트 넘기기)", 
     broken.control.fromWorker({ type: "need_module" });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(broken.unavailable).toEqual(["load_failed"]);
+    expect(broken.control.sent.at(-1)?.message).toEqual({ type: "module_failed" });
+  });
+
+  test("탭 잠금을 받기 전에 작별하면 늦게 받은 잠금을 바로 놓고 워커에 붙지 않는다", async () => {
+    let grant!: (handle: TabLockHandle) => void;
+    let released = 0;
+    const r = rig({ tabLock: () => new Promise<TabLockHandle>((resolve) => (grant = resolve)) });
+    r.client.hello();
+    r.client.bye();
+    grant({ name: "tikk-engine-tab:1", release: () => { released += 1; } });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(released).toBe(1);
+    expect(r.control.sent.filter((sent) => sent.message.type === "attach_app")).toEqual([]);
+    expect(r.handedOff).toEqual([]);
   });
 });

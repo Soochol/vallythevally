@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { toBase64url } from "../bytes";
 import { keyFingerprint, type StoredKey } from "../store";
-import { connectsDirect, engineKeySet, setEngineKeyDisabled } from "./keys";
+import { connectsDirect, engineKeySet, setEngineKeyDisabled, vaultChangeOf } from "./keys";
 
 const kiwoom: StoredKey = { broker: "kiwoom", label: "키움 1", appKey: "SYNTH-APPKEY-1", appSecret: "SYNTH-SECRET-1" };
 const kiwoomTwo: StoredKey = { broker: "kiwoom", label: "키움 2", appKey: "SYNTH-APPKEY-2", appSecret: "SYNTH-SECRET-2" };
@@ -44,5 +44,12 @@ describe("엔진에 먹일 키", () => {
     expect((await engineKeySet(store)).workerKeys.map((key) => key.disabled)).toEqual([true, false]);
     await setEngineKeyDisabled(store, first, false);
     expect(store.saved()).toEqual([]);
+  });
+
+  test("다른 탭의 금고 바뀜 신호는 저장과 삭제를 구별하고 잠금 신호는 키 바뀜으로 읽지 않는다", () => {
+    expect(vaultChangeOf("key_saved")).toBe("key_saved");
+    expect(vaultChangeOf("key_removed")).toBe("key_removed");
+    expect(vaultChangeOf("lock")).toBeNull();
+    expect(vaultChangeOf("changed")).toBeNull();
   });
 });

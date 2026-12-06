@@ -36,6 +36,7 @@ export class EngineClient {
   private control: ClientControlPort | null = null;
   private tabLockPromise: Promise<TabLockHandle> | null = null;
   private tabLock: TabLockHandle | null = null;
+  private generation = 0;
 
   constructor(
     private readonly deps: EngineClientDeps,
@@ -68,11 +69,13 @@ export class EngineClient {
     };
     if (!this.deps.holdTabLock) return attach();
     if (this.tabLock) return attach(this.tabLock.name);
-    this.tabLockPromise ??= this.deps.holdTabLock().then((handle) => {
+    const generation = this.generation;
+    this.tabLockPromise ??= this.deps.holdTabLock();
+    void this.tabLockPromise.then((handle) => {
+      if (this.generation !== generation) return handle.release();
       this.tabLock = handle;
-      return handle;
+      attach(handle.name);
     });
-    void this.tabLockPromise.then((handle) => attach(handle.name));
   }
 
   lock(): void {
@@ -80,6 +83,7 @@ export class EngineClient {
   }
 
   bye(): void {
+    this.generation += 1;
     const tabLock = this.tabLock?.name;
     this.control?.postMessage(tabLock ? { type: "bye", tabLock } : { type: "bye" });
     this.tabLock?.release();
@@ -91,7 +95,10 @@ export class EngineClient {
     if (message.type !== "need_module") return;
     void this.deps.loadModule().then(
       (bytes) => this.control?.postMessage({ type: "module", bytes }, [bytes]),
-      () => this.sink.unavailable("load_failed"),
+      () => {
+        this.control?.postMessage({ type: "module_failed" });
+        this.sink.unavailable("load_failed");
+      },
     );
   }
 }

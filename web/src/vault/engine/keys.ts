@@ -1,10 +1,12 @@
 import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import { toBase64url } from "../bytes";
 import { isBroker, isBrokerAccount } from "../brokerKeys";
-import type { EngineKeyListing, VaultBroker } from "../protocol";
+import type { EngineKeyListing, VaultBroker, VaultChangeReason } from "../protocol";
 import { keyFingerprint, type StoredKey } from "../store";
 
 export const VAULT_CHANGED_CHANNEL = "tikk-vault-changed";
+
+export const vaultChangeOf = (data: unknown): VaultChangeReason | null => (data === "key_saved" || data === "key_removed" ? data : null);
 
 export interface EngineWorkerKey {
   readonly id: string;

@@ -34,6 +34,7 @@ export interface OrderTiming {
 export type ControlToWorker =
   | { readonly type: "attach_app"; readonly endpoints: EngineEndpoints; readonly auditOrigin: string; readonly claimFirst?: boolean; readonly measure?: boolean; readonly tabLock?: string }
   | { readonly type: "module"; readonly bytes: ArrayBuffer }
+  | { readonly type: "module_failed" }
   | { readonly type: "lock" }
   | { readonly type: "bye"; readonly tabLock?: string };
 

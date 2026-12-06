@@ -4,10 +4,10 @@ import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
 import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
 import type { EngineClient } from "./engine/client";
-import { VAULT_CHANGED_CHANNEL } from "./engine/keys";
+import { VAULT_CHANGED_CHANNEL, vaultChangeOf } from "./engine/keys";
 import { checkPublicIp } from "./engine/publicIp";
 import { startPageEngine } from "./engine/page";
-import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
+import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker, type VaultChangeReason, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 
@@ -74,8 +74,9 @@ class Vault {
     window.addEventListener("message", (event) => void this.onMessage(event));
     if (this.vaultChannel) {
       this.vaultChannel.onmessage = (event) => {
-        if (event.data !== "changed") return;
-        void this.refresh().then(() => this.reply({ type: "changed", reason: "key_saved", status: this.status() }));
+        const reason = vaultChangeOf(event.data);
+        if (reason === null) return;
+        void this.refresh().then(() => this.reply({ type: "changed", reason, status: this.status() }));
       };
     }
     window.addEventListener("pagehide", () => {
@@ -119,8 +120,8 @@ class Vault {
     return this.engineClient;
   }
 
-  private notifyVaultChanged(): void {
-    this.vaultChannel?.postMessage("changed");
+  private notifyVaultChanged(reason: VaultChangeReason): void {
+    this.vaultChannel?.postMessage(reason);
   }
 
   private async onMessage(event: MessageEvent): Promise<void> {
@@ -195,7 +196,7 @@ class Vault {
         this.connected = false;
         this.brokers = [];
         await this.refresh();
-        this.notifyVaultChanged();
+        this.notifyVaultChanged("key_saved");
         this.note.textContent = `키 ${opened.keys.length}개를 이 기기 금고에 되살렸습니다.`;
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
@@ -308,7 +309,7 @@ class Vault {
     await this.store.saveKeys(keys);
     this.connected = false;
     await this.refresh();
-    this.notifyVaultChanged();
+    this.notifyVaultChanged("key_removed");
     this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
     this.reply({ type: "changed", reason: "key_removed", status: this.status() });
   }
@@ -493,7 +494,7 @@ class Vault {
     this.connected = false;
     this.brokers = [];
     await this.refresh();
-    this.notifyVaultChanged();
+    this.notifyVaultChanged("key_saved");
     this.note.textContent = "키를 저장했습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
   }
