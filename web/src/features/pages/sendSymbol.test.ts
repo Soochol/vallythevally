@@ -126,7 +126,7 @@ test("F13: 차트를 닫거나 연동 해제해 비차트 창만 남은 그룹�
   expect(symbols()).toEqual({ c0: "000660" });
   expect(visited).toEqual(["/"]);
 
-  useLayoutStore.getState().sendSymbolToLink("b", windowId("c1"), { code: "035420" }, { requireChart: true });
+  useLayoutStore.getState().sendSymbolToChart("b", windowId("c1"), { code: "035420" });
   expect(symbols()).toEqual({ c0: "035420" });
 
   const layout2 = buildLayout(DEFAULT_LAYOUT.id, "a", "b");
@@ -137,4 +137,27 @@ test("F13: 차트를 닫거나 연동 해제해 비차트 창만 남은 그룹�
   useLayoutStore.getState().setLink(windowId("c1"), null, windowId("c0"));
   expect(useLayoutStore.getState().lastUsedLink).toBeNull();
   expect(readLastLink()).toBeNull();
+});
+
+test("F27: lastUsedLink 차트가 잠겨 있으면 다른 미잠금 차트로 폴백하고, 모든 차트가 잠겨 있으면 groupSymbols를 바꾸지 않고 잠금 안내를 띄운다", () => {
+  const layout = buildLayout(DEFAULT_LAYOUT.id, "a", "b");
+  useLayoutStore.getState().load(layout);
+  useLayoutStore.getState().setLink(windowId("c1"), "b", windowId("c0"));
+  useLayoutStore.getState().toggleWindowLock(windowId("c1"), windowId("c0"));
+  useSelectionStore.setState({ activeCell: windowId("c1"), toast: null });
+
+  expect(resolvePageTargetLink()).toBe("a");
+  sendSymbolToLinkedChart(SK, () => {});
+  expect(symbols()).toEqual({ c0: "000660", c1: "005930" });
+  expect(useLayoutStore.getState().groupSymbols.b).toBe("005930");
+  expect(useLayoutStore.getState().groupSymbols.a).toBe("000660");
+  expect(useSelectionStore.getState().toast).toBeNull();
+
+  useLayoutStore.getState().toggleWindowLock(windowId("c0"), windowId("c0"));
+  useSelectionStore.setState({ activeCell: windowId("c1"), toast: null });
+  sendSymbolToLinkedChart({ code: "035420", name: "NAVER" }, () => {});
+  expect(symbols()).toEqual({ c0: "000660", c1: "005930" });
+  expect(useLayoutStore.getState().groupSymbols.a).toBe("000660");
+  expect(useLayoutStore.getState().groupSymbols.b).toBe("005930");
+  expect(useSelectionStore.getState().toast?.text).toBe("종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.");
 });

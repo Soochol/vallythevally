@@ -204,4 +204,38 @@ describe("SearchDialog", () => {
     expect(useSelectionStore.getState().toast?.text).toBe("종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.");
     client.clear();
   });
+
+  it("F27: lastUsedLink가 null이고 미연동 비추종 창이 활성일 때 기본 색(a)에 비차트 창만 있으면 실제 미잠금 차트 그룹에 연다", async () => {
+    useLayoutStore.setState((s) => ({
+      layout: {
+        ...s.layout,
+        windows: [
+          { ...chartWindow(s.layout, windowId("cell-0")), link: "b", symbol: "005930" },
+          { id: windowId("trades"), link: "a", kind: "trades" },
+          { id: windowId("watchlist"), link: null, kind: "watchlist" },
+        ],
+      },
+      lastUsedLink: null,
+      lockedWindows: [],
+      groupSymbols: { a: "005930", b: "005930" },
+    }));
+    touchWindow(windowId("watchlist"));
+    useSelectionStore.setState({ activeCell: windowId("cell-0"), toast: null });
+    useSelectionStore.getState().openSearch("open");
+
+    const { client } = renderWithProviders(<SearchDialog />);
+    const input = screen.getByRole("combobox", { name: "종목 검색" });
+    fireEvent.change(input, { target: { value: "000660" } });
+    await waitFor(() => {
+      const option = screen.getByRole("option", { name: /000660/ });
+      expect(option.getAttribute("aria-disabled")).toBe("false");
+    });
+
+    fireEvent.click(screen.getByRole("option", { name: /000660/ }));
+    const state = useLayoutStore.getState();
+    expect(chartWindow(state.layout, windowId("cell-0")).symbol).toBe("000660");
+    expect(state.groupSymbols.b).toBe("000660");
+    expect(state.groupSymbols.a).toBe("005930");
+    client.clear();
+  });
 });

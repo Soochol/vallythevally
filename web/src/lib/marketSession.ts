@@ -39,7 +39,7 @@ export function isTradingHoursKst(unixSeconds: UnixSeconds): boolean {
   return second >= clockSec(8, 0) && second < clockSec(20, 0);
 }
 
-export function isMarketOpenForDay(unixSeconds: UnixSeconds, closedToday?: boolean): boolean {
+function isMarketOpenForDay(unixSeconds: UnixSeconds, closedToday?: boolean): boolean {
   if (closedToday === true) return false;
   if (closedToday === false) return isTradingHoursKst(unixSeconds);
   return isMarketOpen(unixSeconds);
@@ -69,8 +69,8 @@ export interface MarketDayState {
 
 export function describeMarketDay(nowSec: UnixSeconds, serverClosed?: boolean): MarketDayState {
   const closedToday = serverClosed ?? isWeekendKst(nowSec);
-  const openNow = isMarketOpenForDay(nowSec, closedToday);
   const session = marketSession(nowSec, closedToday);
+  const openNow = session !== "closed";
   const sessionLabel = sessionLabelOf(session, closedToday);
   return { closedToday, openNow, session, sessionLabel };
 }
