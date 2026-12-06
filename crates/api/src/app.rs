@@ -541,8 +541,7 @@ async fn gateway_audit(State(state): Shared, headers: HeaderMap, body: Bytes) ->
     if !record.from_gateway() {
         return Err(ApiError::invalid_request("게이트웨이가 남기는 감사 사건이 아닙니다"));
     }
-    state.store.mirror_gateway_order_event(record.account, record.at_ms, &record.event).await?;
-    state.store.append_audit(record.account, record.at_ms, record.device_key, record.event).await?;
+    state.store.record_gateway_audit(record.account, record.at_ms, record.device_key, record.event).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

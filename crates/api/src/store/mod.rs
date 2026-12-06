@@ -617,8 +617,8 @@ impl Store {
         dispatch!(self.record_order_result(account, device_key, key, result, at_ms))
     }
 
-    pub async fn mirror_gateway_order_event(&self, account: AccountId, at_ms: i64, event: &AuditEvent) -> Result<(), sqlx::Error> {
-        dispatch!(self.mirror_gateway_order_event(account, at_ms, event))
+    pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+        dispatch!(self.record_gateway_audit(account, at_ms, device_key, event))
     }
 
     pub async fn gateway_drain(&self, since_ms: i64, unresolved_since_ms: i64) -> Result<GatewayDrain, sqlx::Error> {

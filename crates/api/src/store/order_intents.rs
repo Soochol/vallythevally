@@ -110,7 +110,12 @@ impl MemoryStore {
         OrderResultOutcome::Recorded
     }
 
-    pub fn mirror_gateway_order_event(&self, account: AccountId, at_ms: i64, event: &AuditEvent) {
+    pub fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) {
+        self.mirror_gateway_order_event(account, at_ms, &event);
+        self.append_audit(account, at_ms, device_key, event);
+    }
+
+    fn mirror_gateway_order_event(&self, account: AccountId, at_ms: i64, event: &AuditEvent) {
         let mut table = self.order_rows();
         match event {
             AuditEvent::OrderIntent { idempotency_key, command } => {

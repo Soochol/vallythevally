@@ -67,36 +67,12 @@ impl PgStore {
         Ok(OrderResultOutcome::Recorded)
     }
 
-    pub async fn mirror_gateway_order_event(&self, account: AccountId, at_ms: i64, event: &AuditEvent) -> Result<(), sqlx::Error> {
-        let owner = account.as_bytes().as_slice();
-        match event {
-            AuditEvent::OrderIntent { idempotency_key, command } => {
-                let target = command.target();
-                sqlx::query(MIRROR_INTENT)
-                    .bind(owner)
-                    .bind(idempotency_key.as_str())
-                    .bind(i16::from(target.broker.wire()))
-                    .bind(target.broker_account.as_str())
-                    .bind(command_text(command))
-                    .bind(OrderAuditOrigin::Gateway.label())
-                    .bind(at_ms)
-                    .execute(&self.pool)
-                    .await?;
-            }
-            AuditEvent::OrderResult { idempotency_key, result } => {
-                let query = match (result.settles(OrderIntentKind::Place), result.settles(OrderIntentKind::Cancel)) {
-                    (true, true) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL"),
-                    (false, true) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL AND kind <> 'place'"),
-                    (false, false) => None,
-                    (true, false) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL AND kind = 'place'"),
-                };
-                if let Some(sql) = query {
-                    sqlx::query(sql).bind(result_text(result)).bind(at_ms).bind(owner).bind(idempotency_key.as_str()).execute(&self.pool).await?;
-                }
-            }
-            _ => {}
-        }
-        Ok(())
+    pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+        let mut transaction = self.pool.begin().await?;
+        sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE").bind(account.as_bytes().as_slice()).fetch_optional(&mut *transaction).await?;
+        mirror_gateway_order_event_in(&mut transaction, account, at_ms, &event).await?;
+        append_audit_in(&mut transaction, account, at_ms, device_key, event).await?;
+        transaction.commit().await
     }
 
     pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
@@ -106,4 +82,36 @@ impl PgStore {
     pub async fn order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
         sqlx::query_scalar("SELECT COUNT(*) FROM order_intents WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_one(&self.pool).await
     }
+}
+
+async fn mirror_gateway_order_event_in(connection: &mut sqlx::PgConnection, account: AccountId, at_ms: i64, event: &AuditEvent) -> Result<(), sqlx::Error> {
+    let owner = account.as_bytes().as_slice();
+    match event {
+        AuditEvent::OrderIntent { idempotency_key, command } => {
+            let target = command.target();
+            sqlx::query(MIRROR_INTENT)
+                .bind(owner)
+                .bind(idempotency_key.as_str())
+                .bind(i16::from(target.broker.wire()))
+                .bind(target.broker_account.as_str())
+                .bind(command_text(command))
+                .bind(OrderAuditOrigin::Gateway.label())
+                .bind(at_ms)
+                .execute(&mut *connection)
+                .await?;
+        }
+        AuditEvent::OrderResult { idempotency_key, result } => {
+            let query = match (result.settles(OrderIntentKind::Place), result.settles(OrderIntentKind::Cancel)) {
+                (true, true) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL"),
+                (false, true) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL AND kind <> 'place'"),
+                (false, false) => None,
+                (true, false) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL AND kind = 'place'"),
+            };
+            if let Some(sql) = query {
+                sqlx::query(sql).bind(result_text(result)).bind(at_ms).bind(owner).bind(idempotency_key.as_str()).execute(&mut *connection).await?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
