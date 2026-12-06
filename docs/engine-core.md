@@ -39,7 +39,7 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `SetKeyDisabled { id, disabled }` | 이 기기에서 "이 키 쓰지 않기". 켜면 세션을 닫고 몫을 넘긴다 |
 | `KeyInUseElsewhere { id }` | 키 주인이 다른 기기다. 그 키를 막고 몫을 넘긴다 |
 | `RetryKey { id }` | 막힌 키를 풀고 토큰을 다시 받는다. 8005 자동 재발급 금지 규칙이라 사용자 입력이나 새 입력일 때만 부른다 |
-| `WantSymbols { symbols }` | 실시간으로 받고 싶은 종목(우선순위 순서). 자리 풀이 키별로 나눈다. 주식 6자리 코드와 지수 3자리 코드(`001`)를 모두 받는다 |
+| `WantSymbols { symbols }` | 실시간으로 받고 싶은 종목(우선순위 순서). 입구 한 곳에서 `domain` 파서로 주식 6자리 코드와 지수 표준 이름(`IDX:001`, 3자리 `001` 포함)을 해석해 자리 풀에 넘긴다. 해석하지 못한 이름은 자리를 차지하지 않고 `InvalidSymbols` 사건으로 알린다 |
 | `WantVi { wanted }` | VI(`1h`) 알림을 받을지. 받으면 소켓이 `connected`인 키 가운데 하나(키 id가 가장 앞선 키)에만 한 번 등록하고, 그 키가 멈추면 다른 키로 옮긴다 |
 | `TokenRejected { id }` | 호스트가 빌려 준 토큰이 REST에서 8005로 거절됐다고 알린다. 그 키를 `TokenRejected`로 막고 `RetryKey`만 푼다. 모르는 키는 무시한다 |
 | `IpRejected { id }` | 호스트가 빌려 준 토큰이 8050을 맞았다고 알린다. 엔진 스스로 8050을 본 것과 같게 풀 전체를 멈춘다 |
@@ -77,6 +77,27 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `AccountQueryResult { request, outcome }` | `QueryAccount`의 답이다. `outcome`은 `GatewayOutcome`이고 `reply`는 `Balance`·`Holdings`·`OpenOrders`·`Fills`·`BuyingPower`다 |
 | `OrderResolved { key, order_no, by }` | 대조·확정이 끝났다. `by`는 `probe`·`fill_notice`·`user`이고 `order_no`가 없으면 내지 않은 것이다 |
 | `OrderRefusal { key, text }` | 거절 결과 옆에 보여도 되는 중립 문구. 증권사 이름·코드가 없는 사유만 나온다(지금은 주문 불가 종목 하나) |
+| `InvalidSymbols { symbols }` | `WantSymbols`에서 해석하지 못한 종목 이름 목록. 이 이름들은 자리 풀에 들어가지 않는다 |
+
+## 키 단계와 불변식
+
+키 하나의 상태는 `KeyPhase` 열거형 하나로 관리하고, 단계 전이는 `enter` 한 곳에서만 수행한다. 재시도 시각과 진행 중인 호출 번호는 그 단계의 변형 안에만 두어, 단계를 떠나면 타입에서 함께 사라진다.
+
+```text
+Parked(Disabled | InUseElsewhere | TokenRejected | TokenLost | IpRegistrationNeeded | Idle)
+  └▶ Issuing { call } ──성공──▶ Authed { token, refresh, socket, account }
+        └─일시 실패─▶ Backoff { until } ──시각 도달──▶ Issuing { call }
+  어느 단계에서든 ──끄기·남이 가져감·8005·8050·삭제──▶ Parked (진행 중 토큰·계좌 호출 취소, 소켓 닫기, 대기 주문·읽기 끝맺음)
+```
+
+`Authed` 안에서는 소켓(`Opening`·`LoggingIn`·`Registering`·`Live`·`Backoff { until }`), 토큰 갱신(`Scheduled { at_ms }`·`Refreshing { call }`·`None`), 계좌 확인(`Known`·`Asking { call }`·`Backoff { until }`)이 하위 단계로 움직인다.
+
+엔진은 다음 네 불변식을 타입과 고정 씨앗 무작위 시험(`crates/direct-engine/tests/invariants.rs`)으로 지킨다.
+
+- **I1 끝맺음**: 장부에 `begin`한 주문은 정확히 한 번 `OrderResult`를 낸다. 8050 정지(`halt`), 키 삭제, 키 비활성·차단으로 키가 빠질 때도 대기 줄(`queued`)을 비우지 않고 하나씩 안 보냄(`unsent`) 결과로 끝맺는다.
+- **I2 쓸 수 있을 때만**: 토큰 요청(`au10001`), 소켓 열기(`WsOpen`), `LOGIN`은 그 순간 키가 쓸 수 있는 상태(`Issuing`·`Authed`)일 때만 나간다. 단계를 떠난 뒤 늦게 온 토큰 응답·소켓 열림은 호출 번호와 단계가 맞지 않아 버린다.
+- **I3 깨움 시각**: `step(now, Input::Tick)`이 끝난 뒤 `next_wake_ms()`는 없거나 `now`보다 뒤다. 깨움 시각은 그것을 소비할 단계 안에만 있다.
+- **I4 표준 이름**: 구독 종목은 `WantSymbols` 입구 한 곳에서 `domain` 파서로 해석한다(`IDX:001` 포함). 해석하지 못한 이름은 자리를 차지하지 않고 `InvalidSymbols` 사건으로 알린다.
 
 ## 키와 토큰
 

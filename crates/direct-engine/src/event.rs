@@ -48,6 +48,7 @@ pub enum EngineEvent {
     OrderResolved { key: IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy },
     AccountQueryResult { request: u64, outcome: GatewayOutcome },
     RestResult { request: u64, outcome: RestOutcome },
+    InvalidSymbols { symbols: Vec<SymbolCode> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

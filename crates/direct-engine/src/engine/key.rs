@@ -15,121 +15,342 @@ use crate::call::{HttpCall, HttpResult, Output};
 use crate::event::{EngineEvent, KeyView};
 use crate::market::Market;
 
-use super::{Engine, Pending};
+use super::reads::Purpose;
+use super::{Engine, Pending, TOKEN_REFRESH_MARGIN_MS};
 
-pub(super) enum Token {
-    Absent,
-    Ready { value: SecretText, expires_ms: Option<i64> },
-    Retry { at_ms: i64 },
-    Rejected,
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum ParkReason {
+    Disabled,
+    InUseElsewhere,
+    TokenRejected,
+    TokenLost,
+    IpRegistrationNeeded,
+    Idle,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Socket {
-    Closed,
+pub(super) enum TokenRefresh {
+    Scheduled { at_ms: i64 },
+    Refreshing { call: u64 },
+    None,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum SocketPhase {
     Opening,
     LoggingIn,
     Registering,
     Live,
+    Backoff { until: i64 },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum AccountPhase {
+    Known,
+    Asking { call: Option<u64> },
+    Backoff { until: i64 },
+}
+
+pub(super) enum KeyPhase {
+    Parked(ParkReason),
+    Issuing { call: u64 },
+    Backoff { until: i64 },
+    Authed { token: SecretText, refresh: TokenRefresh, socket: SocketPhase, account: AccountPhase },
+}
+
+pub(super) enum PhaseTarget {
+    Parked(ParkReason),
+    Issue,
+    Backoff { until: i64 },
+    Authed { token: SecretText, refresh: TokenRefresh },
 }
 
 pub(super) struct Entry {
     pub(super) key: BrokerKey,
-    pub(super) token: Token,
-    pub(super) issuing: bool,
-    pub(super) asking_account: bool,
-    pub(super) account_retry_at_ms: Option<i64>,
-    pub(super) socket: Socket,
-    pub(super) socket_retry_at_ms: Option<i64>,
+    pub(super) phase: KeyPhase,
     pub(super) shown: Option<KeyView>,
     pub(super) market: Market,
 }
 
+impl Entry {
+    pub(super) fn socket_is_live(&self) -> bool {
+        matches!(self.phase, KeyPhase::Authed { socket: SocketPhase::Live, .. })
+    }
+
+    pub(super) fn next_wake_ms(&self) -> Option<i64> {
+        match &self.phase {
+            KeyPhase::Parked(_) | KeyPhase::Issuing { .. } => None,
+            KeyPhase::Backoff { until } => Some(*until),
+            KeyPhase::Authed { refresh, socket, account, .. } => {
+                let refresh_at = match refresh {
+                    TokenRefresh::Scheduled { at_ms } => Some(*at_ms),
+                    TokenRefresh::Refreshing { .. } | TokenRefresh::None => None,
+                };
+                let socket_at = match socket {
+                    SocketPhase::Backoff { until } => Some(*until),
+                    SocketPhase::Live => self.market.deadline_ms(),
+                    SocketPhase::Opening | SocketPhase::LoggingIn | SocketPhase::Registering => None,
+                };
+                let account_at = match account {
+                    AccountPhase::Backoff { until } => Some(*until),
+                    AccountPhase::Known | AccountPhase::Asking { .. } => None,
+                };
+                refresh_at.into_iter().chain(socket_at).chain(account_at).min()
+            }
+        }
+    }
+}
+
 impl Engine {
+    pub(super) fn enter(&mut self, now_ms: i64, id: KeyId, target: PhaseTarget, out: &mut Vec<Output>) {
+        if !self.keys.contains_key(&id) {
+            return;
+        }
+        match target {
+            PhaseTarget::Parked(reason) => {
+                self.leave_phase(id, out);
+                if let Some(entry) = self.keys.get_mut(&id) {
+                    entry.phase = KeyPhase::Parked(reason);
+                }
+                let fail_code = match reason {
+                    ParkReason::IpRegistrationNeeded => GatewayErrorCode::AuthBlocked,
+                    _ => GatewayErrorCode::NotConnected,
+                };
+                self.drain_key_queues(now_ms, id, fail_code, out);
+            }
+            PhaseTarget::Backoff { until } => {
+                if !self.usable(id) {
+                    let reason = self.park_reason_for(id);
+                    self.enter(now_ms, id, PhaseTarget::Parked(reason), out);
+                    return;
+                }
+                self.leave_phase(id, out);
+                if let Some(entry) = self.keys.get_mut(&id) {
+                    entry.phase = KeyPhase::Backoff { until };
+                }
+                self.drain_key_queues(now_ms, id, GatewayErrorCode::NotConnected, out);
+            }
+            PhaseTarget::Issue => {
+                if !self.usable(id) {
+                    return;
+                }
+                let action = match self.keys.get(&id).map(|entry| &entry.phase) {
+                    Some(KeyPhase::Issuing { .. }) | Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { .. }, .. }) | None => return,
+                    Some(KeyPhase::Authed { .. }) => true,
+                    Some(KeyPhase::Parked(_) | KeyPhase::Backoff { .. }) => false,
+                };
+                let call_id = self.fresh_id();
+                let body = {
+                    let Some(entry) = self.keys.get_mut(&id) else { return };
+                    if action {
+                        if let KeyPhase::Authed { refresh, .. } = &mut entry.phase {
+                            *refresh = TokenRefresh::Refreshing { call: call_id };
+                        }
+                    } else {
+                        entry.phase = KeyPhase::Issuing { call: call_id };
+                    }
+                    serde_json::json!({ "grant_type": "client_credentials", "appkey": entry.key.app_key.expose(), "secretkey": entry.key.app_secret.expose() }).to_string()
+                };
+                self.pending.insert(call_id, Pending::Token(id));
+                out.push(Output::Http(HttpCall { id: call_id, path: Endpoint::ISSUE.path().to_owned(), api_id: Endpoint::ISSUE.as_str().to_owned(), token: None, body: SecretText::new(body), continue_key: None }));
+            }
+            PhaseTarget::Authed { token, refresh } => {
+                if !self.usable(id) {
+                    return;
+                }
+                let already_authed = matches!(self.keys.get(&id).map(|entry| &entry.phase), Some(KeyPhase::Authed { .. }));
+                if already_authed {
+                    if let Some(entry) = self.keys.get_mut(&id)
+                        && let KeyPhase::Authed { token: slot, refresh: refresh_slot, .. } = &mut entry.phase
+                    {
+                        *slot = token;
+                        *refresh_slot = refresh;
+                    }
+                    return;
+                }
+                self.leave_phase(id, out);
+                let ask = {
+                    let Some(entry) = self.keys.get_mut(&id) else { return };
+                    let ask = self.learn_account && entry.key.account_no.is_none();
+                    entry.phase = KeyPhase::Authed { token, refresh, socket: SocketPhase::Opening, account: AccountPhase::Known };
+                    ask
+                };
+                out.push(Output::WsOpen { key: id });
+                if ask {
+                    self.ask_account(now_ms, id, out);
+                }
+            }
+        }
+    }
+
+    fn leave_phase(&mut self, id: KeyId, out: &mut Vec<Output>) {
+        let Some(entry) = self.keys.get_mut(&id) else { return };
+        match &entry.phase {
+            KeyPhase::Parked(_) | KeyPhase::Backoff { .. } => {}
+            KeyPhase::Issuing { call } => {
+                self.pending.remove(call);
+            }
+            KeyPhase::Authed { refresh, socket, account, .. } => {
+                if let TokenRefresh::Refreshing { call } = refresh {
+                    self.pending.remove(call);
+                }
+                if let AccountPhase::Asking { call: Some(call) } = account {
+                    self.pending.remove(call);
+                }
+                if !matches!(socket, SocketPhase::Backoff { .. }) {
+                    out.push(Output::WsClose { key: id });
+                }
+                entry.market.reset();
+            }
+        }
+    }
+
+    fn drain_key_queues(&mut self, now_ms: i64, id: KeyId, code: GatewayErrorCode, out: &mut Vec<Output>) {
+        let mut kept_orders = Vec::with_capacity(self.queued.len());
+        let mut drop_orders = Vec::new();
+        for item in std::mem::take(&mut self.queued) {
+            if item.1.key == id {
+                drop_orders.push(item.1);
+            } else {
+                kept_orders.push(item);
+            }
+        }
+        self.queued = kept_orders;
+        for sent in drop_orders {
+            self.unsent(sent.idempotency, code, out);
+        }
+        let mut kept_reads = Vec::with_capacity(self.queued_reads.len());
+        let mut drop_reads = Vec::new();
+        for item in std::mem::take(&mut self.queued_reads) {
+            if item.1.key == id {
+                drop_reads.push(item.1);
+            } else {
+                kept_reads.push(item);
+            }
+        }
+        self.queued_reads = kept_reads;
+        for read in drop_reads {
+            if !matches!(read.purpose, Purpose::Account) {
+                self.read_failed(now_ms, read, code, out);
+            }
+        }
+    }
+
     pub(super) fn add_key(&mut self, now_ms: i64, id: KeyId, key: BrokerKey, out: &mut Vec<Output>) {
         if key.broker != Broker::Kiwoom {
             out.push(Output::Event(EngineEvent::Key { key: id, view: KeyView::Unsupported }));
             return;
         }
-        self.keys.entry(id).or_insert(Entry { key, token: Token::Absent, issuing: false, asking_account: false, account_retry_at_ms: None, socket: Socket::Closed, socket_retry_at_ms: None, shown: None, market: Market::default() });
+        if self.keys.contains_key(&id) {
+            return;
+        }
+        self.keys.insert(id, Entry { key, phase: KeyPhase::Parked(ParkReason::Idle), shown: None, market: Market::default() });
         let plan = self.pool.add_key(id);
         self.apply_plan(now_ms, plan, out);
-        self.issue_token(id, out);
+        if self.usable(id) {
+            self.enter(now_ms, id, PhaseTarget::Issue, out);
+        } else {
+            let reason = self.park_reason_for(id);
+            if let Some(entry) = self.keys.get_mut(&id) {
+                entry.phase = KeyPhase::Parked(reason);
+            }
+        }
+    }
+
+    pub(super) fn remove_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        if self.keys.contains_key(&id) {
+            self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);
+            self.keys.remove(&id);
+        }
+        let plan = self.pool.remove_key(id);
+        self.apply_plan(now_ms, plan, out);
+    }
+
+    pub(super) fn set_key_disabled(&mut self, now_ms: i64, id: KeyId, disabled: bool, out: &mut Vec<Output>) {
+        let plan = self.pool.set_disabled(id, disabled);
+        if disabled {
+            self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);
+        } else if self.keys.get(&id).is_some_and(|entry| matches!(entry.phase, KeyPhase::Parked(_))) {
+            self.enter(now_ms, id, PhaseTarget::Issue, out);
+        }
+        self.apply_plan(now_ms, plan, out);
+    }
+
+    pub(super) fn retry_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        let plan = self.pool.unblock_key(id);
+        self.apply_plan(now_ms, plan, out);
+        self.enter(now_ms, id, PhaseTarget::Issue, out);
+    }
+
+    pub(super) fn reconnect(&mut self, now_ms: i64, out: &mut Vec<Output>) {
+        let plan = self.pool.reconnect();
+        self.apply_plan(now_ms, plan, out);
+        let ids: Vec<KeyId> = self.keys.keys().copied().collect();
+        for id in ids {
+            self.enter(now_ms, id, PhaseTarget::Issue, out);
+        }
     }
 
     pub(super) fn halt(&mut self, now_ms: i64, out: &mut Vec<Output>) {
         let ids: Vec<KeyId> = self.keys.keys().copied().collect();
         for id in ids {
-            self.drop_session(id, out);
+            self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::IpRegistrationNeeded), out);
             out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::AuthBlocked }));
         }
-        self.queued.clear();
+        for (_, sent) in std::mem::take(&mut self.queued) {
+            self.unsent(sent.idempotency, GatewayErrorCode::AuthBlocked, out);
+        }
         for (_, read) in std::mem::take(&mut self.queued_reads) {
-            self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, out);
-        }
-    }
-
-    pub(super) fn close_socket(&mut self, id: KeyId, out: &mut Vec<Output>) {
-        if let Some(entry) = self.keys.get_mut(&id) {
-            if entry.socket != Socket::Closed {
-                out.push(Output::WsClose { key: id });
+            if !matches!(read.purpose, Purpose::Account) {
+                self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, out);
             }
-            entry.socket = Socket::Closed;
-            entry.socket_retry_at_ms = None;
-            entry.market.reset();
-        }
-    }
-
-    pub(super) fn drop_session(&mut self, id: KeyId, out: &mut Vec<Output>) {
-        self.close_socket(id, out);
-        if let Some(entry) = self.keys.get_mut(&id) {
-            entry.token = Token::Absent;
         }
     }
 
     pub(super) fn block(&mut self, now_ms: i64, id: KeyId, reason: BlockReason, out: &mut Vec<Output>) {
-        let plan = self.pool.block_key(id, reason, now_ms);
-        self.drop_session(id, out);
-        if let Some(entry) = self.keys.get_mut(&id)
-            && matches!(reason, BlockReason::TokenRejected)
-        {
-            entry.token = Token::Rejected;
+        if !self.keys.contains_key(&id) {
+            return;
         }
+        let plan = self.pool.block_key(id, reason, now_ms);
+        let park = match reason {
+            BlockReason::InUseElsewhere => ParkReason::InUseElsewhere,
+            BlockReason::TokenRejected => ParkReason::TokenRejected,
+            BlockReason::TokenLost => ParkReason::TokenLost,
+        };
+        self.enter(now_ms, id, PhaseTarget::Parked(park), out);
         let state = if reason == BlockReason::InUseElsewhere { BrokerSessionState::KeyInUseElsewhere } else { BrokerSessionState::AuthBlocked };
         out.push(Output::Event(EngineEvent::Session { key: id, state }));
         self.apply_plan(now_ms, plan, out);
     }
 
     pub(super) fn reject_ip(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        if !self.keys.contains_key(&id) {
+            return;
+        }
         let plan = self.pool.ip_rejected(id, now_ms);
         self.apply_plan(now_ms, plan, out);
     }
 
-    pub(super) fn issue_token(&mut self, id: KeyId, out: &mut Vec<Output>) {
+    pub(super) fn token_reply(&mut self, now_ms: i64, id: KeyId, call_id: u64, result: HttpResult, out: &mut Vec<Output>) {
         if !self.usable(id) {
             return;
         }
-        let call_id = self.fresh_id();
-        let Some(entry) = self.keys.get_mut(&id) else { return };
-        if entry.issuing {
+        let matches_call = match self.keys.get(&id).map(|entry| &entry.phase) {
+            Some(KeyPhase::Issuing { call }) => *call == call_id,
+            Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { call }, .. }) => *call == call_id,
+            _ => false,
+        };
+        if !matches_call {
             return;
-        }
-        entry.issuing = true;
-        let body = serde_json::json!({ "grant_type": "client_credentials", "appkey": entry.key.app_key.expose(), "secretkey": entry.key.app_secret.expose() }).to_string();
-        self.pending.insert(call_id, Pending::Token(id));
-        out.push(Output::Http(HttpCall { id: call_id, path: Endpoint::ISSUE.path().to_owned(), api_id: Endpoint::ISSUE.as_str().to_owned(), token: None, body: SecretText::new(body), continue_key: None }));
-    }
-
-    pub(super) fn token_reply(&mut self, now_ms: i64, id: KeyId, result: HttpResult, out: &mut Vec<Output>) {
-        if let Some(entry) = self.keys.get_mut(&id) {
-            entry.issuing = false;
         }
         let failure = match result {
             HttpResult::Answered { status, body, .. } => match judge(Endpoint::ISSUE, status, &body) {
                 Ok(_) => match serde_json::from_str::<TokenResponse>(&body) {
                     Ok(issued) if !issued.token.is_empty() => {
-                        self.token_ready(id, issued, out);
-                        self.ask_account(now_ms, id, out);
+                        let refresh = parse_kst_datetime(&issued.expires_dt)
+                            .map(|time| (time.unix() * 1000 - TOKEN_REFRESH_MARGIN_MS).max(now_ms + self.retry_ms))
+                            .map_or(TokenRefresh::None, |at_ms| TokenRefresh::Scheduled { at_ms });
+                        self.enter(now_ms, id, PhaseTarget::Authed { token: SecretText::new(issued.token), refresh }, out);
                         return;
                     }
                     _ => None,
@@ -141,49 +362,68 @@ impl Engine {
         match failure.as_ref().map(Failure::category) {
             Some(Category::AuthBlocked) if failure.as_ref().and_then(Failure::detail) == Some(CodeKey::Rest(8050)) => self.reject_ip(now_ms, id, out),
             Some(Category::AuthBlocked | Category::TokenInvalid | Category::AuthIndeterminate) => self.block(now_ms, id, BlockReason::TokenRejected, out),
-            _ => {
-                if let Some(entry) = self.keys.get_mut(&id) {
-                    entry.token = if self.retry_token { Token::Retry { at_ms: now_ms + self.retry_ms } } else { Token::Absent };
-                }
-            }
+            _ if self.retry_token => self.enter(now_ms, id, PhaseTarget::Backoff { until: now_ms + self.retry_ms }, out),
+            _ => self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Idle), out),
         }
     }
 
-    fn token_ready(&mut self, id: KeyId, issued: TokenResponse, out: &mut Vec<Output>) {
+    pub(super) fn reopen_socket(&mut self, id: KeyId, out: &mut Vec<Output>) {
+        if !self.usable(id) {
+            return;
+        }
         let Some(entry) = self.keys.get_mut(&id) else { return };
-        let expires_ms = parse_kst_datetime(&issued.expires_dt).map(|time| time.unix() * 1000);
-        entry.token = Token::Ready { value: SecretText::new(issued.token), expires_ms };
-        if entry.socket == Socket::Closed {
-            entry.socket = Socket::Opening;
-            entry.socket_retry_at_ms = None;
+        if let KeyPhase::Authed { socket, .. } = &mut entry.phase
+            && matches!(socket, SocketPhase::Backoff { .. })
+        {
+            *socket = SocketPhase::Opening;
             out.push(Output::WsOpen { key: id });
         }
     }
 
-    pub(super) fn ws_opened(&mut self, id: KeyId, out: &mut Vec<Output>) {
+    pub(super) fn close_authed_socket(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         let Some(entry) = self.keys.get_mut(&id) else { return };
-        let Token::Ready { value, .. } = &entry.token else {
-            entry.socket = Socket::Closed;
+        if let KeyPhase::Authed { socket, .. } = &mut entry.phase
+            && !matches!(socket, SocketPhase::Backoff { .. })
+        {
             out.push(Output::WsClose { key: id });
-            return;
-        };
-        entry.socket = Socket::LoggingIn;
-        out.push(Output::WsSend { key: id, text: SecretText::new(login_message(value.expose())) });
+            entry.market.reset();
+            *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
+            out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
+        }
+    }
+
+    pub(super) fn ws_opened(&mut self, id: KeyId, out: &mut Vec<Output>) {
+        let usable = self.usable(id);
+        let Some(entry) = self.keys.get_mut(&id) else { return };
+        match &mut entry.phase {
+            KeyPhase::Authed { token, socket: socket @ SocketPhase::Opening, .. } if usable => {
+                *socket = SocketPhase::LoggingIn;
+                out.push(Output::WsSend { key: id, text: SecretText::new(login_message(token.expose())) });
+            }
+            KeyPhase::Authed { socket: SocketPhase::LoggingIn | SocketPhase::Registering | SocketPhase::Live, .. } if usable => {}
+            _ => out.push(Output::WsClose { key: id }),
+        }
     }
 
     pub(super) fn ws_closed(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         let usable = self.usable(id);
         let Some(entry) = self.keys.get_mut(&id) else { return };
-        entry.socket = Socket::Closed;
-        entry.market.reset();
-        if usable && matches!(entry.token, Token::Ready { .. }) {
-            entry.socket_retry_at_ms = Some(now_ms + self.retry_ms);
-            out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
+        if let KeyPhase::Authed { socket, .. } = &mut entry.phase
+            && !matches!(socket, SocketPhase::Backoff { .. })
+        {
+            entry.market.reset();
+            if usable {
+                *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
+                out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
+            }
         }
     }
 
     pub(super) fn ws_frame(&mut self, now_ms: i64, id: KeyId, text: &str, out: &mut Vec<Output>) {
         let Some(entry) = self.keys.get(&id) else { return };
+        if !matches!(entry.phase, KeyPhase::Authed { socket: SocketPhase::LoggingIn | SocketPhase::Registering | SocketPhase::Live, .. }) {
+            return;
+        }
         let Ok(frame) = parse_ws_frame(text, entry.market.items()) else { return };
         match frame {
             WsFrame::Ping => out.push(Output::WsSend { key: id, text: SecretText::new(text.to_owned()) }),
@@ -225,28 +465,23 @@ impl Engine {
             match category {
                 Category::AuthBlocked if detail == Some(8050) => self.reject_ip(now_ms, id, out),
                 Category::AuthBlocked | Category::TokenInvalid | Category::AuthIndeterminate => self.block(now_ms, id, BlockReason::TokenRejected, out),
-                _ => {
-                    self.close_socket(id, out);
-                    if let Some(entry) = self.keys.get_mut(&id) {
-                        entry.socket_retry_at_ms = Some(now_ms + self.retry_ms);
-                    }
-                    out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
-                }
+                _ => self.close_authed_socket(now_ms, id, out),
             }
             return;
         }
         let Some(entry) = self.keys.get_mut(&id) else { return };
-        match (control, entry.socket) {
-            (WsControl::Login, Socket::LoggingIn) => {
-                entry.socket = Socket::Registering;
+        let KeyPhase::Authed { socket, .. } = &mut entry.phase else { return };
+        match (control, *socket) {
+            (WsControl::Login, SocketPhase::LoggingIn) => {
+                *socket = SocketPhase::Registering;
                 out.push(Output::WsSend { key: id, text: SecretText::new(account_reg_message()) });
             }
-            (WsControl::Reg, Socket::Registering) => {
-                entry.socket = Socket::Live;
+            (WsControl::Reg, SocketPhase::Registering) => {
+                *socket = SocketPhase::Live;
                 out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Connected }));
                 self.pump_market(now_ms, id, out);
             }
-            (WsControl::Reg | WsControl::Remove, Socket::Live) if entry.market.acked(control) => self.pump_market(now_ms, id, out),
+            (WsControl::Reg | WsControl::Remove, SocketPhase::Live) if entry.market.acked(control) => self.pump_market(now_ms, id, out),
             _ => {}
         }
     }

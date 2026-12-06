@@ -19,7 +19,7 @@ use crate::call::{HttpCall, HttpResult, Output};
 use crate::command::AccountQuery;
 use crate::event::EngineEvent;
 
-use super::key::Token;
+use super::key::{AccountPhase, KeyPhase};
 use super::orders::Outbound;
 use super::view::failed;
 use super::{Engine, MAX_READ_PAGES, ORDER_RATE_LIMIT_RESENDS, Pending};
@@ -72,16 +72,21 @@ impl Engine {
     }
 
     pub(super) fn send_read(&mut self, now_ms: i64, read: Read, out: &mut Vec<Output>) {
-        let token = match self.keys.get(&read.key).map(|entry| &entry.token) {
-            Some(Token::Ready { value, .. }) if self.usable(read.key) => value.clone(),
-            _ => return self.read_failed(now_ms, read, GatewayErrorCode::NotConnected, out),
+        let Some(token) = self.authed_token(read.key) else {
+            return self.read_failed(now_ms, read, GatewayErrorCode::NotConnected, out);
         };
         let priority = if matches!(read.purpose, Purpose::Origin { .. }) { Priority::Order } else { Priority::Recovery };
         if let Err(at_ms) = self.windows.try_send(read.api.as_str(), priority, now_ms) {
+            if matches!(read.purpose, Purpose::Account) {
+                self.set_account_phase(read.key, AccountPhase::Asking { call: None });
+            }
             self.queued_reads.push((at_ms, read));
             return;
         }
         let call_id = self.fresh_id();
+        if matches!(read.purpose, Purpose::Account) {
+            self.set_account_phase(read.key, AccountPhase::Asking { call: Some(call_id) });
+        }
         out.push(Output::Http(HttpCall { id: call_id, path: read.api.path().to_owned(), api_id: read.api.as_str().to_owned(), token: Some(token), body: SecretText::new(read.body.clone()), continue_key: read.cursor.clone() }));
         self.pending.insert(call_id, Pending::Read(read));
     }
@@ -130,37 +135,55 @@ impl Engine {
         }
     }
 
+    fn set_account_phase(&mut self, id: KeyId, next: AccountPhase) {
+        if let Some(entry) = self.keys.get_mut(&id)
+            && let KeyPhase::Authed { account, .. } = &mut entry.phase
+        {
+            *account = next;
+        }
+    }
+
     pub(super) fn ask_account(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
-        let Some(entry) = self.keys.get_mut(&id) else { return };
-        if !self.learn_account || entry.key.account_no.is_some() || entry.asking_account {
+        if !self.usable(id) {
             return;
         }
-        entry.asking_account = true;
-        entry.account_retry_at_ms = None;
-        self.send_read(now_ms, Read::new(id, TradingApiId::Ka00001, KIWOOM_ACCOUNT_NUMBER_BODY.to_owned(), Purpose::Account), out);
+        let ready_to_ask = {
+            let Some(entry) = self.keys.get_mut(&id) else { return };
+            let KeyPhase::Authed { account, .. } = &mut entry.phase else { return };
+            if !self.learn_account || entry.key.account_no.is_some() {
+                *account = AccountPhase::Known;
+                return;
+            }
+            if matches!(account, AccountPhase::Asking { .. }) {
+                return;
+            }
+            *account = AccountPhase::Asking { call: None };
+            true
+        };
+        if ready_to_ask {
+            self.send_read(now_ms, Read::new(id, TradingApiId::Ka00001, KIWOOM_ACCOUNT_NUMBER_BODY.to_owned(), Purpose::Account), out);
+        }
     }
 
     fn account_found(&mut self, now_ms: i64, id: KeyId, bodies: &[String], out: &mut Vec<Output>) {
-        let account = pages::<KiwoomAccountNumber>(bodies).and_then(|pages| pages.first().and_then(|page| page.account().ok()));
+        let found = pages::<KiwoomAccountNumber>(bodies).and_then(|pages| pages.first().and_then(|page| page.account().ok()));
         let Some(entry) = self.keys.get_mut(&id) else { return };
-        entry.asking_account = false;
-        match account {
-            Some(account) => {
-                entry.key.account_no = Some(account.clone());
-                out.push(Output::Event(EngineEvent::KeyAccount { key: id, account }));
+        let KeyPhase::Authed { account, .. } = &mut entry.phase else { return };
+        match found {
+            Some(account_no) => {
+                *account = AccountPhase::Known;
+                if entry.key.account_no.is_none() {
+                    entry.key.account_no = Some(account_no.clone());
+                    out.push(Output::Event(EngineEvent::KeyAccount { key: id, account: account_no }));
+                }
             }
-            None => entry.account_retry_at_ms = Some(now_ms + self.retry_ms),
+            None => *account = AccountPhase::Backoff { until: now_ms + self.retry_ms },
         }
     }
 
     pub(super) fn read_failed(&mut self, now_ms: i64, read: Read, code: GatewayErrorCode, out: &mut Vec<Output>) {
         match read.purpose {
-            Purpose::Account => {
-                if let Some(entry) = self.keys.get_mut(&read.key) {
-                    entry.asking_account = false;
-                    entry.account_retry_at_ms = Some(now_ms + self.retry_ms);
-                }
-            }
+            Purpose::Account => self.set_account_phase(read.key, AccountPhase::Backoff { until: now_ms + self.retry_ms }),
             Purpose::Query { request, .. } => out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(code) })),
             Purpose::Origin { idempotency, .. } => self.unsent(idempotency, code, out),
             Purpose::Open { entry } | Purpose::Fills { entry, .. } => self.postpone_probe(now_ms, &entry, code, out),

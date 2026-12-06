@@ -14,7 +14,6 @@ use kiwoom_core::order::place_request;
 use crate::call::{FailStage, HttpCall, HttpResult, Output};
 use crate::event::EngineEvent;
 
-use super::key::Token;
 use super::reads::{Purpose, Read};
 use super::view::{as_duplicate, failed, unknown_outcome};
 use super::{Engine, ORDER_RATE_LIMIT_RESENDS, Pending};
@@ -83,15 +82,10 @@ impl Engine {
         if self.pool.status() != PoolStatus::Running {
             return out.push(Output::Event(EngineEvent::OrderResult { key, outcome: GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::AuthBlocked, retry_at_ms: None, manual_action_required: true } } }));
         }
-        let owner = self.keys.iter().find(|(id, entry)| entry.key.account_no.as_ref() == Some(&target.broker_account) && self.usable(**id));
-        let Some((owner, entry)) = owner else {
+        let Some(owner) = self.owner_for(&target) else {
             let known = self.keys.values().any(|entry| entry.key.account_no.as_ref() == Some(&target.broker_account));
             return refuse(out, if known { GatewayErrorCode::NotConnected } else { GatewayErrorCode::UnknownBrokerAccount });
         };
-        if !matches!(entry.token, Token::Ready { .. }) {
-            return refuse(out, GatewayErrorCode::NotConnected);
-        }
-        let owner = *owner;
         self.book.begin(key.clone(), command.clone(), ());
         match plan {
             Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0 }, out),
@@ -100,13 +94,9 @@ impl Engine {
     }
 
     pub(super) fn send_order(&mut self, now_ms: i64, sent: Outbound, out: &mut Vec<Output>) {
-        if !self.usable(sent.key) {
-            return self.unsent(sent.idempotency, GatewayErrorCode::NotConnected, out);
-        }
-        let Some(Token::Ready { value, .. }) = self.keys.get(&sent.key).map(|entry| &entry.token) else {
+        let Some(token) = self.authed_token(sent.key) else {
             return self.unsent(sent.idempotency, GatewayErrorCode::NotConnected, out);
         };
-        let token = value.clone();
         if let Err(at_ms) = self.windows.try_send(sent.api.as_str(), Priority::Order, now_ms) {
             self.queued.push((at_ms, sent));
             return;

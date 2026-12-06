@@ -10,7 +10,7 @@ use broker_core::ledger::OrderBook;
 use broker_core::limit::RateWindows;
 use broker_core::seats::{BlockReason, KeyId, KeyState, PoolStatus, SeatPlan, SeatPool};
 use contract::SymbolCode;
-use contract::gateway::{BrokerAccountRef, BrokerSessionState, IdempotencyKey};
+use contract::gateway::{BrokerAccountRef, IdempotencyKey};
 use contract::secret::SecretText;
 use kiwoom_core::api_id::ApiId;
 use kiwoom_core::error::{Category, CodeKey, judge};
@@ -19,8 +19,9 @@ use crate::call::{HttpCall, HttpResult, Output};
 use crate::command::Command;
 use crate::event::{EngineEvent, PoolView, RestOutcome, RestRefusal};
 use crate::input::Input;
+use crate::market::Market;
 
-use self::key::{Entry, Socket, Token};
+use self::key::{AccountPhase, Entry, KeyPhase, ParkReason, PhaseTarget, SocketPhase, TokenRefresh};
 use self::orders::Outbound;
 use self::reads::Read;
 use self::view::pool_view;
@@ -76,7 +77,7 @@ impl Engine {
 
     pub fn with_policy(now_ms: i64, policy: Policy) -> Engine {
         Engine {
-            retry_ms: policy.retry_ms,
+            retry_ms: policy.retry_ms.max(1),
             retry_token: policy.retry_token,
             learn_account: policy.learn_account,
             vi_wanted: false,
@@ -104,17 +105,10 @@ impl Engine {
     }
 
     pub fn next_wake_ms(&self) -> Option<i64> {
-        let retries = self.keys.values().filter_map(|entry| match entry.token {
-            Token::Retry { at_ms } => Some(at_ms),
-            Token::Ready { expires_ms: Some(expires), .. } if !entry.issuing => Some(expires - TOKEN_REFRESH_MARGIN_MS),
-            _ => None,
-        });
-        let sockets = self.keys.values().filter_map(|entry| entry.socket_retry_at_ms);
-        let controls = self.keys.values().filter_map(|entry| entry.market.deadline_ms());
-        let accounts = self.keys.values().filter_map(|entry| entry.account_retry_at_ms);
+        let keys = self.keys.values().filter_map(Entry::next_wake_ms);
         let queued = self.queued.iter().map(|(at_ms, _)| *at_ms);
         let queued_reads = self.queued_reads.iter().map(|(at_ms, _)| *at_ms);
-        retries.chain(sockets).chain(controls).chain(accounts).chain(queued).chain(queued_reads).chain(self.book.next_due_ms()).min()
+        keys.chain(queued).chain(queued_reads).chain(self.book.next_due_ms()).min()
     }
 
     pub fn step(&mut self, now_ms: i64, input: Input) -> Vec<Output> {
@@ -134,7 +128,7 @@ impl Engine {
     }
 
     fn sync_vi(&mut self, now_ms: i64, out: &mut Vec<Output>) {
-        let holder = self.keys.iter().find(|(id, entry)| entry.socket == Socket::Live && self.usable(**id)).map(|(id, _)| *id).filter(|_| self.vi_wanted);
+        let holder = self.keys.iter().find(|(id, entry)| entry.socket_is_live() && self.usable(**id)).map(|(id, _)| *id).filter(|_| self.vi_wanted);
         let ids: Vec<KeyId> = self.keys.keys().copied().collect();
         for id in ids {
             let changed = self.keys.get_mut(&id).is_some_and(|entry| entry.market.set_vi(holder == Some(id)));
@@ -147,44 +141,17 @@ impl Engine {
     fn command(&mut self, now_ms: i64, command: Command, out: &mut Vec<Output>) {
         match command {
             Command::AddKey { id, key } => self.add_key(now_ms, id, key, out),
-            Command::RemoveKey { id } => {
-                self.close_socket(id, out);
-                self.keys.remove(&id);
-                let plan = self.pool.remove_key(id);
-                self.apply_plan(now_ms, plan, out);
-            }
-            Command::SetKeyDisabled { id, disabled } => {
-                let plan = self.pool.set_disabled(id, disabled);
-                if disabled {
-                    self.drop_session(id, out);
-                } else {
-                    self.issue_token(id, out);
-                }
-                self.apply_plan(now_ms, plan, out);
-            }
+            Command::RemoveKey { id } => self.remove_key(now_ms, id, out),
+            Command::SetKeyDisabled { id, disabled } => self.set_key_disabled(now_ms, id, disabled, out),
             Command::KeyInUseElsewhere { id } => self.block(now_ms, id, BlockReason::InUseElsewhere, out),
             Command::TokenRejected { id } if self.keys.contains_key(&id) => self.block(now_ms, id, BlockReason::TokenRejected, out),
             Command::IpRejected { id } if self.keys.contains_key(&id) => self.reject_ip(now_ms, id, out),
             Command::TokenRejected { .. } | Command::IpRejected { .. } => {}
-            Command::RetryKey { id } => {
-                let plan = self.pool.unblock_key(id);
-                self.apply_plan(now_ms, plan, out);
-                self.issue_token(id, out);
-            }
-            Command::WantSymbols { symbols } => {
-                let plan = self.pool.want(symbols);
-                self.apply_plan(now_ms, plan, out);
-            }
+            Command::RetryKey { id } => self.retry_key(now_ms, id, out),
+            Command::WantSymbols { symbols } => self.want_symbols(now_ms, symbols, out),
             Command::WantVi { wanted } => self.vi_wanted = wanted,
             Command::CallRest { request, key, api_id, body, continue_key } => self.call_rest(request, key, &api_id, body, continue_key, out),
-            Command::Reconnect => {
-                let plan = self.pool.reconnect();
-                self.apply_plan(now_ms, plan, out);
-                let ids: Vec<KeyId> = self.keys.keys().copied().collect();
-                for id in ids {
-                    self.issue_token(id, out);
-                }
-            }
+            Command::Reconnect => self.reconnect(now_ms, out),
             Command::SetOrderSwitch { enabled, signed_at_ms } => {
                 if self.book.switch_is_newer(signed_at_ms) && self.book.mark_switch(signed_at_ms) {
                     self.switch_on = enabled;
@@ -196,6 +163,32 @@ impl Engine {
             Command::ReviveOrders { orders, claimed } => self.revive(now_ms, orders, claimed, out),
             Command::QueryAccount { request, target, query } => self.query_account(now_ms, request, target, query, out),
         }
+    }
+
+    fn want_symbols(&mut self, now_ms: i64, symbols: Vec<SymbolCode>, out: &mut Vec<Output>) {
+        let mut valid = Vec::with_capacity(symbols.len());
+        let mut invalid = Vec::new();
+        let mut seen_valid = BTreeSet::new();
+        let mut seen_invalid = BTreeSet::new();
+        for code in symbols {
+            match Market::parse_symbol(&code) {
+                Some(symbol) => {
+                    if seen_valid.insert(symbol) {
+                        valid.push(code);
+                    }
+                }
+                None => {
+                    if seen_invalid.insert(code.clone()) {
+                        invalid.push(code);
+                    }
+                }
+            }
+        }
+        if !invalid.is_empty() {
+            out.push(Output::Event(EngineEvent::InvalidSymbols { symbols: invalid }));
+        }
+        let plan = self.pool.want(valid);
+        self.apply_plan(now_ms, plan, out);
     }
 
     fn apply_plan(&mut self, now_ms: i64, plan: SeatPlan, out: &mut Vec<Output>) {
@@ -227,7 +220,7 @@ impl Engine {
 
     fn pump_market(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         let Some(entry) = self.keys.get_mut(&id) else { return };
-        if entry.socket != Socket::Live {
+        if !entry.socket_is_live() {
             return;
         }
         if let Some(text) = entry.market.next_message(now_ms) {
@@ -248,7 +241,7 @@ impl Engine {
     fn http(&mut self, now_ms: i64, id: u64, result: HttpResult, out: &mut Vec<Output>) {
         match self.pending.remove(&id) {
             Some(Pending::Rest { request, key, api }) => self.rest_reply(now_ms, request, key, api, result, out),
-            Some(Pending::Token(key)) => self.token_reply(now_ms, key, result, out),
+            Some(Pending::Token(key)) => self.token_reply(now_ms, key, id, result, out),
             Some(Pending::Order(sent)) => self.order_reply(now_ms, sent, result, out),
             Some(Pending::Read(read)) => self.read_reply(now_ms, read, result, out),
             None => {}
@@ -258,9 +251,8 @@ impl Engine {
     fn call_rest(&mut self, request: u64, id: KeyId, api_id: &str, body: String, continue_key: Option<String>, out: &mut Vec<Output>) {
         let refuse = |out: &mut Vec<Output>, reason: RestRefusal| out.push(Output::Event(EngineEvent::RestResult { request, outcome: RestOutcome::Refused { reason } }));
         let Some(api) = ApiId::from_wire(api_id).filter(|api| *api != ApiId::Au10001) else { return refuse(out, RestRefusal::UnknownApi) };
-        let token = match self.keys.get(&id).map(|entry| &entry.token) {
-            Some(Token::Ready { value, .. }) if self.usable(id) => value.clone(),
-            _ => return refuse(out, RestRefusal::NotConnected),
+        let Some(token) = self.authed_token(id) else {
+            return refuse(out, RestRefusal::NotConnected);
         };
         let call_id = self.fresh_id();
         out.push(Output::Http(HttpCall { id: call_id, path: api.path().to_owned(), api_id: api.as_str().to_owned(), token: Some(token), body: SecretText::new(body), continue_key }));
@@ -290,32 +282,7 @@ impl Engine {
         self.windows.forget_idle(now_ms);
         let ids: Vec<KeyId> = self.keys.keys().copied().collect();
         for id in ids {
-            let Some(entry) = self.keys.get_mut(&id) else { continue };
-            let due = match entry.token {
-                Token::Retry { at_ms } => at_ms <= now_ms,
-                Token::Ready { expires_ms: Some(expires), .. } => !entry.issuing && expires - TOKEN_REFRESH_MARGIN_MS <= now_ms,
-                _ => false,
-            };
-            if entry.socket == Socket::Live && entry.market.timed_out(now_ms) {
-                self.close_socket(id, out);
-                if let Some(entry) = self.keys.get_mut(&id) {
-                    entry.socket_retry_at_ms = Some(now_ms + self.retry_ms);
-                }
-                out.push(Output::Event(EngineEvent::Session { key: id, state: BrokerSessionState::Reconnecting }));
-                continue;
-            }
-            let reopen = entry.socket == Socket::Closed && entry.socket_retry_at_ms.is_some_and(|at_ms| at_ms <= now_ms) && matches!(entry.token, Token::Ready { .. });
-            if reopen {
-                entry.socket = Socket::Opening;
-                entry.socket_retry_at_ms = None;
-                out.push(Output::WsOpen { key: id });
-            }
-            if due {
-                self.issue_token(id, out);
-            }
-            if self.keys.get(&id).is_some_and(|entry| entry.account_retry_at_ms.is_some_and(|at_ms| at_ms <= now_ms) && matches!(entry.token, Token::Ready { .. })) {
-                self.ask_account(now_ms, id, out);
-            }
+            self.tick_key(now_ms, id, out);
         }
         for entry in self.book.due(now_ms) {
             self.start_probe(now_ms, entry, out);
@@ -337,8 +304,63 @@ impl Engine {
         }
     }
 
+    fn tick_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        let (backoff_due, market_timed_out, socket_reopen, refresh_due, account_due) = {
+            let Some(entry) = self.keys.get(&id) else { return };
+            match &entry.phase {
+                KeyPhase::Parked(_) | KeyPhase::Issuing { .. } => (false, false, false, false, false),
+                KeyPhase::Backoff { until } => (*until <= now_ms, false, false, false, false),
+                KeyPhase::Authed { refresh, socket, account, .. } => (
+                    false,
+                    *socket == SocketPhase::Live && entry.market.timed_out(now_ms),
+                    matches!(socket, SocketPhase::Backoff { until } if *until <= now_ms),
+                    matches!(refresh, TokenRefresh::Scheduled { at_ms } if *at_ms <= now_ms),
+                    matches!(account, AccountPhase::Backoff { until } if *until <= now_ms),
+                ),
+            }
+        };
+        if backoff_due {
+            self.enter(now_ms, id, PhaseTarget::Issue, out);
+            return;
+        }
+        if market_timed_out {
+            self.close_authed_socket(now_ms, id, out);
+        } else if socket_reopen {
+            self.reopen_socket(id, out);
+        }
+        if refresh_due {
+            self.enter(now_ms, id, PhaseTarget::Issue, out);
+        }
+        if account_due {
+            self.ask_account(now_ms, id, out);
+        }
+    }
+
+    fn authed_token(&self, id: KeyId) -> Option<SecretText> {
+        if !self.usable(id) {
+            return None;
+        }
+        match self.keys.get(&id).map(|entry| &entry.phase) {
+            Some(KeyPhase::Authed { token, .. }) => Some(token.clone()),
+            _ => None,
+        }
+    }
+
     fn owner_for(&self, target: &BrokerAccountRef) -> Option<KeyId> {
-        self.keys.iter().find(|(id, entry)| entry.key.account_no.as_ref() == Some(&target.broker_account) && matches!(entry.token, Token::Ready { .. }) && self.usable(**id)).map(|(id, _)| *id)
+        self.keys
+            .iter()
+            .find(|(id, entry)| entry.key.account_no.as_ref() == Some(&target.broker_account) && matches!(entry.phase, KeyPhase::Authed { .. }) && self.usable(**id))
+            .map(|(id, _)| *id)
+    }
+
+    fn park_reason_for(&self, id: KeyId) -> ParkReason {
+        match self.pool.key_state(&id) {
+            Some(KeyState::Disabled) => ParkReason::Disabled,
+            Some(KeyState::Blocked { reason: BlockReason::InUseElsewhere, .. }) => ParkReason::InUseElsewhere,
+            Some(KeyState::Blocked { reason: BlockReason::TokenRejected, .. }) => ParkReason::TokenRejected,
+            Some(KeyState::Blocked { reason: BlockReason::TokenLost, .. }) => ParkReason::TokenLost,
+            _ if self.pool.status() != PoolStatus::Running => ParkReason::IpRegistrationNeeded,
+            _ => ParkReason::Idle,
+        }
     }
 }
-

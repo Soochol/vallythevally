@@ -5,7 +5,7 @@ use crate::call::Output;
 use crate::event::{BlockView, EngineEvent, KeyView, PoolView};
 
 use super::Engine;
-use super::key::Token;
+use super::key::{KeyPhase, ParkReason};
 
 pub(super) fn error(code: GatewayErrorCode) -> GatewayError {
     GatewayError { code, retry_at_ms: None, manual_action_required: false }
@@ -43,19 +43,17 @@ pub(super) fn block_view(reason: BlockReason) -> BlockView {
 
 impl Engine {
     pub(super) fn show_keys(&mut self, out: &mut Vec<Output>) {
-        let halted = self.pool.status() != PoolStatus::Running;
         let ids: Vec<KeyId> = self.keys.keys().copied().collect();
         for id in ids {
             let state = self.pool.key_state(&id);
             let Some(entry) = self.keys.get_mut(&id) else { continue };
-            let view = match state {
-                Some(KeyState::Disabled) => KeyView::Disabled,
-                Some(KeyState::Blocked { reason, since_ms }) => KeyView::Blocked { reason: block_view(reason), since_ms },
-                _ if halted => KeyView::Waiting,
-                _ => match (&entry.token, entry.issuing) {
-                    (Token::Ready { .. }, _) => KeyView::Ready,
-                    (_, true) | (Token::Retry { .. }, _) => KeyView::Issuing,
-                    _ => KeyView::Waiting,
+            let view = match &entry.phase {
+                KeyPhase::Authed { .. } => KeyView::Ready,
+                KeyPhase::Issuing { .. } | KeyPhase::Backoff { .. } => KeyView::Issuing,
+                KeyPhase::Parked(reason) => match (reason, state) {
+                    (ParkReason::Disabled, _) | (_, Some(KeyState::Disabled)) => KeyView::Disabled,
+                    (_, Some(KeyState::Blocked { reason, since_ms })) => KeyView::Blocked { reason: block_view(reason), since_ms },
+                    (ParkReason::TokenRejected | ParkReason::TokenLost | ParkReason::InUseElsewhere | ParkReason::IpRegistrationNeeded | ParkReason::Idle, _) => KeyView::Waiting,
                 },
             };
             if entry.shown != Some(view) {
