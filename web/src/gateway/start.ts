@@ -7,6 +7,7 @@ import { GatewayHub } from "./hub";
 import { setUserKeyBars } from "../api/bars";
 import { GatewayBars } from "./bars";
 import { readDirectEnabled } from "../feed/direct/config";
+import { createOrderFence } from "../features/order/unresolved";
 import { browserCommands, browserMargins, GatewayOrders } from "./orders";
 import { type GatewayTabMessage, type GatewayWorkerMessage, TAB_HEARTBEAT_MS } from "./protocol";
 import { browserGatewayDeps } from "./socket";
@@ -66,7 +67,7 @@ export function startGateway(url: string): GatewayRuntime {
   const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
   const client = new GatewayClient(link, async () => ({ url, ticket: (await fetchTicket(signer, "gw")).ticket }), browserPageLife());
   const routed = new RoutedCaller(client, { engine: installedEngineCaller, directOn: readDirectEnabled, setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
-  return { client, bars: new GatewayBars(client), orders: new GatewayOrders({ gateway: routed, commands: browserCommands(), margins: browserMargins(), signer, now: () => Date.now(), nameOf: cachedNames(), noteOf: (key) => installedEngineCaller()?.takeNote(key) }) };
+  return { client, bars: new GatewayBars(client), orders: new GatewayOrders({ gateway: routed, commands: browserCommands(), margins: browserMargins(), signer, now: () => Date.now(), nameOf: cachedNames(), noteOf: (key) => installedEngineCaller()?.takeNote(key), fence: createOrderFence((target) => readDirectEnabled() && (installedEngineCaller()?.knows(target) ?? false)) }) };
 }
 
 let runtime: GatewayRuntime | null | undefined;

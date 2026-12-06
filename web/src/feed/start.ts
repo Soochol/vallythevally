@@ -1,5 +1,6 @@
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../gateway/transport";
+import { fetchUnresolvedList, watchUnresolved } from "../gateway/unresolvedWatch";
 import { directUsable, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
@@ -57,8 +58,9 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   const presence = useKeyPresenceStore;
   const port = new EnginePort(browserEnginePortDeps(vault));
   const feed = new EngineFeed({ past: serverPastBars, now });
+  const transport = new EngineTransport(port, browserTransportDeps());
   installEngineCaller(
-    new EngineCaller(new EngineTransport(port, browserTransportDeps()), {
+    new EngineCaller(transport, {
       rows: () =>
         presence
           .getState()
@@ -67,6 +69,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       now,
     }),
   );
+  const unresolved = watchUnresolved({ events: (handler) => transport.onEvent(handler), fetchList: () => fetchUnresolvedList((path) => fetch(path)) });
   const wants = new SeatWants((symbols) => port.command({ type: "want_symbols", symbols }), browserSeatWantsDeps);
   wants.suspend(lightMode.on());
   lightMode.subscribe(() => wants.suspend(lightMode.on()));
@@ -76,6 +79,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     state: (state) => {
       presence.getState().setEngine(state);
       owner.engineState(state);
+      if (state === "ready") void unresolved.refresh();
     },
     keys: (keys) => {
       presence.getState().receiveKeys(keys);
@@ -105,6 +109,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     },
     stop: () => {
       installDirectControls(null);
+      unresolved.stop();
       port.stop();
       owner.stop();
     },

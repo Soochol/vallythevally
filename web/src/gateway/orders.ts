@@ -42,7 +42,8 @@ import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
-import { signOrder, signSwitch } from "./signing";
+import type { OrderFence } from "../features/order/unresolved";
+import { signOrder, signResolution, signSwitch } from "./signing";
 
 export interface GatewayCaller {
   call(call: GatewayCall): Promise<GatewayOutcome>;
@@ -123,7 +124,10 @@ export interface GatewayOrderDeps {
   readonly now: () => number;
   readonly nameOf: (code: string) => Promise<string>;
   readonly noteOf?: (idempotencyKey: string) => string | undefined;
+  readonly fence?: OrderFence;
 }
+
+export const NOT_PLACED_TEXT = "주문되지 않음";
 
 const MAX_COMMANDS = 200;
 const MAX_FILL_RANGE_DAYS = 31;
@@ -435,11 +439,44 @@ export class GatewayOrders {
   async commands(account: string | null): Promise<OrderCommands> {
     const target = await this.target(account);
     const ref = accountRefOf(target);
-    return { accountRef: ref, blocked: this.blocked(ref, null), commands: this.deps.commands.load(ref) };
+    return { accountRef: ref, blocked: this.blocked(ref, null), commands: this.settledCommands(ref) };
+  }
+
+  private engineRoute(target: BrokerAccountRef): boolean {
+    return this.deps.fence?.engineRoute(target) ?? false;
   }
 
   private blocked(ref: string, commandId: string | null): boolean {
+    const target = targetOf(ref);
+    if (target !== null && this.deps.fence !== undefined && this.engineRoute(target)) return this.deps.fence.held(ref, commandId);
     return this.deps.commands.load(ref).some((command) => command.state === "unknown" && !command.reconciled && command.commandId !== commandId);
+  }
+
+  private settledCommands(ref: string): NotedCommand[] {
+    const stored = this.deps.commands.load(ref);
+    const fence = this.deps.fence;
+    if (fence === undefined) return stored;
+    let changed = false;
+    const settled = stored.map((command): NotedCommand => {
+      if (command.state !== "unknown" || command.reconciled) return command;
+      const line = fence.lineOf(command.commandId);
+      if (line === undefined || line.stage !== "resolved") return command;
+      changed = true;
+      const updatedAt = Math.floor(this.deps.now() / 1000);
+      return line.orderNo === null ? { ...command, state: "rejected", reason: null, orderNo: null, reconciled: true, updatedAt, note: NOT_PLACED_TEXT } : { ...command, state: "accepted", orderNo: line.orderNo, reconciled: true, updatedAt };
+    });
+    if (changed) this.deps.commands.save(ref, settled);
+    return settled;
+  }
+
+  async resolveUnresolved(key: string, orderNo: string | null): Promise<boolean> {
+    const resolution = await signResolution(this.deps.signer, key, orderNo, this.deps.now());
+    try {
+      const outcome = await this.deps.gateway.call({ type: "resolve_order", resolution });
+      return outcome.status === "ok";
+    } catch {
+      return false;
+    }
   }
 
   private remember(command: NotedCommand): OrderCommand {
@@ -451,8 +488,10 @@ export class GatewayOrders {
 
   private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">): Promise<OrderCommand> {
     const at = Math.floor(this.deps.now() / 1000);
-    const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null, note?: string): OrderCommand =>
-      this.remember({ commandId, accountRef: accountRefOf(target), ...base, state, reason, orderNo, reconciled: false, createdAt: at, updatedAt: at, ...(note === undefined ? {} : { note }) });
+    const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null, note?: string): OrderCommand => {
+      if (state === "unknown" && command.type === "place" && this.engineRoute(target)) this.deps.fence?.note({ key: commandId, accountRef: accountRefOf(target), symbol: command.symbol, side: command.side, quantity: command.quantity, price: command.price.kind === "limit" ? command.price.price : null });
+      return this.remember({ commandId, accountRef: accountRefOf(target), ...base, state, reason, orderNo, reconciled: false, createdAt: at, updatedAt: at, ...(note === undefined ? {} : { note }) });
+    };
     const first = this.signed.get(commandId) ?? command;
     this.signed.set(commandId, first);
     let outcome;
@@ -502,7 +541,6 @@ export class GatewayOrders {
     const target = await this.target(input.account);
     const order = await this.openOrder(target, input.orderNo);
     const base = { kind: "modify", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: input.price, targetOrderNo: input.orderNo } as const;
-    if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
     if (!order) return this.rejectNow(input.commandId, target, base, "order_not_found");
     if (!validPrice(input.price) || !canAmend(this.capabilitiesOfTarget(target))) return this.rejectNow(input.commandId, target, base, "invalid_order");
     return this.send(input.commandId, target, { type: "amend", target, symbol: order.symbol, originalOrderNo: order.orderNo, price: { kind: "limit", price: input.price }, quantity: order.remainingQuantity }, base);
@@ -512,7 +550,6 @@ export class GatewayOrders {
     const target = await this.target(input.account);
     const order = await this.openOrder(target, input.orderNo);
     const base = { kind: "cancel", code: order?.symbol ?? null, venue: null, quantity: order?.remainingQuantity ?? null, price: null, targetOrderNo: input.orderNo } as const;
-    if (this.blocked(accountRefOf(target), input.commandId)) return this.rejectNow(input.commandId, target, base, "unknown_pending");
     if (!order) return this.rejectNow(input.commandId, target, base, "order_not_found");
     return this.send(input.commandId, target, { type: "cancel", target, symbol: order.symbol, originalOrderNo: order.orderNo }, base);
   }
@@ -531,6 +568,7 @@ export class GatewayOrders {
     const target = await this.target(account);
     const ref = accountRefOf(target);
     const open = await this.openOrders(ref);
+    if (this.engineRoute(target)) return { accountRef: ref, cleared: 0, openOrders: open.orders, executions: [] };
     let cleared = 0;
     const list = this.deps.commands.load(ref).map((command) => {
       if (command.state !== "unknown" || command.reconciled) return command;
