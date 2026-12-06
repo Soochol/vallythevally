@@ -28,13 +28,6 @@
   display: none;
 }
 
-.phone-table-spacer td {
-  height: auto;
-  padding: 0;
-  border: 0;
-  background: transparent;
-}
-
 .phone-table {
   width: 100%;
   min-width: 100%;
@@ -142,6 +135,20 @@
 .phone-table tbody tr[data-active="true"] td:first-child {
   background: color-mix(in srgb, var(--accent) 10%, var(--strip-cover));
   box-shadow: var(--sel-ring-start), var(--size-1) 0 0 var(--line);
+}
+
+.phone-table tbody tr.phone-table-spacer td,
+.phone-table tbody tr.phone-table-spacer td:first-child {
+  position: static;
+  left: auto;
+  z-index: auto;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .phone-table-sort {

@@ -11,14 +11,15 @@ use serde::de::{self, DeserializeOwned, DeserializeSeed, Deserializer, IntoDeser
 use serde_json::{Value, json};
 use server::clock::Clock;
 use server::config::Secret;
+use server::history::{InvestorSide as HistoryInvestorSide, InvestorUnit as HistoryInvestorUnit};
 use server::investor_days::InvestorUnit as DayUnit;
 use server::kiwoom::api::{
-    AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, ExpectedExecutionRanking, ExpectedOrder, ForeignStreakRanking, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart,
-    IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues, MarketRequest, MinimumTradeValue,
-    MinuteChart, MonthlyChart, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide, ProgramTrendByDay, ProgramTrendByMinute,
-    RankMarket, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorDays, StockList, StockOrderBook, StockProgramDaily, StockProgramTrades, StockQuotes, StockTrades,
-    StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession, TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking,
-    WeeklyChart, YearlyChart,
+    AfterCloseInvestorTrade, AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, DailyStockPrice, ExpectedExecutionRanking, ExpectedOrder, ForeignStreakRanking, IndexDailyChart,
+    IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues,
+    MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
+    ProgramTrendByDay, ProgramTrendByMinute, RankMarket, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
+    StockProgramDaily, StockProgramStatus, StockProgramTrades, StockQuotes, StockTrades, StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession,
+    TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking, WeeklyChart, YearlyChart,
 };
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::error::{Basis, CODE_TABLE, CodeKey, Rule};
@@ -418,6 +419,10 @@ fn market_samples() -> Vec<Sample> {
         fixture_keys_sample(ThemeMembers::new("123", 5, Venue::Combined).unwrap(), "ka90002_synthetic.json"),
         sample(InstitutionForeignStreak::new(StreakSide::Buying, ListedMarket::Kospi)),
         sample(ViTriggeredStocks::KRX_TODAY),
+        sample(StockInvestorChart::new(code, Venue::Combined, today, HistoryInvestorSide::Buy, HistoryInvestorUnit::Amount)),
+        sample(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Combined, HistoryInvestorSide::Buy, HistoryInvestorUnit::Amount)),
+        sample(DailyStockPrice::new(code, today)),
+        sample(StockProgramStatus::new(today, ListedMarket::Kospi, Venue::Combined)),
     ]
 }
 

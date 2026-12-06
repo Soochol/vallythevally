@@ -1,0 +1,57 @@
+{
+  "opaf_invsr_trde": [
+    {
+      "stk_cd": "005930_AL",
+      "stk_nm": "합성전자",
+      "cur_prc": "-193400",
+      "ind_invsr": "+2100",
+      "frgnr_invsr": "--1500",
+      "orgn": "-600",
+      "fnnc_invt": "+200",
+      "insrnc": "30",
+      "invtrt": "90",
+      "etc_fnnc": "0",
+      "bank": "15",
+      "penfnd_etc": "210",
+      "samo_fund": "55",
+      "natn": "",
+      "etc_corp": "22"
+    },
+    {
+      "stk_cd": "000660_NX",
+      "stk_nm": "합성반도체",
+      "cur_prc": "+215000",
+      "ind_invsr": "450",
+      "frgnr_invsr": "+780",
+      "orgn": "320",
+      "fnnc_invt": "110",
+      "insrnc": "",
+      "invtrt": "70",
+      "etc_fnnc": "5",
+      "bank": "0",
+      "penfnd_etc": "95",
+      "samo_fund": "40",
+      "natn": "1",
+      "etc_corp": "8"
+    },
+    {
+      "stk_cd": "035420",
+      "stk_nm": "합성포털",
+      "cur_prc": "182000",
+      "ind_invsr": "120",
+      "frgnr_invsr": "80",
+      "orgn": "40",
+      "fnnc_invt": "10",
+      "insrnc": "5",
+      "invtrt": "15",
+      "etc_fnnc": "",
+      "bank": "",
+      "penfnd_etc": "10",
+      "samo_fund": "",
+      "natn": "",
+      "etc_corp": ""
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "synthetic after-close investor trade"
+}

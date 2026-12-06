@@ -7,8 +7,8 @@ use sqlx::SqliteConnection;
 use super::codec::{encode_minute_day, run_chunked_parallel};
 use super::open::{HistoryReader, HistoryWriter};
 use super::schema::{
-    day_to_int, feed_key, int_to_day, kind_to_int, opt_u64_to_i64, series_key, side_to_int, u64_to_i64, unit_to_int,
-    venue_to_int,
+    day_to_int, feed_key, int_to_day, kind_to_int, opt_u64_to_i64, series_key, side_to_int,
+    u64_to_i64, unit_to_int, venue_to_int,
 };
 use super::types::{
     CreditDay, DailyBar, DataKind, FillBound, ForeignHoldingDay, HistoryError, InvestorDay, MinuteDay, ProgramDay,

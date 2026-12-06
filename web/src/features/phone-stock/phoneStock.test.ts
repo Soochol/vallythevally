@@ -162,6 +162,53 @@ describe("phone-stock store isolation and persistence", () => {
     expect(usePhoneStockStore.getState().chartSettings.indicators.some((item) => item.spec.kind === "ma")).toBe(true);
     expect(usePhoneStockStore.getState().chartSettings.indicators.some((item) => item.spec.kind === "rsi")).toBe(false);
   });
+
+  test("F1: RMW 저장이 타 탭 변경·미하이드레이트 슬라이스·미지 키를 보존하고 clear 뒤 키를 부활시키지 않는다", () => {
+    const externalAlerts = [{ id: "ext-1", symbol: "005930", price: 81_000, createdAt: 1_700_000_000_000 }];
+    localStorage.setItem(
+      PHONE_STATE_STORAGE_KEY,
+      JSON.stringify({
+        symbol: "000660",
+        period: "15m",
+        lastMinute: "15m",
+        density: "compact",
+        priceAlerts: externalAlerts,
+        unknownExternalKey: "keep-me",
+      }),
+    );
+
+    usePhoneShellStore.getState().hydrateFromStorage();
+    usePhoneShellStore.getState().setSymbol("035420");
+    const afterShellWrite = JSON.parse(localStorage.getItem(PHONE_STATE_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    expect(afterShellWrite.symbol).toBe("035420");
+    expect(afterShellWrite.priceAlerts).toEqual(externalAlerts);
+    expect(afterShellWrite.unknownExternalKey).toBe("keep-me");
+
+    localStorage.setItem(
+      PHONE_STATE_STORAGE_KEY,
+      JSON.stringify({
+        symbol: "005380",
+        period: "W",
+        lastMinute: "30m",
+        density: "spacious",
+        unknownExternalKey: "from-other-tab",
+      }),
+    );
+    usePhoneStockStore.getState().addPriceAlert("005380", 250_000);
+    const afterStockWrite = JSON.parse(localStorage.getItem(PHONE_STATE_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    expect(afterStockWrite.symbol).toBe("005380");
+    expect(afterStockWrite.period).toBe("W");
+    expect(afterStockWrite.unknownExternalKey).toBe("from-other-tab");
+    expect(Array.isArray(afterStockWrite.priceAlerts)).toBe(true);
+
+    localStorage.clear();
+    usePhoneShellStore.getState().setDensity("normal");
+    const afterClearWrite = JSON.parse(localStorage.getItem(PHONE_STATE_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    expect(afterClearWrite.density).toBe("normal");
+    expect(afterClearWrite.priceAlerts).toBeUndefined();
+    expect(afterClearWrite.chartSettings).toBeUndefined();
+    expect(afterClearWrite.unknownExternalKey).toBeUndefined();
+  });
 });
 
 describe("list navigation context and stepping", () => {

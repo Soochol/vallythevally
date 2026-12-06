@@ -141,5 +141,8 @@ describe("meAccountModel", () => {
     const capped = selectVisibleHoldingCodes(rows, allVisible);
     expect(capped).toHaveLength(PHONE_MAX_QUOTE_SUBSCRIPTIONS);
     expect(capped).toHaveLength(24);
+
+    expect(selectVisibleHoldingCodes(rows, new Set())).toEqual([]);
+    expect(selectVisibleHoldingCodes(rows, null)).toHaveLength(PHONE_MAX_QUOTE_SUBSCRIPTIONS);
   });
 });

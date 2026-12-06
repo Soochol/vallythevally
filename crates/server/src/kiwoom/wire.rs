@@ -16,6 +16,9 @@ use crate::investor_days::InvestorDay;
 use crate::config::Secret;
 use crate::market_source::vi::{ViAlert, ViDirection, ViMarket};
 
+#[path = "wire_history.rs"]
+mod wire_history;
+pub use wire_history::*;
 
 /// 봉 행. 지수와 주식이 같은 필드 이름을 쓴다. 일·주·월봉은 `dt`, 분봉은 `cntr_tm`에 시각이 있다.
 /// 명세에 없는 필드는 무시한다.

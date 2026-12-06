@@ -15,7 +15,7 @@ import { defaultSearchCommands, screenerRunCommand } from "./commands";
 const client = new QueryClient();
 
 async function toastAfter(outcome: RunOutcome) {
-  useSelectionStore.setState({ toast: null, phoneTab: "chart" });
+  useSelectionStore.setState({ toast: null });
   await screenerRunCommand(() => ({ run: async () => outcome })).run({ queryClient: client, cellId: windowId("cell-0"), navigate: () => {} });
   return useSelectionStore.getState().toast?.text ?? null;
 }
@@ -35,7 +35,7 @@ test("스크리너 실행 명령은 폰 표면에서 PC 레이아웃을 바꾸�
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   const beforeWindows = structuredClone(useLayoutStore.getState().layout.windows);
   const openScreener = vi.fn();
-  const unregister = registerPhoneSurface({ openStock: vi.fn(), openScreener, closeScreener: vi.fn() });
+  const unregister = registerPhoneSurface({ openStock: vi.fn(), openScreener });
   try {
     await toastAfter({ kind: "ran" });
     expect(openScreener).toHaveBeenCalledTimes(1);
@@ -84,4 +84,17 @@ test("배치 되돌리기 명령은 되돌릴 것이 없으면 알리고 단축�
   const paths: string[] = [];
   find("page-market").run({ queryClient: client, cellId: windowId("cell-0"), navigate: (path) => paths.push(path) });
   expect(paths).toEqual(["/market"]);
+});
+
+test("F24: 폰 surface 활성 중에는 데스크톱 전용 창 추가·배치 되돌리기 명령이 노출되지 않는다", () => {
+  const unregister = registerPhoneSurface({ openStock: vi.fn(), openScreener: vi.fn() });
+  try {
+    const ids = defaultSearchCommands(DEFAULT_KEYS).map((command) => command.id);
+    expect(ids.some((id) => id.startsWith("add-window-"))).toBe(false);
+    expect(ids).not.toContain("layout-undo");
+    expect(ids).not.toContain("watch-panel");
+    expect(ids).toContain("screener-run");
+  } finally {
+    unregister();
+  }
 });

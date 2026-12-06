@@ -228,7 +228,7 @@ describe("buildStockFlowModel", () => {
     expect(model.sellCount).toBe(3);
   });
 
-  test("F36: resets intraday diff at KST day boundary and handles sparse empty minutes", () => {
+  test("F36/F43: resets intraday diff at KST day boundary and excludes prior-day cumulative jumps from recent 30m window", () => {
     const day1Close = Date.parse("2026-11-09T15:20:00+09:00") / 1000;
     const day2Open = Date.parse("2026-11-10T09:00:00+09:00") / 1000;
     const model = buildStockFlowModel({
@@ -275,11 +275,275 @@ describe("buildStockFlowModel", () => {
     expect(broker?.kind).toBe("available");
     if (whale?.kind === "available" && program?.kind === "available" && broker?.kind === "available") {
       expect(whale.direction).toBe("up");
-      expect(whale.valueText).toBe("+10.8억");
+      expect(whale.valueText).toBe("+0.8억");
+      expect(whale.evidence).toBe("최근 6분 순매수 +0.8억");
+      expect(whale.strip.slice(0, 24).every((v) => v === null)).toBe(true);
+      expect(whale.strip[24]).toBeCloseTo(1, 5);
+      expect(whale.strip[25]).toBe(0);
+      expect(whale.strip[29]).toBeCloseTo(0.6, 5);
       expect(program.direction).toBe("up");
-      expect(program.valueText).toBe("+10.8억");
+      expect(program.valueText).toBe("+0.8억");
       expect(broker.direction).toBe("up");
-      expect(broker.valueText).toBe("+5,500주");
+      expect(broker.valueText).toBe("+500주");
     }
+  });
+
+  test("F43: excludes morning cumulative surge from sparse afternoon 30m window so direction is not inverted", () => {
+    const morning = Date.parse("2026-11-10T09:05:00+09:00") / 1000;
+    const afternoonA = Date.parse("2026-11-10T14:20:00+09:00") / 1000;
+    const afternoonB = Date.parse("2026-11-10T14:30:00+09:00") / 1000;
+    const model = buildStockFlowModel({
+      tickCvd: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: morning, whaleNetMillionWon: 1_000, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+          { t: afternoonA, whaleNetMillionWon: 950, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+          { t: afternoonB, whaleNetMillionWon: 800, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+        ],
+      },
+      program: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: morning, netBuyAmountMillionWon: 1_000, netBuyQty: 1_000, buyAmountMillionWon: 1_000, sellAmountMillionWon: 0, programSharePct: 12 },
+          { t: afternoonA, netBuyAmountMillionWon: 940, netBuyQty: 940, buyAmountMillionWon: 1_000, sellAmountMillionWon: 60, programSharePct: 12 },
+          { t: afternoonB, netBuyAmountMillionWon: 840, netBuyQty: 840, buyAmountMillionWon: 1_000, sellAmountMillionWon: 160, programSharePct: 12 },
+        ],
+      },
+      foreignBroker: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: morning, foreignEstNetQty: 10_000, top5ForeignNetQty: 10_000 },
+          { t: afternoonA, foreignEstNetQty: 9_600, top5ForeignNetQty: 9_600 },
+          { t: afternoonB, foreignEstNetQty: 9_000, top5ForeignNetQty: 9_000 },
+        ],
+      },
+      etf: null,
+      tapeVelocity: null,
+    });
+
+    const [whale, program, broker] = model.axes;
+    expect(whale?.kind).toBe("available");
+    expect(program?.kind).toBe("available");
+    expect(broker?.kind).toBe("available");
+    if (whale?.kind === "available" && program?.kind === "available" && broker?.kind === "available") {
+      expect(whale.direction).toBe("down");
+      expect(whale.valueText).toBe("-2.0억");
+      expect(whale.evidence).toBe("최근 30분 순매도 -2.0억");
+      expect(whale.strip[19]).toBeCloseTo(-50 / 150, 5);
+      expect(whale.strip[20]).toBe(0);
+      expect(whale.strip[29]).toBeCloseTo(-1, 5);
+      expect(program.direction).toBe("down");
+      expect(program.valueText).toBe("-1.6억");
+      expect(broker.direction).toBe("down");
+      expect(broker.valueText).toBe("-1,000주");
+    }
+    expect(model.buyCount).toBe(0);
+    expect(model.sellCount).toBe(3);
+  });
+
+  test("F46: keeps direction flat when rounded display value is 0.0억", () => {
+    const t0 = Date.parse("2026-11-10T10:00:00+09:00") / 1000;
+    const model = buildStockFlowModel({
+      tickCvd: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, whaleNetMillionWon: 100, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+          { t: t0 + 60, whaleNetMillionWon: 103, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+        ],
+      },
+      program: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, netBuyAmountMillionWon: 100, netBuyQty: 100, buyAmountMillionWon: 100, sellAmountMillionWon: 0, programSharePct: 5 },
+          { t: t0 + 60, netBuyAmountMillionWon: 96, netBuyQty: 96, buyAmountMillionWon: 100, sellAmountMillionWon: 4, programSharePct: 5 },
+        ],
+      },
+      foreignBroker: null,
+      etf: null,
+      tapeVelocity: null,
+    });
+
+    const t1 = Date.parse("2026-11-10T11:00:00+09:00") / 1000;
+    const flatModel = buildStockFlowModel({
+      tickCvd: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, whaleNetMillionWon: 100, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+          { t: t1, whaleNetMillionWon: 103, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+        ],
+      },
+      program: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, netBuyAmountMillionWon: 100, netBuyQty: 100, buyAmountMillionWon: 100, sellAmountMillionWon: 0, programSharePct: 5 },
+          { t: t1, netBuyAmountMillionWon: 96, netBuyQty: 96, buyAmountMillionWon: 100, sellAmountMillionWon: 4, programSharePct: 5 },
+        ],
+      },
+      foreignBroker: null,
+      etf: null,
+      tapeVelocity: null,
+    });
+
+    expect(model.axes[0]?.kind).toBe("available");
+    const [whale, program] = flatModel.axes;
+    expect(whale?.kind).toBe("available");
+    expect(program?.kind).toBe("available");
+    if (whale?.kind === "available" && program?.kind === "available") {
+      expect(whale.valueText).toBe("0.0억");
+      expect(whale.direction).toBe("flat");
+      expect(whale.evidence).toContain("균형 0.0억");
+      expect(program.valueText).toBe("0.0억");
+      expect(program.direction).toBe("flat");
+      expect(program.evidence).toContain("균형 0.0억");
+    }
+    expect(flatModel.buyCount).toBe(0);
+    expect(flatModel.sellCount).toBe(0);
+  });
+
+  test("F47: skips non-finite points consistently across program, broker, whale, and pressure axes", () => {
+    const t0 = Date.parse("2026-11-10T10:00:00+09:00") / 1000;
+    const model = buildStockFlowModel({
+      tickCvd: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, whaleNetMillionWon: Number.NaN, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+          { t: t0 + 60, whaleNetMillionWon: 120, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+        ],
+      },
+      program: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, netBuyAmountMillionWon: Number.NaN, netBuyQty: 0, buyAmountMillionWon: 0, sellAmountMillionWon: 0, programSharePct: Number.NaN },
+          { t: t0 + 60, netBuyAmountMillionWon: -200, netBuyQty: -100, buyAmountMillionWon: 0, sellAmountMillionWon: 200, programSharePct: 14.2 },
+        ],
+      },
+      foreignBroker: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, foreignEstNetQty: Number.POSITIVE_INFINITY, top5ForeignNetQty: Number.NaN },
+          { t: t0 + 60, foreignEstNetQty: 400, top5ForeignNetQty: 300 },
+        ],
+      },
+      etf: null,
+      tapeVelocity: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, tps: 1, turnoverMillionWon: 1, buyRatioPct: Number.NaN, strength: Number.NaN },
+          { t: t0 + 60, tps: 2, turnoverMillionWon: 2, buyRatioPct: 70, strength: 120 },
+        ],
+      },
+    });
+
+    for (const axis of model.axes) {
+      if (axis.kind !== "available") continue;
+      expect(axis.valueText).not.toContain("NaN");
+      expect(axis.evidence).not.toContain("NaN");
+      expect(axis.strip.every((v) => v === null || Number.isFinite(v))).toBe(true);
+    }
+    const [whale, program, broker, , pressure] = model.axes;
+    expect(whale?.kind === "available" && whale.valueText).toBe("+1.2억");
+    expect(program?.kind === "available" && program.valueText).toBe("-2.0억");
+    expect(broker?.kind === "available" && broker.valueText).toBe("+400주");
+    expect(pressure?.kind === "available" && pressure.valueText).toBe("70%");
+  });
+
+  test("F10/F11: aligns pressure direction with rounded %, averages same-bucket samples, guards NaN ETF weightBps, and labels non-1m spans accurately", () => {
+    const t0 = Date.parse("2026-11-10T10:00:00+09:00") / 1000;
+    const upModel = buildStockFlowModel({
+      tickCvd: {
+        symbol: "005930",
+        period: "5m",
+        state: "ready",
+        points: [
+          { t: t0, whaleNetMillionWon: 0, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+          { t: t0 + 300, whaleNetMillionWon: 150, largeNetMillionWon: 0, midNetMillionWon: 0, retailNetMillionWon: 0 },
+        ],
+      },
+      program: null,
+      foreignBroker: null,
+      etf: {
+        code: "005930",
+        name: "삼성전자",
+        ma: { ma20: "above", ma60: "above", ma120: "above" },
+        maAsOf: "2026-11-10",
+        holders: [
+          {
+            weightBps: Number.NaN,
+            fund: {
+              code: "069500",
+              name: "KODEX 200",
+              issuer: "삼성",
+              style: "passive",
+              benchmark: "KOSPI 200",
+              holdingsCount: 200,
+              top5WeightBps: 4200,
+              effectiveHoldings: 40,
+              status: { source: "snapshot", holdingsAsOf: "2026-11-10", lastAttemptAt: null, refreshFailed: false },
+              recentActivity: null,
+              latestAumWon: 5_000_000_000_000,
+              netFlow5dWon: 10_000_000_000,
+            },
+          },
+        ],
+      },
+      tapeVelocity: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, tps: 2, turnoverMillionWon: 10, buyRatioPct: 50.6, strength: 102 },
+          { t: t0 + 20, tps: 2, turnoverMillionWon: 10, buyRatioPct: 50.6, strength: 102 },
+        ],
+      },
+    });
+
+    const whale = upModel.axes[0];
+    const etf = upModel.axes[3];
+    const pressure = upModel.axes[4];
+    expect(whale?.kind === "available" && whale.evidence).toContain("최근 10분");
+    expect(etf?.kind === "available" && etf.direction).toBe("up");
+    expect(etf?.kind === "available" && etf.strength).toBe(1);
+    expect(pressure?.kind === "available" && pressure.valueText).toBe("51%");
+    expect(pressure?.kind === "available" && pressure.direction).toBe("up");
+
+    const flatPressureModel = buildStockFlowModel({
+      tickCvd: null,
+      program: null,
+      foreignBroker: null,
+      etf: null,
+      tapeVelocity: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [{ t: t0, tps: 2, turnoverMillionWon: 10, buyRatioPct: 50.4, strength: 100 }],
+      },
+    });
+    const flatPressure = flatPressureModel.axes[4];
+    expect(flatPressure?.kind === "available" && flatPressure.valueText).toBe("50%");
+    expect(flatPressure?.kind === "available" && flatPressure.direction).toBe("flat");
+    expect(flatPressure?.kind === "available" && flatPressure.strength).toBe(0);
+    expect(flatPressure?.kind === "available" && flatPressure.normalizedValue).toBe(0);
   });
 });

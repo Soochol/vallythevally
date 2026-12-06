@@ -1,5 +1,5 @@
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { PHONE_VIRTUAL_OVERSCAN } from "./types";
+import { PHONE_VIRTUAL_MAX_ROWS, PHONE_VIRTUAL_OVERSCAN } from "./types";
 
 export interface VirtualWindowInput {
   readonly totalCount: number;
@@ -7,6 +7,7 @@ export interface VirtualWindowInput {
   readonly scrollTop: number;
   readonly viewportHeight: number;
   readonly overscan?: number;
+  readonly maxRows?: number;
 }
 
 export interface VirtualWindow {
@@ -24,12 +25,14 @@ export function computeVirtualWindow({
   scrollTop,
   viewportHeight,
   overscan = PHONE_VIRTUAL_OVERSCAN,
+  maxRows = PHONE_VIRTUAL_MAX_ROWS,
 }: VirtualWindowInput): VirtualWindow {
   const count = Math.max(0, Math.floor(totalCount));
   const safeRowHeight = Math.max(1, rowHeight);
   const safeViewportHeight = Math.max(safeRowHeight, viewportHeight);
   const safeScrollTop = Math.max(0, scrollTop);
   const safeOverscan = Math.max(0, Math.floor(overscan));
+  const safeMaxRows = Number.isFinite(maxRows) ? Math.max(1, Math.floor(maxRows)) : Number.POSITIVE_INFINITY;
   const totalHeight = count * safeRowHeight;
 
   if (count === 0) {
@@ -44,8 +47,23 @@ export function computeVirtualWindow({
     visibleStart,
     Math.min(count, Math.ceil((clampedScrollTop + safeViewportHeight) / safeRowHeight)),
   );
-  const start = Math.max(0, visibleStart - safeOverscan);
-  const end = Math.min(count, visibleEnd + safeOverscan);
+  const visibleCount = visibleEnd - visibleStart;
+
+  let start: number;
+  let end: number;
+  if (visibleCount >= safeMaxRows) {
+    start = visibleStart;
+    end = Math.min(count, visibleStart + safeMaxRows);
+  } else {
+    const budget = safeMaxRows - visibleCount;
+    const availTop = Math.min(safeOverscan, visibleStart);
+    const availBottom = Math.min(safeOverscan, count - visibleEnd);
+    let topOverscan = Math.min(availTop, Math.floor(budget / 2));
+    const bottomOverscan = Math.min(availBottom, budget - topOverscan);
+    topOverscan = Math.min(availTop, budget - bottomOverscan);
+    start = visibleStart - topOverscan;
+    end = visibleEnd + bottomOverscan;
+  }
 
   return {
     start,

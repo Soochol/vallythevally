@@ -5,7 +5,8 @@ use sqlx::{Row, SqliteConnection};
 
 use super::codec::{PooledDecoder, encode_minute_day};
 use super::open::HistoryWriter;
-use super::schema::{day_to_int, i64_to_u64, int_to_day, int_to_venue, kind_to_int, u64_to_i64, venue_to_int};
+use super::read::fetch_stored_venues;
+use super::schema::{day_to_int, i64_to_u64, int_to_day, kind_to_int, u64_to_i64, venue_to_int};
 use super::types::{
     AdjustmentRatio, AdjustmentState, DataKind, HistoryError, MinuteBar, MinuteDay, RebuildPlan, Series,
 };
@@ -143,25 +144,8 @@ async fn ensure_all_stored_venues_covered(
     code: StockCode,
     covered: &BTreeSet<Venue>,
 ) -> Result<(), HistoryError> {
-    let symbol = code.as_str();
-    let stored_venues: Vec<i64> = sqlx::query_scalar(
-        "SELECT DISTINCT venue FROM (
-           SELECT venue FROM minute_days WHERE symbol = ?
-           UNION
-           SELECT venue FROM daily_bars WHERE symbol = ?
-           UNION
-           SELECT venue FROM fill_progress WHERE kind IN (0, 1) AND symbol = ?
-         ) ORDER BY venue ASC",
-    )
-    .bind(symbol)
-    .bind(symbol)
-    .bind(symbol)
-    .fetch_all(&mut *conn)
-    .await?;
-
     let mut missing = Vec::new();
-    for venue_int in stored_venues {
-        let venue = int_to_venue(venue_int)?;
+    for venue in fetch_stored_venues(conn, code).await? {
         if !covered.contains(&venue) {
             missing.push(venue);
         }

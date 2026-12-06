@@ -10,7 +10,6 @@ export interface PhoneChartSnapshot {
   readonly symbol: SymbolCode;
   readonly period: Period;
   readonly scale: PriceScale;
-  readonly drawingEditable: boolean;
 }
 
 export interface PhoneChartAdapter {
@@ -23,7 +22,6 @@ export interface PhoneChartAdapter {
 export interface PhoneSurfaceAdapter {
   openStock(target: SymbolTarget): void;
   openScreener(): void;
-  closeScreener(): void;
 }
 
 let activeSurface: PhoneSurfaceAdapter | null = null;
@@ -76,6 +74,14 @@ export function getPhoneChart(): PhoneChartAdapter | null {
 
 export function isPhoneSurface(): boolean {
   return activeSurface !== null;
+}
+
+export function useIsPhoneSurface(): boolean {
+  return useSyncExternalStore(
+    subscribeSurfacePort,
+    () => activeSurface !== null,
+    () => false,
+  );
 }
 
 export function usePhoneChartSnapshot(): PhoneChartSnapshot | null {

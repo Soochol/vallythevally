@@ -14,7 +14,11 @@ import { MeAccumulateSection } from "./MeAccumulateSection";
 import { MeBacktestSection } from "./MeBacktestSection";
 import { MeHeader } from "./MeHeader";
 import { MeJournalChartView } from "./MeJournalChartView";
-import { MeJournalSection } from "./MeJournalSection";
+import {
+  createInitialJournalViewState,
+  MeJournalSection,
+  type MeJournalViewState,
+} from "./MeJournalSection";
 import { DEFAULT_ME_SECTION, ME_SECTIONS, type MeSectionId, parseMeSection } from "./meModel";
 import "./phone-me.css";
 
@@ -39,6 +43,7 @@ export default function PhoneMeScreen({
   const parsedSection = parseMeSection(section);
   const activeSection: MeSectionId = parsedSection === "accumulate" && !accumulateShown ? DEFAULT_ME_SECTION : parsedSection;
   const [selectedTrade, setSelectedTrade] = useState<SelectedJournalTrade | null>(null);
+  const [journalViewState, setJournalViewState] = useState<MeJournalViewState>(createInitialJournalViewState);
 
   const openPage = useCallback(
     (target: Exclude<PageId, "home" | "workspace">) => {
@@ -88,6 +93,8 @@ export default function PhoneMeScreen({
               active={active}
               onOpenJournalPage={() => openPage("journal")}
               onSelectTrade={handleSelectTrade}
+              viewState={journalViewState}
+              onViewStateChange={setJournalViewState}
             />
           )}
           {activeSection === "accumulate" && (

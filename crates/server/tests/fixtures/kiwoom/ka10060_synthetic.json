@@ -1,0 +1,44 @@
+{
+  "stk_invsr_orgn_chart": [
+    {
+      "dt": "20261106",
+      "cur_prc": "-193400",
+      "pred_pre": "--1200",
+      "acc_trde_prica": "980000",
+      "ind_invsr": "+1250",
+      "frgnr_invsr": "--840",
+      "orgn": "-410",
+      "fnnc_invt": "+150",
+      "insrnc": "25",
+      "invtrt": "-60",
+      "etc_fnnc": "0",
+      "bank": "12",
+      "penfnd_etc": "+310",
+      "samo_fund": "-45",
+      "natn": "",
+      "etc_corp": "18",
+      "natfor": "+9"
+    },
+    {
+      "dt": "20261105",
+      "cur_prc": "+194600",
+      "pred_pre": "+900",
+      "acc_trde_prica": "870000",
+      "ind_invsr": "600",
+      "frgnr_invsr": "+920",
+      "orgn": "305",
+      "fnnc_invt": "80",
+      "insrnc": "10",
+      "invtrt": "40",
+      "etc_fnnc": "",
+      "bank": "5",
+      "penfnd_etc": "140",
+      "samo_fund": "30",
+      "natn": "2",
+      "etc_corp": "7",
+      "natfor": ""
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "synthetic stock investor chart"
+}

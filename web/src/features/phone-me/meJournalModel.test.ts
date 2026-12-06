@@ -105,15 +105,50 @@ describe("meJournalModel", () => {
     expect(day26?.count).toBe(2);
     expect(day27?.count).toBe(3);
 
-    expect(filterJournalTrades(view.orderedTrades, { kind: "day", day: "2026-11-26" })).toHaveLength(2);
+    expect(filterJournalTrades(view.orderedTrades, { kind: "day", day: "2026-11-26" }, view.matrix)).toHaveLength(2);
     const morningCell = view.matrix.rows.find((row) => row.id === "morning")?.cells.find((cell) => cell.colKey === "0");
-    expect(
-      filterJournalTrades(view.orderedTrades, {
-        kind: "cell",
-        key: morningCell!.key,
-        label: "10–11시 × 단발",
-        tradeIds: morningCell!.tradeIds,
-      }),
-    ).toHaveLength(3);
+    const cellFilter = {
+      kind: "cell" as const,
+      key: morningCell!.key,
+      label: "10–11시 × 단발",
+    };
+    expect(filterJournalTrades(view.orderedTrades, cellFilter, view.matrix)).toHaveLength(3);
+
+    const shiftedTrades = buildRoundTrips([
+      makeRoundTripDay("2026-10-15", 4, 9),
+      makeRoundTripDay("2026-11-26", 2, 9),
+      makeRoundTripDay("2026-11-27", 3, 10),
+    ]);
+    const shiftedView = buildMeJournalSummaryView({
+      period: { type: "month", anchor: "2026-11-27" },
+      allTrades: shiftedTrades,
+      today: "2026-11-27",
+      afterCost: true,
+      patternIndex: new Map(),
+    });
+    expect(filterJournalTrades(shiftedView.orderedTrades, cellFilter, shiftedView.matrix)).toHaveLength(3);
+  });
+
+  it("F29: 5~7개 구간 패턴 조건에서도 5번째 이후 구간의 매매가 누락되지 않는다", () => {
+    const trades = buildRoundTrips([makeRoundTripDay("2026-11-26", PATTERN_MIN_TRADES + 2, 9)]);
+    const patternIndex = new Map<string, ReadonlyMap<PatternConditionId, string>>();
+    trades.forEach((trade, idx) => {
+      const bin = idx === 0 ? "저점권 0–20" : "고점권 80–100";
+      patternIndex.set(trade.id, new Map<PatternConditionId, string>([["pos", bin]]));
+    });
+
+    const matrix = buildTimeContextMatrix(trades, patternIndex, true);
+    expect(matrix.source).toBe("pattern");
+    expect(matrix.columns).toHaveLength(5);
+    expect(matrix.columns[4]?.key).toBe("고점권 80–100");
+    const openRow = matrix.rows.find((row) => row.id === "open");
+    const fifthBinCell = openRow?.cells.find((cell) => cell.colKey === "고점권 80–100");
+    expect(fifthBinCell?.count).toBe(PATTERN_MIN_TRADES + 1);
+    expect(fifthBinCell?.hidden).toBe(false);
+    const totalCount = matrix.rows.reduce(
+      (sum, row) => sum + row.cells.reduce((rowSum, cell) => rowSum + cell.count, 0),
+      0,
+    );
+    expect(totalCount).toBe(trades.length);
   });
 });
