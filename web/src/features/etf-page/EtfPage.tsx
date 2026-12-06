@@ -420,14 +420,16 @@ export function EtfPage() {
   return (
     <PageFrame
       title="ETF"
-      fresh={{ failed: freshnessFund?.status.refreshFailed === true }}
-      freshness={
-        <Freshness
-          status={freshnessFund?.status ?? null}
-          fundCode={effectiveFund?.code ?? code}
-          stockCode={reverseState.stock}
-        />
-      }
+      freshness={{
+        clock: { failed: freshnessFund?.status.refreshFailed === true },
+        content: (
+          <Freshness
+            status={freshnessFund?.status ?? null}
+            fundCode={effectiveFund?.code ?? code}
+            stockCode={reverseState.stock}
+          />
+        ),
+      }}
     >
       {funds.isError ? (
         <ErrorState message="ETF 목록을 불러오지 못했습니다" retry={() => void funds.refetch()} />

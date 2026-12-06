@@ -1522,14 +1522,16 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
         );
       }
       await page.clock.install({ time: scenario.now });
+      await page.clock.pauseAt(scenario.now);
       await page.goto("/market");
-
       const freshness = page.getByRole("status", { name: "자료 신선도" });
-      await expect(freshness).toHaveAttribute("data-tone", "closed");
+      await expect(async () => {
+        await page.clock.runFor(0);
+        await expect(freshness).toHaveAttribute("data-tone", "closed", { timeout: 500 });
+      }).toPass();
       await expect(freshness).toContainText("휴장 · 11/06 마감 기준");
       expect(modeCalls).toBe(1);
 
-      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2_000));
       for (let tick = 0; tick < 15 && modeCalls < 2; tick += 1) {
         await page.clock.runFor(1_000);
       }
@@ -1606,34 +1608,101 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       const fridayClose = Math.floor(Date.parse("2026-11-06T19:59:47+09:00") / 1000);
       scenario.reply("/api/server-mode", { body: { mode: "public", marketClosedToday: false } });
       let failRefetch = false;
+      let failedRefetchCalls = 0;
       for (const market of ["kospi", "kosdaq"] as const) {
         const base = marketOverviewBaseline(new URL(`http://host/api/market-overview/index?market=${market}`), "GET")!.body as {
           context: Record<string, unknown>;
         };
         scenario.on(
           (url) => url.pathname === "/api/market-overview/index" && url.searchParams.get("market") === market,
-          () =>
-            failRefetch
-              ? { status: 500, body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } } }
-              : { body: { ...base, context: { ...base.context, phase: "closed", receivedAt: fridayClose } } },
+          () => {
+            if (failRefetch) {
+              failedRefetchCalls += 1;
+              return { status: 500, body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } } };
+            }
+            return { body: { ...base, context: { ...base.context, phase: "closed", receivedAt: fridayClose } } };
+          },
         );
       }
       await page.clock.install({ time: scenario.now });
+      await page.clock.pauseAt(scenario.now);
       await page.goto("/market");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
-      await expect(freshness).toHaveAttribute("data-tone", "closed");
+      await expect(async () => {
+        await page.clock.runFor(0);
+        await expect(freshness).toHaveAttribute("data-tone", "closed", { timeout: 500 });
+      }).toPass();
       await expect(freshness).toContainText("장 마감 · 11/06 마감 기준");
 
       failRefetch = true;
-      await page.clock.pauseAt(Date.parse("2026-11-09T08:02:00+09:00"));
-      await page.clock.runFor(61_000);
-
+      await page.clock.runFor(10_000);
       const clock = page.getByRole("toolbar", { name: "페이지 도구 막대" }).getByTestId("topbar-clock");
       await expect(clock.locator(".topbar-clock-session")).toHaveText("장전");
       await expect(freshness).toHaveAttribute("data-tone", "stale");
       await expect(freshness).toContainText("받지 못함");
       await expect(freshness).toContainText("장전");
+      await expect(freshness).not.toContainText("장 마감");
+      await expect(freshness.locator("[data-phase]")).toHaveAttribute("data-phase", "preMarket");
+
+      await page.clock.runFor(60_000);
+      await expect.poll(() => failedRefetchCalls).toBeGreaterThanOrEqual(2);
+      await expect(freshness).toHaveAttribute("data-tone", "stale");
+      await expect(freshness).toContainText("장전");
+      await expect(freshness.locator("[data-phase]")).toHaveAttribute("data-phase", "preMarket");
+    });
+  });
+
+  test.describe("F29 영업일 장외 콜드스타트 2026-11-09 20:05 KST", () => {
+    test.use({ clockStart: "20261109200500", viewport: { width: 1440, height: 900 } });
+
+    test("영업일 장외에 phase=closed·receivedAt=null 응답이어도 녹색 점(ok)이 아니라 closed를 표시한다", async ({ page, scenario }) => {
+      scenario.publicMode.enable({ provider: "google", createdAt: 1_700_000_000 });
+      scenario.reply("/api/server-mode", { body: { mode: "public", marketClosedToday: false } });
+      for (const market of ["kospi", "kosdaq"] as const) {
+        const base = marketOverviewBaseline(new URL(`http://host/api/market-overview/index?market=${market}`), "GET")!.body as {
+          context: Record<string, unknown>;
+        };
+        scenario.reply(
+          (url) => url.pathname === "/api/market-overview/index" && url.searchParams.get("market") === market,
+          { body: { ...base, context: { ...base.context, phase: "closed", receivedAt: null } } },
+        );
+      }
+      await page.clock.install({ time: scenario.now });
+      await page.clock.pauseAt(scenario.now);
+      await page.goto("/market");
+
+      const freshness = page.getByRole("status", { name: "자료 신선도" });
+      await expect(async () => {
+        await page.clock.runFor(0);
+        await expect(freshness).toHaveAttribute("data-tone", "closed", { timeout: 500 });
+      }).toPass();
+      await expect(freshness).toContainText("장 마감 · 마지막 거래일 기준");
+      await expect(freshness.locator("[data-phase]")).toHaveAttribute("data-phase", "closed");
+    });
+  });
+
+  test.describe("F15 리사이즈 시 초기 적재 지연 유지 2026-11-09 10:00 KST", () => {
+    test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
+
+    test("1440px에서 초기 적재 지연(stale)이 뜬 뒤 1024px로 줄여도 받지 못함 경고가 유지된다", async ({ page, scenario }) => {
+      scenario.publicMode.enable({ provider: "google", createdAt: 1_700_000_000 });
+      scenario.reply("/api/server-mode", { body: { mode: "public", marketClosedToday: false } });
+      scenario.hold((url) => url.pathname === "/api/market-overview/index");
+      await page.clock.install({ time: scenario.now });
+      await page.clock.pauseAt(scenario.now);
+      await page.goto("/market");
+
+      const freshness = page.getByRole("status", { name: "자료 신선도" });
+      await expect(freshness).toHaveAttribute("data-tone", "ok");
+      await page.clock.runFor(61_000);
+      await expect(freshness).toHaveAttribute("data-tone", "stale");
+      await expect(freshness).toContainText("받지 못함");
+
+      await page.setViewportSize({ width: 1024, height: 900 });
+      const stripFreshness = page.locator(".page-frame-status-strip").getByRole("status", { name: "자료 신선도" });
+      await expect(stripFreshness).toHaveAttribute("data-tone", "stale");
+      await expect(stripFreshness).toContainText("받지 못함");
     });
   });
 });
