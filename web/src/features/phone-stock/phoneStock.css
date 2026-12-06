@@ -855,3 +855,265 @@
   height: auto;
   min-height: var(--size-300);
 }
+
+.phone-stock-flow-scroll,
+.phone-stock-info-scroll {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--size-12);
+  min-width: 0;
+  min-height: 0;
+  padding: var(--size-12);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.phone-stock-flow-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-8);
+  padding-bottom: var(--size-8);
+  border-bottom: var(--size-1) solid var(--line);
+}
+
+.phone-stock-flow-summary-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--size-8);
+}
+
+.phone-stock-flow-axes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phone-stock-axis-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-6);
+  padding: var(--size-10) var(--size-12);
+  border: var(--size-1) solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+
+.phone-stock-axis-missing {
+  padding: var(--size-8) var(--size-12);
+  border-style: dashed;
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--line-subtle),
+    var(--line-subtle) var(--size-4),
+    transparent var(--size-4),
+    transparent var(--size-8)
+  );
+}
+
+.phone-stock-axis-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-6);
+  font-size: var(--fs-b);
+}
+
+.phone-stock-axis-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-6);
+}
+
+.phone-stock-axis-dot {
+  display: inline-block;
+  flex: none;
+  width: var(--size-8);
+  height: var(--size-8);
+  border-radius: var(--r-round);
+}
+
+.phone-stock-cost-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--size-2) var(--size-6);
+  border-radius: var(--r-s);
+  background: var(--raised);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.phone-stock-cost-badge[data-cost="high"] {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.phone-stock-axis-meter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--size-12);
+}
+
+.phone-stock-axis-dirbar {
+  width: 100%;
+}
+
+.phone-stock-axis-val {
+  min-width: 72px;
+  text-align: right;
+  font-size: var(--fs-m);
+  font-weight: 600;
+}
+
+.phone-stock-axis-evidence {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 400;
+}
+
+.phone-stock-strip-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+  padding: var(--size-12);
+  border: var(--size-1) solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+
+.phone-stock-strip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-8);
+}
+
+.phone-stock-strip-body {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--size-8);
+}
+
+.phone-stock-strip-labels {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--size-4);
+}
+
+.phone-stock-strip-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4);
+  height: var(--size-18);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.phone-stock-strip-canvas {
+  display: block;
+  width: 100%;
+  height: 106px;
+  border-radius: var(--r-s);
+}
+
+.phone-stock-strip-ticks {
+  display: flex;
+  justify-content: space-between;
+  padding-left: 64px;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.phone-stock-info-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+  min-width: 0;
+}
+
+.phone-stock-info-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-8);
+}
+
+.phone-stock-info-head h3 {
+  margin: 0;
+}
+
+.phone-stock-funda-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--size-1);
+  margin: 0;
+  border: var(--size-1) solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--line);
+  overflow: hidden;
+}
+
+.phone-stock-funda-cell {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--size-8);
+  min-height: var(--touch-min);
+  padding: var(--size-10) var(--size-12);
+  background: var(--surface);
+}
+
+.phone-stock-funda-cell dt {
+  flex: none;
+  margin: 0;
+}
+
+.phone-stock-funda-cell dd {
+  margin: 0;
+  text-align: right;
+}
+
+.phone-stock-investor-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--size-12);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.phone-stock-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4);
+}
+
+.phone-stock-info-day {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-4);
+}
+
+.phone-stock-est-badge {
+  padding: 0 var(--size-4);
+  border-radius: var(--r-s);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}

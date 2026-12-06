@@ -73,6 +73,9 @@ test.beforeEach(({ scenario }) => {
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, {
     body: { symbol: CODE, upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
   });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/investor-days`, {
+    body: { symbol: CODE, from: "2026-08-11", to: "2026-11-09", unit: "amount", coverage: { kind: "whole_range" }, source: "kiwoom", skippedDays: [], undatedRows: [], days: [], estimatedDays: [] },
+  });
 });
 
 test("종목 허브 호가 구획은 5단(10줄·44px 이상)·10단 확장·체결 전환·이탈 시 구독 해지를 지킨다", async ({ page, scenario }) => {

@@ -7,13 +7,15 @@ import { isIndexCode } from "../../lib/symbol";
 import { useUiStore } from "../../stores/ui";
 import { PhonePeriodBar } from "../phone/PeriodChips";
 import type { PhoneScreenProps } from "../phone-shell/registry";
-import { EmptyState, SectionTabs } from "../phone-ui";
+import { type ConsensusAxisPoint, SectionTabs } from "../phone-ui";
 import { PhoneIndicatorSheet } from "./PhoneIndicatorSheet";
 import { PhonePriceAlertSheet } from "./PhonePriceAlertSheet";
 import { PHONE_STOCK_CELL_ID, PhoneStockChart } from "./PhoneStockChart";
 import { StockActionBar } from "./StockActionBar";
 import { StockBookSection } from "./StockBookSection";
+import { StockFlowSection } from "./StockFlowSection";
 import { StockHeader } from "./StockHeader";
+import { StockInfoSection } from "./StockInfoSection";
 import { StockTradesSection } from "./StockTradesSection";
 import {
   type ChartHeightTier,
@@ -65,6 +67,7 @@ export default function PhoneStockScreen({
   const isIndex = isIndexCode(symbol);
   const isLandscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
+  const [consensusAxes, setConsensusAxes] = useState<readonly ConsensusAxisPoint[] | undefined>(undefined);
   const [indicatorOpen, setIndicatorOpen] = useState(false);
   const [priceAlertOpen, setPriceAlertOpen] = useState(false);
   const [priceAlertSeed, setPriceAlertSeed] = useState<number | null>(null);
@@ -79,6 +82,7 @@ export default function PhoneStockScreen({
 
   useEffect(() => {
     setSymbol(symbol);
+    setConsensusAxes(undefined);
     useUiStore.getState().pushRecent(symbol);
   }, [symbol, setSymbol]);
 
@@ -162,6 +166,7 @@ export default function PhoneStockScreen({
           previewName={stockContext?.previewName}
           previewPrice={stockContext?.previewPrice}
           previewChangeRate={stockContext?.previewChangeRate}
+          consensusAxes={consensusAxes}
           swipeEnabled={swipeEnabled}
           listPositionLabel={listPositionLabel}
           onSwipeStep={handleSwipeStep}
@@ -280,14 +285,20 @@ export default function PhoneStockScreen({
               />
             )}
             {activeSection === "flow" && (
-              <div className="phone-stock-section-empty">
-                <EmptyState kind="none" title="수급 구획 준비 중입니다" />
-              </div>
+              <StockFlowSection
+                key={`flow-${symbol}`}
+                code={symbol}
+                liveActive={liveActive}
+                onConsensusChange={setConsensusAxes}
+              />
             )}
             {activeSection === "info" && (
-              <div className="phone-stock-section-empty">
-                <EmptyState kind="none" title="정보 구획 준비 중입니다" />
-              </div>
+              <StockInfoSection
+                key={`info-${symbol}`}
+                code={symbol}
+                liveActive={liveActive}
+                currentPrice={currentPrice}
+              />
             )}
           </SectionTabs>
 

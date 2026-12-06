@@ -46,6 +46,12 @@ test.beforeEach(({ scenario }) => {
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, {
     body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 },
   });
+  scenario.reply((url) => url.pathname === `/api/etf/stocks/${CODE}`, {
+    body: { code: CODE, name: "삼성전자", ma: { ma20: "above", ma60: "above", ma120: "above" }, maAsOf: null, holders: [] },
+  });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/investor-days`, {
+    body: { symbol: CODE, from: "2026-08-11", to: "2026-11-09", unit: "amount", coverage: { kind: "whole_range" }, source: "kiwoom", skippedDays: [], undatedRows: [], days: [], estimatedDays: [] },
+  });
 });
 
 test("종목 허브는 하단 탭 줄과 주문 단추 없이 머리·차트·구획·행동 막대를 그린다", async ({ page }) => {
