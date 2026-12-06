@@ -1,0 +1,190 @@
+import type { Page } from "@playwright/test";
+import { bookFrame, IP_REJECTED, TOKEN_OK } from "./fixtures/kiwoom-direct/synthetic";
+import { BROKER_BROWSER_ARGS, CODE, hubStreams, marketLayout, OTHER, postToEngine, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { KEY_ONE } from "./fixtures/vault-engine";
+import { activateWindow, cell, expect } from "./harness";
+import { openSystemSettings } from "./system-menu";
+
+test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
+
+const BOOK_KEY = `book|combined|${CODE}`;
+const FORBIDDEN = /키움|한투|8005|8050|1904|점검|장애/;
+const SINCE_MS = Date.parse("2026-12-06T10:05:00+09:00");
+
+async function openWithKey(page: Page, withBook = true) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await storeVaultKey(page, KEY_ONE);
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  if (withBook) {
+    await activateWindow(page, /^10호가/);
+    await expect(page.getByTestId("book-window")).toBeVisible();
+  }
+}
+
+async function openKeySettings(page: Page) {
+  await openSystemSettings(page);
+  await expect(page.getByTestId("direct-keys")).toBeVisible();
+}
+
+const rowOf = (page: Page) => page.getByTestId("direct-key-row");
+const keySwitch = (page: Page) => rowOf(page).getByRole("switch", { name: /이 키 쓰지 않기/ });
+const takeovers = (owners: { of(path: "claim"): { body: Record<string, unknown> }[] }) => owners.of("claim").filter((call) => call.body.takeover === true);
+
+async function textsOf(page: Page, ids: string[]): Promise<string> {
+  const parts: string[] = [];
+  for (const id of ids) {
+    const node = page.getByTestId(id);
+    if ((await node.count()) > 0) parts.push(await node.first().innerText());
+  }
+  return parts.join("\n");
+}
+
+test("같은 계정의 앱이 쥔 키는 대화에서 가져오면 takeover claim 한 번에 토큰을 받고 호가가 직결로 온다", async ({ page, context, scenario, kiwoom, hub, owners }) => {
+  await showDirectMeta(context);
+  owners.answers.claim = { status: 409, body: { code: "key_in_use", place: "app", sinceMs: SINCE_MS } };
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+
+  const dialog = page.getByTestId("key-owner-dialog");
+  await expect(dialog).toContainText("이 키를 다른 곳에서 쓰고 있습니다(앱, 12월 6일 10:05 부터)");
+  expect(await dialog.innerText()).not.toMatch(FORBIDDEN);
+  expect(kiwoom.tokenRequests).toHaveLength(0);
+
+  owners.answers.claim = { status: 200, body: { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 } };
+  await page.getByRole("button", { name: "여기로 가져오기" }).click();
+  await expect(dialog).toHaveCount(0);
+  await activateWindow(page, /^10호가/);
+  await expect(page.getByTestId("book-window")).toBeVisible();
+  await expect.poll(() => takeovers(owners).length).toBe(1);
+  await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  sendTo(kiwoom, KEY_ONE.appKey, bookFrame(CODE, 70_000));
+  await expect(page.getByTestId("book-total-ask")).toHaveText("5,100");
+  await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
+});
+
+test("대화에서 이 기기는 이 키 쓰지 않기를 고르면 토큰을 받지 않고, 키 목록에서 끄면 다시 claim해 토큰을 받는다", async ({ page, context, scenario, kiwoom, owners }) => {
+  await showDirectMeta(context);
+  owners.answers.claim = { status: 409, body: { code: "key_in_use", place: "web", sinceMs: SINCE_MS } };
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+
+  await expect(page.getByTestId("key-owner-dialog")).toContainText("다른 브라우저");
+  await page.getByRole("button", { name: "이 기기는 이 키 쓰지 않기" }).click();
+  await expect(page.getByTestId("key-owner-dialog")).toHaveCount(0);
+  expect(kiwoom.tokenRequests).toHaveLength(0);
+
+  await openKeySettings(page);
+  await expect(keySwitch(page)).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByTestId("direct-key-state")).toHaveText("이 기기에서 쓰지 않음");
+  expect(kiwoom.tokenRequests).toHaveLength(0);
+
+  owners.answers.claim = { status: 200, body: { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 } };
+  const claimsBefore = owners.of("claim").length;
+  await keySwitch(page).click();
+  await expect.poll(() => owners.of("claim").length).toBeGreaterThan(claimsBefore);
+  await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
+  await expect(page.getByTestId("direct-key-state")).toHaveText("쓰는 중");
+  await expect(page.getByTestId("direct-keys-head")).toHaveText("계좌 1개 · 실시간 198×1");
+});
+
+test("발급이 막히면 안내 칩과 IP 카드가 뜨고, IP 확인 뒤 다시 연결해 발급이 되면 카드가 사라지고 직결이 돌아온다", async ({ page, context, scenario, kiwoom }) => {
+  await showDirectMeta(context);
+  const asked: string[] = [];
+  await context.route("https://api.ipify.org/**", (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: "text/plain", headers: { "access-control-allow-origin": "*" }, body: "203.0.113.7\n" });
+  });
+  kiwoom.tokenBody = () => IP_REJECTED;
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page);
+
+  const chip = page.getByTestId("direct-ip-chip");
+  await expect(chip).toHaveText("이 PC에서는 직접 연결할 수 없습니다");
+  await expect(page.getByTestId("direct-seat-chip")).toHaveCount(0);
+  await chip.click();
+  const card = page.getByTestId("direct-ip-card");
+  await expect(card).toContainText("이 PC의 IP를 등록하면 모든 키에 적용됩니다");
+  await expect(card).toContainText("외부 확인 서비스를 부릅니다");
+  expect(asked).toEqual([]);
+  expect(await card.innerText()).not.toMatch(FORBIDDEN);
+
+  await card.getByRole("button", { name: "IP 확인" }).click();
+  await expect(card).toContainText("203.0.113.7");
+  expect(asked).toEqual(["https://api.ipify.org/"]);
+
+  kiwoom.tokenBody = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
+  await card.getByRole("button", { name: "다시 연결" }).click();
+  await expect(card).toHaveCount(0);
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  await expect(page.getByTestId("direct-ip-chip")).toHaveCount(0);
+  sendTo(kiwoom, KEY_ONE.appKey, bookFrame(CODE, 70_000));
+  await expect(page.getByTestId("book-total-ask")).toHaveText("5,100");
+});
+
+test("자리보다 많은 종목을 원하면 칩에 경고 점이 찍히고 작은 창에 넘침 안내가 뜬다", async ({ page, context, scenario, kiwoom }) => {
+  await showDirectMeta(context);
+  marketLayout(scenario, { chart: { symbol: OTHER, period: "D" } });
+  await openWithKey(page);
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  const chip = page.getByTestId("direct-seat-chip");
+  await expect(chip).toHaveText("실시간 · 계좌 1개 · 198×1");
+  await expect(page.getByTestId("direct-seat-warning")).toHaveCount(0);
+
+  const fillers = Array.from({ length: 197 }, (_, index) => `${100_000 + index}`);
+  await postToEngine(page, { type: "engine_command", id: 900, command: { type: "want_symbols", symbols: [CODE, ...fillers, OTHER] } });
+  await expect(page.getByTestId("direct-seat-warning")).toBeVisible();
+  await chip.click();
+  const popover = page.getByTestId("direct-seat-popover");
+  await expect(popover).toContainText("실시간은 198종목까지입니다. 같은 증권사 키를 더하면 늘어납니다");
+  await expect(popover).toContainText("실시간 종목을 늘리려면 계좌를 더하고 그 계좌의 키를 등록하세요");
+  expect(await popover.innerText()).not.toMatch(FORBIDDEN);
+});
+
+test("가벼운 모드를 켜면 직결 구독이 풀리고 허브를 쓰며, 끄면 직결로 돌아온다", async ({ page, context, scenario, kiwoom, hub }) => {
+  await showDirectMeta(context);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page);
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(true);
+  await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
+
+  await openKeySettings(page);
+  const light = page.getByTestId("direct-light-mode-switch");
+  await expect(light).toHaveAttribute("aria-checked", "false");
+  await light.click();
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE)).toBe(false);
+  await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(true);
+  expect(await page.evaluate(() => localStorage.getItem("tikk.directLight"))).toBe("on");
+
+  await light.click();
+  await expect.poll(() => registeredSymbols(kiwoom).has(CODE), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => hubStreams(hub).includes(BOOK_KEY)).toBe(false);
+  expect(await page.evaluate(() => localStorage.getItem("tikk.directLight"))).toBeNull();
+});
+
+test("meta tikk-direct가 없으면 새 화면이 하나도 없다", async ({ page, scenario, owners }) => {
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  owners.answers.claim = { status: 409, body: { code: "key_in_use", place: "app", sinceMs: SINCE_MS } };
+  await openWithKey(page, false);
+  await openSystemSettings(page);
+  await expect(page.getByRole("dialog", { name: "시스템 설정" })).toBeVisible();
+  for (const id of ["key-owner-dialog", "direct-keys", "direct-light-mode", "direct-ip-card", "direct-ip-chip", "direct-seat-chip"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  expect(owners.calls).toEqual([]);
+});
+
+test("새 화면의 글에는 증권사 이름·코드·점검·장애 표현이 없다", async ({ page, context, scenario, kiwoom, owners }) => {
+  await showDirectMeta(context);
+  owners.answers.claim = { status: 409, body: { code: "key_in_use", place: "app", sinceMs: SINCE_MS } };
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page, false);
+  await expect(page.getByTestId("key-owner-dialog")).toBeVisible();
+  expect(await textsOf(page, ["key-owner-dialog"])).not.toMatch(FORBIDDEN);
+  await page.getByRole("alertdialog").getByRole("button", { name: "닫기" }).click();
+  await openKeySettings(page);
+  const panel = await page.getByTestId("direct-keys").evaluate((node) => Array.from(node.querySelectorAll("*")).filter((child) => child.children.length === 0 && !child.closest("[data-testid='direct-key-row']")).map((child) => child.textContent ?? "").join("\n"));
+  expect(panel).not.toMatch(FORBIDDEN);
+  void kiwoom;
+});

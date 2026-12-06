@@ -224,7 +224,7 @@ export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGat
   gateway: async ({ context, scenario, kiwoom }, use) => {
     scenario.publicMode.enable(PUBLIC_SESSION);
     const gateway = await SyntheticGateway.install(context, APP_ORIGIN);
-    gateway.brokerEndpoints = { restUrl: kiwoom.restUrl, wsUrl: kiwoom.wsUrl, connectSources: kiwoom.connectSources };
+    gateway.brokerEndpoints = { restUrl: kiwoom.restUrl, wsUrl: kiwoom.wsUrl, connectSources: `${kiwoom.connectSources} https://api.ipify.org` };
     await use(gateway);
   },
   hub: async ({ context, gateway }, use) => {
