@@ -25,6 +25,7 @@ pub struct Settings {
     pub operator_kiwoom: Option<OperatorKiwoomKey>,
     pub gateway_internal_url: Option<String>,
     pub scheduled_runs: ScheduledRuns,
+    pub account_server: Option<server::account::AccountServerUrl>,
     pub assist: crate::script_assist::config::AssistConfig,
 }
 
@@ -197,7 +198,8 @@ impl Settings {
         if gateway_internal_url.as_deref().is_some_and(|url| !(url.starts_with("http://") || url.starts_with("https://"))) {
             return Err(ConfigError("TIKK_API_GATEWAY_INTERNAL_URL은 http(s) 주소여야 합니다".into()));
         }
+        let account_server = get("TIKK_API_ACCOUNT_SERVER_URL").map(|value| server::account::AccountServerUrl::parse(value).map_err(|why| ConfigError(format!("TIKK_API_ACCOUNT_SERVER_URL: {why}")))).transpose()?;
         let assist = crate::script_assist::config::AssistConfig::from_values(values)?;
-        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, assist })
+        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, account_server, assist })
     }
 }

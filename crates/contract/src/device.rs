@@ -1,7 +1,9 @@
 #[cfg(feature = "sign")]
 use ring::digest::{SHA256, digest};
 #[cfg(feature = "sign")]
-use ring::signature::{ECDSA_P256_SHA256_FIXED, UnparsedPublicKey};
+use ring::rand::SystemRandom;
+#[cfg(feature = "sign")]
+use ring::signature::{ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -31,6 +33,37 @@ impl DevicePublicKey {
     #[cfg(feature = "sign")]
     pub fn verify(&self, message: &[u8], signature: &DeviceSignature) -> bool {
         UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &self.0).verify(message, &signature.0).is_ok()
+    }
+}
+
+#[cfg(feature = "sign")]
+pub struct DeviceSigner {
+    pair: EcdsaKeyPair,
+    rng: SystemRandom,
+}
+
+#[cfg(feature = "sign")]
+impl DeviceSigner {
+    pub fn generate() -> (DeviceSigner, Vec<u8>) {
+        let rng = SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).expect("운영체제 난수로 키를 만든다");
+        let bytes = pkcs8.as_ref().to_vec();
+        (DeviceSigner::from_pkcs8(&bytes).expect("방금 만든 키를 읽는다"), bytes)
+    }
+
+    pub fn from_pkcs8(bytes: &[u8]) -> Option<DeviceSigner> {
+        let rng = SystemRandom::new();
+        let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, bytes, &rng).ok()?;
+        Some(DeviceSigner { pair, rng })
+    }
+
+    pub fn public_key(&self) -> DevicePublicKey {
+        DevicePublicKey::parse(self.pair.public_key().as_ref()).expect("P-256 공개 키는 65바이트다")
+    }
+
+    pub fn sign(&self, text: &str) -> DeviceSignature {
+        let signature = self.pair.sign(&self.rng, text.as_bytes()).expect("서명은 난수만 있으면 된다");
+        DeviceSignature::from_bytes(signature.as_ref().try_into().expect("고정 길이 서명은 64바이트다"))
     }
 }
 

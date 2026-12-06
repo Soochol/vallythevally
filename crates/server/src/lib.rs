@@ -46,6 +46,7 @@ pub mod kis;
 pub mod kiwoom;
 pub mod market;
 pub mod market_source;
+pub mod order_audit;
 pub mod market_overview;
 pub mod micro_events;
 pub mod fresh_walls;

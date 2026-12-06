@@ -1,4 +1,4 @@
-mod client;
+pub mod client;
 pub(crate) mod owner;
 mod pending;
 mod state_file;
@@ -332,6 +332,10 @@ impl AccountState {
         drop(current);
         self.session_changed();
         Ok(())
+    }
+
+    pub fn connector_token(&self) -> Option<Secret<String>> {
+        lock(&self.linked_mode()?.login).as_ref().map(|login| login.token.clone())
     }
 
     pub fn signed_in_identity(&self) -> Option<ProviderSubject> {
