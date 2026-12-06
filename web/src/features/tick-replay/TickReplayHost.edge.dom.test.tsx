@@ -11,6 +11,7 @@ import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { BookWindow } from "../book/BookWindow";
+import { REPLAY_REASON } from "../book-replay/replay";
 import { NO_SYMBOL_DATA_EDGE } from "../history-edge/historyEdge";
 import { ProgramWindow } from "../program/ProgramWindow";
 import { TickReplayHost } from "./TickReplayHost";
@@ -372,6 +373,110 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
     } finally {
       delayedView.unmount();
       delayedView.client.clear();
+    }
+  });
+
+  test("당일 /days 지연·실패 상태에서 /meta가 미수집·실패를 반환해도 무한 setLoad 루프 없이 1회만 상태를 전이한다", async () => {
+    useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-25T10:00:00+09:00") - performance.now() });
+    const chart = prepareWorkspaceLayout();
+
+    stubFetch((call) => {
+      if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/days`) {
+        return new Promise(() => {});
+      }
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/meta`) {
+        return {
+          body: {
+            symbol: SYMBOL,
+            date: DATE,
+            coverage: "day_not_collected",
+            resolution: "tick",
+            spanMinutes: 5,
+            previousClose: null,
+            covered: [],
+            gapsMs: [],
+            spans: [],
+            minutes: [],
+          },
+        };
+      }
+      return { body: {} };
+    });
+
+    let pendingEmissions = 0;
+    const unsubPending = useTickReplayStore.subscribe(() => {
+      pendingEmissions += 1;
+    });
+    useTickReplayStore.getState().start({
+      cellId: chart.id,
+      symbol: SYMBOL,
+      link: chart.link,
+      date: DATE,
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+    const pendingView = renderWithProviders(<TickReplayHost />);
+    try {
+      await waitFor(() => {
+        const state = useTickReplayStore.getState().state;
+        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+      });
+      expect(pendingEmissions).toBeLessThanOrEqual(3);
+      const state = useTickReplayStore.getState().state;
+      expect(state.kind === "active" && state.control.buffering).toBe(false);
+    } finally {
+      unsubPending();
+      pendingView.unmount();
+      pendingView.client.clear();
+    }
+
+    stubFetch((call) => {
+      if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/days`) {
+        return {
+          status: 500,
+          body: { error: { code: "internal", message: "days failed", reason: null, retryAt: null, manualActionRequired: false } },
+        };
+      }
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/meta`) {
+        return {
+          status: 500,
+          body: { error: { code: "internal", message: "meta failed", reason: null, retryAt: null, manualActionRequired: false } },
+        };
+      }
+      return { body: {} };
+    });
+
+    let failedEmissions = 0;
+    const unsubFailed = useTickReplayStore.subscribe(() => {
+      failedEmissions += 1;
+    });
+    useTickReplayStore.getState().start({
+      cellId: chart.id,
+      symbol: SYMBOL,
+      link: chart.link,
+      date: DATE,
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+    const failedView = renderWithProviders(<TickReplayHost />);
+    try {
+      await waitFor(() => {
+        const state = useTickReplayStore.getState().state;
+        expect(state.kind === "active" && state.load.kind === "error").toBe(true);
+      });
+      expect(failedEmissions).toBeLessThanOrEqual(3);
+      const state = useTickReplayStore.getState().state;
+      expect(state.kind).toBe("active");
+      if (state.kind === "active") {
+        expect(state.load).toEqual({ kind: "error", message: REPLAY_REASON.failed });
+        expect(state.control.buffering).toBe(false);
+      }
+    } finally {
+      unsubFailed();
+      failedView.unmount();
+      failedView.client.clear();
     }
   });
 });

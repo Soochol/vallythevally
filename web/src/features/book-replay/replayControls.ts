@@ -80,14 +80,14 @@ export function parseJumpClockSec(raw: string): number | null {
 
 export function tickScrubOverlayFor(active: ActiveTickReplayState, ended: boolean): ScrubOverlaySpec | null {
   const { load, control } = active;
-  if (load.kind === "loading" || control.buffering) {
-    return { testId: "tick-replay-buffering", text: "불러오는 중" };
-  }
   if (load.kind === "empty") {
     return { testId: "tick-replay-error", text: formatHistoryEdgeLine(load.edge) };
   }
   if (load.kind === "error") {
     return { testId: "tick-replay-error", text: load.message, tone: "error" };
+  }
+  if (load.kind === "loading" || control.buffering) {
+    return { testId: "tick-replay-buffering", text: "불러오는 중" };
   }
   if (ended) {
     return { testId: "tick-replay-ended", text: "끝 · Space 처음부터" };

@@ -24,6 +24,7 @@ import {
 
 const GC_TIME_MS = 5 * 60 * 1000;
 const EMPTY_BARS: readonly Bar[] = [];
+const EMPTY_DAYS: readonly string[] = [];
 
 export function useReplayData(code: SymbolCode, requestedDate: string | null) {
   const accessQuery = useBookReplayAccess();
@@ -32,9 +33,9 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
 
   const daysQuery = useBookReplayDays(code, available);
   const daysLoaded = daysQuery.data !== undefined;
-  const days = daysQuery.data?.days ?? [];
+  const days = daysQuery.data?.days ?? EMPTY_DAYS;
   const archiveDays = useMemo<ReadonlySet<string>>(
-    () => new Set(daysQuery.data?.archiveDays ?? []),
+    () => new Set(daysQuery.data?.archiveDays ?? EMPTY_DAYS),
     [daysQuery.data?.archiveDays],
   );
 
