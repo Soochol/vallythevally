@@ -22,6 +22,8 @@
   background: var(--bg);
   border-bottom: var(--size-1) solid var(--line-subtle);
 }
+.landing-bar-actions { display: inline-flex; align-items: center; gap: var(--size-10); }
+.landing-bar-actions .acct-menu-anchor { margin-inline-start: 0; }
 .landing-login {
   display: inline-flex;
   align-items: center;

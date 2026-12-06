@@ -4,7 +4,6 @@ import { useSymbolInfo } from "../../api/queries";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useUiStore } from "../../stores/ui";
 import { Freshness, type FreshnessClock } from "./Freshness";
-import { LinkColorPicker } from "./LinkColorPicker";
 import { usePageSlot } from "./pageSlot";
 import { useSendSymbol } from "./sendSymbol";
 import "./pageFrame.css";
@@ -15,11 +14,10 @@ interface PageFrameProps {
   fresh?: FreshnessClock;
   actions?: ReactNode;
   fullWidth?: boolean;
-  hideLinkColorPicker?: boolean;
   children: ReactNode;
 }
 
-export function PageFrame({ title, freshness, fresh, actions, fullWidth = false, hideLinkColorPicker = false, children }: PageFrameProps) {
+export function PageFrame({ title, freshness, fresh, actions, fullWidth = false, children }: PageFrameProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const slot = usePageSlot();
   const status = <Freshness clock={fresh}>{freshness}</Freshness>;
@@ -29,7 +27,6 @@ export function PageFrame({ title, freshness, fresh, actions, fullWidth = false,
       {status}
       <div className="page-frame-spacer" />
       {actions}
-      {!hideLinkColorPicker && <LinkColorPicker />}
     </>
   );
   return (
@@ -41,7 +38,6 @@ export function PageFrame({ title, freshness, fresh, actions, fullWidth = false,
           <header className="page-frame-bar">
             <h1 className="page-frame-title">{title}</h1>
             <div className="page-frame-spacer" />
-            {!hideLinkColorPicker && <LinkColorPicker />}
           </header>
           {actions && <div className="page-frame-actions">{actions}</div>}
           {status}

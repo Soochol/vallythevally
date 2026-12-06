@@ -311,15 +311,16 @@ test("월별 수익률 표와 쪽으로 나눈 거래 내역을 보인다", asyn
   await expect(pager.getByRole("button", { name: "다음" })).toBeDisabled();
 });
 
-test("거래 줄을 누르면 타점과 plot 선이 그려지고 연동 색 차트의 종목이 바뀐다", async ({ page, scenario }) => {
+test("거래 줄을 누르면 타점과 plot 선이 그려지고 마지막 선택 연동 색 차트의 종목이 바뀐다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout();
   const second = { id: "cell-1", link: "b", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
-  const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, pageLink: "b", revision: ui.revision + 1 });
   const traced: string[] = [];
   serveBacktest(scenario, traced);
+  await page.goto("/");
+  await cell(page, 2).click();
   await page.goto("/backtest");
+  await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
   await resultTab(page, "거래").click();
   await expect(page.getByRole("tabpanel", { name: "거래" })).toContainText("거래 줄을 고르면 이 자리에 타점 차트가 나옵니다.");
   const row = page.getByRole("region", { name: "거래 내역" }).locator('tbody tr[data-code="000660"]').first();
