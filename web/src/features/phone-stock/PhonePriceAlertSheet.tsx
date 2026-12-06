@@ -1,10 +1,14 @@
 import { type FormEvent, useEffect, useId, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import { formatPrice } from "../../lib/format";
 import { useSelectionStore } from "../../stores/selection";
 import { DialogFrame } from "../dialog/DialogParts";
 import { CloseIcon, TrashIcon } from "../icons";
 import { usePhoneStockStore } from "./store";
+
+function formatAlertPrice(price: number): string {
+  if (Number.isInteger(price)) return price.toLocaleString("ko-KR");
+  return price.toLocaleString("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 4 });
+}
 
 export interface PhonePriceAlertSheetProps {
   readonly open: boolean;
@@ -31,7 +35,7 @@ export function PhonePriceAlertSheet({
 
   useEffect(() => {
     if (!open) return;
-    setPriceText(initialPrice !== null && initialPrice > 0 ? String(Math.round(initialPrice)) : "");
+    setPriceText(initialPrice !== null && initialPrice > 0 ? String(initialPrice) : "");
     setError(null);
   }, [open, initialPrice, symbol]);
 
@@ -53,7 +57,7 @@ export function PhonePriceAlertSheet({
     }
     setError(null);
     useSelectionStore.getState().showToast(
-      `${symbolName} ${formatPrice(created.price, false)}원 알림선을 저장했습니다`,
+      `${symbolName} ${formatAlertPrice(created.price)} 알림선을 저장했습니다`,
     );
     onClose();
   };
@@ -88,7 +92,7 @@ export function PhonePriceAlertSheet({
           <input
             id={inputId}
             type="text"
-            inputMode="numeric"
+            inputMode="decimal"
             value={priceText}
             onChange={(event) => setPriceText(event.target.value)}
             placeholder="가격 입력"
@@ -109,11 +113,11 @@ export function PhonePriceAlertSheet({
           <ul aria-label="저장된 가격 알림선" className="phone-stock-alert-list">
             {symbolAlerts.map((item) => (
               <li key={item.id} className="phone-stock-alert-item">
-                <span className="num phone-stock-alert-price">{`${formatPrice(item.price, false)}원`}</span>
+                <span className="num phone-stock-alert-price">{formatAlertPrice(item.price)}</span>
                 <button
                   type="button"
                   className="phone-stock-icon-btn"
-                  aria-label={`${formatPrice(item.price, false)}원 알림선 지우기`}
+                  aria-label={`${formatAlertPrice(item.price)} 알림선 지우기`}
                   onClick={() => removePriceAlert(item.id)}
                 >
                   <TrashIcon size={16} />

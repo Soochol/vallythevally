@@ -338,6 +338,12 @@ test("휴대폰 스크리너 결과는 열을 숨기지 않고 첫 열 고정 �
   await phoneRows(page).first().getByRole("button").click();
   await expect(page).toHaveURL(new RegExp(`screen=stock.*code=${firstCode}`));
   await expect(panel(page)).toBeHidden();
+
+  await page.getByRole("button", { name: "뒤로" }).click();
+  await openPhone(page);
+  await phoneRows(page).first().getByRole("button").click();
+  await expect(page).toHaveURL(new RegExp(`screen=stock.*code=${firstCode}`));
+  await expect(panel(page)).toBeHidden();
 });
 
 test("긴 스크리너 결과는 폰에서 30줄 안쪽으로만 그리고 PC 스크리너 표는 바뀌지 않는다", async ({ scenario, screener, page }) => {

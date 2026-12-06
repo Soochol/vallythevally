@@ -105,14 +105,57 @@ describe("phone-stock store isolation and persistence", () => {
     expect(isStockSectionId(null)).toBe(false);
   });
 
-  test("price alert lines add deduplicated and remove cleanly", () => {
+  test("price alert lines preserve decimals, deduplicate, reject non-positive, and remove cleanly", () => {
     const created = usePhoneStockStore.getState().addPriceAlert("005930", 72_500);
     expect(created).not.toBeNull();
     usePhoneStockStore.getState().addPriceAlert("005930", 72_500);
     expect(usePhoneStockStore.getState().priceAlerts).toHaveLength(1);
 
+    const fractional = usePhoneStockStore.getState().addPriceAlert("005930", 0.4);
+    expect(fractional?.price).toBe(0.4);
+    expect(usePhoneStockStore.getState().addPriceAlert("005930", 0)).toBeNull();
+    expect(usePhoneStockStore.getState().addPriceAlert("005930", -1)).toBeNull();
+    expect(readPersistedPhoneStockState().priceAlerts.map((item) => item.price)).toEqual([0.4, 72_500]);
+
     usePhoneStockStore.getState().removePriceAlert(created!.id);
+    usePhoneStockStore.getState().removePriceAlert(fractional!.id);
     expect(usePhoneStockStore.getState().priceAlerts).toHaveLength(0);
+  });
+
+  test("corrupted localStorage indicators and panels are sanitized without crashing", () => {
+    localStorage.setItem(
+      "vally.phone.stock",
+      JSON.stringify({
+        symbol: "005930",
+        period: "D",
+        lastMinute: "5m",
+        priceAlerts: [],
+        chartSettings: {
+          v: 2,
+          style: "candle",
+          scale: "normal",
+          compare: [],
+          indicators: [
+            null,
+            { id: "missing-spec" },
+            { id: "bad-kind", spec: { kind: "nonexistent" }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } },
+            { id: "orphan", spec: { kind: "rsi", period: 14, signal: null }, panel: "missing-panel", visible: true, style: { colors: ["ind-2"], width: 1 } },
+            { id: "good-rsi", spec: { kind: "rsi", period: 14, signal: null }, panel: "p-rsi", visible: true, style: { colors: ["ind-2"], width: 1 } },
+          ],
+          panels: [null, { id: 123, stretch: "bad" }, { id: "p-rsi", stretch: 0.25 }, { id: "unused", stretch: 0.25 }],
+        },
+      }),
+    );
+
+    usePhoneStockStore.getState().hydrateFromStorage();
+    const { chartSettings } = usePhoneStockStore.getState();
+    expect(chartSettings.indicators.map((item) => item.id)).toEqual(["good-rsi"]);
+    expect(chartSettings.panels.map((item) => item.id)).toEqual(["p-rsi"]);
+
+    usePhoneStockStore.getState().toggleMaPeriod(20);
+    usePhoneStockStore.getState().toggleIndicatorKind("rsi");
+    expect(usePhoneStockStore.getState().chartSettings.indicators.some((item) => item.spec.kind === "ma")).toBe(true);
+    expect(usePhoneStockStore.getState().chartSettings.indicators.some((item) => item.spec.kind === "rsi")).toBe(false);
   });
 });
 

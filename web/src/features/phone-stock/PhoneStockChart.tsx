@@ -96,6 +96,7 @@ export interface PhoneStockChartProps {
   readonly symbol: SymbolCode;
   readonly period: Period;
   readonly chartSettings: ChartSettings;
+  readonly priceAlerts: readonly number[];
   readonly info: SymbolInfo | undefined;
   readonly previewName?: string;
   readonly liveActive: boolean;
@@ -110,6 +111,7 @@ export function PhoneStockChart({
   symbol,
   period,
   chartSettings,
+  priceAlerts,
   info,
   previewName,
   liveActive,
@@ -263,6 +265,10 @@ export function PhoneStockChart({
   useEffect(() => {
     ctl.current?.setViTimes(viTimes);
   }, [viTimes]);
+
+  useEffect(() => {
+    ctl.current?.setPriceAlerts(priceAlerts);
+  }, [priceAlerts]);
 
   useEffect(() => {
     ctl.current?.setTheme(readThemeTokens());

@@ -4,9 +4,7 @@ import { matchHotkey } from "../lib/hotkeys";
 import { isTypingTarget } from "../lib/typingTarget";
 import { DESKTOP_QUERY } from "../lib/media";
 import { openIndicatorAdd } from "./indicator-command/open";
-import { windowId } from "../layout/kinds";
 import { PERIODS } from "../lib/symbol";
-import { controllerFor } from "./grid/controllers";
 import { chartWindows, useLayoutStore } from "../stores/layout";
 import { useJumpBadgeStore } from "../stores/jumpBadge";
 import { periodTargetCellId, periodTargetChart, useSelectionStore } from "../stores/selection";
@@ -16,6 +14,7 @@ import { jumpToBar } from "./jump/jumpToBar";
 import { saveSnapshot } from "./snapshot/saveSnapshot";
 import { openSystemSettings } from "./system-settings/open";
 import { wizardVisible, useWizardStore } from "./setup-wizard/wizardOpen";
+import { getPhoneChart, getPhoneSurface } from "./surface/surfacePort";
 import { useAccountStore } from "../stores/account";
 import { currentActionKeys } from "../stores/ui";
 
@@ -47,11 +46,44 @@ export function useHotkeys(enabled: boolean) {
       e.preventDefault();
       if (action.kind === "systemSettings") return openSystemSettings();
       if (action.kind === "search") return sel.openSearch();
+      if (getPhoneSurface() !== null) {
+        const phoneChart = getPhoneChart();
+        if (!phoneChart) return;
+        const phoneCellId = phoneChart.snapshot.cellId;
+        switch (action.kind) {
+          case "indicators":
+            return phoneChart.openIndicators();
+          case "showWatchlist":
+            return;
+          case "period":
+            return phoneChart.setPeriod(action.period);
+          case "periodStep": {
+            const i = PERIODS.indexOf(phoneChart.snapshot.period);
+            const next = PERIODS[Math.min(PERIODS.length - 1, Math.max(0, i + action.step))];
+            if (next) phoneChart.setPeriod(next);
+            return;
+          }
+          case "snapshot":
+            return saveSnapshot(phoneCellId, action.mode);
+          case "jump":
+            return void jumpToBar(phoneCellId);
+          case "jumpDayStep":
+            return void stepCellJumpDate(phoneCellId, action.dir);
+          case "jumpCalendar":
+            return useJumpBadgeStore.getState().toggleCalendar(phoneCellId);
+          case "jumpLive":
+            return exitCellJumpMode(phoneCellId);
+          case "toggleLog":
+            return phoneChart.setScale(phoneChart.snapshot.scale === "log" ? "normal" : "log");
+          default: {
+            const _exhaustive: never = action;
+            return _exhaustive;
+          }
+        }
+      }
       const layout = useLayoutStore.getState();
-      const desktop = matchMedia(DESKTOP_QUERY).matches;
-      const phoneCellId = windowId("phone-stock-chart");
-      const cellId = !desktop && controllerFor(phoneCellId) ? phoneCellId : sel.activeCell;
-      const cell = chartWindows(layout.layout).find((c) => c.id === sel.activeCell);
+      const cellId = sel.activeCell;
+      const cell = chartWindows(layout.layout).find((c) => c.id === cellId);
       if (!cell) return;
       switch (action.kind) {
         case "indicators":

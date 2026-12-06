@@ -3,6 +3,7 @@ import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { isIndexCode } from "../../lib/symbol";
 import { defaultPutGroup } from "../../lib/watchlist";
 import { useSelectionStore } from "../../stores/selection";
+import { exitActiveReplay } from "../../stores/tickReplay";
 import { useUiStore } from "../../stores/ui";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { useReplayToolbarMode } from "../book-replay/ReplayMorph";
@@ -54,7 +55,11 @@ export function StockActionBar({
       useSelectionStore.getState().showToast("이 종목에서는 복기를 사용할 수 없습니다");
       return;
     }
-    useUiStore.getState().setBookReplay(!replayActive);
+    if (replayActive) {
+      exitActiveReplay();
+      return;
+    }
+    useUiStore.getState().setBookReplay(true);
   };
 
   return (

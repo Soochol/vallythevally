@@ -914,7 +914,7 @@ test("390×844 모바일에서는 행동 막대의 복기 버튼으로 통합 �
   expect(Math.abs(phonePlayAfterSettingsX - phonePlayExploreX)).toBeLessThan(0.5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 
-  await phoneToolbar.getByTestId("tick-replay-exit").click();
+  await phoneToggle.click();
   await expect(phoneToolbar).toHaveCount(0);
   await expect(scrubRow).toHaveAttribute("data-open", "false");
   await expect(phoneToggle).toBeVisible();

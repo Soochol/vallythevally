@@ -5,7 +5,6 @@ import { type ChosenScreen, FIX_INVALID, type ScreenEditing, type ScreenEntry } 
 import { confirmAction } from "../overlay/Confirm";
 import { useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
-import { useNavigate } from "react-router";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { RefetchStatus } from "../../api/generated/RefetchStatus";
 import type { Screen } from "../../api/generated/Screen";
@@ -62,9 +61,8 @@ import { serverNow, useServerClock } from "../../stores/serverClock";
 import type { WindowId } from "../../layout/kinds";
 import { type Rerun, rerunReason, type ScreenRun, shownResult, useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
-import { buildPhoneUrl, usePhoneShellStore } from "../phone-shell";
+import { usePhoneShellStore } from "../phone-shell";
 import { showUpdateCommandError, STATUS_POLL_MS, useAutoRetryClock, useStoreStatus, useUpdateRetry } from "./useScreenerStatusHooks";
 import { ChevronIcon, CloseIcon, EmptyBoxIcon, InfoIcon, MoreIcon, PenIcon, PlusIcon, SearchIcon, SpinnerIcon, WarningIcon } from "../icons";
 import { OVERLAY_GAP, placeOverlay } from "../overlay/position";
@@ -159,26 +157,38 @@ export function ScreenerBadge({ id }: { id: WindowId | null }) {
   );
 }
 
-export function PhoneScreener() {
-  const shown = useSelectionStore((s) => s.phoneTab === "screener");
+export function PhoneScreener({
+  open,
+  onOpenStock,
+}: {
+  readonly open: boolean;
+  readonly onOpenStock: (
+    symbol: SymbolCode,
+    options?: {
+      readonly context?: {
+        readonly listSymbols?: readonly SymbolCode[];
+        readonly previewName?: string;
+        readonly previewPrice?: number;
+        readonly previewChangeRate?: number;
+      };
+    },
+  ) => void;
+}) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
-  const navigate = useNavigate();
   const openStock = useCallback(
     (row: ScreenerRow, listSymbols: readonly SymbolCode[]) => {
-      useSelectionStore.getState().closeDialog();
-      usePhoneShellStore.getState().setSymbol(row.symbol);
-      usePhoneShellStore.getState().setStockContext({
-        listSymbols,
-        previewName: row.name,
-        previewPrice: row.close,
-        previewChangeRate: row.changeRate ?? undefined,
+      onOpenStock(row.symbol, {
+        context: {
+          listSymbols,
+          previewName: row.name,
+          previewPrice: row.close,
+          previewChangeRate: row.changeRate ?? undefined,
+        },
       });
-      useUiStore.getState().pushRecent(row.symbol);
-      navigate(buildPhoneUrl({ kind: "stock", symbol: row.symbol, section: null }));
     },
-    [navigate],
+    [onOpenStock],
   );
-  if (!shown || desktop) return null;
+  if (!open || desktop) return null;
   return (
     <div className="fixed inset-x-0 bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom))] top-[var(--safe-top)] z-30 flex flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)] phone-land:bottom-0 phone-land:left-[calc(var(--phone-tabs-h)+var(--safe-left))] phone-land:pb-[var(--safe-bottom)] phone-land:pl-0">
       <ScreenerPanel id={null} phone onOpenStock={openStock} />

@@ -16,6 +16,7 @@ import { openIndicatorAdd } from "../indicator-command/open";
 import { pressScale } from "../indicator-dialog/compareForm";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { openSystemSettings } from "../system-settings/open";
+import { getPhoneChart, getPhoneSurface } from "../surface/surfacePort";
 
 const onDesktop = () => typeof matchMedia === "function" && matchMedia(DESKTOP_QUERY).matches;
 
@@ -34,8 +35,12 @@ export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<Scre
   icon: FunnelIcon,
   run: async ({ queryClient }) => {
     const selection = useSelectionStore.getState();
-    selection.setPhoneTab("screener");
-    useLayoutStore.getState().showWindow("screener", undefined, { activeWindow: selection.activeCell });
+    const phoneSurface = getPhoneSurface();
+    if (phoneSurface) {
+      phoneSurface.openScreener();
+    } else {
+      useLayoutStore.getState().showWindow("screener", undefined, { activeWindow: selection.activeCell });
+    }
     const outcome = await editingOf(queryClient).run();
     const message = outcome.kind === "failed" ? outcome.message : RUN_TOAST[outcome.kind];
     if (message) selection.showToast(message);
@@ -92,16 +97,28 @@ export const defaultSearchCommands = (keys: ActionKeys): readonly SearchCommand[
   ...HOTKEY_ACTIONS.flatMap(({ id: actionId, name: label, effect: action }): SearchCommand[] => {
     const shortcut = shortcutOf(keys, actionId);
     switch (action.kind) {
-      case "indicators": return [{ id: "indicators", label, shortcut, group: "chart", icon: IndicatorIcon, run: ({ cellId }) => openIndicatorAdd(cellId) }];
+      case "indicators": return [{ id: "indicators", label, shortcut, group: "chart", icon: IndicatorIcon, run: ({ cellId }) => {
+        const phoneChart = getPhoneChart();
+        if (phoneChart) phoneChart.openIndicators();
+        else openIndicatorAdd(cellId);
+      } }];
       case "toggleLog": return [{ id: "log", label, shortcut, group: "chart", icon: LogScaleIcon, run: ({ cellId }) => {
+        const phoneChart = getPhoneChart();
+        if (phoneChart) {
+          phoneChart.setScale(phoneChart.snapshot.scale === "log" ? "normal" : "log");
+          return;
+        }
         const layout = useLayoutStore.getState();
         const cell = chartWindows(layout.layout).find((c) => c.id === cellId);
         const next = cell && pressScale(cell.chartSettings, "log");
         if (next) layout.setScale(cellId, next);
       } }];
-      case "showWatchlist": return [{ id: "watch-panel", label, shortcut, group: "window", icon: ListIcon, run: () => useLayoutStore.getState().showWindow("watchlist", undefined, { activeWindow: useSelectionStore.getState().activeCell }) }];
+      case "showWatchlist": return [{ id: "watch-panel", label, shortcut, group: "window", icon: ListIcon, run: () => {
+        if (getPhoneSurface()) return;
+        useLayoutStore.getState().showWindow("watchlist", undefined, { activeWindow: useSelectionStore.getState().activeCell });
+      } }];
       case "systemSettings": return [{ id: "system-settings", label, keywords: "설정 키움 연결 키 system", shortcut, group: "system", icon: GearIcon, run: () => openSystemSettings() }];
-      case "snapshot": return [{ id: `snapshot-${action.mode}`, label, shortcut, group: "chart", icon: action.mode === "copy" ? CopyIcon : CameraIcon, run: ({ cellId }) => saveSnapshot(cellId, action.mode) }];
+      case "snapshot": return [{ id: `snapshot-${action.mode}`, label, shortcut, group: "chart", icon: action.mode === "copy" ? CopyIcon : CameraIcon, run: ({ cellId }) => saveSnapshot(getPhoneChart()?.snapshot.cellId ?? cellId, action.mode) }];
       default: return [];
     }
   }),

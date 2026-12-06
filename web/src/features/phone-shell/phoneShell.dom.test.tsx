@@ -258,6 +258,7 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
     useAccountStore.setState({ status: signedIn });
     useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
 
+    await import("./FallbackScreens");
     const registry = createScreenRegistry({});
     render(
       <MemoryRouter initialEntries={["/?tab=explore"]}>
@@ -272,10 +273,13 @@ describe("PhoneShell DOM 동작과 구독 수 상한", () => {
       </MemoryRouter>,
     );
 
-    await waitFor(() => {
-      const explorePane = document.querySelector("[data-phone-pane='explore']");
-      expect(explorePane?.textContent).toContain("스크리너");
-    });
+    await waitFor(
+      () => {
+        const explorePane = document.querySelector("[data-phone-pane='explore']");
+        expect(explorePane?.textContent).toContain("스크리너");
+      },
+      { timeout: 5_000 },
+    );
     const explorePane = document.querySelector("[data-phone-pane='explore']")!;
     for (const label of ["스크리너", "수급", "히트맵", "ETF"]) {
       expect(explorePane.textContent).toContain(label);

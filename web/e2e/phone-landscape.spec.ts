@@ -86,6 +86,13 @@ test.describe("844×390 휴대폰 가로", () => {
     await head.getByRole("button", { name: "그리기", exact: true }).click();
     await expect(head.getByRole("button", { name: "그리기", exact: true })).toHaveAttribute("aria-pressed", "true");
 
+    const chartBox = (await chart.boundingBox())!;
+    await page.mouse.click(chartBox.x + chartBox.width * 0.25, chartBox.y + chartBox.height * 0.65);
+    await page.mouse.click(chartBox.x + chartBox.width * 0.65, chartBox.y + chartBox.height * 0.35);
+    await pollSaved(() => scenario.documents.drawings("005930").length).toBe(1);
+    expect(scenario.documents.drawings("005930")[0]?.tool).toBe("trendline");
+    await expect(head.getByRole("button", { name: "그리기", exact: true })).toHaveAttribute("aria-pressed", "false");
+
     await head.getByRole("button", { name: "세로로", exact: true }).click();
     await expect(page.getByTestId("phone-stock-header")).toBeVisible();
   });

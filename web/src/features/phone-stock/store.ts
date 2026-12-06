@@ -2,7 +2,7 @@ import { create } from "zustand";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { initialColorsFor, KINDS, type IndicatorKind, type IndicatorSpec } from "../../chart/indicators/kinds";
-import { type ChartSettings, type ChartStyle, DEFAULT_CHART_SETTINGS, type IndicatorConfig, type PriceScale } from "../../chart/settings";
+import { type ChartSettings, type ChartStyle, DEFAULT_CHART_SETTINGS, type IndicatorConfig, type PriceScale, sanitizeChartSettings } from "../../chart/settings";
 import { isMinutePeriod, isPeriod, type MinutePeriod } from "../../lib/symbol";
 import { draftStyle, nextColor, startDraft } from "../indicator-dialog/indicatorForm";
 
@@ -42,37 +42,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function isChartStyle(value: unknown): value is ChartStyle {
-  return value === "candle" || value === "hollow" || value === "line" || value === "area" || value === "bar";
-}
-
-function isPriceScale(value: unknown): value is PriceScale {
-  return value === "normal" || value === "log" || value === "percent";
-}
-
 function parseChartSettings(raw: unknown): ChartSettings {
-  if (!isRecord(raw)) return DEFAULT_CHART_SETTINGS;
-  const style = isChartStyle(raw.style) ? raw.style : DEFAULT_CHART_SETTINGS.style;
-  const scale = isPriceScale(raw.scale) ? raw.scale : DEFAULT_CHART_SETTINGS.scale;
-  const indicators = Array.isArray(raw.indicators) ? (raw.indicators as IndicatorConfig[]) : DEFAULT_CHART_SETTINGS.indicators;
-  const panels = Array.isArray(raw.panels) ? (raw.panels as ChartSettings["panels"]) : DEFAULT_CHART_SETTINGS.panels;
-  const compare = Array.isArray(raw.compare) ? raw.compare.filter((item): item is SymbolCode => typeof item === "string") : [];
-  const visibleBars = typeof raw.visibleBars === "number" && Number.isFinite(raw.visibleBars) && raw.visibleBars > 0
-    ? raw.visibleBars
-    : DEFAULT_CHART_SETTINGS.visibleBars;
-  const showLegend = typeof raw.showLegend === "boolean" ? raw.showLegend : DEFAULT_CHART_SETTINGS.showLegend;
-  const showOhlcChange = typeof raw.showOhlcChange === "boolean" ? raw.showOhlcChange : DEFAULT_CHART_SETTINGS.showOhlcChange;
-  return {
-    ...DEFAULT_CHART_SETTINGS,
-    style,
-    scale,
-    indicators,
-    panels,
-    compare,
-    visibleBars,
-    showLegend,
-    showOhlcChange,
-  };
+  return sanitizeChartSettings(raw);
 }
 
 function parsePriceAlerts(raw: unknown): readonly PhonePriceAlert[] {
@@ -330,13 +301,14 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
 
   addPriceAlert: (symbol, price) => {
     if (!Number.isFinite(price) || price <= 0) return null;
-    const rounded = Math.round(price);
-    const existing = get().priceAlerts.find((item) => item.symbol === symbol && item.price === rounded);
+    const normalized = Math.round(price * 10_000) / 10_000;
+    if (!Number.isFinite(normalized) || normalized <= 0) return null;
+    const existing = get().priceAlerts.find((item) => item.symbol === symbol && item.price === normalized);
     if (existing) return existing;
     const alert: PhonePriceAlert = {
       id: `palert-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       symbol,
-      price: rounded,
+      price: normalized,
       createdAt: Date.now(),
     };
     set((state) => ({

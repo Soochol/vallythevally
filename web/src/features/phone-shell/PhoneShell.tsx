@@ -10,6 +10,7 @@ import { isContentPage, type PageId, pathOfPage } from "../page-rail/pages";
 import { PhoneSaveBand } from "../status/SaveStatus";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
 import { startScreenerEntryObserver } from "../phone-alerts/alertStore";
+import { registerPhoneSurface } from "../surface/surfacePort";
 import { PhoneBottomNav } from "./PhoneBottomNav";
 import { PhoneShellHeader } from "./PhoneShellHeader";
 import { usePhoneShellStore } from "./phoneState";
@@ -83,7 +84,8 @@ export function PhoneShell({
   const phoneSymbol = usePhoneShellStore((state) => state.symbol);
   const stockContext = usePhoneShellStore((state) => state.stockContext);
   const lastTab = usePhoneShellStore((state) => state.lastTab);
-  const legacyPhoneTab = useSelectionStore((state) => state.phoneTab);
+  const screenerOpen = usePhoneShellStore((state) => state.screenerOpen);
+  const setScreenerOpen = usePhoneShellStore((state) => state.setScreenerOpen);
 
   const hasHomeScreen = registry.has("home");
   const hasStockScreen = registry.has("stock");
@@ -106,7 +108,6 @@ export function PhoneShell({
   });
   const stockScrollRef = useRef<HTMLDivElement | null>(null);
   const flowScrollRef = useRef<HTMLDivElement | null>(null);
-  const prevLegacyTabRef = useRef(legacyPhoneTab);
 
   useEffect(() => startScreenerEntryObserver(), []);
 
@@ -124,28 +125,10 @@ export function PhoneShell({
   }, [onWorkspace, route]);
 
   useEffect(() => {
-    if (!onWorkspace) return;
-    const selection = useSelectionStore.getState();
-    if (route.kind === "tab" && route.tab === "explore" && selection.phoneTab === "screener") {
-      return;
+    if (!onWorkspace || route.kind !== "tab" || route.tab !== "explore") {
+      setScreenerOpen(false);
     }
-    if (route.kind === "stock") {
-      if (selection.phoneTab !== "chart") selection.setPhoneTab("chart");
-      return;
-    }
-    if (route.kind === "tab" && selection.phoneTab !== route.tab) {
-      selection.setPhoneTab(route.tab);
-    }
-  }, [onWorkspace, route]);
-
-  useEffect(() => {
-    const previous = prevLegacyTabRef.current;
-    prevLegacyTabRef.current = legacyPhoneTab;
-    if (!onWorkspace || previous === legacyPhoneTab) return;
-    if (legacyPhoneTab === "chart" && (previous === "watch" || previous === "screener") && route.kind !== "stock") {
-      navigate(buildPhoneUrl({ kind: "stock", symbol: cell.symbol, section: null }));
-    }
-  }, [onWorkspace, legacyPhoneTab, route.kind, cell.symbol, navigate]);
+  }, [onWorkspace, route, setScreenerOpen]);
 
   const openSearch = useCallback(() => {
     useSelectionStore.getState().openSearch(onWorkspace ? "open" : "page");
@@ -155,7 +138,7 @@ export function PhoneShell({
     (tab: PhoneShellTab) => {
       const selection = useSelectionStore.getState();
       selection.closeDialog();
-      selection.setPhoneTab(tab);
+      setScreenerOpen(false);
       navigate(buildPhoneUrl({ kind: "tab", tab, section: null }));
     },
     [navigate],
@@ -168,8 +151,8 @@ export function PhoneShell({
         return;
       }
       if (tab === "explore") {
-        if (useSelectionStore.getState().phoneTab === "screener") {
-          useSelectionStore.getState().setPhoneTab("explore");
+        if (screenerOpen) {
+          setScreenerOpen(false);
           return;
         }
         openSearch();
@@ -177,12 +160,13 @@ export function PhoneShell({
       }
       tabScrollRefs.current[tab].current?.scrollTo({ top: 0, behavior: "smooth" });
     },
-    [onWorkspace, openSearch, openTab],
+    [onWorkspace, screenerOpen, openSearch, openTab],
   );
 
   const openStock = useCallback(
     (symbol: string, options?: { readonly section?: string; readonly context?: PhoneStockContext }) => {
       useSelectionStore.getState().closeDialog();
+      setScreenerOpen(false);
       usePhoneShellStore.getState().setSymbol(symbol);
       usePhoneShellStore.getState().setStockContext(options?.context ?? null);
       useUiStore.getState().pushRecent(symbol);
@@ -194,6 +178,7 @@ export function PhoneShell({
   const openFlow = useCallback(
     (section?: string) => {
       useSelectionStore.getState().closeDialog();
+      setScreenerOpen(false);
       navigate(buildPhoneUrl({ kind: "flow", section: section ?? null }));
     },
     [navigate],
@@ -226,7 +211,7 @@ export function PhoneShell({
     (target: Exclude<PageId, "home" | "workspace">) => {
       const selection = useSelectionStore.getState();
       selection.closeDialog();
-      selection.setPhoneTab(tabForContentPage(target));
+      setScreenerOpen(false);
       navigate(pathOfPage(target));
     },
     [navigate],
@@ -235,9 +220,24 @@ export function PhoneShell({
   const openScreener = useCallback(() => {
     const selection = useSelectionStore.getState();
     selection.closeDialog();
-    selection.setPhoneTab("screener");
-    if (!onWorkspace) navigate(buildPhoneUrl({ kind: "tab", tab: "explore", section: null }));
-  }, [onWorkspace, navigate]);
+    setScreenerOpen(true);
+    if (!onWorkspace || route.kind !== "tab" || route.tab !== "explore") {
+      navigate(buildPhoneUrl({ kind: "tab", tab: "explore", section: null }));
+    }
+  }, [onWorkspace, route, navigate]);
+
+  useEffect(
+    () =>
+      registerPhoneSurface({
+        openStock: (target) =>
+          openStock(target.code, {
+            context: target.name ? { previewName: target.name } : undefined,
+          }),
+        openScreener,
+        closeScreener: () => setScreenerOpen(false),
+      }),
+    [openStock, openScreener],
+  );
 
   const activeNavTab: PhoneShellTab | null = !onWorkspace
     ? page === "home"
@@ -342,7 +342,7 @@ export function PhoneShell({
     <div className="phone-shell" data-phone-visible={visible ? "true" : "false"}>
       <div className="phone-shell-body">
         {PHONE_TABS.filter((tab) => visitedTabs.includes(tab)).map((tab) =>
-          renderTabContent(tab, onWorkspace && route.kind === "tab" && route.tab === tab),
+          renderTabContent(tab, onWorkspace && route.kind === "tab" && route.tab === tab && !screenerOpen),
         )}
 
         {stockActive && (
@@ -412,9 +412,9 @@ export function PhoneShell({
         />
       )}
 
-      {legacyPhoneTab === "screener" && (
+      {screenerOpen && (
         <Suspense fallback={null}>
-          <LazyPhoneScreener />
+          <LazyPhoneScreener open={screenerOpen} onOpenStock={openStock} />
         </Suspense>
       )}
       <PhoneSaveBand />

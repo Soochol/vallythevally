@@ -157,6 +157,74 @@ test("행동 막대의 관심·가격 알림선 시트가 동작하고 입력칸
   await dialog.getByRole("button", { name: "추가", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(actionBar.getByRole("button", { name: "알림선 1", exact: true })).toBeVisible();
+  await expect(chartOf(cell(page))).toHaveAttribute("data-price-alert-count", "1");
+
+  await actionBar.getByRole("button", { name: "알림선 1", exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("textbox").fill("0.4");
+  await dialog.getByRole("button", { name: "추가", exact: true }).click();
+  await expect(actionBar.getByRole("button", { name: "알림선 2", exact: true })).toBeVisible();
+  await expect(chartOf(cell(page))).toHaveAttribute("data-price-alert-count", "2");
+
+  await page.reload();
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  await expect(chartOf(cell(page))).toHaveAttribute("data-price-alert-count", "2");
+  await actionBar.getByRole("button", { name: "알림선 2", exact: true }).click();
+  await expect(dialog.getByRole("list", { name: "저장된 가격 알림선" })).toContainText("0.4");
+  await expect(dialog.getByRole("list", { name: "저장된 가격 알림선" })).toContainText("75,000");
+});
+
+test("전역 검색은 PC 레이아웃을 변조하지 않고 홈·종목 허브에서 종목 허브로 이동·갱신한다", async ({ page, scenario }) => {
+  const layoutBefore = scenario.documents.layout();
+  scenario.documents.saveLayout({
+    ...layoutBefore,
+    revision: layoutBefore.revision + 1,
+    windows: layoutBefore.windows.map((w) => (w.kind === "chart" ? { ...w, locked: true } : w)),
+  });
+  const lockedLayout = scenario.documents.layout();
+
+  await page.goto("/?tab=home");
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  await page.getByRole("button", { name: "종목 검색" }).first().click();
+  const searchDialog = page.getByRole("dialog", { name: "종목 검색" });
+  await expect(searchDialog).toBeVisible();
+  await searchDialog.getByRole("combobox").fill("000660");
+  await searchDialog.getByRole("option").filter({ hasText: "000660" }).first().click();
+
+  await expect(page).toHaveURL(/screen=stock&code=000660/);
+  await expect(page.getByTestId("phone-stock-name")).toHaveText("SK하이닉스");
+  expect(scenario.documents.layout().windows).toEqual(lockedLayout.windows);
+
+  await page.getByTestId("phone-stock-header").getByRole("button", { name: /SK하이닉스/ }).click();
+  await expect(searchDialog).toBeVisible();
+  await searchDialog.getByRole("combobox").fill("005930");
+  await searchDialog.getByRole("option").filter({ hasText: "005930" }).first().click();
+  await expect(page).toHaveURL(/screen=stock&code=005930/);
+  await expect(page.getByTestId("phone-stock-name")).toHaveText("삼성전자");
+  expect(scenario.documents.layout().windows).toEqual(lockedLayout.windows);
+});
+
+test("폰 단축키(KeyI·KeyL·주기)와 정규 딥링크 venue가 폰 고유 상태에만 적용된다", async ({ page, scenario }) => {
+  const pcBefore = scenario.documents.layout();
+  await page.goto(`/?screen=stock&code=${CODE}&period=5m&venue=krx`);
+  await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 삼성전자 KRX 5분");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await cell(page).focus();
+  await page.keyboard.press("KeyI");
+  const sheet = page.getByRole("dialog", { name: "지표 더하기", exact: true });
+  await expect(sheet).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+
+  await page.keyboard.press("KeyL");
+  await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", "log");
+  await page.keyboard.press("KeyL");
+  await expect(chartOf(cell(page))).toHaveAttribute("data-price-scale", "normal");
+
+  await page.keyboard.press("BracketRight");
+  await expect(cell(page)).toHaveAttribute("aria-label", /10분$/);
+  expect(scenario.documents.layout().windows).toEqual(pcBefore.windows);
 });
 
 test("화면이 숨겨진 뒤 5초가 지나면 차트와 호가 구독이 모두 0이 되고 복귀하면 다시 잇는다", async ({ page, scenario }) => {

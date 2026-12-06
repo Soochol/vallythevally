@@ -12,6 +12,7 @@ import { BookIcon, CollapseIcon, PenIcon } from "../icons";
 import { PhonePeriodBar } from "../phone/PeriodChips";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { type ConsensusAxisPoint, SectionTabs } from "../phone-ui";
+import { registerPhoneChart } from "../surface/surfacePort";
 import { LandscapeBookStrip } from "./LandscapeBookStrip";
 import { resolveStockListContext, stepStockListSymbol } from "./listNavigation";
 import { PhoneIndicatorSheet } from "./PhoneIndicatorSheet";
@@ -65,6 +66,7 @@ export default function PhoneStockScreen({
   const priceAlerts = usePhoneStockStore((s) => s.priceAlerts);
   const setSymbol = usePhoneStockStore((s) => s.setSymbol);
   const setPeriod = usePhoneStockStore((s) => s.setPeriod);
+  const setScale = usePhoneStockStore((s) => s.setScale);
   const setChartHeight = usePhoneStockStore((s) => s.setChartHeight);
   const stepChartHeight = usePhoneStockStore((s) => s.stepChartHeight);
   const cycleChartHeight = usePhoneStockStore((s) => s.cycleChartHeight);
@@ -94,6 +96,31 @@ export default function PhoneStockScreen({
     }
   }, [isLandscapeViewport]);
 
+  useEffect(() => {
+    if (!isLandscape) {
+      useDrawingSession.getState().setTool(PHONE_STOCK_CELL_ID, null);
+    }
+  }, [isLandscape]);
+
+  const drawingEditable = isLandscape && drawingTool !== null;
+
+  useEffect(
+    () =>
+      registerPhoneChart({
+        snapshot: {
+          cellId: PHONE_STOCK_CELL_ID,
+          symbol,
+          period,
+          scale: chartSettings.scale,
+          drawingEditable,
+        },
+        setPeriod,
+        setScale,
+        openIndicators: () => setIndicatorOpen(true),
+      }),
+    [symbol, period, chartSettings.scale, drawingEditable, setPeriod, setScale],
+  );
+
   const activeSection: StockSectionId = isStockSectionId(section)
     ? section
     : isIndex
@@ -115,7 +142,7 @@ export default function PhoneStockScreen({
       setPeriod(queryPeriod);
     }
     const queryVenue = params.get("venue");
-    if (params.has("symbol") && queryVenue && isVenue(queryVenue)) {
+    if (queryVenue && isVenue(queryVenue)) {
       useUiStore.getState().setVenue(queryVenue);
     }
     const next = new URLSearchParams();
@@ -190,7 +217,11 @@ export default function PhoneStockScreen({
   };
 
   const displayName = info?.name ?? stockContext?.previewName ?? symbol;
-  const symbolAlertCount = priceAlerts.filter((item) => item.symbol === symbol).length;
+  const symbolPriceAlerts = useMemo(
+    () => priceAlerts.filter((item) => item.symbol === symbol).map((item) => item.price),
+    [priceAlerts, symbol],
+  );
+  const symbolAlertCount = symbolPriceAlerts.length;
 
   return (
     <div className="phone-stock" data-phone-screen="stock" data-symbol={symbol} data-landscape={isLandscape ? "true" : "false"}>
@@ -298,6 +329,7 @@ export default function PhoneStockScreen({
           symbol={symbol}
           period={period}
           chartSettings={chartSettings}
+          priceAlerts={symbolPriceAlerts}
           info={info}
           previewName={stockContext?.previewName}
           liveActive={liveActive}
