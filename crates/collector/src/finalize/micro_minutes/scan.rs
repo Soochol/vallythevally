@@ -7,7 +7,7 @@ use arrow_array::{Array, Int64Array, StringArray};
 use domain::StockCode;
 use server::market_source::stream::TradeSide;
 use server::micro_series::is_foreign_broker_name;
-use server::shared_data::micro_minutes::{DayBounds, ProgramMinuteSummary, StockMinuteFolder, parse_hhmmss};
+use server::shared_data::micro_minutes::{DayBounds, StockMinuteFolder, parse_hhmmss};
 
 use super::super::daily_micro::{bool_col, int64_col, projected_reader, string_col};
 use super::super::merge::into_io;
@@ -151,12 +151,10 @@ fn scan_programs_file(
             let minute_idx = bounds.minute_from_hhmmss(hhmmss);
             folder_mut(stocks, code).set_program(
                 minute_idx,
-                ProgramMinuteSummary::from_raw(
-                    optional_i64(net_qty_col, row).unwrap_or(0),
-                    optional_i64(net_amt_col, row).unwrap_or(0),
-                    optional_i64(buy_col, row).map_or(0, i64::unsigned_abs),
-                    optional_i64(sell_col, row).map_or(0, i64::unsigned_abs),
-                ),
+                optional_i64(net_qty_col, row).unwrap_or(0),
+                optional_i64(net_amt_col, row).unwrap_or(0),
+                optional_i64(buy_col, row).map_or(0, i64::unsigned_abs),
+                optional_i64(sell_col, row).map_or(0, i64::unsigned_abs),
             );
         }
     }
