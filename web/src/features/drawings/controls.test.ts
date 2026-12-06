@@ -23,6 +23,13 @@ test("드로잉 막대는 도구가 둘 이상인 그룹에 펼침 버튼을 두
     if ((toolsByGroup().get(group)?.length ?? 0) > 1) expect(html).toContain(toggle);
     else expect(html).not.toContain(toggle);
   }
+  const selectPos = html.indexOf('aria-label="선택 도구"');
+  const brushPos = html.indexOf('aria-label="붓"');
+  const trendPos = html.indexOf('aria-label="추세선"');
+  expect(selectPos).toBeGreaterThan(-1);
+  expect(brushPos).toBeGreaterThan(selectPos);
+  expect(trendPos).toBeGreaterThan(brushPos);
+  expect(html.slice(selectPos, brushPos)).not.toContain("도구 펼치기");
   expect(html).toContain("빠른 측정");
   expect(html).toContain("모든 드로잉 잠그기");
   expect(html).toContain("모든 드로잉 숨기기");

@@ -171,7 +171,7 @@ for (const [sliceIndex, slice] of SLICES.entries()) {
       const length = Math.hypot(to.x - from.x, to.y - from.y);
       return [d.tool, length === 0 ? from : { x: from.x + (to.x - from.x) * INSIDE_PX / length, y: from.y + (to.y - from.y) * INSIDE_PX / length }];
     }));
-    const target = slice.placed.map(({ tool }) => tool.tool).find((tool) => anchors.has(tool))!;
+    const target = slice.placed.filter(({ tool }) => tool.placement.kind !== "freehand").map(({ tool }) => tool.tool).find((tool) => anchors.has(tool))!;
     await expect(async () => {
       await page.mouse.move(frame.x + anchors.get(target)!.x, frame.y + anchors.get(target)!.y);
       await page.mouse.down(); await page.mouse.up();
