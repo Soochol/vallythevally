@@ -4,6 +4,7 @@ import { isSingleton, MAX_WINDOWS, WINDOW_KINDS, type WindowKind } from "../../l
 import { fittedDock, useLayoutStore } from "../../stores/layout";
 import { PlusIcon } from "../icons";
 import { Menu, type MenuItem, type MenuSelectEvent } from "../menu/Menu";
+import { belowTopbar } from "../overlay/position";
 import { Kbd } from "../ui/Kbd";
 import { focusWithoutActivation } from "./focus";
 import { KIND_ICONS } from "./kindIcons";
@@ -41,6 +42,7 @@ function kindItem(kind: WindowKind, count: number, windowCount: number, targetGr
       title: disabledReason ?? (linkDisplay.description || undefined),
       disabled: chartFull || totalFull,
       disabledReason,
+      reasonHidden: !chartFull && totalFull,
       hint: `${count}/${maxCount}`,
       keepOpen,
       onSelect,
@@ -56,6 +58,7 @@ function kindItem(kind: WindowKind, count: number, windowCount: number, targetGr
         title: WINDOW_LIMIT_REASON,
         disabled: true,
         disabledReason: WINDOW_LIMIT_REASON,
+        reasonHidden: true,
         keepOpen,
         onSelect,
       };
@@ -80,6 +83,7 @@ function kindItem(kind: WindowKind, count: number, windowCount: number, targetGr
       title: WINDOW_LIMIT_REASON,
       disabled: true,
       disabledReason: WINDOW_LIMIT_REASON,
+      reasonHidden: true,
       keepOpen,
       onSelect,
     };
@@ -131,6 +135,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
       items={items}
       columns={3}
       className="window-palette"
+      minTop={targetGroup ? undefined : belowTopbar}
       header={targetHeader}
       filter={{
         label: "창 종류 찾기",
@@ -157,7 +162,7 @@ function AddWindowMenuList({ root, targetGroup, onClose }: { root: RefObject<HTM
         <span>↙ 종목을 따름</span>
         <span>↗ 종목을 보냄</span>
         <span className="window-palette-shift">
-          <Kbd>Shift</Kbd>
+          <Kbd variant="box">Shift</Kbd>
           <span>누른 채 고르면 열어 둠</span>
         </span>
       </div>

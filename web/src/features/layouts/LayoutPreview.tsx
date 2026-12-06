@@ -131,12 +131,13 @@ export interface LayoutPreviewProps {
   updatedLabel: string;
   windows?: readonly WindowIdentity[];
   placement?: Placement;
+  loadState?: "loading" | "error";
   mode: LayoutMode;
   canvasArea?: Area | null;
   density?: Density;
 }
 
-export function LayoutPreview({ name, updatedLabel, windows, placement, mode, canvasArea, density }: LayoutPreviewProps) {
+export function LayoutPreview({ name, updatedLabel, windows, placement, loadState = "loading", mode, canvasArea, density }: LayoutPreviewProps) {
   const ready = windows !== undefined && placement !== undefined;
   const boxes = ready ? previewBoxes({ windows, placement, mode, canvasArea, density }) : [];
   const kinds = ready ? summarizeWindowKinds(windows) : [];
@@ -162,11 +163,11 @@ export function LayoutPreview({ name, updatedLabel, windows, placement, mode, ca
             </span>
           ))}
         </div>
-      ) : (
+      ) : loadState === "loading" ? (
         <div className="ws-mm ws-mm-empty" aria-hidden="true">
           <span className="ws-mm-loading">불러오는 중</span>
         </div>
-      )}
+      ) : null}
       <strong className="ws-prev-name">{name}</strong>
       {metaParts.length > 0 && <div className="ws-prev-meta">{metaParts.join(" · ")}</div>}
       {kinds.length > 0 && (

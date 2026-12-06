@@ -168,4 +168,17 @@ test("머리에 개수를, 꼬리에 Shift 안내를 두고 일부 가려진 줄
 
   const linkDot = chartRow?.querySelector<HTMLElement>(".ow-link[data-link]");
   expect(linkDot?.getAttribute("title")).toBe("연동 색");
+  expect(dialog.querySelector(".ow-hint kbd")?.getAttribute("data-variant")).toBe("box");
+});
+
+test("항상 위 고정 상태도 행 단추의 aria-describedby로 전달된다", async () => {
+  seed({ ...overlapping, canvas: { ...overlapping.canvas, alwaysOnTop: [watchlist] } });
+  renderWithProviders(<OpenWindowsMenu />);
+  fireEvent.click(screen.getByRole("button", { name: /^열린 창 3/ }));
+  const dialog = await screen.findByRole("dialog", { name: "열린 창" });
+
+  const watchBtn = within(dialog).getByRole("button", { name: "관심종목" });
+  const describedBy = (watchBtn.getAttribute("aria-describedby") ?? "").split(/\s+/).filter(Boolean);
+  const describedText = describedBy.map((id) => document.getElementById(id)?.textContent ?? "").join(" ");
+  expect(describedText).toContain("항상 위");
 });

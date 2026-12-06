@@ -3,7 +3,7 @@ import { MAX_WINDOWS } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { layoutCommands } from "../layouts/controller";
 import { useOverlapCount } from "../layouts/useOverlapCount";
-import { CloseIcon, Icon, PinIcon } from "../icons";
+import { CloseIcon, Icon, PinIcon, TidyIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
@@ -17,10 +17,6 @@ const ROW_MAIN_SELECTOR = "[data-open-window-main]";
 
 const WindowsIcon = ({ size = 15 }: { size?: number }) => (
   <Icon size={size} path="M4 6h12v10H4zM8 16v3h12V9h-4" />
-);
-
-const TidyIcon = ({ size = 13 }: { size?: number }) => (
-  <Icon size={size} path="M4 4h6v16H4zM14 4h6v7h-6zM14 15h6v5h-6z" />
 );
 
 function matches(row: OpenWindowRow, subtitle: string, rawQuery: string): boolean {
@@ -68,7 +64,9 @@ export function OpenWindowsMenu() {
     const next = rovingTarget(mains.map((item) => item.disabled), current, event.key);
     if (next === null) return;
     event.preventDefault();
-    mains[next]?.focus({ preventScroll: true });
+    const target = mains[next];
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "nearest" });
   };
 
   return (
@@ -120,9 +118,10 @@ export function OpenWindowsMenu() {
               const subtitle = details.get(row.id) || undefined;
               const status = statusLabel(row);
               const closeBlocked = row.kind === "chart" && lastChart;
+              const pinnedId = row.alwaysOnTop ? `${descBaseId}-pin-${row.id}` : undefined;
               const subId = subtitle ? `${descBaseId}-sub-${row.id}` : undefined;
               const statusId = status ? `${descBaseId}-status-${row.id}` : undefined;
-              const describedBy = [subId, statusId].filter((id): id is string => id !== undefined).join(" ") || undefined;
+              const describedBy = [pinnedId, subId, statusId].filter((id): id is string => id !== undefined).join(" ") || undefined;
               const rowTitle = row.status === "partial" ? `가려짐 ${Math.round(row.coveredFraction * 100)}%` : undefined;
               return (
                 <li key={row.id} className="ow-row" data-window-row={row.id} data-status={row.status} title={rowTitle}>
@@ -139,9 +138,8 @@ export function OpenWindowsMenu() {
                   >
                     <span className="ow-icon" aria-hidden="true"><KindIcon size={15} /></span>
                     <span className="ow-name">{row.name}</span>
-                    {row.alwaysOnTop && <span className="ow-pinned">항상 위</span>}
+                    {row.alwaysOnTop && <span id={pinnedId} className="ow-pinned">항상 위</span>}
                     {subtitle && <span id={subId} className="ow-sub">{subtitle}</span>}
-                    <span className="ow-spacer" aria-hidden="true" />
                     <span
                       className="ow-link"
                       data-link={row.link ?? undefined}
@@ -199,7 +197,7 @@ export function OpenWindowsMenu() {
               {overlaps > 0 && <span className="ow-tidy-hint">겹침 {overlaps}</span>}
             </button>
             <span className="ow-hint">
-              <Kbd>Shift</Kbd>
+              <Kbd variant="box">Shift</Kbd>
               <span>누른 채 고르면 열어 둠</span>
             </span>
           </div>

@@ -138,3 +138,60 @@ test("Shift를 누른 채 클릭하거나 Enter를 누르면 팔레트를 열어
   await expect(palette(page)).toBeHidden();
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "trades").length).toBe(3);
 });
+
+test("낮은 화면에서도 팔레트가 상단 막대를 덮지 않고 10개 배지·차트 8개 한도 사유가 겹침 없이 보인다", async ({ page, scenario }) => {
+  const base = scenario.documents.layout();
+  const chartBase = base.windows.find((w) => w.kind === "chart")!;
+  const extraCharts = Array.from({ length: 7 }, (_, i) => ({ ...chartBase, id: `cell-${i + 1}` }));
+  const extraTrades = Array.from({ length: 10 }, (_, i) => ({ id: `trades-${i}`, kind: "trades" as const, link: null }));
+  scenario.documents.saveLayout({
+    ...base,
+    windows: [...base.windows, ...extraCharts, ...extraTrades],
+    placement: {},
+    revision: base.revision + 1,
+  });
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await page.evaluate(() => {
+    document.documentElement.setAttribute("data-density", "normal");
+  });
+
+  await addButton(page).click();
+  const menu = palette(page);
+  await expect(menu).toBeVisible();
+
+  const barBox = (await topbar(page).boundingBox())!;
+  const menuBox = (await menu.boundingBox())!;
+  expect(menuBox.y).toBeGreaterThanOrEqual(barBox.y + barBox.height - 1);
+
+  const tradesTile = kindItem(page, "체결");
+  const iconBox = (await tradesTile.locator("[data-menu-icon]").boundingBox())!;
+  const hintBox = (await tradesTile.locator("[data-menu-hint]").boundingBox())!;
+  const overlaps =
+    hintBox.x < iconBox.x + iconBox.width &&
+    hintBox.x + hintBox.width > iconBox.x &&
+    hintBox.y < iconBox.y + iconBox.height &&
+    hintBox.y + hintBox.height > iconBox.y;
+  expect(overlaps).toBe(false);
+
+  const chartTile = kindItem(page, "차트");
+  await expect(chartTile).toBeDisabled();
+  const chartReason = chartTile.locator(".ui-menu-reason");
+  await expect(chartReason).toContainText("차트 창은 8개까지 둘 수 있습니다");
+  const reasonBox = (await chartReason.boundingBox())!;
+  expect(reasonBox.width).toBeGreaterThan(20);
+  expect(reasonBox.height).toBeGreaterThan(10);
+
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1024, height: 640 });
+  await page.evaluate(() => {
+    document.documentElement.setAttribute("data-density", "compact");
+  });
+  await addButton(page).click();
+  await expect(menu).toBeVisible();
+  const compactBarBox = (await topbar(page).boundingBox())!;
+  const compactMenuBox = (await menu.boundingBox())!;
+  expect(compactMenuBox.y).toBeGreaterThanOrEqual(compactBarBox.y + compactBarBox.height - 1);
+});

@@ -138,6 +138,8 @@ test("새 레이아웃 만들기 묶음에 기본 틀만 보이고 호버 시 �
   const presetGroup = within(menu).getByRole("group", { name: "새 레이아웃 만들기" });
   const presetItems = within(presetGroup).getAllByRole("menuitem");
   expect(presetItems.map((item) => item.getAttribute("data-preset-id"))).toEqual(["default"]);
+  expect(presetItems[0]?.getAttribute("aria-label")).toBeNull();
+  expect(within(presetGroup).getByRole("menuitem", { name: /새 레이아웃.*기본 틀/ })).toBe(presetItems[0]);
 
   const preview = menu.querySelector("[data-layout-preview]");
   expect(preview?.textContent).toContain("기본");
@@ -236,6 +238,13 @@ test("미리보기 네모는 캔버스·도킹 묶음(+N)·떠 있는 창의 이
   expect(loadingMm?.textContent).toBe("불러오는 중");
 
   rerender(
+    <LayoutPreview name="수급 추적" updatedLabel="어제 15:31" loadState="error" mode="dock" />,
+  );
+  expect(container.querySelector(".ws-mm-empty")).toBeNull();
+  expect(container.textContent).toContain("수급 추적");
+  expect(container.textContent).not.toContain("불러오는 중");
+
+  rerender(
     <LayoutPreview
       name="기본"
       updatedLabel="지금"
@@ -278,9 +287,17 @@ test("레이아웃 1~9는 Kbd로 표시하고 10번째부터는 빈 자리를 �
     const kbd = rows[i]!.querySelector("kbd.ui-kbd.ws-idx");
     expect(kbd?.textContent).toBe(String(i + 1));
     expect(kbd?.getAttribute("aria-hidden")).toBe("true");
+    expect(kbd?.getAttribute("data-variant")).toBe("box");
   }
   for (let i = 9; i < 11; i++) {
     expect(rows[i]!.querySelector("kbd")).toBeNull();
     expect(rows[i]!.querySelector(".ws-idx-empty")).not.toBeNull();
   }
+
+  const scrollSpy = vi.fn();
+  rows[1]!.scrollIntoView = scrollSpy;
+  rows[0]!.focus();
+  fireEvent.keyDown(multiMenu, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(rows[1]);
+  expect(scrollSpy).toHaveBeenCalledWith({ block: "nearest" });
 });

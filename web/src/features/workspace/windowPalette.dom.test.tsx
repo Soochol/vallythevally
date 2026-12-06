@@ -5,7 +5,7 @@ import { listGroups } from "../../layout/dock/tree";
 import { MAX_WINDOWS, windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, fittedDock, useLayoutStore } from "../../stores/layout";
 import { AddWindowMenu } from "./AddWindowMenu";
-import { WINDOW_LIMIT_REASON } from "./manage";
+import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON } from "./manage";
 
 beforeEach(() => {
   if (!HTMLElement.prototype.showPopover) {
@@ -98,8 +98,36 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     const tradesItem = within(menu).getByRole("menuitem", { name: /^체결/ }) as HTMLButtonElement;
     expect(tradesItem.disabled).toBe(true);
     expect(tradesItem.getAttribute("title")).toBe(WINDOW_LIMIT_REASON);
+    expect(tradesItem.querySelector("[data-menu-icon]")).not.toBeNull();
+    expect(tradesItem.querySelector("[data-menu-body]")).not.toBeNull();
+    expect(tradesItem.querySelector("[data-menu-label]")?.textContent).toBe("체결");
     const describedBy = tradesItem.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
-    expect(document.getElementById(describedBy!)?.textContent).toBe(WINDOW_LIMIT_REASON);
+    const reasonEl = document.getElementById(describedBy!);
+    expect(reasonEl?.textContent).toBe(WINDOW_LIMIT_REASON);
+    expect(reasonEl?.className).toContain("sr-only");
+    expect(menu.querySelector(".window-palette-foot kbd")?.getAttribute("data-variant")).toBe("box");
+  });
+
+  test("차트 8개 한도에 차면 전체 한도 미만이라도 차트 타일 안에 사유를 화면에 보인다", () => {
+    const base = structuredClone(DEFAULT_LAYOUT);
+    const chartTemplate = base.windows.find((window) => window.kind === "chart")!;
+    for (let i = 1; i < 8; i += 1) {
+      base.windows.push({ ...chartTemplate, id: windowId(`cell-${i}`) });
+    }
+    useLayoutStore.setState({ layout: base });
+
+    render(<AddWindowMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "창 더하기" }));
+    const menu = screen.getByRole("menu", { name: "창 더하기" });
+
+    expect(menu.querySelector(".window-palette-limit")).toBeNull();
+    const chartItem = within(menu).getByRole("menuitem", { name: /^차트/ }) as HTMLButtonElement;
+    expect(chartItem.disabled).toBe(true);
+    const describedBy = chartItem.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const reasonEl = document.getElementById(describedBy!);
+    expect(reasonEl?.textContent).toBe(CHART_LIMIT_REASON);
+    expect(reasonEl?.className).toBe("ui-menu-reason");
   });
 });

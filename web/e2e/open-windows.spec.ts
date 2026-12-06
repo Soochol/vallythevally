@@ -105,3 +105,61 @@ for (const width of [1440, 1280, 1024]) {
     expect(popover.x + popover.width).toBeLessThanOrEqual(width);
   });
 }
+
+test("모든 밀도에서 열린 창 한 줄이 핀·닫기를 침범하지 않고 종목 부제가 유지된다", async ({ page, scenario }) => {
+  const base = scenario.documents.layout();
+  scenario.documents.saveLayout({
+    ...base,
+    windows: [
+      { ...chartWindow("cell-0"), link: "a" },
+      { ...chartWindow("cell-1"), link: "b" },
+      { ...chartWindow("cell-2"), link: null },
+    ],
+    placement: {
+      v: 1,
+      dock: null,
+      canvas: {
+        rects: {
+          "cell-0": { x: 0.05, y: 0.05, w: 0.5, h: 0.6 },
+          "cell-1": { x: 0.3, y: 0.05, w: 0.4, h: 0.6 },
+          "cell-2": { x: 0.72, y: 0.05, w: 0.25, h: 0.6 },
+        },
+        order: ["cell-0", "cell-1", "cell-2"],
+        alwaysOnTop: ["cell-0"],
+      },
+    },
+    revision: base.revision + 1,
+  });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
+
+  await chip(page).click();
+  await expect(menu(page)).toBeVisible();
+  const row0 = menu(page).locator("[data-window-row=cell-0]");
+  await row0.hover();
+
+  for (const density of ["micro", "ultra", "compact", "normal", "spacious", "relaxed", "max"]) {
+    await page.evaluate((value) => {
+      document.documentElement.setAttribute("data-density", value);
+    }, density);
+    const metrics = await row0.evaluate((el) => {
+      const main = el.querySelector<HTMLElement>(".ow-main")!;
+      const sub = el.querySelector<HTMLElement>(".ow-sub")!;
+      const tag = el.querySelector<HTMLElement>(".ow-tag")!;
+      const quick = el.querySelector<HTMLElement>(".ow-quick")!;
+      return {
+        mainRight: main.getBoundingClientRect().right,
+        mainScrollW: main.scrollWidth,
+        mainClientW: main.clientWidth,
+        subW: sub.getBoundingClientRect().width,
+        tagRight: tag.getBoundingClientRect().right,
+        quickLeft: quick.getBoundingClientRect().left,
+      };
+    });
+    expect(metrics.mainRight, `${density} mainRight <= quickLeft`).toBeLessThanOrEqual(metrics.quickLeft + 0.5);
+    expect(metrics.tagRight, `${density} tagRight <= quickLeft`).toBeLessThanOrEqual(metrics.quickLeft + 0.5);
+    expect(metrics.mainScrollW, `${density} main overflow`).toBeLessThanOrEqual(metrics.mainClientW + 1);
+    expect(metrics.subW, `${density} sub width`).toBeGreaterThan(20);
+  }
+});

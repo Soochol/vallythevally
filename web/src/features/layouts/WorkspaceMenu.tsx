@@ -3,7 +3,7 @@ import { LAYOUT_PRESETS, presetById, type LayoutPresetId } from "../../layout/pr
 import { useLayoutStore } from "../../stores/layout";
 import { usePersistStore } from "../../stores/persist";
 import { useLadderDensity, useUiStore } from "../../stores/ui";
-import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, Icon, PenIcon, PlusIcon, TrashIcon, UndoIcon } from "../icons";
+import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, Icon, PenIcon, PlusIcon, TidyIcon, TrashIcon, UndoIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
 import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
@@ -20,10 +20,6 @@ const REDO_DISABLED_REASON = "되돌린 배치가 없습니다";
 type PreviewTarget =
   | { readonly kind: "saved"; readonly id: string }
   | { readonly kind: "preset"; readonly id: LayoutPresetId };
-
-const TidyIcon = ({ size = 14 }: { size?: number }) => (
-  <Icon size={size} path="M4 4h6v16H4zM14 4h6v7h-6zM14 15h6v5h-6z" />
-);
 
 const RedoIcon = ({ size = 14 }: { size?: number }) => (
   <Icon size={size} path="M15 8H9a4.5 4.5 0 0 0 0 9h7M15 4l4 4-4 4" />
@@ -84,6 +80,7 @@ export function WorkspaceMenu() {
       if (target.disabled) return;
     }
     target.focus({ preventScroll: true });
+    if (target !== trigger.current) target.scrollIntoView?.({ block: "nearest" });
     if (document.activeElement === target) acknowledgeLayoutMenuFocus(focus.revision);
   }, [focus, busy, offline]);
 
@@ -128,7 +125,9 @@ export function WorkspaceMenu() {
       const next = rovingTarget(items.map((item) => item.disabled), currentIndex, event.key);
       if (next !== null) {
         event.preventDefault();
-        items[next]?.focus({ preventScroll: true });
+        const target = items[next];
+        target?.focus({ preventScroll: true });
+        target?.scrollIntoView?.({ block: "nearest" });
       }
       return;
     }
@@ -256,7 +255,7 @@ export function WorkspaceMenu() {
                       onClick={() => { void layoutMenu.select(entry.id); }}
                     >
                       {index < 9 ? (
-                        <Kbd className="ws-idx" aria-hidden="true">{index + 1}</Kbd>
+                        <Kbd variant="box" className="ws-idx" aria-hidden="true">{index + 1}</Kbd>
                       ) : (
                         <span className="ws-idx ws-idx-empty" aria-hidden="true" />
                       )}
@@ -284,7 +283,6 @@ export function WorkspaceMenu() {
                     key={preset.id}
                     type="button"
                     role="menuitem"
-                    aria-label={preset.name}
                     data-preset-id={preset.id}
                     className="ws-row ws-new-row"
                     disabled={busy}
@@ -294,7 +292,7 @@ export function WorkspaceMenu() {
                   >
                     <PlusIcon size={14} />
                     <span className="ws-new-label">새 레이아웃</span>
-                    <span className="ws-new-sub" aria-hidden="true">{preset.name} 틀 · 창 {preset.windows.length}</span>
+                    <span className="ws-new-sub">{preset.name} 틀 · 창 {preset.windows.length}</span>
                   </button>
                 ))}
               </div>
@@ -313,8 +311,9 @@ export function WorkspaceMenu() {
               <LayoutPreview
                 name={previewSummary.name}
                 updatedLabel={formatLayoutUpdatedAt(previewSummary.updatedAt, nowSec)}
-                windows={remotePreview?.windows}
-                placement={remotePreview?.placement}
+                windows={remotePreview.status === "ready" ? remotePreview.entry.windows : undefined}
+                placement={remotePreview.status === "ready" ? remotePreview.entry.placement : undefined}
+                loadState={remotePreview.status === "error" ? "error" : "loading"}
                 mode={layoutMode}
                 canvasArea={canvasArea}
                 density={density}
