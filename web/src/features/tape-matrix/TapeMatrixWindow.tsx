@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
+import { type Density, densitySpec } from "../../persist/density";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
+import { useDensity } from "../../stores/ui";
+import { readDensityCssPx } from "../../styles/cssDensity";
 import { PlusIcon, StarIcon } from "../icons";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState } from "../overlay/State";
 import { dropPendingOpen } from "../screener/resultActions";
 import { TapeCard } from "./TapeCard";
 import { TapeGroupMenu, type TapeGroupEntry, appendFromGroup, fillFromGroup } from "./TapeGroupMenu";
-import { tapeGridLayout } from "./tapeGridLayout";
+import { tapeGridLayout, type TapeGridMetrics } from "./tapeGridLayout";
 import { checkTapeMatrixAdd, MAX_TAPE_MATRIX_SYMBOLS, resolveTapeMatrixConfig, tapeMatrixAddNotice } from "./tapeMatrixConfig";
 import { TapeMatrixToolbar, TapeSearchPopover } from "./TapeMatrixToolbar";
 import "./tapeMatrix.css";
@@ -22,7 +25,23 @@ interface ReplaceState {
   readonly anchor: HTMLElement;
 }
 
+function readTapeGridMetrics(density: Density): TapeGridMetrics {
+  const spec = densitySpec(density);
+  const chipH = readDensityCssPx("--win-chip-h", spec.winChipPx);
+  const colheadH = readDensityCssPx("--win-colhead-h", spec.winColheadPx);
+  const gap = readDensityCssPx("--win-gap", spec.winGapPx);
+  return {
+    gridPad: gap + 2,
+    gridGap: gap + 2,
+    cardHeadHeight: colheadH + 4,
+    cardFootHeight: colheadH - 2,
+    rowRegular: chipH + 2,
+    rowCompact: chipH,
+  };
+}
+
 export function TapeMatrixWindow({ id }: { id: WindowId }) {
+  const density = useDensity();
   const link = useFeedLink();
   const connected = link === null || link.state === "connected";
   const rawWindow = useLayoutStore((s) => {
@@ -39,6 +58,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const groupButtonRef = useRef<HTMLButtonElement>(null);
   const replaceAnchorRef = useRef<HTMLElement | null>(null);
   const [bodySize, setBodySize] = useState({ width: 720, height: 434 });
+  const gridMetrics = useMemo(() => readTapeGridMetrics(density), [density]);
   const [addOpen, setAddOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -77,8 +97,9 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         depth: config.depth,
         showTotals: config.show.totals,
         allowGhost: !editMode,
+        metrics: gridMetrics,
       }),
-    [bodySize.width, bodySize.height, config.symbols.length, config.cols, config.depth, config.show.totals, editMode],
+    [bodySize.width, bodySize.height, config.symbols.length, config.cols, config.depth, config.show.totals, editMode, gridMetrics],
   );
 
   const setSymbols = useCallback(
@@ -317,7 +338,16 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
           onClose={() => setReplaceState(null)}
         />
       )}
-      <div ref={bodyRef} className="tm-body">
+      <div
+        ref={bodyRef}
+        className="tm-body"
+        style={{
+          "--tm-grid-pad": `${gridMetrics.gridPad}px`,
+          "--tm-grid-gap": `${gridMetrics.gridGap}px`,
+          "--tm-head-h": `${gridMetrics.cardHeadHeight}px`,
+          "--tm-foot-h": `${gridMetrics.cardFootHeight}px`,
+        } as CSSProperties}
+      >
         {!connected ? (
           <FeedConnectGate message={linkUserText(link)} />
         ) : config.symbols.length === 0 ? (

@@ -31,9 +31,9 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
   return (
     <>
       {children}
+      {wizardVisible(account, wizardOpen) && (publicMode ? <PublicSetupWizard /> : <SetupWizard />)}
       {overlaysEnabled && (
         <>
-          {wizardVisible(account, wizardOpen) && (publicMode ? <PublicSetupWizard /> : <SetupWizard />)}
           <HotkeySheet />
           <SystemSettingsDialog />
           <Toast />

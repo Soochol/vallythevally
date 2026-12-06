@@ -8,12 +8,12 @@
 }
 .thm-head {
   box-sizing: border-box;
-  height: var(--win-head-h);
+  height: max(var(--win-head-h), calc(var(--ctrl-s) + var(--size-6)));
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--size-6);
-  padding: 0 var(--s3);
+  gap: var(--ctrl-gap-s);
+  padding: 0 var(--win-pad-xs);
   border-bottom: var(--size-1) solid var(--line);
   background: var(--strip-bg, var(--surface));
   overflow-x: auto;
@@ -30,18 +30,18 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--size-6);
-  padding: var(--size-3) var(--s3);
+  gap: var(--win-gap);
+  padding: var(--size-3) var(--win-pad-xs);
   border-bottom: var(--size-1) solid var(--line);
   background: var(--surface);
 }
 .thm-meta {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   color: var(--text-3);
 }
 .thm-stale {
   flex: none;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-weight: 600;
   color: var(--warning);
 }
@@ -52,9 +52,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-6);
-  padding: var(--size-2) var(--size-6);
-  font-size: var(--fs-xs);
+  gap: var(--win-gap);
+  padding: var(--size-2) calc(var(--win-gap) + var(--size-2));
+  font-size: var(--fs-row-sub);
   color: var(--warning);
 }
 .thm-body {
@@ -70,9 +70,9 @@
   display: grid;
   grid-template-columns: var(--size-16) minmax(88px, 1.2fr) 64px minmax(60px, 1fr) 70px;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--win-gap);
   min-height: var(--row-h);
-  padding: var(--size-4) var(--s3);
+  padding: var(--win-gap) var(--win-pad-xs);
   text-align: left;
   font-size: var(--fs-row);
   font-variant-numeric: tabular-nums;
@@ -125,22 +125,22 @@
 .thm-members {
   background: var(--surface);
   border-top: var(--size-1) solid var(--line-subtle);
-  padding: var(--size-4) var(--s3) var(--size-6) var(--size-26);
+  padding: var(--win-gap) var(--win-pad-xs) calc(var(--win-gap) + var(--size-2)) calc(var(--win-pad-x) + var(--size-14));
   display: flex;
   flex-direction: column;
-  gap: var(--size-2);
+  gap: max(var(--size-1), calc(var(--win-gap) - var(--size-2)));
 }
 .thm-member {
   width: 100%;
   display: grid;
   grid-template-columns: 44px minmax(72px, 1fr) 70px 60px 68px;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--win-gap);
   height: var(--row-h-sm);
-  padding: 0 var(--size-6);
+  padding: 0 calc(var(--win-gap) + var(--size-2));
   border-radius: var(--r-s);
   text-align: left;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-variant-numeric: tabular-nums;
 }
 @container thm (width < 360px) {

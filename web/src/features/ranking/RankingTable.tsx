@@ -3,7 +3,9 @@ import type { Ranking } from "../../api/generated/Ranking";
 import type { RankingRow } from "../../api/generated/RankingRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
-import { LIST_COLUMN_GAP, LIST_EDGE, RateBadge, listRowFill } from "../list/listRow";
+import { densitySpec } from "../../persist/density";
+import { useDensity } from "../../stores/ui";
+import { RateBadge, listRowFill } from "../list/listRow";
 import { NarrowHiddenNote } from "../list/NarrowHidden";
 import { useFitted } from "../list/useFitted";
 import { type Column, RANK_WIDTH, columnsFor, fitRankingColumns, placesOf } from "./rankingColumns";
@@ -26,7 +28,7 @@ interface Props {
 const NEAR_END_PX = 48;
 const KEY_SHORTCUTS = "ArrowUp ArrowDown Home End Enter Shift+F10";
 
-const columnWidth = (column: Column, last: boolean) => LIST_COLUMN_GAP + column.width + (last ? LIST_EDGE : 0);
+const columnWidth = (column: Column, last: boolean, edgePx: number, gapPx: number) => gapPx + column.width + (last ? edgePx : 0);
 
 function ValueCell({ column, row }: { column: Column; row: RankingRow }) {
   const cell = column.cell(row);
@@ -84,8 +86,13 @@ function RankingTableRowFrame({ windowId, row, columns, hidden, activeRow, onCho
 const RankingTableRow = memo(RankingTableRowFrame);
 
 export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoose, onOpenInCell, onNearEnd, scroller }: Props) {
+  const density = useDensity();
+  const { winPadXPx, winPadXsPx } = densitySpec(density);
   const all = useMemo(() => columnsFor(ranking), [ranking]);
-  const fit = useCallback((chosen: readonly Column[], width: number) => fitRankingColumns(ranking.kind, chosen, width), [ranking.kind]);
+  const fit = useCallback(
+    (chosen: readonly Column[], width: number) => fitRankingColumns(ranking.kind, chosen, width, winPadXPx, winPadXsPx),
+    [ranking.kind, winPadXPx, winPadXsPx],
+  );
   const { shown: columns, hidden } = useFitted(scroller, all, fit);
   const table = useRef<HTMLTableElement>(null);
   const menuFocusRef = useRef<HTMLElement | null>(null);
@@ -143,9 +150,9 @@ export function RankingTable({ windowId = null, ranking, rows, activeRow, onChoo
     >
       <table ref={table} className="rk-table" aria-label={`${RANKING_NAME[ranking.kind]} 순위`}>
         <colgroup>
-          <col style={{ width: LIST_EDGE + RANK_WIDTH }} />
+          <col style={{ width: winPadXPx + RANK_WIDTH }} />
           <col />
-          {columns.map((c, i) => <col key={c.key} style={{ width: columnWidth(c, i === columns.length - 1) }} />)}
+          {columns.map((c, i) => <col key={c.key} style={{ width: columnWidth(c, i === columns.length - 1, winPadXPx, winPadXsPx) }} />)}
         </colgroup>
         <thead>
           <tr>
