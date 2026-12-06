@@ -18,7 +18,7 @@ use rest_pool::{PoolSettings, RestPool};
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure};
 use server::clock::{Clock, kst};
 use server::history::{
-    BasisPoints, CreditDay, DailyBar, DataKind, FillBound, ForeignHoldingDay, HistoryReader, HistoryWriter, ProgramDay, SeriesRead,
+    BasisPoints, CreditDay, DailyBar, DataKind, FillBound, ForeignHoldingDay, HistoryReader, HistoryWriter, ProgramDay, Series, SeriesRead,
 };
 use server::kiwoom::wire::WON_PER_MILLION_U64;
 use tokio::sync::watch;
@@ -676,4 +676,109 @@ async fn unsealed_kind_recovers_d1_after_daemon_restart_when_other_kinds_sealed_
     }
     let final_status = read_status(&rig.state_dir).unwrap().unwrap();
     assert!(final_status.unsealed_floors.is_empty());
+}
+
+#[tokio::test]
+async fn rebuild_minute_filled_from_does_not_pollute_unsealed_nightly_floor() {
+    let trading_days = vec![
+        d(2026, 10, 28),
+        d(2026, 10, 29),
+        d(2026, 10, 30),
+        d(2026, 11, 2),
+        d(2026, 11, 3),
+        d(2026, 11, 4),
+        d(2026, 11, 5),
+        d(2026, 11, 6),
+    ];
+    let d1 = trading_days[0];
+    let d8 = trading_days[7];
+    let spec = vec![("005930", false), ("035420", false)];
+    let universe = to_universe_stocks(&spec);
+    let state = SyntheticState {
+        stock_codes: spec.iter().map(|(c, _)| (*c).to_owned()).collect(),
+        trading_days,
+        multi_page_backfill: true,
+        ..SyntheticState::default()
+    };
+    let clock = Clock::frozen(kst(d8, 21, 0, 0));
+    let rig = TestRig::new(state, clock.clone(), 2);
+    let calendar = load_test_calendar(&rig.data_dir).await;
+    let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+    writer
+        .extend_fill(
+            Series::Minute(Feed::Stock(code("005930"), Venue::Krx)),
+            FillBound { filled_from: d1, earliest: Some(d1) },
+        )
+        .await
+        .unwrap();
+
+    let client = HistoryClient::new(rig.socket.clone());
+    let ctx = FetchContext::new(&client, &clock, 6);
+    let mut retry = NightlyRetryState::default();
+    let mut floors = BTreeMap::new();
+    let (_tx, mut shutdown) = watch::channel(false);
+
+    let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: d8 };
+    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    assert!(matches!(outcome, NightlyOutcome::Done { last_error: None, .. }));
+
+    let calls = rig.transport.calls();
+    let minute_stock_calls: Vec<_> = calls.iter().filter(|c| c.api_id == "ka10080").collect();
+    assert_eq!(minute_stock_calls.len(), universe.len(), "ka10080 must be called once per stock feed for d8 only");
+    assert!(minute_stock_calls.iter().all(|c| c.next_key.is_none()), "ka10080 must not walk back into d1..d7 pages");
+    let minute_index_calls: Vec<_> = calls.iter().filter(|c| c.api_id == "ka20005").collect();
+    assert_eq!(minute_index_calls.len(), 3);
+    assert!(minute_index_calls.iter().all(|c| c.body["base_dt"] == d8.yyyymmdd()));
+
+    let seals = writer.reader().seals().await.unwrap();
+    assert_eq!(seals.get(&DataKind::Minute), Some(&d8));
+    assert!(floors.is_empty());
+}
+
+#[tokio::test]
+async fn rebuild_daily_filled_from_does_not_cause_historical_nightly_refetch() {
+    let trading_days = vec![d(2026, 11, 2), d(2026, 11, 3), d(2026, 11, 4), d(2026, 11, 5), d(2026, 11, 6)];
+    let d1 = trading_days[0];
+    let d5 = trading_days[4];
+    let spec = vec![("005930", true), ("035420", false)];
+    let universe = to_universe_stocks(&spec);
+    let state = SyntheticState {
+        stock_codes: spec.iter().map(|(c, _)| (*c).to_owned()).collect(),
+        trading_days,
+        ..SyntheticState::default()
+    };
+    let clock = Clock::frozen(kst(d5, 21, 0, 0));
+    let rig = TestRig::new(state, clock.clone(), 2);
+    let calendar = load_test_calendar(&rig.data_dir).await;
+    let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+    writer
+        .extend_fill(
+            Series::Daily(Feed::Stock(code("005930"), Venue::Krx)),
+            FillBound { filled_from: d1, earliest: None },
+        )
+        .await
+        .unwrap();
+
+    let client = HistoryClient::new(rig.socket.clone());
+    let ctx = FetchContext::new(&client, &clock, 6);
+    let mut retry = NightlyRetryState::default();
+    let mut floors = BTreeMap::new();
+    let (_tx, mut shutdown) = watch::channel(false);
+
+    let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: d5 };
+    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    assert!(matches!(outcome, NightlyOutcome::Done { last_error: None, .. }));
+
+    let expected_stock_feeds = 4;
+    let calls = rig.transport.calls();
+    let daily_stock_calls: Vec<_> = calls.iter().filter(|c| c.api_id == "ka10081").collect();
+    assert_eq!(daily_stock_calls.len(), expected_stock_feeds, "ka10081 must be called once per stock feed for 2026-11-06 only");
+    assert!(daily_stock_calls.iter().all(|c| c.body["base_dt"] == d5.yyyymmdd()));
+    let daily_index_calls: Vec<_> = calls.iter().filter(|c| c.api_id == "ka20006").collect();
+    assert_eq!(daily_index_calls.len(), 3);
+    assert!(daily_index_calls.iter().all(|c| c.body["base_dt"] == d5.yyyymmdd()));
+
+    let seals = writer.reader().seals().await.unwrap();
+    assert_eq!(seals.get(&DataKind::Daily), Some(&d5));
+    assert!(floors.is_empty());
 }

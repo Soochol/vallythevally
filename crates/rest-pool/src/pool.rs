@@ -544,4 +544,77 @@ mod tests {
         let after_both = pool.call_on(LaneId(0), &req, &cont, Priority::Background, MergeScope::default()).await.unwrap_err();
         assert!(matches!(after_both, PoolError::Cooling { .. }), "{after_both:?}");
     }
+
+    struct ControlledInFlightTransport {
+        hold_entered: Arc<Notify>,
+        hold_release: Mutex<Option<tokio::sync::oneshot::Receiver<()>>>,
+    }
+
+    impl Transport for ControlledInFlightTransport {
+        fn send(&self, req: server::kiwoom::transport::HttpRequest) -> futures::future::BoxFuture<'static, Result<server::kiwoom::transport::HttpResponse, server::kiwoom::transport::TransportError>> {
+            if req.cont.as_ref().map(|c| c.as_str()) == Some("hold") {
+                let entered = Arc::clone(&self.hold_entered);
+                let release = self.hold_release.lock().unwrap().take().expect("single held request");
+                return Box::pin(async move {
+                    entered.notify_one();
+                    let _ = release.await;
+                    Ok(server::kiwoom::transport::HttpResponse {
+                        status: 200,
+                        next_key: None,
+                        body: serde_json::json!({"return_code": 0, "return_msg": "정상", "stk_frgnr": []}).to_string(),
+                    })
+                });
+            }
+            Box::pin(async {
+                Ok(server::kiwoom::transport::HttpResponse {
+                    status: 429,
+                    next_key: None,
+                    body: serde_json::json!({"return_code": 5, "return_msg": "[1701:일일 조회 한도 초과]"}).to_string(),
+                })
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn concurrent_in_flight_answer_after_daily_limit_keeps_call_on_returning_lane_lost() {
+        let root = tempfile::tempdir().unwrap();
+        let now = KstTime::from_unix(1_796_000_000);
+        let specs = vec![make_live_lane(root.path(), "lane-1"), make_live_lane(root.path(), "lane-2")];
+        let hold_entered = Arc::new(Notify::new());
+        let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+        let transport = Arc::new(ControlledInFlightTransport {
+            hold_entered: Arc::clone(&hold_entered),
+            hold_release: Mutex::new(Some(release_rx)),
+        });
+        let settings = PoolSettings { total_per_second: None, max_in_flight_per_lane: 8, shared_percent: 100 };
+        let pool = Arc::new(RestPool::new(specs, transport, Clock::frozen(now), settings));
+        pool.refresh_tokens();
+
+        let req_a = server::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("005930").unwrap());
+        let req_b = server::kiwoom::api::StockForeignHoldings::new(domain::StockCode::parse("000660").unwrap());
+        let entered = hold_entered.notified();
+        tokio::pin!(entered);
+        entered.as_mut().enable();
+
+        let pool_a = Arc::clone(&pool);
+        let task_a = tokio::spawn(async move {
+            pool_a.call_on(LaneId(0), &req_a, &ContKey::new("hold"), Priority::Background, MergeScope::default()).await
+        });
+        entered.await;
+
+        let err_b = pool.call_on(LaneId(0), &req_b, &ContKey::new("limit"), Priority::Background, MergeScope::default()).await.unwrap_err();
+        assert_eq!(err_b, PoolError::LaneLost);
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        release_tx.send(()).unwrap();
+        assert!(task_a.await.unwrap().is_ok());
+
+        let after_answer = pool.call_on(LaneId(0), &req_b, &ContKey::new("after"), Priority::Background, MergeScope::default()).await.unwrap_err();
+        assert_eq!(after_answer, PoolError::LaneLost);
+        assert!(!pool.all_cooling_lanes_daily_limited());
+
+        let lane2_err = pool.call_on(LaneId(1), &req_b, &ContKey::new("limit2"), Priority::Background, MergeScope::default()).await.unwrap_err();
+        assert!(matches!(lane2_err, PoolError::Cooling { .. }), "{lane2_err:?}");
+        assert!(pool.all_cooling_lanes_daily_limited());
+    }
 }

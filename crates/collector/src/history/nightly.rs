@@ -603,11 +603,6 @@ where
     let seals = writer.reader().seals().await.map_err(|err| err.to_string())?;
     retry_state.prune_sealed(&seals);
     prune_sealed_floors(persistent_floors, &seals);
-    if seals.len() < DataKind::ALL.len() {
-        for (series, bound) in writer.reader().fill_progress_all().await.map_err(|err| err.to_string())? {
-            record_unsealed_floor(persistent_floors, &seals, series.kind(), bound.filled_from);
-        }
-    }
     let days = unsealed_days(&seals, retry_state, persistent_floors, calendar, latest_closed_day);
     let mut pass = PassState {
         status: NightlyStatus::default(),

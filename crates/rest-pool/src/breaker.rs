@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 
-use domain::KstTime;
+use domain::{KstDate, KstTime};
 use server::kiwoom::error::{Category, CodeKey, Failure};
 use server::kiwoom::rest::{GateCause, KiwoomError};
 
@@ -101,14 +101,14 @@ impl Outcome {
 pub(crate) struct Breaker {
     health: Health,
     cooling_cause: CoolingCause,
-    daily_limited: bool,
+    daily_limited_on: Option<KstDate>,
     transient_streak: u32,
     rate_limited: VecDeque<KstTime>,
 }
 
 impl Breaker {
     pub(crate) fn new() -> Breaker {
-        Breaker { health: Health::NoToken, cooling_cause: CoolingCause::Failing, daily_limited: false, transient_streak: 0, rate_limited: VecDeque::new() }
+        Breaker { health: Health::NoToken, cooling_cause: CoolingCause::Failing, daily_limited_on: None, transient_streak: 0, rate_limited: VecDeque::new() }
     }
 
     pub(crate) fn cooling_cause_at(&self, now: KstTime) -> Option<CoolingCause> {
@@ -116,13 +116,20 @@ impl Breaker {
     }
 
     pub(crate) fn daily_limited_at(&self, now: KstTime) -> bool {
-        matches!(self.health_at(now), Health::Cooling { .. }) && self.daily_limited
+        matches!(self.health_at(now), Health::Cooling { .. }) && self.daily_limited_on == Some(now.kst_date())
     }
 
-    fn cool(&mut self, until: KstTime, cause: CoolingCause) {
+    fn cool(&mut self, until: KstTime, cause: CoolingCause, now: KstTime) {
+        if let Health::Cooling { until: existing_until } = self.health
+            && self.daily_limited_on == Some(now.kst_date())
+        {
+            self.health = Health::Cooling { until: existing_until.max(until) };
+            self.cooling_cause = CoolingCause::RateLimited;
+            return;
+        }
         self.health = Health::Cooling { until };
         self.cooling_cause = cause;
-        self.daily_limited = false;
+        self.daily_limited_on = None;
     }
 
     pub(crate) fn health_at(&self, now: KstTime) -> Health {
@@ -148,7 +155,7 @@ impl Breaker {
             (Health::Halted, _) => Health::Halted,
             (Health::NoToken, true) => Health::Open,
             (_, false) => {
-                self.daily_limited = false;
+                self.daily_limited_on = None;
                 Health::NoToken
             }
             (health, true) => health,
@@ -162,13 +169,13 @@ impl Breaker {
             (Health::NoToken, outcome) if outcome != Outcome::Halted => return,
             _ => {}
         }
-        self.daily_limited = false;
         let cooled_until = now.plus_secs(COOL_DOWN_SECS);
         match outcome {
             Outcome::Answered | Outcome::RequestFault => {
                 self.transient_streak = 0;
                 if self.health == Health::Probing {
                     self.health = Health::Open;
+                    self.daily_limited_on = None;
                 }
             }
             Outcome::PathStopped => {}
@@ -177,7 +184,7 @@ impl Breaker {
                 if self.health == Health::Probing || self.transient_streak >= TRANSIENT_STREAK_LIMIT {
                     self.transient_streak = 0;
                     let cause = if outcome == Outcome::UpstreamDown { CoolingCause::UpstreamDown } else { CoolingCause::Failing };
-                    self.cool(cooled_until, cause);
+                    self.cool(cooled_until, cause, now);
                 }
             }
             Outcome::RateLimited => {
@@ -187,17 +194,28 @@ impl Breaker {
                 }
                 if self.health == Health::Probing || self.rate_limited.len() > RATE_LIMITED_PER_MINUTE_LIMIT {
                     self.rate_limited.clear();
-                    self.cool(cooled_until, CoolingCause::RateLimited);
+                    self.cool(cooled_until, CoolingCause::RateLimited, now);
                 }
             }
             Outcome::DailyLimited { until } => {
                 let until = until.map(|u| u.max(now.plus_secs(1))).unwrap_or(cooled_until);
-                self.cool(until, CoolingCause::RateLimited);
-                self.daily_limited = true;
+                let until = match self.health {
+                    Health::Cooling { until: existing_until } if self.daily_limited_on == Some(now.kst_date()) => existing_until.max(until),
+                    _ => until,
+                };
+                self.health = Health::Cooling { until };
+                self.cooling_cause = CoolingCause::RateLimited;
+                self.daily_limited_on = Some(now.kst_date());
             }
-            Outcome::Gated { until, cause } => self.cool(until.max(now.plus_secs(1)), cause),
-            Outcome::TokenLost => self.health = Health::NoToken,
-            Outcome::Halted => self.health = Health::Halted,
+            Outcome::Gated { until, cause } => self.cool(until.max(now.plus_secs(1)), cause, now),
+            Outcome::TokenLost => {
+                self.health = Health::NoToken;
+                self.daily_limited_on = None;
+            }
+            Outcome::Halted => {
+                self.health = Health::Halted;
+                self.daily_limited_on = None;
+            }
         }
     }
 }
@@ -357,11 +375,60 @@ mod tests {
         assert_eq!(breaker.health_at(at(20)), Health::Cooling { until: at(100) });
         assert!(breaker.daily_limited_at(at(99)));
         breaker.record(Outcome::Answered, at(50));
-        assert!(!breaker.daily_limited_at(at(50)));
+        assert!(breaker.daily_limited_at(at(50)));
+        breaker.record(Outcome::Answered, at(100));
+        assert_eq!(breaker.health_at(at(100)), Health::Open);
+        assert!(!breaker.daily_limited_at(at(100)));
 
         let mut per_sec = open();
         per_sec.record(Outcome::Gated { until: at(100), cause: CoolingCause::RateLimited }, at(20));
         assert_eq!(per_sec.cooling_cause_at(at(20)), Some(CoolingCause::RateLimited));
         assert!(!per_sec.daily_limited_at(at(20)));
+    }
+
+    #[test]
+    fn in_flight_completions_after_daily_limit_do_not_clear_daily_limited_flag() {
+        let mut breaker = open();
+        breaker.record(Outcome::DailyLimited { until: Some(at(200)) }, at(10));
+        assert!(breaker.daily_limited_at(at(10)));
+
+        for outcome in [
+            Outcome::Answered,
+            Outcome::RequestFault,
+            Outcome::PathStopped,
+            Outcome::Transient,
+            Outcome::Transient,
+            Outcome::Transient,
+            Outcome::UpstreamDown,
+            Outcome::UpstreamDown,
+            Outcome::UpstreamDown,
+            Outcome::RateLimited,
+            Outcome::Gated { until: at(250), cause: CoolingCause::Failing },
+        ] {
+            breaker.record(outcome, at(50));
+            assert!(breaker.daily_limited_at(at(50)), "outcome {outcome:?} must not clear daily_limited during Cooling");
+            assert_eq!(breaker.cooling_cause_at(at(50)), Some(CoolingCause::RateLimited));
+        }
+        assert_eq!(breaker.health_at(at(50)), Health::Cooling { until: at(250) });
+
+        for _ in 0..=RATE_LIMITED_PER_MINUTE_LIMIT {
+            breaker.record(Outcome::RateLimited, at(60));
+            assert!(breaker.daily_limited_at(at(60)));
+        }
+
+        assert_eq!(breaker.health_at(at(250)), Health::Probing);
+        assert!(!breaker.daily_limited_at(at(250)));
+        breaker.record(Outcome::Answered, at(250));
+        assert_eq!(breaker.health_at(at(250)), Health::Open);
+        assert!(!breaker.daily_limited_at(at(250)));
+
+        let mut rollover = open();
+        rollover.record(Outcome::DailyLimited { until: Some(at(100_000)) }, at(10));
+        assert!(rollover.daily_limited_at(at(10)));
+        assert_eq!(rollover.health_at(at(10 + 86_400)), Health::Cooling { until: at(100_000) });
+        assert!(!rollover.daily_limited_at(at(10 + 86_400)));
+        rollover.record(Outcome::Gated { until: at(100_100), cause: CoolingCause::UpstreamDown }, at(10 + 86_400));
+        assert!(!rollover.daily_limited_at(at(10 + 86_400)));
+        assert_eq!(rollover.cooling_cause_at(at(10 + 86_400)), Some(CoolingCause::UpstreamDown));
     }
 }
