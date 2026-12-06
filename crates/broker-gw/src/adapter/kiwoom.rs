@@ -33,7 +33,7 @@ pub(crate) struct KiwoomAdapter;
 
 impl Transports {
     pub(crate) async fn issue_kiwoom(&self, key: &BrokerKey) -> Result<IssuedToken, BrokerFailure> {
-        let body = serde_json::json!({ "grant_type": "client_credentials", "appkey": key.app_key.expose(), "secretkey": key.app_secret.expose() }).to_string();
+        let body = kiwoom_core::wire::issue_request_body(key.app_key.expose(), key.app_secret.expose());
         let request = KiwoomRequest { api_id: Endpoint::ISSUE, token: None, cont: None, body: Secret::new(body) };
         let response = self.kiwoom.send(request).await.map_err(|_| BrokerFailure::Unavailable)?;
         if let Err(failure) = judge(Endpoint::ISSUE, response.status, &response.body) {

@@ -6,7 +6,6 @@ use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use domain::{KstTime, TimeOfDay};
-use serde::Serialize;
 use tokio::sync::watch;
 
 use super::error::{Category, CodeKey, Failure};
@@ -231,13 +230,6 @@ impl fmt::Debug for KiwoomAuth {
             .field("halted", &*self.inner.halted.borrow())
             .finish()
     }
-}
-
-#[derive(Serialize)]
-pub(super) struct TokenRequest<'a> {
-    pub(super) grant_type: &'static str,
-    pub(super) appkey: &'a str,
-    pub(super) secretkey: &'a str,
 }
 
 impl KiwoomAuth {

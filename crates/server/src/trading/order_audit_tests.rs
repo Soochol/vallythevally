@@ -221,8 +221,8 @@ async fn a_signed_in_app_records_a_signed_intent_before_kiwoom_is_called_and_rep
     rig.api.wait_for("/v1/orders/result", 1).await;
     assert_eq!(rig.api.paths(), vec!["/v1/session/connector", "/v1/device-key", "/v1/orders/intent", "/v1/orders/result"]);
     let requests = rig.api.requests.lock().unwrap().clone();
-    assert_eq!(requests[0].bearer.as_deref(), Some("connector-token-1"));
-    assert_eq!(requests[2].cookie.as_deref(), Some("vally_session=session-1"));
+    assert_eq!(requests[0].bearer.as_ref().map(|token| token.expose().as_str()), Some("connector-token-1"));
+    assert_eq!(requests[2].cookie.as_ref().map(|cookie| cookie.expose().as_str()), Some("vally_session=session-1"));
     let intent: OrderIntentRequest = serde_json::from_str(requests[2].body.as_deref().unwrap()).unwrap();
     assert_eq!(intent.origin, OrderAuditOrigin::App);
     assert_eq!(intent.order.idempotency_key.as_str(), "cmd-audit-00000001");
@@ -513,11 +513,8 @@ async fn outside_engine_resolution_sends_a_signed_user_resolution_to_api() {
     let trading = rig.f.state.accounts.market().await;
     let key = IdempotencyKey::parse("cmd-other-device01").unwrap();
     let order_no = OrderNo::parse("0077777").unwrap();
-    let ignored = direct_engine::EngineEvent::OrderManual { key: key.clone() };
-    assert!(!trading.resolve_outside_engine(&ignored, Some(order_no.clone())).await.unwrap());
     assert!(rig.api.bodies_of("/v1/orders/result").is_empty());
-    let event = direct_engine::EngineEvent::OrderOutsideEngine { key: key.clone() };
-    assert!(trading.resolve_outside_engine(&event, Some(order_no.clone())).await.unwrap());
+    trading.resolve_outside_engine(key.clone(), Some(order_no.clone())).await.unwrap();
     let reqs = rig.api.requests.lock().unwrap().clone();
     let sent = reqs.iter().find(|r| r.path == "/v1/orders/result").unwrap();
     let body: OrderAuditResultRequest = serde_json::from_str(sent.body.as_deref().unwrap()).unwrap();

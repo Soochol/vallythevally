@@ -70,6 +70,7 @@ impl SeatPool {
 
     pub fn remove_key(&mut self, key: KeyId) -> SeatPlan {
         self.keys.remove(&key);
+        self.disabled.remove(&key);
         self.settle()
     }
 
@@ -323,6 +324,16 @@ mod tests {
         let plan = pool.set_disabled(key(2), false);
         assert_eq!(plan.subscribe.len(), 52);
         assert!(plan.release.is_empty());
+    }
+
+    #[test]
+    fn a_key_removed_while_disabled_comes_back_enabled_when_added_again() {
+        let mut pool = SeatPool::new();
+        pool.add_key(key(1));
+        pool.set_disabled(key(1), true);
+        pool.remove_key(key(1));
+        pool.add_key(key(1));
+        assert_eq!(pool.key_state(&key(1)), Some(KeyState::Active));
     }
 
     #[test]

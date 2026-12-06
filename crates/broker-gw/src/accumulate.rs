@@ -2,6 +2,7 @@ use std::sync::Mutex;
 
 use contract::accumulate::{AccumulateRunReply, AccumulateRunRequest, AccumulateSkip};
 use contract::envelope::SealedEnvelope;
+use contract::secret::SecretText;
 use contract::gateway::{GatewayErrorCode, GatewayReply, LeaseUntil};
 
 use crate::audit::AuditSink;
@@ -15,7 +16,7 @@ use crate::tenant::TenantCtx;
 pub struct LeaseRunner {
     pub key: GatewayKey,
     pub certificate: contract::envelope::GatewayKeyCertificate,
-    pub internal_token: String,
+    pub internal_token: SecretText,
 }
 
 fn skipped(reason: AccumulateSkip) -> AccumulateRunReply {
@@ -124,7 +125,7 @@ mod tests {
     fn runner() -> LeaseRunner {
         let key = GatewayKey::derive(RecipientKeyId(77), &[61; 32]);
         let certificate = GatewayKeyCertificate { recipient: key.recipient(), public_key: key.public_key(), not_after: START_MS / 1000 + 86_400, signature: RootSignature::from_bytes([0; 64]) };
-        LeaseRunner { key, certificate, internal_token: "internal-token-for-tests".to_owned() }
+        LeaseRunner { key, certificate, internal_token: SecretText::new("internal-token-for-tests".to_owned()) }
     }
 
     fn run_request(runner: &LeaseRunner, device: &Device, keys: Vec<BrokerKey>) -> AccumulateRunRequest {

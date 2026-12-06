@@ -328,7 +328,7 @@ impl Engine {
                     false,
                     *socket == SocketPhase::Live && entry.market.timed_out(now_ms),
                     matches!(socket, SocketPhase::Backoff { until } if *until <= now_ms),
-                    matches!(refresh, TokenRefresh::Scheduled { at_ms } if *at_ms <= now_ms),
+                    matches!(refresh, TokenRefresh::Scheduled { at_ms, .. } if *at_ms <= now_ms),
                     matches!(account, AccountPhase::Backoff { until } if *until <= now_ms),
                 ),
             }

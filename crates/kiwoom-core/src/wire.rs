@@ -4,7 +4,19 @@ use domain::{KstDate, KstTime, Price, TimeOfDay};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-/// au10001 응답. 토큰은 받자마자 `Secret`으로 감싼다(호출자 몫).
+pub fn issue_request_body(app_key: &str, secret_key: &str) -> String {
+    json!({ "grant_type": "client_credentials", "appkey": app_key, "secretkey": secret_key }).to_string()
+}
+
+pub fn issue_request_credentials(body: &str) -> Option<(String, String)> {
+    #[derive(Deserialize)]
+    struct IssueRequestBody {
+        appkey: String,
+        secretkey: String,
+    }
+    serde_json::from_str::<IssueRequestBody>(body).ok().map(|parsed| (parsed.appkey, parsed.secretkey))
+}
+
 #[derive(Deserialize)]
 pub struct TokenResponse {
     #[serde(default)]
@@ -13,7 +25,6 @@ pub struct TokenResponse {
     pub expires_dt: String,
 }
 
-/// `YYYYMMDDHHMMSS`(KST).
 pub fn parse_kst_datetime(s: &str) -> Option<KstTime> {
     if s.len() != 14 || !s.is_ascii() {
         return None;
@@ -24,7 +35,6 @@ pub fn parse_kst_datetime(s: &str) -> Option<KstTime> {
     Some(KstTime::from_kst_civil(date, tod))
 }
 
-/// 응답을 기다리는 WebSocket 제어 메시지. 응답에 요청 번호가 없어 `trnm`으로만 짝을 맞춘다(backend.md §5.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WsControl {
     Login,
@@ -89,7 +99,6 @@ impl fmt::Display for WireError {
 
 impl std::error::Error for WireError {}
 
-/// 앞의 `+`/`-`(이중 부호 포함)를 모두 뗀 절댓값.
 pub fn unsigned(s: &str) -> Result<u64, WireError> {
     s.trim().trim_start_matches(['+', '-']).parse().map_err(|_| WireError(format!("숫자가 아닙니다: {s:?}")))
 }

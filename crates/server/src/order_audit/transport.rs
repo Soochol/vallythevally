@@ -2,6 +2,8 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+use crate::config::Secret;
+
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -17,8 +19,8 @@ pub enum Method {
 pub struct AuditRequest {
     pub method: Method,
     pub path: &'static str,
-    pub cookie: Option<String>,
-    pub bearer: Option<String>,
+    pub cookie: Option<Secret<String>>,
+    pub bearer: Option<Secret<String>>,
     pub body: Option<String>,
 }
 
@@ -55,11 +57,11 @@ impl AuditTransport for HttpTransport {
             Method::Post => self.http.post(url).header(reqwest::header::ORIGIN, &self.origin).header(reqwest::header::CONTENT_TYPE, "application/json"),
         };
         let builder = match request.cookie {
-            Some(cookie) => builder.header(reqwest::header::COOKIE, cookie),
+            Some(cookie) => builder.header(reqwest::header::COOKIE, cookie.expose()),
             None => builder,
         };
         let builder = match request.bearer {
-            Some(token) => builder.bearer_auth(token),
+            Some(token) => builder.bearer_auth(token.expose()),
             None => builder,
         };
         let builder = match request.body {
@@ -100,7 +102,7 @@ mod tests {
     async fn a_post_carries_its_own_origin_cookie_bearer_and_body_and_a_status_is_returned_as_is() {
         let origin = serve().await;
         let transport = HttpTransport::new(&format!("{origin}/")).unwrap();
-        let echoed = transport.send(AuditRequest { method: Method::Post, path: "/echo", cookie: Some("s=1".into()), bearer: Some("tok".into()), body: Some("{}".into()) }).await.unwrap();
+        let echoed = transport.send(AuditRequest { method: Method::Post, path: "/echo", cookie: Some(Secret::new("s=1".to_owned())), bearer: Some(Secret::new("tok".to_owned())), body: Some("{}".into()) }).await.unwrap();
         assert_eq!((echoed.status, echoed.body), (200, format!("{origin}|s=1|Bearer tok|{{}}")));
         let busy = transport.send(AuditRequest { method: Method::Get, path: "/fixed", cookie: None, bearer: None, body: None }).await.unwrap();
         assert_eq!((busy.status, busy.body.as_str()), (409, "busy"));

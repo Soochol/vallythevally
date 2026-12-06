@@ -266,7 +266,7 @@ async fn accept_keys_inner<L: LeaseTable + 'static, B: BrokerPort + AccountPort 
 
 async fn revoke<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, body: Bytes) -> Response {
     let Some(runner) = gateway.lease_runner.as_ref() else { return StatusCode::NOT_FOUND.into_response() };
-    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), &runner.internal_token) {
+    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), runner.internal_token.expose()) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let Ok(request) = serde_json::from_slice::<contract::accumulate::GatewayRevoke>(&body) else { return StatusCode::BAD_REQUEST.into_response() };
@@ -279,7 +279,7 @@ async fn revoke<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, 
 
 async fn accumulate_run<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, body: Bytes) -> Response {
     let Some(runner) = gateway.lease_runner.as_ref() else { return StatusCode::NOT_FOUND.into_response() };
-    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), &runner.internal_token) {
+    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), runner.internal_token.expose()) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let Ok(request) = serde_json::from_slice::<contract::accumulate::AccumulateRunRequest>(&body) else { return StatusCode::BAD_REQUEST.into_response() };

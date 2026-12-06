@@ -295,13 +295,9 @@ impl Trading {
         revive_and_flush(client, &self.journal, &self.audit_outbox, &self.clock).await;
     }
 
-    pub async fn resolve_outside_engine(&self, event: &direct_engine::EngineEvent, order_no: Option<OrderNo>) -> Result<bool, AuditFailure> {
-        let direct_engine::EngineEvent::OrderOutsideEngine { key } = event else {
-            return Ok(false);
-        };
+    pub async fn resolve_outside_engine(&self, key: IdempotencyKey, order_no: Option<OrderNo>) -> Result<(), AuditFailure> {
         let client = self.audit_client().ok_or(AuditFailure::NotSignedIn)?;
-        client.resolve_by_user(key.clone(), order_no).await?;
-        Ok(true)
+        client.resolve_by_user(key, order_no).await
     }
 }
 

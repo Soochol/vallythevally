@@ -1,6 +1,5 @@
 use std::fmt;
 
-/// Debug와 Display 모두 "[가림]"만 낸다. 값은 `expose()`로만 꺼낸다(§11.3).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret<T>(T);
 

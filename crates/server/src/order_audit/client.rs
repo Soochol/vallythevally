@@ -100,8 +100,8 @@ struct ExchangedSession {
 
 #[derive(Clone)]
 struct ApiSession {
-    exchanged_from: String,
-    cookie: String,
+    exchanged_from: Secret<String>,
+    cookie: Secret<String>,
 }
 
 pub struct ApiSessionClient {
@@ -132,29 +132,29 @@ impl ApiSessionClient {
     async fn session(&self) -> Result<ApiSession, AuditFailure> {
         let token = self.tokens.current().ok_or(AuditFailure::NotSignedIn)?;
         let mut cached = self.session.lock().await;
-        if let Some(session) = cached.as_ref().filter(|session| session.exchanged_from == *token.expose()) {
+        if let Some(session) = cached.as_ref().filter(|session| session.exchanged_from == token) {
             return Ok(session.clone());
         }
         *cached = None;
-        let exchanged = self.transport.send(AuditRequest { method: Method::Post, path: "/v1/session/connector", cookie: None, bearer: Some(token.expose().clone()), body: None }).await.map_err(|_| AuditFailure::Unreachable)?;
+        let exchanged = self.transport.send(AuditRequest { method: Method::Post, path: "/v1/session/connector", cookie: None, bearer: Some(token.clone()), body: None }).await.map_err(|_| AuditFailure::Unreachable)?;
         if exchanged.status != 200 {
             return Err(failure_of(&exchanged));
         }
         let ExchangedSession { session_token, cookie_name } = serde_json::from_str(&exchanged.body).map_err(|_| AuditFailure::Refused(exchanged.status))?;
-        let cookie = format!("{cookie_name}={session_token}");
+        let cookie = Secret::new(format!("{cookie_name}={session_token}"));
         let binding = serde_json::to_string(&self.key.binding(self.clock.now_ms())).expect("바인딩은 문자열과 정수뿐이다");
         let bound = self.transport.send(AuditRequest { method: Method::Post, path: "/v1/device-key", cookie: Some(cookie.clone()), bearer: None, body: Some(binding) }).await.map_err(|_| AuditFailure::Unreachable)?;
         if !(200..300).contains(&bound.status) {
             return Err(failure_of(&bound));
         }
-        let session = ApiSession { exchanged_from: token.expose().clone(), cookie };
+        let session = ApiSession { exchanged_from: token, cookie };
         *cached = Some(session.clone());
         Ok(session)
     }
 
-    async fn forget_session(&self, cookie: &str) {
+    async fn forget_session(&self, cookie: &Secret<String>) {
         let mut cached = self.session.lock().await;
-        if cached.as_ref().is_some_and(|session| session.cookie == cookie) {
+        if cached.as_ref().is_some_and(|session| session.cookie == *cookie) {
             *cached = None;
         }
     }

@@ -585,16 +585,9 @@ impl Transport for LeaseTransport {
                 result
             });
         }
-        #[derive(serde::Deserialize)]
-        struct IssueBody<'a> {
-            appkey: &'a str,
-            secretkey: &'a str,
-        }
         let host = self.host.clone();
         let wait = self.wait;
-        let credentials = serde_json::from_str::<IssueBody>(request.body.expose())
-            .ok()
-            .map(|body| (body.appkey.to_owned(), body.secretkey.to_owned()));
+        let credentials = kiwoom_core::wire::issue_request_credentials(request.body.expose());
         let inner = self.inner.clone();
         Box::pin(async move {
             let Some((app_key, app_secret)) = credentials else { return inner.send(request).await };

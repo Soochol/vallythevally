@@ -30,8 +30,8 @@ pub(super) enum ParkReason {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum TokenRefresh {
-    Scheduled { at_ms: i64 },
-    Refreshing { call: u64 },
+    Scheduled { at_ms: i64, expires_ms: i64 },
+    Refreshing { call: u64, expires_ms: i64 },
     None,
 }
 
@@ -83,7 +83,7 @@ impl Entry {
             KeyPhase::Backoff { until } => Some(*until),
             KeyPhase::Authed { refresh, socket, account, .. } => {
                 let refresh_at = match refresh {
-                    TokenRefresh::Scheduled { at_ms } => Some(*at_ms),
+                    TokenRefresh::Scheduled { at_ms, .. } => Some(*at_ms),
                     TokenRefresh::Refreshing { .. } | TokenRefresh::None => None,
                 };
                 let socket_at = match socket {
@@ -143,13 +143,15 @@ impl Engine {
                 let body = {
                     let Some(entry) = self.keys.get_mut(&id) else { return };
                     if action {
-                        if let KeyPhase::Authed { refresh, .. } = &mut entry.phase {
-                            *refresh = TokenRefresh::Refreshing { call: call_id };
+                        if let KeyPhase::Authed { refresh, .. } = &mut entry.phase
+                            && let TokenRefresh::Scheduled { expires_ms, .. } = *refresh
+                        {
+                            *refresh = TokenRefresh::Refreshing { call: call_id, expires_ms };
                         }
                     } else {
                         entry.phase = KeyPhase::Issuing { call: call_id };
                     }
-                    serde_json::json!({ "grant_type": "client_credentials", "appkey": entry.key.app_key.expose(), "secretkey": entry.key.app_secret.expose() }).to_string()
+                    kiwoom_core::wire::issue_request_body(entry.key.app_key.expose(), entry.key.app_secret.expose())
                 };
                 self.pending.insert(call_id, Pending::Token(id));
                 out.push(Output::Http(HttpCall { id: call_id, path: Endpoint::ISSUE.path().to_owned(), api_id: Endpoint::ISSUE.as_str().to_owned(), token: None, body: SecretText::new(body), continue_key: None }));
@@ -191,7 +193,7 @@ impl Engine {
                 self.pending.remove(call);
             }
             KeyPhase::Authed { refresh, socket, account, .. } => {
-                if let TokenRefresh::Refreshing { call } = refresh {
+                if let TokenRefresh::Refreshing { call, .. } = refresh {
                     self.pending.remove(call);
                 }
                 if let AccountPhase::Asking { call: Some(call) } = account {
@@ -337,7 +339,7 @@ impl Engine {
         }
         let matches_call = match self.keys.get(&id).map(|entry| &entry.phase) {
             Some(KeyPhase::Issuing { call }) => *call == call_id,
-            Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { call }, .. }) => *call == call_id,
+            Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { call, .. }, .. }) => *call == call_id,
             _ => false,
         };
         if !matches_call {
@@ -347,9 +349,10 @@ impl Engine {
             HttpResult::Answered { status, body, .. } => match judge(Endpoint::ISSUE, status, &body) {
                 Ok(_) => match serde_json::from_str::<TokenResponse>(&body) {
                     Ok(issued) if !issued.token.is_empty() => {
-                        let refresh = parse_kst_datetime(&issued.expires_dt)
-                            .map(|time| (time.unix() * 1000 - TOKEN_REFRESH_MARGIN_MS).max(now_ms + self.retry_ms))
-                            .map_or(TokenRefresh::None, |at_ms| TokenRefresh::Scheduled { at_ms });
+                        let refresh = parse_kst_datetime(&issued.expires_dt).map_or(TokenRefresh::None, |time| {
+                            let expires_ms = time.unix() * 1000;
+                            TokenRefresh::Scheduled { at_ms: (expires_ms - TOKEN_REFRESH_MARGIN_MS).max(now_ms + self.retry_ms), expires_ms }
+                        });
                         self.enter(now_ms, id, PhaseTarget::Authed { token: SecretText::new(issued.token), refresh }, out);
                         return;
                     }
@@ -359,6 +362,19 @@ impl Engine {
             },
             HttpResult::Failed { .. } => None,
         };
+        let still_valid_until = match self.keys.get(&id).map(|entry| &entry.phase) {
+            Some(KeyPhase::Authed { refresh: TokenRefresh::Refreshing { expires_ms, .. }, .. }) => Some(*expires_ms),
+            _ => None,
+        };
+        let transient = !matches!(failure.as_ref().map(Failure::category), Some(Category::AuthBlocked | Category::TokenInvalid | Category::AuthIndeterminate));
+        if transient && let Some(expires_ms) = still_valid_until.filter(|expires_ms| now_ms + self.retry_ms < *expires_ms) {
+            if let Some(entry) = self.keys.get_mut(&id)
+                && let KeyPhase::Authed { refresh, .. } = &mut entry.phase
+            {
+                *refresh = TokenRefresh::Scheduled { at_ms: now_ms + self.retry_ms, expires_ms };
+            }
+            return;
+        }
         match failure.as_ref().map(Failure::category) {
             Some(Category::AuthBlocked) if failure.as_ref().and_then(Failure::detail) == Some(CodeKey::Rest(8050)) => self.reject_ip(now_ms, id, out),
             Some(Category::AuthBlocked | Category::TokenInvalid | Category::AuthIndeterminate) => self.block(now_ms, id, BlockReason::TokenRejected, out),

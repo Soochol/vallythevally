@@ -2,7 +2,7 @@ use contract::gateway::{BrokerRefusal, GatewayErrorCode};
 use kiwoom_core::api_id::{ApiId, Endpoint, TradingApiId};
 use kiwoom_core::classify::{is_maintenance_reply, kiwoom_code, kiwoom_refusal};
 use kiwoom_core::error::{Category, judge};
-use kiwoom_core::wire::{AccountKind, WsControl, account_reg_message, parse_kst_datetime};
+use kiwoom_core::wire::{AccountKind, WsControl, account_reg_message, issue_request_body, issue_request_credentials, parse_kst_datetime};
 
 #[test]
 fn every_trading_tr_has_a_lowercase_id_and_an_order_or_account_path() {
@@ -39,4 +39,13 @@ fn control_and_account_frames_keep_their_wire_names() {
     assert_eq!(message["data"][0]["type"], serde_json::json!(["00", "04"]));
     assert!(parse_kst_datetime("20261205093000").is_some());
     assert!(parse_kst_datetime("2026120509300").is_none());
+}
+
+#[test]
+fn the_issue_request_body_is_written_and_read_by_one_codec() {
+    let body = issue_request_body("APP-KEY", "APP-SECRET");
+    let value: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(value, serde_json::json!({ "grant_type": "client_credentials", "appkey": "APP-KEY", "secretkey": "APP-SECRET" }));
+    assert_eq!(issue_request_credentials(&body), Some(("APP-KEY".to_owned(), "APP-SECRET".to_owned())));
+    assert_eq!(issue_request_credentials("{}"), None);
 }

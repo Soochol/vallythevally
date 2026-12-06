@@ -27,7 +27,7 @@ async fn serve() -> Result<(), String> {
     let config = GatewayConfig { app_origin: settings.app_origin.clone(), vault_origin: settings.vault_origin.clone(), ticket_key: settings.ticket_key, certificate: settings.key.certificate, egress_ips: settings.egress_ips.clone() };
     let mut gateway = Gateway::new(cell, transports, settings.key.key(), config, SystemNow).with_account_socket(Arc::new(LiveAccountSockets::live())).with_audit(Arc::new(audit));
     match settings.lease_key.as_ref() {
-        Some(lease) => gateway = gateway.with_lease_runner(LeaseRunner { key: lease.key(), certificate: lease.certificate, internal_token: settings.internal_token.expose().to_owned() }),
+        Some(lease) => gateway = gateway.with_lease_runner(LeaseRunner { key: lease.key(), certificate: lease.certificate, internal_token: settings.internal_token.clone() }),
         None => tracing::warn!("임대 키가 없어 모으기 실행과 Actor 회수 내부 경로를 끈다"),
     }
     let gateway = Arc::new(gateway);

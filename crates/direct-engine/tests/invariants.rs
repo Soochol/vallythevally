@@ -183,6 +183,41 @@ fn rust_repro_5_late_token_reply_and_late_ws_open_are_dropped_after_park() {
 }
 
 #[test]
+fn a_failed_token_refresh_before_expiry_keeps_the_live_socket_and_queued_orders_and_retries() {
+    const EXPIRES_BODY: &str = r#"{"expires_dt":"20260101001000","token_type":"bearer","token":"FAKE-TOKEN-0000","return_code":0,"return_msg":"정상"}"#;
+    let expires_ms = 1_767_193_800_000_i64;
+    let start = expires_ms - 600_000;
+    let mut engine = Engine::new(0);
+    let issued = engine.step(start, Input::Command(Command::AddKey { id: key_id(1), key: broker_key(1, true) }));
+    let call = http_calls(&issued)[0].id;
+    engine.step(start, Input::Http { id: call, result: answer(EXPIRES_BODY) });
+    engine.step(start, Input::WsOpened { key: key_id(1) });
+    engine.step(start, Input::WsFrame { key: key_id(1), text: LOGIN_OK.to_owned() });
+    engine.step(start, Input::WsFrame { key: key_id(1), text: REG_OK.to_owned() });
+    engine.step(start, Input::Command(Command::SetOrderSwitch { enabled: true, signed_at_ms: start }));
+    for i in 0..5 {
+        engine.step(start, Input::Command(Command::PlaceOrder { key: idem(&format!("w{i}")), command: place(1, 1) }));
+    }
+    engine.step(start, Input::Command(Command::PlaceOrder { key: idem("q1"), command: place(1, 1) }));
+
+    let refresh_at = expires_ms - 300_000;
+    let refreshing = engine.step(refresh_at, Input::Tick);
+    let refresh_call = http_calls(&refreshing).into_iter().find(|call| call.api_id == "au10001").expect("만료 5분 전에 토큰을 다시 받는다").id;
+    let failed = engine.step(refresh_at, Input::Http { id: refresh_call, result: answer(RATE_BODY) });
+    assert!(!failed.contains(&Output::WsClose { key: key_id(1) }), "토큰 갱신 한 번 실패로 살아 있는 소켓을 끊지 않는다: {failed:?}");
+    assert!(order_results(&failed, &idem("q1")).is_empty(), "대기 주문을 버리지 않는다: {failed:?}");
+    assert!(events(&failed).iter().all(|event| !matches!(event, EngineEvent::Session { .. })), "연결 상태가 바뀌지 않는다: {failed:?}");
+
+    let retry_at = refresh_at + 5_000;
+    assert_eq!(engine.next_wake_ms(), Some(retry_at));
+    let retried = engine.step(retry_at, Input::Tick);
+    let retry_call = http_calls(&retried).into_iter().find(|call| call.api_id == "au10001").expect("만료 전에는 갱신을 다시 시도한다").id;
+    let renewed = engine.step(retry_at, Input::Http { id: retry_call, result: answer(TOKEN_BODY) });
+    assert!(!renewed.contains(&Output::WsClose { key: key_id(1) }));
+    assert!(order_results(&renewed, &idem("q1")).is_empty());
+}
+
+#[test]
 fn rust_repro_6_next_wake_is_never_in_the_past_after_tick() {
     let mut engine = Engine::new(0);
     let mut now = 1_000;
