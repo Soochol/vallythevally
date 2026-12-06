@@ -67,7 +67,7 @@ export function IndexIntradayWindow({ id }: { id: WindowId }) {
   });
   const setWindowIndexIntraday = useLayoutStore((s) => s.setWindowIndexIntraday);
   const themeKey = useSyncExternalStore(subscribeTheme, () => appliedThemeKey(), () => DEFAULT_THEME_KEY);
-  const chartBg = themeKey ? readChartBackgroundHex() : "";
+  const chartBg = useMemo(() => (themeKey ? readChartBackgroundHex() : ""), [themeKey]);
 
   const selectedSeries = useMemo(() => activeIndexSeries(windowState?.series), [windowState?.series]);
   const view = windowState?.view;

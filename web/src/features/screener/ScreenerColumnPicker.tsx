@@ -32,12 +32,11 @@ export function screenerColumnWidth(column: ScreenerExtraColumn, minute = false,
   return SCREENER_EXTRA_WIDTH[column];
 }
 
-const SCREENER_BASE_WIDTH = LIST_EDGE * 2 + 96 + LIST_COLUMN_GAP + LIST_PRICE_WIDTH + LIST_COLUMN_GAP + LIST_RATE_WIDTH;
-
-export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width: number): readonly ScreenerExtraColumn[] {
+export function fitScreenerColumns(chosen: readonly ScreenerExtraColumn[], width: number, edgePx = LIST_EDGE): readonly ScreenerExtraColumn[] {
   if (width <= 0) return chosen;
+  const baseWidth = edgePx * 2 + 96 + LIST_COLUMN_GAP + LIST_PRICE_WIDTH + LIST_COLUMN_GAP + LIST_RATE_WIDTH;
   const extraWidth = (kept: readonly ScreenerExtraColumn[]) => kept.reduce((sum, column) => sum + SCREENER_EXTRA_WIDTH[column] + LIST_COLUMN_GAP, 0);
-  return fitByPriority(chosen, { keepOrder: SCREENER_EXTRA_COLUMNS, fits: (kept) => SCREENER_BASE_WIDTH + extraWidth(kept) <= width });
+  return fitByPriority(chosen, { keepOrder: SCREENER_EXTRA_COLUMNS, fits: (kept) => baseWidth + extraWidth(kept) <= width });
 }
 
 export function autoScreenerColumns(conditions: readonly Condition[]): ReadonlySet<ScreenerExtraColumn> {

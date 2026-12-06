@@ -20,12 +20,12 @@
 
 .tm-head {
   box-sizing: border-box;
-  height: var(--win-head-h);
+  height: max(var(--win-head-h), calc(var(--ctrl-xs) + var(--s3)));
   flex: none;
   display: flex;
   align-items: center;
-  gap: var(--size-4);
-  padding: 0 var(--size-6);
+  gap: var(--ctrl-gap-s);
+  padding: 0 var(--win-pad-xs);
   border-bottom: var(--size-1) solid var(--line);
   background: var(--strip-bg, var(--surface));
   position: relative;
@@ -36,14 +36,14 @@
 }
 .tm-tb-btn {
   flex: none;
-  height: var(--ctl-xs);
+  height: var(--ctrl-xs);
   display: inline-flex;
   align-items: center;
-  gap: var(--size-4);
-  padding: 0 var(--size-6);
+  gap: var(--ctrl-gap-s);
+  padding: 0 var(--ctrl-pad-x);
   border: var(--size-1) solid var(--line-strong);
   border-radius: var(--r-s);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   font-weight: 600;
   color: var(--text);
   background: transparent;
@@ -75,8 +75,8 @@
 }
 .tm-tb-icon {
   flex: none;
-  width: var(--ctl-xs);
-  height: var(--ctl-xs);
+  width: var(--ctrl-xs);
+  height: var(--ctrl-xs);
   display: inline-grid;
   place-items: center;
   border-radius: var(--r-s);
@@ -93,12 +93,12 @@
 }
 .tm-edit-title {
   flex: none;
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   font-weight: 700;
   color: var(--text);
 }
 .tm-edit-hint {
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -262,16 +262,16 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--size-6);
+  padding: var(--tm-grid-pad, var(--size-6));
 }
 .tm-grid {
   display: grid;
-  gap: var(--size-6);
+  gap: var(--tm-grid-gap, var(--size-6));
   align-items: start;
 }
 .tm-card {
   container: tm-card / inline-size;
-  --tm-rh: 18px;
+  --tm-rh: calc(var(--win-chip-h) + var(--size-2));
   --tm-pc: var(--size-64);
   --tm-depth: 5;
   border: var(--size-1) solid var(--line);
@@ -289,11 +289,11 @@
 }
 .tm-card-head {
   flex: none;
-  height: var(--size-28);
+  height: var(--tm-head-h, var(--size-28));
   display: flex;
   align-items: center;
-  gap: var(--size-5);
-  padding: 0 var(--size-6);
+  gap: var(--win-gap);
+  padding: 0 calc(var(--win-gap) + var(--size-2));
   border-bottom: var(--size-1) solid var(--line);
   background: var(--surface);
   min-width: 0;
@@ -304,7 +304,7 @@
 .tm-card-title {
   flex: 0 1 auto;
   min-width: var(--size-28);
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -314,12 +314,12 @@
 }
 .tm-card-badge {
   flex: none;
-  height: var(--size-14);
+  height: max(var(--size-14), calc(var(--win-chip-h) - var(--size-2)));
   padding: 0 var(--size-3);
   border-radius: var(--r-s);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-weight: 700;
-  line-height: var(--size-14);
+  line-height: max(var(--size-14), calc(var(--win-chip-h) - var(--size-2)));
   background: var(--warning-soft);
   color: var(--warning);
 }
@@ -330,25 +330,25 @@
 .tm-card-price {
   flex: none;
   white-space: nowrap;
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
 .tm-card-rate {
   flex: none;
   white-space: nowrap;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-variant-numeric: tabular-nums;
 }
 .tm-card-act {
   flex: none;
-  width: var(--size-18);
-  height: var(--size-18);
+  width: var(--ctrl-xs);
+  height: var(--ctrl-xs);
   display: inline-grid;
   place-items: center;
   border-radius: var(--r-s);
   color: var(--text-3);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
 }
 .tm-card-act:hover:not(:disabled) {
   background: var(--hover);
@@ -381,12 +381,12 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--size-6);
+  gap: var(--win-gap);
   border: var(--size-1) dashed var(--line-strong);
   border-radius: var(--r-m);
   color: var(--text-3);
-  font-size: var(--fs-s);
-  padding: var(--size-10);
+  font-size: var(--ctrl-fs-s);
+  padding: var(--win-pad-xs);
   text-align: center;
 }
 .tm-ghost:hover {
@@ -401,20 +401,20 @@
   justify-content: center;
 }
 .tm-empty-desc {
-  margin: 0 0 var(--size-6);
-  font-size: var(--fs-xs);
+  margin: 0 0 var(--win-gap);
+  font-size: var(--fs-row-sub);
   color: var(--text-3);
 }
 .tm-card-exp {
   flex: none;
-  height: var(--size-18);
+  height: calc(var(--win-chip-h) + var(--size-2));
   display: flex;
   align-items: center;
-  gap: var(--size-6);
-  padding: 0 var(--size-6);
+  gap: var(--win-gap);
+  padding: 0 calc(var(--win-gap) + var(--size-2));
   background: var(--warning-soft);
   color: var(--warning);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -438,7 +438,7 @@
   align-items: center;
   justify-content: center;
   color: var(--text-3);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
 }
 .tm-book-error {
   gap: var(--size-6);
@@ -449,7 +449,7 @@
   grid-template-columns: minmax(0, 1fr) var(--tm-pc) minmax(0, 1fr);
   align-items: center;
   height: var(--tm-rh);
-  padding: 0 var(--size-3);
+  padding: 0 max(var(--size-2), calc(var(--win-gap) - var(--size-1)));
 }
 .tm-card[data-rate] .tm-lvl {
   --tm-pc: 114px;
@@ -500,7 +500,7 @@
 .tm-qty {
   position: relative;
   z-index: 1;
-  padding: 0 var(--size-4);
+  padding: 0 var(--win-gap);
   font-size: var(--fs-row-sub);
   font-weight: 400;
   white-space: nowrap;
@@ -520,7 +520,7 @@
   font-weight: 600;
 }
 .tm-px-rate {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-weight: 400;
   width: 46px;
   text-align: right;
@@ -545,15 +545,15 @@
 .tm-card-foot {
   flex: none;
   position: relative;
-  height: var(--size-22);
+  height: var(--tm-foot-h, var(--size-22));
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-6);
-  padding: var(--size-2) var(--size-6) 0;
+  gap: var(--win-gap);
+  padding: var(--size-2) calc(var(--win-gap) + var(--size-2)) 0;
   border-top: var(--size-1) solid var(--line);
   background: var(--surface);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -591,16 +591,16 @@
 }
 .tm-card-status {
   flex: none;
-  height: var(--size-22);
+  height: calc(var(--win-colhead-h) - var(--size-2));
   display: flex;
   align-items: center;
-  gap: var(--size-6);
-  padding: 0 var(--size-6);
+  gap: var(--win-gap);
+  padding: 0 calc(var(--win-gap) + var(--size-2));
   border-top: var(--size-1) solid var(--line);
   border-left: var(--size-3) solid var(--warning);
   background: var(--warning-soft);
   color: var(--warning);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   white-space: nowrap;
   overflow: hidden;
 }

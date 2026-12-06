@@ -43,12 +43,13 @@
 .scr-purge-btn {
   display: inline-flex;
   align-items: center;
-  height: var(--ctl-xs);
-  padding: 0 var(--size-8);
+  height: var(--ctrl-xs);
+  padding: 0 var(--ctrl-pad-x);
   border: var(--size-1) solid var(--line);
   border-radius: var(--r-s);
   background-color: var(--bg);
   color: var(--text-2);
+  font-size: var(--ctrl-fs-sub);
   font-weight: 500;
   white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
