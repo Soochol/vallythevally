@@ -3,7 +3,7 @@ import type { ActiveTickReplayState } from "../../stores/tickReplay";
 import { REPLAY_REASON, type ReplayView } from "../book-replay/replay";
 import type { TradesReplayView } from "../book-replay/tradesReplay";
 import type { ProgramReplayView } from "../book-replay/useProgramReplay";
-import type { HistoryEdge } from "../history-edge/historyEdge";
+import { formatHistoryEdgeLine, type HistoryEdge } from "../history-edge/historyEdge";
 import type { BookLevel } from "../market-window/ladder";
 import type { ProgramLine, ProgramRow } from "../program/program";
 import type { ReplayEngineFrame } from "../replay-core/replayEngine";
@@ -17,12 +17,19 @@ type UnavailableReplay = {
   readonly edge?: HistoryEdge;
 };
 
-function unavailableView(active: ActiveTickReplayState, frame: ReplayEngineFrame | null): UnavailableReplay | null {
+function unavailableView(
+  active: ActiveTickReplayState,
+  frame: ReplayEngineFrame | null,
+  forProgram = false,
+): UnavailableReplay | null {
   if (active.load.kind === "loading") return { kind: "none", reason: REPLAY_REASON.loading };
   if (active.load.kind === "empty") {
-    return active.load.edge !== undefined
-      ? { kind: "none", reason: active.load.reason, edge: active.load.edge }
-      : { kind: "none", reason: active.load.reason };
+    const edge = forProgram ? active.load.programEdge : active.load.edge;
+    return {
+      kind: "none",
+      reason: forProgram ? formatHistoryEdgeLine(edge) : active.load.reason,
+      edge,
+    };
   }
   if (active.load.kind === "error") return { kind: "none", reason: active.load.message };
   if (active.session === null || frame === null) return { kind: "none", reason: REPLAY_REASON.loading };
@@ -135,7 +142,7 @@ export function projectTickReplayProgram(
   active: ActiveTickReplayState,
   frame: ReplayEngineFrame | null,
 ): ProgramReplayView {
-  const unavailable = unavailableView(active, frame);
+  const unavailable = unavailableView(active, frame, true);
   if (unavailable !== null) return unavailable;
   const session = active.session!;
   const currentFrame = frame!;

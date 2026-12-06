@@ -180,6 +180,7 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     isArchive,
     daysPending: daysQuery.isPending,
     activeDate,
+    today,
     isToday,
     replayMeta: metaQuery.data ?? null,
     replayDay: replayDayQuery.data ?? null,

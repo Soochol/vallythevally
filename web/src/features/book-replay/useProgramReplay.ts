@@ -4,14 +4,13 @@ import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { WindowId } from "../../layout/kinds";
-import { serverNow, useServerClock } from "../../stores/serverClock";
 import { gapContaining } from "../brokers/history";
-import { formatHistoryEdgeLine, resolveHistoryEdge, type HistoryEdge } from "../history-edge/historyEdge";
+import { resolveHistoryEdgeNotice, type HistoryEdge } from "../history-edge/historyEdge";
 import type { ProgramLine, ProgramRow } from "../program/program";
 import { projectTickReplayProgram } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
 import { sliceProgramReplayAt } from "./programReplay";
-import { kstDateOf, REPLAY_REASON } from "./replay";
+import { REPLAY_REASON } from "./replay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 export type ProgramReplayView =
@@ -34,8 +33,6 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
   const tickMatch = useTickReplayMatch(windowId, code);
   const tickFrame = useTickReplayFrame(tickMatch?.engine ?? null);
   const pointed = tickMatch === null && cursor.kind === "pointed" ? cursor : null;
-  const serverTimeOrigin = useServerClock((state) => (pointed === null ? null : state.serverTimeOrigin));
-  const today = pointed === null ? undefined : kstDateOf(Math.floor(serverNow(serverTimeOrigin) / 1000));
   const query = useBookReplayProgramDay(code, pointed?.date ?? null, {
     enabled: pointed !== null,
     isToday: pointed?.isToday,
@@ -83,13 +80,15 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
       return { kind: "none", reason: REPLAY_REASON.failed };
     }
     if (data.coverage === "day_not_collected" || data.coverage === "symbol_not_collected") {
-      const edge = resolveHistoryEdge({
-        requestedDate: cursor.date,
-        availableDays: programDays,
-        absence: data.coverage,
-        today,
-      });
-      return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
+      return {
+        kind: "none",
+        ...resolveHistoryEdgeNotice({
+          requestedDate: cursor.date,
+          availableDays: programDays,
+          absence: data.coverage,
+          today: cursor.today,
+        }),
+      };
     }
     if (gapContaining(data.gaps, cursor.at) !== null) return { kind: "none", reason: REPLAY_REASON.gap };
 
@@ -101,5 +100,5 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
       venueScope: data.venueScope,
       ...slice,
     };
-  }, [tickMatch, tickFrame, cursor, query.data, query.isPending, query.isError, programDays, today]);
+  }, [tickMatch, tickFrame, cursor, query.data, query.isPending, query.isError, programDays]);
 }

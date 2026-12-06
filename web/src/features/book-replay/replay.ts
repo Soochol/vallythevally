@@ -5,7 +5,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { BarInterval } from "../../chart/crosshairSync";
 import { toChartTime } from "../../chart/time";
 import type { BookView } from "../book/bookModel";
-import { formatHistoryEdgeLine, HISTORY_EDGE_TITLE, resolveHistoryEdge, type HistoryEdge } from "../history-edge/historyEdge";
+import { HISTORY_EDGE_TITLE, resolveHistoryEdgeNotice, type HistoryEdge } from "../history-edge/historyEdge";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { TradeRow } from "../trades/tape";
 
@@ -209,14 +209,15 @@ export function todayRefreshDelayMs(
   updatedAtMs: number,
   nowMs: number,
   intervalMs: number,
+  today: string = kstDateOf(now),
 ): number | null {
   if (now < bar.end) return null;
-  if (kstDateOf(bar.end - 1) !== kstDateOf(now)) return null;
+  if (kstDateOf(bar.end - 1) !== today) return null;
   const uncollected =
     day.coverage === "day_not_collected" ||
     day.coverage === "symbol_not_collected" ||
     (() => {
-      const view = replayView(day, bar, now);
+      const view = replayView(day, bar, now, undefined, today);
       return view.kind === "none" && view.reason === REPLAY_REASON.afterLastCovered;
     })();
   if (!uncollected) return null;
@@ -232,13 +233,15 @@ export function replayView(
 ): ReplayView {
   if (now < bar.end) return { kind: "none", reason: REPLAY_REASON.inProgress };
   if (day.coverage === "day_not_collected" || day.coverage === "symbol_not_collected") {
-    const edge = resolveHistoryEdge({
-      requestedDate: day.date,
-      availableDays,
-      absence: day.coverage,
-      today,
-    });
-    return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
+    return {
+      kind: "none",
+      ...resolveHistoryEdgeNotice({
+        requestedDate: day.date,
+        availableDays,
+        absence: day.coverage,
+        today,
+      }),
+    };
   }
   if (day.covered.length === 0) return { kind: "none", reason: REPLAY_REASON.beforeFirstCovered };
   const at = bar.end - 1;

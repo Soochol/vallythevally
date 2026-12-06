@@ -1,9 +1,10 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   formatHistoryEdgeLine,
   formatHistoryStart,
   HISTORY_EDGE_TITLE,
   resolveHistoryEdge,
+  resolveHistoryEdgeNotice,
 } from "./historyEdge";
 
 describe("resolveHistoryEdge", () => {
@@ -155,5 +156,52 @@ describe("resolveHistoryEdge", () => {
       title: HISTORY_EDGE_TITLE.missingDay,
       detail: null,
     });
+  });
+
+  test("resolveHistoryEdgeNotice는 edge와 한 줄 reason을 함께 반환하고 시스템 시계에 의존하지 않는다", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(Date.parse("2030-06-15T10:00:00+09:00"));
+      expect(
+        resolveHistoryEdgeNotice({
+          requestedDate: "20261105",
+          availableDays: ["20261106", "20261109"],
+          absence: "day_not_collected",
+          today: "20261109",
+        }),
+      ).toEqual({
+        edge: {
+          kind: "before_earliest",
+          title: HISTORY_EDGE_TITLE.beforeEarliest,
+          detail: "11/06부터 있습니다",
+        },
+        reason: "이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다",
+      });
+      expect(
+        resolveHistoryEdgeNotice({
+          requestedDate: "20261107",
+          availableDays: ["20261106", "20261109"],
+          absence: "day_not_collected",
+          today: "20261109",
+        }),
+      ).toEqual({
+        edge: {
+          kind: "missing_day",
+          title: HISTORY_EDGE_TITLE.missingDay,
+          detail: null,
+        },
+        reason: "이 날은 자료가 없습니다",
+      });
+      expect(resolveHistoryEdgeNotice({ absence: "symbol_not_collected" })).toEqual({
+        edge: {
+          kind: "no_symbol_data",
+          title: HISTORY_EDGE_TITLE.noSymbolData,
+          detail: null,
+        },
+        reason: "이 종목은 자료가 없습니다",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

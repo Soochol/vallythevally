@@ -48,6 +48,7 @@ function pointedCursor(isoDate: string, compactDate: string, barHour: number, ba
     symbol: CODE,
     bar,
     date: compactDate,
+    today: TODAY,
     at,
     secondOfDay: secAt(barHour, endMinute, 59),
     minute: barHour * 60 + endMinute,
@@ -932,5 +933,176 @@ test("다른 연동 색에서 틱 복기가 실행 중이면 같은 종목의 10
   await waitFor(() => {
     expect(bookB.querySelector('[data-testid="replay-strip"]')).toBeNull();
   });
+  view.client.clear();
+});
+
+test("BrokersWindow renders TickReplay empty and error states in the body matching the top strip", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-23T10:00:00+09:00"));
+  useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-23T10:00:00+09:00") - performance.now() });
+
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "1m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("brokers-0"), link: "a", kind: "brokers" },
+      ],
+    },
+  }));
+
+  stubFetch(({ pathname }) => {
+    if (pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (pathname === `/api/symbols/${CODE}`) {
+      return { body: { code: CODE, name: "삼성전자", kind: "stock", market: "kospi", nxtEnabled: true } };
+    }
+    if (pathname === `/api/symbols/${CODE}/brokers/days`) {
+      return { body: { symbol: CODE, days: [PAST_A] } };
+    }
+    if (pathname === `/api/symbols/${CODE}/brokers`) {
+      const body: BrokerDay = {
+        symbol: CODE,
+        date: PAST_A,
+        source: "store",
+        coverage: "collected",
+        snapshots: [
+          {
+            t: unixKst("2026-11-20", "09:04:00"),
+            buys: [{ code: "151", name: "키움", qty: 500, qtyChange: 500 }],
+            sells: [{ code: "141", name: "삼성", qty: 200, qtyChange: 200 }],
+          },
+        ],
+        gaps: [],
+        live: false,
+        cursor: "s:0",
+        reset: true,
+      };
+      return { body };
+    }
+    return { body: {} };
+  });
+  installMockWebSocket(marketSocket, { serverTime: unixKst("2026-11-23", "10:00:00") });
+
+  const runId = useTickReplayStore.getState().start({
+    cellId: windowId("cell-0"),
+    symbol: CODE,
+    link: "a",
+    date: PAST_A,
+    start: { kind: "atSec", sec: secAt(9, 4, 0) },
+    autoPlay: false,
+  });
+
+  const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
+
+  await waitFor(() => expect(screen.getAllByTestId("broker-card").length).toBeGreaterThan(0));
+
+  const tickEdge = {
+    kind: "before_earliest" as const,
+    title: "이 날짜 이전 자료는 없습니다" as const,
+    detail: "11/21부터 있습니다",
+  };
+  await act(async () => {
+    useTickReplayStore.getState().setLoad(runId, {
+      kind: "empty",
+      reason: "이 날짜 이전 자료는 없습니다 · 11/21부터 있습니다",
+      edge: tickEdge,
+      programEdge: tickEdge,
+    });
+  });
+
+  const brokersWin = screen.getByTestId("brokers-window");
+  await waitFor(() => expect(brokersWin.getAttribute("data-replay")).toBe("none"));
+  expect(screen.getByTestId("replay-strip").textContent).toBe("이 날짜 이전 자료는 없습니다 · 11/21부터 있습니다");
+  expect(brokersWin.querySelector(".ui-state-title")?.textContent).toBe("이 날짜 이전 자료는 없습니다");
+  expect(brokersWin.querySelector(".ui-state-body")?.textContent).toBe("11/21부터 있습니다");
+  expect(screen.queryAllByTestId("broker-card")).toHaveLength(0);
+  expect(screen.getByTestId("brokers-time").textContent).toBe("");
+  expect(screen.getByTestId("brokers-price").textContent).toBe("-");
+
+  await act(async () => {
+    useTickReplayStore.getState().setLoad(runId, {
+      kind: "error",
+      message: REPLAY_REASON.failed,
+    });
+  });
+
+  await waitFor(() => expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.failed));
+  expect(brokersWin.getAttribute("data-replay")).toBe("none");
+  expect(brokersWin.querySelector(".ui-state-title")?.textContent).toBe(REPLAY_REASON.failed);
+  expect(brokersWin.querySelector(".ui-state")?.getAttribute("data-kind")).toBe("failed");
+  expect(screen.queryAllByTestId("broker-card")).toHaveLength(0);
+  view.client.clear();
+});
+
+test("BrokersWindow drops past strip to none when grid.times is empty despite source !== none", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-23T10:00:00+09:00"));
+  useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-23T10:00:00+09:00") - performance.now() });
+
+  useUiStore.setState({
+    prefs: {
+      ...DEFAULT_UI_PREFS,
+      bookReplay: true,
+    },
+  });
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("brokers-0"), link: "a", kind: "brokers" },
+      ],
+    },
+  }));
+
+  stubFetch(({ pathname, url }) => {
+    if (pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (pathname === `/api/symbols/${CODE}`) {
+      return { body: { code: CODE, name: "삼성전자", kind: "stock", market: "kospi", nxtEnabled: true } };
+    }
+    if (pathname === `/api/symbols/${CODE}/brokers/days`) {
+      return { body: { symbol: CODE, days: ["20261121", "20261122"] } };
+    }
+    if (pathname === `/api/symbols/${CODE}/brokers`) {
+      const date = url.searchParams.get("date") ?? TODAY;
+      const body: BrokerDay = {
+        symbol: CODE,
+        date,
+        source: "store",
+        coverage: "collected",
+        snapshots: [],
+        gaps: [],
+        live: false,
+        cursor: "s:0",
+        reset: true,
+      };
+      return { body };
+    }
+    return { body: {} };
+  });
+  installMockWebSocket(marketSocket, { serverTime: unixKst("2026-11-23", "10:00:00") });
+
+  useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-20", "09:00:00"), "5m"), 71_200);
+  const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
+
+  const brokersWin = screen.getByTestId("brokers-window");
+  await waitFor(() => {
+    expect(brokersWin.getAttribute("data-replay")).toBe("none");
+    expect(screen.getByTestId("replay-strip").textContent).toBe("이 날짜 이전 자료는 없습니다 · 11/21부터 있습니다");
+  });
+  expect(brokersWin.querySelector(".ui-state-title")?.textContent).toBe("이 날짜 이전 자료는 없습니다");
+  expect(brokersWin.querySelector(".ui-state-body")?.textContent).toBe("11/21부터 있습니다");
+
+  await act(async () => {
+    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-23", "09:00:00"), "5m"), 71_500);
+  });
+
+  await waitFor(() => {
+    expect(brokersWin.getAttribute("data-replay")).toBe("none");
+    expect(screen.getByTestId("replay-strip").textContent).toBe("거래원 스냅샷을 기다리는 중입니다");
+  });
+  expect(brokersWin.querySelector(".ui-state-title")?.textContent).toBe("거래원 스냅샷을 기다리는 중입니다");
   view.client.clear();
 });

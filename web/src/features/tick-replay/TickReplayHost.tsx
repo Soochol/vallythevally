@@ -1,11 +1,11 @@
 import { useEffect, useRef } from "react";
 import { useLocation } from "react-router";
 import { useBookReplayAvailable } from "../../api/bookReplay";
+import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
 import { isTypingTarget } from "../../lib/typingTarget";
 import { activeListWindow } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { serverNow, useServerClock } from "../../stores/serverClock";
 import {
   type ActiveTickReplayState,
   exitActiveReplay,
@@ -13,8 +13,8 @@ import {
   useTickReplayStore,
 } from "../../stores/tickReplay";
 import { useBookReplayPref, useVenue } from "../../stores/ui";
-import { kstDateOf, REPLAY_REASON } from "../book-replay/replay";
-import { formatHistoryEdgeLine, resolveHistoryEdge } from "../history-edge/historyEdge";
+import { REPLAY_REASON } from "../book-replay/replay";
+import { resolveHistoryEdge, resolveHistoryEdgeNotice } from "../history-edge/historyEdge";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
@@ -78,7 +78,6 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
   const groupSymbols = useLayoutStore((s) => s.groupSymbols);
   const layoutSession = useLayoutStore((s) => s.session);
   const venue = useVenue();
-  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
 
   const initialLayoutRef = useRef({ id: layout.id, session: layoutSession, venue });
   const attachedRef = useRef(false);
@@ -98,29 +97,43 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
 
   useEffect(() => {
     const store = useTickReplayStore.getState();
+    const programDays =
+      data.archiveDays.size === 0
+        ? data.days
+        : data.days.filter((day) => !data.archiveDays.has(day));
+    const setEmptyLoad = (
+      availableDays: readonly string[] | undefined,
+      programAvailableDays: readonly string[] | undefined,
+      absence: Exclude<BookReplayCoverage, "collected">,
+    ) => {
+      const notice = resolveHistoryEdgeNotice({
+        requestedDate: target.date,
+        availableDays,
+        absence,
+        today: data.today,
+      });
+      const programEdge = resolveHistoryEdge({
+        requestedDate: target.date,
+        availableDays: programAvailableDays,
+        absence,
+        today: data.today,
+      });
+      store.setLoad(runId, { kind: "empty", ...notice, programEdge });
+    };
+    if (!data.daysPending && data.days.length > 0 && !data.days.includes(target.date)) {
+      setEmptyLoad(data.days, programDays, "day_not_collected");
+      return;
+    }
     if (data.replayFailed) {
       store.setLoad(runId, { kind: "error", message: REPLAY_REASON.failed });
       return;
     }
-    const today = kstDateOf(Math.floor(serverNow(serverTimeOrigin) / 1000));
-    if (!data.daysPending && data.days.length > 0 && !data.days.includes(target.date)) {
-      const edge = resolveHistoryEdge({
-        requestedDate: target.date,
-        availableDays: data.days,
-        absence: "day_not_collected",
-        today,
-      });
-      store.setLoad(runId, { kind: "empty", reason: formatHistoryEdgeLine(edge), edge });
-      return;
-    }
     if (data.replayMeta !== null && data.replayMeta.coverage !== "collected") {
-      const edge = resolveHistoryEdge({
-        requestedDate: target.date,
-        availableDays: data.daysPending ? undefined : data.days,
-        absence: data.replayMeta.coverage,
-        today,
-      });
-      store.setLoad(runId, { kind: "empty", reason: formatHistoryEdgeLine(edge), edge });
+      setEmptyLoad(
+        data.daysPending ? undefined : data.days,
+        data.daysPending ? undefined : programDays,
+        data.replayMeta.coverage,
+      );
       return;
     }
     if (data.activeDate !== target.date || data.session === null) return;
@@ -160,11 +173,12 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
     data.replayFailed,
     data.daysPending,
     data.days,
+    data.archiveDays,
+    data.today,
     data.replayMeta,
     data.activeDate,
     data.session,
     data.isArchive,
-    serverTimeOrigin,
   ]);
 
   useEffect(() => {

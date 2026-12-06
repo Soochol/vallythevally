@@ -211,26 +211,31 @@ describe("tick-replay projections", () => {
     const edge = {
       kind: "before_earliest" as const,
       title: "이 날짜 이전 자료는 없습니다" as const,
-      detail: "11/26부터 있습니다",
+      detail: "11/02부터 있습니다",
+    };
+    const programEdge = {
+      kind: "before_earliest" as const,
+      title: "이 날짜 이전 자료는 없습니다" as const,
+      detail: "11/06부터 있습니다",
     };
     const emptyActive = makeActive({
-      load: { kind: "empty", reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다", edge },
+      load: { kind: "empty", reason: "이 날짜 이전 자료는 없습니다 · 11/02부터 있습니다", edge, programEdge },
       session: null,
     });
     expect(projectTickReplayBook(emptyActive, null)).toEqual({
       kind: "none",
-      reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다",
+      reason: "이 날짜 이전 자료는 없습니다 · 11/02부터 있습니다",
       edge,
     });
     expect(projectTickReplayTrades(emptyActive, null, 0)).toEqual({
       kind: "none",
-      reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다",
+      reason: "이 날짜 이전 자료는 없습니다 · 11/02부터 있습니다",
       edge,
     });
     expect(projectTickReplayProgram(emptyActive, null)).toEqual({
       kind: "none",
-      reason: "이 날짜 이전 자료는 없습니다 · 11/26부터 있습니다",
-      edge,
+      reason: "이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다",
+      edge: programEdge,
     });
   });
 });

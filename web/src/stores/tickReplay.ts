@@ -97,7 +97,12 @@ export interface TickReplayTarget {
 export type TickReplayLoadState =
   | { readonly kind: "loading" }
   | { readonly kind: "ready" }
-  | { readonly kind: "empty"; readonly reason: string; readonly edge?: HistoryEdge }
+  | {
+      readonly kind: "empty";
+      readonly reason: string;
+      readonly edge: HistoryEdge;
+      readonly programEdge: HistoryEdge;
+    }
   | { readonly kind: "error"; readonly message: string };
 
 export interface ActiveTickReplayState {

@@ -1,3 +1,4 @@
+import type { BookReplayCoverage } from "../../api/generated/BookReplayCoverage";
 import type { FeedTrade } from "../../api/generated/FeedTrade";
 import type { TradePrint } from "../../api/generated/TradePrint";
 import type { TradeTape } from "../../api/generated/TradeTape";
@@ -58,7 +59,7 @@ export interface TapeSegment {
   readonly upperSecond: number;
 }
 
-export type TapeUnavailableReason = "day_not_collected" | "symbol_not_collected";
+export type TapeUnavailableReason = Exclude<BookReplayCoverage, "collected">;
 
 export type TapeBottom =
   | { readonly kind: "idle" }
