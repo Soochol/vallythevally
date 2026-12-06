@@ -2,7 +2,13 @@ import { getJson } from "../api/http";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
 import { DAY_SECONDS, kstIsoDate, KST_OFFSET_SECONDS } from "../lib/kst";
 import { serverNow, useServerClock } from "../stores/serverClock";
-import { parseServerModePayload, SERVER_MODE_PATH, useServerModeStore, type ServerModePayload } from "./serverMode";
+import {
+  parseServerModePayload,
+  SERVER_MODE_PATH,
+  tryParseServerModePayload,
+  useServerModeStore,
+  type ServerModePayload,
+} from "./serverMode";
 
 export const SERVER_MODE_TIMEOUT_MS = 5_000;
 const MIDNIGHT_BUFFER_MS = 500;
@@ -33,7 +39,11 @@ export async function loadServerMode(read: ReadMode = readFromServer): Promise<S
 
 export async function refreshServerMode(read: ReadMode = readFromServer): Promise<boolean> {
   try {
-    const parsed = parseServerModePayload(await read(AbortSignal.timeout(SERVER_MODE_TIMEOUT_MS)));
+    const parsed = tryParseServerModePayload(await read(AbortSignal.timeout(SERVER_MODE_TIMEOUT_MS)));
+    if (parsed === null) {
+      useServerModeStore.setState({ marketClosedToday: null });
+      return false;
+    }
     useServerModeStore.setState(parsed);
     return true;
   } catch {
@@ -42,34 +52,28 @@ export async function refreshServerMode(read: ReadMode = readFromServer): Promis
   }
 }
 
+type RefreshPhase =
+  | { kind: "settled"; day: string }
+  | { kind: "inFlight"; startedDay: string; queuedDay: string | null }
+  | { kind: "retrying"; day: string };
+
 export function startServerModeMidnightRefresh(read: ReadMode = readFromServer): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
-  let inFlight = false;
-  let retrying = false;
   const currentNowMs = () => serverNow(useServerClock.getState().serverTimeOrigin);
-  let lastKnownDay = kstIsoDate(Math.floor(currentNowMs() / 1000));
+  const currentDay = () => kstIsoDate(Math.floor(currentNowMs() / 1000));
+  let phase: RefreshPhase = { kind: "settled", day: currentDay() };
 
-  const runRefresh = () => {
-    if (stopped || inFlight) return;
-    inFlight = true;
-    retrying = false;
-    void refreshServerMode(read).then((ok) => {
-      inFlight = false;
-      if (stopped) return;
-      if (ok) {
-        lastKnownDay = kstIsoDate(Math.floor(currentNowMs() / 1000));
-        schedule();
-      } else {
-        retrying = true;
-        schedule(RETRY_AFTER_FAILURE_MS);
-      }
-    });
+  const clearTimer = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
   };
 
   const schedule = (delayMs?: number) => {
     if (stopped) return;
-    if (timer !== null) clearTimeout(timer);
+    clearTimer();
     const waitMs = delayMs ?? msUntilNextKstMidnight(currentNowMs()) + MIDNIGHT_BUFFER_MS;
     timer = setTimeout(() => {
       timer = null;
@@ -77,27 +81,71 @@ export function startServerModeMidnightRefresh(read: ReadMode = readFromServer):
     }, waitMs);
   };
 
+  const startAttempt = (startedDay: string) => {
+    clearTimer();
+    phase = { kind: "inFlight", startedDay, queuedDay: null };
+    void refreshServerMode(read).then((ok) => {
+      if (stopped || phase.kind !== "inFlight") return;
+      const { startedDay: completedDay, queuedDay } = phase;
+      const nowDay = currentDay();
+      if (nowDay !== completedDay || (queuedDay !== null && queuedDay !== completedDay)) {
+        startAttempt(nowDay);
+        return;
+      }
+      if (ok) {
+        phase = { kind: "settled", day: nowDay };
+        schedule();
+      } else {
+        phase = { kind: "retrying", day: nowDay };
+        schedule(RETRY_AFTER_FAILURE_MS);
+      }
+    });
+  };
+
+  const runRefresh = () => {
+    if (stopped) return;
+    const startedDay = currentDay();
+    if (phase.kind === "inFlight") {
+      if (startedDay !== phase.startedDay) {
+        phase = { ...phase, queuedDay: startedDay };
+      }
+      return;
+    }
+    startAttempt(startedDay);
+  };
+
   schedule();
   const unsubscribeClock = useServerClock.subscribe((state, prev) => {
     if (stopped || state.serverTimeOrigin === prev.serverTimeOrigin) return;
     const nowDay = kstIsoDate(Math.floor(serverNow(state.serverTimeOrigin) / 1000));
-    if (nowDay !== lastKnownDay) {
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      runRefresh();
-      return;
+    switch (phase.kind) {
+      case "inFlight":
+        if (nowDay !== phase.startedDay) {
+          phase = { ...phase, queuedDay: nowDay };
+        }
+        return;
+      case "retrying":
+        if (nowDay > phase.day) {
+          runRefresh();
+          return;
+        }
+        if (nowDay < phase.day) {
+          phase = { kind: "retrying", day: nowDay };
+        }
+        return;
+      case "settled":
+        if (nowDay !== phase.day) {
+          runRefresh();
+          return;
+        }
+        schedule();
+        return;
     }
-    if (!inFlight && !retrying) schedule();
   });
 
   return () => {
     stopped = true;
-    if (timer !== null) {
-      clearTimeout(timer);
-      timer = null;
-    }
+    clearTimer();
     unsubscribeClock();
   };
 }

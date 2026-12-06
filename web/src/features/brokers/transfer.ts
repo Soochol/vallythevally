@@ -488,6 +488,18 @@ function selectSideKeys(
   return keys;
 }
 
+export interface SankeyLayoutMetrics {
+  readonly minNodeH: number;
+  readonly padTop: number;
+  readonly padBottom: number;
+}
+
+const DEFAULT_SANKEY_METRICS: SankeyLayoutMetrics = {
+  minNodeH: 14,
+  padTop: 22,
+  padBottom: 24,
+};
+
 function buildSideNodes(
   side: "src" | "dst",
   keys: readonly string[],
@@ -498,6 +510,7 @@ function buildSideNodes(
   padTop: number,
   padBottom: number,
   nodeGap: number,
+  minNodeFloor: number,
 ): readonly SankeyNodeLayout[] {
   const activeKeys = keys.filter((key) => (visSums.get(key) ?? 0) > 0);
   if (activeKeys.length === 0) return [];
@@ -506,7 +519,7 @@ function buildSideNodes(
   for (const key of activeKeys) total += visSums.get(key) ?? 0;
   if (total <= 0) return [];
 
-  const minNodeH = Math.min(14, usableH / activeKeys.length);
+  const minNodeH = Math.min(minNodeFloor, usableH / activeKeys.length);
   const rawHeights = activeKeys.map((key) => Math.max(minNodeH, ((visSums.get(key) ?? 0) / total) * usableH));
   const rawSum = rawHeights.reduce((acc, value) => acc + value, 0);
   const scale = usableH / Math.max(rawSum, 1);
@@ -537,12 +550,14 @@ export function layoutSankey(
   showOther: boolean,
   width: number,
   height: number,
+  metrics: Partial<SankeyLayoutMetrics> = DEFAULT_SANKEY_METRICS,
 ): TransferSankeyLayout {
   if (width <= 0 || height <= 0 || summary.edges.length === 0) {
     return { width, height, srcNodes: [], dstNodes: [], links: [] };
   }
-  const padTop = 22;
-  const padBottom = 24;
+  const padTop = metrics.padTop ?? DEFAULT_SANKEY_METRICS.padTop;
+  const padBottom = metrics.padBottom ?? DEFAULT_SANKEY_METRICS.padBottom;
+  const minNodeFloor = metrics.minNodeH ?? DEFAULT_SANKEY_METRICS.minNodeH;
   const nodeW = width < 420 ? 10 : 14;
   const nodeGap = height < 240 ? 5 : 8;
   const labelSpace = Math.min(156, Math.max(88, Math.round(width * 0.25)));
@@ -566,8 +581,8 @@ export function layoutSankey(
     visDstSum.set(edge.dst, (visDstSum.get(edge.dst) ?? 0) + edge.qty);
   }
 
-  const srcNodes = buildSideNodes("src", srcKeys, visSrcSum, leftX, nodeW, height, padTop, padBottom, nodeGap);
-  const dstNodes = buildSideNodes("dst", dstKeys, visDstSum, rightX - nodeW, nodeW, height, padTop, padBottom, nodeGap);
+  const srcNodes = buildSideNodes("src", srcKeys, visSrcSum, leftX, nodeW, height, padTop, padBottom, nodeGap, minNodeFloor);
+  const dstNodes = buildSideNodes("dst", dstKeys, visDstSum, rightX - nodeW, nodeW, height, padTop, padBottom, nodeGap, minNodeFloor);
 
   const srcNodeMap = new Map(srcNodes.map((node, index) => [node.name, { node, index }]));
   const dstNodeMap = new Map(dstNodes.map((node, index) => [node.name, { node, index }]));

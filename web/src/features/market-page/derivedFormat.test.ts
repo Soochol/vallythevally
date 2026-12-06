@@ -107,6 +107,11 @@ describe("derivedFormat", () => {
       receivedAt: null,
       failed: true,
     });
+    expect(resolveFreshness("all", { data: kospi, isError: true }, { data: kosdaq, isError: true })).toEqual({
+      phase: kosdaq.context.phase,
+      receivedAt: 2000,
+      failed: true,
+    });
   });
 
   it("쉬는 날과 평일 장외의 시장 종합 상단 마감 문구를 구분한다", () => {
