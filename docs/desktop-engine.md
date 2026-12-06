@@ -476,27 +476,27 @@ IPC 채널은 같은 일에 화면 CPU를 2.5~2.7배(측정, 위 표) 쓴다. �
 |---|---|---|
 | 세션 교환 | `crates/api/src/connector.rs`, `POST /v1/session/connector` | 앱의 계정 서버 토큰을 `api` 세션으로 바꾼다(I2). `TIKK_API_ACCOUNT_SERVER_URL`을 주어야 켜진다 |
 | 기기 키 | `server/src/order_audit/device.rs`, `contract::device::DeviceSigner` | P-256 키를 계정 상태 파일 옆 `order-audit-device-key`(0600, PKCS#8)에 한 번 만든다. 파일이 망가졌으면 새로 만들지 않고 멈춘다. 서명기는 `contract`에 둔다. `server`가 `ring`을 직접 의존으로 가지면 통합 시험이 시간 초과로 깨졌다(원인은 밝히지 못했다) |
-| 클라이언트 | `order_audit/client.rs` | 교환·기기 키 묶기·의도·결과·되살리기 목록. `api` 세션은 계정 서버 토큰이 바뀌면 새로 교환하고, 401이면 한 번 다시 교환해 시도한다 |
+| 공용 세션·클라이언트 | `order_audit/client.rs` (`ApiSessionClient`, `OrderAuditClient`) | 교환·기기 키 묶기·의도·결과·되살리기 목록. `api` 세션은 계정 서버 토큰이 바뀌면 새로 교환하고, 401이면 한 번 다시 교환해 시도한다 |
+| 키 주인 클라이언트 | `server/src/key_owner_client.rs` (`KeyOwnerClient`, `KeyOwnerTransport`) | 주문 감사와 같은 `ApiSessionClient`를 공유한다. 웹과 같은 키 지문(`BrokerKeyFingerprint::owner_hex`)으로 토큰 발급 전 claim(`place: app`), 30초 beat, `superseded` 시 세션 내림·자동 재발급 금지·`Command::KeyInUseElsewhere` 통지, 키 삭제·비활성·종료 시 release를 수행한다. 모으기는 주문 직전 캐시된 주인 상태를 확인해 주인이 아니면 `skipped`/`account_unavailable`로 기록한다 |
 | 전송 | `order_audit/transport.rs` | `AuditTransport` 경계. 운영은 `reqwest`(연결 5초, 요청 10초, 리다이렉트 없음), 시험은 가짜 |
 | 주문 훅 | `trading/order_audit.rs`, `trading/orders.rs` `execute` | 점검(`vet`) 뒤, `mark_sending` 앞에서 의도를 기록한다 |
 | 되살리기 | `Accounts::revive_order_audit` | 켤 때, 로그인 상태가 바뀔 때, `reconcile` 뒤 |
 
-켜는 조건은 `VALLY_API_URL`(https이거나 루프백 http의 출처)과 계정 서버 로그인이다. 주소를 안 주면 감사는 꺼진 채로 저널만 쓴다.
+켜는 조건은 계정 서버 연결(`VALLY_ACCOUNT_SERVER_URL`)이다. `VALLY_API_URL`을 따로 적지 않으면 빌드 상수 `DEFAULT_API_URL`(`crates/server/src/config.rs`)을 쓴다(시험 시계 `VALLY_CLOCK_START`에서는 운영 기본값을 부르지 않는다). 계정이 연결된 앱에서 감사·키 주인 클라이언트를 세우지 못하면 앱 기동은 막지 않고 `OrderAuditMode::Unavailable`로 두어 주문을 중립 사유(`not_sent`)로 거절한다. 계정이 연결되지 않은 앱은 지금처럼 PC 저널만 쓴다.
 
 ### 14.2 정한 것
 
 - **허가 타입(`SendPermit`)으로 중복 전송을 막는다.** `OrderAuditClient::record_intent`는 서버가 `recorded`라고 답했을 때만 `SendPermit`을 돌려주고, 증권사 전송 함수(`send_once`·`kis_send_once`)는 `SendPermit`을 소비한다. 로그인하지 않은 앱은 `SendPermit::local_only()`로만 허가를 만든다. 서버가 `duplicate`라고 답하면 전송하지 않고 저널에 결과가 있으면 그 결과를, 없으면 결과 불명(`unknown`)을 돌려준다.
-- **서버가 멈추면 주문도 멈춘다.** 로그인한 앱이 의도를 기록하지 못하면 증권사를 부르지 않고 `not_sent`로 거절한다. 서버의 `unknown_pending`은 `unknown_pending`으로 돌려준다. 새 거절 사유는 더하지 않았다(생성 타입과 화면 문구가 바뀐다).
+- **서버가 멈추면 주문도 멈춘다.** 로그인한 앱이 의도를 기록하지 못하거나 클라이언트 초기화에 실패하면 증권사를 부르지 않고 `not_sent`로 거절한다. 서버의 `unknown_pending`은 `unknown_pending`으로 돌려준다. 새 거절 사유는 더하지 않았다(생성 타입과 화면 문구가 바뀐다).
 - **저널이 outbox다.** 의도가 기록되면 `order_command_audit`에 `reported = 0` 표시를 남기고, 확정 결과 보고가 2xx를 받을 때 `reported = 1`로 바꾼다. 보고가 실패하면 표시를 남긴 채 지수 백오프(1·2·4·8·16·30초, `Clock` 기반)로 다시 시도하고, 앱을 껐다 켜도 되살리기에서 이어 보낸다. 다음 주문을 보내기 전에 밀린 보고가 있으면 먼저 밀어내되 2초 한도를 넘거나 실패하면 새 주문을 `not_sent`로 거절한다. 밀린 보고가 없으면 주문 경로의 `api` 왕복은 의도 1회 그대로다.
 - **되살리기는 저널 복구 뒤에 돈다.** `revive_order_audit`은 `ready()`(`Journal::recover`)가 끝난 뒤에만 저널을 읽는다.
 - **불확정 계약(Place만 울타리).** 로컬 저널의 `blocking_unknown`과 `mark_reconciled`는 신규 주문(`buy`·`sell`)만 대상으로 삼는다. 정정·취소가 결과 불명이면 감사에 `unknown`을 보고해 서버에서 즉시 닫히게 두고 미체결 목록을 다시 읽는다. 대조로 풀린 신규 주문 결과 불명은 `Resolved{by: probe}`로 보낸다. 엔진 밖 주문을 사용자가 직접 확정하는 길은 `OrderAuditClient::resolve_by_user`가 기기 서명(`SignedOrderResolution`)을 붙여 `api`에 직접 보낸다.
+- **키 주인 참여와 2겹 보호.** `api`가 닿으면 토큰 발급 전 claim(`place: app`)과 30초 beat로 다른 기기와의 충돌을 막고, `key_in_use`·`superseded`를 받으면 세션을 내리고 다시 발급하지 않는다(사용자가 다시 연결을 누를 때만 `takeover: true`). `api`가 닿지 않으면 2겹(8005 뒤 자동 재발급 금지)만으로 돌며 시세·조회는 막지 않는다. 모으기는 주문 경로에 왕복을 더하지 않고 캐시된 주인 상태를 확인해 주인이 아닌 회차를 건너뛴다.
 - **다른 PC의 의도.** 같은 계정으로 다른 PC에서 낸 의도는 이 PC의 저널에 없어 자동 되살리기가 건드리지 않는다.
 
 ### 14.3 열어 둔 것
 
-- `crates/server/src/key_owner_client.rs`(계획의 desk 파일 목록)는 만들지 않았다. 이 단계의 요청이 아니다.
 - 세션 교환에는 호출 한도가 없다. 잘못된 토큰도 계정 서버 `/v1/me`를 한 번 부른다.
-- `VALLY_API_URL`의 운영 기본값은 정하지 않았다.
 
 ### 14.4 시험
 
@@ -504,4 +504,7 @@ IPC 채널은 같은 일에 화면 CPU를 2.5~2.7배(측정, 위 표) 쓴다. �
 |---|---|
 | `api` 통합 `session_connector` | 같은 로그인은 같은 계정·공급자가 다르면 다른 계정, 없거나 모르거나 너무 긴 토큰은 401, 계정 서버 장애는 503, 주소가 없으면 404, 교환한 세션에 기기 키를 묶고 앱 의도를 기록 |
 | `order_audit` 단위 | 기기 키 파일(한 번 만들기, 서명 확인, 망가진 파일은 덮어쓰지 않음), 전송(헤더·본문·상태 그대로, 닿지 못함) |
-| `trading/order_audit_tests` | 의도가 키움 호출보다 먼저, 서명 검증·내용·결과 보고, 짧은 `command_id`의 키, 기록 실패는 키움 호출 없이 거절, `duplicate`는 전송 0건(로컬 결과 반환 또는 `unknown`), 로그인 안 한 앱은 서버를 부르지 않음, 세션 만료 재교환과 토큰 변경, 결과 보고 실패 뒤 가짜 시계 백오프 재시도와 재시작 뒤 outbox 보고, 주문 전 밀린 보고 밀어내기와 2초 초과 시 `not_sent` 거절, 되살리기가 `ready()`(저널 복구) 뒤에만 실행, 정정·취소 결과 불명 뒤 `unknown` 보고·미체결 재조회·다음 신규 주문 통과, 엔진 밖 주문 기기 서명 직접 확정, 되살리기(확정만 닫고 불명·다른 출처·다른 PC는 둠), 대조 뒤 `probe` 확정 |
+| `key_owner_client` 단위 | 가짜 시계로 claim(서명 검증·`place: app`)·30초 beat·`superseded`·release 순서, `superseded`/`key_in_use` 뒤 자동 재발급 0건과 명시적 `takeover` 허용, `api` 미도달 시 2겹 폴백으로 시세·조회용 토큰 발급 유지 |
+| `accumulate/runner` 단위 | 키 주인이 아니면 주문 0건과 건너뜀 실행 기록 1건(`account_unavailable`) |
+| `config`·`app` 단위 | 주소 없음 + 계정 연결 시 `DEFAULT_API_URL` 사용, 시험 시계에서는 운영 기본값 미사용, 감사 클라이언트 세우기 실패 시 앱 기동 성공과 `OrderAuditMode::Unavailable` 주문 거절 |
+| `trading/order_audit_tests` | 의도가 키움 호출보다 먼저, 서명 검증·내용·결과 보고, 짧은 `command_id`의 키, 기록 실패는 키움 호출 없이 거절, `duplicate`는 전송 0건(로컬 결과 반환 또는 `unknown`), `OrderAuditMode::Unavailable` 주문 거절, 로그인 안 한 앱은 서버를 부르지 않음, 세션 만료 재교환과 토큰 변경, 결과 보고 실패 뒤 가짜 시계 백오프 재시도와 재시작 뒤 outbox 보고, 주문 전 밀린 보고 밀어내기와 2초 초과 시 `not_sent` 거절, 되살리기가 `ready()`(저널 복구) 뒤에만 실행, 정정·취소 결과 불명 뒤 `unknown` 보고·미체결 재조회·다음 신규 주문 통과, 엔진 밖 주문 기기 서명 직접 확정, 되살리기(확정만 닫고 불명·다른 출처·다른 PC는 둠), 대조 뒤 `probe` 확정 |

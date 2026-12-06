@@ -292,9 +292,16 @@ impl Accounts {
             tracing::error!(%error, "명령 저널 복구에 실패해 주문 감사 되살리기를 건너뜁니다");
             return;
         }
-        if let Some(client) = self.shared.order_audit.get().filter(|client| client.signed_in()).cloned() {
+        if let Some(crate::order_audit::OrderAuditMode::Client(client)) = self.shared.order_audit.mode()
+            && client.signed_in()
+        {
             super::order_audit::revive_and_flush(client, &self.shared.journal, &self.shared.audit_outbox, &self.shared.clock).await;
         }
+    }
+
+    pub async fn owns_key_for_account(&self, account_ref: &str) -> bool {
+        let Ok(service) = self.by_ref(Some(account_ref)).await else { return false };
+        self.ring.is_key_owner(&service.key)
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<AccountChanged> {

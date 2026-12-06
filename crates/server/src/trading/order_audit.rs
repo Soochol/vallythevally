@@ -3,17 +3,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use contract::audit::{OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, IdempotencyKey, OrderNo, OrderPrice, OrderVenue};
-use contract::{Broker as ContractBroker, SymbolCode};
+use contract::SymbolCode;
 use domain::Venue;
 
 use super::journal::Journal;
 use super::orders::{PlacedOrder, Work};
 use super::request::OrderPricing;
 use super::service::Trading;
-use crate::api::{Broker, OrderCommandState, OrderRejectReason, OrderSide};
+use crate::api::{OrderCommandState, OrderRejectReason, OrderSide};
 use crate::clock::Clock;
+use crate::key_owner_client::contract_broker;
 use crate::kiwoom::rest::Priority;
-use crate::order_audit::{AuditFailure, AuditedIntent, IntentFence, OrderAuditClient, SendPermit};
+use crate::order_audit::{AuditFailure, AuditedIntent, IntentFence, OrderAuditClient, OrderAuditMode, SendPermit};
 
 const SHORT_COMMAND_PREFIX: &str = "app-order-";
 const MIN_KEY_LEN: usize = 16;
@@ -157,13 +158,6 @@ fn price_of(price: u64) -> Option<OrderPrice> {
     Some(OrderPrice::Limit { price: u32::try_from(price).ok()? })
 }
 
-fn contract_broker(broker: Broker) -> ContractBroker {
-    match broker {
-        Broker::Kiwoom => ContractBroker::Kiwoom,
-        Broker::Kis => ContractBroker::Kis,
-    }
-}
-
 fn refusal_code(reason: Option<OrderRejectReason>) -> GatewayErrorCode {
     match reason {
         Some(OrderRejectReason::OrdersOff) => GatewayErrorCode::OrderSwitchOff,
@@ -197,7 +191,10 @@ fn outbox_result(command: &crate::api::OrderCommand) -> Option<OrderAuditResult>
 
 impl Trading {
     fn audit_client(&self) -> Option<Arc<OrderAuditClient>> {
-        self.order_audit.get().filter(|client| client.signed_in()).cloned()
+        match self.order_audit.mode() {
+            Some(OrderAuditMode::Client(client)) if client.signed_in() => Some(client),
+            _ => None,
+        }
     }
 
     async fn audit_command(&self, command_id: &str, work: &Work) -> Option<contract::gateway::OrderCommand> {
@@ -239,7 +236,14 @@ impl Trading {
     }
 
     pub(super) async fn record_audit_intent(&self, command_id: &str, work: &Work) -> Result<IntentDecision, OrderRejectReason> {
-        let Some(client) = self.audit_client() else { return Ok(IntentDecision::Permit(SendPermit::local_only())) };
+        let client = match self.order_audit.mode() {
+            Some(OrderAuditMode::Unavailable) => {
+                tracing::warn!("서버에 주문 기록을 남길 수 없어 주문을 보내지 않았습니다");
+                return Err(OrderRejectReason::NotSent);
+            }
+            Some(OrderAuditMode::Client(client)) if client.signed_in() => client,
+            _ => return Ok(IntentDecision::Permit(SendPermit::local_only())),
+        };
         self.audit_outbox.flush_before_order(&client, &self.journal, &self.clock).await?;
         let key = audit_key(command_id).ok_or(OrderRejectReason::NotSent)?;
         let command = self.audit_command(command_id, work).await.ok_or(OrderRejectReason::NotSent)?;

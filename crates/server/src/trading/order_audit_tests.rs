@@ -276,6 +276,16 @@ async fn a_duplicate_intent_never_sends_and_returns_existing_or_unknown() {
 }
 
 #[tokio::test]
+async fn an_unavailable_audit_client_refuses_orders_without_calling_kiwoom() {
+    let f = fixture().await;
+    assert_eq!(enable(&f.app, "01").await.0, StatusCode::OK);
+    f.state.accounts.order_audit_slot().mark_unavailable();
+    let (code, command) = place(&f.app, "cmd-unavail-00001").await;
+    assert_eq!((code, command["state"].clone(), command["reason"].clone()), (StatusCode::OK, json!("rejected"), json!("not_sent")));
+    assert_eq!(kiwoom_writes(&f), 0);
+}
+
+#[tokio::test]
 async fn an_app_that_is_not_signed_in_keeps_only_the_local_record() {
     let rig = rig().await;
     rig.tokens.set(None);
