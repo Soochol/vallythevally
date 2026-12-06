@@ -77,6 +77,7 @@ export type EngineOrderEvent =
   | { readonly type: "order_manual"; readonly key: string }
   | { readonly type: "order_outside_engine"; readonly key: string }
   | { readonly type: "order_resolved"; readonly key: string; readonly orderNo: string | null; readonly by: OrderResolvedBy }
+  | { readonly type: "order_cleared"; readonly key: string }
   | { readonly type: "order_switch"; readonly enabled: boolean }
   | { readonly type: "account_query_result"; readonly request: number; readonly outcome: GatewayOutcome }
   | { readonly type: "account"; readonly target: EngineAccountTarget; readonly update: AccountUpdate };

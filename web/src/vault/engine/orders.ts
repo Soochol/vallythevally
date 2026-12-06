@@ -5,6 +5,7 @@ import type { OrderAuditResultRequest } from "../../api/generated/contract/Order
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentOpenList } from "../../api/generated/contract/OrderIntentOpenList";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
+import type { OrderResolvedBy } from "../../api/generated/contract/OrderResolvedBy";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
@@ -214,16 +215,97 @@ type QueuedAction<TPort extends OrderTarget> =
   | { readonly kind: "switch"; readonly port: TPort; readonly id: number; readonly signed: SignedOrderSwitch; readonly timer: unknown }
   | { readonly kind: "resolve"; readonly port: TPort; readonly id: number; readonly resolution: SignedOrderResolution; readonly timer: unknown };
 
-interface PendingResolution<TPort extends OrderTarget> {
-  resolution: SignedOrderResolution;
-  readonly waiters: Waiter<TPort>[];
+export type LineStage = "probing" | "manual" | "signing" | "deciding" | "outside";
+
+export type LineState = LineStage | "absent" | "closed";
+
+export type LineEventType = "unresolved" | "revive" | "manual" | "outside" | "disowned" | "decided" | "unsigned" | "settled" | "reported" | "cleared" | "confirm" | "confirm_failed";
+
+export type LineNotice = "order_unresolved" | "order_manual" | "order_outside_engine" | "order_result" | "order_resolved" | "order_cleared";
+
+export type LineAction = "revive_in_engine" | "resolve_in_engine" | "report_record" | "report_outside" | "answer_closed" | "answer_rejected";
+
+export type ConfirmFate = "keep" | "done" | "rejected";
+
+export interface LineStep {
+  readonly next: LineState;
+  readonly notify: readonly LineNotice[];
+  readonly act: LineAction | null;
+  readonly confirm: ConfirmFate;
 }
 
-interface OpenLine {
-  readonly command?: OrderCommand;
-  readonly manual: boolean;
-  readonly outside: boolean;
+export const LINE_STATES: readonly LineState[] = ["absent", "closed", "probing", "manual", "signing", "deciding", "outside"];
+
+export const LINE_EVENTS: readonly LineEventType[] = ["unresolved", "revive", "manual", "outside", "disowned", "decided", "unsigned", "settled", "reported", "cleared", "confirm", "confirm_failed"];
+
+const step = (next: LineState, notify: readonly LineNotice[] = [], act: LineAction | null = null, confirm: ConfirmFate = "keep"): LineStep => ({ next, notify, act, confirm });
+
+const OPENED: Readonly<Partial<Record<LineEventType, LineStep>>> = {
+  unresolved: step("probing", ["order_unresolved"]),
+  revive: step("probing", ["order_unresolved"], "revive_in_engine"),
+  manual: step("manual", ["order_unresolved", "order_manual"]),
+  outside: step("outside", ["order_unresolved", "order_outside_engine"]),
+  decided: step("deciding", ["order_unresolved"]),
+  unsigned: step("signing", ["order_unresolved", "order_manual"]),
+};
+
+const CONFIRM_ACT: Readonly<Record<LineStage, LineAction>> = {
+  probing: "resolve_in_engine",
+  manual: "resolve_in_engine",
+  signing: "report_record",
+  deciding: "report_record",
+  outside: "report_outside",
+};
+
+export function stepLine(state: LineState, event: LineEventType): LineStep {
+  if (state === "closed") return step("closed", [], event === "confirm" ? "answer_closed" : null);
+  if (event === "confirm_failed") return step(state, [], null, "rejected");
+  if (event === "settled") return step("absent", ["order_result"], null, "rejected");
+  if (event === "reported") return step("absent", ["order_resolved"], null, "done");
+  if (state === "absent") {
+    if (event === "confirm") return step("absent", [], "answer_rejected");
+    return OPENED[event] ?? step("absent");
+  }
+  if (event === "cleared") return step("absent", ["order_cleared"], null, "rejected");
+  if (event === "confirm") return step(state, [], CONFIRM_ACT[state]);
+  if (state === "outside") return step("outside");
+  switch (event) {
+    case "outside":
+    case "disowned":
+      return step("outside", ["order_outside_engine"], null, "rejected");
+    case "revive":
+      return step(state, [], state === "probing" || state === "manual" ? "revive_in_engine" : null);
+    case "manual":
+      return state === "probing" ? step("manual", ["order_manual"]) : step(state);
+    case "decided":
+      return step("deciding");
+    case "unsigned":
+      return state === "manual" || state === "signing" ? step("signing", [], null, "rejected") : step("signing", ["order_manual"], null, "rejected");
+    default:
+      return step(state);
+  }
 }
+
+interface Confirm<TPort extends OrderTarget> {
+  resolution: SignedOrderResolution;
+  readonly waiters: Waiter<TPort>[];
+  readonly epoch: number;
+}
+
+interface OpenLine<TPort extends OrderTarget> {
+  stage: LineStage;
+  command?: OrderCommand;
+  atMs?: number;
+  confirm?: Confirm<TPort>;
+}
+
+type LineEvent<TPort extends OrderTarget> =
+  | { readonly type: "unresolved" | "manual" | "outside" | "decided" | "unsigned"; readonly command?: OrderCommand }
+  | { readonly type: "revive"; readonly command: OrderCommand; readonly atMs: number }
+  | { readonly type: "settled"; readonly outcome: GatewayOutcome }
+  | { readonly type: "reported"; readonly orderNo: string | null; readonly by: OrderResolvedBy }
+  | { readonly type: "cleared" | "confirm_failed" | "disowned" }
+  | { readonly type: "confirm"; readonly port: TPort; readonly id: number; readonly resolution: SignedOrderResolution };
 
 type ResolvedResult = Extract<OrderAuditResult, { result: "resolved" }>;
 
@@ -233,6 +315,14 @@ const isManualUnknown = (outcome: GatewayOutcome): boolean => outcome.status ===
 
 const needsSignature = (result: OrderAuditResult): boolean => result.result === "resolved" && result.by === "user";
 
+const decidedResultOf = (record: JournalRecord | undefined): OrderAuditResult | null => {
+  if (!record || (record.state !== "settled" && record.state !== "reported")) return null;
+  const result = record.auditResult ?? (record.outcome ? auditResultOf(record.outcome) : null);
+  return result !== null && result.result !== "unknown" ? result : null;
+};
+
+const resolvedOf = (orderNo: string | null | undefined, by: OrderResolvedBy): ResolvedResult => (orderNo === null || orderNo === undefined ? { result: "resolved", by } : { result: "resolved", orderNo, by });
+
 export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private stage: DeskStage = "idle";
   private epoch = 0;
@@ -241,14 +331,11 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private draining = false;
   private readonly records = new Map<string, JournalRecord>();
   private readonly inFlight = new Map<string, InFlight<TPort>>();
-  private readonly revived = new Map<string, { readonly command: OrderCommand; readonly atMs: number }>();
-  private readonly activeUnresolved = new Map<string, string>();
-  private readonly openLines = new Map<string, OpenLine>();
-  private readonly resolutions = new Map<string, PendingResolution<TPort>>();
+  private readonly lines = new Map<string, OpenLine<TPort>>();
   private readonly reporting = new Map<string, Promise<void>>();
   private startupQueue: QueuedAction<TPort>[] = [];
   private activeSendFlight: InFlight<TPort> | null = null;
-  private reviving: Promise<void> | null = null;
+  private reviving: { readonly epoch: number; readonly run: Promise<void> } | null = null;
   private retryTimer: unknown = null;
   private retryDelayMs = RESULT_RETRY_MS;
 
@@ -268,10 +355,10 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
 
   replayEvents(): EngineOrderEvent[] {
     const events: EngineOrderEvent[] = [];
-    for (const [key, line] of this.openLines) {
+    for (const [key, line] of this.lines) {
       events.push(line.command ? { type: "order_unresolved", key, command: line.command } : { type: "order_unresolved", key });
-      if (line.outside) events.push({ type: "order_outside_engine", key });
-      else if (line.manual) events.push({ type: "order_manual", key });
+      if (line.stage === "outside") events.push({ type: "order_outside_engine", key });
+      else if (line.stage === "manual" || line.stage === "signing") events.push({ type: "order_manual", key });
     }
     return events;
   }
@@ -308,7 +395,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     }
     if (this.epoch !== myEpoch) return;
     void this.flushSettled();
-    await this.reviveFromAudit(myEpoch, true);
+    await this.reviveFromAudit(myEpoch);
     if (this.epoch !== myEpoch) return;
     this.stage = "ready";
     await this.drainQueue(myEpoch);
@@ -342,9 +429,11 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
         if (flight.waiters[i]!.port === port) flight.waiters.splice(i, 1);
       }
     }
-    for (const entry of this.resolutions.values()) {
-      for (let i = entry.waiters.length - 1; i >= 0; i -= 1) {
-        if (entry.waiters[i]!.port === port) entry.waiters.splice(i, 1);
+    for (const line of this.lines.values()) {
+      const waiters = line.confirm?.waiters;
+      if (!waiters) continue;
+      for (let i = waiters.length - 1; i >= 0; i -= 1) {
+        if (waiters[i]!.port === port) waiters.splice(i, 1);
       }
     }
   }
@@ -366,13 +455,13 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       const outcome = flight.stage === "sent" ? failure("unknown", true) : failure("not_connected");
       const waiters = flight.waiters.splice(0);
       for (const waiter of waiters) this.answer(waiter.port, waiter.id, flight.key, outcome);
+      if (flight.stage === "sent" && flight.command.type === "place") this.transition(flight.key, { type: "unresolved", command: flight.command }, this.epoch);
     }
-    const resolutions = [...this.resolutions.values()];
-    this.resolutions.clear();
-    this.activeUnresolved.clear();
-    this.revived.clear();
-    for (const entry of resolutions) {
-      for (const waiter of entry.waiters) this.fail(waiter.port, waiter.id, "unsupported");
+    for (const line of this.lines.values()) {
+      const confirm = line.confirm;
+      if (!confirm) continue;
+      delete line.confirm;
+      for (const waiter of confirm.waiters) this.fail(waiter.port, waiter.id, "unsupported");
     }
   }
 
@@ -386,14 +475,16 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       case "order_result":
         return this.settled(event.key, event.outcome);
       case "order_unresolved": {
-        const command = event.command ?? this.revived.get(event.key)?.command ?? this.records.get(event.key)?.command;
-        if (command?.type === "place") this.activeUnresolved.set(event.key, accountKeyOf(command.target));
-        return this.emit(command ? { type: "order_unresolved", key: event.key, command } : event);
+        const command = event.command ?? this.lines.get(event.key)?.command ?? this.records.get(event.key)?.command;
+        this.transition(event.key, command ? { type: "unresolved", command } : { type: "unresolved" }, this.epoch);
+        return;
       }
       case "order_manual":
-        return this.emit(event);
+        this.transition(event.key, { type: "manual" }, this.epoch);
+        return;
       case "order_outside_engine":
-        return this.outsideEngine(event.key);
+        this.transition(event.key, { type: "disowned" }, this.epoch);
+        return;
       case "order_resolved":
         return this.resolved(event);
       case "order_switch":
@@ -405,31 +496,105 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     }
   }
 
-  private noteLine(key: string, command: OrderCommand | undefined): void {
-    const line = this.openLines.get(key);
-    const known = command ?? line?.command;
-    this.openLines.set(key, { manual: line?.manual ?? false, outside: line?.outside ?? false, ...(known ? { command: known } : {}) });
+  private stateOf(key: string): LineState {
+    const line = this.lines.get(key);
+    if (line) return line.stage;
+    const record = this.records.get(key);
+    return record?.state === "reported" && decidedResultOf(record) !== null ? "closed" : "absent";
   }
 
-  private emit(event: EngineOrderEvent): void {
-    switch (event.type) {
-      case "order_unresolved":
-        this.noteLine(event.key, event.command);
-        break;
-      case "order_manual":
-      case "order_outside_engine": {
-        const line = this.openLines.get(event.key) ?? { manual: false, outside: false };
-        this.openLines.set(event.key, event.type === "order_manual" ? { ...line, manual: true } : { ...line, outside: true });
-        break;
-      }
-      case "order_resolved":
-        this.openLines.delete(event.key);
-        break;
-      case "order_result":
-        if (!isManualUnknown(event.outcome)) this.openLines.delete(event.key);
-        break;
+  private transition(key: string, event: LineEvent<TPort>, epoch: number): LineStep | null {
+    if (epoch !== this.epoch) {
+      if (event.type === "confirm") this.fail(event.port, event.id, "unsupported");
+      return null;
     }
-    this.deps.broadcast(event);
+    const line = this.lines.get(key);
+    const outcome = stepLine(this.stateOf(key), event.type);
+    const command = ("command" in event ? event.command : undefined) ?? line?.command;
+    const confirm = line?.confirm;
+    if (outcome.next === "absent" || outcome.next === "closed") {
+      if (line) this.lines.delete(key);
+    } else if (line) {
+      line.stage = outcome.next;
+      if (command) line.command = command;
+      if (event.type === "revive") line.atMs = event.atMs;
+    } else {
+      this.lines.set(key, { stage: outcome.next, ...(command ? { command } : {}), ...(event.type === "revive" ? { atMs: event.atMs } : {}) });
+    }
+    if (confirm && outcome.confirm !== "keep" && (outcome.confirm === "done" || confirm.epoch === epoch)) {
+      if (this.lines.get(key) === line) delete line!.confirm;
+      for (const waiter of confirm.waiters) {
+        if (outcome.confirm === "done") this.done(waiter.port, waiter.id);
+        else this.fail(waiter.port, waiter.id, "rejected");
+      }
+    }
+    for (const notice of outcome.notify) this.deps.broadcast(this.noticeOf(notice, key, event, command));
+    if (event.type === "confirm") this.confirmAct(key, outcome.act, event, epoch);
+    return outcome;
+  }
+
+  private noticeOf(notice: LineNotice, key: string, event: LineEvent<TPort>, command: OrderCommand | undefined): EngineOrderEvent {
+    switch (notice) {
+      case "order_unresolved":
+        return command ? { type: "order_unresolved", key, command } : { type: "order_unresolved", key };
+      case "order_result":
+        return { type: "order_result", key, outcome: event.type === "settled" ? event.outcome : failure("unknown", true) };
+      case "order_resolved":
+        return event.type === "reported" ? { type: "order_resolved", key, orderNo: event.orderNo, by: event.by } : { type: "order_cleared", key };
+      case "order_manual":
+      case "order_outside_engine":
+      case "order_cleared":
+        return { type: notice, key };
+    }
+  }
+
+  private confirmAct(key: string, act: LineAction | null, event: Extract<LineEvent<TPort>, { type: "confirm" }>, epoch: number): void {
+    const { port, id, resolution } = event;
+    const orderNo = resolution.orderNo ?? null;
+    if (act === "answer_rejected" || act === null) return this.fail(port, id, "rejected");
+    if (act === "answer_closed") {
+      const decided = decidedResultOf(this.records.get(key));
+      if (decided?.result !== "resolved" || (decided.by === "user" && (decided.orderNo ?? null) !== orderNo)) return this.fail(port, id, "rejected");
+      this.deps.broadcast({ type: "order_resolved", key, orderNo: decided.orderNo ?? null, by: decided.by });
+      return this.done(port, id);
+    }
+    const line = this.lines.get(key)!;
+    if (line.confirm) {
+      if ((line.confirm.resolution.orderNo ?? null) !== orderNo) return this.fail(port, id, "rejected");
+      line.confirm.resolution = resolution;
+      line.confirm.waiters.push({ port, id });
+      if (act === "report_record") this.reportDecided(key, resolution);
+      return;
+    }
+    if (act === "report_record") {
+      const decided = decidedResultOf(this.records.get(key));
+      if (decided?.result !== "resolved" || (decided.by === "user" && (decided.orderNo ?? null) !== orderNo)) return this.fail(port, id, "rejected");
+    }
+    line.confirm = { resolution, waiters: [{ port, id }], epoch };
+    switch (act) {
+      case "resolve_in_engine":
+        return this.deps.send({ type: "resolve_order", key, orderNo });
+      case "report_record":
+        return this.reportDecided(key, resolution);
+      case "report_outside":
+        void this.reportOutside(key, resolution, epoch);
+        return;
+      case "revive_in_engine":
+        return;
+    }
+  }
+
+  private reportDecided(key: string, resolution: SignedOrderResolution): void {
+    const record = this.records.get(key);
+    if (!record) return;
+    const decided = decidedResultOf(record);
+    if (decided?.result !== "resolved" || decided.by !== "user") {
+      void this.reportRecord(record);
+      return;
+    }
+    const signed: JournalRecord = { ...record, resolution };
+    this.records.set(key, signed);
+    void this.deps.journal.put(signed).then(() => this.reportRecord(signed));
   }
 
   private isLive(port: TPort): boolean {
@@ -497,7 +662,6 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     };
     this.startupQueue.push(item);
   }
-
   private async drainQueue(myEpoch: number): Promise<void> {
     while (this.epoch === myEpoch && this.startupQueue.length > 0) {
       const item = this.startupQueue.shift()!;
@@ -575,82 +739,86 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
 
   private resolveNow(port: TPort, id: number, resolution: SignedOrderResolution): void {
     const key = resolution.idempotencyKey;
-    const orderNo = resolution.orderNo ?? null;
+    if (!this.lines.has(key)) this.adoptFromJournal(key);
+    this.transition(key, { type: "confirm", port, id, resolution }, this.epoch);
+  }
+
+  private adoptFromJournal(key: string): void {
     const record = this.records.get(key);
-    if (!record && !this.revived.has(key) && this.openLines.get(key)?.outside) return this.resolveOutside(port, id, resolution);
-    const decided = record?.auditResult?.result === "resolved" ? record.auditResult : null;
-    if (record && decided && (record.state === "settled" || record.state === "reported")) {
-      if (decided.by === "user" && (decided.orderNo ?? null) !== orderNo) return this.fail(port, id, "rejected");
-      if (record.state === "reported") {
-        this.emit({ type: "order_resolved", key, orderNo: decided.orderNo ?? null, by: decided.by });
-        return this.done(port, id);
-      }
-      this.pendingResolution(key, resolution).waiters.push({ port, id });
-      if (decided.by !== "user") {
-        void this.reportRecord(record);
-        return;
-      }
-      const signed: JournalRecord = { ...record, resolution };
-      this.records.set(key, signed);
-      void this.deps.journal.put(signed).then(() => this.reportRecord(signed));
+    if (!record || record.command.type !== "place") return;
+    if (record.state === "sent") {
+      this.transition(key, { type: "unresolved", command: record.command }, this.epoch);
       return;
     }
-    const pending = this.resolutions.get(key);
-    if (pending) {
-      if ((pending.resolution.orderNo ?? null) !== orderNo) return this.fail(port, id, "rejected");
-      pending.resolution = resolution;
-      pending.waiters.push({ port, id });
-      return;
-    }
-    this.resolutions.set(key, { resolution, waiters: [{ port, id }] });
-    this.deps.send({ type: "resolve_order", key, orderNo });
+    const decided = record.state === "settled" ? decidedResultOf(record) : null;
+    if (decided?.result === "resolved") this.transition(key, { type: decided.by === "user" && !record.resolution ? "unsigned" : "decided", command: record.command }, this.epoch);
   }
 
-  private resolveOutside(port: TPort, id: number, resolution: SignedOrderResolution): void {
-    const key = resolution.idempotencyKey;
-    const pending = this.resolutions.get(key);
-    if (pending) {
-      if ((pending.resolution.orderNo ?? null) !== (resolution.orderNo ?? null)) return this.fail(port, id, "rejected");
-      pending.resolution = resolution;
-      pending.waiters.push({ port, id });
-      return;
-    }
-    this.resolutions.set(key, { resolution, waiters: [{ port, id }] });
-    void this.reportOutside(key, resolution);
-  }
-
-  private async reportOutside(key: string, resolution: SignedOrderResolution): Promise<void> {
-    const result: ResolvedResult = resolution.orderNo === undefined ? { result: "resolved", by: "user" } : { result: "resolved", orderNo: resolution.orderNo, by: "user" };
+  private async reportOutside(key: string, resolution: SignedOrderResolution, epoch: number): Promise<void> {
+    const result = resolvedOf(resolution.orderNo, "user");
     const answer = await this.deps.audit.result({ idempotencyKey: key, result, resolution });
-    if (answer === "recorded") return this.closeResolved(key, result);
-    this.failResolution(key);
-  }
-
-  private decidedRecord(key: string): JournalRecord | null {
-    const record = this.records.get(key);
-    if (!record || (record.state !== "settled" && record.state !== "reported")) return null;
-    const result = record.auditResult ?? (record.outcome ? auditResultOf(record.outcome) : null);
-    return result !== null && result.result !== "unknown" ? record : null;
-  }
-
-  private announceDecided(record: JournalRecord): void {
-    if (record.auditResult?.result === "resolved") {
-      this.emit({ type: "order_unresolved", key: record.key, command: record.command });
-      if (record.auditResult.by === "user" && !record.resolution) this.emit({ type: "order_manual", key: record.key });
+    if (answer === "recorded") {
+      this.transition(key, { type: "reported", orderNo: result.orderNo ?? null, by: "user" }, this.epoch);
       return;
     }
-    if (record.outcome) this.emit({ type: "order_result", key: record.key, outcome: record.outcome });
+    this.transition(key, { type: "confirm_failed" }, epoch);
   }
 
-  private pendingResolution(key: string, resolution: SignedOrderResolution): PendingResolution<TPort> {
-    const entry = this.resolutions.get(key);
-    if (entry) {
-      entry.resolution = resolution;
-      return entry;
+  private async rejectIntent(flight: InFlight<TPort>, code: GatewayErrorCode): Promise<void> {
+    this.inFlight.delete(flight.key);
+    this.records.delete(flight.key);
+    await this.deps.journal.remove(flight.key);
+    this.answerWaiters(flight, failure(code));
+    if (code === "unknown_pending" && !this.holdsAccount(flight.command.target)) {
+      void this.reviveFromAudit(this.epoch);
     }
-    const created: PendingResolution<TPort> = { resolution, waiters: [] };
-    this.resolutions.set(key, created);
-    return created;
+  }
+
+  private holdsAccount(target: OrderCommand["target"]): boolean {
+    const account = accountKeyOf(target);
+    for (const line of this.lines.values()) {
+      if (line.stage !== "outside" && line.command?.type === "place" && accountKeyOf(line.command.target) === account) return true;
+    }
+    return false;
+  }
+
+  private reviveFromAudit(expectedEpoch: number): Promise<void> {
+    if (this.reviving?.epoch === expectedEpoch) return this.reviving.run;
+    const run = (async () => {
+      const open = await this.deps.audit.unresolved();
+      if (this.epoch !== expectedEpoch || !open) return;
+      const listed = new Set(open.orders.map((order) => order.idempotencyKey));
+      for (const key of [...this.lines.keys()]) {
+        if (!listed.has(key) && !this.inFlight.has(key)) this.transition(key, { type: "cleared" }, expectedEpoch);
+      }
+      const forEngine: { readonly key: string; readonly command: OrderCommand; readonly atMs: number }[] = [];
+      for (const order of open.orders) {
+        if (order.command.type !== "place") continue;
+        const key = order.idempotencyKey;
+        const moved = this.transition(key, this.listedEvent(order), expectedEpoch);
+        if (moved?.act === "revive_in_engine") forEngine.push({ key, command: order.command, atMs: order.atMs });
+      }
+      if (this.epoch !== expectedEpoch) return;
+      if (forEngine.length + open.claimed.length > 0) {
+        this.deps.send({ type: "revive_orders", orders: forEngine, claimed: open.claimed });
+      }
+    })().finally(() => {
+      if (this.reviving?.run === run) this.reviving = null;
+    });
+    this.reviving = { epoch: expectedEpoch, run };
+    return run;
+  }
+
+  private listedEvent(order: OrderIntentOpenList["orders"][number]): LineEvent<TPort> {
+    const { idempotencyKey: key, command } = order;
+    const record = this.records.get(key);
+    const decided = decidedResultOf(record);
+    if (record && decided) {
+      if (decided.result === "resolved") return { type: decided.by === "user" && !record.resolution ? "unsigned" : "decided", command };
+      return { type: "settled", outcome: record.outcome ?? failure("not_connected") };
+    }
+    if (order.origin === "app" || order.origin === "gateway") return { type: "outside", command };
+    return { type: "revive", command, atMs: order.atMs };
   }
 
   private pruneExpired(): void {
@@ -730,10 +898,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       this.records.delete(key);
       await this.deps.journal.remove(key);
       this.answerWaiters(flight, failure("unknown", true));
-      if (flight.command.type === "place") {
-        this.emit({ type: "order_unresolved", key, command: flight.command });
-        this.emit({ type: "order_outside_engine", key });
-      }
+      if (flight.command.type === "place") this.transition(key, { type: "outside", command: flight.command }, this.epoch);
       return;
     }
     if (!permitted) return;
@@ -753,78 +918,6 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     } finally {
       this.activeSendFlight = null;
     }
-  }
-
-  private async rejectIntent(flight: InFlight<TPort>, code: GatewayErrorCode): Promise<void> {
-    this.inFlight.delete(flight.key);
-    this.records.delete(flight.key);
-    await this.deps.journal.remove(flight.key);
-    this.answerWaiters(flight, failure(code));
-    if (code === "unknown_pending" && !this.hasActiveUnresolvedFor(flight.command.target)) {
-      void this.reviveFromAudit(this.epoch, true);
-    }
-  }
-
-  private hasActiveUnresolvedFor(target: OrderCommand["target"]): boolean {
-    const account = accountKeyOf(target);
-    for (const heldAccount of this.activeUnresolved.values()) {
-      if (heldAccount === account) return true;
-    }
-    return false;
-  }
-
-  private reviveFromAudit(expectedEpoch: number, notify: boolean): Promise<void> {
-    if (this.reviving) return this.reviving;
-    const run = (async () => {
-      const open = await this.deps.audit.unresolved();
-      if (this.epoch !== expectedEpoch || !open) return;
-      const listed = new Set(open.orders.map((order) => order.idempotencyKey));
-      for (const key of [...this.openLines.keys()]) {
-        if (!listed.has(key) && !this.inFlight.has(key)) this.openLines.delete(key);
-      }
-      const forEngine: { readonly key: string; readonly command: OrderCommand; readonly atMs: number }[] = [];
-      const outside: { readonly key: string; readonly command: OrderCommand }[] = [];
-      const decided: JournalRecord[] = [];
-      for (const order of open.orders) {
-        if (order.command.type !== "place") continue;
-        const known = this.decidedRecord(order.idempotencyKey);
-        if (known) {
-          decided.push(known);
-          continue;
-        }
-        if (order.origin === "app" || order.origin === "gateway") {
-          outside.push({ key: order.idempotencyKey, command: order.command });
-          continue;
-        }
-        this.revived.set(order.idempotencyKey, { command: order.command, atMs: order.atMs });
-        this.activeUnresolved.set(order.idempotencyKey, accountKeyOf(order.command.target));
-        forEngine.push({ key: order.idempotencyKey, command: order.command, atMs: order.atMs });
-      }
-      if (forEngine.length + open.claimed.length > 0) {
-        this.deps.send({ type: "revive_orders", orders: forEngine, claimed: open.claimed });
-      }
-      if (notify) {
-        for (const order of forEngine) {
-          this.emit({ type: "order_unresolved", key: order.key, command: order.command });
-        }
-      }
-      for (const order of outside) {
-        this.emit({ type: "order_unresolved", key: order.key, command: order.command });
-        this.emit({ type: "order_outside_engine", key: order.key });
-      }
-      for (const record of decided) this.announceDecided(record);
-    })().finally(() => {
-      if (this.reviving === run) this.reviving = null;
-    });
-    this.reviving = run;
-    return run;
-  }
-
-  private outsideEngine(key: string): void {
-    this.activeUnresolved.delete(key);
-    this.revived.delete(key);
-    this.emit({ type: "order_outside_engine", key });
-    this.failResolution(key);
   }
 
   private async markNotSentAndReport(flight: InFlight<TPort>): Promise<void> {
@@ -849,17 +942,20 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private async settled(key: string, outcome: GatewayOutcome): Promise<void> {
     const flight = this.inFlight.get(key);
     const existing = this.records.get(key);
-    if (this.resolutions.has(key) && !flight && existing?.state !== "sent") return this.failResolution(key);
-    if (!flight && existing?.state !== "sent") return;
+    if (!flight && existing?.state !== "sent") {
+      this.transition(key, { type: "confirm_failed" }, this.epoch);
+      return;
+    }
     this.inFlight.delete(key);
     const text = flight?.text;
     if (flight) this.answerWaiters(flight, outcome, text);
-    this.emit({ type: "order_result", key, outcome });
     const command = flight?.command ?? existing!.command;
     const atMs = flight?.atMs ?? existing!.atMs;
-    if (isManualUnknown(outcome) && command.type === "place") {
-      this.activeUnresolved.set(key, accountKeyOf(command.target));
-      this.noteLine(key, command);
+    if (isManualUnknown(outcome)) {
+      this.deps.broadcast({ type: "order_result", key, outcome });
+      if (command.type === "place") this.transition(key, { type: "unresolved", command }, this.epoch);
+    } else {
+      this.transition(key, { type: "settled", outcome }, this.epoch);
     }
     const auditResult = auditResultOf(outcome);
     const settled: JournalRecord = {
@@ -878,45 +974,36 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
 
   private async resolved(event: Extract<EngineOrderEvent, { type: "order_resolved" }>): Promise<void> {
     const { key } = event;
-    const entry = this.resolutions.get(key);
-    const auditResult: ResolvedResult = event.orderNo === null ? { result: "resolved", by: event.by } : { result: "resolved", orderNo: event.orderNo, by: event.by };
-    const signature = event.by === "user" ? entry?.resolution : undefined;
+    const line = this.lines.get(key);
+    const auditResult = resolvedOf(event.orderNo, event.by);
+    const signature = event.by === "user" ? line?.confirm?.resolution : undefined;
     const existing = this.records.get(key);
-    const revived = this.revived.get(key);
-    const command = existing?.command ?? revived?.command;
+    const command = existing?.command ?? line?.command;
+    const reported = { type: "reported", orderNo: event.orderNo, by: event.by } as const;
     if (!command) {
-      if (!entry) return this.closeResolved(key, auditResult);
-      const answer = await this.deps.audit.result(signature ? { idempotencyKey: key, result: auditResult, resolution: signature } : { idempotencyKey: key, result: auditResult });
-      return answer === "recorded" ? this.closeResolved(key, auditResult) : this.failResolution(key);
+      if (!signature) {
+        this.transition(key, reported, this.epoch);
+        return;
+      }
+      const epoch = this.epoch;
+      const answer = await this.deps.audit.result({ idempotencyKey: key, result: auditResult, resolution: signature });
+      this.transition(key, answer === "recorded" ? reported : { type: "confirm_failed" }, answer === "recorded" ? this.epoch : epoch);
+      return;
     }
     const outcome: GatewayOutcome = event.orderNo === null ? failure("broker_unavailable") : { status: "ok", reply: { type: "order_accepted", orderNo: event.orderNo, duplicate: false } };
     const settled: JournalRecord = {
       key,
       command,
-      atMs: existing?.atMs ?? revived?.atMs ?? this.deps.now(),
+      atMs: existing?.atMs ?? line?.atMs ?? this.deps.now(),
       state: "settled",
       outcome,
       auditResult,
       ...(signature ? { resolution: signature } : {}),
     };
     this.records.set(key, settled);
+    this.transition(key, { type: event.by === "user" && !signature ? "unsigned" : "decided", command }, this.epoch);
     await this.deps.journal.put(settled);
     await this.reportRecord(settled);
-  }
-
-  private closeResolved(key: string, result: ResolvedResult): void {
-    this.activeUnresolved.delete(key);
-    this.revived.delete(key);
-    const entry = this.resolutions.get(key);
-    this.resolutions.delete(key);
-    this.emit({ type: "order_resolved", key, orderNo: result.orderNo ?? null, by: result.by });
-    if (entry) for (const waiter of entry.waiters) this.done(waiter.port, waiter.id);
-  }
-
-  private failResolution(key: string): void {
-    const entry = this.resolutions.get(key);
-    this.resolutions.delete(key);
-    if (entry) for (const waiter of entry.waiters) this.fail(waiter.port, waiter.id, "rejected");
   }
 
   private flushSettled(): Promise<void> {
@@ -933,6 +1020,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     const request: OrderAuditResultRequest = signed && record.resolution
       ? { idempotencyKey: record.key, result: auditResult, resolution: record.resolution }
       : { idempotencyKey: record.key, result: auditResult };
+    const epoch = this.epoch;
     const run = (async () => {
       const answer = await this.deps.audit.result(request);
       const latest = this.records.get(record.key);
@@ -951,15 +1039,16 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
         };
         this.records.set(record.key, reported);
         await this.deps.journal.put(reported);
-        if (auditResult.result === "resolved") this.closeResolved(record.key, auditResult);
+        if (auditResult.result === "resolved") this.transition(record.key, { type: "reported", orderNo: auditResult.orderNo ?? null, by: auditResult.by }, this.epoch);
         return;
       }
       const superseded = latest !== undefined && latest !== record && latest.state === "settled";
-      if (auditResult.result === "resolved" && !superseded) this.failResolution(record.key);
+      if (auditResult.result === "resolved" && !superseded) this.transition(record.key, { type: "confirm_failed" }, epoch);
       if (answer === "resign" && signed) {
         if (!latest || !sameResult || latest.resolution !== record.resolution) return;
         const { resolution: _stale, ...unsigned } = latest;
         this.records.set(record.key, unsigned);
+        this.transition(record.key, { type: "unsigned", command: latest.command }, this.epoch);
         await this.deps.journal.put(unsigned);
         return;
       }

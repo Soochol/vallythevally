@@ -41,6 +41,17 @@ test("모르는 키의 결과 모름 사건은 목록을 다시 읽고 이미 �
   expect(r.fetchList).toHaveBeenCalledTimes(2);
 });
 
+test("워커가 서버에서 풀린 줄을 알리면 결과를 지어내지 않고 줄을 걷어 울타리를 풀며, 늦게 온 목록으로 되살리지 않는다", async () => {
+  const r = rig([listing(KEY), listing(KEY)]);
+  await flush();
+  r.emit({ type: "order_outside_engine", key: KEY });
+  expect(stage()).toBe("outside");
+  r.emit({ type: "order_cleared", key: KEY });
+  expect(useUnresolvedStore.getState().lines[KEY]).toBeUndefined();
+  await r.watch.refresh();
+  expect(useUnresolvedStore.getState().lines[KEY]).toBeUndefined();
+});
+
 test("읽는 동안의 요청은 하나로 합친다", async () => {
   const r = rig([null, listing(KEY)]);
   await flush();

@@ -81,6 +81,20 @@ test("울타리는 같은 계좌의 확인 중·수동 줄에만 걸리고 자�
   expect(stage("order-key-0000000009")).toBe("checking");
 });
 
+test("풀린 줄은 결과 없이 바로 걷고 같은 키는 다시 줄이 되지 않으며, 이미 확정해 보이는 줄은 남긴다", () => {
+  store().note(note);
+  store().cleared(KEY);
+  expect(store().lines[KEY]).toBeUndefined();
+  expect(holdsOrders(store().lines, ACCOUNT)).toBe(false);
+  store().note(note);
+  store().merge([{ idempotencyKey: KEY, command: place, atMs: 1, origin: "app" } as OrderUnresolved]);
+  expect(store().lines[KEY]).toBeUndefined();
+  store().note({ ...note, key: OTHER });
+  store().resolved(OTHER, "0000555", "probe");
+  store().cleared(OTHER);
+  expect(store().lines[OTHER]).toMatchObject({ stage: "resolved", orderNo: "0000555" });
+});
+
 test("확정된 줄은 보여 준 시간이 지나면 사라진다", () => {
   store().note(note);
   store().resolved(KEY, "0000555", "probe");

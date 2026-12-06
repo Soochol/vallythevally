@@ -50,6 +50,9 @@ export function watchUnresolved(deps: UnresolvedWatchDeps): UnresolvedWatch {
       case "order_resolved":
         store.getState().resolved(event.key, event.orderNo, event.by);
         return;
+      case "order_cleared":
+        store.getState().cleared(event.key);
+        return;
       case "order_result": {
         if (event.outcome.status === "ok") {
           const orderNo = event.outcome.reply.type === "order_accepted" ? event.outcome.reply.orderNo : null;

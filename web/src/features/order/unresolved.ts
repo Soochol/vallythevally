@@ -33,6 +33,7 @@ interface UnresolvedState {
   manual(key: string): void;
   outside(key: string): void;
   resolved(key: string, orderNo: string | null, by: OrderResolvedBy): void;
+  cleared(key: string): void;
   dismiss(key: string): void;
   reset(): void;
 }
@@ -65,6 +66,15 @@ export const useUnresolvedStore = create<UnresolvedState>((set, get) => {
       const { [key]: _gone, ...rest } = state.lines;
       return { lines: rest };
     });
+  };
+  const settle = (key: string): void => {
+    if (!settledKeys.has(key) && settledKeys.size >= MAX_SETTLED_KEYS) {
+      const oldest = settledKeys.values().next().value;
+      if (oldest !== undefined) settledKeys.delete(oldest);
+    }
+    settledKeys.add(key);
+    manualKeys.delete(key);
+    outsideKeys.delete(key);
   };
   return {
     lines: {},
@@ -103,19 +113,17 @@ export const useUnresolvedStore = create<UnresolvedState>((set, get) => {
       set((state) => ({ lines: { ...state.lines, [key]: { ...line, stage: "outside" } } }));
     },
     resolved: (key, orderNo, by) => {
-      if (!settledKeys.has(key) && settledKeys.size >= MAX_SETTLED_KEYS) {
-        const oldest = settledKeys.values().next().value;
-        if (oldest !== undefined) settledKeys.delete(oldest);
-      }
-      settledKeys.add(key);
-      manualKeys.delete(key);
-      outsideKeys.delete(key);
+      settle(key);
       const line = get().lines[key];
       if (line === undefined) return;
       set((state) => ({ lines: { ...state.lines, [key]: { ...line, stage: "resolved", orderNo, by } } }));
       const previous = expiries.get(key);
       if (previous !== undefined) clearTimeout(previous);
       expiries.set(key, setTimeout(() => drop(key), RESOLVED_SHOW_MS));
+    },
+    cleared: (key) => {
+      settle(key);
+      if (get().lines[key]?.stage !== "resolved") drop(key);
     },
     dismiss: drop,
     reset: () => {

@@ -17,9 +17,15 @@ import {
   JOURNAL_WINDOW_MS,
   ORDER_SEND_DEADLINE_MS,
   OrderDesk,
+  RESULT_RETRY_MAX_MS,
   RESULT_RETRY_MS,
   sameCommand,
+  LINE_EVENTS,
+  LINE_STATES,
+  stepLine,
   type IntentAnswer,
+  type LineEventType,
+  type LineState,
   type JournalRecord,
   type OrderAudit,
   type OrderSwitchState,
@@ -436,10 +442,16 @@ describe("주문 데스크: 일지 상태 기계와 불변식", () => {
 
   test("엔진이 order_outside_engine을 내면 대기 중인 확정을 풀고 밖 주문 사건을 방송한다", async () => {
     const r = await armed();
+    await r.desk.onEvent({ type: "order_unresolved", key: KEY, command: PLACE });
     r.desk.resolve(r.port, 12, { deviceKey: "D".repeat(43), idempotencyKey: KEY, signedAtMs: 9, signature: "S".repeat(86) });
+    expect(r.sent.at(-1)).toEqual({ type: "resolve_order", key: KEY, orderNo: null });
     await r.desk.onEvent({ type: "order_outside_engine", key: KEY });
     expect(r.broadcasts).toContainEqual({ type: "order_outside_engine", key: KEY });
     expect(r.port.fails).toEqual([[12, "rejected"]]);
+    expect(r.desk.replayEvents()).toEqual([
+      { type: "order_unresolved", key: KEY, command: PLACE },
+      { type: "order_outside_engine", key: KEY },
+    ]);
   });
 });
 
@@ -480,7 +492,10 @@ describe("결과 보고 뒤에만 울타리를 풀고 주문 대기 경로를 �
     await flush();
     expect(r.audit.results.length).toBe(attempts);
     expect(r.broadcasts.filter((event) => event.type === "order_resolved")).toEqual([]);
-    expect(r.desk.replayEvents()).toEqual([{ type: "order_unresolved", key: KEY, command: PLACE }]);
+    expect(r.desk.replayEvents()).toEqual([
+      { type: "order_unresolved", key: KEY, command: PLACE },
+      { type: "order_manual", key: KEY },
+    ]);
 
     const fresh = resolutionOf(r.clock.nowMs);
     const sentBefore = r.sent.length;
@@ -717,6 +732,333 @@ describe("재기동·잠금 해제 뒤 열린 줄과 엔진 울타리", () => {
     await r.desk.start();
     await flush();
     expect(r.desk.replayEvents()).toEqual([]);
+  });
+});
+
+describe("리뷰 3 재현: 미해결 줄은 한 상태 기계에서만 바뀐다", () => {
+  const deferred = <T,>() => {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => (resolve = done));
+    return { promise, resolve };
+  };
+  const appKey = "order-key-0000000092";
+  const outsideResolution = (signedAtMs: number): SignedOrderResolution => ({ deviceKey: "D".repeat(43), idempotencyKey: appKey, signedAtMs, signature: "S".repeat(86) });
+  const listedWeb = (key: string): OrderIntentOpenList => ({ orders: [{ origin: "web", idempotencyKey: key, command: PLACE, atMs: 3 }], claimed: [] });
+
+  async function withOutsideLine() {
+    const r = await armed();
+    r.audit.open = { orders: [{ origin: "app", idempotencyKey: appKey, command: PLACE, atMs: 11 }], claimed: [] };
+    r.audit.intentAnswer = { ok: false, code: "unknown_pending" };
+    await r.desk.place(r.port, 1, signed(PLACE));
+    await flush();
+    expect(r.desk.replayEvents()).toContainEqual({ type: "order_outside_engine", key: appKey });
+    return r;
+  }
+
+  test("F51-1 재기동 때 보고를 마친 대조 확정 주문은 늦게 온 서버 목록에 있어도 다시 알리지 않는다", async () => {
+    const r = rig();
+    r.storage.switchState = { enabled: true, signedAtMs: 5 };
+    r.storage.records = [{ key: KEY, command: PLACE, atMs: 3, state: "settled", outcome: accepted("0000555"), auditResult: { result: "resolved", orderNo: "0000555", by: "probe" } }];
+    const listed = deferred<OrderIntentOpenList | null>();
+    r.audit.onUnresolved = () => listed.promise;
+    const starting = r.desk.start();
+    await flush();
+    expect(r.storage.records[0]?.state).toBe("reported");
+    listed.resolve(listedWeb(KEY));
+    await starting;
+    await flush();
+    expect(r.broadcasts.filter((event) => event.type === "order_unresolved" || event.type === "order_manual")).toEqual([]);
+    expect(r.sent.filter((command) => command.type === "revive_orders")).toEqual([]);
+    expect(r.desk.replayEvents()).toEqual([]);
+  });
+
+  test("F51-7 서명과 함께 보고를 마친 사용자 확정은 재기동 뒤 수동 확인 줄로 되살아나지 않는다", async () => {
+    const r = rig();
+    r.storage.switchState = { enabled: true, signedAtMs: 5 };
+    r.storage.records = [{ key: KEY, command: PLACE, atMs: 3, state: "settled", outcome: accepted("0000555"), auditResult: { result: "resolved", orderNo: "0000555", by: "user" }, resolution: resolutionOf(1) }];
+    const listed = deferred<OrderIntentOpenList | null>();
+    r.audit.onUnresolved = () => listed.promise;
+    const starting = r.desk.start();
+    await flush();
+    expect(r.storage.records[0]?.state).toBe("reported");
+    listed.resolve(listedWeb(KEY));
+    await starting;
+    await flush();
+    expect(r.broadcasts.filter((event) => event.type === "order_unresolved" || event.type === "order_manual")).toEqual([]);
+    expect(r.desk.replayEvents()).toEqual([]);
+    await r.desk.place(r.port, 2, signed(PLACE, OTHER));
+    expect(r.sent.at(-1)).toEqual({ type: "place_order", key: OTHER, command: PLACE });
+  });
+
+  test("F51-2 재기동 중 목록을 받은 뒤 낡은 서명 보고가 재서명을 받으면 수동 확인 줄로 바꿔 알린다", async () => {
+    const r = rig();
+    r.storage.switchState = { enabled: true, signedAtMs: 5 };
+    r.storage.records = [{ key: KEY, command: PLACE, atMs: 3, state: "settled", outcome: accepted("0000555"), auditResult: { result: "resolved", orderNo: "0000555", by: "user" }, resolution: resolutionOf(1) }];
+    const answer = deferred<ResultAnswer>();
+    r.audit.resultOk = () => answer.promise;
+    r.audit.open = listedWeb(KEY);
+    await r.desk.start();
+    await flush();
+    expect(r.desk.replayEvents()).toEqual([{ type: "order_unresolved", key: KEY, command: PLACE }]);
+    answer.resolve("resign");
+    await flush();
+    expect(r.storage.records[0]?.resolution).toBeUndefined();
+    expect(r.broadcasts).toContainEqual({ type: "order_manual", key: KEY });
+    expect(r.desk.replayEvents()).toEqual([
+      { type: "order_unresolved", key: KEY, command: PLACE },
+      { type: "order_manual", key: KEY },
+    ]);
+  });
+
+  test("F51-5 잠긴 사이 서버에서 사라진 줄은 재기동 때 지우면서 탭에 풀림을 알린다", async () => {
+    const r = await armed();
+    await r.desk.onEvent({ type: "order_unresolved", key: OTHER, command: PLACE });
+    r.desk.lock();
+    r.audit.open = { orders: [], claimed: [] };
+    r.broadcasts.length = 0;
+    await r.desk.start();
+    await flush();
+    expect(r.broadcasts).toEqual([{ type: "order_cleared", key: OTHER }]);
+    expect(r.desk.replayEvents()).toEqual([]);
+  });
+
+  test("F51-4 준비 중 줄 선 엔진 밖 확인은 서버에서 먼저 풀린 키를 엔진에 보내 되살리지 않는다", async () => {
+    const r = await withOutsideLine();
+    r.desk.lock();
+    const listed = deferred<OrderIntentOpenList | null>();
+    r.audit.onUnresolved = () => listed.promise;
+    const starting = r.desk.start();
+    r.desk.resolve(r.port, 2, outsideResolution(r.clock.nowMs));
+    listed.resolve({ orders: [], claimed: [] });
+    await starting;
+    await flush();
+    expect(r.sent.filter((command) => command.type === "resolve_order")).toEqual([]);
+    expect(r.port.fails).toContainEqual([2, "rejected"]);
+    await r.desk.onEvent({ type: "order_outside_engine", key: appKey });
+    expect(r.desk.replayEvents()).toEqual([]);
+  });
+
+  test("F51-3 잠금 전에 시작한 엔진 밖 보고의 늦은 실패는 해제 뒤 새 확정을 깨지 않는다", async () => {
+    const r = await withOutsideLine();
+    const first = deferred<ResultAnswer>();
+    const second = deferred<ResultAnswer>();
+    const answers = [first.promise, second.promise];
+    r.audit.resultOk = () => answers.shift() ?? "recorded";
+    r.desk.resolve(r.port, 2, outsideResolution(r.clock.nowMs));
+    await flush();
+    r.desk.lock();
+    expect(r.port.fails).toEqual([[2, "unsupported"]]);
+    await r.desk.start();
+    await flush();
+    r.desk.resolve(r.port, 3, outsideResolution(r.clock.nowMs + 1));
+    await flush();
+    first.resolve("retry");
+    await flush();
+    expect(r.port.fails).toEqual([[2, "unsupported"]]);
+    second.resolve("recorded");
+    await flush();
+    expect(r.port.dones).toEqual([3]);
+    expect(r.broadcasts).toContainEqual({ type: "order_resolved", key: appKey, orderNo: null, by: "user" });
+    expect(r.desk.replayEvents()).toEqual([]);
+  });
+
+  test("F63 엔진 밖 확인은 결과를 한 번만 보내고, 실패하면 줄과 울타리를 그대로 둔다", async () => {
+    const r = await withOutsideLine();
+    r.audit.resultOk = false;
+    r.desk.resolve(r.port, 2, outsideResolution(r.clock.nowMs));
+    await flush();
+    expect(r.audit.results.filter((item) => item.key === appKey)).toHaveLength(1);
+    expect(r.port.fails).toEqual([[2, "rejected"]]);
+    expect(r.desk.replayEvents()).toContainEqual({ type: "order_outside_engine", key: appKey });
+    r.clock.advance(RESULT_RETRY_MAX_MS);
+    await flush();
+    expect(r.audit.results.filter((item) => item.key === appKey)).toHaveLength(1);
+  });
+
+  test("F68 잠금 전에 시작한 되살리기에 합류하지 않고 해제 뒤 재기동이 엔진에 다시 되살린다", async () => {
+    const r = await armed();
+    const webKey = "order-key-0000000091";
+    const stale = deferred<OrderIntentOpenList | null>();
+    r.audit.onUnresolved = () => stale.promise;
+    r.audit.intentAnswer = { ok: false, code: "unknown_pending" };
+    await r.desk.place(r.port, 1, signed(PLACE));
+    r.desk.lock();
+    r.audit.onUnresolved = () => null;
+    r.audit.open = listedWeb(webKey);
+    const starting = r.desk.start();
+    await flush();
+    stale.resolve(listedWeb(webKey));
+    await starting;
+    await flush();
+    expect(r.sent).toContainEqual({ type: "revive_orders", orders: [{ key: webKey, command: PLACE, atMs: 3 }], claimed: [] });
+    expect(r.desk.currentStage).toBe("ready");
+  });
+
+  test("엔진이 모르는 키에 order_outside_engine을 내도 새 줄을 만들지 않는다", async () => {
+    const r = await armed();
+    await r.desk.onEvent({ type: "order_outside_engine", key: KEY });
+    expect(r.broadcasts).toEqual([]);
+    expect(r.desk.replayEvents()).toEqual([]);
+  });
+});
+
+describe("미해결 줄 상태 × 사건 전이 표", () => {
+  const NOTICE_CODES = { order_unresolved: "U", order_manual: "M", order_outside_engine: "O", order_result: "R", order_resolved: "Rs", order_cleared: "C" } as const;
+  const closing = { settled: "absent:R:-:rejected", reported: "absent:Rs:-:done", cleared: "absent:C:-:rejected" } as const;
+  const TABLE: Record<LineState, Record<LineEventType, string>> = {
+    absent: {
+      unresolved: "probing:U:-:keep",
+      revive: "probing:U:revive_in_engine:keep",
+      manual: "manual:U,M:-:keep",
+      outside: "outside:U,O:-:keep",
+      disowned: "absent::-:keep",
+      decided: "deciding:U:-:keep",
+      unsigned: "signing:U,M:-:keep",
+      settled: "absent:R:-:rejected",
+      reported: "absent:Rs:-:done",
+      cleared: "absent::-:keep",
+      confirm: "absent::answer_rejected:keep",
+      confirm_failed: "absent::-:rejected",
+    },
+    closed: {
+      unresolved: "closed::-:keep",
+      revive: "closed::-:keep",
+      manual: "closed::-:keep",
+      outside: "closed::-:keep",
+      disowned: "closed::-:keep",
+      decided: "closed::-:keep",
+      unsigned: "closed::-:keep",
+      settled: "closed::-:keep",
+      reported: "closed::-:keep",
+      cleared: "closed::-:keep",
+      confirm: "closed::answer_closed:keep",
+      confirm_failed: "closed::-:keep",
+    },
+    probing: {
+      unresolved: "probing::-:keep",
+      revive: "probing::revive_in_engine:keep",
+      manual: "manual:M:-:keep",
+      outside: "outside:O:-:rejected",
+      disowned: "outside:O:-:rejected",
+      decided: "deciding::-:keep",
+      unsigned: "signing:M:-:rejected",
+      ...closing,
+      confirm: "probing::resolve_in_engine:keep",
+      confirm_failed: "probing::-:rejected",
+    },
+    manual: {
+      unresolved: "manual::-:keep",
+      revive: "manual::revive_in_engine:keep",
+      manual: "manual::-:keep",
+      outside: "outside:O:-:rejected",
+      disowned: "outside:O:-:rejected",
+      decided: "deciding::-:keep",
+      unsigned: "signing::-:rejected",
+      ...closing,
+      confirm: "manual::resolve_in_engine:keep",
+      confirm_failed: "manual::-:rejected",
+    },
+    signing: {
+      unresolved: "signing::-:keep",
+      revive: "signing::-:keep",
+      manual: "signing::-:keep",
+      outside: "outside:O:-:rejected",
+      disowned: "outside:O:-:rejected",
+      decided: "deciding::-:keep",
+      unsigned: "signing::-:rejected",
+      ...closing,
+      confirm: "signing::report_record:keep",
+      confirm_failed: "signing::-:rejected",
+    },
+    deciding: {
+      unresolved: "deciding::-:keep",
+      revive: "deciding::-:keep",
+      manual: "deciding::-:keep",
+      outside: "outside:O:-:rejected",
+      disowned: "outside:O:-:rejected",
+      decided: "deciding::-:keep",
+      unsigned: "signing:M:-:rejected",
+      ...closing,
+      confirm: "deciding::report_record:keep",
+      confirm_failed: "deciding::-:rejected",
+    },
+    outside: {
+      unresolved: "outside::-:keep",
+      revive: "outside::-:keep",
+      manual: "outside::-:keep",
+      outside: "outside::-:keep",
+      disowned: "outside::-:keep",
+      decided: "outside::-:keep",
+      unsigned: "outside::-:keep",
+      ...closing,
+      confirm: "outside::report_outside:keep",
+      confirm_failed: "outside::-:rejected",
+    },
+  };
+
+  test("모든 (상태, 사건) 조합의 다음 상태·탭 알림·엔진/감사 동작·확정 대기 처리가 표와 같다", () => {
+    const actual: Record<string, Record<string, string>> = {};
+    for (const state of LINE_STATES) {
+      actual[state] = {};
+      for (const event of LINE_EVENTS) {
+        const moved = stepLine(state, event);
+        actual[state]![event] = `${moved.next}:${moved.notify.map((notice) => NOTICE_CODES[notice]).join(",")}:${moved.act ?? "-"}:${moved.confirm}`;
+      }
+    }
+    expect(actual).toEqual(TABLE);
+  });
+
+  async function staged(state: LineState) {
+    const r = rig();
+    r.storage.switchState = { enabled: true, signedAtMs: 5 };
+    const decided = (by: "probe" | "user"): JournalRecord => ({ key: KEY, command: PLACE, atMs: 3, state: "settled", outcome: accepted("0000555"), auditResult: { result: "resolved", orderNo: "0000555", by } });
+    const answers: ResultAnswer[] = ["retry"];
+    if (state === "closed") r.storage.records = [{ ...decided("probe"), state: "reported" }];
+    if (state === "signing") r.storage.records = [decided("user")];
+    if (state === "deciding") {
+      r.storage.records = [decided("probe")];
+      r.audit.resultOk = () => answers.shift() ?? "recorded";
+    }
+    r.audit.open = state === "absent" || state === "closed" ? { orders: [], claimed: [] } : listed(state === "outside" ? "app" : "web");
+    await r.desk.start();
+    await flush();
+    if (state === "probing" || state === "manual") await r.desk.onEvent({ type: "order_unresolved", key: KEY, command: PLACE });
+    if (state === "manual") await r.desk.onEvent({ type: "order_manual", key: KEY });
+    r.sent.length = 0;
+    r.audit.results.length = 0;
+    r.broadcasts.length = 0;
+    return r;
+  }
+  const listed = (origin: "web" | "app"): OrderIntentOpenList => ({ orders: [{ origin, idempotencyKey: KEY, command: PLACE, atMs: 3 }], claimed: [] });
+
+  const CONFIRM_EFFECTS: Record<LineState, { readonly engine: number; readonly audit: number; readonly answer: "done" | "rejected" }> = {
+    absent: { engine: 0, audit: 0, answer: "rejected" },
+    closed: { engine: 0, audit: 0, answer: "done" },
+    probing: { engine: 1, audit: 0, answer: "done" },
+    manual: { engine: 1, audit: 0, answer: "done" },
+    signing: { engine: 0, audit: 1, answer: "done" },
+    deciding: { engine: 0, audit: 1, answer: "done" },
+    outside: { engine: 0, audit: 1, answer: "done" },
+  };
+
+  test.each(LINE_STATES)("데스크에서 %s 줄을 확정하면 표의 동작대로 엔진 또는 감사에 한 번만 보내고 탭에 답한다", async (state) => {
+    const r = await staged(state);
+    const replayed = r.desk.replayEvents();
+    expect(replayed.length > 0).toBe(state !== "absent" && state !== "closed");
+    r.desk.resolve(r.port, 9, resolutionOf(r.clock.nowMs));
+    await flush();
+    if (CONFIRM_EFFECTS[state].engine > 0) await r.desk.onEvent({ type: "order_resolved", key: KEY, orderNo: "0000555", by: "user" });
+    await flush();
+    const effects = CONFIRM_EFFECTS[state];
+    expect(r.sent.filter((command) => command.type === "resolve_order")).toHaveLength(effects.engine);
+    expect(r.audit.results.filter((item) => item.result !== null && (item.result as { result: string }).result === "resolved")).toHaveLength(effects.audit + effects.engine);
+    if (effects.answer === "done") {
+      expect(r.port.dones).toEqual([9]);
+      expect(r.broadcasts).toContainEqual({ type: "order_resolved", key: KEY, orderNo: "0000555", by: state === "closed" || state === "deciding" ? "probe" : "user" });
+      expect(r.desk.replayEvents()).toEqual([]);
+    } else {
+      expect(r.port.fails).toEqual([[9, "rejected"]]);
+    }
   });
 });
 
