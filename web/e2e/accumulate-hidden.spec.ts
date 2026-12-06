@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { cell, expect, test } from "./harness";
+import { openPhoneMoreItem, PHONE } from "./phone";
 
 const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 };
 const SIGNED_IN: AccountStatus = { state: "signed_in", provider: "google", accountId: "0123456789abcdef0123", signedInAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000, sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null } };
@@ -44,4 +45,36 @@ test("앱 모드에서는 모으기가 세로 메뉴와 바로가기에 보이�
   await brand(page).click();
   await expect(shortcuts(page).getByRole("link", { name: /^모으기/ })).toHaveAttribute("href", "/accumulate");
   await expect(shortcuts(page).getByRole("link")).toHaveCount(6);
+});
+
+test.describe("모바일 화면", () => {
+  test.use(PHONE);
+
+  test("공개 모드 모바일 더보기 시트에는 모으기가 없고 주소로 들어가도 작업 영역으로 돌아간다", async ({ page, scenario }) => {
+    scenario.publicMode.enable(SESSION);
+    await page.goto("/");
+    await expect(cell(page)).toBeVisible();
+    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: /^더보기/ }).click();
+    const more = page.getByRole("dialog", { name: "더보기", exact: true });
+    await expect(more).toBeVisible();
+    await expect(more.getByRole("button", { name: "히트맵", exact: true })).toBeVisible();
+    await expect(more.getByRole("button", { name: "모으기", exact: true })).toHaveCount(0);
+
+    await page.goto("/accumulate");
+    await expect(page).toHaveURL(/\/$/);
+    await expect(cell(page)).toBeVisible();
+    await expect(page.getByTestId("public-accumulate")).toHaveCount(0);
+    const paths = scenario.requests.map((request) => new URL(request.url()).pathname);
+    expect(paths.filter((path) => path.startsWith("/v1/accumulate") || path.startsWith("/api/accumulate"))).toEqual([]);
+  });
+
+  test("앱 모드 모바일 더보기 시트에는 모으기가 있고 눌러서 열 수 있다", async ({ page, scenario }) => {
+    scenario.live.account = SIGNED_IN;
+    await page.goto("/");
+    await expect(cell(page)).toBeVisible();
+    await openPhoneMoreItem(page, "모으기");
+    await expect(page).toHaveURL(/\/accumulate$/);
+    await expect(page.getByRole("main", { name: "모으기", exact: true })).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: /^더보기/ })).toHaveAttribute("aria-current", "page");
+  });
 });

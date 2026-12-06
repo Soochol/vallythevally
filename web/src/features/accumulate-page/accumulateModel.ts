@@ -49,12 +49,12 @@ export const UNSUPPORTED_ORDER_KIND_HINT = "이 계좌는 이 호가 방식을 �
 export const orderKindChoices = (capabilities: TradingCapabilities, current: AccumulateOrderKind): readonly { kind: AccumulateOrderKind; supported: boolean }[] =>
   ORDER_KIND_ORDER.map((kind) => ({ kind, supported: orderKindSupported(capabilities, kind) })).filter((choice) => choice.supported || choice.kind === current);
 
-export function settleOrderKind(capabilities: TradingCapabilities, wanted: AccumulateOrderKind, broker: OrdersAccount["broker"]): { kind: AccumulateOrderKind; notice: string | null } {
+export function settleOrderKind(capabilities: TradingCapabilities, wanted: AccumulateOrderKind, _broker: OrdersAccount["broker"]): { kind: AccumulateOrderKind; notice: string | null } {
   if (orderKindSupported(capabilities, wanted)) return { kind: wanted, notice: null };
   const kind = ORDER_KIND_FALLBACK_ORDER.find((candidate) => orderKindSupported(capabilities, candidate));
   if (kind === undefined) return { kind: wanted, notice: null };
   const lost = ORDER_KIND_LABEL[wanted];
-  return { kind, notice: `이 계좌(${BROKERS[broker].shortName})는 ${lost}${endsWithFinalConsonant(lost) ? "을" : "를"} 지원하지 않아 ${ORDER_KIND_LABEL[kind]}로 바꿨습니다` };
+  return { kind, notice: `이 계좌는 ${lost}${endsWithFinalConsonant(lost) ? "을" : "를"} 지원하지 않아 ${ORDER_KIND_LABEL[kind]}로 바꿨습니다` };
 }
 
 export const OUTCOME_LABEL: Readonly<Record<AccumulateOutcome, string>> = {
