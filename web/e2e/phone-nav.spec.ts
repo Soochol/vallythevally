@@ -108,6 +108,7 @@ test("공개 모드에서도 더보기 시트에 계정 카드와 차트 이미�
   await expect(more.getByRole("region", { name: "계정" })).toBeVisible();
   await expect(more.getByRole("button", { name: "계정 설정", exact: true })).toBeVisible();
   await expect(more.getByRole("button", { name: "일반 · 화면 설정", exact: true })).toBeVisible();
+  await expect(more.getByRole("button", { name: "모으기", exact: true })).toHaveCount(0);
   await expect(more.getByRole("button", { name: "차트 이미지 내려받기", exact: true })).toBeVisible();
 });
 

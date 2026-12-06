@@ -1,5 +1,6 @@
 import type { KeyOwnerPlace } from "../../api/generated/contract/KeyOwnerPlace";
 import type { KeyOwner, OwnerDetail } from "../../feed/direct/keyOwner";
+import { FORBIDDEN_PUBLIC_COPY } from "../../lib/publicCopy";
 
 export const SEATS_PER_KEY = 198;
 
@@ -43,16 +44,20 @@ export const seatHeadText = (keys: number): string => `계좌 ${keys}개 · 실�
 export const seatOverflowText = (keys: number): string => `실시간은 ${seatTotal(keys)}종목까지입니다. ${SEAT_OVERFLOW_ADVICE}`;
 export const seatUsageText = (used: number, keys: number, overflow: number): string => `자리 ${used} / ${seatTotal(keys)}${overflow > 0 ? ` · 넘친 종목 ${overflow}` : ""}`;
 
-const PLACE_NAME: Partial<Record<KeyOwnerPlace, string>> = { app: "앱", web: "다른 브라우저" };
+const PLACE_NAME: Readonly<Record<KeyOwnerPlace, string>> = {
+  app: "앱",
+  web: "다른 브라우저",
+  gateway: "다른 기기",
+};
 
 const sinceText = (sinceMs: number): string =>
   new Date(sinceMs).toLocaleString("ko-KR", { month: "long", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Seoul" });
 
 export function ownerText(owner: KeyOwner, detail: OwnerDetail | null): string {
   if (owner === "taken_over") return OWNER_TAKEN_OVER_TEXT;
-  const place = detail?.place === undefined ? undefined : PLACE_NAME[detail.place];
-  if (place === undefined) return OWNER_GENERIC_TEXT;
-  const since = detail?.sinceMs === undefined ? "" : `, ${sinceText(detail.sinceMs)} 부터`;
+  if (detail?.place === undefined) return OWNER_GENERIC_TEXT;
+  const place = PLACE_NAME[detail.place];
+  const since = detail.sinceMs === undefined ? "" : `, ${sinceText(detail.sinceMs)} 부터`;
   return `${OWNER_GENERIC_TEXT}(${place}${since})`;
 }
 
@@ -61,7 +66,11 @@ export const DIRECT_TEXTS: readonly string[] = [
   IP_CARD_TITLE, IP_CARD_TEXT, IP_GUIDE_TEXT, IP_CHECK_NOTICE, IP_CHECK_ACTION, IP_CHECK_FAILED_TEXT, IP_RECONNECT_ACTION,
   SEAT_OVERFLOW_ADVICE, SEAT_GROW_TEXT, SEAT_POPOVER_LABEL, KEYS_TITLE, ...Object.values(KEY_STATE_TEXT), KEY_RECONNECT_ACTION, KEY_SWITCH_LABEL, LIGHT_LABEL, LIGHT_HINT,
   seatChipText(2), seatHeadText(2), seatOverflowText(2), seatUsageText(3, 2, 1),
-  ownerText("elsewhere", { place: "app", sinceMs: 1_700_000_000_000 }), ownerText("elsewhere", { place: "web" }), ownerText("elsewhere", null), ownerText("taken_over", null),
+  ownerText("elsewhere", { place: "app", sinceMs: 1_700_000_000_000 }),
+  ownerText("elsewhere", { place: "web" }),
+  ownerText("elsewhere", { place: "gateway", sinceMs: 1_700_000_000_000 }),
+  ownerText("elsewhere", null),
+  ownerText("taken_over", null),
 ];
 
-export const FORBIDDEN_WORDS = /키움|한투|한국투자|8005|8050|1904|점검|장애/;
+export const FORBIDDEN_WORDS = FORBIDDEN_PUBLIC_COPY;

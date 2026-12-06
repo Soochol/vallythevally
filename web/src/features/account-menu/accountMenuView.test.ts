@@ -36,14 +36,13 @@ describe("accountMenuView", () => {
     expect(local.canLogout).toBe(false);
     expect(local.items.map((item) => item.id)).toEqual(["kiwoom", "general"]);
     expect(local.trigger.mark).toEqual({ kind: "local" });
-    expect(local.head.canRename).toBe(false);
   });
 
   it("signed_out이면 메뉴가 없고 상태를 모르면 설정 전용 메뉴다", () => {
     expect(view({ state: "signed_out" }, null)).toBeNull();
     const unknown = view(null, null)!;
     expect(unknown.items.map((item) => item.id)).toEqual(["kiwoom", "general"]);
-    expect([unknown.canLogout, unknown.head.canRename, unknown.trigger.label]).toEqual([false, false, "설정"]);
+    expect([unknown.canLogout, unknown.trigger.label]).toEqual([false, "설정"]);
   });
 
   it("설정 단축키 힌트는 단축키가 여는 첫 설정 항목에만 붙는다", () => {
@@ -60,19 +59,28 @@ describe("accountMenuView", () => {
     expect(view(signedIn, link("connected"))!.key.action).toBeNull();
   });
 
-  it("표시 이름이 없으면 공급자 이름과 계정 번호를 보인다", () => {
+  it("닉네임이 없으면 공급자 이름과 계정 번호를 보인다", () => {
     const head = view(signedIn, null)!.head;
     expect(head.title).toBe("Google 계정");
     expect(head.sub).toBe("Google 로그인 · 번호 3f9a12c0");
     expect(view(signedIn, null, "수진")!.head.title).toBe("수진");
   });
 
-  it("표시 이름이 없으면 로그인 때 받은 닉네임을 쓰고 표시 이름이 있으면 그쪽이 먼저다", () => {
+  it("직접 정한 이름이 없으면 로그인 때 받은 닉네임을 쓰고 직접 정한 이름이 있으면 그쪽이 먼저다", () => {
     const withNickname = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "별빛" })!;
     expect(withNickname.head.title).toBe("별빛");
     expect(withNickname.trigger.label).toContain("별빛 계정 메뉴");
     expect(withNickname.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
     expect(accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: "수진", nickname: "별빛" })!.head.title).toBe("수진");
     expect(accountMenuView({ status: { state: "local_only" }, link: null, publicMode: true, displayName: null, nickname: "별빛" })!.head.title).toBe("이 PC 전용");
+  });
+
+  it("공백과 제어 문자가 섞인 제공자 닉네임도 내 정보와 같게 정규화한다", () => {
+    const padded = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "  별\u200B빛  " })!;
+    expect(padded.head.title).toBe("별빛");
+    expect(padded.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
+    const controlOnly = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: " \u200B\u0000 " })!;
+    expect(controlOnly.head.title).toBe("Google 계정");
+    expect(controlOnly.trigger.mark).toMatchObject({ kind: "seed" });
   });
 });

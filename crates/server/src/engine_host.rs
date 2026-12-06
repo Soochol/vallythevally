@@ -275,7 +275,20 @@ impl Actor {
                         }
                     }
                     EngineEvent::Seats { pool, .. } => self.pool_halted = matches!(pool, PoolView::IpRegistrationNeeded { .. }),
-                    _ => {}
+                    EngineEvent::KeyAccount { .. }
+                    | EngineEvent::Session { .. }
+                    | EngineEvent::Market { .. }
+                    | EngineEvent::Account { .. }
+                    | EngineEvent::OrderSwitch { .. }
+                    | EngineEvent::OrderResult { .. }
+                    | EngineEvent::OrderUnresolved { .. }
+                    | EngineEvent::OrderManual { .. }
+                    | EngineEvent::OrderRefusal { .. }
+                    | EngineEvent::OrderResolved { .. }
+                    | EngineEvent::OrderOutsideEngine { .. }
+                    | EngineEvent::AccountQueryResult { .. }
+                    | EngineEvent::RestResult { .. }
+                    | EngineEvent::InvalidSymbols { .. } => {}
                 }
                 let _ = self.events.send(event);
             }

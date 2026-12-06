@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
+import { FORBIDDEN_PUBLIC_COPY, findPublicCopyViolations } from "../../lib/publicCopy";
 import { ORDER_LOCK_TEXT } from "../order/orderAccount";
-import { UNRESOLVED_FORBIDDEN_WORDS, UNRESOLVED_TEXTS } from "../order/unresolvedText";
+import { UNRESOLVED_TEXTS } from "../order/unresolvedText";
 import { PORTFOLIO_TEXTS } from "../portfolio/connection";
 import { BACK_TO_TODAY_TEXT, TODAY_ONLY_TEXT } from "../journal-page/TodayOnlyNotice";
 import { DIRECT_TEXTS, FORBIDDEN_WORDS } from "./copy";
@@ -13,15 +14,15 @@ const ALL_DIRECT_TEXTS: readonly (readonly [string, readonly string[]])[] = [
   ["주문 잠금", [ORDER_LOCK_TEXT]],
 ];
 
-test("직결 화면의 모든 문구에는 증권사 이름·코드·원문·점검·장애 표현이 없다", () => {
+test("직결 화면의 모든 문구에는 증권사 이름·코드·원문·점검·장애·게이트웨이 표현이 없다", () => {
   for (const [group, texts] of ALL_DIRECT_TEXTS) {
     expect(texts.length, group).toBeGreaterThan(0);
-    for (const text of texts) expect(text, `${group}: ${text}`).not.toMatch(FORBIDDEN_WORDS);
   }
+  expect(findPublicCopyViolations(ALL_DIRECT_TEXTS)).toEqual([]);
 });
 
-test("두 금지 낱말 목록은 같은 낱말을 막는다", () => {
-  expect(UNRESOLVED_FORBIDDEN_WORDS.source).toBe(FORBIDDEN_WORDS.source);
+test("직결 문구의 금지 낱말 목록은 공용 정의를 그대로 쓴다", () => {
+  expect(FORBIDDEN_WORDS).toBe(FORBIDDEN_PUBLIC_COPY);
 });
 
 test("기간 체결 안내는 정해진 문구 그대로다", () => {

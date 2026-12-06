@@ -28,7 +28,7 @@ test("계좌가 NXT·SOR를 지원하지 않으면 경로 칸에서 숨기고 KR
   gateway.capabilities = { ...BROKERS.kiwoom.trading, venues: ["krx"] };
   await openOrderWindow(page, scenario, false, "combined");
   await expect(win(page)).toHaveAttribute("data-venue", "krx");
-  await expect(status(page)).toContainText("이 계좌(키움)는 SOR 경로를 지원하지 않아 KRX로 바꿨습니다");
+  await expect(status(page)).toContainText("이 계좌는 SOR 경로를 지원하지 않아 KRX로 바꿨습니다");
   await routeButton(page).click();
   const routes = page.getByTestId("order-settings").getByRole("group", { name: "주문 경로" });
   await expect(routes.getByRole("button")).toHaveText(["KRX"]);
