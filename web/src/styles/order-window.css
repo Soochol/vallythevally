@@ -101,10 +101,10 @@
 .od-total[data-dragging] { opacity:.4; }
 .od-list-order { cursor:grab; touch-action:none; }
 .od-list-order:disabled, .od-list-order[data-disabled] { cursor:not-allowed; }
-.od-list-row { display:flex; align-items:center; gap:var(--s4); min-height:var(--size-32); padding:0 var(--s3); border-radius:var(--r-m); font-variant-numeric:tabular-nums; transition:background-color var(--dur-fast) var(--ease); }
+.od-list-row { display:flex; align-items:center; gap:var(--ctrl-gap); min-height:var(--ctrl-row); padding:0 var(--ctrl-pad-x); border-radius:var(--r-m); font-size:var(--ctrl-fs-b); font-variant-numeric:tabular-nums; transition:background-color var(--dur-fast) var(--ease); }
 .od-list-row:hover { background:var(--hover); }
 .od-list-value { flex:1; color:var(--text-2); }
-.od-list-cancel { height:var(--size-24); min-width:var(--size-48); padding:0 var(--s3); border:var(--size-1) solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius:var(--r-s); background:var(--danger-soft); color:var(--danger); font-size:var(--fs-xs); font-weight:600; transition:background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.od-list-cancel { height:var(--ctrl-xs); min-width:var(--size-48); padding:0 var(--ctrl-pad-x); border:var(--size-1) solid color-mix(in srgb, var(--danger) 45%, transparent); border-radius:var(--r-s); background:var(--danger-soft); color:var(--danger); font-size:var(--ctrl-fs-sub); font-weight:600; transition:background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
 .od-list-cancel:hover:not(:disabled) { background:color-mix(in srgb, var(--danger) 24%, transparent); border-color:var(--danger); }
 .od-list-cancel:disabled { border-color:var(--line); background:transparent; color:var(--text-3); cursor:not-allowed; }
 .od-total[data-empty] { opacity:.45; }
@@ -300,18 +300,18 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-gear:hover { background:var(--hover); color:var(--text); }
 .od-gear[aria-expanded=true] { background:var(--accent-soft); color:var(--accent); }
 .od-gear[data-warn] { color:var(--warning); }
-.ui-popover.od-settings-pop { display:flex; flex-direction:column; gap:var(--ctrl-gap); width:var(--ctrl-pop-w-sm); padding:var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
+.ui-popover.od-settings-pop { display:flex; flex-direction:column; gap:var(--ctrl-gap); width:var(--ctrl-pop-w-sm); padding:var(--ctrl-pad); font-size:var(--ctrl-fs-sub); }
 .od-settings-pop fieldset { margin:0; padding:0; border:0; min-width:0; }
 .od-settings-pop legend { margin-bottom:var(--ctrl-gap-s); padding:0; font-size:var(--ctrl-fs-sub); color:var(--text-2); }
 .od-settings-presets { display:grid; grid-template-columns:repeat(4, 1fr); gap:var(--ctrl-gap-s); }
-.od-settings-presets input { width:100%; min-width:0; height:var(--ctrl-s); padding:0 var(--s2); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:transparent; color:var(--text); font-size:var(--ctrl-fs-s); text-align:right; }
-.od-settings-flag { display:flex; align-items:center; gap:var(--ctrl-gap); min-height:var(--ctrl-xs); font-size:var(--ctrl-fs-s); color:var(--text); }
+.od-settings-presets input { width:100%; min-width:0; height:var(--ctrl-xs); padding:0 var(--s2); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:transparent; color:var(--text); font-size:var(--ctrl-fs-sub); text-align:right; }
+.od-settings-flag { display:flex; align-items:center; gap:var(--ctrl-gap); min-height:var(--ctrl-xs); font-size:var(--ctrl-fs-sub); color:var(--text); }
 .od-settings-flag small { color:var(--text-2); font-size:var(--ctrl-fs-sub); }
 .od-settings-head { margin:0; font-size:var(--ctrl-fs-sub); color:var(--text-2); }
 .od-spacing > .ui-density { margin-top:var(--size-6); }
 .od-spacing-seg { width:100%; flex-wrap:wrap; row-gap:var(--size-4); }
 .od-spacing-seg .ui-seg-item { gap:var(--size-4); font-variant-numeric:tabular-nums; }
-.od-settings-note { margin:var(--size-6) 0 0; color:var(--text-2); font-size:var(--ctrl-fs-sub); }
+.od-settings-note { margin:var(--size-6) 0 0; color:var(--text-2); font-size:var(--ctrl-fs-s); }
 
 .od-ladder[data-divider] .mw-lr:not([data-empty]) + .mw-lr:not([data-empty]) .od-cell { padding-top:var(--size-1); background-clip:content-box; }
 .od-ladder .mw-trade-price { margin-left:calc(var(--size-5) + var(--size-1)); }

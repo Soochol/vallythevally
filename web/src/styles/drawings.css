@@ -114,7 +114,9 @@
 .draw-quick-head { display:flex; align-items:center; justify-content:space-between; font-size:var(--ctrl-fs-sub); color:var(--text-2); }
 .draw-tpl-list { display:flex; flex-direction:column; gap:var(--size-2); max-height:var(--size-180); overflow-y:auto; }
 .draw-tpl-row { display:flex; align-items:center; gap:var(--ctrl-gap-s); }
-.draw-tpl-apply { flex:1; min-width:0; display:flex; align-items:center; gap:var(--ctrl-gap); height:var(--ctrl-m); padding:0 var(--ctrl-pad-x); border-radius:var(--r-s); text-align:left; font-size:var(--ctrl-fs-s); }
+.draw-tpl-apply { min-width:0; min-height:var(--ctrl-m); height:var(--ctrl-m); display:flex; align-items:center; gap:var(--ctrl-gap); padding:0 var(--ctrl-pad-x); border-radius:var(--r-s); text-align:left; font-size:var(--ctrl-fs-s); }
+.draw-tpl-row .draw-tpl-apply { flex:1; }
+.draw-tpl-actions .draw-tpl-apply { flex:0 0 auto; width:100%; }
 .draw-tpl-apply:hover { background:var(--hover); }
 .draw-tpl-apply[data-active] { background:var(--accent-soft); color:var(--accent); font-weight:600; }
 .draw-tpl-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -176,12 +178,12 @@
 .draw-field-stack label { display:flex; align-items:center; justify-content:space-between; gap:var(--size-10); }
 .draw-field-stack>label input[type=number] { width:calc(var(--size-60) + var(--size-20)); }
 .draw-toggle { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); min-height:var(--ctrl-row); }
-.draw-switch { width:auto; flex:none; }
+.draw-switch { width:auto; flex:none; min-height:var(--ctrl-xs); }
 .draw-input { min-height:var(--ctrl-m); padding:var(--ctrl-gap-s) var(--ctrl-pad-x); border:var(--size-1) solid var(--line); border-radius:var(--r-s); background:var(--bg); color:var(--text); font-size:var(--ctrl-fs-b); width:100%; }
 .draw-input:focus { outline:var(--size-1) solid var(--accent); border-color:var(--accent); }
 .draw-quick-chips { display:flex; flex-wrap:wrap; gap:var(--size-6); }
 .draw-level { display:grid; grid-template-columns:var(--size-36) var(--size-60) var(--size-24) minmax(var(--size-24),1fr) var(--size-24); gap:var(--size-8); align-items:center; min-height:var(--ctrl-row); }
-.draw-level .draw-input { min-height:var(--ctl-m); padding:0 var(--size-4); }
+.draw-level .draw-input { padding:0 var(--size-4); }
 .draw-level .icon-btn { width:var(--size-24); height:var(--size-24); }
 .draw-level .color-control[data-compact=true] .color-trigger { width:var(--size-24); height:var(--size-24); padding:var(--size-3); }
 .draw-line-sample { display:flex; align-items:center; height:var(--size-24); min-width:0; }

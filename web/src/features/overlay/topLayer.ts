@@ -1,4 +1,4 @@
-import { placeOverlay, type Placement, type Rect } from "./position";
+import { OVERLAY_GAP, placeOverlay, type Placement, type Rect } from "./position";
 interface Layer { panel: HTMLElement; options: LayerOptions }
 const layers: Layer[] = [];
 const PASSTHROUGH = "[data-layer-passthrough]";
@@ -63,8 +63,6 @@ export interface LayerOptions {
   blockChartKeys?: boolean;
   onClose(reason: "escape" | "outside"): void;
 }
-const FIT_MARGIN = 16;
-
 export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   const focusTarget = options.focusTarget ?? options.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   panel.setAttribute("popover", "manual");
@@ -80,14 +78,13 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   const place = () => {
     const anchor = options.anchor?.();
     if (!anchor) return;
-    const position = placeOverlay(anchor, panel.getBoundingClientRect(), { width: innerWidth, height: innerHeight }, options.placement);
+    if (panel.style.maxHeight) panel.style.maxHeight = "";
+    const naturalRect = panel.getBoundingClientRect();
+    const position = placeOverlay(anchor, naturalRect, { width: innerWidth, height: innerHeight }, options.placement);
     const top = Math.max(position.top, options.minTop?.() ?? 0);
-    if (top > position.top) {
-      const maxHeight = `${Math.max(0, innerHeight - top - FIT_MARGIN)}px`;
-      if (panel.style.maxHeight !== maxHeight) panel.style.maxHeight = maxHeight;
-    } else if (panel.style.maxHeight) {
-      panel.style.maxHeight = "";
-    }
+    const available = Math.floor(Math.max(0, innerHeight - top - OVERLAY_GAP));
+    const nextMaxHeight = top > position.top && naturalRect.height > available ? `${available}px` : "";
+    if (nextMaxHeight) panel.style.maxHeight = nextMaxHeight;
     const leftPx = `${position.left}px`;
     const topPx = `${top}px`;
     if (panel.style.left !== leftPx) panel.style.left = leftPx;

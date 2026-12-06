@@ -12,7 +12,7 @@
 .ui-dialog-row { display:grid; grid-template-columns:92px minmax(0, 1fr); align-items:start; gap:var(--ctrl-gap); }
 .ui-dialog-row-caption { color:var(--text-2); font-size:var(--ctrl-fs-s); line-height:var(--ctrl-m); }
 .ui-field { flex-shrink:0; min-height:var(--ctl-l); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--chart-bg); padding:var(--size-8) var(--size-8); outline:none; color:var(--text); transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-:where(.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel) .ui-field { padding:var(--ctrl-gap-s) var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); }
+:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .ui-field { padding:var(--ctrl-gap-s) var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); }
 .ui-field:focus { border-color:var(--accent); box-shadow:0 0 0 var(--size-2) var(--accent-soft); }
 .ui-field:disabled { border-style:dashed; border-color:var(--line-strong); background:var(--surface); color:var(--text-3); }
 .ui-field-cell .ui-field { padding-right:var(--size-120); }
@@ -38,6 +38,7 @@
   .ui-dialog-head { padding:var(--size-16) var(--size-16); }
   .ui-dialog-foot { padding:var(--size-16) var(--size-16); }
   .ui-tabs { gap:var(--size-16); padding-inline:var(--size-16); }
+  .ui-tabs button { min-height:var(--size-42); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ui-dialog { transition:none; }
@@ -92,6 +93,7 @@
 .ui-switch[data-size=sm] .ui-switch-track { width:var(--size-28); height:var(--size-16); }
 .ui-switch[data-size=sm] .ui-switch-track>span { top:var(--size-2); left:var(--size-2); width:var(--size-12); height:var(--size-12); }
 .ui-switch[data-size=sm][aria-checked=true] .ui-switch-track>span { left:var(--size-14); }
+:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .ui-switch { min-height:var(--ctrl-xs); }
 }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
