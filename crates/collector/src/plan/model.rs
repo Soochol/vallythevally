@@ -6,7 +6,7 @@ use crate::universe::Replacement;
 
 pub const FORMAT_VERSION: u32 = 1;
 pub const KEY_CAPACITY: usize = 190;
-pub const MARKET_TYPES: [RealType; 3] = [RealType::SectorIndex, RealType::SectorBreadth, RealType::MarketHours];
+pub const MARKET_TYPES: [RealType; 4] = [RealType::SectorIndex, RealType::SectorBreadth, RealType::MarketHours, RealType::VolatilityInterruption];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeyShare {

@@ -1,12 +1,11 @@
 use crate::plan::{KeyShare, PlanFile};
 use crate::protocol::{KeyName, RealType, Registration, RegistrationError};
 
-pub const STOCK_TYPES: [RealType; 8] = [
+pub const STOCK_TYPES: [RealType; 7] = [
     RealType::Trade,
     RealType::OrderBook,
     RealType::ProgramTrade,
     RealType::BrokerFlow,
-    RealType::VolatilityInterruption,
     RealType::ExpectedTrade,
     RealType::AfterHoursOrderBook,
     RealType::StockInfo,

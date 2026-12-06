@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 mod assignment;
 pub mod child;
 pub mod flow;
+pub mod hub;
 mod job;
 pub mod live_tap;
 pub mod micro;
@@ -25,6 +26,7 @@ mod wire;
 
 pub use assignment::{AssignedJob, Assignment, AssignmentError, AssignmentPath, AssignmentStore, KeyOptions, Reload, SharedJobsCheck, SharedJobsOff, SharedJobsState};
 pub use job::{JobCall, JobError, JobFuture, JobWindow, KiwoomLink, Market, SharedJob, Slice};
+pub use hub::HubTapSetting;
 pub use live_tap::{LiveTapConfig, LiveTapFeed, LiveTapWorker, spawn_live_tap};
 pub use runner::{JobLoop, LoopStats};
 pub use usage::{LimitEvidence, UsageLog, UsageMinute, UsagePoller, judge_limit, usage_path};
