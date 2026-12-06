@@ -6,7 +6,7 @@ import { useBookFeed } from "../book/useBookFeed";
 import { formatQuantity } from "../market-window/format";
 import type { BookLevel } from "../market-window/ladder";
 import { useShownVenue } from "../market-window/useShownVenue";
-import { EmptyState, Skeleton } from "../phone-ui";
+import { EmptyState, ErrorState, Skeleton } from "../phone-ui";
 import { useBeforeConnect } from "../status/beforeConnect";
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
@@ -50,7 +50,11 @@ export function LandscapeBookStrip({
         data-testid="phone-stock-landscape-book"
         className="phone-stock-land-book"
       >
-        <Skeleton label="호가 불러오는 중" shape="row" rows={4} />
+        {feed.snapshotFailed ? (
+          <ErrorState message="호가를 불러오지 못했습니다" retry={feed.retry} />
+        ) : (
+          <Skeleton label="호가 불러오는 중" shape="row" rows={4} />
+        )}
       </aside>
     );
   }

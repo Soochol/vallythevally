@@ -1,30 +1,37 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
 import { direction, formatPrice } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import { marketSocket } from "../../stores/realtime";
-import { resolveReplayPreviousClose } from "../book-replay/replay";
+import { useTradeHighlightThreshold } from "../../stores/ui";
+import { REPLAY_REASON, resolveReplayPreviousClose } from "../book-replay/replay";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
 import { useTradesReplay } from "../book-replay/useTradesReplay";
 import { useWorkspaceReplayCursor } from "../book-replay/useWorkspaceReplayCursor";
 import { formatQuantity } from "../market-window/format";
 import { MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
-import { tradeRows } from "../market-window/recentTrades";
 import { useShownVenue } from "../market-window/useShownVenue";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectCard } from "../status/BeforeConnectCard";
-import { formatSecond, type TradeRow } from "../trades/tape";
+import { DEFAULT_TRADE_HIGHLIGHT, isTradeHighlighted } from "../trades/highlight";
+import { formatSecond, type TradeRow, visibleEntries } from "../trades/tape";
+import { useOlderTrades } from "../trades/useOlderTrades";
 import { useTradeTape } from "../trades/useTradeTape";
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
-const WHALE_THRESHOLD_WON = 10_000_000;
 const MAX_VISIBLE_TRADES = 60;
 
 function formatWonCompact(won: number): string {
   if (won >= 100_000_000) return `${(won / 100_000_000).toFixed(1)}억`;
   return `${Math.round(won / 10_000).toLocaleString("ko-KR")}만`;
+}
+
+interface TradesContentSnapshot {
+  readonly mode: "live" | "past";
+  readonly rows: readonly TradeRow[];
+  readonly previousClose: number | null;
 }
 
 export interface StockTradesSectionProps {
@@ -43,8 +50,10 @@ export function StockTradesSection({
   const beforeConnect = useBeforeConnect();
   const venue = useShownVenue(code);
   const isIndex = isIndexCode(code);
-  const [whaleOnly, setWhaleOnly] = useState(false);
-  const minWon = whaleOnly ? WHALE_THRESHOLD_WON : 0;
+  const highlightThreshold = useTradeHighlightThreshold();
+  const filterThresholdWon = highlightThreshold ?? DEFAULT_TRADE_HIGHLIGHT.thresholdWon;
+  const [highlightOnly, setHighlightOnly] = useState(false);
+  const minWon = highlightOnly ? filterThresholdWon : 0;
 
   const replayEnabled = useBookReplayEnabled(code, cellId);
   const cursor = useWorkspaceReplayCursor(code, cellId);
@@ -52,8 +61,20 @@ export function StockTradesSection({
   const gated = beforeConnect !== null && tradesReplay.kind === "live";
   const liveTradesEnabled = !isIndex && liveActive && beforeConnect === null && tradesReplay.kind === "live";
 
-  const tape = useTradeTape(marketSocket, code, venue, 1, liveTradesEnabled);
-  const liveTrades = useMemo(() => tradeRows(tape.state, tape.state.historyVenue ?? venue), [tape.state, venue]);
+  const tape = useTradeTape(marketSocket, code, venue, undefined, liveTradesEnabled, minWon);
+  const effectiveVenue = tape.state.historyVenue ?? venue;
+  const loadOlder = useOlderTrades(code, effectiveVenue, minWon, liveTradesEnabled, tape.dispatch);
+  const liveView = useMemo(
+    () => (tradesReplay.kind === "live" ? visibleEntries(tape.state, effectiveVenue, minWon) : null),
+    [tradesReplay.kind, tape.state, effectiveVenue, minWon],
+  );
+  const liveTrades = useMemo(
+    () =>
+      liveView === null
+        ? []
+        : liveView.entries.filter((entry): entry is TradeRow => entry.kind === "trade"),
+    [liveView],
+  );
   const replayTrades = useMemo(
     () =>
       tradesReplay.kind === "past"
@@ -61,15 +82,36 @@ export function StockTradesSection({
         : [],
     [tradesReplay],
   );
-  const rows = useMemo(
-    () =>
-      tradesReplay.kind === "live"
-        ? whaleOnly
-          ? liveTrades.filter((row) => row.price * row.quantity >= WHALE_THRESHOLD_WON)
-          : liveTrades
-        : replayTrades,
-    [tradesReplay.kind, whaleOnly, liveTrades, replayTrades],
-  );
+
+  const bottom = liveView?.bottom ?? null;
+  const moreKey =
+    bottom?.kind === "more"
+      ? `${bottom.untilSecond}:${bottom.floorWon}:${bottom.cursor ?? ""}`
+      : null;
+  const lastRequestedMoreKeyRef = useRef<string | null>(null);
+  const lastMoreMinWonRef = useRef(minWon);
+  const bottomRef = useRef(bottom);
+  bottomRef.current = bottom;
+  const liveRowCountRef = useRef(liveTrades.length);
+  liveRowCountRef.current = liveTrades.length;
+
+  useEffect(() => {
+    if (lastMoreMinWonRef.current !== minWon) {
+      lastMoreMinWonRef.current = minWon;
+      lastRequestedMoreKeyRef.current = null;
+    }
+    if (!liveTradesEnabled || !tape.historyDone || !highlightOnly) {
+      lastRequestedMoreKeyRef.current = null;
+      return;
+    }
+    if (moreKey === null || lastRequestedMoreKeyRef.current === moreKey) return;
+    const currentBottom = bottomRef.current;
+    if (currentBottom?.kind !== "more") return;
+    if (liveRowCountRef.current < MAX_VISIBLE_TRADES) {
+      lastRequestedMoreKeyRef.current = moreKey;
+      loadOlder(currentBottom.untilSecond, currentBottom.floorWon, currentBottom.cursor);
+    }
+  }, [liveTradesEnabled, tape.historyDone, highlightOnly, minWon, moreKey, liveTrades.length, loadOlder]);
 
   const tradesPreviousClose =
     tradesReplay.kind === "past"
@@ -79,6 +121,41 @@ export function StockTradesSection({
           previousClose,
         )
       : previousClose;
+
+  const lastContentRef = useRef<TradesContentSnapshot | null>(null);
+  const currentContent: TradesContentSnapshot | null =
+    tradesReplay.kind === "past"
+      ? { mode: "past", rows: replayTrades, previousClose: tradesPreviousClose }
+      : tradesReplay.kind === "live"
+        ? { mode: "live", rows: liveTrades, previousClose: tradesPreviousClose }
+        : null;
+
+  if (currentContent !== null) {
+    if (currentContent.mode === "past" || currentContent.rows.length > 0) {
+      lastContentRef.current = currentContent;
+    }
+  } else if (tradesReplay.kind === "none" && tradesReplay.reason !== REPLAY_REASON.tradesLoading) {
+    lastContentRef.current = null;
+  }
+
+  const isTradesLoading = tradesReplay.kind === "none" && tradesReplay.reason === REPLAY_REASON.tradesLoading;
+  const shownContent = currentContent ?? (isTradesLoading ? lastContentRef.current : null);
+  const shownRows = shownContent?.rows ?? [];
+  const shownPreviousClose = shownContent?.previousClose ?? tradesPreviousClose;
+  const shownReplayReason =
+    shownContent === null && tradesReplay.kind === "none" && !isTradesLoading ? tradesReplay.reason : null;
+  const liveStatus: "loading" | "ready" | "failed" =
+    tradesReplay.kind === "live"
+      ? tape.history === "ready" && bottom?.kind === "loading" && shownRows.length === 0
+        ? "loading"
+        : tape.history
+      : isTradesLoading && shownContent === null
+        ? "loading"
+        : "ready";
+
+  const filterDisabled =
+    (shownContent === null && tradesReplay.kind === "none")
+    || (tradesReplay.kind === "live" && tape.history === "failed");
 
   if (isIndex) {
     return (
@@ -100,122 +177,144 @@ export function StockTradesSection({
         </div>
       ) : (
         <StockTradesList
-          rows={rows}
-          previousClose={tradesPreviousClose}
-          status={tradesReplay.kind === "live" ? tape.history : "ready"}
-          replayReason={tradesReplay.kind === "none" ? tradesReplay.reason : null}
-          isPast={tradesReplay.kind === "past"}
-          whaleOnly={whaleOnly}
-          onToggleWhaleOnly={() => setWhaleOnly((prev) => !prev)}
+          rows={shownRows}
+          previousClose={shownPreviousClose}
+          status={liveStatus}
+          replayReason={shownReplayReason}
+          isPast={shownContent?.mode === "past"}
+          highlightThreshold={highlightThreshold}
+          filterThresholdWon={filterThresholdWon}
+          highlightOnly={highlightOnly}
+          filterDisabled={filterDisabled}
+          onToggleHighlightOnly={() => setHighlightOnly((prev) => !prev)}
           onRetry={tape.retry}
         />
       )}
 
       {!gated && replayEnabled && (
         <MarketStatusSlot testId="phone-book-status-slot">
-          <ReplayStatusLine view={tradesReplay} subject="체결" showVenueBadge />
+          <ReplayStatusLine view={tradesReplay} subject="체결" showVenueBadge={false} />
         </MarketStatusSlot>
       )}
     </div>
   );
 }
 
-function StockTradesList({
-  rows,
-  previousClose,
-  status,
-  replayReason,
-  isPast,
-  whaleOnly,
-  onToggleWhaleOnly,
-  onRetry,
-}: {
+interface StockTradesListProps {
   readonly rows: readonly TradeRow[];
   readonly previousClose: number | null;
   readonly status: "loading" | "ready" | "failed";
   readonly replayReason: string | null;
   readonly isPast: boolean;
-  readonly whaleOnly: boolean;
-  readonly onToggleWhaleOnly: () => void;
+  readonly highlightThreshold: number | null;
+  readonly filterThresholdWon: number;
+  readonly highlightOnly: boolean;
+  readonly filterDisabled: boolean;
+  readonly onToggleHighlightOnly: () => void;
   readonly onRetry: () => void;
-}) {
-  const body =
-    replayReason !== null ? (
+}
+
+function emptyTradesTitle(highlightOnly: boolean, filterThresholdWon: number, isPast: boolean): string {
+  if (highlightOnly) return `${formatWonCompact(filterThresholdWon)}원 이상 체결이 없습니다`;
+  if (isPast) return "이 시각까지 기록된 체결이 없습니다";
+  return "체결 내역이 없습니다";
+}
+
+function renderTradesBody(props: StockTradesListProps) {
+  if (props.replayReason !== null) {
+    return (
       <div className="phone-stock-section-empty">
-        <EmptyState kind="none" title={replayReason} />
+        <EmptyState kind="none" title={props.replayReason} />
       </div>
-    ) : rows.length === 0 ? (
-      <div className="phone-stock-section-empty">
-        {status === "failed" ? (
-          <ErrorState message="체결을 불러오지 못했습니다" retry={onRetry} />
-        ) : status === "loading" ? (
-          <Skeleton label="체결 불러오는 중" shape="row" />
-        ) : (
-          <EmptyState
-            kind="none"
-            title={
-              whaleOnly
-                ? "1천만 원 이상 체결이 없습니다"
-                : isPast
-                  ? "이 시각까지 기록된 체결이 없습니다"
-                  : "체결 내역이 없습니다"
-            }
-          />
-        )}
-      </div>
-    ) : (
-      <>
-        <div className="phone-stock-trades-head">
-          <span>시각</span>
-          <span className="text-right">체결가</span>
-          <span className="text-right">체결량</span>
-          <span className="text-right">크기</span>
-        </div>
-        <div className="phone-stock-trades-scroll num" data-testid="phone-book-trades">
-          {rows.slice(0, MAX_VISIBLE_TRADES).map((row) => {
-            const priceDir =
-              previousClose !== null && previousClose > 0
-                ? direction(row.price - previousClose)
-                : row.side === "buy"
-                  ? "up"
-                  : row.side === "sell"
-                    ? "down"
-                    : "flat";
-            const qtyClass = row.side === "buy" ? "text-up" : row.side === "sell" ? "text-down" : "text-text";
-            const valueWon = row.price * row.quantity;
-            const isWhale = valueWon >= WHALE_THRESHOLD_WON;
-            return (
-              <div key={row.key} data-trade-row="" className="phone-stock-trade-row">
-                <span className="text-text-3">{formatSecond(row.secondOfDay)}</span>
-                <strong className={`text-right text-m font-[600] ${DIR_CLASS[priceDir]}`}>
-                  {formatPrice(row.price, false)}
-                </strong>
-                <span className={`text-right font-[500] ${qtyClass}`}>{formatQuantity(row.quantity)}</span>
-                <span className="text-right">
-                  {isWhale ? (
-                    <span className="phone-stock-whale-tag">{`고래 ${formatWonCompact(valueWon)}`}</span>
-                  ) : (
-                    <span className="text-xs text-text-3">—</span>
-                  )}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </>
     );
+  }
+  if (props.rows.length === 0) {
+    if (props.status === "failed") {
+      return (
+        <div className="phone-stock-section-empty">
+          <ErrorState message="체결을 불러오지 못했습니다" retry={props.onRetry} />
+        </div>
+      );
+    }
+    if (props.status === "loading") {
+      return (
+        <div className="phone-stock-section-empty">
+          <Skeleton label="체결 불러오는 중" shape="row" />
+        </div>
+      );
+    }
+    return (
+      <div className="phone-stock-section-empty">
+        <EmptyState
+          kind="none"
+          title={emptyTradesTitle(props.highlightOnly, props.filterThresholdWon, props.isPast)}
+        />
+      </div>
+    );
+  }
 
   return (
     <>
-      {body}
+      <div className="phone-stock-trades-head">
+        <span>시각</span>
+        <span className="text-right">체결가</span>
+        <span className="text-right">체결량</span>
+        <span className="text-right">크기</span>
+      </div>
+      <div className="phone-stock-trades-scroll num" data-testid="phone-book-trades">
+        {props.rows.slice(0, MAX_VISIBLE_TRADES).map((row) => {
+          const priceDir =
+            props.previousClose !== null && props.previousClose > 0
+              ? direction(row.price - props.previousClose)
+              : row.side === "buy"
+                ? "up"
+                : row.side === "sell"
+                  ? "down"
+                  : "flat";
+          const qtyClass = row.side === "buy" ? "text-up" : row.side === "sell" ? "text-down" : "text-text";
+          const valueWon = row.price * row.quantity;
+          const highlighted = isTradeHighlighted(row, props.highlightThreshold);
+          return (
+            <div
+              key={row.key}
+              data-trade-row=""
+              data-side={row.side}
+              data-hl={highlighted ? "" : undefined}
+              className="phone-stock-trade-row"
+            >
+              <span className="text-text-3">{formatSecond(row.secondOfDay)}</span>
+              <strong className={`text-right text-m font-[600] ${DIR_CLASS[priceDir]}`}>
+                {formatPrice(row.price, false)}
+              </strong>
+              <span className={`text-right font-[500] ${qtyClass}`}>{formatQuantity(row.quantity)}</span>
+              <span className="text-right">
+                {highlighted ? (
+                  <span className="phone-stock-whale-tag">{formatWonCompact(valueWon)}</span>
+                ) : (
+                  <span className="text-xs text-text-3">—</span>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+function StockTradesList(props: StockTradesListProps) {
+  return (
+    <>
+      {renderTradesBody(props)}
       <div className="phone-stock-trades-foot">
         <button
           type="button"
           className="phone-stock-filter-btn"
-          aria-pressed={whaleOnly}
-          onClick={onToggleWhaleOnly}
+          aria-pressed={props.highlightOnly}
+          disabled={props.filterDisabled}
+          onClick={props.onToggleHighlightOnly}
         >
-          고래만 보기
+          {`${formatWonCompact(props.filterThresholdWon)} 이상만`}
         </button>
       </div>
     </>
