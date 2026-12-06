@@ -1,17 +1,16 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useSymbolInfo } from "../../api/queries";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useUiStore } from "../../stores/ui";
-import { Freshness, type FreshnessClock } from "./Freshness";
+import { Freshness, type FreshnessSource, type FreshnessWaitState } from "./Freshness";
 import { usePageSlot } from "./pageSlot";
 import { useSendSymbol } from "./sendSymbol";
 import "./pageFrame.css";
 
 interface PageFrameProps {
   title: string;
-  freshness?: ReactNode;
-  fresh?: FreshnessClock;
+  freshness?: FreshnessSource;
   actions?: ReactNode;
   fullWidth?: boolean;
   children: ReactNode;
@@ -19,12 +18,16 @@ interface PageFrameProps {
 
 const WIDE_TOPBAR_QUERY = "(width >= 80rem) and (not ((height < 30rem) and (pointer: coarse)))";
 
-export function PageFrame({ title, freshness, fresh, actions, fullWidth = false, children }: PageFrameProps) {
+export function PageFrame({ title, freshness, actions, fullWidth = false, children }: PageFrameProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const inlineFreshness = useMediaQuery(WIDE_TOPBAR_QUERY);
   const slot = usePageSlot();
-  const hasStatus = fresh !== undefined || Boolean(freshness);
-  const status = hasStatus ? <Freshness clock={fresh}>{freshness}</Freshness> : null;
+  const waitRef = useRef<FreshnessWaitState | null>(null);
+  const hasStatus = freshness !== undefined;
+  useEffect(() => {
+    if (!hasStatus) waitRef.current = null;
+  }, [hasStatus]);
+  const status = hasStatus ? <Freshness source={freshness} waitRef={waitRef} /> : null;
   const topbarContent = (
     <>
       <h1 className="page-frame-title">{title}</h1>
