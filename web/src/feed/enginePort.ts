@@ -1,5 +1,6 @@
 import { isBroker, isBrokerAccount } from "../vault/brokerKeys";
 import type { AppOnlyAccountListing } from "../vault/engine/keys";
+import { decodeMarketBatch } from "../vault/engine/marketWire";
 import type { MarketTiming, OrderTiming } from "../vault/engine/portProtocol";
 import type { EngineAppEvent, EngineMarketData } from "../vault/engine/types";
 import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
@@ -242,7 +243,7 @@ export class EnginePort {
   }
 
   private receiveWorker(raw: unknown): void {
-    const reply = raw as { type?: unknown; version?: unknown; keys?: unknown; appOnly?: unknown; event?: unknown; data?: unknown; timing?: unknown; key?: unknown } | null;
+    const reply = raw as { type?: unknown; version?: unknown; keys?: unknown; appOnly?: unknown; event?: unknown; buffer?: unknown; timing?: unknown; key?: unknown } | null;
     if (typeof reply !== "object" || reply === null) return;
     if (typeof reply.type === "string" && WORKER_ROUTED_REPLIES.has(reply.type)) {
       if (this.deps.measure && this.deps.recordMeasure && this.deps.epochNow && reply.type === "order_result" && typeof reply.key === "string" && typeof reply.timing === "object" && reply.timing !== null) {
@@ -272,18 +273,17 @@ export class EnginePort {
         for (const sink of [...this.sinks]) sink.event?.(body);
         return;
       }
-      case "market": {
-        const data = reply.data;
-        if (!Array.isArray(data)) return;
-        const market = data as EngineMarketData[];
-        if (this.deps.measure && this.deps.recordMeasure && this.deps.epochNow && typeof reply.timing === "object" && reply.timing !== null) {
-          const t4 = this.deps.epochNow();
-          for (const sink of [...this.sinks]) sink.market?.(market);
-          const t5 = this.deps.epochNow();
-          this.deps.recordMeasure("market", { ...(reply.timing as MarketTiming), t4, t5, markers: marketMarkersOf(market) });
-          return;
-        }
+      case "market_bin": {
+        if (!(reply.buffer instanceof ArrayBuffer)) return;
+        const { measure, recordMeasure, epochNow } = this.deps;
+        const timing = measure && recordMeasure && epochNow && typeof reply.timing === "object" && reply.timing !== null ? (reply.timing as MarketTiming) : null;
+        const t4 = timing !== null && epochNow ? epochNow() : undefined;
+        const market = decodeMarketBatch(reply.buffer);
+        if (market === null) return;
         for (const sink of [...this.sinks]) sink.market?.(market);
+        if (timing !== null && t4 !== undefined && recordMeasure && epochNow) {
+          recordMeasure("market", { ...timing, t4, t5: epochNow(), markers: marketMarkersOf(market) });
+        }
         return;
       }
     }
