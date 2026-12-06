@@ -5,6 +5,7 @@ import { usePersistStore } from "../../stores/persist";
 import { useLadderDensity, useUiStore } from "../../stores/ui";
 import { CheckIcon, ChevronIcon, CopyIcon, DockIcon, Icon, PenIcon, PlusIcon, TrashIcon, UndoIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
+import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
 import { layoutCommands, useLayoutsStore } from "./controller";
 import { formatLayoutUpdatedAt, LayoutPreview } from "./LayoutPreview";
@@ -254,7 +255,11 @@ export function WorkspaceMenu() {
                       onFocus={() => setPreviewTarget({ kind: "saved", id: entry.id })}
                       onClick={() => { void layoutMenu.select(entry.id); }}
                     >
-                      <span className="ws-idx" aria-hidden="true">{index < 9 ? index + 1 : ""}</span>
+                      {index < 9 ? (
+                        <Kbd className="ws-idx" aria-hidden="true">{index + 1}</Kbd>
+                      ) : (
+                        <span className="ws-idx ws-idx-empty" aria-hidden="true" />
+                      )}
                       <span className="ws-row-main">
                         <span className="ws-row-name">{entry.name}</span>
                         {isCurrent && (
@@ -270,7 +275,7 @@ export function WorkspaceMenu() {
               </div>
               <div
                 role="group"
-                aria-label="틀에서 새로 만들기"
+                aria-label="새 레이아웃 만들기"
                 data-layout-presets=""
                 className="ws-new-group"
               >
@@ -376,6 +381,7 @@ export function WorkspaceMenu() {
               <span>다시 하기</span>
             </button>
             {!canRedo && <span id={redoReasonId} className="sr-only">{REDO_DISABLED_REASON}</span>}
+            {layouts.length > 1 && <span className="ws-foot-hint">숫자 키로 바로 열기</span>}
           </div>
         </Popover>
       )}

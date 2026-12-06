@@ -7,6 +7,7 @@ import { DEFAULT_LAYOUT, DEFAULT_LAYOUT_ID, useLayoutStore } from "../../stores/
 import { usePersistStore } from "../../stores/persist";
 import { useUiStore } from "../../stores/ui";
 import { useLayoutsStore } from "./controller";
+import { LayoutPreview, previewBoxes } from "./LayoutPreview";
 import { useLayoutMenuPresentation } from "./presentation";
 import { WorkspaceMenu } from "./WorkspaceMenu";
 
@@ -130,11 +131,11 @@ test("배치 되돌리기와 다시 하기는 팝오버를 유지하고 가지�
   expect(screen.queryByRole("menu", { name: "레이아웃" })).toBeNull();
 });
 
-test("틀에서 새로 만들기 묶음에 기본 틀만 보이고 호버 시 미리보기가 유지된다", async () => {
+test("새 레이아웃 만들기 묶음에 기본 틀만 보이고 호버 시 미리보기가 유지된다", async () => {
   render(<WorkspaceMenu />);
   fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
   const menu = await screen.findByRole("menu", { name: "레이아웃" });
-  const presetGroup = within(menu).getByRole("group", { name: "틀에서 새로 만들기" });
+  const presetGroup = within(menu).getByRole("group", { name: "새 레이아웃 만들기" });
   const presetItems = within(presetGroup).getAllByRole("menuitem");
   expect(presetItems.map((item) => item.getAttribute("data-preset-id"))).toEqual(["default"]);
 
@@ -191,4 +192,95 @@ test("레이아웃 메뉴 머리와 지금 레이아웃 칸, 고정 새 레이�
 
   fireEvent.click(saveAsBtn);
   expect(menu.querySelector(".ws-namer-label")?.textContent).toBe("복제 — 새 이름으로 저장");
+});
+
+test("미리보기 네모는 캔버스·도킹 묶음(+N)·떠 있는 창의 이름표를 싣고 불러오는 동안 빈 틀을 보인다", () => {
+  const canvasBoxes = previewBoxes({
+    windows: DEFAULT_LAYOUT.windows,
+    placement: DEFAULT_LAYOUT.placement,
+    mode: "canvas",
+    canvasArea: workArea(1280, 720),
+  });
+  expect(canvasBoxes.map((box) => box.label)).toEqual(["차트", "관심종목", "스크리너"]);
+
+  const dockBoxes = previewBoxes({
+    windows: [
+      { id: windowId("cell-0"), kind: "chart" },
+      { id: windowId("watchlist"), kind: "watchlist" },
+      { id: windowId("screener"), kind: "screener" },
+      { id: windowId("trades"), kind: "trades" },
+    ],
+    placement: {
+      v: 1,
+      dock: {
+        root: {
+          kind: "split",
+          dir: "row",
+          ratio: 0.7,
+          first: { kind: "group", id: "g1", tabs: [windowId("cell-0")], active: windowId("cell-0") },
+          second: { kind: "group", id: "g2", tabs: [windowId("watchlist"), windowId("screener")], active: windowId("screener") },
+        },
+        floats: [{ window: windowId("trades"), rect: { x: 0.2, y: 0.2, w: 0.3, h: 0.3 } }],
+      },
+      canvas: null,
+    },
+    mode: "dock",
+  });
+  expect(dockBoxes.map((box) => box.label)).toEqual(["차트", "스크리너 +1", "체결"]);
+
+  const { rerender, container } = render(
+    <LayoutPreview name="수급 추적" updatedLabel="어제 15:31" mode="dock" />,
+  );
+  const loadingMm = container.querySelector(".ws-mm.ws-mm-empty");
+  expect(loadingMm?.getAttribute("aria-hidden")).toBe("true");
+  expect(loadingMm?.textContent).toBe("불러오는 중");
+
+  rerender(
+    <LayoutPreview
+      name="기본"
+      updatedLabel="지금"
+      windows={DEFAULT_LAYOUT.windows}
+      placement={DEFAULT_LAYOUT.placement}
+      mode="canvas"
+      canvasArea={workArea(1280, 720)}
+    />,
+  );
+  expect(container.querySelector(".ws-mm-empty")).toBeNull();
+  const labels = [...container.querySelectorAll(".ws-mm-label")].map((el) => el.textContent);
+  expect(labels).toEqual(["차트", "관심종목", "스크리너"]);
+});
+
+test("레이아웃 1~9는 Kbd로 표시하고 10번째부터는 빈 자리를 두며 2개 이상일 때만 숫자 키 안내를 보인다", async () => {
+  const { unmount } = render(<WorkspaceMenu />);
+  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
+  const singleMenu = await screen.findByRole("menu", { name: "레이아웃" });
+  expect(singleMenu.textContent).not.toContain("숫자 키로 바로 열기");
+  unmount();
+
+  const manyLayouts = Array.from({ length: 11 }, (_, idx) => ({
+    id: idx === 0 ? DEFAULT_LAYOUT_ID : `01900000-0000-7000-8000-0000000002${String(idx).padStart(2, "0")}`,
+    name: idx === 0 ? "기본" : `레이아웃 ${idx + 1}`,
+    updatedAt: 1_762_650_000,
+  }));
+  vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(manyLayouts), { status: 200, headers: { "Content-Type": "application/json" } })));
+  useLayoutsStore.setState({ phase: "ready", layouts: manyLayouts });
+  useLayoutMenuPresentation.setState({ surface: { kind: "closed" }, focus: null });
+
+  render(<WorkspaceMenu />);
+  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
+  const multiMenu = await screen.findByRole("menu", { name: "레이아웃" });
+  expect(multiMenu.textContent).toContain("숫자 키로 바로 열기");
+
+  const listGroup = within(multiMenu).getByRole("group", { name: "레이아웃 목록" });
+  const rows = within(listGroup).getAllByRole("menuitemradio");
+  expect(rows).toHaveLength(11);
+  for (let i = 0; i < 9; i++) {
+    const kbd = rows[i]!.querySelector("kbd.ui-kbd.ws-idx");
+    expect(kbd?.textContent).toBe(String(i + 1));
+    expect(kbd?.getAttribute("aria-hidden")).toBe("true");
+  }
+  for (let i = 9; i < 11; i++) {
+    expect(rows[i]!.querySelector("kbd")).toBeNull();
+    expect(rows[i]!.querySelector(".ws-idx-empty")).not.toBeNull();
+  }
 });

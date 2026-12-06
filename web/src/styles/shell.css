@@ -286,6 +286,7 @@
 .ws-act-hint { padding:0 var(--size-5); border-radius:var(--r-s); background:var(--warning-soft); color:var(--warning); font-size:var(--ctrl-fs-s); font-variant-numeric:tabular-nums; }
 .ws-foot { display:flex; align-items:center; gap:var(--ctrl-gap-s); flex-wrap:wrap; padding:var(--ctrl-pad-x); border-top:var(--size-1) solid var(--line); }
 .ws-foot-title { font-size:var(--ctrl-fs-s); font-weight:600; color:var(--text-2); margin-right:var(--size-2); }
+.ws-foot-hint { margin-left:auto; font-size:var(--ctrl-fs-s); color:var(--text-2); white-space:nowrap; }
 .ws-namer { display:flex; flex-direction:column; gap:var(--ctrl-gap-s); flex:1 1 0; min-width:0; }
 .ws-namer-label { font-size:var(--ctrl-fs-s); font-weight:600; color:var(--text-2); }
 .ws-namer-row { display:flex; align-items:center; gap:var(--ctrl-gap-s); }
@@ -305,7 +306,8 @@
 .ws-row:focus-visible { box-shadow:inset 0 0 0 var(--size-1) var(--line-strong); outline:none; }
 .ws-row[aria-checked="true"] { color:var(--accent); font-weight:600; }
 .ws-row:disabled { color:var(--text-2); opacity:0.45; }
-.ws-idx { width:var(--size-12); flex:none; text-align:center; font-family:var(--font-mono); font-size:var(--ctrl-fs-s); color:var(--text-2); font-weight:400; }
+.ws-idx { flex:none; min-width:var(--size-18); height:var(--size-18); padding:0 var(--size-4); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); color:var(--text-2); font-family:var(--font-mono); font-size:var(--ctrl-fs-s); font-weight:400; line-height:1; }
+.ws-idx-empty { border-color:transparent; background:transparent; }
 .ws-row-main { display:inline-flex; align-items:center; gap:var(--ctrl-gap-s); flex:1 1 0; min-width:0; }
 .ws-row-name { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .ws-row-chk { display:inline-flex; flex:none; color:var(--text); }
@@ -316,11 +318,16 @@
 .ws-new-sub { min-width:0; overflow:hidden; text-overflow:ellipsis; font-size:var(--ctrl-fs-s); color:var(--text-2); font-weight:400; }
 .ws-prev { display:flex; flex-direction:column; gap:var(--ctrl-gap-s); padding:var(--ctrl-pad-x); border-left:var(--size-1) solid var(--line-subtle); min-width:0; }
 .ws-mm { position:relative; height:var(--size-84); background:var(--bg); border:var(--size-1) solid var(--line); border-radius:var(--r-s); overflow:hidden; flex:none; }
-.ws-mm-box { position:absolute; background:var(--raised); border:var(--size-1) solid var(--line-strong); }
+.ws-mm-empty { display:grid; place-items:center; }
+.ws-mm-loading { font-size:var(--ctrl-fs-s); color:var(--text-2); }
+.ws-mm-box { container-type:size; position:absolute; display:grid; place-items:center; overflow:hidden; padding:0 var(--size-2); background:var(--raised); border:var(--size-1) solid var(--line-strong); }
 .ws-mm-box[data-wide] { background:var(--accent-soft); border-color:color-mix(in srgb, var(--accent) 50%, transparent); }
-.ws-prev-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--ctrl-fs-s); font-weight:600; color:var(--text); }
-.ws-prev-meta { font-size:var(--ctrl-fs-sub); color:var(--text-3); }
-.ws-prev-chips { display:flex; flex-wrap:wrap; gap:var(--ctrl-gap-s) var(--ctrl-gap); font-size:var(--ctrl-fs-sub); color:var(--text-2); }
+.ws-mm-label { max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--fs-xs); line-height:1; color:var(--text-2); }
+@container (width < 1.75rem) { .ws-mm-label { display:none; } }
+@container (height < 1.125rem) { .ws-mm-label { display:none; } }
+.ws-prev-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--ctrl-fs-b); font-weight:600; color:var(--text); }
+.ws-prev-meta { font-size:var(--ctrl-fs-s); color:var(--text-2); font-variant-numeric:tabular-nums; }
+.ws-prev-chips { display:flex; flex-wrap:wrap; gap:var(--ctrl-gap-s) var(--ctrl-gap); font-size:var(--ctrl-fs-s); color:var(--text-2); }
 @media (width < 32rem) { .ws-body { grid-template-columns:minmax(0, 1fr); } .ws-prev { border-left:0; border-top:var(--size-1) solid var(--line-subtle); } }
 @media (prefers-reduced-motion: reduce) {
   .ws-pill-main,
