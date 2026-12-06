@@ -15,14 +15,14 @@ use tokio::time::{Instant, sleep_until};
 use super::api::{StatusApi, StatusSocket, serve};
 use super::child_slot::{ChildSlot, GoneOutcome, SlotTimer, SupervisedSlot, hash_prefix, next_slot_deadline, shut_down_slots, sleep_until_option};
 use super::handoff::{effective_plan, registrations_of};
-use super::journal::{Journal, JournalEvent, has_event, journal_path, kst_stamp};
+use super::journal::{Journal, JournalEvent, has_event, journal_path, kst_stamp, last_handoff};
 use super::process::{ChildMessage, Launcher};
 use super::settings::{Settings, SocketSetting};
 use super::status::{Alert, AlertKind, DaemonStatus, DayPhase, KeyState, KeyStatus, RestProgress, Today};
 use super::tokens::{Halted, Issue, IssueLane, KeyTokens};
 use crate::keys::{ActiveKey, KeyRole};
-use crate::plan::{PlanError, PlanFile, Violation, check_plan, read_plan};
-use crate::protocol::{Command, Event, HEARTBEAT_EVERY, KeyName, ProtocolError, Registration, RegistrationError, SessionState};
+use crate::plan::{PlanError, PlanFile, Violation, check_plan, read_plan, replace_plan};
+use crate::protocol::{Command, Event, HEARTBEAT_EVERY, HubTapLine, KeyName, ProtocolError, Registration, RegistrationError, SessionState};
 
 const ALERT_LIMIT: usize = 200;
 
@@ -157,6 +157,7 @@ struct KeyRuntime {
     reissue_at: Option<Instant>,
     batches: BTreeMap<(String, u32, u32), bool>,
     messages_per_second: Option<f64>,
+    hub: HubTapLine,
 }
 
 impl SupervisedSlot for KeyRuntime {
@@ -200,6 +201,10 @@ impl KeyRuntime {
             restarts: self.slot.restarts(),
             rest: RestProgress { planned_jobs: self.rest_jobs, finished_jobs: 0 },
             usage: None,
+            hub_connected: self.hub.connected,
+            hub_sent: self.hub.sent,
+            hub_dropped: self.hub.dropped,
+            hub_dropped_idle: self.hub.dropped_idle,
         }
     }
 }
@@ -227,12 +232,21 @@ pub struct Supervisor {
     market_open: MarketOpenWatch,
 }
 
-fn check_inputs(inputs: &Inputs) -> Result<(), StartError> {
+fn expected_plan_role(active_role: KeyRole, key: &KeyName, handoff: Option<&(KeyName, KeyName)>) -> KeyRole {
+    match handoff {
+        Some((from, _)) if key == from && active_role == KeyRole::Collecting => KeyRole::Spare,
+        Some((_, to)) if key == to && active_role == KeyRole::Spare => KeyRole::Collecting,
+        _ => active_role,
+    }
+}
+
+fn check_inputs(inputs: &Inputs, handoff: Option<&(KeyName, KeyName)>) -> Result<(), StartError> {
     for share in &inputs.plan.keys {
         let Some(active) = inputs.keys.iter().find(|key| key.identity.name == share.name) else {
             return Err(StartError::PlanKeyNotActive(share.name.clone()));
         };
-        if active.identity.role != share.role || active.identity.app_key_hash != share.app_key_hash {
+        let expected_role = expected_plan_role(active.identity.role, &share.name, handoff);
+        if expected_role != share.role || active.identity.app_key_hash != share.app_key_hash {
             return Err(StartError::PlanKeyDiffers(share.name.clone()));
         }
     }
@@ -253,7 +267,8 @@ fn check_inputs(inputs: &Inputs) -> Result<(), StartError> {
 
 impl Supervisor {
     pub fn start(inputs: Inputs, injected: Injected) -> Result<Supervisor, StartError> {
-        check_inputs(&inputs)?;
+        let handoff = last_handoff(&journal_path(&inputs.data_dir, inputs.plan.date));
+        check_inputs(&inputs, handoff.as_ref())?;
         let Inputs { plan, keys: active, data_dir, settings } = inputs;
         let journal = Journal::open(journal_path(&data_dir, plan.date)).map_err(StartError::Journal)?;
         let mut keys = Vec::new();
@@ -283,6 +298,7 @@ impl Supervisor {
                 reissue_at: None,
                 batches: BTreeMap::new(),
                 messages_per_second: None,
+                hub: HubTapLine::default(),
             });
         }
         let (inbox, inbox_source) = mpsc::unbounded_channel();
@@ -301,6 +317,7 @@ impl Supervisor {
         let date = plan.date;
         let mut alerts = plan_alerts(&plan);
         alerts.drain(..alerts.len().saturating_sub(ALERT_LIMIT));
+        let handed = handoff.as_ref().and_then(|(from, _)| keys.iter().position(|runtime| &runtime.name == from));
         Ok(Supervisor {
             date,
             data_dir,
@@ -320,7 +337,7 @@ impl Supervisor {
             status_socket,
             phase: DayPhase::default(),
             alerts,
-            handed: None,
+            handed,
             market_open: MarketOpenWatch::Off,
         })
     }
@@ -534,6 +551,7 @@ impl Supervisor {
                 key.sent_generation = None;
                 key.batches.clear();
                 key.messages_per_second = None;
+                key.hub = HubTapLine::default();
                 key.receiving = false;
                 key.down = false;
                 let (pid, restarts) = key.slot.attach_spawned(spawned, Instant::now(), &self.inbox, move |incarnation, message| {
@@ -588,13 +606,17 @@ impl Supervisor {
         if let Err(violation) = check_plan(&effective_plan(&self.plan, None)) {
             return skip(self, format!("인계 전 확인에서 계획이 틀렸습니다: {violation}"));
         }
-        if let Err(violation) = check_plan(&effective_plan(&self.plan, Some((&key, &receiver)))) {
+        let effective = effective_plan(&self.plan, Some((&key, &receiver)));
+        if let Err(violation) = check_plan(&effective) {
             return skip(self, format!("인계 뒤 계획이 틀립니다: {violation}"));
         }
         let Some(share) = self.plan.keys.iter().find(|share| share.name == key) else { return };
         let (stocks, market_types) = (share.stocks.clone(), share.market_types.clone());
         let moved = self.keys[from].handoff_share.clone();
-        self.plan = effective_plan(&self.plan, Some((&key, &receiver)));
+        self.plan = effective;
+        if let Err(error) = replace_plan(&self.data_dir, &self.plan) {
+            tracing::error!(%key, to = %receiver, %error, "인계 뒤 계획 파일을 다시 쓰지 못했습니다");
+        }
         self.keys[to].inherited_stocks = stocks.len();
         self.keys[to].inherited = moved;
         self.keys[from].handed_off = true;
@@ -772,6 +794,7 @@ impl Supervisor {
                 self.keys[index].sent_generation = None;
                 self.acquire_token(index);
             }
+            Event::HubTap(line) => self.keys[index].hub = line,
             Event::Usage { .. } | Event::JobStats { .. } | Event::Lanes { .. } | Event::Source(_) => {}
             Event::Halted { reason, action } => {
                 tracing::error!(%key, %reason, %action, "자식이 멈췄다고 알렸습니다");

@@ -1,0 +1,327 @@
+import { describe, expect, test } from "vitest";
+import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
+import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
+import type { OrderIntentOpenList } from "../../api/generated/contract/OrderIntentOpenList";
+import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
+import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
+import { toBase64url } from "../bytes";
+import { ENGINE_VERSION } from "../protocol";
+import { keyFingerprint, type StoredKey } from "../store";
+import { MARKET_COALESCE_MS, type BatcherTiming } from "./batcher";
+import { decodeMarketBatch } from "./marketWire";
+import type { IntentAnswer, JournalRecord, OrderAudit, OrderSwitchState } from "./orders";
+import type { ControlToWorker, WorkerToApp, WorkerToControl } from "./portProtocol";
+import { EngineService, type AppPort, type ControlPort, type RunningEngine, type VaultSignal, type WorkerStore } from "./service";
+import { FakeClock } from "./testkit";
+import type { EngineCommandWire, EngineEvent, EngineMarketData } from "./types";
+
+const ENDPOINTS = { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test/socket" };
+const AUDIT_ORIGIN = "https://app.synthetic.test";
+const STORED_A: StoredKey = { broker: "kiwoom", label: "주", appKey: "SYNTH-APPKEY-A", appSecret: "SYNTH-SECRET-A" };
+const STORED_B: StoredKey = { broker: "kiwoom", label: "보조", appKey: "SYNTH-APPKEY-B", appSecret: "SYNTH-SECRET-B" };
+const TARGET = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
+const PLACE: OrderCommand = { type: "place", target: TARGET, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70_000 }, quantity: 3 };
+const KEY_ORDER = "order-key-0000000001";
+const signed = (key = KEY_ORDER): SignedOrder => ({ deviceKey: "D".repeat(43), command: PLACE, idempotencyKey: key, signedAtMs: 1_700_000_000_000, signature: "S".repeat(86) });
+const signedSwitch = (enabled: boolean): SignedOrderSwitch => ({ deviceKey: "D".repeat(43), enabled, signedAtMs: 10, signature: "S".repeat(86) });
+const accepted = (orderNo: string): GatewayOutcome => ({ status: "ok", reply: { type: "order_accepted", orderNo, duplicate: false } });
+
+const idOf = async (key: StoredKey) => toBase64url(await keyFingerprint(key));
+
+class FakeControl implements ControlPort {
+  readonly got: WorkerToControl[] = [];
+  postMessage(message: WorkerToControl): void {
+    this.got.push(message);
+  }
+}
+
+class FakeAppPort implements AppPort {
+  readonly got: WorkerToApp[] = [];
+  readonly transfers: (readonly Transferable[] | undefined)[] = [];
+  postMessage(message: WorkerToApp, transfer?: Transferable[]): void {
+    this.got.push(message);
+    this.transfers.push(transfer);
+  }
+  types(): string[] {
+    return this.got.map((message) => message.type);
+  }
+}
+
+class MemoryStore implements WorkerStore {
+  storedKeys: StoredKey[] = [];
+  disabled: string[] = [];
+  journal: JournalRecord[] = [];
+  switchState: OrderSwitchState | null = null;
+  keys = () => Promise.resolve([...this.storedKeys]);
+  engineDisabledKeys = () => Promise.resolve([...this.disabled]);
+  saveEngineDisabledKeys = (fingerprints: readonly string[]) => {
+    this.disabled = [...fingerprints];
+    return Promise.resolve();
+  };
+  orderJournal = () => Promise.resolve([...this.journal]);
+  saveOrderJournal = (records: readonly JournalRecord[]) => {
+    this.journal = [...records];
+    return Promise.resolve();
+  };
+  engineOrderSwitch = () => Promise.resolve(this.switchState);
+  saveEngineOrderSwitch = (state: OrderSwitchState) => {
+    this.switchState = state;
+    return Promise.resolve();
+  };
+}
+
+class FakeAudit implements OrderAudit {
+  readonly intents: string[] = [];
+  readonly results: { key: string; result: unknown }[] = [];
+  readonly switches: boolean[] = [];
+  intentAnswer: IntentAnswer = { ok: true, state: "recorded" };
+  resultOk = true;
+  open: OrderIntentOpenList | null = { orders: [], claimed: [] };
+  intent = (req: Parameters<OrderAudit["intent"]>[0]) => {
+    this.intents.push(req.order.idempotencyKey);
+    return Promise.resolve(this.intentAnswer);
+  };
+  result = (req: Parameters<OrderAudit["result"]>[0]) => {
+    this.results.push({ key: req.idempotencyKey, result: req.result });
+    return Promise.resolve(this.resultOk);
+  };
+  switchChanged = (sw: SignedOrderSwitch) => {
+    this.switches.push(sw.enabled);
+    return Promise.resolve(true);
+  };
+  unresolved = () => Promise.resolve(this.open);
+}
+
+function rig(options: { owns?: boolean; failLoad?: boolean; keys?: StoredKey[]; disabled?: string[]; switchOn?: boolean } = {}) {
+  const clock = new FakeClock();
+  const store = new MemoryStore();
+  store.storedKeys = [...(options.keys ?? [])];
+  store.disabled = [...(options.disabled ?? [])];
+  if (options.switchOn) store.switchState = { enabled: true, signedAtMs: 5 };
+  const audit = new FakeAudit();
+  const commands: EngineCommandWire[] = [];
+  let onEvent: (event: EngineEvent, timing?: BatcherTiming) => void = () => undefined;
+  let starts = 0;
+  let triggerVaultSignal: (signal: VaultSignal) => void = () => undefined;
+  const tabWatchers = new Map<string, { onGone: () => void; cancelled: boolean }>();
+  const service = new EngineService({
+    now: () => clock.nowMs,
+    epochNow: () => clock.nowMs,
+    ownEngine: () => Promise.resolve(options.owns ?? true),
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+    openStore: () => Promise.resolve(store),
+    createAudit: () => audit,
+    watchTab: (lockName, onGone) => {
+      const entry = { onGone, cancelled: false };
+      tabWatchers.set(lockName, entry);
+      return () => {
+        entry.cancelled = true;
+      };
+    },
+    onVaultChange: (onSignal) => {
+      triggerVaultSignal = onSignal;
+      return () => undefined;
+    },
+    startEngine: (_bytes, endpoints, handler) => {
+      starts += 1;
+      expect(endpoints).toEqual(ENDPOINTS);
+      onEvent = handler;
+      if (options.failLoad) return Promise.reject(new Error("bad module"));
+      const engine: RunningEngine = { command: (command) => commands.push(command), dispose: () => undefined };
+      return Promise.resolve(engine);
+    },
+  });
+  const sendControl = (control: FakeControl, message: ControlToWorker, app?: FakeAppPort) => service.receiveControl(control, message, app);
+  const sendApp = (port: FakeAppPort, raw: unknown) => service.receiveApp(port, raw);
+  const attach = async (control: FakeControl, app: FakeAppPort, extra: { claimFirst?: boolean; measure?: boolean; tabLock?: string } = {}) => {
+    await sendControl(control, { type: "attach_app", endpoints: ENDPOINTS, auditOrigin: AUDIT_ORIGIN, ...extra }, app);
+  };
+  const start = async (app: FakeAppPort, extra: { claimFirst?: boolean; measure?: boolean; tabLock?: string } = {}) => {
+    const control = new FakeControl();
+    await attach(control, app, extra);
+    await sendControl(control, { type: "module", bytes: new ArrayBuffer(8) });
+    await flushMicrotasks();
+    return control;
+  };
+  return {
+    service,
+    clock,
+    store,
+    audit,
+    commands,
+    sendControl,
+    sendApp,
+    attach,
+    start,
+    emit: (event: EngineEvent, timing?: BatcherTiming) => onEvent(event, timing),
+    starts: () => starts,
+    vaultSignal: async (signal: VaultSignal) => {
+      triggerVaultSignal(signal);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    },
+    releaseTab: (lockName: string) => {
+      const entry = tabWatchers.get(lockName);
+      if (entry && !entry.cancelled) entry.onGone();
+    },
+  };
+}
+
+const flushMicrotasks = async () => {
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+};
+
+describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
+  test("탭 A가 주문한 뒤 닫혀도 워커가 결과를 감사에 보고하고 탭 B에 방송한다", async () => {
+    const r = rig({ keys: [STORED_A], switchOn: true });
+    const a = new FakeAppPort();
+    const b = new FakeAppPort();
+    await r.start(a, { tabLock: "tikk-engine-tab:a" });
+    await r.attach(new FakeControl(), b, { tabLock: "tikk-engine-tab:b" });
+    await r.sendApp(a, { type: "order", id: 1, order: signed() });
+    await r.sendApp(a, { type: "bye" });
+    r.emit({ type: "order_result", key: KEY_ORDER, outcome: accepted("0000999") } as EngineEvent);
+    await flushMicrotasks();
+    expect(r.audit.results).toEqual([{ key: KEY_ORDER, result: { result: "accepted", orderNo: "0000999" } }]);
+    expect(b.got).toContainEqual({ type: "order_event", event: { type: "order_result", key: KEY_ORDER, outcome: accepted("0000999") } });
+    expect(a.got.filter((message) => message.type === "order_result")).toEqual([]);
+  });
+
+  test("앱 포트 입구에서 모르는 명령과 깨진 모양을 거절하고 엔진에 넣지 않는다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const a = new FakeAppPort();
+    await r.start(a);
+    r.commands.length = 0;
+    await r.sendApp(a, { type: "command", id: 10, command: { type: "add_key", id: "A".repeat(43), key: {} } });
+    await r.sendApp(a, { type: "attach_app", id: 11 });
+    await r.sendApp(a, { type: "lock", id: 12 });
+    await r.sendApp(a, { type: "order", id: 13, order: { bad: true } });
+    await r.sendApp(a, "garbage");
+    expect(a.got.filter((message) => message.type === "failed")).toEqual([
+      { type: "failed", id: 10, code: "unknown_command" },
+      { type: "failed", id: 11, code: "unknown_command" },
+      { type: "failed", id: 12, code: "unknown_command" },
+      { type: "failed", id: 13, code: "unknown_command" },
+    ]);
+    expect(r.commands).toEqual([]);
+  });
+
+  test("한 탭이 잠그면 모든 포트에 locked를 알리고 진행 중 주문과 조회를 즉시 끝낸다", async () => {
+    const r = rig({ keys: [STORED_A], switchOn: true });
+    const a = new FakeAppPort();
+    const b = new FakeAppPort();
+    const controlA = await r.start(a);
+    await r.attach(new FakeControl(), b);
+    await r.sendApp(a, { type: "order", id: 10, order: signed() });
+    await r.sendApp(b, { type: "query", id: 11, target: TARGET, query: { type: "balance" } });
+    await r.sendControl(controlA, { type: "lock" });
+    expect(a.got).toContainEqual({ type: "locked" });
+    expect(b.got).toContainEqual({ type: "locked" });
+    expect(a.got).toContainEqual({ type: "order_result", id: 10, key: KEY_ORDER, outcome: { status: "err", error: { code: "unknown", manualActionRequired: true } } });
+    expect(b.got).toContainEqual({ type: "query_result", id: 11, outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } } });
+    expect(r.store.journal[0]?.state).toBe("sent");
+    await r.sendApp(a, { type: "order", id: 12, order: signed("order-key-0000000002") });
+    expect(a.got).toContainEqual({ type: "order_result", id: 12, key: "order-key-0000000002", outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } } });
+  });
+
+  test("새로 붙은 포트에는 끝나지 않은 주문과 수동 확인 대상과 스위치와 자리를 되풀이한다", async () => {
+    const r = rig({ keys: [STORED_A], switchOn: true });
+    const a = new FakeAppPort();
+    await r.start(a);
+    r.emit({ type: "order_unresolved", key: KEY_ORDER } as EngineEvent);
+    r.emit({ type: "order_manual", key: KEY_ORDER } as EngineEvent);
+    const late = new FakeAppPort();
+    await r.attach(new FakeControl(), late);
+    expect(late.got[0]).toEqual({ type: "ready", version: ENGINE_VERSION });
+    expect(late.got).toContainEqual({ type: "order_event", event: { type: "order_switch", enabled: true } });
+    expect(late.got).toContainEqual({ type: "order_event", event: { type: "order_unresolved", key: KEY_ORDER } });
+    expect(late.got).toContainEqual({ type: "order_event", event: { type: "order_manual", key: KEY_ORDER } });
+    r.emit({ type: "order_resolved", key: KEY_ORDER, orderNo: null, by: "user" } as EngineEvent);
+    const later = new FakeAppPort();
+    await r.attach(new FakeControl(), later);
+    expect(later.got.filter((message) => message.type === "order_event")).toEqual([{ type: "order_event", event: { type: "order_switch", enabled: true } }]);
+  });
+
+  test("탭 생존 잠금이 풀리면 그 포트를 내리고 그 탭만 원하던 종목을 뺀다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const a = new FakeAppPort();
+    const b = new FakeAppPort();
+    await r.start(a, { tabLock: "tikk-engine-tab:a" });
+    await r.attach(new FakeControl(), b, { tabLock: "tikk-engine-tab:b" });
+    await r.sendApp(a, { type: "command", command: { type: "want_symbols", symbols: ["005930", "000660"] } });
+    await r.sendApp(b, { type: "command", command: { type: "want_symbols", symbols: ["000660"] } });
+    r.commands.length = 0;
+    r.releaseTab("tikk-engine-tab:a");
+    expect(r.commands).toEqual([{ type: "want_symbols", symbols: ["000660"] }]);
+  });
+
+  test("저장소 키 바뀜 신호가 오면 다시 읽어 모든 포트에 방송하고, 잠금 신호도 반영한다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const a = new FakeAppPort();
+    const b = new FakeAppPort();
+    await r.start(a);
+    await r.attach(new FakeControl(), b);
+    r.store.storedKeys = [STORED_A, STORED_B];
+    await r.vaultSignal("changed");
+    const lastA = a.got.filter((message) => message.type === "keys").at(-1) as Extract<WorkerToApp, { type: "keys" }>;
+    const lastB = b.got.filter((message) => message.type === "keys").at(-1) as Extract<WorkerToApp, { type: "keys" }>;
+    expect(lastA.keys.map((key) => key.alias)).toEqual(["주", "보조"]);
+    expect(lastB.keys.map((key) => key.alias)).toEqual(["주", "보조"]);
+    await r.vaultSignal("lock");
+    expect(a.got).toContainEqual({ type: "locked" });
+    expect(b.got).toContainEqual({ type: "locked" });
+  });
+
+  test("한가한 첫 시세는 즉시 나가고 창 안 둘째는 4ms 끝에 나가며, 측정 표시가 없으면 timing 칸이 없다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const plain = new FakeAppPort();
+    const timed = new FakeAppPort();
+    await r.start(plain);
+    await r.attach(new FakeControl(), timed, { measure: true });
+    const id = await idOf(STORED_A);
+    const book = (atMs: number): EngineMarketData => ({ type: "book", symbol: "005930", venue: "combined", state: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: null } });
+    const trade = (atMs: number): EngineMarketData => ({ type: "trades", symbol: "005930", venue: "combined", prints: [{ atMs, price: 70_000, quantity: 1, side: "buy", venue: "krx" }] });
+
+    r.clock.advance(10);
+    const t3 = r.clock.nowMs;
+    r.emit({ type: "market", key: id, data: [book(1)] }, { t1: 8, t2: 9 });
+    const plainMarkets = plain.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
+    const timedMarkets = timed.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
+    expect(plainMarkets).toHaveLength(1);
+    expect("timing" in plainMarkets[0]!).toBe(false);
+    expect(timedMarkets[0]).toMatchObject({ type: "market_bin", timing: { t1: 8, t2: 9, t3 } });
+    expect(plainMarkets[0]!.buffer).not.toBe(timedMarkets[0]!.buffer);
+    expect(plain.transfers[plain.got.indexOf(plainMarkets[0]!)]).toEqual([plainMarkets[0]!.buffer]);
+    expect(timed.transfers[timed.got.indexOf(timedMarkets[0]!)]).toEqual([timedMarkets[0]!.buffer]);
+    expect(decodeMarketBatch(plainMarkets[0]!.buffer)).toEqual([book(1)]);
+    expect(decodeMarketBatch(timedMarkets[0]!.buffer)).toEqual([book(1)]);
+
+    r.clock.advance(1);
+    r.emit({ type: "market", key: id, data: [book(2), trade(2)] }, { t1: 10.5, t2: 11 });
+    expect(plain.got.filter((message) => message.type === "market_bin")).toHaveLength(1);
+    r.clock.advance(MARKET_COALESCE_MS - 1);
+    const secondPlain = plain.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
+    expect(secondPlain).toHaveLength(2);
+    expect(decodeMarketBatch(secondPlain[1]!.buffer)).toEqual([book(2), trade(2)]);
+  });
+
+  test("set_key_disabled·claimFirst·스위치·조회 명령이 워커에서 동작한다", async () => {
+    const r = rig({ keys: [STORED_A] });
+    const port = new FakeAppPort();
+    const id = await idOf(STORED_A);
+    await r.start(port, { claimFirst: true });
+    expect(r.commands.slice(0, 2)).toEqual([
+      { type: "set_key_disabled", id, disabled: true },
+      { type: "add_key", id, key: STORED_A },
+    ]);
+    await r.sendApp(port, { type: "command", command: { type: "key_owner", id, owned: true } });
+    await r.sendApp(port, { type: "command", command: { type: "set_key_disabled", id, disabled: true } });
+    expect(r.store.disabled).toEqual([id]);
+    await r.sendApp(port, { type: "order_switch", id: 1, signed: signedSwitch(true) });
+    expect(port.got).toContainEqual({ type: "done", id: 1 });
+    await r.sendApp(port, { type: "query", id: 2, target: TARGET, query: { type: "balance" } });
+    const queryWire = r.commands.find((command) => command.type === "query_account") as Extract<EngineCommandWire, { type: "query_account" }>;
+    r.emit({ type: "account_query_result", request: queryWire.request, outcome: { status: "ok", reply: { type: "done" } } } as EngineEvent);
+    expect(port.got).toContainEqual({ type: "query_result", id: 2, outcome: { status: "ok", reply: { type: "done" } } });
+  });
+});

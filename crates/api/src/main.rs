@@ -1,5 +1,5 @@
 use api::clock::SystemClock;
-use api::settings::{Settings, StoreSetting};
+use api::settings::{ScheduledRuns, Settings, StoreSetting};
 use api::store::Store;
 use contract::ticket::TicketSigner;
 use std::process::ExitCode;
@@ -28,21 +28,33 @@ async fn run() -> Result<(), String> {
         (Some(url), Some(token)) => Some(Arc::new(api::accumulate::HttpGateway::new(url, token.expose().to_owned()).map_err(|error| format!("게이트웨이 HTTP 클라이언트를 만들지 못했다: {error}"))?)),
         _ => None,
     };
-    if let (Some(gateway), Some(reads)) = (gateway.clone(), reads.clone()) {
-        let scheduler = api::accumulate::AccumulateScheduler {
-            store: store.clone(),
-            market: Arc::new(api::accumulate::ReadsMarket(reads)),
-            gateway,
-            clock: Arc::new(SystemClock),
-            cells: settings.config.cells,
-        };
-        api::accumulate::spawn(Arc::new(scheduler));
-        tracing::info!("모으기 예약 실행을 켰다");
+    match settings.scheduled_runs {
+        ScheduledRuns::On => {
+            if let (Some(gateway), Some(reads)) = (gateway.clone(), reads.clone()) {
+                let scheduler = api::accumulate::AccumulateScheduler {
+                    store: store.clone(),
+                    market: Arc::new(api::accumulate::ReadsMarket(reads)),
+                    gateway,
+                    clock: Arc::new(SystemClock),
+                    cells: settings.config.cells,
+                };
+                api::accumulate::spawn(Arc::new(scheduler));
+                tracing::info!("모으기 예약 실행을 켰다");
+            }
+        }
+        ScheduledRuns::Off => {
+            let revoked = api::accumulate::revoke_remaining_leases(&store, gateway.as_deref(), &SystemClock).await.map_err(|error| format!("남은 모으기 임대를 끝내지 못했다: {error}"))?;
+            tracing::info!(revoked, "모으기 예약 실행은 꺼져 있다(TIKK_API_ACCUMULATE=on으로 켠다)");
+        }
     }
+    let connector: Option<Arc<dyn api::connector::ConnectorVerifier>> = match settings.account_server.as_ref() {
+        Some(url) => Some(Arc::new(api::connector::AccountServerVerifier::new(url).map_err(|error| format!("계정 서버 확인기를 만들지 못했다: {error}"))?)),
+        None => None,
+    };
     let (stop, shutdown) = tokio::sync::watch::channel(false);
     let assist = api::script_assist::Assist::new(settings.assist.clone(), Arc::new(SystemClock));
     tracing::info!(enabled = settings.assist.settings.key.is_some(), model = %settings.assist.settings.model, "AI 스크립트 보조");
-    let app = api::router_with_assist(settings.config.clone(), store, signer, Arc::new(SystemClock), api::Extras { reads, gateway, shutdown, assist });
+    let app = api::router_with_assist(settings.config.clone(), store, signer, Arc::new(SystemClock), api::Extras { reads, gateway, shutdown, assist, connector });
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");
     axum::serve(listener, app).with_graceful_shutdown(async move {

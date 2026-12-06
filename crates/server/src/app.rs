@@ -42,7 +42,7 @@ use crate::screener::Screener;
 use crate::screener::store::Store;
 use crate::symbols::SymbolDirectory;
 use crate::system_routes::{SystemStartup, SystemState};
-use crate::kiwoom::key_file::{FileBases, KeyFile, KeyPaths, KisStartup, market_lane_key, startup_keys_with_kis};
+use crate::kiwoom::key_file::{FileBases, KeyFile, KeyPaths, KisStartup, kiwoom_lane_key, startup_keys_with_kis};
 use crate::kiwoom::keys::{KeyRing, KeySetup, KisFactory, Lane, LaneFactory};
 
 pub(crate) const DAILY_RESET_AT: TimeOfDay = match TimeOfDay::hms(7, 45, 0) {
@@ -341,6 +341,7 @@ async fn serve(config: Config, lock: &InstanceLock) -> ExitCode {
     let (operator, public) = tokio::join!(operator, public);
     started.state.wait_for_ws_drain(crate::ws::WS_DRAIN_TIMEOUT).await;
     started.state.wait_for_shutdown_tasks(crate::ws::WS_DRAIN_TIMEOUT).await;
+    started.state.keys.release_key_owners().await;
     if let Some(guard) = watchdog {
         guard.stop();
     }
@@ -452,11 +453,20 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     let kis_startup = KisStartup { env: config.kis_credentials.clone(), env_account: config.kis_account.clone(), token_base: kis_token_base.clone() };
     let startup = startup_keys_with_kis(config.kiwoom_credentials.clone(), kis_startup, &key_file, config.kiwoom_environment, &bases);
     let token_file_for = |paths: &KeyPaths| TokenFile::held(paths.token.clone(), lock.held()).with_environment(config.kiwoom_environment);
-    let market_key = market_lane_key(&startup.keys, startup.market.as_ref());
+    let market_key = kiwoom_lane_key(&startup.keys);
     let auth = match market_key {
         Some(key) => KiwoomAuth::new(key.credentials.app_key.clone(), key.credentials.app_secret.clone(), Some(token_file_for(&key.paths))),
         None => KiwoomAuth::keyless(Some(TokenFile::new(config.token_path.clone(), lock).with_environment(config.kiwoom_environment))),
     };
+    let key_owner_slot: crate::key_owner_client::KeyOwnerSlot = Arc::default();
+    let (kiwoom, engine_handle): (Arc<dyn Transport>, Option<crate::engine_host::EngineHandle>) = if config.engine_token_host {
+        let host = crate::engine_host::EngineHost::spawn(clock.clone(), Arc::new(crate::engine_host::TransportIo::new(kiwoom.clone())), None);
+        let handle = host.handle.clone();
+        (Arc::new(crate::engine_host::LeaseTransport::new(kiwoom, host.handle)), Some(handle))
+    } else {
+        (kiwoom, None)
+    };
+    let kiwoom: Arc<dyn Transport> = Arc::new(crate::key_owner_client::KeyOwnerTransport::new(kiwoom, key_owner_slot.clone()));
     let lane_transport = kiwoom.clone();
     let rest = match kiwoom_spacing {
         None => KiwoomRest::for_environment(kiwoom, auth, clock.clone(), config.kiwoom_environment),
@@ -510,7 +520,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
         }
     };
     let factory = LaneFactory { transport: lane_transport, clock: clock.clone(), environment: config.kiwoom_environment, spacing: kiwoom_spacing, ws_url: lane_ws_url, bases };
-    let key_setup = KeySetup { store: key_file, keys: startup.keys, market: startup.market, factory };
+    let key_setup = KeySetup { store: key_file, keys: startup.keys, factory };
     let kis_factory = kis.map(|transport| KisFactory { transport, clock: clock.clone(), token_base: kis_token_base, feed: kis_feed });
     let mut system = SystemStartup::new(key_setup, startup.file_problem, crate::api::SystemSettings::from_config(config)).with_duckdb_threads(config.duckdb_threads).with_public_ip(Arc::new(public_ip)).with_account(account).with_collector(collector).with_tailnet_hosts(config.tailnet_hosts.clone());
     if let Some(factory) = kis_factory {
@@ -521,6 +531,26 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     state.assist.install(crate::script_assist::AssistService::new(config.assist.clone()));
     state.system.bound(bound_addr);
     state.market_control.sync().await;
+    if state.system.account().is_linked() {
+        let installed = match (&config.order_audit_url, &config.account_state_path) {
+            (Some(api_url), Some(state_path)) => crate::order_audit::install::install(
+                &state,
+                api_url,
+                state_path.with_file_name("order-audit-device-key"),
+                clock.clone(),
+                key_owner_slot.clone(),
+                engine_handle.clone(),
+            ),
+            _ => Err("주문 기록 서버 주소가 설정되지 않았습니다".to_owned()),
+        };
+        match installed {
+            Ok(()) => tracing::info!("로그인한 앱의 주문은 서버에 의도를 먼저 기록하고 키 주인 표에 참여합니다"),
+            Err(error) => {
+                tracing::error!(error = %error, "서버에 주문 기록을 남길 수 없어 주문을 보내지 않습니다");
+                state.accounts.order_audit_slot().mark_unavailable();
+            }
+        }
+    }
     tokio::spawn(daily_maintenance(state.clone()));
     tokio::spawn(crate::account::sync::run(state.clone()));
     tokio::spawn(crate::collector::run(state.clone()));
@@ -835,5 +865,24 @@ mod tests {
 
         started.state.screener.fill_lost_listing().await;
         assert!(!db.exists());
+    }
+
+    #[tokio::test]
+    async fn linked_app_boots_and_closes_orders_when_audit_client_cannot_be_created() {
+        let dir = tempfile::tempdir().unwrap();
+        let account_path = dir.path().join("state").join("account.json");
+        let broken_key = crate::kiwoom::private_file::PrivateFile::new(account_path.with_file_name("order-audit-device-key"));
+        broken_key.write(b"corrupted-device-key").unwrap();
+        let config = test_config(
+            dir.path(),
+            &[
+                ("VALLY_ACCOUNT_SERVER_URL", "http://127.0.0.1:9".to_owned()),
+                ("VALLY_API_URL", "http://127.0.0.1:9".to_owned()),
+                ("VALLY_ACCOUNT_STATE_PATH", account_path.to_string_lossy().into_owned()),
+            ],
+        );
+        let lock = InstanceLock::acquire(&config.lock_path).unwrap();
+        let started = start(&config, &lock, detached_adapters()).await.expect("감사 클라이언트 실패로 앱 기동을 막지 않는다");
+        assert!(matches!(started.state.accounts.order_audit_slot().mode(), Some(crate::order_audit::OrderAuditMode::Unavailable)));
     }
 }

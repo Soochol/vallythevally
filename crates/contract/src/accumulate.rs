@@ -197,6 +197,7 @@ impl SignedAccumulateRule {
         self.rule.signing_input(self.signed_at_ms)
     }
 
+    #[cfg(feature = "sign")]
     pub fn verify(&self, key: &DevicePublicKey) -> Result<(), AccumulateRuleError> {
         self.rule.check(self.signed_at_ms)?;
         if key.fingerprint() != self.device_key {
@@ -271,6 +272,7 @@ impl std::fmt::Debug for LeaseBundle {
     }
 }
 
+#[cfg(feature = "sign")]
 impl LeaseBundle {
     pub fn valid(&self) -> bool {
         crate::envelope::validate_keys(&self.keys).is_ok()

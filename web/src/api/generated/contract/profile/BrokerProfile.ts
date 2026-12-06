@@ -8,4 +8,4 @@ import type { SecretRetention } from "./SecretRetention";
 import type { TokenPolicy } from "./TokenPolicy";
 import type { TradingCapabilities } from "./TradingCapabilities";
 
-export type BrokerProfile = { broker: Broker, wire: number, keyFields: Array<KeyField>, token: TokenPolicy, secretRetention: SecretRetention, egress: EgressRule, clientOrderId: ClientOrderId, trading: TradingCapabilities, mock: MockRule, };
+export type BrokerProfile = { broker: Broker, wire: number, keyFields: Array<KeyField>, token: TokenPolicy, secretRetention: SecretRetention, egress: EgressRule, clientOrderId: ClientOrderId, trading: TradingCapabilities, mock: MockRule, placement: { web: "direct" | "app_only", app: "direct", }, };

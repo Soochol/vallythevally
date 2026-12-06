@@ -2,10 +2,12 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { canCreateWindow, type WindowKind } from "../layout/kinds";
 import { readWizardProgress, type WizardStoredProgress } from "../features/key-wizard/flow";
 import { openKeyWizard, useWizardStore } from "../features/setup-wizard/wizardOpen";
+import { readDirectEnabled } from "../feed/direct/config";
 import { browserDeviceSigner } from "../feed/ticket";
 import type { GatewayLink } from "../gateway/protocol";
 import { gatewayRuntime } from "../gateway/start";
 import { useAccountStore } from "../stores/account";
+import { hasDirectAccount, useKeyPresenceStore } from "../stores/keyPresence";
 import { readVaultLocation } from "../vault-client/config";
 import { fetchBlob } from "../vault-client/sync";
 import { usePublicMode } from "./serverMode";
@@ -71,10 +73,21 @@ export function useGatewayOpen(enabled = true): boolean {
   return open;
 }
 
+export function hasOrderableAccount(directMode: boolean, engineHasAccount: boolean, gatewayOpen: boolean): boolean {
+  return directMode ? engineHasAccount : gatewayOpen;
+}
+
+export function useHasOrderableAccount(enabled = true): boolean {
+  const directMode = readDirectEnabled();
+  const gatewayOpen = useGatewayOpen(enabled && !directMode);
+  const engineHasAccount = useKeyPresenceStore(hasDirectAccount);
+  return hasOrderableAccount(directMode, engineHasAccount, gatewayOpen);
+}
+
 export function useIsKeyGated(kind: WindowKind): boolean {
   const publicMode = usePublicMode();
-  const gatewayOpen = useGatewayOpen(publicMode && KEY_GATED_KINDS.has(kind));
-  return isKeyGated(kind, publicMode, gatewayOpen);
+  const unlocked = useHasOrderableAccount(publicMode && KEY_GATED_KINDS.has(kind));
+  return isKeyGated(kind, publicMode, unlocked);
 }
 
 export interface KeyGateProps {
@@ -84,7 +97,7 @@ export interface KeyGateProps {
 }
 
 export function KeyGate({ title = KEY_GATE_TITLE, description = KEY_GATE_DESCRIPTION, children }: KeyGateProps = {}) {
-  const gatewayOpen = useGatewayOpen();
+  const unlocked = useHasOrderableAccount();
   const account = useAccountStore((s) => s.status);
   const accountId = account?.state === "signed_in" ? account.accountId : null;
   const wizardOpen = useWizardStore((s) => s.open);
@@ -93,7 +106,7 @@ export function KeyGate({ title = KEY_GATE_TITLE, description = KEY_GATE_DESCRIP
   const [hasRemoteVault, setHasRemoteVault] = useState(false);
 
   useEffect(() => {
-    if (gatewayOpen || accountId === null || readVaultLocation() === null) return;
+    if (unlocked || accountId === null || readVaultLocation() === null) return;
     if (blobCheck.current?.accountId !== accountId) {
       const promise = fetchBlob(browserDeviceSigner()).then(
         (view) => view !== null,
@@ -108,9 +121,9 @@ export function KeyGate({ title = KEY_GATE_TITLE, description = KEY_GATE_DESCRIP
     return () => {
       active = false;
     };
-  }, [accountId, gatewayOpen]);
+  }, [accountId, unlocked]);
 
-  if (gatewayOpen) return <>{children ?? null}</>;
+  if (unlocked) return <>{children ?? null}</>;
 
   const actionState = keyGateActionState(progress, hasRemoteVault);
 

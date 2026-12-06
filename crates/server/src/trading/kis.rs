@@ -581,12 +581,12 @@ impl Trading {
         Ok(by_day)
     }
 
-    pub(super) async fn kis_send_once(&self, desk: &KisDesk, outbound: &KisOutbound) -> (Result<KisPage, KisError>, bool) {
+    pub(super) async fn kis_send_once(&self, desk: &KisDesk, outbound: &KisOutbound, permit: crate::order_audit::SendPermit) -> (Result<KisPage, KisError>, bool, Option<crate::order_audit::AuditedIntent>) {
         let body = outbound.body(&desk.account);
         let open = self.open.clone();
         let once = SendOnce::new(Arc::new(move || open.load(Ordering::SeqCst)));
         let result = desk.rest.call(KisRequest::write_once(outbound.api(), Secret::new(body.to_string()), once.clone())).await;
-        (result, once.happened())
+        (result, once.happened(), permit.into_audited())
     }
 
     pub(super) async fn kis_price_band(&self, rest: &KisRest, code: StockCode) -> Result<Option<PriceBand>, TradingError> {

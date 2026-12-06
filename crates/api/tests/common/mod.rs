@@ -58,6 +58,9 @@ pub struct Options {
     pub catalog_editors: HashSet<AccountId>,
     pub catalog_token: Option<String>,
     pub assist: Option<AssistSetup>,
+    pub accumulate: api::settings::ScheduledRuns,
+    pub gateway_tickets: api::config::GatewayTickets,
+    pub connector: Option<Arc<dyn api::connector::ConnectorVerifier>>,
 }
 
 pub struct AssistSetup {
@@ -67,7 +70,7 @@ pub struct AssistSetup {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None, gateway: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None, assist: None }
+        Options { cells: CellPlan::new(2, 250).unwrap(), max_accounts: 100, reads: None, gateway: None, shutdown: None, catalog_editors: HashSet::new(), catalog_token: None, assist: None, accumulate: api::settings::ScheduledRuns::On, gateway_tickets: api::config::GatewayTickets::On, connector: None }
     }
 }
 
@@ -108,6 +111,8 @@ impl Harness {
             internal_token: Some(Secret::new(INTERNAL_TOKEN)),
             catalog_editors: options.catalog_editors,
             catalog_token: options.catalog_token.map(Secret::new),
+            accumulate: options.accumulate,
+            gateway_tickets: options.gateway_tickets,
         };
         let clock = Arc::new(ManualClock::new(START_SECS * 1000));
         let signer = TicketSigner::from_seed(&TICKET_SEED).unwrap();
@@ -115,7 +120,7 @@ impl Harness {
         let (store, store_url) = fresh_store_with_url().await;
         let mut stop = options.shutdown.clone().unwrap_or_else(|| tokio::sync::watch::channel(false).1);
         let assist = options.assist.map_or_else(api::script_assist::Assist::disabled, |setup| api::script_assist::Assist::with_provider(setup.config, setup.provider, clock.clone()));
-        let extras = api::Extras { reads: options.reads, gateway: options.gateway, shutdown: options.shutdown.unwrap_or_else(|| tokio::sync::watch::channel(false).1), assist };
+        let extras = api::Extras { reads: options.reads, gateway: options.gateway, shutdown: options.shutdown.unwrap_or_else(|| tokio::sync::watch::channel(false).1), assist, connector: options.connector };
         let app = api::router_with_assist(config.clone(), store.clone(), signer, clock.clone(), extras);
         let server = tokio::spawn(async move {
             axum::serve(listener, app)

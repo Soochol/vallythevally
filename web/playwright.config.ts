@@ -7,6 +7,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   fullyParallel: true,
   retries: 0,
+  grepInvert: process.argv.some((argument) => argument.includes("@measure")) ? undefined : /@measure/,
   timeout: 90_000,
   expect: { timeout: 15_000 },
   reporter: [["./e2e/budget-reporter.ts"], ["list"], ["html", { open: "never" }]],

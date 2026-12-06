@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+import argparse
+import datetime
+import ipaddress
+import json
+import os
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+KST = datetime.timezone(datetime.timedelta(hours=9))
+DEFAULT_API_ENV = "/etc/tikk/api.env"
+DEFAULT_BIND = "127.0.0.1:8790"
+DRAIN_PATH = "/internal/v1/gateway/drain-status"
+EXIT_STOPPABLE = 0
+EXIT_NOT_YET = 1
+EXIT_FAILED = 2
+
+
+class CheckFailed(Exception):
+    pass
+
+
+def read_env_file(path):
+    try:
+        text = Path(path).read_text()
+    except OSError as error:
+        raise CheckFailed(f"api env {path}를 읽지 못했습니다({error.strerror}). 서버 PC에서 권한이 있는 계정으로 돌리세요") from None
+    values = {}
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, _, value = line.partition("=")
+        values[name.strip()] = value.strip().strip('"').strip("'")
+    return values
+
+
+def loopback_url(url):
+    parsed = urllib.parse.urlparse(url)
+    host = parsed.hostname or ""
+    if parsed.scheme != "http":
+        raise CheckFailed("api 주소는 http 루프백이어야 합니다")
+    if host != "localhost":
+        try:
+            if not ipaddress.ip_address(host).is_loopback:
+                raise ValueError
+        except ValueError:
+            raise CheckFailed("api 주소는 루프백(127.0.0.1·localhost·::1)만 받습니다") from None
+    return url.rstrip("/")
+
+
+def calendar_dir(explicit):
+    if explicit:
+        return Path(explicit)
+    if os.environ.get("TIKK_CALENDAR_DIR"):
+        return Path(os.environ["TIKK_CALENDAR_DIR"])
+    data = os.environ.get("VALLY_DATA") or str(Path.home() / "vally-data" / "hoga")
+    return Path(data) / "calendar"
+
+
+class MarketCalendar:
+    def __init__(self, directory):
+        self.directory = Path(directory) if directory else None
+        self.overrides = {}
+        self.holidays = {}
+        self.files_used = False
+        if self.directory:
+            self.overrides = self._overrides()
+
+    def _json(self, name):
+        try:
+            return json.loads((self.directory / name).read_text())
+        except (OSError, ValueError):
+            return None
+
+    def _overrides(self):
+        file = self._json("overrides.json")
+        if not isinstance(file, dict) or file.get("version") != 1:
+            return {}
+        self.files_used = True
+        return {entry["date"]: entry["kind"] for entry in file.get("days", []) if isinstance(entry, dict) and "date" in entry and "kind" in entry}
+
+    def _holidays_of(self, year):
+        if year not in self.holidays:
+            file = self._json(f"holidays-{year}.json") if self.directory else None
+            usable = isinstance(file, dict) and file.get("version") == 1 and file.get("year") == year and file.get("holidays")
+            if usable:
+                self.files_used = True
+            self.holidays[year] = {entry["date"] for entry in file["holidays"]} if usable else set()
+        return self.holidays[year]
+
+    def closed(self, day):
+        key = day.year * 10000 + day.month * 100 + day.day
+        kind = self.overrides.get(key)
+        if kind == "open":
+            return False
+        if kind == "closed":
+            return True
+        if key in self._holidays_of(day.year):
+            return True
+        return day.weekday() >= 5
+
+    def is_trading_day(self, day):
+        return not self.closed(day)
+
+
+def window_start(today, days, market):
+    day = today
+    counted = 0
+    while counted < days:
+        day -= datetime.timedelta(days=1)
+        if market.is_trading_day(day):
+            counted += 1
+    return day
+
+
+def day_start_ms(day):
+    return int(datetime.datetime(day.year, day.month, day.day, tzinfo=KST).timestamp() * 1000)
+
+
+def fetch_drain(base_url, token, since_ms, timeout=10):
+    request = urllib.request.Request(f"{base_url}{DRAIN_PATH}?since_ms={since_ms}", headers={"authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = json.load(response)
+    except urllib.error.HTTPError as error:
+        raise CheckFailed(f"api가 {error.code}로 답했습니다") from None
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        reason = getattr(error, "reason", error)
+        raise CheckFailed(f"api를 부르지 못했습니다({reason})") from None
+    try:
+        events, unresolved = body["gatewayEvents"], body["unresolvedGatewayIntents"]
+        last = body.get("lastGatewayEventAtMs")
+    except (KeyError, TypeError):
+        raise CheckFailed("api 답에 gatewayEvents·unresolvedGatewayIntents가 없습니다") from None
+    if not all(isinstance(value, int) and not isinstance(value, bool) for value in (events, unresolved)) or not (last is None or isinstance(last, int)):
+        raise CheckFailed("api 답의 값 형식이 맞지 않습니다")
+    return events, last, unresolved
+
+
+def kst_text(ms):
+    return datetime.datetime.fromtimestamp(ms / 1000, KST).strftime("%Y-%m-%d %H:%M:%S KST")
+
+
+def format_table(rows):
+    width = max(len(name) for name, _ in rows)
+    return "\n".join(f"{name.ljust(width)}  {value}" for name, value in rows)
+
+
+def run_check(arguments, today=None, out=sys.stdout):
+    if arguments.since:
+        try:
+            start = datetime.date.fromisoformat(arguments.since)
+        except ValueError:
+            raise CheckFailed("--since는 YYYY-MM-DD여야 합니다") from None
+        basis = f"--since {arguments.since}"
+    else:
+        if arguments.days < 1:
+            raise CheckFailed("--days는 1 이상이어야 합니다")
+        market = MarketCalendar(calendar_dir(arguments.calendar_dir))
+        start = window_start(today or datetime.datetime.now(KST).date(), arguments.days, market)
+        source = "calendar 캐시" if market.files_used else "calendar 캐시 없음, 평일만 거래일로 셈"
+        basis = f"최근 {arguments.days}거래일({source})"
+    env = read_env_file(arguments.api_env)
+    token = env.get("TIKK_API_INTERNAL_TOKEN", "")
+    if not token:
+        raise CheckFailed(f"api env {arguments.api_env}에 TIKK_API_INTERNAL_TOKEN이 없습니다")
+    base_url = loopback_url(arguments.url or f"http://{env.get('TIKK_API_BIND', DEFAULT_BIND)}")
+    events, last, unresolved = fetch_drain(base_url, token, day_start_ms(start))
+    stoppable = events == 0 and unresolved == 0
+    print(format_table([
+        ("기준", f"{start.isoformat()} 00:00 KST부터, {basis}"),
+        ("게이트웨이 감사 사건(연결·해제·의도)", str(events)),
+        ("마지막 게이트웨이 사건", kst_text(last) if last is not None else "-"),
+        ("결과 없는 게이트웨이 의도", str(unresolved)),
+        ("판정", "정지 가능(둘 다 0)" if stoppable else "아직 아님"),
+    ]), file=out)
+    return EXIT_STOPPABLE if stoppable else EXIT_NOT_YET
+
+
+def parser():
+    top = argparse.ArgumentParser(prog="gw-stop", description="게이트웨이를 멈춰도 되는지 읽기만 해서 판정한다. 서비스·설정은 바꾸지 않는다")
+    commands = top.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("check", help="최근 N거래일 게이트웨이만 남기는 흔적(연결·해제·의도)과 결과 없는 게이트웨이 의도를 센다")
+    check.add_argument("--days", type=int, default=10)
+    check.add_argument("--since", help="거래일 대신 이 날(YYYY-MM-DD) 00:00 KST부터 센다")
+    check.add_argument("--url", help="api 내부 주소(루프백만). 기본은 api env의 TIKK_API_BIND")
+    check.add_argument("--api-env", default=os.environ.get("TIKK_GW_STOP_API_ENV", DEFAULT_API_ENV))
+    check.add_argument("--calendar-dir", help="holidays-YYYY.json·overrides.json이 있는 달력 폴더")
+    return top
+
+
+def main(argv=None):
+    arguments = parser().parse_args(argv)
+    try:
+        return run_check(arguments)
+    except CheckFailed as failure:
+        print(f"gw-stop: {failure}", file=sys.stderr)
+        return EXIT_FAILED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

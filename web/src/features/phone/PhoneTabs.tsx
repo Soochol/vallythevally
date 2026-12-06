@@ -1,19 +1,19 @@
 import { useNavigate } from "react-router";
+import { usePublicMode } from "../../public-mode/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { AccountAvatar } from "../account-menu/AccountAvatar";
 import { useAccountMenuView } from "../account-menu/useAccountMenuView";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { systemButtonSentence } from "../system-settings/kiwoomKeys";
 import { ChartIcon, ListIcon, MarketIcon, MoreIcon, SearchIcon } from "../icons";
-import { type PageId, pathOfPage } from "../page-rail/pages";
+import { type PageId, pathOfPage, phoneMorePagesFor } from "../page-rail/pages";
 
 const TAB_CLASS =
   "flex min-h-12 flex-col items-center justify-center gap-0.5 text-xs text-text-3 aria-[current=page]:text-accent aria-pressed:text-accent aria-expanded:text-accent phone-land:min-h-11";
 
-const MORE_PAGES: readonly PageId[] = ["heatmap", "etf", "journal", "backtest", "accumulate"];
-
 export function PhoneTabs({ page }: { page: PageId }) {
   const navigate = useNavigate();
+  const publicMode = usePublicMode();
   const accountView = useAccountMenuView();
   const link = useKiwoomLinkStore((s) => s.status);
   const dialogKind = useSelectionStore((s) => s.dialog?.kind ?? null);
@@ -28,7 +28,7 @@ export function PhoneTabs({ page }: { page: PageId }) {
   const screenerActive = onWorkspace && tab === "screener" && !modalActive;
   const chartCurrent = onWorkspace && tab === "chart" && !modalActive;
   const marketCurrent = page === "market" && !modalActive;
-  const morePageCurrent = MORE_PAGES.includes(page) && !modalActive;
+  const morePageCurrent = phoneMorePagesFor(publicMode).some((entry) => entry.id === page) && !modalActive;
 
   const openChart = () => {
     closeDialog();

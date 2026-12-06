@@ -17,11 +17,11 @@ describe("kindFamilies", () => {
     expect(Object.keys(KIND_FAMILIES)).toHaveLength(WINDOW_KIND_LIST.length);
   });
 
-  test("groupWindowKinds는 18개 창 종류를 정해진 묶음과 순서로 빠짐없이 나눈다", () => {
+  test("groupWindowKinds는 19개 창 종류를 정해진 묶음과 순서로 빠짐없이 나눈다", () => {
     const groups = groupWindowKinds(WINDOW_KIND_LIST);
     expect(groups).toEqual([
       { family: "chart", label: "차트·분석", kinds: ["chart", "indicators", "similar", "index_intraday"] },
-      { family: "tape", label: "호가·체결", kinds: ["book", "order", "trades", "whale", "tape_matrix", "premarket"] },
+      { family: "tape", label: "호가·체결", kinds: ["book", "order", "trades", "whale", "tape_matrix", "premarket", "portfolio"] },
       { family: "flow", label: "수급", kinds: ["program", "brokers", "investors"] },
       { family: "find", label: "종목 찾기", kinds: ["watchlist", "screener", "scanner", "ranking", "themes"] },
     ]);

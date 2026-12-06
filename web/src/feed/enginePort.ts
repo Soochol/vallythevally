@@ -1,0 +1,405 @@
+import { isBroker, isBrokerAccount } from "../vault/brokerKeys";
+import type { AppOnlyAccountListing } from "../vault/engine/keys";
+import { decodeMarketBatch } from "../vault/engine/marketWire";
+import type { MarketTiming, OrderTiming } from "../vault/engine/portProtocol";
+import type { EngineAppEvent, EngineMarketData } from "../vault/engine/types";
+import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
+import type { VaultLocation } from "../vault-client/config";
+
+export type EngineState = "off" | "starting" | "ready" | "unavailable";
+
+export const ENGINE_READY_WAIT_MS = 10_000;
+export const HIDDEN_RELEASE_MS = 60_000;
+
+const KEY_ID = /^[A-Za-z0-9_-]{43}$/;
+
+export interface EngineSink {
+  state?(state: EngineState): void;
+  keys?(keys: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
+  event?(event: EngineAppEvent): void;
+  market?(data: readonly EngineMarketData[]): void;
+  reply?(reply: EngineReply): void;
+}
+
+export type EngineReply = { readonly type: string; readonly id?: number; readonly [field: string]: unknown };
+
+export interface MarketMeasureEntry extends MarketTiming {
+  readonly t4: number;
+  readonly t5: number;
+  readonly markers: readonly (
+    | { readonly kind: "book"; readonly symbol: string; readonly totalAskQuantity: number }
+    | { readonly kind: "trades"; readonly symbol: string; readonly prices: readonly number[] }
+  )[];
+}
+
+export interface OrderMeasureEntry extends OrderTiming {
+  readonly key: string;
+  readonly tAppResult: number;
+}
+
+export interface MeasureBuffer {
+  readonly market: MarketMeasureEntry[];
+  readonly orders: OrderMeasureEntry[];
+}
+
+const WORKER_ROUTED_REPLIES: ReadonlySet<string> = new Set(["query_result", "order_result", "order_event", "done", "failed"]);
+const FRAME_ROUTED_REPLIES: ReadonlySet<string> = new Set(["public_ip", "failed"]);
+
+export interface WorkerPort {
+  postMessage(message: unknown): void;
+  set onmessage(handler: ((event: { readonly data: unknown }) => void) | null);
+  start(): void;
+  close(): void;
+}
+
+export interface VaultFrame {
+  readonly contentWindow: { postMessage(message: unknown, targetOrigin: string): void } | null;
+  remove(): void;
+}
+
+export interface PageVisibility {
+  hidden(): boolean;
+  onChange(handler: () => void): () => void;
+}
+
+export type FrameMessageEvent = Pick<MessageEvent, "origin" | "source" | "data"> & { readonly ports?: readonly WorkerPort[] };
+
+export interface EnginePortDeps {
+  readonly vault: VaultLocation;
+  readonly mountFrame: (url: string) => VaultFrame;
+  readonly listen: (handler: (event: FrameMessageEvent) => void) => () => void;
+  readonly setTimer: (run: () => void, ms: number) => unknown;
+  readonly clearTimer: (handle: unknown) => void;
+  readonly visibility: PageVisibility;
+  readonly measure?: boolean;
+  readonly epochNow?: () => number;
+  readonly recordMeasure?: (kind: "market" | "order", entry: MarketMeasureEntry | OrderMeasureEntry) => void;
+}
+
+export function listingsOf(value: unknown): EngineKeyListing[] {
+  if (!Array.isArray(value)) return [];
+  const listings: EngineKeyListing[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "object" || item === null) continue;
+    const { id, broker, alias, disabled } = item as { id?: unknown; broker?: unknown; alias?: unknown; disabled?: unknown };
+    if (typeof id !== "string" || !KEY_ID.test(id) || !isBroker(broker) || typeof alias !== "string") continue;
+    listings.push({ id, broker, alias, disabled: disabled === true });
+  }
+  return listings;
+}
+
+export function appOnlyOf(value: unknown): AppOnlyAccountListing[] {
+  if (!Array.isArray(value)) return [];
+  const items: AppOnlyAccountListing[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "object" || item === null) continue;
+    const { broker, brokerAccount, alias } = item as { broker?: unknown; brokerAccount?: unknown; alias?: unknown };
+    if (!isBroker(broker) || !isBrokerAccount(brokerAccount) || typeof alias !== "string") continue;
+    items.push({ broker, brokerAccount, alias });
+  }
+  return items;
+}
+
+function marketMarkersOf(data: readonly EngineMarketData[]): MarketMeasureEntry["markers"] {
+  const markers: MarketMeasureEntry["markers"][number][] = [];
+  for (const item of data) {
+    if (item.type === "book") markers.push({ kind: "book", symbol: item.symbol, totalAskQuantity: item.state.totalAskQuantity });
+    else if (item.type === "trades" && item.prints.length > 0) markers.push({ kind: "trades", symbol: item.symbol, prices: item.prints.map((print) => print.price) });
+  }
+  return markers;
+}
+
+export class EnginePort {
+  private readonly sinks = new Set<EngineSink>();
+  private frame: VaultFrame | null = null;
+  private workerPort: WorkerPort | null = null;
+  private stopListening: (() => void) | null = null;
+  private stopVisibility: (() => void) | null = null;
+  private current: EngineState = "off";
+  private nextId = 1;
+  private lastWants: readonly string[] = [];
+  private released = false;
+  private readyTimer: unknown = null;
+  private hiddenTimer: unknown = null;
+
+  constructor(private readonly deps: EnginePortDeps) {}
+
+  get state(): EngineState {
+    return this.current;
+  }
+
+  get isMeasuring(): boolean {
+    return this.deps.measure === true;
+  }
+
+  subscribe(sink: EngineSink): () => void {
+    this.sinks.add(sink);
+    sink.state?.(this.current);
+    return () => this.sinks.delete(sink);
+  }
+
+  start(): void {
+    if (this.frame !== null) return;
+    this.stopListening = this.deps.listen((event) => this.receiveFrame(event));
+    this.stopVisibility = this.deps.visibility.onChange(() => this.visibilityChanged());
+    this.frame = this.deps.mountFrame(this.deps.vault.url);
+  }
+
+  stop(): void {
+    this.stopListening?.();
+    this.stopVisibility?.();
+    this.stopListening = null;
+    this.stopVisibility = null;
+    this.clearTimers();
+    this.closeWorkerPort();
+    this.frame?.remove();
+    this.frame = null;
+    this.released = false;
+    this.lastWants = [];
+    this.setState("off");
+  }
+
+  command(command: EngineAppCommand): void {
+    if (command.type === "want_symbols") {
+      this.lastWants = command.symbols;
+      if (this.released) return;
+    }
+    if ((this.current !== "starting" && this.current !== "ready") || this.workerPort === null) return;
+    this.workerPort.postMessage({ type: "command", id: this.nextId++, command });
+  }
+
+  request(message: Record<string, unknown>): number | null {
+    if (this.current !== "ready") return null;
+    if (message.type === "public_ip") {
+      if (this.frame === null) return null;
+      const id = this.nextId++;
+      this.frame.contentWindow?.postMessage({ ...message, id }, this.deps.vault.origin);
+      return id;
+    }
+    if (this.workerPort === null) return null;
+    const id = this.nextId++;
+    this.workerPort.postMessage({ ...message, id });
+    return id;
+  }
+
+  private postFrame(message: Record<string, unknown>): void {
+    this.frame?.contentWindow?.postMessage({ ...message, id: this.nextId++ }, this.deps.vault.origin);
+  }
+
+  private closeWorkerPort(): void {
+    const port = this.workerPort;
+    if (!port) return;
+    this.workerPort = null;
+    port.onmessage = null;
+    try {
+      port.postMessage({ type: "bye" });
+    } finally {
+      port.close();
+    }
+  }
+
+  private setState(next: EngineState): void {
+    if (this.current === next) return;
+    this.current = next;
+    for (const sink of [...this.sinks]) sink.state?.(next);
+  }
+
+  private clearTimers(): void {
+    if (this.readyTimer !== null) this.deps.clearTimer(this.readyTimer);
+    if (this.hiddenTimer !== null) this.deps.clearTimer(this.hiddenTimer);
+    this.readyTimer = null;
+    this.hiddenTimer = null;
+  }
+
+  private receiveFrame(event: FrameMessageEvent): void {
+    const frame = this.frame;
+    if (frame === null || event.origin !== this.deps.vault.origin || event.source === null || event.source !== frame.contentWindow) return;
+    const reply = event.data as { type?: unknown; version?: unknown; status?: VaultStatus } | null;
+    if (typeof reply !== "object" || reply === null) return;
+    if (typeof reply.type === "string" && FRAME_ROUTED_REPLIES.has(reply.type)) {
+      for (const sink of [...this.sinks]) sink.reply?.(reply as EngineReply);
+      return;
+    }
+    switch (reply.type) {
+      case "ready":
+      case "changed":
+        return this.vaultStatus(reply.status);
+      case "engine_port": {
+        const port = event.ports?.[0];
+        if (!port || reply.version !== ENGINE_VERSION) return this.unavailable();
+        this.bindWorkerPort(port);
+        return;
+      }
+      case "engine_unavailable":
+        return this.unavailable();
+    }
+  }
+
+  private bindWorkerPort(port: WorkerPort): void {
+    this.closeWorkerPort();
+    this.workerPort = port;
+    port.onmessage = (event) => this.receiveWorker(event.data);
+    port.start();
+  }
+
+  private receiveWorker(raw: unknown): void {
+    const reply = raw as { type?: unknown; version?: unknown; keys?: unknown; appOnly?: unknown; event?: unknown; buffer?: unknown; timing?: unknown; key?: unknown } | null;
+    if (typeof reply !== "object" || reply === null) return;
+    if (typeof reply.type === "string" && WORKER_ROUTED_REPLIES.has(reply.type)) {
+      if (this.deps.measure && this.deps.recordMeasure && this.deps.epochNow && reply.type === "order_result" && typeof reply.key === "string" && typeof reply.timing === "object" && reply.timing !== null) {
+        this.deps.recordMeasure("order", { ...(reply.timing as OrderTiming), key: reply.key, tAppResult: this.deps.epochNow() });
+      }
+      for (const sink of [...this.sinks]) sink.reply?.(reply as EngineReply);
+      return;
+    }
+    switch (reply.type) {
+      case "ready":
+        if (reply.version !== ENGINE_VERSION) return this.unavailable();
+        return this.engineReady();
+      case "unavailable":
+        return this.unavailable();
+      case "locked":
+        for (const sink of [...this.sinks]) sink.keys?.([], []);
+        return;
+      case "keys": {
+        const keys = listingsOf(reply.keys);
+        const appOnly = appOnlyOf(reply.appOnly);
+        for (const sink of [...this.sinks]) sink.keys?.(keys, appOnly);
+        return;
+      }
+      case "event": {
+        const body = reply.event as EngineAppEvent | undefined;
+        if (typeof body !== "object" || body === null) return;
+        for (const sink of [...this.sinks]) sink.event?.(body);
+        return;
+      }
+      case "market_bin": {
+        if (!(reply.buffer instanceof ArrayBuffer)) return;
+        const { measure, recordMeasure, epochNow } = this.deps;
+        const timing = measure && recordMeasure && epochNow && typeof reply.timing === "object" && reply.timing !== null ? (reply.timing as MarketTiming) : null;
+        const t4 = timing !== null && epochNow ? epochNow() : undefined;
+        const market = decodeMarketBatch(reply.buffer);
+        if (market === null) return;
+        for (const sink of [...this.sinks]) sink.market?.(market);
+        if (timing !== null && t4 !== undefined && recordMeasure && epochNow) {
+          recordMeasure("market", { ...timing, t4, t5: epochNow(), markers: marketMarkersOf(market) });
+        }
+        return;
+      }
+    }
+  }
+
+  private vaultStatus(status: VaultStatus | undefined): void {
+    if (this.current !== "off" || !status || !(status.keys > 0)) return;
+    this.setState("starting");
+    this.readyTimer = this.deps.setTimer(() => {
+      this.readyTimer = null;
+      if (this.current === "starting") this.unavailable();
+    }, ENGINE_READY_WAIT_MS);
+    this.postFrame({
+      type: "engine_hello",
+      version: ENGINE_VERSION,
+      claimFirst: true,
+      ...(this.deps.measure ? { measure: true } : {}),
+    });
+  }
+
+  private engineReady(): void {
+    if (this.current !== "starting") return;
+    if (this.readyTimer !== null) this.deps.clearTimer(this.readyTimer);
+    this.readyTimer = null;
+    this.setState("ready");
+    if (!this.released && this.lastWants.length > 0 && this.workerPort !== null) {
+      this.workerPort.postMessage({ type: "command", id: this.nextId++, command: { type: "want_symbols", symbols: this.lastWants } });
+    }
+  }
+
+  private unavailable(): void {
+    if (this.readyTimer !== null) this.deps.clearTimer(this.readyTimer);
+    this.readyTimer = null;
+    this.closeWorkerPort();
+    this.setState("unavailable");
+  }
+
+  private visibilityChanged(): void {
+    if (this.deps.visibility.hidden()) {
+      if (this.hiddenTimer !== null || this.released) return;
+      this.hiddenTimer = this.deps.setTimer(() => {
+        this.hiddenTimer = null;
+        if (!this.deps.visibility.hidden()) return;
+        this.released = true;
+        if ((this.current === "ready" || this.current === "starting") && this.workerPort !== null) {
+          this.workerPort.postMessage({ type: "command", id: this.nextId++, command: { type: "want_symbols", symbols: [] } });
+        }
+      }, HIDDEN_RELEASE_MS);
+      return;
+    }
+    if (this.hiddenTimer !== null) this.deps.clearTimer(this.hiddenTimer);
+    this.hiddenTimer = null;
+    if (!this.released) return;
+    this.released = false;
+    if ((this.current === "ready" || this.current === "starting") && this.lastWants.length > 0 && this.workerPort !== null) {
+      this.workerPort.postMessage({ type: "command", id: this.nextId++, command: { type: "want_symbols", symbols: this.lastWants } });
+    }
+  }
+}
+
+export function measureMetaOn(doc: Pick<Document, "querySelector"> | null = typeof document === "undefined" ? null : document): boolean {
+  return doc?.querySelector('meta[name="tikk-measure"]')?.getAttribute("content") === "on";
+}
+
+export function browserEnginePortDeps(vault: VaultLocation): EnginePortDeps {
+  const measure = measureMetaOn();
+  const buffer: MeasureBuffer | null = measure ? { market: [], orders: [] } : null;
+  if (buffer) (window as unknown as { __tikkMeasure?: MeasureBuffer }).__tikkMeasure = buffer;
+  return {
+    vault,
+    mountFrame: (url) => {
+      const frame = document.createElement("iframe");
+      frame.hidden = true;
+      frame.setAttribute("aria-hidden", "true");
+      frame.tabIndex = -1;
+      frame.src = url;
+      document.body.append(frame);
+      return { get contentWindow() { return frame.contentWindow; }, remove: () => frame.remove() };
+    },
+    listen: (handler) => {
+      const wrapped = (event: MessageEvent) =>
+        handler({
+          origin: event.origin,
+          source: event.source,
+          data: event.data,
+          ports: event.ports.map((port) => ({
+            postMessage: (message) => port.postMessage(message),
+            set onmessage(listener: ((event: { readonly data: unknown }) => void) | null) {
+              port.onmessage = listener;
+            },
+            start: () => port.start(),
+            close: () => port.close(),
+          })),
+        });
+      window.addEventListener("message", wrapped);
+      return () => window.removeEventListener("message", wrapped);
+    },
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (handle) => clearTimeout(handle as number),
+    visibility: {
+      hidden: () => document.visibilityState === "hidden",
+      onChange: (handler) => {
+        document.addEventListener("visibilitychange", handler);
+        return () => document.removeEventListener("visibilitychange", handler);
+      },
+    },
+    ...(measure
+      ? {
+          measure: true,
+          epochNow: () => performance.timeOrigin + performance.now(),
+          recordMeasure: (kind: "market" | "order", entry: MarketMeasureEntry | OrderMeasureEntry) => {
+            if (!buffer) return;
+            if (kind === "market") buffer.market.push(entry as MarketMeasureEntry);
+            else buffer.orders.push(entry as OrderMeasureEntry);
+          },
+        }
+      : {}),
+  };
+}

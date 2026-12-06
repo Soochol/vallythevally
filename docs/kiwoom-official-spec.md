@@ -16,7 +16,11 @@
 
 ## 시험이 보는 것
 
-- 오류코드: 명세의 `error_codes`가 모두 `CODE_TABLE`에 `Official` 근거로 있고, `Official`이라 적은 REST 코드가 모두 명세에 있다.
+- 오류코드: 명세의 `error_codes`가 모두 `CODE_TABLE`에 `Official` 근거로 있고, `Official`이라 적은 REST 코드가 모두 명세에 있다. 예외는 아래 "명세 밖 오류코드"의 1518·1904뿐이며 시험의 `OFFICIAL_RULES_ABSENT_FROM_SPEC`이 이유와 함께 가진다. 이 목록에 있는 코드가 명세에 들어오거나 표에서 빠지면 시험이 지우라고 알린다.
+
+## 명세 밖 오류코드
+
+1518(연속조회 키 형식 오류, `InvalidRequest`)과 1904(NXT 주문 불가 종목, `BusinessRejected`, 직결 엔진이 중립 문구로 바꿔 화면에 보임)는 `CODE_TABLE`에 `Official`로 적혀 있지만 공식 명세의 `error_codes`에 없다. 서버 PC의 `vally-server`·`vally-collector` 저널과 수집 데이터·상태 폴더에서 `[1518:`·`[1904:` 꼴을 읽기 전용으로 찾았으나 관측이 0건이다(2026-12-06 확인). 지금 이 코드들이 오는 본문은 합성 시험 본문(`direct-engine` 시험, e2e 고정 자료)뿐이다. 행과 1904 중립 문구 기능은 그대로 두고, 실제 관측이 생기면 근거 이름(`Basis`)을 `Observed`로 바로잡고 관측 날짜·TR을 여기에 적는다.
 - TR 목록: `ApiId`·`TradingApiId`의 모든 값이 명세에 있고 URL과 Method가 같다. 열거형에 값을 더하면 소스를 읽어 비교하므로 시험이 샘플을 요구한다.
 - 요청 필드: 우리 요청 타입을 직렬화한 본문의 필드 이름이 명세 request body에 있고, 명세가 필수(`required=Y`)로 둔 필드를 빠뜨리지 않는다. 토큰 발급 본문은 합성 transport로 실제 발급 경로를 한 번 돌려 얻는다.
 - 응답 필드: 우리 응답 타입이 선언한 필드 이름(serde rename 포함)이 명세 response에 있다. serde가 `deserialize_struct`에 넘기는 필드 목록을 모아 목록(LIST) 안의 행까지 따라간다. 이 방법으로 필드를 얻지 못하는 응답(호가 `ka10004`, 여러 종목 현재가 `ka10095`)은 시험 fixture에서 필드를 하나씩 빼 보며 해석 결과가 달라지는 칸을 읽은 칸으로 본다. `flatten`을 쓰는 테마(`ka90001`, `ka90002`)는 fixture의 키를 그대로 비교한다.

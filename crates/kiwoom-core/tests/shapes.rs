@@ -1,0 +1,42 @@
+use contract::gateway::{BrokerRefusal, GatewayErrorCode};
+use kiwoom_core::api_id::{ApiId, Endpoint, TradingApiId};
+use kiwoom_core::classify::{is_maintenance_reply, kiwoom_code, kiwoom_refusal};
+use kiwoom_core::error::{Category, judge};
+use kiwoom_core::wire::{AccountKind, WsControl, account_reg_message, parse_kst_datetime};
+
+#[test]
+fn every_trading_tr_has_a_lowercase_id_and_an_order_or_account_path() {
+    for id in [TradingApiId::Ka00001, TradingApiId::Kt00018, TradingApiId::Ka10075, TradingApiId::Kt00011, TradingApiId::Kt00007] {
+        assert_eq!(id.path(), "/api/dostk/acnt");
+        assert!(!id.is_order_write());
+    }
+    for id in TradingApiId::ORDER_WRITES {
+        assert_eq!(id.path(), "/api/dostk/ordr");
+        assert!(id.is_order_write());
+    }
+    assert_eq!(Endpoint::from(TradingApiId::Kt10000).as_str(), "kt10000");
+    assert_eq!(Endpoint::ISSUE, ApiId::Au10001);
+    assert_eq!(Endpoint::from(TradingApiId::Kt10000).market(), None);
+}
+
+#[test]
+fn a_judged_failure_maps_to_the_gateway_code_and_refusal() {
+    let blocked = judge(Endpoint::ISSUE, 200, r#"{"return_code":3,"return_msg":"[8050:지정단말기 사용으로 인한 접근 거부]"}"#).unwrap_err();
+    assert_eq!(blocked.category(), Category::AuthBlocked);
+    assert_eq!(kiwoom_code(blocked.category()), GatewayErrorCode::AuthBlocked);
+    assert_eq!(kiwoom_refusal(&blocked), Some(BrokerRefusal::IpNotRegistered));
+    assert_eq!(kiwoom_code(Category::RateLimit), GatewayErrorCode::RateLimited);
+    assert_eq!(kiwoom_code(Category::SymbolMismatch), GatewayErrorCode::Unknown);
+    assert!(!is_maintenance_reply(&blocked, 200, "{}"));
+}
+
+#[test]
+fn control_and_account_frames_keep_their_wire_names() {
+    assert_eq!([WsControl::Login, WsControl::Reg, WsControl::Remove].map(WsControl::trnm), ["LOGIN", "REG", "REMOVE"]);
+    assert_eq!(AccountKind::ALL.map(AccountKind::as_wire), ["00", "04"]);
+    let message: serde_json::Value = serde_json::from_str(&account_reg_message()).unwrap();
+    assert_eq!(message["trnm"], "REG");
+    assert_eq!(message["data"][0]["type"], serde_json::json!(["00", "04"]));
+    assert!(parse_kst_datetime("20261205093000").is_some());
+    assert!(parse_kst_datetime("2026120509300").is_none());
+}
