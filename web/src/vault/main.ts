@@ -248,7 +248,7 @@ class Vault {
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "engine_hello": {
         if (command.version !== ENGINE_VERSION) return this.reply({ type: "engine_unavailable", reason: "version" });
-        this.engine().hello();
+        this.engine().hello(command.claimFirst === true);
         return this.syncEngine();
       }
       case "engine_command": {

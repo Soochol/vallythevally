@@ -27,8 +27,8 @@ describe("엔진에 먹일 키", () => {
     const set = await engineKeySet(source([kiwoom, kis, kiwoomTwo]));
     const first = toBase64url(await keyFingerprint(kiwoom));
     expect(set.listing).toEqual([
-      { id: first, broker: "kiwoom", alias: "키움 1" },
-      { id: toBase64url(await keyFingerprint(kiwoomTwo)), broker: "kiwoom", alias: "키움 2" },
+      { id: first, broker: "kiwoom", alias: "키움 1", disabled: false },
+      { id: toBase64url(await keyFingerprint(kiwoomTwo)), broker: "kiwoom", alias: "키움 2", disabled: false },
     ]);
     expect(set.workerKeys.map((key) => key.key.appKey)).toEqual(["SYNTH-APPKEY-1", "SYNTH-APPKEY-2"]);
     expect(JSON.stringify(set.listing)).not.toContain("SYNTH-");

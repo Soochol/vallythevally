@@ -4,14 +4,11 @@ import type { Broker } from "../../api/generated/contract/Broker";
 import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { ExternalLinkIcon } from "../icons";
 import { IpCopyChip, useClipboardCopy } from "../ui/IpCopyChip";
+import { readDirectEnabled } from "../../feed/direct/config";
+import { type DirectIpCheck, DirectIpSection, PathLine } from "../direct-feed/DirectIpSection";
 import type { IpToRegister, WizardMode } from "./flow";
 
-export interface DirectIpCheck {
-  ip: string | null;
-  error: string | null;
-  checking: boolean;
-  onCheck(): void;
-}
+export type { DirectIpCheck } from "../direct-feed/DirectIpSection";
 
 interface IpRegisterCardProps {
   mode: WizardMode;
@@ -62,6 +59,7 @@ function PrepareList({
   const egress = BROKER_PROFILE[broker].egress;
   const showIp = egress !== "not_required";
   const webDirect = BROKER_PROFILE[broker].placement.web === "direct";
+  const direct = webDirect && readDirectEnabled();
 
   return (
     <ol aria-label="키 준비 목록" className="flex flex-col gap-3">
@@ -78,7 +76,9 @@ function PrepareList({
       </CheckItem>
 
       <CheckItem number={2} title="등록할 IP 확인하고 복사하기" done={copiedText !== null || ipConfirmed} show={showIp}>
-        {isPublic ? (
+        {isPublic && direct ? (
+          directIp ? <DirectIpSection destination={guide.shortName} directIp={directIp} copiedText={copiedText} onCopy={(value) => void copy(value)} /> : <PathLine nodes={["내 브라우저", guide.shortName]} highlightIndex={0} />
+        ) : isPublic ? (
           <>
             <PathLine nodes={["내 브라우저", "금고", "tikk 게이트웨이", guide.shortName]} highlightIndex={2} />
             <p className="text-s text-text-2">
@@ -106,20 +106,7 @@ function PrepareList({
                 )}
               </div>
             )}
-            {webDirect && directIp && (
-              <div aria-label="이 PC에서 직접 연결하는 IP" role="group" className="flex flex-col gap-2 rounded-m border border-line bg-surface p-3">
-                <PathLine nodes={["내 브라우저", guide.shortName]} highlightIndex={0} />
-                <p className="text-s text-text-2">
-                  이 PC의 공인 IP를 증권사 포털에 한 번 등록하면 모든 키에 적용됩니다. 다른 PC에서도 쓰려면 그 PC에서도 IP를 확인해 같은 목록에 더하세요.
-                </p>
-                <button type="button" className="btn btn-sm self-start" disabled={directIp.checking} onClick={directIp.onCheck}>
-                  이 PC의 공인 IP 확인
-                </button>
-                <p className="text-s text-text-3">누를 때만 외부 확인 서비스(api.ipify.org)를 한 번 부릅니다. 키와 토큰은 보내지 않습니다.</p>
-                {directIp.ip && <IpCopyChip ip={directIp.ip} copied={copiedText === directIp.ip} onCopy={(value) => void copy(value)} />}
-                {directIp.error && <p role="alert" className="text-s text-danger">{directIp.error}</p>}
-              </div>
-            )}
+            {webDirect && directIp && <DirectIpSection destination={guide.shortName} directIp={directIp} copiedText={copiedText} onCopy={(value) => void copy(value)} />}
           </>
         ) : (
           <>
@@ -176,27 +163,6 @@ function PrepareList({
         </label>
       </CheckItem>
     </ol>
-  );
-}
-
-function PathLine({ nodes, highlightIndex }: { nodes: readonly string[]; highlightIndex: number }) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 text-s text-text-2">
-      {nodes.map((node, index) => (
-        <span key={node} className="inline-flex items-center gap-1.5">
-          {index > 0 && <span aria-hidden="true" className="text-text-3">→</span>}
-          <span
-            className={
-              index === highlightIndex
-                ? "rounded-s border border-warning bg-bg px-2 py-0.5 font-semibold text-warning"
-                : "rounded-s border border-[var(--line-strong)] bg-bg px-2 py-0.5 font-semibold text-text"
-            }
-          >
-            {node}
-          </span>
-        </span>
-      ))}
-    </div>
   );
 }
 

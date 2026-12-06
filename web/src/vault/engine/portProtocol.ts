@@ -9,7 +9,7 @@ export interface WorkerKey {
 }
 
 export type PageToWorker =
-  | { readonly type: "hello"; readonly endpoints: EngineEndpoints }
+  | { readonly type: "hello"; readonly endpoints: EngineEndpoints; readonly claimFirst?: boolean }
   | { readonly type: "module"; readonly bytes: ArrayBuffer }
   | { readonly type: "keys"; readonly keys: readonly WorkerKey[] }
   | { readonly type: "command"; readonly command: EngineAppCommand }

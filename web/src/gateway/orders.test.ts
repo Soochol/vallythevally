@@ -1,12 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { GatewayReply } from "../api/generated/contract/GatewayReply";
+import type { TradingCapabilities } from "../api/generated/contract/profile/TradingCapabilities";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import { ApiRequestError } from "../api/http";
 import { useOutageStore } from "../features/status/outageStore";
+import { BROKERS } from "../features/system-settings/brokers";
 import type { DeviceSigner } from "../feed/ticket";
+import { createOrderFence, type OrderFence, useUnresolvedStore } from "../features/order/unresolved";
 import { GatewayUnanswered } from "./client";
 import { batchCommandId, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, targetOf } from "./orders";
 
@@ -15,8 +17,8 @@ const KIS_REF = "kis:12345678-01";
 const ACCOUNTS: GatewayReply = {
   type: "accounts",
   items: [
-    { target: { broker: "kiwoom", brokerAccount: "1234567890" }, label: "키움", capabilities: BROKER_PROFILE.kiwoom.trading },
-    { target: { broker: "kis", brokerAccount: "12345678-01" }, label: "한투", capabilities: BROKER_PROFILE.kis.trading },
+    { target: { broker: "kiwoom", brokerAccount: "1234567890" }, label: "키움", capabilities: BROKERS.kiwoom.trading },
+    { target: { broker: "kis", brokerAccount: "12345678-01" }, label: "한투", capabilities: BROKERS.kis.trading },
   ],
   orderSwitch: true,
 };
@@ -29,7 +31,7 @@ const signer: DeviceSigner = {
   sign: async () => new Uint8Array(64).fill(1),
 };
 
-function harness(answer: (call: GatewayCall) => GatewayOutcome | "unanswered" | "lost", commands: CommandStore = memoryCommands()) {
+function harness(answer: (call: GatewayCall) => GatewayOutcome | "unanswered" | "lost", commands: CommandStore = memoryCommands(), fence?: OrderFence) {
   const calls: GatewayCall[] = [];
   const orders = new GatewayOrders({
     gateway: {
@@ -45,6 +47,7 @@ function harness(answer: (call: GatewayCall) => GatewayOutcome | "unanswered" | 
     signer,
     now: () => 1_764_460_800_000,
     nameOf: async (code) => (code === "005930" ? "삼성전자" : code),
+    ...(fence === undefined ? {} : { fence }),
   });
   const sentOrders = () => calls.flatMap((call) => (call.type === "order" ? [call.order] : [])) as SignedOrder[];
   return { orders, calls, sentOrders };
@@ -97,8 +100,30 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(sentOrders()[0]!.command).toMatchObject({ venue: "krx", price: { kind: "market" } });
     expect((await orders.place({ ...place, commandId: "cmd-rejected-0000001" })).reason).toBe("kiwoom_rejected");
     expect((await orders.place({ ...place, commandId: "cmd-limited-00000001" })).reason).toBe("not_sent");
-    expect((await orders.place({ ...place, commandId: "cmd-bestlimit-000001", orderType: "best_limit" })).reason).toBe("invalid_order");
     expect(sentOrders()).toHaveLength(3);
+  });
+
+  test("계좌 기능 집합이 허락하는 최유리 지정가는 가격 없이 게이트웨이로 보낸다", async () => {
+    const { orders, sentOrders } = harness((call) => (call.type === "order" ? ok({ type: "order_accepted", orderNo: "0000778", duplicate: false }) : ok(ACCOUNTS)));
+    const command = await orders.place({ ...place, commandId: "cmd-bestlimit-000001", orderType: "best_limit", price: undefined });
+    expect([command.state, command.price]).toEqual(["accepted", null]);
+    expect(sentOrders()[0]!.command).toMatchObject({ price: { kind: "best_limit" } });
+  });
+
+  test("계좌 기능 집합 밖의 가격 종류·경로·정정은 게이트웨이에 보내지 않고 거절한다", async () => {
+    const narrow: TradingCapabilities = { ...BROKERS.kiwoom.trading, prices: ["limit"], venues: ["krx"], amend: "none" };
+    const accounts: GatewayReply = { type: "accounts", items: [{ target: { broker: "kiwoom", brokerAccount: "1234567890" }, label: "좁은 계좌", capabilities: narrow }], orderSwitch: true };
+    const open: GatewayReply = { type: "open_orders", items: [{ orderNo: "0000555", symbol: "005930", side: "buy", price: { kind: "limit", price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: Date.UTC(2026, 11, 1, 0, 5, 9) }] };
+    const { orders, sentOrders } = harness((call) => (call.type === "open_orders" ? ok(open) : ok(accounts)));
+    await orders.status();
+    const refused = [
+      await orders.place({ ...place, commandId: "cmd-market-000000002", orderType: "market", price: undefined, venue: "krx" }),
+      await orders.place({ ...place, commandId: "cmd-bestlimit-000002", orderType: "best_limit", price: undefined, venue: "krx" }),
+      await orders.place({ ...place, commandId: "cmd-sor-00000000000002", venue: "combined" }),
+      await orders.modify({ account: KIWOOM_REF, commandId: "cmd-modify-000000002", orderNo: "0000555", price: 70500, confirmHighValue: false }),
+    ];
+    expect(refused.map((command) => [command.state, command.reason])).toEqual(Array.from({ length: 4 }, () => ["rejected", "invalid_order"]));
+    expect(sentOrders()).toHaveLength(0);
   });
 
   test("결과를 모르는 주문은 unknown으로 남고, 조회로 정리하기 전에는 새 주문을 보내지 않는다", async () => {
@@ -279,7 +304,7 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(switched).toMatchObject({ type: "order_switch", switch: { enabled: true, signedAtMs: 1_764_460_800_000 } });
   });
 
-  test("보낸 뒤 끊긴 주문은 unknown으로 남아 모든 탭의 새 주문·정정·취소를 막고, 같은 명령의 다시 보내기만 허락한다", async () => {
+  test("보낸 뒤 끊긴 주문은 unknown으로 남아 모든 탭의 새 주문을 막고, 정정·취소와 같은 명령의 다시 보내기는 허락한다", async () => {
     const shared = memoryCommands();
     const open: GatewayReply = { type: "open_orders", items: [{ orderNo: "0000555", symbol: "005930", side: "buy", price: { kind: "limit", price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: 0 }] };
     const replies: (GatewayOutcome | "lost")[] = ["lost"];
@@ -290,12 +315,12 @@ describe("게이트웨이 주문 어댑터", () => {
     expect((await other.orders.commands(KIWOOM_REF)).blocked).toBe(true);
     expect((await other.orders.place({ ...place, commandId: "cmd-other-tab-000001" })).reason).toBe("unknown_pending");
     await first.orders.openOrders(KIWOOM_REF);
-    expect((await first.orders.modify({ account: KIWOOM_REF, commandId: "cmd-modify-blocked-1", orderNo: "0000555", price: 70100, confirmHighValue: false })).reason).toBe("unknown_pending");
-    expect((await first.orders.cancel({ account: KIWOOM_REF, commandId: "cmd-cancel-blocked-1", orderNo: "0000555" })).reason).toBe("unknown_pending");
+    expect((await first.orders.modify({ account: KIWOOM_REF, commandId: "cmd-modify-through-01", orderNo: "0000555", price: 70100, confirmHighValue: false })).state).toBe("accepted");
+    expect((await first.orders.cancel({ account: KIWOOM_REF, commandId: "cmd-cancel-through-01", orderNo: "0000555" })).state).toBe("accepted");
     expect(other.sentOrders()).toHaveLength(0);
     const again = await first.orders.place(place);
     expect([again.state, again.orderNo]).toEqual(["accepted", "0000901"]);
-    expect(first.sentOrders().map((o) => o.idempotencyKey)).toEqual([place.commandId, place.commandId]);
+    expect(first.sentOrders().map((o) => o.idempotencyKey)).toEqual([place.commandId, "cmd-modify-through-01", "cmd-cancel-through-01", place.commandId]);
   });
 
   test("보내지 못한 주문은 막지 않는다", async () => {
@@ -331,5 +356,100 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(calls.some((call) => call.type === "order_switch")).toBe(false);
     await orders.switchOrders({ enabled: false, confirmAccountTail: null });
     expect(calls.some((call) => call.type === "order_switch")).toBe(true);
+  });
+
+  test("엔진이 준 중립 문구는 거절된 명령에 글로 남고 저장된 명령에도 같이 간다", async () => {
+    const calls: GatewayCall[] = [];
+    const notes = new Map([["cmd-00000000-0000-0000-0000-000000000001", "주문할 수 없는 종목입니다"]]);
+    const commands = memoryCommands();
+    const orders = new GatewayOrders({
+      gateway: { call: async (call) => (calls.push(call), call.type === "order" ? err("business_rejected") : ok(ACCOUNTS)) },
+      commands,
+      signer,
+      now: () => 1_764_460_800_000,
+      nameOf: async (code) => code,
+      noteOf: (key) => notes.get(key),
+    });
+    const rejected = await orders.place(place);
+    expect(rejected).toMatchObject({ state: "rejected", reason: "kiwoom_rejected", note: "주문할 수 없는 종목입니다" });
+    expect(commands.load(KIWOOM_REF)[0]).toMatchObject({ note: "주문할 수 없는 종목입니다" });
+    const second = await orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-000000000002" });
+    expect(second).not.toHaveProperty("note");
+  });
+});
+
+describe("엔진 길 계좌의 결과 모름 울타리", () => {
+  const open: GatewayReply = { type: "open_orders", items: [{ orderNo: "0000555", symbol: "005930", side: "buy", price: { kind: "limit", price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: 0 }] };
+  const engineKiwoom = () => createOrderFence((target) => target.broker === "kiwoom");
+  const lostThenOk = (): ((call: GatewayCall) => GatewayOutcome | "lost") => {
+    const replies: (GatewayOutcome | "lost")[] = ["lost"];
+    return (call) => (call.type === "open_orders" ? ok(open) : replies.shift() ?? ok({ type: "order_accepted", orderNo: "0000901", duplicate: false }));
+  };
+  const KEY = place.commandId;
+
+  test("끊긴 새 주문은 확인 중 줄이 되어 새 주문만 막고, 정정·취소는 보낸다", async () => {
+    useUnresolvedStore.getState().reset();
+    const { orders, sentOrders } = harness(lostThenOk(), memoryCommands(), engineKiwoom());
+    await orders.place(place).catch(() => null);
+    expect(useUnresolvedStore.getState().lines[KEY]).toMatchObject({ stage: "checking", accountRef: KIWOOM_REF, symbol: "005930", side: "buy", quantity: 3, price: 71500 });
+    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(true);
+    expect((await orders.place({ ...place, commandId: "cmd-new-while-fenced-01" })).reason).toBe("unknown_pending");
+    expect((await orders.modify({ account: KIWOOM_REF, commandId: "cmd-modify-through-01", orderNo: "0000555", price: 70100, confirmHighValue: false })).state).toBe("accepted");
+    expect((await orders.cancel({ account: KIWOOM_REF, commandId: "cmd-cancel-through-01", orderNo: "0000555" })).state).toBe("accepted");
+    expect(sentOrders().map((order) => order.idempotencyKey)).toEqual([KEY, "cmd-modify-through-01", "cmd-cancel-through-01"]);
+  });
+
+  test("조회로 확인은 엔진 길 줄을 해제하지 않고 수동 줄도 울타리를 유지한다", async () => {
+    useUnresolvedStore.getState().reset();
+    const { orders } = harness(lostThenOk(), memoryCommands(), engineKiwoom());
+    await orders.place(place).catch(() => null);
+    const reconciled = await orders.reconcile(KIWOOM_REF);
+    expect(reconciled.cleared).toBe(0);
+    expect(reconciled.openOrders).toHaveLength(1);
+    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(true);
+    useUnresolvedStore.getState().manual(KEY);
+    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(true);
+  });
+
+  test("엔진이 주문번호를 찾아 확정하면 울타리가 풀리고 명령 기록은 접수로 바뀌어 남는다", async () => {
+    useUnresolvedStore.getState().reset();
+    const store = memoryCommands();
+    const { orders } = harness(lostThenOk(), store, engineKiwoom());
+    await orders.place(place).catch(() => null);
+    useUnresolvedStore.getState().resolved(KEY, "0000901", "probe");
+    const after = await orders.commands(KIWOOM_REF);
+    expect(after.blocked).toBe(false);
+    expect(after.commands[0]).toMatchObject({ commandId: KEY, state: "accepted", orderNo: "0000901", reconciled: true });
+    expect(store.load(KIWOOM_REF)[0]).toMatchObject({ state: "accepted", reconciled: true });
+    expect((await orders.place({ ...place, commandId: "cmd-after-resolved-001" })).state).toBe("accepted");
+  });
+
+  test("주문되지 않음으로 확정되면 번호 없이 거절로 남고 새 주문이 풀린다", async () => {
+    useUnresolvedStore.getState().reset();
+    const { orders } = harness(lostThenOk(), memoryCommands(), engineKiwoom());
+    await orders.place(place).catch(() => null);
+    useUnresolvedStore.getState().resolved(KEY, null, "probe");
+    const after = await orders.commands(KIWOOM_REF);
+    expect(after.blocked).toBe(false);
+    expect(after.commands[0]).toMatchObject({ state: "rejected", reason: null, orderNo: null, reconciled: true, note: "주문되지 않음" });
+  });
+
+  test("엔진 길이 아닌 계좌는 명령 기록으로 막고 조회로 확인이 해제한다", async () => {
+    useUnresolvedStore.getState().reset();
+    const { orders } = harness((call) => (call.type === "open_orders" ? ok({ type: "open_orders", items: [] }) : "lost"), memoryCommands(), engineKiwoom());
+    await orders.place({ ...place, account: KIS_REF }).catch(() => null);
+    expect(useUnresolvedStore.getState().lines).toEqual({});
+    expect((await orders.commands(KIS_REF)).blocked).toBe(true);
+    expect((await orders.reconcile(KIS_REF)).cleared).toBe(1);
+    expect((await orders.commands(KIS_REF)).blocked).toBe(false);
+  });
+
+  test("사용자 확정은 기기 키로 서명해 해소 호출로 보내고 거절·끊김은 거짓을 돌려준다", async () => {
+    const answers: (GatewayOutcome | "lost")[] = [ok({ type: "done" }), err("not_connected"), "lost"];
+    const { orders, calls } = harness(() => answers.shift() ?? "lost");
+    expect(await orders.resolveUnresolved(KEY, "0000555")).toBe(true);
+    expect(calls[0]).toMatchObject({ type: "resolve_order", resolution: { idempotencyKey: KEY, orderNo: "0000555", signedAtMs: 1_764_460_800_000 } });
+    expect(await orders.resolveUnresolved(KEY, null)).toBe(false);
+    expect(await orders.resolveUnresolved(KEY, null)).toBe(false);
   });
 });

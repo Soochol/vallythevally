@@ -5,6 +5,7 @@ import { ApiRequestError } from "../../api/http";
 import { formatPrice } from "../../lib/format";
 import { type CancelPlan, SIDE_LABEL } from "./orderRules";
 import type { OrderFillReport } from "./orderSound";
+import { UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 import type { PendingState } from "./pendingWrites";
 
 export const MARGIN_SETTLEMENT_TEXT = "결제일(D+2)까지 입금";
@@ -25,7 +26,7 @@ export const REJECT_TEXT: Readonly<Record<OrderRejectReason, string>> = {
   not_connected: "연결되지 않았습니다",
   auth_blocked: "인증이 막혀 있습니다",
   account_changed: "주문을 켠 뒤 계좌가 바뀌었습니다",
-  unknown_pending: "결과를 확인하지 못한 주문이 있어 새 주문을 받지 않습니다",
+  unknown_pending: UNRESOLVED_BAND_TEXT,
   invalid_order: "주문 내용이 올바르지 않습니다",
   unknown_symbol: "알 수 없는 종목입니다",
   high_value_unconfirmed: "1억원 이상 주문은 확인이 필요합니다",
@@ -42,6 +43,8 @@ export const REJECT_TEXT: Readonly<Record<OrderRejectReason, string>> = {
   kiwoom_rejected: "주문이 받아들여지지 않았습니다",
   kiwoom_unavailable: "주문 연결이 응답하지 않습니다",
 };
+
+export type NotedCommand = OrderCommand & { readonly note?: string };
 
 export type StatusTone = "info" | "ok" | "error" | "warn";
 
@@ -62,12 +65,12 @@ const describe = (command: OrderCommand): string => {
   return figures === "" ? side : `${side} ${figures}`;
 };
 
-export function statusOfCommand(command: OrderCommand): OrderStatus {
+export function statusOfCommand(command: NotedCommand): OrderStatus {
   switch (command.state) {
     case "accepted":
       return { tone: "ok", text: `접수 · ${describe(command)}`, undoOrderNo: command.kind === "buy" || command.kind === "sell" ? command.orderNo ?? undefined : undefined };
     case "rejected":
-      return { tone: "error", text: `거절 · ${command.reason ? REJECT_TEXT[command.reason] : "사유를 알 수 없습니다"}` };
+      return { tone: "error", text: `거절 · ${command.note ?? (command.reason ? REJECT_TEXT[command.reason] : "사유를 알 수 없습니다")}` };
     case "unknown":
       return { tone: "warn", text: "결과를 확인하지 못했습니다", unknown: true };
     default:

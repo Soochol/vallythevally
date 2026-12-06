@@ -274,6 +274,7 @@ function restoreWindow(raw: LayoutWindow): WindowState {
     case "scanner":
     case "themes":
     case "whale":
+    case "portfolio":
       return { ...base, kind: raw.kind };
     case "chart":
       break;

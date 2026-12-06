@@ -28,6 +28,7 @@ import { PublicSetupWizard } from "./public-mode/PublicSetupWizard";
 import { usePublicMode } from "./public-mode/serverMode";
 import { SetupWizard } from "./features/setup-wizard/SetupWizard";
 import { needsChoice, useWizardOpening, useWizardStore, wizardVisible } from "./features/setup-wizard/wizardOpen";
+import { KeyOwnerDialog } from "./features/direct-feed/KeyOwnerDialog";
 import { SetupChangedNotice } from "./features/status/SetupChangedNotice";
 import { ReplaceLocalScreen } from "./features/account/ReplaceLocalScreen";
 import { useAccountStore } from "./stores/account";
@@ -183,6 +184,7 @@ function ChartScreen({ page }: { page: PageId }) {
       <ScreenDialog />
       <SystemSettingsDialog />
       <SetupChangedNotice />
+      <KeyOwnerDialog />
       <Toast />
       <CoachTourHost page={page} />
       <ConfirmHost />

@@ -36,6 +36,8 @@ import { enabledBrokers } from "../vault-client/brokers";
 import { VaultClient } from "../vault-client/client";
 import { readVaultLocation, type VaultLocation } from "../vault-client/config";
 import { fetchGatewayEgress, readGatewayHttpOrigin } from "../vault-client/egress";
+import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
+import { readDirectEnabled } from "../feed/direct/config";
 import { GatewayOrderSwitch } from "../vault-client/GatewayOrderSwitch";
 import { endActorAndLease, FAILURE_TEXT } from "../vault-client/KeyConnectPanel";
 import { LEASE_QUERY_KEY } from "../vault-client/LeaseControls";
@@ -142,9 +144,18 @@ function PublicVaultWizard({
     setLoadingIp(false);
   };
 
+  const directOnly = BROKER_PROFILE[activeBroker].placement.web === "direct" && readDirectEnabled();
+  const egressAsked = useRef(false);
+
   useEffect(() => {
+    if (directOnly) {
+      setLoadingIp(false);
+      return;
+    }
+    if (egressAsked.current) return;
+    egressAsked.current = true;
     void loadEgress();
-  }, []);
+  }, [directOnly]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => client.receive(event);
@@ -204,7 +215,7 @@ function PublicVaultWizard({
 
   const progress = { broker, ipConfirmedAt: ipConfirmed ? (initialProgress.ipConfirmedAt ?? Date.now()) : null, storageChosen: storage };
   const facts = publicWizardFacts(vaultStatus, progress, syncUploaded ? serverVersion : null, refusal);
-  const egressIps = ipInfo.kind === "gateway" ? ipInfo.ips : [];
+  const egressIps = directOnly ? (directIp === null ? [] : [directIp]) : ipInfo.kind === "gateway" ? ipInfo.ips : [];
 
   const cancelVaultPrompt = (targetView: "keys" | "list" = "keys") => {
     if (!syncBusy && !syncFrameActive) return;
@@ -621,6 +632,10 @@ function PublicVaultWizard({
                 broker={activeBroker}
                 refusal={refusal}
                 ips={egressIps}
+                direct={directOnly}
+                checkingIp={directOnly ? directIpChecking : undefined}
+                ipError={directOnly ? directIpError : undefined}
+                onCheckLocalIp={directOnly ? () => void handleCheckDirectIp() : undefined}
                 detail={connectDetail}
                 onRetry={() => void handleConnect()}
                 onEditKeys={() => goToStep("keys")}

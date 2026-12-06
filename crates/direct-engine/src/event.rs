@@ -43,6 +43,7 @@ pub enum EngineEvent {
     OrderSwitch { enabled: bool },
     OrderResult { key: IdempotencyKey, outcome: GatewayOutcome },
     OrderUnresolved { key: IdempotencyKey },
+    OrderManual { key: IdempotencyKey },
     OrderRefusal { key: IdempotencyKey, text: String },
     OrderResolved { key: IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy },
     AccountQueryResult { request: u64, outcome: GatewayOutcome },

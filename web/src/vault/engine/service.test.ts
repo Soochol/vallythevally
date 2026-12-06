@@ -69,6 +69,29 @@ describe("엔진 서비스 주문 길", () => {
     expect(late.types()).toEqual(["ready"]);
   });
 
+  test("수동으로 넘긴 주문은 늦게 들어온 창에 다시 알리고 확정되면 더는 알리지 않는다", async () => {
+    const r = rig();
+    const a = new Port();
+    await r.start(a);
+    r.emit({ type: "order_unresolved", key: "order-key-0000000001" } as EngineEvent);
+    r.emit({ type: "order_manual", key: "order-key-0000000001" } as EngineEvent);
+    const late = new Port();
+    await r.send(late, { type: "hello", endpoints: ENDPOINTS });
+    expect(late.got.filter((message) => message.type === "order_event")).toEqual([{ type: "order_event", event: { type: "order_manual", key: "order-key-0000000001" } }]);
+    r.emit({ type: "order_resolved", key: "order-key-0000000001", orderNo: null, by: "user" } as EngineEvent);
+    const later = new Port();
+    await r.send(later, { type: "hello", endpoints: ENDPOINTS });
+    expect(later.got.filter((message) => message.type === "order_event")).toEqual([]);
+  });
+
+  test("계좌 사건은 주문 사건으로 모든 포트에 알린다", async () => {
+    const r = rig();
+    const a = new Port();
+    await r.start(a);
+    r.emit({ type: "account", target: { broker: "kiwoom", brokerAccount: "5000000100" }, update: { type: "order_changed", orderNo: "0000123", filledQuantity: 3 } } as EngineEvent);
+    expect(a.got.filter((message) => message.type === "order_event")).toEqual([{ type: "order_event", event: { type: "account", target: { broker: "kiwoom", brokerAccount: "5000000100" }, update: { type: "order_changed", orderNo: "0000123", filledQuantity: 3 } } }]);
+  });
+
   test("키의 계좌 알림은 나중에 온 포트에도 되풀이하고, 잠그면 지운다", async () => {
     const r = rig();
     const a = new Port();
@@ -240,5 +263,122 @@ describe("엔진 서비스(워커 안)", () => {
     await r.send(port, { type: "hello", endpoints: ENDPOINTS });
     await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
     expect(r.commands.at(-1)).toEqual({ type: "add_key", id: KEY_A, key: workerKey(KEY_A).key });
+  });
+});
+
+
+describe("엔진 서비스 claim 먼저 문", () => {
+  const claimStart = async (r: ReturnType<typeof rig>, port: Port) => {
+    await r.send(port, { type: "hello", endpoints: ENDPOINTS, claimFirst: true });
+    await r.send(port, { type: "module", bytes: new ArrayBuffer(8) });
+  };
+  const summary = (r: ReturnType<typeof rig>) => r.commands.map((command) => (command.type === "set_key_disabled" ? `disabled:${command.disabled}` : command.type));
+
+  test("claimFirst 인사 뒤의 키는 add_key 전에 꺼진 채로 들어간다", async () => {
+    const r = rig();
+    const port = new Port();
+    await claimStart(r, port);
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
+    expect(summary(r)).toEqual(["disabled:true", "add_key"]);
+  });
+
+  test("key_owner owned가 오면 꺼짐이 풀린다", async () => {
+    const r = rig();
+    const port = new Port();
+    await claimStart(r, port);
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
+    r.commands.length = 0;
+    await r.send(port, { type: "command", command: { type: "key_owner", id: KEY_A, owned: true } });
+    expect(r.commands).toEqual([{ type: "set_key_disabled", id: KEY_A, disabled: false }]);
+    await r.send(port, { type: "command", command: { type: "key_owner", id: KEY_A, owned: true } });
+    expect(r.commands).toHaveLength(1);
+  });
+
+  test("key_owner owned:false이면 key_in_use_elsewhere를 한 번 보내고 꺼진 채로 둔다", async () => {
+    const r = rig();
+    const port = new Port();
+    await claimStart(r, port);
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
+    r.commands.length = 0;
+    await r.send(port, { type: "command", command: { type: "key_owner", id: KEY_A, owned: false } });
+    await r.send(port, { type: "command", command: { type: "key_owner", id: KEY_A, owned: false } });
+    expect(r.commands).toEqual([{ type: "key_in_use_elsewhere", id: KEY_A }]);
+  });
+
+  test("owned:false가 키보다 먼저 와도 키를 넣은 뒤 key_in_use_elsewhere를 보낸다", async () => {
+    const r = rig();
+    const port = new Port();
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
+    await r.send(port, { type: "command", command: { type: "key_owner", id: KEY_A, owned: false } });
+    await claimStart(r, port);
+    expect(summary(r)).toEqual(["disabled:true", "add_key", "key_in_use_elsewhere"]);
+  });
+
+  test("다른 곳이 주인이던 키가 주인이 되면 꺼짐을 풀고 다시 시도한다", async () => {
+    const r = rig();
+    const port = new Port();
+    await claimStart(r, port);
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
+    await r.send(port, { type: "command", command: { type: "key_owner", id: KEY_A, owned: false } });
+    r.commands.length = 0;
+    await r.send(port, { type: "command", command: { type: "key_owner", id: KEY_A, owned: true } });
+    expect(r.commands).toEqual([{ type: "set_key_disabled", id: KEY_A, disabled: false }, { type: "retry_key", id: KEY_A }]);
+  });
+
+  test("저장된 쓰지 않기 키는 주인이어도 꺼져 있다", async () => {
+    const r = rig();
+    const port = new Port();
+    await claimStart(r, port);
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A, true)] });
+    await r.send(port, { type: "command", command: { type: "key_owner", id: KEY_A, owned: true } });
+    expect(summary(r)).toEqual(["disabled:true", "add_key"]);
+  });
+
+  test("잠그면 주인 상태가 사라져 다음에 들어오는 같은 키도 꺼진 채 들어간다", async () => {
+    const r = rig();
+    const port = new Port();
+    await claimStart(r, port);
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
+    await r.send(port, { type: "command", command: { type: "key_owner", id: KEY_A, owned: true } });
+    await r.send(port, { type: "lock" });
+    r.commands.length = 0;
+    await claimStart(r, port);
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
+    expect(summary(r)).toEqual(["disabled:true", "add_key"]);
+  });
+
+  test("목록에서 빠졌다 다시 들어온 키는 다시 주인이 아니다", async () => {
+    const r = rig();
+    const port = new Port();
+    await claimStart(r, port);
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
+    await r.send(port, { type: "command", command: { type: "key_owner", id: KEY_A, owned: true } });
+    await r.send(port, { type: "keys", keys: [] });
+    r.commands.length = 0;
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
+    expect(summary(r)).toEqual(["disabled:true", "add_key"]);
+  });
+
+  test("claimFirst 없는 인사는 지금처럼 바로 켜진 채 넣고 key_owner에도 달라지지 않는다", async () => {
+    const r = rig();
+    const port = new Port();
+    await r.start(port);
+    await r.send(port, { type: "keys", keys: [workerKey(KEY_A)] });
+    expect(summary(r)).toEqual(["disabled:false", "add_key"]);
+  });
+});
+
+describe("엔진 서비스 자리 재생", () => {
+  test("늦게 온 탭에는 지금까지 받은 자리를 모아 한 번에 되풀이한다", async () => {
+    const r = rig();
+    const a = new Port();
+    await r.start(a);
+    const seats = (subscribe: [string, string][], release: [string, string][], overflow: string[]) => ({ type: "seats", subscribe, release, overflow, pool: { type: "running" } }) as EngineEvent;
+    r.emit(seats([["005930", KEY_A], ["000660", KEY_B]], [], []));
+    r.emit(seats([["035420", KEY_A]], [["000660", KEY_B]], ["068270"]));
+    const late = new Port();
+    await r.send(late, { type: "hello", endpoints: ENDPOINTS });
+    const replayed = late.got.filter((message) => message.type === "event").map((message) => (message as { event: unknown }).event);
+    expect(replayed).toEqual([{ type: "seats", subscribe: [["005930", KEY_A], ["035420", KEY_A]], release: [], overflow: ["068270"], pool: { type: "running" } }]);
   });
 });

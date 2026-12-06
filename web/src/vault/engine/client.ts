@@ -37,7 +37,7 @@ export class EngineClient {
     return this.armed;
   }
 
-  hello(): void {
+  hello(claimFirst = false): void {
     if (!this.deps.openPort) return this.sink.unavailable("no_shared_worker");
     this.armed = true;
     if (!this.port) {
@@ -46,7 +46,7 @@ export class EngineClient {
       port.start();
       this.port = port;
     }
-    this.port.postMessage({ type: "hello", endpoints: this.deps.endpoints });
+    this.port.postMessage(claimFirst ? { type: "hello", endpoints: this.deps.endpoints, claimFirst } : { type: "hello", endpoints: this.deps.endpoints });
   }
 
   syncKeys(keys: readonly WorkerKey[]): void {

@@ -104,3 +104,13 @@ test("로컬 8050 카드에 IP가 없으면 내 공인 IP 확인 버튼을 제�
   fireEvent.click(screen.getByRole("button", { name: "내 공인 IP 확인" }));
   expect(onCheckLocalIp).toHaveBeenCalledTimes(1);
 });
+
+test("직결 증권사의 8050 카드는 게이트웨이 출구 대신 이 PC IP와 확인 단추를 준다", () => {
+  const onCheck = vi.fn();
+  render(<RecoveryCard mode="public" direct refusal="ip_not_registered" ips={["203.0.113.7"]} onCheckLocalIp={onCheck} onRetry={() => {}} />);
+  expect(screen.getByText("203.0.113.7")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("tikk 게이트웨이");
+  expect(document.body.textContent).toContain("이 PC의 공인 IP가 등록되지 않았습니다");
+  fireEvent.click(screen.getByRole("button", { name: "내 공인 IP 확인" }));
+  expect(onCheck).toHaveBeenCalledTimes(1);
+});

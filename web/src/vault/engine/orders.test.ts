@@ -120,6 +120,13 @@ describe("주문 데스크: 의도 먼저, 장부, 스위치", () => {
     expect(r.sent.at(-1)).toEqual({ type: "place_order", key: OTHER, command: PLACE });
   });
 
+  test("계좌 사건은 그대로 앱에 넘긴다", async () => {
+    const r = rig();
+    const event: EngineOrderEvent = { type: "account", target: { broker: "kiwoom", brokerAccount: "5000000100" }, update: { type: "balance_changed" } };
+    await r.desk.onEvent(event);
+    expect(r.replies).toContainEqual({ type: "engine_order_event", event });
+  });
+
   test("스위치를 켤 때 감사가 실패하면 켜지 않지만, 끌 때는 감사가 실패해도 끈다", async () => {
     const r = rig();
     r.audit.switchOk = false;
@@ -209,6 +216,18 @@ describe("주문 데스크: 결과를 모르는 주문", () => {
     expect(r.audit.results.at(-1)).toEqual({ key: KEY, result: { result: "resolved", orderNo: "0000777", by: "probe" }, resolution: undefined });
     expect(r.replies).toContainEqual({ type: "engine_order_event", event: resolved });
     expect((await r.storage.orderJournal())[0]?.outcome).toEqual(accepted("0000777"));
+  });
+
+  test("수동으로 넘긴 사건은 그대로 앱에 알리고 장부와 감사에는 아무것도 남기지 않는다", async () => {
+    const r = await armed();
+    await r.desk.place(1, signed(PLACE));
+    await r.desk.onEvent({ type: "order_unresolved", key: KEY });
+    await r.desk.onEvent({ type: "order_result", key: KEY, outcome: refused("unknown", true) });
+    const results = r.audit.results.length;
+    const manual: EngineOrderEvent = { type: "order_manual", key: KEY };
+    await r.desk.onEvent(manual);
+    expect(r.replies).toContainEqual({ type: "engine_order_event", event: manual });
+    expect(r.audit.results).toHaveLength(results);
   });
 
   test("내지 않은 것으로 확정되면 주문번호 없이 남기고 장부에는 다시 보낼 수 있는 실패로 둔다", async () => {

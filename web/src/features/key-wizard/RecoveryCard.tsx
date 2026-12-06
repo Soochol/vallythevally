@@ -10,6 +10,7 @@ interface RecoveryCardProps {
   broker?: Broker;
   refusal: WizardRefusal;
   ips?: readonly string[];
+  direct?: boolean;
   detail?: string | null;
   remainingSeconds?: number;
   busy?: boolean;
@@ -33,6 +34,7 @@ export function RecoveryCard({
   broker = "kiwoom",
   refusal,
   ips = [],
+  direct = false,
   detail = null,
   remainingSeconds = 0,
   busy = false,
@@ -57,7 +59,7 @@ export function RecoveryCard({
       <section role="alert" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-danger bg-danger-soft p-4">
         <h3 className="text-m font-semibold text-text">증권사가 이 IP를 거절했습니다</h3>
         <p className="text-s text-text-2">
-          {mode === "public"
+          {mode === "public" && !direct
             ? "증권사 포털의 허용 IP에 tikk 게이트웨이 출구 IP가 등록되지 않았습니다."
             : "증권사 포털의 허용 IP에 이 PC의 공인 IP가 등록되지 않았습니다."}{" "}
           거절이 반복되면 계정 단위 잠금으로 번질 수 있어 자동으로 다시 시도하지 않습니다.
@@ -68,7 +70,7 @@ export function RecoveryCard({
               {ip}
             </span>
           ))}
-          {mode === "local" && onCheckLocalIp && (
+          {(mode === "local" || direct) && onCheckLocalIp && (
             <button type="button" className="btn" disabled={checkingIp} onClick={onCheckLocalIp}>
               내 공인 IP 확인
             </button>

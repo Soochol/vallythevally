@@ -47,3 +47,9 @@ test("답을 못 받은 실패에만 다시 보내기가 붙고 누르면 넘겨
 test("진행 중 칩 글자는 보냄·취소·정정이다", () => {
   expect(PENDING_CHIP_TEXT).toEqual({ sending: "보냄…", canceling: "취소…", modifying: "정정…" });
 });
+
+test("엔진이 준 중립 문구가 있으면 거절 사유 글 대신 그 글을 보인다", () => {
+  const command = { kind: "buy", state: "rejected", reason: "kiwoom_rejected", quantity: 1, price: 70_000, orderNo: null, note: "주문할 수 없는 종목입니다" } as OrderCommand & { note: string };
+  expect(statusOfCommand(command)).toEqual({ tone: "error", text: "거절 · 주문할 수 없는 종목입니다" });
+  expect(statusOfCommand({ ...command, note: undefined }).text).toBe("거절 · 주문이 받아들여지지 않았습니다");
+});

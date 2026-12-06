@@ -250,10 +250,14 @@ export class OrderDesk {
       case "order_unresolved":
         this.unsettled.add(event.key);
         return this.deps.reply({ type: "engine_order_event", event });
+      case "order_manual":
+        return this.deps.reply({ type: "engine_order_event", event });
       case "order_resolved":
         return this.resolved(event);
       case "order_switch":
         this.switchOn = event.enabled;
+        return this.deps.reply({ type: "engine_order_event", event });
+      case "account":
         return this.deps.reply({ type: "engine_order_event", event });
     }
   }

@@ -12,6 +12,8 @@ import { ZoomHintSection } from "../features/system-settings/ZoomHintSection";
 import { cancelHotkeyRecording } from "../features/system-settings/hotkeyRecording";
 import { shortcutMenu, type SystemMenuId } from "../features/system-settings/menus";
 import { useSelectionStore } from "../stores/selection";
+import { DirectIpCard } from "../features/direct-feed/DirectIpCard";
+import { DirectKeysPanel } from "../features/direct-feed/DirectKeysPanel";
 import { KeyConnectPanel } from "../vault-client/KeyConnectPanel";
 import { readVaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
@@ -62,7 +64,13 @@ function renderMenuContent(
     case "account":
       return <PublicAccountMenu />;
     case "kiwoom":
-      return vault ? <KeyConnectPanel vault={vault} /> : null;
+      return vault ? (
+        <div className="flex flex-col gap-4">
+          <DirectIpCard />
+          <KeyConnectPanel vault={vault} />
+          <DirectKeysPanel />
+        </div>
+      ) : null;
     default: {
       const _exhaustive: never = id;
       return _exhaustive;

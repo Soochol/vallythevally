@@ -909,7 +909,7 @@ impl Engine {
             }
             Purpose::Query { request, .. } => out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(code) })),
             Purpose::Origin { idempotency, .. } => self.unsent(idempotency, code, out),
-            Purpose::Open { entry } | Purpose::Fills { entry, .. } => self.postpone_probe(now_ms, &entry, code),
+            Purpose::Open { entry } | Purpose::Fills { entry, .. } => self.postpone_probe(now_ms, &entry, code, out),
         }
     }
 
@@ -925,14 +925,14 @@ impl Engine {
             Purpose::Open { entry } => {
                 let Some(held) = self.book.unresolved_mut(&entry).map(|held| held.clone()) else { return };
                 let open = pages::<KiwoomOpenOrdersPage>(&bodies).and_then(|pages| kiwoom_open_orders(&pages, &held.command.target().broker_account, now_ms).ok());
-                let Some(open) = open else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown) };
+                let Some(open) = open else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
                 let fills = Read::new(key, TradingApiId::Kt00007, kiwoom_fills_body(&kst_day_text(now_ms)), Purpose::Fills { entry, open });
                 self.send_read(now_ms, fills, out);
             }
             Purpose::Fills { entry, open } => {
                 let Some(held) = self.book.unresolved_mut(&entry).map(|held| held.clone()) else { return };
                 let fills = pages::<KiwoomFillsPage>(&bodies).and_then(|pages| kiwoom_fills(&pages, now_ms).ok());
-                let Some(fills) = fills else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown) };
+                let Some(fills) = fills else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
                 let known = self.book.known_order_nos();
                 match judge_placed(&held.command, held.sent_at_ms, &known, &open, &fills) {
                     Verdict::Found(order_no) => {
@@ -947,11 +947,7 @@ impl Engine {
                             held.due_ms = now_ms + ABSENT_RECHECK_MS;
                         }
                     }
-                    Verdict::Ambiguous => {
-                        if let Some(held) = self.book.unresolved_mut(&entry) {
-                            held.phase = Phase::Manual;
-                        }
-                    }
+                    Verdict::Ambiguous => self.hand_to_user(&entry, out),
                 }
             }
         }
@@ -978,31 +974,36 @@ impl Engine {
     fn start_probe(&mut self, now_ms: i64, entry: Unresolved<()>, out: &mut Vec<Output>) {
         let day = |at_ms: i64| KstTime::from_unix(at_ms.div_euclid(1000)).kst_date();
         if day(entry.sent_at_ms) != day(now_ms) {
-            if let Some(held) = self.book.unresolved_mut(&entry.key) {
-                held.phase = Phase::Manual;
-            }
-            return;
+            return self.hand_to_user(&entry.key, out);
         }
         let account = &entry.command.target().broker_account;
         let owner = self.keys.iter().find(|(id, held)| held.key.account_no.as_ref() == Some(account) && matches!(held.token, Token::Ready { .. }) && self.usable(**id)).map(|(id, _)| *id);
-        let Some(owner) = owner else { return self.postpone_probe(now_ms, &entry.key, GatewayErrorCode::NotConnected) };
+        let Some(owner) = owner else { return self.postpone_probe(now_ms, &entry.key, GatewayErrorCode::NotConnected, out) };
         if let Some(held) = self.book.unresolved_mut(&entry.key) {
             held.due_ms = i64::MAX;
         }
         self.send_read(now_ms, Read::new(owner, TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned(), Purpose::Open { entry: entry.key }), out);
     }
 
-    fn postpone_probe(&mut self, now_ms: i64, key: &IdempotencyKey, code: GatewayErrorCode) {
+    fn postpone_probe(&mut self, now_ms: i64, key: &IdempotencyKey, code: GatewayErrorCode, out: &mut Vec<Output>) {
         let never_asked = matches!(code, GatewayErrorCode::NotConnected | GatewayErrorCode::RateLimited);
-        if let Some(held) = self.book.unresolved_mut(key) {
-            if !never_asked {
-                held.failures += 1;
-            }
-            if held.failures >= MAX_PROBE_FAILURES {
-                held.phase = Phase::Manual;
-            }
-            held.due_ms = now_ms + PROBE_RETRY_MS;
+        let Some(held) = self.book.unresolved_mut(key) else { return };
+        if !never_asked {
+            held.failures += 1;
         }
+        held.due_ms = now_ms + PROBE_RETRY_MS;
+        if held.failures >= MAX_PROBE_FAILURES {
+            self.hand_to_user(key, out);
+        }
+    }
+
+    fn hand_to_user(&mut self, key: &IdempotencyKey, out: &mut Vec<Output>) {
+        let Some(held) = self.book.unresolved_mut(key) else { return };
+        if held.phase == Phase::Manual {
+            return;
+        }
+        held.phase = Phase::Manual;
+        out.push(Output::Event(EngineEvent::OrderManual { key: key.clone() }));
     }
 
     fn resolve(&mut self, key: &IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy, out: &mut Vec<Output>) {
@@ -1028,7 +1029,12 @@ impl Engine {
             self.book.finish(&order.key, unknown_outcome());
             if matches!(order.command, OrderCommand::Place { .. }) {
                 out.push(Output::Event(EngineEvent::OrderUnresolved { key: order.key.clone() }));
+                let stale = kst_day_text(order.at_ms) != kst_day_text(now_ms);
+                let key = order.key.clone();
                 self.book.hold(Unresolved::new((), order.key, order.command, order.at_ms, now_ms));
+                if stale {
+                    self.hand_to_user(&key, out);
+                }
             }
         }
     }

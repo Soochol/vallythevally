@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { readFeedHubUrl } from "../../feed/config";
 import { gatewayRuntime } from "../../gateway/start";
 import { usePublicMode } from "../../public-mode/serverMode";
+import { useDirectUsable } from "../../stores/keyPresence";
 
 let hubEnabled: boolean | undefined;
 
@@ -35,5 +36,7 @@ const subscribeNothing = (): (() => void) => () => {};
 
 export function useKeylessRelay(): boolean {
   const relayed = usePublicMode() && relayHubEnabled();
-  return useSyncExternalStore(relayed ? subscribe : subscribeNothing, () => relayed && keyless);
+  const direct = useDirectUsable();
+  const gatewayKeyless = useSyncExternalStore(relayed ? subscribe : subscribeNothing, () => relayed && keyless);
+  return gatewayKeyless && !direct;
 }

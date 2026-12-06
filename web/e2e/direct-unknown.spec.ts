@@ -1,0 +1,176 @@
+import type { Page } from "@playwright/test";
+import { OPEN_PAGE, OPEN_ROW, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
+import { showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { ACCOUNT, BROKER_BROWSER_ARGS, KEY_ONE } from "./fixtures/vault-engine";
+import { activateWindow, cell, expect } from "./harness";
+import { BASE, cellAt, chipAt, openOrderWindow, win } from "./order-window";
+import { openSystemSettings } from "./system-menu";
+
+test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
+
+const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
+const BAND = "결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다. 취소는 할 수 있습니다";
+const FORBIDDEN = /키움|한투|한국투자|8005|8050|1904|점검|장애/;
+
+type Kiwoom = SyntheticKiwoom;
+
+const nowTm = (): string => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(11, 19).replaceAll(":", "");
+const rowsNow = (...numbers: string[]) => OPEN_PAGE(numbers.map((orderNo) => OPEN_ROW(orderNo, 10, 10, "1", nowTm())));
+const count = (kiwoom: Kiwoom, apiId: string): number => kiwoom.apiRequests.filter((request) => request.apiId === apiId).length;
+const rows = (page: Page) => page.getByTestId("unresolved-order-row");
+
+type Answer = Kiwoom["apiAnswer"];
+function answering(kiwoom: Kiwoom, answer: Answer): void {
+  kiwoom.apiAnswer = (request) => answer(request) ?? (request.apiId === "kt00011" ? { body: BIG_POWER } : undefined);
+}
+
+async function enableOrders(page: Page, tail: string) {
+  await openSystemSettings(page);
+  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
+  await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
+  if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  const panel = page.getByTestId("gateway-orders");
+  await expect(panel).toContainText(`****-**${tail}`);
+  await panel.getByRole("textbox").fill(tail);
+  await panel.getByRole("button", { name: "주문 켜기" }).click();
+  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+}
+
+async function ready(page: Page, scenario: Parameters<typeof openOrderWindow>[1], context: Parameters<typeof showDirectMeta>[0], kiwoom: Kiwoom) {
+  await showDirectMeta(context);
+  kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
+  await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
+  await storeVaultKey(page, KEY_ONE);
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await enableOrders(page, ACCOUNT.slice(-2));
+  await activateWindow(page, "호가주문");
+  await expect(win(page)).toBeVisible();
+}
+
+const LOST = { status: 502, body: "{}" };
+const lostOrder = (apiId: string) => (apiId === "kt10000" ? LOST : undefined);
+const bandOf = (page: Page) => page.getByTestId("order-status").filter({ hasText: BAND });
+
+test.beforeEach(({ kiwoom }) => answering(kiwoom, () => undefined));
+
+test("주문 응답이 끊기면 확인 중 줄과 울타리 띠가 뜨고, 대조에서 주문번호가 나오면 저절로 주문됨이 되며 다시 보내지 않는다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
+  void orderGateway;
+  void owners;
+  answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? "reset" : undefined));
+  await ready(page, scenario, context, kiwoom);
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).getByTestId("unresolved-checking")).toHaveText("결과 확인 중");
+  await expect(bandOf(page)).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "조회로 확인" })).toHaveCount(0);
+
+  answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? { body: rowsNow("0000555") } : undefined));
+  await expect(rows(page).getByTestId("unresolved-result")).toHaveText("주문됨 · 0000555", { timeout: 20_000 });
+  await expect(bandOf(page)).toHaveCount(0);
+  expect(count(kiwoom, "kt10000")).toBe(1);
+});
+
+test("미체결과 체결에 후보가 없으면 두 번 확인한 뒤 주문되지 않음으로 확정되고 울타리가 풀린다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
+  void orderGateway;
+  void owners;
+  answering(kiwoom, (request) => lostOrder(request.apiId));
+  await ready(page, scenario, context, kiwoom);
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(rows(page).getByTestId("unresolved-result")).toHaveText("주문되지 않음", { timeout: 20_000 });
+  await expect(bandOf(page)).toHaveCount(0);
+  expect(count(kiwoom, "kt10000")).toBe(1);
+});
+
+test("후보가 둘이면 수동 줄이 되고 사용자가 후보를 골라 확정하면 해소 서명이 감사에 실리고 사용자가 확정함으로 보인다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
+  void orderGateway;
+  void owners;
+  answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? { body: rowsNow("0000701", "0000702") } : undefined));
+  await ready(page, scenario, context, kiwoom);
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(rows(page).getByTestId("unresolved-manual-note")).toHaveText("결과를 확인하지 못했습니다. 미체결·체결 내역을 보고 정해 주세요", { timeout: 20_000 });
+  await expect(bandOf(page)).toHaveCount(1);
+  expect((await rows(page).innerText()) + (await page.getByTestId("order-status").innerText())).not.toMatch(FORBIDDEN);
+
+  await rows(page).getByTestId("unresolved-confirm-placed").click();
+  const options = rows(page).getByTestId("unresolved-candidate");
+  await expect(options).toHaveCount(2);
+  await options.filter({ hasText: "0000702" }).click();
+  await expect(rows(page).getByTestId("unresolved-result")).toHaveText("주문됨 · 0000702 · 사용자가 확정함");
+  await expect(bandOf(page)).toHaveCount(0);
+  await expect.poll(() => audits.of("result").length).toBeGreaterThan(0);
+  const resolved = audits.of("result").map((call) => call.body as { idempotencyKey: string; result: { result: string; orderNo?: string; by?: string }; resolution?: { orderNo?: string; idempotencyKey: string; signature: string; deviceKey: string } }).find((body) => body.result.result === "resolved");
+  expect(resolved?.result).toEqual({ result: "resolved", orderNo: "0000702", by: "user" });
+  expect(resolved?.resolution).toMatchObject({ orderNo: "0000702", idempotencyKey: resolved?.idempotencyKey });
+  expect(resolved?.resolution?.signature.length).toBeGreaterThan(40);
+  expect(resolved?.resolution?.deviceKey.length).toBeGreaterThan(40);
+  expect(count(kiwoom, "kt10000")).toBe(1);
+});
+
+test("수동 줄의 주문 안 됨 확정은 한 번 더 눌러야 나가고 번호 없이 서명되어 주문되지 않음이 된다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
+  void orderGateway;
+  void owners;
+  answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? { body: rowsNow("0000701", "0000702") } : undefined));
+  await ready(page, scenario, context, kiwoom);
+  await cellAt(page, "buy", BASE).dblclick();
+  const absent = rows(page).getByTestId("unresolved-confirm-absent");
+  await expect(absent).toBeVisible({ timeout: 20_000 });
+  await absent.click();
+  await expect(absent).toHaveText("한 번 더 눌러 확정");
+  expect(audits.of("result").filter((call) => (call.body as { resolution?: unknown }).resolution !== undefined)).toHaveLength(0);
+  await absent.click();
+  await expect(rows(page).getByTestId("unresolved-result")).toHaveText("주문되지 않음 · 사용자가 확정함");
+  await expect.poll(() => audits.of("result").some((call) => (call.body as { resolution?: { orderNo?: string } }).resolution !== undefined)).toBe(true);
+  const signed = audits.of("result").map((call) => call.body as { resolution?: { orderNo?: string } }).find((body) => body.resolution !== undefined);
+  expect(signed?.resolution).not.toHaveProperty("orderNo");
+});
+
+test("울타리 중에도 같은 계좌의 취소는 증권사로 나가고 새 주문은 증권사로 나가지 않고 띠가 보인다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
+  void orderGateway;
+  void owners;
+  answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? { body: rowsNow("0000701", "0000702") } : undefined));
+  await ready(page, scenario, context, kiwoom);
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(rows(page).getByTestId("unresolved-manual-note")).toBeVisible({ timeout: 20_000 });
+  const cancelsBefore = kiwoom.apiRequests.filter((request) => request.apiId === "kt10003").length;
+  await chipAt(page, "buy", BASE).click({ button: "right" });
+  await page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem", { name: /^10 취소/ }).first().click();
+  await expect.poll(() => kiwoom.apiRequests.filter((request) => request.apiId === "kt10003").length).toBe(cancelsBefore + 1);
+  await cellAt(page, "buy", BASE - 100).dblclick();
+  await expect(bandOf(page)).toHaveCount(1);
+  expect(count(kiwoom, "kt10000")).toBe(1);
+});
+
+test("서버 결과 모름 목록에만 있는 주문도 줄이 생기고 엔진 대조로 확정된다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
+  void orderGateway;
+  void owners;
+  audits.answers.unresolved = {
+    status: 200,
+    body: { orders: [{ idempotencyKey: "order-key-0000000777", atMs: Date.now(), command: { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } }], claimed: [] },
+  };
+  answering(kiwoom, (request) => (request.apiId === "ka10075" ? "reset" : undefined));
+  await ready(page, scenario, context, kiwoom);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).getByTestId("unresolved-checking")).toHaveText("결과 확인 중");
+  await expect(bandOf(page)).toHaveCount(1);
+  answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: rowsNow("0000555") } : undefined));
+  await expect(rows(page).getByTestId("unresolved-result")).toHaveText("주문됨 · 0000555", { timeout: 20_000 });
+  expect(count(kiwoom, "kt10000")).toBe(0);
+});
+
+test("확인 중·수동·확정 화면 전체의 글에는 증권사 이름·코드·점검·장애 표현이 없다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
+  void orderGateway;
+  void owners;
+  answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? { body: rowsNow("0000701", "0000702") } : undefined));
+  await ready(page, scenario, context, kiwoom);
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(rows(page).getByTestId("unresolved-manual-note")).toBeVisible({ timeout: 20_000 });
+  await rows(page).getByTestId("unresolved-confirm-placed").click();
+  await expect(rows(page).getByTestId("unresolved-candidate")).toHaveCount(2);
+  const shown = await rows(page).innerText();
+  expect(shown).not.toMatch(FORBIDDEN);
+  expect(await page.getByTestId("order-status").innerText()).not.toMatch(FORBIDDEN);
+});

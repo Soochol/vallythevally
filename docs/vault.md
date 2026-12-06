@@ -88,9 +88,11 @@
 
 ### 앱 포트 메시지
 
-- 앱 → 금고: `engine_hello {id, version}`, `engine_command {id, command}`. 명령은 `want_symbols`(1,000개 이하)·`set_key_disabled`·`key_in_use_elsewhere`·`retry_key`·`reconnect`만 받는다. `add_key`·`place_order` 등은 `unknown_command`로 거절하고, 인사 전의 명령은 `unsupported`다.
+- 앱 → 금고: `engine_hello {id, version, claimFirst?}`, `engine_command {id, command}`. 명령은 `want_symbols`(1,000개 이하)·`set_key_disabled`·`key_in_use_elsewhere`·`key_owner {id, owned}`·`retry_key`·`reconnect`만 받는다. `add_key`·`place_order` 등은 `unknown_command`로 거절하고, 인사 전의 명령은 `unsupported`다.
 - 금고 → 앱: `engine_ready {version}`, `engine_unavailable {reason}`(`version`·`no_shared_worker`·`other_engine`·`load_failed`), `engine_keys`, `engine_event`(키·자리·세션), `engine_market`(16ms 묶음, 같은 종목·거래소 호가는 마지막 것만).
 - 버전 상수는 `ENGINE_VERSION`(`protocol.ts`) 하나다.
+- claim 먼저(`claimFirst`): 키움 토큰은 키당 하나만 살아서, 엔진이 토큰을 받으면 다른 곳(앱·다른 브라우저)의 토큰이 무효가 된다. 어느 포트든 `engine_hello`에 `claimFirst: true`를 실으면 그 워커는 키 주인(`key_owner`)이 확인되기 전까지 모든 키를 꺼진 키로 넣는다(`add_key` 앞의 `set_key_disabled(true)`). 선택 칸이라 `ENGINE_VERSION`은 올리지 않고, 없는 인사는 지금처럼 바로 켠다.
+- `key_owner {id, owned}`: 앱이 키 주인 claim 결과를 알린다. `owned: true`이면 주인으로 표시하고 꺼짐을 풀어 토큰을 받는다(앞서 `owned: false`로 막힌 키면 `retry_key`도 함께 보낸다). `owned: false`이면 엔진에 `key_in_use_elsewhere`를 보내고 꺼진 채로 둔다. 저장된 `쓰지 않기` 키는 주인이어도 꺼져 있다. 주인 상태는 워커 메모리에 하나만 두고 저장하지 않으며, `lock`과 목록에서 빠진 키는 다시 "아직 주인 아님"이다.
 - 브라우저에서 연속조회 헤더를 읽을 수 있음을 2026-12-06에 실제 키움 REST로 확인했다(키 없는 요청). 사전 요청은 200이고 `Access-Control-Allow-Origin: *`, `Access-Control-Allow-Headers`에 `authorization`·`api-id`·`cont-yn`·`next-key`, 응답에 `Access-Control-Expose-Headers: api-id,cont-yn,next-key,resp-cnt,user-data`가 있다. 그래서 엔진의 쪽 읽기(`cont-yn`·`next-key`)가 금고 출처 fetch에서 그대로 된다.
 - `engine_event`는 키 계좌번호를 읽으면 `key_account {key, account}`도 알린다. 키에 계좌번호 칸이 없는 증권사는 토큰을 받은 뒤 엔진이 계좌 조회(`ka00001`)로 읽고, 못 읽으면 5초 뒤 다시 묻는다. 새 포트에도 되풀이한다.
 - 8050이면 엔진이 풀 전체를 멈추고 `engine_event`로 `ip_registration_needed`를 알린다. 앱이 `reconnect`를 보낼 때만 다시 발급한다.
@@ -98,7 +100,7 @@
 ### 주문(서명된 주문, 의도 먼저)
 
 - 앱 → 금고: `engine_order {id, order}`(`SignedOrder`), `engine_order_switch {id, signed}`(`SignedOrderSwitch`), `engine_order_resolve {id, resolution}`(`SignedOrderResolution`). 모양은 `protocol.ts`의 파서가 거르고, 서명 검증은 하지 않는다. 서명은 감사 경로에서 api가 검증한다.
-- 금고 → 앱: `engine_order_result {id, key, outcome, text?}`(`outcome`은 `GatewayOutcome`, `text`는 1904 같은 중립 문구), `engine_order_event {event}`(`order_unresolved`·`order_resolved`·`order_refusal`), `engine_audit {id, call}`.
+- 금고 → 앱: `engine_order_result {id, key, outcome, text?}`(`outcome`은 `GatewayOutcome`, `text`는 1904 같은 중립 문구), `engine_order_event {event}`(`order_unresolved`·`order_resolved`·`order_switch`·`account`), `engine_audit {id, call}`. `account`는 계좌 소켓의 체결·잔고 변화 알림 `{target, update}`이고 계좌번호·주문번호·체결 수량뿐이라 비밀이 없다.
 - 금고 출처는 api의 `/v1/orders/*`를 직접 부를 수 없다(같은 출처 JSON만 받는다). 그래서 `engine_audit {kind: intent|result|switch|unresolved}`를 앱에 보내고, 앱이 api를 부른 뒤 `engine_audit_reply {id, status, body}`로 돌려준다. 15초 안에 답이 없으면 실패로 본다.
 - 순서: 스위치 확인 → 장부(멱등 키) 확인 → 의도 감사(`recorded`·`duplicate`) → 엔진에 `place_order` → 결과가 오면 앱에 답한 뒤 결과 감사. 의도가 기록되지 않으면 엔진에 보내지 않고 사유를 `engine_order_result`로 돌려준다.
 - 스위치는 기기 설정이다. 금고 IndexedDB의 `engineOrderSwitch`(봉인)에 두고 기본은 꺼짐이며, 엔진이 준비되면 저장된 값을 엔진에 되돌린다. 켤 때만 감사가 성공해야 하고, 끌 때는 감사가 실패해도 끈다.
