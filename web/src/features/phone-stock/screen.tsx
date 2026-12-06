@@ -1,13 +1,18 @@
-import { type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import type { CellStatus } from "../../chart/ChartController";
 import { useSymbolInfo } from "../../api/queries";
 import { direction, formatPercent, formatPrice } from "../../lib/format";
 import { PHONE_LANDSCAPE_QUERY, useMediaQuery } from "../../lib/media";
 import { isIndexCode } from "../../lib/symbol";
+import { useDrawingSession } from "../../stores/drawingSession";
 import { useUiStore } from "../../stores/ui";
+import { BookIcon, CollapseIcon, PenIcon } from "../icons";
 import { PhonePeriodBar } from "../phone/PeriodChips";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { type ConsensusAxisPoint, SectionTabs } from "../phone-ui";
+import { LandscapeBookStrip } from "./LandscapeBookStrip";
+import { resolveStockListContext, stepStockListSymbol } from "./listNavigation";
 import { PhoneIndicatorSheet } from "./PhoneIndicatorSheet";
 import { PhonePriceAlertSheet } from "./PhonePriceAlertSheet";
 import { PHONE_STOCK_CELL_ID, PhoneStockChart } from "./PhoneStockChart";
@@ -63,9 +68,13 @@ export default function PhoneStockScreen({
   const stepChartHeight = usePhoneStockStore((s) => s.stepChartHeight);
   const cycleChartHeight = usePhoneStockStore((s) => s.cycleChartHeight);
 
+  const location = useLocation();
   const info = useSymbolInfo(symbol).data;
   const isIndex = isIndexCode(symbol);
-  const isLandscape = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  const isLandscapeViewport = useMediaQuery(PHONE_LANDSCAPE_QUERY);
+  const drawingTool = useDrawingSession((s) => s.tool);
+  const [forcePortrait, setForcePortrait] = useState(false);
+  const [landscapeBookOpen, setLandscapeBookOpen] = useState(false);
   const [status, setStatus] = useState<CellStatus>({ kind: "loading" });
   const [consensusAxes, setConsensusAxes] = useState<readonly ConsensusAxisPoint[] | undefined>(undefined);
   const [indicatorOpen, setIndicatorOpen] = useState(false);
@@ -73,6 +82,15 @@ export default function PhoneStockScreen({
   const [priceAlertSeed, setPriceAlertSeed] = useState<number | null>(null);
   const dragStartY = useRef<number | null>(null);
   const draggedHandle = useRef(false);
+
+  const isLandscape = isLandscapeViewport && !forcePortrait;
+
+  useEffect(() => {
+    if (!isLandscapeViewport) {
+      setForcePortrait(false);
+      setLandscapeBookOpen(false);
+    }
+  }, [isLandscapeViewport]);
 
   const activeSection: StockSectionId = isStockSectionId(section)
     ? section
@@ -86,23 +104,21 @@ export default function PhoneStockScreen({
     useUiStore.getState().pushRecent(symbol);
   }, [symbol, setSymbol]);
 
-  const listSymbols = stockContext?.listSymbols;
-  const listIndex = listSymbols ? listSymbols.indexOf(symbol) : -1;
-  const swipeEnabled = listSymbols !== undefined && listSymbols.length > 1 && listIndex >= 0;
-  const listPositionLabel = swipeEnabled ? `${listIndex + 1}/${listSymbols.length}` : null;
+  const listContext = useMemo(
+    () => resolveStockListContext(stockContext?.listSymbols, location.search, symbol),
+    [stockContext?.listSymbols, location.search, symbol],
+  );
 
   const handleSwipeStep = useCallback(
     (delta: -1 | 1) => {
-      if (!listSymbols || listIndex < 0) return;
-      const nextIndex = listIndex + delta;
-      if (nextIndex < 0 || nextIndex >= listSymbols.length) return;
-      const nextSymbol = listSymbols[nextIndex]!;
+      const nextSymbol = stepStockListSymbol(listContext, delta);
+      if (nextSymbol === null) return;
       onOpenStock(nextSymbol, {
         section: activeSection,
-        context: { listSymbols },
+        context: { listSymbols: listContext.symbols },
       });
     },
-    [listSymbols, listIndex, onOpenStock, activeSection],
+    [listContext, onOpenStock, activeSection],
   );
 
   const ready = status.kind === "ready" ? status : null;
@@ -167,8 +183,8 @@ export default function PhoneStockScreen({
           previewPrice={stockContext?.previewPrice}
           previewChangeRate={stockContext?.previewChangeRate}
           consensusAxes={consensusAxes}
-          swipeEnabled={swipeEnabled}
-          listPositionLabel={listPositionLabel}
+          swipeEnabled={listContext.swipeEnabled}
+          listPositionLabel={listContext.positionLabel}
           onSwipeStep={handleSwipeStep}
           onBack={onBack}
           onOpenSearch={onOpenSearch}
@@ -201,6 +217,43 @@ export default function PhoneStockScreen({
             showCalendar={false}
             className="phone-stock-landscape-period"
           />
+          <div className="phone-stock-landscape-tools">
+            <button
+              type="button"
+              className="phone-period-icon-btn"
+              aria-label="그리기"
+              aria-pressed={drawingTool !== null}
+              onClick={() => {
+                useDrawingSession
+                  .getState()
+                  .setTool(PHONE_STOCK_CELL_ID, drawingTool === null ? "trendline" : null);
+              }}
+            >
+              <PenIcon size={16} />
+            </button>
+            {!isIndex && (
+              <button
+                type="button"
+                className="phone-period-icon-btn"
+                aria-label="호가 띠"
+                aria-pressed={landscapeBookOpen}
+                onClick={() => setLandscapeBookOpen((open) => !open)}
+              >
+                <BookIcon size={16} />
+              </button>
+            )}
+            <button
+              type="button"
+              className="phone-period-icon-btn"
+              aria-label="세로로"
+              onClick={() => {
+                setLandscapeBookOpen(false);
+                setForcePortrait(true);
+              }}
+            >
+              <CollapseIcon size={16} />
+            </button>
+          </div>
         </div>
       ) : (
         <PhonePeriodBar
@@ -233,6 +286,14 @@ export default function PhoneStockScreen({
           onOpenIndicators={() => setIndicatorOpen(true)}
           onSwitchToDaily={() => setPeriod("D")}
         />
+        {isLandscape && landscapeBookOpen && !isIndex && (
+          <LandscapeBookStrip
+            key={`land-book-${symbol}`}
+            code={symbol}
+            liveActive={liveActive}
+            onPriceLongPress={(price) => openPriceAlertWith(price)}
+          />
+        )}
       </main>
 
       {!isLandscape && (

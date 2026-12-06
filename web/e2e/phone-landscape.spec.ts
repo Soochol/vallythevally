@@ -1,9 +1,18 @@
 import type { OrderBook } from "../src/api/generated/OrderBook";
-import { cell, chartOf, expect, type Scenario, test } from "./harness";
+import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
 import { emulateSafeArea, expectNoHorizontalScroll, expectTouchTargets, PHONE, PHONE_LANDSCAPE } from "./phone";
 
 const LANDSCAPE_SAFE_AREA = { top: 0, right: 0, bottom: 21, left: 47 } as const;
+
+function activeBookSubs(scenario: Scenario): number {
+  const subs = new Set<string>();
+  for (const m of scenario.live.messages) {
+    if (m.type === "subscribe_feed" && m.kind === "book") subs.add(m.sub);
+    else if (m.type === "unsubscribe") subs.delete(m.sub);
+  }
+  return subs.size;
+}
 
 function seedStockBook(scenario: Scenario, code = "005930") {
   const book: OrderBook = {
@@ -26,7 +35,8 @@ function seedStockBook(scenario: Scenario, code = "005930") {
 test.describe("844×390 휴대폰 가로", () => {
   test.use(PHONE_LANDSCAPE);
 
-  test("종목 허브 가로는 데스크톱 크롬·탭 줄 없이 한 줄 머리와 차트 높이 300px 이상을 확보한다", async ({ page }) => {
+  test("종목 허브 가로는 데스크톱 크롬·탭 줄 없이 한 줄 머리(분·일·주·월·지표·그리기·세로로), 접을 수 있는 호가 띠와 차트 높이 300px 이상을 확보한다", async ({ page, scenario }) => {
+    seedStockBook(scenario);
     await page.goto("/?screen=stock&code=005930");
     const chart = chartOf(cell(page));
     await expect(chart).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
@@ -34,14 +44,27 @@ test.describe("844×390 휴대폰 가로", () => {
     await expect(page.locator(".page-rail")).toHaveCount(0);
     await expect(page.locator(".drawing-toolbar")).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
+    await expect(page.getByTestId("phone-stock-action-bar")).toHaveCount(0);
+    await expect(page.getByTestId("phone-stock-landscape-book")).toHaveCount(0);
+    expect(activeBookSubs(scenario)).toBe(0);
     await expectNoHorizontalScroll(page);
 
+    const head = page.getByTestId("phone-stock-landscape-head");
+    const chips = await head.getByRole("navigation", { name: "봉 주기" }).locator("button").evaluateAll((nodes) =>
+      nodes.map((node) => (node.textContent ?? "").trim()),
+    );
+    expect(chips).toEqual(["분", "일", "주", "월"]);
+    await expect(head.getByRole("button", { name: "지표", exact: true })).toBeVisible();
+    await expect(head.getByRole("button", { name: "그리기", exact: true })).toBeVisible();
+    await expect(head.getByRole("button", { name: "호가 띠", exact: true })).toBeVisible();
+    await expect(head.getByRole("button", { name: "세로로", exact: true })).toBeVisible();
+
     const layout = await page.evaluate(() => {
-      const head = document.querySelector("[data-testid='phone-stock-landscape-head']")!.getBoundingClientRect();
+      const headEl = document.querySelector("[data-testid='phone-stock-landscape-head']")!.getBoundingClientRect();
       const main = document.querySelector("main[aria-label='칸']")!.getBoundingClientRect();
       return {
-        headTop: Math.round(head.top),
-        headHeight: Math.round(head.height),
+        headTop: Math.round(headEl.top),
+        headHeight: Math.round(headEl.height),
         mainHeight: Math.round(main.height),
       };
     });
@@ -51,6 +74,20 @@ test.describe("844×390 휴대폰 가로", () => {
     expect(layout.mainHeight).toBeGreaterThanOrEqual(300);
 
     await expectTouchTargets(page, { allow: [".chart-legend button", "[data-indicator-row] button"] });
+
+    await head.getByRole("button", { name: "호가 띠", exact: true }).click();
+    await expect(page.getByTestId("phone-stock-landscape-book")).toBeVisible();
+    await pollSaved(() => activeBookSubs(scenario)).toBe(1);
+
+    await head.getByRole("button", { name: "호가 띠", exact: true }).click();
+    await expect(page.getByTestId("phone-stock-landscape-book")).toHaveCount(0);
+    await pollSaved(() => activeBookSubs(scenario)).toBe(0);
+
+    await head.getByRole("button", { name: "그리기", exact: true }).click();
+    await expect(head.getByRole("button", { name: "그리기", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    await head.getByRole("button", { name: "세로로", exact: true }).click();
+    await expect(page.getByTestId("phone-stock-header")).toBeVisible();
   });
 
   test("가로 safe-area가 있을 때 탭 화면 레일이 --safe-left를 포함하고 종목 허브도 차트 높이 300px 이상을 유지한다", async ({ page }) => {

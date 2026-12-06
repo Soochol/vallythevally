@@ -28,6 +28,7 @@ import { VenueFallbackBadge } from "../venue/VenuePicker";
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
 const CLOCK_MS = 1000;
 const LONG_PRESS_MS = 450;
+const LONG_PRESS_MOVE_PX = 10;
 
 export interface StockBookSectionProps {
   readonly cellId: WindowId;
@@ -325,6 +326,7 @@ function StockBookLevelRow({
   readonly onPriceLongPress?: (price: number) => void;
 }) {
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressOrigin = useRef<{ readonly x: number; readonly y: number } | null>(null);
   const rate =
     previousClose !== null && previousClose > 0
       ? ((level.price - previousClose) / previousClose) * 100
@@ -338,6 +340,7 @@ function StockBookLevelRow({
       clearTimeout(pressTimer.current);
       pressTimer.current = null;
     }
+    pressOrigin.current = null;
   };
 
   useEffect(() => cancelLongPress, []);
@@ -347,13 +350,20 @@ function StockBookLevelRow({
       data-book-row={side}
       data-price={level.price}
       className={isLast ? "phone-stock-book-row phone-stock-book-row-last" : "phone-stock-book-row"}
-      onPointerDown={() => {
+      onPointerDown={(event) => {
         if (!onPriceLongPress) return;
         cancelLongPress();
+        pressOrigin.current = { x: event.clientX, y: event.clientY };
         pressTimer.current = setTimeout(() => {
           pressTimer.current = null;
           onPriceLongPress(level.price);
         }, LONG_PRESS_MS);
+      }}
+      onPointerMove={(event) => {
+        if (!pressOrigin.current) return;
+        const dx = Math.abs(event.clientX - pressOrigin.current.x);
+        const dy = Math.abs(event.clientY - pressOrigin.current.y);
+        if (dx > LONG_PRESS_MOVE_PX || dy > LONG_PRESS_MOVE_PX) cancelLongPress();
       }}
       onPointerUp={cancelLongPress}
       onPointerLeave={cancelLongPress}

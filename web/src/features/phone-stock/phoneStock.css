@@ -1117,3 +1117,61 @@
   font-size: var(--fs-xs);
   font-weight: 600;
 }
+
+.phone-stock-landscape-tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--size-4);
+}
+
+.phone-stock-landscape-tools .phone-period-icon-btn[aria-pressed="true"] {
+  border-color: var(--sel-edge);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.phone-stock-land-book {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 156px;
+  min-height: 0;
+  border-left: var(--size-1) solid var(--line);
+  background: var(--surface);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+.phone-stock-land-book-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.phone-stock-land-book-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-4);
+  min-height: var(--size-32);
+  padding: 0 var(--size-8);
+  border-bottom: var(--size-1) solid var(--line-subtle);
+  user-select: none;
+}
+
+.phone-stock-land-bar {
+  position: absolute;
+  inset-block: var(--size-2);
+  right: 0;
+  border-radius: var(--r-s);
+  pointer-events: none;
+}
+
+.phone-stock-land-bar-ask {
+  background: var(--down-soft);
+}
+
+.phone-stock-land-bar-bid {
+  background: var(--up-soft);
+}

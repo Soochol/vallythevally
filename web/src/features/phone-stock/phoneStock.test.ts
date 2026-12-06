@@ -2,6 +2,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useUiStore } from "../../stores/ui";
 import {
+  parseListSymbolsFromSearch,
+  resolveStockListContext,
+  stepStockListSymbol,
+} from "./listNavigation";
+import {
   cycleChartHeightTier,
   isStockSectionId,
   nextChartHeightTier,
@@ -108,5 +113,36 @@ describe("phone-stock store isolation and persistence", () => {
 
     usePhoneStockStore.getState().removePriceAlert(created!.id);
     expect(usePhoneStockStore.getState().priceAlerts).toHaveLength(0);
+  });
+});
+
+describe("list navigation context and stepping", () => {
+  test("parses deduplicated list from query search and resolves swipe boundaries", () => {
+    expect(parseListSymbolsFromSearch("?screen=stock&code=005930&list=005930,000660,005930,035420")).toEqual([
+      "005930",
+      "000660",
+      "035420",
+    ]);
+
+    const first = resolveStockListContext(undefined, "?list=005930,000660,035420", "005930");
+    expect(first.swipeEnabled).toBe(true);
+    expect(first.positionLabel).toBe("1/3");
+    expect(stepStockListSymbol(first, -1)).toBeNull();
+    expect(stepStockListSymbol(first, 1)).toBe("000660");
+
+    const single = resolveStockListContext(undefined, "?list=005930", "005930");
+    expect(single.swipeEnabled).toBe(false);
+    expect(stepStockListSymbol(single, 1)).toBeNull();
+
+    const empty = resolveStockListContext(undefined, "?screen=stock&code=005930", "005930");
+    expect(empty.swipeEnabled).toBe(false);
+    expect(empty.positionLabel).toBeNull();
+  });
+
+  test("prefers shell stockContext listSymbols over query string", () => {
+    const ctx = resolveStockListContext(["000660", "035420"], "?list=005930,000660", "000660");
+    expect(ctx.symbols).toEqual(["000660", "035420"]);
+    expect(ctx.positionLabel).toBe("1/2");
+    expect(stepStockListSymbol(ctx, 1)).toBe("035420");
   });
 });

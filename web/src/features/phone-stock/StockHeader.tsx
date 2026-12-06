@@ -71,6 +71,7 @@ export function StockHeader({
   const moreRef = useRef<HTMLButtonElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const swipeStart = useRef<{ readonly id: number; readonly x: number; readonly y: number } | null>(null);
+  const swipedRef = useRef(false);
 
   const appVenue = useVenue();
   const isIndex = isIndexCode(symbol);
@@ -125,7 +126,16 @@ export function StockHeader({
 
   const handlePointerDown = (event: PointerEvent<HTMLElement>) => {
     if (!swipeEnabled || !onSwipeStep || event.button > 0) return;
+    swipedRef.current = false;
     swipeStart.current = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLElement>) => {
+    const start = swipeStart.current;
+    if (!swipeEnabled || !start || start.id !== event.pointerId) return;
+    if (Math.abs(event.clientX - start.x) > 12) {
+      swipedRef.current = true;
+    }
   };
 
   const handlePointerUp = (event: PointerEvent<HTMLElement>) => {
@@ -136,6 +146,7 @@ export function StockHeader({
     const dy = event.clientY - start.y;
     if (Math.abs(dx) < SWIPE_THRESHOLD_PX) return;
     if (Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+    swipedRef.current = true;
     onSwipeStep(dx < 0 ? 1 : -1);
   };
 
@@ -145,8 +156,12 @@ export function StockHeader({
       data-testid="phone-stock-header"
       data-swipe-enabled={swipeEnabled ? "true" : "false"}
       onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
-      onPointerCancel={() => { swipeStart.current = null; }}
+      onPointerCancel={() => {
+        swipeStart.current = null;
+        swipedRef.current = false;
+      }}
     >
       <div className="phone-stock-head-row">
         <button
@@ -162,7 +177,13 @@ export function StockHeader({
           type="button"
           className="phone-stock-title-btn"
           aria-haspopup="dialog"
-          onClick={onOpenSearch}
+          onClick={() => {
+            if (swipedRef.current) {
+              swipedRef.current = false;
+              return;
+            }
+            onOpenSearch();
+          }}
         >
           <span className="phone-stock-title-line">
             <b data-testid="phone-stock-name" className="phone-stock-name">{displayName}</b>
