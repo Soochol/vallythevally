@@ -180,9 +180,13 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
                 : "처음이라면 마법사로 차례대로 연결하세요"}
           </h3>
           <p className="text-s text-text-2">
-            {hasKeys
-              ? "출구 IP 확인, 키 추가 입력, 서버 저장·연결 테스트를 마법사로 차례대로 진행합니다."
-              : "출구 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다."}
+            {directMode
+              ? hasKeys
+                ? "이 PC의 IP 확인, 키 추가 입력, 보관 방식 선택, 연결 테스트를 마법사로 차례대로 진행합니다."
+                : "이 PC의 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다."
+              : hasKeys
+                ? "출구 IP 확인, 키 추가 입력, 서버 저장·연결 테스트를 마법사로 차례대로 진행합니다."
+                : "출구 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다."}
           </p>
         </div>
         <button type="button" className={hasKeys ? "btn" : "btn-primary"} onClick={launchWizard}>

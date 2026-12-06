@@ -30,6 +30,18 @@ export interface DirectConnectSummary {
   readonly statusText: string;
 }
 
+const APP_ONLY_STORED_SUMMARY: DirectConnectSummary = {
+  state: "connected",
+  stage: DIRECT_CONNECT_STAGES.length,
+  refusal: null,
+  detail: null,
+  retryKind: null,
+  targetKeyId: null,
+  statusText: "저장됨 · 데스크톱 앱에서 주문",
+};
+
+const ALL_KEYS_OFF_SUMMARY: DirectConnectSummary = { state: "idle", stage: 0, refusal: null, detail: null, retryKind: null, targetKeyId: null, statusText: "사용 중지됨" };
+
 export function directConnectSummary(
   presence: { readonly engine: EngineState; readonly pool: EnginePoolView | null; readonly keys: readonly PresenceKey[] },
   hasKeys: boolean,
@@ -38,20 +50,10 @@ export function directConnectSummary(
   if (!hasKeys) {
     return { state: "idle", stage: 0, refusal: null, detail: null, retryKind: null, targetKeyId: null, statusText: "저장된 키 없음" };
   }
-  if (broker && BROKER_PROFILE[broker].placement.web === "app_only") {
-    return {
-      state: "connected",
-      stage: DIRECT_CONNECT_STAGES.length,
-      refusal: null,
-      detail: null,
-      retryKind: null,
-      targetKeyId: null,
-      statusText: "저장됨 · 데스크톱 앱에서 주문",
-    };
-  }
-  const relevant = presence.keys.filter(
-    (key) => BROKER_PROFILE[key.broker].placement.web === "direct" && !key.disabled && (broker === undefined || broker === null || key.broker === broker),
-  );
+  if (broker && BROKER_PROFILE[broker].placement.web === "app_only") return APP_ONLY_STORED_SUMMARY;
+  const matching = presence.keys.filter((key) => broker === undefined || broker === null || key.broker === broker);
+  const relevant = matching.filter((key) => BROKER_PROFILE[key.broker].placement.web === "direct" && !key.disabled);
+  if (relevant.length === 0 && matching.length > 0) return matching.some((key) => !key.disabled) ? APP_ONLY_STORED_SUMMARY : ALL_KEYS_OFF_SUMMARY;
   if (presence.pool?.type === "ip_registration_needed") {
     return {
       state: "failed",
@@ -73,18 +75,6 @@ export function directConnectSummary(
       retryKind: "takeover",
       targetKeyId: elsewhere.id,
       statusText: "다른 곳에서 쓰는 중",
-    };
-  }
-  const readyKey = relevant.find((key) => key.owner === "owned" && key.view?.type === "ready");
-  if (readyKey) {
-    return {
-      state: "connected",
-      stage: DIRECT_CONNECT_STAGES.length,
-      refusal: null,
-      detail: null,
-      retryKind: null,
-      targetKeyId: readyKey.id,
-      statusText: "연결됨",
     };
   }
   const rejected = relevant.find((key) => key.view?.type === "blocked" && key.view.reason === "token_rejected");
@@ -109,6 +99,18 @@ export function directConnectSummary(
       retryKind: "retry",
       targetKeyId: lost.id,
       statusText: "다시 연결 필요",
+    };
+  }
+  const readyKey = relevant.find((key) => key.owner === "owned" && key.view?.type === "ready");
+  if (readyKey) {
+    return {
+      state: "connected",
+      stage: DIRECT_CONNECT_STAGES.length,
+      refusal: null,
+      detail: null,
+      retryKind: null,
+      targetKeyId: readyKey.id,
+      statusText: "연결됨",
     };
   }
   if (presence.engine === "unavailable") {

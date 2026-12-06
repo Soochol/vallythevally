@@ -137,8 +137,6 @@ function PublicVaultWizard({
 
   const vaultReady = vaultStatus !== null;
   const hasKeys = (vaultStatus?.keys ?? 0) > 0;
-  const activeBroker: Broker = broker ?? vaultStatus?.brokers[0] ?? BROKERS_IN_ORDER[0]!;
-
   const loadEgress = async () => {
     setLoadingIp(true);
     const result = await fetchGatewayEgress(readGatewayHttpOrigin());
@@ -151,6 +149,8 @@ function PublicVaultWizard({
   const engine = useKeyPresenceStore((s) => s.engine);
   const pool = useKeyPresenceStore((s) => s.pool);
   const presenceKeys = useKeyPresenceStore((s) => s.keys);
+  const storedBroker: Broker | undefined = vaultStatus?.brokers[0] ?? (directMode ? presenceKeys[0]?.broker : undefined);
+  const activeBroker: Broker = broker ?? storedBroker ?? BROKERS_IN_ORDER[0]!;
   const accountSignature = useKeyPresenceStore(accountSignatureOf);
   const directSummary = directMode ? directConnectSummary({ engine, pool, keys: presenceKeys }, hasKeys, activeBroker) : null;
   const egressAsked = useRef(false);

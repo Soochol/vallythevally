@@ -59,7 +59,8 @@ function PrepareList({
   const egress = BROKER_PROFILE[broker].egress;
   const showIp = egress !== "not_required";
   const webDirect = BROKER_PROFILE[broker].placement.web === "direct";
-  const direct = webDirect && readDirectEnabled();
+  const direct = readDirectEnabled();
+  const directSource = webDirect ? "내 브라우저" : "데스크톱 앱";
 
   return (
     <ol aria-label="키 준비 목록" className="flex flex-col gap-3">
@@ -77,7 +78,7 @@ function PrepareList({
 
       <CheckItem number={2} title="등록할 IP 확인하고 복사하기" done={copiedText !== null || ipConfirmed} show={showIp}>
         {isPublic && direct ? (
-          directIp ? <DirectIpSection destination={guide.shortName} directIp={directIp} copiedText={copiedText} onCopy={(value) => void copy(value)} /> : <PathLine nodes={["내 브라우저", guide.shortName]} highlightIndex={0} />
+          directIp ? <DirectIpSection source={directSource} destination={guide.shortName} directIp={directIp} copiedText={copiedText} onCopy={(value) => void copy(value)} /> : <PathLine nodes={[directSource, guide.shortName]} highlightIndex={0} />
         ) : isPublic ? (
           <>
             <PathLine nodes={["내 브라우저", "금고", "tikk 게이트웨이", guide.shortName]} highlightIndex={2} />

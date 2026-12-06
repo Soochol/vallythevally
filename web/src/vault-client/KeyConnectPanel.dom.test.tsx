@@ -171,3 +171,54 @@ test("직결 모드에서 KeyConnectPanel은 게이트웨이에 연결 단추와
     direct.remove();
   }
 });
+
+function withDirectMeta(run: () => void) {
+  const direct = document.createElement("meta");
+  direct.name = "tikk-direct";
+  direct.content = "on";
+  document.head.append(direct);
+  try {
+    run();
+  } finally {
+    useKeyPresenceStore.getState().setEngine("off");
+    direct.remove();
+  }
+}
+
+test("직결 모드에서 한투 키만 저장돼 있으면 연결 확인 중에 머물지 않고 앱에서 주문한다고 보인다", () => {
+  withDirectMeta(() => {
+    const { client, fakeWindow } = renderPanel();
+    deliver(fakeWindow, { type: "ready", status: { keys: 1, brokers: [], connected: false } });
+    act(() => {
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys([{ id: "K".repeat(43), broker: "kis", alias: "한투", disabled: false }]);
+    });
+    expect(screen.getByTestId("key-connect-status").textContent).toBe("저장됨 · 데스크톱 앱에서 주문");
+    client.clear();
+  });
+});
+
+test("직결 모드에서 키움 키가 모두 비활성이면 연결 확인 중에 머물지 않는다", () => {
+  withDirectMeta(() => {
+    const { client, fakeWindow } = renderPanel();
+    deliver(fakeWindow, { type: "ready", status: { keys: 1, brokers: [], connected: false } });
+    act(() => {
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys([{ id: "L".repeat(43), broker: "kiwoom", alias: "주계좌", disabled: true }]);
+    });
+    expect(screen.getByTestId("key-connect-status").textContent).toBe("사용 중지됨");
+    client.clear();
+  });
+});
+
+test("직결 모드의 마법사 안내에는 게이트웨이 시절의 출구 IP와 서버 저장 문구가 없다", () => {
+  withDirectMeta(() => {
+    const { client, fakeWindow } = renderPanel();
+    expect(screen.getByTestId("public-wizard-callout").textContent).not.toContain("출구");
+    deliver(fakeWindow, { type: "ready", status: { keys: 1, brokers: [], connected: false } });
+    const callout = screen.getByTestId("public-wizard-callout").textContent ?? "";
+    expect(callout).not.toContain("출구");
+    expect(callout).not.toContain("서버 저장");
+    client.clear();
+  });
+});

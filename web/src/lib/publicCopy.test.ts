@@ -24,7 +24,6 @@ import {
 } from "./publicCopy";
 
 const CANONICAL_FORBIDDEN_PATH = "/src/lib/publicCopy.ts";
-const PENDING_RBRIDGE4_FORBIDDEN_PATHS = new Set(["/src/features/order/unresolvedText.ts"]);
 
 const ALL_RAW_SOURCES = import.meta.glob<string>(
   ["/src/**/*.{ts,tsx}", "!/src/**/*.test.{ts,tsx}", "!/src/api/generated/**"],
@@ -194,10 +193,7 @@ describe("공개 화면 문구 전체 검사", () => {
     expect(directFeedCopy.FORBIDDEN_WORDS).toBe(FORBIDDEN_PUBLIC_COPY);
     expect(sunsetCopy.SUNSET_FORBIDDEN_WORDS).toBe(FORBIDDEN_PUBLIC_COPY);
     const sources = Object.entries(ALL_RAW_SOURCES).map(([path, text]) => ({ path, text }));
-    const unexpectedDuplicates = findDuplicateForbiddenDefinitions(sources, CANONICAL_FORBIDDEN_PATH).filter(
-      (path) => !PENDING_RBRIDGE4_FORBIDDEN_PATHS.has(path),
-    );
-    expect(unexpectedDuplicates).toEqual([]);
+    expect(findDuplicateForbiddenDefinitions(sources, CANONICAL_FORBIDDEN_PATH)).toEqual([]);
   });
 
   test("발견된 모든 문구 모듈은 검사 대상 또는 설정·마법사 허용 목록에 등록돼 있다", () => {

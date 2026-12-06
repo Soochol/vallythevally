@@ -67,8 +67,25 @@ test("직결 meta가 꺼져 있으면 게이트웨이 출구 IP가 지금처럼 
   expect(screen.getAllByText(/tikk 게이트웨이/).length).toBeGreaterThan(0);
 });
 
-test("직결 meta가 켜져도 앱 전용 증권사는 지금 그대로 게이트웨이 출구 IP를 보인다", () => {
+test("직결 meta가 켜지면 앱 전용 증권사도 게이트웨이 출구·문구·다시 불러오기 없이 이 PC IP 칸만 보인다", () => {
   withDirectMeta("on");
-  render(<IpRegisterCard mode="public" broker="kis" ipInfo={GATEWAY} ipConfirmed={false} onIpConfirmed={() => {}} directIp={{ ip: null, error: null, checking: false, onCheck: () => {} }} />);
-  expect(screen.getByText("198.51.100.4")).toBeTruthy();
+  const onRetryGatewayIp = vi.fn();
+  const onCheck = vi.fn();
+  render(<IpRegisterCard mode="public" broker="kis" ipInfo={{ kind: "gateway_unavailable" }} ipConfirmed={false} onIpConfirmed={() => {}} onRetryGatewayIp={onRetryGatewayIp} directIp={{ ip: null, error: null, checking: false, onCheck }} />);
+  expect(screen.queryByText("198.51.100.4")).toBeNull();
+  expect(document.body.textContent).not.toContain("게이트웨이");
+  expect(document.body.textContent).not.toContain("출구");
+  expect(screen.queryByRole("button", { name: "IP 다시 불러오기" })).toBeNull();
+  const group = screen.getByRole("group", { name: "이 PC에서 직접 연결하는 IP" });
+  expect(group.textContent).toContain("데스크톱 앱");
+  fireEvent.click(screen.getByRole("button", { name: "이 PC의 공인 IP 확인" }));
+  expect(onCheck).toHaveBeenCalledTimes(1);
+  expect(onRetryGatewayIp).not.toHaveBeenCalled();
+});
+
+test("직결 meta가 켜져도 이 PC 확인 칸이 아직 없으면 게이트웨이 문구 대신 경로 한 줄만 보인다", () => {
+  withDirectMeta("on");
+  render(<IpRegisterCard mode="public" broker="kis" ipInfo={{ kind: "gateway_unavailable" }} ipConfirmed={false} onIpConfirmed={() => {}} />);
+  expect(document.body.textContent).not.toContain("게이트웨이");
+  expect(document.body.textContent).not.toContain("출구");
 });

@@ -447,3 +447,60 @@ test("직결 모드 마법사는 gw 입장권과 connect 명령을 보내지 않
     cleanupMetas();
   }
 });
+
+test("직결 모드에서 한투를 고르면 준비 단계에 게이트웨이 문구·출구 IP 요청이 없고 이 PC IP 칸만 보인다", async () => {
+  const cleanupMetas = installVaultMetas();
+  const direct = document.createElement("meta");
+  direct.name = "tikk-direct";
+  direct.content = "on";
+  document.head.append(direct);
+  try {
+    const api = stubFetch(({ pathname }) => {
+      if (pathname === "/v1/vault-blob") return { status: 404, body: { code: "not_found" } };
+      return { body: {} };
+    });
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
+    fireEvent.click(await screen.findByRole("button", { name: /^한국투자증권/ }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    expect(await screen.findByRole("group", { name: "이 PC에서 직접 연결하는 IP" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("게이트웨이");
+    expect(screen.queryByRole("button", { name: "IP 다시 불러오기" })).toBeNull();
+    expect(api.callsTo("GET", "/v1/gateway-egress")).toHaveLength(0);
+    client.clear();
+  } finally {
+    direct.remove();
+    cleanupMetas();
+  }
+});
+
+test("직결 모드에서 저장된 한투 키로 마법사를 다시 열면 증권사를 키에서 따라 완료 단추가 보인다", async () => {
+  const cleanupMetas = installVaultMetas();
+  const direct = document.createElement("meta");
+  direct.name = "tikk-direct";
+  direct.content = "on";
+  document.head.append(direct);
+  useKeyPresenceStore.getState().setEngine("off");
+  try {
+    stubFetch(({ pathname }) => {
+      if (pathname === "/v1/vault-blob") return { status: 404, body: { code: "not_found" } };
+      return { body: {} };
+    });
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: 1, brokers: [], connected: false } });
+    act(() => {
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys([{ id: "K".repeat(43), broker: "kis", alias: "한투", disabled: false }]);
+    });
+    if (screen.queryByRole("button", { name: "완료" }) === null) fireEvent.click(await screen.findByRole("button", { name: "다음" }));
+    expect(await screen.findByRole("button", { name: "완료" })).toBeTruthy();
+    expect(document.body.textContent).not.toContain("게이트웨이");
+    client.clear();
+  } finally {
+    useKeyPresenceStore.getState().setEngine("off");
+    direct.remove();
+    cleanupMetas();
+  }
+});
