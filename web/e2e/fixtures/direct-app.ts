@@ -176,7 +176,8 @@ export class OrderAuditDesk {
   }
 }
 
-export async function showDirectMeta(context: BrowserContext): Promise<void> {
+export async function showDirectMeta(context: BrowserContext, gateway?: SyntheticGateway): Promise<void> {
+  if (gateway) gateway.direct = true;
   await context.addInitScript((vaultOrigin) => {
     window.addEventListener("message", (event) => {
       if (event.origin === vaultOrigin && event.data && typeof event.data === "object" && (event.data as { type?: string }).type === "engine_port" && event.ports[0]) {
@@ -224,7 +225,7 @@ export async function routeGatewayTickets(context: BrowserContext, gateway: Fake
   });
 }
 
-export async function storeVaultKey(page: Page, key: { label: string; appKey: string; appSecret: string }): Promise<void> {
+export async function storeVaultKey(page: Page, key: { broker?: "kiwoom" | "kis"; label: string; appKey: string; appSecret: string; accountNo?: string }): Promise<void> {
   await mountVault(page);
   await saveVaultKey(page, key);
   await page.evaluate(() => document.querySelector('iframe[title="엔진 시험 금고"]')?.remove());

@@ -81,8 +81,8 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       owner.engineState(state);
       if (state === "ready") void unresolved.refresh();
     },
-    keys: (keys) => {
-      presence.getState().receiveKeys(keys);
+    keys: (keys, appOnly) => {
+      presence.getState().receiveKeys(keys, appOnly);
       owner.keys(keys);
     },
     event: (event) => presence.getState().receiveEvent(event),

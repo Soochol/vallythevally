@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import type { EngineState } from "../feed/enginePort";
+import type { AppOnlyAccountListing } from "../vault/engine/keys";
 import type { EngineAppEvent, EngineKeyView, EnginePoolView } from "../vault/engine/types";
 import type { EngineKeyListing } from "../vault/protocol";
 
@@ -20,6 +21,7 @@ interface KeyPresenceState {
   readonly engine: EngineState;
   readonly listings: readonly EngineKeyListing[];
   readonly keys: readonly PresenceKey[];
+  readonly appOnlyAccounts: readonly AppOnlyAccountListing[];
   readonly pool: EnginePoolView | null;
   readonly seats: ReadonlyMap<string, string>;
   readonly overflow: ReadonlySet<string>;
@@ -27,12 +29,12 @@ interface KeyPresenceState {
   readonly accounts: Readonly<Record<string, string>>;
   readonly owners: Readonly<Record<string, { readonly owner: KeyOwner; readonly detail: OwnerDetail | null }>>;
   setEngine(engine: EngineState): void;
-  receiveKeys(listings: readonly EngineKeyListing[]): void;
+  receiveKeys(listings: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   receiveEvent(event: EngineAppEvent): void;
   setOwner(id: string, owner: KeyOwner, detail?: OwnerDetail): void;
 }
 
-const EMPTY = { listings: [] as readonly EngineKeyListing[], keys: [] as readonly PresenceKey[], pool: null, seats: new Map<string, string>(), overflow: new Set<string>(), views: {}, accounts: {}, owners: {} };
+const EMPTY = { listings: [] as readonly EngineKeyListing[], keys: [] as readonly PresenceKey[], appOnlyAccounts: [] as readonly AppOnlyAccountListing[], pool: null, seats: new Map<string, string>(), overflow: new Set<string>(), views: {}, accounts: {}, owners: {} };
 
 function derive(listings: readonly EngineKeyListing[], views: KeyPresenceState["views"], accounts: KeyPresenceState["accounts"], owners: KeyPresenceState["owners"]): PresenceKey[] {
   return listings.map((listing) => ({
@@ -60,14 +62,14 @@ export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
   engine: "off",
   ...EMPTY,
   setEngine: (engine) => set(engine === "ready" || engine === "starting" ? { engine } : { engine, ...EMPTY }),
-  receiveKeys: (listings) =>
+  receiveKeys: (listings, appOnly = []) =>
     set((state) => {
-      if (listings.length === 0) return { ...EMPTY };
+      if (listings.length === 0) return { ...EMPTY, appOnlyAccounts: appOnly };
       const ids = new Set(listings.map((listing) => listing.id));
       const views = only(state.views, ids);
       const accounts = only(state.accounts, ids);
       const owners = only(state.owners, ids);
-      return { listings, views, accounts, owners, keys: derive(listings, views, accounts, owners) };
+      return { listings, views, accounts, owners, appOnlyAccounts: appOnly, keys: derive(listings, views, accounts, owners) };
     }),
   receiveEvent: (event) =>
     set((state) => {
@@ -102,8 +104,11 @@ export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
 export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
   state.engine === "ready" && (state.pool === null || state.pool.type === "running") && state.keys.some((key) => key.owner === "owned" && key.view?.type === "ready");
 
-export const accountSignatureOf = (state: Pick<KeyPresenceState, "keys">): string =>
-  state.keys.flatMap((key) => (key.account === null ? [] : [`${key.broker}:${key.account}`])).join("|");
+export const accountSignatureOf = (state: Pick<KeyPresenceState, "keys"> & Partial<Pick<KeyPresenceState, "appOnlyAccounts">>): string =>
+  [
+    ...state.keys.flatMap((key) => (key.account === null ? [] : [`${key.broker}:${key.account}`])),
+    ...(state.appOnlyAccounts ?? []).map((item) => `${item.broker}:${item.brokerAccount}`),
+  ].join("|");
 
 export const hasDirectAccount = (state: Pick<KeyPresenceState, "keys">): boolean =>
   state.keys.some((key) => key.account !== null && BROKER_PROFILE[key.broker].placement.web === "direct");

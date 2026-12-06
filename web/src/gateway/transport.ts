@@ -256,6 +256,49 @@ function targetOfCall(call: GatewayCall): BrokerAccountRef | null {
   }
 }
 
+export interface DirectCallerDeps {
+  readonly engine: () => EngineCaller | null;
+  readonly engineReady?: () => boolean;
+  readonly appOnlyRows?: () => readonly EngineAccountRow[];
+}
+
+export class DirectCaller implements GatewayCaller {
+  constructor(private readonly deps: DirectCallerDeps) {}
+
+  async call(call: GatewayCall): Promise<GatewayOutcome> {
+    const engine = this.deps.engine();
+    const ready = engine !== null && (this.deps.engineReady ? this.deps.engineReady() : true);
+    switch (call.type) {
+      case "accounts":
+        return this.accounts(engine);
+      case "order_switch":
+      case "resolve_order":
+        return ready ? engine.call(call) : failure("not_connected");
+      case "lease":
+      case "bars":
+      case "detach":
+        return unsupported();
+      default: {
+        const target = targetOfCall(call);
+        if (target === null || appOnly(target.broker)) return unsupported();
+        return ready ? engine.call(call) : failure("not_connected");
+      }
+    }
+  }
+
+  private accounts(engine: EngineCaller | null): GatewayOutcome {
+    const own = engine?.rows() ?? [];
+    const extra = this.deps.appOnlyRows?.() ?? [];
+    const orderSwitch = engine?.transport.orderSwitch ?? false;
+    const engineItems = own.map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
+    const seen = new Set(engineItems.map((item) => accountKey(item.target)));
+    const extraItems = extra
+      .filter((row) => appOnly(row.target.broker) && !seen.has(accountKey(row.target)))
+      .map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
+    return { status: "ok", reply: { type: "accounts", items: [...engineItems, ...extraItems], orderSwitch } };
+  }
+}
+
 export class RoutedCaller implements GatewayCaller {
   private readonly routes = new Map<string, Route>();
 

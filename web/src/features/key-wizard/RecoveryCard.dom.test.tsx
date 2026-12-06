@@ -79,18 +79,19 @@ test("다른 곳 사용 중·진행 중·셀 가득 참·로그인 불일치 카
   expect(onRelogin).toHaveBeenCalledTimes(1);
 });
 
-test("게이트웨이 연결 실패 카드는 키움 탓을 하지 않고 게이트웨이 오류와 상세 이유를 보인다", () => {
+test("연결 불가 복구 카드는 증권사 탓을 하지 않고 상세 이유를 보이며 게이트웨이 단어가 없다", () => {
   const onRetry = vi.fn();
   render(
     <RecoveryCard
       mode="public"
       refusal="gateway_unavailable"
-      detail="게이트웨이 키를 확인하지 못해 키를 보내지 않았습니다."
+      detail="연결 서버를 확인하지 못해 키를 보내지 않았습니다."
       onRetry={onRetry}
     />,
   );
-  expect(screen.getByRole("heading", { name: "tikk 게이트웨이에 연결하지 못했습니다" })).toBeTruthy();
-  expect(screen.getByText("게이트웨이 키를 확인하지 못해 키를 보내지 않았습니다.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "지금 연결할 수 없습니다" })).toBeTruthy();
+  expect(screen.getByText("연결 서버를 확인하지 못해 키를 보내지 않았습니다.")).toBeTruthy();
+  expect(document.body.textContent).not.toContain("게이트웨이");
   expect(screen.queryByText(/키움이 지금 응답하지 않습니다/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
   expect(onRetry).toHaveBeenCalledWith(false);

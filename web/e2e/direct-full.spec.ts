@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import { BROKERS } from "../src/features/system-settings/brokers";
 import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, CHART_SETTINGS, hubStreams, kstMs, marketLayout, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
 import type { FakeGateway } from "./fixtures/gateway";
@@ -18,6 +17,7 @@ const APP_ONLY = "이 계좌는 데스크톱 앱에서 볼 수 있습니다";
 const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
 const LOST = { status: 502, body: "{}" };
 const KIS_ACCOUNT = "12345678-01";
+const KIS_KEY = { broker: "kis" as const, label: "한투 보조", appKey: "SYNTH-KIS-APPKEY-01", appSecret: "SYNTH-KIS-SECRET-01", accountNo: KIS_ACCOUNT };
 
 type Answer = SyntheticKiwoom["apiAnswer"];
 
@@ -87,7 +87,15 @@ function suite(withGateway: boolean): void {
         fake = orderGateway;
       });
     }
-    test.beforeEach(({ kiwoom }) => answering(kiwoom));
+    test.beforeEach(({ kiwoom, gateway }) => {
+      gateway.direct = true;
+      answering(kiwoom);
+    });
+    test.afterEach(({ gateway }) => {
+      expect(gateway.gatewayRequests).toEqual([]);
+      expect(fake?.seen ?? []).toEqual([]);
+      expect(fake?.issued ?? []).toEqual([]);
+    });
 
     test("키 주인이 되어 토큰 1회로 호가가 직결로 오고 허브 구독이 없으며 자리 칩은 계좌 1개 · 198이다", async ({ page, context, scenario, kiwoom, hub, owners }) => {
       await showDirectMeta(context);
@@ -173,29 +181,18 @@ function suite(withGateway: boolean): void {
       expect(count(kiwoom, "kt10000")).toBe(1);
     });
 
-    test("한투 계좌는 모아보기에 안내 줄로 있고 이 창에서는 게이트웨이로 값을 읽지 않으며 게이트웨이가 없으면 줄이 없다", async ({ page, context, scenario, kiwoom }) => {
+    test("한투 계좌는 금고 키 목록으로 모아보기에 안내 줄로 나오고 게이트웨이로 값을 읽지 않는다", async ({ page, context, scenario, kiwoom }) => {
       await showDirectMeta(context);
       await context.addInitScript((ref) => localStorage.setItem("tikk.sunset.appOnlyOrders", JSON.stringify([ref])), `kis:${KIS_ACCOUNT}`);
-      if (fake !== null) {
-        fake.rejectNoKeys = false;
-        fake.accountTarget = { broker: "kis", brokerAccount: KIS_ACCOUNT };
-        fake.accountLabel = "한투 보조";
-        fake.capabilities = BROKERS.kis.trading;
-      }
       kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
       withPortfolioWindow(scenario);
       await openMarket(page, false);
+      await storeVaultKey(page, KIS_KEY);
       await activateWindow(page, "계좌 모아보기");
       const rows = page.getByTestId("portfolio-account");
       await expect(rows.filter({ hasText: "주계좌" }).getByTestId("portfolio-connection")).toHaveText("연결됨");
-      if (withGateway) {
-        await expect(rows).toHaveCount(2);
-        await expect(rows.filter({ hasText: "한투 보조" }).getByTestId("portfolio-app-only")).toHaveText(APP_ONLY);
-        expect(fake?.calls("balance") ?? []).toEqual([]);
-      } else {
-        await expect(rows).toHaveCount(1);
-        await expect(page.getByText("한투 보조")).toHaveCount(0);
-      }
+      await expect(rows).toHaveCount(2);
+      await expect(rows.filter({ hasText: "한투 보조" }).getByTestId("portfolio-app-only")).toHaveText(APP_ONLY);
       await expect(page.getByTestId("portfolio-window").getByRole("alert")).toHaveCount(0);
     });
 
@@ -248,6 +245,41 @@ function suite(withGateway: boolean): void {
       });
       expect(names).not.toMatch(BROKER_NAMES);
       expect(names).not.toMatch(FORBIDDEN);
+    });
+
+    test("직결 마법사는 게이트웨이 요청 0건으로 키를 엔진에서 확인하고, G4 꼴에서도 주문 창이 바로 열린다", async ({ page, context, scenario, kiwoom }) => {
+      await showDirectMeta(context);
+      kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
+      await openOrderWindow(page, scenario, false, "krx", undefined, false, undefined, undefined, false);
+      await activateWindow(page, "호가주문");
+      const gate = page.getByTestId("key-gate");
+      await expect(gate).toBeVisible();
+      await gate.getByRole("button", { name: "키 연결하기" }).click();
+
+      const wizard = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
+      await expect(wizard).toBeVisible();
+      await wizard.getByRole("button", { name: /^키움증권/ }).click();
+      await wizard.getByRole("button", { name: "다음" }).click();
+      await wizard.getByLabel("포털에 이 IP를 등록했습니다").check();
+      await wizard.getByRole("button", { name: "다음" }).click();
+
+      const frame = wizard.frameLocator('iframe[title="증권사 키 금고"]');
+      await frame.getByRole("textbox", { name: "키 이름" }).fill(KEY_ONE.label);
+      await frame.getByRole("textbox", { name: "앱키" }).fill(KEY_ONE.appKey);
+      await frame.getByLabel("시크릿").fill(KEY_ONE.appSecret);
+      await frame.getByRole("button", { name: "키 저장" }).click();
+      await expect(wizard.getByRole("button", { name: "다음" })).toBeEnabled();
+      await wizard.getByRole("button", { name: "다음" }).click();
+      await wizard.getByRole("button", { name: "다음" }).click();
+
+      await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
+      expect(await wizard.innerText()).not.toContain("게이트웨이");
+      await wizard.getByRole("button", { name: "완료" }).click();
+      await expect(wizard).toHaveCount(0);
+
+      await expect(page.getByTestId("key-gate")).toHaveCount(0);
+      await expect(win(page)).toBeVisible();
+      await expect(win(page)).toContainText("****-**00");
     });
   });
 }

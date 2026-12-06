@@ -1,4 +1,5 @@
-import { isBroker } from "../vault/brokerKeys";
+import { isBroker, isBrokerAccount } from "../vault/brokerKeys";
+import type { AppOnlyAccountListing } from "../vault/engine/keys";
 import type { MarketTiming, OrderTiming } from "../vault/engine/portProtocol";
 import type { EngineAppEvent, EngineMarketData } from "../vault/engine/types";
 import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
@@ -13,7 +14,7 @@ const KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 
 export interface EngineSink {
   state?(state: EngineState): void;
-  keys?(keys: readonly EngineKeyListing[]): void;
+  keys?(keys: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   event?(event: EngineAppEvent): void;
   market?(data: readonly EngineMarketData[]): void;
   reply?(reply: EngineReply): void;
@@ -84,6 +85,18 @@ export function listingsOf(value: unknown): EngineKeyListing[] {
     listings.push({ id, broker, alias, disabled: disabled === true });
   }
   return listings;
+}
+
+export function appOnlyOf(value: unknown): AppOnlyAccountListing[] {
+  if (!Array.isArray(value)) return [];
+  const items: AppOnlyAccountListing[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== "object" || item === null) continue;
+    const { broker, brokerAccount, alias } = item as { broker?: unknown; brokerAccount?: unknown; alias?: unknown };
+    if (!isBroker(broker) || !isBrokerAccount(brokerAccount) || typeof alias !== "string") continue;
+    items.push({ broker, brokerAccount, alias });
+  }
+  return items;
 }
 
 function marketMarkersOf(data: readonly EngineMarketData[]): MarketMeasureEntry["markers"] {
@@ -229,7 +242,7 @@ export class EnginePort {
   }
 
   private receiveWorker(raw: unknown): void {
-    const reply = raw as { type?: unknown; version?: unknown; keys?: unknown; event?: unknown; data?: unknown; timing?: unknown; key?: unknown } | null;
+    const reply = raw as { type?: unknown; version?: unknown; keys?: unknown; appOnly?: unknown; event?: unknown; data?: unknown; timing?: unknown; key?: unknown } | null;
     if (typeof reply !== "object" || reply === null) return;
     if (typeof reply.type === "string" && WORKER_ROUTED_REPLIES.has(reply.type)) {
       if (this.deps.measure && this.deps.recordMeasure && this.deps.epochNow && reply.type === "order_result" && typeof reply.key === "string" && typeof reply.timing === "object" && reply.timing !== null) {
@@ -245,11 +258,12 @@ export class EnginePort {
       case "unavailable":
         return this.unavailable();
       case "locked":
-        for (const sink of [...this.sinks]) sink.keys?.([]);
+        for (const sink of [...this.sinks]) sink.keys?.([], []);
         return;
       case "keys": {
         const keys = listingsOf(reply.keys);
-        for (const sink of [...this.sinks]) sink.keys?.(keys);
+        const appOnly = appOnlyOf(reply.appOnly);
+        for (const sink of [...this.sinks]) sink.keys?.(keys, appOnly);
         return;
       }
       case "event": {

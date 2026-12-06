@@ -1,6 +1,6 @@
 import { bookFrame, IP_REJECTED, SyntheticKiwoom, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
 import { BROKER_BROWSER_ARGS, ENGINE_VERSION, everything, fingerprintOf, frameReplies, KEY_ONE, KEY_TWO, openVaultWithTwoKeys, ownerOf, post, postPort, replies, startEngine, typed, wanted } from "./fixtures/vault-engine";
-import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
+import { GATEWAY_ORIGIN, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { expect, fixedWait, test as base } from "./harness";
 
 const APP_ORIGIN = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
@@ -157,4 +157,24 @@ test("금고 저장소에는 토큰이나 시세 연결 정보가 평문으로 �
       }),
   );
   expect(stored.sort()).toEqual(["keys", "return", "wrap"]);
+});
+
+test("직결 모드 금고는 connect·lease를 unknown_command로 거절하고 CSP에 게이트웨이 출처가 없으며 게이트웨이 요청이 0건이다", async ({ page, kiwoom, gateway }) => {
+  void kiwoom;
+  gateway.direct = true;
+  let vaultCsp = "";
+  page.on("response", (response) => {
+    if (response.url() === `${VAULT_ORIGIN}/vault.html`) vaultCsp = response.headers()["content-security-policy"] ?? "";
+  });
+  await openVaultWithTwoKeys(page);
+  expect(vaultCsp).toContain("connect-src");
+  expect(vaultCsp).not.toContain(GATEWAY_ORIGIN);
+
+  await post(page, { type: "connect", id: 30, ticket: "fake-ticket" });
+  await post(page, { type: "lease", id: 31, ticket: "fake-ticket", expiresAt: Math.floor(Date.now() / 1000) + 60, orderAllowed: false });
+  await expect.poll(async () => (await typed(page, "failed")).map((reply) => [reply.id, reply.code])).toEqual([
+    [30, "unknown_command"],
+    [31, "unknown_command"],
+  ]);
+  expect(gateway.gatewayRequests).toEqual([]);
 });

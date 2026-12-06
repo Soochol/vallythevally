@@ -60,7 +60,7 @@ export function RecoveryCard({
         <h3 className="text-m font-semibold text-text">증권사가 이 IP를 거절했습니다</h3>
         <p className="text-s text-text-2">
           {mode === "public" && !direct
-            ? "증권사 포털의 허용 IP에 tikk 게이트웨이 출구 IP가 등록되지 않았습니다."
+            ? "증권사 포털의 허용 IP에 서버 출구 IP가 등록되지 않았습니다."
             : "증권사 포털의 허용 IP에 이 PC의 공인 IP가 등록되지 않았습니다."}{" "}
           거절이 반복되면 계정 단위 잠금으로 번질 수 있어 자동으로 다시 시도하지 않습니다.
         </p>
@@ -132,9 +132,9 @@ export function RecoveryCard({
   if (refusal === "gateway_unavailable") {
     return (
       <section role="alert" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-warning bg-warning-soft p-4">
-        <h3 className="text-m font-semibold text-text">tikk 게이트웨이에 연결하지 못했습니다</h3>
+        <h3 className="text-m font-semibold text-text">지금 연결할 수 없습니다</h3>
         <p className="text-s text-text-2">
-          {detail ?? "게이트웨이에 닿지 못했습니다. 잠시 뒤 다시 시도하세요."}
+          {detail ?? "지금 연결할 수 없습니다. 잠시 뒤 다시 시도하세요."}
         </p>
         {onRetry && (
           <button type="button" className="btn-primary self-start" disabled={busy || waiting} onClick={() => onRetry(false)}>
@@ -197,7 +197,7 @@ export function RecoveryCard({
     return (
       <section role="status" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-warning bg-warning-soft p-4">
         <h3 className="text-m font-semibold text-text">지금 연결 자리가 없습니다</h3>
-        <p className="text-s text-text-2">게이트웨이 연결 자리가 가득 찼습니다. 잠시 뒤 다시 시도하세요.</p>
+        <p className="text-s text-text-2">연결 자리가 가득 찼습니다. 잠시 뒤 다시 시도하세요.</p>
         {onRetry && (
           <button type="button" className="btn-primary self-start" disabled={busy} onClick={() => onRetry(false)}>
             다시 시도

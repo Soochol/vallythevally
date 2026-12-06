@@ -40,16 +40,22 @@
 
 ## 배포 설정
 
-- 금고는 같은 출처의 `vault-config.json`을 읽는다. 앱 출처와 게이트웨이 주소를 런타임 인수로 받지 않는 것은 다른 사이트가 금고를 끼워 자기 입장권으로 키를 빼 가지 못하게 하려는 것이다.
+- 금고는 같은 출처의 `vault-config.json`을 읽는다. 앱 출처와 게이트웨이 주소를 런타임 인수로 받지 않는 것은 다른 사이트가 금고를 끼워 자기 입장권으로 키를 빼 가지 못하게 하려는 것이다. 직결 모드(`direct: true`)에서는 `gatewayUrl`·`rootPublicKey`를 두지 않으며, 금고는 `connect`·`lease` 명령을 `unknown_command`로 거절한다.
+
+  ```json
+  { "direct": true, "appOrigin": "https://tikk.trading" }
+  ```
+
+  게이트웨이 모드(`TIKK_DIRECT=off`):
 
   ```json
   { "appOrigin": "https://tikk.trading", "gatewayUrl": "https://gw.tikk.trading", "rootPublicKey": "<65바이트 P-256 공개키 base64url>" }
   ```
 
-- 금고 응답 헤더. 값은 `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`가 정하고, 운영 원본(`deploy/multiuser/Caddyfile`)과 e2e가 같은 값을 쓴다(`src/vault/headers.test.ts`가 대조한다):
+- 금고 응답 헤더. 값은 `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`가 정하고, `deploy/multiuser-install`이 `TIKK_DIRECT`에 따라 `vault-csp.caddy`에서 `(vault-csp-direct)`(게이트웨이 출처 없음) 또는 `(vault-csp-gateway)`를 고르며 `deploy/multiuser/Caddyfile`이 그 값을 쓴다(`src/vault/headers.test.ts`가 대조한다):
 
   ```text
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://tikk.trading https://gw.tikk.trading; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'
   Origin-Agent-Cluster: ?1
   ```
 

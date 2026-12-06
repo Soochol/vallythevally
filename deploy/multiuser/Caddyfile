@@ -12,6 +12,14 @@
 	}
 }
 
+(vault-csp-direct) {
+	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'"
+}
+
+(vault-csp-gateway) {
+	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://tikk.trading https://gw.tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'"
+}
+
 tikk.trading {
 	import common
 	handle /internal/* {
@@ -24,6 +32,9 @@ tikk.trading {
 		reverse_proxy 127.0.0.1:8790
 	}
 	handle /vault.html {
+		respond 404
+	}
+	handle /vault-csp.caddy {
 		respond 404
 	}
 	handle {
@@ -47,7 +58,7 @@ vault.tikk.trading {
 	}
 	handle /vault.html {
 		root * /opt/tikk/web
-		header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://tikk.trading https://gw.tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'"
+		import /opt/tikk/web/vault-csp.caddy
 		header Origin-Agent-Cluster "?1"
 		file_server
 	}

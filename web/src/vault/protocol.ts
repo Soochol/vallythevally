@@ -12,17 +12,23 @@ export type VaultBroker = Broker;
 
 export type VaultViewMode = "list" | "keys" | "sync";
 
-export type VaultCommand =
-  | { readonly type: "connect"; readonly id: number; readonly ticket: string }
+export type VaultMode = "direct" | "gateway";
+
+export type DirectVaultCommand =
   | { readonly type: "disconnect"; readonly id: number }
   | { readonly type: "lock"; readonly id: number }
   | { readonly type: "status"; readonly id: number }
   | { readonly type: "view"; readonly id: number; readonly view: VaultViewMode; readonly broker?: VaultBroker }
-  | { readonly type: "lease"; readonly id: number; readonly ticket: string; readonly expiresAt: number; readonly orderAllowed: boolean }
   | { readonly type: "sync_seal"; readonly id: number; readonly version: number }
   | { readonly type: "sync_open"; readonly id: number; readonly blob: VaultBlob }
   | { readonly type: "engine_hello"; readonly id: number; readonly version: number; readonly claimFirst?: boolean; readonly measure?: boolean }
   | { readonly type: "public_ip"; readonly id: number };
+
+export type GatewayOnlyCommand =
+  | { readonly type: "connect"; readonly id: number; readonly ticket: string }
+  | { readonly type: "lease"; readonly id: number; readonly ticket: string; readonly expiresAt: number; readonly orderAllowed: boolean };
+
+export type VaultCommand = DirectVaultCommand | GatewayOnlyCommand;
 
 export const ENGINE_VERSION = 2;
 export const ENGINE_MAX_SYMBOLS = 1000;
@@ -46,7 +52,8 @@ export interface EngineKeyListing {
   readonly disabled?: boolean;
 }
 
-export const VAULT_COMMANDS: readonly VaultCommand["type"][] = ["connect", "disconnect", "lock", "status", "view", "lease", "sync_seal", "sync_open", "engine_hello", "public_ip"];
+export const DIRECT_VAULT_COMMANDS: readonly DirectVaultCommand["type"][] = ["disconnect", "lock", "status", "view", "sync_seal", "sync_open", "engine_hello", "public_ip"];
+export const VAULT_COMMANDS: readonly VaultCommand["type"][] = ["connect", "lease", ...DIRECT_VAULT_COMMANDS];
 export const MAX_SYNC_CIPHERTEXT_CHARS = 12 * 1024;
 
 export interface VaultStatus {
@@ -216,7 +223,9 @@ export function parseEngineCommand(value: unknown): EngineAppCommand | null {
   return null;
 }
 
-export function parseCommand(data: unknown): VaultCommand | { readonly type: "unknown"; readonly id: number } | null {
+export function parseCommand(data: unknown, mode: "direct"): DirectVaultCommand | { readonly type: "unknown"; readonly id: number } | null;
+export function parseCommand(data: unknown, mode?: "gateway"): VaultCommand | { readonly type: "unknown"; readonly id: number } | null;
+export function parseCommand(data: unknown, mode: VaultMode = "gateway"): VaultCommand | { readonly type: "unknown"; readonly id: number } | null {
   if (typeof data !== "object" || data === null) return null;
   const { type, id, ticket, expiresAt, orderAllowed, version, claimFirst, measure, blob, view, broker } = data as {
     type?: unknown;
@@ -232,12 +241,18 @@ export function parseCommand(data: unknown): VaultCommand | { readonly type: "un
     broker?: unknown;
   };
   if (typeof id !== "number" || !Number.isSafeInteger(id)) return null;
-  if (type === "connect") return typeof ticket === "string" && ticket.length <= 256 ? { type, id, ticket } : { type: "unknown", id };
+  if (type === "connect") {
+    if (mode === "direct") return { type: "unknown", id };
+    return typeof ticket === "string" && ticket.length <= 256 ? { type, id, ticket } : { type: "unknown", id };
+  }
   if (type === "view") {
     if (!isViewMode(view) || (broker !== undefined && !isBroker(broker))) return { type: "unknown", id };
     return broker === undefined ? { type, id, view } : { type, id, view, broker: broker as VaultBroker };
   }
-  if (type === "lease") return typeof ticket === "string" && ticket.length <= 256 && Number.isSafeInteger(expiresAt) && typeof orderAllowed === "boolean" ? { type, id, ticket, expiresAt: expiresAt as number, orderAllowed } : { type: "unknown", id };
+  if (type === "lease") {
+    if (mode === "direct") return { type: "unknown", id };
+    return typeof ticket === "string" && ticket.length <= 256 && Number.isSafeInteger(expiresAt) && typeof orderAllowed === "boolean" ? { type, id, ticket, expiresAt: expiresAt as number, orderAllowed } : { type: "unknown", id };
+  }
   if (type === "sync_seal") return Number.isSafeInteger(version) && (version as number) >= 1 ? { type, id, version: version as number } : { type: "unknown", id };
   if (type === "sync_open") return isBlob(blob) ? { type, id, blob } : { type: "unknown", id };
   if (type === "engine_hello") {

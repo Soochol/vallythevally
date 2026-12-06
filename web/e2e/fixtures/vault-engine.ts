@@ -75,13 +75,16 @@ export async function postPort(page: Page, message: Record<string, unknown>): Pr
   }, message);
 }
 
-export async function saveVaultKey(page: Page, key: { label: string; appKey: string; appSecret: string }): Promise<void> {
+export async function saveVaultKey(page: Page, key: { broker?: "kiwoom" | "kis"; label: string; appKey: string; appSecret: string; accountNo?: string }): Promise<void> {
   const frame = vault(page);
+  if (key.broker) await frame.getByLabel("증권사").selectOption(key.broker);
   await frame.getByRole("textbox", { name: "키 이름" }).fill(key.label);
   await frame.getByRole("textbox", { name: "앱키" }).fill(key.appKey);
   await frame.getByLabel("시크릿").fill(key.appSecret);
+  if (key.accountNo) await frame.getByRole("textbox", { name: "계좌번호" }).fill(key.accountNo);
   await frame.getByRole("button", { name: "키 저장" }).click();
-  await expect(frame.getByText(`키움 · ${key.label}`)).toBeVisible();
+  const brokerShort = key.broker === "kis" ? "한국투자" : "키움";
+  await expect(frame.getByText(`${brokerShort} · ${key.label}`)).toBeVisible();
 }
 
 export async function openVaultWithTwoKeys(page: Page): Promise<void> {

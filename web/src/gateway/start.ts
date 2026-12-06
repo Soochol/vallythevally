@@ -10,10 +10,11 @@ import { setUserKeyBars } from "../api/bars";
 import { GatewayBars } from "./bars";
 import { readDirectEnabled } from "../feed/direct/config";
 import { createOrderFence } from "../features/order/unresolved";
+import { useKeyPresenceStore } from "../stores/keyPresence";
 import { browserCommands, browserMargins, GatewayOrders } from "./orders";
 import { type GatewayTabMessage, type GatewayWorkerMessage, TAB_HEARTBEAT_MS } from "./protocol";
 import { browserGatewayDeps } from "./socket";
-import { installedEngineCaller, RoutedCaller } from "./transport";
+import { DirectCaller, installedEngineCaller, RoutedCaller } from "./transport";
 
 export interface GatewayRuntime {
   readonly client: GatewayClient;
@@ -69,6 +70,31 @@ function runtimeOver(client: GatewayClient, signer: ReturnType<typeof browserDev
   return { client, bars: new GatewayBars(client), orders: new GatewayOrders({ gateway: routed, commands: browserCommands(), margins: browserMargins(), signer, now: () => Date.now(), nameOf: cachedNames(), noteOf: (key) => installedEngineCaller()?.takeNote(key), fence: createOrderFence((target) => readDirectEnabled() && (installedEngineCaller()?.knows(target) ?? false)) }) };
 }
 
+function directRuntimeOver(client: GatewayClient, signer: ReturnType<typeof browserDeviceSigner>): GatewayRuntime {
+  const caller = new DirectCaller({
+    engine: installedEngineCaller,
+    engineReady: () => useKeyPresenceStore.getState().engine === "ready",
+    appOnlyRows: () =>
+      useKeyPresenceStore
+        .getState()
+        .appOnlyAccounts.map((row) => ({ target: { broker: row.broker, brokerAccount: row.brokerAccount }, label: row.alias })),
+  });
+  return {
+    client,
+    bars: new GatewayBars(client),
+    orders: new GatewayOrders({
+      gateway: caller,
+      commands: browserCommands(),
+      margins: browserMargins(),
+      signer,
+      now: () => Date.now(),
+      nameOf: cachedNames(),
+      noteOf: (key) => installedEngineCaller()?.takeNote(key),
+      fence: createOrderFence((target) => installedEngineCaller()?.knows(target) ?? false),
+    }),
+  };
+}
+
 export function startGateway(url: string): GatewayRuntime {
   const signer = browserDeviceSigner();
   const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
@@ -78,14 +104,14 @@ export function startGateway(url: string): GatewayRuntime {
 
 export function startClosedGateway(): GatewayRuntime {
   const client = new GatewayClient(closedGatewayLink(), () => Promise.reject(new Error("닫힌 게이트웨이는 입장권을 받지 않는다")), closedPageLife);
-  return runtimeOver(client, browserDeviceSigner());
+  return directRuntimeOver(client, browserDeviceSigner());
 }
 
 export type RuntimeKind = "gateway" | "closed" | "none";
 
 export function runtimeKindOf(doc: Pick<Document, "querySelector"> | null = typeof document === "undefined" ? null : document): RuntimeKind {
-  if (readGatewaySocketUrl(doc) !== null) return "gateway";
-  return readDirectEnabled(doc) && readVaultLocation(doc) !== null ? "closed" : "none";
+  if (readDirectEnabled(doc)) return readVaultLocation(doc) !== null ? "closed" : "none";
+  return readGatewaySocketUrl(doc) !== null ? "gateway" : "none";
 }
 
 let runtime: GatewayRuntime | null | undefined;

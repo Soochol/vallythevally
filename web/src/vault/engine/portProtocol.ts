@@ -14,6 +14,7 @@ import {
   type VaultFailure,
 } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
+import type { AppOnlyAccountListing } from "./keys";
 import type { EngineAccountQuery, EngineAccountTarget, EngineAppEvent, EngineMarketData, EngineOrderEvent } from "./types";
 
 export interface MarketTiming {
@@ -53,7 +54,7 @@ export type WorkerToApp =
   | { readonly type: "ready"; readonly version: number }
   | { readonly type: "locked" }
   | { readonly type: "unavailable"; readonly reason: WorkerUnavailable }
-  | { readonly type: "keys"; readonly keys: readonly EngineKeyListing[] }
+  | { readonly type: "keys"; readonly keys: readonly EngineKeyListing[]; readonly appOnly?: readonly AppOnlyAccountListing[] }
   | { readonly type: "event"; readonly event: EngineAppEvent }
   | { readonly type: "order_event"; readonly event: EngineOrderEvent }
   | { readonly type: "order_result"; readonly id: number; readonly key: string; readonly outcome: GatewayOutcome; readonly text?: string; readonly timing?: OrderTiming }

@@ -3,7 +3,7 @@ import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type Vaul
 import { MarketBatcher, type BatcherDeps, type BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
 import { StoreOrderJournal, StoreOrderSwitch, type JournalStorage } from "./journal";
-import { engineKeySet, setEngineKeyDisabled, type EngineKeySource, type EngineWorkerKey } from "./keys";
+import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineKeySource, type EngineWorkerKey } from "./keys";
 import { OrderDesk, type OrderAudit, type OrderTarget } from "./orders";
 import {
   APP_EVENT_TYPES,
@@ -98,6 +98,7 @@ export class EngineService {
   private stage: Stage = { name: "idle" };
   private readonly heldKeys = new Map<string, EngineWorkerKey>();
   private listing: readonly EngineKeyListing[] = [];
+  private appOnlyAccounts: readonly AppOnlyAccountListing[] = [];
   private readonly applied = new Map<string, boolean>();
   private appliedWants = "[]";
   private locked = false;
@@ -190,13 +191,14 @@ export class EngineService {
     const run = this.reloadChain.then(async () => {
       if (this.locked || this.stage.name !== "running") return;
       const store = await this.openStore();
-      const { workerKeys, listing } = await engineKeySet(store);
+      const { workerKeys, listing, appOnlyAccounts } = await engineKeySet(store);
       if (this.locked || this.stage.name !== "running") return;
       this.heldKeys.clear();
       for (const key of workerKeys) this.heldKeys.set(key.id, key);
       this.listing = listing;
+      this.appOnlyAccounts = appOnlyAccounts;
       this.reconcile();
-      if (notify) this.broadcast({ type: "keys", keys: listing });
+      if (notify) this.broadcast({ type: "keys", keys: listing, ...(appOnlyAccounts.length > 0 ? { appOnly: appOnlyAccounts } : {}) });
     });
     this.reloadChain = run.catch(() => undefined);
     return run;
@@ -350,7 +352,7 @@ export class EngineService {
   }
 
   private replay(port: AppPort): void {
-    port.postMessage({ type: "keys", keys: this.listing });
+    port.postMessage({ type: "keys", keys: this.listing, ...(this.appOnlyAccounts.length > 0 ? { appOnly: this.appOnlyAccounts } : {}) });
     for (const event of [...this.keyViews.values(), ...this.accountViews.values(), ...(this.seatsView ? [this.seatsView] : []), ...this.sessionViews.values()]) port.postMessage({ type: "event", event });
     if (this.orderDesk?.currentSwitch !== null && this.orderDesk?.currentSwitch !== undefined) {
       port.postMessage({ type: "order_event", event: { type: "order_switch", enabled: this.orderDesk.currentSwitch } });
@@ -396,6 +398,7 @@ export class EngineService {
     this.notifiedElsewhere.clear();
     this.heldKeys.clear();
     this.listing = [];
+    this.appOnlyAccounts = [];
     this.reconcile();
     this.batcher.clear();
     this.keyViews.clear();

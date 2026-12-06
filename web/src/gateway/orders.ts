@@ -135,7 +135,7 @@ const MAX_FILL_RANGE_DAYS = 31;
 const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
-export const NOT_CONNECTED_TEXT = "게이트웨이에 연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 연결하세요";
+export const NOT_CONNECTED_TEXT = "연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 등록하세요";
 
 export const accountRefOf = (target: BrokerAccountRef): string => `${target.broker}:${target.brokerAccount}`;
 

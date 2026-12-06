@@ -11,7 +11,7 @@ import type { DeviceSigner } from "../feed/ticket";
 import type { EngineOrderEvent } from "../vault/engine/types";
 import { GatewayUnanswered } from "./client";
 import { GatewayOrders, memoryCommands } from "./orders";
-import { type EngineChannel, EngineCaller, EngineTransport, GATEWAY_ACCOUNTS_WAIT_MS, ORDER_WAIT_MS, QUERY_WAIT_MS, RoutedCaller, type TransportDeps } from "./transport";
+import { DirectCaller, type EngineChannel, EngineCaller, EngineTransport, GATEWAY_ACCOUNTS_WAIT_MS, ORDER_WAIT_MS, QUERY_WAIT_MS, RoutedCaller, type TransportDeps } from "./transport";
 
 const NOW = Date.parse("2026-12-01T10:00:00+09:00");
 const KIWOOM = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
@@ -424,5 +424,66 @@ describe("엔진 호출기를 주문 어댑터에 꽂기", () => {
     };
     expect((await orders.reconcile("kiwoom:5000000100")).cleared).toBe(1);
     expect(await orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-000000000002" })).toMatchObject({ state: "accepted" });
+  });
+});
+
+describe("직결 전용 호출기(DirectCaller): 게이트웨이 폴백 없음", () => {
+  test("증권사 배치 × 엔진 상태 표대로 분기하며 게이트웨이에 기대지 않는다", async () => {
+    const readyRig = engineRig();
+    readyRig.answers.balance = ok({ type: "balance", balance: { purchaseWon: 1, evaluationWon: 2, profitWon: 1 } });
+    readyRig.answers.order = ok({ type: "order_accepted", orderNo: "0000100", duplicate: false });
+    let ready = true;
+    const direct = new DirectCaller({
+      engine: () => readyRig.caller,
+      engineReady: () => ready,
+      appOnlyRows: () => [{ target: KIS, label: "한투 보조" }],
+    });
+
+    expect(await direct.call({ type: "balance", target: KIWOOM })).toEqual(readyRig.answers.balance);
+    expect(await direct.call({ type: "order", order: signedOrder(KIWOOM), cashOnly: true })).toEqual(readyRig.answers.order);
+    expect(await direct.call({ type: "balance", target: KIS })).toEqual(err("unsupported"));
+    expect(await direct.call({ type: "order", order: signedOrder(KIS), cashOnly: true })).toEqual(err("unsupported"));
+    for (const call of [
+      { type: "lease", until: { type: "forever" } },
+      { type: "bars", symbol: "005930", venue: "combined", period: "1m", cursor: null },
+      { type: "detach" },
+    ] as unknown as GatewayCall[]) {
+      expect(await direct.call(call)).toEqual(err("unsupported"));
+    }
+
+    ready = false;
+    expect(await direct.call({ type: "balance", target: KIWOOM })).toEqual(err("not_connected"));
+    expect(await direct.call({ type: "order", order: signedOrder(KIWOOM), cashOnly: true })).toEqual(err("not_connected"));
+    expect(await direct.call({ type: "order_switch", switch: { deviceKey: "D", enabled: true, signedAtMs: NOW, signature: "S" } })).toEqual(err("not_connected"));
+    expect(await direct.call({ type: "resolve_order", resolution: { deviceKey: "D", idempotencyKey: KEY, signedAtMs: NOW, signature: "S" } })).toEqual(err("not_connected"));
+    expect(await direct.call({ type: "balance", target: KIS })).toEqual(err("unsupported"));
+
+    const withoutEngine = new DirectCaller({ engine: () => null, appOnlyRows: () => [{ target: KIS, label: "한투 보조" }] });
+    expect(await withoutEngine.call({ type: "balance", target: KIWOOM })).toEqual(err("not_connected"));
+    expect(await withoutEngine.call({ type: "balance", target: KIS })).toEqual(err("unsupported"));
+  });
+
+  test("계좌 목록은 대기 없이 엔진 계좌와 앱 전용 계좌를 합쳐 즉시 돌려준다", async () => {
+    const r = engineRig([{ target: KIWOOM, label: "주계좌" }]);
+    r.channel.fromVault({ type: "order_event", event: { type: "order_switch", enabled: true } });
+    const direct = new DirectCaller({
+      engine: () => r.caller,
+      engineReady: () => true,
+      appOnlyRows: () => [
+        { target: KIS, label: "한투 보조" },
+        { target: OTHER_KIWOOM, label: "무시되는 직결" },
+      ],
+    });
+    expect(await direct.call({ type: "accounts" })).toEqual(
+      ok({
+        type: "accounts",
+        items: [
+          { target: KIWOOM, label: "주계좌", capabilities: BROKERS.kiwoom.trading },
+          { target: KIS, label: "한투 보조", capabilities: BROKERS.kis.trading },
+        ],
+        orderSwitch: true,
+      }),
+    );
+    expect(r.timers.items).toHaveLength(0);
   });
 });

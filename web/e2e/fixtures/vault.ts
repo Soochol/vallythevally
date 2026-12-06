@@ -44,6 +44,8 @@ const json = (route: Route, status: number, body: unknown, headers: Record<strin
 export class SyntheticGateway {
   readonly received: ReceivedKeys[] = [];
   readonly bodies: Buffer[] = [];
+  readonly gatewayRequests: string[] = [];
+  direct = false;
   refuseWith: { status: number; code: string } | null = null;
   brokerEndpoints: BrokerEndpoints | null = null;
   ticketAccount = 1;
@@ -102,13 +104,14 @@ export class SyntheticGateway {
             ...(this.brokerEndpoints.auditUrl ? { auditUrl: this.brokerEndpoints.auditUrl } : {}),
           }
         : {};
+      if (this.direct) return json(route, 200, { direct: true, appOrigin: this.appOrigin, ...endpoints });
       return json(route, 200, { appOrigin: this.appOrigin, gatewayUrl: GATEWAY_ORIGIN, rootPublicKey: toBase64url(rawPublic(this.root.publicKey)), ...endpoints });
     }
     const file = path.resolve(STATIC, `.${url.pathname}`);
     if (!file.startsWith(`${STATIC}${path.sep}`) || !(url.pathname === "/vault.html" || url.pathname.startsWith("/assets/"))) return route.fulfill({ status: 404 });
     const brokerSources = this.brokerEndpoints?.connectSources;
     const workerSources = [brokerSources, this.brokerEndpoints?.auditUrl].filter(Boolean).join(" ") || undefined;
-    const csp = vaultContentSecurityPolicy(this.appOrigin, GATEWAY_ORIGIN, brokerSources);
+    const csp = vaultContentSecurityPolicy(this.appOrigin, this.direct ? null : GATEWAY_ORIGIN, brokerSources);
     const headers: Record<string, string> =
       url.pathname === "/vault.html"
         ? { "content-security-policy": csp, "origin-agent-cluster": "?1" }
@@ -118,6 +121,7 @@ export class SyntheticGateway {
 
   private async serveGateway(route: Route): Promise<void> {
     const request = route.request();
+    this.gatewayRequests.push(request.url());
     const url = new URL(request.url());
     const cors = { "access-control-allow-origin": VAULT_ORIGIN, vary: "Origin" };
     if (url.pathname === "/v1/gateway-key") {

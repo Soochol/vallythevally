@@ -37,15 +37,17 @@ async function openWithKey(page: Page, scenario: Parameters<typeof openOrderWind
   await expect(win(page)).toBeVisible();
 }
 
-test("직결 계좌가 주문창 계좌 목록에 나오고 잔고·주문 가능 수량을 엔진 조회로 채우며 게이트웨이는 계좌 목록 말고는 부르지 않는다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
+test("직결 계좌가 주문창 계좌 목록에 나오고 잔고·주문 가능 수량을 엔진 조회로 채우며 게이트웨이로 가는 요청이 0건이다", async ({ page, context, scenario, kiwoom, gateway, orderGateway, owners }) => {
   void owners;
-  await showDirectMeta(context);
+  await showDirectMeta(context, gateway);
   await openWithKey(page, scenario, kiwoom);
   await expect(win(page)).toContainText("****-**00");
   await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "kt00018")).toBe(true);
   await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "ka10075")).toBe(true);
   await expect.poll(() => kiwoom.apiRequests.some((request) => request.apiId === "kt00011")).toBe(true);
-  expect(orderGateway.seen.filter((entry) => entry.call.type !== "accounts")).toEqual([]);
+  expect(orderGateway.seen).toEqual([]);
+  expect(orderGateway.issued).toEqual([]);
+  expect(gateway.gatewayRequests).toEqual([]);
 });
 
 type Kiwoom = Parameters<typeof sendTo>[0];
@@ -79,7 +81,8 @@ test("주문은 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 �
   expect(intentsWhenOrdered).toBe(1);
   await expect.poll(() => audits.of("result").length).toBe(1);
   expect(audits.sequence.filter((path) => path !== "unresolved")).toEqual(["switch", "intent", "result"]);
-  expect(orderGateway.calls("order")).toEqual([]);
+  expect(orderGateway.seen).toEqual([]);
+  expect(orderGateway.issued).toEqual([]);
 });
 
 test("서버가 의도를 받지 않으면 증권사로 주문이 나가지 않고 거절로 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {

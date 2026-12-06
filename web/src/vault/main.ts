@@ -7,7 +7,7 @@ import type { EngineClient } from "./engine/client";
 import { VAULT_CHANGED_CHANNEL } from "./engine/keys";
 import { checkPublicIp } from "./engine/publicIp";
 import { startPageEngine } from "./engine/page";
-import { ENGINE_VERSION, parseCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
+import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 
@@ -22,6 +22,7 @@ const CONNECT_FAIL_NOTE: Partial<Record<VaultFailure, string>> = {
   ip_not_registered: "증권사가 이 IP를 거절했습니다.",
   key_rejected: "증권사가 앱키·시크릿을 받지 않았습니다.",
   broker_unavailable: "증권사가 지금 응답하지 않습니다.",
+  gateway_unreachable: "지금 연결할 수 없습니다.",
   busy: "다른 탭에서 연결하고 있습니다.",
   cell_full: "지금 연결 자리가 없습니다.",
 };
@@ -50,7 +51,7 @@ class Vault {
   private keysBroker: VaultBroker = BROKERS_IN_ORDER[0]!;
   private syncBrokerFields: () => void = () => undefined;
   private readonly heading = element("h1", {}, "증권사 키 금고");
-  private readonly lead = element("p", { className: "vault-lead" }, "키는 이 금고에만 저장되고, 게이트웨이로 갈 때는 봉투로 암호화됩니다. 앱 화면은 키를 읽을 수 없습니다.");
+  private readonly lead = element("p", { className: "vault-lead" }, "키는 이 금고에만 저장됩니다. 앱 화면은 키를 읽을 수 없습니다.");
   private readonly list = element("ul", { className: "vault-keys" });
   private readonly formWrap = element("div", { className: "vault-form-wrap" });
   private readonly note = element("p", { className: "vault-note", role: "status" });
@@ -124,32 +125,41 @@ class Vault {
 
   private async onMessage(event: MessageEvent): Promise<void> {
     if (event.origin !== this.config.appOrigin || event.source !== window.parent) return;
-    const command = parseCommand(event.data);
+    if (this.config.direct) {
+      const command = parseCommand(event.data, "direct");
+      if (!command) return;
+      return this.handleCommon(command);
+    }
+    const command = parseCommand(event.data, "gateway");
     if (!command) return;
+    if (command.type === "connect") {
+      const outcome = await connectKeys(this.config, this.store, command.ticket).catch(() => ({ ok: false as const, code: "rejected" as const }));
+      if (outcome.ok) {
+        this.connected = true;
+        this.brokers = outcome.brokers;
+        this.note.textContent = "연결했습니다.";
+        return this.reply({ type: "result", id: command.id, status: this.status() });
+      }
+      this.note.textContent = CONNECT_FAIL_NOTE[outcome.code] ?? "연결하지 못했습니다.";
+      return this.reply({ type: "failed", id: command.id, code: outcome.code, status: this.status() });
+    }
+    if (command.type === "lease") {
+      const outcome = await sealLease(this.config, this.store, command.ticket, command.expiresAt, command.orderAllowed).catch(() => ({ ok: false as const, code: "rejected" as const }));
+      if (outcome.ok) {
+        this.note.textContent = "모으기 임대용 키 봉투를 만들었습니다.";
+        return this.reply({ type: "leased", id: command.id, envelope: outcome.envelope, expiresAt: command.expiresAt, status: this.status() });
+      }
+      this.note.textContent = "모으기 임대 봉투를 만들지 못했습니다.";
+      return this.reply({ type: "failed", id: command.id, code: outcome.code, status: this.status() });
+    }
+    return this.handleCommon(command);
+  }
+
+  private async handleCommon(command: DirectVaultCommand | { readonly type: "unknown"; readonly id: number }): Promise<void> {
     switch (command.type) {
       case "view": {
         this.setView(command.view, command.broker);
         return this.reply({ type: "result", id: command.id, status: this.status() });
-      }
-      case "connect": {
-        const outcome = await connectKeys(this.config, this.store, command.ticket).catch(() => ({ ok: false as const, code: "rejected" as const }));
-        if (outcome.ok) {
-          this.connected = true;
-          this.brokers = outcome.brokers;
-          this.note.textContent = "게이트웨이에 연결했습니다.";
-          return this.reply({ type: "result", id: command.id, status: this.status() });
-        }
-        this.note.textContent = CONNECT_FAIL_NOTE[outcome.code] ?? "연결하지 못했습니다.";
-        return this.reply({ type: "failed", id: command.id, code: outcome.code, status: this.status() });
-      }
-      case "lease": {
-        const outcome = await sealLease(this.config, this.store, command.ticket, command.expiresAt, command.orderAllowed).catch(() => ({ ok: false as const, code: "rejected" as const }));
-        if (outcome.ok) {
-          this.note.textContent = "모으기 임대용 키 봉투를 만들었습니다.";
-          return this.reply({ type: "leased", id: command.id, envelope: outcome.envelope, expiresAt: command.expiresAt, status: this.status() });
-        }
-        this.note.textContent = "모으기 임대 봉투를 만들지 못했습니다.";
-        return this.reply({ type: "failed", id: command.id, code: outcome.code, status: this.status() });
       }
       case "sync_seal": {
         if ((await this.store.keys()).length === 0) return this.reply({ type: "failed", id: command.id, code: "no_keys", status: this.status() });
