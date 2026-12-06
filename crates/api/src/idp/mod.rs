@@ -2,7 +2,7 @@ mod google;
 mod naver;
 
 use crate::config::{ApiConfig, GoogleConfig, NaverConfig, PublicUrl};
-use crate::store::AccountProfile;
+use crate::store::ProfileUpdate;
 use contract::session::LoginProvider as Provider;
 use std::time::Duration;
 use url::Url;
@@ -19,7 +19,7 @@ pub struct IdpClient {
 
 pub struct IdpIdentity {
     pub subject: String,
-    pub profile: AccountProfile,
+    pub profile: ProfileUpdate,
 }
 
 pub struct AuthorizeParams<'a> {
@@ -71,8 +71,7 @@ impl IdpClient {
         let identity = match provider {
             Provider::Google => {
                 let config = self.google.as_ref().ok_or(IdpFailure("비활성화된 로그인 방식이다"))?;
-                let subject = google::subject(&self.http, config, &redirect_uri, grant).await?;
-                IdpIdentity { subject, profile: AccountProfile::default() }
+                google::identity(&self.http, config, &redirect_uri, grant).await?
             }
             Provider::Naver => {
                 let config = self.naver.as_ref().ok_or(IdpFailure("비활성화된 로그인 방식이다"))?;

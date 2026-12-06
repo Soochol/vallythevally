@@ -66,7 +66,9 @@ pub enum AccountSlot {
     Full,
 }
 
+pub const NICKNAME_MIN_CHARS: usize = 1;
 pub const NICKNAME_MAX_CHARS: usize = 100;
+pub const EMAIL_MIN_CHARS: usize = 3;
 pub const EMAIL_MAX_CHARS: usize = 254;
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -77,7 +79,7 @@ pub struct AccountProfile {
 
 impl AccountProfile {
     pub fn new(nickname: Option<String>, email: Option<String>) -> Self {
-        Self { nickname: clean_profile_field(nickname, NICKNAME_MAX_CHARS), email: clean_profile_field(email, EMAIL_MAX_CHARS) }
+        Self { nickname: clean_nickname(nickname), email: clean_email(email) }
     }
 }
 
@@ -87,10 +89,79 @@ impl std::fmt::Debug for AccountProfile {
     }
 }
 
-fn clean_profile_field(value: Option<String>, max_chars: usize) -> Option<String> {
+pub fn clean_nickname(value: Option<String>) -> Option<String> {
+    clean_profile_field(value, NICKNAME_MIN_CHARS, NICKNAME_MAX_CHARS)
+}
+
+pub fn clean_email(value: Option<String>) -> Option<String> {
+    clean_profile_field(value, EMAIL_MIN_CHARS, EMAIL_MAX_CHARS)
+}
+
+fn clean_profile_field(value: Option<String>, min_chars: usize, max_chars: usize) -> Option<String> {
     let trimmed = value?.trim().to_owned();
-    let usable = !trimmed.is_empty() && trimmed.chars().count() <= max_chars && !trimmed.chars().any(char::is_control);
+    let count = trimmed.chars().count();
+    let usable = (min_chars..=max_chars).contains(&count) && !trimmed.chars().any(char::is_control);
     usable.then_some(trimmed)
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub enum FieldUpdate {
+    #[default]
+    Clear,
+    Keep,
+    Set(String),
+}
+
+impl FieldUpdate {
+    pub fn from_option(value: Option<String>) -> Self {
+        match value {
+            Some(text) => FieldUpdate::Set(text),
+            None => FieldUpdate::Clear,
+        }
+    }
+
+    pub(crate) fn apply(self, target: &mut Option<String>) {
+        match self {
+            FieldUpdate::Clear => *target = None,
+            FieldUpdate::Keep => {}
+            FieldUpdate::Set(value) => *target = Some(value),
+        }
+    }
+
+    pub(crate) fn into_sql(self) -> (bool, Option<String>) {
+        match self {
+            FieldUpdate::Clear => (true, None),
+            FieldUpdate::Keep => (false, None),
+            FieldUpdate::Set(value) => (true, Some(value)),
+        }
+    }
+}
+
+impl std::fmt::Debug for FieldUpdate {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FieldUpdate::Clear => formatter.write_str("Clear"),
+            FieldUpdate::Keep => formatter.write_str("Keep"),
+            FieldUpdate::Set(_) => formatter.write_str("Set(***)"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProfileUpdate {
+    pub nickname: FieldUpdate,
+    pub email: FieldUpdate,
+}
+
+impl ProfileUpdate {
+    pub fn from_profile(profile: AccountProfile) -> Self {
+        Self { nickname: FieldUpdate::from_option(profile.nickname), email: FieldUpdate::from_option(profile.email) }
+    }
+
+    pub(crate) fn apply(self, target: &mut AccountProfile) {
+        self.nickname.apply(&mut target.nickname);
+        self.email.apply(&mut target.email);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -336,7 +407,7 @@ impl Store {
         dispatch!(self.insert_session(session, account, now))
     }
 
-    pub async fn update_profile(&self, account: AccountId, profile: AccountProfile) -> Result<(), sqlx::Error> {
+    pub async fn update_profile(&self, account: AccountId, profile: ProfileUpdate) -> Result<(), sqlx::Error> {
         dispatch!(self.update_profile(account, profile))
     }
 
