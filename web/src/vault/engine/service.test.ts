@@ -344,3 +344,18 @@ describe("엔진 서비스 claim 먼저 문", () => {
     expect(summary(r)).toEqual(["disabled:false", "add_key"]);
   });
 });
+
+describe("엔진 서비스 자리 재생", () => {
+  test("늦게 온 탭에는 지금까지 받은 자리를 모아 한 번에 되풀이한다", async () => {
+    const r = rig();
+    const a = new Port();
+    await r.start(a);
+    const seats = (subscribe: [string, string][], release: [string, string][], overflow: string[]) => ({ type: "seats", subscribe, release, overflow, pool: { type: "running" } }) as EngineEvent;
+    r.emit(seats([["005930", KEY_A], ["000660", KEY_B]], [], []));
+    r.emit(seats([["035420", KEY_A]], [["000660", KEY_B]], ["068270"]));
+    const late = new Port();
+    await r.send(late, { type: "hello", endpoints: ENDPOINTS });
+    const replayed = late.got.filter((message) => message.type === "event").map((message) => (message as { event: unknown }).event);
+    expect(replayed).toEqual([{ type: "seats", subscribe: [["005930", KEY_A], ["035420", KEY_A]], release: [], overflow: ["068270"], pool: { type: "running" } }]);
+  });
+});

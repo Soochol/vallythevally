@@ -39,6 +39,7 @@ export class EngineService {
   private readonly sessionViews = new Map<string, EngineAppEvent>();
   private readonly accountViews = new Map<string, EngineAppEvent>();
   private seatsView: EngineAppEvent | null = null;
+  private readonly seatMap = new Map<string, string>();
   private readonly batcher: MarketBatcher;
 
   constructor(private readonly deps: ServiceDeps) {
@@ -174,6 +175,7 @@ export class EngineService {
     this.sessionViews.clear();
     this.accountViews.clear();
     this.seatsView = null;
+    this.seatMap.clear();
   }
 
   private drop(port: ServicePort): void {
@@ -236,8 +238,14 @@ export class EngineService {
     if (appEvent.type === "key") this.keyViews.set(appEvent.key, appEvent);
     else if (appEvent.type === "key_account") this.accountViews.set(appEvent.key, appEvent);
     else if (appEvent.type === "session") this.sessionViews.set(appEvent.key, appEvent);
-    else this.seatsView = appEvent;
+    else this.seatsView = this.accumulateSeats(appEvent);
     this.broadcast({ type: "event", event: appEvent });
+  }
+
+  private accumulateSeats(event: Extract<EngineAppEvent, { type: "seats" }>): EngineAppEvent {
+    for (const [symbol] of event.release) this.seatMap.delete(symbol);
+    for (const [symbol, key] of event.subscribe) this.seatMap.set(symbol, key);
+    return { type: "seats", subscribe: [...this.seatMap], release: [], overflow: event.overflow, pool: event.pool };
   }
 
   private broadcast(message: WorkerToPage): void {

@@ -1,0 +1,102 @@
+import { create } from "zustand";
+import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
+import type { EngineState } from "../feed/enginePort";
+import type { EngineAppEvent, EngineKeyView, EnginePoolView } from "../vault/engine/types";
+import type { EngineKeyListing } from "../vault/protocol";
+
+export interface PresenceKey {
+  readonly id: string;
+  readonly broker: EngineKeyListing["broker"];
+  readonly alias: string;
+  readonly view: EngineKeyView | null;
+  readonly owner: KeyOwner;
+  readonly ownerDetail: OwnerDetail | null;
+  readonly account: string | null;
+}
+
+interface KeyPresenceState {
+  readonly engine: EngineState;
+  readonly listings: readonly EngineKeyListing[];
+  readonly keys: readonly PresenceKey[];
+  readonly pool: EnginePoolView | null;
+  readonly seats: ReadonlyMap<string, string>;
+  readonly overflow: ReadonlySet<string>;
+  readonly views: Readonly<Record<string, EngineKeyView>>;
+  readonly accounts: Readonly<Record<string, string>>;
+  readonly owners: Readonly<Record<string, { readonly owner: KeyOwner; readonly detail: OwnerDetail | null }>>;
+  setEngine(engine: EngineState): void;
+  receiveKeys(listings: readonly EngineKeyListing[]): void;
+  receiveEvent(event: EngineAppEvent): void;
+  setOwner(id: string, owner: KeyOwner, detail?: OwnerDetail): void;
+}
+
+const EMPTY = { listings: [] as readonly EngineKeyListing[], keys: [] as readonly PresenceKey[], pool: null, seats: new Map<string, string>(), overflow: new Set<string>(), views: {}, accounts: {}, owners: {} };
+
+function derive(listings: readonly EngineKeyListing[], views: KeyPresenceState["views"], accounts: KeyPresenceState["accounts"], owners: KeyPresenceState["owners"]): PresenceKey[] {
+  return listings.map((listing) => ({
+    id: listing.id,
+    broker: listing.broker,
+    alias: listing.alias,
+    view: views[listing.id] ?? null,
+    owner: owners[listing.id]?.owner ?? "pending",
+    ownerDetail: owners[listing.id]?.detail ?? null,
+    account: accounts[listing.id] ?? null,
+  }));
+}
+
+function inferredOwner(view: EngineKeyView, current: KeyOwner | undefined): KeyOwner | null {
+  if (current !== undefined && current !== "pending") return null;
+  if (view.type === "ready") return "owned";
+  if (view.type === "blocked" && view.reason === "in_use_elsewhere") return "elsewhere";
+  return null;
+}
+
+const only = <T,>(record: Readonly<Record<string, T>>, ids: ReadonlySet<string>): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([id]) => ids.has(id)));
+
+export const useKeyPresenceStore = create<KeyPresenceState>()((set) => ({
+  engine: "off",
+  ...EMPTY,
+  setEngine: (engine) => set(engine === "ready" || engine === "starting" ? { engine } : { engine, ...EMPTY }),
+  receiveKeys: (listings) =>
+    set((state) => {
+      if (listings.length === 0) return { ...EMPTY };
+      const ids = new Set(listings.map((listing) => listing.id));
+      const views = only(state.views, ids);
+      const accounts = only(state.accounts, ids);
+      const owners = only(state.owners, ids);
+      return { listings, views, accounts, owners, keys: derive(listings, views, accounts, owners) };
+    }),
+  receiveEvent: (event) =>
+    set((state) => {
+      switch (event.type) {
+        case "key": {
+          const views = { ...state.views, [event.key]: event.view };
+          const inferred = inferredOwner(event.view, state.owners[event.key]?.owner);
+          const owners = inferred === null ? state.owners : { ...state.owners, [event.key]: { owner: inferred, detail: null } };
+          return { views, owners, keys: derive(state.listings, views, state.accounts, owners) };
+        }
+        case "key_account": {
+          const accounts = { ...state.accounts, [event.key]: event.account };
+          return { accounts, keys: derive(state.listings, state.views, accounts, state.owners) };
+        }
+        case "seats": {
+          const seats = new Map(state.seats);
+          for (const [symbol] of event.release) seats.delete(symbol);
+          for (const [symbol, key] of event.subscribe) seats.set(symbol, key);
+          return { seats, overflow: new Set(event.overflow), pool: event.pool };
+        }
+        case "session":
+          return state;
+      }
+    }),
+  setOwner: (id, owner, detail) =>
+    set((state) => {
+      const owners = { ...state.owners, [id]: { owner, detail: detail ?? null } };
+      return { owners, keys: derive(state.listings, state.views, state.accounts, owners) };
+    }),
+}));
+
+export const directUsable = (state: Pick<KeyPresenceState, "engine" | "pool" | "keys">): boolean =>
+  state.engine === "ready" && (state.pool === null || state.pool.type === "running") && state.keys.some((key) => key.owner === "owned" && key.view?.type === "ready");
+
+export const useDirectUsable = (): boolean => useKeyPresenceStore(directUsable);

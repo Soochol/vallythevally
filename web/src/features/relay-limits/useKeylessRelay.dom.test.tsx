@@ -5,6 +5,7 @@ import type { GatewayLink } from "../../gateway/protocol";
 import { useServerModeStore } from "../../public-mode/serverMode";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
 
 const gateway = vi.hoisted(() => ({ emit: (_link: GatewayLink) => {} }));
 
@@ -51,6 +52,20 @@ test("공개 모드에서 허브가 켜져 있고 연결된 키가 없을 때만
   expect(screen.getByTestId("probe").textContent).toBe("keyed");
 
   act(() => gateway.emit("no_keys"));
+  expect(screen.getByTestId("probe").textContent).toBe("keyless");
+
+  const id = "A".repeat(43);
+  act(() => {
+    const store = useKeyPresenceStore.getState();
+    store.setEngine("ready");
+    store.receiveKeys([{ id, broker: "kiwoom", alias: "주계좌" }]);
+    store.receiveEvent({ type: "key", key: id, view: { type: "ready" } });
+    store.setOwner(id, "owned");
+  });
+  expect(screen.getByTestId("probe").textContent).toBe("keyed");
+
+  act(() => useKeyPresenceStore.getState().setEngine("off"));
+  expect(screen.getByTestId("probe").textContent).toBe("keyless");
   act(() => useServerModeStore.setState({ kind: "local" }));
   expect(screen.getByTestId("probe").textContent).toBe("keyed");
   view.unmount();
