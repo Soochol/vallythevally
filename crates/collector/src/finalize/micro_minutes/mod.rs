@@ -4,7 +4,7 @@ mod storage;
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -16,10 +16,10 @@ use server::shared_data::micro_minutes::{self, DayBounds, MicroMinuteRow, StockM
 
 use super::complete::{REPLACED_SUFFIX, VerifiedComplete, list_complete_days, read_verified_complete};
 use super::store_dir;
-use crate::fs_util::{recover_interrupted_dir_swaps, remove_path_if_exists, swap_directory};
+use crate::fs_util::{ArchiveLock, recover_interrupted_dir_swaps, remove_entries_with_prefix, remove_path_if_exists, swap_directory};
 
 const SPILL_FOLDER: &str = ".spill";
-const LOCK_FILE: &str = ".lock";
+const DATE_FOLDER_LEN: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MicroMinutesReport {
@@ -29,6 +29,22 @@ pub struct MicroMinutesReport {
     pub files: usize,
     pub bytes: u64,
     pub dir: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MicroMinutesDayOptions {
+    pub data_dir: PathBuf,
+    pub shared_dir: PathBuf,
+    pub date: u32,
+    pub threads: usize,
+    pub buckets: usize,
+    pub overwrite: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MicroMinutesDayOutcome {
+    Written(MicroMinutesReport),
+    Skipped,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,20 +65,6 @@ pub struct MicroMinutesBackfillReport {
     pub failed: Vec<(u32, String)>,
 }
 
-struct MicroMinutesLock {
-    _file: File,
-}
-
-impl MicroMinutesLock {
-    fn acquire(root: &Path) -> io::Result<Self> {
-        fs::create_dir_all(root)?;
-        let file = OpenOptions::new().create(true).truncate(false).read(true).write(true).open(root.join(LOCK_FILE))?;
-        #[cfg(unix)]
-        rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive).map_err(io::Error::from)?;
-        Ok(Self { _file: file })
-    }
-}
-
 struct BuildStats {
     stocks: usize,
     rows: u64,
@@ -75,12 +77,17 @@ struct WriteJob<'a> {
     shared_dir: &'a Path,
     date: u32,
     bounds: DayBounds,
+    raw_buckets: usize,
     threads: usize,
     buckets: usize,
 }
 
 pub fn write_micro_minutes(data_dir: &Path, shared_dir: &Path, date: u32, threads: usize, buckets: usize) -> io::Result<MicroMinutesReport> {
     write_micro_minutes_with_hook(data_dir, shared_dir, date, threads, buckets, |_| Ok(()))
+}
+
+pub fn write_micro_minutes_day(options: &MicroMinutesDayOptions) -> io::Result<MicroMinutesDayOutcome> {
+    write_micro_minutes_day_with_hook(options, |_| Ok(()))
 }
 
 fn write_micro_minutes_with_hook(
@@ -91,22 +98,52 @@ fn write_micro_minutes_with_hook(
     buckets: usize,
     on_bucket_written: impl Fn(usize) -> io::Result<()> + Sync,
 ) -> io::Result<MicroMinutesReport> {
-    if buckets == 0 {
+    let options = MicroMinutesDayOptions {
+        data_dir: data_dir.to_path_buf(),
+        shared_dir: shared_dir.to_path_buf(),
+        date,
+        threads,
+        buckets,
+        overwrite: true,
+    };
+    match write_micro_minutes_day_with_hook(&options, on_bucket_written)? {
+        MicroMinutesDayOutcome::Written(report) => Ok(report),
+        MicroMinutesDayOutcome::Skipped => unreachable!("overwrite=true는 건너뛰지 않는다"),
+    }
+}
+
+fn write_micro_minutes_day_with_hook(
+    options: &MicroMinutesDayOptions,
+    on_bucket_written: impl Fn(usize) -> io::Result<()> + Sync,
+) -> io::Result<MicroMinutesDayOutcome> {
+    if options.buckets == 0 {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "버킷 수는 1 이상이어야 합니다"));
     }
-    let bounds = DayBounds::parse(date)?;
-    let day_store = store_dir(data_dir, date);
+    let bounds = DayBounds::parse(options.date)?;
+    let day_store = store_dir(&options.data_dir, options.date);
     if !day_store.is_dir() {
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("{}가 없다", day_store.display())));
     }
-    let verified = read_verified_complete(data_dir, date)?;
+    let (verified, raw_buckets) = read_micro_minutes_complete(&options.data_dir, options.date)?;
 
-    let root = micro_minutes::root_dir(shared_dir);
-    let _lock = MicroMinutesLock::acquire(&root)?;
-    recover_interrupted_dir_swaps(&root, REPLACED_SUFFIX, None)?;
+    let root = micro_minutes::root_dir(&options.shared_dir);
+    let _lock = acquire_and_clean_root(&root)?;
 
-    let job = WriteJob { day_store: &day_store, shared_dir, date, bounds, threads, buckets };
-    write_micro_minutes_locked(&job, verified, &on_bucket_written)
+    let day_dir = micro_minutes::day_dir(&options.shared_dir, &options.date.to_string());
+    if should_skip_existing_day(&day_dir, options.overwrite)? {
+        return Ok(MicroMinutesDayOutcome::Skipped);
+    }
+
+    let job = WriteJob {
+        day_store: &day_store,
+        shared_dir: &options.shared_dir,
+        date: options.date,
+        bounds,
+        raw_buckets,
+        threads: options.threads,
+        buckets: options.buckets,
+    };
+    write_micro_minutes_locked(&job, verified, &on_bucket_written).map(MicroMinutesDayOutcome::Written)
 }
 
 pub fn backfill_micro_minutes(options: &MicroMinutesRangeOptions) -> io::Result<MicroMinutesBackfillReport> {
@@ -120,27 +157,36 @@ pub fn backfill_micro_minutes(options: &MicroMinutesRangeOptions) -> io::Result<
         .into_iter()
         .filter(|&date| date >= options.from && date <= options.to)
         .collect();
+    let root = micro_minutes::root_dir(&options.shared_dir);
+    if candidates.is_empty() && !root.is_dir() {
+        return Ok(MicroMinutesBackfillReport::default());
+    }
+
+    let _lock = acquire_and_clean_root(&root)?;
     if candidates.is_empty() {
         return Ok(MicroMinutesBackfillReport::default());
     }
 
-    let root = micro_minutes::root_dir(&options.shared_dir);
-    let _lock = MicroMinutesLock::acquire(&root)?;
-    recover_interrupted_dir_swaps(&root, REPLACED_SUFFIX, None)?;
-
     let mut report = MicroMinutesBackfillReport::default();
     for date in candidates {
-        let verified = match read_verified_complete(&options.data_dir, date) {
-            Ok(verified) => verified,
+        let (verified, raw_buckets) = match read_micro_minutes_complete(&options.data_dir, date) {
+            Ok(parsed) => parsed,
             Err(error) => {
                 tracing::warn!(date, %error, "검증 통과한 complete.json이 아니어서 분 요약 백필에서 건너뜁니다");
                 continue;
             }
         };
         let day_dir = micro_minutes::day_dir(&options.shared_dir, &date.to_string());
-        if !options.overwrite && day_dir.is_dir() {
-            report.skipped.push(date);
-            continue;
+        match should_skip_existing_day(&day_dir, options.overwrite) {
+            Ok(true) => {
+                report.skipped.push(date);
+                continue;
+            }
+            Ok(false) => {}
+            Err(error) => {
+                report.failed.push((date, error.to_string()));
+                continue;
+            }
         }
         let bounds = match DayBounds::parse(date) {
             Ok(bounds) => bounds,
@@ -155,6 +201,7 @@ pub fn backfill_micro_minutes(options: &MicroMinutesRangeOptions) -> io::Result<
             shared_dir: &options.shared_dir,
             date,
             bounds,
+            raw_buckets,
             threads: options.threads,
             buckets: options.buckets,
         };
@@ -166,6 +213,38 @@ pub fn backfill_micro_minutes(options: &MicroMinutesRangeOptions) -> io::Result<
     Ok(report)
 }
 
+fn acquire_and_clean_root(root: &Path) -> io::Result<ArchiveLock> {
+    let lock = ArchiveLock::acquire(root)?;
+    recover_interrupted_dir_swaps(root, REPLACED_SUFFIX, None)?;
+    remove_stale_tmp_dirs(root);
+    Ok(lock)
+}
+
+fn read_micro_minutes_complete(data_dir: &Path, date: u32) -> io::Result<(VerifiedComplete, usize)> {
+    let verified = read_verified_complete(data_dir, date)?;
+    let raw_buckets = verified
+        .verify
+        .buckets
+        .filter(|&count| count > 0)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "complete.json에 유효한 verify.buckets가 없다"))?;
+    Ok((verified, raw_buckets))
+}
+
+fn should_skip_existing_day(day_dir: &Path, overwrite: bool) -> io::Result<bool> {
+    if overwrite {
+        return Ok(false);
+    }
+    match fs::symlink_metadata(day_dir) {
+        Ok(metadata) if metadata.file_type().is_dir() => Ok(true),
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{} 경로가 폴더가 아니어서 overwrite=false로 덮어쓸 수 없다", day_dir.display()),
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 fn write_micro_minutes_locked(
     job: &WriteJob<'_>,
     verified: VerifiedComplete,
@@ -174,22 +253,24 @@ fn write_micro_minutes_locked(
     let allowed_stocks = collect_allowed_stocks(verified);
     let root = micro_minutes::root_dir(job.shared_dir);
     let date_text = job.date.to_string();
-    remove_stale_tmp_dirs(&root, &date_text);
     let tmp_dir = micro_minutes::day_dir(job.shared_dir, &format!(".{date_text}.tmp-{}", std::process::id()));
     remove_path_if_exists(&tmp_dir)?;
     fs::create_dir_all(&tmp_dir)?;
 
-    let stats = match build_day_in_tmp(job, &tmp_dir, &allowed_stocks, on_bucket_written) {
+    let final_dir = micro_minutes::day_dir(job.shared_dir, &date_text);
+    let replaced_prefix = format!("{date_text}{REPLACED_SUFFIX}");
+    let stats = match (|| -> io::Result<BuildStats> {
+        let stats = build_day_in_tmp(job, &tmp_dir, &allowed_stocks, on_bucket_written)?;
+        swap_directory(&tmp_dir, &final_dir, &replaced_prefix)?;
+        Ok(stats)
+    })() {
         Ok(stats) => stats,
         Err(error) => {
             let _ = remove_path_if_exists(&tmp_dir);
             return Err(error);
         }
     };
-
-    let final_dir = micro_minutes::day_dir(job.shared_dir, &date_text);
-    swap_directory(&tmp_dir, &final_dir, &format!("{date_text}{REPLACED_SUFFIX}"))?;
-    remove_leftover_replaced(&root, &date_text);
+    remove_entries_with_prefix(&root, &replaced_prefix);
 
     Ok(MicroMinutesReport {
         date: job.date,
@@ -219,21 +300,21 @@ fn build_day_in_tmp(
     if allowed_stocks.is_empty() {
         return Ok(BuildStats { stocks: 0, rows: 0, files: 0, bytes: 0 });
     }
-    let raw_files = scan::collect_raw_bucket_names(job.day_store)?;
-    if raw_files.is_empty() {
+    let raw_buckets = scan::collect_raw_buckets(job.day_store, job.raw_buckets)?;
+    if raw_buckets.is_empty() {
         return Ok(BuildStats { stocks: 0, rows: 0, files: 0, bytes: 0 });
     }
 
     let spill_dir = tmp_dir.join(SPILL_FOLDER);
     fs::create_dir_all(&spill_dir)?;
 
-    let scan_workers = job.threads.max(1).min(raw_files.len());
+    let scan_workers = job.threads.max(1).min(raw_buckets.len());
     let next_raw = AtomicUsize::new(0);
     let scan_failure: Mutex<Option<io::Error>> = Mutex::new(None);
     let touched_buckets: Mutex<BTreeSet<usize>> = Mutex::new(BTreeSet::new());
 
     thread::scope(|scope| {
-        let raw_files_ref = &raw_files;
+        let raw_buckets_ref = &raw_buckets;
         let spill_dir_ref = &spill_dir;
         let next_raw_ref = &next_raw;
         let scan_failure_ref = &scan_failure;
@@ -246,8 +327,8 @@ fn build_day_in_tmp(
                         return;
                     }
                     let index = next_raw_ref.fetch_add(1, Ordering::Relaxed);
-                    let Some(file_name) = raw_files_ref.get(index) else { break };
-                    match process_raw_bucket(job, file_name, allowed_stocks, spill_dir_ref, worker_id) {
+                    let Some(&raw_bucket) = raw_buckets_ref.get(index) else { break };
+                    match process_raw_bucket(job, raw_bucket, allowed_stocks, spill_dir_ref, worker_id) {
                         Ok(buckets) => local_touched.extend(buckets),
                         Err(error) => {
                             scan_failure_ref.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert(error);
@@ -320,13 +401,14 @@ fn build_day_in_tmp(
 
 fn process_raw_bucket(
     job: &WriteJob<'_>,
-    file_name: &str,
+    raw_bucket: usize,
     allowed_stocks: &BTreeSet<String>,
     spill_dir: &Path,
     worker_id: usize,
 ) -> io::Result<BTreeSet<usize>> {
     let mut stocks: BTreeMap<String, StockMinuteFolder> = BTreeMap::new();
-    scan::scan_bucket_types(job.day_store, file_name, &job.bounds, allowed_stocks, &mut stocks)?;
+    let scope = scan::RawBucketScope { bucket: raw_bucket, total: job.raw_buckets };
+    scan::scan_bucket_types(job.day_store, scope, &job.bounds, allowed_stocks, &mut stocks)?;
 
     let mut by_output_bucket: BTreeMap<usize, Vec<MicroMinuteRow>> = BTreeMap::new();
     for (symbol, folder) in stocks {
@@ -346,22 +428,17 @@ fn process_raw_bucket(
     Ok(touched)
 }
 
-fn remove_stale_tmp_dirs(root: &Path, date_text: &str) {
+fn remove_stale_tmp_dirs(root: &Path) {
     let Ok(entries) = fs::read_dir(root) else { return };
-    let prefix = format!(".{date_text}.tmp-");
     for entry in entries.flatten() {
-        if entry.file_name().to_str().is_some_and(|name| name.starts_with(&prefix)) {
+        if entry.file_name().to_str().is_some_and(is_stale_tmp_dir_name) {
             let _ = remove_path_if_exists(&entry.path());
         }
     }
 }
 
-fn remove_leftover_replaced(root: &Path, date_text: &str) {
-    let Ok(entries) = fs::read_dir(root) else { return };
-    let prefix = format!("{date_text}{REPLACED_SUFFIX}");
-    for entry in entries.flatten() {
-        if entry.file_name().to_str().is_some_and(|name| name.starts_with(&prefix)) {
-            let _ = remove_path_if_exists(&entry.path());
-        }
-    }
+fn is_stale_tmp_dir_name(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix('.') else { return false };
+    let Some((date_part, suffix)) = rest.split_once(".tmp-") else { return false };
+    date_part.len() == DATE_FOLDER_LEN && date_part.bytes().all(|byte| byte.is_ascii_digit()) && !suffix.is_empty()
 }

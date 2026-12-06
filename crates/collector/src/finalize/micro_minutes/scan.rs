@@ -11,7 +11,7 @@ use server::shared_data::micro_minutes::{DayBounds, ProgramMinuteSummary, StockM
 
 use super::super::daily_micro::{bool_col, int64_col, projected_reader, string_col};
 use super::super::merge::into_io;
-use super::super::schema::{RECV_MS_COLUMN, SYMBOL_COLUMN};
+use super::super::schema::{RECV_MS_COLUMN, SYMBOL_COLUMN, bucket_of};
 use crate::protocol::STOCK_ITEM_SUFFIX;
 
 const TRADE_TYPE: &str = "0B";
@@ -26,8 +26,50 @@ const BUY_NAME_COLS: [&str; BROKER_RANKS] = ["f151", "f152", "f153", "f154", "f1
 const BUY_CODE_COLS: [&str; BROKER_RANKS] = ["f156", "f157", "f158", "f159", "f160"];
 const BUY_QTY_COLS: [&str; BROKER_RANKS] = ["f171", "f172", "f173", "f174", "f175"];
 
-pub(super) fn collect_raw_bucket_names(day_store: &Path) -> io::Result<Vec<String>> {
-    let mut names = BTreeSet::new();
+#[derive(Clone, Copy)]
+pub(super) struct RawBucketScope {
+    pub bucket: usize,
+    pub total: usize,
+}
+
+impl RawBucketScope {
+    fn file_name(self) -> String {
+        format!("{:03}.parquet", self.bucket)
+    }
+
+    fn verify_symbol(self, raw_symbol: &str) -> io::Result<()> {
+        let expected = bucket_of(raw_symbol, self.total);
+        if expected != self.bucket {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("{}번 버킷 파일에 해시 버킷이 다른 종목이 있다: {} (기대 {})", self.bucket, raw_symbol, expected),
+            ));
+        }
+        Ok(())
+    }
+}
+
+pub(super) struct LatestByRecvMs<T> {
+    pub recv_ms: i64,
+    pub value: T,
+}
+
+impl<T> LatestByRecvMs<T> {
+    pub(super) fn update(slot: &mut Option<Self>, recv_ms: i64, compute: impl FnOnce() -> T) {
+        if slot.as_ref().is_none_or(|existing| recv_ms >= existing.recv_ms) {
+            *slot = Some(Self { recv_ms, value: compute() });
+        }
+    }
+}
+
+#[derive(Default)]
+struct BrokerMinuteLatest {
+    top5: Option<LatestByRecvMs<i64>>,
+    foreign_est: Option<LatestByRecvMs<i64>>,
+}
+
+pub(super) fn collect_raw_buckets(day_store: &Path, raw_buckets: usize) -> io::Result<Vec<usize>> {
+    let mut buckets = BTreeSet::new();
     for type_code in [TRADE_TYPE, PROGRAM_TYPE, BROKER_TYPE] {
         let folder = day_store.join(type_code);
         let entries = match fs::read_dir(&folder) {
@@ -38,41 +80,47 @@ pub(super) fn collect_raw_bucket_names(day_store: &Path) -> io::Result<Vec<Strin
         for entry in entries {
             let entry = entry?;
             if let Some(name) = entry.file_name().to_str()
-                && name.ends_with(".parquet")
+                && let Some(stem) = name.strip_suffix(".parquet")
+                && let Ok(bucket) = stem.parse::<usize>()
+                && bucket < raw_buckets
+                && name == format!("{bucket:03}.parquet")
+                && entry.path().is_file()
             {
-                names.insert(name.to_owned());
+                buckets.insert(bucket);
             }
         }
     }
-    Ok(names.into_iter().collect())
+    Ok(buckets.into_iter().collect())
 }
 
 pub(super) fn scan_bucket_types(
     day_store: &Path,
-    file_name: &str,
+    scope: RawBucketScope,
     bounds: &DayBounds,
     allowed_stocks: &BTreeSet<String>,
     stocks: &mut BTreeMap<String, StockMinuteFolder>,
 ) -> io::Result<()> {
-    let trade_path = day_store.join(TRADE_TYPE).join(file_name);
+    let file_name = scope.file_name();
+    let trade_path = day_store.join(TRADE_TYPE).join(&file_name);
     if trade_path.is_file() {
-        scan_trades_file(&trade_path, bounds, allowed_stocks, stocks)?;
+        scan_trades_file(&trade_path, scope, bounds, allowed_stocks, stocks)?;
     }
 
-    let program_path = day_store.join(PROGRAM_TYPE).join(file_name);
+    let program_path = day_store.join(PROGRAM_TYPE).join(&file_name);
     if program_path.is_file() {
-        scan_programs_file(&program_path, bounds, allowed_stocks, stocks)?;
+        scan_programs_file(&program_path, scope, bounds, allowed_stocks, stocks)?;
     }
 
-    let broker_path = day_store.join(BROKER_TYPE).join(file_name);
+    let broker_path = day_store.join(BROKER_TYPE).join(&file_name);
     if broker_path.is_file() {
-        scan_brokers_file(&broker_path, bounds, allowed_stocks, stocks)?;
+        scan_brokers_file(&broker_path, scope, bounds, allowed_stocks, stocks)?;
     }
     Ok(())
 }
 
 fn scan_trades_file(
     path: &Path,
+    scope: RawBucketScope,
     bounds: &DayBounds,
     allowed_stocks: &BTreeSet<String>,
     stocks: &mut BTreeMap<String, StockMinuteFolder>,
@@ -91,10 +139,12 @@ fn scan_trades_file(
             if symbols.is_null(row) || recvs.is_null(row) || times.is_null(row) || prices.is_null(row) || qtys.is_null(row) {
                 continue;
             }
+            let raw_symbol = symbols.value(row);
+            scope.verify_symbol(raw_symbol)?;
             if !bounds.contains_ms(recvs.value(row)) {
                 continue;
             }
-            let Some(code) = allowed_stock_code(symbols.value(row), allowed_stocks) else { continue };
+            let Some(code) = allowed_stock_code(raw_symbol, allowed_stocks) else { continue };
             let price_won = prices.value(row).unsigned_abs();
             if price_won == 0 {
                 continue;
@@ -116,7 +166,7 @@ fn scan_trades_file(
             };
             let Some(hhmmss) = parse_hhmmss(times.value(row)) else { continue };
             let minute_idx = bounds.minute_from_hhmmss(hhmmss);
-            folder_mut(stocks, code).add_tick(minute_idx, price_won, signed_qty.unsigned_abs(), side);
+            entry_mut_by_str(stocks, code).add_tick(minute_idx, price_won, signed_qty.unsigned_abs(), side);
         }
     }
     Ok(())
@@ -124,11 +174,13 @@ fn scan_trades_file(
 
 fn scan_programs_file(
     path: &Path,
+    scope: RawBucketScope,
     bounds: &DayBounds,
     allowed_stocks: &BTreeSet<String>,
     stocks: &mut BTreeMap<String, StockMinuteFolder>,
 ) -> io::Result<()> {
     let reader = projected_reader(path, &[SYMBOL_COLUMN, RECV_MS_COLUMN, "f20", "f204", "f208", "f210", "f212"])?;
+    let mut latest: BTreeMap<String, BTreeMap<usize, Option<LatestByRecvMs<ProgramMinuteSummary>>>> = BTreeMap::new();
     for batch in reader {
         let batch = batch.map_err(into_io)?;
         let Some(symbols) = string_col(&batch, SYMBOL_COLUMN) else { continue };
@@ -143,21 +195,32 @@ fn scan_programs_file(
             if symbols.is_null(row) || recvs.is_null(row) || times.is_null(row) {
                 continue;
             }
-            if !bounds.contains_ms(recvs.value(row)) {
+            let raw_symbol = symbols.value(row);
+            scope.verify_symbol(raw_symbol)?;
+            let recv_ms = recvs.value(row);
+            if !bounds.contains_ms(recv_ms) {
                 continue;
             }
-            let Some(code) = allowed_stock_code(symbols.value(row), allowed_stocks) else { continue };
+            let Some(code) = allowed_stock_code(raw_symbol, allowed_stocks) else { continue };
             let Some(hhmmss) = parse_hhmmss(times.value(row)) else { continue };
             let minute_idx = bounds.minute_from_hhmmss(hhmmss);
-            folder_mut(stocks, code).set_program(
-                minute_idx,
+            let slot = entry_mut_by_str(&mut latest, code).entry(minute_idx).or_insert(None);
+            LatestByRecvMs::update(slot, recv_ms, || {
                 ProgramMinuteSummary::from_raw(
                     optional_i64(net_qty_col, row).unwrap_or(0),
                     optional_i64(net_amt_col, row).unwrap_or(0),
                     optional_i64(buy_col, row).map_or(0, i64::unsigned_abs),
                     optional_i64(sell_col, row).map_or(0, i64::unsigned_abs),
-                ),
-            );
+                )
+            });
+        }
+    }
+    for (code, per_minute) in latest {
+        let folder = entry_mut_by_str(stocks, &code);
+        for (minute_idx, slot) in per_minute {
+            if let Some(entry) = slot {
+                folder.set_program(minute_idx, entry.value);
+            }
         }
     }
     Ok(())
@@ -165,6 +228,7 @@ fn scan_programs_file(
 
 fn scan_brokers_file(
     path: &Path,
+    scope: RawBucketScope,
     bounds: &DayBounds,
     allowed_stocks: &BTreeSet<String>,
     stocks: &mut BTreeMap<String, StockMinuteFolder>,
@@ -181,6 +245,7 @@ fn scan_brokers_file(
     columns.extend_from_slice(&BUY_QTY_COLS);
 
     let reader = projected_reader(path, &columns)?;
+    let mut latest: BTreeMap<String, BTreeMap<usize, BrokerMinuteLatest>> = BTreeMap::new();
     for batch in reader {
         let batch = batch.map_err(into_io)?;
         let Some(symbols) = string_col(&batch, SYMBOL_COLUMN) else { continue };
@@ -197,18 +262,32 @@ fn scan_brokers_file(
             if symbols.is_null(row) || recvs.is_null(row) {
                 continue;
             }
+            let raw_symbol = symbols.value(row);
+            scope.verify_symbol(raw_symbol)?;
             let recv_ms = recvs.value(row);
             if !bounds.contains_ms(recv_ms) {
                 continue;
             }
-            let Some(code) = allowed_stock_code(symbols.value(row), allowed_stocks) else { continue };
+            let Some(code) = allowed_stock_code(raw_symbol, allowed_stocks) else { continue };
             let Some(minute_idx) = bounds.minute_from_recv_ms(recv_ms) else { continue };
 
-            let foreign_est = optional_i64(foreign_col, row);
-            let buy_sum = sum_foreign_broker_side(&buy_codes, &buy_names, &buy_qtys, row);
-            let sell_sum = sum_foreign_broker_side(&sell_codes, &sell_names, &sell_qtys, row);
-            let top5_net = (buy_sum - sell_sum).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
-            folder_mut(stocks, code).add_broker(minute_idx, foreign_est, top5_net);
+            let entry = entry_mut_by_str(&mut latest, code).entry(minute_idx).or_default();
+            LatestByRecvMs::update(&mut entry.top5, recv_ms, || {
+                let buy_sum = sum_foreign_broker_side(&buy_codes, &buy_names, &buy_qtys, row);
+                let sell_sum = sum_foreign_broker_side(&sell_codes, &sell_names, &sell_qtys, row);
+                (buy_sum - sell_sum).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
+            });
+            if let Some(est) = optional_i64(foreign_col, row) {
+                LatestByRecvMs::update(&mut entry.foreign_est, recv_ms, || est);
+            }
+        }
+    }
+    for (code, per_minute) in latest {
+        let folder = entry_mut_by_str(stocks, &code);
+        for (minute_idx, entry) in per_minute {
+            if let Some(top5) = entry.top5 {
+                folder.add_broker(minute_idx, entry.foreign_est.map(|est| est.value), top5.value);
+            }
         }
     }
     Ok(())
@@ -241,11 +320,11 @@ fn allowed_stock_code<'a>(raw: &'a str, allowed_stocks: &BTreeSet<String>) -> Op
     Some(code)
 }
 
-fn folder_mut<'a>(stocks: &'a mut BTreeMap<String, StockMinuteFolder>, code: &str) -> &'a mut StockMinuteFolder {
-    if !stocks.contains_key(code) {
-        stocks.insert(code.to_owned(), StockMinuteFolder::new());
+fn entry_mut_by_str<'a, T: Default>(map: &'a mut BTreeMap<String, T>, key: &str) -> &'a mut T {
+    if !map.contains_key(key) {
+        map.insert(key.to_owned(), T::default());
     }
-    stocks.get_mut(code).expect("방금 넣은 종목 폴더가 있다")
+    map.get_mut(key).expect("방금 넣은 항목이 있다")
 }
 
 fn optional_i64(array: Option<&Int64Array>, row: usize) -> Option<i64> {
