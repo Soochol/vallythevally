@@ -42,6 +42,7 @@ pub(super) fn is_place(command: &OrderCommand) -> bool {
 }
 
 struct IntentRow {
+    origin: OrderAuditOrigin,
     broker: u8,
     broker_account: String,
     command: String,
@@ -78,7 +79,7 @@ impl MemoryStore {
                 return OrderIntentOutcome::UnknownPending;
             }
         }
-        table.rows.insert((account, intent.key.as_str().to_owned()), IntentRow { broker, broker_account, command, at_ms, result: None });
+        table.rows.insert((account, intent.key.as_str().to_owned()), IntentRow { origin: intent.origin, broker, broker_account, command, at_ms, result: None });
         self.append_audit(account, at_ms, device_key, AuditEvent::UserOrderIntent { origin: intent.origin, idempotency_key: intent.key, command: intent.command });
         OrderIntentOutcome::Recorded
     }
@@ -102,7 +103,7 @@ impl MemoryStore {
         match event {
             AuditEvent::OrderIntent { idempotency_key, command } => {
                 let target = command.target();
-                table.rows.entry((account, idempotency_key.as_str().to_owned())).or_insert_with(|| IntentRow { broker: target.broker.wire(), broker_account: target.broker_account.as_str().to_owned(), command: command_text(command), at_ms, result: None });
+                table.rows.entry((account, idempotency_key.as_str().to_owned())).or_insert_with(|| IntentRow { origin: OrderAuditOrigin::Gateway, broker: target.broker.wire(), broker_account: target.broker_account.as_str().to_owned(), command: command_text(command), at_ms, result: None });
             }
             AuditEvent::OrderResult { idempotency_key, result } if result.settles() => {
                 if let Some(row) = table.rows.get_mut(&(account, idempotency_key.as_str().to_owned())).filter(|row| row.result.is_none()) {
@@ -111,6 +112,10 @@ impl MemoryStore {
             }
             _ => {}
         }
+    }
+
+    pub(super) fn open_gateway_intents_since(&self, since_ms: i64) -> u64 {
+        self.order_rows().rows.values().filter(|row| row.origin == OrderAuditOrigin::Gateway && row.result.is_none() && row.at_ms >= since_ms).count() as u64
     }
 
     pub fn open_order_rows_of(&self, account: AccountId) -> usize {
