@@ -4,7 +4,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use contract::audit::{OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
-use contract::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderVenue};
+use contract::gateway::{IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderVenue};
 use contract::orders_user::{OrderAuditResultRequest, OrderIntentOpen, OrderIntentOpenList, OrderIntentRequest};
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -471,7 +471,11 @@ async fn outside_engine_resolution_sends_a_signed_user_resolution_to_api() {
     let trading = rig.f.state.accounts.market().await;
     let key = IdempotencyKey::parse("cmd-other-device01").unwrap();
     let order_no = OrderNo::parse("0077777").unwrap();
-    trading.resolve_outside_engine(GatewayErrorCode::BusinessRejected, key.clone(), Some(order_no.clone())).await.unwrap();
+    let ignored = direct_engine::EngineEvent::OrderManual { key: key.clone() };
+    assert!(!trading.resolve_outside_engine(&ignored, Some(order_no.clone())).await.unwrap());
+    assert!(rig.api.bodies_of("/v1/orders/result").is_empty());
+    let event = direct_engine::EngineEvent::OrderOutsideEngine { key: key.clone() };
+    assert!(trading.resolve_outside_engine(&event, Some(order_no.clone())).await.unwrap());
     let reqs = rig.api.requests.lock().unwrap().clone();
     let sent = reqs.iter().find(|r| r.path == "/v1/orders/result").unwrap();
     let body: OrderAuditResultRequest = serde_json::from_str(sent.body.as_deref().unwrap()).unwrap();
@@ -534,4 +538,58 @@ async fn reviving_reports_a_reconciled_unknown_order_as_probe_resolved() {
     assert_eq!(result["result"]["result"], "resolved");
     assert_eq!(result["result"]["by"], "probe");
     assert!(result.get("resolution").is_none());
+}
+
+#[tokio::test]
+async fn migration_0045_creates_order_command_audit_on_empty_and_existing_databases() {
+    let dir = tempfile::tempdir().unwrap();
+    let empty_path = dir.path().join("empty.db");
+    let empty_db = crate::db::AppDb::open(&empty_path).await.unwrap();
+    let empty_journal = super::journal::Journal::new(empty_db.clone());
+    assert!(!empty_journal.has_pending_audit_reports().await.unwrap());
+    let sample = super::journal::Prepared {
+        command_id: "cmd-mig-empty-0001".to_owned(),
+        account_ref: "acc-ref-1".to_owned(),
+        kind: crate::api::OrderCommandKind::Buy,
+        order_type: Some(crate::api::OrderType::Limit),
+        code: Some("005930".to_owned()),
+        venue: Some(domain::Venue::Krx),
+        quantity: Some(1),
+        price: Some(71_000),
+        target_order_no: None,
+    };
+    empty_journal.begin(&sample, 100).await.unwrap();
+    empty_journal.finish_without_sending("cmd-mig-empty-0001", crate::api::OrderCommandState::Accepted, None, Some("001"), false, 101).await.unwrap();
+    empty_journal.mark_audit_pending("cmd-mig-empty-0001", 101).await.unwrap();
+    assert!(empty_journal.has_pending_audit_reports().await.unwrap());
+    empty_db.close().await;
+
+    let legacy_path = dir.path().join("legacy_v44.db");
+    let seeded = crate::db::AppDb::open(&legacy_path).await.unwrap();
+    let seeded_journal = super::journal::Journal::new(seeded.clone());
+    seeded_journal.begin(&sample, 100).await.unwrap();
+    seeded_journal.finish_without_sending("cmd-mig-empty-0001", crate::api::OrderCommandState::Accepted, None, Some("001"), false, 101).await.unwrap();
+    seeded.close().await;
+
+    let direct = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&legacy_path)).await.unwrap();
+    sqlx::query("DROP TABLE order_command_audit").execute(&direct).await.unwrap();
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 45").execute(&direct).await.unwrap();
+    direct.close().await;
+
+    let upgraded = crate::db::AppDb::open(&legacy_path).await.unwrap();
+    let upgraded_journal = super::journal::Journal::new(upgraded.clone());
+    upgraded_journal.mark_audit_pending("cmd-mig-empty-0001", 102).await.unwrap();
+    assert_eq!(upgraded_journal.pending_audit_reports().await.unwrap().len(), 1);
+    upgraded.close().await;
+
+    let prebuilt_direct = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&legacy_path)).await.unwrap();
+    sqlx::query("DELETE FROM _sqlx_migrations WHERE version = 45").execute(&prebuilt_direct).await.unwrap();
+    prebuilt_direct.close().await;
+
+    let idempotent = crate::db::AppDb::open(&legacy_path).await.unwrap();
+    let idempotent_journal = super::journal::Journal::new(idempotent.clone());
+    let pending = idempotent_journal.pending_audit_reports().await.unwrap();
+    assert_eq!(pending.len(), 1, "이미 있던 order_command_audit 행을 유지한 채 0045 마이그레이션이 멱등 적용된다");
+    assert_eq!(pending[0].command_id, "cmd-mig-empty-0001");
+    idempotent.close().await;
 }

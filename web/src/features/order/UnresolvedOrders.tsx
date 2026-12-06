@@ -51,6 +51,7 @@ export function UnresolvedOrders({ accountRef }: { readonly accountRef: string |
           line={line}
           candidates={() => candidatesOf(accountRef, line)}
           onResolve={(key, orderNo) => gatewayRuntime()?.orders.resolveUnresolved(key, orderNo) ?? Promise.resolve(false)}
+          onResolveOutside={(key) => gatewayRuntime()?.orders.resolveOutside(key) ?? Promise.resolve(false)}
           onDismiss={dismiss}
         />
       ))}

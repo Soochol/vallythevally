@@ -11,7 +11,7 @@ import type { DeviceSigner } from "../feed/ticket";
 import type { EngineOrderEvent } from "../vault/engine/types";
 import { GatewayUnanswered } from "./client";
 import { GatewayOrders, memoryCommands } from "./orders";
-import { type EngineChannel, EngineCaller, EngineTransport, GATEWAY_ACCOUNTS_WAIT_MS, ORDER_WAIT_MS, QUERY_WAIT_MS, RoutedCaller, type TransportDeps } from "./transport";
+import { DirectCaller, type EngineChannel, EngineCaller, EngineTransport, GATEWAY_ACCOUNTS_WAIT_MS, ORDER_WAIT_MS, QUERY_WAIT_MS, RoutedCaller, type TransportDeps } from "./transport";
 
 const NOW = Date.parse("2026-12-01T10:00:00+09:00");
 const KIWOOM = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
@@ -24,7 +24,6 @@ const err = (code: Extract<GatewayOutcome, { status: "err" }>["error"]["code"], 
 
 class FakeChannel implements EngineChannel {
   readonly requests: { id: number; message: Record<string, unknown> }[] = [];
-  readonly answers: Record<string, unknown>[] = [];
   private readonly sinks = new Set<EngineSink>();
   private next = 1;
   usable = true;
@@ -36,10 +35,6 @@ class FakeChannel implements EngineChannel {
     this.requests.push({ id, message });
     this.onRequest(id, message);
     return id;
-  }
-
-  answer(message: Record<string, unknown>): void {
-    this.answers.push(message);
   }
 
   subscribe(sink: EngineSink): () => void {
@@ -74,27 +69,15 @@ class FakeTimers {
   }
 }
 
-interface FetchCall {
-  readonly input: string;
-  readonly init: RequestInit | undefined;
-}
-
-function rig(fetchAnswer: (call: FetchCall) => { status: number; body: string } | "fail" = () => ({ status: 204, body: "" })) {
+function rig() {
   const channel = new FakeChannel();
   const timers = new FakeTimers();
-  const fetches: FetchCall[] = [];
   const deps: TransportDeps = {
-    fetch: async (input, init) => {
-      fetches.push({ input, init });
-      const answer = fetchAnswer({ input, init });
-      if (answer === "fail") throw new TypeError("network");
-      return { status: answer.status, text: async () => answer.body };
-    },
     setTimer: timers.setTimer,
     clearTimer: timers.clearTimer,
   };
   const transport = new EngineTransport(channel, deps);
-  return { channel, timers, fetches, transport };
+  return { channel, timers, transport };
 }
 
 const signedOrder = (target: BrokerAccountRef = KIWOOM, key = KEY): SignedOrder => ({
@@ -111,38 +94,39 @@ describe("엔진 전송: 요청과 답 짝짓기", () => {
   test("조회는 번호를 붙여 보내고 같은 번호의 답만 받는다", async () => {
     const { channel, transport } = rig();
     const pending = transport.query(KIWOOM, { type: "balance" });
-    expect(channel.requests).toEqual([{ id: 1, message: { type: "engine_query", target: KIWOOM, query: { type: "balance" } } }]);
-    channel.fromVault({ type: "engine_query_result", id: 99, outcome: err("unknown") });
-    channel.fromVault({ type: "engine_order_result", id: 1, key: KEY, outcome: err("unknown") });
+    expect(channel.requests).toEqual([{ id: 1, message: { type: "query", target: KIWOOM, query: { type: "balance" } } }]);
+    channel.fromVault({ type: "query_result", id: 99, outcome: err("unknown") });
+    channel.fromVault({ type: "order_result", id: 1, key: KEY, outcome: err("unknown") });
     let settled = false;
     void pending.then(() => (settled = true));
     await flush();
     expect(settled).toBe(false);
-    channel.fromVault({ type: "engine_query_result", id: 1, outcome: ok({ type: "done" }) });
+    channel.fromVault({ type: "query_result", id: 1, outcome: ok({ type: "done" }) });
     expect(await pending).toEqual({ outcome: ok({ type: "done" }) });
   });
 
   test("주문 답은 엔진의 중립 문구를 함께 돌려준다", async () => {
     const { channel, transport } = rig();
     const pending = transport.order(signedOrder());
-    expect(channel.requests[0]!.message).toEqual({ type: "engine_order", order: signedOrder() });
-    channel.fromVault({ type: "engine_order_result", id: 1, key: KEY, outcome: err("business_rejected"), text: "주문할 수 없는 종목입니다" });
+    expect(channel.requests[0]!.message).toEqual({ type: "order", order: signedOrder() });
+    expect("tClick" in channel.requests[0]!.message).toBe(false);
+    channel.fromVault({ type: "order_result", id: 1, key: KEY, outcome: err("business_rejected"), text: "주문할 수 없는 종목입니다" });
     expect(await pending).toEqual({ outcome: err("business_rejected"), text: "주문할 수 없는 종목입니다" });
   });
 
-  test("스위치와 확정은 result·failed로 끝나고 실패 코드는 게이트웨이 오류로 옮긴다", async () => {
+  test("스위치와 확정은 done·failed로 끝나고 실패 코드는 게이트웨이 오류로 옮긴다", async () => {
     const { channel, transport } = rig();
     const on = transport.orderSwitchTo({ deviceKey: "D", enabled: true, signedAtMs: NOW, signature: "S" });
     const resolve = transport.resolve({ deviceKey: "D", idempotencyKey: KEY, signedAtMs: NOW, signature: "S" });
     const off = transport.orderSwitchTo({ deviceKey: "D", enabled: false, signedAtMs: NOW, signature: "S" });
-    channel.fromVault({ type: "result", id: 1, status: { keys: 1, brokers: [], connected: false } });
-    channel.fromVault({ type: "result", id: 2, status: { keys: 1, brokers: [], connected: false } });
-    channel.fromVault({ type: "failed", id: 3, code: "rejected", status: { keys: 1, brokers: [], connected: false } });
+    channel.fromVault({ type: "done", id: 1 });
+    channel.fromVault({ type: "done", id: 2 });
+    channel.fromVault({ type: "failed", id: 3, code: "rejected" });
     expect(await on).toEqual({ outcome: ok({ type: "order_switch", enabled: true }) });
     expect(await resolve).toEqual({ outcome: ok({ type: "done" }) });
     expect(await off).toEqual({ outcome: err("broker_unavailable") });
     const notReady = transport.query(KIWOOM, { type: "fills" });
-    channel.fromVault({ type: "failed", id: 4, code: "unsupported", status: { keys: 0, brokers: [], connected: false } });
+    channel.fromVault({ type: "failed", id: 4, code: "unsupported" });
     expect(await notReady).toEqual({ outcome: err("not_connected") });
   });
 
@@ -160,12 +144,16 @@ describe("엔진 전송: 요청과 답 짝짓기", () => {
     expect((failure as GatewayUnanswered).sent).toBe(true);
   });
 
-  test("늦게 온 답은 이미 던진 요청에 영향이 없고, 포트가 못 쓰면 보내지 못한 것으로 던진다", async () => {
+  test("늦게 온 답은 이미 던진 요청에 영향이 없고 주문 결과 사건으로 방송되며, 포트가 못 쓰면 보내지 못한 것으로 던진다", async () => {
     const { channel, timers, transport } = rig();
+    const seen: EngineOrderEvent[] = [];
+    transport.onEvent((event) => seen.push(event));
     const order = transport.order(signedOrder()).catch((error: unknown) => error);
     timers.advance(ORDER_WAIT_MS);
     await order;
-    expect(() => channel.fromVault({ type: "engine_order_result", id: 1, key: KEY, outcome: ok({ type: "done" }) })).not.toThrow();
+    const accepted = ok({ type: "order_accepted", orderNo: "0000321", duplicate: false });
+    expect(() => channel.fromVault({ type: "order_result", id: 1, key: KEY, outcome: accepted })).not.toThrow();
+    expect(seen).toEqual([{ type: "order_result", key: KEY, outcome: accepted }]);
     channel.usable = false;
     await expect(transport.query(KIWOOM, { type: "balance" })).rejects.toMatchObject({ sent: false });
   });
@@ -175,63 +163,15 @@ describe("엔진 전송: 요청과 답 짝짓기", () => {
     const seen: EngineOrderEvent[] = [];
     const stop = transport.onEvent((event) => seen.push(event));
     expect(transport.orderSwitch).toBeNull();
-    channel.fromVault({ type: "engine_order_event", event: { type: "order_switch", enabled: true } });
-    channel.fromVault({ type: "engine_order_event", event: { type: "account", target: KIWOOM, update: { type: "balance_changed" } } });
-    channel.fromVault({ type: "engine_order_event", event: "oops" });
+    channel.fromVault({ type: "order_event", event: { type: "order_switch", enabled: true } });
+    channel.fromVault({ type: "order_event", event: { type: "account", target: KIWOOM, update: { type: "balance_changed" } } });
+    channel.fromVault({ type: "order_event", event: "oops" });
     expect(transport.orderSwitch).toBe(true);
     expect(seen.map((event) => event.type)).toEqual(["order_switch", "account"]);
     stop();
-    channel.fromVault({ type: "engine_order_event", event: { type: "order_switch", enabled: false } });
+    channel.fromVault({ type: "order_event", event: { type: "order_switch", enabled: false } });
     expect(seen).toHaveLength(2);
     expect(transport.orderSwitch).toBe(false);
-  });
-});
-
-describe("엔진 전송: 감사 중계", () => {
-  const request = { order: signedOrder(), origin: "web" };
-
-  test("네 갈래를 같은 출처 경로·메서드로 본문 그대로 부르고 답을 돌려준다", async () => {
-    const { channel, fetches, transport } = rig(({ input }) => (input.endsWith("/intent") ? { status: 200, body: '{"state":"recorded"}' } : input.endsWith("/unresolved") ? { status: 200, body: '{"orders":[],"claimed":[]}' } : { status: 204, body: "" }));
-    void transport;
-    const switchBody = { deviceKey: "D", enabled: true, signedAtMs: NOW, signature: "S" };
-    const resultBody = { idempotencyKey: KEY, result: { result: "refused", code: "unknown" } };
-    channel.fromVault({ type: "engine_audit", id: 5, call: { kind: "intent", request } });
-    channel.fromVault({ type: "engine_audit", id: 6, call: { kind: "result", request: resultBody } });
-    channel.fromVault({ type: "engine_audit", id: 7, call: { kind: "switch", signed: switchBody } });
-    channel.fromVault({ type: "engine_audit", id: 8, call: { kind: "unresolved" } });
-    await flush();
-    expect(fetches.map((call) => [call.input, call.init?.method, call.init?.body])).toEqual([
-      ["/v1/orders/intent", "POST", JSON.stringify(request)],
-      ["/v1/orders/result", "POST", JSON.stringify(resultBody)],
-      ["/v1/orders/switch", "POST", JSON.stringify(switchBody)],
-      ["/v1/orders/unresolved", "GET", undefined],
-    ]);
-    expect(fetches[0]!.init?.headers).toEqual({ "content-type": "application/json" });
-    expect(fetches[3]!.init?.headers).toBeUndefined();
-    expect(channel.answers).toEqual([
-      { type: "engine_audit_reply", id: 5, status: 200, body: { state: "recorded" } },
-      { type: "engine_audit_reply", id: 6, status: 204, body: null },
-      { type: "engine_audit_reply", id: 7, status: 204, body: null },
-      { type: "engine_audit_reply", id: 8, status: 200, body: { orders: [], claimed: [] } },
-    ]);
-  });
-
-  test("네트워크 실패는 status 0이고, 본문이 JSON이 아니면 null이며, 모르는 종류와 번호 없는 요청은 무시한다", async () => {
-    let mode: "fail" | "text" = "fail";
-    const { channel, fetches } = rig(() => (mode === "fail" ? "fail" : { status: 502, body: "<html>bad</html>" }));
-    channel.fromVault({ type: "engine_audit", id: 1, call: { kind: "unresolved" } });
-    await flush();
-    mode = "text";
-    channel.fromVault({ type: "engine_audit", id: 2, call: { kind: "unresolved" } });
-    await flush();
-    channel.fromVault({ type: "engine_audit", id: 3, call: { kind: "wipe" } });
-    channel.fromVault({ type: "engine_audit", call: { kind: "unresolved" } });
-    await flush();
-    expect(fetches).toHaveLength(2);
-    expect(channel.answers).toEqual([
-      { type: "engine_audit_reply", id: 1, status: 0, body: null },
-      { type: "engine_audit_reply", id: 2, status: 502, body: null },
-    ]);
   });
 });
 
@@ -240,11 +180,11 @@ function engineRig(rows = [{ target: KIWOOM, label: "주계좌" }]) {
   const answers: Record<string, GatewayOutcome> = {};
   base.channel.onRequest = (id, message) => {
     const type = message.type as string;
-    const queryType = type === "engine_query" ? (message.query as { type: string }).type : type;
+    const queryType = type === "query" ? (message.query as { type: string }).type : type;
     queueMicrotask(() => {
-      if (type === "engine_query") base.channel.fromVault({ type: "engine_query_result", id, outcome: answers[queryType] ?? err("unknown") });
-      else if (type === "engine_order") base.channel.fromVault({ type: "engine_order_result", id, key: KEY, outcome: answers.order ?? err("unknown") });
-      else base.channel.fromVault({ type: "result", id, status: { keys: 1, brokers: [], connected: false } });
+      if (type === "query") base.channel.fromVault({ type: "query_result", id, outcome: answers[queryType] ?? err("unknown") });
+      else if (type === "order") base.channel.fromVault({ type: "order_result", id, key: KEY, outcome: answers.order ?? err("unknown") });
+      else base.channel.fromVault({ type: "done", id });
     });
   };
   const caller = new EngineCaller(base.transport, { rows: () => rows, now: () => NOW });
@@ -268,9 +208,9 @@ describe("엔진 호출기", () => {
     answers.order = err("business_rejected");
     const order = signedOrder();
     await caller.call({ type: "order", order, cashOnly: true });
-    expect(channel.requests[0]!.message).toEqual({ type: "engine_order", order });
+    expect(channel.requests[0]!.message).toEqual({ type: "order", order });
     expect(caller.takeNote(KEY)).toBeUndefined();
-    channel.onRequest = (id) => queueMicrotask(() => channel.fromVault({ type: "engine_order_result", id, key: KEY, outcome: err("business_rejected"), text: "주문할 수 없는 종목입니다" }));
+    channel.onRequest = (id) => queueMicrotask(() => channel.fromVault({ type: "order_result", id, key: KEY, outcome: err("business_rejected"), text: "주문할 수 없는 종목입니다" }));
     await caller.call({ type: "order", order, cashOnly: false });
     expect(caller.takeNote(KEY)).toBe("주문할 수 없는 종목입니다");
     expect(caller.takeNote(KEY)).toBeUndefined();
@@ -282,7 +222,7 @@ describe("엔진 호출기", () => {
     const resolved = await caller.call({ type: "resolve_order", resolution: { deviceKey: "D", idempotencyKey: KEY, signedAtMs: NOW, signature: "S" } });
     expect(switched).toEqual(ok({ type: "order_switch", enabled: true }));
     expect(resolved).toEqual(ok({ type: "done" }));
-    expect(channel.requests.map((request) => request.message.type)).toEqual(["engine_order_switch", "engine_order_resolve"]);
+    expect(channel.requests.map((request) => request.message.type)).toEqual(["order_switch", "order_resolve"]);
   });
 
   test("기간 체결은 오늘이 들어 있을 때만 오늘 체결로 답하고 그 밖은 지원하지 않는다", async () => {
@@ -311,8 +251,8 @@ describe("엔진 호출기", () => {
     let other = 0;
     caller.watch(KIWOOM, () => mine++);
     caller.watch(OTHER_KIWOOM, () => other++);
-    channel.fromVault({ type: "engine_order_event", event: { type: "account", target: KIWOOM, update: { type: "balance_changed" } } });
-    channel.fromVault({ type: "engine_order_event", event: { type: "order_switch", enabled: true } });
+    channel.fromVault({ type: "order_event", event: { type: "account", target: KIWOOM, update: { type: "balance_changed" } } });
+    channel.fromVault({ type: "order_event", event: { type: "order_switch", enabled: true } });
     expect([mine, other]).toEqual([1, 0]);
   });
 });
@@ -385,7 +325,7 @@ describe("계좌별 호출기", () => {
     await routed.call(resolution("order-key-engine-00001"));
     await routed.call(resolution("order-key-gateway-0001"));
     await routed.call(resolution("order-key-unknown-0001"));
-    expect(channel.requests.map((request) => request.message.type)).toEqual(["engine_order", "engine_order_resolve", "engine_order_resolve"]);
+    expect(channel.requests.map((request) => request.message.type)).toEqual(["order", "order_resolve", "order_resolve"]);
     expect(gatewayCalls.map((call) => call.type)).toEqual(["order", "resolve_order"]);
   });
 
@@ -402,7 +342,7 @@ describe("계좌별 호출기", () => {
   test("계좌 목록은 엔진 계좌를 앞에 두고 게이트웨이 계좌와 합치되 같은 계좌는 엔진 쪽을 두며 앱 전용 계좌도 남긴다", async () => {
     const { routed, channel, setGateway } = routedRig();
     setGateway(() => ok(GATEWAY_ACCOUNTS));
-    channel.fromVault({ type: "engine_order_event", event: { type: "order_switch", enabled: true } });
+    channel.fromVault({ type: "order_event", event: { type: "order_switch", enabled: true } });
     const outcome = await routed.call({ type: "accounts" });
     expect(outcome).toEqual(
       ok({
@@ -465,7 +405,7 @@ describe("엔진 호출기를 주문 어댑터에 꽂기", () => {
     expect((await orders.openOrders("kiwoom:5000000100")).orders).toEqual([]);
     expect((await orders.orderable("kiwoom:5000000100", "005930", "buy", 71_000)).cashQuantity).toBe(10);
     expect(await orders.place(place)).toMatchObject({ state: "accepted", orderNo: "0000777" });
-    expect(channel.requests.filter((request) => request.message.type === "engine_order")).toHaveLength(1);
+    expect(channel.requests.filter((request) => request.message.type === "order")).toHaveLength(1);
     expect(gatewayCalls.map((call) => call.type)).toEqual(["accounts"]);
   });
 
@@ -482,11 +422,72 @@ describe("엔진 호출기를 주문 어댑터에 꽂기", () => {
     answers.order = ok({ type: "order_accepted", orderNo: "0000778", duplicate: false });
     channel.onRequest = (id, message) => {
       queueMicrotask(() => {
-        if (message.type === "engine_query") channel.fromVault({ type: "engine_query_result", id, outcome: answers.open_orders! });
-        else channel.fromVault({ type: "engine_order_result", id, key: KEY, outcome: answers.order! });
+        if (message.type === "query") channel.fromVault({ type: "query_result", id, outcome: answers.open_orders! });
+        else channel.fromVault({ type: "order_result", id, key: KEY, outcome: answers.order! });
       });
     };
     expect((await orders.reconcile("kiwoom:5000000100")).cleared).toBe(1);
     expect(await orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-000000000002" })).toMatchObject({ state: "accepted" });
+  });
+});
+
+describe("직결 전용 호출기(DirectCaller): 게이트웨이 폴백 없음", () => {
+  test("증권사 배치 × 엔진 상태 표대로 분기하며 게이트웨이에 기대지 않는다", async () => {
+    const readyRig = engineRig();
+    readyRig.answers.balance = ok({ type: "balance", balance: { purchaseWon: 1, evaluationWon: 2, profitWon: 1 } });
+    readyRig.answers.order = ok({ type: "order_accepted", orderNo: "0000100", duplicate: false });
+    let ready = true;
+    const direct = new DirectCaller({
+      engine: () => readyRig.caller,
+      engineReady: () => ready,
+      appOnlyRows: () => [{ target: KIS, label: "한투 보조" }],
+    });
+
+    expect(await direct.call({ type: "balance", target: KIWOOM })).toEqual(readyRig.answers.balance);
+    expect(await direct.call({ type: "order", order: signedOrder(KIWOOM), cashOnly: true })).toEqual(readyRig.answers.order);
+    expect(await direct.call({ type: "balance", target: KIS })).toEqual(err("unsupported"));
+    expect(await direct.call({ type: "order", order: signedOrder(KIS), cashOnly: true })).toEqual(err("unsupported"));
+    for (const call of [
+      { type: "lease", until: { type: "forever" } },
+      { type: "bars", symbol: "005930", venue: "combined", period: "1m", cursor: null },
+      { type: "detach" },
+    ] as unknown as GatewayCall[]) {
+      expect(await direct.call(call)).toEqual(err("unsupported"));
+    }
+
+    ready = false;
+    expect(await direct.call({ type: "balance", target: KIWOOM })).toEqual(err("not_connected"));
+    expect(await direct.call({ type: "order", order: signedOrder(KIWOOM), cashOnly: true })).toEqual(err("not_connected"));
+    expect(await direct.call({ type: "order_switch", switch: { deviceKey: "D", enabled: true, signedAtMs: NOW, signature: "S" } })).toEqual(err("not_connected"));
+    expect(await direct.call({ type: "resolve_order", resolution: { deviceKey: "D", idempotencyKey: KEY, signedAtMs: NOW, signature: "S" } })).toEqual(err("not_connected"));
+    expect(await direct.call({ type: "balance", target: KIS })).toEqual(err("unsupported"));
+
+    const withoutEngine = new DirectCaller({ engine: () => null, appOnlyRows: () => [{ target: KIS, label: "한투 보조" }] });
+    expect(await withoutEngine.call({ type: "balance", target: KIWOOM })).toEqual(err("not_connected"));
+    expect(await withoutEngine.call({ type: "balance", target: KIS })).toEqual(err("unsupported"));
+  });
+
+  test("계좌 목록은 대기 없이 엔진 계좌와 앱 전용 계좌를 합쳐 즉시 돌려준다", async () => {
+    const r = engineRig([{ target: KIWOOM, label: "주계좌" }]);
+    r.channel.fromVault({ type: "order_event", event: { type: "order_switch", enabled: true } });
+    const direct = new DirectCaller({
+      engine: () => r.caller,
+      engineReady: () => true,
+      appOnlyRows: () => [
+        { target: KIS, label: "한투 보조" },
+        { target: OTHER_KIWOOM, label: "무시되는 직결" },
+      ],
+    });
+    expect(await direct.call({ type: "accounts" })).toEqual(
+      ok({
+        type: "accounts",
+        items: [
+          { target: KIWOOM, label: "주계좌", capabilities: BROKERS.kiwoom.trading },
+          { target: KIS, label: "한투 보조", capabilities: BROKERS.kis.trading },
+        ],
+        orderSwitch: true,
+      }),
+    );
+    expect(r.timers.items).toHaveLength(0);
   });
 });

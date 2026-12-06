@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use domain::Venue;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -11,11 +9,6 @@ use crate::api::{OrderCommand, OrderCommandKind, OrderCommandState, OrderRejectR
 use crate::db::AppDb;
 
 const RECENT_COMMANDS: i64 = 50;
-const CREATE_AUDIT_TABLE: &str = "CREATE TABLE IF NOT EXISTS order_command_audit ( \
-    command_id TEXT PRIMARY KEY REFERENCES order_commands(command_id), \
-    reported   INTEGER NOT NULL DEFAULT 0 CHECK (reported IN (0, 1)), \
-    updated_at INTEGER NOT NULL \
-  ) STRICT";
 
 #[derive(Debug)]
 pub struct JournalError(pub String);
@@ -164,24 +157,11 @@ async fn recorded_batch(conn: &mut SqliteConnection, batch: &PreparedBatch) -> R
 #[derive(Clone)]
 pub struct Journal {
     db: AppDb,
-    audit_schema: Arc<tokio::sync::OnceCell<()>>,
 }
 
 impl Journal {
     pub fn new(db: AppDb) -> Journal {
-        Journal { db, audit_schema: Arc::default() }
-    }
-
-    async fn ensure_audit_schema(&self) -> Result<(), JournalError> {
-        self.audit_schema
-            .get_or_try_init(|| async {
-                let mut tx = self.db.begin_write().await?;
-                sqlx::query(CREATE_AUDIT_TABLE).execute(&mut *tx).await?;
-                tx.commit().await?;
-                Ok::<(), JournalError>(())
-            })
-            .await?;
-        Ok(())
+        Journal { db }
     }
 
     pub async fn begin(&self, command: &Prepared, now: i64) -> Result<Begun, JournalError> {
@@ -260,7 +240,6 @@ impl Journal {
     }
 
     pub async fn mark_audit_pending(&self, command_id: &str, now: i64) -> Result<(), JournalError> {
-        self.ensure_audit_schema().await?;
         let mut tx = self.db.begin_write().await?;
         sqlx::query("INSERT INTO order_command_audit (command_id, reported, updated_at) VALUES (?, 0, ?) ON CONFLICT(command_id) DO UPDATE SET reported = 0, updated_at = excluded.updated_at").bind(command_id).bind(now).execute(&mut *tx).await?;
         tx.commit().await?;
@@ -268,7 +247,6 @@ impl Journal {
     }
 
     pub async fn mark_audit_reported(&self, command_id: &str, now: i64) -> Result<(), JournalError> {
-        self.ensure_audit_schema().await?;
         let mut tx = self.db.begin_write().await?;
         sqlx::query("UPDATE order_command_audit SET reported = 1, updated_at = ? WHERE command_id = ?").bind(now).bind(command_id).execute(&mut *tx).await?;
         tx.commit().await?;
@@ -276,19 +254,16 @@ impl Journal {
     }
 
     pub async fn has_pending_audit_reports(&self) -> Result<bool, JournalError> {
-        self.ensure_audit_schema().await?;
         let pending: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM order_command_audit a JOIN order_commands c ON c.command_id = a.command_id WHERE a.reported = 0 AND c.state NOT IN ('prepared', 'sending'))").fetch_one(self.db.read()).await?;
         Ok(pending)
     }
 
     pub async fn pending_audit_reports(&self) -> Result<Vec<OrderCommand>, JournalError> {
-        self.ensure_audit_schema().await?;
         let rows = sqlx::query("SELECT c.* FROM order_commands c JOIN order_command_audit a ON c.command_id = a.command_id WHERE a.reported = 0 AND c.state NOT IN ('prepared', 'sending') ORDER BY c.updated_at ASC, c.rowid ASC").fetch_all(self.db.read()).await?;
         rows.iter().map(command_of).collect()
     }
 
     pub async fn mark_reconciled(&self, account_ref: &str, now: i64) -> Result<u64, JournalError> {
-        self.ensure_audit_schema().await?;
         let mut tx = self.db.begin_write().await?;
         sqlx::query("UPDATE order_command_audit SET reported = 0, updated_at = ? WHERE command_id IN (SELECT command_id FROM order_commands WHERE account_ref = ? AND kind IN ('buy', 'sell') AND state IN ('sending', 'unknown') AND reconciled = 0)").bind(now).bind(account_ref).execute(&mut *tx).await?;
         let changed = sqlx::query("UPDATE order_commands SET state = 'unknown', reason = NULL, reconciled = 1, updated_at = ? WHERE account_ref = ? AND kind IN ('buy', 'sell') AND state IN ('sending', 'unknown') AND reconciled = 0").bind(now).bind(account_ref).execute(&mut *tx).await?.rows_affected();
@@ -298,11 +273,9 @@ impl Journal {
 
     pub async fn recover(&self, now: i64) -> Result<(), JournalError> {
         let mut tx = self.db.begin_write().await?;
-        sqlx::query(CREATE_AUDIT_TABLE).execute(&mut *tx).await?;
         sqlx::query("UPDATE order_commands SET state = 'unknown', reason = NULL, updated_at = ? WHERE state = 'sending'").bind(now).execute(&mut *tx).await?;
         sqlx::query("UPDATE order_commands SET state = 'rejected', reason = 'not_sent', updated_at = ? WHERE state = 'prepared'").bind(now).execute(&mut *tx).await?;
         tx.commit().await?;
-        let _ = self.audit_schema.set(());
         Ok(())
     }
 

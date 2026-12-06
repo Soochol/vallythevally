@@ -7,6 +7,7 @@ import { marginLocked } from "../features/order/funds";
 import type { NotedCommand } from "../features/order/statusText";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "../features/order/orderCapabilities";
 import { isBroker } from "../features/system-settings/brokers";
+import { isBrokerAccount } from "../vault/brokerKeys";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
@@ -15,6 +16,7 @@ import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { GatewayReply } from "../api/generated/contract/GatewayReply";
 import type { Holding } from "../api/generated/contract/Holding";
 import type { OpenOrder } from "../api/generated/contract/OpenOrder";
+import type { OrderAuditResultRequest } from "../api/generated/contract/OrderAuditResultRequest";
 import type { OrderCommand as GatewayCommand } from "../api/generated/contract/OrderCommand";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { OrderVenue } from "../api/generated/contract/OrderVenue";
@@ -125,6 +127,7 @@ export interface GatewayOrderDeps {
   readonly nameOf: (code: string) => Promise<string>;
   readonly noteOf?: (idempotencyKey: string) => string | undefined;
   readonly fence?: OrderFence;
+  readonly postResult?: (request: OrderAuditResultRequest) => Promise<boolean>;
 }
 
 export const NOT_PLACED_TEXT = "주문되지 않음";
@@ -134,13 +137,13 @@ const MAX_FILL_RANGE_DAYS = 31;
 const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
-export const NOT_CONNECTED_TEXT = "게이트웨이에 연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 연결하세요";
+export const NOT_CONNECTED_TEXT = "연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 등록하세요";
 
 export const accountRefOf = (target: BrokerAccountRef): string => `${target.broker}:${target.brokerAccount}`;
 
 export function targetOf(ref: string): BrokerAccountRef | null {
   const [broker, account, extra] = ref.split(":");
-  if (extra !== undefined || !account || !/^[0-9-]{1,20}$/.test(account)) return null;
+  if (extra !== undefined || !isBrokerAccount(account)) return null;
   return isBroker(broker) ? { broker, brokerAccount: account } : null;
 }
 
@@ -177,6 +180,8 @@ export function rejectReasonOf(error: GatewayError): OrderRejectReason {
       return "kiwoom_unavailable";
     case "over_cash_limit":
       return "buy_over_buying_power";
+    case "unknown_pending":
+      return "unknown_pending";
     default:
       return "not_sent";
   }
@@ -449,7 +454,7 @@ export class GatewayOrders {
   private blocked(ref: string, commandId: string | null): boolean {
     const target = targetOf(ref);
     if (target !== null && this.deps.fence !== undefined && this.engineRoute(target)) return this.deps.fence.held(ref, commandId);
-    return this.deps.commands.load(ref).some((command) => command.state === "unknown" && !command.reconciled && command.commandId !== commandId);
+    return this.deps.commands.load(ref).some((command) => (command.kind === "buy" || command.kind === "sell") && command.state === "unknown" && !command.reconciled && command.commandId !== commandId);
   }
 
   private settledCommands(ref: string): NotedCommand[] {
@@ -474,6 +479,19 @@ export class GatewayOrders {
     try {
       const outcome = await this.deps.gateway.call({ type: "resolve_order", resolution });
       return outcome.status === "ok";
+    } catch {
+      return false;
+    }
+  }
+
+  async resolveOutside(key: string): Promise<boolean> {
+    if (!this.deps.postResult) return false;
+    const resolution = await signResolution(this.deps.signer, key, null, this.deps.now());
+    const request: OrderAuditResultRequest = { idempotencyKey: key, result: { result: "resolved", by: "user" }, resolution };
+    try {
+      const ok = await this.deps.postResult(request);
+      if (ok) this.deps.fence?.resolved?.(key, null, "user");
+      return ok;
     } catch {
       return false;
     }

@@ -62,23 +62,26 @@ export class VaultStore {
   ) {}
 
   static async open(): Promise<VaultStore> {
-    const opening = indexedDB.open(DB_NAME, 1);
-    opening.onupgradeneeded = () => opening.result.createObjectStore(STORE);
-    const db = await request(opening);
-    const read = <T>(id: string) => request(db.transaction(STORE, "readonly").objectStore(STORE).get(id)) as Promise<T | undefined>;
-    const write = (id: string, value: unknown) => request(db.transaction(STORE, "readwrite").objectStore(STORE).put(value, id));
-    let wrap = await read<CryptoKey>("wrap");
-    if (!wrap) {
-      wrap = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
-      await write("wrap", wrap);
-    }
-    let returnKey = await read<{ pair: CryptoKeyPair; public: Uint8Array }>("return");
-    if (!returnKey) {
-      const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
-      returnKey = { pair, public: new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)) };
-      await write("return", returnKey);
-    }
-    return new VaultStore(db, wrap, returnKey.pair, returnKey.public);
+    const init = async (): Promise<VaultStore> => {
+      const opening = indexedDB.open(DB_NAME, 1);
+      opening.onupgradeneeded = () => opening.result.createObjectStore(STORE);
+      const db = await request(opening);
+      const read = <T>(id: string) => request(db.transaction(STORE, "readonly").objectStore(STORE).get(id)) as Promise<T | undefined>;
+      const write = (id: string, value: unknown) => request(db.transaction(STORE, "readwrite").objectStore(STORE).put(value, id));
+      let wrap = await read<CryptoKey>("wrap");
+      if (!wrap) {
+        wrap = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+        await write("wrap", wrap);
+      }
+      let returnKey = await read<{ pair: CryptoKeyPair; public: Uint8Array }>("return");
+      if (!returnKey) {
+        const pair = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+        returnKey = { pair, public: new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey)) };
+        await write("return", returnKey);
+      }
+      return new VaultStore(db, wrap, returnKey.pair, returnKey.public);
+    };
+    return typeof navigator !== "undefined" && navigator.locks ? navigator.locks.request("tikk-vault-init", init) : init();
   }
 
   private async load<T>(id: string, fallback: T): Promise<T> {

@@ -74,6 +74,7 @@ export class PortfolioAccounts {
   private readonly failures = new Map<string, number>();
   private readonly inFlight = new Map<string, boolean>();
   private generation = 0;
+  private runId = 0;
   private running = false;
 
   constructor(private readonly deps: PortfolioDeps) {}
@@ -93,6 +94,7 @@ export class PortfolioAccounts {
   stop(): void {
     this.running = false;
     this.generation += 1;
+    this.runId += 1;
     for (const handle of [...this.timers.values(), ...this.retryTimers.values()]) this.deps.clearTimer(handle);
     this.timers.clear();
     this.retryTimers.clear();
@@ -124,7 +126,30 @@ export class PortfolioAccounts {
     }
     this.emit({ phase: "ready", accounts });
     this.rewatch();
-    await Promise.allSettled(accounts.filter((view) => !known.has(view.ref)).map((view) => this.fetch(view.ref)));
+    const present = new Set(accounts.map((view) => view.ref));
+    for (const ref of [...this.timers.keys()]) {
+      if (present.has(ref)) continue;
+      this.deps.clearTimer(this.timers.get(ref));
+      this.timers.delete(ref);
+    }
+    for (const ref of [...this.retryTimers.keys()]) {
+      if (present.has(ref)) continue;
+      this.deps.clearTimer(this.retryTimers.get(ref));
+      this.retryTimers.delete(ref);
+    }
+    for (const ref of [...this.failures.keys()]) {
+      if (!present.has(ref)) this.failures.delete(ref);
+    }
+    const toFetch = accounts.filter((view) => !known.has(view.ref) || view.failed || (view.fetchedAt === null && !view.unsupported && !this.inFlight.has(view.ref)));
+    for (const view of toFetch) {
+      const retry = this.retryTimers.get(view.ref);
+      if (retry !== undefined) {
+        this.deps.clearTimer(retry);
+        this.retryTimers.delete(view.ref);
+      }
+      this.failures.delete(view.ref);
+    }
+    await Promise.allSettled(toFetch.map((view) => this.fetch(view.ref)));
   }
 
   private emit(snapshot: PortfolioSnapshot): void {
@@ -177,7 +202,7 @@ export class PortfolioAccounts {
       return;
     }
     this.inFlight.set(ref, false);
-    const generation = this.generation;
+    const runId = this.runId;
     try {
       const orders = this.deps.orders();
       if (orders === null) return;
@@ -189,7 +214,7 @@ export class PortfolioAccounts {
         unsupported = isUnsupported(error);
       }
       if (balance === null) {
-        if (this.running) {
+        if (this.running && runId === this.runId && this.snapshot.accounts.some((view) => view.ref === ref)) {
           this.patch(ref, { failed: !unsupported, unsupported });
           if (!unsupported) this.retryLater(ref);
         }
@@ -197,14 +222,15 @@ export class PortfolioAccounts {
       }
       const probe = balance.holdings.find((holding) => holding.currentPrice > 0);
       const deposit = await orders.orderable(ref, probe?.code ?? DEPOSIT_PROBE.code, "buy", probe?.currentPrice ?? DEPOSIT_PROBE.price).then((power) => power.deposit, () => null);
-      if (!this.running || generation !== this.generation) return;
-      this.failures.delete(ref);
+      if (!this.running || runId !== this.runId) return;
       const before = this.snapshot.accounts.find((view) => view.ref === ref);
-      this.patch(ref, { balance, deposit: deposit ?? before?.deposit ?? null, fetchedAt: this.deps.now(), failed: false, unsupported: false });
+      if (!before) return;
+      this.failures.delete(ref);
+      this.patch(ref, { balance, deposit: deposit ?? before.deposit ?? null, fetchedAt: this.deps.now(), failed: false, unsupported: false });
     } finally {
       const again = this.inFlight.get(ref) === true;
       this.inFlight.delete(ref);
-      if (again) await this.fetch(ref);
+      if (again && this.running && runId === this.runId) await this.fetch(ref);
     }
   }
 }

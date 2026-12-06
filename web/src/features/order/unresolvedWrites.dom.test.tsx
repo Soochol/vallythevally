@@ -1,0 +1,97 @@
+// @vitest-environment happy-dom
+import { act, waitFor } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import type { OrderCommand } from "../../api/generated/OrderCommand";
+import { marketSocket } from "../../stores/realtime";
+import { renderWithProviders, stubFetch } from "../../test/domHarness";
+import { resetDomAfterEach } from "../../test/domSetup";
+import type { CurrentAccount } from "./orderAccount";
+import { ACCOUNT, BASE, CODE } from "./orderTestHarness";
+import { useUnresolvedStore } from "./unresolved";
+import { AMEND_CANCEL_UNKNOWN_TEXT } from "./unresolvedText";
+import { ORDER_QUERY_KEY, type OrderWrites, statusOfAmendOrCancel, statusOfBatch, useOrderWrites } from "./useOrderWrites";
+
+afterEach(() => {
+  marketSocket.stop();
+  useUnresolvedStore.getState().reset();
+});
+
+resetDomAfterEach();
+
+const ACCOUNT_INFO: CurrentAccount = {
+  keyId: "k1",
+  broker: "kiwoom",
+  state: "on",
+  ref: ACCOUNT,
+  tail: "12",
+  message: "",
+};
+
+const makeCommand = (kind: OrderCommand["kind"], state: OrderCommand["state"], extra: Partial<OrderCommand> = {}): OrderCommand => ({
+  commandId: "cmd-amend-cancel-001",
+  accountRef: ACCOUNT,
+  kind,
+  code: CODE,
+  venue: "krx",
+  quantity: 2,
+  price: BASE,
+  targetOrderNo: "0000101",
+  state,
+  reason: null,
+  orderNo: null,
+  reconciled: false,
+  createdAt: 1_794_186_000,
+  updatedAt: 1_794_186_000,
+  ...extra,
+});
+
+test("정정·취소 결과 모름은 안내 문구만 한 번 보이고 미해결 목록에 넣지 않으며, 미체결을 한 번 다시 부르고 새 주문이 통과한다", async () => {
+  const placed: unknown[] = [];
+  stubFetch(({ method, pathname, json }) => {
+    if (method === "POST" && pathname === "/api/trading/commands/cancel") return { body: makeCommand("cancel", "unknown") };
+    if (method === "POST" && pathname === "/api/trading/commands/place") {
+      placed.push(json());
+      return { body: makeCommand("buy", "accepted", { orderNo: "0000201", targetOrderNo: null }) };
+    }
+    return { body: {} };
+  });
+
+  let writes: OrderWrites | null = null;
+  function Harness() {
+    writes = useOrderWrites(ACCOUNT_INFO, CODE, "krx", "amend-cancel-unknown");
+    return null;
+  }
+
+  const { client, unmount } = renderWithProviders(<Harness />);
+  const invalidateSpy = vi.spyOn(client, "invalidateQueries");
+
+  act(() => {
+    writes!.cancelOne("0000101");
+  });
+
+  await waitFor(() => expect(writes!.status).toEqual({ tone: "warn", text: AMEND_CANCEL_UNKNOWN_TEXT }));
+  expect(writes!.status?.unknown).toBeUndefined();
+  expect(useUnresolvedStore.getState().lines).toEqual({});
+  const orderInvalidations = invalidateSpy.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(ORDER_QUERY_KEY));
+  expect(orderInvalidations).toHaveLength(1);
+
+  act(() => {
+    writes!.place({ side: "buy", price: BASE, quantity: 1, confirmHighValue: false, listedWhenIn: 0 });
+  });
+  await waitFor(() => expect(placed).toHaveLength(1));
+
+  unmount();
+  client.clear();
+});
+
+test("정정·일괄 취소의 결과 모름 상태 문구는 울타리 플래그 없이 안내한다", () => {
+  expect(statusOfAmendOrCancel(makeCommand("modify", "unknown"))).toEqual({ tone: "warn", text: AMEND_CANCEL_UNKNOWN_TEXT });
+  expect(statusOfBatch({ accountRef: ACCOUNT, blocked: false, commands: [makeCommand("cancel", "unknown")] })).toEqual({ tone: "warn", text: AMEND_CANCEL_UNKNOWN_TEXT });
+  expect(
+    statusOfBatch({
+      accountRef: ACCOUNT,
+      blocked: false,
+      commands: [makeCommand("cancel", "accepted", { orderNo: "0000102" }), makeCommand("cancel", "unknown")],
+    }),
+  ).toEqual({ tone: "warn", text: `${AMEND_CANCEL_UNKNOWN_TEXT} (접수 1건)` });
+});

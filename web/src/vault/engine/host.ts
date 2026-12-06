@@ -22,6 +22,9 @@ export interface HostDeps {
   readonly now: () => number;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
+  readonly measure?: () => boolean;
+  readonly epochNow?: () => number;
+  readonly onOrderSend?: (atMs: number) => void;
 }
 
 const SOCKET_OPEN = 1;
@@ -33,27 +36,27 @@ function failed(stage: EngineFailStage, timedOut: boolean): EngineHttpResult {
 
 export class EngineHost {
   private readonly sockets = new Map<string, HostSocket>();
-  private readonly queue: EngineInput[] = [];
+  private readonly queue: { readonly input: EngineInput; readonly t1?: number }[] = [];
   private draining = false;
   private wake: unknown = null;
   private disposed = false;
 
   constructor(
     private readonly deps: HostDeps,
-    private readonly onEvent: (event: EngineEvent) => void,
+    private readonly onEvent: (event: EngineEvent, timing?: { readonly t1: number; readonly t2: number }) => void,
   ) {}
 
   command(command: EngineCommandWire): void {
     this.dispatch({ type: "command", value: command });
   }
 
-  dispatch(input: EngineInput): void {
+  dispatch(input: EngineInput, t1?: number): void {
     if (this.disposed) return;
-    this.queue.push(input);
+    this.queue.push(t1 === undefined ? { input } : { input, t1 });
     if (this.draining) return;
     this.draining = true;
     try {
-      for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) this.step(next);
+      for (let next = this.queue.shift(); next !== undefined; next = this.queue.shift()) this.step(next.input, next.t1);
     } finally {
       this.draining = false;
     }
@@ -73,14 +76,15 @@ export class EngineHost {
     return this.sockets.size;
   }
 
-  private step(input: EngineInput): void {
+  private step(input: EngineInput, t1?: number): void {
     const reply = this.deps.engine.step(this.deps.now(), JSON.stringify(input));
     const outputs = JSON.parse(reply) as readonly EngineOutput[] | { readonly error: string };
     if (!Array.isArray(outputs)) return;
-    for (const output of outputs as readonly EngineOutput[]) this.execute(output);
+    const t2 = t1 !== undefined && this.deps.epochNow ? this.deps.epochNow() : undefined;
+    for (const output of outputs as readonly EngineOutput[]) this.execute(output, t1 !== undefined && t2 !== undefined ? { t1, t2 } : undefined);
   }
 
-  private execute(output: EngineOutput): void {
+  private execute(output: EngineOutput, timing?: { readonly t1: number; readonly t2: number }): void {
     switch (output.type) {
       case "http":
         return this.http(output.value);
@@ -99,7 +103,7 @@ export class EngineHost {
         return;
       }
       case "event":
-        return this.onEvent(output.value);
+        return this.onEvent(output.value, output.value.type === "market" ? timing : undefined);
     }
   }
 
@@ -119,7 +123,9 @@ export class EngineHost {
     const live = () => this.sockets.get(key) === socket;
     socket.onopen = () => live() && this.dispatch({ type: "ws_opened", value: { key } });
     socket.onmessage = (event) => {
-      if (live() && typeof event.data === "string") this.dispatch({ type: "ws_frame", value: { key, text: event.data } });
+      if (!live() || typeof event.data !== "string") return;
+      const t1 = this.deps.measure?.() && this.deps.epochNow ? this.deps.epochNow() : undefined;
+      this.dispatch({ type: "ws_frame", value: { key, text: event.data } }, t1);
     };
     socket.onclose = () => {
       if (!live()) return;
@@ -142,6 +148,7 @@ export class EngineHost {
       timedOut = true;
       abort.abort();
     }, HTTP_TIMEOUT_MS);
+    if (call.path === ORDER_PATH && this.deps.measure?.() && this.deps.epochNow) this.deps.onOrderSend?.(this.deps.epochNow());
     void this.deps
       .fetch(`${this.deps.endpoints.restUrl}${call.path}`, { method: "POST", headers, body: call.body, signal: abort.signal })
       .then(

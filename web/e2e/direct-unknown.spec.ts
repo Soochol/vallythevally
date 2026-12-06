@@ -10,7 +10,9 @@ test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } }
 
 const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
 const BAND = "결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다. 취소는 할 수 있습니다";
-const FORBIDDEN = /키움|한투|한국투자|8005|8050|1904|점검|장애/;
+const OUTSIDE_NOTE = "다른 기기에서 낸 주문입니다. 증권사 앱에서 접수 여부를 확인한 뒤 눌러 주세요.";
+const AMEND_CANCEL_NOTE = "정정·취소 결과를 확인하지 못했습니다. 미체결 목록을 다시 불러왔습니다.";
+const FORBIDDEN = /키움|한투|한국투자|8005|8050|1904|점검|장애|게이트웨이/;
 
 type Kiwoom = SyntheticKiwoom;
 
@@ -161,7 +163,7 @@ test("서버 결과 모름 목록에만 있는 주문도 줄이 생기고 엔진
   expect(count(kiwoom, "kt10000")).toBe(0);
 });
 
-test("확인 중·수동·확정 화면 전체의 글에는 증권사 이름·코드·점검·장애 표현이 없다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
+test("확인 중·수동·확정 화면 전체의 글에는 증권사 이름·코드·점검·장애·게이트웨이 표현이 없다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
   void orderGateway;
   void owners;
   answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? { body: rowsNow("0000701", "0000702") } : undefined));
@@ -173,4 +175,67 @@ test("확인 중·수동·확정 화면 전체의 글에는 증권사 이름·�
   const shown = await rows(page).innerText();
   expect(shown).not.toMatch(FORBIDDEN);
   expect(await page.getByTestId("order-status").innerText()).not.toMatch(FORBIDDEN);
+});
+
+test("다른 기기의 열린 Place는 409 뒤 되살려 서버 직접 확정으로 닫고 새 주문이 나간다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
+  void orderGateway;
+  void owners;
+  const otherKey = "order-key-other-device-01";
+  const otherOrder = {
+    origin: "app" as const,
+    idempotencyKey: otherKey,
+    atMs: Date.now(),
+    command: { type: "place" as const, target: { broker: "kiwoom" as const, brokerAccount: ACCOUNT }, symbol: "005930", side: "buy" as const, venue: "krx" as const, price: { kind: "limit" as const, price: BASE }, quantity: 10 },
+  };
+  await ready(page, scenario, context, kiwoom);
+  const unresolvedBefore = audits.of("unresolved").length;
+  audits.answers.intent = { status: 409, body: { code: "unknown_pending", message: "결과를 모르는 주문이 있습니다" } };
+  audits.answers.unresolved = { status: 200, body: { orders: [otherOrder], claimed: [] } };
+
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).getByTestId("unresolved-outside-note")).toHaveText(OUTSIDE_NOTE);
+  await expect(bandOf(page)).toHaveCount(1);
+  expect(audits.of("unresolved").length).toBe(unresolvedBefore + 1);
+  expect(count(kiwoom, "kt10000")).toBe(0);
+  expect(await rows(page).innerText()).not.toMatch(FORBIDDEN);
+
+  audits.answers.intent = { status: 200, body: { state: "recorded" } };
+  audits.answers.unresolved = { status: 200, body: { orders: [], claimed: [] } };
+  await rows(page).getByTestId("unresolved-confirm-outside").click();
+  await expect(rows(page).getByTestId("unresolved-result")).toHaveText("주문되지 않음 · 사용자가 확정함");
+  await expect(bandOf(page)).toHaveCount(0);
+
+  await expect.poll(() => audits.of("result").length).toBeGreaterThan(0);
+  const resolved = audits
+    .of("result")
+    .map((call) => call.body as { idempotencyKey: string; result: { result: string; by?: string }; resolution?: { idempotencyKey: string; signature: string; deviceKey: string; orderNo?: string } })
+    .find((body) => body.idempotencyKey === otherKey && body.result.result === "resolved");
+  expect(resolved?.result).toEqual({ result: "resolved", by: "user" });
+  expect(resolved?.resolution?.idempotencyKey).toBe(otherKey);
+  expect(resolved?.resolution).not.toHaveProperty("orderNo");
+  expect(resolved?.resolution?.signature.length).toBeGreaterThan(40);
+  expect(resolved?.resolution?.deviceKey.length).toBeGreaterThan(40);
+
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect.poll(() => count(kiwoom, "kt10000")).toBe(1);
+});
+
+test("취소 결과 모름은 미해결 목록에 넣지 않고 안내 뒤 새 주문이 통과한다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
+  void orderGateway;
+  void owners;
+  answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: rowsNow("0000701") } : request.apiId === "kt10003" ? LOST : undefined));
+  await ready(page, scenario, context, kiwoom);
+  await expect(chipAt(page, "buy", BASE)).toBeVisible();
+  const opensBefore = count(kiwoom, "ka10075");
+
+  await chipAt(page, "buy", BASE).click({ button: "right" });
+  await page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem", { name: /^10 취소/ }).first().click();
+  await expect(page.getByTestId("order-status")).toContainText(AMEND_CANCEL_NOTE);
+  await expect(rows(page)).toHaveCount(0);
+  await expect(bandOf(page)).toHaveCount(0);
+  await expect.poll(() => count(kiwoom, "ka10075")).toBeGreaterThan(opensBefore);
+
+  await cellAt(page, "buy", BASE - 100).dblclick();
+  await expect.poll(() => count(kiwoom, "kt10000")).toBe(1);
 });

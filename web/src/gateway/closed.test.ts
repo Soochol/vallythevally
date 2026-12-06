@@ -16,12 +16,13 @@ const VAULT = "https://vault.example/";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("게이트웨이 런타임 종류", () => {
-  test("게이트웨이 meta가 있으면 직결 여부와 상관없이 게이트웨이다", () => {
+  test("직결이 꺼져 있을 때만 게이트웨이 meta로 게이트웨이 런타임을 띄운다", () => {
     expect(runtimeKindOf(doc({ "tikk-gw": GATEWAY }))).toBe("gateway");
-    expect(runtimeKindOf(doc({ "tikk-gw": GATEWAY, "tikk-direct": "on", "tikk-vault": VAULT }))).toBe("gateway");
+    expect(runtimeKindOf(doc({ "tikk-gw": GATEWAY, "tikk-vault": VAULT }))).toBe("gateway");
   });
 
-  test("게이트웨이가 없고 직결과 금고가 켜져 있을 때만 닫힌 게이트웨이다", () => {
+  test("직결이 켜져 있으면 게이트웨이 meta가 있어도 게이트웨이 런타임을 띄우지 않고 닫힌 런타임을 쓴다", () => {
+    expect(runtimeKindOf(doc({ "tikk-gw": GATEWAY, "tikk-direct": "on", "tikk-vault": VAULT }))).toBe("closed");
     expect(runtimeKindOf(doc({ "tikk-direct": "on", "tikk-vault": VAULT }))).toBe("closed");
     expect(runtimeKindOf(doc({ "tikk-vault": VAULT }))).toBe("none");
     expect(runtimeKindOf(doc({ "tikk-direct": "on" }))).toBe("none");

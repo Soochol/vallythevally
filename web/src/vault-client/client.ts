@@ -80,7 +80,7 @@ export class VaultClient {
     return () => this.promptWatchers.delete(watcher);
   }
 
-  request(command: Exclude<VaultCommand, { type: "public_ip" | "engine_query" }> extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Answer> {
+  request(command: Exclude<VaultCommand, { type: "public_ip" }> extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Answer> {
     return this.send(command) as Promise<Answer>;
   }
 
