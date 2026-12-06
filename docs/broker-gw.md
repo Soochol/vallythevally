@@ -132,7 +132,7 @@ direct 거래 전환 동안 게이트웨이를 단계로 줄인다. 단계마다
 ### G4: 게이트웨이를 멈춘다
 
 - **조건**: `deploy/gw-stop check --days 10`이 종료 0이다. 서버 PC에서 `api` env(`/etc/tikk/api.env`, root 600)를 읽을 수 있는 계정으로 돌린다. 읽기만 하며 서비스·설정은 바꾸지 않는다.
-  - 최근 10거래일 동안 게이트웨이가 남긴 감사 사건이 0이고 `origin=gateway`인 결과 없는 의도(24시간 창)가 0이면 0, 하나라도 있으면 1, `api`를 부르지 못하거나 설정을 읽지 못하면 2다.
+  - 최근 10거래일 동안 게이트웨이만 남기는 감사 사건(`broker_connected`·`broker_disconnected`·`order_intent`)이 0이고 `origin=gateway`인 결과 없는 의도(24시간 창)가 0이면 0, 하나라도 있으면 1, `api`를 부르지 못하거나 설정을 읽지 못하면 2다. 직결 웹·앱도 같은 사건 이름을 쓰는 `order_result`·`order_switch`는 세지 않는다.
   - 거래일은 `collector`의 `calendar/holidays-<연도>.json`·`overrides.json` 캐시로 센다(`crates/server/src/calendar.rs`와 같은 규칙, 캐시가 없는 날은 평일). `--calendar-dir`로 폴더를 주고, 달력을 못 믿으면 `--since <YYYY-MM-DD>`로 시작일을 직접 준다. 시작일은 오늘 직전 거래일부터 거꾸로 10번째 거래일 00:00 KST다.
   - `api` 쪽은 `GET /internal/v1/gateway/drain-status?since_ms=`(내부 토큰, 루프백)다.
 - **순서**

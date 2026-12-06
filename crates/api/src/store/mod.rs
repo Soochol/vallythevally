@@ -380,6 +380,10 @@ impl Store {
         dispatch!(self.lease(account))
     }
 
+    pub async fn leases(&self) -> Result<Vec<(AccountId, StoredLease)>, sqlx::Error> {
+        dispatch!(self.leases())
+    }
+
     pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
         dispatch!(self.delete_lease(account))
     }

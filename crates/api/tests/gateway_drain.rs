@@ -53,14 +53,36 @@ async fn app_intent(harness: &Harness, seat: &Seat, at_ms: i64) {
     assert_eq!(harness.store.record_order_intent(seat.account, None, intent, at_ms).await.unwrap(), api::store::OrderIntentOutcome::Recorded);
 }
 
+fn connected() -> AuditEvent {
+    AuditEvent::BrokerConnected {
+        broker: Broker::Kiwoom,
+        key_fingerprint: contract::envelope::BrokerKeyFingerprint::of(Broker::Kiwoom, &contract::secret::SecretText::new("synthetic-app-key".to_owned())),
+    }
+}
+
 #[tokio::test]
-async fn it_counts_the_gateway_events_and_leaves_the_web_and_app_ones_out() {
+async fn it_counts_only_gateway_exclusive_events_and_leaves_direct_web_and_app_events_out() {
     let harness = Harness::start().await;
     let seat = seat(&harness, "drain-one").await;
     let now = harness.now_ms();
-    assert_eq!(post(&harness, &record(&seat, now - 2_000, AuditEvent::OrderSwitch { enabled: true })).await, 204);
+    app_intent(&harness, &seat, now - 4_000).await;
+    assert_eq!(
+        harness
+            .store
+            .record_order_result(seat.account, None, &key("order-key-app-0000001"), OrderAuditResult::Accepted { order_no: OrderNo::parse("1").unwrap() }, now - 3_500)
+            .await
+            .unwrap(),
+        api::store::OrderResultOutcome::Recorded
+    );
+    harness.store.append_audit(seat.account, now - 3_000, None, AuditEvent::OrderSwitch { enabled: true }).await.unwrap();
+    let direct_only = status(&harness, now - 10_000).await;
+    assert_eq!(direct_only["gatewayEvents"], 0);
+    assert!(direct_only["lastGatewayEventAtMs"].is_null());
+    assert_eq!(direct_only["unresolvedGatewayIntents"], 0);
+
+    assert_eq!(post(&harness, &record(&seat, now - 2_000, connected())).await, 204);
+    assert_eq!(post(&harness, &record(&seat, now - 1_500, AuditEvent::OrderSwitch { enabled: true })).await, 204);
     assert_eq!(post(&harness, &record(&seat, now - 1_000, AuditEvent::OrderIntent { idempotency_key: key("order-key-gw-0000001"), command: command("12345678") })).await, 204);
-    app_intent(&harness, &seat, now - 500).await;
     let body = status(&harness, now - 10_000).await;
     assert_eq!(body["gatewayEvents"], 2);
     assert_eq!(body["lastGatewayEventAtMs"], now - 1_000);
@@ -73,8 +95,8 @@ async fn it_sums_every_account_and_the_since_boundary_is_inclusive() {
     let first = seat(&harness, "drain-first").await;
     let second = seat(&harness, "drain-second").await;
     let now = harness.now_ms();
-    assert_eq!(post(&harness, &record(&first, now - 3_000, AuditEvent::OrderSwitch { enabled: true })).await, 204);
-    assert_eq!(post(&harness, &record(&second, now - 2_000, AuditEvent::OrderSwitch { enabled: false })).await, 204);
+    assert_eq!(post(&harness, &record(&first, now - 3_000, connected())).await, 204);
+    assert_eq!(post(&harness, &record(&second, now - 2_000, AuditEvent::BrokerDisconnected { broker: Broker::Kiwoom })).await, 204);
     assert_eq!(status(&harness, now - 3_000).await["gatewayEvents"], 2);
     assert_eq!(status(&harness, now - 2_999).await["gatewayEvents"], 1);
     assert_eq!(status(&harness, now - 2_000).await["gatewayEvents"], 1);
@@ -99,14 +121,14 @@ async fn a_settled_gateway_intent_is_not_unresolved_and_the_window_is_the_unreso
         assert_eq!(post(&harness, &body).await, 204);
     }
     let body = status(&harness, now - 10_000).await;
-    assert_eq!(body["gatewayEvents"], 5);
+    assert_eq!(body["gatewayEvents"], 3);
     assert_eq!(body["unresolvedGatewayIntents"], 2);
     harness.clock.advance_ms(UNRESOLVED_ORDER_WINDOW_MS - 4_000);
     assert_eq!(status(&harness, now - 10_000).await["unresolvedGatewayIntents"], 2);
     harness.clock.advance_ms(1);
     let after = status(&harness, now - 10_000).await;
     assert_eq!(after["unresolvedGatewayIntents"], 1);
-    assert_eq!(after["gatewayEvents"], 5);
+    assert_eq!(after["gatewayEvents"], 3);
 }
 
 #[tokio::test]

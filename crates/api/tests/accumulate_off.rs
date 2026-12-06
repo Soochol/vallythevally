@@ -146,6 +146,48 @@ async fn a_gateway_that_cannot_revoke_does_not_keep_the_sealed_lease_alive() {
 }
 
 #[tokio::test]
+async fn leases_without_or_with_deleted_rules_are_still_revoked() {
+    let gateway = Arc::new(Gateway::default());
+    let harness = Harness::start_with(common::Options { gateway: Some(gateway.clone()), ..common::Options::default() }).await;
+    let now = harness.now_ms();
+    let expires_secs = now / 1000 + 30 * 86_400;
+
+    let device_a = Device::new();
+    let mut no_rule_browser = harness.login("google", "lease-no-rule").await;
+    assert_eq!(no_rule_browser.post("/v1/device-key", &device_a.binding(now)).await.status(), 200);
+    assert_eq!(no_rule_browser.post("/v1/tickets", &device_a.ticket_request(Audience::Gw, now)).await.status(), 200);
+    assert_eq!(
+        no_rule_browser
+            .send(Method::PUT, "/v1/accumulate/lease", &json!({"envelope": lease_envelope(expires_secs), "expiresAtMs": expires_secs * 1000}).to_string())
+            .await
+            .status(),
+        200
+    );
+
+    let device_b = Device::new();
+    let mut deleted_rule_browser = leased_with_a_gateway_actor(&harness, &device_b).await;
+    assert_eq!(
+        deleted_rule_browser
+            .send(Method::DELETE, "/v1/documents/accumulate_rules/rule-0001", &json!({"readVersion": 1}).to_string())
+            .await
+            .status(),
+        200
+    );
+
+    assert_eq!(lease_status(&mut no_rule_browser).await, 200);
+    assert_eq!(lease_status(&mut deleted_rule_browser).await, 200);
+
+    let revoked = revoke_remaining_leases(&harness.store, Some(&*gateway), &*harness.clock).await.unwrap();
+    assert_eq!(revoked, 2);
+    assert_eq!(lease_status(&mut no_rule_browser).await, 404);
+    assert_eq!(lease_status(&mut deleted_rule_browser).await, 404);
+    assert_eq!(gateway.revoked.lock().unwrap().len(), 2);
+    assert!(audit_events(&mut no_rule_browser).await.iter().any(|event| matches!(event, AuditEvent::AccumulateLease { expires_at_ms: None })));
+    assert!(audit_events(&mut deleted_rule_browser).await.iter().any(|event| matches!(event, AuditEvent::AccumulateLease { expires_at_ms: None })));
+    assert_eq!(revoke_remaining_leases(&harness.store, Some(&*gateway), &*harness.clock).await.unwrap(), 0);
+}
+
+#[tokio::test]
 async fn without_a_gateway_the_remaining_leases_still_end() {
     let harness = Harness::start().await;
     let device = Device::new();
