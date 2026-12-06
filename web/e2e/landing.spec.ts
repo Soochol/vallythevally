@@ -94,7 +94,7 @@ test.describe("1440×900", () => {
     await scrollTo(page, 5);
     await scrollToEnd(page);
     await expect(serverNote(page)).toBeInViewport();
-    await expect(page.getByText("키움 키와 토큰, 시세, 스크리너 일봉, 재무자료")).toBeInViewport();
+    await expect(page.getByText("증권사 키와 토큰, 시세, 스크리너 일봉, 재무자료")).toBeInViewport();
     await expect(loginButton(page)).toBeInViewport();
 
     await scrollTo(page, 0);

@@ -48,6 +48,7 @@ test("메뉴 안에서 테마를 바꾸고 로그아웃 확인에서 취소하�
   await menu(page).getByRole("menuitem", { name: "로그아웃" }).click();
   const confirm = page.getByRole("alertdialog", { name: "로그아웃 확인" });
   await expect(confirm).toBeVisible();
+  await expect(confirm).toContainText("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
   await confirm.getByRole("button", { name: "취소" }).click();
   await expect(menu(page).getByRole("menuitem", { name: "로그아웃" })).toBeVisible();
 

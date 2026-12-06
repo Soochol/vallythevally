@@ -7,7 +7,7 @@ import { openDataStorageSettings, openScreener, panel, results, rows, runButton,
 
 const NOT_CONNECTED = { status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움에 연결하지 않았습니다", reason: "not_connected", retryAt: null, manualActionRequired: false } } };
 const statusBar = (page: Page) => page.locator("footer.status-bar");
-const guide = (page: Page) => page.getByRole("region", { name: "키움 연결 안내" });
+const guide = (page: Page) => page.getByRole("region", { name: "시세 연결 안내" });
 const dialog = (page: Page) => page.getByRole("dialog", { name: "시스템 설정", exact: true });
 const noHorizontalScroll = (page: Page) => expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 

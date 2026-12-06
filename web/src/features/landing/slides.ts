@@ -66,14 +66,14 @@ export const SLIDES: readonly Slide[] = [
     chapter: "지금 시작하기",
     railLabel: "시작",
     lines: ["이제, 당신의 틱을", "읽을 차례."],
-    body: "시세와 키움 키는 내 PC를 떠나지 않습니다. 레이아웃과 드로잉, 조건식만 계정에 저장됩니다.",
+    body: "시세와 증권사 키는 내 PC를 떠나지 않습니다. 레이아웃과 드로잉, 조건식만 계정에 저장됩니다.",
     hasCta: true,
     caption: { kind: "static", figure: "FIG.05", label: "현재가" },
   },
 ];
 
 export const SERVER_NOTES = [
-  { title: "내 PC에만", body: "키움 키와 토큰, 시세, 스크리너 일봉, 재무자료" },
+  { title: "내 PC에만", body: "증권사 키와 토큰, 시세, 스크리너 일봉, 재무자료" },
   { title: "계정에 저장", body: "관심종목, 레이아웃, 드로잉, 조건식, 화면 상태" },
   { title: "로그인 정보", body: "Google·네이버의 고유 식별자, 이름(닉네임), 이메일. 계정 표시·알림·계정 찾기에 씁니다" },
   { title: "받지 않는 것", body: "비밀번호, 사진, 성별, 연령대" },

@@ -86,7 +86,7 @@ export function Landing() {
       </main>
       <footer className="landing-footer">
         <BrandWordmark className="text-m text-text-2" />
-        <span>시세는 사용자 PC의 키움 REST API 연결에서만 가져옵니다.</span>
+        <span>시세는 사용자 PC의 증권사 API 연결에서만 가져옵니다.</span>
       </footer>
       {signedOut && loginSource !== null && (
         <LoginPopover

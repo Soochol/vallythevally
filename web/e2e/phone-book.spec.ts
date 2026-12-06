@@ -145,7 +145,7 @@ test("연결 전 상태에서는 호가 시트 안에 안내 카드를 보이고
   await page.locator("[class*='grid-area:mhead']").getByRole("button", { name: "호가", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: /호가/ });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("region", { name: "키움 연결 안내" })).toBeVisible();
+  await expect(dialog.getByRole("region", { name: "시세 연결 안내" })).toBeVisible();
   expect(scenario.live.messages.some((m) => m.type === "subscribe_feed" && m.kind === "book")).toBe(false);
 });
 
