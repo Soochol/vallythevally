@@ -52,6 +52,45 @@ export class KeyOwnerDesk {
   }
 }
 
+export type AuditPath = "intent" | "result" | "switch" | "unresolved";
+
+export interface AuditCall {
+  readonly path: AuditPath;
+  readonly method: string;
+  readonly body: unknown;
+}
+
+export class OrderAuditDesk {
+  readonly calls: AuditCall[] = [];
+  readonly sequence: string[] = [];
+  answers: Record<AuditPath, OwnerAnswer> = {
+    intent: { status: 200, body: { state: "recorded" } },
+    result: { status: 204 },
+    switch: { status: 204 },
+    unresolved: { status: 200, body: { orders: [], claimed: [] } },
+  };
+
+  static async install(context: BrowserContext): Promise<OrderAuditDesk> {
+    const desk = new OrderAuditDesk();
+    await context.route(`${APP_ORIGIN}/v1/orders/*`, (route) => desk.serve(route));
+    return desk;
+  }
+
+  of(path: AuditPath): AuditCall[] {
+    return this.calls.filter((call) => call.path === path);
+  }
+
+  private async serve(route: Route): Promise<void> {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.split("/").pop() as AuditPath;
+    this.calls.push({ path, method: request.method(), body: request.postData() === null ? null : request.postDataJSON() });
+    this.sequence.push(path);
+    const answer = this.answers[path];
+    if (answer.body === undefined) return route.fulfill({ status: answer.status });
+    return route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) });
+  }
+}
+
 export async function showDirectMeta(context: BrowserContext): Promise<void> {
   await context.addInitScript(() => {
     const add = () => {
@@ -164,7 +203,7 @@ export function marketLayout(scenario: Scenario, layout: MarketLayout): void {
   });
 }
 
-export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway; hub: FakeFeedHub; owners: KeyOwnerDesk }>({
+export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGateway; hub: FakeFeedHub; owners: KeyOwnerDesk; audits: OrderAuditDesk }>({
   kiwoom: async ({}, use) => {
     const kiwoom = await SyntheticKiwoom.start(VAULT_ORIGIN);
     await use(kiwoom);
@@ -188,6 +227,13 @@ export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGat
     async ({ context, gateway }, use) => {
       void gateway;
       await use(await KeyOwnerDesk.install(context));
+    },
+    { auto: true },
+  ],
+  audits: [
+    async ({ context, gateway }, use) => {
+      void gateway;
+      await use(await OrderAuditDesk.install(context));
     },
     { auto: true },
   ],
