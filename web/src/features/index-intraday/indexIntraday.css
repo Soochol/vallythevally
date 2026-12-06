@@ -14,7 +14,7 @@
   display: flex;
   align-items: center;
   gap: var(--win-gap);
-  height: var(--win-colhead-h);
+  height: max(var(--win-colhead-h), var(--ctrl-xs));
   flex: none;
   padding: 0 calc(var(--win-gap) + var(--size-2));
   border-bottom: var(--size-1) solid var(--line-subtle);
@@ -35,7 +35,7 @@
 .idx-chip {
   flex: 0 1 auto;
   min-width: 0;
-  height: calc(var(--win-colhead-h) - var(--size-4));
+  height: var(--ctrl-xs);
   padding: 0 min(calc(var(--win-gap) + var(--size-2)), var(--size-6));
   gap: min(var(--win-gap), var(--size-4));
   font-size: var(--ctrl-fs-sub);
@@ -106,8 +106,8 @@
 }
 
 .idx-gear-btn {
-  width: calc(var(--win-colhead-h) - var(--size-4));
-  height: calc(var(--win-colhead-h) - var(--size-4));
+  width: var(--ctrl-xs);
+  height: var(--ctrl-xs);
 }
 
 .idx-hud {

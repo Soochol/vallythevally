@@ -2,8 +2,10 @@ import { type CSSProperties, memo, type PointerEvent, type UIEvent, useCallback,
 import type { Bar } from "../../api/generated/Bar";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { formatPrice, formatVolume, MINUS } from "../../lib/format";
-import { observeDensityAttr, readDensityCssPx } from "../../styles/cssDensity";
+import { densitySpec } from "../../persist/density";
+import { readDensityCssPx } from "../../styles/cssDensity";
 import type { BrokerCards } from "../../stores/layout";
+import { useDensity } from "../../stores/ui";
 import { formatClock, formatQuantity, withSign } from "../market-window/format";
 import { visibleRowRange } from "../order/priceRange";
 import {
@@ -35,7 +37,6 @@ const signedTone = (value: number) => (value > 0 ? "up" : value < 0 ? "down" : "
 const BAR_VIEW_WIDTH = 600;
 const BAR_VIEW_HEIGHT = 40;
 const CARD_GRID_STYLE = { "--br-cols": BOARD_COLUMNS, "--br-rows": Math.ceil(TOP_BROKER_LIMIT / BOARD_COLUMNS) } as CSSProperties;
-const NUMBER_ROW_HEIGHT_PX = 16;
 const NUMBER_ROW_OVERSCAN = 16;
 const NUMBER_VISIBLE_ROWS = 5;
 const CURSOR_STEP_SECONDS = 60;
@@ -117,9 +118,13 @@ const BrokerNumberRows = memo(function BrokerNumberRows({
   rows: readonly BrokerTrackEvent[];
   bigThreshold: number;
 }) {
+  const density = useDensity();
+  const rowHeight = useMemo(
+    () => readDensityCssPx("--win-chip-h", densitySpec(density).winChipPx),
+    [density],
+  );
   const [scrollTop, setScrollTop] = useState(0);
-  const [rowHeight, setRowHeight] = useState(() => readDensityCssPx("--win-chip-h", NUMBER_ROW_HEIGHT_PX));
-  const [viewportHeight, setViewportHeight] = useState(() => readDensityCssPx("--win-chip-h", NUMBER_ROW_HEIGHT_PX) * NUMBER_VISIBLE_ROWS);
+  const [viewportHeight, setViewportHeight] = useState(() => rowHeight * NUMBER_VISIBLE_ROWS);
 
   const nums = useRef<HTMLSpanElement>(null);
 
@@ -127,20 +132,14 @@ const BrokerNumberRows = memo(function BrokerNumberRows({
     const node = nums.current;
     if (node === null) return;
     const measure = () => {
-      const nextRowHeight = readDensityCssPx("--win-chip-h", NUMBER_ROW_HEIGHT_PX);
-      setRowHeight((prev) => (prev === nextRowHeight ? prev : nextRowHeight));
-      const measuredHeight = node.clientHeight > 0 ? node.clientHeight : nextRowHeight * NUMBER_VISIBLE_ROWS;
+      const measuredHeight = node.clientHeight > 0 ? node.clientHeight : rowHeight * NUMBER_VISIBLE_ROWS;
       setViewportHeight((prev) => (prev === measuredHeight ? prev : measuredHeight));
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
-    const unobserveDensity = observeDensityAttr(measure);
-    return () => {
-      observer.disconnect();
-      unobserveDensity();
-    };
-  }, []);
+    return () => observer.disconnect();
+  }, [rowHeight]);
 
   const handleScroll = useCallback((event: UIEvent<HTMLSpanElement>) => {
     const el = event.currentTarget;

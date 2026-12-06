@@ -150,20 +150,20 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
   const [naming, setNaming] = useState<Naming | null>(null);
   const offline = useBeforeConnect() !== null;
   return (
-    <div className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line pl-1.5 pr-1 phone:h-[52px]">
+    <div className="flex h-[max(var(--win-head-h),calc(var(--ctrl-xs)+var(--s3)))] flex-none items-center gap-[var(--ctrl-gap-s)] border-b border-line pl-[var(--win-pad-xs)] pr-[var(--win-gap)] phone:h-[52px]">
       <h2 className="sr-only">관심종목</h2>
       {naming ? (
         <NameInput window={window} naming={naming} onDone={() => setNaming(null)} />
       ) : (
         <>
           <ListMenu window={window} list={list} hidden={hidden} columnPlan={columnPlan} onName={setNaming} onNaming={onNaming} />
-          <span className="flex-none text-s text-text-3">{list.symbols.length}종목</span>
-          {offline && <span className="min-w-0 shrink-[8] truncate border-l border-line pl-2 text-xs text-text-3">저장된 목록 · 시세 없음</span>}
+          <span className="flex-none text-[var(--ctrl-fs-s)] text-text-3">{list.symbols.length}종목</span>
+          {offline && <span className="min-w-0 shrink-[8] truncate border-l border-line pl-2 text-[var(--ctrl-fs-sub)] text-text-3">저장된 목록 · 시세 없음</span>}
           <span className="flex-1" />
           <WatchColumnPicker hidden={hidden} />
           <button
             type="button"
-            className="inline-flex h-7 flex-none items-center gap-1 rounded-m pl-1.5 pr-[9px] text-s font-[600] text-text shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--accent)] phone:h-11 phone:pl-[9px] phone:pr-3"
+            className="inline-flex h-[calc(var(--ctrl-xs)+var(--size-4))] flex-none items-center gap-1 rounded-m pl-[var(--ctrl-gap-s)] pr-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-s)] font-[600] text-text shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--accent)] phone:h-11 phone:pl-[9px] phone:pr-3"
             title={`${list.name}에 넣기 (종목 검색)`}
             aria-label="관심종목에 넣기"
             aria-haspopup="dialog"
@@ -241,14 +241,14 @@ function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { wind
       <button
         ref={button}
         type="button"
-        className="tb-btn h-7 min-w-0 max-w-full gap-1 px-1.5 phone:h-11 phone:min-w-11"
+        className="tb-btn h-[calc(var(--ctrl-xs)+var(--size-4))] min-w-0 max-w-full gap-1 px-[var(--ctrl-gap-s)] phone:h-11 phone:min-w-11"
         title="관심종목 목록과 열"
         aria-label={`관심종목 목록: ${list.name}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="truncate text-m font-[600]">{list.name}</span>
+        <span className="truncate text-[var(--ctrl-fs-m)] font-[600]">{list.name}</span>
         <ChevronIcon />
       </button>
       {open && <Menu label="관심종목 목록" items={items} onClose={close} root={root} className="absolute left-0 top-[calc(100%+4px)] max-h-[70vh] overflow-auto" />}
@@ -616,7 +616,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
             <div
               key={colIndex}
               data-watch-column-head={colIndex}
-              className={`grid min-w-0 flex-1 items-center px-3 ${LIST_HEAD} ${colIndex > 0 ? "border-l border-line" : ""}`}
+              className={`grid min-w-0 flex-1 items-center px-[var(--win-pad-x)] ${LIST_HEAD} ${colIndex > 0 ? "border-l border-line" : ""}`}
               style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: grouped ? GROUPED_INDENT : undefined }}
             >
               <span>종목</span>

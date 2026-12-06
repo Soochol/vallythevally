@@ -1,9 +1,10 @@
-import { type PointerEvent as ReactPointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { Bar } from "../../api/generated/Bar";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { useBrokerPrefs, useUiStore } from "../../stores/ui";
-import { observeDensityAttr, readDensityCssPx } from "../../styles/cssDensity";
+import { type Density, densitySpec } from "../../persist/density";
+import { useBrokerPrefs, useDensity, useUiStore } from "../../stores/ui";
+import { readDensityCssPx } from "../../styles/cssDensity";
 import { formatClock, formatEokWon, formatQuantity } from "../market-window/format";
 import { Segmented, type SegmentOption } from "../market-window/parts";
 import { EmptyState } from "../overlay/State";
@@ -129,10 +130,11 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function readTransferDensityMetrics() {
-  const chipH = readDensityCssPx("--win-chip-h", 16);
-  const colheadH = readDensityCssPx("--win-colhead-h", 24);
-  const fontSub = readDensityCssPx("--fs-row-sub", 11);
+function readTransferDensityMetrics(density: Density) {
+  const spec = densitySpec(density);
+  const chipH = readDensityCssPx("--win-chip-h", spec.winChipPx);
+  const colheadH = readDensityCssPx("--win-colhead-h", spec.winColheadPx);
+  const fontSub = readDensityCssPx("--fs-row-sub", spec.rowSubFontPx);
   return {
     minNodeH: Math.max(12, chipH - 2),
     padTop: colheadH - 2,
@@ -146,6 +148,7 @@ function readTransferDensityMetrics() {
 
 export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: TransferViewProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const density = useDensity();
   const brokerPrefs = useBrokerPrefs();
   const setBrokerPrefs = useUiStore((s) => s.setBrokerPrefs);
   const mode = brokerPrefs.transferMode;
@@ -156,7 +159,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
   const [hoveredLink, setHoveredLink] = useState<HoveredLink | null>(null);
   const [stageSize, setStageSize] = useState<StageSize>({ width: DEFAULT_STAGE_WIDTH, height: DEFAULT_STAGE_HEIGHT });
   const [brushWidth, setBrushWidth] = useState(DEFAULT_STAGE_WIDTH);
-  const [metrics, setMetrics] = useState(readTransferDensityMetrics);
+  const metrics = useMemo(() => readTransferDensityMetrics(density), [density]);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const brushRef = useRef<HTMLDivElement>(null);
@@ -169,27 +172,11 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
       const nextW = Math.max(MIN_STAGE_WIDTH, Math.round(element.clientWidth));
       const nextH = Math.max(MIN_STAGE_HEIGHT, Math.round(element.clientHeight));
       setStageSize((prev) => (prev.width === nextW && prev.height === nextH ? prev : { width: nextW, height: nextH }));
-      const nextMetrics = readTransferDensityMetrics();
-      setMetrics((prev) =>
-        prev.minNodeH === nextMetrics.minNodeH &&
-        prev.padTop === nextMetrics.padTop &&
-        prev.padBottom === nextMetrics.padBottom &&
-        prev.twoLineMinH === nextMetrics.twoLineMinH &&
-        prev.brushHeight === nextMetrics.brushHeight &&
-        prev.brushPlotBottom === nextMetrics.brushPlotBottom &&
-        prev.headY === nextMetrics.headY
-          ? prev
-          : nextMetrics,
-      );
     };
     syncSize();
     const observer = new ResizeObserver(syncSize);
     observer.observe(element);
-    const unobserveDensity = observeDensityAttr(syncSize);
-    return () => {
-      observer.disconnect();
-      unobserveDensity();
-    };
+    return () => observer.disconnect();
   }, [snapshots.length]);
 
   useEffect(() => {
@@ -763,6 +750,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
           ref={brushRef}
           className="br-tr-brush-wrap"
           data-testid="broker-transfer-brush"
+          style={{ "--br-brush-h": `${metrics.brushHeight}px` } as CSSProperties}
           title="양 끝 핸들 드래그로 구간 조정 · 핀 클릭 시 ±3분 확대"
           onPointerDown={handleBrushBackgroundDown}
           onPointerMove={handleBrushMove}

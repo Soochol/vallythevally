@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
 import type { MinuteBarMode } from "../../api/generated/MinuteBarMode";
 import type { RefetchStatus } from "../../api/generated/RefetchStatus";
 import type { Screen } from "../../api/generated/Screen";
@@ -27,9 +27,11 @@ import {
   type RunBlock,
   type ScreenerExtraColumn,
 } from "../../lib/screener";
+import { densitySpec } from "../../persist/density";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { type Rerun, rerunReason, type ScreenRun, shownResult, useScreenerStore } from "../../stores/screener";
 import { serverNow, useServerClock } from "../../stores/serverClock";
+import { useDensity } from "../../stores/ui";
 import { DataAgeNote } from "../data-age/DataAgeNote";
 import { CloseIcon, InfoIcon, PenIcon, SearchIcon, SpinnerIcon } from "../icons";
 import { useFitted } from "../list/useFitted";
@@ -467,10 +469,16 @@ function ResultList({
     () => activeScreenerColumns(screen.conditions, extraColumns, hiddenAutoColumns),
     [screen.conditions, extraColumns, hiddenAutoColumns],
   );
+  const density = useDensity();
+  const edgePx = densitySpec(density).winPadXPx;
+  const fitExtra = useCallback(
+    (chosen: readonly ScreenerExtraColumn[], width: number) => fitScreenerColumns(chosen, width, edgePx),
+    [edgePx],
+  );
   const { shown: fittedExtra, hidden: hiddenExtra } = useFitted(
     sectionRef,
     fitColumns ? chosenExtra : NO_HIDDEN_EXTRA,
-    fitScreenerColumns,
+    fitExtra,
   );
   const effectiveExtra = fitColumns ? fittedExtra : chosenExtra;
   const effectiveHidden = fitColumns ? hiddenExtra : NO_HIDDEN_EXTRA;

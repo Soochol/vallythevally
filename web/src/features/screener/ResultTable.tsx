@@ -15,7 +15,7 @@ import {
   type ScreenerExtraColumn,
 } from "../../lib/screener";
 import { WATCH_COLUMN_LABEL } from "../../lib/watchlist";
-import { listRowHeightPx } from "../../persist/density";
+import { densitySpec, listRowHeightPx } from "../../persist/density";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
@@ -30,7 +30,6 @@ import { activeScreenerColumns, screenerColumnWidth } from "./ScreenerColumnPick
 import { LIST_HEAD } from "../list/ListHead";
 import {
   LIST_COLUMN_GAP,
-  LIST_EDGE,
   LIST_PRICE_WIDTH,
   LIST_RATE_WIDTH,
   LIST_ROW_HEIGHT,
@@ -127,7 +126,7 @@ const ResultRow = memo(function ResultRow({
       onContextMenu={desktop ? (e) => { e.preventDefault(); onOpenMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
       className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${diffClass} ${rowShadow}`}
     >
-      <td className="pl-3">
+      <td className="pl-[var(--win-pad-x)]">
         <button
           type="button"
           data-chart-control
@@ -162,12 +161,12 @@ const ResultRow = memo(function ResultRow({
       <td
         data-flash={changeRateFlash ?? undefined}
         data-flash-turn={changeRateFlash !== null ? flashTurn : undefined}
-        className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-3" : ""} ${changeRateFlash !== null ? "scr-cell-flash" : ""}`}
+        className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-[var(--win-pad-x)]" : ""} ${changeRateFlash !== null ? "scr-cell-flash" : ""}`}
       >
         {renderRateContent(row)}
       </td>
       {activeExtra.map((col, extraIdx) => {
-        const pad = `${CELL_AFTER_FIRST} ${extraIdx === activeExtra.length - 1 ? "pr-3" : ""}`;
+        const pad = `${CELL_AFTER_FIRST} ${extraIdx === activeExtra.length - 1 ? "pr-[var(--win-pad-x)]" : ""}`;
         if (col === "tradedMillionWon") {
           return (
             <td key={col} className={`${pad} text-right text-row`}>
@@ -263,6 +262,7 @@ export const ResultTable = memo(function ResultTable({
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const density = useDensity();
   const desktopRowHeight = listRowHeightPx(density);
+  const edgePx = densitySpec(density).winPadXPx;
   const [menu, setMenu] = useState<ResultMenuState | null>(null);
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
@@ -483,11 +483,11 @@ export const ResultTable = memo(function ResultTable({
     <colgroup>
       <col />
       <col style={{ width: LIST_PRICE_WIDTH + LIST_COLUMN_GAP }} />
-      <col style={{ width: LIST_RATE_WIDTH + LIST_COLUMN_GAP + (lastIndex === 2 ? LIST_EDGE : 0) }} />
+      <col style={{ width: LIST_RATE_WIDTH + LIST_COLUMN_GAP + (lastIndex === 2 ? edgePx : 0) }} />
       {activeExtra.map((col, extraIdx) => (
         <col
           key={col}
-          style={{ width: screenerColumnWidth(col, isMinuteResult, hasPrevYearMinute) + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0) }}
+          style={{ width: screenerColumnWidth(col, isMinuteResult, hasPrevYearMinute) + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? edgePx : 0) }}
         />
       ))}
     </colgroup>
@@ -500,7 +500,7 @@ export const ResultTable = memo(function ResultTable({
             data-chart-control
             aria-label={`${label} 순으로 정렬`}
             onClick={() => onSort(nextSort(sort, key))}
-            className={`-mx-1 flex h-[var(--ctrl-xs)] w-[calc(100%+var(--size-8))] items-center gap-1 rounded-s px-1 hover:bg-[var(--hover)] hover:text-text ${index === 0 ? "" : "justify-end"} ${sort.key === key ? "font-[600] text-accent" : ""}`}
+            className={`-mx-1 flex h-full w-[calc(100%+var(--size-8))] items-center gap-1 rounded-s px-1 hover:bg-[var(--hover)] hover:text-text ${index === 0 ? "" : "justify-end"} ${sort.key === key ? "font-[600] text-accent" : ""}`}
           >
             {label}{sort.key === key && <SortIcon dir={sort.descending ? "down" : "up"} />}
           </button>
@@ -509,7 +509,7 @@ export const ResultTable = memo(function ResultTable({
       </tr>
       {showExitedBar && diff && onPurgeExited && (
         <tr data-exited-bar className="scr-diff-bar">
-          <td colSpan={columns.length} className="px-3 py-1">
+          <td colSpan={columns.length} className="px-[var(--win-pad-x)] py-1">
             <div className="flex items-center justify-between gap-2 text-row-sub text-text-2">
               <span>이탈 {diff.exitedCount.toLocaleString("ko-KR")}종목</span>
               <button

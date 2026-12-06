@@ -262,11 +262,11 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: calc(var(--win-gap) + var(--size-2));
+  padding: var(--tm-grid-pad, var(--size-6));
 }
 .tm-grid {
   display: grid;
-  gap: calc(var(--win-gap) + var(--size-2));
+  gap: var(--tm-grid-gap, var(--size-6));
   align-items: start;
 }
 .tm-card {
@@ -289,7 +289,7 @@
 }
 .tm-card-head {
   flex: none;
-  height: calc(var(--win-colhead-h) + var(--size-4));
+  height: var(--tm-head-h, var(--size-28));
   display: flex;
   align-items: center;
   gap: var(--win-gap);
@@ -342,8 +342,8 @@
 }
 .tm-card-act {
   flex: none;
-  width: calc(var(--win-chip-h) + var(--size-2));
-  height: calc(var(--win-chip-h) + var(--size-2));
+  width: var(--ctrl-xs);
+  height: var(--ctrl-xs);
   display: inline-grid;
   place-items: center;
   border-radius: var(--r-s);
@@ -545,7 +545,7 @@
 .tm-card-foot {
   flex: none;
   position: relative;
-  height: calc(var(--win-colhead-h) - var(--size-2));
+  height: var(--tm-foot-h, var(--size-22));
   display: flex;
   align-items: center;
   justify-content: space-between;

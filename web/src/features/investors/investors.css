@@ -174,10 +174,10 @@
   display: grid;
   grid-template-columns: var(--inv-cols);
   min-width: var(--inv-min-w);
-  height: calc(var(--tape-row-h) + var(--size-3));
+  height: var(--inv-row-h, var(--size-24));
   align-items: center;
   border-bottom: 1px solid var(--line-subtle);
-  font-size: var(--ctrl-fs-s);
+  font-size: var(--fs-row);
   font-variant-numeric: tabular-nums;
 }
 

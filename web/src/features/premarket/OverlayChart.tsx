@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PreMarketDaySeries } from "../../api/generated/PreMarketDaySeries";
-import { observeDensityAttr, readDensityCssPx } from "../../styles/cssDensity";
+import { densitySpec } from "../../persist/density";
+import { useDensity } from "../../stores/ui";
+import { readDensityCssPx } from "../../styles/cssDensity";
 import {
   buildBreakoutSegments,
   buildChartGeometry,
@@ -43,41 +45,36 @@ export function OverlayChart({
   const volAboveGradId = `${gradPrefix}-v-above`;
   const belowGradId = `${gradPrefix}-below`;
 
+  const density = useDensity();
   const stageRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState<{ readonly width: number; readonly height: number }>({
     width: CHART_VIEW_W,
     height: CHART_VIEW_H,
   });
-  const [pillHeight, setPillHeight] = useState(() => readDensityCssPx("--win-chip-h", 16) + 2);
+  const pillHeight = useMemo(
+    () => readDensityCssPx("--win-chip-h", densitySpec(density).winChipPx) + 2,
+    [density],
+  );
 
   useEffect(() => {
     const node = stageRef.current;
     if (!node) return;
-    const syncDensity = () => {
-      const next = readDensityCssPx("--win-chip-h", 16) + 2;
-      setPillHeight((prev) => (prev === next ? prev : next));
-    };
     const sync = (width: number, height: number) => {
       const nextW = Math.round(width);
       const nextH = Math.round(height);
       if (nextW < 120 || nextH < 120) return;
       setStageSize((prev) => (prev.width === nextW && prev.height === nextH ? prev : { width: nextW, height: nextH }));
-      syncDensity();
     };
     const rect = node.getBoundingClientRect();
     sync(rect.width, rect.height);
-    const unobserveDensity = observeDensityAttr(syncDensity);
-    if (typeof ResizeObserver === "undefined") return unobserveDensity;
+    if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
       sync(entry.contentRect.width, entry.contentRect.height);
     });
     observer.observe(node);
-    return () => {
-      observer.disconnect();
-      unobserveDensity();
-    };
+    return () => observer.disconnect();
   }, []);
 
   const focusSeries = series[series.length - 1] ?? null;

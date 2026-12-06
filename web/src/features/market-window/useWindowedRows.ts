@@ -21,6 +21,7 @@ export interface WindowedRows {
   readonly range: RowRange;
   readonly spacing: { readonly paddingTop: number; readonly paddingBottom: number };
   readonly width: number;
+  readonly rowHeight: number;
 }
 
 export function useWindowedRows(rowCount: number, rowHeightPx?: number | ((density: Density) => number)): WindowedRows {
@@ -57,5 +58,6 @@ export function useWindowedRows(rowCount: number, rowHeightPx?: number | ((densi
     range,
     spacing: { paddingTop: range.start * rowHeight, paddingBottom: (rowCount - range.end) * rowHeight },
     width: viewport.width,
+    rowHeight,
   };
 }

@@ -5,15 +5,22 @@ import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { InvestorDay } from "../src/api/generated/InvestorDay";
 import type { InvestorDayHistory } from "../src/api/generated/InvestorDayHistory";
+import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
-import type { Density } from "../src/persist/density";
+import type { Screen } from "../src/api/generated/Screen";
+import { DENSITY_STORAGE_KEY, type Density } from "../src/persist/density";
 import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, type Scenario, test } from "./harness";
 import { serveRankings } from "./fixtures/ranking-data";
+import { allResult, readyStatus, screenerScenario } from "./fixtures/screener";
+import { CONNECTED_KIWOOM } from "./fixtures/scenario";
 import { BASE, CODE, snapshot } from "./order-window";
+import { openPhoneMoreItem, PHONE } from "./phone";
+import { openSystemSettings } from "./system-menu";
 
 test.use({ viewport: { width: 1440, height: 900 }, clockStart: "20261109103000" });
 
 const ALL_DENSITIES: readonly Density[] = ["micro", "ultra", "compact", "normal", "spacious", "relaxed", "max"];
+const SAMPLE_DENSITIES: readonly Density[] = ["micro", "compact", "max"];
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 const TODAY = "20261109";
 const at = (clock: string) => Date.parse(`2026-11-09T${clock}+09:00`) / 1000;
@@ -55,6 +62,24 @@ const BROKER_SNAPSHOTS: readonly FeedBrokers[] = [
     ],
   },
 ];
+
+const NO_KEY: KiwoomLinkStatus = {
+  ...CONNECTED_KIWOOM,
+  keySource: "none",
+  appKeyTail: null,
+  state: "noKey",
+  message: "키움 키가 없습니다",
+  realtimeRegistered: null,
+  symbolCount: null,
+};
+
+const SCREENER_TEST_SCREEN: Screen = {
+  id: "density-check",
+  name: "밀도 정렬 시험",
+  markets: [],
+  exclude: [],
+  conditions: [{ kind: "new_high", period: "D", field: "close", n: 1, recentBars: 1 }],
+};
 
 function brokerDay(patch: Partial<BrokerDay>): BrokerDay {
   return {
@@ -179,9 +204,14 @@ function registerIndexBars(scenario: Scenario) {
 }
 
 async function applyDensity(page: Page, density: Density) {
-  await page.evaluate((value) => {
-    document.documentElement.dataset.density = value;
-  }, density);
+  await page.evaluate(
+    ([key, value]) => {
+      localStorage.setItem(key, value);
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue: value }));
+    },
+    [DENSITY_STORAGE_KEY, density] as const,
+  );
+  await expect(page.locator("html")).toHaveAttribute("data-density", density);
 }
 
 async function metricsOf(locator: Locator) {
@@ -189,14 +219,16 @@ async function metricsOf(locator: Locator) {
     const rect = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
     return {
+      width: Math.round(rect.width),
       height: Math.round(rect.height),
       fontSize: parseFloat(cs.fontSize),
       paddingLeft: parseFloat(cs.paddingLeft),
+      paddingRight: parseFloat(cs.paddingRight),
     };
   });
 }
 
-test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 머리가 7단계 밀도를 따르고 compact 기본 픽셀을 유지한다", async ({ page, scenario }) => {
+test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 행과 머리가 7단계 밀도와 24px 하한을 따른다", async ({ page, scenario }) => {
   registerBrokers(scenario);
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
@@ -241,14 +273,22 @@ test("거래원 입체분석 창의 숫자 줄·칩·글자·조작 단추·표 
   await win.getByRole("button", { name: "기본", exact: true }).click();
   await expect(win.locator(".br-tbl-head")).toBeVisible();
   const tblHeadH: number[] = [];
+  const tblRowFs: number[] = [];
   for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
     tblHeadH.push((await metricsOf(win.locator(".br-tbl-head"))).height);
+    tblRowFs.push((await metricsOf(win.locator(".br-tbl-row").first())).fontSize);
   }
   expect(tblHeadH).toEqual([20, 22, 24, 26, 28, 30, 32]);
+  expect(tblRowFs).toEqual([11, 12, 13, 13, 14, 14, 14]);
+
+  await applyDensity(page, "micro");
+  await win.getByRole("button", { name: "이동", exact: true }).click();
+  await expect(win.locator(".br-tr-controls .ui-seg-item").first()).toBeVisible();
+  expect((await metricsOf(win.locator(".br-tr-controls .ui-seg-item").first())).height).toBeGreaterThanOrEqual(24);
 });
 
-test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 머리·단추가 7단계 밀도를 따른다", async ({ page, scenario }) => {
+test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 머리·열 폭이 7단계 밀도를 따른다", async ({ page, scenario }) => {
   registerInvestors(scenario);
   registerTrades(scenario);
   serveRankings(scenario);
@@ -282,7 +322,7 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
     invSegH.push(seg.height);
   }
   expect(invRowH).toEqual([19, 21, 24, 27, 31, 33, 35]);
-  expect(invRowFs).toEqual([11, 11, 12, 13, 13, 13, 13]);
+  expect(invRowFs).toEqual([11, 12, 13, 13, 14, 14, 14]);
   expect(invHeadH).toEqual([20, 22, 24, 26, 28, 30, 32]);
   expect(invSegH).toEqual([24, 24, 24, 28, 28, 28, 28]);
 
@@ -312,9 +352,20 @@ test("일별 투자자·체결·순위 창의 본문 줄·글자·여백·표 �
   }
   expect(rkHeadH).toEqual([20, 22, 24, 26, 28, 30, 32]);
   expect(rkKindH).toEqual([24, 24, 24, 28, 28, 28, 28]);
+
+  const rkLastContentWidth: number[] = [];
+  for (const density of SAMPLE_DENSITIES) {
+    await applyDensity(page, density);
+    const contentW = await rkWin.locator("tbody tr td:last-child").first().evaluate((td) => {
+      const cs = getComputedStyle(td);
+      return Math.round(td.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+    });
+    rkLastContentWidth.push(contentW);
+  }
+  expect(rkLastContentWidth[2]).toBeGreaterThanOrEqual(rkLastContentWidth[1]! - 1);
 });
 
-test("호가 미니 그리드와 지수 당일 SVG가 캐시된 CSS 밀도 토큰을 따르고 micro에서 모든 글자가 11px 이상이다", async ({ page, scenario }) => {
+test("호가 미니 그리드와 지수 당일 SVG가 단일 밀도 구독을 따르고 24px 클릭 하한·11px 글자 하한을 지킨다", async ({ page, scenario }) => {
   registerIndexBars(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
@@ -343,14 +394,20 @@ test("호가 미니 그리드와 지수 당일 SVG가 캐시된 CSS 밀도 토�
   const idxWin = page.locator("[data-index-intraday-window]").first();
   await expect(idxWin.locator("[data-end-tag]").first()).toBeVisible();
   const idxHeadH: number[] = [];
+  const idxChipH: number[] = [];
+  const idxGearH: number[] = [];
   const tagH: number[] = [];
   for (const density of ALL_DENSITIES) {
     await applyDensity(page, density);
     idxHeadH.push((await metricsOf(idxWin.locator(".idx-head"))).height);
+    idxChipH.push((await metricsOf(idxWin.locator(".idx-chip").first())).height);
+    idxGearH.push((await metricsOf(idxWin.locator(".idx-gear-btn").first())).height);
     await expect.poll(async () => Number(await idxWin.locator("[data-end-tag]").first().getAttribute("data-tag-height"))).toBeGreaterThan(0);
     tagH.push(Number(await idxWin.locator("[data-end-tag]").first().getAttribute("data-tag-height")));
   }
-  expect(idxHeadH).toEqual([20, 22, 24, 26, 28, 30, 32]);
+  expect(idxHeadH).toEqual([24, 24, 24, 28, 28, 30, 32]);
+  expect(idxChipH).toEqual([24, 24, 24, 28, 28, 28, 28]);
+  expect(idxGearH).toEqual([24, 24, 24, 28, 28, 28, 28]);
   expect(tagH).toEqual([16, 17, 18, 20, 22, 24, 26]);
 
   await applyDensity(page, "micro");
@@ -369,36 +426,157 @@ test("호가 미니 그리드와 지수 당일 SVG가 캐시된 CSS 밀도 토�
   expect(subFloor).toEqual([]);
 });
 
-test("거래원·지수 당일 창에서 포인터 이동 프레임 동안 getComputedStyle 반복 호출이 0회다", async ({ page, scenario }) => {
+test("거래원·지수 당일 창에서 포인터 이동 프레임 동안 대상 창·루트 getComputedStyle 호출이 0회다", async ({ page, scenario }) => {
   registerBrokers(scenario);
   registerIndexBars(scenario);
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   const windows: LayoutWindow[] = [
-    { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
-    { id: "brokers", link: "a", kind: "brokers" },
+    { id: "cell-0", link: "b", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "brokers", link: null, kind: "brokers", symbol: CODE },
     { id: "index_intraday", link: null, kind: "index_intraday" },
   ];
   scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await activateWindowById(page, "brokers");
   const brokersWin = page.getByTestId("brokers-window");
   await expect(brokersWin.getByTestId("broker-bars").first()).toBeVisible();
 
-  await page.evaluate(() => {
-    const win = window as unknown as { __gcsCount?: number; __origGcs?: typeof window.getComputedStyle };
-    win.__gcsCount = 0;
-    win.__origGcs = window.getComputedStyle.bind(window);
-    window.getComputedStyle = ((el: Element, pseudo?: string | null) => {
-      win.__gcsCount = (win.__gcsCount ?? 0) + 1;
-      return win.__origGcs!(el, pseudo);
-    }) as typeof window.getComputedStyle;
-  });
+  const installScopedCounter = async (selector: string) => {
+    await page.evaluate((targetSel) => {
+      const win = window as unknown as { __gcsCount?: number; __origGcs?: typeof window.getComputedStyle };
+      const orig = win.__origGcs ?? window.getComputedStyle.bind(window);
+      win.__origGcs = orig;
+      win.__gcsCount = 0;
+      const targetRoot = document.querySelector(targetSel);
+      window.getComputedStyle = ((el: Element, pseudo?: string | null) => {
+        if (el === document.documentElement || (targetRoot !== null && targetRoot.contains(el))) {
+          win.__gcsCount = (win.__gcsCount ?? 0) + 1;
+        }
+        return orig(el, pseudo);
+      }) as typeof window.getComputedStyle;
+    }, selector);
+  };
+  const readCount = () => page.evaluate(() => (window as unknown as { __gcsCount: number }).__gcsCount);
 
+  await installScopedCounter('[data-testid="brokers-window"]');
   const barsBox = (await brokersWin.getByTestId("broker-bars").first().boundingBox())!;
   for (let step = 0; step < 8; step += 1) {
     await page.mouse.move(barsBox.x + barsBox.width * (0.1 + step * 0.1), barsBox.y + barsBox.height * 0.5);
   }
-  const duringHover = await page.evaluate(() => (window as unknown as { __gcsCount: number }).__gcsCount);
-  expect(duringHover).toBe(0);
+  expect(await readCount()).toBe(0);
+
+  await activateWindowById(page, "index_intraday");
+  const idxWin = page.locator("[data-index-intraday-window]").first();
+  await expect(idxWin.locator("svg.idx-svg")).toBeVisible();
+
+  await installScopedCounter("[data-index-intraday-window]");
+  const svgBox = (await idxWin.locator("svg.idx-svg").boundingBox())!;
+  for (let step = 0; step < 8; step += 1) {
+    await page.mouse.move(svgBox.x + svgBox.width * (0.15 + step * 0.08), svgBox.y + svgBox.height * 0.5);
+  }
+  expect(await readCount()).toBe(0);
+});
+
+test("SecretField 여백(F1)·스크리너/관심종목 열 정렬(F3·F6)·주문 요약 바 클리핑 없음(F4)을 유지한다", async ({ page, scenario }) => {
+  scenario.live.kiwoomLink = NO_KEY;
+  registerTrades(scenario);
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshot(BASE) });
+  scenario.on((url) => url.pathname === "/api/quotes", () => ({ body: [] }));
+  scenario.documents.saveWatchlists({
+    revision: 2,
+    lists: [{ id: "L", name: "기본", symbols: [CODE, "000660", "035420"], groups: [] }],
+  });
+  scenario.documents.saveScreens({ screens: [SCREENER_TEST_SCREEN], revision: 1 });
+  screenerScenario(scenario, {
+    status: readyStatus(),
+    result: allResult(),
+  });
+  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+  const windows: LayoutWindow[] = [
+    { id: "cell-0", link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
+    { id: "screener", link: "a", kind: "screener" },
+    { id: "watchlist", link: "a", kind: "watchlist", view: { arrange: "flow", columns: 2 } },
+    { id: "order", link: "a", kind: "order", venue: "combined" },
+  ];
+  scenario.documents.saveLayout({ ...layout, windows, placement: {}, revision: layout.revision + 1 });
+
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await openSystemSettings(page);
+  const dlg = page.getByRole("dialog", { name: "시스템 설정" });
+  await expect(dlg).toBeVisible();
+  if ((await dlg.getByRole("group", { name: "증권사 고르기" }).count()) === 0) {
+    await dlg.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
+  }
+  await dlg.getByRole("group", { name: "증권사 고르기" }).getByRole("button", { name: /^키움증권/ }).click();
+  await expect(dlg.locator(".ui-field-cell .ui-field").first()).toBeVisible();
+  expect((await metricsOf(dlg.locator(".ui-field-cell .ui-field").first())).paddingRight).toBe(120);
+  await page.keyboard.press("Escape");
+  await expect(dlg).toHaveCount(0);
+
+  await activateWindowById(page, "screener");
+  const scrAside = page.locator("aside[aria-label='스크리너']");
+  await expect(scrAside).toBeVisible();
+  await scrAside.getByRole("button", { name: "실행", exact: true }).click();
+  await expect(scrAside.locator("tbody tr[data-code]").first()).toBeVisible();
+  const scrHeadH: number[] = [];
+  for (const density of SAMPLE_DENSITIES) {
+    await applyDensity(page, density);
+    const thFirst = await metricsOf(scrAside.locator("thead th").first());
+    const tdFirst = await metricsOf(scrAside.locator("tbody tr[data-code] td").first());
+    const thLast = await metricsOf(scrAside.locator("thead th").last());
+    const tdLast = await metricsOf(scrAside.locator("tbody tr[data-code] td").last());
+    scrHeadH.push(thFirst.height);
+    expect(tdFirst.paddingLeft).toBe(thFirst.paddingLeft);
+    expect(tdLast.paddingRight).toBe(thLast.paddingRight);
+  }
+  expect(scrHeadH).toEqual([20, 24, 32]);
+
+  await activateWindowById(page, "order");
+  const odWin = page.locator(".od").first();
+  await expect(odWin).toBeVisible();
+  await odWin.evaluate((el) => el.setAttribute("data-ladder-density", "micro"));
+  await applyDensity(page, "max");
+  const summaryH = (await metricsOf(odWin.locator(".od-summary"))).height;
+  const kvH = (await metricsOf(odWin.locator(".od-kv").first())).height;
+  expect(summaryH).toBeGreaterThanOrEqual(kvH);
+  await applyDensity(page, "micro");
+  expect((await metricsOf(odWin.locator(".od-total").first())).height).toBeGreaterThanOrEqual(24);
+  expect((await metricsOf(odWin.locator(".od-qty .od-preset").first())).height).toBeGreaterThanOrEqual(24);
+  expect((await metricsOf(odWin.locator(".od-qty .od-preset-cycle, .od-qty .ui-seg-item").locator("visible=true").first())).height).toBeGreaterThanOrEqual(24);
+
+  await applyDensity(page, "compact");
+  await activateWindowById(page, "watchlist");
+  await page.getByRole("button", { name: "관심종목 크게 보기", exact: true }).click();
+  const watchAside = page.getByRole("complementary", { name: "관심종목" });
+  await expect(watchAside.locator("[data-watch-column-head]").first()).toBeVisible();
+  const watchPadDiffs: number[] = [];
+  for (const density of SAMPLE_DENSITIES) {
+    await applyDensity(page, density);
+    const headPad = (await metricsOf(watchAside.locator("[data-watch-column-head]").first())).paddingLeft;
+    const rowPad = (await metricsOf(watchAside.locator("li[data-code] button[data-main]").first())).paddingLeft;
+    watchPadDiffs.push(Math.abs(headPad - rowPad));
+  }
+  expect(watchPadDiffs).toEqual([0, 0, 0]);
+});
+
+test.describe("390×844 폰 셸 세그먼트 44px 터치 타깃 회귀(F2)", () => {
+  test.use(PHONE);
+
+  test("폰 시스템 설정 일반 탭의 테마 세그먼트(다크 포함)가 폭·높이 44px 이상이다", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+    await openPhoneMoreItem(page, "일반 · 화면 설정");
+    const dlg = page.getByRole("dialog", { name: "시스템 설정" });
+    await expect(dlg).toBeVisible();
+    const darkSeg = dlg.locator(".ui-seg .ui-seg-item", { hasText: "다크" }).first();
+    await expect(darkSeg).toBeVisible();
+    const box = await metricsOf(darkSeg);
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  });
 });

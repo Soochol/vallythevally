@@ -217,7 +217,7 @@ describe("밀도 표 정합", () => {
       [data-density="micro"] { --row-h: 22px; --row-h-sm: 16px; --tape-row-h: 16px; --fs-row: var(--fs-row-1); --fs-row-sub: var(--fs-row-sub-1); }
     `;
     const sample = [
-      { value: "micro", step: 1, label: "최대 밀집", listRowPx: 20, tapeRowPx: 16, ladderRowPx: 14, rowFontPx: 12, rowSubFontPx: 11 },
+      { value: "micro", step: 1, label: "최대 밀집", listRowPx: 20, tapeRowPx: 16, ladderRowPx: 14, rowFontPx: 12, rowSubFontPx: 11, winColheadPx: 20, winPadXPx: 6, winPadXsPx: 4, winGapPx: 2, winChipPx: 14 },
     ] as const;
     const violations = findDensityScaleViolations(TOKENS_PATH, brokenCss, sample);
     expect(violations.map((violation) => violation.detail)).toEqual([

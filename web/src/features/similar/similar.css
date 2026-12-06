@@ -840,8 +840,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: calc(var(--win-chip-h) + var(--size-2));
-  height: calc(var(--win-chip-h) + var(--size-2));
+  width: var(--ctrl-xs);
+  height: var(--ctrl-xs);
   border: 1px solid var(--line);
   border-radius: var(--r-round);
   background: transparent;

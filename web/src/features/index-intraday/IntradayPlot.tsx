@@ -4,7 +4,9 @@ import type { IndexScale } from "../../api/generated/IndexScale";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { IndexSpan } from "../../api/generated/IndexSpan";
 import { indicatorCssColor } from "../../chart/indicators/kinds";
-import { observeDensityAttr, readDensityCssPx } from "../../styles/cssDensity";
+import { type Density, densitySpec } from "../../persist/density";
+import { useDensity } from "../../stores/ui";
+import { readDensityCssPx } from "../../styles/cssDensity";
 import { CLOSING_AUCTION_START, clampLabelX, computeTimeDomain, computeTimeTicks, computeYDomain, computeYTicks, decimatePoints, REGULAR_END, REGULAR_START, TIME_LABEL_WIDTH, timeLabelsOverlap, type NumericRange } from "./axis";
 import { placeEndTags } from "./endTags";
 import { formatIndexPrice, formatMinuteClock, formatSignedChange, formatSignedPct, pointAtOrBefore, type SeriesIntradayData } from "./percent";
@@ -66,9 +68,10 @@ function buildLinePath(
   return d;
 }
 
-function readPlotDensityMetrics() {
-  const chipH = readDensityCssPx("--win-chip-h", 16);
-  const colheadH = readDensityCssPx("--win-colhead-h", 24);
+function readPlotDensityMetrics(density: Density) {
+  const spec = densitySpec(density);
+  const chipH = readDensityCssPx("--win-chip-h", spec.winChipPx);
+  const colheadH = readDensityCssPx("--win-colhead-h", spec.winColheadPx);
   const endTagHeight = chipH + 2;
   const xAxisHeight = Math.max(16, colheadH - 4);
   const readoutHeight = Math.max(16, colheadH - 4);
@@ -91,9 +94,10 @@ export function IntradayPlot({
   onHoverMinute,
   onSendSymbol,
 }: IntradayPlotProps) {
+  const density = useDensity();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 480, height: 220 });
-  const [plotMetrics, setPlotMetrics] = useState(readPlotDensityMetrics);
+  const plotMetrics = useMemo(() => readPlotDensityMetrics(density), [density]);
   const hatchId = useId();
 
   useEffect(() => {
@@ -108,19 +112,11 @@ export function IntradayPlot({
             : { width: Math.floor(rect.width), height: Math.floor(rect.height) },
         );
       }
-      const next = readPlotDensityMetrics();
-      setPlotMetrics((prev) =>
-        prev.endTagHeight === next.endTagHeight && prev.xAxisHeight === next.xAxisHeight ? prev : next,
-      );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
-    const unobserveDensity = observeDensityAttr(measure);
-    return () => {
-      observer.disconnect();
-      unobserveDensity();
-    };
+    return () => observer.disconnect();
   }, []);
 
   const allMinutes = useMemo(() => {

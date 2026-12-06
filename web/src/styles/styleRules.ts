@@ -300,6 +300,8 @@ const WINDOW_ROW_SELECTORS = new Set([
   ".pg-gap",
   ".pm-day-row",
   ".br-row",
+  ".br-tbl-row",
+  ".inv-tr",
   ".wh-table tbody tr",
   ".mw-lr",
   ".bk .mw-qty-value",
@@ -701,6 +703,19 @@ export function findWindowDensityViolations(tokensPath: string, tokensCss: strin
       values.set(prop, px);
     }
     resolvedByDensity.set(spec.value, values);
+    const expectedWindowPairs: readonly (readonly [string, number])[] = [
+      ["--win-colhead-h", spec.winColheadPx],
+      ["--win-pad-x", spec.winPadXPx],
+      ["--win-pad-xs", spec.winPadXsPx],
+      ["--win-gap", spec.winGapPx],
+      ["--win-chip-h", spec.winChipPx],
+    ];
+    for (const [prop, expectedPx] of expectedWindowPairs) {
+      const actualPx = values.get(prop);
+      if (actualPx !== undefined && actualPx !== expectedPx) {
+        report(`${spec.value} ${prop}: CSS ${actualPx}px !== density.ts ${expectedPx}px`);
+      }
+    }
     const chipH = values.get("--win-chip-h");
     if (chipH !== undefined && spec.rowSubFontPx > chipH * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
       report(`${spec.value} --win-chip-h: ${spec.rowSubFontPx}px > ${chipH}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);

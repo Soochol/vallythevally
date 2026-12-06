@@ -190,6 +190,7 @@ const InvestorsTable = memo(function InvestorsTable({
   const tableStyle = {
     "--inv-cols": gridTemplate,
     "--inv-min-w": `${minWidth}px`,
+    "--inv-row-h": `${windowed.rowHeight}px`,
   } as CSSProperties;
 
   const visibleRows = rows.slice(windowed.range.start, windowed.range.end);

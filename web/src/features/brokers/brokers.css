@@ -104,7 +104,7 @@
 .br-tbl-num { text-align:right; }
 .br-tbl-split { border-right:var(--size-1) solid var(--line-strong); }
 .br-tbl-body { display:flex; flex-direction:column; flex:1; min-height:0; overflow-y:auto; }
-.br-tbl-row { flex:1 0 calc(var(--row-h) - var(--size-2)); min-height:calc(var(--row-h) - var(--size-2)); max-height:calc(var(--row-h) + var(--size-6)); border-bottom:var(--size-1) solid var(--line-subtle); font-size:var(--ctrl-fs-s); }
+.br-tbl-row { flex:1 0 calc(var(--row-h) - var(--size-2)); min-height:calc(var(--row-h) - var(--size-2)); max-height:calc(var(--row-h) + var(--size-6)); border-bottom:var(--size-1) solid var(--line-subtle); font-size:var(--fs-row); }
 .br-tbl-row:hover { background:var(--hover); }
 .br-tbl-name { display:inline-flex; align-items:center; min-width:0; height:100%; padding:0 calc(var(--win-gap) + var(--size-2)); color:var(--text); font-weight:500; white-space:nowrap; overflow:hidden; }
 .br-tbl-label { overflow:hidden; text-overflow:ellipsis; }
@@ -129,8 +129,8 @@
 .br-tr { display:flex; flex:1; flex-direction:column; min-height:0; min-width:0; overflow-y:auto; overflow-x:hidden; background:var(--surface); }
 .br-tr-bar { display:flex; flex:none; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--ctrl-gap-s) var(--ctrl-gap); min-height:max(var(--size-28), calc(var(--ctrl-xs) + var(--s2))); padding:var(--size-2) var(--win-pad-xs); border-bottom:var(--size-1) solid var(--line); background:var(--surface); }
 .br-tr-controls { display:inline-flex; flex:0 1 auto; flex-wrap:wrap; align-items:center; gap:var(--ctrl-gap-s); min-width:0; }
-.br-tr-controls .ui-seg { height:var(--ctrl-xs); }
-.br-tr-controls .ui-seg .ui-seg-item { height:calc(var(--ctrl-xs) - var(--size-4)); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-sub); white-space:nowrap; }
+.br-tr-controls .ui-seg { min-height:var(--ctrl-xs); }
+.br-tr-controls .ui-seg .ui-seg-item { height:var(--ctrl-xs); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-sub); white-space:nowrap; }
 .br-tr-toggle { display:inline-flex; flex:none; align-items:center; height:var(--ctrl-xs); padding:0 var(--ctrl-pad-x); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:var(--chart-bg); color:var(--text-2); font-size:var(--ctrl-fs-sub); font-weight:500; white-space:nowrap; }
 .br-tr-toggle:hover { background:var(--hover); color:var(--text); }
 .br-tr-toggle[aria-pressed=true] { border-color:color-mix(in srgb, var(--accent) 45%, transparent); background:var(--accent-soft); color:var(--accent); font-weight:600; }
@@ -176,10 +176,10 @@
 .br-tr-focus-peers { display:inline-flex; flex:1 1 auto; align-items:center; gap:var(--win-gap); min-width:0; overflow-x:auto; }
 .br-tr-focus-chip { flex:none; color:var(--text); }
 .br-tr-focus-chip[data-muted] { color:var(--text-3); }
-.br-tr-clear-btn { flex:none; height:calc(var(--ctrl-xs) - var(--size-4)); padding:0 var(--ctrl-pad-x); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:var(--surface); color:var(--text); font-size:var(--ctrl-fs-sub); font-weight:600; white-space:nowrap; }
+.br-tr-clear-btn { flex:none; height:var(--ctrl-xs); padding:0 var(--ctrl-pad-x); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:var(--surface); color:var(--text); font-size:var(--ctrl-fs-sub); font-weight:600; white-space:nowrap; }
 .br-tr-clear-btn:hover { background:var(--raised); }
 .br-tr-bottom { display:flex; flex:none; flex-direction:column; border-top:var(--size-1) solid var(--line); background:var(--surface); }
-.br-tr-brush-wrap { position:relative; flex:none; height:calc(var(--win-colhead-h) + var(--size-14)); border-bottom:var(--size-1) solid var(--line-subtle); background:var(--chart-bg); overflow:hidden; cursor:crosshair; user-select:none; touch-action:none; }
+.br-tr-brush-wrap { position:relative; flex:none; height:var(--br-brush-h, var(--size-38)); border-bottom:var(--size-1) solid var(--line-subtle); background:var(--chart-bg); overflow:hidden; cursor:crosshair; user-select:none; touch-action:none; }
 .br-tr-brush-svg { display:block; width:100%; height:100%; }
 .br-tr-brush-sel[data-can-pan=true] { cursor:grab; }
 .br-tr-brush-handle { cursor:ew-resize; }
