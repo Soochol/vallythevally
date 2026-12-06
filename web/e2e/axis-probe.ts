@@ -4,7 +4,8 @@ declare global { interface Window { axisTexts(): { width: number; texts: AxisTex
 export function installAxisProbe() {
   const texts = new Map<HTMLCanvasElement, AxisText[]>();
   const clear = CanvasRenderingContext2D.prototype.clearRect;
-  const fill = CanvasRenderingContext2D.prototype.fillRect;
+  const fillRect = CanvasRenderingContext2D.prototype.fillRect;
+  const fillPath = CanvasRenderingContext2D.prototype.fill;
   const text = CanvasRenderingContext2D.prototype.fillText;
 
   CanvasRenderingContext2D.prototype.clearRect = function (x, y, width, height) {
@@ -13,7 +14,21 @@ export function installAxisProbe() {
   };
   CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
     if (x === 0 && y === 0 && width >= this.canvas.width && height >= this.canvas.height) texts.set(this.canvas, []);
-    return fill.call(this, x, y, width, height);
+    return fillRect.call(this, x, y, width, height);
+  };
+  CanvasRenderingContext2D.prototype.fill = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+    const entries = texts.get(this.canvas);
+    if (entries && entries.length > 0 && typeof this.fillStyle === "string" && this.fillStyle !== "transparent") {
+      const box = this.canvas.getBoundingClientRect();
+      if (box.width > 0 && box.width <= 100) {
+        const ratio = this.canvas.width / box.width;
+        const kept = entries.filter(
+          (entry) => !this.isPointInPath((entry.x + entry.width / 2) * ratio, entry.y * ratio),
+        );
+        if (kept.length !== entries.length) texts.set(this.canvas, kept);
+      }
+    }
+    return Reflect.apply(fillPath, this, args);
   };
   CanvasRenderingContext2D.prototype.fillText = function (value, x, y, maxWidth) {
     const box = this.canvas.getBoundingClientRect();

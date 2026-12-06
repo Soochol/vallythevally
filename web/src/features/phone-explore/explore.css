@@ -1,0 +1,359 @@
+.phone-explore {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-12);
+  padding: var(--size-12) var(--size-12) var(--size-20);
+}
+
+.phone-explore-search {
+  display: flex;
+  align-items: center;
+  gap: var(--size-8);
+  width: 100%;
+  min-height: var(--touch-min);
+  padding: 0 var(--size-12);
+  color: var(--text-2);
+  font-size: var(--fs-m);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.phone-explore-search:active {
+  background: var(--raised);
+}
+
+.phone-explore-search-text {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phone-explore-search-hint {
+  flex: none;
+  padding: var(--size-2) var(--size-6);
+  border: var(--size-1) solid var(--line-subtle);
+  border-radius: var(--r-s);
+  background: var(--raised);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.phone-explore-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--size-6);
+}
+
+.phone-explore-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--size-4);
+  min-width: var(--touch-min);
+  min-height: var(--size-64);
+  padding: var(--size-8) var(--size-4);
+  color: var(--text);
+  text-align: center;
+  cursor: pointer;
+}
+
+.phone-explore-tile:active {
+  background: var(--raised);
+}
+
+.phone-explore-tile[data-pending="true"] {
+  color: var(--text-2);
+}
+
+.phone-explore-tile-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-2);
+}
+
+.phone-explore-tile-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-s);
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.phone-explore-tile-sub {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  line-height: 1.2;
+}
+
+.phone-explore-pending-banner {
+  display: flex;
+  align-items: center;
+  gap: var(--size-8);
+  padding: var(--size-8) var(--size-12);
+  color: var(--text-2);
+  font-size: var(--fs-s);
+}
+
+.phone-explore-pending-text {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.phone-explore-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.phone-explore-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-8);
+  min-height: var(--touch-min);
+  padding: 0 var(--size-6) 0 var(--size-12);
+  border-bottom: var(--size-1) solid var(--line-subtle);
+}
+
+.phone-explore-card-title {
+  margin: 0;
+  font-size: var(--fs-m);
+  font-weight: 700;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.phone-explore-card-meta {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.phone-explore-card-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--size-8);
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.phone-explore-card-action:active {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.phone-explore-seg-scroll {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: var(--size-6) var(--size-10);
+  border-bottom: var(--size-1) solid var(--line-subtle);
+}
+
+.phone-explore-seg-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.phone-explore-seg {
+  display: inline-flex;
+  min-width: 100%;
+}
+
+.phone-explore-seg .ui-seg-item {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--size-10);
+  font-size: var(--fs-s);
+  white-space: nowrap;
+}
+
+.phone-explore-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--size-6);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: var(--size-4) var(--size-10);
+  border-bottom: var(--size-1) solid var(--line-subtle);
+}
+
+.phone-explore-filters::-webkit-scrollbar {
+  display: none;
+}
+
+.phone-explore-filter-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: 0 var(--size-10);
+  border: var(--size-1) solid var(--line);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.phone-explore-filter-btn[aria-pressed="true"] {
+  border-color: var(--sel-edge);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: var(--sel-ring);
+}
+
+.phone-explore-notice {
+  padding: var(--size-6) var(--size-12);
+  border-bottom: var(--size-1) solid var(--line-subtle);
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: var(--fs-s);
+}
+
+.phone-explore-rank-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--size-6);
+  min-width: 0;
+  width: 100%;
+}
+
+.phone-explore-rank-num {
+  flex: none;
+  min-width: var(--size-18);
+  color: var(--text-3);
+  font-size: var(--fs-s);
+  font-weight: 600;
+  font-style: normal;
+  text-align: right;
+}
+
+.phone-explore-rank-name {
+  min-width: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-name);
+  font-size: var(--fs-m);
+  font-weight: 600;
+}
+
+.phone-explore-cell-up {
+  color: var(--up);
+  font-weight: 600;
+}
+
+.phone-explore-cell-down {
+  color: var(--down);
+  font-weight: 600;
+}
+
+.phone-explore-cell-flat {
+  color: var(--flat);
+}
+
+.phone-explore-cell-plain {
+  color: var(--text-2);
+}
+
+.phone-explore-cell-price {
+  color: var(--text-price);
+  font-weight: 600;
+}
+
+.phone-explore-table-hint {
+  margin: 0;
+  padding: var(--size-8) var(--size-12);
+  border-top: var(--size-1) solid var(--line-subtle);
+  color: var(--text-3);
+  font-size: var(--fs-s);
+}
+
+.phone-explore-screens {
+  display: flex;
+  flex-direction: column;
+}
+
+.phone-explore-screen-item {
+  border-bottom: var(--size-1) solid var(--line-subtle);
+}
+
+.phone-explore-screen-item:last-child {
+  border-bottom: 0;
+}
+
+.phone-explore-screen-row {
+  display: flex;
+  align-items: center;
+  gap: var(--size-8);
+  width: 100%;
+  min-height: var(--size-48);
+  padding: var(--size-8) var(--size-12);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-m);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.phone-explore-screen-row:active {
+  background: var(--raised);
+}
+
+.phone-explore-screen-name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.phone-explore-screen-count {
+  flex: none;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+
+.phone-explore-screen-chevron {
+  flex: none;
+  color: var(--text-3);
+}

@@ -13,6 +13,7 @@ import { SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import componentsCss from "../../styles/components.css?raw";
+import { PhoneResultTable } from "./PhoneResultTable";
 import { type KeyboardFocusRequest, ResultTable } from "./ResultTable";
 import { useResultDiff } from "./resultDiff";
 
@@ -583,4 +584,81 @@ test("갱신 중 위쪽에 새 행이 들어와도 선택·키보드 포커스�
   const keptRow = document.querySelector<HTMLTableRowElement>('tr[data-code="100010"]')!;
   expect(keptRow.hasAttribute("data-active")).toBe(true);
   expect(document.activeElement).toBe(keptRow.querySelector("button[data-result-row]"));
+});
+
+test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 스크롤 컨테이너 재마운트 뒤에도 scroll·ResizeObserver를 다시 붙인다", () => {
+  const manyRows: ScreenerRow[] = Array.from({ length: 60 }, (_, index) => ({
+    symbol: String(200_000 + index),
+    name: `종목 ${index + 1}`,
+    close: 50_000 + index * 100,
+    changeRate: index < 2 ? 2.5 : -1.0,
+    matchedDate: "2026-11-12",
+    latestBarDate: "2026-11-12",
+    provisional: false,
+  }));
+  const observed: Element[] = [];
+  const disconnected = vi.fn();
+  const OriginalResizeObserver = globalThis.ResizeObserver;
+  class TrackingResizeObserver {
+    observe(target: Element) {
+      observed.push(target);
+    }
+    unobserve() {}
+    disconnect() {
+      disconnected();
+    }
+  }
+  globalThis.ResizeObserver = TrackingResizeObserver as unknown as typeof ResizeObserver;
+
+  try {
+    function PhoneTableHarness() {
+      const [currentRows, setCurrentRows] = useState<readonly ScreenerRow[]>(manyRows);
+      return (
+        <div>
+          <button type="button" onClick={() => setCurrentRows(manyRows.slice(0, 2))}>2행으로 축소</button>
+          <button type="button" onClick={() => setCurrentRows([])}>0행으로 비우기</button>
+          <button type="button" onClick={() => setCurrentRows(manyRows)}>60행 복원</button>
+          <PhoneResultTable
+            screen={SCREEN}
+            asOf="2026-11-12"
+            rows={currentRows}
+            selected={null}
+            sort={DEFAULT_SORT}
+            onSort={vi.fn()}
+            onSelect={vi.fn()}
+          />
+        </div>
+      );
+    }
+
+    renderWithProviders(<PhoneTableHarness />);
+
+    const firstWrap = document.querySelector<HTMLDivElement>(".phone-table-wrap")!;
+    Object.defineProperty(firstWrap, "clientHeight", { configurable: true, value: 400 });
+    firstWrap.scrollTop = 2400;
+    fireEvent.scroll(firstWrap);
+    expect(document.querySelector('tr[data-row="200045"]')).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "2행으로 축소" }));
+    expect(document.querySelectorAll("tr[data-row]")).toHaveLength(2);
+    expect(document.querySelector('tr[data-row="200000"]')).not.toBeNull();
+    expect(document.querySelector('tr[data-row="200001"]')).not.toBeNull();
+    expect(document.querySelector<HTMLDivElement>(".phone-table-wrap")).toBe(firstWrap);
+
+    fireEvent.click(screen.getByRole("button", { name: "0행으로 비우기" }));
+    expect(document.querySelector(".phone-table-wrap")).toBeNull();
+    expect(disconnected).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "60행 복원" }));
+    const remountedWrap = document.querySelector<HTMLDivElement>(".phone-table-wrap")!;
+    expect(remountedWrap).not.toBe(firstWrap);
+    expect(observed.at(-1)).toBe(remountedWrap);
+
+    Object.defineProperty(remountedWrap, "clientHeight", { configurable: true, value: 400 });
+    remountedWrap.scrollTop = 2400;
+    fireEvent.scroll(remountedWrap);
+    expect(document.querySelector('tr[data-row="200045"]')).not.toBeNull();
+  } finally {
+    globalThis.ResizeObserver = OriginalResizeObserver;
+  }
 });

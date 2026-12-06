@@ -360,25 +360,37 @@ test("좁은 차트 폭에서 총잔량 4모드 레전드 이름·값·단위가
   );
 
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto("/?symbol=005930&period=5m");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  const totalsRow = page.locator("[data-indicator-row='qt']");
-  await expect(totalsRow).toContainText("총잔량");
-
-  const modeExpectations: readonly (readonly [buttonName: (typeof UNIT_BUTTONS)[number], expectedText: string])[] = [
-    ["잔량(주)", formatVolume(ASK_SHARES)],
-    ["금액(억 원)", formatEokAmount(ASK_WON)],
-    ["밀도(억 원/1%)", "/1%"],
-    ["소화 시간(분/1%)", "분/1%"],
+  const modeExpectations: readonly (readonly [unit: "shares" | "won" | "density" | "turnover", label: (typeof UNIT_BUTTONS)[number], expectedText: string])[] = [
+    ["shares", "잔량(주)", formatVolume(ASK_SHARES)],
+    ["won", "금액(억 원)", formatEokAmount(ASK_WON)],
+    ["density", "밀도(억 원/1%)", "/1%"],
+    ["turnover", "소화 시간(분/1%)", "분/1%"],
   ];
 
-  for (const [buttonName, expectedText] of modeExpectations) {
-    await totalsRow.locator("[data-indicator-edit]").click();
-    const popover = page.getByRole("dialog");
-    await expect(popover).toBeVisible();
-    await assertUnitGridNoOverlap(popover, `narrow-popover ${buttonName}`);
-    await popover.getByRole("button", { name: buttonName, exact: true }).click();
-    await page.keyboard.press("Escape");
+  for (const [unit, buttonName, expectedText] of modeExpectations) {
+    await page.addInitScript((nextUnit) => {
+      localStorage.setItem(
+        "vally.phone.state",
+        JSON.stringify({
+          symbol: "005930",
+          period: "5m",
+          lastMinute: "5m",
+          priceAlerts: [],
+          chartSettings: {
+            v: 2,
+            style: "candle",
+            scale: "normal",
+            compare: [],
+            indicators: [{ id: "qt", spec: { kind: "quoteTotals", unit: nextUnit }, panel: "quotes", visible: true, style: { colors: ["ind-1"], width: 1 } }],
+            panels: [{ id: "quotes", stretch: 0.3 }],
+          },
+        }),
+      );
+    }, unit);
+    await page.goto("/?screen=stock&code=005930&period=5m");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    const totalsRow = page.locator("[data-indicator-row='qt']");
+    await expect(totalsRow).toContainText("총잔량");
     await expect(totalsRow).toContainText(expectedText);
 
     const legendIssues = await page.evaluate(() => {

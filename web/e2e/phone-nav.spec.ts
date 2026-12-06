@@ -16,74 +16,68 @@ const PUBLIC_SESSION: PublicSession = { provider: "google", createdAt: Date.pars
 
 test.use(PHONE);
 
-test("다섯 탭과 더보기 시트로 다섯 페이지를 오가고 행 높이가 52px 이상이다", async ({ page }) => {
+test("다섯 탭을 오가고 홈 기본 진입과 알림 화면, 뒤로 가기, 탐색 두 번 검색이 동작한다", async ({ page }) => {
   await page.goto("/");
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
   await expect(tabs.getByRole("button")).toHaveCount(5);
-  await expect(tabs.getByRole("button", { name: "차트", exact: true })).toHaveAttribute("aria-current", "page");
-
-  await tabs.getByRole("button", { name: "시장", exact: true }).click();
-  await expect(page).toHaveURL(/\/market$/);
-  await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-  await expect(tabs.getByRole("button", { name: "시장", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("link", { name: "작업 영역으로" })).toHaveCount(0);
-  await expect(page.locator(".page-frame-bar h1")).toHaveText("시장 종합");
-  expect(await page.locator(".page-frame-bar h1").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBe(20);
+  await expect(tabs.locator("[data-phone-tab='home']")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  await expect(page.locator("[data-phone-pane='home']").getByRole("button", { name: "종목 검색", exact: true })).toBeVisible();
   await expectNoHorizontalScroll(page);
 
-  await tabs.getByRole("button", { name: "더보기", exact: true }).click();
-  const more = page.getByRole("dialog", { name: "더보기", exact: true });
-  await expect(more).toBeVisible();
-  const rowHeights = await more.locator("div.overflow-y-auto > button").evaluateAll((nodes) => nodes.map((n) => Math.round(n.getBoundingClientRect().height)));
-  expect(rowHeights.length).toBeGreaterThanOrEqual(5);
-  for (const height of rowHeights) expect(height).toBeGreaterThanOrEqual(52);
-  await more.getByRole("button", { name: "히트맵", exact: true }).click();
+  await tabs.locator("[data-phone-tab='alerts']").click();
+  await expect(page).toHaveURL(/tab=alerts/);
+  await expect(tabs.locator("[data-phone-tab='alerts']")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("[data-phone-pane='alerts']")).toContainText("받은 알림이 없습니다");
+
+  await page.goBack();
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  await expect(tabs.locator("[data-phone-tab='home']")).toHaveAttribute("aria-current", "page");
+
+  await tabs.locator("[data-phone-tab='explore']").click();
+  await expect(page).toHaveURL(/tab=explore/);
+  await expect(tabs.locator("[data-phone-tab='explore']")).toHaveAttribute("aria-current", "page");
+
+  await tabs.locator("[data-phone-tab='explore']").click();
+  await expect(page.getByRole("dialog", { name: "종목 검색" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "종목 검색" })).toHaveCount(0);
+
+  await openPhoneMoreItem(page, "히트맵");
   await expect(page).toHaveURL(/\/heatmap$/);
   await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
-  await expect(tabs.getByRole("button", { name: "더보기", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(tabs.locator("[data-phone-tab='explore']")).toHaveAttribute("aria-current", "page");
 
   await openPhoneMoreItem(page, "ETF");
   await expect(page).toHaveURL(/\/etf$/);
   await expect(page.getByRole("main", { name: "ETF", exact: true })).toBeVisible();
-  await expect(tabs.getByRole("button", { name: "더보기", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(tabs.locator("[data-phone-tab='explore']")).toHaveAttribute("aria-current", "page");
 
   await openPhoneMoreItem(page, "매매 복기");
   await expect(page).toHaveURL(/\/journal$/);
   await expect(page.getByRole("main", { name: "매매 복기", exact: true })).toBeVisible();
-  await expect(tabs.getByRole("button", { name: "더보기", exact: true })).toHaveAttribute("aria-current", "page");
-
-  await tabs.getByRole("button", { name: "차트", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(cell(page)).toBeVisible();
-  await expect(tabs.getByRole("button", { name: "차트", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(tabs.locator("[data-phone-tab='me']")).toHaveAttribute("aria-current", "page");
 });
 
-test("관심종목·스크리너 겹침이 열린 채 다른 페이지로 가면 겹침이 닫히고 차트 탭으로 돌아오면 차트가 보인다", async ({ page }) => {
+test("관심종목·스크리너가 열린 채 다른 탭으로 가면 숨겨지고 종목 화면으로 돌아오면 차트가 보인다", async ({ page }) => {
   await page.goto("/");
-  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
 
-  await tabs.getByRole("button", { name: "관심종목", exact: true }).click();
+  await tabs.locator("[data-phone-tab='watch']").click();
   await expect(page.locator("section[aria-label='관심종목']")).toBeVisible();
-  await expect(tabs.getByRole("button", { name: "관심종목", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(tabs.locator("[data-phone-tab='watch']")).toHaveAttribute("aria-current", "page");
 
-  await tabs.getByRole("button", { name: "시장", exact: true }).click();
-  await expect(page).toHaveURL(/\/market$/);
-  await expect(page.locator("section[aria-label='관심종목']")).toHaveCount(0);
-
-  await tabs.getByRole("button", { name: "차트", exact: true }).click();
-  await expect(page).toHaveURL(/\/$/);
-  await expect(page.locator("section[aria-label='관심종목']")).toHaveCount(0);
-  await expect(tabs.getByRole("button", { name: "차트", exact: true })).toHaveAttribute("aria-current", "page");
+  await tabs.locator("[data-phone-tab='home']").click();
+  await expect(page.locator("section[aria-label='관심종목']")).toBeHidden();
 
   await openPhoneMoreItem(page, "스크리너");
   await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
-  await tabs.getByRole("button", { name: "시장", exact: true }).click();
+  await tabs.locator("[data-phone-tab='me']").click();
   await expect(page.locator("aside[aria-label='스크리너']")).toHaveCount(0);
-  await tabs.getByRole("button", { name: "차트", exact: true }).click();
-  await expect(page.locator("aside[aria-label='스크리너']")).toHaveCount(0);
-  await expect(tabs.getByRole("button", { name: "차트", exact: true })).toHaveAttribute("aria-current", "page");
+
+  await page.goto("/?screen=stock");
+  await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 });
 
 test("랜딩과 로그아웃 화면에는 하단 탭 줄이 없다", async ({ page, scenario }) => {
@@ -98,18 +92,20 @@ test("랜딩과 로그아웃 화면에는 하단 탭 줄이 없다", async ({ pa
   await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toHaveCount(0);
 });
 
-test("공개 모드에서도 더보기 시트에 계정 카드와 차트 이미지 내려받기가 있다", async ({ page, scenario }) => {
+test("공개 모드에서도 내 것 탭에 계정 카드와 설정이 있고 종목 머리에 차트 이미지 내려받기가 있다", async ({ page, scenario }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);
   await page.goto("/market");
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "더보기", exact: true }).click();
-  const more = page.getByRole("dialog", { name: "더보기", exact: true });
-  await expect(more).toBeVisible();
-  await expect(more.getByRole("region", { name: "계정" })).toBeVisible();
-  await expect(more.getByRole("button", { name: "계정 설정", exact: true })).toBeVisible();
-  await expect(more.getByRole("button", { name: "일반 · 화면 설정", exact: true })).toBeVisible();
-  await expect(more.getByRole("button", { name: "모으기", exact: true })).toHaveCount(0);
-  await expect(more.getByRole("button", { name: "차트 이미지 내려받기", exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='me']").click();
+  const mePane = page.locator("[data-phone-pane='me']");
+  await expect(mePane).toBeVisible();
+  await expect(mePane.getByRole("region", { name: "계정" })).toBeVisible();
+  await expect(mePane.getByRole("button", { name: "계정 설정", exact: true })).toBeVisible();
+  await expect(mePane.getByRole("button", { name: "일반 · 화면 설정", exact: true })).toBeVisible();
+
+  await page.goto("/?screen=stock");
+  await page.getByRole("button", { name: "종목 더 보기", exact: true }).click();
+  await expect(page.getByRole("menu", { name: "종목 더 보기", exact: true }).getByRole("menuitem", { name: "차트 이미지 내려받기", exact: true })).toBeVisible();
 });
 
 test("페이지 자료가 늦게 도착해도 하단 탭 줄 위치가 밀리지 않는다", async ({ page, scenario }) => {

@@ -19,6 +19,7 @@ import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
 import { useReplayData } from "../replay-core/useReplayData";
+import { getPhoneChart, usePhoneChartSnapshot } from "../surface/surfacePort";
 import { shouldStopTickReplayOnLayout } from "./scope";
 import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
@@ -78,13 +79,21 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
   const groupSymbols = useLayoutStore((s) => s.groupSymbols);
   const layoutSession = useLayoutStore((s) => s.session);
   const venue = useVenue();
+  const phoneChart = usePhoneChartSnapshot();
 
+  const targetIsPhoneRef = useRef(getPhoneChart()?.snapshot.cellId === target.cellId);
   const initialLayoutRef = useRef({ id: layout.id, session: layoutSession, venue });
   const attachedRef = useRef(false);
   const controlUnsubRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const initial = initialLayoutRef.current;
+    if (targetIsPhoneRef.current) {
+      if (venue !== initial.venue || phoneChart === null || phoneChart.symbol !== target.symbol) {
+        useTickReplayStore.getState().stop();
+      }
+      return;
+    }
     if (
       layout.id !== initial.id
       || layoutSession !== initial.session
@@ -93,7 +102,7 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
     ) {
       useTickReplayStore.getState().stop();
     }
-  }, [layout, groupSymbols, layoutSession, venue, target]);
+  }, [layout, groupSymbols, layoutSession, venue, target, phoneChart]);
 
   useEffect(() => {
     const store = useTickReplayStore.getState();

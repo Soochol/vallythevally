@@ -437,7 +437,7 @@ test("390px 모바일 화면과 기존 계정에서는 투어가 자동으로 �
   seedFreshPublicAccount(scenario);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.getByTestId("coach-tour")).toHaveCount(0);
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { coach?: string } | undefined)?.coach).toBe("pending");
 

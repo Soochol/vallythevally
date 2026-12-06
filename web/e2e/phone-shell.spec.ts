@@ -1,19 +1,24 @@
 import { DEFAULT_LAYOUT_ID, expect, test } from "./harness";
-import { emulateSafeArea, expectNoHorizontalScroll, expectSafeAreaRespected, openPhoneMoreItem, PHONE, SAFE_AREA } from "./phone";
+import { emulateSafeArea, expectNoHorizontalScroll, expectSafeAreaRespected, openPhoneMoreItem, openPhoneSearch, PHONE, SAFE_AREA } from "./phone";
 
 test.use(PHONE);
 
-test("작업 영역 머리와 탭 줄이 safe-area 안에 놓이고 탭 단추 높이가 48px 이상이다", async ({ page }) => {
+test("홈 머리와 다섯 탭 줄, 종목 머리가 safe-area 안에 놓이고 탭 단추 높이가 48px 이상이다", async ({ page }) => {
   await page.goto("/");
   await emulateSafeArea(page);
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-  const header = page.locator("[class*='grid-area:mhead']");
+  const homeHeader = page.locator("[data-phone-pane='home'] .phone-shell-header");
   await expectSafeAreaRespected(page, tabs);
-  await expectSafeAreaRespected(page, header);
+  await expectSafeAreaRespected(page, homeHeader);
   await expectNoHorizontalScroll(page);
   const buttonHeights = await tabs.getByRole("button").evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
   expect(buttonHeights.length).toBe(5);
   for (const height of buttonHeights) expect(height).toBeGreaterThanOrEqual(48);
+
+  await page.goto("/?screen=stock");
+  await emulateSafeArea(page);
+  await expectSafeAreaRespected(page, page.getByTestId("phone-stock-header"));
+  await expectNoHorizontalScroll(page);
 });
 
 test("관심종목 화면이 safe-area 안에 놓인다", async ({ page, scenario }) => {
@@ -24,7 +29,7 @@ test("관심종목 화면이 safe-area 안에 놓인다", async ({ page, scenari
   });
   await page.goto("/");
   await emulateSafeArea(page);
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='watch']").click();
   const watch = page.locator("section[aria-label='관심종목']");
   await expect(watch).toContainText("삼성전자");
   await expectSafeAreaRespected(page, watch);
@@ -48,7 +53,7 @@ test("토스트가 탭 줄과 safe-area 위에 놓인다", async ({ page, scenar
   });
   await page.goto("/");
   await emulateSafeArea(page);
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='watch']").click();
   const watch = page.locator("section[aria-label='관심종목']");
   await watch.getByRole("button", { name: "편집" }).click();
   await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
@@ -63,7 +68,7 @@ test("토스트가 탭 줄과 safe-area 위에 놓인다", async ({ page, scenar
 test("검색 시트와 시스템 설정 시트가 safe-area 안에 놓인다", async ({ page }) => {
   await page.goto("/");
   await emulateSafeArea(page);
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "검색" }).click();
+  await openPhoneSearch(page);
   const searchDialog = page.getByRole("dialog", { name: "종목 검색" });
   await expectSafeAreaRespected(page, searchDialog);
   await page.keyboard.press("Escape");
@@ -109,7 +114,7 @@ test("배너와 저장 실패 띠가 safe-area 안에 놓인다", async ({ page,
     }
     return route.fallback();
   });
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='watch']").click();
   const watch = page.locator("section[aria-label='관심종목']");
   await watch.getByRole("button", { name: "편집" }).click();
   await watch.getByRole("button", { name: "삼성전자 행 동작" }).click();
@@ -118,28 +123,32 @@ test("배너와 저장 실패 띠가 safe-area 안에 놓인다", async ({ page,
   await expectSafeAreaRespected(page, page.getByTestId("phone-save-band"));
 });
 
-test("env가 0일 때 치수가 유지되고 굵은 포인터 전역 터치 CSS가 적용된다", async ({ page }) => {
-  await page.goto("/");
+test("env가 0일 때 전체 폭 하단 탭 줄 치수가 유지되고 굵은 포인터 전역 터치 CSS가 적용된다", async ({ page }) => {
+  await page.goto("/?tab=home");
   const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
   await expect(tabs).toBeVisible();
   const geometry = await page.evaluate(() => {
     const nav = document.querySelector("nav[aria-label='휴대폰 탭']")!;
-    const btn = nav.querySelector("button")!;
+    const activeBtn = nav.querySelector("button[aria-current='page']")!;
     const shell = document.querySelector(".app-shell")!;
     const navRect = nav.getBoundingClientRect();
     const shellStyle = getComputedStyle(shell);
-    const btnStyle = getComputedStyle(btn);
+    const btnStyle = getComputedStyle(activeBtn);
     return {
+      navWidth: Math.round(navRect.width),
       navHeight: Math.round(navRect.height),
       navBottomGap: Math.round(window.innerHeight - navRect.bottom),
+      activeBorderTopWidth: parseFloat(btnStyle.borderTopWidth),
       shellPaddingTop: parseFloat(shellStyle.paddingTop),
       touchAction: btnStyle.touchAction,
       overscrollY: shellStyle.overscrollBehaviorY,
       viewportContent: document.querySelector("meta[name='viewport']")?.getAttribute("content") ?? "",
     };
   });
-  expect(geometry.navHeight).toBe(48);
-  expect(geometry.navBottomGap).toBe(4);
+  expect(geometry.navWidth).toBe(390);
+  expect(geometry.navHeight).toBeGreaterThanOrEqual(56);
+  expect(geometry.navBottomGap).toBe(0);
+  expect(geometry.activeBorderTopWidth).toBe(2);
   expect(geometry.shellPaddingTop).toBe(0);
   expect(geometry.touchAction).toBe("manipulation");
   expect(geometry.overscrollY).toBe("none");
