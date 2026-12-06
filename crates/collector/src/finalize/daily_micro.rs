@@ -369,11 +369,16 @@ fn read_registered_stocks(day_store: &Path) -> io::Result<BTreeSet<String>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
         Err(error) => return Err(error),
     };
-    if complete.format_version != COMPLETE_FORMAT_VERSION {
+    let Some(format_version) = complete.format_version else {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 format_version이 없다"));
+    };
+    if format_version != COMPLETE_FORMAT_VERSION {
         return Ok(BTreeSet::new());
     }
-    Ok(complete
-        .stocks
+    let Some(stocks) = complete.stocks else {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 stocks가 없다"));
+    };
+    Ok(stocks
         .into_iter()
         .filter(|stock| stock.registered && StockCode::parse(&stock.code).is_ok())
         .map(|stock| stock.code)

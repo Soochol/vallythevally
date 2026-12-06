@@ -92,7 +92,20 @@ pub fn swap_directory(temporary: &Path, published: &Path, replaced_prefix: &str)
     sync_dir(parent)
 }
 
+pub fn recover_interrupted_dir_swap(parent: &Path, base_name: &str, replaced_suffix: &str, ready_marker: Option<&str>) -> io::Result<()> {
+    recover_interrupted_dir_swaps_matching(parent, replaced_suffix, ready_marker, Some(base_name))
+}
+
 pub fn recover_interrupted_dir_swaps(parent: &Path, replaced_suffix: &str, ready_marker: Option<&str>) -> io::Result<()> {
+    recover_interrupted_dir_swaps_matching(parent, replaced_suffix, ready_marker, None)
+}
+
+fn recover_interrupted_dir_swaps_matching(
+    parent: &Path,
+    replaced_suffix: &str,
+    ready_marker: Option<&str>,
+    only_base_name: Option<&str>,
+) -> io::Result<()> {
     let entries = match fs::read_dir(parent) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -104,7 +117,7 @@ pub fn recover_interrupted_dir_swaps(parent: &Path, replaced_suffix: &str, ready
         let file_name = entry.file_name();
         let Some(name) = file_name.to_str() else { continue };
         let Some((base_name, _)) = name.split_once(replaced_suffix) else { continue };
-        if base_name.is_empty() {
+        if base_name.is_empty() || only_base_name.is_some_and(|wanted| wanted != base_name) {
             continue;
         }
         grouped.entry(base_name.to_owned()).or_default().push(entry.path());

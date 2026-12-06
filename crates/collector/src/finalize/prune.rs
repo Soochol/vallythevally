@@ -256,9 +256,12 @@ pub fn read_day_facts(data_dir: &Path, date: u32) -> DayFacts {
     let (complete, recorded_raw) = match read_complete_record(&folder) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => (CompleteState::Missing, None),
         Err(_) => (CompleteState::Unreadable, None),
-        Ok(record) if record.format_version != COMPLETE_FORMAT_VERSION => (CompleteState::Unreadable, None),
-        Ok(record) if record.verify.passed => (CompleteState::Verified, record.raw_files),
-        Ok(_) => (CompleteState::Failed, None),
+        Ok(record) if record.format_version.is_some_and(|version| version != COMPLETE_FORMAT_VERSION) => (CompleteState::Unreadable, None),
+        Ok(record) => match record.verify {
+            Some(verify) if verify.passed => (CompleteState::Verified, record.raw_files),
+            Some(_) => (CompleteState::Failed, None),
+            None => (CompleteState::Unreadable, None),
+        },
     };
     let verify = fs::read(folder.join(VERIFY_FILE_NAME)).ok().and_then(|bytes| serde_json::from_slice::<VerifyLines>(&bytes).ok());
     let complete = match (complete, verify.as_ref().and_then(|verify| verify.passed)) {

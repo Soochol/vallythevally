@@ -10,7 +10,7 @@ use server::shared_data::{
     encode_day, encode_quote_day,
 };
 
-use crate::fs_util::{ArchiveLock, recover_interrupted_dir_swaps, swap_directory, sync_dir, write_atomically};
+use crate::fs_util::{ArchiveLock, recover_interrupted_dir_swaps, remove_path_if_exists, swap_directory, sync_dir, write_atomically};
 
 pub const CLOSE_AFTER_MS_OF_DAY: u32 = 20 * 60 * 60 * 1000;
 pub const MINUTE_JSONL_RETAIN_DAYS: usize = 7;
@@ -88,7 +88,7 @@ pub fn publish_quote_day(
     } else {
         fs::create_dir_all(&root)?;
         let temp_dir = root.join(format!(".{date_str}.quote.tmp-{}", std::process::id()));
-        remove_if_exists(&temp_dir)?;
+        remove_path_if_exists(&temp_dir)?;
         fs::create_dir(&temp_dir)?;
         let write_result = (|| -> io::Result<()> {
             for (file_name, bytes) in &encoded_periods {
@@ -101,7 +101,7 @@ pub fn publish_quote_day(
             sync_dir(&root)
         })();
         if let Err(error) = write_result {
-            let _ = remove_if_exists(&temp_dir);
+            let _ = remove_path_if_exists(&temp_dir);
             return Err(error);
         }
     }
@@ -201,7 +201,7 @@ pub fn prune_archives(shared_dir: &Path, today: u32) -> io::Result<PruneReport> 
             remaining_minute_closed.insert(day);
         }
         if !has_minute && !has_quote {
-            remove_if_exists(&day_dir)?;
+            remove_path_if_exists(&day_dir)?;
             report.removed_closed_dirs += 1;
         }
     }
@@ -217,7 +217,7 @@ pub fn prune_archives(shared_dir: &Path, today: u32) -> io::Result<PruneReport> 
         let beyond_window = remaining_minute_closed.len() >= ClosedMinutePeriod::MAX_RETAIN_DAYS
             && oldest_closed.is_some_and(|oldest| day < oldest);
         if is_closed || beyond_window {
-            remove_if_exists(&minute_root.join(day.to_string()))?;
+            remove_path_if_exists(&minute_root.join(day.to_string()))?;
             report.removed_jsonl_dirs += 1;
         }
     }
@@ -244,7 +244,7 @@ fn close_day_locked(shared_dir: &Path, date: u32, kst_date: KstDate, written_at:
     let root = closed_root(shared_dir);
     fs::create_dir_all(&root)?;
     let temp_dir = root.join(format!(".{date_str}.tmp-{}", std::process::id()));
-    remove_if_exists(&temp_dir)?;
+    remove_path_if_exists(&temp_dir)?;
     fs::create_dir(&temp_dir)?;
 
     let write_result = (|| -> io::Result<()> {
@@ -275,7 +275,7 @@ fn close_day_locked(shared_dir: &Path, date: u32, kst_date: KstDate, written_at:
             skipped_files: read.skipped_files,
         }),
         Err(error) => {
-            let _ = remove_if_exists(&temp_dir);
+            let _ = remove_path_if_exists(&temp_dir);
             Err(error)
         }
     }
@@ -451,7 +451,7 @@ fn remove_matching_entries(root: &Path, mut matches: impl FnMut(&str) -> bool) -
         let file_name = entry.file_name();
         let Some(name) = file_name.to_str() else { continue };
         if matches(name) {
-            remove_if_exists(&entry.path())?;
+            remove_path_if_exists(&entry.path())?;
         }
     }
     Ok(())
@@ -463,15 +463,6 @@ fn has_any_minute_bin_file(day_dir: &Path) -> bool {
 
 fn has_any_quote_bin_file(day_dir: &Path) -> bool {
     ClosedMinutePeriod::ALL.iter().any(|&period| day_dir.join(closed_quote_file_name(period)).is_file())
-}
-
-fn remove_if_exists(path: &Path) -> io::Result<()> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    if metadata.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
 }
 
 fn parse_date_u32(date: u32) -> io::Result<KstDate> {

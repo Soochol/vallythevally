@@ -22,10 +22,18 @@ const DATE_FOLDER_LEN: usize = 8;
 
 #[derive(Deserialize)]
 pub(super) struct CompleteRecord {
-    pub format_version: u32,
-    pub verify: CompleteVerify,
+    #[serde(default)]
+    pub format_version: Option<u32>,
+    #[serde(default)]
+    pub verify: Option<CompleteVerify>,
     #[serde(default)]
     pub raw_files: Option<RawFiles>,
+    #[serde(default)]
+    pub stocks: Option<Vec<CompleteStock>>,
+}
+
+pub(super) struct VerifiedComplete {
+    pub verify: CompleteVerify,
     pub stocks: Vec<CompleteStock>,
 }
 
@@ -59,18 +67,27 @@ pub(super) fn read_complete_record(day_store: &Path) -> io::Result<CompleteRecor
     serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-pub(super) fn read_verified_complete(data_dir: &Path, date: u32) -> io::Result<CompleteRecord> {
+pub(super) fn read_verified_complete(data_dir: &Path, date: u32) -> io::Result<VerifiedComplete> {
     let complete = read_complete_record(&store_dir(data_dir, date))?;
-    if complete.format_version != COMPLETE_FORMAT_VERSION {
+    let Some(format_version) = complete.format_version else {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 format_version이 없다"));
+    };
+    if format_version != COMPLETE_FORMAT_VERSION {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("complete.json 형식 버전이 맞지 않는다: {}", complete.format_version),
+            format!("complete.json 형식 버전이 맞지 않는다: {format_version}"),
         ));
     }
-    if !complete.verify.passed {
+    let Some(verify) = complete.verify else {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 verify가 없다"));
+    };
+    if !verify.passed {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "원문 대조를 통과하지 못한 complete.json이다"));
     }
-    Ok(complete)
+    let Some(stocks) = complete.stocks else {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 stocks가 없다"));
+    };
+    Ok(VerifiedComplete { verify, stocks })
 }
 
 pub(super) fn list_complete_days(data_dir: &Path) -> io::Result<Vec<u32>> {
@@ -202,42 +219,8 @@ fn store_root(data_dir: &Path) -> PathBuf {
     store_dir(data_dir, 0).parent().expect("저장소 폴더에는 부모가 있다").to_path_buf()
 }
 
-fn replaced_dirs(data_dir: &Path, date: u32) -> io::Result<Vec<PathBuf>> {
-    let prefix = format!("{date}{REPLACED_SUFFIX}");
-    let mut found = Vec::new();
-    let entries = match fs::read_dir(store_root(data_dir)) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(found),
-        Err(error) => return Err(error),
-    };
-    for entry in entries {
-        let path = entry?.path();
-        if path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.starts_with(&prefix)) {
-            found.push(path);
-        }
-    }
-    found.sort();
-    Ok(found)
-}
-
 pub fn recover_interrupted_swap(data_dir: &Path, date: u32) -> io::Result<()> {
-    let published = store_dir(data_dir, date);
-    let temporary = temporary_store_dir(data_dir, date);
-    let replaced = replaced_dirs(data_dir, date)?;
-    if replaced.is_empty() {
-        return Ok(());
-    }
-    if published.is_dir() {
-        replaced.iter().try_for_each(fs::remove_dir_all)?;
-    } else if temporary.join(COMPLETE_FILE_NAME).is_file() {
-        fs::rename(&temporary, &published)?;
-        replaced.iter().try_for_each(fs::remove_dir_all)?;
-    } else {
-        let (newest, older) = replaced.split_last().expect("비어 있지 않다");
-        fs::rename(newest, &published)?;
-        older.iter().try_for_each(fs::remove_dir_all)?;
-    }
-    crate::fs_util::sync_dir(&store_root(data_dir))
+    crate::fs_util::recover_interrupted_dir_swap(&store_root(data_dir), &date.to_string(), REPLACED_SUFFIX, Some(COMPLETE_FILE_NAME))
 }
 
 pub fn recover_all_interrupted_swaps(data_dir: &Path) -> io::Result<()> {

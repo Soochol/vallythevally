@@ -14,7 +14,7 @@ use std::thread;
 use domain::StockCode;
 use server::shared_data::micro_minutes::{self, DayBounds, MicroMinuteRow, StockMinuteFolder};
 
-use super::complete::{CompleteRecord, REPLACED_SUFFIX, list_complete_days, read_verified_complete};
+use super::complete::{REPLACED_SUFFIX, VerifiedComplete, list_complete_days, read_verified_complete};
 use super::store_dir;
 use crate::fs_util::{ArchiveLock, recover_interrupted_dir_swaps, remove_entries_with_prefix, remove_path_if_exists, swap_directory};
 
@@ -220,7 +220,7 @@ fn acquire_and_clean_root(root: &Path) -> io::Result<ArchiveLock> {
     Ok(lock)
 }
 
-fn read_micro_minutes_complete(data_dir: &Path, date: u32) -> io::Result<(CompleteRecord, usize)> {
+fn read_micro_minutes_complete(data_dir: &Path, date: u32) -> io::Result<(VerifiedComplete, usize)> {
     let verified = read_verified_complete(data_dir, date)?;
     let raw_buckets = verified
         .verify
@@ -247,7 +247,7 @@ fn should_skip_existing_day(day_dir: &Path, overwrite: bool) -> io::Result<bool>
 
 fn write_micro_minutes_locked(
     job: &WriteJob<'_>,
-    verified: CompleteRecord,
+    verified: VerifiedComplete,
     on_bucket_written: &(impl Fn(usize) -> io::Result<()> + Sync),
 ) -> io::Result<MicroMinutesReport> {
     let allowed_stocks = collect_allowed_stocks(verified);
@@ -257,17 +257,19 @@ fn write_micro_minutes_locked(
     remove_path_if_exists(&tmp_dir)?;
     fs::create_dir_all(&tmp_dir)?;
 
-    let stats = match build_day_in_tmp(job, &tmp_dir, &allowed_stocks, on_bucket_written) {
+    let final_dir = micro_minutes::day_dir(job.shared_dir, &date_text);
+    let replaced_prefix = format!("{date_text}{REPLACED_SUFFIX}");
+    let stats = match (|| -> io::Result<BuildStats> {
+        let stats = build_day_in_tmp(job, &tmp_dir, &allowed_stocks, on_bucket_written)?;
+        swap_directory(&tmp_dir, &final_dir, &replaced_prefix)?;
+        Ok(stats)
+    })() {
         Ok(stats) => stats,
         Err(error) => {
             let _ = remove_path_if_exists(&tmp_dir);
             return Err(error);
         }
     };
-
-    let final_dir = micro_minutes::day_dir(job.shared_dir, &date_text);
-    let replaced_prefix = format!("{date_text}{REPLACED_SUFFIX}");
-    swap_directory(&tmp_dir, &final_dir, &replaced_prefix)?;
     remove_entries_with_prefix(&root, &replaced_prefix);
 
     Ok(MicroMinutesReport {
@@ -280,7 +282,7 @@ fn write_micro_minutes_locked(
     })
 }
 
-fn collect_allowed_stocks(verified: CompleteRecord) -> BTreeSet<String> {
+fn collect_allowed_stocks(verified: VerifiedComplete) -> BTreeSet<String> {
     verified
         .stocks
         .into_iter()
@@ -298,21 +300,21 @@ fn build_day_in_tmp(
     if allowed_stocks.is_empty() {
         return Ok(BuildStats { stocks: 0, rows: 0, files: 0, bytes: 0 });
     }
-    let raw_files = scan::collect_raw_bucket_names(job.day_store, job.raw_buckets)?;
-    if raw_files.is_empty() {
+    let raw_buckets = scan::collect_raw_buckets(job.day_store, job.raw_buckets)?;
+    if raw_buckets.is_empty() {
         return Ok(BuildStats { stocks: 0, rows: 0, files: 0, bytes: 0 });
     }
 
     let spill_dir = tmp_dir.join(SPILL_FOLDER);
     fs::create_dir_all(&spill_dir)?;
 
-    let scan_workers = job.threads.max(1).min(raw_files.len());
+    let scan_workers = job.threads.max(1).min(raw_buckets.len());
     let next_raw = AtomicUsize::new(0);
     let scan_failure: Mutex<Option<io::Error>> = Mutex::new(None);
     let touched_buckets: Mutex<BTreeSet<usize>> = Mutex::new(BTreeSet::new());
 
     thread::scope(|scope| {
-        let raw_files_ref = &raw_files;
+        let raw_buckets_ref = &raw_buckets;
         let spill_dir_ref = &spill_dir;
         let next_raw_ref = &next_raw;
         let scan_failure_ref = &scan_failure;
@@ -325,8 +327,8 @@ fn build_day_in_tmp(
                         return;
                     }
                     let index = next_raw_ref.fetch_add(1, Ordering::Relaxed);
-                    let Some(file_name) = raw_files_ref.get(index) else { break };
-                    match process_raw_bucket(job, file_name, allowed_stocks, spill_dir_ref, worker_id) {
+                    let Some(&raw_bucket) = raw_buckets_ref.get(index) else { break };
+                    match process_raw_bucket(job, raw_bucket, allowed_stocks, spill_dir_ref, worker_id) {
                         Ok(buckets) => local_touched.extend(buckets),
                         Err(error) => {
                             scan_failure_ref.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert(error);
@@ -399,13 +401,14 @@ fn build_day_in_tmp(
 
 fn process_raw_bucket(
     job: &WriteJob<'_>,
-    file_name: &str,
+    raw_bucket: usize,
     allowed_stocks: &BTreeSet<String>,
     spill_dir: &Path,
     worker_id: usize,
 ) -> io::Result<BTreeSet<usize>> {
     let mut stocks: BTreeMap<String, StockMinuteFolder> = BTreeMap::new();
-    scan::scan_bucket_types(job.day_store, file_name, &job.bounds, allowed_stocks, &mut stocks)?;
+    let scope = scan::RawBucketScope { bucket: raw_bucket, total: job.raw_buckets };
+    scan::scan_bucket_types(job.day_store, scope, &job.bounds, allowed_stocks, &mut stocks)?;
 
     let mut by_output_bucket: BTreeMap<usize, Vec<MicroMinuteRow>> = BTreeMap::new();
     for (symbol, folder) in stocks {
