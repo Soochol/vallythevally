@@ -42,17 +42,26 @@ interface KeyPresenceState {
 
 const EMPTY = { listings: [] as readonly EngineKeyListing[], keys: [] as readonly PresenceKey[], appOnlyAccounts: [] as readonly AppOnlyAccountListing[], pool: null, seats: new Map<string, string>(), overflow: new Set<string>(), views: {}, accounts: {}, owners: {} };
 
+function holdsAccount(disabled: boolean, view: EngineKeyView | null, owner: KeyOwner): boolean {
+  return !disabled && view?.type !== "disabled" && view?.type !== "blocked" && owner !== "elsewhere" && owner !== "taken_over";
+}
+
 function derive(listings: readonly EngineKeyListing[], views: KeyPresenceState["views"], accounts: KeyPresenceState["accounts"], owners: KeyPresenceState["owners"]): PresenceKey[] {
-  return listings.map((listing) => ({
-    id: listing.id,
-    broker: listing.broker,
-    alias: listing.alias,
-    view: views[listing.id] ?? null,
-    owner: owners[listing.id]?.owner ?? "pending",
-    ownerDetail: owners[listing.id]?.detail ?? null,
-    account: accounts[listing.id] ?? null,
-    disabled: listing.disabled === true,
-  }));
+  return listings.map((listing) => {
+    const view = views[listing.id] ?? null;
+    const owner = owners[listing.id]?.owner ?? "pending";
+    const disabled = listing.disabled === true;
+    return {
+      id: listing.id,
+      broker: listing.broker,
+      alias: listing.alias,
+      view,
+      owner,
+      ownerDetail: owners[listing.id]?.detail ?? null,
+      account: holdsAccount(disabled, view, owner) ? (accounts[listing.id] ?? null) : null,
+      disabled,
+    };
+  });
 }
 
 function inferredOwner(view: EngineKeyView, current: OwnerRecord | undefined): KeyOwner | null {

@@ -11,7 +11,7 @@ import type { DeviceSigner } from "../feed/ticket";
 import type { EngineOrderEvent } from "../vault/engine/types";
 import { GatewayUnanswered } from "./client";
 import { GatewayOrders, memoryCommands } from "./orders";
-import { DirectCaller, type EngineChannel, EngineCaller, EngineTransport, GATEWAY_ACCOUNTS_WAIT_MS, ORDER_WAIT_MS, QUERY_WAIT_MS, RoutedCaller, type TransportDeps } from "./transport";
+import { DirectCaller, type EngineChannel, EngineCaller, EngineTransport, ORDER_WAIT_MS, QUERY_WAIT_MS, type TransportDeps } from "./transport";
 
 const NOW = Date.parse("2026-12-01T10:00:00+09:00");
 const KIWOOM = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
@@ -257,142 +257,18 @@ describe("엔진 호출기", () => {
   });
 });
 
-function routedRig(options: { direct?: boolean; rows?: { target: typeof KIWOOM; label: string }[]; engine?: boolean } = {}) {
-  const e = engineRig(options.rows ?? [{ target: KIWOOM, label: "주계좌" }]);
-  const gatewayCalls: GatewayCall[] = [];
-  let gatewayAnswer: (call: GatewayCall) => GatewayOutcome | Promise<GatewayOutcome> = () => err("not_connected");
-  const routed = new RoutedCaller(
-    { call: async (call) => (gatewayCalls.push(call), gatewayAnswer(call)) },
-    { engine: () => (options.engine === false ? null : e.caller), directOn: () => options.direct ?? true, setTimer: e.timers.setTimer, clearTimer: e.timers.clearTimer },
-  );
-  return { ...e, routed, gatewayCalls, setGateway: (answer: typeof gatewayAnswer) => (gatewayAnswer = answer) };
-}
-
-const GATEWAY_ACCOUNTS: GatewayReply = {
-  type: "accounts",
-  items: [
-    { target: OTHER_KIWOOM, label: "게이트웨이 키움", capabilities: BROKERS.kiwoom.trading },
-    { target: KIS, label: "한투", capabilities: BROKERS.kis.trading },
-    { target: KIWOOM, label: "중복", capabilities: BROKERS.kiwoom.trading },
-  ],
-  orderSwitch: true,
-};
-
-describe("계좌별 호출기", () => {
-  test("엔진이 아는 계좌는 엔진으로, 모르는 계좌는 게이트웨이로 보낸다", async () => {
-    const { routed, gatewayCalls, channel, answers, setGateway } = routedRig();
-    answers.balance = ok({ type: "balance", balance: { purchaseWon: 1, evaluationWon: 2, profitWon: 1 } });
-    setGateway(() => ok({ type: "holdings", items: [] }));
-    await routed.call({ type: "balance", target: KIWOOM });
-    await routed.call({ type: "holdings", target: OTHER_KIWOOM });
-    expect(channel.requests.map((request) => (request.message.query as { type: string }).type)).toEqual(["balance"]);
-    expect(gatewayCalls).toEqual([{ type: "holdings", target: OTHER_KIWOOM }]);
-  });
-
-  test("앱 전용 계좌는 어느 통로로도 보내지 않고 지원하지 않는다고 답한다", async () => {
-    const { routed, gatewayCalls, channel } = routedRig();
-    const outcomes = [
-      await routed.call({ type: "balance", target: KIS }),
-      await routed.call({ type: "order", order: signedOrder(KIS), cashOnly: true }),
-      await routed.call({ type: "buying_power", target: KIS, symbol: "005930", price: 71_000 }),
-    ];
-    expect(outcomes).toEqual([err("unsupported"), err("unsupported"), err("unsupported")]);
-    expect(gatewayCalls).toEqual([]);
-    expect(channel.requests).toEqual([]);
-  });
-
-  test("직결이 꺼져 있으면 모든 호출이 지금처럼 게이트웨이로 간다", async () => {
-    const { routed, gatewayCalls, channel, setGateway } = routedRig({ direct: false });
-    setGateway(() => ok({ type: "done" }));
-    const calls: GatewayCall[] = [
-      { type: "balance", target: KIWOOM },
-      { type: "balance", target: KIS },
-      { type: "order", order: signedOrder(), cashOnly: true },
-      { type: "order_switch", switch: { deviceKey: "D", enabled: true, signedAtMs: NOW, signature: "S" } },
-      { type: "accounts" },
-    ];
-    for (const call of calls) await routed.call(call);
-    expect(gatewayCalls).toEqual(calls);
-    expect(channel.requests).toEqual([]);
-  });
-
-  test("확정 호출은 그 주문을 보낸 통로로 가고, 모르는 주문은 엔진 계좌가 있으면 엔진으로 간다", async () => {
-    const { routed, gatewayCalls, channel, setGateway } = routedRig();
-    setGateway(() => ok({ type: "done" }));
-    await routed.call({ type: "order", order: signedOrder(KIWOOM, "order-key-engine-00001"), cashOnly: true });
-    await routed.call({ type: "order", order: signedOrder(OTHER_KIWOOM, "order-key-gateway-0001"), cashOnly: true });
-    const resolution = (idempotencyKey: string) => ({ type: "resolve_order", resolution: { deviceKey: "D", idempotencyKey, signedAtMs: NOW, signature: "S" } }) as const;
-    await routed.call(resolution("order-key-engine-00001"));
-    await routed.call(resolution("order-key-gateway-0001"));
-    await routed.call(resolution("order-key-unknown-0001"));
-    expect(channel.requests.map((request) => request.message.type)).toEqual(["order", "order_resolve", "order_resolve"]);
-    expect(gatewayCalls.map((call) => call.type)).toEqual(["order", "resolve_order"]);
-  });
-
-  test("주문 스위치는 직결이 켜지면 엔진으로만 가고, 엔진이 없으면 연결 안 됨으로 답한다", async () => {
-    const withEngine = routedRig();
-    const switchCall = { type: "order_switch", switch: { deviceKey: "D", enabled: true, signedAtMs: NOW, signature: "S" } } as const;
-    expect(await withEngine.routed.call(switchCall)).toEqual(ok({ type: "order_switch", enabled: true }));
-    expect(withEngine.gatewayCalls).toEqual([]);
-    const without = routedRig({ engine: false });
-    expect(await without.routed.call(switchCall)).toEqual(err("not_connected"));
-    expect(without.gatewayCalls).toEqual([]);
-  });
-
-  test("계좌 목록은 엔진 계좌를 앞에 두고 게이트웨이 계좌와 합치되 같은 계좌는 엔진 쪽을 두며 앱 전용 계좌도 남긴다", async () => {
-    const { routed, channel, setGateway } = routedRig();
-    setGateway(() => ok(GATEWAY_ACCOUNTS));
-    channel.fromVault({ type: "order_event", event: { type: "order_switch", enabled: true } });
-    const outcome = await routed.call({ type: "accounts" });
-    expect(outcome).toEqual(
-      ok({
-        type: "accounts",
-        items: [
-          { target: KIWOOM, label: "주계좌", capabilities: BROKERS.kiwoom.trading },
-          { target: OTHER_KIWOOM, label: "게이트웨이 키움", capabilities: BROKERS.kiwoom.trading },
-          { target: KIS, label: "한투", capabilities: BROKERS.kis.trading },
-        ],
-        orderSwitch: true,
-      }),
-    );
-  });
-
-  test("게이트웨이가 3초 안에 답하지 않거나 거절해도 엔진 계좌 목록은 그대로 나온다", async () => {
-    const hung = routedRig();
-    hung.setGateway(() => new Promise<GatewayOutcome>(() => undefined));
-    const pending = hung.routed.call({ type: "accounts" });
-    await flush();
-    hung.timers.advance(GATEWAY_ACCOUNTS_WAIT_MS);
-    const outcome = await pending;
-    expect(outcome.status === "ok" && outcome.reply.type === "accounts" ? outcome.reply.items.map((item) => item.target) : null).toEqual([KIWOOM]);
-    const refused = routedRig();
-    refused.setGateway(() => err("not_connected"));
-    const second = await refused.routed.call({ type: "accounts" });
-    expect(second.status === "ok" && second.reply.type === "accounts" ? second.reply.items : null).toHaveLength(1);
-  });
-
-  test("엔진 계좌가 없으면 게이트웨이 계좌 목록과 오류를 그대로 돌려주고 주문 스위치만 엔진 값으로 바꾼다", async () => {
-    const { routed, setGateway } = routedRig({ rows: [] });
-    setGateway(() => ok(GATEWAY_ACCOUNTS));
-    const outcome = await routed.call({ type: "accounts" });
-    expect(outcome).toEqual(ok({ ...GATEWAY_ACCOUNTS, orderSwitch: false } as GatewayReply));
-    setGateway(() => err("not_connected"));
-    expect(await routed.call({ type: "accounts" })).toEqual(err("not_connected"));
-  });
-});
-
 const signer: DeviceSigner = { publicKey: async () => new Uint8Array(65).fill(4), sign: async () => new Uint8Array(64).fill(1) };
 
 describe("엔진 호출기를 주문 어댑터에 꽂기", () => {
   function adapter() {
-    const r = routedRig();
-    const orders = new GatewayOrders({ gateway: r.routed, commands: memoryCommands(), signer, now: () => NOW, nameOf: async (code) => code });
+    const r = engineRig();
+    const orders = new GatewayOrders({ gateway: new DirectCaller({ engine: () => r.caller }), commands: memoryCommands(), signer, now: () => NOW, nameOf: async (code) => code });
     return { ...r, orders };
   }
   const place = { account: "kiwoom:5000000100", commandId: "cmd-00000000-0000-0000-0000-000000000001", code: "005930", side: "buy", quantity: 3, price: 71_500, venue: "combined", confirmHighValue: false } as const;
 
   test("상태·잔고·미체결·주문 가능 수량·주문이 엔진 답으로 끝까지 돈다", async () => {
-    const { orders, answers, gatewayCalls, channel } = adapter();
+    const { orders, answers, channel } = adapter();
     answers.holdings = ok({ type: "holdings", items: [{ symbol: "005930", quantity: 10, sellableQuantity: 10, averagePrice: 70_000, currentPrice: 71_000, evaluationWon: 710_000, profitWon: 10_000, credit: false }] });
     answers.balance = ok({ type: "balance", balance: { purchaseWon: 700_000, evaluationWon: 710_000, profitWon: 10_000 } });
     answers.open_orders = ok({ type: "open_orders", items: [] });
@@ -406,7 +282,6 @@ describe("엔진 호출기를 주문 어댑터에 꽂기", () => {
     expect((await orders.orderable("kiwoom:5000000100", "005930", "buy", 71_000)).cashQuantity).toBe(10);
     expect(await orders.place(place)).toMatchObject({ state: "accepted", orderNo: "0000777" });
     expect(channel.requests.filter((request) => request.message.type === "order")).toHaveLength(1);
-    expect(gatewayCalls.map((call) => call.type)).toEqual(["accounts"]);
   });
 
   test("응답이 오지 않은 주문은 unknown으로 남고 엔진 미체결 조회로 정리한 뒤에야 다시 주문한다", async () => {

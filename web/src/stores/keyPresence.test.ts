@@ -146,4 +146,33 @@ describe("키 보유 스토어", () => {
     state().setEngine("off");
     expect(hasDirectAccount(state())).toBe(false);
   });
+
+  test("배운 계좌는 키가 꺼지거나 다른 곳으로 넘어가거나 막히면 빠지고, 다시 쓸 수 있게 되면 사건 없이도 돌아온다", () => {
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    state().receiveEvent({ type: "key_account", key: A, account: "5000000100" });
+    state().receiveEvent(view(A, "ready"));
+    state().setOwner(A, "owned");
+    expect(hasDirectAccount(state())).toBe(true);
+
+    state().receiveEvent(view(A, "disabled"));
+    expect([state().keys[0]!.account, accountSignatureOf(state()), hasDirectAccount(state())]).toEqual([null, "", false]);
+    state().receiveEvent(view(A, "ready"));
+    expect(state().keys[0]!.account).toBe("5000000100");
+
+    state().receiveEvent({ type: "key", key: A, view: { type: "blocked", reason: "token_rejected", sinceMs: 3 } });
+    expect(hasDirectAccount(state())).toBe(false);
+    state().receiveEvent({ type: "key", key: A, view: { type: "blocked", reason: "in_use_elsewhere", sinceMs: 4 } });
+    expect(hasDirectAccount(state())).toBe(false);
+    state().receiveEvent(view(A, "ready"));
+    state().setOwner(A, "taken_over");
+    expect(hasDirectAccount(state())).toBe(false);
+    state().setOwner(A, "owned");
+    expect(accountSignatureOf(state())).toBe("kiwoom:5000000100");
+
+    state().receiveKeys([{ ...LIST[0]!, disabled: true }, LIST[1]!]);
+    expect(hasDirectAccount(state())).toBe(false);
+    state().receiveKeys(LIST);
+    expect(hasDirectAccount(state())).toBe(true);
+  });
 });

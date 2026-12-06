@@ -34,12 +34,27 @@ function release(): void {
   if (holders === 0) portfolio.stop();
 }
 
+export function reloadWhenLinkOpens(watchLink: ((listener: (view: { readonly link: string }) => void) => () => void) | undefined, reload: () => void): () => void {
+  let previous: string | null = null;
+  const stop = watchLink?.((view) => {
+    if (view.link === "open" && previous !== null && previous !== "open") reload();
+    previous = view.link;
+  });
+  return stop ?? (() => undefined);
+}
+
 export function usePortfolioAccounts(): PortfolioSnapshot {
   const signature = useKeyPresenceStore(accountSignatureOf);
   const seen = useRef(signature);
   useEffect(() => {
     acquire();
     return release;
+  }, []);
+  useEffect(() => {
+    const client = gatewayRuntime()?.client;
+    return reloadWhenLinkOpens(client === undefined ? undefined : (listener) => client.watchLink(listener), () => {
+      if (holders > 0) void portfolio.reload();
+    });
   }, []);
   useEffect(() => {
     if (seen.current === signature) return;

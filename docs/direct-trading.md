@@ -1,6 +1,6 @@
 # 직결 시세
 
-웹 키 사용자의 시세를 키 주인 브라우저의 엔진에서 직접 받는 경로다. 금고 출처의 숨은 iframe 안 `tikk-engine` SharedWorker가 `direct-engine`(WASM)을 돌리고, 앱은 `postMessage`로만 말한다. 금고와 엔진 규약은 [`vault.md`](vault.md)를 따른다.
+웹 키 사용자의 시세와 키움 계좌의 조회·주문을 키 주인 브라우저의 엔진에서 직접 처리하는 경로다. 금고 출처의 숨은 iframe 안 `tikk-engine` SharedWorker가 `direct-engine`(WASM)을 돌리고, 앱은 `postMessage`로만 말한다. 주문 감사 기록은 같은 워커가 `api`에 직접 보내며 게이트웨이를 거치지 않는다. 금고와 엔진 규약은 [`vault.md`](vault.md)를 따른다.
 
 ## 켜는 조건
 
@@ -8,14 +8,14 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 배포 HTML의 meta는 `deploy/multiuser-install`이 넣는다. `TIKK_DIRECT`(기본 `on`, `on`|`off`)가 `on`이면 `tikk-direct` meta를 더하고, `off`면 넣지 않는다. 주입 뒤 검사가 meta의 있고 없음이 값과 맞는지 확인하고 틀리면 배포를 멈춘다.
 
-| `tikk-gw` | `tikk-direct` | `tikk-vault` | 런타임 | 주문·조회 길 |
+| `tikk-direct` | `tikk-vault` | `tikk-gw` | 런타임(`runtimeKindOf`) | 주문·조회 길 |
 | --- | --- | --- | --- | --- |
-| 있음 | on | 있음 | 게이트웨이 | 엔진이 아는 키움 계좌는 엔진, 나머지는 게이트웨이 |
-| 없음 | on | 있음 | 닫힌 게이트웨이 | 엔진이 아는 계좌만. 게이트웨이로 갈 호출은 `not_connected` |
-| 있음 | 없음 | 무관 | 게이트웨이 | 전부 게이트웨이(직결 없음) |
-| 없음 | 없음 | 무관 | 없음 | 로컬 모드 그대로 |
+| on | 있음 | 무관 | 닫힌 게이트웨이 | `DirectCaller`가 엔진으로만 보낸다. 게이트웨이 소켓·입장권은 만들지 않는다 |
+| on | 없음 | 무관 | 없음 | 직결도 주문도 없다 |
+| 없음 | 무관 | 있음 | 게이트웨이 | 전부 게이트웨이(직결 없음) |
+| 없음 | 무관 | 없음 | 없음 | 로컬 모드 그대로 |
 
-닫힌 게이트웨이(`web/src/gateway/closed.ts`)는 소켓도 입장권도 만들지 않는다. 모든 `call`에 `not_connected`를 답하고 연결 상태는 `no_keys`로 알려서 키 없는 사용자의 허브 중계는 그대로 동작한다. `RoutedCaller`는 엔진 계좌만 엔진으로 보내므로 게이트웨이가 없어도 직결 주문이 된다. 직결이 켜져 있으면 게이트웨이의 `setUserKeyBars` 대체 길은 쓰지 않는다.
+닫힌 게이트웨이(`web/src/gateway/closed.ts`)는 소켓도 입장권도 만들지 않는다. 모든 `call`에 `not_connected`를 답하고 연결 상태는 `no_keys`로 알려서 키 없는 사용자의 허브 중계는 그대로 동작한다. 주문 어댑터(`GatewayOrders`)에는 `GatewayClient` 대신 `DirectCaller`가 꽂힌다(`web/src/gateway/start.ts`의 `directRuntimeOver`). 직결이 켜져 있으면 게이트웨이의 `setUserKeyBars` 대체 길은 쓰지 않는다.
 
 ## 라우터 순서
 
@@ -67,21 +67,21 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 ## 주문 길
 
-`tikk-direct`가 켜져 있을 때만 계좌별로 길이 갈린다. meta가 없으면 모든 호출이 게이트웨이로 간다.
+`tikk-direct`가 켜져 있으면 게이트웨이로 가는 길이 없다. meta가 없을 때만 모든 호출이 게이트웨이로 간다.
 
 | 계좌 | 조회·주문 길 |
 | --- | --- |
-| `placement.web=direct`(키움)이고 엔진이 `key_account`로 아는 계좌 | 금고 엔진(`engine_query`·`engine_order`) |
-| `placement.web=app_only`(한투) | 막힘. 호가는 보이고 주문 단추는 잠기며 띠에 "이 계좌는 데스크톱 앱에서 주문할 수 있습니다"가 뜬다 |
-| 그 밖 | 게이트웨이 |
-| 그 밖이면서 `tikk-gw`가 없음(닫힌 게이트웨이) | `not_connected`. 엔진 계좌만 쓸 수 있다 |
+| `placement.web=direct`(키움) | 엔진이 `ready`면 금고 엔진(`EngineCaller`가 엔진 포트의 `query`·`order` 요청으로 바꾼다). 아니면 `not_connected` |
+| `placement.web=app_only`(한투) | 막힘(`unsupported`). 호가는 보이고 주문 단추는 잠기며 띠에 "이 계좌는 데스크톱 앱에서 주문할 수 있습니다"가 뜬다 |
+| `lease`·`bars`·`detach` | `unsupported` |
 
-- `web/src/gateway/transport.ts`의 `RoutedCaller`가 `GatewayCaller` 자리를 대신한다. 주문 로직(`GatewayOrders`)은 그대로 쓰고, 멱등 키는 `commandId`다.
-- 계좌 목록은 엔진 행을 앞에 두고 게이트웨이 행을 이어 붙인다. 게이트웨이 응답은 3초까지만 기다린다.
-- 주문 스위치는 직결이 켜져 있으면 엔진에만 보낸다. 엔진 키가 없으면 `not_connected`다.
+- `web/src/gateway/transport.ts`의 `DirectCaller`가 `GatewayCaller` 자리를 대신한다. 주문 로직(`GatewayOrders`)은 그대로 쓰고, 멱등 키는 `commandId`다.
+- 계좌 목록은 기다리지 않고 바로 답한다. 엔진 행(`key_account`로 계좌를 배운 키움 키) 뒤에 앱 전용 행(금고 키 목록의 한투 계좌, `appOnlyRows`)을 이어 붙인다. 앱 전용 행은 포트폴리오 표시용이고 주문 스위치 대상이 아니다. 키 설정의 [주문 켜기](`GatewayOrderSwitch`)는 `webOrderLocked` 계좌를 제외한 계좌만 목록과 확인 입력에 쓰고, 앱 전용 계좌뿐이면 주문 켜기 칸을 만들지 않는다.
+- 키 보유 스토어(`stores/keyPresence.ts`)의 키 `account`는 쓸 수 있는 키에서만 나온다. 키가 쓰지 않음·차단·다른 곳 사용(`elsewhere`·`taken_over`)이면 배운 계좌를 키 목록에서 가리고, 다시 쓸 수 있게 되면 새 사건 없이 돌려놓는다. 가려진 동안은 계좌 서명이 바뀌어 주문 계좌 목록을 다시 읽고 키 연결 게이트가 닫혀 주문창의 조회 폴링이 멈춘다.
+- 주문 스위치(`order_switch`)는 엔진에만 보낸다. 엔진이 준비되지 않았으면 `not_connected`다.
 - 기간 체결(`fills_range`)은 오늘만 준다. 범위가 오늘을 포함하면 당일 체결을 하루치로 감싸고, 아니면 `unsupported`다. 일지는 `unsupported`를 오류로 보이지 않고 "이 계좌의 체결 내역은 오늘 것만 볼 수 있습니다"와 [오늘로 돌아가기] 단추로 보인다(`TodayOnlyNotice`).
-- `resolve_order`는 기억한 길을 따르고, 모르면 엔진에 행이 있을 때 엔진으로 보낸다.
-- 감사 중계: 금고가 `engine_audit`로 부탁하면 앱이 같은 출처 `POST /v1/orders/intent|result|switch`, `GET /v1/orders/unresolved`로 보내고 `engine_audit_reply`로 답한다. 네트워크 실패는 상태 0이다. 순서는 스위치 → 멱등 장부 → 의도 감사 → 엔진 → 결과 감사이고 감사 대기는 15초다.
+- `resolve_order`는 엔진이 준비됐으면 엔진으로 보내고, 아니면 `not_connected`다.
+- 감사 기록: 금고 워커(`vault/engine/orders.ts`의 `DirectAudit`)가 쿠키로 `api`의 `POST /v1/orders/intent|result|switch`, `GET /v1/orders/unresolved`를 직접 부른다. 앱 탭을 거치지 않는다. 한 번 부르는 대기는 15초(`AUDIT_TIMEOUT_MS`)이고 네트워크 실패는 상태 0이다. 주문은 의도 기록이 `recorded`로 끝난 뒤에만 엔진에 넘기고, 워커에 도착한 지 20초 안에 끝나지 않으면 보내지 않고 `not_connected`로 답한다. 결과 보고는 주문 경로 밖에서 5초부터 60초까지 늘려 가며 다시 보낸다. 스위치는 감사 기록이 먼저이고 켜는 쪽은 기록에 실패하면 켜지지 않는다.
 - 증권사가 주문 불가 종목으로 거절하면 엔진이 중립 문구를 `engine_order_result.text`로 준다. 앱은 그 문구만 거절된 주문 기록에 남기고 원문·번호는 화면에 올리지 않는다.
 - 주문창 열림: 엔진이 아는 직결 계좌가 있으면 게이트웨이 연결이 없어도 키 연결 게이트가 열린다.
 - 계좌 사건(`account`)은 금고가 앱에 넘기고 주문창은 기다리지 않고 잔고·미체결을 다시 읽는다.
@@ -101,9 +101,9 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 `portfolio` 창(`features/portfolio`)은 키 사용자가 가진 모든 계좌의 예수금·평가·보유를 한 창에 모으고 주문은 하지 않는다. 창은 한 개만 둘 수 있고(`maxCount: 1`), 서버 배치 문서에는 설정 없는 `{"kind":"portfolio"}`로 저장된다. 추가 메뉴·명령 팔레트에는 계좌 원천(엔진 키 또는 게이트웨이 계좌)이 하나라도 있을 때만 보인다(`accountSource.ts`).
 
-- 계좌 목록: `GatewayOrders.status()`(엔진 행이 앞, 게이트웨이 행이 뒤)를 그대로 쓴다. 새 길을 만들지 않는다. 키 보유 스토어의 계좌 서명이 바뀌면 목록만 다시 읽고 새 계좌만 받는다.
+- 계좌 목록: `GatewayOrders.status()`(직결이 켜져 있으면 엔진 행 뒤에 앱 전용 행, 꺼져 있으면 게이트웨이 행)를 그대로 쓴다. 새 길을 만들지 않는다. 키 보유 스토어의 계좌 서명이 바뀌거나 게이트웨이 링크가 열림으로 바뀌면(`usePortfolioAccounts`) 목록만 다시 읽고 새 계좌만 받는다.
 - 값 받기(`accounts.ts`): 처음 열 때 계좌마다 `balance`(보유·총평가·손익)를 병렬로 받고, 성공하면 보유 첫 종목(없으면 임시 종목)으로 `orderable`을 한 번 불러 예수금을 채운다. 실패한 계좌는 마지막 값을 남기고 `failed`이며 2초·5초·15초 간격으로 세 번까지만 다시 받는다(사건이 오면 처음부터 다시 센다). 성공한 뒤에는 폴링이 없다. 계좌 사건(엔진 길은 `EngineCaller.watch`, 게이트웨이 길은 `client.watch`)이 온 계좌만 250ms로 묶어 다시 받는다. 창을 닫으면 구독과 대기 타이머가 모두 사라진다.
-- 앱 전용(`placement.web=app_only`, meta `tikk-direct` 켜짐) 계좌는 목록에 넣되 `RoutedCaller`가 어느 통로로도 보내지 않아(`unsupported`) 값이 없으면 "이 계좌는 데스크톱 앱에서 볼 수 있습니다" 한 줄만 보인다. 오류·연결 배지는 없다. 직결이 꺼져 있으면 이 처리가 없고 게이트웨이로 읽는다.
+- 앱 전용(`placement.web=app_only`, meta `tikk-direct` 켜짐) 계좌는 목록에 넣되 `DirectCaller`가 어느 통로로도 보내지 않아(`unsupported`) 값이 없으면 "이 계좌는 데스크톱 앱에서 볼 수 있습니다" 한 줄만 보인다. 오류·연결 배지는 없다. 직결이 꺼져 있으면 이 처리가 없고 게이트웨이로 읽는다.
 - 연결 배지(`connection.ts`): 엔진 길은 키 보유 스토어의 `view`·`pool`, 게이트웨이 길은 `GatewayClient.watchLink`와 세션 사건에서 나온다. 문구는 연결됨 / 다시 연결 중 / 다시 연결 필요 / 다른 곳에서 쓰는 중 / 이 PC에서는 직접 연결할 수 없습니다 / 연결 끊김 · mm:ss 전 값이다. 연결되지 않았거나 마지막 받기가 실패한 계좌의 값은 흐리게 남는다. 자료 나이는 계좌 줄마다 "{n}초 전"이고 1초 타이머 하나를 나이 글자만 구독한다.
 - 종목 합계(`fold.ts`): 같은 종목을 여러 계좌가 가지면 수량 합, 수량 가중 평균단가로 접는다. 현재가는 공용 시세(`quoteBook`, 보이는 종목만 `lease`)가 있으면 그 값, 없으면 보유 응답의 값이다. 행은 종목 코드로 `memo`하고 시세 갱신은 그 행만 다시 그린다. 정렬은 받은 값 기준 평가 큰 순이라 시세로 순서가 흔들리지 않는다.
 - 종목 줄을 누르면 가진 계좌가 하나일 때 바로, 둘 이상이면 계좌를 고른 뒤 호가주문창을 그 종목·계좌로 연다(`openOrder.ts`: 주문 설정의 계좌를 바꾸고 열린 호가주문창에 종목을 보낸다). 앱 전용 계좌는 목록에 보이되 고를 수 없다.
@@ -125,7 +125,7 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 - 엔진 피드는 체결·프로그램 구독의 첫 스냅샷을 비워서 보낸다. 직결로 바뀐 시점 이전의 체결은 허브·REST가 채운다.
 - 금고가 잠기면 키 목록이 비고 직결은 못 쓴다고 보며 허브로 간다.
 - 지수와 VI는 엔진이 싣지 않아 허브에서 받는다(Q142).
-- 직결 증권사의 키 마법사에는 게이트웨이 출구 IP 칸이 없다(Q117). 코드 자체의 삭제는 G5에서 한다.
+- 직결 모드의 키 마법사에는 증권사와 관계없이 게이트웨이 출구 IP 칸·문구가 없고 이 PC IP 칸만 있다(Q117). 앱 전용 증권사는 경로를 "데스크톱 앱 → 증권사"로 보인다. 코드 자체의 삭제는 G5에서 한다.
 - 기간 체결은 오늘만 볼 수 있다(Q127). 지난 기간은 안내만 보인다.
 - 공개 모드의 일지는 아직 "준비 중"이라서 직결 사용자는 오늘만 안내까지 가지 못한다.
 

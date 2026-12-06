@@ -14,7 +14,7 @@ import { useKeyPresenceStore } from "../stores/keyPresence";
 import { browserCommands, browserMargins, GatewayOrders } from "./orders";
 import { type GatewayTabMessage, type GatewayWorkerMessage, TAB_HEARTBEAT_MS } from "./protocol";
 import { browserGatewayDeps } from "./socket";
-import { DirectCaller, installedEngineCaller, RoutedCaller } from "./transport";
+import { DirectCaller, installedEngineCaller } from "./transport";
 import { postOrderResult } from "./unresolvedWatch";
 
 export interface GatewayRuntime {
@@ -67,19 +67,18 @@ function cachedNames(): (code: string) => Promise<string> {
 }
 
 function runtimeOver(client: GatewayClient, signer: ReturnType<typeof browserDeviceSigner>): GatewayRuntime {
-  const routed = new RoutedCaller(client, { engine: installedEngineCaller, directOn: readDirectEnabled, setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
   return {
     client,
     bars: new GatewayBars(client),
     orders: new GatewayOrders({
-      gateway: routed,
+      gateway: client,
       commands: browserCommands(),
       margins: browserMargins(),
       signer,
       now: () => Date.now(),
       nameOf: cachedNames(),
       noteOf: (key) => installedEngineCaller()?.takeNote(key),
-      fence: createOrderFence((target) => readDirectEnabled() && (installedEngineCaller()?.knows(target) ?? false)),
+      fence: createOrderFence(() => false),
       postResult: (request) => postOrderResult(request, fetch, () => bindDeviceKey(signer, fetch, () => Date.now())),
     }),
   };

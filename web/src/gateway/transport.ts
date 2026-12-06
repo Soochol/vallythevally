@@ -3,7 +3,6 @@ import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayError } from "../api/generated/contract/GatewayError";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
-import type { GatewayReply } from "../api/generated/contract/GatewayReply";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../api/generated/contract/SignedOrderResolution";
 import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwitch";
@@ -16,7 +15,6 @@ import type { GatewayCaller } from "./orders";
 
 export const QUERY_WAIT_MS = 15_000;
 export const ORDER_WAIT_MS = 30_000;
-export const GATEWAY_ACCOUNTS_WAIT_MS = 3_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
 export type EngineChannel = Pick<EnginePort, "request" | "subscribe"> & { readonly isMeasuring?: boolean };
@@ -231,16 +229,6 @@ export class EngineCaller implements GatewayCaller {
   }
 }
 
-export interface RoutedDeps {
-  readonly engine: () => EngineCaller | null;
-  readonly directOn: () => boolean;
-  readonly setTimer: (run: () => void, ms: number) => unknown;
-  readonly clearTimer: (handle: unknown) => void;
-}
-
-type Route = "engine" | "gateway";
-type AccountsReply = Extract<GatewayReply, { type: "accounts" }>;
-
 const appOnly = (broker: BrokerAccountRef["broker"]): boolean => BROKER_PROFILE[broker].placement.web === "app_only";
 
 function targetOfCall(call: GatewayCall): BrokerAccountRef | null {
@@ -301,73 +289,6 @@ export class DirectCaller implements GatewayCaller {
       .filter((row) => appOnly(row.target.broker) && !seen.has(accountKey(row.target)))
       .map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
     return { status: "ok", reply: { type: "accounts", items: [...engineItems, ...extraItems], orderSwitch } };
-  }
-}
-
-export class RoutedCaller implements GatewayCaller {
-  private readonly routes = new Map<string, Route>();
-
-  constructor(
-    private readonly gateway: GatewayCaller,
-    private readonly deps: RoutedDeps,
-  ) {}
-
-  async call(call: GatewayCall): Promise<GatewayOutcome> {
-    if (!this.deps.directOn()) return this.gateway.call(call);
-    const engine = this.deps.engine();
-    switch (call.type) {
-      case "accounts":
-        return this.accounts(call, engine);
-      case "order_switch":
-        return engine ? engine.call(call) : failure("not_connected");
-      case "resolve_order": {
-        const route = this.routes.get(call.resolution.idempotencyKey) ?? (engine !== null && engine.rows().length > 0 ? "engine" : "gateway");
-        return route === "engine" && engine ? engine.call(call) : this.gateway.call(call);
-      }
-      case "lease":
-      case "bars":
-      case "detach":
-        return this.gateway.call(call);
-      default:
-        return this.byTarget(call, engine);
-    }
-  }
-
-  private byTarget(call: GatewayCall, engine: EngineCaller | null): Promise<GatewayOutcome> {
-    const target = targetOfCall(call);
-    if (target === null) return this.gateway.call(call);
-    const route: Route = engine?.knows(target) ? "engine" : "gateway";
-    if (route === "gateway" && appOnly(target.broker)) return Promise.resolve(unsupported());
-    if (call.type === "order") this.routes.set(call.order.idempotencyKey, route);
-    return route === "engine" && engine ? engine.call(call) : this.gateway.call(call);
-  }
-
-  private async accounts(call: GatewayCall, engine: EngineCaller | null): Promise<GatewayOutcome> {
-    const own = engine?.rows() ?? [];
-    const orderSwitch = engine?.transport.orderSwitch ?? false;
-    if (engine === null || own.length === 0) {
-      const outcome = await this.gateway.call(call);
-      return outcome.status === "ok" && outcome.reply.type === "accounts" ? { status: "ok", reply: { ...outcome.reply, orderSwitch } } : outcome;
-    }
-    const gateway = await this.gatewayAccounts(call);
-    const engineItems = own.map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
-    const seen = new Set(engineItems.map((item) => accountKey(item.target)));
-    const items = [...engineItems, ...(gateway?.items ?? []).filter((item) => !seen.has(accountKey(item.target)))];
-    return { status: "ok", reply: { type: "accounts", items, orderSwitch } };
-  }
-
-  private async gatewayAccounts(call: GatewayCall): Promise<AccountsReply | null> {
-    const ask = this.gateway.call(call).then(
-      (outcome) => (outcome.status === "ok" && outcome.reply.type === "accounts" ? outcome.reply : null),
-      () => null,
-    );
-    let timer: unknown = null;
-    const limit = new Promise<null>((resolve) => {
-      timer = this.deps.setTimer(() => resolve(null), GATEWAY_ACCOUNTS_WAIT_MS);
-    });
-    const reply = await Promise.race([ask, limit]);
-    this.deps.clearTimer(timer);
-    return reply;
   }
 }
 
