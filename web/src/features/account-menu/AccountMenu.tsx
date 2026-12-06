@@ -28,7 +28,7 @@ const VARIANTS = {
   sheet: { itemRole: undefined, themeRole: undefined, themeSelection: "pressed", showKeyHints: false, showHotkeySheet: false },
 } as const;
 
-export const LOGOUT_WARNING = "게이트웨이 연결과 이 기기 세션이 끝납니다. 브라우저 금고의 키는 남습니다.";
+export const LOGOUT_WARNING = "이 기기의 로그인과 주문 연결이 끝납니다. 브라우저 금고의 키는 남습니다.";
 
 export function moveMenuFocus(root: HTMLElement | null, key: string): boolean {
   if (root === null) return false;

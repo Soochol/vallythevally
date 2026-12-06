@@ -57,10 +57,10 @@ export const MARK_TEXT: Record<WizardStepMark, string> = {
 };
 
 export const STEP_TITLE: Record<WizardStepId, string> = {
-  prepare: "키움 포털에서 키를 받고 IP를 등록합니다",
+  prepare: "증권사 포털에서 키를 받고 IP를 등록합니다",
   keys: "앱키와 시크릿을 붙여넣습니다",
   storage: "키를 어디에 보관할지 고릅니다",
-  connect: "키움에 연결해 계좌를 확인합니다",
+  connect: "증권사에 연결해 계좌를 확인합니다",
   setup: "셋업을 고릅니다",
 };
 

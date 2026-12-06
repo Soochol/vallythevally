@@ -59,7 +59,7 @@ export function PublicSetupWizard() {
         <div className="mx-auto flex min-h-full w-full max-w-140 flex-col gap-4 px-4 py-6 md:py-10">
           <h1 id="setup-wizard-title" className="text-l font-semibold">처음 설정</h1>
           <p className="text-m text-text-2">{PROVIDER_NAME[account.provider]} 계정으로 로그인했습니다. 관심종목, 조건식, 레이아웃은 이 계정에 저장됩니다.</p>
-          <p className="text-m text-text-2">키움 키는 이 브라우저에만 보관할 예정이어서, 지금은 연결 단계가 없습니다.</p>
+          <p className="text-m text-text-2">증권사 키는 이 브라우저에만 보관할 예정이어서, 지금은 연결 단계가 없습니다.</p>
           <div className="mt-auto flex justify-end pt-2">
             <button type="button" className="btn-primary h-9 px-4" onClick={hide}>닫기</button>
           </div>
@@ -416,7 +416,7 @@ function PublicVaultWizard({
     <>
       <WizardShell
         kicker="처음 설정 · 증권사 키"
-        title={step === "connect" && connectState === "connected" ? "키움에 연결했습니다" : STEP_TITLE[step]}
+        title={step === "connect" && connectState === "connected" ? "증권사에 연결했습니다" : STEP_TITLE[step]}
         subtitle={`${PROVIDER_NAME[provider]} 계정으로 로그인했습니다. 키는 금고 출처에만 저장되고 tikk 앱은 읽지 못합니다.`}
         steps={STEPS}
         current={step}
@@ -563,7 +563,7 @@ function PublicVaultWizard({
 
             {connectState === "idle" && (
               <button type="button" className="btn-primary self-start" disabled={!vaultReady} onClick={() => void handleConnect()}>
-                게이트웨이에 연결
+                주문 서버에 연결
               </button>
             )}
 
@@ -583,7 +583,7 @@ function PublicVaultWizard({
               <>
                 <div role="status" className="flex flex-col gap-1 rounded-m border border-success bg-success-soft p-4">
                   <strong className="text-m font-semibold text-text">연결했습니다</strong>
-                  <p className="text-s text-text-2">게이트웨이가 토큰을 받아 금고에 돌려주었습니다. 다음 연결은 발급을 건너뜁니다.</p>
+                  <p className="text-s text-text-2">주문 서버가 토큰을 받아 금고에 돌려주었습니다. 다음 연결은 발급을 건너뜁니다.</p>
                 </div>
                 {gatewayRuntime() ? <GatewayOrderSwitch /> : null}
               </>

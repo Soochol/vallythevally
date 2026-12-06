@@ -65,7 +65,9 @@ test("↑↓로 항목 사이를 옮기고 Esc는 단추로 초점을 돌린다"
 test("로그아웃은 한 단계 확인을 거치고 취소하면 메뉴로 돌아온다", () => {
   openMenu();
   fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
-  expect(screen.getByRole("alertdialog", { name: "로그아웃 확인" })).toBeTruthy();
+  const confirm = screen.getByRole("alertdialog", { name: "로그아웃 확인" });
+  expect(confirm.textContent).toContain("이 기기의 로그인과 주문 연결이 끝납니다. 브라우저 금고의 키는 남습니다.");
+  expect(confirm.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
   fireEvent.click(screen.getByRole("button", { name: "취소" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.getByRole("menuitem", { name: "로그아웃" })).toBeTruthy();

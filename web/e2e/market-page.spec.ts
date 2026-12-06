@@ -101,7 +101,7 @@ test("업종 칸을 누르면 수급이 보이고 장중 키움 테마 전환과
   await expect(detail.locator('[data-subject="foreignEok"]')).toContainText("+1,500억");
   await expect(detail.locator('[data-subject="individualEok"]')).toContainText("−700억");
 
-  await sectorCard.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 키움 테마" }).click();
+  await sectorCard.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 테마" }).click();
   await expect(sectorCard.locator(".mk-tile").first()).toBeVisible();
   await expect(sectorCard.getByText("HBM·AI반도체")).toBeVisible();
   await expect(sectorCard.getByText("+3.45%")).toBeVisible();
@@ -553,7 +553,7 @@ test.describe("1440×900 격자", () => {
     await expect(sector.locator(".mk-tile").first()).toBeVisible();
     const rrgBefore = (await card(page, "로테이션 RRG").boundingBox())!.y;
 
-    await sector.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 키움 테마" }).click();
+    await sector.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 테마" }).click();
     await expect(sector.locator(".mk-theme-card")).toHaveCount(8);
     const rrgAfter = (await card(page, "로테이션 RRG").boundingBox())!.y;
     expect(rrgAfter).toBe(rrgBefore);
@@ -633,7 +633,7 @@ test("한투 단독 원천에서는 VI 발동과 장중 키움 테마가 요청 
   expect(scenario.requests.some((r) => new URL(r.url()).pathname === "/api/market-overview/vi")).toBe(false);
 
   const sector = await revealCard(page, "업종 지도");
-  await sector.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 키움 테마" }).click();
+  await sector.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 테마" }).click();
   await expect(sector.getByTestId("feed-unavailable")).toBeVisible();
   expect(scenario.requests.some((r) => new URL(r.url()).pathname === "/api/market-overview/themes")).toBe(false);
 
@@ -657,7 +657,7 @@ test("장중 키움 테마 주도 종목 검색 실패는 토스트로 알리고
   });
   await page.goto("/market");
   const sector = await revealCard(page, "업종 지도");
-  await sector.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 키움 테마" }).click();
+  await sector.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 테마" }).click();
   await sector.getByRole("button", { name: "SK하이닉스" }).click();
   await expect(page.getByRole("status").filter({ hasText: "종목 정보를 찾지 못했습니다" })).toBeVisible();
   await expect(sector.getByRole("button", { name: "SK하이닉스" })).toBeEnabled();
