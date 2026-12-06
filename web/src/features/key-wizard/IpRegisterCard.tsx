@@ -97,7 +97,7 @@ function PrepareList({
             ) : (
               <div className="flex flex-col items-start gap-2 rounded-m border border-line bg-surface p-3">
                 <p role="alert" className="text-s text-warning">
-                  출구 IP를 불러오지 못했습니다. 운영 공지에서 게이트웨이 IP를 확인하거나 다시 불러오세요.
+                  출구 IP를 불러오지 못했습니다. 운영 공지에서 출구 IP를 확인하거나 다시 불러오세요.
                 </p>
                 {onRetryGatewayIp && (
                   <button type="button" className="btn btn-sm" disabled={checkingIp} onClick={onRetryGatewayIp}>

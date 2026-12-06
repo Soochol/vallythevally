@@ -653,7 +653,7 @@ function PublicVaultWizard({
 
             {!directMode && effectiveConnectState === "idle" && (
               <button type="button" className="btn-primary self-start" disabled={!vaultReady} onClick={() => void handleConnect()}>
-                게이트웨이에 연결
+                주문 서버에 연결
               </button>
             )}
 

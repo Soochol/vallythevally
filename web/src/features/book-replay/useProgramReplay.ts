@@ -75,7 +75,7 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
 
     const { data } = query;
     if (data === undefined) {
-      if (query.isPending) return { kind: "none", reason: REPLAY_REASON.loading };
+      if (query.isPending) return { kind: "none", reason: REPLAY_REASON.programLoading };
       return { kind: "none", reason: REPLAY_REASON.failed };
     }
     if (data.coverage === "day_not_collected" || data.coverage === "symbol_not_collected") {

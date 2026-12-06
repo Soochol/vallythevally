@@ -155,6 +155,8 @@ test("연결 전에는 카드와 키 연결하기 단추가 보이고 누르면 
   const { client } = renderWithProviders(<KeyGate />);
   const gate = screen.getByTestId("key-gate");
   expect(gate.textContent).toContain("주문하려면 증권사 키를 연결하세요");
+  expect(gate.textContent).toContain("주문·잔고·미체결은 내 증권사 키로만 읽습니다.");
+  expect(gate.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
   fireEvent.click(screen.getByRole("button", { name: "키 연결하기" }));
   expect(useWizardStore.getState().open).toBe(true);
   client.clear();

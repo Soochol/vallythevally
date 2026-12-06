@@ -254,6 +254,7 @@ fn generated_typescript_matches_the_committed_files() {
         generated::<BookReplayTradeRow>(),
         generated::<BookReplayTradeSide>(),
         generated::<BookReplayTrades>(),
+        generated::<BookReplayTradesDay>(),
         generated::<ReplayVenueScope>(),
         generated::<ProgramTradePoint>(),
         generated::<ProgramTradeTimeline>(),

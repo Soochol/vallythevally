@@ -165,7 +165,7 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       await wizard(page).getByLabel("포털에 지금 공인 IP를 등록했습니다").check();
       await wizard(page).getByRole("button", { name: "나중에 하기" }).click();
       await expect(wizard(page)).toHaveCount(0);
-      await expect(page.getByRole("region", { name: "키움 연결 안내" }).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();
+      await expect(page.getByRole("region", { name: "시세 연결 안내" }).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();
       expect(callsTo(scenario, "PUT", "/api/system/kiwoom/key")).toHaveLength(0);
 
       if (viewport.width < 768) await openPhoneMoreItem(page, "증권사 · 계좌");

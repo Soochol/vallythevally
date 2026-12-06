@@ -21,15 +21,16 @@ function unavailableView(
   active: ActiveTickReplayState,
   frame: ReplayEngineFrame | null,
   edgeKey: "edge" | "programEdge",
+  loadingReason: string,
 ): UnavailableReplay | null {
-  if (active.load.kind === "loading") return { kind: "none", reason: REPLAY_REASON.loading };
+  if (active.load.kind === "loading") return { kind: "none", reason: loadingReason };
   if (active.load.kind === "empty") {
     const edge = active.load[edgeKey];
     return { kind: "none", reason: formatHistoryEdgeLine(edge), edge };
   }
   if (active.load.kind === "error") return { kind: "none", reason: active.load.message };
-  if (active.session === null || frame === null) return { kind: "none", reason: REPLAY_REASON.loading };
-  if (frame.buffering) return { kind: "none", reason: REPLAY_REASON.loading };
+  if (active.session === null || frame === null) return { kind: "none", reason: loadingReason };
+  if (frame.buffering) return { kind: "none", reason: loadingReason };
   if (frame.inGap) return { kind: "none", reason: REPLAY_REASON.gap };
   return null;
 }
@@ -56,7 +57,7 @@ export function projectTickReplayBook(
   active: ActiveTickReplayState,
   frame: ReplayEngineFrame | null,
 ): ReplayView {
-  const unavailable = unavailableView(active, frame, "edge");
+  const unavailable = unavailableView(active, frame, "edge", REPLAY_REASON.loading);
   if (unavailable !== null) return unavailable;
   const session = active.session!;
   const currentFrame = frame!;
@@ -101,7 +102,7 @@ export function projectTickReplayTrades(
   frame: ReplayEngineFrame | null,
   minWon: number,
 ): TradesReplayView {
-  const unavailable = unavailableView(active, frame, "edge");
+  const unavailable = unavailableView(active, frame, "edge", REPLAY_REASON.tradesLoading);
   if (unavailable !== null) return unavailable;
   const session = active.session!;
   const currentFrame = frame!;
@@ -138,7 +139,7 @@ export function projectTickReplayProgram(
   active: ActiveTickReplayState,
   frame: ReplayEngineFrame | null,
 ): ProgramReplayView {
-  const unavailable = unavailableView(active, frame, "programEdge");
+  const unavailable = unavailableView(active, frame, "programEdge", REPLAY_REASON.programLoading);
   if (unavailable !== null) return unavailable;
   const session = active.session!;
   const currentFrame = frame!;

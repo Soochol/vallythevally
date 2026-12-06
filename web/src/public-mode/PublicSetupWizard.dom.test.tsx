@@ -92,7 +92,7 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-test("key_rejected 뒤 키를 다시 저장하면 4단계에서 게이트웨이에 연결 버튼이 복구되고, gateway_key_untrusted는 2번째 단계를 fail로 표시한다", async () => {
+test("key_rejected 뒤 키를 다시 저장하면 4단계에서 주문 서버에 연결 버튼이 복구되고, gateway_key_untrusted는 2번째 단계를 fail로 표시한다", async () => {
   const cleanupMetas = installVaultMetas();
   try {
     stubFetch(({ pathname }) => {
@@ -116,7 +116,7 @@ test("key_rejected 뒤 키를 다시 저장하면 4단계에서 게이트웨이�
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "게이트웨이에 연결" }));
+    fireEvent.click(screen.getByRole("button", { name: "주문 서버에 연결" }));
     await waitFor(() => expect(vault.sent.some((m) => m.type === "connect")).toBe(true));
     const firstConnect = vault.sent.filter((m) => m.type === "connect").at(-1)!;
     vault.deliver({ type: "failed", id: firstConnect.id, code: "key_rejected", status: { keys: 1, brokers: [], connected: false } });
@@ -128,7 +128,7 @@ test("key_rejected 뒤 키를 다시 저장하면 4단계에서 게이트웨이�
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
 
-    const reconnect = screen.getByRole("button", { name: "게이트웨이에 연결" });
+    const reconnect = screen.getByRole("button", { name: "주문 서버에 연결" });
     expect(reconnect).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeNull();
 
@@ -293,12 +293,12 @@ test("되살리기 성공 뒤 3단계로 돌아가면 동기화 선택이 유지
     await waitFor(() => expect(vault.sent.some((m) => m.type === "sync_open")).toBe(true));
     vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: [], connected: false } });
 
-    expect(await screen.findByRole("button", { name: "게이트웨이에 연결" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "주문 서버에 연결" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "이전" }));
     expect(screen.getByRole("button", { name: /기기 간 암호화 동기화/ }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "다음" }));
 
-    fireEvent.click(screen.getByRole("button", { name: "게이트웨이에 연결" }));
+    fireEvent.click(screen.getByRole("button", { name: "주문 서버에 연결" }));
     await waitFor(() => expect(vault.sent.some((m) => m.type === "connect")).toBe(true));
     vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: ["kiwoom"], connected: true } });
 

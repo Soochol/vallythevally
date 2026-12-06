@@ -102,7 +102,7 @@ test("설정 관리 모드는 입력 폼을 숨기고 빈 금고를 접으며, �
   await expect.poll(async () => (await iframeMetrics(page)).height).toBeGreaterThan(100);
   await expect(manageFrame.getByRole("textbox", { name: "앱키" })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "게이트웨이에 연결" }).click();
+  await page.getByRole("button", { name: "주문 서버에 연결" }).click();
   await expect(connectStatus(page)).toHaveText("연결됨 · 키움");
 
   expect(gateway.received).toHaveLength(1);
@@ -113,7 +113,7 @@ test("설정 관리 모드는 입력 폼을 숨기고 빈 금고를 접으며, �
   expect(first!.bundle.tokens).toEqual([]);
   expect(first!.body.length).toBeGreaterThan(105);
 
-  await page.getByRole("button", { name: "게이트웨이에 연결" }).click();
+  await page.getByRole("button", { name: "주문 서버에 연결" }).click();
   await expect.poll(() => gateway.received.length).toBe(2);
   expect(gateway.received[1]!.bundle.tokens.map((token) => token.accessToken)).toEqual(["SYNTH-TOKEN-1-0"]);
 
@@ -178,7 +178,7 @@ test("다른 곳에서 쓰는 키면 게이트웨이의 거절을 알린다", as
   gateway.refuseWith = { status: 409, code: "key_in_use" };
   await startKeyConnect(page);
   await saveKey(page, "공용");
-  await page.getByRole("button", { name: "게이트웨이에 연결" }).click();
+  await page.getByRole("button", { name: "주문 서버에 연결" }).click();
   await expect(page.getByRole("alert")).toHaveText("이 키는 다른 곳에서 쓰고 있습니다.");
   await expect(connectStatus(page)).toHaveText("저장된 키 1개 · 연결 안 됨");
   expect(gateway.received[0]!.ticket.split(".")).toHaveLength(2);
@@ -188,7 +188,7 @@ test("앱 화면이 다른 계정의 입장권을 넘기면 금고는 키를 보
   gateway.ticketAccount = 2;
   await startKeyConnect(page);
   await saveKey(page, "남의 계정");
-  await page.getByRole("button", { name: "게이트웨이에 연결" }).click();
+  await page.getByRole("button", { name: "주문 서버에 연결" }).click();
   await expect(page.getByRole("alert")).toHaveText("로그인한 계정과 다른 계정으로 온 요청이라 금고가 키를 보내지 않았습니다.");
   expect(gateway.received).toEqual([]);
   expect(gateway.bodies).toEqual([]);

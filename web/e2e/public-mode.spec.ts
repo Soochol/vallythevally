@@ -206,8 +206,8 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   await expect(dlg.getByRole("button", { name: "다음" })).toBeEnabled();
   await dlg.getByRole("button", { name: "다음" }).click();
 
-  await dlg.getByRole("button", { name: "게이트웨이에 연결" }).click();
-  await expect(dlg).toContainText("게이트웨이가 토큰을 받아 금고에 돌려주었습니다");
+  await dlg.getByRole("button", { name: "주문 서버에 연결" }).click();
+  await expect(dlg).toContainText("주문 서버가 토큰을 받아 금고에 돌려주었습니다");
   expect(gateway.received).toHaveLength(1);
   await dlg.getByRole("button", { name: "완료" }).click();
   await expect(dlg).toHaveCount(0);
@@ -245,6 +245,7 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const orderGate = page.getByTestId("key-gate");
   await expect(orderGate).toContainText("주문하려면 증권사 키를 연결하세요");
+  await expect(orderGate).toContainText("주문·잔고·미체결은 내 증권사 키로만 읽습니다.");
   await orderGate.getByRole("button", { name: "키 연결하기" }).click();
 
   const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
@@ -262,8 +263,8 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
   await dlg.getByRole("button", { name: "다음" }).click();
   await dlg.getByRole("button", { name: "다음" }).click();
 
-  await dlg.getByRole("button", { name: "게이트웨이에 연결" }).click();
-  await expect(dlg).toContainText("게이트웨이가 토큰을 받아 금고에 돌려주었습니다");
+  await dlg.getByRole("button", { name: "주문 서버에 연결" }).click();
+  await expect(dlg).toContainText("주문 서버가 토큰을 받아 금고에 돌려주었습니다");
   expect(gateway.received).toHaveLength(1);
   await dlg.getByRole("button", { name: "완료" }).click();
   await expect(dlg).toHaveCount(0);
