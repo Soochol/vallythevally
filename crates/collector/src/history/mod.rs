@@ -1,0 +1,34 @@
+use std::process::ExitCode;
+
+use domain::IndexCode;
+
+pub mod answer;
+pub mod client;
+pub mod config;
+pub mod schedule;
+pub mod status;
+pub mod wire;
+
+pub const ROWS_PER_PAGE_KA90004: usize = 50;
+pub const ROWS_PER_PAGE_KA10086: usize = 20;
+pub const ROWS_PER_PAGE_KA10060: usize = 100;
+pub const ROWS_PER_PAGE_KA10066: usize = 100;
+pub const ROWS_PER_PAGE_KA20005: usize = 900;
+pub const DEFAULT_MAX_IN_FLIGHT: usize = 12;
+pub const INDEX_CODES: [IndexCode; 3] = [IndexCode::KOSPI, IndexCode::KOSDAQ, IndexCode::KOSPI200];
+
+const USAGE: &str = "사용법: collector history <status> [...]";
+
+pub fn run(arguments: &[String]) -> ExitCode {
+    let Some((subcommand, rest)) = arguments.split_first() else {
+        eprintln!("history: {USAGE}");
+        return ExitCode::from(2);
+    };
+    match subcommand.as_str() {
+        "status" => status::run_status(rest),
+        unknown => {
+            eprintln!("history: 알 수 없는 하위 명령입니다: {unknown}. {USAGE}");
+            ExitCode::from(2)
+        }
+    }
+}
