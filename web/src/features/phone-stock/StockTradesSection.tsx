@@ -29,6 +29,8 @@ function formatWonCompact(won: number): string {
 }
 
 interface TradesContentSnapshot {
+  readonly code: SymbolCode;
+  readonly highlightOnly: boolean;
   readonly mode: "live" | "past";
   readonly rows: readonly TradeRow[];
   readonly previousClose: number | null;
@@ -84,6 +86,7 @@ export function StockTradesSection({
   );
 
   const bottom = liveView?.bottom ?? null;
+  const wantsBackfill = highlightOnly || (liveView?.blocked ?? false);
   const moreKey =
     bottom?.kind === "more"
       ? `${bottom.untilSecond}:${bottom.floorWon}:${bottom.cursor ?? ""}`
@@ -100,7 +103,7 @@ export function StockTradesSection({
       lastMoreMinWonRef.current = minWon;
       lastRequestedMoreKeyRef.current = null;
     }
-    if (!liveTradesEnabled || !tape.historyDone || !highlightOnly) {
+    if (!liveTradesEnabled || !tape.historyDone || !wantsBackfill) {
       lastRequestedMoreKeyRef.current = null;
       return;
     }
@@ -111,7 +114,7 @@ export function StockTradesSection({
       lastRequestedMoreKeyRef.current = moreKey;
       loadOlder(currentBottom.untilSecond, currentBottom.floorWon, currentBottom.cursor);
     }
-  }, [liveTradesEnabled, tape.historyDone, highlightOnly, minWon, moreKey, liveTrades.length, loadOlder]);
+  }, [liveTradesEnabled, tape.historyDone, wantsBackfill, minWon, moreKey, liveTrades.length, loadOlder]);
 
   const tradesPreviousClose =
     tradesReplay.kind === "past"
@@ -123,15 +126,34 @@ export function StockTradesSection({
       : previousClose;
 
   const lastContentRef = useRef<TradesContentSnapshot | null>(null);
+  if (
+    lastContentRef.current !== null &&
+    (lastContentRef.current.code !== code || lastContentRef.current.highlightOnly !== highlightOnly)
+  ) {
+    lastContentRef.current = null;
+  }
   const currentContent: TradesContentSnapshot | null =
     tradesReplay.kind === "past"
-      ? { mode: "past", rows: replayTrades, previousClose: tradesPreviousClose }
+      ? { code, highlightOnly, mode: "past", rows: replayTrades, previousClose: tradesPreviousClose }
       : tradesReplay.kind === "live"
-        ? { mode: "live", rows: liveTrades, previousClose: tradesPreviousClose }
+        ? { code, highlightOnly, mode: "live", rows: liveTrades, previousClose: tradesPreviousClose }
         : null;
 
+  const liveBackfillPending =
+    tradesReplay.kind === "live"
+    && tape.history === "ready"
+    && bottom?.kind === "loading";
+  const liveOlderFailed =
+    tradesReplay.kind === "live"
+    && tape.history === "ready"
+    && bottom?.kind === "failed";
+
   if (currentContent !== null) {
-    if (currentContent.mode === "past" || currentContent.rows.length > 0) {
+    if (
+      currentContent.mode === "past"
+      || currentContent.rows.length > 0
+      || (tape.history === "ready" && !liveBackfillPending && !liveOlderFailed)
+    ) {
       lastContentRef.current = currentContent;
     }
   } else if (tradesReplay.kind === "none" && tradesReplay.reason !== REPLAY_REASON.tradesLoading) {
@@ -146,12 +168,25 @@ export function StockTradesSection({
     shownContent === null && tradesReplay.kind === "none" && !isTradesLoading ? tradesReplay.reason : null;
   const liveStatus: "loading" | "ready" | "failed" =
     tradesReplay.kind === "live"
-      ? tape.history === "ready" && bottom?.kind === "loading" && shownRows.length === 0
-        ? "loading"
-        : tape.history
+      ? tape.history === "failed"
+        ? "failed"
+        : liveOlderFailed && shownRows.length === 0
+          ? "failed"
+          : liveBackfillPending && shownRows.length === 0
+            ? "loading"
+            : tape.history
       : isTradesLoading && shownContent === null
         ? "loading"
         : "ready";
+
+  const handleRetry = () => {
+    if (liveOlderFailed && bottom?.kind === "failed") {
+      lastRequestedMoreKeyRef.current = null;
+      loadOlder(bottom.untilSecond, bottom.floorWon, bottom.cursor);
+      return;
+    }
+    tape.retry();
+  };
 
   const filterDisabled =
     (shownContent === null && tradesReplay.kind === "none")
@@ -187,7 +222,8 @@ export function StockTradesSection({
           highlightOnly={highlightOnly}
           filterDisabled={filterDisabled}
           onToggleHighlightOnly={() => setHighlightOnly((prev) => !prev)}
-          onRetry={tape.retry}
+          onRetry={handleRetry}
+          olderFailed={liveOlderFailed && shownRows.length > 0}
         />
       )}
 
@@ -212,6 +248,7 @@ interface StockTradesListProps {
   readonly filterDisabled: boolean;
   readonly onToggleHighlightOnly: () => void;
   readonly onRetry: () => void;
+  readonly olderFailed: boolean;
 }
 
 function emptyTradesTitle(highlightOnly: boolean, filterThresholdWon: number, isPast: boolean): string {
@@ -297,6 +334,11 @@ function renderTradesBody(props: StockTradesListProps) {
             </div>
           );
         })}
+        {props.olderFailed && (
+          <div className="phone-stock-section-empty">
+            <ErrorState message="이전 체결을 불러오지 못했습니다" retry={props.onRetry} />
+          </div>
+        )}
       </div>
     </>
   );

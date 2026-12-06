@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { createRef } from "react";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -195,5 +195,66 @@ describe("PhoneExploreScreen", () => {
     await Promise.resolve();
     expect(fetchSpy).toHaveBeenCalledTimes(0);
     useUiStore.getState().setVenue("combined");
+  });
+
+  it("F3: 숨김 전환(liveActive false->true) 시 순위 행과 사용자 정렬을 초기화하지 않고 resumeCount 증가 시에만 1회 재조회한다", async () => {
+    const fetchSpy = vi.spyOn(rankingsApi, "fetchRanking");
+    const { rerender, props, queryClient } = renderExplore({}, true);
+
+    await waitFor(() => {
+      expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    const table = screen.getByRole("table", { name: "순위 미리보기" });
+    const nameSortBtn = within(table).getByRole("button", { name: "종목" });
+    fireEvent.click(nameSortBtn);
+    const sortHeader = nameSortBtn.closest("th")!;
+    expect(sortHeader.getAttribute("aria-sort")).toBe("ascending");
+    const firstSortedName = within(table).getAllByRole("row")[1]?.textContent ?? "";
+    expect(firstSortedName.length).toBeGreaterThan(0);
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=explore"]}>
+          <PhoneLiveProvider active={false} visible={false} resumeCount={0}>
+            <PhoneExploreScreen {...props} active={false} liveActive={false} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(within(table).getAllByRole("row")[1]?.textContent).toBe(firstSortedName);
+    expect(sortHeader.getAttribute("aria-sort")).toBe("ascending");
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=explore"]}>
+          <PhoneLiveProvider active visible resumeCount={0}>
+            <PhoneExploreScreen {...props} active liveActive />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(within(table).getAllByRole("row")[1]?.textContent).toBe(firstSortedName);
+    expect(sortHeader.getAttribute("aria-sort")).toBe("ascending");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=explore"]}>
+          <PhoneLiveProvider active visible resumeCount={1}>
+            <PhoneExploreScreen {...props} active liveActive />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+    expect(within(table).getAllByRole("row")[1]?.textContent).toBe(firstSortedName);
+    expect(sortHeader.getAttribute("aria-sort")).toBe("ascending");
   });
 });

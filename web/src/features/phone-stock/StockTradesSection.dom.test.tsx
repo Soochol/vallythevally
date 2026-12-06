@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import type { BookReplayMeta } from "../../api/generated/BookReplayMeta";
@@ -446,4 +447,233 @@ test("F41: LandscapeBookStrip은 /order-book 실패 시 ErrorState와 다시 시
     expect(screen.getByText("71,100")).toBeTruthy();
   });
   expect(attempts).toBe(2);
+});
+
+test("F2: highlightOnly ON 상태에서 floorWon 적재 뒤 필터를 OFF하면 /trades/older?minWon=0으로 일반 체결을 복원한다", async () => {
+  useKiwoomLinkStore.setState({ status: CONNECTED_LINK });
+  const olderMinWons: string[] = [];
+
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/trades`) {
+      const minAmount = Number(call.url.searchParams.get("min_amount") ?? "0");
+      if (minAmount > 0) {
+        return {
+          body: {
+            symbol: CODE,
+            venue: "combined",
+            trades: [],
+            skippedRows: 0,
+          },
+        };
+      }
+      return {
+        body: {
+          symbol: CODE,
+          venue: "combined",
+          trades: [
+            { time: "10:30:05", price: 70_100, quantity: 10, exchange: "krx" },
+          ],
+          skippedRows: 0,
+        },
+      };
+    }
+    if (call.pathname === `/api/symbols/${CODE}/trades/older`) {
+      const minWon = call.url.searchParams.get("minWon") ?? "";
+      olderMinWons.push(minWon);
+      if (minWon === "0") {
+        return {
+          body: {
+            symbol: CODE,
+            venue: "combined",
+            trades: [
+              { time: "10:29:50", price: 70_400, quantity: 12, exchange: "krx" },
+            ],
+            coverage: "collected",
+            nextUntilSec: null,
+            gaps: [],
+          },
+        };
+      }
+      return {
+        body: {
+          symbol: CODE,
+          venue: "combined",
+          trades: [],
+          coverage: "collected",
+          nextUntilSec: null,
+          gaps: [],
+        },
+      };
+    }
+    return undefined;
+  });
+
+  function LiveToggleHarness() {
+    const [liveActive, setLiveActive] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => setLiveActive((prev) => !prev)}>
+          활성 전환
+        </button>
+        <StockTradesSection cellId={CELL} code={CODE} liveActive={liveActive} previousClose={70_000} />
+      </>
+    );
+  }
+
+  renderWithProviders(<LiveToggleHarness />);
+
+  await waitFor(() => {
+    expect(screen.getByText("70,100")).toBeTruthy();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: /이상만/ }));
+  await waitFor(() => {
+    expect(screen.getByText(/이상 체결이 없습니다/)).toBeTruthy();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "활성 전환" }));
+  fireEvent.click(screen.getByRole("button", { name: "활성 전환" }));
+
+  await waitFor(() => {
+    expect(screen.getByText(/이상 체결이 없습니다/)).toBeTruthy();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: /이상만/ }));
+
+  await waitFor(() => {
+    expect(screen.getByText("70,400")).toBeTruthy();
+  });
+  expect(olderMinWons).toContain("0");
+});
+
+test("F4: highlightOnly ON(0건) 상태에서 복기 tradesLoading 진입 시 필터 전 소액 체결 행이 부활하지 않는다", async () => {
+  useKiwoomLinkStore.setState({ status: CONNECTED_LINK });
+  useUiStore.setState({ prefs: { ...DEFAULT_UI_PREFS, bookReplay: true, venue: "combined" } });
+
+  const deferred: { resolve: ((value: Response) => void) | null } = { resolve: null };
+  stubFetch((call) => {
+    if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay/days`) return { body: { days: ["20261109"] } };
+    if (call.pathname === `/api/symbols/${CODE}/trades`) {
+      return {
+        body: {
+          symbol: CODE,
+          venue: "combined",
+          trades: [
+            { time: "10:30:05", price: 70_100, quantity: 10, exchange: "krx" },
+          ],
+          skippedRows: 0,
+        },
+      };
+    }
+    if (call.pathname === `/api/symbols/${CODE}/trades/older`) {
+      return {
+        body: {
+          symbol: CODE,
+          venue: "combined",
+          trades: [],
+          coverage: "collected",
+          nextUntilSec: null,
+          gaps: [],
+        },
+      };
+    }
+    if (call.pathname === `/api/symbols/${CODE}/trades-day`) {
+      return new Promise<Response>((resolve) => {
+        deferred.resolve = resolve;
+      });
+    }
+    return undefined;
+  });
+
+  renderWithProviders(
+    <StockTradesSection cellId={CELL} code={CODE} liveActive previousClose={70_000} />,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText("70,100")).toBeTruthy();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: /이상만/ }));
+  await waitFor(() => {
+    expect(screen.getByText(/이상 체결이 없습니다/)).toBeTruthy();
+  });
+
+  const dayBar = barInterval(unixKst("2026-11-09", "09:05:00"), "5m");
+  useBookReplayStore.getState().point(CODE, dayBar, 70_000, CELL);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("phone-book-status-slot").textContent).toContain("불러오는 중");
+  });
+  expect(screen.queryByText("70,100")).toBeNull();
+
+  const emptyDay: BookReplayTradesDay = {
+    symbol: CODE,
+    date: "20261109",
+    coverage: "collected",
+    previousClose: 70_000,
+    nxtEnabled: true,
+    gaps: [],
+    trades: [],
+  };
+  deferred.resolve?.(Response.json(emptyDay));
+});
+
+test("F5: highlightOnly ON에서 /trades/older 백필 실패 시 오류·다시 시도를 표시하고 재시도로 복구한다", async () => {
+  useKiwoomLinkStore.setState({ status: CONNECTED_LINK });
+  let olderAttempts = 0;
+
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/trades`) {
+      return {
+        body: {
+          symbol: CODE,
+          venue: "combined",
+          trades: [
+            { time: "10:30:05", price: 70_100, quantity: 10, exchange: "krx" },
+          ],
+          skippedRows: 0,
+        },
+      };
+    }
+    if (call.pathname === `/api/symbols/${CODE}/trades/older`) {
+      olderAttempts += 1;
+      if (olderAttempts === 1) return { status: 500, body: { error: "boom" } };
+      return {
+        body: {
+          symbol: CODE,
+          venue: "combined",
+          trades: [
+            { time: "10:25:00", price: 71_500, quantity: 500, exchange: "krx" },
+          ],
+          coverage: "collected",
+          nextUntilSec: null,
+          gaps: [],
+        },
+      };
+    }
+    return undefined;
+  });
+
+  renderWithProviders(
+    <StockTradesSection cellId={CELL} code={CODE} liveActive previousClose={70_000} />,
+  );
+
+  await waitFor(() => {
+    expect(screen.getByText("70,100")).toBeTruthy();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: /이상만/ }));
+
+  await waitFor(() => {
+    expect(screen.getByText("체결을 불러오지 못했습니다")).toBeTruthy();
+  });
+  expect(screen.queryByText(/이상 체결이 없습니다/)).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+
+  await waitFor(() => {
+    expect(screen.getByText("71,500")).toBeTruthy();
+  });
+  expect(olderAttempts).toBe(2);
 });

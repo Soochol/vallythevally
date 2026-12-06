@@ -50,34 +50,19 @@ export function readPhoneStateRecord(): Record<string, unknown> {
   }
 }
 
-let baseRecord: Record<string, unknown> = readPhoneStateRecord();
-const sliceSerializers = new Set<() => Record<string, unknown>>();
-
-export function registerPhoneStateSlice(serialize: () => Record<string, unknown>): void {
-  sliceSerializers.add(serialize);
-}
-
-export function refreshPhoneStateRecord(): Record<string, unknown> {
-  baseRecord = readPhoneStateRecord();
-  return baseRecord;
-}
-
-export function persistPhoneState(): void {
+export function patchPhoneStateRecord(patch: Record<string, unknown>): void {
   try {
     const storage = globalThis.localStorage;
     if (!storage) return;
-    const merged: Record<string, unknown> = { ...baseRecord };
-    for (const serialize of sliceSerializers) {
-      Object.assign(merged, serialize());
-    }
-    baseRecord = merged;
-    storage.setItem(PHONE_STATE_STORAGE_KEY, JSON.stringify(merged));
+    const current = readPhoneStateRecord();
+    storage.setItem(PHONE_STATE_STORAGE_KEY, JSON.stringify({ ...current, ...patch }));
   } catch {
     return;
   }
 }
 
-function readPersistedState(record: Record<string, unknown> = baseRecord): PersistedPhoneState {
+function readPersistedState(): PersistedPhoneState {
+  const record = readPhoneStateRecord();
   const symbol = typeof record.symbol === "string" && record.symbol.trim() !== "" ? record.symbol : DEFAULT_SYMBOL;
   const period = typeof record.period === "string" && isPeriod(record.period) ? record.period : DEFAULT_PERIOD;
   const lastMinute =
@@ -86,6 +71,15 @@ function readPersistedState(record: Record<string, unknown> = baseRecord): Persi
       : DEFAULT_LAST_MINUTE;
   const density = isPhoneDensity(record.density) ? record.density : "normal";
   return { symbol, period, lastMinute, density };
+}
+
+function writePersistedState(state: PersistedPhoneState): void {
+  patchPhoneStateRecord({
+    symbol: state.symbol,
+    period: state.period,
+    lastMinute: state.lastMinute,
+    density: state.density,
+  });
 }
 
 export interface PhoneShellState extends PersistedPhoneState {
@@ -115,37 +109,31 @@ export const usePhoneShellStore = create<PhoneShellState>()((set, get) => ({
   setSymbol: (symbol) => {
     if (!symbol.trim() || get().symbol === symbol) return;
     set({ symbol });
-    persistPhoneState();
+    const next = get();
+    writePersistedState({ symbol: next.symbol, period: next.period, lastMinute: next.lastMinute, density: next.density });
   },
   setPeriod: (period) => {
     const lastMinute = isMinutePeriod(period) ? period : get().lastMinute;
     set({ period, lastMinute });
-    persistPhoneState();
+    const next = get();
+    writePersistedState({ symbol: next.symbol, period: next.period, lastMinute: next.lastMinute, density: next.density });
   },
   setLastMinute: (period) => {
     if (!isMinutePeriod(period)) return;
     set({ lastMinute: period });
-    persistPhoneState();
+    const next = get();
+    writePersistedState({ symbol: next.symbol, period: next.period, lastMinute: next.lastMinute, density: next.density });
   },
   setDensity: (density) => {
     set({ density });
-    persistPhoneState();
+    const next = get();
+    writePersistedState({ symbol: next.symbol, period: next.period, lastMinute: next.lastMinute, density: next.density });
   },
   setUnreadAlerts: (count) => set({ unreadAlerts: Math.max(0, Math.floor(count)) }),
   setStockContext: (stockContext) => set({ stockContext }),
   setLastTab: (lastTab) => set({ lastTab }),
   setScreenerOpen: (screenerOpen) => set({ screenerOpen }),
   hydrateFromStorage: () => {
-    set(readPersistedState(refreshPhoneStateRecord()));
+    set(readPersistedState());
   },
 }));
-
-registerPhoneStateSlice(() => {
-  const state = usePhoneShellStore.getState();
-  return {
-    symbol: state.symbol,
-    period: state.period,
-    lastMinute: state.lastMinute,
-    density: state.density,
-  };
-});
