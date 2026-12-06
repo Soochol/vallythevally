@@ -65,9 +65,53 @@ pub enum OrderAuditResult {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderIntentKind {
+    Place,
+    Amend,
+    Cancel,
+}
+
+impl OrderIntentKind {
+    pub const fn of(command: &OrderCommand) -> Self {
+        match command {
+            OrderCommand::Place { .. } => OrderIntentKind::Place,
+            OrderCommand::Amend { .. } => OrderIntentKind::Amend,
+            OrderCommand::Cancel { .. } => OrderIntentKind::Cancel,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            OrderIntentKind::Place => "place",
+            OrderIntentKind::Amend => "amend",
+            OrderIntentKind::Cancel => "cancel",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "place" => Some(OrderIntentKind::Place),
+            "amend" => Some(OrderIntentKind::Amend),
+            "cancel" => Some(OrderIntentKind::Cancel),
+            _ => None,
+        }
+    }
+
+    pub const fn is_place(self) -> bool {
+        matches!(self, OrderIntentKind::Place)
+    }
+}
+
 impl OrderAuditResult {
-    pub fn settles(&self) -> bool {
-        !matches!(self, OrderAuditResult::Duplicate | OrderAuditResult::Unknown)
+    pub const fn settles(&self, kind: OrderIntentKind) -> bool {
+        match self {
+            OrderAuditResult::Duplicate => false,
+            OrderAuditResult::Unknown => !kind.is_place(),
+            OrderAuditResult::Accepted { .. } | OrderAuditResult::Refused { .. } | OrderAuditResult::Resolved { .. } => true,
+        }
     }
 }
 
@@ -157,15 +201,14 @@ pub fn unresolved_orders<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEve
     let mut open: Vec<OrderUnresolved> = Vec::new();
     for (at_ms, event) in events {
         match event {
-            AuditEvent::OrderIntent { idempotency_key, command } => {
+            AuditEvent::OrderIntent { idempotency_key, command } if OrderIntentKind::of(command).is_place() => {
                 if !open.iter().any(|order| order.idempotency_key == *idempotency_key) {
                     open.push(OrderUnresolved { idempotency_key: idempotency_key.clone(), command: command.clone(), at_ms });
                 }
             }
-            AuditEvent::OrderResult { idempotency_key, result } => match result {
-                settling if settling.settles() => open.retain(|order| order.idempotency_key != *idempotency_key),
-                _ => {}
-            },
+            AuditEvent::OrderResult { idempotency_key, result } => {
+                open.retain(|order| order.idempotency_key != *idempotency_key || !result.settles(OrderIntentKind::of(&order.command)));
+            }
             _ => {}
         }
     }
@@ -388,5 +431,34 @@ mod tests {
         let open = unresolved_orders(events.iter().map(|(at, event)| (*at, event)), UNRESOLVED_ORDER_WINDOW_MS + 1);
         assert_eq!(open.len(), 1);
         assert_eq!(open[0].idempotency_key.as_str(), "order-key-000000002");
+    }
+
+    #[test]
+    fn unknown_settles_amend_and_cancel_but_not_place_and_duplicate_never_settles() {
+        assert!(!OrderAuditResult::Unknown.settles(OrderIntentKind::Place));
+        assert!(OrderAuditResult::Unknown.settles(OrderIntentKind::Amend));
+        assert!(OrderAuditResult::Unknown.settles(OrderIntentKind::Cancel));
+        for kind in [OrderIntentKind::Place, OrderIntentKind::Amend, OrderIntentKind::Cancel] {
+            assert!(!OrderAuditResult::Duplicate.settles(kind));
+            assert!(OrderAuditResult::Accepted { order_no: OrderNo::parse("1").unwrap() }.settles(kind));
+            assert!(OrderAuditResult::Refused { code: GatewayErrorCode::BusinessRejected }.settles(kind));
+            assert!(OrderAuditResult::Resolved { order_no: None, by: OrderResolvedBy::User }.settles(kind));
+        }
+    }
+
+    #[test]
+    fn non_place_gateway_intents_never_enter_the_unresolved_list() {
+        let target = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() };
+        let symbol = crate::SymbolCode::parse("005930").unwrap();
+        let cancel = OrderCommand::Cancel { target: target.clone(), symbol: symbol.clone(), original_order_no: OrderNo::parse("7").unwrap(), quantity: None };
+        let amend = OrderCommand::Amend { target, symbol, original_order_no: OrderNo::parse("8").unwrap(), price: OrderPrice::Limit { price: 71_000 }, quantity: 1 };
+        let events = [
+            (1_000, AuditEvent::OrderIntent { idempotency_key: key("order-key-000000011"), command: cancel }),
+            (2_000, AuditEvent::OrderIntent { idempotency_key: key("order-key-000000012"), command: amend }),
+            (3_000, intent("order-key-000000013")),
+        ];
+        let open = unresolved_orders(events.iter().map(|(at, event)| (*at, event)), 5_000);
+        let keys: Vec<_> = open.iter().map(|order| order.idempotency_key.as_str()).collect();
+        assert_eq!(keys, vec!["order-key-000000013"]);
     }
 }

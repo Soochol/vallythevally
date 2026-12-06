@@ -23,7 +23,7 @@
 ### 주문 안전장치 분담
 
 - 엔진: 주문 스위치, 멱등 장부, 한도 창과 재전송, 기능 집합 사전 거절, 불확정 대조.
-- `api`: 기기 서명, 의도 기록 먼저, 멱등 충돌(`idempotency_conflict`), 기기 사이 계좌 울타리 `unknown_pending`(새 주문은 거절하고 취소는 허용), 주문 출처 `origin`(web·app·gateway).
+- `api`: 기기 서명, 의도 기록 먼저, 멱등 충돌(`idempotency_conflict`), 기기 사이 계좌 울타리 `unknown_pending`, 주문 출처 `origin`(web·app·gateway). 결과 모름으로 열려 있을 수 있는 것은 새 주문(`Place`)뿐이며, 같은 계좌에 열린 `Place`가 있을 때만 새 `Place`를 `409 unknown_pending`으로 거절한다. 정정·취소(`Amend`·`Cancel`)는 새 주문을 막지 않으며 결과 모름(`Unknown`)이 기록되면 즉시 닫힌다.
 - 로그인한 앱은 서버 기록을 먼저 남기고, 서버가 멈추면 주문도 멈춘다. 로그인하지 않은 앱은 PC에만 기록한다.
 - 주문 경로의 `api` 왕복 수는 지금과 같고 게이트웨이 홉이 빠진다.
 

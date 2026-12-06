@@ -285,10 +285,46 @@ impl AppState {
         response
     }
 
+    pub(crate) fn vault_preflight(&self, headers: &HeaderMap, allowed_method: &'static str) -> Response {
+        let Some(vault) = self.config.vault_origin.as_deref() else {
+            return ApiError::method_not_allowed().into_response();
+        };
+        if headers.get(ORIGIN).and_then(|value| value.to_str().ok()) != Some(vault) {
+            return ApiError::forbidden().into_response();
+        }
+        let requested_method = headers.get(header::ACCESS_CONTROL_REQUEST_METHOD).and_then(|value| value.to_str().ok());
+        if requested_method.is_some_and(|method| !method.eq_ignore_ascii_case(allowed_method)) {
+            return ApiError::method_not_allowed().into_response();
+        }
+        let mut response = self.vault_cors(headers, StatusCode::NO_CONTENT.into_response());
+        let out = response.headers_mut();
+        out.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static(allowed_method));
+        out.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("content-type"));
+        out.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
+        out.insert(header::VARY, HeaderValue::from_static("Origin, Access-Control-Request-Method, Access-Control-Request-Headers"));
+        response
+    }
+
     pub(crate) fn require_internal(&self, headers: &HeaderMap) -> Result<(), ApiError> {
         let Some(expected) = self.config.internal_token.as_ref() else { return Err(ApiError::not_found()) };
         if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), expected.expose()) {
             return Err(ApiError::unauthorized());
+        }
+        Ok(())
+    }
+
+    fn is_vault_origin(&self, origin: &str) -> bool {
+        self.config.vault_origin.as_deref() == Some(origin)
+    }
+
+    fn require_json_content_type(headers: &HeaderMap) -> Result<(), ApiError> {
+        let is_json = headers
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("application/json"));
+        if !is_json {
+            return Err(ApiError::unsupported_media_type());
         }
         Ok(())
     }
@@ -298,13 +334,25 @@ impl AppState {
         if !same_origin {
             return Err(ApiError::forbidden());
         }
-        let is_json = headers
-            .get(CONTENT_TYPE)
+        Self::require_json_content_type(headers)
+    }
+
+    pub(crate) fn require_app_or_vault_origin_json(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        let allowed = headers
+            .get(ORIGIN)
             .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.split(';').next())
-            .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("application/json"));
-        if !is_json {
-            return Err(ApiError::unsupported_media_type());
+            .is_some_and(|origin| origin == self.config.public_url.origin() || self.is_vault_origin(origin));
+        if !allowed {
+            return Err(ApiError::forbidden());
+        }
+        Self::require_json_content_type(headers)
+    }
+
+    pub(crate) fn require_optional_app_or_vault_origin(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        let Some(raw) = headers.get(ORIGIN) else { return Ok(()) };
+        let allowed = raw.to_str().ok().is_some_and(|origin| origin == self.config.public_url.origin() || self.is_vault_origin(origin));
+        if !allowed {
+            return Err(ApiError::forbidden());
         }
         Ok(())
     }

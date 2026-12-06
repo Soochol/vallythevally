@@ -197,6 +197,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<KeyOwnerView>(),
         generated::<KeyOwnerChange>(),
         generated::<OrderAuditOrigin>(),
+        generated::<OrderIntentKind>(),
         generated::<OrderIntentRequest>(),
         generated::<OrderIntentState>(),
         generated::<OrderIntentReply>(),

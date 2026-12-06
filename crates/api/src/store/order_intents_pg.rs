@@ -1,7 +1,7 @@
 use super::PgStore;
-use super::order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderResultOutcome, command_text, is_place, result_text};
+use super::order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderResultOutcome, command_text, needs_fence, result_text};
 use super::postgres::append_audit_in;
-use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult};
+use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
 use contract::gateway::IdempotencyKey;
 use contract::ticket::AccountId;
@@ -26,8 +26,10 @@ impl PgStore {
         }
         let target = intent.command.target();
         let broker = i16::from(target.broker.wire());
-        if is_place(&intent.command) {
-            let blocked: Option<i32> = sqlx::query_scalar("SELECT 1 FROM order_intents WHERE account_id = $1 AND broker = $2 AND broker_account = $3 AND result IS NULL AND at_ms >= $4 LIMIT 1")
+        if needs_fence(OrderIntentKind::of(&intent.command)) {
+            let blocked: Option<i32> = sqlx::query_scalar(
+                "SELECT 1 FROM order_intents WHERE account_id = $1 AND broker = $2 AND broker_account = $3 AND result IS NULL AND kind = 'place' AND at_ms >= $4 LIMIT 1",
+            )
                 .bind(owner)
                 .bind(broker)
                 .bind(target.broker_account.as_str())
@@ -50,13 +52,14 @@ impl PgStore {
         let owner = account.as_bytes().as_slice();
         let mut transaction = self.pool.begin().await?;
         sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *transaction).await?;
-        let row: Option<(Option<String>,)> = sqlx::query_as("SELECT result FROM order_intents WHERE account_id = $1 AND idempotency_key = $2 FOR UPDATE").bind(owner).bind(key.as_str()).fetch_optional(&mut *transaction).await?;
-        let Some((settled,)) = row else { return Ok(OrderResultOutcome::NotFound) };
+        let row: Option<(Option<String>, String)> = sqlx::query_as("SELECT result, kind FROM order_intents WHERE account_id = $1 AND idempotency_key = $2 FOR UPDATE").bind(owner).bind(key.as_str()).fetch_optional(&mut *transaction).await?;
+        let Some((settled, raw_kind)) = row else { return Ok(OrderResultOutcome::NotFound) };
+        let kind = OrderIntentKind::parse(&raw_kind).ok_or_else(|| sqlx::Error::Decode(format!("알 수 없는 주문 종류: {raw_kind}").into()))?;
         let text = result_text(&result);
         if let Some(settled) = settled {
             return Ok(if settled == text { OrderResultOutcome::Recorded } else { OrderResultOutcome::Conflict });
         }
-        if result.settles() {
+        if result.settles(kind) {
             sqlx::query("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4").bind(&text).bind(at_ms).bind(owner).bind(key.as_str()).execute(&mut *transaction).await?;
         }
         append_audit_in(&mut transaction, account, at_ms, device_key, AuditEvent::OrderResult { idempotency_key: key.clone(), result }).await?;
@@ -80,14 +83,16 @@ impl PgStore {
                     .execute(&self.pool)
                     .await?;
             }
-            AuditEvent::OrderResult { idempotency_key, result } if result.settles() => {
-                sqlx::query("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL")
-                    .bind(result_text(result))
-                    .bind(at_ms)
-                    .bind(owner)
-                    .bind(idempotency_key.as_str())
-                    .execute(&self.pool)
-                    .await?;
+            AuditEvent::OrderResult { idempotency_key, result } => {
+                let query = match (result.settles(OrderIntentKind::Place), result.settles(OrderIntentKind::Cancel)) {
+                    (true, true) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL"),
+                    (false, true) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL AND kind <> 'place'"),
+                    (false, false) => None,
+                    (true, false) => Some("UPDATE order_intents SET result = $1, settled_at_ms = $2 WHERE account_id = $3 AND idempotency_key = $4 AND result IS NULL AND kind = 'place'"),
+                };
+                if let Some(sql) = query {
+                    sqlx::query(sql).bind(result_text(result)).bind(at_ms).bind(owner).bind(idempotency_key.as_str()).execute(&self.pool).await?;
+                }
             }
             _ => {}
         }
