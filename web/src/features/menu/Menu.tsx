@@ -10,7 +10,7 @@ export type MenuSelectEvent = ReactMouseEvent<HTMLButtonElement>;
 export type MenuItem =
   | { kind: "radio"; label: string; value?: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(event?: MenuSelectEvent): void }
   | { kind: "check"; label: string; value?: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(event?: MenuSelectEvent): void }
-  | { kind: "action"; label: string; icon?: ReactNode; meta?: ReactNode; hint?: string; shortcut?: string; title?: string; disabled?: boolean; disabledReason?: string; reasonHidden?: boolean; danger?: boolean; keepOpen?: boolean | ((event: MenuSelectEvent) => boolean); onSelect(event?: MenuSelectEvent): void }
+  | { kind: "action"; label: string; icon?: ReactNode; meta?: ReactNode; hint?: string; shortcut?: string; title?: string; disabled?: boolean; disabledReason?: string; describedBy?: string; danger?: boolean; keepOpen?: boolean | ((event: MenuSelectEvent) => boolean); onSelect(event?: MenuSelectEvent): void }
   | { kind: "heading"; label: string }
   | { kind: "group"; label: string; labelShown: boolean; items: readonly Focusable[] }
   | { kind: "separator" };
@@ -305,6 +305,8 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
   const labelId = useId();
   const reasonId = useId();
   const reason = item.kind === "action" && item.disabled ? item.disabledReason : undefined;
+  const extraDescribedBy = item.kind === "action" ? item.describedBy : undefined;
+  const describedBy = [reason ? reasonId : undefined, extraDescribedBy].filter((id): id is string => id !== undefined).join(" ") || undefined;
   const title = item.kind === "action" && item.title ? item.title : item.disabled && item.hint ? item.hint : undefined;
   return (
     <button
@@ -314,7 +316,7 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
       data-menu-item=""
       aria-checked={checkable ? item.checked : undefined}
       aria-labelledby={reason ? labelId : undefined}
-      aria-describedby={reason ? reasonId : undefined}
+      aria-describedby={describedBy}
       data-option-value={checkable ? item.value : undefined}
       title={title}
       disabled={item.disabled}
@@ -332,7 +334,7 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
       {item.kind !== "action" && item.icon}
       <span data-menu-body="" className="flex min-w-0 flex-col py-0.5">
         <span id={labelId} data-menu-label="" className="truncate group-disabled:text-text-3">{item.label}</span>
-        {reason && <span id={reasonId} className={item.kind === "action" && item.reasonHidden ? "sr-only" : "ui-menu-reason"}>{reason}</span>}
+        {reason && <span id={reasonId} className="ui-menu-reason">{reason}</span>}
       </span>
       {item.kind === "action" && item.meta}
       {"hint" in item && item.hint && <span data-menu-hint="" className="ui-menu-hint">{item.hint}</span>}

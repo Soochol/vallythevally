@@ -3,6 +3,7 @@ import type { Bar } from "../src/api/generated/Bar";
 import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
 import type { FeedBook } from "../src/api/generated/FeedBook";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
+import { DENSITY_STORAGE_KEY, type Density } from "../src/persist/density";
 import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./harness";
 import { BASE, CODE, FUNDAMENTAL_FIGURES, ordersOn, pinQuote, SETTINGS, snapshot, tradingApi } from "./order-window";
 
@@ -651,6 +652,48 @@ test.describe("단일가 적응형 빈 행 도킹 예상체결 패널", () => {
 
     await miniCard.getByTestId("expected-mini-close").click();
     await expect(miniCard).toHaveCount(0);
+  });
+
+  test("도킹 예상체결 차트 SVG는 compact·normal·max 전 밀도에서 가로 축소 없이 패널 폭을 채운다", async ({ page, scenario }) => {
+    await page.clock.install({ time: scenario.now });
+    await openOrderAndBook(page, scenario);
+
+    const orderWin = page.getByTestId("order-window");
+    const subs = await bookSubs(scenario);
+    const nowSec = Math.floor(scenario.now / 1000);
+    for (const sub of subs) {
+      scenario.live.emit({ type: "feed_book", sub, book: singlePriceBook(BASE, nowSec - 20, { price: 70_200, qty: 12_000 }) });
+      scenario.live.emit({ type: "feed_book", sub, book: singlePriceBook(BASE, nowSec, { price: 70_300, qty: 24_000 }) });
+    }
+    const orderPanel = orderWin.getByTestId("expected-history-panel");
+    await expect(orderPanel).toBeVisible();
+
+    for (const density of ["compact", "normal", "max"] as const satisfies readonly Density[]) {
+      await page.evaluate(
+        ([key, value]) => {
+          localStorage.setItem(key, value);
+          window.dispatchEvent(new StorageEvent("storage", { key, newValue: value }));
+        },
+        [DENSITY_STORAGE_KEY, density] as const,
+      );
+      await expect(page.locator("html")).toHaveAttribute("data-density", density);
+      await expect(orderPanel.locator("svg.xh-chart-svg")).toBeVisible();
+
+      const svgMetrics = await orderPanel.evaluate((panel) => {
+        const body = panel.querySelector<HTMLElement>(".xh-panel-body")!;
+        const svg = panel.querySelector<SVGSVGElement>("svg.xh-chart-svg")!;
+        const bodyRect = body.getBoundingClientRect();
+        const ctm = svg.getScreenCTM()!;
+        const vb = svg.viewBox.baseVal;
+        const renderedWidth = vb.width * ctm.a;
+        return {
+          scaleX: ctm.a,
+          gapRight: (bodyRect.width - renderedWidth) / 2,
+        };
+      });
+      expect(svgMetrics.scaleX, `${density} svgScaleX`).toBeGreaterThanOrEqual(0.99);
+      expect(svgMetrics.gapRight, `${density} svgGapRight`).toBeLessThanOrEqual(1);
+    }
   });
 });
 

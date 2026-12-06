@@ -202,17 +202,17 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
   await page.goto("/");
 
   await activateWindowById(page, "ranking");
-  expect((await measure(page.getByTestId("ranking-window").locator(".rk-row").first())).height).toBe(32);
-  expect((await measure(page.getByTestId("ranking-window").locator(".rk-table thead th").first())).height).toBe(24);
+  expect((await measure(page.getByTestId("ranking-window").locator(".rk-row").first())).height).toBe(36);
+  expect((await measure(page.getByTestId("ranking-window").locator(".rk-table thead th").first())).height).toBe(26);
   expect(await measure(page.getByTestId("ranking-row").first().locator("td").first())).toEqual({ height: 32, fontSize: 13 });
 
   await activateWindowById(page, "scanner");
-  expect((await measure(page.getByTestId("scanner-window").locator(".scn-head"))).height).toBe(32);
-  expect((await measure(page.getByTestId("scanner-window").locator(".scn-colhead"))).height).toBe(24);
+  expect((await measure(page.getByTestId("scanner-window").locator(".scn-head"))).height).toBe(36);
+  expect((await measure(page.getByTestId("scanner-window").locator(".scn-colhead"))).height).toBe(26);
   expect(await measure(page.getByTestId("scanner-row-005930"))).toEqual({ height: 24, fontSize: 13 });
 
   await activateWindowById(page, "themes");
-  expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(32);
+  expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(36);
   expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 32, fontSize: 13 });
 
   await activateWindowById(page, "whale");
@@ -224,11 +224,39 @@ test("순위·스캐너·테마·고래·미니그리드 창의 머리·열 머�
   });
   const whaleWin = page.getByTestId("whale-window");
   const whaleRow = page.getByTestId("whale-stream-table").locator("tbody tr").first();
-  expect((await measure(whaleWin.locator(".wh-head"))).height).toBe(32);
-  expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(24);
+  expect((await measure(whaleWin.locator(".wh-head"))).height).toBe(36);
+  expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(26);
   expect(await measure(whaleRow)).toEqual({ height: 24, fontSize: 13 });
   await expect(whaleRow.locator("td").nth(1)).toHaveText("삼성전자");
   await expect(whaleRow.getByTestId("whale-cum-cell")).toContainText("+5.1억");
+
+  await activateWindowById(page, "tape_matrix");
+  expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(36);
+
+  await page.evaluate((key) => {
+    localStorage.setItem(key, "compact");
+    window.dispatchEvent(new StorageEvent("storage", { key, newValue: "compact" }));
+  }, DENSITY_STORAGE_KEY);
+  await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
+
+  await activateWindowById(page, "ranking");
+  expect((await measure(page.getByTestId("ranking-window").locator(".rk-row").first())).height).toBe(32);
+  expect((await measure(page.getByTestId("ranking-window").locator(".rk-table thead th").first())).height).toBe(24);
+  expect(await measure(page.getByTestId("ranking-row").first().locator("td").first())).toEqual({ height: 28, fontSize: 13 });
+
+  await activateWindowById(page, "scanner");
+  expect((await measure(page.getByTestId("scanner-window").locator(".scn-head"))).height).toBe(32);
+  expect((await measure(page.getByTestId("scanner-window").locator(".scn-colhead"))).height).toBe(24);
+  expect(await measure(page.getByTestId("scanner-row-005930"))).toEqual({ height: 21, fontSize: 13 });
+
+  await activateWindowById(page, "themes");
+  expect((await measure(page.getByTestId("themes-window").locator(".thm-head"))).height).toBe(32);
+  expect(await measure(page.getByTestId("theme-row-100"))).toEqual({ height: 28, fontSize: 13 });
+
+  await activateWindowById(page, "whale");
+  expect((await measure(whaleWin.locator(".wh-head"))).height).toBe(32);
+  expect((await measure(whaleWin.locator(".wh-table thead th").first())).height).toBe(24);
+  expect(await measure(whaleRow)).toEqual({ height: 21, fontSize: 13 });
 
   await activateWindowById(page, "tape_matrix");
   expect((await measure(page.getByTestId("tape-matrix-window").locator(".tm-head"))).height).toBe(32);

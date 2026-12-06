@@ -125,6 +125,64 @@ describe("planWatchColumns", () => {
     expect(fourAt1200.shown).toEqual(["price", "changeRate"]);
     expect(fourAt1200.hidden).toEqual(["tradedValue", "program", "whale"]);
   });
+
+  test("밀도(rowFontPx·edgePx)에 맞춰 다열 임계치가 늘어나 max 밀도에서 가격 넘침과 등락률 조기 숨김을 막는다", () => {
+    const maxNarrowed = planWatchColumns({
+      width: 409,
+      choice: 2,
+      chosen: FULL_COLUMNS,
+      rowFontPx: 14,
+      edgePx: 18,
+      variant: "desktop",
+    });
+    expect(maxNarrowed.count).toBe(1);
+    expect(maxNarrowed.narrowed).toBe(true);
+
+    const maxExact2 = planWatchColumns({
+      width: 461,
+      choice: 2,
+      chosen: FULL_COLUMNS,
+      rowFontPx: 14,
+      edgePx: 18,
+      variant: "desktop",
+    });
+    expect(maxExact2.count).toBe(2);
+    expect(maxExact2.narrowed).toBe(false);
+    expect(maxExact2.columnWidth).toBe(230);
+
+    const maxAuto572 = planWatchColumns({
+      width: 572,
+      choice: "auto",
+      chosen: FULL_COLUMNS,
+      rowFontPx: 14,
+      edgePx: 18,
+      variant: "desktop",
+    });
+    expect(maxAuto572.count).toBe(1);
+    expect(maxAuto572.shown).toContain("changeRate");
+
+    const maxAuto615 = planWatchColumns({
+      width: 615,
+      choice: "auto",
+      chosen: FULL_COLUMNS,
+      rowFontPx: 14,
+      edgePx: 18,
+      variant: "desktop",
+    });
+    expect(maxAuto615.count).toBe(2);
+    expect(maxAuto615.shown).toEqual(["price", "changeRate"]);
+
+    const micro2 = planWatchColumns({
+      width: 385,
+      choice: 2,
+      chosen: FULL_COLUMNS,
+      rowFontPx: 11,
+      edgePx: 6,
+      variant: "desktop",
+    });
+    expect(micro2.count).toBe(2);
+    expect(micro2.narrowed).toBe(false);
+  });
 });
 
 describe("planWatchFlow", () => {
