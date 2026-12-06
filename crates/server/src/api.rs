@@ -3134,6 +3134,7 @@ pub enum WindowContent {
         show: Option<TapeMatrixShow>,
     },
     Whale,
+    Portfolio,
     Similar {
         #[serde(default, rename = "lastRef", skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
