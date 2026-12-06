@@ -296,8 +296,8 @@ test.describe("360px 모바일 폭", () => {
 
   test("목록 밀도 슬라이더가 가로 스크롤 없이 표시되고 조작할 수 있다", async ({ scenario, page }) => {
     seed(scenario);
-    await page.goto("/?symbol=005930");
-    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "일반 · 화면 설정");
     await expect(densitySlider(page)).toBeVisible();
     await expect(densityReadout(page)).toBeVisible();

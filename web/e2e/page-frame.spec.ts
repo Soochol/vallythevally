@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { serveBacktest } from "./fixtures/backtest-data";
 import { HEATMAP_TABLE, seedHeatmapThemes } from "./fixtures/heatmap-data";
 import { serveMarketRankings } from "./fixtures/market-data";
+import { openPhoneMoreItem } from "./phone";
 import { cell, expect, test, withFirstChart } from "./harness";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
@@ -216,14 +217,11 @@ test("시세 응답을 붙잡아 60초를 넘기면 신선도가 받지 못함�
 test.describe("390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("하단 더보기 시트로 시장 종합에서 히트맵으로 바로 간다", async ({ page }) => {
+  test("하단 탐색 탭으로 시장 종합에서 히트맵으로 바로 간다", async ({ page }) => {
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
     await expect(page.locator(".page-frame-bar h1")).toHaveText("시장 종합");
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "더보기", exact: true }).click();
-    const more = page.getByRole("dialog", { name: "더보기", exact: true });
-    await expect(more).toBeVisible();
-    await more.getByRole("button", { name: "히트맵", exact: true }).click();
+    await openPhoneMoreItem(page, "히트맵");
     await expect(page).toHaveURL(/\/heatmap$/);
     await expect(page.getByRole("main", { name: "히트맵", exact: true })).toBeVisible();
   });

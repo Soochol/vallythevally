@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
+import { findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -230,6 +230,21 @@ describe("밀도 표 정합", () => {
     const tokensText = rawSources[TOKENS_PATH];
     expect(tokensText).toBeDefined();
     expect(findDensityScaleViolations(TOKENS_PATH, tokensText!, DENSITY_SCALE)).toEqual([]);
+  });
+
+  it("조작 밀도 4묶음 토큰이 허용 글자 크기·24px 하한·0.8 비율·상한 일치 규칙을 어기면 잡는다", () => {
+    const tokensText = rawSources[TOKENS_PATH]!;
+    expect(findControlDensityViolations(TOKENS_PATH, tokensText, DENSITY_SCALE)).toEqual([]);
+    const brokenTarget = tokensText.replace("[data-density=\"micro\"] { --ctrl-xs: 24px;", "[data-density=\"micro\"] { --ctrl-xs: 20px;");
+    expect(findControlDensityViolations(TOKENS_PATH, brokenTarget, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
+    const brokenFont = tokensText.replace("[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: 10px;");
+    expect(findControlDensityViolations(TOKENS_PATH, brokenFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-sub: 허용 밖 10px");
+    const brokenRatio = tokensText.replace("[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-h);");
+    expect(findControlDensityViolations(TOKENS_PATH, brokenRatio, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    const brokenCap = `${tokensText}\n[data-density="max"] { --ctrl-row: 44px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
+    const brokenMedia = tokensText.replace(":root, [data-density] { --ctrl-xs: 24px;", ":root, [data-density] { --ctrl-xs: 22px;");
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMedia, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) --ctrl-xs: 22px < 24px");
   });
 
   it("market-window.css 7단계 호가 블록이 tokens.css 표(--fs-row-N·--fs-row-sub-N)와 DENSITY_SCALE에 일치한다", () => {

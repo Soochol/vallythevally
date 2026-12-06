@@ -44,12 +44,16 @@ async function runSeededScreen(scenario: Scenario, page: Page, openPanel: (page:
 async function holdSymbolInfo(scenario: Scenario, page: Page, code: string) {
   const path = `/api/symbols/${code}`;
   const held = scenario.hold(path);
+  const match = (request: { url(): string }) => new URL(request.url()).pathname === path;
+  const settled = Promise.race([
+    page.waitForEvent("requestfinished", match),
+    page.waitForEvent("requestfailed", match),
+  ]);
   return {
     requested: held.received,
     release: async () => {
-      const finished = page.waitForEvent("requestfinished", (request) => new URL(request.url()).pathname === path);
       held.reply({ body: symbolInfo(code) });
-      await finished;
+      await settled;
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
     },
   };
@@ -515,16 +519,17 @@ test.describe("휴대폰 390px", () => {
     const held = await holdSymbolInfo(scenario, page, "110030");
     await rows(page).nth(0).getByRole("button").click();
     await held.requested;
+    await page.getByRole("button", { name: "뒤로", exact: true }).click();
     await phoneTabs(page).getByRole("button", { name: "관심종목" }).click();
-    await expect(phoneTabs(page).getByRole("button", { name: "관심종목" })).toHaveAttribute("aria-pressed", "true");
+    await expect(phoneTabs(page).getByRole("button", { name: "관심종목" })).toHaveAttribute("aria-current", "page");
 
     await held.release();
-    await expect(phoneTabs(page).getByRole("button", { name: "관심종목" })).toHaveAttribute("aria-pressed", "true");
-    await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 코스피 일");
+    await expect(phoneTabs(page).getByRole("button", { name: "관심종목" })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator('[data-phone-screen="stock"]')).toHaveCount(0);
 
     await openPhoneScreener(page);
     await rows(page).nth(1).getByRole("button").click();
-    await expect(phoneTabs(page).getByRole("button", { name: "차트" })).toHaveAttribute("aria-current", "page");
+    await expect(page.locator('[data-phone-screen="stock"]')).toBeVisible();
     await expect(panel(page)).toBeHidden();
     await expect(cell(page)).toHaveAttribute("aria-label", "칸 1: 가상전자우 통합 일");
     await expect(chartOf(cell(page))).not.toHaveAttribute("data-bar-count", "0");

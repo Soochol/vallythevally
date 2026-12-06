@@ -5,7 +5,6 @@ import type { WindowId } from "../../layout/kinds";
 import { dropRow, type DropTarget, MAX_WATCH_GROUPS, type WatchRowRef } from "../../lib/watchlist";
 import { hasDraggedSymbol, readDraggedSymbol, type SymbolDragPayload, useSymbolDragStore } from "../../stores/symbolDrag";
 import { useWatchlistStore } from "../../stores/watchlist";
-import type { WatchVariant } from "./columns";
 import { type HeadDrop, REFUSAL_NOTE } from "./GroupHead";
 import { type GroupNaming, putSymbolWithToast, setCollapsed, startGroup, startGroupByMove, startGroupWithSymbol } from "./groupActions";
 import type { RowDrag } from "./WatchRow";
@@ -48,12 +47,10 @@ function sameHover(a: WatchHover | null, b: WatchHover): boolean {
 
 interface UseWatchDragOptions {
   readonly list: Watchlist;
-  readonly variant: WatchVariant;
   readonly sender: WindowId | null;
   readonly scroller: RefObject<HTMLDivElement | null>;
   readonly onNaming: GroupNaming["onNaming"];
   readonly onFocusRow: (row: WatchRowRef) => void;
-  readonly onClearSwipe: () => void;
 }
 
 interface DragHandlersRef {
@@ -62,10 +59,9 @@ interface DragHandlersRef {
   dropOn(e: React.DragEvent, target: DropTarget, sameSectionIndex: number | null): void;
   start(row: WatchRowRef): void;
   end(): void;
-  pointerStart(e: React.PointerEvent<HTMLButtonElement>, row: WatchRowRef): void;
 }
 
-export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocusRow, onClearSwipe }: UseWatchDragOptions) {
+export function useWatchDrag({ list, sender, scroller, onNaming, onFocusRow }: UseWatchDragOptions) {
   const [hover, setHover] = useState<WatchHover | null>(null);
   const [dragged, setDragged] = useState<WatchRowRef | null>(null);
   const draggedRef = useRef<WatchRowRef | null>(null);
@@ -155,7 +151,7 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
   };
 
   const isExternalSymbolDrag = (e: React.DragEvent): boolean =>
-    variant === "desktop" && draggedRef.current === null && dragged === null && hasDraggedSymbol(e.dataTransfer);
+    draggedRef.current === null && dragged === null && hasDraggedSymbol(e.dataTransfer);
 
   const externalFromStore = (): boolean => {
     const payload = useSymbolDragStore.getState().payload;
@@ -241,87 +237,9 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
     endDrag();
   };
 
-  const pointerStart = (e: React.PointerEvent<HTMLButtonElement>, row: WatchRowRef) => {
-    if (e.button > 0) return;
-    e.preventDefault();
-    onClearSwipe();
-    startDrag(row);
-    const pointerId = e.pointerId;
-    let raf: number | null = null;
-    let lastY = e.clientY;
-    let targetRef: { target: DropTarget; index: number | null } | null = null;
-
-    const updateTarget = () => {
-      raf = null;
-      const box = scroller.current;
-      if (!box) return;
-      const items = box.querySelectorAll<HTMLLIElement>("li[data-row]");
-      let hit: { target: DropTarget; index: number | null } | null = null;
-      for (const item of items) {
-        const rect = item.getBoundingClientRect();
-        if (lastY >= rect.top && lastY <= rect.bottom) {
-          const code = item.dataset.code;
-          const groupId = item.dataset.groupId;
-          const idx = Number(item.dataset.rowIndex);
-          if (code && groupId) {
-            hit = {
-              target: { groupId, before: code },
-              index: Number.isFinite(idx) ? idx : null,
-            };
-          }
-          break;
-        }
-      }
-      targetRef = hit;
-      if (!hit) {
-        setHover(null);
-        return;
-      }
-      const currentList = latest.current.list;
-      if (row.groupId !== hit.target.groupId && "refusal" in dropRow(currentList, row, hit.target, "move")) {
-        setHover(null);
-        return;
-      }
-      setNextHover({ mode: "internal", target: hit.target, how: "move" });
-    };
-
-    const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      lastY = ev.clientY;
-      if (raf === null) raf = requestAnimationFrame(updateTarget);
-    };
-
-    const finish = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", finish);
-      window.removeEventListener("pointercancel", finish);
-      if (raf !== null) {
-        cancelAnimationFrame(raf);
-        if (ev.type === "pointerup") updateTarget();
-      }
-      if (ev.type === "pointerup" && targetRef !== null) {
-        const currentList = latest.current.list;
-        const store = useWatchlistStore.getState();
-        const { target, index: targetIndex } = targetRef;
-        if (row.groupId === target.groupId) {
-          if (targetIndex !== null) store.move(currentList.id, row, targetIndex);
-        } else if ("list" in dropRow(currentList, row, target, "move")) {
-          store.dropRow(currentList.id, row, target, "move");
-          setCollapsed(target.groupId, false);
-        }
-      }
-      endDrag();
-    };
-
-    window.addEventListener("pointermove", onMove, { passive: true });
-    window.addEventListener("pointerup", finish);
-    window.addEventListener("pointercancel", finish);
-  };
-
   const latest = useRef<DragHandlersRef>(null as unknown as DragHandlersRef);
   useLayoutEffect(() => {
-    latest.current = { list, hoverOver, dropOn, start: startDrag, end: endDrag, pointerStart };
+    latest.current = { list, hoverOver, dropOn, start: startDrag, end: endDrag };
   });
 
   const rowDrag = useMemo<RowDrag>(() => ({
@@ -329,7 +247,6 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
     over: (e, row) => latest.current.hoverOver(e, { groupId: row.groupId, before: row.code }),
     drop: (e, row, index) => latest.current.dropOn(e, { groupId: row.groupId, before: row.code }, index),
     end: () => latest.current.end(),
-    pointerStart: (e, row) => latest.current.pointerStart(e, row),
   }), []);
 
   const slotHowFor = (e: React.DragEvent): "move" | "copy" => (dragged !== null && copyKeyHeld(e) ? "copy" : "move");
@@ -345,7 +262,7 @@ export function useWatchDrag({ list, variant, sender, scroller, onNaming, onFocu
 
   const newGroupSlot: NewGroupSlotProps | null = list.symbols.length === 0 ? null : {
     full: slotFull,
-    desktop: variant === "desktop",
+    desktop: true,
     over: slotOver,
     create: () => startGroup(list, onNaming),
     dragOver: (e) => {

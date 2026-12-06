@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { readyStatus, screenerScenario } from "./fixtures/screener";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
-import { expectInputsReadable, openPhoneMoreItem, PHONE, PHONE_LANDSCAPE } from "./phone";
+import { expectInputsReadable, openPhoneMoreItem, openPhoneSearch, PHONE, PHONE_LANDSCAPE } from "./phone";
 
 async function seedWatchlist(scenario: Scenario) {
   const current = scenario.documents.watchlists();
@@ -31,8 +31,8 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
   test("검색 시트가 --kb-inset 291px일 때 입력칸과 첫 결과 행을 키보드 위에 유지한다", async ({ page, scenario }) => {
     await seedWatchlist(scenario);
     await page.goto("/");
-    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "검색" }).click();
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+    await openPhoneSearch(page);
 
     const dialog = page.getByRole("dialog", { name: "종목 검색" });
     await expect(dialog).toBeVisible();
@@ -67,7 +67,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
 
   test("시트 손잡이를 30px 끌면 남고 120px 끌면 닫힌다", async ({ page }) => {
     await page.goto("/");
-    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "증권사 · 계좌");
 
     const dialog = page.getByRole("dialog", { name: "시스템 설정" });
@@ -87,8 +87,8 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
   test("본문 스크롤이 맨 위가 아닐 때 본문 끌기는 시트를 닫지 않는다", async ({ page, scenario }) => {
     await seedWatchlist(scenario);
     await page.goto("/");
-    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "검색" }).click();
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+    await openPhoneSearch(page);
 
     const dialog = page.getByRole("dialog", { name: "종목 검색" });
     await expect(dialog).toBeVisible();
@@ -125,7 +125,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
       ],
     });
     await page.goto("/");
-    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "스크리너");
     await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: "편집", exact: true }).click();
 
@@ -160,7 +160,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
       ],
     });
 
-    await page.goto("/");
+    await page.goto("/?screen=stock");
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
     await page.getByRole("button", { name: "지표", exact: true }).click();
@@ -168,6 +168,7 @@ test.describe("휴대폰 세로 시트와 키보드", () => {
     await expectInputsReadable(page);
     await page.keyboard.press("Escape");
 
+    await page.goto("/?tab=explore");
     await openPhoneMoreItem(page, "스크리너");
     await page.locator("aside[aria-label='스크리너']").getByRole("button", { name: "편집", exact: true }).click();
     const screenDialog = page.getByRole("dialog", { name: "조건식 편집" });
@@ -189,8 +190,8 @@ test.describe("휴대폰 가로 검색 시트 키보드 대응", () => {
   test("가로에서 키보드가 열리면 손잡이와 보조 줄을 숨기고 입력칸과 결과 두 줄 이상을 보인다", async ({ page, scenario }) => {
     await seedWatchlist(scenario);
     await page.goto("/");
-    await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "검색" }).click();
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+    await openPhoneSearch(page);
 
     const dialog = page.getByRole("dialog", { name: "종목 검색" });
     await expect(dialog).toBeVisible();

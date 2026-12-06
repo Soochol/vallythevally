@@ -1,4 +1,6 @@
 import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import type { Fundamentals } from "../src/api/generated/Fundamentals";
+import type { OrderBook } from "../src/api/generated/OrderBook";
 import { DEFAULT_LAYOUT_ID, Scenario } from "./fixtures/scenario";
 export { DEFAULT_LAYOUT_ID, firstChart, withFirstChart, type Scenario } from "./fixtures/scenario";
 
@@ -183,6 +185,47 @@ export const test = base.extend<{ scenario: Scenario; clockStart: string | null 
             undatedRows: [],
           },
         };
+      },
+    );
+    scenario.on(
+      (url) => /^\/api\/symbols\/[^/]+\/order-book$/.test(url.pathname),
+      (request) => {
+        const symbol = decodeURIComponent(new URL(request.url()).pathname.split("/")[3] ?? "");
+        const body: OrderBook = {
+          symbol,
+          asks: [],
+          bids: [],
+          totalAskQuantity: 0,
+          totalBidQuantity: 0,
+          afterHoursAskQuantity: null,
+          afterHoursBidQuantity: null,
+          bookTime: null,
+          expected: null,
+        };
+        return { body };
+      },
+    );
+    scenario.on(
+      (url) => /^\/api\/symbols\/[^/]+\/fundamentals$/.test(url.pathname),
+      (request) => {
+        const symbol = decodeURIComponent(new URL(request.url()).pathname.split("/")[3] ?? "");
+        const body: Fundamentals = {
+          symbol,
+          marketCap: null,
+          listedShares: null,
+          per: null,
+          pbr: null,
+          roe: null,
+          eps: null,
+          bps: null,
+          foreignExhaustionRate: null,
+          creditRate: null,
+          high52w: null,
+          low52w: null,
+          upperLimit: null,
+          lowerLimit: null,
+        };
+        return { body };
       },
     );
     scenario.on(

@@ -8,12 +8,16 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await page.setViewportSize({ width: 390, height: 844 });
-  const opener = page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "일", exact: true });
-  const menu = page.getByRole("menu", { name: "다른 봉 주기", exact: true });
+  await page.goto("/?screen=stock&code=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  const opener = page.getByRole("navigation", { name: "봉 주기" }).locator('[data-period-chip="minute"]');
+  await opener.click();
+  await expect(cell(page)).toHaveAttribute("aria-label", / 5분$/);
+  const menu = page.getByRole("menu", { name: "분봉 주기", exact: true });
   for (const name of ["1분", "3분", "30분"]) {
-    await opener.click({ button: "right" });
+    await opener.click();
     await expect(menu.locator(":scope")).toBeVisible();
-    await expect(menu.getByRole("menuitemradio")).toHaveCount(3);
+    await expect(menu.getByRole("menuitemradio")).toHaveCount(7);
     for (const item of await menu.getByRole("menuitemradio").all()) {
       const bounds = await item.boundingBox();
       expect(bounds).not.toBeNull();
@@ -24,15 +28,18 @@ test("공통 메뉴는 잘리지 않고 선택·키보드·포커스와 마지�
     await expect(opener).toBeFocused();
     await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${name}$`));
   }
-  await opener.click({ button: "right" }); await page.keyboard.press("Home"); await page.keyboard.press("ArrowUp");
-  await expect(menu.getByRole("menuitemradio", { name: "30분" })).toBeFocused();
-  await page.keyboard.press("Home"); await menu.dispatchEvent("keydown", { key: "3", bubbles: true });
+  await opener.click(); await page.keyboard.press("Home"); await page.keyboard.press("ArrowUp");
+  await expect(menu.getByRole("menuitemradio", { name: "60분" })).toBeFocused();
+  await page.keyboard.press("Home"); await page.keyboard.press("ArrowDown");
   await expect(menu.getByRole("menuitemradio", { name: "3분" })).toBeFocused();
   await page.keyboard.press("Enter"); await expect(menu).toBeHidden();
   await expect(cell(page)).toHaveAttribute("aria-label", / 3분$/);
-  await opener.click({ button: "right" }); await page.keyboard.press("Escape"); await expect(opener).toBeFocused();
+  await opener.click(); await page.keyboard.press("Escape"); await expect(opener).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/?symbol=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const minutes = page.getByRole("button", { name: "분봉", exact: true });
+  await minutes.click();
   await expect(minutes).toHaveAttribute("aria-pressed", "true");
   await minutes.click();
   await page.getByRole("menuitemradio", { name: "10분", exact: true }).click();

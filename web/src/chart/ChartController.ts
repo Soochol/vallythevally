@@ -4,6 +4,7 @@ import {
   CrosshairMode,
   type DeepPartial,
   type IChartApi,
+  type IPriceLine,
   type IRange,
   LineStyle,
   type Logical,
@@ -813,6 +814,39 @@ export class ChartController {
     this.renderLegend();
   }
 
+  private priceAlertPrices: readonly number[] = [];
+  private priceAlertLines: IPriceLine[] = [];
+
+  setPriceAlerts(prices: readonly number[]): void {
+    if (this.disposed) return;
+    const valid = prices.filter((price) => Number.isFinite(price) && price > 0);
+    if (
+      valid.length === this.priceAlertPrices.length &&
+      valid.every((price, index) => price === this.priceAlertPrices[index])
+    ) {
+      return;
+    }
+    this.priceAlertPrices = valid;
+    this.syncPriceAlertLines();
+  }
+
+  private syncPriceAlertLines(): void {
+    for (const line of this.priceAlertLines) {
+      this.main.api.removePriceLine(line);
+    }
+    this.priceAlertLines = this.priceAlertPrices.map((price) =>
+      this.main.api.createPriceLine({
+        price,
+        color: this.tokens.accent,
+        lineWidth: 1,
+        lineStyle: LineStyle.Dashed,
+        axisLabelVisible: true,
+        title: "알림",
+      }),
+    );
+    this.el.dataset.priceAlertCount = String(this.priceAlertLines.length);
+  }
+
   /** 같은 봉 열을 처음부터 다시 받는다(오류 뒤 `다시 시도`). */
   reload(): void {
     if (!this.view) return;
@@ -879,6 +913,7 @@ export class ChartController {
     this.indicators.setTheme();
     this.compare.setTheme();
     this.daySeparators.sync();
+    this.syncPriceAlertLines();
     this.requestLegendSources("indicators", "compare");
     this.renderLegend();
   }
@@ -1400,9 +1435,11 @@ export class ChartController {
     this.preserveTime(() => {
       const replaced = this.main;
       this.indicators.detachMainSeries(replaced.api);
+      this.priceAlertLines = [];
       this.main = addMainSeries(this.chart, this.view?.settings.style ?? "candle", this.tokens, isIndex, this.lastPriceHost, this.priceAxisGeometry());
       this.chart.removeSeries(replaced.api);
       this.indicators.attachMainSeries(this.main.api);
+      this.syncPriceAlertLines();
       this.extensions.forEach((ext) => ext.reattach());
       this.notifyDrawingTargets();
       this.setBars(this.bars);

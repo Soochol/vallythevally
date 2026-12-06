@@ -8,7 +8,7 @@ import type { TradePrint } from "../src/api/generated/TradePrint";
 import { toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
 import { CONNECTED_KIWOOM } from "./fixtures/scenario";
-import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, type Scenario, test } from "./harness";
+import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
 import { FUNDAMENTAL_FIGURES } from "./order-window";
 import { expectNoHorizontalScroll, expectTouchTargets, PHONE } from "./phone";
 
@@ -58,51 +58,60 @@ async function latestFeedSub(scenario: Scenario, kind: "book" | "trades", symbol
   return sub;
 }
 
+function activeFeedSubs(scenario: Scenario, kind: "book" | "trades"): number {
+  const active = new Set<string>();
+  for (const m of scenario.live.messages) {
+    if (m.type === "subscribe_feed" && m.kind === kind) active.add(m.sub);
+    else if (m.type === "unsubscribe") active.delete(m.sub);
+  }
+  return active.size;
+}
+
 test.use({ ...PHONE, clockStart: "20261109103000" });
 
 test.beforeEach(({ scenario }) => {
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/fundamentals`, {
     body: { symbol: CODE, upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
   });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/investor-days`, {
+    body: { symbol: CODE, from: "2026-08-11", to: "2026-11-09", unit: "amount", coverage: { kind: "whole_range" }, source: "kiwoom", skippedDays: [], undatedRows: [], days: [], estimatedDays: [] },
+  });
 });
 
-test("차트 머리는 두 줄이고 호가 시트는 10줄(44px 이상)·10단계 확장·체결 탭·닫힘 시 구독 해지를 지킨다", async ({ page, scenario }) => {
+test("종목 허브 호가 구획은 5단(10줄·44px 이상)·10단 확장·체결 전환·이탈 시 구독 해지를 지킨다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshotOf(70_000) });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 } });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, {
+    body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 },
+  });
 
-  await page.goto(`/?symbol=${CODE}`);
+  await page.goto(`/?screen=stock&code=${CODE}`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
-  const header = page.locator("[class*='grid-area:mhead']");
+  const header = page.getByTestId("phone-stock-header");
   const headerMetrics = await header.evaluate((el) => {
-    const price = el.querySelector("strong")!;
+    const price = el.querySelector("[data-testid='phone-stock-price']")!;
     const style = getComputedStyle(price);
     return {
-      height: Math.round(el.getBoundingClientRect().height),
       priceFontSize: parseFloat(style.fontSize),
       priceFontWeight: Number(style.fontWeight),
       hasAttribution: el.querySelector("a[href='https://www.tradingview.com/']") !== null,
     };
   });
-  expect(headerMetrics.height).toBeLessThanOrEqual(112);
   expect(headerMetrics.priceFontSize).toBe(28);
   expect(headerMetrics.priceFontWeight).toBe(700);
   expect(headerMetrics.hasAttribution).toBe(false);
-  expect(scenario.live.messages.some((m) => m.type === "subscribe_feed" && m.kind === "book")).toBe(false);
-
-  await header.getByRole("button", { name: "호가", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "삼성전자 호가", exact: true });
-  await expect(dialog).toBeVisible();
 
   const bookSub = await latestFeedSub(scenario, "book", CODE);
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveBookOf(70_000) });
+  expect(activeFeedSubs(scenario, "book")).toBe(1);
+  expect(activeFeedSubs(scenario, "trades")).toBe(0);
 
-  const rows = dialog.locator("[data-book-row]");
+  const rows = page.locator("[data-book-row]");
   await expect(rows).toHaveCount(10);
   const rowMetrics = await rows.evaluateAll((nodes) =>
     nodes.map((node) => ({
       height: Math.round(node.getBoundingClientRect().height),
-      tabular: getComputedStyle(node).fontVariantNumeric.includes("tabular-nums"),
+      tabular: getComputedStyle(node).fontFeatureSettings.includes("tnum") || getComputedStyle(node).fontVariantNumeric.includes("tabular-nums"),
     })),
   );
   for (const metric of rowMetrics) {
@@ -112,44 +121,45 @@ test("차트 머리는 두 줄이고 호가 시트는 10줄(44px 이상)·10단�
   await expectTouchTargets(page);
   await expectNoHorizontalScroll(page);
 
-  await dialog.getByRole("button", { name: "10단계", exact: true }).click();
+  await page.getByRole("button", { name: "10단계", exact: true }).click();
   await expect(rows).toHaveCount(20);
+  await expect(page.getByTestId("phone-stock-chart-stage")).toHaveAttribute("data-chart-height", "collapsed");
 
-  await dialog.getByRole("tab", { name: "체결", exact: true }).click();
+  const sectionTabs = page.getByRole("tablist", { name: "종목 구획" });
+  await sectionTabs.getByRole("tab", { name: "체결", exact: true }).click();
+
+  await pollSaved(() => activeFeedSubs(scenario, "book")).toBe(0);
   const tradeSub = await latestFeedSub(scenario, "trades", CODE);
-  const tradeRows = dialog.locator("[data-trade-row]");
+  expect(activeFeedSubs(scenario, "trades")).toBe(1);
+
+  const tradeRows = page.locator("[data-trade-row]");
   await expect(tradeRows).toHaveCount(2);
   const tradeHeights = await tradeRows.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
   for (const height of tradeHeights) expect(height).toBeGreaterThanOrEqual(44);
 
-  await dialog.getByRole("button", { name: "호가 닫기", exact: true }).click();
-  await expect(dialog).toBeHidden();
-
-  await pollSaved(
-    () =>
-      scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === bookSub) &&
-      scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === tradeSub),
-  ).toBe(true);
+  await sectionTabs.getByRole("tab", { name: "정보", exact: true }).click();
+  await pollSaved(() => scenario.live.messages.some((m) => m.type === "unsubscribe" && m.sub === tradeSub)).toBe(true);
+  expect(activeFeedSubs(scenario, "book")).toBe(0);
+  expect(activeFeedSubs(scenario, "trades")).toBe(0);
 });
 
-test("지수 종목에서는 호가 단추가 숨겨진다", async ({ page }) => {
-  await page.goto("/?symbol=IDX:001");
+test("지수 종목에서는 호가·체결 구독을 보내지 않고 빈 안내를 보인다", async ({ page, scenario }) => {
+  await page.goto("/?screen=stock&code=IDX:001&section=book");
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-  await expect(page.getByRole("button", { name: "호가", exact: true })).toHaveCount(0);
+  await expect(page.getByText("지수는 호가를 제공하지 않습니다")).toBeVisible();
+  expect(scenario.live.messages.some((m) => m.type === "subscribe_feed" && (m.kind === "book" || m.kind === "trades"))).toBe(false);
 });
 
-test("연결 전 상태에서는 호가 시트 안에 안내 카드를 보이고 구독을 보내지 않는다", async ({ page, scenario }) => {
-  scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, state: "disconnected", message: "키움에 연결하지 않았습니다" };
+test("연결 전 상태에서는 호가 구획 안에 안내 카드를 보이고 구독을 보내지 않는다", async ({ page, scenario }) => {
+  scenario.live.kiwoomLink = { ...CONNECTED_KIWOOM, state: "disconnected", message: "연결 안 됨" };
   scenario.live.status({ realtime: "notConnected", since: Math.floor(scenario.now / 1000), backfilling: false });
-  await page.goto(`/?symbol=${CODE}`);
-  await page.locator("[class*='grid-area:mhead']").getByRole("button", { name: "호가", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: /호가/ });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole("region", { name: "시세 연결 안내" })).toBeVisible();
+  await page.goto(`/?screen=stock&code=${CODE}&section=book`);
+  const bookBody = page.getByTestId("phone-book-body");
+  await expect(bookBody.getByRole("region", { name: "시세 연결 안내" })).toBeVisible();
   expect(scenario.live.messages.some((m) => m.type === "subscribe_feed" && m.kind === "book")).toBe(false);
 });
 
-test("VI 발동 중 예상 체결 표시가 시트 머리에 보이고 NXT 불가 종목은 통합 배지를 표시한다", async ({ page, scenario }) => {
+test("VI 발동 중 예상 체결 표시가 호가 구획 머리에 보이고 NXT 불가 종목은 통합 배지를 표시한다", async ({ page, scenario }) => {
   const ui = scenario.documents.uiState();
   scenario.documents.saveUiState({ ...ui, venue: "nxt", revision: ui.revision + 1 });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}`, {
@@ -157,17 +167,15 @@ test("VI 발동 중 예상 체결 표시가 시트 머리에 보이고 NXT 불�
   });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshotOf(70_000) });
 
-  await page.goto(`/?symbol=${CODE}`);
+  await page.goto(`/?screen=stock&code=${CODE}&section=book`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-  await page.locator("[class*='grid-area:mhead']").getByRole("button", { name: "호가", exact: true }).click();
 
-  const dialog = page.getByRole("dialog", { name: "삼성전자 호가", exact: true });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("통합", { exact: true })).toBeVisible();
+  const bookBody = page.getByTestId("phone-book-body");
+  await expect(bookBody.getByText("통합", { exact: true })).toBeVisible();
 
-  const colheadBefore = (await dialog.getByTestId("phone-book-colhead").boundingBox())!;
-  const tabBefore = (await dialog.getByRole("tablist", { name: "호가 체결" }).boundingBox())!;
-  const firstRowBefore = (await dialog.locator("[data-book-row]").first().boundingBox())!;
+  const colheadBefore = (await bookBody.getByTestId("phone-book-colhead").boundingBox())!;
+  const tabBefore = (await page.getByRole("tablist", { name: "종목 구획" }).boundingBox())!;
+  const firstRowBefore = (await bookBody.locator("[data-book-row]").first().boundingBox())!;
 
   const bookSub = await latestFeedSub(scenario, "book", CODE);
   const triggeredAt = REG_SEC - 20;
@@ -177,14 +185,14 @@ test("VI 발동 중 예상 체결 표시가 시트 머리에 보이고 NXT 불�
   });
   scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveBookOf(70_000, triggeredAt + 5, { price: 77_200, qty: 300 }) });
 
-  const viTop = dialog.getByTestId("order-vi-top");
+  const viTop = bookBody.getByTestId("order-vi-top");
   await expect(viTop).toBeVisible();
-  await expect(dialog.getByTestId("phone-book-colhead")).toHaveCount(0);
-  await expect(dialog.getByTestId("order-vi-expected-latest")).toContainText("77,200");
+  await expect(bookBody.getByTestId("phone-book-colhead")).toHaveCount(0);
+  await expect(bookBody.getByTestId("order-vi-expected-latest")).toContainText("77,200");
 
   const viTopBox = (await viTop.boundingBox())!;
-  const tabAfter = (await dialog.getByRole("tablist", { name: "호가 체결" }).boundingBox())!;
-  const firstRowAfter = (await dialog.locator("[data-book-row]").first().boundingBox())!;
+  const tabAfter = (await page.getByRole("tablist", { name: "종목 구획" }).boundingBox())!;
+  const firstRowAfter = (await bookBody.locator("[data-book-row]").first().boundingBox())!;
   expect(Math.abs(tabAfter.y - tabBefore.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(viTopBox.y - colheadBefore.y)).toBeLessThanOrEqual(1);
   expect(Math.abs(viTopBox.height - colheadBefore.height)).toBeLessThanOrEqual(1);
@@ -213,13 +221,15 @@ test("VI 발동 중 예상 체결 표시가 시트 머리에 보이고 NXT 불�
 
   await page.keyboard.press("Escape");
   await expect(miniCard).toHaveCount(0);
-  await expect(dialog).toBeVisible();
 
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 } });
-  await dialog.getByRole("tab", { name: "체결", exact: true }).click();
-  await expect(dialog.getByTestId("order-vi-top")).toHaveCount(0);
-  await dialog.getByRole("tab", { name: "호가", exact: true }).click();
-  await expect(viTop).toBeVisible();
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, {
+    body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 },
+  });
+  const sectionTabs = page.getByRole("tablist", { name: "종목 구획" });
+  await sectionTabs.getByRole("tab", { name: "체결", exact: true }).click();
+  await expect(page.getByTestId("order-vi-top")).toHaveCount(0);
+  await sectionTabs.getByRole("tab", { name: "호가", exact: true }).click();
+  await expect(page.getByTestId("order-vi-top")).toBeVisible();
 });
 
 async function assertPhoneSlotFits(slot: Locator): Promise<void> {
@@ -266,24 +276,25 @@ async function assertPhoneSlotFits(slot: Locator): Promise<void> {
 test.describe("모바일 장전 동시호가 열 머리 슬롯 통합", () => {
   test.use({ ...PHONE, clockStart: "20261118084800" });
 
-  test("390px 모바일 호가 시트에서 동시호가 전환 시 세로 점프가 0이고 넘침·겹침이 없으며 체결 탭에서는 숨긴다", async ({ page, scenario }) => {
+  test("390px 호가 구획에서 동시호가 전환 시 세로 점프가 0이고 넘침·겹침이 없으며 체결 구획에서는 숨긴다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/order-book`, { body: snapshotOf(70_000) });
-    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, { body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 } });
+    scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/trades`, {
+      body: { symbol: CODE, venue: "combined", trades: sampleTrades(70_000), skippedRows: 0 },
+    });
 
-    await page.goto(`/?symbol=${CODE}`);
+    await page.goto(`/?screen=stock&code=${CODE}&section=book`);
     await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
-    await page.locator("[class*='grid-area:mhead']").getByRole("button", { name: "호가", exact: true }).click();
 
-    const dialog = page.getByRole("dialog", { name: "삼성전자 호가", exact: true });
-    const colhead = dialog.getByTestId("phone-book-colhead");
+    const bookBody = page.getByTestId("phone-book-body");
+    const colhead = bookBody.getByTestId("phone-book-colhead");
     await expect(colhead).toBeVisible();
     const colheadBefore = (await colhead.boundingBox())!;
-    const firstRowBefore = (await dialog.locator("[data-book-row]").first().boundingBox())!;
+    const firstRowBefore = (await bookBody.locator("[data-book-row]").first().boundingBox())!;
 
     await page.clock.fastForward(155_000);
 
-    const auctionTop = dialog.getByTestId("order-auction-top");
+    const auctionTop = bookBody.getByTestId("order-auction-top");
     await expect(auctionTop).toBeVisible();
     await expect(colhead).toHaveCount(0);
 
@@ -293,7 +304,7 @@ test.describe("모바일 장전 동시호가 열 머리 슬롯 통합", () => {
     await expect(auctionTop.getByTestId("order-auction-expected-latest")).toContainText("1,234,000");
 
     const auctionBox = (await auctionTop.boundingBox())!;
-    const firstRowAfter = (await dialog.locator("[data-book-row]").first().boundingBox())!;
+    const firstRowAfter = (await bookBody.locator("[data-book-row]").first().boundingBox())!;
     expect(Math.abs(auctionBox.y - colheadBefore.y)).toBeLessThanOrEqual(1);
     expect(Math.abs(auctionBox.height - colheadBefore.height)).toBeLessThanOrEqual(1);
     expect(Math.abs(firstRowAfter.y - firstRowBefore.y)).toBeLessThanOrEqual(1);
@@ -301,12 +312,12 @@ test.describe("모바일 장전 동시호가 열 머리 슬롯 통합", () => {
     await assertPhoneSlotFits(auctionTop);
     await expectNoHorizontalScroll(page);
 
-    await dialog.getByRole("tab", { name: "체결", exact: true }).click();
-    await expect(dialog.getByTestId("order-auction-top")).toHaveCount(0);
+    await page.getByRole("tablist", { name: "종목 구획" }).getByRole("tab", { name: "체결", exact: true }).click();
+    await expect(page.getByTestId("order-auction-top")).toHaveCount(0);
   });
 });
 
-test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가 시트가 과거 호가·체결과 상태 띠를 보인다", async ({ page, scenario }) => {
+test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가·체결 구획이 과거 자료와 상태 띠를 보인다", async ({ page, scenario }) => {
   await page.addInitScript(installChartProbe);
   const midnight = Date.parse("2026-11-09T00:00:00+09:00") / 1000;
   const at = (hour: number, minute: number) => midnight + hour * 3600 + minute * 60;
@@ -351,22 +362,11 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가 �
     trades: [[32_420, 71_200, 25, 1, 1]],
   };
 
-  const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
-  scenario.documents.saveLayout({
-    ...layout,
-    windows: [
-      {
-        id: "cell-0",
-        link: "a",
-        kind: "chart",
-        symbol: CODE,
-        venue: "combined",
-        period: "5m",
-        chartSettings: { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [], visibleBars: 25 },
-      },
-    ],
-    placement: { v: 1, dock: { root: { kind: "group", id: "g-chart", tabs: ["cell-0"], active: "cell-0" }, floats: [] }, canvas: null },
-    revision: layout.revision + 1,
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "vally.phone.state",
+      JSON.stringify({ symbol: "005930", period: "5m", lastMinute: "5m" }),
+    );
   });
   scenario.reply((url) => url.pathname === "/api/bars", {
     body: { symbol: CODE, venue: "combined", period: "5m", bars, current: null, nextBefore: at(8, 55), seq: null },
@@ -379,7 +379,7 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가 �
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: replayDay });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, { body: replayTradesDay });
 
-  await page.goto("/");
+  await page.goto(`/?screen=stock&code=${CODE}&section=book`);
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", /^[1-9]\d*$/);
 
   await page.getByTestId("phone-replay-toggle").click();
@@ -398,20 +398,15 @@ test("390×844 모바일에서 호가 복기를 켜고 봉을 고르면 호가 �
   await expect(phoneToolbar.getByTestId("tick-replay-clock")).toHaveText("09:00:00");
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
-  await page.locator("[class*='grid-area:mhead']").getByRole("button", { name: "호가", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "삼성전자 호가", exact: true });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByTestId("phone-book-body")).toHaveAttribute("data-replay", "past");
-  await expect(dialog.getByTestId("replay-strip")).toContainText("수집 호가 · 11/09 09:04:59");
-  await expect(dialog.getByTestId("phone-book-ladder")).toContainText("71,200");
-  await expect(dialog.getByTestId("phone-book-totals")).toContainText("1,200");
-  await expect(dialog.getByTestId("phone-book-totals")).toContainText("2,400");
+  const bookBody = page.getByTestId("phone-book-body");
+  await expect(bookBody).toHaveAttribute("data-replay", "past");
+  await expect(bookBody.getByTestId("replay-strip")).toContainText("수집 호가 · 11/09 09:04:59");
+  await expect(bookBody.getByTestId("phone-book-ladder")).toContainText("71,200");
+  await expect(bookBody.getByTestId("phone-book-totals")).toContainText("1,200");
+  await expect(bookBody.getByTestId("phone-book-totals")).toContainText("2,400");
   await expectNoHorizontalScroll(page);
 
-  await dialog.getByRole("tab", { name: "체결", exact: true }).click();
-  await expect(dialog.getByTestId("phone-book-trades")).toContainText("71,200");
-  await expect(dialog.getByTestId("replay-strip")).toContainText("수집 체결 · 11/09 09:04:59");
-
-  await dialog.getByRole("button", { name: "호가 닫기", exact: true }).click();
-  await expect(dialog).toBeHidden();
+  await page.getByRole("tablist", { name: "종목 구획" }).getByRole("tab", { name: "체결", exact: true }).click();
+  await expect(page.getByTestId("phone-book-trades")).toContainText("71,200");
+  await expect(page.getByTestId("replay-strip")).toContainText("수집 체결 · 11/09 09:04:59");
 });
