@@ -398,7 +398,7 @@ impl Engine {
         match &mut entry.phase {
             KeyPhase::Authed { token, socket: socket @ SocketPhase::Opening, .. } if usable => {
                 *socket = SocketPhase::LoggingIn;
-                out.push(Output::WsSend { key: id, text: SecretText::new(login_message(token.expose())) });
+                out.push(Output::WsSend { key: id, text: SecretText::new(login_message(token.expose()).expose().to_owned()) });
             }
             KeyPhase::Authed { socket: SocketPhase::LoggingIn | SocketPhase::Registering | SocketPhase::Live, .. } if usable => {}
             _ => out.push(Output::WsClose { key: id }),

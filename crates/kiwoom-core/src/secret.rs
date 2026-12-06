@@ -27,3 +27,17 @@ impl<T> fmt::Display for Secret<T> {
 }
 
 pub type AccountNumber = Secret<String>;
+pub type SecretString = Secret<String>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secret_debug_and_display_never_print_the_value() {
+        let secret = Secret::new("FAKE-SECRET-9999".to_owned());
+        assert_eq!(format!("{secret:?}"), "[가림]");
+        assert_eq!(format!("{secret}"), "[가림]");
+        assert!(!format!("{secret:?} {secret}").contains("FAKE-SECRET"));
+    }
+}

@@ -102,6 +102,13 @@ impl Engine {
         self.ignored_non_place_revivals
     }
 
+    pub fn pending_token_key(&self, call_id: u64) -> Option<KeyId> {
+        match self.pending.get(&call_id) {
+            Some(Pending::Token(key)) => Some(*key),
+            _ => None,
+        }
+    }
+
     pub fn order_switch(&self) -> bool {
         self.switch_on
     }
