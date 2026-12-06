@@ -1,10 +1,16 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "./harness";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
+async function openAtPausedClock(page: Page, path: string, now: number): Promise<void> {
+  await page.clock.install({ time: now - 60_000 });
+  await page.clock.pauseAt(now);
+  await page.goto(path);
+}
+
 test("차트 Topbar에 KST 시계와 장 상태가 표시되고 1초마다 갱신된다", async ({ page, scenario }) => {
-  await page.clock.install({ time: scenario.now });
-  await page.goto("/");
+  await openAtPausedClock(page, "/", scenario.now);
   const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
   const clock = bar.getByTestId("topbar-clock");
   await expect(clock).toBeVisible();
@@ -12,7 +18,7 @@ test("차트 Topbar에 KST 시계와 장 상태가 표시되고 1초마다 갱�
   await expect(clock.locator(".topbar-clock-session")).toHaveText("정규장");
   await expect(clock).toHaveAttribute("data-session", "regular");
 
-  await page.clock.fastForward(1000);
+  await page.clock.runFor(1000);
   await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00:01");
 
   const searchBox = await bar.locator(".shell-search").boundingBox();
@@ -23,8 +29,7 @@ test("차트 Topbar에 KST 시계와 장 상태가 표시되고 1초마다 갱�
 });
 
 test("PageTopbar에 KST 시계가 표시되고 좁은 폭에서는 장 상태 라벨만 숨긴다", async ({ page, scenario }) => {
-  await page.clock.install({ time: scenario.now });
-  await page.goto("/market");
+  await openAtPausedClock(page, "/market", scenario.now);
   const bar = page.getByRole("toolbar", { name: "페이지 도구 막대" });
   const clock = bar.getByTestId("topbar-clock");
   await expect(clock).toBeVisible();
