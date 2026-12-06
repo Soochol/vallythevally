@@ -8,6 +8,7 @@ import type { OrderSide } from "../../api/generated/OrderSide";
 import { GatewayRefused, targetOf } from "../../gateway/orders";
 
 export const REFETCH_COALESCE_MS = 250;
+export const FAILURE_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000, 15_000];
 export const DEPOSIT_PROBE = { code: "005930", price: 1000 } as const;
 
 export interface PortfolioOrders {
@@ -69,6 +70,8 @@ export class PortfolioAccounts {
   private readonly listeners = new Set<() => void>();
   private readonly watchers = new Map<string, () => void>();
   private readonly timers = new Map<string, unknown>();
+  private readonly retryTimers = new Map<string, unknown>();
+  private readonly failures = new Map<string, number>();
   private readonly inFlight = new Map<string, boolean>();
   private generation = 0;
   private running = false;
@@ -90,8 +93,10 @@ export class PortfolioAccounts {
   stop(): void {
     this.running = false;
     this.generation += 1;
-    for (const handle of this.timers.values()) this.deps.clearTimer(handle);
+    for (const handle of [...this.timers.values(), ...this.retryTimers.values()]) this.deps.clearTimer(handle);
     this.timers.clear();
+    this.retryTimers.clear();
+    this.failures.clear();
     this.unwatchAll();
     this.snapshot = LOADING;
   }
@@ -147,10 +152,22 @@ export class PortfolioAccounts {
 
   private schedule(ref: string): void {
     if (!this.running || this.timers.has(ref)) return;
+    this.failures.delete(ref);
     this.timers.set(ref, this.deps.setTimer(() => {
       this.timers.delete(ref);
       void this.fetch(ref);
     }, REFETCH_COALESCE_MS));
+  }
+
+  private retryLater(ref: string): void {
+    const failed = this.failures.get(ref) ?? 0;
+    const delay = FAILURE_RETRY_DELAYS_MS[failed];
+    if (delay === undefined || this.retryTimers.has(ref)) return;
+    this.failures.set(ref, failed + 1);
+    this.retryTimers.set(ref, this.deps.setTimer(() => {
+      this.retryTimers.delete(ref);
+      void this.fetch(ref);
+    }, delay));
   }
 
   private async fetch(ref: string): Promise<void> {
@@ -172,12 +189,16 @@ export class PortfolioAccounts {
         unsupported = isUnsupported(error);
       }
       if (balance === null) {
-        if (this.running) this.patch(ref, { failed: !unsupported, unsupported });
+        if (this.running) {
+          this.patch(ref, { failed: !unsupported, unsupported });
+          if (!unsupported) this.retryLater(ref);
+        }
         return;
       }
       const probe = balance.holdings.find((holding) => holding.currentPrice > 0);
       const deposit = await orders.orderable(ref, probe?.code ?? DEPOSIT_PROBE.code, "buy", probe?.currentPrice ?? DEPOSIT_PROBE.price).then((power) => power.deposit, () => null);
       if (!this.running || generation !== this.generation) return;
+      this.failures.delete(ref);
       const before = this.snapshot.accounts.find((view) => view.ref === ref);
       this.patch(ref, { balance, deposit: deposit ?? before?.deposit ?? null, fetchedAt: this.deps.now(), failed: false, unsupported: false });
     } finally {

@@ -4,7 +4,7 @@ import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { GatewayRefused } from "../../gateway/orders";
-import { type PortfolioDeps, type PortfolioOrders, PortfolioAccounts, REFETCH_COALESCE_MS } from "./accounts";
+import { FAILURE_RETRY_DELAYS_MS, type PortfolioDeps, type PortfolioOrders, PortfolioAccounts, REFETCH_COALESCE_MS } from "./accounts";
 
 const KIWOOM_A = "kiwoom:1111111111";
 const KIWOOM_B = "kiwoom:2222222222";
@@ -149,4 +149,29 @@ test("목록을 다시 읽으면 새 계좌만 받고 있던 계좌의 값은 �
   await portfolio.reload();
   expect(balances).toEqual([]);
   expect(portfolio.getSnapshot().accounts.every((view, index) => view === first[index])).toBe(true);
+});
+
+test("받기가 실패하면 정해진 간격으로 세 번까지만 다시 받고 사건이 오면 처음부터 다시 센다", async () => {
+  const { portfolio, balances, failing, watchers } = rig();
+  failing.add(KIWOOM_A);
+  await portfolio.start();
+  const reads = () => balances.filter((ref) => ref === KIWOOM_A).length;
+  expect(reads()).toBe(1);
+  let elapsed = 0;
+  for (const [index, delay] of FAILURE_RETRY_DELAYS_MS.entries()) {
+    await vi.advanceTimersByTimeAsync(delay - 1);
+    expect(reads()).toBe(index + 1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(reads()).toBe(index + 2);
+    elapsed += delay;
+  }
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(reads()).toBe(FAILURE_RETRY_DELAYS_MS.length + 1);
+  expect(portfolio.getSnapshot().accounts[0]!.failed).toBe(true);
+  failing.delete(KIWOOM_A);
+  watchers.get(KIWOOM_A)!();
+  await vi.advanceTimersByTimeAsync(REFETCH_COALESCE_MS);
+  expect(portfolio.getSnapshot().accounts[0]!.failed).toBe(false);
+  expect(elapsed).toBe(22_000);
+  expect(vi.getTimerCount()).toBe(0);
 });

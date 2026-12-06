@@ -100,6 +100,7 @@ export class FakeGateway {
   buyingPower: BuyingPower = { cashWon: 100_000_000, cashQuantity: 1_000, depositWon: 100_000_000, unpaidWon: 0 };
   orderSwitch = true;
   accountTarget: BrokerAccountRef = GATEWAY_TARGET;
+  accountLabel = "키움 합성";
   capabilities: TradingCapabilities = BROKERS.kiwoom.trading;
   rejectNoKeys = false;
   private boundKey: string | null = null;
@@ -190,7 +191,7 @@ export class FakeGateway {
   private answer(call: GatewayCall): GatewayOutcome {
     switch (call.type) {
       case "accounts":
-        return { status: "ok", reply: { type: "accounts", items: [{ target: this.accountTarget, label: "키움 합성", capabilities: this.capabilities }], orderSwitch: this.orderSwitch } };
+        return { status: "ok", reply: { type: "accounts", items: [{ target: this.accountTarget, label: this.accountLabel, capabilities: this.capabilities }], orderSwitch: this.orderSwitch } };
       case "holdings":
         return { status: "ok", reply: { type: "holdings", items: [] } };
       case "balance":
