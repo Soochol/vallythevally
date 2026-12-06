@@ -1,9 +1,22 @@
 import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import { toBase64url } from "../bytes";
-import { isBroker } from "../brokerKeys";
-import type { EngineKeyListing } from "../protocol";
+import { isBroker, isBrokerAccount } from "../brokerKeys";
+import type { EngineKeyListing, VaultBroker } from "../protocol";
 import { keyFingerprint, type StoredKey } from "../store";
-import type { WorkerKey } from "./portProtocol";
+
+export const VAULT_CHANGED_CHANNEL = "tikk-vault-changed";
+
+export interface EngineWorkerKey {
+  readonly id: string;
+  readonly key: { readonly broker: string; readonly label: string; readonly appKey: string; readonly appSecret: string; readonly htsId?: string; readonly accountNo?: string };
+  readonly disabled: boolean;
+}
+
+export interface AppOnlyAccountListing {
+  readonly broker: VaultBroker;
+  readonly brokerAccount: string;
+  readonly alias: string;
+}
 
 export interface EngineKeySource {
   keys(): Promise<StoredKey[]>;
@@ -11,8 +24,9 @@ export interface EngineKeySource {
 }
 
 export interface EngineKeySet {
-  readonly workerKeys: readonly WorkerKey[];
+  readonly workerKeys: readonly EngineWorkerKey[];
   readonly listing: readonly EngineKeyListing[];
+  readonly appOnlyAccounts: readonly AppOnlyAccountListing[];
 }
 
 export function connectsDirect(key: Pick<StoredKey, "broker">): boolean {
@@ -24,6 +38,11 @@ export async function engineKeySet(source: EngineKeySource): Promise<EngineKeySe
   const off = new Set(disabled);
   const direct = keys.filter(connectsDirect);
   const prints = await Promise.all(direct.map(async (key) => toBase64url(await keyFingerprint(key))));
+  const appOnlyAccounts: AppOnlyAccountListing[] = [];
+  for (const key of keys) {
+    if (!isBroker(key.broker) || BROKER_PROFILE[key.broker].placement.web !== "app_only") continue;
+    if (key.accountNo && isBrokerAccount(key.accountNo)) appOnlyAccounts.push({ broker: key.broker, brokerAccount: key.accountNo, alias: key.label });
+  }
   return {
     workerKeys: direct.map((key, index) => ({
       id: prints[index]!,
@@ -31,6 +50,7 @@ export async function engineKeySet(source: EngineKeySource): Promise<EngineKeySe
       disabled: off.has(prints[index]!),
     })),
     listing: direct.map((key, index) => ({ id: prints[index]!, broker: key.broker, alias: key.label, disabled: off.has(prints[index]!) })),
+    appOnlyAccounts,
   };
 }
 

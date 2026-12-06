@@ -11,3 +11,9 @@ export function isBroker(value: unknown): value is Broker {
 export function takesKeyField(broker: Broker, field: KeyField): boolean {
   return BROKER_PROFILE[broker].keyFields.includes(field);
 }
+
+const BROKER_ACCOUNT = /^[0-9-]{1,20}$/;
+
+export function isBrokerAccount(value: unknown): value is string {
+  return typeof value === "string" && BROKER_ACCOUNT.test(value);
+}

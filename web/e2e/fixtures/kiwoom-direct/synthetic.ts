@@ -121,7 +121,7 @@ export class SyntheticKiwoom {
   readonly sockets: SyntheticSocket[] = [];
   readonly apiRequests: ApiRequest[] = [];
   accounts: Record<string, string> = {};
-  apiAnswer: (request: ApiRequest) => ApiAnswer | undefined = () => undefined;
+  apiAnswer: (request: ApiRequest) => ApiAnswer | Promise<ApiAnswer | undefined> | undefined = () => undefined;
   tokenBody: (appKey: string, attempt: number) => string = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
   private readonly attempts = new Map<string, number>();
   private readonly dir: string;
@@ -202,7 +202,7 @@ export class SyntheticKiwoom {
     response.end(this.tokenBody(appKey, attempt));
   }
 
-  private api(request: IncomingMessage, response: ServerResponse, body: Record<string, string>): void {
+  private async api(request: IncomingMessage, response: ServerResponse, body: Record<string, string>): Promise<void> {
     const bearer = /^Bearer SYNTH-TOKEN-(.+)-\d+$/.exec(request.headers.authorization ?? "");
     const call: ApiRequest = {
       path: request.url ?? "",
@@ -213,7 +213,7 @@ export class SyntheticKiwoom {
       continueFlag: request.headers["cont-yn"] as string | undefined,
     };
     this.apiRequests.push(call);
-    const answer = this.apiAnswer(call) ?? this.defaultAnswer(call);
+    const answer = (await this.apiAnswer(call)) ?? this.defaultAnswer(call);
     if (answer === "hang") return;
     if (answer === "reset") {
       request.socket.destroy();

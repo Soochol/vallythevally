@@ -11,7 +11,6 @@ import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { capabilitiesOf } from "../features/order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
 import type { EngineAccountQuery, EngineAccountTarget, EngineOrderEvent } from "../vault/engine/types";
-import type { EngineAuditCall } from "../vault/protocol";
 import { GatewayUnanswered } from "./client";
 import type { GatewayCaller } from "./orders";
 
@@ -20,7 +19,7 @@ export const ORDER_WAIT_MS = 30_000;
 export const GATEWAY_ACCOUNTS_WAIT_MS = 3_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
-export type EngineChannel = Pick<EnginePort, "request" | "answer" | "subscribe">;
+export type EngineChannel = Pick<EnginePort, "request" | "subscribe"> & { readonly isMeasuring?: boolean };
 
 export interface EngineAnswer {
   readonly outcome: GatewayOutcome;
@@ -28,7 +27,6 @@ export interface EngineAnswer {
 }
 
 export interface TransportDeps {
-  readonly fetch: (input: string, init?: RequestInit) => Promise<Pick<Response, "status" | "text">>;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
 }
@@ -47,27 +45,8 @@ const failure = (code: GatewayError["code"]): GatewayOutcome => ({ status: "err"
 
 const VAULT_FAILURE_CODES: Readonly<Record<string, GatewayError["code"]>> = { unsupported: "not_connected", no_keys: "not_connected", rejected: "broker_unavailable", busy: "rate_limited" };
 
-const AUDIT_PATHS: Readonly<Record<EngineAuditCall["kind"], { readonly method: "GET" | "POST"; readonly path: string }>> = {
-  intent: { method: "POST", path: "/v1/orders/intent" },
-  result: { method: "POST", path: "/v1/orders/result" },
-  switch: { method: "POST", path: "/v1/orders/switch" },
-  unresolved: { method: "GET", path: "/v1/orders/unresolved" },
-};
-
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isOutcome = (value: unknown): value is GatewayOutcome => isRecord(value) && (value.status === "ok" || value.status === "err");
-
-function auditBodyOf(call: EngineAuditCall): unknown {
-  switch (call.kind) {
-    case "intent":
-    case "result":
-      return call.request;
-    case "switch":
-      return call.signed;
-    case "unresolved":
-      return undefined;
-  }
-}
 
 export class EngineTransport {
   private readonly pending = new Map<number, Pending>();
@@ -86,19 +65,20 @@ export class EngineTransport {
   }
 
   query(target: EngineAccountTarget, query: EngineAccountQuery): Promise<EngineAnswer> {
-    return this.send("query", { type: "engine_query", target, query }, QUERY_WAIT_MS, false);
+    return this.send("query", { type: "query", target, query }, QUERY_WAIT_MS, false);
   }
 
   order(order: SignedOrder): Promise<EngineAnswer> {
-    return this.send("order", { type: "engine_order", order }, ORDER_WAIT_MS, true);
+    const tClick = this.channel.isMeasuring ? performance.timeOrigin + performance.now() : undefined;
+    return this.send("order", tClick === undefined ? { type: "order", order } : { type: "order", order, tClick }, ORDER_WAIT_MS, true);
   }
 
   orderSwitchTo(signed: SignedOrderSwitch): Promise<EngineAnswer> {
-    return this.send("switch", { type: "engine_order_switch", signed }, ORDER_WAIT_MS, true, signed.enabled);
+    return this.send("switch", { type: "order_switch", signed }, ORDER_WAIT_MS, true, signed.enabled);
   }
 
   resolve(resolution: SignedOrderResolution): Promise<EngineAnswer> {
-    return this.send("resolve", { type: "engine_order_resolve", resolution }, ORDER_WAIT_MS, true);
+    return this.send("resolve", { type: "order_resolve", resolution }, ORDER_WAIT_MS, true);
   }
 
   onEvent(handler: (event: EngineOrderEvent) => void): () => void {
@@ -118,32 +98,35 @@ export class EngineTransport {
     });
   }
 
-  private settle(id: unknown, kinds: readonly PendingKind[], answer: (pending: Pending) => EngineAnswer): void {
-    if (typeof id !== "number") return;
+  private settle(id: unknown, kinds: readonly PendingKind[], answer: (pending: Pending) => EngineAnswer): boolean {
+    if (typeof id !== "number") return false;
     const pending = this.pending.get(id);
-    if (!pending || !kinds.includes(pending.kind)) return;
+    if (!pending || !kinds.includes(pending.kind)) return false;
     this.pending.delete(id);
     this.deps.clearTimer(pending.timer);
     pending.resolve(answer(pending));
+    return true;
   }
 
   private receive(reply: EngineReply): void {
     switch (reply.type) {
-      case "engine_query_result":
-        return this.settle(reply.id, ["query"], () => ({ outcome: isOutcome(reply.outcome) ? reply.outcome : failure("unknown") }));
-      case "engine_order_result":
-        return this.settle(reply.id, ["order"], () => {
-          const outcome = isOutcome(reply.outcome) ? reply.outcome : failure("unknown");
-          return typeof reply.text === "string" ? { outcome, text: reply.text } : { outcome };
-        });
-      case "result":
-        return this.settle(reply.id, ["switch", "resolve"], (pending) => ({ outcome: pending.kind === "switch" ? { status: "ok", reply: { type: "order_switch", enabled: pending.enabled } } : { status: "ok", reply: { type: "done" } } }));
+      case "query_result":
+        this.settle(reply.id, ["query"], () => ({ outcome: isOutcome(reply.outcome) ? reply.outcome : failure("unknown") }));
+        return;
+      case "order_result": {
+        const outcome = isOutcome(reply.outcome) ? reply.outcome : failure("unknown");
+        const settled = this.settle(reply.id, ["order"], () => (typeof reply.text === "string" ? { outcome, text: reply.text } : { outcome }));
+        if (!settled && typeof reply.key === "string" && isOutcome(reply.outcome)) this.event({ type: "order_result", key: reply.key, outcome: reply.outcome });
+        return;
+      }
+      case "done":
+        this.settle(reply.id, ["switch", "resolve"], (pending) => ({ outcome: pending.kind === "switch" ? { status: "ok", reply: { type: "order_switch", enabled: pending.enabled } } : { status: "ok", reply: { type: "done" } } }));
+        return;
       case "failed":
-        return this.settle(reply.id, ["query", "order", "switch", "resolve"], () => ({ outcome: failure(VAULT_FAILURE_CODES[String(reply.code)] ?? "unknown") }));
-      case "engine_order_event":
+        this.settle(reply.id, ["query", "order", "switch", "resolve"], () => ({ outcome: failure(VAULT_FAILURE_CODES[String(reply.code)] ?? "unknown") }));
+        return;
+      case "order_event":
         return this.event(reply.event);
-      case "engine_audit":
-        return void this.relay(reply.id, reply.call);
     }
   }
 
@@ -153,33 +136,10 @@ export class EngineTransport {
     if (event.type === "order_switch") this.switchState = event.enabled;
     for (const handler of [...this.handlers]) handler(event);
   }
-
-  private async relay(id: unknown, value: unknown): Promise<void> {
-    if (typeof id !== "number" || !isRecord(value) || typeof value.kind !== "string" || !(value.kind in AUDIT_PATHS)) return;
-    const call = value as unknown as EngineAuditCall;
-    const { method, path } = AUDIT_PATHS[call.kind];
-    const body = auditBodyOf(call);
-    let status = 0;
-    let parsed: unknown = null;
-    try {
-      const response = await this.deps.fetch(path, { method, headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-      status = response.status;
-      const text = await response.text();
-      try {
-        parsed = text === "" ? null : JSON.parse(text);
-      } catch {
-        parsed = null;
-      }
-    } catch {
-      status = 0;
-      parsed = null;
-    }
-    this.channel.answer({ type: "engine_audit_reply", id, status, body: parsed });
-  }
 }
 
 export function browserTransportDeps(): TransportDeps {
-  return { fetch: (input, init) => fetch(input, init), setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) };
+  return { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) };
 }
 
 export interface EngineAccountRow {
@@ -298,6 +258,49 @@ function targetOfCall(call: GatewayCall): BrokerAccountRef | null {
       return call.order.command.target;
     default:
       return null;
+  }
+}
+
+export interface DirectCallerDeps {
+  readonly engine: () => EngineCaller | null;
+  readonly engineReady?: () => boolean;
+  readonly appOnlyRows?: () => readonly EngineAccountRow[];
+}
+
+export class DirectCaller implements GatewayCaller {
+  constructor(private readonly deps: DirectCallerDeps) {}
+
+  async call(call: GatewayCall): Promise<GatewayOutcome> {
+    const engine = this.deps.engine();
+    const ready = engine !== null && (this.deps.engineReady ? this.deps.engineReady() : true);
+    switch (call.type) {
+      case "accounts":
+        return this.accounts(engine);
+      case "order_switch":
+      case "resolve_order":
+        return ready ? engine.call(call) : failure("not_connected");
+      case "lease":
+      case "bars":
+      case "detach":
+        return unsupported();
+      default: {
+        const target = targetOfCall(call);
+        if (target === null || appOnly(target.broker)) return unsupported();
+        return ready ? engine.call(call) : failure("not_connected");
+      }
+    }
+  }
+
+  private accounts(engine: EngineCaller | null): GatewayOutcome {
+    const own = engine?.rows() ?? [];
+    const extra = this.deps.appOnlyRows?.() ?? [];
+    const orderSwitch = engine?.transport.orderSwitch ?? false;
+    const engineItems = own.map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
+    const seen = new Set(engineItems.map((item) => accountKey(item.target)));
+    const extraItems = extra
+      .filter((row) => appOnly(row.target.broker) && !seen.has(accountKey(row.target)))
+      .map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
+    return { status: "ok", reply: { type: "accounts", items: [...engineItems, ...extraItems], orderSwitch } };
   }
 }
 

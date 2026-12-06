@@ -94,3 +94,24 @@ test("주문 명령이 새 주문이 아니면 줄을 만들지 않는다", () =
   expect(noteOfCommand(KEY, { type: "cancel", target, symbol: "005930", originalOrderNo: "0000123" })).toBeNull();
   expect(noteOfCommand(KEY, place)).toEqual(note);
 });
+
+test("엔진 밖 주문은 outside 단계로 울타리를 유지하다가 사용자 확정으로 풀린다", () => {
+  store().merge([{ origin: "app", idempotencyKey: KEY, command: place, atMs: 1 }]);
+  expect(stage()).toBe("outside");
+  expect(holdsOrders(store().lines, ACCOUNT)).toBe(true);
+  store().manual(KEY);
+  expect(stage()).toBe("outside");
+  store().resolved(KEY, null, "user");
+  expect(store().lines[KEY]).toMatchObject({ stage: "resolved", orderNo: null, by: "user" });
+  expect(holdsOrders(store().lines, ACCOUNT)).toBe(false);
+});
+
+test("checking이나 manual에서 outside 사건이 오면 엔진 밖 주문으로 바뀐다", () => {
+  store().note(note);
+  store().manual(KEY);
+  store().outside(KEY);
+  expect(stage()).toBe("outside");
+  store().outside(OTHER);
+  store().note({ ...note, key: OTHER });
+  expect(stage(OTHER)).toBe("outside");
+});

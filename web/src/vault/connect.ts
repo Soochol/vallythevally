@@ -9,13 +9,24 @@ import { isSecureUrl } from "./engine/endpoints";
 import type { VaultBroker, VaultFailure } from "./protocol";
 import { keyFingerprint, type StoredKey, type StoredToken } from "./store";
 
-export interface VaultConfig {
+export interface VaultBaseConfig {
   readonly appOrigin: string;
-  readonly gatewayUrl: string;
-  readonly rootPublicKey: string;
   readonly kiwoomRestUrl?: string;
   readonly kiwoomWsUrl?: string;
+  readonly auditUrl?: string;
 }
+
+export interface GatewayVaultConfig extends VaultBaseConfig {
+  readonly direct: false;
+  readonly gatewayUrl: string;
+  readonly rootPublicKey: string;
+}
+
+export interface DirectVaultConfig extends VaultBaseConfig {
+  readonly direct: true;
+}
+
+export type VaultConfig = GatewayVaultConfig | DirectVaultConfig;
 
 export interface Keyring {
   keys(): Promise<StoredKey[]>;
@@ -31,16 +42,35 @@ const ENVELOPE_LIFETIME_SECS = 60;
 
 export function parseConfig(value: unknown): VaultConfig | null {
   if (typeof value !== "object" || value === null) return null;
-  const { appOrigin, gatewayUrl, rootPublicKey, kiwoomRestUrl, kiwoomWsUrl } = value as Record<string, unknown>;
-  if (typeof appOrigin !== "string" || typeof gatewayUrl !== "string" || typeof rootPublicKey !== "string") return null;
+  const { appOrigin, gatewayUrl, rootPublicKey, direct, kiwoomRestUrl, kiwoomWsUrl, auditUrl } = value as Record<string, unknown>;
+  if (typeof appOrigin !== "string") return null;
+  if (direct !== undefined && typeof direct !== "boolean") return null;
   try {
-    if (new URL(appOrigin).origin !== appOrigin || new URL(gatewayUrl).protocol !== "https:") return null;
+    if (new URL(appOrigin).origin !== appOrigin) return null;
+  } catch {
+    return null;
+  }
+  if ((kiwoomRestUrl !== undefined && !isSecureUrl(kiwoomRestUrl, "https:")) || (kiwoomWsUrl !== undefined && !isSecureUrl(kiwoomWsUrl, "wss:")) || (auditUrl !== undefined && !isSecureUrl(auditUrl, "https:"))) return null;
+  const base: VaultBaseConfig = {
+    appOrigin,
+    ...(kiwoomRestUrl === undefined ? {} : { kiwoomRestUrl }),
+    ...(kiwoomWsUrl === undefined ? {} : { kiwoomWsUrl }),
+    ...(auditUrl === undefined ? {} : { auditUrl: auditUrl.replace(/\/+$/, "") }),
+  };
+  if (direct === true) return { ...base, direct: true };
+  if (typeof gatewayUrl !== "string" || typeof rootPublicKey !== "string") return null;
+  try {
+    if (new URL(gatewayUrl).protocol !== "https:") return null;
     if (fromBase64url(rootPublicKey).length !== 65) return null;
   } catch {
     return null;
   }
-  if ((kiwoomRestUrl !== undefined && !isSecureUrl(kiwoomRestUrl, "https:")) || (kiwoomWsUrl !== undefined && !isSecureUrl(kiwoomWsUrl, "wss:"))) return null;
-  return { appOrigin, gatewayUrl: gatewayUrl.replace(/\/+$/, ""), rootPublicKey, ...(kiwoomRestUrl === undefined ? {} : { kiwoomRestUrl }), ...(kiwoomWsUrl === undefined ? {} : { kiwoomWsUrl }) };
+  return {
+    ...base,
+    direct: false,
+    gatewayUrl: gatewayUrl.replace(/\/+$/, ""),
+    rootPublicKey,
+  };
 }
 
 function parseBrokerRefusal(value: unknown): BrokerRefusal | null {
@@ -58,7 +88,8 @@ export function mapGatewayRejection(status: number, body: unknown): VaultFailure
   if (refusal === "broker_down") return "broker_unavailable";
   if (code === "key_in_use") return "key_in_use";
   if (status === 429) return "busy";
-  if (status === 503 || code === "cell_full") return "cell_full";
+  if (code === "cell_full") return "cell_full";
+  if (status === 503) return "gateway_unreachable";
   if (code === "rate_limited" || code === "broker_unavailable") return "broker_unavailable";
   return "rejected";
 }
@@ -74,7 +105,7 @@ function isStoredToken(value: unknown): value is StoredToken {
   return isBroker(token.broker) && typeof token.keyFingerprint === "string" && typeof token.accessToken === "string" && token.accessToken.length > 0 && typeof token.proof === "string" && Number.isSafeInteger(token.expiresAt) && (token.approvalKey === undefined || typeof token.approvalKey === "string");
 }
 
-export async function sessionAccount(config: VaultConfig, fetcher: typeof fetch): Promise<string | null> {
+export async function sessionAccount(config: VaultBaseConfig, fetcher: typeof fetch): Promise<string | null> {
   try {
     const response = await fetcher(`${config.appOrigin}/v1/session`, { credentials: "include", headers: { Accept: "application/json" } });
     if (!response.ok) return null;
@@ -98,7 +129,7 @@ async function openReturnedTokens(keyring: Keyring, sealedText: string, party: T
   }
 }
 
-export async function connectKeys(config: VaultConfig, keyring: Keyring, ticket: string, fetcher: typeof fetch = fetch, nowSecs: () => number = () => Math.floor(Date.now() / 1000)): Promise<ConnectOutcome> {
+export async function connectKeys(config: GatewayVaultConfig, keyring: Keyring, ticket: string, fetcher: typeof fetch = fetch, nowSecs: () => number = () => Math.floor(Date.now() / 1000)): Promise<ConnectOutcome> {
   let party: TicketParty;
   try {
     party = ticketParty(ticket);
@@ -151,7 +182,7 @@ export async function connectKeys(config: VaultConfig, keyring: Keyring, ticket:
 
 export type LeaseOutcome = { readonly ok: true; readonly envelope: string } | { readonly ok: false; readonly code: VaultFailure };
 
-export async function sealLease(config: VaultConfig, keyring: Keyring, ticket: string, expiresAt: number, orderAllowed: boolean, fetcher: typeof fetch = fetch, nowSecs: () => number = () => Math.floor(Date.now() / 1000)): Promise<LeaseOutcome> {
+export async function sealLease(config: GatewayVaultConfig, keyring: Keyring, ticket: string, expiresAt: number, orderAllowed: boolean, fetcher: typeof fetch = fetch, nowSecs: () => number = () => Math.floor(Date.now() / 1000)): Promise<LeaseOutcome> {
   let party: TicketParty;
   try {
     party = ticketParty(ticket);

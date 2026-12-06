@@ -1,11 +1,17 @@
-import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
-import { JOURNAL_MAX_RECORDS, JOURNAL_WINDOW_MS, type JournalRecord, type OrderJournal, type OrderSwitchState, type OrderSwitchStore } from "./orders";
+import { JOURNAL_MAX_RECORDS, JOURNAL_WINDOW_MS, type JournalRecord, type JournalState, type OrderJournal, type OrderSwitchState, type OrderSwitchStore } from "./orders";
 
 export interface JournalStorage {
   orderJournal(): Promise<JournalRecord[]>;
   saveOrderJournal(records: readonly JournalRecord[]): Promise<void>;
   engineOrderSwitch(): Promise<OrderSwitchState | null>;
   saveEngineOrderSwitch(state: OrderSwitchState): Promise<void>;
+}
+
+const VALID_STATES: ReadonlySet<JournalState> = new Set(["claimed", "permitted", "sent", "settled", "reported"]);
+
+export function normalizeJournalRecord(raw: JournalRecord | Omit<JournalRecord, "state">): JournalRecord {
+  if ("state" in raw && VALID_STATES.has(raw.state)) return raw;
+  return { ...raw, state: raw.outcome !== undefined ? "reported" : "sent" };
 }
 
 export class StoreOrderJournal implements OrderJournal {
@@ -19,7 +25,7 @@ export class StoreOrderJournal implements OrderJournal {
   private mutate<T>(change: (records: JournalRecord[]) => { next: JournalRecord[]; value: T } | { value: T }): Promise<T> {
     const run = this.chain.then(async () => {
       const cutoff = this.now() - JOURNAL_WINDOW_MS;
-      const records = (await this.storage.orderJournal()).filter((record) => record.atMs > cutoff);
+      const records = (await this.storage.orderJournal()).map(normalizeJournalRecord).filter((record) => record.atMs > cutoff);
       const result = change(records);
       if ("next" in result) await this.storage.saveOrderJournal(result.next.slice(-JOURNAL_MAX_RECORDS));
       return result.value;
@@ -28,20 +34,18 @@ export class StoreOrderJournal implements OrderJournal {
     return run;
   }
 
-  get(key: string): Promise<JournalRecord | undefined> {
-    return this.mutate((records) => ({ value: records.find((record) => record.key === key) }));
+  load(): Promise<JournalRecord[]> {
+    return this.mutate((records) => ({ value: records }));
   }
 
   put(record: JournalRecord): Promise<void> {
     return this.mutate((records) => ({ next: [...records.filter((held) => held.key !== record.key), record], value: undefined }));
   }
 
-  settle(key: string, outcome: GatewayOutcome, text?: string): Promise<void> {
+  remove(key: string): Promise<void> {
     return this.mutate((records) => {
-      const held = records.find((record) => record.key === key);
-      if (!held) return { value: undefined };
-      const settled: JournalRecord = text === undefined ? { ...held, outcome } : { ...held, outcome, text };
-      return { next: records.map((record) => (record === held ? settled : record)), value: undefined };
+      const next = records.filter((held) => held.key !== key);
+      return next.length === records.length ? { value: undefined } : { next, value: undefined };
     });
   }
 }

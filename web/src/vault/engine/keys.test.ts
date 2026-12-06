@@ -31,7 +31,9 @@ describe("엔진에 먹일 키", () => {
       { id: toBase64url(await keyFingerprint(kiwoomTwo)), broker: "kiwoom", alias: "키움 2", disabled: false },
     ]);
     expect(set.workerKeys.map((key) => key.key.appKey)).toEqual(["SYNTH-APPKEY-1", "SYNTH-APPKEY-2"]);
+    expect(set.appOnlyAccounts).toEqual([{ broker: "kis", brokerAccount: "12345678-01", alias: "한투 1" }]);
     expect(JSON.stringify(set.listing)).not.toContain("SYNTH-");
+    expect(JSON.stringify(set.appOnlyAccounts)).not.toContain("SYNTH-");
   });
 
   test("이 기기에서 쓰지 않기로 한 키는 disabled로 표시하고, 설정은 지문 목록으로만 저장한다", async () => {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatPrice } from "../../lib/format";
 import { SIDE_LABEL } from "./orderRules";
-import type { UnresolvedLine } from "./unresolved";
+import type { UnresolvedLine, UnresolvedStage } from "./unresolved";
 import {
   acceptedText,
   ORDER_NO_PATTERN,
@@ -10,6 +10,7 @@ import {
   UNRESOLVED_CHECKING_TEXT,
   UNRESOLVED_CONFIRM_ABSENT,
   UNRESOLVED_CONFIRM_AGAIN,
+  UNRESOLVED_CONFIRM_OUTSIDE,
   UNRESOLVED_CONFIRM_PLACED,
   UNRESOLVED_DISMISS,
   UNRESOLVED_FAILED_TEXT,
@@ -17,6 +18,7 @@ import {
   UNRESOLVED_NO_CANDIDATE_TEXT,
   UNRESOLVED_NOT_PLACED_TEXT,
   UNRESOLVED_ORDER_NO_LABEL,
+  UNRESOLVED_OUTSIDE_TEXT,
   UNRESOLVED_PICK_TEXT,
   UNRESOLVED_SUBMIT,
 } from "./unresolvedText";
@@ -32,6 +34,7 @@ interface Props {
   readonly line: UnresolvedLine;
   readonly candidates: () => Promise<readonly OrderCandidate[]>;
   readonly onResolve: (key: string, orderNo: string | null) => Promise<boolean>;
+  readonly onResolveOutside: (key: string) => Promise<boolean>;
   readonly onDismiss: (key: string) => void;
 }
 
@@ -45,12 +48,13 @@ const resultText = (line: UnresolvedLine): string => {
   return line.by === "user" ? `${base} · ${UNRESOLVED_BY_USER_TEXT}` : base;
 };
 
-export function UnresolvedOrderRow({ line, candidates, onResolve, onDismiss }: Props) {
+export function UnresolvedOrderRow({ line, candidates, onResolve, onResolveOutside, onDismiss }: Props) {
   const [picking, setPicking] = useState<readonly OrderCandidate[] | null>(null);
   const [typed, setTyped] = useState("");
   const [armed, setArmed] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failedStage, setFailedStage] = useState<UnresolvedStage | null>(null);
   const [busy, setBusy] = useState(false);
+  const failed = failedStage === line.stage;
 
   useEffect(() => {
     if (!armed) return;
@@ -59,17 +63,27 @@ export function UnresolvedOrderRow({ line, candidates, onResolve, onDismiss }: P
   }, [armed]);
 
   const settle = async (orderNo: string | null) => {
+    const stageAtCall = line.stage;
     setBusy(true);
-    setFailed(false);
+    setFailedStage(null);
     const done = await onResolve(line.key, orderNo).catch(() => false);
     setBusy(false);
     setArmed(false);
     if (done) setPicking(null);
-    else setFailed(true);
+    else setFailedStage(stageAtCall);
+  };
+
+  const settleOutside = async () => {
+    const stageAtCall = line.stage;
+    setBusy(true);
+    setFailedStage(null);
+    const done = await onResolveOutside(line.key).catch(() => false);
+    setBusy(false);
+    if (!done) setFailedStage(stageAtCall);
   };
 
   const openPicking = async () => {
-    setFailed(false);
+    setFailedStage(null);
     setPicking(await candidates().catch(() => []));
   };
 
@@ -137,6 +151,15 @@ export function UnresolvedOrderRow({ line, candidates, onResolve, onDismiss }: P
               )}
             </div>
           )}
+          {failed && <p className="text-danger" data-testid="unresolved-failed" role="alert">{UNRESOLVED_FAILED_TEXT}</p>}
+        </div>
+      )}
+      {line.stage === "outside" && (
+        <div className="flex flex-col gap-1.5">
+          <p className="text-warning" data-testid="unresolved-outside-note">{UNRESOLVED_OUTSIDE_TEXT}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="mw-status-button" data-testid="unresolved-confirm-outside" disabled={busy} onClick={() => void settleOutside()}>{UNRESOLVED_CONFIRM_OUTSIDE}</button>
+          </div>
           {failed && <p className="text-danger" data-testid="unresolved-failed" role="alert">{UNRESOLVED_FAILED_TEXT}</p>}
         </div>
       )}

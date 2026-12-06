@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
-import { act, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../api/generated/AccountStatus";
+import { installDirectControls } from "../feed/direct/controls";
 import { useAccountStore } from "../stores/account";
+import { useKeyPresenceStore } from "../stores/keyPresence";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
 import type { VaultReply } from "../vault/protocol";
@@ -85,7 +87,7 @@ test("KeyConnectPanel은 mode=manage iframe을 유지한 채 키·프롬프트 �
 function renderPanel() {
   const view = renderWithProviders(<KeyConnectPanel vault={{ url: `${VAULT_ORIGIN}/vault.html`, origin: VAULT_ORIGIN }} />);
   const iframe = screen.getByTitle("증권사 키 금고") as HTMLIFrameElement;
-  const fakeWindow = { postMessage: () => {} };
+  const fakeWindow: { postMessage: (message?: unknown) => void } = { postMessage: () => undefined };
   Object.defineProperty(iframe, "contentWindow", { configurable: true, value: fakeWindow });
   return { ...view, fakeWindow };
 }
@@ -120,5 +122,52 @@ test("ready가 끝내 오지 않으면 시간 제한 뒤 오류 문구를 보이
     client.clear();
   } finally {
     vi.useRealTimers();
+  }
+});
+
+test("직결 모드에서 KeyConnectPanel은 게이트웨이에 연결 단추와 gw 입장권 호출 없이 엔진 상태를 보이고 다시 연결은 컨트롤을 부른다", () => {
+  const direct = document.createElement("meta");
+  direct.name = "tikk-direct";
+  direct.content = "on";
+  document.head.append(direct);
+  const reconnect = vi.fn();
+  installDirectControls({ reconnect, takeover: vi.fn(), retry: vi.fn(), keepOff: vi.fn(), resume: vi.fn(), checkIp: async () => null });
+  const keyId = "C".repeat(43);
+  useKeyPresenceStore.getState().setEngine("off");
+  const api = stubFetch((call) => {
+    if (call.pathname === "/v1/session") return { body: { provider: "google", createdAt: 1, account: "acct-1" } };
+    return undefined;
+  });
+  try {
+    const { client, fakeWindow } = renderPanel();
+    const sent: unknown[] = [];
+    fakeWindow.postMessage = (message: unknown) => sent.push(message);
+    deliver(fakeWindow, { type: "ready", status: { keys: 1, brokers: ["kiwoom"], connected: false } });
+
+    expect(screen.queryByRole("button", { name: "게이트웨이에 연결" })).toBeNull();
+    expect(document.body.textContent).not.toContain("게이트웨이");
+
+    act(() => {
+      useKeyPresenceStore.getState().setEngine("ready");
+      useKeyPresenceStore.getState().receiveKeys([{ id: keyId, broker: "kiwoom", alias: "주계좌", disabled: false }]);
+      useKeyPresenceStore.getState().receiveEvent({ type: "seats", subscribe: [], release: [], overflow: [], pool: { type: "ip_registration_needed", sinceMs: 1 } });
+    });
+    expect(screen.getByTestId("key-connect-status").textContent).toBe("이 PC의 IP 등록 필요");
+    fireEvent.click(screen.getByRole("button", { name: "다시 연결" }));
+    expect(reconnect).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      useKeyPresenceStore.getState().receiveEvent({ type: "seats", subscribe: [], release: [], overflow: [], pool: { type: "running" } });
+      useKeyPresenceStore.getState().setOwner(keyId, "owned");
+      useKeyPresenceStore.getState().receiveEvent({ type: "key", key: keyId, view: { type: "ready" } });
+    });
+    expect(screen.getByTestId("key-connect-status").textContent).toBe("연결됨");
+    expect(sent.filter((message) => (message as { type?: string }).type === "connect")).toEqual([]);
+    expect(api.callsTo("POST", "/v1/tickets")).toHaveLength(0);
+    client.clear();
+  } finally {
+    installDirectControls(null);
+    useKeyPresenceStore.getState().setEngine("off");
+    direct.remove();
   }
 });

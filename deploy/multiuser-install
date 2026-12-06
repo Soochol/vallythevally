@@ -68,9 +68,13 @@ elif grep -q 'name="tikk-gw"' "$stage/index.html"; then
 fi
 if [ "$direct" = on ]; then
     grep -q 'name="tikk-direct"' "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 tikk-direct meta를 넣지 못했습니다" >&2; exit 1; }
-elif grep -q 'name="tikk-direct"' "$stage/index.html"; then
-    echo "vally-deploy multiuser-install: TIKK_DIRECT=off인데 index.html에 tikk-direct meta가 있습니다" >&2
-    exit 1
+    printf 'import vault-csp-direct\n' > "$stage/vault-csp.caddy"
+else
+    if grep -q 'name="tikk-direct"' "$stage/index.html"; then
+        echo "vally-deploy multiuser-install: TIKK_DIRECT=off인데 index.html에 tikk-direct meta가 있습니다" >&2
+        exit 1
+    fi
+    printf 'import vault-csp-gateway\n' > "$stage/vault-csp.caddy"
 fi
 rsync -a --delete-after "$stage/" "$web_dir/"
 for service in $services; do

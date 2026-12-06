@@ -1,3 +1,9 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { createServer, type Server } from "node:https";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
 import type { BrowserContext, Page, Route } from "@playwright/test";
 import type { LayoutWindow } from "../../src/api/generated/LayoutWindow";
 import { DEFAULT_LAYOUT_ID, test as base, type Scenario } from "../harness";
@@ -60,7 +66,10 @@ export interface AuditCall {
   readonly path: AuditPath;
   readonly method: string;
   readonly body: unknown;
+  readonly origin?: string;
 }
+
+const AUDIT_SCRATCH = path.resolve("test-results", "order-audit");
 
 export class OrderAuditDesk {
   readonly calls: AuditCall[] = [];
@@ -71,21 +80,95 @@ export class OrderAuditDesk {
     switch: { status: 204 },
     unresolved: { status: 200, body: { orders: [], claimed: [] } },
   };
+  private server: Server | null = null;
+  private dir: string | null = null;
+  private port = 0;
 
-  static async install(context: BrowserContext): Promise<OrderAuditDesk> {
+  static async install(context: BrowserContext, allowedOrigin = VAULT_ORIGIN): Promise<OrderAuditDesk> {
     const desk = new OrderAuditDesk();
+    await desk.startServer(allowedOrigin);
     await context.route(`${APP_ORIGIN}/v1/orders/*`, (route) => desk.serve(route));
     return desk;
+  }
+
+  get url(): string {
+    return `https://127.0.0.1:${this.port}`;
   }
 
   of(path: AuditPath): AuditCall[] {
     return this.calls.filter((call) => call.path === path);
   }
 
+  async stop(): Promise<void> {
+    const server = this.server;
+    this.server = null;
+    if (server) {
+      await new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+    }
+    if (this.dir) {
+      rmSync(this.dir, { recursive: true, force: true });
+      this.dir = null;
+    }
+  }
+
+  private async startServer(allowedOrigin: string): Promise<void> {
+    mkdirSync(AUDIT_SCRATCH, { recursive: true });
+    const dir = mkdtempSync(path.join(AUDIT_SCRATCH, "tls-"));
+    const keyFile = path.join(dir, "key.pem");
+    const certFile = path.join(dir, "cert.pem");
+    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", keyFile, "-out", certFile, "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
+    const server = createServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, (request, response) => {
+      void this.serveHttp(request, response, allowedOrigin);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    this.server = server;
+    this.dir = dir;
+    this.port = (server.address() as AddressInfo).port;
+  }
+
+  private async serveHttp(request: IncomingMessage, response: ServerResponse, allowedOrigin: string): Promise<void> {
+    const cors: Record<string, string> = {
+      "access-control-allow-origin": allowedOrigin,
+      "access-control-allow-credentials": "true",
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "content-type",
+      vary: "Origin",
+    };
+    if (request.method === "OPTIONS") {
+      response.writeHead(204, cors);
+      response.end();
+      return;
+    }
+    const url = new URL(request.url ?? "/", this.url);
+    const kind = url.pathname.split("/").pop() as AuditPath;
+    if (!(kind in this.answers)) {
+      response.writeHead(404, cors);
+      response.end();
+      return;
+    }
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk as Buffer);
+    const raw = Buffer.concat(chunks).toString("utf8");
+    const parsed = raw === "" ? null : JSON.parse(raw);
+    this.calls.push({ path: kind, method: request.method ?? "GET", body: parsed, origin: request.headers.origin });
+    this.sequence.push(kind);
+    const answer = this.answers[kind];
+    if (answer.body === undefined) {
+      response.writeHead(answer.status, cors);
+      response.end();
+      return;
+    }
+    response.writeHead(answer.status, { ...cors, "content-type": "application/json" });
+    response.end(JSON.stringify(answer.body));
+  }
+
   private async serve(route: Route): Promise<void> {
     const request = route.request();
     const path = new URL(request.url()).pathname.split("/").pop() as AuditPath;
-    this.calls.push({ path, method: request.method(), body: request.postData() === null ? null : request.postDataJSON() });
+    this.calls.push({ path, method: request.method(), body: request.postData() === null ? null : request.postDataJSON(), origin: request.headers().origin });
     this.sequence.push(path);
     const answer = this.answers[path];
     if (answer.body === undefined) return route.fulfill({ status: answer.status });
@@ -93,8 +176,14 @@ export class OrderAuditDesk {
   }
 }
 
-export async function showDirectMeta(context: BrowserContext): Promise<void> {
-  await context.addInitScript(() => {
+export async function showDirectMeta(context: BrowserContext, gateway?: SyntheticGateway): Promise<void> {
+  if (gateway) gateway.direct = true;
+  await context.addInitScript((vaultOrigin) => {
+    window.addEventListener("message", (event) => {
+      if (event.origin === vaultOrigin && event.data && typeof event.data === "object" && (event.data as { type?: string }).type === "engine_port" && event.ports[0]) {
+        (window as unknown as { __e2eEnginePort?: MessagePort }).__e2eEnginePort = event.ports[0];
+      }
+    });
     const add = () => {
       if (!document.head) return false;
       if (document.querySelector('meta[name="tikk-direct"]')) return true;
@@ -110,7 +199,7 @@ export async function showDirectMeta(context: BrowserContext): Promise<void> {
       });
       observer.observe(document, { childList: true, subtree: true });
     }
-  });
+  }, VAULT_ORIGIN);
 }
 
 export async function routeHubTickets(context: BrowserContext, hub: FakeFeedHub): Promise<void> {
@@ -136,7 +225,7 @@ export async function routeGatewayTickets(context: BrowserContext, gateway: Fake
   });
 }
 
-export async function storeVaultKey(page: Page, key: { label: string; appKey: string; appSecret: string }): Promise<void> {
+export async function storeVaultKey(page: Page, key: { broker?: "kiwoom" | "kis"; label: string; appKey: string; appSecret: string; accountNo?: string }): Promise<void> {
   await mountVault(page);
   await saveVaultKey(page, key);
   await page.evaluate(() => document.querySelector('iframe[title="엔진 시험 금고"]')?.remove());
@@ -145,7 +234,11 @@ export async function storeVaultKey(page: Page, key: { label: string; appKey: st
 export const appFrameCount = (page: Page): Promise<number> => page.locator("iframe[hidden]").count();
 
 export async function postToEngine(page: Page, message: Record<string, unknown>): Promise<void> {
-  await page.evaluate(({ origin, body }) => (document.querySelector("iframe[hidden]") as HTMLIFrameElement).contentWindow!.postMessage(body, origin), { origin: VAULT_ORIGIN, body: message });
+  await page.evaluate((body) => {
+    const port = (window as unknown as { __e2eEnginePort?: MessagePort }).__e2eEnginePort;
+    if (!port) throw new Error("enginePort not attached");
+    port.postMessage(body);
+  }, message);
 }
 
 export const registeredSymbols = (kiwoom: SyntheticKiwoom): Set<string> => {
@@ -244,8 +337,10 @@ export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGat
   ],
   audits: [
     async ({ context, gateway }, use) => {
-      void gateway;
-      await use(await OrderAuditDesk.install(context));
+      const desk = await OrderAuditDesk.install(context);
+      if (gateway.brokerEndpoints) gateway.brokerEndpoints = { ...gateway.brokerEndpoints, auditUrl: desk.url };
+      await use(desk);
+      await desk.stop();
     },
     { auto: true },
   ],
