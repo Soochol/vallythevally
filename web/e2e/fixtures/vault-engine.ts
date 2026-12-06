@@ -77,47 +77,6 @@ export const DEVICE_KEY = "D".repeat(43);
 export const SIGNATURE = "S".repeat(86);
 export const ACCOUNT = "5000000100";
 
-export type AuditKind = "intent" | "result" | "switch" | "unresolved";
-export interface AuditSeen {
-  readonly id: number;
-  readonly call: { kind: AuditKind; [field: string]: unknown };
-}
-
-export async function installAuditRelay(page: Page): Promise<void> {
-  await page.evaluate(
-    ({ origin }) => {
-      const seen: unknown[] = [];
-      const overrides: Record<string, { status: number; body: unknown }> = {};
-      const win = window as unknown as { auditSeen: unknown[]; auditOverrides: typeof overrides };
-      win.auditSeen = seen;
-      win.auditOverrides = overrides;
-      const defaults: Record<string, { status: number; body: unknown }> = {
-        intent: { status: 200, body: { state: "recorded" } },
-        result: { status: 204, body: null },
-        switch: { status: 204, body: null },
-        unresolved: { status: 200, body: { orders: [], claimed: [] } },
-      };
-      window.addEventListener("message", (event) => {
-        if (event.origin !== origin) return;
-        const data = event.data as { type?: string; id?: number; call?: { kind: string } };
-        if (data.type !== "engine_audit" || data.id === undefined || !data.call) return;
-        seen.push(data);
-        const answer = overrides[data.call.kind] ?? defaults[data.call.kind]!;
-        document.querySelector("iframe")!.contentWindow!.postMessage({ type: "engine_audit_reply", id: data.id, status: answer.status, body: answer.body }, origin);
-      });
-    },
-    { origin: VAULT_ORIGIN },
-  );
-}
-
-export const auditSeen = (page: Page): Promise<AuditSeen[]> => page.evaluate(() => (window as unknown as { auditSeen: AuditSeen[] }).auditSeen.slice());
-
-export const auditOf = async (page: Page, kind: AuditKind): Promise<AuditSeen[]> => (await auditSeen(page)).filter((seen) => seen.call.kind === kind);
-
-export async function answerAudit(page: Page, kind: AuditKind, answer: { status: number; body: unknown }): Promise<void> {
-  await page.evaluate(({ kind: which, answer: value }) => ((window as unknown as { auditOverrides: Record<string, unknown> }).auditOverrides[which] = value), { kind, answer });
-}
-
 export const placeCommand = (overrides: Record<string, unknown> = {}) => ({
   type: "place",
   target: { broker: "kiwoom", brokerAccount: ACCOUNT },
@@ -135,7 +94,6 @@ export const signedSwitch = (enabled: boolean) => ({ deviceKey: DEVICE_KEY, enab
 
 export async function startTradingEngine(page: Page, kiwoom: SyntheticKiwoom): Promise<void> {
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
-  await installAuditRelay(page);
   await startEngine(page, kiwoom);
   await expect.poll(async () => (await typed(page, "engine_event")).some((reply) => (reply.event as { type: string }).type === "key_account")).toBe(true);
 }

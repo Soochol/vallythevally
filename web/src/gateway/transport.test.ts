@@ -24,7 +24,6 @@ const err = (code: Extract<GatewayOutcome, { status: "err" }>["error"]["code"], 
 
 class FakeChannel implements EngineChannel {
   readonly requests: { id: number; message: Record<string, unknown> }[] = [];
-  readonly answers: Record<string, unknown>[] = [];
   private readonly sinks = new Set<EngineSink>();
   private next = 1;
   usable = true;
@@ -36,10 +35,6 @@ class FakeChannel implements EngineChannel {
     this.requests.push({ id, message });
     this.onRequest(id, message);
     return id;
-  }
-
-  answer(message: Record<string, unknown>): void {
-    this.answers.push(message);
   }
 
   subscribe(sink: EngineSink): () => void {
@@ -74,27 +69,15 @@ class FakeTimers {
   }
 }
 
-interface FetchCall {
-  readonly input: string;
-  readonly init: RequestInit | undefined;
-}
-
-function rig(fetchAnswer: (call: FetchCall) => { status: number; body: string } | "fail" = () => ({ status: 204, body: "" })) {
+function rig() {
   const channel = new FakeChannel();
   const timers = new FakeTimers();
-  const fetches: FetchCall[] = [];
   const deps: TransportDeps = {
-    fetch: async (input, init) => {
-      fetches.push({ input, init });
-      const answer = fetchAnswer({ input, init });
-      if (answer === "fail") throw new TypeError("network");
-      return { status: answer.status, text: async () => answer.body };
-    },
     setTimer: timers.setTimer,
     clearTimer: timers.clearTimer,
   };
   const transport = new EngineTransport(channel, deps);
-  return { channel, timers, fetches, transport };
+  return { channel, timers, transport };
 }
 
 const signedOrder = (target: BrokerAccountRef = KIWOOM, key = KEY): SignedOrder => ({
@@ -184,54 +167,6 @@ describe("엔진 전송: 요청과 답 짝짓기", () => {
     channel.fromVault({ type: "engine_order_event", event: { type: "order_switch", enabled: false } });
     expect(seen).toHaveLength(2);
     expect(transport.orderSwitch).toBe(false);
-  });
-});
-
-describe("엔진 전송: 감사 중계", () => {
-  const request = { order: signedOrder(), origin: "web" };
-
-  test("네 갈래를 같은 출처 경로·메서드로 본문 그대로 부르고 답을 돌려준다", async () => {
-    const { channel, fetches, transport } = rig(({ input }) => (input.endsWith("/intent") ? { status: 200, body: '{"state":"recorded"}' } : input.endsWith("/unresolved") ? { status: 200, body: '{"orders":[],"claimed":[]}' } : { status: 204, body: "" }));
-    void transport;
-    const switchBody = { deviceKey: "D", enabled: true, signedAtMs: NOW, signature: "S" };
-    const resultBody = { idempotencyKey: KEY, result: { result: "refused", code: "unknown" } };
-    channel.fromVault({ type: "engine_audit", id: 5, call: { kind: "intent", request } });
-    channel.fromVault({ type: "engine_audit", id: 6, call: { kind: "result", request: resultBody } });
-    channel.fromVault({ type: "engine_audit", id: 7, call: { kind: "switch", signed: switchBody } });
-    channel.fromVault({ type: "engine_audit", id: 8, call: { kind: "unresolved" } });
-    await flush();
-    expect(fetches.map((call) => [call.input, call.init?.method, call.init?.body])).toEqual([
-      ["/v1/orders/intent", "POST", JSON.stringify(request)],
-      ["/v1/orders/result", "POST", JSON.stringify(resultBody)],
-      ["/v1/orders/switch", "POST", JSON.stringify(switchBody)],
-      ["/v1/orders/unresolved", "GET", undefined],
-    ]);
-    expect(fetches[0]!.init?.headers).toEqual({ "content-type": "application/json" });
-    expect(fetches[3]!.init?.headers).toBeUndefined();
-    expect(channel.answers).toEqual([
-      { type: "engine_audit_reply", id: 5, status: 200, body: { state: "recorded" } },
-      { type: "engine_audit_reply", id: 6, status: 204, body: null },
-      { type: "engine_audit_reply", id: 7, status: 204, body: null },
-      { type: "engine_audit_reply", id: 8, status: 200, body: { orders: [], claimed: [] } },
-    ]);
-  });
-
-  test("네트워크 실패는 status 0이고, 본문이 JSON이 아니면 null이며, 모르는 종류와 번호 없는 요청은 무시한다", async () => {
-    let mode: "fail" | "text" = "fail";
-    const { channel, fetches } = rig(() => (mode === "fail" ? "fail" : { status: 502, body: "<html>bad</html>" }));
-    channel.fromVault({ type: "engine_audit", id: 1, call: { kind: "unresolved" } });
-    await flush();
-    mode = "text";
-    channel.fromVault({ type: "engine_audit", id: 2, call: { kind: "unresolved" } });
-    await flush();
-    channel.fromVault({ type: "engine_audit", id: 3, call: { kind: "wipe" } });
-    channel.fromVault({ type: "engine_audit", call: { kind: "unresolved" } });
-    await flush();
-    expect(fetches).toHaveLength(2);
-    expect(channel.answers).toEqual([
-      { type: "engine_audit_reply", id: 1, status: 0, body: null },
-      { type: "engine_audit_reply", id: 2, status: 502, body: null },
-    ]);
   });
 });
 

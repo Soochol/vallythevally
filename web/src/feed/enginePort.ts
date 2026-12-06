@@ -20,7 +20,7 @@ export interface EngineSink {
 
 export type EngineReply = { readonly type: string; readonly id?: number; readonly [field: string]: unknown };
 
-const ROUTED_REPLIES: ReadonlySet<string> = new Set(["engine_query_result", "engine_order_result", "engine_order_event", "engine_audit", "public_ip", "result", "failed"]);
+const ROUTED_REPLIES: ReadonlySet<string> = new Set(["engine_query_result", "engine_order_result", "engine_order_event", "public_ip", "result", "failed"]);
 
 export interface VaultFrame {
   readonly contentWindow: { postMessage(message: unknown, targetOrigin: string): void } | null;
@@ -111,10 +111,6 @@ export class EnginePort {
     const id = this.nextId++;
     this.frame.contentWindow?.postMessage({ ...message, id }, this.deps.vault.origin);
     return id;
-  }
-
-  answer(message: Record<string, unknown>): void {
-    this.frame?.contentWindow?.postMessage(message, this.deps.vault.origin);
   }
 
   private post(message: Record<string, unknown>): void {

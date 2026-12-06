@@ -1,7 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, expectTypeOf, test } from "vitest";
 import { parseConfig } from "../connect";
 import { ENGINE_MAX_SYMBOLS, ENGINE_VERSION, parseCommand } from "../protocol";
 import { parseEndpoints, overrideEndpoints, KIWOOM_REST_URL, KIWOOM_WS_URL } from "./endpoints";
+import type { PageToWorker, WorkerToPage } from "./portProtocol";
 
 const ID = "A".repeat(43);
 
@@ -69,7 +70,10 @@ describe("키움 주소", () => {
   test("금고 설정은 재정의 주소가 https/wss일 때만 받고, 없어도 된다", () => {
     expect(parseConfig(base)).toEqual(expect.objectContaining({ appOrigin: base.appOrigin }));
     expect(parseConfig(base)).not.toHaveProperty("kiwoomRestUrl");
-    expect(parseConfig({ ...base, kiwoomRestUrl: "https://rest.synthetic.test", kiwoomWsUrl: "wss://ws.synthetic.test" })).toEqual(expect.objectContaining({ kiwoomRestUrl: "https://rest.synthetic.test", kiwoomWsUrl: "wss://ws.synthetic.test" }));
+    expect(parseConfig({ ...base, kiwoomRestUrl: "https://rest.synthetic.test", kiwoomWsUrl: "wss://ws.synthetic.test", auditUrl: "https://audit.synthetic.test/" })).toEqual(
+      expect.objectContaining({ kiwoomRestUrl: "https://rest.synthetic.test", kiwoomWsUrl: "wss://ws.synthetic.test", auditUrl: "https://audit.synthetic.test" }),
+    );
+    expect(parseConfig({ ...base, auditUrl: "http://audit.synthetic.test" })).toBeNull();
     expect(parseConfig({ ...base, kiwoomRestUrl: "http://rest.synthetic.test" })).toBeNull();
     expect(parseConfig({ ...base, kiwoomWsUrl: "ws://ws.synthetic.test" })).toBeNull();
   });
@@ -116,6 +120,7 @@ describe("엔진 포트 주문 명령", () => {
       { ...PLACE, quantity: 2 ** 32 },
       { ...PLACE, target: { broker: "other", brokerAccount: "5000000100" } },
       { ...PLACE, target: { broker: "kiwoom", brokerAccount: "no good" } },
+      { ...PLACE, target: { broker: "kiwoom", brokerAccount: "5000abc" } },
     ]) {
       expect(parseCommand({ type: "engine_order", id: 2, order: signed(command) }), JSON.stringify(command)).toEqual({ type: "unknown", id: 2 });
     }
@@ -135,7 +140,7 @@ describe("엔진 포트 주문 명령", () => {
     expect(parseCommand({ type: "engine_order", id: 5, order: signed({ ...amend, originalOrderNo: undefined }) })).toEqual({ type: "unknown", id: 5 });
   });
 
-  test("스위치·확정·감사 응답도 모양이 맞을 때만 통과한다", () => {
+  test("스위치·확정도 모양이 맞을 때만 통과하고, 감사 중계 명령은 거절한다", () => {
     const sw = { deviceKey: DEVICE, enabled: true, signedAtMs: 5, signature: SIGNATURE };
     expect(parseCommand({ type: "engine_order_switch", id: 1, signed: sw })).toEqual({ type: "engine_order_switch", id: 1, signed: sw });
     expect(parseCommand({ type: "engine_order_switch", id: 2, signed: { ...sw, enabled: "on" } })).toEqual({ type: "unknown", id: 2 });
@@ -143,11 +148,14 @@ describe("엔진 포트 주문 명령", () => {
     expect(parseCommand({ type: "engine_order_resolve", id: 3, resolution })).toEqual({ type: "engine_order_resolve", id: 3, resolution });
     expect(parseCommand({ type: "engine_order_resolve", id: 4, resolution: { ...resolution, orderNo: "0000123" } })).toEqual({ type: "engine_order_resolve", id: 4, resolution: { ...resolution, orderNo: "0000123" } });
     expect(parseCommand({ type: "engine_order_resolve", id: 5, resolution: { ...resolution, orderNo: "x" } })).toEqual({ type: "unknown", id: 5 });
-    expect(parseCommand({ type: "engine_audit_reply", id: 6, status: 200, body: { state: "recorded" } })).toEqual({ type: "engine_audit_reply", id: 6, status: 200, body: { state: "recorded" } });
-    expect(parseCommand({ type: "engine_audit_reply", id: 7, status: "ok" })).toEqual({ type: "unknown", id: 7 });
-    const cyclic: Record<string, unknown> = {};
-    cyclic.self = cyclic;
-    expect(parseCommand({ type: "engine_audit_reply", id: 8, status: 200, body: cyclic })).toEqual({ type: "unknown", id: 8 });
-    expect(parseCommand({ type: "engine_audit_reply", id: 9, status: 200, body: "x".repeat(70_000) })).toEqual({ type: "unknown", id: 9 });
+    expect(parseCommand({ type: "engine_audit_reply", id: 6, status: 200, body: { state: "recorded" } })).toEqual({ type: "unknown", id: 6 });
+  });
+
+  test("포트 프로토콜 메시지에는 앱키·시크릿·토큰 칸이 없다", () => {
+    type SecretField = "appKey" | "appSecret" | "accessToken" | "approvalKey" | "tokens";
+    type DeepKeys<T> = T extends readonly (infer U)[] ? DeepKeys<U> : T extends object ? keyof T | DeepKeys<T[keyof T]> : never;
+    expectTypeOf<Extract<DeepKeys<PageToWorker>, SecretField>>().toEqualTypeOf<never>();
+    expectTypeOf<Extract<DeepKeys<WorkerToPage>, SecretField>>().toEqualTypeOf<never>();
+    expectTypeOf<Extract<PageToWorker["type"], "keys">>().toEqualTypeOf<never>();
   });
 });

@@ -15,6 +15,7 @@ export interface VaultConfig {
   readonly rootPublicKey: string;
   readonly kiwoomRestUrl?: string;
   readonly kiwoomWsUrl?: string;
+  readonly auditUrl?: string;
 }
 
 export interface Keyring {
@@ -31,7 +32,7 @@ const ENVELOPE_LIFETIME_SECS = 60;
 
 export function parseConfig(value: unknown): VaultConfig | null {
   if (typeof value !== "object" || value === null) return null;
-  const { appOrigin, gatewayUrl, rootPublicKey, kiwoomRestUrl, kiwoomWsUrl } = value as Record<string, unknown>;
+  const { appOrigin, gatewayUrl, rootPublicKey, kiwoomRestUrl, kiwoomWsUrl, auditUrl } = value as Record<string, unknown>;
   if (typeof appOrigin !== "string" || typeof gatewayUrl !== "string" || typeof rootPublicKey !== "string") return null;
   try {
     if (new URL(appOrigin).origin !== appOrigin || new URL(gatewayUrl).protocol !== "https:") return null;
@@ -39,8 +40,15 @@ export function parseConfig(value: unknown): VaultConfig | null {
   } catch {
     return null;
   }
-  if ((kiwoomRestUrl !== undefined && !isSecureUrl(kiwoomRestUrl, "https:")) || (kiwoomWsUrl !== undefined && !isSecureUrl(kiwoomWsUrl, "wss:"))) return null;
-  return { appOrigin, gatewayUrl: gatewayUrl.replace(/\/+$/, ""), rootPublicKey, ...(kiwoomRestUrl === undefined ? {} : { kiwoomRestUrl }), ...(kiwoomWsUrl === undefined ? {} : { kiwoomWsUrl }) };
+  if ((kiwoomRestUrl !== undefined && !isSecureUrl(kiwoomRestUrl, "https:")) || (kiwoomWsUrl !== undefined && !isSecureUrl(kiwoomWsUrl, "wss:")) || (auditUrl !== undefined && !isSecureUrl(auditUrl, "https:"))) return null;
+  return {
+    appOrigin,
+    gatewayUrl: gatewayUrl.replace(/\/+$/, ""),
+    rootPublicKey,
+    ...(kiwoomRestUrl === undefined ? {} : { kiwoomRestUrl }),
+    ...(kiwoomWsUrl === undefined ? {} : { kiwoomWsUrl }),
+    ...(auditUrl === undefined ? {} : { auditUrl: auditUrl.replace(/\/+$/, "") }),
+  };
 }
 
 function parseBrokerRefusal(value: unknown): BrokerRefusal | null {

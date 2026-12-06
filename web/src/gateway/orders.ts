@@ -7,6 +7,7 @@ import { marginLocked } from "../features/order/funds";
 import type { NotedCommand } from "../features/order/statusText";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "../features/order/orderCapabilities";
 import { isBroker } from "../features/system-settings/brokers";
+import { isBrokerAccount } from "../vault/brokerKeys";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
@@ -140,7 +141,7 @@ export const accountRefOf = (target: BrokerAccountRef): string => `${target.brok
 
 export function targetOf(ref: string): BrokerAccountRef | null {
   const [broker, account, extra] = ref.split(":");
-  if (extra !== undefined || !account || !/^[0-9-]{1,20}$/.test(account)) return null;
+  if (extra !== undefined || !isBrokerAccount(account)) return null;
   return isBroker(broker) ? { broker, brokerAccount: account } : null;
 }
 

@@ -76,10 +76,11 @@
 
 - `vault.` 출처의 SharedWorker(`tikk-engine`)가 WASM 엔진(`direct-engine`)을 하나만 돌린다. 앱이 `engine_hello`를 보내기 전에는 워커도 만들지 않는다. 락 `tikk-engine`을 못 잡으면 `engine_unavailable(other_engine)`이다.
 - WASM 바이트는 금고 페이지가 읽어 워커에 넘긴다. 워커는 자기 출처의 정적 파일을 따로 받지 않는다.
-- 토큰 발급·키움 REST·시세 소켓은 모두 워커가 부른다. 주소는 `src/vault/engine/endpoints.ts` 상수이고, 시험용으로만 `vault-config.json`의 `kiwoomRestUrl`(https)·`kiwoomWsUrl`(wss)로 바꾼다. 배포 설정에는 넣지 않는다.
-- 금고 페이지는 `placement.web = direct`인 증권사 키를 모두 워커에 넘기고, 키가 바뀌면 목록을 다시 보낸다. 앱 화면은 키·토큰을 읽을 수 없고, 앱 포트로 나가는 값은 지문·증권사·별칭뿐이다.
+- 토큰 발급·키움 REST·시세 소켓은 모두 워커가 부른다. 주소는 `src/vault/engine/endpoints.ts` 상수이고, 시험용으로만 `vault-config.json`의 `kiwoomRestUrl`(https)·`kiwoomWsUrl`(wss)·`auditUrl`(https)로 바꾼다. 배포 설정에는 넣지 않는다.
+- 워커가 금고 IndexedDB(`tikk-vault`)를 직접 열어 `placement.web = direct`인 증권사 키, 주문 일지, 주문 스위치를 읽고 쓴다. 포트 메시지에는 앱키·시크릿·토큰을 담는 칸이 없다. 어느 금고 페이지에서든 키를 저장·삭제·되살리면 `BroadcastChannel("tikk-vault-changed")`로 바뀜만 알리고, 워커가 저장소를 다시 읽어 엔진에 반영한 뒤 지문·증권사·별칭 목록을 모든 포트에 방송한다.
+- 탭 생존: 금고 iframe이 탭마다 배타 Web Lock `tikk-engine-tab:<무작위>`를 쥐고 이름을 `hello`에 싣는다. 워커는 같은 잠금을 기다리다 얻으면 그 포트를 내린다. `pagehide`의 `bye`는 빠른 길로 남긴다.
 - 토큰·앱키·요청 본문은 콘솔과 IndexedDB에 남기지 않는다.
-- `lock`은 모든 키를 엔진에서 빼고 소켓을 닫는다. 다음 `engine_hello`까지 키 동기화를 받지 않는다.
+- `lock`은 모든 키를 엔진에서 빼고 소켓을 닫으며 모든 포트에 `locked`를 알린다. 다음 `engine_hello`까지 키 동기화와 새 주문을 받지 않는다.
 
 ### 이 키 쓰지 않기
 
@@ -97,22 +98,41 @@
 - `engine_event`는 키 계좌번호를 읽으면 `key_account {key, account}`도 알린다. 키에 계좌번호 칸이 없는 증권사는 토큰을 받은 뒤 엔진이 계좌 조회(`ka00001`)로 읽고, 못 읽으면 5초 뒤 다시 묻는다. 새 포트에도 되풀이한다.
 - 8050이면 엔진이 풀 전체를 멈추고 `engine_event`로 `ip_registration_needed`를 알린다. 앱이 `reconnect`를 보낼 때만 다시 발급한다.
 
-### 주문(서명된 주문, 의도 먼저)
+### 주문(워커 단일 소유, 서명된 주문, 의도 먼저)
 
+- 주문·조회 책상(`OrderDesk`·`QueryDesk`), 멱등 일지, 주문 스위치, 감사 호출은 모두 SharedWorker(`EngineService`) 한 곳만 소유한다. 금고 페이지에는 주문 상태가 없다.
 - 앱 → 금고: `engine_order {id, order}`(`SignedOrder`), `engine_order_switch {id, signed}`(`SignedOrderSwitch`), `engine_order_resolve {id, resolution}`(`SignedOrderResolution`). 모양은 `protocol.ts`의 파서가 거르고, 서명 검증은 하지 않는다. 서명은 감사 경로에서 api가 검증한다.
-- 금고 → 앱: `engine_order_result {id, key, outcome, text?}`(`outcome`은 `GatewayOutcome`, `text`는 1904 같은 중립 문구), `engine_order_event {event}`(`order_unresolved`·`order_resolved`·`order_switch`·`account`), `engine_audit {id, call}`. `account`는 계좌 소켓의 체결·잔고 변화 알림 `{target, update}`이고 계좌번호·주문번호·체결 수량뿐이라 비밀이 없다.
-- 금고 출처는 api의 `/v1/orders/*`를 직접 부를 수 없다(같은 출처 JSON만 받는다). 그래서 `engine_audit {kind: intent|result|switch|unresolved}`를 앱에 보내고, 앱이 api를 부른 뒤 `engine_audit_reply {id, status, body}`로 돌려준다. 15초 안에 답이 없으면 실패로 본다.
-- 순서: 스위치 확인 → 장부(멱등 키) 확인 → 의도 감사(`recorded`·`duplicate`) → 엔진에 `place_order` → 결과가 오면 앱에 답한 뒤 결과 감사. 의도가 기록되지 않으면 엔진에 보내지 않고 사유를 `engine_order_result`로 돌려준다.
+- 금고 → 앱: `engine_order_result {id, key, outcome, text?}`(`outcome`은 `GatewayOutcome`, `text`는 1904 같은 중립 문구), `engine_order_event {event}`(`order_result`·`order_unresolved`·`order_manual`·`order_resolved`·`order_switch`·`account`). `account`는 계좌 소켓의 체결·잔고 변화 알림 `{target, update}`이고 계좌번호·주문번호·체결 수량뿐이라 비밀이 없다.
+- 감사 호출은 워커가 직접 `<앱 출처>/v1/orders/{intent,result,switch,unresolved}`를 `credentials: "include"`로 부른다(15초 제한). `api`는 금고 출처의 CORS와 사전 요청을 허용한다.
+- 책상 단계: `starting`(일지·스위치 읽기 → `claimed`·`permitted`를 `refused(not_connected)`로 정산 → `settled` 보고 밀어내기 → `/v1/orders/unresolved`로 되살리기) → `ready`. `starting` 동안 온 주문은 줄에 세웠다가 처리하고, 10초를 넘으면 `not_connected`로 답한다.
+- 맡음은 동기다: `place`가 들어오면 어떤 `await`보다 먼저 메모리 색인에 키를 올려 같은 키의 둘째 요청이 첫 요청에 합류한다. `claimed` 일지 쓰기와 의도 감사 호출은 함께 시작하고, 둘 다 끝난 뒤 `sent`를 일지에 쓰고 나서야 엔진에 `place_order`를 보낸다. 의도 응답 유실 뒤 같은 맡음 안에서 다시 보낸 `duplicate`만 허가로 보고, 첫 응답 `duplicate`는 수동 확인으로 둔다.
 - 스위치는 기기 설정이다. 금고 IndexedDB의 `engineOrderSwitch`(봉인)에 두고 기본은 꺼짐이며, 엔진이 준비되면 저장된 값을 엔진에 되돌린다. 켤 때만 감사가 성공해야 하고, 끌 때는 감사가 실패해도 끈다.
-- 멱등 장부: `orderJournal`(봉인, 24시간·2,000건 이하). 같은 키가 끝난 결과면 `duplicate`로 다시 주고, 내용이 다르면 `idempotency_conflict`, 진행 중이면 같은 결과를 기다린다. 서버에 의도가 이미 있는데(`duplicate`) 이 기기 장부에 없으면 보내지 않고 `unknown`(사람 확인)으로 남긴다.
-- 결과를 모르는 주문(`unknown`)은 엔진이 열린 주문·체결 조회로 대조한다. 확정되면 `order_resolved`와 함께 감사 결과를 서명 없이 남기고, 사용자 확정(`engine_order_resolve`)은 서명을 붙여 남긴다. 엔진이 준비되면 `unresolved`로 서버가 아는 결과 없는 의도를 받아 엔진에 되살린다.
+- 멱등 일지(`orderJournal`, 봉인, 24시간·2,000건 이하)가 곧 상태 기계이고 곧 감사 outbox다. 옛 레코드(상태 칸 없음)는 결과가 있으면 `reported`, 없으면 `sent`로 읽는다.
+
+| 상태 | 뜻 | 들어오는 때 | 다시 켜졌을 때 |
+|---|---|---|---|
+| `claimed` | 이 키를 워커가 맡음 | `place` 도착 즉시(동기, `await` 전) | 보낸 적 없음이 확실 → 감사에 `refused(not_connected)` 보고 |
+| `permitted` | `api`가 의도를 허가함 | 의도 응답 뒤 `sent` 쓰기 전 | 위와 같음 |
+| `sent` | 엔진에 넘김 | 일지에 쓴 **뒤에만** 엔진 명령 | 결과 모름 → `/v1/orders/unresolved`로 되살리기·대조 |
+| `settled` | 결과 확정, 감사 미보고 | 엔진의 `order_result`·`order_resolved` | 보고 재시도(이것이 outbox) |
+| `reported` | 감사까지 끝 | 결과 보고 2xx 또는 404 | 24시간 뒤 정리 |
+
+| 사건 | 동작 |
+|---|---|
+| 주문한 탭이 닫힘 | 워커가 계속 처리·감사 보고. 모든 남은 포트에 `order_result` 방송 |
+| 한 탭이 잠금 | 워커가 `locked`로 전이하고 모든 포트에 방송. 새 주문은 즉시 `not_connected`. `sent` 주문은 일지에 남기고 결과 모름으로 답한 뒤 잠금 해제 때 되살려 대조. `settled` 보고는 잠금 중에도 계속 |
+| 마지막 탭이 닫힘(워커 종료) | 다음 시작 때 일지 상태 표대로 복구 |
+| 30초 넘어 늦게 온 접수 | 워커가 감사에 보고하고 모든 포트에 `order_result` 방송 |
+| 탭이 비정상 종료됨 | 금고 iframe의 Web Lock `tikk-engine-tab:<무작위>`가 풀리면 워커가 포트를 내리고 그 탭의 구독 종목만 제거 |
+
+- 결과를 모르는 주문(`unknown`)은 엔진이 열린 주문·체결 조회로 대조한다. 확정되면 `order_resolved`와 함께 감사 결과를 서명 없이 남기고, 사용자 확정(`engine_order_resolve`)은 서명을 붙여 남긴다.
 - 주문 경로(`/api/dostk/ordr`)의 네트워크 오류는 브라우저가 보냈는지 알 수 없으므로 연결 실패가 아니라 응답 대기 실패로 엔진에 알려 `unknown`으로 대조한다.
 - 1904(주문 불가 종목)는 원문을 앱에 보내지 않고 엔진의 중립 문구만 `text`로 보낸다.
 
 ### 계좌 조회와 공인 IP
 
 - 앱 → 금고: `engine_query {id, target, query}`. `target`은 `{broker, brokerAccount}`, `query`는 `balance`·`holdings`·`open_orders`·`fills`·`buying_power {symbol, price}`다. 서명이 없다(읽기라서). 금고 → 앱: `engine_query_result {id, outcome}`(`GatewayOutcome`).
-- 같은 워커에 여러 금고 페이지가 붙으므로 엔진 요청 번호는 페이지마다 다른 무작위 몫(2^20가지)과 순번을 합쳐 만들고, 자기 번호의 답만 받는다. 잠그면 기다리던 조회를 버린다. 엔진이 준비되지 않았으면 `not_connected`로 바로 답한다.
+- `QueryDesk`는 워커에 하나만 두고 포트별 대기 표를 관리한다. 포트가 떠나면 그 포트의 대기만 정리하고, 잠그면 대기 중인 조회 모두에 `not_connected`로 답한다. 엔진이 준비되지 않았으면 `not_connected`로 바로 답한다.
 - 앱 → 금고: `public_ip {id}`. 금고 페이지가 이때만 `https://api.ipify.org`를 한 번 부른다(쿠키·참조 주소 없음, 8초 제한, IPv4 모양만 받음). 금고 → 앱: `public_ip {id, ip}`, 실패는 `failed`의 `ip_check_failed`다. 키·토큰은 보내지 않는다.
 
 ### 키 마법사 안내(placement)
@@ -124,7 +144,7 @@
 ### CSP
 
 - 금고 문서: `script-src 'self' 'wasm-unsafe-eval'`, `worker-src 'self'`, `connect-src`에 `https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org`를 더한다.
-- 워커 스크립트(`/assets/*`)에도 같은 연결 출처만 허용하는 CSP를 건다. 워커의 연결은 문서가 아니라 스크립트 응답의 CSP를 따르기 때문이다.
+- 워커 스크립트(`/assets/*`)에도 앱 출처(감사 직접 호출)와 증권사 연결 출처만 허용하는 CSP를 건다. 워커의 연결은 문서가 아니라 스크립트 응답의 CSP를 따르기 때문이다.
 
 ## 시험
 

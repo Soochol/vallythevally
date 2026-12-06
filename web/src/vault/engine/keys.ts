@@ -3,7 +3,14 @@ import { toBase64url } from "../bytes";
 import { isBroker } from "../brokerKeys";
 import type { EngineKeyListing } from "../protocol";
 import { keyFingerprint, type StoredKey } from "../store";
-import type { WorkerKey } from "./portProtocol";
+
+export const VAULT_CHANGED_CHANNEL = "tikk-vault-changed";
+
+export interface EngineWorkerKey {
+  readonly id: string;
+  readonly key: { readonly broker: string; readonly label: string; readonly appKey: string; readonly appSecret: string; readonly htsId?: string; readonly accountNo?: string };
+  readonly disabled: boolean;
+}
 
 export interface EngineKeySource {
   keys(): Promise<StoredKey[]>;
@@ -11,7 +18,7 @@ export interface EngineKeySource {
 }
 
 export interface EngineKeySet {
-  readonly workerKeys: readonly WorkerKey[];
+  readonly workerKeys: readonly EngineWorkerKey[];
   readonly listing: readonly EngineKeyListing[];
 }
 

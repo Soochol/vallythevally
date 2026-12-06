@@ -42,7 +42,7 @@ vault.tikk.trading {
 	}
 	handle /assets/* {
 		root * /opt/tikk/web
-		header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org"
+		header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org"
 		file_server
 	}
 	handle /vault.html {

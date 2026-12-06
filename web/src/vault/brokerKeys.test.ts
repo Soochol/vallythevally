@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
-import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
+import { BROKERS_IN_ORDER, isBroker, isBrokerAccount, takesKeyField } from "./brokerKeys";
 import { parseCommand } from "./protocol";
 import { validAccountNo, validHtsId } from "./store";
 
@@ -33,5 +33,10 @@ describe("프로필이 정하는 금고 입력 칸", () => {
     expect(parseCommand({ type: "view", id: 3, view: "keys" })).toEqual({ type: "view", id: 3, view: "keys" });
     expect(parseCommand({ type: "view", id: 3, view: "keys", broker: "other" })).toEqual({ type: "unknown", id: 3 });
     expect(parseCommand({ type: "view", id: 3, view: "bogus", broker: "kis" })).toEqual({ type: "unknown", id: 3 });
+  });
+
+  test("계좌번호 형식은 숫자와 하이픈 1~20자만 받는다", () => {
+    for (const ok of ["5000000100", "12345678-01", "1", "0".repeat(20)]) expect(isBrokerAccount(ok)).toBe(true);
+    for (const bad of ["", "12a", "no good", "0".repeat(21), 123, null]) expect(isBrokerAccount(bad)).toBe(false);
   });
 });

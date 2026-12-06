@@ -1,14 +1,12 @@
 import "./vault.css";
 import { connectKeys, sealLease, parseConfig, sessionAccount, type VaultConfig } from "./connect";
+import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import { BROKER_GUIDE } from "../lib/brokerGuides";
 import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeyShapeIssue, trimKeyInput } from "../lib/keyShape";
 import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
 import type { EngineClient } from "./engine/client";
-import { StoreOrderJournal, StoreOrderSwitch } from "./engine/journal";
-import { engineKeySet, setEngineKeyDisabled } from "./engine/keys";
-import { OrderDesk, PortAudit } from "./engine/orders";
+import { VAULT_CHANGED_CHANNEL } from "./engine/keys";
 import { checkPublicIp } from "./engine/publicIp";
-import { QueryDesk } from "./engine/queries";
 import { startPageEngine } from "./engine/page";
 import { ENGINE_VERSION, parseCommand, type VaultBroker, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
@@ -16,6 +14,7 @@ import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 
 const LABEL_MAX = 20;
 const MAX_KEYS = 10;
+const NOT_CONNECTED: GatewayOutcome = { status: "err", error: { code: "not_connected", manualActionRequired: false } };
 
 type PasswordResult = { readonly kind: "value"; readonly password: string } | { readonly kind: "cancelled" } | { readonly kind: "reset" };
 
@@ -60,10 +59,7 @@ class Vault {
   private readonly prompt = element("section", { className: "vault-sync", hidden: true });
   private cancelPrompt: (() => void) | null = null;
   private engineClient: EngineClient | null = null;
-  private engineReady = false;
-  private orderDesk: OrderDesk | null = null;
-  private queryDesk: QueryDesk | null = null;
-  private portAudit: PortAudit | null = null;
+  private readonly vaultChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel(VAULT_CHANGED_CHANNEL) : null;
 
   constructor(
     private readonly config: VaultConfig,
@@ -77,7 +73,10 @@ class Vault {
     this.setView("list");
     await this.refresh();
     window.addEventListener("message", (event) => void this.onMessage(event));
-    window.addEventListener("pagehide", () => this.engineClient?.bye());
+    window.addEventListener("pagehide", () => {
+      this.engineClient?.bye();
+      this.vaultChannel?.close();
+    });
     this.reply({ type: "ready", status: this.status() });
   }
 
@@ -108,62 +107,23 @@ class Vault {
   }
 
   private engine(): EngineClient {
-    this.engineClient ??= startPageEngine(this.config.kiwoomRestUrl, this.config.kiwoomWsUrl, {
-      ready: () => {
-        this.engineReady = true;
-        this.reply({ type: "engine_ready", version: ENGINE_VERSION });
-        void this.orders().ready();
-      },
-      unavailable: (reason) => {
-        this.engineReady = false;
-        this.reply({ type: "engine_unavailable", reason });
-      },
+    this.engineClient ??= startPageEngine(this.config.kiwoomRestUrl, this.config.kiwoomWsUrl, this.config.auditUrl ?? this.config.appOrigin, {
+      ready: () => this.reply({ type: "engine_ready", version: ENGINE_VERSION }),
+      unavailable: (reason) => this.reply({ type: "engine_unavailable", reason }),
+      keys: (keys) => this.reply({ type: "engine_keys", keys }),
       event: (event) => this.reply({ type: "engine_event", event }),
       market: (data) => this.reply({ type: "engine_market", data }),
-      orderEvent: (event) => {
-        if (!this.queries().onEvent(event)) void this.orders().onEvent(event);
-      },
+      orderEvent: (event) => this.reply({ type: "engine_order_event", event }),
+      orderResult: (id, key, outcome, text) => this.reply(text === undefined ? { type: "engine_order_result", id, key, outcome } : { type: "engine_order_result", id, key, outcome, text }),
+      queryResult: (id, outcome) => this.reply({ type: "engine_query_result", id, outcome }),
+      done: (id) => this.reply({ type: "result", id, status: this.status() }),
+      failed: (id, code) => this.reply({ type: "failed", id, code, status: this.status() }),
     });
     return this.engineClient;
   }
 
-  private queries(): QueryDesk {
-    this.queryDesk ??= new QueryDesk({
-      engineReady: () => this.engineReady,
-      send: (command) => this.engineClient?.order(command),
-      reply: (message) => this.reply(message),
-      salt: () => crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32,
-    });
-    return this.queryDesk;
-  }
-
-  private orders(): OrderDesk {
-    if (this.orderDesk) return this.orderDesk;
-    const audit = new PortAudit({
-      post: (id, call) => this.reply({ type: "engine_audit", id, call }),
-      setTimer: (run, ms) => setTimeout(run, ms),
-      clearTimer: (handle) => clearTimeout(handle as number),
-    });
-    this.portAudit = audit;
-    this.orderDesk = new OrderDesk({
-      now: () => Date.now(),
-      engineReady: () => this.engineReady,
-      send: (command) => this.engineClient?.order(command),
-      audit,
-      journal: new StoreOrderJournal(this.store, () => Date.now()),
-      switchStore: new StoreOrderSwitch(this.store),
-      reply: (message) => this.reply(message),
-      done: (id) => this.reply({ type: "result", id, status: this.status() }),
-      fail: (id, code) => this.reply({ type: "failed", id, code, status: this.status() }),
-    });
-    return this.orderDesk;
-  }
-
-  private async syncEngine(): Promise<void> {
-    if (!this.engineClient?.isArmed) return;
-    const { workerKeys, listing } = await engineKeySet(this.store);
-    this.engineClient.syncKeys(workerKeys);
-    this.reply({ type: "engine_keys", keys: listing });
+  private notifyVaultChanged(): void {
+    this.vaultChannel?.postMessage("changed");
   }
 
   private async onMessage(event: MessageEvent): Promise<void> {
@@ -229,7 +189,7 @@ class Vault {
         this.connected = false;
         this.brokers = [];
         await this.refresh();
-        void this.syncEngine();
+        this.notifyVaultChanged();
         this.note.textContent = `키 ${opened.keys.length}개를 이 기기 금고에 되살렸습니다.`;
         return this.reply({ type: "result", id: command.id, status: this.status() });
       }
@@ -240,38 +200,38 @@ class Vault {
       case "status":
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "lock":
-        this.engineReady = false;
-        this.orderDesk?.lock();
-        this.queryDesk?.lock();
-        this.portAudit?.abandon();
         this.engineClient?.lock();
         return this.reply({ type: "result", id: command.id, status: this.status() });
       case "engine_hello": {
         if (command.version !== ENGINE_VERSION) return this.reply({ type: "engine_unavailable", reason: "version" });
         this.engine().hello(command.claimFirst === true);
-        return this.syncEngine();
+        return;
       }
       case "engine_command": {
         const client = this.engineClient;
         if (!client?.isArmed) return this.reply({ type: "failed", id: command.id, code: "unsupported", status: this.status() });
-        if (command.command.type !== "set_key_disabled") return client.command(command.command);
-        await setEngineKeyDisabled(this.store, command.command.id, command.command.disabled);
-        return this.syncEngine();
+        return client.command(command.command);
       }
       case "engine_order":
-        return this.orders().place(command.id, command.order);
+        return this.engineClient?.isArmed
+          ? this.engineClient.order(command.id, command.order)
+          : this.reply({ type: "engine_order_result", id: command.id, key: command.order.idempotencyKey, outcome: NOT_CONNECTED });
       case "engine_order_switch":
-        return this.orders().setSwitch(command.id, command.signed);
+        return this.engineClient?.isArmed
+          ? this.engineClient.orderSwitch(command.id, command.signed)
+          : this.reply({ type: "failed", id: command.id, code: "unsupported", status: this.status() });
       case "engine_order_resolve":
-        return this.orders().resolve(command.id, command.resolution);
+        return this.engineClient?.isArmed
+          ? this.engineClient.orderResolve(command.id, command.resolution)
+          : this.reply({ type: "failed", id: command.id, code: "unsupported", status: this.status() });
       case "engine_query":
-        return this.queries().ask(command.id, command.target, command.query);
+        return this.engineClient?.isArmed
+          ? this.engineClient.query(command.id, command.target, command.query)
+          : this.reply({ type: "engine_query_result", id: command.id, outcome: NOT_CONNECTED });
       case "public_ip": {
         const ip = await checkPublicIp({ fetch: (url, init) => fetch(url, init), signal: () => AbortSignal.timeout(8_000) });
         return ip ? this.reply({ type: "public_ip", id: command.id, ip }) : this.reply({ type: "failed", id: command.id, code: "ip_check_failed", status: this.status() });
       }
-      case "engine_audit_reply":
-        return this.portAudit?.answer(command.id, { status: command.status, body: command.body });
       case "unknown":
         return this.reply({ type: "failed", id: command.id, code: "unknown_command", status: this.status() });
     }
@@ -362,7 +322,7 @@ class Vault {
     await this.store.saveKeys(keys);
     this.connected = false;
     await this.refresh();
-    void this.syncEngine();
+    this.notifyVaultChanged();
     this.note.textContent = "키를 지웠습니다. 다시 연결하면 남은 키만 씁니다.";
     this.reply({ type: "changed", reason: "key_removed", status: this.status() });
   }
@@ -547,7 +507,7 @@ class Vault {
     this.connected = false;
     this.brokers = [];
     await this.refresh();
-    void this.syncEngine();
+    this.notifyVaultChanged();
     this.note.textContent = "키를 저장했습니다.";
     this.reply({ type: "changed", reason: "key_saved", status: this.status() });
   }

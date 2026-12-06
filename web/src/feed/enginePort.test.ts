@@ -177,7 +177,6 @@ describe("앱 엔진 포트", () => {
     rig.fromVault({ type: "engine_event", event: { type: "key", key: KEY, view: { type: "ready" } } });
     rig.fromVault({ type: "engine_market", data: [{ type: "program", symbol: "005930", rows: [] }] });
     rig.fromVault({ type: "engine_market", data: "oops" });
-    rig.fromVault({ type: "engine_audit", id: 1, call: { kind: "unresolved" } });
     rig.fromVault({ type: "result", id: 1, status: status([]) });
     expect(got).toEqual([
       ["keys", [{ id: KEY, broker: "kiwoom", alias: "주계좌", disabled: false }]],
@@ -203,7 +202,7 @@ describe("앱 엔진 포트", () => {
     expect(rig.handler).toBeNull();
   });
 
-  test("엔진이 준비되기 전에는 요청을 보내지 않고, 준비되면 번호를 붙여 보내며 답과 감사 요청을 구독자에게 나눈다", () => {
+  test("엔진이 준비되기 전에는 요청을 보내지 않고, 준비되면 번호를 붙여 보내며 답을 구독자에게 나눈다", () => {
     const rig = new Rig();
     const replies: unknown[] = [];
     rig.port.subscribe({ reply: (reply) => replies.push(reply) });
@@ -216,11 +215,8 @@ describe("앱 엔진 포트", () => {
     expect(id).toBe(2);
     expect(rig.posted.at(-1)).toEqual({ message: { type: "engine_query", query: { type: "balance" }, id: 2 }, origin: ORIGIN });
     rig.fromVault({ type: "engine_query_result", id: 2, outcome: { status: "ok", reply: { type: "done" } } });
-    rig.fromVault({ type: "engine_audit", id: 7, call: { kind: "unresolved" } });
     rig.fromVault({ type: "engine_order_event", event: { type: "order_switch", enabled: true } });
     rig.fromVault({ type: "engine_order_event", event: { type: "order_switch", enabled: true } }, "https://evil.synthetic.test");
-    expect(replies.map((reply) => (reply as { type: string }).type)).toEqual(["engine_query_result", "engine_audit", "engine_order_event"]);
-    rig.port.answer({ type: "engine_audit_reply", id: 7, status: 200, body: null });
-    expect(rig.posted.at(-1)).toEqual({ message: { type: "engine_audit_reply", id: 7, status: 200, body: null }, origin: ORIGIN });
+    expect(replies.map((reply) => (reply as { type: string }).type)).toEqual(["engine_query_result", "engine_order_event"]);
   });
 });

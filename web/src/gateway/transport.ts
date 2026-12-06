@@ -11,7 +11,6 @@ import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { capabilitiesOf } from "../features/order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
 import type { EngineAccountQuery, EngineAccountTarget, EngineOrderEvent } from "../vault/engine/types";
-import type { EngineAuditCall } from "../vault/protocol";
 import { GatewayUnanswered } from "./client";
 import type { GatewayCaller } from "./orders";
 
@@ -20,7 +19,7 @@ export const ORDER_WAIT_MS = 30_000;
 export const GATEWAY_ACCOUNTS_WAIT_MS = 3_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
-export type EngineChannel = Pick<EnginePort, "request" | "answer" | "subscribe">;
+export type EngineChannel = Pick<EnginePort, "request" | "subscribe">;
 
 export interface EngineAnswer {
   readonly outcome: GatewayOutcome;
@@ -28,7 +27,6 @@ export interface EngineAnswer {
 }
 
 export interface TransportDeps {
-  readonly fetch: (input: string, init?: RequestInit) => Promise<Pick<Response, "status" | "text">>;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
 }
@@ -47,27 +45,8 @@ const failure = (code: GatewayError["code"]): GatewayOutcome => ({ status: "err"
 
 const VAULT_FAILURE_CODES: Readonly<Record<string, GatewayError["code"]>> = { unsupported: "not_connected", no_keys: "not_connected", rejected: "broker_unavailable", busy: "rate_limited" };
 
-const AUDIT_PATHS: Readonly<Record<EngineAuditCall["kind"], { readonly method: "GET" | "POST"; readonly path: string }>> = {
-  intent: { method: "POST", path: "/v1/orders/intent" },
-  result: { method: "POST", path: "/v1/orders/result" },
-  switch: { method: "POST", path: "/v1/orders/switch" },
-  unresolved: { method: "GET", path: "/v1/orders/unresolved" },
-};
-
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isOutcome = (value: unknown): value is GatewayOutcome => isRecord(value) && (value.status === "ok" || value.status === "err");
-
-function auditBodyOf(call: EngineAuditCall): unknown {
-  switch (call.kind) {
-    case "intent":
-    case "result":
-      return call.request;
-    case "switch":
-      return call.signed;
-    case "unresolved":
-      return undefined;
-  }
-}
 
 export class EngineTransport {
   private readonly pending = new Map<number, Pending>();
@@ -142,8 +121,6 @@ export class EngineTransport {
         return this.settle(reply.id, ["query", "order", "switch", "resolve"], () => ({ outcome: failure(VAULT_FAILURE_CODES[String(reply.code)] ?? "unknown") }));
       case "engine_order_event":
         return this.event(reply.event);
-      case "engine_audit":
-        return void this.relay(reply.id, reply.call);
     }
   }
 
@@ -153,33 +130,10 @@ export class EngineTransport {
     if (event.type === "order_switch") this.switchState = event.enabled;
     for (const handler of [...this.handlers]) handler(event);
   }
-
-  private async relay(id: unknown, value: unknown): Promise<void> {
-    if (typeof id !== "number" || !isRecord(value) || typeof value.kind !== "string" || !(value.kind in AUDIT_PATHS)) return;
-    const call = value as unknown as EngineAuditCall;
-    const { method, path } = AUDIT_PATHS[call.kind];
-    const body = auditBodyOf(call);
-    let status = 0;
-    let parsed: unknown = null;
-    try {
-      const response = await this.deps.fetch(path, { method, headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-      status = response.status;
-      const text = await response.text();
-      try {
-        parsed = text === "" ? null : JSON.parse(text);
-      } catch {
-        parsed = null;
-      }
-    } catch {
-      status = 0;
-      parsed = null;
-    }
-    this.channel.answer({ type: "engine_audit_reply", id, status, body: parsed });
-  }
 }
 
 export function browserTransportDeps(): TransportDeps {
-  return { fetch: (input, init) => fetch(input, init), setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) };
+  return { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) };
 }
 
 export interface EngineAccountRow {

@@ -1,14 +1,12 @@
 import type { Broker } from "../api/generated/contract/Broker";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
-import type { OrderAuditResultRequest } from "../api/generated/contract/OrderAuditResultRequest";
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
-import type { OrderIntentRequest } from "../api/generated/contract/OrderIntentRequest";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../api/generated/contract/SignedOrderResolution";
 import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwitch";
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
-import { isBroker } from "./brokerKeys";
+import { isBroker, isBrokerAccount } from "./brokerKeys";
 import type { EngineAccountQuery, EngineAccountTarget, EngineAppEvent, EngineMarketData, EngineOrderEvent } from "./engine/types";
 
 export type VaultBroker = Broker;
@@ -29,15 +27,8 @@ export type VaultCommand =
   | { readonly type: "engine_order"; readonly id: number; readonly order: SignedOrder }
   | { readonly type: "engine_order_switch"; readonly id: number; readonly signed: SignedOrderSwitch }
   | { readonly type: "engine_order_resolve"; readonly id: number; readonly resolution: SignedOrderResolution }
-  | { readonly type: "engine_audit_reply"; readonly id: number; readonly status: number; readonly body: unknown }
   | { readonly type: "engine_query"; readonly id: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
   | { readonly type: "public_ip"; readonly id: number };
-
-export type EngineAuditCall =
-  | { readonly kind: "intent"; readonly request: OrderIntentRequest }
-  | { readonly kind: "result"; readonly request: OrderAuditResultRequest }
-  | { readonly kind: "switch"; readonly signed: SignedOrderSwitch }
-  | { readonly kind: "unresolved" };
 
 export const ENGINE_VERSION = 1;
 export const ENGINE_MAX_SYMBOLS = 1000;
@@ -61,7 +52,7 @@ export interface EngineKeyListing {
   readonly disabled?: boolean;
 }
 
-export const VAULT_COMMANDS: readonly VaultCommand["type"][] = ["connect", "disconnect", "lock", "status", "view", "lease", "sync_seal", "sync_open", "engine_hello", "engine_command", "engine_order", "engine_order_switch", "engine_order_resolve", "engine_audit_reply", "engine_query", "public_ip"];
+export const VAULT_COMMANDS: readonly VaultCommand["type"][] = ["connect", "disconnect", "lock", "status", "view", "lease", "sync_seal", "sync_open", "engine_hello", "engine_command", "engine_order", "engine_order_switch", "engine_order_resolve", "engine_query", "public_ip"];
 export const MAX_SYNC_CIPHERTEXT_CHARS = 12 * 1024;
 
 export interface VaultStatus {
@@ -108,7 +99,6 @@ export type VaultReply =
   | { readonly type: "engine_market"; readonly data: readonly EngineMarketData[] }
   | { readonly type: "engine_order_result"; readonly id: number; readonly key: string; readonly outcome: GatewayOutcome; readonly text?: string }
   | { readonly type: "engine_order_event"; readonly event: EngineOrderEvent }
-  | { readonly type: "engine_audit"; readonly id: number; readonly call: EngineAuditCall }
   | { readonly type: "engine_query_result"; readonly id: number; readonly outcome: GatewayOutcome }
   | { readonly type: "public_ip"; readonly id: number; readonly ip: string }
   | { readonly type: "result"; readonly id: number; readonly status: VaultStatus }
@@ -130,12 +120,10 @@ function isViewMode(value: unknown): value is VaultViewMode {
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{16,64}$/;
 const ORDER_NO = /^[0-9]{1,10}$/;
-const BROKER_ACCOUNT = /^[0-9A-Za-z-]{4,20}$/;
 const ORDER_SYMBOL = /^[A-Z0-9]{6}$/;
 const SIGNATURE_TEXT = /^[A-Za-z0-9_-]{40,120}$/;
 const DEVICE_KEY_TEXT = /^[A-Za-z0-9_-]{20,100}$/;
 const U32_MAX = 4_294_967_295;
-const MAX_AUDIT_BODY_CHARS = 64 * 1024;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -151,18 +139,10 @@ function parseOrderPrice(value: unknown): OrderPrice | null {
   return value.kind === "limit" && isUnsigned(value.price, U32_MAX) ? { kind: "limit", price: value.price } : null;
 }
 
-function auditBodySize(body: unknown): number {
-  try {
-    return JSON.stringify(body).length;
-  } catch {
-    return Number.POSITIVE_INFINITY;
-  }
-}
-
 export function parseOrderCommand(value: unknown): OrderCommand | null {
   if (!isRecord(value) || !isRecord(value.target)) return null;
   const { broker, brokerAccount } = value.target;
-  if (!isBroker(broker) || typeof brokerAccount !== "string" || !BROKER_ACCOUNT.test(brokerAccount)) return null;
+  if (!isBroker(broker) || !isBrokerAccount(brokerAccount)) return null;
   const target = { broker, brokerAccount };
   if (typeof value.symbol !== "string" || !ORDER_SYMBOL.test(value.symbol)) return null;
   const symbol = value.symbol;
@@ -187,7 +167,7 @@ export function parseOrderCommand(value: unknown): OrderCommand | null {
 export function parseAccountTarget(value: unknown): EngineAccountTarget | null {
   if (!isRecord(value)) return null;
   const { broker, brokerAccount } = value;
-  return isBroker(broker) && typeof brokerAccount === "string" && BROKER_ACCOUNT.test(brokerAccount) ? { broker, brokerAccount } : null;
+  return isBroker(broker) && isBrokerAccount(brokerAccount) ? { broker, brokerAccount } : null;
 }
 
 export function parseAccountQuery(value: unknown): EngineAccountQuery | null {
@@ -250,7 +230,7 @@ function parseEngineCommand(value: unknown): EngineAppCommand | null {
 
 export function parseCommand(data: unknown): VaultCommand | { readonly type: "unknown"; readonly id: number } | null {
   if (typeof data !== "object" || data === null) return null;
-  const { type, id, ticket, expiresAt, orderAllowed, version, claimFirst, blob, view, broker, command, order, signed, resolution, status, body, target, query } = data as {
+  const { type, id, ticket, expiresAt, orderAllowed, version, claimFirst, blob, view, broker, command, order, signed, resolution, target, query } = data as {
     type?: unknown;
     id?: unknown;
     ticket?: unknown;
@@ -265,8 +245,6 @@ export function parseCommand(data: unknown): VaultCommand | { readonly type: "un
     order?: unknown;
     signed?: unknown;
     resolution?: unknown;
-    status?: unknown;
-    body?: unknown;
     target?: unknown;
     query?: unknown;
   };
@@ -298,9 +276,6 @@ export function parseCommand(data: unknown): VaultCommand | { readonly type: "un
   if (type === "engine_order_resolve") {
     const parsed = parseSignedResolution(resolution);
     return parsed ? { type, id, resolution: parsed } : { type: "unknown", id };
-  }
-  if (type === "engine_audit_reply") {
-    return Number.isSafeInteger(status) && auditBodySize(body ?? null) <= MAX_AUDIT_BODY_CHARS ? { type, id, status: status as number, body: body ?? null } : { type: "unknown", id };
   }
   if (type === "engine_query") {
     const parsedTarget = parseAccountTarget(target);

@@ -17,6 +17,7 @@ export interface BrokerEndpoints {
   readonly restUrl: string;
   readonly wsUrl: string;
   readonly connectSources: string;
+  readonly auditUrl?: string;
 }
 
 export interface ReceivedKeys {
@@ -94,14 +95,24 @@ export class SyntheticGateway {
   private async serveVault(route: Route): Promise<void> {
     const url = new URL(route.request().url());
     if (url.pathname === "/vault-config.json") {
-      const endpoints = this.brokerEndpoints ? { kiwoomRestUrl: this.brokerEndpoints.restUrl, kiwoomWsUrl: this.brokerEndpoints.wsUrl } : {};
+      const endpoints = this.brokerEndpoints
+        ? {
+            kiwoomRestUrl: this.brokerEndpoints.restUrl,
+            kiwoomWsUrl: this.brokerEndpoints.wsUrl,
+            ...(this.brokerEndpoints.auditUrl ? { auditUrl: this.brokerEndpoints.auditUrl } : {}),
+          }
+        : {};
       return json(route, 200, { appOrigin: this.appOrigin, gatewayUrl: GATEWAY_ORIGIN, rootPublicKey: toBase64url(rawPublic(this.root.publicKey)), ...endpoints });
     }
     const file = path.resolve(STATIC, `.${url.pathname}`);
     if (!file.startsWith(`${STATIC}${path.sep}`) || !(url.pathname === "/vault.html" || url.pathname.startsWith("/assets/"))) return route.fulfill({ status: 404 });
     const brokerSources = this.brokerEndpoints?.connectSources;
+    const workerSources = [brokerSources, this.brokerEndpoints?.auditUrl].filter(Boolean).join(" ") || undefined;
     const csp = vaultContentSecurityPolicy(this.appOrigin, GATEWAY_ORIGIN, brokerSources);
-    const headers: Record<string, string> = url.pathname === "/vault.html" ? { "content-security-policy": csp, "origin-agent-cluster": "?1" } : { "content-security-policy": vaultWorkerContentSecurityPolicy(brokerSources) };
+    const headers: Record<string, string> =
+      url.pathname === "/vault.html"
+        ? { "content-security-policy": csp, "origin-agent-cluster": "?1" }
+        : { "content-security-policy": vaultWorkerContentSecurityPolicy(this.appOrigin, workerSources) };
     return route.fulfill({ status: 200, body: await readFile(file), contentType: TYPES[path.extname(file)] ?? "application/octet-stream", headers });
   }
 
