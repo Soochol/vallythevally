@@ -2,37 +2,119 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
+import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { Market } from "../../api/generated/Market";
+import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
+import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import { useServerModeStore } from "../../public-mode/serverMode";
 import { startServerModeMidnightRefresh } from "../../public-mode/serverModeLoad";
+import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
 import { useServerClock } from "../../stores/serverClock";
-import { resetDomAfterEach } from "../../test/domSetup";
+import { stubFetch } from "../../test/domHarness";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { DataAgeNote, STALE_NOTE } from "../data-age/DataAgeNote";
-import { resolveMarketFreshnessView } from "../market-page/MarketPage";
+import { MarketPage, resolveMarketFreshnessView } from "../market-page/MarketPage";
 import { Freshness } from "../pages/Freshness";
+import { PageFrame } from "../pages/PageFrame";
+import { setPageSlot } from "../pages/pageSlot";
 import { TopbarClock } from "../topbar/TopbarClock";
 import { MarketClock } from "./MarketClock";
 import { resolveServerClosedToday } from "./marketClosed";
 
 const kstSec = (iso: string) => Math.floor(Date.parse(`${iso}+09:00`) / 1000);
 const renderWithQuery = (ui: ReactElement) => {
-  const client = new QueryClient();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
   return {
     ...view,
+    client,
     rerenderWithQuery: (next: ReactElement) => view.rerender(<QueryClientProvider client={client}>{next}</QueryClientProvider>),
   };
 };
+
+function makeIndexCard(market: Market, phase: MarketOverviewPhase, receivedAt: number | null): MarketOverviewIndexCard {
+  return {
+    context: { market, source: "kiwoom", phase, receivedAt },
+    index: {
+      status: "ok",
+      value: {
+        code: market === "kospi" ? "001" : "101",
+        name: market === "kospi" ? "코스피" : "코스닥",
+        level: 2500,
+        changeRate: 0.4,
+        breadth: { rising: 400, flat: 50, falling: 350, upperLimit: 2, lowerLimit: 0 },
+        tradeValueEok: 80_000,
+        volatility: null,
+      },
+    },
+  };
+}
+
+function installMarketPageShims(initialWide = true) {
+  installDomShims();
+  let wide = initialWide;
+  const wideListeners = new Set<() => void>();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class IntersectionObserver {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.stubGlobal("matchMedia", (query: string) => {
+    const isWide = query.includes("80rem");
+    return {
+      get matches() {
+        return isWide ? wide : query.includes("min-width") || query.includes("width >=");
+      },
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: (_type: string, listener: () => void) => {
+        if (isWide) wideListeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: () => void) => {
+        if (isWide) wideListeners.delete(listener);
+      },
+      dispatchEvent: () => false,
+    };
+  });
+  return {
+    setWide(next: boolean) {
+      wide = next;
+      for (const listener of wideListeners) listener();
+    },
+  };
+}
+
+function renderMarketPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const view = render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/market"]}>
+        <div ref={setPageSlot} data-testid="test-page-slot" />
+        <TopbarClock />
+        <MarketPage />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { ...view, client };
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
   useServerClock.setState({ serverTimeOrigin: null });
   useServerModeStore.setState({ kind: "local", marketClosedToday: null });
   useRealtimeStore.setState({ connection: { socket: "closed" } });
+  useKiwoomLinkStore.setState({ status: null, source: null });
 });
 
 afterEach(() => {
+  setPageSlot(null);
   vi.useRealTimers();
 });
 
@@ -196,38 +278,165 @@ describe("F14·F11: 주말 open override(스냅샷 전·금요일 시각·20시 
   });
 });
 
-describe("F4·F22: 영업일 08:00 장 시작 전환 및 장중 재조회 실패 시 신선도 stale 유지", () => {
-  test("영업일(serverClosed=false) 08:00 장 시작 전환과 장중 재조회 500 실패로 캐시 phase=closed가 남아도 장전/정규장과 받지 못함(stale) 경고를 유지한다", () => {
-    const openMs = Date.parse("2026-11-09T08:02:00+09:00");
-    vi.setSystemTime(openMs);
-    const openSec = Math.floor(openMs / 1000);
-    const prevClose = kstSec("2026-11-06T19:59:47");
-    const resolved = { phase: "closed" as const, receivedAt: prevClose, failed: true };
+describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신선도 검증", () => {
+  test("F29·F22: 실제 MarketPage에서 07:59:59→08:00:00 및 19:59:59→20:00:00 정시 전환 시 50ms 모순 없이 원샷으로 전환된다", async () => {
+    installMarketPageShims();
+    const fridayClose = kstSec("2026-11-06T19:59:47");
+    vi.setSystemTime(Date.parse("2026-11-09T07:59:59+09:00"));
     useServerModeStore.setState({ kind: "public", marketClosedToday: false });
-
-    const preMarketView = resolveMarketFreshnessView(resolved, openSec, false);
-    expect(preMarketView).toEqual({ kind: "live", phase: "preMarket", sessionLabel: "장전", receivedAt: prevClose });
-
-    const intradaySec = kstSec("2026-11-09T10:05:00");
-    expect(resolveMarketFreshnessView(resolved, intradaySec, false)).toEqual({
-      kind: "live",
-      phase: "regular",
-      sessionLabel: "정규장",
-      receivedAt: prevClose,
+    stubFetch(({ pathname, url }) => {
+      if (pathname === "/api/market-overview/index") {
+        const market = (url.searchParams.get("market") ?? "kospi") as Market;
+        return { body: makeIndexCard(market, "closed", fridayClose) };
+      }
+      return { body: {} };
     });
 
-    renderWithQuery(
-      <>
-        <TopbarClock />
-        <Freshness clock={{ receivedAt: resolved.receivedAt, live: undefined, failed: resolved.failed }}>
-          <span>장전</span>
-        </Freshness>
-      </>,
+    const { client } = renderMarketPage();
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const freshness = screen.getByRole("status", { name: "자료 신선도" });
+      expect(freshness.getAttribute("data-tone")).toBe("closed");
+      expect(freshness.textContent).toContain("장 마감 · 11/06 마감 기준");
+      expect(freshness.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("closed");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(freshness.getAttribute("data-tone")).toBe("stale");
+      expect(freshness.textContent).toContain("받지 못함");
+      expect(freshness.textContent).toContain("장전");
+      expect(freshness.textContent).not.toContain("장 마감");
+      expect(freshness.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("preMarket");
+
+      vi.setSystemTime(Date.parse("2026-11-09T19:59:59+09:00"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(freshness.getAttribute("data-tone")).toBe("closed");
+      expect(freshness.textContent).toContain("장 마감 · 11/06 마감 기준");
+      expect(freshness.textContent).not.toContain("받지 못함");
+      expect(freshness.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("closed");
+    } finally {
+      client.clear();
+    }
+  });
+
+  test("F29: 영업일 장외(20:05)에 phase=closed·receivedAt=null 응답이어도 녹색 점(ok) 대신 closed를 표시한다", async () => {
+    installMarketPageShims();
+    vi.setSystemTime(Date.parse("2026-11-09T20:05:00+09:00"));
+    useServerModeStore.setState({ kind: "public", marketClosedToday: false });
+    stubFetch(({ pathname, url }) => {
+      if (pathname === "/api/market-overview/index") {
+        const market = (url.searchParams.get("market") ?? "kospi") as Market;
+        return { body: makeIndexCard(market, "closed", null) };
+      }
+      return { body: {} };
+    });
+
+    const { client } = renderMarketPage();
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const freshness = screen.getByRole("status", { name: "자료 신선도" });
+      expect(freshness.getAttribute("data-tone")).toBe("closed");
+      expect(freshness.textContent).toContain("장 마감 · 마지막 거래일 기준");
+      expect(freshness.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("closed");
+    } finally {
+      client.clear();
+    }
+  });
+
+  test("F30·F32: 장중 캐시 존재 시 500 재조회 실패는 60초 이내에 failed를 노출하고, 세션 경계를 넘으면 data-phase도 새 세션에 맞춘다", async () => {
+    installMarketPageShims();
+    const startMs = Date.parse("2026-11-09T08:30:00+09:00");
+    const receivedAt = Math.floor(startMs / 1000) - 5;
+    vi.setSystemTime(startMs);
+    useServerModeStore.setState({ kind: "public", marketClosedToday: false });
+
+    let fail = false;
+    stubFetch(({ pathname, url }) => {
+      if (pathname === "/api/market-overview/index") {
+        if (fail) return { status: 500, body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } } };
+        const market = (url.searchParams.get("market") ?? "kospi") as Market;
+        return { body: makeIndexCard(market, "preMarket", receivedAt) };
+      }
+      return { body: {} };
+    });
+
+    const { client } = renderMarketPage();
+    try {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const freshness = screen.getByRole("status", { name: "자료 신선도" });
+      expect(freshness.getAttribute("data-tone")).toBe("ok");
+      expect(freshness.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("preMarket");
+
+      fail = true;
+      await act(async () => {
+        await client.refetchQueries({ queryKey: ["market-overview", "index"] });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(freshness.getAttribute("data-tone")).toBe("failed");
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(60_000);
+      });
+      expect(freshness.getAttribute("data-tone")).toBe("stale");
+      expect(freshness.textContent).toContain("받지 못함");
+
+      vi.setSystemTime(Date.parse("2026-11-09T09:05:00+09:00"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(freshness.textContent).toContain("정규장");
+      expect(freshness.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("regular");
+
+      vi.setSystemTime(Date.parse("2026-11-09T15:35:00+09:00"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(freshness.textContent).toContain("NXT 애프터");
+      expect(freshness.querySelector("[data-phase]")?.getAttribute("data-phase")).toBe("afterMarket");
+    } finally {
+      client.clear();
+    }
+  });
+
+  test("F15: PageFrame이 WIDE_TOPBAR_QUERY 경계를 넘어 리사이즈돼도 초기 적재 지연(stale) since가 초기화되지 않는다", () => {
+    const media = installMarketPageShims(true);
+    vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
+    useServerModeStore.setState({ kind: "public", marketClosedToday: false });
+
+    render(
+      <MemoryRouter>
+        <div ref={setPageSlot} data-testid="test-page-slot" />
+        <PageFrame title="시장 종합" fresh={{ receivedAt: null }} freshness={<span>자료를 기다립니다</span>}>
+          <div>본문</div>
+        </PageFrame>
+      </MemoryRouter>,
     );
-    expect(screen.getByTestId("topbar-clock").textContent).toContain("장전");
-    const freshness = screen.getByRole("status", { name: "자료 신선도" });
-    expect(freshness.getAttribute("data-tone")).toBe("stale");
-    expect(freshness.textContent).toContain("받지 못함");
+
+    const before = screen.getByRole("status", { name: "자료 신선도" });
+    expect(before.getAttribute("data-tone")).toBe("ok");
+
+    act(() => {
+      vi.advanceTimersByTime(61_000);
+    });
+    expect(screen.getByRole("status", { name: "자료 신선도" }).getAttribute("data-tone")).toBe("stale");
+    expect(screen.getByRole("status", { name: "자료 신선도" }).textContent).toContain("받지 못함");
+
+    act(() => {
+      media.setWide(false);
+    });
+    const afterNarrow = screen.getByRole("status", { name: "자료 신선도" });
+    expect(afterNarrow.closest(".page-frame-status-strip")).not.toBeNull();
+    expect(afterNarrow.getAttribute("data-tone")).toBe("stale");
+    expect(afterNarrow.textContent).toContain("받지 못함");
   });
 });
 
