@@ -2,6 +2,7 @@ mod board;
 mod feed;
 mod format;
 mod micro_live;
+pub mod micro_minutes;
 mod minute;
 pub mod minute_closed;
 pub mod quote_cell;

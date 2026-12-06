@@ -452,7 +452,7 @@ where
     Ok(outputs.into_inner().unwrap_or_else(|poisoned| poisoned.into_inner()))
 }
 
-fn projected_reader(path: &Path, names: &[&str]) -> io::Result<parquet::arrow::arrow_reader::ParquetRecordBatchReader> {
+pub(super) fn projected_reader(path: &Path, names: &[&str]) -> io::Result<parquet::arrow::arrow_reader::ParquetRecordBatchReader> {
     let builder = ParquetRecordBatchReaderBuilder::try_new(File::open(path)?).map_err(into_io)?;
     let schema = builder.schema();
     let mut roots = Vec::with_capacity(names.len());
@@ -465,15 +465,15 @@ fn projected_reader(path: &Path, names: &[&str]) -> io::Result<parquet::arrow::a
     builder.with_projection(mask).with_batch_size(BATCH_ROWS).build().map_err(into_io)
 }
 
-fn string_col<'a>(batch: &'a RecordBatch, name: &str) -> Option<&'a StringArray> {
+pub(super) fn string_col<'a>(batch: &'a RecordBatch, name: &str) -> Option<&'a StringArray> {
     batch.column_by_name(name).and_then(|column| column.as_any().downcast_ref::<StringArray>())
 }
 
-fn int64_col<'a>(batch: &'a RecordBatch, name: &str) -> Option<&'a Int64Array> {
+pub(super) fn int64_col<'a>(batch: &'a RecordBatch, name: &str) -> Option<&'a Int64Array> {
     batch.column_by_name(name).and_then(|column| column.as_any().downcast_ref::<Int64Array>())
 }
 
-fn bool_col<'a>(batch: &'a RecordBatch, name: &str) -> Option<&'a BooleanArray> {
+pub(super) fn bool_col<'a>(batch: &'a RecordBatch, name: &str) -> Option<&'a BooleanArray> {
     batch.column_by_name(name).and_then(|column| column.as_any().downcast_ref::<BooleanArray>())
 }
 

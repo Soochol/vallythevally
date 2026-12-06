@@ -152,12 +152,7 @@ pub fn type_index(code: &str) -> Option<usize> {
 }
 
 pub fn bucket_of(symbol: &str, buckets: usize) -> usize {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in symbol.bytes() {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
-    (hash % buckets as u64) as usize
+    server::shared_data::micro_minutes::bucket_of(symbol, buckets)
 }
 
 #[cfg(test)]

@@ -11,23 +11,22 @@ use arrow_array::{Array, Int64Array, RecordBatch, StringArray};
 use domain::{KstDate, StockCode};
 use parquet::arrow::ProjectionMask;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
-use serde::Deserialize;
 use server::shared_data::{
     BOOK_DEPTH, BookLevel, BookRow, ClosedMinutePeriod, ClosedQuotes, QuoteCell, QuoteMinute, QuoteMinuteBuilder,
     closed_day_dir, closed_quote_path, extract_screener_day_quote_cells, fold_quote_cell, live_day_dir,
-    read_closed_quotes_file, write_closed_quotes,
+    micro_minutes::parse_hhmmss as parse_hhmmss_time, read_closed_quotes_file, write_closed_quotes,
 };
 
-use super::complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, REPLACED_SUFFIX};
+use super::complete::{REPLACED_SUFFIX, VerifiedGap, list_complete_days, read_verified_complete};
 use super::merge::into_io;
 use super::schema::SYMBOL_COLUMN;
 use super::store_dir;
 use crate::calendar::Day;
+use crate::fs_util::remove_path_if_exists;
 use crate::protocol::STOCK_ITEM_SUFFIX;
 use crate::shared::minute::publish_quote_day;
 
 const BOOK_TYPE: &str = "0D";
-const STORE_FOLDER: &str = "store";
 const TIME_COLUMN: &str = "f21";
 const BATCH_ROWS: usize = 16_384;
 const DATE_FOLDER_LEN: usize = 8;
@@ -67,33 +66,6 @@ struct BuiltDay {
     stocks: usize,
     minutes: usize,
     day_cells: BTreeMap<String, BTreeMap<u16, QuoteCell>>,
-}
-
-#[derive(Deserialize)]
-struct CompleteStocks {
-    format_version: u32,
-    verify: CompleteVerify,
-    stocks: Vec<CompleteStock>,
-}
-
-#[derive(Deserialize)]
-struct CompleteVerify {
-    passed: bool,
-}
-
-#[derive(Deserialize)]
-struct CompleteStock {
-    code: String,
-    #[serde(default)]
-    registered: bool,
-    #[serde(default)]
-    gaps: Vec<CompleteGap>,
-}
-
-#[derive(Deserialize)]
-struct CompleteGap {
-    from_ms: i64,
-    to_ms: i64,
 }
 
 struct DayMetadata {
@@ -180,18 +152,18 @@ fn classify_missing_days(shared_dir: &Path, candidates: &[u32]) -> Vec<MissingCl
 }
 
 pub fn missing_closed_quote_days(data_dir: &Path, shared_dir: &Path) -> io::Result<Vec<u32>> {
-    let candidates = complete_days(data_dir)?;
+    let candidates = list_complete_days(data_dir)?;
     Ok(classify_missing_days(shared_dir, &candidates).into_iter().map(|item| item.date()).collect())
 }
 
 pub fn fill_missing_closed_days(data_dir: &Path, shared_dir: &Path, threads: usize) -> io::Result<Vec<QuotesReport>> {
-    let candidates = complete_days(data_dir)?;
+    let candidates = list_complete_days(data_dir)?;
     let targets = classify_missing_days(shared_dir, &candidates);
     write_closed_targets(data_dir, shared_dir, targets, threads)
 }
 
 pub fn fill_closed_days(data_dir: &Path, shared_dir: &Path, date: u32, threads: usize) -> io::Result<Vec<QuotesReport>> {
-    let candidates = complete_days(data_dir)?;
+    let candidates = list_complete_days(data_dir)?;
     let mut targets = Vec::new();
     if candidates.contains(&date) {
         targets.push(MissingClosedDay::Full(date));
@@ -218,7 +190,7 @@ fn write_closed_targets(
             MissingClosedDay::Full(date) => write_closed_day(data_dir, shared_dir, date, threads),
             MissingClosedDay::CellsOnly { date, periods } => {
                 backfill_quote_cells_periods(shared_dir, date, &periods, threads).and_then(|report| {
-                    remove_if_exists(&live_day_dir(shared_dir, &date.to_string()))?;
+                    remove_path_if_exists(&live_day_dir(shared_dir, &date.to_string()))?;
                     Ok(QuotesReport { date, stocks: report.stocks, minutes: 0 })
                 })
             }
@@ -239,7 +211,7 @@ pub fn write_closed_day(data_dir: &Path, shared_dir: &Path, date: u32, threads: 
     let metadata = read_day_metadata(data_dir, date)?;
     let date_text = date.to_string();
     let tmp_dir = closed_day_dir(shared_dir, &format!("{date_text}.tmp"));
-    remove_if_exists(&tmp_dir)?;
+    remove_path_if_exists(&tmp_dir)?;
     fs::create_dir_all(&tmp_dir)?;
 
     let result = build_day_in_tmp(data_dir, &tmp_dir, &date_text, date, threads, &metadata);
@@ -253,7 +225,7 @@ pub fn write_closed_day(data_dir: &Path, shared_dir: &Path, date: u32, threads: 
 
     publish_closed_day(shared_dir, &date_text, &tmp_dir)?;
     publish_quote_day(shared_dir, date, &built.day_cells, &ClosedMinutePeriod::ALL, now_unix_secs())?;
-    remove_if_exists(&live_day_dir(shared_dir, &date_text))?;
+    remove_path_if_exists(&live_day_dir(shared_dir, &date_text))?;
     Ok(QuotesReport { date, stocks: built.stocks, minutes: built.minutes })
 }
 
@@ -627,31 +599,13 @@ fn qty_at(array: Option<&Int64Array>, row: usize) -> i64 {
 }
 
 fn parse_hhmmss(text: &str) -> Option<u32> {
-    let bytes = text.as_bytes();
-    if bytes.len() != 6 || !bytes.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    let hour: u32 = text[0..2].parse().ok()?;
-    let minute: u32 = text[2..4].parse().ok()?;
-    let second: u32 = text[4..6].parse().ok()?;
-    if hour < 24 && minute < 60 && second < 60 { Some(hour * 3600 + minute * 60 + second) } else { None }
+    parse_hhmmss_time(text).map(domain::TimeOfDay::secs)
 }
 
 fn read_day_metadata(data_dir: &Path, date: u32) -> io::Result<DayMetadata> {
     let day = Day::from_yyyymmdd(date).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{date}는 날짜가 아니다")))?;
     let midnight_ms = day.unix_ms_at_kst(0, 0);
-    let path = store_dir(data_dir, date).join(COMPLETE_FILE_NAME);
-    let bytes = fs::read(&path)?;
-    let complete: CompleteStocks = serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    if complete.format_version != COMPLETE_FORMAT_VERSION {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("complete.json 형식 버전이 맞지 않는다: {}", complete.format_version),
-        ));
-    }
-    if !complete.verify.passed {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "원문 대조를 통과하지 못한 complete.json이다"));
-    }
+    let complete = read_verified_complete(data_dir, date)?;
     let mut registered = BTreeSet::new();
     let mut gaps = HashMap::new();
     for stock in complete.stocks {
@@ -669,7 +623,7 @@ fn read_day_metadata(data_dir: &Path, date: u32) -> io::Result<DayMetadata> {
     Ok(DayMetadata { registered, gaps })
 }
 
-fn convert_gaps(gaps: &[CompleteGap], midnight_ms: i64) -> Vec<(u32, u32)> {
+fn convert_gaps(gaps: &[VerifiedGap], midnight_ms: i64) -> Vec<(u32, u32)> {
     gaps.iter()
         .map(|gap| (clamp_day_sec(gap.from_ms, midnight_ms), clamp_day_sec(gap.to_ms, midnight_ms)))
         .filter(|(from, to)| from < to)
@@ -678,30 +632,6 @@ fn convert_gaps(gaps: &[CompleteGap], midnight_ms: i64) -> Vec<(u32, u32)> {
 
 fn clamp_day_sec(ms: i64, midnight_ms: i64) -> u32 {
     (ms - midnight_ms).div_euclid(1000).clamp(0, SECONDS_PER_DAY) as u32
-}
-
-fn complete_days(data_dir: &Path) -> io::Result<Vec<u32>> {
-    let entries = match fs::read_dir(data_dir.join(STORE_FOLDER)) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(error),
-    };
-    let mut dates = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(name) = name.to_str().filter(|name| name.len() == DATE_FOLDER_LEN && name.bytes().all(|byte| byte.is_ascii_digit())) else {
-            continue;
-        };
-        if entry.file_type()?.is_dir()
-            && let Ok(date) = name.parse::<u32>()
-            && store_dir(data_dir, date).join(COMPLETE_FILE_NAME).is_file()
-        {
-            dates.push(date);
-        }
-    }
-    dates.sort_unstable();
-    Ok(dates)
 }
 
 fn list_book_files(data_dir: &Path, date: u32) -> io::Result<Vec<PathBuf>> {
@@ -741,18 +671,9 @@ fn remove_leftover_replaced(final_dir: &Path, date_text: &str) {
     let prefix = format!("{date_text}{REPLACED_SUFFIX}");
     for entry in entries.flatten() {
         if entry.file_name().to_str().is_some_and(|name| name.starts_with(&prefix)) {
-            let _ = remove_if_exists(&entry.path());
+            let _ = remove_path_if_exists(&entry.path());
         }
     }
-}
-
-fn remove_if_exists(path: &Path) -> io::Result<()> {
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error),
-    };
-    if metadata.is_dir() { fs::remove_dir_all(path) } else { fs::remove_file(path) }
 }
 
 #[cfg(test)]
@@ -775,9 +696,9 @@ mod tests {
     fn gaps_clamp_to_the_kst_day_bounds() {
         let midnight = Day::from_yyyymmdd(20_261_124).unwrap().unix_ms_at_kst(0, 0);
         let gaps = [
-            CompleteGap { from_ms: midnight - 5_000, to_ms: midnight + 12_000 },
-            CompleteGap { from_ms: midnight + 86_390_000, to_ms: midnight + 90_000_000 },
-            CompleteGap { from_ms: midnight - 20_000, to_ms: midnight - 10_000 },
+            VerifiedGap { from_ms: midnight - 5_000, to_ms: midnight + 12_000 },
+            VerifiedGap { from_ms: midnight + 86_390_000, to_ms: midnight + 90_000_000 },
+            VerifiedGap { from_ms: midnight - 20_000, to_ms: midnight - 10_000 },
         ];
         assert_eq!(convert_gaps(&gaps, midnight), vec![(0, 12), (86_390, 86_400)]);
     }
