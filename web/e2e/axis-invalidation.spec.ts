@@ -40,25 +40,47 @@ test("같은 가격의 체결·worker 프레임은 거래량 축만 무효화하
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await pollSaved(async () => scenario.live.subscriptions().map(value => value.symbol)).toContain("005930");
-  await expect.poll(() => page.evaluate(() => window.frameProbe.snapshot().filter((series) => series.data.length > 0).length >= 5)).toBe(true);
+  await expect.poll(() => page.evaluate(() => {
+    const series = window.frameProbe.snapshot();
+    return series.length >= 8 && series.every((entry) => entry.data.length > 0);
+  })).toBe(true);
   const volume = () => page.evaluate(() => {
     const last = window.frameProbe.snapshot().find((series) => series.type === "Histogram")?.data.at(-1);
     const current = window.frameProbe.snapshot().find((series) => series.type === "Candlestick")?.data.at(-1);
     return last && current && last.time === current.time && "value" in last && typeof last.value === "number" ? last.value : null;
   });
-  const settle = () => page.evaluate(async () => { for (let i = 0; i < 5; i++) await new Promise<void>((resolve) => requestAnimationFrame(() => resolve())); });
-  await expect(async () => {
-    expect(await scenario.live.update("005930", { c: Math.abs(Number("+195000")), v: Math.abs(Number("1000")) })).toBeGreaterThan(0);
-    await expect(chartOf(cell(page))).toHaveAttribute("data-last-close", "195000", { timeout: 500 });
-  }).toPass({ timeout: 15000 });
+  const seriesUpdates = () => page.evaluate(() => window.frameProbe.snapshot().map((entry) => entry.updates.length));
+  const waitSeriesUpdatesAfter = async (before: number[]) => {
+    await expect.poll(async () => {
+      const next = await seriesUpdates();
+      return next.length === before.length && next.every((count, index) => count > before[index]!);
+    }).toBe(true);
+  };
+  const settle = () => page.evaluate(async () => {
+    let distinct = 0;
+    let last = -1;
+    while (distinct < 5) {
+      const next = await new Promise<number>((resolve) => requestAnimationFrame(resolve));
+      if (next !== last) {
+        last = next;
+        distinct += 1;
+      }
+    }
+  });
+  const initialUpdates = await seriesUpdates();
+  expect(await scenario.live.update("005930", { c: Math.abs(Number("+195000")), v: Math.abs(Number("1000")) })).toBeGreaterThan(0);
+  await expect(chartOf(cell(page))).toHaveAttribute("data-last-close", "195000");
   await expect.poll(volume).not.toBeNull();
+  await waitSeriesUpdatesAfter(initialUpdates);
   await settle();
   await page.evaluate(installInvalidationProbe);
   for (let i = 0; i < 3; i++) {
     const previous = await volume();
+    const beforeUpdates = await seriesUpdates();
     await page.evaluate(() => window.axisInvalidations.reset());
     expect(await scenario.live.update("005930", { c: Math.abs(Number("+195000")), v: Math.abs(Number(String(1001 + i))) })).toBeGreaterThan(0);
     await expect.poll(volume).toBe(previous! + 1);
+    await waitSeriesUpdatesAfter(beforeUpdates);
     await settle();
     const calls = await page.evaluate(() => window.axisInvalidations.snapshot());
     expect(calls.filter((call) => call.pane === 0)).toEqual([]);
