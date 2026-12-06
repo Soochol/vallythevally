@@ -18,7 +18,7 @@ export const ME_SECTIONS: readonly MeSectionMeta[] = [
   { id: "backtest", label: "백테스트" },
 ];
 
-export const DEFAULT_ME_SECTION: MeSectionId = "journal";
+export const DEFAULT_ME_SECTION: MeSectionId = "account";
 
 export function parseMeSection(section: string | null): MeSectionId {
   if (section === "account" || section === "journal" || section === "accumulate" || section === "backtest") {

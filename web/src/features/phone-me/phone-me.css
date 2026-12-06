@@ -741,3 +741,107 @@
     max-height: 55%;
   }
 }
+
+.phone-me-bal-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-6);
+  padding: var(--size-14);
+  border: var(--size-1) solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+
+.phone-me-bal-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+}
+
+.phone-me-bal-label {
+  font-size: var(--fs-s);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.phone-me-bal-total {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text);
+}
+
+.phone-me-bal-profit {
+  font-size: var(--fs-m);
+  font-weight: 600;
+  color: var(--flat);
+}
+
+.phone-me-bal-profit[data-tone="up"],
+.phone-me-cell-tone[data-tone="up"] {
+  color: var(--up);
+}
+
+.phone-me-bal-profit[data-tone="down"],
+.phone-me-cell-tone[data-tone="down"] {
+  color: var(--down);
+}
+
+.phone-me-rate-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--size-2) var(--size-6);
+  border-radius: var(--r-s);
+  background: var(--raised);
+  color: var(--flat);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+
+.phone-me-rate-pill[data-tone="up"] {
+  background: var(--up-soft);
+  color: var(--up);
+}
+
+.phone-me-rate-pill[data-tone="down"] {
+  background: var(--down-soft);
+  color: var(--down);
+}
+
+.phone-me-weight-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--size-6);
+}
+
+.phone-me-weight-bar {
+  display: inline-block;
+  width: var(--size-48);
+  height: var(--size-6);
+  border-radius: var(--r-s);
+  background: var(--line-subtle);
+  overflow: hidden;
+}
+
+.phone-me-weight-bar i {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-s);
+  background: var(--accent);
+}
+
+.phone-me-weight-num {
+  min-width: var(--size-28);
+  text-align: right;
+  font-size: var(--fs-s);
+  color: var(--text-2);
+}
+
+.phone-me-open-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--size-6);
+  min-width: 0;
+}

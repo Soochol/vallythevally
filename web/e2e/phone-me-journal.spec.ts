@@ -176,8 +176,17 @@ test.describe("폰 일지 차트 매수·매도 표시와 체결 상세 (세로 
 
     const currentRect = (await chartBox.boundingBox())!;
     const currentMarkers = JSON.parse((await chartBox.getAttribute("data-marker-points"))!) as MarkerPoint[];
-    const farX = currentMarkers.every((point) => Math.abs(point.x - 16) > 52) ? 16 : currentRect.width - 90;
-    await page.mouse.click(currentRect.x + farX, currentRect.y + Math.round(currentRect.height / 2));
+    let bestEmptyX = Math.round(currentRect.width * 0.15);
+    let bestMinDist = -1;
+    for (let x = 28; x <= Math.floor(currentRect.width - 96); x += 12) {
+      const minDist = Math.min(...currentMarkers.map((point) => Math.abs(point.x - x)));
+      if (minDist > bestMinDist) {
+        bestMinDist = minDist;
+        bestEmptyX = x;
+      }
+    }
+    expect(bestMinDist).toBeGreaterThan(50);
+    await page.mouse.click(currentRect.x + bestEmptyX, currentRect.y + Math.round(currentRect.height * 0.35));
     await expect(sheet).toHaveCount(0);
   });
 

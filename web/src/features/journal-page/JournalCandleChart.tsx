@@ -673,7 +673,20 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || onPickFills === undefined) return;
-    const onClick = (param: MouseEventParams<Time>) => {
+    const element = chart.chartElement();
+    let down: { readonly id: number; readonly x: number; readonly y: number } | null = null;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button > 0) return;
+      down = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    };
+    const onPointerCancel = () => {
+      down = null;
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      const start = down;
+      down = null;
+      if (start === null || start.id !== event.pointerId) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return;
       const pick = propsRef.current.onPickFills;
       if (pick === undefined) return;
       const bars = barsRef.current;
@@ -681,21 +694,28 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
         pick([], null);
         return;
       }
+      const rect = element.getBoundingClientRect();
+      const localX = event.clientX - rect.left;
+      const localY = event.clientY - rect.top;
       const { trades: curTrades, tf: curTf } = propsRef.current;
       const allClusters = buildBarFillClusters(bars, curTrades, curTf);
+      const rawTime = chart.timeScale().coordinateToTime(localX);
       const exactBarIdx =
-        param.time !== undefined && typeof param.time === "number"
-          ? findBarIndexByTime(bars, fromChartTime(param.time as UTCTimestamp))
+        rawTime !== null && typeof rawTime === "number"
+          ? findBarIndexByTime(bars, fromChartTime(rawTime as UTCTimestamp))
           : -1;
-      const point = param.point !== undefined ? { x: param.point.x, y: param.point.y } : null;
       const markerPoints = computeMarkerPoints(bars, curTrades, curTf);
-      const picked = pickBarFillClustersAtPoint(allClusters, exactBarIdx, point, markerPoints);
+      const picked = pickBarFillClustersAtPoint(allClusters, exactBarIdx, { x: localX, y: localY }, markerPoints);
       const pickedBar = picked.length > 0 ? (bars[picked[0]!.barIdx] ?? null) : null;
       pick(picked, pickedBar);
     };
-    chart.subscribeClick(onClick);
+    element.addEventListener("pointerdown", onPointerDown);
+    element.addEventListener("pointerup", onPointerUp);
+    element.addEventListener("pointercancel", onPointerCancel);
     return () => {
-      chart.unsubscribeClick(onClick);
+      element.removeEventListener("pointerdown", onPointerDown);
+      element.removeEventListener("pointerup", onPointerUp);
+      element.removeEventListener("pointercancel", onPointerCancel);
     };
   }, [onPickFills]);
 
