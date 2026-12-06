@@ -1,4 +1,4 @@
-use broker_core::seats::{BlockReason, KeyId, KeyState, PoolStatus};
+use broker_core::seats::{BlockReason, KeyState, PoolStatus};
 use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply};
 
 use crate::call::Output;
@@ -43,10 +43,8 @@ pub(super) fn block_view(reason: BlockReason) -> BlockView {
 
 impl Engine {
     pub(super) fn show_keys(&mut self, out: &mut Vec<Output>) {
-        let ids: Vec<KeyId> = self.keys.keys().copied().collect();
-        for id in ids {
+        for (&id, entry) in &mut self.keys {
             let state = self.pool.key_state(&id);
-            let Some(entry) = self.keys.get_mut(&id) else { continue };
             let view = match &entry.phase {
                 KeyPhase::Authed { .. } => KeyView::Ready,
                 KeyPhase::Issuing { .. } | KeyPhase::Backoff { .. } => KeyView::Issuing,

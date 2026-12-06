@@ -1,11 +1,11 @@
 use std::collections::HashSet;
 
 use broker_core::account::kst_day_text;
-use broker_core::judge::{ABSENT_RECHECK_MS, Verdict, judge as judge_placed};
+use broker_core::judge::judge as judge_placed;
 use broker_core::limit::Priority;
+use broker_core::reconcile::{ProbeDecision, apply_verdict};
 use broker_core::seats::{BlockReason, KeyId, PoolStatus};
 use contract::Broker;
-use contract::audit::OrderResolvedBy;
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderCommand, OrderPrice};
 use contract::secret::SecretText;
 use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomFillsPage, KiwoomOpenOrdersPage, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_fills, kiwoom_fills_body, kiwoom_holdings, kiwoom_open_orders, kiwoom_order_origins};
@@ -211,20 +211,15 @@ impl Engine {
                 let fills = pages::<KiwoomFillsPage>(&bodies).and_then(|pages| kiwoom_fills(&pages, now_ms).ok());
                 let Some(fills) = fills else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
                 let known = self.book.known_order_nos();
-                match judge_placed(&held.command, held.sent_at_ms, &known, &open, &fills) {
-                    Verdict::Found(order_no) => {
-                        let by = if held.noticed.as_ref() == Some(&order_no) { OrderResolvedBy::FillNotice } else { OrderResolvedBy::Probe };
-                        self.resolve(&entry, Some(order_no), by, out);
-                    }
-                    Verdict::Absent if held.absent >= 1 => self.resolve(&entry, None, OrderResolvedBy::Probe, out),
-                    Verdict::Absent => {
-                        if let Some(held) = self.book.unresolved_mut(&entry) {
-                            held.absent += 1;
-                            held.failures = 0;
-                            held.due_ms = now_ms + ABSENT_RECHECK_MS;
-                        }
-                    }
-                    Verdict::Ambiguous => self.hand_to_user(&entry, out),
+                let verdict = judge_placed(&held.command, held.sent_at_ms, &known, &open, &fills);
+                let decision = {
+                    let Some(held) = self.book.unresolved_mut(&entry) else { return };
+                    apply_verdict(held, verdict, now_ms)
+                };
+                match decision {
+                    ProbeDecision::Resolve { order_no, by } => self.resolve(&entry, order_no, by, out),
+                    ProbeDecision::Recheck { .. } => {}
+                    ProbeDecision::Manual => self.hand_to_user(&entry, out),
                 }
             }
         }

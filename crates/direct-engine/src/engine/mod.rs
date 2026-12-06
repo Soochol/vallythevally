@@ -68,6 +68,7 @@ pub struct Engine {
     switch_on: bool,
     shown_pool: PoolView,
     shown_overflow: Vec<SymbolCode>,
+    ignored_non_place_revivals: u64,
 }
 
 impl Engine {
@@ -93,7 +94,12 @@ impl Engine {
             switch_on: false,
             shown_pool: PoolView::Running,
             shown_overflow: Vec::new(),
+            ignored_non_place_revivals: 0,
         }
+    }
+
+    pub fn ignored_non_place_revivals(&self) -> u64 {
+        self.ignored_non_place_revivals
     }
 
     pub fn order_switch(&self) -> bool {
@@ -128,12 +134,13 @@ impl Engine {
     }
 
     fn sync_vi(&mut self, now_ms: i64, out: &mut Vec<Output>) {
-        let holder = self.keys.iter().find(|(id, entry)| entry.socket_is_live() && self.usable(**id)).map(|(id, _)| *id).filter(|_| self.vi_wanted);
-        let ids: Vec<KeyId> = self.keys.keys().copied().collect();
-        for id in ids {
-            let changed = self.keys.get_mut(&id).is_some_and(|entry| entry.market.set_vi(holder == Some(id)));
-            if changed {
-                self.pump_market(now_ms, id, out);
+        let holder = self.vi_wanted.then(|| self.keys.iter().find(|(id, entry)| entry.socket_is_live() && self.usable(**id)).map(|(id, _)| *id)).flatten();
+        for (&id, entry) in &mut self.keys {
+            if entry.market.set_vi(holder == Some(id))
+                && entry.socket_is_live()
+                && let Some(text) = entry.market.next_message(now_ms)
+            {
+                out.push(Output::WsSend { key: id, text: SecretText::new(text) });
             }
         }
     }

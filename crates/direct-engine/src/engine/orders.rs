@@ -1,9 +1,10 @@
 use broker_core::capability::reject_unsupported;
 use broker_core::ledger::{OrderState, Unresolved};
 use broker_core::limit::Priority;
+use broker_core::reconcile::should_hold_unknown;
 use broker_core::seats::{BlockReason, KeyId, PoolStatus};
 use contract::Broker;
-use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderPrice};
+use contract::gateway::{AccountUpdate, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderPrice};
 use contract::secret::SecretText;
 use kiwoom_core::account::{KIWOOM_OPEN_ORDERS_BODY, KiwoomOrderAck};
 use kiwoom_core::api_id::TradingApiId;
@@ -160,14 +161,24 @@ impl Engine {
     }
 
     fn unknown(&mut self, now_ms: i64, sent: Outbound, out: &mut Vec<Output>) {
-        if let Some(record) = self.book.record(&sent.idempotency)
-            && matches!(record.command, OrderCommand::Place { .. })
-        {
-            let command = record.command.clone();
-            self.book.hold(Unresolved::new((), sent.idempotency.clone(), command, sent.sent_at_ms, now_ms));
+        let command = self.book.record(&sent.idempotency).map(|record| record.command.clone());
+        match command {
+            Some(command) if should_hold_unknown(&command) => {
+                self.book.hold(Unresolved::new((), sent.idempotency.clone(), command, sent.sent_at_ms, now_ms));
+                out.push(Output::Event(EngineEvent::OrderUnresolved { key: sent.idempotency.clone() }));
+                self.settle(&sent.idempotency, unknown_outcome(), out);
+            }
+            Some(command) => {
+                let target = command.target().clone();
+                let order_no = match &command {
+                    OrderCommand::Amend { original_order_no, .. } | OrderCommand::Cancel { original_order_no, .. } => Some(original_order_no.clone()),
+                    OrderCommand::Place { .. } => None,
+                };
+                self.settle(&sent.idempotency, failed(GatewayErrorCode::Unknown), out);
+                out.push(Output::Event(EngineEvent::Account { target, update: AccountUpdate::OrderChanged { order_no, filled_quantity: None } }));
+            }
+            None => self.settle(&sent.idempotency, failed(GatewayErrorCode::Unknown), out),
         }
-        out.push(Output::Event(EngineEvent::OrderUnresolved { key: sent.idempotency.clone() }));
-        self.settle(&sent.idempotency, unknown_outcome(), out);
     }
 
     fn announce(&mut self, key: &IdempotencyKey, outcome: GatewayOutcome, out: &mut Vec<Output>) {

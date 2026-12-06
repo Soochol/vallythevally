@@ -46,6 +46,7 @@ pub enum EngineEvent {
     OrderManual { key: IdempotencyKey },
     OrderRefusal { key: IdempotencyKey, text: String },
     OrderResolved { key: IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy },
+    OrderOutsideEngine { key: IdempotencyKey },
     AccountQueryResult { request: u64, outcome: GatewayOutcome },
     RestResult { request: u64, outcome: RestOutcome },
     InvalidSymbols { symbols: Vec<SymbolCode> },

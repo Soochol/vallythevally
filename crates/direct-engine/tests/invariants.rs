@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use broker_core::seats::{KeyState, PoolStatus};
 use contract::Broker;
@@ -8,7 +8,7 @@ use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, Gat
 use contract::ingest::MarketData;
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
-use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, KeyView, Output, Policy};
+use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, KeyView, Output, Policy, RevivedOrder};
 
 const TOKEN_BODY: &str = r#"{"expires_dt":"20991231235959","token_type":"bearer","token":"FAKE-TOKEN-0000","return_code":0,"return_msg":"정상적으로 처리되었습니다"}"#;
 const SHORT_TOKEN_BODY: &str = r#"{"expires_dt":"20200101000000","token_type":"bearer","token":"SHORT-TOKEN-0000","return_code":0,"return_msg":"정상적으로 처리되었습니다"}"#;
@@ -17,6 +17,7 @@ const IP_BODY: &str = r#"{"return_code":3,"return_msg":"지정단말기 인증�
 const RATE_BODY: &str = r#"{"return_code":5,"return_msg":"허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=5, API ID=kt10000]"}"#;
 const ACK_BODY: &str = r#"{"ord_no":"0000123","return_code":0,"return_msg":"주문이 완료되었습니다"}"#;
 const ACCOUNT_BODY: &str = r#"{"acctNo":"50000001","return_code":0,"return_msg":"정상"}"#;
+const OPEN_ONE: &str = r#"{"oso":[{"ord_no":"0000123","stk_cd":"005930","ord_qty":"5","ord_pric":"70000","oso_qty":"3","io_tp_nm":"-매수","trde_tp":"보통","tm":"090002","stex_tp":"1"}],"return_code":0,"return_msg":"정상"}"#;
 const NO_OPEN: &str = r#"{"oso":[],"return_code":0,"return_msg":"정상"}"#;
 const NO_FILLS: &str = r#"{"acnt_ord_cntr_prps_dtl":[],"return_code":0,"return_msg":"정상"}"#;
 const LOGIN_OK: &str = r#"{"trnm":"LOGIN","return_code":0,"return_msg":""}"#;
@@ -282,6 +283,7 @@ struct FuzzOracle {
     seed: u64,
     expected_results: HashMap<IdempotencyKey, u32>,
     seen_results: HashMap<IdempotencyKey, u32>,
+    non_place_keys: HashSet<IdempotencyKey>,
     invalid_symbols: BTreeSet<SymbolCode>,
 }
 
@@ -302,6 +304,9 @@ impl FuzzOracle {
                 Output::WsSend { key, text } if text.expose().contains("\"LOGIN\"") => {
                     assert_eq!(engine.pool().status(), PoolStatus::Running, "seed={seed} step={step_no}: I2 LOGIN while pool halted");
                     assert_eq!(engine.pool().key_state(key), Some(KeyState::Active), "seed={seed} step={step_no}: I2 LOGIN on non-active key");
+                }
+                Output::Event(EngineEvent::OrderUnresolved { key }) => {
+                    assert!(!self.non_place_keys.contains(key), "seed={seed} step={step_no}: non-Place order entered OrderUnresolved: {key:?}");
                 }
                 Output::Event(EngineEvent::OrderResult { key, .. }) => {
                     let count = self.seen_results.entry(key.clone()).or_default();
@@ -347,7 +352,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
 
     let valid_pool = [sym("005930"), sym("000660"), sym("IDX:001"), sym("IDX:101"), sym("001")];
     let invalid_pool = [sym("BOGUS"), sym("IDX:XX"), sym("12345"), sym("IDX:0001")];
-    let mut oracle = FuzzOracle { seed, expected_results: HashMap::new(), seen_results: HashMap::new(), invalid_symbols: invalid_pool.iter().cloned().collect() };
+    let mut oracle = FuzzOracle { seed, expected_results: HashMap::new(), seen_results: HashMap::new(), non_place_keys: HashSet::new(), invalid_symbols: invalid_pool.iter().cloned().collect() };
 
     let record_outputs = |outputs: &[Output], live_http: &mut BTreeMap<u64, String>, unresolved_keys: &mut Vec<IdempotencyKey>| {
         for output in outputs {
@@ -412,6 +417,11 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                     2 => cancel(key_n, "0000123"),
                     _ => amend(key_n, "0000123"),
                 };
+                if matches!(command, OrderCommand::Place { .. }) {
+                    oracle.non_place_keys.remove(&key);
+                } else if !oracle.expected_results.contains_key(&key) {
+                    oracle.non_place_keys.insert(key.clone());
+                }
                 *oracle.expected_results.entry(key.clone()).or_default() += 1;
                 Input::Command(Command::PlaceOrder { key, command })
             }
@@ -459,7 +469,8 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                         ("kt10000" | "kt10002" | "kt10003", 5) => answer(BAD_TOKEN_BODY),
                         ("kt10000" | "kt10002" | "kt10003", 6) => answer(IP_BODY),
                         ("kt10000" | "kt10002" | "kt10003", _) => answer("not json"),
-                        ("ka10075", 0..=2) => answer(NO_OPEN),
+                        ("ka10075", 0..=1) => answer(OPEN_ONE),
+                        ("ka10075", 2) => answer(NO_OPEN),
                         ("kt00007", 0..=2) => answer(NO_FILLS),
                         (_, 3) => answer(BAD_TOKEN_BODY),
                         (_, 4) => answer(IP_BODY),
@@ -496,16 +507,27 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                     Input::WsFrame { key: key_id(key_n), text: notice }
                 }
             },
-            16 => {
-                if !unresolved_keys.is_empty() && rng.range(2) == 0 {
+            16 => match rng.range(3) {
+                0 if !unresolved_keys.is_empty() => {
                     let key = unresolved_keys[rng.range(unresolved_keys.len())].clone();
                     Input::Command(Command::ResolveOrder { key, order_no: None })
-                } else {
+                }
+                1 => {
+                    let key = idem(&format!("outside-s{seed}-{step_no}"));
+                    Input::Command(Command::ResolveOrder { key, order_no: None })
+                }
+                2 if step_no % 25 == 0 => {
+                    order_seq += 1;
+                    let cancel_key = idem(&format!("rev-cx-s{seed}n{order_seq}"));
+                    oracle.non_place_keys.insert(cancel_key.clone());
+                    Input::Command(Command::ReviveOrders { orders: vec![RevivedOrder { key: cancel_key, command: cancel(key_n, "0000123"), at_ms: now }], claimed: Vec::new() })
+                }
+                _ => {
                     was_tick = true;
                     now = engine.next_wake_ms().map_or(now + 1_000, |wake| wake.max(now));
                     Input::Tick
                 }
-            }
+            },
             _ => {
                 was_tick = true;
                 now += match rng.range(4) {

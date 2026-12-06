@@ -2,7 +2,7 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{AccountBalance, BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
 use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, RevivedOrder};
@@ -313,10 +313,42 @@ fn two_look_alike_orders_leave_the_decision_to_the_user_and_the_user_can_settle_
 }
 
 #[test]
-fn resolving_a_key_that_is_not_unresolved_is_refused() {
+fn resolving_a_key_outside_the_engine_reports_outside_engine_and_leaves_the_ledger_untouched() {
     let mut rig = Rig::live();
     let out = rig.command(Command::ResolveOrder { key: idem("none"), order_no: None });
-    assert_eq!(results(&out, &idem("none")), vec![refused(GatewayErrorCode::BusinessRejected)]);
+    assert_eq!(events(&out), vec![&EngineEvent::OrderOutsideEngine { key: idem("none") }]);
+    assert_eq!(serde_json::to_string(events(&out)[0]).unwrap(), format!(r#"{{"type":"order_outside_engine","key":"{}"}}"#, idem("none").as_str()));
+    let placed = rig.order("none", place(1));
+    assert_eq!(calls(&placed).len(), 1);
+}
+
+#[test]
+fn a_cancel_with_an_unknown_reply_settles_once_refreshes_account_and_never_fences_place() {
+    let mut rig = Rig::live();
+    let lookup = rig.order("cx-lost", cancel("0000123", None));
+    let sent = rig.reply(calls(&lookup)[0].id, answer(&open_page(&[open_row("0000123", 5, 3, "1")])));
+    assert_eq!(calls(&sent)[0].api_id, "kt10003");
+    let lost = rig.reply(calls(&sent)[0].id, HttpResult::Failed { stage: FailStage::ReadBody, timed_out: true });
+    assert_eq!(results(&lost, &idem("cx-lost")), vec![refused(GatewayErrorCode::Unknown)]);
+    assert!(!events(&lost).iter().any(|event| matches!(event, EngineEvent::OrderUnresolved { .. })));
+    assert!(events(&lost).contains(&&EngineEvent::Account { target: target(), update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000123")), filled_quantity: None } }));
+    assert!(calls(&rig.send(Input::Tick)).is_empty());
+    let next = rig.order("after-cx", place(1));
+    assert_eq!(calls(&next)[0].api_id, "kt10000");
+}
+
+#[test]
+fn an_amend_with_an_unknown_reply_settles_once_refreshes_account_and_never_fences_place() {
+    let mut rig = Rig::live();
+    let lookup = rig.order("am-lost", amend("0000123", OrderPrice::Limit { price: 70_500 }, 2));
+    let sent = rig.reply(calls(&lookup)[0].id, answer(&open_page(&[open_row("0000123", 5, 5, "1")])));
+    assert_eq!(calls(&sent)[0].api_id, "kt10002");
+    let lost = rig.reply(calls(&sent)[0].id, answer("not json"));
+    assert_eq!(results(&lost, &idem("am-lost")), vec![refused(GatewayErrorCode::Unknown)]);
+    assert!(!events(&lost).iter().any(|event| matches!(event, EngineEvent::OrderUnresolved { .. })));
+    assert!(events(&lost).contains(&&EngineEvent::Account { target: target(), update: AccountUpdate::OrderChanged { order_no: Some(order_no("0000123")), filled_quantity: None } }));
+    let next = rig.order("after-am", place(1));
+    assert_eq!(calls(&next)[0].api_id, "kt10000");
 }
 
 #[test]
@@ -383,10 +415,13 @@ fn revived_orders_are_unresolved_again_and_their_claimed_numbers_are_not_candida
     let mut rig = Rig::live();
     let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("old"), command: place(1), at_ms: 500 }, RevivedOrder { key: idem("oldcx"), command: cancel("0000123", None), at_ms: 600 }], claimed: vec![order_no("0000777")] });
     assert_eq!(events(&revived), vec![&EngineEvent::OrderUnresolved { key: idem("old") }]);
+    assert_eq!(rig.engine.ignored_non_place_revivals(), 1);
     let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
     assert!(events(&found).is_empty());
     let replay = rig.order("old", place(1));
     assert!(matches!(results(&replay, &idem("old"))[0], GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::Unknown, manual_action_required: true, .. } }));
+    let cancel_after_ignored = rig.order("oldcx", cancel("0000123", None));
+    assert_eq!(calls(&cancel_after_ignored)[0].api_id, "ka10075");
 }
 
 #[test]
