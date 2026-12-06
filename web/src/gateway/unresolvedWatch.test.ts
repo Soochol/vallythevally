@@ -133,3 +133,24 @@ test("postOrderResult는 서명된 결과 요청을 credentials include로 보�
   expect(JSON.parse(String(calls[0]!.init?.body))).toEqual(req);
   expect(await postOrderResult(req, (() => Promise.resolve(new Response(null, { status: 500 }))) as unknown as typeof fetch)).toBe(false);
 });
+
+test("postOrderResult는 서버가 주는 409 device_key_required에도 기기 키를 묶고 다시 보내며, 이미 다른 결과가 기록된 409 result_conflict는 끝난 것으로 본다", async () => {
+  const req = {
+    idempotencyKey: KEY,
+    result: { result: "resolved" as const, by: "user" as const },
+    resolution: { deviceKey: "D".repeat(43), idempotencyKey: KEY, signedAtMs: 1_764_460_800_000, signature: "S".repeat(86) },
+  };
+  let attempt = 0;
+  const bound = vi.fn(() => Promise.resolve());
+  const unbound = (() => {
+    attempt += 1;
+    return Promise.resolve(attempt === 1 ? new Response(JSON.stringify({ code: "device_key_required" }), { status: 409 }) : new Response(null, { status: 204 }));
+  }) as unknown as typeof fetch;
+  expect(await postOrderResult(req, unbound, bound)).toBe(true);
+  expect(bound).toHaveBeenCalledTimes(1);
+  expect(attempt).toBe(2);
+  const conflict = (() => Promise.resolve(new Response(JSON.stringify({ code: "result_conflict" }), { status: 409 }))) as unknown as typeof fetch;
+  expect(await postOrderResult(req, conflict, bound)).toBe(true);
+  const pending = (() => Promise.resolve(new Response(JSON.stringify({ code: "unknown_pending" }), { status: 409 }))) as unknown as typeof fetch;
+  expect(await postOrderResult(req, pending, bound)).toBe(false);
+});

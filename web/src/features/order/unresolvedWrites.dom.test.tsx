@@ -84,6 +84,47 @@ test("정정·취소 결과 모름은 안내 문구만 한 번 보이고 미해�
   client.clear();
 });
 
+test("응답을 못 받은 주문이 늦은 결과로 풀리면 다시 보내기 문구도 사라지고, 다른 주문이 풀리는 것으로는 사라지지 않는다", async () => {
+  const placed: { commandId: string }[] = [];
+  stubFetch(({ method, pathname, json }) => {
+    if (method === "POST" && pathname === "/api/trading/commands/place") {
+      placed.push(json() as { commandId: string });
+      return { status: 500, body: {} };
+    }
+    return { body: {} };
+  });
+
+  let writes: OrderWrites | null = null;
+  function Harness() {
+    writes = useOrderWrites(ACCOUNT_INFO, CODE, "krx", "unanswered-late-result");
+    return null;
+  }
+
+  const { client, unmount } = renderWithProviders(<Harness />);
+  act(() => {
+    writes!.place({ side: "buy", price: BASE, quantity: 1, confirmHighValue: false, listedWhenIn: 0 });
+  });
+  await waitFor(() => expect(writes!.status?.action).toBeDefined());
+  const key = placed[0]!.commandId;
+  const otherKey = `${key}-other`;
+  const note = { accountRef: ACCOUNT, symbol: CODE, side: "buy" as const, quantity: 1, price: BASE };
+  act(() => {
+    useUnresolvedStore.getState().note({ key, ...note });
+    useUnresolvedStore.getState().note({ key: otherKey, ...note });
+  });
+  act(() => {
+    useUnresolvedStore.getState().resolved(otherKey, null, "probe");
+  });
+  expect(writes!.status?.action).toBeDefined();
+  act(() => {
+    useUnresolvedStore.getState().resolved(key, "0000777", "probe");
+  });
+  await waitFor(() => expect(writes!.status).toBeNull());
+
+  unmount();
+  client.clear();
+});
+
 test("정정·일괄 취소의 결과 모름 상태 문구는 울타리 플래그 없이 안내한다", () => {
   expect(statusOfAmendOrCancel(makeCommand("modify", "unknown"))).toEqual({ tone: "warn", text: AMEND_CANCEL_UNKNOWN_TEXT });
   expect(statusOfBatch({ accountRef: ACCOUNT, blocked: false, commands: [makeCommand("cancel", "unknown")] })).toEqual({ tone: "warn", text: AMEND_CANCEL_UNKNOWN_TEXT });

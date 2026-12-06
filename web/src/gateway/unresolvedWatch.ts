@@ -87,16 +87,15 @@ export async function postOrderResult(
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify(request),
     });
+  const codeOf = async (response: Response): Promise<unknown> => ((await response.clone().json().catch(() => null)) as { code?: unknown } | null)?.code;
   try {
     let response = await send();
-    if ((response.status === 401 || response.status === 403) && bind) {
-      const body = (await response.clone().json().catch(() => null)) as { code?: unknown } | null;
-      if (body?.code === "device_key_required") {
-        await bind();
-        response = await send();
-      }
+    if ((response.status === 401 || response.status === 403 || response.status === 409) && bind && (await codeOf(response)) === "device_key_required") {
+      await bind();
+      response = await send();
     }
-    return response.status === 204 || response.status === 200 || response.status === 404;
+    if (response.status === 204 || response.status === 200 || response.status === 404) return true;
+    return response.status === 409 && (await codeOf(response)) === "result_conflict";
   } catch {
     return false;
   }

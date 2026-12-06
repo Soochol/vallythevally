@@ -83,7 +83,7 @@ class FakeAudit implements OrderAudit {
   };
   result = (req: Parameters<OrderAudit["result"]>[0]) => {
     this.results.push({ key: req.idempotencyKey, result: req.result });
-    return Promise.resolve(this.resultOk);
+    return Promise.resolve(this.resultOk ? ("recorded" as const) : ("retry" as const));
   };
   switchChanged = (sw: SignedOrderSwitch) => {
     this.switches.push(sw.enabled);
@@ -170,6 +170,8 @@ function rig(options: { owns?: boolean; failLoad?: boolean; keys?: StoredKey[]; 
 const flushMicrotasks = async () => {
   for (let i = 0; i < 8; i += 1) await Promise.resolve();
 };
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   test("탭 A가 주문한 뒤 닫혀도 워커가 결과를 감사에 보고하고 탭 B에 방송한다", async () => {
@@ -323,5 +325,20 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     const queryWire = r.commands.find((command) => command.type === "query_account") as Extract<EngineCommandWire, { type: "query_account" }>;
     r.emit({ type: "account_query_result", request: queryWire.request, outcome: { status: "ok", reply: { type: "done" } } } as EngineEvent);
     expect(port.got).toContainEqual({ type: "query_result", id: 2, outcome: { status: "ok", reply: { type: "done" } } });
+  });
+
+  test("새로 붙은 탭은 409 뒤 되살린 주문을 명령과 함께 다시 받는다", async () => {
+    const r = rig({ keys: [STORED_A], switchOn: true });
+    const a = new FakeAppPort();
+    await r.start(a);
+    await settle();
+    const revivedKey = "order-key-0000000091";
+    r.audit.open = { orders: [{ origin: "web", idempotencyKey: revivedKey, command: PLACE, atMs: 10 }], claimed: [] };
+    r.audit.intentAnswer = { ok: false, code: "unknown_pending" };
+    await r.sendApp(a, { type: "order", id: 1, order: signed() });
+    await settle();
+    const late = new FakeAppPort();
+    await r.attach(new FakeControl(), late);
+    expect(late.got).toContainEqual({ type: "order_event", event: { type: "order_unresolved", key: revivedKey, command: PLACE } });
   });
 });

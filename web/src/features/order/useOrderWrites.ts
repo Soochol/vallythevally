@@ -60,6 +60,7 @@ interface StatusEntry {
   readonly symbolCode: string | null;
   readonly symbolName: string | null;
   readonly preserveAcrossScope?: boolean;
+  readonly unansweredKey?: string;
 }
 
 const acceptedOrderNo = (command: OrderCommand): string | null => command.state === "accepted" ? command.orderNo : null;
@@ -127,6 +128,12 @@ export function useOrderWrites(
     if (!released) return;
     setStatusEntry((prev) => (prev?.status.text.includes(UNRESOLVED_BAND_TEXT) ? null : prev));
   }, [fenceHeld]);
+  const unansweredKey = statusEntry?.unansweredKey ?? null;
+  const unansweredSettled = useUnresolvedStore((state) => unansweredKey !== null && state.lines[unansweredKey]?.stage === "resolved");
+  useEffect(() => {
+    if (!unansweredSettled) return;
+    setStatusEntry((prev) => (prev?.unansweredKey === unansweredKey ? null : prev));
+  }, [unansweredSettled, unansweredKey]);
   const broker = account?.broker ?? "kiwoom";
   const accountText = accountNumberText(broker, account?.tail ?? null);
   const writeScope = `${account?.state ?? ""}|${accountRef ?? ""}`;
@@ -148,8 +155,8 @@ export function useOrderWrites(
     flushInvalidation();
   }, [windowId, writeScope, flushInvalidation]);
 
-  const setForPlan = useCallback((plan: Pick<Plan<unknown>, "symbolCode" | "symbolName">, next: OrderStatus, preserveAcrossScope = false) => {
-    setStatusEntry({ status: next, symbolCode: plan.symbolCode, symbolName: plan.symbolName, preserveAcrossScope });
+  const setForPlan = useCallback((plan: Pick<Plan<unknown>, "symbolCode" | "symbolName">, next: OrderStatus, preserveAcrossScope = false, unansweredKey?: string) => {
+    setStatusEntry({ status: next, symbolCode: plan.symbolCode, symbolName: plan.symbolName, preserveAcrossScope, ...(unansweredKey === undefined ? {} : { unansweredKey }) });
   }, []);
 
   const locked = webOrderLocked(broker);
@@ -204,7 +211,7 @@ export function useOrderWrites(
             setStatusEntry(null);
             enqueue(plan);
           };
-          setForPlan(plan, statusOfFailure(error, retry, accountText), unanswered);
+          setForPlan(plan, statusOfFailure(error, retry, accountText), unanswered, unanswered ? commandId : undefined);
         }
       } finally {
         pendingWrites.resolve(plan.mark.key, []);

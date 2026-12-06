@@ -15,13 +15,16 @@ import {
   DESK_READY_WAIT_MS,
   DirectAudit,
   JOURNAL_WINDOW_MS,
+  ORDER_SEND_DEADLINE_MS,
   OrderDesk,
+  RESULT_RETRY_MS,
   sameCommand,
   type IntentAnswer,
   type JournalRecord,
   type OrderAudit,
   type OrderSwitchState,
   type OrderTarget,
+  type ResultAnswer,
 } from "./orders";
 import { FakeClock } from "./testkit";
 import type { EngineOrderEvent, EngineOrderWire } from "./types";
@@ -77,7 +80,7 @@ class Audit implements OrderAudit {
   results: { key: string; result: unknown; resolution: unknown }[] = [];
   switches: boolean[] = [];
   intentAnswer: IntentAnswer | ((attempt: number) => IntentAnswer | Promise<IntentAnswer>) = { ok: true, state: "recorded" };
-  resultOk: boolean | ((request: Parameters<OrderAudit["result"]>[0]) => boolean | Promise<boolean>) = true;
+  resultOk: boolean | ResultAnswer | ((request: Parameters<OrderAudit["result"]>[0]) => boolean | ResultAnswer | Promise<boolean | ResultAnswer>) = true;
   switchOk = true;
   open: OrderIntentOpenList | null = { orders: [], claimed: [] };
   onUnresolved: () => Promise<OrderIntentOpenList | null> | null = () => null;
@@ -89,7 +92,7 @@ class Audit implements OrderAudit {
   result = (request: Parameters<OrderAudit["result"]>[0]) => {
     this.results.push({ key: request.idempotencyKey, result: request.result, resolution: request.resolution });
     const ok = typeof this.resultOk === "function" ? this.resultOk(request) : this.resultOk;
-    return Promise.resolve(ok);
+    return Promise.resolve(ok).then((answer): ResultAnswer => (answer === true ? "recorded" : answer === false ? "retry" : answer));
   };
   switchChanged = (signedSwitch: SignedOrderSwitch) => {
     this.switches.push(signedSwitch.enabled);
@@ -118,6 +121,12 @@ function rig() {
   });
   return { clock, storage, audit, sent, broadcasts, port, desk };
 }
+
+const flush = async () => {
+  for (let i = 0; i < 12; i += 1) await Promise.resolve();
+};
+
+const resolutionOf = (signedAtMs: number, orderNo = "0000555", key = KEY): SignedOrderResolution => ({ deviceKey: "D".repeat(43), idempotencyKey: key, orderNo, signedAtMs, signature: "S".repeat(86) });
 
 async function armed() {
   const r = rig();
@@ -278,6 +287,7 @@ describe("주문 데스크: 일지 상태 기계와 불변식", () => {
     ];
     r.audit.open = { orders: [{ origin: "web", idempotencyKey: keySent, command: PLACE, atMs: 3 }], claimed: [] };
     await r.desk.start();
+    await flush();
 
     expect(r.audit.results).toEqual([
       { key: keyClaimed, result: { result: "refused", code: "not_connected" }, resolution: undefined },
@@ -369,17 +379,22 @@ describe("주문 데스크: 일지 상태 기계와 불변식", () => {
     expect(r.audit.results.at(-1)).toEqual({ key: KEY, result: { result: "unknown" }, resolution: undefined });
 
     const resolution: SignedOrderResolution = { deviceKey: "D".repeat(43), idempotencyKey: KEY, orderNo: "0000555", signedAtMs: 9, signature: "S".repeat(86) };
-    r.audit.resultOk = false;
     r.desk.resolve(r.port, 7, resolution);
     expect(r.sent.at(-1)).toEqual({ type: "resolve_order", key: KEY, orderNo: "0000555" });
     await r.desk.onEvent({ type: "order_resolved", key: KEY, orderNo: "0000555", by: "user" });
     expect(r.port.dones).toEqual([7]);
-    expect(r.storage.records[0]?.state).toBe("settled");
-
-    r.audit.resultOk = true;
-    await r.desk.place(r.port, 8, signed(PLACE, OTHER));
-    expect(r.storage.records.find((record) => record.key === KEY)?.state).toBe("reported");
+    expect(r.storage.records[0]?.state).toBe("reported");
+    expect(r.broadcasts).toContainEqual({ type: "order_resolved", key: KEY, orderNo: "0000555", by: "user" });
     expect(r.audit.results.filter((item) => item.key === KEY).at(-1)).toEqual({ key: KEY, result: { result: "resolved", orderNo: "0000555", by: "user" }, resolution });
+
+    r.audit.resultOk = false;
+    await r.desk.place(r.port, 8, signed(PLACE, OTHER));
+    await r.desk.onEvent({ type: "order_result", key: OTHER, outcome: accepted("0000666") });
+    expect(r.storage.records.find((record) => record.key === OTHER)?.state).toBe("settled");
+    r.audit.resultOk = true;
+    r.clock.advance(RESULT_RETRY_MS);
+    await flush();
+    expect(r.storage.records.find((record) => record.key === OTHER)?.state).toBe("reported");
   });
 
   test("확정하려는 키가 대조 중이 아니면 거절로 답한다", async () => {
@@ -428,6 +443,201 @@ describe("주문 데스크: 일지 상태 기계와 불변식", () => {
   });
 });
 
+describe("결과 보고 뒤에만 울타리를 풀고 주문 대기 경로를 막지 않는다", () => {
+  async function manualUnknown() {
+    const r = await armed();
+    await r.desk.place(r.port, 1, signed(PLACE));
+    await r.desk.onEvent({ type: "order_result", key: KEY, outcome: refused("unknown", true) });
+    await flush();
+    r.broadcasts.length = 0;
+    return r;
+  }
+
+  test("사용자 확정 보고가 일시 실패하면 방송·done 없이 실패로 답하고, 낡은 서명은 버리며, 새 서명으로 다시 확정하면 엔진에 다시 보내지 않고 보고 뒤 방송한다", async () => {
+    const r = await manualUnknown();
+    let serverUp = false;
+    r.audit.resultOk = (request) => {
+      if (request.resolution && r.clock.nowMs - request.resolution.signedAtMs > 30_000) return "resign";
+      return serverUp ? "recorded" : "retry";
+    };
+    r.desk.resolve(r.port, 7, resolutionOf(r.clock.nowMs));
+    await r.desk.onEvent({ type: "order_resolved", key: KEY, orderNo: "0000555", by: "user" });
+    await flush();
+    expect(r.port.dones).toEqual([]);
+    expect(r.port.fails).toEqual([[7, "rejected"]]);
+    expect(r.broadcasts.filter((event) => event.type === "order_resolved")).toEqual([]);
+    expect(r.storage.records[0]).toMatchObject({ state: "settled", auditResult: { result: "resolved", orderNo: "0000555", by: "user" } });
+
+    r.clock.advance(31_000);
+    await flush();
+    serverUp = true;
+    r.clock.advance(60_000);
+    await flush();
+    expect(r.storage.records[0]?.state).toBe("settled");
+    expect(r.storage.records[0]?.resolution).toBeUndefined();
+    const attempts = r.audit.results.length;
+    r.clock.advance(120_000);
+    await flush();
+    expect(r.audit.results.length).toBe(attempts);
+    expect(r.broadcasts.filter((event) => event.type === "order_resolved")).toEqual([]);
+    expect(r.desk.replayEvents()).toEqual([{ type: "order_unresolved", key: KEY, command: PLACE }]);
+
+    const fresh = resolutionOf(r.clock.nowMs);
+    const sentBefore = r.sent.length;
+    r.desk.resolve(r.port, 8, fresh);
+    await flush();
+    expect(r.sent.length).toBe(sentBefore);
+    expect(r.audit.results.at(-1)).toEqual({ key: KEY, result: { result: "resolved", orderNo: "0000555", by: "user" }, resolution: fresh });
+    expect(r.port.dones).toEqual([8]);
+    expect(r.broadcasts).toContainEqual({ type: "order_resolved", key: KEY, orderNo: "0000555", by: "user" });
+    expect(r.storage.records[0]?.state).toBe("reported");
+    expect(r.desk.replayEvents()).toEqual([]);
+  });
+
+  test("두 탭이 같은 주문을 동시에 확정하면 엔진에는 한 번 보내고 보고가 끝난 뒤 두 탭 모두에 done을 준다", async () => {
+    const r = await manualUnknown();
+    const other = new FakePort();
+    r.desk.resolve(r.port, 1, resolutionOf(r.clock.nowMs));
+    r.desk.resolve(other, 2, resolutionOf(r.clock.nowMs + 1));
+    expect(r.sent.filter((command) => command.type === "resolve_order")).toHaveLength(1);
+    await r.desk.onEvent({ type: "order_resolved", key: KEY, orderNo: "0000555", by: "user" });
+    await flush();
+    expect(r.port.dones).toEqual([1]);
+    expect(other.dones).toEqual([2]);
+    expect(r.audit.results.at(-1)?.resolution).toEqual(resolutionOf(r.clock.nowMs + 1));
+  });
+
+  test("의도가 409 device_key_required면 엔진에 보내지 않고 기록되지 않은 의도에 가짜 결과를 보고하지 않는다", async () => {
+    const clock = new FakeClock();
+    const storage = new Storage();
+    storage.switchState = { enabled: true, signedAtMs: 5 };
+    const paths: string[] = [];
+    const sent: EngineOrderWire[] = [];
+    const port = new FakePort();
+    const desk = new OrderDesk<FakePort>({
+      now: () => clock.nowMs,
+      send: (command) => sent.push(command),
+      audit: new DirectAudit({
+        baseUrl: "https://app.synthetic.test",
+        fetch: (url) => {
+          const path = new URL(url).pathname;
+          paths.push(path);
+          const intent = path === "/v1/orders/intent";
+          return Promise.resolve({ status: intent ? 409 : 200, text: () => Promise.resolve(intent ? '{"code":"device_key_required"}' : '{"orders":[],"claimed":[]}') });
+        },
+        setTimer: clock.setTimer,
+        clearTimer: clock.clearTimer,
+      }),
+      journal: new StoreOrderJournal(storage, () => clock.nowMs),
+      switchStore: { load: storage.engineOrderSwitch, save: storage.saveEngineOrderSwitch },
+      broadcast: () => undefined,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    await desk.start();
+    await desk.place(port, 1, signed(PLACE));
+    await flush();
+    expect(paths.filter((path) => path === "/v1/orders/intent")).toHaveLength(1);
+    expect(paths.filter((path) => path === "/v1/orders/result")).toEqual([]);
+    expect(sent.filter((command) => command.type === "place_order")).toEqual([]);
+    expect(port.results).toEqual([{ id: 1, key: KEY, outcome: refused("bad_signature") }]);
+    expect(storage.records).toEqual([]);
+  });
+
+  test("느린 감사 보고가 있어도 시작과 새 주문은 그 보고를 기다리지 않는다", async () => {
+    const r = rig();
+    r.storage.switchState = { enabled: true, signedAtMs: 5 };
+    r.storage.records = [
+      { key: "order-key-0000000041", command: PLACE, atMs: 4, state: "settled", outcome: accepted("0000441"), auditResult: { result: "accepted", orderNo: "0000441" } },
+      { key: "order-key-0000000042", command: PLACE, atMs: 4, state: "settled", outcome: accepted("0000442"), auditResult: { result: "accepted", orderNo: "0000442" } },
+    ];
+    r.audit.resultOk = () => new Promise<boolean>(() => undefined);
+    void r.desk.start();
+    await flush();
+    expect(r.desk.currentStage).toBe("ready");
+    void r.desk.place(r.port, 1, signed(PLACE));
+    await flush();
+    expect(r.sent.at(-1)).toEqual({ type: "place_order", key: KEY, command: PLACE });
+  });
+
+  test("의도 기록이 주문 대기 한도 안에 끝나지 않으면 엔진에 보내지 않고 연결 안 됨으로 답한다", async () => {
+    const r = await armed();
+    r.audit.intentAnswer = (attempt) => {
+      r.clock.advance(attempt === 1 ? ORDER_SEND_DEADLINE_MS - 1 : 2);
+      return attempt === 1 ? { ok: false, code: "not_connected" } : { ok: true, state: "duplicate" };
+    };
+    await r.desk.place(r.port, 1, signed(PLACE));
+    await flush();
+    expect(r.sent).toEqual([]);
+    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: refused("not_connected") }]);
+    expect(r.audit.results).toEqual([{ key: KEY, result: { result: "refused", code: "not_connected" }, resolution: undefined }]);
+  });
+
+  test("준비 중 스위치 켜기 뒤에 줄 선 주문은 스위치가 켜진 뒤 처리한다", async () => {
+    const r = rig();
+    let releaseOpen!: (list: OrderIntentOpenList | null) => void;
+    let unresolvedAsked!: () => void;
+    const asked = new Promise<void>((resolve) => (unresolvedAsked = resolve));
+    r.audit.onUnresolved = () =>
+      new Promise<OrderIntentOpenList | null>((resolve) => {
+        releaseOpen = resolve;
+        unresolvedAsked();
+      });
+    const starting = r.desk.start();
+    void r.desk.setSwitch(r.port, 1, switchSigned(true, 20));
+    void r.desk.place(r.port, 2, signed(PLACE));
+    await asked;
+    releaseOpen({ orders: [], claimed: [] });
+    await starting;
+    await flush();
+    expect(r.port.dones).toEqual([1]);
+    expect(r.port.results).toEqual([]);
+    expect(r.sent.at(-1)).toEqual({ type: "place_order", key: KEY, command: PLACE });
+  });
+
+  test("되살린 주문·엔진 밖 주문·수동 확인 대상을 새 탭에 다시 알릴 목록으로 쥐고, 결과가 보고되면 뺀다", async () => {
+    const r = await armed();
+    const webKey = "order-key-0000000091";
+    const appKey = "order-key-0000000092";
+    r.audit.open = {
+      orders: [
+        { origin: "web", idempotencyKey: webKey, command: PLACE, atMs: 10 },
+        { origin: "app", idempotencyKey: appKey, command: PLACE, atMs: 11 },
+      ],
+      claimed: [],
+    };
+    r.audit.intentAnswer = { ok: false, code: "unknown_pending" };
+    await r.desk.place(r.port, 1, signed(PLACE));
+    await flush();
+    expect(r.desk.replayEvents()).toEqual([
+      { type: "order_unresolved", key: webKey, command: PLACE },
+      { type: "order_unresolved", key: appKey, command: PLACE },
+      { type: "order_outside_engine", key: appKey },
+    ]);
+    await r.desk.onEvent({ type: "order_manual", key: webKey });
+    expect(r.desk.replayEvents()[1]).toEqual({ type: "order_manual", key: webKey });
+    await r.desk.onEvent({ type: "order_resolved", key: webKey, orderNo: null, by: "probe" });
+    await flush();
+    expect(r.audit.results.at(-1)).toEqual({ key: webKey, result: { result: "resolved", by: "probe" }, resolution: undefined });
+    expect(r.desk.replayEvents()).toEqual([
+      { type: "order_unresolved", key: appKey, command: PLACE },
+      { type: "order_outside_engine", key: appKey },
+    ]);
+  });
+
+  test("첫 의도가 duplicate면 결과 모름으로 답하고 엔진 밖 주문으로 알려 확인 중에 멈추지 않는다", async () => {
+    const r = await armed();
+    r.audit.intentAnswer = { ok: true, state: "duplicate" };
+    await r.desk.place(r.port, 1, signed(PLACE));
+    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: refused("unknown", true) }]);
+    expect(r.broadcasts).toEqual([
+      { type: "order_unresolved", key: KEY, command: PLACE },
+      { type: "order_outside_engine", key: KEY },
+    ]);
+    expect(r.sent).toEqual([]);
+  });
+});
+
 describe("직접 감사 호출", () => {
   test("네 경로를 credentials: include로 직접 부르고 응답·오류·시간 초과를 옮긴다", async () => {
     const clock = new FakeClock();
@@ -461,11 +671,11 @@ describe("직접 감사 호출", () => {
     expect(await audit.intent(req)).toEqual({ ok: false, code: "not_connected" });
 
     next = { status: 204, body: "" };
-    expect(await audit.result({ idempotencyKey: KEY, result: { result: "duplicate" } })).toBe(true);
+    expect(await audit.result({ idempotencyKey: KEY, result: { result: "duplicate" } })).toBe("recorded");
     next = { status: 404, body: "" };
-    expect(await audit.result({ idempotencyKey: KEY, result: { result: "refused", code: "not_connected" } })).toBe(true);
+    expect(await audit.result({ idempotencyKey: KEY, result: { result: "refused", code: "not_connected" } })).toBe("recorded");
     next = "fail";
-    expect(await audit.result({ idempotencyKey: KEY, result: { result: "duplicate" } })).toBe(false);
+    expect(await audit.result({ idempotencyKey: KEY, result: { result: "duplicate" } })).toBe("retry");
 
     next = { status: 204, body: "" };
     expect(await audit.switchChanged(switchSigned(true))).toBe(true);
@@ -477,7 +687,31 @@ describe("직접 감사 호출", () => {
     next = "hang";
     const timed = audit.result({ idempotencyKey: KEY, result: { result: "duplicate" } });
     clock.advance(AUDIT_TIMEOUT_MS);
-    expect(await timed).toBe(false);
+    expect(await timed).toBe("retry");
+  });
+
+  test("409 device_key_required 의도는 not_connected가 아닌 서명 거절이고, 결과 보고는 기록·재시도·재서명으로 나뉜다", async () => {
+    let next: { status: number; body: string } = { status: 409, body: '{"code":"device_key_required"}' };
+    const audit = new DirectAudit({
+      baseUrl: "https://app.synthetic.test",
+      fetch: () => {
+        const reply = next;
+        return Promise.resolve({ status: reply.status, text: () => Promise.resolve(reply.body) });
+      },
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+    });
+    expect(await audit.intent({ order: signed(PLACE), origin: "web" })).toEqual({ ok: false, code: "bad_signature" });
+    const request = { idempotencyKey: KEY, result: { result: "resolved", orderNo: "0000555", by: "user" } as const, resolution: resolutionOf(9) };
+    expect(await audit.result(request)).toBe("resign");
+    next = { status: 401, body: '{"code":"stale_signature"}' };
+    expect(await audit.result(request)).toBe("resign");
+    next = { status: 401, body: '{"code":"bad_signature"}' };
+    expect(await audit.result(request)).toBe("resign");
+    next = { status: 409, body: '{"code":"result_conflict"}' };
+    expect(await audit.result(request)).toBe("recorded");
+    next = { status: 503, body: "" };
+    expect(await audit.result(request)).toBe("retry");
   });
 });
 

@@ -111,8 +111,6 @@ export class EngineService {
   private readonly sessionViews = new Map<string, EngineAppEvent>();
   private readonly accountViews = new Map<string, EngineAppEvent>();
   private seatsView: EngineAppEvent | null = null;
-  private readonly unresolvedKeys = new Set<string>();
-  private readonly manualKeys = new Set<string>();
   private readonly seatMap = new Map<string, string>();
   private readonly batcher: MarketBatcher;
   private endpoints: EngineEndpoints | null = null;
@@ -358,8 +356,7 @@ export class EngineService {
     if (this.orderDesk?.currentSwitch !== null && this.orderDesk?.currentSwitch !== undefined) {
       port.postMessage({ type: "order_event", event: { type: "order_switch", enabled: this.orderDesk.currentSwitch } });
     }
-    for (const key of this.unresolvedKeys) port.postMessage({ type: "order_event", event: { type: "order_unresolved", key } });
-    for (const key of this.manualKeys) port.postMessage({ type: "order_event", event: { type: "order_manual", key } });
+    for (const event of this.orderDesk?.replayEvents() ?? []) port.postMessage({ type: "order_event", event });
   }
 
   private async appCommand(port: AppPort, command: EngineAppCommand): Promise<void> {
@@ -406,8 +403,6 @@ export class EngineService {
     this.sessionViews.clear();
     this.accountViews.clear();
     this.seatsView = null;
-    this.unresolvedKeys.clear();
-    this.manualKeys.clear();
     this.seatMap.clear();
     this.queryDesk?.lock();
     this.orderDesk?.lock();
@@ -473,15 +468,6 @@ export class EngineService {
     }
     if (ORDER_EVENT_TYPES.includes(event.type)) {
       const orderEvent = event as EngineOrderEvent;
-      if (orderEvent.type === "order_unresolved") this.unresolvedKeys.add(orderEvent.key);
-      if (orderEvent.type === "order_manual") {
-        this.unresolvedKeys.add(orderEvent.key);
-        this.manualKeys.add(orderEvent.key);
-      }
-      if (orderEvent.type === "order_resolved" || orderEvent.type === "order_outside_engine") {
-        this.unresolvedKeys.delete(orderEvent.key);
-        this.manualKeys.delete(orderEvent.key);
-      }
       if (this.queryDesk?.onEvent(orderEvent)) return;
       void this.orderDesk?.onEvent(orderEvent);
       return;
