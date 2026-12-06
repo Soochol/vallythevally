@@ -8,6 +8,7 @@ use std::process::ExitCode;
 use domain::KstTime;
 use serde::{Deserialize, Serialize};
 use server::clock::Clock;
+use server::history::DataKind;
 
 use crate::args::Arguments;
 use crate::collect::config::process_variables;
@@ -79,6 +80,8 @@ pub struct HistoryStatus {
     pub updated_at_unix: i64,
     pub phase: HistoryPhase,
     pub seals: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub unsealed_floors: BTreeMap<String, String>,
     pub nightly: NightlyStatus,
     pub backfill: BackfillStatus,
     pub pending_adjustments: usize,
@@ -95,6 +98,18 @@ struct StatusJsonView<'a> {
     stale: bool,
     age_secs: Option<i64>,
     status: Option<&'a HistoryStatus>,
+}
+
+pub fn parse_kind_name(name: &str) -> Option<DataKind> {
+    match name {
+        "minute" => Some(DataKind::Minute),
+        "daily" => Some(DataKind::Daily),
+        "investor" => Some(DataKind::Investor),
+        "program" => Some(DataKind::Program),
+        "foreign_holding" => Some(DataKind::ForeignHolding),
+        "credit" => Some(DataKind::Credit),
+        _ => None,
+    }
 }
 
 pub fn write_status(state_dir: &Path, status: &HistoryStatus) -> io::Result<()> {
@@ -244,6 +259,7 @@ mod tests {
             updated_at_unix,
             phase: HistoryPhase::Backfill,
             seals,
+            unsealed_floors: BTreeMap::new(),
             nightly: NightlyStatus { target_day: Some("20261106".to_owned()), kinds },
             backfill: BackfillStatus {
                 stage: Some("daily".to_owned()),

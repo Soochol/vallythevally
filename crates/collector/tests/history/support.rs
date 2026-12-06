@@ -152,6 +152,7 @@ pub struct SyntheticState {
     pub index_minute_sentinel_on_page2: bool,
     pub multi_page_backfill: bool,
     pub minute_pages_override: HashMap<String, Vec<MinutePageSpec>>,
+    pub investor_page_limit: HashMap<(String, String, String), usize>,
     pub empty_credit_codes: HashSet<String>,
     pub delay: Duration,
     pub stop_after_calls: Option<(usize, watch::Sender<bool>)>,
@@ -225,6 +226,7 @@ impl Transport for SyntheticTransport {
             let target_code = body_json
                 .get("stk_cd")
                 .or_else(|| body_json.get("inds_cd"))
+                .or_else(|| body_json.get("dt"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
             let should_fail = st.fail_rules.iter().any(|(fail_api, fail_code)| {
@@ -337,7 +339,7 @@ fn build_synthetic_response(st: &SyntheticState, api_id: &str, req: &Value, next
                 };
             }
             let page = next_key.and_then(|k| k.strip_prefix("p")).and_then(|n| n.parse::<usize>().ok()).unwrap_or(1);
-            if let Some(pages) = st.minute_pages_override.get(plain) {
+            if let Some(pages) = st.minute_pages_override.get(stk_cd).or_else(|| st.minute_pages_override.get(plain)) {
                 if let Some((spec_rows, next)) = pages.get(page - 1) {
                     let rows: Vec<Value> = spec_rows
                         .iter()
@@ -464,14 +466,27 @@ fn build_synthetic_response(st: &SyntheticState, api_id: &str, req: &Value, next
                     body: json!({"return_code": 0, "return_msg": "정상", "stk_invsr_orgn_chart": []}).to_string(),
                 };
             }
-            let rows: Vec<Value> = days
+            let filtered: Vec<KstDate> = days.into_iter().filter(|&d| dt.is_none_or(|bound| d <= bound)).collect();
+            let trde_tp = req["trde_tp"].as_str().unwrap_or("1").to_owned();
+            let amt_qty_tp = req["amt_qty_tp"].as_str().unwrap_or("1").to_owned();
+            let key = (stk_cd.to_owned(), trde_tp, amt_qty_tp);
+            let (slice, next) = if let Some(&limit) = st.investor_page_limit.get(&key) {
+                let page = next_key.and_then(|k| k.strip_prefix("p")).and_then(|n| n.parse::<usize>().ok()).unwrap_or(1);
+                let start = (page - 1) * limit;
+                let end = (start + limit).min(filtered.len());
+                let slice = if start < filtered.len() { &filtered[start..end] } else { &[] };
+                let next = (end < filtered.len()).then(|| format!("p{}", page + 1));
+                (slice, next)
+            } else {
+                (&filtered[..], None)
+            };
+            let rows: Vec<Value> = slice
                 .iter()
-                .filter(|&&d| dt.is_none_or(|bound| d <= bound))
                 .map(|&day| json!({"dt": day.yyyymmdd(), "ind_invsr": "11", "frgnr_invsr": "22", "orgn": "33"}))
                 .collect();
             HttpResponse {
                 status: 200,
-                next_key: None,
+                next_key: next,
                 body: json!({"return_code": 0, "return_msg": "정상", "stk_invsr_orgn_chart": rows}).to_string(),
             }
         }

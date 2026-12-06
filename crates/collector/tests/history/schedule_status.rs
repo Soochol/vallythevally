@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -119,10 +120,11 @@ async fn boundary_drops_bad_and_overflow_rows_without_failing_stock() {
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 4);
     let mut retry = NightlyRetryState::default();
+    let mut floors = BTreeMap::new();
     let (_tx, mut shutdown) = watch::channel(false);
 
     let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: target_day };
-    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
+    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
     assert!(matches!(outcome, NightlyOutcome::Done { last_error: None, .. }));
     let seals = writer.reader().seals().await.unwrap();
     assert_eq!(seals.len(), 6);

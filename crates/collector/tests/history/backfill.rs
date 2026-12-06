@@ -14,17 +14,20 @@ use collector::history::backfill::{
 };
 use collector::history::client::{FetchError, HistoryClient};
 use collector::history::config::RunConfig;
+use collector::history::fetch::fetch_paged;
 use collector::history::run::{FetchContext, HistoryRuntime, run_daemon};
 use collector::history::schedule::observation_days_back;
 use collector::history::status::{HistoryPhase, read_status};
-use collector::history::wire::{ERROR_KIND_DAILY_LIMIT, ERROR_KIND_HEADER, FETCH_PATH, HistoryFetchRequest, HistoryRequestKind};
+use collector::history::wire::{
+    ERROR_KIND_DAILY_LIMIT, ERROR_KIND_HEADER, FETCH_PATH, HistoryFetchRequest, HistoryPayload, HistoryRequestKind,
+};
 use domain::{Feed, IndexCode, KstDate, Ohlcv, Price, Venue, Volume};
 use futures::future::BoxFuture;
 use rest_pool::{LaneSpec, PoolSettings, RestPool};
 use serde_json::json;
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure};
 use server::clock::{Clock, kst};
-use server::history::{DailyBar, DataKind, FillBound, HistoryReader, HistoryWriter, Series};
+use server::history::{DailyBar, DataKind, FillBound, HistoryReader, HistoryWriter, InvestorSide, InvestorUnit, Series, SeriesRead};
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use server::kiwoom::wire::MillionWon;
 use server::screener::store::{DayBar, Store, Write as ScreenerWrite};
@@ -34,6 +37,31 @@ use crate::support::{
     SyntheticState, SyntheticTransport, TestRig, base_price_won, code, d, load_test_calendar, make_lane, spawn_answer_router, to_universe_stocks,
     write_calendar_cache, write_test_listing, write_test_turnover,
 };
+
+async fn seal_all(writer: &HistoryWriter, day: KstDate) {
+    for kind in DataKind::ALL {
+        writer.advance_seal(kind, day).await.unwrap();
+    }
+}
+
+fn daily_limit_response() -> axum::response::Response {
+    let mut resp = (
+        StatusCode::SERVICE_UNAVAILABLE,
+        Json(ApiError {
+            error: ApiErrorBody {
+                code: ApiErrorCode::KiwoomUnavailable,
+                message: "[1701] 일일 조회 한도 초과".to_owned(),
+                reason: Some(ApiErrorReason::RateLimited),
+                retry_at: None,
+                manual_action_required: false,
+                link_closure: LinkClosure::NotClosed,
+            },
+        }),
+    )
+        .into_response();
+    resp.headers_mut().insert(HeaderName::from_static(ERROR_KIND_HEADER), HeaderValue::from_static(ERROR_KIND_DAILY_LIMIT));
+    resp
+}
 
 #[tokio::test]
 async fn backfill_runs_shallow_stage_first_in_turnover_order_resumes_sets_earliest_uses_screener_copy_and_stops_on_daily_limit() {
@@ -76,22 +104,14 @@ async fn backfill_runs_shallow_stage_first_in_turnover_order_resumes_sets_earlie
     }
 
     let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
-    for kind in DataKind::ALL {
-        writer.advance_seal(kind, latest).await.unwrap();
-    }
+    seal_all(&writer, latest).await;
     let mut progress = writer.reader().fill_progress_all().await.unwrap();
     let imported = import_screener_copy(&writer, &screener_path, &universe, latest, &mut progress).await.unwrap();
     assert_eq!(imported, ScreenerImportOutcome::Imported(3));
 
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 1);
-    let scope = BackfillScope {
-        calendar: &calendar,
-        data_dir: &rig.data_dir,
-        shared_dir: &rig.shared_dir,
-        universe: &universe,
-        latest_closed_day: latest,
-    };
+    let scope = BackfillScope { calendar: &calendar, data_dir: &rig.data_dir, shared_dir: &rig.shared_dir, universe: &universe, latest_closed_day: latest };
     let partial = run_backfill_pass(&writer, &ctx, scope, &mut stop_rx, |_| {}).await.unwrap();
     assert!(matches!(partial, BackfillOutcome::Shutdown(_)));
     let mid_progress = writer.reader().fill_progress_all().await.unwrap();
@@ -150,9 +170,7 @@ async fn backfill_runs_shallow_stage_first_in_turnover_order_resumes_sets_earlie
     write_test_listing(&limit_data, 20261106, &[("005930", false)]);
     {
         let w = HistoryWriter::open(&limit_db).await.unwrap();
-        for kind in DataKind::ALL {
-            w.advance_seal(kind, latest).await.unwrap();
-        }
+        seal_all(&w, latest).await;
     }
     let limit_hits = Arc::new(AtomicUsize::new(0));
     let limit_app = Router::new()
@@ -160,22 +178,7 @@ async fn backfill_runs_shallow_stage_first_in_turnover_order_resumes_sets_earlie
             FETCH_PATH,
             post(|State(hits): State<Arc<AtomicUsize>>| async move {
                 hits.fetch_add(1, Ordering::SeqCst);
-                let mut resp = (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Json(ApiError {
-                        error: ApiErrorBody {
-                            code: ApiErrorCode::KiwoomUnavailable,
-                            message: "[1701] 일일 조회 한도 초과".to_owned(),
-                            reason: Some(ApiErrorReason::RateLimited),
-                            retry_at: None,
-                            manual_action_required: false,
-                            link_closure: LinkClosure::NotClosed,
-                        },
-                    }),
-                )
-                    .into_response();
-                resp.headers_mut().insert(HeaderName::from_static(ERROR_KIND_HEADER), HeaderValue::from_static(ERROR_KIND_DAILY_LIMIT));
-                resp
+                daily_limit_response()
             }),
         )
         .with_state(Arc::clone(&limit_hits));
@@ -236,19 +239,11 @@ async fn backfill_completes_concurrently_with_max_in_flight_four() {
     write_test_turnover(&rig.data_dir, 20261106, &[("005930", 900), ("000660", 500), ("035420", 300), ("051910", 100)]);
     let calendar = load_test_calendar(&rig.data_dir).await;
     let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
-    for kind in DataKind::ALL {
-        writer.advance_seal(kind, latest).await.unwrap();
-    }
+    seal_all(&writer, latest).await;
 
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 4);
-    let scope = BackfillScope {
-        calendar: &calendar,
-        data_dir: &rig.data_dir,
-        shared_dir: &rig.shared_dir,
-        universe: &universe,
-        latest_closed_day: latest,
-    };
+    let scope = BackfillScope { calendar: &calendar, data_dir: &rig.data_dir, shared_dir: &rig.shared_dir, universe: &universe, latest_closed_day: latest };
     let (_tx, mut shutdown) = watch::channel(false);
     let outcome = run_backfill_pass(&writer, &ctx, scope, &mut shutdown, |_| {}).await.unwrap();
     let BackfillOutcome::Complete(status) = outcome else {
@@ -275,9 +270,7 @@ async fn daily_limit_stops_only_backfill_while_nightly_still_runs_when_evening_o
     write_test_listing(&data_dir, 20261105, &[("005930", false)]);
     {
         let w = HistoryWriter::open(&db_path).await.unwrap();
-        for kind in DataKind::ALL {
-            w.advance_seal(kind, day1).await.unwrap();
-        }
+        seal_all(&w, day1).await;
     }
 
     let clock = Clock::frozen(kst(day2, 2, 0, 0));
@@ -302,22 +295,7 @@ async fn daily_limit_stops_only_backfill_while_nightly_still_runs_when_evening_o
         let gate = Arc::clone(&gate);
         async move {
             if gate.load(Ordering::SeqCst) {
-                let mut resp = (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    Json(ApiError {
-                        error: ApiErrorBody {
-                            code: ApiErrorCode::KiwoomUnavailable,
-                            message: "[1701] 일일 조회 한도 초과".to_owned(),
-                            reason: Some(ApiErrorReason::RateLimited),
-                            retry_at: None,
-                            manual_action_required: false,
-                            link_closure: LinkClosure::NotClosed,
-                        },
-                    }),
-                )
-                    .into_response();
-                resp.headers_mut().insert(HeaderName::from_static(ERROR_KIND_HEADER), HeaderValue::from_static(ERROR_KIND_DAILY_LIMIT));
-                return resp;
+                return daily_limit_response();
             }
             next.run(req).await
         }
@@ -439,19 +417,11 @@ async fn minute_backfill_drops_split_boundary_day_and_never_advances_filled_from
     let rig = TestRig::new(state, clock.clone(), 1);
     let calendar = load_test_calendar(&rig.data_dir).await;
     let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
-    for kind in DataKind::ALL {
-        writer.advance_seal(kind, latest).await.unwrap();
-    }
+    seal_all(&writer, latest).await;
 
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 1);
-    let scope = BackfillScope {
-        calendar: &calendar,
-        data_dir: &rig.data_dir,
-        shared_dir: &rig.shared_dir,
-        universe: &universe,
-        latest_closed_day: latest,
-    };
+    let scope = BackfillScope { calendar: &calendar, data_dir: &rig.data_dir, shared_dir: &rig.shared_dir, universe: &universe, latest_closed_day: latest };
 
     let stage1 = run_backfill_pass(&writer, &ctx, scope, &mut stop_rx, |_| {}).await.unwrap();
     assert!(matches!(stage1, BackfillOutcome::Shutdown(_)));
@@ -563,13 +533,7 @@ async fn backfill_partial_failure_does_not_mark_complete_and_retries_after_backo
         let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
         let client = HistoryClient::new(rig.socket.clone());
         let ctx = FetchContext::new(&client, &clock, 2);
-        let scope = BackfillScope {
-            calendar: &calendar,
-            data_dir: &rig.data_dir,
-            shared_dir: &rig.shared_dir,
-            universe: &universe,
-            latest_closed_day: latest,
-        };
+        let scope = BackfillScope { calendar: &calendar, data_dir: &rig.data_dir, shared_dir: &rig.shared_dir, universe: &universe, latest_closed_day: latest };
         let (_tx, mut shutdown) = watch::channel(false);
         let outcome = run_backfill_pass(&writer, &ctx, scope, &mut shutdown, |_| {}).await.unwrap();
         assert!(
@@ -633,19 +597,11 @@ async fn credit_backfill_stops_immediately_on_empty_credit_page_even_with_next_k
     let rig = TestRig::new(state, clock.clone(), 1);
     let calendar = load_test_calendar(&rig.data_dir).await;
     let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
-    for kind in DataKind::ALL {
-        writer.advance_seal(kind, latest).await.unwrap();
-    }
+    seal_all(&writer, latest).await;
 
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 2);
-    let scope = BackfillScope {
-        calendar: &calendar,
-        data_dir: &rig.data_dir,
-        shared_dir: &rig.shared_dir,
-        universe: &universe,
-        latest_closed_day: latest,
-    };
+    let scope = BackfillScope { calendar: &calendar, data_dir: &rig.data_dir, shared_dir: &rig.shared_dir, universe: &universe, latest_closed_day: latest };
     let (_tx, mut shutdown) = watch::channel(false);
     let outcome = run_backfill_pass(&writer, &ctx, scope, &mut shutdown, |_| {}).await.unwrap();
     assert!(matches!(outcome, BackfillOutcome::Complete(_)));
@@ -751,4 +707,167 @@ async fn busy_and_1700_never_trigger_daily_limit_while_1701_with_halted_or_no_to
     assert!(matches!(err_1701, FetchError::DailyLimit(_)), "1701 with Halted + NoToken siblings must return DailyLimit: {err_1701:?}");
     assert_eq!(http_hits.load(Ordering::SeqCst), 1, "DailyLimit must return immediately on first attempt without cooling retries");
     srv_1701.abort();
+}
+
+#[tokio::test]
+async fn program_stage_failure_does_not_advance_filled_from_past_failed_day() {
+    let (d1, d2, d3) = (d(2026, 11, 4), d(2026, 11, 5), d(2026, 11, 6));
+    let spec = vec![("005930", false)];
+    let universe = to_universe_stocks(&spec);
+    let state = SyntheticState {
+        stock_codes: vec!["005930".to_owned()],
+        trading_days: vec![d1, d2, d3],
+        fail_rules: vec![("ka90004".to_owned(), Some(d2.yyyymmdd()))],
+        ..SyntheticState::default()
+    };
+    let clock = Clock::frozen(kst(d3, 21, 0, 0));
+    let rig = TestRig::new(state, clock.clone(), 2);
+    let calendar = load_test_calendar(&rig.data_dir).await;
+    let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+    seal_all(&writer, d3).await;
+    let client = HistoryClient::new(rig.socket.clone());
+    let ctx = FetchContext::new(&client, &clock, 2);
+    let scope = BackfillScope { calendar: &calendar, data_dir: &rig.data_dir, shared_dir: &rig.shared_dir, universe: &universe, latest_closed_day: d3 };
+
+    let (_tx1, mut rx1) = watch::channel(false);
+    let out1 = run_backfill_pass(&writer, &ctx, scope, &mut rx1, |_| {}).await.unwrap();
+    assert!(matches!(out1, BackfillOutcome::Partial { .. }), "{out1:?}");
+    let prog_bound = writer.reader().fill_bound(Series::Program(code("005930"), Venue::Krx)).await.unwrap();
+    assert_eq!(prog_bound, Some(FillBound { filled_from: d3, earliest: None }));
+
+    rig.transport.state.lock().unwrap().fail_rules.clear();
+    let (_tx2, mut rx2) = watch::channel(false);
+    let out2 = run_backfill_pass(&writer, &ctx, scope, &mut rx2, |_| {}).await.unwrap();
+    assert!(matches!(out2, BackfillOutcome::Complete(_)), "{out2:?}");
+    let SeriesRead::History { rows, .. } = writer.reader().program_days(code("005930"), Venue::Krx, d1, d3).await.unwrap() else {
+        panic!("expected program history");
+    };
+    assert_eq!(rows.iter().map(|r| r.day).collect::<Vec<_>>(), vec![d1, d2, d3]);
+}
+
+#[tokio::test]
+async fn investor_backfill_advances_filled_from_only_to_shallowest_stopped_combo() {
+    let latest = d(2026, 11, 6);
+    let clock = Clock::frozen(kst(latest, 21, 0, 0));
+    let setup = TestRig::new(SyntheticState::default(), clock.clone(), 1);
+    let cal = load_test_calendar(&setup.data_dir).await;
+    let days: Vec<KstDate> = [125, 124, 123, 122, 121, 120, 119, 118, 117, 116, 1]
+        .into_iter()
+        .map(|n| observation_days_back(&cal, latest, n))
+        .collect();
+    let (d0, d1, d5, d10) = (days[0], days[1], days[5], days[10]);
+    drop(setup);
+
+    let spec = vec![("005930", false)];
+    let universe = to_universe_stocks(&spec);
+    let limits = HashMap::from([
+        (("005930".to_owned(), "1".to_owned(), "1".to_owned()), 10),
+        (("005930".to_owned(), "1".to_owned(), "2".to_owned()), 6),
+        (("005930".to_owned(), "2".to_owned(), "1".to_owned()), 6),
+        (("005930".to_owned(), "2".to_owned(), "2".to_owned()), 6),
+    ]);
+    let state = SyntheticState {
+        stock_codes: vec!["005930".to_owned()],
+        trading_days: days.clone(),
+        investor_page_limit: limits,
+        ..SyntheticState::default()
+    };
+    let rig = TestRig::new(state, clock.clone(), 1);
+    let calendar = load_test_calendar(&rig.data_dir).await;
+    let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+    seal_all(&writer, d10).await;
+    let client = HistoryClient::new(rig.socket.clone());
+    let ctx = FetchContext::new(&client, &clock, 1);
+    let scope = BackfillScope { calendar: &calendar, data_dir: &rig.data_dir, shared_dir: &rig.shared_dir, universe: &universe, latest_closed_day: d10 };
+
+    let (stop_tx, mut stop_rx) = watch::channel(false);
+    let out1 = run_backfill_pass(&writer, &ctx, scope, &mut stop_rx, |st| {
+        if st.stage.as_deref() == Some("stage2_120d_program") {
+            let _ = stop_tx.send(true);
+        }
+    })
+    .await
+    .unwrap();
+    assert!(matches!(out1, BackfillOutcome::Shutdown(_)), "{out1:?}");
+    let mid_bound = writer.reader().fill_bound(Series::Investor(code("005930"), Venue::Krx)).await.unwrap();
+    assert_eq!(mid_bound, Some(FillBound { filled_from: d5, earliest: None }));
+
+    let (_tx2, mut rx2) = watch::channel(false);
+    let out2 = run_backfill_pass(&writer, &ctx, scope, &mut rx2, |_| {}).await.unwrap();
+    assert!(matches!(out2, BackfillOutcome::Complete(_)), "{out2:?}");
+    let final_bound = writer.reader().fill_bound(Series::Investor(code("005930"), Venue::Krx)).await.unwrap();
+    assert_eq!(final_bound, Some(FillBound { filled_from: d0, earliest: Some(d0) }));
+
+    let SeriesRead::History { rows, .. } = writer.reader().investor_days(code("005930"), Venue::Krx, d1, d10).await.unwrap() else {
+        panic!("expected investor history");
+    };
+    let present: HashSet<(KstDate, InvestorSide, InvestorUnit)> = rows.iter().map(|r| (r.day, r.side, r.unit)).collect();
+    for &day in &days[1..] {
+        for side in [InvestorSide::Buy, InvestorSide::Sell] {
+            for unit in [InvestorUnit::Amount, InvestorUnit::Quantity] {
+                assert!(present.contains(&(day, side, unit)), "missing investor row for {day} {side:?} {unit:?}");
+            }
+        }
+    }
+}
+
+struct PinnedDailyLimitTransport {
+    lane1_calls: AtomicUsize,
+    lane2_calls: AtomicUsize,
+}
+
+impl Transport for PinnedDailyLimitTransport {
+    fn send(&self, req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+        let token = req.token.map(|t| t.expose().clone()).unwrap_or_default();
+        let next_key = req.cont.as_ref().map(|c| c.as_str().to_owned());
+        let resp = if token.contains("lane-1") {
+            self.lane1_calls.fetch_add(1, Ordering::SeqCst);
+            if next_key.is_none() {
+                HttpResponse { status: 200, next_key: Some("p2".to_owned()), body: json!({"return_code": 0, "return_msg": "정상", "stk_frgnr": [{"dt": "20261106", "poss_stkcnt": "5000", "wght": "45.93"}]}).to_string() }
+            } else {
+                HttpResponse { status: 429, next_key: None, body: json!({"return_code": 5, "return_msg": "[1701:일일 조회 한도 초과]"}).to_string() }
+            }
+        } else {
+            self.lane2_calls.fetch_add(1, Ordering::SeqCst);
+            let (next, dt) = if next_key.is_none() { (Some("p2".to_owned()), "20261106") } else { (None, "20261105") };
+            HttpResponse { status: 200, next_key: next, body: json!({"return_code": 0, "return_msg": "정상", "stk_frgnr": [{"dt": dt, "poss_stkcnt": "5000", "wght": "45.93"}]}).to_string() }
+        };
+        Box::pin(async move { Ok(resp) })
+    }
+}
+
+#[tokio::test]
+async fn continuation_daily_limit_on_pinned_lane_switches_to_open_sibling_immediately() {
+    let root = tempfile::Builder::new().prefix("vhf21").tempdir_in("/tmp").unwrap();
+    let start = kst(d(2026, 11, 9), 21, 0, 0);
+    let clock = Clock::frozen(start);
+    let transport = Arc::new(PinnedDailyLimitTransport { lane1_calls: AtomicUsize::new(0), lane2_calls: AtomicUsize::new(0) });
+    let lanes = vec![make_lane(root.path(), "lane-1"), make_lane(root.path(), "lane-2")];
+    let pool = Arc::new(RestPool::new(lanes, transport.clone(), clock.clone(), PoolSettings { total_per_second: None, max_in_flight_per_lane: 8, shared_percent: 100 }));
+    pool.refresh_tokens();
+    let sock = root.path().join("q.sock");
+    let srv = spawn_answer_router(history_router(pool), &sock);
+    let client = HistoryClient::new(sock);
+    let ctx = FetchContext::new(&client, &clock, 2);
+    let (_tx, mut shutdown) = watch::channel(false);
+    let aborted = AtomicBool::new(false);
+
+    let days: Vec<KstDate> = tokio::time::timeout(
+        Duration::from_secs(3),
+        fetch_paged(&ctx, None, HistoryRequestKind::ForeignHolding { code: "005930".to_owned() }, false, &mut shutdown, &aborted, |acc: &mut Vec<KstDate>, resp| {
+            let HistoryPayload::ForeignHolding { rows, empty_response } = resp.payload else { unreachable!() };
+            acc.extend(rows.into_iter().map(|r| r.day));
+            Ok(empty_response)
+        }),
+    )
+    .await
+    .expect("must switch to sibling lane immediately without cooling wait")
+    .unwrap();
+
+    assert_eq!(days, vec![d(2026, 11, 6), d(2026, 11, 5)]);
+    assert_eq!(ctx.requests_today(), 4);
+    assert_eq!(transport.lane1_calls.load(Ordering::SeqCst), 4);
+    assert_eq!(transport.lane2_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(clock.now(), start);
+    srv.abort();
 }

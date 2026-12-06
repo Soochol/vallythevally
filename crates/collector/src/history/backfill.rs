@@ -292,7 +292,8 @@ async fn backfill_investor_series(
     let mut current = existing;
     let result: Result<(), FetchStop> = async {
         let mut all_rows: Vec<InvestorDay> = Vec::new();
-        let mut oldest_seen: Option<KstDate> = None;
+        let mut min_oldest_any: Option<KstDate> = None;
+        let mut max_oldest_stopped: Option<KstDate> = None;
         let mut all_reached_end = true;
 
         #[derive(Default)]
@@ -334,16 +335,20 @@ async fn backfill_investor_series(
             .await?;
 
             if let Some(oldest) = acc.oldest {
-                oldest_seen = Some(oldest_seen.map_or(oldest, |prev| prev.min(oldest)));
+                min_oldest_any = Some(min_oldest_any.map_or(oldest, |prev| prev.min(oldest)));
+                if acc.stopped_at_target {
+                    max_oldest_stopped = Some(max_oldest_stopped.map_or(oldest, |prev| prev.max(oldest)));
+                }
             }
             all_reached_end &= !acc.stopped_at_target;
             all_rows.extend(acc.rows);
         }
 
         let bound = if all_reached_end {
-            earliest_fill_bound(oldest_seen, existing, start_dt)
+            earliest_fill_bound(min_oldest_any, existing, start_dt)
         } else {
-            FillBound { filled_from: oldest_seen.map_or(target_day, |o| o.min(target_day)), earliest: None }
+            let safe_from = max_oldest_stopped.unwrap_or(target_day).min(target_day);
+            FillBound { filled_from: safe_from, earliest: None }
         };
         if all_rows.is_empty() {
             env.writer.extend_fill(series, bound).await.map_err(store_err)?;
@@ -610,8 +615,7 @@ impl<'a, F: FnMut(&BackfillStatus)> BackfillRunner<'a, F> {
                         return Ok(Some(runner_stop_into_outcome(stop, status)));
                     }
                     if day_failed {
-                        day = day.add_days(-1);
-                        continue;
+                        break;
                     }
 
                     if any_raw_rows {

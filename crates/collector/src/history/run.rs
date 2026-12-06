@@ -25,12 +25,16 @@ use crate::history::backfill::{
 use crate::history::client::{FetchError, HistoryClient};
 use crate::history::config::{RUN_SPEC, RunConfig};
 use crate::history::fetch::STATUS_HEARTBEAT_SECS;
-use crate::history::nightly::{NightlyOutcome, NightlyRetryState, NightlyScope, run_nightly_pass, unsealed_days};
+use crate::history::nightly::{
+    NightlyOutcome, NightlyRetryState, NightlyScope, prune_sealed_floors, run_nightly_pass, unsealed_days,
+};
 use crate::history::schedule::{
     in_maintenance_window, in_working_window, is_morning_check_window, latest_closed_observation_day, maintenance_ends_at, next_wake_time,
     retry_delay_for_attempt,
 };
-use crate::history::status::{BackfillStatus, HistoryPhase, HistoryStatus, NightlyStatus, STATUS_FORMAT_VERSION, write_status};
+use crate::history::status::{
+    BackfillStatus, HistoryPhase, HistoryStatus, NightlyStatus, STATUS_FORMAT_VERSION, parse_kind_name, read_status, write_status,
+};
 use crate::history::wire::{HistoryFetchRequest, HistoryFetchResponse};
 use crate::universe::read_listing_upto;
 
@@ -177,10 +181,21 @@ pub struct HistoryRuntime {
     pub poll_interval: Duration,
 }
 
-fn seals_to_map(seals: &BTreeMap<DataKind, KstDate>) -> BTreeMap<String, String> {
-    seals
+fn kind_dates_to_map(dates: &BTreeMap<DataKind, KstDate>) -> BTreeMap<String, String> {
+    dates
         .iter()
         .map(|(&kind, &day)| (kind_name(kind).to_owned(), day.yyyymmdd()))
+        .collect()
+}
+
+fn load_persisted_floors(state_dir: &Path) -> BTreeMap<DataKind, KstDate> {
+    let Ok(Some(saved)) = read_status(state_dir) else {
+        return BTreeMap::new();
+    };
+    saved
+        .unsealed_floors
+        .into_iter()
+        .filter_map(|(name, day)| Some((parse_kind_name(&name)?, KstDate::parse_yyyymmdd(&day)?)))
         .collect()
 }
 
@@ -239,6 +254,7 @@ fn same_status_body(left: &HistoryStatus, right: &HistoryStatus) -> bool {
     left.version == right.version
         && left.phase == right.phase
         && left.seals == right.seals
+        && left.unsealed_floors == right.unsealed_floors
         && left.nightly == right.nightly
         && left.backfill == right.backfill
         && left.pending_adjustments == right.pending_adjustments
@@ -253,6 +269,7 @@ struct StatusTracker {
     state_dir: PathBuf,
     phase: HistoryPhase,
     seals: BTreeMap<String, String>,
+    unsealed_floors: BTreeMap<String, String>,
     nightly: NightlyStatus,
     backfill: BackfillStatus,
     pending_adjustments: usize,
@@ -268,6 +285,7 @@ impl StatusTracker {
             state_dir,
             phase: HistoryPhase::Starting,
             seals: BTreeMap::new(),
+            unsealed_floors: BTreeMap::new(),
             nightly: NightlyStatus::default(),
             backfill: BackfillStatus::default(),
             pending_adjustments: 0,
@@ -286,6 +304,7 @@ impl StatusTracker {
             updated_at_unix: now.unix(),
             phase: self.phase,
             seals: self.seals.clone(),
+            unsealed_floors: self.unsealed_floors.clone(),
             nightly: self.nightly.clone(),
             backfill,
             pending_adjustments: self.pending_adjustments,
@@ -324,10 +343,12 @@ impl StatusTracker {
         }
     }
 
-    async fn refresh_from_store(&mut self, writer: &HistoryWriter) {
+    async fn refresh_from_store(&mut self, writer: &HistoryWriter, persistent_floors: &mut BTreeMap<DataKind, KstDate>) {
         if let Ok(seals) = writer.reader().seals().await {
-            self.seals = seals_to_map(&seals);
+            prune_sealed_floors(persistent_floors, &seals);
+            self.seals = kind_dates_to_map(&seals);
         }
+        self.unsealed_floors = kind_dates_to_map(persistent_floors);
         if let Ok(pending) = writer.reader().pending_adjustments().await {
             self.pending_adjustments = pending.len();
         }
@@ -345,6 +366,7 @@ struct DaemonState {
     backfill_retry_attempt: u32,
     next_backfill_retry_at: Option<KstTime>,
     retry_state: NightlyRetryState,
+    persistent_floors: BTreeMap<DataKind, KstDate>,
 }
 
 enum DaemonAction {
@@ -355,7 +377,7 @@ enum DaemonAction {
 }
 
 impl DaemonState {
-    async fn init(data_dir: &Path, now: KstTime) -> Self {
+    async fn init(data_dir: &Path, state_dir: &Path, now: KstTime) -> Self {
         let today = now.kst_date();
         let calendar = load_calendar(data_dir, now).await;
         Self {
@@ -369,6 +391,7 @@ impl DaemonState {
             backfill_retry_attempt: 0,
             next_backfill_retry_at: None,
             retry_state: NightlyRetryState::default(),
+            persistent_floors: load_persisted_floors(state_dir),
         }
     }
 
@@ -438,9 +461,9 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
 
     let client = HistoryClient::new(config.query_socket.clone());
     let ctx = FetchContext::new(&client, &clock, config.max_in_flight);
-    let mut state = DaemonState::init(&config.data_dir, clock.now()).await;
+    let mut state = DaemonState::init(&config.data_dir, &config.state_dir, clock.now()).await;
     let mut tracker = StatusTracker::new(config.state_dir.clone(), clock.now().kst_date());
-    tracker.refresh_from_store(&writer).await;
+    tracker.refresh_from_store(&writer, &mut state.persistent_floors).await;
     tracker.force_flush(&ctx, clock.now());
 
     tracing::info!(
@@ -509,7 +532,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                         tracker.last_error = Some(err);
                     }
                 }
-                tracker.refresh_from_store(&writer).await;
+                tracker.refresh_from_store(&writer, &mut state.persistent_floors).await;
                 tracker.phase = if state.backfill_daily_limit_day == Some(today) {
                     HistoryPhase::DailyLimitStopped
                 } else {
@@ -548,15 +571,17 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                     }
                 };
                 state.retry_state.prune_sealed(&seals);
+                prune_sealed_floors(&mut state.persistent_floors, &seals);
                 let mut next_retry_wake: Option<KstTime> = None;
 
                 if state.nightly_daily_limit_day != Some(today)
-                    && !unsealed_days(&seals, &state.retry_state, &state.calendar, latest_closed).is_empty()
+                    && !unsealed_days(&seals, &state.retry_state, &state.persistent_floors, &state.calendar, latest_closed).is_empty()
                 {
                     tracker.phase = HistoryPhase::Nightly;
                     tracker.force_flush(&ctx, clock.now());
                     let state_dir = config.state_dir.clone();
                     let seals_snapshot = tracker.seals.clone();
+                    let floors_snapshot = tracker.unsealed_floors.clone();
                     let backfill_snapshot = tracker.backfill.clone();
                     let pending_snapshot = tracker.pending_adjustments;
                     let requests_day_str = tracker.requests_day.yyyymmdd();
@@ -572,6 +597,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                         &ctx,
                         scope,
                         &mut state.retry_state,
+                        &mut state.persistent_floors,
                         &mut shutdown,
                         |nightly| {
                             let mut bf = backfill_snapshot.clone();
@@ -581,6 +607,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                 updated_at_unix: clock.now().unix(),
                                 phase: HistoryPhase::Nightly,
                                 seals: seals_snapshot.clone(),
+                                unsealed_floors: floors_snapshot.clone(),
                                 nightly: nightly.clone(),
                                 backfill: bf,
                                 pending_adjustments: pending_snapshot,
@@ -603,7 +630,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                 tracker.last_error = Some(err);
                             }
                             next_retry_wake = next_retry_at;
-                            tracker.refresh_from_store(&writer).await;
+                            tracker.refresh_from_store(&writer, &mut state.persistent_floors).await;
                             tracker.force_flush(&ctx, clock.now());
                         }
                         Ok(NightlyOutcome::DailyLimitReached(msg)) => {
@@ -612,20 +639,20 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                             tracker.backfill.daily_limit_reached = true;
                             tracker.last_error = Some(msg);
                             tracker.phase = HistoryPhase::DailyLimitStopped;
-                            tracker.refresh_from_store(&writer).await;
+                            tracker.refresh_from_store(&writer, &mut state.persistent_floors).await;
                             tracker.force_flush(&ctx, clock.now());
                             wait_for_next_tick(&clock, None, poll_interval, &mut shutdown).await;
                             continue;
                         }
                         Ok(NightlyOutcome::WindowClosed) => {
-                            tracker.refresh_from_store(&writer).await;
+                            tracker.refresh_from_store(&writer, &mut state.persistent_floors).await;
                             tracker.force_flush(&ctx, clock.now());
                             continue;
                         }
                         Ok(NightlyOutcome::Shutdown) => break,
                         Err(err) => {
                             tracker.last_error = Some(err);
-                            tracker.refresh_from_store(&writer).await;
+                            tracker.refresh_from_store(&writer, &mut state.persistent_floors).await;
                             tracker.force_flush(&ctx, clock.now());
                         }
                     }
@@ -645,7 +672,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                 tracker.backfill.daily_limit_reached = true;
                                 tracker.last_error = Some(msg);
                                 tracker.phase = HistoryPhase::DailyLimitStopped;
-                                tracker.refresh_from_store(&writer).await;
+                                tracker.refresh_from_store(&writer, &mut state.persistent_floors).await;
                                 tracker.force_flush(&ctx, clock.now());
                                 continue;
                             }
@@ -654,17 +681,19 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                 tracker.last_error = Some(err.to_string());
                             }
                         }
-                        tracker.refresh_from_store(&writer).await;
+                        tracker.refresh_from_store(&writer, &mut state.persistent_floors).await;
                         tracker.force_flush(&ctx, clock.now());
                     }
                 }
 
                 let current_seals = writer.reader().seals().await.unwrap_or_default();
+                prune_sealed_floors(&mut state.persistent_floors, &current_seals);
                 let all_sealed = DataKind::ALL
                     .iter()
                     .all(|kind| current_seals.get(kind).is_some_and(|&day| day >= latest_closed));
                 let pending_count = writer.reader().pending_adjustments().await.map(|v| v.len()).unwrap_or(0);
-                tracker.seals = seals_to_map(&current_seals);
+                tracker.seals = kind_dates_to_map(&current_seals);
+                tracker.unsealed_floors = kind_dates_to_map(&state.persistent_floors);
                 tracker.pending_adjustments = pending_count;
 
                 if all_sealed && pending_count == 0 && in_working_window(&state.calendar, clock.now()) && !*shutdown.borrow() {
@@ -695,6 +724,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                 tracker.force_flush(&ctx, clock.now());
                                 let state_dir = config.state_dir.clone();
                                 let seals_snapshot = tracker.seals.clone();
+                                let floors_snapshot = tracker.unsealed_floors.clone();
                                 let nightly_snapshot = tracker.nightly.clone();
                                 let requests_day_str = tracker.requests_day.yyyymmdd();
                                 let last_error_snapshot = tracker.last_error.clone();
@@ -716,6 +746,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                             HistoryPhase::Backfill
                                         },
                                         seals: seals_snapshot.clone(),
+                                        unsealed_floors: floors_snapshot.clone(),
                                         nightly: nightly_snapshot.clone(),
                                         backfill: bf.clone(),
                                         pending_adjustments: pending_count,
@@ -792,7 +823,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
         }
     }
 
-    tracker.refresh_from_store(&writer).await;
+    tracker.refresh_from_store(&writer, &mut state.persistent_floors).await;
     tracker.phase = HistoryPhase::Stopped;
     tracker.force_flush(&ctx, clock.now());
     tracing::info!("히스토리 창고 채우기 데몬을 종료합니다");

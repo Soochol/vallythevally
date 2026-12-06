@@ -648,6 +648,33 @@ impl HistoryReader {
         Ok(Some(decoder.decode_with_count(day, expected_bars, body)?))
     }
 
+    pub async fn stored_minute_days_from(
+        &self,
+        feed: Feed,
+        from_inclusive: KstDate,
+    ) -> Result<Vec<MinuteDay>, HistoryError> {
+        let from_int = day_to_int(from_inclusive)?;
+        let (symbol, venue_int) = feed_key(feed);
+        let rows = sqlx::query(
+            "SELECT day, bars, body
+             FROM minute_days
+             WHERE symbol = ? AND venue = ? AND day >= ?
+             ORDER BY day ASC",
+        )
+        .bind(&symbol)
+        .bind(venue_int)
+        .bind(from_int)
+        .fetch_all(&self.pool)
+        .await?;
+        if rows.len() <= INLINE_DECODE_THRESHOLD {
+            decode_minute_chunk(&rows)
+        } else {
+            tokio::task::spawn_blocking(move || decode_minute_rows(rows))
+                .await
+                .map_err(|e| HistoryError::Codec(format!("minute decode task failed: {e}")))?
+        }
+    }
+
     pub async fn stored_venues(&self, code: StockCode) -> Result<Vec<Venue>, HistoryError> {
         let mut conn = self.pool.acquire().await?;
         fetch_stored_venues(&mut conn, code).await

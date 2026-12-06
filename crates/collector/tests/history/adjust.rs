@@ -242,9 +242,9 @@ async fn rebuild_drops_boundary_split_minute_day_and_preserves_minutes_between_a
     let setup_rig = TestRig::new(SyntheticState::default(), clock.clone(), 1);
     let calendar = load_test_calendar(&setup_rig.data_dir).await;
     let minute_cutoff = observation_days_back(&calendar, today, 250);
-    let boundary_day = observation_days_back(&calendar, today, 251);
     let mid_day = observation_days_back(&calendar, today, 255);
     let adj_day = observation_days_back(&calendar, today, 260);
+    let boundary_day = observation_days_back(&calendar, today, 262);
     let pre_adj_day = observation_days_back(&calendar, today, 265);
     drop(setup_rig);
 
@@ -268,7 +268,7 @@ async fn rebuild_drops_boundary_split_minute_day_and_preserves_minutes_between_a
 
     let state = SyntheticState {
         stock_codes: vec!["005930".to_owned()],
-        trading_days: vec![pre_adj_day, adj_day, mid_day, boundary_day, minute_cutoff, today],
+        trading_days: vec![pre_adj_day, boundary_day, adj_day, mid_day, minute_cutoff, today],
         split_stocks: HashMap::from([("005930".to_owned(), (1, 2))]),
         minute_pages_override: overrides,
         ..SyntheticState::default()
@@ -295,8 +295,8 @@ async fn rebuild_drops_boundary_split_minute_day_and_preserves_minutes_between_a
             feed,
             &[
                 mk_two_bar_day(pre_adj_day, 60_000),
-                mk_two_bar_day(mid_day, 64_000),
                 mk_two_bar_day(boundary_day, 68_000),
+                mk_two_bar_day(mid_day, 32_000),
             ],
             FillBound { filled_from: pre_adj_day, earliest: Some(pre_adj_day) },
         )
@@ -322,13 +322,13 @@ async fn rebuild_drops_boundary_split_minute_day_and_preserves_minutes_between_a
     assert_eq!(kept_pre.bars().len(), 2);
     assert_eq!(kept_pre.bars()[0].ohlcv().close().centi(), 30_000 * 100);
 
-    let kept_mid = writer.reader().stored_minute_day(feed, mid_day).await.unwrap().expect("day in [adj_day, minute_cutoff) must never be deleted");
-    assert_eq!(kept_mid.bars().len(), 2);
-    assert_eq!(kept_mid.bars()[0].ohlcv().close().centi(), 32_000 * 100);
-
     let kept_boundary = writer.reader().stored_minute_day(feed, boundary_day).await.unwrap().expect("boundary day must not be overwritten with 1-bar partial");
     assert_eq!(kept_boundary.bars().len(), 2, "boundary day must retain both complete bars");
     assert_eq!(kept_boundary.bars()[0].ohlcv().close().centi(), 34_000 * 100);
+
+    let kept_mid = writer.reader().stored_minute_day(feed, mid_day).await.unwrap().expect("day in [adj_day, minute_cutoff) must never be deleted");
+    assert_eq!(kept_mid.bars().len(), 2);
+    assert_eq!(kept_mid.bars()[0].ohlcv().close().centi(), 32_000 * 100, "post-adjustment mid_day must remain unscaled");
 
     let fresh_cutoff = writer.reader().stored_minute_day(feed, minute_cutoff).await.unwrap().expect("minute_cutoff replaced verbatim");
     assert_eq!(fresh_cutoff.bars().len(), 2);
@@ -436,4 +436,68 @@ async fn morning_check_at_0930_excludes_intraday_bars_for_today() {
     let rebuilt_prev = writer.reader().stored_daily_bars(feed, prev_day, prev_day).await.unwrap();
     assert_eq!(rebuilt_prev.len(), 1);
     assert_eq!(rebuilt_prev[0].ohlcv.close().centi(), (prev_close / 2) * 100);
+}
+
+#[tokio::test]
+async fn rebuild_never_double_scales_post_adjustment_venue_minutes_when_fetch_omits_them() {
+    let d_before = d(2026, 11, 4);
+    let adj_day = d(2026, 11, 5);
+    let d_after = d(2026, 11, 6);
+    let stock = code("005930");
+    let krx_feed = Feed::Stock(stock, Venue::Krx);
+    let nxt_feed = Feed::Stock(stock, Venue::Nxt);
+
+    let state = SyntheticState {
+        stock_codes: vec!["005930".to_owned()],
+        trading_days: vec![d_before, adj_day, d_after],
+        split_stocks: HashMap::from([("005930".to_owned(), (1, 2))]),
+        minute_pages_override: HashMap::from([("005930_NX".to_owned(), Vec::new())]),
+        ..SyntheticState::default()
+    };
+    let clock = Clock::frozen(kst(d_after, 21, 0, 0));
+    let rig = TestRig::new(state, clock.clone(), 1);
+    let calendar = load_test_calendar(&rig.data_dir).await;
+    let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+
+    let mk_day = |day: KstDate, won: u64| {
+        let p = Price::from_centi(won * 100).unwrap();
+        let ohlcv = Ohlcv::try_new(p, p, p, p, Volume(100)).unwrap();
+        MinuteDay::new(day, vec![MinuteBar::new(MinuteOfDay::new(930).unwrap(), ohlcv, 1_000)]).unwrap()
+    };
+    for feed in [krx_feed, nxt_feed] {
+        writer
+            .put_minute_days_and_extend(
+                feed,
+                &[mk_day(d_before, 70_000), mk_day(d_after, 35_000)],
+                FillBound { filled_from: d_before, earliest: Some(d_before) },
+            )
+            .await
+            .unwrap();
+    }
+
+    let ratio = AdjustmentRatio::new(1, 2).unwrap();
+    record_detected_adjustment(&writer, stock, adj_day, ratio, d_after).await.unwrap();
+
+    let client = HistoryClient::new(rig.socket.clone());
+    let ctx = FetchContext::new(&client, &clock, 2);
+    let (_tx, mut shutdown) = watch::channel(false);
+    let target = RebuildTarget {
+        code: stock,
+        nxt_enabled: true,
+        adjustment_day: adj_day,
+        cutoff_day: d_after,
+        rebuilt_on: d_after,
+    };
+    rebuild_stock(&writer, &ctx, &calendar, target, &mut shutdown).await.unwrap();
+
+    let nxt_before = writer.reader().stored_minute_day(nxt_feed, d_before).await.unwrap().expect("NXT d_before preserved and scaled");
+    assert_eq!(nxt_before.bars()[0].ohlcv().close().centi(), 35_000 * 100);
+    assert_eq!(nxt_before.bars()[0].ohlcv().volume().0, 200);
+
+    let nxt_after = writer.reader().stored_minute_day(nxt_feed, d_after).await.unwrap().expect("NXT d_after preserved unscaled");
+    assert_eq!(nxt_after.bars()[0].ohlcv().close().centi(), 35_000 * 100);
+    assert_eq!(nxt_after.bars()[0].ohlcv().volume().0, 100);
+
+    let krx_after = writer.reader().stored_minute_day(krx_feed, d_after).await.unwrap().expect("KRX d_after refreshed");
+    assert_eq!(krx_after.bars().len(), 2);
 }
