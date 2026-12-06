@@ -2,7 +2,7 @@ mod google;
 mod naver;
 
 use crate::config::{ApiConfig, GoogleConfig, NaverConfig, PublicUrl};
-use crate::store::AccountProfile;
+use crate::store::ProfileUpdate;
 use contract::session::LoginProvider as Provider;
 use std::time::Duration;
 use url::Url;
@@ -19,7 +19,7 @@ pub struct IdpClient {
 
 pub struct IdpIdentity {
     pub subject: String,
-    pub profile: AccountProfile,
+    pub profile: ProfileUpdate,
 }
 
 pub struct AuthorizeParams<'a> {

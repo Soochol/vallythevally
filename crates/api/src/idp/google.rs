@@ -1,9 +1,10 @@
 use super::{AuthorizeParams, CodeGrant, IdpFailure, IdpIdentity, transport_failure};
 use crate::config::GoogleConfig;
-use crate::store::AccountProfile;
+use crate::store::{FieldUpdate, ProfileUpdate, clean_email, clean_nickname};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
+use serde_json::Value;
 use url::Url;
 
 const ISSUERS: [&str; 2] = ["https://accounts.google.com", "accounts.google.com"];
@@ -48,10 +49,14 @@ struct Claims {
     exp: i64,
     nonce: Option<String>,
     sub: String,
-    name: Option<String>,
-    given_name: Option<String>,
-    email: Option<String>,
-    email_verified: Option<bool>,
+    #[serde(default)]
+    name: Option<Value>,
+    #[serde(default)]
+    given_name: Option<Value>,
+    #[serde(default)]
+    email: Option<Value>,
+    #[serde(default)]
+    email_verified: Option<Value>,
 }
 
 pub async fn identity(
@@ -85,10 +90,37 @@ pub async fn identity(
     Ok(identity_of(claims))
 }
 
+fn clean_claim(value: Option<Value>, clean: fn(Option<String>) -> Option<String>) -> (bool, Option<String>) {
+    match value {
+        None | Some(Value::Null) => (false, None),
+        Some(Value::String(text)) => (true, clean(Some(text))),
+        Some(_) => (true, None),
+    }
+}
+
+fn is_email_verified(value: Option<&Value>) -> bool {
+    match value {
+        Some(Value::Bool(verified)) => *verified,
+        Some(Value::String(text)) => text == "true",
+        _ => false,
+    }
+}
+
 fn identity_of(claims: Claims) -> IdpIdentity {
-    let nickname = claims.name.filter(|value| !value.trim().is_empty()).or(claims.given_name);
-    let email = (claims.email_verified == Some(true)).then_some(claims.email).flatten();
-    IdpIdentity { subject: claims.sub, profile: AccountProfile::new(nickname, email) }
+    let (has_name, name) = clean_claim(claims.name, clean_nickname);
+    let (has_given, given) = clean_claim(claims.given_name, clean_nickname);
+    let nickname = match name.or(given) {
+        Some(value) => FieldUpdate::Set(value),
+        None if has_name || has_given => FieldUpdate::Keep,
+        None => FieldUpdate::Clear,
+    };
+    let email = if is_email_verified(claims.email_verified.as_ref()) {
+        let (_, cleaned) = clean_claim(claims.email, clean_email);
+        FieldUpdate::from_option(cleaned)
+    } else {
+        FieldUpdate::Clear
+    };
+    IdpIdentity { subject: claims.sub, profile: ProfileUpdate { nickname, email } }
 }
 
 fn decode_claims(id_token: &str) -> Result<Claims, IdpFailure> {

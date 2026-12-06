@@ -38,6 +38,7 @@ struct Grant {
     nickname: String,
     given_name: String,
     picture: String,
+    scope: String,
     nonce: String,
     state: String,
     redirect_uri: String,
@@ -45,6 +46,7 @@ struct Grant {
     code_challenge: Option<String>,
     code_challenge_method: Option<String>,
     fault: Fault,
+    google_claim_overrides: HashMap<String, serde_json::Value>,
 }
 
 #[derive(Clone)]
@@ -57,6 +59,7 @@ struct Script {
     picture: String,
     fault: Fault,
     cancel_next: bool,
+    google_claim_overrides: HashMap<String, serde_json::Value>,
 }
 
 struct Inner {
@@ -97,6 +100,7 @@ impl FakeIdp {
                 picture: String::new(),
                 fault: Fault::None,
                 cancel_next: false,
+                google_claim_overrides: HashMap::new(),
             }),
             codes: Mutex::default(),
             access_tokens: Mutex::default(),
@@ -144,6 +148,14 @@ impl FakeIdp {
 
     pub fn set_picture(&self, picture: &str) {
         self.inner.script.lock().unwrap().picture = picture.to_owned();
+    }
+
+    pub fn set_google_claim(&self, key: &str, value: serde_json::Value) {
+        self.inner.script.lock().unwrap().google_claim_overrides.insert(key.to_owned(), value);
+    }
+
+    pub fn clear_google_claims(&self) {
+        self.inner.script.lock().unwrap().google_claim_overrides.clear();
     }
 
     pub fn set_fault(&self, fault: Fault) {
@@ -196,6 +208,7 @@ impl Inner {
                 nickname: script.nickname,
                 given_name: script.given_name,
                 picture: script.picture,
+                scope: field("scope"),
                 nonce: field("nonce"),
                 state: state.clone(),
                 redirect_uri,
@@ -203,6 +216,7 @@ impl Inner {
                 code_challenge: optional("code_challenge"),
                 code_challenge_method: optional("code_challenge_method"),
                 fault: script.fault,
+                google_claim_overrides: script.google_claim_overrides,
             };
             self.codes.lock().unwrap().insert(code.clone(), grant);
             location.query_pairs_mut().append_pair("code", &code).append_pair("state", &state);
@@ -265,18 +279,30 @@ async fn google_token(State(inner): State<Arc<Inner>>, Form(form): Form<HashMap<
         "nonce": if grant.fault == Fault::WrongNonce { "another-nonce" } else { grant.nonce.as_str() },
         "sub": grant.subject,
     });
-    for (key, value) in [
-        ("email", &grant.email),
-        ("name", &grant.nickname),
-        ("given_name", &grant.given_name),
-        ("picture", &grant.picture),
-    ] {
-        if !value.is_empty() {
-            claims[key] = json!(value);
+    let has_scope = |wanted: &str| grant.scope.split_whitespace().any(|token| token == wanted);
+    if has_scope("profile") {
+        for (key, value) in [
+            ("name", &grant.nickname),
+            ("given_name", &grant.given_name),
+            ("picture", &grant.picture),
+        ] {
+            if !value.is_empty() {
+                claims[key] = json!(value);
+            }
         }
     }
-    if let Some(verified) = grant.email_verified {
-        claims["email_verified"] = json!(verified);
+    if has_scope("email") {
+        if !grant.email.is_empty() {
+            claims["email"] = json!(&grant.email);
+        }
+        if let Some(verified) = grant.email_verified {
+            claims["email_verified"] = json!(verified);
+        }
+    }
+    if let Some(object) = claims.as_object_mut() {
+        for (key, value) in grant.google_claim_overrides {
+            object.insert(key, value);
+        }
     }
     let part = |value: &serde_json::Value| URL_SAFE_NO_PAD.encode(value.to_string());
     let id_token = format!("{}.{}.unsigned", part(&json!({"alg": "none"})), part(&claims));
