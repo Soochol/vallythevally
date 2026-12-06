@@ -11,10 +11,7 @@
 .page-frame-spacer { flex: 1; }
 .page-topbar .page-frame-spacer { flex: 0 0 var(--size-4); }
 .page-frame-body { display: flex; flex: 1; flex-direction: column; min-width: 0; }
-.page-link-button { display: inline-flex; align-items: center; gap: var(--size-8); height: var(--size-30); padding: 0 var(--size-8); border-radius: var(--r-m); color: var(--text-2); font-size: var(--fs-s); }
-.page-link-button:hover, .page-link-button[aria-expanded="true"] { background: var(--hover); color: var(--text); }
-@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .page-frame { gap: var(--size-10); padding: 0 var(--size-4) var(--size-16); } .page-frame-bar { padding: var(--size-6) 0; } .page-frame-freshness { flex: none; } .page-link-button { min-width: var(--size-44); height: var(--size-44); justify-content: center; } .page-link-label { display: none; } }
-.page-link-chip { --swatch: var(--size-20); }
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .page-frame { gap: var(--size-10); padding: 0 var(--size-4) var(--size-16); } .page-frame-bar { padding: var(--size-6) 0; } .page-frame-freshness { flex: none; } }
 .page-preparing { display: grid; flex: 1; place-content: center; gap: var(--size-4); min-height: 240px; text-align: center; color: var(--text-2); border: var(--size-1) solid var(--line); border-radius: var(--r-l); background: var(--surface); }
 .page-preparing strong { color: var(--text); font-size: var(--fs-l); }
 .page-preparing-recent { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--size-8); margin-top: var(--size-12); }

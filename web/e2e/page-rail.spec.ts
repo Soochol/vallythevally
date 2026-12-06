@@ -120,7 +120,7 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await railLink(page, "시장 종합").click();
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: /^보낼 연동 색/ }).focus();
+  await page.getByRole("button", { name: "종목 찾기" }).focus();
   await page.keyboard.press("Escape");
   await railLink(page, "작업 영역").click();
   await expect(workspace(page)).toBeVisible();
@@ -189,12 +189,15 @@ test.describe("종목 보내기", () => {
     scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
   });
 
-  test("고른 연동 색의 차트에 종목이 열리고 주소가 작업 영역이 된다", async ({ page, scenario }) => {
+  test("마지막으로 선택한 연동 색의 차트에 종목이 열리고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
     const ui = scenario.documents.uiState();
-    scenario.documents.saveUiState({ ...ui, pageLink: "b", recentSymbols: ["028260"], revision: ui.revision + 1 });
+    scenario.documents.saveUiState({ ...ui, recentSymbols: ["028260"], revision: ui.revision + 1 });
     serveMarketRankings(scenario);
-    await page.goto("/market");
-    await expect(page.getByRole("button", { name: "보낼 연동 색: B" })).toBeVisible();
+    await page.goto("/");
+    await cell(page, 2).click();
+    await railLink(page, "시장 종합").click();
+    await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
+    await page.reload();
     await page.getByRole("region", { name: "종목", exact: true }).scrollIntoViewIfNeeded();
     await page.getByRole("button", { name: "삼성물산", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
@@ -204,15 +207,13 @@ test.describe("종목 보내기", () => {
     await expect(page).toHaveURL(/\/market$/);
   });
 
-  test("연동 색 고르기는 화면 설정에 남고, 고른 색의 차트가 없으면 활성 차트에 열린다", async ({ page, scenario }) => {
+  test("마지막으로 기억된 연동 색의 차트가 레이아웃에 없으면 활성 차트에 열린다", async ({ page, scenario }) => {
     const ui = scenario.documents.uiState();
     scenario.documents.saveUiState({ ...ui, recentSymbols: ["028260"], revision: ui.revision + 1 });
     serveMarketRankings(scenario);
+    await page.addInitScript(() => localStorage.setItem("vally.lastUsedLink", "c"));
     await page.goto("/market");
-    await page.getByRole("button", { name: /^보낼 연동 색/ }).click();
-    await page.getByRole("menuitemradio", { name: /^C · 창 0개/ }).click();
-    await expect(page.getByRole("button", { name: "보낼 연동 색: C" })).toBeVisible();
-    await expect.poll(() => scenario.documents.uiState().pageLink).toBe("c");
+    await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
     await page.getByRole("region", { name: "종목", exact: true }).scrollIntoViewIfNeeded();
     await page.getByRole("button", { name: "삼성물산", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);

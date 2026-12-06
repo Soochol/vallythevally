@@ -2,7 +2,6 @@ import { useSyncExternalStore } from "react";
 import { create } from "zustand";
 import type { Venue } from "../api/generated/Venue";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import type { LinkColor } from "../api/generated/LinkColor";
 import type { LayoutMode } from "../layout/modes";
 import type { MinutePeriod } from "../lib/symbol";
 import type { WatchColumn } from "../lib/watchlist";
@@ -42,7 +41,6 @@ interface UiStore {
   takeOrderWindow(layoutId: string, window: string): OrderEntries;
   restoreOrderWindow(layoutId: string, window: string, entries: OrderEntries): void;
   setHotkeys(hotkeys: HotkeyOverrides): void;
-  setPageLink(link: LinkColor | null): void;
   setBookReplay(enabled: boolean): void;
   setBrokerPrefs(patch: Partial<BrokerPrefs>): void;
   setChartPeriodTemplate(profile: PeriodProfile, settings: PeriodChartSettings | undefined): void;
@@ -97,7 +95,6 @@ export const useUiStore = create<UiStore>()((set, get) => {
         return { ...p, orderEntries: Object.entries(entries).reduce(withEntryAt, Object.fromEntries(others)) };
       }),
     setHotkeys: (hotkeys) => edit((p) => (p.hotkeys === hotkeys ? p : { ...p, hotkeys })),
-    setPageLink: (pageLink) => edit((p) => (p.pageLink === pageLink ? p : { ...p, pageLink })),
     setBookReplay: (bookReplay) => edit((p) => (p.bookReplay === bookReplay ? p : { ...p, bookReplay })),
     setBrokerPrefs: (patch) =>
       edit((p) => {

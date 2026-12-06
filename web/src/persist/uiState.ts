@@ -2,8 +2,6 @@ import { isMinutePeriod, type MinutePeriod } from "../lib/symbol";
 import type { CrosshairScope } from "../api/generated/CrosshairScope";
 import type { Venue } from "../api/generated/Venue";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import type { LinkColor } from "../api/generated/LinkColor";
-import { LINK_COLORS } from "../api/linkColors";
 import type { UiState } from "../api/generated/UiState";
 import { isVenue } from "../lib/venue";
 import { DEFAULT_WATCH_COLUMNS, WATCH_COLUMNS, type WatchColumn } from "../lib/watchlist";
@@ -45,7 +43,6 @@ export interface UiPrefs {
   orderSettings: OrderSettings;
   orderEntries: OrderEntries;
   hotkeys: HotkeyOverrides;
-  pageLink: LinkColor | null;
   bookReplay: boolean;
   brokers: BrokerPrefs;
   chartPeriodTemplates: PeriodSettingsMap;
@@ -81,7 +78,6 @@ export const DEFAULT_UI_PREFS: UiPrefs = {
   orderSettings: DEFAULT_ORDER_SETTINGS,
   orderEntries: NO_ORDER_ENTRIES,
   hotkeys: NO_HOTKEY_OVERRIDES,
-  pageLink: "a",
   bookReplay: false,
   brokers: DEFAULT_BROKER_PREFS,
   chartPeriodTemplates: {},
@@ -109,7 +105,7 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     console.warn("UiState가 객체가 아니어서 기본값으로 엽니다", raw);
     return { prefs: DEFAULT_UI_PREFS, extra: {} };
   }
-  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
+  const { rightPanel: _rightPanel, panelWidth: _panelWidth, rightPanelWidth: _rightPanelWidth, lastLayoutId, theme, watchCollapsed: _watchCollapsed, recentSymbols, activeWatchlistId, watchColumns, drawing, lastMinute, pinnedMinutes: _pinnedMinutes, collapsedWatchGroups, indicatorWindow: _indicatorWindow, layoutMode, venue, orderSettings, orderEntries, hotkeys, pageLink: _pageLink, bookReplay, brokers, chartPeriodTemplates, tradeHighlight, tradesMinAmount, keepDateOnPeriodChange, crosshairSync, profile, revision: _revision, ...extra } = raw as Record<string, unknown>;
   const bad: string[] = [];
   const pick = <T>(key: string, value: unknown, ok: (x: unknown) => x is T, fallback: T, missingOk = false): T => {
     if (ok(value)) return value;
@@ -134,7 +130,6 @@ export function parseUiState(raw: unknown): { prefs: UiPrefs; extra: UiExtra } {
     orderSettings: parseOrderSettings(orderSettings),
     orderEntries: parseOrderEntries(orderEntries),
     hotkeys: parsedHotkeys.hotkeys,
-    pageLink: pick("pageLink", pageLink, (x): x is LinkColor | null => x === null || (typeof x === "string" && (LINK_COLORS as string[]).includes(x)), DEFAULT_UI_PREFS.pageLink, true),
     bookReplay: pick("bookReplay", bookReplay, (x): x is boolean => typeof x === "boolean", DEFAULT_UI_PREFS.bookReplay, true),
     brokers: parseBrokerPrefs(brokers),
     chartPeriodTemplates: parsedChartPeriodTemplates.templates,

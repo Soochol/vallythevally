@@ -35,15 +35,17 @@ for (const width of [1280, 1024, 832]) {
   });
 }
 
-test("페이지에서 종목 찾기로 고르면 보낼 연동 색의 차트가 그 종목을 연다", async ({ page, scenario }) => {
+test("페이지에는 보낼 연동 색 단추가 없고 종목 찾기로 고르면 마지막 선택 연동 색 차트가 그 종목을 연다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout();
   const second = { id: "cell-1", link: "b", kind: "chart", symbol: "000660", venue: "combined", period: "D", chartSettings: SETTINGS } as const;
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
-  const ui = scenario.documents.uiState();
-  scenario.documents.saveUiState({ ...ui, pageLink: "b", revision: ui.revision + 1 });
   serveMarketRankings(scenario);
-  await page.goto("/market");
-  await expect(page.getByRole("button", { name: "보낼 연동 색: B" })).toBeVisible();
+  await page.goto("/");
+  await cell(page, 2).click();
+  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "시장 종합", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
   await bar(page).getByRole("button", { name: "종목 찾기" }).click();
   const dialog = page.getByRole("dialog", { name: "종목 검색" });
   await dialog.getByRole("combobox", { name: "종목 검색" }).fill("삼성물산");

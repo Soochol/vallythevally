@@ -1,9 +1,25 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router";
-import { type SymbolTarget, useLayoutStore } from "../../stores/layout";
+import type { LinkColor } from "../../api/generated/LinkColor";
+import { readLastLink, writeLastLink } from "../../persist/lastLink";
+import { chartWindow, type SymbolTarget, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
 import { pathOfPage } from "../page-rail/pages";
+
+useLayoutStore.subscribe((state, prev) => {
+  if (state.lastUsedLink !== null && state.lastUsedLink !== prev.lastUsedLink) {
+    writeLastLink(state.lastUsedLink);
+  }
+});
+
+export function resolvePageTargetLink(): LinkColor | null {
+  const { layout, lastUsedLink } = useLayoutStore.getState();
+  if (lastUsedLink !== null) return lastUsedLink;
+  const stored = readLastLink();
+  if (stored !== null) return stored;
+  const { activeCell } = useSelectionStore.getState();
+  return chartWindow(layout, activeCell)?.link ?? null;
+}
 
 export function sendSymbolToLinkedChart(target: SymbolTarget, navigate: (to: string) => void): void {
   linkSymbol(target);
@@ -12,7 +28,8 @@ export function sendSymbolToLinkedChart(target: SymbolTarget, navigate: (to: str
 
 export function linkSymbol(target: SymbolTarget): void {
   const { activeCell, showToast } = useSelectionStore.getState();
-  const { notice } = useLayoutStore.getState().sendSymbolToLink(useUiStore.getState().prefs.pageLink, activeCell, target);
+  const targetLink = resolvePageTargetLink();
+  const { notice } = useLayoutStore.getState().sendSymbolToLink(targetLink, activeCell, target);
   if (notice) showToast(notice);
 }
 
