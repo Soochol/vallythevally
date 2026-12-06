@@ -13,6 +13,16 @@ export interface LayoutPreviewEntry {
   readonly placement: Placement;
 }
 
+export type HoveredLayoutPreview =
+  | { readonly status: "idle" }
+  | { readonly status: "loading" }
+  | { readonly status: "ready"; readonly entry: LayoutPreviewEntry }
+  | { readonly status: "error" };
+
+type SettledPreview =
+  | { readonly id: string; readonly updatedAt: number; readonly status: "ready"; readonly entry: LayoutPreviewEntry }
+  | { readonly id: string; readonly updatedAt: number; readonly status: "error" };
+
 const previewCache = new Map<string, LayoutPreviewEntry>();
 
 export function clearLayoutPreviewCache() {
@@ -32,7 +42,7 @@ export function useHoveredLayoutPreview(options: {
   target: LayoutSummary | null;
   currentId: string;
   fetcher?: (id: string, signal?: AbortSignal) => Promise<Layout>;
-}): LayoutPreviewEntry | null {
+}): HoveredLayoutPreview {
   const { active, target, currentId, fetcher = fetchLayout } = options;
   const targetId = active && target && target.id !== currentId ? target.id : null;
   const targetUpdatedAt = targetId !== null && target ? target.updatedAt : null;
@@ -40,7 +50,7 @@ export function useHoveredLayoutPreview(options: {
   const cached = targetId !== null ? previewCache.get(targetId) : undefined;
   const freshCached = cached && cached.updatedAt === targetUpdatedAt ? cached : null;
 
-  const [loaded, setLoaded] = useState<{ id: string; entry: LayoutPreviewEntry } | null>(null);
+  const [settled, setSettled] = useState<SettledPreview | null>(null);
 
   useEffect(() => {
     if (targetId === null || targetUpdatedAt === null || freshCached !== null) return;
@@ -53,9 +63,12 @@ export function useHoveredLayoutPreview(options: {
           if (signal.aborted) return;
           const entry = toPreviewEntry(targetUpdatedAt, layout);
           previewCache.set(targetId, entry);
-          setLoaded({ id: targetId, entry });
+          setSettled({ id: targetId, updatedAt: targetUpdatedAt, status: "ready", entry });
         },
-        () => {},
+        () => {
+          if (signal.aborted) return;
+          setSettled({ id: targetId, updatedAt: targetUpdatedAt, status: "error" });
+        },
       );
     }, LAYOUT_PREVIEW_DELAY_MS);
     return () => {
@@ -64,8 +77,10 @@ export function useHoveredLayoutPreview(options: {
     };
   }, [targetId, targetUpdatedAt, freshCached, fetcher]);
 
-  if (targetId === null || targetUpdatedAt === null) return null;
-  if (freshCached) return freshCached;
-  if (loaded && loaded.id === targetId && loaded.entry.updatedAt === targetUpdatedAt) return loaded.entry;
-  return null;
+  if (targetId === null || targetUpdatedAt === null) return { status: "idle" };
+  if (freshCached) return { status: "ready", entry: freshCached };
+  if (settled && settled.id === targetId && settled.updatedAt === targetUpdatedAt) {
+    return settled.status === "ready" ? { status: "ready", entry: settled.entry } : { status: "error" };
+  }
+  return { status: "loading" };
 }
