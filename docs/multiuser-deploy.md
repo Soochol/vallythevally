@@ -62,32 +62,44 @@
 
 `tikk-feed@<허브 번호>.service`가 `/etc/tikk/feed/<허브 번호>.env`(600)를 읽는다. 예시는 `deploy/multiuser/feed.env.example`이다.
 
-- `TIKK_FEED_KEYS`는 운영자 키움 키 목록 JSON이다(`name`, `broker`=`kiwoom`, `role`=`live`|`spare`, `capacity` 1~1000, `appKey`, `appSecret`). live 키가 하나 이상 있어야 한다. 한투 실시간 키는 아직 받지 않는다(한투 인증이 토큰 파일 경로를 요구해 디스크 0 규칙과 맞추는 일이 남았다).
+- `TIKK_FEED_TAP_DIR`는 수집기 `--hub-tap` 폴더의 절대 경로다(필수). 노드는 키마다 `hub-tap-v1/<키 이름>.sock`에 붙는다. 노드는 증권사에 접속하지 않으므로 증권사 키를 두지 않는다.
+- `TIKK_FEED_KEYS`와 `TIKK_FEED_SOURCE`는 relay-3에서 없앴다. env에 남아 있으면 노드가 값을 찍지 않고 시작을 거부한다.
 - `TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`는 노드 프로세스 하나에서 계정당 허용하는 최대 WebSocket 연결 수다(기본 5, 1 이상 정수). 상한을 넘은 새 연결은 업그레이드 뒤 `4029 connection_limit`로 닫고 기존 연결은 유지한다. 노드가 여럿이면 노드마다 따로 센다.
 - `TIKK_FEED_SHARED_DIR`는 수집기가 기록하는 공용 자료 폴더의 절대 경로다(선택, 예 `/srv/tikk/shared`). 설정하면 시세 노드가 `whales/<관측일>/*.jsonl`·`flow_links/<관측일>/*.jsonl`·종목 목록(`symbols`)을 읽기 전용으로 꼬리 읽어 `WHALE:ALL` 스트림을 내고, 비워 두면 `WHALE:ALL` 구독을 `unsupported_stream`으로 거절한다.
 - `TIKK_FEED_ACCOUNT_SYMBOLS`는 계정당 허용하는 서로 다른 주식 수다(기본 100, 1 이상 정수). 같은 계정의 모든 연결·채널을 합쳐 센다. 규칙은 [`feed-hub.md`](feed-hub.md)의 계정 몫이다.
-- `TIKK_FEED_COLLECTOR_PLAN_DIR`는 수집기 배정 파일 폴더(`<수집 데이터>/plan`)의 절대 경로다(선택). 설정하면 그날 배정 파일에 없는 주식 구독을 `not_collected`로 거절하고, 비워 두면 제한하지 않는다. 파일 읽기와 파일이 없을 때의 동작은 [`feed-hub.md`](feed-hub.md)의 수집 종목 제한이다.
-- `TIKK_FEED_SOURCE`는 시세 원천이다(`keys`|`tap`, 기본 `keys`). `tap`이면 이 노드는 증권사에 접속하지 않고 수집기가 넘기는 원문 프레임을 Unix 소켓으로 받는다. `tap`에는 `TIKK_FEED_TAP_DIR`(수집기 `--hub-tap` 폴더의 절대 경로)와 `TIKK_FEED_COLLECTOR_PLAN_DIR`이 모두 필요하고 `TIKK_FEED_KEYS`는 읽지 않는다. 이 설정은 relay-3이 옛 원천과 함께 지운다.
-- `keys` 원천에서는 키마다 `KiwoomStream`(시세 전용 경로) 하나를 열고, 수요 합집합은 `feed-ingest`가 키 풀에 나눈다.
-- NXT 상장 목록(`NxtListing`)은 비어 있는 채로 시작한다. NXT 예상 체결 이어 붙이기는 이 목록을 채우는 일이 남았다.
-- 이 PC에서 실제 바이너리는 띄우지 않았다. 세션이 열리면 키움에 접속할 수 있어서다. 설정은 `crates/feed-hub/tests/node.rs`, 수집 경로는 합성 세션 시험이 확인한다.
+- `TIKK_FEED_COLLECTOR_PLAN_DIR`는 수집기 배정 파일 폴더(`<수집 데이터>/plan`)의 절대 경로다(필수). 그날 배정 파일에 없는 주식 구독을 `not_collected`로 거절한다. 파일 읽기와 파일이 없을 때의 동작은 [`feed-hub.md`](feed-hub.md)의 수집 종목 제한이다.
+- NXT 상장 목록(`NxtListing`)은 비어 있는 채로 시작한다. NXT 예상 체결 이어 붙이기는 NXT 체결을 한 번 받은 종목부터 쓴다.
+- 이 PC에서 실제 바이너리는 띄우지 않았다. 세션이 열리면 키움에 접속할 수 있어서다. 설정은 `crates/feed-hub/tests/node.rs`, 수집 경로는 합성 소켓 시험이 확인한다.
 
-### 수집 탭 전환 체크리스트(F2)
+### F2·F3 같은 배포 절차서
 
-relay-3이 옛 원천을 지운 뒤에는 설정으로 되돌릴 수 없고 `git revert`로만 되돌린다. 아래를 순서대로 확인한다. 설정 파일은 서버 PC에서만 고치고 키 원문은 이 저장소와 보고에 적지 않는다.
+수집 탭 전환(F2)과 운영자 키 중계 삭제(F3, relay-3)를 한 번의 배포로 한다. relay-2는 운영에 먼저 배포하지 않는다. 서버 PC의 변경(키 이동, env 편집, 드롭인, 재시작)은 이 문서를 보고 배포 담당이 한다. 설정 파일은 서버 PC 안에서만 고치고 키 원문은 이 저장소와 보고, 로그에 적지 않는다. 통합 배포 전체 순서는 `docs/direct-rollout.md`가 이 절을 링크로 부른다.
 
-1. **수집기**: 수집기 감독이 `--hub-tap <폴더>`로 떠 있고(`hub-tap-v1/<키 이름>.sock`이 키마다 있다) 키 목록에 옮길 키가 들어 있는지 본다.
-2. **오늘 배정 파일**: 서버 PC에서 `<수집 데이터>/plan/<오늘 YYYYMMDD>.json`이 있는지 먼저 본다. 없으면 전환하지 않는다. 시작할 때 파일이 없으면 모든 주식 구독이 `not_collected`다. 파일의 `keys[].stocks`가 비어 있지 않은지, 시장 단위를 맡는 키(`market_types`에 `0J`·`1h`)가 있는지도 본다.
-3. **허브와 수집기 같은 사용자 확인**: 소켓은 0600, 폴더는 0700이라 수집기와 같은 사용자만 붙는다. 서버 PC에서 시세 노드(`tikk-feed`)와 수집 감독(`vally-collector`)의 실행 사용자가 같은지 `ps -o user= -p <각 프로세스>`로 보고, 다르면 전환하지 않는다. 시세 노드 유닛은 `User=server`다.
-4. **접근 경로**: 유닛이 `ProtectHome=tmpfs`라 `/home` 아래가 비어 보인다. 드롭인(`systemctl edit tikk-feed@<번호>`)의 `BindReadOnlyPaths=`에 배정 파일 폴더와 소켓 폴더만 연다. 수집기 키 파일 등 다른 경로는 열지 않는다. 소켓 경로는 108바이트 미만이다.
-5. **설정**: 시세 노드 env에 `TIKK_FEED_COLLECTOR_PLAN_DIR`, `TIKK_FEED_TAP_DIR`, `TIKK_FEED_SOURCE=tap`을 넣고 `TIKK_FEED_KEYS`의 키를 수집기 키 목록으로 옮긴다. 키 하나가 수집 종목을 190개 늘린다.
-6. **재시작 뒤 첫 30분**:
-   - 시세 노드 로그에 `source=Tap`이 보이고 경고(`수집 종목 배정을 읽지 않는다`)가 없다.
+1. **언제**
+   - 장 밖에서 한다. 장중 배포는 미룬다.
+   - 키움 정기 단절 시간(월~토 07:50~07:55, 일 05:00~05:15)을 피한다.
+   - 그날 배정 파일 `<수집 데이터>/plan/<오늘 YYYYMMDD>.json`이 있는 때에 한다. 파일이 없으면 시작 때 모든 주식 구독이 `not_collected`가 된다.
+2. **백업**: 시세 노드 env(`/etc/tikk/feed/<번호>.env`)와 수집기 키 목록 파일을 서버 PC 안에 날짜가 붙은 사본(권한 600)으로 둔다. 저장소와 보고로 옮기지 않는다.
+3. **키 이동(F2)**
+   - `TIKK_FEED_KEYS`의 키를 수집기 키 목록으로 옮긴다. 위치와 형식은 [`hoga-collector.md`](hoga-collector.md)를 따른다.
+   - 수집기를 다시 띄운 뒤 `hub-tap-v1/<키 이름>.sock`이 키마다 생기는지 본다. 키 하나가 수집 종목을 190개 늘린다.
+   - 배정 파일의 `keys[].stocks`가 비어 있지 않은지, 시장 단위를 맡는 키(`market_types`에 `0J`·`1h`)가 있는지 본다.
+4. **노드 env**
+   - `TIKK_FEED_KEYS`와 `TIKK_FEED_SOURCE` 줄을 지운다. 남아 있으면 노드가 시작을 거부한다. 재시작 전에 두 줄이 없는지 `grep -c`로 확인하고 결과(0)만 기록한다. 값은 찍지 않는다.
+   - `TIKK_FEED_TAP_DIR`과 `TIKK_FEED_COLLECTOR_PLAN_DIR`을 넣는다.
+5. **사용자·경로**
+   - 허브와 수집기의 실행 사용자가 같은지 `ps -o user= -p <각 프로세스>`로 확인한다. 소켓은 0600, 폴더는 0700이라 다르면 붙지 못하므로 다르면 진행하지 않는다. 시세 노드 유닛은 `User=server`다.
+   - 유닛이 `ProtectHome=tmpfs`라 `/home` 아래가 비어 보인다. 드롭인(`systemctl edit tikk-feed@<번호>`)의 `BindReadOnlyPaths=`에 배정 폴더와 소켓 폴더만 연다. 수집기 키 파일 등 다른 경로는 열지 않는다. 소켓 경로는 108바이트 미만이다.
+6. **재시작**: 새 바이너리를 배포한 뒤 수집기(키를 바꿨을 때) → 시세 노드 순서로 다시 띄운다.
+7. **첫 30분 확인**
+   - 시세 노드 로그에 시작 줄(`시세 노드를 열었다`)이 보이고 경고(`수집 종목 배정을 읽지 않는다`)가 없다. 시작 거부 문구가 보이면 4번을 다시 본다.
    - 수집기 상태의 `hub_connected`가 키마다 참이고 `hub_sent`가 늘며 `hub_dropped`가 늘지 않는다.
+   - 수집기의 `hub_tap` 사건(`connected`·`sent`·`dropped`·`dropped_idle`)과 수집 지연을 본다. `dropped`가 늘거나 수집 지연이 전환 전보다 커지면 `hub_tap`을 끈다(수집기 `hub_tap=false`).
    - 웹에서 체결·호가가 실시간으로 흐른다. 수집기를 잠깐 멈추면 해당 키 종목에 끊김 표시가 뜨고 다시 켜면 돌아온다.
-   - 탭을 켠 뒤 수집기의 `hub_tap` 사건(`connected`·`sent`·`dropped`·`dropped_idle`)과 수집 지연을 본다. `dropped`가 늘거나 수집 지연이 전환 전보다 커지면 `hub_tap`을 끈다(수집기 `hub_tap=false`). 키마다 상태 레코드가 붙은 직후 오는지(허브 로그에 `Interrupted`가 계속 남지 않는지)도 본다.
    - 웹의 거절(`not_collected`)이 수집 종목이 아닌 종목에만 나온다.
-7. **되돌리기**: relay-3 머지 전에는 `TIKK_FEED_SOURCE=keys`와 키를 되돌린다. 머지 뒤에는 relay-3(필요하면 relay-2까지)을 `git revert`하고 배포한 뒤 `TIKK_FEED_KEYS`를 되살리고 `TIKK_FEED_SOURCE=keys`로 둔다.
+8. **되돌리기**: 설정만으로는 되돌릴 수 없다.
+   - 이 변경(필요하면 relay-2까지)을 `git revert`하는 PR을 chute로 머지하고 배포한다.
+   - 2번의 env 백업을 되살리고 키를 시세 노드 env로 되돌린다.
 
 ## 원본 서버
 
