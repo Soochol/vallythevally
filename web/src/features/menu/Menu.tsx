@@ -10,7 +10,7 @@ export type MenuSelectEvent = ReactMouseEvent<HTMLButtonElement>;
 export type MenuItem =
   | { kind: "radio"; label: string; value?: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(event?: MenuSelectEvent): void }
   | { kind: "check"; label: string; value?: string; icon?: ReactNode; hint?: string; shortcut?: string; disabled?: boolean; checked: boolean; onSelect(event?: MenuSelectEvent): void }
-  | { kind: "action"; label: string; icon?: ReactNode; meta?: ReactNode; hint?: string; shortcut?: string; title?: string; disabled?: boolean; disabledReason?: string; danger?: boolean; keepOpen?: boolean | ((event: MenuSelectEvent) => boolean); onSelect(event?: MenuSelectEvent): void }
+  | { kind: "action"; label: string; icon?: ReactNode; meta?: ReactNode; hint?: string; shortcut?: string; title?: string; disabled?: boolean; disabledReason?: string; reasonHidden?: boolean; danger?: boolean; keepOpen?: boolean | ((event: MenuSelectEvent) => boolean); onSelect(event?: MenuSelectEvent): void }
   | { kind: "heading"; label: string }
   | { kind: "group"; label: string; labelShown: boolean; items: readonly Focusable[] }
   | { kind: "separator" };
@@ -54,6 +54,7 @@ interface Props {
   restoreFocus?: boolean;
   className?: string;
   placement?: Placement;
+  minTop?: () => number;
   style?: React.CSSProperties;
   filter?: MenuFilter;
   columns?: number;
@@ -73,7 +74,7 @@ function dispatchMenuClick(button: HTMLButtonElement | undefined, source: React.
   }));
 }
 
-export function Menu({ id, label, items, onClose, root, focusTarget: explicitFocusTarget, restoreFocus, className, placement, style, filter, columns, header, children }: Props) {
+export function Menu({ id, label, items, onClose, root, focusTarget: explicitFocusTarget, restoreFocus, className, placement, minTop, style, filter, columns, header, children }: Props) {
   const point = typeof style?.left === "number" && typeof style?.top === "number" ? { x: style.left, y: style.top } : undefined;
   const trigger = useRef<HTMLElement | null>(point ? null : root.current?.tagName === "BUTTON" ? root.current : root.current?.querySelector<HTMLElement>("[aria-expanded=true]") ?? root.current?.querySelector<HTMLElement>("button") ?? null);
   const fallbackFocusTarget = useRef<HTMLElement | null>(point
@@ -247,6 +248,7 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
       anchor={trigger}
       point={point}
       placement={placement}
+      minTop={minTop}
       focusTarget={focusTarget}
       restoreFocus={restoreFocus}
       onClose={() => onClose(true)}
@@ -326,11 +328,11 @@ function MenuButton({ item, onClose, onAfterKeepOpen, register }: { item: Focusa
         else onClose(true);
       }}
     >
-      <span className="grid w-4 place-items-center">{item.kind === "action" ? item.icon : item.checked && <CheckIcon />}</span>
+      <span data-menu-icon="" className="grid w-4 place-items-center">{item.kind === "action" ? item.icon : item.checked && <CheckIcon />}</span>
       {item.kind !== "action" && item.icon}
-      <span className="flex min-w-0 flex-col py-0.5">
-        <span id={labelId} className="truncate group-disabled:text-text-3">{item.label}</span>
-        {reason && <span id={reasonId} className="ui-menu-reason">{reason}</span>}
+      <span data-menu-body="" className="flex min-w-0 flex-col py-0.5">
+        <span id={labelId} data-menu-label="" className="truncate group-disabled:text-text-3">{item.label}</span>
+        {reason && <span id={reasonId} className={item.kind === "action" && item.reasonHidden ? "sr-only" : "ui-menu-reason"}>{reason}</span>}
       </span>
       {item.kind === "action" && item.meta}
       {"hint" in item && item.hint && <span data-menu-hint="" className="ui-menu-hint">{item.hint}</span>}

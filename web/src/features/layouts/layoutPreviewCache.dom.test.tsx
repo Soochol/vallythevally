@@ -26,7 +26,11 @@ function makeLayout(id: string, name: string, updatedAt: number, kindCount: numb
 
 function Harness({ active, target, fetcher }: { active: boolean; target: LayoutSummary | null; fetcher: (id: string, signal?: AbortSignal) => Promise<Layout> }) {
   const preview = useHoveredLayoutPreview({ active, target, currentId: CURRENT_ID, fetcher });
-  return <output data-testid="preview">{preview ? `${preview.windows.length}@${preview.updatedAt}` : "none"}</output>;
+  return (
+    <output data-testid="preview">
+      {preview.status === "ready" ? `${preview.entry.windows.length}@${preview.entry.updatedAt}` : preview.status}
+    </output>
+  );
 }
 
 beforeEach(() => {
@@ -48,12 +52,12 @@ test("현재 레이아웃은 요청하지 않고 다른 레이아웃은 150ms �
   const { rerender } = render(<Harness active target={current} fetcher={fetcher} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS * 2); });
   expect(fetcher).not.toHaveBeenCalled();
-  expect(screen.getByTestId("preview").textContent).toBe("none");
+  expect(screen.getByTestId("preview").textContent).toBe("idle");
 
   rerender(<Harness active target={other} fetcher={fetcher} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS - 10); });
   expect(fetcher).not.toHaveBeenCalled();
-  expect(screen.getByTestId("preview").textContent).toBe("none");
+  expect(screen.getByTestId("preview").textContent).toBe("loading");
 
   await act(async () => { await vi.advanceTimersByTimeAsync(20); });
   expect(fetcher).toHaveBeenCalledTimes(1);
@@ -61,7 +65,7 @@ test("현재 레이아웃은 요청하지 않고 다른 레이아웃은 150ms �
   expect(screen.getByTestId("preview").textContent).toBe("4@1000");
 
   rerender(<Harness active target={current} fetcher={fetcher} />);
-  expect(screen.getByTestId("preview").textContent).toBe("none");
+  expect(screen.getByTestId("preview").textContent).toBe("idle");
 
   rerender(<Harness active target={other} fetcher={fetcher} />);
   expect(screen.getByTestId("preview").textContent).toBe("4@1000");
@@ -80,7 +84,7 @@ test("updatedAt이 바뀌면 캐시를 무효화해 다시 받아 온다", async
 
   version = 2;
   rerender(<Harness active target={{ id: OTHER_ID, name: "스캘핑", updatedAt: 2000 }} fetcher={fetcher} />);
-  expect(screen.getByTestId("preview").textContent).toBe("none");
+  expect(screen.getByTestId("preview").textContent).toBe("loading");
 
   await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS); });
   expect(fetcher).toHaveBeenCalledTimes(2);
@@ -110,4 +114,27 @@ test("150ms 전 이탈은 요청을 막고 언마운트는 진행 중인 요청�
   expect(signals[0]?.aborted).toBe(true);
   resolvers[0]?.(makeLayout(OTHER_ID, "스캘핑", 1000, 4));
   await Promise.resolve();
+});
+
+test("요청이 실패하면 loading에서 error로 바뀌어 빈 틀을 유지하지 않고 다시 호버 시 재시도한다", async () => {
+  let attempt = 0;
+  const fetcher = vi.fn(async (id: string) => {
+    attempt += 1;
+    if (attempt === 1) throw new Error("network");
+    return makeLayout(id, "스캘핑", 1000, 4);
+  });
+  const other: LayoutSummary = { id: OTHER_ID, name: "스캘핑", updatedAt: 1000 };
+  const current: LayoutSummary = { id: CURRENT_ID, name: "기본", updatedAt: 900 };
+
+  const { rerender } = render(<Harness active target={other} fetcher={fetcher} />);
+  expect(screen.getByTestId("preview").textContent).toBe("loading");
+  await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS); });
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(screen.getByTestId("preview").textContent).toBe("error");
+
+  rerender(<Harness active target={current} fetcher={fetcher} />);
+  rerender(<Harness active target={other} fetcher={fetcher} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS); });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(screen.getByTestId("preview").textContent).toBe("4@1000");
 });

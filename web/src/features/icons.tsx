@@ -342,6 +342,9 @@ export const DockIcon = ({ size = 16 }: P) => (
     <path d="M3 9h18M8 9v11" />
   </Icon>
 );
+export const TidyIcon = ({ size = 14 }: P) => (
+  <Icon size={size} path="M4 4h6v16H4zM14 4h6v7h-6zM14 15h6v5h-6z" />
+);
 export const MinimizeIcon = ({ size = 16 }: P) => <Icon size={size} path="M5 19h14" />;
 export const CheckCircleIcon = ({ size = 16 }: P) => (
   <Icon size={size}>
