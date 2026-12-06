@@ -195,6 +195,15 @@ pub(super) const fn venue_to_int(venue: Venue) -> i64 {
     }
 }
 
+pub(super) fn int_to_venue(value: i64) -> Result<Venue, HistoryError> {
+    match value {
+        0 => Ok(Venue::Krx),
+        1 => Ok(Venue::Nxt),
+        2 => Ok(Venue::Combined),
+        _ => Err(HistoryError::Corrupt(format!("invalid stock venue: {value}"))),
+    }
+}
+
 pub(super) const fn minute_venue_to_int(venue: MinuteVenue) -> i64 {
     match venue {
         MinuteVenue::Krx => 0,
@@ -292,13 +301,27 @@ pub(super) fn opt_i64_to_u64(value: Option<i64>, field: &'static str) -> Result<
 }
 
 pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<(), HistoryError> {
-    let meta_exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'store_meta')",
-    )
-    .fetch_one(&mut *conn)
-    .await?;
-    if !meta_exists {
-        return Err(HistoryError::Corrupt("missing store_meta table".to_owned()));
+    for &(table, expected_columns) in EXPECTED_TABLES {
+        let is_table: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)",
+        )
+        .bind(table)
+        .fetch_one(&mut *conn)
+        .await?;
+        if !is_table {
+            return Err(HistoryError::Corrupt(format!("missing table: {table}")));
+        }
+        let actual_columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid ASC")
+            .bind(table)
+            .fetch_all(&mut *conn)
+            .await?;
+        let matches = actual_columns.len() == expected_columns.len()
+            && actual_columns.iter().zip(expected_columns.iter()).all(|(a, &b)| a == b);
+        if !matches {
+            return Err(HistoryError::Corrupt(format!(
+                "unexpected columns in {table}: found {actual_columns:?}, expected {expected_columns:?}"
+            )));
+        }
     }
 
     let versions: Vec<i64> = sqlx::query_scalar("SELECT schema_version FROM store_meta")
@@ -315,23 +338,6 @@ pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<(), H
             found: versions[0],
             expected: SCHEMA_VERSION,
         });
-    }
-
-    for &(table, expected_columns) in EXPECTED_TABLES {
-        let actual_columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid ASC")
-            .bind(table)
-            .fetch_all(&mut *conn)
-            .await?;
-        if actual_columns.is_empty() {
-            return Err(HistoryError::Corrupt(format!("missing table: {table}")));
-        }
-        let matches = actual_columns.len() == expected_columns.len()
-            && actual_columns.iter().zip(expected_columns.iter()).all(|(a, &b)| a == b);
-        if !matches {
-            return Err(HistoryError::Corrupt(format!(
-                "unexpected columns in {table}: found {actual_columns:?}, expected {expected_columns:?}"
-            )));
-        }
     }
 
     for &index in EXPECTED_INDEXES {

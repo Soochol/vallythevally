@@ -340,6 +340,7 @@ pub enum HistoryError {
     AlreadyRebuilt { code: StockCode, day: KstDate, rebuilt_on: KstDate },
     NotMinutePeriod(Period),
     DuplicateVenue(Venue),
+    IncompleteRebuildVenues { code: StockCode, missing: Vec<Venue> },
     Codec(String),
 }
 
@@ -378,6 +379,10 @@ impl fmt::Display for HistoryError {
             }
             HistoryError::NotMinutePeriod(period) => write!(f, "period is not a minute period: {}", period.as_wire()),
             HistoryError::DuplicateVenue(venue) => write!(f, "duplicate venue in rebuild plan: {}", venue.as_wire()),
+            HistoryError::IncompleteRebuildVenues { code, missing } => {
+                let list: Vec<&str> = missing.iter().map(|v| v.as_wire()).collect();
+                write!(f, "rebuild plan for {} omits stored venues: {}", code.as_str(), list.join(", "))
+            }
             HistoryError::Codec(msg) => write!(f, "history codec error: {msg}"),
         }
     }

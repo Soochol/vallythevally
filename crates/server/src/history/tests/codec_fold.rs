@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
+use std::io::Write;
 
-use domain::{KstDate, KstTime, Ohlcv, Period, Price, TimeOfDay, Volume};
+use domain::{Feed, KstDate, KstTime, Ohlcv, Period, Price, TimeOfDay, Venue, Volume};
 
 use crate::market_source::PeriodBar;
 
@@ -8,9 +9,10 @@ use super::super::codec::{
     MAX_DECOMPRESSED_BYTES, compress_raw_for_test, decode_minute_day, encode_minute_day, synthetic_tick_day,
 };
 use super::super::{
-    AdjustmentRatio, BasisPoints, HistoryError, MinuteBar, MinuteDay, MinuteOfDay, fold_minute_day,
+    AdjustmentRatio, BasisPoints, DataKind, FillBound, HistoryError, MinuteBar, MinuteDay, MinuteOfDay, MinuteVenue,
+    RebuildPlan, SeriesRead, VenueRebuild, fold_minute_day,
 };
-use super::{d, minute_bar, price};
+use super::{code, d, minute_bar, open_temp_writer, price};
 
 #[test]
 fn f2_constructors_reject_invalid_values() {
@@ -230,4 +232,128 @@ fn codec_round_trips_and_compresses_within_eight_bytes_per_bar() {
     }
     let bytes_per_bar = total_bytes as f64 / total_bars as f64;
     assert!(bytes_per_bar <= 8.0, "expected <= 8.0 bytes/bar, got {bytes_per_bar:.2}");
+}
+
+fn dense_minute_day(day: KstDate, start_minute: u16, count: u16) -> MinuteDay {
+    let mut bars = Vec::with_capacity(usize::from(count));
+    let mut price_val = 80_000_000u64;
+    for idx in 0..count {
+        let idx_u64 = u64::from(idx);
+        let minute = start_minute + idx;
+        let gap = 1_200_000 + ((idx_u64 * 7_919) % 500_000);
+        let open = if idx % 2 == 0 { price_val + gap } else { price_val - gap };
+        let step = 1_500_000 + ((idx_u64 * 6_271) % 800_000);
+        let close = if idx % 2 == 0 { open - step } else { open + step };
+        let high_wick = 2_200_000 + ((idx_u64 * 4_219) % 500_000);
+        let low_wick = 2_200_000 + ((idx_u64 * 3_571) % 500_000);
+        let high = open.max(close) + high_wick;
+        let low = open.min(close) - low_wick;
+        let volume = 300_000_000 + idx_u64 * 100_000;
+        let approx = ((u128::from(close) * u128::from(volume)) / 100) as u64;
+        let traded_won = approx + 150_000_000 + idx_u64 * 50_000;
+        bars.push(minute_bar(minute, open, high, low, close, volume, traded_won));
+        price_val = close;
+    }
+    MinuteDay::new(day, bars).unwrap()
+}
+
+fn stream_compress_without_content_size(raw: &[u8]) -> Vec<u8> {
+    let mut enc = zstd::stream::write::Encoder::new(Vec::new(), 9).unwrap();
+    enc.write_all(raw).unwrap();
+    let compressed = enc.finish().unwrap();
+    assert!(matches!(zstd::zstd_safe::get_frame_content_size(&compressed), Ok(None)));
+    let mut out = Vec::with_capacity(1 + compressed.len());
+    out.push(1);
+    out.extend_from_slice(&compressed);
+    out
+}
+
+#[tokio::test]
+async fn f13_decodes_over_16kib_nxt_721_bars_full_1440_bars_and_unknown_size_zstd_streams() {
+    let day1 = d(2026, 11, 5);
+    let day2 = d(2026, 11, 6);
+    let nxt_721 = dense_minute_day(day1, 8 * 60, 721);
+    let full_1440 = dense_minute_day(day2, 0, 1440);
+
+    let enc_721 = encode_minute_day(&nxt_721).unwrap();
+    let enc_1440 = encode_minute_day(&full_1440).unwrap();
+    assert!(zstd::zstd_safe::get_frame_content_size(&enc_721[1..]).unwrap().unwrap() > 16 * 1024);
+    assert!(zstd::zstd_safe::get_frame_content_size(&enc_1440[1..]).unwrap().unwrap() > 28 * 1024);
+    assert_eq!(decode_minute_day(day1, &enc_721).unwrap(), nxt_721);
+    assert_eq!(decode_minute_day(day2, &enc_1440).unwrap(), full_1440);
+
+    let raw_1440 = zstd::stream::decode_all(&enc_1440[1..]).unwrap();
+    let streamed_1440 = stream_compress_without_content_size(&raw_1440);
+    assert_eq!(decode_minute_day(day2, &streamed_1440).unwrap(), full_1440);
+
+    let mut near_limit_raw = vec![0u8; 520_000];
+    near_limit_raw[0] = 0x80;
+    let streamed_near_limit = stream_compress_without_content_size(&near_limit_raw);
+    match decode_minute_day(day2, &streamed_near_limit) {
+        Err(HistoryError::Corrupt(msg)) => {
+            assert!(!msg.contains("Destination buffer is too small"), "unexpected buffer error: {msg}");
+        }
+        other => panic!("expected non-buffer Corrupt error, got {other:?}"),
+    }
+
+    let over_limit_raw = vec![0u8; MAX_DECOMPRESSED_BYTES + 1];
+    let streamed_over_limit = stream_compress_without_content_size(&over_limit_raw);
+    match decode_minute_day(day2, &streamed_over_limit) {
+        Err(HistoryError::Corrupt(msg)) => assert!(msg.contains("exceeds limit"), "unexpected error: {msg}"),
+        other => panic!("expected exceeds-limit Corrupt error, got {other:?}"),
+    }
+
+    let (_dir, _path, writer) = open_temp_writer().await;
+    let reader = writer.reader();
+    let stock = code("005930");
+    let feed = Feed::Stock(stock, Venue::Nxt);
+    writer
+        .put_minute_days_and_extend(
+            feed,
+            &[nxt_721.clone(), full_1440.clone()],
+            FillBound { filled_from: day1, earliest: None },
+        )
+        .await
+        .unwrap();
+    writer.advance_seal(DataKind::Minute, day2).await.unwrap();
+
+    assert_eq!(
+        reader.minute_days_newest_first(feed, day2, 10).await.unwrap(),
+        SeriesRead::History { from: day1, through: day2, rows: vec![full_1440.clone(), nxt_721.clone()] }
+    );
+    assert_eq!(
+        reader.minute_day_all(MinuteVenue::Nxt, day1).await.unwrap(),
+        Some(vec![(feed, nxt_721)])
+    );
+    assert_eq!(
+        reader.minute_day_all(MinuteVenue::Nxt, day2).await.unwrap(),
+        Some(vec![(feed, full_1440.clone())])
+    );
+
+    writer
+        .record_adjustment(stock, day2, AdjustmentRatio::new(1, 2).unwrap(), day2)
+        .await
+        .unwrap();
+    writer
+        .rebuild_series(RebuildPlan {
+            code: stock,
+            adjustment_day: day2,
+            rebuilt_on: day2,
+            scale_minutes_before: Some(day2),
+            venues: vec![VenueRebuild {
+                venue: Venue::Nxt,
+                minute_days: vec![full_1440],
+                minute_fill: Some(FillBound { filled_from: day1, earliest: None }),
+                daily_bars: vec![],
+                daily_fill: None,
+            }],
+        })
+        .await
+        .unwrap();
+    let SeriesRead::History { rows, .. } = reader.minute_days_newest_first(feed, day2, 10).await.unwrap() else {
+        panic!("expected History after scaling >16KiB day");
+    };
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].bars().len(), 1440);
+    assert_eq!(rows[1].bars().len(), 721);
 }

@@ -359,3 +359,34 @@ async fn page_size_is_16384_and_queries_use_pk_and_index_seek() {
         "expected pending partial index in pending_adjustments plan: {pending_plan:?}"
     );
 }
+
+#[tokio::test]
+async fn f16_validate_schema_rejects_corrupt_store_meta_columns_and_table_impostor_views() {
+    let dir = tempfile::tempdir().unwrap();
+
+    let bad_meta_col = dir.path().join("bad-meta-col.db");
+    let w = HistoryWriter::open(&bad_meta_col).await.unwrap();
+    sqlx::query("DROP TABLE store_meta").execute(&w.write).await.unwrap();
+    sqlx::query("CREATE TABLE store_meta (id INTEGER PRIMARY KEY, ver INTEGER NOT NULL)")
+        .execute(&w.write)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO store_meta (id, ver) VALUES (1, 1)")
+        .execute(&w.write)
+        .await
+        .unwrap();
+    drop(w);
+    assert!(matches!(HistoryReader::open(&bad_meta_col).await, Err(HistoryError::Corrupt(_))));
+    assert!(matches!(HistoryWriter::open(&bad_meta_col).await, Err(HistoryError::Corrupt(_))));
+
+    let view_impostor = dir.path().join("view-impostor.db");
+    let w = HistoryWriter::open(&view_impostor).await.unwrap();
+    sqlx::query("DROP TABLE credit_days").execute(&w.write).await.unwrap();
+    sqlx::query("CREATE VIEW credit_days AS SELECT '005930' AS symbol, 20261106 AS day, 100 AS balance_bp")
+        .execute(&w.write)
+        .await
+        .unwrap();
+    drop(w);
+    assert!(matches!(HistoryReader::open(&view_impostor).await, Err(HistoryError::Corrupt(_))));
+    assert!(matches!(HistoryWriter::open(&view_impostor).await, Err(HistoryError::Corrupt(_))));
+}

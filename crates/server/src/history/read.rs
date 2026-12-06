@@ -2,9 +2,9 @@ use std::collections::BTreeMap;
 
 use domain::{Feed, KstDate, Ohlcv, Price, StockCode, Venue, Volume};
 use sqlx::sqlite::SqliteRow;
-use sqlx::{Row, SqliteConnection};
+use sqlx::{Row, Sqlite, SqliteConnection, Transaction};
 
-use super::codec::{checkout_decoder, decode_minute_day_with_count, return_decoder};
+use super::codec::{PooledDecoder, run_chunked_parallel};
 use super::open::HistoryReader;
 use super::schema::{
     day_to_int, feed_key, i64_to_u64, int_to_day, int_to_kind, int_to_side, int_to_unit, kind_to_int,
@@ -19,6 +19,18 @@ const INLINE_DECODE_THRESHOLD: usize = 16;
 const PARALLEL_SERIES_DECODE_THRESHOLD: usize = 64;
 const MAX_SERIES_DECODE_THREADS: usize = 4;
 const MAX_DECODE_THREADS: usize = 8;
+
+enum RangeTx {
+    CurrentPath,
+    Empty { from: KstDate, through: KstDate },
+    Ready {
+        tx: Transaction<'static, Sqlite>,
+        from: KstDate,
+        through: KstDate,
+        eff_from_int: i64,
+        eff_through_int: i64,
+    },
+}
 
 async fn judge_series_tx(
     conn: &mut SqliteConnection,
@@ -60,113 +72,65 @@ async fn judge_series_tx(
     Ok(Some((filled_from, sealed_through)))
 }
 
-fn decode_minute_rows(rows: Vec<SqliteRow>) -> Result<Vec<MinuteDay>, HistoryError> {
-    if rows.len() < PARALLEL_SERIES_DECODE_THRESHOLD {
-        let mut out = Vec::with_capacity(rows.len());
-        for row in &rows {
-            let day = int_to_day(row.get::<i64, usize>(0), "minute_days.day")?;
-            let expected_bars: i64 = row.get(1);
-            let body: &[u8] = row.get(2);
-            out.push(decode_minute_day_with_count(day, expected_bars, body)?);
-        }
-        return Ok(out);
+async fn open_clamped_range(
+    reader: &HistoryReader,
+    series: Series,
+    from: KstDate,
+    through: KstDate,
+) -> Result<RangeTx, HistoryError> {
+    let _ = day_to_int(from)?;
+    let _ = day_to_int(through)?;
+    let mut tx = reader.pool.begin().await?;
+    let Some((filled_from, sealed_through)) = judge_series_tx(&mut tx, series).await? else {
+        tx.rollback().await?;
+        return Ok(RangeTx::CurrentPath);
+    };
+    let eff_from = from.max(filled_from);
+    let eff_through = through.min(sealed_through);
+    if eff_from > eff_through {
+        tx.rollback().await?;
+        return Ok(RangeTx::Empty { from: filled_from, through: sealed_through });
     }
-
-    let threads = std::thread::available_parallelism()
-        .map(usize::from)
-        .unwrap_or(1)
-        .min(MAX_SERIES_DECODE_THREADS)
-        .min(rows.len())
-        .max(1);
-    let chunk_size = rows.len().div_ceil(threads);
-    let chunk_results = std::thread::scope(|scope| {
-        let handles: Vec<_> = rows
-            .chunks(chunk_size)
-            .map(|chunk| {
-                scope.spawn(move || {
-                    let mut decoder = checkout_decoder()?;
-                    let mut part = Vec::with_capacity(chunk.len());
-                    let res = (|| {
-                        for row in chunk {
-                            let day = int_to_day(row.get::<i64, usize>(0), "minute_days.day")?;
-                            let expected_bars: i64 = row.get(1);
-                            let body: &[u8] = row.get(2);
-                            part.push(decoder.decode_with_count(day, expected_bars, body)?);
-                        }
-                        Ok::<_, HistoryError>(part)
-                    })();
-                    return_decoder(decoder);
-                    res
-                })
-            })
-            .collect();
-        let mut results = Vec::with_capacity(handles.len());
-        for handle in handles {
-            match handle.join() {
-                Ok(res) => results.push(res),
-                Err(_) => results.push(Err(HistoryError::Codec("minute decode worker panicked".to_owned()))),
-            }
-        }
-        results
-    });
-
-    let mut out = Vec::with_capacity(rows.len());
-    for part in chunk_results {
-        out.extend(part?);
-    }
-    Ok(out)
+    Ok(RangeTx::Ready {
+        tx,
+        from: filled_from,
+        through: sealed_through,
+        eff_from_int: day_to_int(eff_from)?,
+        eff_through_int: day_to_int(eff_through)?,
+    })
 }
 
-fn decode_minute_all_parallel(
-    venue_int: i64,
-    day: KstDate,
-    rows: Vec<SqliteRow>,
-) -> Result<Vec<(Feed, MinuteDay)>, HistoryError> {
-    let threads = std::thread::available_parallelism()
-        .map(usize::from)
-        .unwrap_or(1)
-        .min(MAX_DECODE_THREADS)
-        .min(rows.len())
-        .max(1);
-    let chunk_size = rows.len().div_ceil(threads);
-    let chunk_results = std::thread::scope(|scope| {
-        let handles: Vec<_> = rows
-            .chunks(chunk_size)
-            .map(|chunk| {
-                scope.spawn(move || {
-                    let mut decoder = checkout_decoder()?;
-                    let mut part = Vec::with_capacity(chunk.len());
-                    let res = (|| {
-                        for row in chunk {
-                            let symbol: &str = row.get(0);
-                            let expected_bars: i64 = row.get(1);
-                            let body: &[u8] = row.get(2);
-                            let feed = parse_feed(symbol, venue_int)?;
-                            let minute_day = decoder.decode_with_count(day, expected_bars, body)?;
-                            part.push((feed, minute_day));
-                        }
-                        Ok::<_, HistoryError>(part)
-                    })();
-                    return_decoder(decoder);
-                    res
-                })
-            })
-            .collect();
-        let mut results = Vec::with_capacity(handles.len());
-        for handle in handles {
-            match handle.join() {
-                Ok(res) => results.push(res),
-                Err(_) => results.push(Err(HistoryError::Codec("minute decode worker panicked".to_owned()))),
-            }
-        }
-        results
-    });
-
-    let mut out = Vec::with_capacity(rows.len());
-    for part in chunk_results {
-        out.extend(part?);
+fn decode_minute_chunk(chunk: &[SqliteRow]) -> Result<Vec<MinuteDay>, HistoryError> {
+    let mut decoder = PooledDecoder::checkout()?;
+    let mut part = Vec::with_capacity(chunk.len());
+    for row in chunk {
+        let day = int_to_day(row.get::<i64, usize>(0), "minute_days.day")?;
+        let expected_bars: i64 = row.get(1);
+        let body: &[u8] = row.get(2);
+        part.push(decoder.decode_with_count(day, expected_bars, body)?);
     }
-    Ok(out)
+    Ok(part)
+}
+
+fn decode_minute_rows(rows: Vec<SqliteRow>) -> Result<Vec<MinuteDay>, HistoryError> {
+    if rows.len() < PARALLEL_SERIES_DECODE_THRESHOLD {
+        return decode_minute_chunk(&rows);
+    }
+    run_chunked_parallel(&rows, MAX_SERIES_DECODE_THREADS, decode_minute_chunk)
+}
+
+fn decode_minute_all_chunk(venue_int: i64, day: KstDate, chunk: &[SqliteRow]) -> Result<Vec<(Feed, MinuteDay)>, HistoryError> {
+    let mut decoder = PooledDecoder::checkout()?;
+    let mut part = Vec::with_capacity(chunk.len());
+    for row in chunk {
+        let symbol: &str = row.get(0);
+        let expected_bars: i64 = row.get(1);
+        let body: &[u8] = row.get(2);
+        let feed = parse_feed(symbol, venue_int)?;
+        let minute_day = decoder.decode_with_count(day, expected_bars, body)?;
+        part.push((feed, minute_day));
+    }
+    Ok(part)
 }
 
 fn decode_basis_points(raw: i64, field: &'static str) -> Result<BasisPoints, HistoryError> {
@@ -220,7 +184,7 @@ impl HistoryReader {
         tx.rollback().await?;
 
         let decoded = if rows.len() <= INLINE_DECODE_THRESHOLD {
-            decode_minute_rows(rows)?
+            decode_minute_chunk(&rows)?
         } else {
             tokio::task::spawn_blocking(move || decode_minute_rows(rows))
                 .await
@@ -240,24 +204,15 @@ impl HistoryReader {
         from: KstDate,
         through: KstDate,
     ) -> Result<SeriesRead<Vec<DailyBar>>, HistoryError> {
-        let _ = day_to_int(from)?;
-        let _ = day_to_int(through)?;
+        let (mut tx, filled_from, sealed_through, eff_from_int, eff_through_int) =
+            match open_clamped_range(self, Series::Daily(feed), from, through).await? {
+                RangeTx::CurrentPath => return Ok(SeriesRead::CurrentPath),
+                RangeTx::Empty { from, through } => return Ok(SeriesRead::History { from, through, rows: Vec::new() }),
+                RangeTx::Ready { tx, from, through, eff_from_int, eff_through_int } => {
+                    (tx, from, through, eff_from_int, eff_through_int)
+                }
+            };
         let (symbol, venue_int) = feed_key(feed);
-        let mut tx = self.pool.begin().await?;
-        let Some((filled_from, sealed_through)) = judge_series_tx(&mut tx, Series::Daily(feed)).await? else {
-            tx.rollback().await?;
-            return Ok(SeriesRead::CurrentPath);
-        };
-        let eff_from = from.max(filled_from);
-        let eff_through = through.min(sealed_through);
-        if eff_from > eff_through {
-            tx.rollback().await?;
-            return Ok(SeriesRead::History {
-                from: filled_from,
-                through: sealed_through,
-                rows: Vec::new(),
-            });
-        }
         let rows = sqlx::query(
             "SELECT day, open, high, low, close, volume, traded_won
              FROM daily_bars
@@ -266,8 +221,8 @@ impl HistoryReader {
         )
         .bind(&symbol)
         .bind(venue_int)
-        .bind(day_to_int(eff_from)?)
-        .bind(day_to_int(eff_through)?)
+        .bind(eff_from_int)
+        .bind(eff_through_int)
         .fetch_all(&mut *tx)
         .await?;
         tx.rollback().await?;
@@ -286,11 +241,7 @@ impl HistoryReader {
             out.push(DailyBar { day, ohlcv, traded_won });
         }
 
-        Ok(SeriesRead::History {
-            from: filled_from,
-            through: sealed_through,
-            rows: out,
-        })
+        Ok(SeriesRead::History { from: filled_from, through: sealed_through, rows: out })
     }
 
     pub async fn investor_days(
@@ -300,23 +251,14 @@ impl HistoryReader {
         from: KstDate,
         through: KstDate,
     ) -> Result<SeriesRead<Vec<InvestorDay>>, HistoryError> {
-        let _ = day_to_int(from)?;
-        let _ = day_to_int(through)?;
-        let mut tx = self.pool.begin().await?;
-        let Some((filled_from, sealed_through)) = judge_series_tx(&mut tx, Series::Investor(code, venue)).await? else {
-            tx.rollback().await?;
-            return Ok(SeriesRead::CurrentPath);
-        };
-        let eff_from = from.max(filled_from);
-        let eff_through = through.min(sealed_through);
-        if eff_from > eff_through {
-            tx.rollback().await?;
-            return Ok(SeriesRead::History {
-                from: filled_from,
-                through: sealed_through,
-                rows: Vec::new(),
-            });
-        }
+        let (mut tx, filled_from, sealed_through, eff_from_int, eff_through_int) =
+            match open_clamped_range(self, Series::Investor(code, venue), from, through).await? {
+                RangeTx::CurrentPath => return Ok(SeriesRead::CurrentPath),
+                RangeTx::Empty { from, through } => return Ok(SeriesRead::History { from, through, rows: Vec::new() }),
+                RangeTx::Ready { tx, from, through, eff_from_int, eff_through_int } => {
+                    (tx, from, through, eff_from_int, eff_through_int)
+                }
+            };
         let rows = sqlx::query(
             "SELECT day, side, unit, individual, foreign_, institution, fin_invest, insurance, trust,
                     etc_fin, bank, pension, private_fund, nation, etc_corp, domestic_foreign
@@ -326,8 +268,8 @@ impl HistoryReader {
         )
         .bind(code.as_str())
         .bind(venue_to_int(venue))
-        .bind(day_to_int(eff_from)?)
-        .bind(day_to_int(eff_through)?)
+        .bind(eff_from_int)
+        .bind(eff_through_int)
         .fetch_all(&mut *tx)
         .await?;
         tx.rollback().await?;
@@ -356,11 +298,7 @@ impl HistoryReader {
             });
         }
 
-        Ok(SeriesRead::History {
-            from: filled_from,
-            through: sealed_through,
-            rows: out,
-        })
+        Ok(SeriesRead::History { from: filled_from, through: sealed_through, rows: out })
     }
 
     pub async fn program_days(
@@ -370,23 +308,14 @@ impl HistoryReader {
         from: KstDate,
         through: KstDate,
     ) -> Result<SeriesRead<Vec<ProgramDay>>, HistoryError> {
-        let _ = day_to_int(from)?;
-        let _ = day_to_int(through)?;
-        let mut tx = self.pool.begin().await?;
-        let Some((filled_from, sealed_through)) = judge_series_tx(&mut tx, Series::Program(code, venue)).await? else {
-            tx.rollback().await?;
-            return Ok(SeriesRead::CurrentPath);
-        };
-        let eff_from = from.max(filled_from);
-        let eff_through = through.min(sealed_through);
-        if eff_from > eff_through {
-            tx.rollback().await?;
-            return Ok(SeriesRead::History {
-                from: filled_from,
-                through: sealed_through,
-                rows: Vec::new(),
-            });
-        }
+        let (mut tx, filled_from, sealed_through, eff_from_int, eff_through_int) =
+            match open_clamped_range(self, Series::Program(code, venue), from, through).await? {
+                RangeTx::CurrentPath => return Ok(SeriesRead::CurrentPath),
+                RangeTx::Empty { from, through } => return Ok(SeriesRead::History { from, through, rows: Vec::new() }),
+                RangeTx::Ready { tx, from, through, eff_from_int, eff_through_int } => {
+                    (tx, from, through, eff_from_int, eff_through_int)
+                }
+            };
         let rows = sqlx::query(
             "SELECT day, buy_qty, sell_qty, buy_won, sell_won
              FROM program_days
@@ -395,8 +324,8 @@ impl HistoryReader {
         )
         .bind(code.as_str())
         .bind(venue_to_int(venue))
-        .bind(day_to_int(eff_from)?)
-        .bind(day_to_int(eff_through)?)
+        .bind(eff_from_int)
+        .bind(eff_through_int)
         .fetch_all(&mut *tx)
         .await?;
         tx.rollback().await?;
@@ -412,11 +341,7 @@ impl HistoryReader {
             });
         }
 
-        Ok(SeriesRead::History {
-            from: filled_from,
-            through: sealed_through,
-            rows: out,
-        })
+        Ok(SeriesRead::History { from: filled_from, through: sealed_through, rows: out })
     }
 
     pub async fn foreign_days(
@@ -425,23 +350,14 @@ impl HistoryReader {
         from: KstDate,
         through: KstDate,
     ) -> Result<SeriesRead<Vec<ForeignHoldingDay>>, HistoryError> {
-        let _ = day_to_int(from)?;
-        let _ = day_to_int(through)?;
-        let mut tx = self.pool.begin().await?;
-        let Some((filled_from, sealed_through)) = judge_series_tx(&mut tx, Series::ForeignHolding(code)).await? else {
-            tx.rollback().await?;
-            return Ok(SeriesRead::CurrentPath);
-        };
-        let eff_from = from.max(filled_from);
-        let eff_through = through.min(sealed_through);
-        if eff_from > eff_through {
-            tx.rollback().await?;
-            return Ok(SeriesRead::History {
-                from: filled_from,
-                through: sealed_through,
-                rows: Vec::new(),
-            });
-        }
+        let (mut tx, filled_from, sealed_through, eff_from_int, eff_through_int) =
+            match open_clamped_range(self, Series::ForeignHolding(code), from, through).await? {
+                RangeTx::CurrentPath => return Ok(SeriesRead::CurrentPath),
+                RangeTx::Empty { from, through } => return Ok(SeriesRead::History { from, through, rows: Vec::new() }),
+                RangeTx::Ready { tx, from, through, eff_from_int, eff_through_int } => {
+                    (tx, from, through, eff_from_int, eff_through_int)
+                }
+            };
         let rows = sqlx::query(
             "SELECT day, shares, weight_bp
              FROM foreign_days
@@ -449,8 +365,8 @@ impl HistoryReader {
              ORDER BY day ASC",
         )
         .bind(code.as_str())
-        .bind(day_to_int(eff_from)?)
-        .bind(day_to_int(eff_through)?)
+        .bind(eff_from_int)
+        .bind(eff_through_int)
         .fetch_all(&mut *tx)
         .await?;
         tx.rollback().await?;
@@ -464,11 +380,7 @@ impl HistoryReader {
             });
         }
 
-        Ok(SeriesRead::History {
-            from: filled_from,
-            through: sealed_through,
-            rows: out,
-        })
+        Ok(SeriesRead::History { from: filled_from, through: sealed_through, rows: out })
     }
 
     pub async fn credit_days(
@@ -477,23 +389,14 @@ impl HistoryReader {
         from: KstDate,
         through: KstDate,
     ) -> Result<SeriesRead<Vec<CreditDay>>, HistoryError> {
-        let _ = day_to_int(from)?;
-        let _ = day_to_int(through)?;
-        let mut tx = self.pool.begin().await?;
-        let Some((filled_from, sealed_through)) = judge_series_tx(&mut tx, Series::Credit(code)).await? else {
-            tx.rollback().await?;
-            return Ok(SeriesRead::CurrentPath);
-        };
-        let eff_from = from.max(filled_from);
-        let eff_through = through.min(sealed_through);
-        if eff_from > eff_through {
-            tx.rollback().await?;
-            return Ok(SeriesRead::History {
-                from: filled_from,
-                through: sealed_through,
-                rows: Vec::new(),
-            });
-        }
+        let (mut tx, filled_from, sealed_through, eff_from_int, eff_through_int) =
+            match open_clamped_range(self, Series::Credit(code), from, through).await? {
+                RangeTx::CurrentPath => return Ok(SeriesRead::CurrentPath),
+                RangeTx::Empty { from, through } => return Ok(SeriesRead::History { from, through, rows: Vec::new() }),
+                RangeTx::Ready { tx, from, through, eff_from_int, eff_through_int } => {
+                    (tx, from, through, eff_from_int, eff_through_int)
+                }
+            };
         let rows = sqlx::query(
             "SELECT day, balance_bp
              FROM credit_days
@@ -501,8 +404,8 @@ impl HistoryReader {
              ORDER BY day ASC",
         )
         .bind(code.as_str())
-        .bind(day_to_int(eff_from)?)
-        .bind(day_to_int(eff_through)?)
+        .bind(eff_from_int)
+        .bind(eff_through_int)
         .fetch_all(&mut *tx)
         .await?;
         tx.rollback().await?;
@@ -515,11 +418,7 @@ impl HistoryReader {
             });
         }
 
-        Ok(SeriesRead::History {
-            from: filled_from,
-            through: sealed_through,
-            rows: out,
-        })
+        Ok(SeriesRead::History { from: filled_from, through: sealed_through, rows: out })
     }
 
     pub async fn minute_day_all(
@@ -567,20 +466,15 @@ impl HistoryReader {
         tx.rollback().await?;
 
         let decoded = if rows.len() <= INLINE_DECODE_THRESHOLD {
-            let mut out = Vec::with_capacity(rows.len());
-            for row in &rows {
-                let symbol: &str = row.get(0);
-                let expected_bars: i64 = row.get(1);
-                let body: &[u8] = row.get(2);
-                let feed = parse_feed(symbol, venue_int)?;
-                let minute_day = decode_minute_day_with_count(day, expected_bars, body)?;
-                out.push((feed, minute_day));
-            }
-            out
+            decode_minute_all_chunk(venue_int, day, &rows)?
         } else {
-            tokio::task::spawn_blocking(move || decode_minute_all_parallel(venue_int, day, rows))
-                .await
-                .map_err(|e| HistoryError::Codec(format!("minute decode task failed: {e}")))??
+            tokio::task::spawn_blocking(move || {
+                run_chunked_parallel(&rows, MAX_DECODE_THREADS, |chunk| {
+                    decode_minute_all_chunk(venue_int, day, chunk)
+                })
+            })
+            .await
+            .map_err(|e| HistoryError::Codec(format!("minute decode task failed: {e}")))??
         };
 
         Ok(Some(decoded))

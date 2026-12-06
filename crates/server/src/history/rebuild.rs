@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 
-use domain::{Feed, KstDate, Ohlcv, Price, StockCode, Volume};
+use domain::{Feed, KstDate, Ohlcv, Price, StockCode, Venue, Volume};
 use sqlx::{Row, SqliteConnection};
 
-use super::codec::{decode_minute_day_with_count, encode_minute_day};
+use super::codec::{PooledDecoder, encode_minute_day};
 use super::open::HistoryWriter;
-use super::schema::{day_to_int, i64_to_u64, int_to_day, kind_to_int, u64_to_i64, venue_to_int};
+use super::schema::{day_to_int, i64_to_u64, int_to_day, int_to_venue, kind_to_int, u64_to_i64, venue_to_int};
 use super::types::{
     AdjustmentRatio, AdjustmentState, DataKind, HistoryError, MinuteBar, MinuteDay, RebuildPlan, Series,
 };
@@ -68,11 +68,12 @@ fn encode_rebuild_venues(
     ratio: AdjustmentRatio,
     work: Vec<RawVenueWork>,
 ) -> Result<Vec<PreparedVenueRebuild>, HistoryError> {
+    let mut decoder = PooledDecoder::checkout()?;
     let mut prepared = Vec::with_capacity(work.len());
     for item in work {
         let mut minute_rows = Vec::with_capacity(item.to_scale.len() + item.new_minutes.len());
         for (day, expected_bars, body) in item.to_scale {
-            let decoded = decode_minute_day_with_count(day, expected_bars, &body)?;
+            let decoded = decoder.decode_with_count(day, expected_bars, &body)?;
             let scaled = scale_minute_day(&decoded, ratio)?;
             let encoded = encode_minute_day(&scaled)?;
             let bars = i64::try_from(scaled.bars().len())
@@ -137,6 +138,40 @@ async fn read_adjustment_row(
     Ok(ratio)
 }
 
+async fn ensure_all_stored_venues_covered(
+    conn: &mut SqliteConnection,
+    code: StockCode,
+    covered: &BTreeSet<Venue>,
+) -> Result<(), HistoryError> {
+    let symbol = code.as_str();
+    let stored_venues: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT venue FROM (
+           SELECT venue FROM minute_days WHERE symbol = ?
+           UNION
+           SELECT venue FROM daily_bars WHERE symbol = ?
+           UNION
+           SELECT venue FROM fill_progress WHERE kind IN (0, 1) AND symbol = ?
+         ) ORDER BY venue ASC",
+    )
+    .bind(symbol)
+    .bind(symbol)
+    .bind(symbol)
+    .fetch_all(&mut *conn)
+    .await?;
+
+    let mut missing = Vec::new();
+    for venue_int in stored_venues {
+        let venue = int_to_venue(venue_int)?;
+        if !covered.contains(&venue) {
+            missing.push(venue);
+        }
+    }
+    if !missing.is_empty() {
+        return Err(HistoryError::IncompleteRebuildVenues { code, missing });
+    }
+    Ok(())
+}
+
 async fn replace_or_delete_fill(
     conn: &mut SqliteConnection,
     kind: DataKind,
@@ -184,6 +219,7 @@ impl HistoryWriter {
         let den_int = u64_to_i64(ratio.den(), "adjustment_events.ratio_den")?;
         let symbol = code.as_str();
 
+        let _gate = self.write_gate.lock().await;
         let mut tx = self.write.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query(
             "INSERT OR IGNORE INTO adjustment_events (symbol, day, ratio_num, ratio_den, found_on, rebuilt_on)
@@ -268,8 +304,10 @@ impl HistoryWriter {
             raw_work.push((venue_int, replaced_days, new_minutes, daily_rows, minute_fill, daily_fill));
         }
 
+        let _gate = self.write_gate.lock().await;
         let mut conn = self.write.acquire().await?;
         let ratio = read_adjustment_row(&mut conn, plan.code, plan.adjustment_day, adjustment_day_int).await?;
+        ensure_all_stored_venues_covered(&mut conn, plan.code, &seen_venues).await?;
 
         let mut work_items = Vec::with_capacity(raw_work.len());
         for (venue_int, replaced_days, new_minutes, daily_rows, minute_fill, daily_fill) in raw_work {
@@ -317,6 +355,7 @@ impl HistoryWriter {
 
         let mut tx = self.write.begin_with("BEGIN IMMEDIATE").await?;
         let _ = read_adjustment_row(&mut tx, plan.code, plan.adjustment_day, adjustment_day_int).await?;
+        ensure_all_stored_venues_covered(&mut tx, plan.code, &seen_venues).await?;
 
         for venue in &prepared_venues {
             sqlx::query("DELETE FROM minute_days WHERE symbol = ? AND venue = ?")

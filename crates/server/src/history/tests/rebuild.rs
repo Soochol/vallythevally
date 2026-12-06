@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use domain::{Feed, Venue};
 use tokio::sync::Barrier;
 
+use super::super::codec::synthetic_tick_day;
 use super::super::{
     AdjustmentRatio, AdjustmentState, DailyBar, DataKind, FillBound, HistoryError, MinuteDay, PendingAdjustment,
     RebuildPlan, SeriesRead, VenueRebuild,
@@ -395,4 +396,205 @@ async fn f3_concurrent_reader_sees_only_old_current_path_or_new_deterministic_an
     let (saw_history, saw_current_path) = stress_reader.await.unwrap();
     assert!(saw_history > 0);
     assert!(saw_current_path > 0);
+}
+
+#[tokio::test]
+async fn f14_partial_venue_rebuild_rejects_omitted_stored_venues_without_leaking_unadjusted_prices() {
+    let (_dir, _path, writer) = open_temp_writer().await;
+    let reader = writer.reader();
+    let stock = code("005930");
+    let krx = Feed::Stock(stock, Venue::Krx);
+    let nxt = Feed::Stock(stock, Venue::Nxt);
+    let day = d(2026, 5, 4);
+
+    writer
+        .put_minute_days_and_extend(krx, &[sample_minute_day(day, 100_000)], FillBound { filled_from: day, earliest: None })
+        .await
+        .unwrap();
+    writer
+        .put_minute_days_and_extend(nxt, &[sample_minute_day(day, 100_000)], FillBound { filled_from: day, earliest: None })
+        .await
+        .unwrap();
+    writer.advance_seal(DataKind::Minute, day).await.unwrap();
+
+    writer
+        .record_adjustment(stock, day, AdjustmentRatio::new(1, 2).unwrap(), day)
+        .await
+        .unwrap();
+
+    let partial_plan = RebuildPlan {
+        code: stock,
+        adjustment_day: day,
+        rebuilt_on: day,
+        scale_minutes_before: None,
+        venues: vec![VenueRebuild {
+            venue: Venue::Krx,
+            minute_days: vec![sample_minute_day(day, 50_000)],
+            minute_fill: Some(FillBound { filled_from: day, earliest: None }),
+            daily_bars: vec![],
+            daily_fill: None,
+        }],
+    };
+    assert!(matches!(
+        writer.rebuild_series(partial_plan).await,
+        Err(HistoryError::IncompleteRebuildVenues { code: c, ref missing })
+            if c == stock && missing.as_slice() == [Venue::Nxt]
+    ));
+    assert_eq!(reader.pending_adjustments().await.unwrap().len(), 1);
+    assert_eq!(reader.minute_days_newest_first(krx, day, 5).await.unwrap(), SeriesRead::CurrentPath);
+    assert_eq!(reader.minute_days_newest_first(nxt, day, 5).await.unwrap(), SeriesRead::CurrentPath);
+
+    let full_plan = RebuildPlan {
+        code: stock,
+        adjustment_day: day,
+        rebuilt_on: day,
+        scale_minutes_before: None,
+        venues: vec![
+            VenueRebuild {
+                venue: Venue::Krx,
+                minute_days: vec![sample_minute_day(day, 50_000)],
+                minute_fill: Some(FillBound { filled_from: day, earliest: None }),
+                daily_bars: vec![],
+                daily_fill: None,
+            },
+            VenueRebuild {
+                venue: Venue::Nxt,
+                minute_days: vec![sample_minute_day(day, 50_000)],
+                minute_fill: Some(FillBound { filled_from: day, earliest: None }),
+                daily_bars: vec![],
+                daily_fill: None,
+            },
+        ],
+    };
+    writer.rebuild_series(full_plan).await.unwrap();
+    assert!(reader.pending_adjustments().await.unwrap().is_empty());
+    let SeriesRead::History { rows: krx_rows, .. } = reader.minute_days_newest_first(krx, day, 5).await.unwrap() else {
+        panic!("expected History for KRX");
+    };
+    let SeriesRead::History { rows: nxt_rows, .. } = reader.minute_days_newest_first(nxt, day, 5).await.unwrap() else {
+        panic!("expected History for NXT");
+    };
+    assert_eq!(krx_rows[0].bars()[0].ohlcv().open().centi(), 50_000);
+    assert_eq!(nxt_rows[0].bars()[0].ohlcv().open().centi(), 50_000);
+}
+
+#[tokio::test]
+async fn f15_cloned_writers_serialize_concurrent_rebuilds_and_concurrent_puts() {
+    let (_dir, _path, writer) = open_temp_writer().await;
+    let reader = writer.reader();
+    let stock = code("005930");
+    let feed = Feed::Stock(stock, Venue::Krx);
+    let old_day = d(2026, 5, 1);
+    let adj_day_1 = d(2026, 5, 4);
+    let adj_day_2 = d(2026, 5, 5);
+    let seal_day = d(2026, 5, 20);
+
+    writer
+        .put_minute_days_and_extend(
+            feed,
+            &[sample_minute_day(old_day, 100_000)],
+            FillBound { filled_from: old_day, earliest: None },
+        )
+        .await
+        .unwrap();
+    writer.advance_seal(DataKind::Minute, seal_day).await.unwrap();
+
+    writer
+        .record_adjustment(stock, adj_day_1, AdjustmentRatio::new(1, 2).unwrap(), adj_day_1)
+        .await
+        .unwrap();
+    writer
+        .record_adjustment(stock, adj_day_2, AdjustmentRatio::new(1, 5).unwrap(), adj_day_2)
+        .await
+        .unwrap();
+
+    let w1 = writer.clone();
+    let w2 = writer.clone();
+    let plan1 = RebuildPlan {
+        code: stock,
+        adjustment_day: adj_day_1,
+        rebuilt_on: adj_day_1,
+        scale_minutes_before: Some(adj_day_1),
+        venues: vec![VenueRebuild {
+            venue: Venue::Krx,
+            minute_days: vec![],
+            minute_fill: Some(FillBound { filled_from: old_day, earliest: None }),
+            daily_bars: vec![],
+            daily_fill: None,
+        }],
+    };
+    let plan2 = RebuildPlan {
+        code: stock,
+        adjustment_day: adj_day_2,
+        rebuilt_on: adj_day_2,
+        scale_minutes_before: Some(adj_day_1),
+        venues: vec![VenueRebuild {
+            venue: Venue::Krx,
+            minute_days: vec![],
+            minute_fill: Some(FillBound { filled_from: old_day, earliest: None }),
+            daily_bars: vec![],
+            daily_fill: None,
+        }],
+    };
+    let (r1, r2) = tokio::join!(w1.rebuild_series(plan1), w2.rebuild_series(plan2));
+    r1.unwrap();
+    r2.unwrap();
+
+    let SeriesRead::History { rows, .. } = reader.minute_days_newest_first(feed, seal_day, 10).await.unwrap() else {
+        panic!("expected History after both concurrent rebuilds");
+    };
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].day(), old_day);
+    assert_eq!(rows[0].bars()[0].ohlcv().open().centi(), 10_000);
+
+    let stock2 = code("000660");
+    let feed2 = Feed::Stock(stock2, Venue::Krx);
+    let mut bulk_days = Vec::new();
+    let mut cursor = d(2026, 4, 1);
+    for idx in 0..24u64 {
+        bulk_days.push(synthetic_tick_day(cursor, idx + 1, 280));
+        cursor = cursor.add_days(1);
+    }
+    let first_bulk = bulk_days.first().unwrap().day();
+    let cutoff = d(2026, 5, 1);
+    let concurrent_day = d(2026, 5, 2);
+    writer
+        .put_minute_days_and_extend(feed2, &bulk_days, FillBound { filled_from: first_bulk, earliest: None })
+        .await
+        .unwrap();
+    writer
+        .record_adjustment(stock2, cutoff, AdjustmentRatio::new(1, 2).unwrap(), cutoff)
+        .await
+        .unwrap();
+
+    let w_rebuild = writer.clone();
+    let w_put = writer.clone();
+    let concurrent_bar = sample_minute_day(concurrent_day, 42_000);
+    let rebuild_plan = RebuildPlan {
+        code: stock2,
+        adjustment_day: cutoff,
+        rebuilt_on: cutoff,
+        scale_minutes_before: Some(cutoff),
+        venues: vec![VenueRebuild {
+            venue: Venue::Krx,
+            minute_days: vec![sample_minute_day(cutoff, 25_000)],
+            minute_fill: Some(FillBound { filled_from: first_bulk, earliest: None }),
+            daily_bars: vec![],
+            daily_fill: None,
+        }],
+    };
+    let (rb_res, put_res) = tokio::join!(
+        w_rebuild.rebuild_series(rebuild_plan),
+        w_put.put_minute_days(feed2, std::slice::from_ref(&concurrent_bar))
+    );
+    rb_res.unwrap();
+    put_res.unwrap();
+
+    let SeriesRead::History { rows, .. } = reader.minute_days_newest_first(feed2, seal_day, 50).await.unwrap() else {
+        panic!("expected History after concurrent rebuild and put");
+    };
+    assert!(
+        rows.iter().any(|r| r.day() == concurrent_day && r == &concurrent_bar),
+        "concurrently committed put_minute_days row must not be silently dropped"
+    );
 }

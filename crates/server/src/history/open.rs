@@ -1,12 +1,15 @@
 use std::ffi::OsString;
-use std::fs::{File, OpenOptions, TryLockError};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::fs::{File, OpenOptions};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions, SqliteSynchronous};
+use tokio::sync::Mutex;
+
+use crate::instance::{InstanceLock, LockError};
 
 use super::schema::{PAGE_SIZE, SCHEMA_STATEMENTS, SCHEMA_VERSION, validate_schema};
 use super::types::HistoryError;
@@ -34,25 +37,15 @@ impl HistoryReader {
         }
         let dir = parent_dir(path);
         probe_dir_writable(dir)?;
-        let reader = Self::open_existing(path).await?;
-        Ok(Some(reader))
-    }
-
-    pub(super) async fn open_existing(path: &Path) -> Result<Self, HistoryError> {
-        let options = SqliteConnectOptions::new()
-            .filename(path)
-            .read_only(true)
-            .create_if_missing(false)
-            .row_buffer_size(4096)
-            .pragma("mmap_size", "536870912")
-            .busy_timeout(BUSY_TIMEOUT);
-        let pool = SqlitePoolOptions::new()
-            .max_connections(READ_POOL_CONNECTIONS)
-            .connect_with(options)
-            .await?;
+        let pool = connect_read_pool(path).await?;
         let mut conn = pool.acquire().await?;
         validate_schema(&mut conn).await?;
         drop(conn);
+        Ok(Some(Self { pool }))
+    }
+
+    async fn open_validated(path: &Path) -> Result<Self, HistoryError> {
+        let pool = connect_read_pool(path).await?;
         Ok(Self { pool })
     }
 }
@@ -61,52 +54,49 @@ impl HistoryReader {
 pub struct HistoryWriter {
     pub(super) write: SqlitePool,
     pub(super) read: HistoryReader,
-    _lock: Arc<File>,
+    pub(super) write_gate: Arc<Mutex<()>>,
+    _lock: Arc<InstanceLock>,
 }
 
 impl HistoryWriter {
     pub async fn open(path: &Path) -> Result<Self, HistoryError> {
-        #[cfg(test)]
-        {
-            Self::open_inner(path, None).await
+        let (dir, file_name, lock) = prepare_writer_dir_and_lock(path)?;
+        if !tokio::fs::try_exists(path).await? {
+            let temp_path = create_initialized_temp(&dir, &file_name).await?;
+            publish_temp_db(&temp_path, path, &dir)?;
         }
-        #[cfg(not(test))]
-        {
-            Self::open_inner(path).await
-        }
+        open_writer_pools(path, lock).await
     }
 
     #[cfg(test)]
     pub(super) async fn open_with_init_hook(path: &Path, barrier: InitBarrier) -> Result<Self, HistoryError> {
-        Self::open_inner(path, Some(barrier)).await
-    }
-
-    #[cfg(test)]
-    async fn open_inner(path: &Path, barrier: Option<InitBarrier>) -> Result<Self, HistoryError> {
-        let (dir, file_name, lock_file) = prepare_writer_dir_and_lock(path)?;
+        let (dir, file_name, lock) = prepare_writer_dir_and_lock(path)?;
         if !tokio::fs::try_exists(path).await? {
             let temp_path = create_initialized_temp(&dir, &file_name).await?;
-            if let Some(InitBarrier { ready_tx, proceed_rx }) = barrier {
-                let _ = ready_tx.send(());
-                let _ = proceed_rx.await;
-            }
+            let _ = barrier.ready_tx.send(());
+            let _ = barrier.proceed_rx.await;
             publish_temp_db(&temp_path, path, &dir)?;
         }
-        open_writer_pools(path, lock_file).await
-    }
-
-    #[cfg(not(test))]
-    async fn open_inner(path: &Path) -> Result<Self, HistoryError> {
-        let (dir, file_name, lock_file) = prepare_writer_dir_and_lock(path)?;
-        if !tokio::fs::try_exists(path).await? {
-            let temp_path = create_initialized_temp(&dir, &file_name).await?;
-            publish_temp_db(&temp_path, path, &dir)?;
-        }
-        open_writer_pools(path, lock_file).await
+        open_writer_pools(path, lock).await
     }
 }
 
-fn prepare_writer_dir_and_lock(path: &Path) -> Result<(PathBuf, String, File), HistoryError> {
+async fn connect_read_pool(path: &Path) -> Result<SqlitePool, HistoryError> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .read_only(true)
+        .create_if_missing(false)
+        .row_buffer_size(4096)
+        .pragma("mmap_size", "536870912")
+        .busy_timeout(BUSY_TIMEOUT);
+    let pool = SqlitePoolOptions::new()
+        .max_connections(READ_POOL_CONNECTIONS)
+        .connect_with(options)
+        .await?;
+    Ok(pool)
+}
+
+fn prepare_writer_dir_and_lock(path: &Path) -> Result<(PathBuf, String, InstanceLock), HistoryError> {
     let file_name = path
         .file_name()
         .and_then(|s| s.to_str())
@@ -115,9 +105,13 @@ fn prepare_writer_dir_and_lock(path: &Path) -> Result<(PathBuf, String, File), H
     let dir = parent_dir(path).to_path_buf();
     std::fs::create_dir_all(&dir).map_err(|e| map_dir_error(&dir, e))?;
     probe_dir_writable(&dir)?;
-    let lock_file = acquire_lock(path, &dir)?;
+    let lock_path = append_suffix(path, ".lock");
+    let lock = InstanceLock::acquire(&lock_path).map_err(|err| match err {
+        LockError::Held { pid, path } => HistoryError::WriterAlreadyRunning { path, pid },
+        LockError::Io { error, .. } => map_dir_error(&dir, error),
+    })?;
     cleanup_stale_init_temps(&dir, &file_name);
-    Ok((dir, file_name, lock_file))
+    Ok((dir, file_name, lock))
 }
 
 async fn create_initialized_temp(dir: &Path, file_name: &str) -> Result<PathBuf, HistoryError> {
@@ -171,7 +165,7 @@ fn publish_temp_db(temp_path: &Path, target: &Path, dir: &Path) -> Result<(), Hi
     Ok(())
 }
 
-async fn open_writer_pools(path: &Path, lock_file: File) -> Result<HistoryWriter, HistoryError> {
+async fn open_writer_pools(path: &Path, lock: InstanceLock) -> Result<HistoryWriter, HistoryError> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(false)
@@ -181,11 +175,12 @@ async fn open_writer_pools(path: &Path, lock_file: File) -> Result<HistoryWriter
     let mut conn = write.acquire().await?;
     validate_schema(&mut conn).await?;
     drop(conn);
-    let read = HistoryReader::open_existing(path).await?;
+    let read = HistoryReader::open_validated(path).await?;
     Ok(HistoryWriter {
         write,
         read,
-        _lock: Arc::new(lock_file),
+        write_gate: Arc::new(Mutex::new(())),
+        _lock: Arc::new(lock),
     })
 }
 
@@ -225,30 +220,6 @@ fn probe_dir_writable(dir: &Path) -> Result<(), HistoryError> {
         }
         Err(err) => Err(map_dir_error(dir, err)),
     }
-}
-
-fn acquire_lock(path: &Path, dir: &Path) -> Result<File, HistoryError> {
-    let lock_path = append_suffix(path, ".lock");
-    let mut file = OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(&lock_path)
-        .map_err(|e| map_dir_error(dir, e))?;
-    match file.try_lock() {
-        Ok(()) => {}
-        Err(TryLockError::WouldBlock) => {
-            let mut text = String::new();
-            let pid = file.read_to_string(&mut text).ok().and_then(|_| text.trim().parse().ok());
-            return Err(HistoryError::WriterAlreadyRunning { path: lock_path, pid });
-        }
-        Err(TryLockError::Error(err)) => return Err(map_dir_error(dir, err)),
-    }
-    file.set_len(0)?;
-    file.seek(SeekFrom::Start(0))?;
-    writeln!(file, "{}", std::process::id())?;
-    Ok(file)
 }
 
 fn cleanup_stale_init_temps(dir: &Path, file_name: &str) {

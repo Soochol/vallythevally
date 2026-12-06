@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::ops::{Deref, DerefMut};
 use std::sync::Mutex;
 
 use domain::{KstDate, Ohlcv, Price, Volume};
@@ -10,13 +10,9 @@ const ZSTD_LEVEL: i32 = 9;
 pub(super) const MAX_DECOMPRESSED_BYTES: usize = 512 * 1024;
 const INITIAL_RAW_BUF_CAPACITY: usize = 16 * 1024;
 const MINUTES_PER_DAY: usize = 1440;
-const DECODER_POOL_CAP: usize = 8;
+const DECODER_POOL_CAP: usize = 12;
 
 static DECODER_POOL: Mutex<Vec<MinuteDecoder>> = Mutex::new(Vec::new());
-
-thread_local! {
-    static THREAD_DECODER: RefCell<Option<MinuteDecoder>> = const { RefCell::new(None) };
-}
 
 pub(super) fn encode_minute_day(day: &MinuteDay) -> Result<Vec<u8>, HistoryError> {
     let bars = day.bars();
@@ -127,7 +123,7 @@ impl MinuteDecoder {
         };
         self.raw_buf.clear();
         if self.raw_buf.capacity() < target_capacity {
-            self.raw_buf.reserve(target_capacity - self.raw_buf.capacity());
+            self.raw_buf.reserve(target_capacity);
         }
         self.decompressor
             .decompress_to_buffer(payload, &mut self.raw_buf)
@@ -277,41 +273,83 @@ impl MinuteDecoder {
     }
 }
 
+pub(super) struct PooledDecoder {
+    inner: Option<MinuteDecoder>,
+}
+
+impl PooledDecoder {
+    pub(super) fn checkout() -> Result<Self, HistoryError> {
+        if let Ok(mut pool) = DECODER_POOL.lock() && let Some(decoder) = pool.pop() {
+            return Ok(Self { inner: Some(decoder) });
+        }
+        Ok(Self { inner: Some(MinuteDecoder::new()?) })
+    }
+}
+
+impl Deref for PooledDecoder {
+    type Target = MinuteDecoder;
+
+    fn deref(&self) -> &Self::Target {
+        self.inner.as_ref().expect("pooled decoder present while guard lives")
+    }
+}
+
+impl DerefMut for PooledDecoder {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.inner.as_mut().expect("pooled decoder present while guard lives")
+    }
+}
+
+impl Drop for PooledDecoder {
+    fn drop(&mut self) {
+        if let Some(decoder) = self.inner.take() && let Ok(mut pool) = DECODER_POOL.lock() && pool.len() < DECODER_POOL_CAP {
+            pool.push(decoder);
+        }
+    }
+}
+
 #[cfg(test)]
 pub(super) fn decode_minute_day(day: KstDate, bytes: &[u8]) -> Result<MinuteDay, HistoryError> {
-    with_thread_decoder(|decoder| decoder.decode(day, bytes))
+    let mut decoder = PooledDecoder::checkout()?;
+    decoder.decode(day, bytes)
 }
 
-pub(super) fn decode_minute_day_with_count(
-    day: KstDate,
-    expected_bars: i64,
-    bytes: &[u8],
-) -> Result<MinuteDay, HistoryError> {
-    with_thread_decoder(|decoder| decoder.decode_with_count(day, expected_bars, bytes))
-}
-
-pub(super) fn checkout_decoder() -> Result<MinuteDecoder, HistoryError> {
-    if let Ok(mut pool) = DECODER_POOL.lock() && let Some(decoder) = pool.pop() {
-        return Ok(decoder);
+pub(super) fn run_chunked_parallel<T: Sync, R: Send>(
+    items: &[T],
+    max_threads: usize,
+    work: impl Fn(&[T]) -> Result<Vec<R>, HistoryError> + Sync,
+) -> Result<Vec<R>, HistoryError> {
+    if items.is_empty() {
+        return Ok(Vec::new());
     }
-    MinuteDecoder::new()
-}
+    let threads = std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .min(max_threads)
+        .min(items.len())
+        .max(1);
+    let chunk_size = items.len().div_ceil(threads);
+    let work_ref = &work;
+    let chunk_results = std::thread::scope(|scope| {
+        let handles: Vec<_> = items
+            .chunks(chunk_size)
+            .map(|chunk| scope.spawn(move || work_ref(chunk)))
+            .collect();
+        let mut results = Vec::with_capacity(handles.len());
+        for handle in handles {
+            match handle.join() {
+                Ok(res) => results.push(res),
+                Err(_) => results.push(Err(HistoryError::Codec("minute codec worker panicked".to_owned()))),
+            }
+        }
+        results
+    });
 
-pub(super) fn return_decoder(decoder: MinuteDecoder) {
-    if let Ok(mut pool) = DECODER_POOL.lock() && pool.len() < DECODER_POOL_CAP {
-        pool.push(decoder);
+    let mut out = Vec::with_capacity(items.len());
+    for part in chunk_results {
+        out.extend(part?);
     }
-}
-
-fn with_thread_decoder<T>(f: impl FnOnce(&mut MinuteDecoder) -> Result<T, HistoryError>) -> Result<T, HistoryError> {
-    THREAD_DECODER.with(|slot| {
-        let mut borrow = slot.borrow_mut();
-        let decoder = match borrow.as_mut() {
-            Some(existing) => existing,
-            None => borrow.insert(MinuteDecoder::new()?),
-        };
-        f(decoder)
-    })
+    Ok(out)
 }
 
 fn zigzag_encode(value: i128) -> u128 {

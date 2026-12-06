@@ -1,7 +1,10 @@
+use std::future::Future;
+use std::pin::Pin;
+
 use domain::{Feed, KstDate, StockCode, Venue};
 use sqlx::SqliteConnection;
 
-use super::codec::encode_minute_day;
+use super::codec::{encode_minute_day, run_chunked_parallel};
 use super::open::{HistoryReader, HistoryWriter};
 use super::schema::{
     day_to_int, feed_key, int_to_day, kind_to_int, opt_u64_to_i64, series_key, side_to_int, u64_to_i64, unit_to_int,
@@ -75,17 +78,51 @@ pub(super) struct PreparedFill {
     pub(super) earliest: Option<i64>,
 }
 
+trait InsertableRow: Sync {
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>>;
+}
+
+impl InsertableRow for PreparedMinuteRow {
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
+        Box::pin(insert_minute_row(conn, self))
+    }
+}
+
+impl InsertableRow for PreparedDailyRow {
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
+        Box::pin(insert_daily_row(conn, self))
+    }
+}
+
+impl InsertableRow for PreparedInvestorRow {
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
+        Box::pin(insert_investor_row(conn, self))
+    }
+}
+
+impl InsertableRow for PreparedProgramRow {
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
+        Box::pin(insert_program_row(conn, self))
+    }
+}
+
+impl InsertableRow for PreparedForeignRow {
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
+        Box::pin(insert_foreign_row(conn, self))
+    }
+}
+
+impl InsertableRow for PreparedCreditRow {
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
+        Box::pin(insert_credit_row(conn, self))
+    }
+}
+
 pub(super) fn prepare_fill(series: Series, bound: FillBound) -> Result<PreparedFill, HistoryError> {
     let (kind, symbol, venue) = series_key(series);
     let filled_from = day_to_int(bound.filled_from)?;
     let earliest = bound.earliest.map(day_to_int).transpose()?;
-    Ok(PreparedFill {
-        kind,
-        symbol,
-        venue,
-        filled_from,
-        earliest,
-    })
+    Ok(PreparedFill { kind, symbol, venue, filled_from, earliest })
 }
 
 pub(super) fn prepare_daily_row(feed: Feed, bar: &DailyBar) -> Result<PreparedDailyRow, HistoryError> {
@@ -159,81 +196,38 @@ fn prepare_credit_row(code: StockCode, row: &CreditDay) -> Result<PreparedCredit
     })
 }
 
+fn encode_minute_chunk(chunk: &[(String, i64, i64, MinuteDay)]) -> Result<Vec<PreparedMinuteRow>, HistoryError> {
+    let mut part = Vec::with_capacity(chunk.len());
+    for (symbol, venue, day, minute_day) in chunk {
+        let bars = i64::try_from(minute_day.bars().len())
+            .map_err(|_| HistoryError::IntegerOutOfRange("minute_days.bars"))?;
+        let body = encode_minute_day(minute_day)?;
+        part.push(PreparedMinuteRow {
+            symbol: symbol.clone(),
+            venue: *venue,
+            day: *day,
+            bars,
+            body,
+        });
+    }
+    Ok(part)
+}
+
 async fn encode_minute_rows(
     items: Vec<(String, i64, i64, MinuteDay)>,
 ) -> Result<Vec<PreparedMinuteRow>, HistoryError> {
     if items.is_empty() {
         return Ok(Vec::new());
     }
-    tokio::task::spawn_blocking(move || encode_minute_rows_sync(items))
-        .await
-        .map_err(|e| HistoryError::Codec(format!("minute encode task failed: {e}")))?
-}
-
-fn encode_minute_rows_sync(
-    items: Vec<(String, i64, i64, MinuteDay)>,
-) -> Result<Vec<PreparedMinuteRow>, HistoryError> {
-    if items.len() <= PARALLEL_ENCODE_THRESHOLD {
-        let mut out = Vec::with_capacity(items.len());
-        for (symbol, venue, day, minute_day) in items {
-            let bars = i64::try_from(minute_day.bars().len())
-                .map_err(|_| HistoryError::IntegerOutOfRange("minute_days.bars"))?;
-            let body = encode_minute_day(&minute_day)?;
-            out.push(PreparedMinuteRow {
-                symbol,
-                venue,
-                day,
-                bars,
-                body,
-            });
+    tokio::task::spawn_blocking(move || {
+        if items.len() <= PARALLEL_ENCODE_THRESHOLD {
+            encode_minute_chunk(&items)
+        } else {
+            run_chunked_parallel(&items, MAX_ENCODE_THREADS, encode_minute_chunk)
         }
-        return Ok(out);
-    }
-
-    let threads = std::thread::available_parallelism()
-        .map(usize::from)
-        .unwrap_or(1)
-        .min(MAX_ENCODE_THREADS)
-        .min(items.len())
-        .max(1);
-    let chunk_size = items.len().div_ceil(threads);
-    let chunk_results = std::thread::scope(|scope| {
-        let handles: Vec<_> = items
-            .chunks(chunk_size)
-            .map(|chunk| {
-                scope.spawn(move || {
-                    let mut part = Vec::with_capacity(chunk.len());
-                    for (symbol, venue, day, minute_day) in chunk {
-                        let bars = i64::try_from(minute_day.bars().len())
-                            .map_err(|_| HistoryError::IntegerOutOfRange("minute_days.bars"))?;
-                        let body = encode_minute_day(minute_day)?;
-                        part.push(PreparedMinuteRow {
-                            symbol: symbol.clone(),
-                            venue: *venue,
-                            day: *day,
-                            bars,
-                            body,
-                        });
-                    }
-                    Ok::<_, HistoryError>(part)
-                })
-            })
-            .collect();
-        let mut results = Vec::with_capacity(handles.len());
-        for handle in handles {
-            match handle.join() {
-                Ok(res) => results.push(res),
-                Err(_) => results.push(Err(HistoryError::Codec("minute encode worker panicked".to_owned()))),
-            }
-        }
-        results
-    });
-
-    let mut out = Vec::with_capacity(items.len());
-    for part in chunk_results {
-        out.extend(part?);
-    }
-    Ok(out)
+    })
+    .await
+    .map_err(|e| HistoryError::Codec(format!("minute encode task failed: {e}")))?
 }
 
 pub(super) async fn insert_minute_row(conn: &mut SqliteConnection, row: &PreparedMinuteRow) -> Result<(), HistoryError> {
@@ -367,13 +361,15 @@ async fn upsert_extend_fill(conn: &mut SqliteConnection, fill: &PreparedFill) ->
     Ok(())
 }
 
-enum PreparedBatch {
-    Minutes(Vec<PreparedMinuteRow>),
-    Daily(Vec<PreparedDailyRow>),
-    Investor(Vec<PreparedInvestorRow>),
-    Program(Vec<PreparedProgramRow>),
-    Foreign(Vec<PreparedForeignRow>),
-    Credit(Vec<PreparedCreditRow>),
+fn prepare_slice<T, P>(
+    rows: &[T],
+    prepare: impl Fn(&T) -> Result<P, HistoryError>,
+) -> Result<Vec<P>, HistoryError> {
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        out.push(prepare(row)?);
+    }
+    Ok(out)
 }
 
 impl HistoryWriter {
@@ -381,50 +377,18 @@ impl HistoryWriter {
         &self.read
     }
 
-    async fn commit_batch(&self, batch: PreparedBatch, fill: Option<PreparedFill>) -> Result<(), HistoryError> {
-        let is_empty = match &batch {
-            PreparedBatch::Minutes(v) => v.is_empty(),
-            PreparedBatch::Daily(v) => v.is_empty(),
-            PreparedBatch::Investor(v) => v.is_empty(),
-            PreparedBatch::Program(v) => v.is_empty(),
-            PreparedBatch::Foreign(v) => v.is_empty(),
-            PreparedBatch::Credit(v) => v.is_empty(),
-        };
-        if is_empty && fill.is_none() {
+    async fn commit_rows<R: InsertableRow>(
+        &self,
+        rows: &[R],
+        fill: Option<PreparedFill>,
+    ) -> Result<(), HistoryError> {
+        if rows.is_empty() && fill.is_none() {
             return Ok(());
         }
+        let _gate = self.write_gate.lock().await;
         let mut tx = self.write.begin_with("BEGIN IMMEDIATE").await?;
-        match batch {
-            PreparedBatch::Minutes(rows) => {
-                for row in &rows {
-                    insert_minute_row(&mut tx, row).await?;
-                }
-            }
-            PreparedBatch::Daily(rows) => {
-                for row in &rows {
-                    insert_daily_row(&mut tx, row).await?;
-                }
-            }
-            PreparedBatch::Investor(rows) => {
-                for row in &rows {
-                    insert_investor_row(&mut tx, row).await?;
-                }
-            }
-            PreparedBatch::Program(rows) => {
-                for row in &rows {
-                    insert_program_row(&mut tx, row).await?;
-                }
-            }
-            PreparedBatch::Foreign(rows) => {
-                for row in &rows {
-                    insert_foreign_row(&mut tx, row).await?;
-                }
-            }
-            PreparedBatch::Credit(rows) => {
-                for row in &rows {
-                    insert_credit_row(&mut tx, row).await?;
-                }
-            }
+        for row in rows {
+            row.insert(&mut tx).await?;
         }
         if let Some(fill) = &fill {
             upsert_extend_fill(&mut tx, fill).await?;
@@ -433,11 +397,11 @@ impl HistoryWriter {
         Ok(())
     }
 
-    pub async fn put_minute_days(&self, feed: Feed, days: &[MinuteDay]) -> Result<(), HistoryError> {
-        self.put_minute_days_batch(&[(feed, days)]).await
-    }
-
-    pub async fn put_minute_days_batch(&self, items: &[(Feed, &[MinuteDay])]) -> Result<(), HistoryError> {
+    async fn prepare_and_commit_minutes(
+        &self,
+        items: &[(Feed, &[MinuteDay])],
+        fill: Option<PreparedFill>,
+    ) -> Result<(), HistoryError> {
         let mut to_encode = Vec::new();
         for &(feed, days) in items {
             let (symbol, venue) = feed_key(feed);
@@ -447,7 +411,15 @@ impl HistoryWriter {
             }
         }
         let prepared = encode_minute_rows(to_encode).await?;
-        self.commit_batch(PreparedBatch::Minutes(prepared), None).await
+        self.commit_rows(&prepared, fill).await
+    }
+
+    pub async fn put_minute_days(&self, feed: Feed, days: &[MinuteDay]) -> Result<(), HistoryError> {
+        self.prepare_and_commit_minutes(&[(feed, days)], None).await
+    }
+
+    pub async fn put_minute_days_batch(&self, items: &[(Feed, &[MinuteDay])]) -> Result<(), HistoryError> {
+        self.prepare_and_commit_minutes(items, None).await
     }
 
     pub async fn put_minute_days_and_extend(
@@ -457,30 +429,17 @@ impl HistoryWriter {
         bound: FillBound,
     ) -> Result<(), HistoryError> {
         let fill = prepare_fill(Series::Minute(feed), bound)?;
-        let (symbol, venue) = feed_key(feed);
-        let mut to_encode = Vec::with_capacity(days.len());
-        for day in days {
-            let day_int = day_to_int(day.day())?;
-            to_encode.push((symbol.clone(), venue, day_int, day.clone()));
-        }
-        let prepared = encode_minute_rows(to_encode).await?;
-        self.commit_batch(PreparedBatch::Minutes(prepared), Some(fill)).await
+        self.prepare_and_commit_minutes(&[(feed, days)], Some(fill)).await
     }
 
     pub async fn put_daily_bars(&self, feed: Feed, bars: &[DailyBar]) -> Result<(), HistoryError> {
-        let mut prepared = Vec::with_capacity(bars.len());
-        for bar in bars {
-            prepared.push(prepare_daily_row(feed, bar)?);
-        }
-        self.commit_batch(PreparedBatch::Daily(prepared), None).await
+        let prepared = prepare_slice(bars, |bar| prepare_daily_row(feed, bar))?;
+        self.commit_rows(&prepared, None).await
     }
 
     pub async fn put_daily_bars_batch(&self, rows: &[(Feed, DailyBar)]) -> Result<(), HistoryError> {
-        let mut prepared = Vec::with_capacity(rows.len());
-        for (feed, bar) in rows {
-            prepared.push(prepare_daily_row(*feed, bar)?);
-        }
-        self.commit_batch(PreparedBatch::Daily(prepared), None).await
+        let prepared = prepare_slice(rows, |(feed, bar)| prepare_daily_row(*feed, bar))?;
+        self.commit_rows(&prepared, None).await
     }
 
     pub async fn put_daily_bars_and_extend(
@@ -490,11 +449,8 @@ impl HistoryWriter {
         bound: FillBound,
     ) -> Result<(), HistoryError> {
         let fill = prepare_fill(Series::Daily(feed), bound)?;
-        let mut prepared = Vec::with_capacity(bars.len());
-        for bar in bars {
-            prepared.push(prepare_daily_row(feed, bar)?);
-        }
-        self.commit_batch(PreparedBatch::Daily(prepared), Some(fill)).await
+        let prepared = prepare_slice(bars, |bar| prepare_daily_row(feed, bar))?;
+        self.commit_rows(&prepared, Some(fill)).await
     }
 
     pub async fn put_investor_days(
@@ -503,19 +459,13 @@ impl HistoryWriter {
         venue: Venue,
         rows: &[InvestorDay],
     ) -> Result<(), HistoryError> {
-        let mut prepared = Vec::with_capacity(rows.len());
-        for row in rows {
-            prepared.push(prepare_investor_row(code, venue, row)?);
-        }
-        self.commit_batch(PreparedBatch::Investor(prepared), None).await
+        let prepared = prepare_slice(rows, |row| prepare_investor_row(code, venue, row))?;
+        self.commit_rows(&prepared, None).await
     }
 
     pub async fn put_investor_days_batch(&self, rows: &[(StockCode, Venue, InvestorDay)]) -> Result<(), HistoryError> {
-        let mut prepared = Vec::with_capacity(rows.len());
-        for (code, venue, row) in rows {
-            prepared.push(prepare_investor_row(*code, *venue, row)?);
-        }
-        self.commit_batch(PreparedBatch::Investor(prepared), None).await
+        let prepared = prepare_slice(rows, |(code, venue, row)| prepare_investor_row(*code, *venue, row))?;
+        self.commit_rows(&prepared, None).await
     }
 
     pub async fn put_investor_days_and_extend(
@@ -526,11 +476,8 @@ impl HistoryWriter {
         bound: FillBound,
     ) -> Result<(), HistoryError> {
         let fill = prepare_fill(Series::Investor(code, venue), bound)?;
-        let mut prepared = Vec::with_capacity(rows.len());
-        for row in rows {
-            prepared.push(prepare_investor_row(code, venue, row)?);
-        }
-        self.commit_batch(PreparedBatch::Investor(prepared), Some(fill)).await
+        let prepared = prepare_slice(rows, |row| prepare_investor_row(code, venue, row))?;
+        self.commit_rows(&prepared, Some(fill)).await
     }
 
     pub async fn put_program_days(
@@ -539,19 +486,13 @@ impl HistoryWriter {
         venue: Venue,
         rows: &[ProgramDay],
     ) -> Result<(), HistoryError> {
-        let mut prepared = Vec::with_capacity(rows.len());
-        for row in rows {
-            prepared.push(prepare_program_row(code, venue, row)?);
-        }
-        self.commit_batch(PreparedBatch::Program(prepared), None).await
+        let prepared = prepare_slice(rows, |row| prepare_program_row(code, venue, row))?;
+        self.commit_rows(&prepared, None).await
     }
 
     pub async fn put_program_days_batch(&self, rows: &[(StockCode, Venue, ProgramDay)]) -> Result<(), HistoryError> {
-        let mut prepared = Vec::with_capacity(rows.len());
-        for (code, venue, row) in rows {
-            prepared.push(prepare_program_row(*code, *venue, row)?);
-        }
-        self.commit_batch(PreparedBatch::Program(prepared), None).await
+        let prepared = prepare_slice(rows, |(code, venue, row)| prepare_program_row(*code, *venue, row))?;
+        self.commit_rows(&prepared, None).await
     }
 
     pub async fn put_program_days_and_extend(
@@ -562,27 +503,18 @@ impl HistoryWriter {
         bound: FillBound,
     ) -> Result<(), HistoryError> {
         let fill = prepare_fill(Series::Program(code, venue), bound)?;
-        let mut prepared = Vec::with_capacity(rows.len());
-        for row in rows {
-            prepared.push(prepare_program_row(code, venue, row)?);
-        }
-        self.commit_batch(PreparedBatch::Program(prepared), Some(fill)).await
+        let prepared = prepare_slice(rows, |row| prepare_program_row(code, venue, row))?;
+        self.commit_rows(&prepared, Some(fill)).await
     }
 
     pub async fn put_foreign_days(&self, code: StockCode, rows: &[ForeignHoldingDay]) -> Result<(), HistoryError> {
-        let mut prepared = Vec::with_capacity(rows.len());
-        for row in rows {
-            prepared.push(prepare_foreign_row(code, row)?);
-        }
-        self.commit_batch(PreparedBatch::Foreign(prepared), None).await
+        let prepared = prepare_slice(rows, |row| prepare_foreign_row(code, row))?;
+        self.commit_rows(&prepared, None).await
     }
 
     pub async fn put_foreign_days_batch(&self, rows: &[(StockCode, ForeignHoldingDay)]) -> Result<(), HistoryError> {
-        let mut prepared = Vec::with_capacity(rows.len());
-        for (code, row) in rows {
-            prepared.push(prepare_foreign_row(*code, row)?);
-        }
-        self.commit_batch(PreparedBatch::Foreign(prepared), None).await
+        let prepared = prepare_slice(rows, |(code, row)| prepare_foreign_row(*code, row))?;
+        self.commit_rows(&prepared, None).await
     }
 
     pub async fn put_foreign_days_and_extend(
@@ -592,27 +524,18 @@ impl HistoryWriter {
         bound: FillBound,
     ) -> Result<(), HistoryError> {
         let fill = prepare_fill(Series::ForeignHolding(code), bound)?;
-        let mut prepared = Vec::with_capacity(rows.len());
-        for row in rows {
-            prepared.push(prepare_foreign_row(code, row)?);
-        }
-        self.commit_batch(PreparedBatch::Foreign(prepared), Some(fill)).await
+        let prepared = prepare_slice(rows, |row| prepare_foreign_row(code, row))?;
+        self.commit_rows(&prepared, Some(fill)).await
     }
 
     pub async fn put_credit_days(&self, code: StockCode, rows: &[CreditDay]) -> Result<(), HistoryError> {
-        let mut prepared = Vec::with_capacity(rows.len());
-        for row in rows {
-            prepared.push(prepare_credit_row(code, row)?);
-        }
-        self.commit_batch(PreparedBatch::Credit(prepared), None).await
+        let prepared = prepare_slice(rows, |row| prepare_credit_row(code, row))?;
+        self.commit_rows(&prepared, None).await
     }
 
     pub async fn put_credit_days_batch(&self, rows: &[(StockCode, CreditDay)]) -> Result<(), HistoryError> {
-        let mut prepared = Vec::with_capacity(rows.len());
-        for (code, row) in rows {
-            prepared.push(prepare_credit_row(*code, row)?);
-        }
-        self.commit_batch(PreparedBatch::Credit(prepared), None).await
+        let prepared = prepare_slice(rows, |(code, row)| prepare_credit_row(*code, row))?;
+        self.commit_rows(&prepared, None).await
     }
 
     pub async fn put_credit_days_and_extend(
@@ -622,11 +545,8 @@ impl HistoryWriter {
         bound: FillBound,
     ) -> Result<(), HistoryError> {
         let fill = prepare_fill(Series::Credit(code), bound)?;
-        let mut prepared = Vec::with_capacity(rows.len());
-        for row in rows {
-            prepared.push(prepare_credit_row(code, row)?);
-        }
-        self.commit_batch(PreparedBatch::Credit(prepared), Some(fill)).await
+        let prepared = prepare_slice(rows, |row| prepare_credit_row(code, row))?;
+        self.commit_rows(&prepared, Some(fill)).await
     }
 
     pub async fn extend_fill(&self, series: Series, bound: FillBound) -> Result<(), HistoryError> {
@@ -637,10 +557,8 @@ impl HistoryWriter {
         if items.is_empty() {
             return Ok(());
         }
-        let mut prepared = Vec::with_capacity(items.len());
-        for &(series, bound) in items {
-            prepared.push(prepare_fill(series, bound)?);
-        }
+        let prepared = prepare_slice(items, |&(series, bound)| prepare_fill(series, bound))?;
+        let _gate = self.write_gate.lock().await;
         let mut tx = self.write.begin_with("BEGIN IMMEDIATE").await?;
         for fill in &prepared {
             upsert_extend_fill(&mut tx, fill).await?;
@@ -652,6 +570,7 @@ impl HistoryWriter {
     pub async fn advance_seal(&self, kind: DataKind, day: KstDate) -> Result<KstDate, HistoryError> {
         let day_int = day_to_int(day)?;
         let kind_int = kind_to_int(kind);
+        let _gate = self.write_gate.lock().await;
         let mut tx = self.write.begin_with("BEGIN IMMEDIATE").await?;
         sqlx::query(
             "INSERT INTO seals (kind, sealed_through) VALUES (?, ?)
