@@ -28,10 +28,10 @@ test("두 키로 토큰을 두 번 받고 소켓 둘을 열어, 내 종목을 �
 
   expect(kiwoom.tokenRequests.map((request) => request.appKey).sort()).toEqual([KEY_ONE.appKey, KEY_TWO.appKey].sort());
   for (const request of kiwoom.tokenRequests) expect(request).toMatchObject({ origin: VAULT_ORIGIN, apiId: "au10001", authorization: undefined });
-  const listing = (await typed(page, "engine_keys")).at(-1) as unknown as { keys: { id: string; broker: string; alias: string }[] };
+  const listing = (await typed(page, "engine_keys")).at(-1) as unknown as { keys: { id: string; broker: string; alias: string; disabled: boolean }[] };
   expect(listing.keys).toEqual([
-    { id: await fingerprintOf(KEY_ONE.appKey), broker: "kiwoom", alias: KEY_ONE.label },
-    { id: await fingerprintOf(KEY_TWO.appKey), broker: "kiwoom", alias: KEY_TWO.label },
+    { id: await fingerprintOf(KEY_ONE.appKey), broker: "kiwoom", alias: KEY_ONE.label, disabled: false },
+    { id: await fingerprintOf(KEY_TWO.appKey), broker: "kiwoom", alias: KEY_TWO.label, disabled: false },
   ]);
 
   const symbols = ["005930", "000660", "035420"];
