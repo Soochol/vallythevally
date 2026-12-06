@@ -71,8 +71,7 @@ impl IdpClient {
         let identity = match provider {
             Provider::Google => {
                 let config = self.google.as_ref().ok_or(IdpFailure("비활성화된 로그인 방식이다"))?;
-                let subject = google::subject(&self.http, config, &redirect_uri, grant).await?;
-                IdpIdentity { subject, profile: AccountProfile::default() }
+                google::identity(&self.http, config, &redirect_uri, grant).await?
             }
             Provider::Naver => {
                 let config = self.naver.as_ref().ok_or(IdpFailure("비활성화된 로그인 방식이다"))?;

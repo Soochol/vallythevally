@@ -1,5 +1,6 @@
-use super::{AuthorizeParams, CodeGrant, IdpFailure, transport_failure};
+use super::{AuthorizeParams, CodeGrant, IdpFailure, IdpIdentity, transport_failure};
 use crate::config::GoogleConfig;
+use crate::store::AccountProfile;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::Deserialize;
@@ -15,7 +16,7 @@ pub fn authorize_url(config: &GoogleConfig, redirect_uri: &str, params: Authoriz
             .append_pair("response_type", "code")
             .append_pair("client_id", &config.client_id)
             .append_pair("redirect_uri", redirect_uri)
-            .append_pair("scope", "openid")
+            .append_pair("scope", "openid profile email")
             .append_pair("prompt", "select_account")
             .append_pair("state", params.state)
             .append_pair("nonce", params.nonce);
@@ -47,14 +48,18 @@ struct Claims {
     exp: i64,
     nonce: Option<String>,
     sub: String,
+    name: Option<String>,
+    given_name: Option<String>,
+    email: Option<String>,
+    email_verified: Option<bool>,
 }
 
-pub async fn subject(
+pub async fn identity(
     http: &reqwest::Client,
     config: &GoogleConfig,
     redirect_uri: &str,
     grant: CodeGrant<'_>,
-) -> Result<String, IdpFailure> {
+) -> Result<IdpIdentity, IdpFailure> {
     let mut form = vec![
         ("grant_type", "authorization_code"),
         ("code", grant.code),
@@ -77,7 +82,13 @@ pub async fn subject(
     let token: TokenResponse = response.json().await.map_err(|_| IdpFailure("Google 토큰 응답을 읽지 못했다"))?;
     let claims = decode_claims(&token.id_token)?;
     verify(&claims, config, &grant)?;
-    Ok(claims.sub)
+    Ok(identity_of(claims))
+}
+
+fn identity_of(claims: Claims) -> IdpIdentity {
+    let nickname = claims.name.filter(|value| !value.trim().is_empty()).or(claims.given_name);
+    let email = (claims.email_verified == Some(true)).then_some(claims.email).flatten();
+    IdpIdentity { subject: claims.sub, profile: AccountProfile::new(nickname, email) }
 }
 
 fn decode_claims(id_token: &str) -> Result<Claims, IdpFailure> {
