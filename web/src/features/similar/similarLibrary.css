@@ -2,29 +2,30 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--s3) var(--s4);
+  padding: var(--ctrl-pad-x) var(--ctrl-pad);
   border-bottom: 1px solid var(--line);
 }
 
 .sim-modal-title {
   margin: 0;
-  font-size: var(--fs-m);
+  font-size: var(--ctrl-fs-m);
   font-weight: 600;
 }
 
 .sim-shortcut-list {
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
-  padding: var(--s3) var(--s4);
+  gap: var(--ctrl-gap-s);
+  padding: var(--ctrl-pad-x) var(--ctrl-pad);
 }
 
 .sim-shortcut-row {
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: var(--s3);
-  font-size: var(--fs-xs);
+  min-height: var(--ctrl-xs);
+  gap: var(--ctrl-gap);
+  font-size: var(--ctrl-fs-sub);
 }
 
 .sim-shortcut-label {
@@ -50,21 +51,21 @@
   min-height: 0;
   overflow-y: auto;
   flex-direction: column;
-  gap: var(--s3);
-  padding: var(--s4);
+  gap: var(--ctrl-gap);
+  padding: var(--ctrl-pad);
 }
 
 .sim-field {
   display: flex;
   flex-direction: column;
-  gap: var(--s1);
+  gap: var(--ctrl-gap-s);
 }
 
 .sim-field-label {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   font-weight: 600;
   color: var(--text-2);
 }
@@ -76,19 +77,19 @@
 }
 
 .sim-field-hint {
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   color: var(--text-3);
 }
 
 .sim-input,
 .sim-textarea {
   width: 100%;
-  padding: var(--s2) var(--s3);
+  padding: var(--ctrl-gap-s) var(--ctrl-pad-x);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
   background: var(--chart-bg);
   color: var(--text);
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   font-family: var(--font-sans);
 }
 
@@ -196,14 +197,14 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   color: var(--text-2);
 }
 
 .sim-target-seg {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--s2);
+  gap: var(--ctrl-gap-s);
 }
 
 .sim-target-btn {
@@ -212,7 +213,7 @@
   border-radius: var(--r-s);
   background: var(--raised);
   color: var(--text-2);
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   cursor: pointer;
 }
 
@@ -233,14 +234,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--s3) var(--s4);
+  padding: var(--ctrl-pad-x) var(--ctrl-pad);
   border-top: 1px solid var(--line);
 }
 
 .sim-save-actions {
   display: inline-flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--ctrl-gap-s);
 }
 
 .sim-lib-popover {
@@ -272,8 +273,8 @@
 .sim-lib-head {
   display: flex;
   align-items: center;
-  gap: var(--s2);
-  padding: var(--s3);
+  gap: var(--ctrl-gap-s);
+  padding: var(--ctrl-pad-x);
   border-bottom: 1px solid var(--line);
 }
 
@@ -281,8 +282,8 @@
   flex: 1;
   min-width: 0;
   height: var(--ctl-s);
-  padding: 0 var(--s2);
-  font-size: var(--fs-xs);
+  padding: 0 var(--ctrl-pad-x);
+  font-size: var(--ctrl-fs-s);
 }
 
 .sim-lib-tags {
@@ -318,22 +319,22 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
-  padding: var(--s3);
+  gap: var(--ctrl-gap-s);
+  padding: var(--ctrl-pad-x);
 }
 
 .sim-lib-empty {
   padding: var(--s5) var(--s3);
   text-align: center;
   color: var(--text-3);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
 }
 
 .sim-lib-card {
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
-  padding: var(--s3);
+  gap: var(--ctrl-gap-s);
+  padding: var(--ctrl-pad-x);
   border-radius: var(--r-s);
   border: 1px solid var(--line);
   background: var(--raised);
@@ -365,7 +366,7 @@
 }
 
 .sim-lib-card-name {
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   font-weight: 600;
   color: var(--text);
   overflow: hidden;
