@@ -1,5 +1,5 @@
 @layer components {
-.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel { --ctl-xs:var(--ctrl-xs); --ctl-s:var(--ctrl-s); --ctl-m:var(--ctrl-m); --ctl-l:var(--ctrl-l); }
+.ui-popover:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop), .ui-dialog, .crp-panel { --ctl-xs:var(--ctrl-xs); --ctl-s:var(--ctrl-s); --ctl-m:var(--ctrl-m); --ctl-l:var(--ctrl-l); --ui-seg-min-w:var(--ctrl-xs); --ui-seg-px:var(--ctrl-pad-x); --ui-seg-px-sm:var(--ctrl-gap-s); --ui-seg-xs-h:var(--ctrl-xs); --ui-chip-min-w:var(--ctrl-xs); --ui-chip-px:var(--ctrl-pad-x); --ui-field-py:var(--ctrl-gap-s); --ui-field-px:var(--ctrl-pad-x); --ui-btn-px:var(--ctrl-pad); --ui-btn-sm-px:var(--ctrl-pad-x); --ui-notice-gap:var(--ctrl-gap); --ui-notice-px:var(--ctrl-pad); --ui-switch-min-h:var(--ctrl-xs); --ui-tabs-gap:var(--ctrl-gap-s); --ui-tabs-pad:var(--ctrl-gap) var(--ctrl-dlg-pad); --ui-tabs-btn-h:var(--ctrl-m); --ui-tabs-btn-px:var(--ctrl-pad); --ui-fs-sub:var(--ctrl-fs-sub); --ui-fs-s:var(--ctrl-fs-s); --ui-fs-b:var(--ctrl-fs-b); --ui-fs-m:var(--ctrl-fs-m); }
 .ui-dialog-backdrop { padding:var(--size-24); align-items:center; }
 .ui-dialog { max-height:calc(100dvh - var(--size-48)); border:var(--size-1) solid var(--line-strong); background:var(--glass); -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur); box-shadow:var(--shadow); }
 .ui-popover.ui-dialog-backdrop:not([data-command-frame]) .ui-dialog,.ui-dialog[data-solid] { background:var(--glass-solid); -webkit-backdrop-filter:none; backdrop-filter:none; }
@@ -11,8 +11,7 @@
 .ui-dialog-foot { display:flex; flex:none; align-items:center; gap:var(--ctrl-gap); padding:var(--ctrl-pad) calc(var(--ctrl-dlg-pad) + var(--ctrl-pad-x)); border-top:var(--size-1) solid var(--line); }
 .ui-dialog-row { display:grid; grid-template-columns:92px minmax(0, 1fr); align-items:start; gap:var(--ctrl-gap); }
 .ui-dialog-row-caption { color:var(--text-2); font-size:var(--ctrl-fs-s); line-height:var(--ctrl-m); }
-.ui-field { flex-shrink:0; min-height:var(--ctl-l); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--chart-bg); padding:var(--size-8) var(--size-8); outline:none; color:var(--text); transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
-:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .ui-field { padding:var(--ctrl-gap-s) var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); }
+.ui-field { flex-shrink:0; min-height:var(--ctl-l); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--chart-bg); padding:var(--ui-field-py, var(--size-8)) var(--ui-field-px, var(--size-8)); font-size:var(--ui-fs-b, inherit); outline:none; color:var(--text); transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .ui-field:focus { border-color:var(--accent); box-shadow:0 0 0 var(--size-2) var(--accent-soft); }
 .ui-field:disabled { border-style:dashed; border-color:var(--line-strong); background:var(--surface); color:var(--text-3); }
 .ui-field-cell .ui-field { padding-right:var(--size-120); }
@@ -60,12 +59,11 @@
 .ui-pop-chip { height:var(--ctrl-xs); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-sub); }
 .ui-pop-sub { font-size:var(--ctrl-fs-sub); }
 .ui-pop-card { padding:var(--ctrl-pad-x) var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
-:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) :is(.btn, .btn-ghost, .btn-danger, .btn-primary) { font-size:var(--ctrl-fs-b); padding-inline:var(--ctrl-pad); }
-:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .btn-sm { font-size:var(--ctrl-fs-s); padding-inline:var(--ctrl-pad-x); }
-:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .btn-lg { font-size:var(--ctrl-fs-m); }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   .ui-menu-item { min-height:var(--touch-min); }
   .ui-menu-filter { height:var(--touch-min); font-size:var(--fs-l); }
+  .ui-pop-row { min-height:var(--touch-min); }
+  .ui-pop-chip { min-height:var(--touch-min); min-width:var(--touch-min); height:auto; padding:0 var(--size-12); }
 }
 .ui-popover.ui-tooltip { border-radius:var(--r-m); background:var(--overlay); -webkit-backdrop-filter:none; backdrop-filter:none; box-shadow:var(--shadow-s); }
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { .ui-popover,.ui-dialog { background:var(--glass-solid); } }
@@ -80,7 +78,7 @@
 .ui-popover.ui-dialog-backdrop[data-command-frame]:not(:has(> .ui-dialog[data-solid])),.ui-popover.ui-dialog-backdrop[data-command-frame][data-placement],.ui-popover.ui-dialog-backdrop[data-no-scrim] { background:transparent; }
 .ui-popover.ui-dialog-backdrop[data-drawer] { padding:0; align-items:stretch; justify-content:flex-end; }
 .ui-dialog[data-drawer] { height:100dvh; max-height:none; border-radius:0; }
-.ui-switch { display:flex; align-items:center; justify-content:space-between; gap:var(--size-10); width:100%; border-radius:var(--r-m); color:var(--text); cursor:pointer; text-align:left; transition:color var(--dur-fast) var(--ease); }
+.ui-switch { display:flex; align-items:center; justify-content:space-between; gap:var(--size-10); width:100%; min-height:var(--ui-switch-min-h, auto); border-radius:var(--r-m); color:var(--text); cursor:pointer; text-align:left; transition:color var(--dur-fast) var(--ease); }
 .ui-switch:hover:not(:disabled) .ui-switch-track { box-shadow:inset 0 0 0 var(--size-1) var(--text-2); }
 .ui-switch[aria-checked=true]:hover:not(:disabled) .ui-switch-track { filter:brightness(1.06); }
 .ui-switch:focus-visible { outline:var(--size-2) solid var(--accent); outline-offset:var(--size-2); }
@@ -93,7 +91,6 @@
 .ui-switch[data-size=sm] .ui-switch-track { width:var(--size-28); height:var(--size-16); }
 .ui-switch[data-size=sm] .ui-switch-track>span { top:var(--size-2); left:var(--size-2); width:var(--size-12); height:var(--size-12); }
 .ui-switch[data-size=sm][aria-checked=true] .ui-switch-track>span { left:var(--size-14); }
-:is(.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel) .ui-switch { min-height:var(--ctrl-xs); }
 }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {

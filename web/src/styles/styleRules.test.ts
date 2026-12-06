@@ -245,6 +245,10 @@ describe("밀도 표 정합", () => {
     expect(findControlDensityViolations(TOKENS_PATH, brokenCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
     const brokenMedia = tokensText.replace(":root, [data-density] { --ctrl-xs: 24px;", ":root, [data-density] { --ctrl-xs: 22px;");
     expect(findControlDensityViolations(TOKENS_PATH, brokenMedia, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) --ctrl-xs: 22px < 24px");
+    const brokenMediaDensityFont = `${tokensText}\n@media (width < 60rem) { [data-density=micro] { --ctrl-fs-b: var(--fs-h); } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaDensityFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    const brokenMediaSiblingRoot = `${tokensText}\n@media (width < 60rem) { :root { --fs-xs: 9px; } [data-density="micro"] { --ctrl-fs-sub: var(--fs-xs); } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaSiblingRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) --ctrl-fs-sub: 허용 밖 9px");
   });
 
   it("market-window.css 7단계 호가 블록이 tokens.css 표(--fs-row-N·--fs-row-sub-N)와 DENSITY_SCALE에 일치한다", () => {

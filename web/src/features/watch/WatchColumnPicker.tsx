@@ -57,14 +57,14 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
           aria-label="관심종목 열 설정"
           solid
           onClose={() => setOpen(false)}
-          className="ui-pop-pad w-[248px]"
+          className="ui-pop-pad w-[248px] phone:w-[min(320px,calc(100vw-16px))]"
         >
           <div className="ui-pop-head">
             <span className="font-[600] text-text">표시 열 설정</span>
             {!isDefault && (
               <button
                 type="button"
-                className="ui-pop-sub inline-flex min-h-[var(--ctrl-xs)] items-center rounded-s px-1.5 text-text-2 hover:bg-[var(--hover)] hover:text-text"
+                className="ui-pop-sub inline-flex min-h-[var(--ctrl-xs)] items-center rounded-s px-1.5 text-text-2 hover:bg-[var(--hover)] hover:text-text phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] phone:justify-center phone:px-3"
                 onClick={() => ui.setWatchColumns(DEFAULT_WATCH_COLUMNS)}
               >
                 기본으로
@@ -105,7 +105,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
                     type="button"
                     role="checkbox"
                     aria-checked={checked}
-                    className="flex min-h-[var(--ctrl-row)] min-w-0 flex-1 items-center gap-2 text-left"
+                    className="flex min-h-[var(--ctrl-row)] min-w-0 flex-1 items-center gap-2 text-left phone:min-h-[var(--touch-min)]"
                     onClick={() => ui.toggleWatchColumn(column)}
                   >
                     <span
@@ -126,7 +126,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
                     <span className="flex flex-none items-center gap-0.5">
                       <button
                         type="button"
-                        className="icon-btn h-[var(--ctrl-xs)] w-[var(--ctrl-xs)]"
+                        className="icon-btn h-[var(--ctrl-xs)] w-[var(--ctrl-xs)] phone:h-11 phone:w-11"
                         aria-label={`${WATCH_COLUMN_LABEL[column]} 위로`}
                         disabled={activeIndex === 0}
                         onClick={() => ui.moveWatchColumn(column, -1)}
@@ -135,7 +135,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
                       </button>
                       <button
                         type="button"
-                        className="icon-btn h-[var(--ctrl-xs)] w-[var(--ctrl-xs)]"
+                        className="icon-btn h-[var(--ctrl-xs)] w-[var(--ctrl-xs)] phone:h-11 phone:w-11"
                         aria-label={`${WATCH_COLUMN_LABEL[column]} 아래로`}
                         disabled={activeIndex === columns.length - 1}
                         onClick={() => ui.moveWatchColumn(column, 1)}

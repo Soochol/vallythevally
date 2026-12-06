@@ -81,7 +81,9 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
     <hr />
     <div role="group" aria-label="최근 쓴 색상" className="color-table-row">
       <span aria-hidden="true">최근</span>
-      {recent.length ? recent.map((color) => <Swatch key={color} name="최근 색상" css={color} hex={color} pressed={!themed && sameColor(hex, color)} onClick={() => chooseHex(color)} />) : <p>고른 색이 여기에 모입니다</p>}
+      {recent.length
+        ? <div className="color-table-cells">{recent.map((color) => <Swatch key={color} name="최근 색상" css={color} hex={color} pressed={!themed && sameColor(hex, color)} onClick={() => chooseHex(color)} />)}</div>
+        : <p>고른 색이 여기에 모입니다</p>}
     </div>
     <div className="color-table-foot">
       <span className="ui-field"><span>HEX</span>{hex}</span>

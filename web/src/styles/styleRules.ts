@@ -479,17 +479,83 @@ function splitAtMediaBlocks(css: string): { topLevel: string; mediaBlocks: { pre
   return { topLevel, mediaBlocks };
 }
 
-function parseMatchingCustomProperties(css: string, selector: string): Map<string, string> {
-  const props = new Map<string, string>();
-  const { topLevel } = splitAtMediaBlocks(css);
-  for (const match of topLevel.matchAll(CSS_RULE_BLOCK)) {
-    const selectors = match[1]!.split(",").map((part) => part.trim().replace(/\s+/g, " "));
-    if (!selectors.includes(selector)) continue;
+interface CustomPropertyRule {
+  readonly selectors: readonly string[];
+  readonly props: ReadonlyMap<string, string>;
+}
+
+function normalizeDensitySelector(selector: string): string {
+  return selector
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/\[data-density=(?:'([^']+)'|"([^"]+)"|([^\]]+))\]/g, (_, single?: string, double?: string, bare?: string) => `[data-density="${(single ?? double ?? bare ?? "").trim()}"]`);
+}
+
+function parseCustomPropertyRules(css: string): CustomPropertyRule[] {
+  const rules: CustomPropertyRule[] = [];
+  for (const match of css.matchAll(CSS_RULE_BLOCK)) {
+    const selectors = match[1]!.split(",").map(normalizeDensitySelector);
+    const props = new Map<string, string>();
     for (const decl of match[2]!.matchAll(CUSTOM_PROPERTY_DECL)) {
       props.set(decl[1]!, decl[2]!.trim());
     }
+    rules.push({ selectors, props });
+  }
+  return rules;
+}
+
+function collectRuleProps(rules: readonly CustomPropertyRule[], matches: (selectors: readonly string[]) => boolean): Map<string, string> {
+  const props = new Map<string, string>();
+  for (const rule of rules) {
+    if (!matches(rule.selectors)) continue;
+    for (const [key, value] of rule.props) props.set(key, value);
   }
   return props;
+}
+
+function parseMatchingCustomProperties(css: string, selector: string): Map<string, string> {
+  const target = normalizeDensitySelector(selector);
+  return collectRuleProps(parseCustomPropertyRules(splitAtMediaBlocks(css).topLevel), (selectors) => selectors.includes(target));
+}
+
+function checkControlTokenValues(
+  merged: ReadonlyMap<string, string>,
+  report: (detail: string) => void,
+  required?: ReadonlyMap<string, string>,
+): Map<string, number> {
+  const values = new Map<string, number>();
+  for (const prop of CONTROL_DENSITY_TOKENS) {
+    if (required && !required.has(prop)) {
+      report(`${prop}: 선언이 없다`);
+      continue;
+    }
+    const px = resolveCssPx(prop, merged);
+    if (px === null) {
+      report(`${prop}: px로 풀 수 없다 (${required?.get(prop) ?? merged.get(prop)})`);
+      continue;
+    }
+    values.set(prop, px);
+  }
+  for (const prop of CONTROL_FONT_TOKENS) {
+    const px = values.get(prop);
+    if (px !== undefined && !ALLOWED_FONT_SIZES_PX.includes(px)) {
+      report(`${prop}: 허용 밖 ${px}px`);
+    }
+  }
+  for (const prop of CONTROL_TARGET_TOKENS) {
+    const px = values.get(prop);
+    if (px !== undefined && px < MIN_CONTROL_TARGET_PX) {
+      report(`${prop}: ${px}px < ${MIN_CONTROL_TARGET_PX}px`);
+    }
+  }
+  for (const [fontProp, heightProp] of CONTROL_FONT_HEIGHT_PAIRS) {
+    const fontPx = values.get(fontProp);
+    const heightPx = values.get(heightProp);
+    if (fontPx !== undefined && heightPx !== undefined && fontPx > heightPx * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
+      report(`${fontProp}/${heightProp}: ${fontPx}px > ${heightPx}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);
+    }
+  }
+  return values;
 }
 
 export function parseControlDensityTable(tokensCss: string, scale: readonly DensitySpec[]): Map<string, Record<ControlDensityToken, number>> {
@@ -535,51 +601,25 @@ function resolveCssPx(name: string, props: ReadonlyMap<string, string>, seen = n
 
 export function findControlDensityViolations(tokensPath: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
   const css = tokensCss.replace(BLOCK_COMMENT, "");
-  const rootProps = parseBlockCustomProperties(css, ":root");
+  const { topLevel, mediaBlocks } = splitAtMediaBlocks(css);
+  const rootProps = parseBlockCustomProperties(topLevel, ":root");
   if (!rootProps) {
     return [{ path: tokensPath, rule: "조작 밀도 표 정합", detail: ":root 블록이 없다" }];
   }
   const violations: RuleViolation[] = [];
   const report = (detail: string) => violations.push({ path: tokensPath, rule: "조작 밀도 표 정합", detail });
+  const topRules = parseCustomPropertyRules(topLevel);
+  const topDensityAll = collectRuleProps(topRules, (selectors) => selectors.includes("[data-density]"));
+  const topPropsByDensity = new Map<string, Map<string, string>>();
   const resolvedByDensity = new Map<string, Map<string, number>>();
 
   for (const spec of scale) {
-    const blockProps = parseMatchingCustomProperties(css, `[data-density="${spec.value}"]`);
-    const merged = new Map([...rootProps, ...blockProps]);
-    const values = new Map<string, number>();
-    for (const prop of CONTROL_DENSITY_TOKENS) {
-      if (!blockProps.has(prop)) {
-        report(`${spec.value} ${prop}: 선언이 없다`);
-        continue;
-      }
-      const px = resolveCssPx(prop, merged);
-      if (px === null) {
-        report(`${spec.value} ${prop}: px로 풀 수 없다 (${blockProps.get(prop)})`);
-        continue;
-      }
-      values.set(prop, px);
-    }
+    const tierSelector = `[data-density="${spec.value}"]`;
+    const blockProps = collectRuleProps(topRules, (selectors) => selectors.includes(tierSelector));
+    topPropsByDensity.set(spec.value, blockProps);
+    const merged = new Map([...rootProps, ...topDensityAll, ...blockProps]);
+    const values = checkControlTokenValues(merged, (detail) => report(`${spec.value} ${detail}`), blockProps);
     resolvedByDensity.set(spec.value, values);
-
-    for (const prop of CONTROL_FONT_TOKENS) {
-      const px = values.get(prop);
-      if (px !== undefined && !ALLOWED_FONT_SIZES_PX.includes(px)) {
-        report(`${spec.value} ${prop}: 허용 밖 ${px}px`);
-      }
-    }
-    for (const prop of CONTROL_TARGET_TOKENS) {
-      const px = values.get(prop);
-      if (px !== undefined && px < MIN_CONTROL_TARGET_PX) {
-        report(`${spec.value} ${prop}: ${px}px < ${MIN_CONTROL_TARGET_PX}px`);
-      }
-    }
-    for (const [fontProp, heightProp] of CONTROL_FONT_HEIGHT_PAIRS) {
-      const fontPx = values.get(fontProp);
-      const heightPx = values.get(heightProp);
-      if (fontPx !== undefined && heightPx !== undefined && fontPx > heightPx * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
-        report(`${spec.value} ${fontProp}/${heightProp}: ${fontPx}px > ${heightPx}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);
-      }
-    }
   }
 
   const compactValues = resolvedByDensity.get("compact");
@@ -625,41 +665,39 @@ export function findControlDensityViolations(tokensPath: string, tokensCss: stri
     }
   }
 
-  for (const media of splitAtMediaBlocks(css).mediaBlocks) {
-    for (const match of media.body.matchAll(CSS_RULE_BLOCK)) {
-      const blockProps = new Map<string, string>();
-      for (const decl of match[2]!.matchAll(CUSTOM_PROPERTY_DECL)) {
-        blockProps.set(decl[1]!, decl[2]!.trim());
+  const densitySelectors = new Set(scale.map((spec) => `[data-density="${spec.value}"]`));
+  for (const media of mediaBlocks) {
+    const mediaRules = parseCustomPropertyRules(media.body);
+    if (mediaRules.every((rule) => rule.props.size === 0)) continue;
+    const mediaRootProps = collectRuleProps(mediaRules, (selectors) => selectors.includes(":root"));
+    const mediaRootReported = new Set<string>();
+    const reportMediaRoot = (detail: string) => {
+      if (mediaRootReported.has(detail)) return;
+      mediaRootReported.add(detail);
+      report(`${media.prelude} ${detail}`);
+    };
+    if (mediaRootProps.size > 0) {
+      checkControlTokenValues(new Map([...rootProps, ...mediaRootProps]), reportMediaRoot);
+    }
+    for (const spec of scale) {
+      const tierSelector = `[data-density="${spec.value}"]`;
+      const tierMerged = new Map<string, string>([
+        ...rootProps,
+        ...topDensityAll,
+        ...(topPropsByDensity.get(spec.value) ?? []),
+      ]);
+      for (const rule of mediaRules) {
+        if (!rule.selectors.some((selector) => selector === ":root" || selector === "[data-density]" || selector === tierSelector)) continue;
+        for (const [key, value] of rule.props) tierMerged.set(key, value);
       }
-      const touched = CONTROL_DENSITY_TOKENS.filter((prop) => blockProps.has(prop));
-      if (touched.length === 0) continue;
-      const merged = new Map([...rootProps, ...blockProps]);
-      const values = new Map<string, number>();
-      for (const prop of CONTROL_DENSITY_TOKENS) {
-        const px = resolveCssPx(prop, merged);
-        if (px !== null) values.set(prop, px);
-      }
-      for (const prop of touched) {
-        const px = resolveCssPx(prop, merged);
-        if (px === null) {
-          report(`${media.prelude} ${prop}: px로 풀 수 없다 (${blockProps.get(prop)})`);
-          continue;
-        }
-        if ((CONTROL_FONT_TOKENS as readonly string[]).includes(prop) && !ALLOWED_FONT_SIZES_PX.includes(px)) {
-          report(`${media.prelude} ${prop}: 허용 밖 ${px}px`);
-        }
-        if ((CONTROL_TARGET_TOKENS as readonly string[]).includes(prop) && px < MIN_CONTROL_TARGET_PX) {
-          report(`${media.prelude} ${prop}: ${px}px < ${MIN_CONTROL_TARGET_PX}px`);
-        }
-      }
-      for (const [fontProp, heightProp] of CONTROL_FONT_HEIGHT_PAIRS) {
-        if (!blockProps.has(fontProp) && !blockProps.has(heightProp)) continue;
-        const fontPx = values.get(fontProp);
-        const heightPx = values.get(heightProp);
-        if (fontPx !== undefined && heightPx !== undefined && fontPx > heightPx * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
-          report(`${media.prelude} ${fontProp}/${heightProp}: ${fontPx}px > ${heightPx}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);
-        }
-      }
+      checkControlTokenValues(tierMerged, (detail) => {
+        if (!mediaRootReported.has(detail)) report(`${media.prelude} ${spec.value} ${detail}`);
+      });
+    }
+    for (const rule of mediaRules) {
+      const hasOtherSelector = rule.selectors.some((selector) => selector !== ":root" && selector !== "[data-density]" && !densitySelectors.has(selector));
+      if (!hasOtherSelector || !CONTROL_DENSITY_TOKENS.some((prop) => rule.props.has(prop))) continue;
+      checkControlTokenValues(new Map([...rootProps, ...mediaRootProps, ...rule.props]), reportMediaRoot);
     }
   }
 

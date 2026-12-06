@@ -40,12 +40,12 @@ export function ReadOnlyMenuContent({ menu }: { menu: Extract<SystemMenuId, "gen
   if (settings.isPending) return <Skeleton label="설정을 불러오는 중입니다" />;
   if (settings.isError) return <ErrorState message="설정을 불러오지 못했습니다" retry={() => void settings.refetch()} />;
   return (
-    <section aria-label={MENU_TITLE[menu]} className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+    <section aria-label={MENU_TITLE[menu]} className="sys-card rounded-m border border-line bg-surface">
       <div className="flex flex-wrap items-center gap-2">
         <Badge>서버 설정 · 읽기 전용</Badge>
-        <p className="min-w-0 text-s text-text-2">바꾸려면 서버의 .env 설정을 고치고 서버를 다시 켭니다</p>
+        <p className="sys-text-s min-w-0 text-text-2">바꾸려면 서버의 .env 설정을 고치고 서버를 다시 켭니다</p>
       </div>
-      <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-m max-md:grid-cols-1 max-md:gap-y-1">
+      <dl className="sys-text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
         {ENTRIES[menu](settings.data).map(([label, value, code]) => (
           <div key={label} className="contents">
             <dt className="text-text-2">{label}</dt>

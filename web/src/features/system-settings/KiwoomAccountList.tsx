@@ -34,16 +34,16 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
   );
 
   return (
-    <section aria-label="계좌 목록" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
-      <p className="text-s text-text-2">접속 대상: {target ? `${target.kind === "kiwoom" ? (mock ? "키움 모의투자" : "키움 REST") : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""} (고정)` : "—"}</p>
+    <section aria-label="계좌 목록" className="sys-card rounded-m border border-line bg-surface">
+      <p className="sys-text-s text-text-2">접속 대상: {target ? `${target.kind === "kiwoom" ? (mock ? "키움 모의투자" : "키움 REST") : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""} (고정)` : "—"}</p>
       {list.keyFileProblem && <Notice tone="danger">{list.keyFileProblem}</Notice>}
       {brokersShown(list).map((broker) => {
         const keys = brokerKeys(list, broker);
         return (
           <div key={broker} className="flex flex-col">
             <div className="flex items-baseline gap-2 pb-1">
-              <h3 className="text-m font-semibold">{BROKERS[broker].name}</h3>
-              <span className="text-s text-text-2" aria-label={`${keys.length}개 / 상한 ${list.limit}개`}>{keys.length} / {list.limit}</span>
+              <h3 className="sys-text-m font-semibold">{BROKERS[broker].name}</h3>
+              <span className="sys-text-s text-text-2" aria-label={`${keys.length}개 / 상한 ${list.limit}개`}>{keys.length} / {list.limit}</span>
             </div>
             <ul className="flex flex-col">
               {keys.map((key) => (
@@ -53,7 +53,7 @@ export const KiwoomAccountList = memo(function KiwoomAccountList({ onOpenIpHelp 
           </div>
         );
       })}
-      {mock ? <p className="text-m text-text" data-testid="mock-key-notice">{MOCK_KEY_NOTICE}</p> : <AddKeyPanel list={list} now={now} onOpenIpHelp={onOpenIpHelp} onOpenOrders={setExpanded} />}
+      {mock ? <p className="sys-text-m text-text" data-testid="mock-key-notice">{MOCK_KEY_NOTICE}</p> : <AddKeyPanel list={list} now={now} onOpenIpHelp={onOpenIpHelp} onOpenOrders={setExpanded} />}
     </section>
   );
 });

@@ -105,14 +105,14 @@ export function ScreenerColumnPicker({ conditions, hidden = NO_HIDDEN, minute = 
           aria-label="스크리너 열 설정"
           solid
           onClose={() => setOpen(false)}
-          className="ui-pop-pad w-[216px]"
+          className="ui-pop-pad w-[216px] phone:w-[min(280px,calc(100vw-16px))]"
         >
           <div className="ui-pop-head">
             <span className="font-[600] text-text">결과 열 설정</span>
             {customized && (
               <button
                 type="button"
-                className="ui-pop-sub inline-flex min-h-[var(--ctrl-xs)] items-center rounded-s px-1.5 text-text-2 hover:bg-[var(--hover)] hover:text-text"
+                className="ui-pop-sub inline-flex min-h-[var(--ctrl-xs)] items-center rounded-s px-1.5 text-text-2 hover:bg-[var(--hover)] hover:text-text phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] phone:justify-center phone:px-3"
                 onClick={() => store.resetColumns()}
               >
                 기본으로

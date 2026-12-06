@@ -8,7 +8,9 @@ export function ColorGrid({ label, selected, onChoose }: { label: string; select
   return <div role="group" aria-label={label} className="color-table-rows">
     {COLOR_TABLE.map((row) => <div key={row.label} className="color-table-row" role="group" aria-label={row.label}>
       <span aria-hidden="true">{row.label}</span>
-      {row.swatches.map((swatch) => <Swatch key={swatch.color} name={swatch.name} css={swatch.color} hex={swatch.color} pressed={sameColor(selected, swatch.color)} onClick={() => onChoose(swatch.color)} />)}
+      <div className="color-table-cells">
+        {row.swatches.map((swatch) => <Swatch key={swatch.color} name={swatch.name} css={swatch.color} hex={swatch.color} pressed={sameColor(selected, swatch.color)} onClick={() => onChoose(swatch.color)} />)}
+      </div>
     </div>)}
   </div>;
 }
