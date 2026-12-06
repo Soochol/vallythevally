@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useSymbolInfo } from "../../api/queries";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useUiStore } from "../../stores/ui";
-import { Freshness, type FreshnessClock } from "./Freshness";
+import { Freshness, type FreshnessClock, type FreshnessRenderer } from "./Freshness";
 import { usePageSlot } from "./pageSlot";
 import { useSendSymbol } from "./sendSymbol";
 import "./pageFrame.css";
@@ -12,6 +13,7 @@ interface PageFrameProps {
   title: string;
   freshness?: ReactNode;
   fresh?: FreshnessClock;
+  renderFreshness?: FreshnessRenderer;
   actions?: ReactNode;
   fullWidth?: boolean;
   children: ReactNode;
@@ -19,12 +21,24 @@ interface PageFrameProps {
 
 const WIDE_TOPBAR_QUERY = "(width >= 80rem) and (not ((height < 30rem) and (pointer: coarse)))";
 
-export function PageFrame({ title, freshness, fresh, actions, fullWidth = false, children }: PageFrameProps) {
+const currentServerSeconds = (): number => serverNow(useServerClock.getState().serverTimeOrigin) / 1000;
+
+export function PageFrame({ title, freshness, fresh, renderFreshness, actions, fullWidth = false, children }: PageFrameProps) {
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const inlineFreshness = useMediaQuery(WIDE_TOPBAR_QUERY);
   const slot = usePageSlot();
-  const hasStatus = fresh !== undefined || Boolean(freshness);
-  const status = hasStatus ? <Freshness clock={fresh}>{freshness}</Freshness> : null;
+  const hasStatus = renderFreshness !== undefined || fresh !== undefined || Boolean(freshness);
+  const [since, setSince] = useState<number | null>(() => (hasStatus ? currentServerSeconds() : null));
+  if (hasStatus && since === null) {
+    setSince(currentServerSeconds());
+  } else if (!hasStatus && since !== null) {
+    setSince(null);
+  }
+  const status = hasStatus ? (
+    <Freshness clock={fresh} since={since ?? undefined} render={renderFreshness}>
+      {freshness}
+    </Freshness>
+  ) : null;
   const topbarContent = (
     <>
       <h1 className="page-frame-title">{title}</h1>

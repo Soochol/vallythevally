@@ -11,6 +11,7 @@ export function AccountMenuButton({ disabled = false }: { disabled?: boolean } =
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const escapeFirst = useRef<(() => boolean) | null>(null);
+  if (disabled && open) setOpen(false);
   if (view === null) return null;
   const menuOpen = open && !disabled;
   const closeOnTabOut = (event: KeyboardEvent<HTMLDivElement>) => {

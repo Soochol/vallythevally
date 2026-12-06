@@ -156,3 +156,26 @@ test("설정 단축키 힌트는 실제 바인딩에서 나온다", () => {
   expect(screen.getByRole("menuitem", { name: /일반 · 화면 설정/ }).querySelector("kbd")?.textContent).toBe("Alt+,");
   expect(screen.getByRole("menuitem", { name: /증권사 · 계좌/ }).querySelector("kbd")).toBeNull();
 });
+
+test("F21: 메뉴가 열린 상태에서 disabled가 true였다가 다시 false가 돼도 메뉴가 저절로 다시 열리지 않는다", () => {
+  const view = render(<AccountMenuButton disabled={false} />);
+  fireEvent.click(screen.getByTestId("account-menu-button"));
+  expect(screen.getByRole("menu", { name: "계정 메뉴" })).toBeTruthy();
+
+  view.rerender(
+    <MemoryRouter initialEntries={["/"]}>
+      <AccountMenuButton disabled={true} />
+      <Where />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByRole("menu")).toBeNull();
+
+  view.rerender(
+    <MemoryRouter initialEntries={["/"]}>
+      <AccountMenuButton disabled={false} />
+      <Where />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.getByTestId("account-menu-button").getAttribute("aria-expanded")).toBe("false");
+});
