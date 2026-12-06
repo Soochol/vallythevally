@@ -29,6 +29,9 @@ import { visibleRowRange } from "../order/priceRange";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
 import { activeScreenerColumns, screenerColumnWidth } from "./ScreenerColumnPicker";
 import { LIST_HEAD } from "../list/ListHead";
+import { usePhoneShellStore } from "../phone-shell/phoneState";
+import { PhoneTable, type PhoneTableColumn } from "../phone-ui/PhoneTable";
+import { PHONE_DENSITY_HEIGHT, PHONE_VIRTUAL_MAX_ROWS, PHONE_VIRTUAL_OVERSCAN } from "../phone-ui/types";
 import {
   LIST_COLUMN_GAP,
   LIST_EDGE,
@@ -73,6 +76,93 @@ function barFillClass(kind: "accent" | "signed", value: number): string {
 function barWidthPct(value: number, maxAbs: number): number {
   if (maxAbs <= 0) return 0;
   return Math.max(4, Math.min(100, Math.round((Math.abs(value) / maxAbs) * 100)));
+}
+
+function renderNameContent(row: ScreenerRow, showNewBadge: boolean) {
+  return showNewBadge ? (
+    <span className="flex min-w-0 items-center gap-1">
+      <SymbolName name={row.name} code={row.symbol} />
+      <span data-new-badge className="scr-new-badge">신규</span>
+    </span>
+  ) : (
+    <SymbolName name={row.name} code={row.symbol} />
+  );
+}
+
+function renderPriceContent(row: ScreenerRow, asOf: ScreenerResult["asOf"]) {
+  return (
+    <PriceText>
+      <span className="inline-flex flex-row-reverse items-center gap-0.5">
+        {formatPrice(row.close, false)}
+        {row.provisional && <span aria-label="잠정" className="text-warning">*</span>}
+        {row.latestBarDate !== asOf && <span role="img" aria-label={`최신 일봉 ${row.latestBarDate.slice(5)}`} className="mr-0.5 inline-flex text-text-3"><ClockIcon /></span>}
+      </span>
+    </PriceText>
+  );
+}
+
+function renderRateContent(row: ScreenerRow) {
+  return row.changeRate === null ? (
+    <span className="block text-right text-row-sub text-text-3">—</span>
+  ) : (
+    <RateBadge direction={direction(row.changeRate)}>{formatPercent(row.changeRate)}</RateBadge>
+  );
+}
+
+function renderExtraContent(
+  col: ScreenerExtraColumn,
+  row: ScreenerRow,
+  screen: Screen,
+  asOf: ScreenerResult["asOf"],
+  showBars: boolean,
+  maxes: ColumnMaxes,
+  withTitle = false,
+) {
+  if (col === "tradedMillionWon") {
+    const val = row.tradedMillionWon;
+    if (val === undefined) return <span className="text-text-3">—</span>;
+    return (
+      <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
+        {showBars && maxes.traded > 0 && (
+          <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("accent", val)}`} style={{ width: `${barWidthPct(val, maxes.traded)}%` }} />
+        )}
+        <span className="relative text-text-2">{formatMillionWonCompact(val)}</span>
+      </span>
+    );
+  }
+  if (col === "programNetMillionWon") {
+    const val = row.programNetMillionWon;
+    if (val === undefined) return <span className="text-text-3">—</span>;
+    return (
+      <span title={withTitle ? formatSignedMillion(val) : undefined} className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
+        {showBars && maxes.program > 0 && val !== 0 && (
+          <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
+        )}
+        <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
+      </span>
+    );
+  }
+  if (col === "whaleNetMillionWon") {
+    const val = row.whaleNetMillionWon;
+    if (val === undefined) return <span className="text-text-3">—</span>;
+    return (
+      <span title={withTitle ? formatSignedMillion(val) : undefined} className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
+        {showBars && maxes.whale > 0 && val !== 0 && (
+          <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
+        )}
+        <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
+      </span>
+    );
+  }
+  if (col === "viCount") {
+    return row.viCount === undefined ? <span className="text-text-3">—</span> : <span className="text-text-2">{`${row.viCount.toLocaleString("ko-KR")}회`}</span>;
+  }
+  const matched = matchedDateText(screen, row.matchedDate, asOf, row.matchedAt);
+  return (
+    <span title={withTitle ? matched.text : undefined} className={matched.current ? "font-[600] text-accent" : "text-text-3"}>
+      {matched.text}
+    </span>
+  );
 }
 
 export interface KeyboardFocusRequest {
@@ -173,14 +263,7 @@ const ResultRow = memo(function ResultRow({
             }
           } : undefined}
         >
-          {showNewBadge ? (
-            <span className="flex min-w-0 items-center gap-1">
-              <SymbolName name={row.name} code={row.symbol} />
-              <span data-new-badge className="scr-new-badge">신규</span>
-            </span>
-          ) : (
-            <SymbolName name={row.name} code={row.symbol} />
-          )}
+          {renderNameContent(row, showNewBadge)}
         </button>
       </td>
       <td
@@ -189,37 +272,21 @@ const ResultRow = memo(function ResultRow({
         className={`${CELL_AFTER_FIRST} ${closeFlash !== null ? "scr-cell-flash" : ""}`}
         title={`최신 일봉 ${row.latestBarDate}${row.provisional ? " · 당일 요약 잠정" : ""}`}
       >
-        <PriceText>
-          <span className="inline-flex flex-row-reverse items-center gap-0.5">
-            {formatPrice(row.close, false)}
-            {row.provisional && <span aria-label="잠정" className="text-warning">*</span>}
-            {row.latestBarDate !== asOf && <span role="img" aria-label={`최신 일봉 ${row.latestBarDate.slice(5)}`} className="mr-0.5 inline-flex text-text-3"><ClockIcon /></span>}
-          </span>
-        </PriceText>
+        {renderPriceContent(row, asOf)}
       </td>
       <td
         data-flash={changeRateFlash ?? undefined}
         data-flash-turn={changeRateFlash !== null ? flashTurn : undefined}
         className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-3" : ""} ${changeRateFlash !== null ? "scr-cell-flash" : ""}`}
       >
-        {row.changeRate === null ? <span className="block text-right text-row-sub text-text-3">—</span> : <RateBadge direction={direction(row.changeRate)}>{formatPercent(row.changeRate)}</RateBadge>}
+        {renderRateContent(row)}
       </td>
       {activeExtra.map((col, extraIdx) => {
         const pad = `${CELL_AFTER_FIRST} ${extraIdx === activeExtra.length - 1 ? "pr-3" : ""}`;
         if (col === "tradedMillionWon") {
-          const val = row.tradedMillionWon;
           return (
             <td key={col} className={`${pad} text-right text-row`}>
-              {val === undefined ? (
-                <span className="text-text-3">—</span>
-              ) : (
-                <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
-                  {showBars && maxes.traded > 0 && (
-                    <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("accent", val)}`} style={{ width: `${barWidthPct(val, maxes.traded)}%` }} />
-                  )}
-                  <span className="relative text-text-2">{formatMillionWonCompact(val)}</span>
-                </span>
-              )}
+              {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
             </td>
           );
         }
@@ -227,16 +294,7 @@ const ResultRow = memo(function ResultRow({
           const val = row.programNetMillionWon;
           return (
             <td key={col} className={`${pad} text-right text-row`} title={val === undefined ? undefined : formatSignedMillion(val)}>
-              {val === undefined ? (
-                <span className="text-text-3">—</span>
-              ) : (
-                <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
-                  {showBars && maxes.program > 0 && val !== 0 && (
-                    <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
-                  )}
-                  <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
-                </span>
-              )}
+              {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
             </td>
           );
         }
@@ -244,23 +302,14 @@ const ResultRow = memo(function ResultRow({
           const val = row.whaleNetMillionWon;
           return (
             <td key={col} className={`${pad} text-right text-row`} title={val === undefined ? undefined : formatSignedMillion(val)}>
-              {val === undefined ? (
-                <span className="text-text-3">—</span>
-              ) : (
-                <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
-                  {showBars && maxes.whale > 0 && val !== 0 && (
-                    <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
-                  )}
-                  <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
-                </span>
-              )}
+              {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
             </td>
           );
         }
         if (col === "viCount") {
           return (
             <td key={col} className={`${pad} text-right text-row text-text-2`}>
-              {row.viCount === undefined ? <span className="text-text-3">—</span> : `${row.viCount.toLocaleString("ko-KR")}회`}
+              {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
             </td>
           );
         }
@@ -277,6 +326,7 @@ const ResultRow = memo(function ResultRow({
 
 interface Props {
   windowId?: WindowId | null;
+  phone?: boolean;
   screen: Screen;
   asOf: ScreenerResult["asOf"];
   rows: readonly ScreenerRow[];
@@ -294,6 +344,7 @@ interface Props {
 
 export const ResultTable = memo(function ResultTable({
   windowId = null,
+  phone = false,
   screen,
   asOf,
   rows,
@@ -328,6 +379,8 @@ export const ResultTable = memo(function ResultTable({
   });
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const density = useDensity();
+  const phoneDensity = usePhoneShellStore((s) => s.density);
+  const phoneRowHeight = PHONE_DENSITY_HEIGHT[phoneDensity];
   const desktopRowHeight = listRowHeightPx(density);
   const [menu, setMenu] = useState<ResultMenuState | null>(null);
   const extraColumns = useScreenerStore((s) => s.extraColumns);
@@ -336,7 +389,7 @@ export const ResultTable = memo(function ResultTable({
   const [viewport, setViewport] = useState(() => ({
     top: 0,
     height: FIRST_PAINT_HEIGHT,
-    rowHeight: desktop ? desktopRowHeight : PHONE_ROW_HEIGHT,
+    rowHeight: phone ? phoneRowHeight : desktop ? desktopRowHeight : PHONE_ROW_HEIGHT,
   }));
 
   const resolveScroller = useCallback((): HTMLElement | null => {
@@ -346,9 +399,11 @@ export const ResultTable = memo(function ResultTable({
 
   const measureViewport = useCallback(() => {
     const scroller = resolveScroller();
-    const rowHeight = desktop
-      ? (scroller ? parseFloat(getComputedStyle(scroller).getPropertyValue("--row-h")) : 0) || desktopRowHeight
-      : PHONE_ROW_HEIGHT;
+    const rowHeight = phone
+      ? phoneRowHeight
+      : desktop
+        ? (scroller ? parseFloat(getComputedStyle(scroller).getPropertyValue("--row-h")) : 0) || desktopRowHeight
+        : PHONE_ROW_HEIGHT;
     if (!scroller) {
       setViewport((prev) => (prev.rowHeight === rowHeight ? prev : { ...prev, rowHeight }));
       return;
@@ -356,7 +411,7 @@ export const ResultTable = memo(function ResultTable({
     const top = Math.floor(Math.max(0, scroller.scrollTop) / rowHeight) * rowHeight;
     const height = scroller.clientHeight > 0 ? scroller.clientHeight : FIRST_PAINT_HEIGHT;
     setViewport((prev) => (prev.top === top && prev.height === height && prev.rowHeight === rowHeight ? prev : { top, height, rowHeight }));
-  }, [desktop, desktopRowHeight, resolveScroller]);
+  }, [phone, phoneRowHeight, desktop, desktopRowHeight, resolveScroller]);
 
   useLayoutEffect(() => {
     measureViewport();
@@ -523,13 +578,103 @@ export const ResultTable = memo(function ResultTable({
     return { traded, program, whale };
   }, [rows]);
 
+  const phoneColumns = useMemo<readonly [PhoneTableColumn<ScreenerRow, ResultSortKey>, ...PhoneTableColumn<ScreenerRow, ResultSortKey>[]]>(() => {
+    const nameCol: PhoneTableColumn<ScreenerRow, ResultSortKey> = {
+      key: "name",
+      label: "종목",
+      align: "left",
+      sortable: true,
+      defaultSort: "asc",
+      render: (row) => {
+        const tracked = diff?.entries.get(row.symbol);
+        const showNewBadge = tracked?.status.kind === "entered" && (diff?.showNewBadge ?? true);
+        return renderNameContent(row, showNewBadge);
+      },
+    };
+    const priceCol: PhoneTableColumn<ScreenerRow, ResultSortKey> = {
+      key: "close",
+      label: WATCH_COLUMN_LABEL.price,
+      align: "right",
+      numeric: true,
+      sortable: true,
+      render: (row) => renderPriceContent(row, asOf),
+    };
+    const rateCol: PhoneTableColumn<ScreenerRow, ResultSortKey> = {
+      key: "changeRate",
+      label: "등락률",
+      align: "right",
+      numeric: true,
+      sortable: true,
+      render: (row) => renderRateContent(row),
+    };
+    const extraCols: PhoneTableColumn<ScreenerRow, ResultSortKey>[] = activeExtra.map((col) => ({
+      key: col,
+      label: col === "matchedDate" && isMinuteResult ? "기준 봉" : SCREENER_COLUMN_LABEL[col],
+      align: "right",
+      numeric: true,
+      sortable: true,
+      render: (row) => renderExtraContent(col, row, screen, asOf, showBars, maxes, true),
+    }));
+    return [nameCol, priceCol, rateCol, ...extraCols];
+  }, [activeExtra, asOf, diff, isMinuteResult, maxes, screen, showBars]);
+
+  const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
+
+  if (phone) {
+    const rawPhoneRange = visibleRowRange(
+      viewport.top,
+      viewport.height,
+      rows.length,
+      phoneRowHeight,
+      PHONE_VIRTUAL_OVERSCAN,
+    );
+    const phoneEnd = Math.min(rawPhoneRange.end, rawPhoneRange.start + PHONE_VIRTUAL_MAX_ROWS);
+    const phoneTopSpacer = rawPhoneRange.start * phoneRowHeight;
+    const phoneBottomSpacer = Math.max(0, rows.length - phoneEnd) * phoneRowHeight;
+    const phoneVisibleRows = rows.slice(rawPhoneRange.start, phoneEnd);
+    return (
+      <div data-phone-screener-table="true">
+        {diff?.announcement !== undefined && (
+          <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+            {diff.announcement}
+          </span>
+        )}
+        {showExitedBar && diff && onPurgeExited && (
+          <div data-exited-bar className="scr-diff-bar flex items-center justify-between gap-2 px-3 py-1 text-row-sub text-text-2">
+            <span>이탈 {diff.exitedCount.toLocaleString("ko-KR")}종목</span>
+            <button
+              type="button"
+              data-chart-control
+              className="scr-purge-btn min-h-11 min-w-11 text-row-sub"
+              onClick={onPurgeExited}
+            >
+              이탈 제외
+            </button>
+          </div>
+        )}
+        {phoneTopSpacer > 0 && <div aria-hidden="true" style={{ height: phoneTopSpacer }} />}
+        <PhoneTable
+          columns={phoneColumns}
+          rows={phoneVisibleRows}
+          getRowKey={(row) => row.symbol}
+          density={phoneDensity}
+          sort={{ key: sort.key, direction: sort.descending ? "desc" : "asc" }}
+          onSortChange={(next) => onSort({ key: next.key, descending: next.direction === "desc" })}
+          onRowClick={(row) => onSelect(row.symbol)}
+          activeRowKey={selected}
+          ariaLabel={`${screen.name} 결과`}
+        />
+        {phoneBottomSpacer > 0 && <div aria-hidden="true" style={{ height: phoneBottomSpacer }} />}
+      </div>
+    );
+  }
+
   const range = visibleRowRange(viewport.top, viewport.height, rows.length, viewport.rowHeight, VIRTUAL_OVERSCAN);
   const topSpacerHeight = range.start * viewport.rowHeight;
   const bottomSpacerHeight = (rows.length - range.end) * viewport.rowHeight;
   const visibleRows = rows.slice(range.start, range.end);
 
   const lastIndex = columns.length - 1;
-  const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
   return <>
   {diff?.announcement !== undefined && (
     <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
