@@ -43,6 +43,7 @@ import { useOrderAccount } from "./useOrderAccount";
 import { supportedRoutes } from "./orderCapabilities";
 import { useOrderCommands } from "./useOrderCommands";
 import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
+import { OrderLockBand } from "./OrderLockBand";
 import { type OrderAccess, useOrderAccess, useOrderData } from "./useOrderData";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
 import { type OrderWrites, useOrderWrites } from "./useOrderWrites";
@@ -289,6 +290,7 @@ function OrderBody({
 
   return (
     <div className="od" data-testid="order-window" data-symbol={code} data-venue={orderVenue} data-quote-venue={market.venue} data-writable={canOrder ? "" : undefined} data-replay-locked={replayLocked ? "" : undefined} data-rate-hidden={settings.rate ? undefined : ""} data-ladder-density={resolvedLadderDensity} data-replay={replay.kind === "live" ? undefined : replay.kind} data-summary-open={summaryOpen ? "" : undefined}>
+      <OrderLockBand broker={choice.current?.broker ?? null} />
       {access.reason && (
         <div className="od-gate" role="status" data-testid="order-gate">
           <span>{access.reason}</span>

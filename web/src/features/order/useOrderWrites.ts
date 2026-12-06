@@ -8,7 +8,7 @@ import type { Venue } from "../../api/generated/Venue";
 import { invalidateOrdersOnStaleError, ORDERS_QUERY_KEY } from "../../api/system";
 import { EXECUTION_FORENSICS_QUERY_KEY } from "../../api/trading";
 import { actionInAccount, cancelAction, cancelBatchAction, modifyAction, orderLedger, placeAction, type Settlement } from "./commandLedger";
-import { accountNumberText, type CurrentAccount } from "./orderAccount";
+import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
 import { cancelOrder, cancelOrdersAtPrice, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
 import { needsHighValueConfirm } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
@@ -134,7 +134,12 @@ export function useOrderWrites(
     setStatusEntry({ status: next, symbolCode: plan.symbolCode, symbolName: plan.symbolName, preserveAcrossScope });
   }, []);
 
+  const locked = webOrderLocked(broker);
   const enqueue: <T>(plan: Plan<T>) => void = useCallback(<T,>(plan: Plan<T>) => {
+    if (locked) {
+      setStatusEntry({ status: { tone: "error", text: ORDER_LOCK_TEXT }, symbolCode: null, symbolName: null });
+      return;
+    }
     if (guardRef.current?.blocked) {
       setStatusEntry({ status: guardRef.current.onBlocked(), symbolCode: null, symbolName: null });
       return;
@@ -193,7 +198,7 @@ export function useOrderWrites(
         if (pendingCountRef.current === 0) flushInvalidation();
       }
     });
-  }, [queryClient, accountRef, accountText, windowId, writeScope, setForPlan, flushInvalidation]);
+  }, [queryClient, accountRef, accountText, windowId, writeScope, setForPlan, flushInvalidation, locked]);
 
   const place = useCallback((r: PlaceRequest) => {
     primeOrderSound();
