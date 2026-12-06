@@ -20,19 +20,18 @@ beforeEach(() => {
   useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
   useLayoutStore.getState().setSymbol(CELL, { code: "005930" });
   useLayoutStore.getState().setPeriod(CELL, "W");
-  useSelectionStore.setState({ activeCell: CELL, phoneTab: "screener", toast: null });
+  useSelectionStore.setState({ activeCell: CELL, toast: null });
   useScreenerStore.setState({ followMinutePeriod: true });
   useUiStore.getState().setVenue("combined");
   useWatchlistStore.getState().load(DEFAULT_WATCHLISTS);
 });
 afterEach(() => vi.unstubAllGlobals());
 
-test("결과 열기는 현재 칸의 거래소와 주기를 유지하고 휴대폰 차트로 돌아간다", async () => {
+test("결과 열기는 현재 칸의 거래소와 주기를 유지한다", async () => {
   const query = client();
   query.setQueryData(["symbol", "000660"], symbol("000660"));
   await openResult(query, "000660", null);
   expect(cell()).toMatchObject({ symbol: "000660", period: "W" });
-  expect(useSelectionStore.getState().phoneTab).toBe("chart");
 });
 
 test("종목 정보가 실패해도 통합으로 결과를 열 수 있다", async () => {
@@ -54,17 +53,15 @@ test("빠른 다음 열기는 늦은 이전 응답보다 우선한다", async ()
   expect(cell().symbol).toBe("035420");
 });
 
-test.each(["chart", "tab", "unmount"])("정보 대기 중 다른 선택은 늦은 응답으로 덮지 않는다 %s", async (change) => {
+test.each(["chart", "unmount"])("정보 대기 중 다른 선택은 늦은 응답으로 덮지 않는다 %s", async (change) => {
   let resolve: (response: Response) => void = () => {};
   vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((done) => { resolve = done; })));
   const opened = openResult(client(), "000660", null);
   if (change === "chart") useLayoutStore.getState().setSymbol(CELL, { code: "035420" });
-  else if (change === "tab") useSelectionStore.getState().setPhoneTab("watch");
   else dropPendingOpen();
   resolve(Response.json(symbol("000660")));
   await opened;
   expect(cell().symbol).toBe(change === "chart" ? "035420" : "005930");
-  expect(useSelectionStore.getState().phoneTab).toBe(change === "tab" ? "watch" : "screener");
 });
 
 test("연동 색이 켜진 스크리너 창은 그 색의 차트로 결과를 열고, 그 색의 차트가 없으면 아무것도 바꾸지 않고 알리지 않는다", async () => {

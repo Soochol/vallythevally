@@ -83,7 +83,7 @@ beforeEach(() => {
   watchLeaseCoordinator.reset();
   phoneSparklineBook.clear();
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
-  useSelectionStore.setState({ dialog: null, phoneTab: "watch" });
+  useSelectionStore.setState({ dialog: null });
   usePhoneShellStore.setState({ density: "normal", symbol: "005930", unreadAlerts: 0 });
 });
 

@@ -1,4 +1,4 @@
-import { memo, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Screen } from "../../api/generated/Screen";
 import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
@@ -12,10 +12,10 @@ import {
 } from "../../lib/screener";
 import { WATCH_COLUMN_LABEL } from "../../lib/watchlist";
 import { useScreenerStore } from "../../stores/screener";
-import { visibleRowRange } from "../order/priceRange";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { PhoneTable, type PhoneTableColumn } from "../phone-ui/PhoneTable";
 import { PHONE_DENSITY_HEIGHT, PHONE_VIRTUAL_MAX_ROWS, PHONE_VIRTUAL_OVERSCAN } from "../phone-ui/types";
+import { computeVirtualWindow } from "../phone-ui/VirtualList";
 import {
   computeColumnMaxes,
   renderExtraContent,
@@ -35,7 +35,6 @@ export interface PhoneResultTableProps {
   readonly rows: readonly ScreenerRow[];
   readonly selected: SymbolCode | null;
   readonly fittedExtra?: readonly ScreenerExtraColumn[];
-  readonly scrollerRef?: RefObject<HTMLDivElement | null>;
   readonly sort: ResultSort;
   readonly diff?: ResultTableDiff | null;
   readonly onPurgeExited?: () => void;
@@ -49,7 +48,6 @@ export const PhoneResultTable = memo(function PhoneResultTable({
   rows,
   selected,
   fittedExtra,
-  scrollerRef,
   sort,
   diff = null,
   onPurgeExited,
@@ -68,7 +66,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
     rowHeight: phoneRowHeight,
   }));
 
-  const scroller = tableWrapEl ?? scrollerRef?.current ?? null;
+  const scroller = tableWrapEl;
 
   const measureViewport = useCallback(() => {
     if (!scroller) {
@@ -100,7 +98,7 @@ export const PhoneResultTable = memo(function PhoneResultTable({
   const clampedTop = Math.min(viewport.top, maxTop);
 
   useLayoutEffect(() => {
-    if (scroller) {
+    if (scroller && scroller.scrollTop > 0) {
       const maxDomScroll =
         scroller.scrollHeight > 0 ? Math.max(0, scroller.scrollHeight - scroller.clientHeight) : maxTop;
       if (scroller.scrollTop > maxDomScroll) {
@@ -181,17 +179,17 @@ export const PhoneResultTable = memo(function PhoneResultTable({
   }, [activeExtra, asOf, diff, isMinuteResult, maxes, screen, showBars]);
 
   const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
-  const rawRange = visibleRowRange(
-    clampedTop,
-    viewport.height,
-    rows.length,
-    phoneRowHeight,
-    PHONE_VIRTUAL_OVERSCAN,
-  );
-  const end = Math.min(rawRange.end, rawRange.start + PHONE_VIRTUAL_MAX_ROWS);
-  const topSpacer = rawRange.start * phoneRowHeight;
-  const bottomSpacer = Math.max(0, rows.length - end) * phoneRowHeight;
-  const visibleRows = rows.slice(rawRange.start, end);
+  const windowRange = computeVirtualWindow({
+    totalCount: rows.length,
+    rowHeight: phoneRowHeight,
+    scrollTop: clampedTop,
+    viewportHeight: viewport.height,
+    overscan: PHONE_VIRTUAL_OVERSCAN,
+    maxRows: PHONE_VIRTUAL_MAX_ROWS,
+  });
+  const topSpacer = windowRange.offsetY;
+  const bottomSpacer = Math.max(0, rows.length - windowRange.end) * phoneRowHeight;
+  const visibleRows = rows.slice(windowRange.start, windowRange.end);
 
   return (
     <div data-phone-screener-table="true" className="flex min-h-0 flex-1 flex-col">

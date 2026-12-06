@@ -24,7 +24,7 @@ const LazyPageStage = lazy(() =>
   import("../page-rail/PageStage").then((module) => ({ default: module.PageStage })),
 );
 const LazyPhoneScreener = lazy(() =>
-  import("../screener/ScreenerPanel").then((module) => ({ default: module.PhoneScreener })),
+  import("../screener/PhoneScreener").then((module) => ({ default: module.PhoneScreener })),
 );
 
 function MissingScreenFallback({
@@ -48,6 +48,13 @@ function MissingScreenFallback({
   );
 }
 
+function readHistoryStockContext(state: unknown): PhoneStockContext | null {
+  if (typeof state !== "object" || state === null || !("phoneStockContext" in state)) return null;
+  const candidate = (state as { readonly phoneStockContext?: unknown }).phoneStockContext;
+  if (typeof candidate !== "object" || candidate === null) return null;
+  return candidate as PhoneStockContext;
+}
+
 export interface PhoneShellProps {
   readonly page: PageId;
   readonly registry?: PhoneScreenRegistry;
@@ -62,7 +69,6 @@ export function PhoneShell({
   const { visible, resumeCount } = usePhoneVisibility();
   const unreadAlerts = usePhoneShellStore((state) => state.unreadAlerts);
   const phoneSymbol = usePhoneShellStore((state) => state.symbol);
-  const stockContext = usePhoneShellStore((state) => state.stockContext);
   const lastTab = usePhoneShellStore((state) => state.lastTab);
   const screenerOpen = usePhoneShellStore((state) => state.screenerOpen);
   const setScreenerOpen = usePhoneShellStore((state) => state.setScreenerOpen);
@@ -96,6 +102,12 @@ export function PhoneShell({
     usePhoneShellStore.getState().setLastTab(route.tab);
     setVisitedTabs((prev) => (prev.includes(route.tab) ? prev : [...prev, route.tab]));
   }, [onWorkspace, route]);
+
+  const routeStockContext = onWorkspace && route.kind === "stock" ? readHistoryStockContext(location.state) : null;
+
+  useEffect(() => {
+    usePhoneShellStore.getState().setStockContext(routeStockContext);
+  }, [routeStockContext]);
 
   useEffect(() => {
     if (onWorkspace && route.kind === "stock" && route.symbol) {
@@ -145,12 +157,15 @@ export function PhoneShell({
 
   const openStock = useCallback(
     (symbol: string, options?: { readonly section?: string; readonly context?: PhoneStockContext }) => {
+      const nextContext = options?.context ?? null;
       useSelectionStore.getState().closeDialog();
       setScreenerOpen(false);
       usePhoneShellStore.getState().setSymbol(symbol);
-      usePhoneShellStore.getState().setStockContext(options?.context ?? null);
+      usePhoneShellStore.getState().setStockContext(nextContext);
       useUiStore.getState().pushRecent(symbol);
-      navigate(buildPhoneUrl({ kind: "stock", symbol, section: options?.section ?? null }));
+      navigate(buildPhoneUrl({ kind: "stock", symbol, section: options?.section ?? null }), {
+        state: { phoneStockContext: nextContext },
+      });
     },
     [navigate],
   );
@@ -168,14 +183,17 @@ export function PhoneShell({
     (section: string) => {
       if (!onWorkspace) return;
       if (route.kind === "stock") {
-        navigate(buildPhoneUrl({ kind: "stock", symbol: route.symbol ?? phoneSymbol, section }), { replace: true });
+        navigate(
+          buildPhoneUrl({ kind: "stock", symbol: route.symbol ?? phoneSymbol, section, list: route.list ?? null }),
+          { replace: true, state: location.state },
+        );
       } else if (route.kind === "flow") {
         navigate(buildPhoneUrl({ kind: "flow", section }), { replace: true });
       } else {
         navigate(buildPhoneUrl({ kind: "tab", tab: route.tab, section }), { replace: true });
       }
     },
-    [onWorkspace, route, phoneSymbol, navigate],
+    [onWorkspace, route, phoneSymbol, navigate, location.state],
   );
 
   const goBack = useCallback(() => {
@@ -204,7 +222,6 @@ export function PhoneShell({
             context: target.name ? { previewName: target.name } : undefined,
           }),
         openScreener,
-        closeScreener: () => setScreenerOpen(false),
       }),
     [openStock, openScreener],
   );
@@ -233,7 +250,7 @@ export function PhoneShell({
     scrollRef,
     symbol: name === "stock" ? (route.kind === "stock" && route.symbol ? route.symbol : phoneSymbol) : phoneSymbol,
     section,
-    stockContext: name === "stock" ? stockContext : null,
+    stockContext: name === "stock" ? routeStockContext : null,
     onOpenStock: openStock,
     onOpenTab: openTab,
     onOpenFlow: openFlow,

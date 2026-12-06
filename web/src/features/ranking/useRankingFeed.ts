@@ -41,9 +41,18 @@ export interface RankingFeed extends Feed {
   retry(): void;
 }
 
-export function useRankingFeed(ranking: Ranking, enabled: boolean, refreshing: boolean, onReset: () => void): RankingFeed {
+export function useRankingFeed(
+  ranking: Ranking,
+  enabled: boolean,
+  refreshing: boolean,
+  onReset: () => void,
+  paused = false,
+): RankingFeed {
   const [feed, setFeed] = useState<Feed>(EMPTY);
   const latest = useRef(0);
+  const loadedKeyRef = useRef<string | null>(null);
+  const onResetRef = useRef(onReset);
+  onResetRef.current = onReset;
   const current = useRef({ ranking, feed });
   current.current = { ranking, feed };
   const visible = useDocumentVisible();
@@ -66,18 +75,25 @@ export function useRankingFeed(ranking: Ranking, enabled: boolean, refreshing: b
   const key = JSON.stringify(ranking);
   useEffect(() => {
     latest.current++;
+    loadedKeyRef.current = null;
     setFeed(EMPTY);
-    onReset();
-    if (enabled) run(1, "user");
-  }, [key, enabled, run]);
+    onResetRef.current();
+  }, [key, enabled]);
+
+  useEffect(() => {
+    if (!enabled || paused) return;
+    if (loadedKeyRef.current === key) return;
+    loadedKeyRef.current = key;
+    run(1, "user");
+  }, [key, enabled, paused, run]);
 
   useEffect(() => {
     const { page, loadingMore, settledAt } = feed;
-    if (!enabled || !refreshing || !visible || page === null || loadingMore || settledAt === null) return;
+    if (!enabled || paused || !refreshing || !visible || page === null || loadingMore || settledAt === null) return;
     const wait = Math.max(0, REFRESH_MS - (Date.now() - settledAt));
     const timer = setTimeout(() => run(page.pages, "refresh"), wait);
     return () => clearTimeout(timer);
-  }, [enabled, refreshing, visible, feed, run]);
+  }, [enabled, paused, refreshing, visible, feed, run]);
 
   const more = useCallback(() => {
     const { page, loadingMore } = current.current.feed;

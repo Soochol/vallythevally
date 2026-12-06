@@ -185,7 +185,7 @@ export function buildTimeContextMatrix(
   const condition = pickPatternCondition(trades, patternIndex);
   const columns: readonly MeMatrixColumn[] =
     condition !== null
-      ? condition.bins.slice(0, 4).map((bin) => ({ key: bin, label: shortContextLabel(bin) }))
+      ? condition.bins.map((bin) => ({ key: bin, label: shortContextLabel(bin) }))
       : WHERE_STYLES.map((style) => ({ key: String(style.idx), label: style.name }));
 
   const colOfTrade = (trade: JournalTrade): string | null => {
@@ -233,11 +233,12 @@ export function buildTimeContextMatrix(
 export type MeJournalFilter =
   | { readonly kind: "none" }
   | { readonly kind: "day"; readonly day: string }
-  | { readonly kind: "cell"; readonly key: string; readonly label: string; readonly tradeIds: readonly string[] };
+  | { readonly kind: "cell"; readonly key: string; readonly label: string };
 
 export function filterJournalTrades(
   trades: readonly JournalTrade[],
   filter: MeJournalFilter,
+  matrix?: MeTimeContextMatrix,
 ): readonly JournalTrade[] {
   switch (filter.kind) {
     case "none":
@@ -245,8 +246,15 @@ export function filterJournalTrades(
     case "day":
       return trades.filter((trade) => trade.exitDay === filter.day);
     case "cell": {
-      const idSet = new Set(filter.tradeIds);
-      return trades.filter((trade) => idSet.has(trade.id));
+      if (!matrix) return [];
+      for (const row of matrix.rows) {
+        const matched = row.cells.find((cell) => cell.key === filter.key);
+        if (matched !== undefined) {
+          const idSet = new Set(matched.tradeIds);
+          return trades.filter((trade) => idSet.has(trade.id));
+        }
+      }
+      return [];
     }
   }
 }

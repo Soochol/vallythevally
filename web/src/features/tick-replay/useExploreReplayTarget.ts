@@ -3,12 +3,11 @@ import { useBookReplayDays } from "../../api/bookReplay";
 import { useSymbolInfo } from "../../api/queries";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { useBookReplayStore } from "../../stores/bookReplay";
-import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useTickReplayStore } from "../../stores/tickReplay";
 import { kstDateOf } from "../book-replay/replay";
 import { formatShortDay } from "../replay-core/replayModel";
-import { usePhoneChartSnapshot } from "../surface/surfacePort";
+import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
 import { secondOfDay } from "../trades/tape";
 
 export interface ExploreReplayTarget {
@@ -26,10 +25,7 @@ export function useExploreReplayTarget(enabled: boolean): ExploreReplayTarget {
   const pointed = useBookReplayStore((s) => s.pointed);
   const pointedCellId = useBookReplayStore((s) => s.pointedCellId);
   const activeCell = useSelectionStore((s) => s.activeCell);
-  const layout = useLayoutStore((s) => s.layout);
-  const phoneChart = usePhoneChartSnapshot();
-
-  const charts = chartWindows(layout);
+  const charts = useWorkspaceReplayCharts();
   const sourcePoint = enabled
     ? hovered !== null
       ? { cellId: hovered.cellId, symbol: hovered.symbol, bar: hovered.bar }
@@ -40,14 +36,10 @@ export function useExploreReplayTarget(enabled: boolean): ExploreReplayTarget {
 
   const targetChart = sourcePoint === null
     ? null
-    : phoneChart !== null
-      ? phoneChart.symbol === sourcePoint.symbol && isMinutePeriod(phoneChart.period)
-        ? { id: phoneChart.cellId, link: null }
-        : null
-      : charts.find((c) => c.id === sourcePoint.cellId && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-        ?? charts.find((c) => c.id === activeCell && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-        ?? charts.find((c) => c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
-        ?? null;
+    : charts.find((c) => c.id === sourcePoint.cellId && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
+      ?? charts.find((c) => c.id === activeCell && c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
+      ?? charts.find((c) => c.symbol === sourcePoint.symbol && isMinutePeriod(c.period))
+      ?? null;
 
   const symbol = sourcePoint?.symbol ?? null;
   const stockSymbol = symbol !== null && !isIndexCode(symbol) ? symbol : null;

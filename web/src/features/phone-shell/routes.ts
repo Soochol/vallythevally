@@ -23,7 +23,7 @@ export const PHONE_TAB_META: Readonly<Record<PhoneShellTab, PhoneTabMeta>> = {
 
 export type PhoneRoute =
   | { readonly kind: "tab"; readonly tab: PhoneShellTab; readonly section: string | null }
-  | { readonly kind: "stock"; readonly symbol: string | null; readonly section: string | null }
+  | { readonly kind: "stock"; readonly symbol: string | null; readonly section: string | null; readonly list?: string | null }
   | { readonly kind: "flow"; readonly section: string | null };
 
 export function isPhoneShellTab(value: string | null | undefined): value is PhoneShellTab {
@@ -42,8 +42,10 @@ export function parsePhoneRoute(
   const screen = params.get("screen");
   const section = params.get("section") || null;
 
+  const list = params.get("list") || null;
+
   if (screen === "stock") {
-    return { kind: "stock", symbol: params.get("code") || null, section };
+    return list ? { kind: "stock", symbol: params.get("code") || null, section, list } : { kind: "stock", symbol: params.get("code") || null, section };
   }
   if (screen === "flow") {
     return { kind: "flow", section };
@@ -56,7 +58,7 @@ export function parsePhoneRoute(
 
   const legacySymbol = params.get("symbol");
   if (legacySymbol) {
-    return { kind: "stock", symbol: legacySymbol, section };
+    return list ? { kind: "stock", symbol: legacySymbol, section, list } : { kind: "stock", symbol: legacySymbol, section };
   }
 
   return options.hasHomeScreen
@@ -75,6 +77,7 @@ export function buildPhoneUrl(route: PhoneRoute): string {
       params.set("screen", "stock");
       if (route.symbol) params.set("code", route.symbol);
       if (route.section) params.set("section", route.section);
+      if (route.list) params.set("list", route.list);
       return `/?${params.toString()}`;
     case "flow":
       params.set("screen", "flow");

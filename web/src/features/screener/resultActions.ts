@@ -25,7 +25,6 @@ interface ResultOpen {
   cellId: WindowId;
   sender: WindowId | null;
   shown: SymbolCode | null;
-  phoneTab: ReturnType<typeof useSelectionStore.getState>["phoneTab"];
 }
 
 let pendingOpen: ResultOpen | null = null;
@@ -39,7 +38,7 @@ const toast = (text: string) => useSelectionStore.getState().showToast(text);
 export function pendingResultCode(): SymbolCode | null {
   const open = pendingOpen;
   return open && useLayoutStore.getState().layout.id === open.layoutId && useSelectionStore.getState().activeCell === open.cellId
-    && shownIn(open.sender, open.cellId) === open.shown && useSelectionStore.getState().phoneTab === open.phoneTab ? open.code : null;
+    && shownIn(open.sender, open.cellId) === open.shown ? open.code : null;
 }
 
 export function dropPendingOpen() {
@@ -87,8 +86,8 @@ function scheduleAfterOpen(seq: number, action: () => void) {
 }
 
 export async function openResult(queryClient: QueryClient, code: SymbolCode, sender: WindowId | null, minuteSync?: MinuteOpenSync): Promise<void> {
-  const { activeCell: cellId, phoneTab } = useSelectionStore.getState();
-  const open: ResultOpen = { code, layoutId: useLayoutStore.getState().layout.id, cellId, sender, shown: shownIn(sender, cellId), phoneTab };
+  const { activeCell: cellId } = useSelectionStore.getState();
+  const open: ResultOpen = { code, layoutId: useLayoutStore.getState().layout.id, cellId, sender, shown: shownIn(sender, cellId) };
   const seq = ++openSeq;
   pendingOpen = open;
   let target: SymbolTarget;
@@ -114,7 +113,6 @@ export async function openResult(queryClient: QueryClient, code: SymbolCode, sen
     }
   }
   if (notice) toast(notice);
-  useSelectionStore.getState().setPhoneTab("chart");
 }
 
 export function openResultInCell(queryClient: QueryClient, code: SymbolCode, sender: WindowId | null, minuteSync?: MinuteOpenSync): Promise<void> {

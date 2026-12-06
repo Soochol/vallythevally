@@ -77,9 +77,10 @@ export function MatrixGrid({
   ariaLabel,
   className = "",
 }: MatrixGridProps) {
+  const colMin = columns > 4 ? "var(--touch-min)" : "0";
   const template = rowHeaderWidth
-    ? `${rowHeaderWidth} repeat(${Math.max(1, columns)}, minmax(0, 1fr))`
-    : `repeat(${Math.max(1, columns)}, minmax(0, 1fr))`;
+    ? `${rowHeaderWidth} repeat(${Math.max(1, columns)}, minmax(${colMin}, 1fr))`
+    : `repeat(${Math.max(1, columns)}, minmax(${colMin}, 1fr))`;
 
   return (
     <div

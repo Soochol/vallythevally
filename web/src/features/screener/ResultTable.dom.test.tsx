@@ -13,6 +13,8 @@ import { SYMBOL_DRAG_MIME, useSymbolDragStore } from "../../stores/symbolDrag";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import componentsCss from "../../styles/components.css?raw";
+import { usePhoneShellStore } from "../phone-shell/phoneState";
+import { PHONE_VIRTUAL_MAX_ROWS } from "../phone-ui/types";
 import { PhoneResultTable } from "./PhoneResultTable";
 import { type KeyboardFocusRequest, ResultTable } from "./ResultTable";
 import { useResultDiff } from "./resultDiff";
@@ -586,7 +588,7 @@ test("갱신 중 위쪽에 새 행이 들어와도 선택·키보드 포커스�
   expect(document.activeElement).toBe(keptRow.querySelector("button[data-result-row]"));
 });
 
-test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 스크롤 컨테이너 재마운트 뒤에도 scroll·ResizeObserver를 다시 붙인다", () => {
+test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 60→2→60 직접 복귀와 ResizeObserver 재측정을 유지한다", () => {
   const manyRows: ScreenerRow[] = Array.from({ length: 60 }, (_, index) => ({
     symbol: String(200_000 + index),
     name: `종목 ${index + 1}`,
@@ -597,9 +599,13 @@ test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 스크�
     provisional: false,
   }));
   const observed: Element[] = [];
+  const callbacks: ResizeObserverCallback[] = [];
   const disconnected = vi.fn();
   const OriginalResizeObserver = globalThis.ResizeObserver;
   class TrackingResizeObserver {
+    constructor(callback: ResizeObserverCallback) {
+      callbacks.push(callback);
+    }
     observe(target: Element) {
       observed.push(target);
     }
@@ -609,8 +615,11 @@ test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 스크�
     }
   }
   globalThis.ResizeObserver = TrackingResizeObserver as unknown as typeof ResizeObserver;
+  const previousDensity = usePhoneShellStore.getState().density;
 
   try {
+    usePhoneShellStore.setState({ density: "compact" });
+
     function PhoneTableHarness() {
       const [currentRows, setCurrentRows] = useState<readonly ScreenerRow[]>(manyRows);
       return (
@@ -637,13 +646,27 @@ test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 스크�
     Object.defineProperty(firstWrap, "clientHeight", { configurable: true, value: 400 });
     firstWrap.scrollTop = 2400;
     fireEvent.scroll(firstWrap);
-    expect(document.querySelector('tr[data-row="200045"]')).not.toBeNull();
+    expect(document.querySelector('tr[data-row="200055"]')).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "2행으로 축소" }));
     expect(document.querySelectorAll("tr[data-row]")).toHaveLength(2);
     expect(document.querySelector('tr[data-row="200000"]')).not.toBeNull();
     expect(document.querySelector('tr[data-row="200001"]')).not.toBeNull();
     expect(document.querySelector<HTMLDivElement>(".phone-table-wrap")).toBe(firstWrap);
+
+    fireEvent.click(screen.getByRole("button", { name: "60행 복원" }));
+    expect(document.querySelector('tr[data-row="200000"]')).not.toBeNull();
+    firstWrap.scrollTop = 2000;
+    fireEvent.scroll(firstWrap);
+    expect(document.querySelector('tr[data-row="200045"]')).not.toBeNull();
+
+    Object.defineProperty(firstWrap, "clientHeight", { configurable: true, value: 924 });
+    firstWrap.scrollTop = 44 * 10;
+    act(() => {
+      callbacks.at(-1)?.([], {} as ResizeObserver);
+    });
+    expect(document.querySelectorAll("tr[data-row]").length).toBeLessThanOrEqual(PHONE_VIRTUAL_MAX_ROWS);
+    expect(document.querySelector('tr[data-row="200030"]')).not.toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "0행으로 비우기" }));
     expect(document.querySelector(".phone-table-wrap")).toBeNull();
@@ -655,10 +678,11 @@ test("PhoneResultTable은 행 축소 시 viewport.top을 클램프하고 스크�
     expect(observed.at(-1)).toBe(remountedWrap);
 
     Object.defineProperty(remountedWrap, "clientHeight", { configurable: true, value: 400 });
-    remountedWrap.scrollTop = 2400;
+    remountedWrap.scrollTop = 2000;
     fireEvent.scroll(remountedWrap);
     expect(document.querySelector('tr[data-row="200045"]')).not.toBeNull();
   } finally {
+    usePhoneShellStore.setState({ density: previousDensity });
     globalThis.ResizeObserver = OriginalResizeObserver;
   }
 });
