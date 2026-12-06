@@ -57,14 +57,14 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
           aria-label="관심종목 열 설정"
           solid
           onClose={() => setOpen(false)}
-          className="w-[248px] p-2.5"
+          className="ui-pop-pad w-[248px]"
         >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="text-xs font-[600] text-text">표시 열 설정</span>
+          <div className="ui-pop-head">
+            <span className="font-[600] text-text">표시 열 설정</span>
             {!isDefault && (
               <button
                 type="button"
-                className="rounded-s px-1.5 py-0.5 text-xs text-text-2 hover:bg-[var(--hover)] hover:text-text"
+                className="ui-pop-sub inline-flex min-h-[var(--ctrl-xs)] items-center rounded-s px-1.5 text-text-2 hover:bg-[var(--hover)] hover:text-text"
                 onClick={() => ui.setWatchColumns(DEFAULT_WATCH_COLUMNS)}
               >
                 기본으로
@@ -80,7 +80,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
                   type="button"
                   aria-pressed={active}
                   onClick={() => ui.setWatchColumns(preset.columns)}
-                  className={`h-6 rounded-s px-2 text-xs font-[500] transition-colors ${
+                  className={`ui-pop-chip rounded-s font-[500] transition-colors ${
                     active
                       ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_40%,transparent)]"
                       : "bg-raised text-text-2 hover:bg-overlay hover:text-text"
@@ -99,13 +99,13 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
               return (
                 <li
                   key={column}
-                  className="flex h-7 items-center gap-1.5 rounded-s px-1.5 hover:bg-[var(--hover)]"
+                  className="ui-pop-row rounded-s hover:bg-[var(--hover)]"
                 >
                   <button
                     type="button"
                     role="checkbox"
                     aria-checked={checked}
-                    className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs"
+                    className="flex min-h-[var(--ctrl-row)] min-w-0 flex-1 items-center gap-2 text-left"
                     onClick={() => ui.toggleWatchColumn(column)}
                   >
                     <span
@@ -126,7 +126,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
                     <span className="flex flex-none items-center gap-0.5">
                       <button
                         type="button"
-                        className="icon-btn h-5 w-5"
+                        className="icon-btn h-[var(--ctrl-xs)] w-[var(--ctrl-xs)]"
                         aria-label={`${WATCH_COLUMN_LABEL[column]} 위로`}
                         disabled={activeIndex === 0}
                         onClick={() => ui.moveWatchColumn(column, -1)}
@@ -135,7 +135,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
                       </button>
                       <button
                         type="button"
-                        className="icon-btn h-5 w-5"
+                        className="icon-btn h-[var(--ctrl-xs)] w-[var(--ctrl-xs)]"
                         aria-label={`${WATCH_COLUMN_LABEL[column]} 아래로`}
                         disabled={activeIndex === columns.length - 1}
                         onClick={() => ui.moveWatchColumn(column, 1)}
@@ -149,7 +149,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
             })}
           </ul>
           {hasMicro && microState === "disabled" && (
-            <p className="mt-2 border-t border-line pt-1.5 text-xs text-text-3">
+            <p className="ui-pop-sub mt-2 border-t border-line pt-1.5 text-text-3">
               수집기가 연결되지 않으면 프로그램·고래 열은 —로 표시됩니다.
             </p>
           )}

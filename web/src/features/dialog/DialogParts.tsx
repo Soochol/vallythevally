@@ -99,9 +99,9 @@ export function DialogFrame({ labelledBy, role = "dialog", width, onClose, panel
 }
 
 export function Row({ label, labelFor, children }: { label: string; labelFor?: string; children: ReactNode }) {
-  const caption = "text-s leading-[30px] text-text-2 max-sm:leading-snug @max-[300px]:leading-snug";
+  const caption = "ui-dialog-row-caption max-sm:leading-snug @max-[300px]:leading-snug";
   return (
-    <div className="grid grid-cols-[92px_minmax(0,1fr)] items-start gap-3 max-sm:grid-cols-1 max-sm:gap-1 @max-[300px]:grid-cols-1 @max-[300px]:gap-1">
+    <div className="ui-dialog-row max-sm:grid-cols-1 max-sm:gap-1 @max-[300px]:grid-cols-1 @max-[300px]:gap-1">
       {labelFor ? (
         <label htmlFor={labelFor} className={caption}>
           {label}

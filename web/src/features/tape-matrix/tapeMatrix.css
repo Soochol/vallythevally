@@ -119,15 +119,15 @@
   max-width: calc(100vw - var(--size-16));
   max-height: var(--size-340);
   overflow-y: auto;
-  padding: var(--size-6);
+  padding: var(--ctrl-pad-x);
   display: flex;
   flex-direction: column;
-  gap: var(--size-2);
-  font-size: var(--fs-s);
+  gap: var(--ctrl-gap-s);
+  font-size: var(--ctrl-fs-s);
 }
 .tm-pop-head {
   margin: var(--size-2) var(--size-4) var(--size-4);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   font-weight: 500;
   color: var(--text-3);
 }
@@ -140,17 +140,17 @@
 .tm-pop-form {
   display: flex;
   flex-direction: column;
-  gap: var(--size-4);
+  gap: var(--ctrl-gap-s);
 }
 .tm-pop-input {
   height: var(--ctl-s);
   width: 100%;
-  padding: 0 var(--s3);
+  padding: 0 var(--ctrl-pad-x);
   border: var(--size-1) solid var(--line-strong);
   border-radius: var(--r-s);
   background: var(--bg);
   color: var(--text);
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
 }
 .tm-pop-list {
   display: flex;
@@ -160,11 +160,11 @@
 .tm-pop-item {
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--ctrl-gap);
   min-height: var(--ctl-s);
-  padding: 0 var(--size-6);
+  padding: 0 var(--ctrl-pad-x);
   border-radius: var(--r-s);
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   color: var(--text);
   text-align: left;
   width: 100%;
@@ -194,26 +194,26 @@
   flex: none;
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
 }
 .tm-pop-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s3);
+  gap: var(--ctrl-gap);
   min-height: var(--ctl-s);
-  padding: 0 var(--size-6);
-  font-size: var(--fs-s);
+  padding: 0 var(--ctrl-pad-x);
+  font-size: var(--ctrl-fs-s);
   color: var(--text-2);
 }
 .tm-pop-flag {
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--ctrl-gap);
   min-height: var(--ctl-s);
-  padding: 0 var(--size-6);
+  padding: 0 var(--ctrl-pad-x);
   border-radius: var(--r-s);
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   color: var(--text);
   cursor: pointer;
 }
@@ -225,32 +225,33 @@
   accent-color: var(--accent);
 }
 .tm-pop-hint {
-  margin: var(--size-2) var(--size-6);
-  font-size: var(--fs-xs);
+  margin: var(--size-2) var(--ctrl-pad-x);
+  font-size: var(--ctrl-fs-sub);
   color: var(--text-3);
 }
 .tm-pop-group-row {
   padding: 0 var(--size-4) 0 0;
-  gap: var(--size-4);
+  gap: var(--ctrl-gap-s);
 }
 .tm-pop-group-fill {
   flex: 1;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--ctrl-gap);
   min-height: var(--ctl-s);
-  padding: 0 var(--size-6);
+  padding: 0 var(--ctrl-pad-x);
   text-align: left;
   color: var(--text);
 }
 .tm-pop-plus {
   flex: none;
-  height: var(--size-20);
+  min-width: var(--ctrl-xs);
+  height: var(--ctrl-xs);
   padding: 0 var(--size-6);
   border: var(--size-1) solid var(--line-strong);
   border-radius: var(--r-s);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   color: var(--text-2);
 }
 .tm-pop-plus:hover {
