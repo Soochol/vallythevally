@@ -263,9 +263,11 @@ impl KeyRing {
                 lane.link.connect_in_background();
             }
         }
-        self.release_owner_if_installed(old_owner.0, &old_owner.1);
-        if !disabled {
-            self.claim_owner_in_background(old_owner.0, &new_app_key);
+        if old_owner.1 != new_app_key {
+            self.release_owner_if_installed(old_owner.0, &old_owner.1);
+            if !disabled {
+                self.claim_owner_in_background(old_owner.0, &new_app_key);
+            }
         }
         self.apply_ip_halt();
         self.settle_market_lane(true);

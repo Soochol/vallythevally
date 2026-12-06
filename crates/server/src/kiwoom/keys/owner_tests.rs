@@ -71,7 +71,11 @@ impl ConnectorTokens for SignedIn {
 }
 
 fn credentials(key: &str) -> KiwoomCredentials {
-    KiwoomCredentials { app_key: Secret::new(key.to_owned()), app_secret: Secret::new("secret".to_owned()) }
+    credentials_with_secret(key, "secret")
+}
+
+fn credentials_with_secret(key: &str, secret: &str) -> KiwoomCredentials {
+    KiwoomCredentials { app_key: Secret::new(key.to_owned()), app_secret: Secret::new(secret.to_owned()) }
 }
 
 struct Rig {
@@ -142,6 +146,22 @@ async fn replacing_credentials_releases_the_old_app_key_and_claims_the_new_one()
     let released = rig.api.bodies("/v1/key-owners/release");
     assert_eq!(released[0]["keyFingerprint"], fingerprint_text("APPKEY-OLD").as_str());
     assert_eq!(claims_for(&rig, "APPKEY-NEW").len(), 1);
+}
+
+#[tokio::test]
+async fn replacing_only_the_secret_keeps_the_owner_lease_and_never_releases_or_reclaims_it() {
+    let rig = rig();
+    let id = rig.ring.add_for(Broker::Kiwoom, "키", credentials("APPKEY-SAME"), KisAccountSettings::default()).unwrap();
+    rig.api.wait_for("/v1/key-owners/claim", 1).await;
+
+    rig.ring.replace_credentials(&id, credentials_with_secret("APPKEY-SAME", "secret-2")).unwrap();
+    rig.ring.replace_credentials(&id, credentials("APPKEY-OTHER")).unwrap();
+    rig.api.wait_for("/v1/key-owners/release", 1).await;
+    while claims_for(&rig, "APPKEY-OTHER").is_empty() {
+        tokio::time::timeout(Duration::from_secs(5), rig.api.arrived.notified()).await.expect("새 앱키 claim이 오지 않았다");
+    }
+    assert_eq!(rig.api.bodies("/v1/key-owners/release").len(), 1, "앱키가 같은 교체는 해제하지 않는다");
+    assert_eq!(claims_for(&rig, "APPKEY-SAME").len(), 1, "앱키가 같은 교체는 다시 claim하지 않는다");
 }
 
 #[tokio::test]
