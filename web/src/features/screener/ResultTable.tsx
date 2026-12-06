@@ -4,7 +4,6 @@ import type { ScreenerResult } from "../../api/generated/ScreenerResult";
 import type { ScreenerRow } from "../../api/generated/ScreenerRow";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
-import { direction, formatMillionWonCompact, formatPercent, formatPrice, formatSignedMillionWonCompact, MINUS } from "../../lib/format";
 import {
   hasMinuteConditions,
   kstDateFromUnix,
@@ -16,7 +15,7 @@ import {
   type ScreenerExtraColumn,
 } from "../../lib/screener";
 import { WATCH_COLUMN_LABEL } from "../../lib/watchlist";
-import { listRowHeightPx } from "../../persist/density";
+import { densitySpec, listRowHeightPx } from "../../persist/density";
 import { chartWindow, useLayoutStore } from "../../stores/layout";
 import { useScreenerStore } from "../../stores/screener";
 import { useSelectionStore } from "../../stores/selection";
@@ -24,22 +23,27 @@ import { symbolDragProps } from "../../stores/symbolDrag";
 import { useDensity } from "../../stores/ui";
 import type { WindowId } from "../../layout/kinds";
 import { addRowToCompare } from "../list/symbolRowMenu";
-import { ClockIcon, SortIcon } from "../icons";
+import { SortIcon } from "../icons";
 import { visibleRowRange } from "../order/priceRange";
 import { ResultRowMenu, type ResultMenuState } from "./ResultRowMenu";
 import { activeScreenerColumns, screenerColumnWidth } from "./ScreenerColumnPicker";
 import { LIST_HEAD } from "../list/ListHead";
 import {
   LIST_COLUMN_GAP,
-  LIST_EDGE,
   LIST_PRICE_WIDTH,
   LIST_RATE_WIDTH,
   LIST_ROW_HEIGHT,
-  PriceText,
-  RateBadge,
-  SymbolName,
   listRowFill,
 } from "../list/listRow";
+import {
+  type ColumnMaxes,
+  computeColumnMaxes,
+  formatSignedMillion,
+  renderExtraContent,
+  renderNameContent,
+  renderPriceContent,
+  renderRateContent,
+} from "./resultCellHelpers";
 import type { ResultTableDiff, RowDiffStatus, ValueFlashDirection } from "./resultDiff";
 import { computeAnchoredScrollTop } from "./results";
 import "../../styles/screener-live.css";
@@ -52,29 +56,6 @@ const BASE_COLUMNS: readonly { key: ResultSortKey; label: string }[] = [
 const CELL_AFTER_FIRST = "pl-1";
 export const RESULT_KEYS_HINT = "↑↓ 결과 이동 · ↵ 칸에 열기";
 
-function formatSignedMillion(value: number): string {
-  const prefix = value > 0 ? "+" : value < 0 ? MINUS : "";
-  return `${prefix}${Math.abs(value).toLocaleString("ko-KR")}백만`;
-}
-
-function amountTone(value: number): string {
-  const dir = direction(value);
-  return dir === "up" ? "text-up" : dir === "down" ? "text-down" : "text-text-2";
-}
-
-function barFillClass(kind: "accent" | "signed", value: number): string {
-  if (kind === "accent") return "bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]";
-  const dir = direction(value);
-  if (dir === "up") return "bg-[color-mix(in_srgb,var(--up)_16%,transparent)]";
-  if (dir === "down") return "bg-[color-mix(in_srgb,var(--down)_16%,transparent)]";
-  return "";
-}
-
-function barWidthPct(value: number, maxAbs: number): number {
-  if (maxAbs <= 0) return 0;
-  return Math.max(4, Math.min(100, Math.round((Math.abs(value) / maxAbs) * 100)));
-}
-
 export interface KeyboardFocusRequest {
   code: SymbolCode;
   seq: number;
@@ -83,12 +64,6 @@ export interface KeyboardFocusRequest {
 const PHONE_ROW_HEIGHT = 48;
 const FIRST_PAINT_HEIGHT = 600;
 const VIRTUAL_OVERSCAN = 12;
-
-interface ColumnMaxes {
-  readonly traded: number;
-  readonly program: number;
-  readonly whale: number;
-}
 
 interface ResultRowProps {
   readonly windowId: WindowId | null;
@@ -151,7 +126,7 @@ const ResultRow = memo(function ResultRow({
       onContextMenu={desktop ? (e) => { e.preventDefault(); onOpenMenu(row.symbol, e.clientX, e.clientY, false); } : undefined}
       className={`${LIST_ROW_HEIGHT} scroll-mt-7 cursor-pointer phone:h-12 ${listRowFill(active)} ${diffClass} ${rowShadow}`}
     >
-      <td className="pl-3">
+      <td className="pl-[var(--win-pad-x)]">
         <button
           type="button"
           data-chart-control
@@ -173,53 +148,29 @@ const ResultRow = memo(function ResultRow({
             }
           } : undefined}
         >
-          {showNewBadge ? (
-            <span className="flex min-w-0 items-center gap-1">
-              <SymbolName name={row.name} code={row.symbol} />
-              <span data-new-badge className="scr-new-badge">신규</span>
-            </span>
-          ) : (
-            <SymbolName name={row.name} code={row.symbol} />
-          )}
+          {renderNameContent(row, showNewBadge)}
         </button>
       </td>
       <td
         data-flash={closeFlash ?? undefined}
         data-flash-turn={closeFlash !== null ? flashTurn : undefined}
         className={`${CELL_AFTER_FIRST} ${closeFlash !== null ? "scr-cell-flash" : ""}`}
-        title={`최신 일봉 ${row.latestBarDate}${row.provisional ? " · 당일 요약 잠정" : ""}`}
       >
-        <PriceText>
-          <span className="inline-flex flex-row-reverse items-center gap-0.5">
-            {formatPrice(row.close, false)}
-            {row.provisional && <span aria-label="잠정" className="text-warning">*</span>}
-            {row.latestBarDate !== asOf && <span role="img" aria-label={`최신 일봉 ${row.latestBarDate.slice(5)}`} className="mr-0.5 inline-flex text-text-3"><ClockIcon /></span>}
-          </span>
-        </PriceText>
+        {renderPriceContent(row, asOf)}
       </td>
       <td
         data-flash={changeRateFlash ?? undefined}
         data-flash-turn={changeRateFlash !== null ? flashTurn : undefined}
-        className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-3" : ""} ${changeRateFlash !== null ? "scr-cell-flash" : ""}`}
+        className={`${CELL_AFTER_FIRST} ${lastIndex === 2 ? "pr-[var(--win-pad-x)]" : ""} ${changeRateFlash !== null ? "scr-cell-flash" : ""}`}
       >
-        {row.changeRate === null ? <span className="block text-right text-row-sub text-text-3">—</span> : <RateBadge direction={direction(row.changeRate)}>{formatPercent(row.changeRate)}</RateBadge>}
+        {renderRateContent(row)}
       </td>
       {activeExtra.map((col, extraIdx) => {
-        const pad = `${CELL_AFTER_FIRST} ${extraIdx === activeExtra.length - 1 ? "pr-3" : ""}`;
+        const pad = `${CELL_AFTER_FIRST} ${extraIdx === activeExtra.length - 1 ? "pr-[var(--win-pad-x)]" : ""}`;
         if (col === "tradedMillionWon") {
-          const val = row.tradedMillionWon;
           return (
             <td key={col} className={`${pad} text-right text-row`}>
-              {val === undefined ? (
-                <span className="text-text-3">—</span>
-              ) : (
-                <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
-                  {showBars && maxes.traded > 0 && (
-                    <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("accent", val)}`} style={{ width: `${barWidthPct(val, maxes.traded)}%` }} />
-                  )}
-                  <span className="relative text-text-2">{formatMillionWonCompact(val)}</span>
-                </span>
-              )}
+              {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
             </td>
           );
         }
@@ -227,16 +178,7 @@ const ResultRow = memo(function ResultRow({
           const val = row.programNetMillionWon;
           return (
             <td key={col} className={`${pad} text-right text-row`} title={val === undefined ? undefined : formatSignedMillion(val)}>
-              {val === undefined ? (
-                <span className="text-text-3">—</span>
-              ) : (
-                <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
-                  {showBars && maxes.program > 0 && val !== 0 && (
-                    <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.program)}%` }} />
-                  )}
-                  <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
-                </span>
-              )}
+              {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
             </td>
           );
         }
@@ -244,23 +186,14 @@ const ResultRow = memo(function ResultRow({
           const val = row.whaleNetMillionWon;
           return (
             <td key={col} className={`${pad} text-right text-row`} title={val === undefined ? undefined : formatSignedMillion(val)}>
-              {val === undefined ? (
-                <span className="text-text-3">—</span>
-              ) : (
-                <span className="relative inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end overflow-hidden rounded-s px-1">
-                  {showBars && maxes.whale > 0 && val !== 0 && (
-                    <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 right-0 rounded-s ${barFillClass("signed", val)}`} style={{ width: `${barWidthPct(val, maxes.whale)}%` }} />
-                  )}
-                  <span className={`relative font-[500] ${amountTone(val)}`}>{formatSignedMillionWonCompact(val)}</span>
-                </span>
-              )}
+              {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
             </td>
           );
         }
         if (col === "viCount") {
           return (
             <td key={col} className={`${pad} text-right text-row text-text-2`}>
-              {row.viCount === undefined ? <span className="text-text-3">—</span> : `${row.viCount.toLocaleString("ko-KR")}회`}
+              {renderExtraContent(col, row, screen, asOf, showBars, maxes)}
             </td>
           );
         }
@@ -329,6 +262,7 @@ export const ResultTable = memo(function ResultTable({
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const density = useDensity();
   const desktopRowHeight = listRowHeightPx(density);
+  const edgePx = densitySpec(density).winPadXPx;
   const [menu, setMenu] = useState<ResultMenuState | null>(null);
   const extraColumns = useScreenerStore((s) => s.extraColumns);
   const hiddenAutoColumns = useScreenerStore((s) => s.hiddenAutoColumns);
@@ -511,17 +445,9 @@ export const ResultTable = memo(function ResultTable({
     ],
     [activeExtra, isMinuteResult],
   );
-  const maxes = useMemo<ColumnMaxes>(() => {
-    let traded = 0;
-    let program = 0;
-    let whale = 0;
-    for (const row of rows) {
-      if (row.tradedMillionWon !== undefined && row.tradedMillionWon > traded) traded = row.tradedMillionWon;
-      if (row.programNetMillionWon !== undefined && Math.abs(row.programNetMillionWon) > program) program = Math.abs(row.programNetMillionWon);
-      if (row.whaleNetMillionWon !== undefined && Math.abs(row.whaleNetMillionWon) > whale) whale = Math.abs(row.whaleNetMillionWon);
-    }
-    return { traded, program, whale };
-  }, [rows]);
+  const maxes = useMemo<ColumnMaxes>(() => computeColumnMaxes(rows), [rows]);
+
+  const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
 
   const range = visibleRowRange(viewport.top, viewport.height, rows.length, viewport.rowHeight, VIRTUAL_OVERSCAN);
   const topSpacerHeight = range.start * viewport.rowHeight;
@@ -529,7 +455,6 @@ export const ResultTable = memo(function ResultTable({
   const visibleRows = rows.slice(range.start, range.end);
 
   const lastIndex = columns.length - 1;
-  const showExitedBar = Boolean(diff && diff.exitedCount > 0 && onPurgeExited);
   return <>
   {diff?.announcement !== undefined && (
     <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
@@ -558,24 +483,24 @@ export const ResultTable = memo(function ResultTable({
     <colgroup>
       <col />
       <col style={{ width: LIST_PRICE_WIDTH + LIST_COLUMN_GAP }} />
-      <col style={{ width: LIST_RATE_WIDTH + LIST_COLUMN_GAP + (lastIndex === 2 ? LIST_EDGE : 0) }} />
+      <col style={{ width: LIST_RATE_WIDTH + LIST_COLUMN_GAP + (lastIndex === 2 ? edgePx : 0) }} />
       {activeExtra.map((col, extraIdx) => (
         <col
           key={col}
-          style={{ width: screenerColumnWidth(col, isMinuteResult, hasPrevYearMinute) + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? LIST_EDGE : 0) }}
+          style={{ width: screenerColumnWidth(col, isMinuteResult, hasPrevYearMinute) + LIST_COLUMN_GAP + (extraIdx === activeExtra.length - 1 ? edgePx : 0) }}
         />
       ))}
     </colgroup>
     <thead className={`sticky top-0 z-10 border-b border-line bg-[color-mix(in_srgb,var(--raised)_45%,var(--surface))] ${LIST_HEAD}`}>
       <tr title={RESULT_KEYS_HINT}>
       {columns.map(({ key, label }, index) => (
-        <th key={key} scope="col" aria-sort={sort.key === key ? sort.descending ? "descending" : "ascending" : "none"} className={`h-[var(--win-colhead-h)] font-normal ${index === 0 ? "pl-3" : index === lastIndex ? `${CELL_AFTER_FIRST} pr-3` : CELL_AFTER_FIRST}`}>
+        <th key={key} scope="col" aria-sort={sort.key === key ? sort.descending ? "descending" : "ascending" : "none"} className={`h-[var(--win-colhead-h)] font-normal ${index === 0 ? "pl-[var(--win-pad-x)]" : index === lastIndex ? `${CELL_AFTER_FIRST} pr-[var(--win-pad-x)]` : CELL_AFTER_FIRST}`}>
           <button
             type="button"
             data-chart-control
             aria-label={`${label} 순으로 정렬`}
             onClick={() => onSort(nextSort(sort, key))}
-            className={`-mx-1 flex h-[var(--ctl-xs)] w-[calc(100%+var(--size-8))] items-center gap-1 rounded-s px-1 hover:bg-[var(--hover)] hover:text-text ${index === 0 ? "" : "justify-end"} ${sort.key === key ? "font-[600] text-accent" : ""}`}
+            className={`-mx-1 flex h-full w-[calc(100%+var(--size-8))] items-center gap-1 rounded-s px-1 hover:bg-[var(--hover)] hover:text-text ${index === 0 ? "" : "justify-end"} ${sort.key === key ? "font-[600] text-accent" : ""}`}
           >
             {label}{sort.key === key && <SortIcon dir={sort.descending ? "down" : "up"} />}
           </button>
@@ -584,7 +509,7 @@ export const ResultTable = memo(function ResultTable({
       </tr>
       {showExitedBar && diff && onPurgeExited && (
         <tr data-exited-bar className="scr-diff-bar">
-          <td colSpan={columns.length} className="px-3 py-1">
+          <td colSpan={columns.length} className="px-[var(--win-pad-x)] py-1">
             <div className="flex items-center justify-between gap-2 text-row-sub text-text-2">
               <span>이탈 {diff.exitedCount.toLocaleString("ko-KR")}종목</span>
               <button

@@ -1,0 +1,251 @@
+import type { Locator, Page } from "@playwright/test";
+import type { Quote } from "../src/api/generated/Quote";
+import type { WatchGroup } from "../src/api/generated/WatchGroup";
+import { expect, pollSaved, type Scenario, test } from "./harness";
+import { expectNoHorizontalScroll, expectTextSizes, expectTouchTargets, PHONE } from "./phone";
+
+test.use(PHONE);
+
+function makeQuote(symbol: string, price: number, changeRate: number, tradedMillionWon = 5_000): Quote {
+  const change = Math.round((price * changeRate) / 100);
+  return {
+    symbol,
+    price,
+    change,
+    changeRate,
+    volume: 120_000,
+    tradedMillionWon,
+    t: 1_794_186_000,
+    source: "realtime",
+    venue: "combined",
+  };
+}
+
+function seedWatchlist(scenario: Scenario, symbols: string[], groups: WatchGroup[] = []) {
+  const current = scenario.documents.watchlists();
+  scenario.documents.saveWatchlists({
+    revision: current.revision + 1,
+    lists: current.lists.map((list, index) => (index === 0 ? { ...list, symbols, groups } : list)),
+  });
+}
+
+function stubSyntheticSymbols(scenario: Scenario, codes: readonly string[]) {
+  const codeSet = new Set(codes);
+  scenario.on(
+    (url) => url.pathname.startsWith("/api/symbols/") && codeSet.has(url.pathname.split("/").pop() ?? ""),
+    (request) => {
+      const code = new URL(request.url()).pathname.split("/").pop()!;
+      return { body: { code, name: `종목${code}`, kind: "common", market: "kospi", nxtEnabled: false } };
+    },
+  );
+  scenario.on(
+    (url) => url.pathname === "/api/quotes",
+    (request) => {
+      const requested = (new URL(request.url()).searchParams.get("symbols") ?? "").split(",").filter(Boolean);
+      return {
+        body: requested.map((code, index) => makeQuote(code, 20_000 + index * 100, ((index % 7) - 3) * 0.8, 3_000 + index * 100)),
+      };
+    },
+  );
+}
+
+async function dispatchPointerDrag(locator: Locator, dx: number, dy: number, steps = 4): Promise<void> {
+  await locator.evaluate((el, { deltaX, deltaY, stepCount }) => {
+    const rect = el.getBoundingClientRect();
+    const startX = rect.left + rect.width / 2;
+    const startY = rect.top + rect.height / 2;
+    el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", button: 0, buttons: 1, clientX: startX, clientY: startY }));
+    for (let i = 1; i <= stepCount; i++) {
+      const ratio = i / stepCount;
+      el.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", button: 0, buttons: 1, clientX: startX + deltaX * ratio, clientY: startY + deltaY * ratio }));
+    }
+    el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerId: 1, pointerType: "touch", button: 0, buttons: 0, clientX: startX + deltaX, clientY: startY + deltaY }));
+  }, { deltaX: dx, deltaY: dy, stepCount: steps });
+}
+
+async function openWatchTab(page: Page): Promise<Locator> {
+  await page.goto("/?tab=watch");
+  const section = page.locator("section[aria-label='관심종목']");
+  await expect(section).toBeVisible();
+  return section;
+}
+
+test("모바일 관심종목은 목록·표·지도 세 보기와 밀도 전환(44·52·60px) 및 터치 대상을 지킨다", async ({ page, scenario }) => {
+  seedWatchlist(scenario, ["005930", "000660", "035420"]);
+  scenario.on(
+    (url) => url.pathname === "/api/quotes",
+    () => ({
+      body: [
+        makeQuote("005930", 72_000, 1.85, 12_000),
+        makeQuote("000660", 214_500, -1.25, 18_000),
+        makeQuote("035420", 198_000, 0.45, 7_500),
+      ],
+    }),
+  );
+
+  const watch = await openWatchTab(page);
+  const firstRow = watch.locator('li[data-code="005930"]');
+  await expect(firstRow).toContainText("삼성전자");
+  await expect(firstRow.locator("svg.phone-spark")).toHaveCount(1);
+  await expect(firstRow.locator(".phone-consensus-dot")).toHaveCount(5);
+
+  expect(Math.round((await firstRow.boundingBox())!.height)).toBe(52);
+  await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
+  await expectTextSizes(page);
+
+  await watch.getByRole("button", { name: /^행 밀도:/ }).click();
+  await expect.poll(async () => Math.round((await firstRow.boundingBox())!.height)).toBe(60);
+  await watch.getByRole("button", { name: /^행 밀도:/ }).click();
+  await expect.poll(async () => Math.round((await firstRow.boundingBox())!.height)).toBe(44);
+  await watch.getByRole("button", { name: /^행 밀도:/ }).click();
+  await expect.poll(async () => Math.round((await firstRow.boundingBox())!.height)).toBe(52);
+
+  await watch.getByRole("radio", { name: "표", exact: true }).click();
+  const table = watch.getByRole("table", { name: "관심종목 시세 표" });
+  await expect(table).toBeVisible();
+  const stickyPos = await table.locator("thead th").first().evaluate((el) => getComputedStyle(el).position);
+  expect(stickyPos).toBe("sticky");
+  await table.getByRole("button", { name: "등락률", exact: true }).click();
+  await expect(table.locator("thead th[data-col='changeRate']")).toHaveAttribute("aria-sort", "descending");
+  await expect(table.locator("tbody tr").first()).toContainText("삼성전자");
+  await expectTouchTargets(page);
+  await expectNoHorizontalScroll(page);
+
+  await watch.getByRole("radio", { name: "지도", exact: true }).click();
+  const mapCanvas = watch.getByRole("img", { name: "관심종목 지도" });
+  await expect(mapCanvas).toBeVisible();
+  await expect(mapCanvas).toHaveAttribute("data-tile-count", "3");
+  await expectNoHorizontalScroll(page);
+
+  const mapBox = (await mapCanvas.boundingBox())!;
+  await page.mouse.click(mapBox.x + 20, mapBox.y + 20);
+  await expect(page).toHaveURL(/screen=stock&code=/);
+});
+
+test("그룹 머리 요약·접기, 왼쪽 밀기 알림 걸기, 행 탭 종목 허브 이동이 동작한다", async ({ page, scenario }) => {
+  seedWatchlist(
+    scenario,
+    ["005930", "000660", "035420"],
+    [
+      { id: "g-semi", name: "반도체", symbols: ["005930", "000660"] },
+      { id: "g-net", name: "플랫폼", symbols: ["035420"] },
+    ],
+  );
+  scenario.on(
+    (url) => url.pathname === "/api/quotes",
+    () => ({
+      body: [
+        makeQuote("005930", 72_000, 2.0, 10_000),
+        makeQuote("000660", 210_000, 1.0, 9_000),
+        makeQuote("035420", 190_000, -1.5, 5_000),
+      ],
+    }),
+  );
+
+  const watch = await openWatchTab(page);
+  const semiHead = watch.getByRole("button", { name: "반도체 2종목", exact: true });
+  await expect(semiHead).toBeVisible();
+  await expect(semiHead).toContainText("1.50%");
+
+  await semiHead.click();
+  await expect(semiHead).toHaveAttribute("aria-expanded", "false");
+  await expect(watch.locator('li[data-code="005930"]')).toHaveCount(0);
+  await semiHead.click();
+  await expect(semiHead).toHaveAttribute("aria-expanded", "true");
+  await expect(watch.locator('li[data-code="005930"]')).toBeVisible();
+
+  const naverRow = watch.locator('li[data-code="035420"]');
+  await dispatchPointerDrag(naverRow.locator("[data-swipe-surface]"), -72, 2);
+  await naverRow.getByRole("button", { name: "NAVER 알림 걸기", exact: true }).click();
+  await expect(page).toHaveURL(/tab=alerts/);
+
+  await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='watch']").click();
+  const samsungRow = watch.locator('li[data-code="005930"]');
+  await expect(samsungRow).toBeVisible();
+  await samsungRow.locator("[data-main]").click();
+  await expect(page).toHaveURL(/screen=stock&code=005930/);
+});
+
+test("200종목 목록에서 DOM 행 30 이하와 보이는 줄 시세 구독 24 이하를 지키고 탭 이탈 시 0으로 끊는다", async ({ page, scenario }) => {
+  const codes = Array.from({ length: 200 }, (_, i) => String(910_000 + i));
+  stubSyntheticSymbols(scenario, codes);
+  seedWatchlist(scenario, codes);
+
+  const watch = await openWatchTab(page);
+  await expect(watch.locator("li[data-code]").first()).toBeVisible();
+
+  const initialDomCount = await watch.locator("li[data-code]").count();
+  expect(initialDomCount).toBeGreaterThan(0);
+  expect(initialDomCount).toBeLessThanOrEqual(30);
+  const totalDomNodes = await page.evaluate(() => document.body.querySelectorAll("*").length);
+  expect(totalDomNodes).toBeLessThanOrEqual(1500);
+
+  const latestWatch = () =>
+    scenario.live.messages.filter((message) => message.type === "watch").at(-1)?.symbols ?? null;
+
+  await pollSaved(() => latestWatch()?.length ?? 0).toBeGreaterThan(0);
+  const initialLeased = latestWatch()!;
+  expect(initialLeased.length).toBeLessThanOrEqual(24);
+  expect(initialLeased.length).toBeLessThanOrEqual(initialDomCount);
+
+  await watch.locator(".phone-watch-scroll").evaluate((el) => {
+    el.scrollTop = 52 * 100;
+  });
+  await expect
+    .poll(async () => watch.locator("li[data-code]").first().getAttribute("data-code"))
+    .not.toBe(codes[0]);
+
+  const scrolledDomCount = await watch.locator("li[data-code]").count();
+  expect(scrolledDomCount).toBeGreaterThan(0);
+  expect(scrolledDomCount).toBeLessThanOrEqual(30);
+
+  await pollSaved(() => latestWatch()?.includes(codes[100]!) ?? false).toBe(true);
+  const scrolledLeased = latestWatch()!;
+  expect(scrolledLeased.length).toBeLessThanOrEqual(24);
+  expect(scrolledLeased.length).toBeLessThanOrEqual(scrolledDomCount);
+
+  test.info().annotations.push({
+    type: "perf-metrics",
+    description: JSON.stringify({
+      initialDomCount,
+      initialLeasedCount: initialLeased.length,
+      scrolledDomCount,
+      scrolledLeasedCount: scrolledLeased.length,
+      totalDomNodes,
+    }),
+  });
+
+  const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
+  await tabs.locator("[data-phone-tab='home']").click();
+  await pollSaved(() => latestWatch()).toEqual([]);
+
+  await tabs.locator("[data-phone-tab='watch']").click();
+  await pollSaved(() => latestWatch()?.length ?? 0).toBeGreaterThan(0);
+  expect(latestWatch()!.length).toBeLessThanOrEqual(24);
+});
+
+test("화면이 숨겨진 뒤 5초가 지나면 관심종목 시세 구독이 0이 되고 복귀하면 다시 잡는다", async ({ page, scenario }) => {
+  await page.clock.install({ time: scenario.now });
+  seedWatchlist(scenario, ["005930", "000660", "035420"]);
+  const watch = await openWatchTab(page);
+  await expect(watch.locator('li[data-code="005930"]')).toBeVisible();
+
+  const latestWatch = () =>
+    scenario.live.messages.filter((message) => message.type === "watch").at(-1)?.symbols ?? null;
+
+  await pollSaved(() => latestWatch()?.length ?? 0).toBe(3);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.clock.fastForward(5_100);
+  await pollSaved(() => latestWatch()).toEqual([]);
+
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await pollSaved(() => latestWatch()?.length ?? 0).toBe(3);
+});

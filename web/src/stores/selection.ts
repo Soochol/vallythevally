@@ -40,23 +40,19 @@ export type Dialog =
   | { kind: "search"; purpose: SearchPurpose }
   | { kind: "screen"; window: WindowId | null }
   | { kind: "hotkey-sheet" }
-  | { kind: "system-settings"; menu: SystemMenuId | null }
-  | { kind: "phone-more" }
-  | { kind: "phone-book" };
+  | { kind: "system-settings"; menu: SystemMenuId | null };
 export type ChartPop =
   | { kind: "indicator"; cellId: WindowId; indicatorId: string; field: string | null; anchor: HTMLElement }
   | { kind: "add"; cellId: WindowId; section: AddSection; anchor: HTMLElement }
   | { kind: "settings"; cellId: WindowId; anchor: HTMLElement };
-export type PhoneTab = "chart" | "watch" | "screener";
+export type PhoneShellTab = "home" | "watch" | "explore" | "alerts" | "me";
 
-/** 저장하지 않는 화면 상태(frontend.md §5.3). */
 interface SelectionState {
   activeCell: WindowId;
   hoveredCell: WindowId | null;
   dialog: null | Dialog;
   chartPop: ChartPop | null;
   chartRightPanels: Readonly<Partial<Record<WindowId, ChartRightPanelState>>>;
-  phoneTab: PhoneTab;
   toast: ToastEntry | null;
   toasts: readonly ToastEntry[];
   putTarget: PutTarget | null;
@@ -76,10 +72,7 @@ interface SelectionState {
   openScreenEditor(window: WindowId | null): void;
   openHotkeySheet(): void;
   openSystemSettings(menu: SystemMenuId | null): void;
-  openPhoneMore(): void;
-  openPhoneBook(): void;
   closeDialog(): void;
-  setPhoneTab(tab: PhoneTab): void;
   showToast(text: string, options?: ToastUndo | ToastOptions): void;
   clearToast(id: number): void;
   clearToasts(): void;
@@ -93,7 +86,6 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   dialog: null,
   chartPop: null,
   chartRightPanels: {},
-  phoneTab: "chart",
   toast: null,
   toasts: [],
   putTarget: null,
@@ -206,10 +198,7 @@ export const useSelectionStore = create<SelectionState>()((set) => ({
   openScreenEditor: (window) => set({ dialog: { kind: "screen", window } }),
   openHotkeySheet: () => set({ dialog: { kind: "hotkey-sheet" } }),
   openSystemSettings: (menu) => set({ dialog: { kind: "system-settings", menu } }),
-  openPhoneMore: () => set({ dialog: { kind: "phone-more" } }),
-  openPhoneBook: () => set({ dialog: { kind: "phone-book" } }),
   closeDialog: () => set({ dialog: null }),
-  setPhoneTab: (phoneTab) => set({ phoneTab }),
   showToast: (text, options = {}) => set((s) => {
     const { tone = "info", undo } = isUndo(options) ? { undo: options } : options;
     const entry: ToastEntry = { id: ++toastId, text, tone, undo };

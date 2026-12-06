@@ -65,10 +65,22 @@ test("↑↓로 항목 사이를 옮기고 Esc는 단추로 초점을 돌린다"
 test("로그아웃은 한 단계 확인을 거치고 취소하면 메뉴로 돌아온다", () => {
   openMenu();
   fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
-  expect(screen.getByRole("alertdialog", { name: "로그아웃 확인" })).toBeTruthy();
+  const confirm = screen.getByRole("alertdialog", { name: "로그아웃 확인" });
+  expect(confirm.textContent).toContain("이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.");
+  expect(confirm.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
   fireEvent.click(screen.getByRole("button", { name: "취소" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.getByRole("menuitem", { name: "로그아웃" })).toBeTruthy();
+});
+
+test("로컬 모드 로그아웃 확인은 키체인 보관과 모순 없는 문구를 보인다", () => {
+  useServerModeStore.setState({ kind: "local" });
+  openMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
+  const confirm = screen.getByRole("alertdialog", { name: "로그아웃 확인" });
+  expect(confirm.textContent).toContain("이 기기의 로그인이 끝납니다. 키는 이 PC 키체인에 남습니다.");
+  expect(confirm.textContent).not.toContain("브라우저 금고");
+  expect(confirm.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
 });
 
 test("직접 정한 닉네임이 바뀌면 아바타 이니셜과 메뉴 제목이 갱신된다", () => {
@@ -143,4 +155,44 @@ test("설정 단축키 힌트는 실제 바인딩에서 나온다", () => {
   openMenu();
   expect(screen.getByRole("menuitem", { name: /일반 · 화면 설정/ }).querySelector("kbd")?.textContent).toBe("Alt+,");
   expect(screen.getByRole("menuitem", { name: /증권사 · 계좌/ }).querySelector("kbd")).toBeNull();
+});
+
+test("F21: 메뉴가 열린 상태에서 disabled가 true였다가 다시 false가 돼도 메뉴가 저절로 다시 열리지 않는다", () => {
+  const view = render(<AccountMenuButton disabled={false} />);
+  fireEvent.click(screen.getByTestId("account-menu-button"));
+  expect(screen.getByRole("menu", { name: "계정 메뉴" })).toBeTruthy();
+
+  view.rerender(
+    <MemoryRouter initialEntries={["/"]}>
+      <AccountMenuButton disabled={true} />
+      <Where />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByRole("menu")).toBeNull();
+
+  view.rerender(
+    <MemoryRouter initialEntries={["/"]}>
+      <AccountMenuButton disabled={false} />
+      <Where />
+    </MemoryRouter>,
+  );
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.getByTestId("account-menu-button").getAttribute("aria-expanded")).toBe("false");
+});
+
+test("F7: 메뉴가 열린 상태에서 로그아웃(view=null)을 거쳐 재로그인해도 메뉴가 저절로 다시 열리지 않는다", () => {
+  render(<AccountMenuButton />);
+  fireEvent.click(screen.getByTestId("account-menu-button"));
+  expect(screen.getByRole("menu", { name: "계정 메뉴" })).toBeTruthy();
+
+  act(() => {
+    useAccountStore.setState({ status: { state: "signed_out" } });
+  });
+  expect(screen.queryByTestId("account-menu-button")).toBeNull();
+
+  act(() => {
+    useAccountStore.setState({ status: SIGNED_IN });
+  });
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(screen.getByTestId("account-menu-button").getAttribute("aria-expanded")).toBe("false");
 });

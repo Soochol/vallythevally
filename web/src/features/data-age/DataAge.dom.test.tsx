@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { useServerModeStore } from "../../public-mode/serverMode";
 import { useServerClock } from "../../stores/serverClock";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { DataAgeNote, STALE_NOTE } from "./DataAgeNote";
@@ -8,6 +9,7 @@ import { DataAgeNote, STALE_NOTE } from "./DataAgeNote";
 beforeEach(() => {
   vi.useFakeTimers();
   useServerClock.setState({ serverTimeOrigin: null });
+  useServerModeStore.setState({ kind: "local", marketClosedToday: false });
 });
 
 afterEach(() => {
@@ -46,6 +48,19 @@ test("장 마감 후에는 오래된 자료도 지연 경고를 띄우지 않고
   const closedSec = Math.floor(afterCloseMs / 1000);
 
   render(<DataAgeNote recordedAt={closedSec - 1800} cadence="marketOverview" />);
+  const note = screen.getByTestId("data-age");
+  expect(note.textContent).toBe("30분 전 자료");
+  expect(note.textContent).not.toContain(STALE_NOTE);
+  expect(note.getAttribute("data-stale")).toBe("false");
+});
+
+test("평일 공휴일에는 장중 시각이어도 지연 경고를 띄우지 않는다", () => {
+  const holidayMs = Date.parse("2026-11-18T10:10:00+09:00");
+  vi.setSystemTime(holidayMs);
+  useServerModeStore.setState({ kind: "public", marketClosedToday: true });
+  const holidaySec = Math.floor(holidayMs / 1000);
+
+  render(<DataAgeNote recordedAt={holidaySec - 1800} cadence="marketOverview" />);
   const note = screen.getByTestId("data-age");
   expect(note.textContent).toBe("30분 전 자료");
   expect(note.textContent).not.toContain(STALE_NOTE);

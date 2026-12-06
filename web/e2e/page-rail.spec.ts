@@ -120,7 +120,7 @@ test("다른 페이지에서 누른 키는 숨은 작업 영역에 닿지 않는
   await railLink(page, "시장 종합").click();
   await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: /^보낼 연동 색/ }).focus();
+  await page.getByRole("button", { name: "종목 찾기" }).focus();
   await page.keyboard.press("Escape");
   await railLink(page, "작업 영역").click();
   await expect(workspace(page)).toBeVisible();
@@ -148,6 +148,71 @@ test("tikk 로고를 누르면 랜딩으로 가고, 로그인 상태 랜딩에 �
   await expect(page).toHaveURL(/\/$/);
   await expect(landing(page)).toHaveCount(0);
   await expect(workspace(page)).toBeVisible();
+});
+
+test("로그인 상태 랜딩 오른쪽 위 계정 메뉴에서 단축키와 시스템 설정이 열리고 닫힌다", async ({ page, scenario }) => {
+  scenario.live.account = SIGNED_IN;
+  await page.goto("/home");
+  await expect(landing(page)).toBeVisible();
+  const header = page.locator(".landing-bar");
+  const avatar = header.getByTestId("account-menu-button");
+  await expect(avatar).toBeVisible();
+  const headerBox = (await header.boundingBox())!;
+  const avatarBox = (await avatar.boundingBox())!;
+  expect(avatarBox.x + avatarBox.width).toBeLessThanOrEqual(headerBox.x + headerBox.width);
+  expect(avatarBox.x).toBeGreaterThan(headerBox.x + headerBox.width / 2);
+
+  await avatar.click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
+  const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
+  await expect(hotkeys).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hotkeys).toHaveCount(0);
+
+  await avatar.click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: "일반 · 화면 설정" }).click();
+  const settings = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await expect(settings).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
+});
+
+test("수집 현황판 헤더 오른쪽 끝에 계정 메뉴가 있고 단축키 판이 열린다", async ({ page, scenario }) => {
+  scenario.live.account = SIGNED_IN;
+  scenario.reply("/api/collector/access", { body: { access: "allowed" } });
+  scenario.reply("/api/collector/status", {
+    body: {
+      judgment: "healthy",
+      status: {
+        date: 20261109,
+        phase: "collecting",
+        today: { planned_stocks: 2600, receiving_stocks: 2380, register_failed_batches: 0, disconnected_stocks: 0, handed_off_stocks: 0, excluded_stocks: 0 },
+        keys: [],
+        universe_changes: { added: [], removed: [], renamed: [], halt_started: [], halt_lifted: [] },
+        observation_day: { verdict: "observed", reasons: ["평일"] },
+        alerts: [],
+      },
+      sent_at: "2026-11-09T10:00:00+09:00",
+      received_at: Math.floor(scenario.now / 1000),
+    },
+  });
+  scenario.reply("/api/collector/coverage", { body: { sent_at: "2026-11-09T10:00:00+09:00", days: [] } });
+  scenario.reply("/api/collector/disk", { body: { sent_at: "2026-11-09T10:00:00+09:00", disk: { filesystem: { free_bytes: 800 * 1024 ** 3, total_bytes: 2048 * 1024 ** 3 }, raw: [], store: [] } } });
+  await page.goto("/collector");
+  const header = page.locator("main header");
+  await expect(header.getByRole("heading", { name: "수집 현황판" })).toBeVisible();
+  const avatar = header.getByTestId("account-menu-button");
+  await expect(avatar).toBeVisible();
+  const headerBox = (await header.boundingBox())!;
+  const avatarBox = (await avatar.boundingBox())!;
+  expect(headerBox.x + headerBox.width - (avatarBox.x + avatarBox.width)).toBeLessThanOrEqual(8);
+
+  await avatar.click();
+  await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
+  const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
+  await expect(hotkeys).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hotkeys).toHaveCount(0);
 });
 
 test("페이지의 로고도 랜딩으로 가고, 바로가기로 다른 페이지에 간다", async ({ page, scenario }) => {
@@ -189,12 +254,15 @@ test.describe("종목 보내기", () => {
     scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: [...withFirstChart(layout, { link: "a", symbol: "005930", venue: "combined" }), second] });
   });
 
-  test("고른 연동 색의 차트에 종목이 열리고 주소가 작업 영역이 된다", async ({ page, scenario }) => {
+  test("마지막으로 선택한 연동 색의 차트에 종목이 열리고 새로고침 뒤에도 유지된다", async ({ page, scenario }) => {
     const ui = scenario.documents.uiState();
-    scenario.documents.saveUiState({ ...ui, pageLink: "b", recentSymbols: ["028260"], revision: ui.revision + 1 });
+    scenario.documents.saveUiState({ ...ui, recentSymbols: ["028260"], revision: ui.revision + 1 });
     serveMarketRankings(scenario);
-    await page.goto("/market");
-    await expect(page.getByRole("button", { name: "보낼 연동 색: B" })).toBeVisible();
+    await page.goto("/");
+    await cell(page, 2).click();
+    await railLink(page, "시장 종합").click();
+    await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
+    await page.reload();
     await page.getByRole("region", { name: "종목", exact: true }).scrollIntoViewIfNeeded();
     await page.getByRole("button", { name: "삼성물산", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
@@ -204,15 +272,13 @@ test.describe("종목 보내기", () => {
     await expect(page).toHaveURL(/\/market$/);
   });
 
-  test("연동 색 고르기는 화면 설정에 남고, 고른 색의 차트가 없으면 활성 차트에 열린다", async ({ page, scenario }) => {
+  test("마지막으로 기억된 연동 색의 차트가 레이아웃에 없으면 활성 차트에 열린다", async ({ page, scenario }) => {
     const ui = scenario.documents.uiState();
     scenario.documents.saveUiState({ ...ui, recentSymbols: ["028260"], revision: ui.revision + 1 });
     serveMarketRankings(scenario);
+    await page.addInitScript(() => localStorage.setItem("vally.lastUsedLink", "c"));
     await page.goto("/market");
-    await page.getByRole("button", { name: /^보낼 연동 색/ }).click();
-    await page.getByRole("menuitemradio", { name: /^C · 창 0개/ }).click();
-    await expect(page.getByRole("button", { name: "보낼 연동 색: C" })).toBeVisible();
-    await expect.poll(() => scenario.documents.uiState().pageLink).toBe("c");
+    await expect(page.getByRole("button", { name: /^보낼 연동 색/ })).toHaveCount(0);
     await page.getByRole("region", { name: "종목", exact: true }).scrollIntoViewIfNeeded();
     await page.getByRole("button", { name: "삼성물산", exact: true }).click();
     await expect(page).toHaveURL(/\/$/);
@@ -224,14 +290,14 @@ test.describe("종목 보내기", () => {
 test.describe("390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("세로 메뉴는 없고 하단 탭으로 페이지와 작업 영역을 오간다", async ({ page }) => {
+  test("세로 메뉴는 없고 하단 탭으로 페이지와 홈·종목 화면을 오간다", async ({ page }) => {
     await page.goto("/market");
     await expect(page.getByRole("main", { name: "시장 종합", exact: true })).toBeVisible();
     await expect(rail(page)).toBeHidden();
     const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
-    await expect(tabs.getByRole("button", { name: "시장", exact: true })).toHaveAttribute("aria-current", "page");
-    await tabs.getByRole("button", { name: "차트", exact: true }).click();
-    await expect(page).toHaveURL(/\/$/);
-    await expect(cell(page)).toBeVisible();
+    await expect(tabs.getByRole("button", { name: "홈", exact: true })).toHaveAttribute("aria-current", "page");
+    await tabs.getByRole("button", { name: "홈", exact: true }).click();
+    await expect(page).toHaveURL(/\/\?tab=home$/);
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   });
 });

@@ -7,6 +7,7 @@ import type { ShownVenue } from "../../lib/venue";
 import { chartWindows, type EditableLayout, type GroupSymbols, useLayoutStore } from "../../stores/layout";
 import { type ActiveTickReplayState, type TickReplayTarget, useTickReplayStore } from "../../stores/tickReplay";
 import type { ReplayEngine, ReplayEngineFrame } from "../replay-core/replayEngine";
+import { getPhoneChart } from "../surface/surfacePort";
 
 export function preservesTickReplay(
   prev: { readonly symbol: SymbolCode; readonly venue: ShownVenue | null } | null,
@@ -22,6 +23,7 @@ export function matchesTickReplayWindow(
   target: TickReplayTarget,
 ): boolean {
   if (code !== target.symbol) return false;
+  if (windowId !== undefined && windowId === target.cellId) return true;
   if (target.link === null) return true;
   if (windowId === undefined) return false;
   const win = layout.windows.find((w) => w.id === windowId);
@@ -44,6 +46,10 @@ export function shouldStopTickReplayOnLayout(
   groupSymbols: GroupSymbols,
   target: TickReplayTarget,
 ): boolean {
+  const phoneChart = getPhoneChart();
+  if (phoneChart && phoneChart.snapshot.cellId === target.cellId) {
+    return phoneChart.snapshot.symbol !== target.symbol;
+  }
   const charts = chartWindows(layout);
   const sourceChart = charts.find((w) => w.id === target.cellId);
   if (!sourceChart || sourceChart.symbol !== target.symbol) return true;

@@ -4,7 +4,7 @@ import { firstScreenerWindow, screenEditingFor } from "../screener/useScreenEdit
 import { HOTKEY_ACTIONS, shortcutOf, type ActionKeys } from "../../lib/hotkeys";
 import { DESKTOP_QUERY } from "../../lib/media";
 import { CREATABLE_WINDOW_KINDS, WINDOW_KINDS } from "../../layout/kinds";
-import { chartWindows, useLayoutStore } from "../../stores/layout";
+import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
 import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../icons";
@@ -12,10 +12,9 @@ import { RAIL_PAGES } from "../page-rail/pages";
 import { KIND_ICONS } from "../workspace/kindIcons";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
 import { WINDOW_KEYWORDS } from "../workspace/windowPalette";
-import { openIndicatorAdd } from "../indicator-command/open";
-import { pressScale } from "../indicator-dialog/compareForm";
 import { saveSnapshot } from "../snapshot/saveSnapshot";
 import { openSystemSettings } from "../system-settings/open";
+import { getWorkspaceSurface } from "../surface/workspaceSurface";
 
 const onDesktop = () => typeof matchMedia === "function" && matchMedia(DESKTOP_QUERY).matches;
 
@@ -34,8 +33,7 @@ export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<Scre
   icon: FunnelIcon,
   run: async ({ queryClient }) => {
     const selection = useSelectionStore.getState();
-    selection.setPhoneTab("screener");
-    useLayoutStore.getState().showWindow("screener", undefined, { activeWindow: selection.activeCell });
+    getWorkspaceSurface().openScreener();
     const outcome = await editingOf(queryClient).run();
     const message = outcome.kind === "failed" ? outcome.message : RUN_TOAST[outcome.kind];
     if (message) selection.showToast(message);
@@ -51,6 +49,7 @@ const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS
   group: "window",
   icon: KIND_ICONS[kind],
   run: () => {
+    if (!getWorkspaceSurface().supportsWindowLayout) return;
     if (addWindow(kind, workspaceRoom()) === null) useSelectionStore.getState().showToast(kind === "chart" ? CHART_LIMIT_REASON : WINDOW_LIMIT_REASON);
   },
 }));
@@ -63,6 +62,7 @@ const undoLayoutCommand: SearchCommand = {
   group: "layout",
   icon: UndoIcon,
   run: () => {
+    if (!getWorkspaceSurface().supportsWindowLayout) return;
     const layout = useLayoutStore.getState();
     if (layout.steps.length === 0) useSelectionStore.getState().showToast("되돌릴 배치 변경이 없습니다");
     else layout.undoArrangement();
@@ -88,26 +88,33 @@ const hotkeySheetCommand: SearchCommand = {
   run: () => useSelectionStore.getState().openHotkeySheet(),
 };
 
-export const defaultSearchCommands = (keys: ActionKeys): readonly SearchCommand[] => [
-  ...HOTKEY_ACTIONS.flatMap(({ id: actionId, name: label, effect: action }): SearchCommand[] => {
-    const shortcut = shortcutOf(keys, actionId);
-    switch (action.kind) {
-      case "indicators": return [{ id: "indicators", label, shortcut, group: "chart", icon: IndicatorIcon, run: ({ cellId }) => openIndicatorAdd(cellId) }];
-      case "toggleLog": return [{ id: "log", label, shortcut, group: "chart", icon: LogScaleIcon, run: ({ cellId }) => {
-        const layout = useLayoutStore.getState();
-        const cell = chartWindows(layout.layout).find((c) => c.id === cellId);
-        const next = cell && pressScale(cell.chartSettings, "log");
-        if (next) layout.setScale(cellId, next);
-      } }];
-      case "showWatchlist": return [{ id: "watch-panel", label, shortcut, group: "window", icon: ListIcon, run: () => useLayoutStore.getState().showWindow("watchlist", undefined, { activeWindow: useSelectionStore.getState().activeCell }) }];
-      case "systemSettings": return [{ id: "system-settings", label, keywords: "설정 키움 연결 키 system", shortcut, group: "system", icon: GearIcon, run: () => openSystemSettings() }];
-      case "snapshot": return [{ id: `snapshot-${action.mode}`, label, shortcut, group: "chart", icon: action.mode === "copy" ? CopyIcon : CameraIcon, run: ({ cellId }) => saveSnapshot(cellId, action.mode) }];
-      default: return [];
-    }
-  }),
-  screenerRunCommand((client) => screenEditingFor(client, onDesktop() ? firstScreenerWindow() : null)),
-  ...addWindowCommands(),
-  undoLayoutCommand,
-  ...pageCommands(),
-  hotkeySheetCommand,
-];
+export const defaultSearchCommands = (keys: ActionKeys): readonly SearchCommand[] => {
+  const surface = getWorkspaceSurface();
+  return [
+    ...HOTKEY_ACTIONS.flatMap(({ id: actionId, name: label, effect: action }): SearchCommand[] => {
+      const shortcut = shortcutOf(keys, actionId);
+      switch (action.kind) {
+        case "indicators": return [{ id: "indicators", label, shortcut, group: "chart", icon: IndicatorIcon, run: ({ cellId }) => {
+          getWorkspaceSurface().activeChart(cellId)?.openIndicators();
+        } }];
+        case "toggleLog": return [{ id: "log", label, shortcut, group: "chart", icon: LogScaleIcon, run: ({ cellId }) => {
+          getWorkspaceSurface().activeChart(cellId)?.toggleLog();
+        } }];
+        case "showWatchlist": return surface.supportsWatchlistWindow ? [{ id: "watch-panel", label, shortcut, group: "window", icon: ListIcon, run: () => {
+          const active = getWorkspaceSurface();
+          if (active.supportsWatchlistWindow) active.showWatchlist();
+        } }] : [];
+        case "systemSettings": return [{ id: "system-settings", label, keywords: "설정 키움 연결 키 system", shortcut, group: "system", icon: GearIcon, run: () => openSystemSettings() }];
+        case "snapshot": return [{ id: `snapshot-${action.mode}`, label, shortcut, group: "chart", icon: action.mode === "copy" ? CopyIcon : CameraIcon, run: ({ cellId }) => {
+          const chart = getWorkspaceSurface().activeChart(cellId);
+          if (chart) return saveSnapshot(chart.cellId, action.mode);
+        } }];
+        default: return [];
+      }
+    }),
+    screenerRunCommand((client) => screenEditingFor(client, onDesktop() ? firstScreenerWindow() : null)),
+    ...(surface.supportsWindowLayout ? [...addWindowCommands(), undoLayoutCommand] : []),
+    ...pageCommands(),
+    hotkeySheetCommand,
+  ];
+};

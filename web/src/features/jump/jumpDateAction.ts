@@ -5,10 +5,14 @@ import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { controllerFor } from "../grid/controllers";
+import { getPhoneChart } from "../surface/surfacePort";
 
 function notifyFallback(cellId: WindowId, outcome: JumpOutcome, date: KstDate): void {
   if (outcome !== "previous" && outcome !== "empty" && outcome !== "failed") return;
-  const period = chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId)?.period;
+  const phoneChart = getPhoneChart();
+  const period = phoneChart?.snapshot.cellId === cellId
+    ? phoneChart.snapshot.period
+    : chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId)?.period;
   if (!period) return;
   const notice = periodKeepNotice(outcome, date, period);
   if (notice) useSelectionStore.getState().showToast(notice);

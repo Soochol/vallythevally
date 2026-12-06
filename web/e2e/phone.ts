@@ -4,6 +4,23 @@ export const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, ha
 export const PHONE_LANDSCAPE = { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true } as const;
 export const SAFE_AREA = { top: 47, right: 0, bottom: 34, left: 0 } as const;
 
+export const PHONE_TOUCH_TARGET_SCREENS = [
+  "stock",
+  "home",
+  "explore",
+  "flow",
+  "alerts",
+  "me",
+  "indicator-add",
+  "watchlist",
+  "watchlist-edit",
+  "screener",
+  "search",
+  "system-settings",
+] as const;
+
+export type PhoneTouchTargetScreenId = (typeof PHONE_TOUCH_TARGET_SCREENS)[number];
+
 export interface SafeAreaInset {
   readonly top: number;
   readonly right: number;
@@ -29,9 +46,55 @@ const INTERACTIVE_SELECTOR = [
 
 const TOLERANCE = 0.5;
 
+const EXPLORE_ITEMS = new Set(["스크리너", "히트맵", "ETF", "수급"]);
+const ME_ITEMS = new Set(["매매 복기", "백테스트", "모으기", "증권사 · 계좌", "계정 설정", "일반 · 화면 설정"]);
+
 export async function openPhoneMoreItem(page: Page, name: string): Promise<void> {
-  await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: /^더보기( · .+)?$/ }).click();
-  await page.getByRole("dialog", { name: "더보기", exact: true }).getByRole("button", { name, exact: true }).click();
+  const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
+  await expect(tabs).toBeVisible();
+  if (name === "차트 이미지 내려받기") {
+    const moreBtn = page.getByRole("button", { name: "종목 더 보기", exact: true });
+    if ((await moreBtn.count()) === 0 || !(await moreBtn.isVisible())) {
+      await page.goto("/?screen=stock");
+      await expect(moreBtn).toBeVisible();
+    }
+    await moreBtn.click();
+    await page.getByRole("menu", { name: "종목 더 보기", exact: true }).getByRole("menuitem", { name, exact: true }).click();
+    return;
+  }
+  if (EXPLORE_ITEMS.has(name)) {
+    const pane = page.locator("[data-phone-pane='explore']");
+    if (!(await pane.isVisible())) {
+      await tabs.locator("[data-phone-tab='explore']").click();
+    }
+    await expect(pane).toBeVisible();
+    await pane.getByRole("button", { name, exact: true }).click();
+    return;
+  }
+  if (ME_ITEMS.has(name)) {
+    const pane = page.locator("[data-phone-pane='me']");
+    if (!(await pane.isVisible())) {
+      await tabs.locator("[data-phone-tab='me']").click();
+    }
+    await expect(pane).toBeVisible();
+    await pane.getByRole("button", { name, exact: true }).click();
+    return;
+  }
+  throw new Error(`알 수 없는 휴대폰 메뉴 항목: ${name}`);
+}
+
+export async function openPhoneSearch(page: Page): Promise<void> {
+  const searchBtn = page.getByRole("button", { name: "종목 검색", exact: true }).first();
+  if ((await searchBtn.count()) > 0 && (await searchBtn.isVisible())) {
+    await searchBtn.click();
+    return;
+  }
+  const tabs = page.getByRole("navigation", { name: "휴대폰 탭" });
+  const exploreTab = tabs.locator("[data-phone-tab='explore']");
+  if ((await exploreTab.getAttribute("aria-current")) !== "page") {
+    await exploreTab.click();
+  }
+  await exploreTab.click();
 }
 
 export async function emulateSafeArea(page: Page, inset: SafeAreaInset = SAFE_AREA): Promise<void> {

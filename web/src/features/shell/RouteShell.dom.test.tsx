@@ -1,0 +1,154 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { createRef } from "react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { beforeEach, expect, test } from "vitest";
+import type { AccountStatus } from "../../api/generated/AccountStatus";
+import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
+import { useAccountStore } from "../../stores/account";
+import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { usePersistStore } from "../../stores/persist";
+import { useSelectionStore } from "../../stores/selection";
+import { stubFetch } from "../../test/domHarness";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { LandingBar } from "../landing/LandingBar";
+import { useWizardStore } from "../setup-wizard/wizardOpen";
+import { RouteShell } from "./RouteShell";
+
+const NO_KEY_LINK: KiwoomLinkStatus = {
+  environment: "real",
+  keySource: "none",
+  appKeyTail: null,
+  credentialId: null,
+  state: "noKey",
+  problem: null,
+  message: "연결 안 됨",
+  retryAt: null,
+  needsAcknowledgement: false,
+  step: null,
+  tokenExpiresAt: null,
+  realtimeRegistered: null,
+  symbolCount: null,
+  registeredIp: null,
+  atStart: null,
+};
+
+function stubWizardEndpoints() {
+  stubFetch(({ pathname }) => {
+    if (pathname === "/api/system/kiwoom") return { body: NO_KEY_LINK };
+    if (pathname === "/api/system/orders") return { body: { accounts: [], activeKeyId: null } };
+    if (pathname === "/api/system/settings") return { body: { kiwoomTarget: { kind: "kiwoom", host: "api.kiwoom.com" } } };
+    return { status: 404, body: {} };
+  });
+}
+
+const NEEDS_CHOICE_ACCOUNT: AccountStatus = {
+  state: "signed_in",
+  provider: "google",
+  accountId: "acct-needs-choice",
+  signedInAt: 1_762_650_000,
+  sync: {
+    state: "needs_choice",
+    localDocuments: 3,
+    accountDocuments: 5,
+    lastSuccessAt: null,
+    pendingDocuments: 0,
+    refusedDocuments: 0,
+    lastError: null,
+  },
+};
+
+beforeEach(() => {
+  installDomShims();
+  useAccountStore.setState({ status: null, loginFailure: null });
+  useKiwoomLinkStore.setState({ status: null, kiwoom: null, source: null, pushes: 0, sourcePushes: 0, sourceRevision: 0 });
+  usePersistStore.setState({ phase: { kind: "restoring" } });
+  useSelectionStore.setState({ dialog: null, toast: null });
+  useWizardStore.setState({ open: false });
+});
+
+resetDomAfterEach();
+
+test("F12: 복원 중(restoring)에는 LandingBar 계정 메뉴 단추가 비활성이고 RouteShell이 시스템 설정 창을 열지 않는다", () => {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: null } });
+  const ref = createRef<HTMLButtonElement>();
+  const wrap = (overlaysEnabled: boolean, restoring: boolean) => (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <RouteShell overlaysEnabled={overlaysEnabled}>
+          <LandingBar signedOut={false} restoring={restoring} loginOpen={false} loginRef={ref} onToggleLogin={() => {}} />
+        </RouteShell>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(wrap(false, true));
+
+  const button = screen.getByTestId("account-menu-button") as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.click(button);
+  expect(screen.queryByRole("menu", { name: "계정 메뉴" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
+
+  usePersistStore.setState({ phase: { kind: "ready" } });
+  useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
+  rerender(wrap(true, false));
+
+  expect((screen.getByTestId("account-menu-button") as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByRole("dialog", { name: "시스템 설정" })).toBeTruthy();
+});
+
+test("복원 중(restoring) needs_choice 계정에서는 나머지 오버레이가 꺼져 있어도 처음 설정 마법사가 보인다", () => {
+  stubWizardEndpoints();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  useAccountStore.setState({ status: NEEDS_CHOICE_ACCOUNT, loginFailure: null });
+  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: null } });
+
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <RouteShell overlaysEnabled={false}>
+          <div>본문</div>
+        </RouteShell>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByRole("dialog", { name: "처음 설정" })).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "시스템 설정" })).toBeNull();
+  queryClient.clear();
+});
+
+test("signedOutRedirect 경로도 restoring + needs_choice에서는 마법사를 보이고 signed_out에서는 홈으로 이동한다", () => {
+  stubWizardEndpoints();
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  useAccountStore.setState({ status: NEEDS_CHOICE_ACCOUNT, loginFailure: null });
+
+  const renderCollector = () => (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/collector"]}>
+        <Routes>
+          <Route
+            path="/collector"
+            element={
+              <RouteShell signedOutRedirect overlaysEnabled={false}>
+                <div>수집 현황판</div>
+              </RouteShell>
+            }
+          />
+          <Route path="/" element={<div data-testid="home-route" />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+
+  const { rerender } = render(renderCollector());
+  expect(screen.getByRole("dialog", { name: "처음 설정" })).toBeTruthy();
+
+  useAccountStore.setState({ status: { state: "signed_out" }, loginFailure: null });
+  rerender(renderCollector());
+  expect(screen.getByTestId("home-route")).toBeTruthy();
+  expect(screen.queryByRole("dialog", { name: "처음 설정" })).toBeNull();
+  queryClient.clear();
+});

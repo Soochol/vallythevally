@@ -34,7 +34,7 @@ use crate::kiwoom_themes::CatalogStore;
 use crate::market_source::route::Picked;
 use crate::market_source::{FuturesFlowSource, GenerationTicket, OverviewSource, SourceGeneration};
 use crate::screener::Screener;
-use crate::shared_data::{FuturesDaysBoard, SharedData};
+use crate::shared_data::{CollectorPaths, FuturesDaysBoard, SharedData};
 use crate::symbols::SymbolDirectory;
 use snapshot_store::SnapshotStore;
 
@@ -44,7 +44,7 @@ pub use futures_days::{FUTURES_DAYS_FILE, FUTURES_DAYS_FOLDER, FuturesDayRecord,
 pub use kiwoom_overview::KiwoomOverview;
 pub use sampler::{futures as futures_sample, investors as investor_sample, program as program_sample, start};
 pub use samples::{Sample, SampleBook, SampleValue};
-pub use session::{SAMPLE_INTERVAL_SECS, is_futures_close_confirm_window, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day, phase};
+pub use session::{SAMPLE_INTERVAL_SECS, is_futures_close_confirm_window, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day, phase, phase_at};
 
 const INDEX_QUOTE_TTL_SECS: i64 = 60;
 const INDEX_INVESTOR_TTL_SECS: i64 = 60;
@@ -186,9 +186,30 @@ pub trait OverviewHost: Send + Sync + 'static {
     fn overview_snapshots(&self) -> &dyn SnapshotStore;
     fn overview_broker(&self) -> Broker;
 
+    fn overview_calendar_paths(&self) -> CollectorPaths {
+        CollectorPaths::default()
+    }
+
     fn operator_sources(&self) -> Option<&AppState> {
         None
     }
+}
+
+pub(crate) async fn host_is_trading_day<H: OverviewHost + ?Sized>(host: &H, day: KstDate) -> bool {
+    crate::calendar::is_trading_day_async(host.overview_calendar_paths(), day).await
+}
+
+pub(crate) async fn host_trading_days<H: OverviewHost + ?Sized>(host: &H, now: KstTime) -> (bool, bool) {
+    let paths = host.overview_calendar_paths();
+    let today = now.kst_date();
+    let obs = observation_day(now);
+    let today_open = crate::calendar::is_trading_day_async(paths.clone(), today).await;
+    let obs_open = if obs == today {
+        today_open
+    } else {
+        crate::calendar::is_trading_day_async(paths, obs).await
+    };
+    (today_open, obs_open)
 }
 
 impl OverviewHost for AppState {
@@ -222,6 +243,10 @@ impl OverviewHost for AppState {
 
     fn overview_broker(&self) -> Broker {
         overview_source(self).broker
+    }
+
+    fn overview_calendar_paths(&self) -> CollectorPaths {
+        self.collector_paths.snapshot()
     }
 
     fn operator_sources(&self) -> Option<&AppState> {

@@ -1,0 +1,484 @@
+// @vitest-environment happy-dom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../../lib/watchlist";
+import { useRealtimeStore } from "../../stores/realtime";
+import { useWatchlistStore } from "../../stores/watchlist";
+import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import type { PhoneScreenProps } from "../phone-shell/registry";
+import { PhoneLiveProvider } from "../phone-shell/usePhoneVisibility";
+import { WindowVisibleProvider } from "../workspace/windowVisibility";
+import { HOME_SNAPSHOT_KEY, readHomeSnapshot, writeHomeSnapshot } from "./cache";
+import PhoneHomeScreen from "./screen";
+import type { HomeSnapshot } from "./types";
+
+const CACHED_SNAPSHOT: HomeSnapshot = {
+  version: 1,
+  savedAt: 1_794_186_000_000,
+  indices: [
+    {
+      id: "kospi",
+      symbol: "IDX:001",
+      name: "코스피",
+      level: 2650.12,
+      changeRate: 0.85,
+      direction: "up",
+      spark: [2630, 2640, 2650.12],
+      prevClose: 2627.8,
+    },
+    {
+      id: "kosdaq",
+      symbol: "IDX:101",
+      name: "코스닥",
+      level: 850.5,
+      changeRate: -0.3,
+      direction: "down",
+      spark: [854, 852, 850.5],
+      prevClose: 853.1,
+    },
+    {
+      id: "kospi200",
+      symbol: "IDX:201",
+      name: "코스피200",
+      level: 381.52,
+      changeRate: 0.92,
+      direction: "up",
+      spark: [378, 380, 381.52],
+      prevClose: 378.0,
+    },
+    {
+      id: "vkospi",
+      symbol: null,
+      name: "VKOSPI",
+      level: 18.4,
+      changeRate: -1.2,
+      direction: "down",
+      spark: [18.62, 18.4],
+      prevClose: 18.62,
+    },
+  ],
+  breadth: {
+    market: "kospi",
+    rising: 520,
+    flat: 60,
+    falling: 310,
+    shares: { up: 58.4, flat: 6.7, down: 34.8 },
+    receivedAt: 1_794_186_000,
+    phase: "regular",
+  },
+  subjects: [
+    { subject: "foreign", label: "외국인", valueEok: 12_480, direction: "up" },
+    { subject: "institution", label: "기관", valueEok: 3_120, direction: "up" },
+    { subject: "individual", label: "개인", valueEok: -15_600, direction: "down" },
+    { subject: "program", label: "프로그램", valueEok: 1_930, direction: "up" },
+  ],
+  movers: [
+    {
+      symbol: "000660",
+      name: "SK하이닉스",
+      price: 214_500,
+      changeRate: 1.66,
+      direction: "up",
+      axes: [
+        { key: "whale", label: "고래", direction: "up", strength: 0.9 },
+        { key: "program", label: "프로그램", direction: "up", strength: 0.8 },
+        { key: "broker", label: "외국계 창구", direction: "up", strength: 0.7 },
+        { key: "etf", label: "기관 · ETF", direction: "up", strength: 0.6 },
+        { key: "pressure", label: "체결 압력", direction: "up", strength: 0.7 },
+      ],
+      evidenceText: "고래 +38억 · 프로그램 +12억 · 창구 3일 매수",
+      consensusSummary: "5축 중 5 매수 · 비용 높음",
+      costTier: "high",
+      crossConfirmed: true,
+    },
+  ],
+  sectorTiles: [
+    {
+      id: "013",
+      label: "전기전자",
+      sublabel: "+2.10%",
+      weight: 30_000,
+      changeRate: 2.1,
+      direction: "up",
+    },
+  ],
+};
+
+function makeProps(overrides: Partial<PhoneScreenProps> = {}): PhoneScreenProps {
+  return {
+    active: true,
+    liveActive: true,
+    scrollRef: createRef<HTMLDivElement | null>(),
+    symbol: "005930",
+    section: null,
+    stockContext: null,
+    onOpenStock: vi.fn(),
+    onOpenTab: vi.fn(),
+    onOpenFlow: vi.fn(),
+    onSetSection: vi.fn(),
+    onBack: vi.fn(),
+    onOpenSearch: vi.fn(),
+    ...overrides,
+  };
+}
+
+function renderHome(
+  props: PhoneScreenProps,
+  options: { readonly resumeCount?: number; readonly queryClient?: QueryClient } = {},
+) {
+  const queryClient =
+    options.queryClient
+    ?? new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter initialEntries={["/?tab=home"]}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <PhoneLiveProvider
+                active={props.active}
+                visible={props.liveActive}
+                resumeCount={options.resumeCount ?? 0}
+              >
+                <WindowVisibleProvider value={props.liveActive}>
+                  <PhoneHomeScreen {...props} />
+                </WindowVisibleProvider>
+              </PhoneLiveProvider>
+            }
+          />
+          <Route path="/heatmap" element={<div data-testid="heatmap-route">히트맵 페이지</div>} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+beforeEach(() => {
+  installDomShims();
+  window.localStorage.removeItem(HOME_SNAPSHOT_KEY);
+  useRealtimeStore.setState({
+    connection: { socket: "open", status: { realtime: "live", since: 1_794_186_000, backfilling: false } },
+  });
+  useWatchlistStore.setState({
+    lists: [
+      {
+        id: FIRST_WATCHLIST_ID,
+        name: "기본",
+        symbols: [],
+        groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: [] }],
+      },
+    ],
+    revision: 0,
+    loadedRevision: 0,
+  });
+  vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>(() => {})));
+});
+
+resetDomAfterEach();
+
+afterEach(() => {
+  window.localStorage.removeItem(HOME_SNAPSHOT_KEY);
+});
+
+const MOCK_INDEX_CARD = {
+  context: { market: "kospi", phase: "regular", receivedAt: 1_794_186_100, source: "kiwoom" },
+  index: {
+    status: "ok",
+    value: {
+      code: "IDX:001",
+      name: "코스피",
+      level: 2660,
+      changeRate: 1.1,
+      breadth: { rising: 500, flat: 50, falling: 300 },
+      tradeValueEok: 100_000,
+      volatility: null,
+    },
+  },
+  investors: { status: "unavailable", reason: "none" },
+};
+
+describe("PhoneHomeScreen DOM behavior", () => {
+  it("paints cached snapshot immediately, handles index/mover/tab/heatmap actions, and keeps copy neutral", () => {
+    writeHomeSnapshot(CACHED_SNAPSHOT);
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["000660"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+        },
+      ],
+      revision: 1,
+      loadedRevision: 1,
+    });
+
+    const props = makeProps();
+    const { container } = renderHome(props);
+
+    const root = container.querySelector(".ph-home")!;
+    expect(root.getAttribute("data-phone-home-hydrated")).toBe("cache");
+    expect(Number(root.getAttribute("data-phone-home-subs"))).toBeLessThanOrEqual(12);
+    expect(Number(root.getAttribute("data-phone-home-subs"))).toBe(4);
+
+    expect(screen.getByText("2,650.12")).toBeTruthy();
+    expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    expect(screen.getByText("5축 중 5 매수 · 비용 높음")).toBeTruthy();
+    expect(screen.getByTestId("home-connection-badge").textContent).toBe("정규장");
+    expect(root.textContent).not.toMatch(/키움|한투|점검|장애/);
+
+    fireEvent.click(container.querySelector("[data-index-id='kospi']")!);
+    expect(props.onOpenStock).toHaveBeenCalledWith(
+      "IDX:001",
+      expect.objectContaining({
+        context: expect.objectContaining({ previewName: "코스피", previewPrice: 2650.12 }),
+      }),
+    );
+
+    expect(container.querySelector("[data-index-id='vkospi']")?.tagName).toBe("DIV");
+
+    fireEvent.click(container.querySelector("[data-mover-symbol='000660']")!);
+    expect(props.onOpenStock).toHaveBeenCalledWith(
+      "000660",
+      expect.objectContaining({
+        context: expect.objectContaining({ previewName: "SK하이닉스" }),
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "전체" }));
+    expect(props.onOpenTab).toHaveBeenCalledWith("watch");
+
+    fireEvent.click(screen.getByRole("button", { name: "히트맵" }));
+    expect(screen.getByTestId("heatmap-route")).toBeTruthy();
+  });
+
+  it("shows empty state for an empty watchlist and drops live subscriptions to 0 when hidden", () => {
+    const props = makeProps({ liveActive: false });
+    const { container } = renderHome(props);
+
+    const root = container.querySelector(".ph-home")!;
+    expect(root.getAttribute("data-phone-home-subs")).toBe("0");
+    expect(screen.getByText("관심종목이 비어 있습니다")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "관심 탭 열기" }));
+    expect(props.onOpenTab).toHaveBeenCalledWith("watch");
+  });
+
+  it("stops market-overview polling when liveActive becomes false even while active stays true", () => {
+    const fetchMock = vi.fn((_input: unknown) => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderHome(makeProps({ active: true, liveActive: false }));
+    const overviewCallsWhenHidden = fetchMock.mock.calls.filter(([input]) => String(input).includes("/api/market-overview/"));
+    expect(overviewCallsWhenHidden).toHaveLength(0);
+
+    renderHome(makeProps({ active: true, liveActive: true }));
+    const overviewCallsWhenLive = fetchMock.mock.calls.filter(([input]) => String(input).includes("/api/market-overview/"));
+    expect(overviewCallsWhenLive.length).toBeGreaterThan(0);
+  });
+
+  it("F19: liveActive=false일 때 quotes·micro 조회를 막고, streaks가 quotes보다 먼저 와도 캐시된 movers 가격을 null로 덮어쓰지 않는다", async () => {
+    writeHomeSnapshot(CACHED_SNAPSHOT);
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["000660"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+        },
+      ],
+      revision: 1,
+      loadedRevision: 1,
+    });
+
+    const fetchMock = vi.fn((input: unknown) => {
+      const url = String(input);
+      if (url.includes("/api/market-overview/streaks")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              buying: { status: "ok", value: { rows: [] } },
+              selling: { status: "ok", value: { rows: [] } },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/market-overview/index")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(MOCK_INDEX_CARD), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const hiddenView = renderHome(makeProps({ active: true, liveActive: false }));
+    const hiddenCalls = fetchMock.mock.calls.map(([input]) => String(input));
+    expect(hiddenCalls.some((u) => u.includes("/api/quotes") || u.includes("/api/micro"))).toBe(false);
+    hiddenView.unmount();
+
+    fetchMock.mockClear();
+    const liveProps = makeProps({ active: true, liveActive: true });
+    const liveView = renderHome(liveProps);
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/market-overview/index"))).toBe(true);
+    });
+    const moverCard = liveView.container.querySelector("[data-mover-symbol='000660']");
+    expect(moverCard).not.toBeNull();
+    fireEvent.click(moverCard!);
+    expect(liveProps.onOpenStock).toHaveBeenCalledWith(
+      "000660",
+      expect.objectContaining({
+        context: expect.objectContaining({ previewPrice: 214_500 }),
+      }),
+    );
+    const persisted = readHomeSnapshot();
+    expect(persisted?.movers[0]?.price).toBe(214_500);
+  });
+
+  it("F9: 숨김 시 /api/symbols를 조회하지 않고, /api/quotes 실패 시 캐시 movers 가격을 보존하며, 무캐시 리렌더에서 중복 저장하지 않는다", async () => {
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["000660"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+        },
+      ],
+      revision: 1,
+      loadedRevision: 1,
+    });
+
+    const fetchMock = vi.fn((input: unknown) => {
+      const url = String(input);
+      if (url.includes("/api/quotes")) {
+        return Promise.resolve(new Response(JSON.stringify({ error: "fail" }), { status: 500 }));
+      }
+      if (url.includes("/api/market-overview/index")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(MOCK_INDEX_CARD), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const hiddenView = renderHome(makeProps({ active: true, liveActive: false }));
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/symbols"))).toBe(false);
+    hiddenView.unmount();
+
+    writeHomeSnapshot(CACHED_SNAPSHOT);
+    const liveProps = makeProps({ active: true, liveActive: true });
+    const liveView = renderHome(liveProps);
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes("/api/quotes"))).toBe(true);
+    });
+    const moverCard = liveView.container.querySelector("[data-mover-symbol='000660']");
+    expect(moverCard).not.toBeNull();
+    fireEvent.click(moverCard!);
+    expect(liveProps.onOpenStock).toHaveBeenCalledWith(
+      "000660",
+      expect.objectContaining({
+        context: expect.objectContaining({ previewPrice: 214_500 }),
+      }),
+    );
+  });
+
+  it("F15: 홈 숨김 전환 시 movers 종목명이 코드로 덮어씌워지거나 localStorage 캐시를 오염시키지 않고 복귀 시에도 유지된다", async () => {
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["000660"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+        },
+      ],
+      revision: 1,
+      loadedRevision: 1,
+    });
+
+    const fetchMock = vi.fn((input: unknown) => {
+      const url = String(input);
+      if (url.includes("/api/symbols/000660")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ code: "000660", name: "SK하이닉스", market: "kospi", kind: "common", nxtEnabled: true }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/quotes")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify([
+              { symbol: "000660", price: 214_500, change: 6_500, changeRate: 3.12, volume: 1_000_000, amount: 214_500_000_000 },
+            ]),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          ),
+        );
+      }
+      if (url.includes("/api/market-overview/index")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(MOCK_INDEX_CARD), { status: 200, headers: { "Content-Type": "application/json" } }),
+        );
+      }
+      return new Promise<Response>(() => {});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const liveProps = makeProps({ active: true, liveActive: true });
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/"]}>
+          <PhoneLiveProvider active visible resumeCount={0}>
+            <PhoneHomeScreen {...liveProps} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("SK하이닉스")).toBeTruthy();
+      expect(readHomeSnapshot()?.movers[0]?.name).toBe("SK하이닉스");
+    });
+
+    const hiddenProps = makeProps({ active: false, liveActive: false });
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/"]}>
+          <PhoneLiveProvider active={false} visible={false} resumeCount={0}>
+            <PhoneHomeScreen {...hiddenProps} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    expect(readHomeSnapshot()?.movers[0]?.name).toBe("SK하이닉스");
+
+    view.rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/"]}>
+          <PhoneLiveProvider active visible resumeCount={0}>
+            <PhoneHomeScreen {...liveProps} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    expect(readHomeSnapshot()?.movers[0]?.name).toBe("SK하이닉스");
+  });
+});

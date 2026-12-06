@@ -50,9 +50,9 @@ export function IpRegisterCard({
       <CheckItem number={2} title="등록할 IP 확인하고 복사하기" done={copiedText !== null || ipConfirmed}>
         {isPublic ? (
           <>
-            <PathLine nodes={["내 브라우저", "금고", "tikk 게이트웨이", "키움"]} highlightIndex={2} />
+            <PathLine nodes={["내 브라우저", "금고", "주문 서버", "키움"]} highlightIndex={2} />
             <p className="text-s text-text-2">
-              키움에는 여러분 PC가 아니라 tikk 게이트웨이가 접속합니다. 아래 게이트웨이 출구 IP를 등록하세요.
+              키움에는 여러분 PC가 아니라 주문 서버가 접속합니다. 아래 출구 IP를 등록하세요.
             </p>
             {ipInfo.kind === "gateway" ? (
               <div className="flex flex-col gap-2">
@@ -66,7 +66,7 @@ export function IpRegisterCard({
             ) : (
               <div className="flex flex-col items-start gap-2 rounded-m border border-line bg-surface p-3">
                 <p role="alert" className="text-s text-warning">
-                  출구 IP를 불러오지 못했습니다. 운영 공지에서 게이트웨이 IP를 확인하거나 다시 불러오세요.
+                  출구 IP를 불러오지 못했습니다. 운영 공지에서 출구 IP를 확인하거나 다시 불러오세요.
                 </p>
                 {onRetryGatewayIp && (
                   <button type="button" className="btn btn-sm" disabled={checkingIp} onClick={onRetryGatewayIp}>
@@ -80,7 +80,7 @@ export function IpRegisterCard({
           <>
             <PathLine nodes={[ipInfo.kind === "local" && ipInfo.ip ? `이 PC (${ipInfo.ip})` : "이 PC 공인 IP", "키움"]} highlightIndex={0} />
             <p className="text-s text-text-2">
-              로컬 서버가 이 PC에서 키움에 직접 접속합니다. 공유기·통신사가 IP를 바꾸면 다시 등록해야 합니다.
+              개인 엔진이 이 PC에서 키움에 직접 접속합니다. 공유기·통신사가 IP를 바꾸면 다시 등록해야 합니다.
             </p>
             <div className="flex flex-col items-start gap-2">
               {onCheckLocalIp && (

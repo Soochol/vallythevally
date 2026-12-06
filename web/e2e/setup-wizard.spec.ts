@@ -111,7 +111,8 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       await shot(page, `setup-wizard-${viewport.tag}-4-done.png`);
       await wizard(page).getByRole("button", { name: "차트 보기" }).click();
       await expect(wizard(page)).toHaveCount(0);
-      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+      if (viewport.width < 768) await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+      else await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     });
 
     test("이미 키가 저장된 연결 안 함이면 3단계 연결 테스트로 바로 열리고 연결 뒤 차트 보기가 켜진다", async ({ page, scenario }) => {
@@ -145,13 +146,13 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       expect(callsTo(scenario, "POST", "/api/system/kiwoom/connect").map((r) => r.postDataJSON())).toEqual([{ acknowledged: true }]);
 
       scenario.live.link({ ...DISCONNECTED, state: "failed", problem: "keyNeedsCheck", message: "앱키 오류", retryAt: null });
-      await expect(wizard(page).getByRole("heading", { name: "키움이 앱키·시크릿을 받지 않았습니다" })).toBeVisible();
+      await expect(wizard(page).getByRole("heading", { name: "증권사가 앱키·시크릿을 받지 않았습니다" })).toBeVisible();
       await wizard(page).getByRole("button", { name: "키 다시 넣기" }).click();
       await expect(current(page)).toContainText("2. 키 입력");
 
       scenario.live.link({ ...DISCONNECTED, state: "failed", problem: "network", message: "키움 서버에 닿지 못했습니다", retryAt: null });
       await wizard(page).getByRole("button", { name: "다음" }).click();
-      await expect(wizard(page).getByRole("heading", { name: "키움이 지금 응답하지 않습니다" })).toBeVisible();
+      await expect(wizard(page).getByRole("heading", { name: "증권사가 지금 응답하지 않습니다" })).toBeVisible();
       await wizard(page).getByRole("button", { name: "다시 시도" }).click();
       await expect(wizard(page).getByRole("button", { name: "차트 보기" })).toBeVisible();
     });
@@ -161,15 +162,19 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       scenario.live.kiwoomLink = NO_KEY;
       answerKiwoom(scenario);
       await justLoggedIn(page);
-      await page.goto("/");
+      await page.goto(viewport.width < 768 ? "/?screen=stock&code=005930" : "/");
       await wizard(page).getByLabel("포털에 지금 공인 IP를 등록했습니다").check();
       await wizard(page).getByRole("button", { name: "나중에 하기" }).click();
       await expect(wizard(page)).toHaveCount(0);
-      await expect(page.getByRole("region", { name: "키움 연결 안내" }).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();
+      await expect(cell(page).getByRole("region", { name: "시세 연결 안내" }).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();
       expect(callsTo(scenario, "PUT", "/api/system/kiwoom/key")).toHaveLength(0);
 
-      if (viewport.width < 768) await openPhoneMoreItem(page, "증권사 · 계좌");
-      else await openSystemSettings(page);
+      if (viewport.width < 768) {
+        await page.getByRole("button", { name: "뒤로", exact: true }).click();
+        await openPhoneMoreItem(page, "증권사 · 계좌");
+      } else {
+        await openSystemSettings(page);
+      }
       const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
       if ((await dialog.getByTestId("kiwoom-wizard-callout").count()) === 0) await dialog.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
       await expect(dialog.getByTestId("kiwoom-wizard-callout")).toContainText("키 등록을 2단계에서 멈췄습니다");
@@ -224,7 +229,8 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
       expect(sent).toEqual([{ choice: "take_account" }]);
       await pollSaved(() => setupCalls(scenario).length).toBeGreaterThan(0);
       await wizard(page).getByRole("button", { name: "차트 보기" }).click();
-      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+      if (viewport.width < 768) await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+      else await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     });
 
     test("needs_choice에서 이 PC 셋업 올리기를 고르면 upload_local이 간다", async ({ page, scenario }) => {
@@ -246,7 +252,8 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
     test("밀어 준 setup_changed에 알림이 보이고, 새로 고침을 누르기 전에는 쪽이 다시 읽히지 않는다", async ({ page, scenario }) => {
       scenario.live.account = signedIn();
       await page.goto("/");
-      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+      if (viewport.width < 768) await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+      else await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       const before = setupCalls(scenario).length;
       expect(before).toBeGreaterThan(0);
 
@@ -270,7 +277,8 @@ for (const viewport of [{ name: "1440×900", width: 1440, height: 900, tag: "des
         return { body: next };
       });
       await page.goto("/");
-      await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+      if (viewport.width < 768) await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+      else await expect(cell(page)).toHaveAttribute("aria-busy", "false");
       const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
       if (viewport.width < 768) {
         await openPhoneMoreItem(page, "계정 설정");

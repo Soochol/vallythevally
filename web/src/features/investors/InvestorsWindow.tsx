@@ -12,13 +12,14 @@ import type { WindowId } from "../../layout/kinds";
 import { isIndexCode } from "../../lib/symbol";
 import { isPublicMode } from "../../public-mode/serverMode";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
+import { tapeRowHeightPx } from "../../persist/density";
 import { DEFAULT_INVESTOR_VIEW, useLayoutStore } from "../../stores/layout";
 import { HistoryEdgeEmpty } from "../history-edge/HistoryEdgeEmpty";
 import { formatHistoryStart, NO_SYMBOL_DATA_EDGE } from "../history-edge/historyEdge";
 import { InlineSymbolInput } from "../market-window/InlineSymbolInput";
 import { MarketSymbolName } from "../market-window/MarketHead";
 import { FeedConnectGate, UnlinkedEmptyState, useLinkedSymbol } from "../market-window/MarketWindowGate";
-import { ROW_HEIGHT_PX, useWindowedRows } from "../market-window/useWindowedRows";
+import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import {
@@ -170,7 +171,7 @@ const InvestorsTable = memo(function InvestorsTable({
   readonly endReason: HistoryEndReason;
   readonly onLoadMore: () => void;
 }) {
-  const windowed = useWindowedRows(rows.length, ROW_HEIGHT_PX);
+  const windowed = useWindowedRows(rows.length, (density) => tapeRowHeightPx(density) + 3);
   const resolved = resolvePreset(preset, windowed.width, unit);
   const columns = useMemo(() => columnsForPreset(resolved), [resolved]);
   const minWidth = useMemo(() => presetMinWidth(resolved, unit), [resolved, unit]);
@@ -189,6 +190,7 @@ const InvestorsTable = memo(function InvestorsTable({
   const tableStyle = {
     "--inv-cols": gridTemplate,
     "--inv-min-w": `${minWidth}px`,
+    "--inv-row-h": `${windowed.rowHeight}px`,
   } as CSSProperties;
 
   const visibleRows = rows.slice(windowed.range.start, windowed.range.end);

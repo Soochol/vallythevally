@@ -143,13 +143,15 @@ test.describe("휴장일 2026-12-25(금) 08:49:45", () => {
     await page.goto("/");
     await pauseClock(page);
     await advanceTo(page, "08:50:00");
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("장전 동시호가");
+    await expect(chip(page)).toHaveAttribute("data-session", "closed");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("휴장");
     await advanceBy(page, 1);
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "08:59:50");
     await expect(note(page)).toHaveCount(0);
     await advanceTo(page, "09:00:01");
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("정규장");
+    await expect(chip(page)).toHaveAttribute("data-session", "closed");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("휴장");
     await expect(note(page)).toHaveCount(0);
   });
 });
@@ -164,7 +166,8 @@ test.describe("휴장일 2026-12-25(금) 15:29:45", () => {
     await page.goto("/");
     await pauseClock(page);
     await advanceTo(page, "15:30:00");
-    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("NXT 애프터");
+    await expect(chip(page)).toHaveAttribute("data-session", "closed");
+    await expect(chip(page).locator(".topbar-clock-session")).toHaveText("휴장");
     await advanceBy(page, 4);
     await expect(page.getByRole("status").filter({ hasText: "장 마감 · 관심종목" })).toHaveCount(0);
   });

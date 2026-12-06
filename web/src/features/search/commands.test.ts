@@ -1,9 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { CREATABLE_WINDOW_KINDS, windowId } from "../../layout/kinds";
+import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
+import { registerPhoneSurface } from "../surface/surfacePort";
 import { KIND_ICONS } from "../workspace/kindIcons";
 import type { RunOutcome } from "../screener/screenEditing";
 import { DEFAULT_KEYS } from "../../lib/hotkeys";
@@ -12,7 +14,7 @@ import { defaultSearchCommands, screenerRunCommand } from "./commands";
 const client = new QueryClient();
 
 async function toastAfter(outcome: RunOutcome) {
-  useSelectionStore.setState({ toast: null, phoneTab: "chart" });
+  useSelectionStore.setState({ toast: null });
   await screenerRunCommand(() => ({ run: async () => outcome })).run({ queryClient: client, cellId: windowId("cell-0"), navigate: () => {} });
   return useSelectionStore.getState().toast?.text ?? null;
 }
@@ -28,10 +30,19 @@ test("스크리너 실행 명령은 실행 결과마다 알맞은 안내를 띄�
   expect(await toastAfter({ kind: "ran" })).toBeNull();
 });
 
-test("스크리너 실행 명령은 휴대폰 스크리너 탭을 연다", async () => {
-  await toastAfter({ kind: "ran" });
-  expect(useSelectionStore.getState().phoneTab).toBe("screener");
-  expect(defaultSearchCommands(DEFAULT_KEYS).some((command) => command.id === "screener-run")).toBe(true);
+test("스크리너 실행 명령은 폰 표면에서 PC 레이아웃을 바꾸지 않고 폰 스크리너를 연다", async () => {
+  useLayoutStore.getState().load(structuredClone(DEFAULT_LAYOUT));
+  const beforeWindows = structuredClone(useLayoutStore.getState().layout.windows);
+  const openScreener = vi.fn();
+  const unregister = registerPhoneSurface({ openStock: vi.fn(), openScreener });
+  try {
+    await toastAfter({ kind: "ran" });
+    expect(openScreener).toHaveBeenCalledTimes(1);
+    expect(useLayoutStore.getState().layout.windows).toEqual(beforeWindows);
+    expect(defaultSearchCommands(DEFAULT_KEYS).some((command) => command.id === "screener-run")).toBe(true);
+  } finally {
+    unregister();
+  }
 });
 
 test("모든 기본 명령에 묶음과 아이콘이 있고 같은 묶음 안에서는 아이콘 모양이 서로 다르다", () => {
@@ -64,4 +75,17 @@ test("배치 되돌리기 명령은 되돌릴 것이 없으면 알리고 단축�
   const paths: string[] = [];
   find("page-market").run({ queryClient: client, cellId: windowId("cell-0"), navigate: (path) => paths.push(path) });
   expect(paths).toEqual(["/market"]);
+});
+
+test("F24: 폰 surface 활성 중에는 데스크톱 전용 창 추가·배치 되돌리기 명령이 노출되지 않는다", () => {
+  const unregister = registerPhoneSurface({ openStock: vi.fn(), openScreener: vi.fn() });
+  try {
+    const ids = defaultSearchCommands(DEFAULT_KEYS).map((command) => command.id);
+    expect(ids.some((id) => id.startsWith("add-window-"))).toBe(false);
+    expect(ids).not.toContain("layout-undo");
+    expect(ids).not.toContain("watch-panel");
+    expect(ids).toContain("screener-run");
+  } finally {
+    unregister();
+  }
 });

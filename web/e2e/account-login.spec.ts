@@ -77,7 +77,7 @@ test.describe("1440×900", () => {
     await expect(naverButton.locator('svg[aria-hidden="true"]')).toHaveCount(1);
     const naverBox = await naverButton.boundingBox();
     expect(naverBox?.height).toBe(44);
-    await expect(page.getByText("네이버 로그인은 고유 식별자·닉네임·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다. Google 로그인은 고유 번호만 받습니다.")).toBeVisible();
+    await expect(page.getByText("Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.")).toBeVisible();
     await expect(page.getByText(/Google과 네이버는 서로 다른 계정/)).toBeVisible();
 
     await page.getByRole("button", { name: "Google로 로그인" }).click();
@@ -314,7 +314,7 @@ test.describe("휴대폰 폭", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await shot(page, "account-mismatch-phone.png");
     scenario.live.setAccount(SIGNED_IN);
-    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "계정 설정");
     await expect(dialog(page).getByText(ACCOUNT_ID.slice(0, 8), { exact: true })).toBeVisible();
     await shot(page, "account-menu-phone.png");

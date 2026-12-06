@@ -99,6 +99,8 @@ async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
     assert!(log_text.contains("IdP 로그인 실패"));
     assert!(!log_text.contains(private_email), "로그에 이메일이 있다");
     assert!(!audit_text.contains(private_email), "감사 로그에 이메일이 있다");
+    assert!(!log_text.contains("비밀닉네임"), "로그에 닉네임이 있다");
+    assert!(!audit_text.contains("비밀닉네임"), "감사 로그에 닉네임이 있다");
     secrets.retain(|secret| !secret.is_empty());
     assert!(secrets.contains(&code) && secrets.len() >= 9, "{secrets:?}");
     for secret in &secrets {

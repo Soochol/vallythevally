@@ -25,16 +25,52 @@ const SESSION_STARTS: readonly (readonly [number, MarketSession])[] = [
   [clockSec(15, 30), "nxtAfter"],
 ];
 
+export function isWeekendKst(unixSeconds: UnixSeconds): boolean {
+  const day = new Date((unixSeconds + KST_OFFSET_SECONDS) * 1000).getUTCDay();
+  return day === 0 || day === 6;
+}
+
 export function secondOfKstDay(unixSeconds: UnixSeconds): number {
   return (((Math.floor(unixSeconds) + KST_OFFSET_SECONDS) % DAY_SECONDS) + DAY_SECONDS) % DAY_SECONDS;
 }
 
-export function marketSession(unixSeconds: UnixSeconds): MarketSession {
-  if (!isMarketOpen(unixSeconds)) return "closed";
+export function isTradingHoursKst(unixSeconds: UnixSeconds): boolean {
+  const second = secondOfKstDay(unixSeconds);
+  return second >= clockSec(8, 0) && second < clockSec(20, 0);
+}
+
+function isMarketOpenForDay(unixSeconds: UnixSeconds, closedToday?: boolean): boolean {
+  if (closedToday === true) return false;
+  if (closedToday === false) return isTradingHoursKst(unixSeconds);
+  return isMarketOpen(unixSeconds);
+}
+
+export function marketSession(unixSeconds: UnixSeconds, closedToday?: boolean): MarketSession {
+  if (!isMarketOpenForDay(unixSeconds, closedToday)) return "closed";
   const second = secondOfKstDay(unixSeconds);
   let current: MarketSession = "preMarket";
   for (const [start, session] of SESSION_STARTS) {
     if (second >= start) current = session;
   }
   return current;
+}
+
+export function sessionLabelOf(session: MarketSession, closedToday: boolean): string {
+  if (session === "closed") return closedToday ? "휴장" : SESSION_LABEL.closed;
+  return SESSION_LABEL[session];
+}
+
+export interface MarketDayState {
+  closedToday: boolean;
+  openNow: boolean;
+  session: MarketSession;
+  sessionLabel: string;
+}
+
+export function describeMarketDay(nowSec: UnixSeconds, serverClosed?: boolean): MarketDayState {
+  const closedToday = serverClosed ?? isWeekendKst(nowSec);
+  const session = marketSession(nowSec, closedToday);
+  const openNow = session !== "closed";
+  const sessionLabel = sessionLabelOf(session, closedToday);
+  return { closedToday, openNow, session, sessionLabel };
 }

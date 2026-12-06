@@ -5,6 +5,7 @@ import type { AccumulateRuleModeInput } from "../src/api/generated/AccumulateRul
 import type { AccumulateRun } from "../src/api/generated/AccumulateRun";
 import type { AccumulateSettingsInput } from "../src/api/generated/AccumulateSettingsInput";
 import type { OrdersAccount } from "../src/api/generated/OrdersAccount";
+import { openPhoneMoreItem } from "./phone";
 import { expect, test, type Scenario } from "./harness";
 
 test.use({ clockStart: "20261130083000", viewport: { width: 1440, height: 900 } });
@@ -493,11 +494,10 @@ for (const theme of THEMES) {
 test.describe("390×844", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("390 폭에서 가로 넘침이 없고 더보기 시트에서 모으기에 진입한다", async ({ page, scenario }) => {
+  test("390 폭에서 가로 넘침이 없고 내 것 탭에서 모으기에 진입한다", async ({ page, scenario }) => {
     installAccumulateFixture(scenario, { rules: SAMPLE_RULES, runs: SAMPLE_RUNS });
     await page.goto("/market");
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "더보기", exact: true }).click();
-    await page.getByRole("dialog", { name: "더보기", exact: true }).getByRole("button", { name: "모으기", exact: true }).click();
+    await openPhoneMoreItem(page, "모으기");
     await expect(page).toHaveURL(/\/accumulate$/);
     await expect(page.getByTestId("accumulate-page")).toBeVisible();
     await expect(page.locator('[data-rule-id="r1"]')).toBeVisible();

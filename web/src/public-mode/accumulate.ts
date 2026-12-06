@@ -79,7 +79,7 @@ const SKIP_TEXT: Record<Extract<AccumulateRunReply, { type: "skipped" }>["reason
   rule_expired: "규칙 만료",
   bad_rule: "규칙 서명 확인 실패",
   out_of_range: "규칙 범위 밖",
-  cells_full: "게이트웨이 자리 없음",
+  cells_full: "연결 자리 없음",
 };
 
 export function runText(reply: AccumulateRunReply): string {

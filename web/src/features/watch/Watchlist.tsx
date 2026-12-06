@@ -32,7 +32,7 @@ import { Menu, type MenuItem } from "../menu/Menu";
 import { Kbd } from "../ui/Kbd";
 import { LIST_HEAD, ListHead } from "../list/ListHead";
 import { LIST_COLUMN_GAP } from "../list/listRow";
-import { columnTemplate, type WatchVariant } from "./columns";
+import { columnTemplate } from "./columns";
 import { GroupHead } from "./GroupHead";
 import { type GroupNaming, startGroup } from "./groupActions";
 import { applyWatchPackToList } from "./membershipActions";
@@ -58,9 +58,6 @@ import {
   sameSymbols,
   WATCH_FIRST_PAINT_HEIGHT,
   WATCH_GROUP_GAP,
-  WATCH_GROUP_HEAD_HEIGHT,
-  WATCH_PHONE_GROUP_HEAD_HEIGHT,
-  WATCH_PHONE_ROW_HEIGHT,
   type WatchSectionSlice,
   type WatchViewport,
 } from "./watchVirtual";
@@ -134,26 +131,8 @@ export function WatchPanel({ id }: { id: WindowId }) {
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead window={id} hidden={columnPlan.hidden} columnPlan={columnPlan} onNaming={onNaming} />
-      <WatchList variant="desktop" sender={id} editing={false} naming={naming} onNaming={onNaming} columns={columnPlan.shown} columnCount={columnPlan.count} scrollerRef={scroller} />
+      <WatchList sender={id} naming={naming} onNaming={onNaming} columns={columnPlan.shown} columnCount={columnPlan.count} scrollerRef={scroller} />
     </aside>
-  );
-}
-
-export function PhoneWatch() {
-  const shown = useSelectionStore((s) => s.phoneTab === "watch");
-  const [editing, setEditing] = useState(false);
-  const chosen = useUiStore((s) => s.prefs.watchColumns);
-  const [naming, onNaming] = useState<string | null>(null);
-  if (!shown) return null;
-  return (
-    <section aria-label="관심종목" className="fixed inset-x-0 bottom-[calc(var(--phone-tabs-h)+var(--safe-bottom))] top-[var(--safe-top)] z-30 hidden flex-col bg-bg pl-[var(--safe-left)] pr-[var(--safe-right)] phone:flex phone-land:bottom-0 phone-land:left-[calc(var(--phone-tabs-h)+var(--safe-left))] phone-land:pb-[var(--safe-bottom)] phone-land:pl-0">
-      <WatchHead window={null} hidden={NO_COLUMNS} onNaming={onNaming}>
-        <button type="button" className="tb-btn h-11 min-w-11 justify-center text-s" aria-pressed={editing} onClick={() => setEditing(!editing)}>
-          {editing ? "완료" : "편집"}
-        </button>
-      </WatchHead>
-      <WatchList variant="phone" sender={null} editing={editing} naming={naming} onNaming={onNaming} columns={editing ? NO_COLUMNS : chosen} columnCount={1} />
-    </section>
   );
 }
 
@@ -171,20 +150,20 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
   const [naming, setNaming] = useState<Naming | null>(null);
   const offline = useBeforeConnect() !== null;
   return (
-    <div className="flex h-[var(--win-head-h)] flex-none items-center gap-1 border-b border-line pl-1.5 pr-1 phone:h-[52px]">
+    <div className="flex h-[max(var(--win-head-h),calc(var(--ctrl-xs)+var(--s3)))] flex-none items-center gap-[var(--ctrl-gap-s)] border-b border-line pl-[var(--win-pad-xs)] pr-[var(--win-gap)] phone:h-[52px]">
       <h2 className="sr-only">관심종목</h2>
       {naming ? (
         <NameInput window={window} naming={naming} onDone={() => setNaming(null)} />
       ) : (
         <>
           <ListMenu window={window} list={list} hidden={hidden} columnPlan={columnPlan} onName={setNaming} onNaming={onNaming} />
-          <span className="flex-none text-s text-text-3">{list.symbols.length}종목</span>
-          {offline && <span className="min-w-0 shrink-[8] truncate border-l border-line pl-2 text-xs text-text-3">저장된 목록 · 시세 없음</span>}
+          <span className="flex-none text-[var(--ctrl-fs-s)] text-text-3">{list.symbols.length}종목</span>
+          {offline && <span className="min-w-0 shrink-[8] truncate border-l border-line pl-2 text-[var(--ctrl-fs-sub)] text-text-3">저장된 목록 · 시세 없음</span>}
           <span className="flex-1" />
           <WatchColumnPicker hidden={hidden} />
           <button
             type="button"
-            className="inline-flex h-7 flex-none items-center gap-1 rounded-m pl-1.5 pr-[9px] text-s font-[600] text-text shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--accent)] phone:h-11 phone:pl-[9px] phone:pr-3"
+            className="inline-flex h-[calc(var(--ctrl-xs)+var(--size-4))] flex-none items-center gap-1 rounded-m pl-[var(--ctrl-gap-s)] pr-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-s)] font-[600] text-text shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--accent)] phone:h-11 phone:pl-[9px] phone:pr-3"
             title={`${list.name}에 넣기 (종목 검색)`}
             aria-label="관심종목에 넣기"
             aria-haspopup="dialog"
@@ -262,14 +241,14 @@ function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { wind
       <button
         ref={button}
         type="button"
-        className="tb-btn h-7 min-w-0 max-w-full gap-1 px-1.5 phone:h-11 phone:min-w-11"
+        className="tb-btn h-[calc(var(--ctrl-xs)+var(--size-4))] min-w-0 max-w-full gap-1 px-[var(--ctrl-gap-s)] phone:h-11 phone:min-w-11"
         title="관심종목 목록과 열"
         aria-label={`관심종목 목록: ${list.name}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="truncate text-m font-[600]">{list.name}</span>
+        <span className="truncate text-[var(--ctrl-fs-m)] font-[600]">{list.name}</span>
         <ChevronIcon />
       </button>
       {open && <Menu label="관심종목 목록" items={items} onClose={close} root={root} className="absolute left-0 top-[calc(100%+4px)] max-h-[70vh] overflow-auto" />}
@@ -337,29 +316,21 @@ function NameInput({ window, naming, onDone }: { window: WindowId | null; naming
 
 
 interface WatchListProps extends GroupNaming {
-  variant: WatchVariant;
   sender: WindowId | null;
-  editing: boolean;
   columns: readonly WatchColumn[];
   columnCount: number;
   scrollerRef?: RefObject<HTMLDivElement | null>;
 }
 
-function WatchList({ variant, sender, editing, naming, onNaming, columns, columnCount, scrollerRef }: WatchListProps) {
-  const isFlow = variant === "desktop" && columnCount > 1;
+function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef }: WatchListProps) {
+  const isFlow = columnCount > 1;
   const list = useWindowWatchlist(sender);
   const panelPrefix = useId();
   const symbols = list.symbols;
   const collapsed = useUiStore((s) => s.prefs.collapsedWatchGroups);
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const windowVisible = useWindowVisible();
-  const onScreen = windowVisible && (variant === "desktop" ? desktop : !desktop);
-  const [swipedRow, setSwipedRow] = useState<string | null>(null);
-  const swipedRowRef = useRef<string | null>(null);
-  swipedRowRef.current = swipedRow;
-  useEffect(() => {
-    if (editing) setSwipedRow(null);
-  }, [editing]);
+  const onScreen = windowVisible && desktop;
   const localScroller = useRef<HTMLDivElement>(null);
   const scroller = scrollerRef ?? localScroller;
   const [focusRow, setFocusRow] = useState<WatchRowRef | null>(null);
@@ -401,32 +372,29 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
   }, [menu]);
   const preview = useMemo(() => createRowPreviewStore(), []);
   const selection = useMemo(() => createRowSelectionStore(), []);
-  const activePreview = variant === "desktop" ? preview : null;
-  const activeRow = useMemo(() => createActiveRowStore(watchActiveTarget(sender, activePreview?.get() ?? null, selection.get())), []);
-  useLayoutEffect(() => syncWatchActiveRows(activeRow, sender, activePreview, selection), [activeRow, sender, activePreview, selection]);
+  const activeRow = useMemo(() => createActiveRowStore(watchActiveTarget(sender, preview.get(), selection.get())), []);
+  useLayoutEffect(() => syncWatchActiveRows(activeRow, sender, preview, selection), [activeRow, sender, preview, selection]);
   const sections = useMemo(() => watchSections(list), [list]);
   const primedSymbols = useMemo(() => sections.flatMap((section) => section.symbols), [sections]);
 
   const density = useDensity();
   const desktopRowHeight = listRowHeightPx(density);
   const rowFontPx = densitySpec(density).rowFontPx;
-  const template = useMemo(() => ({ gridTemplateColumns: columnTemplate(variant, columns, rowFontPx) }), [variant, columns, rowFontPx]);
+  const template = useMemo(() => ({ gridTemplateColumns: columnTemplate("desktop", columns, rowFontPx) }), [columns, rowFontPx]);
 
   const [viewport, setViewport] = useState<WatchViewport>(() => ({
     top: 0,
     height: WATCH_FIRST_PAINT_HEIGHT,
-    rowHeight: variant === "phone" ? WATCH_PHONE_ROW_HEIGHT : desktopRowHeight,
-    headHeight: variant === "phone" ? WATCH_PHONE_GROUP_HEAD_HEIGHT : WATCH_GROUP_HEAD_HEIGHT,
+    rowHeight: desktopRowHeight,
+    headHeight: desktopRowHeight,
     groupGap: WATCH_GROUP_GAP,
   }));
 
   const measureViewport = useCallback(() => {
     const element = scroller.current;
     if (!element) return;
-    const rowHeight = variant === "phone"
-      ? WATCH_PHONE_ROW_HEIGHT
-      : parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || desktopRowHeight;
-    const headHeight = variant === "phone" ? WATCH_PHONE_GROUP_HEAD_HEIGHT : WATCH_GROUP_HEAD_HEIGHT;
+    const rowHeight = parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || desktopRowHeight;
+    const headHeight = rowHeight;
     const rawTop = Math.max(0, element.scrollTop);
     const top = isFlow ? Math.round(rawTop) : Math.floor(rawTop / rowHeight) * rowHeight;
     const height = element.clientHeight > 0 ? element.clientHeight : WATCH_FIRST_PAINT_HEIGHT;
@@ -435,7 +403,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
         ? prev
         : { top, height, rowHeight, headHeight, groupGap: WATCH_GROUP_GAP },
     );
-  }, [variant, desktopRowHeight, isFlow]);
+  }, [desktopRowHeight, isFlow]);
 
   useLayoutEffect(() => {
     measureViewport();
@@ -497,7 +465,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
 
   const needsMicro = columns.some(isMicroWatchColumn);
 
-  useWatchKeys({ enabled: variant === "desktop" && sender !== null && onScreen, sender, list, collapsed: effectiveCollapsed, scroller, preview, selection, flowPlan, revealOffscreen });
+  useWatchKeys({ enabled: sender !== null && onScreen, sender, list, collapsed: effectiveCollapsed, scroller, preview, selection, flowPlan, revealOffscreen });
   useEffect(() => (onScreen ? quoteBook.prime(primedSymbols) : undefined), [onScreen, primedSymbols]);
   useWatchWindowLease(onScreen, leasedSymbols, needsMicro);
 
@@ -544,8 +512,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
     if (targetSection) revealOffscreen(rowKey({ code: lastAdded, groupId: targetSection.group.id }));
   }, [list.id, symbols, sections, flowPlan, revealOffscreen]);
 
-  const clearSwipe = useCallback(() => setSwipedRow(null), []);
-  const drag = useWatchDrag({ list, variant, sender, scroller, onNaming, onFocusRow: setFocusRow, onClearSwipe: clearSwipe });
+  const drag = useWatchDrag({ list, sender, scroller, onNaming, onFocusRow: setFocusRow });
   const renderWatchRow = (code: string, sectionId: string, index: number) => {
     const key = rowKey({ code, groupId: sectionId });
     return (
@@ -557,14 +524,10 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
         index={index}
         columns={columns}
         template={template}
-        variant={variant}
         sender={sender}
         activeRow={activeRow}
         selection={selection}
-        editing={editing}
         menuOpen={menu !== null && menu.row.code === code && menu.row.groupId === sectionId}
-        swipeOpen={swipedRow === key}
-        onSwipeOpen={setSwipedRow}
         dropBefore={drag.isRowDropBefore(sectionId, code)}
         dragging={drag.dragged !== null && drag.dragged.code === code && drag.dragged.groupId === sectionId}
         onMoved={setFocusRow}
@@ -653,7 +616,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
             <div
               key={colIndex}
               data-watch-column-head={colIndex}
-              className={`grid min-w-0 flex-1 items-center px-3 ${LIST_HEAD} ${colIndex > 0 ? "border-l border-line" : ""}`}
+              className={`grid min-w-0 flex-1 items-center px-[var(--win-pad-x)] ${LIST_HEAD} ${colIndex > 0 ? "border-l border-line" : ""}`}
               style={{ ...template, columnGap: LIST_COLUMN_GAP, paddingLeft: grouped ? GROUPED_INDENT : undefined }}
             >
               <span>종목</span>
@@ -666,7 +629,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
           ))}
         </div>
       ) : (
-        <ListHead template={template} className="overflow-hidden [scrollbar-gutter:stable] phone:px-4" indent={grouped && variant === "desktop" ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
+        <ListHead template={template} className="overflow-hidden [scrollbar-gutter:stable] phone:px-4" indent={grouped ? GROUPED_INDENT : undefined} title="끌거나 Alt+↑↓로 순서를 바꿉니다">
           <span>종목</span>
           {columns.map((c) => (
             <span key={c} className="text-right">
@@ -709,10 +672,7 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
           role={grouped ? "group" : undefined}
           aria-label={grouped ? list.name : undefined}
           className={isFlow ? flowScrollClass : scrollClass}
-          onScroll={() => {
-            if (swipedRowRef.current !== null) setSwipedRow(null);
-            measureViewport();
-          }}
+          onScroll={measureViewport}
           onDragOverCapture={drag.scrollerDragOverCapture}
           onDragLeave={drag.scrollerDragLeave}
         >
@@ -798,7 +758,6 @@ function WatchList({ variant, sender, editing, naming, onNaming, columns, column
         <WatchRowMenu
           list={list}
           menu={menu}
-          variant={variant}
           sender={sender}
           selection={selection}
           root={scroller}

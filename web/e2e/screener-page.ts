@@ -10,8 +10,8 @@ export const storageSection = (page: Page) => systemSettingsDialog(page).getByRo
 export const runButton = (page: Page) => panel(page).getByRole("button", { name: /^(실행|실행 중|중지)$/ }).and(page.locator(":not([role=dialog] *)"));
 export const results = (page: Page) => panel(page).getByRole("region", { name: "결과" });
 export const excludedLine = (page: Page) => results(page).getByText(/^대상 \d+종목 · 빠짐: /);
-export const rows = (page: Page) => results(page).locator("tr[data-code]");
-export const rowOf = (page: Page, code: string) => results(page).locator(`tr[data-code="${code}"]`);
+export const rows = (page: Page) => results(page).locator("tr[data-code], tr[data-row]");
+export const rowOf = (page: Page, code: string) => results(page).locator(`tr[data-code="${code}"], tr[data-row="${code}"]`);
 export const editor = (page: Page, title: string) => page.getByRole("region", { name: "조건식 편집", exact: true }).or(page.getByRole("dialog", { name: title }));
 const toolbar = (page: Page) => page.getByRole("toolbar", { name: "차트 도구 막대" });
 export const pickVenue = (page: Page, venue: VenueName) => pickDesktopVenue(page, venue);
@@ -37,7 +37,7 @@ export async function waitForUpdateToFinish(page: Page) {
 export async function expectRows(page: Page, expected: readonly (readonly [code: string, name: string])[]) {
   await openResultDetails(page);
   await expect(rows(page)).toHaveCount(expected.length);
-  await expect.poll(() => rows(page).evaluateAll((li) => li.map((e) => e.getAttribute("data-code")))).toEqual(expected.map(([code]) => code));
+  await expect.poll(() => rows(page).evaluateAll((li) => li.map((e) => e.getAttribute("data-code") ?? e.getAttribute("data-row")))).toEqual(expected.map(([code]) => code));
   for (const [i, [, name]] of expected.entries()) {
     const row = rows(page).nth(i);
     await expect(row.locator("b")).toHaveText(name);

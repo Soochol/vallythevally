@@ -257,7 +257,7 @@ test("휴대폰 관심종목도 그룹으로 묶어 보이고 편집에서 그�
     { id: "B", name: "기타", symbols: ["005930", "086520", "000660"] },
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/?symbol=005930");
+  await page.goto("/");
   await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await expect(sheet.getByRole("button", { name: "반도체 1종목", exact: true })).toBeVisible();
@@ -451,7 +451,7 @@ test("휴대폰의 중복 소속 삭제 버튼은 선택한 그룹만 빼고 마
     { id: "B", name: "둘째", symbols: ["086520"] },
   ]);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/?symbol=005930");
+  await page.goto("/");
   await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
   const sheet = page.getByRole("region", { name: "관심종목", exact: true });
   await sheet.getByRole("button", { name: "편집", exact: true }).click();

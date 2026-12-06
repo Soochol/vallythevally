@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
+import { MINUS } from "../../lib/format";
 
 export type ChangeDirection = "up" | "down" | "flat";
 
@@ -29,10 +30,29 @@ export function PriceText({ children, direction, id }: { children: ReactNode; di
   return <span id={id} className={`block whitespace-nowrap text-right text-row font-[500] ${direction ? DIRECTION_TEXT[direction] : "text-text-price"}`}>{children}</span>;
 }
 
-export function RateBadge({ direction, children: signed, id, cell }: { direction: ChangeDirection; children: string; id?: string; cell?: string }) {
-  const magnitude = signed.replace(/^[+−]/, "");
+const SIGN_PREFIX = new RegExp(`^[+${MINUS}]`);
+
+export function stripSignPrefix(signed: string): string {
+  return signed.replace(SIGN_PREFIX, "");
+}
+
+export function RateBadge({ direction, children: signed, id, cell, className }: { direction: ChangeDirection; children: string; id?: string; cell?: string; className?: string }) {
+  const magnitude = stripSignPrefix(signed);
+  if (className) {
+    return (
+      <span id={id} data-cell={cell} data-direction={direction} className={className}>
+        <span aria-hidden="true">{RATE_MARK[direction] ? `${RATE_MARK[direction]} ${magnitude}` : magnitude}</span>
+        <span className="sr-only">{signed}</span>
+      </span>
+    );
+  }
   return (
-    <span id={id} data-cell={cell} data-direction={direction} className={`rate-badge inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end gap-0.5 whitespace-nowrap rounded-s px-1.5 text-right text-row-sub leading-none ${RATE_BADGE[direction]}`}>
+    <span
+      id={id}
+      data-cell={cell}
+      data-direction={direction}
+      className={`rate-badge inline-flex h-[var(--row-ctl-h)] w-full items-center justify-end gap-0.5 whitespace-nowrap rounded-s px-1.5 text-right text-row-sub leading-none ${RATE_BADGE[direction]}`}
+    >
       <span aria-hidden="true" className="inline-flex items-center gap-0.5">
         {RATE_MARK[direction] && <span className="text-row-sub leading-none">{RATE_MARK[direction]}</span>}
         <span>{magnitude}</span>

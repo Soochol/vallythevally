@@ -15,8 +15,16 @@ const screen: Screen = {
 const metadata = (page: Page) => results(page).getByLabel("결과 자료");
 
 async function openPanel(page: Page, width: number) {
-  if (width < 768) await openPhoneMoreItem(page, "스크리너");
-  else await openScreener(page);
+  if (width < 768) {
+    const back = page.getByRole("button", { name: "뒤로", exact: true });
+    if (await back.isVisible()) {
+      await back.click();
+      await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toBeVisible();
+    }
+    await openPhoneMoreItem(page, "스크리너");
+  } else {
+    await openScreener(page);
+  }
 }
 
 async function expectChart(page: Page, name: string) {
@@ -159,9 +167,15 @@ for (const { width, height } of surfaces) {
     await runButton(page).scrollIntoViewIfNeeded();
     await expect(runButton(page)).toBeInViewport();
     await expect(panel(page).getByLabel("KRX 일봉 저장소")).toHaveCount(0);
-    await expect(results(page).getByRole("button", { name: /^현재가 순으로 정렬/ })).toBeEnabled();
-    await results(page).getByRole("button", { name: /^현재가 순으로 정렬/ }).click();
-    await expect(results(page).getByRole("columnheader", { name: "현재가 순으로 정렬", exact: true })).toHaveAttribute("aria-sort", "descending");
+    const priceSortBtn = width < 768
+      ? results(page).getByRole("button", { name: "현재가", exact: true })
+      : results(page).getByRole("button", { name: /^현재가 순으로 정렬/ });
+    const priceSortHead = width < 768
+      ? results(page).getByRole("columnheader", { name: "현재가", exact: true })
+      : results(page).getByRole("columnheader", { name: "현재가 순으로 정렬", exact: true });
+    await expect(priceSortBtn).toBeEnabled();
+    await priceSortBtn.click();
+    await expect(priceSortHead).toHaveAttribute("aria-sort", "descending");
     expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
     scenario.reply("/api/screener/live", {
       body: { token: "0000000000000002.0000000000000002", cadence: "closed", nextCheckAt: null, result: currentResult() },

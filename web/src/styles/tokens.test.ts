@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { DENSITY_SCALE } from "../persist/density";
 import { THEME_KEYS } from "../persist/theme";
+import { CONTROL_DENSITY_TOKENS, parseControlDensityTable } from "./styleRules";
 import tokensCss from "./tokens.css?raw";
 import { COLOR_VISIONS, contrastRatio, deltaE2000, over, parseColor, parseThemeProperties, simulateCvd, type Rgba } from "./colorMath";
 
@@ -270,6 +272,27 @@ describe("공통 치수 토큰", () => {
     expect(["--r-s", "--r-m", "--r-l", "--r-pill"].map(token)).toEqual(["2px", "2px", "0px", "2px"]);
     expect(["--s1", "--s2", "--island-gap"].map(token)).toEqual(["2px", "4px", "6px"]);
     expect(["--ctl-xs", "--ctl-s", "--ctl-m", "--ctl-l"].map(token)).toEqual(["22px", "26px", "30px", "36px"]);
+  });
+
+  it("4묶음 조작 밀도 토큰이 단조 증가·하한·보통 상한·폰 셸 가드를 만족한다", () => {
+    const table = parseControlDensityTable(tokensCss, DENSITY_SCALE);
+    const micro = table.get("micro")!;
+    const ultra = table.get("ultra")!;
+    const compact = table.get("compact")!;
+    const normal = table.get("normal")!;
+    expect([micro["--ctrl-row"], ultra["--ctrl-row"], compact["--ctrl-row"], normal["--ctrl-row"]]).toEqual([24, 28, 32, 38]);
+    expect([micro["--ctrl-m"], ultra["--ctrl-m"], compact["--ctrl-m"], normal["--ctrl-m"]]).toEqual([26, 28, 30, 34]);
+    expect([micro["--ctrl-l"], ultra["--ctrl-l"], compact["--ctrl-l"], normal["--ctrl-l"]]).toEqual([28, 32, 36, 40]);
+    expect([micro["--ctrl-pop-w-sm"], ultra["--ctrl-pop-w-sm"], compact["--ctrl-pop-w-sm"], normal["--ctrl-pop-w-sm"]]).toEqual([220, 220, 220, 260]);
+    for (const capped of ["spacious", "relaxed", "max"] as const) {
+      expect(table.get(capped), capped).toEqual(normal);
+    }
+    for (const name of CONTROL_DENSITY_TOKENS) {
+      expect(micro[name], name).toBeLessThanOrEqual(ultra[name]);
+      expect(ultra[name], name).toBeLessThanOrEqual(compact[name]);
+      expect(compact[name], name).toBeLessThanOrEqual(normal[name]);
+    }
+    expect(tokensCss).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{[^}]*--ctrl-xs:\s*24px[^}]*--ctrl-s:\s*26px[^}]*--ctrl-m:\s*30px[^}]*--ctrl-l:\s*36px[^}]*--ctrl-row:\s*32px[^}]*--ctrl-pop-w-sm:\s*var\(--size-220\)/);
   });
 
   it("소프트 카드 다크·화이트 조형과 잉크 강조 토큰이 규격과 일치한다", () => {

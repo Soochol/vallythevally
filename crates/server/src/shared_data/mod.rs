@@ -95,6 +95,18 @@ pub struct SharedDataSettings {
 pub const DEFAULT_POLL: Duration = Duration::from_millis(1000);
 pub const DAILY_MICRO_FOLDER: &str = "daily-micro";
 const SHARED_FOLDER: &str = "shared";
+const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0100_0000_01b3;
+
+pub fn fnv1a_bucket(symbol: &str, buckets: usize) -> usize {
+    assert!(buckets > 0, "버킷 수는 1 이상이어야 합니다");
+    let mut hash = FNV_OFFSET_BASIS;
+    for byte in symbol.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    (hash % buckets as u64) as usize
+}
 
 pub fn daily_micro_dir(shared_dir: &Path) -> PathBuf {
     shared_dir.join(DAILY_MICRO_FOLDER)

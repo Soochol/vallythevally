@@ -32,6 +32,11 @@ import type { WindowId } from "../../layout/kinds";
 import { registerDrawingDepth, undoChartSettings } from "../../features/indicator-command/settingsHistory";
 import { createDrawingEditor, keepDrawingEditor } from "../../features/drawings/liveEditor";
 
+export interface DrawingSurfacePolicy {
+  readonly isEditable: () => boolean;
+  readonly isActive: () => boolean;
+}
+
 type TargetKey = DrawingTarget["key"];
 
 interface TargetBinding {
@@ -84,7 +89,7 @@ export class DrawingSurface implements ChartExtension {
   private scroll: { handleScroll: ReturnType<ChartHost["chart"]["options"]>["handleScroll"]; handleScale: ReturnType<ChartHost["chart"]["options"]>["handleScale"] } | null = null;
   private mirror = document.createElement("div");
   private lastMirror = "";
-  private editable = matchMedia(DESKTOP_QUERY).matches;
+  private editable = false;
   private raf: number | null = null;
   private paneLayers = new Map<IPaneApi<Time>, VLinePaneLayer>();
   private transient: (TransientShapes & { createdAt: number; key: TargetKey }) | null = null;
@@ -95,7 +100,13 @@ export class DrawingSurface implements ChartExtension {
   private readonly frameListeners = new Set<() => void>();
   private readonly targetListeners = new Set<() => void>();
 
-  constructor(readonly host: ChartHost, readonly cellId: WindowId, readonly sync: DrawingSync) {
+  constructor(
+    readonly host: ChartHost,
+    readonly cellId: WindowId,
+    readonly sync: DrawingSync,
+    private readonly policy?: DrawingSurfacePolicy,
+  ) {
+    this.editable = this.resolveEditable();
     this.edits = new DrawingEdits(sync, cellId, () => { const view = host.view(); return view ? { symbol: view.symbol, scope: this.newScope(), period: view.period } : null; });
     this.mirror.className = "drawing-mirror";
     this.mirror.setAttribute("aria-hidden", "true");
@@ -165,10 +176,12 @@ export class DrawingSurface implements ChartExtension {
     }));
     this.cleanup.push(useSelectionStore.subscribe((s, old) => { if (old.activeCell === this.cellId && s.activeCell !== this.cellId) this.reset(); }));
     this.cleanup.push(useUiStore.subscribe(() => this.refresh()));
-    const media = matchMedia(DESKTOP_QUERY);
-    const resize = () => { this.editable = media.matches; this.reset(); this.refresh(); };
-    media.addEventListener("change", resize);
-    this.cleanup.push(() => media.removeEventListener("change", resize));
+    if (!policy) {
+      const media = matchMedia(DESKTOP_QUERY);
+      const onMediaChange = () => this.syncEditable();
+      media.addEventListener("change", onMediaChange);
+      this.cleanup.push(() => media.removeEventListener("change", onMediaChange));
+    }
     const observer = new MutationObserver(() => this.refresh());
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-style"] });
     this.cleanup.push(() => observer.disconnect());
@@ -427,7 +440,24 @@ export class DrawingSurface implements ChartExtension {
     };
   }
 
-  private isActive() { return useSelectionStore.getState().activeCell === this.cellId; }
+  syncEditable(): void {
+    const next = this.resolveEditable();
+    if (next !== this.editable) {
+      this.editable = next;
+      this.reset();
+    }
+    this.refresh();
+  }
+
+  private resolveEditable(): boolean {
+    if (this.policy) return this.policy.isEditable();
+    return matchMedia(DESKTOP_QUERY).matches;
+  }
+
+  private isActive() {
+    if (this.policy) return this.policy.isActive();
+    return useSelectionStore.getState().activeCell === this.cellId;
+  }
   private cell() { return cellDrawing(useDrawingSession.getState(), this.cellId); }
   private liveTool() { const { tool, mode } = useDrawingSession.getState(); return this.isActive() ? { tool, mode } : { tool: null, mode: null }; }
 

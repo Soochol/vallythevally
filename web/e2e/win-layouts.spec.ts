@@ -233,7 +233,7 @@ test("레이아웃 메뉴를 키보드로 열고 이동·선택·닫기와 초�
   await expect(menu(page).getByRole("menuitem", { name: "이름 바꾸기", exact: true })).toBeFocused();
   await page.keyboard.press("End");
   await page.keyboard.press("ArrowUp");
-  await expect(menu(page).getByRole("menuitem", { name: "기본", exact: true })).toBeFocused();
+  await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitemradio", { name: "복기", exact: true })).toBeFocused();
   await page.keyboard.press("Enter");
@@ -290,7 +290,7 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
   await page.keyboard.press("ArrowDown");
   await expect(list("복기")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(item("기본")).toBeFocused();
+  await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
   for (const name of ["이름 바꾸기", "새 이름으로 저장", "지우기"]) {
@@ -304,7 +304,7 @@ test("↓↑는 레이아웃 목록 묶음과 관리 항목 사이를 오간다"
   await page.keyboard.press("ArrowUp");
   await expect(menu(page).getByRole("menuitem", { name: /^가지런히/ })).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(item("기본")).toBeFocused();
+  await expect(menu(page).getByRole("menuitem", { name: /새 레이아웃.*기본/ })).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(list("복기")).toBeFocused();
 });
@@ -522,4 +522,97 @@ test("다른 레이아웃을 가리키거나 포커스하면 구성 미리보기
   await expect(preview).toContainText("창 4");
   await expect(preview).toContainText("고래 체결");
   expect(previewRequests()).toHaveLength(1);
+});
+
+test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 목록 키보드 스크롤이 동작한다", async ({ page, scenario }) => {
+  const base = scenario.documents.layout();
+  const longName = "가나다라마바사아자차카타파하가나다라마바";
+  scenario.documents.saveLayout({ ...base, name: longName, revision: 1 });
+  for (let i = 2; i <= 9; i += 1) {
+    scenario.documents.saveLayout({
+      ...base,
+      id: `01900000-0000-7000-8000-0000000009${String(i).padStart(2, "0")}`,
+      name: `레이아웃 ${i}`,
+      revision: 1,
+    });
+  }
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+
+  await page.evaluate(() => {
+    document.documentElement.setAttribute("data-style", "bento");
+  });
+  const pillOverflow = await page.locator(".ws-cluster .ws-pill").evaluate((el) => getComputedStyle(el).overflow);
+  expect(pillOverflow).toBe("visible");
+
+  await trigger(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(trigger(page)).toBeFocused();
+  const pillStyle = await trigger(page).evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { outlineStyle: s.outlineStyle, outlineWidth: s.outlineWidth };
+  });
+  expect(pillStyle.outlineStyle).toBe("solid");
+  expect(pillStyle.outlineWidth).toBe("2px");
+
+  await page.keyboard.press("Enter");
+  await expect(menu(page)).toBeVisible();
+  await page.keyboard.press("Tab");
+  const openWindowsBtn = topbar(page).getByRole("button", { name: /^열린 창/ });
+  await expect(openWindowsBtn).toBeFocused();
+  const chipStyle = await openWindowsBtn.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { radius: s.borderRadius, outlineStyle: s.outlineStyle, outlineWidth: s.outlineWidth };
+  });
+  expect(chipStyle.radius).toBe("0px");
+  expect(chipStyle.outlineStyle).toBe("solid");
+  expect(chipStyle.outlineWidth).toBe("2px");
+
+  await trigger(page).click();
+  await expect(menu(page)).toBeVisible();
+
+  const kbdBorderWidth = await menu(page).locator("kbd.ws-idx").first().evaluate((el) => getComputedStyle(el).borderTopWidth);
+  expect(kbdBorderWidth).toBe("1px");
+
+  const wideBg = await menu(page).locator(".ws-mm-box[data-wide]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+  expect(wideBg).not.toContain("/");
+  expect(wideBg).not.toMatch(/^rgba\(/);
+
+  const curRowMetrics = await menu(page).evaluate((el) => {
+    const info = el.querySelector<HTMLElement>(".ws-cur-info")!.getBoundingClientRect();
+    const acts = el.querySelector<HTMLElement>(".ws-cur-acts")!.getBoundingClientRect();
+    const nameEl = el.querySelector<HTMLElement>(".ws-cur-name")!;
+    return {
+      actsTop: acts.top,
+      infoBottom: info.bottom,
+      nameScrollW: nameEl.scrollWidth,
+      nameClientW: nameEl.clientWidth,
+    };
+  });
+  expect(curRowMetrics.actsTop).toBeLessThan(curRowMetrics.infoBottom);
+  expect(curRowMetrics.nameScrollW).toBeGreaterThan(curRowMetrics.nameClientW);
+
+  const list = listGroup(page);
+  for (let i = 0; i < 8; i += 1) {
+    await page.keyboard.press("ArrowDown");
+  }
+  const focusedInView = await list.evaluate((el) => {
+    const active = document.activeElement as HTMLElement | null;
+    if (!active) return null;
+    const listRect = el.getBoundingClientRect();
+    const itemRect = active.getBoundingClientRect();
+    return {
+      scrollTop: el.scrollTop,
+      topOk: itemRect.top >= listRect.top - 1,
+      bottomOk: itemRect.bottom <= listRect.bottom + 1,
+    };
+  });
+  expect(focusedInView).not.toBeNull();
+  expect(focusedInView!.scrollTop).toBeGreaterThan(0);
+  expect(focusedInView!.topOk).toBe(true);
+  expect(focusedInView!.bottomOk).toBe(true);
 });
