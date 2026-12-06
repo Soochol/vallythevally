@@ -67,6 +67,7 @@ const EXPECTED_WS: &[(u32, Category)] = &[
     (1, ControlRejected),
     (8005, TokenInvalid),
     (8031, AuthBlocked),
+    (8050, AuthBlocked),
     (8103, AuthBlocked),
     (100013, ControlRejected),
     (105110, RateLimit),
@@ -95,7 +96,7 @@ fn every_listed_code_has_one_rule_and_the_expected_category() {
         assert_eq!(classify(Rest(code)), want, "[{code}]");
     }
     let ws_rows = CODE_TABLE.iter().filter(|(k, _)| matches!(k, WsControl(_))).count();
-    assert_eq!(ws_rows, EXPECTED_WS.len(), "WS 11개와 추정 후보 6개");
+    assert_eq!(ws_rows, EXPECTED_WS.len(), "WS 12개와 추정 후보 6개");
     for &(code, want) in EXPECTED_WS {
         assert_eq!(classify(WsControl(code)), want, "WS {code}");
     }
@@ -399,4 +400,15 @@ fn issue_failures_keep_no_message() {
     let body = r#"{"return_code": 3, "return_msg": "실패[8002:FAKE-APPKEY-err-1111]"}"#;
     let f = judge(ApiId::Au10001, 200, body).unwrap_err();
     assert!(!format!("{f} {f:?}").contains("FAKE-APPKEY"), "{f:?}");
+}
+
+#[test]
+fn ws_control_8050_is_official_auth_blocked() {
+    assert_eq!(rule(WsControl(8050)), Some(Known(AuthBlocked, Official)));
+    assert_eq!(classify(WsControl(8050)), AuthBlocked);
+    for msg in ["인증에 실패했습니다[8050:지정단말기 인증 실패]", "인증에 실패했습니다 (CODE=8050)"] {
+        let reply = json!({"return_code": 3, "return_msg": msg});
+        let rejection = judge_ws_ack(reply.as_object().unwrap()).unwrap_err();
+        assert_eq!(rejection, WsRejection { category: AuthBlocked, return_code: Some(3), detail: Some(8050) }, "{msg}");
+    }
 }

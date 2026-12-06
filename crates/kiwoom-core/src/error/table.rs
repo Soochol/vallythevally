@@ -132,6 +132,7 @@ pub const CODE_TABLE: &[(CodeKey, Rule)] = &[
     (WsControl(1), Known(ControlRejected, Official)),
     (WsControl(8005), Known(TokenInvalid, Official)),
     (WsControl(8031), Known(AuthBlocked, Official)),
+    (WsControl(8050), Known(AuthBlocked, Official)),
     (WsControl(8103), Known(AuthBlocked, Official)),
     (WsControl(900004), Known(InvalidRequest, Official)),
     (WsControl(105112), Known(ControlRejected, Observed)),
