@@ -172,7 +172,7 @@ async fn reject_limit(mut socket: WebSocket) {
     let _ = tokio::time::timeout(SEND_TIMEOUT, socket.send(Message::Close(Some(CloseFrame { code, reason: reason.into() })))).await;
 }
 
-fn close_code(reason: FeedCloseReason) -> (u16, &'static str) {
+pub fn close_code(reason: FeedCloseReason) -> (u16, &'static str) {
     match reason {
         FeedCloseReason::SlowConsumer => (4008, "slow_consumer"),
         FeedCloseReason::TicketExpired => (4001, "ticket_expired"),
