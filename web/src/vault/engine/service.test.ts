@@ -535,6 +535,75 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(r.storeOpens()).toBe(2);
   });
 
+  test("F50 잠긴 사이 서버에서 풀린 주문은 다시 열 때 새 탭에 재생하지 않고, 있던 탭의 울타리는 풀림 알림으로 푼다", async () => {
+    const r = rig({ keys: [STORED_A], switchOn: true });
+    const a = new FakeAppPort();
+    const controlA = await r.start(a);
+    await settle();
+    r.emit({ type: "order_unresolved", key: KEY_ORDER, command: PLACE } as EngineEvent);
+    await flushMicrotasks();
+    await r.sendControl(controlA, { type: "lock" });
+    r.audit.open = { orders: [], claimed: [] };
+    const b = new FakeAppPort();
+    await r.attach(new FakeControl(), b);
+    await settle();
+    expect(b.types()).toContain("ready");
+    expect(b.got.filter((message) => message.type === "order_event" && message.event.type === "order_unresolved")).toEqual([]);
+    expect(a.got).toContainEqual({ type: "order_event", event: { type: "order_cleared", key: KEY_ORDER } });
+  });
+
+  test("F62 다시 열 때 주문 데스크가 서버 목록을 다 읽은 뒤에야 ready와 재생을 보낸다", async () => {
+    const r = rig({ keys: [STORED_A], switchOn: true });
+    const a = new FakeAppPort();
+    const controlA = await r.start(a);
+    await settle();
+    await r.sendControl(controlA, { type: "lock" });
+    let release!: (list: OrderIntentOpenList | null) => void;
+    r.audit.unresolved = () => new Promise<OrderIntentOpenList | null>((resolve) => (release = resolve));
+    const b = new FakeAppPort();
+    const attaching = r.attach(new FakeControl(), b);
+    await settle();
+    expect(b.types()).not.toContain("ready");
+    release({ orders: [], claimed: [] });
+    await attaching;
+    await settle();
+    expect(b.types()).toContain("ready");
+  });
+
+  test("F66 엔진이 키를 읽는 사이 잠기고 바로 다시 열리면 적재는 ready를 보내지 않고, 다시 연 쪽이 키와 서버 목록을 다 읽은 뒤 모두에게 보낸다", async () => {
+    const r = rig({ keys: [STORED_A], switchOn: true });
+    let releaseList!: (list: OrderIntentOpenList | null) => void;
+    r.audit.unresolved = () => new Promise<OrderIntentOpenList | null>((resolve) => (releaseList = resolve));
+    const readKeys = r.store.keys;
+    let control!: FakeControl;
+    let reopening: Promise<void> | null = null;
+    const b = new FakeAppPort();
+    r.store.keys = () =>
+      readKeys().then(async (keys) => {
+        if (reopening === null) {
+          await r.sendControl(control, { type: "lock" });
+          reopening = r.attach(new FakeControl(), b);
+        }
+        return keys;
+      });
+    const a = new FakeAppPort();
+    control = new FakeControl();
+    await r.attach(control, a);
+    await r.sendControl(control, { type: "module", bytes: new ArrayBuffer(8) });
+    await settle();
+    expect(a.types()).not.toContain("ready");
+    expect(b.types()).not.toContain("ready");
+    releaseList({ orders: [], claimed: [] });
+    await reopening;
+    await settle();
+    for (const port of [a, b]) {
+      const readyAt = port.types().indexOf("ready");
+      expect(readyAt).toBeGreaterThanOrEqual(0);
+      const keys = port.got.slice(readyAt).find((message) => message.type === "keys") as Extract<WorkerToApp, { type: "keys" }>;
+      expect(keys.keys.map((key) => key.alias)).toEqual(["주"]);
+    }
+  });
+
   test("새로 붙은 탭은 409 뒤 되살린 주문을 명령과 함께 다시 받는다", async () => {
     const r = rig({ keys: [STORED_A], switchOn: true });
     const a = new FakeAppPort();

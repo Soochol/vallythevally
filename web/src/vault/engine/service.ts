@@ -279,11 +279,15 @@ export class EngineService {
         this.locked = false;
         return this.askModule(control, appPort);
       case "running":
-        await (this.locked ? this.reopen() : this.keysLoading);
-        if (!this.appPorts.has(appPort)) return;
         this.unreadyApps.add(appPort);
+        if (this.locked) void this.reopen();
+        await this.settleOpening();
         if (!this.locked) this.readyUnready();
     }
+  }
+
+  private async settleOpening(): Promise<void> {
+    for (let loading = this.keysLoading; loading !== null; loading = this.keysLoading) await loading;
   }
 
   private readyUnready(): void {
@@ -300,11 +304,7 @@ export class EngineService {
     const epoch = this.lockEpoch;
     this.locked = false;
     this.orderDesk?.beginStarting();
-    return this.loadKeys(
-      this.reloadKeys(true).then(() => {
-        if (this.lockEpoch === epoch && !this.locked) void this.orderDesk?.start();
-      }),
-    );
+    return this.loadKeys(this.reloadKeys(true).then(() => (this.lockEpoch === epoch && !this.locked ? this.orderDesk?.start() : undefined)));
   }
 
   private loadKeys(work: Promise<void>): Promise<void> {
@@ -388,6 +388,9 @@ export class EngineService {
       epochNow: () => this.epochNow(),
     });
     this.stage = { name: "running", engine };
+    for (const waiter of waitingApps) {
+      if (this.appPorts.has(waiter)) this.unreadyApps.add(waiter);
+    }
     if (!this.vaultSubscribed) {
       this.vaultSubscribed = true;
       this.deps.onVaultChange?.((signal) => {
@@ -402,12 +405,9 @@ export class EngineService {
       this.orderDesk.beginStarting();
       await this.loadKeys(this.reloadKeys(false));
     }
-    for (const waiter of waitingApps) {
-      if (this.appPorts.has(waiter)) this.unreadyApps.add(waiter);
-    }
-    if (this.locked) return;
+    if (this.locked || this.lockEpoch !== lockEpoch) return;
     this.readyUnready();
-    if (this.lockEpoch === lockEpoch) void this.orderDesk.start();
+    void this.orderDesk.start();
   }
 
   private replay(port: AppPort): void {
