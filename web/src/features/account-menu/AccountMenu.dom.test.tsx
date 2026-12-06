@@ -73,6 +73,16 @@ test("로그아웃은 한 단계 확인을 거치고 취소하면 메뉴로 돌�
   expect(screen.getByRole("menuitem", { name: "로그아웃" })).toBeTruthy();
 });
 
+test("로컬 모드 로그아웃 확인은 키체인 보관과 모순 없는 문구를 보인다", () => {
+  useServerModeStore.setState({ kind: "local" });
+  openMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name: "로그아웃" }));
+  const confirm = screen.getByRole("alertdialog", { name: "로그아웃 확인" });
+  expect(confirm.textContent).toContain("이 기기의 로그인과 주문 연결이 끝납니다. 키는 이 PC 키체인에 남습니다.");
+  expect(confirm.textContent).not.toContain("브라우저 금고");
+  expect(confirm.textContent).not.toMatch(/게이트웨이|키움|한투|점검/);
+});
+
 test("직접 정한 닉네임이 바뀌면 아바타 이니셜과 메뉴 제목이 갱신된다", () => {
   openMenu();
   expect(screen.getByTestId("account-menu-button").querySelector(".acct-avatar-text")).toBeNull();

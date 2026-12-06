@@ -66,7 +66,7 @@ test("s.kiwoom이 null이고 s.status가 KIS 스냅샷이면 로딩 화면을 �
   const { client } = renderWithProviders(<SetupWizard />);
   expect(screen.getByText("연결 상태를 불러오는 중입니다")).toBeTruthy();
 
-  await waitFor(() => expect(screen.getByRole("heading", { name: "증권사 포털에서 키를 받고 IP를 등록합니다" })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole("heading", { name: "키움 포털에서 키를 받고 IP를 등록합니다" })).toBeTruthy());
   client.clear();
 });
 
@@ -90,7 +90,7 @@ test("로컬 8050 뒤 issueIntervalWait(needsAcknowledgement=true)는 8050 확�
   useKiwoomLinkStore.setState({ kiwoom: waitAfter8050, status: waitAfter8050 });
   const { client } = renderWithProviders(<SetupWizard />);
 
-  expect(screen.getByRole("heading", { name: "증권사가 이 IP를 거절했습니다 (8050)" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "키움이 이 IP를 거절했습니다 (8050)" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "내 공인 IP 확인" }));
   expect(await screen.findByText("198.51.100.8")).toBeTruthy();
 

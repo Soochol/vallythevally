@@ -28,7 +28,10 @@ const VARIANTS = {
   sheet: { itemRole: undefined, themeRole: undefined, themeSelection: "pressed", showKeyHints: false, showHotkeySheet: false },
 } as const;
 
-export const LOGOUT_WARNING = "이 기기의 로그인과 주문 연결이 끝납니다. 브라우저 금고의 키는 남습니다.";
+export const LOGOUT_WARNING = {
+  browser_vault: "이 기기의 로그인과 주문 연결이 끝납니다. 브라우저 금고의 키는 남습니다.",
+  keychain: "이 기기의 로그인과 주문 연결이 끝납니다. 키는 이 PC 키체인에 남습니다.",
+} as const;
 
 export function moveMenuFocus(root: HTMLElement | null, key: string): boolean {
   if (root === null) return false;
@@ -89,7 +92,7 @@ export function AccountMenuBody({ view, onDone, panel, showReplay = true, sheet 
   if (confirmingLogout) {
     return (
       <section role="alertdialog" aria-label="로그아웃 확인" className="acct-confirm" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); cancelConfirm(); } }}>
-        <p className="text-m">{LOGOUT_WARNING}</p>
+        <p className="text-m">{LOGOUT_WARNING[key.storage]}</p>
         {command.error && <p role="alert" className="text-m text-danger">{command.error}</p>}
         <div className="acct-confirm-actions">
           <button type="button" className="btn" autoFocus disabled={command.busy} onClick={cancelConfirm}>취소</button>

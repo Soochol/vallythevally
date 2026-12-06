@@ -90,7 +90,7 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-test("key_rejected 뒤 키를 다시 저장하면 4단계에서 게이트웨이에 연결 버튼이 복구되고, gateway_key_untrusted는 2번째 단계를 fail로 표시한다", async () => {
+test("key_rejected 뒤 키를 다시 저장하면 4단계에서 주문 서버에 연결 버튼이 복구되고, gateway_key_untrusted는 2번째 단계를 fail로 표시한다", async () => {
   const cleanupMetas = installVaultMetas();
   try {
     stubFetch(({ pathname }) => {

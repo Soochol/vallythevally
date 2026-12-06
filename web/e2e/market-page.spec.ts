@@ -91,7 +91,7 @@ test("누가 사고 파나 칸에 네 주체의 막대와 누적선이 있다", 
   await expect(flow.getByRole("img", { name: "장중 누적선" })).toBeVisible();
 });
 
-test("업종 칸을 누르면 수급이 보이고 장중 키움 테마 전환과 주도 종목 차트 이동이 된다", async ({ page }) => {
+test("업종 칸을 누르면 수급이 보이고 장중 테마 전환과 주도 종목 차트 이동이 된다", async ({ page }) => {
   await page.goto("/market");
   const sectorCard = await revealCard(page, "업종 지도");
   const [sector] = SECTOR_NAMES.kospi;
@@ -534,7 +534,7 @@ test.describe("1440×900 격자", () => {
     expect(after).toEqual(before);
   });
 
-  test("업종 지도를 주도 종목이 많은 8개 장중 키움 테마로 전환해도 아래 카드의 y가 변하지 않는다", async ({ page, scenario }) => {
+  test("업종 지도를 주도 종목이 많은 8개 장중 테마로 전환해도 아래 카드의 y가 변하지 않는다", async ({ page, scenario }) => {
     const eightWrappedThemes = Array.from({ length: 8 }, (_, idx) => ({
       code: `30${idx}`,
       name: `긴이름테마 ${idx + 1}`,
@@ -622,7 +622,7 @@ test("범위 전환 중 파생·VI·프로 응답이 대기 중이면 이전 범
   await expect(card(page, "창구·호가 압력").getByRole("region", { name: "매수 압력 상위" })).toContainText("알테오젠");
 });
 
-test("한투 단독 원천에서는 VI 발동과 장중 키움 테마가 요청 없이 미지원 안내를 보이고 실시간 전환 시 즉시 바뀐다", async ({ page, scenario }) => {
+test("한투 단독 원천에서는 VI 발동과 장중 테마가 요청 없이 미지원 안내를 보이고 실시간 전환 시 즉시 바뀐다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_MARKET_SOURCE;
   serveMarketRankings(scenario);
   await page.goto("/market");
@@ -647,7 +647,7 @@ test("한투 단독 원천에서는 VI 발동과 장중 키움 테마가 요청 
   await expect(sector.getByTestId("feed-unavailable")).toBeVisible();
 });
 
-test("장중 키움 테마 주도 종목 검색 실패는 토스트로 알리고 동시 클릭 경합에서 이전 응답이 차트를 덮어쓰지 않는다", async ({ page, scenario }) => {
+test("장중 테마 주도 종목 검색 실패는 토스트로 알리고 동시 클릭 경합에서 이전 응답이 차트를 덮어쓰지 않는다", async ({ page, scenario }) => {
   const pageErrors: string[] = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
 

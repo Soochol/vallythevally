@@ -52,11 +52,11 @@ export function RecoveryCard({
     const canRetry = ipChecked && lockChecked && !waiting && !busy;
     return (
       <section role="alert" aria-label="연결 실패 복구" className="flex flex-col gap-3 rounded-m border border-danger bg-danger-soft p-4">
-        <h3 className="text-m font-semibold text-text">증권사가 이 IP를 거절했습니다 (8050)</h3>
+        <h3 className="text-m font-semibold text-text">키움이 이 IP를 거절했습니다 (8050)</h3>
         <p className="text-s text-text-2">
           {mode === "public"
-            ? "증권사 포털 지정단말기에 주문 서버 출구 IP가 등록되지 않았습니다."
-            : "증권사 포털 지정단말기에 이 PC의 공인 IP가 등록되지 않았습니다."}{" "}
+            ? "키움 포털 지정단말기에 주문 서버 출구 IP가 등록되지 않았습니다."
+            : "키움 포털 지정단말기에 이 PC의 공인 IP가 등록되지 않았습니다."}{" "}
           8050은 계정 단위 잠금으로 번질 수 있어 자동으로 다시 시도하지 않습니다.
         </p>
         <div className="flex flex-wrap items-center gap-2">

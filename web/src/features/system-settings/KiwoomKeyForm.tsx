@@ -38,12 +38,12 @@ export function KiwoomKeyForm({ status, command, onSaved, onOpenIpHelp, onEditin
     onSaved();
   };
   const remove = async () => {
-    if (!(await confirmAction("저장한 증권사 키를 지웁니다", { action: "키 지우기", danger: true }))) return;
+    if (!(await confirmAction("저장한 키움 키를 지웁니다", { action: "키 지우기", danger: true }))) return;
     await command.run(() => deleteKiwoomKey(queryClient));
   };
 
   return (
-    <section aria-label="증권사 키" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+    <section aria-label="키움 키" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
       <div className="flex items-center gap-2">
         <h3 className="text-m font-semibold">키</h3>
         {status.keySource === "env" && <Badge>.env에서 읽음 · 읽기 전용</Badge>}
@@ -109,7 +109,7 @@ export function ReadOnlyRow({ label, value }: { label: string; value: string }) 
 
 function MockKeyNotice({ target }: { target: SystemSettings["kiwoomTarget"] | undefined }) {
   return (
-    <section aria-label="증권사 키" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+    <section aria-label="키움 키" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
       <h3 className="text-m font-semibold">키</h3>
       <p className="text-s text-text-3">접속 대상: {target ? `${target.kind === "kiwoom" ? "키움 모의투자" : "로컬 시험 서버"}${target.host ? ` · ${target.host}` : ""} (고정)` : "—"}</p>
       <p className="text-m text-text" data-testid="mock-key-notice">{MOCK_KEY_NOTICE}</p>

@@ -129,7 +129,7 @@ test.describe("처음 설정과 계정 화면", () => {
     await wizard(page).getByRole("button", { name: "저장" }).click();
     await expect(current(page)).toContainText("3. 연결 테스트");
     await expect(wizardPrimaries(page)).toHaveCount(1);
-    await expect(wizard(page).getByRole("button", { name: "증권사에 연결" })).toHaveClass(/btn-primary/);
+    await expect(wizard(page).getByRole("button", { name: "키움에 연결" })).toHaveClass(/btn-primary/);
 
     scenario.live.link(CONNECTED_KIWOOM);
     await expect(wizardPrimaries(page)).toHaveCount(1);
@@ -145,7 +145,7 @@ test.describe("처음 설정과 계정 화면", () => {
     await page.goto("/");
     await expect(current(page)).toContainText("3. 연결 테스트");
     await expect(wizardPrimaries(page)).toHaveCount(1);
-    await expect(wizard(page).getByRole("button", { name: "증권사에 연결" })).toHaveClass(/btn-primary/);
+    await expect(wizard(page).getByRole("button", { name: "키움에 연결" })).toHaveClass(/btn-primary/);
 
     await wizard(page).getByRole("button", { name: "이전" }).click();
     await expect(current(page)).toContainText("2. 키 입력");
