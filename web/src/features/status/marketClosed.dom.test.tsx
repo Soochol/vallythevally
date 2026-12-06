@@ -196,6 +196,41 @@ describe("F14·F11: 주말 open override(스냅샷 전·금요일 시각·20시 
   });
 });
 
+describe("F4·F22: 영업일 08:00 장 시작 전환 및 장중 재조회 실패 시 신선도 stale 유지", () => {
+  test("영업일(serverClosed=false) 08:00 장 시작 전환과 장중 재조회 500 실패로 캐시 phase=closed가 남아도 장전/정규장과 받지 못함(stale) 경고를 유지한다", () => {
+    const openMs = Date.parse("2026-11-09T08:02:00+09:00");
+    vi.setSystemTime(openMs);
+    const openSec = Math.floor(openMs / 1000);
+    const prevClose = kstSec("2026-11-06T19:59:47");
+    const resolved = { phase: "closed" as const, receivedAt: prevClose, failed: true };
+    useServerModeStore.setState({ kind: "public", marketClosedToday: false });
+
+    const preMarketView = resolveMarketFreshnessView(resolved, openSec, false);
+    expect(preMarketView).toEqual({ kind: "live", phase: "preMarket", sessionLabel: "장전", receivedAt: prevClose });
+
+    const intradaySec = kstSec("2026-11-09T10:05:00");
+    expect(resolveMarketFreshnessView(resolved, intradaySec, false)).toEqual({
+      kind: "live",
+      phase: "regular",
+      sessionLabel: "정규장",
+      receivedAt: prevClose,
+    });
+
+    renderWithQuery(
+      <>
+        <TopbarClock />
+        <Freshness clock={{ receivedAt: resolved.receivedAt, live: undefined, failed: resolved.failed }}>
+          <span>장전</span>
+        </Freshness>
+      </>,
+    );
+    expect(screen.getByTestId("topbar-clock").textContent).toContain("장전");
+    const freshness = screen.getByRole("status", { name: "자료 신선도" });
+    expect(freshness.getAttribute("data-tone")).toBe("stale");
+    expect(freshness.textContent).toContain("받지 못함");
+  });
+});
+
 describe("F9: 하단 StatusBar MarketClock은 휴장 달력과 주말 open override를 반영한다", () => {
   test("평일 공휴일과 주말에는 휴장, 주말 open override에는 정규장을 보인다", () => {
     const holidayMs = Date.parse("2026-11-09T10:00:00+09:00");

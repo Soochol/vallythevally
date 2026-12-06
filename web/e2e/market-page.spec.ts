@@ -1529,13 +1529,17 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).toContainText("휴장 · 11/06 마감 기준");
       expect(modeCalls).toBe(1);
 
-      await page.clock.runFor(15_000);
+      await page.clock.pauseAt(await page.evaluate(() => Date.now() + 2_000));
+      for (let tick = 0; tick < 15 && modeCalls < 2; tick += 1) {
+        await page.clock.runFor(1_000);
+      }
       await expect.poll(() => modeCalls).toBe(2);
       await expect(freshness).toHaveAttribute("data-tone", "closed");
       await expect(freshness).toContainText("휴장 · 11/06 마감 기준");
       await expect(freshness).not.toContainText("받지 못함");
       await expect(freshness).not.toContainText("정규장");
       const clock = page.getByRole("toolbar", { name: "페이지 도구 막대" }).getByTestId("topbar-clock");
+      await expect(clock).toHaveAttribute("data-session", "closed");
       await expect(clock.locator(".topbar-clock-session")).toHaveText("휴장");
     });
   });
@@ -1591,6 +1595,45 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await expect(freshness).toHaveAttribute("data-tone", "closed");
       await expect(freshness).toContainText("장 마감 · 11/07 마감 기준");
       await expect(freshness).not.toContainText("휴장");
+    });
+  });
+
+  test.describe("F22 영업일 08:00 장 시작 전환 및 재조회 실패 2026-11-09 07:59:50 KST", () => {
+    test.use({ clockStart: "20261109075950", viewport: { width: 1440, height: 900 } });
+
+    test("영업일(marketClosedToday=false)에 08:00을 넘겨 재조회가 500 실패해도 캐시 phase=closed에 고착되지 않고 장전과 받지 못함 경고를 띄운다", async ({ page, scenario }) => {
+      scenario.publicMode.enable({ provider: "google", createdAt: 1_700_000_000 });
+      const fridayClose = Math.floor(Date.parse("2026-11-06T19:59:47+09:00") / 1000);
+      scenario.reply("/api/server-mode", { body: { mode: "public", marketClosedToday: false } });
+      let failRefetch = false;
+      for (const market of ["kospi", "kosdaq"] as const) {
+        const base = marketOverviewBaseline(new URL(`http://host/api/market-overview/index?market=${market}`), "GET")!.body as {
+          context: Record<string, unknown>;
+        };
+        scenario.on(
+          (url) => url.pathname === "/api/market-overview/index" && url.searchParams.get("market") === market,
+          () =>
+            failRefetch
+              ? { status: 500, body: { error: { code: "internal", message: "일시 오류", reason: null, retryAt: null, manualActionRequired: false } } }
+              : { body: { ...base, context: { ...base.context, phase: "closed", receivedAt: fridayClose } } },
+        );
+      }
+      await page.clock.install({ time: scenario.now });
+      await page.goto("/market");
+
+      const freshness = page.getByRole("status", { name: "자료 신선도" });
+      await expect(freshness).toHaveAttribute("data-tone", "closed");
+      await expect(freshness).toContainText("장 마감 · 11/06 마감 기준");
+
+      failRefetch = true;
+      await page.clock.pauseAt(Date.parse("2026-11-09T08:02:00+09:00"));
+      await page.clock.runFor(61_000);
+
+      const clock = page.getByRole("toolbar", { name: "페이지 도구 막대" }).getByTestId("topbar-clock");
+      await expect(clock.locator(".topbar-clock-session")).toHaveText("장전");
+      await expect(freshness).toHaveAttribute("data-tone", "stale");
+      await expect(freshness).toContainText("받지 못함");
+      await expect(freshness).toContainText("장전");
     });
   });
 });

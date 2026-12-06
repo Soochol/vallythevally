@@ -5,7 +5,7 @@ import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhas
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import { MARKET_REFRESH_MS, useMarketIndex } from "../../api/marketOverview";
 import { kstIsoDate } from "../../lib/kst";
-import { describeMarketDay, SESSION_LABEL } from "../../lib/marketSession";
+import { describeMarketDay, SESSION_LABEL, type MarketSession } from "../../lib/marketSession";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { DataAgeNote } from "../data-age/DataAgeNote";
@@ -91,6 +91,13 @@ export type MarketFreshnessView =
   | { kind: "closed"; text: string }
   | { kind: "live"; phase: MarketOverviewPhase; sessionLabel: string; receivedAt: number | null };
 
+function livePhaseOf(phase: MarketOverviewPhase, session: MarketSession): MarketOverviewPhase {
+  if (phase !== "closed") return phase;
+  if (session === "nxtAfter") return "afterMarket";
+  if (session === "preMarket" || session === "openingAuction") return "preMarket";
+  return "regular";
+}
+
 export function resolveMarketFreshnessView(
   resolved: ResolvedFreshness,
   nowSec: number,
@@ -98,10 +105,15 @@ export function resolveMarketFreshnessView(
 ): MarketFreshnessView {
   if (resolved.phase === null) return { kind: "empty", failed: resolved.failed };
   const day = describeMarketDay(nowSec, serverClosed);
-  if (resolved.phase === "closed" || !day.openNow) {
+  if (!day.openNow || (resolved.phase === "closed" && serverClosed !== false)) {
     return { kind: "closed", text: formatClosedFreshness(resolved.receivedAt, day.closedToday) };
   }
-  return { kind: "live", phase: resolved.phase, sessionLabel: day.sessionLabel, receivedAt: resolved.receivedAt };
+  return {
+    kind: "live",
+    phase: livePhaseOf(resolved.phase, day.session),
+    sessionLabel: day.sessionLabel,
+    receivedAt: resolved.receivedAt,
+  };
 }
 
 function MarketFreshness({ resolved }: { resolved: ResolvedFreshness }) {
@@ -180,12 +192,13 @@ export function MarketPage() {
   const kospiQuery = useMarketIndex("kospi", { enabled: indexEnabled && scope !== "kosdaq" });
   const kosdaqQuery = useMarketIndex("kosdaq", { enabled: indexEnabled && scope !== "kospi" });
   const resolved = resolveFreshness(scope, kospiQuery, kosdaqQuery);
+  const serverClosed = useServerMarketClosed();
 
   return (
     <PageFrame
       title="시장 종합"
       freshness={connected ? <MarketFreshness resolved={resolved} /> : null}
-      fresh={connected ? { receivedAt: resolved.receivedAt, live: resolved.phase === "closed" ? false : undefined, failed: resolved.failed } : undefined}
+      fresh={connected ? { receivedAt: resolved.receivedAt, live: resolved.phase === "closed" && serverClosed !== false ? false : undefined, failed: resolved.failed } : undefined}
     >
       {!connected ? (
         <div className="mk-before-connect">
