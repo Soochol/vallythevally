@@ -1,0 +1,21 @@
+[Unit]
+Description=Vally 시세 창고 채우기 (collector history run)
+PartOf=vally-collector.service
+After=vally-collector.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+
+[Service]
+Type=simple
+Environment=RUST_LOG=info
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/collector history run --db %h/vally-data/hoga/shared/history/history.db --data %h/vally-data/hoga --shared %h/vally-data/hoga/shared --state %h/.local/state/vallythevally/collector --screener-copy %h/vally-data/server/screener-copy.duckdb
+ExecStopPost=/bin/sh -c 'test "$SERVICE_RESULT" = success || exec %h/.local/bin/vally-collector-alert-telegram "[P1 장애] vally-history 비정상 종료 | 시세 창고 채우기가 중단됐습니다 | 조치: journalctl --user -u vally-history -n 50"'
+Restart=on-failure
+RestartSec=30
+RestartPreventExitStatus=2
+TimeoutStopSec=60
+
+[Install]
+WantedBy=default.target

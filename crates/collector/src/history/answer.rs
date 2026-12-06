@@ -7,7 +7,7 @@ use axum::http::{HeaderName, HeaderValue};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::post;
 use domain::{IndexCode, KstDate, Period, StockCode};
-use rest_pool::{PoolError, RestPool};
+use rest_pool::{CoolingCause, PoolError, RestPool};
 use server::api::{ApiError, ApiErrorBody, ApiErrorCode, ApiErrorReason, LinkClosure, UnixSeconds};
 use server::kiwoom::api::{
     AfterCloseInvestorTrade, DailyChart, DailyStockPrice, IndexDailyChart, IndexMinuteChart, MinuteChart, StockForeignHoldings, StockInvestorChart, StockProgramStatus,
@@ -58,6 +58,18 @@ impl AnswerError {
             },
             kind: None,
         }
+    }
+
+    fn from_pool_with_report(pool: &RestPool, error: PoolError) -> AnswerError {
+        let all_rate_limited = matches!(error, PoolError::Cooling { .. }) && {
+            let report = pool.report();
+            !report.is_empty() && report.iter().all(|lane| lane.cooling_cause == Some(CoolingCause::RateLimited))
+        };
+        let mut answer = Self::from_pool(error);
+        if all_rate_limited {
+            answer.body.reason = Some(ApiErrorReason::RateLimited);
+        }
+        answer
     }
 
     fn from_pool(error: PoolError) -> AnswerError {
@@ -175,7 +187,7 @@ async fn fetch(
             let stock = parse_stock_code(&code)?;
             let base = parse_date(&base, "base")?;
             let req = DailyChart::new(stock, venue.into(), base);
-            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(AnswerError::from_pool)?;
+            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = parse_history_daily_bars(paged.body);
             let dropped = chart_dropped(stock.as_str(), parsed.dropped);
             let rows: Vec<WireDailyBar> = parsed.rows.iter().map(WireDailyBar::from).collect();
@@ -191,7 +203,7 @@ async fn fetch(
             let stock = parse_stock_code(&code)?;
             let base = parse_date(&base, "base")?;
             let req = MinuteChart::new(stock, venue.into(), Period::M1, base).expect("M1은 분봉 주기다");
-            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(AnswerError::from_pool)?;
+            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = parse_history_minute_bars(paged.body);
             let dropped = chart_dropped(stock.as_str(), parsed.dropped);
             let rows: Vec<WireMinuteBar> = parsed.rows.iter().map(|(day, bar)| WireMinuteBar::from((*day, bar))).collect();
@@ -207,7 +219,7 @@ async fn fetch(
             let index = parse_index_code(&code)?;
             let base = parse_date(&base, "base")?;
             let req = IndexDailyChart::new(index, base);
-            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(AnswerError::from_pool)?;
+            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = parse_history_daily_bars(paged.body);
             let dropped = chart_dropped(index.as_str(), parsed.dropped);
             let rows: Vec<WireDailyBar> = parsed.rows.iter().map(WireDailyBar::from).collect();
@@ -223,7 +235,7 @@ async fn fetch(
             let index = parse_index_code(&code)?;
             let base = parse_date(&base, "base")?;
             let req = IndexMinuteChart::new(index, Period::M1, base).expect("M1은 분봉 주기다");
-            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(AnswerError::from_pool)?;
+            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = parse_history_minute_bars(paged.body);
             let dropped = chart_dropped(index.as_str(), parsed.dropped);
             let rows: Vec<WireMinuteBar> = parsed.rows.iter().map(|(day, bar)| WireMinuteBar::from((*day, bar))).collect();
@@ -239,7 +251,7 @@ async fn fetch(
             let stock = parse_stock_code(&code)?;
             let dt = parse_date(&dt, "dt")?;
             let req = StockInvestorChart::new(stock, venue.into(), dt, side.into(), unit.into());
-            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(AnswerError::from_pool)?;
+            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = paged.body.parse_rows(side.into(), unit.into());
             let dropped = history_dropped(stock.as_str(), parsed.dropped);
             let rows: Vec<WireInvestorDay> = parsed.rows.iter().map(WireInvestorDay::from).collect();
@@ -254,7 +266,7 @@ async fn fetch(
         HistoryRequestKind::InvestorAfterClose { market, venue, day, side, unit } => {
             let day = parse_date(&day, "day")?;
             let req = AfterCloseInvestorTrade::new(market.into(), venue.into(), side.into(), unit.into());
-            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(AnswerError::from_pool)?;
+            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = paged.body.parse_rows(day, side.into(), unit.into());
             let dropped = history_dropped("ka10066", parsed.dropped);
             let rows: Vec<WireStockInvestorDay> = parsed.rows.iter().map(|(stock, row)| WireStockInvestorDay::from((*stock, row))).collect();
@@ -269,7 +281,7 @@ async fn fetch(
         HistoryRequestKind::ProgramDaily { market, venue, dt } => {
             let dt = parse_date(&dt, "dt")?;
             let req = StockProgramStatus::new(dt, market.into(), venue.into());
-            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(AnswerError::from_pool)?;
+            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = paged.body.parse_rows(dt);
             let dropped = history_dropped("ka90004", parsed.dropped);
             let rows: Vec<WireStockProgramDay> = parsed.rows.iter().map(|(stock, row)| WireStockProgramDay::from((*stock, row))).collect();
@@ -284,7 +296,7 @@ async fn fetch(
         HistoryRequestKind::ForeignHolding { code } => {
             let stock = parse_stock_code(&code)?;
             let req = StockForeignHoldings::new(stock);
-            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(AnswerError::from_pool)?;
+            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = paged.body.parse_history_rows();
             let dropped = history_dropped(stock.as_str(), parsed.dropped);
             let rows: Vec<WireForeignHoldingDay> = parsed.rows.iter().map(WireForeignHoldingDay::from).collect();
@@ -300,7 +312,7 @@ async fn fetch(
             let stock = parse_stock_code(&code)?;
             let qry_dt = parse_date(&qry_dt, "qry_dt")?;
             let req = DailyStockPrice::new(stock, qry_dt);
-            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(AnswerError::from_pool)?;
+            let paged = pool.page(&req, cursor, Priority::Background, MergeScope::default()).await.map_err(|error| AnswerError::from_pool_with_report(&pool, error))?;
             let parsed = paged.body.parse_credit_rows();
             let dropped = history_dropped(stock.as_str(), parsed.dropped);
             let rows: Vec<WireCreditDay> = parsed.rows.iter().map(WireCreditDay::from).collect();

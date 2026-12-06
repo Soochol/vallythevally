@@ -130,32 +130,38 @@ async fn unix_http_post(socket: &Path, target: &str, body: &[u8], timeout: Durat
         .map_err(|_| FetchError::Unreachable(format!("조회 풀 소켓({}) 응답이 시간 제한({}초)을 넘었습니다", socket.display(), timeout.as_secs())))?
 }
 
-fn classify_api_error(error_kind: Option<&str>, api: ApiError) -> FetchError {
+fn classify_api_error_detailed(error_kind: Option<&str>, api: ApiError) -> (FetchError, bool) {
     let body = api.error;
+    let rate_limited = body.reason == Some(ApiErrorReason::RateLimited);
     if error_kind == Some(ERROR_KIND_DAILY_LIMIT) {
-        return FetchError::DailyLimit(body.message);
+        return (FetchError::DailyLimit(body.message), true);
     }
     if error_kind == Some(ERROR_KIND_LANE_LOST) {
-        return FetchError::LaneLost(body.message);
+        return (FetchError::LaneLost(body.message), false);
     }
     if body.code == ApiErrorCode::UnknownSymbol {
-        return FetchError::UnknownSymbol;
+        return (FetchError::UnknownSymbol, false);
     }
-    if body.reason == Some(ApiErrorReason::RateLimited)
+    if rate_limited
         && (body.message.contains("[1701]") || body.message.contains("[1702]"))
     {
-        return FetchError::DailyLimit(body.message);
+        return (FetchError::DailyLimit(body.message), true);
     }
     if body.reason == Some(ApiErrorReason::InvalidRequest) && body.message.contains("커서") {
-        return FetchError::LaneLost(body.message);
+        return (FetchError::LaneLost(body.message), false);
     }
     let retry_at = body.retry_at.map(|ts| KstTime::from_unix(ts.0));
     if retry_at.is_some()
         || matches!(body.reason, Some(ApiErrorReason::RateLimited | ApiErrorReason::KiwoomUnreachable | ApiErrorReason::KiwoomTimeout))
     {
-        return FetchError::Cooling { retry_at, message: body.message };
+        return (FetchError::Cooling { retry_at, message: body.message }, rate_limited);
     }
-    FetchError::Failed(body.message)
+    (FetchError::Failed(body.message), rate_limited)
+}
+
+#[cfg(test)]
+fn classify_api_error(error_kind: Option<&str>, api: ApiError) -> FetchError {
+    classify_api_error_detailed(error_kind, api).0
 }
 
 #[derive(Debug, Clone)]
@@ -177,18 +183,25 @@ impl HistoryClient {
         self
     }
 
-    pub async fn fetch(&self, request: &HistoryFetchRequest) -> Result<HistoryFetchResponse, FetchError> {
-        let body = serde_json::to_vec(request).map_err(|error| FetchError::Protocol(format!("히스토리 요청 직렬화에 실패했습니다: {error}")))?;
-        let response = unix_http_post(&self.query_socket, FETCH_PATH, &body, self.http_timeout).await?;
+    async fn fetch_classified(&self, request: &HistoryFetchRequest) -> Result<HistoryFetchResponse, (FetchError, bool)> {
+        let body = serde_json::to_vec(request)
+            .map_err(|error| (FetchError::Protocol(format!("히스토리 요청 직렬화에 실패했습니다: {error}")), false))?;
+        let response = unix_http_post(&self.query_socket, FETCH_PATH, &body, self.http_timeout)
+            .await
+            .map_err(|error| (error, false))?;
         if (200..300).contains(&response.status) {
             return serde_json::from_slice(&response.body)
-                .map_err(|error| FetchError::Protocol(format!("히스토리 응답 JSON을 읽지 못했습니다: {error}")));
+                .map_err(|error| (FetchError::Protocol(format!("히스토리 응답 JSON을 읽지 못했습니다: {error}")), false));
         }
         if let Ok(api_error) = serde_json::from_slice::<ApiError>(&response.body) {
-            return Err(classify_api_error(response.error_kind.as_deref(), api_error));
+            return Err(classify_api_error_detailed(response.error_kind.as_deref(), api_error));
         }
         let text = String::from_utf8_lossy(&response.body);
-        Err(FetchError::Protocol(format!("조회 풀 HTTP {} 응답: {}", response.status, text.trim())))
+        Err((FetchError::Protocol(format!("조회 풀 HTTP {} 응답: {}", response.status, text.trim())), false))
+    }
+
+    pub async fn fetch(&self, request: &HistoryFetchRequest) -> Result<HistoryFetchResponse, FetchError> {
+        self.fetch_classified(request).await.map_err(|(error, _)| error)
     }
 
     pub async fn fetch_with_cooling_retry(
@@ -199,26 +212,38 @@ impl HistoryClient {
         max_attempts: usize,
     ) -> Result<HistoryFetchResponse, FetchError> {
         let attempts = max_attempts.max(1);
+        let mut rate_limited_streak = 0usize;
         for attempt in 0..attempts {
             if *shutdown.borrow() {
                 return Err(FetchError::Failed("종료 요청으로 히스토리 조회를 중단했습니다".to_owned()));
             }
-            match self.fetch(request).await {
+            match self.fetch_classified(request).await {
                 Ok(response) => return Ok(response),
-                Err(FetchError::Cooling { retry_at, message }) if attempt + 1 < attempts => {
-                    let now = clock.now();
-                    let target = match retry_at {
-                        Some(until) if until > now => until,
-                        _ => now.plus_secs(COOLING_BACKOFF_SECS[attempt.min(COOLING_BACKOFF_SECS.len() - 1)]),
-                    };
-                    tokio::select! {
-                        _ = clock.sleep_until(target) => {}
-                        _ = shutdown.wait_for(|stop| *stop) => {
-                            return Err(FetchError::Failed(format!("종료 요청으로 재시도를 중단했습니다: {message}")));
+                Err((FetchError::Cooling { retry_at, message }, rate_limited)) => {
+                    if rate_limited {
+                        rate_limited_streak += 1;
+                    } else {
+                        rate_limited_streak = 0;
+                    }
+                    if attempt + 1 < attempts {
+                        let now = clock.now();
+                        let target = match retry_at {
+                            Some(until) if until > now => until,
+                            _ => now.plus_secs(COOLING_BACKOFF_SECS[attempt.min(COOLING_BACKOFF_SECS.len() - 1)]),
+                        };
+                        tokio::select! {
+                            _ = clock.sleep_until(target) => {}
+                            _ = shutdown.wait_for(|stop| *stop) => {
+                                return Err(FetchError::Failed(format!("종료 요청으로 재시도를 중단했습니다: {message}")));
+                            }
                         }
+                    } else if attempts >= 2 && rate_limited_streak == attempts {
+                        return Err(FetchError::DailyLimit(message));
+                    } else {
+                        return Err(FetchError::Cooling { retry_at, message });
                     }
                 }
-                Err(error) => return Err(error),
+                Err((error, _)) => return Err(error),
             }
         }
         unreachable!("attempts is always at least 1")
