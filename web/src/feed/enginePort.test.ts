@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, test, vi } from "vitest";
 import { installEngineCaller, installedEngineCaller } from "../gateway/transport";
+import { encodeMarketBatch } from "../vault/engine/marketWire";
 import { ENGINE_VERSION, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
 import { ENGINE_READY_WAIT_MS, EnginePort, HIDDEN_RELEASE_MS, type FrameMessageEvent, type MarketMeasureEntry, type OrderMeasureEntry, type WorkerPort } from "./enginePort";
 import { startEnginePort } from "./start";
@@ -188,7 +189,7 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     plain.handOff();
     plain.workerPort.fromWorker({ type: "keys", keys: [{ id: KEY, broker: "kiwoom", alias: "주계좌", appKey: "SYNTH-APPKEY" }, { id: "short", broker: "kiwoom", alias: "x" }] });
     plain.workerPort.fromWorker({ type: "event", event: { type: "key", key: KEY, view: { type: "ready" } } });
-    plain.workerPort.fromWorker({ type: "market", data: [{ type: "program", symbol: "005930", rows: [] }] });
+    plain.workerPort.fromWorker({ type: "market_bin", buffer: encodeMarketBatch([{ type: "program", symbol: "005930", rows: [] }]) });
     expect(got).toEqual([
       ["keys", [{ id: KEY, broker: "kiwoom", alias: "주계좌", disabled: false }]],
       ["event", { type: "key", key: KEY, view: { type: "ready" } }],
@@ -197,6 +198,8 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     expect(plain.measured).toEqual([]);
 
     const timed = new Rig({ measure: true });
+    const delivered: unknown[] = [];
+    timed.port.subscribe({ market: (data) => delivered.push(data) });
     timed.port.start();
     timed.fromVault({ type: "ready", status: status(["kiwoom"]) });
     expect(timed.framePosted[0]!.message).toMatchObject({ type: "engine_hello", measure: true });
@@ -204,13 +207,16 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     timed.workerPort.fromWorker({ type: "ready", version: ENGINE_VERSION });
     timed.now = 120;
     timed.workerPort.fromWorker({
-      type: "market",
-      data: [{ type: "book", symbol: "005930", venue: "combined", state: { atMs: 1, asks: [], bids: [], totalAskQuantity: 5100, totalBidQuantity: 4200, expected: null } }],
+      type: "market_bin",
+      buffer: encodeMarketBatch([{ type: "book", symbol: "005930", venue: "combined", state: { atMs: 1, asks: [{ price: 70_100, quantity: 10 }], bids: [], totalAskQuantity: 5100, totalBidQuantity: 4200, expected: null } }]),
       timing: { t1: 117, t2: 118, t3: 119 },
     });
+    expect(delivered).toHaveLength(1);
     expect(timed.measured).toEqual([
       { kind: "market", entry: { t1: 117, t2: 118, t3: 119, t4: 120, t5: 120, markers: [{ kind: "book", symbol: "005930", totalAskQuantity: 5100 }] } },
     ]);
+    timed.workerPort.fromWorker({ type: "market_bin", buffer: new ArrayBuffer(1), timing: { t1: 126, t2: 127, t3: 128 } });
+    expect(delivered).toHaveLength(1);
   });
 
   test("앱으로 나가는 키 목록 형은 id·증권사·별칭·쓰지 않기 여부뿐이다", () => {

@@ -8,11 +8,12 @@ import { toBase64url } from "../bytes";
 import { ENGINE_VERSION } from "../protocol";
 import { keyFingerprint, type StoredKey } from "../store";
 import { MARKET_COALESCE_MS, type BatcherTiming } from "./batcher";
+import { decodeMarketBatch } from "./marketWire";
 import type { IntentAnswer, JournalRecord, OrderAudit, OrderSwitchState } from "./orders";
 import type { ControlToWorker, WorkerToApp, WorkerToControl } from "./portProtocol";
 import { EngineService, type AppPort, type ControlPort, type RunningEngine, type VaultSignal, type WorkerStore } from "./service";
 import { FakeClock } from "./testkit";
-import type { EngineCommandWire, EngineEvent } from "./types";
+import type { EngineCommandWire, EngineEvent, EngineMarketData } from "./types";
 
 const ENDPOINTS = { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test/socket" };
 const AUDIT_ORIGIN = "https://app.synthetic.test";
@@ -36,8 +37,10 @@ class FakeControl implements ControlPort {
 
 class FakeAppPort implements AppPort {
   readonly got: WorkerToApp[] = [];
-  postMessage(message: WorkerToApp): void {
+  readonly transfers: (readonly Transferable[] | undefined)[] = [];
+  postMessage(message: WorkerToApp, transfer?: Transferable[]): void {
     this.got.push(message);
+    this.transfers.push(transfer);
   }
   types(): string[] {
     return this.got.map((message) => message.type);
@@ -276,21 +279,30 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.start(plain);
     await r.attach(new FakeControl(), timed, { measure: true });
     const id = await idOf(STORED_A);
-    const book = (atMs: number) => ({ type: "book", symbol: "005930", venue: "combined", state: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: null } });
-    const trade = (atMs: number) => ({ type: "trades", symbol: "005930", venue: "combined", prints: [{ atMs, price: 70_000, quantity: 1, side: "buy", venue: "krx" }] });
+    const book = (atMs: number): EngineMarketData => ({ type: "book", symbol: "005930", venue: "combined", state: { atMs, asks: [], bids: [], totalAskQuantity: 0, totalBidQuantity: 0, expected: null } });
+    const trade = (atMs: number): EngineMarketData => ({ type: "trades", symbol: "005930", venue: "combined", prints: [{ atMs, price: 70_000, quantity: 1, side: "buy", venue: "krx" }] });
 
     r.clock.advance(10);
     const t3 = r.clock.nowMs;
-    r.emit({ type: "market", key: id, data: [book(1)] } as unknown as EngineEvent, { t1: 8, t2: 9 });
-    expect(plain.got.filter((message) => message.type === "market")).toHaveLength(1);
-    expect("timing" in plain.got.find((message) => message.type === "market")!).toBe(false);
-    expect(timed.got.find((message) => message.type === "market")).toMatchObject({ type: "market", timing: { t1: 8, t2: 9, t3 } });
+    r.emit({ type: "market", key: id, data: [book(1)] }, { t1: 8, t2: 9 });
+    const plainMarkets = plain.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
+    const timedMarkets = timed.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
+    expect(plainMarkets).toHaveLength(1);
+    expect("timing" in plainMarkets[0]!).toBe(false);
+    expect(timedMarkets[0]).toMatchObject({ type: "market_bin", timing: { t1: 8, t2: 9, t3 } });
+    expect(plainMarkets[0]!.buffer).not.toBe(timedMarkets[0]!.buffer);
+    expect(plain.transfers[plain.got.indexOf(plainMarkets[0]!)]).toEqual([plainMarkets[0]!.buffer]);
+    expect(timed.transfers[timed.got.indexOf(timedMarkets[0]!)]).toEqual([timedMarkets[0]!.buffer]);
+    expect(decodeMarketBatch(plainMarkets[0]!.buffer)).toEqual([book(1)]);
+    expect(decodeMarketBatch(timedMarkets[0]!.buffer)).toEqual([book(1)]);
 
     r.clock.advance(1);
-    r.emit({ type: "market", key: id, data: [book(2), trade(2)] } as unknown as EngineEvent, { t1: 10.5, t2: 11 });
-    expect(plain.got.filter((message) => message.type === "market")).toHaveLength(1);
+    r.emit({ type: "market", key: id, data: [book(2), trade(2)] }, { t1: 10.5, t2: 11 });
+    expect(plain.got.filter((message) => message.type === "market_bin")).toHaveLength(1);
     r.clock.advance(MARKET_COALESCE_MS - 1);
-    expect(plain.got.filter((message) => message.type === "market")).toHaveLength(2);
+    const secondPlain = plain.got.filter((message): message is Extract<WorkerToApp, { type: "market_bin" }> => message.type === "market_bin");
+    expect(secondPlain).toHaveLength(2);
+    expect(decodeMarketBatch(secondPlain[1]!.buffer)).toEqual([book(2), trade(2)]);
   });
 
   test("set_key_disabled·claimFirst·스위치·조회 명령이 워커에서 동작한다", async () => {

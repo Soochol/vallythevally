@@ -15,7 +15,7 @@ import {
 } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
 import type { AppOnlyAccountListing } from "./keys";
-import type { EngineAccountQuery, EngineAccountTarget, EngineAppEvent, EngineMarketData, EngineOrderEvent } from "./types";
+import type { EngineAccountQuery, EngineAccountTarget, EngineAppEvent, EngineOrderEvent } from "./types";
 
 export interface MarketTiming {
   readonly t1: number;
@@ -62,7 +62,7 @@ export type WorkerToApp =
   | { readonly type: "public_ip"; readonly id: number; readonly ip: string }
   | { readonly type: "done"; readonly id: number }
   | { readonly type: "failed"; readonly id: number; readonly code: VaultFailure }
-  | { readonly type: "market"; readonly data: readonly EngineMarketData[]; readonly timing?: MarketTiming };
+  | { readonly type: "market_bin"; readonly buffer: ArrayBuffer; readonly timing?: MarketTiming };
 
 export const APP_EVENT_TYPES: readonly string[] = ["key", "key_account", "seats", "session"];
 
