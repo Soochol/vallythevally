@@ -36,6 +36,7 @@ class MultiuserInstallTest(unittest.TestCase):
         (self.root / "web" / "dist").mkdir(parents=True)
         (self.root / "web" / "dist" / "index.html").write_text(INDEX)
         stub(self.stubs, "systemctl", f'echo "systemctl $*" >> "{self.calls}"\n')
+        stub(self.stubs, "caddy", f'echo "caddy $*" >> "{self.calls}"\n')
         stub(self.stubs, "curl", "exit 0\n")
         stub(self.stubs, "sleep", "exit 0\n")
         stub(self.stubs, "rsync", 'for last; do :; done\ncp -a "$(eval echo \\$$(($# - 1)))." "$last"\n')
@@ -51,6 +52,29 @@ class MultiuserInstallTest(unittest.TestCase):
 
     def restarted(self):
         return [line for line in self.calls.read_text().splitlines() if " restart " in line]
+
+    def reloads(self):
+        return [line for line in self.calls.read_text().splitlines() if line.startswith("caddy ")]
+
+    def test_a_changed_vault_csp_import_reloads_caddy_and_an_unchanged_one_does_not(self):
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual((self.web_dir / "vault-csp.caddy").read_text(), "import vault-csp-direct\n")
+        self.assertEqual(self.reloads(), ["caddy reload --config /etc/caddy/Caddyfile"])
+        self.assertEqual(self.install().returncode, 0)
+        self.assertEqual(len(self.reloads()), 1)
+        self.assertEqual(self.install(TIKK_DIRECT="off").returncode, 0)
+        self.assertEqual((self.web_dir / "vault-csp.caddy").read_text(), "import vault-csp-gateway\n")
+        self.assertEqual(len(self.reloads()), 2)
+
+    def test_the_reload_command_can_be_replaced_and_a_failed_reload_fails_the_install(self):
+        result = self.install(TIKK_CADDY_RELOAD="echo custom-reload >> " + str(self.calls))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("custom-reload", self.calls.read_text())
+        self.assertEqual(self.reloads(), [])
+        (self.web_dir / "vault-csp.caddy").write_text("stale\n")
+        failed = self.install(TIKK_CADDY_RELOAD="exit 1")
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("vault-csp.caddy", failed.stderr)
 
     def test_by_default_every_tikk_meta_is_injected_and_all_three_services_restart(self):
         result = self.install()

@@ -6,6 +6,7 @@ web_dir="${TIKK_WEB_DIR:-$HOME/vally-data/tikk-web}"
 services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service tikk-gw.service}"
 edge="${TIKK_EDGE_URL:-http://127.0.0.1:8081/}"
 limit="${TIKK_RESTART_WAIT:-120}"
+caddy_reload="${TIKK_CADDY_RELOAD:-caddy reload --config /etc/caddy/Caddyfile}"
 direct="${TIKK_DIRECT:-on}"
 case "$direct" in
     on|off) ;;
@@ -76,7 +77,14 @@ else
     fi
     printf 'import vault-csp-gateway\n' > "$stage/vault-csp.caddy"
 fi
+csp_changed=1
+if [ -f "$web_dir/vault-csp.caddy" ] && cmp -s "$stage/vault-csp.caddy" "$web_dir/vault-csp.caddy"; then
+    csp_changed=0
+fi
 rsync -a --delete-after "$stage/" "$web_dir/"
+if [ "$csp_changed" = 1 ]; then
+    sh -c "$caddy_reload" || { echo "vally-deploy multiuser-install: vault-csp.caddy를 바꿨지만 Caddy를 다시 읽히지 못했습니다. TIKK_CADDY_RELOAD로 서버의 Caddy 재적재 명령을 지정하세요" >&2; exit 1; }
+fi
 for service in $services; do
     systemctl --user restart "$service"
 done
