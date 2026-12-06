@@ -4,6 +4,7 @@ import type { IndexScale } from "../../api/generated/IndexScale";
 import type { IndexSeries } from "../../api/generated/IndexSeries";
 import type { IndexSpan } from "../../api/generated/IndexSpan";
 import { indicatorCssColor } from "../../chart/indicators/kinds";
+import { observeDensityAttr, readDensityCssPx } from "../../styles/cssDensity";
 import { CLOSING_AUCTION_START, clampLabelX, computeTimeDomain, computeTimeTicks, computeYDomain, computeYTicks, decimatePoints, REGULAR_END, REGULAR_START, TIME_LABEL_WIDTH, timeLabelsOverlap, type NumericRange } from "./axis";
 import { placeEndTags } from "./endTags";
 import { formatIndexPrice, formatMinuteClock, formatSignedChange, formatSignedPct, pointAtOrBefore, type SeriesIntradayData } from "./percent";
@@ -28,16 +29,11 @@ interface IntradayPlotProps {
 }
 
 const END_TAG_WIDTH = 56;
-const END_TAG_HEIGHT = 18;
 const Y_AXIS_WIDTH = 46;
-const X_AXIS_HEIGHT = 20;
-const READOUT_HEIGHT = 20;
-const PAD_TOP = READOUT_HEIGHT + 6;
 const PAD_LEFT_COMPACT = 6;
 const HIDE_Y_AXIS_WIDTH = 420;
 const SHOW_READOUT_NAME_WIDTH = 360;
 const SHOW_READOUT_PRICE_WIDTH = 720;
-const HOVER_BADGE_HEIGHT = X_AXIS_HEIGHT - 4;
 
 function formatYTick(v: number): string {
   const abs = Math.abs(v);
@@ -70,6 +66,21 @@ function buildLinePath(
   return d;
 }
 
+function readPlotDensityMetrics() {
+  const chipH = readDensityCssPx("--win-chip-h", 16);
+  const colheadH = readDensityCssPx("--win-colhead-h", 24);
+  const endTagHeight = chipH + 2;
+  const xAxisHeight = Math.max(16, colheadH - 4);
+  const readoutHeight = Math.max(16, colheadH - 4);
+  return {
+    endTagHeight,
+    xAxisHeight,
+    readoutHeight,
+    padTop: readoutHeight + 6,
+    hoverBadgeHeight: xAxisHeight - 4,
+  };
+}
+
 export function IntradayPlot({
   entries,
   span,
@@ -82,6 +93,7 @@ export function IntradayPlot({
 }: IntradayPlotProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 480, height: 220 });
+  const [plotMetrics, setPlotMetrics] = useState(readPlotDensityMetrics);
   const hatchId = useId();
 
   useEffect(() => {
@@ -96,11 +108,19 @@ export function IntradayPlot({
             : { width: Math.floor(rect.width), height: Math.floor(rect.height) },
         );
       }
+      const next = readPlotDensityMetrics();
+      setPlotMetrics((prev) =>
+        prev.endTagHeight === next.endTagHeight && prev.xAxisHeight === next.xAxisHeight ? prev : next,
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(node);
-    return () => observer.disconnect();
+    const unobserveDensity = observeDensityAttr(measure);
+    return () => {
+      observer.disconnect();
+      unobserveDensity();
+    };
   }, []);
 
   const allMinutes = useMemo(() => {
@@ -144,8 +164,8 @@ export function IntradayPlot({
   const padRight = END_TAG_WIDTH + 6;
   const plotLeft = padLeft;
   const plotRight = Math.max(plotLeft + 20, size.width - padRight);
-  const plotTop = PAD_TOP;
-  const plotBottom = Math.max(plotTop + 20, size.height - X_AXIS_HEIGHT);
+  const plotTop = plotMetrics.padTop;
+  const plotBottom = Math.max(plotTop + 20, size.height - plotMetrics.xAxisHeight);
   const plotWidth = plotRight - plotLeft;
   const plotHeight = plotBottom - plotTop;
 
@@ -161,7 +181,7 @@ export function IntradayPlot({
     entries.map((entry) => ({ id: entry.id, targetY: yOf(entry.data.lastPct) })),
     plotTop,
     plotBottom,
-    END_TAG_HEIGHT,
+    plotMetrics.endTagHeight,
     2,
   );
   const tagById = new Map(placedTags.map((tag) => [tag.id, tag]));
@@ -359,7 +379,7 @@ export function IntradayPlot({
               x={badgeX - TIME_LABEL_WIDTH / 2}
               y={plotBottom + 2}
               width={TIME_LABEL_WIDTH}
-              height={HOVER_BADGE_HEIGHT}
+              height={plotMetrics.hoverBadgeHeight}
               rx={3}
               fill="var(--text)"
             />
@@ -374,7 +394,7 @@ export function IntradayPlot({
           if (!tag) return null;
           const cssColor = indicatorCssColor(entry.color, chartBg);
           const tagX = plotRight + 4;
-          const tagTop = Math.round(tag.y - END_TAG_HEIGHT / 2);
+          const tagTop = Math.round(tag.y - plotMetrics.endTagHeight / 2);
           const lastPoint = entry.data.points.at(-1);
           const endX = lastPoint ? xOf(lastPoint.minute) : plotRight;
           const label = formatSignedPct(entry.data.lastPct);
@@ -384,7 +404,7 @@ export function IntradayPlot({
               className="idx-end-tag"
               data-end-tag={entry.id}
               data-tag-top={String(tagTop)}
-              data-tag-height={String(END_TAG_HEIGHT)}
+              data-tag-height={String(plotMetrics.endTagHeight)}
               data-value={label}
               onDoubleClick={() => onSendSymbol(entry.id)}
             >
@@ -399,8 +419,8 @@ export function IntradayPlot({
                   opacity="0.7"
                 />
               )}
-              <rect x={tagX} y={tagTop} width={END_TAG_WIDTH - 2} height={END_TAG_HEIGHT} rx={3} fill={cssColor} />
-              <text x={tagX + (END_TAG_WIDTH - 2) / 2} y={tagTop + 12.5} textAnchor="middle" className="idx-end-tag-text">
+              <rect x={tagX} y={tagTop} width={END_TAG_WIDTH - 2} height={plotMetrics.endTagHeight} rx={3} fill={cssColor} />
+              <text x={tagX + (END_TAG_WIDTH - 2) / 2} y={tagTop + plotMetrics.endTagHeight * 0.7} textAnchor="middle" className="idx-end-tag-text">
                 {label}
               </text>
             </g>
@@ -408,7 +428,7 @@ export function IntradayPlot({
         })}
       </svg>
 
-      <div className="idx-hud" data-testid="idx-hud" style={{ height: READOUT_HEIGHT }}>
+      <div className="idx-hud" data-testid="idx-hud" style={{ height: plotMetrics.readoutHeight }}>
         {hoverMinute !== null && hoveredRows.length > 0 && (
           <>
             <span className="idx-hud-time">{formatMinuteClock(hoverMinute)}</span>

@@ -505,11 +505,11 @@ function ResultList({
 
   return (
     <section ref={sectionRef} aria-label="결과" aria-busy={running || livePhase.kind === "polling"} className={`flex min-h-0 flex-1 flex-col ${dimOnManualRun ? "opacity-50" : ""}`}>
-      <div className="flex h-6 flex-none items-center gap-1.5 pl-3 pr-1.5 text-s phone:h-auto phone:min-h-11">
+      <div className="flex h-[var(--win-colhead-h)] flex-none items-center gap-[var(--win-gap)] pl-[var(--win-pad-x)] pr-[var(--win-pad-xs)] text-[var(--ctrl-fs-s)] phone:h-auto phone:min-h-11">
         <span className="flex-none whitespace-nowrap text-text-2">
           <span className="font-[600] text-text">{hasFilter ? `${count(filteredRows.length)} / ${count(rows.length)}` : count(activeCount)}종목</span>
           {(diff.enteredCount > 0 || diff.exitedCount > 0) && (
-            <span data-diff-counts className="ml-1 inline-flex items-center gap-1 text-xs font-[600] tabular-nums">
+            <span data-diff-counts className="ml-1 inline-flex items-center gap-1 text-row-sub font-[600] tabular-nums">
               {diff.enteredCount > 0 && <span className="text-accent">+{count(diff.enteredCount)}</span>}
               {diff.exitedCount > 0 && <span className="text-text-3">−{count(diff.exitedCount)}</span>}
             </span>
@@ -574,7 +574,7 @@ function ResultList({
         </div>
       )}
       {rows.length > 0 && (
-        <div className="flex h-7 flex-none items-center gap-1 border-t border-line-subtle bg-bg px-2.5 phone:h-auto phone:py-1.5">
+        <div className="flex min-h-[calc(var(--ctrl-xs)+4px)] flex-none items-center gap-[var(--ctrl-gap-s)] border-t border-line-subtle bg-bg px-[var(--win-pad-xs)] phone:h-auto phone:py-1.5">
           <label className="relative flex min-w-0 flex-1 items-center">
             <span className="pointer-events-none absolute left-1.5 text-text-3"><SearchIcon size={12} /></span>
             <input
@@ -583,7 +583,7 @@ function ResultList({
               placeholder="종목명·코드"
               value={filter.query}
               onChange={(e) => filter.onQuery(e.target.value)}
-              className="h-[var(--ctl-xs)] w-full min-w-0 rounded-s border border-line-strong bg-bg pl-6 pr-5 text-xs text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:pr-11 phone:text-l"
+              className="h-[var(--ctrl-xs)] w-full min-w-0 rounded-s border border-line-strong bg-bg pl-6 pr-5 text-[var(--ctrl-fs-sub)] text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:pr-11 phone:text-l"
             />
             {filter.query && (
               <button
@@ -600,7 +600,7 @@ function ResultList({
             type="button"
             aria-pressed={filter.onlyRising}
             onClick={filter.onToggleRising}
-            className={`h-[var(--ctl-xs)] flex-none rounded-s px-2 text-xs font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
+            className={`h-[var(--ctrl-xs)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
               filter.onlyRising
                 ? "bg-up-soft text-up shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--up)_35%,transparent)]"
                 : "border border-line bg-bg text-text-2 hover:bg-hover hover:text-text"
@@ -613,7 +613,7 @@ function ResultList({
               type="button"
               aria-pressed={filter.onlyBothBuy}
               onClick={filter.onToggleBothBuy}
-              className={`h-[var(--ctl-xs)] flex-none rounded-s px-2 text-xs font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
+              className={`h-[var(--ctrl-xs)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
                 filter.onlyBothBuy
                   ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
                   : "border border-line bg-bg text-text-2 hover:bg-hover hover:text-text"

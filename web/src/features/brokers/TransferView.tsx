@@ -3,6 +3,7 @@ import type { Bar } from "../../api/generated/Bar";
 import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { useBrokerPrefs, useUiStore } from "../../stores/ui";
+import { observeDensityAttr, readDensityCssPx } from "../../styles/cssDensity";
 import { formatClock, formatEokWon, formatQuantity } from "../market-window/format";
 import { Segmented, type SegmentOption } from "../market-window/parts";
 import { EmptyState } from "../overlay/State";
@@ -93,8 +94,6 @@ const MIN_STAGE_WIDTH = 280;
 const MIN_STAGE_HEIGHT = 120;
 const MIN_BRUSH_WIDTH = 200;
 const BRUSH_HANDLE_WIDTH = 12;
-const BRUSH_HEIGHT = 38;
-const BRUSH_PLOT_BOTTOM = 26;
 const BRUSH_PLOT_TOP = 3;
 
 function formatCompactQty(qty: number): string {
@@ -130,6 +129,21 @@ function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+function readTransferDensityMetrics() {
+  const chipH = readDensityCssPx("--win-chip-h", 16);
+  const colheadH = readDensityCssPx("--win-colhead-h", 24);
+  const fontSub = readDensityCssPx("--fs-row-sub", 11);
+  return {
+    minNodeH: Math.max(12, chipH - 2),
+    padTop: colheadH - 2,
+    padBottom: colheadH,
+    twoLineMinH: Math.round(chipH + 10),
+    brushHeight: colheadH + 14,
+    brushPlotBottom: colheadH + 2,
+    headY: Math.round(fontSub + 2),
+  };
+}
+
 export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: TransferViewProps) {
   const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const brokerPrefs = useBrokerPrefs();
@@ -142,6 +156,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
   const [hoveredLink, setHoveredLink] = useState<HoveredLink | null>(null);
   const [stageSize, setStageSize] = useState<StageSize>({ width: DEFAULT_STAGE_WIDTH, height: DEFAULT_STAGE_HEIGHT });
   const [brushWidth, setBrushWidth] = useState(DEFAULT_STAGE_WIDTH);
+  const [metrics, setMetrics] = useState(readTransferDensityMetrics);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const brushRef = useRef<HTMLDivElement>(null);
@@ -154,11 +169,27 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
       const nextW = Math.max(MIN_STAGE_WIDTH, Math.round(element.clientWidth));
       const nextH = Math.max(MIN_STAGE_HEIGHT, Math.round(element.clientHeight));
       setStageSize((prev) => (prev.width === nextW && prev.height === nextH ? prev : { width: nextW, height: nextH }));
+      const nextMetrics = readTransferDensityMetrics();
+      setMetrics((prev) =>
+        prev.minNodeH === nextMetrics.minNodeH &&
+        prev.padTop === nextMetrics.padTop &&
+        prev.padBottom === nextMetrics.padBottom &&
+        prev.twoLineMinH === nextMetrics.twoLineMinH &&
+        prev.brushHeight === nextMetrics.brushHeight &&
+        prev.brushPlotBottom === nextMetrics.brushPlotBottom &&
+        prev.headY === nextMetrics.headY
+          ? prev
+          : nextMetrics,
+      );
     };
     syncSize();
     const observer = new ResizeObserver(syncSize);
     observer.observe(element);
-    return () => observer.disconnect();
+    const unobserveDensity = observeDensityAttr(syncSize);
+    return () => {
+      observer.disconnect();
+      unobserveDensity();
+    };
   }, [snapshots.length]);
 
   useEffect(() => {
@@ -223,8 +254,8 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
   );
 
   const sankey = useMemo(
-    () => layoutSankey(summary, showOther, stageSize.width, stageSize.height),
-    [summary, showOther, stageSize.width, stageSize.height],
+    () => layoutSankey(summary, showOther, stageSize.width, stageSize.height, metrics),
+    [summary, showOther, stageSize.width, stageSize.height, metrics],
   );
 
   const effectiveFocus = useMemo(() => {
@@ -325,7 +356,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
 
   const xOfTime = (t: UnixSeconds) => ((clamp(t, brushAxis.from, brushAxis.to) - brushAxis.from) / brushSpan) * brushWidth;
   const yOfPrice = (price: number) =>
-    BRUSH_PLOT_TOP + (1 - (price - brushSeries.minPrice) / brushSeries.priceSpan) * (BRUSH_PLOT_BOTTOM - BRUSH_PLOT_TOP - 4);
+    BRUSH_PLOT_TOP + (1 - (price - brushSeries.minPrice) / brushSeries.priceSpan) * (metrics.brushPlotBottom - BRUSH_PLOT_TOP - 4);
 
   const clientXToTime = (clientX: number): UnixSeconds => {
     const wrap = brushRef.current;
@@ -526,10 +557,10 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               ))}
             </defs>
 
-            <text x={leftHeadX} y={13} textAnchor="end" fill="var(--down)" fontSize={11} fontWeight={600}>
+            <text className="br-tr-svg-sub" x={leftHeadX} y={metrics.headY} textAnchor="end" fill="var(--down)" fontWeight={600}>
               공급 (Δ매도)
             </text>
-            <text x={rightHeadX} y={13} textAnchor="start" fill="var(--up)" fontSize={11} fontWeight={600}>
+            <text className="br-tr-svg-sub" x={rightHeadX} y={metrics.headY} textAnchor="start" fill="var(--up)" fontWeight={600}>
               흡수 (Δ매수)
             </text>
 
@@ -587,7 +618,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               const textAnchor = node.side === "src" ? "end" : "start";
               const fill = node.isOther ? `url(#${hatchId})` : brokerColorToken(node.group, node.side);
               const shortName = truncateLabel(node.name, maxLabelChars);
-              const showTwoLines = node.height >= 26;
+              const showTwoLines = node.height >= metrics.twoLineMinH;
 
               return (
                 <g
@@ -623,21 +654,21 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                   {showTwoLines ? (
                     <>
                       <text
+                        className="br-tr-svg-name"
                         x={labelX}
                         y={midY - 2}
                         textAnchor={textAnchor}
                         fill={node.isOther ? "var(--text-2)" : "var(--text)"}
-                        fontSize={12}
                         fontWeight={node.isOther ? 500 : 600}
                       >
                         {shortName}
                       </text>
                       <text
+                        className="br-tr-svg-sub"
                         x={labelX}
                         y={midY + 12}
                         textAnchor={textAnchor}
                         fill="var(--text-2)"
-                        fontSize={11}
                         fontWeight={400}
                       >
                         {`${formatCompactQty(node.qty)} (${node.sharePct.toFixed(0)}%)`}
@@ -645,11 +676,11 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                     </>
                   ) : (
                     <text
+                      className="br-tr-svg-sub"
                       x={labelX}
                       y={midY + 4}
                       textAnchor={textAnchor}
                       fill={node.isOther ? "var(--text-2)" : "var(--text)"}
-                      fontSize={11}
                       fontWeight={node.isOther ? 500 : 600}
                     >
                       {`${shortName} ${formatCompactQty(node.qty)}`}
@@ -738,7 +769,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
           onPointerUp={handleBrushUp}
           onPointerCancel={handleBrushUp}
         >
-          <svg className="br-tr-brush-svg" viewBox={`0 0 ${brushWidth} ${BRUSH_HEIGHT}`}>
+          <svg className="br-tr-brush-svg" viewBox={`0 0 ${brushWidth} ${metrics.brushHeight}`}>
             <defs>
               <pattern id={gapHatchId} width="6" height="6" patternTransform="rotate(-45 0 0)" patternUnits="userSpaceOnUse">
                 <line x1="0" y1="0" x2="0" y2="6" stroke="var(--line-strong)" strokeWidth="2" />
@@ -751,18 +782,18 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                 x={(band.left / 100) * brushWidth}
                 y={0}
                 width={Math.max(4, (band.width / 100) * brushWidth)}
-                height={BRUSH_PLOT_BOTTOM}
+                height={metrics.brushPlotBottom}
                 fill={`url(#${gapHatchId})`}
               />
             ))}
 
             {brushSeries.volSource.map((step) => {
-              const bh = Math.max(1, (step.vol / brushSeries.maxVol) * (BRUSH_PLOT_BOTTOM * 0.65));
+              const bh = Math.max(1, (step.vol / brushSeries.maxVol) * (metrics.brushPlotBottom * 0.65));
               return (
                 <rect
                   key={step.t}
                   x={xOfTime(step.t)}
-                  y={BRUSH_PLOT_BOTTOM - bh}
+                  y={metrics.brushPlotBottom - bh}
                   width={2.5}
                   height={bh}
                   fill="var(--line-strong)"
@@ -775,12 +806,12 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               <polyline points={pricePolyline} fill="none" stroke="var(--text-2)" strokeWidth="1.4" />
             )}
 
-            <rect x={0} y={0} width={selX0} height={BRUSH_PLOT_BOTTOM} fill="var(--scrim)" fillOpacity={0.55} />
+            <rect x={0} y={0} width={selX0} height={metrics.brushPlotBottom} fill="var(--scrim)" fillOpacity={0.55} />
             <rect
               x={selX1}
               y={0}
               width={Math.max(0, brushWidth - selX1)}
-              height={BRUSH_PLOT_BOTTOM}
+              height={metrics.brushPlotBottom}
               fill="var(--scrim)"
               fillOpacity={0.55}
             />
@@ -791,7 +822,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               x={selX0}
               y={1}
               width={selWidth}
-              height={BRUSH_PLOT_BOTTOM - 2}
+              height={metrics.brushPlotBottom - 2}
               fill="var(--accent-soft)"
               stroke="var(--accent)"
               strokeWidth="1.2"
@@ -804,7 +835,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               x={clamp(selX0 - BRUSH_HANDLE_WIDTH / 2, 0, brushWidth - BRUSH_HANDLE_WIDTH)}
               y={3}
               width={BRUSH_HANDLE_WIDTH}
-              height={20}
+              height={Math.max(12, metrics.brushPlotBottom - 6)}
               rx={2}
               fill="var(--accent)"
               onPointerDown={(event) => startBrushDrag(event, "left")}
@@ -815,7 +846,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               x={clamp(selX1 - BRUSH_HANDLE_WIDTH / 2, 0, brushWidth - BRUSH_HANDLE_WIDTH)}
               y={3}
               width={BRUSH_HANDLE_WIDTH}
-              height={20}
+              height={Math.max(12, metrics.brushPlotBottom - 6)}
               rx={2}
               fill="var(--accent)"
               onPointerDown={(event) => startBrushDrag(event, "right")}
@@ -850,7 +881,7 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
                     x1={cx}
                     y1={0}
                     x2={cx}
-                    y2={BRUSH_PLOT_BOTTOM}
+                    y2={metrics.brushPlotBottom}
                     stroke="var(--accent)"
                     strokeOpacity={isActive ? 0.9 : 0.45}
                     strokeDasharray="2 2"
@@ -865,11 +896,11 @@ export function TransferView({ snapshots, gapBefore, gaps, bars, axis }: Transfe
               );
             })}
 
-            <line x1={0} y1={BRUSH_PLOT_BOTTOM} x2={brushWidth} y2={BRUSH_PLOT_BOTTOM} stroke="var(--line)" />
+            <line x1={0} y1={metrics.brushPlotBottom} x2={brushWidth} y2={metrics.brushPlotBottom} stroke="var(--line)" />
             {tickTimes.map((t, index) => {
               const tx = clamp(xOfTime(t), 22, brushWidth - 22);
               return (
-                <text key={index} x={tx} y={BRUSH_HEIGHT - 2} textAnchor="middle" fill="var(--text-3)" fontSize={11}>
+                <text key={index} className="br-tr-svg-sub" x={tx} y={metrics.brushHeight - 2} textAnchor="middle" fill="var(--text-3)">
                   {formatHm(t)}
                 </text>
               );

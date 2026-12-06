@@ -4,13 +4,14 @@ import type { WindowId } from "../../layout/kinds";
 import { useFeedLink } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
 import { type ToastUndo, useSelectionStore } from "../../stores/selection";
+import { observeDensityAttr, readDensityCssPx } from "../../styles/cssDensity";
 import { PlusIcon, StarIcon } from "../icons";
 import { FeedConnectGate } from "../market-window/MarketWindowGate";
 import { EmptyState } from "../overlay/State";
 import { dropPendingOpen } from "../screener/resultActions";
 import { TapeCard } from "./TapeCard";
 import { TapeGroupMenu, type TapeGroupEntry, appendFromGroup, fillFromGroup } from "./TapeGroupMenu";
-import { tapeGridLayout } from "./tapeGridLayout";
+import { ROW_HEIGHT_COMPACT, tapeGridLayout, type TapeGridMetrics } from "./tapeGridLayout";
 import { checkTapeMatrixAdd, MAX_TAPE_MATRIX_SYMBOLS, resolveTapeMatrixConfig, tapeMatrixAddNotice } from "./tapeMatrixConfig";
 import { TapeMatrixToolbar, TapeSearchPopover } from "./TapeMatrixToolbar";
 import "./tapeMatrix.css";
@@ -20,6 +21,20 @@ interface ReplaceState {
   readonly code: SymbolCode;
   readonly name: string;
   readonly anchor: HTMLElement;
+}
+
+function readTapeGridMetrics(): TapeGridMetrics {
+  const chipH = readDensityCssPx("--win-chip-h", ROW_HEIGHT_COMPACT);
+  const colheadH = readDensityCssPx("--win-colhead-h", 24);
+  const gap = readDensityCssPx("--win-gap", 4);
+  return {
+    gridPad: gap + 2,
+    gridGap: gap + 2,
+    cardHeadHeight: colheadH + 4,
+    cardFootHeight: colheadH - 2,
+    rowRegular: chipH + 2,
+    rowCompact: chipH,
+  };
 }
 
 export function TapeMatrixWindow({ id }: { id: WindowId }) {
@@ -39,6 +54,7 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
   const groupButtonRef = useRef<HTMLButtonElement>(null);
   const replaceAnchorRef = useRef<HTMLElement | null>(null);
   const [bodySize, setBodySize] = useState({ width: 720, height: 434 });
+  const [gridMetrics, setGridMetrics] = useState(readTapeGridMetrics);
   const [addOpen, setAddOpen] = useState(false);
   const [groupOpen, setGroupOpen] = useState(false);
   const [editMode, setEditMode] = useState(false);
@@ -60,11 +76,26 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
           height: height > 0 ? height : prev.height,
         }));
       }
+      const next = readTapeGridMetrics();
+      setGridMetrics((prev) =>
+        prev.gridPad === next.gridPad &&
+        prev.gridGap === next.gridGap &&
+        prev.cardHeadHeight === next.cardHeadHeight &&
+        prev.cardFootHeight === next.cardFootHeight &&
+        prev.rowRegular === next.rowRegular &&
+        prev.rowCompact === next.rowCompact
+          ? prev
+          : next,
+      );
     };
     sync();
     const observer = new ResizeObserver(sync);
     observer.observe(element);
-    return () => observer.disconnect();
+    const unobserveDensity = observeDensityAttr(sync);
+    return () => {
+      observer.disconnect();
+      unobserveDensity();
+    };
   }, []);
 
   const gridLayout = useMemo(
@@ -77,8 +108,9 @@ export function TapeMatrixWindow({ id }: { id: WindowId }) {
         depth: config.depth,
         showTotals: config.show.totals,
         allowGhost: !editMode,
+        metrics: gridMetrics,
       }),
-    [bodySize.width, bodySize.height, config.symbols.length, config.cols, config.depth, config.show.totals, editMode],
+    [bodySize.width, bodySize.height, config.symbols.length, config.cols, config.depth, config.show.totals, editMode, gridMetrics],
   );
 
   const setSymbols = useCallback(

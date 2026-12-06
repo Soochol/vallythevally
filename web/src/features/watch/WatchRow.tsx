@@ -194,7 +194,7 @@ function WatchRowFrame({ list, code, groupId, index, columns, template, sender, 
           }
         }}
         style={template}
-        className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-5" : "pl-3"} pr-3 text-left outline-none`}
+        className={`grid gap-x-2 ${LIST_ROW_HEIGHT} w-full items-center ${grouped ? "pl-5" : "pl-[var(--win-pad-x)]"} pr-[var(--win-pad-x)] text-left outline-none`}
       >
         <span className={`flex min-w-0 items-center gap-1 ${unknown ? "opacity-50" : ""}`}>
           <SymbolName id={ids.name} name={name} code={code} />

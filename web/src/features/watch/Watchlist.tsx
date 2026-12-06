@@ -58,7 +58,6 @@ import {
   sameSymbols,
   WATCH_FIRST_PAINT_HEIGHT,
   WATCH_GROUP_GAP,
-  WATCH_GROUP_HEAD_HEIGHT,
   type WatchSectionSlice,
   type WatchViewport,
 } from "./watchVirtual";
@@ -387,7 +386,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
     top: 0,
     height: WATCH_FIRST_PAINT_HEIGHT,
     rowHeight: desktopRowHeight,
-    headHeight: WATCH_GROUP_HEAD_HEIGHT,
+    headHeight: desktopRowHeight,
     groupGap: WATCH_GROUP_GAP,
   }));
 
@@ -395,7 +394,7 @@ function WatchList({ sender, naming, onNaming, columns, columnCount, scrollerRef
     const element = scroller.current;
     if (!element) return;
     const rowHeight = parseFloat(getComputedStyle(element).getPropertyValue("--row-h")) || desktopRowHeight;
-    const headHeight = WATCH_GROUP_HEAD_HEIGHT;
+    const headHeight = rowHeight;
     const rawTop = Math.max(0, element.scrollTop);
     const top = isFlow ? Math.round(rawTop) : Math.floor(rawTop / rowHeight) * rowHeight;
     const height = element.clientHeight > 0 ? element.clientHeight : WATCH_FIRST_PAINT_HEIGHT;

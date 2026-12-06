@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { PreMarketDaySeries } from "../../api/generated/PreMarketDaySeries";
+import { observeDensityAttr, readDensityCssPx } from "../../styles/cssDensity";
 import {
   buildBreakoutSegments,
   buildChartGeometry,
@@ -47,26 +48,36 @@ export function OverlayChart({
     width: CHART_VIEW_W,
     height: CHART_VIEW_H,
   });
+  const [pillHeight, setPillHeight] = useState(() => readDensityCssPx("--win-chip-h", 16) + 2);
 
   useEffect(() => {
     const node = stageRef.current;
     if (!node) return;
+    const syncDensity = () => {
+      const next = readDensityCssPx("--win-chip-h", 16) + 2;
+      setPillHeight((prev) => (prev === next ? prev : next));
+    };
     const sync = (width: number, height: number) => {
       const nextW = Math.round(width);
       const nextH = Math.round(height);
       if (nextW < 120 || nextH < 120) return;
       setStageSize((prev) => (prev.width === nextW && prev.height === nextH ? prev : { width: nextW, height: nextH }));
+      syncDensity();
     };
     const rect = node.getBoundingClientRect();
     sync(rect.width, rect.height);
-    if (typeof ResizeObserver === "undefined") return;
+    const unobserveDensity = observeDensityAttr(syncDensity);
+    if (typeof ResizeObserver === "undefined") return unobserveDensity;
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
       if (!entry) return;
       sync(entry.contentRect.width, entry.contentRect.height);
     });
     observer.observe(node);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      unobserveDensity();
+    };
   }, []);
 
   const focusSeries = series[series.length - 1] ?? null;
@@ -214,18 +225,21 @@ export function OverlayChart({
     ? classifyBreakout(pointVolumeValue(lastFocusPt, unit), lastBand, (bp) => bp.minVol, (bp) => bp.maxVol)
     : "solo";
 
+  const pillHalf = pillHeight / 2;
+  const pillMargin = pillHalf + 1;
+  const pillTextY = pillHeight * 0.2;
   const focusPricePillY = lastFocusPt
-    ? Math.max(geom.plotTop + 10, Math.min(geom.priceBottom - 10, geom.yOf(lastFocusPt.expectedReturnPct)))
+    ? Math.max(geom.plotTop + pillMargin, Math.min(geom.priceBottom - pillMargin, geom.yOf(lastFocusPt.expectedReturnPct)))
     : null;
   const focusVolPillY = lastFocusPt
-    ? Math.max(geom.volTop + 10, Math.min(geom.plotBottom - 10, geom.yVolOf(pointVolumeValue(lastFocusPt, unit))))
+    ? Math.max(geom.volTop + pillMargin, Math.min(geom.plotBottom - pillMargin, geom.yVolOf(pointVolumeValue(lastFocusPt, unit))))
     : null;
 
   const comparePricePillY = comparePaths
-    ? resolveComparePillY(comparePaths.lastPriceY, focusPricePillY, geom.plotTop + 10, geom.priceBottom - 10)
+    ? resolveComparePillY(comparePaths.lastPriceY, focusPricePillY, geom.plotTop + pillMargin, geom.priceBottom - pillMargin, pillHeight + 2)
     : null;
   const compareVolPillY = comparePaths
-    ? resolveComparePillY(comparePaths.lastVolY, focusVolPillY, geom.volTop + 10, geom.plotBottom - 10)
+    ? resolveComparePillY(comparePaths.lastVolY, focusVolPillY, geom.volTop + pillMargin, geom.plotBottom - pillMargin, pillHeight + 2)
     : null;
 
   const spoofX = geom.xOf(SPOOF_WATCH_START_SEC);
@@ -380,8 +394,8 @@ export function OverlayChart({
                   r={3.8}
                 />
                 <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${comparePricePillY.toFixed(1)})`}>
-                  <rect className="pm-cmp-pill-bg" x={0} y={-9} width={52} height={18} rx={9} />
-                  <text className="pm-cmp-pill-text" x={26} y={3.5} textAnchor="middle">
+                  <rect className="pm-cmp-pill-bg" x={0} y={-pillHalf} width={52} height={pillHeight} rx={pillHalf} />
+                  <text className="pm-cmp-pill-text" x={26} y={pillTextY} textAnchor="middle">
                     {formatSignedPct(comparePaths.lastPt.expectedReturnPct, 1)}
                   </text>
                 </g>
@@ -424,16 +438,16 @@ export function OverlayChart({
                     data-kind="price"
                     data-state={priceEndState}
                     x={0}
-                    y={-9}
+                    y={-pillHalf}
                     width={52}
-                    height={18}
-                    rx={9}
+                    height={pillHeight}
+                    rx={pillHalf}
                   />
                   <text
                     className="pm-end-pill-text"
                     data-state={priceEndState}
                     x={26}
-                    y={3.5}
+                    y={pillTextY}
                     textAnchor="middle"
                   >
                     {formatSignedPct(lastFocusPt.expectedReturnPct, 1)}
@@ -538,8 +552,8 @@ export function OverlayChart({
                   r={3.6}
                 />
                 <g transform={`translate(${(geom.plotRight + 5).toFixed(1)}, ${compareVolPillY.toFixed(1)})`}>
-                  <rect className="pm-cmp-pill-bg" x={0} y={-9} width={52} height={18} rx={9} />
-                  <text className="pm-cmp-pill-text" x={26} y={3.5} textAnchor="middle">
+                  <rect className="pm-cmp-pill-bg" x={0} y={-pillHalf} width={52} height={pillHeight} rx={pillHalf} />
+                  <text className="pm-cmp-pill-text" x={26} y={pillTextY} textAnchor="middle">
                     {formatVolumeValue(pointVolumeValue(comparePaths.lastPt, unit), unit, unit === "qty")}
                   </text>
                 </g>
@@ -572,16 +586,16 @@ export function OverlayChart({
                     data-kind="vol"
                     data-state={volEndState}
                     x={0}
-                    y={-9}
+                    y={-pillHalf}
                     width={52}
-                    height={18}
-                    rx={9}
+                    height={pillHeight}
+                    rx={pillHalf}
                   />
                   <text
                     className="pm-end-pill-text"
                     data-state={volEndState}
                     x={26}
-                    y={3.5}
+                    y={pillTextY}
                     textAnchor="middle"
                   >
                     {formatVolumeValue(pointVolumeValue(lastFocusPt, unit), unit, unit === "qty")}

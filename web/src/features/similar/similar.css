@@ -13,14 +13,14 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s2);
-  padding: var(--s2) var(--s3);
+  gap: var(--win-gap);
+  padding: var(--win-gap) var(--win-pad-xs);
   border-bottom: 1px solid var(--line-subtle);
   flex-shrink: 0;
 }
 
 .sim-topbar-hint {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -30,16 +30,16 @@
 .sim-topbar-right {
   display: flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--ctrl-gap-s);
   flex-shrink: 0;
 }
 
 .sim-top-section {
-  padding: var(--s3);
+  padding: var(--win-pad-xs);
   border-bottom: 1px solid var(--line);
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
+  gap: var(--win-gap);
   flex-shrink: 0;
 }
 
@@ -109,10 +109,10 @@
   align-items: center;
   justify-content: center;
   gap: var(--s1);
-  height: var(--ctl-xs);
-  padding: 0 var(--s3);
+  height: var(--ctrl-xs);
+  padding: 0 var(--ctrl-pad-x);
   border-radius: var(--r-s);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -214,11 +214,11 @@
 .sim-pill {
   display: inline-flex;
   align-items: center;
-  padding: 1px var(--s2);
+  padding: 1px var(--win-gap);
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
   background: var(--raised);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   color: var(--text-2);
   white-space: nowrap;
 }
@@ -229,9 +229,9 @@
 }
 
 .sim-ref-flow {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   color: var(--text-2);
-  padding: var(--s1) var(--s2);
+  padding: var(--s1) var(--win-gap);
   border-radius: var(--r-s);
   background: var(--raised);
   overflow: hidden;
@@ -254,14 +254,14 @@
 .sim-toggle {
   display: inline-flex;
   align-items: center;
-  gap: var(--s2);
-  height: var(--ctl-xs);
-  padding: 0 var(--s3);
+  gap: var(--ctrl-gap-s);
+  height: var(--ctrl-xs);
+  padding: 0 var(--ctrl-pad-x);
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
   background: transparent;
   color: var(--text-2);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   cursor: pointer;
 }
 
@@ -309,14 +309,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
+  min-width: var(--win-chip-h);
+  height: var(--win-chip-h);
+  padding: 0 var(--win-gap);
   border-radius: var(--r-round);
   background: var(--case-soft);
   color: var(--case);
   font-weight: 600;
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
 }
 
 .sim-detail-panel {
@@ -380,8 +380,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s2);
-  padding: var(--s2) var(--s3);
+  gap: var(--win-gap);
+  padding: var(--win-gap) var(--win-pad-xs);
   border-bottom: 1px solid var(--line-subtle);
   background: var(--strip-cover);
   flex-shrink: 0;
@@ -390,12 +390,12 @@
 .sim-list-title-group {
   display: flex;
   align-items: baseline;
-  gap: var(--s2);
+  gap: var(--win-gap);
   min-width: 0;
 }
 
 .sim-list-title {
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   font-weight: 600;
   color: var(--text);
   flex-shrink: 0;
@@ -403,7 +403,7 @@
 
 .sim-list-stats {
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   color: var(--text-3);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -413,18 +413,18 @@
 .sim-list-controls {
   display: flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--ctrl-gap-s);
   flex-shrink: 0;
 }
 
 .sim-star-filter {
-  height: var(--ctl-xs);
-  padding: 0 var(--s2);
+  height: var(--ctrl-xs);
+  padding: 0 var(--ctrl-gap-s);
   border-radius: var(--r-s);
   border: 1px solid var(--line);
   background: transparent;
   color: var(--text-2);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   cursor: pointer;
 }
 
@@ -443,12 +443,12 @@
 }
 
 .sim-sort-btn {
-  height: var(--ctl-xs);
-  padding: 0 var(--s2);
+  height: var(--ctrl-xs);
+  padding: 0 var(--ctrl-gap-s);
   border: none;
   background: transparent;
   color: var(--text-2);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   cursor: pointer;
 }
 
@@ -501,7 +501,7 @@
 .sim-row {
   border-bottom: 1px solid var(--line-subtle);
   border-left: 3px solid transparent;
-  padding: var(--s2) var(--s3);
+  padding: var(--win-gap) var(--win-pad-xs);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease);
 }
@@ -518,7 +518,7 @@
 .sim-row-main {
   display: flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--win-gap);
 }
 
 .sim-row-rank {
@@ -536,6 +536,11 @@
   border-radius: var(--r-s);
   background: var(--chart-bg);
   line-height: 0;
+}
+
+.sim-thumb-svg {
+  height: calc(var(--row-h) + var(--size-12));
+  width: auto;
 }
 
 .sim-row-info {
@@ -597,12 +602,17 @@
 
 .sim-gauge {
   position: relative;
-  width: 38px;
-  height: 38px;
+  width: calc(var(--row-h) + var(--size-10));
+  height: calc(var(--row-h) + var(--size-10));
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+.sim-gauge svg {
+  width: 100%;
+  height: 100%;
 }
 
 .sim-gauge-track {
@@ -629,18 +639,18 @@
 .sim-gauge-num {
   position: absolute;
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-weight: 700;
   color: var(--text);
 }
 
 .sim-star-btn {
-  width: 24px;
-  height: 24px;
+  width: var(--ctrl-xs);
+  height: var(--ctrl-xs);
   border: none;
   background: transparent;
   color: var(--text-3);
-  font-size: var(--fs-m);
+  font-size: var(--ctrl-fs-m);
   cursor: pointer;
   flex-shrink: 0;
   opacity: 0.65;
@@ -738,11 +748,11 @@
 }
 
 .sim-fact-chip {
-  padding: 1px var(--s2);
+  padding: 1px var(--win-gap);
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
   background: var(--surface);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   color: var(--text-2);
 }
 
@@ -789,13 +799,13 @@
 }
 
 .sim-relax-btn {
-  height: var(--ctl-s);
-  padding: 0 var(--s3);
+  height: var(--ctrl-s);
+  padding: 0 var(--ctrl-pad-x);
   border-radius: var(--r-s);
   border: 1px solid var(--line-strong);
   background: var(--raised);
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   cursor: pointer;
 }
 
@@ -807,10 +817,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s2);
-  padding: var(--s1) var(--s3);
+  gap: var(--win-gap);
+  padding: var(--s1) var(--win-pad-xs);
   border-top: 1px solid var(--line-subtle);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   color: var(--text-3);
   flex-shrink: 0;
 }
@@ -823,21 +833,21 @@
 .sim-footer-right {
   display: inline-flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--win-gap);
 }
 
 .sim-footer-help-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: calc(var(--win-chip-h) + var(--size-2));
+  height: calc(var(--win-chip-h) + var(--size-2));
   border: 1px solid var(--line);
   border-radius: var(--r-round);
   background: transparent;
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   cursor: pointer;
 }
 
