@@ -153,3 +153,42 @@ test("틀에서 새로 만들기 묶음에 기본 틀만 보이고 호버 시 �
   fireEvent.keyDown(menu, { key: "1" });
   expect(screen.queryByRole("menu", { name: "레이아웃" })).toBeNull();
 });
+
+test("레이아웃 메뉴 머리와 지금 레이아웃 칸, 고정 새 레이아웃 줄, 꼬리 문구를 규격대로 그린다", async () => {
+  render(<WorkspaceMenu />);
+  fireEvent.click(screen.getByRole("button", { name: "레이아웃: 기본" }));
+  const menu = await screen.findByRole("menu", { name: "레이아웃" });
+
+  expect(menu.querySelector(".ws-head")?.textContent).toContain("레이아웃");
+  expect(menu.querySelector(".ws-head")?.textContent).toContain("자동 저장됨");
+
+  const currentSection = menu.querySelector(".ws-cur");
+  expect(currentSection?.textContent).toContain("지금 레이아웃");
+  expect(currentSection?.querySelector(".ws-cur-name")?.tagName).not.toBe("BUTTON");
+  expect(currentSection?.querySelector(".ws-cur-name")?.textContent).toBe("기본");
+
+  const renameBtn = within(menu).getByRole("menuitem", { name: "이름 바꾸기" });
+  const saveAsBtn = within(menu).getByRole("menuitem", { name: "새 이름으로 저장" });
+  const deleteBtn = within(menu).getByRole("menuitem", { name: "지우기" });
+  expect(renameBtn.textContent).toContain("이름 바꾸기");
+  expect(saveAsBtn.textContent).toContain("복제");
+  expect(deleteBtn.textContent).toContain("지우기");
+
+  expect(menu.textContent).toContain("다른 레이아웃으로 바꾸기");
+  const listGroup = within(menu).getByRole("group", { name: "레이아웃 목록" });
+  const currentRow = within(listGroup).getByRole("menuitemradio", { name: "기본" });
+  expect(currentRow.querySelector(".ws-row-chk svg")).not.toBeNull();
+
+  const presetGroup = menu.querySelector("[data-layout-presets]");
+  expect(presetGroup).not.toBeNull();
+  expect(listGroup.contains(presetGroup)).toBe(false);
+  expect(presetGroup?.textContent).toContain("새 레이아웃");
+  expect(presetGroup?.textContent).toContain("기본 틀 · 창 3");
+
+  const arrangeGroup = within(menu).getByRole("group", { name: "배치" });
+  expect(arrangeGroup.textContent).toContain("창 배치");
+  expect(within(arrangeGroup).getByRole("menuitem", { name: /^가지런히/ }).textContent).toContain("가지런히 놓기");
+
+  fireEvent.click(saveAsBtn);
+  expect(menu.querySelector(".ws-namer-label")?.textContent).toBe("복제 — 새 이름으로 저장");
+});
