@@ -23,15 +23,20 @@ export const isPublicMode = (): boolean => useServerModeStore.getState().kind ==
 
 export const usePublicMode = (): boolean => useServerModeStore((s) => s.kind === "public");
 
-export function parseServerModePayload(body: unknown): ServerModePayload {
-  if (typeof body !== "object" || body === null) {
-    return { kind: "local", marketClosedToday: null };
-  }
-  const candidate = body as Partial<ServerMode>;
+export function tryParseServerModePayload(body: unknown): ServerModePayload | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  const candidate = body as Partial<Record<keyof ServerMode, unknown>>;
+  if (candidate.mode !== "public" && candidate.mode !== "local") return null;
+  const closed = candidate.marketClosedToday;
+  if (closed !== undefined && closed !== null && typeof closed !== "boolean") return null;
   return {
-    kind: candidate.mode === "public" ? "public" : "local",
-    marketClosedToday: typeof candidate.marketClosedToday === "boolean" ? candidate.marketClosedToday : null,
+    kind: candidate.mode,
+    marketClosedToday: typeof closed === "boolean" ? closed : null,
   };
+}
+
+export function parseServerModePayload(body: unknown): ServerModePayload {
+  return tryParseServerModePayload(body) ?? { kind: "local", marketClosedToday: null };
 }
 
 export function parseServerMode(body: unknown): ServerModeKind {

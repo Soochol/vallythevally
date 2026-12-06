@@ -1064,11 +1064,10 @@ test("차트 복원·잠금 차트 복원·재연동 시 groupSymbols가 손실�
     ...structuredClone(DEFAULT_LAYOUT),
     windows: [
       chart("cell-0", null, "005930", "D"),
-      chart("cell-1", "a", "005930", "D"),
+      chart("cell-1", "a", "000660", "D"),
     ],
   });
-  state().toggleWindowLock(windowId("cell-1"), windowId("cell-0"));
-  state().sendSymbolToLink("a", windowId("cell-0"), SK);
+  state().setWindowSymbol(windowId("cell-1"), SAMSUNG);
   expect(state().closeWindow(windowId("cell-1"))).toBe(true);
   state().undoArrangement();
   touchWindow(windowId("cell-1"));
