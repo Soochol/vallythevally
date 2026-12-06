@@ -74,4 +74,13 @@ describe("accountMenuView", () => {
     expect(accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: "수진", nickname: "별빛" })!.head.title).toBe("수진");
     expect(accountMenuView({ status: { state: "local_only" }, link: null, publicMode: true, displayName: null, nickname: "별빛" })!.head.title).toBe("이 PC 전용");
   });
+
+  it("공백과 제어 문자가 섞인 제공자 닉네임도 내 정보와 같게 정규화한다", () => {
+    const padded = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "  별\u200B빛  " })!;
+    expect(padded.head.title).toBe("별빛");
+    expect(padded.trigger.mark).toMatchObject({ kind: "initials", text: "별" });
+    const controlOnly = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: " \u200B\u0000 " })!;
+    expect(controlOnly.head.title).toBe("Google 계정");
+    expect(controlOnly.trigger.mark).toMatchObject({ kind: "seed" });
+  });
 });

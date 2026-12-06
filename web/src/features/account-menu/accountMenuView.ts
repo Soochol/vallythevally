@@ -1,5 +1,6 @@
 import type { AccountStatus } from "../../api/generated/AccountStatus";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
+import { resolveNickname } from "../../persist/profile";
 import type { ConnectionTone } from "../status/connectionView";
 import { PROVIDER_NAME, shortAccountId } from "../account/provider";
 import { linkDotTone } from "../system-settings/linkDot";
@@ -66,7 +67,7 @@ function keyCard(link: KiwoomLinkStatus | null, publicMode: boolean): AccountMen
 
 export function accountMenuView({ status, link, publicMode, displayName: chosenName, nickname = null, settingsKey = null }: AccountMenuInput): AccountMenuView | null {
   if (status?.state === "signed_out") return null;
-  const displayName = chosenName ?? nickname;
+  const displayName = resolveNickname(chosenName, nickname);
   const mark = avatarMark(status, displayName) ?? { kind: "local" as const };
   const tone = linkDotTone(link);
   const dot = tone === "amber" || tone === "red" ? tone : null;

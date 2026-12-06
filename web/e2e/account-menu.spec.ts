@@ -152,6 +152,35 @@ test("네이버 닉네임을 직접 바꿨다가 되돌리면 아바타와 저�
   await pollSaved(() => (scenario.publicMode.documents.body("settings", "main") as { profile?: { displayName: string | null } } | undefined)?.profile?.displayName).toBeNull();
 });
 
+test("설정 창에서 닉네임을 고치는 중 Esc는 편집만 취소하고 다시 누르면 창을 닫는다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(NAVER_SESSION);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await avatar(page).click();
+  await menu(page).getByRole("menuitem", { name: "계정 설정" }).click();
+  await expect(myInfo(page)).toBeVisible();
+
+  await myInfo(page).getByRole("button", { name: "바꾸기" }).click();
+  const input = myInfo(page).getByRole("textbox", { name: "닉네임" });
+  await input.fill("임시");
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveCount(0);
+  await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
+  await expect(settings(page)).toBeVisible();
+
+  await myInfo(page).getByRole("button", { name: "바꾸기" }).click();
+  const cancelButton = myInfo(page).getByRole("button", { name: "취소" });
+  await cancelButton.focus();
+  await expect(cancelButton).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(myInfo(page).getByRole("textbox", { name: "닉네임" })).toHaveCount(0);
+  await expect(settings(page)).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(settings(page)).toHaveCount(0);
+});
+
 test.describe("휴대폰 폭", () => {
   test.use(PHONE);
 
@@ -165,6 +194,22 @@ test.describe("휴대폰 폭", () => {
     await expect(myInfo(page).getByText("별빛", { exact: true })).toBeVisible();
     await expect(myInfo(page).getByText("star@example.test", { exact: true })).toBeVisible();
     await expect(myInfo(page).getByText("네이버", { exact: true })).toBeVisible();
+
+    const changeButton = myInfo(page).getByRole("button", { name: "바꾸기" });
+    expect((await changeButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+    await changeButton.click();
+    const saveButton = myInfo(page).getByRole("button", { name: "저장" });
+    const cancelButton = myInfo(page).getByRole("button", { name: "취소" });
+    expect((await saveButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect((await cancelButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+    await myInfo(page).getByRole("textbox", { name: "닉네임" }).fill("수진");
+    await saveButton.click();
+    const revertButton = myInfo(page).getByRole("button", { name: "되돌리기" });
+    await expect(revertButton).toBeVisible();
+    expect((await revertButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
     await expectNoHorizontalScroll(page);
   });
 });

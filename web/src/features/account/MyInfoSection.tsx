@@ -1,13 +1,16 @@
-import { type FormEvent, type KeyboardEvent, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useEffect, useState } from "react";
 import type { AccountProvider } from "../../api/generated/AccountProvider";
 import { MAX_DISPLAY_NAME } from "../../persist/profile";
 import type { SessionProfile } from "../../public-mode/session";
 import { useUiStore } from "../../stores/ui";
+import { registerNicknameEditCancel } from "./nicknameEditing";
 import { NO_NICKNAME_TEXT, nicknameDraftToSave, nicknameView } from "./nicknameView";
 import { PROVIDER_NAME } from "./provider";
 import { useReturnFocus } from "./useReturnFocus";
 
 export { NO_NICKNAME_TEXT };
+
+const ACTION_TOUCH = "phone:h-auto phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)]";
 
 interface Props {
   provider: AccountProvider;
@@ -21,6 +24,8 @@ export function MyInfoSection({ provider, profile }: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
   const editButton = useReturnFocus<HTMLButtonElement>(editing);
+
+  useEffect(() => (editing ? registerNicknameEditCancel(() => setEditing(false)) : undefined), [editing]);
 
   const startEdit = () => {
     setDraft(view.initialDraft);
@@ -43,8 +48,8 @@ export function MyInfoSection({ provider, profile }: Props) {
     editButton.current?.focus();
   };
 
-  const onInputKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) {
+  const onFormKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
       if (event.key === "Enter") event.preventDefault();
       return;
     }
@@ -62,22 +67,21 @@ export function MyInfoSection({ provider, profile }: Props) {
         <dt className="text-text-2">닉네임</dt>
         <dd className="min-w-0 max-md:mb-2">
           {editing ? (
-            <form noValidate className="flex flex-col gap-2" onSubmit={save}>
+            <form noValidate className="flex flex-col gap-2" onSubmit={save} onKeyDown={onFormKeyDown}>
               <div className="flex flex-wrap items-center gap-2">
                 <input
                   type="text"
                   aria-label="닉네임"
-                  className="ui-field min-w-0 flex-1"
+                  className="ui-field min-w-0 flex-1 phone:min-h-[var(--touch-min)]"
                   value={draft}
                   maxLength={MAX_DISPLAY_NAME}
                   autoFocus
                   autoComplete="off"
                   spellCheck={false}
                   onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={onInputKeyDown}
                 />
-                <button type="submit" className="btn-primary btn-sm">저장</button>
-                <button type="button" className="btn btn-sm" onClick={cancelEdit}>취소</button>
+                <button type="submit" className={`btn-primary btn-sm ${ACTION_TOUCH}`}>저장</button>
+                <button type="button" className={`btn btn-sm ${ACTION_TOUCH}`} onClick={cancelEdit}>취소</button>
               </div>
               <p className="text-s text-text-2">최대 {MAX_DISPLAY_NAME}자 · 비우고 저장하면 직접 정한 이름이 지워집니다</p>
             </form>
@@ -85,12 +89,12 @@ export function MyInfoSection({ provider, profile }: Props) {
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <span className={view.kind === "empty" ? "text-text-2 break-words" : "min-w-0 break-words"}>{view.display}</span>
-                <button ref={editButton} type="button" className="btn-ghost btn-sm" onClick={startEdit}>{view.actionLabel}</button>
+                <button ref={editButton} type="button" className={`btn-ghost btn-sm ${ACTION_TOUCH}`} onClick={startEdit}>{view.actionLabel}</button>
               </div>
               {view.kind === "custom_over_provider" && (
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-s text-text-2">
                   <span className="min-w-0 break-words">{view.providerNote.text}</span>
-                  <button type="button" className="btn-ghost btn-sm" onClick={revert}>{view.providerNote.revertLabel}</button>
+                  <button type="button" className={`btn-ghost btn-sm ${ACTION_TOUCH}`} onClick={revert}>{view.providerNote.revertLabel}</button>
                 </div>
               )}
             </>

@@ -1,15 +1,17 @@
 // @vitest-environment happy-dom
-import { fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, expect, test } from "vitest";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, expect, test, vi } from "vitest";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
+import { DialogFrame } from "../dialog/DialogParts";
 import { MyInfoSection, NO_NICKNAME_TEXT } from "./MyInfoSection";
+import { cancelNicknameEdit } from "./nicknameEditing";
 
-installDomShims();
 resetDomAfterEach();
 
 beforeEach(() => {
+  installDomShims();
   useUiStore.setState({ prefs: DEFAULT_UI_PREFS });
 });
 
@@ -117,4 +119,76 @@ test("네이버 닉네임을 바꾸지 않고 저장하면 직접 정한 이름�
   expect(useUiStore.getState().prefs.profile.displayName).toBeNull();
   expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
   expect(region().textContent).toContain("별빛");
+});
+
+test("덮어쓴 상태에서 제공자 닉네임과 같은 값으로 저장하면 직접 정한 이름이 지워진다", () => {
+  useUiStore.setState({ prefs: { ...DEFAULT_UI_PREFS, profile: { displayName: "수진" } } });
+  render(<MyInfoSection provider="naver" profile={{ nickname: "별빛", email: null }} />);
+  fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "닉네임" }), { target: { value: "별빛" } });
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  expect(useUiStore.getState().prefs.profile.displayName).toBeNull();
+  expect(screen.queryByRole("button", { name: "되돌리기" })).toBeNull();
+  expect(region().textContent).not.toContain("네이버 닉네임: 별빛");
+  expect(region().textContent).toContain("별빛");
+});
+
+test("12자를 넘는 제공자 닉네임에 공백만 붙여 저장해도 덮어쓰지 않는다", () => {
+  const longProvider = "긴네이버닉네임열다섯글자이상임";
+  render(<MyInfoSection provider="naver" profile={{ nickname: longProvider, email: null }} />);
+  fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "닉네임" }), { target: { value: `  ${longProvider}  ` } });
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  expect(useUiStore.getState().prefs.profile.displayName).toBeNull();
+  expect(region().textContent).toContain(longProvider);
+});
+
+test("DialogFrame 안에서 편집 중 Esc는 대화상자를 닫지 않고 편집만 취소하며 두 번째 Esc는 대화상자를 닫는다", () => {
+  const onDialogClose = vi.fn();
+  render(
+    <DialogFrame
+      labelledBy="settings-title"
+      width="w-[480px]"
+      onClose={(reason) => {
+        if (reason !== "outside" && cancelNicknameEdit()) return;
+        onDialogClose();
+      }}
+    >
+      <h2 id="settings-title">시스템 설정</h2>
+      <MyInfoSection provider="naver" profile={{ nickname: "별빛", email: null }} />
+    </DialogFrame>,
+  );
+
+  const dispatchWindowEscape = (init: KeyboardEventInit = {}) => {
+    act(() => {
+      const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init });
+      window.dispatchEvent(event);
+    });
+  };
+
+  for (const focusTarget of ["input", "저장", "취소"] as const) {
+    fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+    if (focusTarget === "input") screen.getByRole("textbox", { name: "닉네임" }).focus();
+    else screen.getByRole("button", { name: focusTarget }).focus();
+    dispatchWindowEscape();
+    expect(onDialogClose).not.toHaveBeenCalled();
+    expect(screen.queryByRole("textbox", { name: "닉네임" })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "바꾸기" }));
+  }
+
+  fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+  dispatchWindowEscape({ isComposing: true });
+  expect(screen.getByRole("textbox", { name: "닉네임" })).toBeTruthy();
+  expect(onDialogClose).not.toHaveBeenCalled();
+
+  dispatchWindowEscape({ keyCode: 229 });
+  expect(screen.getByRole("textbox", { name: "닉네임" })).toBeTruthy();
+  expect(onDialogClose).not.toHaveBeenCalled();
+
+  dispatchWindowEscape();
+  expect(screen.queryByRole("textbox", { name: "닉네임" })).toBeNull();
+  expect(onDialogClose).not.toHaveBeenCalled();
+
+  dispatchWindowEscape();
+  expect(onDialogClose).toHaveBeenCalledTimes(1);
 });
