@@ -80,6 +80,37 @@ impl KeyRing {
         }
     }
 
+    pub(super) fn claim_owner_in_background(&self, broker: Broker, app_key: &str) {
+        if broker != Broker::Kiwoom {
+            return;
+        }
+        let Some(owner) = self.key_owner.get().cloned() else { return };
+        let cb = contract_broker(broker);
+        let fp = broker_key_fingerprint(cb, app_key);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                let _ = owner.claim_before_issue(cb, fp).await;
+            });
+        }
+    }
+
+    pub fn arm_takeover_for(&self, id: Option<&KeyId>) {
+        let Some(owner) = self.key_owner.get() else { return };
+        let targets: Vec<(contract::Broker, contract::envelope::BrokerKeyFingerprint)> = {
+            let inner = self.lock();
+            let wanted = id.or(inner.market_lane_holder.as_ref());
+            inner
+                .entries
+                .iter()
+                .filter(|entry| entry.broker == Broker::Kiwoom && !entry.disabled && wanted == Some(&entry.id))
+                .map(|entry| (contract_broker(entry.broker), broker_key_fingerprint(contract_broker(entry.broker), entry.credentials.app_key.expose())))
+                .collect()
+        };
+        for (broker, fp) in targets {
+            owner.arm_takeover(broker, fp);
+        }
+    }
+
     fn halt_key_in_use(self: &Arc<Self>, broker: contract::Broker, fingerprint: contract::envelope::BrokerKeyFingerprint, owner: Arc<KeyOwnerClient>) {
         let lane = {
             let inner = self.lock();

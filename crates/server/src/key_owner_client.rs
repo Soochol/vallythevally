@@ -20,7 +20,7 @@ use crate::order_audit::{ApiSessionClient, AuditFailure, Method};
 
 const EVENT_BACKLOG: usize = 64;
 const RELEASE_ALL_TIMEOUT: Duration = Duration::from_secs(2);
-const TOKEN_REJECTED_BODY: &str = r#"{"return_code":8005,"return_msg":"Token이 유효하지 않습니다"}"#;
+const TOKEN_REJECTED_BODY: &str = r#"{"return_code":3,"return_msg":"인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}"#;
 
 pub type KeyOwnerSlot = Arc<OnceLock<Arc<KeyOwnerClient>>>;
 type OwnerKey = (ContractBroker, BrokerKeyFingerprint);
@@ -472,6 +472,24 @@ mod tests {
         client.release(ContractBroker::Kiwoom, fp2).await;
         assert_eq!(api.bodies("/v1/key-owners/release").len(), 1);
         assert_eq!(client.ownership(ContractBroker::Kiwoom, fp2), None);
+    }
+
+    #[tokio::test]
+    async fn the_synthetic_rejection_for_a_key_in_use_elsewhere_is_judged_as_a_rejected_token() {
+        let clock = Clock::frozen(kst(KstDate::new(2026, 11, 9).unwrap(), 10, 0, 0));
+        let api = FakeOwnerApi::new(Script::InUse);
+        let (key, _) = DeviceKey::generate();
+        let session = ApiSessionClient::new(api.clone(), key, Arc::new(FixedTokens(Some("tok-1".into()))), clock.clone());
+        let client = KeyOwnerClient::new(session, None);
+        let slot: KeyOwnerSlot = Arc::default();
+        assert!(slot.set(client).is_ok());
+        let inner = Arc::new(FakeTransport::new(Duration::ZERO, |_| ok(json!({"token": "T1", "expires_dt": "20991231000000"}), None)));
+        let transport = KeyOwnerTransport::new(Arc::new(inner.clone()), slot);
+
+        let blocked = transport.send(token_request("APP-KEY-CONFLICT")).await.unwrap();
+        let failure = crate::kiwoom::error::judge(Endpoint::ISSUE, blocked.status, &blocked.body).unwrap_err();
+        let halt = crate::kiwoom::auth::Halt::Rejected(failure);
+        assert!(halt.is_token_rejected() && halt.needs_acknowledgement(), "{halt:?}");
     }
 
     #[tokio::test]

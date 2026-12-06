@@ -419,6 +419,9 @@ async fn connect_key(State(st): State<Arc<AppState>>, Path(id): Path<String>, bo
     if key.disabled {
         return Err(key_disabled_conflict());
     }
+    if input.acknowledged || key.block == Some(KeyBlock::TokenRejected) {
+        st.keys.arm_takeover_for(Some(&key.id));
+    }
     match key.connection {
         Connection::Kiwoom { .. } if st.keys.ip_halt_since().is_some() => st.market_control.reconnect_all_kiwoom(input.acknowledged).await,
         Connection::Kiwoom { lane, .. } => drop(lane.link.connect_until_waiting(input.acknowledged || key.block == Some(KeyBlock::TokenRejected)).await),
@@ -439,6 +442,9 @@ async fn disconnect_key(State(st): State<Arc<AppState>>, Path(id): Path<String>)
 async fn connect(State(st): State<Arc<AppState>>, body: Body) -> Result<Json<KiwoomLinkStatus>, ApiFailure> {
     let input: api::KiwoomConnectInput = read_body(body).await?;
     tracing::info!(acknowledged = input.acknowledged, "키움 연결을 요청받았습니다");
+    if input.acknowledged {
+        st.keys.arm_takeover_for(None);
+    }
     if st.keys.ip_halt_since().is_some() {
         st.market_control.reconnect_all_kiwoom(input.acknowledged).await;
     } else {

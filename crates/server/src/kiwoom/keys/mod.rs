@@ -2,6 +2,8 @@ mod factory;
 mod handover;
 mod mutations;
 mod owner;
+#[cfg(test)]
+mod owner_tests;
 mod state;
 mod views;
 
