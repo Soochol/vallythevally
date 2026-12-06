@@ -173,7 +173,7 @@ def run_check(arguments, today=None, out=sys.stdout):
     stoppable = events == 0 and unresolved == 0
     print(format_table([
         ("기준", f"{start.isoformat()} 00:00 KST부터, {basis}"),
-        ("게이트웨이 감사 사건", str(events)),
+        ("게이트웨이 감사 사건(연결·해제·의도)", str(events)),
         ("마지막 게이트웨이 사건", kst_text(last) if last is not None else "-"),
         ("결과 없는 게이트웨이 의도", str(unresolved)),
         ("판정", "정지 가능(둘 다 0)" if stoppable else "아직 아님"),
@@ -184,7 +184,7 @@ def run_check(arguments, today=None, out=sys.stdout):
 def parser():
     top = argparse.ArgumentParser(prog="gw-stop", description="게이트웨이를 멈춰도 되는지 읽기만 해서 판정한다. 서비스·설정은 바꾸지 않는다")
     commands = top.add_subparsers(dest="command", required=True)
-    check = commands.add_parser("check", help="최근 N거래일 게이트웨이 사건과 결과 없는 의도를 센다")
+    check = commands.add_parser("check", help="최근 N거래일 게이트웨이만 남기는 흔적(연결·해제·의도)과 결과 없는 게이트웨이 의도를 센다")
     check.add_argument("--days", type=int, default=10)
     check.add_argument("--since", help="거래일 대신 이 날(YYYY-MM-DD) 00:00 KST부터 센다")
     check.add_argument("--url", help="api 내부 주소(루프백만). 기본은 api env의 TIKK_API_BIND")

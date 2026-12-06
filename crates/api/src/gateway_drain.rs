@@ -48,23 +48,25 @@ mod tests {
     }
 
     #[test]
-    fn the_sql_event_names_are_exactly_the_events_the_gateway_may_post() {
+    fn the_sql_event_names_are_exactly_the_gateway_exclusive_events() {
         let key = IdempotencyKey::parse("order-key-000000001").unwrap();
         let events = [
-            AuditEvent::BrokerConnected { broker: Broker::Kiwoom, key_fingerprint: contract::envelope::BrokerKeyFingerprint::of(Broker::Kiwoom, &contract::secret::SecretText::new("synthetic-app-key".to_owned())) },
-            AuditEvent::BrokerDisconnected { broker: Broker::Kiwoom },
-            AuditEvent::OrderSwitch { enabled: true },
-            AuditEvent::OrderIntent { idempotency_key: key.clone(), command: command() },
-            AuditEvent::OrderResult { idempotency_key: key.clone(), result: OrderAuditResult::Accepted { order_no: OrderNo::parse("1").unwrap() } },
-            AuditEvent::UserOrderIntent { origin: OrderAuditOrigin::App, idempotency_key: key, command: command() },
-            AuditEvent::Logout,
-            AuditEvent::DeviceKeyBound,
+            (AuditEvent::BrokerConnected { broker: Broker::Kiwoom, key_fingerprint: contract::envelope::BrokerKeyFingerprint::of(Broker::Kiwoom, &contract::secret::SecretText::new("synthetic-app-key".to_owned())) }, true),
+            (AuditEvent::BrokerDisconnected { broker: Broker::Kiwoom }, true),
+            (AuditEvent::OrderIntent { idempotency_key: key.clone(), command: command() }, true),
+            (AuditEvent::OrderSwitch { enabled: true }, false),
+            (AuditEvent::OrderResult { idempotency_key: key.clone(), result: OrderAuditResult::Accepted { order_no: OrderNo::parse("1").unwrap() } }, false),
+            (AuditEvent::UserOrderIntent { origin: OrderAuditOrigin::App, idempotency_key: key, command: command() }, false),
+            (AuditEvent::Logout, false),
+            (AuditEvent::DeviceKeyBound, false),
         ];
         let account = AccountId::from_bytes([1; 16]);
-        for event in events {
-            let posted = GatewayAuditRecord { account, device_key: None, at_ms: 1, event: event.clone() }.from_gateway();
-            assert_eq!(is_gateway_event(&event), posted, "{event:?}");
+        for (event, counted) in events {
+            assert_eq!(is_gateway_event(&event), counted, "{event:?}");
+            if counted {
+                assert!(GatewayAuditRecord { account, device_key: None, at_ms: 1, event }.from_gateway());
+            }
         }
-        assert_eq!(GATEWAY_EVENT_TYPES.len(), 5);
+        assert_eq!(GATEWAY_EVENT_TYPES.len(), 3);
     }
 }

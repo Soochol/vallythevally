@@ -255,6 +255,10 @@ impl MemoryStore {
         self.tables().leases.get(&account).cloned()
     }
 
+    pub fn leases(&self) -> Vec<(AccountId, StoredLease)> {
+        self.tables().leases.iter().map(|(account, lease)| (*account, lease.clone())).collect()
+    }
+
     pub fn delete_lease(&self, account: AccountId) -> bool {
         self.tables().leases.remove(&account).is_some()
     }

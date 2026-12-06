@@ -1,7 +1,7 @@
 use super::{MemoryStore, PgStore};
 use contract::audit::AuditEvent;
 
-pub const GATEWAY_EVENT_TYPES: [&str; 5] = ["broker_connected", "broker_disconnected", "order_switch", "order_intent", "order_result"];
+pub const GATEWAY_EVENT_TYPES: [&str; 3] = ["broker_connected", "broker_disconnected", "order_intent"];
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct GatewayDrain {
