@@ -88,9 +88,15 @@ class CheckVerdictTest(GwStopCase):
         api = self.serve(drained())
         result = self.run_check(api, "--since", "2026-11-20")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("게이트웨이 감사 사건", result.stdout)
+        self.assertIn("게이트웨이 감사 사건(연결·해제·의도)", result.stdout)
         self.assertIn("결과 없는 게이트웨이 의도", result.stdout)
         self.assertIn("정지 가능", result.stdout)
+
+    def test_a_single_gateway_connection_event_exits_one(self):
+        last = int(datetime.datetime(2026, 12, 4, 10, 30, tzinfo=gw_stop.KST).timestamp() * 1000)
+        result = self.run_check(self.serve(drained(events=1, last=last)), "--since", "2026-11-20")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("아직 아님", result.stdout)
 
     def test_a_gateway_event_exits_one_and_shows_when_it_was_last_seen(self):
         last = int(datetime.datetime(2026, 12, 4, 10, 30, tzinfo=gw_stop.KST).timestamp() * 1000)

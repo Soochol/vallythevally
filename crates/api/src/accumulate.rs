@@ -94,8 +94,7 @@ async fn revoke_actor_through(store: &Store, gateway: Option<&dyn AccumulateGate
 
 pub async fn revoke_remaining_leases(store: &Store, gateway: Option<&dyn AccumulateGateway>, clock: &dyn Clock) -> Result<usize, sqlx::Error> {
     let mut revoked = 0;
-    for (account, _) in store.documents_of_kind(DocumentKind::AccumulateRules).await? {
-        let Some(lease) = store.lease(account).await? else { continue };
+    for (account, lease) in store.leases().await? {
         if let Err(error) = revoke_actor_through(store, gateway, account).await {
             tracing::warn!(%error, "임대를 끝내며 Actor를 회수하지 못했다. 임대 봉투는 지운다");
         }

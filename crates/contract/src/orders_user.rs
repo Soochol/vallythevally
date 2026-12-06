@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, UNRESOLVED_ORDER_WINDOW_MS, claimed_order_nos};
+use crate::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind, UNRESOLVED_ORDER_WINDOW_MS, claimed_order_nos};
 use crate::gateway::{IdempotencyKey, OrderCommand, OrderNo, SignedOrder, SignedOrderResolution};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -63,7 +63,9 @@ pub fn open_order_intents<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEv
         match event {
             AuditEvent::OrderIntent { idempotency_key, command } => push_open(&mut open, OrderAuditOrigin::Gateway, idempotency_key, command, at_ms),
             AuditEvent::UserOrderIntent { origin, idempotency_key, command } => push_open(&mut open, *origin, idempotency_key, command, at_ms),
-            AuditEvent::OrderResult { idempotency_key, result } if result.settles() => open.retain(|order| order.idempotency_key != *idempotency_key),
+            AuditEvent::OrderResult { idempotency_key, result } => {
+                open.retain(|order| order.idempotency_key != *idempotency_key || !result.settles(OrderIntentKind::of(&order.command)));
+            }
             _ => {}
         }
     }
@@ -72,7 +74,7 @@ pub fn open_order_intents<'a>(events: impl IntoIterator<Item = (i64, &'a AuditEv
 }
 
 fn push_open(open: &mut Vec<OrderIntentOpen>, origin: OrderAuditOrigin, key: &IdempotencyKey, command: &OrderCommand, at_ms: i64) {
-    if !open.iter().any(|order| order.idempotency_key == *key) {
+    if OrderIntentKind::of(command).is_place() && !open.iter().any(|order| order.idempotency_key == *key) {
         open.push(OrderIntentOpen { origin, idempotency_key: key.clone(), command: command.clone(), at_ms });
     }
 }
@@ -118,5 +120,23 @@ mod tests {
     fn the_gateway_list_ignores_user_origin_intents() {
         let events = [(1, AuditEvent::UserOrderIntent { origin: OrderAuditOrigin::Web, idempotency_key: key("order-key-000000002"), command: place() })];
         assert!(crate::audit::unresolved_orders(events.iter().map(|(at, event)| (*at, event)), 10).is_empty());
+    }
+
+    #[test]
+    fn open_intents_exclude_amend_and_cancel_even_without_a_result() {
+        let target = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() };
+        let symbol = crate::SymbolCode::parse("005930").unwrap();
+        let amend = OrderCommand::Amend { target: target.clone(), symbol: symbol.clone(), original_order_no: OrderNo::parse("11").unwrap(), price: OrderPrice::Limit { price: 70_500 }, quantity: 1 };
+        let cancel = OrderCommand::Cancel { target, symbol, original_order_no: OrderNo::parse("12").unwrap(), quantity: None };
+        let events = [
+            (1, AuditEvent::UserOrderIntent { origin: OrderAuditOrigin::Web, idempotency_key: key("order-key-000000001"), command: amend }),
+            (2, AuditEvent::UserOrderIntent { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-000000002"), command: cancel }),
+            (3, AuditEvent::OrderResult { idempotency_key: key("order-key-000000002"), result: OrderAuditResult::Unknown }),
+            (4, AuditEvent::UserOrderIntent { origin: OrderAuditOrigin::Web, idempotency_key: key("order-key-000000003"), command: place() }),
+            (5, AuditEvent::OrderResult { idempotency_key: key("order-key-000000003"), result: OrderAuditResult::Unknown }),
+        ];
+        let open = open_order_intents(events.iter().map(|(at, event)| (*at, event)), 10);
+        let keys: Vec<_> = open.iter().map(|order| order.idempotency_key.as_str()).collect();
+        assert_eq!(keys, vec!["order-key-000000003"]);
     }
 }

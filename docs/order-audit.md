@@ -4,7 +4,7 @@
 
 ## 경로
 
-모든 POST는 세션과 같은 출처 JSON을 요구한다. JSON 칸 이름은 camelCase다. 로그인한 앱은 계정 서버 토큰을 세션으로 바꿔 부른다(아래 「앱 세션 교환」).
+모든 POST는 세션과 JSON 본문을 요구하며, 앱 출처와 설정된 금고 출처(`TIKK_API_VAULT_ORIGIN`)를 허용한다. 금고 출처의 사전 요청(`OPTIONS`, `content-type`·자격 증명 허용)과 본 요청 응답에는 CORS 자격 증명 헤더를 붙인다. 금고 출처가 설정에 없으면 앱 출처만 받는다. JSON 칸 이름은 camelCase다. 로그인한 앱은 계정 서버 토큰을 세션으로 바꿔 부른다(아래 「앱 세션 교환」).
 
 | 경로 | 본문 → 응답 |
 |---|---|
@@ -22,11 +22,17 @@
 
 ## 멱등과 계좌 울타리
 
-주문 의도는 `order_intents` 표(마이그레이션 `0017_order_intents_open_index.sql`)에도 담긴다. 기본 키는 `(계정, 멱등 키)`이고, 결과가 없는 의도만 색인한다(`(계정, 증권사, 증권사 계좌) WHERE result IS NULL`). 의도 기록과 감사 사건은 한 트랜잭션이다.
+주문 의도는 `order_intents` 표(마이그레이션 `0017_order_intents_open_index.sql`, `0020_order_intents_kind.sql`)에도 담긴다. 기본 키는 `(계정, 멱등 키)`이고, 명령 JSON의 `type`에서 생성한 `kind` 열(`place`·`amend`·`cancel`)을 둔다. 열린 `Place`만 색인한다(`order_intents_open_place`: `(계정, 증권사, 증권사 계좌) WHERE result IS NULL AND kind = 'place'`). 의도 기록과 감사 사건은 한 트랜잭션이다.
 
 - 같은 키로 같은 명령을 다시 보내면 `duplicate`(감사는 늘리지 않는다), 다른 명령이면 `409 idempotency_conflict`다.
-- 같은 계정·증권사 계좌에 결과 없는 의도가 하나라도 있으면 새 `Place`를 `409 unknown_pending`으로 거절한다. 정정·취소는 허용한다. 게이트웨이가 남긴 의도도 같은 표로 거울처럼 담아 같은 울타리에 든다(`/internal/v1/audit`가 먼저 표에 담고 감사를 남긴다).
-- 결과는 `Accepted`·`Refused`·`Resolved`가 의도를 닫는다. `Unknown`·`Duplicate`는 감사에만 남고 의도는 열려 있다. 닫힌 의도에 같은 결과를 다시 보내면 그대로 받고, 다른 결과면 `409 result_conflict`, 모르는 키면 `404 order_intent_not_found`다.
+- 같은 계정·증권사 계좌에 결과 없는 `Place` 의도가 하나라도 있으면 새 `Place`를 `409 unknown_pending`으로 거절한다. 새 정정·취소는 늘 허용하며, 정정·취소 행은 새 `Place`를 막지 않는다. 게이트웨이가 남긴 의도도 같은 표로 거울처럼 담아 같은 울타리에 든다(`/internal/v1/audit`가 먼저 표에 담고 감사를 남긴다).
+- `Accepted`·`Refused`·`Resolved`는 모든 명령 종류의 의도를 닫고, `Duplicate`는 닫지 않는다. `Unknown`은 `Place`에서는 의도를 열어 두고 `Amend`·`Cancel`에서는 즉시 닫는다. 닫힌 의도에 같은 결과를 다시 보내면 그대로 받고, 다른 결과면 `409 result_conflict`, 모르는 키면 `404 order_intent_not_found`다.
+
+| 명령 종류 | 결과 모름(`Unknown`) 처리 | 새 `Place` 차단 | 열린 목록(`/v1/orders/unresolved`) |
+|---|---|---|---|
+| `Place` | 의도가 열린 채 남음 | 같은 계좌의 새 `Place`를 `409 unknown_pending`으로 거절 | 포함 |
+| `Amend`·`Cancel` | 보고 즉시 의도를 닫음 | 막지 않음 | 제외 |
+
 - 의도는 24시간 창(`ORDER_LEDGER_WINDOW_MS`)만 지킨다. 그보다 오래된 행은 다음 의도 기록 때 지우고 울타리에서도 뺀다.
 - 두 요청이 동시에 와도 계정 행 잠금으로 순서를 세워 `Place` 하나만 통과한다.
 
@@ -34,7 +40,7 @@
 
 - `UserOrderIntent { origin, idempotencyKey, command }`: 웹·앱 의도. 게이트웨이 의도는 기존 `OrderIntent`이고 `origin`은 `gateway`로 본다.
 - 결과는 기존 `OrderResult`, 스위치는 기존 `OrderSwitch`를 쓴다. 기기 키 지문이 사건에 함께 남는다.
-- `GET /v1/orders/unresolved`는 감사 사슬을 최근 24시간까지 훑어 만든다. 게이트웨이용 `/internal/v1/orders/unresolved`는 `OrderIntent`만 보고 사용자 경로 의도를 섞지 않는다.
+- `GET /v1/orders/unresolved`는 감사 사슬을 최근 24시간까지 훑어 열린 `Place`만 낸다. 게이트웨이용 `/internal/v1/orders/unresolved`는 `OrderIntent` 중 열린 `Place`만 보고 사용자 경로 의도를 섞지 않는다.
 
 ## 게이트웨이 입장권 스위치
 

@@ -342,12 +342,18 @@ impl PgStore {
 
     pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {
         let row = sqlx::query("SELECT device_key, envelope, expires_at_ms, granted_at_ms FROM accumulate_leases WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
-        row.map(|row| {
-            let device_key: Vec<u8> = row.get("device_key");
-            let device_key = device_key.try_into().map_err(|_| corrupt("accumulate_leases.device_key"))?;
-            Ok(StoredLease { device_key: DeviceKeyFingerprint::from_bytes(device_key), envelope: row.get("envelope"), expires_at_ms: row.get("expires_at_ms"), granted_at_ms: row.get("granted_at_ms") })
-        })
-        .transpose()
+        row.as_ref().map(stored_lease).transpose()
+    }
+
+    pub async fn leases(&self) -> Result<Vec<(AccountId, StoredLease)>, sqlx::Error> {
+        let rows = sqlx::query("SELECT account_id, device_key, envelope, expires_at_ms, granted_at_ms FROM accumulate_leases").fetch_all(&self.pool).await?;
+        rows.iter()
+            .map(|row| {
+                let account: Vec<u8> = row.get("account_id");
+                let account = account.try_into().map_err(|_| corrupt("accumulate_leases.account_id"))?;
+                Ok((AccountId::from_bytes(account), stored_lease(row)?))
+            })
+            .collect()
     }
 
     pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
@@ -716,6 +722,12 @@ impl PgStore {
 
 fn corrupt(column: &'static str) -> sqlx::Error {
     sqlx::Error::Decode(format!("{column} 값을 읽지 못했다").into())
+}
+
+fn stored_lease(row: &PgRow) -> Result<StoredLease, sqlx::Error> {
+    let device_key: Vec<u8> = row.get("device_key");
+    let device_key = device_key.try_into().map_err(|_| corrupt("accumulate_leases.device_key"))?;
+    Ok(StoredLease { device_key: DeviceKeyFingerprint::from_bytes(device_key), envelope: row.get("envelope"), expires_at_ms: row.get("expires_at_ms"), granted_at_ms: row.get("granted_at_ms") })
 }
 
 fn vault_blob_view(row: &PgRow) -> Result<contract::vault_blob::VaultBlobView, sqlx::Error> {
