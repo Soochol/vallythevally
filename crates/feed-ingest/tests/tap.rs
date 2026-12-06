@@ -3,10 +3,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use contract::SymbolCode;
-use contract::feed::{FeedChannel, FeedVenue, SourceState, TradeSide};
+use contract::feed::{ExpectedFill, FeedChannel, FeedVenue, SourceState, TradeSide};
 use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
 use domain::{KstDate, KstTime, TimeOfDay};
-use feed_ingest::tap::{TapDecoder, TapKind};
+use feed_ingest::tap::{MAX_KEY_NAME_LEN, TapDecoder, TapKind};
 use feed_ingest::{IngestCommand, KeyName, TapConfig, TapKeyPlan, TapPlan, spawn_tap};
 use server::clock::Clock;
 use tokio::io::AsyncWriteExt;
@@ -36,10 +36,7 @@ fn work_dir(name: &str) -> PathBuf {
 
 fn record(recv_ms: i64, kind: u8, payload: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
-    bytes.extend_from_slice(&u32::try_from(9 + payload.len()).unwrap().to_le_bytes());
-    bytes.extend_from_slice(&recv_ms.to_le_bytes());
-    bytes.push(kind);
-    bytes.extend_from_slice(payload);
+    hub_tap::encode_record(&mut bytes, recv_ms, TapKind::from_code(kind).unwrap(), payload);
     bytes
 }
 
@@ -438,4 +435,200 @@ async fn the_tap_path_turns_raw_frames_into_the_recorded_events_byte_for_byte() 
     let expected = std::fs::read_to_string(&path).expect("골든 파일이 없다");
     assert!(lines.len() >= 20, "사건이 너무 적다: {}", lines.len());
     assert_eq!(actual, expected);
+}
+
+fn index_demand(symbol: &str) -> DemandKey {
+    DemandKey { symbol: code(symbol), channel: FeedChannel::Index, venue: FeedVenue::Combined }
+}
+
+fn index_frame(item: &str, hhmmss: &str, level: &str) -> String {
+    raw_frame("0J", item, serde_json::json!({"20": hhmmss, "10": level, "11": "+12.30", "13": "150000"}))
+}
+
+fn vi_frame(item: &str, hhmmss: &str, trigger_price: u32) -> String {
+    raw_frame("1h", item, serde_json::json!({"9068": "1", "9069": "1", "1221": trigger_price.to_string(), "1236": "71000", "1223": hhmmss, "1224": ""}))
+}
+
+fn book_frame_without_expected(item: &str, hhmmss: &str) -> String {
+    let mut values = serde_json::json!({"21": hhmmss, "121": "5100", "125": "4200"});
+    for depth in 1..=10_i64 {
+        values[(40 + depth).to_string()] = serde_json::json!(format!("+{}", 71_000 + depth * 100));
+        values[(50 + depth).to_string()] = serde_json::json!(format!("-{}", 71_000 - (depth - 1) * 100));
+        values[(60 + depth).to_string()] = serde_json::json!((100 * depth).to_string());
+        values[(70 + depth).to_string()] = serde_json::json!((10 * depth).to_string());
+    }
+    raw_frame("0D", &format!("{item}_AL"), values)
+}
+
+fn expected_frame(item: &str, hhmmss: &str, price: u32, qty: u64) -> String {
+    raw_frame("0H", &format!("{item}_AL"), serde_json::json!({"20": hhmmss, "10": format!("+{price}"), "11": "+500", "13": qty.to_string()}))
+}
+
+async fn next_raw(events: &mut mpsc::Receiver<IngestEvent>) -> IngestEvent {
+    timeout(Duration::from_secs(5), events.recv()).await.expect("사건이 오지 않았다").expect("출구가 닫혔다")
+}
+
+async fn assert_raw_quiet(events: &mut mpsc::Receiver<IngestEvent>) {
+    if let Ok(Some(event)) = timeout(Duration::from_millis(200), events.recv()).await {
+        panic!("예상치 못한 사건이 왔다: {event:?}");
+    }
+}
+
+#[tokio::test]
+async fn index_and_vi_transfer_to_another_key_when_the_home_key_is_down_and_drop_duplicates_while_live() {
+    let mut tap = start("mho", plan(&[("live-1", &["005930"]), ("live-2", &[])]));
+    let (_first, mut one) = tap.up("live-1").await;
+    let (_second, mut two) = tap.up("live-2").await;
+    tap.demand(&[index_demand("IDX:001"), DemandKey::vi()]).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    while tap.events.try_recv().is_ok() {}
+
+    send(&mut two, recv_ms(1), 0, &index_frame("001", "093001", "+2600.10")).await;
+    send(&mut two, recv_ms(1), 0, &vi_frame("005930", "093001", 75_000)).await;
+    assert_raw_quiet(&mut tap.events).await;
+
+    send(&mut one, recv_ms(2), 2, "").await;
+    let mut interrupted = BTreeSet::new();
+    for _ in 0..2 {
+        match next_raw(&mut tap.events).await {
+            IngestEvent::Source { key, state: SourceState::Interrupted } => {
+                interrupted.insert(key);
+            }
+            other => panic!("Interrupted를 기대했다: {other:?}"),
+        }
+    }
+    assert_eq!(interrupted, BTreeSet::from([index_demand("IDX:001"), DemandKey::vi()]));
+
+    send(&mut two, recv_ms(3), 0, &index_frame("001", "093003", "+2650.50")).await;
+    send(&mut two, recv_ms(4), 0, &vi_frame("005930", "093004", 76_000)).await;
+    let mut restored = BTreeSet::new();
+    let mut saw_index = false;
+    let mut saw_vi = false;
+    for _ in 0..4 {
+        match next_raw(&mut tap.events).await {
+            IngestEvent::Source { key, state: SourceState::Restored } => {
+                restored.insert(key);
+            }
+            IngestEvent::Data { data: MarketData::Index { symbol, state } } => {
+                assert_eq!((symbol.as_str(), state.level_centi), ("IDX:001", 265_050));
+                saw_index = true;
+            }
+            IngestEvent::Data { data: MarketData::Vi { reset, rows } } => {
+                assert!(!reset);
+                assert_eq!(rows.len(), 1);
+                assert_eq!((rows[0].code.as_str(), rows[0].trigger_price), ("005930", Some(76_000)));
+                saw_vi = true;
+            }
+            other => panic!("복구·지수·VI 사건을 기대했다: {other:?}"),
+        }
+    }
+    assert_eq!(restored, BTreeSet::from([index_demand("IDX:001"), DemandKey::vi()]));
+    assert!(saw_index && saw_vi);
+
+    send(&mut one, recv_ms(5), 1, "").await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    send(&mut one, recv_ms(6), 0, &index_frame("001", "093006", "+2700.00")).await;
+    send(&mut one, recv_ms(6), 0, &vi_frame("005930", "093006", 77_000)).await;
+    assert_raw_quiet(&mut tap.events).await;
+
+    tap.plan.send_replace(Arc::new(plan(&[("live-1", &["005930"]), ("live-2", &[])])));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    send(&mut two, recv_ms(7), 0, &index_frame("001", "093007", "+2710.00")).await;
+    assert_raw_quiet(&mut tap.events).await;
+    send(&mut one, recv_ms(8), 0, &index_frame("001", "093008", "+2720.00")).await;
+    match next_raw(&mut tap.events).await {
+        IngestEvent::Data { data: MarketData::Index { state, .. } } => assert_eq!(state.level_centi, 272_000),
+        other => panic!("계획 우선 뒤 live-1 지수를 기대했다: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn expected_trade_0h_synthesizes_onto_a_demanded_book_during_call_auction() {
+    let dir = work_dir("exp0h");
+    let auction_time = KstTime::from_kst_civil(KstDate::new(2026, 12, 7).unwrap(), TimeOfDay::hms(8, 50, 0).unwrap());
+    let auction_ms = |offset: i64| (auction_time.unix() + offset) * 1000;
+    let (outlet, mut events) = mpsc::channel(256);
+    let (_plan_tx, plan_rx) = watch::channel(Arc::new(plan(&[("live-1", &["005930", "000660"])])));
+    let mut config = TapConfig::new(dir.clone());
+    config.reconnect = Duration::from_millis(20);
+    config.ingest.always.clear();
+    let (commands, _task) = spawn_tap(config, Clock::fake(auction_time), plan_rx, outlet);
+
+    let listener = UnixListener::bind(dir.join("hub-tap-v1").join("live-1.sock")).unwrap();
+    let mut stream = accept(&listener).await;
+    send(&mut stream, auction_ms(0), 1, "").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: vec![book("005930")] })).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    send(&mut stream, auction_ms(1), 0, &book_frame_without_expected("005930", "085001")).await;
+    let first = next_raw(&mut events).await;
+    let IngestEvent::Data { data: MarketData::Book { state, .. } } = first else { panic!("호가가 아니다: {first:?}") };
+    assert_eq!(state.expected, None);
+
+    send(&mut stream, auction_ms(2), 0, &expected_frame("000660", "085002", 150_000, 999)).await;
+    send(&mut stream, auction_ms(3), 0, &expected_frame("005930", "085003", 72_500, 1_200)).await;
+    let synthesized = next_raw(&mut events).await;
+    let IngestEvent::Data { data: MarketData::Book { symbol, state, .. } } = synthesized else { panic!("합성 호가가 아니다: {synthesized:?}") };
+    assert_eq!(symbol.as_str(), "005930");
+    assert_eq!(state.expected, Some(ExpectedFill { price: 72_500, quantity: 1_200 }));
+    assert_raw_quiet(&mut events).await;
+}
+
+#[tokio::test]
+async fn vi_does_not_flicker_before_the_first_link_record_arrives() {
+    let mut tap = start("vi_no_flicker", plan(&[("live-1", &["005930"])]));
+    tap.demand(&[DemandKey::vi()]).await;
+    assert_eq!(next_raw(&mut tap.events).await, IngestEvent::Source { key: DemandKey::vi(), state: SourceState::Interrupted });
+
+    let listener = tap.listen("live-1");
+    let mut stream = accept(&listener).await;
+    assert_raw_quiet(&mut tap.events).await;
+
+    send(&mut stream, recv_ms(1), 2, "").await;
+    assert_raw_quiet(&mut tap.events).await;
+
+    send(&mut stream, recv_ms(2), 1, "").await;
+    assert_eq!(next_raw(&mut tap.events).await, IngestEvent::Source { key: DemandKey::vi(), state: SourceState::Restored });
+    match next_raw(&mut tap.events).await {
+        IngestEvent::Data { data: MarketData::Vi { reset: true, rows } } => assert!(rows.is_empty()),
+        other => panic!("LinkUp 뒤 VI 스냅샷을 기대했다: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn a_sixty_four_byte_key_name_connects_and_streams_over_the_shared_codec() {
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let dir = PathBuf::from("/tmp").join(format!("ht{}", std::process::id()));
+    let _cleanup = Cleanup(dir.clone());
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join(hub_tap::FORMAT_FOLDER)).unwrap();
+    let long_key = "k".repeat(MAX_KEY_NAME_LEN);
+    let path = hub_tap::socket_path(&dir, &long_key);
+    assert!(path.as_os_str().len() < 108, "소켓 경로 길이: {}", path.as_os_str().len());
+    let listener = UnixListener::bind(&path).unwrap();
+
+    let (outlet, mut events) = mpsc::channel(64);
+    let (_plan_tx, plan_rx) = watch::channel(Arc::new(plan(&[(&long_key, &["005930"])])));
+    let mut config = TapConfig::new(dir.clone());
+    config.reconnect = Duration::from_millis(20);
+    config.ingest.always.clear();
+    let (commands, task) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
+
+    let mut stream = accept(&listener).await;
+    send(&mut stream, recv_ms(0), 1, "").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: vec![trades("005930")] })).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    send(&mut stream, recv_ms(1), 0, &trade_frame("005930", "093001", 71_800, "KRX")).await;
+    let event = next_raw(&mut events).await;
+    let IngestEvent::Data { data: MarketData::Trades { symbol, prints, .. } } = event else { panic!("체결이 아니다: {event:?}") };
+    assert_eq!((symbol.as_str(), prints[0].price), ("005930", 71_800));
+    task.abort();
 }

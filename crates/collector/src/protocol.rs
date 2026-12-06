@@ -15,7 +15,7 @@ pub const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 pub const REGISTER_BATCH_SIZE: usize = 50;
 pub const STOCK_ITEM_SUFFIX: &str = "_AL";
 
-const KEY_NAME_MAX_LEN: usize = 64;
+const KEY_NAME_MAX_LEN: usize = hub_tap::MAX_KEY_NAME_LEN;
 const COMMAND_NAME_MAX_LEN: usize = 32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
