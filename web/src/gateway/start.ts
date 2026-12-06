@@ -1,7 +1,9 @@
 import { fetchSymbolInfo } from "../api/queries";
 import { browserPageLife } from "../feed/client";
 import { browserDeviceSigner, fetchTicket } from "../feed/ticket";
+import { readVaultLocation } from "../vault-client/config";
 import { GatewayClient, type GatewayWorkerLink } from "./client";
+import { closedGatewayLink, closedPageLife } from "./closed";
 import { readGatewaySocketUrl } from "./config";
 import { GatewayHub } from "./hub";
 import { setUserKeyBars } from "../api/bars";
@@ -62,22 +64,39 @@ function cachedNames(): (code: string) => Promise<string> {
   };
 }
 
-export function startGateway(url: string): GatewayRuntime {
-  const signer = browserDeviceSigner();
-  const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
-  const client = new GatewayClient(link, async () => ({ url, ticket: (await fetchTicket(signer, "gw")).ticket }), browserPageLife());
+function runtimeOver(client: GatewayClient, signer: ReturnType<typeof browserDeviceSigner>): GatewayRuntime {
   const routed = new RoutedCaller(client, { engine: installedEngineCaller, directOn: readDirectEnabled, setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
   return { client, bars: new GatewayBars(client), orders: new GatewayOrders({ gateway: routed, commands: browserCommands(), margins: browserMargins(), signer, now: () => Date.now(), nameOf: cachedNames(), noteOf: (key) => installedEngineCaller()?.takeNote(key), fence: createOrderFence((target) => readDirectEnabled() && (installedEngineCaller()?.knows(target) ?? false)) }) };
 }
 
+export function startGateway(url: string): GatewayRuntime {
+  const signer = browserDeviceSigner();
+  const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
+  const client = new GatewayClient(link, async () => ({ url, ticket: (await fetchTicket(signer, "gw")).ticket }), browserPageLife());
+  return runtimeOver(client, signer);
+}
+
+export function startClosedGateway(): GatewayRuntime {
+  const client = new GatewayClient(closedGatewayLink(), () => Promise.reject(new Error("닫힌 게이트웨이는 입장권을 받지 않는다")), closedPageLife);
+  return runtimeOver(client, browserDeviceSigner());
+}
+
+export type RuntimeKind = "gateway" | "closed" | "none";
+
+export function runtimeKindOf(doc: Pick<Document, "querySelector"> | null = typeof document === "undefined" ? null : document): RuntimeKind {
+  if (readGatewaySocketUrl(doc) !== null) return "gateway";
+  return readDirectEnabled(doc) && readVaultLocation(doc) !== null ? "closed" : "none";
+}
+
 let runtime: GatewayRuntime | null | undefined;
 
-setUserKeyBars((query) => gatewayRuntime()?.bars.page(query) ?? null);
+setUserKeyBars((query) => (readDirectEnabled() ? null : (gatewayRuntime()?.bars.page(query) ?? null)));
 
 export function gatewayRuntime(): GatewayRuntime | null {
   if (runtime === undefined) {
+    const kind = runtimeKindOf();
     const url = readGatewaySocketUrl();
-    runtime = url ? startGateway(url) : null;
+    runtime = kind === "gateway" && url !== null ? startGateway(url) : kind === "closed" ? startClosedGateway() : null;
   }
   return runtime;
 }
