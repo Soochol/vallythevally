@@ -422,16 +422,19 @@ test("겹친 차트는 맨 위만 그리기를 받고 가려진 차트도 실시
   await popup.getByRole("button", { name: "도움말 닫기" }).click();
 });
 
-test("캔버스 설정이어도 휴대폰은 기존 화면을 유지한다", async ({ page, scenario }) => {
+test("캔버스 설정이어도 휴대폰은 전용 셸과 종목 화면을 유지한다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect(page.getByRole("banner")).toBeVisible();
+  await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
   await expect(page.getByRole("navigation", { name: "휴대폰 탭" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "봉 주기" })).toBeVisible();
   await expect(page.locator("[data-canvas-window]")).toHaveCount(0);
   await expect(page.getByRole("main", { name: "작업 영역" })).toHaveCount(0);
+  await page.goto("/?screen=stock&code=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect(page.getByRole("banner")).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "봉 주기" })).toBeVisible();
+  await expect(page.locator("[data-canvas-window]")).toHaveCount(0);
   expect(scenario.documents.uiPrefs().layoutMode).toBe("canvas");
 });
 

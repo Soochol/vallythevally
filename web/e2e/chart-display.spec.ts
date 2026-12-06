@@ -1,18 +1,61 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chartDisplayBars, chartDisplayOptions, seedChartDisplay } from "./chart-display-fixture";
+import type { Page } from "@playwright/test";
 import { installAxisProbe } from "./axis-probe";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, expect, pollSaved } from "./harness";
 import { financialTest as test } from "./financial-update-helpers";
 
 const SCREENS = path.resolve(import.meta.dirname, "../../target/ux-screens");
+const PHONE_STOCK_METRICS = ["owner_roe", "investing_cash_flow", "dps", "debt_ratio"] as const;
+
+async function seedPhoneChartDisplay(page: Page, period: "Y" | "Q"): Promise<void> {
+  await page.addInitScript(
+    ({ p, metrics }) => {
+      const state = {
+        symbol: "000660",
+        period: p,
+        lastMinute: "5m",
+        chartSettings: {
+          v: 2,
+          style: "candle",
+          scale: "normal",
+          visibleBars: null,
+          showExtremes: false,
+          showLegend: true,
+          showOhlcChange: false,
+          extremeBasis: "last",
+          showDaySeparators: false,
+          showHorzGrid: true,
+          showVertGrid: true,
+          regularHoursOnly: false,
+          candlesOnTop: false,
+          scalePriceOnly: false,
+          compare: [],
+          indicators: metrics.map((kind) => ({
+            id: kind,
+            spec: { kind },
+            panel: kind,
+            visible: true,
+            style: { colors: ["ind-1"], width: 1 },
+          })),
+          panels: metrics.map((id) => ({ id, stretch: 0.3 })),
+        },
+        priceAlerts: [],
+      };
+      window.localStorage.setItem("vally.phone.state", JSON.stringify(state));
+    },
+    { p: period, metrics: PHONE_STOCK_METRICS },
+  );
+}
 
 test.use(chartDisplayOptions);
 
 test("휴대폰 주기 칩은 늦은 글꼴·앞 칩·선택 칩·줄 크기 변경 뒤에도 완전히 보인다", async ({ page, scenario }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seedChartDisplay(scenario, "Y");
+  await seedPhoneChartDisplay(page, "Y");
   let releaseFonts!: () => void;
   const fonts = new Promise<void>((resolve) => { releaseFonts = resolve; });
   let fontRequests = 0;
@@ -20,19 +63,20 @@ test("휴대폰 주기 칩은 늦은 글꼴·앞 칩·선택 칩·줄 크기 변
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const nav = page.getByRole("navigation", { name: "봉 주기" });
-  const selected = nav.getByRole("button", { name: "연", exact: true });
+  const selected = nav.getByRole("button", { name: "년", exact: true });
   const snapshots: object[] = [];
   const visible = async (phase: string) => {
     snapshots.push(await nav.evaluate((node, phase) => ({ phase, scrollLeft: node.scrollLeft, nav: node.getBoundingClientRect().toJSON(), chips: [...node.querySelectorAll("button")].map((button) => ({ text: button.textContent, selected: button.getAttribute("aria-pressed"), bounds: button.getBoundingClientRect().toJSON() })) }), phase));
     await expect(selected).toBeInViewport({ ratio: 1, timeout: 3000 });
     const bounds = await selected.boundingBox();
-    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(page.viewportSize()!.width - 56);
     const viewport = await nav.boundingBox();
+    const indicatorBox = await page.getByRole("button", { name: "지표", exact: true }).boundingBox();
     expect(bounds!.x).toBeGreaterThanOrEqual(viewport!.x);
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport!.x + viewport!.width);
+    expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(indicatorBox!.x);
   };
   try {
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.goto("/?screen=stock&code=000660", { waitUntil: "domcontentloaded" });
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect(selected).toHaveAttribute("aria-pressed", "true");
     await pollSaved(() => fontRequests).toBeGreaterThan(0);
@@ -61,11 +105,17 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
   test(`큰 재무 축·첫 시간 범위·주기 칩 ${viewport.width}×${viewport.height}`, async ({ page, scenario }) => {
     await page.setViewportSize(viewport);
     await seedChartDisplay(scenario, "Y");
+    if (viewport.width < 768) await seedPhoneChartDisplay(page, "Y");
     await page.addInitScript(installChartProbe);
     await page.addInitScript(installAxisProbe);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto("/");
+    await page.goto(viewport.width < 768 ? "/?screen=stock&code=000660" : "/");
+    if (viewport.width < 768) {
+      await page.getByTestId("phone-stock-chart-handle").click();
+      await page.getByTestId("phone-stock-chart-handle").click();
+      await expect(page.getByTestId("phone-stock-chart-stage")).toHaveAttribute("data-chart-height", "expanded");
+    }
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await expect.poll(() => page.evaluate(() => window.axisTexts().flatMap((axis) => axis.texts).map((label) => label.text))).toContain("−48.1조");
     for (const period of ["Y", "Q"] as const) {
@@ -88,10 +138,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
       expect(bounds.range!.to).toBeGreaterThanOrEqual(bounds.index! + 0.5);
       expect(bounds.range!.to).toBeLessThanOrEqual(bounds.index! + 0.5 + Math.min(2, Number(await chartOf(cell(page)).getAttribute("data-bar-count")) * 0.05) + 0.001);
       if (viewport.width < 768) {
-        const selected = page.getByRole("navigation", { name: "봉 주기" }).locator('[aria-pressed="true"]');
+        const nav = page.getByRole("navigation", { name: "봉 주기" });
+        const selected = nav.locator('[aria-pressed="true"]');
         await expect(selected).toBeInViewport({ ratio: 1 });
         const bounds = await selected.boundingBox();
-        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(viewport.width - 56);
+        const navBox = await nav.boundingBox();
+        const indicatorBox = await page.getByRole("button", { name: "지표", exact: true }).boundingBox();
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(navBox!.x + navBox!.width);
+        expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(indicatorBox!.x);
       } else {
         await expect.poll(() => page.evaluate(() => {
           const widths = window.chartProbe.chart.panes().map((pane) => pane.priceScale("right").width());
@@ -102,7 +156,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     if (viewport.width < 768) {
       await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(88);
       const nav = page.getByRole("navigation", { name: "봉 주기" });
-      await nav.getByRole("button", { name: "연", exact: true }).click();
+      await nav.getByRole("button", { name: "년", exact: true }).click();
       await expect(nav.locator('[aria-pressed="true"]')).toBeInViewport({ ratio: 1 });
       for (const row of await page.locator("[data-indicator-row]").all()) {
         const box = await row.boundingBox();
@@ -127,7 +181,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") { await mkdir(SCREENS, { recursive: true }); await page.screenshot({ path: path.join(SCREENS, `chart-display-${viewport.width}x${viewport.height}.png`) }); }
     if (viewport.width === 1440) {
       await page.setViewportSize({ width: 390, height: 844 });
-      const selected = page.getByRole("navigation", { name: "봉 주기" }).getByRole("button", { name: "연", exact: true });
+      await page.goto("/?screen=stock&code=000660");
+      const nav = page.getByRole("navigation", { name: "봉 주기" });
+      const selected = nav.getByRole("button", { name: "년", exact: true });
+      await selected.click();
       await expect(selected).toHaveAttribute("aria-pressed", "true");
       await expect(selected).toBeInViewport({ ratio: 1 });
       await expect.poll(() => page.evaluate(() => window.chartProbe.chart.priceScale("right").width())).toBeLessThanOrEqual(88);

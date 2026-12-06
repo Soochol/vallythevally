@@ -1,7 +1,11 @@
 import { readFile } from "node:fs/promises";
 import type { Download, Locator, Page } from "@playwright/test";
 import { type Scenario, cell, chartOf, expect, test } from "./harness";
-import { openPhoneMoreItem } from "./phone";
+
+async function downloadFromPhoneMenu(page: Page) {
+  await page.getByRole("button", { name: "종목 더 보기", exact: true }).click();
+  await page.getByRole("menu", { name: "종목 더 보기", exact: true }).getByRole("menuitem", { name: "차트 이미지 내려받기", exact: true }).click();
+}
 
 const HEAD_LINE = 22;
 const HEAD_PAD = 12;
@@ -210,10 +214,10 @@ test.describe("데스크톱", () => {
 test.describe("휴대폰 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("더보기 시트의 버튼으로 내려받기만 한다", async ({ scenario, page }, testInfo) => {
+  test("종목 더 보기 메뉴의 버튼으로 내려받기만 한다", async ({ scenario, page }, testInfo) => {
     const chart = await openSamsung(page, scenario);
     await expect(page.getByRole("button", { name: "차트 이미지 복사" })).toBeHidden();
-    const [d] = await Promise.all([page.waitForEvent("download"), openPhoneMoreItem(page, "차트 이미지 내려받기")]);
+    const [d] = await Promise.all([page.waitForEvent("download"), downloadFromPhoneMenu(page)]);
     const { png } = await expectSnapshot(page, d, chart, (n) => n >= 3);
     await testInfo.attach("snapshot-phone.png", { body: png, contentType: "image/png" });
   });
@@ -233,7 +237,7 @@ test.describe("휴대폰 390px", () => {
 
   test("긴 종목 이름도 시각과 겹치지 않는다", async ({ scenario, page }, testInfo) => {
     const chart = await openSamsung(page, scenario, LONG_NAME);
-    const { png, drawn } = await download(page, chart, () => openPhoneMoreItem(page, "차트 이미지 내려받기"), (n) => n >= 3);
+    const { png, drawn } = await download(page, chart, () => downloadFromPhoneMenu(page), (n) => n >= 3);
     expect(drawn.map((t) => t.text)).toContain(LONG_NAME);
     await testInfo.attach("snapshot-phone-long-name.png", { body: png, contentType: "image/png" });
   });
@@ -244,7 +248,7 @@ test.describe("휴대폰 320px", () => {
 
   test("한 줄보다 긴 종목 이름은 줄여서 폭 안에 그린다", async ({ scenario, page }) => {
     const chart = await openSamsung(page, scenario, `${LONG_NAME}(합성 H) 액티브`);
-    const { drawn } = await download(page, chart, () => openPhoneMoreItem(page, "차트 이미지 내려받기"), (n) => n >= 3);
+    const { drawn } = await download(page, chart, () => downloadFromPhoneMenu(page), (n) => n >= 3);
     const name = drawn.find((t) => t.text.startsWith("TIGER"));
     expect(name?.text).toMatch(/^TIGER .+…$/);
   });

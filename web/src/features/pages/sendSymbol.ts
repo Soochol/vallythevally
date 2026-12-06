@@ -4,8 +4,14 @@ import { type SymbolTarget, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { pathOfPage } from "../page-rail/pages";
+import { getPhoneSurface } from "../surface/surfacePort";
 
 export function sendSymbolToLinkedChart(target: SymbolTarget, navigate: (to: string) => void): void {
+  const phoneSurface = getPhoneSurface();
+  if (phoneSurface) {
+    phoneSurface.openStock(target);
+    return;
+  }
   linkSymbol(target);
   navigate(pathOfPage("workspace"));
 }

@@ -451,10 +451,14 @@ test.describe("관심종목 폰 폴백", () => {
     });
 
     await page.goto("/");
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+    await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='watch']").click();
     const watch = page.locator("section[aria-label='관심종목']");
     await expect(watch).toContainText("삼성전자");
-    await expect(watch.locator("[data-watch-column]")).toHaveCount(1);
+    const rowXs = await watch.locator("li[data-code]").evaluateAll((nodes) =>
+      nodes.map((node) => Math.round(node.getBoundingClientRect().x)),
+    );
+    expect(rowXs.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(rowXs).size).toBe(1);
 
     await watch.getByRole("button", { name: /^관심종목 목록:/ }).click();
     const menu = page.getByRole("menu", { name: "관심종목 목록" });

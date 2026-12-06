@@ -314,7 +314,7 @@ test.describe("휴대폰 폭", () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
     await shot(page, "account-mismatch-phone.png");
     scenario.live.setAccount(SIGNED_IN);
-    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openPhoneMoreItem(page, "계정 설정");
     await expect(dialog(page).getByText(ACCOUNT_ID.slice(0, 8), { exact: true })).toBeVisible();
     await shot(page, "account-menu-phone.png");

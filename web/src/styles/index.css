@@ -16,6 +16,7 @@
 @import "./chart-tools.css";
 @import "./landing.css";
 @import "./themes.css";
+@import "./phone.css";
 
 @custom-variant phone {
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
