@@ -73,18 +73,20 @@ pub struct AppState {
 pub(crate) struct Shutdown {
     signal: tokio::sync::watch::Sender<bool>,
     active_ws: tokio::sync::watch::Sender<usize>,
-    ws_peer_close_timeout_ms: std::sync::atomic::AtomicU64,
+    ws_peer_close_timeout: Duration,
+    ws_write_hook: Option<crate::ws::WsWriteHook>,
     tasks: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl Shutdown {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn with_ws(ws_peer_close_timeout: Duration, ws_write_hook: Option<crate::ws::WsWriteHook>) -> Self {
         let (signal, _) = tokio::sync::watch::channel(false);
         let (active_ws, _) = tokio::sync::watch::channel(0);
         Self {
             signal,
             active_ws,
-            ws_peer_close_timeout_ms: std::sync::atomic::AtomicU64::new(crate::ws::WS_PEER_CLOSE_TIMEOUT.as_millis() as u64),
+            ws_peer_close_timeout,
+            ws_write_hook,
             tasks: std::sync::Mutex::new(Vec::new()),
         }
     }
@@ -109,13 +111,12 @@ impl AppState {
         self.shutdown.signal.send_replace(true);
     }
 
-    pub fn set_ws_peer_close_timeout(&self, timeout: Duration) {
-        let millis = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
-        self.shutdown.ws_peer_close_timeout_ms.store(millis, std::sync::atomic::Ordering::Relaxed);
+    pub(crate) fn ws_peer_close_timeout(&self) -> Duration {
+        self.shutdown.ws_peer_close_timeout
     }
 
-    pub(crate) fn ws_peer_close_timeout(&self) -> Duration {
-        Duration::from_millis(self.shutdown.ws_peer_close_timeout_ms.load(std::sync::atomic::Ordering::Relaxed))
+    pub(crate) fn ws_write_hook(&self) -> Option<crate::ws::WsWriteHook> {
+        self.shutdown.ws_write_hook.clone()
     }
 
     pub(crate) fn track_ws(&self) -> WsConnectionGuard {

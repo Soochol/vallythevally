@@ -1,6 +1,7 @@
 //! 브라우저 WebSocket `/api/ws`(backend.md §8.3, §8.4). 읽기는 이 태스크가, 쓰기는 연결마다의 쓰기 태스크가 한다.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::extract::State;
@@ -24,6 +25,66 @@ const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) const WS_PEER_CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 pub(crate) const WS_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 
+struct WritePauseGate {
+    matches: Box<dyn Fn(&ServerMessage) -> bool + Send + Sync>,
+    arrived: tokio::sync::Notify,
+    arrived_count: AtomicUsize,
+    gate: tokio::sync::Semaphore,
+}
+
+#[derive(Clone)]
+pub struct WsWriteHook {
+    gate: Arc<WritePauseGate>,
+}
+
+impl WsWriteHook {
+    async fn after_send(&self, msg: &ServerMessage) {
+        if !self.gate.gate.is_closed() && (self.gate.matches)(msg) {
+            self.gate.arrived_count.fetch_add(1, Ordering::SeqCst);
+            self.gate.arrived.notify_waiters();
+            let _ = self.gate.gate.acquire().await;
+        }
+    }
+}
+
+pub struct WsWritePause {
+    gate: Arc<WritePauseGate>,
+}
+
+impl WsWritePause {
+    pub fn after(matches: impl Fn(&ServerMessage) -> bool + Send + Sync + 'static) -> (WsWriteHook, Self) {
+        let gate = Arc::new(WritePauseGate {
+            matches: Box::new(matches),
+            arrived: tokio::sync::Notify::new(),
+            arrived_count: AtomicUsize::new(0),
+            gate: tokio::sync::Semaphore::new(0),
+        });
+        (WsWriteHook { gate: gate.clone() }, Self { gate })
+    }
+
+    pub async fn arrived(&self) {
+        loop {
+            let notified = self.gate.arrived.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.gate.arrived_count.load(Ordering::SeqCst) > 0 {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    pub fn release(&self) {
+        self.gate.gate.close();
+    }
+}
+
+impl Drop for WsWritePause {
+    fn drop(&mut self) {
+        self.release();
+    }
+}
+
 enum LoopExit {
     DrainPeer,
     CloseWriterOnly,
@@ -45,7 +106,7 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
     let outbox = Outbox::new();
     let conn = hub.connect(outbox.clone());
     let (sink, mut incoming) = socket.split();
-    let mut writer = tokio::spawn(write(sink, outbox.clone()));
+    let mut writer = tokio::spawn(write(sink, outbox.clone(), st.ws_write_hook()));
     let mut link_changes = st.link.subscribe();
     let mut account_changes = st.system.account().subscribe();
     let mut setup_changes = st.system.account().subscribe_setup_changes();
@@ -176,7 +237,7 @@ async fn send_account(st: &AppState, hub: &HubHandle, conn: ConnId) {
     }
 }
 
-async fn write(mut sink: SplitSink<WebSocket, Message>, outbox: Arc<Outbox>) {
+async fn write(mut sink: SplitSink<WebSocket, Message>, outbox: Arc<Outbox>, write_hook: Option<WsWriteHook>) {
     let mut tick = tokio::time::interval(BAR_FLUSH);
     loop {
         let with_bars = tokio::select! {
@@ -188,6 +249,9 @@ async fn write(mut sink: SplitSink<WebSocket, Message>, outbox: Arc<Outbox>) {
             let text = serde_json::to_string(m).expect("ServerMessage는 언제나 직렬화된다");
             if sink.send(Message::Text(text.into())).await.is_err() {
                 return;
+            }
+            if let Some(hook) = &write_hook {
+                hook.after_send(m).await;
             }
         }
         if batch.closed {
