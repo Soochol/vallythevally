@@ -107,8 +107,13 @@ fail_promotion() {
     return 1
 }
 
+unit_needs_enable() {
+    LC_ALL=C grep -q '^\[Install\][[:space:]]*$' "$1"
+}
+
 promote_pending() {
     daemon_unit_promoted=no
+    new_units=""
     acquire_lock || return 1
     set --
     for target in "$collector" "$bin_dir/vally-collector-alert-telegram" "$bin_dir/vally-collector-restart" "$unit_dir/vally-collector.service" "$unit_dir/vally-collector-alert.service" "$unit_dir/vally-financials.service" "$unit_dir/vally-screener.service" "$unit_dir/vally-history.service"; do
@@ -117,6 +122,10 @@ promote_pending() {
             return 1
         fi
         [ -e "$real.next" ] || continue
+        was_installed=yes
+        if [ ! -e "$real" ] && [ ! -L "$target" ]; then
+            was_installed=no
+        fi
         case "$target" in
             "$unit_dir"/*) : > "$reload_pending" ;;
         esac
@@ -126,6 +135,15 @@ promote_pending() {
         if { [ ! -e "$real" ] || ln -f "$real" "$real.prev"; } && mv -f "$real.next" "$real"; then
             set -- "$@" "$real"
             echo "옆 자리의 새 판을 제자리로 옮김: $real"
+            if [ "$was_installed" = no ]; then
+                case "$target" in
+                    "$unit_dir"/*)
+                        if unit_needs_enable "$real"; then
+                            new_units="${new_units:+$new_units }$(basename "$target")"
+                        fi
+                        ;;
+                esac
+            fi
         else
             rm -f "$real.prev"
             fail_promotion "$real을 옮기지 못함" "$@"
@@ -141,6 +159,20 @@ promote_pending() {
             return 1
         fi
     fi
+    enabled_units=""
+    for unit_name in $new_units; do
+        if systemctl --user enable "$unit_name"; then
+            enabled_units="${enabled_units:+$enabled_units }$unit_name"
+            echo "새 유닛을 활성화했습니다: $unit_name"
+        else
+            for revert_unit in $enabled_units; do
+                systemctl --user disable "$revert_unit" >/dev/null 2>&1 || true
+            done
+            : > "$reload_pending"
+            fail_promotion "$unit_name 활성화에 실패함" "$@"
+            return 1
+        fi
+    done
     for real in "$@"; do
         rm -f "$real.prev"
     done
