@@ -183,7 +183,7 @@ def install_fake_opener(directory):
 
 
 class Run:
-    def __init__(self, name, bus_address, app_url, vault_url=None, app_trace=None):
+    def __init__(self, name, bus_address, app_url, vault_url=None, app_trace=None, extra_env=None):
         self.name = name
         self.directory = RUNS / name
         self.data_home = self.directory / "xdg-data"
@@ -194,6 +194,7 @@ class Run:
         self.app_url = app_url
         self.vault_url = vault_url
         self.app_trace = app_trace
+        self.extra_env = extra_env or {}
         self.launcher = self.launch()
         self.app = self.launcher
         if app_trace is not None:
@@ -209,6 +210,7 @@ class Run:
         environment["TIKK_DESKTOP_APP_URL"] = self.app_url
         if self.vault_url:
             environment["TIKK_DESKTOP_VAULT_URL"] = self.vault_url
+        environment.update(self.extra_env)
         environment["XDG_DATA_HOME"] = str(self.data_home)
         environment["DBUS_SESSION_BUS_ADDRESS"] = self.bus_address
         environment["GDK_BACKEND"] = "x11"
@@ -608,6 +610,153 @@ def scenario_login_handoff(bus):
         run.app.kill()
 
 
+def scenario_kis_bridge_and_shell_info(bus):
+    canary_key = "SMOKE-CANARY-KIS-APPKEY"
+    canary_secret = "SMOKE-CANARY-KIS-SECRET"
+    upstream_hits = []
+    probes = {}
+
+    def kis_handler(path, _ua, headers):
+        upstream_hits.append((path, {key.lower(): value for key, value in headers.items()}))
+        return (
+            200,
+            "application/json; charset=utf-8",
+            json.dumps({"rt_cd": "0", "bridge": "ok"}),
+            [("tr_cont", "M"), ("tr_id", "TTTC8434R")],
+        )
+
+    kis_site = HttpSite(kis_handler)
+
+    def vault_handler(path, _ua, _headers):
+        if path != "/app/vault.html":
+            return 404, "text/plain; charset=utf-8", "not found"
+        html = f"""<!doctype html>
+<html><body>
+<script>
+  let handled = false;
+  window.addEventListener("message", async (event) => {{
+    if (handled || !event.data || event.data.type !== "shell_bridge") return;
+    handled = true;
+    const {{ port, ticket }} = event.data;
+    try {{
+      const res = await fetch(`http://127.0.0.1:${{port}}/kis/real/rest/uapi/domestic-stock/v1/trading/inquire-balance`, {{
+        headers: {{
+          "x-tikk-bridge-ticket": ticket,
+          "appkey": {json.dumps(canary_key)},
+          "appsecret": {json.dumps(canary_secret)},
+          "tr_id": "TTTC8434R"
+        }}
+      }});
+      const body = await res.json();
+      event.source.postMessage({{ type: "vault_done", status: res.status, trCont: res.headers.get("tr_cont"), bridge: body.bridge }}, "*");
+    }} catch (error) {{
+      event.source.postMessage({{ type: "vault_done", error: String(error) }}, "*");
+    }}
+  }});
+  window.parent.postMessage({{ type: "vault_ready" }}, "*");
+</script>
+</body></html>"""
+        return 200, "text/html; charset=utf-8", html
+
+    vault_site = HttpSite(vault_handler)
+
+    def app_handler(path, _ua, _headers):
+        parsed = urlparse(path)
+        if parsed.path == "/probe":
+            for key, values in parse_qs(parsed.query).items():
+                probes[key] = values[-1]
+            return 200, "text/plain; charset=utf-8", "ok"
+        html = f"""<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>{WINDOW_TITLE}</title></head>
+<body>
+  <iframe id="vault" src="{vault_site.url('/app/vault.html')}"></iframe>
+  <script>
+    (async () => {{
+      let bridgePayload = null;
+      const frame = document.getElementById("vault");
+      const sendBridge = () => {{
+        if (bridgePayload && frame.contentWindow) {{
+          frame.contentWindow.postMessage(bridgePayload, "*");
+        }}
+      }};
+      let info = null;
+      let appOriginBlocked = false;
+      window.addEventListener("message", async (event) => {{
+        if (!event.data) return;
+        if (event.data.type === "vault_ready") {{
+          sendBridge();
+          return;
+        }}
+        if (event.data.type !== "vault_done") return;
+        const d = event.data;
+        await fetch(`/probe?version=${{encodeURIComponent(info.version)}}&port=${{info.kisBridgePort}}&ticketLen=${{info.kisBridgeTicket.length}}&ticket=${{encodeURIComponent(info.kisBridgeTicket)}}&appBlocked=${{appOriginBlocked}}&vaultStatus=${{d.status || 0}}&trCont=${{encodeURIComponent(d.trCont || '')}}&bridge=${{encodeURIComponent(d.bridge || '')}}&vaultErr=${{encodeURIComponent(d.error || '')}}`);
+      }});
+      info = await window.__TAURI__.core.invoke("shell_info");
+      try {{
+        const direct = await fetch(`http://127.0.0.1:${{info.kisBridgePort}}/kis/real/rest/uapi/domestic-stock/v1/trading/inquire-balance`, {{
+          headers: {{ "x-tikk-bridge-ticket": info.kisBridgeTicket }}
+        }});
+        appOriginBlocked = direct.status === 403;
+      }} catch (_error) {{
+        appOriginBlocked = true;
+      }}
+      bridgePayload = {{ type: "shell_bridge", port: info.kisBridgePort, ticket: info.kisBridgeTicket }};
+      sendBridge();
+    }})();
+  </script>
+</body>
+</html>"""
+        return 200, "text/html; charset=utf-8", html
+
+    app_site = HttpSite(app_handler)
+    run = Run(
+        "kis-bridge",
+        bus,
+        app_site.url("/"),
+        vault_url=vault_site.url("/"),
+        extra_env={"TIKK_DESKTOP_KIS_REAL_REST_URL": kis_site.url("")},
+    )
+    say(f"한투 다리 시험: 앱 pid={run.app.pid}, 원격 포트={app_site.port}, 금고 포트={vault_site.port}, 합성 한투 포트={kis_site.port}")
+
+    wait_until(PAGE_TIMEOUT, lambda: "vaultStatus" in probes)
+    check(
+        probes.get("version") == app_version() and int(probes.get("port", "0")) >= 1024 and probes.get("ticketLen") == "43",
+        f"shell_info가 판·포트·입장권을 돌려준다 (version={probes.get('version')}, port={probes.get('port')}, ticketLen={probes.get('ticketLen')})",
+    )
+    check(probes.get("appBlocked") == "true", "앱 출처에서 입장권을 붙여도 한투 다리는 Origin 검사로 거절한다")
+    check(
+        probes.get("vaultStatus") == "200" and probes.get("trCont") == "M" and probes.get("bridge") == "ok",
+        f"금고 iframe이 CORS 사전 요청과 함께 한투 다리를 통해 합성 한투에 닿고 tr_cont를 읽는다 (probes={ {k: v for k, v in probes.items() if k != 'ticket'} })",
+    )
+    check(
+        len(upstream_hits) == 1
+        and upstream_hits[0][0] == "/uapi/domestic-stock/v1/trading/inquire-balance"
+        and upstream_hits[0][1].get("appkey") == canary_key
+        and upstream_hits[0][1].get("appsecret") == canary_secret
+        and "x-tikk-bridge-ticket" not in upstream_hits[0][1]
+        and "origin" not in upstream_hits[0][1],
+        f"상류 합성 한투에는 허용 헤더만 전달되고 입장권·Origin은 제거된다 (요청 수 {len(upstream_hits)})",
+    )
+    log_text = run.log_text()
+    ticket = probes.get("ticket", "")
+    check("[kis-bridge] rest real /uapi/ status=200 " in log_text, "다리 로그에 경로 종류·상태 코드·시간만 남는다")
+    check(
+        canary_key not in log_text and canary_secret not in log_text and (not ticket or ticket not in log_text),
+        "다리 로그에 앱키·시크릿·입장권이 남지 않는다",
+    )
+
+    window = wait_until(10, window_id)
+    if window is not None:
+        send_close_request(window)
+        app_exit = wait_until(WINDOW_CLOSE_DEADLINE, lambda: run.app.poll() is not None)
+        if not check(app_exit is not None, "한투 다리 시험 뒤 창을 닫으면 앱이 종료한다"):
+            run.app.kill()
+            run.app.wait()
+    else:
+        run.app.kill()
+
+
 def scenario_default_build_sends_no_update_request(bus):
     quiet_site = HttpSite(lambda _path, _ua, _headers: (200, "text/html; charset=utf-8", f"<!doctype html><html><head><title>{WINDOW_TITLE}</title></head><body>quiet</body></html>"))
     trace_path = RUNS / "silent" / "app-trace.txt"
@@ -653,6 +802,7 @@ def main():
     try:
         scenario_remote_window_guards_and_user_agent(bus)
         scenario_login_handoff(bus)
+        scenario_kis_bridge_and_shell_info(bus)
         scenario_unreachable_server_keeps_guide_open(bus)
         scenario_default_build_sends_no_update_request(bus)
     finally:

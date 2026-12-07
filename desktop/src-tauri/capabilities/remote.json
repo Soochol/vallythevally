@@ -8,6 +8,7 @@
     "urls": ["https://tikk.trading/*"]
   },
   "permissions": [
-    "allow-begin-login"
+    "allow-begin-login",
+    "allow-shell-info"
   ]
 }

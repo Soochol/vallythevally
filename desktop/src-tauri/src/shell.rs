@@ -48,6 +48,10 @@ impl NavigationPolicy {
         &self.app_url
     }
 
+    pub fn vault_origin(&self) -> Option<&str> {
+        self.vault_origin.as_deref()
+    }
+
     pub fn decide_navigation(&self, target: &Url, allow_vault_subframe: bool) -> NavigationAction {
         if is_local_shell_url(target) || target.as_str() == "about:blank" || same_origin(&self.app_url, target) {
             return NavigationAction::Allow;
@@ -207,7 +211,7 @@ fn register_debug_remote_capability(app: &AppHandle, policy: &NavigationPolicy) 
         "windows": [MAIN_WINDOW, "window-*"],
         "local": false,
         "remote": { "urls": [pattern] },
-        "permissions": ["allow-begin-login"]
+        "permissions": ["allow-begin-login", "allow-shell-info"]
     })
     .to_string();
     app.add_capability(capability).map_err(|error| error.to_string())
