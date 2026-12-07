@@ -7,7 +7,6 @@ mod view;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use broker_core::ledger::OrderBook;
-use broker_core::limit::RateWindows;
 use broker_core::seats::{BlockReason, KeyId, KeyState, PoolStatus, SeatPlan, SeatPool};
 use contract::Broker;
 use contract::SymbolCode;
@@ -72,7 +71,6 @@ pub struct Engine {
     pool: SeatPool,
     keys: BTreeMap<KeyId, Entry>,
     book: OrderBook<(), ()>,
-    windows: RateWindows,
     pending: HashMap<u64, Pending>,
     queued: Vec<(i64, Outbound)>,
     queued_reads: Vec<(i64, Read)>,
@@ -101,7 +99,6 @@ impl Engine {
             pool: SeatPool::new(),
             keys: BTreeMap::new(),
             book: OrderBook::new(now_ms),
-            windows: RateWindows::default(),
             pending: HashMap::new(),
             queued: Vec::new(),
             queued_reads: Vec::new(),
@@ -330,7 +327,9 @@ impl Engine {
         self.book.expire_unresolved(now_ms);
         let held: HashSet<&IdempotencyKey> = self.book.unresolved_keys().collect();
         self.unmarked.retain(|key| held.contains(key));
-        self.windows.forget_idle(now_ms);
+        for entry in self.keys.values_mut() {
+            entry.windows.forget_idle(now_ms);
+        }
         let ids: Vec<KeyId> = self.keys.keys().copied().collect();
         for id in ids {
             self.tick_key(now_ms, id, out);
@@ -338,19 +337,19 @@ impl Engine {
         for entry in self.book.due(now_ms) {
             self.start_probe(now_ms, entry, out);
         }
-        for (at_ms, read) in std::mem::take(&mut self.queued_reads) {
-            if at_ms <= now_ms {
-                self.send_read(now_ms, read, out);
-            } else {
-                self.queued_reads.push((at_ms, read));
-            }
-        }
         let waiting = std::mem::take(&mut self.queued);
         for (at_ms, sent) in waiting {
             if at_ms <= now_ms {
                 self.send_order(now_ms, sent, out);
             } else {
                 self.queued.push((at_ms, sent));
+            }
+        }
+        for (at_ms, read) in std::mem::take(&mut self.queued_reads) {
+            if at_ms <= now_ms {
+                self.send_read(now_ms, read, out);
+            } else {
+                self.queued_reads.push((at_ms, read));
             }
         }
     }

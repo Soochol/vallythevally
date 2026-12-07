@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use broker_core::account::kst_day_text;
 use broker_core::judge::judge as judge_placed;
-use broker_core::limit::Priority;
+use broker_core::limit::{KIS_WINDOW, Priority};
 use broker_core::reconcile::{ProbeDecision, apply_verdict};
 use broker_core::seats::{BlockReason, KeyId, PoolStatus};
 use contract::Broker;
@@ -60,7 +60,7 @@ impl ReadSpec {
     fn window_key(&self) -> &'static str {
         match self {
             ReadSpec::Kiwoom { api, .. } => api.as_str(),
-            ReadSpec::Kis { api, .. } => api.tr_id(),
+            ReadSpec::Kis { .. } => KIS_WINDOW,
         }
     }
 }
@@ -146,7 +146,8 @@ impl Engine {
             return self.read_failed(now_ms, read, GatewayErrorCode::NotConnected, out);
         };
         let priority = if matches!(read.purpose, Purpose::Origin { .. }) { Priority::Order } else { Priority::Recovery };
-        if let Err(at_ms) = self.windows.try_send(read.spec.window_key(), priority, now_ms) {
+        let limit_result = self.keys.get_mut(&read.key).map(|entry| entry.windows.try_send(read.spec.window_key(), priority, now_ms));
+        if let Some(Err(at_ms)) = limit_result {
             if matches!(read.purpose, Purpose::Account) {
                 self.set_account_phase(read.key, AccountPhase::Asking { call: None });
             }
@@ -201,9 +202,11 @@ impl Engine {
                     }
                     Err(failure) => match failure.category() {
                         Category::RateLimit if read.resends < ORDER_RATE_LIMIT_RESENDS => {
-                            self.windows.rate_limited(api.as_str(), now_ms);
-                            if let Some(allowance) = failure.rate_allowance() {
-                                self.windows.set_limit(api.as_str(), allowance);
+                            if let Some(entry) = self.keys.get_mut(&read.key) {
+                                entry.windows.rate_limited(api.as_str(), now_ms);
+                                if let Some(allowance) = failure.rate_allowance() {
+                                    entry.windows.set_limit(api.as_str(), allowance);
+                                }
                             }
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
@@ -228,8 +231,7 @@ impl Engine {
                     },
                 }
             }
-            ReadSpec::Kis { api, kind, cursor, next_page, seen, .. } => {
-                let api = *api;
+            ReadSpec::Kis { kind, cursor, next_page, seen, .. } => {
                 let paged = !matches!(kind, KisReadKind::BuyingPower { .. });
                 match kis_judge_market(status, &body) {
                     None => {
@@ -252,7 +254,9 @@ impl Engine {
                     }
                     Some(failure) => match failure.category() {
                         KisCategory::RateLimited if read.resends < ORDER_RATE_LIMIT_RESENDS => {
-                            self.windows.rate_limited(api.tr_id(), now_ms);
+                            if let Some(entry) = self.keys.get_mut(&read.key) {
+                                entry.windows.rate_limited(KIS_WINDOW, now_ms);
+                            }
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
                         }
@@ -344,14 +348,28 @@ impl Engine {
             Purpose::Origin { idempotency, command } => self.origin_read(now_ms, Origin { key, revoked, idempotency, command }, &bodies, out),
             Purpose::Open { entry } => {
                 let Some(held) = self.book.unresolved_mut(&entry).map(|held| held.clone()) else { return };
-                let open = pages::<KiwoomOpenOrdersPage>(&bodies).and_then(|pages| kiwoom_open_orders(&pages, &held.command.target().broker_account, now_ms).ok());
-                let Some(open) = open else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
-                let fills = Read::kiwoom(key, TradingApiId::Kt00007, kiwoom_fills_body(&kst_day_text(now_ms)), Purpose::Fills { entry, open });
-                self.send_read(now_ms, fills, out);
+                match held.command.target().broker {
+                    Broker::Kiwoom => {
+                        let open = pages::<KiwoomOpenOrdersPage>(&bodies).and_then(|pages| kiwoom_open_orders(&pages, &held.command.target().broker_account, now_ms).ok());
+                        let Some(open) = open else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
+                        let fills = Read::kiwoom(key, TradingApiId::Kt00007, kiwoom_fills_body(&kst_day_text(now_ms)), Purpose::Fills { entry, open });
+                        self.send_read(now_ms, fills, out);
+                    }
+                    Broker::Kis => {
+                        let open = pages::<KisOpenOrdersPage>(&bodies).and_then(|pages| kis_open_orders(&pages, now_ms).ok());
+                        let Some(open) = open else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
+                        let Ok(parts) = kis_account_parts(&held.command.target().broker_account) else { return self.hand_to_user(&entry, out) };
+                        let fills = Read::kis(key, KisTradingApiId::DailyFills, parts, KisReadKind::Fills { day: kst_day_text(now_ms) }, Purpose::Fills { entry, open });
+                        self.send_read(now_ms, fills, out);
+                    }
+                }
             }
             Purpose::Fills { entry, open } => {
                 let Some(held) = self.book.unresolved_mut(&entry).map(|held| held.clone()) else { return };
-                let fills = pages::<KiwoomFillsPage>(&bodies).and_then(|pages| kiwoom_fills(&pages, now_ms).ok());
+                let fills = match held.command.target().broker {
+                    Broker::Kiwoom => pages::<KiwoomFillsPage>(&bodies).and_then(|pages| kiwoom_fills(&pages, now_ms).ok()),
+                    Broker::Kis => pages::<KisFillsPage>(&bodies).and_then(|pages| kis_fills(&pages, now_ms).ok()),
+                };
                 let Some(fills) = fills else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
                 let known = self.book.known_order_nos();
                 let verdict = judge_placed(&held.command, held.sent_at_ms, &known, &open, &fills);

@@ -1,3 +1,4 @@
+use broker_core::limit::{KIS_SENDS_PER_WINDOW, RateWindows};
 use broker_core::seats::{BlockReason, KeyId, KeyState};
 use contract::Broker;
 use contract::envelope::BrokerKey;
@@ -80,6 +81,7 @@ pub(super) struct Entry {
     pub(super) phase: KeyPhase,
     pub(super) shown: Option<KeyView>,
     pub(super) market: Market,
+    pub(super) windows: RateWindows,
     pub(super) kis_state: KeyState,
     pub(super) kis_approval: Option<SecretText>,
     pub(super) kis_cipher: Option<NoticeCipher>,
@@ -330,7 +332,11 @@ impl Engine {
         }
         let broker = key.broker;
         let initial_phase = if broker == Broker::Kis && !self.capabilities.kis { KeyPhase::Parked(ParkReason::Unsupported) } else { KeyPhase::Parked(ParkReason::Idle) };
-        self.keys.insert(id, Entry { key, phase: initial_phase, shown: None, market: Market::default(), kis_state: KeyState::Active, kis_approval: None, kis_cipher: None });
+        let windows = match broker {
+            Broker::Kiwoom => RateWindows::default(),
+            Broker::Kis => RateWindows::new(KIS_SENDS_PER_WINDOW),
+        };
+        self.keys.insert(id, Entry { key, phase: initial_phase, shown: None, market: Market::default(), windows, kis_state: KeyState::Active, kis_approval: None, kis_cipher: None });
         match broker {
             Broker::Kiwoom => {
                 let plan = self.pool.add_key(id);

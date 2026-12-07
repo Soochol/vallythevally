@@ -1,11 +1,12 @@
 use contract::Broker;
 use contract::SymbolCode;
+use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
 use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use contract::secret::SecretText;
-use direct_engine::call::HttpMethod;
+use direct_engine::call::{FailStage, HttpMethod};
 use direct_engine::event::BlockView;
-use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HostCapabilities, HttpCall, HttpResult, Input, KeyView, Output, Policy};
+use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HostCapabilities, HttpCall, HttpResult, Input, KeyView, Output, Policy, RevivedOrder};
 
 const KIS_TOKEN_OK: &str = r#"{"access_token":"KIS-TOKEN-0001","access_token_token_expired":"2099-12-31 23:59:59","expires_in":86400}"#;
 const KIS_APPROVAL_OK: &str = r#"{"approval_key":"KIS-APPR-0001"}"#;
@@ -339,4 +340,165 @@ fn kis_socket_in_use_elsewhere_blocks_only_the_kis_key_and_retry_unblocks_it() {
 
     let retried = rig.command(Command::RetryKey { id: key_id(1) });
     assert_eq!(calls(&retried).iter().map(|call| call.path.as_str()).collect::<Vec<_>>(), vec!["/oauth2/tokenP"]);
+}
+
+const KIS_NO_OPEN: &str = r#"{"rt_cd":"0","msg_cd":"MCA00000","output":[]}"#;
+const KIS_NO_FILLS: &str = r#"{"rt_cd":"0","msg_cd":"MCA00000","output1":[]}"#;
+const KIS_RATE_LIMITED: &str = r#"{"rt_cd":"1","msg_cd":"EGW00201","msg1":"초당 거래건수를 초과하였습니다."}"#;
+
+fn kis_place(account: BrokerAccountNo, quantity: u32) -> OrderCommand {
+    OrderCommand::Place { target: target(account), symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity }
+}
+
+fn kis_open_row(number: &str, quantity: u32, remaining: u32) -> String {
+    format!(r#"{{"odno":"{number}","pdno":"005930","ord_qty":"{quantity}","ord_unpr":"70000","ord_tmd":"090001","psbl_qty":"{remaining}","sll_buy_dvsn_cd":"02","ord_dvsn_cd":"00","ord_gno_brno":"91252","excg_id_dvsn_cd":"KRX"}}"#)
+}
+
+fn kis_open_page(rows: &[String]) -> String {
+    format!(r#"{{"rt_cd":"0","msg_cd":"MCA00000","output":[{}]}}"#, rows.join(","))
+}
+
+fn kis_fill_page(number: &str, quantity: u32) -> String {
+    format!(r#"{{"rt_cd":"0","msg_cd":"MCA00000","output1":[{{"ord_dt":"19700101","odno":"{number}","pdno":"005930","sll_buy_dvsn_cd":"02","tot_ccld_qty":"{quantity}","avg_prvs":"70000","ord_tmd":"090002","excg_id_dvsn_Cd":"KRX"}}]}}"#)
+}
+
+impl Rig {
+    fn lost_kis_place(&mut self, tag: &str, account: BrokerAccountNo, quantity: u32) {
+        let sent = self.command(Command::PlaceOrder { key: idem(tag), command: kis_place(account, quantity) });
+        let lost = self.reply(calls(&sent)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+        assert!(events(&lost).contains(&&EngineEvent::OrderUnresolved { key: idem(tag) }));
+    }
+
+    fn probe_kis_reads(&mut self, open: &str, fills: &str) -> Vec<Output> {
+        let asked = self.send(Input::Tick);
+        let open_calls = calls(&asked);
+        assert_eq!((open_calls.len(), open_calls[0].broker, open_calls[0].api_id.as_str()), (1, Broker::Kis, "TTTC0084R"));
+        let open_id = open_calls[0].id;
+        let fills_asked = self.reply(open_id, answer(open));
+        let fill_calls = calls(&fills_asked);
+        assert_eq!((fill_calls.len(), fill_calls[0].broker, fill_calls[0].api_id.as_str()), (1, Broker::Kis, "TTTC0081R"));
+        let fills_id = fill_calls[0].id;
+        self.reply(fills_id, answer(fills))
+    }
+}
+
+#[test]
+fn a_lost_kis_place_fences_dashed_and_plain_targets_probes_open_and_fills_and_lifts_when_found() {
+    let mut rig = Rig::live();
+    rig.lost_kis_place("lost1", account_plain(), 2);
+
+    let fenced_dashed = rig.command(Command::PlaceOrder { key: idem("blocked"), command: kis_place(account_dashed(), 1) });
+    assert!(matches!(results(&fenced_dashed, &idem("blocked"))[0], GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, .. } }));
+
+    let allowed_cancel = rig.command(Command::PlaceOrder { key: idem("cx"), command: OrderCommand::Cancel { target: target(account_dashed()), symbol: samsung(), original_order_no: order_no("0000100"), quantity: None } });
+    assert_eq!(calls(&allowed_cancel)[0].api_id, "TTTC0084R");
+    rig.reply(calls(&allowed_cancel)[0].id, answer(KIS_NO_OPEN));
+
+    let found = rig.probe_kis_reads(&kis_open_page(&[kis_open_row("0000888", 2, 2)]), KIS_NO_FILLS);
+    assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("lost1"), order_no: Some(order_no("0000888")), by: OrderResolvedBy::Probe }]);
+
+    let next = rig.command(Command::PlaceOrder { key: idem("after"), command: kis_place(account_dashed(), 1) });
+    assert_eq!(calls(&next)[0].api_id, "TTTC0012U");
+}
+
+#[test]
+fn a_lost_kis_place_can_resolve_from_fills_from_absent_twice_or_from_encrypted_fill_notice() {
+    let mut rig = Rig::live();
+    rig.lost_kis_place("filled", account_dashed(), 3);
+    let from_fills = rig.probe_kis_reads(KIS_NO_OPEN, &kis_fill_page("0000771", 3));
+    assert_eq!(events(&from_fills), vec![&EngineEvent::OrderResolved { key: idem("filled"), order_no: Some(order_no("0000771")), by: OrderResolvedBy::Probe }]);
+
+    let mut absent_rig = Rig::live();
+    absent_rig.lost_kis_place("absent", account_dashed(), 1);
+    assert!(events(&absent_rig.probe_kis_reads(KIS_NO_OPEN, KIS_NO_FILLS)).is_empty());
+    assert_eq!(absent_rig.engine.next_wake_ms(), Some(absent_rig.now + broker_core::judge::ABSENT_RECHECK_MS));
+    absent_rig.now += broker_core::judge::ABSENT_RECHECK_MS;
+    let gone = absent_rig.probe_kis_reads(KIS_NO_OPEN, KIS_NO_FILLS);
+    assert_eq!(events(&gone), vec![&EngineEvent::OrderResolved { key: idem("absent"), order_no: None, by: OrderResolvedBy::Probe }]);
+
+    let mut notice_rig = Rig::live();
+    notice_rig.lost_kis_place("noticed", account_plain(), 3);
+    assert!(events(&notice_rig.probe_kis_reads(KIS_NO_OPEN, KIS_NO_FILLS)).is_empty());
+    notice_rig.send(Input::WsFrame { key: key_id(1), text: KIS_SEALED_NOTICE.to_owned() });
+    assert_eq!(notice_rig.engine.next_wake_ms(), Some(notice_rig.now));
+    let resolved = notice_rig.probe_kis_reads(&kis_open_page(&[kis_open_row("0000117057", 3, 0)]), KIS_NO_FILLS);
+    assert_eq!(events(&resolved), vec![&EngineEvent::OrderResolved { key: idem("noticed"), order_no: Some(order_no("0000117057")), by: OrderResolvedBy::FillNotice }]);
+}
+
+#[test]
+fn kis_reconcile_follows_pagination_respects_revived_claimed_numbers_and_hands_ambiguous_or_broken_probes_to_user() {
+    let mut rig = Rig::live();
+    let revived = rig.command(Command::ReviveOrders {
+        orders: vec![RevivedOrder { key: idem("rev"), command: kis_place(account_dashed(), 1), at_ms: 900, send_started: true }],
+        claimed: vec![order_no("0000501")],
+    });
+    assert_eq!(events(&revived), vec![&EngineEvent::OrderUnresolved { key: idem("rev") }]);
+
+    let page1 = rig.send(Input::Tick);
+    assert_eq!(calls(&page1)[0].api_id, "TTTC0084R");
+    let page2 = rig.reply(calls(&page1)[0].id, answer_more(&format!(r#"{{"rt_cd":"0","msg_cd":"MCA00000","output":[{}],"ctx_area_fk100":"FK1","ctx_area_nk100":"NK1"}}"#, kis_open_row("0000501", 1, 1)), "M"));
+    assert_eq!(calls(&page2)[0].api_id, "TTTC0084R");
+    let fills_ask = rig.reply(calls(&page2)[0].id, answer(&kis_open_page(&[kis_open_row("0000502", 1, 1), kis_open_row("0000503", 1, 1)])));
+    assert_eq!(calls(&fills_ask)[0].api_id, "TTTC0081R");
+    let manual = rig.reply(calls(&fills_ask)[0].id, answer(KIS_NO_FILLS));
+    assert_eq!(events(&manual), vec![&EngineEvent::OrderManual { key: idem("rev") }]);
+
+    let settled = rig.command(Command::ResolveOrder { key: idem("rev"), order_no: Some(order_no("0000502")) });
+    assert_eq!(events(&settled), vec![&EngineEvent::OrderResolved { key: idem("rev"), order_no: Some(order_no("0000502")), by: OrderResolvedBy::User }]);
+}
+
+#[test]
+fn kis_rate_window_shares_fifteen_sends_per_key_reserves_slots_for_orders_and_resends_egw00201_twice() {
+    let mut rig = Rig::live();
+    for n in 0..10 {
+        let sent = rig.command(Command::PlaceOrder { key: idem(&format!("o{n}")), command: kis_place(account_dashed(), 1) });
+        assert_eq!(calls(&sent).len(), 1, "order {n}");
+    }
+    for req in 0..3 {
+        let asked = rig.command(Command::QueryAccount { request: req, target: target(account_dashed()), query: AccountQuery::Balance });
+        assert_eq!(calls(&asked).len(), 1, "recovery query {req} fits below reserved slots");
+    }
+    let held_query = rig.command(Command::QueryAccount { request: 99, target: target(account_dashed()), query: AccountQuery::Balance });
+    assert!(calls(&held_query).is_empty(), "14th slot is reserved for orders while orders are active");
+    for n in 10..12 {
+        let sent = rig.command(Command::PlaceOrder { key: idem(&format!("o{n}")), command: kis_place(account_dashed(), 1) });
+        assert_eq!(calls(&sent).len(), 1, "order {n} uses reserved slot");
+    }
+    let queued_order = rig.command(Command::PlaceOrder { key: idem("o12"), command: kis_place(account_dashed(), 1) });
+    assert!(calls(&queued_order).is_empty(), "16th KIS request in 1s window queues");
+    let wake = rig.engine.next_wake_ms().expect("queued kis request");
+    assert_eq!(wake, rig.now + broker_core::limit::SEND_WINDOW_MS + broker_core::limit::WINDOW_MARGIN_MS);
+    rig.now = wake;
+    let drained = rig.send(Input::Tick);
+    let drained_calls = calls(&drained);
+    assert_eq!(drained_calls.len(), 2);
+    assert_eq!(drained_calls[0].api_id, "TTTC0012U", "queued order drains before queued recovery read");
+    assert_eq!(drained_calls[1].api_id, "TTTC8434R");
+
+    let mut retry_rig = Rig::live();
+    let mut call_id = calls(&retry_rig.command(Command::PlaceOrder { key: idem("rl"), command: kis_place(account_dashed(), 1) }))[0].id;
+    for _ in 0..2 {
+        let limited = retry_rig.reply(call_id, HttpResult::Answered { status: 500, body: KIS_RATE_LIMITED.to_owned(), next_key: None });
+        assert!(results(&limited, &idem("rl")).is_empty());
+        retry_rig.now = retry_rig.engine.next_wake_ms().unwrap_or(retry_rig.now);
+        let released = if calls(&limited).is_empty() { retry_rig.send(Input::Tick) } else { limited };
+        call_id = calls(&released)[0].id;
+    }
+    let final_limited = retry_rig.reply(call_id, HttpResult::Answered { status: 500, body: KIS_RATE_LIMITED.to_owned(), next_key: None });
+    assert_eq!(results(&final_limited, &idem("rl")), vec![refused(GatewayErrorCode::RateLimited)]);
+}
+
+#[test]
+fn two_kis_keys_have_independent_rate_limit_windows() {
+    let mut rig = Rig::live();
+    let acc2 = BrokerAccountNo::parse("60098765-01").unwrap();
+    let key2 = BrokerKey { broker: Broker::Kis, label: "한투2".to_owned(), app_key: SecretText::new("KIS-KEY-2".to_owned()), app_secret: SecretText::new("KIS-SECRET-2".to_owned()), hts_id: None, account_no: Some(acc2.clone()) };
+    let added = rig.command(Command::AddKey { id: key_id(2), key: key2 });
+    rig.reply(calls(&added)[0].id, answer(KIS_TOKEN_OK));
+
+    for n in 0..15 {
+        assert_eq!(calls(&rig.command(Command::PlaceOrder { key: idem(&format!("k1-{n}")), command: kis_place(account_dashed(), 1) })).len(), 1);
+    }
+    assert!(calls(&rig.command(Command::PlaceOrder { key: idem("k1-over"), command: kis_place(account_dashed(), 1) })).is_empty());
+    assert_eq!(calls(&rig.command(Command::PlaceOrder { key: idem("k2-0"), command: kis_place(acc2, 1) })).len(), 1);
 }
