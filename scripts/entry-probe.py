@@ -227,6 +227,10 @@ class FeedSocket:
         self.sock.close()
 
 
+def drop_reason(error):
+    return str(error) if isinstance(error, Dropped) else type(error).__name__
+
+
 def measure_websocket(url, ticket, seconds, interval, timeout, clock=time.monotonic, sleep=time.sleep):
     result = {"latency": None, "seconds": 0, "drops": 0, "reason": None, "refused": None}
     try:
@@ -234,7 +238,7 @@ def measure_websocket(url, ticket, seconds, interval, timeout, clock=time.monoto
     except HandshakeRefused as error:
         return {**result, "refused": error.status, "reason": str(error)}
     except (OSError, Dropped) as error:
-        return {**result, "drops": 1, "reason": str(error) if isinstance(error, Dropped) else type(error).__name__}
+        return {**result, "drops": 1, "reason": drop_reason(error)}
     samples = []
     started = clock()
     try:
@@ -250,7 +254,7 @@ def measure_websocket(url, ticket, seconds, interval, timeout, clock=time.monoto
             sleep(min(interval, remaining))
     except (OSError, Dropped) as error:
         result["drops"] = 1
-        result["reason"] = str(error) if isinstance(error, Dropped) else type(error).__name__
+        result["reason"] = drop_reason(error)
     finally:
         feed.close()
     return {**result, "latency": summarize(samples), "seconds": round(clock() - started, 1)}
