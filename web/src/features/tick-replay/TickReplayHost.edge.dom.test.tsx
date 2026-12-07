@@ -713,4 +713,146 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
       indexView.client.clear();
     }
   });
+
+  test("F1: 20초 이내 당일 day_not_collected 캐시가 있어도 meta가 minute_only collected를 반환하면 1회 refetch해 ready 또는 empty로 수렴한다", async () => {
+    const nowMs = Date.parse("2026-11-25T10:00:00+09:00");
+    useServerClock.setState({ serverTimeOrigin: nowMs - performance.now() });
+    const chart = prepareWorkspaceLayout();
+
+    let dayFetchCount = 0;
+    let dayCoverage: "collected" | "day_not_collected" = "collected";
+    stubFetch((call) => {
+      if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/days`) {
+        return { body: { symbol: SYMBOL, days: [DATE] } };
+      }
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/meta`) {
+        return {
+          body: {
+            symbol: SYMBOL,
+            date: DATE,
+            coverage: "collected",
+            resolution: "minute_only",
+            spanMinutes: 5,
+            previousClose: 70_000,
+            covered: [[540, 545]],
+            gapsMs: [],
+            spans: [],
+            minutes: [{ minute: 540, open: 70_000, high: 70_000, low: 70_000, close: 70_000, volume: 0, buyVol: 0, sellVol: 0 }],
+          },
+        };
+      }
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay`) {
+        dayFetchCount += 1;
+        if (dayCoverage === "collected") {
+          return {
+            body: {
+              symbol: SYMBOL,
+              date: DATE,
+              coverage: "collected",
+              previousClose: 70_000,
+              covered: [[540, 545]],
+              books: [{ minute: 540, asks: [[70_100, 10]], bids: [[70_000, 10]], totalAsk: 10, totalBid: 10 }],
+              trades: [],
+            },
+          };
+        }
+        return {
+          body: {
+            symbol: SYMBOL,
+            date: DATE,
+            coverage: "day_not_collected",
+            previousClose: null,
+            covered: [],
+            books: [],
+            trades: [],
+          },
+        };
+      }
+      if (call.pathname === `/api/symbols/${SYMBOL}`) {
+        return { body: { code: SYMBOL, name: "삼성전자", market: "kospi", listed: true, kind: "stock", nxtEnabled: true } };
+      }
+      return { body: { bars: [], points: [] } };
+    });
+
+    const recoveredClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    recoveredClient.setQueryData(
+      ["book-replay", "day", SYMBOL, DATE],
+      {
+        symbol: SYMBOL,
+        date: DATE,
+        coverage: "day_not_collected",
+        previousClose: null,
+        covered: [],
+        books: [],
+        trades: [],
+      },
+      { updatedAt: Date.now() - 5_000 },
+    );
+
+    useTickReplayStore.getState().start({
+      cellId: chart.id,
+      symbol: SYMBOL,
+      link: chart.link,
+      date: DATE,
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+
+    const seenLoadKinds: string[] = [];
+    const unsubSeen = useTickReplayStore.subscribe((store) => {
+      if (store.state.kind === "active") seenLoadKinds.push(store.state.load.kind);
+    });
+    const recoveredView = renderWithProviders(<TickReplayHost />, { client: recoveredClient });
+    try {
+      await waitFor(() => {
+        const state = useTickReplayStore.getState().state;
+        expect(state.kind === "active" && state.load.kind === "ready").toBe(true);
+      });
+      expect(dayFetchCount).toBe(1);
+      expect(seenLoadKinds).not.toContain("empty");
+    } finally {
+      unsubSeen();
+      recoveredView.unmount();
+      recoveredView.client.clear();
+    }
+
+    dayFetchCount = 0;
+    dayCoverage = "day_not_collected";
+    const stillEmptyClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    stillEmptyClient.setQueryData(
+      ["book-replay", "day", SYMBOL, DATE],
+      {
+        symbol: SYMBOL,
+        date: DATE,
+        coverage: "day_not_collected",
+        previousClose: null,
+        covered: [],
+        books: [],
+        trades: [],
+      },
+      { updatedAt: Date.now() - 5_000 },
+    );
+
+    useTickReplayStore.getState().start({
+      cellId: chart.id,
+      symbol: SYMBOL,
+      link: chart.link,
+      date: DATE,
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+
+    const stillEmptyView = renderWithProviders(<TickReplayHost />, { client: stillEmptyClient });
+    try {
+      await waitFor(() => {
+        const state = useTickReplayStore.getState().state;
+        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+      });
+      expect(dayFetchCount).toBe(1);
+    } finally {
+      stillEmptyView.unmount();
+      stillEmptyView.client.clear();
+    }
+  });
 });

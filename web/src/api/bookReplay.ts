@@ -52,13 +52,24 @@ export const bookReplayAvailable = (access: ReturnType<typeof useBookReplayAcces
 export function useBookReplayDay(
   code: SymbolCode,
   date: string | null,
-  options: { readonly enabled: boolean; readonly isToday?: boolean },
+  options: { readonly enabled: boolean; readonly isToday?: boolean; readonly minCollectedUpdatedAt?: number },
 ) {
+  const minCollectedUpdatedAt = options.minCollectedUpdatedAt;
   return useQuery({
     queryKey: ["book-replay", "day", code, date],
     queryFn: ({ signal }) => getJson<BookReplayDay>(`/api/symbols/${encodeURIComponent(code)}/book-replay?date=${date}`, signal),
     enabled: options.enabled && date !== null,
-    staleTime: options.isToday ? TODAY_REFETCH_MS : Infinity,
+    staleTime: (query) => {
+      if (
+        minCollectedUpdatedAt !== undefined
+        && query.state.data !== undefined
+        && query.state.data.coverage !== "collected"
+        && query.state.dataUpdatedAt < minCollectedUpdatedAt
+      ) {
+        return 0;
+      }
+      return options.isToday ? TODAY_REFETCH_MS : Infinity;
+    },
     gcTime: GC_TIME_MS,
     retry: false,
   });
