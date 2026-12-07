@@ -28,7 +28,7 @@
 | 대상 | 경로·수단 | 보는 값 |
 |---|---|---|
 | `api` | `GET http://127.0.0.1:8790/internal/v1/health` | 상태 응답 |
-| 시세 노드 | `GET http://127.0.0.1:8792/internal/v1/health` | 허브 번호 |
+| 시세 노드 | `GET http://127.0.0.1:8792/internal/v1/health` | 허브 번호, 활성 연결 수(`connections`), 연결 상한(`maxConnections`), 거절 누적 수(`rejectedConnections`) |
 | 프로세스 | `systemctl status tikk-*`, journald | 재시작 횟수, 오류 줄 |
 
 - 상태 경로는 개수와 연결 여부만 답한다. 계정·키·토큰은 싣지 않는다.
