@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import type { ExecutionForensic } from "../../api/generated/ExecutionForensic";
 import { Select } from "../menu/Select";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { JOURNAL_ANALYTICS_PATH } from "../page-rail/pages";
@@ -7,6 +8,7 @@ import { Badge } from "../ui/Badge";
 import { Segmented } from "../ui/Segmented";
 import { JournalCandleChart } from "./JournalCandleChart";
 import { JournalEntryCard } from "./JournalEntryCard";
+import { JournalForensicsPanel } from "./JournalForensicsPanel";
 import {
   activeFilterTokens,
   autoTfForTrades,
@@ -34,6 +36,7 @@ import {
   JOURNAL_TFS,
   STYLE_SHORT,
   type JournalFill,
+  type JournalNote,
   type JournalSummary,
   type JournalSymbolGroup,
   type JournalTrade,
@@ -56,6 +59,12 @@ interface Props {
   readonly historyError: string | null;
   readonly onRetryHistory: () => void;
   readonly pattern: JournalPatternData;
+  readonly notesOverride?: Record<string, JournalNote>;
+  readonly onSaveMemo?: (trade: JournalTrade, memo: string, fallbackTags: readonly string[]) => void;
+  readonly onToggleTradeTag?: (trade: JournalTrade, tag: string, fallbackMemo: string, fallbackTags: readonly string[]) => void;
+  readonly onFlushMemo?: () => void;
+  readonly forensicsItems?: readonly ExecutionForensic[];
+  readonly forensicsLoading?: boolean;
 }
 
 type ResolvedSelection =
@@ -76,6 +85,12 @@ export function JournalStudioView({
   historyError,
   onRetryHistory,
   pattern,
+  notesOverride,
+  onSaveMemo,
+  onToggleTradeTag,
+  onFlushMemo,
+  forensicsItems = [],
+  forensicsLoading = false,
 }: Props) {
   const navigate = useNavigate();
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -92,7 +107,8 @@ export function JournalStudioView({
   const selection = useJournalStore((s) => s.selection);
   const tfOverride = useJournalStore((s) => s.tf);
   const demoMode = useJournalStore((s) => s.demoMode);
-  const notes = useJournalStore((s) => s.notes);
+  const storeNotes = useJournalStore((s) => s.notes);
+  const notes = notesOverride ?? storeNotes;
 
   const setPeriodType = useJournalStore((s) => s.setPeriodType);
   const stepPeriod = useJournalStore((s) => s.stepPeriod);
@@ -268,6 +284,15 @@ export function JournalStudioView({
   }, [activeTrades, afterCost]);
 
   const selectedNote = selectedTrade ? resolveNote(selectedTrade, notes) : null;
+  const activeForensics = useMemo(() => {
+    if (forensicsItems.length === 0 || activeTrades.length === 0) return [];
+    const orderNos = new Set<string>();
+    for (const trade of activeTrades) {
+      for (const fill of trade.buys) orderNos.add(fill.orderNo);
+      for (const fill of trade.sells) orderNos.add(fill.orderNo);
+    }
+    return forensicsItems.filter((item) => orderNos.has(item.orderNo));
+  }, [forensicsItems, activeTrades]);
   const sumTone = toneClass(summary.net);
   const retTone = toneClass(summary.retPct);
   const isAtToday = isPeriodAtToday(period, range, today);
@@ -734,6 +759,8 @@ export function JournalStudioView({
                   resetTick={resetTick}
                 />
 
+                <JournalForensicsPanel items={activeForensics} loading={forensicsLoading} />
+
                 <div className="jrn-d-foot">
                   <div>
                     <h3>
@@ -798,7 +825,11 @@ export function JournalStudioView({
                                 data-size="xs"
                                 aria-pressed={active}
                                 onClick={() => {
-                                  toggleTradeTag(selectedTrade.id, tg, selectedTrade.defaultMemo, selectedTrade.defaultTags);
+                                  if (onToggleTradeTag !== undefined) {
+                                    onToggleTradeTag(selectedTrade, tg, selectedTrade.defaultMemo, selectedTrade.defaultTags);
+                                  } else {
+                                    toggleTradeTag(selectedTrade.id, tg, selectedTrade.defaultMemo, selectedTrade.defaultTags);
+                                  }
                                   triggerFlash();
                                 }}
                               >
@@ -813,9 +844,14 @@ export function JournalStudioView({
                           placeholder="복기 메모"
                           value={selectedNote?.memo ?? ""}
                           onChange={(e) => {
-                            saveMemo(selectedTrade.id, e.target.value, selectedTrade.defaultTags);
+                            if (onSaveMemo !== undefined) {
+                              onSaveMemo(selectedTrade, e.target.value, selectedTrade.defaultTags);
+                            } else {
+                              saveMemo(selectedTrade.id, e.target.value, selectedTrade.defaultTags);
+                            }
                             triggerFlash();
                           }}
+                          onBlur={() => onFlushMemo?.()}
                         />
                       </>
                     ) : (
