@@ -12,7 +12,7 @@ use super::samples::{Sample, SampleValue};
 use super::session::{observation_day, phase_at};
 use super::shared;
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
-use super::{IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, host_is_trading_day, overview_source};
+use super::{IndexInvestorEntry, IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, host_is_trading_day, overview_source};
 use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, Broker, LinkClosure, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
@@ -267,23 +267,30 @@ pub async fn index(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(
 
 pub async fn index_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewIndexCard {
     let started = env.book.ticket();
+    let requested_at = env.clock.now();
+    let requested_phase = phase_at(requested_at, env.is_trading_day);
     let (mut index_answers, mut investor_answers) = (Answers::new(env.broker), Answers::new(env.broker));
     let (index_result, investors_result) = tokio::join!(
         index_answers.ask(env, env.source.index(market, env.priority)),
         index_investors(env, market, started, &mut investor_answers),
     );
     if let Ok(snapshot) = &index_result {
-        env.book.cache_index_quote(
-            env.clock.now(),
-            env.broker,
-            market,
-            IndexQuoteSnapshot {
-                level: snapshot.whole.level,
-                change_rate: snapshot.whole.change_rate,
-                trade_value_eok: snapshot.whole.trade_value_eok,
-            },
-            started,
-        );
+        let completed_at = env.clock.now();
+        let completed_phase = phase_at(completed_at, env.is_trading_day);
+        if requested_phase == completed_phase {
+            env.book.cache_index_quote(
+                completed_at,
+                completed_phase,
+                env.broker,
+                market,
+                IndexQuoteSnapshot {
+                    level: snapshot.whole.level,
+                    change_rate: snapshot.whole.change_rate,
+                    trade_value_eok: snapshot.whole.trade_value_eok,
+                },
+                started,
+            );
+        }
     }
     let index = part(index_result.map(index_dto));
     let investors = Some(part(investors_result));
@@ -298,10 +305,11 @@ async fn index_investors(
     answers: &mut Answers,
 ) -> Result<Option<MarketOverviewInvestorFlow>, ApiErrorBody> {
     let now = env.clock.now();
-    if phase_at(now, env.is_trading_day) == MarketOverviewPhase::PreMarket {
+    let requested_phase = phase_at(now, env.is_trading_day);
+    if requested_phase == MarketOverviewPhase::PreMarket {
         return Ok(None);
     }
-    if let Some((flow, fetched_at)) = env.book.cached_index_investors(now, env.broker, market) {
+    if let Some((flow, fetched_at)) = env.book.cached_index_investors(now, requested_phase, env.broker, market) {
         answers.latest = Some(fetched_at);
         return Ok(Some(flow));
     }
@@ -312,7 +320,19 @@ async fn index_investors(
         institution_eok: row.institution,
     });
     if let Some(flow) = flow {
-        env.book.cache_index_investors(now, env.clock.now(), env.broker, market, flow, started);
+        let completed_at = env.clock.now();
+        let completed_phase = phase_at(completed_at, env.is_trading_day);
+        if requested_phase == completed_phase {
+            env.book.cache_index_investors(IndexInvestorEntry {
+                requested_at: now,
+                completed_at,
+                phase: completed_phase,
+                broker: env.broker,
+                market,
+                flow,
+                started,
+            });
+        }
     }
     Ok(flow)
 }

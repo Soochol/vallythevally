@@ -1951,3 +1951,60 @@ async fn shared_reads_premarket_index_clears_investors_for_today_dated_board_wit
     assert_eq!(kosdaq["index"]["status"], "failed");
     assert_eq!(kosdaq["investors"], json!({"status": "ok", "value": null}), "{kosdaq}");
 }
+
+#[tokio::test]
+async fn shared_reads_regular_derived_filters_0859_premarket_boards_until_regular_board_arrives() {
+    let dir = work_dir();
+    let monday = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let regular_open = KstTime::from_kst_civil(monday, TimeOfDay::hms(9, 0, 2).unwrap());
+    let pre_as_of = KstTime::from_kst_civil(monday, TimeOfDay::hms(8, 59, 30).unwrap()).unix();
+    let reads = Reads::new(&config(dir.path()), Clock::frozen(regular_open)).unwrap();
+    let h = Harness { app: reads.router(None), reads, dir };
+
+    write_symbols(h.shared());
+    let pre_header = |kind| Header::new(kind, monday, pre_as_of, pre_as_of, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    let pre_row = |code: &str, current: u64, base: u64, traded_million: u64| server::shared_data::SnapshotRow {
+        code: code.into(),
+        day: DAY.into(),
+        current_won: current,
+        base_won: base,
+        open_won: base,
+        high_won: current.max(base),
+        low_won: current.min(base),
+        volume: 100,
+        traded_million_won: traded_million,
+        traded_at: Some(pre_as_of),
+    };
+    write_snapshot_at(
+        data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"),
+        pre_header(DataKind::SnapshotCombined),
+        server::shared_data::SnapshotBody {
+            closing: false,
+            requested: 1,
+            missing: 0,
+            stocks: vec![pre_row("005930", 72_000, 70_000, 400)],
+            indices: vec![server::shared_data::IndexRow { code: "001".into(), name: "코스피".into(), level: 2650.0, change_rate: 1.5, trade_million_won: 0 }],
+        },
+    )
+    .unwrap();
+    write_snapshot_at(
+        data_path(h.shared(), DataKind::SnapshotKrx, DAY, "json"),
+        pre_header(DataKind::SnapshotKrx),
+        server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![pre_row("005930", 70_000, 70_000, 0)], indices: Vec::new() },
+    )
+    .unwrap();
+    write_snapshot_at(
+        data_path(h.shared(), DataKind::SnapshotNxt, DAY, "json"),
+        pre_header(DataKind::SnapshotNxt),
+        server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![pre_row("005930", 72_000, 70_000, 400)], indices: Vec::new() },
+    )
+    .unwrap();
+    h.refresh().await;
+
+    let (status, body) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["phase"], "regular");
+    assert_eq!(body["venueShare"]["status"], "failed", "{body}");
+    assert_eq!(body["attribution"]["status"], "failed", "{body}");
+    assert_eq!(body["histogram"]["status"], "failed", "{body}");
+}

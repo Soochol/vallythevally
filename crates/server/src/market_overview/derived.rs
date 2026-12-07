@@ -9,7 +9,7 @@ use futures::future::join_all;
 use super::dto::*;
 use super::session::{board_matches_day, observation_day, phase_at, regular_open_at};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
-use super::{IndexQuoteSnapshot, OverviewHost, host_trading_days, overview_source};
+use super::{CachedIndexQuote, IndexQuoteSnapshot, OverviewHost, host_trading_days, overview_source};
 use crate::api::{self, ApiErrorCode, ExcludeKind, Market, SymbolCode, UnixSeconds};
 use crate::http::{ApiFailure, AppState, SourcePolicy};
 use crate::kiwoom::api::StockQuotes;
@@ -820,11 +820,33 @@ fn is_premarket_board(as_of: i64, source_day: KstDate) -> bool {
     observation_day(at) == source_day && at < regular_open_at(source_day)
 }
 
+fn board_usable_for_phase<T>(
+    loaded: &Loaded<T>,
+    expected_day: &str,
+    allow_previous_day: bool,
+    market_phase: MarketOverviewPhase,
+) -> bool {
+    if !board_matches_day(&loaded.header.observation_date, expected_day, allow_previous_day) {
+        return false;
+    }
+    if market_phase == MarketOverviewPhase::PreMarket {
+        return true;
+    }
+    KstDate::parse_yyyymmdd(&loaded.header.observation_date)
+        .is_none_or(|source_day| !is_premarket_board(loaded.header.as_of, source_day))
+}
+
 #[derive(Clone, Copy)]
 enum VenueShareOrigin {
     VenueSnapshots,
     MinuteBars { day: KstDate },
-    LiveFallback { day: KstDate, fetched_at: i64 },
+    LiveFallback {
+        day: KstDate,
+        krx_fetched_at: i64,
+        krx_phase: MarketOverviewPhase,
+        nxt_fetched_at: i64,
+        nxt_phase: MarketOverviewPhase,
+    },
 }
 
 struct DerivedSnapshotSync<'a> {
@@ -855,7 +877,16 @@ async fn apply_derived_snapshots<H: OverviewHost + ?Sized>(
                     (source_day, ready)
                 }),
                 VenueShareOrigin::MinuteBars { day } => Some((day, day < today || value.krx_trade_value_eok > 0.0)),
-                VenueShareOrigin::LiveFallback { day, fetched_at } => Some((day, !is_premarket_board(fetched_at, day))),
+                VenueShareOrigin::LiveFallback { day, krx_fetched_at, krx_phase, nxt_fetched_at, nxt_phase } => {
+                    let ready = krx_phase == market_phase
+                        && nxt_phase == market_phase
+                        && krx_phase != MarketOverviewPhase::PreMarket
+                        && nxt_phase != MarketOverviewPhase::PreMarket
+                        && !is_premarket_board(krx_fetched_at, day)
+                        && !is_premarket_board(nxt_fetched_at, day)
+                        && (day < today || value.krx_trade_value_eok > 0.0);
+                    Some((day, ready))
+                }
             };
             if let Some((source_day, source_ready)) = venue_source {
                 let persistable = market_phase != MarketOverviewPhase::PreMarket
@@ -939,12 +970,20 @@ pub(crate) fn minute_venue_share(
     (krx_eok + nxt_eok > 0.0).then(|| (day, venue_share_from_eok(krx_eok, nxt_eok)))
 }
 
-async fn resolve_live_index_snapshot(st: &AppState, policy: SourcePolicy, market: Market, now: KstTime, priority: Priority) -> Option<IndexQuoteSnapshot> {
+async fn resolve_live_index_snapshot(
+    st: &AppState,
+    policy: SourcePolicy,
+    market: Market,
+    now: KstTime,
+    today_open: bool,
+    priority: Priority,
+) -> Option<CachedIndexQuote> {
     if !policy.allows_live_fallback() {
         return None;
     }
+    let requested_phase = phase_at(now, today_open);
     let picked = overview_source(st);
-    if let Some(cached) = st.market_overview.cached_index_quote(now, picked.broker, market) {
+    if let Some(cached) = st.market_overview.cached_index_quote(now, requested_phase, picked.broker, market) {
         return Some(cached);
     }
     if !picked.source.is_open() {
@@ -957,8 +996,12 @@ async fn resolve_live_index_snapshot(st: &AppState, policy: SourcePolicy, market
         change_rate: snapshot.whole.change_rate,
         trade_value_eok: snapshot.whole.trade_value_eok,
     };
-    st.market_overview.cache_index_quote(st.clock.now(), picked.broker, market, quote, started);
-    Some(quote)
+    let fetched_at = st.clock.now();
+    let completed_phase = phase_at(fetched_at, today_open);
+    if requested_phase == completed_phase {
+        st.market_overview.cache_index_quote(fetched_at, completed_phase, picked.broker, market, quote, started);
+    }
+    Some(CachedIndexQuote { fetched_at, phase: requested_phase, quote })
 }
 
 fn parse_kiwoom_million_won(raw: &str) -> Option<u64> {
@@ -974,20 +1017,23 @@ async fn fetch_live_nxt_trade_values(
     policy: SourcePolicy,
     directory: Option<&Directory>,
     now: KstTime,
+    today_open: bool,
     priority: Priority,
-) -> Option<(KstTime, Arc<HashMap<StockCode, u64>>)> {
+) -> Option<(KstTime, MarketOverviewPhase, Arc<HashMap<StockCode, u64>>)> {
     if !policy.allows_live_fallback() {
         return None;
     }
+    let requested_phase = phase_at(now, today_open);
     let generation = st.market_overview.ticket();
-    if let Some(cached) = st.market_overview.live_nxt_trade.get_fresh(now, generation) {
-        return Some((cached.fetched_at, cached.million_won_by_code));
+    if let Some(cached) = st.market_overview.live_nxt_trade.get_fresh(now, requested_phase, generation) {
+        return Some((cached.fetched_at, cached.phase, cached.million_won_by_code));
     }
     let _flight = st.market_overview.live_nxt_trade.lock_flight().await;
     let now_after = st.clock.now();
+    let phase_after = phase_at(now_after, today_open);
     let generation_after = st.market_overview.ticket();
-    if let Some(cached) = st.market_overview.live_nxt_trade.get_fresh(now_after, generation_after) {
-        return Some((cached.fetched_at, cached.million_won_by_code));
+    if let Some(cached) = st.market_overview.live_nxt_trade.get_fresh(now_after, phase_after, generation_after) {
+        return Some((cached.fetched_at, cached.phase, cached.million_won_by_code));
     }
     let rest = st.route.kiwoom_rest();
     if rest.access() != Access::Open {
@@ -1027,35 +1073,69 @@ async fn fetch_live_nxt_trade_values(
         }
     }
     let fetched_at = st.clock.now();
+    let completed_phase = phase_at(fetched_at, today_open);
     let by_code = Arc::new(by_code);
-    st.market_overview.live_nxt_trade.store(fetched_at, st.market_overview.ticket(), started, by_code.clone());
-    Some((fetched_at, by_code))
+    if phase_after == completed_phase {
+        st.market_overview.live_nxt_trade.store(fetched_at, completed_phase, st.market_overview.ticket(), started, by_code.clone());
+    }
+    Some((fetched_at, phase_after, by_code))
 }
 
-async fn live_venue_share(
-    st: &AppState,
+struct LiveVenueShare {
+    krx_fetched_at: i64,
+    krx_phase: MarketOverviewPhase,
+    nxt_fetched_at: i64,
+    nxt_phase: MarketOverviewPhase,
+    received_at: i64,
+    share: MarketOverviewVenueShare,
+}
+
+struct LiveVenueRequest<'a> {
     policy: SourcePolicy,
-    catalog: &StockCatalog,
-    directory: Option<&Directory>,
+    catalog: &'a StockCatalog,
+    directory: Option<&'a Directory>,
     scope: MarketOverviewScope,
     now: KstTime,
+    today_open: bool,
     priority: Priority,
-) -> Option<(i64, MarketOverviewVenueShare)> {
+}
+
+async fn live_venue_share(st: &AppState, req: LiveVenueRequest<'_>) -> Option<LiveVenueShare> {
+    let LiveVenueRequest { policy, catalog, directory, scope, now, today_open, priority } = req;
     if !policy.allows_live_fallback() {
         return None;
     }
-    let krx_eok = match scope {
+    let (krx_eok, krx_fetched_at, krx_latest_at, krx_phase) = match scope {
         MarketOverviewScope::All => {
             let (kospi, kosdaq) = tokio::join!(
-                resolve_live_index_snapshot(st, policy, Market::Kospi, now, priority),
-                resolve_live_index_snapshot(st, policy, Market::Kosdaq, now, priority),
+                resolve_live_index_snapshot(st, policy, Market::Kospi, now, today_open, priority),
+                resolve_live_index_snapshot(st, policy, Market::Kosdaq, now, today_open, priority),
             );
-            kospi?.trade_value_eok + kosdaq?.trade_value_eok
+            let (kospi, kosdaq) = (kospi?, kosdaq?);
+            let phase = if kospi.phase == MarketOverviewPhase::PreMarket || kosdaq.phase == MarketOverviewPhase::PreMarket {
+                MarketOverviewPhase::PreMarket
+            } else {
+                kospi.phase
+            };
+            (
+                kospi.quote.trade_value_eok + kosdaq.quote.trade_value_eok,
+                kospi.fetched_at.unix().min(kosdaq.fetched_at.unix()),
+                kospi.fetched_at.unix().max(kosdaq.fetched_at.unix()),
+                phase,
+            )
         }
-        MarketOverviewScope::Kospi => resolve_live_index_snapshot(st, policy, Market::Kospi, now, priority).await?.trade_value_eok,
-        MarketOverviewScope::Kosdaq => resolve_live_index_snapshot(st, policy, Market::Kosdaq, now, priority).await?.trade_value_eok,
+        MarketOverviewScope::Kospi => {
+            let kospi = resolve_live_index_snapshot(st, policy, Market::Kospi, now, today_open, priority).await?;
+            let at = kospi.fetched_at.unix();
+            (kospi.quote.trade_value_eok, at, at, kospi.phase)
+        }
+        MarketOverviewScope::Kosdaq => {
+            let kosdaq = resolve_live_index_snapshot(st, policy, Market::Kosdaq, now, today_open, priority).await?;
+            let at = kosdaq.fetched_at.unix();
+            (kosdaq.quote.trade_value_eok, at, at, kosdaq.phase)
+        }
     };
-    let (fetched_at, nxt_by_code) = fetch_live_nxt_trade_values(st, policy, directory, now, priority).await?;
+    let (nxt_fetched_at, nxt_phase, nxt_by_code) = fetch_live_nxt_trade_values(st, policy, directory, now, today_open, priority).await?;
     let nxt_million: u128 = nxt_by_code
         .iter()
         .filter(|(code, _)| scope == MarketOverviewScope::All || catalog.matches_venue_scope(**code, scope))
@@ -1065,7 +1145,15 @@ async fn live_venue_share(
     if !krx_eok.is_finite() || krx_eok < 0.0 || krx_eok + nxt_eok <= 0.0 {
         return None;
     }
-    Some((fetched_at.unix(), venue_share_from_eok(krx_eok, nxt_eok)))
+    let nxt_at = nxt_fetched_at.unix();
+    Some(LiveVenueShare {
+        krx_fetched_at,
+        krx_phase,
+        nxt_fetched_at: nxt_at,
+        nxt_phase,
+        received_at: krx_latest_at.max(nxt_at),
+        share: venue_share_from_eok(krx_eok, nxt_eok),
+    })
 }
 
 pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force: bool) {
@@ -1117,7 +1205,7 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
         .is_ready(DataKind::MarketOverview)
         .then(|| st.shared_data.market_overview.current())
         .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
+        .filter(|loaded| board_usable_for_phase(loaded, &expected_day, allow_previous_day, market_phase));
     for scope in [MarketOverviewScope::All, MarketOverviewScope::Kospi, MarketOverviewScope::Kosdaq] {
         let scope_key = SnapshotScope::from_scope(scope);
         if scope == MarketOverviewScope::All || !catalog.is_empty() {
@@ -1181,8 +1269,8 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
             None => {
                 let picked = overview_source(st);
                 st.market_overview
-                    .cached_index_quote(now, picked.broker, attribution_market)
-                    .map(|quote| (quote.level, quote.change_rate))
+                    .cached_index_quote(now, market_phase, picked.broker, attribution_market)
+                    .map(|cached| (cached.quote.level, cached.quote.change_rate))
             }
         };
         if let Some((index_level, index_change_rate)) = index_quote {
@@ -1284,23 +1372,23 @@ pub async fn derived_card<H: OverviewHost + ?Sized>(
         .is_ready(DataKind::SnapshotCombined)
         .then(|| shared.snapshot_combined.current())
         .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
+        .filter(|loaded| board_usable_for_phase(loaded, &expected_day, allow_previous_day, market_phase));
     let krx = shared
         .is_ready(DataKind::SnapshotKrx)
         .then(|| shared.snapshot_krx.current())
         .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
+        .filter(|loaded| board_usable_for_phase(loaded, &expected_day, allow_previous_day, market_phase));
     let nxt = shared
         .is_ready(DataKind::SnapshotNxt)
         .then(|| shared.snapshot_nxt.current())
         .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
+        .filter(|loaded| board_usable_for_phase(loaded, &expected_day, allow_previous_day, market_phase));
     let attribution_market = attribution_market_for(scope);
     let mut overview_index = shared
         .is_ready(DataKind::MarketOverview)
         .then(|| shared.market_overview.current())
         .flatten()
-        .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day))
+        .filter(|loaded| board_usable_for_phase(loaded, &expected_day, allow_previous_day, market_phase))
         .and_then(|board| {
             let card = board.body.market(attribution_market).index.as_ref()?;
             match &card.index {
@@ -1310,7 +1398,9 @@ pub async fn derived_card<H: OverviewHost + ?Sized>(
         });
     if resolve_index_quote(attribution_market, combined.as_deref(), krx.as_deref(), overview_index).is_none() {
         overview_index = match operator {
-            Some(st) => resolve_live_index_snapshot(st, policy, attribution_market, now, Priority::Screen).await.map(|quote| (quote.level, quote.change_rate)),
+            Some(st) => resolve_live_index_snapshot(st, policy, attribution_market, now, today_open, Priority::Screen)
+                .await
+                .map(|cached| (cached.quote.level, cached.quote.change_rate)),
             None => None,
         };
     }
@@ -1334,18 +1424,31 @@ pub async fn derived_card<H: OverviewHost + ?Sized>(
             .is_ready(DataKind::Minute)
             .then(|| minute_venue_share(&shared.minutes, catalog, scope))
             .flatten()
-            .filter(|(day, _)| board_matches_day(&day.yyyymmdd(), &expected_day, allow_previous_day));
+            .filter(|(day, share)| {
+                board_matches_day(&day.yyyymmdd(), &expected_day, allow_previous_day)
+                    && (market_phase == MarketOverviewPhase::PreMarket || *day < today || share.krx_trade_value_eok > 0.0)
+            });
         let live_share = match (&minute_share, operator) {
-            (None, Some(st)) => live_venue_share(st, policy, catalog, directory.as_deref(), scope, now, Priority::Screen).await,
+            (None, Some(st)) => live_venue_share(
+                st,
+                LiveVenueRequest { policy, catalog, directory: directory.as_deref(), scope, now, today_open, priority: Priority::Screen },
+            )
+            .await,
             _ => None,
         };
         if let Some((minute_day, share)) = minute_share {
             card.venue_share = MarketOverviewPart::Ok { value: share };
             venue_origin = VenueShareOrigin::MinuteBars { day: minute_day };
-        } else if let Some((fetched_at, share)) = live_share {
-            card.venue_share = MarketOverviewPart::Ok { value: share };
-            card.received_at = max_unix(card.received_at, Some(UnixSeconds(fetched_at)));
-            venue_origin = VenueShareOrigin::LiveFallback { day: today, fetched_at };
+        } else if let Some(live) = live_share {
+            card.venue_share = MarketOverviewPart::Ok { value: live.share };
+            card.received_at = max_unix(card.received_at, Some(UnixSeconds(live.received_at)));
+            venue_origin = VenueShareOrigin::LiveFallback {
+                day: today,
+                krx_fetched_at: live.krx_fetched_at,
+                krx_phase: live.krx_phase,
+                nxt_fetched_at: live.nxt_fetched_at,
+                nxt_phase: live.nxt_phase,
+            };
         }
     }
     apply_derived_snapshots(
