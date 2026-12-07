@@ -1,5 +1,6 @@
 mod cache;
 mod day_index;
+pub mod manifest;
 
 use std::io::ErrorKind;
 use std::path::Path;
