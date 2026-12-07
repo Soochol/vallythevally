@@ -224,7 +224,7 @@ class FakeKiwoom {
         return this.answer(init.signal, 5, ACCOUNT_BODY);
       case "kt10000":
       case "kt10001":
-        return this.order(init.signal, init.body, api === "kt10000");
+        return this.order(init.signal, init.body ?? "", api === "kt10000");
       case "ka10075":
         this.lookupCalls += 1;
         if (this.readHold !== null) return this.readHold.then(() => this.read(init.signal, this.openBody()));

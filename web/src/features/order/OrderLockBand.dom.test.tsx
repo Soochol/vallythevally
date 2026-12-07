@@ -53,3 +53,18 @@ test("잠긴 계좌는 주문 접근이 닫히지만 안내 문구와 설정 단
   setDirect(true);
   expect(orderAccessOf(choice, null, undefined)).toEqual({ open: false, reason: null });
 });
+
+test("데스크톱 앱 안에서는 직결이 켜져 있어도 한투 계좌가 잠기지 않고 안내 띠가 없다", () => {
+  setDirect(true);
+  Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true, writable: true });
+  try {
+    expect(webOrderLocked("kis")).toBe(false);
+    renderWithProviders(<OrderLockBand broker="kis" />);
+    expect(screen.queryByTestId("order-lock-band")).toBeNull();
+    const status = { state: "on", accountRef: "kis:12345678-01", accountTail: "01", message: "", accounts: [{ keyId: "kis:12345678-01", broker: "kis", alias: "한투", market: false, state: "on", accountRef: "kis:12345678-01", accountTail: "01" }] } as const;
+    const choice = chooseAccount(status as never, null);
+    expect(orderAccessOf(choice, null, undefined)).toEqual({ open: true, reason: null });
+  } finally {
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  }
+});

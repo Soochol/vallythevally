@@ -1,3 +1,4 @@
+import type { OrderAuditOrigin } from "../../api/generated/contract/OrderAuditOrigin";
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
@@ -27,9 +28,9 @@ export const holdsOrders = (snapshot: OrderLedgerSnapshot | null, accountRef: st
 
 export const isOpen = (snapshot: OrderLedgerSnapshot | null, key: string): boolean => snapshot !== null && snapshot.open.some((row) => row.idempotencyKey === key);
 
-export function engineSyncOf(snapshot: OrderLedgerSnapshot, skips: (key: string) => boolean = () => false): EngineSync {
+export function engineSyncOf(snapshot: OrderLedgerSnapshot, skips: (key: string) => boolean = () => false, origin: OrderAuditOrigin = "web"): EngineSync {
   const orders = snapshot.open
-    .filter((row) => row.origin === "web" && row.command.type === "place" && !skips(row.idempotencyKey))
+    .filter((row) => row.origin === origin && row.command.type === "place" && !skips(row.idempotencyKey))
     .map((row) => ({ key: row.idempotencyKey, command: row.command, atMs: row.atMs, sendStarted: row.sendStarted }));
   return { orders, claimed: snapshot.claimed };
 }

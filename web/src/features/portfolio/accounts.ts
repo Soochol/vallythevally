@@ -1,4 +1,3 @@
-import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import type { BrokerAccountRef } from "../../api/generated/contract/BrokerAccountRef";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
@@ -6,6 +5,7 @@ import type { TradingBalance } from "../../api/generated/TradingBalance";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { GatewayRefused, targetOf } from "../../gateway/orders";
+import { isBrokerAppOnlyHere } from "../../shell";
 
 export const REFETCH_COALESCE_MS = 250;
 export const FAILURE_RETRY_DELAYS_MS: readonly number[] = [2_000, 5_000, 15_000];
@@ -120,7 +120,7 @@ export class PortfolioAccounts {
     for (const account of status.accounts) {
       const target = account.accountRef === null ? null : targetOf(account.accountRef);
       if (target === null || account.accountRef === null) continue;
-      const appOnly = BROKER_PROFILE[account.broker].placement.web === "app_only" && this.deps.directOn();
+      const appOnly = isBrokerAppOnlyHere(account.broker) && this.deps.directOn();
       const before = known.get(account.accountRef);
       accounts.push(before === undefined ? freshView(account, target, appOnly) : before.alias === account.alias && before.appOnly === appOnly ? before : { ...before, alias: account.alias, appOnly });
     }

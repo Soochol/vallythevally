@@ -1,5 +1,6 @@
-import type { EngineUnavailableReason } from "../protocol";
+import type { EnginePlace, EngineUnavailableReason } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
+import type { KisBridgeConfig } from "./kisBridge";
 import type { ControlToWorker, WorkerToControl } from "./portProtocol";
 
 export interface ClientControlPort {
@@ -43,7 +44,7 @@ export class EngineClient {
     private readonly sink: EngineClientSink,
   ) {}
 
-  hello(claimFirst = false, measure = false): void {
+  hello(claimFirst = false, measure = false, place?: EnginePlace, kisBridge?: KisBridgeConfig | null): void {
     if (!this.deps.openPort) return this.sink.unavailable("no_shared_worker");
     if (!this.control) {
       const port = this.deps.openPort();
@@ -61,6 +62,8 @@ export class EngineClient {
           auditOrigin: this.deps.auditOrigin,
           ...(claimFirst ? { claimFirst } : {}),
           ...(measure ? { measure } : {}),
+          ...(place === "app" ? { place } : {}),
+          ...(kisBridge ? { kisBridge } : {}),
           ...(tabLock ? { tabLock } : {}),
         },
         [workerPort],
@@ -76,6 +79,10 @@ export class EngineClient {
       this.tabLock = handle;
       attach(handle.name);
     });
+  }
+
+  setBridge(bridge: KisBridgeConfig): void {
+    this.control?.postMessage({ type: "shell_bridge", bridge });
   }
 
   lock(): void {

@@ -1,9 +1,11 @@
+import { isDesktopApp, readShellInfo } from "../shell";
 import { isBroker, isBrokerAccount } from "../vault/brokerKeys";
 import type { AppOnlyAccountListing } from "../vault/engine/keys";
+import type { KisBridgeConfig } from "../vault/engine/kisBridge";
 import { decodeMarketBatch } from "../vault/engine/marketWire";
 import type { MarketTiming, OrderTiming } from "../vault/engine/portProtocol";
 import type { EngineAppEvent, EngineMarketData } from "../vault/engine/types";
-import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type VaultStatus } from "../vault/protocol";
+import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type VaultStatus } from "../vault/protocol";
 import type { VaultLocation } from "../vault-client/config";
 
 export type EngineState = "off" | "starting" | "ready" | "unavailable";
@@ -42,7 +44,7 @@ export interface MeasureBuffer {
   readonly orders: OrderMeasureEntry[];
 }
 
-const WORKER_ROUTED_REPLIES: ReadonlySet<string> = new Set(["query_result", "order_result", "order_event", "done", "failed"]);
+const WORKER_ROUTED_REPLIES: ReadonlySet<string> = new Set(["query_result", "order_result", "order_event", "accumulate_result", "accumulate_event", "done", "failed"]);
 const FRAME_ROUTED_REPLIES: ReadonlySet<string> = new Set(["public_ip", "failed"]);
 
 export interface WorkerPort {
@@ -72,6 +74,8 @@ export interface EnginePortDeps {
   readonly clearTimer: (handle: unknown) => void;
   readonly visibility: PageVisibility;
   readonly measure?: boolean;
+  readonly place?: EnginePlace;
+  readonly readShellBridge?: () => Promise<KisBridgeConfig | null>;
   readonly epochNow?: () => number;
   readonly recordMeasure?: (kind: "market" | "order", entry: MarketMeasureEntry | OrderMeasureEntry) => void;
 }
@@ -122,6 +126,10 @@ export class EnginePort {
   private released = false;
   private readyTimer: unknown = null;
   private hiddenTimer: unknown = null;
+  private bridgePromise: Promise<KisBridgeConfig | null> | null = null;
+  private bridgeResolved = false;
+  private bridgeValue: KisBridgeConfig | null = null;
+  private startEpoch = 0;
 
   constructor(private readonly deps: EnginePortDeps) {}
 
@@ -141,12 +149,25 @@ export class EnginePort {
 
   start(): void {
     if (this.frame !== null) return;
+    this.startEpoch += 1;
+    if (this.deps.readShellBridge && !this.bridgeResolved && this.bridgePromise === null) {
+      const pending = this.deps
+        .readShellBridge()
+        .catch(() => null)
+        .then((bridge) => {
+          this.bridgeValue = bridge;
+          this.bridgeResolved = true;
+          return bridge;
+        });
+      this.bridgePromise = pending;
+    }
     this.stopListening = this.deps.listen((event) => this.receiveFrame(event));
     this.stopVisibility = this.deps.visibility.onChange(() => this.visibilityChanged());
     this.frame = this.deps.mountFrame(this.deps.vault.url);
   }
 
   stop(): void {
+    this.startEpoch += 1;
     this.stopListening?.();
     this.stopVisibility?.();
     this.stopListening = null;
@@ -297,11 +318,31 @@ export class EnginePort {
       this.readyTimer = null;
       if (this.current === "starting") this.unavailable();
     }, ENGINE_READY_WAIT_MS);
-    this.postFrame({
-      type: "engine_hello",
-      version: ENGINE_VERSION,
-      claimFirst: true,
-      ...(this.deps.measure ? { measure: true } : {}),
+    const sendHello = (bridge: KisBridgeConfig | null) => {
+      if (bridge !== null) this.postFrame({ type: "shell_bridge", port: bridge.port, ticket: bridge.ticket });
+      this.postFrame({
+        type: "engine_hello",
+        version: ENGINE_VERSION,
+        claimFirst: true,
+        ...(this.deps.place === "app" ? { place: "app" } : {}),
+        ...(this.deps.measure ? { measure: true } : {}),
+      });
+    };
+    if (!this.deps.readShellBridge) {
+      sendHello(null);
+      return;
+    }
+    if (this.bridgeResolved) {
+      sendHello(this.bridgeValue);
+      return;
+    }
+    const epoch = this.startEpoch;
+    const pending = this.bridgePromise ?? this.deps.readShellBridge().catch(() => null);
+    void pending.then((bridge) => {
+      if (this.startEpoch !== epoch || this.current !== "starting") return;
+      this.bridgeValue = bridge;
+      this.bridgeResolved = true;
+      sendHello(bridge);
     });
   }
 
@@ -351,10 +392,20 @@ export function measureMetaOn(doc: Pick<Document, "querySelector"> | null = type
 
 export function browserEnginePortDeps(vault: VaultLocation): EnginePortDeps {
   const measure = measureMetaOn();
+  const desktop = isDesktopApp();
   const buffer: MeasureBuffer | null = measure ? { market: [], orders: [] } : null;
   if (buffer) (window as unknown as { __tikkMeasure?: MeasureBuffer }).__tikkMeasure = buffer;
   return {
     vault,
+    ...(desktop
+      ? {
+          place: "app" as const,
+          readShellBridge: async () => {
+            const info = await readShellInfo();
+            return info === null ? null : { port: info.kisBridgePort, ticket: info.kisBridgeTicket };
+          },
+        }
+      : {}),
     mountFrame: (url) => {
       const frame = document.createElement("iframe");
       frame.hidden = true;

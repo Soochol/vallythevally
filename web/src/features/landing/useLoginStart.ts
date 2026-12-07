@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { startLogin } from "../../api/account";
 import type { AccountProvider } from "../../api/generated/AccountProvider";
-import { loginStartPath } from "../../public-mode/session";
+import { finishAppLogin, loginStartPath } from "../../public-mode/session";
 import { isPublicMode } from "../../public-mode/serverMode";
+import { beginDesktopLogin, isDesktopApp } from "../../shell";
 import { markLoginStarted } from "../setup-wizard/wizardOpen";
 
 export function useLoginStart() {
@@ -13,6 +14,15 @@ export function useLoginStart() {
     setLeaving(provider);
     setError(null);
     try {
+      if (isDesktopApp()) {
+        markLoginStarted();
+        const handoff = await beginDesktopLogin(provider);
+        if (handoff !== null) {
+          await finishAppLogin(handoff);
+          window.location.assign("/");
+        }
+        return;
+      }
       const url = isPublicMode() ? loginStartPath(provider) : (await startLogin(provider)).url;
       markLoginStarted();
       window.location.assign(url);

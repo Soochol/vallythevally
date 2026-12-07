@@ -43,9 +43,11 @@ class Rig {
   private nextTimer = 1;
   readonly port: EnginePort;
 
-  constructor(options: { measure?: boolean } = {}) {
+  constructor(options: { measure?: boolean; place?: "web" | "app"; readShellBridge?: () => Promise<{ readonly port: number; readonly ticket: string } | null> } = {}) {
     this.port = new EnginePort({
       vault: { url: URL, origin: ORIGIN },
+      ...(options.place ? { place: options.place } : {}),
+      ...(options.readShellBridge ? { readShellBridge: options.readShellBridge } : {}),
       mountFrame: () => {
         this.frameMounted += 1;
         return { contentWindow: this.frameWindow, remove: () => { this.frameRemoved += 1; } };
@@ -245,6 +247,21 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     expect(rig.workerPort.closed).toBe(true);
     expect(rig.frameRemoved).toBe(1);
     expect(rig.port.state).toBe("off");
+  });
+
+  test("앱 안에서는 shell_bridge를 먼저 보내고 engine_hello에 place=app을 싣는다", async () => {
+    const rig = new Rig({
+      place: "app",
+      readShellBridge: async () => ({ port: 44100, ticket: "BRIDGE-TOK-1" }),
+    });
+    rig.port.start();
+    await Promise.resolve();
+    await Promise.resolve();
+    rig.fromVault({ type: "ready", status: status(["kis"]) });
+    expect(rig.framePosted).toEqual([
+      { message: { type: "shell_bridge", port: 44100, ticket: "BRIDGE-TOK-1", id: 1 }, origin: ORIGIN },
+      { message: { type: "engine_hello", version: ENGINE_VERSION, claimFirst: true, place: "app", id: 2 }, origin: ORIGIN },
+    ]);
   });
 
   test("startEnginePort의 stop은 설치한 EngineCaller도 비운다", () => {
