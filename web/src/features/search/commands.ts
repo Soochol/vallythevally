@@ -8,8 +8,9 @@ import { creatableWindowKinds, paletteAccountSource } from "../portfolio/account
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
-import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../icons";
+import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, SlidersIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../icons";
 import { isPublicMode } from "../../public-mode/serverMode";
+import { isOperator } from "../../public-mode/session";
 import { railPagesFor } from "../page-rail/pages";
 import { KIND_ICONS } from "../workspace/kindIcons";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
@@ -42,7 +43,7 @@ export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<Scre
   },
 });
 
-const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: TradesIcon, backtest: BacktestIcon, accumulate: AccumulateIcon } as const;
+const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: TradesIcon, backtest: BacktestIcon, accumulate: AccumulateIcon, ops: SlidersIcon } as const;
 
 const addWindowCommands = (): readonly SearchCommand[] => creatableWindowKinds(paletteAccountSource()).map((kind): SearchCommand => ({
   id: `add-window-${kind}`,
@@ -71,7 +72,7 @@ const undoLayoutCommand: SearchCommand = {
   },
 };
 
-const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode()).map(({ id, path, label }): SearchCommand => ({
+const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode(), isOperator()).map(({ id, path, label }): SearchCommand => ({
   id: `page-${id}`,
   label: `${label} 열기`,
   keywords: `페이지 이동 ${id}`,
