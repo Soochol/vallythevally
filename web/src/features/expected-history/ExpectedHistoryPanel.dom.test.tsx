@@ -3,10 +3,16 @@ import { useRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeCallAuction } from "../../stores/expectedHistory";
+import { expectedHistoryStore } from "../../stores/realtime";
+import { useViSession } from "../../stores/viSession";
+import { applyDensity } from "../../persist/density";
+import { resetDensityCssCache } from "../../styles/cssDensity";
 import { installDomShims } from "../../test/domSetup";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { ViState } from "../../api/generated/ViState";
 import { DialogFrame } from "../dialog/DialogParts";
 import type { LadderRow } from "../market-window/ladder";
+import { resolveLadderMarket } from "../market-window/ladderMarket";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { ExpectedChart, ExpectedInlineSpark } from "./ExpectedChart";
 import { ExpectedHistoryPanel } from "./ExpectedHistoryPanel";
@@ -415,6 +421,155 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
     expect(anchor?.getAttribute("data-inset")).toBe("order");
     expect(screen.getByTestId("order-expected-popover").closest(".xh-mini-anchor")).toBe(anchor);
   });
+
+  it("도킹 패널은 현재 밀도의 머리·꼬리·테두리 높이를 뺀 viewBox 높이로 차트를 그린다", () => {
+    resetDensityCssCache();
+    applyDensity("compact");
+    try {
+      const session = sampleViSession();
+      const dock = {
+        position: "top" as const,
+        startRow: 0,
+        rowCount: 7,
+        topPx: 4,
+        leftPx: 0,
+        heightPx: 168,
+        widthPx: 320,
+        showDetails: true,
+      };
+      const { rerender } = render(
+        <ExpectedHistoryPanel
+          mode="docked"
+          session={session}
+          previousClose={70_000}
+          dock={dock}
+          sparkTestId="dock-chart-svg"
+          onClose={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 123");
+
+      act(() => {
+        applyDensity("max");
+      });
+      rerender(
+        <ExpectedHistoryPanel
+          mode="docked"
+          session={session}
+          previousClose={70_000}
+          dock={dock}
+          sparkTestId="dock-chart-svg"
+          onClose={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 109");
+
+      const minDock = {
+        position: "top" as const,
+        startRow: 0,
+        rowCount: 3,
+        topPx: 4,
+        leftPx: 0,
+        heightPx: 60,
+        widthPx: 320,
+        showDetails: false,
+      };
+      rerender(
+        <ExpectedHistoryPanel
+          mode="docked"
+          session={session}
+          previousClose={70_000}
+          dock={minDock}
+          sparkTestId="dock-chart-svg"
+          onClose={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 27");
+
+      act(() => {
+        applyDensity("compact");
+      });
+      rerender(
+        <ExpectedHistoryPanel
+          mode="docked"
+          session={session}
+          previousClose={70_000}
+          dock={minDock}
+          sparkTestId="dock-chart-svg"
+          onClose={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 33");
+    } finally {
+      applyDensity("compact");
+      resetDensityCssCache();
+    }
+  });
+
+  it("mini 모드는 밀도 CSS 조회를 수행하지 않고 도킹 모드는 실제 .xh-panel-body 높이를 우선 사용한다", () => {
+    resetDensityCssCache();
+    const session = sampleViSession();
+    const spy = vi.spyOn(window, "getComputedStyle");
+    try {
+      render(
+        <ExpectedHistoryPanel
+          mode="mini"
+          session={session}
+          previousClose={70_000}
+          onClose={vi.fn()}
+        />,
+      );
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      resetDensityCssCache();
+    }
+
+    let triggerResize: (() => void) | null = null;
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class ManualResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        triggerResize = () => this.cb([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", ManualResizeObserver);
+    try {
+      const { container } = render(
+        <ExpectedHistoryPanel
+          mode="docked"
+          session={session}
+          previousClose={70_000}
+          dock={{
+            position: "top",
+            startRow: 0,
+            rowCount: 3,
+            topPx: 4,
+            leftPx: 0,
+            heightPx: 60,
+            widthPx: 260,
+            showDetails: false,
+          }}
+          sparkTestId="measured-dock-svg"
+          onClose={vi.fn()}
+        />,
+      );
+      const body = container.querySelector<HTMLElement>(".xh-panel-body")!;
+      Object.defineProperty(body, "clientWidth", { configurable: true, value: 260 });
+      Object.defineProperty(body, "clientHeight", { configurable: true, value: 25 });
+      act(() => {
+        triggerResize?.();
+      });
+      expect(screen.getByTestId("measured-dock-svg").getAttribute("viewBox")).toBe("0 0 260 25");
+    } finally {
+      vi.stubGlobal("ResizeObserver", OriginalResizeObserver);
+    }
+  });
 });
 
 function DockHarness({ rows, scrollTop, viewportHeight }: {
@@ -822,5 +977,71 @@ describe("useExpectedSessionLatch", () => {
       <LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={72_900} lastPriceAt={endAt + 3} />,
     );
     expect(screen.getByTestId("outcome").textContent).toBe("71400");
+  });
+
+  it("combined 보기 15:20 시작·15:30 종료 경계에서 useViSession이 활성 NXT VI 이력에 KRX 동시호가 예상체결을 오염 기록하지 않는다", () => {
+    vi.useFakeTimers();
+    const at = (clock: string) => Math.floor(Date.parse(`2026-11-18T${clock}+09:00`) / 1000);
+    const hydrateSpy = vi.spyOn(expectedHistoryStore, "hydrate").mockResolvedValue(undefined);
+    expectedHistoryStore.clear();
+
+    function BoundaryHarness({ nowSeconds, frameTime, nxtVi }: { nowSeconds: UnixSeconds; frameTime: UnixSeconds; nxtVi: ViState }) {
+      const market = resolveLadderMarket({
+        book: {
+          phase: "live",
+          view: {
+            t: frameTime,
+            asks: [{ price: 70_100, quantity: 100, change: 0 }],
+            bids: [{ price: 70_000, quantity: 200, change: 0 }],
+            totalAsk: 100,
+            totalBid: 200,
+            expected: { price: 70_800, qty: 250 },
+          },
+        },
+        afterHours: null,
+        lastPrice: 70_000,
+        previousClose: 69_500,
+        fundamentals: undefined,
+        symbolKind: "common",
+        replay: { kind: "live" },
+        vi: null,
+        nxtVi,
+        venue: "combined",
+        nxtEnabled: true,
+        nowSeconds,
+        skipSpreadGap: false,
+      });
+      const viState = useViSession("005930", market.venueVi, market.expected, true, true, market.liveView?.t ?? null);
+      return <div data-testid="vi-kind">{viState.kind}</div>;
+    }
+
+    const startTrig = at("15:19:30");
+    const startNxtVi: ViState = {
+      symbol: "005930",
+      market: "nxt",
+      active: true,
+      direction: "down",
+      triggerPrice: 70_000,
+      base: 70_500,
+      triggeredAt: startTrig,
+      releasedAt: null,
+    };
+    vi.setSystemTime(at("15:19:59") * 1000);
+    const view = render(<BoundaryHarness nowSeconds={at("15:19:59")} frameTime={at("15:20:00")} nxtVi={startNxtVi} />);
+    expect(screen.getByTestId("vi-kind").textContent).toBe("inactive");
+    expect(expectedHistoryStore.get("005930", "nxt", startTrig)).toEqual([]);
+
+    const endTrig = at("15:29:30");
+    const endNxtVi: ViState = {
+      ...startNxtVi,
+      triggeredAt: endTrig,
+    };
+    vi.setSystemTime(at("15:30:00") * 1000);
+    view.rerender(<BoundaryHarness nowSeconds={at("15:30:00")} frameTime={at("15:29:59")} nxtVi={endNxtVi} />);
+    expect(screen.getByTestId("vi-kind").textContent).toBe("inactive");
+    expect(expectedHistoryStore.get("005930", "nxt", endTrig)).toEqual([]);
+
+    hydrateSpy.mockRestore();
+    expectedHistoryStore.clear();
   });
 });

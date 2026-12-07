@@ -155,7 +155,7 @@ export function VaultSyncControls({ client, signer, ready, onStatus }: { client:
   const other = version !== null ? (download.data ?? null) : null;
   const actionable = account !== null && !busy;
   return (
-    <section className="flex flex-col gap-2 rounded-m border border-line p-3" data-testid="vault-sync" aria-label="키 암호화 서버 저장">
+    <section className="sys-card rounded-m border border-line" data-testid="vault-sync" aria-label="키 암호화 서버 저장">
       <h3 className="text-m font-semibold">키 암호화 서버 저장</h3>
       <p className="text-s text-text-2">
         다른 기기에서도 증권사 키를 다시 입력하지 않고 불러올 수 있습니다.

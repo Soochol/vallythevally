@@ -3,9 +3,15 @@ use sqlx::SqliteConnection;
 
 use super::types::{DataKind, HistoryError, InvestorSide, InvestorUnit, MinuteVenue, Series};
 
-pub(super) const SCHEMA_VERSION: i64 = 1;
+pub(super) const SCHEMA_VERSION: i64 = 2;
+pub(super) const PREVIOUS_SCHEMA_VERSION: i64 = 1;
 pub(super) const PAGE_SIZE: u32 = 16_384;
 pub(super) const VENUE_NONE: i64 = 9;
+
+pub(super) const UNSEALED_FLOORS_TABLE_SQL: &str = "CREATE TABLE unsealed_floors (
+        kind INTEGER PRIMARY KEY CHECK (kind IN (0,1,2,3,4,5)),
+        floor_day INTEGER NOT NULL CHECK (floor_day BETWEEN 19000101 AND 99991231)
+    )";
 
 const MIN_DAY_INT: i64 = 19_000_101;
 const MAX_DAY_INT: i64 = 99_991_231;
@@ -81,6 +87,7 @@ pub(super) const SCHEMA_STATEMENTS: &[&str] = &[
         kind INTEGER PRIMARY KEY CHECK (kind IN (0,1,2,3,4,5)),
         sealed_through INTEGER NOT NULL CHECK (sealed_through BETWEEN 19000101 AND 99991231)
     )",
+    UNSEALED_FLOORS_TABLE_SQL,
     "CREATE TABLE fill_progress (
         kind INTEGER NOT NULL CHECK (kind IN (0,1,2,3,4,5)),
         symbol TEXT NOT NULL,
@@ -106,7 +113,7 @@ pub(super) const SCHEMA_STATEMENTS: &[&str] = &[
     )",
 ];
 
-const EXPECTED_TABLES: &[(&str, &[&str])] = &[
+const EXPECTED_TABLES_V1: &[(&str, &[&str])] = &[
     ("minute_days", &["symbol", "venue", "day", "bars", "body"]),
     ("daily_bars", &["symbol", "venue", "day", "open", "high", "low", "close", "volume", "traded_won"]),
     (
@@ -140,6 +147,8 @@ const EXPECTED_TABLES: &[(&str, &[&str])] = &[
     ("adjustment_events", &["symbol", "day", "ratio_num", "ratio_den", "found_on", "rebuilt_on"]),
     ("store_meta", &["id", "schema_version"]),
 ];
+
+const EXPECTED_TABLES_V2_EXTRA: &[(&str, &[&str])] = &[("unsealed_floors", &["kind", "floor_day"])];
 
 const EXPECTED_INDEXES: &[&str] = &["idx_minute_days_venue_day", "adjustment_events_pending"];
 
@@ -254,6 +263,27 @@ pub(super) fn series_key(series: Series) -> (i64, String, i64) {
     }
 }
 
+pub(super) fn parse_series(kind_int: i64, symbol: &str, venue_int: i64) -> Result<Series, HistoryError> {
+    match int_to_kind(kind_int)? {
+        DataKind::Minute => Ok(Series::Minute(parse_feed(symbol, venue_int)?)),
+        DataKind::Daily => Ok(Series::Daily(parse_feed(symbol, venue_int)?)),
+        DataKind::Investor => Ok(Series::Investor(parse_stock_code(symbol)?, int_to_venue(venue_int)?)),
+        DataKind::Program => Ok(Series::Program(parse_stock_code(symbol)?, int_to_venue(venue_int)?)),
+        DataKind::ForeignHolding => {
+            if venue_int != VENUE_NONE {
+                return Err(HistoryError::Corrupt(format!("invalid foreign holding venue: {venue_int}")));
+            }
+            Ok(Series::ForeignHolding(parse_stock_code(symbol)?))
+        }
+        DataKind::Credit => {
+            if venue_int != VENUE_NONE {
+                return Err(HistoryError::Corrupt(format!("invalid credit venue: {venue_int}")));
+            }
+            Ok(Series::Credit(parse_stock_code(symbol)?))
+        }
+    }
+}
+
 pub(super) const fn side_to_int(side: InvestorSide) -> i64 {
     match side {
         InvestorSide::Buy => 1,
@@ -300,21 +330,25 @@ pub(super) fn opt_i64_to_u64(value: Option<i64>, field: &'static str) -> Result<
     value.map(|v| i64_to_u64(v, field)).transpose()
 }
 
-pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<(), HistoryError> {
-    for &(table, expected_columns) in EXPECTED_TABLES {
-        let is_table: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)",
-        )
+async fn table_columns(conn: &mut SqliteConnection, table: &str) -> Result<Vec<String>, HistoryError> {
+    let is_table: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)",
+    )
+    .bind(table)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !is_table {
+        return Err(HistoryError::Corrupt(format!("missing table: {table}")));
+    }
+    Ok(sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid ASC")
         .bind(table)
-        .fetch_one(&mut *conn)
-        .await?;
-        if !is_table {
-            return Err(HistoryError::Corrupt(format!("missing table: {table}")));
-        }
-        let actual_columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid ASC")
-            .bind(table)
-            .fetch_all(&mut *conn)
-            .await?;
+        .fetch_all(&mut *conn)
+        .await?)
+}
+
+async fn validate_tables(conn: &mut SqliteConnection, tables: &[(&str, &[&str])]) -> Result<(), HistoryError> {
+    for &(table, expected_columns) in tables {
+        let actual_columns = table_columns(conn, table).await?;
         let matches = actual_columns.len() == expected_columns.len()
             && actual_columns.iter().zip(expected_columns.iter()).all(|(a, &b)| a == b);
         if !matches {
@@ -323,21 +357,38 @@ pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<(), H
             )));
         }
     }
+    Ok(())
+}
 
-    let versions: Vec<i64> = sqlx::query_scalar("SELECT schema_version FROM store_meta")
-        .fetch_all(&mut *conn)
-        .await?;
-    if versions.len() != 1 {
+async fn read_schema_version(conn: &mut SqliteConnection) -> Result<i64, HistoryError> {
+    let columns = table_columns(conn, "store_meta").await?;
+    if !columns.iter().any(|column| column == "schema_version") {
+        return Err(HistoryError::Corrupt(format!("unexpected columns in store_meta: found {columns:?}")));
+    }
+    let versions: Vec<Option<i64>> =
+        sqlx::query_scalar("SELECT CASE WHEN typeof(schema_version) = 'integer' THEN schema_version END FROM store_meta")
+            .fetch_all(&mut *conn)
+            .await?;
+    let [version] = versions.as_slice() else {
         return Err(HistoryError::Corrupt(format!(
             "store_meta must contain exactly 1 row, found {}",
             versions.len()
         )));
-    }
-    if versions[0] != SCHEMA_VERSION {
+    };
+    version.ok_or_else(|| HistoryError::Corrupt("store_meta.schema_version is not an integer".to_owned()))
+}
+
+pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<i64, HistoryError> {
+    let version = read_schema_version(conn).await?;
+    if version != SCHEMA_VERSION && version != PREVIOUS_SCHEMA_VERSION {
         return Err(HistoryError::UnsupportedSchemaVersion {
-            found: versions[0],
+            found: version,
             expected: SCHEMA_VERSION,
         });
+    }
+    validate_tables(conn, EXPECTED_TABLES_V1).await?;
+    if version == SCHEMA_VERSION {
+        validate_tables(conn, EXPECTED_TABLES_V2_EXTRA).await?;
     }
 
     for &index in EXPECTED_INDEXES {
@@ -352,5 +403,5 @@ pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<(), H
         }
     }
 
-    Ok(())
+    Ok(version)
 }

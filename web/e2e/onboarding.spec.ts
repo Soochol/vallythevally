@@ -212,7 +212,7 @@ test.describe("처음 설정과 계정 화면", () => {
     await expect(wizard(page).getByRole("button", { name: "차트 보기" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(wizard(page)).toHaveCount(0);
-    await expect(page.getByRole("region", { name: "키움 연결 안내" }).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "시세 연결 안내" }).getByRole("heading", { name: "키움 키를 넣으면 시세가 보입니다" })).toBeVisible();
     expect(callsTo(scenario, "PUT", "/api/system/kiwoom/key")).toHaveLength(0);
   });
 

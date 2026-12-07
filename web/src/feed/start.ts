@@ -1,4 +1,17 @@
+import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
+import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../gateway/transport";
+import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../gateway/unresolvedWatch";
+import { directUsable, useKeyPresenceStore } from "../stores/keyPresence";
+import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
+import { EngineFeed } from "./direct/engineFeed";
+import { createDirectControls, installDirectControls } from "./direct/controls";
+import { lightAwarePresence, lightMode } from "./direct/lightMode";
+import { browserKeyOwnerDeps, KeyOwnerCoordinator } from "./direct/keyOwner";
+import { serverPastBars } from "./direct/pastBars";
+import { browserEnginePortDeps, EnginePort } from "./enginePort";
+import type { DirectEngine } from "./router";
+import { browserSeatWantsDeps, SeatWants } from "./seats";
 import { FeedHub } from "./hub";
 import { TAB_HEARTBEAT_MS, type TabMessage, type WorkerMessage } from "./protocol";
 import { browserHubDeps } from "./socket";
@@ -33,4 +46,87 @@ export function startHubFeed(url: string): HubFeed {
   const signer = browserDeviceSigner();
   const link = typeof SharedWorker === "function" ? sharedWorkerLink() : inPageLink();
   return new HubFeed(link, async () => ({ url, ticket: await fetchRtTicket(signer) }), browserPageLife());
+}
+
+export interface DirectRuntime {
+  readonly engine: DirectEngine;
+  start(): void;
+  stop(): void;
+}
+
+export function startEnginePort(vault: VaultLocation, now: () => number = Date.now): DirectRuntime {
+  const presence = useKeyPresenceStore;
+  const port = new EnginePort(browserEnginePortDeps(vault));
+  const feed = new EngineFeed({ past: serverPastBars, now });
+  const transport = new EngineTransport(port, browserTransportDeps());
+  installEngineCaller(
+    new EngineCaller(transport, {
+      rows: () =>
+        presence
+          .getState()
+          .keys.filter((key) => key.account !== null && BROKER_PROFILE[key.broker].placement.web === "direct")
+          .map((key) => ({ target: { broker: key.broker, brokerAccount: key.account! }, label: key.alias })),
+      now,
+    }),
+  );
+  const ledger = watchLedger({
+    events: (handler) => transport.onEvent(handler),
+    audit: browserLedgerAudit(),
+    heard: (version) => transport.heard(version),
+    now: () => Date.now(),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (handle) => clearTimeout(handle as number),
+  });
+  installLedgerWatch(ledger);
+  const onVisible = () => {
+    if (document.visibilityState === "visible") void ledger.refresh();
+  };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
+  const wants = new SeatWants((symbols) => port.command({ type: "want_symbols", symbols }), browserSeatWantsDeps);
+  wants.suspend(lightMode.on());
+  lightMode.subscribe(() => wants.suspend(lightMode.on()));
+  const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger.versionHeard(version), () => void ledger.refresh());
+  installDirectControls(createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) }));
+  port.subscribe({
+    state: (state) => {
+      presence.getState().setEngine(state);
+      owner.engineState(state);
+      ledger.engineUp(state === "ready");
+    },
+    keys: (keys, appOnly) => {
+      presence.getState().receiveKeys(keys, appOnly);
+      owner.keys(keys);
+    },
+    event: (event) => presence.getState().receiveEvent(event),
+    market: (data) => feed.receiveMarket(data),
+  });
+  let lastSeats = presence.getState().seats;
+  let lastLive = directUsable(presence.getState());
+  presence.subscribe((state) => {
+    const live = directUsable(state);
+    if (state.seats === lastSeats && live === lastLive) return;
+    lastSeats = state.seats;
+    lastLive = live;
+    feed.setSeats(new Set(state.seats.keys()), live);
+  });
+  return {
+    engine: {
+      feed,
+      presence: lightAwarePresence({ direct: (symbol) => directUsable(presence.getState()) && presence.getState().seats.has(symbol), subscribe: (listener) => presence.subscribe(listener) }, lightMode),
+      wants,
+    },
+    start: () => {
+      owner.start();
+      port.start();
+    },
+    stop: () => {
+      installEngineCaller(null);
+      installDirectControls(null);
+      ledger.stop();
+      installLedgerWatch(null);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
+      port.stop();
+      owner.stop();
+    },
+  };
 }

@@ -6,6 +6,7 @@
 @import "./screener.css";
 @import "./ui.css";
 @import "./components.css";
+@import "../features/system-settings/system-settings.css";
 @import "./shell.css";
 @import "./workspace.css";
 @import "./chart-cell.css";
@@ -16,6 +17,7 @@
 @import "./chart-tools.css";
 @import "./landing.css";
 @import "./themes.css";
+@import "./phone.css";
 
 @custom-variant phone {
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
@@ -136,13 +138,13 @@
   .icon-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
   .icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: var(--sel-ring); }
   .btn, .btn-ghost, .btn-danger, .btn-primary {
-    height: var(--ctl-m); padding: 0 var(--s4); border: 1px solid transparent; border-radius: var(--r-s);
+    height: var(--ctl-m); padding: 0 var(--ui-btn-px, var(--s4)); border: 1px solid transparent; border-radius: var(--r-s);
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--text); white-space: nowrap;
-    font-size: var(--fs-b); font-weight: 500;
+    font-size: var(--ui-btn-fs, var(--ui-fs-b, var(--fs-b))); font-weight: 500;
     transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
   }
-  .btn-sm { height: var(--ctl-s); padding: 0 var(--s3); font-size: var(--fs-s); }
-  .btn-lg { height: var(--ctl-l); padding: 0 var(--s5); font-size: var(--fs-m); }
+  .btn-sm { height: var(--ctl-s); padding: 0 var(--ui-btn-sm-px, var(--s3)); font-size: var(--ui-fs-s, var(--fs-s)); }
+  .btn-lg { height: var(--ctl-l); padding: 0 var(--s5); font-size: var(--ui-fs-m, var(--fs-m)); }
   .btn { background: transparent; border-color: var(--line); }
   .btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--hover); border-color: var(--line-strong); color: var(--text); }
   .btn:active:not(:disabled):not([aria-disabled="true"]) { background: var(--raised); transform: scale(0.98); }

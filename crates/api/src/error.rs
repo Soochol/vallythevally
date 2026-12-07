@@ -24,6 +24,10 @@ impl ApiError {
         self.code
     }
 
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     pub const fn invalid_request(message: &'static str) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
     }
@@ -86,6 +90,42 @@ impl ApiError {
 
     pub const fn gateway_unavailable() -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "gateway_unavailable", "게이트웨이에 닿지 못했습니다. 다시 시도해 주세요")
+    }
+
+    pub const fn idempotency_conflict() -> Self {
+        Self::new(StatusCode::CONFLICT, "idempotency_conflict", "같은 주문 키로 다른 주문이 이미 기록되어 있습니다")
+    }
+
+    pub const fn unknown_pending() -> Self {
+        Self::new(StatusCode::CONFLICT, "unknown_pending", "결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다. 취소는 할 수 있습니다")
+    }
+
+    pub const fn order_intent_not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "order_intent_not_found", "기록된 주문 의도가 없습니다")
+    }
+
+    pub const fn order_intent_closed() -> Self {
+        Self::new(StatusCode::CONFLICT, "order_intent_closed", "이미 닫혔거나 만료된 주문이라 보내지 않습니다")
+    }
+
+    pub const fn result_conflict() -> Self {
+        Self::new(StatusCode::CONFLICT, "result_conflict", "이 주문에는 다른 결과가 이미 기록되어 있습니다")
+    }
+
+    pub const fn connector_unavailable() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "connector_unavailable", "지금은 앱 로그인을 확인할 수 없습니다")
+    }
+
+    pub const fn account_limit() -> Self {
+        Self::new(StatusCode::FORBIDDEN, "account_limit", "더는 계정을 만들 수 없습니다")
+    }
+
+    pub const fn gateway_off() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "gateway_off", "지금은 이 연결을 열 수 없습니다")
+    }
+
+    pub const fn accumulate_off() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "accumulate_off", "지금은 모으기를 쓸 수 없습니다")
     }
 
     pub const fn vault_reads_exhausted() -> Self {

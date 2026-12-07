@@ -110,6 +110,7 @@ fn share(name: &str, role: KeyRole, stocks: Vec<String>, market: bool) -> KeySha
         role,
         app_key_hash: credential_id(&app_key_of(name)),
         stocks,
+        sector_codes: Vec::new(),
         market_types: if market { MARKET_TYPES.to_vec() } else { Vec::new() },
         rest_jobs: Vec::new(),
         load: 0,
@@ -131,6 +132,7 @@ fn plan_for(collecting: usize, stocks_each: usize, excluded: usize) -> PlanFile 
         input: InputSummary { active_keys: keys.len(), universe_replaced: None },
         keys,
         excluded: (0..excluded).map(|number| format!("9{number:05}")).collect(),
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     }
@@ -993,6 +995,10 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                     restarts: 0,
                     rest: RestProgress { planned_jobs: 0, finished_jobs: 0 },
                     usage: None,
+                    hub_connected: false,
+                    hub_sent: 0,
+                    hub_dropped: 0,
+                    hub_dropped_idle: 0,
                 },
                 KeyStatus {
                     name: KeyName::parse("spare-01").unwrap(),
@@ -1005,6 +1011,10 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                     restarts: 0,
                     rest: RestProgress { planned_jobs: 0, finished_jobs: 0 },
                     usage: None,
+                    hub_connected: false,
+                    hub_sent: 0,
+                    hub_dropped: 0,
+                    hub_dropped_idle: 0,
                 },
                 KeyStatus {
                     name: KeyName::parse("rest-01").unwrap(),
@@ -1028,6 +1038,10 @@ fn collector_wire_replies_decode_losslessly_into_server_wire_types() {
                             max_per_second: 4,
                         }],
                     }),
+                    hub_connected: false,
+                    hub_sent: 0,
+                    hub_dropped: 0,
+                    hub_dropped_idle: 0,
                 },
             ],
             universe_changes: Some(Diff {

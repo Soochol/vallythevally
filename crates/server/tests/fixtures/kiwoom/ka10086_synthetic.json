@@ -1,0 +1,45 @@
+{
+  "daly_stkpc": [
+    {
+      "date": "20261106",
+      "open_pric": "185000",
+      "high_pric": "196500",
+      "low_pric": "175300",
+      "close_pric": "-193400",
+      "pred_rt": "--0.62",
+      "trde_qty": "56147847",
+      "amt_mn": "980000",
+      "crd_rt": "+0.45",
+      "crd_remn_rt": "+9.99",
+      "for_qty": "9999999"
+    },
+    {
+      "date": "20261105",
+      "open_pric": "192000",
+      "high_pric": "195000",
+      "low_pric": "191000",
+      "close_pric": "+194600",
+      "pred_rt": "+0.46",
+      "trde_qty": "42000000",
+      "amt_mn": "870000",
+      "crd_rt": "0.32",
+      "crd_remn_rt": "0.32",
+      "for_qty": "8888888"
+    },
+    {
+      "date": "20261104",
+      "open_pric": "190000",
+      "high_pric": "193000",
+      "low_pric": "189000",
+      "close_pric": "193700",
+      "pred_rt": "0.00",
+      "trde_qty": "31000000",
+      "amt_mn": "600000",
+      "crd_rt": "0.00",
+      "crd_remn_rt": "0",
+      "for_qty": "7777777"
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "synthetic daily stock price"
+}

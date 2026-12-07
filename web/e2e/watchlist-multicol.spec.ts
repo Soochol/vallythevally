@@ -430,6 +430,79 @@ test.describe("관심종목 다열 흐름", () => {
     await expect(row(page, codes[0]!)).not.toContainText("실시간 아님");
     await expect(row(page, codes[139]!)).toContainText("실시간 아님");
   });
+
+  test("max 밀도에서 고정 2열은 가격 넘침 없이 축소되고 자동 모드는 2열 분할 직후에도 등락률을 유지한다", async ({ page, scenario }) => {
+    await page.addInitScript((key) => localStorage.setItem(key, "max"), DENSITY_STORAGE_KEY);
+    const codes = makeCodes(12);
+    stubSyntheticSymbols(scenario, codes);
+    seedWatchlist(scenario, codes);
+
+    await page.goto("/");
+    await expect(row(page, codes[0]!)).toBeVisible();
+
+    await setWatchPanelSize(page, 640, 760);
+    await chooseColumns(page, "2열");
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
+
+    await setWatchPanelSize(page, 409, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
+    const narrowOverflow = await panel(page).locator("li[data-code] button[data-main]").first().evaluate((btn) => ({
+      scrollW: btn.scrollWidth,
+      clientW: btn.clientWidth,
+    }));
+    expect(narrowOverflow.scrollW).toBeLessThanOrEqual(narrowOverflow.clientW);
+
+    await setWatchPanelSize(page, 480, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
+    const twoColOverflow = await panel(page).locator('[data-watch-column="0"]').evaluate((col) => {
+      const btn = col.querySelector<HTMLElement>("li[data-code] button[data-main]")!;
+      return { colClientW: col.clientWidth, btnScrollW: btn.scrollWidth };
+    });
+    expect(twoColOverflow.btnScrollW).toBeLessThanOrEqual(twoColOverflow.colClientW);
+
+    await chooseColumns(page, "자동");
+    await setWatchPanelSize(page, 572, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
+    await expect(panel(page).locator("[data-list-head]")).toContainText("등락률");
+
+    await setWatchPanelSize(page, 640, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
+    await expect(panel(page).locator("[data-watch-column-head='0']")).toContainText("등락률");
+  });
+
+  test("그룹이 2개 이상인 micro·ultra 밀도에서도 왼쪽 그룹 들여쓰기를 반영해 가로 넘침이 없다", async ({ page, scenario }) => {
+    const codes = makeCodes(12);
+    stubSyntheticSymbols(scenario, codes);
+    seedWatchlist(scenario, codes, [
+      { id: "g1", name: "반도체", symbols: codes.slice(0, 6) },
+      { id: "g2", name: "2차전지", symbols: codes.slice(6, 12) },
+    ]);
+
+    await page.addInitScript((key) => localStorage.setItem(key, "micro"), DENSITY_STORAGE_KEY);
+    await page.goto("/");
+    await expect(row(page, codes[0]!)).toBeVisible();
+
+    await chooseColumns(page, "2열");
+    await setWatchPanelSize(page, 385, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
+    const microFixedOverflow = await panel(page).locator("li[data-code] button[data-main]").first().evaluate((btn) => ({
+      scrollW: btn.scrollWidth,
+      clientW: btn.clientWidth,
+    }));
+    expect(microFixedOverflow.scrollW).toBeLessThanOrEqual(microFixedOverflow.clientW);
+
+    await setWatchPanelSize(page, 430, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
+    const microTwoOverflow = await panel(page).locator('[data-watch-column="0"]').evaluate((col) => {
+      const btn = col.querySelector<HTMLElement>("li[data-code] button[data-main]")!;
+      return { colClientW: col.clientWidth, btnScrollW: btn.scrollWidth };
+    });
+    expect(microTwoOverflow.btnScrollW).toBeLessThanOrEqual(microTwoOverflow.colClientW);
+
+    await page.evaluate(() => document.documentElement.setAttribute("data-density", "ultra"));
+    await setWatchPanelSize(page, 393, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
+  });
 });
 
 test.describe("관심종목 폰 폴백", () => {
@@ -451,10 +524,14 @@ test.describe("관심종목 폰 폴백", () => {
     });
 
     await page.goto("/");
-    await page.getByRole("navigation", { name: "휴대폰 탭" }).getByRole("button", { name: "관심종목" }).click();
+    await page.getByRole("navigation", { name: "휴대폰 탭" }).locator("[data-phone-tab='watch']").click();
     const watch = page.locator("section[aria-label='관심종목']");
     await expect(watch).toContainText("삼성전자");
-    await expect(watch.locator("[data-watch-column]")).toHaveCount(1);
+    const rowXs = await watch.locator("li[data-code]").evaluateAll((nodes) =>
+      nodes.map((node) => Math.round(node.getBoundingClientRect().x)),
+    );
+    expect(rowXs.length).toBeGreaterThanOrEqual(3);
+    expect(new Set(rowXs).size).toBe(1);
 
     await watch.getByRole("button", { name: /^관심종목 목록:/ }).click();
     const menu = page.getByRole("menu", { name: "관심종목 목록" });

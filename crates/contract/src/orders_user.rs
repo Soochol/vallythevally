@@ -1,0 +1,164 @@
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+use crate::audit::{OrderAuditOrigin, OrderAuditResult};
+use crate::gateway::{IdempotencyKey, OrderCommand, OrderNo, SignedOrder, SignedOrderResolution};
+
+pub const ORDER_LEDGER_RESULT_KEYS_MAX: usize = 32;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct OrderIntentRequest {
+    pub order: SignedOrder,
+    pub origin: OrderAuditOrigin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+#[ts(export, export_to = "contract/")]
+pub enum OrderIntentState {
+    Recorded,
+    Duplicate,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderIntentReply {
+    pub state: OrderIntentState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct OrderAuditResultRequest {
+    pub idempotency_key: IdempotencyKey,
+    pub result: OrderAuditResult,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub resolution: Option<SignedOrderResolution>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderIntentOpen {
+    pub origin: OrderAuditOrigin,
+    pub idempotency_key: IdempotencyKey,
+    pub command: OrderCommand,
+    #[ts(type = "number")]
+    pub at_ms: i64,
+    #[serde(default)]
+    pub send_started: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct OrderSendStartRequest {
+    pub idempotency_key: IdempotencyKey,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderIntentOpenList {
+    pub orders: Vec<OrderIntentOpen>,
+    pub claimed: Vec<OrderNo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderLedgerSnapshot {
+    #[ts(type = "number")]
+    pub version: i64,
+    pub open: Vec<OrderIntentOpen>,
+    pub claimed: Vec<OrderNo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderLedgerResult {
+    pub idempotency_key: IdempotencyKey,
+    pub result: OrderAuditResult,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderLedgerView {
+    #[ts(type = "number")]
+    pub version: i64,
+    pub open: Vec<OrderIntentOpen>,
+    pub claimed: Vec<OrderNo>,
+    pub results: Vec<OrderLedgerResult>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderIntentLedgerReply {
+    pub state: OrderIntentState,
+    pub ledger: OrderLedgerSnapshot,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub result: Option<OrderAuditResult>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderResultLedgerReply {
+    pub result: OrderAuditResult,
+    pub ledger: OrderLedgerSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "contract/")]
+pub struct OrderLedgerRefusal {
+    pub code: String,
+    pub message: String,
+    pub ledger: OrderLedgerSnapshot,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub result: Option<OrderAuditResult>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Broker;
+    use crate::audit::AuditEvent;
+    use crate::gateway::{BrokerAccountNo, BrokerAccountRef, OrderPrice, OrderSide, OrderVenue};
+
+    fn key(text: &str) -> IdempotencyKey {
+        IdempotencyKey::parse(text).unwrap()
+    }
+
+    #[test]
+    fn an_open_row_from_a_server_without_the_send_start_mark_reads_as_unmarked() {
+        let mut row = serde_json::to_value(OrderIntentOpen { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-0000000001"), command: place(), at_ms: 5, send_started: true }).unwrap();
+        row.as_object_mut().unwrap().remove("sendStarted");
+        assert!(!serde_json::from_value::<OrderIntentOpen>(row).unwrap().send_started);
+    }
+
+    fn place() -> OrderCommand {
+        OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: crate::SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 }
+    }
+
+    #[test]
+    fn the_gateway_list_ignores_user_origin_intents() {
+        let events = [(1, AuditEvent::UserOrderIntent { origin: OrderAuditOrigin::Web, idempotency_key: key("order-key-000000002"), command: place() })];
+        assert!(crate::audit::unresolved_orders(events.iter().map(|(at, event)| (*at, event)), 10).is_empty());
+    }
+
+    #[test]
+    fn a_ledger_reply_leaves_out_an_absent_result_and_keeps_the_version_a_number() {
+        let reply = OrderIntentLedgerReply { state: OrderIntentState::Recorded, ledger: OrderLedgerSnapshot { version: 7, open: Vec::new(), claimed: Vec::new() }, result: None };
+        assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({ "state": "recorded", "ledger": { "version": 7, "open": [], "claimed": [] } }));
+    }
+}

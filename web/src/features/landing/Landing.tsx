@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
+import { usePersistStore } from "../../stores/persist";
 import { BrandWordmark } from "../brand";
 import { LandingBar } from "./LandingBar";
 import { LoginPopover } from "./LoginPopover";
@@ -17,6 +18,7 @@ type LoginTrigger = "bar" | "cta";
 
 export function Landing() {
   const signedOut = useAccountStore((s) => s.status?.state === "signed_out");
+  const restoring = usePersistStore((s) => s.phase.kind === "restoring");
   const [failure] = useState(() => useAccountStore.getState().loginFailure);
   useEffect(() => useAccountStore.getState().showLoginFailure(null), []);
   const reduced = useMediaQuery(REDUCED_MOTION_QUERY);
@@ -51,6 +53,7 @@ export function Landing() {
     <div ref={container} data-testid="landing" className="landing">
       <LandingBar
         signedOut={signedOut}
+        restoring={restoring}
         loginOpen={loginSource === "bar"}
         loginRef={barLogin}
         onToggleLogin={() => toggleLogin("bar")}
@@ -86,7 +89,7 @@ export function Landing() {
       </main>
       <footer className="landing-footer">
         <BrandWordmark className="text-m text-text-2" />
-        <span>시세는 사용자 PC의 키움 REST API 연결에서만 가져옵니다.</span>
+        <span>시세는 사용자 PC의 증권사 API 연결에서만 가져옵니다.</span>
       </footer>
       {signedOut && loginSource !== null && (
         <LoginPopover

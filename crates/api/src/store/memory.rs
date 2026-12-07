@@ -1,6 +1,8 @@
 use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
-use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::key_owner::KeyOwnerTable;
+use super::order_intents::OrderTable;
+use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ProfileUpdate, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -78,18 +80,28 @@ struct Tables {
 pub struct MemoryStore {
     tables: Arc<Mutex<Tables>>,
     ai: Arc<Mutex<AiTables>>,
+    key_owners: Arc<Mutex<KeyOwnerTable>>,
+    orders: Arc<Mutex<OrderTable>>,
     changes: broadcast::Sender<ChangeSignal>,
 }
 
 impl Default for MemoryStore {
     fn default() -> Self {
-        MemoryStore { tables: Arc::default(), ai: Arc::default(), changes: broadcast::channel(CHANGE_CHANNEL_CAPACITY).0 }
+        MemoryStore { tables: Arc::default(), ai: Arc::default(), key_owners: Arc::default(), orders: Arc::default(), changes: broadcast::channel(CHANGE_CHANNEL_CAPACITY).0 }
     }
 }
 
 impl MemoryStore {
     fn tables(&self) -> MutexGuard<'_, Tables> {
         self.tables.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn key_owner_rows(&self) -> MutexGuard<'_, KeyOwnerTable> {
+        self.key_owners.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn order_rows(&self) -> MutexGuard<'_, OrderTable> {
+        self.orders.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(super) fn ai(&self) -> MutexGuard<'_, AiTables> {
@@ -150,9 +162,9 @@ impl MemoryStore {
         AccountSlot::Created(account)
     }
 
-    pub fn update_profile(&self, account: AccountId, profile: AccountProfile) {
+    pub fn update_profile(&self, account: AccountId, profile: ProfileUpdate) {
         if let Some(row) = self.tables().accounts.get_mut(&account) {
-            row.profile = profile;
+            profile.apply(&mut row.profile);
         }
     }
 
@@ -243,6 +255,10 @@ impl MemoryStore {
         self.tables().leases.get(&account).cloned()
     }
 
+    pub fn leases(&self) -> Vec<(AccountId, StoredLease)> {
+        self.tables().leases.iter().map(|(account, lease)| (*account, lease.clone())).collect()
+    }
+
     pub fn delete_lease(&self, account: AccountId) -> bool {
         self.tables().leases.remove(&account).is_some()
     }
@@ -316,6 +332,8 @@ impl MemoryStore {
     }
 
     pub fn delete_account(&self, account: AccountId) {
+        self.key_owner_rows().forget_account(account);
+        self.order_rows().forget_account(account);
         let mut tables = self.tables();
         tables.accounts.remove(&account);
         tables.identities.retain(|_, owner| *owner != account);
@@ -493,6 +511,20 @@ impl MemoryStore {
         let records = log.iter().filter(|record| record.seq > after).take(limit + 1).cloned().collect();
         let (head_seq, head_hash) = log.last().map_or((0, AuditHash::GENESIS), |last| (last.seq, last.hash));
         audit_page_of(records, after, limit, head_seq, head_hash)
+    }
+
+    pub(super) fn gateway_audit_since(&self, since_ms: i64) -> (u64, Option<i64>) {
+        let tables = self.tables();
+        let mut events = 0;
+        let mut last: Option<i64> = None;
+        for record in tables.audit.values().flatten() {
+            let Ok(entry) = record.entry() else { continue };
+            if entry.at_ms >= since_ms && super::gateway_drain::is_gateway_event(&entry.event) {
+                events += 1;
+                last = last.max(Some(entry.at_ms));
+            }
+        }
+        (events, last)
     }
 
     pub fn claim_refusal_audit(&self, session: &str, now_ms: i64, window_ms: i64) -> bool {

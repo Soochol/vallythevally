@@ -34,7 +34,7 @@ export function MinuteMenu({ value, onChange }: { value: Period; onChange(value:
         }
       }
     }}>
-      {!offered && <p role="note" className="px-2 py-1 text-xs text-text-3">{NO_MINUTE_BARS_NOTE}</p>}
+      {!offered && <p role="note" className="ui-menu-heading">{NO_MINUTE_BARS_NOTE}</p>}
       {MINUTE_PERIODS.map((p) => <button key={p} type="button" role="menuitemradio" data-option-value={p} aria-checked={value === p} aria-disabled={offered ? undefined : true} className={offered ? undefined : "opacity-40"} aria-keyshortcuts={shortcutOf(keys, periodActionId(p))} onClick={() => choose(p)}>
         <CheckIcon /><span>{PERIOD_LABEL[p]}</span>{shortcutOf(keys, periodActionId(p)) && <kbd aria-hidden="true">{shortcutOf(keys, periodActionId(p))}</kbd>}
       </button>)}

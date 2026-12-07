@@ -1,20 +1,24 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
-import type { LinkColor } from "../../api/generated/LinkColor";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { compareRefusal } from "../../chart/settings";
-import type { WindowId } from "../../layout/kinds";
 import { KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
 import { defaultPutGroup } from "../../lib/watchlist";
 import { activeWindowId } from "../../stores/activeWindow";
-import { chartWindows, DEFAULT_LINK_COLOR, isFollowsWindow, isWindowLocked, useLayoutStore, windowName, type WindowState } from "../../stores/layout";
+import {
+  chartWindows,
+  isWindowLocked,
+  useLayoutStore,
+  windowName,
+} from "../../stores/layout";
 import { type SearchPurpose, useSelectionStore } from "../../stores/selection";
 import { useActionKeys, useUiStore } from "../../stores/ui";
 import { useActiveWatchlist, useWatchlistStore } from "../../stores/watchlist";
 import { putSymbolWithToast } from "../watch/groupActions";
+import { getWorkspaceSurface, useWorkspaceSurface } from "../surface/workspaceSurface";
 import { useSendSymbol } from "../pages/sendSymbol";
 import { PutTargetPill } from "./PutTargetPill";
 import { COMMAND_GROUPS, COMMAND_GROUP_LABEL, type CommandGroup, type SearchCommand, searchCommandsSnapshot, subscribeSearchCommands } from "../commands/registry";
@@ -36,15 +40,6 @@ import { useSearchQuotes } from "./useSearchQuotes";
 
 type CommandRowGroup = "frequent" | CommandGroup;
 type ResultRow = { kind: "symbol"; info: SymbolInfo; group: SearchGroup } | { kind: "command"; command: SearchCommand; group: CommandRowGroup };
-type SearchTarget = { kind: "link"; link: LinkColor } | { kind: "window"; windowId: WindowId };
-
-function resolveInitialSearchTarget(activeWin: WindowState | undefined, lastUsedLink: LinkColor | null): SearchTarget {
-  if (activeWin && isFollowsWindow(activeWin)) {
-    return activeWin.link !== null ? { kind: "link", link: activeWin.link } : { kind: "window", windowId: activeWin.id };
-  }
-  if (activeWin && activeWin.link !== null) return { kind: "link", link: activeWin.link };
-  return { kind: "link", link: lastUsedLink ?? DEFAULT_LINK_COLOR };
-}
 
 const COMMAND_ROW_LABEL: Record<CommandRowGroup, string> = { frequent: "자주 쓰는 명령", ...COMMAND_GROUP_LABEL };
 
@@ -74,6 +69,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const watchlist = (purpose === "watch" ? lists.find((l) => l.id === putTarget?.listId) : undefined) ?? activeList;
   const watch = useSymbolInfos(watchlist.symbols);
   const recent = useSymbolInfos(useUiStore((s) => s.prefs.recentSymbols));
+  const surface = useWorkspaceSurface();
   const registered = useSyncExternalStore(subscribeSearchCommands, searchCommandsSnapshot);
   const commands = [...defaultSearchCommands(useActionKeys()).filter((c) => !registered.some((r) => r.id === c.id)), ...registered];
   const queryClient = useQueryClient();
@@ -82,13 +78,12 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const [input, setInput] = useState("");
   const [market, setMarket] = useState<MarketFilter>("all");
   const [active, setActive] = useState(0);
-  const layoutWindows = useLayoutStore((s) => s.layout.windows);
-  const lastUsedLink = useLayoutStore((s) => s.lastUsedLink);
+  const layout = useLayoutStore((s) => s.layout);
+  const layoutWindows = layout.windows;
   const lockedWindows = useLayoutStore((s) => s.lockedWindows);
   const activeWin = layoutWindows.find((w) => w.id === activeWindowId());
-  const searchTarget = resolveInitialSearchTarget(activeWin, lastUsedLink);
   const [unlockOnApply, setUnlockOnApply] = useState(false);
-  const activeWinLocked = activeWin !== undefined && isWindowLocked(activeWin, lockedWindows) && !unlockOnApply;
+  const activeWinLocked = surface.supportsWindowLayout && activeWin !== undefined && isWindowLocked(activeWin, lockedWindows) && !unlockOnApply;
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     inputRef.current?.focus();
@@ -139,6 +134,10 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
     queryClient.setQueryData(["symbol", info.code], info);
     const selection = useSelectionStore.getState();
     if (action === "compare") {
+      if (!getWorkspaceSurface().supportsCompare) {
+        close();
+        return;
+      }
       const layout = useLayoutStore.getState();
       const cell = chartWindows(layout.layout).find((c) => c.id === cellId);
       const refusal = cell && compareRefusal(cell.chartSettings, info.code, cell.symbol);
@@ -154,29 +153,22 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
         inputRef.current?.focus();
         return;
       }
-    } else if (purpose === "page") {
-      sendToLinkedChart(info);
-    } else {
-      const store = useLayoutStore.getState();
-      let notice: string | null = null;
-      if (searchTarget.kind === "window") {
-        notice = store.setWindowSymbol(searchTarget.windowId, info, { unlock: unlockOnApply }).notice;
-      } else {
-        const targetFollowers = store.layout.windows.filter((w) => w.link === searchTarget.link && isFollowsWindow(w));
-        const hasUnlockedFollower = targetFollowers.some((w) => !isWindowLocked(w, store.lockedWindows));
-        const lockedActiveInTarget = activeWin !== undefined
-          && activeWin.link === searchTarget.link
-          && isWindowLocked(activeWin, store.lockedWindows);
-        if (lockedActiveInTarget && (unlockOnApply || !hasUnlockedFollower)) {
-          notice = store.setWindowSymbol(activeWin.id, info, { unlock: unlockOnApply }).notice;
-        } else if (targetFollowers.length > 0 && !hasUnlockedFollower) {
-          notice = "종목이 고정된 창입니다. 고정을 해제한 뒤 변경하세요.";
-        } else {
-          notice = store.sendSymbolToLink(searchTarget.link, cellId, info).notice;
-        }
+    } else if (action === "open" || action === "page") {
+      if (getWorkspaceSurface().openStock(info)) {
+        close();
+        return;
       }
-      if (notice) selection.showToast(notice);
-      selection.setPhoneTab("chart");
+      if (purpose === "page") {
+        sendToLinkedChart(info);
+      } else {
+        const { notice } = useLayoutStore.getState().openSymbolFromSearch(
+          activeWin?.id ?? null,
+          cellId,
+          info,
+          { unlock: unlockOnApply },
+        );
+        if (notice) selection.showToast(notice);
+      }
     }
     close();
   };
@@ -185,7 +177,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
     if (row.kind === "symbol") {
       const action = (modifiers.ctrlKey || modifiers.metaKey)
         ? "toggleWatch"
-        : modifiers.shiftKey
+        : modifiers.shiftKey && surface.supportsCompare
           ? "compare"
           : purpose;
       return chooseSymbol(row.info, action);
@@ -224,7 +216,7 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
     ? <><Hint keys={["↵"]}>실행</Hint><Hint keys={["Esc"]}>닫기</Hint></>
     : purpose === "watch"
       ? <><Hint keys={["↵"]}>넣기</Hint><Hint keys={["Tab"]}>넣을 곳</Hint><Hint keys={["Esc"]}>닫기</Hint></>
-      : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{purpose === "page" ? "보낼 연동 색 차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
+      : <><Hint keys={["↑", "↓"]}>고르기</Hint><Hint keys={["↵"]}>{purpose === "page" ? "차트에 열기" : "열기"}</Hint><Hint keys={["☆", "Ctrl+↵"]} joiner="·">관심종목</Hint><Hint keys={["Shift+↵"]}>비교</Hint><Hint keys={["Esc"]}>닫기</Hint></>;
 
   return <CommandFrame solid labelledBy={`${ids}-title`} onClose={close} width="h-[min(640px,80dvh)] w-[min(840px,calc(100vw-32px))]">
     <div className="flex min-h-0 flex-1 flex-col">

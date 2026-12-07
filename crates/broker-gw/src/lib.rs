@@ -9,7 +9,7 @@ mod cell;
 mod desk;
 mod envelope;
 mod lease;
-mod limit;
+use broker_core::limit;
 mod live;
 mod order;
 mod outage;

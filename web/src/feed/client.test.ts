@@ -149,4 +149,20 @@ describe("탭 쪽 시세 허브", () => {
       { type: "frame", stream: AFTER, frame: { kind: "cache", venue: "combined", symbol: 15, sequence: 3, body } },
     ]);
   });
+
+  test("하네스 flush는 고정 틱 수에 기대지 않고 여러 단계 비동기 입장권 응답이 끝날 때까지 기다린다", async () => {
+    const h = createConnectedFeedHarness({
+      ticket: async () => {
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+        return { url: "wss://rt.example/v1/feed", ticket: "slow-ticket" };
+      },
+    });
+    h.feed.subscribe(TRADES, () => {});
+    await h.flush();
+    h.open();
+    expect(h.sent()).toEqual([{ type: "subscribe", ...TRADES }]);
+  });
 });

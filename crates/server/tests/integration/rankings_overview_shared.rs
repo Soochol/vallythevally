@@ -18,7 +18,7 @@ use server::kiwoom::rest::{Access, KiwoomRest};
 use server::kiwoom::stream::KiwoomStream;
 use server::market_source::rankings::condition_key;
 use server::rankings::PublicRoute;
-use server::shared_data::{Broker, ConditionEntry, ConditionState, DataKind, Header, OverviewBody, RankingsPartBody, ReceivedRanking, SAMPLES_FOLDER, SharedRankingRow, SourceKey, data_path, part_path, write_snapshot_at};
+use server::shared_data::{Broker, ConditionEntry, ConditionState, DataKind, Header, IntradayThemesBody, OverviewBody, RankingsPartBody, ReceivedRanking, SAMPLES_FOLDER, SharedRankingRow, SnapshotBody, SnapshotRow, SourceKey, ViEventRow, ViEventsBody, data_path, part_path, write_snapshot_at};
 use server::symbols::{Directory, SymbolDirectory};
 use support::ScriptedTransport;
 use tower::ServiceExt;
@@ -596,7 +596,7 @@ async fn shared_overview_sectors_filters_bundles_on_public_and_shared_reads() {
     assert_eq!(pub_kospi["flows"]["value"].as_array().unwrap().len(), 2);
 
     let shared_query = std::collections::HashMap::from([("market".to_owned(), "kospi".to_owned())]);
-    let shared_card = server::shared_reads::overview_sectors(&h.state.shared_data, &shared_query).unwrap().0;
+    let shared_card = server::shared_reads::overview_sectors(&h.state.shared_data, &shared_query, h.clock.now(), true).unwrap().0;
     let server::market_overview::MarketOverviewPart::Ok { value: shared_sectors } = shared_card.sectors else {
         panic!("expected ok sectors");
     };
@@ -608,10 +608,196 @@ async fn shared_overview_sectors_filters_bundles_on_public_and_shared_reads() {
     assert_eq!(shared_flows.len(), 2);
 
     let kosdaq_query = std::collections::HashMap::from([("market".to_owned(), "kosdaq".to_owned())]);
-    let kosdaq_card = server::shared_reads::overview_sectors(&h.state.shared_data, &kosdaq_query).unwrap().0;
+    let kosdaq_card = server::shared_reads::overview_sectors(&h.state.shared_data, &kosdaq_query, h.clock.now(), true).unwrap().0;
     let server::market_overview::MarketOverviewPart::Ok { value: kd_sectors } = kosdaq_card.sectors else {
         panic!("expected ok kosdaq sectors");
     };
     assert_eq!(kd_sectors.iter().map(|s| s.code.as_str()).collect::<Vec<_>>(), vec!["124"]);
     assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn shared_overview_recomputes_phase_at_serving_time_on_sunday_and_keeps_friday_received_at() {
+    let h = Harness::start(true).await;
+    let friday = KstDate::new(2026, 12, 4).unwrap();
+    let friday_received = KstTime::from_kst_civil(friday, TimeOfDay::hms(19, 59, 47).unwrap()).unix();
+    let mut kospi = market_cards("kospi", 2500.0);
+    for key in ["index", "sectors", "streaks"] {
+        kospi[key]["context"]["phase"] = json!("afterMarket");
+        kospi[key]["context"]["receivedAt"] = json!(friday_received);
+    }
+    for key in ["flow", "turnover"] {
+        for item in kospi[key].as_array_mut().unwrap() {
+            item["context"]["phase"] = json!("afterMarket");
+            item["context"]["receivedAt"] = json!(friday_received);
+        }
+    }
+    let body: OverviewBody = serde_json::from_value(json!({"kospi": kospi, "kosdaq": market_cards("kosdaq", 800.0)})).unwrap();
+    let header = Header::new(DataKind::MarketOverview, friday, friday_received, friday_received, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(&h.shared, DataKind::MarketOverview, "20261204", "json"), header, body).unwrap();
+    h.poll().await;
+
+    let sunday = KstTime::from_kst_civil(KstDate::new(2026, 12, 6).unwrap(), TimeOfDay::hms(19, 11, 0).unwrap());
+    h.clock.jump(sunday.unix() - h.clock.now().unix());
+
+    for app in [&h.operator, &h.public] {
+        for path in [
+            "/api/market-overview/index?market=kospi",
+            "/api/market-overview/sectors?market=kospi",
+            "/api/market-overview/flow?market=kospi&period=20",
+            "/api/market-overview/turnover?market=kospi&period=20",
+            "/api/market-overview/streaks?market=kospi",
+        ] {
+            let (status, card) = h.get(app, path).await;
+            assert_eq!(status, 200, "{path}: {card}");
+            assert_eq!(card["context"]["phase"], "closed", "{path}: {card}");
+            assert_eq!(card["context"]["receivedAt"], friday_received, "{path}: {card}");
+        }
+    }
+    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": true})));
+}
+
+#[tokio::test]
+async fn shared_overview_and_server_mode_report_closed_on_weekday_holiday_from_calendar() {
+    let h = Harness::start(true).await;
+    h.state.collector_paths.configure(server::shared_data::CollectorPaths::shared_only(h.shared.clone()));
+    write_overview(&h.shared, json!({"kospi": market_cards("kospi", 2500.0), "kosdaq": market_cards("kosdaq", 800.0)}));
+    h.poll().await;
+
+    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": false})));
+    assert_eq!(h.get(&h.public, "/api/market-overview/index?market=kospi").await.1["context"]["phase"], "regular");
+
+    let cal = h.shared.join("calendar");
+    std::fs::create_dir_all(&cal).unwrap();
+    std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261109}]}"#).unwrap();
+
+    for app in [&h.operator, &h.public] {
+        let (status, card) = h.get(app, "/api/market-overview/index?market=kospi").await;
+        assert_eq!(status, 200, "{card}");
+        assert_eq!(card["context"]["phase"], "closed", "{card}");
+        assert_eq!(card["context"]["receivedAt"], RECEIVED_AT, "{card}");
+    }
+    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": true})));
+}
+
+#[tokio::test]
+async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_override() {
+    let h = Harness::start(true).await;
+    h.state.collector_paths.configure(server::shared_data::CollectorPaths::shared_only(h.shared.clone()));
+    let friday = KstDate::new(2026, 11, 6).unwrap();
+    let friday_ts = KstTime::from_kst_civil(friday, TimeOfDay::hms(19, 59, 47).unwrap()).unix();
+    let write_day = |shared: &Path, day: KstDate, ts: i64| {
+        let day_str = day.yyyymmdd();
+        let hdr = |kind| Header::new(kind, day, ts, ts, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+        let row = SnapshotRow {
+            code: "005930".into(),
+            day: day_str.clone(),
+            current_won: 70000,
+            base_won: 69000,
+            open_won: 69500,
+            high_won: 70500,
+            low_won: 69000,
+            volume: 1_000_000,
+            traded_million_won: 70_000,
+            traded_at: Some(ts),
+        };
+        let snap = SnapshotBody { closing: true, requested: 1, missing: 0, stocks: vec![row], indices: Vec::new() };
+        write_snapshot_at(data_path(shared, DataKind::SnapshotCombined, &day_str, "json"), hdr(DataKind::SnapshotCombined), snap.clone()).unwrap();
+        write_snapshot_at(data_path(shared, DataKind::SnapshotKrx, &day_str, "json"), hdr(DataKind::SnapshotKrx), snap.clone()).unwrap();
+        write_snapshot_at(data_path(shared, DataKind::SnapshotNxt, &day_str, "json"), hdr(DataKind::SnapshotNxt), snap).unwrap();
+        let themes = IntradayThemesBody {
+            themes: vec![server::kiwoom_themes::KiwoomTheme {
+                code: "100".into(),
+                name: "반도체".into(),
+                stock_count: 6,
+                change_rate: 1.5,
+                period_return: 1.4,
+                rising: 5,
+                falling: 1,
+                leaders: vec!["삼성전자".into()],
+            }],
+            pages: 1,
+            complete: true,
+            skipped: 0,
+        };
+        write_snapshot_at(data_path(shared, DataKind::IntradayThemes, &day_str, "json"), hdr(DataKind::IntradayThemes), themes).unwrap();
+        let vi = ViEventsBody {
+            events: vec![ViEventRow {
+                code: "005930".into(),
+                name: "삼성전자".into(),
+                market: api::Market::Kospi,
+                direction: api::ViDirection::Up,
+                triggered_at: "14:00:00".into(),
+                released_at: None,
+                trigger_price: Some(70000),
+                static_vi: true,
+                dynamic_vi: false,
+                dispersion_rate: None,
+            }],
+        };
+        write_snapshot_at(data_path(shared, DataKind::ViEvents, &day_str, "json"), hdr(DataKind::ViEvents), vi).unwrap();
+    };
+    write_day(&h.shared, friday, friday_ts);
+    let cal = h.shared.join("calendar");
+    std::fs::create_dir_all(&cal).unwrap();
+    std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261109}]}"#).unwrap();
+    h.poll().await;
+
+    let (status, derived) = h.get(&h.public, "/api/market-overview/derived?scope=all").await;
+    assert_eq!((status, derived["phase"].as_str(), derived["venueShare"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{derived}");
+    let (status, pro) = h.get(&h.public, "/api/market-overview/pro?scope=all").await;
+    assert_eq!((status, pro["phase"].as_str(), pro["sessionDna"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{pro}");
+    assert!(pro["sessionDna"]["value"]["activeWindow"].is_null(), "평일 휴장일 activeWindow는 비어 있어야 한다: {pro}");
+    let (status, themes) = h.get(&h.public, "/api/market-overview/themes").await;
+    assert_eq!((status, themes["phase"].as_str(), themes["themes"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{themes}");
+    let (status, vi) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
+    assert_eq!((status, vi["phase"].as_str(), vi["events"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{vi}");
+
+    let saturday = KstDate::new(2026, 11, 7).unwrap();
+    let sat_1000 = KstTime::from_kst_civil(saturday, TimeOfDay::hms(10, 0, 0).unwrap());
+    h.clock.jump(sat_1000.unix() - h.clock.now().unix());
+    let (status, pro_sat) = h.get(&h.public, "/api/market-overview/pro?scope=all").await;
+    assert_eq!((status, pro_sat["phase"].as_str(), pro_sat["sessionDna"]["status"].as_str()), (200, Some("closed"), Some("ok")), "{pro_sat}");
+    assert!(pro_sat["sessionDna"]["value"]["activeWindow"].is_null(), "{pro_sat}");
+
+    std::fs::write(cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261107}]}"#).unwrap();
+    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": false})));
+    let (status, derived_stale) = h.get(&h.public, "/api/market-overview/derived?scope=all").await;
+    assert_eq!(
+        (
+            status,
+            derived_stale["phase"].as_str(),
+            derived_stale["attribution"]["status"].as_str(),
+            derived_stale["histogram"]["status"].as_str(),
+            derived_stale["venueShare"]["value"]["snapshotDay"].as_str(),
+        ),
+        (200, Some("regular"), Some("failed"), Some("failed"), Some("2026-11-06")),
+        "주말 open override에서 전거래일 보드를 오늘 정규장 라이브로 서빙하면 안 된다: {derived_stale}"
+    );
+    let (status, themes_stale) = h.get(&h.public, "/api/market-overview/themes").await;
+    assert_eq!((status, themes_stale["error"]["code"].as_str()), (404, Some("not_prepared")), "{themes_stale}");
+    let (status, vi_stale) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
+    assert_eq!((status, vi_stale["error"]["code"].as_str()), (404, Some("not_prepared")), "{vi_stale}");
+
+    write_day(&h.shared, saturday, sat_1000.unix());
+    h.poll().await;
+    let (status, derived_open) = h.get(&h.public, "/api/market-overview/derived?scope=all").await;
+    assert_eq!(
+        (
+            status,
+            derived_open["phase"].as_str(),
+            derived_open["histogram"]["status"].as_str(),
+            derived_open["venueShare"]["status"].as_str(),
+            derived_open["venueShare"]["value"]["snapshotDay"].is_null(),
+        ),
+        (200, Some("regular"), Some("ok"), Some("ok"), true),
+        "{derived_open}"
+    );
+    let (status, pro_open) = h.get(&h.public, "/api/market-overview/pro?scope=all").await;
+    assert_eq!((status, pro_open["phase"].as_str(), pro_open["sessionDna"]["status"].as_str()), (200, Some("regular"), Some("ok")), "{pro_open}");
+    assert_eq!(pro_open["sessionDna"]["value"]["activeWindow"].as_str(), Some("krxMid"), "{pro_open}");
+    let (status, themes_open) = h.get(&h.public, "/api/market-overview/themes").await;
+    assert_eq!((status, themes_open["phase"].as_str(), themes_open["themes"]["status"].as_str()), (200, Some("regular"), Some("ok")), "{themes_open}");
+    let (status, vi_open) = h.get(&h.public, "/api/market-overview/vi?scope=all").await;
+    assert_eq!((status, vi_open["phase"].as_str(), vi_open["events"]["status"].as_str()), (200, Some("regular"), Some("ok")), "{vi_open}");
 }

@@ -1,0 +1,33 @@
+{
+  "stk_prm_trde_prst": [
+    {
+      "stk_cd": "005930_AL",
+      "stk_nm": "합성전자",
+      "cur_prc": "-193400",
+      "buy_cntr_qty": "+42",
+      "buy_cntr_amt": "+812",
+      "sel_cntr_qty": "--35",
+      "sel_cntr_amt": "-677"
+    },
+    {
+      "stk_cd": "000660_NX",
+      "stk_nm": "합성반도체",
+      "cur_prc": "+215000",
+      "buy_cntr_qty": "18",
+      "buy_cntr_amt": "387",
+      "sel_cntr_qty": "12",
+      "sel_cntr_amt": "258"
+    },
+    {
+      "stk_cd": "035420",
+      "stk_nm": "합성포털",
+      "cur_prc": "182000",
+      "buy_cntr_qty": "5",
+      "buy_cntr_amt": "",
+      "sel_cntr_qty": "",
+      "sel_cntr_amt": "91"
+    }
+  ],
+  "return_code": 0,
+  "return_msg": "synthetic stock program status"
+}

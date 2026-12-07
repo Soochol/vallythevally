@@ -1,5 +1,3 @@
-import type { DensitySpec } from "../persist/density";
-
 export interface SourceFile { path: string; text: string }
 
 export interface RuleViolation { path: string; rule: string; detail: string }
@@ -300,6 +298,8 @@ const WINDOW_ROW_SELECTORS = new Set([
   ".pg-gap",
   ".pm-day-row",
   ".br-row",
+  ".br-tbl-row",
+  ".inv-tr",
   ".wh-table tbody tr",
   ".mw-lr",
   ".bk .mw-qty-value",
@@ -409,128 +409,18 @@ export function findCustomSegmentViolations(files: readonly SourceFile[]): RuleV
   return violations;
 }
 
-export const MAX_ROW_FONT_TO_HEIGHT_RATIO = 0.8;
-
-const CUSTOM_PROPERTY_DECL = /(?:^|[;\s])(--[\w-]+)\s*:\s*([^;{}]+)/g;
-const EXACT_VAR_REF = /^var\(\s*(--[\w-]+)\s*\)$/;
-const EXACT_PX_VALUE = /^([\d.]+)px$/i;
-
-function escapeSelectorRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function parseBlockCustomProperties(css: string, selector: string): Map<string, string> | null {
-  const match = new RegExp(`(?:^|\\n)\\s*${escapeSelectorRegExp(selector)}\\s*\\{([^}]*)\\}`).exec(css);
-  if (!match) return null;
-  const props = new Map<string, string>();
-  for (const decl of match[1]!.matchAll(CUSTOM_PROPERTY_DECL)) {
-    props.set(decl[1]!, decl[2]!.trim());
-  }
-  return props;
-}
-
-function resolveCssPx(name: string, props: ReadonlyMap<string, string>, seen = new Set<string>()): number | null {
-  if (seen.has(name)) return null;
-  const raw = props.get(name);
-  if (raw === undefined) return null;
-  const px = EXACT_PX_VALUE.exec(raw);
-  if (px) return Number(px[1]);
-  const ref = EXACT_VAR_REF.exec(raw);
-  if (!ref) return null;
-  seen.add(name);
-  return resolveCssPx(ref[1]!, props, seen);
-}
-
-export function findDensityScaleViolations(tokensPath: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
-  const css = tokensCss.replace(BLOCK_COMMENT, "");
-  const rootProps = parseBlockCustomProperties(css, ":root");
-  if (!rootProps) {
-    return [{ path: tokensPath, rule: "밀도 표 정합", detail: ":root 블록이 없다" }];
-  }
-  const violations: RuleViolation[] = [];
-  const report = (detail: string) => violations.push({ path: tokensPath, rule: "밀도 표 정합", detail });
-
-  for (const spec of scale) {
-    if (!ALLOWED_FONT_SIZES_PX.includes(spec.rowFontPx)) report(`${spec.value} rowFontPx: 허용 밖 ${spec.rowFontPx}px`);
-    if (!ALLOWED_FONT_SIZES_PX.includes(spec.rowSubFontPx)) report(`${spec.value} rowSubFontPx: 허용 밖 ${spec.rowSubFontPx}px`);
-
-    const heights: readonly [string, number][] = [
-      ["--row-h", spec.listRowPx],
-      ["--tape-row-h", spec.tapeRowPx],
-      ["--mw-row-h", spec.ladderRowPx],
-    ];
-    for (const [label, heightPx] of heights) {
-      if (spec.rowFontPx > heightPx * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
-        report(`${spec.value} ${label}: ${spec.rowFontPx}px > ${heightPx}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);
-      }
-    }
-
-    const stepFont = resolveCssPx(`--fs-row-${spec.step}`, rootProps);
-    if (stepFont !== spec.rowFontPx) report(`--fs-row-${spec.step}: ${stepFont ?? "없음"} !== ${spec.rowFontPx}px`);
-    const stepSubFont = resolveCssPx(`--fs-row-sub-${spec.step}`, rootProps);
-    if (stepSubFont !== spec.rowSubFontPx) report(`--fs-row-sub-${spec.step}: ${stepSubFont ?? "없음"} !== ${spec.rowSubFontPx}px`);
-
-    const blockProps = parseBlockCustomProperties(css, `[data-density="${spec.value}"]`);
-    if (!blockProps) {
-      report(`[data-density="${spec.value}"] 블록이 없다`);
-      continue;
-    }
-    const merged = new Map([...rootProps, ...blockProps]);
-    const expected: readonly [string, number][] = [
-      ["--row-h", spec.listRowPx],
-      ["--row-h-sm", spec.tapeRowPx],
-      ["--tape-row-h", spec.tapeRowPx],
-      ["--fs-row", spec.rowFontPx],
-      ["--fs-row-sub", spec.rowSubFontPx],
-    ];
-    for (const [prop, px] of expected) {
-      const actual = resolveCssPx(prop, merged);
-      if (actual !== px) report(`${spec.value} ${prop}: ${actual ?? "없음"} !== ${px}px`);
-    }
-  }
-  return violations;
-}
-
-export function findLadderScaleViolations(marketWindowPath: string, marketWindowCss: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
-  const tokensClean = tokensCss.replace(BLOCK_COMMENT, "");
-  const rootProps = parseBlockCustomProperties(tokensClean, ":root");
-  if (!rootProps) {
-    return [{ path: marketWindowPath, rule: "호가 밀도 표 정합", detail: "tokens.css에 :root 블록이 없다" }];
-  }
-  const marketClean = marketWindowCss.replace(BLOCK_COMMENT, "");
-  const baseProps = parseBlockCustomProperties(marketClean, ".bk, .od");
-  if (!baseProps) {
-    return [{ path: marketWindowPath, rule: "호가 밀도 표 정합", detail: ".bk, .od 블록이 없다" }];
-  }
-  const violations: RuleViolation[] = [];
-  const report = (detail: string) => violations.push({ path: marketWindowPath, rule: "호가 밀도 표 정합", detail });
-
-  for (const spec of scale) {
-    const selector = spec.value === "normal" ? ".bk, .od" : `.bk[data-ladder-density=${spec.value}], .od[data-ladder-density=${spec.value}]`;
-    const blockProps = spec.value === "normal" ? baseProps : parseBlockCustomProperties(marketClean, selector);
-    if (!blockProps) {
-      report(`${selector} 블록이 없다`);
-      continue;
-    }
-    if (blockProps.get("--mw-row-fs") !== `var(--fs-row-${spec.step})`) {
-      report(`${spec.value} --mw-row-fs: ${blockProps.get("--mw-row-fs") ?? "없음"} !== var(--fs-row-${spec.step})`);
-    }
-    if (blockProps.get("--mw-card-fs") !== `var(--fs-row-sub-${spec.step})`) {
-      report(`${spec.value} --mw-card-fs: ${blockProps.get("--mw-card-fs") ?? "없음"} !== var(--fs-row-sub-${spec.step})`);
-    }
-    const merged = new Map([...rootProps, ...baseProps, ...blockProps]);
-    const expected: readonly [string, number][] = [
-      ["--mw-row-h", spec.ladderRowPx],
-      ["--mw-row-fs", spec.rowFontPx],
-      ["--mw-card-fs", spec.rowSubFontPx],
-    ];
-    for (const [prop, px] of expected) {
-      const actual = resolveCssPx(prop, merged);
-      if (actual !== px) report(`${spec.value} ${prop}: ${actual ?? "없음"} !== ${px}px`);
-    }
-  }
-  return violations;
-}
+export {
+  CONTROL_DENSITY_TOKENS,
+  type ControlDensityToken,
+  findControlDensityViolations,
+  findDensityScaleViolations,
+  findLadderScaleViolations,
+  findWindowDensityViolations,
+  MAX_ROW_FONT_TO_HEIGHT_RATIO,
+  MIN_CONTROL_TARGET_PX,
+  parseControlDensityTable,
+  WINDOW_DENSITY_TOKENS,
+} from "./densityRules";
 
 export const LIST_ROW_TSX_PATHS: readonly string[] = [
   "/src/features/watch/WatchRow.tsx",

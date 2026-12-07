@@ -9,7 +9,11 @@ import type { AccumulateRun } from "../../api/generated/AccumulateRun";
 import type { AccumulateSkipReason } from "../../api/generated/AccumulateSkipReason";
 import type { AccumulateWeekday } from "../../api/generated/AccumulateWeekday";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
+import type { PriceKind } from "../../api/generated/contract/profile/PriceKind";
+import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import { endsWithFinalConsonant, toward } from "../../lib/josa";
+import { priceKindSupported } from "../order/orderCapabilities";
+import { BROKERS } from "../system-settings/brokers";
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const KOREAN_WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
@@ -33,6 +37,25 @@ export const ORDER_KIND_LABEL: Readonly<Record<AccumulateOrderKind, string>> = {
   limit_current: "현재가 지정가",
   best_limit: "최유리 지정가",
 };
+
+const ORDER_KIND_ORDER: readonly AccumulateOrderKind[] = ["market", "limit_current", "best_limit"];
+const PRICE_KIND_OF_ORDER_KIND: Readonly<Record<AccumulateOrderKind, PriceKind>> = { market: "market", limit_current: "limit", best_limit: "best_limit" };
+const ORDER_KIND_FALLBACK_ORDER: readonly AccumulateOrderKind[] = ["limit_current", "market", "best_limit"];
+
+export const orderKindSupported = (capabilities: TradingCapabilities, kind: AccumulateOrderKind): boolean => priceKindSupported(capabilities, PRICE_KIND_OF_ORDER_KIND[kind]);
+
+export const UNSUPPORTED_ORDER_KIND_HINT = "이 계좌는 이 호가 방식을 지원하지 않아 실행 때 건너뜁니다";
+
+export const orderKindChoices = (capabilities: TradingCapabilities, current: AccumulateOrderKind): readonly { kind: AccumulateOrderKind; supported: boolean }[] =>
+  ORDER_KIND_ORDER.map((kind) => ({ kind, supported: orderKindSupported(capabilities, kind) })).filter((choice) => choice.supported || choice.kind === current);
+
+export function settleOrderKind(capabilities: TradingCapabilities, wanted: AccumulateOrderKind, _broker: OrdersAccount["broker"]): { kind: AccumulateOrderKind; notice: string | null } {
+  if (orderKindSupported(capabilities, wanted)) return { kind: wanted, notice: null };
+  const kind = ORDER_KIND_FALLBACK_ORDER.find((candidate) => orderKindSupported(capabilities, candidate));
+  if (kind === undefined) return { kind: wanted, notice: null };
+  const lost = ORDER_KIND_LABEL[wanted];
+  return { kind, notice: `이 계좌는 ${lost}${endsWithFinalConsonant(lost) ? "을" : "를"} 지원하지 않아 ${ORDER_KIND_LABEL[kind]}로 바꿨습니다` };
+}
 
 export const OUTCOME_LABEL: Readonly<Record<AccumulateOutcome, string>> = {
   pending: "접수 중",
@@ -163,7 +186,7 @@ export function formatBasis(rule: Pick<AccumulateRule, "basis" | "amountWon" | "
 }
 
 export function brokerLabel(broker: OrdersAccount["broker"]): string {
-  return broker === "kis" ? "한투" : "키움";
+  return BROKERS[broker].shortName;
 }
 
 export function accountValueOf(account: OrdersAccount): string {

@@ -15,6 +15,7 @@ use crate::lease::LeaseTable;
 use crate::limit::Priority;
 use crate::live::{CallFailure, Page};
 use crate::outage::Probe;
+use crate::settings::{BrokerModes, GatewayMode};
 use crate::tenant::TenantCtx;
 use crate::watch::AccountSocket;
 
@@ -273,8 +274,40 @@ async fn accounts<L: LeaseTable, P: AccountPort>(call: &Call<'_, L>, port: &P) -
     Ok(GatewayReply::Accounts { items, order_switch })
 }
 
+pub(crate) fn refused_by_mode(modes: BrokerModes, command: &contract::gateway::OrderCommand) -> Option<GatewayErrorCode> {
+    use contract::gateway::OrderCommand;
+    match (modes.of(command.target().broker), command) {
+        (GatewayMode::On, _) | (GatewayMode::Drain, OrderCommand::Cancel { .. }) => None,
+        (GatewayMode::Drain, OrderCommand::Place { .. } | OrderCommand::Amend { .. }) | (GatewayMode::Off, _) => Some(GatewayErrorCode::Unsupported),
+    }
+}
+
+fn refused_call(modes: BrokerModes, bars: bool, call: &GatewayCall) -> Option<GatewayErrorCode> {
+    let target = match call {
+        GatewayCall::Order { order, .. } => return refused_by_mode(modes, &order.command),
+        GatewayCall::Bars { .. } => return (!bars).then_some(GatewayErrorCode::Unsupported),
+        GatewayCall::Balance { target }
+        | GatewayCall::Holdings { target }
+        | GatewayCall::OpenOrders { target }
+        | GatewayCall::WatchAccount { target }
+        | GatewayCall::UnwatchAccount { target }
+        | GatewayCall::BuyingPower { target, .. }
+        | GatewayCall::Fills { target }
+        | GatewayCall::FillsRange { target, .. } => target,
+        GatewayCall::OrderSwitch { .. } | GatewayCall::Lease { .. } | GatewayCall::Accounts | GatewayCall::ResolveOrder { .. } | GatewayCall::Detach => return None,
+    };
+    (modes.of(target.broker) == GatewayMode::Off).then_some(GatewayErrorCode::Unsupported)
+}
+
 pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: &P, socket: &Arc<dyn AccountSocket>, audit: &dyn AuditSink, ctx: &TenantCtx, request: GatewayRequest, now: &(dyn Fn() -> i64 + Send + Sync)) -> GatewayResponse {
     let id = request.id;
+    let (modes, bars_on) = {
+        let cell = cell.lock().expect("셀 잠금");
+        (cell.modes(), cell.bars())
+    };
+    if let Some(code) = refused_call(modes, bars_on, &request.call) {
+        return GatewayResponse { id, outcome: GatewayOutcome::Err { error: error(code) } };
+    }
     let call = Call { cell, ctx, now };
     let outcome = |result: Result<GatewayReply, GatewayError>| match result {
         Ok(reply) => GatewayOutcome::Ok { reply },
@@ -329,4 +362,102 @@ pub async fn handle<L: LeaseTable, P: AccountPort>(cell: &Mutex<Cell<L>>, port: 
         Err(error) => GatewayOutcome::Err { error },
     };
     GatewayResponse { id, outcome }
+}
+
+#[cfg(test)]
+mod tests {
+    use contract::device::{DevicePublicKey, DeviceSignature};
+    use contract::gateway::{BrokerAccountNo, GatewayRequest, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, RequestId, SignedOrder};
+
+    use super::*;
+    use crate::audit::MemoryAudit;
+    use crate::cell::testing::{CountingBroker, START_MS, bare_cell, tenant};
+    use crate::watch::NoAccountSocket;
+
+    fn target(broker: Broker) -> BrokerAccountRef {
+        BrokerAccountRef { broker, broker_account: BrokerAccountNo::parse("1234567890").unwrap() }
+    }
+
+    fn commands(broker: Broker) -> [(&'static str, OrderCommand); 3] {
+        let symbol = contract::SymbolCode::parse("005930").unwrap();
+        let order_no = OrderNo::parse("0000123").unwrap();
+        [
+            ("place", OrderCommand::Place { target: target(broker), symbol: symbol.clone(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 71_000 }, quantity: 1 }),
+            ("amend", OrderCommand::Amend { target: target(broker), symbol: symbol.clone(), original_order_no: order_no.clone(), price: OrderPrice::Limit { price: 70_000 }, quantity: 1 }),
+            ("cancel", OrderCommand::Cancel { target: target(broker), symbol, original_order_no: order_no, quantity: None }),
+        ]
+    }
+
+    fn only(broker: Broker, mode: GatewayMode) -> BrokerModes {
+        match broker {
+            Broker::Kiwoom => BrokerModes { kiwoom: mode, kis: GatewayMode::On },
+            Broker::Kis => BrokerModes { kiwoom: GatewayMode::On, kis: mode },
+        }
+    }
+
+    #[test]
+    fn the_mode_table_refuses_new_orders_in_drain_and_everything_in_off() {
+        let unsupported = Some(GatewayErrorCode::Unsupported);
+        for broker in [Broker::Kiwoom, Broker::Kis] {
+            let other = if broker == Broker::Kiwoom { Broker::Kis } else { Broker::Kiwoom };
+            for (mode, expected) in [(GatewayMode::On, [None, None, None]), (GatewayMode::Drain, [unsupported, unsupported, None]), (GatewayMode::Off, [unsupported, unsupported, unsupported])] {
+                for ((name, command), expected) in commands(broker).into_iter().zip(expected) {
+                    assert_eq!(refused_by_mode(only(broker, mode), &command), expected, "{broker:?} {mode:?} {name}");
+                }
+                for (name, command) in commands(other) {
+                    assert_eq!(refused_by_mode(only(broker, mode), &command), None, "{other:?} under {broker:?} {mode:?} {name}");
+                }
+            }
+        }
+    }
+
+    fn signed(command: OrderCommand) -> GatewayCall {
+        let mut point = [0u8; 65];
+        point[0] = 4;
+        GatewayCall::Order {
+            order: SignedOrder { device_key: DevicePublicKey::parse(&point).unwrap(), command, idempotency_key: IdempotencyKey::parse("mode-order-key-0001").unwrap(), signed_at_ms: START_MS, signature: DeviceSignature::from_bytes([0; 64]) },
+            cash_only: false,
+        }
+    }
+
+    async fn call(modes: BrokerModes, bars: bool, call: GatewayCall, audit: &MemoryAudit) -> Option<GatewayErrorCode> {
+        let world = Mutex::new(bare_cell().with_modes(modes).with_bars(bars));
+        let socket: Arc<dyn AccountSocket> = Arc::new(NoAccountSocket);
+        let response = handle(&world, &CountingBroker::default(), &socket, audit, &tenant(1), GatewayRequest { id: RequestId(1), call }, &|| START_MS).await;
+        match response.outcome {
+            GatewayOutcome::Err { error } => Some(error.code),
+            GatewayOutcome::Ok { .. } => None,
+        }
+    }
+
+    #[tokio::test]
+    async fn drain_refuses_a_new_order_before_any_audit_record_but_lets_a_cancel_through() {
+        let audit = MemoryAudit::default();
+        let modes = only(Broker::Kiwoom, GatewayMode::Drain);
+        let [(_, place), (_, amend), (_, cancel)] = commands(Broker::Kiwoom);
+        assert_eq!(call(modes, true, signed(place), &audit).await, Some(GatewayErrorCode::Unsupported));
+        assert_eq!(call(modes, true, signed(amend), &audit).await, Some(GatewayErrorCode::Unsupported));
+        assert!(audit.records().is_empty());
+        assert_ne!(call(modes, true, signed(cancel), &audit).await, Some(GatewayErrorCode::Unsupported));
+    }
+
+    #[tokio::test]
+    async fn off_refuses_reads_and_watches_of_that_brokers_accounts_only() {
+        let audit = MemoryAudit::default();
+        let modes = only(Broker::Kiwoom, GatewayMode::Off);
+        for refused in [GatewayCall::Balance { target: target(Broker::Kiwoom) }, GatewayCall::Holdings { target: target(Broker::Kiwoom) }, GatewayCall::OpenOrders { target: target(Broker::Kiwoom) }, GatewayCall::WatchAccount { target: target(Broker::Kiwoom) }, GatewayCall::Fills { target: target(Broker::Kiwoom) }] {
+            assert_eq!(call(modes, true, refused, &audit).await, Some(GatewayErrorCode::Unsupported));
+        }
+        assert_eq!(call(modes, true, GatewayCall::Balance { target: target(Broker::Kis) }, &audit).await, Some(GatewayErrorCode::NotConnected));
+        let drain = only(Broker::Kiwoom, GatewayMode::Drain);
+        assert_eq!(call(drain, true, GatewayCall::Balance { target: target(Broker::Kiwoom) }, &audit).await, Some(GatewayErrorCode::NotConnected));
+    }
+
+    #[tokio::test]
+    async fn bars_are_unsupported_when_the_gateway_bars_switch_is_off() {
+        let audit = MemoryAudit::default();
+        let bars = || GatewayCall::Bars { symbol: contract::SymbolCode::parse("005930").unwrap(), venue: contract::gateway::BarVenue::Combined, period: "D".to_owned(), cursor: None };
+        assert_eq!(call(BrokerModes::default(), false, bars(), &audit).await, Some(GatewayErrorCode::Unsupported));
+        assert_ne!(call(BrokerModes::default(), true, bars(), &audit).await, Some(GatewayErrorCode::Unsupported));
+    }
 }

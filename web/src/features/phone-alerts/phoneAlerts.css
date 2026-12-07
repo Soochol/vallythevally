@@ -1,0 +1,401 @@
+.phone-alerts-tabs {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.phone-alerts-panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.phone-alerts-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+  padding: var(--size-6) var(--size-16);
+  border-bottom: var(--size-1) solid var(--line-subtle);
+  background: var(--bg);
+}
+
+.phone-alerts-scope {
+  border-bottom: 0;
+  gap: var(--size-4);
+}
+
+.phone-alerts-scope .ui-seg-item {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  height: var(--touch-min);
+  margin-bottom: 0;
+  padding: 0 var(--size-12);
+  font-size: var(--fs-b);
+  font-weight: 500;
+}
+
+.phone-alerts-scope .ui-seg-item[aria-checked="true"] {
+  font-weight: 600;
+}
+
+.phone-alerts-mark-all {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  height: var(--touch-min);
+  padding: 0 var(--size-12);
+  font-size: var(--fs-b);
+  font-weight: 500;
+}
+
+.phone-alerts-vlist {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+.phone-alerts-vlist .phone-vlist-row {
+  padding: var(--size-4) var(--size-12);
+}
+
+.phone-alerts-empty-wrap {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.phone-alerts-screen .ui-state .btn {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  height: auto;
+  padding: 0 var(--size-16);
+}
+
+.phone-alert-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--size-6);
+  height: 100%;
+  padding: var(--size-10) var(--size-12);
+  border-left: var(--size-2) solid var(--line-strong);
+  transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+}
+
+.phone-alert-card[data-alert-unread="true"]:not([data-alert-quiet="true"]) {
+  border-left-color: var(--accent);
+}
+
+.phone-alert-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+  min-width: 0;
+}
+
+.phone-alert-card-title {
+  display: flex;
+  align-items: center;
+  gap: var(--size-6);
+  min-width: 0;
+  flex: 1 1 0;
+}
+
+.phone-alert-unread-dot {
+  flex: none;
+  width: var(--size-6);
+  height: var(--size-6);
+  border-radius: var(--r-round);
+  background: var(--danger);
+}
+
+.phone-alert-symbol {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-name);
+  font-size: var(--fs-m);
+  font-weight: 600;
+}
+
+.phone-alert-rate {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding: var(--size-2) var(--size-6);
+  border-radius: var(--r-s);
+  font-size: var(--fs-s);
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.phone-alert-time {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.phone-alert-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+  min-width: 0;
+}
+
+.phone-alert-source {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 500;
+}
+
+.phone-alert-badges {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--size-4);
+}
+
+.phone-alert-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+  margin: 0;
+  padding: var(--size-6) 0 0;
+  border-top: var(--size-1) solid var(--line-subtle);
+  list-style: none;
+}
+
+.phone-alert-evidence-item {
+  display: flex;
+  align-items: center;
+  gap: var(--size-6);
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.phone-alert-evidence-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--size-16);
+  height: var(--size-16);
+  color: var(--text-3);
+}
+
+.phone-alert-evidence-item[data-evidence-met="true"] .phone-alert-evidence-mark {
+  color: var(--success);
+}
+
+.phone-alert-evidence-text {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.phone-alert-cost {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--size-2) var(--size-6);
+  border-radius: var(--r-pill);
+  border: var(--size-1) solid var(--line);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--text-2);
+}
+
+.phone-alert-cost[data-cost="high"] {
+  border-color: color-mix(in srgb, var(--success) 45%, transparent);
+  color: var(--success);
+}
+
+.phone-alert-cost[data-cost="medium"] {
+  border-color: color-mix(in srgb, var(--warning) 45%, transparent);
+  color: var(--warning);
+}
+
+.phone-alert-cost[data-cost="low"] {
+  border-color: var(--line);
+  color: var(--text-3);
+}
+
+.phone-alert-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--size-8);
+}
+
+.phone-alert-price {
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 500;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.phone-alert-open-btn {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  height: var(--touch-min);
+  padding: 0 var(--size-14);
+  font-size: var(--fs-b);
+  font-weight: 600;
+}
+
+.phone-alerts-rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-16);
+  padding: var(--size-12) var(--size-16) var(--size-24);
+}
+
+.phone-alerts-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-8);
+  min-width: 0;
+}
+
+.phone-alerts-section-title {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-s);
+  font-weight: 600;
+}
+
+.phone-alerts-rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.phone-alerts-rule-item {
+}
+
+.phone-alerts-card-box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+  padding: var(--size-6) var(--size-12);
+}
+
+.phone-alerts-switch {
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: var(--size-6) var(--size-12);
+  font-size: var(--fs-m);
+  font-weight: 500;
+}
+
+.phone-alerts-card-box .phone-alerts-switch {
+  padding: var(--size-6) 0;
+}
+
+.phone-alerts-rule-text {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--size-2);
+  min-width: 0;
+}
+
+.phone-alerts-rule-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-size: var(--fs-m);
+  font-weight: 600;
+}
+
+.phone-alerts-rule-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.phone-alerts-note {
+  margin: 0;
+  padding: 0 0 var(--size-4);
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+
+.phone-alerts-quiet-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--size-10);
+  padding: var(--size-4) 0 var(--size-6);
+}
+
+.phone-alerts-time-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--size-4);
+  min-width: 0;
+}
+
+.phone-alerts-time-label {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+}
+
+.phone-alerts-time-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: var(--touch-min);
+  min-height: var(--touch-min);
+  padding: var(--size-6) var(--size-10);
+  border: var(--size-1) solid var(--line-strong);
+  border-radius: var(--r-m);
+  background: var(--chart-bg);
+  color: var(--text);
+  font-size: var(--fs-l);
+  font-weight: 500;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+
+.phone-alerts-time-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.phone-alerts-time-input:disabled {
+  border-style: dashed;
+  background: var(--raised);
+  color: var(--text-3);
+}

@@ -25,7 +25,7 @@ import { formatBarTime, formatTickMark, fromChartTime, isIntraday, toChartTime }
 import { PendingScroll } from "../../chart/timeAxis";
 import { attachChartPageZoomGuard } from "../../chart/wheelZoomGuard";
 import { subscribeTheme } from "../../persist/theme";
-import { buildBarFillClusters, findBarIndexForFill, JournalTradeOverlay } from "./journalChartOverlay";
+import { type BarFillCluster, buildBarFillClusters, findBarIndexForFill, JournalTradeOverlay } from "./journalChartOverlay";
 import {
   dayShortLabel,
   formatMinutes,
@@ -41,6 +41,41 @@ import { JOURNAL_TFS, TF_TO_PERIOD, type JournalBar, type JournalFill, type Jour
 const LOAD_OLDER_WITHIN = 50;
 const MAX_INITIAL_OLDER_PAGES = 10;
 const RIGHT_OFFSET_BARS = 12;
+export const JOURNAL_MARKER_HIT_RADIUS_PX = 44;
+
+export interface ClusterScreenPoint {
+  readonly cluster: BarFillCluster;
+  readonly x: number;
+  readonly y: number;
+}
+
+export function pickBarFillClustersAtPoint(
+  allClusters: readonly BarFillCluster[],
+  exactBarIdx: number,
+  point: { readonly x: number; readonly y: number } | null,
+  markerPoints: readonly ClusterScreenPoint[],
+  hitRadiusPx = JOURNAL_MARKER_HIT_RADIUS_PX,
+): readonly BarFillCluster[] {
+  if (allClusters.length === 0) return [];
+  if (exactBarIdx >= 0) {
+    const exact = allClusters.filter((cluster) => cluster.barIdx === exactBarIdx);
+    if (exact.length > 0) return exact;
+  }
+  if (point === null) return [];
+  let bestBarIdx = -1;
+  let bestDistSq = hitRadiusPx * hitRadiusPx;
+  for (const marker of markerPoints) {
+    const dx = marker.x - point.x;
+    const dy = marker.y - point.y;
+    const distSq = dx * dx + dy * dy;
+    if (distSq <= bestDistSq) {
+      bestDistSq = distSq;
+      bestBarIdx = marker.cluster.barIdx;
+    }
+  }
+  if (bestBarIdx < 0) return [];
+  return allClusters.filter((cluster) => cluster.barIdx === bestBarIdx);
+}
 
 interface Props {
   readonly trades: readonly JournalTrade[];
@@ -49,6 +84,7 @@ interface Props {
   readonly afterCost: boolean;
   readonly highlightFill: JournalFill | null;
   readonly resetTick: number;
+  readonly onPickFills?: (clusters: readonly BarFillCluster[], bar: JournalBar | null) => void;
 }
 
 interface LegendState {
@@ -213,7 +249,7 @@ function defaultLegendIndex(bars: readonly JournalBar[], trades: readonly Journa
   return idx >= 0 ? idx : bars.length - 1;
 }
 
-export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill, resetTick }: Props) {
+export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill, resetTick, onPickFills }: Props) {
   const boxRef = useRef<HTMLDivElement | null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -224,11 +260,14 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   const feedRef = useRef<JumpableFeed | null>(null);
   const pendingScrollRef = useRef<PendingScroll | null>(null);
   const barsRef = useRef<readonly JournalBar[]>([]);
+  const barsTfRef = useRef<JournalTf | null>(null);
+  const dataGenRef = useRef(0);
+  const layoutSettledRef = useRef(false);
   const settingDataRef = useRef(false);
   const tokensRef = useRef<ThemeTokens>(readThemeTokens());
 
-  const propsRef = useRef({ trades, tf, today, afterCost, highlightFill });
-  propsRef.current = { trades, tf, today, afterCost, highlightFill };
+  const propsRef = useRef({ trades, tf, today, afterCost, highlightFill, onPickFills });
+  propsRef.current = { trades, tf, today, afterCost, highlightFill, onPickFills };
 
   const [legend, setLegend] = useState<LegendState | null>(null);
   const [chartNotice, setChartNotice] = useState<ChartNotice | null>(null);
@@ -257,6 +296,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     const volume = volumeRef.current;
     const overlay = overlayRef.current;
     barsRef.current = [];
+    barsTfRef.current = null;
+    layoutSettledRef.current = false;
     if (candle && volume) {
       settingDataRef.current = true;
       try {
@@ -277,7 +318,46 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       box.dataset.barCount = "0";
       box.dataset.firstBarT = "";
       box.dataset.lastBarT = "";
+      delete box.dataset.loadedTf;
+      delete box.dataset.markerPoints;
     }
+  };
+
+  const computeMarkerPoints = (bars: readonly JournalBar[], curTrades: readonly JournalTrade[], curTf: JournalTf): readonly ClusterScreenPoint[] => {
+    const chart = chartRef.current;
+    const candle = candleRef.current;
+    if (!chart || !candle || bars.length === 0) return [];
+    const timeScale = chart.timeScale();
+    const clusters = buildBarFillClusters(bars, curTrades, curTf);
+    const points: ClusterScreenPoint[] = [];
+    for (const cluster of clusters) {
+      const bar = bars[cluster.barIdx];
+      if (bar === undefined) continue;
+      const x = timeScale.timeToCoordinate(toChartTime(bar.t));
+      const isSell = cluster.side === "sell";
+      const anchorY = candle.priceToCoordinate(isSell ? bar.h : bar.l);
+      if (x === null || anchorY === null) continue;
+      const y = isSell ? anchorY - 10 : anchorY + 10;
+      points.push({ cluster, x, y });
+    }
+    return points;
+  };
+
+  const syncMarkerDataset = () => {
+    const box = boxRef.current;
+    if (!box) return;
+    const { trades: curTrades, tf: curTf, onPickFills: curOnPickFills } = propsRef.current;
+    if (curOnPickFills === undefined || !layoutSettledRef.current || barsTfRef.current !== curTf || barsRef.current.length === 0) {
+      delete box.dataset.markerPoints;
+      return;
+    }
+    const points = computeMarkerPoints(barsRef.current, curTrades, curTf).map((item) => ({
+      barIdx: item.cluster.barIdx,
+      side: item.cluster.side,
+      x: Math.round(item.x),
+      y: Math.round(item.y),
+    }));
+    box.dataset.markerPoints = JSON.stringify(points);
   };
 
   const applyBars = (bars: readonly JournalBar[], shiftLogicalBy: number | null) => {
@@ -287,8 +367,12 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
     const overlay = overlayRef.current;
     if (!chart || !candle || !volume || !overlay) return;
 
+    const { trades: curTrades, tf: curTf, afterCost: curAfterCost, highlightFill: curHighlight } = propsRef.current;
+    const gen = dataGenRef.current;
     const prevRange = shiftLogicalBy !== null ? chart.timeScale().getVisibleLogicalRange() : null;
     barsRef.current = bars;
+    barsTfRef.current = curTf;
+    layoutSettledRef.current = false;
     const tokens = tokensRef.current;
 
     settingDataRef.current = true;
@@ -319,7 +403,6 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       settingDataRef.current = false;
     }
 
-    const { trades: curTrades, tf: curTf, afterCost: curAfterCost, highlightFill: curHighlight } = propsRef.current;
     overlay.setState({ trades: curTrades, tf: curTf, bars, afterCost: curAfterCost, highlightFill: curHighlight });
     daySepsRef.current?.sync();
 
@@ -328,6 +411,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       box.dataset.barCount = String(bars.length);
       box.dataset.firstBarT = String(bars[0]?.t ?? "");
       box.dataset.lastBarT = String(bars[bars.length - 1]?.t ?? "");
+      box.dataset.loadedTf = curTf;
+      delete box.dataset.markerPoints;
     }
 
     if (shiftLogicalBy === null && bars.length > 0) {
@@ -335,6 +420,11 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
       chart.timeScale().setVisibleLogicalRange(focus);
       updateLegendForIndex(defaultLegendIndex(bars, curTrades, curTf));
     }
+    requestAnimationFrame(() => {
+      if (chartRef.current !== chart || dataGenRef.current !== gen) return;
+      layoutSettledRef.current = true;
+      syncMarkerDataset();
+    });
   };
 
   useEffect(() => {
@@ -410,6 +500,7 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
         boxRef.current.dataset.visibleFrom = range.from.toFixed(1);
         boxRef.current.dataset.visibleTo = range.to.toFixed(1);
       }
+      syncMarkerDataset();
       if (settingDataRef.current || range === null) return;
       if (range.from < LOAD_OLDER_WITHIN) {
         feedRef.current?.needOlder();
@@ -479,6 +570,8 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
+    dataGenRef.current += 1;
+    clearChartData();
     chart.applyOptions(chartOptionsOf(tokensRef.current, period));
     feedRef.current?.dispose();
     feedRef.current = null;
@@ -591,8 +684,57 @@ export function JournalCandleChart({ trades, tf, today, afterCost, highlightFill
   }, [tradesKey, primaryTrade.code, maxExitDay, minEntryDay, venueParam, period, tf, isDemo, today, reloadTick]);
 
   useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || onPickFills === undefined) return;
+    const element = chart.chartElement();
+    let down: { readonly id: number; readonly x: number; readonly y: number } | null = null;
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button > 0) return;
+      down = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    };
+    const onPointerCancel = () => {
+      down = null;
+    };
+    const onPointerUp = (event: PointerEvent) => {
+      const start = down;
+      down = null;
+      if (start === null || start.id !== event.pointerId) return;
+      if (Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8) return;
+      const pick = propsRef.current.onPickFills;
+      if (pick === undefined) return;
+      const { trades: curTrades, tf: curTf } = propsRef.current;
+      const bars = barsRef.current;
+      if (bars.length === 0 || barsTfRef.current !== curTf) {
+        pick([], null);
+        return;
+      }
+      const rect = element.getBoundingClientRect();
+      const localX = event.clientX - rect.left;
+      const localY = event.clientY - rect.top;
+      const allClusters = buildBarFillClusters(bars, curTrades, curTf);
+      const rawTime = chart.timeScale().coordinateToTime(localX);
+      const exactBarIdx =
+        rawTime !== null && typeof rawTime === "number"
+          ? findBarIndexByTime(bars, fromChartTime(rawTime as UTCTimestamp))
+          : -1;
+      const markerPoints = computeMarkerPoints(bars, curTrades, curTf);
+      const picked = pickBarFillClustersAtPoint(allClusters, exactBarIdx, { x: localX, y: localY }, markerPoints);
+      const pickedBar = picked.length > 0 ? (bars[picked[0]!.barIdx] ?? null) : null;
+      pick(picked, pickedBar);
+    };
+    element.addEventListener("pointerdown", onPointerDown);
+    element.addEventListener("pointerup", onPointerUp);
+    element.addEventListener("pointercancel", onPointerCancel);
+    return () => {
+      element.removeEventListener("pointerdown", onPointerDown);
+      element.removeEventListener("pointerup", onPointerUp);
+      element.removeEventListener("pointercancel", onPointerCancel);
+    };
+  }, [onPickFills]);
+
+  useEffect(() => {
     const overlay = overlayRef.current;
-    if (!overlay || barsRef.current.length === 0) return;
+    if (!overlay || barsRef.current.length === 0 || barsTfRef.current !== tf) return;
     overlay.setState({ trades, tf, bars: barsRef.current, afterCost, highlightFill });
   }, [trades, tf, afterCost, highlightFill]);
 

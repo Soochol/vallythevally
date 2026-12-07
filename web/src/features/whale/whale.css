@@ -4,13 +4,13 @@
   height: 100%;
   min-height: 0;
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
 }
 
 .wh-head {
   box-sizing: border-box;
   flex: none;
-  height: var(--win-head-h);
+  height: max(var(--win-head-h), calc(var(--ctrl-s) + var(--size-6)));
   border-bottom: var(--size-1) solid var(--line);
 }
 
@@ -19,8 +19,8 @@
   height: 100%;
   display: flex;
   align-items: center;
-  gap: var(--size-5);
-  padding: 0 var(--s3);
+  gap: var(--ctrl-gap-s);
+  padding: 0 var(--win-pad-xs);
   min-width: 0;
   overflow: hidden;
 }
@@ -28,19 +28,19 @@
 .wh-filter-bar {
   box-sizing: border-box;
   flex: none;
-  min-height: var(--size-32);
+  min-height: var(--ctrl-row);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--size-4);
-  padding: var(--size-3) var(--s3);
+  gap: var(--ctrl-gap-s);
+  padding: var(--size-3) var(--win-pad-xs);
   border-bottom: var(--size-1) solid var(--line);
   background: var(--surface);
 }
 
 .wh-scope {
   color: var(--text-2);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   overflow: hidden;
@@ -60,9 +60,9 @@
 .wh-custom-input,
 .wh-search-input {
   min-height: 0;
-  height: var(--size-24);
-  padding: 0 var(--size-6);
-  font-size: var(--fs-xs);
+  height: var(--ctrl-xs);
+  padding: 0 var(--ctrl-pad-x);
+  font-size: var(--ctrl-fs-sub);
   min-width: 0;
 }
 
@@ -87,15 +87,15 @@
 .wh-sort-banner {
   box-sizing: border-box;
   flex: none;
-  height: var(--size-24);
-  padding: 0 var(--s3);
+  height: var(--win-colhead-h);
+  padding: 0 var(--win-pad-xs);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-6);
+  gap: var(--win-gap);
   background: var(--bg);
   border-bottom: var(--size-1) solid var(--line);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   color: var(--text-2);
   white-space: nowrap;
   overflow: hidden;
@@ -108,13 +108,13 @@
 
 .wh-banner-btn {
   flex: none;
-  height: var(--size-18);
-  padding: 0 var(--size-6);
+  height: calc(var(--win-chip-h) + var(--size-2));
+  padding: 0 var(--ctrl-pad-x);
   border: var(--size-1) solid var(--line);
   border-radius: var(--r-s);
   background: var(--raised);
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   font-weight: 600;
   cursor: pointer;
 }
@@ -148,7 +148,8 @@
 .wh-table th {
   box-sizing: border-box;
   height: var(--win-colhead-h);
-  padding: 0 var(--size-5);
+  padding: 0 calc(var(--win-gap) + var(--size-1));
+  font-size: var(--fs-row-sub);
   font-weight: 500;
   color: var(--text-3);
   text-align: left;
@@ -179,7 +180,7 @@
   width: 100%;
   height: 100%;
   border: 0;
-  padding: 0 var(--size-5);
+  padding: 0 calc(var(--win-gap) + var(--size-1));
   background: transparent;
   font: inherit;
   color: inherit;
@@ -247,7 +248,7 @@
 .wh-table td {
   box-sizing: border-box;
   height: var(--tape-row-h);
-  padding: 0 var(--size-5);
+  padding: 0 calc(var(--win-gap) + var(--size-1));
   line-height: 1;
   white-space: nowrap;
   overflow: hidden;
@@ -361,15 +362,15 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--size-18);
-  height: var(--size-18);
+  width: calc(var(--win-chip-h) + var(--size-2));
+  height: calc(var(--win-chip-h) + var(--size-2));
   max-height: calc(var(--tape-row-h) - var(--size-2));
   padding: 0;
   border: var(--size-1) solid transparent;
   border-radius: var(--r-s);
   background: transparent;
   color: var(--text-3);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
   line-height: 1;
   cursor: pointer;
 }
@@ -395,12 +396,12 @@
 
 .wh-foot {
   flex: none;
-  height: var(--size-24);
-  padding: 0 var(--s3);
+  height: var(--win-colhead-h);
+  padding: 0 var(--win-pad-xs);
   border-top: var(--size-1) solid var(--line);
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--win-pad-xs);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -415,9 +416,9 @@
 
 .wh-tooltip {
   min-width: var(--size-220);
-  padding: var(--size-8) var(--size-10);
+  padding: var(--ctrl-gap) var(--ctrl-pad);
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-size: var(--fs-row-sub);
 }
 
 .wh-tt-head {

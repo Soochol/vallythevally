@@ -50,9 +50,9 @@ export function LeaseControls({ client, signer, ready }: { client: VaultClient; 
 
   const current = lease.data ?? null;
   return (
-    <section className="flex flex-col gap-2 rounded-m border border-line p-3" data-testid="accumulate-lease" aria-label="모으기 임대">
+    <section className="sys-card rounded-m border border-line" data-testid="accumulate-lease" aria-label="모으기 임대">
       <h3 className="text-m font-semibold">모으기 임대</h3>
-      <p className="text-s text-text-3">앱을 열지 않아도 서명한 모으기 규칙이 만료일까지 주문합니다. 키는 게이트웨이만 열 수 있는 봉투로 보관합니다.</p>
+      <p className="text-s text-text-3">앱을 열지 않아도 서명한 모으기 규칙이 만료일까지 주문합니다. 키는 주문 서버만 열 수 있는 봉투로 보관합니다.</p>
       {current ? (
         <div className="flex items-center gap-3">
           <span role="status" data-testid="accumulate-lease-status">
@@ -64,9 +64,9 @@ export function LeaseControls({ client, signer, ready }: { client: VaultClient; 
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-1 text-s">
+          <label className="flex items-center gap-2 text-s">
             기간
-            <select aria-label="임대 기간" value={days} onChange={(event) => setDays(Number(event.target.value))}>
+            <select aria-label="임대 기간" className="ui-field min-w-[var(--size-72)]" value={days} onChange={(event) => setDays(Number(event.target.value))}>
               {LEASE_DAY_CHOICES.map((choice) => (
                 <option key={choice} value={choice}>
                   {choice}일
@@ -74,8 +74,8 @@ export function LeaseControls({ client, signer, ready }: { client: VaultClient; 
               ))}
             </select>
           </label>
-          <label className="flex items-center gap-1 text-s">
-            <input type="checkbox" checked={orderAllowed} onChange={(event) => setOrderAllowed(event.target.checked)} />
+          <label className="sys-confirm-row flex items-center gap-2 text-s">
+            <input type="checkbox" className="size-4 accent-accent" checked={orderAllowed} onChange={(event) => setOrderAllowed(event.target.checked)} />
             주문 허용
           </label>
           <button type="button" className="btn-primary" disabled={busy || !ready} onClick={() => void grant()}>

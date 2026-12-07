@@ -1,6 +1,31 @@
-import { type HTMLAttributes, type RefObject, useLayoutEffect, useRef } from "react";
+import { createContext, type HTMLAttributes, type RefObject, useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { mountLayer } from "./topLayer";
 import type { Placement, Rect } from "./position";
+
+type EscapeHandler = () => boolean | void;
+type RegisterEscape = (handler: EscapeHandler) => () => void;
+
+const LayerEscapeContext = createContext<RegisterEscape | null>(null);
+
+export function useLayerEscape(enabled: boolean, onEscape: EscapeHandler) {
+  const register = useContext(LayerEscapeContext);
+  const handler = useRef(onEscape);
+  handler.current = onEscape;
+
+  useEffect(() => {
+    if (!enabled) return;
+    if (register) return register(() => handler.current());
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
+      if (handler.current() === false) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [enabled, register]);
+}
+
 interface Props extends HTMLAttributes<HTMLDivElement> {
   panelRef?: RefObject<HTMLDivElement | null>;
   isInside?(target: Node): boolean;
@@ -25,6 +50,14 @@ export function Popover({ panelRef, isInside, releasesClick, anchor, focusTarget
   const panel = panelRef ?? localPanel;
   const opener = useRef(typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null);
   const close = useRef(onClose); close.current = onClose;
+  const escapeHandlers = useRef<EscapeHandler[]>([]);
+  const registerEscape = useCallback<RegisterEscape>((handler) => {
+    escapeHandlers.current.push(handler);
+    return () => {
+      const index = escapeHandlers.current.lastIndexOf(handler);
+      if (index >= 0) escapeHandlers.current.splice(index, 1);
+    };
+  }, []);
   const initial = useRef({ isInside, releasesClick, anchor, focusTarget, point, anchorRect, placement, focus, restoreFocus, dismiss, follow, minTop, backdrop, blockChartKeys });
   useLayoutEffect(() => {
     const node = panel.current;
@@ -36,8 +69,19 @@ export function Popover({ panelRef, isInside, releasesClick, anchor, focusTarget
       trigger: config.anchor?.current,
       focusTarget: config.focusTarget?.current ?? config.anchor?.current ?? opener.current,
       anchor: config.anchorRect ?? (point ? () => ({ left: point.x, right: point.x, top: point.y, bottom: point.y }) : () => config.anchor?.current?.getBoundingClientRect()),
-      onClose: (reason) => close.current(reason),
+      onClose: (reason) => {
+        if (reason === "escape") {
+          for (let i = escapeHandlers.current.length - 1; i >= 0; i -= 1) {
+            if (escapeHandlers.current[i]!() !== false) return;
+          }
+        }
+        close.current(reason);
+      },
     });
   }, []);
-  return <div ref={panel} popover="manual" tabIndex={-1} data-solid={solid ? "" : undefined} className={`ui-popover ${className}`} {...props} />;
+  return (
+    <LayerEscapeContext.Provider value={registerEscape}>
+      <div ref={panel} popover="manual" tabIndex={-1} data-solid={solid ? "" : undefined} className={`ui-popover ${className}`} {...props} />
+    </LayerEscapeContext.Provider>
+  );
 }

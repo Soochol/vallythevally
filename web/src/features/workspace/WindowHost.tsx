@@ -12,6 +12,7 @@ export const WindowHost = memo(
     const [host] = useState(() => {
       const element = document.createElement("div");
       element.className = "dock-window-host";
+      element.dataset.windowKind = window.kind;
       return element;
     });
     const workspaceVisible = useWindowVisible();

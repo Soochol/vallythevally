@@ -1,7 +1,12 @@
 pub mod ai;
 mod ai_memory;
 mod ai_pg;
+mod gateway_drain;
+mod key_owner;
+mod key_owner_pg;
 mod memory;
+mod order_intents;
+mod order_intents_pg;
 mod postgres;
 
 use crate::config::CellPlan;
@@ -10,16 +15,24 @@ use server::script_assist::ledger::Spend;
 use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
 use contract::accumulate::AccumulateRunRecord;
-use contract::audit::{AuditEvent, AuditPage};
+use contract::audit::{AuditEvent, AuditPage, OrderAuditResult};
+use contract::gateway::IdempotencyKey;
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
+use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace, KeyOwnerView};
 use tokio::sync::broadcast;
 use contract::session::LoginProvider;
+use contract::Broker;
 use contract::ticket::{AccountId, CellId};
 use contract::vault_blob::{VaultBlob, VaultBlobView};
 
+pub use gateway_drain::{GATEWAY_EVENT_TYPES, GatewayDrain};
+#[cfg(test)]
+pub(crate) use gateway_drain::is_gateway_event;
+pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
+pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
 pub use postgres::PgStore;
 
 pub const PENDING_LOGIN_SECONDS: i64 = 10 * 60;
@@ -53,7 +66,9 @@ pub enum AccountSlot {
     Full,
 }
 
+pub const NICKNAME_MIN_CHARS: usize = 1;
 pub const NICKNAME_MAX_CHARS: usize = 100;
+pub const EMAIL_MIN_CHARS: usize = 3;
 pub const EMAIL_MAX_CHARS: usize = 254;
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -64,7 +79,7 @@ pub struct AccountProfile {
 
 impl AccountProfile {
     pub fn new(nickname: Option<String>, email: Option<String>) -> Self {
-        Self { nickname: clean_profile_field(nickname, NICKNAME_MAX_CHARS), email: clean_profile_field(email, EMAIL_MAX_CHARS) }
+        Self { nickname: clean_nickname(nickname), email: clean_email(email) }
     }
 }
 
@@ -74,10 +89,79 @@ impl std::fmt::Debug for AccountProfile {
     }
 }
 
-fn clean_profile_field(value: Option<String>, max_chars: usize) -> Option<String> {
+pub fn clean_nickname(value: Option<String>) -> Option<String> {
+    clean_profile_field(value, NICKNAME_MIN_CHARS, NICKNAME_MAX_CHARS)
+}
+
+pub fn clean_email(value: Option<String>) -> Option<String> {
+    clean_profile_field(value, EMAIL_MIN_CHARS, EMAIL_MAX_CHARS)
+}
+
+fn clean_profile_field(value: Option<String>, min_chars: usize, max_chars: usize) -> Option<String> {
     let trimmed = value?.trim().to_owned();
-    let usable = !trimmed.is_empty() && trimmed.chars().count() <= max_chars && !trimmed.chars().any(char::is_control);
+    let count = trimmed.chars().count();
+    let usable = (min_chars..=max_chars).contains(&count) && !trimmed.chars().any(char::is_control);
     usable.then_some(trimmed)
+}
+
+#[derive(Clone, Default, PartialEq, Eq)]
+pub enum FieldUpdate {
+    #[default]
+    Clear,
+    Keep,
+    Set(String),
+}
+
+impl FieldUpdate {
+    pub fn from_option(value: Option<String>) -> Self {
+        match value {
+            Some(text) => FieldUpdate::Set(text),
+            None => FieldUpdate::Clear,
+        }
+    }
+
+    pub(crate) fn apply(self, target: &mut Option<String>) {
+        match self {
+            FieldUpdate::Clear => *target = None,
+            FieldUpdate::Keep => {}
+            FieldUpdate::Set(value) => *target = Some(value),
+        }
+    }
+
+    pub(crate) fn into_sql(self) -> (bool, Option<String>) {
+        match self {
+            FieldUpdate::Clear => (true, None),
+            FieldUpdate::Keep => (false, None),
+            FieldUpdate::Set(value) => (true, Some(value)),
+        }
+    }
+}
+
+impl std::fmt::Debug for FieldUpdate {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            FieldUpdate::Clear => formatter.write_str("Clear"),
+            FieldUpdate::Keep => formatter.write_str("Keep"),
+            FieldUpdate::Set(_) => formatter.write_str("Set(***)"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProfileUpdate {
+    pub nickname: FieldUpdate,
+    pub email: FieldUpdate,
+}
+
+impl ProfileUpdate {
+    pub fn from_profile(profile: AccountProfile) -> Self {
+        Self { nickname: FieldUpdate::from_option(profile.nickname), email: FieldUpdate::from_option(profile.email) }
+    }
+
+    pub(crate) fn apply(self, target: &mut AccountProfile) {
+        self.nickname.apply(&mut target.nickname);
+        self.email.apply(&mut target.email);
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -323,7 +407,7 @@ impl Store {
         dispatch!(self.insert_session(session, account, now))
     }
 
-    pub async fn update_profile(&self, account: AccountId, profile: AccountProfile) -> Result<(), sqlx::Error> {
+    pub async fn update_profile(&self, account: AccountId, profile: ProfileUpdate) -> Result<(), sqlx::Error> {
         dispatch!(self.update_profile(account, profile))
     }
 
@@ -365,6 +449,10 @@ impl Store {
 
     pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {
         dispatch!(self.lease(account))
+    }
+
+    pub async fn leases(&self) -> Result<Vec<(AccountId, StoredLease)>, sqlx::Error> {
+        dispatch!(self.leases())
     }
 
     pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
@@ -496,6 +584,67 @@ impl Store {
 
     pub async fn ai_expire(&self, now_ms: i64) -> Result<u64, sqlx::Error> {
         dispatch!(self.ai_expire(now_ms))
+    }
+
+    pub async fn claim_key_owner(&self, request: KeyOwnerRequest, now_ms: i64) -> Result<KeyOwnerClaimOutcome, sqlx::Error> {
+        dispatch!(self.claim_key_owner(request, now_ms))
+    }
+
+    pub async fn beat_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder, now_ms: i64) -> Result<KeyOwnerBeatOutcome, sqlx::Error> {
+        dispatch!(self.beat_key_owner(account, broker, key_fingerprint, holder, now_ms))
+    }
+
+    pub async fn release_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder) -> Result<Option<KeyOwnerPlace>, sqlx::Error> {
+        dispatch!(self.release_key_owner(account, broker, key_fingerprint, holder))
+    }
+
+    pub async fn key_owners(&self, account: AccountId) -> Result<Vec<KeyOwnerView>, sqlx::Error> {
+        dispatch!(self.key_owners(account))
+    }
+
+    pub async fn key_owner_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.key_owner_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.key_owner_rows_of(account).await,
+        }
+    }
+
+    pub async fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<OrderIntentOutcome, sqlx::Error> {
+        dispatch!(self.record_order_intent(account, device_key, intent, at_ms))
+    }
+
+    pub async fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
+        dispatch!(self.record_order_result(account, device_key, key, result, at_ms))
+    }
+
+    pub async fn mark_order_send_started(&self, account: AccountId, key: &IdempotencyKey, at_ms: i64) -> Result<OrderSendStartOutcome, sqlx::Error> {
+        dispatch!(self.mark_order_send_started(account, key, at_ms))
+    }
+
+    pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
+        dispatch!(self.order_ledger(account, asked, now_ms))
+    }
+
+    pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+        dispatch!(self.record_gateway_audit(account, at_ms, device_key, event))
+    }
+
+    pub async fn gateway_drain(&self, since_ms: i64, unresolved_since_ms: i64) -> Result<GatewayDrain, sqlx::Error> {
+        dispatch!(self.gateway_drain(since_ms, unresolved_since_ms))
+    }
+
+    pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.open_order_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.open_order_rows_of(account).await,
+        }
+    }
+
+    pub async fn order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.order_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.order_rows_of(account).await,
+        }
     }
 
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {

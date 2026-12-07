@@ -344,27 +344,27 @@
 .chart-jump-cal {
   display: flex;
   flex-direction: column;
-  gap: var(--size-8);
+  gap: var(--ctrl-gap);
   width: var(--size-240);
-  padding: var(--size-10);
+  padding: var(--ctrl-pad);
   font-variant-numeric: tabular-nums;
 }
 .chart-jump-cal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-6);
+  gap: var(--ctrl-gap-s);
 }
 .chart-jump-cal-title {
   color: var(--text);
-  font-size: var(--fs-s);
+  font-size: var(--ctrl-fs-s);
   font-weight: 700;
 }
 .chart-jump-cal-nav {
   display: grid;
   place-items: center;
-  width: var(--size-24);
-  height: var(--size-24);
+  width: var(--ctrl-xs);
+  height: var(--ctrl-xs);
   border-radius: var(--r-s);
   color: var(--text-2);
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -392,16 +392,16 @@
   place-items: center;
   height: var(--size-20);
   color: var(--text-3);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   font-weight: 600;
 }
 .chart-jump-cal-day {
   display: grid;
   place-items: center;
-  height: var(--size-26);
+  height: var(--ctrl-s);
   border-radius: var(--r-s);
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   font-weight: 500;
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
@@ -434,22 +434,22 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--size-6);
-  padding-top: var(--size-6);
+  gap: var(--ctrl-gap-s);
+  padding-top: var(--ctrl-gap-s);
   border-top: var(--size-1) solid var(--line-subtle);
 }
 .chart-jump-cal-note {
   color: var(--text-3);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
 }
 .chart-jump-cal-today {
   height: var(--ctl-xs);
-  padding: 0 var(--size-8);
+  padding: 0 var(--ctrl-pad-x);
   border: var(--size-1) solid var(--line-strong);
   border-radius: var(--r-m);
   background: transparent;
   color: var(--text);
-  font-size: var(--fs-xs);
+  font-size: var(--ctrl-fs-sub);
   font-weight: 600;
   white-space: nowrap;
   transition: background-color var(--dur-fast) var(--ease);

@@ -42,6 +42,9 @@ pub trait AccumulateEnv: Send + Sync + 'static {
     fn place_order<'a>(&'a self, input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>>;
     fn order_command<'a>(&'a self, command_id: &'a str) -> BoxFuture<'a, Option<PlacedOrder>>;
     fn executions_on<'a>(&'a self, account_ref: &'a str, day: KstDate) -> BoxFuture<'a, Result<Vec<api::TradingExecution>, TradingError>>;
+    fn owns_key_for_account<'a>(&'a self, _account_ref: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { true })
+    }
     fn subscribe_account_changes(&self) -> Option<broadcast::Receiver<AccountChanged>> {
         None
     }
@@ -148,6 +151,13 @@ impl AccumulateEnv for LiveAccumulateEnv {
         Box::pin(async move {
             let resolved = self.resolve_account_ref(account_ref).await;
             self.accounts.executions_on(Some(&resolved), day).await.map(|reply| reply.executions)
+        })
+    }
+
+    fn owns_key_for_account<'a>(&'a self, account_ref: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let resolved = self.resolve_account_ref(account_ref).await;
+            self.accounts.owns_key_for_account(&resolved).await
         })
     }
 
@@ -688,6 +698,11 @@ impl RunnerCore {
                 let RecordRunOutcome::Recorded(run) = self.store.record_run(&pending).await? else {
                     return Ok(ScheduledStep::None);
                 };
+                if !self.env.owns_key_for_account(&rule.account_ref).await {
+                    let after = self.clock.now();
+                    let final_run = self.transition_terminal(&run, rule.mode, Outcome::Skipped, Some(SkipReason::AccountUnavailable), after).await?;
+                    return Ok(ScheduledStep::Recorded(final_run));
+                }
                 let input = order_place_input(rule, command_id, quantity, price_won, order_kind);
                 let after = self.clock.now();
                 match self.env.place_order(input).await {
@@ -1294,5 +1309,63 @@ mod tests {
 
         drop(service);
         handle.await.unwrap();
+    }
+
+    struct NonOwnerEnv {
+        placed: std::sync::atomic::AtomicUsize,
+    }
+
+    impl AccumulateEnv for NonOwnerEnv {
+        fn is_trading_day(&self, _day: KstDate) -> bool {
+            true
+        }
+        fn account_readiness<'a>(&'a self, _account_ref: &'a str) -> BoxFuture<'a, AccountReadiness> {
+            Box::pin(async { AccountReadiness { available: true, confirm_won: 100_000_000 } })
+        }
+        fn symbol_status<'a>(&'a self, _code: StockCode) -> BoxFuture<'a, SymbolStatus> {
+            Box::pin(async { SymbolStatus { halted: false, vi_active: false } })
+        }
+        fn quote<'a>(&'a self, _code: StockCode, _order_kind: OrderKind) -> BoxFuture<'a, QuoteSnapshot> {
+            Box::pin(async { QuoteSnapshot { current_won: Some(Won(50_000)), best_ask_won: Some(Won(50_000)) } })
+        }
+        fn buying_power<'a>(&'a self, _account_ref: &'a str, _code: StockCode, _price_won: Won) -> BoxFuture<'a, Option<Won>> {
+            Box::pin(async { Some(Won(1_000_000)) })
+        }
+        fn place_order<'a>(&'a self, _input: api::OrderPlaceInput) -> BoxFuture<'a, Result<PlacedOrder, TradingError>> {
+            self.placed.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Err(TradingError::Off) })
+        }
+        fn order_command<'a>(&'a self, _command_id: &'a str) -> BoxFuture<'a, Option<PlacedOrder>> {
+            Box::pin(async { None })
+        }
+        fn executions_on<'a>(&'a self, _account_ref: &'a str, _day: KstDate) -> BoxFuture<'a, Result<Vec<api::TradingExecution>, TradingError>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+        fn owns_key_for_account<'a>(&'a self, _account_ref: &'a str) -> BoxFuture<'a, bool> {
+            Box::pin(async { false })
+        }
+    }
+
+    #[tokio::test]
+    async fn scheduled_run_skips_without_placing_when_app_does_not_own_the_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = crate::db::AppDb::open(&dir.path().join("vally.db")).await.unwrap();
+        let store = AccumulateStore::new(db);
+        let monday = KstDate::new(2026, 11, 30).unwrap();
+        let clock = Clock::frozen(crate::clock::kst(monday, 9, 5, 0));
+        let env = Arc::new(NonOwnerEnv { placed: std::sync::atomic::AtomicUsize::new(0) });
+        let service = AccumulateService::new(store.clone(), clock, env.clone(), None);
+
+        let mut rule = test_rule("r-not-owner", crate::clock::kst(monday, 8, 0, 0).unix(), super::super::types::AtMinute::from_hm(9, 5).unwrap());
+        rule.mode = RuleMode::Live;
+        store.create_rule(&rule).await.unwrap();
+
+        let step = service.core.execute_scheduled_rule(&rule, monday, service.core.clock.now()).await.unwrap();
+        let ScheduledStep::Recorded(run) = step else { panic!("건너뜀 기록이 남아야 한다") };
+        assert_eq!(env.placed.load(Ordering::SeqCst), 0, "키 주인이 아니면 주문을 보내지 않는다");
+        assert_eq!(run.outcome, Outcome::Skipped);
+        assert_eq!(run.reason, Some(SkipReason::AccountUnavailable));
+        let recorded = store.list_runs(&crate::accumulate::RunFilter { rule_id: Some(rule.id.clone()), ..Default::default() }).await.unwrap();
+        assert_eq!(recorded.len(), 1);
     }
 }

@@ -63,8 +63,9 @@ test("SecretField 붙여넣기 및 blur 시 앞뒤 공백을 잘라내고 안내
 
   const saved: KiwoomKeyAdd[] = [];
   const list: KiwoomKeyList = {
-    keys: [{ keyId: "k1", broker: "kiwoom", alias: "키움 1", market: true, source: "file", appKeyTail: "7788", link: { ...NO_KEY, keySource: "file", appKeyTail: "7788", state: "disconnected" }, kisAccount: null }],
+    keys: [{ keyId: "k1", broker: "kiwoom", alias: "키움 1", market: true, disabled: false, blocked: null, reconnectAt: null, source: "file", appKeyTail: "7788", link: { ...NO_KEY, keySource: "file", appKeyTail: "7788", state: "disconnected" }, kisAccount: null }],
     limit: 5,
+    ipHalt: null,
     keyFileProblem: null,
   };
   useKiwoomLinkStore.getState().receiveSnapshot(NO_KEY, 0);

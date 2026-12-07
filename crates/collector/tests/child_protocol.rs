@@ -495,14 +495,14 @@ async fn a_child_writes_all_new_flow_kinds_readable_by_collected() {
     let shared = tempfile::tempdir().unwrap();
     let mut child = spawn_child(&kiwoom, &["--shared", shared.path().to_str().unwrap()]);
     child.send(&token_command(TOKEN, 1)).await;
-    let reg = Registration::new(
-        "r1",
-        vec!["005930".to_owned()],
-        vec![RealType::Trade, RealType::ProgramTrade, RealType::VolatilityInterruption, RealType::ExpectedTrade],
-    )
-    .unwrap();
+    let reg = Registration::new("r1", vec!["005930".to_owned()], vec![RealType::Trade, RealType::ProgramTrade, RealType::ExpectedTrade]).unwrap();
     child.send(&DaemonCommand::Register(reg)).await;
+    let vi = Registration::new("m1", vec![String::new()], vec![RealType::VolatilityInterruption]).unwrap();
+    child.send(&DaemonCommand::Register(vi)).await;
     child.until("live", |event| matches!(event, Event::Live)).await;
+    kiwoom.until_requests("REG", 2).await;
+    let registered: Vec<(Value, Value)> = kiwoom.requests("REG").iter().map(|request| (request["data"][0]["item"].clone(), request["data"][0]["type"].clone())).collect();
+    assert_eq!(registered, [(json!(["005930_AL"]), json!(["0B", "0w", "0H"])), (json!([""]), json!(["1h"]))]);
 
     const TOTAL_FRAMES: u64 = 500;
     for index in 0..TOTAL_FRAMES {
@@ -561,12 +561,12 @@ async fn a_child_writes_all_new_flow_kinds_readable_by_collected() {
     }
 
     let mut frames = 0u64;
-    while frames < TOTAL_FRAMES + 2 {
+    while frames < TOTAL_FRAMES + 3 {
         if let Event::Heartbeat { frames: seen, .. } = child.until("heartbeat", |event| matches!(event, Event::Heartbeat { .. })).await {
             frames += seen;
         }
     }
-    assert_eq!(frames, TOTAL_FRAMES + 2);
+    assert_eq!(frames, TOTAL_FRAMES + 3);
 
     child.send(&DaemonCommand::Shutdown).await;
     let (status, stderr, data, _) = child.finish().await;

@@ -6,19 +6,21 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use domain::{IndexCode, KstDate, KstTime, Period, StockCode, TimeOfDay, Venue};
 use futures::future::BoxFuture;
+use serde::Serialize;
 use serde::de::value::StrDeserializer;
 use serde::de::{self, DeserializeOwned, DeserializeSeed, Deserializer, IntoDeserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 use server::clock::Clock;
 use server::config::Secret;
+use server::history::{InvestorSide as HistoryInvestorSide, InvestorUnit as HistoryInvestorUnit};
 use server::investor_days::InvestorUnit as DayUnit;
 use server::kiwoom::api::{
-    AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, ExpectedExecutionRanking, ExpectedOrder, ForeignStreakRanking, IndexDailyChart, IndexMinuteChart, IndexMonthlyChart,
-    IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues, MarketRequest, MinimumTradeValue,
-    MinuteChart, MonthlyChart, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide, ProgramTrendByDay, ProgramTrendByMinute,
-    RankMarket, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorDays, StockList, StockOrderBook, StockProgramDaily, StockProgramTrades, StockQuotes, StockTrades,
-    StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession, TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking,
-    WeeklyChart, YearlyChart,
+    AfterCloseInvestorTrade, AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, DailyStockPrice, ExpectedExecutionRanking, ExpectedOrder, ForeignStreakRanking, IndexDailyChart,
+    IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues,
+    MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
+    ProgramTrendByDay, ProgramTrendByMinute, RankMarket, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
+    StockProgramDaily, StockProgramStatus, StockProgramTrades, StockQuotes, StockTrades, StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession,
+    TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking, WeeklyChart, YearlyChart,
 };
 use server::kiwoom::auth::KiwoomAuth;
 use server::kiwoom::error::{Basis, CODE_TABLE, CodeKey, Rule};
@@ -29,7 +31,7 @@ use server::trading::TradingApiId;
 
 const SPEC_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../third_party/kiwoom-rest-api/kiwoom_api_spec.json");
 const EXPECTED_METHOD: &str = "POST";
-const ENVELOPE_FIELDS: [&str; 2] = ["return_code", "return_msg"];
+const API_ID_SOURCE: &str = "../kiwoom-core/src/api_id.rs";
 
 struct SpecField {
     kind: String,
@@ -57,7 +59,7 @@ impl SpecTr {
 fn spec_fields(elements: &Value) -> BTreeMap<String, SpecField> {
     let mut fields = BTreeMap::new();
     let mut parents: Vec<String> = Vec::new();
-    for element in elements.as_array().into_iter().flatten() {
+    for element in elements.as_array().into_iter().flatten().filter(|element| element["is_section"] != true) {
         let depth = element["depth"].as_u64().unwrap_or(0) as usize;
         parents.truncate(depth);
         let name = element["element"].as_str().expect("명세 필드에 element가 있다").to_owned();
@@ -141,8 +143,14 @@ struct NoEntries;
 
 fn declared_fields<R: DeserializeOwned>() -> Vec<Declared> {
     let walk = Walk::default();
-    let _ = R::deserialize(Probe { walk: &walk, path: Vec::new() });
+    if let Err(error) = R::deserialize(Probe { walk: &walk, path: Vec::new() }) {
+        panic!("{}의 필드를 끝까지 알아내지 못했다: {error}", std::any::type_name::<R>());
+    }
     walk.declared.into_inner()
+}
+
+fn declared_paths<R: DeserializeOwned>() -> BTreeSet<String> {
+    declared_fields::<R>().iter().flat_map(|entry| entry.fields.iter().map(|field| entry.path.iter().copied().chain([*field]).collect::<Vec<_>>().join("."))).collect()
 }
 
 macro_rules! answer {
@@ -254,36 +262,41 @@ impl<'de> MapAccess<'de> for NoEntries {
     }
 }
 
-enum ResponseSource {
-    Declared(fn() -> Vec<Declared>),
-    Fixture { file: &'static str, read: fn(&Value) -> BTreeSet<String> },
-}
-
 struct Sample {
     api: ApiId,
     body: Value,
-    response: ResponseSource,
+    read: fn() -> BTreeSet<String>,
 }
 
 fn sample<R: MarketRequest>(request: R) -> Sample {
-    Sample { api: R::API_ID, body: serde_json::to_value(request).unwrap(), response: ResponseSource::Declared(declared_fields::<R::Response>) }
+    sample_reading(request, declared_paths::<R::Response>)
 }
 
-fn fixture_sample<R: MarketRequest>(request: R, file: &'static str) -> Sample
-where
-    R::Response: fmt::Debug,
-{
-    Sample { api: R::API_ID, body: serde_json::to_value(request).unwrap(), response: ResponseSource::Fixture { file, read: read_fields::<R::Response> } }
+fn sample_reading<R: MarketRequest>(request: R, read: fn() -> BTreeSet<String>) -> Sample {
+    Sample { api: R::API_ID, body: serde_json::to_value(request).unwrap(), read }
 }
 
-fn fixture_keys_sample<R: MarketRequest>(request: R, file: &'static str) -> Sample {
-    Sample { api: R::API_ID, body: serde_json::to_value(request).unwrap(), response: ResponseSource::Fixture { file, read: fixture_keys } }
+fn order_book_paths() -> BTreeSet<String> {
+    let answer = Value::String("100000".into());
+    let asked = RefCell::new(BTreeSet::new());
+    wire::StockOrderBookResponse::read(|name| {
+        asked.borrow_mut().insert(name.to_owned());
+        Some(&answer)
+    })
+    .expect("모든 칸에 같은 값을 주면 호가를 해석한다");
+    asked.into_inner()
+}
+
+fn quote_paths() -> BTreeSet<String> {
+    let mut paths = declared_paths::<wire::StockQuotesResponse>();
+    paths.extend(declared_paths::<wire::QuoteRow>().into_iter().map(|field| format!("atn_stk_infr.{field}")));
+    paths
 }
 
 fn json_paths(value: &Value, prefix: &str, out: &mut BTreeSet<String>) {
     match value {
         Value::Object(map) => {
-            for (name, child) in map.iter().filter(|(name, _)| !(name.starts_with('_') || prefix.is_empty() && ENVELOPE_FIELDS.contains(&name.as_str()))) {
+            for (name, child) in map {
                 let path = if prefix.is_empty() { name.clone() } else { format!("{prefix}.{name}") };
                 out.insert(path.clone());
                 json_paths(child, &path, out);
@@ -294,56 +307,19 @@ fn json_paths(value: &Value, prefix: &str, out: &mut BTreeSet<String>) {
     }
 }
 
-fn remove_path(value: &mut Value, path: &[&str]) {
-    match (value, path) {
-        (Value::Array(items), _) => items.iter_mut().for_each(|item| remove_path(item, path)),
-        (Value::Object(map), [last]) => {
-            map.remove(*last);
-        }
-        (Value::Object(map), [first, rest @ ..]) => {
-            if let Some(child) = map.get_mut(*first) {
-                remove_path(child, rest);
-            }
-        }
-        _ => {}
-    }
-}
-
-fn read_fields<R: DeserializeOwned + fmt::Debug>(fixture: &Value) -> BTreeSet<String> {
-    let parse = |value: &Value| format!("{:?}", serde_json::from_value::<R>(value.clone()));
-    let baseline = parse(fixture);
-    assert!(!baseline.starts_with("Err"), "표본 fixture를 해석기가 읽지 못한다: {baseline}");
-    fixture_keys(fixture)
-        .into_iter()
-        .filter(|path| {
-            let mut without = fixture.clone();
-            remove_path(&mut without, &path.split('.').collect::<Vec<_>>());
-            parse(&without) != baseline
-        })
-        .collect()
-}
-
-fn fixture_keys(fixture: &Value) -> BTreeSet<String> {
+fn blank_row_paths<R: DeserializeOwned + Serialize>(list: &str) -> BTreeSet<String> {
+    let blank: R = serde_json::from_value(json!({ list: [{}] })).expect("빈 행 하나를 읽는다");
     let mut paths = BTreeSet::new();
-    json_paths(fixture, "", &mut paths);
+    json_paths(&serde_json::to_value(blank).unwrap(), "", &mut paths);
     paths
 }
 
-fn fixture_body(file: &str) -> Value {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kiwoom").join(file);
-    serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))).unwrap()
+fn theme_group_paths() -> BTreeSet<String> {
+    blank_row_paths::<wire::ThemeGroupsResponse>("thema_grp")
 }
 
-fn response_paths(sample: &Sample) -> Option<BTreeSet<String>> {
-    match &sample.response {
-        ResponseSource::Declared(declared) => {
-            let declared = declared();
-            declared.iter().any(|entry| entry.path.is_empty()).then(|| {
-                declared.iter().flat_map(|entry| entry.fields.iter().map(|field| entry.path.iter().copied().chain([*field]).collect::<Vec<_>>().join("."))).collect()
-            })
-        }
-        ResponseSource::Fixture { file, read } => Some(read(&fixture_body(file))),
-    }
+fn theme_member_paths() -> BTreeSet<String> {
+    blank_row_paths::<wire::ThemeMembersResponse>("thema_comp_stk")
 }
 
 struct CaptureTransport {
@@ -369,7 +345,7 @@ fn token_sample() -> Sample {
     });
     let sent = transport.sent.lock().unwrap();
     let (_, body) = sent.iter().find(|(api, _)| *api == ApiId::Au10001.as_str()).expect("토큰 발급 요청이 나간다");
-    Sample { api: ApiId::Au10001, body: serde_json::from_str(body).unwrap(), response: ResponseSource::Declared(declared_fields::<wire::TokenResponse>) }
+    Sample { api: ApiId::Au10001, body: serde_json::from_str(body).unwrap(), read: declared_paths::<wire::TokenResponse> }
 }
 
 fn market_samples() -> Vec<Sample> {
@@ -389,12 +365,13 @@ fn market_samples() -> Vec<Sample> {
         sample(IndexMinuteChart::new(kospi, Period::M1, today).unwrap()),
         sample(StockList::EXCHANGE),
         sample(StockList::KOSDAQ),
-        fixture_sample(StockQuotes::new(&[code], Venue::Combined).unwrap(), "ka10095_synthetic.json"),
+        sample(SectorCodeList::KOSPI),
+        sample_reading(StockQuotes::new(&[code], Venue::Combined).unwrap(), quote_paths),
         sample(StockBasicInfo::new(code)),
         sample(StockForeignHoldings::new(code)),
         sample(StockInvestorDays::new(code, today, DayUnit::Amount)),
         sample(StockInvestorDays::new(code, today, DayUnit::Shares)),
-        fixture_sample(StockOrderBook::new(code, Venue::Combined), "ka10004_005930_AL.json"),
+        sample_reading(StockOrderBook::new(code, Venue::Combined), order_book_paths),
         sample(StockTrades::new(code, Venue::Combined)),
         sample(StockProgramTrades::new(code, today)),
         sample(StockProgramDaily::new(code, today)),
@@ -414,10 +391,14 @@ fn market_samples() -> Vec<Sample> {
         sample(SectorInvestorNet::new(ListedMarket::Kospi, today)),
         sample(ProgramTrendByMinute::new(ListedMarket::Kospi, today)),
         sample(ProgramTrendByDay::new(ListedMarket::Kosdaq, today)),
-        fixture_keys_sample(ThemeGroups::by_change_rate(5, Venue::Combined).unwrap(), "ka90001_synthetic.json"),
-        fixture_keys_sample(ThemeMembers::new("123", 5, Venue::Combined).unwrap(), "ka90002_synthetic.json"),
+        sample_reading(ThemeGroups::by_change_rate(5, Venue::Combined).unwrap(), theme_group_paths),
+        sample_reading(ThemeMembers::new("123", 5, Venue::Combined).unwrap(), theme_member_paths),
         sample(InstitutionForeignStreak::new(StreakSide::Buying, ListedMarket::Kospi)),
         sample(ViTriggeredStocks::KRX_TODAY),
+        sample(StockInvestorChart::new(code, Venue::Combined, today, HistoryInvestorSide::Buy, HistoryInvestorUnit::Amount)),
+        sample(AfterCloseInvestorTrade::new(ListedMarket::Kospi, Venue::Combined, HistoryInvestorSide::Buy, HistoryInvestorUnit::Amount)),
+        sample(DailyStockPrice::new(code, today)),
+        sample(StockProgramStatus::new(today, ListedMarket::Kospi, Venue::Combined)),
     ]
 }
 
@@ -450,12 +431,19 @@ fn our_trs() -> BTreeMap<&'static str, &'static str> {
     market.chain(trading).collect()
 }
 
-fn enum_variants(relative_path: &str, name: &str) -> BTreeSet<String> {
-    let source = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(relative_path)).expect("열거형이 있는 소스를 읽는다");
-    let declaration = format!("pub enum {name} {{");
-    let body = &source[source.find(&declaration).unwrap_or_else(|| panic!("{relative_path}에 {declaration}가 없다")) + declaration.len()..];
-    let body = &body[..body.find("\n}").unwrap()];
-    body.lines().map(str::trim).filter(|line| !line.is_empty() && !line.starts_with("//") && !line.starts_with('#')).map(|line| line.trim_end_matches(',').to_owned()).collect()
+fn enum_variants(source: &str, name: &str) -> BTreeSet<String> {
+    let file = syn::parse_file(source).expect("열거형이 있는 소스를 문법대로 읽는다");
+    file.items
+        .iter()
+        .find_map(|item| match item {
+            syn::Item::Enum(declared) if declared.ident == name => Some(declared.variants.iter().map(|variant| variant.ident.to_string()).collect()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("열거형 {name}이 소스에 없다"))
+}
+
+fn api_id_source() -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(API_ID_SOURCE)).expect("열거형이 있는 소스를 읽는다")
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -475,7 +463,11 @@ struct Known {
 
 const SHARED_CHART_ROW: &str = "일·주·월·연봉과 분봉이 같은 ChartRow를 쓴다. 시각 필드는 RowTime이 고르고 trde_prica는 일봉 해석만 읽으며 모든 필드가 serde(default)라 없어도 안전하다";
 
+const OPTIONAL_BOOK_FIELD: &str = "호가 해석이 읽지만 ka10004 명세 응답에 없다. 선택 칸이라 없으면 예상 체결을 비운다. 명세 불일치로 보고한다";
+
 const KNOWN: &[Known] = &[
+    Known { tr: "ka10004", kind: Kind::UndocumentedResponseField, field: "exp_cntr_pric", reason: OPTIONAL_BOOK_FIELD },
+    Known { tr: "ka10004", kind: Kind::UndocumentedResponseField, field: "exp_cntr_qty", reason: OPTIONAL_BOOK_FIELD },
     Known {
         tr: "ka20003",
         kind: Kind::UndocumentedRequestField,
@@ -506,6 +498,11 @@ const KNOWN: &[Known] = &[
     Known { tr: "ka20007", kind: Kind::UndocumentedResponseField, field: "inds_stk_pole_qry.cntr_tm", reason: SHARED_CHART_ROW },
     Known { tr: "ka20008", kind: Kind::UndocumentedResponseField, field: "inds_mth_pole_qry.cntr_tm", reason: SHARED_CHART_ROW },
     Known { tr: "ka20019", kind: Kind::UndocumentedResponseField, field: "inds_yr_pole_qry.cntr_tm", reason: SHARED_CHART_ROW },
+];
+
+const OFFICIAL_RULES_ABSENT_FROM_SPEC: &[(u16, &str)] = &[
+    (1518, "연속조회 키 형식 오류. 공식 오류코드 목록(error_codes)에 없고 return_msg의 [1518:...] 꼴로만 온다. 직결 엔진 시험(direct-engine scenarios)이 이 응답을 다룬다"),
+    (1904, "NXT 주문 불가 종목. 공식 오류코드 목록(error_codes)에 없고 return_msg의 [1904:...] 꼴로만 온다. 직결 엔진이 중립 문구로 바꿔 화면에 보인다(docs/vault.md)"),
 ];
 
 fn key(tr: &str, kind: Kind, field: &str) -> String {
@@ -541,15 +538,20 @@ fn every_official_rest_rule_in_the_code_table_is_in_the_spec() {
         })
         .filter(|code| !spec().error_codes.contains(code))
         .collect();
-    assert!(invented.is_empty(), "Official이라 적었지만 공식 오류코드 목록에 없다: {invented:?}");
+    let explained: Vec<u16> = OFFICIAL_RULES_ABSENT_FROM_SPEC.iter().map(|(code, _)| *code).collect();
+    let unexplained: Vec<u16> = invented.iter().copied().filter(|code| !explained.contains(code)).collect();
+    let stale: Vec<u16> = explained.iter().copied().filter(|code| !invented.contains(code)).collect();
+    assert!(unexplained.is_empty(), "Official이라 적었지만 공식 오류코드 목록에 없다(고치거나 이유와 함께 OFFICIAL_RULES_ABSENT_FROM_SPEC에 둔다): {unexplained:?}");
+    assert!(stale.is_empty(), "OFFICIAL_RULES_ABSENT_FROM_SPEC에 있지만 이제 명세에 있거나 표에 없다(지운다): {stale:?}");
 }
 
 #[test]
 fn every_tr_variant_is_covered_by_this_contract() {
-    let market_declared = enum_variants("src/kiwoom/api.rs", "ApiId");
+    let source = api_id_source();
+    let market_declared = enum_variants(&source, "ApiId");
     let market_covered: BTreeSet<String> = samples().iter().map(|sample| sample.api).chain(MARKET_TRS_WITHOUT_REQUEST_TYPE).map(|api| format!("{api:?}")).collect();
     assert_eq!(market_declared, market_covered, "ApiId 변종과 이 시험이 다루는 TR이 다르다. 새 TR은 샘플 요청을 market_samples에 더한다");
-    let trading_declared = enum_variants("src/trading/tr.rs", "TradingApiId");
+    let trading_declared = enum_variants(&source, "TradingApiId");
     let trading_covered: BTreeSet<String> = TRADING_TRS.iter().map(|api| format!("{api:?}")).collect();
     assert_eq!(trading_declared, trading_covered, "TradingApiId 변종과 TRADING_TRS가 다르다");
 }
@@ -615,10 +617,7 @@ fn response_field_names_we_read_are_documented_in_the_spec() {
     let mut found = BTreeSet::new();
     for sample in samples() {
         let tr = &spec().trs[sample.api.as_str()];
-        let Some(paths) = response_paths(sample) else {
-            continue;
-        };
-        for path in undocumented_response_paths(tr, &paths) {
+        for path in undocumented_response_paths(tr, &(sample.read)()) {
             found.insert(key(sample.api.as_str(), Kind::UndocumentedResponseField, path));
         }
     }
@@ -629,21 +628,15 @@ fn response_field_names_we_read_are_documented_in_the_spec() {
 fn response_types_expose_their_fields_and_list_rows() {
     let mut found = BTreeSet::new();
     for sample in samples() {
-        let ResponseSource::Declared(declared) = &sample.response else {
-            continue;
-        };
         let tr = &spec().trs[sample.api.as_str()];
-        let declared = declared();
-        if !declared.iter().any(|entry| entry.path.is_empty()) {
+        let paths = (sample.read)();
+        if paths.is_empty() {
             found.insert(key(sample.api.as_str(), Kind::ResponseNotReadable, "(최상위)"));
         }
-        for entry in &declared {
-            for field in entry.fields {
-                let path: Vec<&str> = entry.path.iter().copied().chain([*field]).collect();
-                let is_list = tr.response.get(&path.join(".")).is_some_and(|spec_field| spec_field.kind == "LIST");
-                if is_list && !declared.iter().any(|row| row.path == path) {
-                    found.insert(key(sample.api.as_str(), Kind::ResponseNotReadable, &path.join(".")));
-                }
+        for path in &paths {
+            let is_list = tr.response.get(path).is_some_and(|spec_field| spec_field.kind == "LIST");
+            if is_list && !paths.iter().any(|row| row.strip_prefix(path.as_str()).is_some_and(|rest| rest.starts_with('.'))) {
+                found.insert(key(sample.api.as_str(), Kind::ResponseNotReadable, path));
             }
         }
     }
@@ -669,14 +662,35 @@ fn the_declared_fields_of_a_response_type_follow_its_lists() {
     assert!(rows.fields.contains(&"cur_prc") && rows.fields.contains(&"open_pric"));
 }
 
+fn assert_reads(paths: &BTreeSet<String>, names: &[&str]) {
+    for name in names {
+        assert!(paths.contains(*name), "{name}\n{paths:?}");
+    }
+}
+
 #[test]
-fn the_fixture_readers_see_the_fields_the_parsers_use() {
-    let book = read_fields::<wire::StockOrderBookResponse>(&fixture_body("ka10004_005930_AL.json"));
-    for name in ["bid_req_base_tm", "sel_fpr_bid", "sel_fpr_req", "buy_10th_pre_bid", "tot_sel_req", "tot_buy_req"] {
-        assert!(book.contains(name), "{name}\n{book:?}");
-    }
-    let quotes = read_fields::<wire::StockQuotesResponse>(&fixture_body("ka10095_synthetic.json"));
-    for name in ["atn_stk_infr", "atn_stk_infr.stk_cd", "atn_stk_infr.cur_prc", "atn_stk_infr.base_pric"] {
-        assert!(quotes.contains(name), "{name}\n{quotes:?}");
-    }
+fn the_readers_see_every_field_the_hand_written_and_defaulted_parsers_use() {
+    assert_reads(&order_book_paths(), &["bid_req_base_tm", "sel_fpr_bid", "sel_10th_pre_req", "buy_10th_pre_bid", "tot_sel_req", "ovt_sel_req", "ovt_buy_req", "exp_cntr_pric", "exp_cntr_qty"]);
+    assert_reads(&quote_paths(), &["atn_stk_infr", "atn_stk_infr.stk_cd", "atn_stk_infr.base_pric", "atn_stk_infr.pred_pre_sig", "atn_stk_infr.trde_prica"]);
+    assert_reads(&theme_group_paths(), &["thema_grp", "thema_grp.thema_grp_cd", "thema_grp.main_stk"]);
+    assert_reads(&theme_member_paths(), &["flu_rt", "dt_prft_rt", "thema_comp_stk.stk_cd", "thema_comp_stk.dt_prft_rt_n"]);
+}
+
+#[test]
+#[should_panic(expected = "필드를 끝까지 알아내지 못했다")]
+fn a_response_type_whose_fields_cannot_be_walked_fails_instead_of_passing_empty() {
+    declared_paths::<wire::StockOrderBookResponse>();
+}
+
+#[test]
+fn section_headers_in_the_spec_are_not_fields() {
+    let fields = &spec().trs["ka10173"].response;
+    assert!(fields.contains_key("data.jmcode"), "{:?}", fields.keys().collect::<Vec<_>>());
+    assert!(!fields.contains_key("조회 데이터") && !fields.contains_key("실시간 데이터"));
+}
+
+#[test]
+fn enum_variants_survive_comments_attributes_and_visibility_changes() {
+    let source = "pub(crate) enum ApiId {\n    /// 설명\n    Au10001, // 줄 끝 설명\n    #[cfg_attr(\n        test,\n        allow(dead_code)\n    )]\n    Ka10099,\n}\n";
+    assert_eq!(enum_variants(source, "ApiId"), ["Au10001", "Ka10099"].map(String::from).into());
 }

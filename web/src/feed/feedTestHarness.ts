@@ -37,6 +37,7 @@ export function createConnectedFeedHarness(options?: {
   let ticketCalls = 0;
   const timers: { at: number; run: () => void; live: boolean }[] = [];
   const sockets: { readonly sent: FeedClientMessage[]; readonly on: HubSocketEvents }[] = [];
+  const pendingTickets = new Set<Promise<void>>();
   const hub = new FeedHub({
     connect: (_url, on) => {
       const sent: FeedClientMessage[] = [];
@@ -81,7 +82,14 @@ export function createConnectedFeedHarness(options?: {
       onLeave: (handler) => onLeave.push(handler),
       every: () => {},
     };
-    const feed = new HubFeed(worker, ticket, page);
+    const trackedTicket = () => {
+      const promise = ticket();
+      const settled = promise.then(() => undefined, () => undefined);
+      pendingTickets.add(settled);
+      void settled.finally(() => pendingTickets.delete(settled));
+      return promise;
+    };
+    const feed = new HubFeed(worker, trackedTicket, page);
     return {
       feed,
       hide: () => {
@@ -119,8 +127,10 @@ export function createConnectedFeedHarness(options?: {
       }
     },
     flush: async () => {
-      await Promise.resolve();
-      await Promise.resolve();
+      while (pendingTickets.size > 0) {
+        await Promise.all([...pendingTickets]);
+        await new Promise<void>((resolve) => queueMicrotask(resolve));
+      }
     },
     hide: primary.hide,
     show: primary.show,

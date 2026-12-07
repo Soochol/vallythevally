@@ -14,6 +14,7 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { AxisLabelCache } from "./axisLabelCache";
+import { PriceAlertLines } from "./priceAlertLines";
 import { AXIS_WIDTH, axisPriceFormat, invalidateAxisMeasureCache, priceAxisWidth, snapAxisWidth, type AxisGeometry } from "./axisFormat";
 import type { LastPriceHost } from "./lastPriceTag";
 import { SavedMode } from "../features/grid/savedMode";
@@ -813,9 +814,28 @@ export class ChartController {
     this.renderLegend();
   }
 
+  private readonly priceAlertLines = new PriceAlertLines();
+
+  setPriceAlerts(prices: readonly number[]): void {
+    if (this.disposed) return;
+    this.priceAlertLines.setPrices(prices, this.main.api, this.tokens.accent, this.el);
+  }
+
   /** 같은 봉 열을 처음부터 다시 받는다(오류 뒤 `다시 시도`). */
   reload(): void {
     if (!this.view) return;
+    if (this.tickReplay !== null) {
+      if (!isMinutePeriod(this.view.period)) return;
+      const reloadPrior = !this.tickReplay.isArchive && this.tickReplay.priorBars.length === 0;
+      if (reloadPrior) {
+        this.feed.reload();
+      }
+      this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
+      if (this.ready === null && (reloadPrior || this.tickReplay.isArchive)) {
+        this.onStatus({ kind: "loading" });
+      }
+      return;
+    }
     this.jumpToken++;
     this.enteringJump = null;
     this.exitingJump = null;
@@ -879,6 +899,7 @@ export class ChartController {
     this.indicators.setTheme();
     this.compare.setTheme();
     this.daySeparators.sync();
+    this.priceAlertLines.sync(this.main.api, this.tokens.accent, this.el);
     this.requestLegendSources("indicators", "compare");
     this.renderLegend();
   }
@@ -954,6 +975,9 @@ export class ChartController {
     });
     if (this.tickReplay === active) {
       this.tickReplay = { ...active, unsub };
+      if (config.isArchive && this.ready === null && this.view !== null && isMinutePeriod(this.view.period)) {
+        this.onStatus({ kind: "loading" });
+      }
     } else {
       unsub();
     }
@@ -1403,6 +1427,7 @@ export class ChartController {
       this.main = addMainSeries(this.chart, this.view?.settings.style ?? "candle", this.tokens, isIndex, this.lastPriceHost, this.priceAxisGeometry());
       this.chart.removeSeries(replaced.api);
       this.indicators.attachMainSeries(this.main.api);
+      this.priceAlertLines.reattach(this.main.api, this.tokens.accent, this.el);
       this.extensions.forEach((ext) => ext.reattach());
       this.notifyDrawingTargets();
       this.setBars(this.bars);
@@ -1543,6 +1568,7 @@ export class ChartController {
       this.requestLegendSources("base", "indicators", "compare");
     }
     this.refreshReady();
+    if (!tail && prev.length === 0 && next.length > 0) this.notifyViewport();
   }
 
   private onConnection(c: Connection): void {
@@ -1856,6 +1882,8 @@ export class ChartController {
           priorBars: displayBars(raw),
           priorPeriod: this.tickReplay.priorPeriod ?? this.view.period,
         };
+        this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
+      } else if (this.ready === null) {
         this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
       } else {
         this.updateIntradayEnd();
@@ -2857,7 +2885,18 @@ export class ChartController {
   private onFailed(error: ApiRequestError, clearRaw = true): void {
     const leavingJump = this.returningToLive || this.exitingJump !== null;
     this.returningToLive = false;
-    if (this.tickReplay !== null) return;
+    if (this.tickReplay !== null) {
+      if (
+        this.ready === null
+        && !this.tickReplay.isArchive
+        && this.tickReplay.priorBars.length === 0
+        && this.view !== null
+        && isMinutePeriod(this.view.period)
+      ) {
+        this.onStatus({ kind: "error", error });
+      }
+      return;
+    }
     if (this.pendingKeep !== null && this.feed.activeDate !== null) {
       this.fallbackPendingKeep(this.pendingKeep, "failed");
       return;

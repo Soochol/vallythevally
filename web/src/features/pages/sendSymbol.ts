@@ -1,18 +1,28 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router";
-import { type SymbolTarget, useLayoutStore } from "../../stores/layout";
+import type { LinkColor } from "../../api/generated/LinkColor";
+import { resolveChartTarget, type SymbolTarget, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { useUiStore } from "../../stores/ui";
 import { pathOfPage } from "../page-rail/pages";
+import { getWorkspaceSurface } from "../surface/workspaceSurface";
+
+export function resolvePageTargetLink(): LinkColor | null {
+  const { layout, lastUsedLink, lockedWindows } = useLayoutStore.getState();
+  const { activeCell } = useSelectionStore.getState();
+  const target = resolveChartTarget(layout, lockedWindows, lastUsedLink, activeCell);
+  return target.kind === "link" ? target.link : null;
+}
 
 export function sendSymbolToLinkedChart(target: SymbolTarget, navigate: (to: string) => void): void {
+  if (getWorkspaceSurface().openStock(target)) return;
   linkSymbol(target);
   navigate(pathOfPage("workspace"));
 }
 
 export function linkSymbol(target: SymbolTarget): void {
   const { activeCell, showToast } = useSelectionStore.getState();
-  const { notice } = useLayoutStore.getState().sendSymbolToLink(useUiStore.getState().prefs.pageLink, activeCell, target);
+  const { lastUsedLink, sendSymbolToChart } = useLayoutStore.getState();
+  const { notice } = sendSymbolToChart(lastUsedLink, activeCell, target);
   if (notice) showToast(notice);
 }
 

@@ -274,6 +274,12 @@ export const WhaleIcon = ({ size }: P) => (
     <circle cx="9.5" cy="12.5" r="0.8" fill="currentColor" stroke="none" />
   </Icon>
 );
+export const PortfolioIcon = ({ size }: P) => (
+  <Icon size={size}>
+    <rect x="3" y="7" width="18" height="12" rx="2" />
+    <path d="M9 7V5h6v2M3 12h18" />
+  </Icon>
+);
 export const ScannerIcon = ({ size }: P) => (
   <Icon size={size}>
     <circle cx="12" cy="12" r="8" />
@@ -341,6 +347,9 @@ export const DockIcon = ({ size = 16 }: P) => (
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <path d="M3 9h18M8 9v11" />
   </Icon>
+);
+export const TidyIcon = ({ size = 14 }: P) => (
+  <Icon size={size} path="M4 4h6v16H4zM14 4h6v7h-6zM14 15h6v5h-6z" />
 );
 export const MinimizeIcon = ({ size = 16 }: P) => <Icon size={size} path="M5 19h14" />;
 export const CheckCircleIcon = ({ size = 16 }: P) => (

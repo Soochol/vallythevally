@@ -2,14 +2,13 @@ import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { BookReplayDay } from "../src/api/generated/BookReplayDay";
 import type { BookReplayProgramDay } from "../src/api/generated/BookReplayProgramDay";
-import type { BookReplayTrades } from "../src/api/generated/BookReplayTrades";
+import type { BookReplayTradesDay } from "../src/api/generated/BookReplayTradesDay";
 import type { BrokerDay } from "../src/api/generated/BrokerDay";
 import type { ClientMessage } from "../src/api/generated/ClientMessage";
 import type { FeedBrokers } from "../src/api/generated/FeedBrokers";
 import type { FeedKind } from "../src/api/generated/FeedKind";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { OrderBook } from "../src/api/generated/OrderBook";
-import type { Venue } from "../src/api/generated/Venue";
 import { toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
 import { daySummaryOf } from "./fixtures/scenario";
@@ -54,21 +53,17 @@ const REPLAY_BOOK_DAY: BookReplayDay = {
   trades: [[540, secOf(9, 2, 10), 71_200, 25]],
 };
 
-const REPLAY_TRADES_ALL: BookReplayTrades = {
+const REPLAY_TRADES_DAY: BookReplayTradesDay = {
   symbol: CODE,
   date: DATE,
   coverage: "collected",
   previousClose: 71_000,
-  venue: "combined",
+  nxtEnabled: true,
   gaps: [GAP_RANGE],
-  cumVolume: 3_500,
-  cumBuyQty: 2_500,
-  cumSellQty: 1_000,
-  strength: 250,
   trades: [
-    { secondOfDay: secOf(9, 4, 20), price: 71_200, quantity: 2_000, side: "buy", venue: "krx" },
-    { secondOfDay: secOf(9, 3, 10), price: 71_100, quantity: 600, side: "sell", venue: "nxt" },
-    { secondOfDay: secOf(9, 1, 5), price: 71_000, quantity: 10, side: "buy", venue: "krx" },
+    [secOf(9, 1, 5), 71_000, 100, 1, 1],
+    [secOf(9, 3, 10), 71_100, 1_000, -1, 2],
+    [secOf(9, 4, 20), 71_200, 2_400, 1, 1],
   ],
 };
 
@@ -271,7 +266,7 @@ test("호가 복기 ON 후 봉을 가리키면 4창이 동기화되고 4종 실�
   seedFourWindowLayout(scenario);
   seedBaseMarket(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: REPLAY_BOOK_DAY });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades`, { body: REPLAY_TRADES_ALL });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, { body: REPLAY_TRADES_DAY });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/program`, { body: REPLAY_PROGRAM_DAY });
 
   await page.goto("/");
@@ -338,7 +333,7 @@ test("호가 복기를 끄면 4창의 실시간 WS가 복원되고 새 라이브
   seedFourWindowLayout(scenario);
   seedBaseMarket(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: REPLAY_BOOK_DAY });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades`, { body: REPLAY_TRADES_ALL });
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, { body: REPLAY_TRADES_DAY });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/program`, { body: REPLAY_PROGRAM_DAY });
 
   await page.goto("/");
@@ -478,10 +473,10 @@ test("진행 중 봉, 수집 끊김, 미수집 종목 상태에서 4창이 일�
       ? { symbol: CODE, date: DATE, coverage: "symbol_not_collected", previousClose: null, covered: [], books: [], trades: [] }
       : REPLAY_BOOK_DAY,
   }));
-  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades`, () => ({
+  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, () => ({
     body: uncollectedState.active
-      ? { symbol: CODE, date: DATE, coverage: "symbol_not_collected", previousClose: null, venue: "combined", gaps: [], cumVolume: 0, cumBuyQty: 0, cumSellQty: 0, strength: null, trades: [] }
-      : REPLAY_TRADES_ALL,
+      ? { symbol: CODE, date: DATE, coverage: "symbol_not_collected", previousClose: null, nxtEnabled: true, gaps: [], trades: [] }
+      : REPLAY_TRADES_DAY,
   }));
   scenario.on((url) => url.pathname === `/api/symbols/${CODE}/book-replay/program`, () => ({
     body: uncollectedState.active
@@ -525,30 +520,16 @@ test("진행 중 봉, 수집 끊김, 미수집 종목 상태에서 4창이 일�
   await pollSaved(() => activeFeedSubs(scenario, "brokers")).toHaveLength(0);
 });
 
-test("복기 중 체결창 최소 금액 필터와 거래소 전환이 쿼리 파라미터와 행·배지를 갱신한다", async ({ page, scenario }) => {
+test("복기 중 체결창 최소 금액 필터와 거래소 전환이 하루치 캐시에서 즉시 행·배지를 갱신한다", async ({ page, scenario }) => {
   seedFourWindowLayout(scenario);
   seedBaseMarket(scenario);
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, { body: REPLAY_BOOK_DAY });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/program`, { body: REPLAY_PROGRAM_DAY });
 
-  const queries: { venue: string | null; minWon: string | null; untilSec: string | null }[] = [];
-  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades`, (request) => {
-    const params = new URL(request.url()).searchParams;
-    const requestedVenue = (params.get("venue") ?? "combined") as Venue;
-    const minWon = Number(params.get("minWon") ?? "0");
-    queries.push({ venue: params.get("venue"), minWon: params.get("minWon"), untilSec: params.get("untilSec") });
-
-    const effectiveVenue: Venue = requestedVenue === "nxt" ? "combined" : requestedVenue;
-    const filtered = REPLAY_TRADES_ALL.trades.filter(
-      (row) => (effectiveVenue === "combined" || row.venue === effectiveVenue) && row.price * row.quantity >= minWon,
-    );
-    return {
-      body: {
-        ...REPLAY_TRADES_ALL,
-        venue: effectiveVenue,
-        trades: filtered,
-      },
-    };
+  let tradesDayRequests = 0;
+  scenario.on((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, () => {
+    tradesDayRequests += 1;
+    return { body: { ...REPLAY_TRADES_DAY, nxtEnabled: false } };
   });
 
   await page.goto("/");
@@ -559,32 +540,32 @@ test("복기 중 체결창 최소 금액 필터와 거래소 전환이 쿼리 �
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(3);
   await expect(tradesWin(page).getByTestId("trade-integrated-only")).toHaveCount(0);
+  await pollSaved(() => tradesDayRequests).toBe(1);
 
   const minGroup = tradesWin(page).getByRole("group", { name: "최소 체결 금액" });
   await minGroup.getByRole("button", { name: "3천만" }).click();
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(2);
-  await pollSaved(() => queries.some((q) => q.minWon === "30000000" && q.venue === "combined")).toBe(true);
 
   await minGroup.getByRole("button", { name: "1억" }).click();
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(1);
-  await pollSaved(() => queries.some((q) => q.minWon === "100000000")).toBe(true);
 
   await minGroup.getByRole("button", { name: "전체" }).click();
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(3);
 
   await pickDesktopVenue(page, "KRX");
+  await hoverBar(page, at(9, 0));
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(2);
   await expect(tradesWin(page).getByTestId("trade-integrated-only")).toHaveCount(0);
-  await pollSaved(() => queries.some((q) => q.venue === "krx")).toBe(true);
   await pollSaved(() => activeFeedSubs(scenario, "trades")).toHaveLength(0);
 
   await pickDesktopVenue(page, "NXT");
+  await hoverBar(page, at(9, 0));
   await expect(tradesWin(page)).toHaveAttribute("data-replay", "past");
   await expect(tradesWin(page).getByTestId("trade-integrated-only")).toHaveText("통합 기준");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(3);
-  await pollSaved(() => queries.some((q) => q.venue === "nxt")).toBe(true);
   await pollSaved(() => activeFeedSubs(scenario, "trades")).toHaveLength(0);
+  expect(tradesDayRequests).toBe(1);
 });
 
 test("과거일 복기에서 체결창과 프로그램 체결창이 수집 기준가로 가격 색상을 적용한다", async ({ page, scenario }) => {
@@ -606,15 +587,15 @@ test("과거일 복기에서 체결창과 프로그램 체결창이 수집 기�
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
     body: { ...REPLAY_BOOK_DAY, date: "20261122", previousClose: 120_000 },
   });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades`, {
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, {
     body: {
-      ...REPLAY_TRADES_ALL,
+      ...REPLAY_TRADES_DAY,
       date: "20261122",
       previousClose: 120_000,
       gaps: [],
       trades: [
-        { secondOfDay: secOf(9, 4, 20), price: 120_200, quantity: 100, side: "buy", venue: "krx" },
-        { secondOfDay: secOf(9, 3, 10), price: 119_800, quantity: 100, side: "sell", venue: "krx" },
+        [secOf(9, 3, 10), 119_800, 100, -1, 1],
+        [secOf(9, 4, 20), 120_200, 100, 1, 1],
       ],
     },
   });
@@ -669,8 +650,8 @@ test("첫 수집일 이전 봉을 가리키면 호가·체결·프로그램·거
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay`, {
     body: { symbol: CODE, date: "20261122", coverage: "day_not_collected", previousClose: null, covered: [], books: [], trades: [] },
   });
-  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades`, {
-    body: { symbol: CODE, date: "20261122", coverage: "day_not_collected", previousClose: null, venue: "combined", gaps: [], cumVolume: 0, cumBuyQty: 0, cumSellQty: 0, strength: null, trades: [] },
+  scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/trades-day`, {
+    body: { symbol: CODE, date: "20261122", coverage: "day_not_collected", previousClose: null, nxtEnabled: true, gaps: [], trades: [] },
   });
   scenario.reply((url) => url.pathname === `/api/symbols/${CODE}/book-replay/program`, {
     body: { symbol: CODE, date: "20261122", coverage: "day_not_collected", previousClose: null, gaps: [], rows: [] },

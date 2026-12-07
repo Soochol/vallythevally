@@ -13,6 +13,14 @@ export interface LayoutPreviewEntry {
   readonly placement: Placement;
 }
 
+export type HoveredLayoutPreview =
+  | { readonly status: "idle" }
+  | { readonly status: "loading" }
+  | { readonly status: "ready"; readonly entry: LayoutPreviewEntry }
+  | { readonly status: "error" };
+
+type RequestOutcome = { readonly key: string; readonly status: "ready" | "error" };
+
 const previewCache = new Map<string, LayoutPreviewEntry>();
 
 export function clearLayoutPreviewCache() {
@@ -32,18 +40,20 @@ export function useHoveredLayoutPreview(options: {
   target: LayoutSummary | null;
   currentId: string;
   fetcher?: (id: string, signal?: AbortSignal) => Promise<Layout>;
-}): LayoutPreviewEntry | null {
+}): HoveredLayoutPreview {
   const { active, target, currentId, fetcher = fetchLayout } = options;
   const targetId = active && target && target.id !== currentId ? target.id : null;
   const targetUpdatedAt = targetId !== null && target ? target.updatedAt : null;
+  const requestKey = targetId !== null && targetUpdatedAt !== null ? `${targetId}:${targetUpdatedAt}` : null;
 
   const cached = targetId !== null ? previewCache.get(targetId) : undefined;
   const freshCached = cached && cached.updatedAt === targetUpdatedAt ? cached : null;
 
-  const [loaded, setLoaded] = useState<{ id: string; entry: LayoutPreviewEntry } | null>(null);
+  const [outcome, setOutcome] = useState<RequestOutcome | null>(null);
 
   useEffect(() => {
-    if (targetId === null || targetUpdatedAt === null || freshCached !== null) return;
+    setOutcome((prev) => (prev && prev.key !== requestKey ? null : prev));
+    if (targetId === null || targetUpdatedAt === null || requestKey === null || freshCached !== null) return;
     let controller: AbortController | null = null;
     const timer = setTimeout(() => {
       controller = new AbortController();
@@ -53,19 +63,22 @@ export function useHoveredLayoutPreview(options: {
           if (signal.aborted) return;
           const entry = toPreviewEntry(targetUpdatedAt, layout);
           previewCache.set(targetId, entry);
-          setLoaded({ id: targetId, entry });
+          setOutcome({ key: requestKey, status: "ready" });
         },
-        () => {},
+        () => {
+          if (signal.aborted) return;
+          setOutcome({ key: requestKey, status: "error" });
+        },
       );
     }, LAYOUT_PREVIEW_DELAY_MS);
     return () => {
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [targetId, targetUpdatedAt, freshCached, fetcher]);
+  }, [targetId, targetUpdatedAt, requestKey, freshCached, fetcher]);
 
-  if (targetId === null || targetUpdatedAt === null) return null;
-  if (freshCached) return freshCached;
-  if (loaded && loaded.id === targetId && loaded.entry.updatedAt === targetUpdatedAt) return loaded.entry;
-  return null;
+  if (targetId === null || targetUpdatedAt === null || requestKey === null) return { status: "idle" };
+  if (freshCached) return { status: "ready", entry: freshCached };
+  if (outcome && outcome.key === requestKey && outcome.status === "error") return { status: "error" };
+  return { status: "loading" };
 }

@@ -4,12 +4,15 @@ use std::path::{Path, PathBuf};
 use domain::{KstDate, KstTime, Period, TimeOfDay};
 
 use crate::market_source::stream::TradeSide;
-use crate::micro_series::{BrokerMinuteBucket, ProgramMinuteBucket, TickMinuteBucket, TickTier, classify_tick_tier};
 
 pub const MICRO_MINUTES_FOLDER: &str = "micro-minutes";
 pub const FORMAT_VERSION: u32 = 1;
 pub const DEFAULT_BUCKETS: usize = 64;
 pub const MINUTES_PER_DAY: usize = 1440;
+
+pub const MID_MIN_WON: u64 = 5_000_000;
+pub const LARGE_MIN_WON: u64 = 30_000_000;
+pub const WHALE_MIN_WON: u64 = 100_000_000;
 
 pub const METADATA_FORMAT_VERSION: &str = "vally.format_version";
 pub const METADATA_BUCKET: &str = "vally.bucket";
@@ -31,6 +34,93 @@ pub const COL_PROGRAM_BUY_MILLION_WON: &str = "program_buy_million_won";
 pub const COL_PROGRAM_SELL_MILLION_WON: &str = "program_sell_million_won";
 pub const COL_FOREIGN_EST_NET_QTY: &str = "foreign_est_net_qty";
 pub const COL_TOP5_FOREIGN_NET_QTY: &str = "top5_foreign_net_qty";
+
+const FOREIGN_BROKER_KEYWORDS: &[&str] = &[
+    "모건",
+    "모간",
+    "JP모간",
+    "제이피모간",
+    "골드만",
+    "메릴",
+    "UBS",
+    "유비에스",
+    "씨티",
+    "CLSA",
+    "HSBC",
+    "노무라",
+    "맥쿼리",
+    "다이와",
+    "도이치",
+    "BNP",
+    "SG",
+    "소시에테",
+    "제프리스",
+    "바클레이",
+    "크레디트",
+    "CS",
+    "홍콩상하이",
+    "미즈호",
+    "스탠다드",
+    "CIMB",
+];
+
+pub fn is_foreign_broker_name(name: &str) -> bool {
+    let normalized: String = name
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && *ch != '.')
+        .collect::<String>()
+        .to_uppercase();
+    FOREIGN_BROKER_KEYWORDS.iter().any(|kw| normalized.contains(kw))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TickTier {
+    Retail,
+    Mid,
+    Large,
+    Whale,
+}
+
+pub fn classify_tick_tier(value_won: u64) -> TickTier {
+    if value_won >= WHALE_MIN_WON {
+        TickTier::Whale
+    } else if value_won >= LARGE_MIN_WON {
+        TickTier::Large
+    } else if value_won >= MID_MIN_WON {
+        TickTier::Mid
+    } else {
+        TickTier::Retail
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BrokerMinuteBucket {
+    pub minute_unix: i64,
+    pub foreign_est_net_qty: Option<i64>,
+    pub top5_foreign_net_qty: i64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TickMinuteBucket {
+    pub minute_unix: i64,
+    pub whale_won: i128,
+    pub large_won: i128,
+    pub mid_won: i128,
+    pub retail_won: i128,
+    pub total_traded_won: u128,
+    pub tick_count: u64,
+    pub buy_vol: u64,
+    pub sell_vol: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProgramMinuteBucket {
+    pub minute_unix: i64,
+    pub net_buy_amount_million_won: i64,
+    pub net_buy_qty: i64,
+    pub buy_amount_million_won: u64,
+    pub sell_amount_million_won: u64,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColumnType {
@@ -66,55 +156,14 @@ pub const SCHEMA_COLUMNS: [ColumnSpec; 16] = [
     ColumnSpec { name: COL_TOP5_FOREIGN_NET_QTY, data_type: ColumnType::Int64, nullable: true, delta_encoded: true },
 ];
 
-pub const DELTA_ENCODED_COLUMNS: [&str; 15] = [
-    COL_MINUTE,
-    COL_TRADES,
-    COL_BUY_VOLUME,
-    COL_SELL_VOLUME,
-    COL_TOTAL_TRADED_WON,
-    COL_WHALE_NET_WON,
-    COL_LARGE_NET_WON,
-    COL_MID_NET_WON,
-    COL_RETAIL_NET_WON,
-    COL_PROGRAM_NET_BUY_QTY,
-    COL_PROGRAM_NET_BUY_MILLION_WON,
-    COL_PROGRAM_BUY_MILLION_WON,
-    COL_PROGRAM_SELL_MILLION_WON,
-    COL_FOREIGN_EST_NET_QTY,
-    COL_TOP5_FOREIGN_NET_QTY,
-];
+pub fn is_delta_encoded(column_name: &str) -> bool {
+    SCHEMA_COLUMNS.iter().any(|col| col.name == column_name && col.delta_encoded)
+}
 
-pub const ALL_COLUMNS: [&str; 16] = [
-    COL_SYMBOL,
-    COL_MINUTE,
-    COL_TRADES,
-    COL_BUY_VOLUME,
-    COL_SELL_VOLUME,
-    COL_TOTAL_TRADED_WON,
-    COL_WHALE_NET_WON,
-    COL_LARGE_NET_WON,
-    COL_MID_NET_WON,
-    COL_RETAIL_NET_WON,
-    COL_PROGRAM_NET_BUY_QTY,
-    COL_PROGRAM_NET_BUY_MILLION_WON,
-    COL_PROGRAM_BUY_MILLION_WON,
-    COL_PROGRAM_SELL_MILLION_WON,
-    COL_FOREIGN_EST_NET_QTY,
-    COL_TOP5_FOREIGN_NET_QTY,
-];
-
-const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
-const FNV_PRIME: u64 = 0x0100_0000_01b3;
 const DAY_MILLIS: i64 = 86_400_000;
 
 pub fn bucket_of(symbol: &str, buckets: usize) -> usize {
-    assert!(buckets > 0, "버킷 수는 1 이상이어야 합니다");
-    let mut hash = FNV_OFFSET_BASIS;
-    for byte in symbol.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(FNV_PRIME);
-    }
-    (hash % buckets as u64) as usize
+    super::fnv1a_bucket(symbol, buckets)
 }
 
 pub fn bucket_file_name(bucket: usize) -> String {
@@ -165,17 +214,6 @@ pub struct ProgramMinuteSummary {
     pub sell_million_won: i64,
 }
 
-impl ProgramMinuteSummary {
-    pub fn from_raw(net_buy_qty: i64, net_buy_million_won: i64, buy_million_won: u64, sell_million_won: u64) -> Self {
-        Self {
-            net_buy_qty,
-            net_buy_million_won,
-            buy_million_won: clamp_u64_to_i64(buy_million_won),
-            sell_million_won: clamp_u64_to_i64(sell_million_won),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BrokerMinuteSummary {
     pub foreign_est_net_qty: Option<i64>,
@@ -191,44 +229,6 @@ pub struct MicroMinuteRow {
     pub broker: Option<BrokerMinuteSummary>,
 }
 
-impl MicroMinuteRow {
-    pub fn minute_unix(&self, day_start_sec: i64) -> i64 {
-        day_start_sec + i64::from(self.minute) * 60
-    }
-
-    pub fn tick_bucket(&self, day_start_sec: i64) -> Option<TickMinuteBucket> {
-        (self.tick.trades > 0).then(|| TickMinuteBucket {
-            minute_unix: self.minute_unix(day_start_sec),
-            whale_won: i128::from(self.tick.whale_net_won),
-            large_won: i128::from(self.tick.large_net_won),
-            mid_won: i128::from(self.tick.mid_net_won),
-            retail_won: i128::from(self.tick.retail_net_won),
-            total_traded_won: self.tick.total_traded_won.max(0) as u128,
-            tick_count: self.tick.trades.max(0) as u64,
-            buy_vol: self.tick.buy_volume.max(0) as u64,
-            sell_vol: self.tick.sell_volume.max(0) as u64,
-        })
-    }
-
-    pub fn program_bucket(&self, day_start_sec: i64) -> Option<ProgramMinuteBucket> {
-        self.program.map(|program| ProgramMinuteBucket {
-            minute_unix: self.minute_unix(day_start_sec),
-            net_buy_amount_million_won: program.net_buy_million_won,
-            net_buy_qty: program.net_buy_qty,
-            buy_amount_million_won: program.buy_million_won.max(0) as u64,
-            sell_amount_million_won: program.sell_million_won.max(0) as u64,
-        })
-    }
-
-    pub fn broker_bucket(&self, day_start_sec: i64) -> Option<BrokerMinuteBucket> {
-        self.broker.map(|broker| BrokerMinuteBucket {
-            minute_unix: self.minute_unix(day_start_sec),
-            foreign_est_net_qty: broker.foreign_est_net_qty,
-            top5_foreign_net_qty: broker.top5_foreign_net_qty,
-        })
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DayBounds {
     day_start_sec: i64,
@@ -237,13 +237,17 @@ pub struct DayBounds {
 }
 
 impl DayBounds {
+    pub fn from_date(kst_date: KstDate) -> Self {
+        let day_start_sec = KstTime::from_kst_civil(kst_date, TimeOfDay::MIDNIGHT).unix();
+        let day_start_ms = day_start_sec * 1000;
+        Self { day_start_sec, day_start_ms, day_end_ms: day_start_ms + DAY_MILLIS }
+    }
+
     pub fn parse(date: u32) -> io::Result<Self> {
         let date_text = date.to_string();
         let kst_date = KstDate::parse_yyyymmdd(&date_text)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{date}는 날짜가 아니다")))?;
-        let day_start_sec = KstTime::from_kst_civil(kst_date, TimeOfDay::MIDNIGHT).unix();
-        let day_start_ms = day_start_sec * 1000;
-        Ok(Self { day_start_sec, day_start_ms, day_end_ms: day_start_ms + DAY_MILLIS })
+        Ok(Self::from_date(kst_date))
     }
 
     pub fn day_start_sec(&self) -> i64 {
@@ -260,10 +264,17 @@ impl DayBounds {
         ((bucket - self.day_start_sec) / 60) as usize
     }
 
-    pub fn minute_from_recv_ms(&self, recv_ms: i64) -> Option<usize> {
-        let unix_sec = recv_ms.div_euclid(1000);
+    pub fn minute_from_unix_sec(&self, unix_sec: i64) -> Option<usize> {
         let bucket = Period::M1.trade_bucket(KstTime::from_unix(unix_sec)).start().unix();
-        let offset = bucket - self.day_start_sec;
+        self.minute_index_of_bucket(bucket)
+    }
+
+    pub fn minute_from_recv_ms(&self, recv_ms: i64) -> Option<usize> {
+        self.minute_from_unix_sec(recv_ms.div_euclid(1000))
+    }
+
+    pub fn minute_index_of_bucket(&self, minute_unix: i64) -> Option<usize> {
+        let offset = minute_unix - self.day_start_sec;
         if offset < 0 || offset >= (MINUTES_PER_DAY as i64) * 60 {
             return None;
         }
@@ -272,21 +283,9 @@ impl DayBounds {
 }
 
 #[derive(Clone, Copy, Default)]
-struct TickSlot {
-    whale_won: i128,
-    large_won: i128,
-    mid_won: i128,
-    retail_won: i128,
-    total_traded_won: u128,
-    tick_count: u64,
-    buy_vol: u64,
-    sell_vol: u64,
-}
-
-#[derive(Clone, Copy, Default)]
 struct MinuteSlot {
-    tick: TickSlot,
-    program: Option<ProgramMinuteSummary>,
+    tick: TickMinuteBucket,
+    program: Option<ProgramMinuteBucket>,
     broker: Option<BrokerMinuteSummary>,
 }
 
@@ -309,6 +308,33 @@ impl Default for StockMinuteFolder {
 impl StockMinuteFolder {
     pub fn new() -> Self {
         Self { minutes: vec![MinuteSlot::default(); MINUTES_PER_DAY].into_boxed_slice() }
+    }
+
+    pub fn seed_tick_buckets(&mut self, bounds: DayBounds, buckets: &[TickMinuteBucket]) {
+        for bucket in buckets {
+            if let Some(idx) = bounds.minute_index_of_bucket(bucket.minute_unix) {
+                self.minutes[idx].tick = *bucket;
+            }
+        }
+    }
+
+    pub fn seed_program_buckets(&mut self, bounds: DayBounds, buckets: &[ProgramMinuteBucket]) {
+        for bucket in buckets {
+            if let Some(idx) = bounds.minute_index_of_bucket(bucket.minute_unix) {
+                self.minutes[idx].program = Some(*bucket);
+            }
+        }
+    }
+
+    pub fn seed_broker_buckets(&mut self, bounds: DayBounds, buckets: &[BrokerMinuteBucket]) {
+        for bucket in buckets {
+            if let Some(idx) = bounds.minute_index_of_bucket(bucket.minute_unix) {
+                self.minutes[idx].broker = Some(BrokerMinuteSummary {
+                    foreign_est_net_qty: bucket.foreign_est_net_qty,
+                    top5_foreign_net_qty: bucket.top5_foreign_net_qty,
+                });
+            }
+        }
     }
 
     pub fn add_tick(&mut self, minute_idx: usize, price_won: u64, abs_qty: u64, side: Option<TradeSide>) {
@@ -336,8 +362,21 @@ impl StockMinuteFolder {
         slot.tick_count = slot.tick_count.saturating_add(1);
     }
 
-    pub fn set_program(&mut self, minute_idx: usize, summary: ProgramMinuteSummary) {
-        self.minutes[minute_idx].program = Some(summary);
+    pub fn set_program(
+        &mut self,
+        minute_idx: usize,
+        net_buy_qty: i64,
+        net_buy_amount_million_won: i64,
+        buy_amount_million_won: u64,
+        sell_amount_million_won: u64,
+    ) {
+        self.minutes[minute_idx].program = Some(ProgramMinuteBucket {
+            minute_unix: 0,
+            net_buy_qty,
+            net_buy_amount_million_won,
+            buy_amount_million_won,
+            sell_amount_million_won,
+        });
     }
 
     pub fn add_broker(&mut self, minute_idx: usize, foreign_est_net_qty: Option<i64>, top5_foreign_net_qty: i64) {
@@ -346,6 +385,48 @@ impl StockMinuteFolder {
             foreign_est_net_qty: foreign_est_net_qty.or(prev_est),
             top5_foreign_net_qty,
         });
+    }
+
+    pub fn into_tick_buckets(self, bounds: DayBounds) -> Vec<TickMinuteBucket> {
+        let day_start = bounds.day_start_sec();
+        let mut out = Vec::new();
+        for (minute, slot) in self.minutes.iter().enumerate() {
+            if slot.tick.tick_count == 0 {
+                continue;
+            }
+            out.push(TickMinuteBucket {
+                minute_unix: day_start + (minute as i64) * 60,
+                ..slot.tick
+            });
+        }
+        out
+    }
+
+    pub fn into_program_buckets(self, bounds: DayBounds) -> Vec<ProgramMinuteBucket> {
+        let day_start = bounds.day_start_sec();
+        let mut out = Vec::new();
+        for (minute, slot) in self.minutes.iter().enumerate() {
+            let Some(program) = slot.program else { continue };
+            out.push(ProgramMinuteBucket {
+                minute_unix: day_start + (minute as i64) * 60,
+                ..program
+            });
+        }
+        out
+    }
+
+    pub fn into_broker_buckets(self, bounds: DayBounds) -> Vec<BrokerMinuteBucket> {
+        let day_start = bounds.day_start_sec();
+        let mut out = Vec::new();
+        for (minute, slot) in self.minutes.iter().enumerate() {
+            let Some(broker) = slot.broker else { continue };
+            out.push(BrokerMinuteBucket {
+                minute_unix: day_start + (minute as i64) * 60,
+                foreign_est_net_qty: broker.foreign_est_net_qty,
+                top5_foreign_net_qty: broker.top5_foreign_net_qty,
+            });
+        }
+        out
     }
 
     pub fn into_rows(self, symbol: &str) -> Vec<MicroMinuteRow> {
@@ -367,7 +448,12 @@ impl StockMinuteFolder {
                     mid_net_won: clamp_i128_to_i64(slot.tick.mid_won),
                     retail_net_won: clamp_i128_to_i64(slot.tick.retail_won),
                 },
-                program: slot.program,
+                program: slot.program.map(|program| ProgramMinuteSummary {
+                    net_buy_qty: program.net_buy_qty,
+                    net_buy_million_won: program.net_buy_amount_million_won,
+                    buy_million_won: clamp_u64_to_i64(program.buy_amount_million_won),
+                    sell_million_won: clamp_u64_to_i64(program.sell_amount_million_won),
+                }),
                 broker: slot.broker,
             });
         }
@@ -415,13 +501,15 @@ mod tests {
     }
 
     #[test]
-    fn schema_columns_match_all_and_delta_lists() {
+    fn schema_columns_are_unique_and_delta_flag_matches() {
         let names: Vec<&str> = SCHEMA_COLUMNS.iter().map(|col| col.name).collect();
-        assert_eq!(names, ALL_COLUMNS);
-        let deltas: Vec<&str> = SCHEMA_COLUMNS.iter().filter(|col| col.delta_encoded).map(|col| col.name).collect();
-        assert_eq!(deltas, DELTA_ENCODED_COLUMNS);
-        let unique: BTreeSet<&str> = names.into_iter().collect();
+        let unique: BTreeSet<&str> = names.iter().copied().collect();
         assert_eq!(unique.len(), SCHEMA_COLUMNS.len());
+        assert!(!is_delta_encoded(COL_SYMBOL));
+        for col in &SCHEMA_COLUMNS[1..] {
+            assert!(is_delta_encoded(col.name), "{}", col.name);
+        }
+        assert!(!is_delta_encoded("unknown_column"));
     }
 
     #[test]
@@ -435,22 +523,22 @@ mod tests {
 
         folder.add_tick(m_open, 100_000, 1_500, Some(TradeSide::Buy));
         folder.add_tick(m_open, 100_000, 50, None);
-        folder.set_program(m_open, ProgramMinuteSummary::from_raw(200, 15, 25, 10));
+        folder.set_program(m_open, 200, 15, 25, 10);
         folder.add_broker(m_open, Some(500), 300);
         folder.add_broker(m_open, None, 450);
 
         let rows = folder.into_rows("005930");
         assert_eq!(rows.len(), 1);
         let row = &rows[0];
-        let tick = row.tick_bucket(bounds.day_start_sec()).unwrap();
-        assert_eq!(tick.whale_won, 150_000_000);
-        assert_eq!(tick.total_traded_won, 155_000_000);
-        assert_eq!(tick.tick_count, 2);
-        assert_eq!(tick.buy_vol, 1_500);
-        let prog = row.program_bucket(bounds.day_start_sec()).unwrap();
+        assert_eq!(row.minute, 540);
+        assert_eq!(row.tick.whale_net_won, 150_000_000);
+        assert_eq!(row.tick.total_traded_won, 155_000_000);
+        assert_eq!(row.tick.trades, 2);
+        assert_eq!(row.tick.buy_volume, 1_500);
+        let prog = row.program.unwrap();
         assert_eq!(prog.net_buy_qty, 200);
-        assert_eq!(prog.net_buy_amount_million_won, 15);
-        let broker = row.broker_bucket(bounds.day_start_sec()).unwrap();
+        assert_eq!(prog.net_buy_million_won, 15);
+        let broker = row.broker.unwrap();
         assert_eq!(broker.foreign_est_net_qty, Some(500));
         assert_eq!(broker.top5_foreign_net_qty, 450);
     }

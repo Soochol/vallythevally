@@ -229,7 +229,7 @@ impl Accounts {
 
     fn sync_startup(&self) {
         let (views, kis_views) = (self.ring.views(), self.ring.kis_views());
-        let present: Vec<KeyId> = if views.is_empty() && kis_views.is_empty() { vec![fixed_id()] } else { views.iter().map(|view| view.id.clone()).chain(kis_views.iter().map(|view| view.id.clone())).collect() };
+        let present: Vec<KeyId> = Some(self.ring.key_ids()).filter(|ids| !ids.is_empty()).unwrap_or_else(|| vec![fixed_id()]);
         if let Err(e) = self.store.clear_except(&present) {
             tracing::warn!(error = %e, "목록에서 빠진 키의 주문 사용 칸을 비우지 못했습니다");
         }
@@ -255,7 +255,7 @@ impl Accounts {
         let _one_at_a_time = self.enabling.lock().await;
         let _write = self.services_write.lock().await;
         let (views, kis_views) = (self.ring.views(), self.ring.kis_views());
-        let present: Vec<KeyId> = if views.is_empty() && kis_views.is_empty() { vec![fixed_id()] } else { views.iter().map(|view| view.id.clone()).chain(kis_views.iter().map(|view| view.id.clone())).collect() };
+        let present: Vec<KeyId> = Some(self.ring.key_ids()).filter(|ids| !ids.is_empty()).unwrap_or_else(|| vec![fixed_id()]);
         if let Err(e) = self.store.clear_except_async(&present).await {
             tracing::warn!(error = %e, "목록에서 빠진 키의 주문 사용 칸을 비우지 못했습니다");
         }
@@ -283,6 +283,27 @@ impl Accounts {
         }
     }
 
+    pub fn order_audit_slot(&self) -> crate::order_audit::OrderAuditSlot {
+        self.shared.order_audit.clone()
+    }
+
+    pub async fn revive_order_audit(&self) {
+        if let Err(error) = self.shared.ready().await {
+            tracing::error!(%error, "명령 저널 복구에 실패해 주문 감사 되살리기를 건너뜁니다");
+            return;
+        }
+        if let Some(crate::order_audit::OrderAuditMode::Client(client)) = self.shared.order_audit.mode()
+            && client.signed_in()
+        {
+            super::order_audit::revive_and_flush(client, &self.shared.journal, &self.shared.audit_outbox, &self.shared.clock).await;
+        }
+    }
+
+    pub async fn owns_key_for_account(&self, account_ref: &str) -> bool {
+        let Ok(service) = self.by_ref(Some(account_ref)).await else { return false };
+        self.ring.is_key_owner(&service.key)
+    }
+
     pub fn subscribe_changes(&self) -> broadcast::Receiver<AccountChanged> {
         self.shared.changes.subscribe()
     }
@@ -308,6 +329,7 @@ impl Accounts {
 
     pub async fn readiness(&self, account_ref: &str) -> super::orders::AccountReadiness {
         match self.by_ref(Some(account_ref)).await {
+            Ok(service) if self.ring.unusable(&service.key).is_some() => super::orders::AccountReadiness { available: false, confirm_won: super::orders::DEFAULT_CONFIRM_WON },
             Ok(service) => service.readiness(account_ref).await,
             Err(_) => super::orders::AccountReadiness { available: false, confirm_won: super::orders::DEFAULT_CONFIRM_WON },
         }

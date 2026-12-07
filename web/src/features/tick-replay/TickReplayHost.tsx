@@ -7,18 +7,23 @@ import { activeListWindow } from "../../stores/activeWindow";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import {
-  type ActiveTickReplayState,
   exitActiveReplay,
   playbackModeFromPrefs,
+  type TickReplayTarget,
   useTickReplayStore,
 } from "../../stores/tickReplay";
 import { useBookReplayPref, useVenue } from "../../stores/ui";
-import { filterProgramDays, REPLAY_REASON } from "../book-replay/replay";
+import { filterProgramDays, programAbsenceOf, REPLAY_REASON } from "../book-replay/replay";
 import { resolveHistoryEdge } from "../history-edge/historyEdge";
 import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
 import { useReplayData } from "../replay-core/useReplayData";
+import {
+  getWorkspaceSurface,
+  useWorkspaceReplayCharts,
+  useWorkspaceSurface,
+} from "../surface/workspaceSurface";
 import { shouldStopTickReplayOnLayout } from "./scope";
 import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
@@ -70,21 +75,40 @@ function handleSharedReplayPrefKey(event: KeyboardEvent): boolean {
   return false;
 }
 
-function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplayState }) {
-  const { runId, target } = active;
+function ActiveTickReplayHost({
+  runId,
+  target,
+}: {
+  readonly runId: number;
+  readonly target: TickReplayTarget;
+}) {
   const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
   const data = useReplayData(target.symbol, target.date);
   const layout = useLayoutStore((s) => s.layout);
   const groupSymbols = useLayoutStore((s) => s.groupSymbols);
   const layoutSession = useLayoutStore((s) => s.session);
   const venue = useVenue();
+  const surface = useWorkspaceSurface();
+  const replayCharts = useWorkspaceReplayCharts();
 
+  const targetIsPhoneRef = useRef(
+    getWorkspaceSurface().kind === "phone" && getWorkspaceSurface().chart(target.cellId) !== null,
+  );
   const initialLayoutRef = useRef({ id: layout.id, session: layoutSession, venue });
   const attachedRef = useRef(false);
   const controlUnsubRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const initial = initialLayoutRef.current;
+    if (targetIsPhoneRef.current) {
+      const currentChart = surface.kind === "phone"
+        ? replayCharts.find((chart) => chart.id === target.cellId)
+        : undefined;
+      if (venue !== initial.venue || currentChart === undefined || currentChart.symbol !== target.symbol) {
+        useTickReplayStore.getState().stop();
+      }
+      return;
+    }
     if (
       layout.id !== initial.id
       || layoutSession !== initial.session
@@ -93,7 +117,7 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
     ) {
       useTickReplayStore.getState().stop();
     }
-  }, [layout, groupSymbols, layoutSession, venue, target]);
+  }, [layout, groupSymbols, layoutSession, venue, target, surface, replayCharts]);
 
   useEffect(() => {
     const store = useTickReplayStore.getState();
@@ -115,18 +139,18 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
         absence,
         today: data.today,
       });
-      const programAbsence: Exclude<BookReplayCoverage, "collected"> =
-        programAvailableDays !== undefined && programAvailableDays.length === 0
-          ? "symbol_not_collected"
-          : absence;
       const programEdge = resolveHistoryEdge({
         requestedDate: target.date,
         availableDays: programAvailableDays,
-        absence: programAbsence,
+        absence: programAbsenceOf(absence, availableDays, programAvailableDays),
         today: data.today,
       });
       store.setLoad(runId, { kind: "empty", edge, programEdge });
     };
+    if (data.isIndex) {
+      setEmptyLoad([], [], "symbol_not_collected");
+      return;
+    }
     if (data.uncollectedPastDay) {
       setEmptyLoad(
         data.days,
@@ -135,7 +159,7 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
       );
       return;
     }
-    if (data.replayFailed) {
+    if (data.replayFailed || data.accessFailed || (!data.accessPending && !data.available)) {
       store.setLoad(runId, { kind: "error", message: REPLAY_REASON.failed });
       return;
     }
@@ -144,6 +168,14 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
         data.daysLoaded ? data.days : undefined,
         data.daysLoaded ? programDays : undefined,
         data.replayMeta.coverage,
+      );
+      return;
+    }
+    if (data.needsMinuteFallback && !data.replayDayFetching && data.replayDay !== null && data.replayDay.coverage !== "collected") {
+      setEmptyLoad(
+        data.daysLoaded ? data.days : undefined,
+        data.daysLoaded ? programDays : undefined,
+        data.replayDay.coverage,
       );
       return;
     }
@@ -177,13 +209,20 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
     target.date,
     target.start,
     target.autoPlay,
+    data.isIndex,
+    data.accessPending,
+    data.accessFailed,
+    data.available,
     data.replayFailed,
     data.daysLoaded,
     data.uncollectedPastDay,
     data.days,
     data.archiveDays,
     data.today,
+    data.needsMinuteFallback,
     data.replayMeta,
+    data.replayDay,
+    data.replayDayFetching,
     data.activeDate,
     data.session,
     data.isArchive,
@@ -235,7 +274,9 @@ function ActiveTickReplayHost({ active }: { readonly active: ActiveTickReplaySta
 
 function ExploreReplayHost() {
   const onWorkspace = (pageOfPath(useLocation().pathname) ?? "workspace") === "workspace";
-  const target = useExploreReplayTarget(onWorkspace);
+  const replayCharts = useWorkspaceReplayCharts();
+  const activeOnSurface = onWorkspace && replayCharts.length > 0;
+  const target = useExploreReplayTarget(activeOnSurface);
 
   const startTickRef = useRef(target.startTick);
   startTickRef.current = target.startTick;
@@ -243,7 +284,7 @@ function ExploreReplayHost() {
   canStartRef.current = target.canStartTick;
 
   useEffect(() => {
-    if (!onWorkspace) return;
+    if (!activeOnSurface) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (isBlockedReplayKeyEvent(event)) return;
       if (handleSharedReplayPrefKey(event)) return;
@@ -258,18 +299,19 @@ function ExploreReplayHost() {
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onWorkspace]);
+  }, [activeOnSurface]);
 
   return null;
 }
 
 export function TickReplayHost() {
-  const tickState = useTickReplayStore((s) => s.state);
+  const activeRunId = useTickReplayStore((s) => (s.state.kind === "active" ? s.state.runId : null));
+  const activeTarget = useTickReplayStore((s) => (s.state.kind === "active" ? s.state.target : null));
   const bookPref = useBookReplayPref();
   const bookAvailable = useBookReplayAvailable(bookPref);
 
-  if (tickState.kind === "active") {
-    return <ActiveTickReplayHost key={tickState.runId} active={tickState} />;
+  if (activeRunId !== null && activeTarget !== null) {
+    return <ActiveTickReplayHost key={activeRunId} runId={activeRunId} target={activeTarget} />;
   }
   if (bookAvailable) {
     return <ExploreReplayHost />;

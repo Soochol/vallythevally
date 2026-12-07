@@ -12,7 +12,8 @@ import type { CanvasPlacement, DockNode, DockPlacement, Placement } from "../lay
 import { byteLength, PAYLOAD_LIMIT_BYTES } from "../persist/bytes";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { SymbolCode } from "../api/generated/SymbolCode";
-import { ARRANGEMENT_STEPS, type ChartWindowState, chartWindow, chartWindows, DEFAULT_LAYOUT, DEFAULT_LINK_COLOR, fittedDock, isWindowLocked, linkedWindowCount, linkedWindowSymbol, useLayoutStore, watchedSymbol, windowName, windowRefs, type WindowState } from "./layout";
+import { ARRANGEMENT_STEPS, type ChartWindowState, chartWindow, chartWindows, DEFAULT_LAYOUT, DEFAULT_LINK_COLOR, fittedDock, isWindowLocked, linkedWindowCount, linkedWindowSymbol, LOCKED_WINDOW_NOTICE, useLayoutStore, watchedSymbol, windowName, windowRefs, type WindowState } from "./layout";
+import { freeChartId, freeWindowId, withOptional } from "./layoutModel";
 import { resetActiveWindow, touchWindow } from "./activeWindow";
 
 const state = () => useLayoutStore.getState();
@@ -665,8 +666,8 @@ test("새 창은 활성 창의 연동 색을 상속하고, 활성 창이 무그�
   state().setLink(tradesId, null, firstChart().id);
   touchWindow(tradesId);
   const orderId = state().openWindow("order")!;
-  expect(state().layout.windows.find((w) => w.id === orderId)?.link).toBeNull();
-  expect(linkedWindowSymbol(state().layout, orderId, windowId("a1"), state().groupSymbols)).toBe("005930");
+  expect(state().layout.windows.find((w) => w.id === orderId)?.link).toBe("b");
+  expect(linkedWindowSymbol(state().layout, orderId, windowId("a1"), state().groupSymbols)).toBe("035420");
 
   resetActiveWindow();
   const unlinked = structuredClone(DEFAULT_LAYOUT);
@@ -1064,11 +1065,10 @@ test("차트 복원·잠금 차트 복원·재연동 시 groupSymbols가 손실�
     ...structuredClone(DEFAULT_LAYOUT),
     windows: [
       chart("cell-0", null, "005930", "D"),
-      chart("cell-1", "a", "005930", "D"),
+      chart("cell-1", "a", "000660", "D"),
     ],
   });
-  state().toggleWindowLock(windowId("cell-1"), windowId("cell-0"));
-  state().sendSymbolToLink("a", windowId("cell-0"), SK);
+  state().setWindowSymbol(windowId("cell-1"), SAMSUNG);
   expect(state().closeWindow(windowId("cell-1"))).toBe(true);
   state().undoArrangement();
   touchWindow(windowId("cell-1"));
@@ -1592,4 +1592,56 @@ test("setWindowWatchView는 창별 배치를 저장하고 기본값·null이면 
   state().setWindowWatchView(windowId("screener"), { arrange: "flow", columns: 3 });
   state().setWindowWatchView(windowId("missing"), { arrange: "flow", columns: 3 });
   expect(state().revision).toBe(beforeNoop);
+});
+
+test("F9: openSymbolFromSearch는 활성 창·연동 그룹·잠금 해제·폴백 라우팅을 단일 스토어 액션으로 처리한다", () => {
+  linked();
+  expect(state().openSymbolFromSearch(windowId("off"), windowId("a1"), SAMSUNG)).toEqual({
+    changed: ["off"],
+    notice: null,
+  });
+  expect(shown().off).toEqual(["005930", "D"]);
+  expect(shown().a1).toEqual(["005930", "D"]);
+
+  useLayoutStore.setState({ lockedWindows: [windowId("a1")], groupSymbols: { a: "005930" } });
+  expect(state().openSymbolFromSearch(windowId("a1"), windowId("a1"), SK)).toEqual({
+    changed: ["a2"],
+    notice: null,
+  });
+  expect(shown().a1).toEqual(["005930", "D"]);
+  expect(shown().a2).toEqual(["000660", "W"]);
+
+  expect(state().openSymbolFromSearch(windowId("a1"), windowId("a1"), SAMSUNG, { unlock: true })).toEqual({
+    changed: ["a2"],
+    notice: null,
+  });
+  expect(isWindowLocked(chartWindow(state().layout, windowId("a1")), state().lockedWindows)).toBe(false);
+  expect(shown().a1).toEqual(["005930", "D"]);
+  expect(shown().a2).toEqual(["005930", "W"]);
+
+  useLayoutStore.setState({ lockedWindows: [windowId("a1"), windowId("a2")], groupSymbols: { a: "005930" } });
+  expect(state().openSymbolFromSearch(windowId("a1"), windowId("a1"), SK)).toEqual({
+    changed: [],
+    notice: LOCKED_WINDOW_NOTICE,
+  });
+  expect(state().groupSymbols.a).toBe("005930");
+
+  expect(state().openSymbolFromSearch(windowId("watchlist"), windowId("a1"), SK)).toEqual({
+    changed: ["b1"],
+    notice: null,
+  });
+  expect(shown().b1).toEqual(["000660", "5m"]);
+});
+
+test("F10: layoutModel에서 순수 헬퍼 freeWindowId·freeChartId·withOptional을 독립 사용한다", () => {
+  const windows = DEFAULT_LAYOUT.windows;
+  expect(freeWindowId(windows, "watchlist")).toBe(windowId("watchlist-2"));
+  expect(freeWindowId(windows, "indicators")).toBe(windowId("indicators"));
+  const chartId = freeChartId(windows);
+  expect(chartId.startsWith("chart-")).toBe(true);
+  const base: { id: string; screen?: string } = { id: "s1" };
+  expect(withOptional(base, "screen", null)).toBe(base);
+  const withVal = withOptional(base, "screen", "sc-1");
+  expect(withVal).toEqual({ id: "s1", screen: "sc-1" });
+  expect(withOptional(withVal, "screen", null)).toEqual({ id: "s1" });
 });

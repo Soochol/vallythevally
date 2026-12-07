@@ -342,13 +342,14 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         WindowContent::Screener { screen } => check_id_len(id, "조건식 id", screen.as_deref(), MAX_SCREEN_ID_BYTES),
         WindowContent::Similar { last_ref, .. } => check_similar_ref(id, last_ref),
         WindowContent::IndexIntraday { series, view } => check_index_intraday(id, series, view),
-        WindowContent::TapeMatrix { symbols, .. } => check_tape_matrix(id, symbols),
+        WindowContent::TapeMatrix(settings) => check_tape_matrix(id, &settings.symbols),
         WindowContent::Chart { .. }
         | WindowContent::Indicators
         | WindowContent::Ranking { .. }
         | WindowContent::Scanner
         | WindowContent::Themes
         | WindowContent::Whale
+        | WindowContent::Portfolio
         | WindowContent::Investors { .. } => Ok(()),
     }
 }
@@ -723,11 +724,59 @@ mod tests {
     }
 
     #[test]
+    fn portfolio_window_round_trips_without_settings() {
+        let window: api::LayoutWindow = serde_json::from_str(r#"{"id":"pf1","link":"a","kind":"portfolio"}"#).unwrap();
+        assert_eq!(window.content, WindowContent::Portfolio);
+        assert_eq!(serde_json::to_value(&window).unwrap(), serde_json::json!({"id": "pf1", "link": "a", "kind": "portfolio"}));
+        let layout = LayoutInput {
+            id: "L1".into(),
+            name: "기본".into(),
+            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
+            windows: vec![
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("c1".to_string()).unwrap(),
+                    link: None,
+                    content: WindowContent::Chart {
+                        feed: api::ChartFeed(Feed::Stock(domain::StockCode::parse("005930").unwrap(), Venue::Krx)),
+                        period: api::Period::Day,
+                        chart_settings: serde_json::json!({}),
+                    },
+                },
+                window,
+            ],
+            placement: serde_json::Map::new(),
+            revision: api::Revision(1),
+        };
+        assert!(check_layout("L1", &layout).is_ok());
+    }
+
+    #[test]
+    fn tape_matrix_window_keeps_its_flat_wire_shape() {
+        let populated = serde_json::json!({
+            "id": "tm1", "link": null, "kind": "tape_matrix",
+            "symbols": ["005930", "000660"], "cols": "3", "depth": "10",
+            "show": {"rate": false, "bars": true, "totals": true, "vi": true, "skip": false}
+        });
+        let window: api::LayoutWindow = serde_json::from_value(populated.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&window).unwrap(), populated);
+
+        let defaults: api::LayoutWindow = serde_json::from_value(serde_json::json!({
+            "id": "tm1", "link": null, "kind": "tape_matrix", "cols": "auto", "depth": "fit",
+            "show": {"rate": true, "bars": true, "totals": true, "vi": true, "skip": false}
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(&defaults).unwrap(),
+            serde_json::json!({"id": "tm1", "link": null, "kind": "tape_matrix", "cols": "auto", "depth": "fit"})
+        );
+    }
+
+    #[test]
     fn tape_matrix_window_validates_symbols_and_reads_legacy_documents() {
         let legacy: api::LayoutWindow = serde_json::from_str(r#"{"id":"tm1","link":null,"kind":"tape_matrix"}"#).unwrap();
         assert_eq!(
             legacy.content,
-            WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None }
+            WindowContent::TapeMatrix(api::TapeMatrixSettings::default())
         );
         assert_eq!(serde_json::to_value(&legacy).unwrap(), serde_json::json!({"id": "tm1", "link": null, "kind": "tape_matrix"}));
 
@@ -758,12 +807,12 @@ mod tests {
         let twelve: Vec<api::SymbolCode> = (0..12).map(|i| api::SymbolCode(format!("{:06}", 100_000 + i))).collect();
         assert!(check_layout(
             "L1",
-            &make_layout(WindowContent::TapeMatrix {
+            &make_layout(WindowContent::TapeMatrix(api::TapeMatrixSettings {
                 symbols: Some(twelve.clone()),
                 cols: Some(api::TapeMatrixCols::Three),
                 depth: Some(api::TapeMatrixDepth::Five),
                 show: Some(api::TapeMatrixShow { rate: false, bars: true, totals: true, vi: false, skip: true }),
-            })
+            }))
         )
         .is_ok());
 
@@ -771,7 +820,7 @@ mod tests {
         thirteen.push(api::SymbolCode("100012".into()));
         assert!(check_layout(
             "L1",
-            &make_layout(WindowContent::TapeMatrix { symbols: Some(thirteen), cols: None, depth: None, show: None })
+            &make_layout(WindowContent::TapeMatrix(api::TapeMatrixSettings { symbols: Some(thirteen), ..Default::default() }))
         )
         .is_err());
 
@@ -782,7 +831,7 @@ mod tests {
         ] {
             assert!(check_layout(
                 "L1",
-                &make_layout(WindowContent::TapeMatrix { symbols: Some(bad_symbols), cols: None, depth: None, show: None })
+                &make_layout(WindowContent::TapeMatrix(api::TapeMatrixSettings { symbols: Some(bad_symbols), ..Default::default() }))
             )
             .is_err());
         }

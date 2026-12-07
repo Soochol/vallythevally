@@ -2,12 +2,14 @@ import type { ReplayView } from "../book-replay/replay";
 import { formatClock } from "../market-window/format";
 import { FeedStatusLine, hasFeedStatusAlert, type LadderFeedStatus, MarketStatusLine, MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
 import type { OrderStatus, StatusTone } from "./statusText";
+import { UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 import type { OrderDataProblem } from "./useOrderData";
 
 interface Props {
   readonly status: OrderStatus | null;
   readonly queued: number;
   readonly blocked: boolean;
+  readonly engineChecks?: boolean;
   readonly dataProblem?: OrderDataProblem | null;
   readonly feed?: LadderFeedStatus | null;
   readonly replay?: ReplayView | null;
@@ -16,13 +18,13 @@ interface Props {
   readonly onDismiss: () => void;
 }
 
-const BLOCKED_TEXT = "결과를 확인하지 못한 주문이 있습니다";
-
-export function OrderStatusBar({ status, queued, blocked, dataProblem = null, feed = null, replay = null, onUndo, onReconcile, onDismiss }: Props) {
+export function OrderStatusBar({ status: reported, queued, blocked, engineChecks = false, dataProblem = null, feed = null, replay = null, onUndo, onReconcile, onDismiss }: Props) {
+  const status = engineChecks && !blocked && reported?.unknown === true ? null : reported;
   const unknown = blocked || status?.unknown === true;
   const shown = status !== null || queued > 0 || unknown;
   const tone: StatusTone = unknown ? "warn" : status?.tone ?? "info";
-  const text = status?.text ?? (unknown ? BLOCKED_TEXT : null);
+  const reportedText = engineChecks && status?.unknown === true ? null : status?.text ?? null;
+  const text = reportedText ?? (unknown ? UNRESOLVED_BAND_TEXT : null);
   const feedAlert = hasFeedStatusAlert(feed, replay?.kind ?? "live");
   const problemText = dataProblem === null
     ? null
@@ -36,7 +38,7 @@ export function OrderStatusBar({ status, queued, blocked, dataProblem = null, fe
           {queued > 0 && <span className="od-queue" data-testid="order-queue">줄 서는 중 · {queued}건</span>}
           {status?.action && <button type="button" className="mw-status-button" data-testid="order-status-action" onClick={status.action.run}>{status.action.label}</button>}
           {status?.undoOrderNo && <button type="button" className="mw-status-button" onClick={() => onUndo(status.undoOrderNo!)}>되돌리기</button>}
-          {unknown && <button type="button" className="mw-status-button" onClick={onReconcile}>조회로 확인</button>}
+          {unknown && !engineChecks && <button type="button" className="mw-status-button" onClick={onReconcile}>조회로 확인</button>}
           {status?.tone === "error" && !unknown && <button type="button" className="mw-status-button" onClick={onDismiss}>닫기</button>}
         </MarketStatusLine>
       ) : dataProblem !== null ? (

@@ -581,17 +581,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "broker-core"
+version = "0.1.0"
+dependencies = [
+ "contract",
+ "domain",
+ "serde",
+]
+
+[[package]]
 name = "broker-gw"
 version = "0.1.0"
 dependencies = [
  "aes 0.8.4",
  "axum",
  "base64 0.22.1",
+ "broker-core",
  "cbc",
  "contract",
  "domain",
  "futures-util",
  "hpke",
+ "kis-core",
+ "kiwoom-core",
  "reqwest",
  "ring",
  "serde",
@@ -756,6 +768,7 @@ dependencies = [
  "futures",
  "hoga-format",
  "http-body-util",
+ "hub-tap",
  "parquet",
  "reqwest",
  "rest-pool",
@@ -845,6 +858,7 @@ name = "contract"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "contract",
  "ring",
  "serde",
  "serde_json",
@@ -1092,6 +1106,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "direct-engine"
+version = "0.1.0"
+dependencies = [
+ "broker-core",
+ "contract",
+ "domain",
+ "kiwoom-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "displaydoc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1199,6 +1225,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "engine-wasm"
+version = "0.1.0"
+dependencies = [
+ "direct-engine",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1277,6 +1312,10 @@ version = "0.1.0"
 dependencies = [
  "contract",
  "domain",
+ "hub-tap",
+ "kiwoom-core",
+ "serde",
+ "serde_json",
  "server",
  "tokio",
  "tracing",
@@ -1729,6 +1768,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
 
 [[package]]
+name = "hub-tap"
+version = "0.1.0"
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2073,6 +2116,28 @@ dependencies = [
  "cfg-if",
  "futures-util",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "kis-core"
+version = "0.1.0"
+dependencies = [
+ "broker-core",
+ "contract",
+ "domain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "kiwoom-core"
+version = "0.1.0"
+dependencies = [
+ "broker-core",
+ "contract",
+ "domain",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3252,9 +3317,11 @@ dependencies = [
  "axum",
  "backtest",
  "base64 0.22.1",
+ "broker-core",
  "brotli",
  "cbc",
  "contract",
+ "direct-engine",
  "domain",
  "duckdb",
  "encoding_rs",
@@ -3264,6 +3331,8 @@ dependencies = [
  "hoga-format",
  "http-body-util",
  "indicators",
+ "kis-core",
+ "kiwoom-core",
  "openssl",
  "pattern",
  "reqwest",
@@ -3276,6 +3345,7 @@ dependencies = [
  "setup",
  "sha2 0.10.9",
  "sqlx",
+ "syn 2.0.119",
  "tempfile",
  "tokio",
  "tokio-tungstenite",

@@ -605,3 +605,11 @@ test("F1: 이미 설정이 저장된 tape_matrix 창은 옛 키를 읽지 않는
   expect(store.has("vally:tape-matrix:tm1")).toBe(true);
   vi.unstubAllGlobals();
 });
+
+test("계좌 모아보기 창은 restore·toWireWindow 왕복에서 설정 없이 유지되고 초안에서도 받아들인다", async () => {
+  const stored: Layout = { ...layout("L1", cell({})), windows: [cell({}), { id: "pf1", link: "b", kind: "portfolio" }] };
+  const r = await restore(sources({ layouts: [stored] }));
+  expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([{ id: "pf1", link: "b", kind: "portfolio" }]);
+  expect(readDraftWindows([cell({}), { id: "pf1", link: null, kind: "portfolio" }])).not.toBeNull();
+  expect(readDraftWindows([cell({}), { id: "pf1", link: null, kind: "portfolio" }, { id: "pf2", link: null, kind: "portfolio" }])).toBeNull();
+});

@@ -65,10 +65,49 @@ interface ResolvedQty {
 }
 
 function resolveWithKind(foreignEstNetQty: number | undefined, top5Qty: number, source: ForeignBrokerSource): ResolvedQty | null {
-  if (source === "top5") return { cum: top5Qty, kind: "top5" };
-  if (foreignEstNetQty !== undefined) return { cum: foreignEstNetQty, kind: "fid267" };
+  const hasFid = foreignEstNetQty !== undefined && Number.isFinite(foreignEstNetQty);
+  const hasTop5 = Number.isFinite(top5Qty);
+  if (source === "top5") return hasTop5 ? { cum: top5Qty, kind: "top5" } : null;
+  if (hasFid) return { cum: foreignEstNetQty!, kind: "fid267" };
   if (source === "fid261") return null;
-  return { cum: top5Qty, kind: "top5" };
+  return hasTop5 ? { cum: top5Qty, kind: "top5" } : null;
+}
+
+export interface ForeignBrokerDeltaPoint {
+  readonly t: UnixSeconds;
+  readonly cumNetQty: number;
+  readonly deltaQty: number;
+  readonly sourceSwitched: boolean;
+}
+
+export function diffForeignBrokerPoints(
+  points: readonly ForeignBrokerSeriesPoint[],
+  source: ForeignBrokerSource = "auto",
+): ForeignBrokerDeltaPoint[] {
+  const out: ForeignBrokerDeltaPoint[] = [];
+  let prevDay: KstDate | null = null;
+  let prevCum: number | null = null;
+  let prevKind: ResolvedSourceKind | null = null;
+  for (const pt of points) {
+    if (!Number.isFinite(pt.t)) continue;
+    const day = kstDateOf(pt.t);
+    const sameDay = prevDay === day;
+    const raw = resolveWithKind(pt.foreignEstNetQty, pt.top5ForeignNetQty, source);
+    if (raw === null) continue;
+    const resolved: ResolvedQty =
+      source === "auto" && sameDay && prevKind === "fid267" && raw.kind === "top5" && prevCum !== null
+        ? { cum: prevCum, kind: "fid267" }
+        : raw;
+    const sourceSwitched = sameDay && prevKind !== null && prevKind !== resolved.kind;
+    const deltaQty = sameDay && prevCum !== null
+      ? (sourceSwitched ? 0 : resolved.cum - prevCum)
+      : resolved.cum;
+    prevDay = day;
+    prevCum = resolved.cum;
+    prevKind = resolved.kind;
+    out.push({ t: pt.t, cumNetQty: resolved.cum, deltaQty, sourceSwitched });
+  }
+  return out;
 }
 
 export function resolveForeignNetQty(snapshot: FeedBrokers, source: ForeignBrokerSource): number {
@@ -108,27 +147,12 @@ export function buildForeignBrokerSeries(
   for (const snap of snapshots) {
     applyLiveBrokersToPoints(byBucket, snap, period);
   }
-  const sorted = [...byBucket.entries()].sort((a, b) => a[0] - b[0]);
-  const out: ForeignBrokerPoint[] = [];
-  let prevDay: KstDate | null = null;
-  let prevCum: number | null = null;
-  let prevKind: ResolvedSourceKind | null = null;
-  for (const [t, pt] of sorted) {
-    const day = kstDateOf(t);
-    const sameDay = prevDay === day;
-    const raw = resolveWithKind(pt.foreignEstNetQty, pt.top5ForeignNetQty, source);
-    if (raw === null) continue;
-    const resolved: ResolvedQty =
-      source === "auto" && sameDay && prevKind === "fid267" && raw.kind === "top5" && prevCum !== null
-        ? { cum: prevCum, kind: "fid267" }
-        : raw;
-    const deltaQty = sameDay && prevCum !== null && prevKind === resolved.kind ? resolved.cum - prevCum : resolved.cum;
-    prevDay = day;
-    prevCum = resolved.cum;
-    prevKind = resolved.kind;
-    out.push({ t, cumNetQty: resolved.cum, deltaQty });
-  }
-  return out;
+  const sorted = [...byBucket.values()].sort((a, b) => a.t - b.t);
+  return diffForeignBrokerPoints(sorted, source).map(({ t, cumNetQty, deltaQty }) => ({
+    t,
+    cumNetQty,
+    deltaQty,
+  }));
 }
 
 export interface ForeignBrokerFlowEntry {

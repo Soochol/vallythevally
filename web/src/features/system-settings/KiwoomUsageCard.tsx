@@ -10,8 +10,8 @@ export const KiwoomUsageCard = memo(function KiwoomUsageCard() {
   const query = useKiwoomUsage(USAGE_REFRESH_MS);
   const usage = query.data;
   const [userChoice, setUserChoice] = useState<boolean | null>(null);
-  if (query.isPending) return <div className="rounded-m border border-line bg-surface p-4"><Skeleton label="호출 한도 불러오는 중" rows={2} /></div>;
-  if (query.isError) return <div className="rounded-m border border-line bg-surface p-2"><ErrorState message="호출 한도를 불러오지 못했습니다" retry={() => void query.refetch()} /></div>;
+  if (query.isPending) return <div className="sys-card rounded-m border border-line bg-surface"><Skeleton label="호출 한도 불러오는 중" rows={2} /></div>;
+  if (query.isError) return <div className="sys-card rounded-m border border-line bg-surface"><ErrorState message="호출 한도를 불러오지 못했습니다" retry={() => void query.refetch()} /></div>;
   if (!usage) return null;
   const view = usageView(usage);
   const limited = view.totalRateLimited > 0 || view.rows.some((row) => row.warning);
@@ -27,21 +27,21 @@ export const KiwoomUsageCard = memo(function KiwoomUsageCard() {
   return (
     <section aria-label="호출 한도" className="rounded-m border border-line bg-surface">
       {view.emptyMessage !== null ? (
-        <div className="flex flex-col gap-1 p-4">
+        <div className="sys-card sys-card-tight">
           <h3 className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">{summary}</h3>
           <p className="text-m text-text-2">{view.emptyMessage}</p>
         </div>
       ) : (
         <>
           <h3>
-            <button type="button" aria-expanded={open} className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-m px-4 py-2 text-left hover:bg-hover" onClick={() => setUserChoice(!open)}>
+            <button type="button" aria-expanded={open} className="flex min-h-11 w-full flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-m px-[var(--sys-card-pad,var(--size-16))] py-[var(--sys-tile-py,var(--size-8))] text-left hover:bg-hover" onClick={() => setUserChoice(!open)}>
               {summary}
               <span aria-hidden="true" className={`flex-none text-text-3 transition-transform ${open ? "" : "-rotate-90"}`}><ChevronIcon size={16} /></span>
             </button>
           </h3>
           {open && (
-            <div className="overflow-x-auto px-4 pb-4">
-              <table aria-label="TR별 호출 한도 사용률" className="w-full border-collapse text-m">
+            <div className="overflow-x-auto px-[var(--sys-card-pad,var(--size-16))] pb-[var(--sys-card-pad,var(--size-16))]">
+              <table aria-label="TR별 호출 한도 사용률" className="text-m w-full border-collapse">
                 <thead>
                   <tr>
                     {HEADERS.map((header, i) => (

@@ -3,11 +3,11 @@ import { useBookReplayDays } from "../../api/bookReplay";
 import { useSymbolInfo } from "../../api/queries";
 import { isIndexCode, isMinutePeriod } from "../../lib/symbol";
 import { useBookReplayStore } from "../../stores/bookReplay";
-import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { useTickReplayStore } from "../../stores/tickReplay";
 import { kstDateOf } from "../book-replay/replay";
 import { formatShortDay } from "../replay-core/replayModel";
+import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
 import { secondOfDay } from "../trades/tape";
 
 export interface ExploreReplayTarget {
@@ -25,9 +25,7 @@ export function useExploreReplayTarget(enabled: boolean): ExploreReplayTarget {
   const pointed = useBookReplayStore((s) => s.pointed);
   const pointedCellId = useBookReplayStore((s) => s.pointedCellId);
   const activeCell = useSelectionStore((s) => s.activeCell);
-  const layout = useLayoutStore((s) => s.layout);
-
-  const charts = chartWindows(layout);
+  const charts = useWorkspaceReplayCharts();
   const sourcePoint = enabled
     ? hovered !== null
       ? { cellId: hovered.cellId, symbol: hovered.symbol, bar: hovered.bar }

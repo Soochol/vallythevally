@@ -168,7 +168,7 @@ test("한투 시세 공급원이 연결 안 함이면 위 막대와 차트 안�
   scenario.live.status({ realtime: "notConnected", since: Math.floor(scenario.now / 1000), backfilling: false });
   await page.goto("/");
   await expect(statusBar(page).getByRole("button", { name: /시세에 연결하지 않았습니다/ })).toBeVisible();
-  await expect(page.getByRole("region", { name: "키움 연결 안내" }).getByRole("heading", { name: "시세에 연결하지 않았습니다" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "시세 연결 안내" }).getByRole("heading", { name: "시세에 연결하지 않았습니다" })).toBeVisible();
 });
 
 test("공급원 기능에 분봉이 없으면 분봉 주기 메뉴가 흐리고 안내가 보이며 고를 수 없다", async ({ page, scenario }) => {

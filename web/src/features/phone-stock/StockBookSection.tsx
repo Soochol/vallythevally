@@ -1,0 +1,406 @@
+import { useEffect, useRef, useState } from "react";
+import type { SymbolCode } from "../../api/generated/SymbolCode";
+import type { SymbolInfo } from "../../api/generated/SymbolInfo";
+import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import { useFundamentals } from "../../api/queries";
+import type { WindowId } from "../../layout/kinds";
+import { direction, formatPercent, formatPrice } from "../../lib/format";
+import { isIndexCode } from "../../lib/symbol";
+import { type CallAuctionViewState, useCallAuctionSession } from "../../stores/callAuctionSession";
+import { serverNow, useServerClock } from "../../stores/serverClock";
+import { useSymbolVi } from "../../stores/symbolVi";
+import { useVenue } from "../../stores/ui";
+import { useViSession, type ViViewState } from "../../stores/viSession";
+import { type BookView, stripTotals } from "../book/bookModel";
+import { useBookFeed } from "../book/useBookFeed";
+import { useBookReplay, useBookReplayEnabled } from "../book-replay/useBookReplay";
+import { formatQuantity } from "../market-window/format";
+import type { BookLevel } from "../market-window/ladder";
+import { resolveLadderMarket } from "../market-window/ladderMarket";
+import { MarketStatusSlot, ReplayStatusLine } from "../market-window/MarketStatusBar";
+import { useShownVenue } from "../market-window/useShownVenue";
+import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
+import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { useBeforeConnect } from "../status/beforeConnect";
+import { BeforeConnectCard } from "../status/BeforeConnectCard";
+import { VenueFallbackBadge } from "../venue/VenuePicker";
+
+const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
+const CLOCK_MS = 1000;
+const LONG_PRESS_MS = 450;
+const LONG_PRESS_MOVE_PX = 10;
+
+export interface StockBookSectionProps {
+  readonly cellId: WindowId;
+  readonly code: SymbolCode;
+  readonly info: SymbolInfo | undefined;
+  readonly liveActive: boolean;
+  readonly depth: 5 | 10;
+  readonly onToggleDepth: () => void;
+  readonly onPriceLongPress?: (price: number) => void;
+}
+
+export function StockBookSection({
+  cellId,
+  code,
+  info,
+  liveActive,
+  depth,
+  onToggleDepth,
+  onPriceLongPress,
+}: StockBookSectionProps) {
+  const beforeConnect = useBeforeConnect();
+  const isIndex = isIndexCode(code);
+  const replay = useBookReplay(code, cellId);
+  const gated = beforeConnect !== null && replay.kind === "live";
+
+  if (isIndex) {
+    return (
+      <div className="phone-stock-section-empty">
+        <EmptyState kind="none" title="지수는 호가를 제공하지 않습니다" />
+      </div>
+    );
+  }
+
+  if (gated) {
+    return (
+      <div
+        className="phone-stock-book-wrap"
+        data-testid="phone-book-body"
+      >
+        <div className="phone-stock-section-empty">
+          <BeforeConnectCard notice={beforeConnect} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <StockBookContent
+      cellId={cellId}
+      code={code}
+      info={info}
+      liveActive={liveActive}
+      depth={depth}
+      replay={replay}
+      onToggleDepth={onToggleDepth}
+      onPriceLongPress={onPriceLongPress}
+    />
+  );
+}
+
+function StockBookContent({
+  cellId,
+  code,
+  info,
+  liveActive,
+  depth,
+  replay,
+  onToggleDepth,
+  onPriceLongPress,
+}: StockBookSectionProps & { readonly replay: ReturnType<typeof useBookReplay> }) {
+  const appVenue = useVenue();
+  const venue = useShownVenue(code);
+  const replayEnabled = useBookReplayEnabled(code, cellId);
+  const liveBookEnabled = liveActive && replay.kind === "live";
+
+  const feed = useBookFeed(code, venue, null, liveBookEnabled);
+
+  const serverTimeOrigin = useServerClock((s) => s.serverTimeOrigin);
+  const [nowSeconds, setNowSeconds] = useState<UnixSeconds>(() => Math.floor(serverNow(serverTimeOrigin) / 1000));
+  useEffect(() => {
+    if (!liveBookEnabled && replay.kind !== "past") return;
+    setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000));
+    if (!liveBookEnabled) return;
+    const timer = setInterval(() => setNowSeconds(Math.floor(serverNow(serverTimeOrigin) / 1000)), CLOCK_MS);
+    return () => clearInterval(timer);
+  }, [liveBookEnabled, replay.kind, serverTimeOrigin]);
+
+  const krxVi = useSymbolVi(code, "krx");
+  const nxtVi = useSymbolVi(code, "nxt");
+  const nxtEnabled = info?.nxtEnabled === true;
+  const fundamentals = useFundamentals(code).data;
+  const market = resolveLadderMarket({
+    book: feed.book,
+    afterHours: feed.afterHours,
+    lastPrice: feed.lastPrice,
+    previousClose: feed.previousClose,
+    fundamentals,
+    symbolKind: info?.kind ?? null,
+    replay,
+    vi: krxVi,
+    nxtVi,
+    venue,
+    nxtEnabled,
+    nowSeconds,
+    skipSpreadGap: false,
+  });
+
+  const { liveView, view, expected, venueVi: expectedVi, headPrice: lastPrice, headPreviousClose: previousClose } = market;
+  const afterHours = replay.kind === "live" ? feed.afterHours?.totals ?? null : null;
+  const viState = useViSession(code, expectedVi, expected, liveBookEnabled, liveView !== null, liveView?.t ?? null);
+  const auctionState = useCallAuctionSession(
+    code,
+    venue,
+    nxtEnabled,
+    expected,
+    liveBookEnabled && liveView !== null && viState.kind === "inactive",
+    liveView?.t ?? null,
+  );
+
+  return (
+    <div
+      className="phone-stock-book-wrap"
+      data-testid="phone-book-body"
+      data-replay={replay.kind === "live" ? undefined : replay.kind}
+    >
+      <StockBookLadder
+        view={view}
+        afterHours={afterHours}
+        lastPrice={lastPrice}
+        previousClose={previousClose}
+        depth={depth}
+        showVenueFallback={venue !== appVenue && replay.kind === "live"}
+        failed={feed.snapshotFailed}
+        replayReason={replay.kind === "none" ? replay.reason : null}
+        onRetry={feed.retry}
+        onToggleDepth={onToggleDepth}
+        onPriceLongPress={onPriceLongPress}
+        viState={viState}
+        auctionState={auctionState}
+      />
+
+      {replayEnabled && (
+        <MarketStatusSlot testId="phone-book-status-slot">
+          <ReplayStatusLine view={replay} subject="호가" showVenueBadge />
+        </MarketStatusSlot>
+      )}
+    </div>
+  );
+}
+
+function StockBookLadder({
+  view,
+  afterHours,
+  lastPrice,
+  previousClose,
+  depth,
+  showVenueFallback,
+  failed,
+  replayReason,
+  onRetry,
+  onToggleDepth,
+  onPriceLongPress,
+  viState,
+  auctionState,
+}: {
+  readonly view: BookView | null;
+  readonly afterHours: { readonly askQty: number; readonly bidQty: number } | null;
+  readonly lastPrice: number | null;
+  readonly previousClose: number | null;
+  readonly depth: 5 | 10;
+  readonly showVenueFallback: boolean;
+  readonly failed: boolean;
+  readonly replayReason: string | null;
+  readonly onRetry: () => void;
+  readonly onToggleDepth: () => void;
+  readonly onPriceLongPress?: (price: number) => void;
+  readonly viState: ViViewState;
+  readonly auctionState: CallAuctionViewState;
+}) {
+  if (replayReason !== null) {
+    return (
+      <div className="phone-stock-section-empty">
+        <EmptyState kind="none" title={replayReason} />
+      </div>
+    );
+  }
+  if (view === null) {
+    return (
+      <div className="phone-stock-section-empty">
+        {failed ? (
+          <ErrorState message="호가를 불러오지 못했습니다" retry={onRetry} />
+        ) : (
+          <Skeleton label="호가 불러오는 중" shape="row" />
+        )}
+      </div>
+    );
+  }
+
+  const asks = [...view.asks.slice(0, depth)].reverse();
+  const bids = view.bids.slice(0, depth);
+  const maxQty = Math.max(1, ...asks.map((l) => l.quantity), ...bids.map((l) => l.quantity));
+  const totals = stripTotals({ ask: view.totalAsk, bid: view.totalBid }, afterHours ? { t: 0, ...afterHours } : null);
+  const expectedActive = viState.kind === "active" || auctionState.kind === "active";
+
+  return (
+    <>
+      <div className="ph-head-slot">
+        {expectedActive ? (
+          <ExpectedHeaderBar
+            viState={viState}
+            auctionState={auctionState}
+            previousClose={previousClose}
+            variant="book"
+          />
+        ) : (
+          <div
+            className="phone-stock-book-colhead"
+            role="row"
+            data-testid="phone-book-colhead"
+          >
+            <span role="columnheader" className="text-right">매도잔량</span>
+            <span role="columnheader" className="text-center">호가</span>
+            <span role="columnheader" className="text-left">매수잔량</span>
+          </div>
+        )}
+      </div>
+
+      <div className="phone-stock-book-scroll num" data-testid="phone-book-ladder">
+        {asks.map((level) => (
+          <StockBookLevelRow
+            key={`ask-${level.price}`}
+            side="ask"
+            level={level}
+            maxQty={maxQty}
+            lastPrice={lastPrice}
+            previousClose={previousClose}
+            onPriceLongPress={onPriceLongPress}
+          />
+        ))}
+        {bids.map((level) => (
+          <StockBookLevelRow
+            key={`bid-${level.price}`}
+            side="bid"
+            level={level}
+            maxQty={maxQty}
+            lastPrice={lastPrice}
+            previousClose={previousClose}
+            onPriceLongPress={onPriceLongPress}
+          />
+        ))}
+      </div>
+
+      <div className="phone-stock-book-foot num" data-testid="phone-book-totals">
+        <div className="phone-stock-book-total-side">
+          <span className="text-xs text-text-3">매도 총잔량</span>
+          <strong className="font-[600] text-down">
+            {totals.ask === null ? "—" : formatQuantity(totals.ask)}
+          </strong>
+        </div>
+        <div className="phone-stock-book-foot-mid">
+          {showVenueFallback && <VenueFallbackBadge />}
+          <button
+            type="button"
+            className="phone-stock-depth-btn"
+            aria-pressed={depth === 10}
+            onClick={onToggleDepth}
+          >
+            {depth === 10 ? "5단계" : "10단계"}
+          </button>
+        </div>
+        <div className="phone-stock-book-total-side justify-end">
+          <span className="text-xs text-text-3">매수 총잔량</span>
+          <strong className="font-[600] text-up">
+            {totals.bid === null ? "—" : formatQuantity(totals.bid)}
+          </strong>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function StockBookLevelRow({
+  side,
+  level,
+  maxQty,
+  lastPrice,
+  previousClose,
+  onPriceLongPress,
+}: {
+  readonly side: "ask" | "bid";
+  readonly level: BookLevel;
+  readonly maxQty: number;
+  readonly lastPrice: number | null;
+  readonly previousClose: number | null;
+  readonly onPriceLongPress?: (price: number) => void;
+}) {
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pressOrigin = useRef<{ readonly x: number; readonly y: number } | null>(null);
+  const rate =
+    previousClose !== null && previousClose > 0
+      ? ((level.price - previousClose) / previousClose) * 100
+      : null;
+  const priceDir = rate === null ? "flat" : direction(rate);
+  const ratio = Math.min(100, Math.round((level.quantity / maxQty) * 100));
+  const isLast = lastPrice !== null && level.price === lastPrice;
+
+  const cancelLongPress = () => {
+    if (pressTimer.current !== null) {
+      clearTimeout(pressTimer.current);
+      pressTimer.current = null;
+    }
+    pressOrigin.current = null;
+  };
+
+  useEffect(() => cancelLongPress, []);
+
+  return (
+    <div
+      data-book-row={side}
+      data-price={level.price}
+      className={isLast ? "phone-stock-book-row phone-stock-book-row-last" : "phone-stock-book-row"}
+      onPointerDown={(event) => {
+        if (!onPriceLongPress) return;
+        cancelLongPress();
+        pressOrigin.current = { x: event.clientX, y: event.clientY };
+        pressTimer.current = setTimeout(() => {
+          pressTimer.current = null;
+          onPriceLongPress(level.price);
+        }, LONG_PRESS_MS);
+      }}
+      onPointerMove={(event) => {
+        if (!pressOrigin.current) return;
+        const dx = Math.abs(event.clientX - pressOrigin.current.x);
+        const dy = Math.abs(event.clientY - pressOrigin.current.y);
+        if (dx > LONG_PRESS_MOVE_PX || dy > LONG_PRESS_MOVE_PX) cancelLongPress();
+      }}
+      onPointerUp={cancelLongPress}
+      onPointerLeave={cancelLongPress}
+      onPointerCancel={cancelLongPress}
+      onContextMenu={(event) => {
+        if (!onPriceLongPress) return;
+        event.preventDefault();
+        cancelLongPress();
+        onPriceLongPress(level.price);
+      }}
+    >
+      <div className="phone-stock-book-cell phone-stock-book-ask">
+        {side === "ask" && (
+          <>
+            <span aria-hidden="true" className="phone-stock-book-bar phone-stock-book-bar-ask" style={{ width: `${ratio}%` }} />
+            <span className="phone-stock-book-qty">{formatQuantity(level.quantity)}</span>
+          </>
+        )}
+      </div>
+      <div className="phone-stock-book-price">
+        <strong className={`text-m font-[600] leading-tight ${DIR_CLASS[priceDir]}`}>
+          {formatPrice(level.price, false)}
+        </strong>
+        {rate !== null && (
+          <span className={`text-xs leading-tight ${DIR_CLASS[priceDir]}`}>
+            {formatPercent(rate)}
+          </span>
+        )}
+      </div>
+      <div className="phone-stock-book-cell phone-stock-book-bid">
+        {side === "bid" && (
+          <>
+            <span aria-hidden="true" className="phone-stock-book-bar phone-stock-book-bar-bid" style={{ width: `${ratio}%` }} />
+            <span className="phone-stock-book-qty">{formatQuantity(level.quantity)}</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

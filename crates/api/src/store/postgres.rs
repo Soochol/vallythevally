@@ -1,5 +1,5 @@
 use super::ai::AiQuotaKey;
-use super::{AccountProfile, CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountProfile, CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, ProfileUpdate, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -199,11 +199,15 @@ impl PgStore {
         Ok(AccountSlot::Created(account))
     }
 
-    pub async fn update_profile(&self, account: AccountId, profile: AccountProfile) -> Result<(), sqlx::Error> {
-        sqlx::query("UPDATE accounts SET nickname = $2, email = $3 WHERE id = $1")
+    pub async fn update_profile(&self, account: AccountId, profile: ProfileUpdate) -> Result<(), sqlx::Error> {
+        let (set_nickname, nickname) = profile.nickname.into_sql();
+        let (set_email, email) = profile.email.into_sql();
+        sqlx::query("UPDATE accounts SET nickname = CASE WHEN $2 THEN $3 ELSE nickname END, email = CASE WHEN $4 THEN $5 ELSE email END WHERE id = $1")
             .bind(account.as_bytes().as_slice())
-            .bind(profile.nickname)
-            .bind(profile.email)
+            .bind(set_nickname)
+            .bind(nickname)
+            .bind(set_email)
+            .bind(email)
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -342,12 +346,18 @@ impl PgStore {
 
     pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {
         let row = sqlx::query("SELECT device_key, envelope, expires_at_ms, granted_at_ms FROM accumulate_leases WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
-        row.map(|row| {
-            let device_key: Vec<u8> = row.get("device_key");
-            let device_key = device_key.try_into().map_err(|_| corrupt("accumulate_leases.device_key"))?;
-            Ok(StoredLease { device_key: DeviceKeyFingerprint::from_bytes(device_key), envelope: row.get("envelope"), expires_at_ms: row.get("expires_at_ms"), granted_at_ms: row.get("granted_at_ms") })
-        })
-        .transpose()
+        row.as_ref().map(stored_lease).transpose()
+    }
+
+    pub async fn leases(&self) -> Result<Vec<(AccountId, StoredLease)>, sqlx::Error> {
+        let rows = sqlx::query("SELECT account_id, device_key, envelope, expires_at_ms, granted_at_ms FROM accumulate_leases").fetch_all(&self.pool).await?;
+        rows.iter()
+            .map(|row| {
+                let account: Vec<u8> = row.get("account_id");
+                let account = account.try_into().map_err(|_| corrupt("accumulate_leases.account_id"))?;
+                Ok((AccountId::from_bytes(account), stored_lease(row)?))
+            })
+            .collect()
     }
 
     pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
@@ -718,6 +728,12 @@ fn corrupt(column: &'static str) -> sqlx::Error {
     sqlx::Error::Decode(format!("{column} 값을 읽지 못했다").into())
 }
 
+fn stored_lease(row: &PgRow) -> Result<StoredLease, sqlx::Error> {
+    let device_key: Vec<u8> = row.get("device_key");
+    let device_key = device_key.try_into().map_err(|_| corrupt("accumulate_leases.device_key"))?;
+    Ok(StoredLease { device_key: DeviceKeyFingerprint::from_bytes(device_key), envelope: row.get("envelope"), expires_at_ms: row.get("expires_at_ms"), granted_at_ms: row.get("granted_at_ms") })
+}
+
 fn vault_blob_view(row: &PgRow) -> Result<contract::vault_blob::VaultBlobView, sqlx::Error> {
     let blob: serde_json::Value = row.get("blob");
     let blob = serde_json::from_value(blob).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
@@ -735,7 +751,7 @@ fn catalog_from_row(row: &PgRow) -> Result<HeatmapCatalog, sqlx::Error> {
     Ok(HeatmapCatalog { version: row.get("version"), updated_at_ms: row.get("updated_at_ms"), themes })
 }
 
-async fn append_audit_in(connection: &mut sqlx::PgConnection, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+pub(super) async fn append_audit_in(connection: &mut sqlx::PgConnection, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
     let owner = account.as_bytes().as_slice();
     let head = sqlx::query("SELECT audit_seq, audit_head FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *connection).await?;
     let Some(head) = head else { return Ok(()) };

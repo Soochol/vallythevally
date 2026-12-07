@@ -14,7 +14,7 @@ export interface GatewayWorkerLink {
 
 export class GatewayUnanswered extends Error {
   constructor(readonly sent: boolean) {
-    super(sent ? "게이트웨이에 보낸 뒤 답을 받지 못했다" : "게이트웨이에 보내지 못했다");
+    super(sent ? "주문 서버에 보낸 뒤 답을 받지 못했다" : "주문 서버에 보내지 못했다");
     this.name = "GatewayUnanswered";
   }
 }

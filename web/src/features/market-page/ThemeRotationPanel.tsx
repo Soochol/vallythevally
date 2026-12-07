@@ -84,10 +84,10 @@ function ThemeList({
     return { items, maxAbsRate };
   }, [themes]);
 
-  if (ranked.items.length === 0) return <EmptyNote>표시할 장중 키움 테마가 없습니다</EmptyNote>;
+  if (ranked.items.length === 0) return <EmptyNote>표시할 장중 테마가 없습니다</EmptyNote>;
 
   return (
-    <ul className="mk-theme-list" aria-label="장중 키움 테마 목록">
+    <ul className="mk-theme-list" aria-label="장중 테마 목록">
       {ranked.items.map((theme) => (
         <ThemeRow
           key={theme.code}
@@ -139,7 +139,7 @@ export function ThemeRotationPanel({ enabled }: { enabled: boolean }) {
   }, [send]);
 
   return (
-    <Loaded query={query} label="장중 키움 테마" skeleton={THEME_SKELETON}>
+    <Loaded query={query} label="장중 테마" skeleton={THEME_SKELETON}>
       {(card) => (
         <PartView part={card.themes}>
           {(themes) => (

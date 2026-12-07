@@ -28,7 +28,7 @@ _Avoid_: 창(레이아웃의 창과 헷갈린다), 탭
 _Avoid_: 사이드바, 도킹 막대
 
 **계정 아바타 메뉴**:
-위 막대 오른쪽 끝(휴대폰에서는 더보기 탭)의 원형 단추가 여는 메뉴. 계정·시세 연결 상태, 증권사·일반 설정, 테마, 단축키, 로그아웃을 모은다. 표식은 계정 번호에서 정한 색과 사람 아이콘이고 **닉네임**이 있으면 이니셜이 된다. `local_only`에서는 같은 자리에 톱니 단추로 나온다.
+위 막대 오른쪽 끝(휴대폰에서는 내 것 탭)의 원형 단추가 여는 메뉴. 계정·시세 연결 상태, 증권사·일반 설정, 테마, 단축키, 로그아웃을 모은다. 표식은 계정 번호에서 정한 색과 사람 아이콘이고 **닉네임**이 있으면 이니셜이 된다. `local_only`에서는 같은 자리에 톱니 단추로 나온다.
 _Avoid_: 프로필 메뉴, 사용자 메뉴
 
 **닉네임**:
@@ -89,6 +89,10 @@ _Avoid_: 지수 비교창, 지수 미니차트, 인트라데이 위젯
 한 종목의 날짜별 개인·외국인·기관계와 기관 상세 10종(금융투자·투신·연기금등·사모펀드·보험·은행·기타금융·국가·기타법인·내외국인) 순매수를 표로 보여 주는 창(`investors`). 연동 색(끔이면 활성 칸)의 종목을 따르며 고정 종목은 저장하지 않고, 창마다 단위(억·백만·주)·프리셋(자동·요약·주요·전체)·누적 기간(5·20·60일)을 저장한다.
 _Avoid_: 투자자 창, 수급 창, 투자자별 매매동향 창
 
+**계좌 모아보기 창**:
+키 사용자가 가진 모든 계좌(직결 계좌와 게이트웨이 계좌, 앱 전용 계좌 포함)의 총평가·손익·예수금·연결 상태·자료 나이를 줄로 모으고 같은 종목은 한 줄로 합쳐 보여 주는 창(`portfolio`). 주문하지 않으며 종목 줄을 누르면 가진 계좌 가운데 고른 계좌로 호가주문창을 연다. 처음 열 때 한 번 받고 그 뒤에는 계좌 사건이 온 계좌만 다시 받는다. 한 개만 두고 설정은 저장하지 않는다.
+_Avoid_: 포트폴리오 창, 자산 창, 계좌 통합 주문
+
 **장중 시장 표본**:
 증권사가 연결돼 있는 동안 서버(또는 수집기)가 매 분 시장마다 받아 그 관측일 동안만 두는 당일 누적 순매수 표본. 현물은 정규장(09:00–15:30)에 코스피·코스닥의 투자자(개인·외국인·기관)와 프로그램을 쌓고, 한투 보조 공급원이 연결돼 있으면 08:45–15:46에 코스피200 **지수선물 수급** 표본(`kind:"futures"`)을 같은 일별 파일에 함께 쌓는다([ADR 0034](docs/adr/0034-intraday-market-samples-are-stored-for-the-day.md)). 시장 종합 페이지의 오늘 누적선과 장중 세션 DNA가 이 값에서 나오고, 다음 관측일 07:45에 지운다. 페이지를 열었는지와 상관없이 쌓인다.
 _Avoid_: 수급 이력, 수집 데이터
@@ -133,6 +137,17 @@ _Avoid_: 지원 목록, 권한
 결과를 모르는 주문(`unknown`)을 다시 보내지 않고, 게이트웨이가 미체결·당일 체결 조회나 체결 통보로 접수 여부를 맞추는 일. 확정되면 감사 로그에 `resolved`(근거는 조회·체결 통보·사용자)가 남는다. 확정되기 전까지 같은 계좌의 새 주문은 `unknown_pending`으로 거절하고 취소는 허용한다. 후보가 둘 이상이거나 조회가 계속 실패하면 사람이 맞추고(`ResolveOrder`), 셀이 다시 뜨면 `api` 감사 기록의 결과 없는 의도(24시간)를 되살려 이어서 맞춘다.
 _Avoid_: 재전송, 주문 복구
 
+**주문 장부**:
+`api`가 계정마다 쥔 주문 의도 표(`order_intents`). 행의 결과가 비어 있으면 그 주문은 열려 있고, 미해결 주문이 열려 있는지는 이 표만 말한다. 같은 계좌의 새 주문을 막는 울타리도, 미해결 목록도 이 표에서 나온다. 탭·금고 워커·엔진은 판정하지 않고 **장부 스냅샷**을 캐시로 쥔다([ADR 0083](docs/adr/0083-the-server-order-ledger-is-the-only-truth-of-unresolved-orders-and-clients-swap-in-versioned-snapshots.md)).
+_Avoid_: 주문 저널, 미해결 목록
+
+**장부 버전**:
+**주문 장부**의 계정별 단조 증가 번호(`order_version`). 행이 열리거나 닫히거나 결과가 바뀔 때만 1 오른다. 키 주인 박동 응답에도 실려 다른 기기의 변화를 알린다.
+
+**장부 스냅샷**:
+한 **장부 버전**과 그때 열린 `Place` 목록, 대조에 쓰는 하루 치 주문번호(`{version, open, claimed}`). 주문 의도·결과 응답과 장부 읽기가 싣는다. 받는 쪽은 쥔 버전 이상일 때만 통째로 갈아 끼우고 합치지 않는다.
+_Avoid_: 미해결 목록 동기화
+
 **주문 사용**:
 서버가 한 키의 주문·계좌 TR을 보내도 되는지 정하는 스위치. 키마다 따로 있고 기본 꺼짐이며 시스템 설정 증권사 · 계좌의 그 키 줄에서 켠다. 켤 때 확인된 계좌번호(사용자가 아는 8자리)의 끝 2자리를 보고 사용자가 맞다고 확인해야 한다. 같은 계좌를 가리키는 두 키가 함께 켜질 수는 없다.
 _Avoid_: 주문 모드, 실거래 모드
@@ -165,11 +180,11 @@ _Avoid_: 모의 모드, 페이퍼
 _Avoid_: 브로커, 거래소(거래소는 통합·KRX·NXT)
 
 **시세 공급원**:
-앱 전체의 차트·현재가·종목 정보·실시간 시세를 받는 증권사 연결. **시세 공급원 키** 하나로 정해지고 앱에 하나다. 바꾸면 메모리 시세 캐시를 모두 버리고 열린 구독을 새 공급원에 다시 등록한다. 순위·시장 개요·투자자는 시세 공급원과 상관없이 연결된 키움 키를 먼저 쓰고, 스크리너 갱신은 연결된 키움 키가 있어야 한다([ADR 0043](docs/adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)).
+앱 전체의 차트·현재가·종목 정보·실시간 시세를 받는 증권사 연결. **시세 공급원 키** 하나로 정해지고 앱에 하나다. 바꾸면 메모리 시세 캐시를 모두 버리고 열린 구독을 새 공급원에 다시 등록한다. 순위·시장 개요·투자자는 시세 공급원과 상관없이 연결된 키움 키를 먼저 쓰고, 스크리너 갱신은 연결된 키움 키가 있어야 한다([ADR 0043](docs/adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)). [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)가 시세 공급원 키를 자동으로 정하게 했다.
 _Avoid_: 시세 원천, 데이터 소스
 
 **시세 공급원 키**:
-저장한 키(키움이든 한투든) 가운데 **시세 공급원**이 되는 키 하나. 줄여서 **시세 키**라고 한다. 사용자가 바꾸고, 고른 적이 없거나 고른 키가 없어질 때의 규칙은 [ADR 0043](docs/adr/0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)이 정한다. 나머지 키는 계좌·주문과 자기 계좌의 실시간(키움은 주문체결·잔고, 한투는 체결통보)만 쓴다. 키마다 토큰 파일, 발급 간격, 인증 차단 기록, 자동 연결 상태, 요청 대기열이 따로다. 시세 공급원 키는 계좌를 고르는 것과 별개다.
+저장한 키(키움이든 한투든) 가운데 **시세 공급원**이 되는 키 하나. 줄여서 **시세 키**라고 한다. 사용자가 고르지 않고 앱이 정한다. 이 PC에서 쓸 수 있는 첫 키움 키, 없으면 쓸 수 있는 첫 한투 키다. 키마다 「이 PC에서 쓰지 않기」를 켜면 후보에서 빠지고, 시세 키가 막히거나 지워지면 다음 키로 저절로 옮겨 간다. 나머지 키는 계좌·주문과 자기 계좌의 실시간(키움은 주문체결·잔고, 한투는 체결통보)만 쓴다. 키마다 토큰 파일, 발급 간격, 인증 차단 기록, 자동 연결 상태, 요청 대기열이 따로다. 시세 공급원 키는 계좌를 고르는 것과 별개다. [ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)가 정했다.
 _Avoid_: 메인 키, 기본 키
 
 **시세 공급원 경계**:
@@ -224,6 +239,21 @@ _Avoid_: 창별 기준점, 브레이크포인트
 **창이 좁아 숨김**:
 열 목록 창(관심종목·순위·스크리너)이 폭이 모자랄 때 우선순위가 낮은 열부터 숨긴 상태와 그 표시 문구. 숨김은 우선순위 앞부분부터 들어가는 만큼만 남기는 한 함수(`fitByPriority`)로 정해 뒤 순위의 좁은 열이 앞 순위 열 자리를 차지하지 않는다. 관심종목·스크리너는 열 설정에, 순위는 열 머리의 "+N"과 행 풍선말에 숨긴 열과 그 값을 보인다.
 
+**종목 허브**:
+휴대폰에서 목록·검색·알림 어디서 종목을 누르든 열리는 단일 종목 화면. 위에 차트, 아래에 구획 탭(호가 · 체결 · 수급 · 정보)과 행동 막대를 두며 하단 탭 줄을 숨긴다.
+
+**구획**:
+종목 허브나 수급·내 것 화면 안에서 같은 주제를 나누어 보는 하위 탭 영역. 가로 밀기와 구획 탭으로 오가며, 보이지 않는 구획은 실시간 구독을 끊는다.
+
+**폰 고유 상태**:
+휴대폰 셸이 PC 작업 영역(`stores/layout.ts`)과 분리해 이 브라우저에만 보관하는 종목 · 주기 · 지표 · 마지막 분봉 · 폰 밀도 상태. 최근 본 종목만 PC와 공유한다.
+
+**행동 막대**:
+종목 허브 맨 아래에 하단 탭 줄 대신 놓는 4칸 실행 막대(관심 · 알림 걸기 · 복기 · 가격 알림선). 휴대폰 보기 전용 원칙(Q3)에 따라 주문 단추는 두지 않는다.
+
+**합의 5점**:
+고래 · 프로그램 · 외국계 창구 · ETF · 체결 압력 다섯 축의 매수·매도 방향과 강도를 다섯 개 세로 막대로 한눈에 보이는 요약 지표. 색과 함께 접근성 요약 문장으로 방향을 알린다.
+
 ## 사람
 
 **사용자**:
@@ -231,7 +261,7 @@ _Avoid_: 창별 기준점, 브레이크포인트
 _Avoid_: 회원, 유저, 방문자, 고객, 운영자
 
 **계정**:
-사용자가 Google이나 Naver로 로그인해 **계정 서버**에 갖는 신원 하나. `(provider, subject)`로 식별하고, 이메일로 다른 계정과 이어 주지 않는다. 네이버 로그인은 닉네임·이메일을 선택값으로 받아 계정 행에 두고 화면 표시·알림·계정 찾기에만 쓴다. 계정에는 **셋업**이 붙는다. 키움 키와 시세는 계정에 붙지 않는다.
+사용자가 Google이나 Naver로 로그인해 갖는 신원 하나. `(provider, subject)`로 식별하고, 이메일로 다른 계정과 이어 주지 않는다. 정문 `tikk-api`의 Google·네이버 로그인은 이름(닉네임)·이메일을 선택값으로 받아 계정 행에 두고 화면 표시·알림·계정 찾기에만 쓰며, 옛 **계정 서버**(`vally-account`, `account-server`)는 고유 번호만 쓴다. 계정에는 **셋업**이 붙는다. 키움 키와 시세는 계정에 붙지 않는다.
 _Avoid_: 회원, 프로필, 아이디
 
 **공개 모드**:
@@ -320,19 +350,55 @@ _Avoid_: 설정, 환경설정, 프리셋, 프로필
 _Avoid_: 백업, 업로드, 복제
 
 **공용 시세 평면**:
-운영자 키 풀로 키움·한투 실시간을 한 번 받아(`feed-ingest`) 로그인한 모든 **사용자**에게 나누는(`feed-hub`) 구조. 사용자 키는 시세에 쓰지 않는다. 증권사 등록 수는 사용자 수가 아니라 보는 종목의 합집합과 상시 목록을 따른다. 계좌·주문 평면, 계정·문서 평면과 다른 프로세스, 다른 호스트 이름이다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)).
+수집기가 받은 실시간을 **수집 탭**으로 받아(`feed-ingest`) 로그인한 모든 **사용자**에게 나누는(`feed-hub`) 구조. 사용자 키는 시세에 쓰지 않는다. 증권사 등록 수는 사용자 수가 아니라 수집 키 수를 따른다. 계좌·주문 평면, 계정·문서 평면과 다른 프로세스, 다른 호스트 이름이다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)). 운영자 키 풀로 허브가 직접 받던 방식에서 바뀌는 중이다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 시세 서버, 시세 중계, 시세 프록시
 
 **시세 허브**:
-**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 종목·채널마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다.
+**공용 시세 평면**에서 사용자 WSS(`rt.tikk.trading`)를 받는 `feed-hub`. 종목·채널마다 최신 스냅샷과 순번이 붙은 델타 고리를 메모리에 두고, 연결마다 구독 수 상한과 상한이 있는 보낼 줄 하나를 둔다. 줄이 밀리면 그 연결만 솎거나 끊는다. 비밀값이 없다. 계정마다 **허브 몫**까지만 받고, **수집 종목** 밖 주식은 `not_collected`로 거절한다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 브로커, 팬아웃 서버, 중계기
 
+**직결 엔진**:
+사용자 PC에서 증권사에 직접 붙는 엔진. 웹의 **엔진 워커**와 앱의 **개인 엔진**을 함께 부르는 말이다. 같은 Rust 코어(`broker-core`·`kiwoom-core`·`kis-core`·`direct-engine`)를 쓴다. 서버는 사용자 키를 받지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 로컬 서버, 게이트웨이
+
+**엔진 워커**:
+`vault.` 출처의 SharedWorker에서 도는 WASM **직결 엔진**. 키와 토큰은 이 안에만 있고 앱 화면에는 포트로 이벤트만 간다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 금고 워커, 커넥터
+
+**직결 자리**:
+키(=계좌) 하나에 198인 직결 실시간 등록 자리. 계좌를 늘리면 늘어난다. 키를 더하는 것은 계좌를 더하는 일이다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 슬롯, 구독 한도
+
+**수집 탭**:
+수집 자식이 받은 원문 프레임을 같은 PC의 Unix 소켓으로 **시세 허브** 쪽에 넘기는 갈래. 수집기는 해석하지 않고, 허브가 없거나 막히면 버린다. 원문 쓰기가 먼저다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 파일 꼬리 읽기
+
+**수집 종목**:
+그날 수집기 배정 파일에 든 주식. 거래대금 상위 보통주·우선주이고 키당 190 × 수집 키 수만큼이며 매일 바뀐다. ETF·ETN은 없다. 그날 아침 받은 전체 목록인 **수집 종목 목록**의 부분집합이다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 허브 종목
+
+**허브 몫**:
+**시세 허브**가 계정 하나에 주는 서로 다른 주식 100개. 지수·VI·고래는 세지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 구독 한도, 쿼터
+
+**키 주인**:
+한 증권사 키를 지금 쓰는 기기와 자리(`place`: web·app·gateway). `api`의 키 주인 표에 키 지문으로 claim하고 30초마다 beat하며 90초 지나면 낡음, release로 놓는다. 게이트웨이 안에서 한 키를 하나의 **테넌트 Actor**에만 두는 **키 임대**와 다르다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 키 점유, 로그인 기기
+
+**앱 전용 계좌**:
+웹에서 주문할 수 없는 계좌(`placement.web`이 `None`인 증권사의 계좌). 웹에서도 시세·조회는 보이고 주문 단추만 막힌다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 읽기 전용 계좌
+
+**이 키 쓰지 않기**:
+기기마다 두는 키 제외 설정. 이 기기에서는 그 키로 토큰을 받지 않으므로 다른 기기가 **키 주인**이 될 수 있다. 기기 사이에 동기화하지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
+_Avoid_: 키 끄기, 시세 키 고르기
+
 **게이트웨이 셀**:
-**테넌트 Actor**를 정한 수(첫 값 250)까지 돌리는 `broker-gw` 프로세스 하나. 사용자 키로 하는 일(토큰 발급, 계좌 조회, 계좌 실시간, 주문)은 여기서만 한다. 쓸 수 있는 디스크와 DB 자격증명이 없고, 셀마다 다른 OS 사용자로 돈다. 셀 크기가 1이면 계정당 프로세스와 같다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)).
+**테넌트 Actor**를 정한 수(첫 값 250)까지 돌리는 `broker-gw` 프로세스 하나. 사용자 키로 하는 일(토큰 발급, 계좌 조회, 계좌 실시간, 주문)은 여기서만 한다. 쓸 수 있는 디스크와 DB 자격증명이 없고, 셀마다 다른 OS 사용자로 돈다. 셀 크기가 1이면 계정당 프로세스와 같다([ADR 0060](docs/adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)). 퇴역 중이다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 샤드, 워커, 엔진
 
 **테넌트 Actor**:
-**게이트웨이 셀** 안에서 한 **계정**의 증권사 토큰, 증권사 연결, TR별 한도 창, 주문 스위치, 멱등 키 기록을 메모리에만 쥐는 단위. 검증된 **입장권**에서 만든 `TenantCtx`로만 찾는다. **키 봉투**로 생기고, 계좌 WSS가 끊긴 뒤 유예가 지나거나 로그아웃·키 삭제·세션 폐기 때 비밀값을 0으로 덮고 사라진다.
+**게이트웨이 셀** 안에서 한 **계정**의 증권사 토큰, 증권사 연결, TR별 한도 창, 주문 스위치, 멱등 키 기록을 메모리에만 쥐는 단위. 검증된 **입장권**에서 만든 `TenantCtx`로만 찾는다. **키 봉투**로 생기고, 계좌 WSS가 끊긴 뒤 유예가 지나거나 로그아웃·키 삭제·세션 폐기 때 비밀값을 0으로 덮고 사라진다. 퇴역 중이다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 세션, 사용자 엔진, 개인 엔진
 
 **입장권**:
@@ -534,7 +600,7 @@ _Avoid_: 재시도 횟수, 리트라이 한도
 _Avoid_: 등록, 리스닝, 스트림
 
 **실시간 아님**:
-실시간 등록 자리(200개)를 받지 못해 처음 받은 값에 머문 관심종목 줄. 화면에 이 문구로 보인다.
+실시간 등록 자리(200개)를 받지 못해 처음 받은 값에 머문 관심종목 줄. 키 없는 사용자에게는 **수집 종목** 밖이거나 **허브 몫**을 넘은 종목도 이렇게 보이고, 현재가를 주기적으로 조회한다. 화면에 이 문구로 보인다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)).
 _Avoid_: 지연, 오래된 값, 폴링
 
 **지표 종류**:

@@ -35,7 +35,7 @@ export function ScreenerStorageSection() {
 
   if (statusQuery.isPending && !status) {
     return (
-      <section aria-label="KRX 일봉 저장소" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+      <section aria-label="KRX 일봉 저장소" className="sys-card rounded-m border border-line bg-surface">
         <Skeleton label="저장소 상태를 읽는 중" rows={2} />
       </section>
     );
@@ -43,7 +43,7 @@ export function ScreenerStorageSection() {
 
   if (statusQuery.isError && !status) {
     return (
-      <section aria-label="KRX 일봉 저장소" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+      <section aria-label="KRX 일봉 저장소" className="sys-card rounded-m border border-line bg-surface">
         <ErrorState message={`저장소 상태를 읽지 못했습니다: ${statusQuery.error.message}`} retry={() => void statusQuery.refetch()} />
       </section>
     );
@@ -93,7 +93,7 @@ export function ScreenerStorageSection() {
   const showDisabledNotice = !updating && disabledNotice !== null && !(stopped && retry?.kind === "operator");
 
   return (
-    <section aria-label="KRX 일봉 저장소" className="flex flex-col gap-3 rounded-m border border-line bg-surface p-4">
+    <section aria-label="KRX 일봉 저장소" className="sys-card rounded-m border border-line bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <span aria-hidden="true" className="conn-dot flex-none" data-tone={dotTone} />
@@ -139,7 +139,7 @@ export function ScreenerStorageSection() {
       </div>
 
       {statusQuery.isError && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-s border border-line bg-raised px-3 py-2 text-s text-danger">
+        <div role="alert" className="text-s flex flex-wrap items-center justify-between gap-2 rounded-s border border-line bg-raised px-3 py-2 text-danger">
           <span className="min-w-0 flex-1">저장소 상태를 다시 읽지 못했습니다: {statusQuery.error.message}</span>
           <button type="button" className="btn btn-sm flex-none" onClick={() => void statusQuery.refetch()}>
             다시 시도
@@ -149,7 +149,7 @@ export function ScreenerStorageSection() {
 
       {updating && update && (
         <div role="status" className="flex flex-col gap-1.5 rounded-s border border-line-subtle bg-raised px-3 py-2.5">
-          <div className="flex items-center gap-2 text-s">
+          <div className="text-s flex items-center gap-2">
             <span className="text-accent">
               <SpinnerIcon />
             </span>
@@ -174,7 +174,7 @@ export function ScreenerStorageSection() {
       )}
 
       {stopped && update?.error && retry && (
-        <div role="alert" className="flex flex-col gap-1 rounded-s border border-line-subtle bg-raised px-3 py-2.5 text-s">
+        <div role="alert" className="text-s flex flex-col gap-1 rounded-s border border-line-subtle bg-raised px-3 py-2.5">
           <p className="font-semibold text-danger">
             {PHASE_LABEL[update.phase]} {progressText(update)}에서 업데이트가 멈췄습니다: {update.error.message}
           </p>
@@ -184,7 +184,7 @@ export function ScreenerStorageSection() {
         </div>
       )}
 
-      <dl className="grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 text-m max-md:grid-cols-1 max-md:gap-y-1">
+      <dl className="text-m grid grid-cols-[minmax(0,10rem)_minmax(0,1fr)] gap-x-4 gap-y-3 max-md:grid-cols-1 max-md:gap-y-1">
         <div className="contents">
           <dt className="text-text-2">저장 기준</dt>
           <dd className="min-w-0 text-text max-md:mb-2">

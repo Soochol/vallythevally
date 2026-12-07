@@ -14,7 +14,10 @@ import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { MarginPolicy } from "../../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../../api/generated/OrdersMargin";
 import { getJson, putJson, sendJson } from "../../api/http";
+import type { Broker } from "../../api/generated/Broker";
+import type { TradingCapabilities } from "../../api/generated/contract/profile/TradingCapabilities";
 import { gatewayRuntime } from "../../gateway/start";
+import { capabilitiesOf } from "./orderCapabilities";
 
 const ORDER_HEADERS = { "X-Vally-Order": "1" };
 const COMMANDS = "/api/trading/commands";
@@ -24,6 +27,8 @@ const accountQuery = (account: string | null, lead = "?"): string => (account ==
 const write = <T>(path: string, body: unknown): Promise<T> => sendJson<T>("POST", path, JSON.stringify(body), { headers: ORDER_HEADERS });
 
 const gateway = () => gatewayRuntime()?.orders ?? null;
+
+export const accountCapabilities = (account: string | null, broker: Broker): TradingCapabilities => (account === null ? null : gateway()?.capabilitiesOf(account)) ?? capabilitiesOf(broker);
 
 export const placeOrder = (input: OrderPlaceInput) => gateway()?.place(input) ?? write<OrderCommand>(`${COMMANDS}/place`, input);
 export const modifyOrder = (input: OrderModifyInput) => gateway()?.modify(input) ?? write<OrderCommand>(`${COMMANDS}/modify`, input);

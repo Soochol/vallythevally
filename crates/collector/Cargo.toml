@@ -17,6 +17,7 @@ path = "src/main.rs"
 
 [dependencies]
 hoga-format = { path = "../hoga-format" }
+hub-tap = { path = "../hub-tap" }
 server = { path = "../server", default-features = false }
 contract = { path = "../contract" }
 domain = { path = "../domain" }

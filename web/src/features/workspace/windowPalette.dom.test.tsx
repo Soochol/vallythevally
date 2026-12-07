@@ -2,8 +2,10 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { listGroups } from "../../layout/dock/tree";
+import { MAX_WINDOWS, windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, fittedDock, useLayoutStore } from "../../stores/layout";
 import { AddWindowMenu } from "./AddWindowMenu";
+import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON } from "./manage";
 
 beforeEach(() => {
   if (!HTMLElement.prototype.showPopover) {
@@ -22,7 +24,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("AddWindowMenu 묶음 + 팔레트", () => {
-  test("targetGroup 트리거는 같은 2열 팔레트를 열고 대상 묶음 머리를 보이며 Shift 연속 추가와 일반 추가를 처리한다", () => {
+  test("targetGroup 트리거는 같은 3열 팔레트를 열고 대상 묶음 머리를 보이며 Shift 연속 추가와 일반 추가를 처리한다", () => {
     const initialDock = fittedDock(useLayoutStore.getState().layout);
     const firstGroup = listGroups(initialDock.root)[0];
     expect(firstGroup).toBeDefined();
@@ -36,6 +38,12 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
     const menu = screen.getByRole("menu", { name: "창 더하기" });
     expect(menu.className).toContain("window-palette");
     expect(within(menu).getByText("묶음 1에 탭으로 더하기")).toBeTruthy();
+
+    const grids = [...menu.querySelectorAll<HTMLElement>("[data-menu-grid]")];
+    expect(grids.length).toBeGreaterThan(0);
+    for (const grid of grids) {
+      expect(grid.style.gridTemplateColumns).toBe("repeat(3, minmax(0, 1fr))");
+    }
 
     for (const label of ["차트·분석", "호가·체결", "수급", "종목 찾기"]) {
       expect(within(menu).getByRole("group", { name: label })).toBeTruthy();
@@ -71,5 +79,73 @@ describe("AddWindowMenu 묶음 + 팔레트", () => {
 
     fireEvent.change(filter, { target: { value: "수급" } });
     expect(within(menu).getByRole("menuitem", { name: /^일별 투자자/ })).toBeTruthy();
+  });
+
+  test("창 전체 한도에 차면 꼬리 위에 한도 안내를 한 번 보이고 비활성 항목은 aria-describedby를 유지한다", () => {
+    const base = structuredClone(DEFAULT_LAYOUT);
+    while (base.windows.length < MAX_WINDOWS) {
+      base.windows.push({ id: windowId(`trades-${base.windows.length}`), kind: "trades", link: null });
+    }
+    useLayoutStore.setState({ layout: base });
+
+    render(<AddWindowMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "창 더하기" }));
+    const menu = screen.getByRole("menu", { name: "창 더하기" });
+
+    const limitNotice = menu.querySelector(".window-palette-limit");
+    expect(limitNotice?.textContent).toBe(WINDOW_LIMIT_REASON);
+
+    const tradesItem = within(menu).getByRole("menuitem", { name: /^체결/ }) as HTMLButtonElement;
+    expect(tradesItem.disabled).toBe(true);
+    expect(tradesItem.getAttribute("title")).toBe(WINDOW_LIMIT_REASON);
+    expect(tradesItem.querySelector("[data-menu-icon]")).not.toBeNull();
+    expect(tradesItem.querySelector("[data-menu-body]")).not.toBeNull();
+    expect(tradesItem.querySelector("[data-menu-label]")?.textContent).toBe("체결");
+    const describedBy = tradesItem.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const reasonEl = document.getElementById(describedBy!);
+    expect(reasonEl).toBe(limitNotice);
+    expect(reasonEl?.textContent).toBe(WINDOW_LIMIT_REASON);
+    expect(tradesItem.querySelector(".ui-menu-reason")).toBeNull();
+    expect(menu.querySelector(".window-palette-foot kbd")?.getAttribute("data-variant")).toBe("box");
+  });
+
+  test("차트 8개 한도에 차면 전체 한도 미만이라도 차트 타일 안에 사유를 화면에 보인다", () => {
+    const base = structuredClone(DEFAULT_LAYOUT);
+    const chartTemplate = base.windows.find((window) => window.kind === "chart")!;
+    for (let i = 1; i < 8; i += 1) {
+      base.windows.push({ ...chartTemplate, id: windowId(`cell-${i}`) });
+    }
+    useLayoutStore.setState({ layout: base });
+
+    render(<AddWindowMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "창 더하기" }));
+    const menu = screen.getByRole("menu", { name: "창 더하기" });
+
+    expect(menu.querySelector(".window-palette-limit")).toBeNull();
+    const chartItem = within(menu).getByRole("menuitem", { name: /^차트/ }) as HTMLButtonElement;
+    expect(chartItem.disabled).toBe(true);
+    const describedBy = chartItem.getAttribute("aria-describedby");
+    expect(describedBy).toBeTruthy();
+    const reasonEl = document.getElementById(describedBy!);
+    expect(reasonEl?.textContent).toBe(CHART_LIMIT_REASON);
+    expect(reasonEl?.className).toBe("ui-menu-reason");
+  });
+
+  test("targetGroup 팔레트도 상단 막대 아래 minTop을 지킨다", () => {
+    const initialDock = fittedDock(useLayoutStore.getState().layout);
+    const firstGroup = listGroups(initialDock.root)[0]!;
+    const topbar = document.createElement("div");
+    topbar.className = "desktop-topbar";
+    topbar.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1024, bottom: 48, width: 1024, height: 48, x: 0, y: 0, toJSON: () => ({}) });
+    document.body.appendChild(topbar);
+    try {
+      render(<AddWindowMenu targetGroup={firstGroup.id} />);
+      fireEvent.click(screen.getByRole("button", { name: "이 묶음에 창 더하기" }));
+      const menu = screen.getByRole("menu", { name: "창 더하기" });
+      expect(Number.parseFloat(menu.style.top)).toBeGreaterThanOrEqual(56);
+    } finally {
+      topbar.remove();
+    }
   });
 });

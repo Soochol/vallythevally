@@ -43,8 +43,13 @@ async function openSystemSettings(page: Page) {
 }
 
 async function openKiwoom(page: Page) {
-  await page.goto("/?symbol=005930");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  if ((page.viewportSize()?.width ?? 1440) < 768) {
+    await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
+  } else {
+    await page.goto("/?symbol=005930");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  }
   await openSystemSettings(page);
   await expect(dialog(page)).toBeVisible();
   if (await panel(page).count() === 0) await dialog(page).getByRole("tab", { name: /^증권사 · 계좌/ }).click();
@@ -142,14 +147,56 @@ test.describe("1440×900", () => {
   });
 });
 
+test.describe("이 PC 설정", () => {
+  test("키를 이 PC에서 쓰지 않으면 시세 키가 다음 키로 옮겨 가고 줄에 쓰지 않음이 보인다", async ({ page, scenario }) => {
+    scenario.live.kiwoomKeys = twoKeys();
+    const disabledCalls: unknown[] = [];
+    scenario.on(route("PUT", `${KEYS}/k1/disabled`), (request) => {
+      disabledCalls.push(request.postDataJSON());
+      scenario.live.kiwoomKeys = keyListOf(keyEntry("k1", "주계좌", CONNECTED_KIWOOM, { disabled: true }), keyEntry("k2", "보조", { ...CONNECTED_KIWOOM, appKeyTail: "5678" }, { market: true }));
+      return { body: scenario.live.kiwoomKeys };
+    });
+    await openKiwoom(page);
+    await expect(panel(page).getByTestId("market-key-line")).toContainText("주계좌");
+    await expect(accounts(page).getByTestId("account-count")).toHaveText("계좌 2개");
+    await expect(accounts(page)).toContainText("키를 더하려면 계좌를 더하고 그 계좌의 키를 등록하세요");
+    await expandKey(page, "주계좌");
+    await accounts(page).getByRole("button", { name: "이 키 쓰지 않기" }).click();
+    await page.getByRole("dialog", { name: "‘주계좌’ 키를 이 PC에서 쓰지 않습니다" }).getByRole("button", { name: "쓰지 않기" }).click();
+    await expect(panel(page).getByTestId("market-key-line")).toContainText("보조");
+    await expect(keyRows(page).filter({ hasText: "주계좌" })).toContainText("이 PC에서 쓰지 않음");
+    expect(disabledCalls).toEqual([{ disabled: true }]);
+  });
+
+  test("이 PC의 8050 정지는 목록 위에서 안내하고 다시 연결 한 번으로 모든 키를 이어 붙인다", async ({ page, scenario }) => {
+    const halted = failed("authBlocked8050", null, BLOCKED_MESSAGE, { needsAcknowledgement: true });
+    scenario.live.kiwoomLink = halted;
+    scenario.live.kiwoomKeys = { ...keyListOf(keyEntry("k1", "주계좌", halted, { market: true, blocked: "ipNotRegistered" }), keyEntry("k2", "보조", { ...halted, appKeyTail: "5678" }, { blocked: "ipNotRegistered" })), ipHalt: serverSeconds(scenario) };
+    scenario.on(route("POST", `${KEYS}/k1/connect`), () => {
+      scenario.live.kiwoomLink = CONNECTED_KIWOOM;
+      scenario.live.kiwoomKeys = twoKeys();
+      return { body: scenario.live.kiwoomKeys };
+    });
+    await openKiwoom(page);
+    const notice = accounts(page).getByTestId("ip-halt");
+    await expect(notice).toContainText("이 PC에서는 직접 연결할 수 없습니다. 이 PC의 IP를 등록하면 모든 키에 적용됩니다");
+    await expect(notice.getByRole("button", { name: "IP 확인" })).toBeVisible();
+    await notice.getByRole("button", { name: "다시 연결" }).click();
+    await expect(accounts(page).getByTestId("ip-halt")).toHaveCount(0);
+    const calls = callsTo(scenario, "POST", `${KEYS}/k1/connect`);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.postDataJSON() satisfies KiwoomConnectInput).toEqual({ acknowledged: true });
+  });
+});
+
 test.describe("390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("모바일 키 입력 칸과 시세 선택 콤보박스의 높이는 36px 이상이다", async ({ page, scenario }) => {
+  test("모바일 키 입력 칸의 높이는 36px 이상이고 시세 키는 고르는 칸 없이 줄로만 보인다", async ({ page, scenario }) => {
     scenario.live.kiwoomKeys = twoKeys();
     await openKiwoom(page);
-    const picker = panel(page).getByRole("region", { name: "시세 공급원" }).getByRole("combobox", { name: "시세 키" });
-    expect((await picker.boundingBox())!.height).toBeGreaterThanOrEqual(36);
+    await expect(panel(page).getByRole("region", { name: "시세 공급원" }).getByRole("combobox", { name: "시세 키" })).toHaveCount(0);
+    await expect(panel(page).getByTestId("market-key-line")).toContainText("주계좌");
     await accounts(page).getByRole("button", { name: "＋ 계좌 연결 더하기" }).click();
     await chooseBroker(page, "키움증권");
     for (const label of ["별칭", "앱키", "시크릿"]) {
@@ -164,8 +211,8 @@ test.describe("360px 폭", () => {
   test("8050 화면과 키 폼이 가로 스크롤 없이 들어간다", async ({ page, scenario }) => {
     scenario.live.kiwoomLink = failed("authBlocked8050", serverSeconds(scenario) + 570, BLOCKED_MESSAGE, { needsAcknowledgement: true, registeredIp: { ip: "2001:db8:aaaa:bbbb:cccc:dddd:eeee:fff0", at: serverSeconds(scenario) } });
     scenario.on(route("POST", "/api/system/kiwoom/ip-check"), () => ({ body: { ip: "2001:db8:aaaa:bbbb:cccc:dddd:eeee:ffff", checkedAt: serverSeconds(scenario) } satisfies PublicIpCheck }));
-    await page.goto("/?symbol=005930");
-    await expect(cell(page)).toBeVisible();
+    await page.goto("/");
+    await expect(page.locator("[data-phone-pane='home']")).toBeVisible();
     await openSystemSettings(page);
     await expect(panel(page)).toContainText(BLOCKED_MESSAGE);
     await panel(page).getByRole("button", { name: "내 공인 IP 확인" }).click();

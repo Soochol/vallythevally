@@ -100,15 +100,15 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
   const notice = showValues ? indicatorPeriodNotice(kind) : null;
   const chartBg = themeKey ? readChartBackgroundHex() : "";
   const css = indicatorCssColor(color, chartBg);
-  return <div className="@container flex flex-col gap-4">
-    {notice && <p className="text-xs text-text-3">{notice}</p>}
+  return <div className="@container ind-form">
+    {notice && <p className="ind-form-note">{notice}</p>}
     {showLine && lineSample && <svg role="img" aria-label="선 미리보기" className="h-[60px] w-full flex-none rounded-m bg-chart-bg shadow-[inset_0_0_0_1px_var(--line)]" viewBox="0 0 636 60" preserveAspectRatio="none" fill="none">
       <path d="M0 44 C 50 42, 80 18, 140 24 S 230 48, 290 38 S 390 8, 450 16 S 560 34, 636 12" stroke={css} strokeWidth={draft.width} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
     </svg>}
-    <div className={showValues && showColors ? "grid gap-5 @min-[600px]:grid-cols-[minmax(0,1fr)_320px]" : "flex flex-col gap-3"}>
-      {showValues && <section aria-labelledby={`${ids}-values`} className="flex min-w-0 flex-col gap-3">
-        <h4 id={`${ids}-values`} className="text-xs text-text-3">설정값</h4>
-        {KINDS[kind].fields.length === 0 && <p className="text-s text-text-3">정할 값이 없는 지표입니다.</p>}
+    <div className={showValues && showColors ? "ind-form-grid @min-[600px]:grid-cols-[minmax(0,1fr)_320px]" : "ind-form-cols"}>
+      {showValues && <section aria-labelledby={`${ids}-values`} className="ind-form-sec">
+        <h4 id={`${ids}-values`} className="ind-form-heading">설정값</h4>
+        {KINDS[kind].fields.length === 0 && <p className="ind-form-empty">정할 값이 없는 지표입니다.</p>}
         {kind === "ichimoku" && (
           <Row label="기간 프리셋">
             <span role="group" aria-label="일목균형표 기간 프리셋" className="flex flex-wrap items-center gap-1.5">
@@ -123,7 +123,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
                     key={preset.label}
                     type="button"
                     aria-pressed={active}
-                    className="h-7 rounded-s border border-line bg-bg px-2.5 text-xs text-text-2 hover:text-text aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-accent-ink"
+                    className="ind-form-preset"
                     onClick={() => onChange({
                       ...draft,
                       form: {
@@ -189,7 +189,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
               && KINDS.tickCvd.fields.filter((field) => draft.form.text[field.key] === "true").length <= 1;
             return (
               <Row key={f.key} label={f.label}>
-                <Switch ariaLabel={f.label} label={checked ? "켜짐" : "꺼짐"} checked={checked} disabled={lockLastTier} className="min-h-[var(--size-30)] text-s" onChange={(next) => setText(f.key, next ? "true" : "false")} />
+                <Switch ariaLabel={f.label} label={checked ? "켜짐" : "꺼짐"} checked={checked} disabled={lockLastTier} className="ind-form-switch" onChange={(next) => setText(f.key, next ? "true" : "false")} />
                 <Errors id={errorId} messages={errors} />
               </Row>
             );
@@ -198,9 +198,9 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
             const pct = Number(text) || f.min;
             return (
               <Row key={f.key} label={f.label} labelFor={inputId}>
-                <span className="flex min-h-[30px] min-w-0 items-center gap-2">
+                <span className="ind-form-range">
                   <input id={inputId} type="range" min={f.min} max={f.max} step={f.step} value={pct} aria-valuetext={`${pct}%`} className="min-w-0 flex-1 accent-[var(--accent)]" onChange={(e) => setText(f.key, e.target.value)} />
-                  <output htmlFor={inputId} className="w-10 flex-none text-right text-s tabular-nums text-text-2">{pct}%</output>
+                  <output htmlFor={inputId} className="ind-form-output">{pct}%</output>
                 </span>
                 <Errors id={errorId} messages={errors} />
               </Row>
@@ -211,10 +211,10 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
             <Row key={f.key} label={f.label} labelFor={inputId}>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {f.type === "optionalInt" && (
-                  <Switch label={f.toggle} checked={on} className="min-h-[var(--size-30)] text-s" onChange={(next) => setEnabled(f.key, next)} />
+                  <Switch label={f.toggle} checked={on} className="ind-form-switch" onChange={(next) => setEnabled(f.key, next)} />
                 )}
                 {kind === "ma" && f.key === "period" && <span role="group" aria-label="자주 쓰는 기간" className="flex items-center gap-1">
-                  {PERIOD_PRESETS.map((preset) => <button key={preset} type="button" aria-pressed={text === preset} className="h-6 rounded-s border border-line bg-bg px-2 text-xs text-text-2 hover:text-text aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-accent-ink" onClick={() => setText(f.key, preset)}>{preset}</button>)}
+                  {PERIOD_PRESETS.map((preset) => <button key={preset} type="button" aria-pressed={text === preset} className="ind-form-preset-sm" onClick={() => setText(f.key, preset)}>{preset}</button>)}
                 </span>}
                 <span className="flex items-center gap-1.5">
                   <input
@@ -230,7 +230,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
                     autoComplete="off"
                     className={NUMBER_INPUT}
                   />
-                  {"unit" in f && f.unit && <span className="text-s text-text-3">{f.unit}</span>}
+                  {"unit" in f && f.unit && <span className="ind-form-unit">{f.unit}</span>}
                 </span>
               </span>
               <Errors id={errorId} messages={errors} />
@@ -238,20 +238,20 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
           );
         })}
         {canOverlayPrice(kind) && <Row label="패널">
-          <Switch label="가격 패널에 겹치기" checked={draft.placement === "price"} ariaDescribedBy={`${ids}-overlay`} className="min-h-[var(--size-30)] text-s" onChange={(next) => onChange({ ...draft, placement: next ? "price" : "panel" })} />
-          <p id={`${ids}-overlay`} className="text-xs text-text-3">거래량을 봉 아래쪽에 겹쳐 그립니다. 끄면 별도 패널</p>
+          <Switch label="가격 패널에 겹치기" checked={draft.placement === "price"} ariaDescribedBy={`${ids}-overlay`} className="ind-form-switch" onChange={(next) => onChange({ ...draft, placement: next ? "price" : "panel" })} />
+          <p id={`${ids}-overlay`} className="ind-form-note">거래량을 봉 아래쪽에 겹쳐 그립니다. 끄면 별도 패널</p>
         </Row>}
         {hasBarOpacity(draft.form) && <Row label="막대 불투명도" labelFor={`${ids}-opacity`}>
-          <span className="flex min-h-[30px] min-w-0 items-center gap-2">
+          <span className="ind-form-range">
             <input id={`${ids}-opacity`} type="range" min={BAR_OPACITY_MIN * 100} max={BAR_OPACITY_MAX * 100} step={1} value={percent(draft.barOpacity)} aria-valuetext={`${percent(draft.barOpacity)}%`} className="min-w-0 flex-1 accent-[var(--accent)]" onChange={(e) => onChange({ ...draft, barOpacity: Number(e.target.value) / 100 })} />
-            <output htmlFor={`${ids}-opacity`} className="w-10 flex-none text-right text-s tabular-nums text-text-2">{percent(draft.barOpacity)}%</output>
+            <output htmlFor={`${ids}-opacity`} className="ind-form-output">{percent(draft.barOpacity)}%</output>
           </span>
         </Row>}
         {hasOverlayHeight(draft) && (() => {
           const heightPct = percent(draft.overlayHeight ?? DEFAULT_VOLUME_OVERLAY_HEIGHT);
           return (
             <Row label="겹치기 높이" labelFor={`${ids}-overlay-height`}>
-              <span className="flex min-h-[var(--size-30)] min-w-0 items-center gap-2">
+              <span className="ind-form-range">
                 <input
                   id={`${ids}-overlay-height`}
                   type="range"
@@ -263,7 +263,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
                   className="min-w-0 flex-1 accent-[var(--accent)]"
                   onChange={(e) => onChange({ ...draft, overlayHeight: Number(e.target.value) / 100 })}
                 />
-                <output htmlFor={`${ids}-overlay-height`} className="w-10 flex-none text-right text-s tabular-nums text-text-2">{heightPct}%</output>
+                <output htmlFor={`${ids}-overlay-height`} className="ind-form-output">{heightPct}%</output>
               </span>
             </Row>
           );
@@ -278,7 +278,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
               <button
                 type="button"
                 aria-pressed={allShown}
-                className="h-7 rounded-s border border-line bg-bg px-2.5 text-xs text-text-2 hover:text-text aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-accent-ink"
+                className="ind-form-preset"
                 onClick={() => onChange({ ...draft, ichimoku: { ...ichi, showCloud: true, showConversion: true, showBase: true, showSpanA: true, showSpanB: true, showLagging: true } })}
               >
                 전체 보기
@@ -286,7 +286,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
               <button
                 type="button"
                 aria-pressed={minimal}
-                className="h-7 rounded-s border border-line bg-bg px-2.5 text-xs text-text-2 hover:text-text aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:font-semibold aria-pressed:text-accent-ink"
+                className="ind-form-preset"
                 onClick={() => onChange({ ...draft, ichimoku: { ...ichi, showCloud: true, showConversion: false, showBase: false, showSpanA: true, showSpanB: true, showLagging: false } })}
               >
                 구름대만 보기
@@ -294,7 +294,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
             </span>
           </Row>
           <Row label="구름대 불투명도" labelFor={`${ids}-cloud-opacity`}>
-            <span className="flex min-h-[30px] min-w-0 items-center gap-2">
+            <span className="ind-form-range">
               <input
                 id={`${ids}-cloud-opacity`}
                 type="range"
@@ -306,7 +306,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
                 className="min-w-0 flex-1 accent-[var(--accent)]"
                 onChange={(e) => onChange({ ...draft, ichimoku: { ...ichi, cloudOpacity: Number(e.target.value) / 100 } })}
               />
-              <output htmlFor={`${ids}-cloud-opacity`} className="w-10 flex-none text-right text-s tabular-nums text-text-2">{percent(ichi.cloudOpacity)}%</output>
+              <output htmlFor={`${ids}-cloud-opacity`} className="ind-form-output">{percent(ichi.cloudOpacity)}%</output>
             </span>
           </Row>
           <Row label="표시 요소">
@@ -319,7 +319,7 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
                     ariaLabel={label}
                     label={label}
                     checked={checked}
-                    className="min-h-[var(--size-30)] min-w-0 text-s"
+                    className="ind-form-switch min-w-0"
                     onChange={(next) => onChange({ ...draft, ichimoku: { ...ichi, [key]: next } })}
                   />
                 );
@@ -330,12 +330,12 @@ export function IndicatorSettingsForm({ draft, errors, onChange, lineSample = tr
         })()}
       </section>}
       {showColors && (
-        <section aria-labelledby={`${ids}-line`} className="flex min-w-0 flex-col gap-3">
-          <h4 id={`${ids}-line`} className="text-xs text-text-3">{lined ? "선" : "색"}</h4>
+        <section aria-labelledby={`${ids}-line`} className="ind-form-sec">
+          <h4 id={`${ids}-line`} className="ind-form-heading">{lined ? "선" : "색"}</h4>
           {lined && <>
             <Row label="선 굵기">
               <div role="group" aria-label="굵기" className="grid w-full grid-cols-5 gap-1">
-                {WIDTHS.map(([width, name]) => <button key={width} type="button" aria-label={name} aria-pressed={draft.width === width} className="grid h-7 place-items-center rounded-m bg-[var(--hover)] aria-pressed:bg-accent-soft aria-pressed:shadow-[inset_0_0_0_1px_var(--accent)]" onClick={() => onChange({ ...draft, width })}>
+                {WIDTHS.map(([width, name]) => <button key={width} type="button" aria-label={name} aria-pressed={draft.width === width} className="ind-form-width" onClick={() => onChange({ ...draft, width })}>
                   <i className="w-6 rounded-full" style={{ height: width, background: css }} />
                 </button>)}
               </div>

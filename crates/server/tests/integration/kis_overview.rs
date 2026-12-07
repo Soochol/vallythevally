@@ -651,3 +651,40 @@ async fn the_kiwoom_handle_is_never_asked_while_a_kis_source_is_chosen() {
     assert_eq!(h.kis.sent_to(KisApiId::IndexPrice)[0].get("FID_INPUT_ISCD"), "1001");
     assert_eq!(h.kiwoom.requests(), 0);
 }
+
+#[tokio::test]
+async fn premarket_kis_index_omits_previous_investors_and_does_not_poison_regular_cache() {
+    let after_open = Arc::new(AtomicBool::new(false));
+    let after_open_handler = after_open.clone();
+    let h = Harness::start(at(8, 59, 30), move |sent| {
+        if sent.is(KisApiId::InvestorTimeByMarket) && after_open_handler.load(Ordering::SeqCst) {
+            return ok(json!({
+                "rt_cd": "0",
+                "output": [{
+                    "prsn_ntby_tr_pbmn": "-10000",
+                    "frgn_ntby_tr_pbmn": "25000",
+                    "orgn_ntby_tr_pbmn": "-15000"
+                }]
+            })
+            .to_string());
+        }
+        route(sent)
+    })
+    .await;
+
+    let pre = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(pre["context"]["phase"], "preMarket");
+    assert_eq!(pre["investors"], json!({"status": "ok", "value": null}), "{pre}");
+    assert!(h.kis.sent_to(KisApiId::InvestorTimeByMarket).is_empty());
+
+    after_open.store(true, Ordering::SeqCst);
+    h.clock.jump(40);
+    let regular = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(regular["context"]["phase"], "regular");
+    assert_eq!(
+        regular["investors"],
+        json!({"status": "ok", "value": {"individualEok": -100, "foreignEok": 250, "institutionEok": -150}}),
+        "{regular}"
+    );
+    assert_eq!(h.kis.sent_to(KisApiId::InvestorTimeByMarket).len(), 1);
+}

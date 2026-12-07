@@ -198,7 +198,15 @@ test("좁은 데스크톱과 휴대폰 폭에서도 분봉 봉 값 등락률이 
   const popover = await openChartSettings(page, "봉 · 선");
   await popover.getByRole("switch", { name: /^범례/ }).click();
   await popover.getByRole("button", { name: "패널 닫기", exact: true }).click();
+  await page.evaluate((settings) => {
+    localStorage.setItem(
+      "vally.phone.state",
+      JSON.stringify({ symbol: "005930", period: "5m", lastMinute: "5m", priceAlerts: [], chartSettings: settings }),
+    );
+  }, { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, showLegend: false, showOhlcChange: true });
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/?screen=stock&code=005930");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(ohlc(page)).toBeVisible();
   await expectOhlcMatches(page, min5Bars.at(-1)!, min5Bars.at(-2)!);
 });

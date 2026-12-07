@@ -4,6 +4,8 @@
 
 [ADR 0043](0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)의 "공급원은 기능을 알리고 화면은 그 집합으로 그린다"를 주문 축으로 옮긴다.
 
+- (2026-12-05 개정) 불확정 대조는 엔진이 하고, 프로필에 `placement`를 더한다. 어댑터는 공통 코어로 옮긴다. [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md).
+
 ## 정한 것
 
 ### 증권사는 닫힌 열거형이고 프로필 상수 하나로 들어온다

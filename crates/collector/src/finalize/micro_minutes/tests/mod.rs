@@ -74,11 +74,13 @@ fn write_day_plan(data: &Path, date: u32, stocks: &[&str]) {
             role: KeyRole::Collecting,
             app_key_hash: "hash-collect-01".to_owned(),
             stocks: stocks.iter().map(|code| (*code).to_owned()).collect(),
+            sector_codes: Vec::new(),
             market_types: MARKET_TYPES.to_vec(),
             rest_jobs: Vec::new(),
             load: 0,
         }],
         excluded: Vec::new(),
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     };
@@ -289,9 +291,43 @@ fn summary_to_buckets(
     rows: &[MicroMinuteRow],
 ) -> (Vec<TickMinuteBucket>, Vec<ProgramMinuteBucket>, Vec<BrokerMinuteBucket>) {
     let day_start = KstTime::from_kst_civil(date, TimeOfDay::MIDNIGHT).unix();
-    let ticks = rows.iter().filter_map(|row| row.tick_bucket(day_start)).collect();
-    let programs = rows.iter().filter_map(|row| row.program_bucket(day_start)).collect();
-    let brokers = rows.iter().filter_map(|row| row.broker_bucket(day_start)).collect();
+    let ticks = rows
+        .iter()
+        .filter(|row| row.tick.trades > 0)
+        .map(|row| TickMinuteBucket {
+            minute_unix: day_start + i64::from(row.minute) * 60,
+            whale_won: i128::from(row.tick.whale_net_won),
+            large_won: i128::from(row.tick.large_net_won),
+            mid_won: i128::from(row.tick.mid_net_won),
+            retail_won: i128::from(row.tick.retail_net_won),
+            total_traded_won: row.tick.total_traded_won.max(0) as u128,
+            tick_count: row.tick.trades.max(0) as u64,
+            buy_vol: row.tick.buy_volume.max(0) as u64,
+            sell_vol: row.tick.sell_volume.max(0) as u64,
+        })
+        .collect();
+    let programs = rows
+        .iter()
+        .filter_map(|row| {
+            row.program.map(|program| ProgramMinuteBucket {
+                minute_unix: day_start + i64::from(row.minute) * 60,
+                net_buy_amount_million_won: program.net_buy_million_won,
+                net_buy_qty: program.net_buy_qty,
+                buy_amount_million_won: program.buy_million_won.max(0) as u64,
+                sell_amount_million_won: program.sell_million_won.max(0) as u64,
+            })
+        })
+        .collect();
+    let brokers = rows
+        .iter()
+        .filter_map(|row| {
+            row.broker.map(|broker| BrokerMinuteBucket {
+                minute_unix: day_start + i64::from(row.minute) * 60,
+                foreign_est_net_qty: broker.foreign_est_net_qty,
+                top5_foreign_net_qty: broker.top5_foreign_net_qty,
+            })
+        })
+        .collect();
     (ticks, programs, brokers)
 }
 

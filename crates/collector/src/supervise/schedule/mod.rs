@@ -298,9 +298,10 @@ impl Daemon {
         self.judge(day, shutdown).await?;
         self.reporter.phase(DayPhase::MorningPrep);
         let universe = self.morning_universe(day, shutdown).await?;
+        let sectors = self.morning_sectors(day, shutdown).await?;
         self.wait(shutdown, day.times.plan).await?;
         self.reload_shared_assignment(SharedJobsNotice::StatusAndTelegram);
-        let plan = self.plan(day, universe)?;
+        let plan = self.plan(day, universe, &sectors)?;
         self.wait(shutdown, day.times.launch).await?;
         if self.clock.now().unix() >= day.times.close.unix() {
             return Ok(());

@@ -88,7 +88,7 @@ test("한 가격의 잔량만 바뀐 호가 프레임은 사다리 줄 하나만
   expect(counts.quantityRow).toBe(0);
 });
 
-test("같은 프레임 안에 호가 프레임 다섯 개가 오면 사다리를 한 번만 그리고 마지막 값을 보인다", async ({ page, scenario }) => {
+test("같은 프레임 안에 호가 프레임 다섯 개가 오면 첫 것은 바로, 나머지는 다음 프레임에 한 번에 그리고 마지막 값을 보인다", async ({ page, scenario }) => {
   await page.clock.install({ time: scenario.now });
   const { probe, book, sub } = await openLiveOrderWindow(page, scenario);
   const pauseAt = await page.evaluate(() => Math.ceil((Date.now() + 1000) / 1000) * 1000 + 200);
@@ -99,12 +99,15 @@ test("같은 프레임 안에 호가 프레임 다섯 개가 오면 사다리를
   const before = await probe.messages();
   for (let level = 0; level < 5; level++) scenario.live.emit({ type: "feed_book", sub, book: book.setAsk(level, 14 + level).frame() });
   await expect.poll(() => probe.messages(), { intervals: [10] }).toBeGreaterThanOrEqual(before + 5);
+  await expect(askQuantity(page, 0)).toHaveText("14");
+  await expect(askQuantity(page, 1)).toHaveText("11");
+  expect((await probe.counts()).ladder).toBe(1);
   await probe.releaseFrames();
   await expect(askQuantity(page, 4)).toHaveText("18");
   await page.clock.runFor(0);
   const counts = await probe.counts();
   test.info().annotations.push({ type: "renders", description: JSON.stringify(counts) });
-  expect(counts.ladder).toBe(1);
+  expect(counts.ladder).toBe(2);
   for (let level = 0; level < 5; level++) await expect(askQuantity(page, level)).toHaveText(String(14 + level));
 });
 

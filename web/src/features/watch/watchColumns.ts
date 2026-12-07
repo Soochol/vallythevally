@@ -3,7 +3,14 @@ import type { WatchArrange } from "../../api/generated/WatchArrange";
 import type { WatchColumnCount } from "../../api/generated/WatchColumnCount";
 import type { WatchView } from "../../api/generated/WatchView";
 import { rowKey, type WatchColumn, type WatchRowRef, type WatchSection } from "../../lib/watchlist";
-import { fitColumnsAt, WATCH_AUTO_COLUMN_WIDTH, WATCH_MIN_COLUMN_WIDTH, type WatchVariant } from "./columns";
+import {
+  fitColumnsAt,
+  WATCH_AUTO_COLUMN_WIDTH,
+  WATCH_MIN_COLUMN_WIDTH,
+  watchAutoColumnWidth,
+  watchMinColumnWidth,
+  type WatchVariant,
+} from "./columns";
 
 export type { WatchArrange, WatchColumnCount, WatchView };
 
@@ -20,6 +27,8 @@ export interface ColumnPlanInput {
   readonly choice: WatchColumnCount;
   readonly chosen: readonly WatchColumn[];
   readonly rowFontPx: number;
+  readonly edgePx?: number;
+  readonly grouped?: boolean;
   readonly variant: WatchVariant;
 }
 
@@ -79,14 +88,19 @@ export interface WatchLeaseCapResult {
   readonly overflow: readonly SymbolCode[];
 }
 
-export function autoWatchColumnCount(width: number): number {
+export function autoWatchColumnCount(
+  width: number,
+  minColumnWidth = WATCH_MIN_COLUMN_WIDTH,
+  autoColumnWidth = WATCH_AUTO_COLUMN_WIDTH,
+): number {
   const available = Math.max(0, width);
-  if (available < WATCH_MULTICOL_MIN_WIDTH) return 1;
+  const multicolMinWidth = minColumnWidth * 2 + WATCH_COLUMN_GAP;
+  if (available < multicolMinWidth) return 1;
   return Math.max(
     1,
     Math.min(
       WATCH_MAX_COLUMNS,
-      Math.floor((available + WATCH_COLUMN_GAP) / (WATCH_AUTO_COLUMN_WIDTH + WATCH_COLUMN_GAP)),
+      Math.floor((available + WATCH_COLUMN_GAP) / (autoColumnWidth + WATCH_COLUMN_GAP)),
     ),
   );
 }
@@ -98,22 +112,26 @@ function columnWidthFor(width: number, count: number): number {
 
 export function planWatchColumns(input: ColumnPlanInput): ColumnPlan {
   const width = Math.max(0, input.width);
+  const grouped = input.grouped ?? false;
+  const minColumnWidth = watchMinColumnWidth(input.rowFontPx, input.edgePx, grouped);
+  const autoColumnWidth = watchAutoColumnWidth(input.rowFontPx, input.edgePx, grouped);
+  const multicolMinWidth = minColumnWidth * 2 + WATCH_COLUMN_GAP;
   let count: number;
   let narrowed: boolean;
 
   if (input.variant === "phone") {
     count = 1;
     narrowed = false;
-  } else if (width < WATCH_MULTICOL_MIN_WIDTH) {
+  } else if (width < multicolMinWidth) {
     count = 1;
     narrowed = input.choice !== "auto" && input.choice > 1;
   } else if (input.choice === "auto") {
-    count = autoWatchColumnCount(width);
+    count = autoWatchColumnCount(width, minColumnWidth, autoColumnWidth);
     narrowed = false;
   } else {
     const requested = Math.max(1, Math.min(WATCH_MAX_COLUMNS, input.choice));
     count = requested;
-    while (count > 1 && columnWidthFor(width, count) < WATCH_MIN_COLUMN_WIDTH) {
+    while (count > 1 && columnWidthFor(width, count) < minColumnWidth) {
       count -= 1;
     }
     narrowed = count < requested;
@@ -124,7 +142,7 @@ export function planWatchColumns(input: ColumnPlanInput): ColumnPlan {
     return { count, columnWidth, narrowed, shown: input.chosen, hidden: [] };
   }
 
-  const shown = fitColumnsAt(input.rowFontPx)(input.chosen, columnWidth);
+  const shown = fitColumnsAt(input.rowFontPx, input.edgePx, grouped)(input.chosen, columnWidth);
   const hidden = input.chosen.filter((column) => !shown.includes(column));
   return { count, columnWidth, narrowed, shown, hidden };
 }

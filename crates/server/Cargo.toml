@@ -21,6 +21,10 @@ path = "src/bin/dart-smoke.rs"
 
 [dependencies]
 backtest = { path = "../backtest" }
+broker-core = { path = "../broker-core" }
+kis-core = { path = "../kis-core" }
+direct-engine = { path = "../direct-engine" }
+kiwoom-core = { path = "../kiwoom-core" }
 contract = { path = "../contract" }
 domain = { path = "../domain" }
 hoga-format = { path = "../hoga-format" }
@@ -65,6 +69,7 @@ tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tracing-log = "0.2"
 script-wasm = { path = "../script-wasm" }
+syn = { version = "2", features = ["full"] }
 
 [lints]
 workspace = true

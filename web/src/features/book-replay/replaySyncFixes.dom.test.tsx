@@ -5,7 +5,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { TODAY_REFETCH_MS } from "../../api/bookReplay";
 import type { BookReplayDay } from "../../api/generated/BookReplayDay";
 import type { BookReplayProgramDay } from "../../api/generated/BookReplayProgramDay";
-import type { BookReplayTrades } from "../../api/generated/BookReplayTrades";
+import type { BookReplayTradesDay } from "../../api/generated/BookReplayTradesDay";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { barInterval } from "../../chart/crosshairSync";
 import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
@@ -118,6 +118,7 @@ test("useProgramReplay refetches today after TODAY_REFETCH_MS when hovering a ne
   const bar0900 = pointedCursor("2026-11-23", TODAY, 9, 0, true);
   const view = renderWithProviders(<ProgramProbe cursor={bar0900} />);
 
+  expect(screen.getByTestId("program-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.programLoading);
   await waitFor(() => expect(screen.getByTestId("program-probe").getAttribute("data-kind")).toBe("past"));
   expect(screen.getByTestId("program-probe").getAttribute("data-count")).toBe("0");
   expect(fetchCount).toBe(1);
@@ -180,26 +181,50 @@ test("useProgramReplay refetches today after TODAY_REFETCH_MS when hovered bar i
   view.client.clear();
 });
 
+test("F13: useProgramReplay promotes day_not_collected to no_symbol_data for archive-only symbols", async () => {
+  stubFetch(({ pathname }) => {
+    if (pathname === `/api/symbols/${CODE}/book-replay/days`) {
+      return { body: { symbol: CODE, days: ["20261102"], archiveDays: ["20261102"] } };
+    }
+    if (pathname === `/api/symbols/${CODE}/book-replay/program`) {
+      const body: BookReplayProgramDay = {
+        symbol: CODE,
+        date: "20261104",
+        coverage: "day_not_collected",
+        previousClose: null,
+        gaps: [],
+        rows: [],
+      };
+      return { body };
+    }
+    return { body: {} };
+  });
+
+  const cursor = pointedCursor("2026-11-04", "20261104", 9, 0, false);
+  const view = renderWithProviders(<ProgramProbe cursor={cursor} />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("program-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.symbolNotCollected);
+  });
+  view.client.clear();
+});
+
 test("useTradesReplay refetches today after TODAY_REFETCH_MS when hovered bar is in a transient gap and collector recovers", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(Date.parse("2026-11-23T10:00:00+09:00"));
 
   let fetchCount = 0;
   stubFetch(({ pathname }) => {
-    if (pathname === `/api/symbols/${CODE}/book-replay/trades`) {
+    if (pathname === `/api/symbols/${CODE}/book-replay/trades-day`) {
       fetchCount += 1;
-      const body: BookReplayTrades = {
+      const body: BookReplayTradesDay = {
         symbol: CODE,
         date: TODAY,
         coverage: "collected",
         previousClose: 70_000,
-        venue: "combined",
+        nxtEnabled: true,
         gaps: fetchCount === 1 ? [[unixKst("2026-11-23", "09:10:00"), unixKst("2026-11-23", "09:16:00")]] : [],
-        cumVolume: 500,
-        cumBuyQty: 350,
-        cumSellQty: 150,
-        strength: 233.33,
-        trades: [{ secondOfDay: secAt(9, 12, 0), price: 71_300, quantity: 50, side: "buy", venue: "krx" }],
+        trades: [[secAt(9, 12, 0), 71_300, 500, 1, 1]],
       };
       return { body };
     }
@@ -209,6 +234,7 @@ test("useTradesReplay refetches today after TODAY_REFETCH_MS when hovered bar is
   const bar0910 = pointedCursor("2026-11-23", TODAY, 9, 10, true);
   const view = renderWithProviders(<TradesProbe cursor={bar0910} />);
 
+  expect(screen.getByTestId("trades-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.tradesLoading);
   await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.gap));
   expect(fetchCount).toBe(1);
 
@@ -222,65 +248,45 @@ test("useTradesReplay refetches today after TODAY_REFETCH_MS when hovered bar is
   view.client.clear();
 });
 
-test("useTradesReplay does not leak placeholder data across untilSec, venue, or minWon changes and refetches today when newer rows are missing", async () => {
+test("useTradesReplay slices cursor, venue, and minWon locally with 0 extra requests and refetches today when newer rows are missing", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(Date.parse("2026-11-23T10:00:00+09:00"));
 
-  let resolveBar2: ((reply: { body: BookReplayTrades }) => void) | null = null;
-  let resolveKrx: ((reply: { body: BookReplayTrades }) => void) | null = null;
-  let bar0910Fetches = 0;
+  let fetches = 0;
 
-  stubFetch(({ pathname, url }) => {
-    if (pathname === `/api/symbols/${CODE}/book-replay/trades`) {
-      const untilSec = Number(url.searchParams.get("untilSec"));
-      const venue = (url.searchParams.get("venue") ?? "combined") as "combined" | "krx" | "nxt";
-      const minWon = Number(url.searchParams.get("minWon") ?? "0");
-      if (untilSec === secAt(9, 4, 59) && venue === "combined" && minWon === 0) {
-        const body: BookReplayTrades = {
-          symbol: CODE,
-          date: TODAY,
-          coverage: "collected",
-          previousClose: 70_000,
-          venue: "combined",
-          gaps: [],
-          cumVolume: 100,
-          cumBuyQty: 100,
-          cumSellQty: 0,
-          strength: 300,
-          trades: [{ secondOfDay: secAt(9, 4, 59), price: 71_000, quantity: 100, side: "buy", venue: "krx" }],
-        };
-        return { body };
-      }
-      if (untilSec === secAt(9, 14, 59) && venue === "combined" && minWon === 0) {
-        bar0910Fetches += 1;
-        if (bar0910Fetches === 1) {
-          return new Promise<{ body: BookReplayTrades }>((resolve) => {
-            resolveBar2 = resolve;
-          });
-        }
-        const body: BookReplayTrades = {
-          symbol: CODE,
-          date: TODAY,
-          coverage: "collected",
-          previousClose: 70_000,
-          venue: "combined",
-          gaps: [],
-          cumVolume: 650,
-          cumBuyQty: 500,
-          cumSellQty: 150,
-          strength: 333.33,
-          trades: [
-            { secondOfDay: secAt(9, 14, 59), price: 71_500, quantity: 150, side: "buy", venue: "krx" },
-            { secondOfDay: secAt(9, 12, 0), price: 71_300, quantity: 500, side: "buy", venue: "krx" },
-          ],
-        };
-        return { body };
-      }
-      if (untilSec === secAt(9, 14, 59) && venue === "krx") {
-        return new Promise<{ body: BookReplayTrades }>((resolve) => {
-          resolveKrx = resolve;
-        });
-      }
+  stubFetch(({ pathname }) => {
+    if (pathname === `/api/symbols/${CODE}/book-replay/trades-day`) {
+      fetches += 1;
+      const body: BookReplayTradesDay =
+        fetches === 1
+          ? {
+              symbol: CODE,
+              date: TODAY,
+              coverage: "collected",
+              previousClose: 70_000,
+              nxtEnabled: true,
+              gaps: [],
+              trades: [
+                [secAt(9, 4, 59), 71_000, 100, 1, 1],
+                [secAt(9, 12, 0), 71_300, 400, 1, 1],
+                [secAt(9, 12, 10), 71_350, 150, -1, 2],
+              ],
+            }
+          : {
+              symbol: CODE,
+              date: TODAY,
+              coverage: "collected",
+              previousClose: 70_000,
+              nxtEnabled: true,
+              gaps: [],
+              trades: [
+                [secAt(9, 4, 59), 71_000, 100, 1, 1],
+                [secAt(9, 12, 0), 71_300, 400, 1, 1],
+                [secAt(9, 12, 10), 71_350, 150, -1, 2],
+                [secAt(9, 14, 59), 71_500, 200, 1, 1],
+              ],
+            };
+      return { body };
     }
     return { body: {} };
   });
@@ -290,79 +296,125 @@ test("useTradesReplay does not leak placeholder data across untilSec, venue, or 
   const view = renderWithProviders(<TradesProbe cursor={bar0900} />);
 
   await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("100"));
+  expect(fetches).toBe(1);
 
   view.rerender(
     <QueryClientProvider client={view.client}>
       <TradesProbe cursor={bar0910} />
     </QueryClientProvider>,
   );
-  expect(screen.getByTestId("trades-probe").getAttribute("data-kind")).toBe("none");
-  expect(screen.getByTestId("trades-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.loading);
-
-  await act(async () => {
-    vi.advanceTimersByTime(100);
-  });
-  await waitFor(() => expect(resolveBar2).not.toBeNull());
-  expect(screen.getByTestId("trades-probe").getAttribute("data-kind")).toBe("none");
-
-  await act(async () => {
-    resolveBar2!({
-      body: {
-        symbol: CODE,
-        date: TODAY,
-        coverage: "collected",
-        previousClose: 70_000,
-        venue: "combined",
-        gaps: [],
-        cumVolume: 500,
-        cumBuyQty: 350,
-        cumSellQty: 150,
-        strength: 233.33,
-        trades: [{ secondOfDay: secAt(9, 12, 0), price: 71_300, quantity: 500, side: "buy", venue: "krx" }],
-      },
-    });
-  });
-  await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("500"));
-
-  await act(async () => {
-    vi.advanceTimersByTime(TODAY_REFETCH_MS + 100);
-  });
-  await waitFor(() => expect(bar0910Fetches).toBe(2));
-  await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("650"));
-
-  await act(async () => {
-    vi.advanceTimersByTime(TODAY_REFETCH_MS + 1_000);
-  });
-  expect(bar0910Fetches).toBe(2);
+  expect(screen.getByTestId("trades-probe").getAttribute("data-kind")).toBe("past");
+  expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("650");
+  expect(fetches).toBe(1);
 
   view.rerender(
     <QueryClientProvider client={view.client}>
       <TradesProbe cursor={bar0910} venue="krx" />
     </QueryClientProvider>,
   );
-  await waitFor(() => expect(resolveKrx).not.toBeNull());
-  expect(screen.getByTestId("trades-probe").getAttribute("data-kind")).toBe("none");
-  expect(screen.getByTestId("trades-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.loading);
+  expect(screen.getByTestId("trades-probe").getAttribute("data-venue")).toBe("krx");
+  expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("500");
+  expect(fetches).toBe(1);
+
+  view.rerender(
+    <QueryClientProvider client={view.client}>
+      <TradesProbe cursor={bar0910} venue="combined" minWon={20_000_000} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByTestId("trades-probe").getAttribute("data-entries")).toBe("1");
+  expect(fetches).toBe(1);
 
   await act(async () => {
-    resolveKrx!({
-      body: {
-        symbol: CODE,
-        date: TODAY,
-        coverage: "collected",
-        previousClose: 70_000,
-        venue: "krx",
-        gaps: [],
-        cumVolume: 400,
-        cumBuyQty: 300,
-        cumSellQty: 100,
-        strength: 300,
-        trades: [{ secondOfDay: secAt(9, 14, 59), price: 71_500, quantity: 400, side: "buy", venue: "krx" }],
-      },
-    });
+    vi.advanceTimersByTime(TODAY_REFETCH_MS + 100);
   });
-  await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-venue")).toBe("krx"));
-  expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("400");
+  await waitFor(() => expect(fetches).toBe(2));
+  await waitFor(() => expect(screen.getByTestId("trades-probe").getAttribute("data-vol")).toBe("850"));
+
+  await act(async () => {
+    vi.advanceTimersByTime(TODAY_REFETCH_MS + 1_000);
+  });
+  expect(fetches).toBe(2);
+  view.client.clear();
+});
+
+test("TradesWindow keeps previous tape rows visible while loading a new day and shows 체결을 불러오는 중입니다 in status strip", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-10T10:00:00+09:00"));
+  setupOrderEnv();
+  const baseFetch = globalThis.fetch;
+  let resolveDay2: ((reply: { body: BookReplayTradesDay }) => void) | null = null;
+  const day1Body: BookReplayTradesDay = {
+    symbol: CODE,
+    date: "20261109",
+    coverage: "collected",
+    previousClose: BASE,
+    nxtEnabled: true,
+    gaps: [],
+    trades: [[secAt(9, 0, 1), 100_000, 100, 1, 1]],
+  };
+  const day2Body: BookReplayTradesDay = {
+    symbol: CODE,
+    date: "20261106",
+    coverage: "collected",
+    previousClose: BASE,
+    nxtEnabled: true,
+    gaps: [],
+    trades: [
+      [secAt(9, 0, 2), 101_000, 200, 1, 1],
+      [secAt(9, 0, 3), 101_500, 300, -1, 1],
+    ],
+  };
+  stubFetch((call) => {
+    if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay/trades-day`) {
+      if (call.url.searchParams.get("date") === "20261109") return { body: day1Body };
+      return new Promise<{ body: BookReplayTradesDay }>((resolve) => {
+        resolveDay2 = resolve;
+      });
+    }
+    return baseFetch(call.url.href, { method: call.method, headers: call.headers, body: call.rawBody ?? undefined });
+  });
+  useLayoutStore.setState((s) => ({
+    ...s,
+    layout: {
+      ...s.layout,
+      windows: [
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: CODE, venue: "combined", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("trades"), link: "a", kind: "trades" },
+      ],
+    },
+  }));
+
+  const view = renderWithProviders(<TradesWindow id={windowId("trades")} />);
+  await act(async () => {
+    useUiStore.getState().setBookReplay(true);
+    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-09", "09:00:00"), "5m"), 100_000);
+  });
+
+  await waitFor(() => {
+    expect(screen.getByTestId("trades-window").getAttribute("data-replay")).toBe("past");
+    expect(screen.getAllByTestId("trade-row")).toHaveLength(1);
+    expect(screen.getByTestId("trade-cumulative").textContent).toBe("100");
+  });
+
+  await act(async () => {
+    useBookReplayStore.getState().point(CODE, barInterval(unixKst("2026-11-06", "09:00:00"), "5m"), 101_000);
+  });
+
+  await waitFor(() => expect(resolveDay2).not.toBeNull());
+  expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.tradesLoading);
+  expect(screen.getAllByTestId("trade-row")).toHaveLength(1);
+  expect(screen.getByTestId("trade-cumulative").textContent).toBe("100");
+
+  await act(async () => {
+    resolveDay2!({ body: day2Body });
+  });
+
+  await waitFor(() => {
+    expect(screen.getByTestId("trades-window").getAttribute("data-replay")).toBe("past");
+    expect(screen.getAllByTestId("trade-row")).toHaveLength(2);
+    expect(screen.getByTestId("trade-cumulative").textContent).toBe("500");
+  });
   view.client.clear();
 });
 
@@ -667,28 +719,24 @@ test("복기 모드에서도 체결창·10호가창·호가주문창 체결 행�
       [540, secAt(9, 0, 4), 100_000, 3_000],
     ],
   };
-  const replayTrades: BookReplayTrades = {
+  const replayTradesDay: BookReplayTradesDay = {
     symbol: CODE,
     date: "20261109",
     coverage: "collected",
     previousClose: BASE,
-    venue: "combined",
+    nxtEnabled: true,
     gaps: [],
-    cumVolume: 4_400,
-    cumBuyQty: 3_400,
-    cumSellQty: 1_000,
-    strength: 340,
     trades: [
-      { secondOfDay: secAt(9, 0, 4), price: 100_000, quantity: 3_000, side: "buy", venue: "krx" },
-      { secondOfDay: secAt(9, 0, 3), price: 100_000, quantity: 1_000, side: "sell", venue: "krx" },
-      { secondOfDay: secAt(9, 0, 2), price: 100_000, quantity: 300, side: "buy", venue: "krx" },
-      { secondOfDay: secAt(9, 0, 1), price: 100_000, quantity: 100, side: "buy", venue: "krx" },
+      [secAt(9, 0, 1), 100_000, 100, 1, 1],
+      [secAt(9, 0, 2), 100_000, 300, 1, 1],
+      [secAt(9, 0, 3), 100_000, 1_000, -1, 1],
+      [secAt(9, 0, 4), 100_000, 3_000, 1, 1],
     ],
   };
   stubFetch((call) => {
     if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
     if (call.pathname === `/api/symbols/${CODE}/book-replay`) return { body: replayDay };
-    if (call.pathname === `/api/symbols/${CODE}/book-replay/trades`) return { body: replayTrades };
+    if (call.pathname === `/api/symbols/${CODE}/book-replay/trades-day`) return { body: replayTradesDay };
     return baseFetch(call.url.href, { method: call.method, headers: call.headers, body: call.rawBody ?? undefined });
   });
   useLayoutStore.setState((s) => ({

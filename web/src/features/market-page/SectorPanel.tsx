@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { MarketOverviewPart } from "../../api/generated/MarketOverviewPart";
+import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSector";
 import type { MarketOverviewSectorFlow } from "../../api/generated/MarketOverviewSectorFlow";
@@ -16,7 +17,7 @@ export type SectorPanelMode = "sectors" | "themes";
 
 const PANEL_MODES: readonly SegmentedOption<SectorPanelMode>[] = [
   { value: "sectors", label: "업종 수급" },
-  { value: "themes", label: "장중 키움 테마" },
+  { value: "themes", label: "장중 테마" },
 ];
 
 const FLOW_SUBJECTS = [
@@ -35,10 +36,12 @@ const QUADRANT_BADGE_TONE: Record<"leading" | "weakening" | "lagging" | "improvi
 function SectorFlowBars({
   sector,
   flowsPart,
+  phase,
   onRetry,
 }: {
   sector: MarketOverviewSector;
   flowsPart: MarketOverviewPart<MarketOverviewSectorFlow[]> | null;
+  phase?: MarketOverviewPhase;
   onRetry: () => void;
 }) {
   if (flowsPart === null) return null;
@@ -56,7 +59,7 @@ function SectorFlowBars({
   if (flow === null) {
     return (
       <div className="mk-sector-flow-panel" role="region" aria-label={`${sector.name} 주체별 수급`}>
-        <EmptyNote>이 업종의 수급 자료가 없습니다</EmptyNote>
+        <EmptyNote>{phase === "preMarket" ? "업종 수급은 09:00 개시 후 집계합니다" : "이 업종의 수급 자료가 없습니다"}</EmptyNote>
       </div>
     );
   }
@@ -104,6 +107,7 @@ export function SectorPanel({
   themeCount = null,
   sectors,
   flowsPart,
+  phase,
   selected,
   onSelectSector,
   onJumpRrg,
@@ -118,6 +122,7 @@ export function SectorPanel({
   themeCount?: number | null;
   sectors: readonly MarketOverviewSector[] | null;
   flowsPart: MarketOverviewPart<MarketOverviewSectorFlow[]> | null;
+  phase?: MarketOverviewPhase;
   selected: MarketOverviewSector | null;
   onSelectSector: (code: string | null) => void;
   onJumpRrg: (code: string) => void;
@@ -191,7 +196,7 @@ export function SectorPanel({
                 </button>
               </div>
 
-              <SectorFlowBars sector={selected} flowsPart={flowsPart} onRetry={onRetry} />
+              <SectorFlowBars sector={selected} flowsPart={flowsPart} phase={phase} onRetry={onRetry} />
 
               {rrgMatch !== null && rrgLast !== undefined && (
                 <div className="mk-panel-rrg">

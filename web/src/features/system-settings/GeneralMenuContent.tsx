@@ -5,7 +5,7 @@ import { ZoomHintSection } from "./ZoomHintSection";
 
 export function GeneralMenuContent() {
   return (
-    <div className="flex flex-col gap-4">
+    <div className="sys-stack">
       <ThemeSection />
       <DensitySection />
       <ZoomHintSection />

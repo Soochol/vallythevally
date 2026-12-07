@@ -26,7 +26,14 @@ pub enum JournalEvent {
     ChildRejected { key: KeyName, reason: String },
     Restart { key: KeyName, restart: u32, delay_secs: u64 },
     KeyStopped { key: KeyName, reason: String },
-    Handoff { from: KeyName, to: KeyName, stocks: Vec<String>, market_types: Vec<RealType> },
+    Handoff {
+        from: KeyName,
+        to: KeyName,
+        stocks: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sector_codes: Vec<String>,
+        market_types: Vec<RealType>,
+    },
     HandoffSkipped { key: KeyName, reason: String },
     RegisterFailed { key: KeyName, id: String, part: u32, parts: u32, items: usize, reason: String, return_code: Option<i64>, detail: Option<u16> },
     TokenIssued { key: KeyName, generation: u64 },
@@ -54,6 +61,19 @@ pub fn read_lossy(path: &Path) -> io::Result<String> {
 pub fn has_event(path: &Path, event: &str) -> bool {
     let Ok(text) = read_lossy(path) else { return false };
     text.lines().filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok()).any(|record| record["event"] == event)
+}
+
+pub fn last_handoff(path: &Path) -> Option<(KeyName, KeyName)> {
+    let text = read_lossy(path).ok()?;
+    text.lines().rev().find_map(|line| {
+        let record: serde_json::Value = serde_json::from_str(line).ok()?;
+        if record.get("event")?.as_str()? != "handoff" {
+            return None;
+        }
+        let from = KeyName::parse(record.get("from")?.as_str()?).ok()?;
+        let to = KeyName::parse(record.get("to")?.as_str()?).ok()?;
+        Some((from, to))
+    })
 }
 
 fn ends_inside_a_line(file: &mut File) -> io::Result<bool> {

@@ -2,6 +2,8 @@
 import type { Broker } from "./Broker";
 import type { KeySource } from "./KeySource";
 import type { KisAccountListing } from "./KisAccountListing";
+import type { KiwoomKeyBlock } from "./KiwoomKeyBlock";
 import type { KiwoomLinkStatus } from "./KiwoomLinkStatus";
+import type { UnixSeconds } from "./UnixSeconds";
 
-export type KiwoomKey = { keyId: string, alias: string, broker: Broker, source: KeySource, appKeyTail: string | null, market: boolean, link: KiwoomLinkStatus, kisAccount: KisAccountListing | null, };
+export type KiwoomKey = { keyId: string, alias: string, broker: Broker, source: KeySource, appKeyTail: string | null, market: boolean, disabled: boolean, blocked: KiwoomKeyBlock | null, reconnectAt: UnixSeconds | null, link: KiwoomLinkStatus, kisAccount: KisAccountListing | null, };

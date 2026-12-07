@@ -1,10 +1,12 @@
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, type MouseEvent, useId, useRef, useState } from "react";
 import { MAX_WINDOWS } from "../../layout/kinds";
 import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { layoutCommands } from "../layouts/controller";
 import { useOverlapCount } from "../layouts/useOverlapCount";
-import { CloseIcon, DockIcon, Icon, PinIcon } from "../icons";
+import { CloseIcon, Icon, PinIcon, TidyIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
+import { belowTopbar } from "../overlay/position";
+import { Kbd } from "../ui/Kbd";
 import { rovingTarget } from "../ui/roving";
 import { KIND_ICONS } from "./kindIcons";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
@@ -27,6 +29,8 @@ function matches(row: OpenWindowRow, subtitle: string, rawQuery: string): boolea
 export function OpenWindowsMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const armedAction = useRef<HTMLButtonElement | null>(null);
+  const descBaseId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const view = useOpenWindows();
@@ -36,11 +40,16 @@ export function OpenWindowsMenu() {
   const warned = view.warnedCount > 0;
   const searchable = view.rows.length >= SEARCH_THRESHOLD;
   const rows = view.rows.filter((row) => matches(row, details.get(row.id) ?? "", query));
-  const hint = view.mode === "dock" ? "눌러서 탭 이동" : "눌러서 맨 위로";
 
   const close = () => {
     setOpen(false);
     setQuery("");
+  };
+
+  const consumeArmedAction = (event: MouseEvent<HTMLButtonElement>): boolean => {
+    const armed = armedAction.current;
+    armedAction.current = null;
+    return event.detail === 0 || armed === event.currentTarget;
   };
 
   const closeRow = (row: OpenWindowRow, index: number) => {
@@ -63,7 +72,9 @@ export function OpenWindowsMenu() {
     const next = rovingTarget(mains.map((item) => item.disabled), current, event.key);
     if (next === null) return;
     event.preventDefault();
-    mains[next]?.focus({ preventScroll: true });
+    const target = mains[next];
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView?.({ block: "nearest" });
   };
 
   return (
@@ -88,6 +99,7 @@ export function OpenWindowsMenu() {
           panelRef={panel}
           anchor={trigger}
           focusTarget={trigger}
+          minTop={belowTopbar}
           role="dialog"
           aria-label="열린 창"
           className="ow-pop"
@@ -95,8 +107,8 @@ export function OpenWindowsMenu() {
           onKeyDown={handleKeyDown}
         >
           <div className="ow-head">
-            <span className="ow-title">열린 창 {view.rows.length}</span>
-            <span className="ow-hint">{hint}</span>
+            <span className="ow-title">열린 창</span>
+            <span className="ow-count">{view.rows.length} / {MAX_WINDOWS}</span>
           </div>
           {searchable && (
             <input
@@ -109,34 +121,50 @@ export function OpenWindowsMenu() {
               onChange={(event) => setQuery(event.target.value)}
             />
           )}
-          <ul className="ow-list">
+          <ul
+            className="ow-list"
+            onPointerDownCapture={(event) => {
+              armedAction.current = event.target instanceof Element ? event.target.closest<HTMLButtonElement>(".ow-act") : null;
+            }}
+          >
             {rows.map((row, index) => {
               const KindIcon = KIND_ICONS[row.kind];
-              const subtitle = details.get(row.id);
+              const subtitle = details.get(row.id) || undefined;
               const status = statusLabel(row);
               const closeBlocked = row.kind === "chart" && lastChart;
+              const pinnedId = row.alwaysOnTop ? `${descBaseId}-pin-${row.id}` : undefined;
+              const subId = subtitle ? `${descBaseId}-sub-${row.id}` : undefined;
+              const statusId = status ? `${descBaseId}-status-${row.id}` : undefined;
+              const describedBy = [pinnedId, subId, statusId].filter((id): id is string => id !== undefined).join(" ") || undefined;
+              const rowTitle = row.status === "partial" ? `가려짐 ${Math.round(row.coveredFraction * 100)}%` : undefined;
               return (
-                <li key={row.id} className="ow-row" data-window-row={row.id} data-status={row.status}>
+                <li key={row.id} className="ow-row" data-window-row={row.id} data-status={row.status} title={rowTitle}>
                   <button
                     type="button"
                     className="ow-main"
                     data-open-window-main=""
                     aria-label={row.name}
+                    aria-describedby={describedBy}
                     onClick={(event) => {
                       focusOpenWindow(row.id);
                       if (!event.shiftKey) close();
                     }}
                   >
-                    <KindIcon size={14} />
-                    <span className="ow-text">
-                      <span className="ow-name">
-                        {row.name}
-                        {row.alwaysOnTop && <span className="ow-pinned">항상 위</span>}
-                      </span>
-                      {subtitle && <span className="ow-sub">{subtitle}</span>}
-                    </span>
-                    {status && <span className="ow-tag" data-status={row.status}>{status}</span>}
-                    {row.link !== null && <span className="ow-link" data-link={row.link} aria-hidden="true" />}
+                    <span className="ow-icon" aria-hidden="true"><KindIcon size={15} /></span>
+                    <span className="ow-name">{row.name}</span>
+                    {row.alwaysOnTop && <span id={pinnedId} className="ow-pinned">항상 위</span>}
+                    {subtitle && <span id={subId} className="ow-sub">{subtitle}</span>}
+                    <span
+                      className="ow-link"
+                      data-link={row.link ?? undefined}
+                      title={row.link !== null ? "연동 색" : undefined}
+                      aria-hidden="true"
+                    />
+                    {status ? (
+                      <span id={statusId} className="ow-tag" data-status={row.status}>{status}</span>
+                    ) : (
+                      <span className="ow-tag" aria-hidden="true" />
+                    )}
                   </button>
                   <span className="ow-quick">
                     {view.mode === "canvas" && (
@@ -146,7 +174,10 @@ export function OpenWindowsMenu() {
                         aria-label={`${row.name} ${row.alwaysOnTop ? "항상 위 해제" : "항상 위"}`}
                         aria-pressed={row.alwaysOnTop}
                         title={row.alwaysOnTop ? "항상 위 해제" : "항상 위"}
-                        onClick={() => toggleOpenWindowPin(row.id)}
+                        onClick={(event) => {
+                          if (!consumeArmedAction(event)) return;
+                          toggleOpenWindowPin(row.id);
+                        }}
                       >
                         <PinIcon size={13} filled={row.alwaysOnTop} />
                       </button>
@@ -157,7 +188,10 @@ export function OpenWindowsMenu() {
                       aria-label={`${row.name} 닫기`}
                       title={closeBlocked ? LAST_CHART_REASON : "닫기"}
                       disabled={closeBlocked}
-                      onClick={() => closeRow(row, index)}
+                      onClick={(event) => {
+                        if (!consumeArmedAction(event)) return;
+                        closeRow(row, index);
+                      }}
                     >
                       <CloseIcon size={13} />
                     </button>
@@ -178,11 +212,14 @@ export function OpenWindowsMenu() {
                 close();
               }}
             >
-              <DockIcon size={13} />
+              <TidyIcon size={13} />
               <span>가지런히 놓기</span>
               {overlaps > 0 && <span className="ow-tidy-hint">겹침 {overlaps}</span>}
             </button>
-            <span className="ow-count">{view.rows.length}/{MAX_WINDOWS}</span>
+            <span className="ow-hint">
+              <Kbd variant="box">Shift</Kbd>
+              <span>누른 채 고르면 열어 둠</span>
+            </span>
           </div>
         </Popover>
       )}

@@ -478,6 +478,23 @@ impl Store {
         rows.map(|row| stock_code(&row?)).collect()
     }
 
+    pub fn complete_clean_codes(&self) -> Result<HashSet<StockCode>, StoreError> {
+        let conn = self.open_conn()?;
+        let full_refetch: bool = conn.query_row("SELECT full_refetch FROM store_meta", [], |row| row.get(0))?;
+        if full_refetch {
+            return Ok(HashSet::new());
+        }
+        let mut stmt = conn.prepare(
+            "SELECT h.code
+             FROM history AS h
+             WHERE h.complete = true
+               AND h.refetch = false
+               AND h.code NOT IN (SELECT code FROM refetch_mismatches)",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        rows.map(|row| stock_code(&row?)).collect()
+    }
+
     pub fn recent_trading_days(&self, count: usize) -> Result<Vec<KstDate>, StoreError> {
         if count == 0 {
             return Ok(Vec::new());
@@ -1894,5 +1911,49 @@ mod read_only_copy_tests {
         assert!(reader.is_configured());
         assert!(reader.generation() > before);
         assert_eq!(reader.bars_from(code, bar.day).unwrap(), [bar]);
+    }
+
+    #[test]
+    fn complete_clean_codes_excludes_incomplete_refetch_mismatch_and_full_refetch() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(&dir.path().join("clean.duckdb")).unwrap();
+        let day = KstDate::new(2026, 11, 6).unwrap();
+        let price = Price::from_centi(10_000).unwrap();
+        let bar = DayBar { day, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1_000)).unwrap(), traded: MillionWon(1) };
+
+        let clean = StockCode::parse("005930").unwrap();
+        let incomplete = StockCode::parse("000660").unwrap();
+        let needs_refetch = StockCode::parse("035420").unwrap();
+        let mismatched = StockCode::parse("051910").unwrap();
+
+        store
+            .write(&[
+                Write::Replace { code: clean, bars: vec![bar] },
+                Write::Extend { code: incomplete, bars: vec![bar], reached_origin: false },
+                Write::Replace { code: needs_refetch, bars: vec![bar] },
+                Write::Replace { code: mismatched, bars: vec![bar] },
+            ])
+            .unwrap();
+        store
+            .require_refetch(&[RefetchRequest { code: needs_refetch, observed_day: Some(day), base_centi: Some(10_000) }], None)
+            .unwrap();
+        store
+            .conn()
+            .execute(
+                "INSERT INTO refetch_mismatches VALUES (?, ?, 20000, 10000, 1, 1)",
+                params![mismatched.as_str(), date_value(day)],
+            )
+            .unwrap();
+
+        let expected: HashSet<StockCode> = [clean].into_iter().collect();
+        assert_eq!(store.complete_clean_codes().unwrap(), expected);
+
+        let copy = dir.path().join("clean-copy.duckdb");
+        store.export_copy(&copy).unwrap();
+        let reader = Store::open_read_only(&copy).unwrap();
+        assert_eq!(reader.complete_clean_codes().unwrap(), expected);
+
+        store.conn().execute("UPDATE store_meta SET full_refetch = true", []).unwrap();
+        assert!(store.complete_clean_codes().unwrap().is_empty());
     }
 }

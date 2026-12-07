@@ -1,4 +1,4 @@
-import { placeOverlay, type Placement, type Rect } from "./position";
+import { OVERLAY_GAP, placeOverlay, type Placement, type Rect } from "./position";
 interface Layer { panel: HTMLElement; options: LayerOptions }
 const layers: Layer[] = [];
 const PASSTHROUGH = "[data-layer-passthrough]";
@@ -63,8 +63,23 @@ export interface LayerOptions {
   blockChartKeys?: boolean;
   onClose(reason: "escape" | "outside"): void;
 }
-const FIT_MARGIN = 16;
-
+interface SavedScrollPosition {
+  readonly element: Element;
+  readonly top: number;
+  readonly left: number;
+}
+function collectScrollPositions(root: HTMLElement): SavedScrollPosition[] {
+  const saved: SavedScrollPosition[] = [];
+  if (root.scrollTop !== 0 || root.scrollLeft !== 0) {
+    saved.push({ element: root, top: root.scrollTop, left: root.scrollLeft });
+  }
+  for (const descendant of root.querySelectorAll("*")) {
+    if (descendant.scrollTop !== 0 || descendant.scrollLeft !== 0) {
+      saved.push({ element: descendant, top: descendant.scrollTop, left: descendant.scrollLeft });
+    }
+  }
+  return saved;
+}
 export function mountLayer(panel: HTMLElement, options: LayerOptions) {
   const focusTarget = options.focusTarget ?? options.trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
   panel.setAttribute("popover", "manual");
@@ -77,20 +92,60 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
     }
     layers.push(layer);
   }
+  let clampedNaturalHeight: number | null = null;
   const place = () => {
     const anchor = options.anchor?.();
     if (!anchor) return;
-    const position = placeOverlay(anchor, panel.getBoundingClientRect(), { width: innerWidth, height: innerHeight }, options.placement);
-    const top = Math.max(position.top, options.minTop?.() ?? 0);
-    if (top > position.top) {
-      const maxHeight = `${Math.max(0, innerHeight - top - FIT_MARGIN)}px`;
-      if (panel.style.maxHeight !== maxHeight) panel.style.maxHeight = maxHeight;
+    const minTop = options.minTop?.() ?? 0;
+    const resolve = (box: { width: number; height: number }) => {
+      const position = placeOverlay(anchor, box, { width: innerWidth, height: innerHeight }, options.placement);
+      const top = Math.max(position.top, minTop);
+      const available = Math.floor(Math.max(0, innerHeight - top - OVERLAY_GAP));
+      const maxHeight = top > position.top && box.height > available ? `${available}px` : "";
+      return { left: position.left, top, side: position.side, available, maxHeight };
+    };
+    let next: ReturnType<typeof resolve>;
+    if (panel.style.maxHeight) {
+      const prevMaxHeight = parseFloat(panel.style.maxHeight);
+      const currentRect = panel.getBoundingClientRect();
+      const borderY = panel.clientHeight > 0 ? Math.max(0, currentRect.height - panel.clientHeight) : 0;
+      const baseProbe = panel.scrollHeight > 0
+        ? Math.max(currentRect.height, panel.scrollHeight + borderY)
+        : currentRect.height;
+      const probed = resolve({ width: currentRect.width, height: baseProbe });
+      const atClamp = Number.isFinite(prevMaxHeight) && currentRect.height >= prevMaxHeight - 0.1;
+      const remembered = !probed.maxHeight && atClamp && clampedNaturalHeight !== null
+        ? resolve({ width: currentRect.width, height: Math.max(baseProbe, clampedNaturalHeight) })
+        : null;
+      if (probed.maxHeight) {
+        next = probed;
+      } else if (remembered && remembered.maxHeight && remembered.available <= prevMaxHeight + 0.5) {
+        next = remembered;
+      } else {
+        const savedScrolls = collectScrollPositions(panel);
+        panel.style.maxHeight = "";
+        const freshRect = panel.getBoundingClientRect();
+        next = resolve(freshRect);
+        clampedNaturalHeight = next.maxHeight ? freshRect.height : null;
+        if (next.maxHeight) {
+          panel.style.maxHeight = next.maxHeight;
+          for (const saved of savedScrolls) {
+            if (saved.top) saved.element.scrollTop = saved.top;
+            if (saved.left) saved.element.scrollLeft = saved.left;
+          }
+        }
+      }
+    } else {
+      const freshRect = panel.getBoundingClientRect();
+      next = resolve(freshRect);
+      clampedNaturalHeight = next.maxHeight ? freshRect.height : null;
     }
-    const leftPx = `${position.left}px`;
-    const topPx = `${top}px`;
+    if (panel.style.maxHeight !== next.maxHeight) panel.style.maxHeight = next.maxHeight;
+    const leftPx = `${next.left}px`;
+    const topPx = `${next.top}px`;
     if (panel.style.left !== leftPx) panel.style.left = leftPx;
     if (panel.style.top !== topPx) panel.style.top = topPx;
-    if (panel.dataset.side !== position.side) panel.dataset.side = position.side;
+    if (panel.dataset.side !== next.side) panel.dataset.side = next.side;
   };
   place();
   let frame = 0;
@@ -121,15 +176,19 @@ export function mountLayer(panel: HTMLElement, options: LayerOptions) {
       restyled.observe(around, { attributes: true, childList: true });
     }
   }
+  const onScroll = (event: Event) => {
+    if (event.target instanceof Node && panel.contains(event.target)) return;
+    schedulePlace();
+  };
   window.addEventListener("resize", schedulePlace);
-  window.addEventListener("scroll", schedulePlace, true);
+  window.addEventListener("scroll", onScroll, true);
   if (options.focus !== false) (panel.querySelector<HTMLElement>("[autofocus]") ?? panel.querySelector<HTMLElement>("button[aria-checked=true]") ?? panel.querySelector<HTMLElement>("button:not(:disabled), input:not(:disabled), textarea, [tabindex='0']") ?? panel).focus();
   return () => {
     cancelAnimationFrame(frame);
     observer.disconnect();
     restyled.disconnect();
     window.removeEventListener("resize", schedulePlace);
-    window.removeEventListener("scroll", schedulePlace, true);
+    window.removeEventListener("scroll", onScroll, true);
     const index = layers.indexOf(layer);
     if (index >= 0) layers.splice(index, 1);
     if (!layers.length) {

@@ -81,7 +81,9 @@ test.describe("휴대폰 390px", () => {
     const chips = page.getByRole("navigation", { name: "봉 주기" });
     await expectCellShows("삼성전자 통합 일", "combined", "D");
 
-    await choose(chips, "5분");
+    const minuteChip = chips.locator('[data-period-chip="minute"]');
+    await minuteChip.click();
+    await expect(minuteChip).toHaveAttribute("aria-pressed", "true");
     await expectCellShows("삼성전자 통합 5분", "combined", "5m");
     await choose(chips, "월");
     await expectCellShows("삼성전자 통합 월", "combined", "M");

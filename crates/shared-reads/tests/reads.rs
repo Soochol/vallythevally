@@ -1115,7 +1115,7 @@ impl server::market_source::OverviewSource for FakeOverview {
         refused()
     }
 
-    fn investor_day(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::InvestorNetEok, server::market_source::SourceError>> {
+    fn investor_day(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::InvestorNetEok>, server::market_source::SourceError>> {
         refused()
     }
 
@@ -1739,4 +1739,272 @@ async fn a_link_closed_by_an_upstream_that_does_not_answer_is_answered_with_save
             assert!(page.get("bars").is_none(), "{access:?}: {page}");
         }
     }
+}
+
+#[tokio::test]
+async fn shared_reads_recomputes_market_overview_phase_on_sunday_and_weekday_holidays() {
+    let friday = KstDate::new(2026, 12, 4).unwrap();
+    let friday_received = KstTime::from_kst_civil(friday, TimeOfDay::hms(19, 59, 47).unwrap()).unix();
+    let mut card = index_card("kospi", 2500.0);
+    card["context"]["phase"] = json!("afterMarket");
+    card["context"]["receivedAt"] = json!(friday_received);
+    let mut turnover = turnover_card("kospi", "20", 20.0);
+    turnover["context"]["phase"] = json!("afterMarket");
+    turnover["context"]["receivedAt"] = json!(friday_received);
+    let body: OverviewBody = serde_json::from_value(json!({
+        "kospi": {"index": card, "turnover": [turnover], "flow": []},
+        "kosdaq": {"index": index_card("kosdaq", 800.0), "turnover": [], "flow": []}
+    }))
+    .unwrap();
+
+    let dir = work_dir();
+    let sunday = KstTime::from_kst_civil(KstDate::new(2026, 12, 6).unwrap(), TimeOfDay::hms(19, 11, 0).unwrap());
+    let reads = Reads::new(&config(dir.path()), Clock::frozen(sunday)).unwrap();
+    let h = Harness { app: reads.router(None), reads, dir };
+    let friday_header = Header::new(DataKind::MarketOverview, friday, friday_received, friday_received, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(h.shared(), DataKind::MarketOverview, "20261204", "json"), friday_header, body.clone()).unwrap();
+    h.refresh().await;
+
+    let (status, index) = h.get("/api/market-overview/index?market=kospi").await;
+    assert_eq!(status, 200, "{index}");
+    assert_eq!(index["context"]["phase"], "closed");
+    assert_eq!(index["context"]["receivedAt"], friday_received);
+    let (status, turn) = h.get("/api/market-overview/turnover?market=kospi&period=20").await;
+    assert_eq!(status, 200, "{turn}");
+    assert_eq!(turn["context"]["phase"], "closed");
+    assert_eq!(turn["context"]["receivedAt"], friday_received);
+
+    let holiday_dir = work_dir();
+    let monday = KstTime::from_kst_civil(KstDate::parse_yyyymmdd(DAY).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap());
+    let cal = holiday_dir.path().join("calendar");
+    std::fs::create_dir_all(&cal).unwrap();
+    std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261109}]}"#).unwrap();
+    let holiday_reads = Reads::new(&config(holiday_dir.path()), Clock::frozen(monday)).unwrap();
+    assert!(!holiday_reads.is_trading_day(monday.kst_date()));
+    assert_eq!(holiday_reads.clock_now(), monday);
+    let h = Harness { app: holiday_reads.router(None), reads: holiday_reads, dir: holiday_dir };
+    write_snapshot_at(data_path(h.shared(), DataKind::MarketOverview, DAY, "json"), header(DataKind::MarketOverview), body).unwrap();
+    h.refresh().await;
+
+    let (status, holiday_index) = h.get("/api/market-overview/index?market=kospi").await;
+    assert_eq!(status, 200, "{holiday_index}");
+    assert_eq!(holiday_index["context"]["phase"], "closed");
+    assert_eq!(holiday_index["context"]["receivedAt"], friday_received);
+}
+
+#[tokio::test]
+async fn shared_reads_uses_hoga_dir_calendar_for_holiday_and_weekend_open_override() {
+    let friday = KstDate::new(2026, 11, 6).unwrap();
+    let friday_received = KstTime::from_kst_civil(friday, TimeOfDay::hms(19, 59, 47).unwrap()).unix();
+    let mut card = index_card("kospi", 2500.0);
+    card["context"]["phase"] = json!("afterMarket");
+    card["context"]["receivedAt"] = json!(friday_received);
+    let overview_body: OverviewBody = serde_json::from_value(json!({
+        "kospi": {"index": card, "turnover": [], "flow": []},
+        "kosdaq": {"index": index_card("kosdaq", 800.0), "turnover": [], "flow": []}
+    }))
+    .unwrap();
+    let themes_body = server::shared_data::IntradayThemesBody {
+        themes: vec![server::kiwoom_themes::KiwoomTheme {
+            code: "100".into(),
+            name: "반도체".into(),
+            stock_count: 6,
+            change_rate: 1.5,
+            period_return: 2.0,
+            rising: 5,
+            falling: 1,
+            leaders: vec!["삼성전자".into()],
+        }],
+        pages: 1,
+        complete: true,
+        skipped: 0,
+    };
+    let vi_body = server::shared_data::ViEventsBody {
+        events: vec![server::shared_data::ViEventRow {
+            code: "005930".into(),
+            name: "삼성전자".into(),
+            market: server::api::Market::Kospi,
+            direction: server::api::ViDirection::Up,
+            triggered_at: "14:00:00".into(),
+            released_at: None,
+            trigger_price: Some(70000),
+            static_vi: true,
+            dynamic_vi: false,
+            dispersion_rate: None,
+        }],
+    };
+
+    let dir = work_dir();
+    let shared_dir = dir.path().join("shared");
+    let hoga_dir = dir.path().join("hoga");
+    let hoga_cal = hoga_dir.join("calendar");
+    std::fs::create_dir_all(&shared_dir).unwrap();
+    std::fs::create_dir_all(&hoga_cal).unwrap();
+    std::fs::write(hoga_cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261109}]}"#).unwrap();
+
+    let monday = KstTime::from_kst_civil(KstDate::new(2026, 11, 9).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap());
+    let cfg = ReadsConfig { shared_dir: shared_dir.clone(), hoga_dir: Some(hoga_dir.clone()), ..config(&shared_dir) };
+    let reads = Reads::new(&cfg, Clock::frozen(monday)).unwrap();
+    assert!(!reads.is_trading_day(monday.kst_date()));
+    let app = reads.router(None);
+    let friday_header = |kind| Header::new(kind, friday, friday_received, friday_received, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    write_snapshot_at(data_path(&shared_dir, DataKind::MarketOverview, "20261106", "json"), friday_header(DataKind::MarketOverview), overview_body.clone()).unwrap();
+    write_snapshot_at(data_path(&shared_dir, DataKind::IntradayThemes, "20261106", "json"), friday_header(DataKind::IntradayThemes), themes_body.clone()).unwrap();
+    write_snapshot_at(data_path(&shared_dir, DataKind::ViEvents, "20261106", "json"), friday_header(DataKind::ViEvents), vi_body.clone()).unwrap();
+    reads.refresh(&shared_dir).await;
+
+    let ask = |router: Router, uri: &'static str| async move {
+        let res = router.oneshot(Request::get(uri).body(Body::empty()).unwrap()).await.unwrap();
+        let status = res.status().as_u16();
+        let bytes = to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+    };
+    let (status, idx) = ask(app.clone(), "/api/market-overview/index?market=kospi").await;
+    assert_eq!((status, idx["context"]["phase"].as_str()), (200, Some("closed")), "{idx}");
+    let (status, themes) = ask(app.clone(), "/api/market-overview/themes").await;
+    assert_eq!((status, themes["phase"].as_str()), (200, Some("closed")), "{themes}");
+    let (status, vi) = ask(app.clone(), "/api/market-overview/vi?scope=all").await;
+    assert_eq!((status, vi["phase"].as_str()), (200, Some("closed")), "{vi}");
+
+    std::fs::write(hoga_cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261107}]}"#).unwrap();
+    let saturday = KstTime::from_kst_civil(KstDate::new(2026, 11, 7).unwrap(), TimeOfDay::hms(10, 0, 0).unwrap());
+    let open_reads = Reads::new(&cfg, Clock::frozen(saturday)).unwrap();
+    assert!(open_reads.is_trading_day(saturday.kst_date()));
+    open_reads.refresh(&shared_dir).await;
+    let open_app = open_reads.router(None);
+    let (status, idx) = ask(open_app.clone(), "/api/market-overview/index?market=kospi").await;
+    assert_eq!((status, idx["context"]["phase"].as_str()), (200, Some("regular")), "{idx}");
+    let (status, themes) = ask(open_app.clone(), "/api/market-overview/themes").await;
+    assert_eq!((status, themes["error"]["code"].as_str()), (404, Some("not_prepared")), "{themes}");
+    let (status, vi) = ask(open_app, "/api/market-overview/vi?scope=all").await;
+    assert_eq!((status, vi["error"]["code"].as_str()), (404, Some("not_prepared")), "{vi}");
+}
+
+#[tokio::test]
+async fn shared_reads_premarket_index_clears_investors_for_today_dated_board_without_nxt_and_when_index_failed() {
+    let dir = work_dir();
+    let monday = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let premarket_now = KstTime::from_kst_civil(monday, TimeOfDay::hms(8, 10, 0).unwrap());
+    let mon_as_of = premarket_now.unix();
+    let reads = Reads::new(&config(dir.path()), Clock::frozen(premarket_now)).unwrap();
+    let h = Harness { app: reads.router(None), reads, dir };
+
+    let body: OverviewBody = serde_json::from_value(json!({
+        "kospi": {
+            "index": {
+                "context": {"market": "kospi", "phase": "preMarket", "receivedAt": mon_as_of, "source": "kis"},
+                "index": {
+                    "status": "ok",
+                    "value": {
+                        "code": "0001",
+                        "name": "코스피",
+                        "level": 2705.38,
+                        "changeRate": -0.67,
+                        "breadth": {"rising": 410, "flat": 52, "falling": 498, "upperLimit": 3, "lowerLimit": 0},
+                        "tradeValueEok": 134859.76,
+                        "volatility": null
+                    }
+                },
+                "investors": {
+                    "status": "ok",
+                    "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}
+                }
+            },
+            "turnover": [],
+            "flow": []
+        },
+        "kosdaq": {
+            "index": {
+                "context": {"market": "kosdaq", "phase": "preMarket", "receivedAt": mon_as_of, "source": "kis"},
+                "index": {
+                    "status": "failed",
+                    "error": {"code": "kiwoom_unavailable", "message": "지연", "reason": null, "retryAt": null, "manualActionRequired": false, "linkClosure": "not_closed"}
+                },
+                "investors": {
+                    "status": "ok",
+                    "value": {"individualEok": -100, "foreignEok": 60, "institutionEok": 40}
+                }
+            },
+            "turnover": [],
+            "flow": []
+        }
+    }))
+    .unwrap();
+    let board_header = Header::new(
+        DataKind::MarketOverview,
+        monday,
+        mon_as_of,
+        mon_as_of,
+        vec![SourceKey { key_name: "kis-01".into(), broker: Broker::Kis }],
+    );
+    write_snapshot_at(data_path(h.shared(), DataKind::MarketOverview, DAY, "json"), board_header, body).unwrap();
+    h.refresh().await;
+
+    let (status, kospi) = h.get("/api/market-overview/index?market=kospi").await;
+    assert_eq!(status, 200, "{kospi}");
+    assert_eq!(kospi["context"]["phase"], "preMarket");
+    assert_eq!(kospi["investors"], json!({"status": "ok", "value": null}), "{kospi}");
+
+    let (status, kosdaq) = h.get("/api/market-overview/index?market=kosdaq").await;
+    assert_eq!(status, 200, "{kosdaq}");
+    assert_eq!(kosdaq["context"]["phase"], "preMarket");
+    assert_eq!(kosdaq["index"]["status"], "failed");
+    assert_eq!(kosdaq["investors"], json!({"status": "ok", "value": null}), "{kosdaq}");
+}
+
+#[tokio::test]
+async fn shared_reads_regular_derived_filters_0859_premarket_boards_until_regular_board_arrives() {
+    let dir = work_dir();
+    let monday = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let regular_open = KstTime::from_kst_civil(monday, TimeOfDay::hms(9, 0, 2).unwrap());
+    let pre_as_of = KstTime::from_kst_civil(monday, TimeOfDay::hms(8, 59, 30).unwrap()).unix();
+    let reads = Reads::new(&config(dir.path()), Clock::frozen(regular_open)).unwrap();
+    let h = Harness { app: reads.router(None), reads, dir };
+
+    write_symbols(h.shared());
+    let pre_header = |kind| Header::new(kind, monday, pre_as_of, pre_as_of, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    let pre_row = |code: &str, current: u64, base: u64, traded_million: u64| server::shared_data::SnapshotRow {
+        code: code.into(),
+        day: DAY.into(),
+        current_won: current,
+        base_won: base,
+        open_won: base,
+        high_won: current.max(base),
+        low_won: current.min(base),
+        volume: 100,
+        traded_million_won: traded_million,
+        traded_at: Some(pre_as_of),
+    };
+    write_snapshot_at(
+        data_path(h.shared(), DataKind::SnapshotCombined, DAY, "json"),
+        pre_header(DataKind::SnapshotCombined),
+        server::shared_data::SnapshotBody {
+            closing: false,
+            requested: 1,
+            missing: 0,
+            stocks: vec![pre_row("005930", 72_000, 70_000, 400)],
+            indices: vec![server::shared_data::IndexRow { code: "001".into(), name: "코스피".into(), level: 2650.0, change_rate: 1.5, trade_million_won: 0 }],
+        },
+    )
+    .unwrap();
+    write_snapshot_at(
+        data_path(h.shared(), DataKind::SnapshotKrx, DAY, "json"),
+        pre_header(DataKind::SnapshotKrx),
+        server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![pre_row("005930", 70_000, 70_000, 0)], indices: Vec::new() },
+    )
+    .unwrap();
+    write_snapshot_at(
+        data_path(h.shared(), DataKind::SnapshotNxt, DAY, "json"),
+        pre_header(DataKind::SnapshotNxt),
+        server::shared_data::SnapshotBody { closing: false, requested: 1, missing: 0, stocks: vec![pre_row("005930", 72_000, 70_000, 400)], indices: Vec::new() },
+    )
+    .unwrap();
+    h.refresh().await;
+
+    let (status, body) = h.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["phase"], "regular");
+    assert_eq!(body["venueShare"]["status"], "failed", "{body}");
+    assert_eq!(body["attribution"]["status"], "failed", "{body}");
+    assert_eq!(body["histogram"]["status"], "failed", "{body}");
 }

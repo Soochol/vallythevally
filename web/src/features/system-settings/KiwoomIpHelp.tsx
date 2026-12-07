@@ -42,13 +42,13 @@ export function KiwoomIpHelp({ status, openByItself, checked, onChecked, command
   return (
     <section ref={section} aria-label="IP 도움" className={inline ? "flex flex-col gap-3 border-t border-line pt-3" : "rounded-m border border-line bg-surface"}>
       {!inline && (
-        <button type="button" aria-expanded={open} className="flex h-11 w-full items-center justify-between rounded-m px-4 text-left font-semibold hover:bg-hover" onClick={() => setUserChoice(!open)}>
+        <button type="button" aria-expanded={open} className="flex h-11 w-full items-center justify-between rounded-m px-[var(--sys-card-pad,var(--size-16))] text-left font-semibold hover:bg-hover" onClick={() => setUserChoice(!open)}>
           <span>공인 IP 확인 · 포털 안내</span>
           <span aria-hidden="true" className={`text-text-3 transition-transform ${open ? "" : "-rotate-90"}`}><ChevronIcon /></span>
         </button>
       )}
       {open && (
-        <div className={inline ? "flex flex-col gap-4" : "flex flex-col gap-4 px-4 pb-4"}>
+        <div className={inline ? "flex flex-col gap-[var(--sys-stack-gap,var(--size-16))]" : "flex flex-col gap-[var(--sys-stack-gap,var(--size-16))] px-[var(--sys-card-pad,var(--size-16))] pb-[var(--sys-card-pad,var(--size-16))]"}>
           <IpCheck status={status} checked={checked} command={command} onCheck={check} checkButton={checkButton} />
           <div className="flex flex-col gap-2">
             {inline && <p className="font-semibold">포털에 등록</p>}

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { windowId } from "../../layout/kinds";
@@ -17,6 +18,7 @@ import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import type { PlaybackMode, ReplayEngine } from "../replay-core/replayEngine";
 import type { ReplaySession } from "../replay-core/replayModel";
+import { registerPhoneSurface } from "../surface/surfacePort";
 import { TickReplayHost } from "./TickReplayHost";
 
 const SYMBOL = "005930" as SymbolCode;
@@ -436,6 +438,83 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
     } finally {
       unregisterWatch();
       unregisterRanking();
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("F25: 폰 비종목 탭에서는 데스크톱 차트로 폴백해 Space/Escape를 가로채거나 틱 복기를 시작하지 않는다", () => {
+    stubReplayApis();
+    const chart = prepareWorkspaceLayout();
+    useUiStore.getState().setBookReplay(true);
+    useBookReplayStore.getState().point(
+      "005930",
+      {
+        start: Math.floor(Date.parse("2026-11-09T09:10:00+09:00") / 1000),
+        end: Math.floor(Date.parse("2026-11-09T09:15:00+09:00") / 1000),
+        period: "5m",
+      },
+      70_000,
+      chart.id,
+    );
+    const unregisterPhone = registerPhoneSurface({
+      openStock: vi.fn(),
+      openScreener: vi.fn(),
+    });
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <div data-testid="phone-home-area" tabIndex={-1} />
+      </>,
+    );
+    try {
+      const area = screen.getByTestId("phone-home-area");
+      expect(fireEvent.keyDown(area, { key: " " })).toBe(true);
+      expect(fireEvent.keyDown(area, { key: "Escape" })).toBe(true);
+      expect(useTickReplayStore.getState().state.kind).toBe("idle");
+      expect(useUiStore.getState().prefs.bookReplay).toBe(true);
+    } finally {
+      unregisterPhone();
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("F19: TickReplayHost는 활성 틱 복기의 setControl·setLoad 갱신마다 재렌더되지 않는다", () => {
+    stubReplayApis();
+    const chart = prepareWorkspaceLayout();
+    const fake = startActiveReplayWithFakeEngine(chart.id);
+    const onRender = vi.fn();
+
+    const view = renderWithProviders(
+      <Profiler id="tick-replay-host" onRender={onRender}>
+        <TickReplayHost />
+      </Profiler>,
+    );
+    try {
+      const rendersAfterMount = onRender.mock.calls.length;
+      act(() => {
+        useTickReplayStore.getState().setControl(fake.runId, {
+          playing: true,
+          buffering: false,
+          mode: { kind: "time", speed: 1, skipIdleMs: null },
+          activeSecond: 9 * 3600 + 2 * 60 + 1,
+          loadedSpanCount: 1,
+        });
+        useTickReplayStore.getState().setControl(fake.runId, {
+          playing: true,
+          buffering: false,
+          mode: { kind: "time", speed: 1, skipIdleMs: null },
+          activeSecond: 9 * 3600 + 2 * 60 + 2,
+          loadedSpanCount: 1,
+        });
+        useTickReplayStore.getState().setLoad(fake.runId, {
+          kind: "error",
+          message: "수집 호가를 불러오지 못했습니다",
+        });
+      });
+      expect(onRender.mock.calls.length).toBe(rendersAfterMount);
+    } finally {
       view.unmount();
       view.client.clear();
     }

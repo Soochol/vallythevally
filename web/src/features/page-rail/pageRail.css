@@ -12,8 +12,18 @@
 .page-rail-item:hover { background: var(--hover); color: var(--text); }
 .page-rail-item[aria-current="page"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset var(--size-2) 0 0 var(--sel-edge); }
 
+.desktop-topbar.page-topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--size-8); }
+.page-topbar-start { display: flex; align-items: center; gap: var(--size-6); min-width: 0; overflow: hidden; }
+.page-topbar-start > .topbar-zone, .page-topbar-start > .tb-sep { flex: none; }
 .page-topbar-slot { display: contents; }
+.page-topbar-center { display: flex; align-items: center; justify-content: center; gap: var(--size-8); min-width: 0; }
+.desktop-topbar.page-topbar .page-find { flex: 0 1 auto; width: clamp(var(--size-120), 22vw, var(--size-320)); max-width: var(--size-320); min-width: var(--size-120); }
+.page-find-label { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); }
 .page-topbar .page-find kbd { flex: none; }
+.page-topbar-end { display: flex; align-items: center; justify-content: flex-end; gap: var(--size-6); min-width: 0; }
+.page-topbar-end .acct-menu-anchor { margin-inline-start: 0; }
+@media (width < 64rem) { .desktop-topbar.page-topbar { gap: var(--size-4); } .page-topbar-center { gap: var(--size-4); } }
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .desktop-topbar.page-topbar { display: none; } }
 
 .page-stage { position: absolute; inset: 0; z-index: 1; margin: var(--island-gap); overflow-x: hidden; overflow-y: auto; border-radius: var(--r-l); background: var(--bg); }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) { .page-stage { position: static; grid-area: grid; margin: 0; padding: var(--size-8); } }

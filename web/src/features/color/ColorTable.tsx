@@ -67,7 +67,7 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
     <div className="color-table-head"><span>{label}</span><span><i style={{ background: themed?.css ?? shownHex }} />{themed?.name ?? colorName(hex)}</span></div>
     {adapted && <div className="color-table-adapt"><i style={{ background: shownHex }} /><span>테마 대비 자동 보정 표시 ({shownHex})</span></div>}
     {theme.length > 0 && <>
-      <div role="group" aria-label="테마 색" className="color-table-row" data-theme-row="">
+      <div role="group" aria-label="테마 색" className="color-table-row">
         <span aria-hidden="true">테마</span>
         <div className="color-table-swatches">
           {theme.map((swatch) => <Swatch key={swatch.value} name={swatch.name} css={swatch.css} hex={resolvedColor(swatch.css)} pressed={swatch.value === value} onClick={() => onChange(swatch.value)} />)}
@@ -81,7 +81,9 @@ export function ColorTable<T extends string = never>({ label, value, theme = [],
     <hr />
     <div role="group" aria-label="최근 쓴 색상" className="color-table-row">
       <span aria-hidden="true">최근</span>
-      {recent.length ? recent.map((color) => <Swatch key={color} name="최근 색상" css={color} hex={color} pressed={!themed && sameColor(hex, color)} onClick={() => chooseHex(color)} />) : <p>고른 색이 여기에 모입니다</p>}
+      {recent.length
+        ? <div className="color-table-cells">{recent.map((color) => <Swatch key={color} name="최근 색상" css={color} hex={color} pressed={!themed && sameColor(hex, color)} onClick={() => chooseHex(color)} />)}</div>
+        : <p>고른 색이 여기에 모입니다</p>}
     </div>
     <div className="color-table-foot">
       <span className="ui-field"><span>HEX</span>{hex}</span>

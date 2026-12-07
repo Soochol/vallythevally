@@ -2,13 +2,13 @@ import type { KstDate } from "../../api/generated/KstDate";
 import { type JumpOutcome, periodKeepNotice } from "../../chart/barJump";
 import type { WindowId } from "../../layout/kinds";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
-import { chartWindows, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { controllerFor } from "../grid/controllers";
+import { getWorkspaceSurface } from "../surface/workspaceSurface";
 
 function notifyFallback(cellId: WindowId, outcome: JumpOutcome, date: KstDate): void {
   if (outcome !== "previous" && outcome !== "empty" && outcome !== "failed") return;
-  const period = chartWindows(useLayoutStore.getState().layout).find((cell) => cell.id === cellId)?.period;
+  const period = getWorkspaceSurface().chart(cellId)?.period;
   if (!period) return;
   const notice = periodKeepNotice(outcome, date, period);
   if (notice) useSelectionStore.getState().showToast(notice);

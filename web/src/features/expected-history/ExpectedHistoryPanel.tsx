@@ -1,5 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { direction as toneOf, formatPercent, formatPrice, formatVolume } from "../../lib/format";
+import { densitySpec } from "../../persist/density";
+import { useDensity } from "../../stores/ui";
+import { readDensityCssPx } from "../../styles/cssDensity";
 import { ChevronIcon, CloseIcon } from "../icons";
 import type { DockPlacement } from "./emptyRowDock";
 import { ExpectedChart } from "./ExpectedChart";
@@ -11,10 +14,69 @@ import {
   trapAlertLabel,
 } from "./model";
 
-const PANEL_TOP_H = 22;
-const PANEL_FOOT_H = 18;
+const PANEL_BORDER_H = 1;
+const MIN_CHART_H = 16;
 const MINI_CARD_W = 248;
 const MINI_CHART_H = 56;
+
+function DockedExpectedBody({
+  session,
+  previousClose,
+  dock,
+  showDetails,
+  sparkTestId,
+}: {
+  readonly session: ActiveExpectedSession;
+  readonly previousClose: number | null;
+  readonly dock: DockPlacement;
+  readonly showDetails: boolean;
+  readonly sparkTestId?: string;
+}) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [measured, setMeasured] = useState<{ readonly width: number; readonly height: number } | null>(null);
+  const density = useDensity();
+  const spec = densitySpec(density);
+
+  useEffect(() => {
+    const node = bodyRef.current;
+    if (!node) return;
+    const sync = () => {
+      const width = Math.round(node.clientWidth);
+      const height = Math.round(node.clientHeight);
+      if (width <= 0 || height <= 0) return;
+      setMeasured((prev) => (prev && prev.width === width && prev.height === height ? prev : { width, height }));
+    };
+    sync();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(sync);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [density, dock.widthPx, dock.heightPx, showDetails]);
+
+  const panelTopH = Math.max(
+    readDensityCssPx("--win-colhead-h", spec.winColheadPx),
+    readDensityCssPx("--ctrl-xs", spec.step >= 4 ? 28 : 24) + 2,
+  );
+  const panelFootH = readDensityCssPx("--win-chip-h", spec.winChipPx) + 2;
+  const fallbackH = Math.max(MIN_CHART_H, dock.heightPx - PANEL_BORDER_H - panelTopH - (showDetails ? panelFootH : 0));
+  const chartW = measured?.width ?? dock.widthPx;
+  const chartH = measured ? Math.max(MIN_CHART_H, measured.height) : fallbackH;
+
+  return (
+    <div ref={bodyRef} className="xh-panel-body">
+      <ExpectedChart
+        session={session}
+        previousClose={previousClose}
+        widthPx={chartW}
+        heightPx={chartH}
+        showAxis={showDetails}
+        ended={false}
+        outcomePrice={null}
+        testId={sparkTestId}
+      />
+    </div>
+  );
+}
 
 interface ExpectedHistoryPanelBaseProps {
   readonly session: ActiveExpectedSession;
@@ -54,10 +116,6 @@ export function ExpectedHistoryPanel(props: ExpectedHistoryPanelProps) {
   const coverageLabel = partialCoverageLabel(session);
   const showDetails = mode === "docked" ? (dock?.showDetails ?? false) : false;
   const chartW = mode === "docked" ? (dock?.widthPx ?? 260) : MINI_CARD_W;
-  const chartH =
-    mode === "docked"
-      ? Math.max(32, (dock?.heightPx ?? 96) - PANEL_TOP_H - (showDetails ? PANEL_FOOT_H : 0))
-      : MINI_CHART_H;
   const trapText =
     showTrapInPanel && !ended && session.kind === "vi" && session.trapAlert !== null
       ? trapAlertLabel(session.direction, session.trapAlert)
@@ -175,18 +233,28 @@ export function ExpectedHistoryPanel(props: ExpectedHistoryPanelProps) {
         </div>
       )}
 
-      <div className="xh-panel-body">
-        <ExpectedChart
+      {mode === "docked" && dock !== undefined ? (
+        <DockedExpectedBody
           session={session}
           previousClose={previousClose}
-          widthPx={chartW}
-          heightPx={chartH}
-          showAxis={showDetails}
-          ended={ended}
-          outcomePrice={outcomePrice}
-          testId={sparkTestId}
+          dock={dock}
+          showDetails={showDetails}
+          sparkTestId={sparkTestId}
         />
-      </div>
+      ) : (
+        <div className="xh-panel-body">
+          <ExpectedChart
+            session={session}
+            previousClose={previousClose}
+            widthPx={MINI_CARD_W}
+            heightPx={MINI_CHART_H}
+            showAxis={false}
+            ended={ended}
+            outcomePrice={outcomePrice}
+            testId={sparkTestId}
+          />
+        </div>
+      )}
 
       {showDetails && (
         <div className="xh-panel-foot">

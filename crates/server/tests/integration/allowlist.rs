@@ -30,10 +30,15 @@ fn server_sources() -> Vec<Source> {
     let mut files = Vec::new();
     rust_files(&src, &mut files);
     assert!(files.len() > 3, "소스 파일을 찾지 못했습니다: {}", src.display());
-    files
+    let mut sources: Vec<Source> = files
         .into_iter()
         .map(|file| Source { relative: file.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/"), text: std::fs::read_to_string(&file).unwrap() })
-        .collect()
+        .collect();
+    let ids = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kiwoom-core/src/api_id.rs");
+    sources.push(Source { relative: "trading/kiwoom_core_api_id.rs".into(), text: std::fs::read_to_string(&ids).unwrap().split("pub enum ApiId").next().unwrap().to_owned() });
+    let kis_ids = Path::new(env!("CARGO_MANIFEST_DIR")).join("../kis-core/src/api_id.rs");
+    sources.push(Source { relative: "trading/kis_core_api_id.rs".into(), text: std::fs::read_to_string(&kis_ids).unwrap().split("#[cfg(test)]").next().unwrap().to_owned() });
+    sources
 }
 
 /// `kt1` 다음에 숫자가 오는 api-id(주문·계좌 TR) 자리를 찾는다.
@@ -127,8 +132,8 @@ fn api_ids(text: &str) -> Vec<String> {
 }
 
 /// 토큰 발급과 시세 조회(종목 정보, 분·일·주·월봉, 외국인 보유·투자자별 매매, 호가·당일 체결·프로그램매매, 순위, 테마)만 서버 소스에 있어야 한다(ADR 0004).
-const MARKET_API_IDS: [&str; 40] =
-    ["au10001", "ka10099", "ka10100", "ka10095", "ka10001", "ka10080", "ka10081", "ka10082", "ka10083", "ka10094", "ka20005", "ka20006", "ka20007", "ka20008", "ka20019", "ka10008", "ka10059", "ka10004", "ka10003", "ka90008", "ka10032", "ka10030", "ka10023", "ka10027", "ka10029", "ka10065", "ka10035", "ka10020", "ka10033", "ka90003", "ka00198", "ka20003", "ka10051", "ka90005", "ka90010", "ka10131", "ka90001", "ka90002", "ka10054", "ka90013"];
+const MARKET_API_IDS: [&str; 45] =
+    ["au10001", "ka10099", "ka10100", "ka10101", "ka10095", "ka10001", "ka10080", "ka10081", "ka10082", "ka10083", "ka10094", "ka20005", "ka20006", "ka20007", "ka20008", "ka20019", "ka10008", "ka10059", "ka10004", "ka10003", "ka90008", "ka10032", "ka10030", "ka10023", "ka10027", "ka10029", "ka10065", "ka10035", "ka10020", "ka10033", "ka90003", "ka00198", "ka20003", "ka10051", "ka90005", "ka90010", "ka10131", "ka90001", "ka90002", "ka10054", "ka90013", "ka10060", "ka10066", "ka10086", "ka90004"];
 
 #[test]
 fn only_market_api_ids_outside_trading() {

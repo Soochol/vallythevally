@@ -48,7 +48,7 @@ test("로그인 뒤 차트·순위 창·히트맵이 금지 경로 호출 없이
   seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
   await page.goto("/heatmap");
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).locator('.hm-list-row[data-code="005930"]')).toContainText("+2.00%");
-  await expect(page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "모으기", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "모으기", exact: true })).toHaveCount(0);
   listenerOnlyForbidden(scenario);
 });
 
@@ -152,32 +152,6 @@ test("관심종목 현재가는 /api/ws 없이 /api/quotes를 되풀이해 읽�
   listenerOnlyForbidden(scenario);
 });
 
-test("모으기 규칙은 기기 키로 서명해 accumulate_rules 문서에 두고, 임대 상태와 새 실행 기록을 보여 준다", async ({ page, scenario }) => {
-  scenario.publicMode.enable(SESSION);
-  let runs: unknown[] = [];
-  scenario.on((url) => url.pathname === "/v1/accumulate/lease", () => ({ body: { expiresAtMs: Date.parse("2026-12-09T00:00:00+09:00"), deviceKey: "AAAA", grantedAtMs: Date.parse("2026-11-09T09:00:00+09:00") } }));
-  scenario.on((url) => url.pathname === "/v1/accumulate/runs", () => ({ body: runs }));
-  await page.goto("/accumulate");
-  const main = page.getByTestId("public-accumulate");
-  await expect(main.getByTestId("public-accumulate-lease")).toContainText("까지 켜짐");
-  const form = main.getByRole("form", { name: "모으기 규칙 추가" });
-  await form.getByLabel("종목 코드").fill("005930");
-  await form.getByLabel("계좌 번호").fill("1234567890");
-  await form.getByLabel("상한가").fill("80000");
-  await form.getByRole("button", { name: "서명해서 추가" }).click();
-  await expect(main.getByRole("region", { name: "모으기 규칙" }).locator("li[data-rule-id]")).toHaveCount(1);
-  const puts = () => scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r).startsWith("/v1/documents/accumulate_rules/"));
-  await pollSaved(() => puts().length).toBe(1);
-  const body = puts()[0]!.postDataJSON() as { body: { rule: { symbol: string; priceCapWon: number; basis: { kind: string; won: number } }; deviceKey: string; signature: string } };
-  expect(body.body.rule).toMatchObject({ symbol: "005930", priceCapWon: 80000, basis: { kind: "amount", won: 100000 } });
-  expect(body.body.signature.length).toBeGreaterThan(80);
-
-  runs = [{ ruleId: "rule-abcdefgh", runDate: "20261109", atMs: Date.parse("2026-11-09T09:30:00+09:00"), reply: { type: "accepted", orderNo: "0000777", duplicate: false } }];
-  await page.reload();
-  await expect(main.getByRole("region", { name: "모으기 실행 기록" })).toContainText("주문 접수 0000777");
-  listenerOnlyForbidden(scenario);
-});
-
 test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고 시스템 설정에서 열면 4단계 연결 테스트까지 이어진다", async ({ page, context, scenario }) => {
   const appOrigin = new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).origin;
   scenario.publicMode.enable(SESSION);
@@ -207,7 +181,9 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   await settings.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
   await settings.getByRole("button", { name: "키 등록 마법사 열기" }).click();
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
+  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(5);
+  await dlg.getByRole("button", { name: /^키움증권/ }).click();
+  await dlg.getByRole("button", { name: "다음" }).click();
   await expect(dlg).toContainText("203.0.113.24");
   await expect(dlg.getByRole("button", { name: "다음" })).toBeDisabled();
 
@@ -230,8 +206,8 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   await expect(dlg.getByRole("button", { name: "다음" })).toBeEnabled();
   await dlg.getByRole("button", { name: "다음" }).click();
 
-  await dlg.getByRole("button", { name: "게이트웨이에 연결" }).click();
-  await expect(dlg).toContainText("게이트웨이가 토큰을 받아 금고에 돌려주었습니다");
+  await dlg.getByRole("button", { name: "주문 서버에 연결" }).click();
+  await expect(dlg).toContainText("주문 서버가 토큰을 받아 금고에 돌려주었습니다");
   expect(gateway.received).toHaveLength(1);
   await dlg.getByRole("button", { name: "완료" }).click();
   await expect(dlg).toHaveCount(0);
@@ -269,11 +245,14 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const orderGate = page.getByTestId("key-gate");
   await expect(orderGate).toContainText("주문하려면 증권사 키를 연결하세요");
+  await expect(orderGate).toContainText("주문·잔고·미체결은 내 증권사 키로만 읽습니다.");
   await orderGate.getByRole("button", { name: "키 연결하기" }).click();
 
   const dlg = page.getByRole("dialog", { name: "처음 설정 · 증권사 키" });
   await expect(dlg).toBeVisible();
-  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(4);
+  await expect(dlg.getByRole("list", { name: "설정 단계" }).getByRole("listitem")).toHaveCount(5);
+  await dlg.getByRole("button", { name: /^키움증권/ }).click();
+  await dlg.getByRole("button", { name: "다음" }).click();
   await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
   await dlg.getByRole("button", { name: "다음" }).click();
 
@@ -284,8 +263,8 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
   await dlg.getByRole("button", { name: "다음" }).click();
   await dlg.getByRole("button", { name: "다음" }).click();
 
-  await dlg.getByRole("button", { name: "게이트웨이에 연결" }).click();
-  await expect(dlg).toContainText("게이트웨이가 토큰을 받아 금고에 돌려주었습니다");
+  await dlg.getByRole("button", { name: "주문 서버에 연결" }).click();
+  await expect(dlg).toContainText("주문 서버가 토큰을 받아 금고에 돌려주었습니다");
   expect(gateway.received).toHaveLength(1);
   await dlg.getByRole("button", { name: "완료" }).click();
   await expect(dlg).toHaveCount(0);

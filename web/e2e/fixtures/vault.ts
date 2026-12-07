@@ -5,13 +5,20 @@ import type { BrowserContext, Route } from "@playwright/test";
 import { buffer, concat, fromBase64url, i64le, toBase64url, utf8 } from "../../src/vault/bytes";
 import { certificateSigningInput } from "../../src/vault/certificate";
 import { decodeEnvelope, encodeEnvelope, envelopeAad, HPKE_INFO, ticketParty } from "../../src/vault/envelope";
-import { vaultContentSecurityPolicy } from "../../src/vault/headers";
+import { vaultContentSecurityPolicy, vaultWorkerContentSecurityPolicy } from "../../src/vault/headers";
 import { open, seal } from "../../src/vault/hpke";
 
 export const VAULT_ORIGIN = "https://vault.tikk.test";
 export const GATEWAY_ORIGIN = "https://gw.tikk.test";
 const STATIC = path.resolve(process.env.VALLY_E2E_STATIC_DIR ?? "dist");
-const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
+
+export interface BrokerEndpoints {
+  readonly restUrl: string;
+  readonly wsUrl: string;
+  readonly connectSources: string;
+  readonly auditUrl?: string;
+}
 
 export interface ReceivedKeys {
   readonly ticket: string;
@@ -37,7 +44,10 @@ const json = (route: Route, status: number, body: unknown, headers: Record<strin
 export class SyntheticGateway {
   readonly received: ReceivedKeys[] = [];
   readonly bodies: Buffer[] = [];
+  readonly gatewayRequests: string[] = [];
+  direct = false;
   refuseWith: { status: number; code: string } | null = null;
+  brokerEndpoints: BrokerEndpoints | null = null;
   ticketAccount = 1;
   readonly sessionOrigins: (string | undefined)[] = [];
   readonly leases: { body: Buffer; envelope: string; bundle: unknown }[] = [];
@@ -87,17 +97,31 @@ export class SyntheticGateway {
   private async serveVault(route: Route): Promise<void> {
     const url = new URL(route.request().url());
     if (url.pathname === "/vault-config.json") {
-      return json(route, 200, { appOrigin: this.appOrigin, gatewayUrl: GATEWAY_ORIGIN, rootPublicKey: toBase64url(rawPublic(this.root.publicKey)) });
+      const endpoints = this.brokerEndpoints
+        ? {
+            kiwoomRestUrl: this.brokerEndpoints.restUrl,
+            kiwoomWsUrl: this.brokerEndpoints.wsUrl,
+            ...(this.brokerEndpoints.auditUrl ? { auditUrl: this.brokerEndpoints.auditUrl } : {}),
+          }
+        : {};
+      if (this.direct) return json(route, 200, { direct: true, appOrigin: this.appOrigin, ...endpoints });
+      return json(route, 200, { appOrigin: this.appOrigin, gatewayUrl: GATEWAY_ORIGIN, rootPublicKey: toBase64url(rawPublic(this.root.publicKey)), ...endpoints });
     }
     const file = path.resolve(STATIC, `.${url.pathname}`);
     if (!file.startsWith(`${STATIC}${path.sep}`) || !(url.pathname === "/vault.html" || url.pathname.startsWith("/assets/"))) return route.fulfill({ status: 404 });
-    const csp = vaultContentSecurityPolicy(this.appOrigin, GATEWAY_ORIGIN);
-    const headers: Record<string, string> = url.pathname === "/vault.html" ? { "content-security-policy": csp, "origin-agent-cluster": "?1" } : {};
+    const brokerSources = this.brokerEndpoints?.connectSources;
+    const workerSources = [brokerSources, this.brokerEndpoints?.auditUrl].filter(Boolean).join(" ") || undefined;
+    const csp = vaultContentSecurityPolicy(this.appOrigin, this.direct ? null : GATEWAY_ORIGIN, brokerSources);
+    const headers: Record<string, string> =
+      url.pathname === "/vault.html"
+        ? { "content-security-policy": csp, "origin-agent-cluster": "?1" }
+        : { "content-security-policy": vaultWorkerContentSecurityPolicy(this.appOrigin, workerSources) };
     return route.fulfill({ status: 200, body: await readFile(file), contentType: TYPES[path.extname(file)] ?? "application/octet-stream", headers });
   }
 
   private async serveGateway(route: Route): Promise<void> {
     const request = route.request();
+    this.gatewayRequests.push(request.url());
     const url = new URL(request.url());
     const cors = { "access-control-allow-origin": VAULT_ORIGIN, vary: "Origin" };
     if (url.pathname === "/v1/gateway-key") {

@@ -184,13 +184,14 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
   const tool = toolOf(editor.draft.tool);
   const ids = useId();
   const [tab, setTab] = useState<DetailsTab>("style");
-  const headRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ sx: number; sy: number; bx: number; by: number } | null>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const [dragging, setDragging] = useState(false);
+  const hasTool = tool !== null;
 
   const centerModal = useCallback(() => {
-    const el = headRef.current?.closest<HTMLElement>(".draw-details");
+    const el = panelRef.current;
     const width = el?.offsetWidth || 468;
     const height = el?.offsetHeight || 480;
     const minY = belowTopbar();
@@ -200,21 +201,30 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
   }, []);
 
   useLayoutEffect(() => {
+    if (!hasTool) return;
     centerModal();
-  }, [centerModal]);
+  }, [centerModal, hasTool]);
 
   useEffect(() => {
-    const onResize = () => {
-      const el = headRef.current?.closest<HTMLElement>(".draw-details");
+    if (!hasTool) return;
+    const clampCurrent = () => {
+      const el = panelRef.current;
       if (!el) return;
       setPos((prev) => {
         if (!prev) return prev;
-        return clampPosition(prev.x, prev.y, el.offsetWidth || 468, el.offsetHeight || 480);
+        const next = clampPosition(prev.x, prev.y, el.offsetWidth || 468, el.offsetHeight || 480);
+        return next.x === prev.x && next.y === prev.y ? prev : next;
       });
     };
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
+    window.addEventListener("resize", clampCurrent);
+    const el = panelRef.current;
+    const observer = el ? new ResizeObserver(clampCurrent) : null;
+    if (el && observer) observer.observe(el);
+    return () => {
+      window.removeEventListener("resize", clampCurrent);
+      observer?.disconnect();
+    };
+  }, [hasTool]);
 
   const surface = surfaceFor(cellId);
   const targets = useDrawingTargets(surface);
@@ -257,7 +267,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
 
   const startDrag = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 || (e.target instanceof Element && e.target.closest("button"))) return;
-    const el = headRef.current?.closest<HTMLElement>(".draw-details");
+    const el = panelRef.current;
     if (!el) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -269,7 +279,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
   const moveDrag = (e: PointerEvent<HTMLDivElement>) => {
     const d = dragRef.current;
     if (!d) return;
-    const el = headRef.current?.closest<HTMLElement>(".draw-details");
+    const el = panelRef.current;
     const width = el?.offsetWidth || 468;
     const height = el?.offsetHeight || 480;
     setPos(clampPosition(d.bx + (e.clientX - d.sx), d.by + (e.clientY - d.sy), width, height));
@@ -318,6 +328,7 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
 
   return (
     <Popover
+      panelRef={panelRef}
       data-chart-control
       anchor={anchor}
       anchorRect={() => undefined}
@@ -330,7 +341,6 @@ export function DrawingDetails({ cellId, editor, anchor }: { cellId: WindowId; e
       aria-label={`${tool.label} 세부 설정`}
     >
       <div
-        ref={headRef}
         className="draw-dialog-head"
         onPointerDown={startDrag}
         onPointerMove={moveDrag}

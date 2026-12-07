@@ -3,6 +3,7 @@ use std::collections::BTreeSet;
 use contract::SymbolCode;
 use contract::feed::*;
 use contract::ingest::{DemandKey, IngestEvent, MarketData};
+use contract::ticket::AccountId;
 use feed_hub::{ConnId, Hub, HubConfig, MAX_EPOCH, Outbound, Outbox};
 
 fn code(text: &str) -> SymbolCode {
@@ -61,9 +62,17 @@ fn prints_of(frames: &[FeedFrame]) -> Vec<TradePrint> {
     frames.iter().flat_map(|frame| if let FeedBody::Trades(prints) = &frame.body { prints.clone() } else { vec![] }).collect()
 }
 
+fn account(number: u8) -> AccountId {
+    AccountId::from_bytes([number; 16])
+}
+
 fn connected(hub: &mut Hub, id: u64) -> Outbox {
+    connected_as(hub, id, account(1))
+}
+
+fn connected_as(hub: &mut Hub, id: u64, account: AccountId) -> Outbox {
     let outbox = Outbox::default();
-    hub.connect(ConnId(id), outbox.clone());
+    hub.connect(ConnId(id), account, outbox.clone());
     outbox
 }
 
@@ -1086,4 +1095,49 @@ fn snapshot_bytes_are_cached_per_sequence_for_whales_and_vi() {
     }
     assert_eq!(hub.snapshot_encodes(FeedChannel::Whales, FeedVenue::Combined, &code(WHALE_STREAM_SYMBOL)), 2);
     assert_eq!(hub.snapshot_encodes(FeedChannel::Vi, FeedVenue::Combined, &code(VI_STREAM_SYMBOL)), 2);
+}
+
+fn source(symbol: &str, state: SourceState) -> IngestEvent {
+    IngestEvent::Source { key: DemandKey { symbol: code(symbol), channel: FeedChannel::Trades, venue: FeedVenue::Combined }, state }
+}
+
+fn sources_of(seen: Vec<Seen>) -> Vec<SourceState> {
+    seen.into_iter()
+        .filter_map(|seen| match seen {
+            Seen::Control(FeedServerMessage::Source { state, .. }) => Some(state),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_interrupted_stream_tells_a_connection_that_subscribes_later_until_it_is_restored() {
+    let mut hub = Hub::new(config());
+    let early = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "005930", None));
+    drain(&early);
+    hub.ingest(source("005930", SourceState::Interrupted));
+    assert_eq!(sources_of(drain(&early)), vec![SourceState::Interrupted]);
+
+    let late = connected(&mut hub, 2);
+    hub.client_message(ConnId(2), subscribe(FeedChannel::Trades, "005930", None));
+    assert_eq!(sources_of(drain(&late)), vec![SourceState::Interrupted]);
+
+    hub.ingest(source("005930", SourceState::Restored));
+    assert_eq!(sources_of(drain(&early)), vec![SourceState::Restored]);
+    assert_eq!(sources_of(drain(&late)), vec![SourceState::Restored]);
+
+    let after = connected(&mut hub, 3);
+    hub.client_message(ConnId(3), subscribe(FeedChannel::Trades, "005930", None));
+    assert!(sources_of(drain(&after)).is_empty());
+}
+
+#[test]
+fn a_remembered_interruption_is_per_stream() {
+    let mut hub = Hub::new(config());
+    hub.ingest(source("005930", SourceState::Interrupted));
+    let outbox = connected(&mut hub, 1);
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Trades, "000660", None));
+    hub.client_message(ConnId(1), subscribe(FeedChannel::Book, "005930", None));
+    assert!(sources_of(drain(&outbox)).is_empty());
 }

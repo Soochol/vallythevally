@@ -11,13 +11,14 @@ use arrow_array::{Array, Int64Array, RecordBatch, StringArray};
 use domain::{KstDate, StockCode};
 use parquet::arrow::ProjectionMask;
 use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
+use serde::Deserialize;
 use server::shared_data::{
     BOOK_DEPTH, BookLevel, BookRow, ClosedMinutePeriod, ClosedQuotes, QuoteCell, QuoteMinute, QuoteMinuteBuilder,
     closed_day_dir, closed_quote_path, extract_screener_day_quote_cells, fold_quote_cell, live_day_dir,
     micro_minutes::parse_hhmmss as parse_hhmmss_time, read_closed_quotes_file, write_closed_quotes,
 };
 
-use super::complete::{CompleteGap, REPLACED_SUFFIX, list_complete_days, read_verified_complete};
+use super::complete::{REPLACED_SUFFIX, list_complete_days, read_verified_complete_json};
 use super::merge::into_io;
 use super::schema::SYMBOL_COLUMN;
 use super::store_dir;
@@ -602,13 +603,37 @@ fn parse_hhmmss(text: &str) -> Option<u32> {
     parse_hhmmss_time(text).map(domain::TimeOfDay::secs)
 }
 
+#[derive(Deserialize)]
+struct QuotesComplete {
+    #[serde(default)]
+    stocks: Option<Vec<QuotesStock>>,
+}
+
+#[derive(Deserialize)]
+struct QuotesStock {
+    code: String,
+    #[serde(default)]
+    registered: bool,
+    #[serde(default)]
+    gaps: Vec<CompleteGap>,
+}
+
+#[derive(Deserialize)]
+struct CompleteGap {
+    from_ms: i64,
+    to_ms: i64,
+}
+
 fn read_day_metadata(data_dir: &Path, date: u32) -> io::Result<DayMetadata> {
     let day = Day::from_yyyymmdd(date).ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{date}는 날짜가 아니다")))?;
     let midnight_ms = day.unix_ms_at_kst(0, 0);
-    let complete = read_verified_complete(data_dir, date)?;
+    let complete: QuotesComplete = read_verified_complete_json(data_dir, date)?;
+    let Some(stocks) = complete.stocks else {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 stocks가 없다"));
+    };
     let mut registered = BTreeSet::new();
     let mut gaps = HashMap::new();
-    for stock in complete.stocks {
+    for stock in stocks {
         if StockCode::parse(&stock.code).is_err() {
             continue;
         }

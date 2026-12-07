@@ -12,6 +12,15 @@ export const ROW_HEIGHT_COMPACT = 16;
 export const MIN_FIT_DEPTH = 5;
 export const MAX_FIT_DEPTH = 10;
 
+export interface TapeGridMetrics {
+  readonly gridPad: number;
+  readonly gridGap: number;
+  readonly cardHeadHeight: number;
+  readonly cardFootHeight: number;
+  readonly rowRegular: number;
+  readonly rowCompact: number;
+}
+
 export interface TapeGridLayoutInput {
   readonly bodyWidth: number;
   readonly bodyHeight: number;
@@ -20,6 +29,7 @@ export interface TapeGridLayoutInput {
   readonly depth: TapeDepth;
   readonly showTotals: boolean;
   readonly allowGhost?: boolean;
+  readonly metrics?: Partial<TapeGridMetrics>;
 }
 
 export interface TapeGridLayout {
@@ -49,10 +59,16 @@ export function autoColumns(bodyWidth: number): number {
 }
 
 export function tapeGridLayout(input: TapeGridLayoutInput): TapeGridLayout {
-  const { bodyWidth, bodyHeight, count, cols: settingCols, depth: settingDepth, showTotals, allowGhost = false } = input;
-  const inner = Math.max(0, bodyWidth - 2 * GRID_PAD);
-  const fitCols = maxFitColumns(bodyWidth);
-  const auto = autoColumns(bodyWidth);
+  const { bodyWidth, bodyHeight, count, cols: settingCols, depth: settingDepth, showTotals, allowGhost = false, metrics } = input;
+  const gridPad = metrics?.gridPad ?? GRID_PAD;
+  const gridGap = metrics?.gridGap ?? GRID_GAP;
+  const cardHeadHeight = metrics?.cardHeadHeight ?? CARD_HEAD_HEIGHT;
+  const cardFootHeight = metrics?.cardFootHeight ?? CARD_FOOT_HEIGHT;
+  const rowRegular = metrics?.rowRegular ?? ROW_HEIGHT_REGULAR;
+  const rowCompact = metrics?.rowCompact ?? ROW_HEIGHT_COMPACT;
+  const inner = Math.max(0, bodyWidth - 2 * gridPad);
+  const fitCols = clamp(Math.floor((inner + gridGap) / (MIN_CARD_WIDTH + gridGap)), 1, 4);
+  const auto = clamp(Math.floor((inner + gridGap) / (AUTO_MIN_CARD_WIDTH + gridGap)), 1, 4);
   let cols = settingCols === "auto" ? auto : Math.min(Number(settingCols), fitCols);
   const ghost = allowGhost && count > 0 && count < MAX_TAPE_MATRIX_SYMBOLS && (count % cols !== 0 || count < cols);
   const cells = count + (ghost ? 1 : 0);
@@ -60,19 +76,19 @@ export function tapeGridLayout(input: TapeGridLayoutInput): TapeGridLayout {
     cols = Math.max(1, Math.min(cols, Math.max(cells, 1)));
   }
   const rows = Math.max(1, Math.ceil(cells / cols));
-  const avail = (bodyHeight - 2 * GRID_PAD - GRID_GAP * (rows - 1)) / rows;
-  const chrome = CARD_HEAD_HEIGHT + (showTotals ? CARD_FOOT_HEIGHT : 0) + CARD_BORDER_Y;
+  const avail = (bodyHeight - 2 * gridPad - gridGap * (rows - 1)) / rows;
+  const chrome = cardHeadHeight + (showTotals ? cardFootHeight : 0) + CARD_BORDER_Y;
 
   let depth: number;
-  let rowHeight = ROW_HEIGHT_REGULAR;
+  let rowHeight = rowRegular;
   if (settingDepth === "fit") {
-    const depthRegular = Math.floor((avail - chrome) / (ROW_HEIGHT_REGULAR * 2));
-    const depthCompact = Math.floor((avail - chrome) / (ROW_HEIGHT_COMPACT * 2));
+    const depthRegular = Math.floor((avail - chrome) / (rowRegular * 2));
+    const depthCompact = Math.floor((avail - chrome) / (rowCompact * 2));
     if (depthRegular >= MAX_FIT_DEPTH) {
       depth = MAX_FIT_DEPTH;
     } else if (depthCompact > depthRegular && depthCompact >= MIN_FIT_DEPTH) {
       depth = Math.min(MAX_FIT_DEPTH, depthCompact);
-      rowHeight = ROW_HEIGHT_COMPACT;
+      rowHeight = rowCompact;
     } else {
       depth = depthRegular;
     }
@@ -81,9 +97,9 @@ export function tapeGridLayout(input: TapeGridLayoutInput): TapeGridLayout {
     depth = Number(settingDepth);
   }
 
-  const cardWidth = (inner - GRID_GAP * (cols - 1)) / cols;
+  const cardWidth = (inner - gridGap * (cols - 1)) / cols;
   const cardHeight = chrome + depth * 2 * rowHeight;
-  const totalHeight = rows * cardHeight + (rows - 1) * GRID_GAP + 2 * GRID_PAD;
+  const totalHeight = rows * cardHeight + (rows - 1) * gridGap + 2 * gridPad;
   const scroll = totalHeight > bodyHeight + 1;
 
   return {

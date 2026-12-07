@@ -7,9 +7,10 @@ use collector::collect::config::Variables;
 use collector::keys::{KeyIdentity, KeyList, KeyRole, KeysError};
 use collector::kst::KstTime;
 use collector::plan::{
-    KEY_CAPACITY, KeyShare, MARKET_TYPES, PlanError, PlanFile, PlanInput, Violation, build_plan, check_plan, plan_path, read_plan, write_plan,
+    KEY_CAPACITY, KeyShare, MARKET_TYPES, PlanError, PlanFile, PlanInput, Violation, build_plan, check_plan, plan_path, read_plan, replace_plan, write_plan,
 };
-use collector::protocol::KeyName;
+use collector::protocol::{KeyName, RealType, Scope};
+use collector::supervise::{STOCK_TYPES, effective_plan, registrations_of};
 use collector::universe::{Diff, Entry, MarketName, StockKind, UniverseFile};
 use serde_json::json;
 use server::kiwoom::token_file::credential_id;
@@ -51,7 +52,26 @@ fn plan(keys: &[KeyIdentity], universe: &UniverseFile, messages: &BTreeMap<Strin
 }
 
 fn plan_by(keys: &[KeyIdentity], universe: &UniverseFile, messages: &BTreeMap<String, u64>, turnover: Option<&BTreeMap<String, u64>>) -> PlanFile {
-    build_plan(&PlanInput { date: DATE, created_at: KstTime { date: DATE, ms_of_day: 7 * 3_600_000 + 35 * 60_000 }, keys, universe, previous_messages: messages, turnover }).unwrap()
+    plan_with_sectors(keys, universe, messages, turnover, &[])
+}
+
+fn plan_with_sectors(
+    keys: &[KeyIdentity],
+    universe: &UniverseFile,
+    messages: &BTreeMap<String, u64>,
+    turnover: Option<&BTreeMap<String, u64>>,
+    sector_codes: &[String],
+) -> PlanFile {
+    build_plan(&PlanInput {
+        date: DATE,
+        created_at: KstTime { date: DATE, ms_of_day: 7 * 3_600_000 + 35 * 60_000 },
+        keys,
+        universe,
+        previous_messages: messages,
+        turnover,
+        sector_codes,
+    })
+    .unwrap()
 }
 
 fn stocks_on(plan: &PlanFile) -> Vec<&String> {
@@ -170,13 +190,15 @@ fn halted_stocks_are_listed_but_not_registered_and_market_types_sit_on_one_colle
     let mut stocks: Vec<Entry> = (0..300).map(|number| entry(&code(number), true)).collect();
     stocks.push(entry("999990", false));
     stocks.push(entry("999991", false));
-    let plan = plan(&identities(2), &universe(stocks), &BTreeMap::new());
+    let sectors: Vec<String> = ["001", "101", "201"].map(str::to_owned).to_vec();
+    let plan = plan_with_sectors(&identities(2), &universe(stocks), &BTreeMap::new(), None, &sectors);
     assert_eq!(plan.unregistered, ["999990", "999991"]);
     assert!(stocks_on(&plan).iter().all(|placed| !plan.unregistered.contains(placed)));
     let holders: Vec<_> = plan.keys.iter().filter(|key| !key.market_types.is_empty()).collect();
     assert_eq!(holders.len(), 1);
     assert_eq!(holders[0].role, KeyRole::Collecting);
     assert_eq!(holders[0].market_types, MARKET_TYPES);
+    assert_eq!(holders[0].sector_codes, sectors);
 }
 
 #[test]
@@ -189,6 +211,7 @@ fn a_plan_without_a_collecting_key_is_refused() {
         universe: &universe_of(3),
         previous_messages: &BTreeMap::new(),
         turnover: None,
+        sector_codes: &[],
     });
     assert!(matches!(result, Err(PlanError::NoCollectingKey)));
 }
@@ -209,10 +232,69 @@ fn the_check_rejects_work_on_the_spare_and_a_market_type_on_two_keys() {
     let mut spare_work = plan(&identities(2), &universe_of(10), &BTreeMap::new());
     spare_work.keys.last_mut().unwrap().rest_jobs.push("ka10081".to_owned());
     assert!(matches!(check_plan(&spare_work), Err(Violation::SpareHoldsWork(_))));
-    let mut doubled = plan(&identities(2), &universe_of(10), &BTreeMap::new());
+    let sectors: Vec<String> = ["001", "101", "201"].map(str::to_owned).to_vec();
+    let mut doubled = plan_with_sectors(&identities(2), &universe_of(10), &BTreeMap::new(), None, &sectors);
     let other = doubled.keys.iter_mut().find(|key| key.market_types.is_empty() && key.role == KeyRole::Collecting).unwrap();
     other.market_types.push(MARKET_TYPES[0]);
-    assert!(matches!(check_plan(&doubled), Err(Violation::MarketTypeCount { market_type: "0J", keys: 2 })));
+    assert!(matches!(check_plan(&doubled), Err(Violation::SectorTypesMismatch { .. })));
+}
+
+#[test]
+fn volatility_interruption_is_a_market_type_held_by_exactly_one_key() {
+    let vi = RealType::VolatilityInterruption;
+    assert!(MARKET_TYPES.contains(&vi));
+    let built = plan(&identities(4), &universe_of(30), &BTreeMap::new());
+    let holders: Vec<&KeyShare> = built.keys.iter().filter(|key| key.market_types.contains(&vi)).collect();
+    assert_eq!(holders.len(), 1);
+    assert_eq!(holders[0].role, KeyRole::Collecting);
+    assert_eq!(check_plan(&built), Ok(()));
+
+    let mut doubled = built.clone();
+    let other = doubled.keys.iter_mut().find(|key| key.market_types.is_empty() && key.role == KeyRole::Collecting).unwrap();
+    other.market_types.push(vi);
+    assert!(matches!(check_plan(&doubled), Err(Violation::MarketTypeCount { market_type: "1h", keys: 2 })));
+
+    let mut missing = built.clone();
+    for key in &mut missing.keys {
+        key.market_types.retain(|market_type| *market_type != vi);
+    }
+    assert!(matches!(check_plan(&missing), Err(Violation::MarketTypeCount { market_type: "1h", keys: 0 })));
+}
+
+#[test]
+fn volatility_interruption_stays_on_one_key_after_a_handoff_and_registers_as_a_market_item() {
+    let vi = RealType::VolatilityInterruption;
+    let built = plan(&identities(3), &universe_of(30), &BTreeMap::new());
+    let holder = built.keys.iter().find(|key| key.market_types.contains(&vi)).unwrap().name.clone();
+    let spare = built.keys.iter().find(|key| key.role == KeyRole::Spare).unwrap().name.clone();
+
+    let moved = effective_plan(&built, Some((&holder, &spare)));
+    assert_eq!(check_plan(&moved), Ok(()));
+    let holders: Vec<&KeyName> = moved.keys.iter().filter(|key| key.market_types.contains(&vi)).map(|key| &key.name).collect();
+    assert_eq!(holders, [&spare]);
+
+    let share = moved.keys.iter().find(|key| key.name == spare).unwrap();
+    let registrations = registrations_of(share, "handoff-collect-01").unwrap();
+    let market = registrations.iter().find(|registration| registration.id().ends_with("-market-1h")).unwrap();
+    assert_eq!(market.wire_items(), [""]);
+    assert_eq!(market.types(), [vi]);
+    assert_eq!(market.scope(), Scope::Market);
+    let stocks = registrations.iter().find(|registration| registration.id().ends_with("-stocks"));
+    assert!(stocks.is_none_or(|registration| !registration.types().contains(&vi)));
+    assert!(STOCK_TYPES.iter().all(|stock_type| stock_type.scope() == Scope::Stock));
+}
+
+#[test]
+fn a_plan_file_written_before_volatility_interruption_became_a_market_type_still_reads() {
+    let data = tempfile::tempdir().unwrap();
+    let mut old = plan(&identities(2), &universe_of(10), &BTreeMap::new());
+    for key in &mut old.keys {
+        key.market_types.retain(|market_type| *market_type != RealType::VolatilityInterruption);
+    }
+    let path = plan_path(data.path(), old.date);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, serde_json::to_vec_pretty(&old).unwrap()).unwrap();
+    assert_eq!(read_plan(data.path(), old.date).unwrap(), old);
 }
 
 #[test]
@@ -227,6 +309,11 @@ fn an_existing_plan_file_is_never_overwritten() {
     assert_eq!(fs::read(plan_path(data.path(), DATE)).unwrap(), bytes);
     let names: Vec<_> = fs::read_dir(plan_path(data.path(), DATE).parent().unwrap()).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
     assert_eq!(names, [format!("{DATE}.json")], "임시 파일이 남지 않는다");
+
+    replace_plan(data.path(), &second).unwrap();
+    assert_eq!(read_plan(data.path(), DATE).unwrap(), second);
+    let names: Vec<_> = fs::read_dir(plan_path(data.path(), DATE).parent().unwrap()).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+    assert_eq!(names, [format!("{DATE}.json")], "원자 교체 뒤에도 임시 파일이 남지 않는다");
 }
 
 struct KeyFiles {
@@ -618,17 +705,19 @@ fn a_stock_with_a_count_goes_to_the_fewer_stocks_when_loads_are_equal() {
 
 #[test]
 fn the_market_types_go_to_the_lightest_collecting_key_then_the_one_with_fewer_stocks_then_the_first_name() {
+    let sectors: Vec<String> = ["001", "101", "201"].map(str::to_owned).to_vec();
     let heavy_few = loads(&[(0, 100), (1, 3), (2, 3), (3, 3), (4, 1)]);
-    let by_load = plan(&two_collecting_keys(), &universe_of(5), &heavy_few);
+    let by_load = plan_with_sectors(&two_collecting_keys(), &universe_of(5), &heavy_few, None, &sectors);
     assert_eq!(share_of(&by_load, "collect-02").market_types, MARKET_TYPES);
+    assert_eq!(share_of(&by_load, "collect-02").sector_codes, sectors);
     assert!(share_of(&by_load, "collect-01").market_types.is_empty());
 
-    let equal_load_fewer_stocks = plan(&two_collecting_keys(), &universe_of(3), &BTreeMap::new());
+    let equal_load_fewer_stocks = plan_with_sectors(&two_collecting_keys(), &universe_of(3), &BTreeMap::new(), None, &sectors);
     assert_eq!(share_of(&equal_load_fewer_stocks, "collect-01").stocks.len(), 2);
     assert_eq!(share_of(&equal_load_fewer_stocks, "collect-02").market_types, MARKET_TYPES);
     assert!(share_of(&equal_load_fewer_stocks, "collect-01").market_types.is_empty());
 
-    let equal_everything = plan(&two_collecting_keys(), &universe_of(2), &BTreeMap::new());
+    let equal_everything = plan_with_sectors(&two_collecting_keys(), &universe_of(2), &BTreeMap::new(), None, &sectors);
     assert_eq!(share_of(&equal_everything, "collect-01").market_types, MARKET_TYPES);
     assert!(share_of(&equal_everything, "collect-02").market_types.is_empty());
     assert!(share_of(&equal_everything, "spare-01").market_types.is_empty());
@@ -736,16 +825,28 @@ fn the_check_rejects_a_placed_stock_that_is_also_excluded_or_unregistered() {
 
 #[test]
 fn the_check_rejects_a_market_type_on_no_key_and_on_two_keys_for_each_of_the_three_types() {
-    for market_type in MARKET_TYPES {
-        let mut missing = valid_plan();
+    let mut missing_hours = valid_plan();
+    for key in &mut missing_hours.keys {
+        key.market_types.retain(|held| *held != collector::protocol::RealType::MarketHours);
+    }
+    assert_eq!(check_plan(&missing_hours), Err(Violation::MarketTypeCount { market_type: "0s", keys: 0 }));
+
+    let mut doubled_hours = valid_plan();
+    let other = doubled_hours.keys.iter_mut().find(|key| key.market_types.is_empty() && key.role == KeyRole::Collecting).unwrap();
+    other.market_types.push(collector::protocol::RealType::MarketHours);
+    assert_eq!(check_plan(&doubled_hours), Err(Violation::MarketTypeCount { market_type: "0s", keys: 2 }));
+
+    let sectors: Vec<String> = ["001", "101"].map(str::to_owned).to_vec();
+    for market_type in collector::plan::SECTOR_TYPES {
+        let mut missing = plan_with_sectors(&identities(2), &universe_of(10), &BTreeMap::new(), None, &sectors);
         for key in &mut missing.keys {
             key.market_types.retain(|held| *held != market_type);
         }
-        assert_eq!(check_plan(&missing), Err(Violation::MarketTypeCount { market_type: market_type.wire(), keys: 0 }), "{}", market_type.wire());
+        assert!(matches!(check_plan(&missing), Err(Violation::SectorTypesMismatch { .. })), "{}", market_type.wire());
 
-        let mut doubled = valid_plan();
-        let other = doubled.keys.iter_mut().find(|key| key.market_types.is_empty() && key.role == KeyRole::Collecting).unwrap();
+        let mut doubled_without_codes = plan_with_sectors(&identities(2), &universe_of(10), &BTreeMap::new(), None, &sectors);
+        let other = doubled_without_codes.keys.iter_mut().find(|key| key.sector_codes.is_empty() && key.role == KeyRole::Collecting).unwrap();
         other.market_types.push(market_type);
-        assert_eq!(check_plan(&doubled), Err(Violation::MarketTypeCount { market_type: market_type.wire(), keys: 2 }), "{}", market_type.wire());
+        assert!(matches!(check_plan(&doubled_without_codes), Err(Violation::SectorTypesMismatch { .. })), "{}", market_type.wire());
     }
 }

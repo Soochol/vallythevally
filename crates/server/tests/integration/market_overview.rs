@@ -553,19 +553,19 @@ async fn index_card_isolates_index_and_investor_failures() {
 
 #[tokio::test]
 async fn index_card_returns_null_investors_without_caching_when_ka10051_is_empty() {
-    let h = Harness::start(at(MONDAY, 8, 59, 50), true).await;
+    let h = Harness::start(at(MONDAY, 9, 0, 5), true).await;
     h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
     h.fake.respond_with("ka10051", 200, json!({"inds_netprps": [], "return_code": 0, "return_msg": "정상"}));
-    let before_open = h.ok("/api/market-overview/index?market=kospi").await;
-    assert_eq!(before_open["context"]["phase"], "preMarket");
-    assert_eq!(before_open["investors"], json!({"status": "ok", "value": null}));
+    let right_at_open = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(right_at_open["context"]["phase"], "regular");
+    assert_eq!(right_at_open["investors"], json!({"status": "ok", "value": null}));
     assert_eq!(h.calls("ka10051").len(), 1);
 
     h.clock.jump(20);
     h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-8787", "+6473", "+1893")]));
-    let after_open = h.ok("/api/market-overview/index?market=kospi").await;
-    assert_eq!(after_open["context"]["phase"], "regular");
-    assert_eq!(after_open["investors"], json!({"status": "ok", "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}}));
+    let after_populated = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(after_populated["context"]["phase"], "regular");
+    assert_eq!(after_populated["investors"], json!({"status": "ok", "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}}));
     assert_eq!(h.calls("ka10051").len(), 2);
 }
 
@@ -966,4 +966,365 @@ async fn sectors_card_filters_bundles_and_unknowns_and_tags_part_of_for_live_and
     assert_eq!(legacy_flows.len(), 2);
     assert!(legacy_flows.iter().any(|row| row["wholeMarket"] == true && row["code"] == "001"));
     assert!(legacy_flows.iter().any(|row| row["code"] == "024"));
+}
+
+#[tokio::test]
+async fn live_market_overview_and_server_mode_respect_weekday_holiday_calendar() {
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "-10", "+20", "-10")]));
+
+    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": false}));
+    assert_eq!(h.ok("/api/market-overview/index?market=kospi").await["context"]["phase"], "regular");
+
+    let shared_dir = tempfile::tempdir().unwrap();
+    let cal = shared_dir.path().join("calendar");
+    std::fs::create_dir_all(&cal).unwrap();
+    std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261109}]}"#).unwrap();
+    h.state.collector_paths.configure(server::shared_data::CollectorPaths::shared_only(shared_dir.path().to_path_buf()));
+
+    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": true}));
+    assert_eq!(h.ok("/api/market-overview/index?market=kospi").await["context"]["phase"], "closed");
+    assert_eq!(h.ok("/api/market-overview/flow/intraday?market=kospi").await["context"]["phase"], "closed");
+
+    std::fs::write(cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261109}]}"#).unwrap();
+    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": false}));
+}
+
+#[tokio::test]
+async fn flow_card_premarket_uses_confirmed_prior_days_without_failing_when_today_has_no_investor_row() {
+    let h = Harness::start(at(MONDAY, 8, 30, 0), true).await;
+    h.fake.respond_with("ka20006", 200, index_days(&[("20261109", "0"), ("20261106", "8"), ("20261105", "7"), ("20261104", "6"), ("20261103", "5")]));
+    let valid = |n: i64| ScriptedReply { status: 200, body: sector_flows(&[("001_AL", "종합(KOSPI)", &format!("{}", n * 10), &format!("-{n}"), "5")]), delay: Duration::ZERO };
+    let empty = ScriptedReply { status: 200, body: json!({"inds_netprps": [], "return_code": 0, "return_msg": "정상"}), delay: Duration::ZERO };
+    h.fake.script("ka10051", vec![valid(1), valid(2), valid(3), valid(4), empty]);
+    h.fake.respond_with("ka90010", 200, program_days(&[("20261106", "800"), ("20261105", "700"), ("20261104", "600"), ("20261103", "500")]));
+
+    let body = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    assert_eq!(body["context"]["phase"], "preMarket");
+    assert_eq!(body["investors"]["status"], "ok", "{body}");
+    let dates: Vec<&str> = body["investors"]["value"].as_array().unwrap().iter().map(|row| row["date"].as_str().unwrap()).collect();
+    assert_eq!(dates, ["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"]);
+    let asked: Vec<String> = h.calls("ka10051").iter().map(|c| c.body["base_dt"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(asked, ["20261103", "20261104", "20261105", "20261106"]);
+}
+
+#[tokio::test]
+async fn flow_card_premarket_fills_full_period_from_confirmed_days_and_regular_omits_unpopulated_today() {
+    let h = Harness::start(at(MONDAY, 8, 30, 0), true).await;
+    h.fake.respond_with("ka20006", 200, index_days(&[("20261109", "0"), ("20261106", "8"), ("20261105", "7"), ("20261104", "6"), ("20261103", "5"), ("20261102", "4")]));
+    h.fake.respond_with("ka10051", 200, sector_flows(&[("001_AL", "종합(KOSPI)", "10", "-5", "-5")]));
+    h.fake.respond_with("ka90010", 200, program_days(&[("20261106", "800"), ("20261105", "700"), ("20261104", "600"), ("20261103", "500"), ("20261102", "400")]));
+
+    let premarket = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    assert_eq!(premarket["investors"]["status"], "ok", "{premarket}");
+    let premarket_dates: Vec<&str> = premarket["investors"]["value"].as_array().unwrap().iter().map(|row| row["date"].as_str().unwrap()).collect();
+    assert_eq!(premarket_dates, ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"]);
+
+    h.clock.jump(30 * 60 + 5);
+    h.fake.script("ka10051", vec![ScriptedReply { status: 200, body: json!({"inds_netprps": [], "return_code": 0, "return_msg": "정상"}), delay: Duration::ZERO }]);
+    let right_at_open = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    assert_eq!(right_at_open["context"]["phase"], "regular");
+    assert_eq!(right_at_open["investors"]["status"], "ok", "{right_at_open}");
+    let open_dates: Vec<&str> = right_at_open["investors"]["value"].as_array().unwrap().iter().map(|row| row["date"].as_str().unwrap()).collect();
+    assert_eq!(open_dates, ["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"]);
+
+    h.clock.jump(60);
+    let after_populated = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    let populated_dates: Vec<&str> = after_populated["investors"]["value"].as_array().unwrap().iter().map(|row| row["date"].as_str().unwrap()).collect();
+    assert_eq!(populated_dates, ["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09"]);
+}
+
+#[tokio::test]
+async fn flow_card_still_fails_with_protocol_when_a_past_confirmed_day_has_no_whole_market_row() {
+    let h = Harness::start(at(MONDAY, 10, 0, 0), true).await;
+    h.fake.respond_with("ka20006", 200, index_days(&[("20261109", "9"), ("20261106", "8")]));
+    let empty = ScriptedReply { status: 200, body: json!({"inds_netprps": [], "return_code": 0, "return_msg": "정상"}), delay: Duration::ZERO };
+    h.fake.script("ka10051", vec![empty]);
+    h.fake.respond_with("ka90010", 200, program_days(&[("20261109", "900"), ("20261106", "800")]));
+
+    let body = h.ok("/api/market-overview/flow?market=kospi&period=5").await;
+    assert_eq!(body["investors"]["status"], "failed", "{body}");
+    assert_eq!(body["investors"]["error"]["reason"], "protocol", "{body}");
+}
+
+#[tokio::test]
+async fn index_and_turnover_enrich_premarket_from_nxt_snapshot_without_changing_index_level_or_rate() {
+    let h = Harness::start(at(MONDAY, 8, 30, 0), true).await;
+    h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, json!({"inds_netprps": [], "return_code": 0, "return_msg": "정상"}));
+    h.fake.respond_with("ka20006", 200, index_days(&[("20261109", "0"), ("20261106", "20000000"), ("20261105", "10000000")]));
+
+    let shared = tempfile::tempdir().unwrap();
+    h.state.shared_data.enable(shared.path().to_path_buf());
+    let obs_day = KstDate::new(2026, 11, MONDAY).unwrap();
+    let nxt_as_of = at(MONDAY, 8, 30, 15).unix();
+    let header = server::shared_data::Header::new(
+        server::shared_data::DataKind::SnapshotNxt,
+        obs_day,
+        nxt_as_of,
+        nxt_as_of,
+        vec![server::shared_data::SourceKey { key_name: "rest-01".into(), broker: server::shared_data::Broker::Kiwoom }],
+    );
+    let nxt_row = |code: &str, current_won: u64, base_won: u64, traded_million_won: u64| server::shared_data::SnapshotRow {
+        code: code.to_owned(),
+        day: "20261109".to_owned(),
+        current_won,
+        base_won,
+        open_won: base_won,
+        high_won: current_won.max(base_won),
+        low_won: current_won.min(base_won),
+        volume: 1_000,
+        traded_million_won,
+        traded_at: Some(nxt_as_of),
+    };
+    server::shared_data::write_snapshot(
+        shared.path(),
+        header,
+        server::shared_data::SnapshotBody {
+            closing: false,
+            requested: 3,
+            missing: 0,
+            stocks: vec![
+                nxt_row("005930", 72_000, 70_000, 50_000),
+                nxt_row("000660", 190_000, 200_000, 30_000),
+                nxt_row("069500", 36_000, 35_000, 10_000),
+            ],
+            indices: Vec::new(),
+        },
+    )
+    .unwrap();
+    h.state.shared_data.poll_once(shared.path()).await;
+
+    let idx = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(idx["context"]["phase"], "preMarket");
+    assert_eq!(idx["context"]["receivedAt"], nxt_as_of);
+    assert_eq!(idx["index"]["value"]["level"], 6613.59);
+    assert_eq!(idx["index"]["value"]["changeRate"], -0.67);
+    assert_eq!(idx["index"]["value"]["tradeValueEok"], 900.0);
+    assert_eq!(idx["index"]["value"]["breadth"], json!({"rising": 1, "flat": 0, "falling": 1, "upperLimit": null, "lowerLimit": null}));
+    assert_eq!(idx["index"]["value"]["basis"], "nxtPreMarket");
+
+    let turnover = h.ok("/api/market-overview/turnover?market=kospi&period=5").await;
+    assert_eq!(turnover["basis"], "nxtPreMarket");
+    assert_eq!(turnover["days"]["value"], json!([
+        {"date": "2026-11-05", "tradeValueEok": 100000.0},
+        {"date": "2026-11-06", "tradeValueEok": 200000.0},
+        {"date": "2026-11-09", "tradeValueEok": 900.0}
+    ]));
+
+    h.fake.respond_with("ka20006", 200, index_days(&[("20261106", "20000000"), ("20261105", "10000000"), ("20261104", "9000000"), ("20261103", "8000000"), ("20261102", "7000000")]));
+    let appended = h.ok("/api/market-overview/turnover?market=kospi&period=5").await;
+    assert_eq!(appended["basis"], "nxtPreMarket");
+    let appended_days = appended["days"]["value"].as_array().unwrap();
+    assert_eq!(appended_days.len(), 5);
+    assert_eq!(appended_days[0]["date"], "2026-11-03");
+    assert_eq!(appended_days[4], json!({"date": "2026-11-09", "tradeValueEok": 900.0}));
+
+    h.clock.jump(30 * 60);
+    let regular = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(regular["context"]["phase"], "regular");
+    assert!(regular["index"]["value"].get("basis").is_none());
+    assert_eq!(regular["index"]["value"]["tradeValueEok"], 134859.76);
+}
+
+#[tokio::test]
+async fn premarket_index_clears_previous_day_investors_when_shared_overview_board_is_stale() {
+    let h = Harness::start(at(MONDAY, 8, 5, 0), true).await;
+    let shared = tempfile::tempdir().unwrap();
+    h.state.shared_data.enable(shared.path().to_path_buf());
+
+    let friday = KstDate::new(2026, 11, 6).unwrap();
+    let monday = KstDate::new(2026, 11, MONDAY).unwrap();
+    let fri_as_of = at(6, 15, 30, 0).unix();
+    let mon_as_of = at(MONDAY, 8, 5, 0).unix();
+    let sources = vec![server::shared_data::SourceKey { key_name: "rest-01".into(), broker: server::shared_data::Broker::Kiwoom }];
+
+    let stale_overview: server::shared_data::OverviewBody = serde_json::from_value(json!({
+        "kospi": {
+            "index": {
+                "context": {"market": "kospi", "phase": "closed", "receivedAt": fri_as_of, "source": "kiwoom"},
+                "index": {
+                    "status": "ok",
+                    "value": {
+                        "code": "001",
+                        "name": "코스피",
+                        "level": 6613.59,
+                        "changeRate": -0.67,
+                        "breadth": {"rising": 410, "flat": 52, "falling": 498, "upperLimit": 3, "lowerLimit": 0},
+                        "tradeValueEok": 134859.76,
+                        "volatility": null
+                    }
+                },
+                "investors": {
+                    "status": "ok",
+                    "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}
+                }
+            },
+            "turnover": [],
+            "flow": []
+        },
+        "kosdaq": {"turnover": [], "flow": []}
+    }))
+    .unwrap();
+    let overview_header = server::shared_data::Header::new(server::shared_data::DataKind::MarketOverview, friday, fri_as_of, fri_as_of, sources.clone());
+    server::shared_data::write_snapshot(shared.path(), overview_header, stale_overview).unwrap();
+    h.state.shared_data.poll_once(shared.path()).await;
+
+    let before_nxt = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(before_nxt["context"]["phase"], "preMarket");
+    assert_eq!(before_nxt["investors"], json!({"status": "ok", "value": null}), "전일 보드의 마감 수급이 장전에 노출되면 안 된다: {before_nxt}");
+
+    let nxt_header = server::shared_data::Header::new(server::shared_data::DataKind::SnapshotNxt, monday, mon_as_of, mon_as_of, sources);
+    let nxt_row = |code: &str, current_won: u64, base_won: u64, traded_million_won: u64| server::shared_data::SnapshotRow {
+        code: code.to_owned(),
+        day: "20261109".to_owned(),
+        current_won,
+        base_won,
+        open_won: base_won,
+        high_won: current_won.max(base_won),
+        low_won: current_won.min(base_won),
+        volume: 1_000,
+        traded_million_won,
+        traded_at: Some(mon_as_of),
+    };
+    server::shared_data::write_snapshot(
+        shared.path(),
+        nxt_header,
+        server::shared_data::SnapshotBody {
+            closing: false,
+            requested: 2,
+            missing: 0,
+            stocks: vec![nxt_row("005930", 72_000, 70_000, 50_000), nxt_row("000660", 190_000, 200_000, 30_000)],
+            indices: Vec::new(),
+        },
+    )
+    .unwrap();
+    h.state.shared_data.poll_once(shared.path()).await;
+
+    let with_nxt = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(with_nxt["context"]["phase"], "preMarket");
+    assert_eq!(with_nxt["context"]["receivedAt"], mon_as_of);
+    assert_eq!(with_nxt["index"]["value"]["basis"], "nxtPreMarket");
+    assert_eq!(with_nxt["index"]["value"]["tradeValueEok"], 800.0);
+    assert_eq!(with_nxt["investors"], json!({"status": "ok", "value": null}), "당일 NXT 지표 옆에 전일 마감 수급이 노출되면 안 된다: {with_nxt}");
+}
+
+#[tokio::test]
+async fn premarket_index_clears_investors_for_today_dated_board_without_nxt_and_when_index_failed() {
+    let h = Harness::start(at(MONDAY, 8, 10, 0), true).await;
+    let shared = tempfile::tempdir().unwrap();
+    h.state.shared_data.enable(shared.path().to_path_buf());
+
+    let monday = KstDate::new(2026, 11, MONDAY).unwrap();
+    let mon_as_of = at(MONDAY, 8, 10, 0).unix();
+    let sources = vec![server::shared_data::SourceKey { key_name: "kis-01".into(), broker: server::shared_data::Broker::Kis }];
+
+    let today_kis_board: server::shared_data::OverviewBody = serde_json::from_value(json!({
+        "kospi": {
+            "index": {
+                "context": {"market": "kospi", "phase": "preMarket", "receivedAt": mon_as_of, "source": "kis"},
+                "index": {
+                    "status": "ok",
+                    "value": {
+                        "code": "0001",
+                        "name": "코스피",
+                        "level": 2705.38,
+                        "changeRate": -0.67,
+                        "breadth": {"rising": 410, "flat": 52, "falling": 498, "upperLimit": 3, "lowerLimit": 0},
+                        "tradeValueEok": 134859.76,
+                        "volatility": null
+                    }
+                },
+                "investors": {
+                    "status": "ok",
+                    "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}
+                }
+            },
+            "turnover": [],
+            "flow": []
+        },
+        "kosdaq": {
+            "index": {
+                "context": {"market": "kosdaq", "phase": "preMarket", "receivedAt": mon_as_of, "source": "kis"},
+                "index": {
+                    "status": "failed",
+                    "error": {"code": "kiwoom_unavailable", "message": "지연", "reason": null, "retryAt": null, "manualActionRequired": false, "linkClosure": "not_closed"}
+                },
+                "investors": {
+                    "status": "ok",
+                    "value": {"individualEok": -100, "foreignEok": 60, "institutionEok": 40}
+                }
+            },
+            "turnover": [],
+            "flow": []
+        }
+    }))
+    .unwrap();
+    let header = server::shared_data::Header::new(server::shared_data::DataKind::MarketOverview, monday, mon_as_of, mon_as_of, sources);
+    server::shared_data::write_snapshot(shared.path(), header, today_kis_board).unwrap();
+    h.state.shared_data.poll_once(shared.path()).await;
+
+    let kospi = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(kospi["context"]["phase"], "preMarket");
+    assert_eq!(kospi["investors"], json!({"status": "ok", "value": null}), "{kospi}");
+
+    let kosdaq = h.ok("/api/market-overview/index?market=kosdaq").await;
+    assert_eq!(kosdaq["context"]["phase"], "preMarket");
+    assert_eq!(kosdaq["index"]["status"], "failed");
+    assert_eq!(kosdaq["investors"], json!({"status": "ok", "value": null}), "{kosdaq}");
+}
+
+#[tokio::test]
+async fn premarket_index_clears_previous_krx_breadth_when_nxt_has_only_etf_trades() {
+    let h = Harness::start(at(MONDAY, 8, 30, 0), true).await;
+    h.fake.respond_with("ka20003", 200, all_indices(("001", "종합(KOSPI)")));
+    h.fake.respond_with("ka10051", 200, json!({"inds_netprps": [], "return_code": 0, "return_msg": "정상"}));
+
+    let shared = tempfile::tempdir().unwrap();
+    h.state.shared_data.enable(shared.path().to_path_buf());
+    let obs_day = KstDate::new(2026, 11, MONDAY).unwrap();
+    let nxt_as_of = at(MONDAY, 8, 30, 15).unix();
+    let header = server::shared_data::Header::new(
+        server::shared_data::DataKind::SnapshotNxt,
+        obs_day,
+        nxt_as_of,
+        nxt_as_of,
+        vec![server::shared_data::SourceKey { key_name: "rest-01".into(), broker: server::shared_data::Broker::Kiwoom }],
+    );
+    let etf_row = server::shared_data::SnapshotRow {
+        code: "069500".to_owned(),
+        day: "20261109".to_owned(),
+        current_won: 36_000,
+        base_won: 35_000,
+        open_won: 35_000,
+        high_won: 36_000,
+        low_won: 35_000,
+        volume: 1_000,
+        traded_million_won: 10_000,
+        traded_at: Some(nxt_as_of),
+    };
+    server::shared_data::write_snapshot(
+        shared.path(),
+        header,
+        server::shared_data::SnapshotBody {
+            closing: false,
+            requested: 1,
+            missing: 0,
+            stocks: vec![etf_row],
+            indices: Vec::new(),
+        },
+    )
+    .unwrap();
+    h.state.shared_data.poll_once(shared.path()).await;
+
+    let idx = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(idx["context"]["phase"], "preMarket");
+    assert_eq!(idx["index"]["value"]["basis"], "nxtPreMarket");
+    assert_eq!(idx["index"]["value"]["tradeValueEok"], 100.0);
+    assert_eq!(
+        idx["index"]["value"]["breadth"],
+        json!({"rising": null, "flat": null, "falling": null, "upperLimit": null, "lowerLimit": null}),
+        "{idx}"
+    );
 }
