@@ -288,9 +288,12 @@ test("공개 모드 매매 복기에서 지난 날 체결·WASM 포렌식·메�
     await page.reload();
     await expect(page.getByRole("group", { name: "기간 단위" })).toBeVisible();
     await expect.poll(() => gateway.fillsRangeCalls().length).toBeGreaterThan(callsBeforeReload);
+    const callsAfterReload = gateway.fillsRangeCalls().length;
 
     await page.getByRole("group", { name: "기간 단위" }).getByRole("button", { name: "일", exact: true }).click();
-    await expect.poll(() => gateway.fillsRangeCalls().some((call) => call.from === call.to)).toBe(true);
+    await expect
+      .poll(() => gateway.fillsRangeCalls().slice(callsAfterReload).some((call) => call.from === call.to))
+      .toBe(true);
     const callsBeforeReopen = gateway.fillsRangeCalls().length;
     await page.getByRole("button", { name: "이전 기간" }).click();
     await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
