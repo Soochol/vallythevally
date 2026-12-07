@@ -16,6 +16,13 @@ export interface RrgSeriesMarkProps {
   placed: PlacedLabel | undefined;
 }
 
+export interface RrgSeriesOverlayProps {
+  series: MarketOverviewRrgSeries;
+  projected: readonly Point2D[];
+  isFocusVisible: boolean;
+  placed: PlacedLabel | undefined;
+}
+
 type AgeStyle = CSSProperties & { "--age": number };
 
 const ageStyle = (age: number): AgeStyle => ({ "--age": age });
@@ -24,12 +31,19 @@ function shortDate(date: string): string {
   return date.length >= 10 ? date.slice(5).replace("-", ".") : date;
 }
 
-export const RrgSeriesMark = memo(function RrgSeriesMark({
+function SeriesPrimitives({
   series,
   projected,
   isActive,
   placed,
-}: RrgSeriesMarkProps) {
+  overlay,
+}: {
+  series: MarketOverviewRrgSeries;
+  projected: readonly Point2D[];
+  isActive: boolean;
+  placed: PlacedLabel | undefined;
+  overlay: boolean;
+}) {
   const head = projected.at(-1);
   if (head === undefined) return null;
 
@@ -38,24 +52,16 @@ export const RrgSeriesMark = memo(function RrgSeriesMark({
   const pastPoints = projected.slice(0, -1);
   const pastCount = pastPoints.length;
   const radiusScale = isActive ? 1.35 : 1;
-  const label = placed;
+  const p = overlay ? "mk-rrg-ov-" : "mk-rrg-";
 
   return (
-    <g
-      className="mk-rrg-series"
-      data-code={series.code}
-      data-quadrant={series.quadrant}
-      data-active={isActive ? "true" : "false"}
-      tabIndex={0}
-      role="button"
-      aria-label={`${series.name} ${rrgQuadrantLabel(series.quadrant)} ${signedRate(series.changeRate)}`}
-    >
+    <>
       {segments.length > 0 && (
-        <g className="mk-rrg-trail" data-quadrant={series.quadrant}>
+        <g className={`${p}trail`} data-quadrant={series.quadrant}>
           {segments.map((segment, idx) => (
             <line
               key={idx}
-              className="mk-rrg-seg"
+              className={`${p}seg`}
               x1={segment.from.x}
               y1={segment.from.y}
               x2={segment.to.x}
@@ -71,7 +77,7 @@ export const RrgSeriesMark = memo(function RrgSeriesMark({
         return (
           <circle
             key={idx}
-            className="mk-rrg-dot"
+            className={`${p}dot`}
             data-quadrant={series.quadrant}
             cx={point.x}
             cy={point.y}
@@ -80,7 +86,7 @@ export const RrgSeriesMark = memo(function RrgSeriesMark({
           />
         );
       })}
-      {isActive && (
+      {overlay && (
         <circle
           className="mk-rrg-head-ring"
           data-quadrant={series.quadrant}
@@ -90,17 +96,17 @@ export const RrgSeriesMark = memo(function RrgSeriesMark({
         />
       )}
       {arrow !== "" ? (
-        <polygon className="mk-rrg-arrow" data-quadrant={series.quadrant} points={arrow} />
+        <polygon className={`${p}arrow`} data-quadrant={series.quadrant} points={arrow} />
       ) : (
         <circle
-          className="mk-rrg-head"
+          className={`${p}head`}
           data-quadrant={series.quadrant}
           cx={head.x}
           cy={head.y}
           r={isActive ? 7 : 5.2}
         />
       )}
-      <circle className="mk-rrg-hit" cx={head.x} cy={head.y} r={11} />
+      {!overlay && <circle className="mk-rrg-hit" cx={head.x} cy={head.y} r={11} />}
       {isActive &&
         pastPoints.map((point, idx) => {
           const raw = series.points[idx];
@@ -108,7 +114,7 @@ export const RrgSeriesMark = memo(function RrgSeriesMark({
           return (
             <text
               key={idx}
-              className="mk-rrg-date-tag mk-num"
+              className={`${p}date-tag mk-num`}
               x={point.x}
               y={point.y - 8}
               textAnchor="middle"
@@ -117,17 +123,62 @@ export const RrgSeriesMark = memo(function RrgSeriesMark({
             </text>
           );
         })}
-      {label !== undefined && (
+      {placed !== undefined && (
         <text
-          className="mk-rrg-node-label"
+          className={`${p}node-label`}
           data-active={isActive ? "true" : "false"}
-          x={label.x}
-          y={label.y}
-          textAnchor={label.anchor}
+          x={placed.x}
+          y={placed.y}
+          textAnchor={placed.anchor}
         >
           {series.name}
         </text>
       )}
+    </>
+  );
+}
+
+export const RrgSeriesMark = memo(function RrgSeriesMark({
+  series,
+  projected,
+  isActive,
+  placed,
+}: RrgSeriesMarkProps) {
+  if (projected.length === 0) return null;
+
+  return (
+    <g
+      className="mk-rrg-series"
+      data-code={series.code}
+      data-quadrant={series.quadrant}
+      data-active={isActive ? "true" : "false"}
+      tabIndex={0}
+      role="button"
+      aria-label={`${series.name} ${rrgQuadrantLabel(series.quadrant)} ${signedRate(series.changeRate)}`}
+    >
+      <SeriesPrimitives series={series} projected={projected} isActive={isActive} placed={placed} overlay={false} />
+    </g>
+  );
+});
+
+export const RrgSeriesOverlay = memo(function RrgSeriesOverlay({
+  series,
+  projected,
+  isFocusVisible,
+  placed,
+}: RrgSeriesOverlayProps) {
+  if (projected.length === 0) return null;
+
+  return (
+    <g
+      className="mk-rrg-active-overlay"
+      data-code={series.code}
+      data-quadrant={series.quadrant}
+      data-active="true"
+      data-focus-visible={isFocusVisible ? "true" : undefined}
+      aria-hidden="true"
+    >
+      <SeriesPrimitives series={series} projected={projected} isActive={true} placed={placed} overlay={true} />
     </g>
   );
 });

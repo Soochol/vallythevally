@@ -299,8 +299,7 @@ test("활성 계열은 SVG 맨 위에 그려져 겹친 점을 눌러도 가로�
   await expect(svg).toHaveAttribute("data-has-active", "true");
   await expect(rrg.locator('.mk-rrg-chip[data-code="301"]')).toHaveAttribute("aria-pressed", "true");
 
-  const lastCodeInSvg = await svg.locator(".mk-rrg-series").last().getAttribute("data-code");
-  expect(lastCodeInSvg).toBe("301");
+  await expect(svg.locator(".mk-rrg-active-overlay")).toHaveAttribute("data-code", "301");
 
   const hitBox = await svg.locator('.mk-rrg-series[data-code="301"] .mk-rrg-hit').boundingBox();
   expect(hitBox).not.toBeNull();
@@ -315,4 +314,107 @@ test("활성 계열은 SVG 맨 위에 그려져 겹친 점을 눌러도 가로�
   await expect(svg).toHaveAttribute("data-has-active", "false");
   await expect(rrg.locator(".mk-rrg-series")).toHaveCount(1);
   await expect(rrg.locator('.mk-rrg-series[data-code="303"]')).toBeVisible();
+});
+
+test("RRG SVG 궤적은 Tab과 Shift+Tab으로 모든 계열을 순서대로 왕복하며 팬텀 정지나 포커스 유실 없이 빠져나온다", async ({
+  page,
+}) => {
+  await page.goto("/market");
+  const rrg = await revealRrg(page);
+  const svg = rrg.locator(".mk-rrg-svg");
+  const expectedCodes = await svg.locator(".mk-rrg-series").evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute("data-code")!),
+  );
+  expect(expectedCodes.length).toBe(4);
+
+  const activeFocus = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      return {
+        tag: el?.tagName.toLowerCase() ?? null,
+        cls: el?.getAttribute("class") ?? null,
+        code: el?.getAttribute("data-code") ?? null,
+        insideSvg: el?.closest(".mk-rrg-svg") !== null,
+      };
+    });
+
+  await svg.locator(`.mk-rrg-series[data-code="${expectedCodes[0]}"]`).focus();
+  const forwardVisited: string[] = [];
+  for (let idx = 0; idx < expectedCodes.length; idx += 1) {
+    const current = await activeFocus();
+    expect(current).toEqual({
+      tag: "g",
+      cls: "mk-rrg-series",
+      code: expectedCodes[idx],
+      insideSvg: true,
+    });
+    forwardVisited.push(current.code!);
+    if (idx === 1) {
+      await page.keyboard.press("Enter");
+      await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[1]}"]`)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    }
+    await page.keyboard.press("Tab");
+  }
+  expect(forwardVisited).toEqual(expectedCodes);
+  const afterForward = await activeFocus();
+  expect(afterForward.insideSvg).toBe(false);
+
+  const backwardVisited: string[] = [];
+  for (let idx = expectedCodes.length - 1; idx >= 0; idx -= 1) {
+    await page.keyboard.press("Shift+Tab");
+    const current = await activeFocus();
+    expect(current).toEqual({
+      tag: "g",
+      cls: "mk-rrg-series",
+      code: expectedCodes[idx],
+      insideSvg: true,
+    });
+    backwardVisited.push(current.code!);
+  }
+  expect(backwardVisited).toEqual([...expectedCodes].reverse());
+  await page.keyboard.press("Shift+Tab");
+  expect((await activeFocus()).insideSvg).toBe(false);
+
+  await rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[0]}"]`).click();
+  await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[0]}"]`)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await rrg.locator('.mk-rrg-filter-btn[data-quadrant="all"]').focus();
+  await page.keyboard.press("Shift+Tab");
+  expect(await activeFocus()).toEqual({
+    tag: "g",
+    cls: "mk-rrg-series",
+    code: expectedCodes[expectedCodes.length - 1],
+    insideSvg: true,
+  });
+
+  const hitBox = await svg.locator(`.mk-rrg-series[data-code="${expectedCodes[0]}"] .mk-rrg-hit`).boundingBox();
+  expect(hitBox).not.toBeNull();
+  await page.mouse.click(hitBox!.x + hitBox!.width / 2, hitBox!.y + hitBox!.height / 2);
+  await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[0]}"]`)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await page.mouse.click(hitBox!.x + hitBox!.width / 2, hitBox!.y + hitBox!.height / 2);
+  await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[0]}"]`)).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.keyboard.press("Enter");
+  await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[0]}"]`)).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  const afterEnterUnpin = await activeFocus();
+  expect(afterEnterUnpin.tag).not.toBe("body");
+  expect(afterEnterUnpin).toEqual({
+    tag: "g",
+    cls: "mk-rrg-series",
+    code: expectedCodes[0],
+    insideSvg: true,
+  });
 });
