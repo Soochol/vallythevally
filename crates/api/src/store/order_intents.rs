@@ -177,7 +177,7 @@ impl OrderTable {
                 Some(OrderLedgerResult { idempotency_key: key.clone(), result: row.result.clone()? })
             })
             .collect();
-        let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms }).collect();
+        let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms, send_started: false }).collect();
         OrderLedgerRead { snapshot: OrderLedgerSnapshot { version: self.version_of(account), open }, results, claimed: self.claimed(account, now_ms) }
     }
 

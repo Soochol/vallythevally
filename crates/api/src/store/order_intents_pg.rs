@@ -82,6 +82,7 @@ async fn ledger_in(executor: impl sqlx::PgExecutor<'_>, owner: &[u8], asked: &[&
             idempotency_key,
             command: serde_json::from_str(&command).map_err(|error| decode_error(format!("주문 명령을 읽을 수 없다: {error}")))?,
             at_ms,
+            send_started: false,
         });
     }
     settled.sort_by(|(a_at, a_key, _), (b_at, b_key, _)| (a_at, a_key).cmp(&(b_at, b_key)));

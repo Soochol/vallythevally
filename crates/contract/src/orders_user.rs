@@ -49,6 +49,14 @@ pub struct OrderIntentOpen {
     pub command: OrderCommand,
     #[ts(type = "number")]
     pub at_ms: i64,
+    pub send_started: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export, export_to = "contract/")]
+pub struct OrderSendStartRequest {
+    pub idempotency_key: IdempotencyKey,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
