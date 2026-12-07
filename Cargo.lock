@@ -25,6 +25,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "accumulate-core"
+version = "0.1.0"
+dependencies = [
+ "contract",
+ "domain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2122,7 +2132,10 @@ dependencies = [
 name = "kis-core"
 version = "0.1.0"
 dependencies = [
+ "aes 0.8.4",
+ "base64 0.22.1",
  "broker-core",
+ "cbc",
  "contract",
  "domain",
  "serde",
