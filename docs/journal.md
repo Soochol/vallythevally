@@ -1,6 +1,6 @@
 # 매매 복기 일지 문서 (`journal`)
 
-공개 모드에서 매매 복기의 진입 맥락·메모는 계정 소유 문서 `DocumentKind::Journal`(wire 이름 `journal`)에 월 단위로 저장한다([ADR 0083](adr/0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md), [POLICIES §3.2](POLICIES.md)).
+공개 모드에서 매매 복기의 진입 맥락·메모는 계정 소유 문서 `DocumentKind::Journal`(wire 이름 `journal`)에 월 단위로 저장한다([ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md), [POLICIES §3.2](POLICIES.md)).
 
 ## 문서 열쇠와 크기 상한
 

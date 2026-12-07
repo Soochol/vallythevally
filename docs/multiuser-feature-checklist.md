@@ -8,7 +8,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 
 - 상태: **연결됨**(서버·웹 둘 다 있음) / **부분**(서버만 있거나 일부만 있음) / **빈 칸**(다중 사용자 경로 없음) / **운영자·해당 없음**.
 - `SR` = `crates/shared-reads/src/lib.rs` `Reads::router`(53~91행 부근에서 경로 등록, 재무는 `crates/server/src/financials/routes.rs`, ETF는 `server::reads::etf_routes`)
-- `DOC` = `crates/api/src/documents/mod.rs` `/v1/documents/{kind}[/{id}]`, 종류 `crates/contract/src/documents.rs` `DocumentKind` 9개(`watchlists`, `screens`, `layouts`, `drawings`, `settings`, `heatmap_themes`, `accumulate_rules`, `similar_patterns`, `strategies`). 매매 복기 메모·진입 맥락용 `journal` 추가 예정(ADR 0083).
+- `DOC` = `crates/api/src/documents/mod.rs` `/v1/documents/{kind}[/{id}]`, 종류 `crates/contract/src/documents.rs` `DocumentKind` 9개(`watchlists`, `screens`, `layouts`, `drawings`, `settings`, `heatmap_themes`, `accumulate_rules`, `similar_patterns`, `strategies`). 매매 복기 메모·진입 맥락용 `journal` 추가 예정(ADR 0087).
 - `GW` = `crates/contract/src/gateway.rs` `GatewayCall`(balance, holdings, open_orders, watch_account, unwatch_account, order, order_switch, lease, accounts, buying_power, fills, detach), 웹 어댑터 `web/src/gateway/orders.ts`
 - `HUB` = `crates/feed-hub`(`FeedChannel` 10종: `Trades`·`Book`·`Bars`·`Quote`·`Index`·`Program`·`Brokers`·`AfterHours`·`Vi`·`Whales`), 웹 라우팅 `web/src/feed/legacy.ts`·`quotes.ts`·`vi.ts`·`whale.ts`
 - 웹 어댑터: 공개 모드에서만 `web/src/public-mode/documents.ts`가 `web/src/api/http.ts`의 요청 계층에서 옛 `/api/watchlists`·`/api/screens`·`/api/heatmap/themes`·`/api/ui-state`·`/api/layouts`·`/api/drawings`·`/api/strategies`·`/api/setup/similar-patterns` 호출을 `/v1/documents`로 바꿔 보낸다. 호출처 코드와 응답 모양은 그대로이고 로컬 모드는 옛 경로를 그대로 쓴다. 본문은 `revision`까지 그대로 문서 본문에 저장한다(서버 히트맵 읽기가 `HeatmapThemes` 모양을 읽는다).
@@ -227,7 +227,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 - 남음: `micro` 피드, `feed_ofi`, `feed_fresh_wall`, 관심종목 시세(`hubWatchRoute` 보강), 거래소별 봉(KRX/NXT, 키 사용자는 직결 엔진)
 
 ### C. 사용자 문서 종류와 웹 어댑터
-- 웹 어댑터: `watchlists`, `screens`, `layouts`, `drawings`, `settings`(ui-state), `heatmap_themes`, `strategies`, `similar_patterns`와 `accumulate_rules`까지 9종이 `DocumentKind`에 등록됐다. 드로잉은 종목 문서(id=종목코드)의 `items`에 항목 PATCH로 저장한다. 옛 `stale_revision`은 문서 버전 충돌(`version_conflict`)과 본문 `revision` 비교로 흉내 낸다. 남은 일: 변경 알림(`document-events`) 연결 확인, 셋업 묶음 내보내기·가져오기, 일지 메모·진입 맥락용 `journal` 문서 추가(ADR 0083).
+- 웹 어댑터: `watchlists`, `screens`, `layouts`, `drawings`, `settings`(ui-state), `heatmap_themes`, `strategies`, `similar_patterns`와 `accumulate_rules`까지 9종이 `DocumentKind`에 등록됐다. 드로잉은 종목 문서(id=종목코드)의 `items`에 항목 PATCH로 저장한다. 옛 `stale_revision`은 문서 버전 충돌(`version_conflict`)과 본문 `revision` 비교로 흉내 낸다. 남은 일: 변경 알림(`document-events`) 연결 확인, 셋업 묶음 내보내기·가져오기, 일지 메모·진입 맥락용 `journal` 문서 추가(ADR 0087).
 
 ### D. 게이트웨이 호출 추가
 - 기간별 체결 이력, 포렌식(`executions/history`, `forensics`)
@@ -236,11 +236,11 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 - 명령 목록의 서버 저장(지금은 `localStorage`)
 
 ### E. 서버 쪽 스케줄러·임대 실행
-- 적립식·자동주문: ADR 0082·0083에 따라 데스크톱 앱 개인 엔진 전용으로 둔다
+- 적립식·자동주문: ADR 0082·0087에 따라 데스크톱 앱 개인 엔진 전용으로 둔다
 - ~~백테스트 실행(`crates/backtest`를 `shared-reads`에 붙이기), 스크립트 도움(LLM)~~ 연결됨. 스크리너 실행 한도는 확인 필요
 
 ### F. 운영자 전용·해당 없음(채울 필요 없음)
-- `/api/system/*`(키움 키·재시작·시장 출처), `/api/collector/*`(정문 운영 라우트 `/v1/ops/collector/*`로 이전 예정, ADR 0083), 스크리너 업데이트, 히트맵 테마 CLI(정문 내부 라우트로 이전 예정), `/api/account/*` 동기화 계열, `/api/public-usage`(정문 `/v1/ops/status`로 이전 예정)
+- `/api/system/*`(키움 키·재시작·시장 출처), `/api/collector/*`(정문 운영 라우트 `/v1/ops/collector/*`로 이전 예정, ADR 0087), 스크리너 업데이트, 히트맵 테마 CLI(정문 내부 라우트로 이전 예정), `/api/account/*` 동기화 계열, `/api/public-usage`(정문 `/v1/ops/status`로 이전 예정)
 
 ## 집계(대략)
 

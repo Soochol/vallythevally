@@ -1,6 +1,6 @@
 # 운영자 리스너·서버 퇴역 절차서
 
-서버 PC의 운영자 리스너(`vally-server.service`, `tailscale serve :443 -> 127.0.0.1:8080`)를 단계 A(리스너 내림)와 단계 B(프로세스 정지)로 안전하게 퇴역하는 절차서다. 설계 결정은 [ADR 0083](adr/0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)이다.
+서버 PC의 운영자 리스너(`vally-server.service`, `tailscale serve :443 -> 127.0.0.1:8080`)를 단계 A(리스너 내림)와 단계 B(프로세스 정지)로 안전하게 퇴역하는 절차서다. 설계 결정은 [ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)이다.
 
 실제 주소·계정 ID·키 원문은 적지 않는다. 자리표시(`<tailnet>`, `<서버 PC>`, `<YYYY-MM-DD>`)를 쓰며, 네 묶음마다 실행 전 **사용자 승인**을 받는다.
 

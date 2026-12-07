@@ -1,6 +1,6 @@
 # 스크리너 저장소는 수집기의 별도 프로세스가 갱신하고 서버들은 사본만 읽는다
 
-- (2026-12-06 개정) 스크리너 저장소 쓰는 주체를 `vally-screener.service`로 전환하고 사본 모드 3거래일 무사를 확인하는 것이 운영자 서버 단계 B 정지의 전제 조건이다. [ADR 0083](0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md).
+- (2026-12-06 개정) 스크리너 저장소 쓰는 주체를 `vally-screener.service`로 전환하고 사본 모드 3거래일 무사를 확인하는 것이 운영자 서버 단계 B 정지의 전제 조건이다. [ADR 0087](0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md).
 
 스크리너 일봉 저장소(`screener.duckdb`)는 사용자 키와 무관한 공용 KRX 일봉 사본이다([ADR 0010](0010-screener-reads-a-disk-daily-store.md)). 지금은 `vally-server`가 저장소를 읽기·쓰기로 열어 키움 링크 연결, 수동 요청, 실행 중 수정주가 감지 때 갱신하고 사본을 내보낸다. 서버 PC는 공용 서버이고 사용자 PC는 개인 엔진이 되므로([ADR 0045](0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)) 저장소 갱신과 사본 내보내기는 수집기 프로세스가 맡고 `vally-server`와 `tikk-api`는 둘 다 읽기 전용 사본(`screener-copy.duckdb`)만 따라 연다. [ADR 0043](0043-collector-makes-shared-data-and-the-server-only-reads-it.md)의 "공용 자료는 수집기가 만들고 서버는 읽는다"와 [ADR 0046](0046-financials-are-collected-by-the-collector-and-the-server-only-reads-them.md)의 재무 수집 선례를 스크리너 저장소에 적용한 결정이다. 플랜은 [`docs/plans/screener-collector.md`](../plans/screener-collector.md)이고, 이 ADR은 그 결정 E1~E8을 기록한다.
 

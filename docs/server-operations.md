@@ -14,7 +14,7 @@
 
 ## 구성
 
-> 운영자 리스너(`vally-server.service`, `tailscale serve :443 -> 127.0.0.1:8080`)는 [ADR 0083](adr/0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)에 따라 퇴역 예정이다. 단계 A(리스너 내림)·단계 B(프로세스 정지) 절차와 판정은 [운영자 리스너·서버 퇴역 절차서](operator-retire.md)를 따른다.
+> 운영자 리스너(`vally-server.service`, `tailscale serve :443 -> 127.0.0.1:8080`)는 [ADR 0087](adr/0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)에 따라 퇴역 예정이다. 단계 A(리스너 내림)·단계 B(프로세스 정지) 절차와 판정은 [운영자 리스너·서버 퇴역 절차서](operator-retire.md)를 따른다.
 
 ```
  Tailscale 망 (WireGuard로 암호화, 내 기기만)
