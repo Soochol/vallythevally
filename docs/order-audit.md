@@ -12,9 +12,10 @@
 | `POST /v1/orders/intent?ledger=1` | 같은 본문 → `200 {state, ledger: {version, open}, result?}`. 409 본문은 `{code, message, ledger}` |
 | `POST /v1/orders/result` | `{idempotencyKey, result: OrderAuditResult, resolution?}` → `204` |
 | `POST /v1/orders/result?ledger=1` | 같은 본문 → `200 {result, ledger}`(`result`는 서버가 지킨 결과). `409 result_conflict` 본문은 `{code, message, ledger, result}` |
+| `POST /v1/orders/send-started` | `{idempotencyKey}` → `204`. `409 order_intent_closed`, `404 order_intent_not_found`(아래 「보냄 시작 표시」) |
 | `POST /v1/orders/switch` | `SignedOrderSwitch` → `204` |
-| `GET /v1/orders/ledger?results=k1,k2` | `{version, open: [{origin, idempotencyKey, command, atMs}], claimed: [orderNo], results: [{idempotencyKey, result}]}` |
-| `GET /v1/orders/unresolved` | `{orders: [{origin, idempotencyKey, command, atMs}], claimed: [orderNo]}` |
+| `GET /v1/orders/ledger?results=k1,k2` | `{version, open: [{origin, idempotencyKey, command, atMs, sendStarted}], claimed: [orderNo], results: [{idempotencyKey, result}]}` |
+| `GET /v1/orders/unresolved` | `{orders: [{origin, idempotencyKey, command, atMs, sendStarted}], claimed: [orderNo]}` |
 
 `ledger=1`이 없는 응답은 예전 모양 그대로라 데스크톱 앱이 그대로 쓴다. 웹 주문 데스크는 늘 `ledger=1`로 부른다.
 
@@ -42,11 +43,22 @@
 - 의도는 24시간 창(`ORDER_LEDGER_WINDOW_MS`)만 지킨다. 열린 행은 연 시각(`at_ms`)이 창을 벗어나면 열린 목록과 울타리에서 빠지고, 닫힌 행은 확정 시각(`settled_at_ms`)이 창을 벗어날 때까지 주문번호(`claimed`)와 `?results` 답을 위해 남는다. 지우기는 다음 의도 기록 때 `COALESCE(settled_at_ms, at_ms)` 기준으로 한다.
 - 두 요청이 동시에 와도 계정 행 잠금으로 순서를 세워 `Place` 하나만 통과한다.
 
+## 보냄 시작 표시
+
+의도를 기록했다고 주문이 증권사로 나간 것은 아니다. 나가지 않은 행을 조회하면 같은 종목·수량·가격으로 따로 낸 HTS 주문의 번호가 붙을 수 있어, 서버는 행마다 "증권사로 보내기 시작했다"를 따로 남긴다(`order_intents.send_started_at_ms`, 마이그레이션 `0024_order_send_started.sql`).
+
+- 웹 주문 엔진은 `Place`의 실제 주문 TR을 보내기 직전에만 `POST /v1/orders/send-started`를 부르고, `204`를 받기 전에는 보내지 않는다. 표시에 실패하면(`409`·`404`·연결 실패·시간 초과) 보내지 않은 주문으로 처리한다. 속도 제한 뒤 다시 보낼 때는 같은 키를 다시 표시한다. 정정·취소는 되살려 조회하지 않으므로 부르지 않는다.
+- 세션·출처·CORS 규칙은 `/v1/orders/result`와 같고 기기 서명은 없다. 본문에 다른 칸이 있으면 400이다.
+- 서버는 계정 행 잠금 트랜잭션에서 만료를 먼저 반영한 뒤, 결과가 없고 24시간 창 안인 행에만 표시한다. 처음 표시할 때만 장부 버전이 1 오르고, 다시 부르면 `204`에 아무것도 바뀌지 않는다. 결과가 있거나 만료된 행은 `409 order_intent_closed`, 내 계정에 없는 키는 `404 order_intent_not_found`다.
+- 열린 행의 `sendStarted`가 `false`면 되살린 쪽은 주문번호 조회·체결 통보 대조 같은 자동 매칭을 하지 않고 수동 확인으로 둔다. 울타리는 그대로이고 자동으로 닫지 않는다. 뒤에 `true`로 다시 오면 보통의 조회로 넘어간다.
+- 게이트웨이 감사 거울이 만드는 행은 서버가 직접 보내는 길이라 만들 때 표시를 채운다. 데스크톱 앱(`origin: app`)은 표시를 남기지 않는다. 앱은 PC의 저널로 대조하고 웹은 다른 기기의 앱 행을 조회하지 않는다.
+- 마이그레이션 전에 열려 있던 행은 표시가 없어 수동 확인이 된다.
+
 ## 장부 버전과 스냅샷
 
 [ADR 0083](adr/0083-the-server-order-ledger-is-the-only-truth-of-unresolved-orders-and-clients-swap-in-versioned-snapshots.md)을 따른다.
 
-- `accounts.order_version`(마이그레이션 `0022_order_ledger_version.sql`)은 계정의 장부 버전이다. 의도 행이 생기거나(사용자 경로·게이트웨이 거울), 행이 닫히거나, 위 규칙으로 결과가 바뀌는 트랜잭션에서 계정 행 잠금 안에 1 오른다. 중복 의도, 울타리·멱등 거절, 행을 닫지 않는 결과(`Place`의 `Unknown`, `Duplicate`), 같은 결과 재전송은 올리지 않는다. 열린 `Place`가 24시간 창을 벗어나면, 그 계정의 장부를 읽거나 바꾸는 트랜잭션(장부·목록 읽기, 의도·결과 기록, 게이트웨이 감사 거울, 키 주인 박동)이 계정 행 잠금 안에서 그 행에 만료 표시(`order_intents.lapsed`, 마이그레이션 `0023_order_ledger_lapsed.sql`)를 하고 버전을 1 올린다. 만료 표시는 한 번뿐이라 같은 행이 버전을 두 번 올리지 않고, 표시된 행은 시계가 뒤로 가도 다시 열린 목록에 들지 않는다. 그래서 만료 전 스냅샷과 만료 뒤 스냅샷은 버전이 다르다.
+- `accounts.order_version`(마이그레이션 `0022_order_ledger_version.sql`)은 계정의 장부 버전이다. 의도 행이 생기거나(사용자 경로·게이트웨이 거울), 행에 처음 보냄 시작 표시가 붙거나, 행이 닫히거나, 위 규칙으로 결과가 바뀌는 트랜잭션에서 계정 행 잠금 안에 1 오른다. 중복 의도, 울타리·멱등 거절, 행을 닫지 않는 결과(`Place`의 `Unknown`, `Duplicate`), 같은 결과 재전송은 올리지 않는다. 열린 `Place`가 24시간 창을 벗어나면, 그 계정의 장부를 읽거나 바꾸는 트랜잭션(장부·목록 읽기, 의도·결과 기록, 보냄 시작 표시, 게이트웨이 감사 거울, 키 주인 박동)이 계정 행 잠금 안에서 그 행에 만료 표시(`order_intents.lapsed`, 마이그레이션 `0023_order_ledger_lapsed.sql`)를 하고 버전을 1 올린다. 만료 표시는 한 번뿐이라 같은 행이 버전을 두 번 올리지 않고, 표시된 행은 시계가 뒤로 가도 다시 열린 목록에 들지 않는다. 그래서 만료 전 스냅샷과 만료 뒤 스냅샷은 버전이 다르다.
 - 스냅샷 `{version, open}`의 `open`은 창 안의 열린 `Place`를 `atMs`·키 순으로 담는다. `version`·`open`·`claimed`·`results`는 한 SQL 문(만료를 반영할 때는 계정 행을 잠근 한 트랜잭션)으로 읽어 서로 어긋나지 않는다. 의도·결과 응답의 스냅샷은 쓰기 뒤 한 SQL 문으로 읽으므로 그 사이 다른 쓰기가 끼면 더 새 상태가 실린다. 받는 쪽은 `받은 version >= 쥔 version`일 때만 통째로 갈아 끼운다.
 - `GET /v1/orders/ledger`의 `results`는 물은 키(쉼표로, 겹친 키는 한 번으로 세어 32개까지, 넘거나 모양이 틀리면 400) 가운데 닫힌 행의 결과다. 열린 키와 모르는 키는 빠진다. `claimed`는 24시간 안에 확정된 행(연 지 24시간이 넘었어도)의 주문번호(`Accepted`, 주문번호 있는 `Resolved`)를 닫힌 순서로 겹치지 않게 담는다.
 - `POST /v1/key-owners/beat`(사용자 자리)는 `200 {orderVersion}`을 낸다. 게이트웨이 내부 박동은 `204` 그대로다.
