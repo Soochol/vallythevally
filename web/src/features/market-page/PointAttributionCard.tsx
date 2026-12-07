@@ -61,7 +61,11 @@ export function PointAttributionCard({ scope, enabled }: { scope: MarketOverview
         attribution === null ? undefined : (
           <>
             <Badge>{MARKET_LABEL[attribution.market]}</Badge>
-            <Badge>지수 {signedPoints(attribution.indexChangePoints)}pt</Badge>
+            {attribution.basis === "nxtPreMarket" ? (
+              <Badge>NXT 장전</Badge>
+            ) : (
+              <Badge>지수 {signedPoints(attribution.indexChangePoints)}pt</Badge>
+            )}
             <span className="mk-basis-item" data-testid="attribution-concentration">
               <Badge>상위 2종목 집중도 {formatPercent(attribution.topTwoConcentrationPct)}</Badge>
             </span>

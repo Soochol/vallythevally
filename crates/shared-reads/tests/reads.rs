@@ -1115,7 +1115,7 @@ impl server::market_source::OverviewSource for FakeOverview {
         refused()
     }
 
-    fn investor_day(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<server::market_source::InvestorNetEok, server::market_source::SourceError>> {
+    fn investor_day(&self, _: server::api::Market, _: KstDate, _: server::market_source::Priority) -> futures::future::BoxFuture<'_, Result<Option<server::market_source::InvestorNetEok>, server::market_source::SourceError>> {
         refused()
     }
 

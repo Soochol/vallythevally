@@ -210,7 +210,7 @@ pub trait OverviewSource: Send + Sync + 'static {
     fn sector_levels(&self, market: Market, priority: Priority) -> BoxFuture<'_, Result<Vec<IndexLevel>, SourceError>>;
     fn sector_flows(&self, market: Market, today: KstDate, priority: Priority) -> BoxFuture<'_, Result<Vec<SectorFlow>, SourceError>>;
     fn trading_days(&self, market: Market, today: KstDate, priority: Priority) -> BoxFuture<'_, Result<Vec<TradingDay>, SourceError>>;
-    fn investor_day(&self, market: Market, day: KstDate, priority: Priority) -> BoxFuture<'_, Result<InvestorNetEok, SourceError>>;
+    fn investor_day(&self, market: Market, day: KstDate, priority: Priority) -> BoxFuture<'_, Result<Option<InvestorNetEok>, SourceError>>;
     fn program_days(&self, market: Market, today: KstDate, priority: Priority) -> BoxFuture<'_, Result<Vec<ProgramDay>, SourceError>>;
     fn intraday_investors(&self, market: Market, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<Option<InvestorNetEok>, SourceError>>;
     fn intraday_program(&self, market: Market, now: KstTime, priority: Priority) -> BoxFuture<'_, Result<Option<IntradayProgram>, SourceError>>;

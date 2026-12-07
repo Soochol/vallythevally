@@ -402,6 +402,7 @@ pub fn attribution_of(
         top_negative: negatives,
         top_two_concentration_pct,
         snapshot_day: None,
+        basis: None,
     })
 }
 
@@ -583,24 +584,41 @@ pub fn derive_market_snapshot(inputs: &DerivedInputs<'_>) -> MarketOverviewDeriv
     } else {
         Vec::new()
     };
-    let histogram = if scope != MarketOverviewScope::All && catalog.is_empty() {
-        not_prepared("종목 목록이 아직 준비되지 않아 시장별 등락 분포를 계산할 수 없습니다")
+    let (histogram, histogram_basis) = if scope != MarketOverviewScope::All && catalog.is_empty() {
+        (not_prepared("종목 목록이 아직 준비되지 않아 시장별 등락 분포를 계산할 수 없습니다"), None)
     } else {
-        match combined {
-            Some(loaded) => {
-                let scoped: Vec<&SnapshotRow> = loaded
+        let nxt_scoped: Vec<&SnapshotRow> = if market_phase == MarketOverviewPhase::PreMarket {
+            nxt.map(|loaded| {
+                loaded
                     .body
                     .stocks
                     .iter()
                     .filter(|row| StockCode::parse(&row.code).is_ok_and(|code| catalog.includes_stock(code, scope)))
-                    .collect();
-                MarketOverviewPart::Ok { value: histogram_of(&scoped) }
+                    .collect()
+            })
+            .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        if !nxt_scoped.is_empty() {
+            (MarketOverviewPart::Ok { value: histogram_of(&nxt_scoped) }, Some(MarketOverviewBasis::NxtPreMarket))
+        } else {
+            match combined {
+                Some(loaded) => {
+                    let scoped: Vec<&SnapshotRow> = loaded
+                        .body
+                        .stocks
+                        .iter()
+                        .filter(|row| StockCode::parse(&row.code).is_ok_and(|code| catalog.includes_stock(code, scope)))
+                        .collect();
+                    (MarketOverviewPart::Ok { value: histogram_of(&scoped) }, None)
+                }
+                None if !fallback_rows.is_empty() => {
+                    let refs: Vec<&SnapshotRow> = fallback_rows.iter().collect();
+                    (MarketOverviewPart::Ok { value: histogram_of(&refs) }, None)
+                }
+                None => (not_prepared("통합 시세 스냅샷이 아직 준비되지 않았습니다"), None),
             }
-            None if !fallback_rows.is_empty() => {
-                let refs: Vec<&SnapshotRow> = fallback_rows.iter().collect();
-                MarketOverviewPart::Ok { value: histogram_of(&refs) }
-            }
-            None => not_prepared("통합 시세 스냅샷이 아직 준비되지 않았습니다"),
         }
     };
     let venue_share = if scope != MarketOverviewScope::All && catalog.is_empty() {
@@ -644,15 +662,21 @@ pub fn derive_market_snapshot(inputs: &DerivedInputs<'_>) -> MarketOverviewDeriv
                     .iter()
                     .filter(|row| StockCode::parse(&row.code).is_ok_and(|code| catalog.includes_in_market(code, attribution_market)))
                     .collect();
+                let effective_change_rate = if market_phase == MarketOverviewPhase::PreMarket { 0.0 } else { index_change_rate };
                 match attribution_of(
                     attribution_market,
                     index_level,
-                    index_change_rate,
+                    effective_change_rate,
                     &market_rows,
                     &catalog.listed_shares,
                     &catalog.names,
                 ) {
-                    Some(value) => MarketOverviewPart::Ok { value },
+                    Some(mut value) => {
+                        if market_phase == MarketOverviewPhase::PreMarket {
+                            value.basis = Some(MarketOverviewBasis::NxtPreMarket);
+                        }
+                        MarketOverviewPart::Ok { value }
+                    }
                     None => not_prepared("상장주식수 자료가 없어 지수 기여도를 계산할 수 없습니다"),
                 }
             }
@@ -698,6 +722,7 @@ pub fn derive_market_snapshot(inputs: &DerivedInputs<'_>) -> MarketOverviewDeriv
         phase: market_phase,
         received_at,
         histogram,
+        histogram_basis,
         venue_share,
         attribution,
         ma_thrust,
@@ -840,30 +865,35 @@ async fn apply_derived_snapshots<H: OverviewHost + ?Sized>(
     }
     match &mut card.attribution {
         MarketOverviewPart::Ok { value } => {
+            let has_contributors = !value.top_positive.is_empty() || !value.top_negative.is_empty();
             if let Some(loaded) = combined {
                 let source_day = board_day(Some(loaded)).unwrap_or(today);
-                let mut to_save = value.clone();
-                to_save.snapshot_day = None;
-                persist_snapshot(
-                    host.overview_snapshots(),
-                    &host.overview_book().snapshot_throttle,
-                    PersistParams { metric: SnapshotMetric::Attribution, scope: scope_key, trading_day: source_day, now, phase: market_phase, force: false },
-                    &to_save,
-                )
-                .await;
+                if has_contributors {
+                    let mut to_save = value.clone();
+                    to_save.snapshot_day = None;
+                    persist_snapshot(
+                        host.overview_snapshots(),
+                        &host.overview_book().snapshot_throttle,
+                        PersistParams { metric: SnapshotMetric::Attribution, scope: scope_key, trading_day: source_day, now, phase: market_phase, force: false },
+                        &to_save,
+                    )
+                    .await;
+                }
                 if source_day < today {
                     value.snapshot_day = Some(api::KstDate(source_day));
                 }
             } else if let Some(bar_day) = latest_bar_day {
-                let mut to_save = value.clone();
-                to_save.snapshot_day = None;
-                persist_snapshot(
-                    host.overview_snapshots(),
-                    &host.overview_book().snapshot_throttle,
-                    PersistParams { metric: SnapshotMetric::Attribution, scope: scope_key, trading_day: bar_day, now, phase: market_phase, force: false },
-                    &to_save,
-                )
-                .await;
+                if has_contributors {
+                    let mut to_save = value.clone();
+                    to_save.snapshot_day = None;
+                    persist_snapshot(
+                        host.overview_snapshots(),
+                        &host.overview_book().snapshot_throttle,
+                        PersistParams { metric: SnapshotMetric::Attribution, scope: scope_key, trading_day: bar_day, now, phase: market_phase, force: false },
+                        &to_save,
+                    )
+                    .await;
+                }
                 if bar_day < today {
                     value.snapshot_day = Some(api::KstDate(bar_day));
                 }
@@ -1153,16 +1183,21 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
                 ),
                 None => (Vec::new(), None),
             };
+            let effective_change_rate = if market_phase == MarketOverviewPhase::PreMarket && combined.is_some() { 0.0 } else { index_change_rate };
             if let Some(source_day) = source_day
-                && let Some(value) = attribution_of(
+                && let Some(mut value) = attribution_of(
                     attribution_market,
                     index_level,
-                    index_change_rate,
+                    effective_change_rate,
                     &market_rows,
                     &catalog.listed_shares,
                     &catalog.names,
                 )
+                && (!value.top_positive.is_empty() || !value.top_negative.is_empty())
             {
+                if market_phase == MarketOverviewPhase::PreMarket && combined.is_some() {
+                    value.basis = Some(MarketOverviewBasis::NxtPreMarket);
+                }
                 persist_snapshot(
                     &st.db,
                     &st.market_overview.snapshot_throttle,

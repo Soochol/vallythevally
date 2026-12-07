@@ -61,7 +61,7 @@ function resolveInvestorStrip(
     return { kind: "ready", flow: investors.value };
   }
   if (phase === "preMarket") {
-    return { kind: "waiting", note: "정규장 09:00 개시 후 수신" };
+    return { kind: "waiting", note: "투자자 수급 09:00 개시 후 집계" };
   }
   if (phase === "closed") {
     return { kind: "waiting", note: "휴장 · 수급 미수신" };
@@ -305,6 +305,8 @@ function MarketCommandTile({
   focused: boolean;
   onToggle: (market: Market) => void;
 }) {
+  const preMarketNxt = index.basis === "nxtPreMarket";
+  const isPreMarket = phase === "preMarket";
   return (
     <button
       type="button"
@@ -318,16 +320,18 @@ function MarketCommandTile({
         <div className="mk-market-level" data-cell="level">
           <div className="mk-market-title-row">
             <span className="mk-market-name">{index.name}</span>
+            {preMarketNxt && <span className="mk-premarket-tag">NXT 장전</span>}
             {focused && <span className="mk-focus-tag">집중 중</span>}
           </div>
           <strong className="mk-big mk-num" data-tone={toneOf(index.changeRate)}>{formatLevel(index.level)}</strong>
           <span className="mk-market-delta mk-num" data-tone={toneOf(index.changeRate)}>
             {signedPoints(pointChangeOf(index.level, index.changeRate))} ({signedRate(index.changeRate)})
           </span>
+          {isPreMarket && <span className="mk-market-basis-note">전일 종가 · 공식 지수 09:00 개시</span>}
         </div>
         <div className="mk-market-metrics">
           <div className="mk-metric" data-cell="value">
-            <span className="mk-metric-label">거래대금</span>
+            <span className="mk-metric-label">{preMarketNxt ? "거래대금 (NXT)" : "거래대금"}</span>
             <span className="mk-mid mk-num">{formatEok(index.tradeValueEok)}</span>
           </div>
           <div className="mk-metric" data-cell="limit">
@@ -371,7 +375,11 @@ export function IndexCard({
 
   const kospiIndex = kospiQuery.data?.index.status === "ok" ? kospiQuery.data.index.value : null;
   const kosdaqIndex = kosdaqQuery.data?.index.status === "ok" ? kosdaqQuery.data.index.value : null;
-  const diagnosis = diagnoseMarket(kospiIndex, kosdaqIndex);
+  const loadedPhases = [kospiQuery.data?.context.phase, kosdaqQuery.data?.context.phase].filter(
+    (phase): phase is MarketOverviewPhase => phase !== undefined,
+  );
+  const isPreMarket = loadedPhases.length > 0 && loadedPhases.every((phase) => phase === "preMarket");
+  const diagnosis = isPreMarket ? null : diagnoseMarket(kospiIndex, kosdaqIndex);
 
   const toggleMarket = (market: Market) => {
     onScopeChange(scope === market ? "all" : market);
@@ -434,8 +442,19 @@ export function IndexCard({
               </Loaded>
             </div>
           </div>
-          <div className="mk-command-summary" data-testid="market-diagnosis">
-            {diagnosis === null ? (
+          <div className="mk-command-summary" data-testid="market-diagnosis" data-mode={isPreMarket ? "premarket" : undefined}>
+            {isPreMarket ? (
+              <div className="mk-diagnosis-text">
+                <div className="mk-diagnosis-head">
+                  <span className="ui-badge mk-diagnosis-badge" data-tone="flat" data-kind="premarket">
+                    NXT 장전
+                  </span>
+                </div>
+                <p className="mk-diagnosis-line">
+                  08:00부터 NXT 거래대금·등락 종목 수·분포·순위를 갱신합니다. 공식 지수·투자자 수급·5축 진단은 09:00 개시 후 집계합니다.
+                </p>
+              </div>
+            ) : diagnosis === null ? (
               <div className="mk-diagnosis-placeholder" aria-hidden="true">
                 <span>{BLANK}</span>
               </div>
