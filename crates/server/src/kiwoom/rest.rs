@@ -1939,15 +1939,56 @@ pub mod testing {
 
     type Handler = Box<dyn Fn(&Sent) -> Result<HttpResponse, TransportError> + Send + Sync>;
 
+    struct HoldGate {
+        api_id: Endpoint,
+        arrived: tokio::sync::Notify,
+        arrived_count: std::sync::atomic::AtomicUsize,
+        gate: tokio::sync::Semaphore,
+    }
+
+    pub struct FakeHold {
+        held: std::sync::Arc<HoldGate>,
+    }
+
+    impl FakeHold {
+        pub async fn arrived(&self) {
+            loop {
+                let notified = self.held.arrived.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                if self.held.arrived_count.load(std::sync::atomic::Ordering::SeqCst) > 0 {
+                    return;
+                }
+                notified.await;
+            }
+        }
+
+        pub fn release(&self) {
+            self.held.gate.close();
+        }
+    }
+
     pub struct FakeTransport {
         sent: Mutex<Vec<Sent>>,
         handler: Handler,
         latency: Duration,
+        holds: Mutex<Vec<std::sync::Arc<HoldGate>>>,
     }
 
     impl FakeTransport {
         pub fn new(latency: Duration, handler: impl Fn(&Sent) -> Result<HttpResponse, TransportError> + Send + Sync + 'static) -> Self {
-            FakeTransport { sent: Mutex::new(Vec::new()), handler: Box::new(handler), latency }
+            FakeTransport { sent: Mutex::new(Vec::new()), handler: Box::new(handler), latency, holds: Mutex::new(Vec::new()) }
+        }
+
+        pub fn hold(&self, api_id: Endpoint) -> FakeHold {
+            let held = std::sync::Arc::new(HoldGate {
+                api_id,
+                arrived: tokio::sync::Notify::new(),
+                arrived_count: std::sync::atomic::AtomicUsize::new(0),
+                gate: tokio::sync::Semaphore::new(0),
+            });
+            self.holds.lock().unwrap().push(held.clone());
+            FakeHold { held }
         }
 
         pub fn sent(&self) -> Vec<Sent> {
@@ -1969,10 +2010,20 @@ pub mod testing {
                 body: req.body.expose().clone(),
             };
             let reply = (self.handler)(&sent);
+            let held = self.holds.lock().unwrap().iter().find(|held| !held.gate.is_closed() && held.api_id == sent.api_id).cloned();
             self.sent.lock().unwrap().push(sent);
+            if let Some(held) = &held {
+                held.arrived_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                held.arrived.notify_waiters();
+            }
             let latency = self.latency;
             Box::pin(async move {
-                tokio::time::sleep(latency).await;
+                if let Some(held) = held {
+                    let _ = held.gate.acquire().await;
+                }
+                if !latency.is_zero() {
+                    tokio::time::sleep(latency).await;
+                }
                 reply
             })
         }
