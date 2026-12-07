@@ -7,7 +7,7 @@ use domain::{KstDate, KstTime, Price, StockCode, Symbol, SymbolKind, Venue};
 use futures::future::join_all;
 
 use super::dto::*;
-use super::session::{board_matches_day, observation_day, phase_at};
+use super::session::{board_matches_day, observation_day, phase_at, regular_open_at};
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
 use super::{IndexQuoteSnapshot, OverviewHost, host_trading_days, overview_source};
 use crate::api::{self, ApiErrorCode, ExcludeKind, Market, SymbolCode, UnixSeconds};
@@ -815,6 +815,18 @@ fn matching_venue_day(krx: Option<&Loaded<SnapshotBody>>, nxt: Option<&Loaded<Sn
     (krx_day == nxt_day).then_some(krx_day)
 }
 
+fn is_premarket_board(as_of: i64, source_day: KstDate) -> bool {
+    let at = KstTime::from_unix(as_of);
+    observation_day(at) == source_day && at < regular_open_at(source_day)
+}
+
+#[derive(Clone, Copy)]
+enum VenueShareOrigin {
+    VenueSnapshots,
+    MinuteBars { day: KstDate },
+    LiveFallback { day: KstDate, fetched_at: i64 },
+}
+
 struct DerivedSnapshotSync<'a> {
     scope: MarketOverviewScope,
     now: KstTime,
@@ -822,7 +834,7 @@ struct DerivedSnapshotSync<'a> {
     combined: Option<&'a Loaded<SnapshotBody>>,
     krx: Option<&'a Loaded<SnapshotBody>>,
     nxt: Option<&'a Loaded<SnapshotBody>>,
-    venue_source_day_override: Option<KstDate>,
+    venue_origin: VenueShareOrigin,
     latest_bar_day: Option<KstDate>,
 }
 
@@ -831,13 +843,25 @@ async fn apply_derived_snapshots<H: OverviewHost + ?Sized>(
     ctx: &DerivedSnapshotSync<'_>,
     card: &mut MarketOverviewDerivedCard,
 ) {
-    let DerivedSnapshotSync { scope, now, market_phase, combined, krx, nxt, venue_source_day_override, latest_bar_day } = *ctx;
+    let DerivedSnapshotSync { scope, now, market_phase, combined, krx, nxt, venue_origin, latest_bar_day } = *ctx;
     let today = observation_day(now);
     let scope_key = SnapshotScope::from_scope(scope);
     match &mut card.venue_share {
         MarketOverviewPart::Ok { value } => {
-            if let Some(source_day) = venue_source_day_override.or_else(|| matching_venue_day(krx, nxt)) {
-                if value.krx_trade_value_eok + value.nxt_trade_value_eok > 0.0 {
+            let venue_source = match venue_origin {
+                VenueShareOrigin::VenueSnapshots => matching_venue_day(krx, nxt).map(|source_day| {
+                    let ready = krx.is_some_and(|loaded| !is_premarket_board(loaded.header.as_of, source_day))
+                        && nxt.is_some_and(|loaded| !is_premarket_board(loaded.header.as_of, source_day));
+                    (source_day, ready)
+                }),
+                VenueShareOrigin::MinuteBars { day } => Some((day, day < today || value.krx_trade_value_eok > 0.0)),
+                VenueShareOrigin::LiveFallback { day, fetched_at } => Some((day, !is_premarket_board(fetched_at, day))),
+            };
+            if let Some((source_day, source_ready)) = venue_source {
+                let persistable = market_phase != MarketOverviewPhase::PreMarket
+                    && source_ready
+                    && value.krx_trade_value_eok + value.nxt_trade_value_eok > 0.0;
+                if persistable {
                     let mut to_save = value.clone();
                     to_save.snapshot_day = None;
                     persist_snapshot(
@@ -865,11 +889,13 @@ async fn apply_derived_snapshots<H: OverviewHost + ?Sized>(
     }
     match &mut card.attribution {
         MarketOverviewPart::Ok { value } => {
-            let persistable = market_phase != MarketOverviewPhase::PreMarket
-                && value.basis != Some(MarketOverviewBasis::NxtPreMarket)
-                && (!value.top_positive.is_empty() || !value.top_negative.is_empty());
             let source_day = combined.map(|loaded| board_day(Some(loaded)).unwrap_or(today)).or(latest_bar_day);
             if let Some(source_day) = source_day {
+                let source_ready = combined.is_none_or(|loaded| !is_premarket_board(loaded.header.as_of, source_day));
+                let persistable = market_phase != MarketOverviewPhase::PreMarket
+                    && value.basis != Some(MarketOverviewBasis::NxtPreMarket)
+                    && source_ready
+                    && (!value.top_positive.is_empty() || !value.top_negative.is_empty());
                 if persistable {
                     let mut to_save = value.clone();
                     to_save.snapshot_day = None;
@@ -1046,6 +1072,10 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
     let today = observation_day(now);
     let expected_day = today.yyyymmdd();
     let (today_open, obs_open) = host_trading_days(st, now).await;
+    let market_phase = phase_at(now, today_open);
+    if market_phase == MarketOverviewPhase::PreMarket {
+        return;
+    }
     let allow_previous_day = !obs_open;
     let combined = st
         .shared_data
@@ -1088,35 +1118,43 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
         .then(|| st.shared_data.market_overview.current())
         .flatten()
         .filter(|loaded| board_matches_day(&loaded.header.observation_date, &expected_day, allow_previous_day));
-    let market_phase = phase_at(now, today_open);
     for scope in [MarketOverviewScope::All, MarketOverviewScope::Kospi, MarketOverviewScope::Kosdaq] {
         let scope_key = SnapshotScope::from_scope(scope);
         if scope == MarketOverviewScope::All || !catalog.is_empty() {
             let venue_entry = if let Some(source_day) = venue_day {
                 let (krx_loaded, nxt_loaded) = (krx.as_deref().unwrap(), nxt.as_deref().unwrap());
-                let share = if scope == MarketOverviewScope::All {
-                    let krx_refs: Vec<&SnapshotRow> = krx_loaded.body.stocks.iter().collect();
-                    let nxt_refs: Vec<&SnapshotRow> = nxt_loaded.body.stocks.iter().collect();
-                    venue_share_of(&krx_refs, &nxt_refs)
+                if !is_premarket_board(krx_loaded.header.as_of, source_day)
+                    && !is_premarket_board(nxt_loaded.header.as_of, source_day)
+                {
+                    let share = if scope == MarketOverviewScope::All {
+                        let krx_refs: Vec<&SnapshotRow> = krx_loaded.body.stocks.iter().collect();
+                        let nxt_refs: Vec<&SnapshotRow> = nxt_loaded.body.stocks.iter().collect();
+                        venue_share_of(&krx_refs, &nxt_refs)
+                    } else {
+                        let krx_scoped: Vec<&SnapshotRow> = krx_loaded
+                            .body
+                            .stocks
+                            .iter()
+                            .filter(|row| StockCode::parse(&row.code).is_ok_and(|code| catalog.matches_venue_scope(code, scope)))
+                            .collect();
+                        let nxt_scoped: Vec<&SnapshotRow> = nxt_loaded
+                            .body
+                            .stocks
+                            .iter()
+                            .filter(|row| StockCode::parse(&row.code).is_ok_and(|code| catalog.matches_venue_scope(code, scope)))
+                            .collect();
+                        venue_share_of(&krx_scoped, &nxt_scoped)
+                    };
+                    (share.krx_trade_value_eok + share.nxt_trade_value_eok > 0.0).then_some((source_day, share))
                 } else {
-                    let krx_scoped: Vec<&SnapshotRow> = krx_loaded
-                        .body
-                        .stocks
-                        .iter()
-                        .filter(|row| StockCode::parse(&row.code).is_ok_and(|code| catalog.matches_venue_scope(code, scope)))
-                        .collect();
-                    let nxt_scoped: Vec<&SnapshotRow> = nxt_loaded
-                        .body
-                        .stocks
-                        .iter()
-                        .filter(|row| StockCode::parse(&row.code).is_ok_and(|code| catalog.matches_venue_scope(code, scope)))
-                        .collect();
-                    venue_share_of(&krx_scoped, &nxt_scoped)
-                };
-                (share.krx_trade_value_eok + share.nxt_trade_value_eok > 0.0).then_some((source_day, share))
+                    None
+                }
             } else if has_minutes {
                 minute_venue_share(&st.shared_data.minutes, catalog, scope)
-                    .filter(|(day, _)| board_matches_day(&day.yyyymmdd(), &expected_day, allow_previous_day))
+                    .filter(|(day, share)| {
+                        board_matches_day(&day.yyyymmdd(), &expected_day, allow_previous_day)
+                            && (*day < today || share.krx_trade_value_eok > 0.0)
+                    })
             } else {
                 None
             };
@@ -1129,9 +1167,6 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
                 )
                 .await;
             }
-        }
-        if market_phase == MarketOverviewPhase::PreMarket {
-            continue;
         }
         let attribution_market = attribution_market_for(scope);
         let shared_overview_index = overview_board.as_deref().and_then(|board| {
@@ -1157,15 +1192,22 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
                 Vec::new()
             };
             let (market_rows, source_day): (Vec<&SnapshotRow>, Option<KstDate>) = match combined.as_deref() {
-                Some(loaded) => (
-                    loaded
-                        .body
-                        .stocks
-                        .iter()
-                        .filter(|row| StockCode::parse(&row.code).is_ok_and(|code| catalog.includes_in_market(code, attribution_market)))
-                        .collect(),
-                    Some(board_day(Some(loaded)).unwrap_or(today)),
-                ),
+                Some(loaded) => {
+                    let source_day = board_day(Some(loaded)).unwrap_or(today);
+                    if !is_premarket_board(loaded.header.as_of, source_day) {
+                        (
+                            loaded
+                                .body
+                                .stocks
+                                .iter()
+                                .filter(|row| StockCode::parse(&row.code).is_ok_and(|code| catalog.includes_in_market(code, attribution_market)))
+                                .collect(),
+                            Some(source_day),
+                        )
+                    } else {
+                        (Vec::new(), None)
+                    }
+                }
                 None if !fallback_rows.is_empty() => (
                     fallback_rows
                         .iter()
@@ -1284,7 +1326,7 @@ pub async fn derived_card<H: OverviewHost + ?Sized>(
         latest_day: store_snapshot.latest_day,
         trading_days: &store_snapshot.trading_days,
     });
-    let mut venue_source_day_override = None;
+    let mut venue_origin = VenueShareOrigin::VenueSnapshots;
     if matches!(&card.venue_share, MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared)
         && (scope == MarketOverviewScope::All || !catalog.is_empty())
     {
@@ -1299,11 +1341,11 @@ pub async fn derived_card<H: OverviewHost + ?Sized>(
         };
         if let Some((minute_day, share)) = minute_share {
             card.venue_share = MarketOverviewPart::Ok { value: share };
-            venue_source_day_override = Some(minute_day);
+            venue_origin = VenueShareOrigin::MinuteBars { day: minute_day };
         } else if let Some((fetched_at, share)) = live_share {
             card.venue_share = MarketOverviewPart::Ok { value: share };
             card.received_at = max_unix(card.received_at, Some(UnixSeconds(fetched_at)));
-            venue_source_day_override = Some(today);
+            venue_origin = VenueShareOrigin::LiveFallback { day: today, fetched_at };
         }
     }
     apply_derived_snapshots(
@@ -1315,7 +1357,7 @@ pub async fn derived_card<H: OverviewHost + ?Sized>(
             combined: combined.as_deref(),
             krx: krx.as_deref(),
             nxt: nxt.as_deref(),
-            venue_source_day_override,
+            venue_origin,
             latest_bar_day: store_snapshot.latest_day,
         },
         &mut card,

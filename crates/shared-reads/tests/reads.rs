@@ -1879,3 +1879,75 @@ async fn shared_reads_uses_hoga_dir_calendar_for_holiday_and_weekend_open_overri
     let (status, vi) = ask(open_app, "/api/market-overview/vi?scope=all").await;
     assert_eq!((status, vi["error"]["code"].as_str()), (404, Some("not_prepared")), "{vi}");
 }
+
+#[tokio::test]
+async fn shared_reads_premarket_index_clears_investors_for_today_dated_board_without_nxt_and_when_index_failed() {
+    let dir = work_dir();
+    let monday = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let premarket_now = KstTime::from_kst_civil(monday, TimeOfDay::hms(8, 10, 0).unwrap());
+    let mon_as_of = premarket_now.unix();
+    let reads = Reads::new(&config(dir.path()), Clock::frozen(premarket_now)).unwrap();
+    let h = Harness { app: reads.router(None), reads, dir };
+
+    let body: OverviewBody = serde_json::from_value(json!({
+        "kospi": {
+            "index": {
+                "context": {"market": "kospi", "phase": "preMarket", "receivedAt": mon_as_of, "source": "kis"},
+                "index": {
+                    "status": "ok",
+                    "value": {
+                        "code": "0001",
+                        "name": "코스피",
+                        "level": 2705.38,
+                        "changeRate": -0.67,
+                        "breadth": {"rising": 410, "flat": 52, "falling": 498, "upperLimit": 3, "lowerLimit": 0},
+                        "tradeValueEok": 134859.76,
+                        "volatility": null
+                    }
+                },
+                "investors": {
+                    "status": "ok",
+                    "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}
+                }
+            },
+            "turnover": [],
+            "flow": []
+        },
+        "kosdaq": {
+            "index": {
+                "context": {"market": "kosdaq", "phase": "preMarket", "receivedAt": mon_as_of, "source": "kis"},
+                "index": {
+                    "status": "failed",
+                    "error": {"code": "kiwoom_unavailable", "message": "지연", "reason": null, "retryAt": null, "manualActionRequired": false, "linkClosure": "not_closed"}
+                },
+                "investors": {
+                    "status": "ok",
+                    "value": {"individualEok": -100, "foreignEok": 60, "institutionEok": 40}
+                }
+            },
+            "turnover": [],
+            "flow": []
+        }
+    }))
+    .unwrap();
+    let board_header = Header::new(
+        DataKind::MarketOverview,
+        monday,
+        mon_as_of,
+        mon_as_of,
+        vec![SourceKey { key_name: "kis-01".into(), broker: Broker::Kis }],
+    );
+    write_snapshot_at(data_path(h.shared(), DataKind::MarketOverview, DAY, "json"), board_header, body).unwrap();
+    h.refresh().await;
+
+    let (status, kospi) = h.get("/api/market-overview/index?market=kospi").await;
+    assert_eq!(status, 200, "{kospi}");
+    assert_eq!(kospi["context"]["phase"], "preMarket");
+    assert_eq!(kospi["investors"], json!({"status": "ok", "value": null}), "{kospi}");
+
+    let (status, kosdaq) = h.get("/api/market-overview/index?market=kosdaq").await;
+    assert_eq!(status, 200, "{kosdaq}");
+    assert_eq!(kosdaq["context"]["phase"], "preMarket");
+    assert_eq!(kosdaq["index"]["status"], "failed");
+    assert_eq!(kosdaq["investors"], json!({"status": "ok", "value": null}), "{kosdaq}");
+}
