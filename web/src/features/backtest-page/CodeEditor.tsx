@@ -378,6 +378,7 @@ export function CodeEditor({ source, onChange, diagnostics, service, formatTick 
         override: [completeSource],
         activateOnTyping: true,
         icons: false,
+        interactionDelay: 0,
       }),
       Prec.highest(
         keymap.of([

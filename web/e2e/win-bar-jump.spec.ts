@@ -736,6 +736,7 @@ test("분봉 전환 로딩과 실패 화면 위에서도 과거 보기 칩이 �
   await cell(page, 1).focus();
   await page.keyboard.press("Alt+KeyG");
   await expect(badge(page, 2)).toContainText(date);
+  await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 
   const held = scenario.hold("/api/bars/jump");
   await cell(page, 2).focus();

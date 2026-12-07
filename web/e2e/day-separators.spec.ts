@@ -31,11 +31,17 @@ function openMinute(scenario: Scenario, settings: Partial<ChartSettings> = {}) {
     chartSettings: { ...DEFAULT_CHART_SETTINGS, ...settings } }) });
 }
 
+async function waitChartReady(page: Page) {
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => page.evaluate(() => window.chartProbe?.chart.timeScale().timeToCoordinate(0 as UTCTimestamp) !== undefined)).toBe(true);
+  await page.evaluate(() => document.fonts.ready);
+  await afterPaint(page);
+}
+
 async function open(page: Page) {
   await page.addInitScript(installChartProbe);
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect.poll(() => page.evaluate(() => window.chartProbe?.chart.timeScale().timeToCoordinate(0 as UTCTimestamp) !== undefined)).toBe(true);
+  await waitChartReady(page);
 }
 
 async function setSwitch(page: Page, on: boolean) {
@@ -43,6 +49,7 @@ async function setSwitch(page: Page, on: boolean) {
   if (await daySwitch(page).getAttribute("aria-checked") !== String(on)) await daySwitch(page).click();
   await expect(daySwitch(page)).toHaveAttribute("aria-checked", String(on));
   await closeChartSettings(page);
+  await page.mouse.move(0, 0);
   await afterPaint(page);
 }
 
@@ -141,7 +148,7 @@ test("새로고침 뒤에도 날짜 구분선 스위치가 켜져 있고 구분�
   await setSwitch(page, true);
   await pollSaved(() => saved(scenario).showDaySeparators).toBe(true);
   await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await waitChartReady(page);
   await setSwitch(page, true);
   await openChartSettings(page, "시간");
   await expect(daySwitch(page)).toHaveAttribute("aria-checked", "true");

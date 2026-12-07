@@ -70,7 +70,13 @@ async function saveKey(page: Page, label: string, appKey = APP_KEY, secret = SEC
   await wizard.getByRole("button", { name: "나중에 하기" }).click();
   await expect(wizard).toHaveCount(0);
   await openKeyConnect(page);
+  await expect(connectStatus(page)).toHaveText(/^저장된 키 \d+개/);
+  await expect.poll(async () => (await iframeMetrics(page)).height).toBeGreaterThanOrEqual(150);
   await expect(vault(page).getByText(`키움 · ${label}`)).toBeVisible();
+  const vaultFrame = page.frames().find((f) => f.url().includes("mode=manage"));
+  if (vaultFrame) {
+    await vaultFrame.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  }
 }
 
 async function iframeMetrics(page: Page) {
