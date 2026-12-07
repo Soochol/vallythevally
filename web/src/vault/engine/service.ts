@@ -38,7 +38,8 @@ export interface WorkerStore extends EngineKeySource, OrderSwitchStorage {
 export interface EngineStartHooks {
   readonly measure: () => boolean;
   readonly epochNow: () => number;
-  readonly onOrderSend: (atMs: number) => void;
+  readonly beforeOrderSend: (key: string) => Promise<boolean>;
+  readonly onOrderSend: (key: string, atMs: number) => void;
 }
 
 export type VaultSignal = "changed" | "lock";
@@ -347,7 +348,8 @@ export class EngineService {
     const hooks: EngineStartHooks = {
       measure: () => this.isMeasuring(),
       epochNow: () => this.epochNow(),
-      onOrderSend: (atMs) => this.orderDesk?.noteOrderSend(atMs),
+      beforeOrderSend: (key) => this.orderDesk?.markSendStarted(key) ?? Promise.resolve(false),
+      onOrderSend: (key, atMs) => this.orderDesk?.noteOrderSend(key, atMs),
     };
     const [started, opened] = await Promise.allSettled([this.deps.startEngine(bytes, this.endpoints, (event, timing) => this.engineEvent(event, timing), hooks), this.openStore()]);
     this.loadInFlight = false;

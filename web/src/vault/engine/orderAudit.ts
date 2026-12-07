@@ -5,9 +5,10 @@ import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOp
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
+import type { OrderSendStartRequest } from "../../api/generated/contract/OrderSendStartRequest";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
-import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, RESOLVE_TIMEOUT_MS, SWITCH_TIMEOUT_MS } from "./orderBudget";
+import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS, SWITCH_TIMEOUT_MS } from "./orderBudget";
 
 export const LEDGER_RESULT_KEYS_MAX = 32;
 
@@ -26,8 +27,11 @@ export type ResultVerdict =
   | { readonly kind: "resign"; readonly code: ResignCode }
   | { readonly kind: "retry" };
 
+export type SendStartVerdict = "marked" | "closed" | "not_found" | "unreachable";
+
 export interface OrderAudit {
   intent(request: OrderIntentRequest): Promise<IntentVerdict>;
+  sendStarted(key: string): Promise<SendStartVerdict>;
   result(request: OrderAuditResultRequest): Promise<ResultVerdict>;
   ledger(keys?: readonly string[]): Promise<OrderLedgerView | null>;
   switchChanged(signed: SignedOrderSwitch): Promise<boolean>;
@@ -62,7 +66,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const isVersion = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 const isOpenRow = (value: unknown): value is OrderIntentOpen =>
-  isRecord(value) && (value.origin === "web" || value.origin === "app" || value.origin === "gateway") && typeof value.idempotencyKey === "string" && isRecord(value.command) && typeof value.command.type === "string" && Number.isSafeInteger(value.atMs);
+  isRecord(value) && (value.origin === "web" || value.origin === "app" || value.origin === "gateway") && typeof value.idempotencyKey === "string" && isRecord(value.command) && typeof value.command.type === "string" && Number.isSafeInteger(value.atMs) && typeof value.sendStarted === "boolean";
 
 const RESULT_KINDS: ReadonlySet<unknown> = new Set(["accepted", "duplicate", "refused", "unknown", "resolved"]);
 
@@ -110,6 +114,14 @@ export function resultVerdictOf({ status, body }: Answer): ResultVerdict {
   return resign === undefined ? { kind: "retry" } : { kind: "resign", code: resign };
 }
 
+export function sendStartVerdictOf({ status, body }: Answer): SendStartVerdict {
+  if (status === 204) return "marked";
+  const code = codeOf(body);
+  if (status === 409 && code === "order_intent_closed") return "closed";
+  if (status === 404 && code === "order_intent_not_found") return "not_found";
+  return "unreachable";
+}
+
 export const ledgerPath = (keys: readonly string[] = []): string => {
   const asked = [...new Set(keys)].slice(0, LEDGER_RESULT_KEYS_MAX);
   return asked.length === 0 ? "/v1/orders/ledger" : `/v1/orders/ledger?results=${asked.map(encodeURIComponent).join(",")}`;
@@ -148,6 +160,11 @@ export class HttpOrderAudit implements OrderAudit {
 
   async intent(request: OrderIntentRequest): Promise<IntentVerdict> {
     return intentVerdictOf(await this.call("POST", "/v1/orders/intent?ledger=1", INTENT_TIMEOUT_MS, request));
+  }
+
+  async sendStarted(key: string): Promise<SendStartVerdict> {
+    const request: OrderSendStartRequest = { idempotencyKey: key };
+    return sendStartVerdictOf(await this.call("POST", "/v1/orders/send-started", MARK_TIMEOUT_MS, request));
   }
 
   async result(request: OrderAuditResultRequest): Promise<ResultVerdict> {

@@ -45,6 +45,7 @@ export interface EngineHttpCall {
   readonly token: string | null;
   readonly body: string;
   readonly continueKey?: string;
+  readonly orderKey?: string;
 }
 
 export type EngineOutput =
@@ -70,7 +71,7 @@ export type EngineOrderWire =
   | { readonly type: "query_account"; readonly request: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
   | { readonly type: "place_order"; readonly key: string; readonly command: OrderCommand }
   | { readonly type: "set_order_switch"; readonly enabled: boolean; readonly signedAtMs: number }
-  | { readonly type: "sync_orders"; readonly orders: readonly { readonly key: string; readonly command: OrderCommand; readonly atMs: number }[]; readonly claimed: readonly string[]; readonly announce?: boolean };
+  | { readonly type: "sync_orders"; readonly orders: readonly { readonly key: string; readonly command: OrderCommand; readonly atMs: number; readonly sendStarted: boolean }[]; readonly claimed: readonly string[]; readonly announce?: boolean };
 
 export type EngineOrderEvent =
   | { readonly type: "order_result"; readonly key: string; readonly outcome: GatewayOutcome }

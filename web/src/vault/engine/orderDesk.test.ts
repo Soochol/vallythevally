@@ -8,7 +8,7 @@ import { ORDER_UNSENT_TEXT } from "../../features/order/unresolvedText";
 import type { VaultFailure } from "../protocol";
 import type { IntentVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
-import { INTENT_TIMEOUT_MS, LEDGER_POLL_MS, SEND_DEADLINE_MS } from "./orderBudget";
+import { INTENT_TIMEOUT_MS, LEDGER_POLL_MS, RESEND_WAIT_MAX_MS, SEND_DEADLINE_MS } from "./orderBudget";
 import { duplicateOutcomeOf, OrderDesk, type OrderTarget } from "./orderDesk";
 import type { OrderSwitchState } from "./orderSwitch";
 import { FakeClock } from "./testkit";
@@ -43,6 +43,12 @@ class Server extends FakeLedgerServer {
   intentOverride: IntentVerdict | null = null;
   ledgerGate: Promise<void> | null = null;
   resultGate: Promise<void> | null = null;
+  markGate: Promise<void> | null = null;
+
+  override async sendStarted(key: string) {
+    if (this.markGate !== null) await this.markGate;
+    return super.sendStarted(key);
+  }
 
   override async intent(request: OrderIntentRequest): Promise<IntentVerdict> {
     if (this.intentGate !== null) await this.intentGate;
@@ -230,10 +236,12 @@ describe("워커 주문 데스크", () => {
   test("보낸 뒤 잠기면 결과 모름으로 답하고 서버 행은 열린 채 두며, 탭 줄은 서버 스냅샷이 정한다", async () => {
     const r = await opened();
     await r.desk.place(r.port, 1, signed());
+    const cached = r.server.snapshot();
+    expect(await r.desk.markSendStarted(KEY)).toBe(true);
     r.desk.lock();
     expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("unknown", true) }]);
     expect(r.server.rows.get(KEY)?.result).toBeNull();
-    expect(r.desk.replayEvents()).toEqual([{ type: "order_switch", enabled: false }, { type: "order_ledger", ledger: r.server.snapshot() }]);
+    expect(r.desk.replayEvents()).toEqual([{ type: "order_switch", enabled: false }, { type: "order_ledger", ledger: cached }]);
   });
 
   test("불변식 e: 다시 열 때 장부 읽기를 기다리지 않고 주문을 받으며, 주문 저널은 지운다", async () => {
@@ -318,6 +326,75 @@ describe("워커 주문 데스크", () => {
     await r.desk.setSwitch(r.port, 3, sw);
     expect(r.port.fails).toContainEqual([3, "unsupported"]);
     expect(ACCOUNT).toBe("kiwoom:5000000100");
+  });
+});
+
+describe("보냄 시작 표시 (Q251)", () => {
+  test("엔진에 넘긴 주문만 표시하고, 표시가 확정돼야 보내도 된다고 답하며 같은 키의 다시 보냄은 같은 표시다", async () => {
+    const r = await opened();
+    expect(await r.desk.markSendStarted(KEY)).toBe(false);
+    await r.desk.place(r.port, 1, signed());
+    expect(r.server.rows.get(KEY)?.sendStartedAtMs).toBeUndefined();
+    expect(await r.desk.markSendStarted(KEY)).toBe(true);
+    expect(r.server.rows.get(KEY)?.sendStartedAtMs).toBeDefined();
+    const version = r.server.version;
+    expect(await r.desk.markSendStarted(KEY)).toBe(true);
+    expect(r.server.version).toBe(version);
+    expect(r.server.count("send_started")).toBe(2);
+  });
+
+  test("표시가 거절되면 보내지 않음으로 답하고 보고하며, 번호가 붙은 결과는 가리지 않는다", async () => {
+    const r = await opened();
+    await r.desk.place(r.port, 1, signed());
+    r.server.rows.get(KEY)!.result = { result: "refused", code: "not_connected" };
+    expect(await r.desk.markSendStarted(KEY)).toBe(false);
+    r.desk.onEvent({ type: "order_result", key: KEY, outcome: err("broker_unavailable") });
+    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_connected"), text: ORDER_UNSENT_TEXT }]);
+    const other = await opened();
+    await other.desk.place(other.port, 1, signed());
+    other.server.down = true;
+    expect(await other.desk.markSendStarted(KEY)).toBe(false);
+    other.server.down = false;
+    other.desk.onEvent({ type: "order_result", key: KEY, outcome: accepted("0000901") });
+    expect(other.port.results).toEqual([{ id: 1, key: KEY, outcome: accepted("0000901") }]);
+  });
+
+  test("표시를 기다리는 사이 잠기면 보내지 않고, 표시 전에 잠긴 주문은 결과 모름이 아니라 보내지 않음으로 답한다", async () => {
+    const r = await opened();
+    await r.desk.place(r.port, 1, signed());
+    const held = gate();
+    r.server.markGate = held.promise;
+    const marking = r.desk.markSendStarted(KEY);
+    await flush();
+    r.desk.lock();
+    expect(r.port.results).toEqual([{ id: 1, key: KEY, outcome: err("not_connected"), text: ORDER_UNSENT_TEXT }]);
+    held.open();
+    expect(await marking).toBe(false);
+    r.desk.open();
+    await flush();
+    expect(await r.desk.markSendStarted(KEY)).toBe(false);
+  });
+
+  test("다시 보낼 수 있는 마지막 시각을 넘긴 주문은 표시를 묻지 않고 보내지 않는다", async () => {
+    const r = await opened();
+    await r.desk.place(r.port, 1, signed());
+    r.clock.advance(SEND_DEADLINE_MS + RESEND_WAIT_MAX_MS);
+    expect(await r.desk.markSendStarted(KEY)).toBe(false);
+    expect(r.server.count("send_started")).toBe(0);
+  });
+
+  test("엔진 동기화 목록은 서버 행의 표시 여부를 그대로 싣는다", async () => {
+    const r = await opened();
+    r.server.open("unmarked-row", PLACE, "web");
+    r.server.open("marked-row", { ...PLACE, target: { broker: "kiwoom", brokerAccount: "5000000200" } }, "web");
+    await r.server.sendStarted("marked-row");
+    r.desk.heard(r.server.version);
+    await flush();
+    const sync = r.sent.find((command) => command.type === "sync_orders") as Extract<EngineOrderWire, { type: "sync_orders" }>;
+    expect(sync.orders.map((order) => [order.key, order.sendStarted])).toEqual([
+      ["marked-row", true],
+      ["unmarked-row", false],
+    ]);
   });
 });
 

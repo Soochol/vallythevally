@@ -9,6 +9,7 @@ import { FakeLedgerServer } from "./orderAuditFake";
 type Step =
   | { readonly do: "intent"; readonly at: number; readonly key: string; readonly command: string; readonly origin: OrderAuditOrigin; readonly expect: string }
   | { readonly do: "result"; readonly at: number; readonly key: string; readonly result: OrderAuditResult; readonly expect: string }
+  | { readonly do: "send_started"; readonly at: number; readonly key: string; readonly expect: string }
   | { readonly do: "read"; readonly at: number; readonly asked: readonly string[]; readonly expect: unknown };
 
 interface Table {
@@ -46,9 +47,12 @@ async function replay(steps: readonly Step[]): Promise<unknown[]> {
       case "result":
         answers.push(resultWord(await server.result({ idempotencyKey: step.key, result: step.result })));
         break;
+      case "send_started":
+        answers.push(await server.sendStarted(step.key));
+        break;
       case "read": {
         const view = await server.ledger(step.asked);
-        answers.push(view === null ? null : { version: view.version, open: view.open.map((row) => row.idempotencyKey), results: Object.fromEntries(view.results.map((row) => [row.idempotencyKey, row.result])), claimed: view.claimed });
+        answers.push(view === null ? null : { version: view.version, open: view.open.map((row) => row.idempotencyKey), sendStarted: view.open.filter((row) => row.sendStarted).map((row) => row.idempotencyKey), results: Object.fromEntries(view.results.map((row) => [row.idempotencyKey, row.result])), claimed: view.claimed });
         break;
       }
     }

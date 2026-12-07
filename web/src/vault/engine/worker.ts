@@ -69,6 +69,7 @@ const service = new EngineService({
         clearTimer: (handle) => clearTimeout(handle as number),
         measure: hooks.measure,
         epochNow: hooks.epochNow,
+        beforeOrderSend: hooks.beforeOrderSend,
         onOrderSend: hooks.onOrderSend,
       },
       onEvent,

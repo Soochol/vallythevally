@@ -347,7 +347,7 @@ test("직결 시세 구간 분해: 장 시작 몰림 @measure", async ({ page, c
   expect(minSeg.t1ToT6.samples).toBe(BURST_COUNT);
 });
 
-test("주문 200건 이상 분해 측정: 감사 왕복과 내부 경로 분리 @measure", async ({ page, context, scenario, kiwoom }) => {
+test("주문 200건 이상 분해 측정: 감사·보냄 시작 표시 왕복과 내부 경로 분리 @measure", async ({ page, context, scenario, kiwoom }) => {
   await showDirectMeta(context);
   await showMeasureMeta(context);
   let ackSeq = 0;
@@ -401,7 +401,8 @@ test("주문 200건 이상 분해 측정: 감사 왕복과 내부 경로 분리 
   const summary = summarizeOrderEntries(orderEntries);
   expect(summary.samples).toBe(ORDER_COUNT);
   const ok = summary.clickToSendExAudit.p99 <= BUDGETS.orderExAuditMs;
-  console.log(`MEASURE_ORDERS ${JSON.stringify({ ok, budgetMs: BUDGETS.orderExAuditMs, ...summary })}`);
+  const withAuditOk = summary.clickToSend.p50 <= BUDGETS.orderWithAuditP50Ms && summary.clickToSend.p99 <= BUDGETS.orderWithAuditP99Ms;
+  console.log(`MEASURE_ORDERS ${JSON.stringify({ ok, withAuditOk, budgetMs: BUDGETS.orderExAuditMs, withAuditBudgetMs: { p50: BUDGETS.orderWithAuditP50Ms, p99: BUDGETS.orderWithAuditP99Ms }, ...summary })}`);
 });
 
 test("허브 경로의 호가가 화면에 반영되는 시간(비교) @measure", async ({ page, scenario, hub }) => {

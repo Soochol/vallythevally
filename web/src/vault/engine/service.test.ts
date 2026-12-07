@@ -5,6 +5,7 @@ import type { OrderIntentRequest } from "../../api/generated/contract/OrderInten
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
+import { ORDER_UNSENT_TEXT } from "../../features/order/unresolvedText";
 import { toBase64url } from "../bytes";
 import { ENGINE_VERSION } from "../protocol";
 import { keyFingerprint, type StoredKey } from "../store";
@@ -14,7 +15,7 @@ import type { IntentVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
 import type { OrderSwitchState } from "./orderSwitch";
 import type { ControlToWorker, WorkerToApp, WorkerToControl } from "./portProtocol";
-import { EngineService, type AppPort, type ControlPort, type RunningEngine, type VaultSignal, type WorkerStore } from "./service";
+import { EngineService, type AppPort, type ControlPort, type EngineStartHooks, type RunningEngine, type VaultSignal, type WorkerStore } from "./service";
 import { FakeClock } from "./testkit";
 import type { EngineCommandWire, EngineEvent, EngineMarketData } from "./types";
 
@@ -114,6 +115,7 @@ function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: num
   const audit = new FakeAudit();
   const commands: EngineCommandWire[] = [];
   let onEvent: (event: EngineEvent, timing?: BatcherTiming) => void = () => undefined;
+  let hooks: EngineStartHooks | null = null;
   let starts = 0;
   let disposed = 0;
   let storeOpens = 0;
@@ -141,10 +143,11 @@ function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: num
       triggerVaultSignal = onSignal;
       return () => undefined;
     },
-    startEngine: (_bytes, endpoints, handler) => {
+    startEngine: (_bytes, endpoints, handler, startHooks) => {
       starts += 1;
       expect(endpoints).toEqual(ENDPOINTS);
       onEvent = handler;
+      hooks = startHooks;
       if (options.failLoad) return Promise.reject(new Error("bad module"));
       const engine: RunningEngine = {
         command: (command) => commands.push(command),
@@ -178,6 +181,7 @@ function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: num
     attach,
     start,
     emit: (event: EngineEvent, timing?: BatcherTiming) => onEvent(event, timing),
+    beforeOrderSend: (key: string) => hooks!.beforeOrderSend(key),
     starts: () => starts,
     disposed: () => disposed,
     storeOpens: () => storeOpens,
@@ -247,11 +251,27 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.sendControl(controlA, { type: "lock" });
     expect(a.got).toContainEqual({ type: "locked" });
     expect(b.got).toContainEqual({ type: "locked" });
-    expect(a.got).toContainEqual({ type: "order_result", id: 10, key: KEY_ORDER, outcome: { status: "err", error: { code: "unknown", manualActionRequired: true } } });
+    expect(a.got).toContainEqual({ type: "order_result", id: 10, key: KEY_ORDER, outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } }, text: ORDER_UNSENT_TEXT });
+    expect(await r.beforeOrderSend(KEY_ORDER)).toBe(false);
     expect(b.got).toContainEqual({ type: "query_result", id: 11, outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } } });
     expect(r.audit.rows.get(KEY_ORDER)?.result).toBeNull();
     await r.sendApp(a, { type: "order", id: 12, order: signed("order-key-0000000002") });
     expect(a.got).toContainEqual({ type: "order_result", id: 12, key: "order-key-0000000002", outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } } });
+  });
+
+  test("Q251 엔진의 주문 전송 문은 데스크의 보냄 시작 표시에 묶이고, 표시가 확정된 뒤에 잠기면 결과 모름으로 답한다", async () => {
+    const r = rig({ keys: [STORED_A], switchOn: true });
+    const a = new FakeAppPort();
+    await r.start(a);
+    await settle();
+    expect(await r.beforeOrderSend(KEY_ORDER)).toBe(false);
+    await r.sendApp(a, { type: "order", id: 10, order: signed() });
+    await flushMicrotasks();
+    expect(r.commands.some((command) => command.type === "place_order")).toBe(true);
+    expect(await r.beforeOrderSend(KEY_ORDER)).toBe(true);
+    expect(r.audit.rows.get(KEY_ORDER)?.sendStartedAtMs).toBeDefined();
+    await r.vaultSignal("lock");
+    expect(a.got).toContainEqual({ type: "order_result", id: 10, key: KEY_ORDER, outcome: { status: "err", error: { code: "unknown", manualActionRequired: true } } });
   });
 
   test("새로 붙은 포트에는 스위치와 서버 장부 스냅샷과 엔진 보기를 되풀이하고, 닫힌 주문은 장부에서 빠진다", async () => {
@@ -640,7 +660,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.sendApp(a, { type: "order", id: 1, order: signed() });
     await settle();
     expect(a.got).toContainEqual({ type: "order_result", id: 1, key: KEY_ORDER, outcome: { status: "err", error: { code: "unknown_pending", manualActionRequired: false } } });
-    expect(r.commands).toContainEqual({ type: "sync_orders", orders: [{ key: revivedKey, command: PLACE, atMs: 1_000 }], claimed: [] });
+    expect(r.commands).toContainEqual({ type: "sync_orders", orders: [{ key: revivedKey, command: PLACE, atMs: 1_000, sendStarted: false }], claimed: [] });
     expect(r.audit.calls.filter((call) => call.path === "ledger")).toHaveLength(1);
     const late = new FakeAppPort();
     await r.attach(new FakeControl(), late);

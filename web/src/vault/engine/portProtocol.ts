@@ -26,6 +26,8 @@ export interface OrderTiming {
   readonly tWorker: number;
   readonly tAuditStart?: number;
   readonly tAuditEnd?: number;
+  readonly tMarkStart?: number;
+  readonly tMarkEnd?: number;
   readonly tEngineSend?: number;
 }
 

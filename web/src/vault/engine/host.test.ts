@@ -173,3 +173,85 @@ describe("엔진 실행기", () => {
     expect(rig.engine.inputs.length).toBe(before);
   });
 });
+
+describe("보냄 시작 표시 문 (Q251)", () => {
+  const ORDER_KEY = "order-key-0000000001";
+  const place = (patch: Partial<EngineHttpCall> = {}): EngineOutput => call({ id: 21, path: "/api/dostk/ordr", apiId: "kt10000", token: TOKEN, body: "{}", orderKey: ORDER_KEY, ...patch });
+  const deferred = () => {
+    let settle!: (value: boolean) => void;
+    const promise = new Promise<boolean>((resolve) => (settle = resolve));
+    return { promise, settle };
+  };
+
+  test("키를 실은 주문 호출은 표시가 확정된 뒤에만 보내고, 실제로 보낸 시각을 그 키로 알린다", async () => {
+    const rig = makeRig();
+    const mark = deferred();
+    const asked: string[] = [];
+    const sentAt: [string, number][] = [];
+    const host = new EngineHost(
+      {
+        ...rig.deps(() => answered(200, "{}")),
+        beforeOrderSend: (key) => {
+          asked.push(key);
+          return mark.promise;
+        },
+        measure: () => true,
+        epochNow: () => rig.clock.nowMs,
+        onOrderSend: (key, atMs) => sentAt.push([key, atMs]),
+      },
+      () => undefined,
+    );
+    rig.engine.reply([place()]);
+    host.dispatch({ type: "tick" });
+    await settle();
+    expect(asked).toEqual([ORDER_KEY]);
+    expect(rig.fetched).toEqual([]);
+    expect(sentAt).toEqual([]);
+    rig.clock.advance(7);
+    mark.settle(true);
+    await settle();
+    expect(rig.fetched.map((item) => item.url)).toEqual(["https://rest.synthetic.test/api/dostk/ordr"]);
+    expect(sentAt).toEqual([[ORDER_KEY, rig.clock.nowMs]]);
+  });
+
+  test("표시가 거절되면 보내지 않고 엔진에는 연결 실패로 답해 '보내지 않음'으로 끝나게 한다", async () => {
+    const rig = makeRig();
+    const host = new EngineHost({ ...rig.deps(() => answered(200, "{}")), beforeOrderSend: () => Promise.resolve(false) }, () => undefined);
+    rig.engine.reply([place()]);
+    host.dispatch({ type: "tick" });
+    await settle();
+    expect(rig.fetched).toEqual([]);
+    expect(rig.engine.inputs.filter((item) => item.input.type === "http").map((item) => item.input.value)).toEqual([{ id: 21, result: { type: "failed", stage: "connect", timedOut: false } }]);
+  });
+
+  test("표시를 기다리는 사이 dispose되면 보내지 않는다", async () => {
+    const rig = makeRig();
+    const mark = deferred();
+    const host = new EngineHost({ ...rig.deps(() => answered(200, "{}")), beforeOrderSend: () => mark.promise }, () => undefined);
+    rig.engine.reply([place()]);
+    host.dispatch({ type: "tick" });
+    host.dispose();
+    mark.settle(true);
+    await settle();
+    expect(rig.fetched).toEqual([]);
+  });
+
+  test("키가 없는 호출(정정·취소·조회)은 표시를 묻지 않고 바로 보낸다", async () => {
+    const rig = makeRig();
+    const asked: string[] = [];
+    const host = new EngineHost(
+      {
+        ...rig.deps(() => answered(200, "{}")),
+        beforeOrderSend: (key) => {
+          asked.push(key);
+          return Promise.resolve(true);
+        },
+      },
+      () => undefined,
+    );
+    rig.engine.reply([call({ id: 1, path: "/api/dostk/ordr", apiId: "kt10003", token: TOKEN }), call({ id: 2, path: "/api/dostk/acnt", apiId: "ka10075", token: TOKEN })]);
+    host.dispatch({ type: "tick" });
+    expect(rig.fetched.length).toBe(2);
+    expect(asked).toEqual([]);
+  });
+});

@@ -11,9 +11,9 @@ import { EngineCaller, EngineTransport, type EngineChannel } from "../../gateway
 import { watchLedger, type LedgerWatch } from "../../gateway/unresolvedWatch";
 import type { StoredKey } from "../store";
 import { EngineHost, type HostDeps } from "./host";
-import { resultText, type IntentVerdict, type OrderAudit, type ResultVerdict } from "./orderAudit";
+import { resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
-import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, RESOLVE_TIMEOUT_MS, SWITCH_TIMEOUT_MS } from "./orderBudget";
+import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS, SWITCH_TIMEOUT_MS } from "./orderBudget";
 import { ORDER_WINDOW_MS } from "./orderLedger";
 import type { OrderSwitchState } from "./orderSwitch";
 import type { WorkerToApp, WorkerToControl } from "./portProtocol";
@@ -113,6 +113,13 @@ class CrossServer extends FakeLedgerServer {
     return super.intent(request);
   }
 
+  override async sendStarted(key: string): Promise<SendStartVerdict> {
+    this.sync();
+    const verdict = await super.sendStarted(key);
+    this.log("server send-started " + key + " -> " + verdict + " v" + this.version);
+    return verdict;
+  }
+
   override async result(request: OrderAuditResultRequest): Promise<ResultVerdict> {
     this.sync();
     const verdict = await super.result(request);
@@ -137,6 +144,10 @@ class NetAudit implements OrderAudit {
 
   intent(request: OrderIntentRequest): Promise<IntentVerdict> {
     return this.net.call(INTENT_TIMEOUT_MS, () => this.server.intent(request), { kind: "unreachable" });
+  }
+
+  sendStarted(key: string): Promise<SendStartVerdict> {
+    return this.net.call(MARK_TIMEOUT_MS, () => this.server.sendStarted(key), "unreachable");
   }
 
   result(request: OrderAuditResultRequest): Promise<ResultVerdict> {
@@ -179,6 +190,7 @@ class FakeKiwoom {
   constructor(
     private readonly rng: () => number,
     private readonly log: (line: string) => void,
+    private readonly placing: (key: string) => void,
   ) {}
 
   orderOf(key: string): BrokerOrder | undefined {
@@ -200,7 +212,7 @@ class FakeKiwoom {
         return this.answer(init.signal, 5, ACCOUNT_BODY);
       case "kt10000":
       case "kt10001":
-        return this.order(init.signal, init.body);
+        return this.order(init.signal, init.body, api === "kt10000");
       case "ka10075":
         return this.read(init.signal, this.openBody());
       case "kt00007":
@@ -223,9 +235,10 @@ class FakeKiwoom {
     return this.answer(signal, 20, body);
   }
 
-  private order(signal: AbortSignal, body: string): Promise<Response> {
+  private order(signal: AbortSignal, body: string, place: boolean): Promise<Response> {
     const quantity = Number((JSON.parse(body) as { ord_qty?: string }).ord_qty);
     const key = this.keyOfQuantity.get(quantity) ?? null;
+    if (key !== null && place) this.placing(key);
     if (key !== null) this.issued.add(key);
     const roll = this.weather === "calm" ? 0 : this.rng();
     const ack = (order: BrokerOrder) => '{"ord_no":"' + order.orderNo + '","return_code":0,"return_msg":"주문이 완료되었습니다"}';
@@ -459,6 +472,10 @@ class GatedAudit implements OrderAudit {
     return this.pass(() => this.inner.result(request));
   }
 
+  sendStarted(key: string): Promise<SendStartVerdict> {
+    return this.pass(() => this.inner.sendStarted(key));
+  }
+
   ledger(keys?: readonly string[]): Promise<OrderLedgerView | null> {
     return this.pass(() => this.inner.ledger(keys));
   }
@@ -477,6 +494,7 @@ export class CrossRun {
   readonly trace: string[] = [];
   readonly violations: string[] = [];
   readonly rng: () => number;
+  readonly sideRng: () => number;
   readonly net: Net;
   readonly server = new CrossServer();
   readonly kiwoom: FakeKiwoom;
@@ -502,9 +520,12 @@ export class CrossRun {
     private readonly deps: CrossDeps,
   ) {
     this.rng = rngOf(seed);
+    this.sideRng = rngOf(seed ^ 0x3c6ef372);
     this.server.log = (line) => this.note(line);
     this.net = new Net(rngOf(seed ^ 0x5bd1e995));
-    this.kiwoom = new FakeKiwoom(rngOf(seed ^ 0x27d4eb2d), (line) => this.note(line));
+    this.kiwoom = new FakeKiwoom(rngOf(seed ^ 0x27d4eb2d), (line) => this.note(line), (key) => {
+      if (this.server.rows.get(key)?.sendStartedAtMs === undefined) this.fail("kiwoom: (ix) 서버에 보냄 시작 표시가 확정되기 전에 " + key + "를 증권사로 보냈다");
+    });
     this.startWorker();
     useUnresolvedStore.getState().reset();
     this.stopStore = useUnresolvedStore.subscribe((state) => {
@@ -545,7 +566,7 @@ export class CrossRun {
         this.vaultSignal = onSignal;
         return () => undefined;
       },
-      startEngine: (_bytes, endpoints, onEvent) => {
+      startEngine: (_bytes, endpoints, onEvent, hooks) => {
         const deps = this.deps;
         const host = new EngineHost(
           {
@@ -560,6 +581,7 @@ export class CrossRun {
             now: () => Date.now(),
             setTimer,
             clearTimer: (handle) => clearTimeout(handle as number),
+            beforeOrderSend: hooks.beforeOrderSend,
           },
           (event, timing) => {
             if (gate.dead) return;
@@ -634,9 +656,11 @@ export class CrossRun {
   async step(step: CrossStep): Promise<void> {
     this.note("step " + JSON.stringify(step));
     switch (step.type) {
-      case "place":
-        this.place();
+      case "place": {
+        const quantity = this.place();
+        if (this.sideRng() < 0.12) await this.restartMidSend(quantity);
         break;
+      }
       case "advance":
         await this.deps.advance(step.ms);
         return;
@@ -654,11 +678,7 @@ export class CrossRun {
         this.tab = this.openTab();
         break;
       case "restart_worker":
-        this.gate.dead = true;
-        this.startWorker();
-        this.locked = false;
-        this.tab.rebind(this.service);
-        this.attach(this.tab);
+        this.restartWorker();
         break;
       case "app_order":
         await this.appOrder();
@@ -685,7 +705,22 @@ export class CrossRun {
     await this.deps.advance(Math.floor(this.rng() * 400));
   }
 
-  private place(): void {
+  private restartWorker(): void {
+    this.gate.dead = true;
+    this.startWorker();
+    this.locked = false;
+    this.tab.rebind(this.service);
+    this.attach(this.tab);
+  }
+
+  private async restartMidSend(quantity: number): Promise<void> {
+    await this.deps.advance(Math.floor(this.sideRng() * 120));
+    this.note("hts twin " + this.kiwoom.create(null, quantity).orderNo + " qty " + quantity + " (재기동 직전)");
+    this.note("step restart_worker (보내는 중)");
+    this.restartWorker();
+  }
+
+  private place(): number {
     this.placed += 1;
     const quantity = this.placed;
     const key = "cross-" + this.seed + "-" + String(quantity).padStart(4, "0") + "-pad";
@@ -710,6 +745,7 @@ export class CrossRun {
         this.note("tab error " + key + " " + outcome.state);
       },
     );
+    return quantity;
   }
 
   private async appOrder(): Promise<void> {
@@ -780,6 +816,7 @@ export class CrossRun {
         const owner = this.kiwoom.orders.find((order) => order.orderNo === result.orderNo);
         if (key.startsWith("cross-") && owner !== undefined && owner.key !== key) this.note("note: " + key + "에 다른 주문 " + result.orderNo + "(" + owner.key + ")가 붙었다");
       }
+      if (key.startsWith("cross-") && row.sendStartedAtMs === undefined && isNumbered(result) && !(result.result === "resolved" && result.by === "user")) this.fail(label + ": (x) 보냄 시작 표시가 없는 " + key + "에 주문번호 " + result.orderNo + "가 붙었다(" + resultText(result) + ")");
       const outcome = this.outcomes.get(key);
       if (outcome?.state === "unanswered" && outcome.tab === this.tab && settles(result) && !this.everClosed.has(key) && !settledKey(state, key)) this.fail(label + ": (vi) 답을 못 받은 " + key + "가 서버에서 닫혔는데(" + resultText(result!) + ") 탭 확정 줄이 한 번도 서지 않았다");
     }

@@ -61,7 +61,7 @@ export class KeyOwnerDesk {
   }
 }
 
-export type AuditPath = "intent" | "result" | "switch" | "ledger";
+export type AuditPath = "intent" | "result" | "switch" | "ledger" | "send-started";
 
 export interface AuditCall {
   readonly path: AuditPath;
@@ -77,6 +77,7 @@ interface LedgerRow {
   readonly command: { readonly type: string; readonly target: { readonly broker: string; readonly brokerAccount: string } };
   readonly atMs: number;
   result: Record<string, unknown> | null;
+  sendStarted: boolean;
 }
 
 const AUDIT_SCRATCH = path.resolve("test-results", "order-audit");
@@ -119,12 +120,12 @@ export class OrderAuditDesk {
   }
 
   snapshot(): { version: number; open: unknown[] } {
-    const open = [...this.rows.values()].filter((row) => row.result === null).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs }));
+    const open = [...this.rows.values()].filter((row) => row.result === null).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStarted }));
     return { version: this.version, open };
   }
 
-  open(key: string, command: LedgerRow["command"], origin = "web", atMs = Date.now()): void {
-    this.rows.set(key, { key, origin, command, atMs, result: null });
+  open(key: string, command: LedgerRow["command"], origin = "web", atMs = Date.now(), sendStarted = origin === "gateway"): void {
+    this.rows.set(key, { key, origin, command, atMs, result: null, sendStarted });
     this.version += 1;
   }
 
@@ -155,6 +156,8 @@ export class OrderAuditDesk {
         return this.intent(body as { order: { idempotencyKey: string; command: LedgerRow["command"] }; origin?: string });
       case "result":
         return this.result(body as { idempotencyKey: string; result: Record<string, unknown> });
+      case "send-started":
+        return this.sendStarted(body as { idempotencyKey: string });
     }
   }
 
@@ -177,6 +180,17 @@ export class OrderAuditDesk {
     if (fenced) return { status: 409, body: { code: "unknown_pending", message: "pending", ledger: this.snapshot() } };
     this.open(key, command, request.origin ?? "web");
     return { status: 200, body: { state: "recorded", ledger: this.snapshot() } };
+  }
+
+  private sendStarted(request: { idempotencyKey: string }): OwnerAnswer {
+    const row = this.rows.get(request.idempotencyKey);
+    if (row === undefined) return { status: 404, body: { code: "order_intent_not_found", message: "not found" } };
+    if (row.result !== null) return { status: 409, body: { code: "order_intent_closed", message: "closed" } };
+    if (!row.sendStarted) {
+      row.sendStarted = true;
+      this.version += 1;
+    }
+    return { status: 204 };
   }
 
   private result(request: { idempotencyKey: string; result: Record<string, unknown> }): OwnerAnswer {
@@ -264,7 +278,7 @@ export class OrderAuditDesk {
   }
 }
 
-const AUDIT_PATHS: ReadonlySet<string> = new Set<AuditPath>(["intent", "result", "switch", "ledger"]);
+const AUDIT_PATHS: ReadonlySet<string> = new Set<AuditPath>(["intent", "result", "switch", "ledger", "send-started"]);
 
 export async function showDirectMeta(context: BrowserContext, gateway?: SyntheticGateway): Promise<void> {
   if (gateway) gateway.direct = true;

@@ -24,7 +24,8 @@ export interface HostDeps {
   readonly clearTimer: (handle: unknown) => void;
   readonly measure?: () => boolean;
   readonly epochNow?: () => number;
-  readonly onOrderSend?: (atMs: number) => void;
+  readonly beforeOrderSend: (key: string) => Promise<boolean>;
+  readonly onOrderSend?: (key: string, atMs: number) => void;
 }
 
 const SOCKET_OPEN = 1;
@@ -136,6 +137,19 @@ export class EngineHost {
   }
 
   private http(call: EngineHttpCall): void {
+    const key = call.orderKey;
+    if (key === undefined) return this.fetchCall(call);
+    void this.deps
+      .beforeOrderSend(key)
+      .catch(() => false)
+      .then((marked) => {
+        if (this.disposed) return;
+        if (marked) this.fetchCall(call, key);
+        else this.dispatch({ type: "http", value: { id: call.id, result: failed("connect", false) } });
+      });
+  }
+
+  private fetchCall(call: EngineHttpCall, orderKey?: string): void {
     const headers: Record<string, string> = { "api-id": call.apiId, "content-type": "application/json;charset=UTF-8" };
     if (call.token !== null) headers.authorization = `Bearer ${call.token}`;
     if (call.continueKey !== undefined) {
@@ -148,7 +162,7 @@ export class EngineHost {
       timedOut = true;
       abort.abort();
     }, HTTP_TIMEOUT_MS);
-    if (call.path === ORDER_PATH && this.deps.measure?.() && this.deps.epochNow) this.deps.onOrderSend?.(this.deps.epochNow());
+    if (orderKey !== undefined && this.deps.measure?.() && this.deps.epochNow) this.deps.onOrderSend?.(orderKey, this.deps.epochNow());
     void this.deps
       .fetch(`${this.deps.endpoints.restUrl}${call.path}`, { method: "POST", headers, body: call.body, signal: abort.signal })
       .then(

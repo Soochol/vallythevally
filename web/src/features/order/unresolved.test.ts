@@ -8,7 +8,7 @@ import { closedResultOf, createOrderFence, holdsOrders, linesOf, nextRevealMs, s
 
 const ACCOUNT = "kiwoom:5000000100";
 const place = (brokerAccount = "5000000100"): OrderCommand => ({ type: "place", target: { broker: "kiwoom", brokerAccount }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 71_500 }, quantity: 3 });
-const row = (key: string, origin: OrderIntentOpen["origin"] = "web", command: OrderCommand = place()): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 1 });
+const row = (key: string, origin: OrderIntentOpen["origin"] = "web", command: OrderCommand = place()): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 1, sendStarted: true });
 const snap = (version: number, ...open: OrderIntentOpen[]): OrderLedgerSnapshot => ({ version, open });
 const store = () => useUnresolvedStore.getState();
 const lines = () => linesOf(store(), ACCOUNT);

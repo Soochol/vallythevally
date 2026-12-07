@@ -13,6 +13,8 @@ export const BUDGETS = {
   loadedCodeMs: 8,
   paintMs: 20,
   orderExAuditMs: 20,
+  orderWithAuditP50Ms: 5.3,
+  orderWithAuditP99Ms: 14.5,
 } as const;
 
 export interface SeriesStats {
@@ -35,6 +37,7 @@ export interface SegmentSummary {
 export interface OrderSummary {
   readonly samples: number;
   readonly auditRtt: SeriesStats;
+  readonly markRtt: SeriesStats;
   readonly clickToSend: SeriesStats;
   readonly clickToSendExAudit: SeriesStats;
   readonly clickToResult: SeriesStats;
@@ -148,24 +151,28 @@ export function extractMarketSegments(
 
 export function summarizeOrderEntries(entries: readonly OrderMeasureEntry[]): OrderSummary {
   const auditRtt: number[] = [];
+  const markRtt: number[] = [];
   const clickToSend: number[] = [];
   const clickToSendExAudit: number[] = [];
   const clickToResult: number[] = [];
   const clickToResultExAudit: number[] = [];
   for (const entry of entries) {
-    if (entry.tClick === undefined || entry.tAuditStart === undefined || entry.tAuditEnd === undefined || entry.tEngineSend === undefined) continue;
+    if (entry.tClick === undefined || entry.tAuditStart === undefined || entry.tAuditEnd === undefined || entry.tMarkStart === undefined || entry.tMarkEnd === undefined || entry.tEngineSend === undefined) continue;
     const audit = Math.max(0, entry.tAuditEnd - entry.tAuditStart);
+    const mark = Math.max(0, entry.tMarkEnd - entry.tMarkStart);
     const send = Math.max(0, entry.tEngineSend - entry.tClick);
     const result = Math.max(0, entry.tAppResult - entry.tClick);
     auditRtt.push(audit);
+    markRtt.push(mark);
     clickToSend.push(send);
-    clickToSendExAudit.push(Math.max(0, send - audit));
+    clickToSendExAudit.push(Math.max(0, send - audit - mark));
     clickToResult.push(result);
-    clickToResultExAudit.push(Math.max(0, result - audit));
+    clickToResultExAudit.push(Math.max(0, result - audit - mark));
   }
   return {
     samples: clickToSendExAudit.length,
     auditRtt: summarizeSeries(auditRtt),
+    markRtt: summarizeSeries(markRtt),
     clickToSend: summarizeSeries(clickToSend),
     clickToSendExAudit: summarizeSeries(clickToSendExAudit),
     clickToResult: summarizeSeries(clickToResult),

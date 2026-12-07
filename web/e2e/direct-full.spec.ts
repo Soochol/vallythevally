@@ -148,7 +148,7 @@ function suite(withGateway: boolean): void {
       await expect(status(page)).toContainText("접수 · 매수 10 · 70,000원");
       expect(intentsWhenOrdered).toBe(1);
       await expect.poll(() => audits.of("result").length).toBe(1);
-      expect(audits.sequence.filter((path) => path !== "ledger").slice(0, 3)).toEqual(["switch", "intent", "result"]);
+      expect(audits.sequence.filter((path) => path !== "ledger").slice(0, 4)).toEqual(["switch", "intent", "send-started", "result"]);
 
       sendTo(kiwoom, KEY_ONE.appKey, accountEvent("0000999"));
       await expect(chipAt(page, "buy", BASE)).toHaveCount(1);

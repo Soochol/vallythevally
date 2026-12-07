@@ -6,13 +6,13 @@ import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
 import { confirmByUser, HttpOrderAudit, intentVerdictOf, LEDGER_RESULT_KEYS_MAX, ledgerPath, resultText, resultVerdictOf, userResolutionResult, type ResultVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
-import { INTENT_TIMEOUT_MS } from "./orderBudget";
+import { INTENT_TIMEOUT_MS, MARK_TIMEOUT_MS } from "./orderBudget";
 import { FakeClock } from "./testkit";
 
 const TARGET = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
 const PLACE: OrderCommand = { type: "place", target: TARGET, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70000 }, quantity: 3 };
 const KEY = "order-key-0000000001";
-const LEDGER: OrderLedgerSnapshot = { version: 7, open: [{ origin: "web", idempotencyKey: KEY, command: PLACE, atMs: 5 }] };
+const LEDGER: OrderLedgerSnapshot = { version: 7, open: [{ origin: "web", idempotencyKey: KEY, command: PLACE, atMs: 5, sendStarted: false }] };
 const ORDER: SignedOrder = { deviceKey: "D".repeat(43), command: PLACE, idempotencyKey: KEY, signedAtMs: 1_700_000_000_000, signature: "S".repeat(86) };
 const resolution = (orderNo?: string, signedAtMs = 1): SignedOrderResolution => ({ deviceKey: "D".repeat(43), idempotencyKey: KEY, ...(orderNo === undefined ? {} : { orderNo }), signedAtMs, signature: "S".repeat(86) });
 
@@ -127,7 +127,64 @@ describe("ledger reads", () => {
     expect(await http([{ status: 200, body: good }]).audit.ledger([KEY])).toEqual(good);
     expect(await http([{ status: 200, body: { ...good, claimed: [1] } }]).audit.ledger()).toBeNull();
     expect(await http([{ status: 200, body: { ...good, open: [{ idempotencyKey: KEY }] } }]).audit.ledger()).toBeNull();
+    expect(await http([{ status: 200, body: { ...good, open: [{ origin: "web", idempotencyKey: KEY, command: PLACE, atMs: 5 }] } }]).audit.ledger()).toBeNull();
+    expect(await http([{ status: 200, body: { ...good, open: LEDGER.open } }]).audit.ledger()).toEqual({ ...good, open: LEDGER.open });
     expect(await http([{ status: 503, body: good }]).audit.ledger()).toBeNull();
+  });
+});
+
+describe("send-start marks (Q251)", () => {
+  test("a mark posts only the key without a device signature and only a 204 counts as marked", async () => {
+    const { audit, seen, clock } = http([{ status: 204 }]);
+    expect(await audit.sendStarted(KEY)).toBe("marked");
+    expect(seen[0]!.url).toBe("https://api.example/v1/orders/send-started");
+    expect(seen[0]!.init?.method).toBe("POST");
+    expect(seen[0]!.init?.credentials).toBe("include");
+    expect(JSON.parse(String(seen[0]!.init?.body))).toEqual({ idempotencyKey: KEY });
+    expect(clock.pending).toBe(0);
+  });
+
+  test("a closed or expired row, a missing row and anything else are not marked", async () => {
+    expect(await http([{ status: 409, body: { code: "order_intent_closed", message: "m" } }]).audit.sendStarted(KEY)).toBe("closed");
+    expect(await http([{ status: 404, body: { code: "order_intent_not_found", message: "m" } }]).audit.sendStarted(KEY)).toBe("not_found");
+    expect(await http([{ status: 200, body: {} }]).audit.sendStarted(KEY)).toBe("unreachable");
+    expect(await http([{ status: 409, body: { code: "result_conflict", message: "m" } }]).audit.sendStarted(KEY)).toBe("unreachable");
+    expect(await http([{ status: 503 }]).audit.sendStarted(KEY)).toBe("unreachable");
+  });
+
+  test("a mark that outlives its budget is aborted and counts as not marked", async () => {
+    const clock = new FakeClock();
+    const audit = new HttpOrderAudit({
+      baseUrl: "https://api.example",
+      fetch: (_url, init) => new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    const answer = audit.sendStarted(KEY);
+    clock.advance(MARK_TIMEOUT_MS - 1);
+    await Promise.resolve();
+    let settled = false;
+    void answer.then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    clock.advance(1);
+    expect(await answer).toBe("unreachable");
+  });
+
+  test("the fake server marks once, bumps the version once and refuses closed rows like the server", async () => {
+    const server = new FakeLedgerServer();
+    expect(await server.sendStarted(KEY)).toBe("not_found");
+    await server.intent({ order: ORDER, origin: "web" });
+    expect((await server.ledger())!.open[0]!.sendStarted).toBe(false);
+    expect(await server.sendStarted(KEY)).toBe("marked");
+    expect(await server.sendStarted(KEY)).toBe("marked");
+    const view = (await server.ledger())!;
+    expect(view.version).toBe(2);
+    expect(view.open[0]!.sendStarted).toBe(true);
+    await server.result({ idempotencyKey: KEY, result: { result: "refused", code: "not_connected" } });
+    expect(await server.sendStarted(KEY)).toBe("closed");
+    server.down = true;
+    expect(await server.sendStarted(KEY)).toBe("unreachable");
   });
 });
 

@@ -147,10 +147,10 @@ test("울타리 중에도 같은 계좌의 취소는 증권사로 나가고 새 
   expect(count(kiwoom, "kt10000")).toBe(1);
 });
 
-test("불변식 d: 서버 장부에만 열려 있는 주문도 다시 열면 줄이 생기고 엔진 대조로 확정된다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
+test("불변식 d: 서버 장부에만 열려 있는 보냄 시작 표시가 있는 주문도 다시 열면 줄이 생기고 엔진 대조로 확정된다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
   void orderGateway;
   void owners;
-  audits.open("order-key-0000000777", { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never);
+  audits.open("order-key-0000000777", { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never, "web", Date.now(), true);
   answering(kiwoom, (request) => (request.apiId === "ka10075" ? "reset" : undefined));
   await ready(page, scenario, context, kiwoom);
   await expect(rows(page)).toHaveCount(1);
@@ -160,6 +160,21 @@ test("불변식 d: 서버 장부에만 열려 있는 주문도 다시 열면 줄
   await expect(rows(page).getByTestId("unresolved-result")).toHaveText("주문됨 · 0000555", { timeout: 20_000 });
   await expect(bandOf(page)).toHaveCount(0);
   expect(audits.rows.get("order-key-0000000777")?.result).toEqual({ result: "resolved", orderNo: "0000555", by: "probe" });
+  expect(count(kiwoom, "kt10000")).toBe(0);
+});
+
+test("Q251 보냄 시작 표시가 없는 서버 장부의 주문은 같은 종목·수량·가격의 미체결이 있어도 번호를 붙이지 않고 수동 확인으로 둔다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
+  void orderGateway;
+  void owners;
+  audits.open("order-key-0000000778", { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never);
+  answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: rowsNow("0000556") } : undefined));
+  await ready(page, scenario, context, kiwoom);
+  await expect(rows(page)).toHaveCount(1);
+  await expect(rows(page).getByTestId("unresolved-manual-note")).toBeVisible({ timeout: 20_000 });
+  await expect(bandOf(page)).toHaveCount(1);
+  await page.waitForTimeout(3_000);
+  expect(audits.rows.get("order-key-0000000778")?.result).toBeNull();
+  expect(audits.of("send-started")).toHaveLength(0);
   expect(count(kiwoom, "kt10000")).toBe(0);
 });
 

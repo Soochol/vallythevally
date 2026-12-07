@@ -68,9 +68,11 @@ async function readyWith(page: Page, scenario: Parameters<typeof openOrderWindow
 
 test("주문은 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 감사가 이어지며 접수로 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
   let intentsWhenOrdered = -1;
+  let marksWhenOrdered = -1;
   answering(kiwoom, (request) => {
     if (request.apiId !== "kt10000") return undefined;
     intentsWhenOrdered = audits.of("intent").length;
+    marksWhenOrdered = audits.of("send-started").length;
     return { body: ACK_OK("0000999") };
   });
   await readyWith(page, scenario, context, kiwoom);
@@ -79,8 +81,10 @@ test("주문은 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 �
   await expect(status(page)).toContainText("접수 · 매수 10 · 70,000원");
   expect(placedOrders(kiwoom)).toHaveLength(1);
   expect(intentsWhenOrdered).toBe(1);
+  expect(marksWhenOrdered).toBe(1);
   await expect.poll(() => audits.of("result").length).toBe(1);
-  expect(audits.sequence.filter((path) => path !== "ledger")).toEqual(["switch", "intent", "result"]);
+  expect(audits.sequence.filter((path) => path !== "ledger")).toEqual(["switch", "intent", "send-started", "result"]);
+  expect(audits.of("send-started")[0]?.body).toEqual({ idempotencyKey: (audits.of("intent")[0]?.body as { order: { idempotencyKey: string } }).order.idempotencyKey });
   expect(orderGateway.seen).toEqual([]);
   expect(orderGateway.issued).toEqual([]);
 });

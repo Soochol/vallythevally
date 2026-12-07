@@ -115,6 +115,7 @@ export function makeRig(): Rig {
     deps: (fetcher) => ({
       engine,
       endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test/socket" },
+      beforeOrderSend: () => Promise.resolve(true),
       fetch: (url, init) => {
         fetched.push({ url, init });
         return fetcher(url, init);

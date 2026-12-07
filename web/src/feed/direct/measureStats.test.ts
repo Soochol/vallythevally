@@ -37,6 +37,20 @@ describe("성능 측정 도우미", () => {
     expect(latenciesOf(seen, sent)).toEqual([5, 8, 9]);
   });
 
+  test("감사 제외 구간은 의도 왕복과 보냄 시작 표시 왕복을 모두 뺀다 (Q251)", () => {
+    const orders: OrderMeasureEntry[] = [
+      { key: "k1", tClick: 1000, tWorker: 1001, tAuditStart: 1002, tAuditEnd: 1012, tMarkStart: 1013, tMarkEnd: 1019, tEngineSend: 1020, tAppResult: 1030 },
+      { key: "k2", tClick: 2000, tWorker: 2001, tAuditStart: 2002, tAuditEnd: 2008, tEngineSend: 2010, tAppResult: 2020 },
+    ];
+    const summary = summarizeOrderEntries(orders);
+    expect(summary.samples).toBe(1);
+    expect(summary.markRtt.p99).toBe(6);
+    expect(summary.auditRtt.p99).toBe(10);
+    expect(summary.clickToSend.p99).toBe(20);
+    expect(summary.clickToSendExAudit.p99).toBe(4);
+    expect(summary.clickToResultExAudit.p99).toBe(14);
+  });
+
   test("백분위 계산은 정렬된 값의 p50·p95·p99를 내고 빈 입력은 NaN이다", () => {
     expect(Number.isNaN(percentile([], 0.5))).toBe(true);
     const values = Array.from({ length: 100 }, (_, index) => 100 - index);
@@ -68,8 +82,8 @@ describe("성능 측정 도우미", () => {
     expect(segments.t1ToT6.p99).toBe(12);
 
     const orders: OrderMeasureEntry[] = [
-      { key: "k1", tClick: 1000, tWorker: 1002, tAuditStart: 1003, tAuditEnd: 1023, tEngineSend: 1028, tAppResult: 1035 },
-      { key: "k2", tClick: 2000, tWorker: 2001, tAuditStart: 2002, tAuditEnd: 2012, tEngineSend: 2016, tAppResult: 2020 },
+      { key: "k1", tClick: 1000, tWorker: 1002, tAuditStart: 1003, tAuditEnd: 1023, tMarkStart: 1023, tMarkEnd: 1023, tEngineSend: 1028, tAppResult: 1035 },
+      { key: "k2", tClick: 2000, tWorker: 2001, tAuditStart: 2002, tAuditEnd: 2012, tMarkStart: 2012, tMarkEnd: 2012, tEngineSend: 2016, tAppResult: 2020 },
     ];
     const orderSummary = summarizeOrderEntries(orders);
     expect(orderSummary.samples).toBe(2);
