@@ -65,7 +65,7 @@ export class FakeLedgerServer implements OrderAudit {
     this.lapse();
     const row = this.rows.get(key);
     if (row === undefined) return "not_found";
-    if (row.result !== null || row.lapsed === true) return "closed";
+    if (row.result !== null || row.lapsed === true || row.atMs < this.nowMs - ORDER_WINDOW_MS) return "closed";
     if (row.sendStartedAtMs === undefined) {
       row.sendStartedAtMs = this.nowMs;
       this.version += 1;

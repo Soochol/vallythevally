@@ -6,6 +6,7 @@ import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
 import { confirmByUser, HttpOrderAudit, intentVerdictOf, LEDGER_RESULT_KEYS_MAX, ledgerPath, resultText, resultVerdictOf, userResolutionResult, type ResultVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
+import { ORDER_WINDOW_MS } from "./orderLedger";
 import { INTENT_TIMEOUT_MS, MARK_TIMEOUT_MS } from "./orderBudget";
 import { FakeClock } from "./testkit";
 
@@ -185,6 +186,20 @@ describe("send-start marks (Q251)", () => {
     expect(await server.sendStarted(KEY)).toBe("closed");
     server.down = true;
     expect(await server.sendStarted(KEY)).toBe("unreachable");
+  });
+
+  test("the fake server refuses a mark on an amend or cancel row older than the ledger window like the server", async () => {
+    const server = new FakeLedgerServer();
+    server.nowMs = 1_000;
+    const cancel: OrderCommand = { type: "cancel", target: TARGET, originalOrderNo: "0000901", symbol: "005930" };
+    server.open("cancel-key", cancel);
+    server.nowMs = 1_000 + ORDER_WINDOW_MS;
+    expect(await server.sendStarted("cancel-key")).toBe("marked");
+    server.open("cancel-old", cancel);
+    server.nowMs += ORDER_WINDOW_MS + 1;
+    const version = server.version;
+    expect(await server.sendStarted("cancel-old")).toBe("closed");
+    expect(server.version).toBe(version);
   });
 });
 
