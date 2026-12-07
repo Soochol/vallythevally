@@ -147,10 +147,11 @@ export async function fetchEntryContexts(
   accountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
+  queryClient?: QueryClient,
 ): Promise<EntryContexts> {
   if (isPublicMode()) {
     const { fetchPublicEntryContexts } = await import("../journal/journalDocuments");
-    return fetchPublicEntryContexts(accountRef, range, signal);
+    return fetchPublicEntryContexts(accountRef, range, signal, fetch, queryClient);
   }
   const params = new URLSearchParams();
   if (range !== null) {
@@ -168,10 +169,11 @@ export function useEntryContexts(
   historyStamp: number,
   enabled: boolean,
 ) {
+  const queryClient = useQueryClient();
   return useQuery(
     queryOptions({
       queryKey: [...ENTRY_CONTEXTS_QUERY_KEY, accountRef ?? "", range?.[0] ?? "all", range?.[1] ?? "all", historyStamp],
-      queryFn: ({ signal }) => fetchEntryContexts(accountRef, range, signal),
+      queryFn: ({ signal }) => fetchEntryContexts(accountRef, range, signal, queryClient),
       enabled,
       staleTime: STALE_MS,
       gcTime: GC_TIME_MS,

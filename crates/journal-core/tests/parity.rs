@@ -241,3 +241,80 @@ fn entry_intraday_calculations_and_day_values_rank_work_deterministically() {
     assert_eq!(dv.rank(s2, 542), Some(ValueRank { rank: 1, ranked: 2 }));
     assert_eq!(dv.rank(s1, 542), Some(ValueRank { rank: 2, ranked: 2 }));
 }
+
+#[test]
+fn untrusted_extreme_timestamps_program_overflow_and_unsorted_intraday_do_not_panic() {
+    let date = KstDate::new(2026, 11, 25).unwrap();
+    let base = day_start_unix(date);
+    let mut symbols = HashMap::new();
+    symbols.insert(
+        "005930".to_owned(),
+        SymbolSeriesInput {
+            kind: Some(InstrumentKind::Common),
+            ticks: vec![],
+            bars: vec![
+                ForensicsBar { t: i64::MAX, open: 70_000.0, high: 70_100.0, low: 69_900.0, close: 70_000.0, volume: 1 },
+                ForensicsBar { t: i64::MIN, open: 70_000.0, high: 70_100.0, low: 69_900.0, close: 70_000.0, volume: 1 },
+                ForensicsBar { t: base + 9 * 3600 + 30 * 60, open: 70_000.0, high: 70_200.0, low: 69_800.0, close: 70_100.0, volume: 10 },
+            ],
+            program: vec![
+                ForensicsProgramRow {
+                    recv_ms: at_ms(date, 9, 30, 0),
+                    secs: hms_secs(9, 30, 0),
+                    net_buy_amount_million_won: i64::MAX,
+                    net_buy_amount_change_million_won: -10,
+                },
+                ForensicsProgramRow {
+                    recv_ms: at_ms(date, 9, 31, 0),
+                    secs: hms_secs(9, 31, 0),
+                    net_buy_amount_million_won: i64::MIN,
+                    net_buy_amount_change_million_won: 0,
+                },
+            ],
+            micro_events: vec![],
+        },
+    );
+    let input = ForensicsDayInput {
+        date: "20261125".to_owned(),
+        account: None,
+        fills: vec![ForensicsFill {
+            order_no: "o1".to_owned(),
+            code: "005930".to_owned(),
+            name: "삼성전자".to_owned(),
+            side: FillSide::Buy,
+            quantity: 1,
+            price: 70_000,
+            time: "093000".to_owned(),
+        }],
+        intended_prices: HashMap::new(),
+        symbols,
+    };
+    let result = compute_day_forensics(&input).unwrap();
+    assert_eq!(result.items.len(), 1);
+    assert!(result.items[0].collected);
+
+    assert_eq!(entry_minute(u32::MAX), u16::MAX);
+
+    let unsorted_minutes = vec![
+        Minute { minute: 541, high: 71_500.0, low: 70_000.0, close: 71_000.0, volume: 500.0, value: 35_500_000.0 },
+        Minute { minute: 540, high: 71_000.0, low: 69_500.0, close: 70_500.0, volume: 1000.0, value: 70_000_000.0 },
+    ];
+    let pct = index_change_pct(&unsorted_minutes, 542, 70_000.0).unwrap();
+    assert!((pct - ((71_000.0 / 70_000.0 - 1.0) * 100.0)).abs() < 1e-9);
+
+    let unsorted_program = vec![
+        ProgramPoint { secs: 15 * 3600, net_won: 900.0 },
+        ProgramPoint { secs: 9 * 3600 + 50 * 60, net_won: 350.0 },
+        ProgramPoint { secs: 10 * 3600, net_won: 500.0 },
+        ProgramPoint { secs: 9 * 3600 + 20 * 60, net_won: 100.0 },
+    ];
+    assert_eq!(
+        program_at(&unsorted_program, 10 * 3600 + 1),
+        ProgramAtEntry {
+            to_entry: 500.0,
+            last_window: 150.0,
+            previous_window: 250.0,
+            day: Some(900.0),
+        }
+    );
+}

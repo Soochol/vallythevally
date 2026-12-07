@@ -1,4 +1,5 @@
 import type { ExecutionForensics } from "../api/generated/ExecutionForensics";
+import type { SymbolKind } from "../api/generated/SymbolKind";
 
 export interface ForensicsFillInput {
   readonly orderNo: string;
@@ -34,6 +35,7 @@ export interface ForensicsMicroEventInput {
 }
 
 export interface ForensicsSymbolSeriesInput {
+  readonly kind?: SymbolKind;
   readonly bars: readonly ForensicsBarInput[];
   readonly program: readonly ForensicsProgramRowInput[];
   readonly microEvents: readonly ForensicsMicroEventInput[];

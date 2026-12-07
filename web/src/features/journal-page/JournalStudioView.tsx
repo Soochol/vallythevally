@@ -44,6 +44,7 @@ import {
 import { JournalPatternSection, type JournalPatternData } from "./JournalPatternSection";
 import { JournalWhereSection } from "./JournalWhereSection";
 import { PeriodSparkline } from "./PeriodPnlSection";
+import type { NoteSaveState } from "./usePublicJournalNotes";
 
 interface Props {
   readonly allTrades: readonly JournalTrade[];
@@ -60,6 +61,7 @@ interface Props {
   readonly onRetryHistory: () => void;
   readonly pattern: JournalPatternData;
   readonly notesOverride?: Record<string, JournalNote>;
+  readonly noteSaveState?: NoteSaveState;
   readonly onSaveMemo?: (trade: JournalTrade, memo: string, fallbackTags: readonly string[]) => void;
   readonly onToggleTradeTag?: (trade: JournalTrade, tag: string, fallbackMemo: string, fallbackTags: readonly string[]) => void;
   readonly onFlushMemo?: () => void;
@@ -86,6 +88,7 @@ export function JournalStudioView({
   onRetryHistory,
   pattern,
   notesOverride,
+  noteSaveState,
   onSaveMemo,
   onToggleTradeTag,
   onFlushMemo,
@@ -812,8 +815,26 @@ export function JournalStudioView({
                       <>
                         <h3>
                           <label htmlFor="journal-memo-input">복기 메모 · 태그</label>
-                          <span className={`jrn-save-ind${savedFlash ? " on" : ""}`}>저장됨</span>
+                          {noteSaveState !== undefined ? (
+                            noteSaveState.tradeId === selectedTrade.id && noteSaveState.status === "saving" ? (
+                              <span className="jrn-save-ind on">저장 중</span>
+                            ) : noteSaveState.tradeId === selectedTrade.id && noteSaveState.status === "saved" ? (
+                              <span className="jrn-save-ind on">저장됨</span>
+                            ) : (
+                              <span className="jrn-save-ind">저장됨</span>
+                            )
+                          ) : (
+                            <span className={`jrn-save-ind${savedFlash ? " on" : ""}`}>저장됨</span>
+                          )}
                         </h3>
+                        {noteSaveState !== undefined &&
+                          noteSaveState.status === "error" &&
+                          noteSaveState.error !== null &&
+                          (noteSaveState.tradeId === "" || noteSaveState.tradeId === selectedTrade.id) && (
+                            <p className="jrn-memo-error" role="alert" data-testid="journal-memo-error">
+                              {noteSaveState.error}
+                            </p>
+                          )}
                         <div className="jrn-memo-tags">
                           {DEFAULT_TAGS.map((tg) => {
                             const active = selectedNote?.tags.includes(tg) ?? false;
@@ -829,8 +850,8 @@ export function JournalStudioView({
                                     onToggleTradeTag(selectedTrade, tg, selectedTrade.defaultMemo, selectedTrade.defaultTags);
                                   } else {
                                     toggleTradeTag(selectedTrade.id, tg, selectedTrade.defaultMemo, selectedTrade.defaultTags);
+                                    triggerFlash();
                                   }
-                                  triggerFlash();
                                 }}
                               >
                                 {`#${tg}`}
@@ -848,8 +869,8 @@ export function JournalStudioView({
                               onSaveMemo(selectedTrade, e.target.value, selectedTrade.defaultTags);
                             } else {
                               saveMemo(selectedTrade.id, e.target.value, selectedTrade.defaultTags);
+                              triggerFlash();
                             }
-                            triggerFlash();
                           }}
                           onBlur={() => onFlushMemo?.()}
                         />

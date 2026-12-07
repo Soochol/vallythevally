@@ -127,7 +127,7 @@ impl DocumentKind {
 
 pub fn is_valid_journal_month_id(id: &str) -> bool {
     let bytes = id.as_bytes();
-    if bytes.len() != 7 || bytes[4] != b'-' {
+    if bytes.len() != 7 || bytes[4] != b'-' || !bytes[0..4].iter().all(u8::is_ascii_digit) || !bytes[5..7].iter().all(u8::is_ascii_digit) {
         return false;
     }
     let Ok(year) = id[0..4].parse::<u16>() else { return false };
@@ -137,7 +137,13 @@ pub fn is_valid_journal_month_id(id: &str) -> bool {
 
 fn is_valid_iso_day(day: &str) -> bool {
     let bytes = day.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes[0..4].iter().all(u8::is_ascii_digit)
+        || !bytes[5..7].iter().all(u8::is_ascii_digit)
+        || !bytes[8..10].iter().all(u8::is_ascii_digit)
+    {
         return false;
     }
     let Ok(year) = day[0..4].parse::<u16>() else { return false };
@@ -240,7 +246,10 @@ pub fn check_journal_month(id: &str, body: &serde_json::Value) -> Result<Journal
     }
     let mut keys = std::collections::HashSet::with_capacity(parsed.entries.len());
     for entry in &parsed.entries {
-        if entry.account_ref.is_empty() || entry.account_ref.len() > MAX_JOURNAL_ACCOUNT_REF_BYTES {
+        if entry.account_ref.trim().is_empty()
+            || entry.account_ref.len() > MAX_JOURNAL_ACCOUNT_REF_BYTES
+            || entry.account_ref.bytes().any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
+        {
             return Err("일지 항목의 accountRef 길이가 맞지 않습니다".to_owned());
         }
         if looks_like_raw_account_number(&entry.account_ref) {
@@ -401,7 +410,7 @@ mod tests {
     fn journal_month_id_accepts_only_valid_yyyy_mm() {
         assert!(DocumentKind::Journal.accepts_id("2026-01"));
         assert!(DocumentKind::Journal.accepts_id("2026-12"));
-        for bad in ["2026-00", "2026-13", "2026-1", "202611", "main", "1969-12", "abcd-01", "2026-11-01"] {
+        for bad in ["2026-00", "2026-13", "2026-1", "202611", "main", "1969-12", "abcd-01", "2026-11-01", "2026-+1", "+202-01"] {
             assert!(!DocumentKind::Journal.accepts_id(bad), "{bad}");
         }
         assert_eq!(DocumentKind::parse("journal"), Some(DocumentKind::Journal));
@@ -436,6 +445,18 @@ mod tests {
         let mut raw_acc = valid.clone();
         raw_acc["entries"][0]["accountRef"] = json!("12345678-01");
         assert!(check_journal_month("2026-11", &raw_acc).is_err());
+
+        for bad_ref in ["   ", "\t", "acc ref", "acc\n1"] {
+            let mut blank_acc = valid.clone();
+            blank_acc["entries"][0]["accountRef"] = json!(bad_ref);
+            assert!(check_journal_month("2026-11", &blank_acc).is_err(), "{bad_ref:?}");
+        }
+
+        for bad_day in ["2026-11-+5", "2026-+1-05", "+202-11-05"] {
+            let mut plus_day = valid.clone();
+            plus_day["entries"][0]["day"] = json!(bad_day);
+            assert!(check_journal_month("2026-11", &plus_day).is_err(), "{bad_day}");
+        }
 
         let mut wrong_month = valid.clone();
         wrong_month["entries"][0]["day"] = json!("2026-12-01");

@@ -106,6 +106,14 @@ function normalizedRevision(value: unknown, fallback: number): number {
   return Math.max(0, Math.floor(fallback));
 }
 
+const KINDS_WITH_UPDATED_AT = new Set<SupportedDocumentKind>(["layouts", "drawings", "strategies", "similar_patterns"]);
+
+function withUpdatedAtIfNeeded(kind: SupportedDocumentKind, body: Record<string, unknown>, updatedAtMs: number): Record<string, unknown> {
+  if (!KINDS_WITH_UPDATED_AT.has(kind)) return body;
+  if (typeof body.updatedAt === "number" && Number.isFinite(body.updatedAt)) return body;
+  return { ...body, updatedAt: Math.max(0, Math.floor(updatedAtMs / 1000)) };
+}
+
 export function documentsToBundle(byKind: ReadonlyMap<SupportedDocumentKind, readonly StoredDocument[]>): SetupBundle {
   const documents: BundleDocument[] = [];
   for (const spec of SUPPORTED_KIND_SPECS) {
@@ -119,7 +127,7 @@ export function documentsToBundle(byKind: ReadonlyMap<SupportedDocumentKind, rea
         for (const [itemId, rawItem] of Object.entries(items)) {
           if (!isRecord(rawItem)) continue;
           const revision = normalizedRevision(rawItem, doc.version);
-          const clean = stripRevision(rawItem);
+          const clean = withUpdatedAtIfNeeded("drawings", stripRevision(rawItem), doc.updatedAtMs);
           if (typeof clean.symbol !== "string" || clean.symbol === "") clean.symbol = doc.id;
           if (typeof clean.id !== "string" || clean.id === "") clean.id = itemId;
           drawingEntries.push({
@@ -143,7 +151,7 @@ export function documentsToBundle(byKind: ReadonlyMap<SupportedDocumentKind, rea
         id: spec.singleton ? SINGLETON_ID : doc.id,
         revision,
         deleted: false,
-        body: stripRevision(doc.body),
+        body: withUpdatedAtIfNeeded(spec.documentKind, stripRevision(doc.body), doc.updatedAtMs),
       });
     }
   }
@@ -176,6 +184,7 @@ export function parseBundleText(rawText: string): ParsedBundle {
   }
 
   const items: SupportedBundleItem[] = [];
+  const seenItemKeys = new Set<string>();
   const desktopCounts = new Map<string, number>();
   const unknownByKind = new Map<string, unknown[]>();
   const deletedDocs: unknown[] = [];
@@ -196,7 +205,7 @@ export function parseBundleText(rawText: string): ParsedBundle {
       continue;
     }
 
-    if (entry.kind in DESKTOP_ONLY_LABELS) {
+    if (Object.hasOwn(DESKTOP_ONLY_LABELS, entry.kind)) {
       desktopCounts.set(entry.kind, (desktopCounts.get(entry.kind) ?? 0) + 1);
       continue;
     }
@@ -216,6 +225,11 @@ export function parseBundleText(rawText: string): ParsedBundle {
     if (spec.singleton && entry.id !== SINGLETON_ID) {
       throw new BundleError("format", `형식 오류: 문서 ${entry.kind}의 id는 "${SINGLETON_ID}"여야 합니다`);
     }
+    const dedupKey = `${spec.documentKind}\u001f${entry.id}`;
+    if (seenItemKeys.has(dedupKey)) {
+      throw new BundleError("format", `형식 오류: 문서 ${entry.kind}/${entry.id}가 중복되었습니다`);
+    }
+    seenItemKeys.add(dedupKey);
     if (spec.documentKind === "drawings" && (typeof entry.body.symbol !== "string" || entry.body.symbol.trim() === "")) {
       throw new BundleError("format", `형식 오류: 그리기 문서 ${entry.id}에 종목 코드가 없습니다`);
     }

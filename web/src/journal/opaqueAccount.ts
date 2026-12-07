@@ -9,33 +9,26 @@ function toHex(bytes: Uint8Array): string {
   return out;
 }
 
-function fnv1aHex(input: string): string {
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  for (let i = 0; i < input.length; i += 1) {
-    const code = input.charCodeAt(i);
-    h1 ^= code;
-    h1 = Math.imul(h1, 0x01000193);
-    h2 ^= code + i;
-    h2 = Math.imul(h2, 0x85ebca6b);
-  }
-  const part = (n: number) => (n >>> 0).toString(16).padStart(8, "0");
-  return `${part(h1)}${part(h2)}${part(h1 ^ h2)}`;
-}
-
 const cache = new Map<string, Promise<string>>();
 
 export function opaqueAccountRef(accountRef: string): Promise<string> {
   const existing = cache.get(accountRef);
   if (existing !== undefined) return existing;
-  const computed = (async () => {
-    const subtle = globalThis.crypto?.subtle;
-    if (subtle !== undefined) {
-      const digest = await subtle.digest("SHA-256", new TextEncoder().encode(`tikk-journal-account-v1\n${accountRef}`));
-      return `acc_${toHex(new Uint8Array(digest)).slice(0, 24)}`;
-    }
-    return `acc_${fnv1aHex(`tikk-journal-account-v1\n${accountRef}`)}`;
-  })();
+  const subtle = globalThis.crypto?.subtle;
+  if (subtle === undefined) {
+    return Promise.reject(new Error("Web Crypto API를 사용할 수 없어 계좌 식별자를 생성하지 못했습니다"));
+  }
+  const computed = subtle
+    .digest("SHA-256", new TextEncoder().encode(`tikk-journal-account-v1\n${accountRef}`))
+    .then((digest) => `acc_${toHex(new Uint8Array(digest)).slice(0, 24)}`)
+    .catch((error: unknown) => {
+      cache.delete(accountRef);
+      throw error;
+    });
   cache.set(accountRef, computed);
   return computed;
+}
+
+export function clearOpaqueAccountRefCache(): void {
+  cache.clear();
 }

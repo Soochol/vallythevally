@@ -4,12 +4,19 @@ import type { TradingExecutionHistory } from "../api/generated/TradingExecutionH
 import { ApiRequestError } from "../api/http";
 import { gatewayRuntime } from "../gateway/start";
 import { useAccountStore } from "../stores/account";
-import { isConfirmedDay, journalHistoryCache, type JournalHistoryStore } from "./historyCache";
+import {
+  ANONYMOUS_ACCOUNT_BUCKET,
+  isConfirmedDay,
+  journalHistoryCache,
+  MAX_CACHED_DAYS_PER_ACCOUNT,
+  type ConfirmedDayBatchEntry,
+  type JournalHistoryStore,
+} from "./historyCache";
 import { opaqueAccountRef } from "./opaqueAccount";
 
 const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
-const DEFAULT_LOOKBACK_DAYS = 31;
+const ALL_LOOKBACK_DAYS = MAX_CACHED_DAYS_PER_ACCOUNT;
 
 export interface PublicHistoryDeps {
   readonly fetchFromRuntime: (accountRef: string | null, range: readonly [string, string] | null) => Promise<TradingExecutionHistory>;
@@ -69,7 +76,7 @@ function lowPriorityPause(): Promise<void> {
 
 function currentSignedInAccountId(): string {
   const status = useAccountStore.getState().status;
-  return status?.state === "signed_in" && status.accountId !== "" ? status.accountId : "anonymous";
+  return status?.state === "signed_in" && status.accountId !== "" ? status.accountId : ANONYMOUS_ACCOUNT_BUCKET;
 }
 
 function defaultDeps(): PublicHistoryDeps {
@@ -88,6 +95,23 @@ function defaultDeps(): PublicHistoryDeps {
   };
 }
 
+async function writeConfirmedBatch(
+  cache: JournalHistoryStore,
+  accountId: string,
+  keyRef: string,
+  entries: readonly ConfirmedDayBatchEntry[],
+  today: string,
+): Promise<void> {
+  if (entries.length === 0) return;
+  if (cache.putConfirmedBatch !== undefined) {
+    await cache.putConfirmedBatch(accountId, keyRef, entries, today);
+    return;
+  }
+  for (const entry of entries) {
+    await cache.putConfirmed(accountId, keyRef, entry.day, today, entry.executions);
+  }
+}
+
 export async function fetchPublicExecutionHistoryWith(
   deps: PublicHistoryDeps,
   accountRef: string | null,
@@ -95,8 +119,8 @@ export async function fetchPublicExecutionHistoryWith(
   signal?: AbortSignal,
 ): Promise<TradingExecutionHistory> {
   const fallbackToday = deps.todayKst();
-  const effectiveFrom = range !== null ? normalizeDay(range[0]) : addDays(fallbackToday, -(DEFAULT_LOOKBACK_DAYS - 1));
-  const effectiveTo = range !== null ? normalizeDay(range[1]) : fallbackToday;
+  const effectiveFrom = range !== null ? normalizeDay(range[0]) : addDays(fallbackToday, -(ALL_LOOKBACK_DAYS - 1));
+  let effectiveTo = range !== null ? normalizeDay(range[1]) : fallbackToday;
   const clampedTo = effectiveTo < fallbackToday ? effectiveTo : fallbackToday;
   const allDays = enumerateDays(effectiveFrom, clampedTo);
   const confirmedCandidates = allDays.filter((day) => isConfirmedDay(day, fallbackToday));
@@ -109,37 +133,54 @@ export async function fetchPublicExecutionHistoryWith(
       : new Map<string, readonly TradingExecution[]>();
 
   const merged = new Map<string, readonly TradingExecution[]>(cachedMap);
-  const uncachedRanges = contiguousUncachedRanges(allDays, new Set(cachedMap.keys()));
+  const pendingRanges: (readonly [string, string])[] = [...contiguousUncachedRanges(allDays, new Set(cachedMap.keys()))];
 
   let resolvedAccountRef = accountRef ?? "";
   let resolvedToday = fallbackToday;
+  let clockSkewTailQueued = false;
 
-  for (let i = 0; i < uncachedRanges.length; i += 1) {
+  for (let i = 0; i < pendingRanges.length; i += 1) {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
     if (i > 0 && deps.yieldLowPriority !== undefined) await deps.yieldLowPriority();
-    const subRange = uncachedRanges[i]!;
+    const subRange = pendingRanges[i]!;
     const response = await deps.fetchFromRuntime(accountRef, subRange);
     if (response.accountRef !== "") resolvedAccountRef = response.accountRef;
     if (response.today !== "") resolvedToday = normalizeDay(response.today);
+    if (range === null && resolvedToday > effectiveTo) {
+      effectiveTo = resolvedToday;
+    }
     const keyRef = resolvedAccountRef !== "" ? await opaqueAccountRef(resolvedAccountRef) : opaqueRef;
 
     const returnedDays = new Set<string>();
+    const batchToCache: ConfirmedDayBatchEntry[] = [];
     for (const entry of response.days) {
       const day = normalizeDay(entry.day);
       returnedDays.add(day);
       merged.set(day, entry.executions);
       if (keyRef !== null && isConfirmedDay(day, resolvedToday)) {
-        await deps.cache.putConfirmed(accountId, keyRef, day, resolvedToday, entry.executions);
+        batchToCache.push({ day, executions: entry.executions });
       }
     }
 
-    const strictlyPastSubRange = subRange[1] < resolvedToday;
-    if (keyRef !== null && strictlyPastSubRange) {
+    if (keyRef !== null && response.pendingDays === 0) {
       for (const day of enumerateDays(subRange[0], subRange[1])) {
         if (!returnedDays.has(day) && isConfirmedDay(day, resolvedToday)) {
           merged.set(day, []);
-          await deps.cache.putConfirmed(accountId, keyRef, day, resolvedToday, []);
+          batchToCache.push({ day, executions: [] });
         }
+      }
+    }
+
+    if (keyRef !== null && batchToCache.length > 0) {
+      await writeConfirmedBatch(deps.cache, accountId, keyRef, batchToCache, resolvedToday);
+    }
+
+    if (!clockSkewTailQueued && resolvedToday > clampedTo && effectiveTo > clampedTo) {
+      const tailStart = addDays(clampedTo, 1);
+      const tailEnd = resolvedToday < effectiveTo ? resolvedToday : effectiveTo;
+      if (tailStart <= tailEnd) {
+        clockSkewTailQueued = true;
+        pendingRanges.push([tailStart, tailEnd]);
       }
     }
   }

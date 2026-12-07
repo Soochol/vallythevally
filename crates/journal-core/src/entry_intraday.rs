@@ -94,7 +94,7 @@ pub struct ToEntry {
 }
 
 pub fn entry_minute(secs: u32) -> u16 {
-    (secs / 60) as u16
+    u16::try_from(secs / 60).unwrap_or(u16::MAX)
 }
 
 fn session_before(minutes: &[Minute], entry_minute: u16) -> impl Iterator<Item = &Minute> {
@@ -118,8 +118,8 @@ pub fn volume_before(minutes: &[Minute], entry_minute: u16) -> f64 {
 }
 
 pub fn index_change_pct(minutes: &[Minute], entry_minute: u16, prev_close: f64) -> Option<f64> {
-    let last = session_before(minutes, entry_minute).last()?;
-    (prev_close > 0.0).then(|| (last.close / prev_close - 1.0) * 100.0)
+    let last = session_before(minutes, entry_minute).max_by_key(|m| m.minute)?;
+    (prev_close > 0.0 && last.close.is_finite()).then(|| (last.close / prev_close - 1.0) * 100.0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -137,14 +137,25 @@ fn cumulative_at(points: &[ProgramPoint], secs: u32) -> f64 {
 }
 
 pub fn program_at(points: &[ProgramPoint], entry_secs: u32) -> ProgramAtEntry {
-    let to_entry = cumulative_at(points, entry_secs);
+    let sorted: Vec<ProgramPoint>;
+    let ordered = if points.is_sorted_by_key(|p| p.secs) {
+        points
+    } else {
+        sorted = {
+            let mut copy = points.to_vec();
+            copy.sort_by_key(|p| p.secs);
+            copy
+        };
+        &sorted
+    };
+    let to_entry = cumulative_at(ordered, entry_secs);
     let window_start = entry_secs.saturating_sub(LAST_WINDOW_SECS);
-    let before_window = cumulative_at(points, window_start);
+    let before_window = cumulative_at(ordered, window_start);
     ProgramAtEntry {
         to_entry,
         last_window: to_entry - before_window,
-        previous_window: before_window - cumulative_at(points, window_start.saturating_sub(PREVIOUS_WINDOW_SECS)),
-        day: points.last().map(|p| p.net_won),
+        previous_window: before_window - cumulative_at(ordered, window_start.saturating_sub(PREVIOUS_WINDOW_SECS)),
+        day: ordered.last().map(|p| p.net_won),
     }
 }
 

@@ -12,6 +12,7 @@ import type { EntryContexts } from "../api/generated/EntryContexts";
 import type { SimilarPatternInput } from "../api/generated/SimilarPatternInput";
 import type { SimilarPatternSummary } from "../api/generated/SimilarPatternSummary";
 import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
+import { opaqueAccountRef } from "../journal/opaqueAccount";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../lib/watchlist";
 
 export type Transport = (path: string, init: RequestInit) => Promise<Response>;
@@ -471,7 +472,7 @@ export class DocumentAdapter {
     const symbol = typeof body.symbol === "string" ? body.symbol : "";
     const seenBefore = this.drawingSymbols.has(id);
     const stale = (snapshot: DrawingSnapshot) => {
-      if (!(id in snapshot.items)) return seenBefore && snapshot.updatedAtMs >= revisionOf(body) ? staleRevision(snapshot.updatedAtMs) : null;
+      if (!Object.hasOwn(snapshot.items, id)) return seenBefore && snapshot.updatedAtMs >= revisionOf(body) ? staleRevision(snapshot.updatedAtMs) : null;
       const stored = revisionOf(snapshot.items[id]);
       return stored >= revisionOf(body) ? staleRevision(stored) : null;
     };
@@ -496,7 +497,7 @@ export class DocumentAdapter {
   private async deleteDrawing(id: string, init: RequestInit): Promise<Response> {
     const symbol = await this.symbolOfDrawing(id, init);
     if (symbol === undefined) return this.noContent();
-    const absent = (snapshot: DrawingSnapshot) => (id in snapshot.items ? null : this.noContent());
+    const absent = (snapshot: DrawingSnapshot) => (Object.hasOwn(snapshot.items, id) ? null : this.noContent());
     const result = await this.patchDrawings(symbol, { op: "remove", itemId: id }, init, absent);
     if (result instanceof Response) return result;
     this.drawingSymbols.delete(id);
@@ -511,6 +512,7 @@ export class DocumentAdapter {
       return legacyFailure(400, "bad_request", "조회 기간(from, to)이 올바르지 않습니다");
     }
     const months = monthsInRange(from, to);
+    const opaqueAccount = account !== "" ? await opaqueAccountRef(account) : null;
     const items: EntryContext[] = [];
     for (const month of months) {
       const document = await this.readDocument("journal", month, options);
@@ -518,7 +520,7 @@ export class DocumentAdapter {
       for (const raw of document.body.entries) {
         if (!isJournalEntryRecord(raw)) continue;
         if (raw.day < from || raw.day > to) continue;
-        if (account !== "" && raw.accountRef !== account) continue;
+        if (account !== "" && raw.accountRef !== account && raw.accountRef !== opaqueAccount) continue;
         items.push(journalEntryToContext(raw));
       }
     }

@@ -4,12 +4,14 @@ import type { TradingExecutionHistory } from "../api/generated/TradingExecutionH
 import { useAccountStore } from "../stores/account";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 import {
+  ANONYMOUS_ACCOUNT_BUCKET,
+  createIndexedDbHistoryStore,
   createMemoryHistoryStore,
   historyCacheKey,
   isConfirmedDay,
   wireHistoryCacheLifecycle,
 } from "./historyCache";
-import { opaqueAccountRef } from "./opaqueAccount";
+import { clearOpaqueAccountRefCache, opaqueAccountRef } from "./opaqueAccount";
 import { contiguousUncachedRanges, fetchPublicExecutionHistoryWith } from "./publicHistory";
 
 const SAMPLE_FILL: TradingExecution = {
@@ -164,5 +166,110 @@ describe("fetchPublicExecutionHistoryWith", () => {
       ["2026-11-05", "2026-11-06"],
       ["2026-11-02", "2026-11-03"],
     ]);
+  });
+
+  test("F5: caches empty confirmed days even when range includes today, fetches clock-skewed server today, and uses batch writes", async () => {
+    const store = createMemoryHistoryStore();
+    const putBatchSpy = vi.spyOn(store, "putConfirmedBatch");
+    const calls: (readonly [string, string] | null)[] = [];
+    const fetchFromRuntime = vi.fn(
+      async (accountRef: string | null, range: readonly [string, string] | null): Promise<TradingExecutionHistory> => {
+        calls.push(range);
+        return {
+          accountRef: accountRef ?? "kiwoom:5000000100",
+          today: "2026-11-10",
+          from: range?.[0] ?? "2026-11-07",
+          to: range?.[1] ?? "2026-11-10",
+          days: range?.[0] === "2026-11-10" ? [{ day: "2026-11-10", executions: [SAMPLE_FILL] }] : [],
+          pendingDays: 0,
+        };
+      },
+    );
+
+    const deps = {
+      fetchFromRuntime,
+      cache: store,
+      accountId: () => "acct-1",
+      todayKst: () => "2026-11-09",
+      yieldLowPriority: async () => undefined,
+    };
+
+    const result = await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-11-07", "2026-11-10"]);
+    expect(calls).toEqual([
+      ["2026-11-07", "2026-11-09"],
+      ["2026-11-10", "2026-11-10"],
+    ]);
+    expect(result.days.map((d) => d.day)).toEqual(["2026-11-10"]);
+    expect(putBatchSpy).toHaveBeenCalledTimes(1);
+
+    const opaque = await opaqueAccountRef("kiwoom:5000000100");
+    expect(await store.get("acct-1", opaque, "2026-11-07")).toEqual([]);
+    expect(await store.get("acct-1", opaque, "2026-11-08")).toEqual([]);
+    expect(await store.get("acct-1", opaque, "2026-11-09")).toEqual([]);
+  });
+
+  test("F5: clears anonymous bucket on logout and key deletion", async () => {
+    const store = createMemoryHistoryStore();
+    const opaque = await opaqueAccountRef("kiwoom:5000000100");
+    useAccountStore.setState({
+      status: {
+        state: "signed_in",
+        provider: "google",
+        accountId: "acct-a",
+        signedInAt: 1,
+        sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+      },
+    });
+    const unwire = wireHistoryCacheLifecycle(store);
+    try {
+      await store.putConfirmed(ANONYMOUS_ACCOUNT_BUCKET, opaque, "2026-11-06", "2026-11-09", [SAMPLE_FILL]);
+      useAccountStore.setState({ status: { state: "signed_out" } });
+      await Promise.resolve();
+      expect(await store.countForAccount(ANONYMOUS_ACCOUNT_BUCKET)).toBe(0);
+    } finally {
+      unwire();
+    }
+  });
+
+  test("F17: ignores corrupted IndexedDB records and rejects explicitly when crypto.subtle is unavailable", async () => {
+    const fakeIdb = {
+      open() {
+        const req = {} as IDBOpenDBRequest;
+        const db = {
+          objectStoreNames: { contains: () => true },
+          transaction: () => ({
+            objectStore: () => ({
+              get: () => {
+                const r = {} as IDBRequest;
+                queueMicrotask(() => {
+                  Object.defineProperty(r, "result", { value: { key: "k", executions: "corrupted" } });
+                  r.onsuccess?.(new Event("success"));
+                });
+                return r;
+              },
+            }),
+          }),
+        } as unknown as IDBDatabase;
+        queueMicrotask(() => {
+          Object.defineProperty(req, "result", { value: db });
+          req.onsuccess?.(new Event("success"));
+        });
+        return req;
+      },
+    } as unknown as IDBFactory;
+
+    const store = createIndexedDbHistoryStore(fakeIdb);
+    expect(await store.get("acct-1", "acc_1", "2026-11-06")).toBeUndefined();
+    expect((await store.getMany("acct-1", "acc_1", ["2026-11-06"])).size).toBe(0);
+
+    clearOpaqueAccountRefCache();
+    const origCrypto = globalThis.crypto;
+    Object.defineProperty(globalThis, "crypto", { value: {}, configurable: true });
+    try {
+      await expect(opaqueAccountRef("kiwoom:9999999900")).rejects.toThrow("Web Crypto API");
+    } finally {
+      Object.defineProperty(globalThis, "crypto", { value: origCrypto, configurable: true });
+      clearOpaqueAccountRefCache();
+    }
   });
 });

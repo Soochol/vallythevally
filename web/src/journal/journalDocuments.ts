@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type { EntryContexts } from "../api/generated/EntryContexts";
 import type { DocumentWrite } from "../api/generated/contract/DocumentWrite";
 import type { JournalChartContext } from "../api/generated/contract/JournalChartContext";
@@ -115,13 +116,32 @@ export async function readJournalMonth(
   return { month, version: doc.version, body: parseMonthBody(doc.body) };
 }
 
-export async function readJournalMonths(
+const JOURNAL_MONTH_STALE_MS = 30_000;
+
+export function journalMonthQueryKey(month: string): readonly ["journal", "month", string] {
+  return ["journal", "month", month];
+}
+
+export function readJournalMonths(
   months: readonly string[],
   fetcher: typeof fetch = fetch,
   signal?: AbortSignal,
+  queryClient?: QueryClient,
 ): Promise<readonly LoadedJournalMonth[]> {
   const unique = [...new Set(months)].sort();
-  return Promise.all(unique.map((month) => readJournalMonth(month, fetcher, signal)));
+  if (queryClient === undefined) {
+    return Promise.all(unique.map((month) => readJournalMonth(month, fetcher, signal)));
+  }
+  return Promise.all(
+    unique.map((month) =>
+      queryClient.fetchQuery({
+        queryKey: journalMonthQueryKey(month),
+        queryFn: ({ signal: querySignal }) => readJournalMonth(month, fetcher, querySignal),
+        staleTime: JOURNAL_MONTH_STALE_MS,
+        retry: false,
+      }),
+    ),
+  );
 }
 
 function sanitizeEntry(entry: JournalEntry): JournalEntry {
@@ -142,11 +162,16 @@ function sanitizeEntry(entry: JournalEntry): JournalEntry {
 }
 
 export function applyJournalDraft(current: JournalMonth, entry: JournalEntry, nowMs: number): JournalMonth {
+  const existing = current.entries.find(
+    (item) => item.accountRef === entry.accountRef && item.day === entry.day && item.orderNo === entry.orderNo,
+  );
+  const merged: JournalEntry =
+    entry.chart !== undefined || existing?.chart === undefined ? entry : { ...entry, chart: existing.chart };
   const filtered = current.entries.filter(
     (item) => !(item.accountRef === entry.accountRef && item.day === entry.day && item.orderNo === entry.orderNo),
   );
-  const empty = entry.memo.trim() === "" && entry.tags.length === 0 && entry.chart === undefined;
-  const entries = empty ? filtered : [...filtered, sanitizeEntry(entry)];
+  const empty = merged.memo.trim() === "" && merged.tags.length === 0 && merged.chart === undefined;
+  const entries = empty ? filtered : [...filtered, sanitizeEntry(merged)];
   entries.sort((a, b) => a.day.localeCompare(b.day) || a.orderNo.localeCompare(b.orderNo) || a.accountRef.localeCompare(b.accountRef));
   return {
     revision: Math.max(nowMs, current.revision + 1),
@@ -154,14 +179,19 @@ export function applyJournalDraft(current: JournalMonth, entry: JournalEntry, no
   };
 }
 
-const monthWriteQueues = new Map<string, Promise<unknown>>();
+const monthWriteQueues = new Map<string, Promise<void>>();
 
 function enqueueMonthWrite<T>(month: string, run: () => Promise<T>): Promise<T> {
   const prev = monthWriteQueues.get(month) ?? Promise.resolve();
-  const next = prev.catch(() => undefined).then(run);
-  const tracked = next.finally(() => {
-    if (monthWriteQueues.get(month) === tracked) monthWriteQueues.delete(month);
-  });
+  const next = prev.then(run);
+  const tracked = next
+    .then(
+      () => undefined,
+      () => undefined,
+    )
+    .then(() => {
+      if (monthWriteQueues.get(month) === tracked) monthWriteQueues.delete(month);
+    });
   monthWriteQueues.set(month, tracked);
   return next;
 }
@@ -214,6 +244,7 @@ export async function fetchPublicEntryContexts(
   range: readonly [string, string] | null,
   signal?: AbortSignal,
   fetcher: typeof fetch = fetch,
+  queryClient?: QueryClient,
 ): Promise<EntryContexts> {
   if (range === null) {
     return { accountRef: accountRef ?? "", from: "", to: "", items: [], pendingDays: 0 };
@@ -224,7 +255,7 @@ export async function fetchPublicEntryContexts(
     return { accountRef: accountRef ?? "", from, to, items: [], pendingDays: 0 };
   }
   const opaqueRef = accountRef !== null && accountRef !== "" ? await opaqueAccountRef(accountRef) : null;
-  const loaded = await readJournalMonths(months, fetcher, signal);
+  const loaded = await readJournalMonths(months, fetcher, signal, queryClient);
   const items = [];
   for (const monthDoc of loaded) {
     for (const entry of monthDoc.body.entries) {

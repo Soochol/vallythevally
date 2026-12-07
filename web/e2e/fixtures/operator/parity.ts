@@ -169,23 +169,34 @@ export function createJournalSampleDay(nowMs = Date.now()): JournalSampleDay {
 export function setupOperatorJournalRoutes(scenario: Scenario, day: JournalSampleDay): void {
   scenario.on((url) => url.pathname === "/api/bars/jump", (request) => {
     const url = new URL(request.url());
+    const dateParam = url.searchParams.get("date") ?? "";
+    const todayIso = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateParam) || dateParam >= todayIso) {
+      return {
+        status: 400,
+        body: { error: { code: "bad_request", message: `기준일은 오늘보다 이른 날이어야 합니다: ${dateParam}` } },
+      };
+    }
     return {
       body: {
         symbol: url.searchParams.get("symbol") ?? "005930",
         venue: url.searchParams.get("venue") ?? "combined",
         period: url.searchParams.get("period") ?? "1m",
-        date: url.searchParams.get("date") ?? day.pastDayCompact,
-        bars: url.searchParams.get("date") === day.pastDayCompact ? day.bars : [],
+        date: dateParam,
+        bars: dateParam === day.pastDayIso ? day.bars : [],
         nextBefore: null,
         unadjustedDays: [],
       },
     };
   });
+  scenario.on((url) => url.pathname === "/api/symbols/005930", () => ({
+    body: { code: "005930", name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true },
+  }));
   scenario.on((url) => url.pathname === "/api/symbols/005930/program-series", () => ({
     body: {
       symbol: "005930",
       period: "1m",
-      state: "ok",
+      state: "ready",
       points: day.programPoints,
     },
   }));

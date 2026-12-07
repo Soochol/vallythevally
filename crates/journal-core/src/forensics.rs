@@ -335,14 +335,19 @@ pub fn day_start_unix(date: KstDate) -> i64 {
 }
 
 pub fn bars_to_ticks(date: KstDate, bars: &[ForensicsBar]) -> Vec<ForensicsTick> {
-    let mut ticks = Vec::with_capacity(bars.len() * 4);
+    let day_start = day_start_unix(date);
+    let Some(day_end) = day_start.checked_add(86_400) else {
+        return Vec::new();
+    };
+    let mut ticks = Vec::with_capacity(bars.len().saturating_mul(4));
     for bar in bars {
-        let start = KstTime::from_unix(bar.t);
-        if start.kst_date() != date {
+        if bar.t < day_start || bar.t >= day_end {
             continue;
         }
-        let base_secs = start.kst_time_of_day().secs();
-        let base_ms = bar.t * 1000;
+        let Some(base_ms) = bar.t.checked_mul(1000) else {
+            continue;
+        };
+        let base_secs = (bar.t - day_start) as u32;
         let points = [
             (0u32, bar.open),
             (15u32, bar.high),
@@ -350,13 +355,16 @@ pub fn bars_to_ticks(date: KstDate, bars: &[ForensicsBar]) -> Vec<ForensicsTick>
             (59u32, bar.close),
         ];
         for (offset, raw_price) in points {
-            if !raw_price.is_finite() || raw_price <= 0.0 {
+            if !raw_price.is_finite() || raw_price <= 0.0 || raw_price > u64::MAX as f64 {
                 continue;
             }
+            let Some(recv_ms) = base_ms.checked_add(i64::from(offset) * 1000) else {
+                continue;
+            };
             let price_won = raw_price.round() as u64;
             let secs = base_secs.saturating_add(offset);
             ticks.push(ForensicsTick {
-                recv_ms: base_ms + i64::from(offset) * 1000,
+                recv_ms,
                 secs,
                 price_won,
                 value_won: 0,
@@ -631,10 +639,10 @@ fn program_delta<P: ProgramRowLike>(rows: &[P], start_secs: u32, inclusive_start
         return Some(0.0);
     };
     let baseline = match before_last {
-        Some((_, prior)) => prior.net_buy_amount_million_won(),
-        None => first.net_buy_amount_million_won() - first.net_buy_amount_change_million_won(),
+        Some((_, prior)) => i128::from(prior.net_buy_amount_million_won()),
+        None => i128::from(first.net_buy_amount_million_won()) - i128::from(first.net_buy_amount_change_million_won()),
     };
-    Some(round2((last.net_buy_amount_million_won() - baseline) as f64))
+    Some(round2((i128::from(last.net_buy_amount_million_won()) - baseline) as f64))
 }
 
 pub fn program_window_delta<P: ProgramRowLike>(rows: &[P], start_secs: u32, end_secs: u32) -> Option<f64> {

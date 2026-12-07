@@ -16,8 +16,10 @@ import {
   buildRoundTrips,
   computeHistoryQueryRange,
   computePeriodRange,
+  formatUtcMsToDay,
   generateDemoTrades,
   matchTradeFilter,
+  parseDayUtcMs,
   todayKstIso,
 } from "./journalEngine";
 import { combineDayExecutionsWithForensics, normalizeDayString } from "./journalNotes";
@@ -105,7 +107,8 @@ function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
   const historyRange = useMemo<readonly [string, string] | null>(() => {
     if (publicMode && period.type === "day") {
       const anchor = normalizeDayString(period.anchor || fallbackToday);
-      return [anchor, anchor];
+      const from = formatUtcMsToDay(parseDayUtcMs(anchor) - 14 * 86_400_000);
+      return [from, anchor];
     }
     return computeHistoryQueryRange(period, fallbackToday);
   }, [publicMode, period, fallbackToday]);
@@ -172,7 +175,7 @@ function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
       if (dayPart !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(dayPart)) return dayPart.replace(/-/g, "");
     }
     if (selection?.kind === "group") {
-      const dayPart = selection.key.split(":")[0];
+      const dayPart = selection.key.split("|")[0];
       if (dayPart !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(dayPart)) return dayPart.replace(/-/g, "");
     }
     const availableDays = [...daysForAccount.keys()].sort();
@@ -344,6 +347,7 @@ function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
             onRetryHistory={retryHistory}
             pattern={{ readings: patternReadings, index: patternIndex, status: patternStatus, retry: () => void contextsQuery.refetch() }}
             notesOverride={publicMode && !demoMode ? publicNotes.notes : undefined}
+            noteSaveState={publicMode && !demoMode ? publicNotes.saveState : undefined}
             onSaveMemo={publicMode && !demoMode ? publicNotes.saveMemo : undefined}
             onToggleTradeTag={publicMode && !demoMode ? publicNotes.toggleTradeTag : undefined}
             onFlushMemo={publicMode && !demoMode ? publicNotes.flushPending : undefined}

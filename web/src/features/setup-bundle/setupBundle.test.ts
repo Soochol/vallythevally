@@ -75,13 +75,13 @@ function operatorServerBundle(): SetupBundle {
       { kind: "screens", id: "main", revision: 4, deleted: false, body: { screens: [{ id: "s1", name: "거래대금", conditions: [] }] } },
       { kind: "ui_state", id: "main", revision: 7, deleted: false, body: { theme: "editorial-dark", layoutMode: "canvas" } },
       { kind: "heatmap_themes", id: "main", revision: 3, deleted: false, body: { themes: [{ id: "t1", name: "반도체", symbols: ["005930"] }] } },
-      { kind: "layout", id: "L1", revision: 10, deleted: false, body: { id: "L1", name: "기본", sync: {}, windows: [], placement: {} } },
-      { kind: "layout", id: "L2", revision: 11, deleted: false, body: { id: "L2", name: "보조", sync: {}, windows: [], placement: {} } },
-      { kind: "drawing", id: "d1", revision: 5, deleted: false, body: { id: "d1", symbol: "005930", tool: "trend_line", points: [] } },
-      { kind: "drawing", id: "d2", revision: 6, deleted: false, body: { id: "d2", symbol: "005930", tool: "hline", points: [] } },
-      { kind: "drawing", id: "d3", revision: 8, deleted: false, body: { id: "d3", symbol: "000660", tool: "trend_line", points: [] } },
-      { kind: "strategy", id: "st1", revision: 2, deleted: false, body: { id: "st1", name: "돌파", source: "buy(when=close > open)\n", lastRun: null } },
-      { kind: "similar_pattern", id: "sp1", revision: 9, deleted: false, body: { id: "sp1", name: "눌림", memo: "", tags: [], ref: { code: "005930" }, filters: {}, bookmarks: [], snapshot: [], savedLastDay: "2026-11-06" } },
+      { kind: "layout", id: "L1", revision: 10, deleted: false, body: { id: "L1", name: "기본", sync: {}, windows: [], placement: {}, updatedAt: NOW_MS / 1000 } },
+      { kind: "layout", id: "L2", revision: 11, deleted: false, body: { id: "L2", name: "보조", sync: {}, windows: [], placement: {}, updatedAt: NOW_MS / 1000 } },
+      { kind: "drawing", id: "d1", revision: 5, deleted: false, body: { id: "d1", symbol: "005930", tool: "trend_line", points: [], updatedAt: NOW_MS / 1000 } },
+      { kind: "drawing", id: "d2", revision: 6, deleted: false, body: { id: "d2", symbol: "005930", tool: "hline", points: [], updatedAt: NOW_MS / 1000 } },
+      { kind: "drawing", id: "d3", revision: 8, deleted: false, body: { id: "d3", symbol: "000660", tool: "trend_line", points: [], updatedAt: NOW_MS / 1000 } },
+      { kind: "strategy", id: "st1", revision: 2, deleted: false, body: { id: "st1", name: "돌파", source: "buy(when=close > open)\n", lastRun: null, updatedAt: NOW_MS / 1000 } },
+      { kind: "similar_pattern", id: "sp1", revision: 9, deleted: false, body: { id: "sp1", name: "눌림", memo: "", tags: [], ref: { code: "005930" }, filters: {}, bookmarks: [], snapshot: [], savedLastDay: "2026-11-06", updatedAt: NOW_MS / 1000 } },
       { kind: "journal", id: "2026-11", revision: 4, deleted: false, body: { entries: [{ accountRef: "acc-opaque-1", day: "2026-11-09", orderNo: "ord-1", code: "005930", memo: "돌파 매수", tags: ["돌파"], chart: { period: "5m", indicators: ["vwap"] } }] } },
     ],
   };
@@ -333,5 +333,85 @@ describe("겹침 정책·스로틀·재시도·대조 해시", () => {
     ]);
     expect(first).toEqual(second);
     expect(first[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  test("F4: 내보내기에 updatedAt을 채우고 프로토타입 키·중복 (kind,id)·그리기 409 병합을 처리한다", async () => {
+    const api = new FakeDocumentApi();
+    api.seed("layouts", "L1", { id: "L1", name: "기본", sync: {}, windows: [], placement: {} }, 1);
+    api.seed(
+      "drawings",
+      "005930",
+      {
+        items: {
+          d1: { id: "d1", symbol: "005930", tool: "trendline", revision: 2 },
+        },
+      },
+      2,
+    );
+    api.seed("strategies", "S1", { id: "S1", name: "전략", source: "pass" }, 1);
+    api.seed("similar_patterns", "P1", { id: "P1", name: "패턴" }, 1);
+
+    const exported = await exportBundle({ fetcher: api.fetch });
+    for (const kind of ["layout", "drawing", "strategy", "similar_pattern"]) {
+      const doc = exported.bundle.documents.find((entry) => entry.kind === kind);
+      expect(typeof (doc?.body as Record<string, unknown> | undefined)?.updatedAt).toBe("number");
+    }
+
+    const protoBundle: SetupBundle = {
+      version: 1,
+      documents: [
+        { kind: "drawing", id: "toString", revision: 1, deleted: false, body: { id: "toString", symbol: "005930", tool: "hline" } },
+      ],
+    };
+    const protoPreview = await inspectImport(parseBundleText(JSON.stringify(protoBundle)), { fetcher: api.fetch });
+    expect(protoPreview.kinds[0]?.overlapCount).toBe(0);
+
+    const dupBundle: SetupBundle = {
+      version: 1,
+      documents: [
+        { kind: "layout", id: "L1", revision: 1, deleted: false, body: { id: "L1", name: "하나" } },
+        { kind: "layout", id: "L1", revision: 2, deleted: false, body: { id: "L1", name: "둘" } },
+      ],
+    };
+    expect(() => parseBundleText(JSON.stringify(dupBundle))).toThrow(BundleError);
+
+    const conflictApi = new FakeDocumentApi();
+    conflictApi.seed(
+      "drawings",
+      "005930",
+      {
+        items: { existing: { id: "existing", symbol: "005930", tool: "rect", revision: 1 } },
+      },
+      1,
+    );
+    const importBundle: SetupBundle = {
+      version: 1,
+      documents: [
+        { kind: "drawing", id: "incoming", revision: 1, deleted: false, body: { id: "incoming", symbol: "005930", tool: "trendline" } },
+      ],
+    };
+    const conflictPreview = await inspectImport(parseBundleText(JSON.stringify(importBundle)), { fetcher: conflictApi.fetch });
+    conflictApi.seed(
+      "drawings",
+      "005930",
+      {
+        items: {
+          existing: { id: "existing", symbol: "005930", tool: "rect", revision: 1 },
+          concurrent: { id: "concurrent", symbol: "005930", tool: "fib", revision: 2 },
+        },
+      },
+      2,
+    );
+    const conflictResult = await executeImport(conflictPreview, { ...defaultOverlapPolicies(), drawings: "overwrite" }, {
+      fetcher: conflictApi.fetch,
+      sleep: async () => {},
+      writeIntervalMs: 0,
+    });
+    expect(conflictResult.failures).toEqual([]);
+    expect(Object.keys((conflictApi.stored.get("drawings/005930")?.body as { items: Record<string, unknown> }).items).sort()).toEqual([
+      "concurrent",
+      "existing",
+      "incoming",
+    ]);
   });
 });

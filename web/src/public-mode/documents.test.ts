@@ -3,6 +3,7 @@ import type { DocumentKind } from "../api/generated/contract/DocumentKind";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
 import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
 import { FIRST_WATCH_GROUP_ID } from "../lib/watchlist";
+import { opaqueAccountRef } from "../journal/opaqueAccount";
 import { DocumentAdapter, monthsInRange } from "./documents";
 
 const NOW_MS = 1_800_000_000_000;
@@ -447,5 +448,18 @@ describe("매매 복기 일지 문서", () => {
     const invalidRes = await adapter.handle("/api/trading/executions/context?from=2026-11-10&to=2026-11-01", init("GET"));
     expect(invalidRes.status).toBe(400);
     expect(await errorCode(invalidRes)).toBe("bad_request");
+
+    const hashed = await opaqueAccountRef("kiwoom:5000000100");
+    api.put("journal", "2026-12", {
+      revision: 1,
+      entries: [{ accountRef: hashed, day: "2026-12-03", orderNo: "ord-h1", code: "005930", memo: "해시 매칭", tags: [] }],
+    });
+    const hashedRes = await adapter.handle(
+      "/api/trading/executions/context?from=2026-12-01&to=2026-12-10&account=kiwoom%3A5000000100",
+      init("GET"),
+    );
+    expect(hashedRes.status).toBe(200);
+    const hashedBody = (await hashedRes.json()) as { items: { orderNo: string }[] };
+    expect(hashedBody.items.map((i) => i.orderNo)).toEqual(["ord-h1"]);
   });
 });

@@ -210,23 +210,34 @@ test("공개 모드 매매 복기에서 지난 날 체결·WASM 포렌식·메�
 
     scenario.on((url) => url.pathname === "/api/bars/jump", (request) => {
       const url = new URL(request.url());
+      const dateParam = url.searchParams.get("date") ?? "";
+      const todayIso = new Date(Date.now() + KST_OFFSET_MS).toISOString().slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateParam) || dateParam >= todayIso) {
+        return {
+          status: 400,
+          body: { error: { code: "bad_request", message: `기준일은 오늘보다 이른 날이어야 합니다: ${dateParam}` } },
+        };
+      }
       return {
         body: {
           symbol: url.searchParams.get("symbol") ?? "005930",
           venue: url.searchParams.get("venue") ?? "combined",
           period: url.searchParams.get("period") ?? "1m",
-          date: url.searchParams.get("date") ?? PAST_DAY_COMPACT,
-          bars: url.searchParams.get("date") === PAST_DAY_COMPACT ? SAMPLE_BARS : [],
+          date: dateParam,
+          bars: dateParam === PAST_DAY_ISO ? SAMPLE_BARS : [],
           nextBefore: null,
           unadjustedDays: [],
         },
       };
     });
+    scenario.on((url) => url.pathname === "/api/symbols/005930", () => ({
+      body: { code: "005930", name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true },
+    }));
     scenario.on((url) => url.pathname === "/api/symbols/005930/program-series", () => ({
       body: {
         symbol: "005930",
         period: "1m",
-        state: "ok",
+        state: "ready",
         points: [
           { t: PAST_DAY_START_SEC + 240, netBuyAmountMillionWon: 80, netBuyQty: 1_000, buyAmountMillionWon: 120, sellAmountMillionWon: 40, programSharePct: 12 },
           { t: PAST_DAY_START_SEC + 420, netBuyAmountMillionWon: 240, netBuyQty: 3_000, buyAmountMillionWon: 300, sellAmountMillionWon: 60, programSharePct: 18 },
@@ -332,6 +343,9 @@ test("공용 시세 자료가 없는 날은 체결 목록을 유지하고 포렌
     scenario.on((url) => url.pathname === "/api/bars/jump", () => ({
       status: 404,
       body: { error: { code: "not_found", message: "자료 없음" } },
+    }));
+    scenario.on((url) => url.pathname === "/api/symbols/005930", () => ({
+      body: { code: "005930", name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true },
     }));
     scenario.on((url) => url.pathname === "/api/symbols/005930/program-series", () => ({
       status: 404,

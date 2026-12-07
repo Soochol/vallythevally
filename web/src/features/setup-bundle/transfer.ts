@@ -173,7 +173,7 @@ export function buildImportPreview(parsed: ParsedBundle, existing: ExistingDocum
       for (const item of incoming) {
         const symbol = String(item.body.symbol);
         const symbolDoc = storedMap?.get(symbol) ?? null;
-        if (symbolDoc !== null && !symbolDoc.deleted && item.id in itemsOf(symbolDoc)) {
+        if (symbolDoc !== null && !symbolDoc.deleted && Object.hasOwn(itemsOf(symbolDoc), item.id)) {
           overlapCount += 1;
         }
       }
@@ -205,6 +205,36 @@ export async function inspectImport(parsed: ParsedBundle, deps: BundleTransferDe
   return buildImportPreview(parsed, existing);
 }
 
+interface DrawingMergeResult {
+  readonly body: { readonly items: Record<string, unknown> };
+  readonly writtenCount: number;
+  readonly skippedCount: number;
+  readonly hashItems: readonly HashableDocument[];
+}
+
+function mergeDrawingsForSymbol(
+  baseDoc: StoredDocument | null,
+  symbolItems: readonly SupportedBundleItem[],
+  policy: "skip" | "overwrite",
+): DrawingMergeResult {
+  const merged: Record<string, unknown> = Object.assign(Object.create(null) as Record<string, unknown>, baseDoc !== null && !baseDoc.deleted ? itemsOf(baseDoc) : {});
+  const hashItems: HashableDocument[] = [];
+  let writtenCount = 0;
+  let skippedCount = 0;
+  for (const item of symbolItems) {
+    const exists = Object.hasOwn(merged, item.id);
+    if (exists && policy === "skip") {
+      skippedCount += 1;
+      continue;
+    }
+    const withRev = bodyWithRevision(item.body, item.revision);
+    merged[item.id] = withRev;
+    writtenCount += 1;
+    hashItems.push({ kind: "drawings", id: item.id, body: withRev });
+  }
+  return { body: { items: merged }, writtenCount, skippedCount, hashItems };
+}
+
 interface WriteTask {
   readonly documentKind: SupportedDocumentKind;
   readonly id: string;
@@ -213,6 +243,7 @@ interface WriteTask {
   readonly itemCount: number;
   readonly hashItems: readonly HashableDocument[];
   readonly policy: "skip" | "overwrite";
+  readonly drawingItems?: readonly SupportedBundleItem[];
 }
 
 function buildWritePlan(preview: ImportPreview, policies: OverlapPolicies): {
@@ -241,32 +272,20 @@ function buildWritePlan(preview: ImportPreview, policies: OverlapPolicies): {
       }
       for (const [symbol, symbolItems] of [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b))) {
         const current = storedMap?.get(symbol) ?? null;
-        const merged: Record<string, unknown> = { ...itemsOf(current) };
-        const hashItems: HashableDocument[] = [];
-        let writtenHere = 0;
-        let skippedHere = 0;
-        for (const item of symbolItems) {
-          const exists = item.id in merged;
-          if (exists && policy === "skip") {
-            skippedHere += 1;
-            continue;
-          }
-          const withRev = bodyWithRevision(item.body, item.revision);
-          merged[item.id] = withRev;
-          writtenHere += 1;
-          hashItems.push({ kind: "drawings", id: item.id, body: withRev });
-        }
-        if (skippedHere > 0) addSkipped("drawings", skippedHere);
-        if (writtenHere > 0) {
+        const initial = mergeDrawingsForSymbol(current, symbolItems, policy);
+        if (initial.writtenCount > 0) {
           tasks.push({
             documentKind: "drawings",
             id: symbol,
             initialReadVersion: current?.version ?? 0,
-            body: { items: merged },
-            itemCount: writtenHere,
-            hashItems,
+            body: initial.body,
+            itemCount: initial.writtenCount,
+            hashItems: initial.hashItems,
             policy,
+            drawingItems: symbolItems,
           });
+        } else if (initial.skippedCount > 0) {
+          addSkipped("drawings", initial.skippedCount);
         }
       }
       continue;
@@ -296,9 +315,9 @@ function buildWritePlan(preview: ImportPreview, policies: OverlapPolicies): {
 }
 
 type PutOutcome =
-  | { readonly status: "written" }
-  | { readonly status: "skipped" }
-  | { readonly status: "failed"; readonly reason: string };
+  | { readonly status: "written"; readonly writtenCount: number; readonly skippedCount: number; readonly hashItems: readonly HashableDocument[] }
+  | { readonly status: "skipped"; readonly skippedCount: number }
+  | { readonly status: "failed"; readonly failedCount: number; readonly skippedCount: number; readonly reason: string };
 
 async function putWithThrottle(
   task: WriteTask,
@@ -310,6 +329,10 @@ async function putWithThrottle(
   signal?: AbortSignal,
 ): Promise<PutOutcome> {
   let readVersion = task.initialReadVersion;
+  let body = task.body;
+  let writtenCount = task.itemCount;
+  let skippedCount = task.drawingItems !== undefined ? task.drawingItems.length - task.itemCount : 0;
+  let hashItems = task.hashItems;
   let rateRetries = 0;
   let conflictRetried = false;
 
@@ -325,21 +348,21 @@ async function putWithThrottle(
       res = await fetcher(documentPath(task.documentKind, task.id), {
         method: "PUT",
         headers: { Accept: "application/json", "Content-Type": "application/json" },
-        body: JSON.stringify({ readVersion, body: task.body } satisfies DocumentWrite),
+        body: JSON.stringify({ readVersion, body } satisfies DocumentWrite),
         signal,
       });
     } catch (e) {
       if (signal?.aborted) throw e;
-      return { status: "failed", reason: "서버에 연결하지 못했습니다" };
+      return { status: "failed", failedCount: writtenCount, skippedCount, reason: "서버에 연결하지 못했습니다" };
     }
 
-    if (res.ok) return { status: "written" };
+    if (res.ok) return { status: "written", writtenCount, skippedCount, hashItems };
 
     const err = await readErrorBody(res);
 
     if (res.status === 429 || res.status === 503) {
       if (rateRetries >= MAX_RETRY_ATTEMPTS) {
-        return { status: "failed", reason: err.message };
+        return { status: "failed", failedCount: writtenCount, skippedCount, reason: err.message };
       }
       rateRetries += 1;
       const waitMs = retryWaitMs(res, err.retryAt, nowMs());
@@ -350,20 +373,33 @@ async function putWithThrottle(
 
     if (res.status === 409 && err.code === "version_conflict" && !conflictRetried) {
       const latest = err.latest;
-      if (latest !== null && latest.deleted) {
-        conflictRetried = true;
-        readVersion = latest.version;
-        continue;
-      }
-      if (latest !== null && !latest.deleted) {
-        if (task.policy === "skip") return { status: "skipped" };
+      if (latest !== null) {
+        if (task.drawingItems !== undefined) {
+          const merged = mergeDrawingsForSymbol(latest, task.drawingItems, task.policy);
+          if (merged.writtenCount === 0) {
+            return { status: "skipped", skippedCount: merged.skippedCount };
+          }
+          body = merged.body;
+          writtenCount = merged.writtenCount;
+          skippedCount = merged.skippedCount;
+          hashItems = merged.hashItems;
+          conflictRetried = true;
+          readVersion = latest.version;
+          continue;
+        }
+        if (latest.deleted) {
+          conflictRetried = true;
+          readVersion = latest.version;
+          continue;
+        }
+        if (task.policy === "skip") return { status: "skipped", skippedCount: writtenCount };
         conflictRetried = true;
         readVersion = latest.version;
         continue;
       }
     }
 
-    return { status: "failed", reason: failureReason(res.status, err.code, err.message) };
+    return { status: "failed", failedCount: writtenCount, skippedCount, reason: failureReason(res.status, err.code, err.message) };
   }
 }
 
@@ -387,12 +423,18 @@ export async function executeImport(
   for (const task of tasks) {
     const outcome = await putWithThrottle(task, throttleState, fetcher, sleep, nowMs, writeIntervalMs, deps.signal);
     if (outcome.status === "written") {
-      writtenByKind.set(task.documentKind, (writtenByKind.get(task.documentKind) ?? 0) + task.itemCount);
-      writtenHashables.push(...task.hashItems);
+      writtenByKind.set(task.documentKind, (writtenByKind.get(task.documentKind) ?? 0) + outcome.writtenCount);
+      if (outcome.skippedCount > 0) {
+        skippedByKind.set(task.documentKind, (skippedByKind.get(task.documentKind) ?? 0) + outcome.skippedCount);
+      }
+      writtenHashables.push(...outcome.hashItems);
     } else if (outcome.status === "skipped") {
-      skippedByKind.set(task.documentKind, (skippedByKind.get(task.documentKind) ?? 0) + task.itemCount);
+      skippedByKind.set(task.documentKind, (skippedByKind.get(task.documentKind) ?? 0) + outcome.skippedCount);
     } else {
-      failedByKind.set(task.documentKind, (failedByKind.get(task.documentKind) ?? 0) + task.itemCount);
+      failedByKind.set(task.documentKind, (failedByKind.get(task.documentKind) ?? 0) + outcome.failedCount);
+      if (outcome.skippedCount > 0) {
+        skippedByKind.set(task.documentKind, (skippedByKind.get(task.documentKind) ?? 0) + outcome.skippedCount);
+      }
       failures.push({ documentKind: task.documentKind, id: task.id, reason: outcome.reason });
     }
   }

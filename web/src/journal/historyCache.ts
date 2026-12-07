@@ -3,6 +3,12 @@ import { useAccountStore } from "../stores/account";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 
 export const MAX_CACHED_DAYS_PER_ACCOUNT = 400;
+export const ANONYMOUS_ACCOUNT_BUCKET = "anonymous";
+
+export interface ConfirmedDayBatchEntry {
+  readonly day: string;
+  readonly executions: readonly TradingExecution[];
+}
 
 const DB_NAME = "tikk-journal-history-v1";
 const DB_VERSION = 1;
@@ -21,9 +27,16 @@ export interface JournalHistoryStore {
   get(accountId: string, opaqueAccountRef: string, day: string): Promise<readonly TradingExecution[] | undefined>;
   getMany(accountId: string, opaqueAccountRef: string, days: readonly string[]): Promise<ReadonlyMap<string, readonly TradingExecution[]>>;
   putConfirmed(accountId: string, opaqueAccountRef: string, day: string, today: string, executions: readonly TradingExecution[]): Promise<boolean>;
+  putConfirmedBatch?(accountId: string, opaqueAccountRef: string, entries: readonly ConfirmedDayBatchEntry[], today: string): Promise<number>;
   clearAccount(accountId: string): Promise<void>;
   clearAll(): Promise<void>;
   countForAccount(accountId: string): Promise<number>;
+}
+
+function validExecutions(row: unknown): readonly TradingExecution[] | undefined {
+  if (row === null || typeof row !== "object") return undefined;
+  const candidate = (row as { readonly executions?: unknown }).executions;
+  return Array.isArray(candidate) ? (candidate as readonly TradingExecution[]) : undefined;
 }
 
 export function historyCacheKey(accountId: string, opaqueAccountRef: string, day: string): string {
@@ -80,6 +93,18 @@ export function createMemoryHistoryStore(now: () => number = () => Date.now(), m
       rows.set(entry.key, entry);
       enforceCap(accountId);
       return true;
+    },
+    async putConfirmedBatch(accountId, opaqueAccountRef, entries, today) {
+      let written = 0;
+      const savedAt = now();
+      for (const item of entries) {
+        if (!isConfirmedDay(item.day, today)) continue;
+        const entry = recordOf(accountId, opaqueAccountRef, item.day, item.executions, savedAt);
+        rows.set(entry.key, entry);
+        written += 1;
+      }
+      if (written > 0) enforceCap(accountId);
+      return written;
     },
     async clearAccount(accountId) {
       for (const [key, row] of rows.entries()) {
@@ -151,8 +176,8 @@ export function createIndexedDbHistoryStore(
       if (db === null) return fallback.get(accountId, opaqueAccountRef, day);
       try {
         const tx = db.transaction(STORE_NAME, "readonly");
-        const row = (await requestPromise(tx.objectStore(STORE_NAME).get(historyCacheKey(accountId, opaqueAccountRef, day)))) as CachedDayRecord | undefined;
-        return row?.executions;
+        const row = (await requestPromise(tx.objectStore(STORE_NAME).get(historyCacheKey(accountId, opaqueAccountRef, day)))) as unknown;
+        return validExecutions(row);
       } catch {
         return fallback.get(accountId, opaqueAccountRef, day);
       }
@@ -164,11 +189,12 @@ export function createIndexedDbHistoryStore(
         const tx = db.transaction(STORE_NAME, "readonly");
         const store = tx.objectStore(STORE_NAME);
         const results = await Promise.all(
-          days.map(async (day) => [day, (await requestPromise(store.get(historyCacheKey(accountId, opaqueAccountRef, day)))) as CachedDayRecord | undefined] as const),
+          days.map(async (day) => [day, (await requestPromise(store.get(historyCacheKey(accountId, opaqueAccountRef, day)))) as unknown] as const),
         );
         const out = new Map<string, readonly TradingExecution[]>();
         for (const [day, row] of results) {
-          if (row !== undefined) out.set(day, row.executions);
+          const executions = validExecutions(row);
+          if (executions !== undefined) out.set(day, executions);
         }
         return out;
       } catch {
@@ -193,6 +219,30 @@ export function createIndexedDbHistoryStore(
         return true;
       } catch {
         return fallback.putConfirmed(accountId, opaqueAccountRef, day, today, executions);
+      }
+    },
+    async putConfirmedBatch(accountId, opaqueAccountRef, entries, today) {
+      const confirmed = entries.filter((item) => isConfirmedDay(item.day, today));
+      if (confirmed.length === 0) return 0;
+      const db = await openDb();
+      if (db === null) return fallback.putConfirmedBatch!(accountId, opaqueAccountRef, confirmed, today);
+      try {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        const savedAt = now();
+        for (const item of confirmed) {
+          store.put(recordOf(accountId, opaqueAccountRef, item.day, item.executions, savedAt));
+        }
+        const owned = (await requestPromise(store.index("by_account").getAll(accountId))) as CachedDayRecord[];
+        if (owned.length > maxDays) {
+          owned.sort((a, b) => a.day.localeCompare(b.day) || a.savedAtMs - b.savedAtMs || a.key.localeCompare(b.key));
+          const excess = owned.length - maxDays;
+          for (let i = 0; i < excess; i += 1) store.delete(owned[i]!.key);
+        }
+        await transactionDone(tx);
+        return confirmed.length;
+      } catch {
+        return fallback.putConfirmedBatch!(accountId, opaqueAccountRef, confirmed, today);
       }
     },
     async clearAccount(accountId) {
@@ -248,10 +298,17 @@ export function wireHistoryCacheLifecycle(store: JournalHistoryStore): () => voi
       .filter((value): value is string => value !== null),
   );
 
+  const clearWithAnonymous = (accountId: string | null) => {
+    if (accountId !== null) void store.clearAccount(accountId);
+    void store.clearAccount(ANONYMOUS_ACCOUNT_BUCKET);
+  };
+
   const unsubAccount = useAccountStore.subscribe((state) => {
     const nextId = state.status?.state === "signed_in" && state.status.accountId !== "" ? state.status.accountId : null;
-    if (prevAccountId !== null && prevAccountId !== nextId) {
-      void store.clearAccount(prevAccountId);
+    if (prevAccountId !== nextId) {
+      if (prevAccountId !== null || nextId === null) {
+        clearWithAnonymous(prevAccountId);
+      }
     }
     prevAccountId = nextId;
   });
@@ -263,8 +320,8 @@ export function wireHistoryCacheLifecycle(store: JournalHistoryStore): () => voi
     const removedAccount = [...prevAccounts].some((acc) => !nextAccounts.has(acc));
     prevKeyIds = nextKeyIds;
     prevAccounts = nextAccounts;
-    if ((removedKey || removedAccount) && prevAccountId !== null) {
-      void store.clearAccount(prevAccountId);
+    if (removedKey || removedAccount) {
+      clearWithAnonymous(prevAccountId);
     }
   });
 
@@ -281,6 +338,10 @@ export function journalHistoryCache(): JournalHistoryStore {
     wireHistoryCacheLifecycle(sharedStore);
   }
   return sharedStore;
+}
+
+export function initJournalHistoryCacheLifecycle(): void {
+  void journalHistoryCache();
 }
 
 export function clearJournalHistoryAccount(accountId: string): Promise<void> {

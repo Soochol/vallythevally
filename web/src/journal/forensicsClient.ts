@@ -25,7 +25,6 @@ function abortError(): Error {
 
 export function createForensicsClient(makeWorker: () => ForensicsWorkerLike): ForensicsClient {
   let worker: ForensicsWorkerLike | null = null;
-  let fatalMessage: string | null = null;
   let latestId = 0;
   const pending = new Map<number, PendingJob>();
 
@@ -37,8 +36,18 @@ export function createForensicsClient(makeWorker: () => ForensicsWorkerLike): Fo
     run(job);
   };
 
+  const resetWorker = () => {
+    const active = worker;
+    worker = null;
+    if (active !== null) {
+      active.onmessage = null;
+      active.onerror = null;
+      active.terminate();
+    }
+  };
+
   const failAll = (message: string) => {
-    fatalMessage = message;
+    resetWorker();
     for (const id of [...pending.keys()]) {
       settle(id, (job) => job.reject(new Error(message)));
     }
@@ -67,7 +76,6 @@ export function createForensicsClient(makeWorker: () => ForensicsWorkerLike): Fo
   return {
     compute(input, signal) {
       if (signal?.aborted) return Promise.reject(abortError());
-      if (fatalMessage !== null) return Promise.reject(new Error(fatalMessage));
       for (const id of [...pending.keys()]) {
         settle(id, (job) => job.reject(abortError()));
       }
@@ -90,8 +98,7 @@ export function createForensicsClient(makeWorker: () => ForensicsWorkerLike): Fo
       for (const id of [...pending.keys()]) {
         settle(id, (job) => job.reject(abortError()));
       }
-      worker?.terminate();
-      worker = null;
+      resetWorker();
     },
   };
 }
