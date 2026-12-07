@@ -16,7 +16,6 @@ const MAX_SERIES_DAYS: usize = 20;
 const RATIO_WINDOW: usize = 10;
 const MOMENTUM_WINDOW: usize = 5;
 const TRAIL_POINTS: usize = 5;
-const MAX_ENTITIES: usize = 12;
 const STD_EPSILON: f64 = 1e-9;
 
 pub fn classify_quadrant(rs_ratio: f64, rs_momentum: f64) -> MarketOverviewRrgQuadrant {
@@ -271,7 +270,7 @@ fn build_theme_series(
             points,
         });
     }
-    sort_and_cap_series(&mut out);
+    sort_series(&mut out);
     out
 }
 
@@ -327,45 +326,60 @@ fn build_sector_series(
         MarketOverviewScope::Kospi => &[Market::Kospi],
         MarketOverviewScope::Kosdaq => &[Market::Kosdaq],
     };
-    let mut rows: Vec<&MarketOverviewSector> = Vec::new();
+    let mut rows: Vec<(Market, &MarketOverviewSector)> = Vec::new();
     for &market in markets {
         if let Some(card) = board.body.market(market).sectors.as_ref()
             && let MarketOverviewPart::Ok { value } = &card.sectors
         {
-            rows.extend(value.iter().filter(|sector| is_tracked_sector(market, &sector.code)));
+            rows.extend(
+                value
+                    .iter()
+                    .filter(|sector| is_tracked_sector(market, &sector.code))
+                    .map(|sector| (market, sector)),
+            );
         }
     }
     if rows.is_empty() {
         return Vec::new();
     }
-    let rates: Vec<f64> = rows.iter().map(|s| if s.change_rate.is_finite() { s.change_rate } else { 0.0 }).collect();
+    let rates: Vec<f64> = rows.iter().map(|(_, s)| if s.change_rate.is_finite() { s.change_rate } else { 0.0 }).collect();
     let mut out = Vec::with_capacity(rows.len());
-    for (sector, &rate) in rows.iter().zip(&rates) {
+    for ((market, sector), &rate) in rows.iter().zip(&rates) {
         let rs_ratio = z_centered_100(&rates, rate);
         let rs_momentum = 100.0;
         out.push(MarketOverviewRrgSeries {
             code: sector.code.clone(),
-            name: sector.name.clone(),
+            name: scoped_sector_name(scope, *market, &sector.name),
             quadrant: classify_quadrant(rs_ratio, rs_momentum),
             change_rate: rate,
             member_count: 0,
             points: vec![MarketOverviewRrgPoint { date: api::KstDate(date), rs_ratio, rs_momentum }],
         });
     }
-    sort_and_cap_series(&mut out);
+    sort_series(&mut out);
     out
+}
+
+fn scoped_sector_name(scope: MarketOverviewScope, market: Market, name: &str) -> String {
+    if scope != MarketOverviewScope::All {
+        return name.to_owned();
+    }
+    let prefix = match market {
+        Market::Kospi => "코스피",
+        Market::Kosdaq => "코스닥",
+    };
+    if name.starts_with(prefix) { name.to_owned() } else { format!("{prefix} {name}") }
 }
 
 fn distance_from_center(series: &MarketOverviewRrgSeries) -> f64 {
     series.points.last().map_or(0.0, |pt| ((pt.rs_ratio - 100.0).powi(2) + (pt.rs_momentum - 100.0).powi(2)).sqrt())
 }
 
-fn sort_and_cap_series(series: &mut Vec<MarketOverviewRrgSeries>) {
+fn sort_series(series: &mut [MarketOverviewRrgSeries]) {
     series.sort_by(|a, b| {
         distance_from_center(b)
             .total_cmp(&distance_from_center(a))
             .then_with(|| b.change_rate.abs().total_cmp(&a.change_rate.abs()))
             .then_with(|| a.code.cmp(&b.code))
     });
-    series.truncate(MAX_ENTITIES);
 }

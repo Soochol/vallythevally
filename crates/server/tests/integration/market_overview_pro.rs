@@ -947,7 +947,7 @@ fn derive_pro_card_over_2600_stocks_and_100_themes_is_correct_and_fast() {
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
     match card.rrg {
         MarketOverviewPart::Ok { value } => {
-            assert_eq!(value.themes.len(), 12);
+            assert_eq!(value.themes.len(), 100);
             assert!(value.themes.iter().all(|s| s.points.len() == 5));
         }
         MarketOverviewPart::Failed { error } => panic!("rrg failed: {error:?}"),
@@ -1681,4 +1681,92 @@ async fn rrg_sectors_excludes_bundle_and_unknown_indices_from_shared_board() {
     for excluded in ["002", "027", "106", "150", "999", "998"] {
         assert!(!codes.contains(&excluded), "{excluded}는 RRG 업종에서 제외돼야 한다");
     }
+}
+
+#[tokio::test]
+async fn rrg_returns_all_thirty_themes_sorted_and_prefixes_sector_names_only_for_all_scope() {
+    let today = day(2026, 11, 9);
+    let days = trading_days_ending(today, 20);
+    let mut listed = Vec::with_capacity(30);
+    let mut bars = Vec::with_capacity(30);
+    let mut themes = Vec::with_capacity(30);
+    for idx in 0..30usize {
+        let code = format!("{:06}", 100_000 + idx);
+        listed.push(listing(&code, &format!("종목{idx:02}"), Market::Kospi, 1_000_000, vec![]));
+        let mut closes = vec![10_000u64; 20];
+        let drift = (idx as i64) - 14;
+        for (d, slot) in closes.iter_mut().enumerate().skip(10) {
+            let step = (d as i64 - 9) * drift * 35;
+            *slot = (10_000i64 + step).max(1_000) as u64;
+        }
+        bars.push(bar_series(&code, &days, &closes));
+        themes.push(ThemeEntry { code: format!("T{idx:03}"), name: format!("합성테마{idx:02}"), members: vec![code] });
+    }
+    let h = Harness::start(at(today, 10, 0, 0), listed, bars).await;
+    write_themes(&h.shared, today, AS_OF, themes);
+    let sector_row = |code: &str, name: &str, rate: f64| MarketOverviewSector {
+        code: code.into(),
+        name: name.into(),
+        level: 1000.0,
+        change_rate: rate,
+        trade_value_eok: 400.0,
+        part_of: None,
+    };
+    write_overview_sectors(
+        &h.shared,
+        today,
+        AS_OF,
+        vec![sector_row("008", "화학", 2.4), sector_row("013", "전기/전자", -1.1)],
+        vec![sector_row("119", "화학", 1.9), sector_row("129", "IT 서비스", 0.5)],
+    );
+    h.poll().await;
+
+    let (status, all) = h.get("/api/market-overview/pro?scope=all").await;
+    assert_eq!(status, 200, "{all}");
+    let all_themes = all["rrg"]["value"]["themes"].as_array().unwrap();
+    assert_eq!(all_themes.len(), 30);
+
+    let dist_of = |entry: &Value| {
+        let last = entry["points"].as_array().unwrap().last().unwrap();
+        let rx = last["rsRatio"].as_f64().unwrap() - 100.0;
+        let ry = last["rsMomentum"].as_f64().unwrap() - 100.0;
+        (rx * rx + ry * ry).sqrt()
+    };
+    for pair in all_themes.windows(2) {
+        let da = dist_of(&pair[0]);
+        let db = dist_of(&pair[1]);
+        if (da - db).abs() > 1e-9 {
+            assert!(da > db, "dist order violated: {da} vs {db}");
+        } else {
+            let ra = pair[0]["changeRate"].as_f64().unwrap().abs();
+            let rb = pair[1]["changeRate"].as_f64().unwrap().abs();
+            if (ra - rb).abs() > 1e-9 {
+                assert!(ra > rb, "rate tie-break violated: {ra} vs {rb}");
+            } else {
+                assert!(pair[0]["code"].as_str().unwrap() <= pair[1]["code"].as_str().unwrap());
+            }
+        }
+    }
+
+    let all_sectors = all["rrg"]["value"]["sectors"].as_array().unwrap();
+    fn by_code(items: &[Value]) -> HashMap<&str, &str> {
+        items.iter().map(|s| (s["code"].as_str().unwrap(), s["name"].as_str().unwrap())).collect()
+    }
+    let all_map = by_code(all_sectors);
+    assert_eq!(all_map.get("008").copied(), Some("코스피 화학"));
+    assert_eq!(all_map.get("013").copied(), Some("코스피 전기/전자"));
+    assert_eq!(all_map.get("119").copied(), Some("코스닥 화학"));
+    assert_eq!(all_map.get("129").copied(), Some("코스닥 IT 서비스"));
+
+    let (status, kospi) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status, 200, "{kospi}");
+    let kospi_map = by_code(kospi["rrg"]["value"]["sectors"].as_array().unwrap());
+    assert_eq!(kospi_map.get("008").copied(), Some("화학"));
+    assert_eq!(kospi_map.get("013").copied(), Some("전기/전자"));
+
+    let (status, kosdaq) = h.get("/api/market-overview/pro?scope=kosdaq").await;
+    assert_eq!(status, 200, "{kosdaq}");
+    let kosdaq_map = by_code(kosdaq["rrg"]["value"]["sectors"].as_array().unwrap());
+    assert_eq!(kosdaq_map.get("119").copied(), Some("화학"));
+    assert_eq!(kosdaq_map.get("129").copied(), Some("IT 서비스"));
 }

@@ -1,6 +1,8 @@
 import type { Page } from "@playwright/test";
 import type { MarketOverviewProCard } from "../src/api/generated/MarketOverviewProCard";
-import { marketOverviewBaseline } from "./fixtures/market-data";
+import type { MarketOverviewRrgQuadrant } from "../src/api/generated/MarketOverviewRrgQuadrant";
+import type { MarketOverviewRrgSeries } from "../src/api/generated/MarketOverviewRrgSeries";
+import { marketOverviewBaseline, marketOverviewScopedCalls } from "./fixtures/market-data";
 import { expect, test } from "./harness";
 
 const main = (page: Page) => page.getByRole("main", { name: "시장 종합", exact: true });
@@ -56,6 +58,27 @@ test("RRG 테마 궤적은 날짜 순으로 굵어지고 마지막 선분이 사
   await expect(rrg.locator(".mk-rrg-series")).toHaveCount(4);
   await expect(rrg.locator(".mk-rrg-arrow")).toHaveCount(4);
   await expect(rrg.locator(".mk-rrg-head")).toHaveCount(0);
+
+  const labelOverlapsPill = await rrg.locator(".mk-rrg-svg").evaluate((svg) => {
+    const pills = Array.from(svg.querySelectorAll(".mk-rrg-quad-pill rect")).map((el) => el.getBoundingClientRect());
+    const labels = Array.from(svg.querySelectorAll(".mk-rrg-node-label")).map((el) => ({
+      text: el.textContent ?? "",
+      rect: el.getBoundingClientRect(),
+    }));
+    const hits: string[] = [];
+    for (const label of labels) {
+      for (const pill of pills) {
+        const overlap =
+          label.rect.left < pill.right &&
+          label.rect.right > pill.left &&
+          label.rect.top < pill.bottom &&
+          label.rect.bottom > pill.top;
+        if (overlap) hits.push(label.text);
+      }
+    }
+    return hits;
+  });
+  expect(labelOverlapsPill).toEqual([]);
 });
 
 test("점이 하나뿐인 업종 계열은 화살표 대신 머리 동그라미를 그린다", async ({ page, scenario }) => {
@@ -103,4 +126,99 @@ test("궤적에 올리면 그래프의 활성 표시가 켜지고 읽기 칸이 
   await expect(svg).toHaveAttribute("data-has-active", "true");
   await expect(tip).toContainText("바이오 신약");
   await expect(rrg.locator('.mk-rrg-series[data-code="304"]')).toHaveAttribute("data-active", "true");
+});
+
+function syntheticThemes(count: number): MarketOverviewRrgSeries[] {
+  const dates = ["2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06", "2026-11-09"];
+  const classify = (rx: number, ry: number): MarketOverviewRrgQuadrant => {
+    if (rx >= 100 && ry >= 100) return "leading";
+    if (rx >= 100) return "weakening";
+    if (ry >= 100) return "improving";
+    return "lagging";
+  };
+  return Array.from({ length: count }, (_, idx) => {
+    const radius = 2.2 - (idx / count) * 1.85;
+    const angle = (idx * 2.399963) % (Math.PI * 2);
+    const points = dates.map((date, step) => {
+      const a = angle - (4 - step) * 0.12;
+      const r = radius * (0.72 + step * 0.07);
+      return {
+        date,
+        rsRatio: Number((100 + Math.cos(a) * r).toFixed(3)),
+        rsMomentum: Number((100 + Math.sin(a) * r).toFixed(3)),
+      };
+    });
+    const last = points[points.length - 1]!;
+    return {
+      code: `T${String(idx + 1).padStart(3, "0")}`,
+      name: `합성테마 ${String(idx + 1).padStart(2, "0")}`,
+      quadrant: classify(last.rsRatio, last.rsMomentum),
+      changeRate: Number((((idx % 11) - 5) * 0.45).toFixed(2)),
+      memberCount: 10 + (idx % 9),
+      points,
+    };
+  });
+}
+
+test("테마 60개에서 상위 12 궤적과 나머지 48 흐린 점을 그리고 30·전체 전환과 점 클릭이 재요청 없이 동작한다", async ({
+  page,
+  scenario,
+}) => {
+  const base = marketOverviewBaseline(
+    new URL("http://host/api/market-overview/pro?scope=all"),
+    "GET",
+  )!.body as MarketOverviewProCard;
+  if (base.rrg.status !== "ok") throw new Error("expected ok rrg fixture");
+  const sixty = syntheticThemes(60);
+  scenario.reply((url) => url.pathname === "/api/market-overview/pro", {
+    body: {
+      ...base,
+      rrg: {
+        status: "ok",
+        value: {
+          ...base.rrg.value,
+          themes: sixty,
+        },
+      },
+    },
+  });
+
+  await page.goto("/market");
+  const rrg = await revealRrg(page);
+
+  await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(12);
+  await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(48);
+  await expect(rrg.locator(".mk-rrg-chip")).toHaveCount(60);
+
+  const trailCtl = rrg.getByRole("group", { name: "궤적 표시" });
+  await expect(trailCtl).toBeVisible();
+
+  const ticksBefore = await rrg.locator(".mk-rrg-tick").allTextContents();
+  expect(marketOverviewScopedCalls(scenario, "pro", "all")).toBe(1);
+
+  await trailCtl.getByRole("button", { name: "30", exact: true }).click();
+  await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(30);
+  await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(30);
+  await expect(rrg.locator(".mk-rrg-tick")).toHaveText(ticksBefore);
+  expect(marketOverviewScopedCalls(scenario, "pro", "all")).toBe(1);
+
+  await trailCtl.getByRole("button", { name: "전체", exact: true }).click();
+  await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(60);
+  await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(0);
+  expect(marketOverviewScopedCalls(scenario, "pro", "all")).toBe(1);
+
+  await trailCtl.getByRole("button", { name: "상위 12", exact: true }).click();
+  await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(12);
+  await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(48);
+
+  const targetRest = rrg.locator('.mk-rrg-rest[data-code="T040"]');
+  await targetRest.click();
+  await expect(rrg.locator('.mk-rrg-series[data-code="T040"]')).toBeVisible();
+  await expect(rrg.locator('.mk-rrg-chip[data-code="T040"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(13);
+  await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(47);
+  expect(marketOverviewScopedCalls(scenario, "pro", "all")).toBe(1);
+
+  await rrg.getByRole("group", { name: "RRG 대상" }).getByRole("button", { name: "업종" }).click();
+  await expect(trailCtl).toHaveCount(0);
 });

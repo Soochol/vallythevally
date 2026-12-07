@@ -1,4 +1,5 @@
 import {
+  memo,
   useCallback,
   useMemo,
   useState,
@@ -24,15 +25,22 @@ import {
   rrgQuadrantLabel,
   type Point2D,
 } from "./proFormat";
-import { RrgSeriesMark, type PlacedLabel } from "./RrgSeriesMark";
+import {
+  RRG_PAD_B,
+  RRG_PAD_L,
+  RRG_PAD_R,
+  RRG_PAD_T,
+  RRG_SVG_H,
+  RRG_SVG_W,
+  RRG_TRAIL_THRESHOLD,
+  pickTrailCodes,
+  placeNodeLabels,
+  resolveActiveLabel,
+  type RrgTrailLimit,
+} from "./rrgPlotModel";
+import { RrgSeriesMark } from "./RrgSeriesMark";
 
 const RRG_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-rrg)" } as const;
-const SVG_W = 760;
-const SVG_H = 460;
-const PAD_L = 56;
-const PAD_R = 26;
-const PAD_T = 26;
-const PAD_B = 46;
 
 export interface RrgPinRequest {
   code: string;
@@ -40,10 +48,17 @@ export interface RrgPinRequest {
 }
 
 type QuadrantFilter = "all" | MarketOverviewRrgQuadrant;
+type TrailLimitOption = "12" | "30" | "all";
 
 const RRG_MODES: readonly SegmentedOption<RrgMode>[] = [
   { value: "themes", label: "테마" },
   { value: "sectors", label: "업종" },
+];
+
+const TRAIL_LIMIT_OPTIONS: readonly SegmentedOption<TrailLimitOption>[] = [
+  { value: "12", label: "상위 12" },
+  { value: "30", label: "30" },
+  { value: "all", label: "전체" },
 ];
 
 const QUADRANT_FILTERS: readonly { id: QuadrantFilter; label: string }[] = [
@@ -54,25 +69,50 @@ const QUADRANT_FILTERS: readonly { id: QuadrantFilter; label: string }[] = [
   { id: "lagging", label: "소외" },
 ];
 
-interface LabelBox {
-  x1: number;
-  x2: number;
-  y1: number;
-  y2: number;
+function parseTrailLimit(value: TrailLimitOption): RrgTrailLimit {
+  if (value === "12") return 12;
+  if (value === "30") return 30;
+  return "all";
 }
 
-function overlaps(a: LabelBox, b: LabelBox): boolean {
-  return a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+function formatTrailLimit(limit: RrgTrailLimit): TrailLimitOption {
+  return limit === "all" ? "all" : (String(limit) as TrailLimitOption);
 }
+
+interface RestDotEntry {
+  code: string;
+  quadrant: MarketOverviewRrgQuadrant;
+  cx: number;
+  cy: number;
+}
+
+const RrgRestDots = memo(function RrgRestDots({ dots }: { dots: readonly RestDotEntry[] }) {
+  if (dots.length === 0) return null;
+  return (
+    <g className="mk-rrg-rest-layer">
+      {dots.map((dot) => (
+        <circle
+          key={dot.code}
+          className="mk-rrg-rest"
+          data-code={dot.code}
+          data-quadrant={dot.quadrant}
+          cx={dot.cx}
+          cy={dot.cy}
+          r={2.6}
+        />
+      ))}
+    </g>
+  );
+});
 
 function projectPlotPoint(
   point: { rsRatio: number; rsMomentum: number },
   bounds: ReturnType<typeof computeRrgBounds>,
 ): Point2D {
-  const innerW = SVG_W - PAD_L - PAD_R;
-  const innerH = SVG_H - PAD_T - PAD_B;
+  const innerW = RRG_SVG_W - RRG_PAD_L - RRG_PAD_R;
+  const innerH = RRG_SVG_H - RRG_PAD_T - RRG_PAD_B;
   const raw = projectRrgPoint(point, bounds, innerW, innerH, 0);
-  return { x: PAD_L + raw.x, y: PAD_T + raw.y };
+  return { x: RRG_PAD_L + raw.x, y: RRG_PAD_T + raw.y };
 }
 
 function integerTicks(min: number, max: number): number[] {
@@ -94,64 +134,6 @@ function codeFromTarget(target: EventTarget | null): string | null {
   return target.closest("[data-code]")?.getAttribute("data-code") ?? null;
 }
 
-const QUADRANT_BADGE_BOXES: readonly LabelBox[] = [
-  { x1: PAD_L + 6, x2: PAD_L + 118, y1: PAD_T + 6, y2: PAD_T + 36 },
-  { x1: SVG_W - PAD_R - 110, x2: SVG_W - PAD_R - 6, y1: PAD_T + 6, y2: PAD_T + 36 },
-  { x1: PAD_L + 6, x2: PAD_L + 110, y1: SVG_H - PAD_B - 36, y2: SVG_H - PAD_B - 6 },
-  { x1: SVG_W - PAD_R - 122, x2: SVG_W - PAD_R - 6, y1: SVG_H - PAD_B - 36, y2: SVG_H - PAD_B - 6 },
-];
-
-function placeNodeLabels(
-  entries: readonly { series: MarketOverviewRrgSeries; head: Point2D }[],
-  center: Point2D,
-): Map<string, PlacedLabel> {
-  const placed: LabelBox[] = [
-    ...QUADRANT_BADGE_BOXES,
-    { x1: center.x - 19, x2: center.x + 19, y1: center.y - 13, y2: center.y + 13 },
-  ];
-  const positions = new Map<string, PlacedLabel>();
-  const ordered = [...entries].sort(
-    (a, b) => Math.abs(b.series.changeRate) - Math.abs(a.series.changeRate),
-  );
-  for (const entry of ordered) {
-    const { series, head } = entry;
-    const width = Math.max(44, series.name.length * 11 + 14);
-    const candidates: { label: PlacedLabel; box: LabelBox }[] = [
-      {
-        label: { x: head.x + 12, y: head.y + 4, anchor: "start" },
-        box: { x1: head.x + 10, x2: head.x + 10 + width, y1: head.y - 10, y2: head.y + 8 },
-      },
-      {
-        label: { x: head.x - 12, y: head.y + 4, anchor: "end" },
-        box: { x1: head.x - 10 - width, x2: head.x - 10, y1: head.y - 10, y2: head.y + 8 },
-      },
-      {
-        label: { x: head.x, y: head.y - 14, anchor: "middle" },
-        box: { x1: head.x - width / 2, x2: head.x + width / 2, y1: head.y - 28, y2: head.y - 10 },
-      },
-      {
-        label: { x: head.x, y: head.y + 22, anchor: "middle" },
-        box: { x1: head.x - width / 2, x2: head.x + width / 2, y1: head.y + 8, y2: head.y + 26 },
-      },
-    ];
-    for (const candidate of candidates) {
-      const { box, label } = candidate;
-      const inBounds =
-        box.x1 >= PAD_L + 4 &&
-        box.x2 <= SVG_W - PAD_R - 4 &&
-        box.y1 >= PAD_T + 4 &&
-        box.y2 <= SVG_H - PAD_B - 4;
-      if (!inBounds) continue;
-      if (!placed.some((other) => overlaps(box, other))) {
-        placed.push(box);
-        positions.set(series.code, label);
-        break;
-      }
-    }
-  }
-  return positions;
-}
-
 function RrgPlot({
   seriesList,
   externalPin,
@@ -162,6 +144,7 @@ function RrgPlot({
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
   const [localPin, setLocalPin] = useState<{ code: string | null; afterSeq: number }>({ code: null, afterSeq: 0 });
   const [localFilter, setLocalFilter] = useState<{ value: QuadrantFilter; afterSeq: number }>({ value: "all", afterSeq: 0 });
+  const [userTrailLimit, setUserTrailLimit] = useState<RrgTrailLimit | null>(null);
 
   const extSeq = externalPin?.seq ?? 0;
   const hasExternalMatch =
@@ -170,6 +153,9 @@ function RrgPlot({
     hasExternalMatch && extSeq > localPin.afterSeq ? externalPin.code : localPin.code;
   const quadrantFilter: QuadrantFilter =
     hasExternalMatch && extSeq > localFilter.afterSeq ? "all" : localFilter.value;
+
+  const showTrailLimit = seriesList.length > RRG_TRAIL_THRESHOLD;
+  const trailLimit: RrgTrailLimit = showTrailLimit ? (userTrailLimit ?? 12) : "all";
 
   const plotList = useMemo(() => {
     if (quadrantFilter === "all") return seriesList;
@@ -195,10 +181,49 @@ function RrgPlot({
     [plotList, bounds],
   );
 
-  const labelPositions = useMemo(
-    () => placeNodeLabels(projectedEntries, center),
-    [projectedEntries, center],
+  const baseTrailCodes = useMemo(
+    () => pickTrailCodes(plotList, trailLimit, pinnedCode, null),
+    [plotList, trailLimit, pinnedCode],
   );
+
+  const hoveredRestCode =
+    hoveredCode !== null && !baseTrailCodes.has(hoveredCode) ? hoveredCode : null;
+
+  const trailCodes = useMemo(
+    () =>
+      hoveredRestCode === null
+        ? baseTrailCodes
+        : pickTrailCodes(plotList, trailLimit, pinnedCode, hoveredRestCode),
+    [baseTrailCodes, plotList, trailLimit, pinnedCode, hoveredRestCode],
+  );
+
+  const baseTrailEntries = useMemo(
+    () => projectedEntries.filter((entry) => baseTrailCodes.has(entry.series.code)),
+    [projectedEntries, baseTrailCodes],
+  );
+
+  const labelPositions = useMemo(
+    () => placeNodeLabels(baseTrailEntries, center),
+    [baseTrailEntries, center],
+  );
+
+  const { trailEntries, restDots } = useMemo(() => {
+    const trails: typeof projectedEntries = [];
+    const rest: RestDotEntry[] = [];
+    for (const entry of projectedEntries) {
+      if (trailCodes.has(entry.series.code)) {
+        trails.push(entry);
+      } else {
+        rest.push({
+          code: entry.series.code,
+          quadrant: entry.series.quadrant,
+          cx: entry.head.x,
+          cy: entry.head.y,
+        });
+      }
+    }
+    return { trailEntries: trails, restDots: rest };
+  }, [projectedEntries, trailCodes]);
 
   const togglePin = useCallback(
     (code: string) => {
@@ -289,7 +314,7 @@ function RrgPlot({
       <div className="mk-rrg-plot-wrap">
         <svg
           className="mk-rrg-svg"
-          viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+          viewBox={`0 0 ${RRG_SVG_W} ${RRG_SVG_H}`}
           data-has-active={activeCode !== null ? "true" : "false"}
           role="img"
           aria-label={`로테이션 RRG 4분면 그래프 ${plotList.length}개 궤적`}
@@ -300,17 +325,17 @@ function RrgPlot({
           onClick={handleClick}
           onKeyDown={handleSvgKeyDown}
         >
-          <rect className="mk-rrg-bg" data-quadrant="improving" x={PAD_L} y={PAD_T} width={center.x - PAD_L} height={center.y - PAD_T} />
-          <rect className="mk-rrg-bg" data-quadrant="leading" x={center.x} y={PAD_T} width={SVG_W - PAD_R - center.x} height={center.y - PAD_T} />
-          <rect className="mk-rrg-bg" data-quadrant="lagging" x={PAD_L} y={center.y} width={center.x - PAD_L} height={SVG_H - PAD_B - center.y} />
-          <rect className="mk-rrg-bg" data-quadrant="weakening" x={center.x} y={center.y} width={SVG_W - PAD_R - center.x} height={SVG_H - PAD_B - center.y} />
+          <rect className="mk-rrg-bg" data-quadrant="improving" x={RRG_PAD_L} y={RRG_PAD_T} width={center.x - RRG_PAD_L} height={center.y - RRG_PAD_T} />
+          <rect className="mk-rrg-bg" data-quadrant="leading" x={center.x} y={RRG_PAD_T} width={RRG_SVG_W - RRG_PAD_R - center.x} height={center.y - RRG_PAD_T} />
+          <rect className="mk-rrg-bg" data-quadrant="lagging" x={RRG_PAD_L} y={center.y} width={center.x - RRG_PAD_L} height={RRG_SVG_H - RRG_PAD_B - center.y} />
+          <rect className="mk-rrg-bg" data-quadrant="weakening" x={center.x} y={center.y} width={RRG_SVG_W - RRG_PAD_R - center.x} height={RRG_SVG_H - RRG_PAD_B - center.y} />
 
           {xTicks.map((tick) => {
             const x = projectPlotPoint({ rsRatio: tick, rsMomentum: 100 }, bounds).x;
             return (
               <g key={`xt-${tick}`}>
-                {tick !== 100 && <line className="mk-rrg-grid" x1={x} y1={PAD_T} x2={x} y2={SVG_H - PAD_B} />}
-                <text className="mk-rrg-tick mk-num" data-base={tick === 100 ? "true" : undefined} x={x} y={SVG_H - PAD_B + 16} textAnchor="middle">
+                {tick !== 100 && <line className="mk-rrg-grid" x1={x} y1={RRG_PAD_T} x2={x} y2={RRG_SVG_H - RRG_PAD_B} />}
+                <text className="mk-rrg-tick mk-num" data-base={tick === 100 ? "true" : undefined} x={x} y={RRG_SVG_H - RRG_PAD_B + 16} textAnchor="middle">
                   {tick}
                 </text>
               </g>
@@ -320,17 +345,17 @@ function RrgPlot({
             const y = projectPlotPoint({ rsRatio: 100, rsMomentum: tick }, bounds).y;
             return (
               <g key={`yt-${tick}`}>
-                {tick !== 100 && <line className="mk-rrg-grid" x1={PAD_L} y1={y} x2={SVG_W - PAD_R} y2={y} />}
-                <text className="mk-rrg-tick mk-num" data-base={tick === 100 ? "true" : undefined} x={PAD_L - 10} y={y + 4} textAnchor="end">
+                {tick !== 100 && <line className="mk-rrg-grid" x1={RRG_PAD_L} y1={y} x2={RRG_SVG_W - RRG_PAD_R} y2={y} />}
+                <text className="mk-rrg-tick mk-num" data-base={tick === 100 ? "true" : undefined} x={RRG_PAD_L - 10} y={y + 4} textAnchor="end">
                   {tick}
                 </text>
               </g>
             );
           })}
 
-          <rect className="mk-rrg-frame" x={PAD_L} y={PAD_T} width={SVG_W - PAD_L - PAD_R} height={SVG_H - PAD_T - PAD_B} />
-          <line className="mk-rrg-axis" x1={center.x} y1={PAD_T} x2={center.x} y2={SVG_H - PAD_B} />
-          <line className="mk-rrg-axis" x1={PAD_L} y1={center.y} x2={SVG_W - PAD_R} y2={center.y} />
+          <rect className="mk-rrg-frame" x={RRG_PAD_L} y={RRG_PAD_T} width={RRG_SVG_W - RRG_PAD_L - RRG_PAD_R} height={RRG_SVG_H - RRG_PAD_T - RRG_PAD_B} />
+          <line className="mk-rrg-axis" x1={center.x} y1={RRG_PAD_T} x2={center.x} y2={RRG_SVG_H - RRG_PAD_B} />
+          <line className="mk-rrg-axis" x1={RRG_PAD_L} y1={center.y} x2={RRG_SVG_W - RRG_PAD_R} y2={center.y} />
 
           <g className="mk-rrg-origin" aria-hidden="true">
             <rect x={center.x - 15} y={center.y - 9} width={30} height={18} rx={2} />
@@ -338,34 +363,42 @@ function RrgPlot({
           </g>
 
           <g className="mk-rrg-quad-pill" data-quadrant="improving">
-            <rect x={PAD_L + 10} y={PAD_T + 10} width={104} height={22} rx={2} />
-            <text className="mk-rrg-quad-text" data-quadrant="improving" x={PAD_L + 62} y={PAD_T + 25} textAnchor="middle">개선 Improving</text>
+            <rect x={RRG_PAD_L + 10} y={RRG_PAD_T + 10} width={104} height={22} rx={2} />
+            <text className="mk-rrg-quad-text" data-quadrant="improving" x={RRG_PAD_L + 62} y={RRG_PAD_T + 25} textAnchor="middle">개선 Improving</text>
           </g>
           <g className="mk-rrg-quad-pill" data-quadrant="leading">
-            <rect x={SVG_W - PAD_R - 106} y={PAD_T + 10} width={96} height={22} rx={2} />
-            <text className="mk-rrg-quad-text" data-quadrant="leading" x={SVG_W - PAD_R - 58} y={PAD_T + 25} textAnchor="middle">주도 Leading</text>
+            <rect x={RRG_SVG_W - RRG_PAD_R - 106} y={RRG_PAD_T + 10} width={96} height={22} rx={2} />
+            <text className="mk-rrg-quad-text" data-quadrant="leading" x={RRG_SVG_W - RRG_PAD_R - 58} y={RRG_PAD_T + 25} textAnchor="middle">주도 Leading</text>
           </g>
           <g className="mk-rrg-quad-pill" data-quadrant="lagging">
-            <rect x={PAD_L + 10} y={SVG_H - PAD_B - 32} width={96} height={22} rx={2} />
-            <text className="mk-rrg-quad-text" data-quadrant="lagging" x={PAD_L + 58} y={SVG_H - PAD_B - 17} textAnchor="middle">소외 Lagging</text>
+            <rect x={RRG_PAD_L + 10} y={RRG_SVG_H - RRG_PAD_B - 32} width={96} height={22} rx={2} />
+            <text className="mk-rrg-quad-text" data-quadrant="lagging" x={RRG_PAD_L + 58} y={RRG_SVG_H - RRG_PAD_B - 17} textAnchor="middle">소외 Lagging</text>
           </g>
           <g className="mk-rrg-quad-pill" data-quadrant="weakening">
-            <rect x={SVG_W - PAD_R - 118} y={SVG_H - PAD_B - 32} width={108} height={22} rx={2} />
-            <text className="mk-rrg-quad-text" data-quadrant="weakening" x={SVG_W - PAD_R - 64} y={SVG_H - PAD_B - 17} textAnchor="middle">약화 Weakening</text>
+            <rect x={RRG_SVG_W - RRG_PAD_R - 118} y={RRG_SVG_H - RRG_PAD_B - 32} width={108} height={22} rx={2} />
+            <text className="mk-rrg-quad-text" data-quadrant="weakening" x={RRG_SVG_W - RRG_PAD_R - 64} y={RRG_SVG_H - RRG_PAD_B - 17} textAnchor="middle">약화 Weakening</text>
           </g>
 
-          <text className="mk-rrg-axis-caption" x={(PAD_L + SVG_W - PAD_R) / 2} y={SVG_H - 10} textAnchor="middle">RS-Ratio (상대강도 · 100 기준)</text>
-          <text className="mk-rrg-axis-caption" x={16} y={(PAD_T + SVG_H - PAD_B) / 2} textAnchor="middle" transform={`rotate(-90 16 ${(PAD_T + SVG_H - PAD_B) / 2})`}>RS-Momentum</text>
+          <text className="mk-rrg-axis-caption" x={(RRG_PAD_L + RRG_SVG_W - RRG_PAD_R) / 2} y={RRG_SVG_H - 10} textAnchor="middle">RS-Ratio (상대강도 · 100 기준)</text>
+          <text className="mk-rrg-axis-caption" x={16} y={(RRG_PAD_T + RRG_SVG_H - RRG_PAD_B) / 2} textAnchor="middle" transform={`rotate(-90 16 ${(RRG_PAD_T + RRG_SVG_H - RRG_PAD_B) / 2})`}>RS-Momentum</text>
 
-          {projectedEntries.map(({ series, projected }) => (
-            <RrgSeriesMark
-              key={series.code}
-              series={series}
-              projected={projected}
-              isActive={activeSeries.code === series.code}
-              placed={labelPositions.get(series.code)}
-            />
-          ))}
+          <RrgRestDots dots={restDots} />
+
+          {trailEntries.map(({ series, projected, head }) => {
+            const isActive = activeSeries.code === series.code;
+            const placed =
+              labelPositions.get(series.code) ??
+              (isActive ? resolveActiveLabel(series.name, head, center) : undefined);
+            return (
+              <RrgSeriesMark
+                key={series.code}
+                series={series}
+                projected={projected}
+                isActive={isActive}
+                placed={placed}
+              />
+            );
+          })}
         </svg>
       </div>
 
@@ -433,6 +466,21 @@ function RrgPlot({
           })}
         </div>
 
+        {showTrailLimit && (
+          <div className="mk-rrg-trail-ctl">
+            <span className="mk-rrg-trail-label">궤적 표시</span>
+            <Segmented
+              label="궤적 표시"
+              mode="pressed"
+              size="xs"
+              className="mk-rrg-trail-seg"
+              value={formatTrailLimit(trailLimit)}
+              options={TRAIL_LIMIT_OPTIONS}
+              onChange={(next) => setUserTrailLimit(parseTrailLimit(next))}
+            />
+          </div>
+        )}
+
         <ul
           className="mk-rrg-chips"
           aria-label="RRG 궤적 목록"
@@ -444,6 +492,7 @@ function RrgPlot({
         >
           {plotList.map((series) => {
             const isSelected = activeSeries.code === series.code;
+            const inTrail = trailCodes.has(series.code);
             return (
               <li key={series.code}>
                 <button
@@ -451,6 +500,7 @@ function RrgPlot({
                   className="mk-rrg-chip"
                   data-code={series.code}
                   data-quadrant={series.quadrant}
+                  data-in-trail={inTrail ? "true" : "false"}
                   aria-pressed={pinnedCode === series.code}
                   data-highlighted={isSelected ? "true" : "false"}
                 >
