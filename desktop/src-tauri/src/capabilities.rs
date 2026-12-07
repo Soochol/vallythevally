@@ -27,13 +27,20 @@ mod tests {
 
     #[test]
     fn no_capability_file_or_window_config_in_the_source_tree_names_the_measurement() {
-        for config in ["tauri.conf.json", "tauri.bundle.conf.json"] {
-            assert!(!fs::read_to_string(source(config)).unwrap().contains("bench"), "{config}");
-        }
+        assert!(!fs::read_to_string(source("tauri.conf.json")).unwrap().contains("bench"), "tauri.conf.json");
         if let Ok(folder) = fs::read_dir(source("capabilities")) {
             for file in folder.flatten() {
                 assert!(!fs::read_to_string(file.path()).unwrap().contains("bench"), "{}", file.path().display());
             }
+        }
+    }
+
+    #[test]
+    fn built_in_capabilities_grant_no_remote_origin_access_to_local_commands() {
+        let capabilities: serde_json::Value = serde_json::from_str(&fs::read_to_string(GENERATED_CAPABILITIES).unwrap()).unwrap();
+        let entries = capabilities.as_object().expect("capabilities.json은 객체입니다");
+        for (name, capability) in entries {
+            assert!(capability.get("remote").is_none() || capability["remote"].is_null(), "{name}에 원격 출처 권한이 있습니다");
         }
     }
 

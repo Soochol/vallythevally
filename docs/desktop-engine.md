@@ -1,5 +1,7 @@
 # 개인 엔진과 공용 서버 분리 설계
 
+> **대체됨 (2026-12-07).** 데스크톱 앱은 웹과 같은 화면(`https://tikk.trading`)과 금고 출처 WASM **엔진 워커**를 쓰는 원격 창으로 바뀌었고, 앱 안의 네이티브 **개인 엔진**과 11절의 후속 작업(`engine-guard`, `engine-windows-build`, `engine-keychain` 등)은 취소됐다([ADR 0084](adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)). 12절의 키 정책 결정은 [`docs/direct-trading.md`](direct-trading.md)에 반영됐다. 아래는 이전 기록이다.
+
 [데스크톱 앱 플랜](plans/desktop-app.md)과 [ADR 0045](adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)가 방향을 정했다. 사용자 N명이 각자 N개 증권사를 쓰고, 앱 안의 **개인 엔진**이 사용자 키로 증권사에 직접 연결하며, **공용 서버**는 로그인, 계정별 셋업, 공용 자료만 맡는다. 이 문서는 지금의 `vally-server`(`crates/server`)를 그 둘로 나누는 설계다. 되돌리기 어려운 결정은 [ADR 0048](adr/0048-personal-engine-child-process-run-secret-keychain-and-loopback-login.md)에 있다. 설계의 첫 축은 성능이다.
 
 코드 사실의 기준은 `origin/main` `871206b1`(#851)이다. 다른 탭의 `kis-orders`, `kiwoom-token-owner`, `kis-rest-edges`, `source-switch-edges`, `screener-kis-summary`와 이 플랜의 `public-web-retire`, `desktop-bench`가 모두 병합된 판이다. 증권사 조사는 `broker-survey` 보고서(`~/.claude/orch/reports/broker-survey/broker-survey.md`, 저장소 밖, 확인일 2026-11-23)를 썼다.

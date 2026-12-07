@@ -114,7 +114,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 - **Google Cloud OAuth 클라이언트("웹 애플리케이션")**: 승인된 도메인 `tikk.trading`, 승인된 리디렉션 URI `https://tikk.trading/v1/auth/google/callback`, 자바스크립트 원본 비움, 정문 `tikk-api` 기준 범위 `openid profile email` 요청(`name`·`given_name`과 `email_verified=true`인 `email`만 저장, `picture` 무시. 커넥터 계정 서버 `account-server`는 기존처럼 `openid`만 유지)
 - **네이버 개발자센터(PC 웹)**: 서비스 URL `https://tikk.trading`, Callback URL `https://tikk.trading/v1/auth/naver/callback`, 제공 정보는 회원 고유 번호(`response.id`)와 별명(`response.nickname`)·이메일(`response.email`) 세 가지다. 성별·연령대는 받지 않는다. 네이버 `id`는 애플리케이션마다 다르므로 운영 앱은 하나만 만들어 유지하고 개발용 앱을 따로 둔다.
 
-공개 리스너 문(`crates/server/src/public/gate.rs`)이 `/api/*`를 세션 필요 경로로 분류하므로 callback은 `/api/auth/...`가 아니라 `/v1/auth/{provider}/callback`으로 등록한다. 커넥터 흐름과 브라우저 흐름은 같은 callback을 쓴다.
+공개 리스너 문(`crates/server/src/public/gate.rs`)이 `/api/*`를 세션 필요 경로로 분류하므로 callback은 `/api/auth/...`가 아니라 `/v1/auth/{provider}/callback`으로 등록한다. 커넥터 흐름, 브라우저 흐름, 데스크톱 앱 로그인 넘겨주기(`/v1/app-login/start`)는 모두 같은 callback을 쓴다.
 
 ### 개인정보 처리 안내
 
@@ -133,9 +133,18 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 - **자격 증명 보호**: `cloudflared` 자격 증명 파일은 권한 `600`, 서비스 사용자 소유로 둔다. 유출이 의심되면 Cloudflare 대시보드에서 터널 토큰과 자격 증명을 즉시 폐기하고 재발급한다.
 - **DNS와 TLS**: 네임서버를 Cloudflare로 옮기고 DNSSEC와 CAA 레코드를 켠다. TLS 최소 버전은 1.2, HTTP 요청은 HTTPS로 301 리다이렉트, HSTS는 `max-age=31536000`으로 둔다.
 - **캐시 금지**: `/v1/*`와 `/api/*`는 Cloudflare 엣지에서 캐시하지 않는다. 302 응답과 `Set-Cookie`가 캐시되면 세션이나 로그인 흐름이 섞일 수 있다.
-- **엣지 속도 제한**: `/v1/auth/*/start`와 `/v1/session/*/start`를 IP당 분당 10회 안팎으로 제한한다. 서버 안 전체 로그인 시작 버킷(`VALLY_PUBLIC_LOGIN_PER_MINUTE`)은 그대로 유지한다.
+- **엣지 속도 제한**: `/v1/auth/*/start`, `/v1/session/*/start`, `/v1/app-login/start`를 IP당 분당 10회 안팎으로 제한한다. 서버 안 전체 로그인 시작 버킷(`VALLY_PUBLIC_LOGIN_PER_MINUTE`)은 그대로 유지한다.
 
 공개 출처(`tikk.trading`)와 운영자 tailnet 이름(`*.ts.net`)은 서로 다른 등록 도메인이라 브라우저에서 다른 사이트(`cross-site`)로 분리된다. 호스트 전용 `__Host-` 쿠키는 `tikk.trading`에만 묶인다. 운영자 리스너의 `Host`·`Origin`·`Sec-Fetch-Site` 검사([ADR 0036](adr/0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md), [ADR 0040](adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md))도 그대로 유지한다. 대안인 VPS + Caddy(Let's Encrypt) 구성은 [ADR 0059](adr/0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)와 [계정 서버 운영](account-server-operations.md)을 본다.
+
+## 데스크톱 앱 로그인 넘겨주기(`tikk-api`)
+
+데스크톱 앱은 내장 웹뷰 안에서 OAuth를 열지 않고 기본 브라우저와 루프백 PKCE로 웹 세션을 넘겨받는다. IdP에 등록한 callback 주소(`/v1/auth/{provider}/callback`)는 그대로 둔다.
+
+- **`GET /v1/app-login/start`**: 질의 매개변수 `provider`(`google`·`naver`), `challenge`(S256 base64url 43자), `port`(`1024`~`65535` 정수), `state`(16~128자 unreserved)를 검증하고 임시 로그인 쿠키를 심은 뒤 IdP 인가 주소로 `302`한다. 대기 중인 앱 로그인 수는 `pending_login_limit`로 제한한다.
+- **`GET /v1/auth/{provider}/callback` (앱 흐름)**: 기본 브라우저에 세션 쿠키를 심지 않는다. 임시 로그인 쿠키를 비우고 32바이트 난수 일회용 코드(유효 60초, 1회용, `challenge`에 묶임)를 만들어 `http://127.0.0.1:<port>/done?code=<코드>&state=<state>`로 `302`한다. 취소·IdP 실패·가입 상한 같은 거절은 `error=<사유>&state=<state>`로 돌려보낸다. 돌아가는 호스트는 `127.0.0.1` 고정이다.
+- **`POST /v1/app-login/finish`**: `Origin`이 공개 출처와 같아야 하며 본문(`application/json` 또는 `application/x-www-form-urlencoded`, 4 KiB 상한)으로 `code`와 `verifier`를 받는다. 조회 시점에 일회용 코드를 바로 소진해 잘못된 `verifier` 시도가 같은 코드를 다시 쓰지 못하게 막고, S256 검증을 통과하면 웹과 같은 세션 쿠키(`__Host-tikk_session`, `Path=/; HttpOnly; SameSite=Lax; Secure`)를 실어 `/`로 `303 See Other`한다.
+- **메모리 보관과 재시작**: 대기 중인 앱 로그인과 60초 일회용 코드는 `tikk-api` 메모리에 해시로만 둔다. 로그인 도중 `tikk-api`가 재시작되면 진행 중이던 흐름은 만료·무효 처리되어 기본 브라우저에 세션이 생기지 않으며 앱에서 다시 로그인한다. `/v1/*` 캐시 금지 규칙이 `/v1/app-login/*`도 함께 덮는다.
 
 ## AI 보조 운영(`tikk-api`)
 

@@ -1,27 +1,47 @@
 const POLL_MILLIS = 250;
+const invoke = window.__TAURI__.core.invoke;
 const headline = document.getElementById("headline");
 const detail = document.getElementById("detail");
-const log = document.getElementById("log");
+const retry = document.getElementById("retry");
+let pollTimer = null;
 
-function showFailure(status) {
+function showConnecting() {
+  document.body.classList.remove("failed");
+  headline.textContent = "서버에 연결하는 중";
+  detail.textContent = "잠시만 기다려 주세요.";
+  retry.hidden = true;
+}
+
+function showFailure(message) {
   document.body.classList.add("failed");
-  headline.textContent = "엔진을 시작하지 못했습니다";
-  detail.textContent = status.reason;
-  log.textContent = status.log.join("\n");
-  log.hidden = status.log.length === 0;
+  headline.textContent = "서버에 연결할 수 없습니다";
+  detail.textContent = message;
+  retry.hidden = false;
+}
+
+function schedulePoll() {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(poll, POLL_MILLIS);
 }
 
 async function poll() {
-  const status = await window.__TAURI__.core.invoke("engine_status");
-  if (status.state === "ready") {
-    window.location.replace(status.url);
-    return;
-  }
+  const status = await invoke("connection_status");
   if (status.state === "failed") {
-    showFailure(status);
+    showFailure(status.message);
     return;
   }
-  setTimeout(poll, POLL_MILLIS);
+  if (status.state === "connected") {
+    return;
+  }
+  showConnecting();
+  schedulePoll();
 }
 
-poll().catch((error) => showFailure({ reason: String(error), log: [] }));
+retry.addEventListener("click", () => {
+  showConnecting();
+  invoke("retry_connection")
+    .then(() => schedulePoll())
+    .catch(() => showFailure("서버에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요."));
+});
+
+poll().catch(() => showFailure("서버에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요."));

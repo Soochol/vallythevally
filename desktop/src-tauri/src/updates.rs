@@ -1,4 +1,4 @@
-use crate::{EngineSlot, MAIN_WINDOW};
+use crate::MAIN_WINDOW;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -183,7 +183,6 @@ async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, S
         .updater_builder()
         .timeout(CHECK_TIMEOUT)
         .on_before_exit(move || {
-            stop_engine(&before_installer);
             before_installer.state::<UpdateCenter>().note_engine_stopped_for_install();
             before_installer.cleanup_before_exit();
         })
@@ -250,12 +249,6 @@ pub async fn install_offered<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
     })
     .await;
     outcome.unwrap_or_else(|error| Err(fail_install(app, format!("설치 작업이 중단됐습니다: {error}"), center.engine_stopped_for_install())))
-}
-
-fn stop_engine<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(slot) = app.try_state::<EngineSlot>() {
-        slot.stop_engine();
-    }
 }
 
 fn fail_install<R: Runtime>(app: &AppHandle<R>, reason: String, engine_stopped: bool) -> String {
