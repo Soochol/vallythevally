@@ -13,6 +13,7 @@ export const ENGINE_READY_WAIT_MS = 10_000;
 export const LEDGER_POLL_MS = 5_000;
 export const BEAT_LEDGER_LAG_MAX_MS = 30_000;
 export const ANSWER_SLACK_MS = 2_000;
+export const ORDER_WINDOW_MS = 24 * 3_600_000;
 
 export const ENGINE_ORDER_RATE_LIMIT_RESENDS = 2;
 export const ENGINE_SEND_WINDOW_MS = 1_000;

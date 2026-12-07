@@ -7,6 +7,7 @@ import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedg
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import { resultText, type IntentVerdict, type OrderAudit, type ResultVerdict } from "./orderAudit";
+import { ORDER_WINDOW_MS } from "./orderBudget";
 import { accountRefOfTarget } from "./orderLedger";
 
 interface FakeRow {
@@ -28,8 +29,12 @@ export class FakeLedgerServer implements OrderAudit {
   readonly rows = new Map<string, FakeRow>();
   readonly calls: { readonly path: "intent" | "result" | "ledger" | "switch"; readonly body?: unknown }[] = [];
 
+  private openPlace(row: FakeRow): boolean {
+    return row.result === null && row.command.type === "place" && row.atMs >= this.nowMs - ORDER_WINDOW_MS;
+  }
+
   snapshot(): OrderLedgerSnapshot {
-    const open = [...this.rows.values()].filter((row) => row.result === null).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs }));
+    const open = [...this.rows.values()].filter((row) => this.openPlace(row)).sort((a, b) => a.atMs - b.atMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs }));
     return { version: this.version, open };
   }
 
@@ -43,13 +48,14 @@ export class FakeLedgerServer implements OrderAudit {
     if (this.down) return { kind: "unreachable" };
     const { order, origin } = request;
     const key = order.idempotencyKey;
+    for (const [held, row] of this.rows) if (row.atMs < this.nowMs - ORDER_WINDOW_MS) this.rows.delete(held);
     const prior = this.rows.get(key);
     if (prior !== undefined) {
       if (JSON.stringify(prior.command) !== JSON.stringify(order.command)) return { kind: "refused", code: "idempotency_conflict", ledger: this.snapshot() };
       return { kind: "duplicate", ledger: this.snapshot(), result: prior.result };
     }
     const account = accountRefOfTarget(order.command.target);
-    const fenced = order.command.type === "place" && [...this.rows.values()].some((row) => row.result === null && row.command.type === "place" && accountRefOfTarget(row.command.target) === account);
+    const fenced = order.command.type === "place" && [...this.rows.values()].some((row) => this.openPlace(row) && accountRefOfTarget(row.command.target) === account);
     if (fenced) return { kind: "refused", code: "unknown_pending", ledger: this.snapshot() };
     this.open(key, order.command, origin);
     return { kind: "recorded", ledger: this.snapshot() };
@@ -62,7 +68,7 @@ export class FakeLedgerServer implements OrderAudit {
     if (row === undefined) return { kind: "gone" };
     const incoming = request.result;
     if (row.result === null) {
-      if (incoming.result === "unknown" && row.command.type === "place") return { kind: "recorded", result: incoming, ledger: this.snapshot() };
+      if (incoming.result === "duplicate" || (incoming.result === "unknown" && row.command.type === "place")) return { kind: "recorded", result: incoming, ledger: this.snapshot() };
       row.result = incoming;
       this.version += 1;
       return { kind: "recorded", result: incoming, ledger: this.snapshot() };
