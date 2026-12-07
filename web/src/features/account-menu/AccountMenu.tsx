@@ -11,12 +11,12 @@ import { openSystemSettings } from "../system-settings/open";
 import { useCommand } from "../system-settings/useCommand";
 import { rovingTarget } from "../ui/roving";
 import { AccountAvatar } from "./AccountAvatar";
-import type { AccountMenuView } from "./accountMenuView";
+import type { AccountMenuView, KeyStorage } from "./accountMenuView";
 import "./account-menu.css";
 
 const ITEM_SELECTOR = '[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled), .acct-body[data-sheet] button:not(:disabled)';
 
-const STORAGE_TEXT = { browser_vault: "키는 이 브라우저 금고에 보관됩니다", keychain: "키는 이 PC 키체인에 보관됩니다" } as const;
+const STORAGE_TEXT: Record<KeyStorage, string> = { browser_vault: "키는 이 브라우저 금고에 보관됩니다", keychain: "키는 이 PC 키체인에 보관됩니다" };
 
 const THEMES: readonly { mode: ThemeMode; label: string; Glyph: typeof SunIcon }[] = [
   { mode: "dark", label: "다크", Glyph: MoonIcon },
@@ -28,10 +28,10 @@ const VARIANTS = {
   sheet: { itemRole: undefined, themeRole: undefined, themeSelection: "pressed", showKeyHints: false, showHotkeySheet: false },
 } as const;
 
-export const LOGOUT_WARNING = {
+const LOGOUT_WARNING: Record<KeyStorage, string> = {
   browser_vault: "이 기기의 로그인이 끝납니다. 키는 브라우저 금고에 남습니다.",
   keychain: "이 기기의 로그인이 끝납니다. 키는 이 PC 키체인에 남습니다.",
-} as const;
+};
 
 export function moveMenuFocus(root: HTMLElement | null, key: string): boolean {
   if (root === null) return false;

@@ -31,6 +31,8 @@ const entryOf = (broker: Broker): BrokerEntry => {
 
 export const BROKERS: Record<Broker, BrokerEntry> = { kiwoom: entryOf("kiwoom"), kis: entryOf("kis") };
 
+export const brokerSubject = (broker: Broker | null): string => (broker === null ? "증권사" : BROKERS[broker].shortName);
+
 export const brokerOrder = (): Broker[] => BROKER_PROFILES.map((profile) => profile.broker);
 
 export const isBroker = (value: string | undefined): value is Broker => value !== undefined && Object.hasOwn(BROKER_PROFILE, value);

@@ -367,12 +367,15 @@ function PublicVaultWizard({
         return;
       }
       setVaultStatus(reply.status);
+      const restored = reply.status.brokers;
+      const restoredBroker = broker !== null && restored.includes(broker) ? broker : (restored[0] ?? broker);
+      setBroker(restoredBroker);
       if (accountId) rememberVersion(accountId, remoteBlob.blob.version);
       setServerVersion(remoteBlob.blob.version);
       setStorage("sync");
       setSyncUploaded(true);
       const current = readWizardProgress(accountId);
-      writeWizardProgress(accountId, { ...current, storageChosen: "sync" });
+      writeWizardProgress(accountId, { ...current, broker: restoredBroker, storageChosen: "sync" });
       setStep("connect");
     } catch (error) {
       if (syncEpoch.current === epoch) setSyncError(vaultSyncProblemText(error));

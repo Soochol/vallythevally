@@ -504,3 +504,40 @@ test("직결 모드에서 저장된 한투 키로 마법사를 다시 열면 증
     cleanupMetas();
   }
 });
+
+test("키움을 고른 뒤 한투만 든 동기화 금고를 되살리면 연결 단계는 한투를 말한다", async () => {
+  const cleanupMetas = installVaultMetas();
+  try {
+    stubFetch(({ pathname, method }) => {
+      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
+      if (pathname === "/v1/vault-blob" && method === "GET") return { status: 200, body: SAMPLE_VIEW(2) };
+      if (pathname === "/v1/tickets") return { body: { ticket: "synth-gw-ticket", expiresAt: 1_900_000_000 } };
+      return { body: {} };
+    });
+
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
+
+    fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+    expect(await screen.findByText("203.0.113.24")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "비밀번호로 되살리기" }));
+    await waitFor(() => expect(vault.sent.some((m) => m.type === "sync_open")).toBe(true));
+    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: ["kis"], connected: false } });
+
+    expect(await screen.findByText("한국투자에 연결해 계좌를 확인합니다")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "주문 서버에 연결" }));
+    await waitFor(() => expect(vault.sent.some((m) => m.type === "connect")).toBe(true));
+    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: ["kis"], connected: true } });
+
+    expect(await screen.findByText("한국투자에 연결했습니다")).toBeTruthy();
+    expect(readWizardProgress("user-pub-1").broker).toBe("kis");
+    client.clear();
+  } finally {
+    cleanupMetas();
+  }
+});
