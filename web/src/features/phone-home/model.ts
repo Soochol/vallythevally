@@ -187,7 +187,7 @@ export function buildSectorTiles(
   cached: readonly MiniMapTile[] | undefined,
 ): readonly MiniMapTile[] {
   if (sectorsCard?.sectors.status === "ok") {
-    const sectors = sectorsCard.sectors.value.filter((sector) => (sector.partOf ?? null) === null);
+    const sectors = sectorsCard.sectors.value;
     const byCode = new Map<string, MarketOverviewSector>();
     for (const sector of sectors) byCode.set(sector.code, sector);
     const rects = layoutSectorMap(sectors, SECTOR_LAYOUT_W, SECTOR_LAYOUT_H);

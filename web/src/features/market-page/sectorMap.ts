@@ -1,6 +1,7 @@
 export interface SectorTileInput {
   code: string;
   tradeValueEok: number;
+  partOf?: string | null;
 }
 
 export interface SectorTileRect {
@@ -25,7 +26,9 @@ const worstRatio = (row: readonly Placed[], side: number): number => {
 };
 
 export function layoutSectorMap(sectors: readonly SectorTileInput[], width: number, height: number): SectorTileRect[] {
-  const sized = sectors.filter((sector) => sector.tradeValueEok > 0).toSorted((a, b) => b.tradeValueEok - a.tradeValueEok);
+  const sized = sectors
+    .filter((sector) => (sector.partOf ?? null) === null && sector.tradeValueEok > 0)
+    .toSorted((a, b) => b.tradeValueEok - a.tradeValueEok);
   if (sized.length === 0 || width <= 0 || height <= 0) return [];
   const total = sized.reduce((sum, sector) => sum + sector.tradeValueEok, 0);
   const placed: Placed[] = sized.map((sector) => ({ code: sector.code, area: (sector.tradeValueEok / total) * width * height }));

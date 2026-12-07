@@ -81,7 +81,6 @@ pub fn build_sector_rrg_series(
                 }
                 Some(today)
             }
-            (Some(today), None) if today == last_bench_day => Some(today),
             _ => None,
         };
         if bench_axis.len() > MAX_SERIES_DAYS {
@@ -149,7 +148,7 @@ pub fn build_sector_rrg_series(
             let Some(last) = points.last() else {
                 continue;
             };
-            let overlay_applied = overlay_day.is_some_and(|day| aligned_dates.last().copied() == Some(day));
+            let overlay_applied = today_sector_level.is_some_and(|(day, _)| aligned_dates.last().copied() == Some(day));
             let change_rate = board_sector
                 .filter(|_| overlay_applied)
                 .map(|sector| sector.change_rate)
@@ -318,7 +317,6 @@ impl SectorDailyCache {
             .index_daily_closes_if_changed(
                 &codes,
                 HISTORY_LOOKBACK_CALENDAR_DAYS,
-                RETAINED_BARS_PER_CODE,
                 previous_fingerprint.as_ref(),
             )
             .await
@@ -346,7 +344,18 @@ impl SectorDailyCache {
             IndexDailyLoad::Loaded { fingerprint, by_code } => {
                 let closes = if fingerprint.sealed_through.is_some() {
                     self.warehouse_reads.fetch_add(1, Ordering::Relaxed);
-                    Arc::new(SectorDailyCloses { by_code })
+                    let converted = by_code
+                        .into_iter()
+                        .map(|(code, bars)| {
+                            let start = bars.len().saturating_sub(RETAINED_BARS_PER_CODE);
+                            let points = bars[start..]
+                                .iter()
+                                .map(|&(day, price)| (day, price.to_f64()))
+                                .collect();
+                            (code, points)
+                        })
+                        .collect();
+                    Arc::new(SectorDailyCloses { by_code: converted })
                 } else {
                     self.empty()
                 };
@@ -432,6 +441,103 @@ mod tests {
         assert!(
             (result[0].change_rate - expected_prior_rate).abs() < 1e-6,
             "got {} expected {expected_prior_rate}",
+            result[0].change_rate
+        );
+    }
+
+    #[test]
+    fn same_day_board_with_invalid_sector_level_or_missing_index_does_not_mix_board_change_rate() {
+        use crate::market_overview::dto::{MarketOverviewBreadth, MarketOverviewIndex, MarketOverviewIndexCard};
+
+        let days = sample_days(20);
+        let last_day = days[19];
+        let mut by_code = HashMap::new();
+        by_code.insert(
+            IndexCode::KOSPI,
+            days.iter().enumerate().map(|(i, &d)| (d, 2500.0 + i as f64)).collect(),
+        );
+        by_code.insert(
+            IndexCode::parse("013").unwrap(),
+            days.iter().enumerate().map(|(i, &d)| (d, 1000.0 + i as f64 * 10.0)).collect(),
+        );
+        let closes = SectorDailyCloses { by_code };
+        let expected_stored_rate = (1190.0 - 1180.0) / 1180.0 * 100.0;
+
+        let make_board = |index: Option<MarketOverviewIndexCard>, sector_level: f64| Loaded {
+            header: Header::new(SharedDataKind::MarketOverview, last_day, 1_794_186_000, 1_794_186_000, Vec::new()),
+            body: OverviewBody {
+                kospi: MarketCards {
+                    index,
+                    sectors: Some(MarketOverviewSectorsCard {
+                        context: MarketOverviewContext {
+                            market: Market::Kospi,
+                            phase: MarketOverviewPhase::Regular,
+                            received_at: None,
+                            source: Broker::Kiwoom,
+                        },
+                        sectors: MarketOverviewPart::Ok {
+                            value: vec![MarketOverviewSector {
+                                code: "013".to_owned(),
+                                name: "전기/전자".to_owned(),
+                                level: sector_level,
+                                change_rate: 9.99,
+                                trade_value_eok: 500.0,
+                                part_of: None,
+                            }],
+                        },
+                        flows: MarketOverviewPart::Ok { value: Vec::new() },
+                    }),
+                    ..MarketCards::default()
+                },
+                kosdaq: MarketCards::default(),
+            },
+        };
+
+        let valid_index = MarketOverviewIndexCard {
+            context: MarketOverviewContext {
+                market: Market::Kospi,
+                phase: MarketOverviewPhase::Regular,
+                received_at: None,
+                source: Broker::Kiwoom,
+            },
+            index: MarketOverviewPart::Ok {
+                value: MarketOverviewIndex {
+                    code: "001".to_owned(),
+                    name: "코스피".to_owned(),
+                    level: 2520.0,
+                    change_rate: 0.5,
+                    breadth: MarketOverviewBreadth {
+                        rising: Some(100),
+                        flat: Some(10),
+                        falling: Some(90),
+                        upper_limit: Some(0),
+                        lower_limit: Some(0),
+                    },
+                    trade_value_eok: 1000.0,
+                    volatility: None,
+                    basis: None,
+                },
+            },
+            investors: None,
+        };
+
+        for bad_level in [0.0, -50.0, f64::NAN] {
+            let board = make_board(Some(valid_index.clone()), bad_level);
+            let result = build_sector_rrg_series(MarketOverviewScope::Kospi, &closes, Some(&board));
+            assert_eq!(result.len(), 1);
+            assert!(
+                (result[0].change_rate - expected_stored_rate).abs() < 1e-6,
+                "invalid sector level {bad_level} leaked board change_rate: {}",
+                result[0].change_rate
+            );
+        }
+
+        let missing_index_board = make_board(None, 1300.0);
+        let result = build_sector_rrg_series(MarketOverviewScope::Kospi, &closes, Some(&missing_index_board));
+        assert_eq!(result.len(), 1);
+        assert!(
+            (result[0].change_rate - expected_stored_rate).abs() < 1e-6,
+            "missing index card on same day leaked board change_rate: {}",
             result[0].change_rate
         );
     }

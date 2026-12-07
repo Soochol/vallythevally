@@ -4,7 +4,7 @@ import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMet
 import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
-import { ACCOUNT, BROKER_BROWSER_ARGS, KEY_ONE } from "./fixtures/vault-engine";
+import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, test as base } from "./harness";
 import { BASE, cellAt, openOrderWindow, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
@@ -44,8 +44,6 @@ const test = base.extend<{ gateway: FakeGateway; kiwoom: SyntheticKiwoom; vaultG
     await gateway.close();
   },
 });
-
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 test("직결이 켜져 있으면 한투 계좌는 호가를 보이되 안내 띠가 뜨고 게이트웨이 호출 없이 주문이 나가지 않는다", async ({ page, context, scenario, gateway, kiwoom, vaultGateway }) => {
   scenario.publicMode.enable(PUBLIC_SESSION);

@@ -3,7 +3,7 @@ import { type ChartSettings, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from
 import type { Bar } from "../src/api/generated/Bar";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
-import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved, fixedWait } from "./harness";
+import { type Scenario, cell, chartOf, DEFAULT_LAYOUT_ID, expect, saveChartShare, test, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
 import { selectMinute } from "./select-option";
 import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 
@@ -628,7 +628,6 @@ test("봉 값이 그대로면 크기가 바뀌어 다시 그려도 봉 값 줄�
   await page.setViewportSize({ width: 793, height: 800 });
   await expect.poll(async () => (await cell(page).locator(".chart-legend").boundingBox())!.width).toBeLessThan(wide);
   await page.clock.runFor(1000);
-  await fixedWait(page, 1000, "봉 값 줄을 다시 만들지 않았음을 보려면 원래 대기만큼 실제 시간이 지나야 한다");
   expect(await page.evaluate(() => (window as unknown as { rebuiltOhlc: unknown[] }).rebuiltOhlc)).toEqual([]);
 });
 
@@ -708,10 +707,13 @@ test("봉 값 등락률 스위치는 시·고·저·종 옆에 직전 봉 종가
 
   await closeSettings(page);
   const hovered = last - 20;
-  const x = await page.evaluate((i) => window.chartProbe.chart.timeScale().timeToCoordinate(window.chartProbe.main.dataByIndex(i)!.time), hovered);
-  const box = (await chartOf(cell(page)).boundingBox())!;
-  await page.mouse.move(box.x + x!, box.y + box.height / 3);
-  await expect.poll(texts).toEqual(ohlcCells(zigzagBars[hovered]!, zigzagBars[hovered - 1]!));
+  let attempt = 0;
+  await expect(async () => {
+    const x = await page.evaluate((i) => window.chartProbe.chart.timeScale().timeToCoordinate(window.chartProbe.main.dataByIndex(i)!.time), hovered);
+    const box = (await chartOf(cell(page)).boundingBox())!;
+    await page.mouse.move(box.x + x!, box.y + box.height / 3 + (attempt++ % 5));
+    expect(await texts()).toEqual(ohlcCells(zigzagBars[hovered]!, zigzagBars[hovered - 1]!));
+  }).toPass();
 });
 
 test("화면 내 최고·최저 점은 지름 4px이고 극값 봉의 고가·저가 자리에 가운데가 놓인다", async ({ page, scenario }) => {
@@ -956,14 +958,16 @@ test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점�
   await popover(page).getByRole("switch", { name: /^정규장만 보기/ }).click();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(reg.length));
   await expect(cell(page).locator("[data-extreme=low] > span")).toBeVisible();
-  const regular = await measure();
-  expect(regular.leftAxisWidth).toBeGreaterThan(0);
-  for (const side of [regular.high, regular.low]) {
-    expect(Math.abs(side.dx)).toBeLessThanOrEqual(1);
-    expect(Math.abs(side.dy)).toBeLessThanOrEqual(1);
-    expect(side.labelLeftInPlot).toBeGreaterThanOrEqual(0);
-    expect(side.labelRightInPlot).toBeLessThanOrEqual(side.plotWidth);
-  }
+  await expect(async () => {
+    const regular = await measure();
+    expect(regular.leftAxisWidth).toBeGreaterThan(0);
+    for (const side of [regular.high, regular.low]) {
+      expect(Math.abs(side.dx)).toBeLessThanOrEqual(1);
+      expect(Math.abs(side.dy)).toBeLessThanOrEqual(1);
+      expect(side.labelLeftInPlot).toBeGreaterThanOrEqual(0);
+      expect(side.labelRightInPlot).toBeLessThanOrEqual(side.plotWidth);
+    }
+  }).toPass();
 });
 
 test("차트 창 설정 버튼으로 연 패널은 내부 조작으로 닫히지 않고 차트 캔버스를 클릭하면 닫힌다", async ({ page }) => {

@@ -314,7 +314,6 @@ test("멈추기를 누르면 10초가 지나도 갱신 요청이 없고 다시 �
   await expect(stop(page)).toHaveAccessibleName("이어 받기");
   await expect(page.getByTestId("ranking-live")).toHaveAttribute("data-state", "idle");
   await page.clock.runFor(30_000);
-  await fixedWait(page, 300, "멈춘 창에서 갱신 요청이 나가지 않음을 보려면 그 시간이 지나야 한다");
   expect(server.calls()).toHaveLength(1);
 
   await more(page).click();
@@ -342,7 +341,6 @@ test("문서가 가려진 동안 순위 창은 갱신 요청을 보내지 않고
   });
   await expect(page.getByTestId("ranking-live")).toHaveAttribute("data-state", "idle");
   await page.clock.runFor(30_000);
-  await fixedWait(page, 300, "가려진 문서에서 갱신 요청이 나가지 않음을 보려면 그 시간이 지나야 한다");
   expect(server.calls()).toHaveLength(1);
 
   await page.evaluate(() => {

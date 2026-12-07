@@ -8,3 +8,5 @@ mod backfill;
 mod adjust;
 #[path = "history/schedule_status.rs"]
 mod schedule_status;
+#[path = "history/sector_daily.rs"]
+mod sector_daily;

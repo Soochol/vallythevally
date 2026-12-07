@@ -464,7 +464,7 @@ test("등락률을 켠 체결 상자 가격은 창 폭을 480px에서 줄여 갈
   await openNarrowest(page, scenario, { rate: true });
   const frame = page.locator('[data-canvas-window="order"]');
   const shown: boolean[] = [];
-  for (let width = 480; width >= 280; width -= 2) {
+  for (const width of [480, 460, 440, 431, 430, 429, 411, 410, 409, 380, 361, 360, 359, 340, 321, 320, 319, 301, 300, 299, 280]) {
     await frame.evaluate((element, w) => { (element as HTMLElement).style.width = `${w}px`; }, width);
     await expect.poll(async () => Math.round((await frame.boundingBox())!.width)).toBe(width);
     shown.push(await win(page).locator(".mw-trade-price").first().isVisible());

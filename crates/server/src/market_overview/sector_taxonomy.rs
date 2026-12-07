@@ -1,11 +1,6 @@
 use super::dto::{MarketOverviewPart, MarketOverviewSector, MarketOverviewSectorFlow, MarketOverviewSectorsCard};
 use crate::api::Market;
-use crate::sector_taxonomy::warn_unknown_once;
-
-pub use crate::sector_taxonomy::{
-    SectorEntry, SectorRole, is_tracked_sector, kis_to_common_sector_code, sector_name, sector_role,
-    tracked_kis_sector_code, tracked_sector_codes,
-};
+use crate::sector_taxonomy::{SectorRole, is_tracked_sector, sector_role, warn_unknown_once};
 
 pub fn filter_sectors(market: Market, rows: Vec<MarketOverviewSector>) -> Vec<MarketOverviewSector> {
     rows.into_iter()

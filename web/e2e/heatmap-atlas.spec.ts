@@ -95,7 +95,9 @@ test("통합 지도는 테마 머리와 접힌 칸으로 확대하고 빈 테마
   await expect(tinyAgg).toBeVisible();
   await tinyAgg.click();
   await expect(page).toHaveURL(/[?&]zoom=tiny(&|$)/);
+  await expect(main(page).getByRole("region", { name: "소형 확대" })).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page).not.toHaveURL(/[?&]zoom=/);
   await expect(tinyAgg).toBeFocused();
 
   const emptyNote = atlas(page).locator(".hm-atlas-empty-list");

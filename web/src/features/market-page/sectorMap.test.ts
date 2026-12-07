@@ -34,6 +34,20 @@ describe("layoutSectorMap", () => {
   it("빈 입력이면 빈 배열이다", () => {
     expect(layoutSectorMap([], 100, 60)).toEqual([]);
   });
+  it("partOf가 지정된 하위 업종은 지도 칸에서 제외한다", () => {
+    const result = layoutSectorMap(
+      [
+        { code: "021", tradeValueEok: 2000, partOf: null },
+        { code: "024", tradeValueEok: 800, partOf: "021" },
+        { code: "025", tradeValueEok: 600, partOf: "021" },
+        { code: "013", tradeValueEok: 3000 },
+      ],
+      100,
+      60,
+    );
+    expect(result.map((tile) => tile.code).toSorted()).toEqual(["013", "021"]);
+    expect(result.reduce((sum, tile) => sum + tile.w * tile.h, 0)).toBeCloseTo(6000, 5);
+  });
 });
 
 describe("sectorTileLabel", () => {
