@@ -1,12 +1,9 @@
-import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
-import type { BreadthShares } from "../market-page/breadth";
 import type { Subject } from "../market-page/cumulativeLines";
 import type { ConsensusAxisKey, ConsensusAxisPoint, MiniMapTile, PhoneDirection } from "../phone-ui/types";
 import {
   HOME_MOVER_LIMIT,
   HOME_SECTOR_TILE_LIMIT,
-  type HomeBreadthModel,
   type HomeIndexCardModel,
   type HomeIndexId,
   type HomeMoverCardModel,
@@ -41,10 +38,6 @@ function isHomeIndexId(value: unknown): value is HomeIndexId {
   return value === "kospi" || value === "kosdaq" || value === "kospi200" || value === "vkospi";
 }
 
-function isMarket(value: unknown): value is Market {
-  return value === "kospi" || value === "kosdaq";
-}
-
 function isMarketOverviewPhase(value: unknown): value is MarketOverviewPhase {
   return value === "closed" || value === "preMarket" || value === "regular" || value === "afterMarket";
 }
@@ -59,13 +52,6 @@ function isSpoofingCostTier(value: unknown): value is SpoofingCostTier {
 
 function isConsensusAxisKey(value: unknown): value is ConsensusAxisKey {
   return value === "whale" || value === "program" || value === "broker" || value === "etf" || value === "pressure";
-}
-
-function parseBreadthShares(raw: unknown): BreadthShares | null {
-  if (raw === null) return null;
-  if (!isRecord(raw)) return null;
-  if (!isFiniteNumber(raw.up) || !isFiniteNumber(raw.flat) || !isFiniteNumber(raw.down)) return null;
-  return { up: raw.up, flat: raw.flat, down: raw.down };
 }
 
 function parseIndexCard(raw: unknown): HomeIndexCardModel | null {
@@ -92,25 +78,6 @@ function parseIndexCard(raw: unknown): HomeIndexCardModel | null {
     direction: raw.direction,
     spark,
     prevClose,
-  };
-}
-
-function parseBreadth(raw: unknown): HomeBreadthModel | null {
-  if (!isRecord(raw)) return null;
-  if (!isMarket(raw.market)) return null;
-  if (!isNullableNumber(raw.rising) || !isNullableNumber(raw.flat) || !isNullableNumber(raw.falling)) return null;
-  if (!isNullableNumber(raw.receivedAt)) return null;
-  if (raw.phase !== null && !isMarketOverviewPhase(raw.phase)) return null;
-  const shares = raw.shares === null ? null : parseBreadthShares(raw.shares);
-  if (raw.shares !== null && shares === null) return null;
-  return {
-    market: raw.market,
-    rising: raw.rising,
-    flat: raw.flat,
-    falling: raw.falling,
-    shares,
-    receivedAt: raw.receivedAt,
-    phase: raw.phase,
   };
 }
 
@@ -201,8 +168,8 @@ export function parseHomeSnapshot(raw: unknown): HomeSnapshot | null {
     indices.push(parsed);
   }
 
-  const breadth = parseBreadth(raw.breadth);
-  if (breadth === null) return null;
+  if (!isNullableNumber(raw.receivedAt)) return null;
+  if (raw.phase !== null && !isMarketOverviewPhase(raw.phase)) return null;
 
   if (!Array.isArray(raw.subjects) || raw.subjects.length > MAX_SUBJECT_ROWS) return null;
   const subjects: HomeSubjectFlowRow[] = [];
@@ -232,7 +199,8 @@ export function parseHomeSnapshot(raw: unknown): HomeSnapshot | null {
     version: 1,
     savedAt: raw.savedAt,
     indices,
-    breadth,
+    receivedAt: raw.receivedAt,
+    phase: raw.phase,
     subjects,
     movers,
     sectorTiles,
