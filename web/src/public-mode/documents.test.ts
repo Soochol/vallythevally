@@ -396,3 +396,43 @@ describe("전략", () => {
     expect((await adapter.handle("/api/strategies/zzz", init("DELETE"))).status).toBe(204);
   });
 });
+
+describe("요청 한도(429) 전달", () => {
+  test("429 JSON 응답의 rate_limited 사유와 Retry-After 시각을 유지한다", async () => {
+    const serverDate = new Date(NOW_MS).toUTCString();
+    const limited = new DocumentAdapter(
+      async () =>
+        Response.json(
+          { code: "rate_limited", message: "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요." },
+          { status: 429, headers: { Date: serverDate, "Retry-After": "7" } },
+        ),
+      compilesUnlessSmaa,
+    );
+    const res = await limited.handle("/api/ui-state", init("PUT", { theme: "dark", revision: 1 }));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "internal",
+        message: "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.",
+        reason: "rate_limited",
+        retryAt: NOW_MS / 1000 + 7,
+        manualActionRequired: false,
+      },
+    });
+  });
+
+  test("429 본문이 비어 있어도 중립 문구와 rate_limited 사유를 돌려준다", async () => {
+    const limited = new DocumentAdapter(async () => new Response("too many", { status: 429 }), compilesUnlessSmaa);
+    const res = await limited.handle("/api/screens", init("GET"));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({
+      error: {
+        code: "internal",
+        message: "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.",
+        reason: "rate_limited",
+        retryAt: null,
+        manualActionRequired: false,
+      },
+    });
+  });
+});
