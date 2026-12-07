@@ -41,7 +41,7 @@ Cloudflare 자체 사이트(cloudflare.com 등)는 같은 회선에서 서울 �
 | 단계 | 무엇 | 언제 | 통과선 | 되돌리기 |
 |---|---|---|---|---|
 | 0 | 이음매(코드·문서만, 운영 무변경) | 승인 뒤 바로 | — | — |
-| 1 | **느린 입구 고치기 — 후보 셋 중 하나(Q2 보류)**: (a) 집 IP 직접 / (b) CloudFront 입구 / (c) 서울 소형 VM 입구. **고르기 전에는 지금 구조(터널)를 그대로 둔다** | Q2가 정해진 뒤. 서버 안 IP 제한(public-client-ip)·G1 머지 뒤, 장외 | 집 밖 유선·와이파이에서 요청 p50 ≤ 0.02초((b)는 0.04초)·p99 ≤ 0.06초, 24시간 끊김 0, 방패 전환 연습 1분 안 | **방패 모드**: DNS를 터널(프록시 켬)로 되돌림(1분) |
+| 1 | **느린 입구 고치기 — 후보 셋 중 하나(Q2 보류)**: (a) 집 IP 직접 / (b) CloudFront 입구 / (c) 서울 소형 VM 입구. **고르기 전에는 지금 구조(터널)를 그대로 둔다** | Q2가 정해진 뒤. (a)·(b)면 서버 안 IP 제한(public-open-sqlite guard G1) 머지·배포 뒤, 장외 | 집 밖 유선·와이파이에서 요청 p50 ≤ 0.02초((b)는 0.04초)·p99 ≤ 0.06초, 24시간 끊김 0, 방패 전환 연습 1분 안 | **방패 모드**: DNS를 터널(프록시 켬)로 되돌림(1분) |
 | 2 | (a)를 골랐을 때만: 입구를 서울 VM으로 옮기고, 공유기 포워딩을 닫고 집 IP를 새로 받아 드러난 주소를 버린다 | 하나라도: 가입 상한을 1,000으로 올리기 전 / 바깥 홍보 전 / 공격·회선 포화로 수집기가 한 번이라도 영향받음 | 1단계와 같은 지연 통과선 | DNS를 터널로 되돌림(1분) |
 | 3 | R2에 장부 복제·봉인일 원본 올리기 | 1·2와 병행(순서 무관) | 봉인 뒤 30분 안 업로드·검증 | 올리기만 하므로 끄면 끝 |
 | 4 | VM에서 예행연습(복제본 되살려 그림자 가동·측정) | 3 뒤 | 주문 의도 p99 ≤ 10ms 등 | VM 지움 |
@@ -68,7 +68,7 @@ Cloudflare 자체 사이트(cloudflare.com 등)는 같은 회선에서 서울 �
 
 **정할 때의 내 권장은 (c)다.** 집 포트를 열지 않고 평문을 제3자에게 맡기지 않는 유일한 안이고, 모르는 것이 가장 적다. (a)는 가장 빠르고 0원이지만 장중에 멈추면 안 되는 수집기가 공격에 같이 드러나므로, 바깥에 알려지기 전의 임시안으로만 맞다. (b)는 확인 셋이 풀리면 강한 안이다(특히 사용자가 많아졌을 때 송신 요금을 정액으로 묶는다, 2.3절). 다만 집 포트를 여는 일과 AWS 운영이 둘 다 붙어 셋 중 손이 가장 많이 간다.
 
-**지금 구조를 유지하는 값**은 요청마다 0.3초다. 사용자가 사실상 없는 동안은 괜찮다. 가입 상한을 100으로 올리기 전에 정하기를 권한다. 서버 안 IP 제한(작업 public-client-ip)은 어느 안을 고르든, 지금 구조를 유지하든 필요해서 계속 진행 중이다.
+**지금 구조를 유지하는 값**은 요청마다 0.3초다. 사용자가 사실상 없는 동안은 괜찮다. 가입 상한을 100으로 올리기 전에 정하기를 권한다. 서버 안 IP 제한은 public-open-sqlite의 guard G1이 맡는다(작업 public-client-ip는 같은 일이라 G1로 합쳐 닫았다). (a)나 (b)를 고르면 G1이 1단계의 앞 조건이다.
 
 ### 먼저 알릴 사실(전제가 바뀜)
 
@@ -79,7 +79,7 @@ Cloudflare 자체 사이트(cloudflare.com 등)는 같은 회선에서 서울 �
 5. "D1은 부적합"은 맞다(10GB, 주 저장소가 아시아 어딘가). Cloudflare식 정답은 D1이 아니라 Durable Objects의 SQLite지만, 길(LA)·위치·재작성 비용 때문에 고르지 않는다.
 6. SQLite 설계가 정한 "Litestream의 age 암호화"는 **지금 Litestream(0.5.x)에서 안 된다.** 그 설계의 예비안(시간별 스냅샷을 age로 감싸 올림)을 써야 한다.
 7. 저장소의 Caddyfile은 TLS를 직접 끝내는 모양이지만 **서버 PC에서 도는 설정은 다르다(실측).** TLS가 꺼져 있고(`auto_https off`) 8081 평문을 모든 인터페이스에서 듣는다. 인증서 폴더도 컨테이너 밖에 묶여 있지 않다. 서버 PC의 443은 tailnet 주소에서 이미 쓰고 있어 입구 포트를 따로 잡는다. (a)나 (b)를 고르면 Caddy 일은 "점검"이 아니라 설정 교체다(3.4절).
-8. 서버 PC에 임시 시험 컨테이너 `tmp-443-test`(0.0.0.0:18443)가 **아직 떠 있다(15:00 실측).** 공유기 임시 포워딩은 10분짜리라 닫혔겠지만 컨테이너는 지워야 한다. 나는 건드리지 않았다.
+8. 임시 시험 컨테이너 `tmp-443-test`는 남아 있지 않다. 15:00의 내 조회(docker ps, ss)에는 컨테이너와 18443 리스너가 보였으나, 15:19에 다시 보니 컨테이너·리스너·폴더가 모두 없다(오케스트레이터가 정리).
 
 결정 질문은 6.1절이다. Q9·Q11은 결정됐다. **Q2는 보류**(후보 셋)다. Q1·Q3~Q8·Q10·Q12는 확인 대기이고, Q18·Q19는 Q2가 정해지면 함께 정한다.
 
@@ -128,7 +128,6 @@ Cloudflare 자체 사이트(cloudflare.com 등)는 같은 회선에서 서울 �
 | 입구 | Caddy(docker `tikk-caddy`, host 네트워크, `auto_https off`, 평문, `/data` 묶음 없음) → cloudflared | — | *:8081(모든 인터페이스) |
 | DB | Postgres(docker, SQLite로 전환 예정) | 자료 64MB | 127.0.0.1:5432 |
 | 운영 통로 | tailscale serve | — | tailnet 주소의 443·8443 |
-| 임시 | `tmp-443-test`(12-07 포워딩 시험의 남은 컨테이너) | — | 0.0.0.0:18443 |
 
 연결 수(실측): 시세 8792에 1, api 8790에 2. **지금 사용자 부하는 사실상 0**이다.
 
@@ -386,7 +385,7 @@ api.db 복제는 SQLite 설계 Q4("업로드 전 암호화 필수, 복호화 키
 |---|---|
 | 방화벽 | VM은 443(TCP·UDP)과 80(인증서·리다이렉트)만 연다. SSH는 tailnet만. nftables로 IP당 새 연결 분당 상한, SYN 쿠키 |
 | 입구 | Caddy: 호스트 셋 외 404, `/internal/*` 404, 헤더 크기·본문 크기·유휴 시간 상한. 클라이언트 IP는 Caddy가 넣는 헤더 하나만 믿는다(`TIKK_API_CLIENT_IP_HEADER`) |
-| 서버 안 | SQLite 설계 G1의 IP·계정별 한도, 가입 스위치, 동시 접속 상한이 **첫 방어선**이 된다(지금은 Cloudflare 엣지 규칙 1개가 앞에 있다). IP별 제한은 작업 public-client-ip가 넣는다 |
+| 서버 안 | SQLite 설계 G1의 IP·계정별 한도, 가입 스위치, 동시 접속 상한이 **첫 방어선**이 된다(지금은 Cloudflare 엣지 규칙 1개가 앞에 있다). IP별 제한(`TIKK_API_CLIENT_IP_HEADER`, 로그인 시작·callback IP당 분당 10·시간당 60, IP당 초당 50)도 G1에 들어 있다 |
 | 로그인 | Turnstile(무료)을 로그인 시작에 붙일지는 Q8. 프록시 없이도 동작한다 |
 | 방패 모드 | **입구를 바꾸는 순간부터 필수(결정).** 대량 공격·입구 장애 때 네 호스트의 DNS 레코드를 프록시 켬(터널 경유)으로 바꾼다. 지연이 0.3초로 돌아가지만 서비스는 선다. DNS TTL 60초, 터널은 평시에도 붙여 둔다. 전환은 알림을 받은 사람이 스크립트 한 번으로 한다(자동 전환 없음). 기준·절차는 3.4절 |
 | 사업자 방어 | 사업자 기본 DDoS 방어 유무를 고를 때 확인(Q4) |
@@ -420,7 +419,7 @@ api.db 복제는 SQLite 설계 Q4("업로드 전 암호화 필수, 복호화 키
 
 **이전 조건과 되돌릴 조건**
 
-- 1단계(입구 고치기)는 **Q2 보류**다. 정하기 전에는 지금 구조를 유지한다. 어느 안이든 앞 조건은 서버 안 IP 제한(public-client-ip)과 G1의 머지·배포다.
+- 1단계(입구 고치기)는 **Q2 보류**다. 정하기 전에는 지금 구조를 유지한다. (a)나 (b)를 고르면 서버 안 IP 제한(guard G1)의 머지·배포가 앞 조건이다.
 - (a)를 골랐을 때의 2단계(서울 VM 입구) 조건(하나라도): 가입 상한을 1,000으로 올리기 전 / 바깥 홍보 전 / 공격·회선 포화로 수집기가 한 번이라도 영향받음. 통째 이사 조건이 먼저 차면 2단계 대신 5단계로 간다.
 - 5단계(통째 이사) 조건은 한 장 요약의 네 가지다.
 - 되돌릴 조건: 이사 뒤 5거래일 안에 주문 의도 p99 10ms 초과가 하루 3회 이상, 수집 빈틈이 집에서보다 늘어남, 월 비용이 예상의 2배. 되돌리기는 집 서버 PC로 DNS·등록 IP·장부 복제본을 돌리는 것이다. 그래서 6단계 전에는 집 서버의 수집·서빙 유닛을 지우지 않는다.
@@ -448,7 +447,7 @@ Q2가 보류라 이 절도 "고르면 이렇게 한다"이다.
 | 서버 PC 입구 포트 | 443이 아닌 높은 포트 하나(예 8444). Caddy 전역 `https_port`에 같은 값 | 서버 PC의 443·8443은 tailnet 주소에서 tailscale serve가 쓰고 있다(실측). 모든 주소의 443을 잡으면 겹칠 수 있고, 높은 포트는 특권도 필요 없다. 내부 포트 번호는 사용자에게 보이지 않는다 |
 | Caddy 두 입구 | (1) 직접: 네 호스트 이름 사이트, 자동 HTTPS(80 리다이렉트 리스너는 끔). (2) 터널: `http://…:8081` 사이트, **127.0.0.1에만 바인드**. 두 입구가 같은 처리 블록(snippet)을 쓴다 | 지금 도는 설정은 (2)만 있고 모든 인터페이스에서 듣는다(실측). 저장소 `deploy/multiuser/Caddyfile`은 (1)만 있다. 둘을 한 파일로 합친다 |
 | 인증서 | Let's Encrypt, TLS-ALPN-01. Caddy 자료 폴더(`/data`)를 호스트 폴더에 묶는다 | 지금 컨테이너는 `/data`를 묶지 않았다(실측). 그대로면 컨테이너를 다시 만들 때 인증서·계정 키가 사라져 재발급 한도에 걸릴 수 있다. CAA 레코드가 없어 발급을 막지 않는다 |
-| 클라이언트 IP | 직접 입구는 TCP 원격 주소, 터널 입구는 `CF-Connecting-IP`(루프백에서 온 연결만 신뢰). Caddy가 한 헤더로 덮어써 넘긴다 | 작업 public-client-ip가 이 모양으로 구현 중이다. 이 설계는 그 결과를 그대로 쓴다 |
+| 클라이언트 IP | 직접 입구는 TCP 원격 주소, 터널 입구는 `CF-Connecting-IP`(루프백에서 온 연결만 신뢰). Caddy가 한 헤더로 덮어써 넘긴다 | guard G1이 읽는 헤더(`TIKK_API_CLIENT_IP_HEADER`)에 맞춘다. Caddy 쪽 헤더 넘기기는 Q2 뒤 entry step이 넣는다 |
 | DDNS | 서버 PC의 타이머(1분). 공인 IP를 서로 다른 두 곳에서 얻어 **둘이 같을 때만** 쓴다. 지금 레코드와 다르면 A 레코드 넷을 고친다. 레코드가 프록시 켬(방패 모드)이면 손대지 않는다 | 방패 상태의 진실은 DNS 레코드 하나다(로컬 상태 파일 없음). 한 곳만 믿으면 그 응답이 틀렸을 때 도메인이 엉뚱한 주소로 간다 |
 | DNS 토큰 | Cloudflare API 토큰, 권한은 tikk.trading 영역의 DNS 편집뿐. 서버 PC 파일(600), 유닛은 LoadCredential로 읽는다. 저장소·로그·명령 인자에 넣지 않는다 | 사용자가 만들어 둔다. 유출되면 도메인을 다른 곳으로 돌릴 수 있으므로 회전 절차를 운영 문서에 둔다 |
 | 터널 | 지우지 않는다. 대시보드의 호스트 넷 → `http://localhost:8081` 그대로, cloudflared도 계속 붙어 있다 | 방패 모드가 1분 안에 되려면 평시에도 붙어 있어야 한다 |
@@ -470,7 +469,7 @@ Q2가 보류라 이 절도 "고르면 이렇게 한다"이다.
 | 항목 | (a) |
 |---|---|
 | 개인정보 | 평시 사용자 트래픽이 제3자를 지나지 않는다(서버는 운영자 장비, 국내). 방패 모드 동안만 Cloudflare 해외 거점을 지난다. DNS 질의는 Cloudflare가 받는다 |
-| 첫 방어선 | 서버 안 IP별 제한(public-client-ip) + G1 한도 + 동시 접속 상한. Caddy에서 헤더·본문 크기·유휴 시간 상한. ufw는 입구 포트만 허용 |
+| 첫 방어선 | guard G1(IP별·계정별 한도) + 동시 접속 상한. Caddy에서 헤더·본문 크기·유휴 시간 상한. ufw는 입구 포트만 허용 |
 | 공유기 | UPnP 끄기 권장(Q18). 켜 두면 집 안 어느 기기든 포트를 열 수 있다. 관리 화면은 바깥에서 못 열게 하고 펌웨어를 최신으로 |
 | 감시 | 집 회선 밖에서 1분마다 `https://tikk.trading` 응답 확인(Q19), 인증서 만료 14일 전 알림, DDNS 실패·IP 변경 알림, 회선 수신량·연결 거절률 |
 | 동시 접속 상한 | 집 회선 송신 상한(E7)의 60% ÷ 사용자당 송신(E6). 재기 전에는 지금 상한을 유지 |
@@ -492,7 +491,7 @@ Q2가 보류라 이 절도 "고르면 이렇게 한다"이다.
 | 원본 | 원본은 이름이어야 하므로 추측하기 어려운 이름의 A 레코드(프록시 끔)를 집 IP에 건다. DDNS가 따라간다 | 공개 DNS라 완전히 숨지는 않는다 |
 | 원본 잠금 | 서버 PC ufw가 입구 포트를 CloudFront 원본 대역에만 허용(대역 목록은 AWS가 공개·갱신 → 동기화 스크립트). Caddy는 비밀 헤더가 없는 요청을 거절 | 가정용 공유기는 대역으로 거르지 못한다. 포워딩은 열려 있으므로 집 IP로 직접 오는 공격은 버려져도 회선 대역을 먹는다 |
 | 원본 인증서 | 거점 → 집 구간도 HTTPS. 443을 CloudFront에만 열면 Let's Encrypt의 TLS-ALPN 검증이 닿지 않는다 → DNS-01(토큰을 Caddy에 둠) 또는 갱신 때만 여는 절차 가운데 골라야 한다 | (a)보다 복잡해지는 곳. 원본 mTLS는 Business(월 200달러)부터 |
-| 클라이언트 IP | CloudFront가 붙이는 사용자 주소 헤더를 Caddy가 한 헤더로 덮어써 넘긴다. 비밀 헤더가 맞는 요청에서만 믿는다 | public-client-ip의 신뢰 규칙에 입구 하나가 는다 |
+| 클라이언트 IP | CloudFront가 붙이는 사용자 주소 헤더를 Caddy가 한 헤더로 덮어써 넘긴다. 비밀 헤더가 맞는 요청에서만 믿는다 | G1이 읽는 헤더 하나에 맞춘다. 신뢰할 입구가 하나 는다 |
 | 개인정보 | AWS 거점이 TLS를 끝낸다(평문 경유). 처리방침에 AWS를 수탁자로 적는다 | Cloudflare 자리에 AWS가 들어간다 |
 | 방패 모드 | (a)와 같다(터널로). CloudFront 장애·계정 문제·원본 공격 때 | 포워딩 닫기·IP 새로 받기도 같다 |
 
@@ -511,7 +510,7 @@ Q2가 보류라 이 절도 "고르면 이렇게 한다"이다.
  └─ serving-consolidation: 코드 → X2 → X3(집 Caddy: a·b면 남김, 4.3) → X4         │
                                                                       │
  cloud 0 이음매(코드·문서)    ── 언제든, 운영 무변경                    │
- cloud 1 입구 고치기(Q2 보류: a 집 직접 / b CloudFront / c 서울 VM) ── 결정 + public-client-ip·guard:1 뒤
+ cloud 1 입구 고치기(Q2 보류: a 집 직접 / b CloudFront / c 서울 VM) ── 결정 뒤(a·b면 guard:1 뒤)
  cloud 2 서울 입구 VM        ── a일 때만: 가입 1,000 전·홍보 전·수집기 영향 시  │
  cloud 3 R2 업로드·백업      ── O1과 한 묶음(1·2와 순서 무관) ◀─────────┘
  cloud 4 VM 예행연습         ── S4·단계 B·X2 뒤
@@ -535,11 +534,11 @@ Q2가 보류라 이 절도 "고르면 이렇게 한다"이다.
 
 ### 4.1.1 (a)를 고를 때의 절차 (집 IP 직접)
 
-앞 조건: public-client-ip 머지·배포(서버 안 IP 제한), public-open-sqlite guard:1(G1), entry 트랙 머지. 유선 연결(Q12)은 먼저 하기를 권한다. 유선으로 바꾸면 서버 PC의 LAN 주소가 바뀌어 포워딩을 다시 잡아야 하기 때문이다.
+앞 조건: public-open-sqlite guard:1(G1, 서버 안 IP 제한)의 머지·배포, entry 트랙 머지. 유선 연결(Q12)은 먼저 하기를 권한다. 유선으로 바꾸면 서버 PC의 LAN 주소가 바뀌어 포워딩을 다시 잡아야 하기 때문이다.
 
 | 순서 | 일 | 누가 | 확인 |
 |---|---|---|---|
-| 1 | 지금 길의 기준선 측정(경유지·p50·p99·새 연결). 남은 임시 컨테이너 `tmp-443-test` 지우기 | 오케스트레이터 | 기록 |
+| 1 | 지금 길의 기준선 측정(경유지·p50·p99·새 연결). | 오케스트레이터 | 기록 |
 | 2 | 공유기: 서버 PC 주소 고정, 443/TCP → 입구 포트 포워딩, UPnP 끄기(Q18) | 사용자 | 바깥에서 포트가 닿음 |
 | 3 | 서버 PC: ufw에서 입구 포트(TCP) 허용 | 사용자(sudo) | — |
 | 4 | Cloudflare: 영역 한정 DNS 편집 토큰을 만들어 서버 PC 파일(600)에 둔다 | 사용자 | 토큰 값은 대화·저장소에 적지 않는다 |
@@ -573,12 +572,12 @@ Q2가 보류라 이 절도 "고르면 이렇게 한다"이다.
 
 | 대상 | 충돌 | 바꿀 것 |
 |---|---|---|
-| ADR 0059·0060 | "rt.·gw.·vault.는 Cloudflare를 지나지 않는다"가 현실과 다름. 공개 입구가 터널 하나라고 정함 | 둘로 나눈다. ① **사실 정정 줄**(실제 배포는 네 호스트 모두 터널 경유) — Q2와 무관하게 지금 필요하다(부록 A.0). ② **입구 변경** — Q2가 정해진 뒤 고른 안으로 고친다(부록 A.1은 (a)일 때의 초안, A.2에 (b)·(c)일 때 달라지는 곳). 실제 파일 수정은 승인 뒤 policy 트랙. 서빙 통합 policy 트랙이 같은 파일을 고치므로 그 뒤에 한다 |
+| ADR 0059·0060 | "rt.·gw.·vault.는 Cloudflare를 지나지 않는다"가 현실과 다름. 공개 입구가 터널 하나라고 정함 | 둘로 나눈다. ① **사실 정정 줄**(실제 배포는 네 호스트 모두 터널 경유) — **결정(12-07): Q2와 상관없이 policy 트랙에 넣는다**(부록 A.0). ② **입구 변경** — Q2가 정해진 뒤 고른 안으로 고친다(부록 A.1은 (a)일 때의 초안, A.2에 (b)·(c)일 때 달라지는 곳). 실제 파일 수정은 승인 뒤 policy 트랙. 서빙 통합 policy 트랙이 같은 파일을 고치므로 그 뒤에 한다 |
 | public-open-sqlite Q4·O1 | Litestream age 불가 | 3.3의 두 갈래(바깥은 시간별 age 스냅샷, 연속 복제는 집으로). 그 설계의 예비안과 같은 방향이라 O1 범위 안 |
 | public-open-sqlite B-3 | 이전 대상이 "계정·장부만 VM"(B안) | 이전 대상을 "통째로 VM"으로 바꾼다. 조건(월 1회·10분·활성 200)은 유지하고 회선 60%·동시 300 초과를 더한다. 읽기 쪽 입장권 전환은 필요 없어진다 |
-| public-open-sqlite B-2 | 엣지 규칙(로그인 시작 IP당 분당 10회)이 앞에 있다는 전제 | 1단계 뒤 평시에는 Cloudflare 엣지 규칙이 없다((b)는 WAF 규칙이 대신한다). **public-client-ip(서버 안 IP 제한)와 G1이 1단계의 앞 조건**이다. 지금 구조를 유지하는 동안에도 필요해서 진행 중이다 |
-| serving-consolidation X3·deploy-3 | 집 Caddy를 없애고 TLS는 Cloudflare | **(a)나 (b)를 고르면 집 Caddy가 TLS를 끝내는 입구라 없앨 수 없다.** 그때 X3은 "Caddy 뒤의 상류를 tikk-server edge 리스너 하나로 바꿈"으로 줄인다. (c)를 고르거나 지금 구조를 유지하면 원안(집 Caddy 제거)대로 갈 수 있다. 어느 쪽이든 Caddyfile 삭제(deploy-3)는 하지 않는다. **Q2가 정해지기 전에는 X3을 실행하지 않기를 권한다**(되돌리는 일이 생긴다) |
-| public-client-ip(구현 중) | `deploy/multiuser/Caddyfile`을 같이 고친다 | 어느 안이든 필요한 작업이라 계속 진행한다. entry 트랙의 Caddy 변경(Q2 뒤)은 그 PR이 머지된 뒤에 한다. 헤더 이름·신뢰 규칙은 그 작업의 것을 그대로 쓴다 |
+| public-open-sqlite B-2 | 엣지 규칙(로그인 시작 IP당 분당 10회)이 앞에 있다는 전제 | (a)·(c)를 고르면 평시에는 Cloudflare 엣지 규칙이 없다((b)는 WAF 규칙이 대신한다). **(a)·(b)를 고르면 guard G1이 1단계의 앞 조건**이다. 작업 public-client-ip는 G1과 같은 일이라 G1로 합쳐 닫혔다 |
+| serving-consolidation X3·deploy-3 | 집 Caddy를 없애고 TLS는 Cloudflare | **결정(12-07): Q2가 정해질 때까지 X3·deploy-3을 실행하지 않는다. Caddyfile은 어느 경우든 지우지 않는다.** (a)나 (b)를 고르면 집 Caddy가 TLS를 끝내는 입구라 남기고, X3은 "Caddy 뒤의 상류를 tikk-server edge 리스너 하나로 바꿈"으로 줄인다. (c)를 고르거나 지금 구조를 유지하면 원안(집 Caddy 제거)대로 갈 수 있다 |
+| public-client-ip(닫힘, G1로 합침) | Caddy가 클라이언트 IP를 한 헤더로 넘기는 일이 그 작업에 있었다 | Caddy 쪽 헤더 넘기기는 Q2 뒤 entry step이 맡는다. 서버 쪽은 G1의 `TIKK_API_CLIENT_IP_HEADER`를 그대로 쓴다 |
 | serving-consolidation Q7 | 터널 ingress를 대시보드에서 바꿈 | 그대로 하되 터널은 비상 입구로 남는다 |
 | 운영자 은퇴 | 없음. 단계 B가 5단계의 앞 조건(vally-server 2.6GB와 운영자 DB를 옮기지 않기 위해) | 순서만 |
 | 과거 자료 결정(2TB 증설, 다른 디스크 한 벌) | 없음. R2가 한 벌, 집이 한 벌 | 3단계가 2027년 2월 전에 끝나면 증설은 6단계의 집 보관용으로만 필요하다. 늦어지면 증설이 먼저다 |
@@ -649,15 +648,17 @@ Q2가 보류라 이 절도 "고르면 이렇게 한다"이다.
 | 트랙 | PR → step 순서 | 앞 step 의존 | touch-set(파일·glob) | 순차/병렬 |
 |---|---|---|---|---|
 | policy | 1 policy-1 | 서빙 통합 policy:1 뒤(같은 ADR 파일) | `docs/adr/0059-*`, `docs/adr/0060-*`, `docs/cloud.md` | 병렬 |
-| entry | 1 entry-1(지금 선언). Q2 뒤에 잇는다: a면 2 → 3, b면 2b → 3b, c면 2c | 1: 없음. 2·2b: 작업 public-client-ip 머지 뒤(같은 Caddyfile) | 지금: `scripts/entry-probe.py`. Q2 뒤 추가: `deploy/entry/**`, `docs/cloud-entry.md`, (a·b면) `deploy/multiuser/Caddyfile` | 순차, 다른 트랙과 병렬 |
+| entry | 1 entry-1. Q2 뒤에 잇는다: a면 2 → 3, b면 2b → 3b, c면 2c | 1: 없음. 2·2b: guard:1 뒤(헤더 이름) | 지금: `scripts/entry-probe.py`. Q2 뒤 추가: `deploy/entry/**`, `docs/cloud-entry.md`, (a·b면) `deploy/multiuser/Caddyfile` | 순차, 다른 트랙과 병렬 |
 | warm | 1 warm-1 → 2 warm-2 → 3 warm-3 | 1: 없음. 3: public-open-sqlite store:4·서빙 통합 seam:2 뒤(`crates/api/src/settings.rs` 겹침) | `crates/collector/src/finalize/**`, `crates/collector/src/warm/**`, `crates/collector/src/args.rs`, `crates/collector/src/main.rs`, `crates/collector/Cargo.toml`, `Cargo.lock`, `deploy/systemd/vally-warm-*`, `docs/collector-warm.md`, `docs/collector-store-format.md`, `crates/server/src/collected_store/**`, `crates/api/src/settings.rs` | 순차 |
 | host | 1 host-1 → 2 host-2 | 1: 서빙 통합 deploy:1 뒤(유닛 이름). 2: warm:3 뒤 | `deploy/cloud/**`, `docs/cloud-host.md` | 순차, entry·warm과 병렬 |
 
 - 이 작업 안의 트랙 사이 touch-set은 겹치지 않는다. policy.toml `[hot]` 공용 파일은 건드리지 않는다.
-- 다른 작업과의 겹침은 넷이다: `Cargo.lock`·`crates/api/src/settings.rs`(public-open-sqlite store·guard, 서빙 통합 seam) → warm:3을 그 뒤에. `deploy/multiuser/Caddyfile`(public-client-ip, 서빙 통합 deploy-3) → Q2 뒤의 entry step을 public-client-ip 뒤에, 서빙 통합은 이 파일을 지우지 않는다(4.3). `docs/adr/0059-*`·`0060-*`(서빙 통합 policy) → policy:1을 그 뒤에. `docs/collector-store-format.md`는 목록 형식 한 절만 더한다.
+- 다른 작업과의 겹침은 넷이다: `Cargo.lock`·`crates/api/src/settings.rs`(public-open-sqlite store·guard, 서빙 통합 seam) → warm:3을 그 뒤에. `deploy/multiuser/Caddyfile`(서빙 통합 deploy-3) → 서빙 통합은 이 파일을 지우지 않는다(4.3, 결정). `docs/adr/0059-*`·`0060-*`(서빙 통합 policy) → policy:1을 그 뒤에. `docs/collector-store-format.md`는 목록 형식 한 절만 더한다.
 - Q2가 정해지면 entry 트랙의 뒤 step(고른 후보의 묶음)과 policy의 입구 ADR 개정을 추가로 선언한다. 지금 선언에는 넣지 않는다.
 
 **승인 뒤 오케스트레이터가 실행할 선언**
+
+(12-07 현재: 아직 선언하지 않는다. Q1 등 나머지 확인을 기다린다.)
 
 ```
 python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task cloud-architecture \
@@ -681,8 +682,8 @@ python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task cloud-
 | 순서 | 일 | 누가 | 앞 조건 |
 |---|---|---|---|
 | C1 | 유선 연결(Q12) | 사용자 | 없음. 1단계 전 권장 |
-| C2 | 임시 컨테이너 `tmp-443-test` 지우기, 지금 길 기준선 측정 | 오케스트레이터 | 지금 가능(측정은 entry-1 뒤) |
-| C3 | (Q2 = a·b) 공유기: 서버 PC 주소 고정, 443 포워딩, UPnP 끄기 | 사용자 | Q18, entry 트랙 머지, public-client-ip·guard:1 배포 |
+| C2 | 지금 길 기준선 측정 | 오케스트레이터 | entry-1 |
+| C3 | (Q2 = a·b) 공유기: 서버 PC 주소 고정, 443 포워딩, UPnP 끄기 | 사용자 | Q18, entry 트랙 머지, guard:1 배포 |
 | C4 | (Q2 = a·b) 서버 PC ufw에서 입구 포트 허용(b는 CloudFront 대역만) | 사용자(sudo) | C3과 함께 |
 | C5 | (Q2 = a·b) 영역 한정 DNS 편집 토큰을 서버 PC 파일에 | 사용자 | C3과 함께 |
 | C6 | (Q2 = a) Caddy 교체 → 시험 이름 확인(E3) → DDNS → **DNS 전환** → 방패 연습 → 24시간 관찰(4.1.1) | 오케스트레이터, DNS 전환은 **실행 전 확인** | C3~C5 |
@@ -716,7 +717,7 @@ python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task cloud-
 > - **공개 입구는 서버 PC의 Caddy다.** 네 호스트의 TLS를 서버 PC에서 끝내고 루프백의 `tikk-api`·`feed-hub`로만 넘긴다. 서버 PC에 여는 외부 인바운드 포트는 공유기가 넘겨주는 입구 포트 하나다. 운영자 리스너는 지금처럼 tailnet 전용이고 Caddy의 호스트 목록에 없다.
 > - **집 IP는 유동이라 DDNS로 따라간다.** 서버 PC의 타이머가 공인 IP를 두 곳에서 확인해 같을 때만 Cloudflare DNS API로 네 레코드를 고친다. 토큰 권한은 이 영역의 DNS 편집뿐이고 서버 PC 파일(권한 600)에만 둔다.
 > - **Cloudflare Tunnel은 비상 입구다.** `cloudflared`는 평시에도 붙어 있고 Caddy의 루프백 평문 리스너로 넘긴다. 대량 공격이나 입구 장애 때 사람이 네 레코드를 프록시 켬(터널)으로 바꾼다(약 1분). 자동 전환은 두지 않는다. 방패 모드 동안에는 아래 엣지 평문 한계가 다시 적용된다.
-> - **클라이언트 IP 제한은 서버 안 버킷이 맡는다.** 엣지 규칙은 평시 길에 없다. Caddy가 직접 입구에서는 원격 주소를, 터널 입구(루프백에서 온 연결)에서는 `CF-Connecting-IP`를 한 헤더로 덮어써 넘기고 `tikk-api`는 설정한 그 헤더만 읽는다(`public-client-ip`). 이 제한이 배포되기 전에는 직접 입구를 열지 않는다.
+> - **클라이언트 IP 제한은 서버 안 버킷이 맡는다.** 엣지 규칙은 평시 길에 없다. Caddy가 직접 입구에서는 원격 주소를, 터널 입구(루프백에서 온 연결)에서는 `CF-Connecting-IP`를 한 헤더로 덮어써 넘기고 `tikk-api`는 설정한 그 헤더만 읽는다(`TIKK_API_CLIENT_IP_HEADER`, public-open-sqlite guard G1). 이 제한이 배포되기 전에는 직접 입구를 열지 않는다.
 > - **엣지 보안 규칙 가운데 DNS에 속한 것(DNSSEC)은 그대로다.** HSTS는 Caddy가 붙인다(`max-age=63072000; includeSubDomains`). 80 포트는 열지 않으므로 HTTP에서 HTTPS로의 301은 없다. CAA 레코드를 둘 때는 Let's Encrypt를 허용한다.
 > - 공용 서버 출처(`https://tikk.trading`)와 IdP callback 등록값은 바뀌지 않는다.
 
