@@ -48,7 +48,10 @@ test("직결에서 키움을 고른 뒤 한투만 든 금고를 되살리면 한
   const wizard = await chooseKiwoomThenRestoreKisVault(page, gateway);
 
   await expect(wizard.getByRole("heading", { name: "한국투자에 연결했습니다" })).toBeVisible();
-  await page.getByRole("alertdialog", { name: "주문은 데스크톱 앱에서" }).getByRole("button", { name: "확인" }).click();
+  const sunsetNotice = page.getByRole("alertdialog", { name: "주문은 데스크톱 앱에서" });
+  await expect(sunsetNotice).toHaveCount(0);
   await wizard.getByRole("button", { name: "완료" }).click();
   await expect(wizard).toHaveCount(0);
+  await sunsetNotice.getByRole("button", { name: "확인" }).click();
+  await expect(sunsetNotice).toHaveCount(0);
 });
