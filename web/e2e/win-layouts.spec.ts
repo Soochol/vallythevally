@@ -651,4 +651,36 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
     await page.keyboard.press("Escape");
     await expect(menu(page)).toBeHidden();
   }
+
+  await page.setViewportSize({ width: 1024, height: 410 });
+  await page.evaluate(() => {
+    document.documentElement.setAttribute("data-density", "max");
+  });
+  await trigger(page).click();
+  await expect(menu(page)).toBeVisible();
+  await menu(page).getByRole("menuitem", { name: "이름 바꾸기", exact: true }).click();
+  await menu(page).getByRole("textbox", { name: "레이아웃 이름" }).fill(" ");
+  await menu(page).getByRole("button", { name: "저장", exact: true }).click();
+  await expect(menu(page)).toContainText("1~20자");
+
+  const shortMetrics = await menu(page).evaluate((el) => {
+    const popRect = el.getBoundingClientRect();
+    const listRect = el.querySelector<HTMLElement>(".ws-list")!.getBoundingClientRect();
+    const col = el.querySelector<HTMLElement>(".ws-col")!;
+    const newGroup = el.querySelector<HTMLElement>(".ws-new-group")!;
+    const footRect = el.querySelector<HTMLElement>(".ws-foot")!.getBoundingClientRect();
+    col.scrollTop = col.scrollHeight;
+    const newGroupAfterScroll = newGroup.getBoundingClientRect();
+    const colRect = col.getBoundingClientRect();
+    return {
+      listHeight: Math.round(listRect.height),
+      newGroupBottomAfterScroll: Math.round(newGroupAfterScroll.bottom),
+      colBottom: Math.round(colRect.bottom),
+      footBottom: Math.round(footRect.bottom),
+      popBottom: Math.round(popRect.bottom),
+    };
+  });
+  expect(shortMetrics.listHeight).toBeGreaterThanOrEqual(30);
+  expect(shortMetrics.newGroupBottomAfterScroll).toBeLessThanOrEqual(shortMetrics.colBottom + 1);
+  expect(shortMetrics.footBottom).toBeLessThanOrEqual(shortMetrics.popBottom + 1);
 });

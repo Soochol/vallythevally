@@ -459,9 +459,111 @@ describe("ExpectedChart 및 ExpectedHistoryPanel", () => {
         />,
       );
       expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 109");
+
+      const minDock = {
+        position: "top" as const,
+        startRow: 0,
+        rowCount: 3,
+        topPx: 4,
+        leftPx: 0,
+        heightPx: 60,
+        widthPx: 320,
+        showDetails: false,
+      };
+      rerender(
+        <ExpectedHistoryPanel
+          mode="docked"
+          session={session}
+          previousClose={70_000}
+          dock={minDock}
+          sparkTestId="dock-chart-svg"
+          onClose={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 27");
+
+      act(() => {
+        applyDensity("compact");
+      });
+      rerender(
+        <ExpectedHistoryPanel
+          mode="docked"
+          session={session}
+          previousClose={70_000}
+          dock={minDock}
+          sparkTestId="dock-chart-svg"
+          onClose={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("dock-chart-svg").getAttribute("viewBox")).toBe("0 0 320 33");
     } finally {
       applyDensity("compact");
       resetDensityCssCache();
+    }
+  });
+
+  it("mini 모드는 밀도 CSS 조회를 수행하지 않고 도킹 모드는 실제 .xh-panel-body 높이를 우선 사용한다", () => {
+    resetDensityCssCache();
+    const session = sampleViSession();
+    const spy = vi.spyOn(window, "getComputedStyle");
+    try {
+      render(
+        <ExpectedHistoryPanel
+          mode="mini"
+          session={session}
+          previousClose={70_000}
+          onClose={vi.fn()}
+        />,
+      );
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+      resetDensityCssCache();
+    }
+
+    let triggerResize: (() => void) | null = null;
+    const OriginalResizeObserver = globalThis.ResizeObserver;
+    class ManualResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe(target: Element) {
+        triggerResize = () => this.cb([{ target } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    vi.stubGlobal("ResizeObserver", ManualResizeObserver);
+    try {
+      const { container } = render(
+        <ExpectedHistoryPanel
+          mode="docked"
+          session={session}
+          previousClose={70_000}
+          dock={{
+            position: "top",
+            startRow: 0,
+            rowCount: 3,
+            topPx: 4,
+            leftPx: 0,
+            heightPx: 60,
+            widthPx: 260,
+            showDetails: false,
+          }}
+          sparkTestId="measured-dock-svg"
+          onClose={vi.fn()}
+        />,
+      );
+      const body = container.querySelector<HTMLElement>(".xh-panel-body")!;
+      Object.defineProperty(body, "clientWidth", { configurable: true, value: 260 });
+      Object.defineProperty(body, "clientHeight", { configurable: true, value: 25 });
+      act(() => {
+        triggerResize?.();
+      });
+      expect(screen.getByTestId("measured-dock-svg").getAttribute("viewBox")).toBe("0 0 260 25");
+    } finally {
+      vi.stubGlobal("ResizeObserver", OriginalResizeObserver);
     }
   });
 });

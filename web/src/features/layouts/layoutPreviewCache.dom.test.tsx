@@ -152,3 +152,39 @@ test("요청이 실패하면 loading에서 error로 바뀌고 이탈 후 재호�
   await act(async () => { resolveRetry?.(makeLayout(OTHER_ID, "스캘핑", 1000, 4)); });
   expect(screen.getByTestId("preview").textContent).toBe("4@1000");
 });
+
+test("실패 항목에서 다른 항목으로 곧바로 옮겼다가 돌아와도 재시도 동안 loading을 보이고 fetcher 참조 변경만으로는 오류가 깨지지 않는다", async () => {
+  const THIRD_ID = "01900000-0000-7000-8000-000000000003";
+  let otherAttempts = 0;
+  let resolveRetry: ((layout: Layout) => void) | null = null;
+  const makeFetcher = () => vi.fn((id: string) => {
+    if (id === THIRD_ID) return Promise.resolve(makeLayout(id, "단타", 1000, 2));
+    otherAttempts += 1;
+    if (otherAttempts === 1) return Promise.reject(new Error("network"));
+    return new Promise<Layout>((resolve) => {
+      resolveRetry = () => resolve(makeLayout(id, "스캘핑", 1000, 4));
+    });
+  });
+  const fetcher1 = makeFetcher();
+  const other: LayoutSummary = { id: OTHER_ID, name: "스캘핑", updatedAt: 1000 };
+  const third: LayoutSummary = { id: THIRD_ID, name: "단타", updatedAt: 1000 };
+
+  const { rerender } = render(<Harness active target={other} fetcher={fetcher1} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS); });
+  expect(screen.getByTestId("preview").textContent).toBe("error");
+
+  const fetcher2 = makeFetcher();
+  rerender(<Harness active target={other} fetcher={fetcher2} />);
+  expect(screen.getByTestId("preview").textContent).toBe("error");
+
+  rerender(<Harness active target={third} fetcher={fetcher2} />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS); });
+  expect(screen.getByTestId("preview").textContent).toBe("2@1000");
+
+  rerender(<Harness active target={other} fetcher={fetcher2} />);
+  expect(screen.getByTestId("preview").textContent).toBe("loading");
+  await act(async () => { await vi.advanceTimersByTimeAsync(LAYOUT_PREVIEW_DELAY_MS); });
+  expect(screen.getByTestId("preview").textContent).toBe("loading");
+  await act(async () => { resolveRetry?.(makeLayout(OTHER_ID, "스캘핑", 1000, 4)); });
+  expect(screen.getByTestId("preview").textContent).toBe("4@1000");
+});
