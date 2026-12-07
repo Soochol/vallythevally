@@ -1,4 +1,5 @@
 use super::ai::AiQuotaKey;
+use super::sqlite_new_file::private_file;
 use super::sqlite_stats::StorageStats;
 use super::sqlite_writer::{Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
 use super::{AccountProfile, AccountSlot, CHANGE_CHANNEL_CAPACITY, CellSlot, ChangeSignal, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, least_loaded_cell, session_expired};
@@ -52,23 +53,9 @@ fn device_key(bytes: Option<Vec<u8>>) -> Option<DevicePublicKey> {
 }
 
 fn create_private_file(path: &Path) -> std::io::Result<()> {
-    let mut folder = std::fs::DirBuilder::new();
-    folder.recursive(true);
-    let mut file = std::fs::OpenOptions::new();
-    file.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
-        folder.mode(0o700);
-        file.mode(0o600);
-    }
-    if let Some(parent) = path.parent() {
-        folder.create(parent)?;
-    }
-    match file.open(path) {
-        Ok(_) => Ok(()),
+    match private_file(path) {
         Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
-        Err(error) => Err(error),
+        outcome => outcome,
     }
 }
 

@@ -143,3 +143,88 @@ Postgres와 견줄 때는 `TIKK_API_MEASURE_DATABASE_URL`에 데이터베이스�
 ## 백업
 
 서버가 도는 동안의 사본은 SQLite 온라인 백업 API로 뜨고 `PRAGMA integrity_check`로 확인한다. 파일 복사는 WAL의 내용을 빠뜨린다. 연속 복제 도구가 읽기 트랜잭션을 쥐고 있으면 쓰기 작업자의 되감기는 50ms 뒤 물러나고 다음 차례에 다시 한다.
+
+## 도구
+
+`cargo build --release -p api`가 `tikk-api`와 함께 두 도구를 `target/release/`에 만든다. 배포 스크립트는 이 둘을 설치하지 않으므로 빌드한 자리에서 부른다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `tikk-api-migrate [--from <PG URL>] --to <절대 경로>` | Postgres를 새 SQLite 파일로 옮기고 검증한다. `--from`을 빼면 `tikk-api`처럼 `TIKK_API_DATABASE_URL`을 환경변수나 `TIKK_API_ENV_FILE`에서 읽는다. 비밀번호가 프로세스 목록에 남지 않게 뒤의 방법을 쓴다 |
+| `tikk-api-restore check <파일>` | `integrity_check`, `foreign_key_check`, 모든 계정의 감사 사슬을 검사한다. 저장된 자료를 바꾸지 않는다 |
+| `tikk-api-restore restore <백업> <새 파일>` | 백업을 검사하고 복구용 파일을 새로 만든다 |
+
+두 도구는 대상 파일이나 그 `-wal`, `-shm`, `-journal`, `.partial`이 이미 있으면 덮어쓰지 않고 끝난다. 검사에 실패하면 대상 파일을 남기지 않는다. 도구가 강제로 죽으면 `.partial`이 남는다. 확인하고 지운 뒤 다시 돌린다.
+
+## Postgres에서 옮기기
+
+`tikk-api-migrate`는 Postgres 코드를 지울 때 함께 지운다.
+
+### 옮기는 것
+
+- 모든 표를 한 읽기 스냅샷에서 읽어 SQLite 트랜잭션 하나로 넣는다. `pending_logins`는 버린다(진행 중이던 로그인은 처음부터 다시 한다). 세션과 AI 예약은 옮긴다.
+- `audit_log.entry`와 `order_intents.command`는 글자 그대로 옮긴다. JSON 열 셋(`vault_blobs.blob`, `accumulate_runs.reply`, `accumulate_claims.plan`)은 타입을 거쳐 다시 쓰고, 날짜는 일 번호로 바꾼다.
+- 검증: 표별 줄 수, 계정별 순번·합계(`document_seq`·`bytes`·`count`, `audit_seq`, `audit_head`, `order_version`), 열린 주문 줄, 문서 본문의 JSON 일치, `integrity_check`, `foreign_key_check`, 모든 계정의 감사 사슬 재계산.
+- 적용된 마이그레이션이나 열이 도구가 아는 것과 다르면 옮기기 전에 멈춘다.
+
+### 미리 하기
+
+1. 이 도구와 같은 버전의 `tikk-api`를 Postgres 설정 그대로 배포해 한 번 띄운다. 새 마이그레이션이 적용된다.
+2. 리허설: 서버를 둔 채 임시 경로로 옮겨 보고 걸린 시간을 잰 뒤 파일을 지운다. 읽기 전용 스냅샷이라 서비스에 쓰지 않는다.
+
+```sh
+TIKK_API_ENV_FILE=<서비스 env 파일> target/release/tikk-api-migrate --to <임시 폴더의 절대 경로>/api.db
+```
+
+### 전환
+
+장 마감 뒤(20:00 이후)나 주말에, 사용자 확인을 받고 한다. 정지 시간은 5분 안이다.
+
+1. `tikk-api`를 멈춘다. 이 Postgres에 쓰는 다른 인스턴스가 없는지 확인한다.
+2. `pg_dump`로 Postgres 사본을 뜬다.
+3. `tikk-api-migrate --to`로 운영 경로에 옮긴다. 서버 PC는 `~/vally-data/tikk-api/api.db`, `DynamicUser` 유닛은 `StateDirectory=tikk-api` 아래다. 파일은 도구를 돌린 사용자의 것이므로 서비스 사용자가 읽고 쓸 수 있는지 확인한다. 실패하면 4로 가지 말고 `tikk-api`를 그대로 다시 시작한다.
+4. env 파일 사본을 남기고 `TIKK_API_DATABASE_URL` 줄을 지운 뒤 `TIKK_API_DB_PATH=<절대 경로>`를 넣는다. 둘 다 있으면 기동하지 않는다.
+5. 시작하고 확인한다: `/internal/v1/health`의 `storage`가 `null`이 아님, 로그인, 문서 읽기, 감사 읽기, 주문 장부 읽기.
+
+### 되돌리기
+
+env 파일을 되돌려 다시 시작한다. Postgres의 자료는 건드리지 않았다. 전환 뒤 SQLite에 쌓인 쓰기는 사라지므로 **다음 장 시작 전까지만** 되돌린다. 그 뒤에는 앞으로만 간다. Postgres 컨테이너는 멈춘 채 30일 두었다가 지운다.
+
+## 복구
+
+디스크를 잃었거나 파일이 상했을 때 백업으로 되살린다. 백업 파일을 그대로 `TIKK_API_DB_PATH`에 놓지 않는다. 장부와 문서의 순번이 뒤로 가서, 열려 있던 탭과 워커가 서버의 스냅샷을 전부 버린다.
+
+`restore`는 모든 계정의 `order_version`과 문서 순번에 2^32를 더하고 `purged_through_seq`를 그 문서 순번으로 올린다. 화면은 새 장부를 받아들이고 문서를 처음부터 다시 받는다. 세션은 유지한다.
+
+1. `tikk-api`를 멈춘다.
+2. 기존 `api.db`, `api.db-wal`, `api.db-shm`을 한 폴더로 함께 옮겨 둔다. 지우지 않는다.
+3. 백업 사본을 준비한다(로컬 스냅샷 또는 복제본을 되살린 파일).
+4. `tikk-api-restore restore <백업> <운영 경로>/api.db`
+5. 시작하고 전환 5번과 같은 것을 확인한다.
+
+복구 뒤 확인 항목:
+
+- **잃은 구간의 열린 주문은 장부에 없다.** 증권사 쪽 확인은 사용자 PC에서 한다.
+- 잃은 구간의 로그아웃, 탈퇴, 기기 해제, 가입 설정·AI 한도 변경은 백업 시점으로 돌아온다. 알고 있는 것은 다시 적용한다.
+- 복구한 서버가 사용자를 받은 뒤에 또 복구해야 하면, 첫 복구 이후에 뜬 백업을 쓴다. 그 전의 백업은 순번이 이미 본 값보다 낮아질 수 있다.
+
+## 복구 연습
+
+개시 전 한 번, 그 뒤 분기마다 한다.
+
+1. 복제본을 임시 폴더에 파일로 되살린다(암호화한 백업이면 개인키를 꺼내 오는 단계까지 포함한다).
+2. `tikk-api-restore check <되살린 파일>`
+3. `tikk-api-restore restore <되살린 파일> <임시 폴더>/drill/api.db`
+4. 임시 포트로 띄운다. **운영 env 파일을 주지 않는다.** 게이트웨이 주소가 있으면 모으기 임대 회수나 예약 주문이, 공용 자료 설정이 있으면 증권사 조회가 임시 사본에서 실제로 나간다. 아래 값만 준다.
+
+```sh
+env -i PATH="$PATH" \
+  TIKK_API_DB_PATH=<임시 폴더>/drill/api.db \
+  TIKK_API_BIND=127.0.0.1:18790 TIKK_API_PUBLIC_ORIGIN=http://127.0.0.1:18790 \
+  TIKK_API_TICKET_SEED="$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=')" \
+  TIKK_API_GOOGLE_CLIENT_ID=drill TIKK_API_GOOGLE_CLIENT_SECRET=drill \
+  target/release/tikk-api
+```
+
+5. `curl http://127.0.0.1:18790/internal/v1/health`의 `storage`와 `curl -i http://127.0.0.1:18790/v1/auth/google/start`의 302를 확인한다. 위 값은 가짜라 공급자 로그인까지는 가지 않는다.
+6. 서버를 끄고 임시 폴더를 지운다. 사본에는 사용자 자료가 있다.

@@ -13,8 +13,12 @@ mod memory;
 mod order_intents;
 mod order_intents_pg;
 mod order_intents_sqlite;
+mod pg_to_sqlite;
 mod postgres;
 mod sqlite;
+mod sqlite_check;
+mod sqlite_new_file;
+mod sqlite_restore;
 mod sqlite_stats;
 mod sqlite_writer;
 
@@ -44,6 +48,9 @@ pub use memory::MemoryStore;
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
 pub use postgres::PgStore;
 pub use sqlite::SqliteStore;
+pub use pg_to_sqlite::{MigrateError, Migrated, migrate_postgres, verify_copy};
+pub use sqlite_check::{CheckError, Verified, verify_database};
+pub use sqlite_restore::{RESTORE_VERSION_JUMP, RestoreError, restore_database};
 pub use sqlite_stats::{Histogram, StorageStats};
 pub use sqlite_writer::GroupCommit;
 
