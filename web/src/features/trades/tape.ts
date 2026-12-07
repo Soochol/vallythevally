@@ -57,6 +57,7 @@ export interface TapeSegment {
   readonly newestSecond: number;
   readonly oldestSecond: number;
   readonly upperSecond: number;
+  readonly lowerSecond?: number;
   readonly upperCursor?: string;
 }
 
@@ -276,21 +277,41 @@ function historyUpperSecond(state: TapeState): number {
   return MAX_SECOND_OF_DAY;
 }
 
-function makeSegment(rows: readonly TapeEntry[], floorWon: number, upperSecond?: number, upperCursor?: string): TapeSegment {
+function segmentLowerSecond(segment: TapeSegment): number {
+  return segment.lowerSecond ?? segment.oldestSecond;
+}
+
+function makeSegment(
+  rows: readonly TapeEntry[],
+  floorWon: number,
+  upperSecond?: number,
+  upperCursor?: string,
+  lowerSecond?: number,
+): TapeSegment {
   const [newestSecond, oldestSecond] = secondBounds(rows);
   const coveredUpper = upperSecond === undefined ? newestSecond : Math.max(newestSecond, Math.min(upperSecond, MAX_SECOND_OF_DAY));
-  return upperCursor !== undefined
-    ? { rows, floorWon, newestSecond, oldestSecond, upperSecond: coveredUpper, upperCursor }
-    : { rows, floorWon, newestSecond, oldestSecond, upperSecond: coveredUpper };
+  const coveredLower = lowerSecond === undefined ? oldestSecond : Math.min(oldestSecond, Math.max(0, lowerSecond));
+  return {
+    rows,
+    floorWon,
+    newestSecond,
+    oldestSecond,
+    upperSecond: coveredUpper,
+    ...(coveredLower < oldestSecond ? { lowerSecond: coveredLower } : {}),
+    ...(upperCursor !== undefined ? { upperCursor } : {}),
+  };
 }
 
 function mergeTwoSegments(upper: TapeSegment, lower: TapeSegment): TapeSegment {
+  const oldestSecond = Math.min(upper.oldestSecond, lower.oldestSecond);
+  const coveredLower = Math.min(segmentLowerSecond(upper), segmentLowerSecond(lower));
   return {
     rows: [...upper.rows, ...lower.rows],
     floorWon: upper.floorWon,
     newestSecond: Math.max(upper.newestSecond, lower.newestSecond),
-    oldestSecond: Math.min(upper.oldestSecond, lower.oldestSecond),
+    oldestSecond,
     upperSecond: Math.max(upper.upperSecond, lower.upperSecond),
+    ...(coveredLower < oldestSecond ? { lowerSecond: coveredLower } : {}),
   };
 }
 
@@ -328,16 +349,19 @@ export function replaceSecondRangeDetailed(
   for (const segment of segments) {
     if (segment.floorWon < floorWon) {
       above.push(segment);
-      effectiveUpperExclusive = Math.min(effectiveUpperExclusive, segment.oldestSecond);
+      effectiveUpperExclusive = Math.min(effectiveUpperExclusive, segmentLowerSecond(segment));
       continue;
     }
     const upper = segment.rows.filter((entry) => entrySecond(entry) >= effectiveUpperExclusive);
     const lower = segment.rows.filter((entry) => entrySecond(entry) < fromSecond);
-    if (upper.length > 0) above.push(makeSegment(upper, segment.floorWon, segment.upperSecond));
+    if (upper.length > 0) {
+      const upperLower = Math.max(effectiveUpperExclusive, segmentLowerSecond(segment));
+      above.push(makeSegment(upper, segment.floorWon, segment.upperSecond, undefined, upperLower));
+    }
     if (lower.length > 0) {
       const lowerUpper = fromSecond > 0 ? Math.min(segment.upperSecond, fromSecond - 1) : segment.upperSecond;
       const cursor = below.length === 0 ? belowUpperCursor : undefined;
-      below.push(makeSegment(lower, segment.floorWon, lowerUpper, cursor));
+      below.push(makeSegment(lower, segment.floorWon, lowerUpper, cursor, segmentLowerSecond(segment)));
     }
   }
 
@@ -346,7 +370,14 @@ export function replaceSecondRangeDetailed(
       ? incomingRows
       : incomingRows.filter((entry) => entrySecond(entry) < effectiveUpperExclusive);
   const incomingUpper = effectiveUpperExclusive === Infinity ? MAX_SECOND_OF_DAY : Math.max(0, effectiveUpperExclusive - 1);
-  const added = keptIncoming.length > 0 ? [makeSegment(keptIncoming, floorWon, incomingUpper)] : [];
+  const added = keptIncoming.length > 0 ? [makeSegment(keptIncoming, floorWon, incomingUpper, undefined, fromSecond)] : [];
+  if (added.length === 0 && above.length > 0) {
+    const lastAbove = above[above.length - 1]!;
+    const lastLower = segmentLowerSecond(lastAbove);
+    if (lastAbove.floorWon === floorWon && effectiveUpperExclusive >= lastLower && fromSecond < lastLower) {
+      above[above.length - 1] = { ...lastAbove, lowerSecond: Math.max(0, fromSecond) };
+    }
+  }
   return {
     segments: mergeAdjacentSegments([...above, ...added, ...below]),
     hasBelow: below.length > 0,
@@ -694,17 +725,22 @@ function filterSegments(segments: readonly TapeSegment[], venue: Venue, minWon: 
 
   const entries: TapeEntry[] = [];
   let blockedBottom: { readonly kind: "more"; readonly untilSecond: number; readonly floorWon: number; readonly cursor?: string } | null = null;
+  let previousSegment: TapeSegment | null = null;
   for (const segment of segments) {
     if (segment.floorWon > minWon) {
+      const prevLower = previousSegment !== null ? segmentLowerSecond(previousSegment) : null;
+      const gapUntil = prevLower !== null && prevLower > 0 ? prevLower - 1 : segment.upperSecond;
+      const untilSecond = Math.max(segment.upperSecond, gapUntil);
       blockedBottom =
-        segment.upperCursor !== undefined
-          ? { kind: "more", untilSecond: segment.upperSecond, floorWon: minWon, cursor: segment.upperCursor }
-          : { kind: "more", untilSecond: segment.upperSecond, floorWon: minWon };
+        untilSecond === segment.upperSecond && segment.upperCursor !== undefined
+          ? { kind: "more", untilSecond, floorWon: minWon, cursor: segment.upperCursor }
+          : { kind: "more", untilSecond, floorWon: minWon };
       break;
     }
     for (const entry of segment.rows) {
       if (keepEntry(entry, venue, minWon)) entries.push(entry);
     }
+    previousSegment = segment;
   }
   const result: CachedSegmentView = { entries, blockedBottom };
   if (byKey === undefined) {

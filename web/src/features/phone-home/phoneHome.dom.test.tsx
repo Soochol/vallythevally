@@ -669,4 +669,108 @@ describe("PhoneHomeScreen DOM behavior", () => {
     await runScenario(false);
     await runScenario(true);
   });
+
+  it("F4: 000660으로 정착 후 숨김 중 관심종목을 cachedSnapshot에 있는 005930으로 교체해 복귀하면 /api/quotes 보류 중에도 캐시 등락률(+1.50%)을 유지한다", async () => {
+    writeHomeSnapshot({
+      ...CACHED_SNAPSHOT,
+      movers: [
+        {
+          ...CACHED_SNAPSHOT.movers[0]!,
+          symbol: "005930",
+          name: "삼성전자",
+          price: 72_000,
+          changeRate: 1.5,
+          direction: "up",
+        },
+        CACHED_SNAPSHOT.movers[0]!,
+      ],
+    });
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["000660"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+        },
+      ],
+      revision: 1,
+      loadedRevision: 1,
+    });
+
+    let holdReplaced = false;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: unknown) => {
+        const url = String(input);
+        if (url.includes("/api/symbols/000660")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ code: "000660", name: "SK하이닉스", market: "kospi", kind: "common", nxtEnabled: true }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        if (url.includes("/api/symbols/005930")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ code: "005930", name: "삼성전자", market: "kospi", kind: "common", nxtEnabled: true }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        if (url.includes("/api/quotes")) {
+          if (holdReplaced) {
+            return new Promise<Response>(() => {});
+          }
+          return Promise.resolve(
+            new Response(
+              JSON.stringify([
+                { symbol: "000660", price: 214_500, change: 6_500, changeRate: 3.12, volume: 1_000_000, amount: 214_500_000_000 },
+              ]),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        if (url.includes("/api/market-overview/index")) {
+          return Promise.resolve(
+            new Response(JSON.stringify(MOCK_INDEX_CARD), { status: 200, headers: { "Content-Type": "application/json" } }),
+          );
+        }
+        return new Promise<Response>(() => {});
+      }),
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const liveProps = makeProps({ active: true, liveActive: true });
+    const view = renderHome(liveProps, { queryClient });
+
+    await waitFor(() => {
+      expect(screen.getByText("+3.12%")).toBeTruthy();
+    });
+
+    const hiddenProps = makeProps({ active: false, liveActive: false });
+    view.rerender(homeElement(hiddenProps, { queryClient }));
+
+    holdReplaced = true;
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["005930"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["005930"] }],
+        },
+      ],
+      revision: 2,
+      loadedRevision: 2,
+    });
+
+    view.rerender(homeElement(liveProps, { queryClient }));
+
+    await waitFor(() => {
+      expect(screen.getByText("삼성전자")).toBeTruthy();
+      expect(screen.getByText("+1.50%")).toBeTruthy();
+    });
+  });
 });

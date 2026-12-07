@@ -726,3 +726,24 @@ test("F19: 낮은 floor 세그먼트 아래 높은 floor 세그먼트 구간에�
   expect(blockedAfter.blocked).toBe(true);
   expect(blockedAfter.bottom).toEqual({ kind: "more", untilSecond: 35_700, floorWon: 0 });
 });
+
+test("F1: 고액(30m) 빈 older 응답으로 35700 이하 세그먼트가 생긴 뒤 minWon=0으로 복귀하면 35701..36009 구간을 건너뛰지 않고 36009부터 조회한다", () => {
+  const state = run(
+    { type: "history", tape: tapeOf([print("10:00:10", 100_000, 10)]), floorWon: 0 },
+    {
+      type: "older",
+      floorWon: minAmountWon("30m"),
+      untilSecond: 36_009,
+      page: olderPageOf([], 35_700),
+    },
+    {
+      type: "older",
+      floorWon: minAmountWon("30m"),
+      untilSecond: 35_700,
+      page: olderPageOf([print("09:50:00", 100_000, 500)], null),
+    },
+  );
+  const view = visibleEntries(state, "combined", 0);
+  expect(view.blocked).toBe(true);
+  expect(view.bottom).toEqual({ kind: "more", untilSecond: 36_009, floorWon: 0 });
+});

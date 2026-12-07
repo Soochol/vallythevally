@@ -876,4 +876,69 @@ describe("ChartController 실시간 프레임과 시세 중단", () => {
     expect(archiveH.statuses.at(-1)?.kind).not.toBe("error");
     archiveH.controller.dispose();
   });
+
+  test("F2: 비아카이브 tickReplay의 reload() 2차 /bars 실패는 error 상태를 유지하고 비분봉(D) tickReplay reload()는 요청 없이 loading에 고착되지 않는다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const emptyFrame = {
+      cursorMs: 9 * 60 * 60_000,
+      lastBook: null,
+      bookTsMs: null,
+      price: null,
+      inGap: false,
+      inSession: false,
+      bars1m: [],
+      quoteTotals: { totalAsk: 0, totalBid: 0, programNetQty: null, programNetAmtMillion: null },
+      tradeIndex: -1,
+      recentTrades: [],
+    };
+    const fakeEngine = {
+      getFrame: () => emptyFrame,
+      subscribeFrame: (cb: (f: typeof emptyFrame) => void) => {
+        cb(emptyFrame);
+        return () => {};
+      },
+    };
+    const fakeSession = {
+      symbol: "005930",
+      date: "20261109",
+      dayStartUnix: kst("2026-11-09T00:00:00"),
+      minutes: [],
+      trades: [],
+      books: [],
+    };
+
+    const retryFailH = createHarness();
+    retryFailH.controller.apply(retryFailH.view("1m"));
+    retryFailH.normal.shift()!.reject(new Error("offline-1"));
+    await flush();
+    expect(retryFailH.statuses.at(-1)?.kind).toBe("error");
+
+    retryFailH.controller.setTickReplay({
+      session: fakeSession as never,
+      engine: fakeEngine as never,
+      isArchive: false,
+    });
+    retryFailH.controller.reload();
+    expect(retryFailH.normal).toHaveLength(1);
+    retryFailH.normal.shift()!.reject(new Error("offline-2"));
+    await flush();
+    expect(retryFailH.statuses.at(-1)?.kind).toBe("error");
+    retryFailH.controller.dispose();
+
+    const dailyH = createHarness();
+    dailyH.controller.apply(dailyH.view("D"));
+    dailyH.normal.shift()!.reject(new Error("offline-d"));
+    await flush();
+    expect(dailyH.statuses.at(-1)?.kind).toBe("error");
+
+    dailyH.controller.setTickReplay({
+      session: fakeSession as never,
+      engine: fakeEngine as never,
+      isArchive: false,
+    });
+    dailyH.controller.reload();
+    expect(dailyH.normal).toHaveLength(0);
+    expect(dailyH.statuses.at(-1)?.kind).not.toBe("loading");
+    dailyH.controller.dispose();
+  });
 });

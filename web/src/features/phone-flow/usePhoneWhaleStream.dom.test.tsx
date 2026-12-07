@@ -33,6 +33,8 @@ function StreamHarness({ live }: { readonly live: boolean }) {
     <div>
       <span data-testid="top-id">{stream.snapshot.events[0]?.id ?? "none"}</span>
       <span data-testid="held-count">{stream.heldCount}</span>
+      <span data-testid="availability">{stream.snapshot.availability}</span>
+      <span data-testid="initialized">{String(stream.snapshot.initialized)}</span>
       <button type="button" onPointerDown={stream.onPressStart}>
         누르기
       </button>
@@ -220,4 +222,48 @@ test("F27: 호출 시점 동기 스냅샷 캡처·!live 수동 멈춤 가드·ep
   });
   expect(screen.getByTestId("top-id").textContent).toBe("2");
   expect(screen.getByTestId("held-count").textContent).toBe("0");
+});
+
+test("F3: interrupted 중 또는 초기 snapshot 전 toggleManualPause 후에도 whale_restored·whale_snapshot 도착 시 정상 상태로 복구된다", () => {
+  let emitWhale: ((event: WhaleSocketEvent) => void) | null = null;
+  vi.spyOn(marketSocket, "subscribeWhales").mockImplementation((handler) => {
+    emitWhale = handler;
+    return () => {
+      if (emitWhale === handler) emitWhale = null;
+    };
+  });
+
+  renderWithProviders(<StreamHarness live />);
+  const manualBtn = screen.getByRole("button", { name: "수동 멈춤" });
+
+  expect(screen.getByTestId("initialized").textContent).toBe("false");
+  fireEvent.click(manualBtn);
+  act(() => {
+    emitWhale?.({
+      type: "whale_snapshot",
+      events: [makeEvent(30, 1_700_000_030)],
+      summaries: [],
+      watchedCount: 1,
+    });
+  });
+  expect(screen.getByTestId("initialized").textContent).toBe("true");
+  expect(screen.getByTestId("top-id").textContent).toBe("30");
+
+  act(() => {
+    emitWhale?.({ type: "whale_unavailable", reason: "interrupted" });
+  });
+  expect(screen.getByTestId("availability").textContent).toBe("interrupted");
+
+  fireEvent.click(manualBtn);
+  act(() => {
+    emitWhale?.({ type: "whale_restored" });
+    emitWhale?.({
+      type: "whale_snapshot",
+      events: [makeEvent(31, 1_700_000_031), makeEvent(30, 1_700_000_030)],
+      summaries: [],
+      watchedCount: 1,
+    });
+  });
+  expect(screen.getByTestId("availability").textContent).toBe("ready");
+  expect(screen.getByTestId("top-id").textContent).toBe("31");
 });

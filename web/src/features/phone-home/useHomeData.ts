@@ -168,10 +168,25 @@ export function useHomeData({
       },
     ];
 
-    if (quotesQuery.data === undefined && cachedSnapshot && cachedSnapshot.movers.length > 0) {
-      const candidateSet = new Set(candidates);
-      const cachedMatching = cachedSnapshot.movers.filter((item) => candidateSet.has(item.symbol));
-      if (cachedMatching.length > 0) return cachedMatching;
+    if (!quotesSettled && cachedSnapshot && cachedSnapshot.movers.length > 0) {
+      const placeholderCoversAll =
+        quotesQuery.data !== undefined && candidates.every((code) => quoteMap.has(code));
+      if (!placeholderCoversAll) {
+        const candidateSet = new Set(candidates);
+        const cachedMatching = cachedSnapshot.movers.filter((item) => candidateSet.has(item.symbol));
+        if (cachedMatching.length > 0) {
+          return cachedMatching.map((item) => {
+            const prevQuote = quoteMap.get(item.symbol);
+            if (prevQuote === undefined) return item;
+            return {
+              ...item,
+              price: prevQuote.price,
+              changeRate: prevQuote.changeRate,
+              direction: toneOf(prevQuote.changeRate),
+            };
+          });
+        }
+      }
     }
 
     return rankHomeMovers({
@@ -189,6 +204,7 @@ export function useHomeData({
     watchlistLoaded,
     cachedSnapshot,
     symbolInfos,
+    quotesSettled,
     quotesQuery.data,
     microQuery.data,
     proQuery.data,
