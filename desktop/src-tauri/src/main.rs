@@ -38,8 +38,7 @@ fn main() {
             kis_bridge::shell_info,
             updates::update_status,
             updates::install_update,
-            updates::dismiss_update_notice,
-            updates::restart_app
+            updates::dismiss_update_notice
         ])
         .setup(move |app| {
             shell::open_main_window(app.handle(), setup_policy)?;

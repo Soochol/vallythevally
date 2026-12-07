@@ -21,10 +21,10 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "desktop" / "src-tauri" / "target" / "debug" / "vally-desktop"
+APP = ROOT / "desktop" / "src-tauri" / "target" / "debug" / "tikk-desktop"
 CONF = ROOT / "desktop" / "src-tauri" / "tauri.conf.json"
 RUNS = ROOT / "target" / "desktop-smoke"
-WINDOW_TITLE = "vally"
+WINDOW_TITLE = "tikk"
 PAGE_TIMEOUT = 30.0
 WINDOW_CLOSE_DEADLINE = 25.0
 SECOND_LAUNCH_DEADLINE = 15.0
@@ -235,7 +235,7 @@ class Run:
 
 
 def start_session_bus():
-    address = f"unix:abstract=vally-smoke-{os.getpid()}"
+    address = f"unix:abstract=tikk-smoke-{os.getpid()}"
     configuration = RUNS / "bus.conf"
     configuration.write_text(
         '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">\n'

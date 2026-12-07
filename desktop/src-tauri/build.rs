@@ -5,7 +5,6 @@ const APP_COMMANDS: &[&str] = &[
     "update_status",
     "install_update",
     "dismiss_update_notice",
-    "restart_app",
     "begin_login",
     "shell_info",
 ];
@@ -15,7 +14,6 @@ const BENCH_COMMANDS: &[&str] = &[
     "update_status",
     "install_update",
     "dismiss_update_notice",
-    "restart_app",
     "begin_login",
     "shell_info",
     "bench_stream",

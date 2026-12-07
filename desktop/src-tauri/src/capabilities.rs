@@ -51,8 +51,7 @@ mod tests {
                 "allow-retry-connection",
                 "allow-update-status",
                 "allow-install-update",
-                "allow-dismiss-update-notice",
-                "allow-restart-app"
+                "allow-dismiss-update-notice"
             ])
         );
 
