@@ -560,3 +560,18 @@ async fn internal_ai_budget_route_reports_today_spend_and_alert_flag() {
     assert_eq!((initial["costMicros"].as_i64(), initial["heldMicros"].as_i64(), initial["alerted"].as_bool()), (Some(0), Some(0), Some(false)), "{initial}");
     assert_eq!(server.request(Method::GET, "/internal/v1/ai/budget").send().await.unwrap().status(), 401);
 }
+
+#[tokio::test]
+async fn head_login_requests_share_the_per_ip_login_budget() {
+    let server = server(Some(behind_ingress(false))).await;
+    for _ in 0..10 {
+        assert_eq!(server.request(Method::HEAD, "/v1/auth/google/start").header(IP_HEADER, "203.0.113.77").send().await.unwrap().status(), 302);
+    }
+    let refused = server.request(Method::HEAD, "/v1/session/google/start").header(IP_HEADER, "203.0.113.77").send().await.unwrap();
+    assert_eq!(refused.status(), 429);
+    assert!(refused.headers().contains_key("retry-after"));
+    for _ in 0..10 {
+        assert_eq!(server.request(Method::HEAD, "/v1/auth/google/callback").header(IP_HEADER, "203.0.113.77").send().await.unwrap().status(), 400);
+    }
+    assert_eq!(server.request(Method::HEAD, "/v1/auth/google/callback").header(IP_HEADER, "203.0.113.77").send().await.unwrap().status(), 429);
+}

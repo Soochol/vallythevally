@@ -154,3 +154,57 @@ async fn verify_and_restore_never_checkpoint_or_modify_an_uncheckpointed_wal_dat
     assert!(std::fs::read(&wal).unwrap() == wal_before, "restore_database가 원본 -wal을 바꿨다");
     assert!(shm.is_file(), "restore_database가 원본 -shm을 지웠다");
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn verify_and_restore_work_on_readonly_dirs_and_wal_without_shm_without_creating_sidecars() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let (live, _account) = used_store().await;
+    let live_path = live.database.sqlite_path().unwrap();
+    let wal_dir = tempfile::Builder::new().prefix("api-wal-noshm-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let wal_db = wal_dir.path().join("api.db");
+    let wal_sidecar = PathBuf::from(format!("{}-wal", wal_db.display()));
+    std::fs::copy(&live_path, &wal_db).unwrap();
+    std::fs::copy(format!("{}-wal", live_path.display()), &wal_sidecar).unwrap();
+
+    let single_dir = tempfile::Builder::new().prefix("api-single-wal-ro-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let single_db = single_dir.path().join("backup.db");
+    let live_pool = outside(&live_path).await;
+    sqlx::raw_sql("PRAGMA wal_checkpoint(TRUNCATE)").execute(&live_pool).await.unwrap();
+    live_pool.close().await;
+    std::fs::copy(&live_path, &single_db).unwrap();
+    drop(live);
+
+    let wal_db_before = std::fs::read(&wal_db).unwrap();
+    let wal_sidecar_before = std::fs::read(&wal_sidecar).unwrap();
+    let verified = verify_database(&wal_db).await.unwrap();
+    assert_eq!(verified.accounts, 1);
+    assert!(verified.audit_records >= 1);
+    assert_eq!(names(wal_dir.path()), ["api.db", "api.db-wal"]);
+    assert!(std::fs::read(&wal_db).unwrap() == wal_db_before);
+    assert!(std::fs::read(&wal_sidecar).unwrap() == wal_sidecar_before);
+
+    let out_dir = tempfile::Builder::new().prefix("api-restore-ro-out-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    std::fs::set_permissions(&wal_db, std::fs::Permissions::from_mode(0o444)).unwrap();
+    std::fs::set_permissions(&wal_sidecar, std::fs::Permissions::from_mode(0o444)).unwrap();
+    std::fs::set_permissions(wal_dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+    let wal_check = verify_database(&wal_db).await;
+    let wal_restore = restore_database(&wal_db, &out_dir.path().join("from-wal.db")).await;
+    std::fs::set_permissions(wal_dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(&wal_db, std::fs::Permissions::from_mode(0o600)).unwrap();
+    std::fs::set_permissions(&wal_sidecar, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(wal_check.unwrap().accounts, 1);
+    assert_eq!(wal_restore.unwrap().accounts, 1);
+    assert_eq!(names(wal_dir.path()), ["api.db", "api.db-wal"]);
+
+    std::fs::set_permissions(&single_db, std::fs::Permissions::from_mode(0o444)).unwrap();
+    std::fs::set_permissions(single_dir.path(), std::fs::Permissions::from_mode(0o555)).unwrap();
+    let single_check = verify_database(&single_db).await;
+    let single_restore = restore_database(&single_db, &out_dir.path().join("from-single.db")).await;
+    std::fs::set_permissions(single_dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::set_permissions(&single_db, std::fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(single_check.unwrap().accounts, 1);
+    assert_eq!(single_restore.unwrap().accounts, 1);
+    assert_eq!(names(single_dir.path()), ["backup.db"]);
+}

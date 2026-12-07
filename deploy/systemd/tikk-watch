@@ -326,17 +326,21 @@ def run_check(report, key, fn):
 def collect(state, now, act):
     report = Report()
     env_path = home_path("TIKK_WATCH_API_ENV", ".config/vally/tikk-api.env")
+    env_readable = True
     try:
         values = read_env_file(env_path)
     except OSError:
+        env_readable = False
         values = {}
         report.add("api-env", WARNING, f"{env_path}를 읽지 못해 가입 수·가입 중지를 다룰 수 없습니다. TIKK_WATCH_API_ENV를 확인하세요", DAY)
     api = Api(values)
     report.note(f"api 주소: {api.base}")
     run_check(report, "units", lambda: check_units(report, setting("TIKK_WATCH_UNITS", UNITS)))
     storage = None
+    health_ok = False
     try:
         storage = api.call("/internal/v1/health")["storage"]
+        health_ok = True
     except (OSError, ValueError, KeyError) as error:
         report.add("health", OUTAGE, f"api health({api.base})가 응답하지 않습니다({error})")
     signup = None
@@ -352,7 +356,8 @@ def collect(state, now, act):
     if signup:
         run_check(report, "accounts", lambda: check_accounts(report, signup))
     run_check(report, "connections", lambda: check_connections(report))
-    if storage is None and not configured and not ops_path:
+    uses_sqlite = storage is not None or bool(configured) or (not env_readable and not health_ok and bool(ops_path) and Path(ops_path).is_file())
+    if not uses_sqlite:
         report.note("api가 SQLite를 쓰지 않아 DB·백업·복제·AI 예산 점검을 건너뜁니다")
         return report
     if configured and ops_path and Path(configured) != Path(ops_path):

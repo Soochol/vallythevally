@@ -1,9 +1,10 @@
+use crate::secrets::random_bytes;
 use contract::audit::{AuditHash, AuditRecord, ChainBreak, verify_chain};
 use contract::ticket::AccountId;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{Connection, Row, SqliteConnection};
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const CHAIN_PAGE: i64 = 1_000;
 
@@ -96,8 +97,76 @@ pub(super) async fn verify_in(connection: &mut SqliteConnection) -> Result<Verif
     Ok(verified)
 }
 
+pub(super) struct SnapshotGuard {
+    dir: Option<PathBuf>,
+}
+
+impl Drop for SnapshotGuard {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+fn wal_path_of(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push("-wal");
+    PathBuf::from(name)
+}
+
+fn has_nonempty_wal(path: &Path) -> bool {
+    std::fs::metadata(wal_path_of(path)).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+}
+
+fn create_private_staging_dir() -> std::io::Result<PathBuf> {
+    let base = std::env::temp_dir();
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    for _ in 0..16 {
+        let suffix: String = random_bytes::<8>().iter().map(|byte| format!("{byte:02x}")).collect();
+        let dir = base.join(format!("tikk-api-snap-{suffix}"));
+        match builder.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "임시 검사 폴더를 만들지 못했다"))
+}
+
+fn copy_staged_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::copy(from, to)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(to, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
+}
+
+pub(super) async fn open_snapshot(path: &Path, foreign_keys: bool) -> Result<(SnapshotGuard, SqliteConnection), sqlx::Error> {
+    if !has_nonempty_wal(path) {
+        let options = SqliteConnectOptions::new().filename(path).create_if_missing(false).read_only(true).immutable(true).foreign_keys(foreign_keys);
+        let connection = SqliteConnection::connect_with(&options).await?;
+        return Ok((SnapshotGuard { dir: None }, connection));
+    }
+    let dir = create_private_staging_dir()?;
+    let guard = SnapshotGuard { dir: Some(dir.clone()) };
+    let staged_db = dir.join("source.db");
+    copy_staged_file(path, &staged_db)?;
+    copy_staged_file(&wal_path_of(path), &wal_path_of(&staged_db))?;
+    let options = SqliteConnectOptions::new().filename(&staged_db).create_if_missing(false).foreign_keys(foreign_keys);
+    let connection = SqliteConnection::connect_with(&options).await?;
+    Ok((guard, connection))
+}
+
 pub async fn verify_database(path: &Path) -> Result<Verified, CheckError> {
-    let mut connection = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(path).create_if_missing(false).read_only(true).foreign_keys(true)).await?;
+    let (_guard, mut connection) = open_snapshot(path, true).await?;
     let mut snapshot = connection.begin().await?;
     let verified = verify_in(&mut snapshot).await?;
     snapshot.commit().await?;

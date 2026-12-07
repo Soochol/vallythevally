@@ -167,7 +167,7 @@ impl Admission {
         let Some(limits) = &self.limits else { return Ok(()) };
         let now_ms = state.clock.now_ms();
         if let Some(address) = self.client_ip(headers) {
-            let login = (method == Method::GET).then(|| LoginStep::of(path)).flatten();
+            let login = matches!(*method, Method::GET | Method::HEAD).then(|| LoginStep::of(path)).flatten();
             limits.requests.admit(address, now_ms).map_err(|wait_ms| match login {
                 Some(_) => Refused::LoginPage { wait_ms },
                 None => Refused::Request { wait_ms },

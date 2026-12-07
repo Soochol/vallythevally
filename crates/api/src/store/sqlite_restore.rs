@@ -1,4 +1,4 @@
-use super::sqlite_check::{CheckError, Verified, verify_in};
+use super::sqlite_check::{CheckError, Verified, open_snapshot, verify_in};
 use super::sqlite_new_file::{NewDatabase, Reservation};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{Connection, SqliteConnection};
@@ -52,7 +52,7 @@ impl From<std::io::Error> for RestoreError {
 
 async fn fill(backup: &Path, copy: &Path) -> Result<Verified, RestoreError> {
     let into = copy.to_str().ok_or_else(|| RestoreError::UnusablePath(copy.to_path_buf()))?;
-    let mut source = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(backup).create_if_missing(false).read_only(true)).await?;
+    let (_guard, mut source) = open_snapshot(backup, false).await?;
     sqlx::query("VACUUM INTO $1").bind(into).execute(&mut source).await?;
     source.close().await?;
     let mut restored = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(copy).create_if_missing(false).foreign_keys(true)).await?;

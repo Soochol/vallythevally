@@ -2364,6 +2364,13 @@ class TikkWatchTest(unittest.TestCase):
         messages = "\n".join(self.run_quietly(TIKK_API_DB_PATH=str(self.db)))
         self.assertIn("tikk-litestream.service", messages)
 
+    def test_postgres_host_with_unit_default_db_path_env_skips_sqlite_checks(self):
+        self.storage = None
+        self.api_env.write_text("".join(line for line in self.api_env.read_text().splitlines(keepends=True) if not line.startswith("TIKK_API_DB_PATH")))
+        self.inactive.write_text("tikk-litestream.service\n")
+        shutil.rmtree(self.backups)
+        self.assertEqual(self.run_quietly(TIKK_API_DB_PATH=str(self.db)), [])
+
 
 if __name__ == "__main__":
     unittest.main()
