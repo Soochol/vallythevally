@@ -1,0 +1,175 @@
+#!/bin/sh
+set -eu
+here="$(cd "$(dirname "$0")" && pwd)"
+repo_caddyfile="$here/../multiuser/Caddyfile"
+env_file="${TIKK_ENTRY_ENV_FILE:-$HOME/.config/vally/tikk-entry.env}"
+caddy_dir="${TIKK_CADDY_DIR:-$HOME/vally-data/tikk-caddy}"
+web_dir="${TIKK_WEB_DIR:-$HOME/vally-data/tikk-web}"
+vault_dir="${TIKK_VAULT_DIR:-$HOME/vally-data/tikk-vault}"
+image="${TIKK_CADDY_IMAGE:-caddy:2-alpine}"
+name="${TIKK_CADDY_NAME:-tikk-caddy}"
+previous="$name-prev"
+public_host="${TIKK_PUBLIC_HOST:-tikk.trading}"
+limit="${TIKK_ENTRY_WAIT:-60}"
+live="$caddy_dir/Caddyfile"
+backup="$caddy_dir/Caddyfile.before-entry"
+test_site="$caddy_dir/entry.d/test-host.caddy"
+
+die() {
+    echo "caddyctl: $*" >&2
+    exit 1
+}
+
+usage() {
+    echo "사용법: caddyctl check | apply | rollback | reload | test-host <이름|off> | health" >&2
+    exit 2
+}
+
+setting() {
+    sed -n "s/^$1=//p" "$env_file" | tail -n 1
+}
+
+load_settings() {
+    [ -f "$env_file" ] || die "$env_file가 없습니다($here/entry.env.example 참고)"
+    case "$(setting TIKK_ACME_EMAIL)" in
+        ""|"<"*) die "$env_file의 TIKK_ACME_EMAIL을 채우세요" ;;
+    esac
+    https_port="$(setting TIKK_ENTRY_HTTPS_PORT)"
+    https_port="${https_port:-8444}"
+    tunnel_port="$(setting TIKK_ENTRY_TUNNEL_PORT)"
+    tunnel_port="${tunnel_port:-8081}"
+}
+
+validate() {
+    [ -f "$web_dir/vault-csp.caddy" ] || die "$web_dir/vault-csp.caddy가 없습니다. deploy/multiuser-install을 먼저 돌리세요"
+    mkdir -p "$caddy_dir/entry.d"
+    docker run --rm --network none --env-file "$env_file" \
+        -v "$1:/etc/caddy/Caddyfile:ro" \
+        -v "$caddy_dir/entry.d:/etc/caddy/entry.d:ro" \
+        -v "$web_dir:/opt/tikk/web:ro" \
+        "$image" caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+}
+
+exists() {
+    docker container inspect "$1" >/dev/null 2>&1
+}
+
+start_new() {
+    docker run -d --name "$name" --network host --restart unless-stopped --env-file "$env_file" \
+        -v "$live:/etc/caddy/Caddyfile:ro" \
+        -v "$caddy_dir/entry.d:/etc/caddy/entry.d:ro" \
+        -v "$vault_dir:/etc/tikk/vault:ro" \
+        -v "$web_dir:/opt/tikk/web:ro" \
+        -v "$caddy_dir/data:/data" \
+        -v "$caddy_dir/config:/config" \
+        "$image" >/dev/null
+}
+
+reload() {
+    docker exec "$name" caddy reload --force --config /etc/caddy/Caddyfile --adapter caddyfile --address unix//tmp/caddy-admin.sock
+}
+
+status_of() {
+    curl -s -o /dev/null -w '%{http_code}' --max-time 3 -H "Host: $1" "http://127.0.0.1:$tunnel_port$2" || true
+}
+
+tunnel_answers() {
+    [ "$(status_of "$public_host" /)" = 200 ] || return 1
+    [ "$(status_of "$public_host" /api/server-mode)" = 200 ] || return 1
+    [ "$(status_of "vault.$public_host" /vault.html)" = 200 ] || return 1
+    [ "$(status_of "gw.$public_host" /internal/probe)" = 404 ] || return 1
+    case "$(status_of "rt.$public_host" /v1/feed)" in
+        400|401|426) return 0 ;;
+    esac
+    return 1
+}
+
+direct_listens() {
+    [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "http://127.0.0.1:$https_port/" || true)" = 400 ]
+}
+
+wait_until() {
+    waited=0
+    while :; do
+        "$@" && return 0
+        [ "$waited" -ge "$limit" ] && return 1
+        waited=$((waited + 1))
+        sleep 1
+    done
+}
+
+new_entry_is_up() {
+    tunnel_answers && direct_listens
+}
+
+restore_previous() {
+    if exists "$previous"; then
+        docker rm -f "$name" >/dev/null 2>&1 || true
+        cat "$backup" > "$live"
+        docker rename "$previous" "$name"
+        docker update --restart unless-stopped "$name" >/dev/null
+        docker start "$name" >/dev/null
+    else
+        cat "$backup" > "$live"
+        docker restart "$name" >/dev/null
+    fi
+    wait_until tunnel_answers || die "이전 컨테이너를 되살렸지만 터널 길이 응답하지 않습니다. docker logs $name 를 확인하세요"
+}
+
+apply() {
+    load_settings
+    [ -f "$live" ] || die "$live가 없습니다"
+    exists "$name" || die "컨테이너 $name가 없습니다"
+    if exists "$previous"; then
+        die "$previous가 남아 있습니다. 지난 전환을 확정(docker rm $previous)하거나 rollback 하세요"
+    fi
+    validate "$repo_caddyfile" || die "새 Caddyfile이 검증에 실패해 아무것도 바꾸지 않았습니다"
+    tunnel_answers || die "지금 터널 길이 응답하지 않아 아무것도 바꾸지 않았습니다"
+    mkdir -p "$caddy_dir/data" "$caddy_dir/config"
+    cp "$live" "$backup"
+    docker rename "$name" "$previous"
+    trap 'restore_previous' EXIT
+    trap 'exit 1' INT TERM HUP
+    docker update --restart no "$previous" >/dev/null
+    docker stop "$previous" >/dev/null
+    cat "$repo_caddyfile" > "$live"
+    start_new || die "새 컨테이너를 띄우지 못해 이전 상태로 되돌립니다"
+    wait_until new_entry_is_up || die "새 입구가 ${limit}초 안에 응답하지 않아 이전 상태로 되돌립니다"
+    reload || die "관리 소켓 재적재에 실패해 이전 상태로 되돌립니다"
+    trap - EXIT INT TERM HUP
+    echo "두 입구가 떴습니다(터널 127.0.0.1:$tunnel_port, 직접 :$https_port). 확인 뒤 docker rm $previous 로 확정합니다"
+}
+
+rollback() {
+    load_settings
+    [ -f "$backup" ] || die "$backup이 없어 되돌릴 설정이 없습니다"
+    restore_previous
+    echo "이전 Caddyfile로 되돌렸고 터널 길이 응답합니다"
+}
+
+set_test_host() {
+    load_settings
+    grep -q '/etc/caddy/entry.d/' "$live" || die "apply로 전환한 뒤에 씁니다"
+    mkdir -p "$caddy_dir/entry.d"
+    case "$1" in
+        off) rm -f "$test_site" ;;
+        *[!a-z0-9.-]*|.*|-*) die "이름은 소문자·숫자·점·하이픈만 씁니다: $1" ;;
+        "$public_host"|"vault.$public_host"|"rt.$public_host"|"gw.$public_host") die "운영 호스트 이름은 시험 이름으로 쓸 수 없습니다: $1" ;;
+        *.*) sed "s/__TEST_HOST__/$1/" "$here/test-host.caddy" > "$test_site" ;;
+        *) die "전체 도메인 이름을 적으세요: $1" ;;
+    esac
+    if ! reload; then
+        rm -f "$test_site"
+        die "재적재에 실패해 시험 이름을 지웠습니다"
+    fi
+}
+
+case "${1:-}" in
+    check) load_settings; validate "$repo_caddyfile" ;;
+    apply) apply ;;
+    rollback) rollback ;;
+    reload) reload ;;
+    test-host) [ $# -eq 2 ] || usage; set_test_host "$2" ;;
+    health) load_settings; new_entry_is_up || die "응답하지 않는 입구가 있습니다"; echo "두 입구가 응답합니다" ;;
+    *) usage ;;
+esac
