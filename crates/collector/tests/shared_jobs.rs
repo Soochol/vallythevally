@@ -485,6 +485,7 @@ impl Transport for FakeKiwoom {
                 reply(json!({"token": format!("FAKE-TOKEN-{number}-for-{app_key}"), "expires_dt": "20991231000000", "return_code": 0, "return_msg": "정상"}))
             }
             "ka10099" => reply(json!({"list": [], "return_code": 0, "return_msg": "정상"})),
+            "ka10101" => reply(json!({"list": [{"marketCode": "0", "code": "001", "name": "종합(KOSPI)", "group": "1"}], "return_code": 0, "return_msg": "정상"})),
             _ => {
                 let now = self.origin.elapsed();
                 let token = request.token.as_ref().map(|token| token.expose().clone()).unwrap_or_default();
@@ -1416,6 +1417,7 @@ fn the_single_day_entry_ignores_rest_keys_when_checking_the_plan() {
         role,
         app_key_hash: credential_id(app_key),
         stocks: if collecting { vec!["000001".to_owned()] } else { Vec::new() },
+        sector_codes: Vec::new(),
         market_types: if collecting { collector::plan::MARKET_TYPES.to_vec() } else { Vec::new() },
         rest_jobs: Vec::new(),
         load: 0,
@@ -1427,6 +1429,7 @@ fn the_single_day_entry_ignores_rest_keys_when_checking_the_plan() {
         input: collector::plan::InputSummary { active_keys: 2, universe_replaced: None },
         keys: vec![share("collect-01", KeyRole::Collecting, "FAKE-APPKEY-A", true), share("spare-01", KeyRole::Spare, "FAKE-APPKEY-B", false)],
         excluded: Vec::new(),
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     };

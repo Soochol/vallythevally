@@ -50,11 +50,13 @@ fn write_day_plan(data: &Path, date: u32, stocks: &[&str]) {
             role: KeyRole::Collecting,
             app_key_hash: "hash-collect-01".to_owned(),
             stocks: stocks.iter().map(|code| (*code).to_owned()).collect(),
+            sector_codes: Vec::new(),
             market_types: MARKET_TYPES.to_vec(),
             rest_jobs: Vec::new(),
             load: 0,
         }],
         excluded: Vec::new(),
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     };
