@@ -420,7 +420,7 @@ fn an_order_from_an_earlier_day_goes_to_manual_once_without_asking_the_broker() 
 #[test]
 fn a_revived_order_from_an_earlier_day_is_manual_at_once() {
     let mut rig = Rig::live();
-    rig.now += 86_400_000;
+    rig.now += 15 * 3_600_000;
     let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("stale"), command: place(1), at_ms: 500 }], claimed: Vec::new() });
     assert_eq!(events(&revived), vec![&EngineEvent::OrderUnresolved { key: idem("stale") }, &EngineEvent::OrderManual { key: idem("stale") }]);
     let tick = rig.send(Input::Tick);
@@ -442,7 +442,11 @@ fn revived_orders_are_unresolved_again_and_their_claimed_numbers_are_not_candida
 }
 
 fn synced(entries: &[(&str, OrderCommand)]) -> Command {
-    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900 }).collect(), claimed: Vec::new() }
+    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900 }).collect(), claimed: Vec::new(), announce: false }
+}
+
+fn announced(entries: &[(&str, OrderCommand)]) -> Command {
+    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900 }).collect(), claimed: Vec::new(), announce: true }
 }
 
 fn unknown_pending(outputs: &[Output], key: &IdempotencyKey) -> bool {
@@ -478,7 +482,7 @@ fn a_held_order_the_server_closed_is_released_by_the_next_sync_and_its_late_prob
 #[test]
 fn a_manual_order_the_server_closed_is_released_too() {
     let mut rig = Rig::live();
-    rig.now += 86_400_000;
+    rig.now += 15 * 3_600_000;
     rig.command(synced(&[("stale", place(1))]));
     assert!(unknown_pending(&rig.order("blocked", place(1)), &idem("blocked")));
     rig.command(synced(&[]));
@@ -513,6 +517,53 @@ fn a_synced_key_is_held_even_when_the_snapshot_arrives_before_a_fresh_place_with
     rig.command(synced(&[("same", place(1))]));
     let replay = rig.order("same", place(1));
     assert!(calls(&replay).is_empty(), "워커는 보내려는 키를 동기화 목록에서 빼야 한다. 넣으면 엔진은 보내지 않는다(안전한 쪽)");
+}
+
+#[test]
+fn a_sync_that_asks_for_it_tells_the_phase_of_every_held_order_again_so_a_reopened_desk_shows_the_manual_button() {
+    let mut rig = Rig::live();
+    rig.lost_place("fresh");
+    rig.now += 15 * 3_600_000;
+    rig.command(synced(&[("stale", place(1)), ("fresh", place(1))]));
+    let quiet = rig.command(synced(&[("stale", place(1)), ("fresh", place(1))]));
+    assert!(events(&quiet).is_empty());
+    let told = rig.command(announced(&[("stale", place(1)), ("fresh", place(1))]));
+    assert_eq!(events(&told), vec![&EngineEvent::OrderManual { key: idem("stale") }, &EngineEvent::OrderUnresolved { key: idem("fresh") }]);
+}
+
+#[test]
+fn a_held_order_left_out_of_one_sync_is_held_and_probed_again_when_the_next_sync_lists_it() {
+    let mut rig = Rig::live();
+    rig.lost_place("gap");
+    rig.command(synced(&[]));
+    let back = rig.command(synced(&[("gap", place(1))]));
+    assert_eq!(events(&back), vec![&EngineEvent::OrderUnresolved { key: idem("gap") }]);
+    assert!(unknown_pending(&rig.order("next", place(2)), &idem("next")), "다시 들어온 미해결 주문은 엔진 울타리에도 다시 선다");
+    let asked = rig.send(Input::Tick);
+    assert_eq!(calls(&asked).iter().map(|call| call.api_id.as_str()).collect::<Vec<_>>(), vec!["ka10075"]);
+}
+
+#[test]
+fn an_order_refused_before_it_left_the_engine_is_never_revived_by_a_sync_so_no_order_number_can_attach_to_it() {
+    let mut rig = Rig::live();
+    let sent = rig.order("never", place(1));
+    let refused_now = rig.reply(calls(&sent)[0].id, HttpResult::Failed { stage: FailStage::Connect, timed_out: false });
+    assert_eq!(results(&refused_now, &idem("never")), vec![refused(GatewayErrorCode::BrokerUnavailable)]);
+    let synced_out = rig.command(synced(&[("never", place(1))]));
+    assert!(events(&synced_out).is_empty(), "보내지 않은 주문은 되살려 조회하지 않는다");
+    let next = rig.order("after", place(2));
+    assert_eq!(calls(&next)[0].api_id, "kt10000");
+    let retry = rig.order("never", place(1));
+    assert_eq!(calls(&retry)[0].api_id, "kt10000", "같은 키로 다시 보내는 길은 그대로다");
+}
+
+#[test]
+fn a_synced_order_older_than_the_unresolved_window_is_neither_held_nor_probed() {
+    let mut rig = Rig::live();
+    rig.now = 900 + contract::audit::UNRESOLVED_ORDER_WINDOW_MS + 1;
+    let out = rig.command(synced(&[("expired", place(1))]));
+    assert!(events(&out).is_empty());
+    assert_eq!(calls(&rig.order("free", place(1)))[0].api_id, "kt10000");
 }
 
 #[test]

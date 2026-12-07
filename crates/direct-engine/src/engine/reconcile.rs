@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
 use broker_core::judge::resolved_outcome;
-use broker_core::ledger::{Phase, Unresolved};
+use broker_core::ledger::{OrderState, Phase, Unresolved};
 use broker_core::reconcile::{FailureDecision, day_changed, record_probe_failure, should_hold_unknown};
-use contract::audit::OrderResolvedBy;
-use contract::gateway::{GatewayErrorCode, IdempotencyKey, OrderNo};
+use contract::audit::{OrderResolvedBy, UNRESOLVED_ORDER_WINDOW_MS};
+use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, IdempotencyKey, OrderNo};
 use kiwoom_core::account::KIWOOM_OPEN_ORDERS_BODY;
 use kiwoom_core::api_id::TradingApiId;
 
@@ -59,24 +59,39 @@ impl Engine {
         self.resolve(&key, order_no, OrderResolvedBy::User, out);
     }
 
-    pub(super) fn sync_orders(&mut self, now_ms: i64, orders: Vec<RevivedOrder>, claimed: Vec<OrderNo>, out: &mut Vec<Output>) {
+    pub(super) fn sync_orders(&mut self, now_ms: i64, orders: Vec<RevivedOrder>, claimed: Vec<OrderNo>, announce: bool, out: &mut Vec<Output>) {
         let open: HashSet<&IdempotencyKey> = orders.iter().map(|order| &order.key).collect();
         let closed: Vec<IdempotencyKey> = self.book.unresolved_keys().filter(|key| !open.contains(key)).cloned().collect();
         for key in &closed {
             self.book.release(key);
         }
-        self.revive(now_ms, orders, claimed, out);
+        self.revive_orders(now_ms, orders, claimed, announce, out);
     }
 
     pub(super) fn revive(&mut self, now_ms: i64, orders: Vec<RevivedOrder>, claimed: Vec<OrderNo>, out: &mut Vec<Output>) {
+        self.revive_orders(now_ms, orders, claimed, false, out);
+    }
+
+    fn revive_orders(&mut self, now_ms: i64, orders: Vec<RevivedOrder>, claimed: Vec<OrderNo>, announce: bool, out: &mut Vec<Output>) {
         self.book.claim(claimed);
         for order in orders {
             if !should_hold_unknown(&order.command) {
                 self.ignored_non_place_revivals += 1;
                 continue;
             }
-            if self.book.record(&order.key).is_some() {
+            if let Some(phase) = self.book.unresolved_mut(&order.key).map(|held| held.phase) {
+                if announce {
+                    let key = order.key;
+                    out.push(Output::Event(if phase == Phase::Manual { EngineEvent::OrderManual { key } } else { EngineEvent::OrderUnresolved { key } }));
+                }
                 continue;
+            }
+            if now_ms.saturating_sub(order.at_ms) > UNRESOLVED_ORDER_WINDOW_MS || self.unsent.contains(&order.key) {
+                continue;
+            }
+            match self.book.record(&order.key).map(|record| &record.state) {
+                Some(OrderState::Done(GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::Unknown, .. } })) | None => {}
+                Some(_) => continue,
             }
             self.book.begin(order.key.clone(), order.command.clone(), ());
             self.book.finish(&order.key, unknown_outcome());

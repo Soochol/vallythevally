@@ -17,7 +17,7 @@ use crate::event::EngineEvent;
 
 use super::reads::{Purpose, Read};
 use super::view::{as_duplicate, failed, unknown_outcome};
-use super::{Engine, ORDER_RATE_LIMIT_RESENDS, Pending};
+use super::{Engine, MAX_UNSENT_MEMORY, ORDER_RATE_LIMIT_RESENDS, Pending};
 
 pub(super) struct Outbound {
     pub(super) idempotency: IdempotencyKey,
@@ -87,6 +87,7 @@ impl Engine {
             let known = self.keys.values().any(|entry| entry.key.account_no.as_ref() == Some(&target.broker_account));
             return refuse(out, if known { GatewayErrorCode::NotConnected } else { GatewayErrorCode::UnknownBrokerAccount });
         };
+        self.unsent.retain(|held| *held != key);
         self.book.begin(key.clone(), command.clone(), ());
         match plan {
             Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0 }, out),
@@ -157,6 +158,12 @@ impl Engine {
 
     pub(super) fn unsent(&mut self, key: IdempotencyKey, code: GatewayErrorCode, out: &mut Vec<Output>) {
         self.book.forget(&key);
+        if !self.unsent.contains(&key) {
+            if self.unsent.len() >= MAX_UNSENT_MEMORY {
+                self.unsent.pop_front();
+            }
+            self.unsent.push_back(key.clone());
+        }
         self.announce(&key, failed(code), out);
     }
 

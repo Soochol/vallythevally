@@ -4,7 +4,7 @@ mod reads;
 mod reconcile;
 mod view;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use broker_core::ledger::OrderBook;
 use broker_core::limit::RateWindows;
@@ -30,6 +30,7 @@ pub const RETRY_MS: i64 = 5_000;
 pub const TOKEN_REFRESH_MARGIN_MS: i64 = 300_000;
 pub const ORDER_RATE_LIMIT_RESENDS: u8 = 2;
 pub const MAX_READ_PAGES: usize = 20;
+pub const MAX_UNSENT_MEMORY: usize = 1_024;
 
 enum Pending {
     Rest { request: u64, key: KeyId, api: ApiId },
@@ -64,6 +65,7 @@ pub struct Engine {
     queued: Vec<(i64, Outbound)>,
     queued_reads: Vec<(i64, Read)>,
     waiters: HashMap<IdempotencyKey, u32>,
+    unsent: VecDeque<IdempotencyKey>,
     next_id: u64,
     switch_on: bool,
     shown_pool: PoolView,
@@ -90,6 +92,7 @@ impl Engine {
             queued: Vec::new(),
             queued_reads: Vec::new(),
             waiters: HashMap::new(),
+            unsent: VecDeque::new(),
             next_id: 1,
             switch_on: false,
             shown_pool: PoolView::Running,
@@ -175,7 +178,7 @@ impl Engine {
             Command::PlaceOrder { key, command } => self.place_order(now_ms, key, command, out),
             Command::ResolveOrder { key, order_no } => self.resolve_by_user(key, order_no, out),
             Command::ReviveOrders { orders, claimed } => self.revive(now_ms, orders, claimed, out),
-            Command::SyncOrders { orders, claimed } => self.sync_orders(now_ms, orders, claimed, out),
+            Command::SyncOrders { orders, claimed, announce } => self.sync_orders(now_ms, orders, claimed, announce, out),
             Command::QueryAccount { request, target, query } => self.query_account(now_ms, request, target, query, out),
         }
     }
