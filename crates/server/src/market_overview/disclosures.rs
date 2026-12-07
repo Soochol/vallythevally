@@ -1,10 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
 
 use domain::{KstDate, StockCode, Symbol};
 
+use super::db_stamp::{DbStamp, db_stamp};
 use super::derived::StockCatalog;
 use super::dto::{
     MarketOverviewDisclosureCategory, MarketOverviewDisclosureCounts, MarketOverviewDisclosureItem, MarketOverviewDisclosureRadar,
@@ -106,48 +106,6 @@ pub fn build_disclosure_radar(
     });
     items.truncate(MAX_DISCLOSURES);
     Some(MarketOverviewDisclosureRadar { total_matched, counts, items })
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct FileStamp {
-    len: u64,
-    modified_nanos: u128,
-    identity: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct DbStamp {
-    path: PathBuf,
-    main: FileStamp,
-    wal: Option<FileStamp>,
-}
-
-#[cfg(unix)]
-fn file_identity(meta: &std::fs::Metadata) -> u64 {
-    std::os::unix::fs::MetadataExt::ino(meta)
-}
-
-#[cfg(not(unix))]
-fn file_identity(_meta: &std::fs::Metadata) -> u64 {
-    0
-}
-
-async fn file_stamp(path: &Path) -> Option<FileStamp> {
-    let meta = tokio::fs::metadata(path).await.ok()?;
-    let modified_nanos = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos());
-    Some(FileStamp { len: meta.len(), modified_nanos, identity: file_identity(&meta) })
-}
-
-async fn db_stamp(path: &Path) -> Option<DbStamp> {
-    let main = file_stamp(path).await?;
-    let mut wal_os = path.as_os_str().to_os_string();
-    wal_os.push("-wal");
-    let wal = file_stamp(Path::new(&wal_os)).await;
-    Some(DbStamp { path: path.to_owned(), main, wal })
 }
 
 struct CachedDisclosures {
