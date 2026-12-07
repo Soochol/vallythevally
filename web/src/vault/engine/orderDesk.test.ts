@@ -80,7 +80,7 @@ const flush = async (): Promise<void> => {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 };
 
-function rig(options: { switchOn?: boolean } = {}) {
+function rig(options: { switchOn?: boolean; switchRead?: Promise<void> } = {}) {
   const clock = new FakeClock();
   const server = new Server();
   const sent: EngineOrderWire[] = [];
@@ -92,7 +92,11 @@ function rig(options: { switchOn?: boolean } = {}) {
     send: (command) => sent.push(command),
     audit: server,
     switches: {
-      engineOrderSwitch: async () => switchState,
+      engineOrderSwitch: async () => {
+        const stored = switchState;
+        if (options.switchRead !== undefined) await options.switchRead;
+        return stored;
+      },
       saveEngineOrderSwitch: async (state) => {
         switchState = state;
       },
@@ -575,6 +579,38 @@ describe("교차 실행에서 찾은 데스크 결함", () => {
     r.clock.advance(LEDGER_POLL_MS * 4);
     await flush();
     expect(r.server.count("ledger")).toBe(reads);
+  });
+
+  test("F99 저장된 스위치를 읽는 사이 끈 스위치는 늦게 온 저장값에 덮이지 않는다", async () => {
+    const held = gate();
+    const r = rig({ switchRead: held.promise });
+    r.desk.open();
+    const turning = r.desk.setSwitch(r.port, 1, { deviceKey: "D".repeat(43), enabled: false, signedAtMs: 9, signature: "S".repeat(86) });
+    await flush();
+    held.open();
+    await turning;
+    await flush();
+    expect(r.port.dones).toEqual([1]);
+    expect(r.desk.currentSwitch).toBe(false);
+    expect(r.sent.filter((command) => command.type === "set_order_switch").at(-1)).toEqual({ type: "set_order_switch", enabled: false, signedAtMs: 9 });
+  });
+
+  test("F108 잠근 사이 중복으로 답한 의도의 키는 다시 연 데스크의 엔진 동기화 목록에 돌아온다", async () => {
+    const r = await opened();
+    r.server.open(KEY, PLACE, "web");
+    const held = gate();
+    r.server.intentGate = held.promise;
+    const placing = r.desk.place(r.port, 1, signed());
+    await flush();
+    r.desk.lock();
+    r.desk.open();
+    await flush();
+    const syncedKeys = () => (r.sent.filter((command) => command.type === "sync_orders").at(-1) as Extract<EngineOrderWire, { type: "sync_orders" }>).orders.map((order) => order.key);
+    expect(syncedKeys()).toEqual([]);
+    held.open();
+    await placing;
+    await flush();
+    expect(syncedKeys()).toEqual([KEY]);
   });
 
   test("F91 앞 보고를 기다리는 사이 잠기면 의도를 보내지 않는다", async () => {

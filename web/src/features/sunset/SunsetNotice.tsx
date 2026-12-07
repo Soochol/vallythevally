@@ -50,8 +50,18 @@ function useAppOnlyAccounts(): readonly OrdersAccount[] {
   return useQuery({ queryKey: [...APP_ONLY_ACCOUNTS_KEY, signature], queryFn: appOnlyAccounts, staleTime: Infinity, retry: false, refetchOnWindowFocus: false }).data ?? NO_ACCOUNTS;
 }
 
+interface NoticedKey {
+  readonly keyId: string;
+  readonly alias: string;
+}
+
+function useUnnumberedKeys(): readonly NoticedKey[] {
+  const appOnly = useKeyPresenceStore((state) => state.appOnlyAccounts);
+  return appOnly.filter((account) => account.brokerAccount === null).map((account) => ({ keyId: `${account.broker}::${account.alias}`, alias: account.alias }));
+}
+
 function SunsetDialog() {
-  const accounts = useAppOnlyAccounts();
+  const accounts: readonly NoticedKey[] = [...useAppOnlyAccounts(), ...useUnnumberedKeys()];
   const [seen, setSeen] = useState(loadSeen);
   const titleId = useId();
   const unseen = accounts.filter((account) => !seen.has(account.keyId));

@@ -6,7 +6,7 @@ use contract::orders_user::{OrderIntentOpen, OrderLedgerResult, OrderLedgerSnaps
 use contract::ticket::AccountId;
 use std::collections::HashMap;
 
-pub const ORDER_LEDGER_WINDOW_MS: i64 = 24 * 3_600_000;
+pub const ORDER_LEDGER_WINDOW_MS: i64 = contract::audit::UNRESOLVED_ORDER_WINDOW_MS;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewOrderIntent {

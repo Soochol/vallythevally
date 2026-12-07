@@ -62,6 +62,8 @@ const expiries = new Map<string, ReturnType<typeof setTimeout>>();
 
 const numberedView = (view: ClosedView): boolean => view.kind === "placed" && view.orderNo !== null;
 
+const sameView = (held: ClosedView, next: ClosedView): boolean => held.kind === next.kind && (held.kind !== "placed" || next.kind !== "placed" || held.orderNo === next.orderNo);
+
 const serverMayReplace = (result: OrderAuditResult): boolean => result.result === "resolved" && result.orderNo === undefined;
 
 const remember = (key: string, known: KnownResult): void => {
@@ -131,14 +133,17 @@ export const useUnresolvedStore = create<UnresolvedState>((set, get) => {
       const row = state.gone[key] ?? state.ledger?.open.find((open) => open.idempotencyKey === key) ?? state.closed[key]?.row;
       const view = closedViewOf(result, row?.origin ?? null);
       if (view === null) return;
-      const known = knownResults.get(key)?.view;
-      if (known !== undefined && numberedView(known) && !numberedView(view)) {
+      const held = knownResults.get(key);
+      if (held !== undefined && numberedView(held.view) && !numberedView(view)) {
         set({ gone: omit(state.gone, [key]) });
         return;
       }
-      remember(key, { view, atMs: nowMs, replaceable: serverMayReplace(result) });
+      const repeated = held !== undefined && sameView(held.view, view);
+      const replaceable = serverMayReplace(result);
+      if (repeated) knownResults.set(key, { view, atMs: held.atMs, replaceable });
+      else remember(key, { view, atMs: nowMs, replaceable });
       set({ gone: omit(state.gone, [key]) });
-      if (row === undefined || row.command.type !== "place") return;
+      if (row === undefined || row.command.type !== "place" || (repeated && state.closed[key] !== undefined)) return;
       const by = result.result === "resolved" ? result.by : null;
       set((current) => ({ closed: { ...current.closed, [key]: { row, view, by } } }));
       const previous = expiries.get(key);
@@ -200,7 +205,6 @@ export interface OrderFence {
 export interface OrderFenceDeps {
   readonly engineRoute: OrderFence["engineRoute"];
   readonly ask?: (key: string) => void;
-  readonly heard?: (version: number) => void;
   readonly apply?: (ledger: OrderLedgerSnapshot) => void;
   readonly now?: () => number;
 }
@@ -223,7 +227,7 @@ export function createOrderFence(deps: OrderFenceDeps): OrderFence {
       }
       if (ledger === null) return;
       if (deps.apply !== undefined) deps.apply(ledger);
-      else if (store.applyLedger(ledger)) deps.heard?.(ledger.version);
+      else store.applyLedger(ledger);
     },
   };
 }

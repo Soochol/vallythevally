@@ -407,7 +407,7 @@ class Tab {
       signer: { publicKey: () => Promise.resolve(new Uint8Array(32).fill(7)), sign: () => Promise.resolve(new Uint8Array(64).fill(9)) },
       now: () => Date.now(),
       nameOf: (code) => Promise.resolve(code),
-      fence: this.liveOnly(createOrderFence({ engineRoute: () => true, ask: (key) => void this.watch.refresh([key]), heard: (version) => this.transport.heard(version), apply: (ledger) => this.watch.apply(ledger), now: () => Date.now() })),
+      fence: this.liveOnly(createOrderFence({ engineRoute: () => true, ask: (key) => void this.watch.refresh([key]), apply: (ledger) => this.watch.apply(ledger), now: () => Date.now() })),
       audit: server,
     });
   }

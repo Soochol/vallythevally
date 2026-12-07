@@ -5,14 +5,13 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
-import { advanceView, type EngineView } from "../../features/order/orderStage";
-import { ORDER_UNSENT_TEXT } from "../../features/order/unresolvedText";
 import type { VaultFailure } from "../protocol";
 import type { OrderAudit } from "./orderAudit";
 import { INTENT_TIMEOUT_MS, LEDGER_POLL_MS, RESEND_WAIT_MAX_MS, SEND_DEADLINE_MS } from "./orderBudget";
 import { accountRefOfTarget, engineSyncOf, OrderLedgerCache } from "./orderLedger";
 import { OrderReporter, type ReportEnd } from "./orderReporter";
 import type { OrderSwitchStorage } from "./orderSwitch";
+import { advanceView, ORDER_UNSENT_TEXT, type EngineView } from "./orderView";
 import type { OrderTiming } from "./portProtocol";
 import type { DeskEvent, EngineOrderEvent, EngineOrderWire } from "./types";
 
@@ -211,6 +210,8 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   async setSwitch(port: TPort, id: number, signed: SignedOrderSwitch): Promise<void> {
     if (!this.running) return this.fail(port, id, "unsupported");
     const epoch = this.epoch;
+    if (this.switchLoad !== null) await this.switchLoad;
+    if (this.epoch !== epoch) return this.fail(port, id, "unsupported");
     const audited = await this.deps.audit.switchChanged(signed);
     if (this.epoch !== epoch) return this.fail(port, id, "unsupported");
     if (signed.enabled && !audited) return this.fail(port, id, "rejected");
@@ -253,22 +254,27 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   }
 
   private async claim(flight: Flight<TPort>, order: SignedOrder): Promise<void> {
+    await this.sendIntent(flight, order);
+    if (flight.aborted && this.abandoned.delete(flight.key)) this.syncEngine(false);
+  }
+
+  private async sendIntent(flight: Flight<TPort>, order: SignedOrder): Promise<void> {
     const { key } = flight;
     if (this.switchLoad !== null) await this.switchLoad;
-    if (flight.aborted) return void this.abandoned.delete(key);
+    if (flight.aborted) return;
     if (!this.switchOn) {
       this.flights.delete(key);
       return this.answerWaiters(flight, failure("order_switch_off"));
     }
     const settling = this.reporter.settling(flight.accountRef);
     if (settling !== null) await this.within(settling, INTENT_TIMEOUT_MS);
-    if (flight.aborted) return void this.abandoned.delete(key);
+    if (flight.aborted) return;
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditStart = this.deps.epochNow();
     const verdict = await this.deps.audit.intent({ order, origin: "web" });
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditEnd = this.deps.epochNow();
     if (flight.aborted) {
       if (verdict.kind === "recorded" || verdict.kind === "unreachable") this.reporter.report(key, flight.accountRef, NOT_SENT);
-      this.abandoned.delete(key);
+      else if (verdict.ledger !== null) this.applyLedger(verdict.ledger);
       return;
     }
     switch (verdict.kind) {

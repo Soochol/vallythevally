@@ -63,7 +63,7 @@ export function ChartRoute() {
   useEffect(() => installKeyboardInset(), []);
   useEffect(() => installSoundPrimer(isAnySoundEnabled), []);
   return (
-    <RouteShell overlaysEnabled={!restoring}>
+    <RouteShell overlaysEnabled={!restoring} accountDialogs={page !== "home"}>
       {restoring || needsChoice(account) ? <ShellSkeleton restoring={restoring} /> : <ChartScreen page={page} />}
       {page === "home" && <div className="fixed inset-0 z-50 bg-bg"><Landing /></div>}
     </RouteShell>
