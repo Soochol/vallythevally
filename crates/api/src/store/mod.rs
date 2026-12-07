@@ -1,8 +1,20 @@
 pub mod ai;
 mod ai_memory;
 mod ai_pg;
+mod ai_sqlite;
+mod audit_sqlite;
+mod documents_sqlite;
+mod gateway_drain;
+mod key_owner;
+mod key_owner_pg;
+mod key_owner_sqlite;
 mod memory;
+mod order_intents;
+mod order_intents_pg;
+mod order_intents_sqlite;
 mod postgres;
+mod sqlite;
+mod sqlite_writer;
 
 use crate::config::CellPlan;
 use ai::{AiAdmission, AiBudget, AiLimitOverride, AiQuotaKey, AiReserveRequest, AiUsage};
@@ -10,17 +22,27 @@ use server::script_assist::ledger::Spend;
 use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
 use contract::accumulate::AccumulateRunRecord;
-use contract::audit::{AuditEvent, AuditPage};
+use contract::audit::{AuditEvent, AuditPage, OrderAuditResult};
+use contract::gateway::IdempotencyKey;
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
+use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace, KeyOwnerView};
 use tokio::sync::broadcast;
 use contract::session::LoginProvider;
+use contract::Broker;
 use contract::ticket::{AccountId, CellId};
 use contract::vault_blob::{VaultBlob, VaultBlobView};
 
+pub use gateway_drain::{GATEWAY_EVENT_TYPES, GatewayDrain};
+#[cfg(test)]
+pub(crate) use gateway_drain::is_gateway_event;
+pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
+pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
 pub use postgres::PgStore;
+pub use sqlite::SqliteStore;
+pub use sqlite_writer::GroupCommit;
 
 pub const PENDING_LOGIN_SECONDS: i64 = 10 * 60;
 pub const SESSION_IDLE_SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -149,6 +171,58 @@ impl ProfileUpdate {
         self.nickname.apply(&mut target.nickname);
         self.email.apply(&mut target.email);
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SignupGate {
+    #[default]
+    Open,
+    Paused,
+}
+
+impl SignupGate {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            SignupGate::Open => "open",
+            SignupGate::Paused => "paused",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "open" => Some(SignupGate::Open),
+            "paused" => Some(SignupGate::Paused),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SignupSettings {
+    pub gate: SignupGate,
+    pub max_accounts: Option<u32>,
+}
+
+pub const TERMS_VERSION_MAX_CHARS: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TermsVersion(String);
+
+impl TermsVersion {
+    pub fn parse(text: &str) -> Option<Self> {
+        let usable = (1..=TERMS_VERSION_MAX_CHARS).contains(&text.chars().count()) && !text.chars().any(char::is_control);
+        usable.then(|| Self(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TermsAcceptance {
+    pub version: TermsVersion,
+    pub accepted_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -354,6 +428,7 @@ fn least_loaded_cell(plan: CellPlan, load: impl Fn(CellId) -> u32) -> Option<Cel
 pub enum Store {
     Memory(MemoryStore),
     Postgres(PgStore),
+    Sqlite(SqliteStore),
 }
 
 macro_rules! dispatch {
@@ -361,6 +436,7 @@ macro_rules! dispatch {
         match $self {
             Store::Memory(store) => Ok(store.$method($($arg),*)),
             Store::Postgres(store) => store.$method($($arg),*).await,
+            Store::Sqlite(store) => store.$method($($arg),*).await,
         }
     };
 }
@@ -372,6 +448,34 @@ impl Store {
 
     pub async fn postgres(url: &str) -> Result<Store, sqlx::Error> {
         PgStore::connect(url).await.map(Store::Postgres)
+    }
+
+    pub async fn sqlite(path: &std::path::Path, group_commit: GroupCommit) -> Result<Store, sqlx::Error> {
+        SqliteStore::open(path, group_commit).await.map(Store::Sqlite)
+    }
+
+    pub async fn account_count(&self) -> Result<i64, sqlx::Error> {
+        dispatch!(self.account_count())
+    }
+
+    pub async fn account_created_at(&self, account: AccountId) -> Result<Option<i64>, sqlx::Error> {
+        dispatch!(self.account_created_at(account))
+    }
+
+    pub async fn signup_settings(&self) -> Result<SignupSettings, sqlx::Error> {
+        dispatch!(self.signup_settings())
+    }
+
+    pub async fn set_signup_settings(&self, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
+        dispatch!(self.set_signup_settings(settings, now))
+    }
+
+    pub async fn record_terms_acceptance(&self, account: AccountId, version: &TermsVersion, now: i64) -> Result<bool, sqlx::Error> {
+        dispatch!(self.record_terms_acceptance(account, version, now))
+    }
+
+    pub async fn terms_acceptance(&self, account: AccountId) -> Result<Option<TermsAcceptance>, sqlx::Error> {
+        dispatch!(self.terms_acceptance(account))
     }
 
     pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {
@@ -436,6 +540,10 @@ impl Store {
 
     pub async fn lease(&self, account: AccountId) -> Result<Option<StoredLease>, sqlx::Error> {
         dispatch!(self.lease(account))
+    }
+
+    pub async fn leases(&self) -> Result<Vec<(AccountId, StoredLease)>, sqlx::Error> {
+        dispatch!(self.leases())
     }
 
     pub async fn delete_lease(&self, account: AccountId) -> Result<bool, sqlx::Error> {
@@ -539,6 +647,7 @@ impl Store {
                 Ok(())
             }
             Store::Postgres(store) => store.ai_set_limits(key, limits, now_ms).await,
+            Store::Sqlite(store) => store.ai_set_limits(key, limits, now_ms).await,
         }
     }
 
@@ -554,6 +663,7 @@ impl Store {
         match self {
             Store::Memory(store) => Ok(store.ai_settle(reservation, spend)),
             Store::Postgres(store) => store.ai_settle(reservation, spend, now_ms).await,
+            Store::Sqlite(store) => store.ai_settle(reservation, spend, now_ms).await,
         }
     }
 
@@ -569,10 +679,75 @@ impl Store {
         dispatch!(self.ai_expire(now_ms))
     }
 
+    pub async fn claim_key_owner(&self, request: KeyOwnerRequest, now_ms: i64) -> Result<KeyOwnerClaimOutcome, sqlx::Error> {
+        dispatch!(self.claim_key_owner(request, now_ms))
+    }
+
+    pub async fn beat_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder, now_ms: i64) -> Result<KeyOwnerBeatOutcome, sqlx::Error> {
+        dispatch!(self.beat_key_owner(account, broker, key_fingerprint, holder, now_ms))
+    }
+
+    pub async fn release_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder) -> Result<Option<KeyOwnerPlace>, sqlx::Error> {
+        dispatch!(self.release_key_owner(account, broker, key_fingerprint, holder))
+    }
+
+    pub async fn key_owners(&self, account: AccountId) -> Result<Vec<KeyOwnerView>, sqlx::Error> {
+        dispatch!(self.key_owners(account))
+    }
+
+    pub async fn key_owner_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.key_owner_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.key_owner_rows_of(account).await,
+            Store::Sqlite(store) => store.key_owner_rows_of(account).await,
+        }
+    }
+
+    pub async fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<OrderIntentOutcome, sqlx::Error> {
+        dispatch!(self.record_order_intent(account, device_key, intent, at_ms))
+    }
+
+    pub async fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
+        dispatch!(self.record_order_result(account, device_key, key, result, at_ms))
+    }
+
+    pub async fn mark_order_send_started(&self, account: AccountId, key: &IdempotencyKey, at_ms: i64) -> Result<OrderSendStartOutcome, sqlx::Error> {
+        dispatch!(self.mark_order_send_started(account, key, at_ms))
+    }
+
+    pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
+        dispatch!(self.order_ledger(account, asked, now_ms))
+    }
+
+    pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
+        dispatch!(self.record_gateway_audit(account, at_ms, device_key, event))
+    }
+
+    pub async fn gateway_drain(&self, since_ms: i64, unresolved_since_ms: i64) -> Result<GatewayDrain, sqlx::Error> {
+        dispatch!(self.gateway_drain(since_ms, unresolved_since_ms))
+    }
+
+    pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.open_order_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.open_order_rows_of(account).await,
+            Store::Sqlite(store) => store.open_order_rows_of(account).await,
+        }
+    }
+
+    pub async fn order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {
+        match self {
+            Store::Memory(store) => Ok(i64::try_from(store.order_rows_of(account)).unwrap_or(i64::MAX)),
+            Store::Postgres(store) => store.order_rows_of(account).await,
+            Store::Sqlite(store) => store.order_rows_of(account).await,
+        }
+    }
+
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
         match self {
             Store::Memory(store) => store.subscribe_changes(),
             Store::Postgres(store) => store.subscribe_changes(),
+            Store::Sqlite(store) => store.subscribe_changes(),
         }
     }
 }

@@ -13,6 +13,20 @@ import unittest
 
 DEPLOY = Path(__file__).resolve().parent.parent / "deploy"
 SCRIPTS = ["server-build", "server-install", "web-build", "backup", "restart", "collector-build", "collector-install", "collector-restart"]
+AUTO_INSTALL_UNITS = (
+    "vally-collector.service",
+    "vally-collector-alert.service",
+    "vally-history.service",
+)
+PREREQ_UNITS = (
+    "vally-financials.service",
+    "vally-screener.service",
+)
+COLLECTOR_UNITS = AUTO_INSTALL_UNITS + PREREQ_UNITS
+ENABLEABLE_AUTO_INSTALL_UNITS = (
+    "vally-collector.service",
+    "vally-history.service",
+)
 
 
 def write_stub(folder, name, body):
@@ -254,6 +268,7 @@ case "$2" in
     restart) [ -z "${{VALLY_COLLECTOR_BIN:-}}" ] || cp "$VALLY_COLLECTOR_BIN" "{self.state}/binary-at-restart"; exit "${{FAKE_RESTART_EXIT:-0}}" ;;
     is-active) [ ! -e "{self.state}/inactive" ] ;;
     daemon-reload) [ ! -e "{self.state}/reload-fails" ] ;;
+    enable) [ ! -e "{self.state}/enable-fails" ] && [ ! -e "{self.state}/enable-fails-$3" ] ;;
 esac
 """)
         write_stub(self.stubs, "systemd-run", f"""echo "systemd-run $*" >> "{self.calls}"
@@ -338,11 +353,14 @@ class CollectorInstallTest(FakeCollectorHost):
         for name in names:
             shutil.copy(DEPLOY / "systemd" / name, self.units / name)
 
+    def install_all_units_like_repo(self):
+        self.install_units_like_repo(*COLLECTOR_UNITS)
+
     def install_everything_old(self):
         self.install_collector()
         (self.bin / "vally-collector-alert-telegram").write_text("old alert\n")
         (self.bin / "vally-collector-alert-telegram").chmod(0o755)
-        for name in ["vally-collector.service", "vally-collector-alert.service"]:
+        for name in COLLECTOR_UNITS:
             (self.units / name).write_text("[Service]\nExecStart=/old\n")
 
     def names(self, folder):
@@ -387,7 +405,7 @@ class CollectorInstallTest(FakeCollectorHost):
         self.assertEqual(self.recorded()[0], "built restart-window --data /data/hoga --finalize-allowance-minutes 45 --close-at 18:00")
 
     def test_unchanged_files_are_left_alone_and_daemon_reload_is_not_called(self):
-        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service")
+        self.install_all_units_like_repo()
         shutil.copy(DEPLOY / "systemd/vally-collector-alert-telegram", self.bin / "vally-collector-alert-telegram")
         shutil.copy(self.built, self.bin / "collector")
         shutil.copy(DEPLOY / "collector-restart", self.bin / "vally-collector-restart")
@@ -399,18 +417,18 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_a_changed_unit_is_replaced_and_daemon_reload_runs_once(self):
         self.install_collector()
-        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service")
+        self.install_all_units_like_repo()
         (self.units / "vally-collector.service").write_text("[Service]\nExecStart=/old\n")
         (self.units / "vally-collector-alert.service").write_text("[Service]\nExecStart=/old\n")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
-        for name in ["vally-collector.service", "vally-collector-alert.service"]:
+        for name in COLLECTOR_UNITS:
             self.assertEqual((self.units / name).read_text(), (DEPLOY / "systemd" / name).read_text())
         self.assertEqual(self.recorded(), ["systemctl --user daemon-reload"])
-        self.assertEqual(self.names(self.units), ["vally-collector-alert.service", "vally-collector.service"])
+        self.assertEqual(self.names(self.units), sorted(COLLECTOR_UNITS))
 
     def test_one_changed_unit_among_unchanged_ones_still_reloads(self):
-        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service")
+        self.install_all_units_like_repo()
         (self.units / "vally-collector-alert.service").write_text("[Service]\nExecStart=/old\n")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -418,33 +436,103 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_the_financials_unit_is_replaced_when_it_is_already_installed(self):
         self.install_collector()
-        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service")
+        self.install_all_units_like_repo()
         (self.units / "vally-financials.service").write_text("[Service]\nExecStart=/old\n")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.units / "vally-financials.service").read_text(), (DEPLOY / "systemd/vally-financials.service").read_text())
         self.assertEqual(self.recorded(), ["systemctl --user daemon-reload"])
 
-    def test_the_financials_unit_is_not_created_when_it_is_not_installed(self):
+    def test_uninstalled_history_unit_is_first_installed_and_enabled_once(self):
         self.install_collector()
-        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service")
+        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service", "vally-financials.service", "vally-screener.service")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("설치 안 됨, 건너뜀", result.stdout)
-        self.assertFalse((self.units / "vally-financials.service").exists())
-        self.assertFalse((self.units / "vally-financials.service.next").exists())
-        self.assertEqual(self.recorded(), [])
+        installed = self.units / "vally-history.service"
+        self.assertEqual(installed.read_text(), (DEPLOY / "systemd/vally-history.service").read_text())
+        self.assertEqual(stat.S_IMODE(installed.stat().st_mode), 0o644)
+        self.assertEqual(self.recorded(), ["systemctl --user daemon-reload", "systemctl --user enable vally-history.service"])
+        again = self.install()
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.recorded(), ["systemctl --user daemon-reload", "systemctl --user enable vally-history.service"])
 
-    def test_units_that_are_not_installed_and_the_app_server_unit_are_not_created(self):
+    def test_fresh_host_installs_only_prereq_free_collector_units_and_leaves_server_and_prereq_units_alone(self):
         (self.units / "vally-server.service").write_text("server pc version\n")
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.names(self.units), ["vally-server.service"])
+        self.assertEqual(self.names(self.units), sorted([*AUTO_INSTALL_UNITS, "vally-server.service"]))
         self.assertEqual((self.units / "vally-server.service").read_text(), "server pc version\n")
-        self.assertEqual(self.recorded(), [])
+        for name in AUTO_INSTALL_UNITS:
+            self.assertEqual((self.units / name).read_text(), (DEPLOY / "systemd" / name).read_text())
+            self.assertEqual(stat.S_IMODE((self.units / name).stat().st_mode), 0o644, name)
+        for name in PREREQ_UNITS:
+            self.assertFalse((self.units / name).exists(), name)
+            self.assertFalse((self.units / f"{name}.next").exists(), name)
+        self.assertEqual(
+            self.recorded(),
+            ["systemctl --user daemon-reload", *(f"systemctl --user enable {name}" for name in ENABLEABLE_AUTO_INSTALL_UNITS)],
+        )
         self.assertFalse((self.bin / "vally-collector-alert-telegram").exists())
 
+    def test_masked_unit_is_skipped_without_failing_or_enabling(self):
+        self.install_collector()
+        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service")
+        masked = self.units / "vally-history.service"
+        masked.symlink_to("/dev/null")
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("마스크됨, 건너뜀", result.stdout)
+        self.assertTrue(masked.is_symlink())
+        self.assertEqual(os.readlink(masked), "/dev/null")
+        self.assertFalse((self.units / "vally-history.service.next").exists())
+        self.assertEqual(self.recorded(), [])
+
+    def test_mid_install_failure_leaves_no_partial_next_files(self):
+        self.install_collector()
+        elsewhere = Path(self.temp.name) / "dotfiles"
+        elsewhere.mkdir()
+        (elsewhere / "vally-history.service").write_text("[Service]\nExecStart=/old\n")
+        (self.units / "vally-history.service").symlink_to(elsewhere / "vally-history.service")
+        write_stub(self.stubs, "readlink", '[ "$1" = -f ] && exit 1\nexec /usr/bin/readlink "$@"\n')
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual([p.name for p in self.bin.glob("*.next*")], [])
+        self.assertEqual([p.name for p in self.units.glob("*.next*")], [])
+        self.assertEqual(self.recorded(), [])
+
+    def test_enable_failure_rolls_back_and_reloads_systemd_and_retries_cleanly(self):
+        self.install_collector()
+        self.install_units_like_repo("vally-collector-alert.service")
+        (self.state / "enable-fails-vally-history.service").write_text("")
+        failed = self.install()
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertFalse((self.units / "vally-collector.service").exists())
+        self.assertFalse((self.units / "vally-history.service").exists())
+        self.assertTrue((self.units / "vally-collector.service.next").exists())
+        self.assertTrue((self.units / "vally-history.service.next").exists())
+        self.assertFalse((self.units / ".vally-collector-install-verdict").exists())
+        self.assertFalse((self.units / ".vally-collector-reload-pending").exists())
+        self.assertFalse((self.units / ".vally-collector-start-pending").exists())
+        self.assertEqual(
+            self.recorded(),
+            [
+                "systemctl --user daemon-reload",
+                "systemctl --user enable vally-collector.service",
+                "systemctl --user enable vally-history.service",
+                "systemctl --user disable vally-collector.service",
+                "systemctl --user daemon-reload",
+            ],
+        )
+        (self.state / "enable-fails-vally-history.service").unlink()
+        retried = self.install()
+        self.assertEqual(retried.returncode, 0, retried.stderr)
+        self.assertEqual((self.units / "vally-collector.service").read_text(), (DEPLOY / "systemd/vally-collector.service").read_text())
+        self.assertEqual((self.units / "vally-history.service").read_text(), (DEPLOY / "systemd/vally-history.service").read_text())
+        self.assertEqual([p.name for p in self.units.glob("*.next")], [])
+        self.assertEqual(self.recorded()[-2:], ["systemctl --user enable vally-collector.service", "systemctl --user enable vally-history.service"])
+
     def test_alert_script_is_replaced_only_when_it_is_already_installed(self):
+        self.install_all_units_like_repo()
         target = self.bin / "vally-collector-alert-telegram"
         target.write_text("old\n")
         target.chmod(0o755)
@@ -508,6 +596,7 @@ class CollectorInstallTest(FakeCollectorHost):
 
     def test_a_symlinked_unit_keeps_its_link_when_it_is_replaced(self):
         self.install_collector()
+        self.install_units_like_repo(*(name for name in COLLECTOR_UNITS if name != "vally-collector.service"))
         elsewhere = Path(self.temp.name) / "dotfiles"
         elsewhere.mkdir()
         (elsewhere / "vally-collector.service").write_text("[Service]\nExecStart=/old\n")
@@ -517,10 +606,12 @@ class CollectorInstallTest(FakeCollectorHost):
         self.assertTrue((self.units / "vally-collector.service").is_symlink())
         self.assertEqual((elsewhere / "vally-collector.service").read_text(), (DEPLOY / "systemd/vally-collector.service").read_text())
         self.assertEqual(self.names(elsewhere), ["vally-collector.service"])
-        self.assertEqual(self.names(self.units), ["vally-collector.service"])
+        self.assertEqual(self.names(self.units), sorted(COLLECTOR_UNITS))
+        self.assertEqual(self.recorded(), ["systemctl --user daemon-reload"])
 
     def test_a_symlinked_unit_keeps_its_link_while_the_new_copy_waits(self):
         self.install_collector()
+        self.install_units_like_repo(*(name for name in COLLECTOR_UNITS if name != "vally-collector.service"))
         elsewhere = Path(self.temp.name) / "dotfiles"
         elsewhere.mkdir()
         (elsewhere / "vally-collector.service").write_text("[Service]\nExecStart=/old\n")
@@ -531,11 +622,11 @@ class CollectorInstallTest(FakeCollectorHost):
         self.assertTrue((self.units / "vally-collector.service").is_symlink())
         self.assertEqual((elsewhere / "vally-collector.service").read_text(), "[Service]\nExecStart=/old\n")
         self.assertEqual((elsewhere / "vally-collector.service.next").read_text(), (DEPLOY / "systemd/vally-collector.service").read_text())
-        self.assertEqual(self.names(self.units), ["vally-collector.service"])
+        self.assertEqual(self.names(self.units), sorted(COLLECTOR_UNITS))
 
     def test_a_daemon_reload_that_failed_is_done_again_by_the_next_run(self):
         self.install_collector()
-        self.install_units_like_repo("vally-collector.service", "vally-collector-alert.service")
+        self.install_all_units_like_repo()
         (self.units / "vally-collector.service").write_text("[Service]\nExecStart=/old\n")
         (self.state / "reload-fails").write_text("")
         failed = self.install()
@@ -547,7 +638,7 @@ class CollectorInstallTest(FakeCollectorHost):
         third = self.install()
         self.assertEqual(third.returncode, 0, third.stderr)
         self.assertEqual(len(self.recorded()), 2)
-        self.assertEqual(self.names(self.units), ["vally-collector-alert.service", "vally-collector.service"])
+        self.assertEqual(self.names(self.units), sorted(COLLECTOR_UNITS))
 
     def test_installed_units_are_mode_644_whatever_the_repository_file_mode(self):
         self.install_everything_old()
@@ -750,7 +841,10 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertFalse(any(" restart " in call for call in self.recorded()))
 
         env = self.deploy("second")
-        self.assertEqual(self.names_with_next(), ["collector.next", "vally-collector-alert.service.next", "vally-collector-restart.next", "vally-collector.service.next"])
+        self.assertEqual(
+            self.names_with_next(),
+            sorted(["collector.next", "vally-collector-restart.next", *(f"{name}.next" for name in AUTO_INSTALL_UNITS)]),
+        )
         self.assertEqual((self.bin / "collector.next").read_text(), self.script_text("second"))
         self.assertEqual(self.reservations(), ["vally-collector-restart.timer"])
         self.assertFalse(any(" restart " in call for call in self.recorded()))
@@ -765,8 +859,43 @@ class DeferredDeployTest(FakeCollectorHost):
         self.assertEqual(self.names_with_next(), [])
         self.assertEqual((self.state / "binary-at-restart").read_text(), self.script_text("second"))
         self.assertEqual((self.units / "vally-collector.service").read_text(), (DEPLOY / "systemd/vally-collector.service").read_text())
+        self.assertEqual((self.units / "vally-history.service").read_text(), (DEPLOY / "systemd/vally-history.service").read_text())
+        for prereq_unit in PREREQ_UNITS:
+            self.assertFalse((self.units / prereq_unit).exists(), prereq_unit)
         calls = self.recorded()
-        self.assertLess(calls.index("systemctl --user daemon-reload"), calls.index("systemctl --user restart vally-collector.service"))
+        self.assertLess(calls.index("systemctl --user daemon-reload"), calls.index("systemctl --user enable vally-history.service"))
+        self.assertLess(calls.index("systemctl --user enable vally-history.service"), calls.index("systemctl --user restart vally-collector.service"))
+        self.assertLess(calls.index("systemctl --user restart vally-collector.service"), calls.index("systemctl --user start vally-history.service"))
+        self.assertNotIn("systemctl --user enable vally-collector.service", calls)
+        self.assertNotIn("systemctl --user enable vally-collector-alert.service", calls)
+
+    def test_a_deploy_outside_collection_hours_installs_enables_and_starts_new_history_unit_once(self):
+        self.say("now\t지금은 수집 시간 밖이다")
+        self.deploy("fresh")
+        calls = self.recorded()
+        self.assertLess(calls.index("systemctl --user daemon-reload"), calls.index("systemctl --user enable vally-history.service"))
+        self.assertLess(calls.index("systemctl --user enable vally-history.service"), calls.index("systemctl --user restart vally-collector.service"))
+        self.assertLess(calls.index("systemctl --user restart vally-collector.service"), calls.index("systemctl --user start vally-history.service"))
+        self.deploy("second")
+        self.assertEqual(self.recorded().count("systemctl --user start vally-history.service"), 1, self.recorded())
+        self.assertEqual(self.recorded().count("systemctl --user enable vally-history.service"), 1, self.recorded())
+
+    def test_an_enable_failure_in_the_scheduled_run_rolls_back_and_tells_the_alert_script(self):
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        env = self.deploy("new")
+        write_stub(self.bin, "vally-collector-alert-telegram", f'echo "alert $1" >> "{self.calls}"\n')
+        (self.state / "enable-fails-vally-history.service").write_text("")
+        scheduled_env = {key: env[key] for key in ["VALLY_COLLECTOR_BIN", "VALLY_SYSTEMD_USER_DIR", "VALLY_COLLECTOR_STABLE_SECONDS"]}
+        result = self.run_script("collector-restart", "--scheduled", **scheduled_env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.running.read_text(), self.script_text("running"))
+        self.assertEqual((self.units / "vally-collector.service").read_text(), "[Service]\nExecStart=/old\n")
+        self.assertFalse((self.units / "vally-history.service").exists())
+        self.assertTrue((self.units / "vally-history.service.next").exists())
+        self.assertFalse(any(" restart " in call for call in self.recorded()))
+        alerts = [call for call in self.recorded() if call.startswith("alert ")]
+        self.assertEqual(len(alerts), 1, self.recorded())
+        self.assertIn("활성화", alerts[0])
 
     def test_an_installed_financials_unit_waits_beside_inside_collection_hours_and_the_scheduled_run_moves_it(self):
         (self.units / "vally-financials.service").write_text("[Service]\nExecStart=/old\n")
@@ -1090,6 +1219,16 @@ class CollectorRestartTest(FakeCollectorHost):
         self.assertEqual((units / "vally-history.service").read_text(), "[Service]\nExecStart=/new\n")
         self.assertFalse((units / "vally-history.service.next").exists())
         self.assertEqual(self.recorded(), ["systemctl --user daemon-reload"])
+
+    def test_promote_enables_newly_installed_unit_with_install_section_only(self):
+        units = self.home_units()
+        (units / "vally-history.service.next").write_text((DEPLOY / "systemd/vally-history.service").read_text())
+        (units / "vally-collector-alert.service.next").write_text((DEPLOY / "systemd/vally-collector-alert.service").read_text())
+        result = self.restart("--promote")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((units / "vally-history.service").read_text(), (DEPLOY / "systemd/vally-history.service").read_text())
+        self.assertEqual((units / "vally-collector-alert.service").read_text(), (DEPLOY / "systemd/vally-collector-alert.service").read_text())
+        self.assertEqual(self.recorded(), ["systemctl --user daemon-reload", "systemctl --user enable vally-history.service"])
 
     def home_units(self):
         folder = Path(self.temp.name) / ".config/systemd/user"

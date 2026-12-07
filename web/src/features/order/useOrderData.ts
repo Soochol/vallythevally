@@ -9,7 +9,7 @@ import { invalidateOrdersOnStaleError, KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, 
 import { useOutagePausedInterval } from "../status/useOutagePause";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import type { OrderAccountChoice } from "./orderAccount";
+import { type OrderAccountChoice, webOrderLocked } from "./orderAccount";
 import { buyingPowerOf, type Capacity, groupWithPending, type PriceGroup } from "./orderRules";
 import { observeOrderExecutions } from "./orderSound";
 import { type PendingWrite, pendingWrites } from "./pendingWrites";
@@ -38,6 +38,7 @@ export function orderAccessOf(
 ): OrderAccess {
   if (!choice.current) return { open: false, reason: "주문 사용 상태를 확인하는 중입니다" };
   const current = choice.current;
+  if (webOrderLocked(current.broker)) return { open: false, reason: null };
   const account = current.keyId === null ? undefined : choice.accounts.find((item) => item.keyId === current.keyId);
   const key = current.keyId === null ? undefined : keys?.find((item) => item.keyId === current.keyId);
   if (key !== undefined) {

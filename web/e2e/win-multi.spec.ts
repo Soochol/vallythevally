@@ -182,7 +182,7 @@ test("창 49개가 든 레이아웃에서 하나를 더하면 50개가 되고 �
   await pollSaved(() => saved(scenario).windows.length).toBe(50);
 
   await addButton(page).click();
-  await expect(menu(page).getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.length);
+  await expect(menu(page).getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.filter((kind) => kind !== "portfolio").length);
   for (const item of await menu(page).getByRole("menuitem").all()) await expect(item).toBeDisabled();
   await expect(menu(page)).toContainText(WINDOW_LIMIT);
   await expect(kindItem(page, "체결")).toHaveAccessibleDescription(WINDOW_LIMIT);

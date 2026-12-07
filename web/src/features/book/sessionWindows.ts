@@ -2,7 +2,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
 import { isMarketOpen } from "../../chart/time";
-import { activeCallAuction, clockSec, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
+import { activeCallAuction, clockSec, isKrxCombinedCallAuction, isNxtAfterAuctionWindow } from "../../stores/expectedHistory";
 import { secondOfDay } from "../trades/tape";
 
 export interface ExpectedFill {
@@ -49,12 +49,18 @@ export function visibleExpected(
   frameTime: UnixSeconds | null,
   now: UnixSeconds,
   expected: ExpectedFill | null,
-  vi?: Pick<ViState, "active" | "triggeredAt"> | null,
+  vi?: (Pick<ViState, "active" | "triggeredAt"> & { readonly market?: ViState["market"] }) | null,
   venue: Venue = "combined",
   nxtEnabled = false,
 ): ExpectedFill | null {
   if (frameTime === null || expected === null || !(expected.price > 0)) return null;
-  if (vi?.active && (vi.triggeredAt === null || frameTime >= vi.triggeredAt)) return expected;
+  if (
+    vi?.active &&
+    (vi.triggeredAt === null || frameTime >= vi.triggeredAt) &&
+    !(venue === "combined" && vi.market === "nxt" && isKrxCombinedCallAuction(frameTime))
+  ) {
+    return expected;
+  }
   const frameAuction = activeCallAuction(frameTime, venue, nxtEnabled);
   if (frameAuction === null) return null;
   const nowAuction = activeCallAuction(now, venue, nxtEnabled);

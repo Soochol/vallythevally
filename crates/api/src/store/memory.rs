@@ -1,6 +1,8 @@
 use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
-use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ProfileUpdate, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::key_owner::KeyOwnerTable;
+use super::order_intents::OrderTable;
+use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ProfileUpdate, SignatureMark, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -31,6 +33,8 @@ struct AccountRow {
     document_count: usize,
     purged_through_seq: i64,
     profile: AccountProfile,
+    created_at: i64,
+    terms: Option<TermsAcceptance>,
 }
 
 struct DocumentRecord {
@@ -72,24 +76,35 @@ struct Tables {
     claims: HashMap<(AccountId, String, String), contract::accumulate::AccumulatePlan>,
     heatmap_catalog: Option<CatalogRow>,
     heatmap_catalog_versions: Vec<CatalogVersionRecord>,
+    signup: SignupSettings,
 }
 
 #[derive(Clone)]
 pub struct MemoryStore {
     tables: Arc<Mutex<Tables>>,
     ai: Arc<Mutex<AiTables>>,
+    key_owners: Arc<Mutex<KeyOwnerTable>>,
+    orders: Arc<Mutex<OrderTable>>,
     changes: broadcast::Sender<ChangeSignal>,
 }
 
 impl Default for MemoryStore {
     fn default() -> Self {
-        MemoryStore { tables: Arc::default(), ai: Arc::default(), changes: broadcast::channel(CHANGE_CHANNEL_CAPACITY).0 }
+        MemoryStore { tables: Arc::default(), ai: Arc::default(), key_owners: Arc::default(), orders: Arc::default(), changes: broadcast::channel(CHANGE_CHANNEL_CAPACITY).0 }
     }
 }
 
 impl MemoryStore {
     fn tables(&self) -> MutexGuard<'_, Tables> {
         self.tables.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn key_owner_rows(&self) -> MutexGuard<'_, KeyOwnerTable> {
+        self.key_owners.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(super) fn order_rows(&self) -> MutexGuard<'_, OrderTable> {
+        self.orders.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(super) fn ai(&self) -> MutexGuard<'_, AiTables> {
@@ -135,7 +150,37 @@ impl MemoryStore {
         Some(PendingLogin { nonce: row.nonce, idp_code_verifier: row.idp_code_verifier.map(Secret::new) })
     }
 
-    pub fn account_for_identity(&self, provider: LoginProvider, subject: &str, _now: i64, max_accounts: u32) -> AccountSlot {
+    pub fn account_count(&self) -> i64 {
+        i64::try_from(self.tables().accounts.len()).unwrap_or(i64::MAX)
+    }
+
+    pub fn account_created_at(&self, account: AccountId) -> Option<i64> {
+        self.tables().accounts.get(&account).map(|row| row.created_at)
+    }
+
+    pub fn signup_settings(&self) -> SignupSettings {
+        self.tables().signup
+    }
+
+    pub fn set_signup_settings(&self, settings: SignupSettings, _now: i64) {
+        self.tables().signup = settings;
+    }
+
+    pub fn record_terms_acceptance(&self, account: AccountId, version: &TermsVersion, now: i64) -> bool {
+        match self.tables().accounts.get_mut(&account) {
+            Some(row) if row.terms.is_none() => {
+                row.terms = Some(TermsAcceptance { version: version.clone(), accepted_at: now });
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn terms_acceptance(&self, account: AccountId) -> Option<TermsAcceptance> {
+        self.tables().accounts.get(&account).and_then(|row| row.terms.clone())
+    }
+
+    pub fn account_for_identity(&self, provider: LoginProvider, subject: &str, now: i64, max_accounts: u32) -> AccountSlot {
         let mut tables = self.tables();
         let key = (provider, subject.to_owned());
         if let Some(account) = tables.identities.get(&key) {
@@ -145,7 +190,7 @@ impl MemoryStore {
             return AccountSlot::Full;
         }
         let account = AccountId::from_bytes(random_bytes());
-        tables.accounts.insert(account, AccountRow { provider, ai_quota_key: AiQuotaKey::derive(provider, subject), document_seq: 0, document_bytes: 0, document_count: 0, purged_through_seq: 0, profile: AccountProfile::default() });
+        tables.accounts.insert(account, AccountRow { provider, ai_quota_key: AiQuotaKey::derive(provider, subject), document_seq: 0, document_bytes: 0, document_count: 0, purged_through_seq: 0, profile: AccountProfile::default(), created_at: now, terms: None });
         tables.identities.insert(key, account);
         AccountSlot::Created(account)
     }
@@ -243,6 +288,10 @@ impl MemoryStore {
         self.tables().leases.get(&account).cloned()
     }
 
+    pub fn leases(&self) -> Vec<(AccountId, StoredLease)> {
+        self.tables().leases.iter().map(|(account, lease)| (*account, lease.clone())).collect()
+    }
+
     pub fn delete_lease(&self, account: AccountId) -> bool {
         self.tables().leases.remove(&account).is_some()
     }
@@ -316,6 +365,8 @@ impl MemoryStore {
     }
 
     pub fn delete_account(&self, account: AccountId) {
+        self.key_owner_rows().forget_account(account);
+        self.order_rows().forget_account(account);
         let mut tables = self.tables();
         tables.accounts.remove(&account);
         tables.identities.retain(|_, owner| *owner != account);
@@ -493,6 +544,20 @@ impl MemoryStore {
         let records = log.iter().filter(|record| record.seq > after).take(limit + 1).cloned().collect();
         let (head_seq, head_hash) = log.last().map_or((0, AuditHash::GENESIS), |last| (last.seq, last.hash));
         audit_page_of(records, after, limit, head_seq, head_hash)
+    }
+
+    pub(super) fn gateway_audit_since(&self, since_ms: i64) -> (u64, Option<i64>) {
+        let tables = self.tables();
+        let mut events = 0;
+        let mut last: Option<i64> = None;
+        for record in tables.audit.values().flatten() {
+            let Ok(entry) = record.entry() else { continue };
+            if entry.at_ms >= since_ms && super::gateway_drain::is_gateway_event(&entry.event) {
+                events += 1;
+                last = last.max(Some(entry.at_ms));
+            }
+        }
+        (events, last)
     }
 
     pub fn claim_refusal_audit(&self, session: &str, now_ms: i64, window_ms: i64) -> bool {

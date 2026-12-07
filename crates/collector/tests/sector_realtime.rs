@@ -336,7 +336,7 @@ async fn registration_batches_sector_codes_by_fifty_and_stores_0j_0u_frames_thro
     }
 
     let expected_sector_batches = expected_codes.len().div_ceil(REGISTER_BATCH_SIZE);
-    let expected_regs = 1 + expected_sector_batches * 2 + 1;
+    let expected_regs = 1 + expected_sector_batches * 2 + 2;
     for _ in 0..200 {
         if peer.reg_count() >= expected_regs {
             break;
@@ -351,6 +351,7 @@ async fn registration_batches_sector_codes_by_fifty_and_stores_0j_0u_frames_thro
     let mut batches_0j: Vec<usize> = Vec::new();
     let mut batches_0u: Vec<usize> = Vec::new();
     let mut registered_0s: Vec<String> = Vec::new();
+    let mut registered_1h: Vec<String> = Vec::new();
     for reg in &regs {
         let entry = &reg["data"][0];
         let items: Vec<String> = entry["item"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_owned()).collect();
@@ -368,6 +369,7 @@ async fn registration_batches_sector_codes_by_fifty_and_stores_0j_0u_frames_thro
                 registered_0u.extend(items);
             }
             ["0s"] => registered_0s.extend(items),
+            ["1h"] => registered_1h.extend(items),
             _ => {}
         }
     }
@@ -376,6 +378,7 @@ async fn registration_batches_sector_codes_by_fifty_and_stores_0j_0u_frames_thro
     assert_eq!(registered_0j, expected_codes);
     assert_eq!(registered_0u, expected_codes);
     assert_eq!(registered_0s, [""]);
+    assert_eq!(registered_1h, [""]);
 
     for (code, price) in [("001", "+2650.35"), ("101", "-842.10"), ("201", "+354.20")] {
         peer.push_real(json!({
@@ -563,7 +566,7 @@ async fn sector_fetch_failure_falls_back_to_previous_day_and_without_previous_sk
     .unwrap();
     check_plan(&plan).unwrap();
     let holder = plan.keys.iter().find(|share| !share.market_types.is_empty()).unwrap();
-    assert_eq!(holder.market_types, [RealType::MarketHours]);
+    assert_eq!(holder.market_types, [RealType::MarketHours, RealType::VolatilityInterruption]);
     let registrations = registrations_of(holder, holder.name.as_str()).unwrap();
     assert!(registrations.iter().all(|reg| !reg.types().contains(&RealType::SectorIndex) && !reg.types().contains(&RealType::SectorBreadth)));
     assert_eq!(

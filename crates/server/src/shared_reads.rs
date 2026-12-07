@@ -5,16 +5,18 @@ use domain::KstTime;
 
 use crate::http::ApiFailure;
 use crate::market_overview::derived::parse_scope;
-use crate::market_overview::{MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewThemesCard, MarketOverviewTurnoverCard, MarketOverviewViCard, OverviewParams, phase_at, shared_card, shared_themes, shared_vi};
+use crate::market_overview::{MarketOverviewFlowCard, MarketOverviewIndexCard, MarketOverviewSectorsCard, MarketOverviewStreaksCard, MarketOverviewThemesCard, MarketOverviewTurnoverCard, MarketOverviewViCard, OverviewParams, apply_premarket_index, apply_premarket_nxt_turnover, phase_at, shared_card, shared_themes, shared_vi};
 use crate::shared_data::SharedData;
 use crate::symbols::Directory;
 
 pub use crate::http::{ApiFailure as ReadFailure, parse_symbol, search_filter, search_in, symbol_in};
 pub use crate::rankings::{SharedRanking, find_shared as find_ranking};
 
-pub fn overview_index(shared: &SharedData, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
+pub fn overview_index(shared: &SharedData, directory: Option<&Directory>, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewIndexCard>, ApiFailure> {
     let params = OverviewParams::parse(query)?;
-    shared_card(shared, params.market, "지수 칸", phase_at(now, is_trading_day), |cards| cards.index.as_ref(), |card| &mut card.context)
+    let Json(mut card) = shared_card(shared, params.market, "지수 칸", phase_at(now, is_trading_day), |cards| cards.index.as_ref(), |card| &mut card.context)?;
+    apply_premarket_index(&mut card, shared, directory, now);
+    Ok(Json(card))
 }
 
 pub fn overview_sectors(shared: &SharedData, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewSectorsCard>, ApiFailure> {
@@ -27,9 +29,11 @@ pub fn overview_flow(shared: &SharedData, query: &HashMap<String, String>, now: 
     shared_card(shared, params.market, "수급 칸", phase_at(now, is_trading_day), |cards| cards.flow.iter().find(|card| card.period == params.period), |card| &mut card.context)
 }
 
-pub fn overview_turnover(shared: &SharedData, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
+pub fn overview_turnover(shared: &SharedData, directory: Option<&Directory>, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewTurnoverCard>, ApiFailure> {
     let params = OverviewParams::parse(query)?;
-    shared_card(shared, params.market, "거래대금 칸", phase_at(now, is_trading_day), |cards| cards.turnover.iter().find(|card| card.period == params.period), |card| &mut card.context)
+    let Json(mut card) = shared_card(shared, params.market, "거래대금 칸", phase_at(now, is_trading_day), |cards| cards.turnover.iter().find(|card| card.period == params.period), |card| &mut card.context)?;
+    apply_premarket_nxt_turnover(&mut card, shared, directory, now);
+    Ok(Json(card))
 }
 
 pub fn overview_streaks(shared: &SharedData, query: &HashMap<String, String>, now: KstTime, is_trading_day: bool) -> Result<Json<MarketOverviewStreaksCard>, ApiFailure> {

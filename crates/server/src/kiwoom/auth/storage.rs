@@ -1,7 +1,7 @@
 use domain::KstTime;
 
 use super::{
-    AuthError, AuthInner, BeginIssueError, Credentials, Halt, Issued, PendingAuthBlock, PendingClearCredentials, State, TokenGen, TokenRequest,
+    AuthError, AuthInner, BeginIssueError, Credentials, Halt, Issued, PendingAuthBlock, PendingClearCredentials, State, TokenGen,
 };
 use crate::config::Secret;
 use crate::kiwoom::error::{CodeKey, Failure};
@@ -233,12 +233,7 @@ impl AuthInner {
 
     fn commit_issue_start_blocking(&self, now: KstTime, mut st: std::sync::MutexGuard<'_, State>) -> Result<Secret<String>, BeginIssueError> {
         let Some(credentials) = &st.credentials else { return Err(BeginIssueError::NoKey) };
-        let req = TokenRequest {
-            grant_type: "client_credentials",
-            appkey: credentials.app_key.expose(),
-            secretkey: credentials.app_secret.expose(),
-        };
-        let body = Secret::new(serde_json::to_string(&req).expect("문자열만 담은 구조체"));
+        let body = Secret::new(kiwoom_core::wire::issue_request_body(credentials.app_key.expose(), credentials.app_secret.expose()));
         st.issuing_for = Some(credentials.id.clone());
         let previous = st.last_request_at.replace(now);
         let (expected_gen, records, token) = (st.rebind_gen, st.records(), st.token_snapshot());

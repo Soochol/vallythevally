@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, Fragment, useEffect, useMemo, useState } from "react";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../api/system";
 import { useEntryContexts, useTradingExecutionHistory } from "../../api/trading";
@@ -20,6 +20,7 @@ import {
 import { combineDayExecutionsWithForensics, normalizeDayString } from "../journal-page/journalNotes";
 import { buildPatternReadings, patternIndexOf } from "../journal-page/journalPatternModel";
 import type { JournalPeriod, JournalTrade } from "../journal-page/journalTypes";
+import { usePendingDaysBackfill } from "../journal-page/usePendingDaysBackfill";
 import { useOrderAccount } from "../order/useOrderAccount";
 import { EmptyState, ErrorState, MatrixCell, MatrixGrid, matrixTintPercent, Skeleton } from "../phone-ui";
 import {
@@ -41,10 +42,13 @@ export interface MeJournalViewState {
   readonly filter: MeJournalFilter;
 }
 
-export function createInitialJournalViewState(accountKey: string | null = null): MeJournalViewState {
+export function createInitialJournalViewState(
+  accountKey: string | null = null,
+  anchor = todayKstIso(),
+): MeJournalViewState {
   return {
     accountKey,
-    period: { type: "month", anchor: todayKstIso() },
+    period: { type: "month", anchor },
     anchorTouched: false,
     filter: { kind: "none" },
   };
@@ -100,10 +104,17 @@ function MeJournalLocalSection({
   const accountKey = accountRef ?? "__default__";
 
   const fallbackToday = useMemo(() => todayKstIso(), []);
-  const [internalState, setInternalState] = useState<MeJournalViewState>(() => createInitialJournalViewState());
+  const [internalState, setInternalState] = useState<MeJournalViewState>(() => createInitialJournalViewState(null, fallbackToday));
   const currentState = viewState ?? internalState;
   const updateViewState = onViewStateChange ?? setInternalState;
-  const { period, anchorTouched, filter } = currentState;
+  const accountSwitched =
+    accountReady && currentState.accountKey !== null && currentState.accountKey !== accountKey;
+  const resetViewState = useMemo(
+    () => createInitialJournalViewState(accountKey, fallbackToday),
+    [accountKey, fallbackToday],
+  );
+  const effectiveState = accountSwitched ? resetViewState : currentState;
+  const { period, anchorTouched, filter } = effectiveState;
   const afterCost = true;
 
   useEffect(() => {
@@ -111,9 +122,9 @@ function MeJournalLocalSection({
     updateViewState((prev) => {
       if (prev.accountKey === null) return { ...prev, accountKey };
       if (prev.accountKey === accountKey) return prev;
-      return createInitialJournalViewState(accountKey);
+      return createInitialJournalViewState(accountKey, fallbackToday);
     });
-  }, [accountReady, accountKey, updateViewState]);
+  }, [accountReady, accountKey, fallbackToday, updateViewState]);
 
   const historyRange = useMemo(() => computeHistoryQueryRange(period, fallbackToday), [period, fallbackToday]);
   const rangeKey = historyRange === null ? "all" : `${historyRange[0]}..${historyRange[1]}`;
@@ -156,23 +167,17 @@ function MeJournalLocalSection({
     });
   }, [accountKey, historyData]);
 
-  const historyBackfillRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
   const pendingFromServer = historyData?.pendingDays ?? 0;
+  const backfillScopeKey = `${accountKey}|${rangeKey}`;
 
-  useEffect(() => {
-    const fullKey = `${accountKey}|${rangeKey}`;
-    if (historyBackfillRef.current.key !== fullKey) {
-      historyBackfillRef.current = { key: fullKey, pending: null };
-    }
-    if (!historyEnabled || isError || pendingFromServer <= 0) {
-      historyBackfillRef.current = { key: fullKey, pending: null };
-      return;
-    }
-    if (isFetching) return;
-    if (historyBackfillRef.current.pending !== null && pendingFromServer >= historyBackfillRef.current.pending) return;
-    historyBackfillRef.current = { key: fullKey, pending: pendingFromServer };
-    void refetch();
-  }, [accountKey, rangeKey, historyEnabled, pendingFromServer, isFetching, isError, refetch]);
+  usePendingDaysBackfill({
+    scopeKey: backfillScopeKey,
+    enabled: historyEnabled,
+    pendingDays: pendingFromServer,
+    isFetching,
+    isError,
+    refetch,
+  });
 
   const serverToday = useMemo(() => {
     const raw = historyData?.today ?? "";
@@ -210,26 +215,15 @@ function MeJournalLocalSection({
     allTrades.length > 0;
 
   const contextsQuery = useEntryContexts(accountRef, historyRange, historyUpdatedAt, contextsEnabled);
-  const contextsPending = contextsQuery.data?.pendingDays ?? 0;
-  const contextsFetching = contextsQuery.isFetching;
-  const contextsError = contextsQuery.isError;
-  const refetchContexts = contextsQuery.refetch;
-  const contextsBackfillRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
 
-  useEffect(() => {
-    const fullKey = `${accountKey}|${rangeKey}`;
-    if (contextsBackfillRef.current.key !== fullKey) {
-      contextsBackfillRef.current = { key: fullKey, pending: null };
-    }
-    if (!contextsEnabled || contextsError || contextsPending <= 0) {
-      contextsBackfillRef.current = { key: fullKey, pending: null };
-      return;
-    }
-    if (contextsFetching) return;
-    if (contextsBackfillRef.current.pending !== null && contextsPending >= contextsBackfillRef.current.pending) return;
-    contextsBackfillRef.current = { key: fullKey, pending: contextsPending };
-    void refetchContexts();
-  }, [accountKey, rangeKey, contextsEnabled, contextsPending, contextsFetching, contextsError, refetchContexts]);
+  usePendingDaysBackfill({
+    scopeKey: backfillScopeKey,
+    enabled: contextsEnabled,
+    pendingDays: contextsQuery.data?.pendingDays ?? 0,
+    isFetching: contextsQuery.isFetching,
+    isError: contextsQuery.isError,
+    refetch: contextsQuery.refetch,
+  });
 
   const patternIndex = useMemo(
     () => patternIndexOf(buildPatternReadings(allTrades, contextsQuery.data?.items ?? [])),

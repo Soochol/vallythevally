@@ -193,6 +193,26 @@ async fn without_an_intent_record_nothing_is_sent_and_the_key_stays_usable() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_waiting_copy_of_an_order_that_was_never_sent_gets_the_same_refusal_and_no_duplicate_record() {
+    let desk = Desk::new(Arc::new(NoAccountSocket));
+    let device = Device::new();
+    let ctx = ready(&desk, &device, 1, vec![key(Broker::Kiwoom, "kw")]).await;
+    let power = (200, Some("N".to_owned()), ok(serde_json::json!({ "aplc_rt": "100.00", "min_ord_alow_amt": "213000", "min_ord_alowq": "2", "entr": "213000", "uncla": "0" })));
+    desk.kiwoom.queue("kt00011", power);
+    desk.kiwoom.delay_next("kt00011", std::time::Duration::from_millis(50));
+    let order = device.order("order-key-000000041", buy(3), desk.now());
+    let (first, second) = tokio::join!(desk.call(&ctx, GatewayCall::Order { order: order.clone(), cash_only: true }), async {
+        tokio::task::yield_now().await;
+        desk.call(&ctx, GatewayCall::Order { order: order.clone(), cash_only: true }).await
+    });
+    let (first, second) = (first.unwrap_err(), second.unwrap_err());
+    assert_eq!((first.code, first.manual_action_required), (GatewayErrorCode::OverCashLimit, false));
+    assert_eq!((second.code, second.manual_action_required), (GatewayErrorCode::OverCashLimit, false));
+    assert!(desk.kiwoom.sent("kt10000").is_empty());
+    assert!(desk.audit.records().iter().all(|record| !matches!(&record.event, AuditEvent::OrderResult { .. })));
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_switch_needs_a_newer_signature_and_turning_on_needs_an_audit_record() {
     let desk = Desk::new(Arc::new(NoAccountSocket));
     let device = Device::new();

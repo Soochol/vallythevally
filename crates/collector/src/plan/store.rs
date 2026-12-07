@@ -25,7 +25,7 @@ pub fn read_plan(data_dir: &Path, date: u32) -> Result<PlanFile, PlanError> {
     Ok(plan)
 }
 
-pub fn write_plan(data_dir: &Path, plan: &PlanFile) -> Result<(), PlanError> {
+fn stage_plan(data_dir: &Path, plan: &PlanFile) -> Result<(PathBuf, NamedTempFile), PlanError> {
     check_plan(plan)?;
     let path = plan_path(data_dir, plan.date);
     let write_error = |cause: io::Error| PlanError::Write { path: path.clone(), cause };
@@ -36,9 +36,20 @@ pub fn write_plan(data_dir: &Path, plan: &PlanFile) -> Result<(), PlanError> {
     let mut temporary = NamedTempFile::new_in(folder).map_err(write_error)?;
     temporary.write_all(&bytes).map_err(write_error)?;
     temporary.flush().map_err(write_error)?;
+    Ok((path, temporary))
+}
+
+pub fn write_plan(data_dir: &Path, plan: &PlanFile) -> Result<(), PlanError> {
+    let (path, temporary) = stage_plan(data_dir, plan)?;
     temporary.persist_noclobber(&path).map_err(|failure| match failure.error.kind() {
         io::ErrorKind::AlreadyExists => PlanError::AlreadyExists { path: path.clone() },
-        _ => write_error(failure.error),
+        _ => PlanError::Write { path: path.clone(), cause: failure.error },
     })?;
+    Ok(())
+}
+
+pub fn replace_plan(data_dir: &Path, plan: &PlanFile) -> Result<(), PlanError> {
+    let (path, temporary) = stage_plan(data_dir, plan)?;
+    temporary.persist(&path).map_err(|failure| PlanError::Write { path: path.clone(), cause: failure.error })?;
     Ok(())
 }

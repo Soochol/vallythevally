@@ -186,6 +186,7 @@ data/hoga/
 
 - `--key <이름>`: 영문자·숫자·`-`·`_` 64자까지. 원문 폴더 이름이 된다. `--child`와 함께만 쓴다.
 - `--shared <폴더>`: 공용 자료 폴더. 주면 받은 `0B`·`0J`로 1분봉을 만들어 `<폴더>/minute/<YYYYMMDD>/<키 이름>.jsonl`에 덧붙인다([1분봉](collector-shared-data.md#1분봉)). 없으면 집계하지 않는다. `--child`와 함께만 쓴다.
+- `--hub-tap <폴더>`: 받은 키움 실시간 원문 프레임을 같은 PC의 허브에 Unix 소켓으로 넘기는 수집 탭([허브 탭](#허브-탭))을 켠다. 없으면 끈다(기본). `--child`와 함께만 쓴다. `--shared`와 따로 쓸 수 있다.
 - `--child`는 `--items`를 받지 않는다. 틀린 인수는 stdout에 아무것도 쓰기 전에 stderr에 적고 종료 코드 2로 끝난다.
 - `VALLY_COLLECTOR_WS_URL`: 시험용으로만 키움 WebSocket 주소를 바꾼다. `ws://127.0.0.1…`, `ws://localhost…`, `ws://[::1]…`만 받고 그 밖의 주소는 종료 코드 2로 끝난다. 토큰을 밖으로 보내지 않으려는 제한이다. 정해지지 않았으면 키움 주소(`wss://api.kiwoom.com:10000/api/dostk/websocket`)다.
 
@@ -210,8 +211,8 @@ stdin은 명령을, stdout은 사건을 준다. 줄마다 JSON 객체 하나이�
 | `unregister` | `register`와 같다 | 해제. 50개씩 나눠 REMOVE로 보내고 다시 붙을 때 보낼 목록에서 뺀다 |
 | `shutdown` | 없음 | 종료 |
 
-- `types`는 `0B`·`0D`·`0w`·`0F`·`1h`·`0H`·`0E`·`0g`(종목 단위) 또는 `0J`·`0U`·`0s`(시장 단위) 가운데 하나 이상이다. 한 명령에 두 갈래를 섞을 수 없다. 같은 타입을 두 번 적을 수 없다.
-- 종목 단위 타입의 `items`는 종목코드(6자리 영숫자 대문자)이고 자식이 `_AL`을 붙인다. 시장 단위 타입의 `items`는 글자 그대로 REG의 `item`에 간다. `0J`(업종지수)와 `0U`(업종등락)는 `ka10101`로 받은 업종 코드를 쓰며 빈 글자나 공백 항목을 거절한다. `0s`(장시작시간)만 빈 글자 `""`을 쓴다. `items`가 50개를 넘으면 자식이 50개씩 나눠 REG로 보내고, 거절은 `registered`의 `ok:false`로 보인다.
+- `types`는 `0B`·`0D`·`0w`·`0F`·`0H`·`0E`·`0g`(종목 단위) 또는 `0J`·`0U`·`0s`·`1h`(시장 단위) 가운데 하나 이상이다. `1h`(VI 발동·해제)는 종목마다 거는 대신 시장 단위로 항목 `""` 하나에 건다. 한 명령에 두 갈래를 섞을 수 없다. 같은 타입을 두 번 적을 수 없다.
+- 종목 단위 타입의 `items`는 종목코드(6자리 영숫자 대문자)이고 자식이 `_AL`을 붙인다. 시장 단위 타입의 `items`는 글자 그대로 REG의 `item`에 간다. `0J`(업종지수)와 `0U`(업종등락)는 `ka10101`로 받은 업종 코드를 쓰며 빈 글자나 공백 항목을 거절한다. `0s`(장시작시간)와 `1h`는 빈 글자 `""`을 쓴다. `items`가 50개를 넘으면 자식이 50개씩 나눠 REG로 보내고, 거절은 `registered`의 `ok:false`로 보인다.
 - `items`는 비면 안 되고 같은 항목이 두 번 있으면 안 된다. 같은 (항목, 타입)을 다시 등록하면 한 벌만 남는다.
 
 사건(자식 → 데몬). 모양은 `{"v":2,"event":"<이름>",…}`다.
@@ -229,6 +230,7 @@ stdin은 명령을, stdout은 사건을 준다. 줄마다 JSON 객체 하나이�
 | `halted` | `reason`, `action` | 멈출 때. 까닭과 할 일 |
 | `usage` | `minute_start`, `key_max_per_second`, `trs[]` | 공용 자료 자식만 낸다. 키움 REST의 1분 카운터가 닫힐 때마다 한 번. 보낸 것이 없는 분은 내지 않는다 |
 | `job_stats` | `jobs[]`(`job`, `runs`, `overruns`, `last_error`) | 공용 자료 자식만 낸다. 맡은 일이 있으면 1분마다 |
+| `hub_tap` | `connected`, `sent`, `dropped`, `dropped_idle` | `--hub-tap`을 켠 `collect` 자식만 낸다. 60초마다, 그리고 허브 연결이 붙거나 끊길 때. 세 수는 자식이 뜬 뒤의 누계다 |
 
 - `rejection`은 `{"reason":"<키움 오류 분류>","return_code":…,"detail":…}`다. 값이 없으면 `null`이다.
 - 모르는 명령, 버전이 다른 줄(`v`가 없거나 2가 아님), 깨진 줄(JSON 객체가 아님, 빈 줄, UTF-8이 아님, 필드가 맞지 않음)은 `down`과 `halted`를 내고 종료 코드 1로 끝난다. 조용히 넘기지 않는다.
@@ -237,6 +239,25 @@ stdin은 명령을, stdout은 사건을 준다. 줄마다 JSON 객체 하나이�
 #### 끝나는 경우
 
 `shutdown` 명령, stdin 닫힘, SIGTERM·SIGINT(부모 종료 포함)는 `down`(까닭 `종료`)을 내고 원문을 닫고 종료 코드 0으로 끝난다. 멈춤은 `down`과 `halted`를 내고 종료 코드 1이다. 인수 오류는 종료 코드 2다.
+
+### 허브 탭
+
+`collector supervise`에 `--hub-tap <폴더>`를 주면 데몬이 수집 자식(`collect --child`)마다 같은 인수를 넘긴다. 공용 자료 자식(`shared`)과 조회 풀 자식에는 넘기지 않는다. `--date` 한 날 실행에도 같다. 켜는 일은 운영 설정이 하고 이 문서는 기본 끔이다.
+
+- 자식은 `<폴더>/hub-tap-v1/<키 이름>.sock`을 열고(폴더 0700, 소켓 0600) 허브가 붙기를 기다린다. 소켓 경로는 Unix 소켓 한계(108바이트 미만)를 넘으면 안 되므로 `--hub-tap` 폴더는 짧게 잡는다. 소켓을 열지 못하면(경로가 길거나 권한이 없을 때 등) 경고만 남기고 허브 탭 없이 수집한다. 허브가 없어도 원문 쓰기와 다른 탭 갈래(분봉·흐름·호가·미시·고래)는 켜지 않았을 때와 같다.
+- 탭은 원문을 쓴 직후 받은 프레임의 참조를 갈래 입력(용량 16,384)에 `try_send`로 넘긴다. 입력이 가득 차면 그 프레임을 버리고 `dropped`를 센다. 기다리거나 메모리를 더 잡지 않는다. 프레임을 해석하거나 종목별로 거르지 않는다. 걸러 내기는 허브 몫이다.
+- 연결은 한 번에 하나다. 새 연결이 오면 옛 연결을 닫는다. 연결이 없으면 프레임은 갈래 입력에 넣지도 않고 바로 버리고 `dropped_idle`을 센다. 링크 변화(`link_up`·`link_down`)는 유한 채널을 타지 않고 키마다 잠금 없는 원자 상태 칸(지금 링크 값과 세대 번호)에 기록한다. 쓰기 경로는 원자 쓰기만 하고 기다리지 않는다.
+- 쓰기 경로(`offer`)는 연결 여부를 확인하고 프레임 참조만 갈래 입력에 `try_send`한다. 갈래 작업은 연결이 있는 동안 수신을 기다리며 깨지 않고 1ms마다 입력을 비워, 프레임마다 작업을 깨우는 비용을 쓰기 경로에 물리지 않는다. 직렬화·쓰기는 갈래 작업에서 한다.
+- 연결이 있으면 갈래 작업이 레코드를 1ms 또는 64KiB까지 묶어 논블로킹으로 쓴다. 마지막으로 보낸 링크 세대와 지금 세대가 다르면 현재 링크 레코드를 묶음 맨 앞에 싣는다. 소켓이 가득 차 아무것도 쓰지 못하면 자료 묶음만 버리고 자료 레코드 수만큼 `dropped`를 세며, 링크 세대는 미전송으로 남겨 다음 쓰기나 소켓 쓰기 가능 시점에 다시 싣는다. 일부만 쓰였으면 남은 바이트를 이어 써서 레코드 경계를 지킨다. 소켓이 새로 붙으면 보낸 세대를 초기화해 현재 링크 값을 첫 레코드로 보낸다(아직 링크 변화가 없었으면 보내지 않는다). 막힘이 1초 넘게 이어지면 연결을 끊는다. 허브가 다시 붙어 resync한다. 상대가 닫은 것은 쓸 때가 아니어도 알아챈다.
+- 레코드 형식은 [소켓 형식](collector-shared-data.md#허브-탭-소켓-hub-tap-v1)이다.
+
+상태는 자식의 `hub_tap` 사건으로 데몬에 오고 `KeyStatus`의 `hub_connected`, `hub_sent`, `hub_dropped`, `hub_dropped_idle`에 담긴다. 자식이 다시 뜨면 0과 `false`에서 시작한다. 이 칸은 아직 상태 소켓 응답(`server::collector::wire`)에는 싣지 않는다.
+
+시험은 `tests/hub_tap.rs`(연결 없음 10만 프레임 전부 `dropped_idle`·큐 0, 순서·바이트·`recv_ms`·종류, 읽지 않는 상대의 `dropped`와 1초 뒤 끊김·재연결 뒤 새 프레임부터, 느리지만 움직이는 상대는 끊지 않음, 새 연결이 옛 연결을 닫음, 상대 종료 감지, 권한, 소켓을 못 열 때)과 `collect/child_tests.rs`(탭을 켜도 원문 파일이 끈 때와 바이트 단위로 같음, 끊김·복구 레코드)다. 성능 탐침은 `#[ignore]`라 따로 돌린다. 코어를 묶고, 같은 시험을 여러 벌 동시에 돌리지 않는다.
+
+```sh
+taskset -c 0-1 python3 scripts/dev.py cargo test -p collector --test hub_tap -- --ignored --nocapture
+```
 
 ### 시험
 
@@ -617,7 +638,7 @@ data/hoga/calendar/
 - 등록할 종목이 남은 용량(전체 용량 − 배치할 업종 코드 수)보다 많으면 전 관측일 통합 거래대금이 큰 순(같으면 종목코드 오름차순, 값이 없는 종목은 0)으로 채우고 나머지는 `excluded`에 종목코드 순으로 남기며 `alerts`에 거래대금 순서로 제외했다고 적는다.
 - 감독 데몬은 `turnover/<YYYYMMDD>.json` 가운데 오늘보다 이르고 세 관측일 전(`calendar.observation_days_before(today, 3)`) 이상인 가장 늦은 읽히는 비어 있지 않은 파일을 쓴다. 관측일 셋을 정할 수 없으면(달력이 없거나 판단을 모름) 오늘에서 달력 날짜로 열흘 전까지를 쓴다. 쓸 수 있는 파일이 없으면 종목코드 순으로 채우고 `alerts`에 종목코드 순서로 제외했다고 적는다.
 - 전날 메시지 수가 큰 종목부터 합이 가장 작은 키(같으면 종목 수가 적은 키, 같으면 키 이름 순)에 넣는다. 전날 값이 없는 종목은 부하 0으로 보고 마지막에 종목 수가 가장 적은 키에 넣는다.
-- `0s`(장시작시간)는 종목을 나눈 뒤 부하가 가장 작은 수집 키(같으면 종목 수가 적은 키, 같으면 키 이름 순) 하나에 건다.
+- `0s`(장시작시간)와 `1h`(VI)는 종목을 나눈 뒤 부하가 가장 작은 수집 키(같으면 종목 수가 적은 키, 같으면 키 이름 순) 하나에 건다.
 - 업종 코드가 있으면 `0J`·`0U`와 `sector_codes`를 부하가 가장 작은 수집 키부터(같으면 종목 수가 적은 키, 같으면 키 이름 순) 키당 190개 한도 안에서 채워 넣는다. 한 키에 다 안 들어가면 다음 수집 키로 나눈다. 업종 코드가 비어 있으면 어느 키에도 `0J`·`0U`를 넣지 않는다.
 - 거래정지로 등록하지 않는 종목은 `unregistered`에 남고 어느 키에도 들지 않는다.
 - `rest_jobs`는 지금 빈 목록이다.
@@ -626,12 +647,12 @@ data/hoga/calendar/
 
 | 값 | 뜻 |
 |---|---|
-| `format_version`, `date`, `created_at` | 형식 버전(1), 날짜, 만든 KST 시각 |
+| `format_version`, `date`, `created_at` | 형식 버전(1, `1h`가 시장 단위가 된 뒤에도 같다), 날짜, 만든 KST 시각 |
 | `input` | `active_keys`(활성 키 수, 예비 키 포함), `universe_replaced`(종목 목록이 이전 목록으로 대체됐으면 그 까닭과 원래 날짜) |
 | `keys[]` | `name`, `role`(`collecting`·`spare`), `app_key_hash`, `stocks`, `sector_codes`(비면 생략), `market_types`, `rest_jobs`, `load`(몫의 전날 메시지 수 합) |
 | `excluded`, `excluded_sectors`, `unregistered`, `alerts` | 제외한 종목코드, 용량으로 제외한 업종 코드(비면 생략), 등록하지 않는 종목코드, 경보 문구 |
 
-`check_plan`이 한 종목과 한 업종 코드가 정확히 한 키에만 드는지, 키마다 `stocks + sector_codes`가 190 이하인지, 예비 키가 비어 있는지, `0s`가 수집 키 하나에만 있는지, `sector_codes`가 있는 키마다 `0J`·`0U`가 함께 붙는지를 확인한다. `write_plan`이 쓰기 전에 부르고, 인계 때 데몬이 다시 부른다. `write_plan`은 임시 파일에 쓴 뒤 이름을 바꾸고, 파일이 이미 있으면 덮어쓰지 않고 오류를 낸다. 그날의 기록이고 `finalize`의 입력이기 때문이다. `read_plan`은 형식 버전을 확인하고 읽는다.
+`check_plan`이 한 종목과 한 업종 코드가 정확히 한 키에만 드는지, 키마다 `stocks + sector_codes`가 190 이하인지, 예비 키가 비어 있는지, `0s`와 `1h`가 각각 수집 키 하나에만 있는지, `sector_codes`가 있는 키마다 `0J`·`0U`가 함께 붙는지를 확인한다. `write_plan`이 쓰기 전에 부르고, 인계 때 데몬이 다시 부른다. 아침 생성에 쓰는 `write_plan`은 임시 파일에 쓴 뒤 이름을 바꾸고, 파일이 이미 있으면 덮어쓰지 않고 오류를 낸다. 인계 때 쓰는 `replace_plan`은 `check_plan`을 통과한 유효 계획을 같은 폴더 임시 파일에 쓰고 이름 바꾸기로 `plan/<YYYYMMDD>.json`을 원자적으로 교체한다. `read_plan`은 형식 버전을 확인하고 읽는다. `market_types`는 이미 모든 타입 코드를 받으므로 `1h`가 더해진 새 계획 파일도 옛 읽는 쪽이 읽고, `1h`가 없는 옛 계획 파일도 `read_plan`과 `finalize`가 읽는다. 다만 데몬이 뜰 때와 인계 때 부르는 `check_plan`은 `1h`가 없는 옛 계획을 거절한다. 같은 날 안에 새 판으로 데몬을 다시 띄우면 그날 계획을 다시 만들어야 하므로, 데몬 재시작은 지금처럼 마감과 `finalize`가 끝난 뒤에만 한다.
 
 시험은 `python3 scripts/dev.py cargo test -p collector --test plan`이다. 가짜 키와 비밀값 파일만 쓴다.
 
@@ -664,20 +685,20 @@ data/hoga/calendar/
 
 ### 자식과 재시작
 
-- 자식은 같은 실행 파일을 `collect --child --key <이름> --data <폴더> --shared <공용 자료 폴더>`로 띄운다. 환경변수는 비우고 `VALLY_COLLECTOR_WS_URL`, `VALLY_COLLECTOR_REST_URL`(공용 자료 자식만 쓴다), `RUST_LOG`만 넘긴다. stdin·stdout은 프로토콜 줄이고 stderr는 데몬 로그(`자식: …`)로 잇는다. 띄우는 부분은 `Launcher` trait이고 실제 구현은 `tokio::process`(`TokioLauncher`)다.
+- 자식은 같은 실행 파일을 `collect --child --key <이름> --data <폴더> --shared <공용 자료 폴더> [--hub-tap <폴더>]`로 띄운다(`--hub-tap`은 데몬에 같은 옵션을 줬을 때만). 환경변수는 비우고 `VALLY_COLLECTOR_WS_URL`, `VALLY_COLLECTOR_REST_URL`(공용 자료 자식만 쓴다), `RUST_LOG`만 넘긴다. stdin·stdout은 프로토콜 줄이고 stderr는 데몬 로그(`자식: …`)로 잇는다. 띄우는 부분은 `Launcher` trait이고 실제 구현은 `tokio::process`(`TokioLauncher`)다.
 - `PR_SET_PDEATHSIG`는 자식이 건다. 리눅스는 이 신호를 부모를 만든 스레드가 끝날 때 보내므로, 데몬은 자식을 tokio 런타임의 작업 스레드(`spawn_blocking`이 아님)에서 띄운다.
 - `hello`가 오면 토큰과 계획의 몫을 `register`로 보낸다. 자식이 다시 뜨면 토큰과 등록을 처음부터 다시 보낸다.
 - 하트비트가 `heartbeat_timeout`(15초) 동안 오지 않거나 자식이 끝나면 그 자식을 SIGTERM으로 끝내고, `shutdown_grace`(10초) 안에 끝나지 않으면 SIGKILL로 끝낸 뒤 같은 키로 다시 띄운다.
 - 재시작 간격은 `restart_delays`(1, 2, 5, 10, 30초이고 끝 값을 계속 쓴다), 그날 재시작 한도는 `restart_limit`(5회)다. 한도를 넘어 끝난 키는 멈춤이다.
 - `hello`가 틀린 키를 말하거나 줄이 프로토콜에 맞지 않으면 그 자식을 끝내고 다시 띄운다. 형식 버전이 다른 줄이면 다시 띄워도 같으므로 그 키를 멈춤으로 한다.
 - 등록 결과(`registered`)는 `(id, part, parts)`가 같으면 하나로 센다. 쪼개진 묶음이 재전송되면 같은 묶음의 결과가 두 번 오기 때문이다. 나중 결과가 앞의 것을 대체하고, 등록 실패 수는 마지막 결과가 거절인 묶음 수다.
-- 등록 명령은 키의 `stocks`를 한 묶음(`<키>-stocks`, 타입은 `0B`·`0D`·`0w`·`0F`·`1h`·`0H`·`0E`·`0g`)으로, 시장 단위 타입을 타입마다 하나(`<키>-market-<타입>`)로 보낸다. `0s`는 항목을 빈 글자 `[""]`로 보내고, `0J`·`0U`는 그 키가 맡은 `sector_codes`를 보낸다(`sector_codes`가 비어 있으면 `0J`·`0U`를 보내지 않는다). 자식은 각 명령의 항목을 50개씩 나눠 REG로 보내고, 거절은 `registered`의 `ok:false`로 보이며 사건 기록에 남는다.
+- 등록 명령은 키의 `stocks`를 한 묶음(`<키>-stocks`, 타입은 `0B`·`0D`·`0w`·`0F`·`0H`·`0E`·`0g`)으로, 시장 단위 타입을 타입마다 하나(`<키>-market-<타입>`)로 보낸다. `0s`와 `1h`는 항목을 빈 글자 `[""]`로 보내고, `0J`·`0U`는 그 키가 맡은 `sector_codes`를 보낸다(`sector_codes`가 비어 있으면 `0J`·`0U`를 보내지 않는다). 자식은 각 명령의 항목을 50개씩 나눠 REG로 보내고, 거절은 `registered`의 `ok:false`로 보이며 사건 기록에 남는다.
 
 ### 인계
 
 - 수집 키가 멈춤이 되면(재시작 한도를 넘음, 8050, 버전 불일치) 그 키의 몫(종목, 업종 코드, 시장 단위 타입)을 예비 키 자식에게 `register`로 보낸다. id는 `handoff-<키>-…`다. 원래 키는 `HandedOff`가 되고 그날 다시 띄우지도 등록하지도 않는다.
 - 예비 키는 멈춘 키 하나의 몫만 받는다. 두 번째로 멈춘 키는 인계하지 않고 수집 끊김(`Stopped`)으로 남으며 `handoff_skipped`가 기록된다. 예비 키가 멈췄거나 몫이 없는 키는 인계하지 않는다.
-- 인계 전후에 `check_plan`을 부른다. 인계 뒤의 모양은 `effective_plan`이 만든다. 멈춘 키는 비워 예비 역할로, 받는 키는 그 몫을 쥔 수집 역할로 바꾼 계획이다. 어느 쪽이든 틀리면 인계하지 않고 이유를 기록한다.
+- 인계 전후에 `check_plan`을 부른다. 인계 뒤의 모양은 `effective_plan`이 만든다. 멈춘 키는 비워 예비 역할로, 받는 키는 그 몫(종목과 `0J`·`0U`·`0s`·`1h` 시장 단위 타입)을 쥔 수집 역할로 바꾼 계획이다. 어느 쪽이든 틀리면 인계하지 않고 이유를 기록한다. 메모리 계획을 바꾼 뒤 `replace_plan`으로 `plan/<YYYYMMDD>.json`을 원자적으로 다시 써서 허브나 재시작한 데몬이 같은 유효 계획을 읽게 한다. 같은 날 재시작은 사건 기록의 `handoff`에 적힌 역할 교환을 허용한다.
 - 예비 키 자식은 장 시작부터 띄워 두고(등록 없이 LOGIN까지) 토큰도 미리 받아 둔다. 예비 키 자식이 다시 뜨면 받은 몫을 다시 등록한다.
 
 ### 사건 기록 `plan/<YYYYMMDD>.events.jsonl`
@@ -930,6 +951,7 @@ collector screener cancel|pause|resume [--state <폴더>]
 | [`vally-collector-alert-telegram`](../deploy/systemd/vally-collector-alert-telegram) | 경보 유닛이 부르는 `curl` 스크립트. 봇 토큰을 파일에서 읽어 명령줄과 로그에 남기지 않는다 |
 | [`vally-financials.service`](../deploy/systemd/vally-financials.service) | `collector financials run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#재무-유닛-첫-설치)를 따른다 |
 | [`vally-screener.service`](../deploy/systemd/vally-screener.service) | `collector screener run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#스크리너-유닛-첫-설치)를 따른다 |
+| [`vally-history.service`](../deploy/systemd/vally-history.service) | `collector history run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 미설치 호스트에서도 `collector-install`이 첫 설치·`enable`하고 `collector-restart`가 처음 기동한다 |
 
 - 경보처는 journal의 `vally-collector-alert` 줄과 텔레그램이다(아래 "텔레그램 경보"). 메일 같은 다른 경보처는 아직 정하지 않았다([ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md) "아직 정하지 않은 것").
 - `OnFailure=`만으로는 한 번 죽고 다시 뜬 경우를 알릴 수 없다. systemd는 `Restart=`로 다시 뜨는 동안 유닛을 failed로 보지 않고 재시작 한도를 넘긴 뒤에야 `OnFailure=`를 부른다. 그래서 `ExecStopPost=`가 비정상 종료마다 같은 경보 유닛을 부른다. 한도를 넘기면 두 경로가 모두 불러 경보 줄이 두 번 나올 수 있다.
@@ -968,7 +990,7 @@ collector screener cancel|pause|resume [--state <폴더>]
    systemd-analyze --user verify ~/.config/systemd/user/vally-collector.service
    ```
 
-   이 첫 설치 뒤에는 `orch deploy`의 `collector-build`·`collector-install`·`collector-restart`가 실행 파일, 경보 스크립트, 위 두 유닛을 저장소 판으로 바꾸고 데몬을 다시 띄운다([서버 운영 문서](server-operations.md)의 "배포(orch deploy)"). 그래서 `Environment=` 값은 유닛 파일을 직접 고치지 말고 `systemctl --user edit`가 만드는 드롭인(`vally-collector.service.d/override.conf`)에 둔다. 유닛 파일 자체를 고치면 다음 배포가 저장소 판으로 덮는다. 같은 이유로 `--full`은 쓰지 않는다.
+   `orch deploy`의 `collector-build`·`collector-install`·`collector-restart`는 실행 파일, 이미 설치된 경보 스크립트·전환형 유닛(`vally-financials.service`, `vally-screener.service`), 전제 조건 없는 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-history.service`)을 저장소 판으로 맞춘다([서버 운영 문서](server-operations.md)의 "배포(orch deploy)"). 전제 조건이 없는 새 수집기 사용자 유닛(`vally-history.service` 등)은 아직 설치되지 않았어도 배포로 첫 설치하고(`systemctl --user mask`로 `/dev/null`을 가리키는 유닛은 건너뛴다), 승격 시 `daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛은 `systemctl --user enable`까지 처리하며, `collector-restart`가 `vally-collector.service` 재시작 확인 직후 새로 활성화된 보조 유닛을 `systemctl --user start`로 기동한다(`vally-collector-alert.service`처럼 `[Install]`이 없는 유닛과 이미 설치돼 있던 유닛은 `enable`하지 않으며, `vally-financials.service`·`vally-screener.service`는 전제 설정이 필요해 이미 설치된 경우만 갱신한다). `Environment=` 값은 유닛 파일을 직접 고치지 말고 `systemctl --user edit`가 만드는 드롭인(`<유닛>.d/override.conf`)에 둔다. 유닛 파일 자체를 고치면 다음 배포가 저장소 판으로 덮는다. 같은 이유로 `--full`은 쓰지 않는다.
 
 4. **켠다.** 사용자가 로그아웃해도 서비스가 돌도록 linger를 켠다. 켜기 전에 아래 "키 목록 설정과 비밀값 파일"의 점검 명령으로 설정이 읽히는지 본다.
 
@@ -1037,6 +1059,8 @@ read -rs HOLIDAY_KEY && printf '%s' "$HOLIDAY_KEY" > ~/.config/vally/holiday-ser
 
 설정을 바꾸거나 새 버전을 올리는 재시작은 **장이 끝나고 `finalize`가 끝난 뒤에만** 한다. 데몬이 꺼지면 자식이 함께 꺼져(`PR_SET_PDEATHSIG`) 모든 키의 수집이 끊기고, 정리 중이면 정리도 끊긴다.
 
+`1h`(VI)를 시장 단위로 옮긴 판(허브 탭과 같은 판)을 올릴 때도 같다. 같은 날 안에 새 판으로 데몬을 다시 띄우면 `1h`가 없는 그날 계획을 `check_plan`이 거절해 뜨지 못하므로, 마감과 `finalize`가 끝난 뒤 재시작해 다음 날 계획부터 새 판이 만들게 한다. `--hub-tap` 폴더는 소켓 경로가 108바이트 미만이 되도록 짧게 잡는다(예: `/run/user/<uid>/vally-hub`).
+
 1. `collector status`로 단계를 본다. 첫 줄의 단계가 `장 밖 대기`여야 한다. `장중 수집`, `마감 뒤 처리`, `정리 중`, `아침 준비`이면 기다린다.
 2. 오늘이 관측일이었다면 정리가 끝났는지 확인한다. `<데이터 폴더>/store/<오늘 YYYYMMDD>/complete.json`이 있고 `store/<오늘>.tmp/`가 없어야 한다. 정리가 실패해 `complete.json`이 없으면 재시작해도 다음 날 시작이나 데몬 시작 때 정리를 다시 한다. 그래도 먼저 원인을 본다(위 "상태 보기").
 3. 다음 날 07:20 전에 재시작한다. 07:20~07:55의 아침 준비 중에도 하지 않는다.
@@ -1046,7 +1070,7 @@ read -rs HOLIDAY_KEY && printf '%s' "$HOLIDAY_KEY" > ~/.config/vally/holiday-ser
    collector status --state ~/.local/state/vallythevally/collector
    ```
 
-4. 새 버전을 올릴 때는 재시작 전에 실행 파일을 바꾼다. 손으로 할 때는 `install`로 덮어쓴다(돌고 있는 파일을 덮어쓰는 것이므로 `cp`가 아니라 `install`을 쓴다). `orch deploy`의 `collector-install`은 수집 시간 밖이면 같은 폴더에 새 파일을 쓰고 rename하고, 수집 시간 안이면 `collector.next` 등 옆 자리에만 두어 마감 뒤 재시작이 옮기게 한다. 서버 PC가 재부팅돼 예약이 사라져도 데몬 유닛의 `ExecStartPre=`가 시작 직전에 `.next`를 옮기므로 옛 판으로 뜨지 않는다(데몬이 꺼져 있는 때라 수집 시간과 상관없이 옮긴다).
+4. 새 버전을 올릴 때는 재시작 전에 실행 파일을 바꾼다. 손으로 할 때는 `install`로 덮어쓴다(돌고 있는 파일을 덮어쓰는 것이므로 `cp`가 아니라 `install`을 쓴다). `orch deploy`의 `collector-install`은 수집 시간 밖이면 같은 폴더에 새 파일을 쓰고 rename해 바로 승격(`daemon-reload` 및 새 유닛 `enable`)하고, 수집 시간 안이면 `collector.next`와 새 유닛 `.next` 등 옆 자리에만 두어 마감 뒤 재시작이 옮기고 `daemon-reload`·`enable`·새 보조 유닛 `start`까지 하게 한다. 서버 PC가 재부팅돼 예약이 사라져도 데몬 유닛의 `ExecStartPre=`가 시작 직전에 `.next`를 옮기므로 옛 판으로 뜨지 않는다(데몬이 꺼져 있는 때라 수집 시간과 상관없이 옮긴다).
 5. 유닛 파일을 바꿨으면 `systemctl --user daemon-reload` 뒤에 재시작한다.
 
 `orch deploy`는 이 규칙을 `collector-restart`로 지킨다. `collector restart-window`가 지금이 수집 시간인지(판단 시각부터 마감 시각 + 정리 여유까지, 쉬는 날 제외) 판정해 밖이면 바로 재시작하고, 안이면 마감 정리 여유가 끝나는 시각에 일회 타이머 하나를 걸어 두고, 그 타이머가 옆 자리의 새 판을 제자리로 옮긴 뒤 재시작한다. 판정과 예약의 세부는 [서버 운영 문서](server-operations.md)의 "수집 데몬 재시작"에 있다. 이 명령은 손으로도 돌린다.

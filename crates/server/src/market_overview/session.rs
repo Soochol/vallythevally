@@ -61,6 +61,14 @@ pub fn futures_closing_sample_from(day: KstDate) -> KstTime {
     KstTime::from_kst_civil(day, FUTURES_CLOSES)
 }
 
+pub(crate) fn premarket_open_at(day: KstDate) -> KstTime {
+    KstTime::from_kst_civil(day, TRADING_STARTS)
+}
+
+pub(crate) fn regular_open_at(day: KstDate) -> KstTime {
+    KstTime::from_kst_civil(day, REGULAR_OPENS)
+}
+
 pub fn observation_day(now: KstTime) -> KstDate {
     now.plus_secs(-OBSERVATION_DAY_STARTS_SECS).kst_date()
 }

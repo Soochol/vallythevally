@@ -16,6 +16,7 @@ import { TapeMatrixWindow } from "../tape-matrix/TapeMatrixWindow";
 import { ThemesWindow } from "../themes/ThemesWindow";
 import { TradesWindow } from "../trades/TradesWindow";
 import { WatchPanel } from "../watch/Watchlist";
+import { PortfolioWindow } from "../portfolio/PortfolioWindow";
 import { WhaleWindow } from "../whale/WhaleWindow";
 import { ChartWindow } from "./ChartWindow";
 
@@ -40,4 +41,5 @@ export const WINDOW_CONTENT: { readonly [K in WindowKind]: WindowContent } = {
   similar: { Content: SimilarWindow, overflow: "hidden" },
   index_intraday: { Content: IndexIntradayWindow, overflow: "hidden" },
   investors: { Content: InvestorsWindow, overflow: "hidden" },
+  portfolio: { Content: PortfolioWindow, overflow: "hidden" },
 };

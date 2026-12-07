@@ -1504,6 +1504,14 @@ pub enum Broker {
     Kis,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum KiwoomKeyBlock {
+    TokenRejected,
+    IpNotRegistered,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -1514,6 +1522,9 @@ pub struct KiwoomKey {
     pub source: KeySource,
     pub app_key_tail: Option<String>,
     pub market: bool,
+    pub disabled: bool,
+    pub blocked: Option<KiwoomKeyBlock>,
+    pub reconnect_at: Option<UnixSeconds>,
     pub link: KiwoomLinkStatus,
     pub kis_account: Option<KisAccountListing>,
 }
@@ -1550,6 +1561,7 @@ impl std::fmt::Debug for KisAccountInput {
 pub struct KiwoomKeyList {
     pub limit: u32,
     pub keys: Vec<KiwoomKey>,
+    pub ip_halt: Option<UnixSeconds>,
     pub key_file_problem: Option<String>,
 }
 
@@ -1587,8 +1599,8 @@ pub struct KiwoomKeyAlias {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-pub struct KiwoomMarketKeyInput {
-    pub key_id: String,
+pub struct KiwoomKeyDisabledInput {
+    pub disabled: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
@@ -3141,6 +3153,7 @@ pub enum WindowContent {
         show: Option<TapeMatrixShow>,
     },
     Whale,
+    Portfolio,
     Similar {
         #[serde(default, rename = "lastRef", skip_serializing_if = "Option::is_none")]
         #[ts(optional)]

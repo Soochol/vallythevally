@@ -469,6 +469,40 @@ test.describe("관심종목 다열 흐름", () => {
     await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
     await expect(panel(page).locator("[data-watch-column-head='0']")).toContainText("등락률");
   });
+
+  test("그룹이 2개 이상인 micro·ultra 밀도에서도 왼쪽 그룹 들여쓰기를 반영해 가로 넘침이 없다", async ({ page, scenario }) => {
+    const codes = makeCodes(12);
+    stubSyntheticSymbols(scenario, codes);
+    seedWatchlist(scenario, codes, [
+      { id: "g1", name: "반도체", symbols: codes.slice(0, 6) },
+      { id: "g2", name: "2차전지", symbols: codes.slice(6, 12) },
+    ]);
+
+    await page.addInitScript((key) => localStorage.setItem(key, "micro"), DENSITY_STORAGE_KEY);
+    await page.goto("/");
+    await expect(row(page, codes[0]!)).toBeVisible();
+
+    await chooseColumns(page, "2열");
+    await setWatchPanelSize(page, 385, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
+    const microFixedOverflow = await panel(page).locator("li[data-code] button[data-main]").first().evaluate((btn) => ({
+      scrollW: btn.scrollWidth,
+      clientW: btn.clientWidth,
+    }));
+    expect(microFixedOverflow.scrollW).toBeLessThanOrEqual(microFixedOverflow.clientW);
+
+    await setWatchPanelSize(page, 430, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(2);
+    const microTwoOverflow = await panel(page).locator('[data-watch-column="0"]').evaluate((col) => {
+      const btn = col.querySelector<HTMLElement>("li[data-code] button[data-main]")!;
+      return { colClientW: col.clientWidth, btnScrollW: btn.scrollWidth };
+    });
+    expect(microTwoOverflow.btnScrollW).toBeLessThanOrEqual(microTwoOverflow.colClientW);
+
+    await page.evaluate(() => document.documentElement.setAttribute("data-density", "ultra"));
+    await setWatchPanelSize(page, 393, 760);
+    await expect(panel(page).locator("[data-watch-column]")).toHaveCount(1);
+  });
 });
 
 test.describe("관심종목 폰 폴백", () => {

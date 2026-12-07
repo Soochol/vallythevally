@@ -1,0 +1,159 @@
+import { describe, expect, test } from "vitest";
+import type { BarsPage } from "../../api/generated/BarsPage";
+import type { BookState } from "../../api/generated/contract/BookState";
+import type { TradePrint } from "../../api/generated/contract/TradePrint";
+import type { FeedEvent, SubEvent } from "../../api/socket";
+import { barRouteWithFallback } from "../../public-mode/restFeeds";
+import type { HubFeed } from "../client";
+import { hubBarRoute, hubFeedRoute } from "../legacy";
+import type { HubEvent, StreamRef } from "../protocol";
+import { EngineFeed, engineCarries } from "./engineFeed";
+import { pastSeed, type PastBars } from "./pastBars";
+
+const MIN = 1_700_000_040_000;
+const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
+const print = (atMs: number, price: number, side: "buy" | "sell" = "buy"): TradePrint => ({ atMs, price, quantity: 3, side, venue: "krx" });
+const book = (atMs: number): BookState => ({ atMs, asks: [{ price: 70_100, quantity: 5 }], bids: [{ price: 70_000, quantity: 4 }], totalAskQuantity: 5, totalBidQuantity: 4, expected: null });
+const flush = async () => {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+};
+const page = (current: BarsPage["current"]): BarsPage => ({ symbol: "005930", venue: "combined", period: "1m", bars: [], current, nextBefore: null, seq: null });
+
+function rig(past: PastBars = () => Promise.resolve(page(null))) {
+  let now = MIN;
+  const feed = new EngineFeed({ past, now: () => now });
+  return { feed, setNow: (value: number) => (now = value) };
+}
+
+const collect = (feed: EngineFeed, ref: StreamRef) => {
+  const events: HubEvent[] = [];
+  const stop = feed.subscribe(ref, (event) => events.push(event));
+  return { events, stop };
+};
+
+describe("엔진 피드", () => {
+  test("자리가 없는 종목은 사건이 없고, 자리가 생기면 subscribed와 빈 snapshot을 보낸다", async () => {
+    const { feed } = rig();
+    const got = collect(feed, TRADES);
+    await flush();
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN, 70_000)] }]);
+    expect(got.events).toEqual([]);
+    feed.setSeats(new Set(["005930"]), true);
+    expect(got.events.map((event) => event.type)).toEqual(["subscribed", "frame"]);
+    expect(got.events[1]).toMatchObject({ frame: { kind: "snapshot", sequence: 1, body: { channel: "trades", data: [] } } });
+  });
+
+  test("체결은 delta로 순서 번호를 1씩 늘려 내고, 구독하지 않은 종목은 버린다", async () => {
+    const { feed } = rig();
+    const got = collect(feed, TRADES);
+    feed.setSeats(new Set(["005930", "000660"]), true);
+    feed.receiveMarket([{ type: "trades", symbol: "000660", venue: "combined", prints: [print(MIN, 1)] }, { type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN, 70_000)] }]);
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN + 1, 70_100)] }]);
+    const frames = got.events.filter((event) => event.type === "frame");
+    expect(frames.map((event) => (event as { frame: { kind: string; sequence: number } }).frame).map((frame) => [frame.kind, frame.sequence])).toEqual([["snapshot", 1], ["delta", 2], ["delta", 3]]);
+  });
+
+  test("호가와 거래원은 처음 상태를 snapshot으로, 이후를 delta로 낸다", () => {
+    const { feed } = rig();
+    const got = collect(feed, { channel: "book", venue: "combined", symbol: "005930" });
+    feed.setSeats(new Set(["005930"]), true);
+    feed.receiveMarket([{ type: "book", symbol: "005930", venue: "combined", state: book(1) }]);
+    feed.receiveMarket([{ type: "book", symbol: "005930", venue: "combined", state: book(2) }]);
+    expect(got.events.slice(1).map((event) => (event as { frame: { kind: string } }).frame.kind)).toEqual(["snapshot", "delta"]);
+  });
+
+  test("싣지 않는 채널과 거래소별 흐름은 unsupported_stream으로 거절한다", async () => {
+    const { feed } = rig();
+    for (const ref of [{ channel: "quote", venue: "combined" }, { channel: "index", venue: "combined" }, { channel: "after_hours", venue: "combined" }, { channel: "vi", venue: "combined" }, { channel: "whales", venue: "combined" }, { channel: "book", venue: "nxt" }, { channel: "trades", venue: "krx" }] as const) {
+      const got = collect(feed, { ...ref, symbol: "005930" });
+      await flush();
+      expect(got.events, `${ref.channel}|${ref.venue}`).toEqual([{ type: "rejected", stream: { ...ref, symbol: "005930" }, reason: "unsupported_stream" }]);
+      expect(engineCarries(ref)).toBe(false);
+    }
+  });
+
+  test("자리를 잃거나 풀이 멈추면 link live:false를, 다시 얻으면 subscribed와 새 snapshot을 보낸다", async () => {
+    const { feed, setNow } = rig();
+    const got = collect(feed, TRADES);
+    feed.setSeats(new Set(["005930"]), true);
+    setNow(MIN + 5_000);
+    feed.setSeats(new Set(["005930"]), false);
+    expect(got.events.at(-1)).toEqual({ type: "link", stream: TRADES, live: false, atMs: MIN + 5_000 });
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN, 70_000)] }]);
+    expect(got.events.filter((event) => event.type === "frame")).toHaveLength(1);
+    feed.setSeats(new Set(["005930"]), true);
+    expect(got.events.slice(-2).map((event) => event.type)).toEqual(["subscribed", "frame"]);
+    expect((got.events.at(-1) as { frame: { kind: string } }).frame.kind).toBe("snapshot");
+    feed.setSeats(new Set(), true);
+    expect(got.events.at(-1)).toMatchObject({ type: "link", live: false });
+  });
+
+  test("두 번째 구독자는 subscribed와 쌓인 캐시를 받는다", async () => {
+    const { feed } = rig();
+    const first = collect(feed, TRADES);
+    feed.setSeats(new Set(["005930"]), true);
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN, 70_000)] }]);
+    const second = collect(feed, TRADES);
+    await flush();
+    expect(second.events.map((event) => event.type)).toEqual(["subscribed", "frame"]);
+    expect(second.events[1]).toMatchObject({ frame: { kind: "cache", body: { channel: "trades", data: [{ price: 70_000 }] } } });
+    first.stop();
+    second.stop();
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN, 70_100)] }]);
+  });
+
+  test("hubFeedRoute에 꽂으면 허브와 같은 FeedEvent가 나온다", async () => {
+    const prints = [print(MIN, 70_000, "buy"), print(MIN + 1_000, 70_100, "sell")];
+    const handlers: ((event: HubEvent) => void)[] = [];
+    const hub: Pick<HubFeed, "subscribe"> = { subscribe: (_ref, handler) => (handlers.push(handler), () => undefined) };
+    const viaHub: FeedEvent[] = [];
+    hubFeedRoute(hub).subscribe({ symbol: "005930", kind: "trades" }, "s1", (event) => viaHub.push(event));
+    const frame = (kind: "snapshot" | "delta", sequence: number, data: TradePrint[]) => handlers[0]!({ type: "frame", stream: TRADES, frame: { kind, venue: "combined", symbol: 1, sequence, body: { channel: "trades", data } } });
+    handlers[0]!({ type: "subscribed", stream: TRADES });
+    frame("snapshot", 1, []);
+    frame("delta", 2, [prints[0]!]);
+    frame("delta", 3, [prints[1]!]);
+
+    const { feed } = rig();
+    const viaEngine: FeedEvent[] = [];
+    hubFeedRoute(feed).subscribe({ symbol: "005930", kind: "trades" }, "s1", (event) => viaEngine.push(event));
+    await flush();
+    feed.setSeats(new Set(["005930"]), true);
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [prints[0]!] }]);
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [prints[1]!] }]);
+    expect(viaEngine).toEqual(viaHub);
+    expect(viaEngine.map((event) => event.type)).toEqual(["feed_subscribed", "feed_trades", "feed_trades"]);
+  });
+
+  test("hubBarRoute에 꽂으면 진행 중 분봉이 허브처럼 subscribed·bar·confirmed로 나온다", async () => {
+    const past: PastBars = () => Promise.resolve(page({ t: MIN / 1000, o: 100, h: 110, l: 95, c: 105, v: 1_000 }));
+    const { feed } = rig(past);
+    const events: SubEvent[] = [];
+    const route = hubBarRoute(feed, pastSeed(past), () => MIN);
+    barRouteWithFallback(route, route).subscribe({ symbol: "005930", venue: "combined", period: "1m" }, "b1", (event) => events.push(event));
+    await flush();
+    feed.setSeats(new Set(["005930"]), true);
+    await flush();
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN + 20_000, 120)] }]);
+    feed.receiveMarket([{ type: "trades", symbol: "005930", venue: "combined", prints: [print(MIN + 60_000, 121)] }]);
+    expect(events.map((event) => event.type)).toEqual(["subscribed", "bar", "confirmed", "bar"]);
+    expect(events[0]).toMatchObject({ current: { t: MIN / 1000, o: 100, h: 110, l: 95, c: 105, v: 1_000 } });
+    expect(events[1]).toMatchObject({ bar: { h: 120, c: 120, v: 1_003 } });
+    expect(events[2]).toMatchObject({ bar: { t: MIN / 1000, h: 120 } });
+  });
+
+  test("같은 종목 분봉을 두 곳이 구독해도 지난 자료는 한 번만 부른다", async () => {
+    let calls = 0;
+    const past: PastBars = () => {
+      calls += 1;
+      return Promise.resolve(page(null));
+    };
+    const { feed } = rig(past);
+    const bars: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
+    collect(feed, bars);
+    collect(feed, bars);
+    feed.setSeats(new Set(["005930"]), true);
+    await flush();
+    expect(calls).toBe(1);
+  });
+});

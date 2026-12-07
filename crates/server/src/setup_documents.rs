@@ -349,6 +349,7 @@ fn check_window_state(w: &api::LayoutWindow) -> Result<(), Refusal> {
         | WindowContent::Scanner
         | WindowContent::Themes
         | WindowContent::Whale
+        | WindowContent::Portfolio
         | WindowContent::Investors { .. } => Ok(()),
     }
 }
@@ -720,6 +721,33 @@ mod tests {
             let win = serde_json::json!({"id": "inv1", "link": null, "kind": "investors", "view": bad});
             assert!(serde_json::from_value::<api::LayoutWindow>(win).is_err());
         }
+    }
+
+    #[test]
+    fn portfolio_window_round_trips_without_settings() {
+        let window: api::LayoutWindow = serde_json::from_str(r#"{"id":"pf1","link":"a","kind":"portfolio"}"#).unwrap();
+        assert_eq!(window.content, WindowContent::Portfolio);
+        assert_eq!(serde_json::to_value(&window).unwrap(), serde_json::json!({"id": "pf1", "link": "a", "kind": "portfolio"}));
+        let layout = LayoutInput {
+            id: "L1".into(),
+            name: "기본".into(),
+            sync: serde_json::from_value(serde_json::json!({})).unwrap(),
+            windows: vec![
+                api::LayoutWindow {
+                    id: api::WindowId::try_from("c1".to_string()).unwrap(),
+                    link: None,
+                    content: WindowContent::Chart {
+                        feed: api::ChartFeed(Feed::Stock(domain::StockCode::parse("005930").unwrap(), Venue::Krx)),
+                        period: api::Period::Day,
+                        chart_settings: serde_json::json!({}),
+                    },
+                },
+                window,
+            ],
+            placement: serde_json::Map::new(),
+            revision: api::Revision(1),
+        };
+        assert!(check_layout("L1", &layout).is_ok());
     }
 
     #[test]

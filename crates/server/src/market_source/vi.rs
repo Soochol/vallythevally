@@ -1,30 +1,12 @@
 use domain::{KstTime, Price, StockCode, TimeOfDay, Weekday};
 use futures::future::BoxFuture;
 
+pub use kiwoom_core::realtime::{ViAlert, ViDirection, ViMarket};
+
 pub type ViHistory = BoxFuture<'static, Option<Vec<ViAlert>>>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum ViMarket {
-    Krx,
-    Nxt,
-}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ViDirection {
-    Up,
-    Down,
-}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ViAlert {
-    pub code: StockCode,
-    pub market: ViMarket,
-    pub direction: Option<ViDirection>,
-    pub trigger_price: Option<Price>,
-    pub static_base: Option<Price>,
-    pub triggered: TimeOfDay,
-    pub released: Option<TimeOfDay>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViTurn {

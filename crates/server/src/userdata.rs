@@ -472,7 +472,8 @@ impl WindowRowColumns {
             WindowContent::Indicators
             | WindowContent::Scanner
             | WindowContent::Themes
-            | WindowContent::Whale => Self::default(),
+            | WindowContent::Whale
+            | WindowContent::Portfolio => Self::default(),
         }
     }
 }
@@ -1275,7 +1276,7 @@ mod tests {
                     WindowContent::Watchlist { list, .. } => (None, None, None, None, list.clone(), None),
                     WindowContent::Screener { screen } => (None, None, None, None, None, screen.clone()),
                     WindowContent::Trades { symbol } | WindowContent::Book { symbol } | WindowContent::Program { symbol } | WindowContent::Brokers { symbol, .. } => (symbol.as_ref().map(|s| s.0.clone()), None, None, None, None, None),
-                    WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } => unreachable!(),
+                    WindowContent::Indicators | WindowContent::Ranking { .. } | WindowContent::PreMarket { .. } | WindowContent::Scanner | WindowContent::Themes | WindowContent::TapeMatrix { .. } | WindowContent::Whale | WindowContent::Portfolio | WindowContent::Similar { .. } | WindowContent::IndexIntraday { .. } | WindowContent::Investors { .. } => unreachable!(),
                 };
                 sqlx::query("INSERT INTO layout_windows (layout_id, id, position, kind, link, symbol, venue, period, chart_settings, list, screen) VALUES ('L3', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
                     .bind(w.id.as_str()).bind(position as i64).bind(window_kind(&w.content)).bind(w.link.as_ref().map(wire_name)).bind(symbol).bind(venue).bind(period).bind(chart_settings).bind(list).bind(screen)

@@ -33,10 +33,7 @@ fn readable_entries(account: AccountId, records: &[AuditRecord]) -> Vec<(i64, Au
     entries
 }
 
-async fn unresolved(State(state): Shared, headers: HeaderMap, Query(query): Query<UnresolvedQuery>) -> Result<Json<OrderUnresolvedList>, ApiError> {
-    state.require_internal(&headers)?;
-    let account = AccountId::from_base64url(&query.account).map_err(|_| ApiError::invalid_request("계정 형식이 맞지 않습니다"))?;
-    let now_ms = state.clock.now_ms();
+pub(crate) async fn scan_order_events(state: &AppState, account: AccountId, now_ms: i64) -> Result<Vec<(i64, AuditEvent)>, ApiError> {
     let head = state.store.audit_page(account, i64::MAX, 1).await?.head_seq;
     let page = i64::try_from(MAX_AUDIT_PAGE).unwrap_or(i64::MAX);
     let mut events: Vec<(i64, AuditEvent)> = Vec::new();
@@ -57,6 +54,14 @@ async fn unresolved(State(state): Shared, headers: HeaderMap, Query(query): Quer
         }
         upper = after;
     }
+    Ok(events)
+}
+
+async fn unresolved(State(state): Shared, headers: HeaderMap, Query(query): Query<UnresolvedQuery>) -> Result<Json<OrderUnresolvedList>, ApiError> {
+    state.require_internal(&headers)?;
+    let account = AccountId::from_base64url(&query.account).map_err(|_| ApiError::invalid_request("계정 형식이 맞지 않습니다"))?;
+    let now_ms = state.clock.now_ms();
+    let events = scan_order_events(&state, account, now_ms).await?;
     Ok(Json(unresolved_list(events.iter().map(|(at_ms, event)| (*at_ms, event)), now_ms)))
 }
 

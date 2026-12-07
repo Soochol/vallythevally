@@ -4,6 +4,10 @@
 
 [ADR 0045](0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)와 [ADR 0048](0048-personal-engine-child-process-run-secret-keychain-and-loopback-login.md)은 사용자 키와 키로 하는 일을 사용자 PC의 개인 엔진에 두었다. 웹 화면만 여는 사용자는 그 구조로 실주문까지 쓸 수 없다. 한투는 브라우저에서 직접 부를 수 없으므로(ADR 0045, 조사일 2026-11-22) 서버 쪽에 증권사 게이트웨이가 있어야 한다. 이 ADR은 기존 1인용 `vally-server`와 계정당 자식 프로세스 제약이 없다고 보고 구조를 새로 정한다. 증권사 호출, 한도 창([ADR 0035](0035-kiwoom-queue-counts-each-tr-per-second.md)), 오류 분류([ADR 0009](0009-kiwoom-errors-closed-categories.md)), 화면 창 컴포넌트는 옮겨 오고, 상태를 쥐는 구조는 새로 짠다.
 
+- (2026-12-05 개정) 계좌·주문 평면(게이트웨이)을 퇴역한다. 공용 시세 평면의 원천은 수집 탭이다. 사용자 키는 서버로 가지 않는다. [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md).
+
+- (2026-12-07 개정) `api` 저장은 Postgres 대신 SQLite 파일이다. [ADR 0084](0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md).
+
 ## 정한 것
 
 ### 평면 셋

@@ -1280,3 +1280,77 @@ async fn operator_falls_back_to_live_kiwoom_when_shared_dir_has_no_snapshots_whi
     assert!((op_body["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 2_500.0).abs() < 1e-9);
     assert!(h.broker_calls() > 0);
 }
+
+#[tokio::test]
+async fn premarket_derived_uses_nxt_histogram_universe_nxt_only_venue_share_and_previous_close_attribution_base() {
+    let today = day(2026, 11, 9);
+    let days = trading_days_ending(day(2026, 11, 6), 25);
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 100_000, vec![]),
+        listing("000660", "SK하이닉스", Market::Kospi, 100_000, vec![]),
+        listing("035420", "NAVER", Market::Kospi, 100_000, vec![]),
+    ];
+    let bars = vec![
+        bar_series("005930", &days, &vec![100; days.len()]),
+        bar_series("000660", &days, &vec![100; days.len()]),
+        bar_series("035420", &days, &vec![100; days.len()]),
+    ];
+    let h = Harness::start(at(today, 8, 30, 0), listed, bars).await;
+    let as_of = at(today, 8, 30, 0).unix();
+    write_board(
+        &h.shared,
+        DataKind::SnapshotCombined,
+        today,
+        as_of,
+        vec![
+            row("005930", "20261109", 106, 100, 12_000),
+            row("000660", "20261109", 97, 100, 8_000),
+            row("035420", "20261109", 100, 100, 0),
+        ],
+        vec![IndexRow { code: "001".into(), name: "코스피".into(), level: 3000.0, change_rate: 5.0, trade_million_won: 0 }],
+    );
+    write_board(
+        &h.shared,
+        DataKind::SnapshotKrx,
+        today,
+        as_of,
+        vec![
+            row("005930", "20261109", 100, 100, 0),
+            row("000660", "20261109", 100, 100, 0),
+            row("035420", "20261109", 100, 100, 0),
+        ],
+        vec![],
+    );
+    write_board(
+        &h.shared,
+        DataKind::SnapshotNxt,
+        today,
+        as_of,
+        vec![
+            row("005930", "20261109", 106, 100, 12_000),
+            row("000660", "20261109", 97, 100, 8_000),
+        ],
+        vec![],
+    );
+    h.poll().await;
+
+    let (status, body) = h.get("/api/market-overview/derived?scope=kospi").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["phase"], "preMarket");
+    assert_eq!(body["histogramBasis"], "nxtPreMarket");
+    let total_hist: u64 = body["histogram"]["value"].as_array().unwrap().iter().map(|b| b["count"].as_u64().unwrap()).sum();
+    assert_eq!(total_hist, 2, "장전 히스토그램 모수는 NXT 대상 종목만 포함한다: {body}");
+    let flat_bucket = body["histogram"]["value"].as_array().unwrap().iter().find(|b| b["label"] == "-0.5~+0.5%").unwrap();
+    assert_eq!(flat_bucket["count"], 0, "비NXT 0% 종목이 보합 구간에 쌓이지 않는다: {body}");
+
+    assert_eq!(body["venueShare"]["status"], "ok", "{body}");
+    assert_eq!(body["venueShare"]["value"]["krxTradeValueEok"], 0.0);
+    assert_eq!(body["venueShare"]["value"]["nxtTradeValueEok"], 200.0);
+    assert_eq!(body["venueShare"]["value"]["nxtRatioPct"], 100.0);
+
+    assert_eq!(body["attribution"]["status"], "ok", "{body}");
+    assert_eq!(body["attribution"]["value"]["basis"], "nxtPreMarket");
+    assert_eq!(body["attribution"]["value"]["indexChangePoints"], 0.0);
+    let top_pos_points = body["attribution"]["value"]["topPositive"][0]["points"].as_f64().unwrap();
+    assert!((top_pos_points - 60.0).abs() < 1e-6, "전일 종가 지수(3000) 기준 기여도를 계산해야 한다: {top_pos_points}");
+}

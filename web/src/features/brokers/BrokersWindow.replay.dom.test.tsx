@@ -531,3 +531,47 @@ test("BrokersWindow hides KRX 단독 badge and header time/price whenever strip 
   noneView.unmount();
   noneView.client.clear();
 });
+
+test("F14: BrokersWindow skips /brokers/days request while tickLoadOverride is empty or error", async () => {
+  setupBrokersReplay(false);
+
+  let brokerDaysCalls = 0;
+  stubFetch(({ pathname }) => {
+    if (pathname === "/api/book-replay/access") return { body: { available: true } };
+    if (pathname === `/api/symbols/${CODE}`) {
+      return { body: { code: CODE, name: "삼성전자", kind: "stock", market: "kospi", nxtEnabled: true } };
+    }
+    if (pathname === `/api/symbols/${CODE}/brokers/days`) {
+      brokerDaysCalls += 1;
+      return { body: { symbol: CODE, days: [PAST_A] } };
+    }
+    return { body: {} };
+  });
+
+  const runId = useTickReplayStore.getState().start({
+    cellId: windowId("cell-0"),
+    symbol: CODE,
+    link: "a",
+    date: PAST_A,
+    start: { kind: "atSec", sec: secAt(9, 4, 0) },
+    autoPlay: false,
+  });
+  const tickEdge = {
+    kind: "missing_day" as const,
+    title: "이 날은 자료가 없습니다" as const,
+    detail: null,
+  };
+  useTickReplayStore.getState().setLoad(runId, { kind: "empty", edge: tickEdge, programEdge: tickEdge });
+
+  const view = renderWithProviders(<BrokersWindow id={windowId("brokers-0")} />);
+  await waitFor(() => expect(screen.getByTestId("replay-strip").textContent).toBe("이 날은 자료가 없습니다"));
+  expect(brokerDaysCalls).toBe(0);
+
+  await act(async () => {
+    useTickReplayStore.getState().setLoad(runId, { kind: "error", message: REPLAY_REASON.failed });
+  });
+  await waitFor(() => expect(screen.getByTestId("replay-strip").textContent).toBe(REPLAY_REASON.failed));
+  expect(brokerDaysCalls).toBe(0);
+  view.unmount();
+  view.client.clear();
+});

@@ -1,26 +1,21 @@
 mod support;
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
-
 use contract::{Broker, SymbolCode};
 use contract::feed::{
     AfterHoursState, BookLevel, BookState, BrokerRow, ExpectedFill, FeedChannel, FeedVenue, IndexState, MAX_BROKER_CODE_BYTES, MAX_BROKER_NAME_BYTES, MAX_BROKER_ROWS, MinuteBar, MinuteBars,
-    PrintVenue, ProgramRow, SourceState, TradePrint, TradeSide, ViMarket, ViRow,
+    PrintVenue, ProgramRow, TradePrint, TradeSide, ViMarket, ViRow,
 };
-use contract::ingest::{DemandKey, HubDemand, HubId, IngestEvent, MarketData};
+use contract::ingest::{DemandKey, MarketData};
 use domain::{KstDate, KstTime, Price, Symbol, TimeOfDay, Venue, Volume};
-use feed_ingest::broker::{BarWants, Normalizer, desired_feeds, forward, serves};
+use feed_ingest::broker::{BarWants, Normalizer, serves};
 use feed_ingest::expected::NxtListing;
-use feed_ingest::{BlockReason, IngestCommand, IngestConfig, KeyName, KeyRole, KeySpec, SessionEvent, spawn};
-use server::clock::Clock;
+use feed_ingest::{BlockReason, SessionEvent};
 use server::market_source::stream::{
-    self, AfterHoursTotals, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, DesiredFeeds, Exchange, ExpectedTrade, RealProgramTrade, RealTick, StreamEvent, StreamKind,
+    self, AfterHoursTotals, BookSnapshot, BrokerEntry, BrokerSnapshot, DayTotals, Exchange, ExpectedTrade, RealProgramTrade, RealTick, StreamEvent,
 };
 use server::market_source::vi::ViSignal;
-use support::{BrokerFactory, Recording, empty_desired, kst, ms, plain_book, wanting, won_price};
-use tokio::sync::{Notify, mpsc};
-use tokio::time::{Duration, sleep};
+use support::{kst, ms, plain_book, wanting, won_price};
 
 fn code(text: &str) -> SymbolCode {
     SymbolCode::parse(text).unwrap()
@@ -168,62 +163,6 @@ fn session_state_maps_to_live_and_block_reasons() {
 }
 
 #[test]
-fn demand_becomes_one_registration_per_symbol_and_kind() {
-    let desired = BTreeSet::from([
-        demand("005930", FeedChannel::Trades, FeedVenue::Combined),
-        demand("005930", FeedChannel::Trades, FeedVenue::Krx),
-        demand("005930", FeedChannel::Book, FeedVenue::Krx),
-        demand("005930", FeedChannel::Program, FeedVenue::Combined),
-        demand("005930", FeedChannel::Brokers, FeedVenue::Combined),
-        demand("005930", FeedChannel::AfterHours, FeedVenue::Combined),
-        demand("005930", FeedChannel::Quote, FeedVenue::Combined),
-        demand("IDX:001", FeedChannel::Index, FeedVenue::Combined),
-        DemandKey::vi(),
-    ]);
-    let samsung = Symbol::parse("005930").unwrap();
-    let kospi = Symbol::parse("IDX:001").unwrap();
-    let expected: DesiredFeeds = [
-        (samsung, BTreeSet::from([StreamKind::Trades, StreamKind::Book(Venue::Krx), StreamKind::Program, StreamKind::Brokers, StreamKind::AfterHours])),
-        (kospi, BTreeSet::from([StreamKind::Index])),
-    ]
-    .into_iter()
-    .collect();
-    assert_eq!(desired_feeds(&desired), expected);
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_halted_broker_stream_moves_its_symbols_to_the_spare_end_to_end() {
-    let factory = BrokerFactory::with_clock(Clock::frozen(kst(9, 0, 0)));
-    let (outlet, mut out) = mpsc::channel(64);
-    let keys = vec![KeySpec { name: KeyName("live".into()), broker: Broker::Kiwoom, role: KeyRole::Live, capacity: 200 }, KeySpec { name: KeyName("spare".into()), broker: Broker::Kiwoom, role: KeyRole::Spare, capacity: 200 }];
-    let config = IngestConfig { always: BTreeSet::new(), ..IngestConfig::default() };
-    let (commands, _task) = spawn(config, keys, factory.clone(), outlet);
-    let samsung = demand("005930", FeedChannel::Trades, FeedVenue::Combined);
-    commands.send(IngestCommand::Demand(HubDemand { hub: HubId(1), keys: vec![samsung.clone()] })).await.unwrap();
-    sleep(Duration::from_millis(1)).await;
-    let (live, live_desired) = factory.lane("live");
-    let (spare, spare_desired) = factory.lane("spare");
-    let symbol = Symbol::parse("005930").unwrap();
-    assert!(live_desired.borrow().contains_key(&symbol));
-    assert!(spare_desired.borrow().is_empty());
-
-    live.send(tick("005930", 71_500, None)).await.unwrap();
-    sleep(Duration::from_millis(1)).await;
-    assert!(matches!(out.try_recv(), Ok(IngestEvent::Data { .. })));
-
-    live.send(StreamEvent::Halted).await.unwrap();
-    sleep(Duration::from_millis(1)).await;
-    assert!(live_desired.borrow().is_empty());
-    assert!(spare_desired.borrow().contains_key(&symbol));
-    assert_eq!(out.try_recv().unwrap(), IngestEvent::Source { key: samsung.clone(), state: SourceState::Interrupted });
-
-    spare.send(tick("005930", 71_600, None)).await.unwrap();
-    sleep(Duration::from_millis(1)).await;
-    assert_eq!(out.try_recv().unwrap(), IngestEvent::Source { key: samsung, state: SourceState::Restored });
-    assert!(matches!(out.try_recv(), Ok(IngestEvent::Data { data: MarketData::Trades { prints, .. } }) if prints[0].price == 71_600));
-}
-
-#[test]
 fn brokers_serve_only_what_they_can_deliver() {
     let trades_krx = demand("005930", FeedChannel::Trades, FeedVenue::Krx);
     assert!(serves(Broker::Kiwoom, &trades_krx));
@@ -254,18 +193,6 @@ fn brokers_serve_only_what_they_can_deliver() {
     assert!(!serves(Broker::Kis, &DemandKey::vi()));
     assert!(!serves(Broker::Kiwoom, &demand("VI:ALL", FeedChannel::Vi, FeedVenue::Krx)));
     assert!(!serves(Broker::Kiwoom, &demand("005930", FeedChannel::Vi, FeedVenue::Combined)));
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_stream_that_ends_silently_is_treated_as_disconnected() {
-    let (stream_tx, stream_rx) = mpsc::channel(4);
-    let (events, mut received) = mpsc::channel(4);
-    let stream = Arc::new(Recording::with_histories(empty_desired(), []));
-    assert_eq!(stream.forgotten_count(), 0);
-    let task = forward(KeyName("live".into()), stream, stream_rx, events, Normalizer::default(), Arc::new(Notify::new()), Clock::frozen(kst(9, 0, 0)));
-    drop(stream_tx);
-    task.await.unwrap();
-    assert_eq!(received.recv().await, Some((KeyName("live".into()), SessionEvent::Blocked(BlockReason::Disconnected))));
 }
 
 fn expected_quote((h, m, sec): (u32, u32, u32), won: u64, qty: u64) -> StreamEvent {

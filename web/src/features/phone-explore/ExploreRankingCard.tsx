@@ -166,13 +166,16 @@ export function ExploreRankingCard({
   const resetSort = useCallback(() => setSort(null), []);
   const feed = useRankingFeed(ranking, feedEnabled, liveActive, resetSort, !liveActive);
   const retryFeed = feed.retry;
-  const feedPageRef = useRef(feed.page);
-  feedPageRef.current = feed.page;
+  const feedStateRef = useRef({ page: feed.page, error: feed.error, notPrepared: feed.notPrepared });
+  feedStateRef.current = { page: feed.page, error: feed.error, notPrepared: feed.notPrepared };
 
   useEffect(() => {
+    if (!liveActive) return;
     if (resumeCount === prevResumeRef.current) return;
     prevResumeRef.current = resumeCount;
-    if (feedEnabled && liveActive && feedPageRef.current !== null) {
+    if (!feedEnabled) return;
+    const { page, error, notPrepared } = feedStateRef.current;
+    if (page !== null || (error !== null && !notPrepared)) {
       retryFeed();
     }
   }, [resumeCount, feedEnabled, liveActive, retryFeed]);

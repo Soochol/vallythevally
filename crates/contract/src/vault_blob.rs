@@ -101,6 +101,7 @@ impl VaultBlob {
         Ok(())
     }
 
+    #[cfg(feature = "sign")]
     fn ciphertext_digest(&self) -> String {
         crate::wire::encode_base64url(ring::digest::digest(&ring::digest::SHA256, self.ciphertext.as_bytes()).as_ref())
     }
@@ -137,6 +138,7 @@ pub struct VaultBlobPut {
 }
 
 impl VaultBlobPut {
+    #[cfg(feature = "sign")]
     pub fn signing_input(read_version: u64, blob: &VaultBlob, signed_at_ms: i64) -> String {
         format!("{SIGNING_CONTEXT}\nput\n{read_version}\n{}\n{}\n{}\n{}\n{}\n{}\n{signed_at_ms}", blob.version, blob.format, blob.kdf.text(), blob.salt, blob.iv, blob.ciphertext_digest())
     }

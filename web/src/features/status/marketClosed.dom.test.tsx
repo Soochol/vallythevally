@@ -538,6 +538,61 @@ describe("F4·F22·F29·F30·F32·F15: 실제 MarketPage·PageFrame 연결 신�
       client.clear();
     }
   });
+
+  test("F8: Freshness는 렌더 중 performance.now()를 직접 읽지 않고 PageFrame이 대기 상태를 소유해 freshness 해제 뒤 재진입 시 타이머를 초기화한다", () => {
+    const media = installMarketPageShims(true);
+    vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
+    useServerModeStore.setState({ kind: "public", marketClosedToday: false });
+    const perfNowSpy = vi.spyOn(performance, "now");
+
+    const { rerender } = render(
+      <MemoryRouter>
+        <div ref={setPageSlot} data-testid="test-page-slot" />
+        <PageFrame title="시장 종합" freshness={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }}>
+          <div>본문</div>
+        </PageFrame>
+      </MemoryRouter>,
+    );
+    perfNowSpy.mockClear();
+
+    rerender(
+      <MemoryRouter>
+        <div ref={setPageSlot} data-testid="test-page-slot" />
+        <PageFrame title="시장 종합" freshness={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }}>
+          <div>본문</div>
+        </PageFrame>
+      </MemoryRouter>,
+    );
+    expect(perfNowSpy).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(61_000);
+    });
+    expect(screen.getByRole("status", { name: "자료 신선도" }).getAttribute("data-tone")).toBe("stale");
+
+    act(() => {
+      media.setWide(false);
+    });
+    expect(screen.getByRole("status", { name: "자료 신선도" }).getAttribute("data-tone")).toBe("stale");
+
+    rerender(
+      <MemoryRouter>
+        <div ref={setPageSlot} data-testid="test-page-slot" />
+        <PageFrame title="시장 종합">
+          <div>본문</div>
+        </PageFrame>
+      </MemoryRouter>,
+    );
+    rerender(
+      <MemoryRouter>
+        <div ref={setPageSlot} data-testid="test-page-slot" />
+        <PageFrame title="시장 종합" freshness={{ clock: { receivedAt: null }, content: <span>자료를 기다립니다</span> }}>
+          <div>본문</div>
+        </PageFrame>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("status", { name: "자료 신선도" }).getAttribute("data-tone")).toBe("ok");
+  });
 });
 
 describe("F9: 하단 StatusBar MarketClock은 휴장 달력과 주말 open override를 반영한다", () => {

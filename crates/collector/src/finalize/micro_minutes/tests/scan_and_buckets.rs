@@ -272,3 +272,132 @@ fn latest_by_recv_ms_skips_computation_for_older_rows() {
     assert_eq!(calls, 3);
     assert_eq!(slot.as_ref().map(|entry| (entry.recv_ms, entry.value)), Some((300, 30)));
 }
+
+#[test]
+fn micro_minutes_ignores_unused_raw_files_and_gaps_in_complete_json() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("data");
+    let shared = dir.path().join("shared");
+    fs::create_dir_all(&data).unwrap();
+
+    let raw_buckets = 4usize;
+    finalize_synthetic_day(&data, &shared, DATE_1, raw_buckets);
+
+    let complete_path = store_dir(&data, DATE_1).join(COMPLETE_FILE_NAME);
+    let mut complete: serde_json::Value = serde_json::from_slice(&fs::read(&complete_path).unwrap()).unwrap();
+    complete["raw_files"] = json!(["changed-shape"]);
+    if let Some(stocks) = complete["stocks"].as_array_mut() {
+        for stock in stocks {
+            stock["gaps"] = json!("changed-shape");
+        }
+    }
+    fs::write(&complete_path, complete.to_string()).unwrap();
+
+    let report = write_micro_minutes(&data, &shared, DATE_1, 2, raw_buckets).unwrap();
+    assert!(report.rows > 0);
+}
+
+fn trade_schema() -> Arc<Schema> {
+    Arc::new(Schema::new(vec![
+        Field::new("symbol", DataType::Utf8, false),
+        Field::new("recv_ms", DataType::Int64, true),
+        Field::new("f20", DataType::Utf8, true),
+        Field::new("f10", DataType::Int64, true),
+        Field::new("f15", DataType::Int64, true),
+    ]))
+}
+
+fn symbol_only_schema() -> Arc<Schema> {
+    Arc::new(Schema::new(vec![Field::new("symbol", DataType::Utf8, false)]))
+}
+
+#[test]
+fn rejects_misplaced_symbol_even_when_payload_columns_are_null_or_missing() {
+    let raw_buckets = 4usize;
+    let item = format!("{FULL_STOCK}_AL");
+    let expected_bucket = crate::finalize::bucket_of(&item, raw_buckets);
+    let wrong_bucket = (expected_bucket + 1) % raw_buckets;
+    let wrong_file = format!("{wrong_bucket:03}.parquet");
+
+    let cases: Vec<(&str, Arc<Schema>, RecordBatch)> = vec![
+        (
+            "0B",
+            trade_schema(),
+            RecordBatch::try_new(
+                trade_schema(),
+                vec![
+                    Arc::new(StringArray::from(vec![item.as_str()])),
+                    Arc::new(Int64Array::from(vec![Some(at_ms(DATE_1, 9, 0, 5))])),
+                    Arc::new(StringArray::from(vec![None::<&str>])),
+                    Arc::new(Int64Array::from(vec![None::<i64>])),
+                    Arc::new(Int64Array::from(vec![None::<i64>])),
+                ],
+            )
+            .unwrap(),
+        ),
+        (
+            "0B",
+            symbol_only_schema(),
+            RecordBatch::try_new(symbol_only_schema(), vec![Arc::new(StringArray::from(vec![item.as_str()]))]).unwrap(),
+        ),
+        (
+            "0w",
+            program_schema(),
+            RecordBatch::try_new(
+                program_schema(),
+                vec![
+                    Arc::new(StringArray::from(vec![item.as_str()])),
+                    Arc::new(Int64Array::from(vec![at_ms(DATE_1, 9, 0, 10)])),
+                    Arc::new(StringArray::from(vec![None::<&str>])),
+                    Arc::new(Int64Array::from(vec![None::<i64>])),
+                    Arc::new(Int64Array::from(vec![None::<i64>])),
+                    Arc::new(Int64Array::from(vec![None::<i64>])),
+                    Arc::new(Int64Array::from(vec![None::<i64>])),
+                ],
+            )
+            .unwrap(),
+        ),
+        (
+            "0w",
+            symbol_only_schema(),
+            RecordBatch::try_new(symbol_only_schema(), vec![Arc::new(StringArray::from(vec![item.as_str()]))]).unwrap(),
+        ),
+        (
+            "0F",
+            Arc::new(Schema::new(vec![
+                Field::new("symbol", DataType::Utf8, false),
+                Field::new("recv_ms", DataType::Int64, true),
+            ])),
+            RecordBatch::try_new(
+                Arc::new(Schema::new(vec![
+                    Field::new("symbol", DataType::Utf8, false),
+                    Field::new("recv_ms", DataType::Int64, true),
+                ])),
+                vec![
+                    Arc::new(StringArray::from(vec![item.as_str()])),
+                    Arc::new(Int64Array::from(vec![None::<i64>])),
+                ],
+            )
+            .unwrap(),
+        ),
+        (
+            "0F",
+            symbol_only_schema(),
+            RecordBatch::try_new(symbol_only_schema(), vec![Arc::new(StringArray::from(vec![item.as_str()]))]).unwrap(),
+        ),
+    ];
+
+    for (index, (type_code, schema, batch)) in cases.into_iter().enumerate() {
+        let dir = tempdir().unwrap();
+        let data = dir.path().join("data");
+        let shared = dir.path().join("shared");
+        fs::create_dir_all(&data).unwrap();
+        finalize_synthetic_day(&data, &shared, DATE_1, raw_buckets);
+
+        let wrong_path = store_dir(&data, DATE_1).join(type_code).join(&wrong_file);
+        write_parquet_batch(&wrong_path, schema, &batch);
+
+        let err = write_micro_minutes(&data, &shared, DATE_1, 2, raw_buckets).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData, "case {index} ({type_code})");
+    }
+}

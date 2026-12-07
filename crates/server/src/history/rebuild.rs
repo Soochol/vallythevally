@@ -342,11 +342,23 @@ impl HistoryWriter {
         ensure_all_stored_venues_covered(&mut tx, plan.code, &seen_venues).await?;
 
         for venue in &prepared_venues {
-            sqlx::query("DELETE FROM minute_days WHERE symbol = ? AND venue = ?")
-                .bind(&symbol)
-                .bind(venue.venue_int)
-                .execute(&mut *tx)
-                .await?;
+            match scale_cutoff_int {
+                Some(cutoff_int) => {
+                    sqlx::query("DELETE FROM minute_days WHERE symbol = ? AND venue = ? AND day < ?")
+                        .bind(&symbol)
+                        .bind(venue.venue_int)
+                        .bind(cutoff_int)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+                None => {
+                    sqlx::query("DELETE FROM minute_days WHERE symbol = ? AND venue = ?")
+                        .bind(&symbol)
+                        .bind(venue.venue_int)
+                        .execute(&mut *tx)
+                        .await?;
+                }
+            }
             for row in &venue.minute_rows {
                 insert_minute_row(&mut tx, row).await?;
             }

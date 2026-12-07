@@ -17,7 +17,7 @@ export function useClipboardCopy() {
 export function IpCopyChip({ ip, copied, onCopy }: { ip: string; copied: boolean; onCopy(ip: string): void }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <span className="flex h-[var(--ctl-l)] min-w-0 items-center rounded-m border border-[var(--line-strong)] bg-bg px-[var(--ctrl-pad)] font-mono text-m text-text">
+      <span className="flex h-[var(--ctl-m)] min-w-0 items-center rounded-m border border-[var(--line-strong)] bg-bg px-[var(--ui-btn-px,var(--s4))] font-mono text-m text-text phone:min-h-[var(--touch-min)]">
         {ip}
       </span>
       <button type="button" className="btn" onClick={() => onCopy(ip)}>

@@ -5,11 +5,13 @@ import { PublicSetupWizard } from "../../public-mode/PublicSetupWizard";
 import { useAccountStore } from "../../stores/account";
 import { ReplaceLocalScreen } from "../account/ReplaceLocalScreen";
 import { HotkeySheet } from "../hotkey-sheet/HotkeySheet";
+import { KeyOwnerDialog } from "../direct-feed/KeyOwnerDialog";
 import { Landing } from "../landing/Landing";
 import { ConfirmHost } from "../overlay/Confirm";
 import { TooltipHost } from "../overlay/Tooltip";
 import { SetupWizard } from "../setup-wizard/SetupWizard";
 import { useWizardOpening, useWizardStore, wizardVisible } from "../setup-wizard/wizardOpen";
+import { SunsetNotice } from "../sunset/SunsetNotice";
 import { SystemSettingsDialog } from "../system-settings/SystemSettingsDialog";
 import { Toast } from "../toast/Toast";
 
@@ -36,6 +38,8 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
         <>
           <HotkeySheet />
           <SystemSettingsDialog />
+          <KeyOwnerDialog />
+          <SunsetNotice />
           <Toast />
           <ConfirmHost />
           <TooltipHost />

@@ -1,0 +1,268 @@
+import { describe, expect, test } from "vitest";
+import type { Bar } from "../api/generated/Bar";
+import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
+import type { SeriesKey } from "../api/bars";
+import type { HubFeed } from "./client";
+import type { BarRoute, FeedRoute } from "./legacy";
+import type { HubEvent, StreamRef } from "./protocol";
+import { directBarRoute, directFeedRoute, HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine, type PresenceView } from "./router";
+import { createLightMode, lightAwarePresence } from "./direct/lightMode";
+import { SeatWants } from "./seats";
+
+const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: "005930" };
+const BARS: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
+const state = { atMs: 1, asks: [{ price: 70_100, quantity: 5 }], bids: [{ price: 70_000, quantity: 4 }], totalAskQuantity: 5, totalBidQuantity: 4, expected: null };
+const bookFrame = (at: number): HubEvent => ({ type: "frame", stream: BOOK, frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "book", data: { ...state, atMs: at } } } });
+const bar = (t: number, c: number): Bar => ({ t, o: c, h: c, l: c, c, v: 1 });
+
+class Clock {
+  now = 100_000;
+  timers: { at: number; run: () => void; live: boolean }[] = [];
+  readonly deps = {
+    now: () => this.now,
+    setTimer: (run: () => void, ms: number) => {
+      const timer = { at: this.now + ms, run, live: true };
+      this.timers.push(timer);
+      return timer;
+    },
+    clearTimer: (handle: unknown) => ((handle as { live: boolean }).live = false),
+  };
+  advance(ms: number): void {
+    this.now += ms;
+    for (const timer of [...this.timers]) if (timer.live && timer.at <= this.now) {
+      timer.live = false;
+      timer.run();
+    }
+  }
+}
+
+class Presence implements PresenceView {
+  seated = new Set<string>();
+  listeners = new Set<() => void>();
+  direct = (symbol: string) => this.seated.has(symbol);
+  subscribe = (listener: () => void) => (this.listeners.add(listener), () => this.listeners.delete(listener));
+  set(symbols: string[]): void {
+    this.seated = new Set(symbols);
+    for (const listener of [...this.listeners]) listener();
+  }
+}
+
+interface Sub<E> {
+  readonly handler: (event: E) => void;
+  stopped: boolean;
+}
+
+function rig() {
+  const clock = new Clock();
+  const presence = new Presence();
+  const engineSubs: { ref: StreamRef; handler: (event: HubEvent) => void; stopped: boolean }[] = [];
+  const feed: Pick<HubFeed, "subscribe"> = {
+    subscribe: (ref, handler) => {
+      const sub = { ref, handler, stopped: false };
+      engineSubs.push(sub);
+      return () => (sub.stopped = true);
+    },
+  };
+  const sentWants: (readonly string[])[] = [];
+  const wants = new SeatWants((symbols) => sentWants.push(symbols), clock.deps);
+  const engine: DirectEngine = { feed, presence, wants };
+  const fallbackFeeds: (Sub<FeedEvent> & { request: FeedRequest })[] = [];
+  const fallbackFeed: FeedRoute = {
+    handles: () => true,
+    subscribe: (request, _sub, handler) => {
+      const sub = { request, handler, stopped: false };
+      fallbackFeeds.push(sub);
+      return () => (sub.stopped = true);
+    },
+  };
+  const fallbackBars: (Sub<SubEvent> & { key: SeriesKey })[] = [];
+  const fallbackBar: BarRoute = {
+    handles: () => true,
+    subscribe: (key, _sub, handler) => {
+      const sub = { key, handler, stopped: false };
+      fallbackBars.push(sub);
+      return () => (sub.stopped = true);
+    },
+  };
+  const delivered: FeedEvent[] = [];
+  const route = directFeedRoute(engine, fallbackFeed, clock.deps);
+  const open = (request: FeedRequest = { symbol: "005930", kind: "book" }) => route.subscribe(request, "s1", (event) => delivered.push(event));
+  return { clock, presence, engineSubs, fallbackFeeds, fallbackBars, fallbackBar, engine, delivered, route, open, sentWants };
+}
+
+const types = (events: FeedEvent[]) => events.map((event) => event.type);
+
+describe("직결 라우터(시세)", () => {
+  test("자리가 있으면 직결로 구독하고 허브(대체)는 부르지 않는다", () => {
+    const r = rig();
+    r.presence.set(["005930"]);
+    r.open();
+    expect(r.engineSubs.map((sub) => sub.ref)).toEqual([BOOK, { channel: "after_hours", venue: "combined", symbol: "005930" }]);
+    expect(r.fallbackFeeds).toEqual([]);
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: BOOK });
+    r.engineSubs[0]!.handler(bookFrame(1));
+    expect(types(r.delivered)).toEqual(["feed_subscribed", "feed_book"]);
+  });
+
+  test("자리가 없거나 넘치면 대체(허브)로 간다", () => {
+    const r = rig();
+    r.open();
+    r.presence.set(["000660"]);
+    r.open({ symbol: "035420", kind: "trades" });
+    expect(r.engineSubs).toEqual([]);
+    expect(r.fallbackFeeds.map((sub) => sub.request.symbol)).toEqual(["005930", "035420"]);
+  });
+
+  test("거래소별 호가와 엔진이 싣지 않는 종류는 자리가 있어도 대체로 가고 종목을 원하지 않는다", () => {
+    const r = rig();
+    r.presence.set(["005930"]);
+    r.open({ symbol: "005930", kind: "book", venue: "nxt" });
+    r.open({ symbol: "005930", kind: "micro" });
+    expect(r.engineSubs).toEqual([]);
+    expect(r.fallbackFeeds).toHaveLength(2);
+    r.clock.advance(100);
+    expect(r.sentWants).toEqual([]);
+  });
+
+  test("구독하면 종목을 우선순위와 함께 원하고, 해지하면 뺀다", () => {
+    const r = rig();
+    const stop = r.open();
+    r.clock.advance(60);
+    expect(r.sentWants).toEqual([["005930"]]);
+    stop();
+    r.clock.advance(60);
+    expect(r.sentWants).toEqual([["005930"], []]);
+  });
+
+  test("풀이 멈추면 바로 대체를 구독하고, 대체의 첫 frame이 오면 직결을 끊는다. 그동안 직결의 끊김 알림은 숨긴다", () => {
+    const r = rig();
+    r.presence.set(["005930"]);
+    r.open();
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: BOOK });
+    r.engineSubs[0]!.handler(bookFrame(1));
+    r.presence.set([]);
+    expect(r.fallbackFeeds).toHaveLength(1);
+    r.engineSubs[0]!.handler({ type: "link", stream: BOOK, live: false, atMs: 5 });
+    r.engineSubs[0]!.handler(bookFrame(2));
+    expect(types(r.delivered)).toEqual(["feed_subscribed", "feed_book", "feed_book"]);
+    expect(r.engineSubs[0]!.stopped).toBe(false);
+    r.fallbackFeeds[0]!.handler({ type: "feed_subscribed", sub: "s1", kind: "book" });
+    r.fallbackFeeds[0]!.handler({ type: "feed_book", sub: "s1", book: { t: 3, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: null } });
+    expect(r.engineSubs.every((sub) => sub.stopped)).toBe(true);
+    expect(types(r.delivered)).toEqual(["feed_subscribed", "feed_book", "feed_book", "feed_book"]);
+    r.engineSubs[0]!.handler(bookFrame(9));
+    expect(r.delivered).toHaveLength(4);
+  });
+
+  test("자리를 얻으면 직결로 갈아타되 새 원천의 첫 frame까지 옛 원천을 쓰고 이중 전달이 없다", () => {
+    const r = rig();
+    r.open();
+    r.fallbackFeeds[0]!.handler({ type: "feed_subscribed", sub: "s1", kind: "book" });
+    r.presence.set(["005930"]);
+    expect(r.engineSubs.length).toBeGreaterThan(0);
+    const direct = r.engineSubs[0]!;
+    direct.handler({ type: "subscribed", stream: BOOK });
+    r.fallbackFeeds[0]!.handler({ type: "feed_book", sub: "s1", book: { t: 1, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: null } });
+    expect(types(r.delivered)).toEqual(["feed_subscribed", "feed_book"]);
+    direct.handler(bookFrame(5));
+    expect(r.fallbackFeeds[0]!.stopped).toBe(true);
+    expect(types(r.delivered)).toEqual(["feed_subscribed", "feed_book", "feed_book"]);
+    r.fallbackFeeds[0]!.handler({ type: "feed_book", sub: "s1", book: { t: 2, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: null } });
+    expect(r.delivered).toHaveLength(3);
+  });
+
+  test("새 원천이 2초 안에 frame을 주지 않아도 옛 원천을 끊고 새 원천으로 넘어간다", () => {
+    const r = rig();
+    r.open();
+    r.presence.set(["005930"]);
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: BOOK });
+    r.clock.advance(HANDOVER_MAX_MS - 1);
+    expect(r.fallbackFeeds[0]!.stopped).toBe(false);
+    r.clock.advance(1);
+    expect(r.fallbackFeeds[0]!.stopped).toBe(true);
+    r.engineSubs[0]!.handler(bookFrame(5));
+    expect(types(r.delivered)).toEqual(["feed_subscribed", "feed_book"]);
+  });
+
+  test("직결로 올리는 갈아타기는 5초 안에 되풀이하지 않고 기다렸다가 한다. 직결을 잃는 쪽은 바로 한다", () => {
+    const r = rig();
+    r.presence.set(["005930"]);
+    r.open();
+    r.engineSubs[0]!.handler(bookFrame(1));
+    r.presence.set([]);
+    r.fallbackFeeds[0]!.handler({ type: "feed_book", sub: "s1", book: { t: 1, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: null } });
+    const before = r.engineSubs.length;
+    r.presence.set(["005930"]);
+    expect(r.engineSubs).toHaveLength(before);
+    r.clock.advance(UPGRADE_HYSTERESIS_MS - 1);
+    expect(r.engineSubs).toHaveLength(before);
+    r.clock.advance(1);
+    expect(r.engineSubs.length).toBeGreaterThan(before);
+  });
+
+  test("해지하면 직결·대체 구독과 대기 중 구독이 모두 끊긴다", () => {
+    const r = rig();
+    r.presence.set(["005930"]);
+    const stop = r.open();
+    r.presence.set([]);
+    stop();
+    expect(r.engineSubs.every((sub) => sub.stopped)).toBe(true);
+    expect(r.fallbackFeeds.every((sub) => sub.stopped)).toBe(true);
+    r.presence.set(["005930"]);
+    expect(r.engineSubs).toHaveLength(2);
+    expect(r.presence.listeners.size).toBe(0);
+  });
+});
+
+describe("직결 라우터(분봉)", () => {
+  const key = (period: SeriesKey["period"], venue: SeriesKey["venue"] = "combined"): SeriesKey => ({ symbol: "005930", venue, period });
+
+  test("자리가 있는 종목의 분봉은 직결로, 지수·거래소별 봉은 대체로 간다", () => {
+    const r = rig();
+    const route = directBarRoute(r.engine, r.fallbackBar, () => Promise.resolve({} as never), r.clock.deps);
+    r.presence.set(["005930"]);
+    route.subscribe(key("1m"), "b1", () => {});
+    route.subscribe({ symbol: "KOSPI", venue: null, period: "1m" }, "b2", () => {});
+    route.subscribe(key("1m", "krx"), "b3", () => {});
+    expect(r.engineSubs.map((sub) => sub.ref)).toEqual([BARS]);
+    expect(r.fallbackBars.map((sub) => sub.key.symbol + sub.key.venue)).toEqual(["KOSPInull", "005930krx"]);
+  });
+
+  test("갈아탈 때 두 번째 subscribed는 현재 봉을 bar로 바꿔 보낸다", () => {
+    const r = rig();
+    const route = directBarRoute(r.engine, r.fallbackBar, () => Promise.resolve({} as never), r.clock.deps);
+    const got: SubEvent[] = [];
+    route.subscribe(key("1m"), "b1", (event) => got.push(event));
+    r.fallbackBars[0]!.handler({ type: "subscribed", sub: "b1", seq: 1, current: bar(120, 7) });
+    r.presence.set(["005930"]);
+    expect(r.engineSubs).toHaveLength(1);
+    r.engineSubs[0]!.handler({ type: "frame", stream: BARS, frame: { kind: "snapshot", venue: "combined", symbol: 0, sequence: 1, body: { channel: "bars", data: { coveredFromMs: 120_000, bars: [{ startMs: 120_000, open: 7, high: 9, low: 7, close: 9, volume: 2 }] } } } });
+    expect(got.map((event) => event.type)).toEqual(["subscribed", "bar"]);
+    expect(got[1]).toMatchObject({ bar: { t: 120, c: 9 } });
+    expect(r.fallbackBars[0]!.stopped).toBe(true);
+  });
+});
+
+describe("가벼운 모드", () => {
+  const memory = () => {
+    const values = new Map<string, string>();
+    return { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => void values.set(key, value), removeItem: (key: string) => void values.delete(key) };
+  };
+
+  test("켜면 직결을 끊고 대체로 가며, 끄면 5초 히스테리시스 뒤 직결로 돌아온다", () => {
+    const r = rig();
+    const light = createLightMode(memory());
+    const engine: DirectEngine = { ...r.engine, presence: lightAwarePresence(r.presence, light) };
+    r.presence.set(["005930"]);
+    const route = directFeedRoute(engine, { handles: () => true, subscribe: (request, _sub, handler) => { const sub = { request, handler, stopped: false }; r.fallbackFeeds.push(sub); return () => (sub.stopped = true); } }, r.clock.deps);
+    route.subscribe({ symbol: "005930", kind: "book" }, "s1", () => undefined);
+    expect(r.engineSubs).toHaveLength(2);
+    light.set(true);
+    expect(r.fallbackFeeds).toHaveLength(1);
+    r.clock.advance(HANDOVER_MAX_MS);
+    expect(r.engineSubs.every((sub) => sub.stopped)).toBe(true);
+    light.set(false);
+    r.clock.advance(UPGRADE_HYSTERESIS_MS);
+    expect(r.engineSubs.filter((sub) => !sub.stopped).length).toBeGreaterThan(0);
+  });
+});

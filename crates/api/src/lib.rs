@@ -1,4 +1,5 @@
 mod app;
+pub mod connector;
 pub mod accumulate;
 pub mod clock;
 pub mod config;
@@ -6,8 +7,11 @@ pub mod documents;
 mod heatmap_catalog;
 pub mod read_limit;
 mod error;
+mod gateway_drain;
 mod idp;
 mod internal_orders;
+mod key_owner;
+mod orders_user;
 pub mod script_assist;
 mod secrets;
 pub mod settings;

@@ -106,7 +106,7 @@ fn setup_sharing(audit: Arc<MemoryAudit>) -> Setup {
     let cell = Cell::new(CellConfig::new(CELL), MemoryLeases::default(), gateway_secret());
     let gateway = Gateway::new(cell, transports, connect_key, config, Fixed)
         .with_audit(audit.clone())
-        .with_lease_runner(LeaseRunner { key: GatewayKey::derive(RecipientKeyId(77), &[61; 32]), certificate: certificate(&GatewayKey::derive(RecipientKeyId(77), &[61; 32])), internal_token: TOKEN.to_owned() });
+        .with_lease_runner(LeaseRunner { key: GatewayKey::derive(RecipientKeyId(77), &[61; 32]), certificate: certificate(&GatewayKey::derive(RecipientKeyId(77), &[61; 32])), internal_token: contract::secret::SecretText::new(TOKEN.to_owned()) });
     Setup { gateway, kiwoom, audit, lease_key: GatewayKey::derive(RecipientKeyId(77), &[61; 32]) }
 }
 

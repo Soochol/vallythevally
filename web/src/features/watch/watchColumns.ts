@@ -28,6 +28,7 @@ export interface ColumnPlanInput {
   readonly chosen: readonly WatchColumn[];
   readonly rowFontPx: number;
   readonly edgePx?: number;
+  readonly grouped?: boolean;
   readonly variant: WatchVariant;
 }
 
@@ -111,8 +112,9 @@ function columnWidthFor(width: number, count: number): number {
 
 export function planWatchColumns(input: ColumnPlanInput): ColumnPlan {
   const width = Math.max(0, input.width);
-  const minColumnWidth = watchMinColumnWidth(input.rowFontPx, input.edgePx);
-  const autoColumnWidth = watchAutoColumnWidth(input.rowFontPx, input.edgePx);
+  const grouped = input.grouped ?? false;
+  const minColumnWidth = watchMinColumnWidth(input.rowFontPx, input.edgePx, grouped);
+  const autoColumnWidth = watchAutoColumnWidth(input.rowFontPx, input.edgePx, grouped);
   const multicolMinWidth = minColumnWidth * 2 + WATCH_COLUMN_GAP;
   let count: number;
   let narrowed: boolean;
@@ -140,7 +142,7 @@ export function planWatchColumns(input: ColumnPlanInput): ColumnPlan {
     return { count, columnWidth, narrowed, shown: input.chosen, hidden: [] };
   }
 
-  const shown = fitColumnsAt(input.rowFontPx, input.edgePx)(input.chosen, columnWidth);
+  const shown = fitColumnsAt(input.rowFontPx, input.edgePx, grouped)(input.chosen, columnWidth);
   const hidden = input.chosen.filter((column) => !shown.includes(column));
   return { count, columnWidth, narrowed, shown, hidden };
 }

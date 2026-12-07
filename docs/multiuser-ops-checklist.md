@@ -34,7 +34,7 @@
 |---|---|---|
 | `api` | `GET http://127.0.0.1:8790/internal/v1/health` | 모으기 예약 연결 여부, 셀 수 |
 | 게이트웨이 셀 | `GET http://127.0.0.1:8791/internal/v1/health` | 셀 번호, Actor 수, 용량, 임대 키 여부 |
-| 시세 노드 | `GET http://127.0.0.1:8792/internal/v1/health` | 허브 번호, 키 수 |
+| 시세 노드 | `GET http://127.0.0.1:8792/internal/v1/health` | 허브 번호 |
 | 프로세스 | `systemctl status tikk-*`, journald | 재시작 횟수, 오류 줄 |
 
 - 상태 경로는 개수와 연결 여부만 답한다. 계정·키·토큰은 싣지 않는다.

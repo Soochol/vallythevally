@@ -3,9 +3,35 @@ set -eu
 root="$(cd "$(dirname "$0")/.." && pwd)"
 public_host="${TIKK_PUBLIC_HOST:-tikk.trading}"
 web_dir="${TIKK_WEB_DIR:-$HOME/vally-data/tikk-web}"
+web_dir="$(printf '%s' "$web_dir" | sed 's#/*$##')"
 services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service tikk-gw.service}"
 edge="${TIKK_EDGE_URL:-http://127.0.0.1:8081/}"
 limit="${TIKK_RESTART_WAIT:-120}"
+caddy_reload="${TIKK_CADDY_RELOAD:-docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock}"
+default_caddy_admin_probe='docker exec tikk-caddy sh -c '\''if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 2 --unix-socket /tmp/caddy-admin.sock http://localhost/config/ >/dev/null; elif command -v nc >/dev/null 2>&1; then (printf "GET /config/ HTTP/1.0\r\nHost: localhost\r\n\r\n" | nc -w 2 -U /tmp/caddy-admin.sock 2>/dev/null || printf "GET /config/ HTTP/1.0\r\nHost: localhost\r\n\r\n" | nc -w 2 local:/tmp/caddy-admin.sock 2>/dev/null) | { read -r proto status _ && cat >/dev/null && case "$proto" in HTTP/*) [ "$status" = 200 ] ;; *) false ;; esac; }; else exit 1; fi'\'''
+if [ -n "${TIKK_CADDY_RELOAD:-}" ]; then
+    caddy_admin_probe="${TIKK_CADDY_ADMIN_PROBE:-true}"
+else
+    caddy_admin_probe="${TIKK_CADDY_ADMIN_PROBE:-$default_caddy_admin_probe}"
+fi
+caddy_wait="${TIKK_CADDY_WAIT:-30}"
+caddy_restart="${TIKK_CADDY_RESTART:-docker restart tikk-caddy}"
+direct="${TIKK_DIRECT:-on}"
+case "$direct" in
+    on|off) ;;
+    *)
+        echo "vally-deploy multiuser-install: TIKK_DIRECT는 on 또는 off여야 합니다(받은 값: $direct)" >&2
+        exit 1
+        ;;
+esac
+web_gw="${TIKK_WEB_GW:-on}"
+case "$web_gw" in
+    on|off) ;;
+    *)
+        echo "vally-deploy multiuser-install: TIKK_WEB_GW는 on 또는 off여야 합니다(받은 값: $web_gw)" >&2
+        exit 1
+        ;;
+esac
 dist="$root/web/dist"
 for bin in tikk-api feed-hub broker-gw; do
     if [ ! -x "$root/target/release/$bin" ]; then
@@ -22,36 +48,164 @@ if [ ! -d "$web_dir" ]; then
     exit 1
 fi
 stage="$(mktemp -d "$web_dir.stage.XXXXXX")"
-trap 'rm -rf "$stage"' EXIT
+csp_next="$stage.csp-next"
+trap 'rm -rf "$stage" "$stage.previous" "$csp_next"' EXIT
 cp -a "$dist/." "$stage/"
-meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />\\
-    <meta name=\"tikk-gw\" content=\"wss://gw.$public_host/v1/gateway\" />\\
+meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />"
+if [ "$web_gw" = on ]; then
+    meta="$meta\\
+    <meta name=\"tikk-gw\" content=\"wss://gw.$public_host/v1/gateway\" />"
+fi
+meta="$meta\\
     <meta name=\"tikk-rt-feed\" content=\"wss://rt.$public_host/v1/feed\" />"
+if [ "$direct" = on ]; then
+    meta="$meta\\
+    <meta name=\"tikk-direct\" content=\"on\" />"
+fi
 if grep -q 'name="tikk-vault"' "$stage/index.html"; then
     echo "vally-deploy multiuser-install: 빌드한 index.html에 이미 tikk meta가 있습니다" >&2
     exit 1
 fi
 sed -i "s#</head>#$meta\\
   </head>#" "$stage/index.html"
-for name in tikk-vault tikk-gw tikk-rt-feed; do
+for name in tikk-vault tikk-rt-feed; do
     grep -q "name=\"$name\"" "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 $name meta를 넣지 못했습니다" >&2; exit 1; }
 done
-rsync -a --delete-after "$stage/" "$web_dir/"
+if [ "$web_gw" = on ]; then
+    grep -q 'name="tikk-gw"' "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 tikk-gw meta를 넣지 못했습니다" >&2; exit 1; }
+elif grep -q 'name="tikk-gw"' "$stage/index.html"; then
+    echo "vally-deploy multiuser-install: TIKK_WEB_GW=off인데 index.html에 tikk-gw meta가 있습니다" >&2
+    exit 1
+fi
+if [ "$direct" = on ]; then
+    grep -q 'name="tikk-direct"' "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 tikk-direct meta를 넣지 못했습니다" >&2; exit 1; }
+    printf 'import vault-csp-direct\n' > "$stage/vault-csp.caddy"
+else
+    if grep -q 'name="tikk-direct"' "$stage/index.html"; then
+        echo "vally-deploy multiuser-install: TIKK_DIRECT=off인데 index.html에 tikk-direct meta가 있습니다" >&2
+        exit 1
+    fi
+    printf 'import vault-csp-gateway\n' > "$stage/vault-csp.caddy"
+fi
+csp_applied="$web_dir.csp-applied"
+csp_changed=1
+if [ -f "$csp_applied" ] && [ -f "$web_dir/vault-csp.caddy" ] \
+    && cmp -s "$stage/vault-csp.caddy" "$csp_applied" \
+    && cmp -s "$stage/vault-csp.caddy" "$web_dir/vault-csp.caddy"; then
+    csp_changed=0
+fi
+previous="$stage.previous"
+mkdir "$previous"
+cp -a "$web_dir/." "$previous/"
+if [ ! -f "$previous/vault-csp.caddy" ]; then
+    if grep -qs 'name="tikk-direct"' "$previous/index.html"; then
+        printf 'import vault-csp-direct\n' > "$previous/vault-csp.caddy"
+    else
+        printf 'import vault-csp-gateway\n' > "$previous/vault-csp.caddy"
+    fi
+fi
+caddy_touched=0
+restore_published() {
+    if ! rsync -a --delete-after "$previous/" "$web_dir/"; then
+        rm -f "$csp_applied"
+        echo "vally-deploy multiuser-install: 공개 웹 폴더를 이전 상태로 되돌리지 못했습니다. $web_dir를 직접 확인하세요" >&2
+    fi
+}
+caddy_is_up() {
+    sh -c "$caddy_admin_probe" >/dev/null 2>&1
+}
+wait_for_caddy() {
+    caddy_waited=0
+    while :; do
+        caddy_is_up && return 0
+        if [ "$caddy_waited" -ge "$caddy_wait" ]; then
+            return 1
+        fi
+        caddy_waited=$((caddy_waited + 1))
+        sleep 1
+    done
+}
+apply_caddy() {
+    if caddy_is_up; then
+        if sh -c "$caddy_reload"; then
+            caddy_touched=1
+            wait_for_caddy
+            return $?
+        fi
+        return 1
+    fi
+    echo "vally-deploy multiuser-install: Caddy 관리 소켓이 없어 Caddy를 한 번 다시 시작합니다(이 뒤로는 재적재만 합니다)" >&2
+    if sh -c "$caddy_restart"; then
+        caddy_touched=1
+        wait_for_caddy
+        return $?
+    fi
+    return 1
+}
+revert_caddy() {
+    if [ "$caddy_touched" != 1 ]; then
+        return 0
+    fi
+    if caddy_is_up; then
+        if sh -c "$caddy_reload" && wait_for_caddy; then
+            return 0
+        fi
+    else
+        rm -f "$csp_applied"
+        if sh -c "$caddy_restart" && wait_for_caddy; then
+            return 0
+        fi
+    fi
+    rm -f "$csp_applied"
+    echo "vally-deploy multiuser-install: 라이브 Caddy를 이전 설정으로 되돌리지 못했습니다. Caddy 상태를 직접 확인하세요" >&2
+}
+rollback_all() {
+    restore_published
+    revert_caddy
+}
+if [ "$csp_changed" = 1 ]; then
+    if ! cp "$stage/vault-csp.caddy" "$csp_next" || ! mv -f "$csp_next" "$web_dir/vault-csp.caddy"; then
+        restore_published
+        echo "vally-deploy multiuser-install: vault-csp.caddy를 쓰지 못해 이전 상태로 되돌렸습니다" >&2
+        exit 1
+    fi
+    if ! apply_caddy; then
+        rollback_all
+        echo "vally-deploy multiuser-install: Caddy가 새 vault-csp.caddy로 다시 읽히거나 관리 소켓이 살아나는 것을 확인하지 못해 웹 폴더와 Caddy 설정을 이전 상태로 되돌렸습니다. TIKK_CADDY_RELOAD·TIKK_CADDY_ADMIN_PROBE·TIKK_CADDY_RESTART로 서버의 Caddy 명령을 확인하세요" >&2
+        exit 1
+    fi
+fi
+if ! rsync -a --delete-after "$stage/" "$web_dir/"; then
+    rollback_all
+    echo "vally-deploy multiuser-install: 공개 웹 폴더를 채우지 못해 웹 폴더와 Caddy 설정을 이전 상태로 되돌렸습니다" >&2
+    exit 1
+fi
 for service in $services; do
-    systemctl --user restart "$service"
+    if ! systemctl --user restart "$service"; then
+        rollback_all
+        echo "vally-deploy multiuser-install: $service 재시작에 실패해 웹 폴더와 Caddy 설정을 이전 상태로 되돌렸습니다" >&2
+        exit 1
+    fi
 done
 waited=0
-while [ "$waited" -lt "$limit" ]; do
+while :; do
     ready=1
     for service in $services; do
         systemctl --user is-active --quiet "$service" || ready=0
     done
     if [ "$ready" = 1 ] && curl -fsS -o /dev/null --max-time 2 -H "Host: $public_host" "$edge"; then
+        if [ "$csp_changed" = 1 ]; then
+            cp "$stage/vault-csp.caddy" "$csp_applied"
+        fi
         echo "공개 서비스($services)가 ${waited}초 만에 응답합니다"
         exit 0
+    fi
+    if [ "$waited" -ge "$limit" ]; then
+        break
     fi
     waited=$((waited + 1))
     sleep 1
 done
-echo "공개 서비스가 ${limit}초 안에 응답하지 않았습니다. journalctl --user -u tikk-api -u tikk-feed -u tikk-gw 를 확인하세요" >&2
+rollback_all
+echo "공개 서비스가 ${limit}초 안에 응답하지 않아 웹 폴더와 Caddy 설정을 이전 상태로 되돌렸습니다. journalctl --user -u tikk-api -u tikk-feed -u tikk-gw 를 확인하세요" >&2
 exit 1

@@ -1,0 +1,574 @@
+import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
+import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type VaultFailure } from "../protocol";
+import { MarketBatcher, type BatcherDeps, type BatcherTiming } from "./batcher";
+import type { EngineEndpoints } from "./endpoints";
+import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineKeySource, type EngineWorkerKey } from "./keys";
+import { encodeMarketBatch } from "./marketWire";
+import type { OrderAudit } from "./orderAudit";
+import { OrderDesk, type OrderTarget } from "./orderDesk";
+import type { OrderSwitchStorage } from "./orderSwitch";
+import {
+  APP_EVENT_TYPES,
+  parseAppPortMessage,
+  type ControlToWorker,
+  type OrderTiming,
+  type WorkerToApp,
+  type WorkerToControl,
+} from "./portProtocol";
+import { QueryDesk, type QueryTarget } from "./queries";
+import { ORDER_EVENT_TYPES, type EngineAppEvent, type EngineCommandWire, type EngineEvent, type EngineMarketData, type EngineOrderEvent } from "./types";
+
+export interface ControlPort {
+  postMessage(message: WorkerToControl): void;
+}
+
+export interface AppPort {
+  postMessage(message: WorkerToApp, transfer?: Transferable[]): void;
+}
+
+export interface RunningEngine {
+  command(command: EngineCommandWire): void;
+  dispose(): void;
+}
+
+export interface WorkerStore extends EngineKeySource, OrderSwitchStorage {
+  saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void>;
+}
+
+export interface EngineStartHooks {
+  readonly measure: () => boolean;
+  readonly epochNow: () => number;
+  readonly beforeOrderSend: (key: string) => Promise<boolean>;
+  readonly onOrderSend: (key: string, atMs: number) => void;
+}
+
+export type VaultSignal = "changed" | "lock";
+
+export interface ServiceDeps extends BatcherDeps {
+  readonly epochNow?: () => number;
+  readonly ownEngine: () => Promise<boolean>;
+  readonly startEngine: (
+    bytes: ArrayBuffer,
+    endpoints: EngineEndpoints,
+    onEvent: (event: EngineEvent, timing?: BatcherTiming) => void,
+    hooks: EngineStartHooks,
+  ) => Promise<RunningEngine>;
+  readonly openStore: () => Promise<WorkerStore>;
+  readonly createAudit: (auditOrigin: string) => OrderAudit;
+  readonly checkPublicIp?: () => Promise<string | null>;
+  readonly watchTab?: (lockName: string, onGone: () => void) => () => void;
+  readonly onVaultChange?: (onSignal: (signal: VaultSignal) => void) => () => void;
+}
+
+type PortTarget = OrderTarget & QueryTarget;
+
+interface AppPortState {
+  wants: readonly string[];
+  tabLock: string | null;
+  measure: boolean;
+  cancelWatch: (() => void) | null;
+  readonly target: PortTarget;
+}
+
+type Stage =
+  | { readonly name: "idle" }
+  | { readonly name: "other_engine" }
+  | { readonly name: "loading"; readonly controls: Set<ControlPort>; readonly waitingApps: Set<AppPort> }
+  | { readonly name: "running"; readonly engine: RunningEngine };
+
+interface AppliedKey {
+  readonly disabled: boolean;
+  readonly credential: string;
+}
+
+const credentialOf = (key: EngineWorkerKey["key"]): string => JSON.stringify([key.broker, key.label, key.appKey, key.appSecret, key.htsId ?? null, key.accountNo ?? null]);
+
+const NOT_CONNECTED: GatewayOutcome = { status: "err", error: { code: "not_connected", manualActionRequired: false } };
+
+function makeTarget(port: AppPort, measure: () => boolean): PortTarget {
+  return {
+    orderResult: (id, key, outcome, text, timing?: OrderTiming) =>
+      port.postMessage({
+        type: "order_result",
+        id,
+        key,
+        outcome,
+        ...(text === undefined ? {} : { text }),
+        ...(measure() && timing !== undefined ? { timing } : {}),
+      }),
+    queryResult: (id, outcome) => port.postMessage({ type: "query_result", id, outcome }),
+    done: (id) => port.postMessage({ type: "done", id }),
+    failed: (id, code: VaultFailure) => port.postMessage({ type: "failed", id, code }),
+  };
+}
+
+export class EngineService {
+  private readonly appPorts = new Map<AppPort, AppPortState>();
+  private readonly tabLocks = new Map<string, AppPort>();
+  private stage: Stage = { name: "idle" };
+  private readonly heldKeys = new Map<string, EngineWorkerKey>();
+  private listing: readonly EngineKeyListing[] = [];
+  private appOnlyAccounts: readonly AppOnlyAccountListing[] = [];
+  private readonly applied = new Map<string, AppliedKey>();
+  private appliedWants = "[]";
+  private locked = false;
+  private lockEpoch = 0;
+  private keysLoading: Promise<void> | null = null;
+  private loadInFlight = false;
+  private readonly unreadyApps = new Set<AppPort>();
+  private claimFirst = false;
+  private readonly owned = new Set<string>();
+  private readonly elsewhere = new Set<string>();
+  private readonly notifiedElsewhere = new Set<string>();
+  private readonly keyViews = new Map<string, EngineAppEvent>();
+  private readonly sessionViews = new Map<string, EngineAppEvent>();
+  private readonly accountViews = new Map<string, EngineAppEvent>();
+  private seatsView: EngineAppEvent | null = null;
+  private readonly seatMap = new Map<string, string>();
+  private readonly batcher: MarketBatcher;
+  private endpoints: EngineEndpoints | null = null;
+  private auditOrigin: string | null = null;
+  private ownership: Promise<boolean> | null = null;
+  private storePromise: Promise<WorkerStore> | null = null;
+  private orderDesk: OrderDesk<PortTarget> | null = null;
+  private queryDesk: QueryDesk<PortTarget> | null = null;
+  private vaultSubscribed = false;
+  private reloadChain: Promise<void> = Promise.resolve();
+
+  constructor(private readonly deps: ServiceDeps) {
+    this.batcher = new MarketBatcher(deps, (data, timing) => this.broadcastMarket(data, timing));
+  }
+
+  private epochNow(): number {
+    return this.deps.epochNow ? this.deps.epochNow() : this.deps.now();
+  }
+
+  private isMeasuring(): boolean {
+    for (const state of this.appPorts.values()) if (state.measure) return true;
+    return false;
+  }
+
+  async receiveControl(control: ControlPort, message: ControlToWorker, appPort?: AppPort): Promise<void> {
+    switch (message.type) {
+      case "attach_app":
+        if (!appPort) return;
+        return this.attachApp(control, appPort, message.endpoints, message.auditOrigin, message.claimFirst === true, message.measure === true, message.tabLock);
+      case "module":
+        return this.load(message.bytes, control);
+      case "module_failed":
+        return this.moduleFailed(control);
+      case "lock":
+        return this.lock();
+      case "bye":
+        this.dropControl(control);
+        if (message.tabLock) {
+          const bound = this.tabLocks.get(message.tabLock);
+          if (bound) this.dropApp(bound);
+        }
+        return;
+    }
+  }
+
+  async receiveApp(port: AppPort, raw: unknown): Promise<void> {
+    const state = this.appPorts.get(port);
+    if (!state) return;
+    const message = parseAppPortMessage(raw);
+    if (!message) return;
+    switch (message.type) {
+      case "unknown":
+        return port.postMessage({ type: "failed", id: message.id, code: "unknown_command" });
+      case "command":
+        return this.appCommand(port, message.command);
+      case "order":
+        if (!this.orderDesk) return state.target.orderResult(message.id, message.order.idempotencyKey, NOT_CONNECTED);
+        return this.orderDesk.place(state.target, message.id, message.order, state.measure ? message.tClick : undefined);
+      case "order_switch":
+        if (!this.orderDesk) return state.target.failed(message.id, "unsupported");
+        return this.orderDesk.setSwitch(state.target, message.id, message.signed);
+      case "order_ledger_heard":
+        return this.orderDesk?.heard(message.version);
+      case "query":
+        if (!this.queryDesk) return state.target.queryResult(message.id, NOT_CONNECTED);
+        return this.queryDesk.ask(state.target, message.id, message.target, message.query);
+      case "public_ip": {
+        const ip = this.deps.checkPublicIp ? await this.deps.checkPublicIp() : null;
+        if (!this.appPorts.has(port)) return;
+        return ip ? port.postMessage({ type: "public_ip", id: message.id, ip }) : port.postMessage({ type: "failed", id: message.id, code: "ip_check_failed" });
+      }
+      case "bye":
+        return this.dropApp(port);
+    }
+  }
+
+  reloadKeys(notify = true): Promise<void> {
+    const run = this.reloadChain.then(async () => {
+      if (this.locked || this.stage.name !== "running") return;
+      const store = await this.openStore();
+      const { workerKeys, listing, appOnlyAccounts } = await engineKeySet(store);
+      if (this.locked || this.stage.name !== "running") return;
+      this.heldKeys.clear();
+      for (const key of workerKeys) this.heldKeys.set(key.id, key);
+      this.listing = listing;
+      this.appOnlyAccounts = appOnlyAccounts;
+      this.reconcile();
+      if (notify) this.broadcast({ type: "keys", keys: listing, ...(appOnlyAccounts.length > 0 ? { appOnly: appOnlyAccounts } : {}) });
+    });
+    this.reloadChain = run.catch(() => undefined);
+    return run;
+  }
+
+  private openStore(): Promise<WorkerStore> {
+    if (this.storePromise) return this.storePromise;
+    const opening = this.deps.openStore();
+    this.storePromise = opening;
+    opening.catch(() => {
+      if (this.storePromise === opening) this.storePromise = null;
+    });
+    return opening;
+  }
+
+  private ensureAppPort(port: AppPort, measure: boolean): AppPortState {
+    let state = this.appPorts.get(port);
+    if (!state) {
+      const target = makeTarget(port, () => this.appPorts.get(port)?.measure === true);
+      state = { wants: [], tabLock: null, measure, cancelWatch: null, target };
+      this.appPorts.set(port, state);
+    } else if (measure) {
+      state.measure = true;
+    }
+    return state;
+  }
+
+  private watchAppPort(port: AppPort, tabLock: string | undefined): void {
+    if (!tabLock) return;
+    const state = this.appPorts.get(port);
+    if (!state || state.tabLock === tabLock) return;
+    if (state.tabLock) this.tabLocks.delete(state.tabLock);
+    state.cancelWatch?.();
+    state.tabLock = tabLock;
+    this.tabLocks.set(tabLock, port);
+    if (!this.deps.watchTab) return;
+    state.cancelWatch = this.deps.watchTab(tabLock, () => {
+      if (this.appPorts.get(port)?.tabLock === tabLock) this.dropApp(port);
+    });
+  }
+
+  private async attachApp(
+    control: ControlPort,
+    appPort: AppPort,
+    endpoints: EngineEndpoints,
+    auditOrigin: string,
+    claimFirst: boolean,
+    measure: boolean,
+    tabLock: string | undefined,
+  ): Promise<void> {
+    this.ensureAppPort(appPort, measure);
+    this.endpoints ??= endpoints;
+    this.auditOrigin ??= auditOrigin;
+    this.watchAppPort(appPort, tabLock);
+    if (claimFirst && !this.claimFirst) {
+      this.claimFirst = true;
+      this.reconcile();
+    }
+    this.ownership ??= this.deps.ownEngine();
+    const owns = await this.ownership;
+    if (this.stage.name === "idle") this.stage = owns ? { name: "loading", controls: new Set(), waitingApps: new Set() } : { name: "other_engine" };
+    switch (this.stage.name) {
+      case "other_engine":
+        return appPort.postMessage({ type: "unavailable", reason: "other_engine" });
+      case "loading":
+        this.locked = false;
+        return this.askModule(control, appPort);
+      case "running":
+        this.unreadyApps.add(appPort);
+        if (this.locked) void this.reopen();
+        await this.settleOpening();
+        if (!this.locked) this.readyUnready();
+    }
+  }
+
+  private async settleOpening(): Promise<void> {
+    for (let loading = this.keysLoading; loading !== null; loading = this.keysLoading) await loading;
+  }
+
+  private readyUnready(): void {
+    const ports = [...this.unreadyApps];
+    this.unreadyApps.clear();
+    for (const port of ports) {
+      if (!this.appPorts.has(port)) continue;
+      port.postMessage({ type: "ready", version: ENGINE_VERSION });
+      this.replay(port);
+    }
+  }
+
+  private reopen(): Promise<void> {
+    const epoch = this.lockEpoch;
+    this.locked = false;
+    return this.loadKeys(this.reloadKeys(true).then(() => (this.lockEpoch === epoch && !this.locked ? this.orderDesk?.open() : undefined)));
+  }
+
+  private loadKeys(work: Promise<void>): Promise<void> {
+    const run = work.catch(() => undefined).finally(() => {
+      if (this.keysLoading === run) this.keysLoading = null;
+    });
+    this.keysLoading = run;
+    return run;
+  }
+
+  private moduleFailed(control: ControlPort): void {
+    if (this.stage.name !== "loading" || !this.stage.controls.delete(control) || this.loadInFlight) return;
+    const next = this.stage.controls.values().next();
+    if (!next.done) return next.value.postMessage({ type: "need_module" });
+    const waitingApps = this.stage.waitingApps;
+    this.stage = { name: "idle" };
+    for (const waiter of waitingApps) {
+      if (this.appPorts.has(waiter)) waiter.postMessage({ type: "unavailable", reason: "load_failed" });
+    }
+  }
+
+  private dropControl(control: ControlPort): void {
+    if (this.stage.name !== "loading" || !this.stage.controls.delete(control) || this.loadInFlight) return;
+    const next = this.stage.controls.values().next();
+    if (!next.done) next.value.postMessage({ type: "need_module" });
+  }
+
+  private askModule(control: ControlPort, appPort: AppPort): void {
+    if (this.stage.name !== "loading") return;
+    this.stage.waitingApps.add(appPort);
+    const first = this.stage.controls.size === 0;
+    this.stage.controls.add(control);
+    if (first) control.postMessage({ type: "need_module" });
+  }
+
+  private async load(bytes: ArrayBuffer, control: ControlPort): Promise<void> {
+    if (this.stage.name !== "loading" || this.loadInFlight || !this.endpoints || !this.auditOrigin) return;
+    this.loadInFlight = true;
+    const waitingApps = this.stage.waitingApps;
+    this.stage.controls.add(control);
+    const hooks: EngineStartHooks = {
+      measure: () => this.isMeasuring(),
+      epochNow: () => this.epochNow(),
+      beforeOrderSend: (key) => this.orderDesk?.markSendStarted(key) ?? Promise.resolve(false),
+      onOrderSend: (key, atMs) => this.orderDesk?.noteOrderSend(key, atMs),
+    };
+    const [started, opened] = await Promise.allSettled([this.deps.startEngine(bytes, this.endpoints, (event, timing) => this.engineEvent(event, timing), hooks), this.openStore()]);
+    this.loadInFlight = false;
+    if (started.status === "rejected" || opened.status === "rejected") {
+      if (started.status === "fulfilled") started.value.dispose();
+      this.stage = { name: "idle" };
+      for (const waiter of waitingApps) {
+        if (this.appPorts.has(waiter)) waiter.postMessage({ type: "unavailable", reason: "load_failed" });
+      }
+      return;
+    }
+    const engine = started.value;
+    const store = opened.value;
+    const lockEpoch = this.lockEpoch;
+    const sendOrder = (command: EngineCommandWire) => {
+      if (this.stage.name === "running" && !this.locked) this.stage.engine.command(command);
+    };
+    const isLive = (target: PortTarget) => {
+      for (const state of this.appPorts.values()) if (state.target === target) return true;
+      return false;
+    };
+    this.queryDesk = new QueryDesk<PortTarget>({
+      engineReady: () => this.stage.name === "running" && !this.locked,
+      send: sendOrder,
+    });
+    this.orderDesk = new OrderDesk<PortTarget>({
+      now: this.deps.now,
+      send: sendOrder,
+      audit: this.deps.createAudit(this.auditOrigin),
+      switches: store,
+      broadcast: (event) => this.broadcast({ type: "order_event", event }),
+      isLive,
+      setTimer: this.deps.setTimer,
+      clearTimer: this.deps.clearTimer,
+      measure: () => this.isMeasuring(),
+      epochNow: () => this.epochNow(),
+    });
+    this.stage = { name: "running", engine };
+    for (const waiter of waitingApps) {
+      if (this.appPorts.has(waiter)) this.unreadyApps.add(waiter);
+    }
+    if (!this.vaultSubscribed) {
+      this.vaultSubscribed = true;
+      this.deps.onVaultChange?.((signal) => {
+        if (signal === "lock") this.lock();
+        else void this.reloadKeys();
+      });
+    }
+    if (this.locked) {
+      this.queryDesk.lock();
+      this.orderDesk.lock();
+    } else {
+      await this.loadKeys(this.reloadKeys(false));
+    }
+    if (this.locked || this.lockEpoch !== lockEpoch) return;
+    this.readyUnready();
+    this.orderDesk.open();
+  }
+
+  private replay(port: AppPort): void {
+    port.postMessage({ type: "keys", keys: this.listing, ...(this.appOnlyAccounts.length > 0 ? { appOnly: this.appOnlyAccounts } : {}) });
+    for (const event of [...this.keyViews.values(), ...this.accountViews.values(), ...(this.seatsView ? [this.seatsView] : []), ...this.sessionViews.values()]) port.postMessage({ type: "event", event });
+    for (const event of this.orderDesk?.replayEvents() ?? []) port.postMessage({ type: "order_event", event });
+  }
+
+  private async appCommand(port: AppPort, command: EngineAppCommand): Promise<void> {
+    if (command.type === "want_symbols") {
+      const state = this.appPorts.get(port);
+      if (state) state.wants = command.symbols;
+      return this.reconcile();
+    }
+    if (command.type === "key_owner") return this.keyOwner(command.id, command.owned);
+    if (command.type === "set_key_disabled") {
+      if (this.locked) return;
+      const store = await this.openStore();
+      await setEngineKeyDisabled(store, command.id, command.disabled);
+      await this.reloadKeys();
+      return;
+    }
+    if (this.stage.name === "running" && !this.locked) this.stage.engine.command(command);
+  }
+
+  private keyOwner(id: string, owned: boolean): void {
+    if (!owned) {
+      this.owned.delete(id);
+      this.elsewhere.add(id);
+      return this.reconcile();
+    }
+    const wasBlocked = this.notifiedElsewhere.delete(id);
+    this.elsewhere.delete(id);
+    this.owned.add(id);
+    this.reconcile();
+    if (wasBlocked && this.stage.name === "running" && !this.locked && this.applied.has(id)) this.stage.engine.command({ type: "retry_key", id });
+  }
+
+  private lock(): void {
+    this.locked = true;
+    this.lockEpoch += 1;
+    this.owned.clear();
+    this.elsewhere.clear();
+    this.notifiedElsewhere.clear();
+    this.heldKeys.clear();
+    this.listing = [];
+    this.appOnlyAccounts = [];
+    this.reconcile();
+    this.batcher.clear();
+    this.keyViews.clear();
+    this.sessionViews.clear();
+    this.accountViews.clear();
+    this.seatsView = null;
+    this.seatMap.clear();
+    this.queryDesk?.lock();
+    this.orderDesk?.lock();
+    this.broadcast({ type: "locked" });
+  }
+
+  private dropApp(port: AppPort): void {
+    const state = this.appPorts.get(port);
+    if (!state) return;
+    if (state.tabLock) this.tabLocks.delete(state.tabLock);
+    state.cancelWatch?.();
+    state.cancelWatch = null;
+    if (this.stage.name === "loading") this.stage.waitingApps.delete(port);
+    this.unreadyApps.delete(port);
+    this.appPorts.delete(port);
+    this.queryDesk?.drop(state.target);
+    this.orderDesk?.drop(state.target);
+    this.reconcile();
+  }
+
+  private reconcile(): void {
+    const held = this.heldKeys;
+    for (const id of new Set([...this.owned, ...this.elsewhere])) {
+      if (held.has(id)) continue;
+      this.owned.delete(id);
+      this.elsewhere.delete(id);
+      this.notifiedElsewhere.delete(id);
+    }
+    if (this.stage.name !== "running") return;
+    const engine = this.stage.engine;
+    for (const id of [...this.applied.keys()]) {
+      if (held.has(id)) continue;
+      engine.command({ type: "remove_key", id });
+      this.applied.delete(id);
+    }
+    for (const [id, heldKey] of held) {
+      const disabled = heldKey.disabled || (this.claimFirst && !this.owned.has(id));
+      const credential = credentialOf(heldKey.key);
+      const known = this.applied.get(id);
+      if (known !== undefined && known.credential !== credential) {
+        engine.command({ type: "remove_key", id });
+        this.applied.delete(id);
+        this.notifiedElsewhere.delete(id);
+      }
+      const applied = this.applied.get(id);
+      if (applied === undefined) {
+        engine.command({ type: "set_key_disabled", id, disabled });
+        engine.command({ type: "add_key", id, key: heldKey.key });
+        this.applied.set(id, { disabled, credential });
+      } else if (applied.disabled !== disabled) {
+        engine.command({ type: "set_key_disabled", id, disabled });
+        this.applied.set(id, { disabled, credential });
+      }
+      if (this.elsewhere.has(id) && !this.notifiedElsewhere.has(id)) {
+        engine.command({ type: "key_in_use_elsewhere", id });
+        this.notifiedElsewhere.add(id);
+      }
+    }
+    const wants = [...new Set([...this.appPorts.values()].flatMap((state) => state.wants))];
+    const encoded = JSON.stringify(wants);
+    if (encoded !== this.appliedWants) {
+      this.appliedWants = encoded;
+      engine.command({ type: "want_symbols", symbols: wants });
+    }
+  }
+
+  private engineEvent(event: EngineEvent, timing?: BatcherTiming): void {
+    if (event.type === "market") {
+      this.batcher.push((event as { data: readonly EngineMarketData[] }).data, timing);
+      return;
+    }
+    if (ORDER_EVENT_TYPES.includes(event.type)) {
+      const orderEvent = event as EngineOrderEvent;
+      if (this.queryDesk?.onEvent(orderEvent)) return;
+      this.orderDesk?.onEvent(orderEvent);
+      return;
+    }
+    if (!APP_EVENT_TYPES.includes(event.type)) return;
+    const appEvent = event as EngineAppEvent;
+    if (appEvent.type === "key") this.keyViews.set(appEvent.key, appEvent);
+    else if (appEvent.type === "key_account") this.accountViews.set(appEvent.key, appEvent);
+    else if (appEvent.type === "session") this.sessionViews.set(appEvent.key, appEvent);
+    else this.seatsView = this.accumulateSeats(appEvent);
+    this.broadcast({ type: "event", event: appEvent });
+  }
+
+  private accumulateSeats(event: Extract<EngineAppEvent, { type: "seats" }>): EngineAppEvent {
+    for (const [symbol] of event.release) this.seatMap.delete(symbol);
+    for (const [symbol, key] of event.subscribe) this.seatMap.set(symbol, key);
+    return { type: "seats", subscribe: [...this.seatMap], release: [], overflow: event.overflow, pool: event.pool };
+  }
+
+  private broadcastMarket(data: readonly EngineMarketData[], timing?: BatcherTiming): void {
+    const count = this.appPorts.size;
+    if (count === 0) return;
+    const encoded = encodeMarketBatch(data);
+    let index = 0;
+    for (const [port, state] of this.appPorts) {
+      index += 1;
+      const buffer = index < count ? encoded.slice(0) : encoded;
+      if (state.measure && timing !== undefined) {
+        port.postMessage({ type: "market_bin", buffer, timing: { t1: timing.t1, t2: timing.t2, t3: this.epochNow() } }, [buffer]);
+      } else {
+        port.postMessage({ type: "market_bin", buffer }, [buffer]);
+      }
+    }
+  }
+
+  private broadcast(message: WorkerToApp): void {
+    for (const port of this.appPorts.keys()) port.postMessage(message);
+  }
+}

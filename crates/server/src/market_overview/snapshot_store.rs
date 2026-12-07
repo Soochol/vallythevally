@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::dto::{MarketOverviewPhase, MarketOverviewScope};
+use super::session::premarket_open_at;
 use crate::api::Market;
 use crate::db::AppDb;
 
@@ -84,17 +85,18 @@ pub struct SnapshotThrottle {
     entries: Mutex<HashMap<(SnapshotMetric, SnapshotScope), LastSaved>>,
 }
 
-fn phase_rank(phase: MarketOverviewPhase) -> u8 {
+fn phase_rank(phase: MarketOverviewPhase, at: KstTime, trading_day: KstDate) -> u8 {
     match phase {
-        MarketOverviewPhase::PreMarket => 0,
-        MarketOverviewPhase::Regular => 1,
-        MarketOverviewPhase::AfterMarket => 2,
-        MarketOverviewPhase::Closed => 3,
+        MarketOverviewPhase::Closed if at < premarket_open_at(trading_day) => 0,
+        MarketOverviewPhase::PreMarket => 1,
+        MarketOverviewPhase::Regular => 2,
+        MarketOverviewPhase::AfterMarket => 3,
+        MarketOverviewPhase::Closed => 4,
     }
 }
 
-fn is_closing_transition(prev: MarketOverviewPhase, next: MarketOverviewPhase) -> bool {
-    phase_rank(next) > phase_rank(prev) && matches!(next, MarketOverviewPhase::AfterMarket | MarketOverviewPhase::Closed)
+fn is_phase_transition(last: LastSaved, now: KstTime, next: MarketOverviewPhase, trading_day: KstDate) -> bool {
+    phase_rank(next, now, trading_day) > phase_rank(last.phase, KstTime::from_unix(last.saved_at), last.trading_day)
 }
 
 impl SnapshotThrottle {
@@ -117,7 +119,7 @@ impl SnapshotThrottle {
         if trading_day > last.trading_day || force {
             return true;
         }
-        if is_closing_transition(last.phase, phase) {
+        if is_phase_transition(*last, now, phase, trading_day) {
             return true;
         }
         now.unix().saturating_sub(last.saved_at) >= SNAPSHOT_SAVE_INTERVAL_SECS
@@ -331,8 +333,26 @@ mod tests {
         assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 15, 32, 0), MarketOverviewPhase::AfterMarket, false));
         assert!(throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 20, 0, 0), MarketOverviewPhase::Closed, false));
 
+        throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d2, at(d2, 8, 59, 0), MarketOverviewPhase::PreMarket);
+        assert!(throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d2, at(d2, 9, 0, 10), MarketOverviewPhase::Regular, false));
         throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d2, at(d2, 9, 1, 0), MarketOverviewPhase::Regular);
         assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d2, 9, 10, 0), MarketOverviewPhase::Regular, true));
+    }
+
+    #[test]
+    fn throttle_flushes_immediately_on_preopen_closed_to_premarket_transition() {
+        let throttle = SnapshotThrottle::default();
+        let d1 = day(2026, 11, 6);
+        let d2 = day(2026, 11, 9);
+        throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d2, at(d2, 7, 58, 0), MarketOverviewPhase::Closed);
+        assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d2, at(d2, 7, 59, 0), MarketOverviewPhase::Closed, false));
+        assert!(throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d2, at(d2, 8, 0, 0), MarketOverviewPhase::PreMarket, false));
+
+        throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 20, 0, 0), MarketOverviewPhase::Closed);
+        assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 20, 1, 0), MarketOverviewPhase::Closed, false));
+        throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(day(2026, 11, 7), 0, 28, 0), MarketOverviewPhase::Closed);
+        assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(day(2026, 11, 7), 0, 30, 0), MarketOverviewPhase::Closed, false));
+        assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(day(2026, 11, 7), 0, 30, 0), MarketOverviewPhase::PreMarket, false));
     }
 
     #[tokio::test]

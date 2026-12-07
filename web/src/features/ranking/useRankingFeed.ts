@@ -51,13 +51,22 @@ export function useRankingFeed(
   const [feed, setFeed] = useState<Feed>(EMPTY);
   const latest = useRef(0);
   const loadedKeyRef = useRef<string | null>(null);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onResetRef = useRef(onReset);
   onResetRef.current = onReset;
   const current = useRef({ ranking, feed });
   current.current = { ranking, feed };
   const visible = useDocumentVisible();
 
+  const clearTimer = useCallback(() => {
+    if (timerRef.current !== null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
   const run = useCallback((pages: number, trigger: RankingTrigger) => {
+    clearTimer();
     const mine = ++latest.current;
     const asked = current.current.ranking;
     if (trigger === "user") setFeed((f) => (pages > 1 ? { ...f, loadingMore: true } : f.page === null ? { ...f, error: null } : f));
@@ -70,15 +79,16 @@ export function useRankingFeed(
         setFeed((f) => (f.page === null ? { ...EMPTY, error: errorTextOf(e), notPrepared: isNotPrepared(e), settledAt: Date.now() } : { ...f, failure: rankingFailureDetail(e), loadingMore: false, settledAt: Date.now() }));
       },
     );
-  }, []);
+  }, [clearTimer]);
 
   const key = JSON.stringify(ranking);
   useEffect(() => {
+    clearTimer();
     latest.current++;
     loadedKeyRef.current = null;
     setFeed(EMPTY);
     onResetRef.current();
-  }, [key, enabled]);
+  }, [key, enabled, clearTimer]);
 
   useEffect(() => {
     if (!enabled || paused) return;
@@ -88,12 +98,16 @@ export function useRankingFeed(
   }, [key, enabled, paused, run]);
 
   useEffect(() => {
+    clearTimer();
     const { page, loadingMore, settledAt } = feed;
     if (!enabled || paused || !refreshing || !visible || page === null || loadingMore || settledAt === null) return;
     const wait = Math.max(0, REFRESH_MS - (Date.now() - settledAt));
-    const timer = setTimeout(() => run(page.pages, "refresh"), wait);
-    return () => clearTimeout(timer);
-  }, [enabled, paused, refreshing, visible, feed, run]);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      run(page.pages, "refresh");
+    }, wait);
+    return clearTimer;
+  }, [enabled, paused, refreshing, visible, feed, run, clearTimer]);
 
   const more = useCallback(() => {
     const { page, loadingMore } = current.current.feed;

@@ -285,10 +285,11 @@ describe("mountLayer maxHeight 안정성", () => {
     expect(panel.style.maxHeight).toBe("");
   });
 
-  it("자연 높이가 가용 높이를 0~0.5px 서브픽셀만큼 초과해도 진동 없이 클램프와 scrollTop을 유지한다", () => {
+  it("자연 높이가 가용 높이를 0~0.5px 서브픽셀만큼 초과해도 maxHeight 비우기·리플로 없이 클램프와 scrollTop을 유지한다", () => {
     const env = installLayerTestEnv(1280, 460);
     cleanups.push(() => env.restore());
-    const { panel } = setupPanel(() => 390.4, { scrollMetrics: true });
+    const instrumented = setupPanel(() => 390.4, { scrollMetrics: true });
+    const { panel, stats } = instrumented;
     cleanups.push(() => panel.remove());
 
     const unmount = mountLayer(panel, {
@@ -300,16 +301,76 @@ describe("mountLayer maxHeight 안정성", () => {
 
     expect(panel.style.maxHeight).toBe("390px");
     panel.scrollTop = 24;
+    instrumented.resetStats();
 
+    document.body.dispatchEvent(new Event("scroll"));
+    env.flushRaf();
+    expect(panel.style.maxHeight).toBe("390px");
+    expect(panel.scrollTop).toBe(24);
+    expect(stats.emptyMaxHeightDuringRead).toBe(0);
+    expect(stats.zeroScrollResets).toBe(0);
+    expect(stats.rectReads).toBe(1);
+
+    instrumented.resetStats();
     env.notifyResize();
     env.flushRaf();
     expect(panel.style.maxHeight).toBe("390px");
     expect(panel.scrollTop).toBe(24);
+    expect(stats.emptyMaxHeightDuringRead).toBe(0);
+    expect(stats.zeroScrollResets).toBe(0);
+    expect(stats.rectReads).toBe(1);
 
     env.setViewport(1280, 462);
     window.dispatchEvent(new Event("resize"));
     env.flushRaf();
 
     expect(panel.style.maxHeight).toBe("");
+  });
+
+  it("overflow:hidden 플렉스 패널의 내부 스크롤러 위치도 클램프 재배치 뒤 유지한다", () => {
+    const env = installLayerTestEnv(1280, 460);
+    cleanups.push(() => env.restore());
+    const instrumented = setupPanel(() => 560, { scrollMetrics: false });
+    const { panel, stats } = instrumented;
+    const inner = document.createElement("div");
+    let innerScrollTop = 0;
+    Object.defineProperty(inner, "scrollTop", {
+      configurable: true,
+      get: () => innerScrollTop,
+      set: (value: number) => {
+        innerScrollTop = value;
+      },
+    });
+    panel.appendChild(inner);
+    cleanups.push(() => panel.remove());
+
+    const originalRect = panel.getBoundingClientRect.bind(panel);
+    panel.getBoundingClientRect = () => {
+      if (!panel.style.maxHeight) innerScrollTop = 0;
+      return originalRect();
+    };
+
+    const unmount = mountLayer(panel, {
+      anchor: () => ({ left: 200, right: 240, top: 180, bottom: 200 }),
+      minTop: () => 62,
+      onClose: () => {},
+    });
+    cleanups.push(unmount);
+
+    expect(panel.style.maxHeight).toBe("390px");
+    inner.scrollTop = 250;
+    instrumented.resetStats();
+
+    document.body.dispatchEvent(new Event("scroll"));
+    env.flushRaf();
+    expect(panel.style.maxHeight).toBe("390px");
+    expect(inner.scrollTop).toBe(250);
+    expect(stats.emptyMaxHeightDuringRead).toBe(0);
+
+    env.setViewport(1280, 480);
+    window.dispatchEvent(new Event("resize"));
+    env.flushRaf();
+    expect(panel.style.maxHeight).toBe("410px");
+    expect(inner.scrollTop).toBe(250);
   });
 });

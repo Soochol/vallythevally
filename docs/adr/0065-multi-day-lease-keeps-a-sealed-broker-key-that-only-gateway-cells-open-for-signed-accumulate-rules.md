@@ -2,6 +2,8 @@
 
 [ADR 0060](0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)은 브라우저가 닫히면 증권사 키도 서버에서 사라지고, 탭을 닫은 뒤에 도는 기능은 사용자가 준 임대 시간(그날 장 마감까지) 동안만 돈다고 정했다. 사용자가 2026-12-02 모으기(적립식, [ADR 0052](0052-stock-accumulation-runs-in-the-server-scheduler.md))를 앱을 열지 않아도 만료일까지 돌게 하라고 정했다(Q107 b). 그러려면 서버가 며칠 동안 증권사 키를 쓸 수 있어야 한다. ADR 0060이 기각한 "서버가 시크릿을 보관하고 토큰을 다시 발급"을 좁은 범위로 받아들이는 개정이다. 규칙 서명(Q105 a), api→게이트웨이 내부 경로(Q106 a), 계정 기기 공개키 기록(Q108 a), 주문 스위치(Q109 a)는 같은 날 정했다.
 
+- (2026-12-05 개정) 웹 다일 임대를 끝낸다(`revoked`). [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md).
+
 ## 정한 것
 
 ### 규칙 서명

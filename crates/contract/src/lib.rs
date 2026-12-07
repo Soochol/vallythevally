@@ -8,6 +8,8 @@ pub mod feed;
 pub mod gateway;
 pub mod heatmap_catalog;
 pub mod ingest;
+pub mod key_owner;
+pub mod orders_user;
 pub mod secret;
 pub mod session;
 pub mod source;

@@ -1,0 +1,187 @@
+import { beforeEach, describe, expect, test } from "vitest";
+import { countsAsSeatKey } from "../features/direct-feed/keyStates";
+import type { EngineAppEvent, EngineKeyView } from "../vault/engine/types";
+import { accountSignatureOf, directUsable, hasDirectAccount, useKeyPresenceStore } from "./keyPresence";
+
+const A = "A".repeat(43);
+const B = "B".repeat(43);
+const LIST = [{ id: A, broker: "kiwoom" as const, alias: "주계좌" }, { id: B, broker: "kiwoom" as const, alias: "보조" }];
+const view = (key: string, type: "ready" | "issuing" | "disabled"): EngineAppEvent => ({ type: "key", key, view: { type } });
+const seats = (subscribe: [string, string][], release: [string, string][] = [], overflow: string[] = [], running = true): EngineAppEvent => ({ type: "seats", subscribe, release, overflow, pool: running ? { type: "running" } : { type: "ip_registration_needed", sinceMs: 5 } });
+const state = () => useKeyPresenceStore.getState();
+const usable = () => directUsable(state());
+
+beforeEach(() => {
+  state().setEngine("off");
+});
+
+describe("키 보유 스토어", () => {
+  test("사건이 어떤 순서로 와도 같은 상태가 된다", () => {
+    const orders: (() => void)[][] = [
+      [() => state().receiveKeys(LIST), () => state().receiveEvent(view(A, "ready")), () => state().receiveEvent({ type: "key_account", key: A, account: "5000000100" }), () => state().setOwner(A, "owned")],
+      [() => state().setOwner(A, "owned"), () => state().receiveEvent({ type: "key_account", key: A, account: "5000000100" }), () => state().receiveEvent(view(A, "ready")), () => state().receiveKeys(LIST)],
+    ];
+    const results = orders.map((steps) => {
+      state().setEngine("off");
+      state().setEngine("ready");
+      for (const step of steps) step();
+      return JSON.stringify(state().keys);
+    });
+    expect(results[0]).toBe(results[1]);
+    expect(state().keys[0]).toEqual({ id: A, broker: "kiwoom", alias: "주계좌", view: { type: "ready" }, owner: "owned", ownerDetail: null, account: "5000000100", disabled: false });
+    expect(state().keys[1]).toMatchObject({ id: B, view: null, owner: "pending", account: null });
+  });
+
+  test("자리 사건은 풀고 받은 순서로 지도를 만들고 넘침과 풀을 갱신한다", () => {
+    state().setEngine("ready");
+    state().receiveEvent(seats([["005930", A], ["000660", B]]));
+    state().receiveEvent(seats([["035420", A]], [["000660", B]], ["068270"]));
+    expect([...state().seats]).toEqual([["005930", A], ["035420", A]]);
+    expect([...state().overflow]).toEqual(["068270"]);
+    expect(state().pool).toEqual({ type: "running" });
+  });
+
+  test("잠금(engine_keys 빈 목록) 뒤에는 키·자리·넘침이 모두 비워진다", () => {
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    state().receiveEvent(view(A, "ready"));
+    state().receiveEvent(seats([["005930", A]], [], ["068270"]));
+    state().setOwner(A, "owned");
+    state().receiveKeys([]);
+    expect(state().keys).toEqual([]);
+    expect(state().seats.size).toBe(0);
+    expect(state().overflow.size).toBe(0);
+    expect(state().owners).toEqual({});
+    expect(usable()).toBe(false);
+  });
+
+  test("목록에서 빠진 키의 상태만 지운다", () => {
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    state().receiveEvent(view(A, "ready"));
+    state().receiveEvent(view(B, "ready"));
+    state().receiveKeys([LIST[0]!]);
+    expect(state().keys.map((key) => key.id)).toEqual([A]);
+    expect(Object.keys(state().views)).toEqual([A]);
+  });
+
+  test("directUsable은 엔진 준비·풀 가동·주인이면서 준비된 키가 하나 이상일 때만 참이다", () => {
+    state().receiveKeys(LIST);
+    state().receiveEvent(view(A, "ready"));
+    state().setOwner(A, "owned");
+    expect(usable()).toBe(false);
+    state().setEngine("starting");
+    expect(usable()).toBe(false);
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    state().receiveEvent(view(A, "ready"));
+    state().setOwner(A, "owned");
+    expect(usable()).toBe(true);
+    state().receiveEvent(view(A, "issuing"));
+    expect(usable()).toBe(false);
+    state().receiveEvent(view(A, "ready"));
+    state().setOwner(A, "elsewhere", { place: "app", sinceMs: 1 });
+    expect(usable()).toBe(false);
+    expect(state().keys[0]!.ownerDetail).toEqual({ place: "app", sinceMs: 1 });
+    state().setOwner(A, "owned");
+    state().receiveEvent(view(B, "ready"));
+    expect(usable()).toBe(true);
+  });
+
+  test("8050 풀이면 모든 키가 준비돼도 거짓이다", () => {
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    state().receiveEvent(view(A, "ready"));
+    state().setOwner(A, "owned");
+    state().receiveEvent(seats([], [], [], false));
+    expect(usable()).toBe(false);
+    state().receiveEvent(seats([], [], [], true));
+    expect(usable()).toBe(true);
+  });
+
+  test("락을 못 쥔 탭도 엔진 키 상태 전이에 따라 주인과 자리 수를 정확히 집계한다", () => {
+    const cases: readonly { readonly name: string; readonly views: readonly EngineKeyView[]; readonly owner: string; readonly seat: boolean }[] = [
+      { name: "ready", views: [{ type: "ready" }], owner: "owned", seat: true },
+      { name: "issuing", views: [{ type: "issuing" }], owner: "owned", seat: true },
+      { name: "waiting", views: [{ type: "waiting" }], owner: "owned", seat: true },
+      { name: "token_rejected", views: [{ type: "blocked", reason: "token_rejected", sinceMs: 1 }], owner: "owned", seat: true },
+      { name: "in_use_elsewhere", views: [{ type: "blocked", reason: "in_use_elsewhere", sinceMs: 1 }], owner: "elsewhere", seat: false },
+      { name: "takeover(elsewhere->issuing)", views: [{ type: "blocked", reason: "in_use_elsewhere", sinceMs: 1 }, { type: "issuing" }], owner: "owned", seat: true },
+      { name: "taken_over(ready->elsewhere)", views: [{ type: "ready" }, { type: "blocked", reason: "in_use_elsewhere", sinceMs: 2 }], owner: "elsewhere", seat: false },
+      { name: "keepOff(ready->disabled)", views: [{ type: "ready" }, { type: "disabled" }], owner: "pending", seat: false },
+    ];
+    for (const row of cases) {
+      state().setEngine("off");
+      state().setEngine("ready");
+      state().receiveKeys([LIST[0]!]);
+      for (const nextView of row.views) state().receiveEvent({ type: "key", key: A, view: nextView });
+      expect([state().keys[0]!.owner, countsAsSeatKey(state().keys[0]!)], row.name).toEqual([row.owner, row.seat]);
+    }
+    state().setEngine("off");
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    state().receiveEvent(view(A, "ready"));
+    state().receiveEvent(view(B, "issuing"));
+    expect(state().keys.filter(countsAsSeatKey)).toHaveLength(2);
+  });
+
+  test("엔진이 물러나면 모두 비운다", () => {
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    state().receiveEvent(seats([["005930", A]]));
+    state().setEngine("unavailable");
+    expect(state().keys).toEqual([]);
+    expect(state().seats.size).toBe(0);
+    expect(state().engine).toBe("unavailable");
+  });
+
+  test("계좌가 알려진 직결 키만 계좌 서명과 직결 계좌 여부에 든다", () => {
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    expect(accountSignatureOf(state())).toBe("");
+    expect(hasDirectAccount(state())).toBe(false);
+    state().receiveEvent({ type: "key_account", key: A, account: "5000000100" });
+    expect(accountSignatureOf(state())).toBe("kiwoom:5000000100");
+    expect(hasDirectAccount(state())).toBe(true);
+    state().setEngine("off");
+    expect(hasDirectAccount(state())).toBe(false);
+  });
+
+  test("배운 계좌는 키가 꺼지거나 다른 곳으로 넘어가거나 막히면 빠지고, 다시 쓸 수 있게 되면 사건 없이도 돌아온다", () => {
+    state().setEngine("ready");
+    state().receiveKeys(LIST);
+    state().receiveEvent({ type: "key_account", key: A, account: "5000000100" });
+    state().receiveEvent(view(A, "ready"));
+    state().setOwner(A, "owned");
+    expect(hasDirectAccount(state())).toBe(true);
+
+    state().receiveEvent(view(A, "disabled"));
+    expect([state().keys[0]!.account, accountSignatureOf(state()), hasDirectAccount(state())]).toEqual([null, "", false]);
+    state().receiveEvent(view(A, "ready"));
+    expect(state().keys[0]!.account).toBe("5000000100");
+
+    state().receiveEvent({ type: "key", key: A, view: { type: "blocked", reason: "token_rejected", sinceMs: 3 } });
+    expect(hasDirectAccount(state())).toBe(true);
+    state().receiveEvent({ type: "key", key: A, view: { type: "blocked", reason: "token_lost", sinceMs: 3 } });
+    expect(hasDirectAccount(state())).toBe(true);
+    state().receiveEvent({ type: "key", key: A, view: { type: "blocked", reason: "in_use_elsewhere", sinceMs: 4 } });
+    expect(hasDirectAccount(state())).toBe(false);
+    state().receiveEvent(view(A, "ready"));
+    state().setOwner(A, "taken_over");
+    expect(hasDirectAccount(state())).toBe(false);
+    state().setOwner(A, "owned");
+    expect(accountSignatureOf(state())).toBe("kiwoom:5000000100");
+
+    state().receiveKeys([{ ...LIST[0]!, disabled: true }, LIST[1]!]);
+    expect(hasDirectAccount(state())).toBe(false);
+    state().receiveKeys(LIST);
+    expect(hasDirectAccount(state())).toBe(true);
+  });
+
+  test("계좌번호를 모르는 앱 전용 키는 키 현황에는 들지만 계좌 서명에는 들지 않는다", () => {
+    state().setEngine("ready");
+    state().receiveKeys([], [{ broker: "kis", brokerAccount: null, alias: "한투" }, { broker: "kis", brokerAccount: "12345678-01", alias: "한투 2" }]);
+    expect(state().appOnlyAccounts).toHaveLength(2);
+    expect(accountSignatureOf(state())).toBe("kis:12345678-01");
+  });
+});

@@ -1,10 +1,11 @@
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
+import { usePublicMode } from "../../public-mode/serverMode";
 import { useSelectionStore } from "../../stores/selection";
 import { AccountMenuSheetPart } from "../account-menu/AccountMenuSheetPart";
 import { AccumulateIcon, BacktestIcon, JournalIcon } from "../icons";
 import type { JournalTrade } from "../journal-page/journalTypes";
-import { type PageId, pathOfPage } from "../page-rail/pages";
+import { isPageShown, type PageId, pathOfPage } from "../page-rail/pages";
 import type { PhoneScreenProps } from "../phone-shell/registry";
 import { SectionTabs } from "../phone-ui";
 import { Attribution } from "../status/attribution";
@@ -18,7 +19,7 @@ import {
   MeJournalSection,
   type MeJournalViewState,
 } from "./MeJournalSection";
-import { ME_SECTIONS, type MeSectionId, parseMeSection } from "./meModel";
+import { DEFAULT_ME_SECTION, ME_SECTIONS, type MeSectionId, parseMeSection } from "./meModel";
 import "./phone-me.css";
 
 interface SelectedJournalTrade {
@@ -37,7 +38,10 @@ export default function PhoneMeScreen({
   onOpenSearch,
 }: PhoneScreenProps) {
   const navigate = useNavigate();
-  const activeSection: MeSectionId = parseMeSection(section);
+  const accumulateShown = isPageShown("accumulate", usePublicMode());
+  const sections = accumulateShown ? ME_SECTIONS : ME_SECTIONS.filter((entry) => entry.id !== "accumulate");
+  const parsedSection = parseMeSection(section);
+  const activeSection: MeSectionId = parsedSection === "accumulate" && !accumulateShown ? DEFAULT_ME_SECTION : parsedSection;
   const [selectedTrade, setSelectedTrade] = useState<SelectedJournalTrade | null>(null);
   const [journalViewState, setJournalViewState] = useState<MeJournalViewState>(createInitialJournalViewState);
 
@@ -72,7 +76,7 @@ export default function PhoneMeScreen({
         <SectionTabs<MeSectionId>
           label="내 것 구획"
           idPrefix="phone-me"
-          items={ME_SECTIONS}
+          items={sections}
           value={activeSection}
           onChange={onSetSection}
           className="phone-me-section-tabs"
@@ -120,10 +124,12 @@ export default function PhoneMeScreen({
             <BacktestIcon size={16} />
             <span>백테스트</span>
           </button>
-          <button type="button" className="phone-me-page-btn" onClick={() => openPage("accumulate")}>
-            <AccumulateIcon size={16} />
-            <span>모으기</span>
-          </button>
+          {accumulateShown && (
+            <button type="button" className="phone-me-page-btn" onClick={() => openPage("accumulate")}>
+              <AccumulateIcon size={16} />
+              <span>모으기</span>
+            </button>
+          )}
         </div>
 
         <div className="phone-me-foot">

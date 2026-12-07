@@ -113,6 +113,33 @@ export function isNxtAfterAuctionWindow(
   return activeCallAuction(time, venue, nxtEnabled)?.kind === "nxt_after";
 }
 
+export function isKrxCombinedCallAuction(time: UnixSeconds): boolean {
+  return activeCallAuction(time, "combined", false)?.market === "krx";
+}
+
+function viEventTime(vi: ViState): number {
+  return vi.releasedAt ?? vi.triggeredAt ?? -1;
+}
+
+export function viForExpected(
+  venue: Venue,
+  krxVi: ViState | null,
+  nxtVi: ViState | null,
+  nowSeconds?: UnixSeconds,
+  frameTime?: UnixSeconds | null,
+): ViState | null {
+  if (venue === "nxt") return nxtVi;
+  if (venue === "krx") return krxVi;
+  if (krxVi?.active) return krxVi;
+  const krxAuction =
+    (nowSeconds !== undefined && isKrxCombinedCallAuction(nowSeconds)) ||
+    (frameTime !== undefined && frameTime !== null && isKrxCombinedCallAuction(frameTime));
+  if (krxAuction) return krxVi;
+  if (nxtVi?.active) return nxtVi;
+  if (krxVi !== null && nxtVi !== null && viEventTime(nxtVi) > viEventTime(krxVi)) return nxtVi;
+  return krxVi ?? nxtVi;
+}
+
 export function kstDayOf(unixSeconds: UnixSeconds): number {
   return Math.floor((unixSeconds + KST_OFFSET_SECS) / DAY_SECS);
 }
@@ -134,21 +161,6 @@ export function fetchExpectedHistory(
 ): Promise<ExpectedHistoryDay> {
   const qs = `?venue=${encodeURIComponent(venue)}&day=today`;
   return getJson<ExpectedHistoryDay>(`/api/symbols/${encodeURIComponent(code)}/expected-history${qs}`, signal);
-}
-
-function activeViForVenue(lookup: ViStateLookup, code: SymbolCode, venue: Venue): ViState | null {
-  if (venue === "nxt") {
-    const nxt = lookup.get(code, "nxt");
-    return nxt?.active ? nxt : null;
-  }
-  if (venue === "krx") {
-    const krx = lookup.get(code, "krx");
-    return krx?.active ? krx : null;
-  }
-  const krx = lookup.get(code, "krx");
-  if (krx?.active) return krx;
-  const nxt = lookup.get(code, "nxt");
-  return nxt?.active ? nxt : null;
 }
 
 export interface StoredExpectedSession {
@@ -285,9 +297,15 @@ export class ExpectedHistoryStore {
     if (request.kind !== "book" || event.type !== "feed_book" || event.book.expected === null) return;
     const venue = request.venue ?? "combined";
     if (this.viLookup !== undefined) {
-      const active = activeViForVenue(this.viLookup, request.symbol, venue);
-      if (active !== null) {
-        this.record(request.symbol, active.market, active.triggeredAt, event.book.expected, event.book.t);
+      const selected = viForExpected(
+        venue,
+        this.viLookup.get(request.symbol, "krx"),
+        this.viLookup.get(request.symbol, "nxt"),
+        event.book.t,
+        event.book.t,
+      );
+      if (selected?.active) {
+        this.record(request.symbol, selected.market, selected.triggeredAt, event.book.expected, event.book.t);
         return;
       }
     }

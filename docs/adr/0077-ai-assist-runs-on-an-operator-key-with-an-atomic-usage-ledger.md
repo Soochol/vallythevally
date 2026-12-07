@@ -2,6 +2,8 @@
 
 [ADR 0063](0063-natural-language-has-three-layers-and-llm-output-passes-the-compile-check.md)의 1층(서버 프록시)을 여러 사용자가 쓰는 공개 서비스에 맞춘다. 사용자 본인 키(BYOK)는 다음 단계로 미루고, 지금은 운영자 키 하나로 모든 계정을 받는다. 키를 서버 거쳐 보내지 않는 원칙은 [ADR 0060](0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)을 따른다.
 
+2026-12-07 [ADR 0084](0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md)가 원장의 저장소를 SQLite로 바꿨다. 아래의 줄 잠금 순서는 전역 쓰기 직렬화가 대신한다.
+
 ## 결정
 
 - **운영자 키 하나.** `TIKK_API_ANTHROPIC_API_KEY`(단일 사용자 서버는 `ANTHROPIC_API_KEY`). 비우면 AI 보조만 꺼지고 0층은 그대로 돈다. 화면은 흐린 칩 `AI 보조 꺼짐`과 한 줄 안내만 보이고 서버의 404 문구는 보이지 않는다.

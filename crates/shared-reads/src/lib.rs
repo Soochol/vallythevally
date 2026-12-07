@@ -299,7 +299,8 @@ impl Reads {
             .route("/api/rankings", post(rankings).layer(DefaultBodyLimit::disable()))
             .route("/api/market-overview/index", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();
-                reads::overview_index(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)
+                let directory = r.symbols.updates().borrow().clone();
+                reads::overview_index(&r.shared, directory.as_deref(), &q, now, r.is_trading_day_async(now.kst_date()).await)
             }))
             .route("/api/market-overview/sectors", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();
@@ -311,7 +312,8 @@ impl Reads {
             }))
             .route("/api/market-overview/turnover", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();
-                reads::overview_turnover(&r.shared, &q, now, r.is_trading_day_async(now.kst_date()).await)
+                let directory = r.symbols.updates().borrow().clone();
+                reads::overview_turnover(&r.shared, directory.as_deref(), &q, now, r.is_trading_day_async(now.kst_date()).await)
             }))
             .route("/api/market-overview/streaks", get(|State(r): State<Arc<Reads>>, Query(q): Query<HashMap<String, String>>| async move {
                 let now = r.clock.now();

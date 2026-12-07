@@ -80,9 +80,11 @@ pub fn check_plan(plan: &PlanFile) -> Result<(), Violation> {
             return Err(Violation::SectorAlsoExcluded { code: code.clone(), key: (*key).clone() });
         }
     }
-    let hours_keys = plan.keys.iter().filter(|key| key.market_types.contains(&RealType::MarketHours)).count();
-    if hours_keys != 1 {
-        return Err(Violation::MarketTypeCount { market_type: RealType::MarketHours.wire(), keys: hours_keys });
+    for market_type in [RealType::MarketHours, RealType::VolatilityInterruption] {
+        let keys = plan.keys.iter().filter(|key| key.market_types.contains(&market_type)).count();
+        if keys != 1 {
+            return Err(Violation::MarketTypeCount { market_type: market_type.wire(), keys });
+        }
     }
     let any_sectors = plan.keys.iter().any(|key| !key.sector_codes.is_empty());
     if any_sectors {
