@@ -1,6 +1,7 @@
 # 개인 엔진은 껍데기의 자식 프로세스로 루프백 HTTP/WS만 열고, 실행마다 바뀌는 입장권과 키체인 자료 키를 표준 입력으로 받으며, 앱 로그인은 루프백 흐름과 Bearer 커넥터 토큰을 쓴다
 
 - (2026-11-30 개정) 개인 엔진의 자식 프로세스, 표준 입력 입장권, 키체인 자료 키는 여러 사용자 서비스 구조의 대상이 아니다. 이 ADR의 입장권은 GLOSSARY에서 **엔진 입장권**이라 부르고, **입장권**은 `api`가 서명하는 60초 토큰을 가리킨다. [ADR 0060](0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md).
+- (2026-12-07 개정) 자식 프로세스, 엔진 입장권·엔진 쿠키, 키체인 자료 키, 커넥터 토큰은 쓰지 않는다. 남는 것은 루프백 리다이렉트와 PKCE이고, 받는 것은 웹 세션이다. [ADR 0084](0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md).
 
 [ADR 0045](0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)가 남긴 기대값 넷을 확정한다. 넷은 프로세스 모양과 통신, 엔진 루프백 API 보호, 키 보관, 앱 로그인이다. 설계 전체와 근거 숫자는 [`docs/desktop-engine.md`](../desktop-engine.md)에 있다. 사용자는 설계에서 성능을 가장 중요하게 본다. 코드 사실의 기준은 `origin/main` `871206b1`이다.
 

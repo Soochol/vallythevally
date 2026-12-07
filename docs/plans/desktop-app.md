@@ -1,5 +1,7 @@
 # 데스크톱 앱과 개인 엔진 분리 (desktop-app)
 
+> **대체됨 (2026-12-07).** 데스크톱 앱은 웹과 같은 화면(`https://tikk.trading`)과 금고 출처 WASM **엔진 워커**를 쓰는 원격 창으로 바뀌어, 앱 안의 네이티브 **개인 엔진** 방향은 대체됐다([ADR 0084](../adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)). 아래는 이전 승인 기록이다.
+
 작성일 2026-11-23. 승인 시점의 기록이며 구현 중 바뀐 것은 반영하지 않는다.
 
 코드 사실의 기준은 `origin/main` `bab13f14`(#803)다. 출발점은 [ADR 0038](../adr/0038-user-kiwoom-keys-stay-in-the-browser-and-collection-runs-on-one-server.md)·[0040](../adr/0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)·[0041](../adr/0041-browser-keys-are-locked-by-default-and-the-kiwoom-engine-runs-in-the-browser-as-wasm.md), [공용 자료 플랜](collector-shared-data.md), [다중 증권사 플랜](multi-broker.md), 한투 CORS 조사(`~/.claude/orch/reports/kis-cors/kis-cors.md`, 저장소 밖)다. 사용자는 성능을 가장 중요하게 본다.
