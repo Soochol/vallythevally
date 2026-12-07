@@ -12,8 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
-API_HOURLY_KEEP = 48
-API_DAILY_KEEP = 30
+API_DAILY_KEEP = 7
 OFFSITE_KEYS = ("age_recipient", "endpoint", "bucket", "access_key_id", "secret_access_key")
 
 
@@ -94,16 +93,18 @@ def read_offsite():
     return values
 
 
-def seal(snapshot_path, work, recipient):
-    packed = work / f"{snapshot_path.name}.gz"
-    with open(snapshot_path, "rb") as plain, gzip.open(packed, "wb", compresslevel=6) as compressed:
+def compress(source_path, packed):
+    with open(source_path, "rb") as plain, gzip.open(packed, "wb", compresslevel=6) as compressed:
         shutil.copyfileobj(plain, compressed)
+    sync_to_disk(packed)
+
+
+def seal(packed, work, recipient):
     sealed = work / f"{packed.name}.age"
     try:
         outcome = subprocess.run(["age", "--encrypt", "--recipient", recipient, "--output", str(sealed), str(packed)])
     except FileNotFoundError:
         fail("age 명령이 없어 원격에 올리지 않았습니다. age를 설치하세요")
-    packed.unlink()
     if outcome.returncode != 0:
         fail("age 암호화에 실패해 원격에 올리지 않았습니다. age_recipient를 확인하세요")
     with open(sealed, "rb") as written:
@@ -128,15 +129,14 @@ def upload(config, key, sealed, digest):
         fail(f"원격 업로드에 실패했습니다({key}, curl 종료 코드 {outcome.returncode}). 로컬 스냅샷은 남아 있습니다")
 
 
-def send_offsite(snapshot_path, root, config):
-    day = snapshot_path.name.removeprefix("api-")[:8]
-    with tempfile.TemporaryDirectory(dir=root, prefix=".upload-") as work:
-        sealed = seal(snapshot_path, Path(work), config["age_recipient"])
-        with open(sealed, "rb") as body:
-            digest = hashlib.file_digest(body, "sha256").hexdigest()
-        for key in (f"tikk-api/hourly/{sealed.name}", f"tikk-api/daily/api-{day}.db.gz.age"):
-            upload(config, key, sealed, digest)
-        size = sealed.stat().st_size
+def send_offsite(packed, work, root, config):
+    day = packed.name.removeprefix("api-")[:8]
+    sealed = seal(packed, work, config["age_recipient"])
+    with open(sealed, "rb") as body:
+        digest = hashlib.file_digest(body, "sha256").hexdigest()
+    for key in (f"tikk-api/hourly/{sealed.name}", f"tikk-api/daily/api-{day}.db.gz.age"):
+        upload(config, key, sealed, digest)
+    size = sealed.stat().st_size
     (root / "last-upload").write_text(f"{int(time.time())}\n")
     print(f"원격 보관: {sealed.name} ({size} bytes)")
 
@@ -150,36 +150,35 @@ def backup_api(data_dir, only_api):
         return
     os.umask(0o077)
     root = data_dir / "backups/tikk-api"
-    hourly = root / "hourly"
     daily = root / "daily"
-    for folder in (root, hourly, daily):
+    for folder in (root, daily):
         folder.mkdir(parents=True, exist_ok=True)
         folder.chmod(0o700)
     with open(root / ".lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        for stale in root.glob(".upload-*"):
+        for stale in root.glob(".work-*"):
             shutil.rmtree(stale)
-        for stale in hourly.glob("*.part*"):
-            stale.unlink()
         stamp = time.strftime("%Y%m%d-%H%M%S")
-        target = hourly / f"api-{stamp}.db"
-        snapshot(source_path, target)
-        latest_of_day = daily / f"api-{stamp[:8]}.db"
-        pending = daily / f".{latest_of_day.name}.next"
-        pending.unlink(missing_ok=True)
-        os.link(target, pending)
-        os.replace(pending, latest_of_day)
-        pending.unlink(missing_ok=True)
-        sync_to_disk(daily)
-        kept_hourly = prune(hourly, "api-*.db", API_HOURLY_KEEP)
-        kept_daily = prune(daily, "api-*.db", API_DAILY_KEEP)
-        print(f"{target} ({target.stat().st_size} bytes), 시간별 {kept_hourly}개·일별 {kept_daily}개")
-        if only_api:
-            config = read_offsite()
-            if config is None:
-                print("원격 보관 설정이 없어 로컬에만 남겼습니다")
-            else:
-                send_offsite(target, root, config)
+        with tempfile.TemporaryDirectory(dir=root, prefix=".work-") as temporary:
+            work = Path(temporary)
+            plain = work / f"api-{stamp}.db"
+            snapshot(source_path, plain)
+            packed = work / f"{plain.name}.gz"
+            compress(plain, packed)
+            plain.unlink()
+            latest_of_day = daily / f"api-{stamp[:8]}.db.gz"
+            pending = work / "latest-of-day"
+            os.link(packed, pending)
+            os.replace(pending, latest_of_day)
+            sync_to_disk(daily)
+            kept = prune(daily, "api-*.db.gz", API_DAILY_KEEP)
+            print(f"{latest_of_day} ({latest_of_day.stat().st_size} bytes), 일별 {kept}개")
+            if only_api:
+                config = read_offsite()
+                if config is None:
+                    print("원격 보관 설정이 없어 로컬에만 남겼습니다")
+                else:
+                    send_offsite(packed, work, root, config)
 
 
 def main(arguments):

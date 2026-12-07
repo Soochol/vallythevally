@@ -1,12 +1,12 @@
 [Unit]
 Description=tikk api DB 스냅샷과 암호화 원격 보관
+OnFailure=tikk-watch-alert@%n.service
 
 [Service]
 Type=oneshot
-Environment=VALLY_TELEGRAM=%h/.config/vally/telegram
 Environment=TIKK_OFFSITE_CONFIG=%h/.config/vally/tikk-offsite
+EnvironmentFile=-%h/.config/vally/tikk-ops.env
 UMask=0077
 Nice=10
 TimeoutStartSec=30min
 ExecStart=%h/apps/vallythevally/deploy/backup api
-ExecStopPost=/bin/sh -c 'test "$SERVICE_RESULT" = success || exec %h/.local/bin/vally-collector-alert-telegram "[P1 장애] tikk-backup 실패 | api DB 스냅샷 또는 원격 보관이 되지 않았습니다 | 조치: journalctl --user -u tikk-backup -n 50"'
