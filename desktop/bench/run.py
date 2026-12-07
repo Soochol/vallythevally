@@ -16,7 +16,7 @@ BENCH = Path(__file__).resolve().parent
 ROOT = BENCH.parents[1]
 CRATE = ROOT / "desktop" / "src-tauri"
 CARGO_PY = ROOT / "desktop" / "scripts" / "cargo.py"
-APP_NAME = "vally-desktop.exe" if os.name == "nt" else "vally-desktop"
+APP_NAME = "tikk-desktop.exe" if os.name == "nt" else "tikk-desktop"
 RELEASE_APP = CRATE / "target" / "release" / APP_NAME
 DEFAULT_RATES = (1000, 3000)
 DEFAULT_SECONDS = 30

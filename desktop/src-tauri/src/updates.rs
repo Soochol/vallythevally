@@ -1,6 +1,5 @@
 use crate::MAIN_WINDOW;
 use serde::Serialize;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Runtime, State, WebviewUrl, WebviewWindowBuilder};
@@ -15,8 +14,8 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const PLUGIN_CONFIG_KEY: &str = "updater";
 const NOTICE_WINDOW: &str = "update";
 const NOTICE_PAGE: &str = "update.html";
-const NOTICE_TITLE: &str = "vally 업데이트";
-const MAIN_TITLE: &str = "vally";
+const NOTICE_TITLE: &str = "tikk 업데이트";
+const MAIN_TITLE: &str = "tikk";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -27,7 +26,7 @@ pub enum UpdateStatus {
     Available { version: String, notes: Option<String> },
     Downloading { received: u64, total: Option<u64> },
     Installing,
-    InstallFailed { reason: String, engine_stopped: bool },
+    InstallFailed { reason: String },
 }
 
 impl UpdateStatus {
@@ -61,7 +60,6 @@ struct Inner {
 #[derive(Default)]
 pub struct UpdateCenter {
     inner: Mutex<Inner>,
-    engine_stopped_for_install: AtomicBool,
 }
 
 impl UpdateCenter {
@@ -80,11 +78,10 @@ impl UpdateCenter {
     fn record_check(&self, outcome: CheckOutcome) -> Option<UpdateStatus> {
         let mut inner = self.inner();
         let status = &inner.status;
-        let mid_install = status.in_progress() || matches!(status, UpdateStatus::InstallFailed { engine_stopped: true, .. });
         let retryable = matches!(status, UpdateStatus::InstallFailed { .. });
         let offered = matches!(status, UpdateStatus::Available { .. });
         let next = match outcome {
-            _ if mid_install => return None,
+            _ if status.in_progress() => return None,
             CheckOutcome::Found(update) => {
                 let next = UpdateStatus::Available { version: update.version.clone(), notes: update.body.clone() };
                 inner.offered = Some(*update);
@@ -103,21 +100,13 @@ impl UpdateCenter {
 
     fn start_download(&self) -> Result<Update, &'static str> {
         let mut inner = self.inner();
-        let may_start = matches!(inner.status, UpdateStatus::Available { .. } | UpdateStatus::InstallFailed { engine_stopped: false, .. });
+        let may_start = matches!(inner.status, UpdateStatus::Available { .. } | UpdateStatus::InstallFailed { .. });
         if !may_start {
             return Err("설치할 새 판이 없거나 이미 진행 중입니다");
         }
         let update = inner.offered.clone().ok_or("설치할 새 판이 없습니다")?;
         inner.status = UpdateStatus::Downloading { received: 0, total: None };
         Ok(update)
-    }
-
-    fn note_engine_stopped_for_install(&self) {
-        self.engine_stopped_for_install.store(true, Ordering::SeqCst);
-    }
-
-    fn engine_stopped_for_install(&self) -> bool {
-        self.engine_stopped_for_install.load(Ordering::SeqCst)
     }
 
     fn note_progress(&self, received: u64, total: Option<u64>) {
@@ -183,7 +172,6 @@ async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, S
         .updater_builder()
         .timeout(CHECK_TIMEOUT)
         .on_before_exit(move || {
-            before_installer.state::<UpdateCenter>().note_engine_stopped_for_install();
             before_installer.cleanup_before_exit();
         })
         .build()
@@ -196,7 +184,7 @@ async fn find_update<R: Runtime>(app: &AppHandle<R>) -> Result<Option<Update>, S
 }
 
 fn publish<R: Runtime>(app: &AppHandle<R>, status: UpdateStatus) {
-    if let UpdateStatus::CheckFailed { reason } | UpdateStatus::InstallFailed { reason, .. } = &status {
+    if let UpdateStatus::CheckFailed { reason } | UpdateStatus::InstallFailed { reason } = &status {
         eprintln!("[update] {reason}");
     }
     app.state::<UpdateCenter>().set(status.clone());
@@ -236,23 +224,20 @@ pub async fn install_offered<R: Runtime>(app: &AppHandle<R>) -> Result<(), Strin
         .await;
     let bytes = match downloaded {
         Ok(bytes) => bytes,
-        Err(error) => return Err(fail_install(app, format!("새 판을 받지 못했습니다: {error}"), false)),
+        Err(error) => return Err(fail_install(app, format!("새 판을 받지 못했습니다: {error}"))),
     };
     center.set(UpdateStatus::Installing);
     let installing = app.clone();
     let outcome = tauri::async_runtime::spawn_blocking(move || -> Result<(), String> {
-        update.install(&bytes).map_err(|error| {
-            let engine_stopped = installing.state::<UpdateCenter>().engine_stopped_for_install();
-            fail_install(&installing, format!("새 판을 설치하지 못했습니다: {error}"), engine_stopped)
-        })?;
+        update.install(&bytes).map_err(|error| fail_install(&installing, format!("새 판을 설치하지 못했습니다: {error}")))?;
         installing.restart()
     })
     .await;
-    outcome.unwrap_or_else(|error| Err(fail_install(app, format!("설치 작업이 중단됐습니다: {error}"), center.engine_stopped_for_install())))
+    outcome.unwrap_or_else(|error| Err(fail_install(app, format!("설치 작업이 중단됐습니다: {error}"))))
 }
 
-fn fail_install<R: Runtime>(app: &AppHandle<R>, reason: String, engine_stopped: bool) -> String {
-    publish(app, UpdateStatus::InstallFailed { reason: reason.clone(), engine_stopped });
+fn fail_install<R: Runtime>(app: &AppHandle<R>, reason: String) -> String {
+    publish(app, UpdateStatus::InstallFailed { reason: reason.clone() });
     reason
 }
 
@@ -271,9 +256,4 @@ pub fn dismiss_update_notice<R: Runtime>(app: AppHandle<R>) {
     if let Some(window) = app.get_webview_window(NOTICE_WINDOW) {
         let _ = window.close();
     }
-}
-
-#[tauri::command]
-pub async fn restart_app<R: Runtime>(app: AppHandle<R>) {
-    app.restart()
 }
