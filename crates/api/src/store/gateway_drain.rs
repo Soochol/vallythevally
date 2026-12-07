@@ -10,8 +10,12 @@ pub struct GatewayDrain {
     pub unresolved_intents: u64,
 }
 
+pub(super) fn event_type_name(event: &AuditEvent) -> Option<String> {
+    serde_json::to_value(event).ok()?.get("type")?.as_str().map(str::to_owned)
+}
+
 pub(crate) fn is_gateway_event(event: &AuditEvent) -> bool {
-    serde_json::to_value(event).is_ok_and(|value| value.get("type").and_then(|name| name.as_str()).is_some_and(|name| GATEWAY_EVENT_TYPES.contains(&name)))
+    event_type_name(event).is_some_and(|name| GATEWAY_EVENT_TYPES.contains(&name.as_str()))
 }
 
 fn event_type_list() -> String {

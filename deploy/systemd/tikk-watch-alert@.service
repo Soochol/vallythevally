@@ -1,0 +1,11 @@
+[Unit]
+Description=tikk 유닛 실패 알림 %i
+
+[Service]
+Type=oneshot
+Environment=VALLY_TELEGRAM=%h/.config/vally/telegram
+EnvironmentFile=-%h/.config/vally/tikk-ops.env
+StateDirectory=tikk-watch
+UMask=0077
+TimeoutStartSec=10min
+ExecStart=%h/apps/vallythevally/deploy/systemd/tikk-watch failed %i

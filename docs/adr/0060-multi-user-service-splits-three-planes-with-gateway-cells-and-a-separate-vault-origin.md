@@ -6,6 +6,8 @@
 
 - (2026-12-05 개정) 계좌·주문 평면(게이트웨이)을 퇴역한다. 공용 시세 평면의 원천은 수집 탭이다. 사용자 키는 서버로 가지 않는다. [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md).
 
+- (2026-12-07 개정) `api` 저장은 Postgres 대신 SQLite 파일이다. [ADR 0084](0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md).
+
 ## 정한 것
 
 ### 평면 셋

@@ -1,6 +1,6 @@
 use crate::clock::Clock;
 use crate::store::Store;
-use crate::store::ai::{AiAdmission, AiLimits, AiQuotaKey, AiReserveRequest, AiUsage, assist_limits, assist_spent, kst_time};
+use crate::store::ai::{AiAdmission, AiLimits, AiQuotaKey, AiReserveRequest, AiUsage, assist_limits, assist_spent, effective_limits, kst_time};
 use domain::KstTime;
 use futures_util::future::BoxFuture;
 use server::script_assist::ledger::{Admission, AssistLedger, BudgetState, Hold, LedgerFailure, Pacing, QuotaKey, ReservationId, Spend};
@@ -46,8 +46,9 @@ impl StoreLedger {
         StoreLedger { store, clock, defaults, budget }
     }
 
-    fn usage_of(&self, usage: AiUsage) -> AssistUsage {
-        AssistUsage { spent: assist_spent(usage.day, usage.month), limits: assist_limits(&self.defaults) }
+    pub(crate) fn usage_of(&self, usage: AiUsage) -> AssistUsage {
+        let limits = effective_limits(self.defaults, usage.limits).unwrap_or(AiLimits { day_calls: 0, month_calls: 0, day_tokens: 0, month_tokens: 0, min_interval_ms: self.defaults.min_interval_ms });
+        AssistUsage { spent: assist_spent(usage.day, usage.month), limits: assist_limits(&limits) }
     }
 }
 

@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="index, follow" />
+    <meta name="description" content="tikk 이용약관" />
+    <title>이용약관 · tikk</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" sizes="32x32" href="/favicon.ico" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #0c0d10;
+        --surface: #14161b;
+        --line: #272b34;
+        --text: #eef1f6;
+        --text-2: #b4bcc9;
+        --text-3: #8c95a6;
+        --accent: #f2f4f8;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          --bg: #fafbfc;
+          --surface: #ffffff;
+          --line: #d9dee6;
+          --text: #11141a;
+          --text-2: #3d4554;
+          --text-3: #5b6475;
+          --accent: #11141a;
+        }
+      }
+      *, *::before, *::after { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Segoe UI", "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+        font-size: 15px;
+        line-height: 1.7;
+        overflow-x: clip;
+      }
+      a { color: var(--text); text-underline-offset: 3px; }
+      a:not([href]) { text-decoration: none; color: var(--text-3); }
+      .legal-header {
+        border-bottom: 1px solid var(--line);
+        background: var(--surface);
+      }
+      .legal-header-inner,
+      .legal-main,
+      .legal-footer-inner {
+        width: 100%;
+        max-width: 780px;
+        margin: 0 auto;
+        padding-inline: 20px;
+      }
+      .legal-header-inner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-block: 14px;
+      }
+      .legal-brand {
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        text-decoration: none;
+      }
+      .legal-nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        font-size: 14px;
+      }
+      .legal-nav a {
+        display: inline-flex;
+        align-items: center;
+        min-height: 36px;
+        color: var(--text-2);
+        text-decoration: none;
+      }
+      .legal-nav a[aria-current="page"] {
+        color: var(--text);
+        font-weight: 600;
+        text-decoration: underline;
+      }
+      .legal-nav a:hover { color: var(--text); text-decoration: underline; }
+      .legal-main {
+        padding-block: 40px 64px;
+      }
+      .legal-title {
+        margin: 0 0 8px;
+        font-size: clamp(24px, 4vw, 32px);
+        line-height: 1.25;
+        letter-spacing: -0.02em;
+      }
+      .legal-meta {
+        margin: 0 0 24px;
+        font-size: 14px;
+        color: var(--text-3);
+      }
+      .legal-notice {
+        margin: 0 0 28px;
+        padding: 14px 16px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--text-2);
+        font-size: 14px;
+      }
+      .legal-section {
+        margin-top: 32px;
+        padding-top: 24px;
+        border-top: 1px solid var(--line);
+      }
+      .legal-section:first-of-type {
+        margin-top: 0;
+        padding-top: 0;
+        border-top: none;
+      }
+      .legal-section h2 {
+        margin: 0 0 12px;
+        font-size: 18px;
+        line-height: 1.4;
+        letter-spacing: -0.01em;
+      }
+      .legal-section p {
+        margin: 0 0 12px;
+        color: var(--text-2);
+      }
+      .legal-section ul {
+        margin: 0 0 12px;
+        padding-left: 20px;
+        color: var(--text-2);
+      }
+      .legal-section li + li { margin-top: 6px; }
+      .legal-dl {
+        display: grid;
+        grid-template-columns: minmax(140px, 180px) minmax(0, 1fr);
+        gap: 10px 16px;
+        margin: 12px 0;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface);
+        font-size: 14px;
+      }
+      .legal-dl dt { color: var(--text-3); font-weight: 500; }
+      .legal-dl dd { margin: 0; color: var(--text); overflow-wrap: anywhere; }
+      [data-empty="true"] { color: var(--text-3); }
+      .legal-footer {
+        border-top: 1px solid var(--line);
+        padding-block: 24px;
+        font-size: 14px;
+        color: var(--text-3);
+      }
+      .legal-footer-inner {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      @media (max-width: 600px) {
+        .legal-main { padding-block: 28px 48px; }
+        .legal-nav a { min-height: 44px; }
+        .legal-dl { grid-template-columns: 1fr; gap: 4px; }
+        .legal-dl dd { margin-bottom: 10px; }
+        .legal-dl dd:last-child { margin-bottom: 0; }
+      }
+    </style>
+    <script defer src="/legal-operator.js"></script>
+  </head>
+  <body>
+    <header class="legal-header">
+      <div class="legal-header-inner">
+        <a href="/" class="legal-brand">tikk</a>
+        <nav aria-label="문서 이동" class="legal-nav">
+          <a href="/">홈</a>
+          <a href="/terms.html" aria-current="page">이용약관</a>
+          <a href="/privacy.html">개인정보처리방침</a>
+        </nav>
+      </div>
+    </header>
+    <main class="legal-main">
+      <article>
+        <h1 class="legal-title">이용약관</h1>
+        <p class="legal-meta">시행일 · 버전 <span data-legal-field="effectiveDate">2026-12-07</span></p>
+        <p class="legal-notice" data-legal-pending>운영 주체 및 연락처 정보는 정식 공개 전 준비 중입니다.</p>
+
+        <section class="legal-section" aria-labelledby="sec-service">
+          <h2 id="sec-service">1. 서비스 내용</h2>
+          <p>tikk은 국내 상장 종목의 차트, 호가·체결 보기, 히트맵, 스크리너, 백테스트, 계정 셋업(관심종목·레이아웃·드로잉·조건식) 저장 및 동기화, AI 전략 코드 보조 도구를 제공합니다.</p>
+          <p>시세·계좌·주문 연결에 쓰는 증권사 API 키는 이용자 기기(브라우저 금고 또는 앱)에만 보관하며 서비스 서버는 받지 않습니다.</p>
+        </section>
+
+        <section class="legal-section" aria-labelledby="sec-account">
+          <h2 id="sec-account">2. 계정과 탈퇴</h2>
+          <ul>
+            <li>이용자는 Google 또는 네이버 계정으로 로그인해 서비스를 이용합니다. 로그인하면 이 약관과 <a href="/privacy.html">개인정보처리방침</a>에 동의한 것으로 보며, 계정 생성 시 약관 버전과 동의 시각을 기록합니다.</li>
+            <li>Google 계정과 네이버 계정은 서로 다른 계정으로 관리되며, 같은 이용자라도 셋업이 별도로 저장됩니다.</li>
+            <li>만 14세 미만은 가입할 수 없습니다.</li>
+            <li>운영 상황에 따라 신규 가입을 잠시 받지 않거나 가입 인원 상한을 둘 수 있습니다.</li>
+            <li>이용자는 언제든 서비스 내 계정 메뉴(시스템 설정 → 계정 → 계정 삭제)에서 탈퇴할 수 있으며, 탈퇴 시 계정과 저장 자료는 <a href="/privacy.html">개인정보처리방침</a>에 따라 파기합니다.</li>
+          </ul>
+        </section>
+
+        <section class="legal-section" aria-labelledby="sec-prohibited">
+          <h2 id="sec-prohibited">3. 금지 행위와 이용 제한</h2>
+          <p>이용자는 다음 행위를 해서는 안 됩니다.</p>
+          <ul>
+            <li>자동화 도구나 비정상적인 대량 요청으로 서비스 운영이나 다른 이용자의 이용을 방해하는 행위</li>
+            <li>사용 한도를 우회하기 위해 반복 가입·탈퇴하거나 다수의 계정을 만드는 행위</li>
+            <li>타인의 계정을 도용하거나 보안 장치를 우회해 무단 접근을 시도하는 행위</li>
+            <li>관계 법령이나 이 약관을 위반하는 행위</li>
+          </ul>
+          <p>위반 또는 남용이 확인되면 요청 한도 적용, 일부 기능 제한 또는 계정 이용 제한 조치를 할 수 있습니다.</p>
+        </section>
+
+        <section class="legal-section" aria-labelledby="sec-change-service">
+          <h2 id="sec-change-service">4. 서비스 중단 및 변경</h2>
+          <p>운영·보안·장애 대응 등 필요한 사유가 있을 때 서비스의 전부 또는 일부를 변경하거나 일시 중단할 수 있습니다. 중요한 변경은 서비스 화면을 통해 안내합니다.</p>
+        </section>
+
+        <section class="legal-section" aria-labelledby="sec-ai">
+          <h2 id="sec-ai">5. AI 보조 한도</h2>
+          <ul>
+            <li>AI 전략 코드 보조 기능은 가입 후 24시간이 지난 계정부터 이용할 수 있습니다.</li>
+            <li>계정별 일일·월간 호출 횟수 및 토큰 한도와 서비스 전체 일일 예산 상한이 적용되며, 한도에 도달하면 다음 초기화 시각까지 이용이 제한됩니다.</li>
+            <li>한도 기준과 제공 여부는 운영 상황에 따라 조정되거나 중단될 수 있습니다.</li>
+          </ul>
+        </section>
+
+        <section class="legal-section" aria-labelledby="sec-responsibility">
+          <h2 id="sec-responsibility">6. 투자 판단과 주문의 책임</h2>
+          <p>서비스가 제공하는 차트, 지표, 스크리너, 백테스트, AI 보조 결과는 참고 도구이며 투자 자문이나 매매 권유가 아닙니다.</p>
+          <p>모든 투자 판단과 주문의 입력·실행·취소·체결 확인에 따른 책임은 전적으로 이용자 본인에게 있습니다.</p>
+        </section>
+
+        <section class="legal-section" aria-labelledby="sec-disclaimer">
+          <h2 id="sec-disclaimer">7. 면책</h2>
+          <ul>
+            <li>통신 장애, 외부 시세·증권사 연결의 지연·누락·오류, 이용자의 설정·전략 코드·주문 입력 착오로 발생한 손실에 대해 고의 또는 중대한 과실이 없는 한 책임을 지지 않습니다.</li>
+            <li>이용자의 기기 보안 관리 소홀이나 증권사 API 키 관리 부주의로 발생한 손해에 대해 책임을 지지 않습니다.</li>
+          </ul>
+        </section>
+
+        <section class="legal-section" aria-labelledby="sec-amend">
+          <h2 id="sec-amend">8. 약관 변경</h2>
+          <p>약관을 변경할 때에는 적용일과 변경 내용을 서비스 화면과 이 페이지에 고지합니다.</p>
+        </section>
+
+        <section class="legal-section" aria-labelledby="sec-operator">
+          <h2 id="sec-operator">9. 운영 주체 및 문의</h2>
+          <dl class="legal-dl">
+            <dt>운영 주체</dt>
+            <dd data-legal-field="operatorName" data-empty="true">준비 중</dd>
+            <dt>연락 이메일</dt>
+            <dd><a data-legal-field="contactEmail" data-empty="true">준비 중</a></dd>
+            <dt>주소</dt>
+            <dd data-legal-field="address" data-empty="true">준비 중</dd>
+          </dl>
+        </section>
+      </article>
+    </main>
+    <footer class="legal-footer">
+      <div class="legal-footer-inner">
+        <span>tikk</span>
+        <nav aria-label="하단 문서 이동" class="legal-nav">
+          <a href="/terms.html" aria-current="page">이용약관</a>
+          <a href="/privacy.html">개인정보처리방침</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
