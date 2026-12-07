@@ -1365,6 +1365,21 @@ impl Screener {
         Ok(filtered)
     }
 
+    fn stale_basis_failure(self: &Arc<Self>, from_shared_data_only: bool) -> Result<ApiFailure, StoreError> {
+        {
+            if let Run::Running { progress, .. } = &*self.run()
+                && (progress.phase == UpdatePhase::Refetch || progress.full)
+            {
+                return Ok(refetch_in_progress(progress.done, progress.total));
+            }
+        }
+        let refetch_summary = self.store.refetch_summary()?;
+        if !refetch_summary.pending_codes.is_empty() || refetch_summary.full_refetch {
+            return Ok(self.handle_pending_refetch(&refetch_summary.pending_codes, refetch_summary.full_refetch, self.clock.now(), from_shared_data_only));
+        }
+        Ok(data_changed("수집 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요"))
+    }
+
     async fn judge(self: &Arc<Self>, judging: Judging) -> Result<ScreenerResult, ApiFailure> {
         let Judging { screen, edition, batch, calendar, need_day, now, basis, from_shared_data_only, minute, micro_live } = judging;
         let (generation, update_epoch) = (basis.generation, basis.update_epoch);
@@ -1377,12 +1392,7 @@ impl Screener {
                 return Err(data_changed("실행 중 날짜가 바뀌었습니다. 다시 실행하세요"));
             }
             if batch.basis != basis || me.store.generation() != generation || me.next_run.load(Ordering::SeqCst) != update_epoch {
-                if let Run::Running { progress, .. } = &*me.run()
-                    && (progress.phase == UpdatePhase::Refetch || progress.full)
-                {
-                    return Err(refetch_in_progress(progress.done, progress.total));
-                }
-                return Err(data_changed("수집 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요"));
+                return Err(me.stale_basis_failure(from_shared_data_only)?);
             }
             me.check_ready(&edition, need_day, now, from_shared_data_only)?;
             let adjustments = engine::adjustments(&edition, &batch);
@@ -1392,16 +1402,7 @@ impl Screener {
                 if wrote {
                     return Err(me.handle_pending_refetch(&codes, false, me.clock.now(), from_shared_data_only));
                 }
-                if let Run::Running { progress, .. } = &*me.run()
-                    && (progress.phase == UpdatePhase::Refetch || progress.full)
-                {
-                    return Err(refetch_in_progress(progress.done, progress.total));
-                }
-                let refetch_summary = me.store.refetch_summary()?;
-                if !refetch_summary.pending_codes.is_empty() || refetch_summary.full_refetch {
-                    return Err(me.handle_pending_refetch(&refetch_summary.pending_codes, refetch_summary.full_refetch, me.clock.now(), from_shared_data_only));
-                }
-                return Err(data_changed("수집 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요"));
+                return Err(me.stale_basis_failure(from_shared_data_only)?);
             }
             let resolved = engine::resolved_mismatches(&edition, &batch);
             let (active_edition, expected_gen, cleared) = if !resolved.is_empty() && me.store.clear_mismatches(&resolved, Some(generation))? {
@@ -1727,7 +1728,20 @@ impl From<Invalid> for ApiFailure {
 
 #[cfg(test)]
 mod refetch_message_tests {
+    use std::collections::BTreeMap;
+    use std::num::NonZeroU64;
+
+    use domain::{Ohlcv, Price, Venue, Volume};
+
     use super::*;
+    use crate::api::{Broker, Market};
+    use crate::kiwoom::auth::KiwoomAuth;
+    use crate::kiwoom::rest::KiwoomRest;
+    use crate::kiwoom::rest::testing::FakeTransport;
+    use crate::kiwoom::wire::MillionWon;
+    use crate::market_source::ScreenerListing;
+    use crate::screener::store::{DayBar, RefetchRequest, Write};
+    use crate::screener::summary::CollectionId;
 
     #[test]
     fn waiting_blocks_do_not_name_the_brokerage() {
@@ -1738,5 +1752,61 @@ mod refetch_message_tests {
                 assert!(!failure.message().contains(name), "{}", failure.message());
             }
         }
+    }
+
+    #[tokio::test]
+    async fn judge_handles_pending_refetch_when_generation_bumped_before_run_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = dir.path().join("screener.duckdb");
+        let code = StockCode::parse("300001").unwrap();
+        let d1 = KstDate::new(2026, 11, 6).unwrap();
+        let today = KstDate::new(2026, 11, 9).unwrap();
+        let now = KstTime::from_kst_civil(today, TimeOfDay::hms(12, 0, 0).unwrap());
+
+        let store = Store::open(&db).unwrap();
+        let price = Price::from_centi(10_000).unwrap();
+        let bar = DayBar { day: d1, ohlcv: Ohlcv::try_new(price, price, price, price, Volume(1_000)).unwrap(), traded: MillionWon(1) };
+        store.replace_listing(&[ScreenerListing { code, name: "가상".into(), listed_on: Some(d1), excludable_as: vec![], market: Market::Kospi, listed_shares: NonZeroU64::new(1_000_000) }]).unwrap();
+        store.extend_calendar(&[d1]).unwrap();
+        store.write(&[Write::Replace { code, bars: vec![bar] }]).unwrap();
+        store.set_last_day(d1).unwrap();
+
+        let clock = Clock::frozen(now);
+        let transport = Arc::new(FakeTransport::new(Duration::ZERO, |_| panic!("이 시험은 키움을 부르지 않는다")));
+        let rest = KiwoomRest::new(Arc::new(transport), KiwoomAuth::keyless(None), clock.clone());
+        let symbols = Arc::new(SymbolDirectory::default());
+        let bars = Arc::new(BarService::new(rest.clone(), symbols.clone(), clock.clone()));
+        let screener = Arc::new(Screener::new(store, rest, bars, symbols, clock));
+
+        let generation = screener.store.generation();
+        let edition = screener.memory.edition_for(&screener.store, generation).await.unwrap();
+        let basis = CollectionBasis { generation, update_epoch: screener.next_run.load(Ordering::SeqCst) };
+
+        let wrote = screener.store.require_refetch(&[RefetchRequest { code, observed_day: Some(today), base_centi: Some(5_000) }], Some(generation)).unwrap();
+        assert!(wrote);
+
+        let screen = parse_screen(&Screen { id: "S1".into(), name: "전체".into(), markets: vec![], exclude: vec![], conditions: vec![], minute_bars: api::MinuteBarMode::default() }).unwrap();
+        let batch = Arc::new(SummaryBatch {
+            id: CollectionId::next(),
+            basis,
+            target: today,
+            broker: Broker::Kiwoom,
+            venue: Venue::Combined,
+            started_at: now,
+            completed_at: now,
+            stocks: BTreeMap::new(),
+        });
+        let calendar = Arc::new(Calendar { fetched_at: now, days: vec![d1, today], source: CalendarSource::Broker });
+
+        let err = screener
+            .judge(Judging { screen, edition, batch, calendar, need_day: Some(d1), now, basis, from_shared_data_only: false, minute: None, micro_live: None })
+            .await
+            .unwrap_err();
+        let reason = err.into_body().reason;
+        assert!(
+            matches!(reason, Some(ApiErrorReason::RefetchStarted | ApiErrorReason::RefetchInProgress)),
+            "expected RefetchStarted or RefetchInProgress, got {reason:?}",
+        );
+        screener.cancel();
     }
 }
