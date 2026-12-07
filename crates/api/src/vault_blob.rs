@@ -87,6 +87,7 @@ async fn write(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<
             Ok(Json(VaultBlobView { blob: put.blob, updated_at_ms: now_ms }).into_response())
         }
         VaultBlobWrite::Conflict(latest) => Ok(conflict(latest)),
+        VaultBlobWrite::AccountNotFound => Err(ApiError::account_not_found()),
     }
 }
 
@@ -102,5 +103,6 @@ async fn remove(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result
             Ok(StatusCode::NO_CONTENT.into_response())
         }
         VaultBlobWrite::Conflict(latest) => Ok(conflict(latest)),
+        VaultBlobWrite::AccountNotFound => Err(ApiError::account_not_found()),
     }
 }

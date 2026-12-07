@@ -1,9 +1,11 @@
 use crate::secrets::random_bytes;
 use contract::audit::{AuditHash, AuditRecord, ChainBreak, verify_chain};
 use contract::ticket::AccountId;
+use futures_util::future::BoxFuture;
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{Connection, Row, SqliteConnection};
 use std::fmt;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 const CHAIN_PAGE: i64 = 1_000;
@@ -97,7 +99,7 @@ pub(super) async fn verify_in(connection: &mut SqliteConnection) -> Result<Verif
     Ok(verified)
 }
 
-pub(super) struct SnapshotGuard {
+struct SnapshotGuard {
     dir: Option<PathBuf>,
 }
 
@@ -109,14 +111,58 @@ impl Drop for SnapshotGuard {
     }
 }
 
-fn wal_path_of(path: &Path) -> PathBuf {
+struct Snapshot {
+    connection: SqliteConnection,
+    guard: SnapshotGuard,
+}
+
+impl Snapshot {
+    fn direct(connection: SqliteConnection) -> Snapshot {
+        Snapshot { connection, guard: SnapshotGuard { dir: None } }
+    }
+
+    async fn close(self) -> Result<(), sqlx::Error> {
+        let closed = self.connection.close().await;
+        drop(self.guard);
+        closed
+    }
+}
+
+fn sidecar_path(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
-    name.push("-wal");
+    name.push(suffix);
     PathBuf::from(name)
 }
 
-fn has_nonempty_wal(path: &Path) -> bool {
-    std::fs::metadata(wal_path_of(path)).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+fn has_nonempty_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+}
+
+const SQLITE_HEADER_WRITE_VERSION: usize = 18;
+const SQLITE_HEADER_READ_VERSION: usize = 19;
+const WAL_FORMAT_VERSION: u8 = 2;
+const SQLITE_PERM: i32 = 3;
+const SQLITE_READONLY: i32 = 8;
+const SQLITE_CANTOPEN: i32 = 14;
+const SQLITE_IOERR_ACCESS: i32 = 3338;
+const SQLITE_IOERR_SHMOPEN: i32 = 4618;
+const SQLITE_IOERR_SHMSIZE: i32 = 4874;
+const SQLITE_IOERR_SHMLOCK: i32 = 5130;
+const SQLITE_IOERR_SHMMAP: i32 = 5386;
+
+fn is_wal_header(path: &Path) -> bool {
+    let Ok(mut file) = std::fs::File::open(path) else { return false };
+    let mut header = [0u8; 20];
+    file.read_exact(&mut header).is_ok()
+        && (header[SQLITE_HEADER_WRITE_VERSION] == WAL_FORMAT_VERSION || header[SQLITE_HEADER_READ_VERSION] == WAL_FORMAT_VERSION)
+}
+
+fn is_readonly_open_error(error: &sqlx::Error) -> bool {
+    let sqlx::Error::Database(database) = error else { return false };
+    let Some(code) = database.code().and_then(|text| text.parse::<i32>().ok()) else { return false };
+    let primary = code & 0xff;
+    matches!(primary, SQLITE_PERM | SQLITE_READONLY | SQLITE_CANTOPEN)
+        || matches!(code, SQLITE_IOERR_ACCESS | SQLITE_IOERR_SHMOPEN | SQLITE_IOERR_SHMSIZE | SQLITE_IOERR_SHMLOCK | SQLITE_IOERR_SHMMAP)
 }
 
 fn create_private_staging_dir() -> std::io::Result<PathBuf> {
@@ -149,27 +195,90 @@ fn copy_staged_file(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub(super) async fn open_snapshot(path: &Path, foreign_keys: bool) -> Result<(SnapshotGuard, SqliteConnection), sqlx::Error> {
-    if !has_nonempty_wal(path) {
-        let options = SqliteConnectOptions::new().filename(path).create_if_missing(false).read_only(true).immutable(true).foreign_keys(foreign_keys);
-        let connection = SqliteConnection::connect_with(&options).await?;
-        return Ok((SnapshotGuard { dir: None }, connection));
+async fn open_readonly_probed(path: &Path, foreign_keys: bool) -> Result<SqliteConnection, sqlx::Error> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(false)
+        .read_only(true)
+        .busy_timeout(super::sqlite::BUSY_TIMEOUT)
+        .foreign_keys(foreign_keys);
+    let mut connection = SqliteConnection::connect_with(&options).await?;
+    if let Err(error) = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM sqlite_master").fetch_one(&mut connection).await {
+        let _ = connection.close().await;
+        return Err(error);
     }
+    Ok(connection)
+}
+
+async fn stage_and_open(path: &Path, sidecar_suffix: Option<&str>, foreign_keys: bool) -> Result<Snapshot, sqlx::Error> {
     let dir = create_private_staging_dir()?;
     let guard = SnapshotGuard { dir: Some(dir.clone()) };
     let staged_db = dir.join("source.db");
     copy_staged_file(path, &staged_db)?;
-    copy_staged_file(&wal_path_of(path), &wal_path_of(&staged_db))?;
+    if let Some(suffix) = sidecar_suffix {
+        copy_staged_file(&sidecar_path(path, suffix), &sidecar_path(&staged_db, suffix))?;
+    }
     let options = SqliteConnectOptions::new().filename(&staged_db).create_if_missing(false).foreign_keys(foreign_keys);
     let connection = SqliteConnection::connect_with(&options).await?;
-    Ok((guard, connection))
+    Ok(Snapshot { connection, guard })
+}
+
+async fn open_snapshot(path: &Path, foreign_keys: bool) -> Result<Snapshot, sqlx::Error> {
+    let real_path = std::fs::canonicalize(path)?;
+    let wal = sidecar_path(&real_path, "-wal");
+    let shm = sidecar_path(&real_path, "-shm");
+    let journal = sidecar_path(&real_path, "-journal");
+    let has_shm = shm.exists();
+    let has_wal = has_nonempty_file(&wal);
+    let has_journal = has_nonempty_file(&journal);
+    if has_shm {
+        return match open_readonly_probed(&real_path, foreign_keys).await {
+            Ok(connection) => Ok(Snapshot::direct(connection)),
+            Err(error) if is_readonly_open_error(&error) => stage_and_open(&real_path, has_wal.then_some("-wal"), foreign_keys).await,
+            Err(error) => Err(error),
+        };
+    }
+    if has_wal {
+        return stage_and_open(&real_path, Some("-wal"), foreign_keys).await;
+    }
+    if has_journal {
+        return match open_readonly_probed(&real_path, foreign_keys).await {
+            Ok(connection) => Ok(Snapshot::direct(connection)),
+            Err(error) if is_readonly_open_error(&error) => stage_and_open(&real_path, Some("-journal"), foreign_keys).await,
+            Err(error) => Err(error),
+        };
+    }
+    if is_wal_header(&real_path) {
+        let options = SqliteConnectOptions::new().filename(&real_path).create_if_missing(false).read_only(true).immutable(true).foreign_keys(foreign_keys);
+        let connection = SqliteConnection::connect_with(&options).await?;
+        return Ok(Snapshot::direct(connection));
+    }
+    open_readonly_probed(&real_path, foreign_keys).await.map(Snapshot::direct)
+}
+
+pub(super) async fn with_snapshot<T, E, F>(path: &Path, foreign_keys: bool, work: F) -> Result<T, E>
+where
+    E: From<sqlx::Error>,
+    F: for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<T, E>>,
+{
+    let mut snapshot = open_snapshot(path, foreign_keys).await?;
+    let outcome = work(&mut snapshot.connection).await;
+    let closed = snapshot.close().await;
+    match (outcome, closed) {
+        (Ok(value), Ok(())) => Ok(value),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error.into()),
+    }
 }
 
 pub async fn verify_database(path: &Path) -> Result<Verified, CheckError> {
-    let (_guard, mut connection) = open_snapshot(path, true).await?;
-    let mut snapshot = connection.begin().await?;
-    let verified = verify_in(&mut snapshot).await?;
-    snapshot.commit().await?;
-    connection.close().await?;
-    Ok(verified)
+    with_snapshot(path, true, |connection| {
+        Box::pin(async move {
+            let mut snapshot = connection.begin().await?;
+            let verified = verify_in(&mut snapshot).await?;
+            snapshot.commit().await?;
+            Ok(verified)
+        })
+    })
+    .await
 }

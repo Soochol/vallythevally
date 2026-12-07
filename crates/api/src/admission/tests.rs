@@ -505,6 +505,7 @@ async fn login_start_returns_html_even_under_global_ip_limit_and_all_internal_ro
     ] {
         let tunneled = server.request(method.clone(), path).bearer_auth(TOKEN).header(IP_HEADER, "203.0.113.9").send().await.unwrap();
         assert_eq!(tunneled.status(), 404, "{method} {path}");
+        assert_eq!(tunneled.headers().get("cache-control").and_then(|value| value.to_str().ok()), Some("no-store"), "{method} {path}");
     }
     for _ in 0..50 {
         assert_eq!(server.visit_as("/v1/ticket-key", "203.0.113.55").await.status(), 200);
@@ -574,4 +575,88 @@ async fn head_login_requests_share_the_per_ip_login_budget() {
         assert_eq!(server.request(Method::HEAD, "/v1/auth/google/callback").header(IP_HEADER, "203.0.113.77").send().await.unwrap().status(), 400);
     }
     assert_eq!(server.request(Method::HEAD, "/v1/auth/google/callback").header(IP_HEADER, "203.0.113.77").send().await.unwrap().status(), 429);
+}
+
+#[tokio::test]
+async fn opening_signup_with_a_stored_cap_of_a_hundred_or_more_is_refused_before_legal_ready() {
+    let server = server(Some(behind_ingress(false))).await;
+    server
+        .store
+        .set_signup_settings(crate::store::SignupSettings { gate: crate::store::SignupGate::Paused, max_accounts: Some(250) }, START_MS / 1000)
+        .await
+        .unwrap();
+    assert_eq!(code_of(server.operator(json!({"signup": "open"})).await).await, (409, "legal_not_ready".to_owned()));
+    assert_eq!(server.operator(json!({"signup": "paused"})).await.status(), 200);
+    assert_eq!(server.operator(json!({"signup": "open", "maxAccounts": 50})).await.status(), 200);
+}
+
+#[tokio::test]
+async fn blocked_tier_precedes_new_account_wait_and_circuit_breaker_on_both_get_and_post() {
+    struct AlwaysFails;
+    impl Provider for AlwaysFails {
+        fn ask<'a>(&'a self, _body: &'a Value) -> BoxFuture<'a, Result<Reply, ProviderFailure>> {
+            Box::pin(async { Err(ProviderFailure::Rejected { status: 500, retry_after_secs: None }) })
+        }
+    }
+
+    let idp_clock = Arc::new(account_server::ManualClock::new(account_server::UnixSeconds(START_MS / 1000)));
+    let idp = FakeIdp::start(ClientCredentials { id: "google-client".into(), secret: "google-secret".into() }, ClientCredentials { id: "naver-client".into(), secret: "naver-secret".into() }, idp_clock).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let config = ApiConfig {
+        public_url: PublicUrl::parse(&base).unwrap(),
+        google: Some(GoogleConfig {
+            client_id: "google-client".into(),
+            client_secret: Secret::new("google-secret"),
+            authorize_url: IdpUrl::parse(&idp.url("/google/authorize")).unwrap(),
+            token_url: IdpUrl::parse(&idp.url("/google/token")).unwrap(),
+        }),
+        naver: None,
+        cells: CellPlan::new(1, 10).unwrap(),
+        max_accounts: 10,
+        pending_login_limit: 100,
+        vault_origin: Some(VAULT.to_owned()),
+        internal_token: Some(Secret::new(TOKEN)),
+        catalog_editors: HashSet::new(),
+        catalog_token: None,
+        accumulate: crate::settings::ScheduledRuns::Off,
+        gateway_tickets: GatewayTickets::On,
+    };
+    let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let folder = tempfile::Builder::new().prefix("api-blocked-assist-").tempdir_in(scratch).unwrap();
+    let store = Store::sqlite(&folder.path().join("api.db"), GroupCommit::On { wait: std::time::Duration::ZERO }).await.unwrap();
+    let clock = Arc::new(ManualClock::new(START_MS));
+    let signer = TicketSigner::from_seed(&[7; 32]).unwrap();
+    let mut assist_config = AssistConfig::default();
+    assist_config.settings.key = Some(server::config::Secret::new("sk-ant-synthetic".to_owned()));
+    assist_config.settings.min_interval_secs = 0;
+    assist_config.min_account_age_secs = 3_600;
+    assist_config.breaker_failures = 1;
+    assist_config.breaker_cooldown_secs = 600;
+    let assist = Assist::with_provider(assist_config, Some(Arc::new(AlwaysFails)), clock.clone());
+    let extras = crate::Extras { reads: None, gateway: None, shutdown: tokio::sync::watch::channel(false).1, assist, connector: Some(Arc::new(SubjectIsToken)) };
+    let app = crate::router_with_assist(config, store.clone(), signer, clock.clone(), extras);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let server = Server { base, clock, store, idp, http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap(), _folder: folder };
+
+    let alice = server.cookie("alice").await;
+    let alice_id = server.account(&alice).await.to_base64url();
+    assert_eq!(server.set_ai_limits(json!({"account": alice_id, "tier": "blocked"})).await.status(), 204);
+
+    let get_early: Value = server.request(Method::GET, "/api/script/assist").header("cookie", &alice).send().await.unwrap().json().await.unwrap();
+    assert_eq!((get_early["availability"].as_str(), get_early["retryAt"].is_null(), get_early["usage"].is_null()), (Some("blocked"), true, true), "{get_early}");
+    let (post_status, post_early) = server.ask(&alice).await;
+    assert_eq!((post_status, post_early["code"].as_str(), post_early["retryAt"].is_null()), (403, Some("ai_blocked"), true), "{post_early}");
+
+    let bob = server.cookie("bob").await;
+    server.clock.advance_ms(3_600 * 1000);
+    let _ = server.ask(&bob).await;
+    let bob_status: Value = server.request(Method::GET, "/api/script/assist").header("cookie", &bob).send().await.unwrap().json().await.unwrap();
+    assert_eq!(bob_status["availability"], "upstreamPaused", "{bob_status}");
+
+    let get_paused: Value = server.request(Method::GET, "/api/script/assist").header("cookie", &alice).send().await.unwrap().json().await.unwrap();
+    assert_eq!((get_paused["availability"].as_str(), get_paused["retryAt"].is_null()), (Some("blocked"), true), "{get_paused}");
+    let (post_status, post_paused) = server.ask(&alice).await;
+    assert_eq!((post_status, post_paused["code"].as_str(), post_paused["retryAt"].is_null()), (403, Some("ai_blocked"), true), "{post_paused}");
 }

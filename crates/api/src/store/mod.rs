@@ -79,13 +79,6 @@ pub struct PendingLogin {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccountSlot {
-    Existing(AccountId),
-    Created(AccountId),
-    Full,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdentityEntry {
     Existing(AccountId),
     Created(AccountId),
@@ -262,6 +255,7 @@ pub enum SignatureMark {
 pub enum VaultBlobWrite {
     Written,
     Conflict(Option<VaultBlobView>),
+    AccountNotFound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -530,10 +524,6 @@ impl Store {
         dispatch!(self.set_signup_settings(settings, now))
     }
 
-    pub async fn record_terms_acceptance(&self, account: AccountId, version: &TermsVersion, now: i64) -> Result<bool, sqlx::Error> {
-        dispatch!(self.record_terms_acceptance(account, version, now))
-    }
-
     pub async fn terms_acceptance(&self, account: AccountId) -> Result<Option<TermsAcceptance>, sqlx::Error> {
         dispatch!(self.terms_acceptance(account))
     }
@@ -548,10 +538,6 @@ impl Store {
 
     pub async fn take_pending_login(&self, provider: LoginProvider, idp_state: &str, browser_secret: &str, now: i64) -> Result<Option<PendingLogin>, sqlx::Error> {
         dispatch!(self.take_pending_login(provider, idp_state, browser_secret, now))
-    }
-
-    pub async fn account_for_identity(&self, provider: LoginProvider, subject: &str, now: i64, max_accounts: u32) -> Result<AccountSlot, sqlx::Error> {
-        dispatch!(self.account_for_identity(provider, subject, now, max_accounts))
     }
 
     pub async fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> Result<IdentityEntry, sqlx::Error> {

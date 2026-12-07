@@ -498,8 +498,11 @@ impl AccumulateScheduler {
     async fn run_account(&self, account: AccountId, rules: Vec<SignedAccumulateRule>, now_ms: i64, minute: u32, run_date: &str) -> Result<Vec<(AccountId, AccumulateRunRecord)>, sqlx::Error> {
         let mut recorded = Vec::new();
         for signed in rules {
-            if let Some(record) = self.run_one(account, signed, now_ms, minute, run_date).await? {
-                recorded.push(record);
+            match self.run_one(account, signed, now_ms, minute, run_date).await {
+                Ok(Some(record)) => recorded.push(record),
+                Ok(None) => {}
+                Err(sqlx::Error::Database(database)) if database.message().contains("account_closing") => break,
+                Err(error) => return Err(error),
             }
         }
         Ok(recorded)

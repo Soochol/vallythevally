@@ -2,7 +2,7 @@ use super::ai::AiQuotaKey;
 use super::sqlite_new_file::private_file;
 use super::sqlite_stats::StorageStats;
 use super::sqlite_writer::{Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
-use super::{AccountProfile, AccountSlot, AccumulateClaim, CHANGE_CHANNEL_CAPACITY, CellSlot, ChangeSignal, ClaimOrigin, ClaimOutcome, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, least_loaded_cell, session_expired};
+use super::{AccountProfile, AccumulateClaim, CHANGE_CHANNEL_CAPACITY, CellSlot, ChangeSignal, ClaimOrigin, ClaimOutcome, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::secrets::{Secret, random_bytes, sha256};
 use contract::accumulate::{AccumulatePlan, AccumulateRunRecord};
@@ -202,43 +202,6 @@ impl SqliteStore {
         .await
     }
 
-    pub async fn account_for_identity(&self, provider: LoginProvider, subject: &str, now: i64, max_accounts: u32) -> Result<AccountSlot, sqlx::Error> {
-        const FIND: &str = "SELECT account_id FROM identities WHERE provider = $1 AND subject = $2";
-        let existing: Option<Vec<u8>> = sqlx::query_scalar(FIND).bind(provider.as_str()).bind(subject).fetch_optional(&self.readers).await?;
-        if let Some(account) = existing.and_then(account_id) {
-            return Ok(AccountSlot::Existing(account));
-        }
-        let subject = subject.to_owned();
-        self.synced(move |connection| {
-            Box::pin(async move {
-                let existing: Option<Vec<u8>> = sqlx::query_scalar(FIND).bind(provider.as_str()).bind(&subject).fetch_optional(&mut *connection).await?;
-                if let Some(account) = existing.and_then(account_id) {
-                    return Ok(Verdict::Commit(AccountSlot::Existing(account)));
-                }
-                let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts").fetch_one(&mut *connection).await?;
-                if accounts >= i64::from(max_accounts) {
-                    return Ok(Verdict::Commit(AccountSlot::Full));
-                }
-                let account = AccountId::from_bytes(random_bytes());
-                sqlx::query("INSERT INTO accounts (id, provider, created_at, ai_quota_key) VALUES ($1, $2, $3, $4)")
-                    .bind(account.as_bytes().as_slice())
-                    .bind(provider.as_str())
-                    .bind(now)
-                    .bind(AiQuotaKey::derive(provider, &subject).as_bytes().as_slice())
-                    .execute(&mut *connection)
-                    .await?;
-                sqlx::query("INSERT INTO identities (provider, subject, account_id) VALUES ($1, $2, $3)")
-                    .bind(provider.as_str())
-                    .bind(&subject)
-                    .bind(account.as_bytes().as_slice())
-                    .execute(&mut *connection)
-                    .await?;
-                Ok(Verdict::Commit(AccountSlot::Created(account)))
-            })
-        })
-        .await
-    }
-
     pub async fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> Result<IdentityEntry, sqlx::Error> {
         const FIND: &str = "SELECT i.account_id FROM identities i WHERE i.provider = $1 AND i.subject = $2 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = i.account_id)";
         let existing: Option<Vec<u8>> = sqlx::query_scalar(FIND).bind(provider.as_str()).bind(subject).fetch_optional(&self.readers).await?;
@@ -317,23 +280,6 @@ impl SqliteStore {
                     .execute(&mut *connection)
                     .await?;
                 Ok(Verdict::Commit(()))
-            })
-        })
-        .await
-    }
-
-    pub async fn record_terms_acceptance(&self, account: AccountId, version: &TermsVersion, now: i64) -> Result<bool, sqlx::Error> {
-        let version = version.as_str().to_owned();
-        self.synced(move |connection| {
-            Box::pin(async move {
-                let recorded = sqlx::query("UPDATE accounts SET terms_version = $2, terms_accepted_at = $3 WHERE id = $1 AND terms_version IS NULL")
-                    .bind(account.as_bytes().as_slice())
-                    .bind(version)
-                    .bind(now)
-                    .execute(&mut *connection)
-                    .await?
-                    .rows_affected();
-                Ok(Verdict::Commit(recorded == 1))
             })
         })
         .await
@@ -517,8 +463,11 @@ impl SqliteStore {
         self.synced(move |connection| {
             Box::pin(async move {
                 let id = account.as_bytes().as_slice();
+                if !active_account_in(connection, id).await? {
+                    return Ok(Verdict::Rollback(VaultBlobWrite::AccountNotFound));
+                }
                 let written = if read == 0 {
-                    sqlx::query("INSERT INTO vault_blobs (account_id, version, blob, updated_at_ms) SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $1) ON CONFLICT (account_id) DO NOTHING")
+                    sqlx::query("INSERT INTO vault_blobs (account_id, version, blob, updated_at_ms) VALUES ($1, $2, $3, $4) ON CONFLICT (account_id) DO NOTHING")
                         .bind(id)
                         .bind(version)
                         .bind(body)
@@ -542,6 +491,9 @@ impl SqliteStore {
         self.synced(move |connection| {
             Box::pin(async move {
                 let id = account.as_bytes().as_slice();
+                if !active_account_in(connection, id).await? {
+                    return Ok(Verdict::Rollback(VaultBlobWrite::AccountNotFound));
+                }
                 let deleted = sqlx::query("DELETE FROM vault_blobs WHERE account_id = $1 AND version = $2").bind(id).bind(read).execute(&mut *connection).await?.rows_affected();
                 let outcome = if deleted == 1 { VaultBlobWrite::Written } else { VaultBlobWrite::Conflict(vault_blob_in(connection, id).await?) };
                 Ok(Verdict::Commit(outcome))
@@ -629,7 +581,7 @@ impl SqliteStore {
         let (rule_id, run_date) = (rule_id.to_owned(), run_date.to_owned());
         self.synced(move |connection| {
             Box::pin(async move {
-                let deleted = sqlx::query("DELETE FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND origin = 'app' AND NOT EXISTS (SELECT 1 FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3)")
+                let deleted = sqlx::query("DELETE FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND origin = 'app' AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = $1) AND NOT EXISTS (SELECT 1 FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3)")
                     .bind(account.as_bytes().as_slice())
                     .bind(&rule_id)
                     .bind(&run_date)
@@ -643,12 +595,12 @@ impl SqliteStore {
     }
 
     pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
-        let found: Option<i64> = sqlx::query_scalar("SELECT at_ms FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3").bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.readers).await?;
+        let found: Option<i64> = sqlx::query_scalar("SELECT at_ms FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = $1)").bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.readers).await?;
         Ok(found.is_some())
     }
 
     pub async fn accumulate_runs(&self, account: AccountId, limit: usize) -> Result<Vec<AccumulateRunRecord>, sqlx::Error> {
-        let rows = sqlx::query("SELECT rule_id, run_date, at_ms, reply FROM accumulate_runs WHERE account_id = $1 ORDER BY at_ms DESC, rule_id DESC LIMIT $2")
+        let rows = sqlx::query("SELECT rule_id, run_date, at_ms, reply FROM accumulate_runs WHERE account_id = $1 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = $1) ORDER BY at_ms DESC, rule_id DESC LIMIT $2")
             .bind(account.as_bytes().as_slice())
             .bind(i64::try_from(limit).unwrap_or(i64::MAX))
             .fetch_all(&self.readers)
@@ -742,7 +694,7 @@ impl SqliteStore {
     }
 }
 
-const CLAIMED_PLAN: &str = "SELECT plan, origin FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3";
+const CLAIMED_PLAN: &str = "SELECT plan, origin FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = $1)";
 const ASSIGNED_CELL: &str = "SELECT cell FROM account_cells WHERE account_id = $1";
 
 fn decode_accumulate_claim(row: &SqliteRow) -> Result<AccumulateClaim, sqlx::Error> {
@@ -760,6 +712,13 @@ fn stored_lease(row: &SqliteRow) -> Result<StoredLease, sqlx::Error> {
 fn vault_blob_view(row: &SqliteRow) -> Result<VaultBlobView, sqlx::Error> {
     let blob = serde_json::from_str(row.get::<&str, _>("blob")).map_err(decode_error)?;
     Ok(VaultBlobView { blob, updated_at_ms: row.get("updated_at_ms") })
+}
+
+async fn active_account_in(connection: &mut SqliteConnection, account: &[u8]) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = id))")
+        .bind(account)
+        .fetch_one(connection)
+        .await
 }
 
 async fn vault_blob_in(connection: &mut SqliteConnection, account: &[u8]) -> Result<Option<VaultBlobView>, sqlx::Error> {

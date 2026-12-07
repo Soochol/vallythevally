@@ -308,6 +308,10 @@ CREATE TABLE service_settings (
     updated_at INTEGER NOT NULL
 ) STRICT;
 
+CREATE TRIGGER accounts_no_update_closing BEFORE UPDATE ON accounts
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
 CREATE TRIGGER identities_no_insert_closing BEFORE INSERT ON identities
 WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
 BEGIN SELECT RAISE(ABORT, 'account_closing'); END;

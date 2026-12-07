@@ -1,13 +1,8 @@
 mod common;
 
-use api::store::{AccountSlot, SignupGate, SignupSettings, TERMS_VERSION_MAX_CHARS, TermsAcceptance, TermsVersion};
+use api::store::{IdentityEntry, SignupGate, SignupSettings, TERMS_VERSION_MAX_CHARS, TermsAcceptance, TermsVersion};
 use common::TestStore;
 use contract::session::LoginProvider;
-
-async fn account(store: &TestStore, subject: &str, now: i64) -> contract::ticket::AccountId {
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, subject, now, 10).await.unwrap() else { panic!("새 계정이어야 한다") };
-    account
-}
 
 async fn walk_signup_and_terms(store: TestStore) {
     assert_eq!(store.signup_settings().await.unwrap(), SignupSettings { gate: SignupGate::Open, max_accounts: None });
@@ -17,22 +12,21 @@ async fn walk_signup_and_terms(store: TestStore) {
     }
 
     assert_eq!(store.account_count().await.unwrap(), 0);
-    let first = account(&store, "first", 100).await;
-    let second = account(&store, "second", 200).await;
+    let version = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(first) = store.enter_identity(LoginProvider::Google, "first", 100, 10, &version).await.unwrap() else { panic!("새 계정이어야 한다") };
+    let IdentityEntry::Created(second) = store.enter_identity(LoginProvider::Google, "second", 200, 10, &version).await.unwrap() else { panic!("새 계정이어야 한다") };
     assert_eq!(store.account_count().await.unwrap(), 2);
     assert_eq!(store.account_created_at(first).await.unwrap(), Some(100));
 
-    assert_eq!(store.terms_acceptance(first).await.unwrap(), None);
-    let version = TermsVersion::parse("2026-12-07").unwrap();
-    assert!(store.record_terms_acceptance(first, &version, 300).await.unwrap());
-    assert!(!store.record_terms_acceptance(first, &TermsVersion::parse("2027-01-01").unwrap(), 400).await.unwrap());
-    assert_eq!(store.terms_acceptance(first).await.unwrap(), Some(TermsAcceptance { version: version.clone(), accepted_at: 300 }));
-    assert_eq!(store.terms_acceptance(second).await.unwrap(), None);
+    let later = TermsVersion::parse("2027-01-01").unwrap();
+    assert_eq!(store.enter_identity(LoginProvider::Google, "first", 400, 10, &later).await.unwrap(), IdentityEntry::Existing(first));
+    assert_eq!(store.terms_acceptance(first).await.unwrap(), Some(TermsAcceptance { version: version.clone(), accepted_at: 100 }));
+    assert_eq!(store.terms_acceptance(second).await.unwrap(), Some(TermsAcceptance { version: version.clone(), accepted_at: 200 }));
 
     store.delete_account(first).await.unwrap();
     assert_eq!(store.account_count().await.unwrap(), 1);
     assert_eq!(store.account_created_at(first).await.unwrap(), None);
-    assert!(!store.record_terms_acceptance(first, &version, 500).await.unwrap());
+    assert_eq!(store.terms_acceptance(first).await.unwrap(), None);
 }
 
 #[tokio::test]

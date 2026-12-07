@@ -2,7 +2,7 @@ mod common;
 
 use api::config::CellPlan;
 use api::documents::Mutation;
-use api::store::{AccountSlot, AccumulateClaim, CatalogPublisher, CheckError, ClaimOrigin, MigrateError, NewOrderIntent, OrderIntentOutcome, SignupGate, SignupSettings, Store, StoredLease, TermsVersion, migrate_postgres, verify_copy, verify_database};
+use api::store::{AccumulateClaim, CatalogPublisher, CheckError, ClaimOrigin, IdentityEntry, MigrateError, NewOrderIntent, OrderIntentOutcome, SignupGate, SignupSettings, Store, StoredLease, TermsVersion, migrate_postgres, verify_copy, verify_database};
 use common::{GROUP_COMMIT, TestStore};
 use contract::SymbolCode;
 use contract::accumulate::{AccumulatePlan, AccumulateRuleId, AccumulateRunRecord, AccumulateRunReply, AccumulateSkip};
@@ -41,7 +41,8 @@ fn order(key: &str, broker_account: &str) -> NewOrderIntent {
 }
 
 async fn account(store: &Store, subject: &str) -> AccountId {
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, subject, 1, 10).await.unwrap() else { panic!("새 계정이어야 한다") };
+    let terms = TermsVersion::parse("2027-01-01").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, subject, 181, 10, &terms).await.unwrap() else { panic!("새 계정이어야 한다") };
     account
 }
 
@@ -75,7 +76,6 @@ async fn seeded() -> Option<Source> {
     store.publish_heatmap_catalog(0, themes("t-1"), None, CatalogPublisher::Cli, 170).await.unwrap();
     store.publish_heatmap_catalog(1, themes("t-2"), Some("둘째".to_owned()), CatalogPublisher::Session { account: account_id, device_key: None }, 171).await.unwrap();
     store.set_signup_settings(SignupSettings { gate: SignupGate::Paused, max_accounts: Some(500) }, 180).await.unwrap();
-    store.record_terms_acceptance(account_id, &TermsVersion::parse("2027-01-01").unwrap(), 181).await.unwrap();
     let owner = account_id.as_bytes().as_slice();
     sqlx::query("INSERT INTO pending_logins (idp_state, provider, browser_hash, nonce, idp_code_verifier, expires_at) VALUES ('state', 'google', $1, 'nonce', 'verifier', 999)").bind([5u8; 32].as_slice()).execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO device_keys (account_id, fingerprint, public_key, registered_at_ms) VALUES ($1, $2, $3, 190)").bind(owner).bind([3u8; 32].as_slice()).bind([4u8; 65].as_slice()).execute(&pool).await.unwrap();

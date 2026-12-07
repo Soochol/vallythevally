@@ -187,6 +187,8 @@ impl Server {
                 None => tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),
             };
             runtime.block_on(async move {
+                let state_to_stop: Arc<std::sync::OnceLock<Arc<server::http::AppState>>> = Arc::new(std::sync::OnceLock::new());
+                let publish_state = state_to_stop.clone();
                 tokio::select! {
                     _ = stopped => {},
                     () = cancelled.notified() => {},
@@ -205,6 +207,7 @@ impl Server {
             let adapters = server::app::Adapters { kiwoom: transport.transport(), kis, kis_feed, stream, kiwoom_spacing: Some(millis("KIWOOM_SEND_SPACING_MILLIS")) };
             let started = server::app::start(&config, &instance, adapters).await.unwrap();
             let state = started.state.clone();
+            let _ = publish_state.set(state.clone());
             let mut background = tokio::task::JoinSet::new();
             publish.set(Control { link: state.link.clone(), runtime: tokio::runtime::Handle::current(), clock: state.clock.clone(), keys: state.keys.clone(), screener: state.screener.clone() }).ok();
             if value("VALLY_KIWOOM_CONNECT") == Some("start") {
@@ -224,6 +227,10 @@ impl Server {
             let app = started.router;
             axum::serve(listener, app).await.unwrap();
                     } => {},
+                }
+                if let Some(state) = state_to_stop.get() {
+                    state.begin_shutdown();
+                    let _ = tokio::time::timeout(Duration::from_secs(5), state.db.close()).await;
                 }
             });
         });
