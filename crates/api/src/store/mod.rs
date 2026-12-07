@@ -32,7 +32,7 @@ pub use gateway_drain::{GATEWAY_EVENT_TYPES, GatewayDrain};
 pub(crate) use gateway_drain::is_gateway_event;
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
-pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome};
+pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
 pub use postgres::PgStore;
 
 pub const PENDING_LOGIN_SECONDS: i64 = 10 * 60;
@@ -615,6 +615,10 @@ impl Store {
 
     pub async fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
         dispatch!(self.record_order_result(account, device_key, key, result, at_ms))
+    }
+
+    pub async fn mark_order_send_started(&self, account: AccountId, key: &IdempotencyKey, at_ms: i64) -> Result<OrderSendStartOutcome, sqlx::Error> {
+        dispatch!(self.mark_order_send_started(account, key, at_ms))
     }
 
     pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {

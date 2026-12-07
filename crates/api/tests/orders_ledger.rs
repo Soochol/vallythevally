@@ -4,7 +4,7 @@ use common::{Browser, Device, Harness, INTERNAL_TOKEN};
 use contract::audit::{AuditEvent, AuditPage, GatewayAuditRecord, OrderAuditOrigin, OrderAuditResult, OrderResolvedBy};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, SignedOrder, SignedOrderResolution};
 use contract::key_owner::{KeyOwnerBeatReply, KeyOwnerClaim, KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace};
-use contract::orders_user::{OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpenList, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerView, OrderResultLedgerReply};
+use contract::orders_user::{OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpenList, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
 use contract::session::SessionView;
 use contract::ticket::AccountId;
 use contract::{Broker, SymbolCode};
@@ -84,6 +84,11 @@ impl Seat {
         self.browser.post("/v1/orders/result?ledger=1", &body).await
     }
 
+    async fn send_started(&mut self, key_text: &str) -> reqwest::Response {
+        let body = serde_json::to_string(&OrderSendStartRequest { idempotency_key: key(key_text) }).unwrap();
+        self.browser.post("/v1/orders/send-started", &body).await
+    }
+
     async fn ledger(&mut self, asked: &str) -> reqwest::Response {
         let url = format!("{}/v1/orders/ledger?results={asked}", self.browser.base);
         self.browser.get(&url).await
@@ -130,6 +135,16 @@ async fn refusal(response: reqwest::Response) -> (u16, OrderLedgerRefusal) {
 
 fn open_keys(open: &[contract::orders_user::OrderIntentOpen]) -> Vec<&str> {
     open.iter().map(|order| order.idempotency_key.as_str()).collect()
+}
+
+fn marks(open: &[contract::orders_user::OrderIntentOpen]) -> Vec<(&str, bool)> {
+    open.iter().map(|order| (order.idempotency_key.as_str(), order.send_started)).collect()
+}
+
+async fn error_code(response: reqwest::Response) -> (u16, String) {
+    let status = response.status().as_u16();
+    let body: contract::session::ApiErrorBody = response.json().await.unwrap();
+    (status, body.code)
 }
 
 async fn post_gateway_audit(harness: &Harness, account: AccountId, event: AuditEvent) {
@@ -414,3 +429,80 @@ async fn the_key_owner_beat_reports_the_ledger_version() {
     let again: KeyOwnerBeatReply = seat.browser.post("/v1/key-owners/beat", &beat_body).await.json().await.unwrap();
     assert_eq!(again.order_version, expired.order_version);
 }
+
+#[tokio::test]
+async fn the_first_send_start_mark_shows_on_the_open_row_and_moves_the_version_once() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-send-started").await;
+    let recorded = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    assert_eq!(marks(&recorded.ledger.open), vec![("order-key-000000001", false)]);
+
+    assert_eq!(seat.send_started("order-key-000000001").await.status(), 204);
+    let marked = seat.view("").await;
+    assert_eq!(marks(&marked.open), vec![("order-key-000000001", true)]);
+    assert_eq!(marked.version, recorded.ledger.version + 1);
+    assert_eq!(seat.unresolved().await.orders, marked.open);
+
+    assert_eq!(seat.send_started("order-key-000000001").await.status(), 204);
+    assert_eq!(seat.view("").await.version, marked.version, "반복 표시는 버전을 올리지 않는다");
+
+    let duplicate = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    assert_eq!(marks(&duplicate.ledger.open), vec![("order-key-000000001", true)]);
+}
+
+#[tokio::test]
+async fn a_send_start_mark_is_refused_for_a_missing_closed_or_expired_row() {
+    let harness = Harness::start().await;
+    let mut owner = seat(&harness, "ledger-send-refused").await;
+    assert_eq!(error_code(owner.send_started("order-key-000000001").await).await, (404, "order_intent_not_found".to_owned()));
+
+    intent_reply(owner.intent(&harness, place(1), "order-key-000000001").await).await;
+    let mut stranger = seat(&harness, "ledger-send-stranger").await;
+    assert_eq!(error_code(stranger.send_started("order-key-000000001").await).await.0, 404, "남의 계좌 행은 없는 행이다");
+    assert_eq!(marks(&owner.view("").await.open), vec![("order-key-000000001", false)]);
+
+    let confirmed = result_reply(owner.confirm(&harness, "order-key-000000001").await).await;
+    assert_eq!(error_code(owner.send_started("order-key-000000001").await).await, (409, "order_intent_closed".to_owned()), "닫은 행에는 보냄을 시작할 수 없다");
+    assert_eq!(owner.view("").await.version, confirmed.ledger.version);
+
+    let place_row = intent_reply(owner.intent(&harness, place(1), "order-key-000000002").await).await;
+    intent_reply(owner.intent(&harness, cancel(), "order-key-000000003").await).await;
+    harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS + 1_000);
+    assert_eq!(error_code(owner.send_started("order-key-000000002").await).await, (409, "order_intent_closed".to_owned()));
+    assert_eq!(error_code(owner.send_started("order-key-000000003").await).await, (409, "order_intent_closed".to_owned()));
+    let expired = owner.view("").await;
+    assert!(expired.open.is_empty());
+    assert_eq!(expired.version, place_row.ledger.version + 2, "취소 의도와 Place 만료만 버전을 올린다");
+}
+
+#[tokio::test]
+async fn a_row_the_gateway_opened_is_born_with_the_send_start_mark() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-send-gateway").await;
+    post_gateway_audit(&harness, seat.account, AuditEvent::OrderIntent { idempotency_key: key("order-key-000000009"), command: place(5) }).await;
+    let opened = seat.view("").await;
+    assert_eq!(marks(&opened.open), vec![("order-key-000000009", true)]);
+    assert_eq!(seat.send_started("order-key-000000009").await.status(), 204);
+    assert_eq!(seat.view("").await.version, opened.version);
+}
+
+#[tokio::test]
+async fn the_send_start_route_wants_a_session_a_known_origin_and_the_exact_body() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-send-guard").await;
+    intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    let body = serde_json::json!({ "idempotencyKey": "order-key-000000001" }).to_string();
+    assert_eq!(harness.browser().post("/v1/orders/send-started", &body).await.status(), 401);
+    let evil = seat.browser.send_from(reqwest::Method::POST, "/v1/orders/send-started", &body, "https://attacker.example").await;
+    assert_eq!(evil.status(), 403);
+    let extra = serde_json::json!({ "idempotencyKey": "order-key-000000001", "atMs": 1 }).to_string();
+    assert_eq!(seat.browser.post("/v1/orders/send-started", &extra).await.status(), 400);
+    assert_eq!(marks(&seat.view("").await.open), vec![("order-key-000000001", false)]);
+
+    let allowed = seat.browser.send_from(reqwest::Method::POST, "/v1/orders/send-started", &body, common::VAULT_ORIGIN).await;
+    assert_eq!(allowed.status(), 204);
+    assert_eq!(allowed.headers()["access-control-allow-origin"], common::VAULT_ORIGIN);
+    assert_eq!(allowed.headers()["access-control-allow-credentials"], "true");
+    assert_eq!(marks(&seat.view("").await.open), vec![("order-key-000000001", true)]);
+}
+

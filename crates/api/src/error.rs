@@ -104,6 +104,10 @@ impl ApiError {
         Self::new(StatusCode::NOT_FOUND, "order_intent_not_found", "기록된 주문 의도가 없습니다")
     }
 
+    pub const fn order_intent_closed() -> Self {
+        Self::new(StatusCode::CONFLICT, "order_intent_closed", "이미 닫혔거나 만료된 주문이라 보내지 않습니다")
+    }
+
     pub const fn result_conflict() -> Self {
         Self::new(StatusCode::CONFLICT, "result_conflict", "이 주문에는 다른 결과가 이미 기록되어 있습니다")
     }

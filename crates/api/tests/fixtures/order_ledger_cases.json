@@ -90,6 +90,7 @@
             "open": [
               "ledger-case-a-0001"
             ],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -132,6 +133,7 @@
             "open": [
               "ledger-case-a-0001"
             ],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -191,6 +193,7 @@
               "ledger-case-a-0001",
               "ledger-case-c-0001"
             ],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -227,6 +230,7 @@
           "expect": {
             "version": 2,
             "open": [],
+            "sendStarted": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "accepted",
@@ -255,6 +259,7 @@
             "open": [
               "ledger-case-b-0001"
             ],
+            "sendStarted": [],
             "results": {},
             "claimed": [
               "0000901"
@@ -313,6 +318,7 @@
           "expect": {
             "version": 2,
             "open": [],
+            "sendStarted": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "refused",
@@ -445,6 +451,7 @@
           "expect": {
             "version": 9,
             "open": [],
+            "sendStarted": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "resolved",
@@ -510,6 +517,7 @@
             "open": [
               "ledger-case-a-0001"
             ],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -533,6 +541,7 @@
           "expect": {
             "version": 2,
             "open": [],
+            "sendStarted": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "accepted",
@@ -593,6 +602,7 @@
           "expect": {
             "version": 3,
             "open": [],
+            "sendStarted": [],
             "results": {
               "ledger-case-d-0001": {
                 "result": "unknown"
@@ -625,6 +635,7 @@
           "expect": {
             "version": 0,
             "open": [],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -651,6 +662,7 @@
             "open": [
               "ledger-case-a-0001"
             ],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -662,6 +674,7 @@
           "expect": {
             "version": 2,
             "open": [],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -673,6 +686,7 @@
           "expect": {
             "version": 2,
             "open": [],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -694,6 +708,7 @@
             "open": [
               "ledger-case-b-0001"
             ],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -730,6 +745,7 @@
           "expect": {
             "version": 3,
             "open": [],
+            "sendStarted": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "accepted",
@@ -773,6 +789,7 @@
             "open": [
               "ledger-case-a-0001"
             ],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -807,6 +824,7 @@
           "expect": {
             "version": 2,
             "open": [],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -842,6 +860,7 @@
           "expect": {
             "version": 2,
             "open": [],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -888,6 +907,7 @@
             "open": [
               "ledger-case-b-0001"
             ],
+            "sendStarted": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "accepted",
@@ -919,6 +939,7 @@
               "ledger-case-b-0001",
               "ledger-case-c-0001"
             ],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -977,6 +998,7 @@
             "open": [
               "ledger-case-b-0001"
             ],
+            "sendStarted": [],
             "results": {
               "ledger-case-a-0001": {
                 "result": "refused",
@@ -1006,6 +1028,7 @@
           "expect": {
             "version": 2,
             "open": [],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }
@@ -1039,6 +1062,314 @@
             "open": [
               "ledger-case-b-0001"
             ],
+            "sendStarted": [],
+            "results": {},
+            "claimed": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "보냄 시작 표시는 처음에만 버전을 올리고 열린 행의 sendStarted로 보인다",
+      "steps": [
+        {
+          "do": "intent",
+          "at": 1800000000000,
+          "key": "ledger-case-a-0001",
+          "command": "place",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "read",
+          "at": 1800000000000,
+          "asked": [],
+          "expect": {
+            "version": 1,
+            "open": [
+              "ledger-case-a-0001"
+            ],
+            "sendStarted": [],
+            "results": {},
+            "claimed": []
+          }
+        },
+        {
+          "do": "send_started",
+          "at": 1800000000001,
+          "key": "ledger-case-a-0001",
+          "expect": "marked"
+        },
+        {
+          "do": "read",
+          "at": 1800000000001,
+          "asked": [],
+          "expect": {
+            "version": 2,
+            "open": [
+              "ledger-case-a-0001"
+            ],
+            "sendStarted": [
+              "ledger-case-a-0001"
+            ],
+            "results": {},
+            "claimed": []
+          }
+        },
+        {
+          "do": "send_started",
+          "at": 1800000000002,
+          "key": "ledger-case-a-0001",
+          "expect": "marked"
+        },
+        {
+          "do": "read",
+          "at": 1800000000002,
+          "asked": [],
+          "expect": {
+            "version": 2,
+            "open": [
+              "ledger-case-a-0001"
+            ],
+            "sendStarted": [
+              "ledger-case-a-0001"
+            ],
+            "results": {},
+            "claimed": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "없는 키의 표시는 not_found, 결과로 닫힌 행의 표시는 closed이고 둘 다 버전을 올리지 않는다",
+      "steps": [
+        {
+          "do": "send_started",
+          "at": 1800000000000,
+          "key": "ledger-case-a-0001",
+          "expect": "not_found"
+        },
+        {
+          "do": "intent",
+          "at": 1800000000001,
+          "key": "ledger-case-a-0001",
+          "command": "place",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "result",
+          "at": 1800000000002,
+          "key": "ledger-case-a-0001",
+          "result": {
+            "result": "accepted",
+            "orderNo": "0000901"
+          },
+          "expect": "recorded"
+        },
+        {
+          "do": "send_started",
+          "at": 1800000000003,
+          "key": "ledger-case-a-0001",
+          "expect": "closed"
+        },
+        {
+          "do": "read",
+          "at": 1800000000003,
+          "asked": [
+            "ledger-case-a-0001"
+          ],
+          "expect": {
+            "version": 2,
+            "open": [],
+            "sendStarted": [],
+            "results": {
+              "ledger-case-a-0001": {
+                "result": "accepted",
+                "orderNo": "0000901"
+              }
+            },
+            "claimed": [
+              "0000901"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "만료된 행의 표시는 closed이고 만료분만 버전을 올린다",
+      "steps": [
+        {
+          "do": "intent",
+          "at": 1800000000000,
+          "key": "ledger-case-a-0001",
+          "command": "place",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "send_started",
+          "at": 1800086400001,
+          "key": "ledger-case-a-0001",
+          "expect": "closed"
+        },
+        {
+          "do": "read",
+          "at": 1800086400001,
+          "asked": [],
+          "expect": {
+            "version": 2,
+            "open": [],
+            "sendStarted": [],
+            "results": {},
+            "claimed": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "정확히 24시간 된 행은 아직 표시할 수 있고 표시한 행만 sendStarted다",
+      "steps": [
+        {
+          "do": "intent",
+          "at": 1800000000000,
+          "key": "ledger-case-a-0001",
+          "command": "place",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "intent",
+          "at": 1800000000001,
+          "key": "ledger-case-c-0001",
+          "command": "place_other_account",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "send_started",
+          "at": 1800000000002,
+          "key": "ledger-case-c-0001",
+          "expect": "marked"
+        },
+        {
+          "do": "read",
+          "at": 1800000000002,
+          "asked": [],
+          "expect": {
+            "version": 3,
+            "open": [
+              "ledger-case-a-0001",
+              "ledger-case-c-0001"
+            ],
+            "sendStarted": [
+              "ledger-case-c-0001"
+            ],
+            "results": {},
+            "claimed": []
+          }
+        },
+        {
+          "do": "send_started",
+          "at": 1800086400000,
+          "key": "ledger-case-a-0001",
+          "expect": "marked"
+        },
+        {
+          "do": "read",
+          "at": 1800086400000,
+          "asked": [],
+          "expect": {
+            "version": 4,
+            "open": [
+              "ledger-case-a-0001",
+              "ledger-case-c-0001"
+            ],
+            "sendStarted": [
+              "ledger-case-a-0001",
+              "ledger-case-c-0001"
+            ],
+            "results": {},
+            "claimed": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "표시한 Place에 unknown이 와도 행과 표시는 남는다",
+      "steps": [
+        {
+          "do": "intent",
+          "at": 1800000000000,
+          "key": "ledger-case-a-0001",
+          "command": "place",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "send_started",
+          "at": 1800000000001,
+          "key": "ledger-case-a-0001",
+          "expect": "marked"
+        },
+        {
+          "do": "result",
+          "at": 1800000000002,
+          "key": "ledger-case-a-0001",
+          "result": {
+            "result": "unknown"
+          },
+          "expect": "recorded"
+        },
+        {
+          "do": "read",
+          "at": 1800000000002,
+          "asked": [],
+          "expect": {
+            "version": 2,
+            "open": [
+              "ledger-case-a-0001"
+            ],
+            "sendStarted": [
+              "ledger-case-a-0001"
+            ],
+            "results": {},
+            "claimed": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "취소 의도의 표시도 처음에만 버전을 올리고 open에는 없다",
+      "steps": [
+        {
+          "do": "intent",
+          "at": 1800000000000,
+          "key": "ledger-case-d-0001",
+          "command": "cancel",
+          "origin": "web",
+          "expect": "recorded"
+        },
+        {
+          "do": "send_started",
+          "at": 1800000000001,
+          "key": "ledger-case-d-0001",
+          "expect": "marked"
+        },
+        {
+          "do": "send_started",
+          "at": 1800000000002,
+          "key": "ledger-case-d-0001",
+          "expect": "marked"
+        },
+        {
+          "do": "read",
+          "at": 1800000000002,
+          "asked": [],
+          "expect": {
+            "version": 2,
+            "open": [],
+            "sendStarted": [],
             "results": {},
             "claimed": []
           }

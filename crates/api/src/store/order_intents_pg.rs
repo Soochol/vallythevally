@@ -1,5 +1,5 @@
 use super::PgStore;
-use super::order_intents::{NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, Settlement, command_text, needs_fence, push_claimed, result_text, window_start};
+use super::order_intents::{NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, Settlement, command_text, needs_fence, push_claimed, result_text, window_start};
 use super::postgres::append_audit_in;
 use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
@@ -10,15 +10,20 @@ use sqlx::Row;
 
 const INSERT_INTENT: &str = "INSERT INTO order_intents (account_id, idempotency_key, broker, broker_account, command, origin, at_ms) VALUES ($1, $2, $3, $4, $5, $6, $7)";
 
-const MIRROR_INTENT: &str = "INSERT INTO order_intents (account_id, idempotency_key, broker, broker_account, command, origin, at_ms)
-    SELECT $1, $2, $3, $4, $5, $6, $7 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $1)
+const MIRROR_INTENT: &str = "INSERT INTO order_intents (account_id, idempotency_key, broker, broker_account, command, origin, at_ms, send_started_at_ms)
+    SELECT $1, $2, $3, $4, $5, $6, $7, $7 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $1)
     ON CONFLICT (account_id, idempotency_key) DO NOTHING";
 
 const BUMP_VERSION: &str = "UPDATE accounts SET order_version = order_version + 1 WHERE id = $1";
 
 const LAPSE: &str = "UPDATE order_intents SET lapsed = TRUE WHERE account_id = $1 AND result IS NULL AND kind = 'place' AND NOT lapsed AND at_ms < $2";
 
-const LEDGER: &str = "SELECT a.order_version, i.origin, i.idempotency_key, i.command, i.at_ms, i.result, i.settled_at_ms
+const MARK_SEND_STARTED: &str = "UPDATE order_intents SET send_started_at_ms = $3
+    WHERE account_id = $1 AND idempotency_key = $2 AND result IS NULL AND NOT lapsed AND at_ms >= $4 AND send_started_at_ms IS NULL";
+
+const OPEN_FOR_SEND: &str = "SELECT result IS NULL AND NOT lapsed AND at_ms >= $3 FROM order_intents WHERE account_id = $1 AND idempotency_key = $2";
+
+const LEDGER: &str = "SELECT a.order_version, i.origin, i.idempotency_key, i.command, i.at_ms, i.result, i.settled_at_ms, i.send_started_at_ms
     FROM accounts a
     LEFT JOIN order_intents i ON i.account_id = a.id
         AND ((i.result IS NULL AND i.kind = 'place' AND NOT i.lapsed) OR (i.result IS NOT NULL AND (i.settled_at_ms >= $2 OR i.idempotency_key = ANY($3))))
@@ -82,7 +87,7 @@ async fn ledger_in(executor: impl sqlx::PgExecutor<'_>, owner: &[u8], asked: &[&
             idempotency_key,
             command: serde_json::from_str(&command).map_err(|error| decode_error(format!("주문 명령을 읽을 수 없다: {error}")))?,
             at_ms,
-            send_started: false,
+            send_started: row.try_get::<Option<i64>, _>("send_started_at_ms")?.is_some(),
         });
     }
     settled.sort_by(|(a_at, a_key, _), (b_at, b_key, _)| (a_at, a_key).cmp(&(b_at, b_key)));
@@ -161,6 +166,26 @@ impl PgStore {
             Some(Settlement::Close | Settlement::Replace | Settlement::StayOpen) => {
                 append_audit_in(&mut transaction, account, at_ms, device_key, AuditEvent::OrderResult { idempotency_key: key.clone(), result }).await?;
                 OrderResultOutcome::Recorded
+            }
+        };
+        transaction.commit().await?;
+        Ok(outcome)
+    }
+
+    pub async fn mark_order_send_started(&self, account: AccountId, key: &IdempotencyKey, at_ms: i64) -> Result<OrderSendStartOutcome, sqlx::Error> {
+        let owner = account.as_bytes().as_slice();
+        let since_ms = window_start(at_ms);
+        let mut transaction = self.pool.begin().await?;
+        lock_ledger_in(&mut transaction, owner, at_ms).await?;
+        let marked = sqlx::query(MARK_SEND_STARTED).bind(owner).bind(key.as_str()).bind(at_ms).bind(since_ms).execute(&mut *transaction).await?;
+        let outcome = if marked.rows_affected() == 1 {
+            sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *transaction).await?;
+            OrderSendStartOutcome::Marked
+        } else {
+            match sqlx::query_scalar::<_, bool>(OPEN_FOR_SEND).bind(owner).bind(key.as_str()).bind(since_ms).fetch_optional(&mut *transaction).await? {
+                None => OrderSendStartOutcome::NotFound,
+                Some(true) => OrderSendStartOutcome::Marked,
+                Some(false) => OrderSendStartOutcome::Closed,
             }
         };
         transaction.commit().await?;

@@ -30,6 +30,13 @@ pub enum OrderResultOutcome {
     Conflict,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderSendStartOutcome {
+    Marked,
+    Closed,
+    NotFound,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OrderLedgerRead {
     pub snapshot: OrderLedgerSnapshot,
@@ -99,11 +106,12 @@ struct IntentRow {
     result: Option<OrderAuditResult>,
     settled_at_ms: Option<i64>,
     lapsed: bool,
+    send_started_at_ms: Option<i64>,
 }
 
 impl IntentRow {
     fn new(key: IdempotencyKey, origin: OrderAuditOrigin, command: OrderCommand, at_ms: i64) -> Self {
-        IntentRow { key, origin, kind: OrderIntentKind::of(&command), command, at_ms, result: None, settled_at_ms: None, lapsed: false }
+        IntentRow { key, origin, kind: OrderIntentKind::of(&command), command, at_ms, result: None, settled_at_ms: None, lapsed: false, send_started_at_ms: None }
     }
 
     fn open_place(&self) -> bool {
@@ -177,7 +185,7 @@ impl OrderTable {
                 Some(OrderLedgerResult { idempotency_key: key.clone(), result: row.result.clone()? })
             })
             .collect();
-        let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms, send_started: false }).collect();
+        let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms, send_started: row.send_started_at_ms.is_some() }).collect();
         OrderLedgerRead { snapshot: OrderLedgerSnapshot { version: self.version_of(account), open }, results, claimed: self.claimed(account, now_ms) }
     }
 
@@ -232,6 +240,21 @@ impl MemoryStore {
         }
     }
 
+    pub fn mark_order_send_started(&self, account: AccountId, key: &IdempotencyKey, at_ms: i64) -> OrderSendStartOutcome {
+        let mut table = self.order_rows();
+        table.lapse(account, at_ms);
+        let since_ms = window_start(at_ms);
+        let Some(row) = table.row_mut(account, key) else { return OrderSendStartOutcome::NotFound };
+        if row.result.is_some() || row.lapsed || row.at_ms < since_ms {
+            return OrderSendStartOutcome::Closed;
+        }
+        if row.send_started_at_ms.is_none() {
+            row.send_started_at_ms = Some(at_ms);
+            table.bump(account);
+        }
+        OrderSendStartOutcome::Marked
+    }
+
     pub fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) {
         self.mirror_gateway_order_event(account, at_ms, &event);
         self.append_audit(account, at_ms, device_key, event);
@@ -243,7 +266,7 @@ impl MemoryStore {
         match event {
             AuditEvent::OrderIntent { idempotency_key, command } => {
                 if let std::collections::hash_map::Entry::Vacant(slot) = table.rows.entry((account, idempotency_key.as_str().to_owned())) {
-                    slot.insert(IntentRow::new(idempotency_key.clone(), OrderAuditOrigin::Gateway, command.clone(), at_ms));
+                    slot.insert(IntentRow { send_started_at_ms: Some(at_ms), ..IntentRow::new(idempotency_key.clone(), OrderAuditOrigin::Gateway, command.clone(), at_ms) });
                     table.bump(account);
                 }
             }

@@ -231,7 +231,7 @@ async fn a_gateway_cancel_unknown_does_not_fence_user_places() {
 }
 
 #[tokio::test]
-async fn the_vault_origin_can_call_the_four_order_routes_with_cors_and_other_origins_or_routes_are_refused() {
+async fn the_vault_origin_can_call_the_order_routes_with_cors_and_other_origins_or_routes_are_refused() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "vault-cors").await;
     let now = harness.now_ms();
@@ -240,6 +240,7 @@ async fn the_vault_origin_can_call_the_four_order_routes_with_cors_and_other_ori
     for (path, method) in [
         ("/v1/orders/intent", "POST"),
         ("/v1/orders/result", "POST"),
+        ("/v1/orders/send-started", "POST"),
         ("/v1/orders/switch", "POST"),
         ("/v1/orders/unresolved", "GET"),
     ] {
