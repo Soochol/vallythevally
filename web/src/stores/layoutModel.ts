@@ -222,3 +222,24 @@ export function switchCellPeriod(cell: ChartWindowState, period: Period, templat
   const nextChartSettings = applyPeriodSettings(cell.chartSettings, nextTarget);
   return withSettingsByPeriod({ ...cell, period, chartSettings: nextChartSettings }, nextMap);
 }
+
+export function freeWindowId(windows: readonly WindowState[], kind: OtherWindowKind): WindowId {
+  const used = new Set<string>(windows.map((w) => w.id));
+  let n = 1;
+  while (used.has(n === 1 ? kind : `${kind}-${n}`)) n += 1;
+  return windowId(n === 1 ? kind : `${kind}-${n}`);
+}
+
+export function freeChartId(windows: readonly WindowState[]): WindowId {
+  const used = new Set<string>(windows.map((w) => w.id));
+  for (;;) {
+    const id = `chart-${Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+    if (!used.has(id)) return windowId(id);
+  }
+}
+
+export function withOptional<W, K extends string>(w: W, key: K, value: string | null): W {
+  if ((w as Record<string, unknown>)[key] === (value ?? undefined)) return w;
+  const { [key]: _old, ...rest } = w as Record<string, unknown>;
+  return (value === null ? rest : { ...rest, [key]: value }) as W;
+}

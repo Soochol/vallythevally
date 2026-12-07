@@ -825,7 +825,15 @@ export class ChartController {
   reload(): void {
     if (!this.view) return;
     if (this.tickReplay !== null) {
+      if (!isMinutePeriod(this.view.period)) return;
+      const reloadPrior = !this.tickReplay.isArchive && this.tickReplay.priorBars.length === 0;
+      if (reloadPrior) {
+        this.feed.reload();
+      }
       this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
+      if (this.ready === null && (reloadPrior || this.tickReplay.isArchive)) {
+        this.onStatus({ kind: "loading" });
+      }
       return;
     }
     this.jumpToken++;
@@ -967,6 +975,9 @@ export class ChartController {
     });
     if (this.tickReplay === active) {
       this.tickReplay = { ...active, unsub };
+      if (config.isArchive && this.ready === null && this.view !== null && isMinutePeriod(this.view.period)) {
+        this.onStatus({ kind: "loading" });
+      }
     } else {
       unsub();
     }
@@ -2873,7 +2884,18 @@ export class ChartController {
   private onFailed(error: ApiRequestError, clearRaw = true): void {
     const leavingJump = this.returningToLive || this.exitingJump !== null;
     this.returningToLive = false;
-    if (this.tickReplay !== null) return;
+    if (this.tickReplay !== null) {
+      if (
+        this.ready === null
+        && !this.tickReplay.isArchive
+        && this.tickReplay.priorBars.length === 0
+        && this.view !== null
+        && isMinutePeriod(this.view.period)
+      ) {
+        this.onStatus({ kind: "error", error });
+      }
+      return;
+    }
     if (this.pendingKeep !== null && this.feed.activeDate !== null) {
       this.fallbackPendingKeep(this.pendingKeep, "failed");
       return;

@@ -257,4 +257,98 @@ describe("PhoneExploreScreen", () => {
     expect(within(table).getAllByRole("row")[1]?.textContent).toBe(firstSortedName);
     expect(sortHeader.getAttribute("aria-sort")).toBe("ascending");
   });
+
+  it("F18: 10초 이상 숨김 뒤 resumeCount 복귀 시 이중 조회가 발생하지 않고, 비활성 중 증가한 resumeCount를 보존하며, 초기 오류 뒤 복귀 시 재시도한다", async () => {
+    const nowSpy = vi.spyOn(Date, "now");
+    let now = 1_794_186_000_000;
+    nowSpy.mockImplementation(() => now);
+    const fetchSpy = vi.spyOn(rankingsApi, "fetchRanking");
+    const { rerender, props, queryClient } = renderExplore({}, true);
+
+    await waitFor(() => {
+      expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=explore"]}>
+          <PhoneLiveProvider active={false} visible={false} resumeCount={0}>
+            <PhoneExploreScreen {...props} active={false} liveActive={false} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    now += 12_000;
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=explore"]}>
+          <PhoneLiveProvider active visible resumeCount={1}>
+            <PhoneExploreScreen {...props} active liveActive />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=explore"]}>
+          <PhoneLiveProvider active={false} visible={false} resumeCount={2}>
+            <PhoneExploreScreen {...props} active={false} liveActive={false} />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    now += 1_000;
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=explore"]}>
+          <PhoneLiveProvider active visible resumeCount={2}>
+            <PhoneExploreScreen {...props} active liveActive />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(fetchSpy).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  it("F18: 초기 순위 조회 실패(page=null) 뒤 resumeCount 복귀 시 자동으로 재시도해 복구한다", async () => {
+    const fetchSpy = vi
+      .spyOn(rankingsApi, "fetchRanking")
+      .mockRejectedValueOnce(new ApiRequestError("network", "fail"))
+      .mockResolvedValueOnce(SAMPLE_PAGE);
+    const { rerender, props, queryClient } = renderExplore({}, true);
+
+    await waitFor(() => {
+      expect(screen.getByText("순위를 받지 못했습니다")).toBeTruthy();
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={["/?tab=explore"]}>
+          <PhoneLiveProvider active visible resumeCount={1}>
+            <PhoneExploreScreen {...props} active liveActive />
+          </PhoneLiveProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
 });

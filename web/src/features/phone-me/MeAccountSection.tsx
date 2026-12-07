@@ -149,7 +149,7 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
   const [visibleCodes, setVisibleCodes] = useState<ReadonlySet<string> | null>(() =>
     typeof IntersectionObserver === "undefined" ? null : EMPTY_VISIBLE_CODES,
   );
-  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  const [tableContainer, setTableContainer] = useState<HTMLElement | null>(null);
 
   const initialOrderedCodes = useMemo(() => {
     if (balanceQuery.data === undefined) return [];
@@ -168,9 +168,9 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
     return quoteBook.lease(leasedKey.split("\0"), { front: true });
   }, [leasedKey]);
 
-  usePhoneSubscription(active && liveActive && leasedCodes.length > 0, subscribeHoldings);
+  usePhoneSubscription(active && liveActive && accountOpen && leasedCodes.length > 0, subscribeHoldings);
 
-  const watchQuotes = useLeasedWatchQuotes(active && liveActive ? leasedCodes : []);
+  const watchQuotes = useLeasedWatchQuotes(active && liveActive && accountOpen ? leasedCodes : []);
 
   const summary = useMemo(() => {
     if (balanceQuery.data === undefined) return null;
@@ -193,12 +193,11 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
       setVisibleCodes(null);
       return;
     }
-    const container = tableContainerRef.current;
-    if (!container || holdingsSignature === "") {
+    if (!tableContainer || holdingsSignature === "") {
       setVisibleCodes(EMPTY_VISIBLE_CODES);
       return;
     }
-    const rows = [...container.querySelectorAll<HTMLElement>("tbody tr[data-row]")];
+    const rows = [...tableContainer.querySelectorAll<HTMLElement>("tbody tr[data-row]")];
     if (rows.length === 0) {
       setVisibleCodes(EMPTY_VISIBLE_CODES);
       return;
@@ -219,7 +218,7 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
     );
     for (const row of rows) observer.observe(row);
     return () => observer.disconnect();
-  }, [holdingsSignature]);
+  }, [tableContainer, holdingsSignature]);
 
   const columns = useMemo<readonly [PhoneTableColumn<AccountHoldingRow, HoldingSortKey>, ...PhoneTableColumn<AccountHoldingRow, HoldingSortKey>[]]>(
     () => [
@@ -383,7 +382,7 @@ function MeAccountLocalSection({ active, liveActive, onOpenStock }: MeAccountSec
         </span>
       </section>
 
-      <section className="phone-me-block" aria-label="보유 종목" ref={tableContainerRef} data-testid="phone-me-holdings">
+      <section className="phone-me-block" aria-label="보유 종목" ref={setTableContainer} data-testid="phone-me-holdings">
         <div className="phone-me-block-head">
           <h2 className="phone-me-block-title">보유 종목</h2>
           <span className="phone-me-block-sub">{sortedHoldings.length}종목 · 보기만</span>

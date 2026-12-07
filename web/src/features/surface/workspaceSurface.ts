@@ -34,6 +34,7 @@ export interface WorkspaceSurface {
   openStock(target: SymbolTarget): boolean;
   openScreener(): void;
   showWatchlist(): void;
+  chart(cellId: WindowId): ReplayChartCandidate | null;
   activeChart(preferredCellId?: WindowId): WorkspaceChartTarget | null;
 }
 
@@ -65,6 +66,16 @@ function createPhoneWorkspaceSurface(): WorkspaceSurface {
       getPhoneSurface()?.openScreener();
     },
     showWatchlist: () => {},
+    chart: (cellId) => {
+      const phoneChart = getPhoneChart();
+      if (!phoneChart || phoneChart.snapshot.cellId !== cellId) return null;
+      return {
+        id: phoneChart.snapshot.cellId,
+        symbol: phoneChart.snapshot.symbol,
+        period: phoneChart.snapshot.period,
+        link: null,
+      };
+    },
     activeChart: () => {
       const phoneChart = getPhoneChart();
       if (!phoneChart) return null;
@@ -102,6 +113,16 @@ function createDesktopWorkspaceSurface(): WorkspaceSurface {
         activeWindow: useSelectionStore.getState().activeCell,
       });
     },
+    chart: (cellId) => {
+      const cell = chartWindows(useLayoutStore.getState().layout).find((candidate) => candidate.id === cellId);
+      if (!cell) return null;
+      return {
+        id: cell.id,
+        symbol: cell.symbol,
+        period: cell.period,
+        link: cell.link,
+      };
+    },
     activeChart: (preferredCellId) => {
       const sel = useSelectionStore.getState();
       const layout = useLayoutStore.getState();
@@ -114,11 +135,21 @@ function createDesktopWorkspaceSurface(): WorkspaceSurface {
         period: cell.period,
         link: cell.link,
         openIndicators: () => openIndicatorAdd(cell.id),
-        setPeriod: (period) => layout.setPeriod(periodTargetCellId(layout.layout, sel), period),
+        setPeriod: (period) => {
+          const currentLayout = useLayoutStore.getState();
+          const targetId = preferredCellId !== undefined
+            ? cell.id
+            : periodTargetCellId(currentLayout.layout, useSelectionStore.getState());
+          currentLayout.setPeriod(targetId, period);
+        },
         stepPeriod: (step) => {
-          const target = periodTargetChart(layout.layout, sel);
+          const currentLayout = useLayoutStore.getState();
+          const target = preferredCellId !== undefined
+            ? chartWindows(currentLayout.layout).find((candidate) => candidate.id === cell.id)
+            : periodTargetChart(currentLayout.layout, useSelectionStore.getState());
+          if (!target) return;
           const next = nextSteppedPeriod(target.period, step);
-          if (next) layout.setPeriod(target.id, next);
+          if (next) currentLayout.setPeriod(target.id, next);
         },
         toggleLog: () => {
           const next = pressScale(cell.chartSettings, "log");
