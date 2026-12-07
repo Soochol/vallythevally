@@ -123,7 +123,7 @@ export function sendStartVerdictOf({ status, body }: Answer): SendStartVerdict {
 }
 
 export const ledgerPath = (keys: readonly string[] = []): string => {
-  const asked = [...new Set(keys)].slice(0, LEDGER_RESULT_KEYS_MAX);
+  const asked = [...new Set(keys)];
   return asked.length === 0 ? "/v1/orders/ledger" : `/v1/orders/ledger?results=${asked.map(encodeURIComponent).join(",")}`;
 };
 
@@ -172,6 +172,20 @@ export class HttpOrderAudit implements OrderAudit {
   }
 
   async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
+    const asked = [...new Set(keys)];
+    if (asked.length <= LEDGER_RESULT_KEYS_MAX) return this.ledgerPart(asked);
+    const parts: string[][] = [];
+    for (let start = 0; start < asked.length; start += LEDGER_RESULT_KEYS_MAX) parts.push(asked.slice(start, start + LEDGER_RESULT_KEYS_MAX));
+    const views = await Promise.all(parts.map((part) => this.ledgerPart(part)));
+    let newest: OrderLedgerView | null = null;
+    for (const view of views) {
+      if (view === null) return null;
+      if (newest === null || view.version > newest.version) newest = view;
+    }
+    return newest === null ? null : { ...newest, results: views.flatMap((view) => view?.results ?? []) };
+  }
+
+  private async ledgerPart(keys: readonly string[]): Promise<OrderLedgerView | null> {
     const { status, body } = await this.call("GET", ledgerPath(keys), LEDGER_TIMEOUT_MS);
     return status === 200 && isLedgerView(body) ? body : null;
   }

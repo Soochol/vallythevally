@@ -118,9 +118,39 @@ describe("ledger reads", () => {
     const limit = /pub const ORDER_LEDGER_RESULT_KEYS_MAX: usize = (\d+);/.exec(CONTRACT_ORDERS);
     expect(Number(limit?.[1])).toBe(LEDGER_RESULT_KEYS_MAX);
     const keys = Array.from({ length: LEDGER_RESULT_KEYS_MAX + 5 }, (_, i) => `k${i}`);
-    expect(ledgerPath(keys).split("=")[1]!.split(",")).toHaveLength(LEDGER_RESULT_KEYS_MAX);
+    expect(ledgerPath(keys).split("=")[1]!.split(",")).toHaveLength(keys.length);
     expect(ledgerPath()).toBe("/v1/orders/ledger");
     expect(ledgerPath(["a b", "a b"])).toBe("/v1/orders/ledger?results=a%20b");
+  });
+
+  test("F103 more keys than the server takes are asked in several reads and merged, never cut", async () => {
+    const keys = Array.from({ length: LEDGER_RESULT_KEYS_MAX + 8 }, (_, i) => `order-key-${String(i).padStart(10, "0")}`);
+    const clock = new FakeClock();
+    const seen: string[] = [];
+    const audit = new HttpOrderAudit({
+      baseUrl: "https://api.example",
+      fetch: async (url) => {
+        seen.push(url);
+        const asked = new URL(url).searchParams.get("results")?.split(",") ?? [];
+        const version = seen.length === 1 ? 4 : 5;
+        const body = { version, open: [], claimed: [String(version).padStart(7, "0")], results: asked.map((key) => ({ idempotencyKey: key, result: { result: "refused", code: "not_connected" } })) };
+        return { status: asked.length > LEDGER_RESULT_KEYS_MAX ? 400 : 200, text: async () => JSON.stringify(body) };
+      },
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    const view = await audit.ledger(keys);
+    expect(seen).toHaveLength(2);
+    expect(view?.results.map((row) => row.idempotencyKey).sort()).toEqual([...keys].sort());
+    expect(view?.version).toBe(5);
+    expect(view?.claimed).toEqual(["0000005"]);
+  });
+
+  test("F103 the fake server refuses more keys than the server takes", async () => {
+    const server = new FakeLedgerServer();
+    const keys = Array.from({ length: LEDGER_RESULT_KEYS_MAX + 1 }, (_, i) => `k${i}`);
+    expect(await server.ledger(keys)).toBeNull();
+    expect(await server.ledger([...keys.slice(0, LEDGER_RESULT_KEYS_MAX), keys[0]!])).not.toBeNull();
   });
 
   test("a malformed ledger reads as no ledger", async () => {

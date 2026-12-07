@@ -6,6 +6,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type { BrowserContext, Page, Route } from "@playwright/test";
 import type { LayoutWindow } from "../../src/api/generated/LayoutWindow";
+import { LEDGER_RESULT_KEYS_MAX } from "../../src/vault/engine/orderAudit";
 import { DEFAULT_LAYOUT_ID, test as base, type Scenario } from "../harness";
 import type { PublicSession } from "./public-mode-data";
 import { FakeFeedHub, showFeedHubMeta } from "./feed-hub";
@@ -151,6 +152,7 @@ export class OrderAuditDesk {
       case "switch":
         return { status: 204 };
       case "ledger":
+        if (new Set((query.get("results") ?? "").split(",").filter((key) => key !== "")).size > LEDGER_RESULT_KEYS_MAX) return { status: 400, body: { code: "invalid_request", message: "too many keys" } };
         return { status: 200, body: { ...this.snapshot(), claimed: [], results: this.resultsOf(query.get("results")) } };
       case "intent":
         return this.intent(body as { order: { idempotencyKey: string; command: LedgerRow["command"] }; origin?: string });

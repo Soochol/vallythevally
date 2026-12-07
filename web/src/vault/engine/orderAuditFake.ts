@@ -6,7 +6,7 @@ import type { OrderIntentRequest } from "../../api/generated/contract/OrderInten
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
-import { resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
+import { LEDGER_RESULT_KEYS_MAX, resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
 import { accountRefOfTarget, ORDER_WINDOW_MS } from "./orderLedger";
 
 interface FakeRow {
@@ -132,8 +132,10 @@ export class FakeLedgerServer implements OrderAudit {
   async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
     this.calls.push({ path: "ledger", body: keys });
     if (this.down) return null;
+    const asked = [...new Set(keys)];
+    if (asked.length > LEDGER_RESULT_KEYS_MAX) return null;
     this.lapse();
-    const results = keys.flatMap((key) => {
+    const results = asked.flatMap((key) => {
       const result = this.rows.get(key)?.result;
       return result === null || result === undefined ? [] : [{ idempotencyKey: key, result }];
     });
