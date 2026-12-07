@@ -24,10 +24,7 @@ async fn run() -> Result<(), String> {
             Some(reads)
         }
     };
-    let gateway: Option<Arc<dyn api::accumulate::AccumulateGateway>> = match (settings.gateway_internal_url.clone(), settings.config.internal_token.as_ref()) {
-        (Some(url), Some(token)) => Some(Arc::new(api::accumulate::HttpGateway::new(url, token.expose().to_owned()).map_err(|error| format!("게이트웨이 HTTP 클라이언트를 만들지 못했다: {error}"))?)),
-        _ => None,
-    };
+    let gateway = api::accumulate::gateway_from_settings(&settings).map_err(|error| format!("게이트웨이 HTTP 클라이언트를 만들지 못했다: {error}"))?;
     match settings.scheduled_runs {
         ScheduledRuns::On => {
             if let (Some(gateway), Some(reads)) = (gateway.clone(), reads.clone()) {

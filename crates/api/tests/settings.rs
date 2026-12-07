@@ -114,3 +114,27 @@ fn catalog_editors_and_token_are_validated_at_startup() {
     assert!(refusal(&[("TIKK_API_CATALOG_TOKEN", "too-short")]).contains("32자"));
     assert!(refusal(&[("TIKK_API_INTERNAL_TOKEN", INTERNAL), ("TIKK_API_CATALOG_TOKEN", INTERNAL)]).contains("TIKK_API_CATALOG_TOKEN"));
 }
+
+#[test]
+fn api_env_example_parses_with_gateway_disabled_and_no_gateway_client() {
+    let mut parsed = api::settings::parse_env_file(include_str!("../../../deploy/multiuser/api.env.example"));
+    parsed.insert("TIKK_API_TICKET_SEED".to_owned(), "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA".to_owned());
+    parsed.insert("TIKK_API_CATALOG_EDITORS".to_owned(), String::new());
+    parsed.insert("TIKK_API_CATALOG_TOKEN".to_owned(), "catalog-token-catalog-token-9876543210ab".to_owned());
+    parsed.insert("TIKK_API_ANTHROPIC_API_KEY".to_owned(), "test-anthropic-key".to_owned());
+    let settings = Settings::from_values(&parsed).unwrap();
+    assert_eq!(settings.config.gateway_tickets, api::config::GatewayTickets::Off);
+    assert_eq!(settings.scheduled_runs, api::settings::ScheduledRuns::Off);
+    assert!(settings.gateway_internal_url.is_none());
+    assert!(settings.config.internal_token.is_none());
+    assert!(api::accumulate::gateway_from_settings(&settings).unwrap().is_none());
+
+    let leftover = Settings::from_values(&values(&[
+        ("TIKK_API_SHARED_DIR", "/srv/shared"),
+        ("TIKK_API_INTERNAL_TOKEN", "internal-token-internal-token-0123456789"),
+        ("TIKK_API_GATEWAY_INTERNAL_URL", "http://127.0.0.1:8791"),
+        ("TIKK_API_GATEWAY", "off"),
+    ]))
+    .unwrap();
+    assert!(api::accumulate::gateway_from_settings(&leftover).unwrap().is_none());
+}
