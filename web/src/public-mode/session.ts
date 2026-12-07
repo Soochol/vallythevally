@@ -3,6 +3,7 @@ import type { AccountProvider } from "../api/generated/AccountProvider";
 import type { AccountStatus } from "../api/generated/AccountStatus";
 import type { SyncStatus } from "../api/generated/SyncStatus";
 import { ApiRequestError } from "../api/http";
+import { RATE_LIMITED_TEXT } from "../features/account/loginFailure";
 import { normalizeProviderNickname } from "../persist/profile";
 import { useAccountStore } from "../stores/account";
 import { usePublicMode } from "./serverMode";
@@ -43,6 +44,11 @@ interface ParsedSession {
 }
 
 const textOrNull = (value: unknown): string | null => (typeof value === "string" ? value.trim() || null : null);
+
+function rateLimitMessage(body: unknown): string {
+  if (typeof body !== "object" || body === null || !("message" in body)) return RATE_LIMITED_TEXT;
+  return textOrNull((body as { message?: unknown }).message) ?? RATE_LIMITED_TEXT;
+}
 
 export function parseSessionView(body: unknown): ParsedSession | null {
   if (typeof body !== "object" || body === null) return null;
@@ -90,6 +96,10 @@ export async function readSession(fetcher: typeof fetch = fetch): Promise<Accoun
     useSessionCapabilitiesStore.setState({ catalogEditor: false, accountId: null });
     useSessionProfileStore.setState(NO_PROFILE);
     return { state: "signed_out" };
+  }
+  if (res.status === 429) {
+    const body: unknown = await res.json().catch(() => null);
+    throw new ApiRequestError("internal", rateLimitMessage(body), { reason: "rate_limited", serverCode: "rate_limited" });
   }
   if (!res.ok) throw new ApiRequestError("internal", `로그인 상태를 읽지 못했습니다 (HTTP ${res.status})`);
   const parsed = parseSessionView(await res.json());

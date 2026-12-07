@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+import fcntl
+import gzip
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+import zlib
+from pathlib import Path
+
+HOUR = 3600
+DAY = 24 * HOUR
+DISK_WARN_PERCENT = 15
+DISK_PAUSE_PERCENT = 10
+BACKUP_MAX_AGE = 2 * HOUR
+REPLICA_MAX_LAG = 300
+OCCUPANCY_LIMIT = 0.5
+WAIT_P99_LIMIT_MICROS = 10_000
+WAIT_MIN_SAMPLES = 100
+SUSTAINED_RUNS = 5
+CAPACITY_PERCENT = 80
+KST_OFFSET = 9 * HOUR
+UNITS = "tikk-api.service tikk-feed.service cloudflared-tikk.service"
+SQLITE_UNITS = "tikk-litestream.service tikk-backup.timer"
+OUTAGE = "P1 장애"
+WARNING = "P2 경고"
+NOTICE = "알림"
+
+
+def setting(name, default):
+    return os.environ.get(name) or default
+
+
+def home_path(name, default):
+    return Path(os.environ.get(name) or Path.home() / default)
+
+
+def read_env_file(path):
+    values = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        name, separator, value = line.strip().partition("=")
+        if not separator or name.startswith("#"):
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        values[name.strip()] = value
+    return values
+
+
+class Report:
+    def __init__(self):
+        self.findings = []
+        self.notes = []
+
+    def add(self, key, severity, message, repeat=HOUR):
+        self.findings.append((key, f"[{severity}] tikk-watch | {message}", repeat))
+
+    def note(self, line):
+        self.notes.append(line)
+
+
+class Api:
+    def __init__(self, values):
+        bind = (values.get("TIKK_API_BIND") or "").strip() or "127.0.0.1:8790"
+        host, sep, port = bind.rpartition(":")
+        if not sep or not port:
+            host, port = "127.0.0.1", "8790"
+        if host in ("", "0.0.0.0", "[::]"):
+            host = "127.0.0.1"
+        self.base = f"http://{host}:{port}"
+        self.token = values.get("TIKK_API_INTERNAL_TOKEN")
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def call(self, path, body=None):
+        request = urllib.request.Request(self.base + path, data=None if body is None else json.dumps(body).encode())
+        if self.token:
+            request.add_header("Authorization", f"Bearer {self.token}")
+        if body is not None:
+            request.add_header("Content-Type", "application/json")
+        with self.opener.open(request, timeout=5) as response:
+            return json.load(response)
+
+
+def check_units(report, units):
+    for unit in units.split():
+        outcome = subprocess.run(["systemctl", "--user", "is-active", unit], capture_output=True, text=True)
+        status = outcome.stdout.strip() or "unknown"
+        report.note(f"유닛 {unit}: {status}")
+        if status not in ("active", "reloading"):
+            report.add(f"unit:{unit}", OUTAGE, f"{unit} 상태가 {status}입니다 | 조치: journalctl --user -u {unit} -n 50")
+
+
+def sustained(report, state, name, over, severity, message):
+    streak = state.setdefault("streak", {})
+    streak[name] = streak.get(name, 0) + 1 if over else 0
+    if streak[name] >= SUSTAINED_RUNS:
+        report.add(name, severity, message)
+
+
+def wait_p99(bounds, counts):
+    total = sum(counts)
+    seen = 0
+    for index, count in enumerate(counts):
+        seen += count
+        if seen * 100 >= total * 99:
+            return bounds[index] if index < len(bounds) else None
+    return None
+
+
+def check_storage(report, state, storage, now):
+    occupancy = storage["occupancyLastMinute"]
+    report.note(f"쓰기 점유율(최근 1분): {occupancy:.1%}")
+    sustained(report, state, "occupancy", occupancy > OCCUPANCY_LIMIT, WARNING, f"api 쓰기 점유율이 {occupancy:.0%}로 {SUSTAINED_RUNS}분 넘게 높습니다")
+    waits = storage["writeWaitMicros"]
+    previous = state.get("storage")
+    current = {"uptime": storage["uptimeMicros"], "counts": waits["counts"], "failed": storage["failedBatches"], "at": now}
+    state["storage"] = current
+    restarted = (
+        not previous
+        or previous.get("uptime", 0) > current["uptime"]
+        or len(previous.get("counts", [])) != len(current["counts"])
+        or current["failed"] < previous.get("failed", 0)
+        or any(now_c < prev_c for now_c, prev_c in zip(current["counts"], previous["counts"]))
+    )
+    if not restarted and isinstance(previous.get("at"), (int, float)):
+        elapsed_wall = now - previous["at"]
+        elapsed_up = (current["uptime"] - previous["uptime"]) / 1_000_000
+        if elapsed_wall > 10 and elapsed_up >= 0 and elapsed_wall - elapsed_up > 10:
+            restarted = True
+    if restarted:
+        previous = {"counts": [0] * len(current["counts"]), "failed": 0}
+    recent = [now_c - before for now_c, before in zip(current["counts"], previous["counts"])]
+    slow = False
+    if sum(recent) >= WAIT_MIN_SAMPLES:
+        p99 = wait_p99(waits["bounds"], recent)
+        slow = p99 is None or p99 > WAIT_P99_LIMIT_MICROS
+        report.note(f"쓰기 대기 p99(직전 확인 뒤): {'상한 밖' if p99 is None else f'{p99 / 1000:g}ms 이하'}")
+    sustained(report, state, "write-wait", slow, WARNING, f"api 쓰기 대기 p99가 {WAIT_P99_LIMIT_MICROS // 1000}ms를 {SUSTAINED_RUNS}분 넘게 넘습니다")
+    failed = current["failed"] - previous["failed"]
+    if failed > 0:
+        report.add("failed-batches", OUTAGE, f"api 저장소 묶음 확정이 {failed}번 실패했습니다 | 조치: journalctl --user -u tikk-api -n 100")
+
+
+def check_files(report, db):
+    for label, path, name, default in (("DB", db, "TIKK_WATCH_DB_MB", 5120), ("WAL", Path(f"{db}-wal"), "TIKK_WATCH_WAL_MB", 512)):
+        try:
+            size = path.stat().st_size // (1024 * 1024)
+        except FileNotFoundError:
+            if label == "DB":
+                report.add("db-missing", OUTAGE, f"{db}가 없습니다. TIKK_API_DB_PATH를 확인하세요")
+            continue
+        report.note(f"{label} 크기: {size}MB")
+        if size > int(setting(name, default)):
+            report.add(f"size:{label}", WARNING, f"api {label}가 {size}MB로 기준 {setting(name, default)}MB를 넘었습니다")
+
+
+def free_percent(path):
+    while not path.exists() and path != path.parent:
+        path = path.parent
+    usage = os.statvfs(path)
+    return usage.f_bavail * 100 / usage.f_blocks
+
+
+def check_disk(report, paths, api, signup, act):
+    warn = int(setting("TIKK_WATCH_DISK_WARN_PERCENT", DISK_WARN_PERCENT))
+    pause = int(setting("TIKK_WATCH_DISK_PAUSE_PERCENT", DISK_PAUSE_PERCENT))
+    lowest = min(free_percent(path) for path in paths)
+    report.note(f"디스크 여유: {lowest:.1f}%")
+    if lowest < pause:
+        repeat = HOUR
+        if signup is None:
+            outcome = "가입 상태를 확인하지 못했습니다. 직접 중지하세요"
+        elif signup["signup"] == "paused":
+            outcome = "가입은 중지돼 있습니다"
+        elif not act:
+            outcome = "가입이 열려 있습니다"
+        else:
+            try:
+                api.call("/internal/v1/signup", {"signup": "paused"})
+                repeat = 0
+                outcome = "가입을 중지했습니다. 디스크를 비운 뒤 직접 다시 여세요"
+            except (OSError, ValueError) as error:
+                outcome = f"가입 중지에 실패했습니다({error}). 직접 중지하세요"
+        report.add("disk-full", OUTAGE, f"디스크 여유가 {lowest:.1f}%로 {pause}% 아래입니다 | {outcome}", repeat)
+    elif lowest < warn:
+        report.add("disk-low", WARNING, f"디스크 여유가 {lowest:.1f}%로 {warn}% 아래입니다. {pause}% 아래면 가입을 중지합니다")
+
+
+def check_snapshots(report, now):
+    root = home_path("VALLY_DATA_DIR", "vally-data") / "backups/tikk-api"
+    newest = max((path.stat().st_mtime for path in root.glob("daily/api-*.db.gz")), default=None)
+    if newest is None:
+        report.add("snapshot-age", WARNING, "api DB 로컬 스냅샷이 하나도 없습니다 | 조치: journalctl --user -u tikk-backup -n 50")
+    else:
+        report.note(f"마지막 로컬 스냅샷: {int(now - newest) // 60}분 전")
+        if now - newest > BACKUP_MAX_AGE:
+            report.add("snapshot-age", WARNING, f"api DB 로컬 스냅샷이 {int(now - newest) // HOUR}시간째 새로 뜨지 않았습니다 | 조치: journalctl --user -u tikk-backup -n 50")
+    if not home_path("TIKK_OFFSITE_CONFIG", ".config/vally/tikk-offsite").exists():
+        report.note("원격 보관(R2): 꺼짐")
+        report.add("offsite-off", NOTICE, "원격 보관(R2)이 꺼져 있습니다. 서버 PC나 디스크를 잃으면 되살릴 사본이 없습니다", DAY)
+        return
+    try:
+        uploaded = int((root / "last-upload").read_text())
+    except (OSError, ValueError):
+        report.add("offsite-age", WARNING, "원격 보관(R2)이 설정돼 있지만 성공한 업로드가 없습니다")
+        return
+    report.note(f"원격 보관(R2): 마지막 업로드 {int(now - uploaded) // 60}분 전")
+    if now - uploaded > BACKUP_MAX_AGE:
+        report.add("offsite-age", WARNING, f"원격 보관(R2) 업로드가 {int(now - uploaded) // HOUR}시간째 성공하지 않았습니다")
+
+
+def verify_snapshot(snapshot, folder):
+    tool = home_path("TIKK_WATCH_RESTORE_TOOL", ".local/bin/tikk-api-restore")
+    try:
+        with tempfile.TemporaryDirectory(dir=folder, prefix=".verify-") as work:
+            plain = Path(work) / "snapshot.db"
+            with gzip.open(snapshot, "rb") as packed, open(plain, "wb") as unpacked:
+                shutil.copyfileobj(packed, unpacked)
+            outcome = subprocess.run([str(tool), "check", str(plain)], capture_output=True, text=True, timeout=300)
+    except (OSError, EOFError, zlib.error, subprocess.TimeoutExpired) as error:
+        return str(error)
+    return None if outcome.returncode == 0 else (outcome.stderr.strip() or f"종료 코드 {outcome.returncode}")[-300:]
+
+
+def check_restorable(report, state, now, act):
+    snapshots = sorted((home_path("VALLY_DATA_DIR", "vally-data") / "backups/tikk-api/daily").glob("api-*.db.gz"))
+    day = int(now + KST_OFFSET) // DAY
+    last = state.get("verified")
+    if act and snapshots:
+        latest = snapshots[-1]
+        try:
+            info = latest.stat()
+            stamp = [latest.name, info.st_mtime_ns, info.st_size]
+        except OSError:
+            stamp = None
+        needs_check = (
+            not last
+            or last.get("day") != day
+            or last.get("name") != latest.name
+            or (bool(last.get("error")) and (stamp != last.get("stamp") or now - last.get("checked_at", 0) >= HOUR))
+        )
+        if needs_check:
+            folder = state_dir()
+            for stale in folder.glob(".verify-*"):
+                shutil.rmtree(stale, ignore_errors=True)
+            last = {"day": day, "name": latest.name, "stamp": stamp, "checked_at": now, "error": verify_snapshot(latest, folder)}
+            state["verified"] = last
+    if not last:
+        return
+    report.note(f"스냅샷 검사(tikk-api-restore check): {last['name']} {'실패' if last['error'] else '통과'}")
+    if last["error"]:
+        report.add("snapshot-check", OUTAGE, f"스냅샷 {last['name']}이 tikk-api-restore check를 통과하지 못했습니다: {last['error']}")
+
+
+def check_replica(report, db):
+    replica = home_path("TIKK_LITESTREAM_DIR", "vally-data/backups/tikk-api/replica")
+    newest = None
+    for root_dir, _, files in os.walk(replica):
+        ltx = [name for name in files if name.endswith(".ltx")]
+        if not ltx:
+            continue
+        try:
+            stamp = (Path(root_dir) / max(ltx)).stat().st_mtime
+        except FileNotFoundError:
+            continue
+        if newest is None or stamp > newest:
+            newest = stamp
+    if newest is None:
+        report.add("replica-lag", OUTAGE, f"로컬 복제본이 {replica}에 없습니다 | 조치: journalctl --user -u tikk-litestream -n 50")
+        return
+    try:
+        written = Path(f"{db}-wal").stat().st_mtime
+    except FileNotFoundError:
+        written = 0
+    lag = max(0, int(written - newest))
+    report.note(f"로컬 복제 지연: {lag}초")
+    if lag > REPLICA_MAX_LAG:
+        report.add("replica-lag", OUTAGE, f"로컬 복제가 마지막 쓰기보다 {lag // 60}분 뒤처졌습니다 | 조치: journalctl --user -u tikk-litestream -n 50")
+
+
+def check_accounts(report, signup):
+    accounts, limit = signup["accounts"], signup["maxAccounts"]
+    report.note(f"가입: {signup['signup']}, 계정 {accounts}/{limit}")
+    if limit > 0 and accounts * 100 >= limit * CAPACITY_PERCENT:
+        report.add("accounts", WARNING, f"가입 계정이 {accounts}개로 상한 {limit}개의 {CAPACITY_PERCENT}%에 닿았습니다")
+
+
+def check_connections(report):
+    port = int(setting("TIKK_WATCH_FEED_PORT", 8792))
+    limit = int(setting("TIKK_WATCH_MAX_CONNECTIONS", 300))
+    outcome = subprocess.run(["ss", "-Htn", "state", "established", f"sport = :{port}"], capture_output=True, text=True)
+    if outcome.returncode != 0:
+        report.add("connections-unknown", WARNING, "ss로 시세 연결 수를 세지 못했습니다", DAY)
+        return
+    count = len(outcome.stdout.splitlines())
+    report.note(f"시세 연결: {count}/{limit}")
+    if count * 100 >= limit * CAPACITY_PERCENT:
+        report.add("connections", WARNING, f"시세 동시 연결이 {count}개로 상한 {limit}개의 {CAPACITY_PERCENT}%에 닿았습니다")
+
+
+def check_assist_budget(report, api):
+    if not api.token:
+        return
+    try:
+        budget = api.call("/internal/v1/ai/budget")
+    except (OSError, ValueError) as error:
+        report.add("assist-budget-unknown", WARNING, f"AI 예산 사용량을 읽지 못했습니다({error})", DAY)
+        return
+    if budget.get("alerted"):
+        spent = (budget.get("costMicros", 0) + budget.get("heldMicros", 0)) / 1_000_000
+        report.add(f"assist-budget:{budget.get('day')}", WARNING, f"AI 보조 하루 예산이 경고 비율에 닿았습니다(지금까지 {spent:.2f}달러)", DAY)
+
+
+def run_check(report, key, fn):
+    try:
+        fn()
+    except Exception as error:
+        report.add(f"check-error:{key}", WARNING, f"{key} 점검 중 오류가 났습니다({error})")
+
+
+def collect(state, now, act):
+    report = Report()
+    env_path = home_path("TIKK_WATCH_API_ENV", ".config/vally/tikk-api.env")
+    env_readable = True
+    try:
+        values = read_env_file(env_path)
+    except OSError:
+        env_readable = False
+        values = {}
+        report.add("api-env", WARNING, f"{env_path}를 읽지 못해 가입 수·가입 중지를 다룰 수 없습니다. TIKK_WATCH_API_ENV를 확인하세요", DAY)
+    api = Api(values)
+    report.note(f"api 주소: {api.base}")
+    run_check(report, "units", lambda: check_units(report, setting("TIKK_WATCH_UNITS", UNITS)))
+    storage = None
+    health_ok = False
+    try:
+        storage = api.call("/internal/v1/health")["storage"]
+        health_ok = True
+    except (OSError, ValueError, KeyError) as error:
+        report.add("health", OUTAGE, f"api health({api.base})가 응답하지 않습니다({error})")
+    signup = None
+    if api.token:
+        try:
+            signup = api.call("/internal/v1/signup")
+        except (OSError, ValueError) as error:
+            report.add("signup", WARNING, f"가입 상태를 읽지 못했습니다({error}). 내부 토큰을 확인하세요")
+    configured = values.get("TIKK_API_DB_PATH")
+    ops_path = os.environ.get("TIKK_API_DB_PATH")
+    db = Path(configured or ops_path or home_path("VALLY_DATA_DIR", "vally-data") / "tikk-api/api.db")
+    run_check(report, "disk", lambda: check_disk(report, [db.parent, home_path("TIKK_LITESTREAM_DIR", "vally-data/backups/tikk-api/replica")], api, signup, act))
+    if signup:
+        run_check(report, "accounts", lambda: check_accounts(report, signup))
+    run_check(report, "connections", lambda: check_connections(report))
+    uses_sqlite = storage is not None or bool(configured) or (not env_readable and not health_ok and bool(ops_path) and Path(ops_path).is_file())
+    if not uses_sqlite:
+        report.note("api가 SQLite를 쓰지 않아 DB·백업·복제·AI 예산 점검을 건너뜁니다")
+        return report
+    if configured and ops_path and Path(configured) != Path(ops_path):
+        report.add("db-path", OUTAGE, f"api의 DB 경로({configured})와 백업·복제가 보는 경로({ops_path})가 다릅니다")
+    run_check(report, "sqlite-units", lambda: check_units(report, setting("TIKK_WATCH_SQLITE_UNITS", SQLITE_UNITS)))
+    if storage is not None:
+        run_check(report, "storage", lambda: check_storage(report, state, storage, now))
+    run_check(report, "files", lambda: check_files(report, db))
+    run_check(report, "snapshots", lambda: check_snapshots(report, now))
+    run_check(report, "replica", lambda: check_replica(report, db))
+    run_check(report, "assist-budget", lambda: check_assist_budget(report, api))
+    run_check(report, "restorable", lambda: check_restorable(report, state, now, act))
+    return report
+
+
+def state_dir():
+    folder = Path((os.environ.get("STATE_DIRECTORY") or "").split(":")[0] or Path.home() / ".local/state/tikk-watch")
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def load_state(path):
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return state if isinstance(state, dict) else {}
+
+
+def save_state(path, state):
+    partial = path.with_name(f"{path.name}.part")
+    partial.write_text(json.dumps(state), encoding="utf-8")
+    os.replace(partial, path)
+
+
+def deliver(state, findings, now):
+    command = str(home_path("TIKK_WATCH_ALERT_COMMAND", ".local/bin/vally-collector-alert-telegram"))
+    telegram = home_path("VALLY_TELEGRAM", ".config/vally/telegram")
+    sent = state.setdefault("sent", {})
+    delivered = True
+    for key, message, repeat in findings:
+        print(message, flush=True)
+        if now - sent.get(key, 0) < repeat:
+            continue
+        if not telegram.exists():
+            print(f"tikk-watch: {telegram}가 없어 텔레그램으로 보내지 못합니다", file=sys.stderr)
+            delivered = False
+            continue
+        try:
+            outcome = subprocess.run([command, message], timeout=90)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            print(f"tikk-watch: 알림 명령을 실행하지 못했습니다({error})", file=sys.stderr)
+            delivered = False
+            continue
+        if outcome.returncode == 0:
+            sent[key] = now
+        else:
+            delivered = False
+    return delivered
+
+
+def main(arguments):
+    now = int(time.time())
+    status_only = arguments == ["status"]
+    failed_unit = arguments[1] if len(arguments) == 2 and arguments[0] == "failed" else None
+    if arguments and not status_only and failed_unit is None:
+        sys.exit("tikk-watch: 인수는 없거나, status이거나, failed <유닛>입니다")
+    folder = state_dir()
+    path = folder / "state.json"
+    if status_only:
+        report = collect(load_state(path), now, act=False)
+        print("\n".join(report.notes + [message for _, message, _ in report.findings]))
+        return
+    with open(folder / ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        state = load_state(path)
+        if failed_unit is None:
+            findings = collect(state, now, act=True).findings
+        else:
+            report = Report()
+            report.add(f"unit:{failed_unit}", OUTAGE, f"{failed_unit} 유닛이 실패했습니다 | 조치: journalctl --user -u {failed_unit} -n 50")
+            findings = report.findings
+        delivered = deliver(state, findings, now)
+        save_state(path, state)
+    if not delivered:
+        sys.exit(1)
+
+
+main(sys.argv[1:])

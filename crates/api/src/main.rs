@@ -9,6 +9,7 @@ async fn run() -> Result<(), String> {
     let settings = Settings::from_values(&service_env::load_values("TIKK_API_ENV_FILE", "TIKK_API_")?).map_err(|error| error.to_string())?;
     let store = match &settings.store {
         StoreSetting::Postgres(url) => Store::postgres(url.expose()).await.map_err(|error| format!("Postgres에 붙지 못했다: {error}"))?,
+        StoreSetting::Sqlite { path, group_commit } => Store::sqlite(path, *group_commit).await.map_err(|error| format!("{}를 열지 못했다: {error}", path.display()))?,
         StoreSetting::Memory => Store::memory(),
     };
     let signer = TicketSigner::from_seed(&settings.ticket_seed).map_err(|_| "입장권 서명 키를 만들지 못했다".to_owned())?;
@@ -51,7 +52,7 @@ async fn run() -> Result<(), String> {
     let (stop, shutdown) = tokio::sync::watch::channel(false);
     let assist = api::script_assist::Assist::new(settings.assist.clone(), Arc::new(SystemClock));
     tracing::info!(enabled = settings.assist.settings.key.is_some(), model = %settings.assist.settings.model, "AI 스크립트 보조");
-    let app = api::router_with_assist(settings.config.clone(), store, signer, Arc::new(SystemClock), api::Extras { reads, gateway, shutdown, assist, connector });
+    let app = api::router_with_guard(settings.config.clone(), store, signer, Arc::new(SystemClock), api::Extras { reads, gateway, shutdown, assist, connector }, settings.guard);
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
     tracing::info!(bind = %settings.bind, "api 시작");
     axum::serve(listener, app).with_graceful_shutdown(async move {

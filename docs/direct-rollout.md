@@ -32,7 +32,7 @@
 
 ## 4. 직결 설정 확인 및 기존 게이트웨이 정리
 
-- `/etc/tikk/api.env`에 `TIKK_API_GATEWAY=off`를 명시하고, 기존에 남아 있던 `TIKK_API_GATEWAY_INTERNAL_URL`과 `TIKK_API_INTERNAL_TOKEN`을 지운다(죽은 내부 게이트웨이 주소가 `TIKK_API_GATEWAY=on`과 함께 남아 있으면 `account_cells` 행이 있는 계정의 삭제·임대 해지가 `503 gateway_unavailable`로 실패한다).
+- `/etc/tikk/api.env`에 `TIKK_API_GATEWAY=off`를 명시하고, 기존에 남아 있던 `TIKK_API_GATEWAY_INTERNAL_URL`을 지운다(`TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로·`tikk-watch`용으로만 유지; 죽은 내부 게이트웨이 주소가 `TIKK_API_GATEWAY=on`과 함께 남아 있으면 `account_cells` 행이 있는 계정의 삭제·임대 해지가 `503 gateway_unavailable`로 실패한다).
 - `TIKK_API_ACCUMULATE`가 꺼져 있다([여러 사용자 서비스 배포](multiuser-deploy.md)의 "api 운영 설정").
 - 기존 운영 호스트에 게이트웨이 셀이 남아 있으면 업그레이드 때 정리한다(`Caddyfile`의 `gw.` 프록시는 2차 `gw-retire-b` 전까지 남아 있으므로 프로세스를 반드시 내린다):
   1. `tikk-gw@*.service`(및 `tikk-gw.service`) 중지·비활성화(`systemctl --user disable --now 'tikk-gw@*.service'`, 시스템 유닛이면 `sudo systemctl disable --now 'tikk-gw@*.service'`). `deploy/multiuser-install`도 남은 사용자 `tikk-gw` 유닛을 자동으로 중지·비활성화한다.

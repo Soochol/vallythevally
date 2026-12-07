@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useMediaQuery } from "../../lib/media";
 import { useAccountStore } from "../../stores/account";
 import { usePersistStore } from "../../stores/persist";
+import { LEGAL_PATHS } from "../account/LegalLinksSection";
 import { BrandWordmark } from "../brand";
 import { LandingBar } from "./LandingBar";
 import { LoginPopover } from "./LoginPopover";
@@ -88,7 +89,17 @@ export function Landing() {
         </section>
       </main>
       <footer className="landing-footer">
-        <BrandWordmark className="text-m text-text-2" />
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <BrandWordmark className="text-m text-text-2" />
+          <nav aria-label="약관 및 정책" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <a href={LEGAL_PATHS.terms} className="inline-flex min-h-8 items-center text-text-2 underline-offset-4 hover:text-text hover:underline phone:min-h-[var(--touch-min)]">
+              이용약관
+            </a>
+            <a href={LEGAL_PATHS.privacy} className="inline-flex min-h-8 items-center text-text-2 underline-offset-4 hover:text-text hover:underline phone:min-h-[var(--touch-min)]">
+              개인정보처리방침
+            </a>
+          </nav>
+        </div>
         <span>시세는 사용자 PC의 증권사 API 연결에서만 가져옵니다.</span>
       </footer>
       {signedOut && loginSource !== null && (

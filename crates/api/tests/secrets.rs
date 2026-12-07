@@ -45,6 +45,21 @@ async fn postgres_rows(url: &str) -> String {
     dump
 }
 
+async fn sqlite_rows(path: &std::path::Path) -> String {
+    let pool = sqlx::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(path)).await.unwrap();
+    let tables: Vec<String> = sqlx::query_scalar("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetch_all(&pool).await.unwrap();
+    assert!(tables.iter().any(|table| table == "sessions"), "{tables:?}");
+    let mut dump = String::new();
+    for table in tables {
+        let columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info($1)").bind(&table).fetch_all(&pool).await.unwrap();
+        for column in columns {
+            let cells: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT CASE typeof(\"{column}\") WHEN 'blob' THEN CAST(\"{column}\" AS TEXT) || ' ' || hex(\"{column}\") ELSE CAST(\"{column}\" AS TEXT) END FROM \"{table}\" WHERE \"{column}\" IS NOT NULL"))).fetch_all(&pool).await.unwrap_or_default();
+            dump.push_str(&cells.join("\n"));
+        }
+    }
+    dump
+}
+
 #[tokio::test]
 async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
     let logs = captured_logs();
@@ -87,13 +102,12 @@ async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
     let audit_text = audit.to_string();
     assert!(audit_text.contains("ticket_refused"));
     assert_eq!(naver.post("/v1/session/logout", "{}").await.status(), 204);
-    let database = match &harness.store_url {
-        Some(url) => Some(postgres_rows(url).await),
-        None => {
-            eprintln!("TIKK_API_TEST_DATABASE_URL이 없어 Postgres 행 검사를 건너뛴다");
-            None
-        }
+    let database = match &harness.database {
+        common::TestDatabase::Postgres(url) => postgres_rows(url).await,
+        common::TestDatabase::Sqlite(_) => sqlite_rows(&harness.database.sqlite_path().unwrap()).await,
+        common::TestDatabase::Memory => panic!("비밀값 시험은 행이 남는 저장소에서 돈다"),
     };
+    assert!(database.contains("google"), "행이 실제로 덤프되어야 한다");
     let log_text = String::from_utf8(logs.0.lock().unwrap().clone()).unwrap();
     assert!(log_text.contains("로그인"), "로그가 실제로 잡혀야 한다");
     assert!(log_text.contains("IdP 로그인 실패"));
@@ -106,8 +120,6 @@ async fn secrets_never_reach_logs_the_audit_log_or_the_database() {
     for secret in &secrets {
         assert!(!log_text.contains(secret.as_str()), "로그에 비밀값이 있다");
         assert!(!audit_text.contains(secret.as_str()), "감사 로그에 비밀값이 있다");
-        if let Some(database) = &database {
-            assert!(!database.contains(secret.as_str()), "DB에 비밀값이 있다");
-        }
+        assert!(!database.contains(secret.as_str()), "DB에 비밀값이 있다");
     }
 }

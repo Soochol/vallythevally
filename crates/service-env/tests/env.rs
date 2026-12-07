@@ -63,6 +63,5 @@ fn api_env_example_disables_gateway_and_drops_retired_gateway_keys() {
     let values = parse_env_file(raw);
     assert_eq!(values.get("TIKK_API_GATEWAY").map(String::as_str), Some("off"));
     assert!(!values.contains_key("TIKK_API_GATEWAY_INTERNAL_URL"));
-    assert!(!values.contains_key("TIKK_API_INTERNAL_TOKEN"));
     assert!(!raw.contains("TIKK_GW_INTERNAL_TOKEN"));
 }
