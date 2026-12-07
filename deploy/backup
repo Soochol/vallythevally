@@ -1,40 +1,197 @@
 #!/usr/bin/env python3
+import fcntl
+import gzip
+import hashlib
 import os
+import shutil
 import sqlite3
+import stat
+import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
-data_dir = Path(os.environ.get("VALLY_DATA_DIR") or Path.home() / "vally-data")
-keep = int(os.environ.get("VALLY_BACKUP_KEEP") or 30)
-if keep < 1:
-    sys.exit(f"vally-deploy backup: VALLY_BACKUP_KEEP은 1 이상이어야 합니다({keep})")
-source_path = data_dir / "server/vally.db"
-folder = data_dir / "backups"
+API_DAILY_KEEP = 7
+OFFSITE_KEYS = ("age_recipient", "endpoint", "bucket", "access_key_id", "secret_access_key")
 
-if not source_path.is_file():
-    sys.exit(f"vally-deploy backup: {source_path}가 없습니다. 서버 데이터 위치(VALLY_DATA_DIR)를 확인하세요")
-folder.mkdir(parents=True, exist_ok=True)
-target = folder / f"vally-{time.strftime('%Y%m%d-%H%M%S')}.db"
-partial = target.with_name(target.name + ".part")
-source = sqlite3.connect(f"{source_path.resolve().as_uri()}?mode=rw", uri=True)
-copy = sqlite3.connect(partial)
-try:
-    source.backup(copy)
-    verdict = copy.execute("pragma integrity_check").fetchone()[0]
-finally:
-    copy.close()
-    source.close()
-if verdict != "ok":
-    partial.unlink()
-    sys.exit(f"vally-deploy backup: 백업 사본의 integrity_check가 {verdict}입니다. 원본 DB를 확인하세요")
-with open(partial, "rb") as written:
-    os.fsync(written.fileno())
-os.replace(partial, target)
-directory = os.open(folder, os.O_RDONLY)
-os.fsync(directory)
-os.close(directory)
-backups = sorted(folder.glob("vally-*.db"))
-for old in backups[:-keep]:
-    old.unlink()
-print(f"{target} ({target.stat().st_size} bytes), 보관 {min(len(backups), keep)}개")
+
+def fail(message):
+    sys.exit(f"vally-deploy backup: {message}")
+
+
+def sync_to_disk(path):
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def snapshot(source_path, target):
+    partial = target.with_name(f"{target.name}.{os.getpid()}.part")
+    try:
+        source = sqlite3.connect(f"{source_path.resolve().as_uri()}?mode=rw", uri=True)
+        copy = sqlite3.connect(partial)
+        try:
+            source.backup(copy)
+            verdict = copy.execute("pragma integrity_check").fetchone()[0]
+        finally:
+            copy.close()
+            source.close()
+        if verdict != "ok":
+            fail(f"백업 사본의 integrity_check가 {verdict}입니다. 원본 DB를 확인하세요")
+        sync_to_disk(partial)
+        os.replace(partial, target)
+        sync_to_disk(target.parent)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def prune(folder, pattern, keep):
+    found = sorted(folder.glob(pattern))
+    for old in found[:-keep]:
+        old.unlink(missing_ok=True)
+    return min(len(found), keep)
+
+
+def backup_server(data_dir, keep):
+    source_path = data_dir / "server/vally.db"
+    folder = data_dir / "backups"
+    if not source_path.is_file():
+        fail(f"{source_path}가 없습니다. 서버 데이터 위치(VALLY_DATA_DIR)를 확인하세요")
+    folder.mkdir(parents=True, exist_ok=True)
+    target = folder / f"vally-{time.strftime('%Y%m%d-%H%M%S')}.db"
+    snapshot(source_path, target)
+    kept = prune(folder, "vally-*.db", keep)
+    print(f"{target} ({target.stat().st_size} bytes), 보관 {kept}개")
+
+
+def read_offsite():
+    path = Path(os.environ.get("TIKK_OFFSITE_CONFIG") or Path.home() / ".config/vally/tikk-offsite")
+    try:
+        mode = stat.S_IMODE(path.stat().st_mode)
+    except FileNotFoundError:
+        return None
+    if mode & 0o077:
+        fail(f"{path}의 권한이 {mode:o}라 쓰지 않습니다. chmod 600 {path}")
+    values = {}
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        key, separator, value = (part.strip() for part in line.partition("="))
+        if not separator or key not in OFFSITE_KEYS or key in values or not value or '"' in value or "\\" in value:
+            fail(f"{path}의 {number}번째 줄을 읽을 수 없습니다. {', '.join(OFFSITE_KEYS)}를 key=value로 한 번씩 적습니다")
+        values[key] = value
+    missing = [key for key in OFFSITE_KEYS if key not in values]
+    if missing:
+        fail(f"{path}에 {', '.join(missing)}가 없습니다")
+    if not values["age_recipient"].startswith("age1"):
+        fail(f"{path}의 age_recipient는 age1로 시작하는 공개키여야 합니다. 개인키(identity)는 서버에 두지 않습니다")
+    if not values["endpoint"].startswith(("https://", "http://127.0.0.1:")):
+        fail(f"{path}의 endpoint는 https 주소여야 합니다")
+    return values
+
+
+def compress(source_path, packed):
+    with open(source_path, "rb") as plain, gzip.open(packed, "wb", compresslevel=6) as compressed:
+        shutil.copyfileobj(plain, compressed)
+    sync_to_disk(packed)
+
+
+def seal(packed, work, recipient):
+    sealed = work / f"{packed.name}.age"
+    try:
+        outcome = subprocess.run(["age", "--encrypt", "--recipient", recipient, "--output", str(sealed), str(packed)])
+    except FileNotFoundError:
+        fail("age 명령이 없어 원격에 올리지 않았습니다. age를 설치하세요")
+    if outcome.returncode != 0:
+        fail("age 암호화에 실패해 원격에 올리지 않았습니다. age_recipient를 확인하세요")
+    with open(sealed, "rb") as written:
+        if not written.read(32).startswith(b"age-encryption.org/v1"):
+            fail("암호화 결과가 age 파일이 아니라 원격에 올리지 않았습니다")
+    return sealed
+
+
+def upload(config, key, sealed, digest):
+    outcome = subprocess.run(
+        [
+            "curl", "-q", "--config", "-", "--globoff", "--silent", "--show-error", "--fail",
+            "--connect-timeout", "10", "--max-time", "600", "--retry", "3",
+            "--aws-sigv4", "aws:amz:auto:s3", "--header", f"x-amz-content-sha256: {digest}",
+            "--upload-file", str(sealed), "--output", os.devnull,
+            f"{config['endpoint'].rstrip('/')}/{config['bucket']}/{key}",
+        ],
+        input=f'user = "{config["access_key_id"]}:{config["secret_access_key"]}"\n',
+        text=True,
+    )
+    if outcome.returncode != 0:
+        fail(f"원격 업로드에 실패했습니다({key}, curl 종료 코드 {outcome.returncode}). 로컬 스냅샷은 남아 있습니다")
+
+
+def send_offsite(packed, work, root, config):
+    day = packed.name.removeprefix("api-")[:8]
+    sealed = seal(packed, work, config["age_recipient"])
+    with open(sealed, "rb") as body:
+        digest = hashlib.file_digest(body, "sha256").hexdigest()
+    for key in (f"tikk-api/hourly/{sealed.name}", f"tikk-api/daily/api-{day}.db.gz.age"):
+        upload(config, key, sealed, digest)
+    size = sealed.stat().st_size
+    (root / "last-upload").write_text(f"{int(time.time())}\n")
+    print(f"원격 보관: {sealed.name} ({size} bytes)")
+
+
+def backup_api(data_dir, only_api):
+    configured = os.environ.get("TIKK_API_DB_PATH")
+    source_path = Path(configured) if configured else data_dir / "tikk-api/api.db"
+    if not source_path.is_file():
+        if only_api or configured:
+            fail(f"{source_path}가 없습니다. api DB 위치(TIKK_API_DB_PATH)를 확인하세요")
+        return
+    os.umask(0o077)
+    root = data_dir / "backups/tikk-api"
+    daily = root / "daily"
+    for folder in (root, daily):
+        folder.mkdir(parents=True, exist_ok=True)
+        folder.chmod(0o700)
+    with open(root / ".lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for stale in root.glob(".work-*"):
+            shutil.rmtree(stale)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        with tempfile.TemporaryDirectory(dir=root, prefix=".work-") as temporary:
+            work = Path(temporary)
+            plain = work / f"api-{stamp}.db"
+            snapshot(source_path, plain)
+            packed = work / f"{plain.name}.gz"
+            compress(plain, packed)
+            plain.unlink()
+            latest_of_day = daily / f"api-{stamp[:8]}.db.gz"
+            pending = work / "latest-of-day"
+            os.link(packed, pending)
+            os.replace(pending, latest_of_day)
+            sync_to_disk(daily)
+            kept = prune(daily, "api-*.db.gz", API_DAILY_KEEP)
+            print(f"{latest_of_day} ({latest_of_day.stat().st_size} bytes), 일별 {kept}개")
+            if only_api:
+                config = read_offsite()
+                if config is None:
+                    print("원격 보관 설정이 없어 로컬에만 남겼습니다")
+                else:
+                    send_offsite(packed, work, root, config)
+
+
+def main(arguments):
+    if arguments not in ([], ["api"]):
+        fail("인수는 없거나 api 하나입니다")
+    data_dir = Path(os.environ.get("VALLY_DATA_DIR") or Path.home() / "vally-data")
+    only_api = arguments == ["api"]
+    if not only_api:
+        keep = int(os.environ.get("VALLY_BACKUP_KEEP") or 30)
+        if keep < 1:
+            fail(f"VALLY_BACKUP_KEEP은 1 이상이어야 합니다({keep})")
+        backup_server(data_dir, keep)
+    backup_api(data_dir, only_api)
+
+
+main(sys.argv[1:])
