@@ -85,6 +85,14 @@ pub enum AccountSlot {
     Full,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdentityEntry {
+    Existing(AccountId),
+    Created(AccountId),
+    Paused,
+    Full,
+}
+
 pub const NICKNAME_MIN_CHARS: usize = 1;
 pub const NICKNAME_MAX_CHARS: usize = 100;
 pub const EMAIL_MIN_CHARS: usize = 3;
@@ -509,6 +517,10 @@ impl Store {
 
     pub async fn account_for_identity(&self, provider: LoginProvider, subject: &str, now: i64, max_accounts: u32) -> Result<AccountSlot, sqlx::Error> {
         dispatch!(self.account_for_identity(provider, subject, now, max_accounts))
+    }
+
+    pub async fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> Result<IdentityEntry, sqlx::Error> {
+        dispatch!(self.enter_identity(provider, subject, now, default_max_accounts, terms_version))
     }
 
     pub async fn insert_session(&self, session: &str, account: AccountId, now: i64) -> Result<(), sqlx::Error> {

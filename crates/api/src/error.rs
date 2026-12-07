@@ -1,5 +1,6 @@
 use axum::Json;
-use axum::http::StatusCode;
+use axum::http::header::RETRY_AFTER;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use contract::session::ApiErrorBody;
 use std::borrow::Cow;
@@ -9,11 +10,12 @@ pub struct ApiError {
     status: StatusCode,
     code: &'static str,
     message: Cow<'static, str>,
+    retry_after_secs: Option<i64>,
 }
 
 impl ApiError {
     const fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
-        Self { status, code, message: Cow::Borrowed(message) }
+        Self { status, code, message: Cow::Borrowed(message), retry_after_secs: None }
     }
 
     pub const fn status(&self) -> StatusCode {
@@ -33,7 +35,7 @@ impl ApiError {
     }
 
     pub fn invalid_request_message(message: impl Into<Cow<'static, str>>) -> Self {
-        Self { status: StatusCode::BAD_REQUEST, code: "invalid_request", message: message.into() }
+        Self { status: StatusCode::BAD_REQUEST, code: "invalid_request", message: message.into(), retry_after_secs: None }
     }
 
     pub const fn provider_not_found() -> Self {
@@ -136,6 +138,10 @@ impl ApiError {
         Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.")
     }
 
+    pub fn too_many_requests_after(wait_ms: i64) -> Self {
+        Self { retry_after_secs: Some(((wait_ms + 999) / 1_000).max(1)), ..Self::too_many_requests() }
+    }
+
     pub const fn gateway_off() -> Self {
         Self::new(StatusCode::SERVICE_UNAVAILABLE, "gateway_off", "지금은 이 연결을 열 수 없습니다")
     }
@@ -185,6 +191,12 @@ impl From<sqlx::Error> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let body = ApiErrorBody { code: self.code.to_owned(), message: self.message.into_owned() };
-        (self.status, Json(body)).into_response()
+        let mut response = (self.status, Json(body)).into_response();
+        if let Some(seconds) = self.retry_after_secs
+            && let Ok(value) = HeaderValue::from_str(&seconds.to_string())
+        {
+            response.headers_mut().insert(RETRY_AFTER, value);
+        }
+        response
     }
 }

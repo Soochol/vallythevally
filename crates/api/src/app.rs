@@ -1,4 +1,4 @@
-use crate::admission::{Admission, GuardSettings};
+use crate::admission::{AccountWrite, Admission, GuardSettings};
 use crate::admission::signup::Entry;
 use crate::clock::Clock;
 use crate::config::ApiConfig;
@@ -329,7 +329,14 @@ impl AppState {
         response
     }
 
+    pub(crate) fn admit_write(&self, account: contract::ticket::AccountId, write: AccountWrite) -> Result<(), ApiError> {
+        self.admission.admit_write(account, write, self.clock.now_ms())
+    }
+
     pub(crate) fn require_internal(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        if self.admission.came_through_ingress(headers) {
+            return Err(ApiError::not_found());
+        }
         let Some(expected) = self.config.internal_token.as_ref() else { return Err(ApiError::not_found()) };
         if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), expected.expose()) {
             return Err(ApiError::unauthorized());
@@ -557,6 +564,7 @@ async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, Ap
 async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, record) = state.session(&headers).await?;
+    state.admit_write(record.account, AccountWrite::AccountDelete)?;
     crate::accumulate::revoke_actor(&state, record.account).await.map_err(|_| ApiError::gateway_unavailable())?;
     state.store.delete_account(record.account).await?;
     tracing::info!(account = %record.account.to_base64url(), "계정 삭제");

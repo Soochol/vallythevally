@@ -2,7 +2,7 @@ use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
 use super::key_owner::KeyOwnerTable;
 use super::order_intents::OrderTable;
-use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ProfileUpdate, SignatureMark, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -193,6 +193,25 @@ impl MemoryStore {
         tables.accounts.insert(account, AccountRow { provider, ai_quota_key: AiQuotaKey::derive(provider, subject), document_seq: 0, document_bytes: 0, document_count: 0, purged_through_seq: 0, profile: AccountProfile::default(), created_at: now, terms: None });
         tables.identities.insert(key, account);
         AccountSlot::Created(account)
+    }
+
+    pub fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> IdentityEntry {
+        let mut tables = self.tables();
+        let key = (provider, subject.to_owned());
+        if let Some(account) = tables.identities.get(&key) {
+            return IdentityEntry::Existing(*account);
+        }
+        if tables.signup.gate == SignupGate::Paused {
+            return IdentityEntry::Paused;
+        }
+        let max_accounts = tables.signup.max_accounts.unwrap_or(default_max_accounts);
+        if tables.accounts.len() >= max_accounts as usize {
+            return IdentityEntry::Full;
+        }
+        let account = AccountId::from_bytes(random_bytes());
+        tables.accounts.insert(account, AccountRow { provider, ai_quota_key: AiQuotaKey::derive(provider, subject), document_seq: 0, document_bytes: 0, document_count: 0, purged_through_seq: 0, profile: AccountProfile::default(), created_at: now, terms: Some(TermsAcceptance { version: terms_version.clone(), accepted_at: now }) });
+        tables.identities.insert(key, account);
+        IdentityEntry::Created(account)
     }
 
     pub fn update_profile(&self, account: AccountId, profile: ProfileUpdate) {

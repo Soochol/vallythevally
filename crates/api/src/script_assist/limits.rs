@@ -1,13 +1,13 @@
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
-use crate::store::ai::{AiLimitOverride, AiTier};
+use crate::store::ai::{AiLimitOverride, AiTier, day_number, day_of};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::post;
-use axum::Router;
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use contract::ticket::AccountId;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
 const LIMITS_BODY_LIMIT: usize = 1024;
@@ -23,8 +23,28 @@ struct LimitsChange {
     month_tokens: Option<u32>,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BudgetView {
+    day: i32,
+    cost_micros: i64,
+    held_micros: i64,
+    calls: i64,
+    alerted: bool,
+}
+
 pub(crate) fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/internal/v1/ai/limits", post(change)).layer(DefaultBodyLimit::max(LIMITS_BODY_LIMIT))
+    Router::new()
+        .route("/internal/v1/ai/limits", post(change))
+        .route("/internal/v1/ai/budget", get(budget))
+        .layer(DefaultBodyLimit::max(LIMITS_BODY_LIMIT))
+}
+
+async fn budget(State(state): Shared, headers: HeaderMap) -> Result<Json<BudgetView>, ApiError> {
+    crate::admission::require_operator(&state, &headers)?;
+    let now_ms = state.clock.now_ms();
+    let row = state.store.ai_budget(now_ms).await?;
+    Ok(Json(BudgetView { day: day_number(day_of(now_ms)), cost_micros: row.cost_micros, held_micros: row.held_micros, calls: row.calls, alerted: row.alerted }))
 }
 
 async fn change(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {

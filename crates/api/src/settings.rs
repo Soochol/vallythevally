@@ -232,6 +232,12 @@ impl Settings {
         let account_server = get("TIKK_API_ACCOUNT_SERVER_URL").map(|value| server::account::AccountServerUrl::parse(value).map_err(|why| ConfigError(format!("TIKK_API_ACCOUNT_SERVER_URL: {why}")))).transpose()?;
         let assist = crate::script_assist::config::AssistConfig::from_values(values)?;
         let guard = crate::admission::GuardSettings::from_values(values, bind)?;
+        if !guard.legal_ready && config.max_accounts >= crate::admission::signup::ACCOUNTS_NEEDING_LEGAL_NOTICE {
+            return Err(ConfigError(format!(
+                "TIKK_API_LEGAL_READY=1로 바꾸기 전에는 TIKK_API_MAX_ACCOUNTS를 {} 이상으로 둘 수 없습니다",
+                crate::admission::signup::ACCOUNTS_NEEDING_LEGAL_NOTICE
+            )));
+        }
         Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, account_server, assist, guard })
     }
 }

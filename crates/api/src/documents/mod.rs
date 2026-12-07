@@ -63,6 +63,7 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
     state.require_same_origin_json(headers)?;
     let kind = key_of(kind, id)?;
     let (_, session) = state.session(headers).await?;
+    state.admit_write(session.account, crate::admission::AccountWrite::Document)?;
     let mutation = mutation()?;
     if let Mutation::Put { body, .. } = &mutation {
         match kind {

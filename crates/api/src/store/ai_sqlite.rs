@@ -47,7 +47,8 @@ async fn reserve_in(connection: &mut SqliteConnection, request: AiReserveRequest
     let (held_tokens, held_micros) = (signed(hold.tokens), signed(hold.micros));
     let day = day_of(now_ms);
     let refused = |refusal| Ok(Verdict::Rollback(AiAdmission::Refused(refusal)));
-    let Some(limits) = effective_limits(defaults, limit_override(connection, &key).await?) else {
+    let override_row = limit_override(connection, &key).await?;
+    let Some(limits) = effective_limits(defaults, override_row) else {
         return refused(Refusal::Blocked);
     };
     if let Some(refusal) = first_row_refusal(&limits, hold, budget_micros, now_ms) {
@@ -96,7 +97,7 @@ async fn reserve_in(connection: &mut SqliteConnection, request: AiReserveRequest
         .bind(now_ms.saturating_add(AI_RESERVATION_TTL_MS))
         .fetch_one(&mut *connection)
         .await?;
-    Ok(Verdict::Commit(AiAdmission::Held { reservation, usage: AiUsage { day: today, month } }))
+    Ok(Verdict::Commit(AiAdmission::Held { reservation, usage: AiUsage { day: today, month, limits: override_row } }))
 }
 
 async fn settle_in(connection: &mut SqliteConnection, reservation: i64, spend: &Spend, now_ms: i64) -> Result<bool, sqlx::Error> {
@@ -174,11 +175,14 @@ impl SqliteStore {
 
     pub async fn ai_usage(&self, key: AiQuotaKey, now_ms: i64) -> Result<AiUsage, sqlx::Error> {
         let day = day_of(now_ms);
-        let month = month_spent(&self.readers, &key, day).await?;
+        let mut snapshot = self.readers.begin().await?;
+        let month = month_spent(&mut *snapshot, &key, day).await?;
         let sql = format!("SELECT calls, {TOKENS} AS tokens, cost_micros FROM ai_usage_days WHERE quota_key = $1 AND day = $2");
-        let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key.as_bytes().as_slice()).bind(day_number(day)).fetch_optional(&self.readers).await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key.as_bytes().as_slice()).bind(day_number(day)).fetch_optional(&mut *snapshot).await?;
+        let limits = limit_override(&mut snapshot, &key).await?;
+        snapshot.commit().await?;
         let today = row.map_or_else(AiSpent::default, |row| AiSpent { calls: row.get("calls"), tokens: row.get("tokens"), cost_micros: row.get("cost_micros") });
-        Ok(AiUsage { day: today, month })
+        Ok(AiUsage { day: today, month, limits })
     }
 
     pub async fn ai_reserve(&self, request: AiReserveRequest) -> Result<AiAdmission, sqlx::Error> {
@@ -190,8 +194,8 @@ impl SqliteStore {
     }
 
     pub async fn ai_budget(&self, now_ms: i64) -> Result<AiBudget, sqlx::Error> {
-        let row = sqlx::query("SELECT cost_micros, held_micros, calls FROM ai_budget_days WHERE day = $1").bind(day_number(day_of(now_ms))).fetch_optional(&self.readers).await?;
-        Ok(row.map_or_else(AiBudget::default, |row| AiBudget { cost_micros: row.get("cost_micros"), held_micros: row.get("held_micros"), calls: row.get("calls") }))
+        let row = sqlx::query("SELECT cost_micros, held_micros, calls, alerted_at_ms IS NOT NULL AS alerted FROM ai_budget_days WHERE day = $1").bind(day_number(day_of(now_ms))).fetch_optional(&self.readers).await?;
+        Ok(row.map_or_else(AiBudget::default, |row| AiBudget { cost_micros: row.get("cost_micros"), held_micros: row.get("held_micros"), calls: row.get("calls"), alerted: row.get("alerted") }))
     }
 
     pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {

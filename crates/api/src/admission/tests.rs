@@ -54,15 +54,27 @@ impl Provider for AlwaysAnswers {
     }
 }
 
-fn assist_after_a_day(clock: Arc<ManualClock>) -> Assist {
-    let mut config = AssistConfig::default();
-    config.settings.key = Some(server::config::Secret::new("sk-ant-synthetic".to_owned()));
-    config.settings.min_interval_secs = 0;
-    config.min_account_age_secs = PUBLIC_MIN_ACCOUNT_AGE_SECS;
-    Assist::with_provider(config, Some(Arc::new(AlwaysAnswers)), clock)
+async fn server(guard: Option<GuardSettings>) -> Server {
+    server_full(guard, 10, PUBLIC_MIN_ACCOUNT_AGE_SECS, None).await
 }
 
-async fn server(guard: Option<GuardSettings>) -> Server {
+async fn server_with_cap(guard: Option<GuardSettings>, max_accounts: u32, min_account_age_secs: i64) -> Server {
+    server_full(guard, max_accounts, min_account_age_secs, None).await
+}
+
+struct FailingGateway;
+
+impl crate::accumulate::AccumulateGateway for FailingGateway {
+    fn run(&self, _request: contract::accumulate::AccumulateRunRequest) -> BoxFuture<'_, Result<contract::accumulate::AccumulateRunReply, String>> {
+        Box::pin(async { Err("down".to_owned()) })
+    }
+
+    fn revoke(&self, _account: AccountId, _cell: contract::ticket::CellId) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Err("down".to_owned()) })
+    }
+}
+
+async fn server_full(guard: Option<GuardSettings>, max_accounts: u32, min_account_age_secs: i64, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>) -> Server {
     let idp_clock = Arc::new(account_server::ManualClock::new(account_server::UnixSeconds(START_MS / 1000)));
     let idp = FakeIdp::start(ClientCredentials { id: "google-client".into(), secret: "google-secret".into() }, ClientCredentials { id: "naver-client".into(), secret: "naver-secret".into() }, idp_clock).await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -77,7 +89,7 @@ async fn server(guard: Option<GuardSettings>) -> Server {
         }),
         naver: None,
         cells: CellPlan::new(1, 10).unwrap(),
-        max_accounts: 10,
+        max_accounts,
         pending_login_limit: 100,
         vault_origin: Some(VAULT.to_owned()),
         internal_token: Some(Secret::new(TOKEN)),
@@ -92,7 +104,12 @@ async fn server(guard: Option<GuardSettings>) -> Server {
     let store = Store::sqlite(&folder.path().join("api.db"), GroupCommit::On { wait: std::time::Duration::ZERO }).await.unwrap();
     let clock = Arc::new(ManualClock::new(START_MS));
     let signer = TicketSigner::from_seed(&[7; 32]).unwrap();
-    let extras = crate::Extras { reads: None, gateway: None, shutdown: tokio::sync::watch::channel(false).1, assist: assist_after_a_day(clock.clone()), connector: Some(Arc::new(SubjectIsToken)) };
+    let mut assist_config = AssistConfig::default();
+    assist_config.settings.key = Some(server::config::Secret::new("sk-ant-synthetic".to_owned()));
+    assist_config.settings.min_interval_secs = 0;
+    assist_config.min_account_age_secs = min_account_age_secs;
+    let assist = Assist::with_provider(assist_config, Some(Arc::new(AlwaysAnswers)), clock.clone());
+    let extras = crate::Extras { reads: None, gateway, shutdown: tokio::sync::watch::channel(false).1, assist, connector: Some(Arc::new(SubjectIsToken)) };
     let app = match guard {
         Some(guard) => crate::router_with_guard(config, store.clone(), signer, clock.clone(), extras, guard),
         None => crate::router_with_assist(config, store.clone(), signer, clock.clone(), extras),
@@ -305,13 +322,15 @@ async fn each_kind_of_account_write_has_its_own_budget() {
 
 #[tokio::test]
 async fn account_deletion_attempts_are_limited_per_hour() {
-    let server = server(Some(GuardSettings::default())).await;
+    let server = server_full(Some(GuardSettings::default()), 10, PUBLIC_MIN_ACCOUNT_AGE_SECS, Some(Arc::new(FailingGateway))).await;
     let alice = server.cookie("alice").await;
-    let mut statuses = Vec::new();
+    let account = server.account(&alice).await;
+    server.store.assign_cell(account, CellPlan::new(1, 10).unwrap()).await.unwrap();
     for _ in 0..4 {
-        statuses.push(server.request(Method::DELETE, "/v1/account").header("cookie", &alice).header("origin", &server.base).send().await.unwrap().status().as_u16());
+        assert_eq!(server.request(Method::DELETE, "/v1/account").header("cookie", &alice).header("origin", &server.base).send().await.unwrap().status(), 415);
     }
-    assert_eq!(statuses, [415, 415, 415, 429]);
+    let statuses = server.statuses(4, Method::DELETE, "/v1/account", &alice).await;
+    assert_eq!(statuses, [503, 503, 503, 429]);
 }
 
 #[tokio::test]
@@ -391,13 +410,7 @@ fn a_keyed_server_starts_with_the_public_assist_policy() {
 }
 
 #[test]
-fn only_the_named_writes_and_login_routes_are_classified() {
-    assert_eq!(AccountWrite::of(&Method::PATCH, "/v1/documents/layouts/a"), Some(AccountWrite::Document));
-    assert_eq!(AccountWrite::of(&Method::DELETE, "/v1/vault-blob"), Some(AccountWrite::Vault));
-    assert_eq!(AccountWrite::of(&Method::DELETE, "/v1/account"), Some(AccountWrite::AccountDelete));
-    for (method, path) in [(Method::GET, "/v1/vault-blob"), (Method::OPTIONS, "/v1/orders/intent"), (Method::POST, "/v1/orders/send-started"), (Method::POST, "/internal/v1/key-owners/claim"), (Method::GET, "/v1/documents/layouts/a")] {
-        assert_eq!(AccountWrite::of(&method, path), None, "{method} {path}");
-    }
+fn only_the_named_login_routes_are_classified() {
     assert_eq!(LoginStep::of("/v1/auth/naver/callback"), Some(LoginStep::Callback));
     assert_eq!(LoginStep::of("/v1/session/google/start"), Some(LoginStep::Start));
     assert_eq!(LoginStep::of("/v1/session/connector"), None);
@@ -424,4 +437,126 @@ fn the_client_address_header_is_trusted_only_on_a_loopback_bind() {
     assert!(!GuardSettings::from_values(&values(&[]), public).unwrap().legal_ready);
     assert!(GuardSettings::from_values(&values(&[(LEGAL_READY_NAME, "1")]), loopback).unwrap().legal_ready);
     assert!(GuardSettings::from_values(&values(&[(LEGAL_READY_NAME, "yes")]), loopback).is_err());
+}
+
+#[tokio::test]
+async fn clearing_stored_cap_refuses_to_restore_a_hundred_or_more_before_legal_ready() {
+    let server = server_with_cap(Some(behind_ingress(false)), 250, PUBLIC_MIN_ACCOUNT_AGE_SECS).await;
+    assert_eq!(server.operator(json!({"maxAccounts": 50})).await.status(), 200);
+    assert_eq!(code_of(server.operator(json!({"maxAccounts": 100})).await).await, (409, "legal_not_ready".to_owned()));
+    assert_eq!(code_of(server.operator(json!({"maxAccounts": null})).await).await, (409, "legal_not_ready".to_owned()));
+    assert_eq!(server.signup_view().await["maxAccounts"], 50);
+    assert_eq!(server.operator(json!({"signup": "paused"})).await.status(), 200);
+}
+
+#[tokio::test]
+async fn per_account_assist_limits_show_in_status_refusal_message_and_blocked_availability() {
+    let server = server_with_cap(None, 10, 3_600).await;
+    let cookie = server.cookie("alice").await;
+    let account = server.account(&cookie).await.to_base64url();
+
+    let early_status: Value = server.request(Method::GET, "/api/script/assist").header("cookie", &cookie).send().await.unwrap().json().await.unwrap();
+    assert_eq!(early_status["availability"], "blocked", "{early_status}");
+    assert!(early_status["retryAt"].as_str().is_some(), "{early_status}");
+    let (status, refused) = server.ask(&cookie).await;
+    assert_eq!(status, 403);
+    assert!(refused["message"].as_str().unwrap().contains("1시간"), "{refused}");
+
+    server.clock.advance_ms(3_600 * 1000);
+    let cookie = server.cookie("alice").await;
+    assert_eq!(server.set_ai_limits(json!({"account": account, "tier": "blocked"})).await.status(), 204);
+    let blocked_status: Value = server.request(Method::GET, "/api/script/assist").header("cookie", &cookie).send().await.unwrap().json().await.unwrap();
+    assert_eq!(blocked_status["availability"], "blocked", "{blocked_status}");
+
+    assert_eq!(server.set_ai_limits(json!({"account": account, "tier": "plus", "dayCalls": 50, "monthCalls": 500})).await.status(), 204);
+    let plus_status: Value = server.request(Method::GET, "/api/script/assist").header("cookie", &cookie).send().await.unwrap().json().await.unwrap();
+    assert_eq!(plus_status["availability"], "ready", "{plus_status}");
+    assert_eq!((plus_status["usage"]["limits"]["dayCalls"].as_u64(), plus_status["usage"]["limits"]["monthCalls"].as_u64()), (Some(50), Some(500)), "{plus_status}");
+
+    assert_eq!(server.set_ai_limits(json!({"account": account, "tier": "plus", "dayCalls": 1})).await.status(), 204);
+    assert_eq!(server.ask(&cookie).await.0, 200);
+    let (status, limited) = server.ask(&cookie).await;
+    assert_eq!(status, 429);
+    assert!(limited["message"].as_str().unwrap().contains("1회"), "{limited}");
+}
+
+#[tokio::test]
+async fn invalid_headers_and_unknown_paths_spend_no_write_budget() {
+    let server = server(Some(GuardSettings::default())).await;
+    let alice = server.cookie("alice").await;
+    for _ in 0..40 {
+        assert_eq!(server.request(Method::PUT, "/v1/documents/layouts/one").header("cookie", &alice).header("origin", &server.base).body("{}").send().await.unwrap().status(), 415);
+        assert_eq!(server.write(Method::PUT, "/v1/documents/unknown-kind/one", &alice, &server.base).await.status(), 404);
+    }
+    limited_after(&server.statuses(31, Method::PUT, "/v1/documents/layouts/one", &alice).await, 30);
+}
+
+#[tokio::test]
+async fn login_start_returns_html_even_under_global_ip_limit_and_all_internal_routes_hide_behind_ingress() {
+    let server = server(Some(behind_ingress(false))).await;
+    for (method, path) in [
+        (Method::GET, "/internal/v1/health"),
+        (Method::POST, "/internal/v1/audit"),
+        (Method::POST, "/internal/v1/key-owners/claim"),
+        (Method::GET, "/internal/v1/orders/unresolved?account=aaaaaaaaaaaaaaaaaaaaaa"),
+        (Method::GET, "/internal/v1/gateway/drain-status?since_ms=0"),
+        (Method::GET, "/internal/v1/heatmap/catalog"),
+        (Method::GET, "/internal/v1/ai/budget"),
+    ] {
+        let tunneled = server.request(method.clone(), path).bearer_auth(TOKEN).header(IP_HEADER, "203.0.113.9").send().await.unwrap();
+        assert_eq!(tunneled.status(), 404, "{method} {path}");
+    }
+    for _ in 0..50 {
+        assert_eq!(server.visit_as("/v1/ticket-key", "203.0.113.55").await.status(), 200);
+    }
+    let refused = server.visit_as("/v1/auth/google/start", "203.0.113.55").await;
+    assert_eq!(refused.status(), 429);
+    assert!(refused.headers()["content-type"].to_str().unwrap().starts_with("text/html"));
+    assert!(refused.text().await.unwrap().contains("요청이 너무 잦습니다"));
+}
+
+#[tokio::test]
+async fn gateway_key_owner_claim_returns_404_while_account_closure_is_in_progress() {
+    let server = server(None).await;
+    let cookie = server.cookie("closing-http").await;
+    let account = server.account(&cookie).await;
+    let pool = sqlx::sqlite::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(server._folder.path().join("api.db")).foreign_keys(true)).await.unwrap();
+    sqlx::query("INSERT INTO account_closures (account_id) VALUES ($1)").bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
+    let claim = json!({
+        "account": account.to_base64url(),
+        "broker": "kiwoom",
+        "keyFingerprint": "a".repeat(64),
+        "place": "gateway",
+        "holder": "b".repeat(32),
+        "takeover": false
+    });
+    let response = server.request(Method::POST, "/internal/v1/key-owners/claim").bearer_auth(TOKEN).header("content-type", "application/json").body(claim.to_string()).send().await.unwrap();
+    assert_eq!(response.status(), 404);
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM key_owners WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_one(&pool).await.unwrap();
+    assert_eq!(rows, 0);
+}
+
+#[tokio::test]
+async fn entering_an_identity_creates_account_and_terms_atomically_in_one_transaction() {
+    let server = server(None).await;
+    let version = crate::store::TermsVersion::parse(signup::TERMS_VERSION).unwrap();
+    let before = server.store.storage_stats().unwrap().batches;
+    let entered = server.store.enter_identity(LoginProvider::Google, "atomic-signup", START_MS / 1000, 10, &version).await.unwrap();
+    let crate::store::IdentityEntry::Created(account) = entered else { panic!("새 계정이어야 한다") };
+    assert_eq!(server.store.storage_stats().unwrap().batches - before, 1);
+    assert_eq!(server.store.terms_acceptance(account).await.unwrap().unwrap().version, version);
+
+    let pool = sqlx::sqlite::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(server._folder.path().join("api.db")).foreign_keys(true)).await.unwrap();
+    sqlx::query("CREATE TRIGGER fail_identity_insert BEFORE INSERT ON identities BEGIN SELECT RAISE(ABORT, 'identity_failed'); END").execute(&pool).await.unwrap();
+    assert!(server.store.enter_identity(LoginProvider::Google, "rolled-back", START_MS / 1000, 10, &version).await.is_err());
+    sqlx::query("DROP TRIGGER fail_identity_insert").execute(&pool).await.unwrap();
+    assert_eq!(server.store.account_count().await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn internal_ai_budget_route_reports_today_spend_and_alert_flag() {
+    let server = server(Some(behind_ingress(false))).await;
+    let initial: Value = server.request(Method::GET, "/internal/v1/ai/budget").bearer_auth(TOKEN).send().await.unwrap().json().await.unwrap();
+    assert_eq!((initial["costMicros"].as_i64(), initial["heldMicros"].as_i64(), initial["alerted"].as_bool()), (Some(0), Some(0), Some(false)), "{initial}");
+    assert_eq!(server.request(Method::GET, "/internal/v1/ai/budget").send().await.unwrap().status(), 401);
 }

@@ -155,3 +155,11 @@ fn catalog_editors_and_token_are_validated_at_startup() {
     assert!(refusal(&[("TIKK_API_CATALOG_TOKEN", "too-short")]).contains("32자"));
     assert!(refusal(&[("TIKK_API_INTERNAL_TOKEN", INTERNAL), ("TIKK_API_CATALOG_TOKEN", INTERNAL)]).contains("TIKK_API_CATALOG_TOKEN"));
 }
+
+#[test]
+fn max_accounts_of_a_hundred_or_more_needs_legal_ready_at_startup() {
+    assert!(refusal(&[("TIKK_API_MAX_ACCOUNTS", "100")]).contains("TIKK_API_LEGAL_READY"));
+    assert!(refusal(&[("TIKK_API_MAX_ACCOUNTS", "250"), ("TIKK_API_LEGAL_READY", "0")]).contains("TIKK_API_LEGAL_READY"));
+    assert_eq!(Settings::from_values(&values(&[("TIKK_API_MAX_ACCOUNTS", "99")])).unwrap().config.max_accounts, 99);
+    assert_eq!(Settings::from_values(&values(&[("TIKK_API_MAX_ACCOUNTS", "250"), ("TIKK_API_LEGAL_READY", "1")])).unwrap().config.max_accounts, 250);
+}

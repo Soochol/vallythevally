@@ -2,7 +2,7 @@ use super::ai::AiQuotaKey;
 use super::sqlite_new_file::private_file;
 use super::sqlite_stats::StorageStats;
 use super::sqlite_writer::{Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
-use super::{AccountProfile, AccountSlot, CHANGE_CHANNEL_CAPACITY, CellSlot, ChangeSignal, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, least_loaded_cell, session_expired};
+use super::{AccountProfile, AccountSlot, CHANGE_CHANNEL_CAPACITY, CellSlot, ChangeSignal, DeviceBind, IdentityEntry, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::secrets::{Secret, random_bytes, sha256};
 use contract::accumulate::{AccumulatePlan, AccumulateRunRecord};
@@ -234,6 +234,57 @@ impl SqliteStore {
                     .execute(&mut *connection)
                     .await?;
                 Ok(Verdict::Commit(AccountSlot::Created(account)))
+            })
+        })
+        .await
+    }
+
+    pub async fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> Result<IdentityEntry, sqlx::Error> {
+        const FIND: &str = "SELECT i.account_id FROM identities i WHERE i.provider = $1 AND i.subject = $2 AND NOT EXISTS (SELECT 1 FROM account_closures c WHERE c.account_id = i.account_id)";
+        let existing: Option<Vec<u8>> = sqlx::query_scalar(FIND).bind(provider.as_str()).bind(subject).fetch_optional(&self.readers).await?;
+        if let Some(account) = existing.and_then(account_id) {
+            return Ok(IdentityEntry::Existing(account));
+        }
+        let subject = subject.to_owned();
+        let terms_version = terms_version.as_str().to_owned();
+        self.synced(move |connection| {
+            Box::pin(async move {
+                let existing: Option<Vec<u8>> = sqlx::query_scalar(FIND).bind(provider.as_str()).bind(&subject).fetch_optional(&mut *connection).await?;
+                if let Some(account) = existing.and_then(account_id) {
+                    return Ok(Verdict::Commit(IdentityEntry::Existing(account)));
+                }
+                let row: Option<(String, Option<i64>)> = sqlx::query_as("SELECT signup, max_accounts FROM service_settings WHERE singleton = 1").fetch_optional(&mut *connection).await?;
+                let signup = match row {
+                    None => SignupSettings::default(),
+                    Some((gate, max_accounts)) => SignupSettings {
+                        gate: SignupGate::parse(&gate).ok_or_else(|| corrupt("service_settings.signup"))?,
+                        max_accounts: max_accounts.map(u32::try_from).transpose().map_err(decode_error)?,
+                    },
+                };
+                if signup.gate == SignupGate::Paused {
+                    return Ok(Verdict::Commit(IdentityEntry::Paused));
+                }
+                let max_accounts = signup.max_accounts.unwrap_or(default_max_accounts);
+                let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts").fetch_one(&mut *connection).await?;
+                if accounts >= i64::from(max_accounts) {
+                    return Ok(Verdict::Commit(IdentityEntry::Full));
+                }
+                let account = AccountId::from_bytes(random_bytes());
+                sqlx::query("INSERT INTO accounts (id, provider, created_at, ai_quota_key, terms_version, terms_accepted_at) VALUES ($1, $2, $3, $4, $5, $3)")
+                    .bind(account.as_bytes().as_slice())
+                    .bind(provider.as_str())
+                    .bind(now)
+                    .bind(AiQuotaKey::derive(provider, &subject).as_bytes().as_slice())
+                    .bind(&terms_version)
+                    .execute(&mut *connection)
+                    .await?;
+                sqlx::query("INSERT INTO identities (provider, subject, account_id) VALUES ($1, $2, $3)")
+                    .bind(provider.as_str())
+                    .bind(&subject)
+                    .bind(account.as_bytes().as_slice())
+                    .execute(&mut *connection)
+                    .await?;
+                Ok(Verdict::Commit(IdentityEntry::Created(account)))
             })
         })
         .await

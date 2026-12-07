@@ -69,26 +69,12 @@ impl LoginStep {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AccountWrite {
+pub(crate) enum AccountWrite {
     Document,
     Vault,
     KeyOwnerClaim,
     Order,
     AccountDelete,
-}
-
-impl AccountWrite {
-    fn of(method: &Method, path: &str) -> Option<AccountWrite> {
-        let changes = matches!(*method, Method::PUT | Method::PATCH | Method::DELETE);
-        match path {
-            "/v1/orders/intent" | "/v1/orders/result" if method == Method::POST => Some(AccountWrite::Order),
-            "/v1/key-owners/claim" if method == Method::POST => Some(AccountWrite::KeyOwnerClaim),
-            "/v1/vault-blob" if changes => Some(AccountWrite::Vault),
-            "/v1/account" if method == Method::DELETE => Some(AccountWrite::AccountDelete),
-            _ if changes && path.starts_with("/v1/documents/") => Some(AccountWrite::Document),
-            _ => None,
-        }
-    }
 }
 
 struct Limits {
@@ -135,6 +121,7 @@ impl Limits {
 }
 
 enum Refused {
+    NotFound,
     Request { wait_ms: i64 },
     LoginPage { wait_ms: i64 },
 }
@@ -168,20 +155,26 @@ impl Admission {
         line.rsplit(',').next()?.trim().parse::<IpAddr>().ok().map(|address| address.to_canonical())
     }
 
-    async fn check(&self, state: &AppState, method: &Method, path: &str, headers: &HeaderMap) -> Result<(), Refused> {
+    pub(crate) fn admit_write(&self, account: AccountId, write: AccountWrite, now_ms: i64) -> Result<(), ApiError> {
+        let Some(limits) = &self.limits else { return Ok(()) };
+        limits.account(write).admit(account, now_ms).map_err(ApiError::too_many_requests_after)
+    }
+
+    fn check(&self, state: &AppState, method: &Method, path: &str, headers: &HeaderMap) -> Result<(), Refused> {
+        if path.starts_with("/internal/") && self.came_through_ingress(headers) {
+            return Err(Refused::NotFound);
+        }
         let Some(limits) = &self.limits else { return Ok(()) };
         let now_ms = state.clock.now_ms();
         if let Some(address) = self.client_ip(headers) {
-            limits.requests.admit(address, now_ms).map_err(|wait_ms| Refused::Request { wait_ms })?;
-            if let Some(step) = LoginStep::of(path) {
+            let login = (method == Method::GET).then(|| LoginStep::of(path)).flatten();
+            limits.requests.admit(address, now_ms).map_err(|wait_ms| match login {
+                Some(_) => Refused::LoginPage { wait_ms },
+                None => Refused::Request { wait_ms },
+            })?;
+            if let Some(step) = login {
                 limits.login(step).admit(address, now_ms).map_err(|wait_ms| Refused::LoginPage { wait_ms })?;
             }
-        }
-        if let Some(write) = AccountWrite::of(method, path)
-            && state.require_optional_app_or_vault_origin(headers).is_ok()
-            && let Ok((_, record)) = state.session(headers).await
-        {
-            limits.account(write).admit(record.account, now_ms).map_err(|wait_ms| Refused::Request { wait_ms })?;
         }
         Ok(())
     }
@@ -210,8 +203,9 @@ fn login_limited_page() -> Response {
 
 pub(crate) async fn gate(State(state): Shared, request: Request, next: Next) -> Response {
     let (parts, body) = request.into_parts();
-    match state.admission.check(&state, &parts.method, parts.uri.path(), &parts.headers).await {
+    match state.admission.check(&state, &parts.method, parts.uri.path(), &parts.headers) {
         Ok(()) => next.run(Request::from_parts(parts, body)).await,
+        Err(Refused::NotFound) => ApiError::not_found().into_response(),
         Err(Refused::Request { wait_ms }) => state.vault_cors(&parts.headers, retry_after(ApiError::too_many_requests().into_response(), wait_ms)),
         Err(Refused::LoginPage { wait_ms }) => retry_after(login_limited_page(), wait_ms),
     }
