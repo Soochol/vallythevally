@@ -4,6 +4,7 @@ pub(crate) use cards::{Params as OverviewParams, apply_premarket_index, apply_pr
 pub(crate) use events::{shared_themes, shared_vi};
 pub(crate) use shared::card as shared_card;
 pub mod derived;
+mod db_stamp;
 pub mod disclosures;
 mod dto;
 mod events;
@@ -13,6 +14,8 @@ pub mod pro;
 pub mod rrg;
 mod sampler;
 mod samples;
+pub mod sector_rrg;
+pub mod sector_taxonomy;
 mod session;
 pub mod session_dna;
 mod shared;
@@ -44,6 +47,7 @@ pub use futures_days::{FUTURES_DAYS_FILE, FUTURES_DAYS_FOLDER, FuturesDayRecord,
 pub use kiwoom_overview::KiwoomOverview;
 pub use sampler::{futures as futures_sample, investors as investor_sample, next_snapshot_save_at, program as program_sample, run_snapshot_saver_step, start};
 pub use samples::{Sample, SampleBook, SampleValue};
+pub use sector_taxonomy::{SectorRole, filter_sectors_card, is_tracked_sector, sector_role, tracked_sector_codes};
 pub use session::{SAMPLE_INTERVAL_SECS, is_futures_close_confirm_window, is_futures_sampling_minute, is_sampling_minute, minute_floor, observation_day, phase, phase_at};
 
 const INDEX_QUOTE_TTL_SECS: i64 = 60;
@@ -189,6 +193,7 @@ pub struct MarketOverview {
     local_futures_days: Arc<FuturesDaysBoard>,
     generation: SourceGeneration,
     pub(crate) derived_ma_cache: derived::DerivedMaCache,
+    sector_daily_cache: sector_rrg::SectorDailyCache,
     financial_db_path: Mutex<Option<PathBuf>>,
     disclosure_cache: disclosures::DisclosureCache,
     pub(crate) snapshot_throttle: snapshot_store::SnapshotThrottle,
@@ -300,6 +305,7 @@ impl MarketOverview {
             local_futures_days: Arc::new(FuturesDaysBoard::new()),
             generation,
             derived_ma_cache: derived::DerivedMaCache::default(),
+            sector_daily_cache: sector_rrg::SectorDailyCache::default(),
             financial_db_path: Mutex::default(),
             disclosure_cache: disclosures::DisclosureCache::default(),
             snapshot_throttle: snapshot_store::SnapshotThrottle::default(),
@@ -357,6 +363,17 @@ impl MarketOverview {
     pub(crate) async fn load_market_disclosures(&self) -> Option<Arc<Vec<MarketDisclosure>>> {
         let path = self.financial_db_path()?;
         self.disclosure_cache.load(&path).await
+    }
+
+    pub(crate) async fn load_sector_daily_closes(&self, shared_dir: Option<&std::path::Path>) -> Arc<sector_rrg::SectorDailyCloses> {
+        match shared_dir {
+            Some(dir) => self.sector_daily_cache.load(dir).await,
+            None => self.sector_daily_cache.empty(),
+        }
+    }
+
+    pub fn sector_daily_warehouse_reads(&self) -> u64 {
+        self.sector_daily_cache.warehouse_read_count()
     }
 
     pub fn ticket(&self) -> GenerationTicket {

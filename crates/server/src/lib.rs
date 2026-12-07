@@ -63,6 +63,7 @@ pub mod rankings;
 pub mod screener;
 pub mod saved_bars;
 pub mod script_assist;
+pub mod sector_taxonomy;
 pub mod setup_bundle;
 pub mod shared_data;
 pub mod shared_reads;
