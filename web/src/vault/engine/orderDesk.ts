@@ -78,6 +78,8 @@ export function duplicateOutcomeOf(result: OrderAuditResult | null): GatewayOutc
   }
 }
 
+const settlesLedger = (result: OrderAuditResult | null): boolean => result !== null && result.result !== "unknown" && result.result !== "duplicate";
+
 const isManualUnknown = (outcome: GatewayOutcome): boolean => outcome.status === "err" && outcome.error.code === "unknown" && outcome.error.manualActionRequired;
 
 export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
@@ -91,13 +93,16 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private rereading = false;
   private readRetry: unknown = null;
   private readonly ledger = new OrderLedgerCache();
+  private ownLead = 0;
+  private announceDue = false;
+  private claimedDirty = false;
   private readonly views = new Map<string, EngineView>();
   private readonly flights = new Map<string, Flight<TPort>>();
   private readonly abandoned = new Set<string>();
   private readonly reporter: OrderReporter;
 
   constructor(private readonly deps: OrderDeskDeps<TPort>) {
-    this.reporter = new OrderReporter({ audit: deps.audit, setTimer: deps.setTimer, clearTimer: deps.clearTimer, ended: (key, end) => this.reportEnded(key, end) });
+    this.reporter = new OrderReporter({ audit: deps.audit, setTimer: deps.setTimer, clearTimer: deps.clearTimer, ended: (key, end, firstTry) => this.reportEnded(key, end, firstTry) });
   }
 
   get currentSwitch(): boolean | null {
@@ -123,6 +128,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     if (timing && this.deps.epochNow) timing.tMarkEnd = this.deps.epochNow();
     if (flight.aborted || this.flights.get(key) !== flight) return false;
     if (verdict !== "marked") return this.refuseSend(flight);
+    if (!flight.marked) this.ownLead += 1;
     flight.marked = true;
     return true;
   }
@@ -274,17 +280,17 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     switch (verdict.kind) {
       case "recorded":
         if (this.deps.now() >= flight.deadlineMs) return this.abandon(flight);
-        this.applyLedger(verdict.ledger);
+        this.applyLedger(verdict.ledger, 1, key);
         flight.stage = "sent";
         this.deps.send({ type: "place_order", key, command: order.command });
         return;
       case "duplicate":
         this.flights.delete(key);
-        this.applyLedger(verdict.ledger);
+        this.applyLedger(verdict.ledger, 0);
         return this.answerWaiters(flight, duplicateOutcomeOf(verdict.result));
       case "refused":
         this.flights.delete(key);
-        if (verdict.ledger !== null) this.applyLedger(verdict.ledger);
+        if (verdict.ledger !== null) this.applyLedger(verdict.ledger, 0);
         return this.answerWaiters(flight, failure(verdict.code));
       case "unreachable":
         return this.abandon(flight);
@@ -340,18 +346,41 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     this.deps.broadcast({ type: "order_view", key, view: next });
   }
 
-  private reportEnded(key: string, end: ReportEnd): void {
+  private reportEnded(key: string, end: ReportEnd, firstTry: boolean): void {
     if (end.kind === "gone") return;
     if (end.result !== null) this.deps.broadcast({ type: "order_closed", key, result: end.result });
-    if (end.ledger !== null) this.applyLedger(end.ledger);
+    const orderNo = end.result !== null && (end.result.result === "accepted" || end.result.result === "resolved") ? end.result.orderNo : undefined;
+    if (orderNo !== undefined && !this.claimed.includes(orderNo)) {
+      this.claimed = [...this.claimed, orderNo];
+      this.claimedDirty = true;
+    }
+    if (end.ledger !== null) this.applyLedger(end.ledger, end.kind === "recorded" && firstTry && settlesLedger(end.result) ? 1 : 0);
+    else if (this.claimedDirty) this.syncEngine();
   }
 
-  private applyLedger(snapshot: OrderLedgerSnapshot, announce = false): void {
-    if (!this.ledger.apply(snapshot)) return;
+  private applyLedger(snapshot: OrderLedgerSnapshot, ownBump: number | null, ownKey: string | null = null): void {
+    const held = this.ledger.snapshot;
+    const known = new Set(held?.open.map((row) => row.idempotencyKey) ?? []);
+    const arrived = snapshot.open.filter((row) => row.idempotencyKey !== ownKey && !known.has(row.idempotencyKey)).length;
+    const expected = held === null || ownBump === null ? null : held.version + ownBump + this.ownLead + arrived;
+    if (!this.ledger.apply(snapshot)) {
+      if (this.announceDue || this.claimedDirty) this.syncEngine();
+      return;
+    }
+    this.ownLead = 0;
     const open = new Set(snapshot.open.map((row) => row.idempotencyKey));
     for (const key of [...this.views.keys()]) if (!open.has(key) && !this.flights.has(key)) this.views.delete(key);
     this.deps.broadcast({ type: "order_ledger", ledger: snapshot });
-    if (!this.running) return;
+    this.syncEngine();
+    if (expected !== null && snapshot.version > expected && this.running) void this.readLedger();
+  }
+
+  private syncEngine(): void {
+    const snapshot = this.ledger.snapshot;
+    if (!this.running || snapshot === null) return;
+    const announce = this.announceDue;
+    this.announceDue = false;
+    this.claimedDirty = false;
     const sync = engineSyncOf(snapshot, this.claimed, (key) => this.flights.has(key) || this.abandoned.has(key) || this.reporter.settles(key));
     this.deps.send(announce ? { type: "sync_orders", orders: sync.orders, claimed: sync.claimed, announce } : { type: "sync_orders", orders: sync.orders, claimed: sync.claimed });
   }
@@ -367,8 +396,10 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       const view = await this.deps.audit.ledger();
       if (this.epoch !== epoch) return;
       if (view === null) return this.retryRead();
-      this.claimed = view.claimed;
-      this.applyLedger({ version: view.version, open: view.open }, true);
+      const held = this.ledger.version;
+      this.claimed = held === null || view.version >= held ? view.claimed : [...new Set([...view.claimed, ...this.claimed])];
+      this.announceDue = true;
+      this.applyLedger({ version: view.version, open: view.open }, null);
     })().finally(() => {
       if (this.reading !== run) return;
       this.reading = null;

@@ -398,6 +398,65 @@ describe("보냄 시작 표시 (Q251)", () => {
   });
 });
 
+describe("재리뷰 6에서 찾은 데스크 결함", () => {
+  const OTHER_TARGET = { broker: "kiwoom", brokerAccount: "5000000200" } as const;
+
+  test("F100 의도 응답의 버전이 내가 올린 만큼보다 더 뛰면 장부를 다시 읽어 다른 기기가 붙인 주문번호를 엔진에 알린다", async () => {
+    const r = await opened();
+    r.server.open("app-key", { ...PLACE, target: OTHER_TARGET }, "app");
+    await r.server.result({ idempotencyKey: "app-key", result: { result: "accepted", orderNo: "0000901" } });
+    const reads = r.server.count("ledger");
+    await r.desk.place(r.port, 1, signed());
+    await flush();
+    expect(r.server.count("ledger")).toBe(reads + 1);
+    const syncs = r.sent.filter((command): command is Extract<EngineOrderWire, { type: "sync_orders" }> => command.type === "sync_orders");
+    expect(syncs.at(-1)?.claimed).toEqual(["0000901"]);
+  });
+
+  test("F100 내 의도 하나만큼 오른 버전은 장부를 다시 읽지 않는다", async () => {
+    const r = await opened();
+    const reads = r.server.count("ledger");
+    await r.desk.place(r.port, 1, signed());
+    await flush();
+    expect(r.server.count("ledger")).toBe(reads);
+  });
+
+  test("F100 보고 응답으로 버전이 뛰어도 장부를 다시 읽는다", async () => {
+    const r = await opened();
+    await r.desk.place(r.port, 1, signed());
+    expect(await r.desk.markSendStarted(KEY)).toBe(true);
+    r.server.open("app-key", { ...PLACE, target: OTHER_TARGET }, "app");
+    await r.server.result({ idempotencyKey: "app-key", result: { result: "accepted", orderNo: "0000902" } });
+    const reads = r.server.count("ledger");
+    r.desk.onEvent({ type: "order_result", key: KEY, outcome: accepted("0000903") });
+    await flush();
+    expect(r.server.count("ledger")).toBeGreaterThan(reads);
+    const syncs = r.sent.filter((command): command is Extract<EngineOrderWire, { type: "sync_orders" }> => command.type === "sync_orders");
+    expect(syncs.at(-1)?.claimed).toContain("0000902");
+  });
+
+  test("F102 다시 열 때의 장부 읽기가 더 새 스냅샷에 밀려 버려져도 엔진에 단계를 다시 알리게 한다", async () => {
+    const r = await opened();
+    r.desk.lock();
+    const held = gate();
+    const read = r.server.ledger.bind(r.server);
+    r.server.ledger = async (keys) => {
+      const view = await read(keys);
+      await held.promise;
+      return view;
+    };
+    r.desk.open();
+    await flush();
+    await r.desk.place(r.port, 1, signed());
+    await flush();
+    const before = r.sent.length;
+    held.open();
+    await flush();
+    const later = r.sent.slice(before).filter((command): command is Extract<EngineOrderWire, { type: "sync_orders" }> => command.type === "sync_orders");
+    expect(later.some((command) => command.announce === true)).toBe(true);
+  });
+});
+
 describe("교차 실행에서 찾은 데스크 결함", () => {
   test("F83 잠긴 뒤 온 엔진 단계는 보기를 바꾸지 않고, 다시 열면 장부 동기화가 엔진에 단계를 다시 알리게 한다", async () => {
     const r = await opened();

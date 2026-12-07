@@ -14,7 +14,7 @@ export interface OrderReporterDeps {
   readonly audit: Pick<OrderAudit, "result">;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
-  readonly ended: (key: string, end: ReportEnd) => void;
+  readonly ended: (key: string, end: ReportEnd, firstTry: boolean) => void;
 }
 
 interface Report {
@@ -22,6 +22,7 @@ interface Report {
   readonly accountRef: string;
   readonly result: OrderAuditResult;
   readonly text: string;
+  tries: number;
 }
 
 interface Flight {
@@ -41,7 +42,7 @@ export class OrderReporter {
   report(key: string, accountRef: string, result: OrderAuditResult): void {
     const text = resultText(result);
     if (this.delivered.get(key) === text || this.flying.get(key)?.report.text === text || this.waiting.get(key)?.text === text) return;
-    this.waiting.set(key, { key, accountRef, result, text });
+    this.waiting.set(key, { key, accountRef, result, text, tries: 0 });
     if (!this.flying.has(key)) this.send(key);
   }
 
@@ -78,6 +79,7 @@ export class OrderReporter {
     const report = this.waiting.get(key);
     if (report === undefined) return;
     this.waiting.delete(key);
+    report.tries += 1;
     let failed = false;
     const run = (async () => {
       const verdict = await this.deps.audit.result({ idempotencyKey: key, result: report.result });
@@ -91,7 +93,7 @@ export class OrderReporter {
       this.remember(key, report.text);
       const newer = this.waiting.get(key);
       if (newer !== undefined && newer.text === report.text) this.waiting.delete(key);
-      this.deps.ended(key, verdict);
+      this.deps.ended(key, verdict, report.tries === 1);
     })().finally(() => {
       this.flying.delete(key);
       const next = this.waiting.get(key);
