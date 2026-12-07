@@ -60,13 +60,13 @@ API(추가만, 기존 응답은 그대로라 데스크톱 앱과 호환):
 
 | 경로 | 응답 |
 | --- | --- |
-| `GET /v1/orders/ledger?results=k1,k2`(키 32개까지) | `{version, open:[{origin, idempotencyKey, command, atMs}], claimed:[orderNo], results:[{idempotencyKey, result}]}`. `results`는 물은 키 가운데 닫힌 것의 결과다 |
+| `GET /v1/orders/ledger?results=k1,k2`(키 32개까지, 넘으면 클라이언트가 나눠 묻는다) | `{version, open:[{origin, idempotencyKey, command, atMs}], claimed:[orderNo], results:[{idempotencyKey, result}]}`. `results`는 물은 키 가운데 닫힌 것의 결과다 |
 | `POST /v1/orders/intent?ledger=1` | `200 {state, ledger:{version, open}, result?}`, 409 본문에도 `ledger` |
 | `POST /v1/orders/result?ledger=1` | `200 {result, ledger:{version, open}}`(result는 서버가 채택한 결과), `409 result_conflict` 본문에도 `result`·`ledger` |
 | `GET /v1/orders/unresolved` | 모양 그대로. 감사 사슬 훑기 대신 같은 표 조회로 만든다(서버 안의 두 번째 유도를 없앰, F41) |
 | `POST /v1/key-owners/beat` | 응답에 `orderVersion` 추가(§6.3) |
 
-- `claimed`는 대조에만 쓰이고 하루 치 주문번호라 클 수 있어 GET에만 싣는다. 주문 경로 응답은 `{version, open}`뿐이다(보통 행 0~1개). 그래서 워커는 주문 경로 응답의 버전이 자기가 올린 만큼(의도 1, 결과 1, 표시 1, 새로 보인 열린 행 수)보다 더 뛰면 GET으로 다시 읽어 `claimed`를 맞추고, 자기가 기록한 번호 결과는 곧바로 `claimed`에 더한다(F100).
+- 주문 경로 응답(의도·결과·거절)의 스냅샷도 `{version, open, claimed}`다. 셋을 한 번의 읽기에서 함께 주므로 워커는 받아들인 스냅샷의 `claimed`를 그대로 엔진에 넘기고 따로 다시 읽지 않는다. 버전이 낮아 버린 스냅샷의 `claimed`는 쓰지 않는다. 버전만 보고 놓친 번호를 짐작하던 방식은 서버가 버전을 올리지 않는 같은 결과 재전송에서 틀려 버렸다(F100).
 - 결과 키가 32개를 넘으면 클라이언트는 32개씩 나눠 묻고 결과를 합친다. 조용히 자르지 않는다(F103).
 - 24시간 창은 그대로다. 창을 넘긴 열린 행은 읽을 때 `open`에서 빠진다(쓰기가 아니라 버전은 그대로, 그래서 R3이 `>=`).
 
