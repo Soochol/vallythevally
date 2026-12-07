@@ -334,6 +334,17 @@ async fn settled_stock(service: &Arc<Financials>, stock: &str, preferred: bool) 
 
 async fn settled(service: &Arc<Financials>) -> ReadSnapshot { settled_stock(service,"005930",false).await }
 
+async fn open_test_store(path: &std::path::Path) -> Store {
+    Store::open_with(
+        sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(path)
+            .create_if_missing(true)
+            .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+            .synchronous(sqlx::sqlite::SqliteSynchronous::Off)
+            .busy_timeout(Duration::from_secs(5)),
+    ).await.unwrap()
+}
+
 async fn release(service: Arc<Financials>) {
     tokio::time::timeout(Duration::from_secs(5), async { while Arc::strong_count(&service) > 1 { tokio::time::sleep(Duration::from_millis(5)).await; } }).await.expect("the finished update task lets go of the service");
 }
@@ -343,7 +354,7 @@ async fn collects_only_requested_companies_and_reads_disk_after_restart() {
     let fake = Fake::start().await;
     fake.state.lock().unwrap().preferred = true;
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("financials.db")).await.unwrap();
+    let store = open_test_store(&dir.path().join("financials.db")).await;
     let clock = clock();
     let service = Financials::new(Some(fake.client()),store.clone(),clock.clone());
     let unknown = settled_stock(&service,"005939",true).await;
@@ -363,7 +374,7 @@ async fn collects_only_requested_companies_and_reads_disk_after_restart() {
     fake.state.lock().unwrap().preferred = false;
     assert!(settled_stock(&service,"005935",true).await.security.is_some());
     let before = fake.count("list.json");
-    let reopened = Store::open(&dir.path().join("financials.db")).await.unwrap();
+    let reopened = open_test_store(&dir.path().join("financials.db")).await;
     let restarted = Financials::new(Some(fake.client()),reopened,clock.clone());
     assert_eq!(restarted.read("005930").await.state,ReadState::Ready);
     assert_eq!(fake.count("list.json"),before);
@@ -384,7 +395,7 @@ async fn first_and_mid_collection_failures_keep_successes_and_retry_only_failed_
         let fake = Fake::start().await;
         fake.state.lock().unwrap().failures.insert(format!("fnlttSinglAcntAll.json/2015/{code}"),"800".into());
         let dir = tempfile::tempdir().unwrap();
-        let store = Store::open(&dir.path().join("f.db")).await.unwrap();
+        let store = open_test_store(&dir.path().join("f.db")).await;
         let service = Financials::new(Some(fake.client()),store,clock());
         let result = settled(&service).await;
         assert_eq!(result.state,ReadState::PartialFailure);
@@ -402,7 +413,7 @@ async fn first_and_mid_collection_failures_keep_successes_and_retry_only_failed_
 async fn daily_and_manual_refresh_replace_historical_corrections_and_preserve_good_data_on_failure() {
     let fake = Fake::start().await;
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("f.db")).await.unwrap();
+    let store = open_test_store(&dir.path().join("f.db")).await;
     let clock = clock();
     let service = Financials::new(Some(fake.client()),store,clock.clone());
     let original = settled(&service).await;
@@ -438,7 +449,7 @@ async fn absence_can_fall_back_but_bad_cfs_cannot_and_missing_mapping_has_a_reas
 async fn incomplete_run_resumes_and_disclosure_failures_do_not_discard_saved_data() {
     let fake = Fake::start().await;
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(&dir.path().join("f.db")).await.unwrap();
+    let store = open_test_store(&dir.path().join("f.db")).await;
     let clock = clock();
     let service = Financials::new(Some(fake.client()),store.clone(),clock.clone());
     let original = settled(&service).await;
@@ -486,7 +497,7 @@ async fn source_failures_retain_raw_accounts_and_resume_without_switching_basis(
     let fake = Fake::start().await;
     fake.state.lock().unwrap().xbrl_failure = true;
     let dir = tempfile::tempdir().unwrap();
-    let service = Financials::new(Some(fake.client()),Store::open(&dir.path().join("f.db")).await.unwrap(),clock());
+    let service = Financials::new(Some(fake.client()),open_test_store(&dir.path().join("f.db")).await,clock());
     let first = settled(&service).await;
     assert_eq!(first.state,ReadState::PartialFailure);
     let statement = first.collection.reports["2015/11013"].statement.data.as_ref().unwrap();
@@ -504,7 +515,7 @@ async fn source_failures_retain_raw_accounts_and_resume_without_switching_basis(
 async fn stale_receipt_after_correction_cannot_overwrite_saved_statement() {
     let fake = Fake::start().await;
     let dir = tempfile::tempdir().unwrap();
-    let service = Financials::new(Some(fake.client()),Store::open(&dir.path().join("f.db")).await.unwrap(),clock());
+    let service = Financials::new(Some(fake.client()),open_test_store(&dir.path().join("f.db")).await,clock());
     settled(&service).await;
     {
         let mut state = fake.state.lock().unwrap();
@@ -633,7 +644,7 @@ async fn review_mismatched_xbrl_preserves_verified_data_and_recovers_on_retry() 
         let fake = Fake::start().await;
         let dir = tempfile::tempdir().unwrap();
         let clock = clock();
-        let service = Financials::new(Some(fake.client()),Store::open(&dir.path().join("f.db")).await.unwrap(),clock.clone());
+        let service = Financials::new(Some(fake.client()),open_test_store(&dir.path().join("f.db")).await,clock.clone());
         if initial_failure { fake.state.lock().unwrap().mismatched_xbrl = true; fake.state.lock().unwrap().correction = true; }
         let original = settled(&service).await;
         if !initial_failure {
@@ -677,7 +688,7 @@ async fn review_same_day_disclosure_failure_retries_failed_endpoint_and_finds_co
     let fake = Fake::start().await;
     let dir = tempfile::tempdir().unwrap();
     let clock = clock();
-    let service = Financials::new(Some(fake.client()),Store::open(&dir.path().join("f.db")).await.unwrap(),clock.clone());
+    let service = Financials::new(Some(fake.client()),open_test_store(&dir.path().join("f.db")).await,clock.clone());
     let original = settled(&service).await;
     fake.state.lock().unwrap().failures.insert("list.json".into(),"800".into());
     clock.jump(61);
@@ -726,7 +737,7 @@ async fn review_write_failure_retains_saved_data_and_earlier_company() {
         let fake = Fake::start().await;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("f.db");
-        let store = Store::open(&path).await.unwrap();
+        let store = open_test_store(&path).await;
         let clock = clock();
         let service = Financials::new(Some(fake.client()),store.clone(),clock.clone());
         let original = if initially { None } else { Some(settled(&service).await) };
@@ -761,7 +772,7 @@ async fn review_permanently_unverified_accounts_do_not_trigger_automatic_source_
     fake.state.lock().unwrap().nonstandard_account = true;
     let dir = tempfile::tempdir().unwrap();
     let clock = clock();
-    let service = Financials::new(Some(fake.client()),Store::open(&dir.path().join("f.db")).await.unwrap(),clock.clone());
+    let service = Financials::new(Some(fake.client()),open_test_store(&dir.path().join("f.db")).await,clock.clone());
     let result = settled(&service).await;
     assert_eq!(result.state,ReadState::Ready);
     assert_eq!(result.collection.reports["2015/11011"].statement.data.as_ref().unwrap().accounts[0].current_period,Verification::Unverified("nonstandard_account".into()));
@@ -777,7 +788,7 @@ async fn review_legacy_snapshots_without_versions_resume_already_saved_correctio
     let fake = Fake::start().await;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("f.db");
-    let store = Store::open(&path).await.unwrap();
+    let store = open_test_store(&path).await;
     let clock = clock();
     let service = Financials::new(Some(fake.client()),store,clock.clone());
     let mut body = serde_json::to_value(settled(&service).await.collection).unwrap();
@@ -796,7 +807,7 @@ async fn review_legacy_snapshots_without_versions_resume_already_saved_correctio
     let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
     sqlx::query("UPDATE companies SET body = ? WHERE corp_code = ?").bind(body.to_string()).bind(CORP).execute(&mut connection).await.unwrap();
     release(service).await;
-    let reopened = Financials::new(Some(fake.client()),Store::open(&path).await.unwrap(),clock.clone());
+    let reopened = Financials::new(Some(fake.client()),open_test_store(&path).await,clock.clone());
     let before = fake.count("list.json");
     let waiting = reopened.read("005930").await;
     assert_eq!(waiting.state,ReadState::Stale);
@@ -832,7 +843,7 @@ async fn review2_pending_list_intent_recovers_first_and_commit_writes_and_reopen
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("f.db");
         let clock = clock();
-        let store = Store::open(&path).await.unwrap();
+        let store = open_test_store(&path).await;
         let mut service = Financials::new(Some(fake.client()),store,clock.clone());
         let original = if initially { None } else { Some(settled(&service).await.collection) };
         let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
@@ -854,8 +865,8 @@ async fn review2_pending_list_intent_recovers_first_and_commit_writes_and_reopen
         other_company_settled(&service).await;
         sqlx::query("DROP TRIGGER fail_pending_list").execute(&mut connection).await.unwrap();
         if reopen {
-            drop(service);
-            service = Financials::new(Some(fake.client()),Store::open(&path).await.unwrap(),clock.clone());
+            release(service).await;
+            service = Financials::new(Some(fake.client()),open_test_store(&path).await,clock.clone());
             let pending = service.read("005930").await;
             assert_eq!(pending.state,if initially { ReadState::NotCollected } else { ReadState::Stale });
             if let Some(original) = &original { assert_eq!(serde_json::to_value(&pending.collection.reports).unwrap(),serde_json::to_value(&original.reports).unwrap()); }
@@ -865,7 +876,7 @@ async fn review2_pending_list_intent_recovers_first_and_commit_writes_and_reopen
         assert_eq!(fake.count("list.json"),before+usize::from(!at_commit),"the resumed update replays a list it already received and fetches one it never received");
         assert_corrected_report(&recovered.collection);
         if let Some(original) = original { assert!(recovered.collection.reports["2015/11011"].statement.last_success_at > original.reports["2015/11011"].statement.last_success_at); }
-        let stored = Store::open(&path).await.unwrap().collection(CORP).await.unwrap();
+        let stored = open_test_store(&path).await.collection(CORP).await.unwrap();
         assert_corrected_report(&stored);
         let requests = fake.count("fnlttSinglAcntAll.json");
         assert_eq!(settled(&service).await.state,ReadState::Ready);
@@ -884,7 +895,7 @@ async fn review2_security_save_failure_resumes_and_applies_manual_refresh() {
         let fake = Fake::start().await;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("f.db");
-        let service = Financials::new(Some(fake.client()),Store::open(&path).await.unwrap(),clock());
+        let service = Financials::new(Some(fake.client()),open_test_store(&path).await,clock());
         let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
         let original = if existing {
             let collection = settled(&service).await.collection;
@@ -899,7 +910,7 @@ async fn review2_security_save_failure_resumes_and_applies_manual_refresh() {
         assert!(service.read("005930").await.security.is_none());
         let before = company_calls(&fake);
         if let Some(original) = &original {
-            let retained = Store::open(&path).await.unwrap().collection(CORP).await.unwrap();
+            let retained = open_test_store(&path).await.collection(CORP).await.unwrap();
             assert_eq!(serde_json::to_value(&retained.reports).unwrap(),serde_json::to_value(&original.reports).unwrap());
         }
         sqlx::query("DROP TRIGGER fail_mapping").execute(&mut connection).await.unwrap();
