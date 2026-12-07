@@ -26,10 +26,6 @@ export const QUADRANT_BADGE_BOXES: readonly LabelBox[] = [
   { x1: RRG_SVG_W - RRG_PAD_R - 122, x2: RRG_SVG_W - RRG_PAD_R - 6, y1: RRG_SVG_H - RRG_PAD_B - 36, y2: RRG_SVG_H - RRG_PAD_B - 6 },
 ];
 
-export function defaultTrailLimit(totalCount: number): RrgTrailLimit {
-  return totalCount <= RRG_TRAIL_THRESHOLD ? "all" : 12;
-}
-
 export function pickTrailCodes(
   list: readonly Pick<MarketOverviewRrgSeries, "code">[],
   limit: RrgTrailLimit,
@@ -139,13 +135,28 @@ export function placeNodeLabels(
   return positions;
 }
 
-export function resolveActiveLabel(name: string, head: Point2D, center: Point2D): PlacedLabel {
-  const obstacles: readonly LabelBox[] = [...QUADRANT_BADGE_BOXES, originBoxOf(center)];
+export function resolveActiveLabel(
+  name: string,
+  head: Point2D,
+  center: Point2D,
+  occupiedLabels: readonly LabelBox[] = [],
+): PlacedLabel {
+  const staticObstacles: readonly LabelBox[] = [...QUADRANT_BADGE_BOXES, originBoxOf(center)];
+  const allObstacles: readonly LabelBox[] =
+    occupiedLabels.length > 0 ? [...staticObstacles, ...occupiedLabels] : staticObstacles;
   const all = [...localCandidates(head), ...badgeClearCandidates(head)];
   for (const label of all) {
     const box = labelBoxOf(label, name);
-    if (isBoxInPlot(box) && !obstacles.some((other) => boxesOverlap(box, other))) {
+    if (isBoxInPlot(box) && !allObstacles.some((other) => boxesOverlap(box, other))) {
       return label;
+    }
+  }
+  if (occupiedLabels.length > 0) {
+    for (const label of all) {
+      const box = labelBoxOf(label, name);
+      if (isBoxInPlot(box) && !staticObstacles.some((other) => boxesOverlap(box, other))) {
+        return label;
+      }
     }
   }
   for (const label of all) {

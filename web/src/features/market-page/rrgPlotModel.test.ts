@@ -9,7 +9,6 @@ import {
   RRG_SVG_H,
   RRG_SVG_W,
   boxesOverlap,
-  defaultTrailLimit,
   labelBoxOf,
   pickTrailCodes,
   placeNodeLabels,
@@ -18,17 +17,6 @@ import {
 
 const items = (count: number) =>
   Array.from({ length: count }, (_, idx) => ({ code: `T${String(idx + 1).padStart(3, "0")}` }));
-
-describe("defaultTrailLimit", () => {
-  it("계열이 48개 이하면 전체, 넘으면 12를 고른다", () => {
-    expect(defaultTrailLimit(0)).toBe("all");
-    expect(defaultTrailLimit(23)).toBe("all");
-    expect(defaultTrailLimit(44)).toBe("all");
-    expect(defaultTrailLimit(48)).toBe("all");
-    expect(defaultTrailLimit(49)).toBe(12);
-    expect(defaultTrailLimit(142)).toBe(12);
-  });
-});
 
 describe("pickTrailCodes", () => {
   it("받은 순서에서 앞의 limit개만 고른다", () => {
@@ -109,6 +97,19 @@ describe("placeNodeLabels and resolveActiveLabel", () => {
       expect(box.x2).toBeLessThanOrEqual(RRG_SVG_W - RRG_PAD_R - 4);
       expect(box.y1).toBeGreaterThanOrEqual(RRG_PAD_T + 4);
       expect(box.y2).toBeLessThanOrEqual(RRG_SVG_H - RRG_PAD_B - 4);
+    }
+  });
+
+  it("활성 이름표는 이미 배치된 인접 이름표 상자를 피해 겹치지 않게 놓는다", () => {
+    const head = { x: 480, y: 180 };
+    const occupied = [
+      labelBoxOf({ x: head.x + 12, y: head.y + 4, anchor: "start" }, "인접계열A"),
+      labelBoxOf({ x: head.x - 12, y: head.y + 4, anchor: "end" }, "인접계열B"),
+    ];
+    const resolved = resolveActiveLabel("활성계열", head, center, occupied);
+    const box = labelBoxOf(resolved, "활성계열");
+    for (const existing of occupied) {
+      expect(boxesOverlap(box, existing)).toBe(false);
     }
   });
 });

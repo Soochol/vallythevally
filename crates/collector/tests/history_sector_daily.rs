@@ -20,7 +20,7 @@ use rest_pool::{PoolSettings, RestPool};
 use serde_json::{Value, json};
 use server::api::Market;
 use server::clock::{Clock, kst};
-use server::history::{DataKind, HistoryWriter, SeriesRead};
+use server::history::{DataKind, HistoryWriter, Series, SeriesRead};
 use server::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
 use server::kiwoom::wire::WON_PER_MILLION_U64;
 use server::market_overview::sector_taxonomy::tracked_sector_codes;
@@ -34,6 +34,7 @@ struct SectorSyntheticState {
     calls: Vec<RecordedCall>,
     trading_days: Vec<KstDate>,
     fail_codes: HashSet<String>,
+    empty_codes: HashSet<String>,
     ka20006_page_size: Option<usize>,
     clock_jump_per_call: Option<(Clock, i64)>,
 }
@@ -87,6 +88,12 @@ impl Transport for SectorSyntheticTransport {
                             status: 200,
                             next_key: None,
                             body: json!({"return_code": 2, "return_msg": "[2000:업종 일봉 합성 실패]"}).to_string(),
+                        }
+                    } else if st.empty_codes.contains(inds_cd) {
+                        HttpResponse {
+                            status: 200,
+                            next_key: None,
+                            body: json!({"return_code": 0, "return_msg": "정상", "inds_dt_pole_qry": []}).to_string(),
                         }
                     } else {
                         let base = req["base_dt"].as_str().and_then(KstDate::parse_yyyymmdd);
@@ -289,6 +296,7 @@ async fn nightly_fills_all_44_tracked_sectors_with_exact_values_and_counts_47_ka
             calls: Vec::new(),
             trading_days: vec![target_day],
             fail_codes: HashSet::new(),
+            empty_codes: HashSet::new(),
             ka20006_page_size: None,
             clock_jump_per_call: Some((clock.clone(), 1)),
         },
@@ -401,7 +409,7 @@ async fn nightly_fills_all_44_tracked_sectors_with_exact_values_and_counts_47_ka
 }
 
 #[tokio::test]
-async fn single_sector_failure_still_seals_core_indices_and_stocks_and_recovers_next_night() {
+async fn single_sector_failure_leaves_daily_unsealed_and_retries_only_failed_sector_same_night() {
     let day1 = d(2026, 11, 5);
     let day2 = d(2026, 11, 6);
     let clock = Clock::frozen(kst(day1, 21, 0, 0));
@@ -410,6 +418,7 @@ async fn single_sector_failure_still_seals_core_indices_and_stocks_and_recovers_
             calls: Vec::new(),
             trading_days: vec![day1, day2],
             fail_codes: HashSet::from(["013".to_owned()]),
+            empty_codes: HashSet::new(),
             ka20006_page_size: None,
             clock_jump_per_call: None,
         },
@@ -426,10 +435,11 @@ async fn single_sector_failure_still_seals_core_indices_and_stocks_and_recovers_
 
     let scope1 = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: day1 };
     let outcome1 = run_nightly_pass(&writer, &ctx, scope1, &mut retry, &mut shutdown, |_| {}).await.unwrap();
-    let NightlyOutcome::Done { sector_daily, last_error, .. } = outcome1 else {
+    let NightlyOutcome::Done { sector_daily, next_retry_at, last_error, .. } = outcome1 else {
         panic!("expected Done, got {outcome1:?}");
     };
     assert!(last_error.is_some());
+    let retry_at = next_retry_at.expect("partial sector failure must schedule same-night retry");
     assert_eq!(
         sector_daily,
         Some(SectorDailyStatus {
@@ -443,53 +453,130 @@ async fn single_sector_failure_still_seals_core_indices_and_stocks_and_recovers_
 
     let reader = writer.reader();
     let seals1 = reader.seals().await.unwrap();
-    for kind in DataKind::ALL {
-        assert_eq!(seals1.get(&kind), Some(&day1), "sector failure must not block seal for {kind:?}");
+    assert_eq!(seals1.get(&DataKind::Daily), None, "partial sector failure must not seal Daily");
+    for kind in [
+        DataKind::Minute,
+        DataKind::Investor,
+        DataKind::Program,
+        DataKind::ForeignHolding,
+        DataKind::Credit,
+    ] {
+        assert_eq!(seals1.get(&kind), Some(&day1), "other kind {kind:?} must still seal");
     }
-    for core in [IndexCode::KOSPI, IndexCode::KOSDAQ, IndexCode::KOSPI200] {
-        let SeriesRead::History { rows, .. } = reader.daily_bars(Feed::Index(core), day1, day1).await.unwrap() else {
-            panic!("expected core index {core:?} to be readable after seal");
-        };
-        assert_eq!(rows.len(), 1);
-    }
-    assert_eq!(
-        reader.daily_bars(Feed::Index(IndexCode::parse("013").unwrap()), day1, day1).await.unwrap(),
-        SeriesRead::CurrentPath
-    );
-    assert!(matches!(
-        reader.daily_bars(Feed::Index(IndexCode::parse("005").unwrap()), day1, day1).await.unwrap(),
-        SeriesRead::History { rows, .. } if rows.len() == 1
-    ));
 
     rig.transport.state.lock().unwrap().fail_codes.clear();
-    clock.jump(24 * 3600);
-    let scope2 = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: day2 };
-    let outcome2 = run_nightly_pass(&writer, &ctx, scope2, &mut retry, &mut shutdown, |_| {}).await.unwrap();
-    let NightlyOutcome::Done { sector_daily: sd2, last_error: err2, .. } = outcome2 else {
-        panic!("expected Done on day2, got {outcome2:?}");
+    let calls_before_retry = rig.transport.calls().len();
+    let jump_secs = (retry_at.unix() - clock.now().unix()).max(0) + 1;
+    clock.jump(jump_secs);
+
+    let outcome_retry = run_nightly_pass(&writer, &ctx, scope1, &mut retry, &mut shutdown, |_| {}).await.unwrap();
+    let NightlyOutcome::Done { sector_daily: sd_retry, next_retry_at: retry_after, last_error: err_retry, .. } = outcome_retry else {
+        panic!("expected Done on retry, got {outcome_retry:?}");
     };
-    assert_eq!(err2, None);
+    assert_eq!(err_retry, None);
+    assert_eq!(retry_after, None);
     assert_eq!(
-        sd2,
+        sd_retry,
         Some(SectorDailyStatus {
-            target_day: Some("20261106".to_owned()),
-            done: 44,
+            target_day: Some("20261105".to_owned()),
+            done: 1,
             failed: 0,
-            total: 44,
+            total: 1,
             filled_series: 44,
         })
     );
 
+    let retry_calls = &rig.transport.calls()[calls_before_retry..];
+    assert_eq!(retry_calls.len(), 1, "same-night retry must only refetch failed sector 013: {retry_calls:?}");
+    assert_eq!(retry_calls[0].api_id, "ka20006");
+    assert_eq!(retry_calls[0].body["inds_cd"], "013");
+
+    let seals_after = reader.seals().await.unwrap();
+    assert_eq!(seals_after.get(&DataKind::Daily), Some(&day1));
     let SeriesRead::History { rows: recovered_013, .. } = reader
-        .daily_bars(Feed::Index(IndexCode::parse("013").unwrap()), day1, day2)
+        .daily_bars(Feed::Index(IndexCode::parse("013").unwrap()), day1, day1)
         .await
         .unwrap()
     else {
         panic!("expected recovered history for 013");
     };
-    assert_eq!(recovered_013.iter().map(|b| b.day).collect::<Vec<_>>(), vec![day1, day2]);
+    assert_eq!(recovered_013.len(), 1);
     assert_eq!(recovered_013[0].ohlcv.close().centi(), synthetic_index_close_centi("013", day1));
-    assert_eq!(recovered_013[1].ohlcv.close().centi(), synthetic_index_close_centi("013", day2));
+}
+
+#[tokio::test]
+async fn empty_sector_daily_response_in_nightly_does_not_poison_earliest_for_backfill() {
+    let latest = d(2026, 11, 6);
+    let clock = Clock::frozen(kst(latest, 21, 0, 0));
+    let setup_rig = SectorRig::new(
+        SectorSyntheticState {
+            calls: Vec::new(),
+            trading_days: Vec::new(),
+            fail_codes: HashSet::new(),
+            empty_codes: HashSet::new(),
+            ka20006_page_size: None,
+            clock_jump_per_call: None,
+        },
+        clock.clone(),
+        1,
+    );
+    let cal = load_test_calendar(&setup_rig.data_dir).await;
+    let days_25: Vec<KstDate> = (1..=25).rev().map(|n| observation_days_back(&cal, latest, n)).collect();
+    drop(setup_rig);
+
+    let rig = SectorRig::new(
+        SectorSyntheticState {
+            calls: Vec::new(),
+            trading_days: days_25.clone(),
+            fail_codes: HashSet::new(),
+            empty_codes: HashSet::from(["013".to_owned()]),
+            ka20006_page_size: None,
+            clock_jump_per_call: None,
+        },
+        clock.clone(),
+        2,
+    );
+    let calendar = load_test_calendar(&rig.data_dir).await;
+    let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+    let client = HistoryClient::new(rig.socket.clone());
+    let ctx = FetchContext::new(&client, &clock, 12);
+    let universe = to_universe_stocks(&[("005930", false)]);
+    let mut retry = NightlyRetryState::default();
+    let (_tx, mut shutdown) = watch::channel(false);
+
+    let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: latest };
+    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
+    assert!(matches!(outcome, NightlyOutcome::Done { last_error: None, .. }), "{outcome:?}");
+
+    let code_013 = IndexCode::parse("013").unwrap();
+    let bound_after_nightly = writer
+        .reader()
+        .fill_bound(Series::Daily(Feed::Index(code_013)))
+        .await
+        .unwrap()
+        .expect("fill_progress must exist after nightly");
+    assert_eq!(bound_after_nightly.earliest, None, "empty ka20006 response must not set earliest");
+
+    rig.transport.state.lock().unwrap().empty_codes.clear();
+    let backfill_scope = BackfillScope {
+        calendar: &calendar,
+        data_dir: &rig.data_dir,
+        shared_dir: &rig.shared_dir,
+        universe: &[],
+        latest_closed_day: latest,
+    };
+    let backfill = run_backfill_pass(&writer, &ctx, backfill_scope, &mut shutdown, |_| {}).await.unwrap();
+    assert!(matches!(backfill, BackfillOutcome::Complete(_)), "{backfill:?}");
+
+    let SeriesRead::History { rows, .. } = writer
+        .reader()
+        .daily_bars(Feed::Index(code_013), days_25[0], latest)
+        .await
+        .unwrap()
+    else {
+        panic!("expected backfilled daily bars for 013");
+    };
+    assert_eq!(rows.len(), 25, "stage1_sector_daily must backfill 013 after empty nightly response");
 }
 
 #[tokio::test]
@@ -502,6 +589,7 @@ async fn rerunning_nightly_and_overlapping_pages_never_duplicate_same_day() {
             calls: Vec::new(),
             trading_days: vec![day1, day2],
             fail_codes: HashSet::new(),
+            empty_codes: HashSet::new(),
             ka20006_page_size: None,
             clock_jump_per_call: None,
         },
@@ -545,6 +633,7 @@ async fn sector_daily_pagination_stops_at_one_page_for_60d_and_at_20d_when_page_
             calls: Vec::new(),
             trading_days: Vec::new(),
             fail_codes: HashSet::new(),
+            empty_codes: HashSet::new(),
             ka20006_page_size: None,
             clock_jump_per_call: None,
         },
@@ -561,6 +650,7 @@ async fn sector_daily_pagination_stops_at_one_page_for_60d_and_at_20d_when_page_
                 calls: Vec::new(),
                 trading_days: days_70.clone(),
                 fail_codes: HashSet::new(),
+                empty_codes: HashSet::new(),
                 ka20006_page_size: Some(60),
                 clock_jump_per_call: None,
             },
@@ -614,6 +704,7 @@ async fn sector_daily_pagination_stops_at_one_page_for_60d_and_at_20d_when_page_
                 calls: Vec::new(),
                 trading_days: days_70[35..].to_vec(),
                 fail_codes: HashSet::new(),
+                empty_codes: HashSet::new(),
                 ka20006_page_size: Some(10),
                 clock_jump_per_call: None,
             },

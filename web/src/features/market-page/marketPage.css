@@ -451,7 +451,8 @@ th.mk-num, td.mk-num { text-align: right; font-variant-numeric: tabular-nums; }
 .mk-rrg-date-tag { font-size: var(--fs-xs); fill: var(--text-2); paint-order: stroke; stroke: var(--mk-well); stroke-width: 3; stroke-linejoin: round; pointer-events: none; }
 .mk-rrg-filters { display: flex; flex-wrap: wrap; gap: var(--size-5); }
 .mk-rrg-filter-btn { display: inline-flex; align-items: center; gap: var(--size-4); padding: var(--size-4) var(--size-8); border: var(--size-1) solid var(--line); border-radius: var(--r-pill); background: transparent; color: var(--text-2); font-size: var(--fs-xs); font-weight: 600; cursor: pointer; }
-.mk-rrg-filter-btn:hover { background: var(--hover); color: var(--text); }
+.mk-rrg-filter-btn:hover:not(:disabled) { background: var(--hover); color: var(--text); }
+.mk-rrg-filter-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .mk-rrg-filter-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--text); border-color: var(--accent); }
 .mk-rrg-trail-ctl { display: flex; align-items: center; justify-content: space-between; gap: var(--size-8); }
 .mk-rrg-trail-label { color: var(--text-2); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }

@@ -2,7 +2,7 @@ use std::process::ExitCode;
 
 use domain::IndexCode;
 use server::api::Market;
-use server::market_overview::sector_taxonomy::tracked_sector_codes;
+use server::sector_taxonomy::tracked_sector_codes;
 
 pub mod adjust;
 pub mod answer;
@@ -25,7 +25,6 @@ pub const ROWS_PER_PAGE_KA20005: usize = 900;
 pub const DEFAULT_MAX_IN_FLIGHT: usize = 12;
 pub const INDEX_CODES: [IndexCode; 3] = [IndexCode::KOSPI, IndexCode::KOSDAQ, IndexCode::KOSPI200];
 pub const SECTOR_DAILY_MIN_DAYS: usize = 20;
-pub const SECTOR_DAILY_TARGET_DAYS: usize = 60;
 
 pub fn sector_index_codes() -> Vec<IndexCode> {
     tracked_sector_codes(Market::Kospi)

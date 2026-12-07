@@ -18,20 +18,10 @@ export interface RrgSeriesMarkProps {
 
 type AgeStyle = CSSProperties & { "--age": number };
 
-const RRG_LABEL_MAX_X = 760 - 26 - 4;
-
 const ageStyle = (age: number): AgeStyle => ({ "--age": age });
 
 function shortDate(date: string): string {
   return date.length >= 10 ? date.slice(5).replace("-", ".") : date;
-}
-
-function fallbackLabel(name: string, head: Point2D): PlacedLabel {
-  const width = Math.max(44, name.length * 11 + 14);
-  if (head.x + 10 + width <= RRG_LABEL_MAX_X) {
-    return { x: head.x + 12, y: head.y + 4, anchor: "start" };
-  }
-  return { x: head.x - 12, y: head.y + 4, anchor: "end" };
 }
 
 export const RrgSeriesMark = memo(function RrgSeriesMark({
@@ -48,7 +38,7 @@ export const RrgSeriesMark = memo(function RrgSeriesMark({
   const pastPoints = projected.slice(0, -1);
   const pastCount = pastPoints.length;
   const radiusScale = isActive ? 1.35 : 1;
-  const label = placed ?? (isActive ? fallbackLabel(series.name, head) : undefined);
+  const label = placed;
 
   return (
     <g

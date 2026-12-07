@@ -2175,6 +2175,40 @@ async fn pro_endpoint_caches_sector_closes_until_daily_seal_changes_with_zero_re
     assert_eq!(h.state.market_overview.sector_daily_warehouse_reads(), 2);
 }
 
+#[tokio::test]
+async fn pro_endpoint_reloads_sector_closes_when_sector_backfill_writes_without_advancing_daily_seal() {
+    let all_days = trading_days_ending(day(2026, 11, 10), 20);
+    let seal_day = all_days[19];
+    let h = Harness::start(at(seal_day, 10, 0, 0), vec![], vec![]).await;
+
+    write_sector_history_db(
+        &h.shared,
+        seal_day,
+        &[("001", linear_index_points(&all_days, 2500.0, 1.0))],
+    )
+    .await;
+
+    let (status, first) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status, 200, "{first}");
+    assert!(first["rrg"]["value"].is_null() || first["rrg"]["value"]["sectors"].as_array().unwrap().is_empty());
+    assert_eq!(h.state.market_overview.sector_daily_warehouse_reads(), 1);
+
+    write_sector_history_db(
+        &h.shared,
+        seal_day,
+        &[("013", linear_index_points(&all_days, 1000.0, 5.0))],
+    )
+    .await;
+
+    let (status2, second) = h.get("/api/market-overview/pro?scope=kospi").await;
+    assert_eq!(status2, 200, "{second}");
+    assert_eq!(second["rrg"]["status"], "ok", "{second}");
+    let sectors = second["rrg"]["value"]["sectors"].as_array().unwrap();
+    assert_eq!(sectors.len(), 1, "backfilled sector 013 must appear without waiting for next daily seal: {second}");
+    assert_eq!(sectors[0]["code"], "013");
+    assert_eq!(h.state.market_overview.sector_daily_warehouse_reads(), 2);
+}
+
 #[test]
 fn sector_rrg_44_series_computes_under_one_millisecond() {
     let days = trading_days_ending(day(2026, 11, 9), 20);

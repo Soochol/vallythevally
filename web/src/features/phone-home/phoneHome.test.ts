@@ -338,6 +338,24 @@ describe("phone-home model builders", () => {
     expect(tiles[0]!.sublabel).toBe("+2.10%");
   });
 
+  it("excludes sub-sectors with partOf from sector minimap tiles to avoid double counting parent turnover", () => {
+    const withSubSectors: MarketOverviewSectorsCard = {
+      context: BASE_CONTEXT,
+      sectors: {
+        status: "ok",
+        value: [
+          { code: "013", name: "전기/전자", level: 900.1, changeRate: 2.1, tradeValueEok: 30_000, partOf: null },
+          { code: "021", name: "금융", level: 700.2, changeRate: -0.8, tradeValueEok: 12_000, partOf: null },
+          { code: "024", name: "증권", level: 500.0, changeRate: 1.5, tradeValueEok: 6_000, partOf: "021" },
+          { code: "025", name: "보험", level: 480.0, changeRate: -0.4, tradeValueEok: 4_000, partOf: "021" },
+        ],
+      },
+      flows: { status: "ok", value: [] },
+    };
+    const tiles = buildSectorTiles(withSubSectors, undefined);
+    expect(tiles.map((tile) => tile.id)).toEqual(["013", "021"]);
+  });
+
   it("produces strictly neutral connection badges with no broker or outage wording", () => {
     const forbidden = /키움|한투|증권|점검|장애/;
     const cases = [

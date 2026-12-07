@@ -8,7 +8,7 @@ use super::rest::{KisPage, KisRequest, KisRest};
 use crate::api::{self, ApiErrorCode, ApiErrorReason, Market};
 use crate::investor_days::{InvestorDay, InvestorUnit};
 use crate::market_overview::MarketOverviewPeriod;
-use crate::market_overview::sector_taxonomy::tracked_kis_sector_code;
+use crate::sector_taxonomy::tracked_kis_sector_code;
 use crate::market_source::{
     DayRange, IndexBreadth, IndexLevel, IntradayProgram, InvestorNetEok, MarketIndexSnapshot, OverviewFeature, OverviewFeatures, OverviewSource, Priority, ProgramDay, SectorFlow, SourceError, SourceFailure, StreakRow,
     StreakSide, TradingDay, protocol, unsupported,

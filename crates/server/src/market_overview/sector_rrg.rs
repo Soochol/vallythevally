@@ -2,15 +2,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::UNIX_EPOCH;
 
-use domain::{Feed, IndexCode, KstDate};
+use domain::{IndexCode, KstDate};
 
+use super::db_stamp::{DbStamp, db_stamp};
 use super::dto::{MarketOverviewPart, MarketOverviewRrgSeries, MarketOverviewScope, MarketOverviewSector};
 use super::rrg::{MAX_SERIES_DAYS, classify_quadrant, rrg_trajectory_of, sort_series};
-use super::sector_taxonomy::{is_tracked_sector, tracked_sector_codes};
 use crate::api::Market;
-use crate::history::{DataKind as HistoryDataKind, HistoryReader, SeriesRead};
+use crate::history::{HistoryReader, IndexDailyFingerprint, IndexDailyLoad};
+use crate::sector_taxonomy::{is_tracked_sector, sector_name, tracked_sector_codes};
 use crate::shared_data::{Loaded, OverviewBody};
 
 pub const MIN_SECTOR_DAYS: usize = 15;
@@ -70,7 +70,6 @@ pub fn build_sector_rrg_series(
                 MarketOverviewPart::Ok { value } if value.level > 0.0 && value.level.is_finite() => Some(value.level),
                 _ => None,
             });
-        let board_is_fresh = board_day.is_some_and(|day| day >= last_bench_day);
         let overlay_day = match (board_day, board_bench_level) {
             (Some(today), Some(level)) if today > last_bench_day => {
                 bench_axis.push((today, level));
@@ -150,14 +149,15 @@ pub fn build_sector_rrg_series(
             let Some(last) = points.last() else {
                 continue;
             };
+            let overlay_applied = overlay_day.is_some_and(|day| aligned_dates.last().copied() == Some(day));
             let change_rate = board_sector
-                .filter(|_| board_is_fresh)
+                .filter(|_| overlay_applied)
                 .map(|sector| sector.change_rate)
                 .filter(|rate| rate.is_finite())
                 .unwrap_or_else(|| close_change_rate(&aligned_sector));
             let base_name = board_sector
                 .map(|sector| sector.name.as_str())
-                .unwrap_or_else(|| fallback_sector_name(raw_code));
+                .unwrap_or_else(|| sector_name(market, raw_code).unwrap_or("업종"));
 
             out.push(MarketOverviewRrgSeries {
                 code: raw_code.to_owned(),
@@ -199,82 +199,9 @@ fn scoped_sector_name(scope: MarketOverviewScope, market: Market, name: &str) ->
     if name.starts_with(prefix) { name.to_owned() } else { format!("{prefix} {name}") }
 }
 
-fn fallback_sector_name(code: &str) -> &'static str {
-    match code {
-        "005" | "115" => "음식료/담배",
-        "006" | "116" => "섬유/의류",
-        "007" | "117" => "종이/목재",
-        "008" | "119" => "화학",
-        "009" | "120" => "제약",
-        "010" | "121" => "비금속",
-        "011" | "122" => "금속",
-        "012" | "123" => "기계/장비",
-        "013" | "124" => "전기/전자",
-        "014" | "125" => "의료/정밀기기",
-        "015" | "126" => "운송장비/부품",
-        "016" | "108" => "유통",
-        "017" => "전기/가스",
-        "018" | "107" => "건설",
-        "019" | "110" => "운송/창고",
-        "020" | "128" => "통신",
-        "021" | "111" => "금융",
-        "024" => "증권",
-        "025" => "보험",
-        "026" | "103" => "일반서비스",
-        "028" => "부동산",
-        "029" | "129" => "IT 서비스",
-        "030" | "141" => "오락/문화",
-        "118" => "출판/매체복제",
-        "127" => "기타제조",
-        _ => "업종",
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct FileStamp {
-    len: u64,
-    modified_nanos: u128,
-    identity: u64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct DbStamp {
-    path: PathBuf,
-    main: FileStamp,
-    wal: Option<FileStamp>,
-}
-
-#[cfg(unix)]
-fn file_identity(meta: &std::fs::Metadata) -> u64 {
-    std::os::unix::fs::MetadataExt::ino(meta)
-}
-
-#[cfg(not(unix))]
-fn file_identity(_meta: &std::fs::Metadata) -> u64 {
-    0
-}
-
-async fn file_stamp(path: &Path) -> Option<FileStamp> {
-    let meta = tokio::fs::metadata(path).await.ok()?;
-    let modified_nanos = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_nanos());
-    Some(FileStamp { len: meta.len(), modified_nanos, identity: file_identity(&meta) })
-}
-
-async fn db_stamp(path: &Path) -> Option<DbStamp> {
-    let main = file_stamp(path).await?;
-    let mut wal_os = path.as_os_str().to_os_string();
-    wal_os.push("-wal");
-    let wal = file_stamp(Path::new(&wal_os)).await;
-    Some(DbStamp { path: path.to_owned(), main, wal })
-}
-
 struct CachedSectorCloses {
     stamp: DbStamp,
-    daily_seal: Option<KstDate>,
+    fingerprint: IndexDailyFingerprint,
     closes: Arc<SectorDailyCloses>,
 }
 
@@ -379,10 +306,26 @@ impl SectorDailyCache {
         let Some(reader) = self.open_or_reuse_reader(&path, stamp.main.identity).await else {
             return self.empty();
         };
-        let seals = match reader.seals().await {
-            Ok(seals) => seals,
+        let previous_fingerprint = {
+            let guard = self.cached.lock().expect("업종 일봉 캐시 잠금");
+            guard
+                .as_ref()
+                .filter(|entry| entry.stamp.path == stamp.path && entry.stamp.main.identity == stamp.main.identity)
+                .map(|entry| entry.fingerprint.clone())
+        };
+        let codes = all_rrg_index_codes();
+        let loaded = match reader
+            .index_daily_closes_if_changed(
+                &codes,
+                HISTORY_LOOKBACK_CALENDAR_DAYS,
+                RETAINED_BARS_PER_CODE,
+                previous_fingerprint.as_ref(),
+            )
+            .await
+        {
+            Ok(loaded) => loaded,
             Err(error) => {
-                tracing::warn!(path = %path.display(), ?error, "업종 RRG용 시세 창고 봉인일을 읽지 못했습니다");
+                tracing::warn!(path = %path.display(), ?error, "업종 RRG용 시세 창고 일봉을 읽지 못했습니다");
                 let guard = self.cached.lock().expect("업종 일봉 캐시 잠금");
                 return guard
                     .as_ref()
@@ -391,53 +334,105 @@ impl SectorDailyCache {
                     .unwrap_or_else(|| self.empty());
             }
         };
-        let daily_seal = seals.get(&HistoryDataKind::Daily).copied();
-        {
-            let mut guard = self.cached.lock().expect("업종 일봉 캐시 잠금");
-            if let Some(entry) = guard.as_mut()
-                && entry.stamp.path == stamp.path
-                && entry.stamp.main.identity == stamp.main.identity
-                && entry.daily_seal == daily_seal
-            {
-                entry.stamp = stamp;
-                return Arc::clone(&entry.closes);
+        match loaded {
+            IndexDailyLoad::Unchanged => {
+                let mut guard = self.cached.lock().expect("업종 일봉 캐시 잠금");
+                if let Some(entry) = guard.as_mut() {
+                    entry.stamp = stamp;
+                    return Arc::clone(&entry.closes);
+                }
+                self.empty()
+            }
+            IndexDailyLoad::Loaded { fingerprint, by_code } => {
+                let closes = if fingerprint.sealed_through.is_some() {
+                    self.warehouse_reads.fetch_add(1, Ordering::Relaxed);
+                    Arc::new(SectorDailyCloses { by_code })
+                } else {
+                    self.empty()
+                };
+                *self.cached.lock().expect("업종 일봉 캐시 잠금") = Some(CachedSectorCloses {
+                    stamp,
+                    fingerprint,
+                    closes: Arc::clone(&closes),
+                });
+                closes
             }
         }
-        let Some(seal_day) = daily_seal else {
-            let empty = self.empty();
-            *self.cached.lock().expect("업종 일봉 캐시 잠금") = Some(CachedSectorCloses {
-                stamp,
-                daily_seal: None,
-                closes: Arc::clone(&empty),
-            });
-            return empty;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{Broker, Market};
+    use crate::market_overview::dto::{MarketOverviewContext, MarketOverviewPhase, MarketOverviewSectorsCard};
+    use crate::shared_data::{DataKind as SharedDataKind, Header, MarketCards};
+
+    fn sample_days(count: usize) -> Vec<KstDate> {
+        let mut out = Vec::with_capacity(count);
+        let mut cursor = KstDate::new(2026, 10, 1).unwrap();
+        while out.len() < count {
+            if !matches!(cursor.weekday(), domain::Weekday::Sat | domain::Weekday::Sun) {
+                out.push(cursor);
+            }
+            cursor = cursor.add_days(1);
+        }
+        out
+    }
+
+    #[test]
+    fn missing_board_index_level_does_not_mix_today_change_rate_into_prior_day_trajectory() {
+        let days = sample_days(21);
+        let stored_days = &days[..20];
+        let today = days[20];
+        let mut by_code = HashMap::new();
+        by_code.insert(
+            IndexCode::KOSPI,
+            stored_days.iter().enumerate().map(|(i, &d)| (d, 2500.0 + i as f64)).collect(),
+        );
+        by_code.insert(
+            IndexCode::parse("013").unwrap(),
+            stored_days.iter().enumerate().map(|(i, &d)| (d, 1000.0 + i as f64 * 10.0)).collect(),
+        );
+        let closes = SectorDailyCloses { by_code };
+        let board = Loaded {
+            header: Header::new(SharedDataKind::MarketOverview, today, 1_794_186_000, 1_794_186_000, Vec::new()),
+            body: OverviewBody {
+                kospi: MarketCards {
+                    index: None,
+                    sectors: Some(MarketOverviewSectorsCard {
+                        context: MarketOverviewContext {
+                            market: Market::Kospi,
+                            phase: MarketOverviewPhase::Regular,
+                            received_at: None,
+                            source: Broker::Kiwoom,
+                        },
+                        sectors: MarketOverviewPart::Ok {
+                            value: vec![MarketOverviewSector {
+                                code: "013".to_owned(),
+                                name: "전기/전자".to_owned(),
+                                level: 1300.0,
+                                change_rate: 9.99,
+                                trade_value_eok: 500.0,
+                                part_of: None,
+                            }],
+                        },
+                        flows: MarketOverviewPart::Ok { value: Vec::new() },
+                    }),
+                    ..MarketCards::default()
+                },
+                kosdaq: MarketCards::default(),
+            },
         };
 
-        self.warehouse_reads.fetch_add(1, Ordering::Relaxed);
-        let from = seal_day.add_days(-HISTORY_LOOKBACK_CALENDAR_DAYS);
-        let mut by_code = HashMap::with_capacity(46);
-        for code in all_rrg_index_codes() {
-            match reader.daily_bars(Feed::Index(code), from, seal_day).await {
-                Ok(SeriesRead::History { rows, .. }) if !rows.is_empty() => {
-                    let start = rows.len().saturating_sub(RETAINED_BARS_PER_CODE);
-                    let series: Vec<(KstDate, f64)> = rows[start..]
-                        .iter()
-                        .map(|bar| (bar.day, bar.ohlcv.close().to_f64()))
-                        .collect();
-                    by_code.insert(code, series);
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(code = code.as_str(), ?error, "업종 일봉을 창고에서 읽지 못했습니다");
-                }
-            }
-        }
-        let closes = Arc::new(SectorDailyCloses { by_code });
-        *self.cached.lock().expect("업종 일봉 캐시 잠금") = Some(CachedSectorCloses {
-            stamp,
-            daily_seal: Some(seal_day),
-            closes: Arc::clone(&closes),
-        });
-        closes
+        let result = build_sector_rrg_series(MarketOverviewScope::Kospi, &closes, Some(&board));
+        assert_eq!(result.len(), 1);
+        assert_eq!(result[0].points.last().unwrap().date.0, stored_days[19]);
+        let expected_prior_rate = (1190.0 - 1180.0) / 1180.0 * 100.0;
+        assert!(
+            (result[0].change_rate - expected_prior_rate).abs() < 1e-6,
+            "got {} expected {expected_prior_rate}",
+            result[0].change_rate
+        );
     }
 }

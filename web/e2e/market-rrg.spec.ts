@@ -222,3 +222,97 @@ test("테마 60개에서 상위 12 궤적과 나머지 48 흐린 점을 그리�
   await rrg.getByRole("group", { name: "RRG 대상" }).getByRole("button", { name: "업종" }).click();
   await expect(trailCtl).toHaveCount(0);
 });
+
+test("활성 계열은 SVG 맨 위에 그려져 겹친 점을 눌러도 가로채이지 않고 필터 전환과 0개 사분면 비활성화가 동작한다", async ({
+  page,
+  scenario,
+}) => {
+  const base = marketOverviewBaseline(
+    new URL("http://host/api/market-overview/pro?scope=all"),
+    "GET",
+  )!.body as MarketOverviewProCard;
+  if (base.rrg.status !== "ok") throw new Error("expected ok rrg fixture");
+  const dates = ["2026-11-05", "2026-11-06", "2026-11-09"];
+  const overlappingThemes: MarketOverviewRrgSeries[] = [
+    {
+      code: "301",
+      name: "겹침주도A",
+      quadrant: "leading",
+      changeRate: 3.1,
+      memberCount: 12,
+      points: [
+        { date: dates[0]!, rsRatio: 101.0, rsMomentum: 100.8 },
+        { date: dates[1]!, rsRatio: 101.5, rsMomentum: 101.1 },
+        { date: dates[2]!, rsRatio: 102.0, rsMomentum: 101.5 },
+      ],
+    },
+    {
+      code: "302",
+      name: "겹침주도B",
+      quadrant: "leading",
+      changeRate: 1.2,
+      memberCount: 9,
+      points: [
+        { date: dates[0]!, rsRatio: 100.6, rsMomentum: 100.5 },
+        { date: dates[1]!, rsRatio: 101.2, rsMomentum: 100.9 },
+        { date: dates[2]!, rsRatio: 102.0, rsMomentum: 101.5 },
+      ],
+    },
+    {
+      code: "303",
+      name: "소외단독C",
+      quadrant: "lagging",
+      changeRate: -1.7,
+      memberCount: 8,
+      points: [
+        { date: dates[0]!, rsRatio: 98.5, rsMomentum: 98.8 },
+        { date: dates[1]!, rsRatio: 98.2, rsMomentum: 98.4 },
+        { date: dates[2]!, rsRatio: 98.0, rsMomentum: 98.1 },
+      ],
+    },
+  ];
+  scenario.reply((url) => url.pathname === "/api/market-overview/pro", {
+    body: {
+      ...base,
+      rrg: {
+        status: "ok",
+        value: {
+          ...base.rrg.value,
+          themes: overlappingThemes,
+        },
+      },
+    },
+  });
+
+  await page.goto("/market");
+  const rrg = await revealRrg(page);
+  const svg = rrg.locator(".mk-rrg-svg");
+
+  const filterGroup = rrg.getByRole("group", { name: "사분면 필터" });
+  const weakeningBtn = filterGroup.locator('.mk-rrg-filter-btn[data-quadrant="weakening"]');
+  const improvingBtn = filterGroup.locator('.mk-rrg-filter-btn[data-quadrant="improving"]');
+  await expect(weakeningBtn).toBeDisabled();
+  await expect(weakeningBtn).toHaveAttribute("aria-pressed", "false");
+  await expect(improvingBtn).toBeDisabled();
+
+  await rrg.locator('.mk-rrg-chip[data-code="301"]').click();
+  await expect(svg).toHaveAttribute("data-has-active", "true");
+  await expect(rrg.locator('.mk-rrg-chip[data-code="301"]')).toHaveAttribute("aria-pressed", "true");
+
+  const lastCodeInSvg = await svg.locator(".mk-rrg-series").last().getAttribute("data-code");
+  expect(lastCodeInSvg).toBe("301");
+
+  const hitBox = await svg.locator('.mk-rrg-series[data-code="301"] .mk-rrg-hit').boundingBox();
+  expect(hitBox).not.toBeNull();
+  await page.mouse.click(hitBox!.x + hitBox!.width / 2, hitBox!.y + hitBox!.height / 2);
+  await expect(rrg.locator('.mk-rrg-chip[data-code="301"]')).toHaveAttribute("aria-pressed", "false");
+  await expect(rrg.locator('.mk-rrg-chip[data-code="302"]')).toHaveAttribute("aria-pressed", "false");
+
+  await rrg.locator('.mk-rrg-chip[data-code="301"]').click();
+  await expect(svg).toHaveAttribute("data-has-active", "true");
+
+  await filterGroup.locator('.mk-rrg-filter-btn[data-quadrant="lagging"]').click();
+  await expect(svg).toHaveAttribute("data-has-active", "false");
+  await expect(rrg.locator(".mk-rrg-series")).toHaveCount(1);
+  await expect(rrg.locator('.mk-rrg-series[data-code="303"]')).toBeVisible();
+});

@@ -44,7 +44,7 @@ function SectorMap({
   const size = useElementSize(box);
   const mapW = size.w > 0 ? size.w : MAP_WIDTH;
   const mapH = size.h > 0 ? size.h : MAP_HEIGHT;
-  const mapSectors = useMemo(() => sectors.filter((sector) => sector.partOf === null), [sectors]);
+  const mapSectors = useMemo(() => sectors.filter((sector) => (sector.partOf ?? null) === null), [sectors]);
   const tiles = useMemo(() => layoutSectorMap(mapSectors, mapW, mapH), [mapSectors, mapW, mapH]);
   if (tiles.length === 0) return <EmptyNote>표시할 업종이 없습니다</EmptyNote>;
   const byCode = new Map(mapSectors.map((sector) => [sector.code, sector]));

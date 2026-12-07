@@ -33,9 +33,11 @@ import {
   RRG_SVG_H,
   RRG_SVG_W,
   RRG_TRAIL_THRESHOLD,
+  labelBoxOf,
   pickTrailCodes,
   placeNodeLabels,
   resolveActiveLabel,
+  type LabelBox,
   type RrgTrailLimit,
 } from "./rrgPlotModel";
 import { RrgSeriesMark } from "./RrgSeriesMark";
@@ -151,17 +153,54 @@ function RrgPlot({
     externalPin !== null && seriesList.some((series) => series.code === externalPin.code);
   const pinnedCode =
     hasExternalMatch && extSeq > localPin.afterSeq ? externalPin.code : localPin.code;
-  const quadrantFilter: QuadrantFilter =
+  const rawQuadrantFilter: QuadrantFilter =
     hasExternalMatch && extSeq > localFilter.afterSeq ? "all" : localFilter.value;
+
+  const quadrantCounts = useMemo(() => {
+    const counts: Record<QuadrantFilter, number> = {
+      all: seriesList.length,
+      leading: 0,
+      improving: 0,
+      weakening: 0,
+      lagging: 0,
+    };
+    for (const series of seriesList) counts[series.quadrant] += 1;
+    return counts;
+  }, [seriesList]);
+
+  const quadrantFilter: QuadrantFilter =
+    rawQuadrantFilter !== "all" && quadrantCounts[rawQuadrantFilter] === 0
+      ? "all"
+      : rawQuadrantFilter;
 
   const showTrailLimit = seriesList.length > RRG_TRAIL_THRESHOLD;
   const trailLimit: RrgTrailLimit = showTrailLimit ? (userTrailLimit ?? 12) : "all";
 
   const plotList = useMemo(() => {
     if (quadrantFilter === "all") return seriesList;
-    const visible = seriesList.filter((series) => series.quadrant === quadrantFilter);
-    return visible.length > 0 ? visible : seriesList;
+    return seriesList.filter((series) => series.quadrant === quadrantFilter);
   }, [seriesList, quadrantFilter]);
+
+  const effectivePinnedCode = useMemo(
+    () =>
+      pinnedCode !== null && plotList.some((series) => series.code === pinnedCode)
+        ? pinnedCode
+        : null,
+    [plotList, pinnedCode],
+  );
+
+  const effectiveHoveredCode = useMemo(
+    () =>
+      hoveredCode !== null && plotList.some((series) => series.code === hoveredCode)
+        ? hoveredCode
+        : null,
+    [plotList, hoveredCode],
+  );
+
+  const activeCode = effectiveHoveredCode ?? effectivePinnedCode;
+  const activeSeries =
+    (activeCode !== null ? plotList.find((series) => series.code === activeCode) : undefined) ??
+    plotList[0];
 
   const bounds = useMemo(() => computeRrgBounds(seriesList), [seriesList]);
   const center = useMemo(() => projectPlotPoint({ rsRatio: 100, rsMomentum: 100 }, bounds), [bounds]);
@@ -182,19 +221,21 @@ function RrgPlot({
   );
 
   const baseTrailCodes = useMemo(
-    () => pickTrailCodes(plotList, trailLimit, pinnedCode, null),
-    [plotList, trailLimit, pinnedCode],
+    () => pickTrailCodes(plotList, trailLimit, effectivePinnedCode, null),
+    [plotList, trailLimit, effectivePinnedCode],
   );
 
   const hoveredRestCode =
-    hoveredCode !== null && !baseTrailCodes.has(hoveredCode) ? hoveredCode : null;
+    effectiveHoveredCode !== null && !baseTrailCodes.has(effectiveHoveredCode)
+      ? effectiveHoveredCode
+      : null;
 
   const trailCodes = useMemo(
     () =>
       hoveredRestCode === null
         ? baseTrailCodes
-        : pickTrailCodes(plotList, trailLimit, pinnedCode, hoveredRestCode),
-    [baseTrailCodes, plotList, trailLimit, pinnedCode, hoveredRestCode],
+        : pickTrailCodes(plotList, trailLimit, effectivePinnedCode, hoveredRestCode),
+    [baseTrailCodes, plotList, trailLimit, effectivePinnedCode, hoveredRestCode],
   );
 
   const baseTrailEntries = useMemo(
@@ -206,6 +247,17 @@ function RrgPlot({
     () => placeNodeLabels(baseTrailEntries, center),
     [baseTrailEntries, center],
   );
+
+  const placedLabelBoxes = useMemo<readonly LabelBox[]>(() => {
+    const boxes: LabelBox[] = [];
+    for (const entry of baseTrailEntries) {
+      const placed = labelPositions.get(entry.series.code);
+      if (placed !== undefined) {
+        boxes.push(labelBoxOf(placed, entry.series.name));
+      }
+    }
+    return boxes;
+  }, [baseTrailEntries, labelPositions]);
 
   const { trailEntries, restDots } = useMemo(() => {
     const trails: typeof projectedEntries = [];
@@ -225,6 +277,17 @@ function RrgPlot({
     return { trailEntries: trails, restDots: rest };
   }, [projectedEntries, trailCodes]);
 
+  const activeSeriesCode = activeSeries?.code ?? null;
+  const orderedTrailEntries = useMemo(() => {
+    if (activeSeriesCode === null) return trailEntries;
+    const activeIndex = trailEntries.findIndex((entry) => entry.series.code === activeSeriesCode);
+    if (activeIndex < 0 || activeIndex === trailEntries.length - 1) return trailEntries;
+    const ordered = trailEntries.slice();
+    const [active] = ordered.splice(activeIndex, 1);
+    ordered.push(active!);
+    return ordered;
+  }, [trailEntries, activeSeriesCode]);
+
   const togglePin = useCallback(
     (code: string) => {
       setLocalPin((current) => {
@@ -237,6 +300,7 @@ function RrgPlot({
   );
 
   const selectFilter = (next: QuadrantFilter) => {
+    if (next !== "all" && quadrantCounts[next] === 0) return;
     setLocalFilter({ value: next, afterSeq: extSeq });
   };
 
@@ -293,10 +357,10 @@ function RrgPlot({
     [togglePin],
   );
 
-  if (seriesList.length === 0) return <EmptyNote>표시할 RRG 궤적 자료가 없습니다</EmptyNote>;
+  if (seriesList.length === 0 || activeSeries === undefined) {
+    return <EmptyNote>표시할 RRG 궤적 자료가 없습니다</EmptyNote>;
+  }
 
-  const activeCode = hoveredCode ?? pinnedCode;
-  const activeSeries = plotList.find((series) => series.code === activeCode) ?? plotList[0]!;
   const activeLast = activeSeries.points.at(-1);
   const activeFirst = activeSeries.points[0];
 
@@ -384,11 +448,11 @@ function RrgPlot({
 
           <RrgRestDots dots={restDots} />
 
-          {trailEntries.map(({ series, projected, head }) => {
+          {orderedTrailEntries.map(({ series, projected, head }) => {
             const isActive = activeSeries.code === series.code;
             const placed =
               labelPositions.get(series.code) ??
-              (isActive ? resolveActiveLabel(series.name, head, center) : undefined);
+              (isActive ? resolveActiveLabel(series.name, head, center, placedLabelBoxes) : undefined);
             return (
               <RrgSeriesMark
                 key={series.code}
@@ -446,17 +510,16 @@ function RrgPlot({
 
         <div className="mk-rrg-filters" role="group" aria-label="사분면 필터">
           {QUADRANT_FILTERS.map((entry) => {
-            const count =
-              entry.id === "all"
-                ? seriesList.length
-                : seriesList.filter((series) => series.quadrant === entry.id).length;
+            const count = quadrantCounts[entry.id];
+            const disabled = entry.id !== "all" && count === 0;
             return (
               <button
                 key={entry.id}
                 type="button"
                 className="mk-rrg-filter-btn"
                 data-quadrant={entry.id}
-                aria-pressed={quadrantFilter === entry.id}
+                disabled={disabled}
+                aria-pressed={!disabled && quadrantFilter === entry.id}
                 onClick={() => selectFilter(entry.id)}
               >
                 <span>{entry.label}</span>
@@ -501,7 +564,7 @@ function RrgPlot({
                   data-code={series.code}
                   data-quadrant={series.quadrant}
                   data-in-trail={inTrail ? "true" : "false"}
-                  aria-pressed={pinnedCode === series.code}
+                  aria-pressed={effectivePinnedCode === series.code}
                   data-highlighted={isSelected ? "true" : "false"}
                 >
                   <i className="mk-rrg-chip-dot" data-quadrant={series.quadrant} aria-hidden="true" />
