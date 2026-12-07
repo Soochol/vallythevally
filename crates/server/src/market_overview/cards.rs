@@ -197,9 +197,27 @@ fn max_received_at(current: Option<api::UnixSeconds>, candidate: i64) -> Option<
     })
 }
 
+fn shared_overview_is_stale(shared: &SharedData, now: KstTime) -> bool {
+    let expected_day = observation_day(now).yyyymmdd();
+    shared
+        .is_ready(DataKind::MarketOverview)
+        .then(|| shared.market_overview.current())
+        .flatten()
+        .is_some_and(|board| board.header.observation_date != expected_day)
+}
+
+fn clear_stale_premarket_investors(card: &mut MarketOverviewIndexCard) {
+    if matches!(card.investors, Some(MarketOverviewPart::Ok { value: Some(_) })) {
+        card.investors = Some(MarketOverviewPart::Ok { value: None });
+    }
+}
+
 pub(crate) fn apply_premarket_nxt_index(card: &mut MarketOverviewIndexCard, shared: &SharedData, directory: Option<&Directory>, now: KstTime) {
     if card.context.phase != MarketOverviewPhase::PreMarket {
         return;
+    }
+    if shared_overview_is_stale(shared, now) {
+        clear_stale_premarket_investors(card);
     }
     let MarketOverviewPart::Ok { value } = &mut card.index else {
         return;
@@ -213,6 +231,7 @@ pub(crate) fn apply_premarket_nxt_index(card: &mut MarketOverviewIndexCard, shar
     }
     value.basis = Some(MarketOverviewBasis::NxtPreMarket);
     card.context.received_at = max_received_at(card.context.received_at, summary.as_of);
+    clear_stale_premarket_investors(card);
 }
 
 pub(crate) fn apply_premarket_nxt_turnover(card: &mut MarketOverviewTurnoverCard, shared: &SharedData, directory: Option<&Directory>, now: KstTime) {

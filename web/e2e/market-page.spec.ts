@@ -1235,7 +1235,13 @@ test.describe("시장 종합 레이아웃", () => {
   test("장전(08:00~09:00)에는 지수·X-Ray·기여도·거래대금에 NXT 장전 집계를 보이고 5축 진단과 수급은 개시 안내로 구분한다", async ({ page, scenario }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const preMarketIndex = (market: "kospi" | "kosdaq") => {
-      const base = indexCardWithInvestors(market, { status: "ok", value: null }, "preMarket");
+      const base = indexCardWithInvestors(
+        market,
+        market === "kosdaq"
+          ? { status: "ok", value: { individualEok: 640, foreignEok: -640, institutionEok: 0 } }
+          : { status: "ok", value: null },
+        "preMarket",
+      );
       if (base.index.status !== "ok") return base;
       return {
         ...base,
@@ -1357,6 +1363,10 @@ test.describe("시장 종합 레이아웃", () => {
     await expect(kospiTile.locator('[data-cell="value"]')).toContainText("거래대금 (NXT)");
     await expect(kospiTile.locator('[data-cell="value"]')).toContainText("1.2조");
     await expect(kospiTile.locator('[data-cell="investors"] .mk-inv-note')).toHaveText("투자자 수급 09:00 개시 후 집계");
+    const kosdaqTile = index.locator('.mk-market-card[data-market="kosdaq"]');
+    await expect(kosdaqTile.locator('[data-cell="investors"]')).toHaveAttribute("data-state", "waiting");
+    await expect(kosdaqTile.locator('[data-cell="investors"] .mk-inv-val')).toHaveText(["—", "—", "—"]);
+    await expect(kosdaqTile.locator('[data-cell="investors"] .mk-inv-note')).toHaveText("투자자 수급 09:00 개시 후 집계");
 
     const diagnosis = index.getByTestId("market-diagnosis");
     await expect(diagnosis).toHaveAttribute("data-mode", "premarket");
@@ -1383,6 +1393,37 @@ test.describe("시장 종합 레이아웃", () => {
     await expect(flow.locator('[role="alert"]')).toHaveCount(0);
     await expect(flow).toContainText("직전 거래일 확정 기준 · 당일 투자자 수급은 09:00 개시 후 집계합니다");
     await expect(flow).toContainText("투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다");
+
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/derived",
+      {
+        body: {
+          scope: "all",
+          phase: "preMarket",
+          receivedAt: 1_794_180_600,
+          histogram: { status: "ok", value: [] },
+          venueShare: { status: "ok", value: { krxTradeValueEok: 70_000, nxtTradeValueEok: 20_000, krxRatioPct: 77.8, nxtRatioPct: 22.2, snapshotDay: "2026-11-06" } },
+          attribution: {
+            status: "ok",
+            value: {
+              market: "kospi",
+              indexChangePoints: 22.34,
+              basis: "nxtPreMarket",
+              snapshotDay: "2026-11-06",
+              topPositive: [{ code: "005930", name: "삼성전자", market: "kospi", changeRate: 2.4, points: 11.42, capDeltaEok: 82_000 }],
+              topNegative: [],
+              topTwoConcentrationPct: 64.5,
+            },
+          },
+          maThrust: { status: "ok", value: { asOf: "2026-11-06", totalStocks: 601, above5Pct: 60.0, above20Pct: 55.0, above60Pct: 50.0, above200Pct: 45.0, history20d: [] } },
+        },
+      },
+    );
+    await page.reload();
+    await attribution.scrollIntoViewIfNeeded();
+    await expect(attribution.locator(".mk-card-basis")).toContainText("11/06 마감 기준");
+    await expect(attribution.locator(".mk-card-basis")).toContainText("지수 +22.34pt");
+    await expect(attribution.locator(".mk-card-basis")).not.toContainText("NXT 장전");
   });
 
   test("모바일 390px 2열 지수 카드의 수급 스트립은 가로 넘침 없이 3행으로 접힌다", async ({ page }) => {

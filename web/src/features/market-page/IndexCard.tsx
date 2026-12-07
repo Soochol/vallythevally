@@ -51,6 +51,9 @@ function resolveInvestorStrip(
   investors: MarketOverviewIndexCard["investors"],
   phase: MarketOverviewPhase,
 ): InvestorStripState {
+  if (phase === "preMarket") {
+    return { kind: "waiting", note: "투자자 수급 09:00 개시 후 집계" };
+  }
   if (investors === undefined) {
     return { kind: "waiting", note: null };
   }
@@ -59,9 +62,6 @@ function resolveInvestorStrip(
   }
   if (investors.value !== null) {
     return { kind: "ready", flow: investors.value };
-  }
-  if (phase === "preMarket") {
-    return { kind: "waiting", note: "투자자 수급 09:00 개시 후 집계" };
   }
   if (phase === "closed") {
     return { kind: "waiting", note: "휴장 · 수급 미수신" };

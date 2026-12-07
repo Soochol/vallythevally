@@ -605,3 +605,124 @@ async fn nxt_premarket_with_stale_krx_snapshot_falls_back_without_polluting_toda
         assert!((derived["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
     }
 }
+
+#[tokio::test]
+async fn premarket_nxt_attribution_does_not_overwrite_prior_close_snapshot_and_fallback_clears_basis() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db_path = tmp.path().join("vally.db");
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000),
+    ];
+    let friday = day(2026, 11, 6);
+    let monday = day(2026, 11, 9);
+
+    {
+        let h_fri = Harness::boot(&db_path, at(friday, 15, 25, 0), &listed).await;
+        write_live_day(
+            &h_fri.shared,
+            LiveDayInput {
+                obs_day: friday,
+                as_of: at(friday, 15, 25, 0).unix(),
+                krx_samsung_million: 5_000,
+                nxt_samsung_million: 1_500,
+                samsung_current: 110,
+                kospi_bid: 300_000,
+                foreign_eok: 420,
+            },
+        );
+        h_fri.poll().await;
+        let (status, derived) = h_fri.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{derived}");
+        assert_eq!(derived["attribution"]["status"], "ok");
+        assert!(derived["attribution"]["value"]["indexChangePoints"].as_f64().unwrap() > 10.0);
+    }
+
+    {
+        let h_mon = Harness::boot(&db_path, at(monday, 8, 30, 0), &listed).await;
+        let mon_as_of = at(monday, 8, 30, 0).unix();
+        write_snap(
+            &h_mon.shared,
+            DataKind::SnapshotCombined,
+            monday,
+            mon_as_of,
+            vec![
+                snap_row("005930", monday, 115, 110, 400, mon_as_of),
+                snap_row("247540", monday, 102, 105, 100, mon_as_of),
+            ],
+            vec![IndexRow { code: "001".into(), name: "코스피".into(), level: 2650.0, change_rate: 1.5, trade_million_won: 0 }],
+        );
+        write_snap(
+            &h_mon.shared,
+            DataKind::SnapshotKrx,
+            monday,
+            mon_as_of,
+            vec![
+                snap_row("005930", monday, 110, 110, 0, mon_as_of),
+                snap_row("247540", monday, 105, 105, 0, mon_as_of),
+            ],
+            vec![],
+        );
+        write_snap(
+            &h_mon.shared,
+            DataKind::SnapshotNxt,
+            monday,
+            mon_as_of,
+            vec![
+                snap_row("005930", monday, 115, 110, 400, mon_as_of),
+                snap_row("247540", monday, 102, 105, 100, mon_as_of),
+            ],
+            vec![],
+        );
+        h_mon.poll().await;
+
+        let (status, live_pre) = h_mon.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{live_pre}");
+        assert_eq!(live_pre["attribution"]["value"]["basis"], "nxtPreMarket");
+        assert_eq!(live_pre["attribution"]["value"]["indexChangePoints"], 0.0);
+        assert!(live_pre["attribution"]["value"].get("snapshotDay").is_none());
+
+        let saver = server::market_overview::start(h_mon.state.clone(), tmp.path().join("samples"));
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        h_mon.clock.jump(120);
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        saver.abort();
+    }
+
+    {
+        let h_fallback = Harness::boot(&db_path, at(monday, 8, 35, 0), &listed).await;
+        let (status, fallback) = h_fallback.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{fallback}");
+        assert_eq!(fallback["attribution"]["status"], "ok", "{fallback}");
+        assert_eq!(fallback["attribution"]["value"]["snapshotDay"], "2026-11-06", "장전 임시 기여도가 전일 마감 스냅샷을 덮어쓰면 안 된다: {fallback}");
+        assert!(fallback["attribution"]["value"].get("basis").is_none(), "스냅샷 폴백에는 NXT 장전 basis를 섞지 않는다: {fallback}");
+        assert!(fallback["attribution"]["value"]["indexChangePoints"].as_f64().unwrap() > 10.0);
+    }
+
+    {
+        let db = crate::support::template_db::open_app_db(&db_path).await;
+        let mut tx = db.begin_write().await.unwrap();
+        let legacy_premarket = json!({
+            "market": "kospi",
+            "indexChangePoints": 0.0,
+            "topPositive": [],
+            "topNegative": [],
+            "topTwoConcentrationPct": 0.0,
+            "basis": "nxtPreMarket"
+        })
+        .to_string();
+        sqlx::query("UPDATE market_overview_snapshots SET payload = ? WHERE metric = 'attribution' AND scope_key = 'all'")
+            .bind(legacy_premarket)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        drop(db);
+
+        let h_legacy = Harness::boot(&db_path, at(monday, 8, 40, 0), &listed).await;
+        let (status, legacy) = h_legacy.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{legacy}");
+        assert_eq!(legacy["attribution"]["value"]["snapshotDay"], "2026-11-06");
+        assert!(legacy["attribution"]["value"].get("basis").is_none(), "load_snapshot 폴백은 저장돼 있던 basis를 비워야 한다: {legacy}");
+    }
+}

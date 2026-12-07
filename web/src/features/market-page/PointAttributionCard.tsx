@@ -61,7 +61,7 @@ export function PointAttributionCard({ scope, enabled }: { scope: MarketOverview
         attribution === null ? undefined : (
           <>
             <Badge>{MARKET_LABEL[attribution.market]}</Badge>
-            {attribution.basis === "nxtPreMarket" ? (
+            {attribution.basis === "nxtPreMarket" && attribution.snapshotDay === undefined ? (
               <Badge>NXT 장전</Badge>
             ) : (
               <Badge>지수 {signedPoints(attribution.indexChangePoints)}pt</Badge>

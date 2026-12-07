@@ -865,12 +865,15 @@ async fn apply_derived_snapshots<H: OverviewHost + ?Sized>(
     }
     match &mut card.attribution {
         MarketOverviewPart::Ok { value } => {
-            let has_contributors = !value.top_positive.is_empty() || !value.top_negative.is_empty();
-            if let Some(loaded) = combined {
-                let source_day = board_day(Some(loaded)).unwrap_or(today);
-                if has_contributors {
+            let persistable = market_phase != MarketOverviewPhase::PreMarket
+                && value.basis != Some(MarketOverviewBasis::NxtPreMarket)
+                && (!value.top_positive.is_empty() || !value.top_negative.is_empty());
+            let source_day = combined.map(|loaded| board_day(Some(loaded)).unwrap_or(today)).or(latest_bar_day);
+            if let Some(source_day) = source_day {
+                if persistable {
                     let mut to_save = value.clone();
                     to_save.snapshot_day = None;
+                    to_save.basis = None;
                     persist_snapshot(
                         host.overview_snapshots(),
                         &host.overview_book().snapshot_throttle,
@@ -882,26 +885,12 @@ async fn apply_derived_snapshots<H: OverviewHost + ?Sized>(
                 if source_day < today {
                     value.snapshot_day = Some(api::KstDate(source_day));
                 }
-            } else if let Some(bar_day) = latest_bar_day {
-                if has_contributors {
-                    let mut to_save = value.clone();
-                    to_save.snapshot_day = None;
-                    persist_snapshot(
-                        host.overview_snapshots(),
-                        &host.overview_book().snapshot_throttle,
-                        PersistParams { metric: SnapshotMetric::Attribution, scope: scope_key, trading_day: bar_day, now, phase: market_phase, force: false },
-                        &to_save,
-                    )
-                    .await;
-                }
-                if bar_day < today {
-                    value.snapshot_day = Some(api::KstDate(bar_day));
-                }
             }
         }
         MarketOverviewPart::Failed { error } if error.code == ApiErrorCode::NotPrepared => {
             if let Some(stored) = load_snapshot::<MarketOverviewAttribution>(host.overview_snapshots(), SnapshotMetric::Attribution, scope_key).await {
                 let mut value = stored.value;
+                value.basis = None;
                 value.snapshot_day = Some(api::KstDate(stored.trading_day));
                 card.attribution = MarketOverviewPart::Ok { value };
                 card.received_at = max_unix(card.received_at, Some(UnixSeconds(stored.saved_at)));
@@ -1141,6 +1130,9 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
                 .await;
             }
         }
+        if market_phase == MarketOverviewPhase::PreMarket {
+            continue;
+        }
         let attribution_market = attribution_market_for(scope);
         let shared_overview_index = overview_board.as_deref().and_then(|board| {
             let card = board.body.market(attribution_market).index.as_ref()?;
@@ -1183,21 +1175,17 @@ pub(crate) async fn capture_derived_snapshots(st: &AppState, now: KstTime, force
                 ),
                 None => (Vec::new(), None),
             };
-            let effective_change_rate = if market_phase == MarketOverviewPhase::PreMarket && combined.is_some() { 0.0 } else { index_change_rate };
             if let Some(source_day) = source_day
-                && let Some(mut value) = attribution_of(
+                && let Some(value) = attribution_of(
                     attribution_market,
                     index_level,
-                    effective_change_rate,
+                    index_change_rate,
                     &market_rows,
                     &catalog.listed_shares,
                     &catalog.names,
                 )
                 && (!value.top_positive.is_empty() || !value.top_negative.is_empty())
             {
-                if market_phase == MarketOverviewPhase::PreMarket && combined.is_some() {
-                    value.basis = Some(MarketOverviewBasis::NxtPreMarket);
-                }
                 persist_snapshot(
                     &st.db,
                     &st.market_overview.snapshot_throttle,

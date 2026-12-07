@@ -1002,3 +1002,85 @@ async fn index_and_turnover_enrich_premarket_from_nxt_snapshot_without_changing_
     assert!(regular["index"]["value"].get("basis").is_none());
     assert_eq!(regular["index"]["value"]["tradeValueEok"], 134859.76);
 }
+
+#[tokio::test]
+async fn premarket_index_clears_previous_day_investors_when_shared_overview_board_is_stale() {
+    let h = Harness::start(at(MONDAY, 8, 5, 0), true).await;
+    let shared = tempfile::tempdir().unwrap();
+    h.state.shared_data.enable(shared.path().to_path_buf());
+
+    let friday = KstDate::new(2026, 11, 6).unwrap();
+    let monday = KstDate::new(2026, 11, MONDAY).unwrap();
+    let fri_as_of = at(6, 15, 30, 0).unix();
+    let mon_as_of = at(MONDAY, 8, 5, 0).unix();
+    let sources = vec![server::shared_data::SourceKey { key_name: "rest-01".into(), broker: server::shared_data::Broker::Kiwoom }];
+
+    let stale_overview: server::shared_data::OverviewBody = serde_json::from_value(json!({
+        "kospi": {
+            "index": {
+                "context": {"market": "kospi", "phase": "closed", "receivedAt": fri_as_of, "source": "kiwoom"},
+                "index": {
+                    "status": "ok",
+                    "value": {
+                        "code": "001",
+                        "name": "코스피",
+                        "level": 6613.59,
+                        "changeRate": -0.67,
+                        "breadth": {"rising": 410, "flat": 52, "falling": 498, "upperLimit": 3, "lowerLimit": 0},
+                        "tradeValueEok": 134859.76,
+                        "volatility": null
+                    }
+                },
+                "investors": {
+                    "status": "ok",
+                    "value": {"individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893}
+                }
+            },
+            "turnover": [],
+            "flow": []
+        },
+        "kosdaq": {"turnover": [], "flow": []}
+    }))
+    .unwrap();
+    let overview_header = server::shared_data::Header::new(server::shared_data::DataKind::MarketOverview, friday, fri_as_of, fri_as_of, sources.clone());
+    server::shared_data::write_snapshot(shared.path(), overview_header, stale_overview).unwrap();
+    h.state.shared_data.poll_once(shared.path()).await;
+
+    let before_nxt = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(before_nxt["context"]["phase"], "preMarket");
+    assert_eq!(before_nxt["investors"], json!({"status": "ok", "value": null}), "전일 보드의 마감 수급이 장전에 노출되면 안 된다: {before_nxt}");
+
+    let nxt_header = server::shared_data::Header::new(server::shared_data::DataKind::SnapshotNxt, monday, mon_as_of, mon_as_of, sources);
+    let nxt_row = |code: &str, current_won: u64, base_won: u64, traded_million_won: u64| server::shared_data::SnapshotRow {
+        code: code.to_owned(),
+        day: "20261109".to_owned(),
+        current_won,
+        base_won,
+        open_won: base_won,
+        high_won: current_won.max(base_won),
+        low_won: current_won.min(base_won),
+        volume: 1_000,
+        traded_million_won,
+        traded_at: Some(mon_as_of),
+    };
+    server::shared_data::write_snapshot(
+        shared.path(),
+        nxt_header,
+        server::shared_data::SnapshotBody {
+            closing: false,
+            requested: 2,
+            missing: 0,
+            stocks: vec![nxt_row("005930", 72_000, 70_000, 50_000), nxt_row("000660", 190_000, 200_000, 30_000)],
+            indices: Vec::new(),
+        },
+    )
+    .unwrap();
+    h.state.shared_data.poll_once(shared.path()).await;
+
+    let with_nxt = h.ok("/api/market-overview/index?market=kospi").await;
+    assert_eq!(with_nxt["context"]["phase"], "preMarket");
+    assert_eq!(with_nxt["context"]["receivedAt"], mon_as_of);
+    assert_eq!(with_nxt["index"]["value"]["basis"], "nxtPreMarket");
+    assert_eq!(with_nxt["index"]["value"]["tradeValueEok"], 800.0);
+    assert_eq!(with_nxt["investors"], json!({"status": "ok", "value": null}), "당일 NXT 지표 옆에 전일 마감 수급이 노출되면 안 된다: {with_nxt}");
+}
