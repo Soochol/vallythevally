@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import type { VaultConfig } from "./connect";
 import { Vault } from "./main";
@@ -20,6 +20,10 @@ const keyOf = (appKey: string, label = "주계좌"): StoredKey => ({
 installDomShims();
 resetDomAfterEach();
 
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("Vault.refresh 직렬화와 listSignature", () => {
   it("같은 appKey 앞 4자를 공유하는 다른 키로 바뀌면 목록 DOM을 다시 그린다", async () => {
     let keys: StoredKey[] = [keyOf("ABCD1111")];
@@ -39,7 +43,7 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
     expect(updatedRow.dataset.stale).toBeUndefined();
   });
 
-  it("겹친 refresh 호출에서 먼저 시작한 느린 응답이 나중의 최신 상태를 덮어쓰지 못한다", async () => {
+  it("직렬화된 refresh에서 앞 호출이 뒤 호출 때문에 DOM·상태 갱신을 건너뛰지 않고 최신 상태로 이어진다", async () => {
     const pending: Array<(value: StoredKey[]) => void> = [];
     let booting = true;
     const store = {
@@ -52,23 +56,70 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
     booting = false;
     const runner = vault as unknown as { refresh(): Promise<void> };
 
-    const slow = runner.refresh();
-    const fast = runner.refresh();
+    const first = runner.refresh();
+    const second = runner.refresh();
     for (let i = 0; i < 6 && pending.length === 0; i += 1) await Promise.resolve();
+    expect(pending).toHaveLength(1);
 
-    if (pending.length === 2) {
-      pending[1]!([keyOf("NEW10001", "최신키")]);
-      await fast;
-      pending[0]!([keyOf("OLD10001", "이전키")]);
-      await slow;
-    } else {
-      pending[0]!([keyOf("OLD10001", "이전키")]);
-      for (let i = 0; i < 6 && pending.length < 2; i += 1) await Promise.resolve();
-      pending[1]!([keyOf("NEW10001", "최신키")]);
-      await Promise.all([slow, fast]);
-    }
+    pending[0]!([keyOf("OLD10001", "이전키")]);
+    await first;
 
-    expect(root.querySelector("ul.vault-keys")?.textContent).toContain("최신키");
-    expect(root.querySelector("ul.vault-keys")?.textContent).not.toContain("이전키");
+    const list = root.querySelector("ul.vault-keys") as HTMLUListElement;
+    expect(list.hidden).toBe(false);
+    expect(list.textContent).toContain("이전키");
+
+    for (let i = 0; i < 6 && pending.length < 2; i += 1) await Promise.resolve();
+    expect(pending).toHaveLength(2);
+    pending[1]!([keyOf("NEW10001", "최신키")]);
+    await second;
+
+    expect(list.hidden).toBe(false);
+    expect(list.textContent).toContain("최신키");
+    expect(list.textContent).not.toContain("이전키");
+  });
+
+  it("add 중 후속 refresh가 큐에 쌓여도 완료 시 부모에게 최신 keys 개수와 보이는 목록을 보낸다", async () => {
+    let saved: StoredKey[] = [];
+    let keysCall = 0;
+    let releaseRefreshKeys!: (value: StoredKey[]) => void;
+    let onRefreshKeysStarted!: () => void;
+    const refreshKeysStarted = new Promise<void>((resolve) => {
+      onRefreshKeysStarted = resolve;
+    });
+    const store = {
+      keys: () => {
+        keysCall += 1;
+        if (keysCall === 3) {
+          onRefreshKeysStarted();
+          return new Promise<StoredKey[]>((resolve) => {
+            releaseRefreshKeys = resolve;
+          });
+        }
+        return Promise.resolve([...saved]);
+      },
+      saveKeys: async (next: readonly StoredKey[]) => {
+        saved = [...next];
+      },
+    } as unknown as VaultStore;
+    const postMessage = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    const root = document.createElement("div");
+    const vault = new Vault(configOf(), store, root, true);
+    await vault.start();
+
+    const adding = (vault as unknown as { add(key: StoredKey): Promise<void> }).add(keyOf("K1111111", "새계좌"));
+    await refreshKeysStarted;
+
+    const second = (vault as unknown as { refresh(): Promise<void> }).refresh();
+    releaseRefreshKeys([...saved]);
+    await adding;
+    await second;
+
+    const changedCalls = postMessage.mock.calls
+      .map((call) => call[0] as { type?: string; reason?: string; status?: { keys?: number } })
+      .filter((msg) => msg.type === "changed" && msg.reason === "key_saved");
+    expect(changedCalls).toEqual([{ type: "changed", reason: "key_saved", status: { keys: 1, brokers: [], connected: false } }]);
+    const list = root.querySelector("ul.vault-keys") as HTMLUListElement;
+    expect(list.hidden).toBe(false);
+    expect(list.textContent).toContain("새계좌");
   });
 });

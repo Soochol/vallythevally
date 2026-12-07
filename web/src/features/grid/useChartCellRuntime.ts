@@ -133,27 +133,37 @@ export function useChartCellRuntime({
 
   const link = useKiwoomLinkStore((s) => s.status);
   const guide = useBeforeConnect();
+  const failure = status.kind === "error" ? status.error : status.kind === "ready" ? (status.refreshError ?? null) : null;
   const refusedBeforeConnect = status.kind === "error" && status.error.reason === "not_connected";
   const notice = guide ?? (refusedBeforeConnect && link === null ? NOT_CONNECTED_FALLBACK : null);
   const connected = link?.state === "connected";
-  const failed = status.kind === "error" || (status.kind === "ready" && Boolean(status.refreshError));
+  const failed = failure !== null;
+  const retryablePreConnectError =
+    failure !== null &&
+    !failure.manualActionRequired &&
+    (failure.reason === "not_connected" || failure.reason === "kiwoom_unreachable");
   const retryOnConnectRef = useRef(false);
+  const loadingBeforeConnectRef = useRef(false);
 
   useEffect(() => {
     if (!connected) {
-      if (failed) retryOnConnectRef.current = true;
+      retryOnConnectRef.current = failed;
+      loadingBeforeConnectRef.current = status.kind === "loading";
       return;
     }
     if (failed) {
-      if (!retryOnConnectRef.current) return;
+      const shouldReload =
+        retryOnConnectRef.current || (loadingBeforeConnectRef.current && retryablePreConnectError);
       retryOnConnectRef.current = false;
-      ctl.current?.reload();
+      loadingBeforeConnectRef.current = false;
+      if (shouldReload) ctl.current?.reload();
       return;
     }
-    if (status.kind === "ready" && !status.refreshError) {
-      retryOnConnectRef.current = false;
+    retryOnConnectRef.current = false;
+    if (status.kind === "ready") {
+      loadingBeforeConnectRef.current = false;
     }
-  }, [connected, failed, status.kind, status.kind === "ready" ? status.refreshError : null, ctl]);
+  }, [connected, failed, retryablePreConnectError, status.kind, ctl]);
 
   const tickReplayAttached =
     tickReplay !== null && isMinutePeriod(period) && tickReplay.session !== null && tickReplay.engine !== null;

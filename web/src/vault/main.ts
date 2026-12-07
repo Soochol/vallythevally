@@ -49,7 +49,6 @@ export class Vault {
   private keyCount = 0;
   private viewMode: VaultViewMode = "list";
   private listSignature: string | null = null;
-  private refreshSeq = 0;
   private refreshQueue: Promise<void> = Promise.resolve();
   private keysBroker: VaultBroker = BROKERS_IN_ORDER[0]!;
   private syncBrokerFields: () => void = () => undefined;
@@ -290,10 +289,8 @@ export class Vault {
   }
 
   private refresh(): Promise<void> {
-    const seq = ++this.refreshSeq;
     const next = this.refreshQueue.then(async () => {
       const keys = await this.store.keys();
-      if (seq !== this.refreshSeq) return;
       this.keyCount = keys.length;
       const signature = keys.map((key) => `${key.broker}\0${key.label}\0${key.appKey}`).join("\n");
       if (signature !== this.listSignature) {
