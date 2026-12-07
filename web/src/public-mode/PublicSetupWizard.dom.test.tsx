@@ -4,7 +4,7 @@ import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
 import type { VaultBlobView } from "../api/generated/contract/VaultBlobView";
-import { readWizardProgress } from "../features/key-wizard/flow";
+import { readWizardProgress, writeWizardProgress } from "../features/key-wizard/flow";
 import { useWizardOpening, useWizardStore } from "../features/setup-wizard/wizardOpen";
 import * as ticketModule from "../feed/ticket";
 import { useAccountStore } from "../stores/account";
@@ -505,39 +505,120 @@ test("직결 모드에서 저장된 한투 키로 마법사를 다시 열면 증
   }
 });
 
-test("키움을 고른 뒤 한투만 든 동기화 금고를 되살리면 연결 단계는 한투를 말한다", async () => {
+function installDirectMeta() {
+  const direct = document.createElement("meta");
+  direct.name = "tikk-direct";
+  direct.content = "on";
+  document.head.append(direct);
+  return () => direct.remove();
+}
+
+function stubRestorableVault() {
+  stubFetch(({ pathname, method }) => {
+    if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
+    if (pathname === "/v1/vault-blob" && method === "GET") return { status: 200, body: SAMPLE_VIEW(2) };
+    if (pathname === "/v1/tickets") return { body: { ticket: "synth-gw-ticket", expiresAt: 1_900_000_000 } };
+    return { body: {} };
+  });
+}
+
+async function chooseKiwoomThenRestore(vault: ReturnType<typeof attachFakeVault>) {
+  vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
+  fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
+  fireEvent.click(screen.getByRole("button", { name: "다음" }));
+  fireEvent.click(await screen.findByLabelText("포털에 이 IP를 등록했습니다"));
+  fireEvent.click(screen.getByRole("button", { name: "다음" }));
+  fireEvent.click(await screen.findByRole("button", { name: "비밀번호로 되살리기" }));
+  await waitFor(() => expect(vault.sent.some((m) => m.type === "sync_open")).toBe(true));
+  vault.deliver({ type: "result", id: vault.sent.findLast((m) => m.type === "sync_open")!.id, status: { keys: 1, brokers: [], connected: false } });
+}
+
+async function connectToGateway(vault: ReturnType<typeof attachFakeVault>) {
+  fireEvent.click(await screen.findByRole("button", { name: "주문 서버에 연결" }));
+  await waitFor(() => expect(vault.sent.some((m) => m.type === "connect")).toBe(true));
+  vault.deliver({ type: "result", id: vault.sent.findLast((m) => m.type === "connect")!.id, status: { keys: 1, brokers: ["kis"], connected: true } });
+}
+
+function receiveKisAppOnlyKey() {
+  act(() => {
+    useKeyPresenceStore.getState().setEngine("ready");
+    useKeyPresenceStore.getState().receiveKeys([], [{ broker: "kis", brokerAccount: null, alias: "한투" }]);
+  });
+}
+
+test("키움을 고른 뒤 동기화 금고를 되살리면 연결 전에는 증권사를 모르고, 연결 응답의 증권사를 따른다", async () => {
   const cleanupMetas = installVaultMetas();
   try {
-    stubFetch(({ pathname, method }) => {
-      if (pathname === "/v1/gateway-egress") return { body: { ips: ["203.0.113.24"], assignment: "register_all" } };
-      if (pathname === "/v1/vault-blob" && method === "GET") return { status: 200, body: SAMPLE_VIEW(2) };
-      if (pathname === "/v1/tickets") return { body: { ticket: "synth-gw-ticket", expiresAt: 1_900_000_000 } };
-      return { body: {} };
-    });
-
+    stubRestorableVault();
     const { client } = renderWithProviders(<PublicSetupWizard />);
     const vault = attachFakeVault(document.querySelector("iframe")!);
-    vault.deliver({ type: "ready", status: { keys: 0, brokers: [], connected: false } });
+    await chooseKiwoomThenRestore(vault);
 
-    fireEvent.click(await screen.findByRole("button", { name: /^키움증권/ }));
-    fireEvent.click(screen.getByRole("button", { name: "다음" }));
-    expect(await screen.findByText("203.0.113.24")).toBeTruthy();
-    fireEvent.click(screen.getByLabelText("포털에 이 IP를 등록했습니다"));
-    fireEvent.click(screen.getByRole("button", { name: "다음" }));
-
-    fireEvent.click(await screen.findByRole("button", { name: "비밀번호로 되살리기" }));
-    await waitFor(() => expect(vault.sent.some((m) => m.type === "sync_open")).toBe(true));
-    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: ["kis"], connected: false } });
-
-    expect(await screen.findByText("한국투자에 연결해 계좌를 확인합니다")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "주문 서버에 연결" }));
-    await waitFor(() => expect(vault.sent.some((m) => m.type === "connect")).toBe(true));
-    vault.deliver({ type: "result", id: vault.sent.at(-1)!.id, status: { keys: 1, brokers: ["kis"], connected: true } });
+    expect(await screen.findByText("증권사에 연결해 계좌를 확인합니다")).toBeTruthy();
+    expect(readWizardProgress("user-pub-1").broker).toBeNull();
+    await connectToGateway(vault);
 
     expect(await screen.findByText("한국투자에 연결했습니다")).toBeTruthy();
-    expect(readWizardProgress("user-pub-1").broker).toBe("kis");
     client.clear();
   } finally {
+    cleanupMetas();
+  }
+});
+
+test("저장된 진행의 증권사와 금고의 키가 다르면 연결 완료 제목은 연결 응답의 증권사를 따른다", async () => {
+  const cleanupMetas = installVaultMetas();
+  writeWizardProgress("user-pub-1", { broker: "kiwoom", ipConfirmedAt: 1, storageChosen: "local" });
+  try {
+    stubRestorableVault();
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    const vault = attachFakeVault(document.querySelector("iframe")!);
+    vault.deliver({ type: "ready", status: { keys: 1, brokers: [], connected: false } });
+    await connectToGateway(vault);
+
+    expect(await screen.findByText("한국투자에 연결했습니다")).toBeTruthy();
+    client.clear();
+  } finally {
+    cleanupMetas();
+  }
+});
+
+test("직결 모드에서 키움을 고른 뒤 한투만 든 동기화 금고를 되살리면 한투로 완료까지 간다", async () => {
+  const cleanupMetas = installVaultMetas();
+  const cleanupDirect = installDirectMeta();
+  useKeyPresenceStore.getState().setEngine("off");
+  try {
+    stubRestorableVault();
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    await chooseKiwoomThenRestore(attachFakeVault(document.querySelector("iframe")!));
+    receiveKisAppOnlyKey();
+
+    expect(await screen.findByRole("button", { name: "완료" })).toBeTruthy();
+    expect(screen.getByText("한국투자에 연결했습니다")).toBeTruthy();
+    client.clear();
+  } finally {
+    useKeyPresenceStore.getState().setEngine("off");
+    cleanupDirect();
+    cleanupMetas();
+  }
+});
+
+test.each([null, "kiwoom" as const])("직결 모드에서 한투 키만 있으면 저장된 진행의 증권사가 %s여도 재진입이 한투로 완료된다", async (stored) => {
+  const cleanupMetas = installVaultMetas();
+  const cleanupDirect = installDirectMeta();
+  writeWizardProgress("user-pub-1", { broker: stored, ipConfirmedAt: 1, storageChosen: "sync" });
+  useKeyPresenceStore.getState().setEngine("off");
+  try {
+    stubRestorableVault();
+    const { client } = renderWithProviders(<PublicSetupWizard />);
+    attachFakeVault(document.querySelector("iframe")!).deliver({ type: "ready", status: { keys: 1, brokers: [], connected: false } });
+    receiveKisAppOnlyKey();
+
+    expect(await screen.findByRole("button", { name: "완료" })).toBeTruthy();
+    expect(screen.getByText("한국투자에 연결했습니다")).toBeTruthy();
+    client.clear();
+  } finally {
+    useKeyPresenceStore.getState().setEngine("off");
+    cleanupDirect();
     cleanupMetas();
   }
 });

@@ -150,10 +150,12 @@ function PublicVaultWizard({
   const pool = useKeyPresenceStore((s) => s.pool);
   const presenceKeys = useKeyPresenceStore((s) => s.keys);
   const appOnlyKeys = useKeyPresenceStore((s) => s.appOnlyAccounts);
-  const storedBroker: Broker | undefined = vaultStatus?.brokers[0] ?? (directMode ? (presenceKeys[0]?.broker ?? appOnlyKeys[0]?.broker) : undefined);
-  const activeBroker: Broker = broker ?? storedBroker ?? BROKERS_IN_ORDER[0]!;
+  const keyBrokers: readonly Broker[] = [...(vaultStatus?.brokers ?? []), ...(directMode ? [...presenceKeys, ...appOnlyKeys].map((key) => key.broker) : [])];
+  const keyBroker: Broker | null = broker !== null && (keyBrokers.length === 0 || keyBrokers.includes(broker)) ? broker : (keyBrokers[0] ?? null);
+  const stepBroker: Broker | null = step === "connect" ? keyBroker : broker;
+  const activeBroker: Broker = stepBroker ?? keyBroker ?? BROKERS_IN_ORDER[0]!;
   const accountSignature = useKeyPresenceStore(accountSignatureOf);
-  const directSummary = directMode ? directConnectSummary({ engine, pool, keys: presenceKeys, appOnly: appOnlyKeys }, hasKeys, activeBroker) : null;
+  const directSummary = directMode ? directConnectSummary({ engine, pool, keys: presenceKeys, appOnly: appOnlyKeys }, hasKeys, step === "connect" ? keyBroker : activeBroker) : null;
   const egressAsked = useRef(false);
 
   useEffect(() => {
@@ -367,15 +369,13 @@ function PublicVaultWizard({
         return;
       }
       setVaultStatus(reply.status);
-      const restored = reply.status.brokers;
-      const restoredBroker = broker !== null && restored.includes(broker) ? broker : (restored[0] ?? broker);
-      setBroker(restoredBroker);
+      setBroker(null);
       if (accountId) rememberVersion(accountId, remoteBlob.blob.version);
       setServerVersion(remoteBlob.blob.version);
       setStorage("sync");
       setSyncUploaded(true);
       const current = readWizardProgress(accountId);
-      writeWizardProgress(accountId, { ...current, broker: restoredBroker, storageChosen: "sync" });
+      writeWizardProgress(accountId, { ...current, broker: null, storageChosen: "sync" });
       setStep("connect");
     } catch (error) {
       if (syncEpoch.current === epoch) setSyncError(vaultSyncProblemText(error));
@@ -501,7 +501,7 @@ function PublicVaultWizard({
     <>
       <WizardShell
         kicker="처음 설정 · 증권사 키"
-        title={step === "connect" && effectiveConnectState === "connected" ? `${broker === null ? "증권사" : BROKER_GUIDE[broker].shortName}에 연결했습니다` : stepTitle(step, broker)}
+        title={step === "connect" && effectiveConnectState === "connected" ? `${keyBroker === null ? "증권사" : BROKER_GUIDE[keyBroker].shortName}에 연결했습니다` : stepTitle(step, stepBroker)}
         subtitle={`${PROVIDER_NAME[provider]} 계정으로 로그인했습니다. 키는 금고 출처에만 저장되고 tikk 앱은 읽지 못합니다.`}
         steps={STEPS}
         current={step}
