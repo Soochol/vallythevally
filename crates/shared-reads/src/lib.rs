@@ -301,7 +301,7 @@ impl Reads {
         server::quote_minutes::QuoteSources { symbols: &self.symbols, shared_dir: Some(&self.shared_dir), archive_dir: None, clock: &self.clock }
     }
 
-    fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {
+    pub fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {
         self.symbols.updates().borrow().clone().ok_or_else(|| reads::not_prepared("수집기가 아직 종목 사전을 만들지 않았습니다"))
     }
 

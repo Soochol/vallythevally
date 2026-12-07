@@ -189,11 +189,15 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 
 수집 감독 데몬의 [상태 API](collector-status-api.md)를 읽어, 운영자 리스너의 `/api/collector/*`와 같은 모양으로 답한다. 읽기 요청만 보내며 `access` 경로는 없다(화면은 세션의 `roles`로 판단한다).
 
-- **설정.** `TIKK_API_COLLECTOR_SOCKET`에 데몬 소켓의 절대 경로를 적는다. 비우면 세 경로는 `404` `not_prepared`다. `tikk-api`를 돌리는 사용자가 그 소켓(권한 600)을 열 수 있어야 한다. 저장소의 `deploy/multiuser/tikk-api.service`는 `DynamicUser=yes`, `ProtectHome=yes`라 그대로는 수집 사용자 홈의 소켓에 닿지 않는다. 소켓을 넘겨줄 방법을 정해 놓기 전에는 이 값을 비워 둔다.
+- **설정.** `TIKK_API_COLLECTOR_SOCKET`에 데몬 소켓의 절대 경로를 적는다. 비우면 세 경로는 `404` `not_prepared`다. `tikk-api`를 돌리는 사용자가 그 소켓(권한 600)을 열 수 있어야 한다. 지금 운영 배치는 `tikk-api`가 수집기와 같은 사용자의 user 유닛이고 샌드박스가 없어 이 값만 주면 닿는다. 저장소의 `deploy/multiuser/tikk-api.service`(`DynamicUser=yes`, `ProtectHome=yes`) 배치로 옮길 때만, 수집 사용자로 도는 `systemd-socket-proxyd`가 그룹이 접근할 수 있는 소켓(0660)을 `/run` 아래에 열어 넘기고 `tikk-api`에 `SupplementaryGroups`를 주어야 한다.
 - **제한 시간.** 데몬이 2초 안에 답하지 않거나 요청을 거절하면 `503` `collector_unavailable`과 `retryAt`이다.
 - **다시 쓰기.** `status`는 5초, `coverage`와 `disk`는 30초 동안 같은 답을 쓴다. 겹친 요청은 앞의 읽기를 기다려 같은 답을 받고, 실패한 답은 5초 동안 다시 쓴다. 데몬이 받는 요청 수는 보는 사람 수와 무관하다.
 - **데몬이 꺼진 때.** `status`는 `200`에 `judgment: "down"`과 마지막으로 본 상태를 준다. 마지막 상태는 `tikk-api` 프로세스 메모리에 있어, 아무도 보지 않던 동안의 상태는 남지 않는다. `coverage`와 `disk`는 `503`이다.
 - **운영자 리스너와 다른 점.** 상시 감시 연결을 두지 않고 요청이 있을 때 묻는다. 그래서 `checking`·`unresponsive` 판정은 나오지 않고, 응답이 없으면 `503`이다. 데몬 알림(`collector_daemon`)은 보내지 않으므로 화면이 주기 조회한다.
+
+### 테마 CLI 작업 공간
+
+`scripts/themes.py`([히트맵 테마 CLI](heatmap-themes-cli.md))가 쓰는 [내부 경로](heatmap-catalog-api.md#내부-경로-cli)다. `TIKK_API_CATALOG_TOKEN`과 `TIKK_API_CATALOG_WORKSPACE`(작업 공간 계정 하나, 운영자나 카탈로그 편집자)를 주고 재시작한다. `/internal/*`은 공개 호스트에서 404이므로 개발 PC에서는 SSH 포워드로 닿는다.
 
 ## 운영 단계 P0~P5
 

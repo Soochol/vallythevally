@@ -31,6 +31,8 @@ LISTED = [
 class FakeServer:
     def __init__(self, catalog_token=None):
         self.document = {"themes": [], "revision": 0}
+        self.version = 1
+        self.seen = []
         self.theme_gets = 0
         self.puts = []
         self.before_put = []
@@ -63,23 +65,34 @@ class FakeServer:
                     return False
                 return True
 
+            def stored(self):
+                return {"kind": "heatmap_themes", "id": "main", "version": fake.version, "deleted": False, "body": copy.deepcopy(fake.document), "updatedAtMs": 1}
+
             def do_GET(self):
                 url = parse.urlsplit(self.path)
-                if url.path == themes.THEMES_PATH:
+                fake.seen.append((url.path, self.headers.get("Authorization")))
+                if url.path.startswith("/internal/") and not self.check_catalog_auth():
+                    return
+                if url.path == themes.LEGACY_THEMES_PATH:
                     with fake.lock:
                         fake.theme_gets += 1
                         return self.reply(200, copy.deepcopy(fake.document))
+                if url.path == themes.WORKSPACE_PATH:
+                    with fake.lock:
+                        fake.theme_gets += 1
+                        if fake.version == 0:
+                            return self.reply(404, {"code": "document_not_found", "message": "문서가 없습니다"})
+                        return self.reply(200, self.stored())
                 if url.path == themes.CATALOG_PATH:
-                    if not self.check_catalog_auth():
-                        return
                     with fake.lock:
                         fake.catalog_gets += 1
                         return self.reply(200, copy.deepcopy(fake.catalog))
-                if url.path == "/api/symbols":
+                if url.path in (themes.SYMBOLS_PATH, themes.LEGACY_SYMBOLS_PATH):
                     query = parse.parse_qs(url.query).get("q", [""])[0]
                     return self.reply(200, [info for info in LISTED if query in info["name"] or query in info["code"]])
-                if url.path.startswith("/api/symbols/"):
-                    code = parse.unquote(url.path.removeprefix("/api/symbols/"))
+                symbol_prefix = next((prefix + "/" for prefix in (themes.SYMBOLS_PATH, themes.LEGACY_SYMBOLS_PATH) if url.path.startswith(prefix + "/")), None)
+                if symbol_prefix:
+                    code = parse.unquote(url.path.removeprefix(symbol_prefix))
                     found = [info for info in LISTED if info["code"] == code]
                     return self.reply(200, found[0]) if found else self.reply(404, {"error": {"code": "unknown_symbol", "message": f"없는 종목: {code}"}})
                 self.reply(404, {"error": {"code": "not_found", "message": self.path}})
@@ -87,9 +100,10 @@ class FakeServer:
             def do_PUT(self):
                 url = parse.urlsplit(self.path)
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.seen.append((url.path, self.headers.get("Authorization")))
+                if url.path.startswith("/internal/") and not self.check_catalog_auth():
+                    return
                 if url.path == themes.CATALOG_PATH:
-                    if not self.check_catalog_auth():
-                        return
                     with fake.lock:
                         fake.catalog_puts.append(copy.deepcopy(body))
                         if fake.before_catalog_put:
@@ -105,17 +119,24 @@ class FakeServer:
                             "themes": copy.deepcopy(body["themes"]),
                         }
                         return self.reply(200, copy.deepcopy(fake.catalog))
+                legacy = url.path == themes.LEGACY_THEMES_PATH
+                if not legacy and url.path != themes.WORKSPACE_PATH:
+                    return self.reply(404, {"code": "not_found", "message": self.path})
                 with fake.lock:
-                    fake.puts.append(copy.deepcopy(body))
+                    document = body if legacy else body["body"]
+                    fake.puts.append(copy.deepcopy(document))
                     if fake.before_put:
                         fake.before_put.pop(0)(fake.document)
-                    if body["revision"] <= fake.document["revision"]:
-                        return self.reply(409, {"error": {"code": "stale_revision", "message": f"더 새 편집(revision {fake.document['revision']})이 이미 저장돼 있습니다"}})
-                    names = [theme["name"] for theme in body["themes"]]
+                        fake.version += 1
+                    stale = document["revision"] <= fake.document["revision"] if legacy else body["readVersion"] != fake.version
+                    if stale:
+                        return self.reply(409, {"error": {"code": "stale_revision", "message": "더 새 편집이 이미 저장돼 있습니다"}} if legacy else {"code": "version_conflict", "latest": self.stored()})
+                    names = [theme["name"] for theme in document["themes"]]
                     if any(not name.strip() or name != name.strip() for name in names):
-                        return self.reply(400, {"error": {"code": "bad_request", "message": "테마 이름은 앞뒤 공백 없이 1~40자여야 합니다"}})
-                    fake.document = copy.deepcopy(body)
-                    return self.reply(200, body)
+                        return self.reply(400, {"code": "invalid_request", "message": "테마 이름은 앞뒤 공백 없이 1~40자여야 합니다"})
+                    fake.document = copy.deepcopy(document)
+                    fake.version += 1
+                    return self.reply(200, document if legacy else self.stored())
 
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.http.server_address[1]}"
@@ -138,13 +159,22 @@ class FakeServer:
 
 
 class ThemesCliTests(unittest.TestCase):
+    TOKEN = "workspace-secret-token-0123456789abcdef"
+
     def setUp(self):
-        self.server = FakeServer()
+        self.server = FakeServer(catalog_token=self.TOKEN)
         self.addCleanup(self.server.stop)
 
-    def run_cli(self, *argv):
+    def run_cli(self, *argv, token=TOKEN, url_option="--url"):
         out, err = io.StringIO(), io.StringIO()
-        code = themes.main(["--url", self.server.url, *argv], out=out, err=err)
+        env = {key: value for key, value in os.environ.items() if key != themes.CATALOG_TOKEN_ENV}
+        if token is not None:
+            env[themes.CATALOG_TOKEN_ENV] = token
+        with mock.patch.dict(os.environ, env, clear=True):
+            code = themes.main([url_option, self.server.url, *argv], out=out, err=err)
+        if token and token.strip():
+            for shown in (out.getvalue(), err.getvalue()):
+                self.assertNotIn(token.strip(), shown)
         return code, out.getvalue(), err.getvalue()
 
     def names(self):
@@ -278,6 +308,41 @@ class ThemesCliTests(unittest.TestCase):
         self.assertEqual(json.loads(self.run_cli("--json", "list")[1]), self.server.document)
         self.assertEqual(len(self.server.puts), 1)
 
+    def test_every_workspace_call_carries_the_token_and_uses_the_internal_paths(self):
+        self.server.seed(("AI 반도체", ["005930"]))
+        self.assertEqual(self.run_cli("add", "AI 반도체", "한미반도체", "403870")[0], 0)
+        self.assertEqual({authorization for _, authorization in self.server.seen}, {f"Bearer {self.TOKEN}"})
+        self.assertEqual(
+            {path for path, _ in self.server.seen},
+            {themes.WORKSPACE_PATH, themes.SYMBOLS_PATH, themes.SYMBOLS_PATH + "/403870"},
+        )
+
+    def test_a_workspace_without_a_document_starts_empty(self):
+        self.server.version = 0
+        code, out, _ = self.run_cli("list")
+        self.assertEqual((code, out.strip()), (0, "테마가 없습니다"))
+        self.assertEqual(self.run_cli("create", "로봇")[0], 0)
+        self.assertEqual(self.names(), ["로봇"])
+
+    def test_without_a_usable_token_nothing_is_sent(self):
+        for token in (None, "  ", "broken\ntoken-value-0123456789abcdef01234567"):
+            code, out, err = self.run_cli("list", token=token)
+            self.assertEqual((code, out), (1, ""), token)
+            self.assertIn(themes.CATALOG_TOKEN_ENV, err)
+            self.assertNotIn("0123456789abcdef", err)
+        self.assertEqual(self.server.seen, [])
+        code, _, err = self.run_cli("list", token="wrong-token-that-must-not-be-printed-000")
+        self.assertEqual(code, 1)
+        self.assertIn("401", err)
+
+    def test_the_legacy_server_is_used_only_when_asked_and_gets_no_token(self):
+        self.server.seed(("AI 반도체", []))
+        code, out, _ = self.run_cli("add", "AI 반도체", "삼성전자", "042700", url_option="--legacy-url")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.symbols("AI 반도체"), ["005930", "042700"])
+        self.assertEqual({authorization for _, authorization in self.server.seen}, {None})
+        self.assertTrue(all(path.startswith("/api/") for path, _ in self.server.seen))
+
     def test_an_unreachable_server_exits_with_two(self):
         self.server.stop()
         code, _, err = self.run_cli("list")
@@ -289,7 +354,7 @@ class CatalogCliTests(unittest.TestCase):
     TOKEN = "catalog-secret-token-0123456789abcdef"
 
     def setUp(self):
-        self.source = FakeServer()
+        self.source = FakeServer(catalog_token=self.TOKEN)
         self.target = FakeServer(catalog_token=self.TOKEN)
         self.addCleanup(self.source.stop)
         self.addCleanup(self.target.stop)
@@ -503,6 +568,21 @@ class CatalogCliTests(unittest.TestCase):
         self.assertEqual(answer["version"], 3)
         self.assertEqual(answer["changes"], [])
         self.assertIn("v2 → v3", err)
+
+    def test_a_workspace_without_a_document_is_never_published_over_the_catalog(self):
+        self.source.version = 0
+        self.target.seed_catalog(3, ("AI 반도체", ["005930"]))
+        code, _, err = self.run_cli("catalog", "publish", "--to", self.target.url)
+        self.assertEqual(code, 1)
+        self.assertIn("아직 없어", err)
+        self.assertEqual(self.target.catalog_puts, [])
+
+    def test_catalog_commands_use_the_one_address_when_no_target_is_given(self):
+        self.source.seed(("AI 반도체", ["005930"]))
+        code, out, err = self.run_cli("catalog", "publish")
+        self.assertEqual((code, err), (0, ""), out)
+        self.assertEqual(self.source.catalog["version"], 1)
+        self.assertEqual(self.target.seen, [])
 
     def test_missing_or_blank_catalog_token_refuses_before_any_http_request(self):
         for token in (None, "", "   "):

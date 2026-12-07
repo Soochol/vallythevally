@@ -106,8 +106,16 @@ impl Settings {
         }
         let account_list = |name: &str| get(name).map_or_else(|| Ok(std::collections::HashSet::new()), |value| crate::config::parse_account_list(name, value));
         let catalog_editors = account_list("TIKK_API_CATALOG_EDITORS")?;
+        let operators = account_list("TIKK_API_OPERATORS")?;
+        let catalog_workspace = get("TIKK_API_CATALOG_WORKSPACE")
+            .map(|value| contract::ticket::AccountId::from_base64url(value.trim()).map_err(|_| ConfigError("TIKK_API_CATALOG_WORKSPACE는 계정 ID 하나여야 합니다".into())))
+            .transpose()?;
+        if catalog_workspace.is_some_and(|account| !operators.contains(&account) && !catalog_editors.contains(&account)) {
+            return Err(ConfigError("TIKK_API_CATALOG_WORKSPACE의 계정은 TIKK_API_OPERATORS나 TIKK_API_CATALOG_EDITORS에 있어야 합니다".into()));
+        }
         let operator = OperatorConfig {
-            accounts: account_list("TIKK_API_OPERATORS")?,
+            accounts: operators,
+            catalog_workspace,
             feed_health_url: get("TIKK_API_FEED_INTERNAL_URL").map(|value| crate::config::parse_feed_health_url(value)).transpose()?,
             collector_socket: get("TIKK_API_COLLECTOR_SOCKET").map(|value| absolute("TIKK_API_COLLECTOR_SOCKET", value)).transpose()?,
         };

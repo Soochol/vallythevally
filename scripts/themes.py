@@ -10,8 +10,12 @@ from urllib import error, parse, request
 import uuid
 
 
-DEFAULT_URL = "http://127.0.0.1:8080"
-THEMES_PATH = "/api/heatmap/themes"
+DEFAULT_URL = "http://127.0.0.1:8790"
+WORKSPACE_PATH = "/internal/v1/heatmap/workspace"
+SYMBOLS_PATH = "/internal/v1/symbols"
+LEGACY_THEMES_PATH = "/api/heatmap/themes"
+LEGACY_SYMBOLS_PATH = "/api/symbols"
+CONFLICT_NOTICE = "더 새 편집이 이미 저장돼 있습니다"
 CATALOG_PATH = "/internal/v1/heatmap/catalog"
 CATALOG_TOKEN_ENV = "TIKK_API_CATALOG_TOKEN"
 MAX_ATTEMPTS = 3
@@ -110,6 +114,9 @@ HTTP_OPENER = request.build_opener(NoRedirect)
 
 
 class Server:
+    symbols_path: str
+    missing = False
+
     def __init__(self, base_url, bearer_token=None):
         self.base_url = base_url.rstrip("/")
         self.bearer_token = bearer_token
@@ -133,20 +140,6 @@ class Server:
         except (error.URLError, OSError) as failure:
             raise Unreachable(f"서버 {self.base_url}에 닿지 못했습니다: {failure}") from failure
 
-    def themes(self):
-        status, body = self.call("GET", THEMES_PATH)
-        if status != 200:
-            raise Refused(f"테마를 읽지 못했습니다({status}): {message_of(body)}")
-        return body
-
-    def save(self, document):
-        status, body = self.call("PUT", THEMES_PATH, document)
-        if status == 409:
-            raise Stale(message_of(body))
-        if status != 200:
-            raise Refused(f"서버가 거절했습니다({status}): {message_of(body)}")
-        return body
-
     def catalog(self):
         status, body = self.call("GET", CATALOG_PATH)
         if status != 200:
@@ -162,13 +155,62 @@ class Server:
         return body
 
     def symbol(self, code):
-        status, body = self.call("GET", "/api/symbols/" + parse.quote(code))
-        return body if status == 200 else None
+        status, body = self.call("GET", f"{self.symbols_path}/{parse.quote(code)}")
+        if status == 200:
+            return body
+        if code_of(body) == "unknown_symbol":
+            return None
+        raise Refused(f"종목을 찾지 못했습니다({status}): {message_of(body)}")
 
     def search(self, query):
-        status, body = self.call("GET", "/api/symbols?" + parse.urlencode({"q": query}))
+        status, body = self.call("GET", f"{self.symbols_path}?{parse.urlencode({'q': query})}")
         if status != 200:
             raise Refused(f"종목을 찾지 못했습니다({status}): {message_of(body)}")
+        return body
+
+
+class Workspace(Server):
+    symbols_path = SYMBOLS_PATH
+
+    def __init__(self, base_url, bearer_token):
+        super().__init__(base_url, bearer_token)
+        self.read_version = 0
+
+    def themes(self):
+        status, body = self.call("GET", WORKSPACE_PATH)
+        self.missing = status == 404 and code_of(body) == "document_not_found"
+        if self.missing:
+            self.read_version = 0
+            return {"themes": [], "revision": 0}
+        if status != 200:
+            raise Refused(f"테마를 읽지 못했습니다({status}): {message_of(body)}")
+        self.read_version = body["version"]
+        return {"themes": [], "revision": 0} if body["deleted"] else body["body"]
+
+    def save(self, document):
+        status, body = self.call("PUT", WORKSPACE_PATH, {"readVersion": self.read_version, "body": document})
+        if status == 409:
+            raise Stale(CONFLICT_NOTICE)
+        if status != 200:
+            raise Refused(f"서버가 거절했습니다({status}): {message_of(body)}")
+        return body["body"]
+
+
+class LegacyServer(Server):
+    symbols_path = LEGACY_SYMBOLS_PATH
+
+    def themes(self):
+        status, body = self.call("GET", LEGACY_THEMES_PATH)
+        if status != 200:
+            raise Refused(f"테마를 읽지 못했습니다({status}): {message_of(body)}")
+        return body
+
+    def save(self, document):
+        status, body = self.call("PUT", LEGACY_THEMES_PATH, document)
+        if status == 409:
+            raise Stale(message_of(body))
+        if status != 200:
+            raise Refused(f"서버가 거절했습니다({status}): {message_of(body)}")
         return body
 
 
@@ -176,7 +218,16 @@ def require_catalog_token():
     token = os.environ.get(CATALOG_TOKEN_ENV, "").strip()
     if not token:
         raise Refused(f"환경 변수 {CATALOG_TOKEN_ENV}이 비어 있습니다")
+    if not (token.isascii() and token.isprintable()) or " " in token:
+        raise Refused(f"환경 변수 {CATALOG_TOKEN_ENV}의 값에 공백이나 쓸 수 없는 글자가 있습니다")
     return token
+
+
+def code_of(body):
+    if not isinstance(body, dict):
+        return None
+    nested = body.get("error")
+    return nested.get("code") if isinstance(nested, dict) else body.get("code")
 
 
 def message_of(body):
@@ -501,6 +552,8 @@ def run_catalog_diff(source, target, args, out):
 
 def run_catalog_publish(source, target, args, out):
     source_themes = source.themes()["themes"]
+    if source.missing:
+        raise Refused("작업 공간에 테마 문서가 아직 없어 게시하지 않습니다")
     current = target.catalog()
     diff = diff_catalog(current["themes"], source_themes)
     lines = diff.lines(source_themes)
@@ -535,7 +588,8 @@ def placement(parser):
 
 def parser():
     root = argparse.ArgumentParser(prog="themes.py", description="히트맵 테마를 바꾼다. 매 명령마다 최신 테마 문서를 읽어 그 명령만 적용한다.")
-    root.add_argument("--url", default=DEFAULT_URL, help=f"앱 서버 주소(기본 {DEFAULT_URL})")
+    root.add_argument("--url", default=DEFAULT_URL, help=f"tikk-api 주소(기본 {DEFAULT_URL})")
+    root.add_argument("--legacy-url", metavar="URL", help="원본 테마와 종목 찾기를 옛 운영자 서버에서 한다(자료를 옮기기 전까지만)")
     root.add_argument("--json", action="store_true", help="결과를 JSON 한 줄로 낸다")
     commands = root.add_subparsers(dest="command", required=True)
 
@@ -567,12 +621,12 @@ def parser():
     catalog = commands.add_parser("catalog", help="서버 추천 테마 카탈로그 조회·비교·게시")
     catalog_commands = catalog.add_subparsers(dest="catalog_command", required=True)
     catalog_show = catalog_commands.add_parser("show", help="게시된 추천 테마 보기")
-    catalog_diff = catalog_commands.add_parser("diff", help="운영자 테마와 카탈로그 비교")
-    catalog_publish = catalog_commands.add_parser("publish", help="운영자 테마를 카탈로그로 게시")
+    catalog_diff = catalog_commands.add_parser("diff", help="작업 공간 테마와 카탈로그 비교")
+    catalog_publish = catalog_commands.add_parser("publish", help="작업 공간 테마를 카탈로그로 게시")
     catalog_publish.add_argument("--note", help="게시 메모(최대 40자)")
     catalog_publish.add_argument("--dry-run", action="store_true", help="바뀔 내용만 보이고 게시하지 않는다")
     for sub in (catalog_show, catalog_diff, catalog_publish):
-        sub.add_argument("--to", required=True, metavar="URL", help="대상 카탈로그 서버 주소")
+        sub.add_argument("--to", metavar="URL", help="대상 카탈로그 서버 주소(기본 --url)")
     return root
 
 
@@ -580,16 +634,22 @@ EDITS = {"create": apply_create, "rename": apply_rename, "move": apply_move, "de
 CATALOG_COMMANDS = {"show": run_catalog_show, "diff": run_catalog_diff, "publish": run_catalog_publish}
 
 
+def source_of(args):
+    if args.legacy_url:
+        return LegacyServer(args.legacy_url)
+    return Workspace(args.url, require_catalog_token())
+
+
 def main(argv=None, out=sys.stdout, err=sys.stderr):
     args = parser().parse_args(argv)
-    server = Server(args.url)
     try:
+        server = source_of(args)
         if args.command == "list":
             return run_list(server, args, out)
         if args.command == "show":
             return run_show(server, args, out)
         if args.command == "catalog":
-            target = Server(args.to, bearer_token=require_catalog_token())
+            target = Server(args.to or args.url, bearer_token=require_catalog_token())
             return CATALOG_COMMANDS[args.catalog_command](server, target, args, out)
         return edit(server, EDITS[args.command], args, out)
     except Refused as refused:

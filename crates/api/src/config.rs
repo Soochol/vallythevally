@@ -149,6 +149,7 @@ pub struct OperatorConfig {
     pub accounts: HashSet<AccountId>,
     pub feed_health_url: Option<Url>,
     pub collector_socket: Option<std::path::PathBuf>,
+    pub catalog_workspace: Option<AccountId>,
 }
 
 pub fn parse_feed_health_url(value: &str) -> Result<Url, ConfigError> {

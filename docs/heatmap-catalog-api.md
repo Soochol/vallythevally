@@ -86,8 +86,21 @@
 - 요청 본문·검증·409 응답: `PUT /v1/heatmap/catalog`와 같다.
 - 성공: `200 OK` + 새 `HeatmapCatalog`, `ETag: "c<version>"`. 이력 표에 `via='cli'`, `published_by=NULL`로 기록하며 계정 감사 체인에는 남기지 않는다.
 
+### `GET`·`PUT /internal/v1/heatmap/workspace`
+
+CLI의 작업 공간이다. `TIKK_API_CATALOG_WORKSPACE` 계정의 `heatmap_themes/main` 문서를 읽고 쓴다.
+
+- 인증: 카탈로그 내부 경로와 같다. `TIKK_API_CATALOG_WORKSPACE`가 없으면 `404 not_found`.
+- `GET`: `200` + 문서(`StoredDocument`). 아직 없으면 `404 document_not_found`.
+- `PUT`: 본문 `{readVersion, body}`(`DocumentWrite`). 계정 문서 경로 `PUT /v1/documents/heatmap_themes/main`과 같은 테마 검사, 버전 충돌(`409 version_conflict`·`document_gone`), 문서 순번과 변경 알림을 탄다.
+
+### `GET /internal/v1/symbols?q=`·`GET /internal/v1/symbols/{code}`
+
+공용 읽기의 `GET /api/symbols`·`GET /api/symbols/{code}`와 같은 답이다. 인증은 카탈로그 내부 경로와 같고, 공용 읽기가 꺼져 있으면 `404 not_prepared`다.
+
 ## 세션 응답과 설정
 
 - `GET /v1/session`(및 `POST /v1/device-key`)의 `SessionView`는 `catalogEditor: boolean`을 포함한다. 서버는 `PUT /v1/heatmap/catalog`에서 권한을 매번 다시 검사하며 이 값은 UI 표시용이다.
 - `TIKK_API_CATALOG_EDITORS`: 쉼표로 구분한 base64url `AccountId` 목록. 형식이 틀린 항목이 있으면 기동을 거절한다. 비우면 웹 게시를 막는다.
-- `TIKK_API_CATALOG_TOKEN`: 공백 없는 32자 이상 전용 토큰. `TIKK_API_INTERNAL_TOKEN`과 같으면 기동을 거절한다. 비우면 `/internal/v1/heatmap/catalog`가 `404`를 돌려준다.
+- `TIKK_API_CATALOG_TOKEN`: 공백 없는 32자 이상 전용 토큰. `TIKK_API_INTERNAL_TOKEN`과 같으면 기동을 거절한다. 비우면 위 내부 경로가 모두 `404`를 돌려준다.
+- `TIKK_API_CATALOG_WORKSPACE`: 작업 공간 계정의 base64url `AccountId` 하나. `TIKK_API_OPERATORS`나 `TIKK_API_CATALOG_EDITORS`에 없는 계정이면 기동을 거절한다.
