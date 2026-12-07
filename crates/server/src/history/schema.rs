@@ -3,9 +3,15 @@ use sqlx::SqliteConnection;
 
 use super::types::{DataKind, HistoryError, InvestorSide, InvestorUnit, MinuteVenue, Series};
 
-pub(super) const SCHEMA_VERSION: i64 = 1;
+pub(super) const SCHEMA_VERSION: i64 = 2;
+pub(super) const PREVIOUS_SCHEMA_VERSION: i64 = 1;
 pub(super) const PAGE_SIZE: u32 = 16_384;
 pub(super) const VENUE_NONE: i64 = 9;
+
+pub(super) const UNSEALED_FLOORS_TABLE_SQL: &str = "CREATE TABLE unsealed_floors (
+        kind INTEGER PRIMARY KEY CHECK (kind IN (0,1,2,3,4,5)),
+        floor_day INTEGER NOT NULL CHECK (floor_day BETWEEN 19000101 AND 99991231)
+    )";
 
 const MIN_DAY_INT: i64 = 19_000_101;
 const MAX_DAY_INT: i64 = 99_991_231;
@@ -81,6 +87,7 @@ pub(super) const SCHEMA_STATEMENTS: &[&str] = &[
         kind INTEGER PRIMARY KEY CHECK (kind IN (0,1,2,3,4,5)),
         sealed_through INTEGER NOT NULL CHECK (sealed_through BETWEEN 19000101 AND 99991231)
     )",
+    UNSEALED_FLOORS_TABLE_SQL,
     "CREATE TABLE fill_progress (
         kind INTEGER NOT NULL CHECK (kind IN (0,1,2,3,4,5)),
         symbol TEXT NOT NULL,
@@ -106,7 +113,7 @@ pub(super) const SCHEMA_STATEMENTS: &[&str] = &[
     )",
 ];
 
-const EXPECTED_TABLES: &[(&str, &[&str])] = &[
+const EXPECTED_TABLES_V1: &[(&str, &[&str])] = &[
     ("minute_days", &["symbol", "venue", "day", "bars", "body"]),
     ("daily_bars", &["symbol", "venue", "day", "open", "high", "low", "close", "volume", "traded_won"]),
     (
@@ -140,6 +147,8 @@ const EXPECTED_TABLES: &[(&str, &[&str])] = &[
     ("adjustment_events", &["symbol", "day", "ratio_num", "ratio_den", "found_on", "rebuilt_on"]),
     ("store_meta", &["id", "schema_version"]),
 ];
+
+const EXPECTED_TABLES_V2_EXTRA: &[(&str, &[&str])] = &[("unsealed_floors", &["kind", "floor_day"])];
 
 const EXPECTED_INDEXES: &[&str] = &["idx_minute_days_venue_day", "adjustment_events_pending"];
 
@@ -321,8 +330,8 @@ pub(super) fn opt_i64_to_u64(value: Option<i64>, field: &'static str) -> Result<
     value.map(|v| i64_to_u64(v, field)).transpose()
 }
 
-pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<(), HistoryError> {
-    for &(table, expected_columns) in EXPECTED_TABLES {
+async fn validate_tables(conn: &mut SqliteConnection, tables: &[(&str, &[&str])]) -> Result<(), HistoryError> {
+    for &(table, expected_columns) in tables {
         let is_table: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)",
         )
@@ -344,6 +353,11 @@ pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<(), H
             )));
         }
     }
+    Ok(())
+}
+
+pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<i64, HistoryError> {
+    validate_tables(conn, EXPECTED_TABLES_V1).await?;
 
     let versions: Vec<i64> = sqlx::query_scalar("SELECT schema_version FROM store_meta")
         .fetch_all(&mut *conn)
@@ -354,11 +368,15 @@ pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<(), H
             versions.len()
         )));
     }
-    if versions[0] != SCHEMA_VERSION {
+    let version = versions[0];
+    if version != SCHEMA_VERSION && version != PREVIOUS_SCHEMA_VERSION {
         return Err(HistoryError::UnsupportedSchemaVersion {
-            found: versions[0],
+            found: version,
             expected: SCHEMA_VERSION,
         });
+    }
+    if version == SCHEMA_VERSION {
+        validate_tables(conn, EXPECTED_TABLES_V2_EXTRA).await?;
     }
 
     for &index in EXPECTED_INDEXES {
@@ -373,5 +391,5 @@ pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<(), H
         }
     }
 
-    Ok(())
+    Ok(version)
 }

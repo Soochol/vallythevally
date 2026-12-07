@@ -46,11 +46,10 @@ async fn nightly_full_pass_seals_all_six_kinds_and_stores_exact_values() {
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 12);
     let mut retry = NightlyRetryState::default();
-    let mut floors = BTreeMap::new();
     let (_tx, mut shutdown) = watch::channel(false);
 
     let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: target_day };
-    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
     let NightlyOutcome::Done { nightly, last_error, .. } = outcome else {
         panic!("expected Done, got {outcome:?}");
     };
@@ -183,11 +182,10 @@ async fn credit_failure_still_seals_foreign_and_minute_failure_retries_only_fail
         let client = HistoryClient::new(rig.socket.clone());
         let ctx = FetchContext::new(&client, &clock, 6);
         let mut retry = NightlyRetryState::default();
-        let mut floors = BTreeMap::new();
         let (_tx, mut shutdown) = watch::channel(false);
 
         let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: target_day };
-        run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+        run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
         let seals = writer.reader().seals().await.unwrap();
         assert_eq!(seals.get(&DataKind::ForeignHolding), Some(&target_day));
         assert_eq!(seals.get(&DataKind::Credit), None);
@@ -207,11 +205,10 @@ async fn credit_failure_still_seals_foreign_and_minute_failure_retries_only_fail
         let client = HistoryClient::new(rig.socket.clone());
         let ctx = FetchContext::new(&client, &clock, 6);
         let mut retry = NightlyRetryState::default();
-        let mut floors = BTreeMap::new();
         let (_tx, mut shutdown) = watch::channel(false);
 
         let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: target_day };
-        run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+        run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
         let seals = writer.reader().seals().await.unwrap();
         assert_eq!(seals.get(&DataKind::Daily), Some(&target_day));
         assert_eq!(seals.get(&DataKind::Investor), Some(&target_day));
@@ -222,12 +219,12 @@ async fn credit_failure_still_seals_foreign_and_minute_failure_retries_only_fail
 
         let before_backoff = rig.transport.call_count();
         clock.jump(15);
-        run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+        run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
         assert_eq!(rig.transport.call_count(), before_backoff);
 
         rig.transport.state.lock().unwrap().fail_rules.clear();
         clock.jump(20);
-        run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+        run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
         let new_calls = &rig.transport.calls()[before_backoff..];
         assert_eq!(new_calls.len(), 1);
         assert_eq!(new_calls[0].api_id, "ka10080");
@@ -259,11 +256,10 @@ async fn missed_two_days_filled_oldest_first_and_sealed_in_order() {
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 6);
     let mut retry = NightlyRetryState::default();
-    let mut floors = BTreeMap::new();
     let (_tx, mut shutdown) = watch::channel(false);
 
     let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: day3 };
-    run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
 
     let calls = rig.transport.calls();
     let first_day2_program = calls.iter().position(|c| c.api_id == "ka90004" && c.body["dt"] == "20261105").expect("day2 program scan");
@@ -306,11 +302,10 @@ async fn nightly_pass_is_idempotent() {
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 6);
     let mut retry = NightlyRetryState::default();
-    let mut floors = BTreeMap::new();
     let (_tx, mut shutdown) = watch::channel(false);
 
     let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: target_day };
-    run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
     let reader = writer.reader();
     let first_daily = reader.daily_bars(Feed::Stock(code("005930"), Venue::Krx), target_day, target_day).await.unwrap();
     let first_min = reader.minute_days_newest_first(Feed::Stock(code("005930"), Venue::Krx), target_day, 5).await.unwrap();
@@ -322,13 +317,12 @@ async fn nightly_pass_is_idempotent() {
     let first_seals = reader.seals().await.unwrap();
 
     let count_after_first = rig.transport.call_count();
-    run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
     assert_eq!(rig.transport.call_count(), count_after_first);
 
     let second_db = rig.db_path.with_file_name("second.db");
     let writer2 = HistoryWriter::open(&second_db).await.unwrap();
-    let mut floors2 = BTreeMap::new();
-    run_nightly_pass(&writer2, &ctx, scope, &mut retry, &mut floors2, &mut shutdown, |_| {}).await.unwrap();
+    run_nightly_pass(&writer2, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
     let reader2 = writer2.reader();
     assert_eq!(reader2.daily_bars(Feed::Stock(code("005930"), Venue::Krx), target_day, target_day).await.unwrap(), first_daily);
     assert_eq!(reader2.minute_days_newest_first(Feed::Stock(code("005930"), Venue::Krx), target_day, 5).await.unwrap(), first_min);
@@ -359,18 +353,17 @@ async fn blocked_kind_on_d1_does_not_skip_d1_when_other_kinds_advance_to_d2_and_
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 6);
     let mut retry = NightlyRetryState::default();
-    let mut floors = BTreeMap::new();
     let (_tx, mut shutdown) = watch::channel(false);
 
     let scope_d1 = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: day1 };
-    run_nightly_pass(&writer, &ctx, scope_d1, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    run_nightly_pass(&writer, &ctx, scope_d1, &mut retry, &mut shutdown, |_| {}).await.unwrap();
     let seals_after_d1 = writer.reader().seals().await.unwrap();
     assert_eq!(seals_after_d1.get(&DataKind::Daily), Some(&day1));
     assert_eq!(seals_after_d1.get(&DataKind::Minute), None);
 
     clock.jump(24 * 3600);
     let scope_d2 = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: day2 };
-    run_nightly_pass(&writer, &ctx, scope_d2, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    run_nightly_pass(&writer, &ctx, scope_d2, &mut retry, &mut shutdown, |_| {}).await.unwrap();
     let seals_after_d2 = writer.reader().seals().await.unwrap();
     for kind in [DataKind::Daily, DataKind::Investor, DataKind::Program, DataKind::ForeignHolding, DataKind::Credit] {
         assert_eq!(seals_after_d2.get(&kind), Some(&day2), "other kind {kind:?} should seal day2");
@@ -379,7 +372,7 @@ async fn blocked_kind_on_d1_does_not_skip_d1_when_other_kinds_advance_to_d2_and_
 
     rig.transport.state.lock().unwrap().fail_rules.clear();
     clock.jump(150);
-    run_nightly_pass(&writer, &ctx, scope_d2, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    run_nightly_pass(&writer, &ctx, scope_d2, &mut retry, &mut shutdown, |_| {}).await.unwrap();
     let final_seals = writer.reader().seals().await.unwrap();
     assert_eq!(final_seals.get(&DataKind::Minute), Some(&day2));
 
@@ -539,12 +532,11 @@ async fn deterministic_synthetic_timing_measurement() {
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 12);
     let mut retry = NightlyRetryState::default();
-    let mut floors = BTreeMap::new();
     let (_tx, mut shutdown) = watch::channel(false);
 
     let started = Instant::now();
     let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: target_day };
-    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
     let wall_elapsed = started.elapsed();
     assert!(matches!(outcome, NightlyOutcome::Done { last_error: None, .. }));
 
@@ -715,11 +707,10 @@ async fn rebuild_minute_filled_from_does_not_pollute_unsealed_nightly_floor() {
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 6);
     let mut retry = NightlyRetryState::default();
-    let mut floors = BTreeMap::new();
     let (_tx, mut shutdown) = watch::channel(false);
 
     let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: d8 };
-    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
     assert!(matches!(outcome, NightlyOutcome::Done { last_error: None, .. }));
 
     let calls = rig.transport.calls();
@@ -732,7 +723,7 @@ async fn rebuild_minute_filled_from_does_not_pollute_unsealed_nightly_floor() {
 
     let seals = writer.reader().seals().await.unwrap();
     assert_eq!(seals.get(&DataKind::Minute), Some(&d8));
-    assert!(floors.is_empty());
+    assert!(writer.reader().unsealed_floors().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -762,11 +753,10 @@ async fn rebuild_daily_filled_from_does_not_cause_historical_nightly_refetch() {
     let client = HistoryClient::new(rig.socket.clone());
     let ctx = FetchContext::new(&client, &clock, 6);
     let mut retry = NightlyRetryState::default();
-    let mut floors = BTreeMap::new();
     let (_tx, mut shutdown) = watch::channel(false);
 
     let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: d5 };
-    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut floors, &mut shutdown, |_| {}).await.unwrap();
+    let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
     assert!(matches!(outcome, NightlyOutcome::Done { last_error: None, .. }));
 
     let expected_stock_feeds = 4;
@@ -780,5 +770,139 @@ async fn rebuild_daily_filled_from_does_not_cause_historical_nightly_refetch() {
 
     let seals = writer.reader().seals().await.unwrap();
     assert_eq!(seals.get(&DataKind::Daily), Some(&d5));
-    assert!(floors.is_empty());
+    assert!(writer.reader().unsealed_floors().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn unsealed_floor_survives_deleted_status_json_and_recovers_partial_stock_hole() {
+    let day1 = d(2026, 11, 5);
+    let day2 = d(2026, 11, 6);
+    let spec = vec![("005930", false), ("035420", false)];
+    let state = SyntheticState {
+        stock_codes: spec.iter().map(|(c, _)| (*c).to_owned()).collect(),
+        trading_days: vec![day1, day2],
+        fail_rules: vec![("ka10086".to_owned(), Some("035420".to_owned()))],
+        ..SyntheticState::default()
+    };
+    let clock = Clock::frozen(kst(day1, 21, 0, 0));
+    let rig = TestRig::new(state, clock.clone(), 2);
+    write_test_listing(&rig.data_dir, 20261105, &spec);
+
+    let other_kinds = [DataKind::Daily, DataKind::Minute, DataKind::Investor, DataKind::Program, DataKind::ForeignHolding];
+    let (stop_tx1, stop_rx1) = watch::channel(false);
+    let daemon1 = tokio::spawn(run_daemon(
+        HistoryRuntime { config: rig.run_config(None), clock: clock.clone(), poll_interval: Duration::from_millis(15) },
+        stop_rx1,
+    ));
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Ok(Some(reader)) = HistoryReader::open(&rig.db_path).await
+            && let Ok(seals) = reader.seals().await
+            && other_kinds.iter().all(|k| seals.get(k) == Some(&day1))
+            && !seals.contains_key(&DataKind::Credit)
+            && reader.fill_bound(Series::Credit(code("005930"))).await.ok().flatten().is_some()
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "daemon1 did not seal other 5 kinds on day1 with partial credit");
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+
+    clock.jump(24 * 3600);
+    let reader = HistoryReader::open(&rig.db_path).await.unwrap().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let seals = reader.seals().await.unwrap();
+        if other_kinds.iter().all(|k| seals.get(k) == Some(&day2)) && !seals.contains_key(&DataKind::Credit) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "daemon1 did not seal other 5 kinds on day2: {seals:?}");
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+
+    let _ = stop_tx1.send(true);
+    assert_eq!(daemon1.await.unwrap(), ExitCode::SUCCESS);
+
+    let status_path = collector::history::config::status_file_path(&rig.state_dir);
+    let _ = std::fs::remove_file(&status_path);
+    assert!(!status_path.exists());
+
+    rig.transport.state.lock().unwrap().fail_rules.clear();
+    clock.jump(10 * 60);
+
+    let (stop_tx2, stop_rx2) = watch::channel(false);
+    let daemon2 = tokio::spawn(run_daemon(
+        HistoryRuntime { config: rig.run_config(None), clock: clock.clone(), poll_interval: Duration::from_millis(15) },
+        stop_rx2,
+    ));
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let seals = reader.seals().await.unwrap();
+        if seals.get(&DataKind::Credit) == Some(&day2) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "daemon2 did not seal credit through day2: {seals:?}");
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+
+    let _ = stop_tx2.send(true);
+    assert_eq!(daemon2.await.unwrap(), ExitCode::SUCCESS);
+
+    for raw_code in ["005930", "035420"] {
+        let SeriesRead::History { rows, .. } = reader.credit_days(code(raw_code), day1, day2).await.unwrap() else {
+            panic!("expected credit history for {raw_code}");
+        };
+        assert_eq!(
+            rows.iter().map(|r| r.day).collect::<Vec<_>>(),
+            vec![day1, day2],
+            "stock {raw_code} must have both day1 and day2 without a hole even after status.json deletion"
+        );
+    }
+}
+
+#[tokio::test]
+async fn nightly_pass_persists_unsealed_floors_before_completion_and_emits_live_progress() {
+    let day1 = d(2026, 11, 5);
+    let day2 = d(2026, 11, 6);
+    let spec = vec![("005930", false)];
+    let universe = to_universe_stocks(&spec);
+    let state = SyntheticState {
+        stock_codes: vec!["005930".to_owned()],
+        trading_days: vec![day1, day2],
+        fail_rules: vec![("ka10086".to_owned(), Some("005930".to_owned()))],
+        ..SyntheticState::default()
+    };
+    let clock = Clock::frozen(kst(day1, 21, 0, 0));
+    let rig = TestRig::new(state, clock.clone(), 1);
+    let calendar = load_test_calendar(&rig.data_dir).await;
+    let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+    let client = HistoryClient::new(rig.socket.clone());
+    let ctx = FetchContext::new(&client, &clock, 4);
+    let mut retry = NightlyRetryState::default();
+    let (_tx, mut shutdown) = watch::channel(false);
+
+    let mut observed_floors: Vec<BTreeMap<DataKind, domain::KstDate>> = Vec::new();
+    let mut observed_seals: Vec<BTreeMap<DataKind, domain::KstDate>> = Vec::new();
+    let scope_d1 = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: day1 };
+    run_nightly_pass(&writer, &ctx, scope_d1, &mut retry, &mut shutdown, |progress| {
+        observed_floors.push(progress.unsealed_floors.clone());
+        observed_seals.push(progress.seals.clone());
+    })
+    .await
+    .unwrap();
+
+    assert!(
+        observed_floors.first().is_some_and(|floors| floors.get(&DataKind::Credit) == Some(&day1)),
+        "first mid-pass progress must already include persisted unsealed floor for day1: {observed_floors:?}"
+    );
+    assert!(
+        observed_seals.last().is_some_and(|seals| seals.get(&DataKind::Daily) == Some(&day1)),
+        "final progress must reflect newly committed seals: {observed_seals:?}"
+    );
+    assert_eq!(
+        writer.reader().unsealed_floors().await.unwrap(),
+        BTreeMap::from([(DataKind::Credit, day1)])
+    );
 }

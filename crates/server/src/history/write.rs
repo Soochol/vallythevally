@@ -567,6 +567,35 @@ impl HistoryWriter {
         Ok(())
     }
 
+    pub async fn record_unsealed_floors(&self, items: &[(DataKind, KstDate)]) -> Result<(), HistoryError> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let mut prepared = Vec::with_capacity(items.len());
+        for &(kind, day) in items {
+            prepared.push((kind_to_int(kind), day_to_int(day)?));
+        }
+        let _gate = self.write_gate.lock().await;
+        let mut tx = self.write.begin_with("BEGIN IMMEDIATE").await?;
+        for (kind_int, day_int) in prepared {
+            sqlx::query(
+                "INSERT INTO unsealed_floors (kind, floor_day)
+                 SELECT ?, ?
+                 WHERE NOT EXISTS (SELECT 1 FROM seals WHERE kind = ? AND sealed_through >= ?)
+                 ON CONFLICT(kind) DO UPDATE SET
+                   floor_day = MIN(unsealed_floors.floor_day, excluded.floor_day)",
+            )
+            .bind(kind_int)
+            .bind(day_int)
+            .bind(kind_int)
+            .bind(day_int)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn advance_seal(&self, kind: DataKind, day: KstDate) -> Result<KstDate, HistoryError> {
         let day_int = day_to_int(day)?;
         let kind_int = kind_to_int(kind);
@@ -584,6 +613,11 @@ impl HistoryWriter {
         let current_raw: i64 = sqlx::query_scalar("SELECT sealed_through FROM seals WHERE kind = ?")
             .bind(kind_int)
             .fetch_one(&mut *tx)
+            .await?;
+        sqlx::query("DELETE FROM unsealed_floors WHERE kind = ? AND floor_day <= ?")
+            .bind(kind_int)
+            .bind(current_raw)
+            .execute(&mut *tx)
             .await?;
         let sealed = int_to_day(current_raw, "seals.sealed_through")?;
         tx.commit().await?;

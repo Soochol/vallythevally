@@ -11,7 +11,9 @@ use tokio::sync::Mutex;
 
 use crate::instance::{InstanceLock, LockError};
 
-use super::schema::{PAGE_SIZE, SCHEMA_STATEMENTS, SCHEMA_VERSION, validate_schema};
+use super::schema::{
+    PAGE_SIZE, PREVIOUS_SCHEMA_VERSION, SCHEMA_STATEMENTS, SCHEMA_VERSION, UNSEALED_FLOORS_TABLE_SQL, validate_schema,
+};
 use super::types::HistoryError;
 
 const READ_POOL_CONNECTIONS: u32 = 4;
@@ -39,7 +41,7 @@ impl HistoryReader {
         probe_dir_writable(dir)?;
         let pool = connect_read_pool(path).await?;
         let mut conn = pool.acquire().await?;
-        validate_schema(&mut conn).await?;
+        let _ = validate_schema(&mut conn).await?;
         drop(conn);
         Ok(Some(Self { pool }))
     }
@@ -173,8 +175,17 @@ async fn open_writer_pools(path: &Path, lock: InstanceLock) -> Result<HistoryWri
         .busy_timeout(BUSY_TIMEOUT);
     let write = SqlitePoolOptions::new().max_connections(1).connect_with(options).await?;
     let mut conn = write.acquire().await?;
-    validate_schema(&mut conn).await?;
+    let version = validate_schema(&mut conn).await?;
     drop(conn);
+    if version == PREVIOUS_SCHEMA_VERSION {
+        let mut tx = write.begin_with("BEGIN IMMEDIATE").await?;
+        sqlx::query(UNSEALED_FLOORS_TABLE_SQL).execute(&mut *tx).await?;
+        sqlx::query("UPDATE store_meta SET schema_version = ?")
+            .bind(SCHEMA_VERSION)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+    }
     let read = HistoryReader::open_validated(path).await?;
     Ok(HistoryWriter {
         write,
