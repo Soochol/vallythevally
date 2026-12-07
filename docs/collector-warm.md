@@ -103,6 +103,30 @@ secret_access_key=<토큰 비밀>
 3. **R2의 것이 맞으면** 로컬 날짜 폴더를 이름을 바꿔 치우고(예: `<날짜>.refused`), R2의 파일을 `manifest.json`까지 같은 경로로 `store/<날짜>/`에 내려받은 뒤 `collector warm verify --date <날짜>`가 통과하는지 본다. 다음 실행이 올린 날로 인정한다.
 4. **새 로컬 것이 맞으면** 잠긴 객체는 바꿀 수 없으므로 R2에는 옛 판이 남는다. 새 판은 SSD와 HDD에만 있다는 것을 기록하고 그대로 둔다. 업로더는 실행마다 요청 하나로 거부를 확인하고 실패로 끝나지만 같은 알림은 다시 보내지 않는다. 잠금이 없는 버킷이면 `store/v1/<날짜>/`의 객체를 지운 뒤 `collector warm upload --date <날짜>`로 다시 올린다.
 
+## R2에서 내려받는 캐시
+
+HDD가 없는 기계(클라우드 VM)에서는 보관 뿌리 자리에 캐시 폴더를 둔다. 읽는 코드와 `warm.json`은 같고, 캐시 뿌리의 날짜 폴더에는 처음에 목록(`manifest.json`, `complete.json`, `verify.json`)만 있다. 읽는 프로세스가 없는 파일을 열려 할 때 그 파일만 R2에서 받아 목록의 크기·sha256과 대조한 뒤 둔다.
+
+```sh
+collector warm cache --data <데이터 폴더> [--cache <캐시 뿌리>] [--config <R2 설정 파일>] [--capacity-gb 50]
+```
+
+- 캐시 뿌리는 `--cache`나 `VALLY_WARM_CACHE_DIR`로 준다. 비어 있으면 아무것도 하지 않고 성공으로 끝난다. 용량은 `--capacity-gb`나 `VALLY_WARM_CACHE_GB`(1GB = 10^9바이트)다.
+- 실행마다: `cache.json`과 `warm.json`을 쓰고 → R2에 있는 날짜를 훑어 없는 날의 목록을 받고(`manifest.json`이 R2에 있는 날만) → Parquet 합계가 용량을 넘으면 가장 오래전에 읽은 파일부터 지운다. 최근 10분 안에 읽은 파일은 넘쳐도 지우지 않는다. 목록 파일은 지우지 않는다.
+- 캐시 뿌리에는 표식 파일 `.vally-warm-cache`가 있어야 한다. 캐시는 파일을 지우므로 보관 뿌리(`.vally-warm-root`), 날짜 폴더가 이미 있는 폴더, 데이터 폴더와 서로 품는 폴더는 거절한다. 데이터 폴더가 이미 HDD 보관 뿌리를 쓰고 있어도 거절한다. 반대로 `warm move`는 캐시 뿌리로 옮기지 않고, `warm upload`·`warm verify`는 캐시의 날을 보지 않는다.
+- 첫 읽기만 R2를 기다린다. 파일 하나를 60초 안에 받지 못하거나 내용이 목록과 다르면 그 읽기는 오류가 되고 파일은 남지 않는다. 자료 없음으로 답하지 않는다.
+- 장전 화면(`/api/premarket/*`)의 지난 날은 모든 종목을 보므로 그날의 `0H`·`0g`·`0B` 파일을 전부 받는다.
+- 용량은 타이머가 돌 때 맞춘다. 그 사이에 읽은 만큼은 넘칠 수 있으므로 디스크에 여유를 둔다.
+
+### 캐시 준비
+
+1. 원본 버킷을 **읽기만** 하는 API 토큰을 만들어 `~/.config/vally/warm-r2-read`(600)에 위 설정 형식으로 적는다. 캐시를 읽는 서버 프로세스가 이 파일을 읽으므로 올리기용 쓰기 토큰은 쓰지 않는다.
+2. 빈 폴더를 만들고 `.vally-warm-cache`를 둔다. 읽는 프로세스(`tikk-api` 등)와 같은 사용자가 쓸 수 있어야 한다. 읽는 쪽이 파일을 받아 쓰고 읽은 시각을 남긴다.
+3. `~/.config/vally/warm.env`에 `VALLY_WARM_CACHE_DIR=<절대 경로>`와 필요하면 `VALLY_WARM_CACHE_GB`를 적는다.
+4. [`vally-warm-cache.service`](../deploy/systemd/vally-warm-cache.service)와 [`vally-warm-cache.timer`](../deploy/systemd/vally-warm-cache.timer)를 `~/.config/systemd/user/`에 복사하고 `systemctl --user daemon-reload` 뒤 한 번 `start`해 `journalctl --user -u vally-warm-cache`를 보고 타이머를 켠다.
+
+타이머는 10분마다 돈다. 실행마다 날짜 목록 요청을 보낸다. 실패는 journal에만 남는다.
+
 ## 옮긴 날에 하지 않는 일
 
 다음은 로컬 저장소만 본다.

@@ -870,6 +870,7 @@ fn materialize_rows(rows: &[CachedSnapshotRow], directory: Option<&Directory>) -
 }
 
 fn list_parquet_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    crate::collected_store::remote::fetch_folder(dir)?;
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),

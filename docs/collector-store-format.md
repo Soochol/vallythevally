@@ -180,6 +180,10 @@ R2 객체 열쇠는 `store/v1/<YYYYMMDD>/<날짜 폴더 안의 상대 경로>`�
 
 `store/uploads/<YYYYMMDD>.json`은 대조까지 끝난 날의 기록 `{"format_version":1,"date":…,"destination":…,"manifest_sha256":…,"files":…,"bytes":…}`다. `destination`은 endpoint와 bucket을 이은 글자의 sha256이다. 로컬 `manifest.json`의 sha256이 `manifest_sha256`과 다르면 아직 올리지 않은 것으로 본다.
 
+## R2 보관 캐시
+
+캐시 뿌리의 구조는 보관 뿌리와 같다. `<root>/cache.json`은 `{"format_version":1,"r2_config":"<R2 설정 파일 절대 경로>"}`이고, 이 파일이 있는 뿌리의 날짜 폴더에서는 읽는 쪽이 목록에 있고 로컬에 없는 파일을 R2에서 받는다. `<root>/.vally-warm-cache`는 사람이 만드는 표식 파일이다. 날짜 폴더는 `<YYYYMMDD>.tmp/`에 `manifest.json`, `complete.json`, `verify.json`을 받아 대조한 뒤 이름을 바꿔 만든다. 파일의 접근 시각(atime)이 비우기 순서다.
+
 ## 열 표
 
 `<열>`의 `_plus` 짝은 위 "값 열"을 따른다. 정수·실수 열마다 있고 표에는 적지 않는다. 열 순서는 `symbol`, `recv_ms`, 아래 표 순서의 `f<FID>`, 같은 순서의 `f<FID>_plus`다.

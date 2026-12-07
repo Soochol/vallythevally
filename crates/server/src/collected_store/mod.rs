@@ -1,6 +1,8 @@
 mod cache;
 mod day_index;
 pub mod manifest;
+pub mod r2;
+pub mod remote;
 pub mod warm;
 
 use std::io::ErrorKind;
@@ -93,8 +95,13 @@ fn open_in_memory(threads: usize) -> Result<Connection, String> {
 
 pub(crate) fn file_exists(path: &Path) -> Result<bool, String> {
     match std::fs::metadata(path) {
-        Ok(meta) => Ok(meta.is_file()),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Ok(meta) => {
+            if meta.is_file() {
+                remote::note_use(path);
+            }
+            Ok(meta.is_file())
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => remote::fetch_file(path),
         Err(e) => Err(format!("{}를 확인할 수 없습니다: {e}", path.display())),
     }
 }

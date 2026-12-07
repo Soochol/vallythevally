@@ -6,15 +6,14 @@ use std::path::{Path, PathBuf};
 use futures::stream::{self, StreamExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
 use server::collected_store::manifest::{DayManifest, MANIFEST_FILE_NAME, ManifestEntry};
-use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in, warm_root};
+use server::collected_store::r2::{ObjectDigest, R2Bucket, R2Error, sha256_hex};
+use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in};
 
 use super::alerts::{FailureKey, FailureKind};
-use super::r2::{ObjectDigest, R2Bucket, R2Error, sha256_hex};
-use super::{hold_day_placement, root_holding};
+use super::{archive_root, hold_day_placement, root_holding};
 use crate::finalize::{check_manifest, list_complete_days, require_sealed, store_dir};
 use crate::fs_util::{ArchiveLock, write_atomically};
 
-const OBJECT_PREFIX: &str = "store/v1";
 const RECEIPT_FOLDER: &str = "uploads";
 const RECEIPT_FORMAT_VERSION: u32 = 1;
 const PARALLEL_FILES: usize = 4;
@@ -112,7 +111,7 @@ async fn upload_day(data_dir: &Path, bucket: &R2Bucket, date: u32) -> Result<(),
         bytes: manifest_bytes.len() as u64,
         sha256: sha256_hex(&manifest_bytes),
     };
-    if let Some(remote) = bucket.digest_of(&object_key(date, MANIFEST_FILE_NAME)).await? {
+    if let Some(remote) = bucket.digest_of(&R2Bucket::object_key(date, MANIFEST_FILE_NAME)).await? {
         require_same(&listing, &remote)?;
     }
     let differences = check_manifest(&day_dir, date)?;
@@ -142,7 +141,7 @@ async fn upload_file(day_dir: &Path, bucket: &R2Bucket, date: u32, entry: &Manif
     if body.len() as u64 != entry.bytes || sha256_hex(&body) != entry.sha256 {
         return Err(io::Error::other(format!("{}가 대조 뒤에 바뀌어 올리지 않습니다", entry.path)).into());
     }
-    let key = object_key(date, &entry.path);
+    let key = R2Bucket::object_key(date, &entry.path);
     bucket.put_if_absent(&key, body, &entry.sha256).await?;
     let remote = bucket.digest_of(&key).await?.ok_or_else(|| R2Error::Unavailable(format!("{key}를 올렸지만 R2에 없습니다")))?;
     require_same(entry, &remote)
@@ -159,7 +158,7 @@ fn require_same(entry: &ManifestEntry, remote: &ObjectDigest) -> Result<(), Caus
 fn sealed_days(data_dir: &Path) -> io::Result<(Vec<u32>, Option<PathBuf>)> {
     let mut days: BTreeSet<u32> = list_complete_days(data_dir)?.into_iter().collect();
     let mut unreachable = None;
-    if let Some(warm) = warm_root(data_dir) {
+    if let Some(warm) = archive_root(data_dir) {
         if warm.join(WARM_ROOT_MARK_FILE_NAME).is_file() {
             days.extend(days_in(&warm)?.iter().filter_map(|day| day.parse::<u32>().ok()));
         } else {
@@ -179,10 +178,6 @@ pub(super) fn is_uploaded(data_dir: &Path, date: u32, destination: &str) -> bool
         Ok(local) => sha256_hex(&local) == receipt.manifest_sha256,
         Err(_) => !store_dir(data_dir, date).exists(),
     }
-}
-
-fn object_key(date: u32, relative: &str) -> String {
-    format!("{OBJECT_PREFIX}/{date}/{relative}")
 }
 
 pub(super) fn receipt_folder(data_dir: &Path) -> PathBuf {

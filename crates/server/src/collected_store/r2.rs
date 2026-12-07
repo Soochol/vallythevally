@@ -4,12 +4,11 @@ use std::io;
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use domain::KstTime;
 use hmac::{Hmac, KeyInit, Mac};
 use reqwest::header::{AUTHORIZATION, IF_NONE_MATCH};
 use reqwest::{Method, StatusCode, Url};
-use sha2::{Digest, Sha256};
-
-use crate::kst::civil_from_days;
+use signing_sha2::{Digest, Sha256};
 
 const REGION: &str = "auto";
 const SERVICE: &str = "s3";
@@ -19,6 +18,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
+const KST_OFFSET_SECONDS: u64 = 9 * 60 * 60;
+pub const OBJECT_PREFIX: &str = "store/v1";
 const KEYS: [&str; 4] = ["endpoint", "bucket", "access_key_id", "secret_access_key"];
 
 pub struct R2Bucket {
@@ -107,9 +108,67 @@ impl R2Bucket {
         sha256_hex(format!("{}{}", self.endpoint, self.bucket).as_bytes())
     }
 
+    pub fn object_key(date: u32, relative: &str) -> String {
+        format!("{OBJECT_PREFIX}/{date}/{relative}")
+    }
+
+    pub async fn download(&self, key: &str) -> Result<Option<Vec<u8>>, R2Error> {
+        self.with_retries("GET", key, async || {
+            let response = match self.request(Method::GET, key, "", EMPTY_SHA256, None).send().await {
+                Ok(response) => response,
+                Err(error) => return Attempt::Retry(error.without_url().to_string()),
+            };
+            match response.status() {
+                StatusCode::NOT_FOUND => Attempt::Done(None),
+                status if status.is_success() => match response.bytes().await {
+                    Ok(bytes) => Attempt::Done(Some(bytes.to_vec())),
+                    Err(error) => Attempt::Retry(error.without_url().to_string()),
+                },
+                _ => refusal(response).await,
+            }
+        })
+        .await
+    }
+
+    pub async fn folders_under(&self, prefix: &str) -> Result<Vec<String>, R2Error> {
+        let mut folders = Vec::new();
+        let mut continuation: Option<String> = None;
+        loop {
+            let mut query = String::new();
+            if let Some(token) = &continuation {
+                query = format!("continuation-token={}&", encode(token, false));
+            }
+            write!(query, "delimiter=%2F&list-type=2&prefix={}", encode(prefix, false)).expect("문자열에는 항상 쓸 수 있다");
+            let page = self
+                .with_retries("LIST", prefix, async || {
+                    let response = match self.request(Method::GET, "", &query, EMPTY_SHA256, None).send().await {
+                        Ok(response) => response,
+                        Err(error) => return Attempt::Retry(error.without_url().to_string()),
+                    };
+                    if !response.status().is_success() {
+                        return refusal(response).await;
+                    }
+                    match response.text().await {
+                        Ok(text) => Attempt::Done(text),
+                        Err(error) => Attempt::Retry(error.without_url().to_string()),
+                    }
+                })
+                .await?;
+            folders.extend(elements(&page, "CommonPrefixes").filter_map(|common| elements(common, "Prefix").next()).map(unescape));
+            if elements(&page, "IsTruncated").next() != Some("true") {
+                return Ok(folders);
+            }
+            let next = elements(&page, "NextContinuationToken").next().map(unescape);
+            if next.is_none() || next == continuation {
+                return Err(R2Error::Rejected(format!("LIST {prefix}: 다음 쪽을 알 수 없는 목록입니다")));
+            }
+            continuation = next;
+        }
+    }
+
     pub async fn put_if_absent(&self, key: &str, body: Vec<u8>, sha256: &str) -> Result<(), R2Error> {
         self.with_retries("PUT", key, async || {
-            let response = match self.request(Method::PUT, key, sha256, Some("*")).body(body.clone()).send().await {
+            let response = match self.request(Method::PUT, key, "", sha256, Some("*")).body(body.clone()).send().await {
                 Ok(response) => response,
                 Err(error) => return Attempt::Retry(error.without_url().to_string()),
             };
@@ -124,7 +183,7 @@ impl R2Bucket {
 
     pub async fn digest_of(&self, key: &str) -> Result<Option<ObjectDigest>, R2Error> {
         self.with_retries("GET", key, async || {
-            let mut response = match self.request(Method::GET, key, EMPTY_SHA256, None).send().await {
+            let mut response = match self.request(Method::GET, key, "", EMPTY_SHA256, None).send().await {
                 Ok(response) => response,
                 Err(error) => return Attempt::Retry(error.without_url().to_string()),
             };
@@ -164,19 +223,45 @@ impl R2Bucket {
         }
     }
 
-    fn request(&self, method: Method, key: &str, payload_sha256: &str, if_none_match: Option<&str>) -> reqwest::RequestBuilder {
-        let path = format!("/{}/{}", self.bucket, encode_path(key));
+    fn request(&self, method: Method, key: &str, query: &str, payload_sha256: &str, if_none_match: Option<&str>) -> reqwest::RequestBuilder {
+        let path = match key {
+            "" => format!("/{}", self.bucket),
+            key => format!("/{}/{}", self.bucket, encode(key, true)),
+        };
         let timestamp = amz_timestamp(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs()));
         let mut headers = vec![("host", self.host.as_str()), ("x-amz-content-sha256", payload_sha256), ("x-amz-date", timestamp.as_str())];
         if let Some(value) = if_none_match {
             headers.insert(1, (IF_NONE_MATCH.as_str(), value));
         }
-        let authorization = authorization(&self.credentials, REGION, method.as_str(), &path, &headers, payload_sha256, &timestamp);
+        let target = Target { method: method.as_str(), path: &path, query };
+        let authorization = authorization(&self.credentials, REGION, &target, &headers, payload_sha256, &timestamp);
         let mut url = self.endpoint.clone();
         url.set_path(&path);
+        url.set_query((!query.is_empty()).then_some(query));
         let request = self.client.request(method, url).header(AUTHORIZATION, authorization);
         headers.into_iter().filter(|(name, _)| *name != "host").fold(request, |request, (name, value)| request.header(name, value))
     }
+}
+
+struct Target<'a> {
+    method: &'a str,
+    path: &'a str,
+    query: &'a str,
+}
+
+fn elements<'a>(xml: &'a str, name: &str) -> impl Iterator<Item = &'a str> {
+    let (open, close) = (format!("<{name}>"), format!("</{name}>"));
+    let mut rest = xml;
+    std::iter::from_fn(move || {
+        let (_, after) = rest.split_once(open.as_str())?;
+        let (inside, after) = after.split_once(close.as_str())?;
+        rest = after;
+        Some(inside)
+    })
+}
+
+fn unescape(text: &str) -> String {
+    text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
 }
 
 async fn refusal<T>(response: reqwest::Response) -> Attempt<T> {
@@ -235,15 +320,15 @@ fn read_values(path: &Path) -> io::Result<[String; 4]> {
 fn authorization(
     credentials: &Credentials,
     region: &str,
-    method: &str,
-    path: &str,
+    target: &Target<'_>,
     headers: &[(&str, &str)],
     payload_sha256: &str,
     timestamp: &str,
 ) -> String {
     let canonical_headers: String = headers.iter().map(|(name, value)| format!("{name}:{value}\n")).collect();
     let signed_headers = headers.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(";");
-    let canonical_request = format!("{method}\n{path}\n\n{canonical_headers}\n{signed_headers}\n{payload_sha256}");
+    let Target { method, path, query } = target;
+    let canonical_request = format!("{method}\n{path}\n{query}\n{canonical_headers}\n{signed_headers}\n{payload_sha256}");
     let day = &timestamp[..8];
     let scope = format!("{day}/{region}/{SERVICE}/aws4_request");
     let string_to_sign = format!("AWS4-HMAC-SHA256\n{timestamp}\n{scope}\n{}", sha256_hex(canonical_request.as_bytes()));
@@ -272,9 +357,9 @@ fn hex(bytes: &[u8]) -> String {
     })
 }
 
-fn encode_path(key: &str) -> String {
-    key.bytes().fold(String::with_capacity(key.len()), |mut path, byte| {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~' | b'/') {
+fn encode(text: &str, keep_slashes: bool) -> String {
+    text.bytes().fold(String::with_capacity(text.len()), |mut path, byte| {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') || (keep_slashes && byte == b'/') {
             path.push(char::from(byte));
         } else {
             write!(path, "%{byte:02X}").expect("문자열에는 항상 쓸 수 있다");
@@ -284,9 +369,10 @@ fn encode_path(key: &str) -> String {
 }
 
 fn amz_timestamp(unix_seconds: u64) -> String {
-    let (year, month, day) = civil_from_days((unix_seconds / SECONDS_PER_DAY) as i64);
+    let utc_as_kst = unix_seconds as i64 - KST_OFFSET_SECONDS as i64;
+    let day = KstTime::from_unix(utc_as_kst).kst_date().yyyymmdd();
     let of_day = unix_seconds % SECONDS_PER_DAY;
-    format!("{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z", of_day / 3600, of_day / 60 % 60, of_day % 60)
+    format!("{day}T{:02}{:02}{:02}Z", of_day / 3600, of_day / 60 % 60, of_day % 60)
 }
 
 #[cfg(test)]
@@ -306,7 +392,9 @@ mod tests {
             ("x-amz-date", "20130524T000000Z"),
         ];
 
-        let signed = authorization(&aws_example_credentials(), "us-east-1", "GET", "/test.txt", &headers, EMPTY_SHA256, "20130524T000000Z");
+        let target = Target { method: "GET", path: "/test.txt", query: "" };
+
+        let signed = authorization(&aws_example_credentials(), "us-east-1", &target, &headers, EMPTY_SHA256, "20130524T000000Z");
 
         assert!(signed.ends_with("Signature=f0e8bdb87c964420e857bd35b5d6ed310bd44f0170aba48dd91039c6036bdb41"), "{signed}");
     }
@@ -322,9 +410,22 @@ mod tests {
             ("x-amz-storage-class", "REDUCED_REDUNDANCY"),
         ];
 
-        let signed = authorization(&aws_example_credentials(), "us-east-1", "PUT", &format!("/{}", encode_path("test$file.text")), &headers, &payload, "20130524T000000Z");
+        let path = format!("/{}", encode("test$file.text", true));
+        let target = Target { method: "PUT", path: &path, query: "" };
+
+        let signed = authorization(&aws_example_credentials(), "us-east-1", &target, &headers, &payload, "20130524T000000Z");
 
         assert!(signed.ends_with("Signature=98ad721746da40c64f1a55b78f14c238d841ea1380cd77a1b5971af0ece108bd"), "{signed}");
+    }
+
+    #[test]
+    fn signs_the_published_aws_list_objects_example() {
+        let headers = [("host", "examplebucket.s3.amazonaws.com"), ("x-amz-content-sha256", EMPTY_SHA256), ("x-amz-date", "20130524T000000Z")];
+        let target = Target { method: "GET", path: "/", query: "max-keys=2&prefix=J" };
+
+        let signed = authorization(&aws_example_credentials(), "us-east-1", &target, &headers, EMPTY_SHA256, "20130524T000000Z");
+
+        assert!(signed.ends_with("Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"), "{signed}");
     }
 
     #[test]

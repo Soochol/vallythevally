@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use server::collected_store::manifest::{DayManifest, MANIFEST_FILE_NAME, day_files};
+use server::collected_store::remote::is_cache_root;
 use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in, pointer_bytes, pointer_path, warm_root};
 
 use super::hold_day_placement;
@@ -41,6 +42,9 @@ impl WarmRoot {
             return Err(refused(format!("표식 파일 {}이 없어 옮기지 않습니다. 디스크가 마운트됐는지 봅니다", mark.display())));
         }
         let path = fs::canonicalize(path)?;
+        if is_cache_root(&path) {
+            return Err(refused(format!("{}는 R2 캐시입니다. 파일이 지워지는 곳으로는 옮기지 않습니다", path.display())));
+        }
         if path.to_str().is_none() {
             return Err(refused(format!("보관 뿌리 경로는 UTF-8이어야 합니다: {}", path.display())));
         }
@@ -177,6 +181,9 @@ fn interrupted_removals(data_dir: &Path) -> io::Result<Vec<(u32, PathBuf)>> {
 }
 
 fn announce(data_dir: &Path, root: &WarmRoot) -> io::Result<()> {
+    if let Some(cache) = warm_root(data_dir).filter(|previous| is_cache_root(previous)) {
+        return Err(refused(format!("데이터 폴더가 R2 캐시 {}를 쓰고 있어 보관 뿌리로 바꾸지 않습니다", cache.display())));
+    }
     if let Some(previous) = warm_root(data_dir).filter(|previous| *previous != root.path) {
         let held = days_in(&root.path)?;
         let local = days_in(data_dir)?;

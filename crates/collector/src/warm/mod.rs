@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use server::collected_store::remote::is_cache_root;
 use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in, warm_root};
 
 use crate::args::{ArgSpec, Arguments};
@@ -9,25 +10,30 @@ use crate::finalize::{ManifestOutcome, check_manifest, fill_manifest, list_compl
 use crate::fs_util::ArchiveLock;
 
 mod alerts;
+mod cache;
 mod mover;
-mod r2;
 mod upload;
 
 pub use alerts::{FailureKey, FailureKind};
+pub use cache::{CacheReport, DEFAULT_CAPACITY_GB, sync_cache};
 pub use mover::{DEFAULT_KEEP_DAYS, MoveReport, move_sealed_days};
-pub use r2::{ObjectDigest, R2Bucket, R2Error};
+pub use server::collected_store::r2::{ObjectDigest, R2Bucket, R2Error};
 pub use upload::{DayFailure, UploadReport, upload_sealed_days};
 
 pub const WARM_DIR_VARIABLE: &str = "VALLY_WARM_DIR";
 pub const R2_CONFIG_VARIABLE: &str = "VALLY_WARM_R2_CONFIG";
 pub const ALERT_COMMAND_VARIABLE: &str = "VALLY_WARM_ALERT_COMMAND";
+pub const CACHE_DIR_VARIABLE: &str = "VALLY_WARM_CACHE_DIR";
+pub const CACHE_CAPACITY_VARIABLE: &str = "VALLY_WARM_CACHE_GB";
+const BYTES_PER_GB: u64 = 1_000_000_000;
 const PLACEMENT_LOCK_FOLDER: &str = "placement";
 
-const USAGE: &str = "사용법: collector warm <manifest|verify> [--data <폴더>] [--date YYYYMMDD]\n       collector warm move [--data <폴더>] [--warm <보관 뿌리>] [--keep-days N]\n       collector warm upload [--data <폴더>] [--config <R2 설정 파일>] [--date YYYYMMDD]";
+const USAGE: &str = "사용법: collector warm <manifest|verify> [--data <폴더>] [--date YYYYMMDD]\n       collector warm move [--data <폴더>] [--warm <보관 뿌리>] [--keep-days N]\n       collector warm upload [--data <폴더>] [--config <R2 설정 파일>] [--date YYYYMMDD]\n       collector warm cache [--data <폴더>] [--cache <캐시 뿌리>] [--config <R2 설정 파일>] [--capacity-gb N]";
 
 const SPEC: ArgSpec = ArgSpec { value_options: &["date"], flag_options: &[] };
 const MOVE_SPEC: ArgSpec = ArgSpec { value_options: &["warm", "keep-days"], flag_options: &[] };
 const UPLOAD_SPEC: ArgSpec = ArgSpec { value_options: &["config", "date"], flag_options: &[] };
+const CACHE_SPEC: ArgSpec = ArgSpec { value_options: &["cache", "config", "capacity-gb"], flag_options: &[] };
 
 #[derive(Debug, Clone, Copy)]
 enum Action {
@@ -44,6 +50,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
     let action = match action.as_str() {
         "move" => return run_move(rest),
         "upload" => return run_upload(rest),
+        "cache" => return run_cache(rest),
         "manifest" => Action::Manifest,
         "verify" => Action::Verify,
         unknown => {
@@ -186,9 +193,77 @@ fn notify(data_dir: &Path, failing: &BTreeSet<FailureKey>, resolved: impl Fn(u32
     }
 }
 
+fn run_cache(raw_arguments: &[String]) -> ExitCode {
+    let arguments = match Arguments::parse(raw_arguments, &CACHE_SPEC) {
+        Ok(arguments) => arguments,
+        Err(error) => {
+            eprintln!("warm: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    let setting = |option: &str, variable: &str| {
+        arguments.value(option).map(std::ffi::OsString::from).or_else(|| std::env::var_os(variable)).filter(|value| !value.is_empty())
+    };
+    let capacity_gb = match setting("capacity-gb", CACHE_CAPACITY_VARIABLE).map(|text| text.to_str().and_then(|text| text.parse::<u64>().ok())) {
+        None => DEFAULT_CAPACITY_GB,
+        Some(Some(gigabytes)) if gigabytes > 0 => gigabytes,
+        Some(_) => {
+            eprintln!("warm: 캐시 용량(--capacity-gb, {CACHE_CAPACITY_VARIABLE})은 1 이상의 정수여야 합니다");
+            return ExitCode::from(2);
+        }
+    };
+    let Some(cache) = setting("cache", CACHE_DIR_VARIABLE).map(PathBuf::from) else {
+        println!("warm: 캐시 뿌리({CACHE_DIR_VARIABLE})가 비어 있어 아무것도 하지 않습니다");
+        return ExitCode::SUCCESS;
+    };
+    let Some(config) = setting("config", R2_CONFIG_VARIABLE).map(PathBuf::from) else {
+        eprintln!("warm: 캐시에는 R2 설정 파일({R2_CONFIG_VARIABLE})이 있어야 합니다");
+        return ExitCode::FAILURE;
+    };
+    let bucket = match R2Bucket::load(&config) {
+        Ok(Some(bucket)) => bucket,
+        Ok(None) => {
+            eprintln!("warm: R2 설정 파일 {}이 없습니다", config.display());
+            return ExitCode::FAILURE;
+        }
+        Err(error) => {
+            eprintln!("warm: R2 설정을 읽을 수 없습니다: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let capacity = capacity_gb.saturating_mul(BYTES_PER_GB);
+    let outcome = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .and_then(|runtime| runtime.block_on(sync_cache(&arguments.data_dir(), &cache, &config, &bucket, capacity)));
+    match outcome {
+        Ok(report) => {
+            for (date, detail) in &report.failed {
+                eprintln!("warm: {date} 캐시에 더하지 못했습니다: {detail}");
+            }
+            println!(
+                "warm: {}일 더함, {}일 실패, {}개 비움, 캐시 {}바이트",
+                report.added.len(),
+                report.failed.len(),
+                report.evicted_files,
+                report.held_bytes
+            );
+            exit_of(report.failed.len())
+        }
+        Err(error) => {
+            eprintln!("warm: 캐시를 맞출 수 없습니다: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn archive_root(data_dir: &Path) -> Option<PathBuf> {
+    warm_root(data_dir).filter(|root| !is_cache_root(root))
+}
+
 fn listed_days(data_dir: &Path, action: Action) -> std::io::Result<Vec<u32>> {
     let mut days: BTreeSet<u32> = list_complete_days(data_dir)?.into_iter().collect();
-    if let (Action::Verify, Some(warm)) = (action, warm_root(data_dir)) {
+    if let (Action::Verify, Some(warm)) = (action, archive_root(data_dir)) {
         if !warm.join(WARM_ROOT_MARK_FILE_NAME).is_file() {
             return Err(std::io::Error::other(format!("보관 뿌리 {}에 닿지 않아 옮긴 날을 셀 수 없습니다", warm.display())));
         }
@@ -201,7 +276,7 @@ fn root_holding(data_dir: &Path, date: u32) -> PathBuf {
     if store_dir(data_dir, date).is_dir() {
         return data_dir.to_path_buf();
     }
-    warm_root(data_dir).filter(|warm| store_dir(warm, date).is_dir()).unwrap_or_else(|| data_dir.to_path_buf())
+    archive_root(data_dir).filter(|warm| store_dir(warm, date).is_dir()).unwrap_or_else(|| data_dir.to_path_buf())
 }
 
 fn parse_date(text: &str) -> Option<u32> {
