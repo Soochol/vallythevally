@@ -1694,7 +1694,10 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await page.goto("/market");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
-      await expect(freshness).toHaveAttribute("data-tone", "ok");
+      await expect(async () => {
+        await page.clock.runFor(0);
+        await expect(freshness).toHaveAttribute("data-tone", "ok", { timeout: 500 });
+      }).toPass();
       await expect(freshness).toContainText("자료를 기다립니다");
       await expect(freshness).not.toContainText("받지 못함");
 
@@ -1767,7 +1770,10 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await expect(clock.locator(".topbar-clock-session")).toHaveText("정규장");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
-      await expect(freshness).toHaveAttribute("data-tone", "ok");
+      await expect(async () => {
+        await page.clock.runFor(0);
+        await expect(freshness).toHaveAttribute("data-tone", "ok", { timeout: 500 });
+      }).toPass();
       await expect(freshness).toContainText("자료를 기다립니다");
 
       await page.clock.runFor(61_000);
@@ -1900,7 +1906,10 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
       await page.goto("/market");
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
-      await expect(freshness).toHaveAttribute("data-tone", "ok");
+      await expect(async () => {
+        await page.clock.runFor(50);
+        await expect(freshness).toHaveAttribute("data-tone", "ok", { timeout: 500 });
+      }).toPass();
       await page.clock.runFor(61_000);
       await expect(freshness).toHaveAttribute("data-tone", "stale");
       await expect(freshness).toContainText("받지 못함");

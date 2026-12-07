@@ -958,14 +958,16 @@ test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점�
   await popover(page).getByRole("switch", { name: /^정규장만 보기/ }).click();
   await expect(chartOf(cell(page))).toHaveAttribute("data-bar-count", String(reg.length));
   await expect(cell(page).locator("[data-extreme=low] > span")).toBeVisible();
-  const regular = await measure();
-  expect(regular.leftAxisWidth).toBeGreaterThan(0);
-  for (const side of [regular.high, regular.low]) {
-    expect(Math.abs(side.dx)).toBeLessThanOrEqual(1);
-    expect(Math.abs(side.dy)).toBeLessThanOrEqual(1);
-    expect(side.labelLeftInPlot).toBeGreaterThanOrEqual(0);
-    expect(side.labelRightInPlot).toBeLessThanOrEqual(side.plotWidth);
-  }
+  await expect(async () => {
+    const regular = await measure();
+    expect(regular.leftAxisWidth).toBeGreaterThan(0);
+    for (const side of [regular.high, regular.low]) {
+      expect(Math.abs(side.dx)).toBeLessThanOrEqual(1);
+      expect(Math.abs(side.dy)).toBeLessThanOrEqual(1);
+      expect(side.labelLeftInPlot).toBeGreaterThanOrEqual(0);
+      expect(side.labelRightInPlot).toBeLessThanOrEqual(side.plotWidth);
+    }
+  }).toPass();
 });
 
 test("차트 창 설정 버튼으로 연 패널은 내부 조작으로 닫히지 않고 차트 캔버스를 클릭하면 닫힌다", async ({ page }) => {

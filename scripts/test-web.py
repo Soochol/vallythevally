@@ -19,6 +19,7 @@ from unittest.mock import MagicMock, patch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import e2e_rules
+import e2e_select
 SPEC = importlib.util.spec_from_file_location("web_checks", ROOT / "scripts/web.py")
 web = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(web)
@@ -695,6 +696,63 @@ class E2eRulesTest(unittest.TestCase):
         with patch("sys.stdout", io.StringIO()) as output:
             self.assertEqual(e2e_rules.main(self.root), 1)
         self.assertIn("web/e2e/a.spec.ts:1", output.getvalue())
+
+
+class E2ESelectorTests(unittest.TestCase):
+    def setUp(self):
+        temporary = ROOT / "target/web-workflow-tests"
+        temporary.mkdir(parents=True, exist_ok=True)
+        self.directory = tempfile.TemporaryDirectory(dir=temporary)
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        (self.root / "web/e2e/fixtures").mkdir(parents=True)
+        for spec in (*e2e_select.CORE_E2E_SPECS, "e2e/win-order.spec.ts", "e2e/order-lock.spec.ts", "e2e/drawing-cells.spec.ts", "e2e/vault.spec.ts", "e2e/backtest-page.spec.ts", "e2e/phone-alerts.spec.ts"):
+            path = self.root / "web" / spec
+            path.write_text("import { test } from './fixtures/scenario';\n", encoding="utf-8")
+        (self.root / "web/e2e/fixtures/scenario.ts").write_text("export {};\n", encoding="utf-8")
+
+    def test_select_quick_picks_core_direct_and_domain_specs(self):
+        picked = e2e_select.select_quick_e2e_specs(
+            self.root,
+            changed=[
+                "web/e2e/vault.spec.ts",
+                "web/src/features/order/OrderWindow.tsx",
+                "web/src/features/phone-alerts/AlertsView.tsx",
+                "crates/script/src/lib.rs",
+            ],
+        )
+        self.assertEqual(picked["direct"], ["e2e/vault.spec.ts"])
+        self.assertEqual(picked["core"], [spec for spec in e2e_select.CORE_E2E_SPECS])
+        self.assertIn("e2e/win-order.spec.ts", picked["domain"])
+        self.assertIn("e2e/order-lock.spec.ts", picked["domain"])
+        self.assertIn("e2e/phone-alerts.spec.ts", picked["domain"])
+        self.assertIn("e2e/backtest-page.spec.ts", picked["domain"])
+        self.assertEqual(picked["specs"][0], "e2e/vault.spec.ts")
+        self.assertFalse(picked["truncated"])
+
+    def test_select_quick_caps_broad_domain_matches_and_resolves_options(self):
+        for index in range(15):
+            (self.root / "web/e2e" / f"drawing-extra-{index:02d}.spec.ts").write_text("", encoding="utf-8")
+        picked = e2e_select.select_quick_e2e_specs(
+            self.root,
+            changed=["web/src/features/drawings/Tool.tsx", "web/e2e/drawing-cells.spec.ts"],
+        )
+        self.assertTrue(picked["truncated"])
+        self.assertEqual(len(picked["domain"]), e2e_select.MAX_QUICK_AFFECTED)
+        self.assertEqual(picked["specs"][0], "e2e/drawing-cells.spec.ts")
+
+        with patch.object(e2e_select, "select_quick_e2e_specs", return_value=picked) as mock_select:
+            resolved = web.resolve_e2e_options(self.root, ["--quick", "--base=main", "--workers=6", "e2e/drawing-cells.spec.ts", "--shard=1/2"])
+        mock_select.assert_called_once_with(self.root, base="main")
+        self.assertEqual(resolved.count("e2e/drawing-cells.spec.ts"), 1)
+        self.assertIn("--workers=6", resolved)
+        self.assertIn("--shard=1/2", resolved)
+
+    def test_resolve_e2e_options_rejects_invalid_base_usage(self):
+        with self.assertRaises(ValueError):
+            web.resolve_e2e_options(self.root, ["--base=main"])
+        with self.assertRaises(ValueError):
+            web.resolve_e2e_options(self.root, ["--quick", "--base"])
 
 
 if __name__ == "__main__":

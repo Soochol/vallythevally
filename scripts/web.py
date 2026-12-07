@@ -16,6 +16,7 @@ import tomllib
 
 import dev
 import e2e_rules
+import e2e_select
 import evidence
 
 
@@ -361,7 +362,50 @@ def prepare_e2e(root, environment, record):
         record.artifact("ui", record.directory / "dist", "direct", record.data["source"]["sha256"])
 
 
+def resolve_e2e_options(root, arguments):
+    quick = False
+    saw_base = False
+    base = "origin/main"
+    rest = []
+    index = 0
+    while index < len(arguments):
+        arg = arguments[index]
+        if arg == "--quick":
+            quick = True
+        elif arg.startswith("--base="):
+            saw_base = True
+            base = arg[len("--base="):]
+        elif arg == "--base":
+            if index + 1 >= len(arguments):
+                raise ValueError("--base 뒤에 비교할 git 기준을 적으세요")
+            index += 1
+            saw_base = True
+            base = arguments[index]
+        else:
+            rest.append(arg)
+        index += 1
+    if not quick:
+        if saw_base:
+            raise ValueError("--base는 --quick과 함께 사용하세요")
+        return rest
+    selection = e2e_select.select_quick_e2e_specs(root, base=base)
+    selected = list(selection["specs"])
+    for item in rest:
+        if not item.startswith("-") and item in selected:
+            continue
+        selected.append(item)
+    suffix = " (영향 상한 적용)" if selection["truncated"] else ""
+    print(
+        f"dev-web: 빠른 E2E 선택 {len(selection['specs'])}개 "
+        f"(핵심 {len(selection['core'])}, 직접 {len(selection['direct'])}, 영향 {len(selection['domain'])}{suffix}): "
+        f"{' '.join(selection['specs'])}",
+        flush=True,
+    )
+    return selected
+
+
 def run_e2e(root, arguments):
+    options = resolve_e2e_options(root, arguments)
     prune_web_runs(root)
     with evidence.Run(root, "e2e", ["web.py", "e2e", *arguments]) as record:
         directory = record.directory
@@ -369,7 +413,6 @@ def run_e2e(root, arguments):
         environment = environment_for(root, directory / "tmp")
         environment.update({"VALLY_E2E_STATIC_DIR": str(directory / "dist"), "PLAYWRIGHT_HTML_OUTPUT_DIR": str(directory / "report"), "PLAYWRIGHT_HTML_OPEN": "never"})
         prepare_e2e(root, environment, record)
-        options = list(arguments)
         if not any(arg == "--output" or arg.startswith("--output=") for arg in options):
             options.append(f"--output={directory / 'results'}")
         options = capped_worker_options(options)
@@ -403,7 +446,7 @@ def main():
     actions.add_parser("wasm", help="WASM 준비 또는 일치하는 로컬 산출물 재사용")
     check = actions.add_parser("check", help="의존성·WASM·타입 검사·Vitest 실행")
     check.add_argument("arguments", nargs=argparse.REMAINDER)
-    e2e = actions.add_parser("e2e", help=f"현재 웹 빌드·독립 정적 호스트 후 Playwright 실행 (인수 전달, 기본 worker {DEFAULT_E2E_WORKERS}, 상한 {MAX_E2E_WORKERS})")
+    e2e = actions.add_parser("e2e", help=f"현재 웹 빌드·독립 정적 호스트 후 Playwright 실행 (--quick [--base REF], --shard=i/N 등 인수 전달, 기본 worker {DEFAULT_E2E_WORKERS}, 상한 {MAX_E2E_WORKERS})")
     e2e.add_argument("arguments", nargs=argparse.REMAINDER)
     doctor = actions.add_parser("doctor", help="설치·빌드·인증 없이 로컬 Chromium 진단")
     doctor.add_argument("--headed", action="store_true")

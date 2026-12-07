@@ -38,20 +38,30 @@ frozen 의존성 설치, WASM 준비와 타입 검사, 현재 UI의 Vite 빌드�
 
 시험은 `harness.ts`의 `test`와 `scenario`를 사용한다. `scenario.documents`는 시험 안의 탭·추가 문맥에서 공유하고 다음 시험에서 새로 만든다. `scenario.reply/on/hold`와 실시간 프레임으로 화면 입력을 명시한다. 자료 수집·계산·재시도·재시작 영속성은 실제 Rust 서비스 시험이 담당한다. [책임 이동 기록](testing-migration.md)을 확인한다.
 
-전체 E2E는 배포 전 수동으로 1회 실행한다.
+전체 E2E는 배포 전 수동으로 1회 실행한다. 기본 워커(6) 또는 12워커 단일 실행과 2-shard 실행을 고를 수 있다(동시에 두 shard를 같은 호스트에 겹쳐 띄우지는 않는다).
 
 ```sh
+env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e
 env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=12
+env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=6 --shard=1/2
+env VALLY_COMPILE_LANE=gate python3 scripts/web.py e2e --workers=6 --shard=2/2
 ```
 
-`web/` 변경 PR은 관련 E2E spec을 직접 돌려 통과를 확인한다. spec은 화면을 겉에서 시험하고 `../src/`에서는 생성된 API 타입, 차트 설정, 그리기 도우미를 주로 가져온다. 화면 컴포넌트를 거의 가져오지 않으므로 import를 따라가는 선택(Playwright `--only-changed`)은 컴포넌트 변경과 관련된 spec을 잡지 못한다. 다음에서 고른다.
+PR·사전 관문은 **영향 spec + 핵심 묶음**(약 1분)을 돌린다. `--quick`을 넘기면 [`scripts/e2e_select.py`](../scripts/e2e_select.py)가 `origin/main`과의 변경분·작업 트리에서 직접 바뀐 spec과 도메인/임포트 영향 spec(최대 10개)에 핵심 묶음 8개(`boot-states`, `page-frame`, `win-canvas`, `search`, `indicators`, `screener`, `direct-ux`, `phone-shell`)를 합쳐 한 번에 돌린다.
+
+```sh
+python3 scripts/web.py e2e --quick
+python3 scripts/web.py e2e --quick --base=main
+```
+
+수동으로 고를 때도 같은 기준을 따른다. spec은 화면을 겉에서 시험하고 `../src/`에서는 생성된 API 타입, 차트 설정, 그리기 도우미를 주로 가져온다. 화면 컴포넌트를 거의 가져오지 않으므로 import를 따라가는 선택(Playwright `--only-changed`)은 컴포넌트 변경과 관련된 spec을 잡지 못한다. 다음에서 고른다.
 
 - 고친 spec 자체
-- 고친 기능 영역 이름의 spec(`drawing-*`, `financial-*`, `screener-*`, `chart-*`, `win-*`, `watchlist*` 등)
+- 고친 기능 영역 이름의 spec(`drawing-*`, `financial-*`, `screener-*`, `chart-*`, `win-*`, `watchlist*`, `phone-*` 등)
 - 바뀐 화면의 문구·역할·`data-testid`를 쓰는 spec. `rg -l "종목 검색" web/e2e`로 찾는다.
-- 공용 부품을 고치면 그 부품을 거치는 주요 흐름 spec 몇 개
+- 공용 부품을 고치면 핵심 묶음과 그 부품을 거치는 주요 흐름 spec 몇 개
 
-고른 spec은 한 번에 넘긴다. 준비 단계가 실행마다 한 번 돈다. 작업마다 전체 e2e를 돌리지 않는다.
+고른 spec은 한 번에 넘긴다. 준비 단계가 실행마다 한 번 돈다. 작업마다 전체 e2e를 돌리지 않는다. 전체 E2E를 배포 전에 돌리는 규칙은 그대로 유지한다.
 
 ```sh
 python3 scripts/web.py e2e e2e/search.spec.ts e2e/search-filters.spec.ts
