@@ -1,11 +1,31 @@
-# 데스크톱 앱을 브라우저판 기준으로 다시 짓기 — 설계 제안
+# 데스크톱 앱을 브라우저판 기준으로 다시 짓기 — 설계(확정)
 
-작업 desktop-web-engine · 2026-12-07 · 설계(구현·운영 변경 없음). 사용자 결정(2026-12-07) "브라우저 기준으로 데스크톱 타우리 앱을 만들고 싶다"에 따른 제안이고, 사용자 확인을 받은 뒤에만 구현한다. 구현은 직결 통합 PR #1532가 머지된 뒤 시작한다.
+작업 desktop-web-engine · 2026-12-07 · 설계(구현·운영 변경 없음). 사용자 결정(2026-12-07) "브라우저 기준으로 데스크톱 타우리 앱을 만들고 싶다"에 따른 설계이고, 사용자가 2026-12-07에 확정했다(아래 결정 기록). 구현은 직결 통합 PR #1532가 머지된 뒤 시작한다.
 
 - 코드 인용은 직결 통합 브랜치 `bolt/direct-feed-policy-opus`(#1532, `066b5ad2`) 기준이다.
 - **실측**이라고 적은 것만 잰 값이다. 이번 작업에서 새로 잰 것은 6.3의 배포 이력 확인과 1.1의 파일 수뿐이고, 성능 숫자는 저장소 문서에 있는 실측값을 다시 쓴다(출처를 옆에 적는다). 나머지는 **추정**이고 4.3의 Windows 실측으로 확정한다.
 - 웹뷰·Tauri·브라우저 정책 사실은 2026-12-07에 조사 에이전트 3개가 공식 문서와 공식 저장소를 열어 확인한 것이다(9절 출처). 내가 한 번 더 대조하지는 않았다. "미확인"은 문서에서 찾지 못한 것이다.
 - 코드·서버 PC·운영 서비스는 바꾸지 않았다. 증권사 호출도 하지 않았다.
+
+## 결정 기록(2026-12-07 사용자 확인)
+
+Q1~Q10·Q12는 권장안대로 승인, Q13은 B로 수정, Q11은 보류다. `bolt.py plan` 선언은 오케스트레이터가 하고, 트랙 착수는 #1532 머지 뒤다.
+
+| Q | 결정 |
+|---|---|
+| Q1 | 화면은 원격(`https://tikk.trading` 그대로)으로 싣는다 |
+| Q2 | 한투 다리는 루프백 통로다. Tauri IPC 중계는 Windows 실측 W3이 실패할 때의 예비다 |
+| Q3 | 앱의 한투 범위는 주문·계좌·체결 알림이다. 시세는 공용 시세다 |
+| Q4 | 앱 로그인은 기본 브라우저 + 루프백 PKCE + 일회용 코드로 웹 세션을 넘겨준다 |
+| Q5 | 키 보관은 웹 금고 그대로다. OS 키체인 계획(ADR 0048)은 버리고, 잠금 비밀번호는 웹·앱 공통 후속이다 |
+| Q6 | 모으기는 앱이 켜져 있는 동안 WASM 엔진 워커가 실행한다 |
+| Q7 | 창을 닫으면 모으기도 멈춘다. 트레이에 남지 않는다 |
+| Q8 | 로그인 안 한 앱은 없앤다 |
+| Q9 | `vally-server` 실행 파일과 화면 로컬 모드의 삭제는 운영자 은퇴 단계 B 뒤 별도 작업(`local-mode-retire`)이다. 이번에는 앱에서만 뺀다 |
+| Q10 | 맥은 Windows 첫 배포 뒤 따로 설계한다 |
+| Q11 | **보류.** 실측할 사용자 Windows PC와 때는 shell-5 착수 전까지 받는다. 그 앞 step의 착수에는 지장이 없다 |
+| Q12 | 첫 배포 전에 앱 이름·식별자를 `tikk` / `trading.tikk.desktop`로 바꾼다 |
+| Q13 | **B로 수정.** 금고 CSP의 루프백(127.0.0.1) 허용은 앱 창에서 연 금고에만 붙인다. 웹 브라우저의 금고 헤더에는 넣지 않는다(2.4 "금고 헤더 가르기") |
 
 ## 한 장 요약
 
@@ -54,9 +74,9 @@
 - 맥은 뒤로 미룬다. 한투 다리 방식이 맥의 화면 엔진에서 될지 문서로 확인되지 않았다.
 - 한투를 WASM 엔진에 새로 넣어야 한다. 지금 WASM 엔진은 키움만 한다.
 
-### 정해 주실 것 (권장안 포함, 자세한 내용은 7절)
+### 정한 것 (위 결정 기록과 같다. 자세한 내용은 7절)
 
-| Q | 질문 | 권장 |
+| Q | 질문 | 결정 |
 |---|---|---|
 | Q1 | 화면을 어디서 싣나 | 원격(tikk.trading 그대로) |
 | Q2 | 한투 다리 방식 | 껍데기가 이 PC 안에서만 여는 통로(루프백) |
@@ -68,9 +88,9 @@
 | Q8 | 로그인 안 한 앱 | 없앰 |
 | Q9 | vally-server 실행 파일 삭제 | 이번에는 앱에서만 뺌. 삭제는 운영자 서버 은퇴 단계 B 뒤 별도 작업 |
 | Q10 | 맥 | Windows 첫 배포 뒤 따로 설계 |
-| Q11 | Windows 실측을 할 PC와 때 | 사용자 Windows PC, 4.3의 순서로 |
+| Q11 | Windows 실측을 할 PC와 때 | 보류(shell-5 착수 전까지) |
 | Q12 | 앱 이름·식별자 | 첫 배포 전에 tikk로 바꿈 |
-| Q13 | 금고 보안 헤더에 "이 PC 안 통로" 허용을 웹에도 같이 줄까 | 예(헤더 한 벌) |
+| Q13 | 금고 보안 헤더에 "이 PC 안 통로" 허용을 웹에도 같이 줄까 | 아니오. 앱 창의 금고에만 |
 
 ## 1. 지금 앱과 웹의 차이
 
@@ -208,7 +228,25 @@
 - **지키는 것 셋.** ① `Origin` 헤더가 금고 출처(`https://vault.tikk.trading`)여야 한다. 브라우저 안의 다른 페이지는 이 헤더를 속이지 못한다. ② 실행마다 바뀌는 32바이트 입장권(REST는 헤더, WebSocket은 `Sec-WebSocket-Protocol`). 브라우저가 아닌 로컬 프로그램은 `Origin`을 마음대로 적을 수 있어서 입장권이 필요하다. ③ REST 경로 앞부분 허용 목록(`/oauth2/`, `/uapi/`)과 넘기는 헤더 허용 목록.
 - **키는 지나가기만 한다.** 한투는 요청마다 앱키·시크릿·토큰을 헤더로 받는다. 다리는 요청·응답을 메모리에서 넘길 뿐 파일·로그·오류 문구에 헤더와 본문을 남기지 않는다. 로그에 남기는 것은 경로 종류, 상태 코드, 걸린 시간뿐이다. 시험이 로그에 앱키 낱말이 없음을 단정한다.
 - **입장권을 금고에 건네는 길.** 화면(앱 출처)이 `shell_info`로 포트·입장권을 받아 금고 iframe에 창 메시지(`shell_bridge`)로 넘기고, 금고가 워커에 넘긴다. 화면 코드가 입장권을 알아도 화면의 `Origin`은 앱 출처라 다리가 거절한다. 다리를 쓰려면 한투 키가 있어야 하는데 키는 금고 밖으로 나오지 않는다.
-- **CSP.** 금고 문서와 워커 스크립트의 `connect-src`에 `http://127.0.0.1:* ws://127.0.0.1:*`를 더한다(Q13: 웹에도 같은 헤더를 준다. 브라우저에서는 다리가 없어 쓸 곳이 없다).
+- **CSP.** 금고 문서와 워커 스크립트의 `connect-src`에 `http://127.0.0.1:* ws://127.0.0.1:*`를 더하되, **앱 창에서 연 금고에만** 붙인다(Q13 결정 B). 웹 브라우저가 받는 금고 헤더는 지금 바이트 그대로다. 가르는 방법은 아래 "금고 헤더 가르기"다.
+
+**금고 헤더 가르기(Q13 결정 B)**
+
+웹 사용자에게 필요 없는 로컬 주소 권한을 열지 않는다. 앱과 웹은 같은 금고 파일을 받고 응답 헤더만 다르다.
+
+| 항목 | 정한 것 |
+|---|---|
+| 앱 판별 근거 | 둘을 함께 쓴다. ① **앱 전용 경로**: 앱 안의 화면은 금고를 `https://vault.tikk.trading/app/vault.html`로 연다(워커 스크립트는 `/app/assets/*`, 설정은 `/app/vault-config.json`). ② **껍데기 표식**: 껍데기가 웹뷰의 사용자 에이전트 끝에 `TikkDesktop/<판>`을 덧붙이고, 서버는 표식이 없는 요청에 `/app/*`를 404로 답한다 |
+| 왜 둘인가 | 경로가 **헤더를 고르는 열쇠**다. 사용자 에이전트만으로 가르면 같은 주소에 헤더가 두 가지가 되어 중간 캐시(Cloudflare)가 앱용 헤더를 웹에 줄 수 있다. 표식은 **문지기**다. 경로만으로 가르면 브라우저도 `/app/vault.html`을 열 수 있다 |
+| 표식의 한계 | 사용자 에이전트는 사용자가 스스로 바꿀 수 있다. 바꾼 사람은 자기 브라우저의 금고 권한만 넓힌다. 다른 사람의 브라우저가 보내는 요청 헤더는 끼워 넣은 스크립트가 바꾸지 못한다. 비밀로 쓰는 값이 아니다 |
+| 저장소 | 출처가 같으므로(`vault.tikk.trading`) 금고 IndexedDB·엔진 워커 이름·Web Lock은 그대로다. 경로만 다르다 |
+| 화면이 주소를 고르는 곳 | `web/src/shell/` 한 곳. 앱 안이면 배포 meta `tikk-vault`의 경로 앞에 `/app`을 붙인다. 금고의 부모 출처 검사와 `frame-ancestors`는 두 변형이 같다 |
+| 헤더 생성 | **한 곳·두 변형.** `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`와 워커 스크립트 CSP 함수가 변형(`web` \| `app`)을 인자로 받는다. `app` 변형은 `web` 변형의 `connect-src` 끝에 루프백 두 낱말을 더한 것이고 다른 지시문은 같다. 손으로 적은 두 번째 문자열을 두지 않는다 |
+| 서버 설정 | `deploy/multiuser/Caddyfile`에 조각 둘을 더한다: `(vault-csp-direct-app)`, `(vault-worker-csp-app)`. `vault.tikk.trading` 블록에 `/app/*` 처리(표식 없으면 404, 있으면 `/app`을 떼고 같은 파일을 앱 조각 헤더로 준다)를 넣는다. `/app/*` 응답에는 `Cache-Control: private`를 붙여 중간 캐시에 남지 않게 한다. `deploy/multiuser-install`은 직결 모드(`TIKK_DIRECT=on`)일 때만 앱 조각을 켠다(게이트웨이 모드에는 앱 변형이 없다) |
+| 바이트 대조 시험 | `web/src/vault/headers.test.ts`가 네 문자열(문서·워커 × 웹·앱)을 Caddyfile의 네 조각과 바이트로 대조한다(지금 두 조각 대조를 넓힌다). 같은 시험이 단정한다: 웹 변형에 `127.0.0.1`이 없다, 앱 변형과 웹 변형의 차이는 `connect-src`의 두 낱말뿐이다 |
+| e2e | `web/e2e/vault.spec.ts`가 웹 헤더를 건 금고에서 `http://127.0.0.1` 연결이 CSP로 막히는 것을, 앱 헤더를 건 금고에서 합성 다리에 닿는 것을 본다. 표식 없는 `/app/vault.html` 요청이 404인 것은 `scripts/test-deploy-scripts.py`의 Caddy 설정 시험이 본다 |
+| 껍데기 | 표식을 붙이는 일은 shell-1이 한다. Tauri의 사용자 에이전트 설정은 문자열을 통째로 바꾸므로, 웹뷰의 기본 값을 읽어 끝에 덧붙이는 방법을 shell-1에서 확정한다(통째 교체밖에 안 되면 Edge 판 문자열이 낡지 않게 실행 때 만든다). 표식을 붙인 뒤에도 화면·저장소가 그대로인지는 W1에서 함께 본다 |
+| 서빙 통합 뒤 | Caddy가 없어지면(serving-consolidation X3) 같은 두 변형을 edge 모듈이 경로·표식으로 고른다. 대조 시험의 상대가 Caddyfile에서 edge의 CSP로 바뀔 뿐이다 |
 
 **왜 루프백인가 — 다른 길과 견줌**
 
@@ -389,6 +427,7 @@ W3이 실패하면 예비 길(금고 iframe이 Tauri IPC로 중계, Windows 한�
 > - **엔진은 금고 출처 SharedWorker의 `direct-engine`(WASM) 한 벌이다.** 앱 안의 네이티브 개인 엔진(자식 프로세스 `vally-server`)은 없다. 주문 장부·키 주인·결과 모름 규칙은 웹과 같은 코드가 하고 자리만 `app`으로 보낸다.
 > - **껍데기가 맡는 일은 넷이다.** 창과 이동 가드, 로그인 넘겨주기, 한투 다리, 껍데기 업데이트. 껍데기는 키·토큰·주문을 저장하지 않는다. 원격 화면에 주는 껍데기 명령은 `shell_info`와 `begin_login`뿐이다.
 > - **앱 로그인은 기본 브라우저와 루프백 리다이렉트(RFC 8252, PKCE)로 하고, `api`가 일회용 코드로 웹 세션 쿠키를 앱 창에 넘긴다.** 커넥터 토큰과 엔진 입장권은 쓰지 않는다.
+> - **금고 CSP의 루프백 허용은 앱 창에서 연 금고에만 붙인다.** 앱은 금고를 앱 전용 경로로 열고 껍데기가 사용자 에이전트에 표식을 붙이며, 서버는 표식 없는 요청에 그 경로를 주지 않는다. 헤더는 한 곳에서 두 변형으로 만든다. 웹 브라우저의 금고 헤더는 바뀌지 않는다.
 > - **한투는 껍데기의 한투 다리를 지나 같은 WASM 엔진이 직결한다.** 다리는 `127.0.0.1`에만 열고, 가는 곳은 빌드 상수 넷이며, 금고 출처의 `Origin`과 실행마다 바뀌는 입장권을 요구하고, 지나가는 헤더·본문을 기록하지 않는다. 범위는 주문·계좌·체결 알림이다. 한투 키만 있는 사용자의 시세는 공용 시세다. 키움은 다리를 지나지 않는다.
 > - **키 보관은 웹 금고 그대로다.** OS 키체인은 쓰지 않는다. 선택 잠금 비밀번호는 웹·앱 공통으로 뒤에 더한다.
 > - **모으기는 앱이 켜져 있는 동안 엔진 워커가 실행한다.** 규칙과 이력은 서버 문서이고, 실행 전에 키 주인을 확인하고 (규칙, 관측일) 회차를 서버에 먼저 기록한다.
@@ -436,11 +475,11 @@ GLOSSARY에 더할 말: **껍데기**(Tauri 창 프로그램. 화면·엔진·�
 | P0 | ADR·문서(새 ADR, 개정 줄, 대체 표시) | 없음 | 문서 revert |
 | P1 | 껍데기를 원격 창으로(엔진 자식 삭제, 이동 가드, 연결 안내). 이때 키움은 웹과 같게 된다 | 없음(앱은 배포된 적 없다) | 껍데기 PR revert. 서버 쪽은 손대지 않았다 |
 | P2 | 로그인 넘겨주기(`api` 경로 2개 + 껍데기) | `api` 배포 1회(경로 추가만) | 경로는 쓰는 곳이 앱뿐이라 남겨도 해가 없다. 껍데기 PR revert |
-| P3 | 한투: 코어 → 엔진 → 다리 → 화면 | 웹 배포(금고 CSP에 루프백 추가) | 다리가 없으면 능력이 꺼져 웹과 같은 상태다. CSP 줄은 revert 한 번 |
+| P3 | 한투: 코어 → 엔진 → 다리 → 화면 | 웹 배포(앱 전용 금고 경로와 앱 변형 헤더 추가. 웹 금고 헤더는 그대로) | 다리가 없으면 능력이 꺼져 웹과 같은 상태다. 앱 경로는 revert 한 번 |
 | P4 | 모으기 | `api` 배포 1회(회차 선점) | 앱 안 조건을 끄면 페이지가 사라진다 |
 | P5 | Windows 실측(4.3) → 서명·설치본 → 첫 배포 | 릴리스(사용자 승인 뒤, `docs/desktop-release.md`) | 릴리스를 내린다 |
 
-단계마다 따로 머지·되돌릴 수 있다. 서버 쪽 변경은 모두 더하기(경로 추가, CSP 한 줄)라 웹 사용자에게 닿는 되돌리기가 없다.
+단계마다 따로 머지·되돌릴 수 있다. 서버 쪽 변경은 모두 더하기(경로 추가, 앱 전용 금고 경로)라 웹 사용자에게 닿는 되돌리기가 없다.
 
 ### 6.2 넘겨받을 상태
 
@@ -458,7 +497,9 @@ GLOSSARY에 더할 말: **껍데기**(Tauri 창 프로그램. 화면·엔진·�
 
 위 실측으로 **공개 배포는 없었다**고 본다. 남는 가능성은 사용자가 직접 빌드해 넘겨준 설치본뿐이고 그것은 사용자에게 묻는다(Q8과 함께 확인).
 
-## 7. 결정 필요 질문
+## 7. 질문과 결정
+
+결정은 맨 위 결정 기록에 있다. 아래 표는 물었던 선택지와 권장 이유다. Q13만 권장(A)과 다르게 B로 정해졌고 Q11은 보류다.
 
 | Q | 질문 | 선택지 | 권장 | 권장 이유 |
 |---|---|---|---|---|
@@ -474,26 +515,26 @@ GLOSSARY에 더할 말: **껍데기**(Tauri 창 프로그램. 화면·엔진·�
 | Q10 | 맥 | A Windows 첫 배포 뒤 따로 설계 / B 지금 같이 | **A** | 맥 화면 엔진에서 루프백 다리·SharedWorker 지속이 문서로 확인되지 않는다(2.8) |
 | Q11 | Windows 실측 | 사용자 Windows PC에서 4.3의 W1~W10. 언제 할 수 있는지 | W1·W3은 껍데기 3번째 PR(다리)이 머지된 직후, 나머지는 화면 3번째 PR 뒤 | W1·W3이 구조를 가른다 |
 | Q12 | 앱 이름·식별자 | A 첫 배포 전에 `tikk` / `trading.tikk.desktop`로 바꿈 / B 지금 `vally` / `com.vallythevally.desktop` 유지 | **A** | 식별자를 뒤에 바꾸면 웹뷰 자료 폴더(금고 키)가 따라오지 않는다. 지금은 배포 전이라 값이 없다. 이름은 사용자가 정한다 |
-| Q13 | 금고 CSP의 루프백 허용을 웹에도 같이 줄까 | A 헤더 한 벌(웹에도 같은 줄) / B 앱에만(사용자 에이전트로 갈라 줌) | **A** | B는 서버에 갈래가 생긴다. 브라우저에는 다리가 없어 쓸 곳이 없고, 금고 코드만 그 줄을 쓴다. 값: 웹 금고의 연결 허용 범위가 "이 PC 안"만큼 넓어진다 |
+| Q13 | 금고 CSP의 루프백 허용을 웹에도 같이 줄까 | A 헤더 한 벌(웹에도 같은 줄) / B 앱에만(사용자 에이전트로 갈라 줌) | A였으나 **B로 결정** | 결정 이유: 웹 사용자에게 필요 없는 로컬 주소 권한을 열지 않는다. 서버에 갈래(앱 전용 경로·표식 검사·헤더 두 변형)가 생기는 값은 받아들인다(2.4 "금고 헤더 가르기") |
 
 ## 8. bolt plan용 트랙 표
 
-구현은 승인 뒤, #1532가 머지된 뒤 시작한다. PR 16개, 트랙 6개.
+구현은 #1532가 머지된 뒤 시작한다. PR 16개, 트랙 6개. 선언은 오케스트레이터가 한다.
 
 | 트랙 | PR → step 순서 | 앞 step 의존 | touch-set(파일·glob) | 순차/병렬 |
 |---|---|---|---|---|
 | `adr` | adr-1: 새 ADR, 0041·0045·0048·0052·0082 개정 줄, GLOSSARY, `desktop-engine.md`·`plans/desktop-app.md` 대체 표시 | 없음 | `docs/adr/**`, `GLOSSARY.md`, `docs/desktop-engine.md`, `docs/plans/desktop-app.md` | 병렬 |
-| `shell` | shell-1: 원격 창·이동 가드·연결 안내, 엔진 자식 삭제, 연기 시험 → shell-2: 로그인 넘겨주기(루프백 리스너·PKCE·기본 브라우저) → shell-3: 한투 다리(REST·WS, 허용 주소, 입장권, `Origin` 검사, 기록 금지 시험)와 `shell_info` → shell-4: 업데이트 순서 단순화, 식별자(Q12), 릴리스 문서 → shell-5: Windows 실측 결과(W1~W10, 사용자 PC) | shell-2 ← login-1 / shell-5 ← web-3 | `desktop/**`, `docs/desktop-builds.md`, `docs/desktop-release.md`, `docs/desktop-performance.md` | 순차(트랙 안), 다른 트랙과 병렬 |
+| `shell` | shell-1: 원격 창·이동 가드·연결 안내, 사용자 에이전트 표식, 엔진 자식 삭제, 연기 시험 → shell-2: 로그인 넘겨주기(루프백 리스너·PKCE·기본 브라우저) → shell-3: 한투 다리(REST·WS, 허용 주소, 입장권, `Origin` 검사, 기록 금지 시험)와 `shell_info` → shell-4: 업데이트 순서 단순화, 식별자(Q12), 릴리스 문서 → shell-5: Windows 실측 결과(W1~W10, 사용자 PC) | shell-2 ← login-1 / shell-5 ← web-3 | `desktop/**`, `docs/desktop-builds.md`, `docs/desktop-release.md`, `docs/desktop-performance.md` | 순차(트랙 안), 다른 트랙과 병렬 |
 | `login` | login-1: `/v1/app-login/start`·`finish`, 일회용 코드, 시험 | 없음 | `crates/api/src/app_login.rs`, `crates/api/tests/app_login.rs`, `docs/public-operations.md` + 이음매: `crates/api/src/app.rs` 라우트 등록 한 줄, `crates/api/src/lib.rs` 모듈 한 줄 | 병렬 |
 | `kis-engine` | kis-1: `kis-core`에 토큰·접속키·주문·조회·체결 알림(sans-IO) → kis-2: `direct-engine`이 한투 키를 받음(`HostCapabilities`, `HttpCall` 헤더), `engine-wasm` 노출 → kis-3: 한투 결과 모름 대조·요청 한도 | 없음 | `crates/kis-core/**`, `crates/direct-engine/**`, `crates/engine-wasm/**`, `crates/broker-core/**`, `crates/server/src/engine_host.rs`(`HttpCall` 모양 맞춤만), `docs/engine-core.md` | 순차(트랙 안), 병렬 |
-| `web-app` | web-1: 앱 안 판별(`web/src/shell/**`), 로그인 단추 → web-2: 금고·워커의 한투 운반(`kisBridge.ts`, `shell_bridge`), 자리 `app`, 금고 CSP → web-3: 앱 안 한투 계좌의 조회·주문 열기, 모으기 등록 자리(빈 훅), 합성 한투 e2e | web-1 ← shell-1 / web-2 ← kis-2, shell-3 | `web/src/shell/**`, `web/src/vault/**`, `web/src/vault-client/**`, `web/src/gateway/**`, `web/src/feed/**`, `web/src/features/landing/**`, `web/src/features/order/**`, `web/src/features/portfolio/**`, `web/src/features/key-wizard/**`, `web/src/public-mode/session.ts`, `web/e2e/**`, `deploy/multiuser/Caddyfile`, `docs/vault.md`, `docs/direct-trading.md` | 순차(트랙 안), 병렬 |
+| `web-app` | web-1: 앱 안 판별(`web/src/shell/**`), 로그인 단추 → web-2: 금고·워커의 한투 운반(`kisBridge.ts`, `shell_bridge`), 자리 `app`, 앱 전용 금고 경로와 헤더 두 변형(생성 한 곳, Caddy 조각, 바이트 대조 시험, 설치 스크립트) → web-3: 앱 안 한투 계좌의 조회·주문 열기, 모으기 등록 자리(빈 훅), 합성 한투 e2e | web-1 ← shell-1 / web-2 ← kis-2, shell-3 | `web/src/shell/**`, `web/src/vault/**`, `web/src/vault-client/**`, `web/src/gateway/**`, `web/src/feed/**`, `web/src/features/landing/**`, `web/src/features/order/**`, `web/src/features/portfolio/**`, `web/src/features/key-wizard/**`, `web/src/public-mode/session.ts`, `web/e2e/**`, `deploy/multiuser/Caddyfile`, `deploy/multiuser-install`, `scripts/test-deploy-scripts.py`, `docs/vault.md`, `docs/direct-trading.md` | 순차(트랙 안), 병렬 |
 | `accumulate` | acc-1: 판단·일정 코어를 sans-IO 크레이트로(`crates/accumulate-core`) → acc-2: `api` 회차 선점과 `origin: app` 실행 기록 → acc-3: 워커 예약 실행과 앱 안 모으기 페이지 | acc-3 ← web-3, kis-3 | `crates/accumulate-core/**`, `crates/api/src/accumulate.rs`, `crates/api/tests/accumulate*.rs`, `web/src/accumulate-engine/**`, `web/src/features/accumulate-page/**`, `web/src/features/page-rail/**`, `Cargo.toml`·`Cargo.lock`(크레이트 등록) | 순차(트랙 안), 병렬 |
 
 **트랙 사이 겹침 확인.** 여섯 touch-set은 앞부분이 겹치지 않는다. 이음매는 셋이다. ① `crates/api/src/app.rs`·`lib.rs`의 등록 한 줄씩(login-1). acc-2는 이미 있는 `accumulate.rs` 안에서만 고쳐 등록 줄을 건드리지 않는다. ② 워커의 모으기 등록 자리는 web-3이 빈 훅으로 만들고 acc-3은 `web/src/accumulate-engine/**`만 채운다(`web/src/vault/**`를 건드리지 않는다). ③ `Cargo.toml`·`Cargo.lock`은 acc-1만 선언한다. kis 트랙이 새 의존을 더해 `Cargo.lock`이 바뀌면 오케스트레이터가 kis-1을 acc-1 앞에 둔다.
 
-**다른 진행 중 작업과의 겹침(오케스트레이터가 순서를 정한다).** `crates/api/src/app.rs`(public-open-sqlite, serving-consolidation, operator-parity), `deploy/multiuser/Caddyfile`(serving-consolidation X3이 Caddy를 없애면 금고 CSP는 edge 모듈 한 곳으로 간다. web-2가 그 뒤라면 touch-set의 Caddyfile을 edge의 CSP 파일로 바꾼다), `crates/server/src/engine_host.rs`(운영자 은퇴 트랙이 건드리면 kis-2와 순서).
+**다른 진행 중 작업과의 겹침(오케스트레이터가 순서를 정한다).** `crates/api/src/app.rs`(public-open-sqlite, serving-consolidation, operator-parity), `deploy/multiuser/Caddyfile`·`deploy/multiuser-install`(serving-consolidation X3이 Caddy를 없애면 금고 CSP 두 변형은 edge 모듈 한 곳으로 간다. web-2가 그 뒤라면 touch-set의 두 파일을 edge의 CSP 파일로 바꾼다. #1532 caddy 트랙의 뒤처리가 `multiuser-install`을 더 고치면 순서를 정한다), `crates/server/src/engine_host.rs`(운영자 은퇴 트랙이 건드리면 kis-2와 순서).
 
-**승인 뒤 실행할 선언.**
+**오케스트레이터가 실행할 선언.**
 
 ```sh
 python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task desktop-web-engine \
@@ -502,11 +543,11 @@ python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task deskto
   --track-touch shell='desktop/**,docs/desktop-builds.md,docs/desktop-release.md,docs/desktop-performance.md' \
   --track-touch login='crates/api/src/app_login.rs,crates/api/tests/app_login.rs,docs/public-operations.md' \
   --track-touch kis-engine='crates/kis-core/**,crates/direct-engine/**,crates/engine-wasm/**,crates/broker-core/**,crates/server/src/engine_host.rs,docs/engine-core.md' \
-  --track-touch web-app='web/src/shell/**,web/src/vault/**,web/src/vault-client/**,web/src/gateway/**,web/src/feed/**,web/src/features/landing/**,web/src/features/order/**,web/src/features/portfolio/**,web/src/features/key-wizard/**,web/src/public-mode/session.ts,web/e2e/**,deploy/multiuser/Caddyfile,docs/vault.md,docs/direct-trading.md' \
+  --track-touch web-app='web/src/shell/**,web/src/vault/**,web/src/vault-client/**,web/src/gateway/**,web/src/feed/**,web/src/features/landing/**,web/src/features/order/**,web/src/features/portfolio/**,web/src/features/key-wizard/**,web/src/public-mode/session.ts,web/e2e/**,deploy/multiuser/Caddyfile,deploy/multiuser-install,scripts/test-deploy-scripts.py,docs/vault.md,docs/direct-trading.md' \
   --track-touch accumulate='crates/accumulate-core/**,crates/api/src/accumulate.rs,crates/api/tests/accumulate*.rs,web/src/accumulate-engine/**,web/src/features/accumulate-page/**,web/src/features/page-rail/**,Cargo.toml,Cargo.lock'
 ```
 
-Q의 답이 권장과 다르면 표가 바뀐다. Q1이 B면 shell·web-app·login을 다시 짠다. Q3이 B면 kis-engine에 step이 둘 는다. Q6이 B면 accumulate 트랙이 사라진다. Q9가 B면 삭제 트랙이 하나 는다.
+Q13의 결정(B)은 위 표에 반영했다(web-2의 범위와 web-app touch-set의 두 파일, shell-1의 표식). 트랙 수와 step 수는 그대로다.
 
 **시험 규칙.** 한투·키움 시험은 모두 주입한 합성 서버로 한다(다리의 가는 곳은 시험 빌드에서만 주입). 부하 재현은 지연 주입과 가짜 시계로 한다. 화면 문구는 `web/src/lib/publicCopy.ts`의 금지 낱말 검사를 지난다.
 
