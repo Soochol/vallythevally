@@ -618,3 +618,32 @@ fn prunes_after_the_first_complete_day_is_two_years_old() {
     assert_eq!(report.deleted.len(), 1, "{:?}", report.kept);
     assert!(!raw_exists(data.path(), NOV_19));
 }
+
+#[test]
+fn read_day_facts_ignores_unused_complete_fields_when_verifying() {
+    let data = tempdir().unwrap();
+    put_raw_bytes(data.path(), NOV_3);
+    let folder = data.path().join("store").join(NOV_3.to_string());
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(
+        folder.join("complete.json"),
+        json!({
+            "format_version": 1,
+            "date": NOV_3,
+            "verify": {"passed": true, "buckets": "unexpected-shape"},
+            "raw_files": raw_fingerprint(data.path(), NOV_3),
+            "stocks": {"changed": true}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        folder.join("verify.json"),
+        json!({"passed": true, "lines": {"unfinalized": {"total": 0, "kinds": {}}}}).to_string(),
+    )
+    .unwrap();
+
+    let facts = read_day_facts(data.path(), NOV_3);
+    assert_eq!(facts.complete, collector::finalize::CompleteState::Verified);
+    assert_eq!(facts.raw, collector::finalize::RawState::Same);
+}

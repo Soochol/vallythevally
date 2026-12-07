@@ -14,9 +14,10 @@ use parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 use parquet::arrow::{ArrowWriter, ProjectionMask};
 use parquet::basic::{Compression, ZstdLevel};
 use parquet::file::properties::WriterProperties;
+use serde::Deserialize;
 use server::shared_data::{daily_micro_dir, daily_micro_path};
 
-use super::complete::{COMPLETE_FORMAT_VERSION, read_complete_record};
+use super::complete::{COMPLETE_FORMAT_VERSION, read_complete_for_version};
 use super::merge::into_io;
 use super::schema::{RECV_MS_COLUMN, SYMBOL_COLUMN};
 use super::store_dir;
@@ -363,18 +364,27 @@ fn is_vi_trigger_frame(releases: Option<&StringArray>, row: usize) -> bool {
     matches!(col.value(row).trim(), "" | "000000")
 }
 
+#[derive(Deserialize)]
+struct DailyMicroComplete {
+    #[serde(default)]
+    stocks: Option<Vec<DailyMicroStock>>,
+}
+
+#[derive(Deserialize)]
+struct DailyMicroStock {
+    code: String,
+    #[serde(default)]
+    registered: bool,
+}
+
 fn read_registered_stocks(day_store: &Path) -> io::Result<BTreeSet<String>> {
-    let complete = match read_complete_record(day_store) {
+    let Some(complete) = (match read_complete_for_version::<DailyMicroComplete>(day_store, COMPLETE_FORMAT_VERSION) {
         Ok(complete) => complete,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
         Err(error) => return Err(error),
-    };
-    let Some(format_version) = complete.format_version else {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 format_version이 없다"));
-    };
-    if format_version != COMPLETE_FORMAT_VERSION {
+    }) else {
         return Ok(BTreeSet::new());
-    }
+    };
     let Some(stocks) = complete.stocks else {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 stocks가 없다"));
     };
