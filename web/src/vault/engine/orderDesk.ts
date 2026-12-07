@@ -60,7 +60,7 @@ const NOT_SENT: OrderAuditResult = { result: "refused", code: "not_connected" };
 
 export function auditResultOf(outcome: GatewayOutcome): OrderAuditResult {
   if (outcome.status === "ok") return outcome.reply.type === "order_accepted" ? { result: "accepted", orderNo: outcome.reply.orderNo } : { result: "duplicate" };
-  return outcome.error.code === "unknown" && outcome.error.manualActionRequired ? { result: "unknown" } : { result: "refused", code: outcome.error.code };
+  return outcome.error.code === "unknown" ? { result: "unknown" } : { result: "refused", code: outcome.error.code };
 }
 
 export function duplicateOutcomeOf(result: OrderAuditResult | null): GatewayOutcome {

@@ -27,6 +27,7 @@ pub(super) struct Outbound {
     pub(super) sent_at_ms: i64,
     pub(super) resends: u8,
     pub(super) place: bool,
+    pub(super) revoked: bool,
 }
 
 enum Plan {
@@ -91,13 +92,13 @@ impl Engine {
         self.unsent.retain(|held| *held != key);
         self.book.begin(key.clone(), command.clone(), ());
         match plan {
-            Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true }, out),
+            Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true, revoked: false }, out),
             Plan::Lookup => self.send_read(now_ms, Read::new(owner, TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned(), Purpose::Origin { idempotency: key, command }), out),
         }
     }
 
     pub(super) fn send_order(&mut self, now_ms: i64, sent: Outbound, out: &mut Vec<Output>) {
-        let Some(token) = self.authed_token(sent.key) else {
+        let Some(token) = self.authed_token(sent.key).filter(|_| !sent.revoked) else {
             return self.unsent(sent.idempotency, GatewayErrorCode::NotConnected, out);
         };
         if let Err(at_ms) = self.windows.try_send(sent.api.as_str(), Priority::Order, now_ms) {

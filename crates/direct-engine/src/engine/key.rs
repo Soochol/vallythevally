@@ -259,8 +259,19 @@ impl Engine {
         }
     }
 
+    fn revoke_pending(&mut self, id: KeyId) {
+        for pending in self.pending.values_mut() {
+            match pending {
+                Pending::Order(sent) if sent.key == id => sent.revoked = true,
+                Pending::Read(read) if read.key == id => read.revoked = true,
+                _ => {}
+            }
+        }
+    }
+
     pub(super) fn remove_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         if self.keys.contains_key(&id) {
+            self.revoke_pending(id);
             self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);
             self.keys.remove(&id);
         }

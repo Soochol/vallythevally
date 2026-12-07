@@ -97,14 +97,24 @@ struct Rig {
 impl Rig {
     fn live() -> Rig {
         let mut rig = Rig { engine: Engine::new(0), now: 1_000 };
+        rig.connect();
+        rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
+        rig
+    }
+
+    fn connect(&mut self) {
+        let rig = self;
         let issued = rig.command(Command::AddKey { id: key_id(), key: BrokerKey { broker: Broker::Kiwoom, label: "키".to_owned(), app_key: SecretText::new("APPKEY-1".to_owned()), app_secret: SecretText::new("APPSECRET-1".to_owned()), hts_id: None, account_no: Some(account()) } });
         let call = calls(&issued)[0].id;
         rig.reply(call, answer(TOKEN_BODY));
         rig.send(Input::WsOpened { key: key_id() });
         rig.send(Input::WsFrame { key: key_id(), text: LOGIN_OK.to_owned() });
         rig.send(Input::WsFrame { key: key_id(), text: REG_OK.to_owned() });
-        rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
-        rig
+    }
+
+    fn reopen(&mut self) {
+        self.command(Command::RemoveKey { id: key_id() });
+        self.connect();
     }
 
     fn send(&mut self, input: Input) -> Vec<Output> {
@@ -197,6 +207,34 @@ fn a_cancel_first_reads_the_open_orders_for_the_route_then_cancels_the_whole_rem
     assert_eq!(body, serde_json::json!({"dmst_stex_tp": "NXT", "orig_ord_no": "0000123", "stk_cd": "005930", "cncl_qty": "3"}));
     let done = rig.reply(sent[0].id, answer(ACK_BODY));
     assert_eq!(results(&done, &idem("c")), vec![accepted("0000999")]);
+}
+
+#[test]
+fn a_lookup_answer_for_a_key_removed_and_added_again_never_sends_the_change() {
+    let mut rig = Rig::live();
+    let lookup = rig.order("c", cancel("0000123", None));
+    let lookup_id = calls(&lookup)[0].id;
+    rig.reopen();
+    let late = rig.reply(lookup_id, answer(&open_page(&[open_row("0000123", 5, 3, "2")])));
+    assert!(calls(&late).is_empty());
+    assert_eq!(results(&late, &idem("c")), vec![refused(GatewayErrorCode::NotConnected)]);
+}
+
+#[test]
+fn a_rate_reply_for_a_key_removed_and_added_again_is_not_sent_again_but_an_acknowledgement_is_still_recorded() {
+    let limited = HttpResult::Answered { status: 429, body: r#"{"return_code":5,"return_msg":"허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=5, API ID=kt10003]"}"#.to_owned(), next_key: None };
+    for (reply, wanted) in [(limited, refused(GatewayErrorCode::NotConnected)), (answer(ACK_BODY), accepted("0000999"))] {
+        let mut rig = Rig::live();
+        let lookup = rig.order("c", cancel("0000123", None));
+        let sent = rig.reply(calls(&lookup)[0].id, answer(&open_page(&[open_row("0000123", 5, 3, "2")])));
+        let sent_id = calls(&sent)[0].id;
+        rig.reopen();
+        let late = rig.reply(sent_id, reply);
+        assert!(calls(&late).is_empty());
+        assert_eq!(results(&late, &idem("c")), vec![wanted]);
+        rig.now += 5_000;
+        assert!(calls(&rig.send(Input::Tick)).iter().all(|call| call.path != "/api/dostk/ordr"));
+    }
 }
 
 #[test]
