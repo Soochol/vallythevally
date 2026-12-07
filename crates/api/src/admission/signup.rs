@@ -1,3 +1,4 @@
+use crate::admission::require_operator;
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
 use crate::store::{AccountSlot, SignupGate, SignupSettings, TermsVersion};
@@ -65,13 +66,6 @@ struct SignupView {
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
     Router::new().route("/internal/v1/signup", get(read).post(change)).layer(DefaultBodyLimit::max(SIGNUP_BODY_LIMIT))
-}
-
-fn require_operator(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
-    if state.admission.came_through_ingress(headers) {
-        return Err(ApiError::not_found());
-    }
-    state.require_internal(headers)
 }
 
 async fn view(state: &AppState, settings: SignupSettings) -> Result<Json<SignupView>, ApiError> {

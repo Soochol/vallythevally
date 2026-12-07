@@ -124,6 +124,10 @@ impl ApiError {
         Self::new(StatusCode::FORBIDDEN, "signup_paused", "지금은 새 가입을 잠시 받지 않습니다. 이미 가입한 계정은 그대로 로그인할 수 있습니다.")
     }
 
+    pub const fn account_not_found() -> Self {
+        Self::new(StatusCode::NOT_FOUND, "account_not_found", "계정이 없습니다")
+    }
+
     pub const fn legal_not_ready() -> Self {
         Self::new(StatusCode::CONFLICT, "legal_not_ready", "운영 주체 정보가 채워지기 전에는 가입 상한을 100 이상으로 올릴 수 없습니다")
     }

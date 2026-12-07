@@ -2,12 +2,17 @@ use super::*;
 use crate::clock::ManualClock;
 use crate::config::{ApiConfig, CellPlan, GatewayTickets, GoogleConfig, IdpUrl, PublicUrl};
 use crate::connector::{ConnectorFailure, ConnectorFuture, ConnectorIdentity, ConnectorVerifier};
+use crate::script_assist::Assist;
+use crate::script_assist::config::{AssistConfig, PUBLIC_DAY_CALLS, PUBLIC_MIN_ACCOUNT_AGE_SECS, PUBLIC_MONTH_CALLS};
 use crate::secrets::Secret;
 use crate::store::{GroupCommit, Store};
 use account_server::fake_idp::{ClientCredentials, FakeIdp};
 use contract::session::LoginProvider;
 use contract::ticket::TicketSigner;
+use futures_util::future::BoxFuture;
 use serde_json::{Value, json};
+use server::script_assist::pricing::TokenUse;
+use server::script_assist::provider::{Answer, Provider, ProviderFailure, Reply};
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -36,6 +41,25 @@ struct Server {
     idp: FakeIdp,
     http: reqwest::Client,
     _folder: tempfile::TempDir,
+}
+
+struct AlwaysAnswers;
+
+impl Provider for AlwaysAnswers {
+    fn ask<'a>(&'a self, _body: &'a Value) -> BoxFuture<'a, Result<Reply, ProviderFailure>> {
+        Box::pin(async move {
+            let source = "strategy(\"고친 전략\")\nbuy(when=close > open)\nstop_loss(10)\n";
+            Ok(Reply { answer: Answer::Code(source.to_owned()), tokens: TokenUse { input: 10, cache_read: 0, cache_write: 0, output: 10 }, model: None })
+        })
+    }
+}
+
+fn assist_after_a_day(clock: Arc<ManualClock>) -> Assist {
+    let mut config = AssistConfig::default();
+    config.settings.key = Some(server::config::Secret::new("sk-ant-synthetic".to_owned()));
+    config.settings.min_interval_secs = 0;
+    config.min_account_age_secs = PUBLIC_MIN_ACCOUNT_AGE_SECS;
+    Assist::with_provider(config, Some(Arc::new(AlwaysAnswers)), clock)
 }
 
 async fn server(guard: Option<GuardSettings>) -> Server {
@@ -68,7 +92,7 @@ async fn server(guard: Option<GuardSettings>) -> Server {
     let store = Store::sqlite(&folder.path().join("api.db"), GroupCommit::On { wait: std::time::Duration::ZERO }).await.unwrap();
     let clock = Arc::new(ManualClock::new(START_MS));
     let signer = TicketSigner::from_seed(&[7; 32]).unwrap();
-    let extras = crate::Extras { reads: None, gateway: None, shutdown: tokio::sync::watch::channel(false).1, assist: crate::script_assist::Assist::disabled(), connector: Some(Arc::new(SubjectIsToken)) };
+    let extras = crate::Extras { reads: None, gateway: None, shutdown: tokio::sync::watch::channel(false).1, assist: assist_after_a_day(clock.clone()), connector: Some(Arc::new(SubjectIsToken)) };
     let app = match guard {
         Some(guard) => crate::router_with_guard(config, store.clone(), signer, clock.clone(), extras, guard),
         None => crate::router_with_assist(config, store.clone(), signer, clock.clone(), extras),
@@ -132,6 +156,18 @@ impl Server {
         let callback = consent.headers()["location"].to_str().unwrap().to_owned();
         let done = self.http.get(callback).header("cookie", cookie).send().await.unwrap();
         done.headers()["location"].to_str().unwrap().to_owned()
+    }
+
+    async fn ask(&self, cookie: &str) -> (u16, Value) {
+        let body = json!({"source": "strategy(\"지금\")\nbuy(when=close > open)\n", "sentence": "손절 10%", "mode": "edit"}).to_string();
+        let response = self.request(Method::POST, "/api/script/assist").header("cookie", cookie).header("origin", &self.base).header("content-type", "application/json").body(body).send().await.unwrap();
+        let status = response.status().as_u16();
+        let text = response.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    async fn set_ai_limits(&self, body: Value) -> reqwest::Response {
+        self.request(Method::POST, "/internal/v1/ai/limits").bearer_auth(TOKEN).body(body.to_string()).send().await.unwrap()
     }
 
     async fn visit_as(&self, path: &str, address: &str) -> reqwest::Response {
@@ -298,6 +334,60 @@ async fn the_router_without_guard_settings_limits_nothing() {
     let server = server(None).await;
     let alice = server.cookie("alice").await;
     assert!(!server.statuses(40, Method::PUT, "/v1/documents/layouts/one", &alice).await.contains(&429));
+}
+
+#[tokio::test]
+async fn the_assist_opens_a_day_after_the_account_was_created() {
+    let server = server(None).await;
+    let cookie = server.cookie("alice").await;
+    let (status, refused) = server.ask(&cookie).await;
+    assert_eq!((status, refused["code"].as_str(), refused["retryAt"].as_str()), (403, Some("ai_blocked"), Some("2027-01-16T17:00:00+09:00")), "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("24시간"));
+    server.clock.advance_ms(PUBLIC_MIN_ACCOUNT_AGE_SECS * 1000 - 1000);
+    let cookie = server.cookie("alice").await;
+    assert_eq!(server.ask(&cookie).await.0, 403);
+    server.clock.advance_ms(1000);
+    assert_eq!(server.ask(&cookie).await.0, 200);
+}
+
+#[tokio::test]
+async fn an_operator_overrides_one_accounts_assist_limits() {
+    let server = server(None).await;
+    let cookie = server.cookie("alice").await;
+    let account = server.account(&cookie).await.to_base64url();
+    server.clock.advance_ms(PUBLIC_MIN_ACCOUNT_AGE_SECS * 1000);
+    let cookie = server.cookie("alice").await;
+    assert_eq!(server.set_ai_limits(json!({"account": account, "tier": "blocked"})).await.status(), 204);
+    let (status, refused) = server.ask(&cookie).await;
+    assert_eq!((status, refused["code"].as_str()), (403, Some("ai_blocked")), "{refused}");
+    assert_eq!(server.set_ai_limits(json!({"account": account, "tier": "plus", "dayCalls": 1})).await.status(), 204);
+    assert_eq!(server.ask(&cookie).await.0, 200);
+    let (status, refused) = server.ask(&cookie).await;
+    assert_eq!((status, refused["code"].as_str(), refused["scope"].as_str()), (429, Some("ai_quota_exceeded"), Some("dayCalls")), "{refused}");
+    assert_eq!(server.set_ai_limits(json!({"account": account, "tier": "free"})).await.status(), 204);
+    assert_eq!(server.ask(&cookie).await.0, 200);
+}
+
+#[tokio::test]
+async fn the_assist_limit_route_refuses_strangers_and_unknown_accounts() {
+    let server = server(Some(behind_ingress(false))).await;
+    let nobody = AccountId::from_bytes([9; 16]).to_base64url();
+    assert_eq!(code_of(server.set_ai_limits(json!({"account": nobody, "tier": "free"})).await).await, (404, "account_not_found".to_owned()));
+    assert_eq!(code_of(server.set_ai_limits(json!({"account": nobody, "tier": "gold"})).await).await, (400, "invalid_request".to_owned()));
+    assert_eq!(code_of(server.set_ai_limits(json!({"account": "x", "tier": "free"})).await).await, (400, "invalid_request".to_owned()));
+    assert_eq!(server.request(Method::POST, "/internal/v1/ai/limits").body("{}").send().await.unwrap().status(), 401);
+    let tunneled = server.request(Method::POST, "/internal/v1/ai/limits").bearer_auth(TOKEN).header(IP_HEADER, "203.0.113.9").body("{}").send().await.unwrap();
+    assert_eq!(tunneled.status(), 404);
+}
+
+#[test]
+fn a_keyed_server_starts_with_the_public_assist_policy() {
+    let values = |pairs: &[(&str, &str)]| pairs.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect::<HashMap<_, _>>();
+    let public = AssistConfig::from_values(&values(&[("TIKK_API_ANTHROPIC_API_KEY", "sk-ant-synthetic")])).unwrap();
+    assert_eq!((public.settings.limits.day_calls, public.settings.limits.month_calls), (PUBLIC_DAY_CALLS, PUBLIC_MONTH_CALLS));
+    assert_eq!((public.min_account_age_secs, public.daily_budget_micros), (86_400, 10_000_000));
+    let raised = AssistConfig::from_values(&values(&[("TIKK_API_ANTHROPIC_API_KEY", "sk-ant-synthetic"), ("TIKK_API_AI_DAY_CALLS", "20")])).unwrap();
+    assert_eq!(raised.settings.limits.day_calls, 20);
 }
 
 #[test]
