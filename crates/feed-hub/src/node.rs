@@ -6,7 +6,7 @@ use contract::ingest::HubId;
 use contract::ticket::TicketPublicKey;
 
 use crate::quota::DEFAULT_ACCOUNT_SYMBOLS;
-use crate::server::DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT;
+use crate::server::{DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT};
 
 pub const DEFAULT_BIND: &str = "127.0.0.1:8792";
 pub const MAX_KEY_CAPACITY: usize = 1000;
@@ -28,6 +28,7 @@ pub struct NodeSettings {
     pub bind: SocketAddr,
     pub hub: HubId,
     pub ticket_key: TicketPublicKey,
+    pub max_connections: usize,
     pub max_connections_per_account: usize,
     pub shared_dir: Option<PathBuf>,
     pub account_symbols: usize,
@@ -47,6 +48,10 @@ impl NodeSettings {
         }
         let get = |name: &str| values.get(name).map(|value| value.trim()).filter(|value| !value.is_empty());
         let required = |name: &str| get(name).ok_or_else(|| NodeError(format!("{name}가 필요합니다")));
+        let max_connections = match get("TIKK_FEED_MAX_CONNECTIONS") {
+            None => DEFAULT_MAX_CONNECTIONS,
+            Some(text) => text.parse::<usize>().ok().filter(|limit| *limit > 0).ok_or_else(|| NodeError("TIKK_FEED_MAX_CONNECTIONS는 1 이상 정수여야 합니다".into()))?,
+        };
         let max_connections_per_account = match get("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT") {
             None => DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT,
             Some(text) => text.parse::<usize>().ok().filter(|limit| *limit > 0).ok_or_else(|| NodeError("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT는 1 이상 정수여야 합니다".into()))?,
@@ -71,6 +76,7 @@ impl NodeSettings {
             hub: HubId(required("TIKK_FEED_HUB")?.parse().map_err(|_| NodeError("TIKK_FEED_HUB는 0 이상 정수여야 합니다".into()))?),
             ticket_key: TicketPublicKey::from_base64url(required("TIKK_FEED_TICKET_PUBLIC_KEY")?).map_err(|_| NodeError("TIKK_FEED_TICKET_PUBLIC_KEY는 32바이트 base64url이어야 합니다".into()))?,
             tap_dir,
+            max_connections,
             max_connections_per_account,
             shared_dir,
             account_symbols,

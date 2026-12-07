@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -25,7 +25,20 @@ use crate::outbox::{Outbound, Outbox};
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(100);
 pub const CLIENT_MESSAGE_BYTES: usize = 4096;
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+pub const DEFAULT_MAX_CONNECTIONS: usize = 300;
 pub const DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT: usize = 5;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectionLimits {
+    pub max_connections: usize,
+    pub max_connections_per_account: usize,
+}
+
+impl Default for ConnectionLimits {
+    fn default() -> ConnectionLimits {
+        ConnectionLimits { max_connections: DEFAULT_MAX_CONNECTIONS, max_connections_per_account: DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT }
+    }
+}
 
 pub enum HubCommand {
     Connect(ConnId, AccountId, Outbox),
@@ -36,11 +49,16 @@ pub enum HubCommand {
 
 #[derive(Clone)]
 pub struct HubHandle {
+    id: HubId,
     commands: mpsc::Sender<HubCommand>,
     next: Arc<AtomicU64>,
 }
 
 impl HubHandle {
+    pub fn id(&self) -> HubId {
+        self.id
+    }
+
     fn next_id(&self) -> ConnId {
         ConnId(self.next.fetch_add(1, Ordering::Relaxed))
     }
@@ -84,7 +102,7 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
             }
         }
     });
-    (HubHandle { commands, next: Arc::new(AtomicU64::new(1)) }, task)
+    (HubHandle { id, commands, next: Arc::new(AtomicU64::new(1)) }, task)
 }
 
 pub trait Now: Send + Sync + 'static {
@@ -138,11 +156,60 @@ impl Drop for ConnectionSlot {
     }
 }
 
+struct GlobalConnections {
+    limit: usize,
+    active: AtomicUsize,
+    rejected: AtomicU64,
+}
+
+struct GlobalSlot {
+    global: Arc<GlobalConnections>,
+}
+
+impl GlobalConnections {
+    fn new(limit: usize) -> Arc<GlobalConnections> {
+        Arc::new(GlobalConnections { limit, active: AtomicUsize::new(0), rejected: AtomicU64::new(0) })
+    }
+
+    fn acquire(self: &Arc<Self>) -> Result<GlobalSlot, u64> {
+        let mut current = self.active.load(Ordering::Acquire);
+        loop {
+            if current >= self.limit {
+                let rejected = self.rejected.fetch_add(1, Ordering::Relaxed) + 1;
+                return Err(rejected);
+            }
+            match self.active.compare_exchange_weak(current, current + 1, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return Ok(GlobalSlot { global: Arc::clone(self) }),
+                Err(observed) => current = observed,
+            }
+        }
+    }
+
+    fn active(&self) -> usize {
+        self.active.load(Ordering::Acquire)
+    }
+
+    fn rejected(&self) -> u64 {
+        self.rejected.load(Ordering::Relaxed)
+    }
+
+    fn limit(&self) -> usize {
+        self.limit
+    }
+}
+
+impl Drop for GlobalSlot {
+    fn drop(&mut self) {
+        self.global.active.fetch_sub(1, Ordering::Release);
+    }
+}
+
 struct ServerState {
     hub: HubHandle,
     ticket_key: TicketPublicKey,
     now: Box<dyn Now>,
     slots: ConnectionSlots,
+    global: Arc<GlobalConnections>,
 }
 
 #[derive(Deserialize)]
@@ -150,9 +217,24 @@ struct FeedQuery {
     ticket: String,
 }
 
-pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, max_connections_per_account: usize) -> Router {
-    let state = Arc::new(ServerState { hub, ticket_key, now: Box::new(now), slots: ConnectionSlots::new(max_connections_per_account) });
-    Router::new().route("/v1/feed", get(upgrade)).with_state(state)
+pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, limits: ConnectionLimits) -> Router {
+    let state = Arc::new(ServerState {
+        hub,
+        ticket_key,
+        now: Box::new(now),
+        slots: ConnectionSlots::new(limits.max_connections_per_account),
+        global: GlobalConnections::new(limits.max_connections),
+    });
+    Router::new().route("/v1/feed", get(upgrade)).route("/internal/v1/health", get(health)).with_state(state)
+}
+
+async fn health(State(state): State<Arc<ServerState>>) -> impl IntoResponse {
+    axum::Json(serde_json::json!({
+        "hub": state.hub.id().0,
+        "connections": state.global.active(),
+        "maxConnections": state.global.limit(),
+        "rejectedConnections": state.global.rejected(),
+    }))
 }
 
 async fn upgrade(State(state): State<Arc<ServerState>>, query: Result<Query<FeedQuery>, QueryRejection>, ws: WebSocketUpgrade) -> Response {
@@ -160,11 +242,19 @@ async fn upgrade(State(state): State<Arc<ServerState>>, query: Result<Query<Feed
     let Ok(claims) = state.ticket_key.verify(&query.ticket, TicketTarget::Rt, state.now.unix_secs()) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let Some(slot) = state.slots.acquire(claims.account()) else {
+    let global_slot = match state.global.acquire() {
+        Ok(slot) => slot,
+        Err(rejected) => {
+            tracing::warn!(active = state.global.active(), max_connections = state.global.limit(), rejected, "전체 동시 접속 상한에 닿아 연결을 거절했다");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    };
+    let Some(account_slot) = state.slots.acquire(claims.account()) else {
+        drop(global_slot);
         return ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(reject_limit);
     };
     let hub = state.hub.clone();
-    ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(move |socket| serve(socket, hub, slot))
+    ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(move |socket| serve(socket, hub, account_slot, global_slot))
 }
 
 async fn reject_limit(mut socket: WebSocket) {
@@ -181,10 +271,10 @@ pub fn close_code(reason: FeedCloseReason) -> (u16, &'static str) {
     }
 }
 
-async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
+async fn serve(socket: WebSocket, hub: HubHandle, account_slot: ConnectionSlot, global_slot: GlobalSlot) {
     let id = hub.next_id();
     let outbox = Outbox::default();
-    if hub.commands.send(HubCommand::Connect(id, slot.account, outbox.clone())).await.is_err() {
+    if hub.commands.send(HubCommand::Connect(id, account_slot.account, outbox.clone())).await.is_err() {
         return;
     }
     let (mut sink, mut source) = socket.split();
@@ -227,6 +317,7 @@ async fn serve(socket: WebSocket, hub: HubHandle, slot: ConnectionSlot) {
         () = reader => writer.abort(),
         _ = &mut writer => {}
     }
-    drop(slot);
+    drop(account_slot);
+    drop(global_slot);
     let _ = hub.commands.send(HubCommand::Disconnect(id)).await;
 }
