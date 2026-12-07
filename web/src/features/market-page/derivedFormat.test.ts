@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MarketOverviewIndexCard } from "../../api/generated/MarketOverviewIndexCard";
+import * as marketSession from "../../lib/marketSession";
 import { attributionBarPercent, bucketTone, formatPercent, formatSnapshotDayLabel, formatViTime, maSparklinePath, maSparklinePoints, scopeLabel, thrustToneOf, viKindLabel } from "./derivedFormat";
-import { formatClosedFreshness, resolveFreshness } from "./MarketPage";
+import { formatClosedFreshness, resolveFreshness, resolveMarketFreshness } from "./MarketPage";
 import { activeMarketOf, scopeOf } from "./marketUrlState";
 
 describe("derivedFormat", () => {
@@ -120,5 +121,30 @@ describe("derivedFormat", () => {
     expect(formatClosedFreshness(fridayReceived, false)).toBe("장 마감 · 12/04 마감 기준");
     expect(formatClosedFreshness(null, true)).toBe("휴장 · 마지막 거래일 기준");
     expect(formatClosedFreshness(null, false)).toBe("장 마감 · 마지막 거래일 기준");
+  });
+
+  it("F11: resolveMarketFreshness는 describeMarketDay를 1회만 호출해 view와 clock을 함께 계산하고 장중 closed+failed에서 failed=true를 유지한다", () => {
+    const spy = vi.spyOn(marketSession, "describeMarketDay");
+    const weekdayOpenSec = Math.floor(Date.parse("2026-11-09T10:00:00+09:00") / 1000);
+    const fridayCloseSec = Math.floor(Date.parse("2026-11-06T19:59:47+09:00") / 1000);
+
+    const openFailed = resolveMarketFreshness(
+      { phase: "closed", receivedAt: fridayCloseSec, failed: true },
+      weekdayOpenSec,
+      undefined,
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(openFailed.view).toEqual({ kind: "closed", text: "장 마감 · 11/06 마감 기준" });
+    expect(openFailed.clock).toEqual({ receivedAt: fridayCloseSec, live: false, failed: true });
+
+    spy.mockClear();
+    const afterHoursFailed = resolveMarketFreshness(
+      { phase: "closed", receivedAt: fridayCloseSec, failed: true },
+      Math.floor(Date.parse("2026-11-09T20:10:00+09:00") / 1000),
+      false,
+    );
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(afterHoursFailed.clock).toEqual({ receivedAt: fridayCloseSec, live: false, failed: false });
+    spy.mockRestore();
   });
 });

@@ -199,3 +199,28 @@ export function resolveNewWindowLink(
   }
   return candidate;
 }
+
+export type SearchSymbolTarget =
+  | { readonly kind: "link"; readonly link: LinkColor }
+  | { readonly kind: "window"; readonly windowId: WindowId }
+  | { readonly kind: "chart"; readonly link: LinkColor | null };
+
+export function resolveSearchSymbolTarget(
+  layout: EditableLayout,
+  activeWin: WindowState | undefined,
+  lastUsedLink: LinkColor | null,
+): SearchSymbolTarget {
+  if (activeWin && isFollowsWindow(activeWin)) {
+    return activeWin.link !== null
+      ? { kind: "link", link: activeWin.link }
+      : { kind: "window", windowId: activeWin.id };
+  }
+  if (
+    activeWin
+    && activeWin.link !== null
+    && layout.windows.some((w) => w.link === activeWin.link && isFollowsWindow(w))
+  ) {
+    return { kind: "link", link: activeWin.link };
+  }
+  return { kind: "chart", link: lastUsedLink };
+}
