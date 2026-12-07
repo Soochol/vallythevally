@@ -68,6 +68,8 @@ test("워커는 첫 계산 요청이 갈 때 하나 만들고 drop만으로는 �
   const p2 = open(two);
   p1.post({ type: "drop", chart: p1.chart, ids: "all" });
   expect(make).not.toHaveBeenCalled();
+  p1.warm?.();
+  expect(make).toHaveBeenCalledOnce();
   p1.post({ type: "bar", chart: p1.chart, kind: "confirm", bar: [1, 1, 1, 1, 1, 1] });
   p2.post({ type: "bar", chart: p2.chart, kind: "confirm", bar: [1, 1, 1, 1, 1, 1] });
   expect(make).toHaveBeenCalledOnce();

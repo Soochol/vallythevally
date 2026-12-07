@@ -9,6 +9,7 @@ export interface WorkerLike {
 export interface IndicatorPort {
   readonly chart: number;
   post(msg: ToWorker, transfer?: Transferable[]): void;
+  warm?(): void;
   close(): void;
 }
 
@@ -61,6 +62,9 @@ export function createHub(makeWorker: () => WorkerLike): OpenPort {
         if (brokenWith !== null) return;
         if (!worker && msg.type === "drop") return;
         ensure()?.postMessage(msg, transfer);
+      },
+      warm: () => {
+        if (brokenWith === null) ensure();
       },
       close: () => {
         if (!listeners.delete(chart)) return;
