@@ -42,7 +42,10 @@ export class FakeSocket implements HostSocket {
   readonly sent: string[] = [];
   closed = false;
 
-  constructor(readonly url: string) {}
+  constructor(
+    readonly url: string,
+    readonly protocols?: readonly string[],
+  ) {}
 
   send(text: string): void {
     this.sent.push(text);
@@ -120,8 +123,8 @@ export function makeRig(): Rig {
         fetched.push({ url, init });
         return fetcher(url, init);
       },
-      openSocket: (url) => {
-        const socket = new FakeSocket(url);
+      openSocket: (url, protocols) => {
+        const socket = new FakeSocket(url, protocols);
         sockets.push(socket);
         return socket;
       },

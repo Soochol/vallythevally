@@ -12,7 +12,7 @@ use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 use tauri::App;
 
 const RUNNING_VERSION: &str = "0.1.0";
-const ARTIFACT_PATH: &str = "/vally-setup.bin";
+const ARTIFACT_PATH: &str = "/tikk-setup.bin";
 const MANIFEST_PATH: &str = "/latest.json";
 
 struct StaticServer {
@@ -69,7 +69,7 @@ impl SigningKeys {
     }
 
     fn sign(&self, artifact: &[u8], version: &str) -> String {
-        let trusted = format!("timestamp:1\tfile:vally-setup.bin\tversion:{version}");
+        let trusted = format!("timestamp:1\tfile:tikk-setup.bin\tversion:{version}");
         let signature = minisign::sign(Some(&self.public), &self.secret, artifact, Some(&trusted), Some("test signature")).unwrap();
         STANDARD.encode(signature.to_string())
     }
@@ -186,9 +186,8 @@ fn case_na_an_artifact_with_one_changed_byte_is_not_installed() {
     assert!(matches!(installed, Err(tauri_plugin_updater::Error::Minisign(_))), "바뀐 바이트를 직접 설치시켜도 서명 검증에서 거부돼야 합니다: {installed:?}");
     let refused = run(install_offered(app.handle())).unwrap_err();
     assert!(refused.contains("새 판을 받지 못했습니다"), "{refused}");
-    assert!(matches!(status_of(&app), UpdateStatus::InstallFailed { engine_stopped: false, .. }), "설치 전에 거부됐으므로 엔진은 멈추지 않았다: {:?}", status_of(&app));
-    assert!(!app.state::<UpdateCenter>().engine_stopped_for_install());
-    assert!(app.state::<UpdateCenter>().start_download().is_ok(), "엔진이 살아 있는 받기 실패는 다시 시도할 수 있다");
+    assert!(matches!(status_of(&app), UpdateStatus::InstallFailed { .. }), "{:?}", status_of(&app));
+    assert!(app.state::<UpdateCenter>().start_download().is_ok(), "받기 실패는 다시 시도할 수 있다");
 }
 
 #[test]
@@ -204,7 +203,7 @@ fn case_na_a_signature_with_one_changed_byte_is_not_installed() {
     let installed = update.install(&artifact);
     assert!(matches!(installed, Err(tauri_plugin_updater::Error::Minisign(_))), "{installed:?}");
     assert!(run(install_offered(app.handle())).is_err());
-    assert!(matches!(status_of(&app), UpdateStatus::InstallFailed { engine_stopped: false, .. }));
+    assert!(matches!(status_of(&app), UpdateStatus::InstallFailed { .. }));
 }
 
 #[test]
@@ -220,7 +219,7 @@ fn a_signature_made_by_another_key_is_not_installed() {
     assert!(enable(app.handle()));
     run(check_once(app.handle()));
     assert!(run(install_offered(app.handle())).is_err());
-    assert!(matches!(status_of(&app), UpdateStatus::InstallFailed { engine_stopped: false, .. }));
+    assert!(matches!(status_of(&app), UpdateStatus::InstallFailed { .. }));
 }
 
 #[test]
@@ -244,7 +243,7 @@ fn an_older_signed_artifact_cannot_be_passed_off_under_a_newer_announced_version
     assert!(enable(app.handle()));
     run(check_once(app.handle()));
     assert!(run(install_offered(app.handle())).is_err(), "서명된 판 번호와 목록의 판 번호가 다르면 설치하지 않는다");
-    assert!(matches!(status_of(&app), UpdateStatus::InstallFailed { engine_stopped: false, .. }));
+    assert!(matches!(status_of(&app), UpdateStatus::InstallFailed { .. }));
 }
 
 #[test]
@@ -262,7 +261,7 @@ fn a_failed_check_is_a_small_indicator_and_leaves_the_app_usable() {
         run(check_once(app.handle()));
         let status = status_of(&app);
         assert!(matches!(status, UpdateStatus::CheckFailed { .. }), "{case}: {status:?}");
-        assert_eq!(status.window_title(), "vally · 업데이트 확인 실패");
+        assert_eq!(status.window_title(), "tikk · 업데이트 확인 실패");
         assert!(app.get_webview_window(NOTICE_WINDOW).is_none(), "{case}: 확인 실패는 창을 띄우지 않는다");
     }
 }
@@ -296,24 +295,25 @@ fn a_build_without_updater_config_enables_nothing() {
 }
 
 #[test]
-fn the_checked_in_config_has_updates_off() {
-    for file in ["tauri.conf.json", "tauri.bundle.conf.json"] {
-        let config: serde_json::Value = serde_json::from_str(&fs::read_to_string(source(file)).unwrap()).unwrap();
-        assert!(config["plugins"].get(PLUGIN_CONFIG_KEY).is_none(), "{file}에 updater 설정이 있습니다");
-        assert!(config["bundle"].get("createUpdaterArtifacts").is_none(), "{file}가 갱신 산출물을 만듭니다");
-        assert!(config["bundle"].get("windows").is_none(), "{file}에 Windows 서명 설정이 있습니다");
-        assert!(config["bundle"].get("macOS").is_none(), "{file}에 macOS 서명 설정이 있습니다");
-    }
+fn the_checked_in_config_uses_tikk_identity_and_has_updates_off() {
+    let config: serde_json::Value = serde_json::from_str(&fs::read_to_string(source("tauri.conf.json")).unwrap()).unwrap();
+    assert_eq!(config["productName"], "tikk");
+    assert_eq!(config["identifier"], "trading.tikk.desktop");
+    assert_eq!(config["app"]["windows"][0]["title"], "tikk");
+    assert!(config["plugins"].get(PLUGIN_CONFIG_KEY).is_none(), "tauri.conf.json에 updater 설정이 있습니다");
+    assert!(config["bundle"].get("createUpdaterArtifacts").is_none(), "tauri.conf.json가 갱신 산출물을 만듭니다");
+    assert!(config["bundle"].get("windows").is_none(), "tauri.conf.json에 Windows 서명 설정이 있습니다");
+    assert!(config["bundle"].get("macOS").is_none(), "tauri.conf.json에 macOS 서명 설정이 있습니다");
 }
 
 #[test]
 fn the_window_title_names_what_the_user_should_know() {
     let cases = [
-        (UpdateStatus::Current, "vally"),
-        (UpdateStatus::Available { version: "1.2.3".into(), notes: None }, "vally · 새 판 1.2.3 있음"),
-        (UpdateStatus::Downloading { received: 1, total: None }, "vally · 업데이트 설치 중"),
-        (UpdateStatus::Installing, "vally · 업데이트 설치 중"),
-        (UpdateStatus::InstallFailed { reason: "x".into(), engine_stopped: true }, "vally · 업데이트 설치 실패"),
+        (UpdateStatus::Current, "tikk"),
+        (UpdateStatus::Available { version: "1.2.3".into(), notes: None }, "tikk · 새 판 1.2.3 있음"),
+        (UpdateStatus::Downloading { received: 1, total: None }, "tikk · 업데이트 설치 중"),
+        (UpdateStatus::Installing, "tikk · 업데이트 설치 중"),
+        (UpdateStatus::InstallFailed { reason: "x".into() }, "tikk · 업데이트 설치 실패"),
     ];
     for (status, title) in cases {
         assert_eq!(status.window_title(), title);
@@ -326,7 +326,7 @@ fn the_notice_window_reads_the_status_shape_the_command_sends() {
         (UpdateStatus::Current, json!({"state": "current"})),
         (UpdateStatus::Available { version: "1.2.3".into(), notes: Some("메모".into()) }, json!({"state": "available", "version": "1.2.3", "notes": "메모"})),
         (UpdateStatus::Downloading { received: 5, total: Some(10) }, json!({"state": "downloading", "received": 5, "total": 10})),
-        (UpdateStatus::InstallFailed { reason: "x".into(), engine_stopped: false }, json!({"state": "install_failed", "reason": "x", "engine_stopped": false})),
+        (UpdateStatus::InstallFailed { reason: "x".into() }, json!({"state": "install_failed", "reason": "x"})),
     ];
     for (status, shape) in shapes {
         assert_eq!(serde_json::to_value(&status).unwrap(), shape);
@@ -383,15 +383,16 @@ fn a_check_that_finishes_during_a_download_does_not_overwrite_it() {
 }
 
 #[test]
-fn an_install_failure_that_stopped_the_engine_survives_later_checks() {
+fn a_failed_check_after_a_failed_install_keeps_the_retry_option() {
     let release = Release::honest("0.2.0");
     let app = release.app();
     assert!(enable(app.handle()));
+    run(check_once(app.handle()));
     let center = app.state::<UpdateCenter>();
-    center.set(UpdateStatus::InstallFailed { reason: "x".into(), engine_stopped: true });
+    center.set(UpdateStatus::InstallFailed { reason: "x".into() });
     assert_eq!(center.record_check(CheckOutcome::Failed("y".into())), None);
-    assert_eq!(center.record_check(CheckOutcome::NothingNewer), None);
-    assert!(matches!(status_of(&app), UpdateStatus::InstallFailed { engine_stopped: true, .. }));
+    assert!(matches!(status_of(&app), UpdateStatus::InstallFailed { .. }));
+    assert!(center.start_download().is_ok());
 }
 
 #[test]
@@ -413,7 +414,7 @@ fn a_release_pulled_after_a_failed_install_cannot_be_retried() {
     run(check_once(app.handle()));
     let center = app.state::<UpdateCenter>();
     center.start_download().unwrap();
-    center.set(UpdateStatus::InstallFailed { reason: "x".into(), engine_stopped: false });
+    center.set(UpdateStatus::InstallFailed { reason: "x".into() });
     assert_eq!(center.record_check(CheckOutcome::NothingNewer), Some(UpdateStatus::Current));
     assert!(center.start_download().is_err(), "서버가 내린 판은 다시 시도로 설치되지 않는다");
 }

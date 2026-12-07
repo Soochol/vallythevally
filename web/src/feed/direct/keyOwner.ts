@@ -1,6 +1,7 @@
 import type { KeyOwnerConflict } from "../../api/generated/contract/KeyOwnerConflict";
 import type { KeyOwnerPlace } from "../../api/generated/contract/KeyOwnerPlace";
 import { deviceStorage } from "../../lib/deviceStorage";
+import { isDesktopApp } from "../../shell";
 import type { EngineAppCommand, EngineKeyListing } from "../../vault/protocol";
 import { base64url, bindDeviceKey, type DeviceSigner } from "../ticket";
 import type { EngineState } from "../enginePort";
@@ -40,6 +41,7 @@ export interface KeyOwnerDeps {
   readonly storage: Pick<Storage, "getItem" | "setItem">;
   readonly randomBytes: (length: number) => Uint8Array;
   readonly channel?: OwnerChannel | null;
+  readonly place?: KeyOwnerPlace;
 }
 
 export interface KeyOwnerPort {
@@ -249,8 +251,9 @@ export class KeyOwnerCoordinator {
       let response: Response;
       try {
         const signedAtMs = this.deps.now();
-        const signature = base64url(await this.deps.signer.sign(claimSigningInput(listing.broker, fingerprint, "web", this.holder, takeover, signedAtMs)));
-        response = await this.post("claim", listing, { place: "web", takeover, signedAtMs, signature });
+        const place: KeyOwnerPlace = this.deps.place ?? "web";
+        const signature = base64url(await this.deps.signer.sign(claimSigningInput(listing.broker, fingerprint, place, this.holder, takeover, signedAtMs)));
+        response = await this.post("claim", listing, { place, takeover, signedAtMs, signature });
       } catch {
         return "failed";
       }
@@ -407,5 +410,6 @@ export function browserKeyOwnerDeps(signer: DeviceSigner): KeyOwnerDeps {
     storage: deviceStorage() ?? FORGETFUL_STORAGE,
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
     channel: browserOwnerChannel(),
+    place: isDesktopApp() ? "app" : "web",
   };
 }

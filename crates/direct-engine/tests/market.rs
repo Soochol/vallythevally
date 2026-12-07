@@ -187,7 +187,7 @@ fn a_reopened_socket_registers_everything_again_after_the_account_registration()
     rig.send(Input::WsClosed { key: key_id(1) });
     rig.now += 5_000;
     let reopened = rig.send(Input::Tick);
-    assert!(reopened.contains(&Output::WsOpen { key: key_id(1) }));
+    assert!(reopened.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kiwoom }));
     rig.send(Input::WsOpened { key: key_id(1) });
     let logged_in = rig.frame(1, LOGIN_OK);
     assert!(market_sends(&logged_in, 1).is_empty());

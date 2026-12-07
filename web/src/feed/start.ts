@@ -1,4 +1,4 @@
-import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
+import { isBrokerDirectHere } from "../shell";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../gateway/transport";
 import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../gateway/unresolvedWatch";
 import { directUsable, useKeyPresenceStore } from "../stores/keyPresence";
@@ -64,7 +64,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       rows: () =>
         presence
           .getState()
-          .keys.filter((key) => key.account !== null && BROKER_PROFILE[key.broker].placement.web === "direct")
+          .keys.filter((key) => key.account !== null && isBrokerDirectHere(key.broker))
           .map((key) => ({ target: { broker: key.broker, brokerAccount: key.account! }, label: key.alias })),
       now,
     }),

@@ -13,7 +13,7 @@ PUBLIC_KEY = base64.b64encode(PUBLIC_KEY_TEXT.encode()).decode()
 
 
 def signature_text(version):
-    comment = "trusted comment: timestamp:1\tfile:vally.exe" + (f"\tversion:{version}" if version else "")
+    comment = "trusted comment: timestamp:1\tfile:tikk.exe" + (f"\tversion:{version}" if version else "")
     return base64.b64encode(f"untrusted comment: signature from tauri secret key\nAAAA\n{comment}\nBBBB\n".encode()).decode()
 
 
@@ -29,9 +29,9 @@ class Fixture(unittest.TestCase):
         return {release.PUBKEY_FILE_ENV: str(self.pubkey_file), **extra}
 
     def artifact(self, version):
-        path = self.directory / "vally_setup.exe"
+        path = self.directory / "tikk_setup.exe"
         path.write_bytes(b"installer")
-        path.with_name("vally_setup.exe.sig").write_text(signature_text(version) + "\n")
+        path.with_name("tikk_setup.exe.sig").write_text(signature_text(version) + "\n")
         return path
 
 
@@ -74,7 +74,7 @@ class UpdateManifest(Fixture):
         manifest = release.update_manifest("0.2.0", "메모", "2026-11-23T00:00:00Z", "v0.2.0", {"windows-x86_64": str(artifact)})
         self.assertEqual(manifest["version"], "0.2.0")
         entry = manifest["platforms"]["windows-x86_64"]
-        self.assertEqual(entry["url"], "https://github.com/Soochol/vallythevally/releases/download/v0.2.0/vally_setup.exe")
+        self.assertEqual(entry["url"], "https://github.com/Soochol/vallythevally/releases/download/v0.2.0/tikk_setup.exe")
         self.assertEqual(entry["signature"], signature_text("0.2.0"))
 
     def test_a_signature_bound_to_another_version_is_refused(self):
@@ -89,7 +89,7 @@ class UpdateManifest(Fixture):
 
     def test_an_artifact_without_its_signature_file_is_refused(self):
         artifact = self.artifact("0.2.0")
-        artifact.with_name("vally_setup.exe.sig").unlink()
+        artifact.with_name("tikk_setup.exe.sig").unlink()
         with self.assertRaises(release.ReleaseError):
             release.update_manifest("0.2.0", "", "2026-11-23T00:00:00Z", "v0.2.0", {"windows-x86_64": str(artifact)})
 
@@ -115,7 +115,7 @@ class CommandLine(Fixture):
         release.main(["manifest", "--version", "0.2.0", "--notes", "메모", "--pub-date", "2026-11-23T00:00:00Z", "--artifact", f"windows-x86_64={artifact}", "--output", str(target)], {})
         written = json.loads(target.read_text(encoding="utf-8"))
         self.assertEqual((written["version"], written["notes"], written["pub_date"]), ("0.2.0", "메모", "2026-11-23T00:00:00Z"))
-        self.assertIn("/releases/download/v0.2.0/vally_setup.exe", written["platforms"]["windows-x86_64"]["url"])
+        self.assertIn("/releases/download/v0.2.0/tikk_setup.exe", written["platforms"]["windows-x86_64"]["url"])
 
     def test_a_refusal_exits_with_a_message_and_writes_nothing(self):
         target = self.directory / "release.conf.json"
