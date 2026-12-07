@@ -1,20 +1,24 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock, Weak};
 
 use axum::body::Bytes;
-use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
-use axum::routing::get;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use contract::accumulate::{ACCUMULATE_LAST_MINUTE, AccumulateBasis, AccumulateCycle, AccumulateLeaseGrant, AccumulateLeaseView, AccumulateOrderKind, AccumulatePlan, AccumulateRunRecord, AccumulateRunReply, AccumulateRunRequest, AccumulateSkip, SignedAccumulateRule};
-use contract::audit::AuditEvent;
+use contract::audit::{AuditEvent, OrderAuditOrigin};
 use contract::documents::DocumentKind;
 use contract::envelope::{LEASE_MAX_LIFETIME_SECS, SealPurpose, SealedEnvelope};
-use contract::gateway::{OrderPrice, OrderVenue};
+use contract::gateway::{IdempotencyKey, OrderPrice, OrderVenue};
+use contract::session::ApiErrorBody;
 use contract::ticket::{AccountId, CellId};
 use contract::SymbolCode;
 use domain::{KstDate, KstTime, TimeOfDay};
 use futures_util::StreamExt;
 use futures_util::future::BoxFuture;
+use serde::{Deserialize, Serialize};
 use server::accumulate::{Cycle, DayOfMonth, MonthDay, Weekdays, due_on};
 
 use crate::app::{AppState, Shared, parse_body};
@@ -27,11 +31,76 @@ pub const MAX_RUN_HISTORY: usize = 100;
 pub const SCHEDULER_TICK: std::time::Duration = std::time::Duration::from_secs(20);
 pub const GATEWAY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 pub const RUN_CONCURRENCY: usize = 16;
+const ACCUMULATE_BODY_LIMIT: usize = 16 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppAccumulateClaimRequest {
+    pub origin: OrderAuditOrigin,
+    pub rule_id: contract::accumulate::AccumulateRuleId,
+    pub run_date: String,
+    pub plan: AccumulatePlan,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppAccumulateClaimReply {
+    pub rule_id: contract::accumulate::AccumulateRuleId,
+    pub run_date: String,
+    pub plan: AccumulatePlan,
+    pub idempotency_key: IdempotencyKey,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AppAccumulateRunRequest {
+    pub origin: OrderAuditOrigin,
+    pub rule_id: contract::accumulate::AccumulateRuleId,
+    pub run_date: String,
+    pub reply: AccumulateRunReply,
+}
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/v1/accumulate/lease", get(read_lease).put(grant_lease).delete(end_lease))
-        .route("/v1/accumulate/runs", get(runs))
+        .route("/v1/accumulate/claims", post(claim_app_run).options(preflight_post))
+        .route("/v1/accumulate/runs", get(runs).post(record_app_run).options(preflight_runs))
+        .layer(DefaultBodyLimit::max(ACCUMULATE_BODY_LIMIT))
+}
+
+async fn preflight_post(State(state): Shared, headers: HeaderMap) -> Response {
+    state.vault_preflight(&headers, "POST")
+}
+
+async fn preflight_runs(State(state): Shared, headers: HeaderMap) -> Response {
+    let requested = headers.get(header::ACCESS_CONTROL_REQUEST_METHOD).and_then(|value| value.to_str().ok());
+    if requested.is_some_and(|method| method.eq_ignore_ascii_case("GET")) {
+        state.vault_preflight(&headers, "GET")
+    } else {
+        state.vault_preflight(&headers, "POST")
+    }
+}
+
+type ClaimSlotKey = (AccountId, String, String);
+
+fn claim_slot_lock(key: ClaimSlotKey) -> Arc<tokio::sync::Mutex<()>> {
+    static LOCKS: OnceLock<std::sync::Mutex<HashMap<ClaimSlotKey, Weak<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    let mut map = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    map.retain(|_, weak| weak.strong_count() > 0);
+    if let Some(existing) = map.get(&key).and_then(Weak::upgrade) {
+        return existing;
+    }
+    let lock = Arc::new(tokio::sync::Mutex::new(()));
+    map.insert(key, Arc::downgrade(&lock));
+    lock
+}
+
+fn conflict_response(code: &'static str, message: &'static str) -> Response {
+    (StatusCode::CONFLICT, Json(ApiErrorBody { code: code.to_owned(), message: message.to_owned() })).into_response()
+}
+
+fn require_valid_run_date(run_date: &str) -> Result<(), ApiError> {
+    KstDate::parse_yyyymmdd(run_date).map(|_| ()).ok_or_else(|| ApiError::invalid_request("실행 날짜 형식이 맞지 않습니다"))
 }
 
 fn lease_view(lease: &StoredLease) -> AccumulateLeaseView {
@@ -106,9 +175,117 @@ pub async fn revoke_remaining_leases(store: &Store, gateway: Option<&dyn Accumul
     Ok(revoked)
 }
 
-async fn runs(State(state): Shared, headers: HeaderMap) -> Result<Json<Vec<AccumulateRunRecord>>, ApiError> {
-    let (_, session) = state.session(&headers).await?;
-    Ok(Json(state.store.accumulate_runs(session.account, MAX_RUN_HISTORY).await?))
+async fn runs(State(state): Shared, headers: HeaderMap) -> Response {
+    let response = match runs_inner(&state, &headers).await {
+        Ok(records) => Json(records).into_response(),
+        Err(error) => error.into_response(),
+    };
+    state.vault_cors(&headers, response)
+}
+
+async fn runs_inner(state: &AppState, headers: &HeaderMap) -> Result<Vec<AccumulateRunRecord>, ApiError> {
+    state.require_optional_app_or_vault_origin(headers)?;
+    let (_, session) = state.session(headers).await?;
+    Ok(state.store.accumulate_runs(session.account, MAX_RUN_HISTORY).await?)
+}
+
+async fn claim_app_run(State(state): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    let response = match claim_app_run_inner(&state, &headers, &body).await {
+        Ok(reply) => reply,
+        Err(error) => error.into_response(),
+    };
+    state.vault_cors(&headers, response)
+}
+
+async fn claim_app_run_inner(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<Response, ApiError> {
+    state.require_app_or_vault_origin_json(headers)?;
+    let (_, session) = state.session(headers).await?;
+    let request: AppAccumulateClaimRequest = parse_body(body)?;
+    if request.origin != OrderAuditOrigin::App {
+        return Err(ApiError::invalid_request("앱 자리에서만 모으기 회차를 선점할 수 있습니다"));
+    }
+    require_valid_run_date(&request.run_date)?;
+    if request.plan.venue != OrderVenue::Krx {
+        return Err(ApiError::invalid_request("모으기 주문 거래소는 KRX여야 합니다"));
+    }
+    let document = state
+        .store
+        .document(session.account, DocumentKind::AccumulateRules, request.rule_id.as_str())
+        .await?
+        .filter(|doc| !doc.deleted)
+        .ok_or_else(ApiError::document_not_found)?;
+    let signed: SignedAccumulateRule = document
+        .body
+        .and_then(|value| serde_json::from_value(value).ok())
+        .ok_or_else(|| ApiError::invalid_request("모으기 규칙 형식이 맞지 않습니다"))?;
+    if signed.rule.id != request.rule_id {
+        return Err(ApiError::invalid_request("모으기 규칙이 맞지 않습니다"));
+    }
+    let now_ms = state.clock.now_ms();
+    if !signed.rule.active_at(now_ms) {
+        return Err(ApiError::invalid_request("만료된 모으기 규칙입니다"));
+    }
+    if signed.rule.order_for(&request.plan).is_err() {
+        return Err(ApiError::invalid_request("규칙 범위를 벗어난 모으기 계획입니다"));
+    }
+    let idempotency_key = signed.rule.run_key(&request.run_date).ok_or_else(|| ApiError::invalid_request("실행 날짜 형식이 맞지 않습니다"))?;
+
+    let slot = claim_slot_lock((session.account, request.rule_id.as_str().to_owned(), request.run_date.clone()));
+    let _guard = slot.lock().await;
+    if state.store.accumulate_run_recorded(session.account, request.rule_id.as_str(), &request.run_date).await? {
+        return Ok(conflict_response("already_recorded", "이 회차는 이미 실행 기록이 있습니다"));
+    }
+    if state.store.accumulate_claim(session.account, request.rule_id.as_str(), &request.run_date).await?.is_some() {
+        return Ok(conflict_response("already_claimed", "이 회차는 이미 선점되었습니다"));
+    }
+    let plan = state.store.claim_accumulate_run(session.account, request.rule_id.as_str(), &request.run_date, request.plan, None, now_ms).await?;
+    Ok(Json(AppAccumulateClaimReply { rule_id: request.rule_id, run_date: request.run_date, plan, idempotency_key }).into_response())
+}
+
+async fn record_app_run(State(state): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    let response = match record_app_run_inner(&state, &headers, &body).await {
+        Ok(reply) => reply,
+        Err(error) => error.into_response(),
+    };
+    state.vault_cors(&headers, response)
+}
+
+async fn record_app_run_inner(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<Response, ApiError> {
+    state.require_app_or_vault_origin_json(headers)?;
+    let (_, session) = state.session(headers).await?;
+    let request: AppAccumulateRunRequest = parse_body(body)?;
+    if request.origin != OrderAuditOrigin::App {
+        return Err(ApiError::invalid_request("앱 자리에서만 모으기 실행을 기록할 수 있습니다"));
+    }
+    require_valid_run_date(&request.run_date)?;
+
+    let slot = claim_slot_lock((session.account, request.rule_id.as_str().to_owned(), request.run_date.clone()));
+    let _guard = slot.lock().await;
+    let now_ms = state.clock.now_ms();
+    let record = AccumulateRunRecord { rule_id: request.rule_id, run_date: request.run_date, at_ms: now_ms, reply: request.reply };
+    if !state.store.record_accumulate_run(session.account, record.clone()).await? {
+        let existing = state
+            .store
+            .accumulate_runs(session.account, MAX_RUN_HISTORY)
+            .await?
+            .into_iter()
+            .find(|run| run.rule_id == record.rule_id && run.run_date == record.run_date);
+        if let Some(found) = existing.filter(|found| found.reply == record.reply) {
+            return Ok(Json(found).into_response());
+        }
+        return Ok(conflict_response("already_recorded", "이 회차는 이미 실행 기록이 있습니다"));
+    }
+    let device_key = session.device_key.map(|key| key.fingerprint());
+    state
+        .store
+        .append_audit(
+            session.account,
+            now_ms,
+            device_key,
+            AuditEvent::AccumulateRun { rule_id: record.rule_id.clone(), run_date: record.run_date.clone(), reply: record.reply.clone() },
+        )
+        .await?;
+    Ok(Json(record).into_response())
 }
 
 pub trait AccumulateMarket: Send + Sync {
