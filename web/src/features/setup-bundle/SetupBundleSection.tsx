@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { serverNow, useServerClock } from "../../stores/serverClock";
 import { Notice } from "../ui/Notice";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { readBundleFile } from "./codec";
@@ -38,10 +39,12 @@ function downloadJson(data: unknown, fileName: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
 function dateStamp(): string {
-  const now = new Date();
+  const kst = new Date(serverNow(useServerClock.getState().serverTimeOrigin) + KST_OFFSET_MS);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  return `${kst.getUTCFullYear()}${pad(kst.getUTCMonth() + 1)}${pad(kst.getUTCDate())}-${pad(kst.getUTCHours())}${pad(kst.getUTCMinutes())}${pad(kst.getUTCSeconds())}`;
 }
 
 export function SetupBundleSection() {
