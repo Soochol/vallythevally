@@ -6,6 +6,27 @@
 
 숫자 표기: **실측**이라고 적은 것만 잰 값이다. 나머지는 **추정**이고 3.4의 측정으로 확정한다.
 
+## 결정 기록(2026-12-07 사용자 확인)
+
+방향과 Q1~Q12의 권장안을 모두 승인했다. **구현 착수는 보류한다.** 같은 흐름의 클라우드 이전 설계(작업 `cloud-architecture`)가 나온 뒤 오케스트레이터가 착수 여부와 시점을 정한다. 그 설계가 이 구조를 바꿀 수 있다. 5.4의 `bolt.py plan` 선언은 그때까지 실행하지 않는다.
+
+| Q | 결정 |
+|---|---|
+| Q1 | 시세 노드를 서빙 프로세스에 넣는다(전용 런타임·리스너·감독). 통과선 M1~M3을 못 넘으면 넣지 않는다 |
+| Q2 | Caddy를 없애고 edge 모듈이 대신한다. 마지막 전환(X3) |
+| Q3 | 소켓 인계 + 종료 알림 흩뿌리기 + 장외 배포 + 웹만 바뀌면 재시작 없음. 두 세대 인계는 하지 않는다 |
+| Q4 | 코드는 public-open-sqlite store:3·guard:2와 operator-parity ops-api:4 통합 뒤 시작한다(겹침 수용 선언). 단 위 보류가 먼저다 |
+| Q5 | X2는 S4 착지·G4 뒤, X3은 X2 + 3거래일, 정리는 X3 + 5거래일. 서버 PC 전환은 하루에 하나 |
+| Q6 | 서버 PC 운영 변경은 X1 측정 / X2 / X3 / X4 네 묶음으로 미리 승인받고, X2만 실행 직전 다시 확인한다 |
+| Q7 | X3 때 사용자가 Cloudflare 대시보드에서 ingress 3줄을 바꾼다. 저장소에는 기대 ingress와 확인 스크립트를 둔다 |
+| Q8 | Caddy·Postgres 컨테이너 삭제 뒤 docker 데몬을 비활성한다(다른 용도가 없으면) |
+| Q9 | `tikk-api` 실행 파일은 지우고 `feed-hub` 실행 파일은 이음매로 남긴다 |
+| Q10 | 메모리 상한 첫 값 `MemoryHigh=5G`·`MemoryMax=6G`, X1 측정으로 확정 |
+| Q11 | G5(게이트웨이 코드 삭제)는 별도 작업으로 두고 seam:3 통합 뒤 지시한다 |
+| Q12 | 기존 트랙 수정 세 건 승인: SQLite store S4 touch-set에 `crates/api/src/serve.rs` 추가, 동시 접속 상한 300 구현은 seam:2가 맡음, 운영자 은퇴 infra-3의 `operator-retire check`가 유닛·env 이름을 인자로 받음 |
+
+실측 중 드러난 터널 실행 인자 문제는 오케스트레이터가 따로 처리한다.
+
 ## 0. 결론 (한 쪽)
 
 1. **목표 구조는 세 층이다.** 수집층(지금 그대로) / 서빙 프로세스 하나 `tikk-server` / 입구 `cloudflared` 하나. 서버 PC의 서빙 프로세스는 7개(vally-server, tikk-api, tikk-feed, tikk-gw, Caddy, Postgres, cloudflared)에서 2개(tikk-server, cloudflared)가 된다. docker는 서빙에서 빠진다.
@@ -374,6 +395,8 @@ seam-1 ─▶ seam-2 ─▶ seam-3
 
 ### 5.4 승인 뒤 오케스트레이터가 실행할 선언
 
+**아직 실행하지 않는다.** 클라우드 이전 설계가 나온 뒤 오케스트레이터가 착수를 정하면 그때 실행한다(결정 기록).
+
 ```
 python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task serving-consolidation \
   --land-after direct-feed-policy-opus \
@@ -423,6 +446,8 @@ python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task servin
 | X4 | 정리: Caddy 컨테이너 정지·삭제, 배포 설정 단계 교체, (Q8) docker 비활성 | 오케스트레이터, 승인 뒤 | 4.1의 10 |
 
 ### 5.6 결정 필요 질문
+
+Q1~Q11은 모두 권장안으로 닫혔다(맨 위 결정 기록). 아래는 그때의 질문과 대안 기록이다.
 
 - **[Q1] 시세 노드를 서빙 프로세스에 넣는다(전용 런타임·전용 리스너·모듈 감독).** 권장: 넣는다. 성능 이득은 없지만(3.1·3.2) 접속 제어가 정확해지고 유닛·env·배포가 하나가 되며, 통과선 M1~M3을 못 넘으면 넣지 않는다. 대안: 서빙을 둘로 둔다(`tikk-server` = api + 읽기, `tikk-feed`는 지금처럼 따로). 이 경우 배포 때 실시간이 안 끊기고 위험 R2·R3이 없지만 `AccountGate`를 내부 HTTP로 만들어야 하고 유닛이 둘이다.
 - **[Q2] Caddy를 없애고 edge 모듈이 대신한다.** 권장: 없앤다, 마지막 전환(X3)으로. 대안: Caddy 유지(이 작업에서 edge 트랙과 deploy:2가 빠져 10 PR이 되고, 홉 0.13ms와 docker가 남는다).
