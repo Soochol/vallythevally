@@ -1,0 +1,22 @@
+[Unit]
+Description=tikk api DB 로컬 연속 복제(Litestream)
+OnFailure=tikk-watch-alert@%n.service
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+
+[Service]
+Type=simple
+Environment=TIKK_API_DB_PATH=%h/vally-data/tikk-api/api.db
+Environment=TIKK_LITESTREAM_DIR=%h/vally-data/backups/tikk-api/replica
+EnvironmentFile=-%h/.config/vally/tikk-ops.env
+ExecStartPre=/usr/bin/test -f ${TIKK_API_DB_PATH}
+ExecStartPre=/usr/bin/install -d -m 700 ${TIKK_LITESTREAM_DIR}
+ExecStart=%h/.local/bin/litestream replicate -config %h/apps/vallythevally/deploy/multiuser/litestream.yml
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=60
+UMask=0077
+Nice=5
+
+[Install]
+WantedBy=default.target

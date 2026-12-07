@@ -1,9 +1,11 @@
+use crate::admission::{AccountWrite, Admission, GuardSettings};
+use crate::admission::signup::Entry;
 use crate::clock::Clock;
 use crate::config::ApiConfig;
 use crate::error::ApiError;
 use crate::idp::{AuthorizeParams, CodeGrant, IdpClient};
 use crate::secrets::{Secret, random_bytes, random_string, s256_challenge};
-use crate::store::{AccountSlot, CellSlot, DeviceBind, NewPendingLogin, PendingLoginSlot, SESSION_ABSOLUTE_SECONDS, SessionRecord, Store};
+use crate::store::{CellSlot, DeviceBind, NewPendingLogin, PendingLoginSlot, SESSION_ABSOLUTE_SECONDS, SessionRecord, Store};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, RETRY_AFTER, SET_COOKIE};
@@ -40,9 +42,14 @@ pub(crate) struct AppState {
     pub(crate) assist: crate::script_assist::Assist,
     connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
     reads: Option<Arc<shared_reads::Reads>>,
+    pub(crate) admission: Admission,
 }
 
 impl AppState {
+    pub(crate) fn configured_max_accounts(&self) -> u32 {
+        self.config.max_accounts
+    }
+
     pub(crate) fn cells(&self) -> crate::config::CellPlan {
         self.config.cells
     }
@@ -114,6 +121,14 @@ pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigne
 }
 
 pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras) -> Router {
+    router_admitting(config, store, signer, clock, extras, Admission::unlimited())
+}
+
+pub fn router_with_guard(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras, guard: GuardSettings) -> Router {
+    router_admitting(config, store, signer, clock, extras, Admission::limited(guard))
+}
+
+fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras, admission: Admission) -> Router {
     let Extras { reads, gateway, shutdown, assist, connector } = extras;
     let reads_router = reads.as_ref().map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
@@ -132,6 +147,7 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         assist,
         connector,
         reads,
+        admission,
     });
     crate::script_assist::spawn_sweeper(&state);
     let signed_in_reads = reads_router.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
@@ -161,14 +177,16 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         .merge(crate::heatmap_catalog::routes())
         .merge(crate::script_assist::routes())
         .merge(crate::ops::routes(state.clone()))
+        .merge(crate::admission::signup::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(axum::middleware::map_response(no_store))
-        .with_state(state);
-    match signed_in_reads {
+        .with_state(state.clone());
+    let routes = match signed_in_reads {
         Some(reads) => reads.method_not_allowed_fallback(|| async { server::shared_reads::method_not_allowed() }).layer(axum::middleware::map_response(no_store)).merge(app),
         None => app,
-    }
+    };
+    routes.layer(axum::middleware::from_fn_with_state(state, crate::admission::gate))
 }
 
 async fn accumulate_lease_gate(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -240,7 +258,7 @@ async fn server_mode(State(state): Shared) -> Json<server::public::ServerMode> {
 }
 
 async fn health(State(state): Shared) -> Response {
-    Json(serde_json::json!({ "gatewayScheduler": state.gateway.is_some(), "cells": state.cells().cells() })).into_response()
+    Json(serde_json::json!({ "gatewayScheduler": state.gateway.is_some(), "cells": state.cells().cells(), "storage": state.store.storage_stats() })).into_response()
 }
 
 async fn no_store(response: Response) -> Response {
@@ -341,7 +359,14 @@ impl AppState {
         response
     }
 
+    pub(crate) fn admit_write(&self, account: contract::ticket::AccountId, write: AccountWrite) -> Result<(), ApiError> {
+        self.admission.admit_write(account, write, self.clock.now_ms())
+    }
+
     pub(crate) fn require_internal(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        if self.admission.came_through_ingress(headers) {
+            return Err(ApiError::not_found());
+        }
         let Some(expected) = self.config.internal_token.as_ref() else { return Err(ApiError::not_found()) };
         if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), expected.expose()) {
             return Err(ApiError::unauthorized());
@@ -439,6 +464,7 @@ enum Refusal {
     Cancelled,
     IdpFailed,
     AccountLimit,
+    SignupPaused,
 }
 
 impl Refusal {
@@ -447,6 +473,7 @@ impl Refusal {
             Refusal::Cancelled => "cancelled",
             Refusal::IdpFailed => "idp_failed",
             Refusal::AccountLimit => "account_limit",
+            Refusal::SignupPaused => "signup_paused",
         }
     }
 }
@@ -464,12 +491,13 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
     } else if let Some(code) = query.get("code") {
         let grant = CodeGrant { code, state: idp_state, nonce: &pending.nonce, code_verifier: pending.idp_code_verifier.as_ref().map(Secret::expose), now_secs: now };
         match state.idp.identity(provider, grant).await {
-            Ok(identity) => match state.store.account_for_identity(provider, &identity.subject, now, state.config.max_accounts).await? {
-                AccountSlot::Existing(account) | AccountSlot::Created(account) => {
+            Ok(identity) => match crate::admission::signup::enter(&state, provider, &identity.subject, now).await? {
+                Entry::Account(account) => {
                     state.store.update_profile(account, identity.profile).await?;
                     Ok(account)
                 }
-                AccountSlot::Full => Err(Refusal::AccountLimit),
+                Entry::Full => Err(Refusal::AccountLimit),
+                Entry::Paused => Err(Refusal::SignupPaused),
             },
             Err(failure) => {
                 tracing::warn!(provider = provider.as_str(), reason = failure.0, "IdP 로그인 실패");
@@ -514,9 +542,10 @@ async fn connector_session(State(state): Shared, headers: HeaderMap) -> Result<R
         crate::connector::ConnectorFailure::Unavailable => ApiError::connector_unavailable(),
     })?;
     let now = state.clock.now_secs();
-    let account = match state.store.account_for_identity(identity.provider, &identity.subject, now, state.config.max_accounts).await? {
-        AccountSlot::Existing(account) | AccountSlot::Created(account) => account,
-        AccountSlot::Full => return Err(ApiError::account_limit()),
+    let account = match crate::admission::signup::enter(&state, identity.provider, &identity.subject, now).await? {
+        Entry::Account(account) => account,
+        Entry::Full => return Err(ApiError::account_limit()),
+        Entry::Paused => return Err(ApiError::signup_paused()),
     };
     let session = random_string(32);
     state.store.insert_session(&session, account, now).await?;
@@ -567,6 +596,7 @@ async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, Ap
 async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, record) = state.session(&headers).await?;
+    state.admit_write(record.account, AccountWrite::AccountDelete)?;
     crate::accumulate::revoke_actor(&state, record.account).await.map_err(|_| ApiError::gateway_unavailable())?;
     state.store.delete_account(record.account).await?;
     tracing::info!(account = %record.account.to_base64url(), "계정 삭제");

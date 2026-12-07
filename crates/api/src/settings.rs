@@ -1,5 +1,6 @@
 use crate::config::*;
 use crate::secrets::Secret;
+use crate::store::GroupCommit;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use std::collections::HashMap;
@@ -7,6 +8,7 @@ use std::net::SocketAddr;
 
 pub enum StoreSetting {
     Postgres(Secret),
+    Sqlite { path: std::path::PathBuf, group_commit: GroupCommit },
     Memory,
 }
 
@@ -27,6 +29,7 @@ pub struct Settings {
     pub scheduled_runs: ScheduledRuns,
     pub account_server: Option<server::account::AccountServerUrl>,
     pub assist: crate::script_assist::config::AssistConfig,
+    pub guard: crate::admission::GuardSettings,
 }
 
 pub struct OperatorKiwoomKey {
@@ -46,6 +49,28 @@ fn absolute(name: &str, value: &str) -> Result<std::path::PathBuf, ConfigError> 
 
 pub use service_env::parse_env_file;
 
+pub const MAX_DB_GROUP_WAIT_MILLIS: u64 = 20;
+
+fn group_commit(values: &HashMap<String, String>) -> Result<GroupCommit, ConfigError> {
+    let get = |name: &str| values.get(name).filter(|value| !value.is_empty()).map(String::as_str);
+    let wait = match get("TIKK_API_DB_GROUP_WAIT_MS") {
+        None => None,
+        Some(value) => Some(
+            value
+                .parse()
+                .ok()
+                .filter(|millis| *millis <= MAX_DB_GROUP_WAIT_MILLIS)
+                .ok_or_else(|| ConfigError(format!("TIKK_API_DB_GROUP_WAIT_MS는 0에서 {MAX_DB_GROUP_WAIT_MILLIS}까지의 정수여야 합니다")))?,
+        ),
+    };
+    match get("TIKK_API_DB_GROUP_COMMIT") {
+        None | Some("on") => Ok(GroupCommit::On { wait: std::time::Duration::from_millis(wait.unwrap_or(0)) }),
+        Some("off") if wait.is_none() => Ok(GroupCommit::Off),
+        Some("off") => Err(ConfigError("TIKK_API_DB_GROUP_WAIT_MS는 TIKK_API_DB_GROUP_COMMIT=off와 함께 쓰지 않습니다".into())),
+        Some(_) => Err(ConfigError("TIKK_API_DB_GROUP_COMMIT는 on 또는 off여야 합니다".into())),
+    }
+}
+
 impl Settings {
     pub fn from_values(values: &HashMap<String, String>) -> Result<Self, ConfigError> {
         let get = |name: &str| values.get(name).filter(|value| !value.is_empty());
@@ -57,11 +82,17 @@ impl Settings {
             .map_or("127.0.0.1:8790", String::as_str)
             .parse()
             .map_err(|_| ConfigError("TIKK_API_BIND를 읽을 수 없습니다".into()))?;
-        let store = match (get("TIKK_API_DATABASE_URL"), get("TIKK_API_DEV_MEMORY_STORE").map(String::as_str)) {
-            (Some(url), None) => StoreSetting::Postgres(Secret::new(url.clone())),
-            (None, Some("1")) => StoreSetting::Memory,
-            _ => return Err(ConfigError("TIKK_API_DATABASE_URL 하나만 주거나, 개발용으로 TIKK_API_DEV_MEMORY_STORE=1만 줍니다".into())),
+        let store = match (get("TIKK_API_DATABASE_URL"), get("TIKK_API_DB_PATH"), get("TIKK_API_DEV_MEMORY_STORE").map(String::as_str)) {
+            (Some(url), None, None) => StoreSetting::Postgres(Secret::new(url.clone())),
+            (None, Some(path), None) => StoreSetting::Sqlite { path: absolute("TIKK_API_DB_PATH", path)?, group_commit: group_commit(values)? },
+            (None, None, Some("1")) => StoreSetting::Memory,
+            _ => return Err(ConfigError("TIKK_API_DATABASE_URL과 TIKK_API_DB_PATH 중 하나만 주거나, 개발용으로 TIKK_API_DEV_MEMORY_STORE=1만 줍니다".into())),
         };
+        if !matches!(store, StoreSetting::Sqlite { .. })
+            && let Some(dependent) = ["TIKK_API_DB_GROUP_COMMIT", "TIKK_API_DB_GROUP_WAIT_MS"].into_iter().find(|name| get(name).is_some())
+        {
+            return Err(ConfigError(format!("{dependent}는 TIKK_API_DB_PATH와 함께 줍니다")));
+        }
         let ticket_seed: [u8; 32] = URL_SAFE_NO_PAD
             .decode(required("TIKK_API_TICKET_SEED")?)
             .ok()
@@ -214,6 +245,13 @@ impl Settings {
         }
         let account_server = get("TIKK_API_ACCOUNT_SERVER_URL").map(|value| server::account::AccountServerUrl::parse(value).map_err(|why| ConfigError(format!("TIKK_API_ACCOUNT_SERVER_URL: {why}")))).transpose()?;
         let assist = crate::script_assist::config::AssistConfig::from_values(values)?;
-        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, account_server, assist })
+        let guard = crate::admission::GuardSettings::from_values(values, bind)?;
+        if !guard.legal_ready && config.max_accounts >= crate::admission::signup::ACCOUNTS_NEEDING_LEGAL_NOTICE {
+            return Err(ConfigError(format!(
+                "TIKK_API_LEGAL_READY=1로 바꾸기 전에는 TIKK_API_MAX_ACCOUNTS를 {} 이상으로 둘 수 없습니다",
+                crate::admission::signup::ACCOUNTS_NEEDING_LEGAL_NOTICE
+            )));
+        }
+        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, account_server, assist, guard })
     }
 }

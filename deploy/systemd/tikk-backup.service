@@ -1,0 +1,12 @@
+[Unit]
+Description=tikk api DB 스냅샷과 암호화 원격 보관
+OnFailure=tikk-watch-alert@%n.service
+
+[Service]
+Type=oneshot
+Environment=TIKK_OFFSITE_CONFIG=%h/.config/vally/tikk-offsite
+EnvironmentFile=-%h/.config/vally/tikk-ops.env
+UMask=0077
+Nice=10
+TimeoutStartSec=30min
+ExecStart=%h/apps/vallythevally/deploy/backup api
