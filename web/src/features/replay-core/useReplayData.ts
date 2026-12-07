@@ -60,7 +60,7 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     metaQuery.data.coverage === "collected" &&
     (metaQuery.data.resolution === "minute_only" || metaQuery.data.spans.length === 0);
 
-  const replayDayQuery = useBookReplayDay(code, activeDate, { enabled: needsMinuteFallback });
+  const replayDayQuery = useBookReplayDay(code, activeDate, { enabled: needsMinuteFallback, isToday });
   const isArchive =
     metaQuery.data?.venueScope === "krx_archive" ||
     replayDayQuery.data?.venueScope === "krx_archive" ||
@@ -176,7 +176,9 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
 
   return {
     accessPending: accessQuery.isPending,
+    accessFailed: accessQuery.isError,
     available,
+    isIndex: stockCode === null,
     days,
     archiveDays,
     isArchive,
@@ -186,11 +188,14 @@ export function useReplayData(code: SymbolCode, requestedDate: string | null) {
     activeDate,
     today,
     isToday,
+    needsMinuteFallback,
     replayMeta: metaQuery.data ?? null,
     replayDay: replayDayQuery.data ?? null,
+    replayDayFetching: replayDayQuery.isFetching,
     replayPending,
     replayFailed,
     retryReplay: () => {
+      if (accessQuery.isError) void accessQuery.refetch();
       void metaQuery.refetch();
       if (needsMinuteFallback) void replayDayQuery.refetch();
     },

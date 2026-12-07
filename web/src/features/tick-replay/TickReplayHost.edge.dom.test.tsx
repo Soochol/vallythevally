@@ -479,4 +479,238 @@ describe("TickReplayHost 히스토리 경계와 useReplayData 조회 계약", ()
       failedView.client.clear();
     }
   });
+
+  test("F12: 당일 days=[]이고 meta가 day_not_collected이면 호가 창과 프로그램 창 모두 missing_day를 보인다", async () => {
+    stubFetch((call) => {
+      if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/days`) {
+        return { body: { symbol: SYMBOL, days: [] } };
+      }
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/meta`) {
+        return {
+          body: {
+            symbol: SYMBOL,
+            date: DATE,
+            coverage: "day_not_collected",
+            resolution: "tick",
+            spanMinutes: 5,
+            previousClose: null,
+            covered: [],
+            gapsMs: [],
+            spans: [],
+            minutes: [],
+          },
+        };
+      }
+      if (call.pathname === `/api/symbols/${SYMBOL}`) {
+        return { body: { code: SYMBOL, name: "삼성전자", market: "kospi", listed: true, kind: "stock", nxtEnabled: true } };
+      }
+      return { body: { symbol: SYMBOL, skippedRows: 0, points: [] } };
+    });
+
+    useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-25T10:00:00+09:00") - performance.now() });
+    const chart = prepareWorkspaceLayout();
+    const bookId = useLayoutStore.getState().openWindow("book", undefined, { link: chart.link })!;
+    const programId = useLayoutStore.getState().openWindow("program", undefined, { link: chart.link })!;
+    useSelectionStore.setState({ activeCell: chart.id });
+    useTickReplayStore.getState().start({
+      cellId: chart.id,
+      symbol: SYMBOL,
+      link: chart.link,
+      date: DATE,
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+
+    const view = renderWithProviders(
+      <>
+        <TickReplayHost />
+        <BookWindow id={bookId} />
+        <ProgramWindow id={programId} />
+      </>,
+    );
+    try {
+      await waitFor(() => {
+        const state = useTickReplayStore.getState().state;
+        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+      });
+      const state = useTickReplayStore.getState().state;
+      expect(state.kind).toBe("active");
+      if (state.kind !== "active" || state.load.kind !== "empty") return;
+      expect(state.load.edge).toEqual({
+        kind: "missing_day",
+        title: "이 날은 자료가 없습니다",
+        detail: null,
+      });
+      expect(state.load.programEdge).toEqual({
+        kind: "missing_day",
+        title: "이 날은 자료가 없습니다",
+        detail: null,
+      });
+      expect(screen.getByTestId("book-window").querySelector(".ui-state-title")?.textContent).toBe("이 날은 자료가 없습니다");
+      expect(screen.getByTestId("program-window").querySelector(".ui-state-title")?.textContent).toBe("이 날은 자료가 없습니다");
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("F16: meta가 minute_only 폴백을 지시했는데 book-replay가 미수집을 반환하면 loading에 고정되지 않고 empty로 전이한다", async () => {
+    stubFetch((call) => {
+      if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/days`) {
+        return { body: { symbol: SYMBOL, days: [DATE] } };
+      }
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay/meta`) {
+        return {
+          body: {
+            symbol: SYMBOL,
+            date: DATE,
+            coverage: "collected",
+            resolution: "minute_only",
+            spanMinutes: 5,
+            previousClose: 70_000,
+            covered: [[540, 545]],
+            gapsMs: [],
+            spans: [],
+            minutes: [],
+          },
+        };
+      }
+      if (call.pathname === `/api/symbols/${SYMBOL}/book-replay`) {
+        return {
+          body: {
+            symbol: SYMBOL,
+            date: DATE,
+            coverage: "day_not_collected",
+            previousClose: null,
+            covered: [],
+            books: [],
+            trades: [],
+          },
+        };
+      }
+      return { body: { bars: [], points: [] } };
+    });
+
+    useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-26T10:00:00+09:00") - performance.now() });
+    const chart = prepareWorkspaceLayout();
+    useTickReplayStore.getState().start({
+      cellId: chart.id,
+      symbol: SYMBOL,
+      link: chart.link,
+      date: DATE,
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+
+    const view = renderWithProviders(<TickReplayHost />);
+    try {
+      await waitFor(() => {
+        const state = useTickReplayStore.getState().state;
+        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+      });
+      const state = useTickReplayStore.getState().state;
+      expect(state.kind).toBe("active");
+      if (state.kind === "active") {
+        expect(state.load).toEqual({
+          kind: "empty",
+          edge: { kind: "missing_day", title: "이 날은 자료가 없습니다", detail: null },
+          programEdge: { kind: "missing_day", title: "이 날은 자료가 없습니다", detail: null },
+        });
+      }
+    } finally {
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("F18: access 실패·비활성이나 지수 종목으로 시작해도 loading에 고정되지 않고 error·empty로 전이한다", async () => {
+    useServerClock.setState({ serverTimeOrigin: Date.parse("2026-11-26T10:00:00+09:00") - performance.now() });
+    const chart = prepareWorkspaceLayout();
+
+    stubFetch((call) => {
+      if (call.pathname === "/api/book-replay/access") {
+        return {
+          status: 500,
+          body: { error: { code: "internal", message: "access failed", reason: null, retryAt: null, manualActionRequired: false } },
+        };
+      }
+      return { body: {} };
+    });
+    useTickReplayStore.getState().start({
+      cellId: chart.id,
+      symbol: SYMBOL,
+      link: chart.link,
+      date: DATE,
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+    const accessErrView = renderWithProviders(<TickReplayHost />);
+    try {
+      await waitFor(() => {
+        const state = useTickReplayStore.getState().state;
+        expect(state.kind === "active" && state.load.kind === "error").toBe(true);
+      });
+    } finally {
+      accessErrView.unmount();
+      accessErrView.client.clear();
+    }
+
+    stubFetch((call) => {
+      if (call.pathname === "/api/book-replay/access") return { body: { available: false } };
+      return { body: {} };
+    });
+    useTickReplayStore.getState().start({
+      cellId: chart.id,
+      symbol: SYMBOL,
+      link: chart.link,
+      date: DATE,
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+    const unavailableView = renderWithProviders(<TickReplayHost />);
+    try {
+      await waitFor(() => {
+        const state = useTickReplayStore.getState().state;
+        expect(state.kind === "active" && state.load.kind === "error").toBe(true);
+      });
+    } finally {
+      unavailableView.unmount();
+      unavailableView.client.clear();
+    }
+
+    stubFetch((call) => {
+      if (call.pathname === "/api/book-replay/access") return { body: { available: true } };
+      return { body: {} };
+    });
+    const indexSymbol = "IDX:001" as SymbolCode;
+    useLayoutStore.getState().setSymbol(chart.id, { code: indexSymbol });
+    useTickReplayStore.getState().start({
+      cellId: chart.id,
+      symbol: indexSymbol,
+      link: chart.link,
+      date: DATE,
+      start: { kind: "dayStart" },
+      autoPlay: false,
+    });
+    const indexView = renderWithProviders(<TickReplayHost />);
+    try {
+      await waitFor(() => {
+        const state = useTickReplayStore.getState().state;
+        expect(state.kind === "active" && state.load.kind === "empty").toBe(true);
+      });
+      const state = useTickReplayStore.getState().state;
+      if (state.kind === "active") {
+        expect(state.load).toEqual({
+          kind: "empty",
+          edge: NO_SYMBOL_DATA_EDGE,
+          programEdge: NO_SYMBOL_DATA_EDGE,
+        });
+      }
+    } finally {
+      indexView.unmount();
+      indexView.client.clear();
+    }
+  });
 });
