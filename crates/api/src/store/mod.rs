@@ -1,4 +1,5 @@
 pub mod ai;
+mod account_closure_sqlite;
 mod ai_memory;
 mod ai_pg;
 mod ai_sqlite;
@@ -14,6 +15,7 @@ mod order_intents_pg;
 mod order_intents_sqlite;
 mod postgres;
 mod sqlite;
+mod sqlite_stats;
 mod sqlite_writer;
 
 use crate::config::CellPlan;
@@ -42,6 +44,7 @@ pub use memory::MemoryStore;
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
 pub use postgres::PgStore;
 pub use sqlite::SqliteStore;
+pub use sqlite_stats::{Histogram, StorageStats};
 pub use sqlite_writer::GroupCommit;
 
 pub const PENDING_LOGIN_SECONDS: i64 = 10 * 60;
@@ -452,6 +455,13 @@ impl Store {
 
     pub async fn sqlite(path: &std::path::Path, group_commit: GroupCommit) -> Result<Store, sqlx::Error> {
         SqliteStore::open(path, group_commit).await.map(Store::Sqlite)
+    }
+
+    pub fn storage_stats(&self) -> Option<StorageStats> {
+        match self {
+            Store::Memory(_) | Store::Postgres(_) => None,
+            Store::Sqlite(store) => Some(store.stats()),
+        }
     }
 
     pub async fn account_count(&self) -> Result<i64, sqlx::Error> {

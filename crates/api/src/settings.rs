@@ -29,6 +29,7 @@ pub struct Settings {
     pub scheduled_runs: ScheduledRuns,
     pub account_server: Option<server::account::AccountServerUrl>,
     pub assist: crate::script_assist::config::AssistConfig,
+    pub guard: crate::admission::GuardSettings,
 }
 
 pub struct OperatorKiwoomKey {
@@ -230,6 +231,7 @@ impl Settings {
         }
         let account_server = get("TIKK_API_ACCOUNT_SERVER_URL").map(|value| server::account::AccountServerUrl::parse(value).map_err(|why| ConfigError(format!("TIKK_API_ACCOUNT_SERVER_URL: {why}")))).transpose()?;
         let assist = crate::script_assist::config::AssistConfig::from_values(values)?;
-        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, account_server, assist })
+        let guard = crate::admission::GuardSettings::from_values(values, bind)?;
+        Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, account_server, assist, guard })
     }
 }

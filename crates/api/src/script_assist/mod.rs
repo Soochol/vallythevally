@@ -1,6 +1,7 @@
 pub mod breaker;
 pub mod config;
 pub mod ledger;
+mod limits;
 
 use crate::app::{AppState, Shared, parse_body};
 use crate::clock::Clock;
@@ -10,6 +11,7 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use contract::ticket::AccountId;
 use axum::routing::get;
 use axum::{Json, Router};
 use breaker::{Breaker, Guarded};
@@ -70,6 +72,15 @@ impl Assist {
     fn paused_until(&self) -> Option<KstTime> {
         self.breaker.paused_until_secs().map(KstTime::from_unix)
     }
+
+    async fn opens_at(&self, state: &AppState, account: AccountId) -> Result<Option<KstTime>, ApiError> {
+        if self.config.min_account_age_secs == 0 {
+            return Ok(None);
+        }
+        let created_at = state.store.account_created_at(account).await?.ok_or_else(ApiError::unauthorized)?;
+        let opens_at = created_at.saturating_add(self.config.min_account_age_secs);
+        Ok((state.clock.now_secs() < opens_at).then(|| KstTime::from_unix(opens_at)))
+    }
 }
 
 pub(crate) fn spawn_sweeper(state: &Arc<AppState>) {
@@ -96,16 +107,16 @@ pub(crate) fn spawn_sweeper(state: &Arc<AppState>) {
 }
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
-    Router::new().route("/api/script/assist", get(status).post(assist)).route_layer(DefaultBodyLimit::max(BODY_LIMIT))
+    Router::new().route("/api/script/assist", get(status).post(assist)).route_layer(DefaultBodyLimit::max(BODY_LIMIT)).merge(limits::routes())
 }
 
-async fn quota_key_of(state: &AppState, headers: &HeaderMap) -> Result<QuotaKey, ApiError> {
+async fn quota_key_of(state: &AppState, headers: &HeaderMap) -> Result<(AccountId, QuotaKey), ApiError> {
     let (_, session) = state.session(headers).await?;
     let key = state.store.ai_quota_key_of(session.account).await.map_err(|error| {
         tracing::error!(%error, "AI 한도 키를 읽지 못했습니다");
         ApiError::internal()
     })?;
-    key.map(quota_key_text).ok_or_else(ApiError::unauthorized)
+    key.map(|key| (session.account, quota_key_text(key))).ok_or_else(ApiError::unauthorized)
 }
 
 fn clock_of(state: &AppState) -> AssistClock {
@@ -114,7 +125,7 @@ fn clock_of(state: &AppState) -> AssistClock {
 }
 
 async fn status(State(state): Shared, headers: HeaderMap) -> Result<Json<ScriptAssistStatus>, ApiError> {
-    let key = quota_key_of(&state, &headers).await?;
+    let (_, key) = quota_key_of(&state, &headers).await?;
     let assist = &state.assist;
     let ledger = assist.ledger(&state);
     let now = clock_of(&state)();
@@ -133,11 +144,14 @@ fn refused(code: RefusalCode, message: &str, retry_at: Option<KstTime>) -> Respo
 
 async fn assist(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
-    let key = quota_key_of(&state, &headers).await?;
+    let (account, key) = quota_key_of(&state, &headers).await?;
     let request: ScriptAssistRequest = parse_body(&body)?;
     let assist = &state.assist;
     if !assist.service.enabled() {
         return Ok(refused(RefusalCode::AiDisabled, "AI 보조가 꺼져 있습니다", None));
+    }
+    if let Some(opens_at) = assist.opens_at(&state, account).await? {
+        return Ok(refused(RefusalCode::AiBlocked, "가입한 지 24시간이 지나면 AI 보조를 쓸 수 있습니다", Some(opens_at)));
     }
     if let Some(until) = assist.paused_until() {
         return Ok(refused(RefusalCode::AiUpstreamPaused, "AI 서버가 붐벼 잠시 쉽니다. 내 사용량은 줄지 않았습니다", Some(until)));

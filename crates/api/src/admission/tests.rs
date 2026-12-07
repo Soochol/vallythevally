@@ -1,0 +1,427 @@
+use super::*;
+use crate::clock::ManualClock;
+use crate::config::{ApiConfig, CellPlan, GatewayTickets, GoogleConfig, IdpUrl, PublicUrl};
+use crate::connector::{ConnectorFailure, ConnectorFuture, ConnectorIdentity, ConnectorVerifier};
+use crate::script_assist::Assist;
+use crate::script_assist::config::{AssistConfig, PUBLIC_DAY_CALLS, PUBLIC_MIN_ACCOUNT_AGE_SECS, PUBLIC_MONTH_CALLS};
+use crate::secrets::Secret;
+use crate::store::{GroupCommit, Store};
+use account_server::fake_idp::{ClientCredentials, FakeIdp};
+use contract::session::LoginProvider;
+use contract::ticket::TicketSigner;
+use futures_util::future::BoxFuture;
+use serde_json::{Value, json};
+use server::script_assist::pricing::TokenUse;
+use server::script_assist::provider::{Answer, Provider, ProviderFailure, Reply};
+use std::collections::HashSet;
+use std::sync::Arc;
+
+const START_MS: i64 = 1_800_000_000_000;
+const TOKEN: &str = "synthetic-internal-token-0123456789abcdef";
+const VAULT: &str = "https://vault.tikk.test";
+const IP_HEADER: &str = "cf-connecting-ip";
+
+struct SubjectIsToken;
+
+impl ConnectorVerifier for SubjectIsToken {
+    fn verify<'a>(&'a self, token: &'a str) -> ConnectorFuture<'a> {
+        Box::pin(async move {
+            if token.is_empty() {
+                return Err(ConnectorFailure::Rejected);
+            }
+            Ok(ConnectorIdentity { provider: LoginProvider::Google, subject: token.to_owned() })
+        })
+    }
+}
+
+struct Server {
+    base: String,
+    clock: Arc<ManualClock>,
+    store: Store,
+    idp: FakeIdp,
+    http: reqwest::Client,
+    _folder: tempfile::TempDir,
+}
+
+struct AlwaysAnswers;
+
+impl Provider for AlwaysAnswers {
+    fn ask<'a>(&'a self, _body: &'a Value) -> BoxFuture<'a, Result<Reply, ProviderFailure>> {
+        Box::pin(async move {
+            let source = "strategy(\"고친 전략\")\nbuy(when=close > open)\nstop_loss(10)\n";
+            Ok(Reply { answer: Answer::Code(source.to_owned()), tokens: TokenUse { input: 10, cache_read: 0, cache_write: 0, output: 10 }, model: None })
+        })
+    }
+}
+
+fn assist_after_a_day(clock: Arc<ManualClock>) -> Assist {
+    let mut config = AssistConfig::default();
+    config.settings.key = Some(server::config::Secret::new("sk-ant-synthetic".to_owned()));
+    config.settings.min_interval_secs = 0;
+    config.min_account_age_secs = PUBLIC_MIN_ACCOUNT_AGE_SECS;
+    Assist::with_provider(config, Some(Arc::new(AlwaysAnswers)), clock)
+}
+
+async fn server(guard: Option<GuardSettings>) -> Server {
+    let idp_clock = Arc::new(account_server::ManualClock::new(account_server::UnixSeconds(START_MS / 1000)));
+    let idp = FakeIdp::start(ClientCredentials { id: "google-client".into(), secret: "google-secret".into() }, ClientCredentials { id: "naver-client".into(), secret: "naver-secret".into() }, idp_clock).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let config = ApiConfig {
+        public_url: PublicUrl::parse(&base).unwrap(),
+        google: Some(GoogleConfig {
+            client_id: "google-client".into(),
+            client_secret: Secret::new("google-secret"),
+            authorize_url: IdpUrl::parse(&idp.url("/google/authorize")).unwrap(),
+            token_url: IdpUrl::parse(&idp.url("/google/token")).unwrap(),
+        }),
+        naver: None,
+        cells: CellPlan::new(1, 10).unwrap(),
+        max_accounts: 10,
+        pending_login_limit: 100,
+        vault_origin: Some(VAULT.to_owned()),
+        internal_token: Some(Secret::new(TOKEN)),
+        catalog_editors: HashSet::new(),
+        catalog_token: None,
+        accumulate: crate::settings::ScheduledRuns::Off,
+        gateway_tickets: GatewayTickets::On,
+    };
+    let scratch = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let folder = tempfile::Builder::new().prefix("api-admission-").tempdir_in(scratch).unwrap();
+    let store = Store::sqlite(&folder.path().join("api.db"), GroupCommit::On { wait: std::time::Duration::ZERO }).await.unwrap();
+    let clock = Arc::new(ManualClock::new(START_MS));
+    let signer = TicketSigner::from_seed(&[7; 32]).unwrap();
+    let extras = crate::Extras { reads: None, gateway: None, shutdown: tokio::sync::watch::channel(false).1, assist: assist_after_a_day(clock.clone()), connector: Some(Arc::new(SubjectIsToken)) };
+    let app = match guard {
+        Some(guard) => crate::router_with_guard(config, store.clone(), signer, clock.clone(), extras, guard),
+        None => crate::router_with_assist(config, store.clone(), signer, clock.clone(), extras),
+    };
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let http = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+    Server { base, clock, store, idp, http, _folder: folder }
+}
+
+fn behind_ingress(legal_ready: bool) -> GuardSettings {
+    GuardSettings { client_ip_header: Some(HeaderName::from_static(IP_HEADER)), legal_ready }
+}
+
+impl Server {
+    fn request(&self, method: Method, path: &str) -> reqwest::RequestBuilder {
+        self.http.request(method, format!("{}{path}", self.base))
+    }
+
+    async fn app_login(&self, subject: &str) -> reqwest::Response {
+        self.request(Method::POST, "/v1/session/connector").bearer_auth(subject).send().await.unwrap()
+    }
+
+    async fn cookie(&self, subject: &str) -> String {
+        let response = self.app_login(subject).await;
+        assert_eq!(response.status(), 200);
+        let body: Value = response.json().await.unwrap();
+        format!("tikk_session={}", body["sessionToken"].as_str().unwrap())
+    }
+
+    async fn account(&self, cookie: &str) -> AccountId {
+        let body: Value = self.request(Method::GET, "/v1/session").header("cookie", cookie).send().await.unwrap().json().await.unwrap();
+        AccountId::from_base64url(body["account"].as_str().unwrap()).unwrap()
+    }
+
+    async fn write(&self, method: Method, path: &str, cookie: &str, origin: &str) -> reqwest::Response {
+        self.request(method, path).header("cookie", cookie).header("origin", origin).header("content-type", "application/json").body("{}").send().await.unwrap()
+    }
+
+    async fn statuses(&self, count: usize, method: Method, path: &str, cookie: &str) -> Vec<u16> {
+        let mut statuses = Vec::new();
+        for _ in 0..count {
+            statuses.push(self.write(method.clone(), path, cookie, &self.base).await.status().as_u16());
+        }
+        statuses
+    }
+
+    async fn operator(&self, body: Value) -> reqwest::Response {
+        self.request(Method::POST, "/internal/v1/signup").bearer_auth(TOKEN).body(body.to_string()).send().await.unwrap()
+    }
+
+    async fn signup_view(&self) -> Value {
+        self.request(Method::GET, "/internal/v1/signup").bearer_auth(TOKEN).send().await.unwrap().json().await.unwrap()
+    }
+
+    async fn web_login_landing(&self, subject: &str) -> String {
+        self.idp.set_subject(subject);
+        let start = self.request(Method::GET, "/v1/auth/google/start").send().await.unwrap();
+        let cookie = start.headers()["set-cookie"].to_str().unwrap().split(';').next().unwrap().to_owned();
+        let authorize = start.headers()["location"].to_str().unwrap().to_owned();
+        let consent = self.http.get(authorize).send().await.unwrap();
+        let callback = consent.headers()["location"].to_str().unwrap().to_owned();
+        let done = self.http.get(callback).header("cookie", cookie).send().await.unwrap();
+        done.headers()["location"].to_str().unwrap().to_owned()
+    }
+
+    async fn ask(&self, cookie: &str) -> (u16, Value) {
+        let body = json!({"source": "strategy(\"지금\")\nbuy(when=close > open)\n", "sentence": "손절 10%", "mode": "edit"}).to_string();
+        let response = self.request(Method::POST, "/api/script/assist").header("cookie", cookie).header("origin", &self.base).header("content-type", "application/json").body(body).send().await.unwrap();
+        let status = response.status().as_u16();
+        let text = response.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    async fn set_ai_limits(&self, body: Value) -> reqwest::Response {
+        self.request(Method::POST, "/internal/v1/ai/limits").bearer_auth(TOKEN).body(body.to_string()).send().await.unwrap()
+    }
+
+    async fn visit_as(&self, path: &str, address: &str) -> reqwest::Response {
+        self.request(Method::GET, path).header(IP_HEADER, address).send().await.unwrap()
+    }
+}
+
+async fn code_of(response: reqwest::Response) -> (u16, String) {
+    let status = response.status().as_u16();
+    let body: Value = response.json().await.unwrap();
+    (status, body["code"].as_str().unwrap_or_default().to_owned())
+}
+
+fn limited_after(statuses: &[u16], allowed: usize) {
+    assert!(statuses[..allowed].iter().all(|status| *status != 429), "{statuses:?}");
+    assert!(statuses[allowed..].iter().all(|status| *status == 429), "{statuses:?}");
+}
+
+#[tokio::test]
+async fn pausing_signup_refuses_new_accounts_and_keeps_existing_ones() {
+    let server = server(None).await;
+    server.cookie("alice").await;
+    assert_eq!(server.operator(json!({"signup": "paused"})).await.status(), 200);
+    assert_eq!(code_of(server.app_login("bob").await).await, (403, "signup_paused".to_owned()));
+    assert_eq!(server.app_login("alice").await.status(), 200);
+    assert_eq!(server.web_login_landing("carol").await, format!("{}/?login=error&reason=signup_paused", server.base));
+    assert_eq!(server.web_login_landing("alice").await, format!("{}/", server.base));
+    assert_eq!(server.operator(json!({"signup": "open"})).await.status(), 200);
+    assert_eq!(server.app_login("bob").await.status(), 200);
+}
+
+#[tokio::test]
+async fn the_stored_cap_overrides_the_configured_one_until_it_is_cleared() {
+    let server = server(None).await;
+    assert_eq!(server.signup_view().await, json!({"signup": "open", "maxAccounts": 10, "accounts": 0, "legalReady": false}));
+    server.cookie("alice").await;
+    assert_eq!(server.operator(json!({"maxAccounts": 1})).await.status(), 200);
+    assert_eq!(code_of(server.app_login("bob").await).await, (403, "account_limit".to_owned()));
+    assert_eq!(server.web_login_landing("bob").await, format!("{}/?login=error&reason=account_limit", server.base));
+    server.operator(json!({"signup": "paused"})).await;
+    assert_eq!(server.signup_view().await, json!({"signup": "paused", "maxAccounts": 1, "accounts": 1, "legalReady": false}));
+    server.operator(json!({"signup": "open", "maxAccounts": null})).await;
+    assert_eq!(server.signup_view().await["maxAccounts"], 10);
+    assert_eq!(server.app_login("bob").await.status(), 200);
+}
+
+#[tokio::test]
+async fn the_cap_stays_under_a_hundred_until_the_legal_notice_is_filled_in() {
+    let unready = server(None).await;
+    assert_eq!(code_of(unready.operator(json!({"maxAccounts": 100})).await).await, (409, "legal_not_ready".to_owned()));
+    assert_eq!(unready.signup_view().await["maxAccounts"], 10);
+    assert_eq!(unready.operator(json!({"maxAccounts": 99})).await.status(), 200);
+    assert_eq!(code_of(unready.operator(json!({"signup": "closed"})).await).await, (400, "invalid_request".to_owned()));
+    assert_eq!(code_of(unready.operator(json!({"cap": 5})).await).await, (400, "invalid_request".to_owned()));
+    let ready = server(Some(behind_ingress(true))).await;
+    assert_eq!(ready.operator(json!({"maxAccounts": 1000})).await.status(), 200);
+    assert_eq!(ready.signup_view().await["maxAccounts"], 1000);
+}
+
+#[tokio::test]
+async fn the_signup_route_needs_the_internal_token_and_does_not_answer_through_the_ingress() {
+    let server = server(Some(behind_ingress(false))).await;
+    assert_eq!(server.request(Method::GET, "/internal/v1/signup").send().await.unwrap().status(), 401);
+    assert_eq!(server.request(Method::POST, "/internal/v1/signup").bearer_auth("wrong").body("{}").send().await.unwrap().status(), 401);
+    let tunneled = server.request(Method::POST, "/internal/v1/signup").bearer_auth(TOKEN).header(IP_HEADER, "203.0.113.9").body("{}").send().await.unwrap();
+    assert_eq!(tunneled.status(), 404);
+}
+
+#[tokio::test]
+async fn creating_an_account_records_the_terms_version_once() {
+    let server = server(None).await;
+    let cookie = server.cookie("alice").await;
+    let account = server.account(&cookie).await;
+    let accepted = server.store.terms_acceptance(account).await.unwrap().unwrap();
+    assert_eq!((accepted.version.as_str(), accepted.accepted_at), (signup::TERMS_VERSION, START_MS / 1000));
+    server.clock.advance_ms(60_000);
+    server.cookie("alice").await;
+    assert_eq!(server.store.terms_acceptance(account).await.unwrap().unwrap(), accepted);
+    assert_eq!(server.web_login_landing("bob").await, format!("{}/", server.base));
+    assert_eq!(server.store.account_count().await.unwrap(), 2);
+}
+
+#[tokio::test]
+async fn login_start_and_callback_are_limited_per_client_address() {
+    let server = server(Some(behind_ingress(false))).await;
+    for _ in 0..10 {
+        assert_eq!(server.visit_as("/v1/auth/google/start", "203.0.113.1").await.status(), 302);
+    }
+    let refused = server.visit_as("/v1/session/google/start", "203.0.113.1").await;
+    assert_eq!(refused.status(), 429);
+    assert_eq!(refused.headers()["retry-after"], "6");
+    assert_eq!(refused.headers()["cache-control"], "no-store");
+    assert!(refused.text().await.unwrap().contains("요청이 너무 잦습니다"));
+    assert_eq!(server.visit_as("/v1/auth/google/start", "203.0.113.2").await.status(), 302);
+    for _ in 0..10 {
+        assert_eq!(server.visit_as("/v1/auth/google/callback", "203.0.113.1").await.status(), 400);
+    }
+    assert_eq!(server.visit_as("/v1/auth/google/callback", "203.0.113.1").await.status(), 429);
+    assert_eq!(server.request(Method::GET, "/v1/auth/google/start").send().await.unwrap().status(), 302, "헤더 없는 루프백 호출은 IP 한도가 없다");
+    server.clock.advance_ms(6_000);
+    assert_eq!(server.visit_as("/v1/auth/google/start", "203.0.113.1").await.status(), 302);
+}
+
+#[tokio::test]
+async fn every_request_from_one_address_shares_a_per_second_budget() {
+    let server = server(Some(behind_ingress(false))).await;
+    for _ in 0..50 {
+        assert_eq!(server.visit_as("/v1/ticket-key", "2001:db8::1").await.status(), 200);
+    }
+    let refused = server.visit_as("/no-such-route", "2001:db8::1").await;
+    assert_eq!(refused.headers()["retry-after"], "1");
+    assert_eq!(code_of(refused).await, (429, "rate_limited".to_owned()));
+    assert_eq!(server.visit_as("/v1/ticket-key", "203.0.113.5").await.status(), 200);
+    server.clock.advance_ms(20);
+    assert_eq!(server.visit_as("/v1/ticket-key", "2001:db8::1").await.status(), 200);
+}
+
+#[tokio::test]
+async fn each_kind_of_account_write_has_its_own_budget() {
+    let server = server(Some(GuardSettings::default())).await;
+    let alice = server.cookie("alice").await;
+    limited_after(&server.statuses(31, Method::PUT, "/v1/documents/layouts/one", &alice).await, 30);
+    limited_after(&server.statuses(7, Method::PUT, "/v1/vault-blob", &alice).await, 6);
+    limited_after(&server.statuses(13, Method::POST, "/v1/key-owners/claim", &alice).await, 12);
+    let mut orders = server.statuses(25, Method::POST, "/v1/orders/intent", &alice).await;
+    orders.extend(server.statuses(26, Method::POST, "/v1/orders/result", &alice).await);
+    limited_after(&orders, 50);
+    assert!(!server.statuses(1, Method::POST, "/v1/key-owners/beat", &alice).await.contains(&429));
+    assert_eq!(server.request(Method::GET, "/v1/documents/layouts").header("cookie", &alice).send().await.unwrap().status(), 200);
+    let bob = server.cookie("bob").await;
+    assert_ne!(server.statuses(1, Method::PUT, "/v1/documents/layouts/one", &bob).await, [429]);
+    server.clock.advance_ms(200);
+    limited_after(&server.statuses(2, Method::PUT, "/v1/documents/layouts/one", &alice).await, 1);
+}
+
+#[tokio::test]
+async fn account_deletion_attempts_are_limited_per_hour() {
+    let server = server(Some(GuardSettings::default())).await;
+    let alice = server.cookie("alice").await;
+    let mut statuses = Vec::new();
+    for _ in 0..4 {
+        statuses.push(server.request(Method::DELETE, "/v1/account").header("cookie", &alice).header("origin", &server.base).send().await.unwrap().status().as_u16());
+    }
+    assert_eq!(statuses, [415, 415, 415, 429]);
+}
+
+#[tokio::test]
+async fn a_foreign_origin_spends_nothing_and_the_vault_origin_can_read_its_refusal() {
+    let server = server(Some(GuardSettings::default())).await;
+    let alice = server.cookie("alice").await;
+    for _ in 0..60 {
+        assert_eq!(server.write(Method::POST, "/v1/orders/intent", &alice, "https://evil.example").await.status(), 403);
+    }
+    for _ in 0..50 {
+        assert_ne!(server.write(Method::POST, "/v1/orders/intent", &alice, VAULT).await.status(), 429);
+    }
+    let refused = server.write(Method::POST, "/v1/orders/intent", &alice, VAULT).await;
+    assert_eq!(refused.headers()["access-control-allow-origin"], VAULT);
+    assert_eq!(code_of(refused).await, (429, "rate_limited".to_owned()));
+}
+
+#[tokio::test]
+async fn the_router_without_guard_settings_limits_nothing() {
+    let server = server(None).await;
+    let alice = server.cookie("alice").await;
+    assert!(!server.statuses(40, Method::PUT, "/v1/documents/layouts/one", &alice).await.contains(&429));
+}
+
+#[tokio::test]
+async fn the_assist_opens_a_day_after_the_account_was_created() {
+    let server = server(None).await;
+    let cookie = server.cookie("alice").await;
+    let (status, refused) = server.ask(&cookie).await;
+    assert_eq!((status, refused["code"].as_str(), refused["retryAt"].as_str()), (403, Some("ai_blocked"), Some("2027-01-16T17:00:00+09:00")), "{refused}");
+    assert!(refused["message"].as_str().unwrap().contains("24시간"));
+    server.clock.advance_ms(PUBLIC_MIN_ACCOUNT_AGE_SECS * 1000 - 1000);
+    let cookie = server.cookie("alice").await;
+    assert_eq!(server.ask(&cookie).await.0, 403);
+    server.clock.advance_ms(1000);
+    assert_eq!(server.ask(&cookie).await.0, 200);
+}
+
+#[tokio::test]
+async fn an_operator_overrides_one_accounts_assist_limits() {
+    let server = server(None).await;
+    let cookie = server.cookie("alice").await;
+    let account = server.account(&cookie).await.to_base64url();
+    server.clock.advance_ms(PUBLIC_MIN_ACCOUNT_AGE_SECS * 1000);
+    let cookie = server.cookie("alice").await;
+    assert_eq!(server.set_ai_limits(json!({"account": account, "tier": "blocked"})).await.status(), 204);
+    let (status, refused) = server.ask(&cookie).await;
+    assert_eq!((status, refused["code"].as_str()), (403, Some("ai_blocked")), "{refused}");
+    assert_eq!(server.set_ai_limits(json!({"account": account, "tier": "plus", "dayCalls": 1})).await.status(), 204);
+    assert_eq!(server.ask(&cookie).await.0, 200);
+    let (status, refused) = server.ask(&cookie).await;
+    assert_eq!((status, refused["code"].as_str(), refused["scope"].as_str()), (429, Some("ai_quota_exceeded"), Some("dayCalls")), "{refused}");
+    assert_eq!(server.set_ai_limits(json!({"account": account, "tier": "free"})).await.status(), 204);
+    assert_eq!(server.ask(&cookie).await.0, 200);
+}
+
+#[tokio::test]
+async fn the_assist_limit_route_refuses_strangers_and_unknown_accounts() {
+    let server = server(Some(behind_ingress(false))).await;
+    let nobody = AccountId::from_bytes([9; 16]).to_base64url();
+    assert_eq!(code_of(server.set_ai_limits(json!({"account": nobody, "tier": "free"})).await).await, (404, "account_not_found".to_owned()));
+    assert_eq!(code_of(server.set_ai_limits(json!({"account": nobody, "tier": "gold"})).await).await, (400, "invalid_request".to_owned()));
+    assert_eq!(code_of(server.set_ai_limits(json!({"account": "x", "tier": "free"})).await).await, (400, "invalid_request".to_owned()));
+    assert_eq!(server.request(Method::POST, "/internal/v1/ai/limits").body("{}").send().await.unwrap().status(), 401);
+    let tunneled = server.request(Method::POST, "/internal/v1/ai/limits").bearer_auth(TOKEN).header(IP_HEADER, "203.0.113.9").body("{}").send().await.unwrap();
+    assert_eq!(tunneled.status(), 404);
+}
+
+#[test]
+fn a_keyed_server_starts_with_the_public_assist_policy() {
+    let values = |pairs: &[(&str, &str)]| pairs.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect::<HashMap<_, _>>();
+    let public = AssistConfig::from_values(&values(&[("TIKK_API_ANTHROPIC_API_KEY", "sk-ant-synthetic")])).unwrap();
+    assert_eq!((public.settings.limits.day_calls, public.settings.limits.month_calls), (PUBLIC_DAY_CALLS, PUBLIC_MONTH_CALLS));
+    assert_eq!((public.min_account_age_secs, public.daily_budget_micros), (86_400, 10_000_000));
+    let raised = AssistConfig::from_values(&values(&[("TIKK_API_ANTHROPIC_API_KEY", "sk-ant-synthetic"), ("TIKK_API_AI_DAY_CALLS", "20")])).unwrap();
+    assert_eq!(raised.settings.limits.day_calls, 20);
+}
+
+#[test]
+fn only_the_named_writes_and_login_routes_are_classified() {
+    assert_eq!(AccountWrite::of(&Method::PATCH, "/v1/documents/layouts/a"), Some(AccountWrite::Document));
+    assert_eq!(AccountWrite::of(&Method::DELETE, "/v1/vault-blob"), Some(AccountWrite::Vault));
+    assert_eq!(AccountWrite::of(&Method::DELETE, "/v1/account"), Some(AccountWrite::AccountDelete));
+    for (method, path) in [(Method::GET, "/v1/vault-blob"), (Method::OPTIONS, "/v1/orders/intent"), (Method::POST, "/v1/orders/send-started"), (Method::POST, "/internal/v1/key-owners/claim"), (Method::GET, "/v1/documents/layouts/a")] {
+        assert_eq!(AccountWrite::of(&method, path), None, "{method} {path}");
+    }
+    assert_eq!(LoginStep::of("/v1/auth/naver/callback"), Some(LoginStep::Callback));
+    assert_eq!(LoginStep::of("/v1/session/google/start"), Some(LoginStep::Start));
+    assert_eq!(LoginStep::of("/v1/session/connector"), None);
+}
+
+#[test]
+fn the_client_address_is_the_last_one_the_ingress_wrote() {
+    let admission = Admission::limited(behind_ingress(false));
+    let mut headers = HeaderMap::new();
+    assert_eq!(admission.client_ip(&headers), None);
+    headers.append(IP_HEADER, HeaderValue::from_static("198.51.100.1, ::ffff:203.0.113.7"));
+    assert_eq!(admission.client_ip(&headers), Some("203.0.113.7".parse().unwrap()));
+}
+
+#[test]
+fn the_client_address_header_is_trusted_only_on_a_loopback_bind() {
+    let values = |pairs: &[(&str, &str)]| pairs.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect::<HashMap<_, _>>();
+    let loopback: SocketAddr = "127.0.0.1:8790".parse().unwrap();
+    let public: SocketAddr = "0.0.0.0:8790".parse().unwrap();
+    let header = values(&[(CLIENT_IP_HEADER_NAME, "CF-Connecting-IP")]);
+    assert_eq!(GuardSettings::from_values(&header, loopback).unwrap().client_ip_header, Some(HeaderName::from_static(IP_HEADER)));
+    assert!(GuardSettings::from_values(&header, public).is_err());
+    assert!(GuardSettings::from_values(&values(&[(CLIENT_IP_HEADER_NAME, "bad header")]), loopback).is_err());
+    assert!(!GuardSettings::from_values(&values(&[]), public).unwrap().legal_ready);
+    assert!(GuardSettings::from_values(&values(&[(LEGAL_READY_NAME, "1")]), loopback).unwrap().legal_ready);
+    assert!(GuardSettings::from_values(&values(&[(LEGAL_READY_NAME, "yes")]), loopback).is_err());
+}

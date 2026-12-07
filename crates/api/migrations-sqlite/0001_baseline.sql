@@ -81,6 +81,10 @@ CREATE TABLE documents (
 
 CREATE INDEX documents_changes ON documents(account_id, seq);
 
+CREATE TABLE account_closures (
+    account_id BLOB PRIMARY KEY NOT NULL REFERENCES accounts(id) ON DELETE CASCADE
+) STRICT;
+
 CREATE TABLE audit_log (
     account_id BLOB NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
     seq INTEGER NOT NULL CHECK (seq > 0),
@@ -102,6 +106,7 @@ END;
 
 CREATE TRIGGER audit_log_no_delete BEFORE DELETE ON audit_log
 WHEN EXISTS (SELECT 1 FROM accounts WHERE id = OLD.account_id)
+    AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = OLD.account_id)
 BEGIN
     SELECT RAISE(ABORT, 'audit_log는 계정이 남아 있는 동안 지우지 않는다');
 END;

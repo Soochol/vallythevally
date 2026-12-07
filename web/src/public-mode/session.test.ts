@@ -35,6 +35,18 @@ describe("로그인 상태 읽기", () => {
     await expect(readSession(reply(200, { provider: "x" }))).rejects.toBeInstanceOf(ApiRequestError);
   });
 
+  test("429 응답은 rate_limited 사유와 중립 문구로 던진다", async () => {
+    await expect(readSession(reply(429, { code: "rate_limited", message: "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요." }))).rejects.toMatchObject({
+      reason: "rate_limited",
+      serverCode: "rate_limited",
+      message: "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.",
+    });
+    await expect(readSession((async () => new Response("busy", { status: 429 })) as unknown as typeof fetch)).rejects.toMatchObject({
+      reason: "rate_limited",
+      message: "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.",
+    });
+  });
+
   test("세션 경로를 GET으로 부른다", async () => {
     const calls: Array<[RequestInfo | URL, RequestInit | undefined]> = [];
     await readSession((async (input: RequestInfo | URL, init?: RequestInit) => { calls.push([input, init]); return new Response("{}", { status: 401 }); }) as typeof fetch);

@@ -42,11 +42,13 @@ beforeEach(() => {
 
 resetDomAfterEach();
 
-test("로그인 실패 4종 reason은 안내 문구를 만들고 URL 질의를 지운다", () => {
+test("로그인 실패 reason은 안내 문구를 만들고 URL 질의를 지운다", () => {
   const cases = [
     ["cancelled", "로그인을 취소했습니다"],
     ["idp_failed", "Google 또는 네이버가 로그인을 마치지 못했습니다"],
-    ["account_limit", "새 계정을 더 받지 않습니다"],
+    ["account_limit", "가입 인원이 가득 찼습니다. 자리가 나면 다시 열립니다."],
+    ["signup_paused", "지금은 새 가입을 잠시 받지 않습니다. 이미 가입한 계정은 그대로 로그인할 수 있습니다."],
+    ["rate_limited", "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요."],
     ["blocked", "이 계정은 쓸 수 없습니다"],
   ] as const;
   for (const [reason, expected] of cases) {
@@ -121,6 +123,8 @@ test("공개 계정 메뉴에서 로그아웃 POST 및 확인 입력 후 계정 
 
   const { client } = renderWithProviders(<PublicSystemSettings menu="account" />);
   expect(screen.getByText("Google")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "이용약관" }).getAttribute("href")).toBe("/terms.html");
+  expect(screen.getByRole("link", { name: "개인정보처리방침" }).getAttribute("href")).toBe("/privacy.html");
 
   fireEvent.click(screen.getByRole("button", { name: "계정 삭제" }));
   const confirm = screen.getByRole("region", { name: "계정 삭제" });
