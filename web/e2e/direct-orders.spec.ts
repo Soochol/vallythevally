@@ -80,7 +80,7 @@ test("주문은 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 �
   expect(placedOrders(kiwoom)).toHaveLength(1);
   expect(intentsWhenOrdered).toBe(1);
   await expect.poll(() => audits.of("result").length).toBe(1);
-  expect(audits.sequence.filter((path) => path !== "unresolved")).toEqual(["switch", "intent", "result"]);
+  expect(audits.sequence.filter((path) => path !== "ledger")).toEqual(["switch", "intent", "result"]);
   expect(orderGateway.seen).toEqual([]);
   expect(orderGateway.issued).toEqual([]);
 });
@@ -88,7 +88,7 @@ test("주문은 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 �
 test("서버가 의도를 받지 않으면 증권사로 주문이 나가지 않고 거절로 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
   void orderGateway;
   answering(kiwoom, () => undefined);
-  audits.answers.intent = { status: 409, body: { code: "unknown_pending", message: "결과를 모르는 주문이 있습니다" } };
+  audits.overrides.intent = { status: 409, body: { code: "unknown_pending", message: "결과를 모르는 주문이 있습니다" } };
   await readyWith(page, scenario, context, kiwoom);
   await cellAt(page, "buy", BASE).dblclick();
   await expect(status(page)).toContainText("거절");

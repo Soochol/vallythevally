@@ -85,6 +85,7 @@ export class KeyOwnerCoordinator {
     private readonly deps: KeyOwnerDeps,
     private readonly port: KeyOwnerPort,
     private readonly report: OwnerReport,
+    private readonly heardOrderVersion?: (version: number) => void,
   ) {}
 
   get holder(): string {
@@ -307,7 +308,11 @@ export class KeyOwnerCoordinator {
       } catch {
         continue;
       }
-      if (response.status === 204 || response.ok) continue;
+      if (response.ok) {
+        const version = await orderVersionOf(response);
+        if (version !== null) this.heardOrderVersion?.(version);
+        continue;
+      }
       if (response.status !== 409) continue;
       const code = (await conflictOf(response)).code;
       if (!this.owned.has(id)) continue;
@@ -320,6 +325,15 @@ export class KeyOwnerCoordinator {
       }
     }
     if (this.owned.size === 0) this.clearBeat();
+  }
+}
+
+async function orderVersionOf(response: Response): Promise<number | null> {
+  try {
+    const body = (await response.clone().json()) as { orderVersion?: unknown };
+    return typeof body.orderVersion === "number" && Number.isSafeInteger(body.orderVersion) ? body.orderVersion : null;
+  } catch {
+    return null;
   }
 }
 

@@ -1,6 +1,5 @@
 import { buffer, concat, utf8 } from "./bytes";
 import { takesKeyField } from "./brokerKeys";
-import type { JournalRecord } from "./engine/orders";
 import type { VaultBroker } from "./protocol";
 
 const DB_NAME = "tikk-vault";
@@ -125,12 +124,8 @@ export class VaultStore {
     return this.save("engineOrderSwitch", state);
   }
 
-  orderJournal(): Promise<JournalRecord[]> {
-    return this.load<JournalRecord[]>("orderJournal", []);
-  }
-
-  saveOrderJournal(records: readonly JournalRecord[]): Promise<void> {
-    return this.save("orderJournal", records);
+  async dropOrderJournal(): Promise<void> {
+    await request(this.db.transaction(STORE, "readwrite").objectStore(STORE).delete("orderJournal"));
   }
 
   tokens(): Promise<StoredToken[]> {

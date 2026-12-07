@@ -24,9 +24,10 @@ export const holdsOrders = (snapshot: OrderLedgerSnapshot | null, accountRef: st
 
 export const isOpen = (snapshot: OrderLedgerSnapshot | null, key: string): boolean => snapshot !== null && snapshot.open.some((row) => row.idempotencyKey === key);
 
-export function engineSyncOf(snapshot: OrderLedgerSnapshot, claimed: readonly string[], sendingKey: string | null = null): EngineSync {
+export function engineSyncOf(snapshot: OrderLedgerSnapshot, claimed: readonly string[], except: Iterable<string> = []): EngineSync {
+  const skipped = new Set(except);
   const orders = snapshot.open
-    .filter((row) => row.origin === "web" && row.command.type === "place" && row.idempotencyKey !== sendingKey)
+    .filter((row) => row.origin === "web" && row.command.type === "place" && !skipped.has(row.idempotencyKey))
     .map((row) => ({ key: row.idempotencyKey, command: row.command, atMs: row.atMs }));
   return { orders, claimed };
 }

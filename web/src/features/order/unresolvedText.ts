@@ -16,7 +16,11 @@ export const UNRESOLVED_PICK_TEXT = "주문번호를 고르세요";
 export const UNRESOLVED_NO_CANDIDATE_TEXT = "후보가 없습니다. 주문번호를 직접 입력하세요";
 export const UNRESOLVED_ORDER_NO_LABEL = "주문번호";
 export const UNRESOLVED_SUBMIT = "확정";
-export const UNRESOLVED_FAILED_TEXT = "확정하지 못했습니다. 다시 시도해 주세요";
+export const UNRESOLVED_FAILED_TEXT = "확정을 기록하지 못했습니다. 잠시 뒤 다시 눌러 주세요.";
+export const UNRESOLVED_ACKNOWLEDGED_TEXT = "확인함";
+export const UNRESOLVED_PLACED_TEXT = "주문됨";
+export const UNRESOLVED_RECORDING_TEXT = "주문은 접수되었습니다. 기록을 마치는 중이라 새 주문은 잠시 뒤에 보낼 수 있습니다.";
+export const ORDER_UNSENT_TEXT = "주문을 보내지 않았습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.";
 export const UNRESOLVED_DISMISS = "닫기";
 export const UNRESOLVED_ABSENT_ARM_MS = 2_000;
 export const UNRESOLVED_FORBIDDEN_WORDS = FORBIDDEN_PUBLIC_COPY;
@@ -38,6 +42,10 @@ export const UNRESOLVED_TEXTS: readonly string[] = [
   UNRESOLVED_ORDER_NO_LABEL,
   UNRESOLVED_SUBMIT,
   UNRESOLVED_FAILED_TEXT,
+  UNRESOLVED_ACKNOWLEDGED_TEXT,
+  UNRESOLVED_PLACED_TEXT,
+  UNRESOLVED_RECORDING_TEXT,
+  ORDER_UNSENT_TEXT,
   UNRESOLVED_DISMISS,
 ];
 

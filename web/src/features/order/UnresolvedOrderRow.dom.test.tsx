@@ -11,7 +11,7 @@ import { UNRESOLVED_ABSENT_ARM_MS, UNRESOLVED_FORBIDDEN_WORDS, UNRESOLVED_TEXTS 
 resetDomAfterEach();
 
 const KEY = "order-key-0000000001";
-const base: UnresolvedLine = { key: KEY, accountRef: "kiwoom:5000000100", stage: "checking", orderNo: null, by: null, symbol: "005930", side: "buy", quantity: 3, price: 71_500 };
+const base: UnresolvedLine = { key: KEY, accountRef: "kiwoom:5000000100", stage: "checking", closed: null, by: null, symbol: "005930", side: "buy", quantity: 3, price: 71_500 };
 const candidate = (orderNo: string, filled = false): OrderCandidate => ({ orderNo, quantity: 3, price: 71_500, filled });
 
 function mount(line: UnresolvedLine, overrides: { candidates?: () => Promise<readonly OrderCandidate[]>; onResolve?: (key: string, orderNo: string | null) => Promise<boolean>; onResolveOutside?: (key: string) => Promise<boolean>; onDismiss?: (key: string) => void } = {}) {
@@ -35,15 +35,26 @@ test("확인 중 줄은 돌아가는 표시와 문구만 보이고 확정 단추
 });
 
 test("자동 확정은 주문번호나 주문되지 않음을 보이고, 사용자가 확정한 줄은 그렇게 적는다", () => {
-  const { onDismiss } = mount({ ...base, stage: "resolved", orderNo: "0000555", by: "probe" });
+  const { onDismiss } = mount({ ...base, stage: "resolved", closed: { kind: "placed", orderNo: "0000555" }, by: "probe" });
   expect(screen.getByTestId("unresolved-result").textContent).toBe("주문됨 · 0000555");
   fireEvent.click(screen.getByRole("button", { name: "닫기" }));
   expect(onDismiss).toHaveBeenCalledWith(KEY);
 });
 
 test("주문되지 않음과 사용자 확정 문구", () => {
-  mount({ ...base, stage: "resolved", orderNo: null, by: "user" });
+  mount({ ...base, stage: "resolved", closed: { kind: "not_placed" }, by: "user" });
   expect(screen.getByTestId("unresolved-result").textContent).toBe("주문되지 않음 · 사용자가 확정함");
+});
+
+test("다른 기기 주문의 [확인했어요]는 주문되지 않음이 아니라 확인함으로 그린다 (Q2)", () => {
+  mount({ ...base, stage: "resolved", closed: { kind: "acknowledged" }, by: "user" });
+  expect(screen.getByTestId("unresolved-result").textContent).toBe("확인함");
+});
+
+test("접수됐는데 기록을 마치는 중인 줄은 기록 중 문구만 보이고 확정 단추가 없다", () => {
+  mount({ ...base, stage: "recording" });
+  expect(screen.getByTestId("unresolved-recording").textContent).toBe("주문은 접수되었습니다. 기록을 마치는 중이라 새 주문은 잠시 뒤에 보낼 수 있습니다.");
+  expect(screen.queryByTestId("unresolved-confirm-placed")).toBeNull();
 });
 
 test("수동 줄은 안내와 단추 둘을 보이고, 후보를 고르면 그 주문번호로 확정한다", async () => {
@@ -86,7 +97,7 @@ test("확정이 실패하면 수동으로 남고 다시 시도하라는 문구�
   mount({ ...base, stage: "manual" }, { onResolve: () => Promise.resolve(false) });
   fireEvent.click(screen.getByTestId("unresolved-confirm-absent"));
   fireEvent.click(screen.getByTestId("unresolved-confirm-absent"));
-  expect((await screen.findByTestId("unresolved-failed")).textContent).toBe("확정하지 못했습니다. 다시 시도해 주세요");
+  expect((await screen.findByTestId("unresolved-failed")).textContent).toBe("확정을 기록하지 못했습니다. 잠시 뒤 다시 눌러 주세요.");
   expect(screen.getByTestId("unresolved-confirm-absent").textContent).toBe("주문 안 됨으로 확정");
 });
 
@@ -103,7 +114,7 @@ test("엔진 밖 주문 줄은 안내와 확인했어요 단추를 보이고 누
 test("엔진 밖 주문 확정이 실패하면 다시 시도 문구를 보인다", async () => {
   mount({ ...base, stage: "outside" }, { onResolveOutside: () => Promise.resolve(false) });
   fireEvent.click(screen.getByTestId("unresolved-confirm-outside"));
-  expect((await screen.findByTestId("unresolved-failed")).textContent).toBe("확정하지 못했습니다. 다시 시도해 주세요");
+  expect((await screen.findByTestId("unresolved-failed")).textContent).toBe("확정을 기록하지 못했습니다. 잠시 뒤 다시 눌러 주세요.");
 });
 
 test("새 문구에는 증권사 이름·코드·점검·장애·게이트웨이 표현이 없고 공용 금지어 상수를 쓴다", () => {

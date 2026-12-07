@@ -6,13 +6,15 @@ import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedg
 export const STAGE_SHOW_AFTER_MS = 1_500;
 export const CLOSED_SHOW_MS = 30_000;
 
-export type EngineView = "probing" | "manual" | "decided";
+export type EngineView = "probing" | "manual" | "decided" | "accepted";
 
-export type OpenStage = "checking" | "manual" | "outside";
+export type OpenStage = "checking" | "manual" | "outside" | "recording";
 
 export type ClosedView = { readonly kind: "placed"; readonly orderNo: string | null } | { readonly kind: "not_placed" } | { readonly kind: "acknowledged" };
 
-const VIEW_ORDER: Readonly<Record<EngineView, number>> = { probing: 0, manual: 1, decided: 2 };
+const VIEW_ORDER: Readonly<Record<EngineView, number>> = { probing: 0, manual: 1, decided: 2, accepted: 3 };
+
+export const ENGINE_VIEWS: readonly EngineView[] = ["probing", "manual", "decided", "accepted"];
 
 export const advanceView = (held: EngineView | undefined, next: EngineView): EngineView => (held === undefined || VIEW_ORDER[next] > VIEW_ORDER[held] ? next : held);
 
@@ -20,6 +22,7 @@ export const fromOtherDevice = (origin: OrderAuditOrigin): boolean => origin ===
 
 export function openStageOf(row: OrderIntentOpen, view: EngineView | undefined, engineUp: boolean): OpenStage {
   if (view === "manual") return "manual";
+  if (view === "accepted") return "recording";
   if (view !== undefined) return "checking";
   if (fromOtherDevice(row.origin)) return "outside";
   return engineUp ? "checking" : "manual";

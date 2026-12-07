@@ -16,7 +16,6 @@ import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { GatewayReply } from "../api/generated/contract/GatewayReply";
 import type { Holding } from "../api/generated/contract/Holding";
 import type { OpenOrder } from "../api/generated/contract/OpenOrder";
-import type { OrderAuditResultRequest } from "../api/generated/contract/OrderAuditResultRequest";
 import type { OrderCommand as GatewayCommand } from "../api/generated/contract/OrderCommand";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { OrderVenue } from "../api/generated/contract/OrderVenue";
@@ -45,6 +44,7 @@ import { ApiRequestError } from "../api/http";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
 import type { OrderFence } from "../features/order/unresolved";
+import { confirmByUser, type OrderAudit } from "../vault/engine/orderAudit";
 import { signOrder, signResolution, signSwitch } from "./signing";
 
 export interface GatewayCaller {
@@ -127,7 +127,8 @@ export interface GatewayOrderDeps {
   readonly nameOf: (code: string) => Promise<string>;
   readonly noteOf?: (idempotencyKey: string) => string | undefined;
   readonly fence?: OrderFence;
-  readonly postResult?: (request: OrderAuditResultRequest) => Promise<boolean>;
+  readonly audit?: Pick<OrderAudit, "result">;
+  readonly bind?: () => Promise<void>;
 }
 
 export const NOT_PLACED_TEXT = "주문되지 않음";
@@ -464,43 +465,44 @@ export class GatewayOrders {
     let changed = false;
     const settled = stored.map((command): NotedCommand => {
       if (command.state !== "unknown" || command.reconciled) return command;
-      const line = fence.lineOf(command.commandId);
-      if (line === undefined || line.stage !== "resolved") return command;
+      const closed = fence.closedOf(command.commandId);
+      if (closed === undefined) return command;
       changed = true;
       const updatedAt = Math.floor(this.deps.now() / 1000);
-      return line.orderNo === null ? { ...command, state: "rejected", reason: null, orderNo: null, reconciled: true, updatedAt, note: NOT_PLACED_TEXT } : { ...command, state: "accepted", orderNo: line.orderNo, reconciled: true, updatedAt };
+      return closed.kind === "not_placed" ? { ...command, state: "rejected", reason: null, orderNo: null, reconciled: true, updatedAt, note: NOT_PLACED_TEXT } : { ...command, state: "accepted", orderNo: closed.kind === "placed" ? closed.orderNo : null, reconciled: true, updatedAt };
     });
     if (changed) this.deps.commands.save(ref, settled);
     return settled;
   }
 
   async resolveUnresolved(key: string, orderNo: string | null): Promise<boolean> {
-    const resolution = await signResolution(this.deps.signer, key, orderNo, this.deps.now());
+    const audit = this.deps.audit;
+    if (audit === undefined) return false;
+    const bind = this.deps.bind;
     try {
-      const outcome = await this.deps.gateway.call({ type: "resolve_order", resolution });
-      return outcome.status === "ok";
+      const outcome = await confirmByUser({
+        audit,
+        sign: () => signResolution(this.deps.signer, key, orderNo, this.deps.now()),
+        ...(bind === undefined ? {} : { bind: () => bind().then(() => true, () => false) }),
+      });
+      switch (outcome.kind) {
+        case "failed":
+          return false;
+        case "gone":
+          this.deps.fence?.ask(key);
+          return true;
+        case "recorded":
+        case "conflict":
+          this.deps.fence?.settled(key, outcome.result, outcome.ledger);
+          return true;
+      }
     } catch {
       return false;
     }
   }
 
-  async resolveOutside(key: string): Promise<boolean> {
-    const line = this.deps.fence?.lineOf(key);
-    const target = line === undefined ? null : targetOf(line.accountRef);
-    const viaEngine = target !== null && this.engineRoute(target);
-    const postResult = this.deps.postResult;
-    if (!viaEngine && !postResult) return false;
-    const resolution = await signResolution(this.deps.signer, key, null, this.deps.now());
-    try {
-      const ok = viaEngine
-        ? (await this.deps.gateway.call({ type: "resolve_order", resolution })).status === "ok"
-        : postResult !== undefined && (await postResult({ idempotencyKey: key, result: { result: "resolved", by: "user" }, resolution }));
-      if (!ok) return false;
-      this.deps.fence?.resolved?.(key, null, "user");
-      return true;
-    } catch {
-      return false;
-    }
+  resolveOutside(key: string): Promise<boolean> {
+    return this.resolveUnresolved(key, null);
   }
 
   private remember(command: NotedCommand): OrderCommand {
@@ -513,7 +515,7 @@ export class GatewayOrders {
   private async send(commandId: string, target: BrokerAccountRef, command: GatewayCommand, base: Omit<OrderCommand, "state" | "reason" | "orderNo" | "reconciled" | "createdAt" | "updatedAt" | "commandId" | "accountRef">): Promise<OrderCommand> {
     const at = Math.floor(this.deps.now() / 1000);
     const record = (state: OrderCommand["state"], reason: OrderRejectReason | null, orderNo: string | null, note?: string): OrderCommand => {
-      if (state === "unknown" && command.type === "place" && this.engineRoute(target)) this.deps.fence?.note({ key: commandId, accountRef: accountRefOf(target), symbol: command.symbol, side: command.side, quantity: command.quantity, price: command.price.kind === "limit" ? command.price.price : null });
+      if (state === "unknown" && command.type === "place" && this.engineRoute(target)) this.deps.fence?.ask(commandId);
       return this.remember({ commandId, accountRef: accountRefOf(target), ...base, state, reason, orderNo, reconciled: false, createdAt: at, updatedAt: at, ...(note === undefined ? {} : { note }) });
     };
     const first = this.signed.get(commandId) ?? command;

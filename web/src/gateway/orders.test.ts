@@ -9,6 +9,8 @@ import { useOutageStore } from "../features/status/outageStore";
 import { BROKERS } from "../features/system-settings/brokers";
 import type { DeviceSigner } from "../feed/ticket";
 import { createOrderFence, type OrderFence, useUnresolvedStore } from "../features/order/unresolved";
+import type { OrderAudit } from "../vault/engine/orderAudit";
+import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { GatewayUnanswered } from "./client";
 import { batchCommandId, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, targetOf } from "./orders";
 
@@ -31,7 +33,7 @@ const signer: DeviceSigner = {
   sign: async () => new Uint8Array(64).fill(1),
 };
 
-function harness(answer: (call: GatewayCall) => GatewayOutcome | "unanswered" | "lost", commands: CommandStore = memoryCommands(), fence?: OrderFence) {
+function harness(answer: (call: GatewayCall) => GatewayOutcome | "unanswered" | "lost", commands: CommandStore = memoryCommands(), fence?: OrderFence, audit?: Pick<OrderAudit, "result">) {
   const calls: GatewayCall[] = [];
   const orders = new GatewayOrders({
     gateway: {
@@ -48,6 +50,7 @@ function harness(answer: (call: GatewayCall) => GatewayOutcome | "unanswered" | 
     now: () => 1_764_460_800_000,
     nameOf: async (code) => (code === "005930" ? "삼성전자" : code),
     ...(fence === undefined ? {} : { fence }),
+    ...(audit === undefined ? {} : { audit }),
   });
   const sentOrders = () => calls.flatMap((call) => (call.type === "order" ? [call.order] : [])) as SignedOrder[];
   return { orders, calls, sentOrders };
@@ -380,18 +383,32 @@ describe("게이트웨이 주문 어댑터", () => {
 
 describe("엔진 길 계좌의 결과 모름 울타리", () => {
   const open: GatewayReply = { type: "open_orders", items: [{ orderNo: "0000555", symbol: "005930", side: "buy", price: { kind: "limit", price: 70000 }, quantity: 10, remainingQuantity: 4, placedAtMs: 0 }] };
-  const engineKiwoom = () => createOrderFence((target) => target.broker === "kiwoom");
+  const KEY = place.commandId;
+  const PLACE_COMMAND = { type: "place", target: { broker: "kiwoom", brokerAccount: "1234567890" }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 71_500 }, quantity: 3 } as const;
+  const asked: string[] = [];
+  const engineKiwoom = () => createOrderFence({ engineRoute: (target) => target.broker === "kiwoom", ask: (key) => asked.push(key) });
   const lostThenOk = (): ((call: GatewayCall) => GatewayOutcome | "lost") => {
     const replies: (GatewayOutcome | "lost")[] = ["lost"];
     return (call) => (call.type === "open_orders" ? ok(open) : replies.shift() ?? ok({ type: "order_accepted", orderNo: "0000901", duplicate: false }));
   };
-  const KEY = place.commandId;
-
-  test("끊긴 새 주문은 확인 중 줄이 되어 새 주문만 막고, 정정·취소는 보낸다", async () => {
+  const fresh = () => {
     useUnresolvedStore.getState().reset();
+    asked.length = 0;
+  };
+  const openOnServer = (server: FakeLedgerServer, origin: "web" | "app" = "web") => {
+    server.open(KEY, PLACE_COMMAND, origin);
+    useUnresolvedStore.getState().applyLedger(server.snapshot());
+  };
+
+  test("끊긴 새 주문은 로컬 줄을 만들지 않고 서버 장부를 묻으며, 울타리는 서버 스냅샷에서만 나와 새 주문만 막고 정정·취소는 보낸다", async () => {
+    fresh();
+    const server = new FakeLedgerServer();
     const { orders, sentOrders } = harness(lostThenOk(), memoryCommands(), engineKiwoom());
     await orders.place(place).catch(() => null);
-    expect(useUnresolvedStore.getState().lines[KEY]).toMatchObject({ stage: "checking", accountRef: KIWOOM_REF, symbol: "005930", side: "buy", quantity: 3, price: 71500 });
+    expect(asked).toEqual([KEY]);
+    expect(useUnresolvedStore.getState().ledger).toBeNull();
+    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(false);
+    openOnServer(server);
     expect((await orders.commands(KIWOOM_REF)).blocked).toBe(true);
     expect((await orders.place({ ...place, commandId: "cmd-new-while-fenced-01" })).reason).toBe("unknown_pending");
     expect((await orders.modify({ account: KIWOOM_REF, commandId: "cmd-modify-through-01", orderNo: "0000555", price: 70100, confirmHighValue: false })).state).toBe("accepted");
@@ -399,24 +416,29 @@ describe("엔진 길 계좌의 결과 모름 울타리", () => {
     expect(sentOrders().map((order) => order.idempotencyKey)).toEqual([KEY, "cmd-modify-through-01", "cmd-cancel-through-01"]);
   });
 
-  test("조회로 확인은 엔진 길 줄을 해제하지 않고 수동 줄도 울타리를 유지한다", async () => {
-    useUnresolvedStore.getState().reset();
+  test("조회로 확인은 엔진 길 울타리를 풀지 않는다", async () => {
+    fresh();
     const { orders } = harness(lostThenOk(), memoryCommands(), engineKiwoom());
     await orders.place(place).catch(() => null);
+    openOnServer(new FakeLedgerServer());
     const reconciled = await orders.reconcile(KIWOOM_REF);
     expect(reconciled.cleared).toBe(0);
     expect(reconciled.openOrders).toHaveLength(1);
     expect((await orders.commands(KIWOOM_REF)).blocked).toBe(true);
-    useUnresolvedStore.getState().manual(KEY);
-    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(true);
   });
 
-  test("엔진이 주문번호를 찾아 확정하면 울타리가 풀리고 명령 기록은 접수로 바뀌어 남는다", async () => {
-    useUnresolvedStore.getState().reset();
+  test("F26 서버가 주문번호로 닫은 스냅샷이 와야 울타리가 풀리고 명령 기록은 접수로 바뀌어 남는다", async () => {
+    fresh();
+    const server = new FakeLedgerServer();
     const store = memoryCommands();
-    const { orders } = harness(lostThenOk(), store, engineKiwoom());
+    const fence = engineKiwoom();
+    const { orders } = harness(lostThenOk(), store, fence);
     await orders.place(place).catch(() => null);
-    useUnresolvedStore.getState().resolved(KEY, "0000901", "probe");
+    openOnServer(server);
+    const end = await server.result({ idempotencyKey: KEY, result: { result: "resolved", orderNo: "0000901", by: "probe" } });
+    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(true);
+    if (end.kind !== "recorded") throw new Error("not recorded");
+    fence.settled(KEY, end.result, end.ledger);
     const after = await orders.commands(KIWOOM_REF);
     expect(after.blocked).toBe(false);
     expect(after.commands[0]).toMatchObject({ commandId: KEY, state: "accepted", orderNo: "0000901", reconciled: true });
@@ -424,123 +446,96 @@ describe("엔진 길 계좌의 결과 모름 울타리", () => {
     expect((await orders.place({ ...place, commandId: "cmd-after-resolved-001" })).state).toBe("accepted");
   });
 
-  test("정정·취소 결과 모름은 미해결 목록에 넣지 않고 뒤따르는 새 주문을 막지 않는다", async () => {
-    useUnresolvedStore.getState().reset();
+  test("정정·취소 결과 모름은 장부를 묻지 않고 뒤따르는 새 주문을 막지 않는다", async () => {
+    fresh();
     const replies: GatewayOutcome[] = [err("unknown", false), err("unknown", false), ok({ type: "order_accepted", orderNo: "0000999", duplicate: false })];
     const { orders } = harness((call) => (call.type === "open_orders" ? ok(open) : replies.shift()!), memoryCommands(), engineKiwoom());
     expect((await orders.modify({ account: KIWOOM_REF, commandId: "cmd-mod-unknown-0001", orderNo: "0000555", price: 70_100, confirmHighValue: false })).state).toBe("unknown");
     expect((await orders.cancel({ account: KIWOOM_REF, commandId: "cmd-can-unknown-0001", orderNo: "0000555" })).state).toBe("unknown");
-    expect(useUnresolvedStore.getState().lines).toEqual({});
+    expect(asked).toEqual([]);
     expect((await orders.commands(KIWOOM_REF)).blocked).toBe(false);
     expect((await orders.place({ ...place, commandId: "cmd-after-amend-unk-1" })).state).toBe("accepted");
   });
 
-  test("엔진 길이 아닌 계좌의 엔진 밖 항목은 서명된 Resolved(User)를 서버에 한 번 직접 보내고 울타리를 푼다", async () => {
-    useUnresolvedStore.getState().reset();
-    const posted: unknown[] = [];
-    const calls: GatewayCall[] = [];
-    const fence = createOrderFence(() => false);
-    const orders = new GatewayOrders({
-      gateway: {
-        call: async (call) => {
-          calls.push(call);
-          return ok({ type: "order_accepted", orderNo: "0000902", duplicate: false });
-        },
-      },
-      commands: memoryCommands(),
-      signer,
-      now: () => 1_764_460_800_000,
-      nameOf: async (code) => code,
-      fence,
-      postResult: async (request) => {
-        posted.push(request);
-        return true;
-      },
-    });
-    useUnresolvedStore.getState().merge([{ origin: "app", idempotencyKey: KEY, command: { type: "place", target: { broker: "kiwoom", brokerAccount: "5000000100" }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 71_500 }, quantity: 3 }, atMs: 1 }]);
-    expect(useUnresolvedStore.getState().lines[KEY]?.stage).toBe("outside");
+  test("F63·불변식 b 다른 기기 주문의 [확인했어요]는 탭이 서명해 결과를 한 번만 직접 보내고, 엔진을 거치지 않으며, 응답 스냅샷으로 울타리를 푼다", async () => {
+    fresh();
+    const server = new FakeLedgerServer();
+    const { orders, calls } = harness(() => ok({ type: "order_accepted", orderNo: "0000902", duplicate: false }), memoryCommands(), engineKiwoom(), server);
+    openOnServer(server, "app");
+    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(true);
     expect(await orders.resolveOutside(KEY)).toBe(true);
+    const posted = server.calls.filter((call) => call.path === "result").map((call) => call.body as { idempotencyKey: string; result: unknown; resolution: Record<string, unknown> });
     expect(posted).toHaveLength(1);
-    expect(posted[0]).toMatchObject({
-      idempotencyKey: KEY,
-      result: { result: "resolved", by: "user" },
-      resolution: { idempotencyKey: KEY, signedAtMs: 1_764_460_800_000 },
-    });
-    expect((posted[0] as { resolution: Record<string, unknown> }).resolution).not.toHaveProperty("orderNo");
-    expect(String((posted[0] as { resolution: { signature: string } }).resolution.signature).length).toBeGreaterThan(40);
-    expect(useUnresolvedStore.getState().lines[KEY]).toMatchObject({ stage: "resolved", orderNo: null, by: "user" });
+    expect(posted[0]).toMatchObject({ idempotencyKey: KEY, result: { result: "resolved", by: "user" }, resolution: { idempotencyKey: KEY, signedAtMs: 1_764_460_800_000 } });
+    expect(posted[0]!.resolution).not.toHaveProperty("orderNo");
+    expect(String(posted[0]!.resolution.signature).length).toBeGreaterThan(40);
     expect(calls).toEqual([]);
+    expect(useUnresolvedStore.getState().closed[KEY]?.view).toEqual({ kind: "acknowledged" });
+    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(false);
     expect((await orders.place({ ...place, commandId: "cmd-after-outside-001" })).state).toBe("accepted");
   });
 
-  test("F51-4b 엔진 길 엔진 밖 확인은 결과 보고를 워커에 맡겨 앱이 따로 보내지 않고, 실패하면 줄과 울타리를 그대로 둔다", async () => {
-    useUnresolvedStore.getState().reset();
-    const posted: unknown[] = [];
-    const calls: GatewayCall[] = [];
-    const answers: GatewayOutcome[] = [err("not_connected"), ok({ type: "done" })];
-    const orders = new GatewayOrders({
-      gateway: {
-        call: async (call) => {
-          calls.push(call);
-          return call.type === "resolve_order" ? answers.shift()! : ok({ type: "order_accepted", orderNo: "0000902", duplicate: false });
-        },
-      },
-      commands: memoryCommands(),
-      signer,
-      now: () => 1_764_460_800_000,
-      nameOf: async (code) => code,
-      fence: engineKiwoom(),
-      postResult: async (request) => {
-        posted.push(request);
-        return true;
-      },
-    });
-    useUnresolvedStore.getState().merge([{ origin: "app", idempotencyKey: KEY, command: { type: "place", target: { broker: "kiwoom", brokerAccount: "5000000100" }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 71_500 }, quantity: 3 }, atMs: 1 }]);
-    expect(await orders.resolveOutside(KEY)).toBe(false);
-    expect(posted).toEqual([]);
-    expect(useUnresolvedStore.getState().lines[KEY]?.stage).toBe("outside");
-    expect(await orders.resolveOutside(KEY)).toBe(true);
-    expect(posted).toEqual([]);
-    expect(calls.map((call) => call.type)).toEqual(["resolve_order", "resolve_order"]);
-    const sent = calls[1] as Extract<GatewayCall, { type: "resolve_order" }>;
-    expect(sent.resolution).toMatchObject({ idempotencyKey: KEY, signedAtMs: 1_764_460_800_000 });
-    expect(sent.resolution).not.toHaveProperty("orderNo");
-    expect(useUnresolvedStore.getState().lines[KEY]).toMatchObject({ stage: "resolved", orderNo: null, by: "user" });
+  test("F70 확정은 데스크 줄 없이 서버 행만 있으면 되고, 기록하지 못하면 거짓을 돌려주며 줄과 울타리를 그대로 둔다", async () => {
+    fresh();
+    const server = new FakeLedgerServer();
+    const { orders } = harness(() => ok({ type: "order_accepted", orderNo: "0000902", duplicate: false }), memoryCommands(), engineKiwoom(), server);
+    openOnServer(server);
+    server.down = true;
+    expect(await orders.resolveUnresolved(KEY, "0000555")).toBe(false);
+    expect(server.count("result")).toBe(1);
+    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(true);
+    server.down = false;
+    expect(await orders.resolveUnresolved(KEY, "0000555")).toBe(true);
+    expect(server.rows.get(KEY)?.result).toEqual({ result: "resolved", orderNo: "0000555", by: "user" });
+    expect((await orders.commands(KIWOOM_REF)).blocked).toBe(false);
+  });
+
+  test("F71 엔진이 먼저 주문번호를 기록했으면 사용자의 '주문 안 됨'은 서버가 채택한 접수 결과로 그린다", async () => {
+    fresh();
+    const server = new FakeLedgerServer();
+    const { orders } = harness(() => ok({ type: "order_accepted", orderNo: "0000902", duplicate: false }), memoryCommands(), engineKiwoom(), server);
+    openOnServer(server);
+    await server.result({ idempotencyKey: KEY, result: { result: "accepted", orderNo: "0000222" } });
+    expect(await orders.resolveUnresolved(KEY, null)).toBe(true);
+    expect(useUnresolvedStore.getState().closed[KEY]?.view).toEqual({ kind: "placed", orderNo: "0000222" });
+    expect(server.rows.get(KEY)?.result).toEqual({ result: "accepted", orderNo: "0000222" });
   });
 
   test("서버 409 unknown_pending 응답은 거절 사유 unknown_pending으로 매핑된다", async () => {
-    useUnresolvedStore.getState().reset();
+    fresh();
     const { orders } = harness(() => err("unknown_pending"), memoryCommands(), engineKiwoom());
     const rejected = await orders.place(place);
     expect([rejected.state, rejected.reason]).toEqual(["rejected", "unknown_pending"]);
   });
 
-  test("주문되지 않음으로 확정되면 번호 없이 거절로 남고 새 주문이 풀린다", async () => {
-    useUnresolvedStore.getState().reset();
-    const { orders } = harness(lostThenOk(), memoryCommands(), engineKiwoom());
+  test("주문되지 않음으로 닫히면 번호 없이 거절로 남고 새 주문이 풀린다", async () => {
+    fresh();
+    const server = new FakeLedgerServer();
+    const fence = engineKiwoom();
+    const { orders } = harness(lostThenOk(), memoryCommands(), fence);
     await orders.place(place).catch(() => null);
-    useUnresolvedStore.getState().resolved(KEY, null, "probe");
+    openOnServer(server);
+    const end = await server.result({ idempotencyKey: KEY, result: { result: "resolved", by: "probe" } });
+    if (end.kind !== "recorded") throw new Error("not recorded");
+    fence.settled(KEY, end.result, end.ledger);
     const after = await orders.commands(KIWOOM_REF);
     expect(after.blocked).toBe(false);
     expect(after.commands[0]).toMatchObject({ state: "rejected", reason: null, orderNo: null, reconciled: true, note: "주문되지 않음" });
   });
 
   test("엔진 길이 아닌 계좌는 명령 기록으로 막고 조회로 확인이 해제한다", async () => {
-    useUnresolvedStore.getState().reset();
+    fresh();
     const { orders } = harness((call) => (call.type === "open_orders" ? ok({ type: "open_orders", items: [] }) : "lost"), memoryCommands(), engineKiwoom());
     await orders.place({ ...place, account: KIS_REF }).catch(() => null);
-    expect(useUnresolvedStore.getState().lines).toEqual({});
+    expect(asked).toEqual([]);
     expect((await orders.commands(KIS_REF)).blocked).toBe(true);
     expect((await orders.reconcile(KIS_REF)).cleared).toBe(1);
     expect((await orders.commands(KIS_REF)).blocked).toBe(false);
   });
 
-  test("사용자 확정은 기기 키로 서명해 해소 호출로 보내고 거절·끊김은 거짓을 돌려준다", async () => {
-    const answers: (GatewayOutcome | "lost")[] = [ok({ type: "done" }), err("not_connected"), "lost"];
-    const { orders, calls } = harness(() => answers.shift() ?? "lost");
-    expect(await orders.resolveUnresolved(KEY, "0000555")).toBe(true);
-    expect(calls[0]).toMatchObject({ type: "resolve_order", resolution: { idempotencyKey: KEY, orderNo: "0000555", signedAtMs: 1_764_460_800_000 } });
-    expect(await orders.resolveUnresolved(KEY, null)).toBe(false);
-    expect(await orders.resolveUnresolved(KEY, null)).toBe(false);
+  test("감사 경계가 없으면 사용자 확정은 거짓을 돌려준다", async () => {
+    const { orders, calls } = harness(() => ok({ type: "done" }));
+    expect(await orders.resolveUnresolved(KEY, "0000555")).toBe(false);
+    expect(calls).toEqual([]);
   });
 });

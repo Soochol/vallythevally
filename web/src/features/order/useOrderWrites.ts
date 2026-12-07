@@ -120,7 +120,7 @@ export function useOrderWrites(
   const pendingCountRef = useRef(0);
   const needsInvalidateRef = useRef(false);
   const accountRef = account?.ref ?? null;
-  const fenceHeld = useUnresolvedStore((state) => accountRef !== null && holdsOrders(state.lines, accountRef));
+  const fenceHeld = useUnresolvedStore((state) => accountRef !== null && holdsOrders(state, accountRef));
   const prevFenceHeld = useRef(fenceHeld);
   useEffect(() => {
     const released = prevFenceHeld.current && !fenceHeld;
@@ -129,7 +129,7 @@ export function useOrderWrites(
     setStatusEntry((prev) => (prev?.status.text.includes(UNRESOLVED_BAND_TEXT) ? null : prev));
   }, [fenceHeld]);
   const unansweredKey = statusEntry?.unansweredKey ?? null;
-  const unansweredSettled = useUnresolvedStore((state) => unansweredKey !== null && state.lines[unansweredKey]?.stage === "resolved");
+  const unansweredSettled = useUnresolvedStore((state) => unansweredKey !== null && state.closed[unansweredKey] !== undefined);
   useEffect(() => {
     if (!unansweredSettled) return;
     setStatusEntry((prev) => (prev?.unansweredKey === unansweredKey ? null : prev));

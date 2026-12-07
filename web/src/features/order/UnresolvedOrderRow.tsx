@@ -7,6 +7,7 @@ import {
   acceptedText,
   ORDER_NO_PATTERN,
   UNRESOLVED_ABSENT_ARM_MS,
+  UNRESOLVED_ACKNOWLEDGED_TEXT,
   UNRESOLVED_BY_USER_TEXT,
   UNRESOLVED_CHECKING_TEXT,
   UNRESOLVED_CONFIRM_ABSENT,
@@ -21,6 +22,8 @@ import {
   UNRESOLVED_ORDER_NO_LABEL,
   UNRESOLVED_OUTSIDE_TEXT,
   UNRESOLVED_PICK_TEXT,
+  UNRESOLVED_PLACED_TEXT,
+  UNRESOLVED_RECORDING_TEXT,
   UNRESOLVED_SUBMIT,
 } from "./unresolvedText";
 
@@ -45,7 +48,10 @@ const describe = (line: UnresolvedLine): string => {
 };
 
 const resultText = (line: UnresolvedLine): string => {
-  const base = line.orderNo === null ? UNRESOLVED_NOT_PLACED_TEXT : acceptedText(line.orderNo);
+  const closed = line.closed;
+  if (closed === null) return "";
+  if (closed.kind === "acknowledged") return UNRESOLVED_ACKNOWLEDGED_TEXT;
+  const base = closed.kind === "not_placed" ? UNRESOLVED_NOT_PLACED_TEXT : closed.orderNo === null ? UNRESOLVED_PLACED_TEXT : acceptedText(closed.orderNo);
   return line.by === "user" ? `${base} · ${UNRESOLVED_BY_USER_TEXT}` : base;
 };
 
@@ -102,6 +108,9 @@ export function UnresolvedOrderRow({ line, candidates, onResolve, onResolveOutsi
             <span aria-hidden="true" className="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
             {UNRESOLVED_CHECKING_TEXT}
           </span>
+        )}
+        {line.stage === "recording" && (
+          <span className="flex-none text-text-2" data-testid="unresolved-recording" role="status">{UNRESOLVED_RECORDING_TEXT}</span>
         )}
         {line.stage === "resolved" && (
           <>
