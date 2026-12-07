@@ -81,6 +81,8 @@ pub fn invalid(message: impl Into<String>) -> ApiFailure {
 }
 
 pub use crate::screener::store::Store as ScreenerStore;
+pub use crate::collector::wire::{CollectorCoverage, CollectorDisk};
+pub use crate::collector::{AskFailure as CollectorAskFailure, CollectorStatusPage, DaemonJudgment, failure_message as collector_failure_message, read_coverage as read_collector_coverage, read_disk as read_collector_disk, read_status as read_collector_status};
 
 pub async fn search_similar_patterns(pattern: &crate::pattern_run::PatternService, screener: &std::sync::Arc<crate::screener::Screener>, account_key: &str, body: axum::body::Body) -> Result<axum::Json<crate::pattern_run::PatternSimilarResponse>, ApiFailure> {
     let request: crate::pattern_run::PatternSimilarRequest = crate::user_routes::read_json(body, crate::pattern_run::BODY_LIMIT, "유사 패턴 검색 본문").await?;
