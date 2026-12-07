@@ -258,10 +258,10 @@ async fn a_halted_stream_is_reported_to_the_browser() {
 }
 
 
-fn seed_saved_days(path: &std::path::Path, days: usize) -> Vec<domain::KstDate> {
+const SAVED_DAYS_CLOCK: &str = "20261207100000";
+
+fn seed_saved_days(path: &std::path::Path, today: domain::KstDate, days: usize) -> Vec<domain::KstDate> {
     use server::screener::store::{DayBar, Store, Write};
-    let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
-    let today = domain::KstTime::from_unix(unix).kst_date();
     let dates: Vec<domain::KstDate> = (1..=days as i64).rev().map(|back| today.add_days(-back)).collect();
     let bars = dates.iter().enumerate().map(|(i, day)| {
         let price = domain::Price::from_centi((70_000 + i as u64 * 100) * 100).unwrap();
@@ -278,9 +278,14 @@ fn spawn_with_saved_days(fake: &ScriptedTransport, root: &std::path::Path) -> (S
 }
 
 fn spawn_with_saved_days_and(fake: &ScriptedTransport, root: &std::path::Path, more: &[(&str, &str)]) -> (Server, Vec<domain::KstDate>) {
+    let clock_start = more.iter().rev().find_map(|(key, value)| (*key == "VALLY_CLOCK_START").then_some(*value)).unwrap_or(SAVED_DAYS_CLOCK);
+    let today = server::kiwoom::wire::parse_kst_datetime(clock_start).unwrap().kst_date();
     let screener = root.join("data/screener.duckdb");
-    let dates = seed_saved_days(&screener, 5);
+    let dates = seed_saved_days(&screener, today, 5);
     let mut env: Vec<(&str, &std::ffi::OsStr)> = vec![("VALLY_SCREENER_DB_PATH", screener.as_os_str())];
+    if !more.iter().any(|(key, _)| *key == "VALLY_CLOCK_START") {
+        env.push(("VALLY_CLOCK_START", std::ffi::OsStr::new(clock_start)));
+    }
     env.extend(more.iter().map(|(key, value)| (*key, std::ffi::OsStr::new(*value))));
     let server = Server::spawn_with(fake, &root.join("run/server.lock"), &static_dir(root), &env);
     (server, dates)
