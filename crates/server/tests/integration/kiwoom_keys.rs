@@ -20,6 +20,7 @@ const SECOND_KEY: &str = "FAKE-APPKEY-keys-second-6B3N";
 const SECOND_SECRET: &str = "FAKE-SECRET-keys-second-1H9V";
 const ENV_KEY: &str = "FAKE-APPKEY-keys-env-5K0R";
 const EIGHT_FIFTY: &str = "인증에 실패했습니다[8050:지정단말기 인증에 실패했습니다]";
+const AFTER_MARKET_CLOSED: &str = "20261119201000";
 
 struct Env {
     _tmp: tempfile::TempDir,
@@ -647,7 +648,7 @@ async fn a_key_moved_off_an_unreadable_base_file_keeps_its_issue_spacing() {
 async fn an_old_app_key_added_back_keeps_its_issue_spacing() {
     let fake = ScriptedTransport::new();
     let env = Env::new();
-    let server = env.spawn(&fake, &[OFF, ("VALLY_CLOCK_START", "20261119110000")]);
+    let server = env.spawn(&fake, &[OFF, ("VALLY_CLOCK_START", AFTER_MARKET_CLOSED)]);
     let client = Client::of(&server).await;
     assert_eq!(client.put_market_credentials(FIRST_KEY, FIRST_SECRET).await.0, 200);
     client.until_key_state("k1", "connected").await;
@@ -708,7 +709,7 @@ const EIGHT_OH_OH_FIVE: &str = "인증에 실패했습니다[8005:Token이 유�
 async fn a_key_the_broker_rejected_waits_for_the_user_and_shows_when_it_can_connect_again() {
     let fake = ScriptedTransport::new();
     let env = Env::new();
-    let server = env.spawn(&fake, &[OFF, ("VALLY_CLOCK_START", "20261119110000")]);
+    let server = env.spawn(&fake, &[OFF, ("VALLY_CLOCK_START", AFTER_MARKET_CLOSED)]);
     let client = Client::of(&server).await;
     fake.script("ka10099", vec![ScriptedReply { status: 200, body: json!({"return_code": 3, "return_msg": EIGHT_OH_OH_FIVE}), delay: Duration::ZERO }]);
     assert_eq!(client.put_market_credentials(FIRST_KEY, FIRST_SECRET).await.0, 200);
@@ -768,7 +769,7 @@ async fn five_kiwoom_keys_and_one_kis_key_in_the_file_all_load() {
 async fn one_reconnect_retries_every_kiwoom_key_after_an_8050_halt_and_the_halt_lifts() {
     let fake = ScriptedTransport::new();
     let env = Env::new();
-    let server = env.spawn(&fake, &[OFF, ("VALLY_CLOCK_START", "20261119110000")]);
+    let server = env.spawn(&fake, &[OFF, ("VALLY_CLOCK_START", AFTER_MARKET_CLOSED)]);
     let client = Client::of(&server).await;
     assert_eq!(client.put_market_credentials(FIRST_KEY, FIRST_SECRET).await.0, 200);
     client.until_key_state("k1", "connected").await;

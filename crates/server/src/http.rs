@@ -73,14 +73,22 @@ pub struct AppState {
 pub(crate) struct Shutdown {
     signal: tokio::sync::watch::Sender<bool>,
     active_ws: tokio::sync::watch::Sender<usize>,
+    ws_peer_close_timeout: Duration,
+    ws_write_hook: Option<crate::ws::WsWriteHook>,
     tasks: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl Shutdown {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn with_ws(ws_peer_close_timeout: Duration, ws_write_hook: Option<crate::ws::WsWriteHook>) -> Self {
         let (signal, _) = tokio::sync::watch::channel(false);
         let (active_ws, _) = tokio::sync::watch::channel(0);
-        Self { signal, active_ws, tasks: std::sync::Mutex::new(Vec::new()) }
+        Self {
+            signal,
+            active_ws,
+            ws_peer_close_timeout,
+            ws_write_hook,
+            tasks: std::sync::Mutex::new(Vec::new()),
+        }
     }
 }
 
@@ -101,6 +109,14 @@ impl AppState {
 
     pub fn begin_shutdown(&self) {
         self.shutdown.signal.send_replace(true);
+    }
+
+    pub(crate) fn ws_peer_close_timeout(&self) -> Duration {
+        self.shutdown.ws_peer_close_timeout
+    }
+
+    pub(crate) fn ws_write_hook(&self) -> Option<crate::ws::WsWriteHook> {
+        self.shutdown.ws_write_hook.clone()
     }
 
     pub(crate) fn track_ws(&self) -> WsConnectionGuard {

@@ -27,6 +27,8 @@ pub struct SystemStartup {
     pub kis_factory: Option<KisFactory>,
     pub order_switch: Option<crate::trading::SwitchStore>,
     pub duckdb_threads: usize,
+    pub ws_peer_close_timeout: std::time::Duration,
+    pub ws_write_hook: Option<crate::ws::WsWriteHook>,
 }
 
 impl SystemStartup {
@@ -49,6 +51,8 @@ impl SystemStartup {
             kis_factory: None,
             order_switch,
             duckdb_threads: crate::config::default_duckdb_threads(),
+            ws_peer_close_timeout: crate::ws::WS_PEER_CLOSE_TIMEOUT,
+            ws_write_hook: None,
         }
     }
 
@@ -81,11 +85,29 @@ impl SystemStartup {
         self.state = self.state.with_collector(collector);
         self
     }
+
+    pub fn with_ws_peer_close_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.ws_peer_close_timeout = timeout;
+        self
+    }
+
+    pub fn with_ws_write_hook(mut self, hook: crate::ws::WsWriteHook) -> Self {
+        self.ws_write_hook = Some(hook);
+        self
+    }
 }
 
 impl From<SystemState> for SystemStartup {
     fn from(state: SystemState) -> Self {
-        Self { state, key_setup: None, kis_factory: None, order_switch: None, duckdb_threads: crate::config::default_duckdb_threads() }
+        Self {
+            state,
+            key_setup: None,
+            kis_factory: None,
+            order_switch: None,
+            duckdb_threads: crate::config::default_duckdb_threads(),
+            ws_peer_close_timeout: crate::ws::WS_PEER_CLOSE_TIMEOUT,
+            ws_write_hook: None,
+        }
     }
 }
 
