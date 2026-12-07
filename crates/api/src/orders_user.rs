@@ -217,7 +217,7 @@ async fn unresolved_inner(state: &AppState, headers: &HeaderMap) -> Result<Order
     state.require_optional_app_or_vault_origin(headers)?;
     let (_, record) = state.session(headers).await?;
     let read = state.store.order_ledger(record.account, &[], state.clock.now_ms()).await?;
-    Ok(OrderIntentOpenList { orders: read.snapshot.open, claimed: read.claimed })
+    Ok(OrderIntentOpenList { orders: read.snapshot.open, claimed: read.snapshot.claimed })
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -254,5 +254,5 @@ async fn ledger_inner(state: &AppState, headers: &HeaderMap, query: &LedgerQuery
     let (_, record) = state.session(headers).await?;
     let asked = asked_keys(query.results.as_deref())?;
     let read = state.store.order_ledger(record.account, &asked, state.clock.now_ms()).await?;
-    Ok(OrderLedgerView { version: read.snapshot.version, open: read.snapshot.open, claimed: read.claimed, results: read.results })
+    Ok(OrderLedgerView { version: read.snapshot.version, open: read.snapshot.open, claimed: read.snapshot.claimed, results: read.results })
 }

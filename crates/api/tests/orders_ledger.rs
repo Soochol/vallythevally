@@ -506,3 +506,34 @@ async fn the_send_start_route_wants_a_session_a_known_origin_and_the_exact_body(
     assert_eq!(marks(&seat.view("").await.open), vec![("order-key-000000001", true)]);
 }
 
+#[tokio::test]
+async fn every_ledger_reply_carries_the_claimed_numbers_read_with_its_snapshot() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-snapshot-claimed").await;
+    let opened = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    assert!(opened.ledger.claimed.is_empty());
+
+    let closed = result_reply(seat.result("order-key-000000001", accepted("0000123")).await).await;
+    assert_eq!(closed.ledger.claimed, vec![order_no("0000123")]);
+
+    harness.clock.advance_ms(10);
+    let next = intent_reply(seat.intent(&harness, place(1), "order-key-000000002").await).await;
+    assert_eq!(next.ledger.claimed, vec![order_no("0000123")]);
+    let duplicate = intent_reply(seat.intent(&harness, place(1), "order-key-000000002").await).await;
+    assert_eq!(duplicate.ledger.claimed, vec![order_no("0000123")]);
+
+    let (status, fenced) = refusal(seat.intent(&harness, place(1), "order-key-000000003").await).await;
+    assert_eq!((status, fenced.code.as_str()), (409, "unknown_pending"));
+    assert_eq!(fenced.ledger.claimed, vec![order_no("0000123")]);
+
+    let (status, conflicted) = refusal(seat.result("order-key-000000001", accepted("0000999")).await).await;
+    assert_eq!((status, conflicted.code.as_str()), (409, "result_conflict"));
+    assert_eq!(conflicted.ledger.claimed, vec![order_no("0000123")]);
+
+    harness.clock.advance_ms(10);
+    let numbered = result_reply(seat.result("order-key-000000002", accepted("0000456")).await).await;
+    assert_eq!(numbered.ledger.claimed, vec![order_no("0000123"), order_no("0000456")]);
+    let view = seat.view("").await;
+    assert_eq!((view.version, view.claimed), (numbered.ledger.version, numbered.ledger.claimed));
+}
+

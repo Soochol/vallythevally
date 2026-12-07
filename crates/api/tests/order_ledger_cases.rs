@@ -61,7 +61,7 @@ fn read_value(read: &OrderLedgerRead) -> Value {
         "open": read.snapshot.open.iter().map(|row| row.idempotency_key.as_str()).collect::<Vec<_>>(),
         "sendStarted": read.snapshot.open.iter().filter(|row| row.send_started).map(|row| row.idempotency_key.as_str()).collect::<Vec<_>>(),
         "results": results,
-        "claimed": read.claimed,
+        "claimed": read.snapshot.claimed,
     })
 }
 

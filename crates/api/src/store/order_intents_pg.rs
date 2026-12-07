@@ -92,7 +92,7 @@ async fn ledger_in(executor: impl sqlx::PgExecutor<'_>, owner: &[u8], asked: &[&
     }
     settled.sort_by(|(a_at, a_key, _), (b_at, b_key, _)| (a_at, a_key).cmp(&(b_at, b_key)));
     for (_, _, result) in &settled {
-        push_claimed(&mut read.claimed, result);
+        push_claimed(&mut read.snapshot.claimed, result);
     }
     Ok(LedgerRows { read, expired_open })
 }
