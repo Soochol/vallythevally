@@ -39,10 +39,10 @@ impl Engine {
         let refuse = |out: &mut Vec<Output>, code| out.push(Output::Event(EngineEvent::OrderResult { key: key.clone(), outcome: failed(code) }));
         let target = command.target().clone();
         if target.broker != Broker::Kiwoom {
-            return refuse(out, GatewayErrorCode::Unsupported);
+            return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out);
         }
         if let Err(code) = reject_unsupported(&target.broker.profile().trading, &command) {
-            return refuse(out, code);
+            return self.refuse_unsent(&key, failed(code), out);
         }
         let plan = match &command {
             OrderCommand::Place { symbol, side, venue, price, quantity, .. } => {
@@ -50,7 +50,7 @@ impl Engine {
                 Plan::Direct(api, body.to_string())
             }
             OrderCommand::Amend { price: OrderPrice::Limit { .. }, .. } | OrderCommand::Cancel { .. } => Plan::Lookup,
-            OrderCommand::Amend { .. } => return refuse(out, GatewayErrorCode::Unsupported),
+            OrderCommand::Amend { .. } => return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out),
         };
         let quantity = match &command {
             OrderCommand::Place { quantity, .. } | OrderCommand::Amend { quantity, .. } => Some(*quantity),
@@ -71,22 +71,22 @@ impl Engine {
             None => {}
         }
         if !self.switch_on {
-            return refuse(out, GatewayErrorCode::OrderSwitchOff);
+            return self.refuse_unsent(&key, failed(GatewayErrorCode::OrderSwitchOff), out);
         }
         if matches!(command, OrderCommand::Place { .. })
             && let Some(manual) = self.book.fence(&target)
         {
-            return out.push(Output::Event(EngineEvent::OrderResult { key, outcome: GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, retry_at_ms: None, manual_action_required: manual } } }));
+            return self.refuse_unsent(&key, GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, retry_at_ms: None, manual_action_required: manual } }, out);
         }
         if quantity == Some(0) {
-            return refuse(out, GatewayErrorCode::BusinessRejected);
+            return self.refuse_unsent(&key, failed(GatewayErrorCode::BusinessRejected), out);
         }
         if self.pool.status() != PoolStatus::Running {
-            return out.push(Output::Event(EngineEvent::OrderResult { key, outcome: GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::AuthBlocked, retry_at_ms: None, manual_action_required: true } } }));
+            return self.refuse_unsent(&key, GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::AuthBlocked, retry_at_ms: None, manual_action_required: true } }, out);
         }
         let Some(owner) = self.owner_for(&target) else {
             let known = self.keys.values().any(|entry| entry.key.account_no.as_ref() == Some(&target.broker_account));
-            return refuse(out, if known { GatewayErrorCode::NotConnected } else { GatewayErrorCode::UnknownBrokerAccount });
+            return self.refuse_unsent(&key, failed(if known { GatewayErrorCode::NotConnected } else { GatewayErrorCode::UnknownBrokerAccount }), out);
         };
         self.unsent.retain(|held| *held != key);
         self.book.begin(key.clone(), command.clone(), ());
@@ -159,13 +159,25 @@ impl Engine {
 
     pub(super) fn unsent(&mut self, key: IdempotencyKey, code: GatewayErrorCode, out: &mut Vec<Output>) {
         self.book.forget(&key);
-        if !self.unsent.contains(&key) {
-            if self.unsent.len() >= MAX_UNSENT_MEMORY {
-                self.unsent.pop_front();
-            }
-            self.unsent.push_back(key.clone());
-        }
+        self.remember_unsent(&key);
         self.announce(&key, failed(code), out);
+    }
+
+    fn refuse_unsent(&mut self, key: &IdempotencyKey, outcome: GatewayOutcome, out: &mut Vec<Output>) {
+        if self.book.record(key).is_none() {
+            self.remember_unsent(key);
+        }
+        out.push(Output::Event(EngineEvent::OrderResult { key: key.clone(), outcome }));
+    }
+
+    fn remember_unsent(&mut self, key: &IdempotencyKey) {
+        if self.unsent.contains(key) {
+            return;
+        }
+        if self.unsent.len() >= MAX_UNSENT_MEMORY {
+            self.unsent.pop_front();
+        }
+        self.unsent.push_back(key.clone());
     }
 
     fn unknown(&mut self, now_ms: i64, sent: Outbound, out: &mut Vec<Output>) {

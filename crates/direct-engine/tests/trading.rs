@@ -703,3 +703,30 @@ fn a_marked_sync_does_not_wake_an_order_the_engine_already_handed_to_the_user() 
     assert!(events(&rig.command(synced(&[("day", place(1))]))).is_empty());
     assert!(calls(&rig.send(Input::Tick)).is_empty());
 }
+
+#[test]
+fn an_order_the_engine_refused_before_sending_is_never_revived_even_when_a_later_sync_lists_it_as_marked() {
+    let mut rig = Rig::live();
+    rig.command(Command::SetOrderSwitch { enabled: false, signed_at_ms: rig.now + 1 });
+    assert_eq!(results(&rig.order("off", place(1)), &idem("off")), vec![refused(GatewayErrorCode::OrderSwitchOff)]);
+    rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now + 2 });
+    let elsewhere = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("60000001").unwrap() };
+    let stranger = OrderCommand::Place { target: elsewhere, symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
+    assert_eq!(results(&rig.order("stranger", stranger.clone()), &idem("stranger")), vec![refused(GatewayErrorCode::UnknownBrokerAccount)]);
+    assert_eq!(results(&rig.order("zero", place(0)), &idem("zero")), vec![refused(GatewayErrorCode::BusinessRejected)]);
+    let synced_out = rig.command(synced(&[("off", place(1)), ("stranger", stranger), ("zero", place(0))]));
+    assert!(events(&synced_out).is_empty(), "엔진이 보내기 전에 거절한 주문은 되살려 조회하지 않는다");
+    assert!(calls(&rig.send(Input::Tick)).is_empty());
+}
+
+#[test]
+fn an_order_fenced_by_the_engine_is_never_revived_but_a_conflicting_key_keeps_the_sent_order_probed() {
+    let mut rig = Rig::live();
+    rig.lost_place("first");
+    assert!(unknown_pending(&rig.order("second", place(2)), &idem("second")));
+    assert_eq!(results(&rig.order("first", place(3)), &idem("first")), vec![refused(GatewayErrorCode::IdempotencyConflict)]);
+    let synced_out = rig.command(synced(&[("first", place(1)), ("second", place(2))]));
+    assert!(events(&synced_out).is_empty(), "울타리로 막은 주문은 되살리지 않고, 보낸 주문의 보류는 그대로다");
+    let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
+    assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("first"), order_no: Some(order_no("0000777")), by: OrderResolvedBy::Probe }]);
+}
