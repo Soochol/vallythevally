@@ -34,10 +34,10 @@
 | --- | --- | --- | --- | --- |
 | ① 의도 | `commandId`를 멱등 키로 `SignedOrder` 서명, 워커에 전달 | 같은 키 동시 요청만 메모리에서 합침. 주문 스위치 확인 | — | — |
 | ② 의도 기록 | — | `POST /v1/orders/intent?ledger=1` 한 번(재시도 없음, 4초) | 계정 행 잠금 → 멱등·울타리 판정 → 행 삽입 + 감사 + 버전+1. 응답 `{state, ledger, result?}` | — |
-| ③ 전송 | — | `recorded`일 때만: 스냅샷 적용(엔진 동기화) → `place_order` | — | `OrderBook.begin` → 증권사 전송 |
+| ③ 전송 | — | `recorded`일 때만: 스냅샷 적용(엔진 동기화) → `place_order`. 엔진이 `orderKey`를 실은 Place TR 호출을 내면 실행기는 `POST /v1/orders/send-started`가 204로 확정된 뒤에만 fetch한다(Q251) | 보냄 시작 표시: 계정 행 잠금 안의 조건부 UPDATE로 열린 행에 `send_started_at_ms`를 남김. 처음 표시만 버전+1, 닫힌·만료 행은 409 `order_intent_closed`, 없는 행은 404 | `OrderBook.begin` → (표시 확정 뒤) 증권사 전송. 표시가 거절되면 보내지 않은 주문으로 잊음 |
 | ④ 답 | 요청의 답으로 결과를 받아 주문 내역(화면 기록)에 적음 | 엔진 `order_result`를 대기 탭에 즉시 답함(감사 대기 없음) | — | `OrderResult` 또는 결과 모름이면 `OrderUnresolved` + 대조 시작 |
 | ⑤ 결과 보고 | — | 보고 대기열(메모리)이 `POST /v1/orders/result?ledger=1`. 같은 키·같은 결과는 값 비교로 한 번만. 실패는 5→60초 간격 재시도 | 행을 닫음 + 감사 + 버전+1. 응답 `{result(채택된 결과), ledger}` | — |
-| ⑥ 반영 | 워커가 넘긴 스냅샷 또는 자기가 읽은 스냅샷으로 캐시 교체 | 스냅샷을 모든 탭 포트에 그대로 전달, 엔진 보류 집합 동기화 | — | 닫힌 키의 대조 보류 해제 |
+| ⑥ 반영 | 워커가 넘긴 스냅샷 또는 자기가 읽은 스냅샷으로 캐시 교체, `order_closed`의 결과로 확정 줄 | 스냅샷을 모든 탭 포트에 그대로 전달, 보고가 닫힌 키는 서버에 적힌 결과를 `order_closed{key, result}`로 알림, 엔진 보류 집합 동기화 | — | 닫힌 키의 대조 보류 해제 |
 
 의도 응답별 처리(워커):
 
@@ -115,7 +115,8 @@ IndexedDB 주문 저널(`claimed/permitted/sent/settled/reported`)과 보관 서
 
 엔진은 실행기와 조회기다. `OrderBook`은 전송 중 중복 합치기와 대조 보류만 맡는다.
 
-- 워커 → 엔진 명령: `place_order`, `set_order_switch`, 새 `sync_orders{orders, claimed}`(서버 스냅샷의 web 출처 열린 Place 집합으로 보류 집합을 맞춤: 없는 것은 되살리고, 목록에 없는 보류는 풀며, 전송 중인 키는 건드리지 않음). 웹은 `resolve_order`·`revive_orders`를 더는 쓰지 않는다(데스크톱용으로 엔진에는 남김).
+- 워커 → 엔진 명령: `place_order`, `set_order_switch`, 새 `sync_orders{orders, claimed, announce?}`(서버 스냅샷의 web 출처 열린 Place 집합으로 보류 집합을 맞춤: 없는 것은 되살리고, 목록에 없는 보류는 풀며, 전송 중인 키는 건드리지 않음). 장부를 새로 읽어 맞출 때는 `announce`로 이미 보류 중인 키의 단계를 다시 알리게 한다.
+- 보냄 시작 표시(Q251): `orders`의 행마다 `sendStarted`가 있다. 표시가 없는 행은 되살릴 때 `OrderManual`로만 두고(울타리·수동 확정 단추는 남김) 미체결 조회·체결 통보·`claimed` 어느 것으로도 번호를 붙이지 않는다. 엔진이 보내기 전에 워커가 죽었거나 표시 왕복 중에 재기동된 행이 같은 종목·수량·가격의 다른 HTS 주문 번호를 가져가지 않게 하는 규칙이다. 같은 키가 뒤에 `sendStarted: true`로 오면 보통의 조회로 넘긴다. 표시는 Place 주문에만 남기고 정정·취소에는 남기지 않는다. 서버가 만드는 행(게이트웨이 감사 미러)은 만들 때 표시가 있다. 웹은 `resolve_order`·`revive_orders`를 더는 쓰지 않는다(데스크톱용으로 엔진에는 남김).
 - 엔진 → 워커 사건: `order_result`, `order_refusal`, `order_unresolved`, `order_manual`, `order_resolved{by: probe|fill_notice}`. `order_outside_engine`은 발생 경로가 사라진다.
 
 ### 3.2 엇갈림 규칙 (F71)
@@ -147,15 +148,16 @@ IndexedDB 주문 저널(`claimed/permitted/sent/settled/reported`)과 보관 서
 | `ORDER_WAIT_MS` | 30,000 | 탭이 주문 답을 기다리는 전체 예산 |
 | `INTENT_TIMEOUT_MS` | 4,000 | 의도 기록 한 번. 재시도 없음 |
 | `SEND_DEADLINE_MS` | 5,000 | 워커 도착 뒤 이 시간이 지나면 엔진에 넣지 않음 |
+| `MARK_TIMEOUT_MS` | 2,000 | 보냄 시작 표시 한 번. 전송 마감 + 다시 보냄 대기 상한이 지난 뒤에는 표시를 묻지 않고 보내지 않음 |
 | `HTTP_TIMEOUT_MS` | 10,000 | 엔진의 증권사 호출(기존 값) |
 | `RESOLVE_TIMEOUT_MS` | 8,000 | 탭의 사용자 확정 한 번 |
 | `LEDGER_TIMEOUT_MS` | 8,000 | 장부 읽기(주문 경로 밖) |
 | 보고 재시도 | 5,000 → 60,000 | 주문 경로 밖 |
 | `ENGINE_READY_WAIT_MS` | 10,000 | 모듈·키 적재만. 감사 호출이 들어가지 않음 |
 
-- 부등식: `SEND_DEADLINE + 속도 제한 재전송 대기 최대 + HTTP_TIMEOUT + 여유 2초 <= ORDER_WAIT`. 재전송 대기 최대는 구현 step에서 엔진 상수(`ORDER_RATE_LIMIT_RESENDS`=2, 창 길이)로 계산해 시험에 넣는다.
+- 부등식: `SEND_DEADLINE + 속도 제한 재전송 대기 최대 + MARK_TIMEOUT + HTTP_TIMEOUT + 여유 2초 <= ORDER_WAIT`. 재전송 대기 최대는 구현 step에서 엔진 상수(`ORDER_RATE_LIMIT_RESENDS`=2, 창 길이)로 계산해 시험에 넣는다.
 - ready는 감사와 무관하다. 워커에 "시작 중" 단계와 시작 대기열(`DESK_READY_WAIT_MS`)이 없다. 주문 스위치 값은 로컬에서 한 번 읽는 약속을 주문 경로가 기다릴 뿐이다.
-- 주문 경로 안의 서버 호출은 의도 기록 하나다. 밀린 결과 보고를 주문 전에 비우는 일(F31)이 없다. 같은 계좌의 앞 주문 결과 보고가 진행 중이면 그 한 건만 끝나기를 기다린 뒤 의도를 보낸다(가짜 409 방지, 의도 예산 안).
+- 주문 경로 안의 서버 호출은 의도 기록과 보냄 시작 표시 둘이다. 밀린 결과 보고를 주문 전에 비우는 일(F31)이 없다. 같은 계좌의 앞 주문 결과 보고가 진행 중이면 그 한 건만 끝나기를 기다린 뒤 의도를 보낸다(가짜 409 방지, 의도 예산 안).
 - 탭이 30초 안에 답을 못 받으면 로컬에 줄을 만들지 않고 `GET /v1/orders/ledger?results=키`로 서버 상태를 읽는다.
 
 ## 5. 서버 감사가 일시 불가할 때 (Q4)
@@ -185,8 +187,9 @@ IndexedDB 주문 저널(`claimed/permitted/sent/settled/reported`)과 보관 서
 | 의도 트랜잭션에 `UPDATE accounts SET order_version` 1문(이미 잠근 행) | 서버 수백 µs 이내 예상 |
 | 의도 응답 본문 `{version, open}`(행 0~1개) | 수백 바이트 |
 | 스냅샷 적용·엔진 동기화(동기, 보통 빈 집합) | µs |
+| 보냄 시작 표시 왕복 1회(Q251, 서명 없음, 계정 행 잠금 안의 UPDATE 1문, 본문 없는 204) | 증가. `tMarkStart→tMarkEnd`로 따로 잰다 |
 
-합격선: `direct-measure.spec.ts`(@measure, 단독 실행, 바닥 p99 ≤ 17ms 유효 회차)에서 감사 포함 누름→엔진 전송 p50 ≤ 5.3ms · p99 ≤ 14.5ms, 감사 제외 p99 ≤ 20ms. 넘으면 step 실패로 보고한다.
+합격선: `direct-measure.spec.ts`(@measure, 단독 실행, 바닥 p99 ≤ 17ms 유효 회차)에서 감사 포함 누름→엔진 전송 p50 ≤ 5.3ms · p99 ≤ 14.5ms, 감사 제외 p99 ≤ 20ms. 넘으면 step 실패로 보고한다. Q251 뒤에는 감사 포함 구간이 의도 왕복과 보냄 시작 표시 왕복을 모두 담고, 감사 제외 구간은 둘을 모두 뺀다.
 
 ### 6.2 평상시 요청 수
 
