@@ -279,7 +279,8 @@ fn index_card_with_investors(market: &str, level: f64) -> Value {
 }
 
 fn sectors_card(market: &str) -> Value {
-    json!({"context": context(market), "sectors": ok(json!([{"code": "013", "name": "전기전자", "level": 1.0, "changeRate": 2.0, "tradeValueEok": 3.0}])), "flows": ok(json!([{"code": "013", "name": "전기전자", "wholeMarket": false, "individualEok": 1, "foreignEok": 2, "institutionEok": 3}]))})
+    let code = if market == "kosdaq" { "124" } else { "013" };
+    json!({"context": context(market), "sectors": ok(json!([{"code": code, "name": "전기전자", "level": 1.0, "changeRate": 2.0, "tradeValueEok": 3.0, "partOf": null}])), "flows": ok(json!([{"code": code, "name": "전기전자", "wholeMarket": false, "individualEok": 1, "foreignEok": 2, "institutionEok": 3}]))})
 }
 
 fn flow_card(market: &str, period: &str, individual: i64) -> Value {
@@ -545,6 +546,74 @@ async fn a_failed_condition_without_a_previous_value_falls_back_to_kiwoom_only_o
     let (status, body) = h.rank(&h.operator, trade_amount(KEEP_ALL), 1).await;
     assert_eq!(status, 200, "{body}");
     assert!(h.kiwoom_calls().iter().any(|id| id == "ka10032"), "{:?}", h.kiwoom_calls());
+}
+
+#[tokio::test]
+async fn shared_overview_sectors_filters_bundles_on_public_and_shared_reads() {
+    let h = Harness::start(true).await;
+    let kospi_sectors = json!({
+        "context": context("kospi"),
+        "sectors": ok(json!([
+            {"code": "002", "name": "대형주", "level": 3000.0, "changeRate": 1.0, "tradeValueEok": 50000.0},
+            {"code": "027", "name": "제조", "level": 2000.0, "changeRate": 0.5, "tradeValueEok": 40000.0},
+            {"code": "013", "name": "전기/전자", "level": 3100.0, "changeRate": 1.2, "tradeValueEok": 30000.0},
+            {"code": "024", "name": "증권", "level": 1800.0, "changeRate": 2.1, "tradeValueEok": 2000.0}
+        ])),
+        "flows": ok(json!([
+            {"code": "001", "name": "종합", "wholeMarket": true, "individualEok": -100, "foreignEok": 80, "institutionEok": 20},
+            {"code": "002", "name": "대형주", "wholeMarket": false, "individualEok": -50, "foreignEok": 40, "institutionEok": 10},
+            {"code": "024", "name": "증권", "wholeMarket": false, "individualEok": 5, "foreignEok": -3, "institutionEok": -2}
+        ]))
+    });
+    let kosdaq_sectors = json!({
+        "context": context("kosdaq"),
+        "sectors": ok(json!([
+            {"code": "106", "name": "제조", "level": 900.0, "changeRate": 0.4, "tradeValueEok": 10000.0},
+            {"code": "124", "name": "전기/전자", "level": 800.0, "changeRate": 1.5, "tradeValueEok": 8000.0}
+        ])),
+        "flows": ok(json!([
+            {"code": "101", "name": "종합", "wholeMarket": true, "individualEok": 10, "foreignEok": -5, "institutionEok": -5},
+            {"code": "106", "name": "제조", "wholeMarket": false, "individualEok": 4, "foreignEok": -2, "institutionEok": -2},
+            {"code": "124", "name": "전기/전자", "wholeMarket": false, "individualEok": 6, "foreignEok": -3, "institutionEok": -3}
+        ]))
+    });
+    let mut kospi = market_cards("kospi", 2500.0);
+    kospi["sectors"] = kospi_sectors;
+    let mut kosdaq = market_cards("kosdaq", 800.0);
+    kosdaq["sectors"] = kosdaq_sectors;
+    write_overview(&h.shared, json!({"kospi": kospi, "kosdaq": kosdaq}));
+    h.poll().await;
+
+    let (status, pub_kospi) = h.get(&h.public, "/api/market-overview/sectors?market=kospi").await;
+    assert_eq!(status, 200, "{pub_kospi}");
+    let pub_codes: Vec<(&str, Option<&str>)> = pub_kospi["sectors"]["value"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (row["code"].as_str().unwrap(), row["partOf"].as_str()))
+        .collect();
+    assert_eq!(pub_codes, vec![("013", None), ("024", Some("021"))]);
+    assert_eq!(pub_kospi["flows"]["value"].as_array().unwrap().len(), 2);
+
+    let shared_query = std::collections::HashMap::from([("market".to_owned(), "kospi".to_owned())]);
+    let shared_card = server::shared_reads::overview_sectors(&h.state.shared_data, &shared_query, h.clock.now(), true).unwrap().0;
+    let server::market_overview::MarketOverviewPart::Ok { value: shared_sectors } = shared_card.sectors else {
+        panic!("expected ok sectors");
+    };
+    let shared_codes: Vec<(&str, Option<&str>)> = shared_sectors.iter().map(|s| (s.code.as_str(), s.part_of.as_deref())).collect();
+    assert_eq!(shared_codes, vec![("013", None), ("024", Some("021"))]);
+    let server::market_overview::MarketOverviewPart::Ok { value: shared_flows } = shared_card.flows else {
+        panic!("expected ok flows");
+    };
+    assert_eq!(shared_flows.len(), 2);
+
+    let kosdaq_query = std::collections::HashMap::from([("market".to_owned(), "kosdaq".to_owned())]);
+    let kosdaq_card = server::shared_reads::overview_sectors(&h.state.shared_data, &kosdaq_query, h.clock.now(), true).unwrap().0;
+    let server::market_overview::MarketOverviewPart::Ok { value: kd_sectors } = kosdaq_card.sectors else {
+        panic!("expected ok kosdaq sectors");
+    };
+    assert_eq!(kd_sectors.iter().map(|s| s.code.as_str()).collect::<Vec<_>>(), vec!["124"]);
+    assert_eq!(h.kiwoom_calls(), Vec::<String>::new());
 }
 
 #[tokio::test]

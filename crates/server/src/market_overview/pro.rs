@@ -12,6 +12,7 @@ use super::disclosures::build_disclosure_radar;
 use super::dto::{MarketOverviewBrokerBook, MarketOverviewPart, MarketOverviewPhase, MarketOverviewProCard, MarketOverviewScope, MarketOverviewSessionDna};
 use super::rrg::{RrgInputs, build_rrg};
 use super::samples::Sample;
+use super::sector_rrg::SectorDailyCloses;
 use super::session::{board_matches_day, observation_day, phase_at};
 use super::session_dna::{build_session_dna_for_day, build_session_dna_with_venue_eok};
 use super::{OverviewHost, host_trading_days, shared};
@@ -39,6 +40,7 @@ pub struct ProInputs<'a> {
     pub disclosures: Option<&'a [MarketDisclosure]>,
     pub catalog: &'a StockCatalog,
     pub closes: &'a HashMap<StockCode, Vec<(KstDate, Price)>>,
+    pub sector_closes: &'a SectorDailyCloses,
     pub latest_day: Option<KstDate>,
     pub trading_days: &'a [KstDate],
 }
@@ -99,6 +101,7 @@ pub fn derive_pro_card(inputs: &ProInputs<'_>) -> MarketOverviewProCard {
         themes_catalog: inputs.themes_catalog,
         intraday_themes: inputs.intraday_themes,
         overview_board: inputs.overview_board,
+        sector_closes: inputs.sector_closes,
     }) {
         Some(value) => MarketOverviewPart::Ok { value },
         None => not_prepared("테마 구성종목과 일봉 자료가 없어 RRG 궤적을 계산할 수 없습니다"),
@@ -503,6 +506,7 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
         .filter(|merged| board_matches_day(&merged.observation_date, &expected_day, allow_previous_day));
     let samples = collect_samples(host, policy, now, scope, allow_previous_day);
     let disclosures = host.overview_book().load_market_disclosures().await;
+    let sector_closes = host.overview_book().load_sector_daily_closes(shared_data.dir()).await;
     let mut card = derive_pro_card(&ProInputs {
         now,
         scope,
@@ -518,6 +522,7 @@ pub async fn pro_card<H: OverviewHost + ?Sized>(
         disclosures: disclosures.as_deref().map(Vec::as_slice),
         catalog,
         closes: &store_snapshot.closes,
+        sector_closes: sector_closes.as_ref(),
         latest_day: store_snapshot.latest_day,
         trading_days: &store_snapshot.trading_days,
     });

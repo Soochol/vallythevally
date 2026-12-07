@@ -93,9 +93,10 @@ test("늦게 오는 자료에도 네 카드의 높이와 y 위치가 밀리지 �
       sectors: {
         status: "ok",
         value: [
-          { code: "013", name: "전기전자", level: 900.1, changeRate: 2.1, tradeValueEok: 30_000 },
-          { code: "021", name: "금융업", level: 700.2, changeRate: -0.8, tradeValueEok: 12_000 },
-          { code: "009", name: "의약품", level: 500.3, changeRate: 0.4, tradeValueEok: 6_000 },
+          { code: "013", name: "전기전자", level: 900.1, changeRate: 2.1, tradeValueEok: 30_000, partOf: null },
+          { code: "021", name: "금융업", level: 700.2, changeRate: -0.8, tradeValueEok: 12_000, partOf: null },
+          { code: "024", name: "증권", level: 510.0, changeRate: 1.5, tradeValueEok: 8_000, partOf: "021" },
+          { code: "009", name: "의약품", level: 500.3, changeRate: 0.4, tradeValueEok: 6_000, partOf: null },
         ],
       },
       flows: { status: "ok", value: [] },
