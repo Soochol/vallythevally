@@ -133,10 +133,10 @@ test("멀티 선택 배지·개체 트리 Ctrl 다중 선택·템플릿 일괄 �
   const tree = page.getByRole("complementary", { name: "드로잉 개체 트리", exact: true });
   const rows = tree.getByRole("listitem");
   await expect(rows).toHaveCount(2);
-  await rows.first().click();
+  await rows.first().locator(".draw-tree-name").click();
   await expect(bar).not.toContainText("2개 선택");
   await page.keyboard.down("Control");
-  await rows.nth(1).click();
+  await rows.nth(1).locator(".draw-tree-name").click();
   await page.keyboard.up("Control");
   await expect(bar).toContainText("2개 선택");
   await rail.getByRole("button", { name: "개체 트리", exact: true }).click();

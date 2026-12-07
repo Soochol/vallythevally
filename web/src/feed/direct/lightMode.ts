@@ -1,3 +1,4 @@
+import { deviceStorage } from "../../lib/deviceStorage";
 import type { PresenceView } from "../router";
 
 export const LIGHT_MODE_STORAGE = "tikk.directLight";
@@ -40,7 +41,7 @@ export function createLightMode(storage: LightStorage | null): LightMode {
   };
 }
 
-export const lightMode: LightMode = createLightMode(typeof localStorage === "undefined" ? null : localStorage);
+export const lightMode: LightMode = createLightMode(deviceStorage());
 
 export function lightAwarePresence(presence: PresenceView, light: Pick<LightMode, "on" | "subscribe">): PresenceView {
   return {
