@@ -2,10 +2,11 @@ import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome
 import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type VaultFailure } from "../protocol";
 import { MarketBatcher, type BatcherDeps, type BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
-import { StoreOrderJournal, StoreOrderSwitch, type JournalStorage } from "./journal";
 import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineKeySource, type EngineWorkerKey } from "./keys";
 import { encodeMarketBatch } from "./marketWire";
-import { OrderDesk, type OrderAudit, type OrderTarget } from "./orders";
+import type { OrderAudit } from "./orderAudit";
+import { OrderDesk, type OrderTarget } from "./orderDesk";
+import type { OrderSwitchStorage } from "./orderSwitch";
 import {
   APP_EVENT_TYPES,
   parseAppPortMessage,
@@ -30,7 +31,7 @@ export interface RunningEngine {
   dispose(): void;
 }
 
-export interface WorkerStore extends EngineKeySource, JournalStorage {
+export interface WorkerStore extends EngineKeySource, OrderSwitchStorage {
   saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void>;
 }
 
@@ -183,9 +184,8 @@ export class EngineService {
       case "order_switch":
         if (!this.orderDesk) return state.target.failed(message.id, "unsupported");
         return this.orderDesk.setSwitch(state.target, message.id, message.signed);
-      case "order_resolve":
-        if (!this.orderDesk) return state.target.failed(message.id, "unsupported");
-        return this.orderDesk.resolve(state.target, message.id, message.resolution);
+      case "order_ledger_heard":
+        return this.orderDesk?.heard(message.version);
       case "query":
         if (!this.queryDesk) return state.target.queryResult(message.id, NOT_CONNECTED);
         return this.queryDesk.ask(state.target, message.id, message.target, message.query);
@@ -303,8 +303,7 @@ export class EngineService {
   private reopen(): Promise<void> {
     const epoch = this.lockEpoch;
     this.locked = false;
-    this.orderDesk?.beginStarting();
-    return this.loadKeys(this.reloadKeys(true).then(() => (this.lockEpoch === epoch && !this.locked ? this.orderDesk?.start() : undefined)));
+    return this.loadKeys(this.reloadKeys(true).then(() => (this.lockEpoch === epoch && !this.locked ? this.orderDesk?.open() : undefined)));
   }
 
   private loadKeys(work: Promise<void>): Promise<void> {
@@ -378,8 +377,7 @@ export class EngineService {
       now: this.deps.now,
       send: sendOrder,
       audit: this.deps.createAudit(this.auditOrigin),
-      journal: new StoreOrderJournal(store, this.deps.now),
-      switchStore: new StoreOrderSwitch(store),
+      switches: store,
       broadcast: (event) => this.broadcast({ type: "order_event", event }),
       isLive,
       setTimer: this.deps.setTimer,
@@ -402,20 +400,16 @@ export class EngineService {
       this.queryDesk.lock();
       this.orderDesk.lock();
     } else {
-      this.orderDesk.beginStarting();
       await this.loadKeys(this.reloadKeys(false));
     }
     if (this.locked || this.lockEpoch !== lockEpoch) return;
     this.readyUnready();
-    void this.orderDesk.start();
+    this.orderDesk.open();
   }
 
   private replay(port: AppPort): void {
     port.postMessage({ type: "keys", keys: this.listing, ...(this.appOnlyAccounts.length > 0 ? { appOnly: this.appOnlyAccounts } : {}) });
     for (const event of [...this.keyViews.values(), ...this.accountViews.values(), ...(this.seatsView ? [this.seatsView] : []), ...this.sessionViews.values()]) port.postMessage({ type: "event", event });
-    if (this.orderDesk?.currentSwitch !== null && this.orderDesk?.currentSwitch !== undefined) {
-      port.postMessage({ type: "order_event", event: { type: "order_switch", enabled: this.orderDesk.currentSwitch } });
-    }
     for (const event of this.orderDesk?.replayEvents() ?? []) port.postMessage({ type: "order_event", event });
   }
 
@@ -538,7 +532,7 @@ export class EngineService {
     if (ORDER_EVENT_TYPES.includes(event.type)) {
       const orderEvent = event as EngineOrderEvent;
       if (this.queryDesk?.onEvent(orderEvent)) return;
-      void this.orderDesk?.onEvent(orderEvent);
+      this.orderDesk?.onEvent(orderEvent);
       return;
     }
     if (!APP_EVENT_TYPES.includes(event.type)) return;

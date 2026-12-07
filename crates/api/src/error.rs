@@ -24,6 +24,10 @@ impl ApiError {
         self.code
     }
 
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     pub const fn invalid_request(message: &'static str) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "invalid_request", message)
     }

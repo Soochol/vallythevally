@@ -71,7 +71,7 @@ test("정정·취소 결과 모름은 안내 문구만 한 번 보이고 미해�
 
   await waitFor(() => expect(writes!.status).toEqual({ tone: "warn", text: AMEND_CANCEL_UNKNOWN_TEXT }));
   expect(writes!.status?.unknown).toBeUndefined();
-  expect(useUnresolvedStore.getState().lines).toEqual({});
+  expect(useUnresolvedStore.getState().ledger).toBeNull();
   const orderInvalidations = invalidateSpy.mock.calls.filter(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(ORDER_QUERY_KEY));
   expect(orderInvalidations).toHaveLength(1);
 
@@ -107,17 +107,17 @@ test("응답을 못 받은 주문이 늦은 결과로 풀리면 다시 보내기
   await waitFor(() => expect(writes!.status?.action).toBeDefined());
   const key = placed[0]!.commandId;
   const otherKey = `${key}-other`;
-  const note = { accountRef: ACCOUNT, symbol: CODE, side: "buy" as const, quantity: 1, price: BASE };
+  const [broker, brokerAccount] = ACCOUNT.split(":") as [string, string];
+  const row = (idempotencyKey: string) => ({ origin: "web" as const, idempotencyKey, command: { type: "place" as const, target: { broker: broker as "kiwoom", brokerAccount }, symbol: CODE, side: "buy" as const, venue: "krx" as const, price: { kind: "limit" as const, price: BASE }, quantity: 1 }, atMs: 1 });
   act(() => {
-    useUnresolvedStore.getState().note({ key, ...note });
-    useUnresolvedStore.getState().note({ key: otherKey, ...note });
+    useUnresolvedStore.getState().applyLedger({ version: 1, open: [row(key), row(otherKey)] });
   });
   act(() => {
-    useUnresolvedStore.getState().resolved(otherKey, null, "probe");
+    useUnresolvedStore.getState().close(otherKey, { result: "resolved", by: "probe" });
   });
   expect(writes!.status?.action).toBeDefined();
   act(() => {
-    useUnresolvedStore.getState().resolved(key, "0000777", "probe");
+    useUnresolvedStore.getState().close(key, { result: "resolved", orderNo: "0000777", by: "probe" });
   });
   await waitFor(() => expect(writes!.status).toBeNull());
 

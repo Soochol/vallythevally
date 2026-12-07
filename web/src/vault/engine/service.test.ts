@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
-import type { OrderIntentOpenList } from "../../api/generated/contract/OrderIntentOpenList";
+import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
+import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import { toBase64url } from "../bytes";
@@ -9,7 +10,9 @@ import { ENGINE_VERSION } from "../protocol";
 import { keyFingerprint, type StoredKey } from "../store";
 import { MARKET_COALESCE_MS, type BatcherTiming } from "./batcher";
 import { decodeMarketBatch } from "./marketWire";
-import type { IntentAnswer, JournalRecord, OrderAudit, OrderSwitchState } from "./orders";
+import type { IntentVerdict } from "./orderAudit";
+import { FakeLedgerServer } from "./orderAuditFake";
+import type { OrderSwitchState } from "./orderSwitch";
 import type { ControlToWorker, WorkerToApp, WorkerToControl } from "./portProtocol";
 import { EngineService, type AppPort, type ControlPort, type RunningEngine, type VaultSignal, type WorkerStore } from "./service";
 import { FakeClock } from "./testkit";
@@ -50,7 +53,7 @@ class FakeAppPort implements AppPort {
 class MemoryStore implements WorkerStore {
   storedKeys: StoredKey[] = [];
   disabled: string[] = [];
-  journal: JournalRecord[] = [];
+  journalDrops = 0;
   switchState: OrderSwitchState | null = null;
   keys = () => Promise.resolve([...this.storedKeys]);
   engineDisabledKeys = () => Promise.resolve([...this.disabled]);
@@ -58,9 +61,8 @@ class MemoryStore implements WorkerStore {
     this.disabled = [...fingerprints];
     return Promise.resolve();
   };
-  orderJournal = () => Promise.resolve([...this.journal]);
-  saveOrderJournal = (records: readonly JournalRecord[]) => {
-    this.journal = [...records];
+  dropOrderJournal = () => {
+    this.journalDrops += 1;
     return Promise.resolve();
   };
   engineOrderSwitch = () => Promise.resolve(this.switchState);
@@ -70,26 +72,37 @@ class MemoryStore implements WorkerStore {
   };
 }
 
-class FakeAudit implements OrderAudit {
-  readonly intents: string[] = [];
-  readonly results: { key: string; result: unknown }[] = [];
+class FakeAudit extends FakeLedgerServer {
   readonly switches: boolean[] = [];
-  intentAnswer: IntentAnswer = { ok: true, state: "recorded" };
-  resultOk = true;
-  open: OrderIntentOpenList | null = { orders: [], claimed: [] };
-  intent = (req: Parameters<OrderAudit["intent"]>[0]) => {
-    this.intents.push(req.order.idempotencyKey);
-    return Promise.resolve(this.intentAnswer);
-  };
-  result = (req: Parameters<OrderAudit["result"]>[0]) => {
-    this.results.push({ key: req.idempotencyKey, result: req.result });
-    return Promise.resolve(this.resultOk ? ("recorded" as const) : ("retry" as const));
-  };
-  switchChanged = (sw: SignedOrderSwitch) => {
-    this.switches.push(sw.enabled);
-    return Promise.resolve(true);
-  };
-  unresolved = () => Promise.resolve(this.open);
+  intentOverride: IntentVerdict | null = null;
+  ledgerGate: Promise<void> | null = null;
+
+  get intents(): string[] {
+    return this.calls.filter((call) => call.path === "intent").map((call) => (call.body as OrderIntentRequest).order.idempotencyKey);
+  }
+
+  get results(): { key: string; result: unknown }[] {
+    return this.calls.filter((call) => call.path === "result").map((call) => {
+      const body = call.body as { idempotencyKey: string; result: unknown };
+      return { key: body.idempotencyKey, result: body.result };
+    });
+  }
+
+  override async intent(request: OrderIntentRequest): Promise<IntentVerdict> {
+    if (this.intentOverride === null) return super.intent(request);
+    this.calls.push({ path: "intent", body: request });
+    return this.intentOverride;
+  }
+
+  override async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
+    if (this.ledgerGate !== null) await this.ledgerGate;
+    return super.ledger(keys);
+  }
+
+  override async switchChanged(signed: SignedOrderSwitch): Promise<boolean> {
+    this.switches.push(signed.enabled);
+    return super.switchChanged(signed);
+  }
 }
 
 function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: number; engineGate?: Promise<void>; keys?: StoredKey[]; disabled?: string[]; switchOn?: boolean } = {}) {
@@ -199,7 +212,8 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     r.emit({ type: "order_result", key: KEY_ORDER, outcome: accepted("0000999") } as EngineEvent);
     await flushMicrotasks();
     expect(r.audit.results).toEqual([{ key: KEY_ORDER, result: { result: "accepted", orderNo: "0000999" } }]);
-    expect(b.got).toContainEqual({ type: "order_event", event: { type: "order_result", key: KEY_ORDER, outcome: accepted("0000999") } });
+    expect(b.got).toContainEqual({ type: "order_event", event: { type: "order_ledger", ledger: r.audit.snapshot() } });
+    expect(r.audit.snapshot().open).toEqual([]);
     expect(a.got.filter((message) => message.type === "order_result")).toEqual([]);
   });
 
@@ -235,27 +249,39 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(b.got).toContainEqual({ type: "locked" });
     expect(a.got).toContainEqual({ type: "order_result", id: 10, key: KEY_ORDER, outcome: { status: "err", error: { code: "unknown", manualActionRequired: true } } });
     expect(b.got).toContainEqual({ type: "query_result", id: 11, outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } } });
-    expect(r.store.journal[0]?.state).toBe("sent");
+    expect(r.audit.rows.get(KEY_ORDER)?.result).toBeNull();
     await r.sendApp(a, { type: "order", id: 12, order: signed("order-key-0000000002") });
     expect(a.got).toContainEqual({ type: "order_result", id: 12, key: "order-key-0000000002", outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } } });
   });
 
-  test("새로 붙은 포트에는 끝나지 않은 주문과 수동 확인 대상과 스위치와 자리를 되풀이한다", async () => {
+  test("새로 붙은 포트에는 스위치와 서버 장부 스냅샷과 엔진 보기를 되풀이하고, 닫힌 주문은 장부에서 빠진다", async () => {
     const r = rig({ keys: [STORED_A], switchOn: true });
     const a = new FakeAppPort();
     await r.start(a);
+    await settle();
+    await r.sendApp(a, { type: "order", id: 1, order: signed() });
+    await flushMicrotasks();
+    r.emit({ type: "order_result", key: KEY_ORDER, outcome: { status: "err", error: { code: "unknown", manualActionRequired: true } } } as EngineEvent);
     r.emit({ type: "order_unresolved", key: KEY_ORDER } as EngineEvent);
     r.emit({ type: "order_manual", key: KEY_ORDER } as EngineEvent);
+    await flushMicrotasks();
     const late = new FakeAppPort();
     await r.attach(new FakeControl(), late);
     expect(late.got[0]).toEqual({ type: "ready", version: ENGINE_VERSION });
-    expect(late.got).toContainEqual({ type: "order_event", event: { type: "order_switch", enabled: true } });
-    expect(late.got).toContainEqual({ type: "order_event", event: { type: "order_unresolved", key: KEY_ORDER } });
-    expect(late.got).toContainEqual({ type: "order_event", event: { type: "order_manual", key: KEY_ORDER } });
-    r.emit({ type: "order_resolved", key: KEY_ORDER, orderNo: null, by: "user" } as EngineEvent);
+    const lateEvents = late.got.filter((message) => message.type === "order_event");
+    expect(lateEvents).toEqual([
+      { type: "order_event", event: { type: "order_switch", enabled: true } },
+      { type: "order_event", event: { type: "order_ledger", ledger: r.audit.snapshot() } },
+      { type: "order_event", event: { type: "order_view", key: KEY_ORDER, view: "manual" } },
+    ]);
+    r.emit({ type: "order_resolved", key: KEY_ORDER, orderNo: null, by: "probe" } as EngineEvent);
+    await flushMicrotasks();
     const later = new FakeAppPort();
     await r.attach(new FakeControl(), later);
-    expect(later.got.filter((message) => message.type === "order_event")).toEqual([{ type: "order_event", event: { type: "order_switch", enabled: true } }]);
+    expect(later.got.filter((message) => message.type === "order_event")).toEqual([
+      { type: "order_event", event: { type: "order_switch", enabled: true } },
+      { type: "order_event", event: { type: "order_ledger", ledger: { version: r.audit.version, open: [] } } },
+    ]);
   });
 
   test("탭 생존 잠금이 풀리면 그 포트를 내리고 그 탭만 원하던 종목을 뺀다", async () => {
@@ -535,45 +561,49 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(r.storeOpens()).toBe(2);
   });
 
-  test("F50 잠긴 사이 서버에서 풀린 주문은 다시 열 때 새 탭에 재생하지 않고, 있던 탭의 울타리는 풀림 알림으로 푼다", async () => {
+  test("F50 잠긴 사이 서버에서 풀린 주문은 다시 열 때 재생되지 않고, 모든 탭이 더 높은 장부 스냅샷으로 푼다 (불변식 d)", async () => {
     const r = rig({ keys: [STORED_A], switchOn: true });
     const a = new FakeAppPort();
     const controlA = await r.start(a);
+    await settle();
+    r.audit.open(KEY_ORDER, PLACE);
+    await r.sendApp(a, { type: "order_ledger_heard", version: r.audit.version });
     await settle();
     r.emit({ type: "order_unresolved", key: KEY_ORDER, command: PLACE } as EngineEvent);
     await flushMicrotasks();
     await r.sendControl(controlA, { type: "lock" });
-    r.audit.open = { orders: [], claimed: [] };
+    await r.audit.result({ idempotencyKey: KEY_ORDER, result: { result: "resolved", by: "probe" } });
     const b = new FakeAppPort();
     await r.attach(new FakeControl(), b);
     await settle();
     expect(b.types()).toContain("ready");
-    expect(b.got.filter((message) => message.type === "order_event" && message.event.type === "order_unresolved")).toEqual([]);
-    expect(a.got).toContainEqual({ type: "order_event", event: { type: "order_cleared", key: KEY_ORDER } });
+    expect(b.got.filter((message) => message.type === "order_event" && message.event.type === "order_view")).toEqual([]);
+    const closed = { type: "order_event", event: { type: "order_ledger", ledger: { version: r.audit.version, open: [] } } };
+    expect(a.got).toContainEqual(closed);
+    expect(b.got).toContainEqual(closed);
+    expect(r.commands).toContainEqual({ type: "sync_orders", orders: [], claimed: [] });
   });
 
-  test("F62 다시 열 때 주문 데스크가 서버 목록을 다 읽은 뒤에야 ready와 재생을 보낸다", async () => {
+  test("F62·F69 ready는 서버 장부 읽기를 기다리지 않는다 (불변식 e)", async () => {
     const r = rig({ keys: [STORED_A], switchOn: true });
     const a = new FakeAppPort();
     const controlA = await r.start(a);
     await settle();
     await r.sendControl(controlA, { type: "lock" });
-    let release!: (list: OrderIntentOpenList | null) => void;
-    r.audit.unresolved = () => new Promise<OrderIntentOpenList | null>((resolve) => (release = resolve));
+    let release!: () => void;
+    r.audit.ledgerGate = new Promise<void>((resolve) => (release = resolve));
     const b = new FakeAppPort();
-    const attaching = r.attach(new FakeControl(), b);
-    await settle();
-    expect(b.types()).not.toContain("ready");
-    release({ orders: [], claimed: [] });
-    await attaching;
+    await r.attach(new FakeControl(), b);
     await settle();
     expect(b.types()).toContain("ready");
+    await r.sendApp(b, { type: "order", id: 2, order: signed() });
+    await settle();
+    expect(r.commands).toContainEqual({ type: "place_order", key: KEY_ORDER, command: PLACE });
+    release();
   });
 
   test("F66 엔진이 키를 읽는 사이 잠기고 바로 다시 열리면 적재는 ready를 보내지 않고, 다시 연 쪽이 키와 서버 목록을 다 읽은 뒤 모두에게 보낸다", async () => {
     const r = rig({ keys: [STORED_A], switchOn: true });
-    let releaseList!: (list: OrderIntentOpenList | null) => void;
-    r.audit.unresolved = () => new Promise<OrderIntentOpenList | null>((resolve) => (releaseList = resolve));
     const readKeys = r.store.keys;
     let control!: FakeControl;
     let reopening: Promise<void> | null = null;
@@ -590,10 +620,6 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     control = new FakeControl();
     await r.attach(control, a);
     await r.sendControl(control, { type: "module", bytes: new ArrayBuffer(8) });
-    await settle();
-    expect(a.types()).not.toContain("ready");
-    expect(b.types()).not.toContain("ready");
-    releaseList({ orders: [], claimed: [] });
     await reopening;
     await settle();
     for (const port of [a, b]) {
@@ -604,18 +630,20 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     }
   });
 
-  test("새로 붙은 탭은 409 뒤 되살린 주문을 명령과 함께 다시 받는다", async () => {
+  test("F70 409 응답에 실린 스냅샷을 모든 탭에 넘기고 엔진을 맞추며, 새로 붙은 탭도 그 스냅샷을 받는다", async () => {
     const r = rig({ keys: [STORED_A], switchOn: true });
     const a = new FakeAppPort();
     await r.start(a);
     await settle();
     const revivedKey = "order-key-0000000091";
-    r.audit.open = { orders: [{ origin: "web", idempotencyKey: revivedKey, command: PLACE, atMs: 10 }], claimed: [] };
-    r.audit.intentAnswer = { ok: false, code: "unknown_pending" };
+    r.audit.open(revivedKey, PLACE);
     await r.sendApp(a, { type: "order", id: 1, order: signed() });
     await settle();
+    expect(a.got).toContainEqual({ type: "order_result", id: 1, key: KEY_ORDER, outcome: { status: "err", error: { code: "unknown_pending", manualActionRequired: false } } });
+    expect(r.commands).toContainEqual({ type: "sync_orders", orders: [{ key: revivedKey, command: PLACE, atMs: 1_000 }], claimed: [] });
+    expect(r.audit.calls.filter((call) => call.path === "ledger")).toHaveLength(1);
     const late = new FakeAppPort();
     await r.attach(new FakeControl(), late);
-    expect(late.got).toContainEqual({ type: "order_event", event: { type: "order_unresolved", key: revivedKey, command: PLACE } });
+    expect(late.got).toContainEqual({ type: "order_event", event: { type: "order_ledger", ledger: r.audit.snapshot() } });
   });
 });

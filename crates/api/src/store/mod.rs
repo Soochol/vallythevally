@@ -16,7 +16,7 @@ use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
 use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEvent, AuditPage, OrderAuditResult};
-use contract::gateway::IdempotencyKey;
+use contract::gateway::{IdempotencyKey, OrderNo};
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
@@ -32,7 +32,7 @@ pub use gateway_drain::{GATEWAY_EVENT_TYPES, GatewayDrain};
 pub(crate) use gateway_drain::is_gateway_event;
 pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerRequest, KeyOwnerTransition};
 pub use memory::MemoryStore;
-pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderResultOutcome};
+pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome};
 pub use postgres::PgStore;
 
 pub const PENDING_LOGIN_SECONDS: i64 = 10 * 60;
@@ -615,6 +615,14 @@ impl Store {
 
     pub async fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
         dispatch!(self.record_order_result(account, device_key, key, result, at_ms))
+    }
+
+    pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
+        dispatch!(self.order_ledger(account, asked, now_ms))
+    }
+
+    pub async fn claimed_order_nos(&self, account: AccountId, now_ms: i64) -> Result<Vec<OrderNo>, sqlx::Error> {
+        dispatch!(self.claimed_order_nos(account, now_ms))
     }
 
     pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {

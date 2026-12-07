@@ -1,13 +1,11 @@
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
-import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import {
   parseAccountQuery,
   parseAccountTarget,
   parseEngineCommand,
   parseSignedOrder,
-  parseSignedResolution,
   parseSignedSwitch,
   type EngineAppCommand,
   type EngineKeyListing,
@@ -15,7 +13,7 @@ import {
 } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
 import type { AppOnlyAccountListing } from "./keys";
-import type { EngineAccountQuery, EngineAccountTarget, EngineAppEvent, EngineOrderEvent } from "./types";
+import type { DeskEvent, EngineAccountQuery, EngineAccountTarget, EngineAppEvent } from "./types";
 
 export interface MarketTiming {
   readonly t1: number;
@@ -44,7 +42,7 @@ export type AppToWorker =
   | { readonly type: "command"; readonly id?: number; readonly command: EngineAppCommand }
   | { readonly type: "order"; readonly id: number; readonly order: SignedOrder; readonly tClick?: number }
   | { readonly type: "order_switch"; readonly id: number; readonly signed: SignedOrderSwitch }
-  | { readonly type: "order_resolve"; readonly id: number; readonly resolution: SignedOrderResolution }
+  | { readonly type: "order_ledger_heard"; readonly version: number }
   | { readonly type: "query"; readonly id: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
   | { readonly type: "public_ip"; readonly id: number }
   | { readonly type: "bye" };
@@ -57,7 +55,7 @@ export type WorkerToApp =
   | { readonly type: "unavailable"; readonly reason: WorkerUnavailable }
   | { readonly type: "keys"; readonly keys: readonly EngineKeyListing[]; readonly appOnly?: readonly AppOnlyAccountListing[] }
   | { readonly type: "event"; readonly event: EngineAppEvent }
-  | { readonly type: "order_event"; readonly event: EngineOrderEvent }
+  | { readonly type: "order_event"; readonly event: DeskEvent }
   | { readonly type: "order_result"; readonly id: number; readonly key: string; readonly outcome: GatewayOutcome; readonly text?: string; readonly timing?: OrderTiming }
   | { readonly type: "query_result"; readonly id: number; readonly outcome: GatewayOutcome }
   | { readonly type: "public_ip"; readonly id: number; readonly ip: string }
@@ -71,8 +69,9 @@ export type ParsedAppPortMessage = AppToWorker | { readonly type: "unknown"; rea
 
 export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
-  const { type, id, command, order, tClick, signed, resolution, target, query } = raw as Record<string, unknown>;
+  const { type, id, command, order, tClick, signed, target, query, version } = raw as Record<string, unknown>;
   if (type === "bye") return { type: "bye" };
+  if (type === "order_ledger_heard") return typeof version === "number" && Number.isSafeInteger(version) && version >= 0 ? { type: "order_ledger_heard", version } : null;
   const hasId = typeof id === "number" && Number.isSafeInteger(id);
   const reject = (): ParsedAppPortMessage | null => (hasId ? { type: "unknown", id } : null);
   if (type === "command") {
@@ -90,10 +89,6 @@ export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
   if (type === "order_switch") {
     const parsed = parseSignedSwitch(signed);
     return parsed ? { type: "order_switch", id, signed: parsed } : { type: "unknown", id };
-  }
-  if (type === "order_resolve") {
-    const parsed = parseSignedResolution(resolution);
-    return parsed ? { type: "order_resolve", id, resolution: parsed } : { type: "unknown", id };
   }
   if (type === "query") {
     const parsedTarget = parseAccountTarget(target);

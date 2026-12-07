@@ -146,14 +146,16 @@ describe("워커 앱 포트 조회·주문·스위치·확정 명령", () => {
     expect(parseAppPortMessage({ type: "order", id: 5, order: signed({ ...amend, originalOrderNo: undefined }) })).toEqual({ type: "unknown", id: 5 });
   });
 
-  test("스위치·확정도 모양이 맞을 때만 통과한다", () => {
+  test("스위치와 들은 장부 버전은 모양이 맞을 때만 통과하고, 사용자 확정은 워커 입구가 받지 않는다", () => {
     const sw = { deviceKey: DEVICE, enabled: true, signedAtMs: 5, signature: SIGNATURE };
     expect(parseAppPortMessage({ type: "order_switch", id: 1, signed: sw })).toEqual({ type: "order_switch", id: 1, signed: sw });
     expect(parseAppPortMessage({ type: "order_switch", id: 2, signed: { ...sw, enabled: "on" } })).toEqual({ type: "unknown", id: 2 });
     const resolution = { deviceKey: DEVICE, idempotencyKey: KEY, signedAtMs: 5, signature: SIGNATURE };
-    expect(parseAppPortMessage({ type: "order_resolve", id: 3, resolution })).toEqual({ type: "order_resolve", id: 3, resolution });
-    expect(parseAppPortMessage({ type: "order_resolve", id: 4, resolution: { ...resolution, orderNo: "0000123" } })).toEqual({ type: "order_resolve", id: 4, resolution: { ...resolution, orderNo: "0000123" } });
-    expect(parseAppPortMessage({ type: "order_resolve", id: 5, resolution: { ...resolution, orderNo: "x" } })).toEqual({ type: "unknown", id: 5 });
+    expect(parseAppPortMessage({ type: "order_resolve", id: 3, resolution })).toEqual({ type: "unknown", id: 3 });
+    expect(parseAppPortMessage({ type: "order_ledger_heard", version: 7 })).toEqual({ type: "order_ledger_heard", version: 7 });
+    expect(parseAppPortMessage({ type: "order_ledger_heard", id: 4, version: 7 })).toEqual({ type: "order_ledger_heard", version: 7 });
+    expect(parseAppPortMessage({ type: "order_ledger_heard", version: -1 })).toBeNull();
+    expect(parseAppPortMessage({ type: "order_ledger_heard", version: "7" })).toBeNull();
   });
 
   test("포트 프로토콜 메시지에는 앱키·시크릿·토큰 칸이 없다", () => {

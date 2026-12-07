@@ -9,8 +9,8 @@ use contract::envelope::*;
 use contract::feed::*;
 use contract::gateway::*;
 use contract::heatmap_catalog::*;
-use contract::orders_user::{OrderAuditResultRequest, OrderIntentOpen, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState};
-use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerBeat, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerState, KeyOwnerView};
+use contract::orders_user::{OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpen, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply};
+use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerBeat, KeyOwnerBeatReply, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerState, KeyOwnerView};
 use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
@@ -194,6 +194,7 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<KeyOwnerErrorCode>(),
         generated::<KeyOwnerConflict>(),
         generated::<KeyOwnerBeat>(),
+        generated::<KeyOwnerBeatReply>(),
         generated::<KeyOwnerView>(),
         generated::<KeyOwnerChange>(),
         generated::<OrderAuditOrigin>(),
@@ -204,6 +205,12 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<OrderAuditResultRequest>(),
         generated::<OrderIntentOpen>(),
         generated::<OrderIntentOpenList>(),
+        generated::<OrderLedgerSnapshot>(),
+        generated::<OrderLedgerResult>(),
+        generated::<OrderLedgerView>(),
+        generated::<OrderIntentLedgerReply>(),
+        generated::<OrderResultLedgerReply>(),
+        generated::<OrderLedgerRefusal>(),
     ]
 }
 

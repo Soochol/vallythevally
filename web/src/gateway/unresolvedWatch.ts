@@ -1,105 +1,132 @@
-import type { OrderAuditResultRequest } from "../api/generated/contract/OrderAuditResultRequest";
-import type { OrderIntentOpenList } from "../api/generated/contract/OrderIntentOpenList";
-import type { OrderUnresolvedList } from "../api/generated/contract/OrderUnresolvedList";
-import { noteOfCommand, type UnresolvedListEntry, useUnresolvedStore } from "../features/order/unresolved";
-import type { EngineOrderEvent } from "../vault/engine/types";
+import { STAGE_SHOW_AFTER_MS } from "../features/order/orderStage";
+import { nextRevealMs, useUnresolvedStore, type UnresolvedState } from "../features/order/unresolved";
+import { HttpOrderAudit, type OrderAudit } from "../vault/engine/orderAudit";
+import { LEDGER_POLL_MS } from "../vault/engine/orderBudget";
+import type { DeskEvent } from "../vault/engine/types";
 
-export type OpenOrdersPayload = OrderIntentOpenList | OrderUnresolvedList | { readonly orders: readonly UnresolvedListEntry[] };
-
-export interface UnresolvedWatchDeps {
-  readonly events: (handler: (event: EngineOrderEvent) => void) => () => void;
-  readonly fetchList: () => Promise<OpenOrdersPayload | null>;
+export interface LedgerWatchDeps {
+  readonly events: (handler: (event: DeskEvent) => void) => () => void;
+  readonly audit: Pick<OrderAudit, "ledger">;
+  readonly heard: (version: number) => void;
+  readonly now: () => number;
+  readonly setTimer: (run: () => void, ms: number) => unknown;
+  readonly clearTimer: (handle: unknown) => void;
 }
 
-export interface UnresolvedWatch {
-  refresh(): Promise<void>;
+export interface LedgerWatch {
+  refresh(keys?: readonly string[]): Promise<void>;
+  versionHeard(version: number): void;
+  engineUp(up: boolean): void;
   stop(): void;
 }
 
-export function watchUnresolved(deps: UnresolvedWatchDeps): UnresolvedWatch {
+const showsOpenLines = (state: UnresolvedState): boolean =>
+  (state.ledger?.open ?? []).some((row) => {
+    const seen = state.firstSeen[row.idempotencyKey];
+    return seen !== undefined && state.nowMs - seen >= STAGE_SHOW_AFTER_MS;
+  });
+
+let installed: LedgerWatch | null = null;
+
+export function installLedgerWatch(watch: LedgerWatch | null): void {
+  installed = watch;
+}
+
+export const installedLedgerWatch = (): LedgerWatch | null => installed;
+
+export function browserLedgerAudit(): HttpOrderAudit {
+  return new HttpOrderAudit({ baseUrl: "", fetch: (url, init) => fetch(url, init), setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
+}
+
+export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
   const store = useUnresolvedStore;
+  let stopped = false;
   let reading: Promise<void> | null = null;
-  const refresh = (): Promise<void> => {
-    reading ??= deps
-      .fetchList()
-      .then((list) => {
-        if (list !== null) store.getState().merge(list.orders);
-      })
+  let asked: string[] = [];
+  let pollTimer: unknown = null;
+  let revealTimer: unknown = null;
+
+  const schedule = (): void => {
+    if (stopped) return;
+    const state = store.getState();
+    if (pollTimer !== null) deps.clearTimer(pollTimer);
+    pollTimer = showsOpenLines(state) ? deps.setTimer(() => {
+      pollTimer = null;
+      void refresh();
+    }, LEDGER_POLL_MS) : null;
+    if (revealTimer !== null) deps.clearTimer(revealTimer);
+    const reveal = nextRevealMs(state);
+    revealTimer = reveal === null ? null : deps.setTimer(() => {
+      revealTimer = null;
+      store.getState().tick(deps.now());
+      schedule();
+    }, Math.max(0, reveal - state.nowMs));
+  };
+
+  const applied = (): void => {
+    const gone = Object.keys(store.getState().gone);
+    if (gone.length > 0) void refresh(gone);
+    schedule();
+  };
+
+  const refresh = (keys: readonly string[] = []): Promise<void> => {
+    asked = [...new Set([...asked, ...keys, ...Object.keys(store.getState().gone)])];
+    if (reading !== null) return reading;
+    const wanted = asked;
+    asked = [];
+    const run = (async () => {
+      const view = await deps.audit.ledger(wanted);
+      if (view === null || stopped) return;
+      const state = store.getState();
+      for (const { idempotencyKey, result } of view.results) state.close(idempotencyKey, result);
+      const answered = new Set(view.results.map((row) => row.idempotencyKey));
+      state.forget(wanted.filter((key) => !answered.has(key) && !view.open.some((row) => row.idempotencyKey === key)));
+      if (store.getState().applyLedger({ version: view.version, open: view.open }, deps.now())) deps.heard(view.version);
+    })()
       .catch(() => undefined)
       .finally(() => {
         reading = null;
+        const fresh = Object.keys(store.getState().gone).filter((key) => !wanted.includes(key));
+        if (!stopped && (asked.length > 0 || fresh.length > 0)) void refresh(fresh);
+        else schedule();
       });
-    return reading;
+    reading = run;
+    return run;
   };
-  const stop = deps.events((event) => {
+
+  const stopEvents = deps.events((event) => {
+    const state = store.getState();
     switch (event.type) {
-      case "order_unresolved":
-        if (event.command !== undefined) {
-          const note = noteOfCommand(event.key, event.command);
-          if (note !== null) store.getState().note(note);
-          return;
-        }
-        if (store.getState().lines[event.key] === undefined) void refresh();
+      case "order_ledger":
+        if (state.applyLedger(event.ledger, deps.now())) applied();
         return;
-      case "order_manual":
-        store.getState().manual(event.key);
+      case "order_view":
+        state.view(event.key, event.view);
         return;
-      case "order_outside_engine":
-        store.getState().outside(event.key);
+      default:
         return;
-      case "order_resolved":
-        store.getState().resolved(event.key, event.orderNo, event.by);
-        return;
-      case "order_cleared":
-        store.getState().cleared(event.key);
-        return;
-      case "order_result": {
-        if (event.outcome.status === "ok") {
-          const orderNo = event.outcome.reply.type === "order_accepted" ? event.outcome.reply.orderNo : null;
-          store.getState().resolved(event.key, orderNo, "probe");
-          return;
-        }
-        if (event.outcome.error.code === "unknown" && event.outcome.error.manualActionRequired) return;
-        store.getState().resolved(event.key, null, "probe");
-        return;
-      }
     }
   });
+
   void refresh();
-  return { refresh, stop };
-}
 
-export async function fetchUnresolvedList(fetchJson: (path: string) => Promise<{ readonly ok: boolean; json(): Promise<unknown> }>): Promise<OrderIntentOpenList | null> {
-  try {
-    const response = await fetchJson("/v1/orders/unresolved");
-    return response.ok ? ((await response.json()) as OrderIntentOpenList) : null;
-  } catch {
-    return null;
-  }
-}
-
-export async function postOrderResult(
-  request: OrderAuditResultRequest,
-  fetchApi: typeof fetch = fetch,
-  bind?: () => Promise<void>,
-): Promise<boolean> {
-  const send = () =>
-    fetchApi("/v1/orders/result", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify(request),
-    });
-  const codeOf = async (response: Response): Promise<unknown> => ((await response.clone().json().catch(() => null)) as { code?: unknown } | null)?.code;
-  try {
-    let response = await send();
-    if ((response.status === 401 || response.status === 403 || response.status === 409) && bind && (await codeOf(response)) === "device_key_required") {
-      await bind();
-      response = await send();
-    }
-    if (response.status === 204 || response.status === 200 || response.status === 404) return true;
-    return response.status === 409 && (await codeOf(response)) === "result_conflict";
-  } catch {
-    return false;
-  }
+  return {
+    refresh,
+    versionHeard: (version) => {
+      const held = store.getState().ledger;
+      if (held === null || version > held.version) void refresh();
+    },
+    engineUp: (up) => {
+      store.getState().setEngineUp(up);
+      if (up) void refresh();
+    },
+    stop: () => {
+      stopped = true;
+      stopEvents();
+      if (pollTimer !== null) deps.clearTimer(pollTimer);
+      if (revealTimer !== null) deps.clearTimer(revealTimer);
+      pollTimer = null;
+      revealTimer = null;
+    },
+  };
 }

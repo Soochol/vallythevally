@@ -15,7 +15,7 @@ import { browserCommands, browserMargins, GatewayOrders } from "./orders";
 import { type GatewayTabMessage, type GatewayWorkerMessage, TAB_HEARTBEAT_MS } from "./protocol";
 import { browserGatewayDeps } from "./socket";
 import { DirectCaller, installedEngineCaller } from "./transport";
-import { postOrderResult } from "./unresolvedWatch";
+import { browserLedgerAudit, installedLedgerWatch } from "./unresolvedWatch";
 
 export interface GatewayRuntime {
   readonly client: GatewayClient;
@@ -78,8 +78,9 @@ function runtimeOver(client: GatewayClient, signer: ReturnType<typeof browserDev
       now: () => Date.now(),
       nameOf: cachedNames(),
       noteOf: (key) => installedEngineCaller()?.takeNote(key),
-      fence: createOrderFence(() => false),
-      postResult: (request) => postOrderResult(request, fetch, () => bindDeviceKey(signer, fetch, () => Date.now())),
+      fence: createOrderFence({ engineRoute: () => false }),
+      audit: browserLedgerAudit(),
+      bind: () => bindDeviceKey(signer, fetch, () => Date.now()),
     }),
   };
 }
@@ -104,8 +105,13 @@ function directRuntimeOver(client: GatewayClient, signer: ReturnType<typeof brow
       now: () => Date.now(),
       nameOf: cachedNames(),
       noteOf: (key) => installedEngineCaller()?.takeNote(key),
-      fence: createOrderFence((target) => installedEngineCaller()?.knows(target) ?? false),
-      postResult: (request) => postOrderResult(request, fetch, () => bindDeviceKey(signer, fetch, () => Date.now())),
+      fence: createOrderFence({
+        engineRoute: (target) => installedEngineCaller()?.knows(target) ?? false,
+        ask: (key) => void installedLedgerWatch()?.refresh([key]),
+        heard: (version) => installedEngineCaller()?.transport.heard(version),
+      }),
+      audit: browserLedgerAudit(),
+      bind: () => bindDeviceKey(signer, fetch, () => Date.now()),
     }),
   };
 }

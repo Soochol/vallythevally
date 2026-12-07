@@ -35,9 +35,10 @@ export interface OwnerAnswer {
 
 export class KeyOwnerDesk {
   readonly calls: OwnerCall[] = [];
+  orderVersion: () => number = () => 0;
   answers: Record<OwnerCall["path"], OwnerAnswer> = {
     claim: { status: 200, body: { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 } },
-    beat: { status: 204 },
+    beat: { status: 200 },
     release: { status: 204 },
   };
 
@@ -54,32 +55,50 @@ export class KeyOwnerDesk {
   private async serve(route: Route): Promise<void> {
     const path = new URL(route.request().url()).pathname.split("/").pop() as OwnerCall["path"];
     this.calls.push({ path, body: (route.request().postDataJSON() ?? {}) as Record<string, unknown> });
-    const answer = this.answers[path];
+    const answer = path === "beat" && this.answers.beat.status === 200 && this.answers.beat.body === undefined ? { status: 200, body: { orderVersion: this.orderVersion() } } : this.answers[path];
     if (answer.body === undefined) return route.fulfill({ status: answer.status });
     return route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) });
   }
 }
 
-export type AuditPath = "intent" | "result" | "switch" | "unresolved";
+export type AuditPath = "intent" | "result" | "switch" | "ledger";
 
 export interface AuditCall {
   readonly path: AuditPath;
   readonly method: string;
   readonly body: unknown;
   readonly origin?: string;
+  readonly query: string;
+}
+
+interface LedgerRow {
+  readonly key: string;
+  readonly origin: string;
+  readonly command: { readonly type: string; readonly target: { readonly broker: string; readonly brokerAccount: string } };
+  readonly atMs: number;
+  result: Record<string, unknown> | null;
 }
 
 const AUDIT_SCRATCH = path.resolve("test-results", "order-audit");
 
+const sortedJson = (value: unknown): string => {
+  const sorted = (item: unknown): unknown =>
+    typeof item === "object" && item !== null && !Array.isArray(item)
+      ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, sorted((item as Record<string, unknown>)[key])]))
+      : item;
+  return JSON.stringify(sorted(value));
+};
+
+const numbered = (result: Record<string, unknown>): boolean => result.result === "accepted" || (result.result === "resolved" && typeof result.orderNo === "string" && result.by !== "user");
+
+const accountOf = (row: Pick<LedgerRow, "command">): string => `${row.command.target.broker}:${row.command.target.brokerAccount}`;
+
 export class OrderAuditDesk {
   readonly calls: AuditCall[] = [];
   readonly sequence: string[] = [];
-  answers: Record<AuditPath, OwnerAnswer> = {
-    intent: { status: 200, body: { state: "recorded" } },
-    result: { status: 204 },
-    switch: { status: 204 },
-    unresolved: { status: 200, body: { orders: [], claimed: [] } },
-  };
+  readonly rows = new Map<string, LedgerRow>();
+  overrides: Partial<Record<AuditPath, OwnerAnswer>> = {};
+  version = 0;
   private server: Server | null = null;
   private dir: string | null = null;
   private port = 0;
@@ -99,6 +118,16 @@ export class OrderAuditDesk {
     return this.calls.filter((call) => call.path === path);
   }
 
+  snapshot(): { version: number; open: unknown[] } {
+    const open = [...this.rows.values()].filter((row) => row.result === null).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs }));
+    return { version: this.version, open };
+  }
+
+  open(key: string, command: LedgerRow["command"], origin = "web", atMs = Date.now()): void {
+    this.rows.set(key, { key, origin, command, atMs, result: null });
+    this.version += 1;
+  }
+
   async stop(): Promise<void> {
     const server = this.server;
     this.server = null;
@@ -112,6 +141,68 @@ export class OrderAuditDesk {
       rmSync(this.dir, { recursive: true, force: true });
       this.dir = null;
     }
+  }
+
+  private answer(path: AuditPath, query: URLSearchParams, body: unknown): OwnerAnswer {
+    const override = this.overrides[path];
+    if (override !== undefined) return override;
+    switch (path) {
+      case "switch":
+        return { status: 204 };
+      case "ledger":
+        return { status: 200, body: { ...this.snapshot(), claimed: [], results: this.resultsOf(query.get("results")) } };
+      case "intent":
+        return this.intent(body as { order: { idempotencyKey: string; command: LedgerRow["command"] }; origin?: string });
+      case "result":
+        return this.result(body as { idempotencyKey: string; result: Record<string, unknown> });
+    }
+  }
+
+  private resultsOf(asked: string | null): unknown[] {
+    if (asked === null || asked === "") return [];
+    return asked.split(",").flatMap((key) => {
+      const result = this.rows.get(key)?.result;
+      return result === null || result === undefined ? [] : [{ idempotencyKey: key, result }];
+    });
+  }
+
+  private intent(request: { order: { idempotencyKey: string; command: LedgerRow["command"] }; origin?: string }): OwnerAnswer {
+    const { idempotencyKey: key, command } = request.order;
+    const prior = this.rows.get(key);
+    if (prior !== undefined) {
+      if (sortedJson(prior.command) !== sortedJson(command)) return { status: 409, body: { code: "idempotency_conflict", message: "conflict", ledger: this.snapshot() } };
+      return { status: 200, body: { state: "duplicate", ledger: this.snapshot(), ...(prior.result === null ? {} : { result: prior.result }) } };
+    }
+    const fenced = command.type === "place" && [...this.rows.values()].some((row) => row.result === null && row.command.type === "place" && accountOf(row) === accountOf({ command }));
+    if (fenced) return { status: 409, body: { code: "unknown_pending", message: "pending", ledger: this.snapshot() } };
+    this.open(key, command, request.origin ?? "web");
+    return { status: 200, body: { state: "recorded", ledger: this.snapshot() } };
+  }
+
+  private result(request: { idempotencyKey: string; result: Record<string, unknown> }): OwnerAnswer {
+    const row = this.rows.get(request.idempotencyKey);
+    if (row === undefined) return { status: 404, body: { code: "order_intent_not_found", message: "not found" } };
+    const incoming = request.result;
+    if (row.result === null) {
+      if (!(incoming.result === "unknown" && row.command.type === "place")) {
+        row.result = incoming;
+        this.version += 1;
+      }
+      return { status: 200, body: { result: incoming, ledger: this.snapshot() } };
+    }
+    if (sortedJson(row.result) === sortedJson(incoming)) return { status: 200, body: { result: row.result, ledger: this.snapshot() } };
+    if (row.result.result === "resolved" && row.result.orderNo === undefined && numbered(incoming)) {
+      row.result = incoming;
+      this.version += 1;
+      return { status: 200, body: { result: incoming, ledger: this.snapshot() } };
+    }
+    return { status: 409, body: { code: "result_conflict", message: "conflict", result: row.result, ledger: this.snapshot() } };
+  }
+
+  private record(path: AuditPath, method: string, query: URLSearchParams, body: unknown, origin: string | undefined): OwnerAnswer {
+    this.calls.push({ path, method, body, origin, query: query.toString() });
+    this.sequence.push(path);
+    return this.answer(path, query, body);
   }
 
   private async startServer(allowedOrigin: string): Promise<void> {
@@ -144,7 +235,7 @@ export class OrderAuditDesk {
     }
     const url = new URL(request.url ?? "/", this.url);
     const kind = url.pathname.split("/").pop() as AuditPath;
-    if (!(kind in this.answers)) {
+    if (!AUDIT_PATHS.has(kind)) {
       response.writeHead(404, cors);
       response.end();
       return;
@@ -152,10 +243,7 @@ export class OrderAuditDesk {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const raw = Buffer.concat(chunks).toString("utf8");
-    const parsed = raw === "" ? null : JSON.parse(raw);
-    this.calls.push({ path: kind, method: request.method ?? "GET", body: parsed, origin: request.headers.origin });
-    this.sequence.push(kind);
-    const answer = this.answers[kind];
+    const answer = this.record(kind, request.method ?? "GET", url.searchParams, raw === "" ? null : JSON.parse(raw), request.headers.origin);
     if (answer.body === undefined) {
       response.writeHead(answer.status, cors);
       response.end();
@@ -167,14 +255,16 @@ export class OrderAuditDesk {
 
   private async serve(route: Route): Promise<void> {
     const request = route.request();
-    const path = new URL(request.url()).pathname.split("/").pop() as AuditPath;
-    this.calls.push({ path, method: request.method(), body: request.postData() === null ? null : request.postDataJSON(), origin: request.headers().origin });
-    this.sequence.push(path);
-    const answer = this.answers[path];
+    const url = new URL(request.url());
+    const kind = url.pathname.split("/").pop() as AuditPath;
+    if (!AUDIT_PATHS.has(kind)) return route.fulfill({ status: 404 });
+    const answer = this.record(kind, request.method(), url.searchParams, request.postData() === null ? null : request.postDataJSON(), request.headers().origin);
     if (answer.body === undefined) return route.fulfill({ status: answer.status });
     return route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) });
   }
 }
+
+const AUDIT_PATHS: ReadonlySet<string> = new Set<AuditPath>(["intent", "result", "switch", "ledger"]);
 
 export async function showDirectMeta(context: BrowserContext, gateway?: SyntheticGateway): Promise<void> {
   if (gateway) gateway.direct = true;
@@ -329,9 +419,11 @@ export const test = base.extend<{ kiwoom: SyntheticKiwoom; gateway: SyntheticGat
     await hub.close();
   },
   owners: [
-    async ({ context, gateway }, use) => {
+    async ({ context, gateway, audits }, use) => {
       void gateway;
-      await use(await KeyOwnerDesk.install(context));
+      const desk = await KeyOwnerDesk.install(context);
+      desk.orderVersion = () => audits.version;
+      await use(desk);
     },
     { auto: true },
   ],

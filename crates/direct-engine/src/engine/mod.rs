@@ -175,6 +175,7 @@ impl Engine {
             Command::PlaceOrder { key, command } => self.place_order(now_ms, key, command, out),
             Command::ResolveOrder { key, order_no } => self.resolve_by_user(key, order_no, out),
             Command::ReviveOrders { orders, claimed } => self.revive(now_ms, orders, claimed, out),
+            Command::SyncOrders { orders, claimed } => self.sync_orders(now_ms, orders, claimed, out),
             Command::QueryAccount { request, target, query } => self.query_account(now_ms, request, target, query, out),
         }
     }

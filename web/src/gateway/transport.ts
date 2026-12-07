@@ -4,17 +4,17 @@ import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRe
 import type { GatewayError } from "../api/generated/contract/GatewayError";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
-import type { SignedOrderResolution } from "../api/generated/contract/SignedOrderResolution";
 import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwitch";
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { capabilitiesOf } from "../features/order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
-import type { EngineAccountQuery, EngineAccountTarget, EngineOrderEvent } from "../vault/engine/types";
+import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";
+import type { DeskEvent, EngineAccountQuery, EngineAccountTarget } from "../vault/engine/types";
 import { GatewayUnanswered } from "./client";
 import type { GatewayCaller } from "./orders";
 
 export const QUERY_WAIT_MS = 15_000;
-export const ORDER_WAIT_MS = 30_000;
+export { ORDER_WAIT_MS };
 const KST_OFFSET_MS = 9 * 3_600_000;
 
 export type EngineChannel = Pick<EnginePort, "request" | "subscribe"> & { readonly isMeasuring?: boolean };
@@ -29,7 +29,7 @@ export interface TransportDeps {
   readonly clearTimer: (handle: unknown) => void;
 }
 
-type PendingKind = "query" | "order" | "switch" | "resolve";
+type PendingKind = "query" | "order" | "switch";
 
 interface Pending {
   readonly kind: PendingKind;
@@ -48,7 +48,7 @@ const isOutcome = (value: unknown): value is GatewayOutcome => isRecord(value) &
 
 export class EngineTransport {
   private readonly pending = new Map<number, Pending>();
-  private readonly handlers = new Set<(event: EngineOrderEvent) => void>();
+  private readonly handlers = new Set<(event: DeskEvent) => void>();
   private switchState: boolean | null = null;
 
   constructor(
@@ -75,11 +75,11 @@ export class EngineTransport {
     return this.send("switch", { type: "order_switch", signed }, ORDER_WAIT_MS, true, signed.enabled);
   }
 
-  resolve(resolution: SignedOrderResolution): Promise<EngineAnswer> {
-    return this.send("resolve", { type: "order_resolve", resolution }, ORDER_WAIT_MS, true);
+  heard(version: number): void {
+    this.channel.request({ type: "order_ledger_heard", version });
   }
 
-  onEvent(handler: (event: EngineOrderEvent) => void): () => void {
+  onEvent(handler: (event: DeskEvent) => void): () => void {
     this.handlers.add(handler);
     return () => this.handlers.delete(handler);
   }
@@ -113,15 +113,14 @@ export class EngineTransport {
         return;
       case "order_result": {
         const outcome = isOutcome(reply.outcome) ? reply.outcome : failure("unknown");
-        const settled = this.settle(reply.id, ["order"], () => (typeof reply.text === "string" ? { outcome, text: reply.text } : { outcome }));
-        if (!settled && typeof reply.key === "string" && isOutcome(reply.outcome)) this.event({ type: "order_result", key: reply.key, outcome: reply.outcome });
+        this.settle(reply.id, ["order"], () => (typeof reply.text === "string" ? { outcome, text: reply.text } : { outcome }));
         return;
       }
       case "done":
-        this.settle(reply.id, ["switch", "resolve"], (pending) => ({ outcome: pending.kind === "switch" ? { status: "ok", reply: { type: "order_switch", enabled: pending.enabled } } : { status: "ok", reply: { type: "done" } } }));
+        this.settle(reply.id, ["switch"], (pending) => ({ outcome: { status: "ok", reply: { type: "order_switch", enabled: pending.enabled } } }));
         return;
       case "failed":
-        this.settle(reply.id, ["query", "order", "switch", "resolve"], () => ({ outcome: failure(VAULT_FAILURE_CODES[String(reply.code)] ?? "unknown") }));
+        this.settle(reply.id, ["query", "order", "switch"], () => ({ outcome: failure(VAULT_FAILURE_CODES[String(reply.code)] ?? "unknown") }));
         return;
       case "order_event":
         return this.event(reply.event);
@@ -130,7 +129,7 @@ export class EngineTransport {
 
   private event(value: unknown): void {
     if (!isRecord(value) || typeof value.type !== "string") return;
-    const event = value as unknown as EngineOrderEvent;
+    const event = value as unknown as DeskEvent;
     if (event.type === "order_switch") this.switchState = event.enabled;
     for (const handler of [...this.handlers]) handler(event);
   }
@@ -200,7 +199,7 @@ export class EngineCaller implements GatewayCaller {
       case "order_switch":
         return (await this.transport.orderSwitchTo(call.switch)).outcome;
       case "resolve_order":
-        return (await this.transport.resolve(call.resolution)).outcome;
+        return unsupported();
       case "fills_range":
         return this.fillsToday(call);
       case "accounts":
@@ -265,8 +264,8 @@ export class DirectCaller implements GatewayCaller {
       case "accounts":
         return this.accounts(engine);
       case "order_switch":
-      case "resolve_order":
         return ready ? engine.call(call) : failure("not_connected");
+      case "resolve_order":
       case "lease":
       case "bars":
       case "detach":

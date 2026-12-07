@@ -38,7 +38,7 @@ pub enum KeyOwnerClaimOutcome {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeyOwnerBeatOutcome {
-    Beat,
+    Beat { order_version: i64 },
     TakenOver,
     NotOwner,
 }
@@ -100,13 +100,15 @@ impl MemoryStore {
     }
 
     pub fn beat_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder, now_ms: i64) -> KeyOwnerBeatOutcome {
-        let mut table = self.key_owner_rows();
-        let Some(row) = table.rows.get_mut(&key_of(broker, key_fingerprint)).filter(|row| row.account == account) else { return KeyOwnerBeatOutcome::NotOwner };
-        if row.holder != *holder {
-            return KeyOwnerBeatOutcome::TakenOver;
+        {
+            let mut table = self.key_owner_rows();
+            let Some(row) = table.rows.get_mut(&key_of(broker, key_fingerprint)).filter(|row| row.account == account) else { return KeyOwnerBeatOutcome::NotOwner };
+            if row.holder != *holder {
+                return KeyOwnerBeatOutcome::TakenOver;
+            }
+            row.beat_at_ms = now_ms;
         }
-        row.beat_at_ms = now_ms;
-        KeyOwnerBeatOutcome::Beat
+        KeyOwnerBeatOutcome::Beat { order_version: self.order_version_of(account) }
     }
 
     pub fn release_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder) -> Option<KeyOwnerPlace> {

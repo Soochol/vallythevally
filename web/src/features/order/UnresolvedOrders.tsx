@@ -27,14 +27,19 @@ export function useEngineRoute(accountRef: string | null): boolean {
 }
 
 export function useEngineHold(accountRef: string | null): boolean {
-  return useUnresolvedStore((state) => accountRef !== null && holdsOrders(state.lines, accountRef));
+  return useUnresolvedStore((state) => accountRef !== null && holdsOrders(state, accountRef));
 }
 
 export function UnresolvedOrders({ accountRef }: { readonly accountRef: string | null }) {
-  const all = useUnresolvedStore((state) => state.lines);
+  const ledger = useUnresolvedStore((state) => state.ledger);
+  const views = useUnresolvedStore((state) => state.views);
+  const engineUp = useUnresolvedStore((state) => state.engineUp);
+  const firstSeen = useUnresolvedStore((state) => state.firstSeen);
+  const closed = useUnresolvedStore((state) => state.closed);
+  const nowMs = useUnresolvedStore((state) => state.nowMs);
   const dismiss = useUnresolvedStore((state) => state.dismiss);
   const client = useQueryClient();
-  const lines = useMemo(() => (accountRef === null ? [] : linesOf(all, accountRef)), [all, accountRef]);
+  const lines = useMemo(() => (accountRef === null ? [] : linesOf({ ledger, views, engineUp, firstSeen, closed, nowMs }, accountRef)), [ledger, views, engineUp, firstSeen, closed, nowMs, accountRef]);
   const settledSignature = lines.filter((line) => line.stage === "resolved").map((line) => line.key).join(",");
   const lastSettled = useRef(settledSignature);
   useEffect(() => {

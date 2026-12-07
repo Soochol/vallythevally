@@ -2,7 +2,7 @@ import init, { EngineHandle } from "../../wasm/engine/engine.js";
 import { VaultStore } from "../store";
 import { EngineHost } from "./host";
 import { VAULT_CHANGED_CHANNEL } from "./keys";
-import { DirectAudit } from "./orders";
+import { HttpOrderAudit } from "./orderAudit";
 import type { ControlToWorker } from "./portProtocol";
 import { checkPublicIp } from "./publicIp";
 import { EngineService, type RunningEngine, type VaultSignal } from "./service";
@@ -47,7 +47,7 @@ const service = new EngineService({
   clearTimer: (handle) => clearTimeout(handle as number),
   openStore: () => VaultStore.open(),
   createAudit: (auditOrigin) =>
-    new DirectAudit({
+    new HttpOrderAudit({
       baseUrl: auditOrigin,
       fetch: (url, request) => fetch(url, request),
       setTimer: (run, ms) => setTimeout(run, ms),

@@ -1,6 +1,6 @@
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../gateway/transport";
-import { fetchUnresolvedList, watchUnresolved } from "../gateway/unresolvedWatch";
+import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../gateway/unresolvedWatch";
 import { directUsable, useKeyPresenceStore } from "../stores/keyPresence";
 import type { VaultLocation } from "../vault-client/config";
 import { HubFeed, browserPageLife, type WorkerLink } from "./client";
@@ -69,17 +69,29 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       now,
     }),
   );
-  const unresolved = watchUnresolved({ events: (handler) => transport.onEvent(handler), fetchList: () => fetchUnresolvedList((path) => fetch(path)) });
+  const ledger = watchLedger({
+    events: (handler) => transport.onEvent(handler),
+    audit: browserLedgerAudit(),
+    heard: (version) => transport.heard(version),
+    now: () => Date.now(),
+    setTimer: (run, ms) => setTimeout(run, ms),
+    clearTimer: (handle) => clearTimeout(handle as number),
+  });
+  installLedgerWatch(ledger);
+  const onVisible = () => {
+    if (document.visibilityState === "visible") void ledger.refresh();
+  };
+  if (typeof document !== "undefined") document.addEventListener("visibilitychange", onVisible);
   const wants = new SeatWants((symbols) => port.command({ type: "want_symbols", symbols }), browserSeatWantsDeps);
   wants.suspend(lightMode.on());
   lightMode.subscribe(() => wants.suspend(lightMode.on()));
-  const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail));
+  const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger.versionHeard(version));
   installDirectControls(createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) }));
   port.subscribe({
     state: (state) => {
       presence.getState().setEngine(state);
       owner.engineState(state);
-      if (state === "ready") void unresolved.refresh();
+      ledger.engineUp(state === "ready");
     },
     keys: (keys, appOnly) => {
       presence.getState().receiveKeys(keys, appOnly);
@@ -110,7 +122,9 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     stop: () => {
       installEngineCaller(null);
       installDirectControls(null);
-      unresolved.stop();
+      ledger.stop();
+      installLedgerWatch(null);
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", onVisible);
       port.stop();
       owner.stop();
     },

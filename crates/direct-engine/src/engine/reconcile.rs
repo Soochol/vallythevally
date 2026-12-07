@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use broker_core::judge::resolved_outcome;
 use broker_core::ledger::{Phase, Unresolved};
 use broker_core::reconcile::{FailureDecision, day_changed, record_probe_failure, should_hold_unknown};
@@ -55,6 +57,15 @@ impl Engine {
             return out.push(Output::Event(EngineEvent::OrderOutsideEngine { key }));
         }
         self.resolve(&key, order_no, OrderResolvedBy::User, out);
+    }
+
+    pub(super) fn sync_orders(&mut self, now_ms: i64, orders: Vec<RevivedOrder>, claimed: Vec<OrderNo>, out: &mut Vec<Output>) {
+        let open: HashSet<&IdempotencyKey> = orders.iter().map(|order| &order.key).collect();
+        let closed: Vec<IdempotencyKey> = self.book.unresolved_keys().filter(|key| !open.contains(key)).cloned().collect();
+        for key in &closed {
+            self.book.release(key);
+        }
+        self.revive(now_ms, orders, claimed, out);
     }
 
     pub(super) fn revive(&mut self, now_ms: i64, orders: Vec<RevivedOrder>, claimed: Vec<OrderNo>, out: &mut Vec<Output>) {

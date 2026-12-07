@@ -441,6 +441,80 @@ fn revived_orders_are_unresolved_again_and_their_claimed_numbers_are_not_candida
     assert_eq!(calls(&cancel_after_ignored)[0].api_id, "ka10075");
 }
 
+fn synced(entries: &[(&str, OrderCommand)]) -> Command {
+    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900 }).collect(), claimed: Vec::new() }
+}
+
+fn unknown_pending(outputs: &[Output], key: &IdempotencyKey) -> bool {
+    matches!(results(outputs, key).first(), Some(GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, .. } }))
+}
+
+#[test]
+fn a_synced_open_place_the_engine_never_saw_is_held_once_and_probed() {
+    let mut rig = Rig::live();
+    let first = rig.command(synced(&[("srv", place(1)), ("srvcx", cancel("0000123", None))]));
+    assert_eq!(events(&first), vec![&EngineEvent::OrderUnresolved { key: idem("srv") }]);
+    let again = rig.command(synced(&[("srv", place(1))]));
+    assert!(events(&again).is_empty(), "같은 스냅샷을 다시 맞춰도 줄을 다시 내지 않는다");
+    assert!(unknown_pending(&rig.order("next", place(1)), &idem("next")));
+    let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
+    assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("srv"), order_no: Some(order_no("0000777")), by: OrderResolvedBy::Probe }]);
+}
+
+#[test]
+fn a_held_order_the_server_closed_is_released_by_the_next_sync_and_its_late_probe_answer_is_ignored() {
+    let mut rig = Rig::live();
+    rig.lost_place("lost");
+    let asked = rig.send(Input::Tick);
+    let probe = calls(&asked)[0].id;
+    let released = rig.command(synced(&[]));
+    assert!(events(&released).is_empty());
+    let next = rig.order("next", place(1));
+    assert_eq!(calls(&next)[0].api_id, "kt10000", "서버가 닫은 주문은 엔진 울타리에도 남지 않는다");
+    let late = rig.reply(probe, answer(&open_page(&[open_row("0000777", 1, 1, "1")])));
+    assert!(calls(&late).is_empty() && events(&late).iter().all(|event| !matches!(event, EngineEvent::OrderResolved { .. })));
+}
+
+#[test]
+fn a_manual_order_the_server_closed_is_released_too() {
+    let mut rig = Rig::live();
+    rig.now += 86_400_000;
+    rig.command(synced(&[("stale", place(1))]));
+    assert!(unknown_pending(&rig.order("blocked", place(1)), &idem("blocked")));
+    rig.command(synced(&[]));
+    assert_eq!(calls(&rig.order("free", place(1)))[0].api_id, "kt10000");
+}
+
+#[test]
+fn a_sync_leaves_an_order_in_flight_alone_whether_or_not_the_snapshot_lists_it() {
+    let mut rig = Rig::live();
+    let sent = rig.order("fly", place(1));
+    let call = calls(&sent)[0].id;
+    let listed = rig.command(synced(&[("fly", place(1))]));
+    let unlisted = rig.command(synced(&[]));
+    assert!(events(&listed).is_empty() && events(&unlisted).is_empty());
+    let answered = rig.reply(call, answer(ACK_BODY));
+    assert_eq!(results(&answered, &idem("fly")), vec![accepted("0000999")]);
+}
+
+#[test]
+fn a_sync_does_not_hold_an_order_this_engine_already_settled_while_its_report_is_pending() {
+    let mut rig = Rig::live();
+    let sent = rig.order("done", place(1));
+    rig.reply(calls(&sent)[0].id, answer(ACK_BODY));
+    let synced_out = rig.command(synced(&[("done", place(1))]));
+    assert!(events(&synced_out).is_empty());
+    assert_eq!(calls(&rig.order("after", place(1)))[0].api_id, "kt10000");
+}
+
+#[test]
+fn a_synced_key_is_held_even_when_the_snapshot_arrives_before_a_fresh_place_with_that_key() {
+    let mut rig = Rig::live();
+    rig.command(synced(&[("same", place(1))]));
+    let replay = rig.order("same", place(1));
+    assert!(calls(&replay).is_empty(), "워커는 보내려는 키를 동기화 목록에서 빼야 한다. 넣으면 엔진은 보내지 않는다(안전한 쪽)");
+}
+
 #[test]
 fn an_open_order_answer_with_a_continue_key_is_followed_for_the_probe_too() {
     let mut rig = Rig::live();
