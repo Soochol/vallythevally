@@ -28,7 +28,7 @@ function BoardContent() {
   if (status.isError) return <ErrorState message="수집 현황을 불러오지 못했습니다" retry={() => void status.refetch()} />;
   const page = status.data;
   return (
-    <div className="flex flex-col gap-[var(--sys-stack-gap,var(--size-16))]">
+    <div className="sys-stack">
       <DaemonBand page={page} />
       {page.status === null ? <Empty>감독 데몬에서 받은 상태가 아직 없습니다.</Empty> : <Today status={page.status} />}
       {page.status && <Keys status={page.status} />}
@@ -126,9 +126,9 @@ function Universe({ changes, alerts }: { changes: CollectorUniverseChanges | nul
   return (
     <Section id="collector-universe" title="종목 목록 변동" note="전날 목록 대비">
       {changes === null ? <Empty>아침 종목 목록을 아직 받지 않았습니다.</Empty> : (
-        <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
+        <div className="grid grid-cols-2 gap-[var(--sys-card-gap,var(--size-12))] max-md:grid-cols-1">
           {groups.map(([label, items]) => (
-            <div key={label} className="flex min-w-0 flex-col gap-1 rounded-m border border-line px-3 py-2">
+            <div key={label} className="flex min-w-0 flex-col gap-1 rounded-m border border-line px-[var(--sys-card-gap,var(--size-12))] py-[var(--sys-tile-py,var(--size-8))]">
               <h4 className="text-s text-text-2">{label} <span className="text-text">{items.length.toLocaleString("ko-KR")}</span></h4>
               {items.length === 0 ? <p className="text-s text-text-3">없음</p> : <ul className="max-h-32 overflow-y-auto text-s">{items.map((item) => <li key={item} className="truncate">{item}</li>)}</ul>}
             </div>

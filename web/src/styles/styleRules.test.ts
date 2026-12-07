@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, type SourceFile } from "./styleRules";
+import { findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -259,6 +259,34 @@ describe("밀도 표 정합", () => {
     expect(findControlDensityViolations(TOKENS_PATH, brokenStyleCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
     const brokenMediaCustomPanel = `${tokensText}\n@media (width < 60rem) { .panel { --ctrl-fs-b: var(--fs-h); } }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaCustomPanel, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+
+    const mediaWithMultilineRoot = `${tokensText}\n@media (width < 40rem) {\n  :root {\n    --fs-xs: 12px;\n    --row-h: 44px;\n    --win-colhead-h: 32px;\n  }\n}`;
+    expect(parseControlDensityTable(mediaWithMultilineRoot, DENSITY_SCALE).get("micro")?.["--ctrl-fs-sub"]).toBe(11);
+    expect(findDensityScaleViolations(TOKENS_PATH, mediaWithMultilineRoot, DENSITY_SCALE)).toEqual([]);
+    expect(findWindowDensityViolations(TOKENS_PATH, mediaWithMultilineRoot, DENSITY_SCALE)).toEqual([]);
+
+    const brokenNotNormal = `${tokensText}\n:not([data-density="normal"]) { --ctrl-xs: 20px; }`;
+    const notNormalDetails = findControlDensityViolations(TOKENS_PATH, brokenNotNormal, DENSITY_SCALE).map((violation) => violation.detail);
+    expect(notNormalDetails).toContain("micro --ctrl-xs: 20px < 24px");
+    expect(notNormalDetails).not.toContain("normal --ctrl-xs: 20px < 24px");
+
+    const brokenSpecificityEarlierHtml = `${tokensText}\nhtml[data-density="micro"] { --ctrl-xs: 20px; }\n:root { --ctrl-xs: 24px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenSpecificityEarlierHtml, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
+
+    const brokenTrailingRoot = `${tokensText}\n:root { --ctrl-xs: 20px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenTrailingRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
+
+    const brokenMediaSpecificity = `${tokensText}\n@media (width < 60rem) { html[data-density="micro"] { --ctrl-xs: 20px; } :root { --ctrl-xs: 24px; } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaSpecificity, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-xs: 20px < 24px");
+
+    const brokenMediaCap = `${tokensText}\n@media (width < 60rem) { [data-density="max"] { --ctrl-row: 40px; } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) max --ctrl-row: 40px !== normal 38px");
+
+    const brokenMediaMono = `${tokensText}\n@media (width < 60rem) { [data-density="normal"] { --ctrl-m: 26px; } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaMono, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) compact→normal --ctrl-m: 30px > 26px");
+
+    const brokenSizeRef = `${tokensText.replaceAll("--ctrl-xs: 24px;", "--ctrl-xs: var(--size-24);")}\n.panel { --size-24: 18px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenSizeRef, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 18px < 24px");
   });
 
   it("창 본문 7단계 밀도 토큰이 단조 증가·compact=:root·글자 비율·폰 리셋을 만족한다", () => {

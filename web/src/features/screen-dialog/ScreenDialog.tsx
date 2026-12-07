@@ -14,7 +14,7 @@ const EXCLUDE_ROWS: readonly { group: ExcludeGroup; label: string }[] = [
   { group: "status", label: "상태 제외" },
 ];
 const CHIP =
-  "h-9 rounded-m border border-line px-3 text-s text-text-2 hover:text-text " +
+  "h-9 rounded-m border border-line px-3 text-s text-text-2 hover:text-text phone:h-auto phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] " +
   "aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:font-[600] aria-pressed:text-accent";
 const TARGETS_NOTE = "고른 시장의 종목만 남기고, 고른 종류와 상태의 종목은 결과에서 뺍니다. 아무것도 고르지 않으면 전 종목이 대상입니다.";
 export function ScreenDialog() {

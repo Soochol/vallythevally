@@ -626,7 +626,7 @@ th.mk-num, td.mk-num { text-align: right; font-variant-numeric: tabular-nums; }
   .mk-mini-seg button, .mk-fut-link { min-height: var(--touch-min); min-width: var(--touch-min); }
   .mk-page .btn-sm, .mk-page .ui-chip { height: auto; min-height: var(--touch-min); min-width: var(--touch-min); padding-inline: var(--size-12); }
   .mk-tabs { overflow-x: auto; scrollbar-width: none; gap: var(--size-6); padding-inline: 0; }
-  .mk-tabs button { min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-10); }
+  .mk-tabs button { flex: none; min-height: var(--touch-min); min-width: var(--touch-min); padding: 0 var(--size-10); }
   .mk-table-wrap { width: 100%; overflow-x: visible; }
   .mk-table { min-width: 0; }
   .mk-table[data-kind="ranking"] th:nth-child(1),
