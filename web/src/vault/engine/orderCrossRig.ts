@@ -5,7 +5,7 @@ import type { OrderIntentRequest } from "../../api/generated/contract/OrderInten
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import type { EngineSink } from "../../feed/enginePort";
-import { closedResultOf, createOrderFence, holdsOrders, linesOf, settledKey, useUnresolvedStore, type OrderFence } from "../../features/order/unresolved";
+import { closedResultOf, createOrderFence, holdsOrders, linesOf, RECHECK_MS, settledKey, useUnresolvedStore, type OrderFence } from "../../features/order/unresolved";
 import { GatewayOrders, memoryCommands, NOT_PLACED_TEXT, type CommandStore } from "../../gateway/orders";
 import { EngineCaller, EngineTransport, type EngineChannel } from "../../gateway/transport";
 import { watchLedger, type LedgerWatch } from "../../gateway/unresolvedWatch";
@@ -19,7 +19,7 @@ import type { OrderSwitchState } from "./orderSwitch";
 import type { WorkerToApp, WorkerToControl } from "./portProtocol";
 import { EngineService, type AppPort, type ControlPort, type VaultSignal, type WorkerStore } from "./service";
 import { FakeSocket } from "./testkit";
-import type { EngineEvent, EngineLike } from "./types";
+import type { EngineCommandWire, EngineEvent, EngineLike } from "./types";
 
 export const CROSS_START_MS = Date.UTC(2026, 11, 7, 1, 0, 0);
 export const CROSS_ACCOUNT = "5000000100";
@@ -30,6 +30,7 @@ const ENDPOINTS = { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.syn
 const PRICE = 70_000;
 const KST_MS = 9 * 3_600_000;
 const QUIET_MS = 150_000;
+const CLAIM_LAG_MS = 15_000;
 const TOKEN_BODY = '{"expires_dt":"20991231235959","token_type":"bearer","token":"SYNTH-CROSS-TOKEN","return_code":0,"return_msg":"정상적으로 처리되었습니다"}';
 const ACCOUNT_BODY = '{"acctNo":"' + CROSS_ACCOUNT + '","return_code":0,"return_msg":"정상"}';
 const REJECT_BODY = '{"return_code":20,"return_msg":"NXT 주문 불가 종목입니다. 종목코드=005930[1904:NXT 주문 불가 종목입니다. 종목코드=005930]"}';
@@ -101,6 +102,7 @@ class Net {
 
 class CrossServer extends FakeLedgerServer {
   readonly workerPosts = new Map<string, number>();
+  readonly resultVersion = new Map<string, number>();
   log: (line: string) => void = () => undefined;
 
   sync(): void {
@@ -123,6 +125,7 @@ class CrossServer extends FakeLedgerServer {
   override async result(request: OrderAuditResultRequest): Promise<ResultVerdict> {
     this.sync();
     const verdict = await super.result(request);
+    if (verdict.kind === "recorded") this.resultVersion.set(request.idempotencyKey, this.version);
     this.log("server result " + request.idempotencyKey + " " + resultText(request.result) + " -> " + verdict.kind + " v" + this.version);
     return verdict;
   }
@@ -130,7 +133,7 @@ class CrossServer extends FakeLedgerServer {
   override async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
     this.sync();
     const view = await super.ledger(keys);
-    if (keys.length > 0) this.log("server ledger asked " + keys.join(",") + " answered " + (view?.results.map((row) => row.idempotencyKey).join(",") ?? "-"));
+    if (keys.length > 0) this.log("server ledger asked " + keys.join(",") + " answered " + (view?.results.map((row) => row.idempotencyKey + "=" + resultText(row.result)).join(",") ?? "-") + " v" + view?.version);
     return view;
   }
 }
@@ -504,9 +507,12 @@ export class CrossRun {
   readonly commands = memoryCommands();
   readonly outcomes = new Map<string, TabOutcome>();
   readonly everClosed = new Set<string>();
+  readonly closedAt = new Map<string, number>();
+  readonly tabHeard: { readonly version: number; readonly atMs: number }[] = [];
   readonly engineFenced: string[] = [];
   readonly appResults = new Map<string, string>();
   readonly refusedBy = new Map<string, number>();
+  lastSync: { readonly claimed: readonly string[] } | null = null;
   generation = 0;
   tab: Tab;
   locked = false;
@@ -529,7 +535,14 @@ export class CrossRun {
     this.startWorker();
     useUnresolvedStore.getState().reset();
     this.stopStore = useUnresolvedStore.subscribe((state) => {
-      for (const key of Object.keys(state.closed)) this.everClosed.add(key);
+      const version = state.ledger?.version;
+      if (version !== undefined && (this.tabHeard.length === 0 || version > this.tabHeard.at(-1)!.version)) {
+        this.tabHeard.push({ version, atMs: Date.now() });
+      }
+      for (const key of Object.keys(state.closed)) {
+        this.everClosed.add(key);
+        if (!this.closedAt.has(key)) this.closedAt.set(key, Date.now());
+      }
       for (const [key, outcome] of this.outcomes) if (outcome.state === "unanswered" && settledKey(state, key)) this.everClosed.add(key);
     });
     this.tab = this.openTab();
@@ -550,6 +563,7 @@ export class CrossRun {
     };
     const gate = new Gate();
     this.gate = gate;
+    this.lastSync = null;
     const workerAudit = new GatedAudit(new NetAudit(this.server, this.net, true), gate);
     const setTimer = (run: () => void, ms: number) => setTimeout(() => {
       if (!gate.dead) run();
@@ -589,7 +603,13 @@ export class CrossRun {
             onEvent(event, timing);
           },
         );
-        return Promise.resolve(host);
+        return Promise.resolve({
+          command: (command: EngineCommandWire) => {
+            if (command.type === "sync_orders" && !gate.dead) this.lastSync = { claimed: command.claimed };
+            host.command(command);
+          },
+          dispose: () => host.dispose(),
+        });
       },
     });
     const service = this.service;
@@ -667,6 +687,12 @@ export class CrossRun {
       case "lock":
         this.locked = true;
         this.vaultSignal("lock");
+        if (this.sideRng() < 0.3) {
+          await this.deps.advance(Math.floor(this.sideRng() * 30));
+          this.note("step unlock (잠근 직후 다시 열기)");
+          this.locked = false;
+          this.attach(this.tab);
+        }
         break;
       case "unlock":
         this.locked = false;
@@ -679,6 +705,11 @@ export class CrossRun {
         break;
       case "restart_worker":
         this.restartWorker();
+        if (this.sideRng() < 0.3) {
+          await this.deps.advance(Math.floor(this.sideRng() * 60));
+          this.note("step place (재기동 직후)");
+          this.place();
+        }
         break;
       case "app_order":
         await this.appOrder();
@@ -694,6 +725,14 @@ export class CrossRun {
       case "beat":
         this.server.sync();
         this.tab.watch.versionHeard(this.server.version);
+        if (this.sideRng() < 0.3) {
+          const held = useUnresolvedStore.getState().ledger;
+          if (held !== null) {
+            this.note("tab replay v" + held.version);
+            this.tab.watch.apply(held);
+            this.tab.transport.heard(held.version);
+          }
+        }
         break;
       case "visible":
         void this.tab.watch.refresh();
@@ -755,7 +794,7 @@ export class CrossRun {
     const verdict = await this.server.intent({ order: { deviceKey: "A".repeat(43), command, idempotencyKey: key, signedAtMs: Date.now(), signature: "S".repeat(86) }, origin: "app" });
     this.note("app intent " + key + " " + verdict.kind);
     if (verdict.kind !== "recorded") return;
-    const order = this.kiwoom.create(null, quantity);
+    const order = this.kiwoom.create(key, quantity);
     if (this.rng() < 0.85) {
       setTimeout(() => {
         void this.server.result({ idempotencyKey: key, result: { result: "accepted", orderNo: order.orderNo } }).then((got) => this.note("app result " + key + " " + got.kind));
@@ -814,13 +853,28 @@ export class CrossRun {
         if (shown) this.fail(label + ": (iii) " + key + "는 서버에 주문번호 " + result.orderNo + "가 있는데 탭은 '주문되지 않음'");
         if (key.startsWith("cross-") && !this.kiwoom.issued.has(key)) this.note("note: 증권사로 보내지 않은 " + key + "에 주문번호 " + result.orderNo + "가 붙었다");
         const owner = this.kiwoom.orders.find((order) => order.orderNo === result.orderNo);
-        if (key.startsWith("cross-") && owner !== undefined && owner.key !== key) this.note("note: " + key + "에 다른 주문 " + result.orderNo + "(" + owner.key + ")가 붙었다");
+        const shownAs = closedResultOf(key);
+        const closedAt = this.closedAt.get(key);
+        const numberedIn = this.server.resultVersion.get(key);
+        const heardAt = numberedIn === undefined ? undefined : this.tabHeard.find((heard) => heard.version >= numberedIn)?.atMs;
+        if (shownAs !== undefined && closedAt !== undefined && heardAt !== undefined && heardAt - closedAt <= RECHECK_MS - 60_000 && !(shownAs.kind === "placed" && shownAs.orderNo === result.orderNo)) this.fail(label + ": (xiii) 서버는 " + key + "에 주문번호 " + result.orderNo + "를 가졌는데 탭은 " + JSON.stringify(shownAs) + "로 보인다");
+        if (key.startsWith("cross-") && owner !== undefined && owner.key !== key) {
+          const reached = this.kiwoom.orderOf(key) !== undefined;
+          const settledAt = row.settledAtMs ?? Number.POSITIVE_INFINITY;
+          const claimedEarlier = [...this.server.rows.values()].find((other) => other.key !== key && isNumbered(other.result) && other.result.orderNo === result.orderNo && other.settledAtMs !== undefined && other.settledAtMs <= settledAt - CLAIM_LAG_MS);
+          if (reached || claimedEarlier !== undefined) this.fail(label + ": (xii) " + key + "에 다른 주문 " + result.orderNo + "(" + owner.key + ")가 붙었다" + (reached ? "(이 주문은 증권사에 닿았다)" : "(" + claimedEarlier!.key + "가 먼저 가진 번호)"));
+          else this.note("note: 증권사에 닿지 않은 표시된 " + key + "에 닮은 주문 " + result.orderNo + "(" + owner.key + ")가 붙었다(받아들인 위험)");
+        }
       }
       if (key.startsWith("cross-") && row.sendStartedAtMs === undefined && isNumbered(result) && !(result.result === "resolved" && result.by === "user")) this.fail(label + ": (x) 보냄 시작 표시가 없는 " + key + "에 주문번호 " + result.orderNo + "가 붙었다(" + resultText(result) + ")");
       const outcome = this.outcomes.get(key);
       if (outcome?.state === "unanswered" && outcome.tab === this.tab && settles(result) && !this.everClosed.has(key) && !settledKey(state, key)) this.fail(label + ": (vi) 답을 못 받은 " + key + "가 서버에서 닫혔는데(" + resultText(result!) + ") 탭 확정 줄이 한 번도 서지 않았다");
     }
     for (const [tag, count] of this.server.workerPosts) if (count > 1) this.fail(label + ": (v) 워커가 같은 결과를 " + count + "번 보냈다: " + tag);
+    if (!this.locked && this.lastSync !== null) {
+      const missing = this.server.claimed().filter((orderNo) => !this.lastSync!.claimed.includes(orderNo));
+      if (missing.length > 0) this.fail(label + ": (xi) 엔진이 받은 claimed에 서버가 가진 주문번호 " + missing.join(",") + "가 없다");
+    }
     for (const key of this.engineFenced.splice(0)) this.fail(label + ": (vii) 서버가 기록한 " + key + "를 엔진이 unknown_pending으로 막았다");
   }
 

@@ -62,6 +62,21 @@ const UNMARKED_NUMBERED_BEFORE_FIX: readonly (readonly [number, number])[] = [
   [25, 80],
 ];
 
+const STALE_CLAIMED_BEFORE_FIX: readonly (readonly [number, number])[] = [
+  [2, 80],
+  [3, 80],
+  [5, 80],
+  [14, 80],
+  [736, 80],
+];
+
+const LATE_NUMBER_UNSEEN_BEFORE_FIX: readonly (readonly [number, number])[] = [
+  [55, 80],
+  [184, 80],
+  [222, 80],
+  [2647, 80],
+];
+
 const violationsOf = async (seed: number, steps: number): Promise<string[]> => {
   const report = await runCross(seed, steps, deps);
   freeEngines();
@@ -74,6 +89,14 @@ describe("주문 교차 실행", () => {
   });
 
   test.each(UNMARKED_NUMBERED_BEFORE_FIX)("Q251 재기동 뒤 보냄 시작 표시 없는 행에 HTS 주문 번호를 붙였던 시드 %i(%i단계)가 이제 깨지 않는다", async (seed, steps) => {
+    expect(await violationsOf(seed, steps)).toEqual([]);
+  });
+
+  test.each(STALE_CLAIMED_BEFORE_FIX)("F100 다른 기기의 주문번호를 엔진 claimed에서 빠뜨렸던 시드 %i(%i단계)가 이제 깨지 않는다", async (seed, steps) => {
+    expect(await violationsOf(seed, steps)).toEqual([]);
+  });
+
+  test.each(LATE_NUMBER_UNSEEN_BEFORE_FIX)("F101 늦게 기록된 주문번호를 탭이 못 봤던 시드 %i(%i단계)가 이제 깨지 않는다", async (seed, steps) => {
     expect(await violationsOf(seed, steps)).toEqual([]);
   });
 
