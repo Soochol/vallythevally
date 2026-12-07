@@ -228,6 +228,7 @@ fn share(name: &str, role: KeyRole, stocks: Vec<String>, market: bool) -> KeySha
         role,
         app_key_hash: credential_id(&app_key_of(name)),
         stocks,
+        sector_codes: if market { vec!["001".to_owned(), "101".to_owned(), "201".to_owned()] } else { Vec::new() },
         market_types: if market { MARKET_TYPES.to_vec() } else { Vec::new() },
         rest_jobs: Vec::new(),
         load: 0,
@@ -249,6 +250,7 @@ fn plan_for(collecting: usize, stocks_each: usize) -> PlanFile {
         input: InputSummary { active_keys: keys.len(), universe_replaced: None },
         keys,
         excluded: Vec::new(),
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     }
@@ -664,8 +666,9 @@ fn the_plan_after_a_handoff_still_has_every_stock_on_exactly_one_key() {
     let after = effective_plan(&plan, Some((&from, &to)));
     check_plan(&after).unwrap();
     let held = |plan: &PlanFile, name: &str| plan.keys.iter().find(|key| key.name.as_str() == name).unwrap().clone();
-    assert!(held(&after, "collect-01").stocks.is_empty() && held(&after, "collect-01").market_types.is_empty());
+    assert!(held(&after, "collect-01").stocks.is_empty() && held(&after, "collect-01").sector_codes.is_empty() && held(&after, "collect-01").market_types.is_empty());
     assert_eq!(held(&after, "spare-01").stocks, held(&plan, "collect-01").stocks);
+    assert_eq!(held(&after, "spare-01").sector_codes, held(&plan, "collect-01").sector_codes);
     assert_eq!(held(&after, "spare-01").market_types, MARKET_TYPES.to_vec());
     assert_eq!(effective_plan(&plan, None), plan);
 }

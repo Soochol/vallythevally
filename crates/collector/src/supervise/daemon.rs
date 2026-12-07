@@ -592,14 +592,14 @@ impl Supervisor {
             return skip(self, format!("인계 뒤 계획이 틀립니다: {violation}"));
         }
         let Some(share) = self.plan.keys.iter().find(|share| share.name == key) else { return };
-        let (stocks, market_types) = (share.stocks.clone(), share.market_types.clone());
+        let (stocks, sector_codes, market_types) = (share.stocks.clone(), share.sector_codes.clone(), share.market_types.clone());
         let moved = self.keys[from].handoff_share.clone();
         self.plan = effective_plan(&self.plan, Some((&key, &receiver)));
         self.keys[to].inherited_stocks = stocks.len();
         self.keys[to].inherited = moved;
         self.keys[from].handed_off = true;
         self.handed = Some(from);
-        self.record(JournalEvent::Handoff { from: key, to: receiver, stocks, market_types });
+        self.record(JournalEvent::Handoff { from: key, to: receiver, stocks, sector_codes, market_types });
         self.deliver_registrations(to);
     }
 

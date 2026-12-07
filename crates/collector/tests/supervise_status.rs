@@ -110,6 +110,7 @@ fn share(name: &str, role: KeyRole, stocks: Vec<String>, market: bool) -> KeySha
         role,
         app_key_hash: credential_id(&app_key_of(name)),
         stocks,
+        sector_codes: Vec::new(),
         market_types: if market { MARKET_TYPES.to_vec() } else { Vec::new() },
         rest_jobs: Vec::new(),
         load: 0,
@@ -131,6 +132,7 @@ fn plan_for(collecting: usize, stocks_each: usize, excluded: usize) -> PlanFile 
         input: InputSummary { active_keys: keys.len(), universe_replaced: None },
         keys,
         excluded: (0..excluded).map(|number| format!("9{number:05}")).collect(),
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     }
