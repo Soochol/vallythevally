@@ -292,13 +292,21 @@ impl AssistService {
         if !self.enabled() {
             return Ok(ScriptAssistStatus { availability: Availability::Disabled, usage: None, day_reset_at, month_reset_at, retry_at: None });
         }
-        let usage = Some(ledger.usage(key, now).await?);
+        let usage = ledger.usage(key, now).await?;
+        self.status_with_usage(ledger, usage, now, upstream_paused_until).await
+    }
+
+    pub async fn status_with_usage(&self, ledger: &dyn AssistLedger, usage: AssistUsage, now: KstTime, upstream_paused_until: Option<KstTime>) -> Result<ScriptAssistStatus, LedgerFailure> {
+        let (day_reset_at, month_reset_at) = (iso(next_day_start(now)), iso(next_month_start(now)));
+        if !self.enabled() {
+            return Ok(ScriptAssistStatus { availability: Availability::Disabled, usage: None, day_reset_at, month_reset_at, retry_at: None });
+        }
         let (availability, retry_at) = match (ledger.budget_state(now).await?, upstream_paused_until) {
             (BudgetState::Exhausted { retry_at }, _) => (Availability::BudgetExhausted, Some(iso(retry_at))),
             (BudgetState::Open, Some(until)) => (Availability::UpstreamPaused, Some(iso(until))),
             (BudgetState::Open, None) => (Availability::Ready, None),
         };
-        Ok(ScriptAssistStatus { availability, usage, day_reset_at, month_reset_at, retry_at })
+        Ok(ScriptAssistStatus { availability, usage: Some(usage), day_reset_at, month_reset_at, retry_at })
     }
 
     async fn refusal(&self, ledger: &dyn AssistLedger, key: &QuotaKey, now: KstTime, refusal: &Refusal) -> Result<AssistRefusal, LedgerFailure> {

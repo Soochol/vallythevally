@@ -140,25 +140,32 @@ fn min_age_wait_message(seconds: i64) -> String {
 }
 
 async fn status(State(state): Shared, headers: HeaderMap) -> Result<Json<ScriptAssistStatus>, ApiError> {
-    let (account, raw_key, key) = quota_key_of(&state, &headers).await?;
+    let (account, raw_key, _) = quota_key_of(&state, &headers).await?;
     let assist = &state.assist;
-    let ledger = assist.ledger(&state);
     let now = clock_of(&state)();
-    if assist.service.enabled() {
-        let usage = state.store.ai_usage(raw_key, now.unix() * 1000).await?;
-        let blocked = usage.limits.is_some_and(|row| row.tier == AiTier::Blocked);
-        let opens_at = if blocked { None } else { assist.opens_at(&state, account).await? };
-        if blocked || opens_at.is_some() {
-            return Ok(Json(ScriptAssistStatus {
-                availability: Availability::Blocked,
-                usage: (!blocked).then(|| ledger.usage_of(usage)),
-                day_reset_at: iso(next_day_start(now)),
-                month_reset_at: iso(next_month_start(now)),
-                retry_at: opens_at.map(iso),
-            }));
-        }
+    if !assist.service.enabled() {
+        return Ok(Json(ScriptAssistStatus {
+            availability: Availability::Disabled,
+            usage: None,
+            day_reset_at: iso(next_day_start(now)),
+            month_reset_at: iso(next_month_start(now)),
+            retry_at: None,
+        }));
     }
-    match assist.service.status(&ledger, &key, now, assist.paused_until()).await {
+    let ledger = assist.ledger(&state);
+    let usage = state.store.ai_usage(raw_key, now.unix() * 1000).await?;
+    let blocked = usage.limits.is_some_and(|row| row.tier == AiTier::Blocked);
+    let opens_at = if blocked { None } else { assist.opens_at(&state, account).await? };
+    if blocked || opens_at.is_some() {
+        return Ok(Json(ScriptAssistStatus {
+            availability: Availability::Blocked,
+            usage: (!blocked).then(|| ledger.usage_of(usage)),
+            day_reset_at: iso(next_day_start(now)),
+            month_reset_at: iso(next_month_start(now)),
+            retry_at: opens_at.map(iso),
+        }));
+    }
+    match assist.service.status_with_usage(&ledger, ledger.usage_of(usage), now, assist.paused_until()).await {
         Ok(status) => Ok(Json(status)),
         Err(error) => {
             tracing::error!(%error, "AI 보조 상태를 읽지 못했습니다");
@@ -173,11 +180,15 @@ fn refused(code: RefusalCode, message: &str, retry_at: Option<KstTime>) -> Respo
 
 async fn assist(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
-    let (account, _, key) = quota_key_of(&state, &headers).await?;
+    let (account, raw_key, key) = quota_key_of(&state, &headers).await?;
     let request: ScriptAssistRequest = parse_body(&body)?;
     let assist = &state.assist;
     if !assist.service.enabled() {
         return Ok(refused(RefusalCode::AiDisabled, "AI 보조가 꺼져 있습니다", None));
+    }
+    let usage = state.store.ai_usage(raw_key, state.clock.now_ms()).await?;
+    if usage.limits.is_some_and(|row| row.tier == AiTier::Blocked) {
+        return Ok(refused(RefusalCode::AiBlocked, "이 계정은 AI 보조를 쓸 수 없습니다", None));
     }
     if let Some(opens_at) = assist.opens_at(&state, account).await? {
         return Ok(refused(RefusalCode::AiBlocked, &min_age_wait_message(assist.config.min_account_age_secs), Some(opens_at)));

@@ -1,4 +1,4 @@
-use super::sqlite_check::{CheckError, Verified, open_snapshot, verify_in};
+use super::sqlite_check::{CheckError, Verified, verify_in, with_snapshot};
 use super::sqlite_new_file::{NewDatabase, Reservation};
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{Connection, SqliteConnection};
@@ -51,15 +51,30 @@ impl From<std::io::Error> for RestoreError {
 }
 
 async fn fill(backup: &Path, copy: &Path) -> Result<Verified, RestoreError> {
-    let into = copy.to_str().ok_or_else(|| RestoreError::UnusablePath(copy.to_path_buf()))?;
-    let (_guard, mut source) = open_snapshot(backup, false).await?;
-    sqlx::query("VACUUM INTO $1").bind(into).execute(&mut source).await?;
-    source.close().await?;
+    let into = copy.to_str().ok_or_else(|| RestoreError::UnusablePath(copy.to_path_buf()))?.to_owned();
+    with_snapshot(backup, false, move |source| {
+        Box::pin(async move {
+            sqlx::query("VACUUM INTO $1").bind(&into).execute(source).await?;
+            Ok::<(), RestoreError>(())
+        })
+    })
+    .await?;
     let mut restored = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(copy).create_if_missing(false).foreign_keys(true)).await?;
-    let verified = verify_in(&mut restored).await?;
-    sqlx::query("UPDATE accounts SET order_version = order_version + $1, document_seq = document_seq + $1, purged_through_seq = document_seq + $1").bind(RESTORE_VERSION_JUMP).execute(&mut restored).await?;
-    restored.close().await?;
-    Ok(verified)
+    let outcome: Result<Verified, RestoreError> = async {
+        let verified = verify_in(&mut restored).await?;
+        sqlx::query("UPDATE accounts SET order_version = order_version + $1, document_seq = document_seq + $1, purged_through_seq = document_seq + $1 WHERE NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = id)")
+            .bind(RESTORE_VERSION_JUMP)
+            .execute(&mut restored)
+            .await?;
+        Ok(verified)
+    }
+    .await;
+    let closed = restored.close().await;
+    match (outcome, closed) {
+        (Ok(verified), Ok(())) => Ok(verified),
+        (Err(error), _) => Err(error),
+        (Ok(_), Err(error)) => Err(error.into()),
+    }
 }
 
 pub async fn restore_database(backup: &Path, target: &Path) -> Result<Verified, RestoreError> {

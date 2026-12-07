@@ -41,14 +41,14 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
 }
 
 async fn budget(State(state): Shared, headers: HeaderMap) -> Result<Json<BudgetView>, ApiError> {
-    crate::admission::require_operator(&state, &headers)?;
+    state.require_internal(&headers)?;
     let now_ms = state.clock.now_ms();
     let row = state.store.ai_budget(now_ms).await?;
     Ok(Json(BudgetView { day: day_number(day_of(now_ms)), cost_micros: row.cost_micros, held_micros: row.held_micros, calls: row.calls, alerted: row.alerted }))
 }
 
 async fn change(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<StatusCode, ApiError> {
-    crate::admission::require_operator(&state, &headers)?;
+    state.require_internal(&headers)?;
     let change: LimitsChange = parse_body(&body)?;
     let account = AccountId::from_base64url(&change.account).map_err(|_| ApiError::invalid_request("계정 ID 형식이 맞지 않습니다"))?;
     let tier = AiTier::parse(&change.tier).ok_or_else(|| ApiError::invalid_request("tier는 free, plus, blocked 중 하나입니다"))?;

@@ -125,11 +125,12 @@ impl PgStore {
 
     pub async fn ai_usage(&self, key: AiQuotaKey, now_ms: i64) -> Result<AiUsage, sqlx::Error> {
         let day = day_of(now_ms);
-        let mut connection = self.pool.acquire().await?;
-        let month = month_spent(&mut connection, &key, day).await?;
+        let mut snapshot = self.read_snapshot().await?;
+        let month = month_spent(&mut snapshot, &key, day).await?;
         let sql = format!("SELECT calls::bigint AS calls, {TOKENS}::bigint AS tokens, cost_micros FROM ai_usage_days WHERE quota_key = $1 AND day = ({EPOCH} + $2::int)");
-        let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key.as_bytes().as_slice()).bind(day_number(day)).fetch_optional(&mut *connection).await?;
-        let limits = limit_override(&mut connection, &key).await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key.as_bytes().as_slice()).bind(day_number(day)).fetch_optional(&mut *snapshot).await?;
+        let limits = limit_override(&mut snapshot, &key).await?;
+        snapshot.commit().await?;
         let today = row.map_or_else(AiSpent::default, |row| AiSpent { calls: row.get("calls"), tokens: row.get("tokens"), cost_micros: row.get("cost_micros") });
         Ok(AiUsage { day: today, month, limits })
     }

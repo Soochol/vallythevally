@@ -262,10 +262,11 @@ async fn a_cursor_past_the_head_still_receives_new_changes() {
 #[tokio::test]
 async fn a_full_account_reclaims_its_oldest_tombstones_for_new_documents_and_stays_bounded() {
     use api::documents::Mutation;
-    use api::store::{AccountSlot, DocumentOutcome};
+    use api::store::{DocumentOutcome, IdentityEntry, TermsVersion};
     use contract::session::LoginProvider;
     let store = common::fresh_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "many", 0, 10).await.unwrap() else { panic!() };
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "many", 0, 10, &terms).await.unwrap() else { panic!() };
     for index in 0..MAX_ACCOUNT_DOCUMENTS {
         let id = format!("l{index}");
         let outcome = store.mutate_document(account, DocumentKind::Layouts, &id, Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
@@ -286,10 +287,11 @@ async fn a_full_account_reclaims_its_oldest_tombstones_for_new_documents_and_sta
 #[tokio::test]
 async fn a_cursor_older_than_a_reclaimed_tombstone_must_resync_and_a_stale_write_to_it_is_refused() {
     use api::documents::Mutation;
-    use api::store::{AccountSlot, DocumentOutcome};
+    use api::store::{DocumentOutcome, IdentityEntry, TermsVersion};
     use contract::session::LoginProvider;
     let store = common::fresh_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "watermark", 0, 10).await.unwrap() else { panic!() };
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "watermark", 0, 10, &terms).await.unwrap() else { panic!() };
     for index in 0..MAX_ACCOUNT_DOCUMENTS {
         let id = format!("l{index}");
         let outcome = store.mutate_document(account, DocumentKind::Layouts, &id, Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
@@ -319,10 +321,11 @@ async fn a_cursor_older_than_a_reclaimed_tombstone_must_resync_and_a_stale_write
 #[tokio::test]
 async fn a_recreated_reclaimed_id_starts_above_every_version_a_device_could_have_read() {
     use api::documents::Mutation;
-    use api::store::{AccountSlot, DocumentOutcome};
+    use api::store::{DocumentOutcome, IdentityEntry, TermsVersion};
     use contract::session::LoginProvider;
     let store = common::fresh_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "restart", 0, 10).await.unwrap() else { panic!() };
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "restart", 0, 10, &terms).await.unwrap() else { panic!() };
     for index in 0..MAX_ACCOUNT_DOCUMENTS {
         let id = format!("l{index}");
         let outcome = store.mutate_document(account, DocumentKind::Layouts, &id, Mutation::Put { read_version: 0, body: json!({"by": "x-old"}) }, 0).await.unwrap();
@@ -552,10 +555,11 @@ async fn similar_patterns_are_per_account_documents_with_their_own_id_size_and_c
 #[tokio::test]
 async fn an_account_keeps_at_most_the_similar_pattern_limit_of_live_patterns_and_freed_slots_reopen() {
     use api::documents::Mutation;
-    use api::store::{AccountSlot, DocumentOutcome};
+    use api::store::{DocumentOutcome, IdentityEntry, TermsVersion};
     use contract::session::LoginProvider;
     let store = common::fresh_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "patterns", 0, 10).await.unwrap() else { panic!() };
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "patterns", 0, 10, &terms).await.unwrap() else { panic!() };
     let put_new = |id: String, read_version: i64| {
         let store = store.clone();
         async move { store.mutate_document(account, DocumentKind::SimilarPatterns, &id, Mutation::Put { read_version, body: similar_pattern(&id) }, 0).await.unwrap() }
