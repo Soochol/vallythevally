@@ -4,6 +4,7 @@
 mod bench;
 #[cfg(test)]
 mod capabilities;
+mod kis_bridge;
 mod login;
 mod shell;
 mod updates;
@@ -20,11 +21,13 @@ fn main() {
         return bench::run(request, context);
     }
     let policy = NavigationPolicy::resolve();
+    let bridge = kis_bridge::start_from_policy(&policy).expect("한투 다리를 시작할 수 없습니다");
     let setup_policy = policy.clone();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_single_instance::init(|app, _arguments, _working_dir| focus_main_window(app)))
         .manage(policy)
+        .manage(bridge)
         .manage(ConnectionCell::connecting())
         .manage(LoginCoordinator::default())
         .manage(UpdateCenter::default())
@@ -32,6 +35,7 @@ fn main() {
             shell::connection_status,
             shell::retry_connection,
             login::begin_login,
+            kis_bridge::shell_info,
             updates::update_status,
             updates::install_update,
             updates::dismiss_update_notice,

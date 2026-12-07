@@ -7,6 +7,7 @@ const APP_COMMANDS: &[&str] = &[
     "dismiss_update_notice",
     "restart_app",
     "begin_login",
+    "shell_info",
 ];
 const BENCH_COMMANDS: &[&str] = &[
     "connection_status",
@@ -16,6 +17,7 @@ const BENCH_COMMANDS: &[&str] = &[
     "dismiss_update_notice",
     "restart_app",
     "begin_login",
+    "shell_info",
     "bench_stream",
 ];
 
