@@ -1,7 +1,6 @@
 import {
   memo,
   useCallback,
-  useId,
   useMemo,
   useState,
   type FocusEvent,
@@ -41,7 +40,7 @@ import {
   type LabelBox,
   type RrgTrailLimit,
 } from "./rrgPlotModel";
-import { RrgSeriesMark } from "./RrgSeriesMark";
+import { RrgSeriesMark, RrgSeriesOverlay } from "./RrgSeriesMark";
 
 const RRG_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-rrg)" } as const;
 
@@ -144,7 +143,6 @@ function RrgPlot({
   seriesList: readonly MarketOverviewRrgSeries[];
   externalPin: RrgPinRequest | null;
 }) {
-  const seriesIdPrefix = `rrg-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
   const [focusVisibleCode, setFocusVisibleCode] = useState<string | null>(null);
   const [localPin, setLocalPin] = useState<{ code: string | null; afterSeq: number }>({ code: null, afterSeq: 0 });
@@ -335,8 +333,23 @@ function RrgPlot({
     }
   }, []);
 
+  const handleSvgClick = useCallback(
+    (event: MouseEvent<SVGSVGElement>) => {
+      const code = codeFromTarget(event.target);
+      if (code === null) return;
+      if (event.target instanceof Element && event.target.classList.contains("mk-rrg-pin-hit")) {
+        const seriesNode = Array.from(event.currentTarget.querySelectorAll<SVGGElement>(".mk-rrg-series")).find(
+          (node) => node.getAttribute("data-code") === code,
+        );
+        seriesNode?.focus({ preventScroll: true });
+      }
+      togglePin(code);
+    },
+    [togglePin],
+  );
+
   const handleClick = useCallback(
-    (event: MouseEvent<SVGSVGElement | HTMLUListElement>) => {
+    (event: MouseEvent<HTMLUListElement>) => {
       const code = codeFromTarget(event.target);
       if (code !== null) togglePin(code);
     },
@@ -370,6 +383,17 @@ function RrgPlot({
       ? activeLast.rsMomentum - activeFirst.rsMomentum
       : null;
 
+  const activeEntry = trailEntries.find((entry) => entry.series.code === activeSeries.code);
+  const pinnedEntry =
+    effectivePinnedCode !== null
+      ? trailEntries.find((entry) => entry.series.code === effectivePinnedCode)
+      : undefined;
+  const activeOverlayPlaced =
+    activeEntry === undefined
+      ? undefined
+      : (labelPositions.get(activeEntry.series.code) ??
+        resolveActiveLabel(activeEntry.series.name, activeEntry.head, center, placedLabelBoxes));
+
   return (
     <div className="mk-rrg-layout">
       <div className="mk-rrg-plot-wrap">
@@ -383,7 +407,7 @@ function RrgPlot({
           onPointerOut={handlePointerOut}
           onFocus={handleFocus}
           onBlur={handleBlur}
-          onClick={handleClick}
+          onClick={handleSvgClick}
           onKeyDown={handleSvgKeyDown}
         >
           <rect className="mk-rrg-bg" data-quadrant="improving" x={RRG_PAD_L} y={RRG_PAD_T} width={center.x - RRG_PAD_L} height={center.y - RRG_PAD_T} />
@@ -453,20 +477,28 @@ function RrgPlot({
             return (
               <RrgSeriesMark
                 key={series.code}
-                id={`${seriesIdPrefix}-${series.code}`}
                 series={series}
                 projected={projected}
                 isActive={isActive}
-                isFocusVisible={focusVisibleCode === series.code}
                 placed={placed}
               />
             );
           })}
-          {activeCode !== null && trailCodes.has(activeCode) && (
-            <use
-              className="mk-rrg-active-overlay"
-              href={`#${seriesIdPrefix}-${activeCode}`}
-              data-code={activeCode}
+          {activeEntry !== undefined && (
+            <RrgSeriesOverlay
+              series={activeEntry.series}
+              projected={activeEntry.projected}
+              isFocusVisible={focusVisibleCode === activeEntry.series.code}
+              placed={activeOverlayPlaced}
+            />
+          )}
+          {pinnedEntry !== undefined && (
+            <circle
+              className="mk-rrg-pin-hit"
+              data-code={pinnedEntry.series.code}
+              cx={pinnedEntry.head.x}
+              cy={pinnedEntry.head.y}
+              r={11}
               aria-hidden="true"
             />
           )}
