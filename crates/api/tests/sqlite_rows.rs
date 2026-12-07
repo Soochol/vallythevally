@@ -1,0 +1,167 @@
+mod common;
+
+use api::documents::Mutation;
+use api::store::{AccountSlot, CatalogPublisher, NewOrderIntent, OrderSendStartOutcome, Store, StoredLease};
+use contract::SymbolCode;
+use contract::audit::{AuditEvent, OrderAuditOrigin};
+use contract::device::DeviceKeyFingerprint;
+use contract::documents::DocumentKind;
+use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderPrice, OrderSide, OrderVenue};
+use contract::heatmap_catalog::CatalogTheme;
+use contract::session::LoginProvider;
+use contract::ticket::AccountId;
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
+use std::time::Duration;
+
+async fn account(store: &Store, subject: &str) -> AccountId {
+    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, subject, 1, 10).await.unwrap() else { panic!("새 계정이어야 한다") };
+    account
+}
+
+async fn outside(path: &std::path::Path) -> SqlitePool {
+    SqlitePool::connect_with(SqliteConnectOptions::new().filename(path).foreign_keys(true)).await.unwrap()
+}
+
+fn place_order() -> OrderCommand {
+    OrderCommand::Place { target: BrokerAccountRef { broker: contract::Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 }
+}
+
+fn themes(id: &str) -> Vec<CatalogTheme> {
+    vec![CatalogTheme { id: id.to_owned(), name: "테마".to_owned(), symbols: vec![SymbolCode::parse("005930").unwrap()] }]
+}
+
+async fn rows_of(pool: &SqlitePool, account: AccountId) -> Vec<(String, i64)> {
+    let tables: Vec<String> = sqlx::query_scalar("SELECT m.name FROM sqlite_master m WHERE m.type = 'table' AND EXISTS (SELECT 1 FROM pragma_table_info(m.name) WHERE name = 'account_id')").fetch_all(pool).await.unwrap();
+    let mut counts = Vec::new();
+    for table in tables {
+        let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM \"{table}\" WHERE account_id = $1"))).bind(account.as_bytes().as_slice()).fetch_one(pool).await.unwrap();
+        counts.push((table, count));
+    }
+    counts
+}
+
+#[tokio::test]
+async fn deleting_an_account_cascades_through_the_append_only_triggers() {
+    let store = common::sqlite_store().await;
+    let account = account(&store, "leaving").await;
+    store.insert_session("session-token", account, 1).await.unwrap();
+    store.put_lease(account, StoredLease { device_key: DeviceKeyFingerprint::from_bytes([3; 32]), envelope: "x".to_owned(), expires_at_ms: 9, granted_at_ms: 1 }).await.unwrap();
+    store.mutate_document(account, DocumentKind::Layouts, "main", Mutation::Put { read_version: 0, body: serde_json::json!({}) }, 1).await.unwrap();
+    store.append_audit(account, 2, None, AuditEvent::Login { provider: LoginProvider::Google }).await.unwrap();
+    store.record_order_intent(account, None, NewOrderIntent { key: IdempotencyKey::parse("leaving-order-00000001").unwrap(), command: place_order(), origin: OrderAuditOrigin::Web }, 3).await.unwrap();
+    store.publish_heatmap_catalog(0, themes("t-1"), None, CatalogPublisher::Session { account, device_key: None }, 4).await.unwrap();
+
+    let pool = outside(&store.database.sqlite_path().unwrap()).await;
+    let before = rows_of(&pool, account).await;
+    for table in ["identities", "sessions", "accumulate_leases", "documents", "audit_log", "order_intents"] {
+        assert!(before.iter().any(|(name, count)| name == table && *count > 0), "{table}: {before:?}");
+    }
+
+    store.delete_account(account).await.unwrap();
+    assert!(rows_of(&pool, account).await.iter().all(|(_, count)| *count == 0));
+    let publisher: (i64, Option<Vec<u8>>) = sqlx::query_as("SELECT version, published_by FROM heatmap_catalog_versions").fetch_one(&pool).await.unwrap();
+    assert_eq!(publisher, (1, None));
+}
+
+#[tokio::test]
+async fn the_database_file_refuses_to_rewrite_audit_rows_and_catalog_history() {
+    let store = common::sqlite_store().await;
+    let account = account(&store, "immutable").await;
+    store.append_audit(account, 2, None, AuditEvent::Login { provider: LoginProvider::Google }).await.unwrap();
+    store.publish_heatmap_catalog(0, themes("t-1"), Some("n".to_owned()), CatalogPublisher::Session { account, device_key: None }, 4).await.unwrap();
+    let pool = outside(&store.database.sqlite_path().unwrap()).await;
+    for statement in [
+        "UPDATE audit_log SET entry = '{}'",
+        "DELETE FROM audit_log",
+        "UPDATE heatmap_catalog_versions SET body = 'x'",
+        "UPDATE heatmap_catalog_versions SET note = 'x'",
+        "UPDATE heatmap_catalog_versions SET published_by = NULL",
+        "DELETE FROM heatmap_catalog_versions",
+    ] {
+        let refused = sqlx::query(statement).execute(&pool).await.unwrap_err().to_string();
+        assert!(refused.contains("덧붙이기만") || refused.contains("지우지 않는다"), "{statement}: {refused}");
+    }
+}
+
+#[tokio::test]
+async fn corrupt_sqlite_rows_surface_as_errors_instead_of_disappearing() {
+    let store = common::sqlite_store().await;
+    let account = account(&store, "corrupt").await;
+    let pool = outside(&store.database.sqlite_path().unwrap()).await;
+    let id = account.as_bytes().as_slice();
+    sqlx::query("INSERT INTO device_keys (account_id, fingerprint, public_key, registered_at_ms) VALUES ($1, $2, $3, 0)").bind(id).bind([9u8; 32].as_slice()).bind([1u8; 3].as_slice()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO accumulate_leases (account_id, device_key, envelope, expires_at_ms, granted_at_ms) VALUES ($1, $2, 'x', 1, 0)").bind(id).bind([1u8; 3].as_slice()).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO accumulate_runs (account_id, rule_id, run_date, at_ms, reply) VALUES ($1, 'bad id!', '20270101', 0, '{}')").bind(id).execute(&pool).await.unwrap();
+    assert!(store.device_key(account, DeviceKeyFingerprint::from_bytes([9; 32])).await.is_err());
+    assert!(store.lease(account).await.is_err());
+    assert!(store.accumulate_runs(account, 10).await.is_err());
+}
+
+#[tokio::test]
+async fn a_gateway_audit_whose_chain_append_fails_leaves_no_mirrored_order_row_in_the_file() {
+    let store = common::sqlite_store().await;
+    let account = account(&store, "mirror").await;
+    let pool = outside(&store.database.sqlite_path().unwrap()).await;
+    sqlx::query("UPDATE accounts SET audit_head = $1 WHERE id = $2").bind([1u8; 3].as_slice()).bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
+    let event = AuditEvent::OrderIntent { idempotency_key: IdempotencyKey::parse("gateway-intent-0000001").unwrap(), command: place_order() };
+    assert!(store.record_gateway_audit(account, 20, None, event).await.is_err());
+    assert_eq!(store.order_rows_of(account).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn a_send_start_mark_waits_for_the_write_lock_and_sees_a_close_made_under_it() {
+    let store = common::sqlite_store().await;
+    let account = account(&store, "send-lock").await;
+    let key = IdempotencyKey::parse("send-lock-order-000001").unwrap();
+    store.record_order_intent(account, None, NewOrderIntent { key: key.clone(), command: place_order(), origin: OrderAuditOrigin::Web }, 20).await.unwrap();
+    let pool = outside(&store.database.sqlite_path().unwrap()).await;
+    let mut closing = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    sqlx::query("UPDATE order_intents SET result = '{\"result\":\"duplicate\"}', settled_at_ms = 25 WHERE account_id = $1").bind(account.as_bytes().as_slice()).execute(&mut *closing).await.unwrap();
+    let mut marking = tokio::spawn({
+        let (store, key) = ((*store).clone(), key.clone());
+        async move { store.mark_order_send_started(account, &key, 30).await.unwrap() }
+    });
+    assert!(tokio::time::timeout(Duration::from_millis(300), &mut marking).await.is_err(), "표시는 쓰기 잠금을 기다린다");
+    closing.commit().await.unwrap();
+    assert_eq!(marking.await.unwrap(), OrderSendStartOutcome::Closed);
+    let marked: Option<i64> = sqlx::query_scalar("SELECT send_started_at_ms FROM order_intents WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_one(&pool).await.unwrap();
+    assert_eq!(marked, None);
+}
+
+#[tokio::test]
+async fn a_failed_history_insert_rolls_back_the_whole_catalog_publish_in_the_file() {
+    let store = common::sqlite_store().await;
+    store.publish_heatmap_catalog(0, themes("t-1"), None, CatalogPublisher::Cli, 4).await.unwrap();
+    let current = store.heatmap_catalog().await.unwrap();
+    let pool = outside(&store.database.sqlite_path().unwrap()).await;
+    sqlx::query("CREATE TRIGGER fail_catalog_version_insert BEFORE INSERT ON heatmap_catalog_versions BEGIN SELECT RAISE(ABORT, 'forced_version_failure'); END").execute(&pool).await.unwrap();
+    assert!(store.publish_heatmap_catalog(1, themes("t-fail"), None, CatalogPublisher::Cli, 999).await.is_err());
+    sqlx::query("DROP TRIGGER fail_catalog_version_insert").execute(&pool).await.unwrap();
+    assert_eq!(store.heatmap_catalog().await.unwrap(), current);
+    assert_eq!(store.heatmap_catalog_versions().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_file_is_private_keeps_its_rows_across_a_reopen_and_knows_every_document_kind() {
+    let folder = tempfile::Builder::new().prefix("api-store-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = folder.path().join("state").join("api.db");
+    let first = Store::sqlite(&path, common::GROUP_COMMIT).await.unwrap();
+    let account = account(&first, "durable").await;
+    drop(first);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &std::path::Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(path.parent().unwrap()), mode(&path)), (0o700, 0o600));
+    }
+    let again = Store::sqlite(&path, api::store::GroupCommit::Off).await.unwrap();
+    assert_eq!(again.account_created_at(account).await.unwrap(), Some(1));
+    let pool = outside(&path).await;
+    let mut kinds: Vec<String> = sqlx::query_scalar("SELECT kind FROM document_kinds").fetch_all(&pool).await.unwrap();
+    kinds.sort();
+    let mut expected: Vec<String> = DocumentKind::ALL.iter().map(|kind| kind.wire_name().to_owned()).collect();
+    expected.sort();
+    assert_eq!(kinds, expected);
+    let journal: String = sqlx::query_scalar("PRAGMA journal_mode").fetch_one(&pool).await.unwrap();
+    assert_eq!(journal, "wal");
+}

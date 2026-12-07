@@ -1,0 +1,468 @@
+use super::{AccountChange, ChangeSignal};
+use futures_util::FutureExt;
+use futures_util::future::BoxFuture;
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{Connection, SqliteConnection};
+use std::collections::VecDeque;
+use std::panic::AssertUnwindSafe;
+use std::time::{Duration, Instant};
+use tokio::sync::{broadcast, mpsc, oneshot};
+
+const QUEUE_CAPACITY: usize = 1024;
+const MAX_BATCH_JOBS: usize = 64;
+const MAX_BATCH_TIME: Duration = Duration::from_millis(20);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GroupCommit {
+    Off,
+    On { wait: Duration },
+}
+
+impl GroupCommit {
+    fn batch_limit(self) -> usize {
+        match self {
+            GroupCommit::Off => 1,
+            GroupCommit::On { .. } => MAX_BATCH_JOBS,
+        }
+    }
+
+    fn wait(self) -> Duration {
+        match self {
+            GroupCommit::Off => Duration::ZERO,
+            GroupCommit::On { wait } => wait,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Durability {
+    Synced,
+    Relaxed,
+}
+
+impl Durability {
+    const fn pragma(self) -> &'static str {
+        match self {
+            Durability::Synced => "PRAGMA synchronous = FULL",
+            Durability::Relaxed => "PRAGMA synchronous = NORMAL",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Batching {
+    Grouped,
+    Alone,
+}
+
+pub(super) enum Verdict<T> {
+    Commit(T),
+    CommitAndAnnounce(T, AccountChange),
+    Rollback(T),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Savepoint {
+    Keep,
+    Undo,
+}
+
+type Work<T> = Box<dyn for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<Verdict<T>, sqlx::Error>> + Send>;
+
+trait Job: Send {
+    fn run<'a>(&'a mut self, connection: &'a mut SqliteConnection) -> BoxFuture<'a, Savepoint>;
+    fn answer(self: Box<Self>, committed: Result<(), &str>, changes: &broadcast::Sender<ChangeSignal>);
+}
+
+struct Pending<T> {
+    work: Option<Work<T>>,
+    outcome: Option<Result<Verdict<T>, sqlx::Error>>,
+    reply: oneshot::Sender<Result<T, sqlx::Error>>,
+}
+
+impl<T: Send + 'static> Job for Pending<T> {
+    fn run<'a>(&'a mut self, connection: &'a mut SqliteConnection) -> BoxFuture<'a, Savepoint> {
+        Box::pin(async move {
+            let Some(work) = self.work.take() else { return Savepoint::Undo };
+            let outcome = AssertUnwindSafe(async move { work(connection).await }).catch_unwind().await.unwrap_or(Err(sqlx::Error::WorkerCrashed));
+            let savepoint = match &outcome {
+                Ok(Verdict::Commit(_) | Verdict::CommitAndAnnounce(..)) => Savepoint::Keep,
+                Ok(Verdict::Rollback(_)) | Err(_) => Savepoint::Undo,
+            };
+            self.outcome = Some(outcome);
+            savepoint
+        })
+    }
+
+    fn answer(self: Box<Self>, committed: Result<(), &str>, changes: &broadcast::Sender<ChangeSignal>) {
+        let answer = match (self.outcome, committed) {
+            (Some(Err(error)), _) => Err(error),
+            (_, Err(reason)) => Err(sqlx::Error::Protocol(format!("저장소 묶음 확정에 실패했다: {reason}"))),
+            (Some(Ok(Verdict::Commit(value) | Verdict::Rollback(value))), Ok(())) => Ok(value),
+            (Some(Ok(Verdict::CommitAndAnnounce(value, change))), Ok(())) => {
+                let _ = changes.send(ChangeSignal::Change(change));
+                Ok(value)
+            }
+            (None, Ok(())) => Err(sqlx::Error::WorkerCrashed),
+        };
+        let _ = self.reply.send(answer);
+    }
+}
+
+struct Queued {
+    durability: Durability,
+    batching: Batching,
+    job: Box<dyn Job>,
+}
+
+#[derive(Clone)]
+pub(super) struct Writer {
+    queue: mpsc::Sender<Queued>,
+}
+
+impl Writer {
+    pub(super) fn start(connection: SqliteConnection, options: SqliteConnectOptions, group_commit: GroupCommit, changes: broadcast::Sender<ChangeSignal>) -> Writer {
+        let (queue, jobs) = mpsc::channel(QUEUE_CAPACITY);
+        let worker = Worker { connection: Some(connection), options, group_commit, changes, jobs, waiting: VecDeque::new() };
+        tokio::spawn(worker.run());
+        Writer { queue }
+    }
+
+    pub(super) fn alive(&self) -> impl Fn() -> bool + Send + 'static {
+        let queue = self.queue.downgrade();
+        move || queue.upgrade().is_some()
+    }
+
+    pub(super) async fn submit<T, F>(&self, durability: Durability, batching: Batching, work: F) -> Result<T, sqlx::Error>
+    where
+        T: Send + 'static,
+        F: for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<Verdict<T>, sqlx::Error>> + Send + 'static,
+    {
+        let (reply, answered) = oneshot::channel();
+        let job = Box::new(Pending { work: Some(Box::new(work)), outcome: None, reply });
+        self.queue.send(Queued { durability, batching, job }).await.map_err(|_| sqlx::Error::WorkerCrashed)?;
+        answered.await.map_err(|_| sqlx::Error::WorkerCrashed)?
+    }
+}
+
+struct Worker {
+    connection: Option<SqliteConnection>,
+    options: SqliteConnectOptions,
+    group_commit: GroupCommit,
+    changes: broadcast::Sender<ChangeSignal>,
+    jobs: mpsc::Receiver<Queued>,
+    waiting: VecDeque<Queued>,
+}
+
+impl Worker {
+    async fn run(mut self) {
+        loop {
+            if self.waiting.is_empty() {
+                let Some(first) = self.jobs.recv().await else { break };
+                self.waiting.push_back(first);
+                if !self.group_commit.wait().is_zero() {
+                    tokio::time::sleep(self.group_commit.wait()).await;
+                }
+            }
+            let batch = self.next_batch();
+            self.commit(batch).await;
+        }
+    }
+
+    fn next_batch(&mut self) -> Vec<Queued> {
+        let limit = self.group_commit.batch_limit();
+        while self.waiting.len() < limit {
+            let Ok(queued) = self.jobs.try_recv() else { break };
+            self.waiting.push_back(queued);
+        }
+        let mut batch: Vec<Queued> = Vec::new();
+        while batch.len() < limit {
+            let joins = self.waiting.front().is_some_and(|next| batch.is_empty() || (next.batching == Batching::Grouped && batch[0].batching == Batching::Grouped));
+            if !joins {
+                break;
+            }
+            batch.extend(self.waiting.pop_front());
+        }
+        batch
+    }
+
+    async fn commit(&mut self, batch: Vec<Queued>) {
+        let durability = if batch.iter().any(|queued| queued.durability == Durability::Synced) { Durability::Synced } else { Durability::Relaxed };
+        let mut connection = match self.begin(durability).await {
+            Ok(connection) => connection,
+            Err(error) => {
+                tracing::error!(%error, "저장소 쓰기를 시작하지 못했다");
+                let reason = error.to_string();
+                for queued in batch {
+                    queued.job.answer(Err(&reason), &self.changes);
+                }
+                return;
+            }
+        };
+        let started = Instant::now();
+        let mut ran: Vec<Box<dyn Job>> = Vec::with_capacity(batch.len());
+        let mut rest = batch.into_iter();
+        let mut committed = Ok(());
+        for mut queued in rest.by_ref() {
+            let outcome = run_in_savepoint(&mut connection, queued.job.as_mut()).await;
+            ran.push(queued.job);
+            if let Err(error) = outcome {
+                committed = Err(error);
+                break;
+            }
+            if started.elapsed() >= MAX_BATCH_TIME {
+                break;
+            }
+        }
+        for queued in rest.rev() {
+            self.waiting.push_front(queued);
+        }
+        if committed.is_ok() {
+            committed = execute(&mut connection, "COMMIT").await;
+        }
+        match &committed {
+            Ok(()) => self.connection = Some(connection),
+            Err(error) => {
+                tracing::error!(%error, "저장소 묶음 확정에 실패했다");
+                let _ = execute(&mut connection, "ROLLBACK").await;
+                let _ = connection.close().await;
+            }
+        }
+        let reason = committed.map_err(|error| error.to_string());
+        for job in ran {
+            job.answer(reason.as_ref().map(|_| ()).map_err(String::as_str), &self.changes);
+        }
+    }
+
+    async fn begin(&mut self, durability: Durability) -> Result<SqliteConnection, sqlx::Error> {
+        let mut connection = match self.connection.take() {
+            Some(connection) => connection,
+            None => SqliteConnection::connect_with(&self.options).await?,
+        };
+        sqlx::raw_sql(durability.pragma()).execute(&mut connection).await?;
+        execute(&mut connection, "BEGIN IMMEDIATE").await?;
+        Ok(connection)
+    }
+}
+
+async fn execute(connection: &mut SqliteConnection, statement: &'static str) -> Result<(), sqlx::Error> {
+    sqlx::query(statement).execute(connection).await.map(drop)
+}
+
+async fn run_in_savepoint(connection: &mut SqliteConnection, job: &mut dyn Job) -> Result<(), sqlx::Error> {
+    execute(connection, "SAVEPOINT job").await?;
+    if job.run(connection).await == Savepoint::Undo {
+        execute(connection, "ROLLBACK TO job").await?;
+    }
+    execute(connection, "RELEASE job").await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use contract::documents::{DocumentChange, DocumentKind};
+    use contract::ticket::AccountId;
+    use sqlx::sqlite::SqliteJournalMode;
+    use tokio::task::JoinHandle;
+
+    const ON: GroupCommit = GroupCommit::On { wait: Duration::ZERO };
+
+    struct Bench {
+        writer: Writer,
+        outside: SqliteConnection,
+        changes: broadcast::Receiver<ChangeSignal>,
+        _folder: tempfile::TempDir,
+    }
+
+    struct Gate {
+        open: oneshot::Sender<()>,
+        job: JoinHandle<Result<(), sqlx::Error>>,
+    }
+
+    impl Bench {
+        async fn start(group_commit: GroupCommit) -> Bench {
+            let folder = tempfile::tempdir().unwrap();
+            let options = SqliteConnectOptions::new().filename(folder.path().join("writer.db")).create_if_missing(true).journal_mode(SqliteJournalMode::Wal).foreign_keys(true);
+            let mut connection = SqliteConnection::connect_with(&options).await.unwrap();
+            sqlx::raw_sql("CREATE TABLE marks (name TEXT NOT NULL); CREATE TABLE parents (id INTEGER PRIMARY KEY); CREATE TABLE children (parent INTEGER NOT NULL REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED)").execute(&mut connection).await.unwrap();
+            let (announce, changes) = broadcast::channel(16);
+            let writer = Writer::start(connection, options.clone(), group_commit, announce);
+            let outside = SqliteConnection::connect_with(&options).await.unwrap();
+            Bench { writer, outside, changes, _folder: folder }
+        }
+
+        async fn hold(&self) -> Gate {
+            let (open, opened) = oneshot::channel::<()>();
+            let (entered, running) = oneshot::channel::<()>();
+            let writer = self.writer.clone();
+            let job = tokio::spawn(async move {
+                writer
+                    .submit(Durability::Synced, Batching::Alone, move |_| {
+                        Box::pin(async move {
+                            let _ = entered.send(());
+                            let _ = opened.await;
+                            Ok(Verdict::Commit(()))
+                        })
+                    })
+                    .await
+            });
+            running.await.unwrap();
+            Gate { open, job }
+        }
+
+        async fn queued<T: Send + 'static>(&self, durability: Durability, batching: Batching, work: impl for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<Verdict<T>, sqlx::Error>> + Send + 'static) -> JoinHandle<Result<T, sqlx::Error>> {
+            let waiting = self.writer.queue.capacity();
+            let writer = self.writer.clone();
+            let job = tokio::spawn(async move { writer.submit(durability, batching, work).await });
+            while self.writer.queue.capacity() == waiting {
+                tokio::task::yield_now().await;
+            }
+            job
+        }
+
+        async fn marks(&mut self) -> Vec<String> {
+            sqlx::query_scalar("SELECT name FROM marks ORDER BY rowid").fetch_all(&mut self.outside).await.unwrap()
+        }
+    }
+
+    impl Gate {
+        async fn release(self) {
+            self.open.send(()).unwrap();
+            self.job.await.unwrap().unwrap();
+        }
+    }
+
+    async fn insert(connection: &mut SqliteConnection, name: &'static str) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT INTO marks (name) VALUES ($1)").bind(name).execute(connection).await.map(drop)
+    }
+
+    fn mark(name: &'static str) -> impl for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<Verdict<()>, sqlx::Error>> + Send + 'static {
+        move |connection| {
+            Box::pin(async move {
+                insert(connection, name).await?;
+                Ok(Verdict::Commit(()))
+            })
+        }
+    }
+
+    fn count_outside(path: SqliteConnectOptions) -> impl for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<Verdict<i64>, sqlx::Error>> + Send + 'static {
+        move |_| {
+            Box::pin(async move {
+                let mut outside = SqliteConnection::connect_with(&path).await?;
+                let visible = sqlx::query_scalar("SELECT COUNT(*) FROM marks").fetch_one(&mut outside).await?;
+                Ok(Verdict::Commit(visible))
+            })
+        }
+    }
+
+    fn options_of(bench: &Bench) -> SqliteConnectOptions {
+        SqliteConnectOptions::new().filename(bench._folder.path().join("writer.db"))
+    }
+
+    async fn visible_to_others_while_the_next_job_runs(group_commit: GroupCommit, batching: Batching) -> i64 {
+        let bench = Bench::start(group_commit).await;
+        let gate = bench.hold().await;
+        let first = bench.queued(Durability::Synced, Batching::Grouped, mark("first")).await;
+        let second = bench.queued(Durability::Synced, batching, count_outside(options_of(&bench))).await;
+        gate.release().await;
+        first.await.unwrap().unwrap();
+        second.await.unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn queued_jobs_share_one_transaction_unless_grouping_is_off_or_a_job_runs_alone() {
+        assert_eq!(visible_to_others_while_the_next_job_runs(ON, Batching::Grouped).await, 0);
+        assert_eq!(visible_to_others_while_the_next_job_runs(GroupCommit::Off, Batching::Grouped).await, 1);
+        assert_eq!(visible_to_others_while_the_next_job_runs(ON, Batching::Alone).await, 1);
+    }
+
+    #[tokio::test]
+    async fn a_refused_a_failing_and_a_panicking_job_undo_only_their_own_writes() {
+        let mut bench = Bench::start(ON).await;
+        let gate = bench.hold().await;
+        let kept = bench.queued(Durability::Synced, Batching::Grouped, mark("kept")).await;
+        let refused = bench
+            .queued(Durability::Synced, Batching::Grouped, |connection| {
+                Box::pin(async move {
+                    insert(connection, "refused").await?;
+                    Ok(Verdict::Rollback("거절"))
+                })
+            })
+            .await;
+        let failing = bench
+            .queued::<()>(Durability::Synced, Batching::Grouped, |connection| {
+                Box::pin(async move {
+                    insert(connection, "failing").await?;
+                    Err(sqlx::Error::RowNotFound)
+                })
+            })
+            .await;
+        let panicking = bench
+            .queued::<()>(Durability::Synced, Batching::Grouped, |connection| {
+                Box::pin(async move {
+                    insert(connection, "panicking").await?;
+                    panic!("작업 하나의 패닉")
+                })
+            })
+            .await;
+        let after = bench.queued(Durability::Synced, Batching::Grouped, mark("after")).await;
+        gate.release().await;
+        kept.await.unwrap().unwrap();
+        assert_eq!(refused.await.unwrap().unwrap(), "거절");
+        assert!(matches!(failing.await.unwrap(), Err(sqlx::Error::RowNotFound)));
+        assert!(matches!(panicking.await.unwrap(), Err(sqlx::Error::WorkerCrashed)));
+        after.await.unwrap().unwrap();
+        assert_eq!(bench.marks().await, ["kept", "after"]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_commit_fails_every_job_in_the_batch_announces_nothing_and_the_worker_goes_on() {
+        let mut bench = Bench::start(ON).await;
+        let gate = bench.hold().await;
+        let announced = bench
+            .queued(Durability::Synced, Batching::Grouped, |connection| {
+                Box::pin(async move {
+                    insert(connection, "lost").await?;
+                    Ok(Verdict::CommitAndAnnounce((), AccountChange { account: AccountId::from_bytes([1; 16]), change: DocumentChange { seq: 1, kind: DocumentKind::Layouts, id: "lost".to_owned(), version: 1, deleted: false } }))
+                })
+            })
+            .await;
+        let orphan = bench
+            .queued(Durability::Synced, Batching::Grouped, |connection| {
+                Box::pin(async move {
+                    sqlx::query("INSERT INTO children (parent) VALUES (7)").execute(connection).await?;
+                    Ok(Verdict::Commit(()))
+                })
+            })
+            .await;
+        gate.release().await;
+        assert!(announced.await.unwrap().is_err());
+        assert!(orphan.await.unwrap().is_err());
+        assert!(bench.changes.try_recv().is_err());
+        bench.writer.submit(Durability::Synced, Batching::Grouped, mark("next")).await.unwrap();
+        assert_eq!(bench.marks().await, ["next"]);
+    }
+
+    fn synchronous() -> impl for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<Verdict<i64>, sqlx::Error>> + Send + 'static {
+        |connection| {
+            Box::pin(async move {
+                let level = sqlx::raw_sql("PRAGMA synchronous").fetch_one(connection).await?;
+                Ok(Verdict::Commit(sqlx::Row::try_get(&level, 0)?))
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_batch_syncs_fully_as_soon_as_one_job_needs_it() {
+        const NORMAL: i64 = 1;
+        const FULL: i64 = 2;
+        let bench = Bench::start(ON).await;
+        for (second, expected) in [(Durability::Relaxed, NORMAL), (Durability::Synced, FULL), (Durability::Relaxed, NORMAL)] {
+            let gate = bench.hold().await;
+            let first = bench.queued(Durability::Relaxed, Batching::Grouped, synchronous()).await;
+            let other = bench.queued(second, Batching::Grouped, synchronous()).await;
+            gate.release().await;
+            assert_eq!((first.await.unwrap().unwrap(), other.await.unwrap().unwrap()), (expected, expected));
+        }
+    }
+}

@@ -2,7 +2,7 @@ use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
 use super::key_owner::KeyOwnerTable;
 use super::order_intents::OrderTable;
-use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ProfileUpdate, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ProfileUpdate, SignatureMark, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -33,6 +33,8 @@ struct AccountRow {
     document_count: usize,
     purged_through_seq: i64,
     profile: AccountProfile,
+    created_at: i64,
+    terms: Option<TermsAcceptance>,
 }
 
 struct DocumentRecord {
@@ -74,6 +76,7 @@ struct Tables {
     claims: HashMap<(AccountId, String, String), contract::accumulate::AccumulatePlan>,
     heatmap_catalog: Option<CatalogRow>,
     heatmap_catalog_versions: Vec<CatalogVersionRecord>,
+    signup: SignupSettings,
 }
 
 #[derive(Clone)]
@@ -147,7 +150,37 @@ impl MemoryStore {
         Some(PendingLogin { nonce: row.nonce, idp_code_verifier: row.idp_code_verifier.map(Secret::new) })
     }
 
-    pub fn account_for_identity(&self, provider: LoginProvider, subject: &str, _now: i64, max_accounts: u32) -> AccountSlot {
+    pub fn account_count(&self) -> i64 {
+        i64::try_from(self.tables().accounts.len()).unwrap_or(i64::MAX)
+    }
+
+    pub fn account_created_at(&self, account: AccountId) -> Option<i64> {
+        self.tables().accounts.get(&account).map(|row| row.created_at)
+    }
+
+    pub fn signup_settings(&self) -> SignupSettings {
+        self.tables().signup
+    }
+
+    pub fn set_signup_settings(&self, settings: SignupSettings, _now: i64) {
+        self.tables().signup = settings;
+    }
+
+    pub fn record_terms_acceptance(&self, account: AccountId, version: &TermsVersion, now: i64) -> bool {
+        match self.tables().accounts.get_mut(&account) {
+            Some(row) if row.terms.is_none() => {
+                row.terms = Some(TermsAcceptance { version: version.clone(), accepted_at: now });
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn terms_acceptance(&self, account: AccountId) -> Option<TermsAcceptance> {
+        self.tables().accounts.get(&account).and_then(|row| row.terms.clone())
+    }
+
+    pub fn account_for_identity(&self, provider: LoginProvider, subject: &str, now: i64, max_accounts: u32) -> AccountSlot {
         let mut tables = self.tables();
         let key = (provider, subject.to_owned());
         if let Some(account) = tables.identities.get(&key) {
@@ -157,7 +190,7 @@ impl MemoryStore {
             return AccountSlot::Full;
         }
         let account = AccountId::from_bytes(random_bytes());
-        tables.accounts.insert(account, AccountRow { provider, ai_quota_key: AiQuotaKey::derive(provider, subject), document_seq: 0, document_bytes: 0, document_count: 0, purged_through_seq: 0, profile: AccountProfile::default() });
+        tables.accounts.insert(account, AccountRow { provider, ai_quota_key: AiQuotaKey::derive(provider, subject), document_seq: 0, document_bytes: 0, document_count: 0, purged_through_seq: 0, profile: AccountProfile::default(), created_at: now, terms: None });
         tables.identities.insert(key, account);
         AccountSlot::Created(account)
     }

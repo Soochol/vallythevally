@@ -1,13 +1,20 @@
 pub mod ai;
 mod ai_memory;
 mod ai_pg;
+mod ai_sqlite;
+mod audit_sqlite;
+mod documents_sqlite;
 mod gateway_drain;
 mod key_owner;
 mod key_owner_pg;
+mod key_owner_sqlite;
 mod memory;
 mod order_intents;
 mod order_intents_pg;
+mod order_intents_sqlite;
 mod postgres;
+mod sqlite;
+mod sqlite_writer;
 
 use crate::config::CellPlan;
 use ai::{AiAdmission, AiBudget, AiLimitOverride, AiQuotaKey, AiReserveRequest, AiUsage};
@@ -34,6 +41,8 @@ pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, Ke
 pub use memory::MemoryStore;
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
 pub use postgres::PgStore;
+pub use sqlite::SqliteStore;
+pub use sqlite_writer::GroupCommit;
 
 pub const PENDING_LOGIN_SECONDS: i64 = 10 * 60;
 pub const SESSION_IDLE_SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -162,6 +171,58 @@ impl ProfileUpdate {
         self.nickname.apply(&mut target.nickname);
         self.email.apply(&mut target.email);
     }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SignupGate {
+    #[default]
+    Open,
+    Paused,
+}
+
+impl SignupGate {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            SignupGate::Open => "open",
+            SignupGate::Paused => "paused",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "open" => Some(SignupGate::Open),
+            "paused" => Some(SignupGate::Paused),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SignupSettings {
+    pub gate: SignupGate,
+    pub max_accounts: Option<u32>,
+}
+
+pub const TERMS_VERSION_MAX_CHARS: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TermsVersion(String);
+
+impl TermsVersion {
+    pub fn parse(text: &str) -> Option<Self> {
+        let usable = (1..=TERMS_VERSION_MAX_CHARS).contains(&text.chars().count()) && !text.chars().any(char::is_control);
+        usable.then(|| Self(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TermsAcceptance {
+    pub version: TermsVersion,
+    pub accepted_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -367,6 +428,7 @@ fn least_loaded_cell(plan: CellPlan, load: impl Fn(CellId) -> u32) -> Option<Cel
 pub enum Store {
     Memory(MemoryStore),
     Postgres(PgStore),
+    Sqlite(SqliteStore),
 }
 
 macro_rules! dispatch {
@@ -374,6 +436,7 @@ macro_rules! dispatch {
         match $self {
             Store::Memory(store) => Ok(store.$method($($arg),*)),
             Store::Postgres(store) => store.$method($($arg),*).await,
+            Store::Sqlite(store) => store.$method($($arg),*).await,
         }
     };
 }
@@ -385,6 +448,34 @@ impl Store {
 
     pub async fn postgres(url: &str) -> Result<Store, sqlx::Error> {
         PgStore::connect(url).await.map(Store::Postgres)
+    }
+
+    pub async fn sqlite(path: &std::path::Path, group_commit: GroupCommit) -> Result<Store, sqlx::Error> {
+        SqliteStore::open(path, group_commit).await.map(Store::Sqlite)
+    }
+
+    pub async fn account_count(&self) -> Result<i64, sqlx::Error> {
+        dispatch!(self.account_count())
+    }
+
+    pub async fn account_created_at(&self, account: AccountId) -> Result<Option<i64>, sqlx::Error> {
+        dispatch!(self.account_created_at(account))
+    }
+
+    pub async fn signup_settings(&self) -> Result<SignupSettings, sqlx::Error> {
+        dispatch!(self.signup_settings())
+    }
+
+    pub async fn set_signup_settings(&self, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
+        dispatch!(self.set_signup_settings(settings, now))
+    }
+
+    pub async fn record_terms_acceptance(&self, account: AccountId, version: &TermsVersion, now: i64) -> Result<bool, sqlx::Error> {
+        dispatch!(self.record_terms_acceptance(account, version, now))
+    }
+
+    pub async fn terms_acceptance(&self, account: AccountId) -> Result<Option<TermsAcceptance>, sqlx::Error> {
+        dispatch!(self.terms_acceptance(account))
     }
 
     pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {
@@ -556,6 +647,7 @@ impl Store {
                 Ok(())
             }
             Store::Postgres(store) => store.ai_set_limits(key, limits, now_ms).await,
+            Store::Sqlite(store) => store.ai_set_limits(key, limits, now_ms).await,
         }
     }
 
@@ -571,6 +663,7 @@ impl Store {
         match self {
             Store::Memory(store) => Ok(store.ai_settle(reservation, spend)),
             Store::Postgres(store) => store.ai_settle(reservation, spend, now_ms).await,
+            Store::Sqlite(store) => store.ai_settle(reservation, spend, now_ms).await,
         }
     }
 
@@ -606,6 +699,7 @@ impl Store {
         match self {
             Store::Memory(store) => Ok(i64::try_from(store.key_owner_rows_of(account)).unwrap_or(i64::MAX)),
             Store::Postgres(store) => store.key_owner_rows_of(account).await,
+            Store::Sqlite(store) => store.key_owner_rows_of(account).await,
         }
     }
 
@@ -637,6 +731,7 @@ impl Store {
         match self {
             Store::Memory(store) => Ok(i64::try_from(store.open_order_rows_of(account)).unwrap_or(i64::MAX)),
             Store::Postgres(store) => store.open_order_rows_of(account).await,
+            Store::Sqlite(store) => store.open_order_rows_of(account).await,
         }
     }
 
@@ -644,6 +739,7 @@ impl Store {
         match self {
             Store::Memory(store) => Ok(i64::try_from(store.order_rows_of(account)).unwrap_or(i64::MAX)),
             Store::Postgres(store) => store.order_rows_of(account).await,
+            Store::Sqlite(store) => store.order_rows_of(account).await,
         }
     }
 
@@ -651,6 +747,7 @@ impl Store {
         match self {
             Store::Memory(store) => store.subscribe_changes(),
             Store::Postgres(store) => store.subscribe_changes(),
+            Store::Sqlite(store) => store.subscribe_changes(),
         }
     }
 }

@@ -1,5 +1,7 @@
-use api::settings::Settings;
+use api::settings::{Settings, StoreSetting};
+use api::store::GroupCommit;
 use std::collections::HashMap;
+use std::time::Duration;
 
 fn values(extra: &[(&str, &str)]) -> HashMap<String, String> {
     let base = [
@@ -16,6 +18,45 @@ fn refusal(extra: &[(&str, &str)]) -> String {
     match Settings::from_values(&values(extra)) {
         Ok(_) => panic!("설정이 받아들여졌다: {extra:?}"),
         Err(error) => error.to_string(),
+    }
+}
+
+fn database(extra: &[(&str, &str)]) -> Result<StoreSetting, String> {
+    let mut values = values(&[]);
+    values.remove("TIKK_API_DEV_MEMORY_STORE");
+    values.extend(extra.iter().map(|(key, value)| (key.to_string(), value.to_string())));
+    Settings::from_values(&values).map(|settings| settings.store).map_err(|error| error.to_string())
+}
+
+#[test]
+fn exactly_one_store_is_chosen_and_the_database_file_is_absolute() {
+    let path = ("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db");
+    assert!(matches!(database(&[path]), Ok(StoreSetting::Sqlite { path, .. }) if path == std::path::Path::new("/var/lib/tikk-api/api.db")));
+    assert!(matches!(database(&[("TIKK_API_DATABASE_URL", "postgres://db")]), Ok(StoreSetting::Postgres(_))));
+    assert!(matches!(database(&[("TIKK_API_DEV_MEMORY_STORE", "1")]), Ok(StoreSetting::Memory)));
+    for both in [&[path, ("TIKK_API_DATABASE_URL", "postgres://db")][..], &[path, ("TIKK_API_DEV_MEMORY_STORE", "1")], &[]] {
+        assert!(database(both).err().expect("하나가 아니면 거절한다").contains("TIKK_API_DB_PATH"), "{both:?}");
+    }
+    assert!(database(&[("TIKK_API_DB_PATH", "api.db")]).err().expect("상대 경로").contains("절대 경로"));
+}
+
+#[test]
+fn group_commit_is_on_by_default_and_only_the_database_file_takes_its_knobs() {
+    let path = ("TIKK_API_DB_PATH", "/var/lib/tikk-api/api.db");
+    let chosen = |extra: &[(&str, &str)]| match database(&[&[path], extra].concat()) {
+        Ok(StoreSetting::Sqlite { group_commit, .. }) => Ok(group_commit),
+        Ok(_) => panic!("파일 저장소여야 한다"),
+        Err(error) => Err(error),
+    };
+    let on = |millis| GroupCommit::On { wait: Duration::from_millis(millis) };
+    assert_eq!(chosen(&[]), Ok(on(0)));
+    assert_eq!(chosen(&[("TIKK_API_DB_GROUP_COMMIT", "on"), ("TIKK_API_DB_GROUP_WAIT_MS", "2")]), Ok(on(2)));
+    assert_eq!(chosen(&[("TIKK_API_DB_GROUP_COMMIT", "off")]), Ok(GroupCommit::Off));
+    for bad in [&[("TIKK_API_DB_GROUP_COMMIT", "yes")][..], &[("TIKK_API_DB_GROUP_WAIT_MS", "21")], &[("TIKK_API_DB_GROUP_WAIT_MS", "-1")], &[("TIKK_API_DB_GROUP_COMMIT", "off"), ("TIKK_API_DB_GROUP_WAIT_MS", "1")]] {
+        assert!(chosen(bad).is_err(), "{bad:?}");
+    }
+    for name in ["TIKK_API_DB_GROUP_COMMIT", "TIKK_API_DB_GROUP_WAIT_MS"] {
+        assert!(refusal(&[(name, "1")]).contains("TIKK_API_DB_PATH"), "{name}");
     }
 }
 
