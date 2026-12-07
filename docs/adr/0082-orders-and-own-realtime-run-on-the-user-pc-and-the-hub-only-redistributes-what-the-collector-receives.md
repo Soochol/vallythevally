@@ -1,6 +1,6 @@
 # 주문·계좌·내 종목 실시간은 사용자 PC의 직결 엔진이 하고, 서버는 사용자 키를 받지 않으며, 공용 실시간은 수집기가 받은 것만 허브가 나눠 준다
 
-- (2026-12-07 개정) "앱은 개인 엔진(네이티브)이 맡는다"는 "앱도 금고 출처의 엔진 워커(WASM)가 맡는다"로 바뀐다. 코어 층의 `server/src/engine_host.rs`는 앱의 호스트가 아니다. "로그인하지 않은 앱은 PC에만 기록한다"는 없어진다. 한투는 앱에서 한투 다리를 지나 직결하고, 앱의 한투 키는 시세에 쓰지 않는다. [ADR 0084](0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md).
+- (2026-12-07 개정) "앱은 개인 엔진(네이티브)이 맡는다"는 "앱도 금고 출처의 엔진 워커(WASM)가 맡는다"로 바뀐다. 코어 층의 `server/src/engine_host.rs`는 앱의 호스트가 아니다. "로그인하지 않은 앱은 PC에만 기록한다"는 없어진다. 한투는 앱에서 한투 다리를 지나 직결하고, 앱의 한투 키는 시세에 쓰지 않는다. [ADR 0086](0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md).
 
 [ADR 0060](0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)은 사용자 키로 하는 일(토큰, 계좌, 주문)을 서버의 게이트웨이 셀에 두고, 공용 실시간은 운영자 키 풀로 `feed-ingest`가 받아 허브가 나누게 했다. 사용자가 2026-12-05 직결 계획(`direct-feed-policy-opus`, 3판)을 승인하면서 두 가지를 정했다. 주문·계좌·내 종목 실시간은 사용자 PC에서 증권사로 직접 가고 서버는 사용자 키를 받지 않는다. 서버의 운영자 키는 모두 수집기로 보내고, 허브는 수집기가 이미 받은 실시간만 나눠 준다. 사용자는 설계에서 성능을 가장 중요하게 본다. 게이트웨이 홉을 없애 주문 경로를 줄이고, 수집기 쓰기 경로는 허브 때문에 느려지지 않게 하는 것이 두 결정의 공통 조건이다.
 

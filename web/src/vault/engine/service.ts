@@ -142,6 +142,10 @@ export class EngineService {
   private orderDesk: OrderDesk<PortTarget> | null = null;
   private queryDesk: QueryDesk<PortTarget> | null = null;
   private accumulate: AccumulateHook | null = null;
+  private readonly controls = new Set<ControlPort>();
+  private accumulateModuleWaiters: { resolve: (bytes: ArrayBuffer) => void; reject: (error: Error) => void }[] = [];
+  private accumulateModuleAsked: ControlPort | null = null;
+  private readonly accumulateModuleFailedControls = new Set<ControlPort>();
   private readonly internalTargets = new Set<PortTarget>();
   private internalRequestId = 0;
   private vaultSubscribed = false;
@@ -181,6 +185,10 @@ export class EngineService {
         return this.load(message.bytes, control);
       case "module_failed":
         return this.moduleFailed(control);
+      case "accumulate_module":
+        return this.receiveAccumulateModule(message.bytes);
+      case "accumulate_module_failed":
+        return this.accumulateModuleFailed(control);
       case "lock":
         return this.lock();
       case "bye":
@@ -305,6 +313,8 @@ export class EngineService {
     kisBridge: KisBridgeConfig | undefined,
     tabLock: string | undefined,
   ): Promise<void> {
+    this.controls.add(control);
+    if (this.accumulateModuleWaiters.length > 0 && this.accumulateModuleAsked === null) this.askNextAccumulateControl();
     this.ensureAppPort(appPort, measure);
     this.endpoints ??= endpoints;
     this.auditOrigin ??= auditOrigin;
@@ -382,9 +392,53 @@ export class EngineService {
   }
 
   private dropControl(control: ControlPort): void {
+    this.controls.delete(control);
+    this.accumulateModuleFailedControls.delete(control);
+    if (this.accumulateModuleAsked === control) {
+      this.accumulateModuleAsked = null;
+      this.askNextAccumulateControl();
+    }
     if (this.stage.name !== "loading" || !this.stage.controls.delete(control) || this.loadInFlight) return;
     const next = this.stage.controls.values().next();
     if (!next.done) next.value.postMessage({ type: "need_module" });
+  }
+
+  private requestAccumulateModule(): Promise<ArrayBuffer> {
+    return new Promise((resolve, reject) => {
+      this.accumulateModuleWaiters.push({ resolve, reject });
+      if (this.accumulateModuleAsked === null) this.askNextAccumulateControl();
+    });
+  }
+
+  private askNextAccumulateControl(): void {
+    if (this.accumulateModuleWaiters.length === 0) return;
+    for (const control of this.controls) {
+      if (this.accumulateModuleFailedControls.has(control)) continue;
+      this.accumulateModuleAsked = control;
+      control.postMessage({ type: "need_accumulate_module" });
+      return;
+    }
+    const waiters = this.accumulateModuleWaiters;
+    this.accumulateModuleWaiters = [];
+    this.accumulateModuleAsked = null;
+    this.accumulateModuleFailedControls.clear();
+    const error = new Error("accumulate module unavailable");
+    for (const waiter of waiters) waiter.reject(error);
+  }
+
+  private receiveAccumulateModule(bytes: ArrayBuffer): void {
+    const waiters = this.accumulateModuleWaiters;
+    this.accumulateModuleWaiters = [];
+    this.accumulateModuleAsked = null;
+    this.accumulateModuleFailedControls.clear();
+    for (const waiter of waiters) waiter.resolve(bytes);
+  }
+
+  private accumulateModuleFailed(control: ControlPort): void {
+    this.accumulateModuleFailedControls.add(control);
+    if (this.accumulateModuleAsked !== control) return;
+    this.accumulateModuleAsked = null;
+    this.askNextAccumulateControl();
   }
 
   private askModule(control: ControlPort, appPort: AppPort): void {
@@ -667,6 +721,7 @@ export class EngineService {
       query: (target, query) => this.internalQuery(target, query),
       placeOrder: (order) => this.internalOrder(order),
       broadcast: (event) => this.broadcast({ type: "accumulate_event", event }),
+      loadWasm: () => this.requestAccumulateModule(),
     };
   }
 

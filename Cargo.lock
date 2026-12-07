@@ -35,6 +35,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "accumulate-wasm"
+version = "0.1.0"
+dependencies = [
+ "accumulate-core",
+ "contract",
+ "domain",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1239,11 +1251,7 @@ dependencies = [
 name = "engine-wasm"
 version = "0.1.0"
 dependencies = [
- "accumulate-core",
- "contract",
  "direct-engine",
- "domain",
- "serde",
  "serde_json",
  "wasm-bindgen",
 ]

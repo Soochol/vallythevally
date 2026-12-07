@@ -22,6 +22,7 @@ export interface AccumulateHost {
   readonly query: (target: EngineAccountTarget, query: EngineAccountQuery) => Promise<GatewayOutcome>;
   readonly placeOrder: (order: SignedOrder) => Promise<AccumulateOrderOutcome>;
   readonly broadcast: (event: unknown) => void;
+  readonly loadWasm?: () => Promise<ArrayBuffer>;
 }
 
 export interface AccumulateHook {

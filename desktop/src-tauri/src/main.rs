@@ -15,6 +15,15 @@ use tauri::{AppHandle, Manager};
 use updates::UpdateCenter;
 
 fn main() {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("TIKK_DESKTOP_BRIDGE_ONLY").is_some() {
+        let policy = NavigationPolicy::resolve();
+        let bridge = kis_bridge::start_from_policy(&policy).expect("한투 다리를 시작할 수 없습니다");
+        println!("{}", serde_json::json!({ "port": bridge.port(), "ticket": bridge.ticket() }));
+        let mut sink = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut sink);
+        return;
+    }
     let context = tauri::generate_context!();
     #[cfg(feature = "bench")]
     if let Some(request) = bench::requested() {

@@ -3,7 +3,7 @@ import type { AccumulatePlan } from "../api/generated/contract/AccumulatePlan";
 import type { AccumulateSkip } from "../api/generated/contract/AccumulateSkip";
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
-import { accumulateEvaluate, accumulatePlanDay, accumulateSettle } from "../wasm/engine/engine.js";
+import init, { accumulateEvaluate, accumulatePlanDay, accumulateSettle } from "../wasm/accumulate/accumulate.js";
 import type { AccumulateNextRunView, AccumulateSettingsState } from "./protocol";
 
 export interface PlanDayRequest {
@@ -88,6 +88,18 @@ function parseJsonOrThrow<T>(raw: string): T {
     throw new Error(parsed.error);
   }
   return parsed;
+}
+
+let wasmInit: Promise<void> | null = null;
+
+export function initAccumulateWasm(bytes: ArrayBuffer): Promise<void> {
+  if (wasmInit !== null) return wasmInit;
+  const loading = init({ module_or_path: bytes }).then(() => undefined);
+  wasmInit = loading;
+  loading.catch(() => {
+    if (wasmInit === loading) wasmInit = null;
+  });
+  return loading;
 }
 
 export const wasmAccumulateCore: AccumulateCoreBindings = {

@@ -20,7 +20,9 @@ import {
   type AccumulateWorkerEvent,
   type AccumulateWorkerSnapshot,
 } from "./protocol";
-import { wasmAccumulateCore, type AccumulateCoreBindings, type SettleFillEntry } from "./wasmCore";
+import { initAccumulateWasm, wasmAccumulateCore, type AccumulateCoreBindings, type SettleFillEntry } from "./wasmCore";
+
+export { initAccumulateWasm };
 
 const MIN_WAKE_MS = 1_000;
 const MAX_WAKE_MS = 60_000;

@@ -1,3 +1,4 @@
+import accumulateWasmUrl from "../../wasm/accumulate/accumulate_bg.wasm?url";
 import wasmUrl from "../../wasm/engine/engine_bg.wasm?url";
 import engineWorkerUrl from "./worker.ts?sharedworker&url";
 import { overrideEndpoints } from "./endpoints";
@@ -24,6 +25,12 @@ async function loadModule(): Promise<ArrayBuffer> {
   return response.arrayBuffer();
 }
 
+async function loadAccumulateModule(): Promise<ArrayBuffer> {
+  const response = await fetch(accumulateWasmUrl, { credentials: "omit" });
+  if (!response.ok) throw new Error("accumulate module");
+  return response.arrayBuffer();
+}
+
 function holdTabLock(): Promise<TabLockHandle> {
   const name = `tikk-engine-tab:${crypto.randomUUID()}`;
   return new Promise((resolve) => {
@@ -47,6 +54,7 @@ export function startPageEngine(restUrl: string | undefined, wsUrl: string | und
         return { appPort: channel.port1, workerPort: channel.port2 };
       },
       loadModule,
+      loadAccumulateModule,
       endpoints: overrideEndpoints(restUrl, wsUrl),
       auditOrigin,
       holdTabLock: typeof navigator !== "undefined" && navigator.locks ? holdTabLock : undefined,

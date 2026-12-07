@@ -7,12 +7,12 @@ import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import type { EngineReply, EngineSink, EngineState } from "../feed/enginePort";
 import type { AccumulateHost } from "../vault/engine/accumulateHook";
 import type { EngineKeyListing, EnginePlace } from "../vault/protocol";
-import { initSync } from "../wasm/engine/engine.js";
+import { initSync } from "../wasm/accumulate/accumulate.js";
 import { AccumulateAppBridge, type AccumulatePortChannel, useAccumulateWorkerStore } from "./appBridge";
 import { createAccumulateHook } from "./register";
 import { AccumulateScheduler } from "./scheduler";
 
-initSync({ module: readFileSync(new URL("../wasm/engine/engine_bg.wasm", import.meta.url)) });
+initSync({ module: readFileSync(new URL("../wasm/accumulate/accumulate_bg.wasm", import.meta.url)) });
 
 const KST_2027_01_18_10_00 = Date.parse("2027-01-18T10:00:00+09:00");
 const KST_2027_01_18_15_20 = Date.parse("2027-01-18T15:20:00+09:00");

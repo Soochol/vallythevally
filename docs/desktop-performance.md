@@ -79,11 +79,11 @@ Windows와 macOS는 실제 화면에서 같은 명령(`python desktop/bench/run.
 - 원격 출처에 권한을 주는 capability는 `src-tauri/capabilities/`가 아니라 `desktop/bench/capability.json`에 있고, `bench` 빌드가 실행 중에 더한다. 기본 빌드의 capabilities와 `tauri.conf.json`에 측정 명령이 없다는 것은 `src/capabilities.rs`의 시험이 확인한다.
 - 측정 빌드는 측정 전용이다. 환경변수 `VALLY_BENCH_STATIC_DIR`가 있을 때만 측정 모드로 돈다. 보통 앱은 기본 빌드로 쓴다.
 
-## Windows 실측 절차와 결과 (W1~W10, 미실측)
+## Windows 실측 절차와 결과 (W1~W10, Windows 미실측 · 리눅스 대리 검증 반영)
 
-원격 창과 WASM 주문 엔진·한투 다리 구조([ADR 0084](adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md))의 첫 배포 전 검증은 사용자의 Windows 10/11 x64 PC에서 직접 잰다(Q11). 이 개발 PC(Linux)에서는 WebView2 실측을 할 수 없으므로 절차와 통과선만 준비했고, 아래 결과 표는 모두 **미실측**이다.
+원격 창과 WASM 주문 엔진·한투 다리 구조([ADR 0086](adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md))의 Windows 10/11 x64 실측(Q11)은 사용자 PC에서 수행한다. 사용자 결정(2026-12-08)에 따라 첫 배포 조건의 대리 검증을 이 개발 PC(Linux)에서 Playwright Chromium 158(`web/e2e/desktop-surrogate.spec.ts`), 실제 Rust 한투 루프백 다리(`desktop/src-tauri/src/kis_bridge.rs`, 합성 상류 연결), 리눅스 앱 WebKitGTK 2.52.6(`xvfb-run -a desktop/scripts/smoke.sh`)으로 수행해 아래 표의 **리눅스 대리** 열에 적었다. Windows 실측 열은 **미실측**이다.
 
-실제 증권사(키움·한투)는 부르지 않는다. 모든 항목은 합성 서버(`web/e2e`의 합성 키움·합성 허브·합성 `api`·합성 한투 `web/e2e/fixtures/kis-bridge.ts`)와 디버그 빌드 전용 환경 변수로만 실행한다. 한 번에 한 항목만 돌리고, 측정 중 다른 무거운 작업은 끈다.
+실제 증권사(키움·한투)는 부르지 않는다. 모든 항목은 합성 서버(`web/e2e`의 합성 키움·합성 허브·합성 `api`·합성 한투 `web/e2e/fixtures/kis-bridge.ts` 및 `desktop-surrogate.spec.ts`의 합성 상류)와 디버그 빌드 전용 환경 변수로만 실행한다. 한 번에 한 항목만 돌리고, 측정 중 다른 무거운 작업은 끈다.
 
 ### 1. Windows PC 사전 준비
 
@@ -111,26 +111,26 @@ PowerShell(저장소 루트)에서 준비한다.
 
 ### 2. 항목별 측정 절차와 통과선 (W1~W10)
 
-| 번호 | 재는 것 | 방법 | 통과선 | 결과 |
-|---|---|---|---|---|
-| W1 | 금고 iframe의 SharedWorker·WASM·IndexedDB·Web Lock·BroadcastChannel과 새로고침 복원(`tauri#15896`) | 합성 앱·금고를 띄우고 `tikk-desktop.exe`에서 금고 연결과 키 저장·엔진 `ready`를 확인한 뒤 `F5` 새로고침 20회와 창 닫기·다시 열기를 반복한다. `TikkDesktop/<판>` UA 표식 유지도 함께 본다 | 전부 동작, 새로고침 20회 중 `ready` 20회 | 미실측 |
-| W2 | 주문·시세 구간 시간 | `<meta name="tikk-measure" content="on">`을 켠 합성 묶음(`web/e2e/direct-measure.spec.ts`와 같은 3가지 부하: 한가함·장 시작 몰림·200종목 고르게)을 앱 창에서 돌리고 `window.__tikkMeasure`를 JSON으로 저장한다 | 주문(기록 제외) p99 ≤ 20ms, 주문(기록 포함) p50 ≤ 5.3 / p99 ≤ 14.5ms, 시세 t1→t5 p50 ≤ 4ms / p99 ≤ 8ms. 측정 바닥(rAF 노이즈) p99 ≤ 17ms가 아니면 해당 회차 폐기 후 재측정 | 미실측 |
-| W3 | 한투 다리 닿기(LNA·혼합 콘텐츠) | 공개 `https://` 페이지와 그 안의 금고 iframe·SharedWorker에서 `http://127.0.0.1:<다리 포트>/kis/real/rest/...` fetch와 `ws://127.0.0.1:<다리 포트>/kis/real/ws` 소켓을 연다. 브라우저 권한 창 유무를 확인한다 | 사용자 권한 창 없이 REST·WS 모두 닿음 | 미실측 |
-| W4 | 한투 다리 지연과 손실 | `TIKK_DESKTOP_KIS_REAL_WS_URL`에 합성 한투 소켓 서버를 물리고 초당 100건·1,000건으로 각 30초 전송한다 | 손실 0건, 지연 p99 ≤ 2ms | 미실측 |
-| W5 | 차트 그리기(GPU 켬) | `python desktop\bench\run.py --out desktop\bench\results\windows-<이름>.json` 실행(Windows 기본 GPU 가속, 초당 1,000·3,000건 각 30초) | Tauri 창(WebView2)의 놓친 프레임 비율이 같은 PC의 Edge/Chromium보다 나쁘지 않음 | 미실측 |
-| W6 | 메모리와 시작 시간 | 로그인·키 2개·200종목 구독 상태로 10분 유지 뒤 작업 관리자/`Get-Process`로 WebView2 프로세스 묶음의 작업 집합 합을 잰다. 차가운 시작·따뜻한 시작 각각 실행부터 첫 화면 표시까지 시간을 잰다 | 기준선 기록(같은 PC의 Edge 탭과 비교해 적는다) | 미실측 |
-| W7 | 저장소 지속 | 금고에 시험용 키를 넣고 로그인한 뒤 앱 종료·재시작, 이어 새 판 껍데기 설치본으로 덮어쓰기 업데이트 뒤 금고 키와 세션 쿠키가 남는지 확인한다 | 재시작·업데이트 뒤 모두 남음 | 미실측 |
-| W8 | 창 둘의 SharedWorker 공유 | 앱 창에서 같은 출처 새 창(`window.open`)을 하나 더 열어 두 창이 동시에 켜진 상태에서 합성 증권사의 토큰 발급 요청 수를 센다 | 키당 토큰 발급 1건 | 미실측 |
-| W9 | 로그인 넘겨주기 | 합성 IdP와 `/v1/app-login/start`·`finish`로 로그인 1회씩 수행한다. Windows 기본 브라우저가 Edge일 때와 Chrome일 때 각각 실행한다 | 두 브라우저 모두 앱 창이 로그인 상태로 전환됨 | 미실측 |
-| W10 | 절전·복귀 | 로그인·실시간 구독 상태에서 PC 덮개 닫기(절전) 5분 뒤 복귀한다 | 엔진이 자동 재연결되고 미해결 주문 대조 규칙이 정상 동작 | 미실측 |
+| 번호 | 재는 것 | 방법 | 통과선 | 리눅스 대리 | 결과 |
+|---|---|---|---|---|---|
+| W1 | 금고 iframe의 SharedWorker·WASM·IndexedDB·Web Lock·BroadcastChannel과 새로고침 복원(`tauri#15896`) | 합성 앱·금고를 띄우고 `tikk-desktop.exe`에서 금고 연결과 키 저장·엔진 `ready`를 확인한 뒤 `F5` 새로고침 20회와 창 닫기·다시 열기를 반복한다. `TikkDesktop/<판>` UA 표식 유지도 함께 본다 | 전부 동작, 새로고침 20회 중 `ready` 20회 | 통과 (Chromium 158, `e2e/desktop-surrogate.spec.ts` 4.7초): `TikkDesktop/0.1.0` UA·`/app/vault.html`·앱 CSP에서 SharedWorker·WASM(`engine_bg.wasm` 851,898B, `accumulate_bg.wasm` 216,781B 지연 적재)·IndexedDB(`keys`/`return`/`wrap`)·Web Lock(`tikk-engine`+탭 잠금)·BroadcastChannel(2번째 키 즉시 반영)·새로고침 20/20 `ready` 확인. 리눅스 앱 WebKitGTK 2.52.6(`smoke.sh`)은 `/app/vault.html` 금고 `ready` 5/5와 `engine_bg.wasm` 컴파일 5/5 통과(단 WebKitGTK 2.52.6 SharedWorker의 `CryptoKey` IndexedDB `DataCloneError` 한계로 워커 저장소 열기는 `load_failed` 보고, Chromium/WebView2에는 없음) | 미실측 |
+| W2 | 주문·시세 구간 시간 | `<meta name="tikk-measure" content="on">`을 켠 합성 묶음(`web/e2e/direct-measure.spec.ts`와 같은 3가지 부하: 한가함·장 시작 몰림·200종목 고르게)을 앱 창에서 돌리고 `window.__tikkMeasure`를 JSON으로 저장한다 | 주문(기록 제외) p99 ≤ 20ms, 주문(기록 포함) p50 ≤ 5.3 / p99 ≤ 14.5ms, 시세 t1→t5 p50 ≤ 4ms / p99 ≤ 8ms. 측정 바닥(rAF 노이즈) p99 ≤ 17ms가 아니면 해당 회차 폐기 후 재측정 | 해당 없음 | 미실측 |
+| W3 | 한투 다리 닿기(LNA·혼합 콘텐츠) | 공개 `https://` 페이지와 그 안의 금고 iframe·SharedWorker에서 `http://127.0.0.1:<다리 포트>/kis/real/rest/...` fetch와 `ws://127.0.0.1:<다리 포트>/kis/real/ws` 소켓을 연다. 브라우저 권한 창 유무를 확인한다 | 사용자 권한 창 없이 REST·WS 모두 닿음 | 통과 (Chromium 158 + 실제 Rust `kis_bridge` + 합성 상류, `e2e/desktop-surrogate.spec.ts` 624ms): 기본 Chromium 158은 `https://vault.tikk.test` → `127.0.0.1`을 LNA(`loopback` address space)로 차단하고 `webview2-com 0.39.1`에 `LoopbackNetwork` 권한 상수가 없어 3절 3단계에 따라 껍데기(`shell.rs`)에 `additional_browser_args("--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksForWorkers")`를 적용했다. 같은 옵션으로 https 페이지·금고 iframe·SharedWorker에서 실제 Rust 한투 다리 REST(`tokenP`/`Approval`/`inquire-balance` 710,000원·`tr_cont=D`)와 WS(`tikk-bridge.<입장권>`·`OPSP0000`) 모두 권한 창·혼합 콘텐츠 차단·CSP 위반·비밀값 로그 없이 통과 | 미실측 |
+| W4 | 한투 다리 지연과 손실 | `TIKK_DESKTOP_KIS_REAL_WS_URL`에 합성 한투 소켓 서버를 물리고 초당 100건·1,000건으로 각 30초 전송한다 | 손실 0건, 지연 p99 ≤ 2ms | 해당 없음 | 미실측 |
+| W5 | 차트 그리기(GPU 켬) | `python desktop\bench\run.py --out desktop\bench\results\windows-<이름>.json` 실행(Windows 기본 GPU 가속, 초당 1,000·3,000건 각 30초) | Tauri 창(WebView2)의 놓친 프레임 비율이 같은 PC의 Edge/Chromium보다 나쁘지 않음 | 해당 없음 | 미실측 |
+| W6 | 메모리와 시작 시간 | 로그인·키 2개·200종목 구독 상태로 10분 유지 뒤 작업 관리자/`Get-Process`로 WebView2 프로세스 묶음의 작업 집합 합을 잰다. 차가운 시작·따뜻한 시작 각각 실행부터 첫 화면 표시까지 시간을 잰다 | 기준선 기록(같은 PC의 Edge 탭과 비교해 적는다) | 해당 없음 | 미실측 |
+| W7 | 저장소 지속 | 금고에 시험용 키를 넣고 로그인한 뒤 앱 종료·재시작, 이어 새 판 껍데기 설치본으로 덮어쓰기 업데이트 뒤 금고 키와 세션 쿠키가 남는지 확인한다 | 재시작·업데이트 뒤 모두 남음 | 해당 없음 | 미실측 |
+| W8 | 창 둘의 SharedWorker 공유 | 앱 창에서 같은 출처 새 창(`window.open`)을 하나 더 열어 두 창이 동시에 켜진 상태에서 합성 증권사의 토큰 발급 요청 수를 센다 | 키당 토큰 발급 1건 | 해당 없음 | 미실측 |
+| W9 | 로그인 넘겨주기 | 합성 IdP와 `/v1/app-login/start`·`finish`로 로그인 1회씩 수행한다. Windows 기본 브라우저가 Edge일 때와 Chrome일 때 각각 실행한다 | 두 브라우저 모두 앱 창이 로그인 상태로 전환됨 | 통과 (WebKitGTK 2.52.6, `smoke.sh` + Chromium `e2e/desktop-login.spec.ts`) | 미실측 |
+| W10 | 절전·복귀 | 로그인·실시간 구독 상태에서 PC 덮개 닫기(절전) 5분 뒤 복귀한다 | 엔진이 자동 재연결되고 미해결 주문 대조 규칙이 정상 동작 | 해당 없음 | 미실측 |
 
 ### 3. W1·W3 실패 시 판정과 예비 경로
 
 - **W1 또는 W3이 실패하면 첫 배포를 진행하지 않고 구조를 다시 본다.**
 - **W3에서 로컬 네트워크 접근(LNA)이 막히거나 권한 창이 뜨면 아래 순서로 대책을 시험한다.**
-  1. 금고 문서가 워커 시작 전에 보내는 `OPTIONS /kis/real/rest/oauth2/tokenP` 선행 프로브(`web/src/vault/main.ts`)가 권한을 열어 주는지 확인한다.
-  2. 껍데기에서 WebView2 `PermissionRequested`의 `LoopbackNetwork` 권한을 금고 출처에만 허용한다.
-  3. Tauri(wry)가 해당 권한 이벤트를 넘겨주지 않으면 웹뷰 생성 옵션 `additionalBrowserArgs`로 앱 웹뷰에 한해 LNA 검사를 끈다.
+  1. 금고 문서가 워커 시작 전에 보내는 `OPTIONS /kis/real/rest/oauth2/tokenP` 선행 프로브(`web/src/vault/main.ts`)가 권한을 열어 주는지 확인한다. (리눅스 대리 검증에서 Chromium 158 기본 설정은 이 단계만으로 열리지 않음을 확인했다.)
+  2. 껍데기에서 WebView2 `PermissionRequested`의 `LoopbackNetwork` 권한을 금고 출처에만 허용한다. (`webview2-com 0.39.1`의 `COREWEBVIEW2_PERMISSION_KIND`에는 아직 해당 상수가 없다.)
+  3. Tauri(wry)가 해당 권한 이벤트를 넘겨주지 않으면 웹뷰 생성 옵션 `additionalBrowserArgs`로 앱 웹뷰에 한해 LNA 검사를 끈다. (`desktop/src-tauri/src/shell.rs`에 `WEBVIEW_LNA_BROWSER_ARGS`로 적용해 리눅스 대리 W3 통과를 확인했다.)
   4. 위 세 단계가 모두 실패하거나 `ws://127.0.0.1` 혼합 콘텐츠가 차단되면 `web/src/vault/engine/kisBridge.ts`와 껍데기를 예비 경로(Windows 한정 금고 iframe Tauri IPC 중계)로 전환한다.
 
 ### 4. 측정 결과 반영 절차

@@ -191,4 +191,37 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
     await service.receiveControl(control, { type: "lock" });
     expect(events).toContain("locked");
   });
+
+  test("host.loadWasm은 제어 포트에 need_accumulate_module을 요청하고 실패 시 다음 제어 포트로 이어 받는다", async () => {
+    let hostRef: AccumulateHost | null = null;
+    const { service } = makeRig((host) => {
+      hostRef = host;
+      return {};
+    });
+    const controlA = { sent: [] as unknown[], postMessage(msg: unknown) { this.sent.push(msg); } };
+    const controlB = { sent: [] as unknown[], postMessage(msg: unknown) { this.sent.push(msg); } };
+    const appPortA: AppPort = { postMessage: () => undefined };
+    const appPortB: AppPort = { postMessage: () => undefined };
+
+    await service.receiveControl(
+      controlA,
+      { type: "attach_app", endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" }, auditOrigin: "https://tikk.trading", place: "app" },
+      appPortA,
+    );
+    await service.receiveControl(controlA, { type: "module", bytes: new ArrayBuffer(4) });
+    await service.receiveControl(
+      controlB,
+      { type: "attach_app", endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" }, auditOrigin: "https://tikk.trading", place: "app" },
+      appPortB,
+    );
+    await settle();
+
+    const loading = hostRef!.loadWasm!();
+    expect(controlA.sent).toContainEqual({ type: "need_accumulate_module" });
+    await service.receiveControl(controlA, { type: "accumulate_module_failed" });
+    expect(controlB.sent).toContainEqual({ type: "need_accumulate_module" });
+    const expected = new ArrayBuffer(12);
+    await service.receiveControl(controlB, { type: "accumulate_module", bytes: expected });
+    expect((await loading).byteLength).toBe(12);
+  });
 });

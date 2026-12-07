@@ -38,10 +38,12 @@ export type ControlToWorker =
   | { readonly type: "shell_bridge"; readonly bridge: KisBridgeConfig }
   | { readonly type: "module"; readonly bytes: ArrayBuffer }
   | { readonly type: "module_failed" }
+  | { readonly type: "accumulate_module"; readonly bytes: ArrayBuffer }
+  | { readonly type: "accumulate_module_failed" }
   | { readonly type: "lock" }
   | { readonly type: "bye"; readonly tabLock?: string };
 
-export type WorkerToControl = { readonly type: "need_module" };
+export type WorkerToControl = { readonly type: "need_module" } | { readonly type: "need_accumulate_module" };
 
 export type AppToWorker =
   | { readonly type: "command"; readonly id?: number; readonly command: EngineAppCommand }

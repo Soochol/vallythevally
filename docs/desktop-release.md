@@ -1,6 +1,6 @@
 # 데스크톱 앱 릴리스와 자동 업데이트
 
-배포한 앱(`tikk`, 식별자 `trading.tikk.desktop`)이 새 판을 스스로 받고, 변조된 갱신본은 받지 않게 하는 구성과 릴리스 절차다. 원격 창 구조와 결정은 [ADR 0084](adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)에 있다. 개발 빌드와 실행은 [데스크톱 앱 빌드](desktop-builds.md)를 본다.
+배포한 앱(`tikk`, 식별자 `trading.tikk.desktop`)이 새 판을 스스로 받고, 변조된 갱신본은 받지 않게 하는 구성과 릴리스 절차다. 원격 창 구조와 결정은 [ADR 0086](adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)에 있다. 개발 빌드와 실행은 [데스크톱 앱 빌드](desktop-builds.md)를 본다.
 
 이 문서의 명령 가운데 **GitHub Release 만들기, 인증서 구매·발급, 업데이트 서명 키 생성은 모두 사용자 승인 뒤의 일이다.** 저장소에는 서명 비밀키도 인증서도 넣지 않는다.
 

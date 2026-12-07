@@ -11,6 +11,7 @@ pub const DEFAULT_APP_URL: &str = "https://tikk.trading/";
 pub const APP_URL_OVERRIDE: &str = "TIKK_DESKTOP_APP_URL";
 pub const VAULT_URL_OVERRIDE: &str = "TIKK_DESKTOP_VAULT_URL";
 pub const USER_AGENT_PRODUCT: &str = "TikkDesktop";
+pub const WEBVIEW_LNA_BROWSER_ARGS: &str = "--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksForWorkers";
 pub const CONNECTION_FAILED_MESSAGE: &str = "서버에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요.";
 
 static NEXT_CHILD_WINDOW: AtomicU64 = AtomicU64::new(1);
@@ -239,6 +240,7 @@ fn attach_window_guards<'a>(
     let new_policy = policy.clone();
     let new_version = version.to_string();
     let builder = builder
+        .additional_browser_args(WEBVIEW_LNA_BROWSER_ARGS)
         .on_navigation(move |url| handle_navigation(&nav_app, &nav_policy, url))
         .on_new_window(move |url, features| handle_new_window(&new_app, &new_policy, &new_version, url, features));
     if let Some(connection) = connection {

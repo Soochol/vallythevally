@@ -23,6 +23,7 @@ export interface EngineClientDeps {
   readonly openPort: (() => ClientControlPort) | null;
   readonly createChannel: () => PortPair;
   readonly loadModule: () => Promise<ArrayBuffer>;
+  readonly loadAccumulateModule?: () => Promise<ArrayBuffer>;
   readonly endpoints: EngineEndpoints;
   readonly auditOrigin: string;
   readonly holdTabLock?: () => Promise<TabLockHandle>;
@@ -99,13 +100,27 @@ export class EngineClient {
   }
 
   private fromWorker(message: WorkerToControl): void {
-    if (message.type !== "need_module") return;
-    void this.deps.loadModule().then(
-      (bytes) => this.control?.postMessage({ type: "module", bytes }, [bytes]),
-      () => {
-        this.control?.postMessage({ type: "module_failed" });
-        this.sink.unavailable("load_failed");
-      },
-    );
+    if (message.type === "need_module") {
+      void this.deps.loadModule().then(
+        (bytes) => this.control?.postMessage({ type: "module", bytes }, [bytes]),
+        () => {
+          this.control?.postMessage({ type: "module_failed" });
+          this.sink.unavailable("load_failed");
+        },
+      );
+      return;
+    }
+    if (message.type === "need_accumulate_module") {
+      if (!this.deps.loadAccumulateModule) {
+        this.control?.postMessage({ type: "accumulate_module_failed" });
+        return;
+      }
+      void this.deps.loadAccumulateModule().then(
+        (bytes) => this.control?.postMessage({ type: "accumulate_module", bytes }, [bytes]),
+        () => {
+          this.control?.postMessage({ type: "accumulate_module_failed" });
+        },
+      );
+    }
   }
 }

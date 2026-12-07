@@ -299,23 +299,23 @@ _Avoid_: 프레시 월, 허매도 벽
 _Avoid_: 토큰, 로그인 쿠키
 
 **데스크톱 앱**:
-**껍데기**(Tauri 2)가 `https://tikk.trading`을 원격 창으로 열어 웹과 같은 화면과 금고 출처 WASM **엔진 워커**를 쓰는 배포물. 화면 너비를 가리키는 "데스크톱 폭"과 다르다. 화면 파일·네이티브 엔진·키는 설치본에 넣지 않으며 로그인은 필수다([ADR 0084](docs/adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
+**껍데기**(Tauri 2)가 `https://tikk.trading`을 원격 창으로 열어 웹과 같은 화면과 금고 출처 WASM **엔진 워커**를 쓰는 배포물. 화면 너비를 가리키는 "데스크톱 폭"과 다르다. 화면 파일·네이티브 엔진·키는 설치본에 넣지 않으며 로그인은 필수다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
 _Avoid_: 클라이언트 앱, 설치형 웹
 
 **껍데기**:
-**데스크톱 앱**의 Tauri 2 창 프로그램(`desktop/`). 화면 파일, 엔진, 키·토큰·주문을 갖지 않고 창과 이동 가드, **앱 로그인 넘겨주기**, **한투 다리**, 껍데기 업데이트만 맡는다([ADR 0084](docs/adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
+**데스크톱 앱**의 Tauri 2 창 프로그램(`desktop/`). 화면 파일, 엔진, 키·토큰·주문을 갖지 않고 창과 이동 가드, **앱 로그인 넘겨주기**, **한투 다리**, 껍데기 업데이트만 맡는다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
 _Avoid_: 앱 서버, 래퍼, 런처
 
 **한투 다리**:
-**껍데기**가 `127.0.0.1`에만 열어 금고 출처의 **엔진 워커**가 한국투자증권 REST·WebSocket으로 가는 길만 잇는 루프백 통로. 가는 곳은 빌드 상수 넷뿐이고 금고 출처 `Origin`과 실행마다 바뀌는 입장권을 요구하며, 지나가는 헤더와 본문을 기록하지 않는다([ADR 0084](docs/adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
+**껍데기**가 `127.0.0.1`에만 열어 금고 출처의 **엔진 워커**가 한국투자증권 REST·WebSocket으로 가는 길만 잇는 루프백 통로. 가는 곳은 빌드 상수 넷뿐이고 금고 출처 `Origin`과 실행마다 바뀌는 입장권을 요구하며, 지나가는 헤더와 본문을 기록하지 않는다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
 _Avoid_: 프록시, 한투 게이트웨이, 한투 서버
 
 **앱 로그인 넘겨주기**:
-**데스크톱 앱**이 웹뷰 안에서 OAuth를 하지 않고 기본 브라우저와 루프백 PKCE(RFC 8252)로 로그인한 뒤, `api`의 60초 일회용 코드로 웹 **세션** 쿠키를 앱 창에 넘기는 흐름([ADR 0084](docs/adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
+**데스크톱 앱**이 웹뷰 안에서 OAuth를 하지 않고 기본 브라우저와 루프백 PKCE(RFC 8252)로 로그인한 뒤, `api`의 60초 일회용 코드로 웹 **세션** 쿠키를 앱 창에 넘기는 흐름([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
 _Avoid_: 커넥터 로그인, 웹뷰 로그인
 
 **개인 엔진**:
-(대체됨, [ADR 0084](docs/adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)) 이전 **데스크톱 앱** 계획([ADR 0045](docs/adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md))에서 앱 안 자식 프로세스(`vally-server`)로 돌리려던 네이티브 Rust 엔진. 새 앱은 금고 출처의 WASM **엔진 워커**를 그대로 쓴다.
+(대체됨, [ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)) 이전 **데스크톱 앱** 계획([ADR 0045](docs/adr/0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md))에서 앱 안 자식 프로세스(`vally-server`)로 돌리려던 네이티브 Rust 엔진. 새 앱은 금고 출처의 WASM **엔진 워커**를 그대로 쓴다.
 _Avoid_: 로컬 서버, 에이전트
 
 **공용 서버**:
@@ -323,7 +323,7 @@ _Avoid_: 로컬 서버, 에이전트
 _Avoid_: 백엔드, 중계 서버
 
 **엔진 입장권**:
-(대체됨, [ADR 0084](docs/adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)) 이전 계획([ADR 0048](docs/adr/0048-personal-engine-child-process-run-secret-keychain-and-loopback-login.md))에서 **개인 엔진**의 루프백 API 보호를 위해 표준 입력으로 넘기려던 일회용 난수. `api`가 서명하는 **입장권**과 다르다.
+(대체됨, [ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)) 이전 계획([ADR 0048](docs/adr/0048-personal-engine-child-process-run-secret-keychain-and-loopback-login.md))에서 **개인 엔진**의 루프백 API 보호를 위해 표준 입력으로 넘기려던 일회용 난수. `api`가 서명하는 **입장권**과 다르다.
 _Avoid_: 입장권, API 키, 세션
 
 **자료 키**:
@@ -362,7 +362,7 @@ _Avoid_: 시세 서버, 시세 중계, 시세 프록시
 _Avoid_: 브로커, 팬아웃 서버, 중계기
 
 **직결 엔진**:
-사용자 PC에서 증권사에 직접 붙는 엔진. 웹과 **데스크톱 앱** 모두 금고 출처의 WASM **엔진 워커**로 돌고 같은 Rust 코어(`broker-core`·`kiwoom-core`·`kis-core`·`direct-engine`)를 쓴다. 서버는 사용자 키를 받지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0084](docs/adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
+사용자 PC에서 증권사에 직접 붙는 엔진. 웹과 **데스크톱 앱** 모두 금고 출처의 WASM **엔진 워커**로 돌고 같은 Rust 코어(`broker-core`·`kiwoom-core`·`kis-core`·`direct-engine`)를 쓴다. 서버는 사용자 키를 받지 않는다([ADR 0082](docs/adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)).
 _Avoid_: 로컬 서버, 게이트웨이
 
 **엔진 워커**:
@@ -1137,7 +1137,7 @@ _Avoid_: 크롤링 자료, 캐시
 ## 주식 모으기
 
 **주식 모으기**:
-국내 주식과 ETF를 정한 주기와 기준으로 KRX 정규장에 반복 매수하는 기능과 그 **페이지**(`/accumulate`). 로컬 서버에서는 서버 스케줄러가 실행하고([ADR 0052](docs/adr/0052-stock-accumulation-runs-in-the-server-scheduler.md)), **데스크톱 앱**에서는 앱이 켜져 있는 동안 **엔진 워커**가 서버 문서 규칙으로 실행한다([ADR 0084](docs/adr/0084-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)). 웹 브라우저에서는 열지 않는다.
+국내 주식과 ETF를 정한 주기와 기준으로 KRX 정규장에 반복 매수하는 기능과 그 **페이지**(`/accumulate`). 로컬 서버에서는 서버 스케줄러가 실행하고([ADR 0052](docs/adr/0052-stock-accumulation-runs-in-the-server-scheduler.md)), **데스크톱 앱**에서는 앱이 켜져 있는 동안 **엔진 워커**가 서버 문서 규칙으로 실행한다([ADR 0086](docs/adr/0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md)). 웹 브라우저에서는 열지 않는다.
 _Avoid_: DCA, 적립식, 자동매수, 정기매수
 
 **모으기 규칙**:

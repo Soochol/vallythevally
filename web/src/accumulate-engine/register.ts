@@ -12,8 +12,9 @@ export const createAccumulateHook: AccumulateHookFactory = (host: AccumulateHost
     if (disposed || host.place() !== "app") return Promise.resolve(null);
     if (inner !== null) return Promise.resolve(inner);
     if (loading !== null) return loading;
-    loading = import("./scheduler")
-      .then((mod) => {
+    loading = Promise.all([import("./scheduler"), host.loadWasm ? host.loadWasm() : Promise.resolve(null)])
+      .then(async ([mod, bytes]) => {
+        if (bytes !== null) await mod.initAccumulateWasm(bytes);
         if (disposed || host.place() !== "app") return null;
         const created = mod.createAccumulateScheduler(host);
         inner = created;
@@ -29,7 +30,7 @@ export const createAccumulateHook: AccumulateHookFactory = (host: AccumulateHost
   return {
     onReady: () => {
       ready = true;
-      if (host.place() === "app") void ensureLoaded().then((hook) => hook?.onReady?.());
+      if (host.place() === "app") void ensureLoaded().then((hook) => hook?.onReady?.(), () => undefined);
     },
     onLocked: () => {
       ready = false;
@@ -46,7 +47,7 @@ export const createAccumulateHook: AccumulateHookFactory = (host: AccumulateHost
     },
     onPlaceChanged: (place: EnginePlace) => {
       if (place === "app") {
-        void ensureLoaded().then((hook) => hook?.onPlaceChanged?.(place));
+        void ensureLoaded().then((hook) => hook?.onPlaceChanged?.(place), () => undefined);
       } else {
         inner?.onPlaceChanged?.(place);
       }
