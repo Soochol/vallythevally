@@ -121,7 +121,7 @@ fn a_new_key_issues_a_token_then_opens_the_account_socket_and_goes_live() {
     assert!(calls[0].body.expose().contains("APPKEY-1") && calls[0].body.expose().contains("APPSECRET-1") && calls[0].token.is_none());
     assert!(events(&issued).contains(&&EngineEvent::Key { key: key_id(1), view: KeyView::Issuing }));
     let ready = rig.reply(calls[0].id, answer(TOKEN_BODY));
-    assert!(ready.contains(&Output::WsOpen { key: key_id(1) }));
+    assert!(ready.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kiwoom }));
     assert!(events(&ready).contains(&&EngineEvent::Key { key: key_id(1), view: KeyView::Ready }));
     let login = rig.send(Input::WsOpened { key: key_id(1) });
     let Output::WsSend { text, .. } = &login[0] else { panic!("{login:?}") };
@@ -230,7 +230,7 @@ fn a_socket_that_drops_reconnects_after_the_delay_and_a_key_owned_elsewhere_stop
     let dropped = rig.send(Input::WsClosed { key: key_id(1) });
     assert!(events(&dropped).contains(&&EngineEvent::Session { key: key_id(1), state: BrokerSessionState::Reconnecting }));
     rig.now += direct_engine::engine::RETRY_MS;
-    assert!(rig.send(Input::Tick).contains(&Output::WsOpen { key: key_id(1) }));
+    assert!(rig.send(Input::Tick).contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kiwoom }));
     let taken = rig.command(Command::KeyInUseElsewhere { id: key_id(1) });
     assert!(events(&taken).contains(&&EngineEvent::Session { key: key_id(1), state: BrokerSessionState::KeyInUseElsewhere }));
 }
@@ -415,12 +415,12 @@ fn an_order_for_a_symbol_the_market_cannot_take_is_refused_without_retry_and_kee
 
 #[test]
 fn the_host_sets_the_retry_delay_and_can_turn_token_retries_off() {
-    let mut slow = Rig { engine: Engine::with_policy(0, Policy { retry_ms: 60_000, retry_token: true, learn_account: true }), now: 1_000 };
+    let mut slow = Rig { engine: Engine::with_policy(0, Policy { retry_ms: 60_000, retry_token: true, learn_account: true, ..Policy::default() }), now: 1_000 };
     let issued = slow.add(1);
     slow.reply(http_calls(&issued)[0].id, HttpResult::Failed { stage: FailStage::Connect, timed_out: false });
     assert_eq!(slow.engine.next_wake_ms(), Some(61_000));
 
-    let mut quiet = Rig { engine: Engine::with_policy(0, Policy { retry_ms: 5_000, retry_token: false, learn_account: true }), now: 1_000 };
+    let mut quiet = Rig { engine: Engine::with_policy(0, Policy { retry_ms: 5_000, retry_token: false, learn_account: true, ..Policy::default() }), now: 1_000 };
     let issued = quiet.add(1);
     let failed = quiet.reply(http_calls(&issued)[0].id, HttpResult::Failed { stage: FailStage::Connect, timed_out: false });
     assert!(events(&failed).iter().all(|event| !matches!(event, EngineEvent::Key { view: KeyView::Blocked { .. }, .. })));
@@ -458,7 +458,7 @@ fn an_ip_refusal_the_host_saw_on_a_lent_token_stops_the_pool_like_one_from_the_e
 
 #[test]
 fn a_host_that_keeps_account_numbers_itself_stops_the_engine_from_asking_for_them() {
-    let mut rig = Rig { engine: Engine::with_policy(0, Policy { retry_ms: 5_000, retry_token: true, learn_account: false }), now: 1_000 };
+    let mut rig = Rig { engine: Engine::with_policy(0, Policy { retry_ms: 5_000, retry_token: true, learn_account: false, ..Policy::default() }), now: 1_000 };
     let issued = rig.add_without_account(1);
     let after_token = rig.reply(http_calls(&issued)[0].id, answer(TOKEN_BODY));
     assert!(http_calls(&after_token).is_empty());

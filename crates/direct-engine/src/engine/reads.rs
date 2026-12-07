@@ -6,8 +6,16 @@ use broker_core::limit::Priority;
 use broker_core::reconcile::{ProbeDecision, apply_verdict};
 use broker_core::seats::{BlockReason, KeyId, PoolStatus};
 use contract::Broker;
+use contract::SymbolCode;
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OpenOrder, OrderCommand, OrderPrice};
 use contract::secret::SecretText;
+use kis_core::account::{KisAccountParts, KisBalancePage, KisBuyingPage, KisFillsPage, KisOpenOrdersPage, kis_account_parts, kis_balance, kis_buying_power, kis_fills, kis_holdings, kis_open_orders, kis_order_origins};
+use kis_core::api_id::KisTradingApiId;
+use kis_core::auth::rest_headers;
+use kis_core::classify::kis_code;
+use kis_core::error::{Category as KisCategory, judge_market as kis_judge_market};
+use kis_core::order::{amend_request as kis_amend_request, cancel_request as kis_cancel_request};
+use kis_core::query::{KisCursor, balance_query, buying_power_query, fills_query, has_more_pages, open_orders_query, page_cursor, path_with_query};
 use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomFillsPage, KiwoomOpenOrdersPage, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_fills, kiwoom_fills_body, kiwoom_holdings, kiwoom_open_orders, kiwoom_order_origins};
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
@@ -15,22 +23,52 @@ use kiwoom_core::error::{Category, CodeKey, judge};
 use kiwoom_core::order::{amend_request, cancel_request};
 use serde::de::DeserializeOwned;
 
-use crate::call::{HttpCall, HttpResult, Output};
+use crate::call::{HttpCall, HttpHeader, HttpResult, Output};
 use crate::command::AccountQuery;
 use crate::event::EngineEvent;
 
 use super::key::{AccountPhase, KeyPhase};
-use super::orders::Outbound;
+use super::orders::{Outbound, OutboundApi};
 use super::view::failed;
 use super::{Engine, MAX_READ_PAGES, ORDER_RATE_LIMIT_RESENDS, Pending};
 
+pub(super) enum KisReadKind {
+    Balance,
+    OpenOrders,
+    Fills { day: String },
+    BuyingPower { symbol: SymbolCode, price: u32 },
+}
+
+pub(super) enum ReadSpec {
+    Kiwoom {
+        api: TradingApiId,
+        body: String,
+        cursor: Option<String>,
+        seen: HashSet<String>,
+    },
+    Kis {
+        api: KisTradingApiId,
+        account: KisAccountParts,
+        kind: KisReadKind,
+        cursor: KisCursor,
+        next_page: bool,
+        seen: HashSet<KisCursor>,
+    },
+}
+
+impl ReadSpec {
+    fn window_key(&self) -> &'static str {
+        match self {
+            ReadSpec::Kiwoom { api, .. } => api.as_str(),
+            ReadSpec::Kis { api, .. } => api.tr_id(),
+        }
+    }
+}
+
 pub(super) struct Read {
     pub(super) key: KeyId,
-    pub(super) api: TradingApiId,
-    pub(super) body: String,
-    pub(super) cursor: Option<String>,
+    pub(super) spec: ReadSpec,
     pub(super) bodies: Vec<String>,
-    pub(super) seen: HashSet<String>,
     pub(super) resends: u8,
     pub(super) revoked: bool,
     pub(super) purpose: Purpose,
@@ -38,7 +76,7 @@ pub(super) struct Read {
 
 pub(super) enum Purpose {
     Account,
-    Query { request: u64, query: AccountQuery, account: BrokerAccountNo },
+    Query { request: u64, query: AccountQuery, broker: Broker, account: BrokerAccountNo },
     Origin { idempotency: IdempotencyKey, command: OrderCommand },
     Open { entry: IdempotencyKey },
     Fills { entry: IdempotencyKey, open: Vec<OpenOrder> },
@@ -52,39 +90,63 @@ struct Origin {
 }
 
 impl Read {
-    pub(super) fn new(key: KeyId, api: TradingApiId, body: String, purpose: Purpose) -> Read {
-        Read { key, api, body, cursor: None, bodies: Vec::new(), seen: HashSet::new(), resends: 0, revoked: false, purpose }
+    pub(super) fn kiwoom(key: KeyId, api: TradingApiId, body: String, purpose: Purpose) -> Read {
+        Read { key, spec: ReadSpec::Kiwoom { api, body, cursor: None, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, revoked: false, purpose }
+    }
+
+    pub(super) fn kis(key: KeyId, api: KisTradingApiId, account: KisAccountParts, kind: KisReadKind, purpose: Purpose) -> Read {
+        Read { key, spec: ReadSpec::Kis { api, account, kind, cursor: KisCursor::default(), next_page: false, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, revoked: false, purpose }
+    }
+
+    pub(super) fn kis_open_orders(key: KeyId, account: KisAccountParts, purpose: Purpose) -> Read {
+        Read::kis(key, KisTradingApiId::Revisable, account, KisReadKind::OpenOrders, purpose)
     }
 }
 
 impl Engine {
     pub(super) fn query_account(&mut self, now_ms: i64, request: u64, target: BrokerAccountRef, query: AccountQuery, out: &mut Vec<Output>) {
         let mut refuse = |code: GatewayErrorCode| out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(code) }));
-        if target.broker != Broker::Kiwoom {
+        if target.broker == Broker::Kis && !self.capabilities.kis {
             return refuse(GatewayErrorCode::UnknownBrokerAccount);
         }
-        if self.pool.status() != PoolStatus::Running {
+        if target.broker == Broker::Kiwoom && self.pool.status() != PoolStatus::Running {
             return refuse(GatewayErrorCode::AuthBlocked);
         }
         let Some(owner) = self.owner_for(&target) else {
-            let known = self.keys.values().any(|entry| entry.key.account_no.as_ref() == Some(&target.broker_account));
-            return refuse(if known { GatewayErrorCode::NotConnected } else { GatewayErrorCode::UnknownBrokerAccount });
+            return refuse(if self.account_known(&target) { GatewayErrorCode::NotConnected } else { GatewayErrorCode::UnknownBrokerAccount });
         };
-        let (api, body) = match &query {
-            AccountQuery::Balance | AccountQuery::Holdings => (TradingApiId::Kt00018, KIWOOM_BALANCE_BODY.to_owned()),
-            AccountQuery::OpenOrders => (TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned()),
-            AccountQuery::Fills => (TradingApiId::Kt00007, kiwoom_fills_body(&kst_day_text(now_ms))),
-            AccountQuery::BuyingPower { symbol, price } => (TradingApiId::Kt00011, kiwoom_buying_power_body(symbol, *price)),
+        let read = match target.broker {
+            Broker::Kiwoom => {
+                let (api, body) = match &query {
+                    AccountQuery::Balance | AccountQuery::Holdings => (TradingApiId::Kt00018, KIWOOM_BALANCE_BODY.to_owned()),
+                    AccountQuery::OpenOrders => (TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned()),
+                    AccountQuery::Fills => (TradingApiId::Kt00007, kiwoom_fills_body(&kst_day_text(now_ms))),
+                    AccountQuery::BuyingPower { symbol, price } => (TradingApiId::Kt00011, kiwoom_buying_power_body(symbol, *price)),
+                };
+                Read::kiwoom(owner, api, body, Purpose::Query { request, query, broker: Broker::Kiwoom, account: target.broker_account })
+            }
+            Broker::Kis => {
+                let Ok(parts) = kis_account_parts(&target.broker_account) else {
+                    return refuse(GatewayErrorCode::UnknownBrokerAccount);
+                };
+                let (api, kind) = match &query {
+                    AccountQuery::Balance | AccountQuery::Holdings => (KisTradingApiId::Balance, KisReadKind::Balance),
+                    AccountQuery::OpenOrders => (KisTradingApiId::Revisable, KisReadKind::OpenOrders),
+                    AccountQuery::Fills => (KisTradingApiId::DailyFills, KisReadKind::Fills { day: kst_day_text(now_ms) }),
+                    AccountQuery::BuyingPower { symbol, price } => (KisTradingApiId::Buyable, KisReadKind::BuyingPower { symbol: symbol.clone(), price: *price }),
+                };
+                Read::kis(owner, api, parts, kind, Purpose::Query { request, query, broker: Broker::Kis, account: target.broker_account })
+            }
         };
-        self.send_read(now_ms, Read::new(owner, api, body, Purpose::Query { request, query, account: target.broker_account }), out);
+        self.send_read(now_ms, read, out);
     }
 
     pub(super) fn send_read(&mut self, now_ms: i64, read: Read, out: &mut Vec<Output>) {
-        let Some(token) = self.authed_token(read.key).filter(|_| !read.revoked) else {
+        let Some((app_key, app_secret, token)) = self.authed_credentials(read.key).filter(|_| !read.revoked) else {
             return self.read_failed(now_ms, read, GatewayErrorCode::NotConnected, out);
         };
         let priority = if matches!(read.purpose, Purpose::Origin { .. }) { Priority::Order } else { Priority::Recovery };
-        if let Err(at_ms) = self.windows.try_send(read.api.as_str(), priority, now_ms) {
+        if let Err(at_ms) = self.windows.try_send(read.spec.window_key(), priority, now_ms) {
             if matches!(read.purpose, Purpose::Account) {
                 self.set_account_phase(read.key, AccountPhase::Asking { call: None });
             }
@@ -95,8 +157,25 @@ impl Engine {
         if matches!(read.purpose, Purpose::Account) {
             self.set_account_phase(read.key, AccountPhase::Asking { call: Some(call_id) });
         }
-        out.push(Output::Http(HttpCall { id: call_id, path: read.api.path().to_owned(), api_id: read.api.as_str().to_owned(), token: Some(token), body: SecretText::new(read.body.clone()), continue_key: read.cursor.clone(), order_key: None }));
-        self.pending.insert(call_id, Pending::Read(read));
+        let call = match &read.spec {
+            ReadSpec::Kiwoom { api, body, cursor, .. } => HttpCall::kiwoom(call_id, api.path().to_owned(), api.as_str().to_owned(), Some(token), SecretText::new(body.clone()), cursor.clone(), None),
+            ReadSpec::Kis { api, account, kind, cursor, next_page, .. } => {
+                let query = match kind {
+                    KisReadKind::Balance => balance_query(account, cursor),
+                    KisReadKind::OpenOrders => open_orders_query(account, cursor),
+                    KisReadKind::Fills { day } => fills_query(account, day, day, cursor),
+                    KisReadKind::BuyingPower { symbol, price } => buying_power_query(account, symbol, *price),
+                };
+                let path = path_with_query(api.path(), &query);
+                let headers = rest_headers(app_key.expose(), app_secret.expose(), token.expose(), api.tr_id(), *next_page)
+                    .into_iter()
+                    .map(|(name, value)| HttpHeader::new(name, value))
+                    .collect();
+                HttpCall::kis_get(call_id, path, api.tr_id().to_owned(), Some(token), headers)
+            }
+        };
+        out.push(Output::Http(call));
+        self.pending.insert(call_id, Pending::Read(Box::new(read)));
     }
 
     pub(super) fn read_reply(&mut self, now_ms: i64, mut read: Read, result: HttpResult, out: &mut Vec<Output>) {
@@ -104,46 +183,95 @@ impl Engine {
             HttpResult::Failed { .. } => return self.read_failed(now_ms, read, GatewayErrorCode::BrokerUnavailable, out),
             HttpResult::Answered { status, body, next_key } => (status, body, next_key),
         };
-        match judge(read.api, status, &body) {
-            Ok(_) => {
-                read.bodies.push(body);
-                match next_key {
-                    None => self.read_done(now_ms, read, out),
-                    Some(next) if read.bodies.len() < MAX_READ_PAGES && read.seen.insert(next.clone()) => {
-                        read.cursor = Some(next);
-                        read.resends = 0;
-                        self.send_read(now_ms, read, out);
-                    }
-                    Some(_) => self.read_failed(now_ms, read, GatewayErrorCode::Unknown, out),
-                }
-            }
-            Err(failure) => match failure.category() {
-                Category::RateLimit if read.resends < ORDER_RATE_LIMIT_RESENDS => {
-                    self.windows.rate_limited(read.api.as_str(), now_ms);
-                    if let Some(allowance) = failure.rate_allowance() {
-                        self.windows.set_limit(read.api.as_str(), allowance);
-                    }
-                    read.resends += 1;
-                    self.send_read(now_ms, read, out);
-                }
-                Category::AuthBlocked => {
-                    if !read.revoked {
-                        if failure.detail() == Some(CodeKey::Rest(8050)) {
-                            self.reject_ip(now_ms, read.key, out);
-                        } else {
-                            self.block(now_ms, read.key, BlockReason::TokenRejected, out);
+        match &mut read.spec {
+            ReadSpec::Kiwoom { api, cursor, seen, .. } => {
+                let api = *api;
+                match judge(api, status, &body) {
+                    Ok(_) => {
+                        read.bodies.push(body);
+                        match next_key {
+                            None => self.read_done(now_ms, read, out),
+                            Some(next) if read.bodies.len() < MAX_READ_PAGES && seen.insert(next.clone()) => {
+                                *cursor = Some(next);
+                                read.resends = 0;
+                                self.send_read(now_ms, read, out);
+                            }
+                            Some(_) => self.read_failed(now_ms, read, GatewayErrorCode::Unknown, out),
                         }
                     }
-                    self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, out);
+                    Err(failure) => match failure.category() {
+                        Category::RateLimit if read.resends < ORDER_RATE_LIMIT_RESENDS => {
+                            self.windows.rate_limited(api.as_str(), now_ms);
+                            if let Some(allowance) = failure.rate_allowance() {
+                                self.windows.set_limit(api.as_str(), allowance);
+                            }
+                            read.resends += 1;
+                            self.send_read(now_ms, read, out);
+                        }
+                        Category::AuthBlocked => {
+                            if !read.revoked {
+                                if failure.detail() == Some(CodeKey::Rest(8050)) {
+                                    self.reject_ip(now_ms, read.key, out);
+                                } else {
+                                    self.block(now_ms, read.key, BlockReason::TokenRejected, out);
+                                }
+                            }
+                            self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, out);
+                        }
+                        Category::TokenInvalid => {
+                            if !read.revoked {
+                                self.block(now_ms, read.key, BlockReason::TokenLost, out);
+                            }
+                            self.read_failed(now_ms, read, GatewayErrorCode::TokenInvalid, out);
+                        }
+                        category => self.read_failed(now_ms, read, kiwoom_code(category), out),
+                    },
                 }
-                Category::TokenInvalid => {
-                    if !read.revoked {
-                        self.block(now_ms, read.key, BlockReason::TokenLost, out);
+            }
+            ReadSpec::Kis { api, kind, cursor, next_page, seen, .. } => {
+                let api = *api;
+                let paged = !matches!(kind, KisReadKind::BuyingPower { .. });
+                match kis_judge_market(status, &body) {
+                    None => {
+                        let more = paged && has_more_pages(next_key.as_deref());
+                        let next_cursor = more.then(|| page_cursor(&body)).flatten();
+                        read.bodies.push(body);
+                        if !more {
+                            self.read_done(now_ms, read, out);
+                        } else if let Some(next) = next_cursor
+                            && read.bodies.len() < MAX_READ_PAGES
+                            && seen.insert(next.clone())
+                        {
+                            *cursor = next;
+                            *next_page = true;
+                            read.resends = 0;
+                            self.send_read(now_ms, read, out);
+                        } else {
+                            self.read_failed(now_ms, read, GatewayErrorCode::Unknown, out);
+                        }
                     }
-                    self.read_failed(now_ms, read, GatewayErrorCode::TokenInvalid, out);
+                    Some(failure) => match failure.category() {
+                        KisCategory::RateLimited if read.resends < ORDER_RATE_LIMIT_RESENDS => {
+                            self.windows.rate_limited(api.tr_id(), now_ms);
+                            read.resends += 1;
+                            self.send_read(now_ms, read, out);
+                        }
+                        KisCategory::AuthBlocked => {
+                            if !read.revoked {
+                                self.block(now_ms, read.key, BlockReason::TokenRejected, out);
+                            }
+                            self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, out);
+                        }
+                        KisCategory::TokenInvalid => {
+                            if !read.revoked {
+                                self.block(now_ms, read.key, BlockReason::TokenLost, out);
+                            }
+                            self.read_failed(now_ms, read, GatewayErrorCode::TokenInvalid, out);
+                        }
+                        category => self.read_failed(now_ms, read, kis_code(category), out),
+                    },
                 }
-                category => self.read_failed(now_ms, read, kiwoom_code(category), out),
-            },
+            }
         }
     }
 
@@ -161,6 +289,9 @@ impl Engine {
         }
         let ready_to_ask = {
             let Some(entry) = self.keys.get_mut(&id) else { return };
+            if entry.key.broker != Broker::Kiwoom {
+                return;
+            }
             let KeyPhase::Authed { account, .. } = &mut entry.phase else { return };
             if !self.learn_account || entry.key.account_no.is_some() {
                 *account = AccountPhase::Known;
@@ -173,7 +304,7 @@ impl Engine {
             true
         };
         if ready_to_ask {
-            self.send_read(now_ms, Read::new(id, TradingApiId::Ka00001, KIWOOM_ACCOUNT_NUMBER_BODY.to_owned(), Purpose::Account), out);
+            self.send_read(now_ms, Read::kiwoom(id, TradingApiId::Ka00001, KIWOOM_ACCOUNT_NUMBER_BODY.to_owned(), Purpose::Account), out);
         }
     }
 
@@ -206,8 +337,8 @@ impl Engine {
         let Read { key, bodies, purpose, revoked, .. } = read;
         match purpose {
             Purpose::Account => self.account_found(now_ms, key, &bodies, out),
-            Purpose::Query { request, query, account } => {
-                let outcome = account_reply(&query, &account, &bodies, now_ms).map_or_else(|| failed(GatewayErrorCode::Unknown), |reply| GatewayOutcome::Ok { reply });
+            Purpose::Query { request, query, broker, account } => {
+                let outcome = account_reply(broker, &query, &account, &bodies, now_ms).map_or_else(|| failed(GatewayErrorCode::Unknown), |reply| GatewayOutcome::Ok { reply });
                 out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome }));
             }
             Purpose::Origin { idempotency, command } => self.origin_read(now_ms, Origin { key, revoked, idempotency, command }, &bodies, out),
@@ -215,7 +346,7 @@ impl Engine {
                 let Some(held) = self.book.unresolved_mut(&entry).map(|held| held.clone()) else { return };
                 let open = pages::<KiwoomOpenOrdersPage>(&bodies).and_then(|pages| kiwoom_open_orders(&pages, &held.command.target().broker_account, now_ms).ok());
                 let Some(open) = open else { return self.postpone_probe(now_ms, &entry, GatewayErrorCode::Unknown, out) };
-                let fills = Read::new(key, TradingApiId::Kt00007, kiwoom_fills_body(&kst_day_text(now_ms)), Purpose::Fills { entry, open });
+                let fills = Read::kiwoom(key, TradingApiId::Kt00007, kiwoom_fills_body(&kst_day_text(now_ms)), Purpose::Fills { entry, open });
                 self.send_read(now_ms, fills, out);
             }
             Purpose::Fills { entry, open } => {
@@ -239,7 +370,11 @@ impl Engine {
 
     fn origin_read(&mut self, now_ms: i64, origin_of: Origin, bodies: &[String], out: &mut Vec<Output>) {
         let Origin { key, revoked, idempotency, command } = origin_of;
-        let origins = pages::<KiwoomOpenOrdersPage>(bodies).and_then(|pages| kiwoom_order_origins(&pages).ok());
+        let broker = command.target().broker;
+        let origins = match broker {
+            Broker::Kiwoom => pages::<KiwoomOpenOrdersPage>(bodies).and_then(|pages| kiwoom_order_origins(&pages).ok()),
+            Broker::Kis => pages::<KisOpenOrdersPage>(bodies).and_then(|pages| kis_order_origins(&pages).ok()),
+        };
         let Some(origins) = origins else { return self.unsent(idempotency, GatewayErrorCode::Unknown, out) };
         let (original, symbol) = match &command {
             OrderCommand::Amend { original_order_no, symbol, .. } | OrderCommand::Cancel { original_order_no, symbol, .. } => (original_order_no, symbol),
@@ -248,22 +383,53 @@ impl Engine {
         let Some(origin) = origins.into_iter().find(|origin| origin.order_no == *original && origin.symbol == *symbol) else {
             return self.unsent(idempotency, GatewayErrorCode::BusinessRejected, out);
         };
-        let (api, body) = match &command {
-            OrderCommand::Amend { price: OrderPrice::Limit { price }, quantity, .. } => amend_request(origin.route, original, symbol, *quantity, *price),
-            OrderCommand::Cancel { quantity, .. } => cancel_request(origin.route, original, symbol, quantity.unwrap_or(origin.remaining)),
-            _ => return self.unsent(idempotency, GatewayErrorCode::Unsupported, out),
+        let (api, body) = match broker {
+            Broker::Kiwoom => match &command {
+                OrderCommand::Amend { price: OrderPrice::Limit { price }, quantity, .. } => {
+                    let (api, body) = amend_request(origin.route, original, symbol, *quantity, *price);
+                    (OutboundApi::Kiwoom(api), body.to_string())
+                }
+                OrderCommand::Cancel { quantity, .. } => {
+                    let (api, body) = cancel_request(origin.route, original, symbol, quantity.unwrap_or(origin.remaining));
+                    (OutboundApi::Kiwoom(api), body.to_string())
+                }
+                _ => return self.unsent(idempotency, GatewayErrorCode::Unsupported, out),
+            },
+            Broker::Kis => {
+                let Ok(parts) = kis_account_parts(&command.target().broker_account) else {
+                    return self.unsent(idempotency, GatewayErrorCode::UnknownBrokerAccount, out);
+                };
+                let built = match &command {
+                    OrderCommand::Amend { price: OrderPrice::Limit { price }, quantity, .. } => kis_amend_request(&parts, &origin, *quantity, *price),
+                    OrderCommand::Cancel { quantity, .. } => kis_cancel_request(&parts, &origin, quantity.unwrap_or(origin.remaining)),
+                    _ => return self.unsent(idempotency, GatewayErrorCode::Unsupported, out),
+                };
+                match built {
+                    Some((api, body)) => (OutboundApi::Kis(api), body.to_string()),
+                    None => return self.unsent(idempotency, GatewayErrorCode::BusinessRejected, out),
+                }
+            }
         };
-        self.send_order(now_ms, Outbound { idempotency, key, api, body: body.to_string(), sent_at_ms: now_ms, resends: 0, place: false, revoked }, out);
+        self.send_order(now_ms, Outbound { idempotency, key, api, body, sent_at_ms: now_ms, resends: 0, place: false, revoked }, out);
     }
 }
 
-fn account_reply(query: &AccountQuery, account: &BrokerAccountNo, bodies: &[String], now_ms: i64) -> Option<GatewayReply> {
-    match query {
-        AccountQuery::Balance => Some(GatewayReply::Balance { balance: kiwoom_balance(&pages::<KiwoomBalancePage>(bodies)?).ok()? }),
-        AccountQuery::Holdings => Some(GatewayReply::Holdings { items: kiwoom_holdings(&pages::<KiwoomBalancePage>(bodies)?).ok()? }),
-        AccountQuery::OpenOrders => Some(GatewayReply::OpenOrders { items: kiwoom_open_orders(&pages::<KiwoomOpenOrdersPage>(bodies)?, account, now_ms).ok()? }),
-        AccountQuery::Fills => Some(GatewayReply::Fills { items: kiwoom_fills(&pages::<KiwoomFillsPage>(bodies)?, now_ms).ok()? }),
-        AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kiwoom_buying_power(pages::<KiwoomBuyingPage>(bodies)?.first()?).ok()? }),
+fn account_reply(broker: Broker, query: &AccountQuery, account: &BrokerAccountNo, bodies: &[String], now_ms: i64) -> Option<GatewayReply> {
+    match broker {
+        Broker::Kiwoom => match query {
+            AccountQuery::Balance => Some(GatewayReply::Balance { balance: kiwoom_balance(&pages::<KiwoomBalancePage>(bodies)?).ok()? }),
+            AccountQuery::Holdings => Some(GatewayReply::Holdings { items: kiwoom_holdings(&pages::<KiwoomBalancePage>(bodies)?).ok()? }),
+            AccountQuery::OpenOrders => Some(GatewayReply::OpenOrders { items: kiwoom_open_orders(&pages::<KiwoomOpenOrdersPage>(bodies)?, account, now_ms).ok()? }),
+            AccountQuery::Fills => Some(GatewayReply::Fills { items: kiwoom_fills(&pages::<KiwoomFillsPage>(bodies)?, now_ms).ok()? }),
+            AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kiwoom_buying_power(pages::<KiwoomBuyingPage>(bodies)?.first()?).ok()? }),
+        },
+        Broker::Kis => match query {
+            AccountQuery::Balance => Some(GatewayReply::Balance { balance: kis_balance(&pages::<KisBalancePage>(bodies)?).ok()? }),
+            AccountQuery::Holdings => Some(GatewayReply::Holdings { items: kis_holdings(&pages::<KisBalancePage>(bodies)?).ok()? }),
+            AccountQuery::OpenOrders => Some(GatewayReply::OpenOrders { items: kis_open_orders(&pages::<KisOpenOrdersPage>(bodies)?, now_ms).ok()? }),
+            AccountQuery::Fills => Some(GatewayReply::Fills { items: kis_fills(&pages::<KisFillsPage>(bodies)?, now_ms).ok()? }),
+            AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kis_buying_power(pages::<KisBuyingPage>(bodies)?.first()?).ok()? }),
+        },
     }
 }
 
