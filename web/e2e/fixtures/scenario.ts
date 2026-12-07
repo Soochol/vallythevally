@@ -141,7 +141,7 @@ export class MarketFixtures {
     const info = fixtureSymbol(symbol) ?? { code: symbol, name: symbol, kind: "common", market: "kospi", nxtEnabled: false, close: 10000, volume: 100000, years: 5 } satisfies Parameters<typeof barsPage>[0];
     const resolved = resolveVenue(info, venue ?? null);
     if ("error" in resolved) throw new Error(resolved.error);
-    return clone(barsPage(info, resolved.venue, period, before === null ? Math.max(1, limit - 1) : limit, before, this.now));
+    return barsPage(info, resolved.venue, period, before === null ? Math.max(1, limit - 1) : limit, before, this.now);
   }
   jumpPage({ symbol, period = "1m", venue, date, limit = 500, before = null }: { symbol: string; period?: Period; venue?: Venue | null; date: string; limit?: number; before?: number | null }): JumpBarsPage {
     const dayEnd = Date.parse(`${date}T00:00:00+09:00`) / 1000 + 86400;
@@ -284,19 +284,21 @@ export class Scenario {
   async install(context: BrowserContext): Promise<void> {
     if (this.contexts.has(context)) return;
     this.contexts.add(context);
+    const baseUrl = process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`;
+    const base = new URL(baseUrl);
+    const escapedOrigin = base.origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const scenarioApiPattern = new RegExp(`^${escapedOrigin}/(?:api|v1)/`);
+    const externalUrlPattern = new RegExp(`^(?!${escapedOrigin}(?:/|$)|blob:${escapedOrigin}/)`);
     context.on("request", request => { if (isScenarioPath(new URL(request.url()).pathname)) this.requests.push(request); });
-    await context.route("**/*", async route => {
+    await context.route(externalUrlPattern, async route => {
       const url = new URL(route.request().url());
-      if (url.origin !== (process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`)) {
-        this.failures.push(`Unexpected network request: ${url.origin}${url.pathname}`);
-        return route.abort("blockedbyclient");
-      }
-      if (isScenarioPath(url.pathname)) return this.fulfill(route);
-      await route.continue();
+      this.failures.push(`Unexpected network request: ${url.origin}${url.pathname}`);
+      return route.abort("blockedbyclient");
     });
+    await context.route(scenarioApiPattern, route => this.fulfill(route));
     await context.routeWebSocket("**/*", socket => {
       const url = new URL(socket.url());
-      if (url.pathname === "/api/ws" && url.host === new URL(process.env.VALLY_E2E_BASE_URL ?? `http://127.0.0.1:${process.env.VALLY_E2E_PORT ?? "4173"}`).host) this.live.connect(socket);
+      if (url.pathname === "/api/ws" && url.host === base.host) this.live.connect(socket);
       else { this.failures.push(`Unexpected WebSocket: ${url.origin}${url.pathname}`); socket.close({ code: 1008, reason: "Unexpected test network" }); }
     });
   }

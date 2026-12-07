@@ -271,7 +271,7 @@ class WebWorkflowTest(unittest.TestCase):
 
     def test_e2e_without_workers_uses_default(self):
         arguments, notices = self.playwright_arguments(["e2e/example.spec.ts"])
-        self.assertEqual([arg for arg in arguments if arg.startswith("--workers")], ["--workers=2"])
+        self.assertEqual([arg for arg in arguments if arg.startswith("--workers")], [f"--workers={web.DEFAULT_E2E_WORKERS}"])
         self.assertEqual(notices, [])
 
     def test_e2e_worker_percent_follows_cpu_count(self):

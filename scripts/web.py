@@ -20,7 +20,7 @@ import evidence
 
 
 MAX_E2E_WORKERS = 12
-DEFAULT_E2E_WORKERS = 2
+DEFAULT_E2E_WORKERS = 6
 WORKER_PERCENT = re.compile(r"(\d+(?:\.\d+)?)%")
 KEPT_PASSED_RUNS = 5
 KEPT_FAILED_RUNS = 10
@@ -403,7 +403,7 @@ def main():
     actions.add_parser("wasm", help="WASM 준비 또는 일치하는 로컬 산출물 재사용")
     check = actions.add_parser("check", help="의존성·WASM·타입 검사·Vitest 실행")
     check.add_argument("arguments", nargs=argparse.REMAINDER)
-    e2e = actions.add_parser("e2e", help="현재 웹 빌드·독립 정적 호스트 후 Playwright 실행 (인수 전달, 기본 worker 2, 상한 6)")
+    e2e = actions.add_parser("e2e", help=f"현재 웹 빌드·독립 정적 호스트 후 Playwright 실행 (인수 전달, 기본 worker {DEFAULT_E2E_WORKERS}, 상한 {MAX_E2E_WORKERS})")
     e2e.add_argument("arguments", nargs=argparse.REMAINDER)
     doctor = actions.add_parser("doctor", help="설치·빌드·인증 없이 로컬 Chromium 진단")
     doctor.add_argument("--headed", action="store_true")

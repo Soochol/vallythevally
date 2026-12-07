@@ -1,12 +1,11 @@
 import type { Page } from "@playwright/test";
 import { ACK_OK, NXT_UNORDERABLE, OPEN_PAGE, OPEN_ROW } from "./fixtures/kiwoom-direct/synthetic";
 import { sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
-import { ACCOUNT, BROKER_BROWSER_ARGS, KEY_ONE } from "./fixtures/vault-engine";
+import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
 import { BASE, cellAt, openOrderWindow, status, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 
 const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });

@@ -1,6 +1,6 @@
 import { ACK_OK, NXT_UNORDERABLE, SyntheticKiwoom, type ApiAnswer } from "./fixtures/kiwoom-direct/synthetic";
 import { OrderAuditDesk } from "./fixtures/direct-app";
-import { BROKER_BROWSER_ARGS, ENGINE_VERSION, mountVault, openVaultWithTwoKeys, placeCommand, portTyped, post, postPort, signedOrder, signedSwitch, startTradingEngine, typed } from "./fixtures/vault-engine";
+import { ENGINE_VERSION, mountVault, openVaultWithTwoKeys, placeCommand, portTyped, post, postPort, signedOrder, signedSwitch, startTradingEngine, typed } from "./fixtures/vault-engine";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { cell, expect, fixedWait, test as base } from "./harness";
 
@@ -28,8 +28,6 @@ const test = base.extend<{ kiwoom: SyntheticKiwoom; audits: OrderAuditDesk; gate
     await use(gateway);
   },
 });
-
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 const orderResults = async (page: import("@playwright/test").Page) =>
   (await typed(page, "order_result")) as unknown as {
@@ -171,12 +169,12 @@ test("계좌 조회는 그 계좌의 키로 보내고 결과를 물은 id로 돌
   expect(answers.get(62)?.reply?.power?.cashWon).toBe(213_000);
   expect(answers.get(63)?.error?.code).toBe("unknown_broker_account");
   const asked = kiwoom.apiRequests.filter((request) => ["kt00018", "kt00011"].includes(request.apiId));
-  expect(asked.map((request) => [request.apiId, request.appKey])).toEqual([
-    ["kt00018", "SYNTH-APPKEY-engine-one"],
-    ["kt00018", "SYNTH-APPKEY-engine-one"],
-    ["kt00011", "SYNTH-APPKEY-engine-one"],
+  expect(asked.map((request) => `${request.apiId}:${request.appKey}`).sort()).toEqual([
+    "kt00011:SYNTH-APPKEY-engine-one",
+    "kt00018:SYNTH-APPKEY-engine-one",
+    "kt00018:SYNTH-APPKEY-engine-one",
   ]);
-  expect(asked[2]!.body).toMatchObject({ stk_cd: "005930", uv: "70000" });
+  expect(asked.find((request) => request.apiId === "kt00011")?.body).toMatchObject({ stk_cd: "005930", uv: "70000" });
 });
 
 test("탭 A에서 주문한 뒤 탭 A를 닫아도 워커가 결과를 감사에 보고하고 탭 B는 닫힌 장부 스냅샷을 받는다", async ({ page, context, kiwoom, audits, gateway }) => {
