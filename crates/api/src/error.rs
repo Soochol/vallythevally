@@ -151,7 +151,7 @@ impl ApiError {
     }
 
     pub const fn vault_reads_exhausted() -> Self {
-        Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "vault_reads_exhausted", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
     }
 
     pub const fn cells_full() -> Self {

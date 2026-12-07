@@ -1,4 +1,4 @@
-use api::store::{AccountSlot, GroupCommit, KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerRequest, NewOrderIntent, OrderIntentOutcome, OrderResultOutcome, StorageStats, Store};
+use api::store::{GroupCommit, IdentityEntry, KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerRequest, NewOrderIntent, OrderIntentOutcome, OrderResultOutcome, StorageStats, Store, TermsVersion};
 use contract::audit::{OrderAuditOrigin, OrderAuditResult};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace};
@@ -103,9 +103,10 @@ fn now_ms() -> i64 {
 }
 
 async fn create_accounts(store: &Store, count: usize) -> Result<Arc<Vec<AccountId>>, Failure> {
+    let terms = TermsVersion::parse("2026-12-07").expect("약관 버전");
     let mut accounts = Vec::with_capacity(count);
     for index in 0..count {
-        let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, &format!("measure-{index}"), now_ms() / 1_000, u32::MAX).await? else {
+        let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, &format!("measure-{index}"), now_ms() / 1_000, u32::MAX, &terms).await? else {
             return Err("계정을 만들지 못했습니다".into());
         };
         accounts.push(account);

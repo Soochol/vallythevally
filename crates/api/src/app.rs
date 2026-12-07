@@ -159,13 +159,14 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .merge(crate::admission::signup::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
-        .layer(axum::middleware::map_response(no_store))
         .with_state(state.clone());
     let routes = match signed_in_reads {
-        Some(reads) => reads.method_not_allowed_fallback(|| async { server::shared_reads::method_not_allowed() }).layer(axum::middleware::map_response(no_store)).merge(app),
+        Some(reads) => reads.method_not_allowed_fallback(|| async { server::shared_reads::method_not_allowed() }).merge(app),
         None => app,
     };
-    routes.layer(axum::middleware::from_fn_with_state(state, crate::admission::gate))
+    routes
+        .layer(axum::middleware::from_fn_with_state(state, crate::admission::gate))
+        .layer(axum::middleware::map_response(no_store))
 }
 
 async fn accumulate_lease_gate(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {

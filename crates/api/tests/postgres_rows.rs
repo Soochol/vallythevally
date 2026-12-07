@@ -1,14 +1,20 @@
 mod common;
 
-use api::store::AccountSlot;
+use api::store::{IdentityEntry, TermsVersion};
 use contract::device::DeviceKeyFingerprint;
 use contract::session::LoginProvider;
+
+async fn create_account(store: &api::store::Store, subject: &str) -> contract::ticket::AccountId {
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, subject, 1, 10, &terms).await.unwrap() else { panic!() };
+    account
+}
 
 #[tokio::test]
 async fn corrupt_postgres_rows_surface_as_errors_instead_of_disappearing() {
     let store = common::fresh_store().await;
     let Some(url) = store.database.postgres_url() else { return };
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "corrupt", 1, 10).await.unwrap() else { panic!() };
+    let account = create_account(&store, "corrupt").await;
     let pool = sqlx::PgPool::connect(url).await.unwrap();
     let id = account.as_bytes().as_slice();
     sqlx::query("INSERT INTO device_keys (account_id, fingerprint, public_key, registered_at_ms) VALUES ($1, $2, $3, 0)").bind(id).bind([9u8; 32].as_slice()).bind([1u8; 3].as_slice()).execute(&pool).await.unwrap();
@@ -25,7 +31,7 @@ async fn a_gateway_audit_whose_chain_append_fails_leaves_no_mirrored_order_row()
     use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderPrice, OrderSide, OrderVenue};
     let store = common::fresh_store().await;
     let Some(url) = store.database.postgres_url() else { return };
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "mirror", 1, 10).await.unwrap() else { panic!() };
+    let account = create_account(&store, "mirror").await;
     let pool = sqlx::PgPool::connect(url).await.unwrap();
     sqlx::query("UPDATE accounts SET audit_head = $1 WHERE id = $2").bind([1u8; 3].as_slice()).bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
     let command = OrderCommand::Place { target: BrokerAccountRef { broker: contract::Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: contract::SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
@@ -41,7 +47,7 @@ async fn a_send_start_mark_waits_for_the_account_lock_and_sees_a_close_made_unde
     use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderPrice, OrderSide, OrderVenue};
     let store = common::fresh_store().await;
     let Some(url) = store.database.postgres_url() else { return };
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "send-lock", 1, 10).await.unwrap() else { panic!() };
+    let account = create_account(&store, "send-lock").await;
     let command = OrderCommand::Place { target: BrokerAccountRef { broker: contract::Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: contract::SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
     let key = IdempotencyKey::parse("send-lock-order-000001").unwrap();
     store.record_order_intent(account, None, NewOrderIntent { key: key.clone(), command, origin: OrderAuditOrigin::Web }, 20).await.unwrap();
@@ -65,7 +71,7 @@ async fn concurrent_first_vault_uploads_write_once_and_the_rest_conflict_with_th
     use api::store::VaultBlobWrite;
     use contract::vault_blob::{VaultBlob, VaultKdf};
     let store = common::fresh_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "racer", 1, 10).await.unwrap() else { panic!() };
+    let account = create_account(&store, "racer").await;
     let blob = |ciphertext: String| VaultBlob { format: 1, version: 1, kdf: VaultKdf::Pbkdf2Sha256 { iterations: 600_000 }, salt: "AAAAAAAAAAAAAAAAAAAAAA".into(), iv: "AAAAAAAAAAAAAAAA".into(), ciphertext };
     let writes = (0..20).map(|index| {
         let store = store.clone();
@@ -87,7 +93,7 @@ async fn heatmap_catalog_publishes_are_serialized_append_only_and_atomic() {
     use contract::heatmap_catalog::CatalogTheme;
 
     let store = common::fresh_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "catalog-racer", 1, 10).await.unwrap() else { panic!() };
+    let account = create_account(&store, "catalog-racer").await;
     let writes = (0..20).map(|index| {
         let store = store.clone();
         let themes = vec![CatalogTheme { id: format!("t-{index}"), name: format!("테마{index}"), symbols: vec![SymbolCode::parse("005930").unwrap()] }];

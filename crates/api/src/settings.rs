@@ -240,4 +240,18 @@ impl Settings {
         }
         Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, account_server, assist, guard })
     }
+
+    pub async fn check_stored_signup(&self, store: &crate::store::Store) -> Result<(), ConfigError> {
+        if self.guard.legal_ready {
+            return Ok(());
+        }
+        let stored = store.signup_settings().await.map_err(|error| ConfigError(format!("가입 설정을 읽지 못했습니다: {error}")))?;
+        if stored.max_accounts.is_some_and(|cap| cap >= crate::admission::signup::ACCOUNTS_NEEDING_LEGAL_NOTICE) {
+            return Err(ConfigError(format!(
+                "TIKK_API_LEGAL_READY=1로 바꾸기 전에는 저장된 가입 상한이 {} 이상인 상태로 시작할 수 없습니다",
+                crate::admission::signup::ACCOUNTS_NEEDING_LEGAL_NOTICE
+            )));
+        }
+        Ok(())
+    }
 }

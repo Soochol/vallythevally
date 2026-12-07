@@ -2153,8 +2153,8 @@ class TikkWatchTest(unittest.TestCase):
         self.segment = self.replica / "ltx/0/0000000000000001-0000000000000001.ltx"
         self.segment.write_bytes(b"segment")
 
-    def storage_stats(self, counts=(0, 0), occupancy=0.0, uptime=1, failed=0):
-        return {"uptimeMicros": uptime, "occupancyLastMinute": occupancy, "failedBatches": failed, "writeWaitMicros": {"bounds": [10_000], "counts": list(counts)}}
+    def storage_stats(self, counts=(0, 0), occupancy=0.0, uptime=1, failed=0, instance="inst-1"):
+        return {"instanceId": instance, "uptimeMicros": uptime, "occupancyLastMinute": occupancy, "failedBatches": failed, "writeWaitMicros": {"bounds": [10_000], "counts": list(counts)}}
 
     def watch(self, *arguments, **env):
         full = {key: value for key, value in os.environ.items() if not key.startswith(("VALLY_", "TIKK_")) and key != "STATE_DIRECTORY"}
@@ -2370,6 +2370,53 @@ class TikkWatchTest(unittest.TestCase):
         self.inactive.write_text("tikk-litestream.service\n")
         shutil.rmtree(self.backups)
         self.assertEqual(self.run_quietly(TIKK_API_DB_PATH=str(self.db)), [])
+
+    def test_restorable_rechecks_same_day_snapshot_when_overwritten_with_corrupt_backup(self):
+        self.assertEqual(self.run_quietly(), [])
+        self.assertEqual(len(self.checked.read_text().splitlines()), 1)
+        self.snapshot.write_bytes(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\xff\xff\xff\xff\xff\xff")
+        messages = "\n".join(self.run_quietly())
+        self.assertIn("api-20260101.db.gz", messages)
+        self.assertIn("[P1 장애]", messages)
+
+    def test_storage_restart_uses_instance_id_not_wall_clock_drift(self):
+        self.storage = self.storage_stats(counts=(10, 0), uptime=10_000_000, failed=2, instance="boot-a")
+        self.assertIn("2번 실패", self.only_message())
+        state = json.loads((self.state / "state.json").read_text())
+        state["sent"].pop("failed-batches", None)
+        (self.state / "state.json").write_text(json.dumps(state))
+        self.messages.unlink(missing_ok=True)
+        self.storage = self.storage_stats(counts=(10, 0), uptime=11_000_000, failed=2, instance="boot-a")
+        self.assertEqual(self.run_quietly(), [])
+        self.storage = self.storage_stats(counts=(10, 0), uptime=12_000_000, failed=2, instance="boot-b")
+        self.assertIn("2번 실패", self.only_message())
+
+    def test_postgres_host_still_checks_assist_budget(self):
+        self.storage = None
+        self.api_env.write_text("".join(line for line in self.api_env.read_text().splitlines(keepends=True) if not line.startswith("TIKK_API_DB_PATH")))
+        self.inactive.write_text("tikk-litestream.service\n")
+        shutil.rmtree(self.backups)
+        self.ai_budget = {"day": (int(time.time()) + 9 * 3600) // 86400, "costMicros": 8_200_000, "heldMicros": 0, "calls": 4, "alerted": True}
+        self.assertIn("8.20달러", self.only_message())
+
+    def test_replica_check_falls_back_when_newest_ltx_vanishes_during_compaction(self):
+        import importlib.machinery
+        import importlib.util
+
+        loader = importlib.machinery.SourceFileLoader("tikk_watch_mod", str(DEPLOY / "systemd/tikk-watch"))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        mod = importlib.util.module_from_spec(spec)
+        loader.exec_module(mod)
+        ltx_dir = self.replica / "ltx/0"
+        older = ltx_dir / "0000000000000001-0000000000000001.ltx"
+        older.write_bytes(b"older")
+        mtime, vanished = mod.newest_ltx_in_dir(
+            str(ltx_dir),
+            ["0000000000000001-0000000000000001.ltx", "0000000000000002-0000000000000002.ltx"],
+        )
+        self.assertTrue(vanished)
+        self.assertIsNotNone(mtime)
+        self.assertAlmostEqual(mtime, older.stat().st_mtime, places=3)
 
 
 if __name__ == "__main__":

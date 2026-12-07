@@ -12,6 +12,7 @@ async fn run() -> Result<(), String> {
         StoreSetting::Sqlite { path, group_commit } => Store::sqlite(path, *group_commit).await.map_err(|error| format!("{}를 열지 못했다: {error}", path.display()))?,
         StoreSetting::Memory => Store::memory(),
     };
+    settings.check_stored_signup(&store).await.map_err(|error| error.to_string())?;
     let signer = TicketSigner::from_seed(&settings.ticket_seed).map_err(|_| "입장권 서명 키를 만들지 못했다".to_owned())?;
     let reads = match settings.shared_reads.as_ref() {
         None => None,

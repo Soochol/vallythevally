@@ -1,3 +1,4 @@
+use crate::secrets::random_bytes;
 use serde::Serialize;
 use std::time::Duration;
 
@@ -27,6 +28,7 @@ impl Histogram {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StorageStats {
+    pub instance_id: String,
     pub uptime_micros: u64,
     pub busy_micros: u64,
     pub longest_batch_micros: u64,
@@ -61,6 +63,7 @@ struct Second {
 }
 
 pub(super) struct Recorder {
+    instance_id: String,
     busy_micros: u64,
     longest_batch_micros: u64,
     batches: u64,
@@ -79,7 +82,9 @@ fn micros(duration: Duration) -> u64 {
 
 impl Default for Recorder {
     fn default() -> Recorder {
+        let instance_id = random_bytes::<16>().iter().map(|byte| format!("{byte:02x}")).collect();
         Recorder {
+            instance_id,
             busy_micros: 0,
             longest_batch_micros: 0,
             batches: 0,
@@ -135,6 +140,7 @@ impl Recorder {
         let recent: u64 = self.seconds.iter().filter(|second| (oldest..=now.as_secs()).contains(&second.at)).map(|second| second.busy_micros).sum();
         let window = micros(now.saturating_sub(Duration::from_secs(oldest)));
         StorageStats {
+            instance_id: self.instance_id.clone(),
             uptime_micros: micros(now),
             busy_micros: self.busy_micros,
             longest_batch_micros: self.longest_batch_micros,

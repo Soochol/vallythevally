@@ -187,3 +187,21 @@ fn max_accounts_of_a_hundred_or_more_needs_legal_ready_at_startup() {
     assert_eq!(Settings::from_values(&values(&[("TIKK_API_MAX_ACCOUNTS", "99")])).unwrap().config.max_accounts, 99);
     assert_eq!(Settings::from_values(&values(&[("TIKK_API_MAX_ACCOUNTS", "250"), ("TIKK_API_LEGAL_READY", "1")])).unwrap().config.max_accounts, 250);
 }
+
+#[tokio::test]
+async fn stored_max_accounts_of_a_hundred_or_more_needs_legal_ready_at_startup() {
+    let store = api::store::Store::memory();
+    store
+        .set_signup_settings(api::store::SignupSettings { gate: api::store::SignupGate::Open, max_accounts: Some(150) }, 1)
+        .await
+        .unwrap();
+    let unready = Settings::from_values(&values(&[("TIKK_API_MAX_ACCOUNTS", "50"), ("TIKK_API_LEGAL_READY", "0")])).unwrap();
+    assert!(unready.check_stored_signup(&store).await.unwrap_err().to_string().contains("TIKK_API_LEGAL_READY"));
+    let ready = Settings::from_values(&values(&[("TIKK_API_MAX_ACCOUNTS", "50"), ("TIKK_API_LEGAL_READY", "1")])).unwrap();
+    ready.check_stored_signup(&store).await.unwrap();
+    store
+        .set_signup_settings(api::store::SignupSettings { gate: api::store::SignupGate::Open, max_accounts: Some(99) }, 2)
+        .await
+        .unwrap();
+    unready.check_stored_signup(&store).await.unwrap();
+}
