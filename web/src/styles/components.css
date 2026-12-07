@@ -61,7 +61,7 @@
   .ui-field-wrap[data-layout=inline] .ui-field-label { line-height:var(--ctl-l); }
   .ui-field-body { display:flex; flex-direction:column; gap:var(--size-4); min-width:0; }
   .ui-field-body .ui-field { width:100%; }
-  .ui-field-help, .ui-field-error { font-size:var(--ui-fs-sub, var(--fs-xs)); }
+  .ui-field-help, .ui-field-error { font-size:var(--ui-field-help-fs, var(--ui-fs-sub, var(--fs-xs))); }
   .ui-field-help { color:var(--text-2); }
   .ui-field-error { color:var(--danger); }
   .ui-field-cell { position:relative; display:flex; }

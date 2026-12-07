@@ -181,6 +181,34 @@ test("useProgramReplay refetches today after TODAY_REFETCH_MS when hovered bar i
   view.client.clear();
 });
 
+test("F13: useProgramReplay promotes day_not_collected to no_symbol_data for archive-only symbols", async () => {
+  stubFetch(({ pathname }) => {
+    if (pathname === `/api/symbols/${CODE}/book-replay/days`) {
+      return { body: { symbol: CODE, days: ["20261102"], archiveDays: ["20261102"] } };
+    }
+    if (pathname === `/api/symbols/${CODE}/book-replay/program`) {
+      const body: BookReplayProgramDay = {
+        symbol: CODE,
+        date: "20261104",
+        coverage: "day_not_collected",
+        previousClose: null,
+        gaps: [],
+        rows: [],
+      };
+      return { body };
+    }
+    return { body: {} };
+  });
+
+  const cursor = pointedCursor("2026-11-04", "20261104", 9, 0, false);
+  const view = renderWithProviders(<ProgramProbe cursor={cursor} />);
+
+  await waitFor(() => {
+    expect(screen.getByTestId("program-probe").getAttribute("data-reason")).toBe(REPLAY_REASON.symbolNotCollected);
+  });
+  view.client.clear();
+});
+
 test("useTradesReplay refetches today after TODAY_REFETCH_MS when hovered bar is in a transient gap and collector recovers", async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime(Date.parse("2026-11-23T10:00:00+09:00"));

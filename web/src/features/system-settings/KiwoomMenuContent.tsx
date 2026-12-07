@@ -10,7 +10,7 @@ import { KiwoomAccountList } from "./KiwoomAccountList";
 import { KiwoomIpHelp } from "./KiwoomIpHelp";
 import { KiwoomStatusCard } from "./KiwoomStatusCard";
 import { KiwoomUsageCard } from "./KiwoomUsageCard";
-import { MarketKeyPicker } from "./MarketKeyPicker";
+import { MarketKeyLine } from "./MarketKeyLine";
 import { feedLine, KEY_LIST_REFRESH_MS, marketKeyOf } from "./kiwoomKeys";
 import { useKiwoomPanel } from "./useKiwoomPanel";
 import { useMarketPanel } from "./useMarketPanel";
@@ -59,7 +59,7 @@ export function KiwoomMenuContent() {
         label="시세 공급원"
         heading="시세 공급원"
         description="차트·호가·체결 시세를 받는 키입니다"
-        header={<MarketKeyPicker keys={keys ?? []} />}
+        header={<MarketKeyLine keys={keys ?? []} />}
         footer={line && <p className="text-s border-t border-line pt-2 text-text-2" data-testid="feed-line">{line}</p>}
         ipHelp={<KiwoomIpHelp {...ipHelpProps} inline openByItself />}
         broker={marketKey?.broker}

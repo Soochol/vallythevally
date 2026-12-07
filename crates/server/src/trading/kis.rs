@@ -32,7 +32,6 @@ const CANCEL: &str = "02";
 const WHOLE_REMAINDER: &str = "Y";
 const SELL_CODE: &str = "01";
 const BUY_CODE: &str = "02";
-const ORDER_NUMBER_MAX_DIGITS: usize = 10;
 
 pub(super) struct KisDesk {
     pub(super) rest: KisRest,
@@ -47,7 +46,7 @@ impl KisDesk {
 
 pub(super) fn kis_order_number(text: &str) -> Option<OrderNumber> {
     let text = text.trim();
-    (!text.is_empty() && text.len() <= ORDER_NUMBER_MAX_DIGITS && text.bytes().all(|b| b.is_ascii_digit())).then(|| OrderNumber::trusted(text))
+    (!text.is_empty() && text.len() <= contract::gateway::ORDER_NO_MAX_BYTES && text.bytes().all(|b| b.is_ascii_digit())).then(|| OrderNumber::trusted(text))
 }
 
 fn route_of(text: &str) -> Option<OrderRoute> {
@@ -581,12 +580,12 @@ impl Trading {
         Ok(by_day)
     }
 
-    pub(super) async fn kis_send_once(&self, desk: &KisDesk, outbound: &KisOutbound) -> (Result<KisPage, KisError>, bool) {
+    pub(super) async fn kis_send_once(&self, desk: &KisDesk, outbound: &KisOutbound, permit: crate::order_audit::SendPermit) -> (Result<KisPage, KisError>, bool, Option<crate::order_audit::AuditedIntent>) {
         let body = outbound.body(&desk.account);
         let open = self.open.clone();
         let once = SendOnce::new(Arc::new(move || open.load(Ordering::SeqCst)));
         let result = desk.rest.call(KisRequest::write_once(outbound.api(), Secret::new(body.to_string()), once.clone())).await;
-        (result, once.happened())
+        (result, once.happened(), permit.into_audited())
     }
 
     pub(super) async fn kis_price_band(&self, rest: &KisRest, code: StockCode) -> Result<Option<PriceBand>, TradingError> {

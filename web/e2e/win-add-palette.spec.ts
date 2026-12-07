@@ -24,7 +24,7 @@ test("창 더하기 팔레트는 4개 묶음 3열 격자·연동 표시·꼬리 
   const menu = palette(page);
   await expect(menu).toBeVisible();
   await expect(filterInput(page)).toBeFocused();
-  await expect(menu.getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.length);
+  await expect(menu.getByRole("menuitem")).toHaveCount(CREATABLE_WINDOW_KINDS.filter((kind) => kind !== "portfolio").length);
 
   for (const label of ["차트·분석", "호가·체결", "수급", "종목 찾기"]) {
     await expect(menu.getByRole("group", { name: label })).toBeVisible();

@@ -8,12 +8,14 @@ import type { Venue } from "../../api/generated/Venue";
 import { invalidateOrdersOnStaleError, ORDERS_QUERY_KEY } from "../../api/system";
 import { EXECUTION_FORENSICS_QUERY_KEY } from "../../api/trading";
 import { actionInAccount, cancelAction, cancelBatchAction, modifyAction, orderLedger, placeAction, type Settlement } from "./commandLedger";
-import { accountNumberText, type CurrentAccount } from "./orderAccount";
+import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
 import { cancelOrder, cancelOrdersAtPrice, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
 import { needsHighValueConfirm } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
 import { isUnanswered, type OrderStatus, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, withMargin } from "./statusText";
+import { holdsOrders, settledKey, useUnresolvedStore } from "./unresolved";
+import { AMEND_CANCEL_UNKNOWN_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 
 const OK_STATUS_MS = 4_000;
 
@@ -23,11 +25,19 @@ const accountField = (ref: string | null): { account?: string } => (ref === null
 
 let placeSequence = 0;
 
+export function statusOfAmendOrCancel(command: OrderCommand): OrderStatus {
+  if (command.state === "unknown") return { tone: "warn", text: AMEND_CANCEL_UNKNOWN_TEXT };
+  return statusOfCommand(command);
+}
+
 export function statusOfBatch(result: OrderCommands): OrderStatus {
   if (result.commands.length === 0) return { tone: "info", text: "취소할 주문이 없습니다" };
   const worst = result.commands.find((c) => c.state === "unknown") ?? result.commands.find((c) => c.state === "rejected") ?? result.commands[0]!;
   const done = result.commands.filter((c) => c.state === "accepted").length;
   if (worst.state === "accepted") return { tone: "ok", text: `취소 접수 · ${done}건` };
+  if (worst.state === "unknown") {
+    return { tone: "warn", text: done > 0 ? `${AMEND_CANCEL_UNKNOWN_TEXT} (접수 ${done}건)` : AMEND_CANCEL_UNKNOWN_TEXT };
+  }
   const status = statusOfCommand(worst);
   return done > 0 ? { ...status, text: `${status.text} (접수 ${done}건)` } : status;
 }
@@ -50,6 +60,7 @@ interface StatusEntry {
   readonly symbolCode: string | null;
   readonly symbolName: string | null;
   readonly preserveAcrossScope?: boolean;
+  readonly unansweredKey?: string;
 }
 
 const acceptedOrderNo = (command: OrderCommand): string | null => command.state === "accepted" ? command.orderNo : null;
@@ -109,6 +120,20 @@ export function useOrderWrites(
   const pendingCountRef = useRef(0);
   const needsInvalidateRef = useRef(false);
   const accountRef = account?.ref ?? null;
+  const fenceHeld = useUnresolvedStore((state) => accountRef !== null && holdsOrders(state, accountRef));
+  const prevFenceHeld = useRef(fenceHeld);
+  useEffect(() => {
+    const released = prevFenceHeld.current && !fenceHeld;
+    prevFenceHeld.current = fenceHeld;
+    if (!released) return;
+    setStatusEntry((prev) => (prev?.status.text.includes(UNRESOLVED_BAND_TEXT) ? null : prev));
+  }, [fenceHeld]);
+  const unansweredKey = statusEntry?.unansweredKey ?? null;
+  const unansweredSettled = useUnresolvedStore((state) => unansweredKey !== null && settledKey(state, unansweredKey));
+  useEffect(() => {
+    if (!unansweredSettled) return;
+    setStatusEntry((prev) => (prev?.unansweredKey === unansweredKey ? null : prev));
+  }, [unansweredSettled, unansweredKey]);
   const broker = account?.broker ?? "kiwoom";
   const accountText = accountNumberText(broker, account?.tail ?? null);
   const writeScope = `${account?.state ?? ""}|${accountRef ?? ""}`;
@@ -130,11 +155,16 @@ export function useOrderWrites(
     flushInvalidation();
   }, [windowId, writeScope, flushInvalidation]);
 
-  const setForPlan = useCallback((plan: Pick<Plan<unknown>, "symbolCode" | "symbolName">, next: OrderStatus, preserveAcrossScope = false) => {
-    setStatusEntry({ status: next, symbolCode: plan.symbolCode, symbolName: plan.symbolName, preserveAcrossScope });
+  const setForPlan = useCallback((plan: Pick<Plan<unknown>, "symbolCode" | "symbolName">, next: OrderStatus, preserveAcrossScope = false, unansweredKey?: string) => {
+    setStatusEntry({ status: next, symbolCode: plan.symbolCode, symbolName: plan.symbolName, preserveAcrossScope, ...(unansweredKey === undefined ? {} : { unansweredKey }) });
   }, []);
 
+  const locked = webOrderLocked(broker);
   const enqueue: <T>(plan: Plan<T>) => void = useCallback(<T,>(plan: Plan<T>) => {
+    if (locked) {
+      setStatusEntry({ status: { tone: "error", text: ORDER_LOCK_TEXT }, symbolCode: null, symbolName: null });
+      return;
+    }
     if (guardRef.current?.blocked) {
       setStatusEntry({ status: guardRef.current.onBlocked(), symbolCode: null, symbolName: null });
       return;
@@ -181,7 +211,7 @@ export function useOrderWrites(
             setStatusEntry(null);
             enqueue(plan);
           };
-          setForPlan(plan, statusOfFailure(error, retry, accountText), unanswered);
+          setForPlan(plan, statusOfFailure(error, retry, accountText), unanswered, unanswered ? commandId : undefined);
         }
       } finally {
         pendingWrites.resolve(plan.mark.key, []);
@@ -193,7 +223,7 @@ export function useOrderWrites(
         if (pendingCountRef.current === 0) flushInvalidation();
       }
     });
-  }, [queryClient, accountRef, accountText, windowId, writeScope, setForPlan, flushInvalidation]);
+  }, [queryClient, accountRef, accountText, windowId, writeScope, setForPlan, flushInvalidation, locked]);
 
   const place = useCallback((r: PlaceRequest) => {
     primeOrderSound();
@@ -230,7 +260,7 @@ export function useOrderWrites(
         mark: { kind: "modifying", key: action, code, orderNo: order.orderNo },
         starting: statusOfModifying(order.price, price),
         call: (commandId) => modifyOrder({ ...accountField(accountRef), commandId, orderNo: order.orderNo, price, confirmHighValue: needsHighValueConfirm(price, order.openQuantity) }),
-        describe: (command) => statusOfCommand(command),
+        describe: (command) => statusOfAmendOrCancel(command),
         settled: (command) => {
           if (command.state !== "accepted") return [];
           const replaced: PendingDraft = { kind: "gone", code, orderNo: order.orderNo };
@@ -253,7 +283,7 @@ export function useOrderWrites(
       mark: { kind: "canceling", key: action, code, orderNo },
       starting: statusOfCanceling(),
       call: (commandId) => cancelOrder({ ...accountField(accountRef), commandId, orderNo }),
-      describe: (command) => statusOfCommand(command),
+      describe: (command) => statusOfAmendOrCancel(command),
       settled: (command) => command.state === "accepted" ? [{ kind: "gone", code, orderNo }] : [],
       onResult: (command) => {
         if (commandStalesOrders(command)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });

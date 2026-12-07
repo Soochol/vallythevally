@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../api/system";
@@ -22,6 +22,8 @@ import { combineDayExecutionsWithForensics, normalizeDayString } from "./journal
 import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
 import { JournalStudioView } from "./JournalStudioView";
+import { isTodayOnlyError, TodayOnlyNotice } from "./TodayOnlyNotice";
+import { usePendingDaysBackfill } from "./usePendingDaysBackfill";
 import "./journalPage.css";
 
 interface AccumulatedHistory {
@@ -106,19 +108,17 @@ export function JournalPage() {
   }, [accountKey, historyData]);
 
   const rangeKey = historyRange === null ? "all" : `${historyRange[0]}..${historyRange[1]}`;
-  const backfillStateRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
+  const backfillScopeKey = `${accountKey}|${rangeKey}`;
   const pendingFromServer = historyData?.pendingDays ?? 0;
 
-  useEffect(() => {
-    const fullKey = `${accountKey}|${rangeKey}`;
-    if (backfillStateRef.current.key !== fullKey) {
-      backfillStateRef.current = { key: fullKey, pending: null };
-    }
-    if (demoMode || pendingFromServer <= 0 || historyFetching || historyHasError) return;
-    if (backfillStateRef.current.pending !== null && pendingFromServer >= backfillStateRef.current.pending) return;
-    backfillStateRef.current = { key: fullKey, pending: pendingFromServer };
-    void refetchHistory();
-  }, [accountKey, rangeKey, demoMode, pendingFromServer, historyFetching, historyHasError, refetchHistory]);
+  usePendingDaysBackfill({
+    scopeKey: backfillScopeKey,
+    enabled: !demoMode,
+    pendingDays: pendingFromServer,
+    isFetching: historyFetching,
+    isError: historyHasError,
+    refetch: refetchHistory,
+  });
 
   useEffect(() => {
     if (serverToday !== "") syncInitialAnchor(serverToday);
@@ -154,18 +154,14 @@ export function JournalPage() {
   );
   const patternIndex = useMemo(() => patternIndexOf(patternReadings), [patternReadings]);
 
-  const contextsPending = contextsQuery.data?.pendingDays ?? 0;
-  const contextsFetching = contextsQuery.isFetching;
-  const refetchContexts = contextsQuery.refetch;
-  const contextsBackfillRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
-  useEffect(() => {
-    const key = `${accountKey}|${rangeKey}`;
-    if (contextsBackfillRef.current.key !== key) contextsBackfillRef.current = { key, pending: null };
-    if (demoMode || contextsPending <= 0 || contextsFetching || contextsQuery.isError) return;
-    if (contextsBackfillRef.current.pending !== null && contextsPending >= contextsBackfillRef.current.pending) return;
-    contextsBackfillRef.current = { key, pending: contextsPending };
-    void refetchContexts();
-  }, [accountKey, rangeKey, demoMode, contextsPending, contextsFetching, contextsQuery.isError, refetchContexts]);
+  usePendingDaysBackfill({
+    scopeKey: backfillScopeKey,
+    enabled: !demoMode,
+    pendingDays: contextsQuery.data?.pendingDays ?? 0,
+    isFetching: contextsQuery.isFetching,
+    isError: contextsQuery.isError,
+    refetch: contextsQuery.refetch,
+  });
 
   const filteredAllTrades = useMemo(
     () => allTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, patternIndex)),
@@ -205,9 +201,11 @@ export function JournalPage() {
 
   const pendingDays = demoMode ? 0 : pendingFromServer;
   const isSyncingHistory = !demoMode && (historyFetching || pendingDays > 0);
+  const todayOnly = !demoMode && !historyFetching && isTodayOnlyError(historyQuery.error);
   const isInitialLoading = !demoMode && historyPending && realTrades.length === 0;
-  const isInitialError = !demoMode && historyHasError && realTrades.length === 0;
-  const historyError = !demoMode && historyHasError ? "체결 이력을 불러오지 못했습니다" : null;
+  const isInitialError = !demoMode && historyHasError && !todayOnly && realTrades.length === 0;
+  const historyError = !demoMode && historyHasError && !todayOnly ? "체결 이력을 불러오지 못했습니다" : null;
+  const setPeriod = useJournalStore((s) => s.setPeriod);
   const retryHistory = () => {
     void refetchHistory();
     void forensicsQuery.refetch();
@@ -224,6 +222,8 @@ export function JournalPage() {
               <p>공개 모드에서는 체결 이력 조회와 매매 복기를 준비하고 있습니다.</p>
             </EmptyState>
           </div>
+        ) : todayOnly ? (
+          <TodayOnlyNotice onToday={() => setPeriod({ type: "day", anchor: today })} />
         ) : isInitialLoading ? (
           <div className="jrn-state-wrap">
             <Skeleton label="매매 복기 데이터를 불러오는 중" rows={8} />

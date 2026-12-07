@@ -140,7 +140,7 @@
   .btn, .btn-ghost, .btn-danger, .btn-primary {
     height: var(--ctl-m); padding: 0 var(--ui-btn-px, var(--s4)); border: 1px solid transparent; border-radius: var(--r-s);
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--text); white-space: nowrap;
-    font-size: var(--ui-fs-b, var(--fs-b)); font-weight: 500;
+    font-size: var(--ui-btn-fs, var(--ui-fs-b, var(--fs-b))); font-weight: 500;
     transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
   }
   .btn-sm { height: var(--ctl-s); padding: 0 var(--ui-btn-sm-px, var(--s3)); font-size: var(--ui-fs-s, var(--fs-s)); }

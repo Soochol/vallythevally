@@ -1,13 +1,13 @@
-import { useEffect, useMemo } from "react";
-import { TODAY_REFETCH_MS, useBookReplayDay, useBookReplayDays, useBookReplayLockAvailable } from "../../api/bookReplay";
+import { useMemo } from "react";
+import { useBookReplayDay, useBookReplayDays, useBookReplayLockAvailable } from "../../api/bookReplay";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { WindowId } from "../../layout/kinds";
-import { serverNow, useServerClock } from "../../stores/serverClock";
 import { useBookReplayPref, useUiStore } from "../../stores/ui";
 import { projectTickReplayBook } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
 import { clearBookReplayPointing } from "./pointScheduler";
 import { REPLAY_REASON, replayView, todayRefreshDelayMs, type ReplayView } from "./replay";
+import { useTodayReplayRefetch } from "./useTodayReplayRefetch";
 import { useBookReplayEnabled, useWorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 const LIVE_VIEW: ReplayView = { kind: "live" };
@@ -35,25 +35,9 @@ export function useBookReplay(code: SymbolCode, windowId?: WindowId): ReplayView
   const query = useBookReplayDay(code, pointed?.date ?? null, { enabled: pointed !== null });
   const days = useBookReplayDays(code, pointed !== null).data?.days;
 
-  const retryDelay = (() => {
-    if (pointed === null || !pointed.isToday || query.isFetching) return null;
-    if (query.isError) return Math.max(0, TODAY_REFETCH_MS - Math.max(0, Date.now() - query.errorUpdatedAt));
-    if (query.data === undefined) return null;
-    const nowSec = Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000);
-    return todayRefreshDelayMs(query.data, pointed.bar, nowSec, query.dataUpdatedAt, Date.now(), TODAY_REFETCH_MS);
-  })();
-
-  useEffect(() => {
-    if (retryDelay === null) return;
-    if (retryDelay === 0) {
-      void query.refetch({ cancelRefetch: false });
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      void query.refetch({ cancelRefetch: false });
-    }, retryDelay);
-    return () => window.clearTimeout(timer);
-  }, [retryDelay, query.refetch, query.dataUpdatedAt, query.errorUpdatedAt, pointed]);
+  useTodayReplayRefetch(pointed, query, (data, currentPointed, nowSec, updatedAtMs, nowMs, intervalMs) =>
+    todayRefreshDelayMs(data, currentPointed.bar, nowSec, updatedAtMs, nowMs, intervalMs),
+  );
 
   return useMemo<ReplayView>(() => {
     if (tickMatch !== null) return projectTickReplayBook(tickMatch, tickFrame);

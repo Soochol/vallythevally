@@ -105,32 +105,41 @@ function phaseOfSession(session: MarketSession): MarketOverviewPhase {
   }
 }
 
+export function resolveMarketFreshness(
+  resolved: ResolvedFreshness,
+  nowSec: number,
+  serverClosed: boolean | undefined,
+): { readonly view: MarketFreshnessView; readonly clock: FreshnessClock } {
+  if (resolved.phase === null) {
+    return {
+      view: { kind: "empty", failed: resolved.failed },
+      clock: { receivedAt: null, failed: resolved.failed },
+    };
+  }
+  const day = describeMarketDay(nowSec, serverClosed);
+  if (!day.openNow || (resolved.phase === "closed" && serverClosed !== false)) {
+    return {
+      view: { kind: "closed", text: formatClosedFreshness(resolved.receivedAt, day.closedToday) },
+      clock: { receivedAt: resolved.receivedAt, live: false, failed: day.openNow && resolved.failed },
+    };
+  }
+  return {
+    view: {
+      kind: "live",
+      phase: phaseOfSession(day.session),
+      sessionLabel: day.sessionLabel,
+      receivedAt: resolved.receivedAt,
+    },
+    clock: { receivedAt: resolved.receivedAt, live: true, failed: resolved.failed },
+  };
+}
+
 export function resolveMarketFreshnessView(
   resolved: ResolvedFreshness,
   nowSec: number,
   serverClosed: boolean | undefined,
 ): MarketFreshnessView {
-  if (resolved.phase === null) return { kind: "empty", failed: resolved.failed };
-  const day = describeMarketDay(nowSec, serverClosed);
-  if (!day.openNow || (resolved.phase === "closed" && serverClosed !== false)) {
-    return { kind: "closed", text: formatClosedFreshness(resolved.receivedAt, day.closedToday) };
-  }
-  return {
-    kind: "live",
-    phase: phaseOfSession(day.session),
-    sessionLabel: day.sessionLabel,
-    receivedAt: resolved.receivedAt,
-  };
-}
-
-export function marketFreshnessClock(
-  view: MarketFreshnessView,
-  resolved: ResolvedFreshness,
-  openNow = false,
-): FreshnessClock {
-  if (view.kind === "empty") return { receivedAt: null, failed: view.failed };
-  if (view.kind === "closed") return { receivedAt: resolved.receivedAt, live: false, failed: openNow && resolved.failed };
-  return { receivedAt: view.receivedAt, live: true, failed: resolved.failed };
+  return resolveMarketFreshness(resolved, nowSec, serverClosed).view;
 }
 
 function buildMarketFreshness(
@@ -139,9 +148,7 @@ function buildMarketFreshness(
   nowSec: number,
   serverClosed: boolean | undefined,
 ): FreshnessState {
-  const view = resolveMarketFreshnessView(resolved, nowSec, serverClosed);
-  const openNow = describeMarketDay(nowSec, serverClosed).openNow;
-  const clock = marketFreshnessClock(view, resolved, openNow);
+  const { view, clock } = resolveMarketFreshness(resolved, nowSec, serverClosed);
   if (view.kind === "empty") {
     return { clock, waitKey: scope, content: <span>{view.failed ? "받지 못함" : "자료를 기다립니다"}</span> };
   }

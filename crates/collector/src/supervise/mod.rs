@@ -74,6 +74,7 @@ const SPEC: ArgSpec = ArgSpec {
         "telegram",
         "shared-config",
         "shared",
+        "hub-tap",
     ],
     flag_options: &["query-pool"],
 };
@@ -333,7 +334,7 @@ fn run_daemon(arguments: &Arguments, keys_path: &std::path::Path) -> ExitCode {
             Err(error) => return usage_error(format_args!("특일정보 HTTP 클라이언트를 만들지 못했습니다: {error}")),
         };
         let injected = DaemonInjected {
-            launcher: Arc::new(query_launcher(TokioLauncher::new(executable.clone(), data_dir.clone(), &process).with_shared_dir(shared_dir.clone()), arguments, &socket)),
+            launcher: Arc::new(query_launcher(TokioLauncher::new(executable.clone(), data_dir.clone(), &process).with_shared_dir(shared_dir.clone()).with_hub_tap_dir(arguments.value("hub-tap").map(PathBuf::from)), arguments, &socket)),
             transport: Arc::new(transport),
             holidays: Arc::new(holidays),
             finalizer: Arc::new(ProcessFinalizeRunner::new(executable)),
@@ -417,7 +418,7 @@ fn run_single_day(arguments: &Arguments, keys_path: &std::path::Path, date: &str
             Err(error) => return usage_error(format_args!("HTTP 클라이언트를 만들지 못했습니다: {error}")),
         };
         let injected = Injected {
-            launcher: Arc::new(TokioLauncher::new(executable, data_dir.clone(), &process)),
+            launcher: Arc::new(TokioLauncher::new(executable, data_dir.clone(), &process).with_hub_tap_dir(arguments.value("hub-tap").map(PathBuf::from))),
             transport: Arc::new(transport),
             clock: Clock::system(),
         };

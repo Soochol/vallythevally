@@ -3,12 +3,14 @@ import { FIX_INVALID, type RunOutcome, type ScreenEditing } from "../screener/sc
 import { firstScreenerWindow, screenEditingFor } from "../screener/useScreenEditing";
 import { HOTKEY_ACTIONS, shortcutOf, type ActionKeys } from "../../lib/hotkeys";
 import { DESKTOP_QUERY } from "../../lib/media";
-import { CREATABLE_WINDOW_KINDS, WINDOW_KINDS } from "../../layout/kinds";
+import { WINDOW_KINDS } from "../../layout/kinds";
+import { creatableWindowKinds, paletteAccountSource } from "../portfolio/accountSource";
 import { useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
 import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../icons";
-import { RAIL_PAGES } from "../page-rail/pages";
+import { isPublicMode } from "../../public-mode/serverMode";
+import { railPagesFor } from "../page-rail/pages";
 import { KIND_ICONS } from "../workspace/kindIcons";
 import { CHART_LIMIT_REASON, WINDOW_LIMIT_REASON, addWindow, workspaceRoom } from "../workspace/manage";
 import { WINDOW_KEYWORDS } from "../workspace/windowPalette";
@@ -42,7 +44,7 @@ export const screenerRunCommand = (editingOf: (client: QueryClient) => Pick<Scre
 
 const PAGE_ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: TradesIcon, backtest: BacktestIcon, accumulate: AccumulateIcon } as const;
 
-const addWindowCommands = (): readonly SearchCommand[] => CREATABLE_WINDOW_KINDS.map((kind): SearchCommand => ({
+const addWindowCommands = (): readonly SearchCommand[] => creatableWindowKinds(paletteAccountSource()).map((kind): SearchCommand => ({
   id: `add-window-${kind}`,
   label: `${WINDOW_KINDS[kind].name} 창 더하기`,
   keywords: WINDOW_KEYWORDS[kind] ? `창 추가 add ${kind} ${WINDOW_KEYWORDS[kind]}` : `창 추가 add ${kind}`,
@@ -69,7 +71,7 @@ const undoLayoutCommand: SearchCommand = {
   },
 };
 
-const pageCommands = (): readonly SearchCommand[] => RAIL_PAGES.map(({ id, path, label }): SearchCommand => ({
+const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode()).map(({ id, path, label }): SearchCommand => ({
   id: `page-${id}`,
   label: `${label} 열기`,
   keywords: `페이지 이동 ${id}`,

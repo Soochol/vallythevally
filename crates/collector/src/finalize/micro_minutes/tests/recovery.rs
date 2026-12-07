@@ -11,7 +11,7 @@ use super::*;
 use crate::finalize::complete::REPLACED_SUFFIX;
 use crate::finalize::micro_minutes::{
     MicroMinutesDayOptions, MicroMinutesRangeOptions, backfill_micro_minutes, write_micro_minutes,
-    write_micro_minutes_day, write_micro_minutes_with_hook,
+    write_micro_minutes_day, write_micro_minutes_with_hook, write_micro_minutes_with_swap_hook,
 };
 use crate::finalize::{recover_interrupted_swap, store_dir};
 
@@ -39,11 +39,8 @@ fn micro_minutes_write_is_idempotent_and_preserves_old_dir_on_failure() {
     assert!(!micro_minutes::day_dir(&shared, &format!(".{DATE_1}.tmp-{}", std::process::id())).exists());
 }
 
-#[cfg(unix)]
 #[test]
 fn swap_failure_cleans_up_tmp_dir_and_preserves_published_dir() {
-    use std::os::unix::fs::PermissionsExt;
-
     let dir = tempdir().unwrap();
     let data = dir.path().join("data");
     let shared = dir.path().join("shared");
@@ -55,18 +52,13 @@ fn swap_failure_cleans_up_tmp_dir_and_preserves_published_dir() {
     fs::write(&sentinel, b"before-swap").unwrap();
 
     let tmp_dir = micro_minutes::day_dir(&shared, &format!(".{DATE_1}.tmp-{}", std::process::id()));
-    let poisoned_once = Mutex::new(false);
-    let result = write_micro_minutes_with_hook(&data, &shared, DATE_1, 1, 4, |_| {
-        let mut poisoned = poisoned_once.lock().unwrap();
-        if !*poisoned {
-            *poisoned = true;
-            let unreadable = tmp_dir.join("unreadable.block");
-            fs::write(&unreadable, b"block-sync").unwrap();
-            fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
-        }
-        Ok(())
+    let mut saw_ready_tmp = false;
+    let result = write_micro_minutes_with_swap_hook(&data, &shared, DATE_1, 1, 4, |tmp, published, _| {
+        saw_ready_tmp = tmp == tmp_dir && tmp.is_dir() && published == day_dir;
+        Err(io::Error::other("injected swap failure"))
     });
 
+    assert!(saw_ready_tmp);
     assert!(result.is_err());
     assert!(!tmp_dir.exists());
     assert_eq!(fs::read(&sentinel).unwrap(), b"before-swap");

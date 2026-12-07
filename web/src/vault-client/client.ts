@@ -2,7 +2,9 @@ import type { VaultCommand, VaultReply, VaultStatus } from "../vault/protocol";
 
 type Answer = Extract<VaultReply, { type: "result" | "failed" | "leased" | "sync_sealed" }>;
 
-type Pending = (reply: Answer) => void;
+type IpAnswer = Extract<VaultReply, { type: "public_ip" | "failed" }>;
+
+type Pending = (reply: VaultReply) => void;
 
 export interface VaultWindow {
   postMessage(message: unknown, targetOrigin: string): void;
@@ -46,7 +48,7 @@ export class VaultClient {
       }
       return;
     }
-    if (reply.type !== "result" && reply.type !== "failed" && reply.type !== "leased" && reply.type !== "sync_sealed") return;
+    if (reply.type !== "result" && reply.type !== "failed" && reply.type !== "leased" && reply.type !== "sync_sealed" && reply.type !== "public_ip") return;
     const pending = this.pending.get(reply.id);
     if (!pending) return;
     this.pending.delete(reply.id);
@@ -78,7 +80,15 @@ export class VaultClient {
     return () => this.promptWatchers.delete(watcher);
   }
 
-  request(command: VaultCommand extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Answer> {
+  request(command: Exclude<VaultCommand, { type: "public_ip" }> extends infer C ? (C extends { id: number } ? Omit<C, "id"> : never) : never): Promise<Answer> {
+    return this.send(command) as Promise<Answer>;
+  }
+
+  requestPublicIp(): Promise<IpAnswer> {
+    return this.send({ type: "public_ip" }) as Promise<IpAnswer>;
+  }
+
+  private send(command: object): Promise<VaultReply> {
     const target = this.target();
     if (!target) return Promise.reject(new Error("금고 창이 없다"));
     const id = this.next++;

@@ -13,6 +13,7 @@ describe("nicknameView", () => {
       actionLabel: "바꾸기",
       initialDraft: "별빛",
       providerNote: null,
+      hasStoredCustom: false,
     });
     const longProvider = nicknameView({ provider: "naver", customName: null, providerNickname: `  ${LONG_PROVIDER}  ` });
     expect(longProvider).toEqual({
@@ -21,6 +22,7 @@ describe("nicknameView", () => {
       actionLabel: "바꾸기",
       initialDraft: LONG_PROVIDER,
       providerNote: null,
+      hasStoredCustom: false,
     });
     expect(nicknameView({ provider: "naver", customName: null, providerNickname: "별\u200B빛\u0000" })).toEqual({
       kind: "provider",
@@ -28,6 +30,7 @@ describe("nicknameView", () => {
       actionLabel: "바꾸기",
       initialDraft: "별빛",
       providerNote: null,
+      hasStoredCustom: false,
     });
   });
 
@@ -58,13 +61,14 @@ describe("nicknameView", () => {
     });
   });
 
-  it("직접 정한 이름과 제공자 닉네임이 같으면 중복 보조 줄 없이 제공자 상태로 보인다", () => {
+  it("직접 정한 이름과 제공자 닉네임이 같으면 중복 보조 줄 없이 제공자 상태로 보이고 저장된 커스텀 존재를 기억한다", () => {
     expect(nicknameView({ provider: "naver", customName: "별빛", providerNickname: "별빛" })).toEqual({
       kind: "provider",
       display: "별빛",
       actionLabel: "바꾸기",
       initialDraft: "별빛",
       providerNote: null,
+      hasStoredCustom: true,
     });
     expect(nicknameView({ provider: "naver", customName: " 별빛 ", providerNickname: "별\u200B빛" })).toEqual({
       kind: "provider",
@@ -72,6 +76,7 @@ describe("nicknameView", () => {
       actionLabel: "바꾸기",
       initialDraft: "별빛",
       providerNote: null,
+      hasStoredCustom: true,
     });
   });
 
@@ -104,34 +109,49 @@ describe("nicknameView", () => {
 });
 
 describe("nicknameDraftToSave", () => {
-  it("제공자 닉네임 상태에서 초안을 바꾸지 않고 저장하면 저장하지 않는다", () => {
+  it("제공자 닉네임 상태에서 초안을 바꾸지 않고 저장하면 저장하지 않고, 12자 초과는 잘라 저장하지 않고 거절한다", () => {
     const view = nicknameView({ provider: "naver", customName: null, providerNickname: "별빛" });
-    expect(nicknameDraftToSave(view, "별빛")).toEqual({ changed: false });
-    expect(nicknameDraftToSave(view, "  별빛  ")).toEqual({ changed: false });
-    expect(nicknameDraftToSave(view, "수진")).toEqual({ changed: true, raw: "수진" });
-    expect(nicknameDraftToSave(view, "")).toEqual({ changed: true, raw: "" });
+    expect(nicknameDraftToSave(view, "별빛")).toEqual({ kind: "noop" });
+    expect(nicknameDraftToSave(view, "  별빛  ")).toEqual({ kind: "noop" });
+    expect(nicknameDraftToSave(view, "수진")).toEqual({ kind: "save", raw: "수진" });
+    expect(nicknameDraftToSave(view, "")).toEqual({ kind: "noop" });
 
     const longView = nicknameView({ provider: "naver", customName: null, providerNickname: LONG_PROVIDER });
-    expect(nicknameDraftToSave(longView, `  ${LONG_PROVIDER}  `)).toEqual({ changed: false });
-    expect(nicknameDraftToSave(longView, "수진")).toEqual({ changed: true, raw: "수진" });
+    expect(nicknameDraftToSave(longView, `  ${LONG_PROVIDER}  `)).toEqual({ kind: "noop" });
+    expect(nicknameDraftToSave(longView, LONG_PROVIDER.slice(0, -1))).toEqual({ kind: "too_long", length: 14, max: MAX_DISPLAY_NAME });
+    expect(nicknameDraftToSave(longView, "수진")).toEqual({ kind: "save", raw: "수진" });
+
+    const twelveProvider = "가나다라마바사아자차카타";
+    const twelveView = nicknameView({ provider: "naver", customName: null, providerNickname: twelveProvider });
+    expect(nicknameDraftToSave(twelveView, `${twelveProvider}123`)).toEqual({ kind: "too_long", length: 15, max: MAX_DISPLAY_NAME });
+  });
+
+  it("저장된 displayName이 제공자 닉네임과 같은 상태에서는 같은 값 저장 시 빈 값으로 정리한다", () => {
+    const sameAsProvider = nicknameView({ provider: "naver", customName: "별빛", providerNickname: "별빛" });
+    expect(nicknameDraftToSave(sameAsProvider, "별빛")).toEqual({ kind: "save", raw: "" });
+    expect(nicknameDraftToSave(sameAsProvider, "  별빛  ")).toEqual({ kind: "save", raw: "" });
+    expect(nicknameDraftToSave(sameAsProvider, "")).toEqual({ kind: "save", raw: "" });
   });
 
   it("덮어쓴 상태에서 제공자 닉네임과 같은 값을 저장하면 직접 정한 이름을 지운다", () => {
     const overProvider = nicknameView({ provider: "naver", customName: "수진", providerNickname: "별빛" });
-    expect(nicknameDraftToSave(overProvider, "별빛")).toEqual({ changed: true, raw: "" });
-    expect(nicknameDraftToSave(overProvider, "  별빛\u200B  ")).toEqual({ changed: true, raw: "" });
-    expect(nicknameDraftToSave(overProvider, "민수")).toEqual({ changed: true, raw: "민수" });
-    expect(nicknameDraftToSave(overProvider, "")).toEqual({ changed: true, raw: "" });
+    expect(nicknameDraftToSave(overProvider, "별빛")).toEqual({ kind: "save", raw: "" });
+    expect(nicknameDraftToSave(overProvider, "  별빛\u200B  ")).toEqual({ kind: "save", raw: "" });
+    expect(nicknameDraftToSave(overProvider, "민수")).toEqual({ kind: "save", raw: "민수" });
+    expect(nicknameDraftToSave(overProvider, "")).toEqual({ kind: "save", raw: "" });
 
     const overLongProvider = nicknameView({ provider: "naver", customName: "수진", providerNickname: LONG_PROVIDER });
-    expect(nicknameDraftToSave(overLongProvider, `  ${LONG_PROVIDER}  `)).toEqual({ changed: true, raw: "" });
+    expect(nicknameDraftToSave(overLongProvider, `  ${LONG_PROVIDER}  `)).toEqual({ kind: "save", raw: "" });
   });
 
-  it("직접 정한 이름이나 빈 상태에서는 입력한 초안을 저장한다", () => {
+  it("직접 정한 이름이나 빈 상태에서는 입력한 초안을 저장하고 복합 이모지도 grapheme 단위로 센다", () => {
     const empty = nicknameView({ provider: "google", customName: null, providerNickname: null });
-    expect(nicknameDraftToSave(empty, "수진")).toEqual({ changed: true, raw: "수진" });
+    expect(nicknameDraftToSave(empty, "수진")).toEqual({ kind: "save", raw: "수진" });
+    expect(nicknameDraftToSave(empty, "👨‍👩‍👧".repeat(12))).toEqual({ kind: "save", raw: "👨‍👩‍👧".repeat(12) });
+    expect(nicknameDraftToSave(empty, "👨‍👩‍👧".repeat(13))).toEqual({ kind: "too_long", length: 13, max: MAX_DISPLAY_NAME });
 
     const custom = nicknameView({ provider: "google", customName: "수진", providerNickname: null });
-    expect(nicknameDraftToSave(custom, "")).toEqual({ changed: true, raw: "" });
+    expect(nicknameDraftToSave(custom, "")).toEqual({ kind: "save", raw: "" });
+    expect(nicknameDraftToSave(custom, "수진")).toEqual({ kind: "noop" });
   });
 });

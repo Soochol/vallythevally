@@ -550,8 +550,8 @@ function ResultList({
             <span className="text-text-3">분봉 미수집 {count(minuteUncovered)}종목</span>
           )}
           <div role="group" aria-label="결과 분봉 기준" className="ml-auto flex items-center gap-1">
-            <button type="button" aria-pressed={draftMinuteMode === "confirmed"} onClick={() => onMinuteModeChange("confirmed")} className="ui-chip">확정 봉</button>
-            <button type="button" aria-pressed={draftMinuteMode === "current"} onClick={() => onMinuteModeChange("current")} className="ui-chip">현재 봉 포함</button>
+            <button type="button" aria-pressed={draftMinuteMode === "confirmed"} onClick={() => onMinuteModeChange("confirmed")} className="ui-chip phone:h-auto phone:min-h-11 phone:min-w-11">확정 봉</button>
+            <button type="button" aria-pressed={draftMinuteMode === "current"} onClick={() => onMinuteModeChange("current")} className="ui-chip phone:h-auto phone:min-h-11 phone:min-w-11">현재 봉 포함</button>
           </div>
         </div>
       )}

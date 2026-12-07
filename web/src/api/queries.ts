@@ -56,18 +56,32 @@ export function fetchSymbolInfo(code: SymbolCode, signal?: AbortSignal): Promise
   return getJson<SymbolInfo>(`/api/symbols/${encodeURIComponent(code)}`, signal);
 }
 
-export const symbolInfoQuery = (code: SymbolCode) => ({
+export const symbolInfoQuery = (code: SymbolCode, enabled = true) => ({
   queryKey: ["symbol", code],
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchSymbolInfo(code, signal),
-  enabled: code !== "",
+  enabled: enabled && code !== "",
   staleTime: Infinity,
 });
 
-export function useSymbolInfos(codes: readonly SymbolCode[]): SymbolInfo[] {
+export function useSymbolInfosQuery(
+  codes: readonly SymbolCode[],
+  options?: { readonly enabled?: boolean },
+): { readonly data: SymbolInfo[]; readonly isPending: boolean } {
+  const enabled = options?.enabled ?? true;
   return useQueries({
-    queries: codes.map(symbolInfoQuery),
-    combine: (results) => results.flatMap((r) => (r.data ? [r.data] : [])),
+    queries: codes.map((code) => symbolInfoQuery(code, enabled)),
+    combine: (results) => ({
+      data: results.flatMap((r) => (r.data ? [r.data] : [])),
+      isPending: enabled && results.some((r) => r.isPending),
+    }),
   });
+}
+
+export function useSymbolInfos(
+  codes: readonly SymbolCode[],
+  options?: { readonly enabled?: boolean },
+): SymbolInfo[] {
+  return useSymbolInfosQuery(codes, options).data;
 }
 
 const FUNDAMENTALS_STALE_MS = 60_000;

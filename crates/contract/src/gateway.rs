@@ -10,7 +10,11 @@ use crate::{Broker, DecodeError, SymbolCode};
 
 pub const IDEMPOTENCY_KEY_BYTES: std::ops::RangeInclusive<usize> = 16..=64;
 pub const BROKER_ACCOUNT_MAX_BYTES: usize = 20;
-pub const ORDER_NO_MAX_BYTES: usize = 32;
+pub const ORDER_NO_MAX_BYTES: usize = 10;
+
+pub fn order_no_limit_module() -> String {
+    format!("export const ORDER_NO_MAX_LENGTH = {ORDER_NO_MAX_BYTES};\n")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(transparent)]

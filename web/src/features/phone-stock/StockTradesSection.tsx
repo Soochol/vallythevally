@@ -86,7 +86,9 @@ export function StockTradesSection({
   );
 
   const bottom = liveView?.bottom ?? null;
-  const wantsBackfill = highlightOnly || (liveView?.blocked ?? false);
+  const blocked = liveView?.blocked ?? false;
+  const [unblockBackfillActive, setUnblockBackfillActive] = useState(false);
+  const wantsBackfill = highlightOnly || blocked || unblockBackfillActive;
   const moreKey =
     bottom?.kind === "more"
       ? `${bottom.untilSecond}:${bottom.floorWon}:${bottom.cursor ?? ""}`
@@ -97,6 +99,27 @@ export function StockTradesSection({
   bottomRef.current = bottom;
   const liveRowCountRef = useRef(liveTrades.length);
   liveRowCountRef.current = liveTrades.length;
+
+  useEffect(() => {
+    setUnblockBackfillActive(false);
+  }, [code, effectiveVenue, minWon]);
+
+  useEffect(() => {
+    if (
+      !unblockBackfillActive
+      || blocked
+      || highlightOnly
+      || !liveTradesEnabled
+    ) {
+      return;
+    }
+    const finished =
+      liveTrades.length >= MAX_VISIBLE_TRADES
+      || (bottom !== null && bottom.kind !== "more" && bottom.kind !== "loading" && bottom.kind !== "failed");
+    if (finished) {
+      setUnblockBackfillActive(false);
+    }
+  }, [unblockBackfillActive, blocked, highlightOnly, liveTradesEnabled, liveTrades.length, bottom]);
 
   useEffect(() => {
     if (lastMoreMinWonRef.current !== minWon) {
@@ -111,10 +134,13 @@ export function StockTradesSection({
     const currentBottom = bottomRef.current;
     if (currentBottom?.kind !== "more") return;
     if (liveRowCountRef.current < MAX_VISIBLE_TRADES) {
+      if (blocked && !highlightOnly) {
+        setUnblockBackfillActive(true);
+      }
       lastRequestedMoreKeyRef.current = moreKey;
       loadOlder(currentBottom.untilSecond, currentBottom.floorWon, currentBottom.cursor);
     }
-  }, [liveTradesEnabled, tape.historyDone, wantsBackfill, minWon, moreKey, liveTrades.length, loadOlder]);
+  }, [liveTradesEnabled, tape.historyDone, wantsBackfill, blocked, highlightOnly, minWon, moreKey, liveTrades.length, loadOlder]);
 
   const tradesPreviousClose =
     tradesReplay.kind === "past"

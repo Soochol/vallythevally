@@ -1,0 +1,9 @@
+__TEST_HOST__ {
+	import direct
+	import app-site
+	handle /v1/feed {
+		reverse_proxy {$TIKK_FEED_UPSTREAM:127.0.0.1:8792} {
+			import client-ip
+		}
+	}
+}

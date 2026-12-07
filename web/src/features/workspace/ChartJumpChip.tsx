@@ -16,7 +16,7 @@ import { useActionKeys } from "../../stores/ui";
 import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon, Icon } from "../icons";
 import { exitCellJumpMode, jumpCellToDate, stepCellJumpDate } from "../jump/jumpDateAction";
 import { Popover } from "../overlay/Popover";
-import { isPhoneSurface } from "../surface/surfacePort";
+import { getWorkspaceSurface } from "../surface/workspaceSurface";
 import { JumpCalendar } from "./JumpCalendar";
 
 function JumpEndIcon({ size = 12 }: { size?: number }) {
@@ -50,7 +50,7 @@ export function ChartJumpChip({ cellId, variant = "dock" }: { cellId: WindowId; 
   }, [state, calOpen]);
 
   const activateCell = () => {
-    if (!isPhoneSurface()) useSelectionStore.getState().setActiveCell(cellId);
+    if (getWorkspaceSurface().supportsWindowLayout) useSelectionStore.getState().setActiveCell(cellId);
   };
 
   const renderCalendar = (anchor: RefObject<HTMLElement | null>, selectedDate: KstDate | null) =>

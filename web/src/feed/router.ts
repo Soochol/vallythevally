@@ -1,0 +1,201 @@
+import type { FeedRequest, FeedEvent, SubEvent } from "../api/socket";
+import type { SeriesKey } from "../api/bars";
+import type { HubFeed } from "./client";
+import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute, isDayPeriod, periodMinutes } from "./legacy";
+import { pastSeed, serverPastBars, type PastBars } from "./direct/pastBars";
+import { type SeatWants, WANT_PRIORITY, type WantPriority } from "./seats";
+
+export const HANDOVER_MAX_MS = 2_000;
+export const UPGRADE_HYSTERESIS_MS = 5_000;
+
+export interface PresenceView {
+  direct(symbol: string): boolean;
+  subscribe(listener: () => void): () => void;
+}
+
+export interface DirectEngine {
+  readonly feed: Pick<HubFeed, "subscribe">;
+  readonly presence: PresenceView;
+  readonly wants: SeatWants;
+}
+
+export interface RouterDeps {
+  readonly now: () => number;
+  readonly setTimer: (run: () => void, ms: number) => unknown;
+  readonly clearTimer: (handle: unknown) => void;
+}
+
+export const browserRouterDeps: RouterDeps = { now: () => Date.now(), setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) };
+
+interface Source<Request, Event> {
+  subscribe(request: Request, sub: string, handler: (event: Event) => void): () => void;
+}
+
+interface EventKinds<Event> {
+  subscribed(event: Event): boolean;
+  link(event: Event): boolean;
+  content(event: Event): boolean;
+  again(event: Event): Event | null;
+}
+
+interface Handle<Event> {
+  readonly which: "direct" | "fallback";
+  readonly buffer: Event[];
+  stop: () => void;
+}
+
+interface Switching<Request, Event> {
+  readonly request: Request;
+  readonly sub: string;
+  readonly symbol: string;
+  readonly carries: boolean;
+  readonly direct: Source<Request, Event>;
+  readonly fallback: Source<Request, Event>;
+  readonly kinds: EventKinds<Event>;
+  readonly engine: DirectEngine;
+  readonly deps: RouterDeps;
+  readonly priority: WantPriority;
+  readonly handler: (event: Event) => void;
+}
+
+function switching<Request, Event>(o: Switching<Request, Event>): () => void {
+  const { kinds, deps } = o;
+  const releaseWant = o.carries ? o.engine.wants.add(o.symbol, o.priority) : () => {};
+  const wantDirect = (): boolean => o.carries && o.engine.presence.direct(o.symbol);
+  let closed = false;
+  let delivered = false;
+  let lastUpgradeAt = Number.NEGATIVE_INFINITY;
+  let active: Handle<Event>;
+  let pending: Handle<Event> | null = null;
+  let handoverTimer: unknown = null;
+  let evalTimer: unknown = null;
+
+  const deliver = (event: Event): void => {
+    if (kinds.subscribed(event)) {
+      if (delivered) {
+        const again = kinds.again(event);
+        if (again !== null) o.handler(again);
+        return;
+      }
+      delivered = true;
+    }
+    o.handler(event);
+  };
+
+  const open = (which: "direct" | "fallback"): Handle<Event> => {
+    const handle: Handle<Event> = { which, buffer: [], stop: () => {} };
+    if (pending === null && active === undefined) active = handle;
+    else pending = handle;
+    const source = which === "direct" ? o.direct : o.fallback;
+    handle.stop = source.subscribe(o.request, o.sub, (event) => onEvent(handle, event));
+    return handle;
+  };
+
+  const onEvent = (handle: Handle<Event>, event: Event): void => {
+    if (closed) return;
+    if (handle === active) {
+      if (pending !== null && (kinds.link(event) || kinds.subscribed(event))) return;
+      return deliver(event);
+    }
+    if (handle !== pending) return;
+    handle.buffer.push(event);
+    if (kinds.content(event)) handover();
+  };
+
+  const handover = (): void => {
+    const next = pending;
+    if (next === null) return;
+    if (handoverTimer !== null) deps.clearTimer(handoverTimer);
+    handoverTimer = null;
+    const previous = active;
+    active = next;
+    pending = null;
+    previous.stop();
+    for (const event of next.buffer.splice(0)) deliver(event);
+    evaluate();
+  };
+
+  const evaluate = (): void => {
+    if (closed || pending !== null) return;
+    const which = wantDirect() ? "direct" : "fallback";
+    if (which === active.which) return;
+    if (which === "direct") {
+      const wait = lastUpgradeAt + UPGRADE_HYSTERESIS_MS - deps.now();
+      if (wait > 0) {
+        if (evalTimer === null) {
+          evalTimer = deps.setTimer(() => {
+            evalTimer = null;
+            evaluate();
+          }, wait);
+        }
+        return;
+      }
+      lastUpgradeAt = deps.now();
+    }
+    const handle = open(which);
+    if (pending === handle) handoverTimer = deps.setTimer(() => {
+      handoverTimer = null;
+      handover();
+    }, HANDOVER_MAX_MS);
+  };
+
+  const first = wantDirect() ? "direct" : "fallback";
+  if (first === "direct") lastUpgradeAt = deps.now();
+  open(first);
+  const stopPresence = o.engine.presence.subscribe(evaluate);
+
+  return () => {
+    if (closed) return;
+    closed = true;
+    stopPresence();
+    releaseWant();
+    if (handoverTimer !== null) deps.clearTimer(handoverTimer);
+    if (evalTimer !== null) deps.clearTimer(evalTimer);
+    active.stop();
+    pending?.stop();
+  };
+}
+
+const feedKinds: EventKinds<FeedEvent> = {
+  subscribed: (event) => event.type === "feed_subscribed",
+  link: (event) => event.type === "feed_link",
+  content: (event) => event.type.startsWith("feed_") && event.type !== "feed_subscribed" && event.type !== "feed_link",
+  again: () => null,
+};
+
+const barKinds: EventKinds<SubEvent> = {
+  subscribed: (event) => event.type === "subscribed",
+  link: () => false,
+  content: (event) => event.type === "bar" || event.type === "confirmed" || event.type === "subscribed",
+  again: (event) => (event.type === "subscribed" && event.current !== null ? { type: "bar", sub: event.sub, seq: event.seq, bar: event.current } : null),
+};
+
+const engineCarriesFeed = (request: FeedRequest): boolean => {
+  if (request.kind === "program" || request.kind === "brokers") return true;
+  return (request.kind === "trades" || request.kind === "book") && (request.venue ?? "combined") === "combined";
+};
+
+const feedPriority = (request: FeedRequest): WantPriority => {
+  if (request.kind === "book") return WANT_PRIORITY.book;
+  if (request.kind === "trades") return WANT_PRIORITY.trades;
+  return WANT_PRIORITY.other;
+};
+
+export function directFeedRoute(engine: DirectEngine, fallback: FeedRoute, deps: RouterDeps = browserRouterDeps): FeedRoute {
+  const direct = hubFeedRoute(engine.feed);
+  return {
+    handles: () => true,
+    subscribe: (request, sub, handler) =>
+      switching<FeedRequest, FeedEvent>({ request, sub, symbol: request.symbol, carries: direct.handles(request) && engineCarriesFeed(request), direct, fallback, kinds: feedKinds, engine, deps, priority: feedPriority(request), handler }),
+  };
+}
+
+export function directBarRoute(engine: DirectEngine, fallback: BarRoute, past: PastBars = serverPastBars, deps: RouterDeps = browserRouterDeps): BarRoute {
+  const direct = hubBarRoute(engine.feed, pastSeed(past), deps.now);
+  const carries = (key: SeriesKey): boolean => key.venue === "combined" && (periodMinutes(key.period) !== null || isDayPeriod(key.period));
+  return {
+    handles: () => true,
+    subscribe: (key, sub, handler) =>
+      switching<SeriesKey, SubEvent>({ request: key, sub, symbol: key.symbol, carries: carries(key) && direct.handles(key), direct, fallback, kinds: barKinds, engine, deps, priority: WANT_PRIORITY.bars, handler }),
+  };
+}

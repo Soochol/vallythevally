@@ -318,6 +318,16 @@ test.describe("터치 겸용 데스크톱의 숨김 빠른 단추(F3)", () => {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: target.x, y: target.y }] });
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 
+    await expect
+      .poll(() =>
+        menu(page)
+          .locator("[data-window-row=trades-0] .ow-quick")
+          .evaluate((el) => {
+            const cs = getComputedStyle(el);
+            return { opacity: cs.opacity, pointerEvents: cs.pointerEvents };
+          }),
+      )
+      .toEqual({ opacity: "1", pointerEvents: "auto" });
     await expect(page.locator("[data-canvas-window]")).toHaveCount(2);
     await expect(chip(page)).toContainText("2");
   });

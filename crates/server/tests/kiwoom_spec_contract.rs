@@ -514,6 +514,11 @@ const KNOWN: &[Known] = &[
     Known { tr: "ka20019", kind: Kind::UndocumentedResponseField, field: "inds_yr_pole_qry.cntr_tm", reason: SHARED_CHART_ROW },
 ];
 
+const OFFICIAL_RULES_ABSENT_FROM_SPEC: &[(u16, &str)] = &[
+    (1518, "연속조회 키 형식 오류. 공식 오류코드 목록(error_codes)에 없고 return_msg의 [1518:...] 꼴로만 온다. 직결 엔진 시험(direct-engine scenarios)이 이 응답을 다룬다"),
+    (1904, "NXT 주문 불가 종목. 공식 오류코드 목록(error_codes)에 없고 return_msg의 [1904:...] 꼴로만 온다. 직결 엔진이 중립 문구로 바꿔 화면에 보인다(docs/vault.md)"),
+];
+
 fn key(tr: &str, kind: Kind, field: &str) -> String {
     format!("{tr} {kind:?} {field}")
 }
@@ -547,15 +552,19 @@ fn every_official_rest_rule_in_the_code_table_is_in_the_spec() {
         })
         .filter(|code| !spec().error_codes.contains(code))
         .collect();
-    assert!(invented.is_empty(), "Official이라 적었지만 공식 오류코드 목록에 없다: {invented:?}");
+    let explained: Vec<u16> = OFFICIAL_RULES_ABSENT_FROM_SPEC.iter().map(|(code, _)| *code).collect();
+    let unexplained: Vec<u16> = invented.iter().copied().filter(|code| !explained.contains(code)).collect();
+    let stale: Vec<u16> = explained.iter().copied().filter(|code| !invented.contains(code)).collect();
+    assert!(unexplained.is_empty(), "Official이라 적었지만 공식 오류코드 목록에 없다(고치거나 이유와 함께 OFFICIAL_RULES_ABSENT_FROM_SPEC에 둔다): {unexplained:?}");
+    assert!(stale.is_empty(), "OFFICIAL_RULES_ABSENT_FROM_SPEC에 있지만 이제 명세에 있거나 표에 없다(지운다): {stale:?}");
 }
 
 #[test]
 fn every_tr_variant_is_covered_by_this_contract() {
-    let market_declared = enum_variants("src/kiwoom/api.rs", "ApiId");
+    let market_declared = enum_variants("../kiwoom-core/src/api_id.rs", "ApiId");
     let market_covered: BTreeSet<String> = samples().iter().map(|sample| sample.api).chain(MARKET_TRS_WITHOUT_REQUEST_TYPE).map(|api| format!("{api:?}")).collect();
     assert_eq!(market_declared, market_covered, "ApiId 변종과 이 시험이 다루는 TR이 다르다. 새 TR은 샘플 요청을 market_samples에 더한다");
-    let trading_declared = enum_variants("src/trading/tr.rs", "TradingApiId");
+    let trading_declared = enum_variants("../kiwoom-core/src/api_id.rs", "TradingApiId");
     let trading_covered: BTreeSet<String> = TRADING_TRS.iter().map(|api| format!("{api:?}")).collect();
     assert_eq!(trading_declared, trading_covered, "TradingApiId 변종과 TRADING_TRS가 다르다");
 }

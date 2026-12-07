@@ -6,8 +6,7 @@ use std::path::Path;
 use arrow_array::{Array, Int64Array, StringArray};
 use domain::StockCode;
 use server::market_source::stream::TradeSide;
-use server::micro_series::is_foreign_broker_name;
-use server::shared_data::micro_minutes::{DayBounds, ProgramMinuteBucket, StockMinuteFolder, parse_hhmmss};
+use server::shared_data::micro_minutes::{DayBounds, ProgramMinuteBucket, StockMinuteFolder, is_foreign_broker_name, parse_hhmmss};
 
 use super::super::daily_micro::{bool_col, int64_col, projected_reader, string_col};
 use super::super::merge::into_io;
@@ -44,6 +43,15 @@ impl RawBucketScope {
                 io::ErrorKind::InvalidData,
                 format!("{}번 버킷 파일에 해시 버킷이 다른 종목이 있다: {} (기대 {})", self.bucket, raw_symbol, expected),
             ));
+        }
+        Ok(())
+    }
+
+    fn verify_symbols(self, symbols: &StringArray) -> io::Result<()> {
+        for row in 0..symbols.len() {
+            if !symbols.is_null(row) {
+                self.verify_symbol(symbols.value(row))?;
+            }
         }
         Ok(())
     }
@@ -129,6 +137,7 @@ fn scan_trades_file(
     for batch in reader {
         let batch = batch.map_err(into_io)?;
         let Some(symbols) = string_col(&batch, SYMBOL_COLUMN) else { continue };
+        scope.verify_symbols(symbols)?;
         let Some(recvs) = int64_col(&batch, RECV_MS_COLUMN) else { continue };
         let Some(times) = string_col(&batch, "f20") else { continue };
         let Some(prices) = int64_col(&batch, "f10") else { continue };
@@ -140,7 +149,6 @@ fn scan_trades_file(
                 continue;
             }
             let raw_symbol = symbols.value(row);
-            scope.verify_symbol(raw_symbol)?;
             if !bounds.contains_ms(recvs.value(row)) {
                 continue;
             }
@@ -184,6 +192,7 @@ fn scan_programs_file(
     for batch in reader {
         let batch = batch.map_err(into_io)?;
         let Some(symbols) = string_col(&batch, SYMBOL_COLUMN) else { continue };
+        scope.verify_symbols(symbols)?;
         let Some(recvs) = int64_col(&batch, RECV_MS_COLUMN) else { continue };
         let Some(times) = string_col(&batch, "f20") else { continue };
         let sell_col = int64_col(&batch, "f204");
@@ -196,7 +205,6 @@ fn scan_programs_file(
                 continue;
             }
             let raw_symbol = symbols.value(row);
-            scope.verify_symbol(raw_symbol)?;
             let recv_ms = recvs.value(row);
             if !bounds.contains_ms(recv_ms) {
                 continue;
@@ -255,6 +263,7 @@ fn scan_brokers_file(
     for batch in reader {
         let batch = batch.map_err(into_io)?;
         let Some(symbols) = string_col(&batch, SYMBOL_COLUMN) else { continue };
+        scope.verify_symbols(symbols)?;
         let Some(recvs) = int64_col(&batch, RECV_MS_COLUMN) else { continue };
         let foreign_col = int64_col(&batch, "f267");
         let sell_names: [Option<&StringArray>; BROKER_RANKS] = std::array::from_fn(|i| string_col(&batch, SELL_NAME_COLS[i]));
@@ -269,7 +278,6 @@ fn scan_brokers_file(
                 continue;
             }
             let raw_symbol = symbols.value(row);
-            scope.verify_symbol(raw_symbol)?;
             let recv_ms = recvs.value(row);
             if !bounds.contains_ms(recv_ms) {
                 continue;

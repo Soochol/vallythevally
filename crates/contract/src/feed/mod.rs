@@ -642,6 +642,7 @@ pub enum FeedRejectReason {
     SubscriptionLimit,
     UnknownSymbol,
     UnsupportedStream,
+    NotCollected,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

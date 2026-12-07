@@ -344,3 +344,74 @@ test("useBookFeed는 connection_limit 끊김 뒤 sub_error를 받으면 downReas
   marketSocket.routeFeeds(null);
   client.clear();
 });
+
+test("useBookFeed는 한가할 때 첫 호가를 rAF 대기 없이 반영하고 같은 프레임 안 연속 갱신은 다음 rAF에 한 번으로 접는다", async () => {
+  const socket = installMockWebSocket(marketSocket);
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) return jsonResponse(makeSnapshot(70_000, 145, 245));
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: 1 });
+    return undefined;
+  });
+
+  const frames = new Map<number, FrameRequestCallback>();
+  let nextFrame = 1;
+  const origRaf = globalThis.requestAnimationFrame;
+  const origCancel = globalThis.cancelAnimationFrame;
+  globalThis.requestAnimationFrame = (cb: FrameRequestCallback) => {
+    const id = nextFrame++;
+    frames.set(id, cb);
+    return id;
+  };
+  globalThis.cancelAnimationFrame = (id: number) => {
+    frames.delete(id);
+  };
+
+  let latest!: BookFeed;
+  let renders = 0;
+  function Probe() {
+    renders += 1;
+    latest = useBookFeed(CODE, "combined", null, true);
+    return null;
+  }
+
+  try {
+    const { client, unmount } = mountWithQuery(<Probe />);
+    await waitFor(() => expect(latest.book.phase).toBe("snapshot"));
+    await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+    const sub = socket.subsOf("book", CODE).at(-1)!;
+    renders = 0;
+
+    await act(async () => {
+      socket.emit({ type: "feed_book", sub, book: makeLive(70_000, 200, 245, 10) });
+      await Promise.resolve();
+    });
+    expect(latest.book.phase).toBe("live");
+    if (latest.book.phase !== "live") throw new Error("live");
+    expect(latest.book.view.totalAsk).toBe(200);
+    expect(renders).toBe(1);
+
+    await act(async () => {
+      socket.emit({ type: "feed_book", sub, book: makeLive(70_000, 201, 245, 11) });
+      socket.emit({ type: "feed_book", sub, book: makeLive(70_000, 202, 245, 12) });
+      socket.emit({ type: "feed_book", sub, book: makeLive(70_000, 203, 245, 13) });
+      await Promise.resolve();
+    });
+    expect(renders).toBe(1);
+    expect(latest.book.view.totalAsk).toBe(200);
+
+    await act(async () => {
+      const pending = [...frames.values()];
+      frames.clear();
+      for (const cb of pending) cb(16.7);
+      await Promise.resolve();
+    });
+    expect(renders).toBe(2);
+    expect(latest.book.view.totalAsk).toBe(203);
+
+    unmount();
+    client.clear();
+  } finally {
+    globalThis.requestAnimationFrame = origRaf;
+    globalThis.cancelAnimationFrame = origCancel;
+  }
+});

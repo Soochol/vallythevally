@@ -59,7 +59,7 @@ test("로그인 실패 4종 reason은 안내 문구를 만들고 URL 질의를 �
 test("키 안내 카드와 공개 시스템 설정은 키움 키 탭 없이 일반 탭으로 열리고 키움 API를 부르지 않는다", async () => {
   const api = stubFetch(({ pathname }) => {
     if (pathname === "/api/collector/access") return { body: { access: "denied" } };
-    if (pathname === "/api/system/kiwoom/keys") return { body: { keys: [], limit: 5, keyFileProblem: null } satisfies KiwoomKeyList };
+    if (pathname === "/api/system/kiwoom/keys") return { body: { keys: [], limit: 5, ipHalt: null, keyFileProblem: null } satisfies KiwoomKeyList };
     return { body: {} };
   });
 
@@ -175,7 +175,7 @@ test("공개 모드에서 401 signed_out 응답은 세션을 로그아웃 상태
   expect(api.callsTo("GET", "/api/rankings-signed-out")).toHaveLength(1);
 });
 
-test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금고 메타가 있으면 4단계 마법사와 출구 IP를 표시한다", async () => {
+test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금고 메타가 있으면 5단계 마법사와 출구 IP를 표시한다", async () => {
   sessionStorage.clear();
   useWizardStore.getState().show();
   const { client, unmount } = renderWithProviders(<PublicSetupWizard />);
@@ -197,7 +197,10 @@ test("PublicSetupWizard는 금고 메타가 없으면 안내만 보이고, 금�
     });
 
     const rendered = renderWithProviders(<PublicSetupWizard />);
-    expect(screen.getByRole("list", { name: "설정 단계" }).querySelectorAll("li")).toHaveLength(4);
+    expect(screen.getByRole("list", { name: "설정 단계" }).querySelectorAll("li")).toHaveLength(5);
+    expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /^키움증권/ }));
+    fireEvent.click(screen.getByRole("button", { name: "다음" }));
     expect(await screen.findByText("203.0.113.24")).toBeTruthy();
     expect(screen.getByText("203.0.113.25")).toBeTruthy();
     expect((screen.getByRole("button", { name: "다음" }) as HTMLButtonElement).disabled).toBe(true);

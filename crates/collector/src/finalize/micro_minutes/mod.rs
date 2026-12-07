@@ -12,9 +12,10 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::thread;
 
 use domain::StockCode;
+use serde::Deserialize;
 use server::shared_data::micro_minutes::{self, DayBounds, MicroMinuteRow, StockMinuteFolder};
 
-use super::complete::{REPLACED_SUFFIX, VerifiedComplete, list_complete_days, read_verified_complete};
+use super::complete::{REPLACED_SUFFIX, list_complete_days, read_verified_complete_json};
 use super::store_dir;
 use crate::fs_util::{ArchiveLock, recover_interrupted_dir_swaps, remove_entries_with_prefix, remove_path_if_exists, swap_directory};
 
@@ -82,12 +83,34 @@ struct WriteJob<'a> {
     buckets: usize,
 }
 
+#[derive(Deserialize)]
+struct MicroMinutesComplete {
+    verify: MicroMinutesVerify,
+    #[serde(default)]
+    stocks: Option<Vec<MicroMinutesStock>>,
+}
+
+#[derive(Deserialize)]
+struct MicroMinutesVerify {
+    #[serde(default)]
+    buckets: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct MicroMinutesStock {
+    code: String,
+    #[serde(default)]
+    registered: bool,
+    #[serde(default)]
+    received: bool,
+}
+
 pub fn write_micro_minutes(data_dir: &Path, shared_dir: &Path, date: u32, threads: usize, buckets: usize) -> io::Result<MicroMinutesReport> {
     write_micro_minutes_with_hook(data_dir, shared_dir, date, threads, buckets, |_| Ok(()))
 }
 
 pub fn write_micro_minutes_day(options: &MicroMinutesDayOptions) -> io::Result<MicroMinutesDayOutcome> {
-    write_micro_minutes_day_with_hook(options, |_| Ok(()))
+    write_micro_minutes_day_with_hooks(options, |_| Ok(()), swap_directory)
 }
 
 fn write_micro_minutes_with_hook(
@@ -98,6 +121,30 @@ fn write_micro_minutes_with_hook(
     buckets: usize,
     on_bucket_written: impl Fn(usize) -> io::Result<()> + Sync,
 ) -> io::Result<MicroMinutesReport> {
+    write_micro_minutes_with_hooks(data_dir, shared_dir, date, threads, buckets, on_bucket_written, swap_directory)
+}
+
+#[cfg(test)]
+fn write_micro_minutes_with_swap_hook(
+    data_dir: &Path,
+    shared_dir: &Path,
+    date: u32,
+    threads: usize,
+    buckets: usize,
+    swap_dir: impl FnOnce(&Path, &Path, &str) -> io::Result<()>,
+) -> io::Result<MicroMinutesReport> {
+    write_micro_minutes_with_hooks(data_dir, shared_dir, date, threads, buckets, |_| Ok(()), swap_dir)
+}
+
+fn write_micro_minutes_with_hooks(
+    data_dir: &Path,
+    shared_dir: &Path,
+    date: u32,
+    threads: usize,
+    buckets: usize,
+    on_bucket_written: impl Fn(usize) -> io::Result<()> + Sync,
+    swap_dir: impl FnOnce(&Path, &Path, &str) -> io::Result<()>,
+) -> io::Result<MicroMinutesReport> {
     let options = MicroMinutesDayOptions {
         data_dir: data_dir.to_path_buf(),
         shared_dir: shared_dir.to_path_buf(),
@@ -106,15 +153,16 @@ fn write_micro_minutes_with_hook(
         buckets,
         overwrite: true,
     };
-    match write_micro_minutes_day_with_hook(&options, on_bucket_written)? {
+    match write_micro_minutes_day_with_hooks(&options, on_bucket_written, swap_dir)? {
         MicroMinutesDayOutcome::Written(report) => Ok(report),
         MicroMinutesDayOutcome::Skipped => unreachable!("overwrite=true는 건너뛰지 않는다"),
     }
 }
 
-fn write_micro_minutes_day_with_hook(
+fn write_micro_minutes_day_with_hooks(
     options: &MicroMinutesDayOptions,
     on_bucket_written: impl Fn(usize) -> io::Result<()> + Sync,
+    swap_dir: impl FnOnce(&Path, &Path, &str) -> io::Result<()>,
 ) -> io::Result<MicroMinutesDayOutcome> {
     if options.buckets == 0 {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "버킷 수는 1 이상이어야 합니다"));
@@ -124,7 +172,7 @@ fn write_micro_minutes_day_with_hook(
     if !day_store.is_dir() {
         return Err(io::Error::new(io::ErrorKind::NotFound, format!("{}가 없다", day_store.display())));
     }
-    let (verified, raw_buckets) = read_micro_minutes_complete(&options.data_dir, options.date)?;
+    let (stocks, raw_buckets) = read_micro_minutes_complete(&options.data_dir, options.date)?;
 
     let root = micro_minutes::root_dir(&options.shared_dir);
     let _lock = acquire_and_clean_root(&root)?;
@@ -143,7 +191,7 @@ fn write_micro_minutes_day_with_hook(
         threads: options.threads,
         buckets: options.buckets,
     };
-    write_micro_minutes_locked(&job, verified, &on_bucket_written).map(MicroMinutesDayOutcome::Written)
+    write_micro_minutes_locked(&job, stocks, &on_bucket_written, swap_dir).map(MicroMinutesDayOutcome::Written)
 }
 
 pub fn backfill_micro_minutes(options: &MicroMinutesRangeOptions) -> io::Result<MicroMinutesBackfillReport> {
@@ -169,7 +217,7 @@ pub fn backfill_micro_minutes(options: &MicroMinutesRangeOptions) -> io::Result<
 
     let mut report = MicroMinutesBackfillReport::default();
     for date in candidates {
-        let (verified, raw_buckets) = match read_micro_minutes_complete(&options.data_dir, date) {
+        let (stocks, raw_buckets) = match read_micro_minutes_complete(&options.data_dir, date) {
             Ok(parsed) => parsed,
             Err(error) => {
                 tracing::warn!(date, %error, "검증 통과한 complete.json이 아니어서 분 요약 백필에서 건너뜁니다");
@@ -205,7 +253,7 @@ pub fn backfill_micro_minutes(options: &MicroMinutesRangeOptions) -> io::Result<
             threads: options.threads,
             buckets: options.buckets,
         };
-        match write_micro_minutes_locked(&job, verified, &|_| Ok(())) {
+        match write_micro_minutes_locked(&job, stocks, &|_| Ok(()), swap_directory) {
             Ok(written) => report.written.push(written),
             Err(error) => report.failed.push((date, error.to_string())),
         }
@@ -220,14 +268,17 @@ fn acquire_and_clean_root(root: &Path) -> io::Result<ArchiveLock> {
     Ok(lock)
 }
 
-fn read_micro_minutes_complete(data_dir: &Path, date: u32) -> io::Result<(VerifiedComplete, usize)> {
-    let verified = read_verified_complete(data_dir, date)?;
+fn read_micro_minutes_complete(data_dir: &Path, date: u32) -> io::Result<(Vec<MicroMinutesStock>, usize)> {
+    let verified: MicroMinutesComplete = read_verified_complete_json(data_dir, date)?;
     let raw_buckets = verified
         .verify
         .buckets
         .filter(|&count| count > 0)
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "complete.json에 유효한 verify.buckets가 없다"))?;
-    Ok((verified, raw_buckets))
+    let Some(stocks) = verified.stocks else {
+        return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 stocks가 없다"));
+    };
+    Ok((stocks, raw_buckets))
 }
 
 fn should_skip_existing_day(day_dir: &Path, overwrite: bool) -> io::Result<bool> {
@@ -247,10 +298,11 @@ fn should_skip_existing_day(day_dir: &Path, overwrite: bool) -> io::Result<bool>
 
 fn write_micro_minutes_locked(
     job: &WriteJob<'_>,
-    verified: VerifiedComplete,
+    stocks: Vec<MicroMinutesStock>,
     on_bucket_written: &(impl Fn(usize) -> io::Result<()> + Sync),
+    swap_dir: impl FnOnce(&Path, &Path, &str) -> io::Result<()>,
 ) -> io::Result<MicroMinutesReport> {
-    let allowed_stocks = collect_allowed_stocks(verified);
+    let allowed_stocks = collect_allowed_stocks(stocks);
     let root = micro_minutes::root_dir(job.shared_dir);
     let date_text = job.date.to_string();
     let tmp_dir = micro_minutes::day_dir(job.shared_dir, &format!(".{date_text}.tmp-{}", std::process::id()));
@@ -261,7 +313,7 @@ fn write_micro_minutes_locked(
     let replaced_prefix = format!("{date_text}{REPLACED_SUFFIX}");
     let stats = match (|| -> io::Result<BuildStats> {
         let stats = build_day_in_tmp(job, &tmp_dir, &allowed_stocks, on_bucket_written)?;
-        swap_directory(&tmp_dir, &final_dir, &replaced_prefix)?;
+        swap_dir(&tmp_dir, &final_dir, &replaced_prefix)?;
         Ok(stats)
     })() {
         Ok(stats) => stats,
@@ -282,9 +334,8 @@ fn write_micro_minutes_locked(
     })
 }
 
-fn collect_allowed_stocks(verified: VerifiedComplete) -> BTreeSet<String> {
-    verified
-        .stocks
+fn collect_allowed_stocks(stocks: Vec<MicroMinutesStock>) -> BTreeSet<String> {
+    stocks
         .into_iter()
         .filter(|stock| stock.registered && stock.received && StockCode::parse(&stock.code).is_ok())
         .map(|stock| stock.code)

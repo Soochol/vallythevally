@@ -494,4 +494,24 @@ describe("ExpectedHistoryStore", () => {
     expect(store.getCallAuction(SAMSUNG, "nxt", kstDayOf(t153100), "nxt_after")).toEqual([]);
     stop();
   });
+
+  test("combined feed tap routes KRX closing call auction instead of hijacking into active NXT VI", () => {
+    const { socket, store, receive } = setup();
+    const stop = socket.subscribeFeed({ symbol: SAMSUNG, kind: "book", venue: "combined" }, () => undefined);
+    const t152500 = kstUnix(DAY1, "15:25:00");
+    const nxtViTrig = kstUnix(DAY1, "15:24:30");
+    receive(HELLO, {
+      type: "vi_update",
+      state: viState(SAMSUNG, { market: "nxt", active: true, triggeredAt: nxtViTrig, releasedAt: null }),
+    });
+    receive({
+      type: "feed_book",
+      sub: "s1",
+      book: { t: t152500, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: { price: 70_800, qty: 250 } },
+    });
+    stop();
+
+    expect(store.getCallAuction(SAMSUNG, "krx", kstDayOf(t152500), "closing")).toEqual([{ t: t152500, price: 70_800, qty: 250 }]);
+    expect(store.get(SAMSUNG, "nxt", nxtViTrig)).toEqual([]);
+  });
 });

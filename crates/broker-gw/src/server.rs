@@ -127,12 +127,15 @@ pub fn spawn_reconciler<L: LeaseTable + 'static, B: BrokerPort + AccountPort + '
 pub fn spawn_ticker<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(gateway: Arc<Gateway<L, B, N>>) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(TICK_INTERVAL);
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
             let ended = gateway.tick();
             if ended > 0 {
                 tracing::info!(ended, "유예가 끝난 테넌트 Actor를 지웠다");
             }
+            let now = || gateway.now.now_ms();
+            crate::cell::keep_beats(&gateway.cell, &now).await;
         }
     })
 }
@@ -263,19 +266,20 @@ async fn accept_keys_inner<L: LeaseTable + 'static, B: BrokerPort + AccountPort 
 
 async fn revoke<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, body: Bytes) -> Response {
     let Some(runner) = gateway.lease_runner.as_ref() else { return StatusCode::NOT_FOUND.into_response() };
-    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), &runner.internal_token) {
+    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), runner.internal_token.expose()) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let Ok(request) = serde_json::from_slice::<contract::accumulate::GatewayRevoke>(&body) else { return StatusCode::BAD_REQUEST.into_response() };
     if gateway.cell.lock().expect("셀 잠금").revoke(request.account) {
         tracing::info!("api 요청으로 테넌트 Actor를 끝냈다");
     }
+    crate::cell::flush_releases(&gateway.cell).await;
     StatusCode::NO_CONTENT.into_response()
 }
 
 async fn accumulate_run<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 'static, N: Now>(State(gateway): State<Arc<Gateway<L, B, N>>>, headers: HeaderMap, body: Bytes) -> Response {
     let Some(runner) = gateway.lease_runner.as_ref() else { return StatusCode::NOT_FOUND.into_response() };
-    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), &runner.internal_token) {
+    if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), runner.internal_token.expose()) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     let Ok(request) = serde_json::from_slice::<contract::accumulate::AccumulateRunRequest>(&body) else { return StatusCode::BAD_REQUEST.into_response() };
@@ -332,6 +336,9 @@ async fn serve_account<L: LeaseTable + 'static, B: BrokerPort + AccountPort + 's
                 let detaching = matches!(request.call, GatewayCall::Detach);
                 let now = || gateway.now.now_ms();
                 let response = crate::desk::handle(&gateway.cell, &gateway.broker, &gateway.socket, gateway.audit.as_ref(), &ctx, request, &now).await;
+                if detaching {
+                    crate::cell::flush_releases(&gateway.cell).await;
+                }
                 if answered.send((response, detaching)).await.is_err() {
                     break;
                 }
