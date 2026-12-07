@@ -32,9 +32,13 @@ test("모으기 페이지는 앱 모드의 레일·바로가기에 있다", () =
   expect(isPageShown("accumulate", false)).toBe(true);
 });
 
-test("모으기 페이지는 공개 모드의 레일·바로가기에서 빠지고 나머지는 그대로다", () => {
-  expect(railPagesFor(true).map((page) => page.id)).toEqual(RAIL_PAGES.map((page) => page.id).filter((id) => id !== "accumulate"));
-  expect(shortcutPagesFor(true).map((page) => page.id)).toEqual(SHORTCUT_PAGES.map((page) => page.id).filter((id) => id !== "accumulate"));
-  expect(isPageShown("accumulate", true)).toBe(false);
-  for (const page of ALL_PAGES.filter((entry) => entry.id !== "accumulate")) expect(isPageShown(page.id, true)).toBe(true);
+test("모으기 페이지는 공개 모드의 웹 브라우저 레일·바로가기에서 빠지고 데스크톱 앱에서는 열린다", () => {
+  expect(railPagesFor(true, false).map((page) => page.id)).toEqual(RAIL_PAGES.map((page) => page.id).filter((id) => id !== "accumulate"));
+  expect(shortcutPagesFor(true, false).map((page) => page.id)).toEqual(SHORTCUT_PAGES.map((page) => page.id).filter((id) => id !== "accumulate"));
+  expect(isPageShown("accumulate", true, false)).toBe(false);
+  for (const page of ALL_PAGES.filter((entry) => entry.id !== "accumulate")) expect(isPageShown(page.id, true, false)).toBe(true);
+
+  expect(railPagesFor(true, true)).toEqual(RAIL_PAGES);
+  expect(shortcutPagesFor(true, true)).toEqual(SHORTCUT_PAGES);
+  expect(isPageShown("accumulate", true, true)).toBe(true);
 });
