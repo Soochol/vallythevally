@@ -49,6 +49,7 @@ export type AppToWorker =
   | { readonly type: "order_switch"; readonly id: number; readonly signed: SignedOrderSwitch }
   | { readonly type: "order_ledger_heard"; readonly version: number }
   | { readonly type: "query"; readonly id: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
+  | { readonly type: "accumulate"; readonly id: number; readonly action: string; readonly payload?: unknown }
   | { readonly type: "public_ip"; readonly id: number }
   | { readonly type: "bye" };
 
@@ -63,6 +64,8 @@ export type WorkerToApp =
   | { readonly type: "order_event"; readonly event: DeskEvent }
   | { readonly type: "order_result"; readonly id: number; readonly key: string; readonly outcome: GatewayOutcome; readonly text?: string; readonly timing?: OrderTiming }
   | { readonly type: "query_result"; readonly id: number; readonly outcome: GatewayOutcome }
+  | { readonly type: "accumulate_result"; readonly id: number; readonly payload: unknown }
+  | { readonly type: "accumulate_event"; readonly event: unknown }
   | { readonly type: "public_ip"; readonly id: number; readonly ip: string }
   | { readonly type: "done"; readonly id: number }
   | { readonly type: "failed"; readonly id: number; readonly code: VaultFailure }
@@ -70,11 +73,13 @@ export type WorkerToApp =
 
 export const APP_EVENT_TYPES: readonly string[] = ["key", "key_account", "seats", "session"];
 
+const ACCUMULATE_ACTION = /^[a-z0-9_.-]{1,64}$/;
+
 export type ParsedAppPortMessage = AppToWorker | { readonly type: "unknown"; readonly id: number };
 
 export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
-  const { type, id, command, order, tClick, signed, target, query, version } = raw as Record<string, unknown>;
+  const { type, id, command, order, tClick, signed, target, query, version, action, payload } = raw as Record<string, unknown>;
   if (type === "bye") return { type: "bye" };
   if (type === "order_ledger_heard") return typeof version === "number" && Number.isSafeInteger(version) && version >= 0 ? { type: "order_ledger_heard", version } : null;
   const hasId = typeof id === "number" && Number.isSafeInteger(id);
@@ -99,6 +104,10 @@ export function parseAppPortMessage(raw: unknown): ParsedAppPortMessage | null {
     const parsedTarget = parseAccountTarget(target);
     const parsedQuery = parseAccountQuery(query);
     return parsedTarget && parsedQuery ? { type: "query", id, target: parsedTarget, query: parsedQuery } : { type: "unknown", id };
+  }
+  if (type === "accumulate") {
+    if (typeof action !== "string" || !ACCUMULATE_ACTION.test(action)) return { type: "unknown", id };
+    return payload === undefined ? { type: "accumulate", id, action } : { type: "accumulate", id, action, payload };
   }
   if (type === "public_ip") return { type: "public_ip", id };
   return { type: "unknown", id };

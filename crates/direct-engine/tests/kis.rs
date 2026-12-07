@@ -502,3 +502,36 @@ fn two_kis_keys_have_independent_rate_limit_windows() {
     assert!(calls(&rig.command(Command::PlaceOrder { key: idem("k1-over"), command: kis_place(account_dashed(), 1) })).is_empty());
     assert_eq!(calls(&rig.command(Command::PlaceOrder { key: idem("k2-0"), command: kis_place(acc2, 1) })).len(), 1);
 }
+
+#[test]
+fn kis_key_disabled_before_add_key_waits_for_enable_before_issuing_token() {
+    let mut rig = Rig::with_kis(true);
+    let pre = rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: true });
+    assert!(calls(&pre).is_empty());
+    let added = rig.command(Command::AddKey { id: key_id(1), key: kis_key(Some("fakeuser")) });
+    assert!(calls(&added).is_empty(), "claimFirst·쓰지 않기 한투 키는 add_key 때 토큰을 발급하지 않는다");
+    assert!(events(&added).contains(&&EngineEvent::Key { key: key_id(1), view: KeyView::Disabled }));
+
+    let enabled = rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: false });
+    assert_eq!(calls(&enabled).len(), 1);
+    assert_eq!(calls(&enabled)[0].path, "/oauth2/tokenP");
+}
+
+#[test]
+fn kis_set_key_disabled_false_keeps_issuing_or_authed_key_alive() {
+    let mut issuing = Rig::with_kis(true);
+    let added = issuing.command(Command::AddKey { id: key_id(1), key: kis_key(None) });
+    let token_call = calls(&added)[0].id;
+    let redundant_enable = issuing.command(Command::SetKeyDisabled { id: key_id(1), disabled: false });
+    assert!(events(&redundant_enable).is_empty());
+    issuing.reply(token_call, answer(KIS_TOKEN_OK));
+    let queried = issuing.command(Command::QueryAccount { request: 1, target: target(account_dashed()), query: AccountQuery::Balance });
+    assert_eq!(calls(&queried).len(), 1);
+
+    let mut live = Rig::live();
+    let noop = live.command(Command::SetKeyDisabled { id: key_id(1), disabled: false });
+    assert!(!noop.contains(&Output::WsClose { key: key_id(1) }));
+    assert!(!events(&noop).contains(&&EngineEvent::Key { key: key_id(1), view: KeyView::Waiting }));
+    let queried_live = live.command(Command::QueryAccount { request: 2, target: target(account_dashed()), query: AccountQuery::Balance });
+    assert_eq!(calls(&queried_live).len(), 1);
+}

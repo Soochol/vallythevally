@@ -44,7 +44,7 @@ export interface MeasureBuffer {
   readonly orders: OrderMeasureEntry[];
 }
 
-const WORKER_ROUTED_REPLIES: ReadonlySet<string> = new Set(["query_result", "order_result", "order_event", "done", "failed"]);
+const WORKER_ROUTED_REPLIES: ReadonlySet<string> = new Set(["query_result", "order_result", "order_event", "accumulate_result", "accumulate_event", "done", "failed"]);
 const FRAME_ROUTED_REPLIES: ReadonlySet<string> = new Set(["public_ip", "failed"]);
 
 export interface WorkerPort {
