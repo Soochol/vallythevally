@@ -865,8 +865,10 @@ test.describe("1280×900 컨빅션 레이더 v2", () => {
       ["editorial-dark", "dark"],
       ["editorial-light", "light"],
     ] as const) {
-      await page.evaluate((value) => localStorage.setItem("vally.theme", value), theme);
-      await page.goto("/etf");
+      if (theme !== "editorial-dark") {
+        await page.evaluate((value) => localStorage.setItem("vally.theme", value), theme);
+        await page.reload();
+      }
       await expect(page.locator("html")).toHaveAttribute("data-theme", expectedMode);
       const radarSection = page.getByRole("region", { name: "컨빅션 버블 레이더" });
       await expect(radarSection.locator(".etf-radar-label").first()).toBeVisible();

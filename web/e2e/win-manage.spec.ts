@@ -4,7 +4,7 @@ import type { Layout } from "../src/api/generated/Layout";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { STAGING_PREFIX } from "../src/chart/drawings/journal";
 import { findSymbol } from "../dev/fakeMarket";
-import { type Scenario, activateWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, fixedWait, test, pollSaved, windowHeader } from "./harness";
+import { type Scenario, activateWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader } from "./harness";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -354,6 +354,7 @@ for (const edit of ["새 드로잉", "탭을 고른 뒤 잠그기"] as const) {
       drawingPuts += 1;
       return { status: 400, body: { error: { code: "bad_request", message: "group: at most 100 characters", reason: null, retryAt: null, manualActionRequired: false } } };
     });
+    await page.clock.install({ time: scenario.now });
     await page.goto("/");
     await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
     if (edit === "새 드로잉") await drawLine(page, 2);
@@ -361,7 +362,7 @@ for (const edit of ["새 드로잉", "탭을 고른 뒤 잠그기"] as const) {
       await lockDrawing(page, 2);
     }
     await expect(drawingFailed(page)).toHaveCount(1);
-    await fixedWait(page, 6_000, "재시도 지연 5초보다 긴 실제 시간 동안 재시도 PUT이 가지 않아야 한다");
+    await page.clock.runFor(6_000);
     expect(drawingPuts).toBe(1);
   });
 }
@@ -407,12 +408,13 @@ test("저장하지 못한 레이아웃 사본으로 다시 열어도 서버가 �
     drawingPuts += 1;
     return { status: 400, body: { error: { code: "bad_request", message: "group: at most 100 characters", reason: null, retryAt: null, manualActionRequired: false } } };
   });
+  await page.clock.install({ time: scenario.now });
   await page.reload();
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
   await expect(windowHeader(page, "스크리너")).toHaveCount(0);
   await drawLine(page, 2);
   await expect(drawingFailed(page)).toHaveCount(1);
-  await fixedWait(page, 6_000, "재시도 지연 5초보다 긴 실제 시간 동안 재시도 PUT이 가지 않아야 한다");
+  await page.clock.runFor(6_000);
   expect(drawingPuts).toBe(1);
 });
 

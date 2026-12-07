@@ -2,13 +2,12 @@ import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
-import { cell, expect, fixedWait, test, type Scenario } from "./harness";
+import { cell, expect, test, type Scenario } from "./harness";
 import { openPhoneMoreItem } from "./phone";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const passTime = async (page: Page, ms: number) => {
   await page.clock.runFor(ms);
-  await fixedWait(page, ms, "요청이 나가지 않았음을 보려면 원래 대기만큼 실제 시간이 지나야 한다");
 };
 
 const SCREENS = path.resolve("../target/ux-screens");

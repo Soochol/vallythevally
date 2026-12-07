@@ -120,7 +120,9 @@ test("막대 불투명도는 막대 색의 알파로 저장·복원된다", asyn
   await expect(opacitySlider(page)).toHaveValue("38");
   await expect(popover(page).getByText("38%", { exact: true })).toBeVisible();
   await opacitySlider(page).focus();
-  for (let i = 0; i < 42; i++) await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(opacitySlider(page)).toHaveValue("39");
+  await opacitySlider(page).fill("80");
   await expect(opacitySlider(page)).toHaveValue("80");
   await expect(popover(page).getByText("80%", { exact: true })).toBeVisible();
   await expect.poll(() => volumeBars(page).then((bars) => bars?.alphas)).toEqual([0.8]);

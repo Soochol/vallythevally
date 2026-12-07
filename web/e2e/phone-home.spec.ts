@@ -124,7 +124,7 @@ test("코스피와 코스닥 지수 카드를 누르면 해당 지수의 종목 
   await expect(page).toHaveURL(/screen=stock/);
   await expect(page).toHaveURL(/code=IDX%3A001|code=IDX:001/);
 
-  await page.goto("/?tab=home");
+  await page.goBack();
   await expect(home.locator("[data-index-id='kosdaq']")).toContainText("850.50");
   await home.locator("[data-index-id='kosdaq']").click();
   await expect(page).toHaveURL(/screen=stock/);
@@ -183,11 +183,13 @@ test("관심종목 5개에서 다축 교차 신호 상위 3종목만 뽑고, 종
   await expect(page).toHaveURL(/screen=stock/);
   await expect(page).toHaveURL(/code=000660/);
 
-  await page.goto("/?tab=home");
+  await page.goBack();
+  await expect(home).toBeVisible();
   await home.getByRole("button", { name: "전체", exact: true }).click();
   await expect(page).toHaveURL(/tab=watch/);
 
-  await page.goto("/?tab=home");
+  await page.goBack();
+  await expect(home).toBeVisible();
   await home.getByRole("button", { name: "히트맵", exact: true }).click();
   await expect(page).toHaveURL(/\/heatmap/);
 });
