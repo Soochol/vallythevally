@@ -6,7 +6,7 @@ use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
 
-use super::complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, read_complete_record};
+use super::complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, read_complete_json};
 use super::raw_files::RawFiles;
 use super::{VERIFY_FILE_NAME, store_dir};
 use crate::args::Arguments;
@@ -132,6 +132,21 @@ struct LogLine<'a> {
 }
 
 #[derive(Deserialize)]
+struct CompleteMarker {
+    #[serde(default)]
+    format_version: Option<u32>,
+    #[serde(default)]
+    verify: Option<CompleteVerify>,
+    #[serde(default)]
+    raw_files: Option<RawFiles>,
+}
+
+#[derive(Deserialize)]
+struct CompleteVerify {
+    passed: bool,
+}
+
+#[derive(Deserialize)]
 struct VerifyLines {
     passed: Option<bool>,
     lines: Option<LinesField>,
@@ -253,7 +268,7 @@ fn raw_state(data_dir: &Path, date: u32, recorded: Option<RawFiles>) -> RawState
 
 pub fn read_day_facts(data_dir: &Path, date: u32) -> DayFacts {
     let folder = store_dir(data_dir, date);
-    let (complete, recorded_raw) = match read_complete_record(&folder) {
+    let (complete, recorded_raw) = match read_complete_json::<CompleteMarker>(&folder) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => (CompleteState::Missing, None),
         Err(_) => (CompleteState::Unreadable, None),
         Ok(record) if record.format_version.is_some_and(|version| version != COMPLETE_FORMAT_VERSION) => (CompleteState::Unreadable, None),
