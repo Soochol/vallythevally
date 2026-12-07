@@ -8,16 +8,19 @@ use crate::args::{ArgSpec, Arguments};
 use crate::finalize::{ManifestOutcome, check_manifest, fill_manifest, list_complete_days, require_sealed, store_dir};
 use crate::fs_util::ArchiveLock;
 
+mod alerts;
 mod mover;
 mod r2;
 mod upload;
 
+pub use alerts::{FailureKey, FailureKind};
 pub use mover::{DEFAULT_KEEP_DAYS, MoveReport, move_sealed_days};
-pub use r2::{ObjectDigest, R2Bucket};
-pub use upload::{UploadReport, upload_sealed_days};
+pub use r2::{ObjectDigest, R2Bucket, R2Error};
+pub use upload::{DayFailure, UploadReport, upload_sealed_days};
 
 pub const WARM_DIR_VARIABLE: &str = "VALLY_WARM_DIR";
 pub const R2_CONFIG_VARIABLE: &str = "VALLY_WARM_R2_CONFIG";
+pub const ALERT_COMMAND_VARIABLE: &str = "VALLY_WARM_ALERT_COMMAND";
 const PLACEMENT_LOCK_FOLDER: &str = "placement";
 
 const USAGE: &str = "사용법: collector warm <manifest|verify> [--data <폴더>] [--date YYYYMMDD]\n       collector warm move [--data <폴더>] [--warm <보관 뿌리>] [--keep-days N]\n       collector warm upload [--data <폴더>] [--config <R2 설정 파일>] [--date YYYYMMDD]";
@@ -139,7 +142,7 @@ fn run_upload(raw_arguments: &[String]) -> ExitCode {
         Ok(bucket) => bucket.flatten(),
         Err(error) => {
             eprintln!("warm: R2 설정을 읽을 수 없습니다: {error}");
-            return ExitCode::FAILURE;
+            return setup_failed(&arguments.data_dir());
         }
     };
     let Some(bucket) = bucket else {
@@ -152,19 +155,34 @@ fn run_upload(raw_arguments: &[String]) -> ExitCode {
         .and_then(|runtime| runtime.block_on(upload_sealed_days(&arguments.data_dir(), &bucket, only)));
     match outcome {
         Ok(report) => {
-            for (date, detail) in &report.failed {
-                eprintln!("warm: {date} 올리지 못했습니다: {detail}");
+            for failure in &report.failed {
+                eprintln!("warm: {} 올리지 못했습니다: {}", failure.date, failure.detail);
             }
             if let Some(warm) = &report.unreachable_warm_root {
                 eprintln!("warm: 보관 뿌리 {}에 닿지 않아 옮긴 날은 올리지 못했습니다", warm.display());
             }
             println!("warm: {}일 올림, {}일 실패", report.uploaded.len(), report.failed.len());
+            let data_dir = arguments.data_dir();
+            let destination = bucket.destination();
+            notify(&data_dir, &report.failing(), |date| upload::is_uploaded(&data_dir, date, &destination));
             exit_of(report.failed.len() + usize::from(report.unreachable_warm_root.is_some()))
         }
         Err(error) => {
             eprintln!("warm: 올릴 수 없습니다: {error}");
-            ExitCode::FAILURE
+            setup_failed(&arguments.data_dir())
         }
+    }
+}
+
+fn setup_failed(data_dir: &Path) -> ExitCode {
+    notify(data_dir, &BTreeSet::from([FailureKey { kind: FailureKind::Setup, date: None }]), |_| false);
+    ExitCode::FAILURE
+}
+
+fn notify(data_dir: &Path, failing: &BTreeSet<FailureKey>, resolved: impl Fn(u32) -> bool) {
+    let sender = std::env::var_os(ALERT_COMMAND_VARIABLE).map(PathBuf::from).filter(|path| !path.as_os_str().is_empty());
+    if let Err(error) = alerts::settle(&upload::receipt_folder(data_dir), sender.as_deref(), failing, resolved) {
+        eprintln!("warm: 알림을 보내거나 기록하지 못했습니다: {error}");
     }
 }
 

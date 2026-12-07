@@ -17,6 +17,7 @@ store/<YYYYMMDD>.old-<시각>/ 다시 정리하는 중 잠깐 있는 옛 폴더.
 store/prune.log.jsonl        원문 지우기 기록(아래 "원문 지우기")
 store/warm.json              보관 뿌리 표지(아래 "보관 뿌리 표지")
 store/uploads/<YYYYMMDD>.json R2 올림 기록(아래 "R2 객체와 올림 기록")
+store/uploads/alerted.json   이미 알린 올리기 실패(날짜, 종류)
 store/placement/.lock        옮기기와 올리기가 같은 날을 동시에 다루지 않게 하는 잠금
 ```
 

@@ -4,6 +4,7 @@ Description=Vally 봉인일 R2 올리기 (collector warm upload)
 [Service]
 Type=oneshot
 Environment=VALLY_WARM_R2_CONFIG=%h/.config/vally/warm-r2
+Environment=VALLY_WARM_ALERT_COMMAND=%h/.local/bin/vally-collector-alert-telegram
 Environment=RUST_LOG=info
 EnvironmentFile=-%h/.config/vally/warm.env
 WorkingDirectory=%h
@@ -11,4 +12,4 @@ Nice=10
 IOSchedulingClass=idle
 ExecStart=-%h/.local/bin/collector warm manifest --data %h/vally-data/hoga
 ExecStart=%h/.local/bin/collector warm upload --data %h/vally-data/hoga
-ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then rm -f %t/vally-warm-upload.failed; elif [ ! -e %t/vally-warm-upload.failed ]; then : > %t/vally-warm-upload.failed; exec %h/.local/bin/vally-collector-alert-telegram "[P2 주의] vally-warm-upload 실패 | 봉인일을 R2에 올리지 못했습니다 | 조치: journalctl --user -u vally-warm-upload -n 50"; fi'
+ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ] || [ "$EXIT_STATUS" = 1 ]; then rm -f %t/vally-warm-upload.crashed; elif [ ! -e %t/vally-warm-upload.crashed ]; then : > %t/vally-warm-upload.crashed; exec %h/.local/bin/vally-collector-alert-telegram "[P2 주의] vally-warm-upload 비정상 종료 | 올리기 명령이 끝까지 돌지 못했습니다 | 조치: journalctl --user -u vally-warm-upload -n 50"; fi'

@@ -12,7 +12,7 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use tokio::sync::Semaphore;
 use collector::finalize::{fill_manifest, store_dir};
-use collector::warm::{R2_CONFIG_VARIABLE, R2Bucket, UploadReport, move_sealed_days, upload_sealed_days};
+use collector::warm::{ALERT_COMMAND_VARIABLE, FailureKind, R2_CONFIG_VARIABLE, R2Bucket, UploadReport, move_sealed_days, upload_sealed_days};
 use serde_json::json;
 use server::collected_store::warm::WARM_ROOT_MARK_FILE_NAME;
 use sha2::{Digest, Sha256};
@@ -173,7 +173,11 @@ fn write_config(path: &Path, text: &str, mode: u32) {
 }
 
 fn failed_days(report: &UploadReport) -> Vec<u32> {
-    report.failed.iter().map(|(date, _)| *date).collect()
+    report.failed.iter().map(|failure| failure.date).collect()
+}
+
+fn failed_kinds(report: &UploadReport) -> Vec<FailureKind> {
+    report.failed.iter().map(|failure| failure.kind).collect()
 }
 
 #[tokio::test]
@@ -232,7 +236,7 @@ async fn an_object_with_other_content_fails_the_day_and_is_left_as_it_is() {
 
     let report = site.upload(&r2).await;
 
-    assert_eq!(failed_days(&report), [NEW]);
+    assert_eq!((failed_days(&report), failed_kinds(&report)), (vec![NEW], vec![FailureKind::OverwriteRefused]));
     assert_eq!(r2.remote().objects[&object("sealed", NEW, FILES[1])], b"someone else");
     assert!(!r2.remote().objects.contains_key(&object("sealed", NEW, "manifest.json")));
     assert!(!site.receipt(NEW).exists());
@@ -246,13 +250,13 @@ async fn a_day_sealed_again_with_other_content_adds_nothing_to_the_uploaded_one(
     fs::remove_dir_all(store_dir(site.data.path(), NEW)).unwrap();
     seal(site.data.path(), NEW, "rewritten");
     let before = r2.remote().objects.clone();
-    let puts = r2.put_order().len();
+    let requests = r2.remote().requests.len();
 
     let report = site.upload(&r2).await;
 
-    assert_eq!(failed_days(&report), [NEW]);
+    assert_eq!((failed_days(&report), failed_kinds(&report)), (vec![NEW], vec![FailureKind::OverwriteRefused]));
     assert_eq!(r2.remote().objects, before);
-    assert_eq!(r2.put_order().len(), puts);
+    assert_eq!(r2.remote().requests.len(), requests + 1);
 }
 
 #[tokio::test]
@@ -266,8 +270,8 @@ async fn a_day_that_no_longer_matches_its_manifest_sends_nothing() {
 
     let report = site.upload(&r2).await;
 
-    assert_eq!(failed_days(&report), [NEW]);
-    assert!(r2.remote().requests.is_empty());
+    assert_eq!((failed_days(&report), failed_kinds(&report)), (vec![NEW], vec![FailureKind::LocalDay]));
+    assert_eq!(r2.put_order(), Vec::<String>::new());
 }
 
 #[tokio::test]
@@ -296,7 +300,8 @@ async fn passing_errors_are_retried_and_a_lasting_one_does_not_stop_the_other_da
     let report = site.upload(&r2).await;
 
     assert_eq!((report.uploaded.clone(), failed_days(&report)), (vec![NEW], vec![OLD]));
-    assert!(report.failed[0].1.contains("HTTP 500 Injected"), "{}", report.failed[0].1);
+    assert_eq!(failed_kinds(&report), [FailureKind::Unavailable]);
+    assert!(report.failed[0].detail.contains("HTTP 500 Injected"), "{}", report.failed[0].detail);
     assert!(r2.remote().failures.is_empty());
     let retried = site.upload(&r2).await;
     assert_eq!((retried.uploaded, retried.failed), (vec![OLD], Vec::new()));
@@ -310,7 +315,7 @@ async fn a_refused_request_is_not_retried() {
 
     let report = site.upload(&r2).await;
 
-    assert_eq!(failed_days(&report), [NEW]);
+    assert_eq!((failed_days(&report), failed_kinds(&report)), (vec![NEW], vec![FailureKind::Rejected]));
     assert_eq!(r2.remote().requests.len(), 1);
 }
 
@@ -427,26 +432,132 @@ async fn the_command_does_nothing_until_a_config_file_exists() {
 }
 
 #[test]
-fn the_unit_alerts_once_until_a_run_succeeds_again() {
+fn the_unit_speaks_only_for_runs_the_command_could_not_finish() {
     let unit = include_str!("../../../deploy/systemd/vally-warm-upload.service");
     let script = unit.lines().find_map(|line| line.strip_prefix("ExecStopPost=/bin/sh -c '")).unwrap().strip_suffix('\'').unwrap();
     let home = tempdir().unwrap();
-    let alerts = home.path().join("alerts");
-    let sender = home.path().join(".local/bin/vally-collector-alert-telegram");
-    fs::create_dir_all(sender.parent().unwrap()).unwrap();
-    write_config(&sender, &format!("#!/bin/sh\necho \"$1\" >> {}\n", alerts.display()), 0o700);
+    let alerts = Alerts::at(&home.path().join(".local/bin/vally-collector-alert-telegram"));
     let script = script.replace("%t", home.path().to_str().unwrap()).replace("%h", home.path().to_str().unwrap());
 
-    let sent: Vec<usize> = ["success", "exit-code", "exit-code", "success", "timeout"]
+    let runs = [("success", "0"), ("exit-code", "1"), ("signal", "KILL"), ("exit-code", "101"), ("exit-code", "1"), ("timeout", "TERM")];
+    let sent: Vec<usize> = runs
         .into_iter()
-        .map(|result| {
-            let status = std::process::Command::new("/bin/sh").args(["-c", &script]).env("SERVICE_RESULT", result).status().unwrap();
-            assert!(status.success(), "{result}");
-            fs::read_to_string(&alerts).map_or(0, |text| text.lines().count())
+        .map(|(result, exit)| {
+            let status = std::process::Command::new("/bin/sh").args(["-c", &script]).env("SERVICE_RESULT", result).env("EXIT_STATUS", exit).status().unwrap();
+            assert!(status.success(), "{result} {exit}");
+            alerts.sent().len()
         })
         .collect();
 
-    assert_eq!(sent, [0, 1, 1, 1, 2]);
+    assert_eq!(sent, [0, 0, 1, 1, 1, 2]);
+}
+
+struct Alerts {
+    sender: PathBuf,
+    log: PathBuf,
+}
+
+impl Alerts {
+    fn at(sender: &Path) -> Alerts {
+        let log = sender.with_extension("log");
+        fs::create_dir_all(sender.parent().unwrap()).unwrap();
+        write_config(sender, &format!("#!/bin/sh\necho \"$1\" >> {}\n", log.display()), 0o700);
+        Alerts { sender: sender.to_path_buf(), log }
+    }
+
+    fn sent(&self) -> Vec<String> {
+        fs::read_to_string(&self.log).map_or_else(|_| Vec::new(), |text| text.lines().map(str::to_string).collect())
+    }
+
+    async fn run(&self, site: &Site, config: &Path) -> Vec<String> {
+        let before = self.sent().len();
+        tokio::process::Command::new(env!("CARGO_BIN_EXE_collector"))
+            .args(["warm", "upload", "--data"])
+            .arg(site.data.path())
+            .env(R2_CONFIG_VARIABLE, config)
+            .env(ALERT_COMMAND_VARIABLE, &self.sender)
+            .output()
+            .await
+            .unwrap();
+        self.sent().split_off(before)
+    }
+}
+
+fn damage(site: &Site, date: u32) -> Vec<u8> {
+    let file = store_dir(site.data.path(), date).join(FILES[0]);
+    let original = fs::read(&file).unwrap();
+    let mut damaged = original.clone();
+    damaged[0] ^= 1;
+    fs::write(&file, damaged).unwrap();
+    original
+}
+
+#[tokio::test]
+async fn a_day_that_keeps_failing_does_not_silence_other_days_or_other_kinds() {
+    let site = Site::with_days(&[OLD]);
+    let r2 = FakeR2::start().await;
+    let config = r2.config(site.config.path(), "sealed");
+    let alerts = Alerts::at(&site.config.path().join("alert"));
+    let original = damage(&site, OLD);
+
+    let first = alerts.run(&site, &config).await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].contains("날짜 폴더·디스크 문제: 20261110"), "{first:?}");
+    assert_eq!(alerts.run(&site, &config).await, Vec::<String>::new());
+
+    seal(site.data.path(), NEW, "rows");
+    damage(&site, NEW);
+    let another_day = alerts.run(&site, &config).await;
+    assert!(another_day.len() == 1 && another_day[0].contains("20261111") && !another_day[0].contains("20261110"), "{another_day:?}");
+
+    fs::write(store_dir(site.data.path(), OLD).join(FILES[0]), &original).unwrap();
+    r2.remote().failures.push_back((format!("{OLD}/manifest.json"), StatusCode::FORBIDDEN));
+    let another_kind = alerts.run(&site, &config).await;
+    assert!(another_kind.len() == 1 && another_kind[0].contains("R2가 요청을 거절: 20261110"), "{another_kind:?}");
+}
+
+#[tokio::test]
+async fn a_day_sealed_again_is_reported_once_as_a_refused_overwrite_and_again_only_after_it_was_resolved() {
+    let site = Site::with_days(&[NEW]);
+    let r2 = FakeR2::start().await;
+    let config = r2.config(site.config.path(), "sealed");
+    let alerts = Alerts::at(&site.config.path().join("alert"));
+    assert_eq!(alerts.run(&site, &config).await, Vec::<String>::new());
+    let uploaded = store_dir(site.data.path(), NEW);
+    let kept = site.config.path().join("kept");
+    fs::rename(&uploaded, &kept).unwrap();
+    seal(site.data.path(), NEW, "rewritten");
+
+    let refused = alerts.run(&site, &config).await;
+    assert!(refused.len() == 1 && refused[0].contains("덮어쓰기 거부") && refused[0].contains("20261111"), "{refused:?}");
+    assert_eq!(alerts.run(&site, &config).await, Vec::<String>::new());
+
+    let rewritten = site.config.path().join("rewritten");
+    fs::rename(&uploaded, &rewritten).unwrap();
+    fs::rename(&kept, &uploaded).unwrap();
+    assert_eq!(alerts.run(&site, &config).await, Vec::<String>::new());
+    fs::rename(&uploaded, &kept).unwrap();
+    fs::rename(&rewritten, &uploaded).unwrap();
+    assert_eq!(alerts.run(&site, &config).await.len(), 1);
+}
+
+#[tokio::test]
+async fn an_alert_that_could_not_be_sent_is_tried_again_and_setup_failures_are_reported_once() {
+    let site = Site::with_days(&[NEW]);
+    let r2 = FakeR2::start().await;
+    let config = r2.config(site.config.path(), "sealed");
+    let alerts = Alerts::at(&site.config.path().join("alert"));
+    damage(&site, NEW);
+
+    write_config(&alerts.sender, "#!/bin/sh\nexit 1\n", 0o700);
+    assert_eq!(alerts.run(&site, &config).await, Vec::<String>::new());
+    let alerts = Alerts::at(&alerts.sender);
+    assert_eq!(alerts.run(&site, &config).await.len(), 1);
+
+    write_config(&config, "endpoint=nothing\n", 0o600);
+    let setup = alerts.run(&site, &config).await;
+    assert!(setup.len() == 1 && setup[0].contains("설정·실행 오류"), "{setup:?}");
+    assert_eq!(alerts.run(&site, &config).await, Vec::<String>::new());
 }
 
 #[tokio::test]

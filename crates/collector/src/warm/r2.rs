@@ -1,4 +1,4 @@
-use std::fmt::Write as _;
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -40,6 +40,22 @@ pub struct ObjectDigest {
     pub bytes: u64,
     pub sha256: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum R2Error {
+    Rejected(String),
+    Unavailable(String),
+}
+
+impl fmt::Display for R2Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            R2Error::Rejected(detail) | R2Error::Unavailable(detail) => formatter.write_str(detail),
+        }
+    }
+}
+
+impl std::error::Error for R2Error {}
 
 enum Attempt<T> {
     Done(T),
@@ -91,7 +107,7 @@ impl R2Bucket {
         sha256_hex(format!("{}{}", self.endpoint, self.bucket).as_bytes())
     }
 
-    pub async fn put_if_absent(&self, key: &str, body: Vec<u8>, sha256: &str) -> io::Result<()> {
+    pub async fn put_if_absent(&self, key: &str, body: Vec<u8>, sha256: &str) -> Result<(), R2Error> {
         self.with_retries("PUT", key, async || {
             let response = match self.request(Method::PUT, key, sha256, Some("*")).body(body.clone()).send().await {
                 Ok(response) => response,
@@ -106,7 +122,7 @@ impl R2Bucket {
         .await
     }
 
-    pub async fn digest_of(&self, key: &str) -> io::Result<Option<ObjectDigest>> {
+    pub async fn digest_of(&self, key: &str) -> Result<Option<ObjectDigest>, R2Error> {
         self.with_retries("GET", key, async || {
             let mut response = match self.request(Method::GET, key, EMPTY_SHA256, None).send().await {
                 Ok(response) => response,
@@ -134,14 +150,14 @@ impl R2Bucket {
         .await
     }
 
-    async fn with_retries<T>(&self, method: &str, key: &str, attempt: impl AsyncFn() -> Attempt<T>) -> io::Result<T> {
-        let failed = |detail: String| io::Error::other(format!("{method} {key}: {detail}"));
+    async fn with_retries<T>(&self, method: &str, key: &str, attempt: impl AsyncFn() -> Attempt<T>) -> Result<T, R2Error> {
+        let described = |detail: String| format!("{method} {key}: {detail}");
         let mut tried = 1;
         loop {
             match attempt().await {
                 Attempt::Done(value) => return Ok(value),
-                Attempt::Fail(detail) => return Err(failed(detail)),
-                Attempt::Retry(detail) if tried == ATTEMPTS => return Err(failed(detail)),
+                Attempt::Fail(detail) => return Err(R2Error::Rejected(described(detail))),
+                Attempt::Retry(detail) if tried == ATTEMPTS => return Err(R2Error::Unavailable(described(detail))),
                 Attempt::Retry(_) => tokio::time::sleep(self.retry_pause * tried).await,
             }
             tried += 1;
