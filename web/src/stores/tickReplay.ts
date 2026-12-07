@@ -152,7 +152,7 @@ function initialControl(start: TickReplayStart, prefs: ReplayPlaybackPrefs): Rep
   const activeSecond = start.kind === "atSec" ? Math.max(0, Math.floor(start.sec)) : PREMARKET_START_MIN * 60;
   return {
     playing: false,
-    buffering: true,
+    buffering: false,
     mode: playbackModeFromPrefs(prefs),
     activeSecond,
     loadedSpanCount: 0,
@@ -175,14 +175,25 @@ function sameHistoryEdge(a: HistoryEdge, b: HistoryEdge): boolean {
 }
 
 function sameLoad(a: TickReplayLoadState, b: TickReplayLoadState): boolean {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === "empty" && b.kind === "empty") {
-    return sameHistoryEdge(a.edge, b.edge) && sameHistoryEdge(a.programEdge, b.programEdge);
+  switch (a.kind) {
+    case "loading":
+      return b.kind === "loading";
+    case "ready":
+      return b.kind === "ready";
+    case "empty":
+      return (
+        b.kind === "empty"
+        && sameHistoryEdge(a.edge, b.edge)
+        && sameHistoryEdge(a.programEdge, b.programEdge)
+      );
+    case "error":
+      return b.kind === "error" && a.message === b.message;
+    default: {
+      const _exhaustive: never = a;
+      void _exhaustive;
+      return false;
+    }
   }
-  if (a.kind === "error" && b.kind === "error") {
-    return a.message === b.message;
-  }
-  return true;
 }
 
 function sameControl(a: ReplayEngineControlState, b: ReplayEngineControlState): boolean {
@@ -281,12 +292,8 @@ export const useTickReplayStore = create<TickReplayStore>()((set, get) => {
     setLoad: (runId, load) => {
       set((store) => {
         if (store.state.kind !== "active" || store.state.runId !== runId) return store;
-        const nextControl =
-          (load.kind === "empty" || load.kind === "error") && store.state.control.buffering
-            ? { ...store.state.control, buffering: false }
-            : store.state.control;
-        if (sameLoad(store.state.load, load) && nextControl === store.state.control) return store;
-        return { state: { ...store.state, load, control: nextControl } };
+        if (sameLoad(store.state.load, load)) return store;
+        return { state: { ...store.state, load } };
       });
     },
     setControl: (runId, control) => {

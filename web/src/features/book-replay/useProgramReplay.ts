@@ -1,5 +1,5 @@
-import { useEffect, useMemo } from "react";
-import { TODAY_REFETCH_MS, useBookReplayDays, useBookReplayProgramDay } from "../../api/bookReplay";
+import { useMemo } from "react";
+import { useBookReplayDays, useBookReplayProgramDay } from "../../api/bookReplay";
 import type { ReplayVenueScope } from "../../api/generated/ReplayVenueScope";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
@@ -10,7 +10,8 @@ import type { ProgramLine, ProgramRow } from "../program/program";
 import { projectTickReplayProgram } from "../tick-replay/projections";
 import { useTickReplayFrame, useTickReplayMatch } from "../tick-replay/scope";
 import { sliceProgramReplayAt } from "./programReplay";
-import { filterProgramDays, REPLAY_REASON } from "./replay";
+import { filterProgramDays, programAbsenceOf, remainingRefreshDelayMs, REPLAY_REASON } from "./replay";
+import { useTodayReplayRefetch } from "./useTodayReplayRefetch";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 export type ProgramReplayView =
@@ -43,30 +44,14 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
     [daysData],
   );
 
-  const retryDelay = (() => {
-    if (pointed === null || !pointed.isToday || query.isFetching) return null;
-    if (query.isError) return Math.max(0, TODAY_REFETCH_MS - Math.max(0, Date.now() - query.errorUpdatedAt));
-    if (query.data === undefined) return null;
-    const lastRowSec = query.data.rows.length > 0 ? query.data.rows[query.data.rows.length - 1]!.secondOfDay : -1;
+  useTodayReplayRefetch(pointed, query, (data, currentPointed, _nowSec, updatedAtMs, nowMs, intervalMs) => {
+    const lastRowSec = data.rows.length > 0 ? data.rows[data.rows.length - 1]!.secondOfDay : -1;
     const needsRefresh =
-      query.data.coverage !== "collected" ||
-      lastRowSec < pointed.secondOfDay ||
-      gapContaining(query.data.gaps, pointed.at) !== null;
-    if (!needsRefresh) return null;
-    return Math.max(0, TODAY_REFETCH_MS - Math.max(0, Date.now() - query.dataUpdatedAt));
-  })();
-
-  useEffect(() => {
-    if (retryDelay === null) return;
-    if (retryDelay === 0) {
-      void query.refetch({ cancelRefetch: false });
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      void query.refetch({ cancelRefetch: false });
-    }, retryDelay);
-    return () => window.clearTimeout(timer);
-  }, [retryDelay, query.refetch, query.dataUpdatedAt, query.errorUpdatedAt, pointed]);
+      data.coverage !== "collected" ||
+      lastRowSec < currentPointed.secondOfDay ||
+      gapContaining(data.gaps, currentPointed.at) !== null;
+    return needsRefresh ? remainingRefreshDelayMs(updatedAtMs, nowMs, intervalMs) : null;
+  });
 
   return useMemo<ProgramReplayView>(() => {
     if (tickMatch !== null) return projectTickReplayProgram(tickMatch, tickFrame);
@@ -84,7 +69,7 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
         ...resolveHistoryEdgeNotice({
           requestedDate: cursor.date,
           availableDays: programDays,
-          absence: data.coverage,
+          absence: programAbsenceOf(data.coverage, daysData?.days, programDays),
           today: cursor.today,
         }),
       };
@@ -99,5 +84,5 @@ export function useProgramReplay(code: SymbolCode, cursor: WorkspaceReplayCursor
       venueScope: data.venueScope,
       ...slice,
     };
-  }, [tickMatch, tickFrame, cursor, query.data, query.isPending, query.isError, programDays]);
+  }, [tickMatch, tickFrame, cursor, query.data, query.isPending, query.isError, daysData, programDays]);
 }

@@ -37,7 +37,6 @@
   .tr-strips .tr-name, .tr-strips .tr-detail { position:absolute; width:var(--size-1); height:var(--size-1); margin:calc(-1 * var(--size-1)); padding:0; overflow:hidden; clip:rect(0, 0, 0, 0); white-space:nowrap; }
   .tr-strips .ui-seg { padding:0; gap:0; }
   .tr-strips .ui-seg .ui-seg-item { padding:0 var(--size-3); }
-  .tr-gear { width:var(--size-20); height:var(--size-20); }
 }
 @container tr (width < 300px) {
   .tr-head, .tr-row { grid-template-columns:var(--size-48) 1fr 1fr; }

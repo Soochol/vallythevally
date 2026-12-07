@@ -1,6 +1,6 @@
 pub mod broker_book;
 mod cards;
-pub(crate) use cards::Params as OverviewParams;
+pub(crate) use cards::{Params as OverviewParams, apply_premarket_nxt_index, apply_premarket_nxt_turnover};
 pub(crate) use events::{shared_themes, shared_vi};
 pub(crate) use shared::card as shared_card;
 pub mod derived;

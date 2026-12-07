@@ -93,8 +93,8 @@ fn phase_rank(phase: MarketOverviewPhase) -> u8 {
     }
 }
 
-fn is_closing_transition(prev: MarketOverviewPhase, next: MarketOverviewPhase) -> bool {
-    phase_rank(next) > phase_rank(prev) && matches!(next, MarketOverviewPhase::AfterMarket | MarketOverviewPhase::Closed)
+fn is_phase_transition(prev: MarketOverviewPhase, next: MarketOverviewPhase) -> bool {
+    phase_rank(next) > phase_rank(prev)
 }
 
 impl SnapshotThrottle {
@@ -117,7 +117,7 @@ impl SnapshotThrottle {
         if trading_day > last.trading_day || force {
             return true;
         }
-        if is_closing_transition(last.phase, phase) {
+        if is_phase_transition(last.phase, phase) {
             return true;
         }
         now.unix().saturating_sub(last.saved_at) >= SNAPSHOT_SAVE_INTERVAL_SECS
@@ -331,6 +331,8 @@ mod tests {
         assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 15, 32, 0), MarketOverviewPhase::AfterMarket, false));
         assert!(throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d1, 20, 0, 0), MarketOverviewPhase::Closed, false));
 
+        throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d2, at(d2, 8, 59, 0), MarketOverviewPhase::PreMarket);
+        assert!(throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d2, at(d2, 9, 0, 10), MarketOverviewPhase::Regular, false));
         throttle.mark_saved(SnapshotMetric::VenueShare, SnapshotScope::All, d2, at(d2, 9, 1, 0), MarketOverviewPhase::Regular);
         assert!(!throttle.should_save(SnapshotMetric::VenueShare, SnapshotScope::All, d1, at(d2, 9, 10, 0), MarketOverviewPhase::Regular, true));
     }

@@ -4,6 +4,8 @@
     --fs-s: var(--ctrl-fs-s);
     --fs-b: var(--ctrl-fs-b);
     --fs-m: var(--ctrl-fs-m);
+    --ui-btn-fs: var(--ctrl-fs-m);
+    --ui-field-help-fs: var(--ctrl-fs-s);
     --sys-body-px: calc(var(--ctrl-dlg-pad) + var(--size-4));
     --sys-card-pad: var(--ctrl-dlg-pad);
     --sys-card-gap: var(--ctrl-pad);
@@ -17,17 +19,15 @@
   .sys-head { height: calc(var(--ctrl-l) + var(--size-12)); padding-inline: var(--sys-body-px); }
   .sys-body { padding: var(--ctrl-dlg-pad) var(--sys-body-px) var(--sys-body-px); }
   .sys-sticky-head { margin-inline: calc(-1 * var(--sys-body-px)); padding-inline: var(--sys-body-px); }
-  .sys-stack { display: flex; flex-direction: column; gap: var(--sys-stack-gap, var(--ctrl-dlg-pad)); }
-  .sys-card { display: flex; flex-direction: column; gap: var(--sys-card-gap, var(--ctrl-pad)); padding: var(--sys-card-pad, var(--ctrl-dlg-pad)); }
+  .sys-stack { display: flex; flex-direction: column; gap: var(--sys-stack-gap, var(--size-16)); }
+  .sys-card { display: flex; flex-direction: column; gap: var(--sys-card-gap, var(--size-12)); padding: var(--sys-card-pad, var(--size-16)); }
   .sys-card-tight { gap: var(--size-4); }
-  .sys-card-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sys-card-gap, var(--ctrl-pad)); padding: var(--sys-card-pad, var(--ctrl-dlg-pad)); }
-  .sys-section { display: flex; flex-direction: column; gap: var(--sys-card-gap, var(--ctrl-pad)); padding-block: var(--sys-card-pad, var(--ctrl-dlg-pad)); }
-  .sys-section-loose { gap: var(--sys-stack-gap, var(--ctrl-dlg-pad)); }
+  .sys-card-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sys-card-gap, var(--size-12)); padding: var(--sys-card-pad, var(--size-16)); }
+  .sys-section { display: flex; flex-direction: column; gap: var(--sys-card-gap, var(--size-12)); padding-block: var(--sys-card-pad, var(--size-16)); }
+  .sys-section-loose { gap: var(--sys-stack-gap, var(--size-16)); }
   .sys-confirm-row { min-height: var(--ctrl-row); }
   .sys-theme-seg { flex-wrap: wrap; row-gap: var(--size-6); }
-  .sys-dialog :is(.btn, .btn-ghost, .btn-primary, .btn-danger) { font-size: var(--ctrl-fs-m); }
-  .sys-dialog .btn-sm { font-size: var(--ctrl-fs-s); }
-  .sys-dialog .ui-field-help, .sys-dialog .ui-field-error { font-size: var(--ctrl-fs-s); }
+  .sys-dialog .ui-badge { height: calc(var(--ctrl-fs-sub) + var(--size-8)); }
   .sys-dialog .sys-picker > div > span:last-child { display: flex; width: 100%; flex: 1; }
   .sys-dialog .sys-keychip { gap: var(--size-4); padding: 0 var(--size-4) 0 var(--size-8); color: var(--text); }
   .sys-dialog .sys-keychip-add { min-width: var(--ctrl-xs); padding-right: var(--size-8); color: var(--text-2); }

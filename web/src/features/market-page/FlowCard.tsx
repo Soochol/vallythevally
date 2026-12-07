@@ -264,7 +264,13 @@ function IntradayLines({
         <Loaded query={query} label="장중 누적선" skeleton={LINES_SKELETON}>
           {(flow) => {
             const lines = cumulativeLines(flow.points, { includeFutures: overlayActive });
-            if (lines === null) return <EmptyNote>오늘 쌓인 장중 표본이 없습니다</EmptyNote>;
+            if (lines === null) {
+              return (
+                <EmptyNote>
+                  {flow.context.phase === "preMarket" ? "투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다" : "오늘 쌓인 장중 표본이 없습니다"}
+                </EmptyNote>
+              );
+            }
             const ticks = [lines.max, (lines.max + lines.min) / 2, lines.min];
             const middle = Math.round((lines.from + lines.to) / 2);
             return (
@@ -340,6 +346,7 @@ export function FlowCard({
         <>
           <MarketBasisBadge scope={scope} />
           <Badge>{period}일</Badge>
+          {query.data?.context.phase === "preMarket" && <Badge>당일 수급 09:00 개시</Badge>}
           {futuresUnsupported && <Badge>지수선물: 한투 연결 시</Badge>}
         </>
       }
@@ -354,9 +361,19 @@ export function FlowCard({
               const program = card.program.status === "ok" ? card.program.value : null;
               const failed = card.investors.status === "failed" ? card.investors.error.message : card.program.status === "failed" ? card.program.error.message : null;
               const futures = card.futures;
+              const isPreMarket = card.context.phase === "preMarket";
               return (
                 <>
-                  <SubjectBars totals={investorTotals(investors, program)} />
+                  {isPreMarket && investors !== null && investors.length === 0 && failed === null ? (
+                    <EmptyNote>당일 투자자 수급은 09:00 개시 후 집계합니다</EmptyNote>
+                  ) : (
+                    <>
+                      <SubjectBars totals={investorTotals(investors, program)} />
+                      {isPreMarket && investors !== null && investors.length > 0 && (
+                        <p className="mk-part-note">직전 거래일 확정 기준 · 당일 투자자 수급은 09:00 개시 후 집계합니다</p>
+                      )}
+                    </>
+                  )}
                   {failed !== null && <CardError message={failed} />}
                   {futures?.status === "ok" && (
                     market === "kosdaq" ? (

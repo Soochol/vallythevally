@@ -3,13 +3,14 @@ import type { MarketOverviewHistogramBucket } from "../../api/generated/MarketOv
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
 import type { MarketOverviewVenueShare } from "../../api/generated/MarketOverviewVenueShare";
 import { useMarketDerived } from "../../api/marketOverview";
+import { Badge } from "../ui/Badge";
 import { CardShell, EmptyNote, Loaded, PartView, ScopeBasisBadge, SnapshotBadge } from "./CardPart";
 import { bucketTone, formatPercent } from "./derivedFormat";
 import { formatCount, formatEok } from "./marketFormat";
 
 const XRAY_SKELETON = { shape: "chart", minHeight: "var(--mk-skeleton-xray)" } as const;
 
-function HistogramPlot({ buckets }: { buckets: readonly MarketOverviewHistogramBucket[] }) {
+function HistogramPlot({ buckets, preMarketNxt }: { buckets: readonly MarketOverviewHistogramBucket[]; preMarketNxt: boolean }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   if (buckets.length === 0) return <EmptyNote>등락률 분포 표본이 없습니다</EmptyNote>;
@@ -20,7 +21,7 @@ function HistogramPlot({ buckets }: { buckets: readonly MarketOverviewHistogramB
   return (
     <div className="mk-hist-wrap">
       <div className="mk-hist-meta">
-        <span>전체 {formatCount(totalCount)}종목</span>
+        <span>{preMarketNxt ? `NXT 대상 ${formatCount(totalCount)}종목` : `전체 ${formatCount(totalCount)}종목`}</span>
         <span className="mk-hist-selected" data-testid="histogram-readout">
           {active === null ? "막대를 눌러 구간별 비중을 확인하세요" : `${active.label} · ${formatCount(active.count)}종목 (${formatPercent(active.sharePct)})`}
         </span>
@@ -83,14 +84,26 @@ function VenueShareView({ share }: { share: MarketOverviewVenueShare }) {
 
 export function BreadthXrayCard({ scope, enabled }: { scope: MarketOverviewScope; enabled: boolean }) {
   const query = useMarketDerived(scope, { enabled });
+  const preMarketNxt = query.data?.histogramBasis === "nxtPreMarket";
   return (
-    <CardShell title="시장 체력 X-Ray" card="xray" basis={<ScopeBasisBadge scope={scope} />}>
+    <CardShell
+      title="시장 체력 X-Ray"
+      card="xray"
+      basis={
+        <>
+          <ScopeBasisBadge scope={scope} />
+          {preMarketNxt && <Badge>NXT 장전</Badge>}
+        </>
+      }
+    >
       <Loaded query={query} label="시장 체력 X-Ray" skeleton={XRAY_SKELETON}>
         {(card) => (
           <div className="mk-xray-grid">
             <section className="mk-xray-part" aria-label="등락률 9구간 분포">
               <h4>등락률 9구간 분포</h4>
-              <PartView part={card.histogram} onRetry={() => void query.refetch()}>{(buckets) => <HistogramPlot buckets={buckets} />}</PartView>
+              <PartView part={card.histogram} onRetry={() => void query.refetch()}>
+                {(buckets) => <HistogramPlot buckets={buckets} preMarketNxt={card.histogramBasis === "nxtPreMarket"} />}
+              </PartView>
             </section>
             <section className="mk-xray-part mk-xray-venue" aria-label="거래소 거래대금 비중">
               <div className="mk-part-head">

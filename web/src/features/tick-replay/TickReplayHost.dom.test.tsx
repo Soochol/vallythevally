@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { Profiler } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import { windowId } from "../../layout/kinds";
@@ -474,6 +475,46 @@ describe("TickReplayHost 키보드·오버레이 가드", () => {
       expect(useUiStore.getState().prefs.bookReplay).toBe(true);
     } finally {
       unregisterPhone();
+      view.unmount();
+      view.client.clear();
+    }
+  });
+
+  test("F19: TickReplayHost는 활성 틱 복기의 setControl·setLoad 갱신마다 재렌더되지 않는다", () => {
+    stubReplayApis();
+    const chart = prepareWorkspaceLayout();
+    const fake = startActiveReplayWithFakeEngine(chart.id);
+    const onRender = vi.fn();
+
+    const view = renderWithProviders(
+      <Profiler id="tick-replay-host" onRender={onRender}>
+        <TickReplayHost />
+      </Profiler>,
+    );
+    try {
+      const rendersAfterMount = onRender.mock.calls.length;
+      act(() => {
+        useTickReplayStore.getState().setControl(fake.runId, {
+          playing: true,
+          buffering: false,
+          mode: { kind: "time", speed: 1, skipIdleMs: null },
+          activeSecond: 9 * 3600 + 2 * 60 + 1,
+          loadedSpanCount: 1,
+        });
+        useTickReplayStore.getState().setControl(fake.runId, {
+          playing: true,
+          buffering: false,
+          mode: { kind: "time", speed: 1, skipIdleMs: null },
+          activeSecond: 9 * 3600 + 2 * 60 + 2,
+          loadedSpanCount: 1,
+        });
+        useTickReplayStore.getState().setLoad(fake.runId, {
+          kind: "error",
+          message: "수집 호가를 불러오지 못했습니다",
+        });
+      });
+      expect(onRender.mock.calls.length).toBe(rendersAfterMount);
+    } finally {
       view.unmount();
       view.client.clear();
     }
