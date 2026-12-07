@@ -107,8 +107,9 @@ for (const viewport of CHROME_VIEWPORTS) {
       seedHeatmapThemes(scenario, structuredClone(HEATMAP_TABLE));
       serveBacktest(scenario);
       await page.setViewportSize(viewport);
-      for (const [label, path] of slice.pages) {
-        await page.goto(path);
+      for (const [index, [label, path]] of slice.pages.entries()) {
+        if (index === 0) await page.goto(path);
+        else await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: label, exact: true }).click();
         await expect(page.getByRole("main", { name: label, exact: true })).toBeVisible();
         await expectChromeAligned(page);
         await expectFreshnessNotClipped(page, viewport.width);
@@ -144,7 +145,7 @@ test("시장 종합 미연결·히트맵 빈 화면에서도 시계·종목 찾�
   await expect(page.getByRole("main", { name: "시장 종합", exact: true }).getByText("시세 연결 전입니다")).toBeVisible();
   await expectChromeAligned(page);
 
-  await page.goto("/heatmap");
+  await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "히트맵", exact: true }).click();
   await expect(page.getByRole("main", { name: "히트맵", exact: true }).getByText("테마가 없습니다")).toBeVisible();
   await expectChromeAligned(page);
 });

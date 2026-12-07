@@ -133,15 +133,37 @@ export function useChartCellRuntime({
 
   const link = useKiwoomLinkStore((s) => s.status);
   const guide = useBeforeConnect();
+  const failure = status.kind === "error" ? status.error : status.kind === "ready" ? (status.refreshError ?? null) : null;
   const refusedBeforeConnect = status.kind === "error" && status.error.reason === "not_connected";
   const notice = guide ?? (refusedBeforeConnect && link === null ? NOT_CONNECTED_FALLBACK : null);
   const connected = link?.state === "connected";
-  const failedRef = useRef(false);
-  failedRef.current = status.kind === "error" || (status.kind === "ready" && Boolean(status.refreshError));
+  const failed = failure !== null;
+  const retryablePreConnectError =
+    failure !== null &&
+    !failure.manualActionRequired &&
+    (failure.reason === "not_connected" || failure.reason === "kiwoom_unreachable");
+  const retryOnConnectRef = useRef(false);
+  const loadingBeforeConnectRef = useRef(false);
 
   useEffect(() => {
-    if (connected && failedRef.current) ctl.current?.reload();
-  }, [connected, ctl]);
+    if (!connected) {
+      retryOnConnectRef.current = failed;
+      loadingBeforeConnectRef.current = status.kind === "loading";
+      return;
+    }
+    if (failed) {
+      const shouldReload =
+        retryOnConnectRef.current || (loadingBeforeConnectRef.current && retryablePreConnectError);
+      retryOnConnectRef.current = false;
+      loadingBeforeConnectRef.current = false;
+      if (shouldReload) ctl.current?.reload();
+      return;
+    }
+    retryOnConnectRef.current = false;
+    if (status.kind === "ready") {
+      loadingBeforeConnectRef.current = false;
+    }
+  }, [connected, failed, retryablePreConnectError, status.kind, ctl]);
 
   const tickReplayAttached =
     tickReplay !== null && isMinutePeriod(period) && tickReplay.session !== null && tickReplay.engine !== null;

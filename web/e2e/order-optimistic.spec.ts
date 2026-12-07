@@ -12,6 +12,7 @@ async function ready(page: Page, scenario: Scenario, open: ReturnType<typeof ope
   ordersOn(scenario);
   const api = tradingApi(scenario, open);
   await openOrderWindow(page, scenario);
+  if (open.length > 0) await expect(chipAt(page, "buy", open[0]!.price)).toBeVisible();
   return api;
 }
 

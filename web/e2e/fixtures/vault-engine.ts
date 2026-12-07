@@ -12,7 +12,8 @@ export const MARKET_TYPES = ["0B", "0D", "0w", "0F"];
 
 export type Reply = { type: string; [field: string]: unknown };
 
-export const BROKER_BROWSER_ARGS = ["--ignore-certificate-errors", "--disable-features=LocalNetworkAccessChecks,LocalNetworkAccessChecksForWorkers,PrivateNetworkAccessForWorkers,BlockInsecurePrivateNetworkRequests,PrivateNetworkAccessSendPreflights,PrivateNetworkAccessRespectPreflightResults"];
+import { BROKER_BROWSER_ARGS } from "./broker-args";
+export { BROKER_BROWSER_ARGS };
 
 export const vault = (page: Page): FrameLocator => page.frameLocator('iframe[title="엔진 시험 금고"]');
 

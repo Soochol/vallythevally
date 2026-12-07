@@ -265,6 +265,8 @@ test("이름을 치면 자동 완성이 뜨고 Enter로 넣으며 설명 말풍�
   await expect(list.getByRole("option")).toHaveText([/^cross_upcross_up\(a, b\)$/, /^cross_downcross_down\(a, b\)$/]);
   await expect(list.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".cm-completionInfo")).toContainText("직전 봉에 a ≤ b였고 이번 봉에 a > b.");
+  const shownAt = await page.evaluate(() => Date.now());
+  await expect.poll(() => page.evaluate((t) => Date.now() - t, shownAt)).toBeGreaterThanOrEqual(80);
   await page.keyboard.press("ArrowDown");
   await expect(page.locator(".cm-completionInfo")).toContainText("cross_down(a, b)");
   await page.keyboard.press("Enter");

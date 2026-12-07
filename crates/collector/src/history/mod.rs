@@ -12,6 +12,7 @@ pub mod client;
 pub mod config;
 pub mod fetch;
 pub mod nightly;
+mod nightly_daily;
 pub mod run;
 pub mod schedule;
 pub mod status;
