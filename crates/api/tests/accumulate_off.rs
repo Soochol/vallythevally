@@ -197,6 +197,20 @@ async fn without_a_gateway_the_remaining_leases_still_end() {
 }
 
 #[tokio::test]
+async fn an_account_with_a_legacy_cell_deletes_lease_and_account_without_gateway_503() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = leased_with_a_gateway_actor(&harness, &device).await;
+    let view: contract::session::SessionView = browser.get(&format!("{}/v1/session", harness.base)).await.json().await.unwrap();
+    assert!(harness.store.assigned_cell(view.account).await.unwrap().is_some());
+
+    let gateway_off_base = harness.second_instance_with(|config| config.gateway_tickets = api::config::GatewayTickets::Off).await;
+    let mut off_browser = browser.on(gateway_off_base);
+    assert_eq!(off_browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 204);
+    assert_eq!(off_browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+}
+
+#[tokio::test]
 async fn with_scheduled_runs_on_the_scheduler_still_runs_a_leased_rule() {
     let gateway = Arc::new(Gateway::default());
     let harness = Harness::start().await;

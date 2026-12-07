@@ -4,7 +4,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 public_host="${TIKK_PUBLIC_HOST:-tikk.trading}"
 web_dir="${TIKK_WEB_DIR:-$HOME/vally-data/tikk-web}"
 web_dir="$(printf '%s' "$web_dir" | sed 's#/*$##')"
-services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service tikk-gw.service}"
+services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service}"
 edge="${TIKK_EDGE_URL:-http://127.0.0.1:8081/}"
 limit="${TIKK_RESTART_WAIT:-120}"
 caddy_reload="${TIKK_CADDY_RELOAD:-docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock}"
@@ -16,22 +16,22 @@ else
 fi
 caddy_wait="${TIKK_CADDY_WAIT:-30}"
 caddy_restart="${TIKK_CADDY_RESTART:-docker restart tikk-caddy}"
-direct="${TIKK_DIRECT:-on}"
+direct="${TIKK_DIRECT-on}"
 case "$direct" in
-    on|off) ;;
+    on) ;;
     *)
-        echo "vally-deploy multiuser-install: TIKK_DIRECT는 on 또는 off여야 합니다(받은 값: $direct)" >&2
+        echo "vally-deploy multiuser-install: TIKK_DIRECT=off는 게이트웨이 셀 퇴역으로 폐지됐습니다. TIKK_DIRECT는 on만 허용합니다(받은 값: $direct)" >&2
         exit 1
         ;;
 esac
-web_gw="${TIKK_WEB_GW:-on}"
-case "$web_gw" in
-    on|off) ;;
-    *)
-        echo "vally-deploy multiuser-install: TIKK_WEB_GW는 on 또는 off여야 합니다(받은 값: $web_gw)" >&2
-        exit 1
-        ;;
-esac
+for service in $services; do
+    case "$service" in
+        tikk-gw.service|tikk-gw@*)
+            echo "vally-deploy multiuser-install: 퇴역한 게이트웨이 서비스($service)는 TIKK_SERVICES에 넣을 수 없습니다" >&2
+            exit 1
+            ;;
+    esac
+done
 tools_dir="${TIKK_TOOLS_DIR:-$HOME/.local/bin}"
 install_tools() {
     mkdir -p "$tools_dir" || return 1
@@ -61,7 +61,7 @@ sync_user_units() {
     [ ! -f "$unit_dir/tikk-litestream.service" ] || systemctl --user try-restart tikk-litestream.service
 }
 dist="$root/web/dist"
-for bin in tikk-api tikk-api-restore feed-hub broker-gw; do
+for bin in tikk-api tikk-api-restore feed-hub; do
     if [ ! -x "$root/target/release/$bin" ]; then
         echo "vally-deploy multiuser-install: target/release/$bin가 없습니다. deploy/multiuser-build를 먼저 돌리세요" >&2
         exit 1
@@ -79,42 +79,23 @@ stage="$(mktemp -d "$web_dir.stage.XXXXXX")"
 csp_next="$stage.csp-next"
 trap 'rm -rf "$stage" "$stage.previous" "$csp_next"' EXIT
 cp -a "$dist/." "$stage/"
-meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />"
-if [ "$web_gw" = on ]; then
-    meta="$meta\\
-    <meta name=\"tikk-gw\" content=\"wss://gw.$public_host/v1/gateway\" />"
-fi
-meta="$meta\\
-    <meta name=\"tikk-rt-feed\" content=\"wss://rt.$public_host/v1/feed\" />"
-if [ "$direct" = on ]; then
-    meta="$meta\\
+meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />\\
+    <meta name=\"tikk-rt-feed\" content=\"wss://rt.$public_host/v1/feed\" />\\
     <meta name=\"tikk-direct\" content=\"on\" />"
-fi
 if grep -q 'name="tikk-vault"' "$stage/index.html"; then
     echo "vally-deploy multiuser-install: 빌드한 index.html에 이미 tikk meta가 있습니다" >&2
     exit 1
 fi
 sed -i "s#</head>#$meta\\
   </head>#" "$stage/index.html"
-for name in tikk-vault tikk-rt-feed; do
+for name in tikk-vault tikk-rt-feed tikk-direct; do
     grep -q "name=\"$name\"" "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 $name meta를 넣지 못했습니다" >&2; exit 1; }
 done
-if [ "$web_gw" = on ]; then
-    grep -q 'name="tikk-gw"' "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 tikk-gw meta를 넣지 못했습니다" >&2; exit 1; }
-elif grep -q 'name="tikk-gw"' "$stage/index.html"; then
-    echo "vally-deploy multiuser-install: TIKK_WEB_GW=off인데 index.html에 tikk-gw meta가 있습니다" >&2
+if tr '\r\n' '  ' < "$stage/index.html" | grep -Eiq '(^|[^[:alnum:]_-])name[[:space:]]*=[[:space:]]*("tikk-gw"|'\''tikk-gw'\''|tikk-gw)([^[:alnum:]_-]|$)'; then
+    echo "vally-deploy multiuser-install: index.html에 tikk-gw meta가 있습니다" >&2
     exit 1
 fi
-if [ "$direct" = on ]; then
-    grep -q 'name="tikk-direct"' "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 tikk-direct meta를 넣지 못했습니다" >&2; exit 1; }
-    printf 'import vault-csp-direct\n' > "$stage/vault-csp.caddy"
-else
-    if grep -q 'name="tikk-direct"' "$stage/index.html"; then
-        echo "vally-deploy multiuser-install: TIKK_DIRECT=off인데 index.html에 tikk-direct meta가 있습니다" >&2
-        exit 1
-    fi
-    printf 'import vault-csp-gateway\n' > "$stage/vault-csp.caddy"
-fi
+printf 'import vault-csp-direct\n' > "$stage/vault-csp.caddy"
 csp_applied="$web_dir.csp-applied"
 csp_changed=1
 if [ -f "$csp_applied" ] && [ -f "$web_dir/vault-csp.caddy" ] \
@@ -126,11 +107,7 @@ previous="$stage.previous"
 mkdir "$previous"
 cp -a "$web_dir/." "$previous/"
 if [ ! -f "$previous/vault-csp.caddy" ]; then
-    if grep -qs 'name="tikk-direct"' "$previous/index.html"; then
-        printf 'import vault-csp-direct\n' > "$previous/vault-csp.caddy"
-    else
-        printf 'import vault-csp-gateway\n' > "$previous/vault-csp.caddy"
-    fi
+    printf 'import vault-csp-direct\n' > "$previous/vault-csp.caddy"
 fi
 caddy_touched=0
 restore_published() {
@@ -225,6 +202,20 @@ while :; do
         if [ "$csp_changed" = 1 ]; then
             cp "$stage/vault-csp.caddy" "$csp_applied"
         fi
+        active_gw_units="$(
+            systemctl --user list-units --all --plain --no-legend --no-pager 'tikk-gw.service' 'tikk-gw@*.service' 2>/dev/null \
+                | awk '$1 ~ /^tikk-gw(@[^[:space:]]+)?\.service$/ { print $1 }' | sort -u || true
+        )"
+        for unit in $active_gw_units; do
+            systemctl --user stop "$unit"
+        done
+        enabled_gw_units="$(
+            systemctl --user list-unit-files --no-legend --no-pager 'tikk-gw.service' 'tikk-gw@*.service' 2>/dev/null \
+                | awk '$1 ~ /^tikk-gw(@[^[:space:]]*)?\.service$/ && $2 ~ /^enabled/ { print $1 }' | sort -u || true
+        )"
+        for unit in $enabled_gw_units; do
+            systemctl --user disable "$unit"
+        done
         echo "공개 서비스($services)가 ${waited}초 만에 응답합니다"
         if ! install_tools; then
             echo "vally-deploy multiuser-install: 서비스와 화면은 새 판이지만 $tools_dir에 api 도구를 놓지 못했습니다. 권한과 디스크를 확인한 뒤 다시 실행하세요" >&2
@@ -243,5 +234,5 @@ while :; do
     sleep 1
 done
 rollback_all
-echo "공개 서비스가 ${limit}초 안에 응답하지 않아 웹 폴더와 Caddy 설정을 이전 상태로 되돌렸습니다. journalctl --user -u tikk-api -u tikk-feed -u tikk-gw 를 확인하세요" >&2
+echo "공개 서비스가 ${limit}초 안에 응답하지 않아 웹 폴더와 Caddy 설정을 이전 상태로 되돌렸습니다. journalctl --user -u tikk-api -u tikk-feed 를 확인하세요" >&2
 exit 1

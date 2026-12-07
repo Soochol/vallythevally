@@ -1,9 +1,11 @@
 import { type RefObject, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { useFinancials } from "../../api/financials";
+import type { ApiRequestError } from "../../api/http";
 import type { CellStatus, ChartController } from "../../chart/ChartController";
 import { financialRequest } from "../../chart/indicators/shown";
 import type { ChartSettings } from "../../chart/settings";
@@ -23,6 +25,12 @@ import { NOT_CONNECTED_FALLBACK, useBeforeConnect } from "../status/beforeConnec
 import { openSystemSettings } from "../system-settings/open";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { type CellAction, cellErrorView, keptBarsView, olderErrorView } from "./cellError";
+
+const PERMANENT_CODES: readonly ApiRequestError["code"][] = ["unknown_symbol", "bad_request"];
+const PERMANENT_REASONS: readonly (ApiErrorReason | null)[] = ["auth_blocked", "symbol_mismatch", "invalid_request", "unsupported", "unsupported_by_source"];
+
+const reloadsOnConnect = (error: ApiRequestError): boolean =>
+  !error.manualActionRequired && !PERMANENT_CODES.includes(error.code) && !PERMANENT_REASONS.includes(error.reason);
 
 export function useSymbolViTimes(symbol: SymbolCode, venue: Venue | null): readonly UnixSeconds[] {
   const krxVi = useSymbolVi(symbol, "krx");
@@ -138,32 +146,22 @@ export function useChartCellRuntime({
   const notice = guide ?? (refusedBeforeConnect && link === null ? NOT_CONNECTED_FALLBACK : null);
   const connected = link?.state === "connected";
   const failed = failure !== null;
-  const retryablePreConnectError =
-    failure !== null &&
-    !failure.manualActionRequired &&
-    (failure.reason === "not_connected" || failure.reason === "kiwoom_unreachable");
-  const retryOnConnectRef = useRef(false);
-  const loadingBeforeConnectRef = useRef(false);
+  const retryableFailure = failure !== null && reloadsOnConnect(failure);
+  const target = JSON.stringify([symbol, venue, period]);
+  const beforeConnectRef = useRef<{ target: string; pending: "none" | "failed" | "loading" }>({ target, pending: "none" });
 
   useEffect(() => {
     if (!connected) {
-      retryOnConnectRef.current = failed;
-      loadingBeforeConnectRef.current = status.kind === "loading";
+      const pending = retryableFailure ? "failed" : status.kind === "loading" ? "loading" : "none";
+      beforeConnectRef.current = { target, pending };
       return;
     }
-    if (failed) {
-      const shouldReload =
-        retryOnConnectRef.current || (loadingBeforeConnectRef.current && retryablePreConnectError);
-      retryOnConnectRef.current = false;
-      loadingBeforeConnectRef.current = false;
-      if (shouldReload) ctl.current?.reload();
-      return;
-    }
-    retryOnConnectRef.current = false;
-    if (status.kind === "ready") {
-      loadingBeforeConnectRef.current = false;
-    }
-  }, [connected, failed, retryablePreConnectError, status.kind, ctl]);
+    const before = beforeConnectRef.current;
+    const pending = before.target === target ? before.pending : "none";
+    const settled = failed || status.kind === "ready" || pending === "failed";
+    beforeConnectRef.current = { target, pending: settled ? "none" : pending };
+    if (pending !== "none" && retryableFailure) ctl.current?.reload();
+  }, [connected, failed, retryableFailure, status.kind, target, ctl]);
 
   const tickReplayAttached =
     tickReplay !== null && isMinutePeriod(period) && tickReplay.session !== null && tickReplay.engine !== null;

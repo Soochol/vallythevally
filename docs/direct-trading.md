@@ -193,15 +193,15 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 ## 켠 첫날 점검표
 
-G2·G3(직결 켜기와 게이트웨이 비우기) 첫날에 서버 PC에서 차례로 확인한다. 명령은 [`broker-gw.md`](broker-gw.md)를 따른다.
+직결 배포 첫날에 서버 PC와 브라우저에서 차례로 확인한다. 게이트웨이 셀(`broker-gw`)은 [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)로 퇴역·삭제됐다.
 
-1. 배포 HTML에 `tikk-direct` meta가 있다(`TIKK_DIRECT=on`으로 `deploy/multiuser-install`을 돌린다).
-2. `TIKK_GW_KIWOOM=drain`, `TIKK_GW_KIS=drain`으로 게이트웨이를 새 연결 없이 비우는 방식으로 둔다.
+1. 배포 HTML에 `tikk-direct` meta가 있고 `tikk-gw` meta가 없다(`deploy/multiuser-install`은 `TIKK_DIRECT=on`만 허용하며 `tikk-gw` meta를 거절한다).
+2. `/etc/tikk/api.env`에 `TIKK_API_GATEWAY=off`가 설정돼 있고 `TIKK_API_GATEWAY_INTERNAL_URL`이 없으며, 기존 `tikk-gw@*.service`가 중지·비활성화돼 있다.
 3. 운영 계좌로 주문 한 건을 왕복한다. 의도 감사와 결과 감사 기록이 모두 남았는지 본다.
 4. 두 탭을 열어 한 탭에서 주문을 낸 직후 그 탭을 닫고, 남은 탭과 감사 기록에 의도·결과가 빠짐없이 남는지 확인한다.
 5. 개발자 도구 네트워크 탭에서 키 등록·시세·조회·주문 전 과정에 게이트웨이 호스트 요청이 0건인지 확인한다.
 6. 결과 모름 주문이 0건인지 본다(`GET /v1/orders/unresolved`).
-7. 한투 계좌는 잠금 띠가 보이고, G3 첫 방문 안내가 한 번 뜨는지 본다(retire-2의 `features/sunset/**`).
-8. 되돌리기: `TIKK_DIRECT=off`로 다시 배포하고 `TIKK_GW_KIWOOM=on`, `TIKK_GW_KIS=on`으로 게이트웨이를 켠다.
+7. 한투 계좌는 잠금 띠가 보이고, 첫 방문 안내가 기기마다 한 번 뜨는지 본다(retire-2의 `features/sunset/**`).
+8. 되돌리기: 설정 기반 게이트웨이 되돌리기는 폐지됐다. 되돌리려면 관련 변경을 `git revert`하는 PR을 chute로 머지·배포한다([직결 통합 배포 절차서](direct-rollout.md) 7절).
 
 통합 배포의 전체 순서와 시간 제약은 [직결 통합 배포 절차서](direct-rollout.md)가 맡는다.
