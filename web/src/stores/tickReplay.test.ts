@@ -14,6 +14,7 @@ import {
   playbackModeFromPrefs,
   stepPlaybackSpeed,
   syncPrefsFromMode,
+  type TickReplayLoadState,
   useTickReplayStore,
 } from "./tickReplay";
 import { useUiStore } from "./ui";
@@ -299,7 +300,7 @@ describe("useTickReplayStore", () => {
     });
   });
 
-  test("setLoad clears buffering on empty/error and skips duplicate emissions for equal load states", () => {
+  test("F17·F20: start initializes buffering=false, setLoad deduplicates known variants and never silently drops unknown variants", () => {
     const runId = useTickReplayStore.getState().start({
       cellId: windowId("cell-0"),
       symbol: CODE,
@@ -309,7 +310,7 @@ describe("useTickReplayStore", () => {
       autoPlay: false,
     });
     const initial = useTickReplayStore.getState().state;
-    expect(initial.kind === "active" && initial.control.buffering).toBe(true);
+    expect(initial.kind === "active" && initial.control.buffering).toBe(false);
 
     const listener = vi.fn();
     const unsubscribe = useTickReplayStore.subscribe(listener);
@@ -340,6 +341,13 @@ describe("useTickReplayStore", () => {
       useTickReplayStore.getState().setLoad(runId, { kind: "error", message: "수집 호가를 불러오지 못했습니다" });
       expect(listener).toHaveBeenCalledTimes(2);
       expect(useTickReplayStore.getState().state).toBe(afterError);
+
+      const unknownA = { kind: "future", version: 1 } as unknown as TickReplayLoadState;
+      const unknownB = { kind: "future", version: 2 } as unknown as TickReplayLoadState;
+      useTickReplayStore.getState().setLoad(runId, unknownA);
+      useTickReplayStore.getState().setLoad(runId, unknownB);
+      const afterUnknown = useTickReplayStore.getState().state;
+      expect(afterUnknown.kind === "active" && afterUnknown.load).toBe(unknownB);
     } finally {
       unsubscribe();
     }

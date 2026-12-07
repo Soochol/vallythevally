@@ -6,7 +6,7 @@ import type { BarInterval } from "../../chart/crosshairSync";
 import { gapContaining, kstDayBounds } from "../brokers/history";
 import { resolveHistoryEdgeNotice, type HistoryEdge } from "../history-edge/historyEdge";
 import { secondOfDay, type GapRow, type TapeEntry, type TradeRow, type TradeSide } from "../trades/tape";
-import { kstDateOf, REPLAY_REASON } from "./replay";
+import { kstDateOf, remainingRefreshDelayMs, REPLAY_REASON } from "./replay";
 import type { WorkspaceReplayCursor } from "./useWorkspaceReplayCursor";
 
 export type TradesReplayView =
@@ -314,7 +314,7 @@ export function todayTradesRefreshDelayMs(
     lastSecond < secondOfDayCutoff ||
     gapContaining(day.gaps, at) !== null;
   if (!needsRefresh) return null;
-  return Math.max(0, intervalMs - Math.max(0, nowMs - updatedAtMs));
+  return remainingRefreshDelayMs(updatedAtMs, nowMs, intervalMs);
 }
 
 export function projectTradesReplay(
