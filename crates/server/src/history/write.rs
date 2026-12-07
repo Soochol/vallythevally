@@ -571,27 +571,9 @@ impl HistoryWriter {
         if items.is_empty() {
             return Ok(());
         }
-        let mut prepared = Vec::with_capacity(items.len());
-        for &(kind, day) in items {
-            prepared.push((kind_to_int(kind), day_to_int(day)?));
-        }
         let _gate = self.write_gate.lock().await;
         let mut tx = self.write.begin_with("BEGIN IMMEDIATE").await?;
-        for (kind_int, day_int) in prepared {
-            sqlx::query(
-                "INSERT INTO unsealed_floors (kind, floor_day)
-                 SELECT ?, ?
-                 WHERE NOT EXISTS (SELECT 1 FROM seals WHERE kind = ? AND sealed_through >= ?)
-                 ON CONFLICT(kind) DO UPDATE SET
-                   floor_day = MIN(unsealed_floors.floor_day, excluded.floor_day)",
-            )
-            .bind(kind_int)
-            .bind(day_int)
-            .bind(kind_int)
-            .bind(day_int)
-            .execute(&mut *tx)
-            .await?;
-        }
+        upsert_unsealed_floors_in_tx(&mut tx, items).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -623,4 +605,33 @@ impl HistoryWriter {
         tx.commit().await?;
         Ok(sealed)
     }
+}
+
+pub(super) async fn upsert_unsealed_floors_in_tx(
+    tx: &mut SqliteConnection,
+    items: &[(DataKind, KstDate)],
+) -> Result<(), HistoryError> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let mut prepared = Vec::with_capacity(items.len());
+    for &(kind, day) in items {
+        prepared.push((kind_to_int(kind), day_to_int(day)?));
+    }
+    for (kind_int, day_int) in prepared {
+        sqlx::query(
+            "INSERT INTO unsealed_floors (kind, floor_day)
+             SELECT ?, ?
+             WHERE NOT EXISTS (SELECT 1 FROM seals WHERE kind = ? AND sealed_through >= ?)
+             ON CONFLICT(kind) DO UPDATE SET
+               floor_day = MIN(unsealed_floors.floor_day, excluded.floor_day)",
+        )
+        .bind(kind_int)
+        .bind(day_int)
+        .bind(kind_int)
+        .bind(day_int)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
 }

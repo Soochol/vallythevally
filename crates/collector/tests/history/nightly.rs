@@ -906,3 +906,84 @@ async fn nightly_pass_persists_unsealed_floors_before_completion_and_emits_live_
         BTreeMap::from([(DataKind::Credit, day1)])
     );
 }
+
+#[tokio::test]
+async fn v1_to_v2_migration_transfers_status_json_unsealed_floors_once_and_recovers_missing_day() {
+    let day1 = d(2026, 11, 5);
+    let day2 = d(2026, 11, 6);
+    let spec = vec![("005930", false), ("035420", false)];
+    let state = SyntheticState {
+        stock_codes: spec.iter().map(|(c, _)| (*c).to_owned()).collect(),
+        trading_days: vec![day1, day2],
+        ..SyntheticState::default()
+    };
+    let clock = Clock::frozen(kst(day2, 21, 10, 0));
+    let rig = TestRig::new(state, clock.clone(), 2);
+    write_test_listing(&rig.data_dir, 20261106, &spec);
+
+    {
+        let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+        for kind in [DataKind::Daily, DataKind::Minute, DataKind::Investor, DataKind::Program, DataKind::ForeignHolding] {
+            writer.advance_seal(kind, day2).await.unwrap();
+        }
+    }
+    {
+        let options = sqlx::sqlite::SqliteConnectOptions::new()
+            .filename(&rig.db_path)
+            .create_if_missing(false);
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
+        sqlx::query("DROP TABLE unsealed_floors").execute(&pool).await.unwrap();
+        sqlx::query("UPDATE store_meta SET schema_version = 1").execute(&pool).await.unwrap();
+        pool.close().await;
+    }
+
+    let mut legacy_floors = BTreeMap::new();
+    legacy_floors.insert("credit".to_owned(), "20261105".to_owned());
+    legacy_floors.insert("daily".to_owned(), "20261105".to_owned());
+    let legacy_status = collector::history::status::HistoryStatus {
+        version: collector::history::status::STATUS_FORMAT_VERSION,
+        updated_at_unix: clock.now().unix(),
+        phase: collector::history::status::HistoryPhase::WaitingWindow,
+        seals: BTreeMap::from([("daily".to_owned(), "20261106".to_owned())]),
+        unsealed_floors: legacy_floors,
+        nightly: collector::history::status::NightlyStatus::default(),
+        backfill: collector::history::status::BackfillStatus::default(),
+        pending_adjustments: 0,
+        dropped_rows: 0,
+        requests_day: "20261106".to_owned(),
+        requests_today: 0,
+        last_error: None,
+        universe_reason: None,
+    };
+    collector::history::status::write_status(&rig.state_dir, &legacy_status).unwrap();
+
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let daemon = tokio::spawn(run_daemon(
+        HistoryRuntime { config: rig.run_config(None), clock: clock.clone(), poll_interval: Duration::from_millis(15) },
+        stop_rx,
+    ));
+
+    let reader = HistoryReader::open(&rig.db_path).await.unwrap().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let seals = reader.seals().await.unwrap();
+        if seals.get(&DataKind::Credit) == Some(&day2) {
+            break;
+        }
+        assert!(Instant::now() < deadline, "upgraded daemon did not seal credit through day2: {seals:?}");
+        tokio::time::sleep(Duration::from_millis(15)).await;
+    }
+    let _ = stop_tx.send(true);
+    assert_eq!(daemon.await.unwrap(), ExitCode::SUCCESS);
+
+    for raw_code in ["005930", "035420"] {
+        let SeriesRead::History { rows, .. } = reader.credit_days(code(raw_code), day1, day2).await.unwrap() else {
+            panic!("expected credit history for {raw_code}");
+        };
+        assert_eq!(
+            rows.iter().map(|r| r.day).collect::<Vec<_>>(),
+            vec![day1, day2],
+            "v1->v2 upgrade must migrate status.json unsealed_floors and recover day1 before day2 for {raw_code}"
+        );
+    }
+}

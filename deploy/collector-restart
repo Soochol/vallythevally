@@ -13,6 +13,7 @@ tab="$(printf '\t')"
 bin_dir="$(dirname "$collector")"
 unit_dir="${VALLY_SYSTEMD_USER_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user}"
 reload_pending="$unit_dir/.vally-collector-reload-pending"
+start_pending="$unit_dir/.vally-collector-start-pending"
 install_verdict="$unit_dir/.vally-collector-install-verdict"
 lock_file="$unit_dir/.vally-collector-deploy.lock"
 restart_lock_file="$unit_dir/.vally-collector-restart.lock"
@@ -107,6 +108,38 @@ fail_promotion() {
     return 1
 }
 
+is_masked() {
+    [ -L "$1" ] || return 1
+    link_target="$(readlink "$1" 2>/dev/null || true)"
+    [ "$link_target" = "/dev/null" ] && return 0
+    resolved_target="$(readlink -f "$1" 2>/dev/null || true)"
+    [ "$resolved_target" = "/dev/null" ]
+}
+
+fail_promotion_after_reload() {
+    reason="$1"
+    shift
+    roll_back "$@"
+    : > "$reload_pending"
+    if systemctl --user daemon-reload; then
+        rm -f "$reload_pending"
+    else
+        echo "vally-deploy collector-restart: 되돌린 뒤 daemon-reload에 실패했습니다" >&2
+    fi
+    release_lock
+    echo "vally-deploy collector-restart: $reason. 옮긴 파일을 되돌려 옛 판 그대로 두었습니다" >&2
+    alert_failure "[P2 경고] 수집 데몬 새 판 적용 실패 | 원인: $reason | 영향: 옛 판 그대로 유지 중 | 조치: 마감 뒤 collector-restart 재실행"
+    return 1
+}
+
+record_start_pending() {
+    unit_to_start="$1"
+    if [ -e "$start_pending" ] && LC_ALL=C grep -Fxq "$unit_to_start" "$start_pending"; then
+        return 0
+    fi
+    printf '%s\n' "$unit_to_start" >> "$start_pending"
+}
+
 unit_needs_enable() {
     LC_ALL=C grep -q '^\[Install\][[:space:]]*$' "$1"
 }
@@ -117,6 +150,9 @@ promote_pending() {
     acquire_lock || return 1
     set --
     for target in "$collector" "$bin_dir/vally-collector-alert-telegram" "$bin_dir/vally-collector-restart" "$unit_dir/vally-collector.service" "$unit_dir/vally-collector-alert.service" "$unit_dir/vally-financials.service" "$unit_dir/vally-screener.service" "$unit_dir/vally-history.service"; do
+        if is_masked "$target"; then
+            continue
+        fi
         if ! real="$(resolve_link "$target")"; then
             fail_promotion "$target의 심볼릭 링크를 풀지 못함" "$@"
             return 1
@@ -168,9 +204,13 @@ promote_pending() {
             for revert_unit in $enabled_units; do
                 systemctl --user disable "$revert_unit" >/dev/null 2>&1 || true
             done
-            : > "$reload_pending"
-            fail_promotion "$unit_name 활성화에 실패함" "$@"
+            fail_promotion_after_reload "$unit_name 활성화에 실패함" "$@"
             return 1
+        fi
+    done
+    for unit_name in $enabled_units; do
+        if [ "$unit_name" != "$service" ]; then
+            record_start_pending "$unit_name"
         fi
     done
     for real in "$@"; do
@@ -310,6 +350,39 @@ restarted_with_same_files_since() {
     [ "$fingerprint" = "$2" ]
 }
 
+start_pending_units() {
+    [ -s "$start_pending" ] || return 0
+    remaining=""
+    failed_unit=""
+    while IFS= read -r pending_unit || [ -n "$pending_unit" ]; do
+        [ -n "$pending_unit" ] || continue
+        if [ -n "$failed_unit" ]; then
+            remaining="${remaining}${pending_unit}
+"
+            continue
+        fi
+        if is_masked "$unit_dir/$pending_unit" || [ ! -e "$unit_dir/$pending_unit" ]; then
+            continue
+        fi
+        if systemctl --user start "$pending_unit"; then
+            echo "새로 활성화한 유닛을 시작했습니다: $pending_unit"
+        else
+            failed_unit="$pending_unit"
+            remaining="${remaining}${pending_unit}
+"
+        fi
+    done < "$start_pending"
+    if [ -n "$remaining" ]; then
+        printf '%s' "$remaining" > "$start_pending"
+    else
+        rm -f "$start_pending"
+    fi
+    if [ -n "$failed_unit" ]; then
+        echo "vally-deploy collector-restart: 새로 활성화한 $failed_unit를 시작하지 못했습니다. journalctl --user -u $failed_unit 를 확인하세요" >&2
+        return 1
+    fi
+}
+
 restart_and_watch() {
     asked_generation="$(restart_generation)"
     mkdir -p "$unit_dir"
@@ -322,6 +395,7 @@ restart_and_watch() {
     files_fingerprint="$(running_files_fingerprint)"
     if restarted_with_same_files_since "$asked_generation" "$files_fingerprint" && systemctl --user is-active --quiet "$service"; then
         echo "$service는 이 실행이 시작된 뒤 다른 재시작이 같은 판으로 다시 시작하고 확인까지 마쳤으므로 다시 시작하지 않습니다"
+        start_pending_units
         return 0
     fi
     generation_before="$(restart_generation)"
@@ -339,6 +413,7 @@ restart_and_watch() {
     done
     { printf '%s\n' "$((${generation_before:-0} + 1))"; printf '%s\n' "$files_fingerprint"; } > "$last_restart_file"
     echo "$service를 재시작했고 ${stable}초 동안 active입니다"
+    start_pending_units
 }
 
 install_judged_now() {

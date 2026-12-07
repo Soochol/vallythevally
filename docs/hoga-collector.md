@@ -928,9 +928,9 @@ collector screener cancel|pause|resume [--state <폴더>]
 | [`vally-collector.service`](../deploy/systemd/vally-collector.service) | `collector supervise`를 띄운다. `Restart=on-failure`, 30초 뒤 다시 뜬다. 인수 오류(종료 코드 2)는 다시 띄우지 않는다. 1시간에 5번 넘게 죽으면 멈춘다 |
 | [`vally-collector-alert.service`](../deploy/systemd/vally-collector-alert.service) | 데몬이 뜻하지 않게 끝나면 `OnFailure=`와 `ExecStopPost=`가 부른다. journal에 `crit` 줄 하나를 남기고, 텔레그램 설정 파일이 있으면 텔레그램으로도 보낸다 |
 | [`vally-collector-alert-telegram`](../deploy/systemd/vally-collector-alert-telegram) | 경보 유닛이 부르는 `curl` 스크립트. 봇 토큰을 파일에서 읽어 명령줄과 로그에 남기지 않는다 |
-| [`vally-financials.service`](../deploy/systemd/vally-financials.service) | `collector financials run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 세부 확인은 [서버 운영 문서](server-operations.md#재무-유닛-첫-설치)를 따른다 |
-| [`vally-screener.service`](../deploy/systemd/vally-screener.service) | `collector screener run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 세부 확인은 [서버 운영 문서](server-operations.md#스크리너-유닛-첫-설치)를 따른다 |
-| [`vally-history.service`](../deploy/systemd/vally-history.service) | `collector history run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다 |
+| [`vally-financials.service`](../deploy/systemd/vally-financials.service) | `collector financials run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#재무-유닛-첫-설치)를 따른다 |
+| [`vally-screener.service`](../deploy/systemd/vally-screener.service) | `collector screener run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 처음 설치는 [서버 운영 문서](server-operations.md#스크리너-유닛-첫-설치)를 따른다 |
+| [`vally-history.service`](../deploy/systemd/vally-history.service) | `collector history run`을 띄운다. `PartOf=vally-collector.service`라 데몬과 함께 멈추고 다시 뜬다. `Restart=on-failure`, 인수 오류와 잠금 실패(종료 코드 2)는 다시 띄우지 않는다. 미설치 호스트에서도 `collector-install`이 첫 설치·`enable`하고 `collector-restart`가 처음 기동한다 |
 
 - 경보처는 journal의 `vally-collector-alert` 줄과 텔레그램이다(아래 "텔레그램 경보"). 메일 같은 다른 경보처는 아직 정하지 않았다([ADR 0026](adr/0026-collector-supervisor-collects-common-and-preferred-stocks.md) "아직 정하지 않은 것").
 - `OnFailure=`만으로는 한 번 죽고 다시 뜬 경우를 알릴 수 없다. systemd는 `Restart=`로 다시 뜨는 동안 유닛을 failed로 보지 않고 재시작 한도를 넘긴 뒤에야 `OnFailure=`를 부른다. 그래서 `ExecStopPost=`가 비정상 종료마다 같은 경보 유닛을 부른다. 한도를 넘기면 두 경로가 모두 불러 경보 줄이 두 번 나올 수 있다.
@@ -969,7 +969,7 @@ collector screener cancel|pause|resume [--state <폴더>]
    systemd-analyze --user verify ~/.config/systemd/user/vally-collector.service
    ```
 
-   `orch deploy`의 `collector-build`·`collector-install`·`collector-restart`는 실행 파일, 이미 설치된 경보 스크립트, 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-financials.service`, `vally-screener.service`, `vally-history.service`)을 저장소 판으로 맞춘다([서버 운영 문서](server-operations.md)의 "배포(orch deploy)"). 아직 설치되지 않은 새 수집기 사용자 유닛도 배포로 첫 설치하고, 승격 시 `daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛은 `systemctl --user enable`까지 처리한다(`vally-collector-alert.service`처럼 `[Install]`이 없는 유닛과 이미 설치돼 있던 유닛은 `enable`하지 않는다). `Environment=` 값은 유닛 파일을 직접 고치지 말고 `systemctl --user edit`가 만드는 드롭인(`<유닛>.d/override.conf`)에 둔다. 유닛 파일 자체를 고치면 다음 배포가 저장소 판으로 덮는다. 같은 이유로 `--full`은 쓰지 않는다.
+   `orch deploy`의 `collector-build`·`collector-install`·`collector-restart`는 실행 파일, 이미 설치된 경보 스크립트·전환형 유닛(`vally-financials.service`, `vally-screener.service`), 전제 조건 없는 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-history.service`)을 저장소 판으로 맞춘다([서버 운영 문서](server-operations.md)의 "배포(orch deploy)"). 전제 조건이 없는 새 수집기 사용자 유닛(`vally-history.service` 등)은 아직 설치되지 않았어도 배포로 첫 설치하고(`systemctl --user mask`로 `/dev/null`을 가리키는 유닛은 건너뛴다), 승격 시 `daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛은 `systemctl --user enable`까지 처리하며, `collector-restart`가 `vally-collector.service` 재시작 확인 직후 새로 활성화된 보조 유닛을 `systemctl --user start`로 기동한다(`vally-collector-alert.service`처럼 `[Install]`이 없는 유닛과 이미 설치돼 있던 유닛은 `enable`하지 않으며, `vally-financials.service`·`vally-screener.service`는 전제 설정이 필요해 이미 설치된 경우만 갱신한다). `Environment=` 값은 유닛 파일을 직접 고치지 말고 `systemctl --user edit`가 만드는 드롭인(`<유닛>.d/override.conf`)에 둔다. 유닛 파일 자체를 고치면 다음 배포가 저장소 판으로 덮는다. 같은 이유로 `--full`은 쓰지 않는다.
 
 4. **켠다.** 사용자가 로그아웃해도 서비스가 돌도록 linger를 켠다. 켜기 전에 아래 "키 목록 설정과 비밀값 파일"의 점검 명령으로 설정이 읽히는지 본다.
 
@@ -1047,7 +1047,7 @@ read -rs HOLIDAY_KEY && printf '%s' "$HOLIDAY_KEY" > ~/.config/vally/holiday-ser
    collector status --state ~/.local/state/vallythevally/collector
    ```
 
-4. 새 버전을 올릴 때는 재시작 전에 실행 파일을 바꾼다. 손으로 할 때는 `install`로 덮어쓴다(돌고 있는 파일을 덮어쓰는 것이므로 `cp`가 아니라 `install`을 쓴다). `orch deploy`의 `collector-install`은 수집 시간 밖이면 같은 폴더에 새 파일을 쓰고 rename해 바로 승격(`daemon-reload` 및 새 유닛 `enable`)하고, 수집 시간 안이면 `collector.next`와 새 유닛 `.next` 등 옆 자리에만 두어 마감 뒤 재시작이 옮기고 `daemon-reload`·`enable`하게 한다. 서버 PC가 재부팅돼 예약이 사라져도 데몬 유닛의 `ExecStartPre=`가 시작 직전에 `.next`를 옮기므로 옛 판으로 뜨지 않는다(데몬이 꺼져 있는 때라 수집 시간과 상관없이 옮긴다).
+4. 새 버전을 올릴 때는 재시작 전에 실행 파일을 바꾼다. 손으로 할 때는 `install`로 덮어쓴다(돌고 있는 파일을 덮어쓰는 것이므로 `cp`가 아니라 `install`을 쓴다). `orch deploy`의 `collector-install`은 수집 시간 밖이면 같은 폴더에 새 파일을 쓰고 rename해 바로 승격(`daemon-reload` 및 새 유닛 `enable`)하고, 수집 시간 안이면 `collector.next`와 새 유닛 `.next` 등 옆 자리에만 두어 마감 뒤 재시작이 옮기고 `daemon-reload`·`enable`·새 보조 유닛 `start`까지 하게 한다. 서버 PC가 재부팅돼 예약이 사라져도 데몬 유닛의 `ExecStartPre=`가 시작 직전에 `.next`를 옮기므로 옛 판으로 뜨지 않는다(데몬이 꺼져 있는 때라 수집 시간과 상관없이 옮긴다).
 5. 유닛 파일을 바꿨으면 `systemctl --user daemon-reload` 뒤에 재시작한다.
 
 `orch deploy`는 이 규칙을 `collector-restart`로 지킨다. `collector restart-window`가 지금이 수집 시간인지(판단 시각부터 마감 시각 + 정리 여유까지, 쉬는 날 제외) 판정해 밖이면 바로 재시작하고, 안이면 마감 정리 여유가 끝나는 시각에 일회 타이머 하나를 걸어 두고, 그 타이머가 옆 자리의 새 판을 제자리로 옮긴 뒤 재시작한다. 판정과 예약의 세부는 [서버 운영 문서](server-operations.md)의 "수집 데몬 재시작"에 있다. 이 명령은 손으로도 돌린다.

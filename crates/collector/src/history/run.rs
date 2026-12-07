@@ -33,7 +33,7 @@ use crate::history::schedule::{
     retry_delay_for_attempt,
 };
 use crate::history::status::{
-    BackfillStatus, HistoryPhase, HistoryStatus, NightlyStatus, STATUS_FORMAT_VERSION, write_status,
+    BackfillStatus, HistoryPhase, HistoryStatus, NightlyStatus, STATUS_FORMAT_VERSION, read_status, write_status,
 };
 use crate::history::wire::{HistoryFetchRequest, HistoryFetchResponse};
 use crate::universe::read_listing_upto;
@@ -125,6 +125,36 @@ pub const fn kind_name(kind: DataKind) -> &'static str {
         DataKind::ForeignHolding => "foreign_holding",
         DataKind::Credit => "credit",
     }
+}
+
+fn parse_kind_name(name: &str) -> Option<DataKind> {
+    match name {
+        "minute" => Some(DataKind::Minute),
+        "daily" => Some(DataKind::Daily),
+        "investor" => Some(DataKind::Investor),
+        "program" => Some(DataKind::Program),
+        "foreign_holding" => Some(DataKind::ForeignHolding),
+        "credit" => Some(DataKind::Credit),
+        _ => None,
+    }
+}
+
+fn load_legacy_status_floors(state_dir: &Path) -> BTreeMap<DataKind, KstDate> {
+    let status = match read_status(state_dir) {
+        Ok(Some(status)) => status,
+        Ok(None) => return BTreeMap::new(),
+        Err(reason) => {
+            tracing::warn!(%reason, "v1 히스토리 상태 파일에서 미봉인 하한을 읽지 못해 건너뜁니다");
+            return BTreeMap::new();
+        }
+    };
+    let mut floors = BTreeMap::new();
+    for (kind_str, date_str) in status.unsealed_floors {
+        if let (Some(kind), Some(day)) = (parse_kind_name(&kind_str), KstDate::parse_yyyymmdd(&date_str)) {
+            floors.insert(kind, day);
+        }
+    }
+    floors
 }
 
 pub fn load_universe(data_dir: &Path, shared_dir: &Path, date: KstDate) -> Result<Vec<UniverseStock>, String> {
@@ -439,7 +469,8 @@ impl DaemonState {
 
 pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<bool>) -> ExitCode {
     let HistoryRuntime { config, clock, poll_interval } = runtime;
-    let writer = match HistoryWriter::open(&config.db_path).await {
+    let legacy_floors = load_legacy_status_floors(&config.state_dir);
+    let writer = match HistoryWriter::open_with_v1_unsealed_floors(&config.db_path, &legacy_floors).await {
         Ok(writer) => writer,
         Err(error @ (HistoryError::WriterAlreadyRunning { .. } | HistoryError::DirectoryNotWritable(_))) => {
             eprintln!("history run: {error}");

@@ -794,3 +794,40 @@ async fn corrupt_unrelated_first_bucket_file_does_not_invalidate_custom_bucket_d
     assert_eq!(watch_status, 200, "{watch_body}");
     assert_eq!(watch_body["rows"].as_array().unwrap().len(), 2, "{watch_body}");
 }
+
+#[tokio::test]
+async fn owner_server_0b_only_latest_day_does_not_mask_previous_program_broker_or_watch_micro() {
+    let h = Harness::start(true).await;
+    let prev_day = date_of(22);
+    let latest_day = date_of(23);
+
+    let mut prev_folder = StockMinuteFolder::new();
+    let prev_idx = DayBounds::from_date(prev_day).minute_from_hhmmss(TimeOfDay::hms(9, 5, 0).unwrap());
+    prev_folder.add_tick(prev_idx, 100_000, 1_000, Some(TradeSide::Buy));
+    prev_folder.set_program(prev_idx, 500, 42, 80, 38);
+    prev_folder.add_broker(prev_idx, Some(5_000), 1_500);
+    write_micro_minutes_parquet(&h.shared(), prev_day, "005930", &prev_folder.into_rows("005930"), Some("1"));
+
+    write_complete(&h.data, CLOSED);
+    write_parquet(&h.data, CLOSED, TradeTicks::TYPE_CODE, "005930_AL", &[tick_sql(at_sec(23, 9, 5, 0) * 1000, "090500", 100_000, 1_500)]);
+    let mut latest_folder = StockMinuteFolder::new();
+    let latest_idx = DayBounds::from_date(latest_day).minute_from_hhmmss(TimeOfDay::hms(9, 5, 0).unwrap());
+    latest_folder.add_tick(latest_idx, 100_000, 1_500, Some(TradeSide::Buy));
+    write_micro_minutes_parquet(&h.shared(), latest_day, "005930", &latest_folder.into_rows("005930"), Some("1"));
+
+    let (prog_status, prog_body) = h.get("/api/symbols/005930/program-series?period=5m").await;
+    assert_eq!(prog_status, 200, "{prog_body}");
+    assert_eq!(prog_body["state"], "ready");
+    assert!(!prog_body["points"].as_array().unwrap().is_empty(), "owner server 0B-only latest day must not mask previous program day: {prog_body}");
+
+    let (broker_status, broker_body) = h.get("/api/symbols/005930/foreign-broker-series?period=5m").await;
+    assert_eq!(broker_status, 200, "{broker_body}");
+    assert_eq!(broker_body["state"], "ready");
+    assert!(!broker_body["points"].as_array().unwrap().is_empty(), "owner server 0B-only latest day must not mask previous broker day: {broker_body}");
+
+    let (watch_status, watch_body) = h.get("/api/watch/micro?symbols=005930").await;
+    assert_eq!(watch_status, 200, "{watch_body}");
+    let row = &watch_body["rows"][0];
+    assert_eq!(row["programNetMillionWon"], json!(42.0), "owner server watch_micro must keep previous day programNetMillionWon: {watch_body}");
+    assert_eq!(row["whaleNetMillionWon"], json!(150.0), "owner server watch_micro must keep latest day whaleNetMillionWon: {watch_body}");
+}
