@@ -1545,7 +1545,6 @@ export class ChartController {
     const next = displayBars(h);
     const prevRealtimeSeen = this.realtimeSeen;
     const prevStalledAt = this.stalledAt;
-    const wasReady = this.ready !== null;
     this.history = h;
     this.realtimeSeen = true;
     this.lastRealtimeAt = nowSeconds();
@@ -1569,12 +1568,7 @@ export class ChartController {
       this.requestLegendSources("base", "indicators", "compare");
     }
     this.refreshReady();
-    const becameReady = !wasReady && this.ready !== null;
-    if (!tail) {
-      if ((prev.length === 0 && next.length > 0) || becameReady) this.notifyViewport();
-    } else if (becameReady) {
-      this.pendingViewportNotify = true;
-    }
+    if (!tail && prev.length === 0 && next.length > 0) this.notifyViewport();
   }
 
   private onConnection(c: Connection): void {

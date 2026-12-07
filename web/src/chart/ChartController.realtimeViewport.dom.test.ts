@@ -63,8 +63,8 @@ vi.mock("lightweight-charts", async (importOriginal) => {
           const idx = fakeTimes.indexOf(time);
           return idx >= 0 ? idx * 8 : null;
         },
-        logicalToCoordinate: (index: number) => (index >= 0 && index < fakeTimes.length ? index * 8 : null),
-        coordinateToLogical: (coord: number) => coord / 8,
+        logicalToCoordinate: (index: number) => (index >= 0 && index < fakeTimes.length ? index : null),
+        coordinateToLogical: (coord: number) => coord,
         coordinateToTime: (coord: number) => (coord >= 0 && coord < fakeTimes.length ? fakeTimes[coord]! : null),
         timeToIndex: (time: number) => {
           const idx = fakeTimes.indexOf(time);
@@ -75,7 +75,10 @@ vi.mock("lightweight-charts", async (importOriginal) => {
       };
       const makeSeries = (isMain: boolean) => ({
         setData: (data: readonly { time: number }[]) => {
-          if (isMain) fakeTimes = data.map((d) => d.time);
+          if (isMain) {
+            fakeTimes = data.map((d) => d.time);
+            if (data.length === 0) fakeRange = null;
+          }
         },
         update: (bar: { time: number }) => {
           if (isMain && fakeTimes.at(-1) !== bar.time) fakeTimes.push(bar.time);
@@ -124,13 +127,13 @@ const dayBar = (date: string, price = 70_000): Bar => ({
   v: 1000,
 });
 
-const pageOf = (period: Period, bars: Bar[]): BarsPage => ({
+const pageOf = (period: Period, bars: Bar[], nextBefore: number | null = null): BarsPage => ({
   symbol: "005930",
   venue: "combined",
   period,
   bars,
   current: null,
-  nextBefore: null,
+  nextBefore,
   seq: null,
 });
 
@@ -166,14 +169,14 @@ function createHarness() {
     indicators: () => ({ chart: 1, post: () => {}, close: () => {} }),
   });
 
-  const view: CellView = {
+  const view = (period: Period = "D"): CellView => ({
     symbol: "005930",
     venue: shownVenue("005930", "combined", undefined),
-    period: "D",
+    period,
     settings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 10 },
     info: undefined,
     keepDateOnPeriodChange: true,
-  };
+  });
 
   const emitLive = (event: SubEvent) => {
     for (const listener of subListeners) listener(event);
@@ -201,10 +204,10 @@ afterEach(() => {
 
 resetDomAfterEach();
 
-describe("ChartController 첫 실시간 봉 뷰포트 알림", () => {
-  test("빈 차트가 첫 실시간 봉을 받으면 초기 범위 적용과 ready 전환 뒤에 뷰포트 구독자를 깨운다", async () => {
+describe("ChartController 첫 현재 봉·확정 봉 뷰포트 알림", () => {
+  test("빈 차트가 첫 현재 봉을 받으면 초기 범위 적용과 ready 전환 뒤에 뷰포트 구독자를 깨운다", async () => {
     const h = createHarness();
-    h.controller.apply(h.view);
+    h.controller.apply(h.view("D"));
     h.normal.shift()!.resolve(pageOf("D", []));
     await flush();
 
@@ -248,9 +251,9 @@ describe("ChartController 첫 실시간 봉 뷰포트 알림", () => {
     h.controller.dispose();
   });
 
-  test("빈 차트가 첫 확정 실시간 봉을 받아도 초기 범위 적용과 ready 전환 뒤에 뷰포트 구독자를 깨운다", async () => {
+  test("빈 차트가 첫 확정 봉을 받아도 초기 범위 적용과 ready 전환 뒤에 뷰포트 구독자를 깨운다", async () => {
     const h = createHarness();
-    h.controller.apply(h.view);
+    h.controller.apply(h.view("D"));
     h.normal.shift()!.resolve(pageOf("D", []));
     await flush();
 
@@ -266,6 +269,54 @@ describe("ChartController 첫 실시간 봉 뷰포트 알림", () => {
     expect(readySnapshots).toHaveLength(1);
     expect(readySnapshots[0]).toMatchObject({ barCount: 1 });
     expect(readySnapshots[0]?.range).not.toBeNull();
+
+    h.controller.dispose();
+  });
+
+  test("주봉에서 일봉으로 날짜 유지 전환 중 settleKeep 대기 상태에서 같은 봉 현재 봉 틱이 와도 범위 없는 ready 알림으로 PendingFocus를 깨우지 않는다", async () => {
+    const h = createHarness();
+    const weeks = [
+      dayBar("2026-10-05", 68_000),
+      dayBar("2026-11-02", 69_000),
+      dayBar("2026-11-09", 70_000),
+    ];
+    h.controller.apply(h.view("W"));
+    h.normal.shift()!.resolve(pageOf("W", weeks));
+    await flush();
+
+    fakeRange = { from: 0, to: 0 };
+    h.controller.apply(h.view("D"));
+    const recentDays = [
+      dayBar("2026-11-05", 69_500),
+      dayBar("2026-11-09", 70_000),
+    ];
+    h.normal.shift()!.resolve(pageOf("D", recentDays, recentDays[0]!.t));
+    await flush();
+
+    expect(h.controller.viewportSnapshot()?.ready).toBe(false);
+    expect(fakeRange).toBeNull();
+    expect(h.normal).toHaveLength(1);
+
+    const readyWithNullRange: { ready: boolean; barCount: number; range: { from: number; to: number } | null }[] = [];
+    let pendingFocusWoke = false;
+    h.controller.subscribeViewport(() => {
+      const snap = h.controller.viewportSnapshot();
+      if (!snap) return;
+      const range = fakeRange ? { ...fakeRange } : null;
+      if (snap.ready && range === null) {
+        readyWithNullRange.push({ ready: snap.ready, barCount: snap.bars.length, range });
+      }
+      if (snap.ready && snap.bars.length > 0) {
+        pendingFocusWoke = true;
+      }
+    });
+
+    const lastDay = recentDays[recentDays.length - 1]!;
+    h.emitLive({ type: "bar", sub: "sub-1", seq: 1, bar: { ...lastDay, c: 70_400, h: 70_600 } });
+    await flush();
+
+    expect(readyWithNullRange).toHaveLength(0);
+    expect(pendingFocusWoke).toBe(false);
 
     h.controller.dispose();
   });
