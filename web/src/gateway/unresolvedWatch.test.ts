@@ -179,6 +179,65 @@ describe("교차 실행에서 찾은 감시 결함", () => {
     r.watch.stop();
   });
 
+  test("F101 열린 줄이 없는 장부의 버전이 오르면 번호 없이 닫힌 줄의 결과를 다시 물어, 늦게 기록된 주문번호를 받는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
+    await flush();
+    await r.server.result({ idempotencyKey: "a", result: { result: "resolved", by: "user" } });
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    expect(useUnresolvedStore.getState().closed["a"]?.view.kind).not.toBe("placed");
+    await r.server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000559" } });
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    r.watch.versionHeard(r.server.version);
+    await flush();
+    expect(useUnresolvedStore.getState().closed["a"]?.view).toEqual({ kind: "placed", orderNo: "0000559" });
+    r.watch.stop();
+  });
+
+  test("F101 번호 없이 닫힌 줄을 다시 묻는 읽기가 실패하면 열린 줄이 없어도 잠시 뒤 다시 묻는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
+    await flush();
+    await r.server.result({ idempotencyKey: "a", result: { result: "resolved", by: "user" } });
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    await r.server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000560" } });
+    r.server.down = true;
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    expect(useUnresolvedStore.getState().closed["a"]?.view.kind).not.toBe("placed");
+    r.server.down = false;
+    r.clock.advance(LEDGER_POLL_MS);
+    await flush();
+    expect(useUnresolvedStore.getState().closed["a"]?.view).toEqual({ kind: "placed", orderNo: "0000560" });
+    r.watch.stop();
+  });
+
+  test("F101 같은 버전이 다시 와도 읽지 않는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
+    await flush();
+    await r.server.result({ idempotencyKey: "a", result: { result: "resolved", by: "user" } });
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    const reads = r.server.count("ledger");
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    expect(r.server.count("ledger")).toBe(reads);
+    r.watch.stop();
+  });
+
   test("F96 확정 응답의 스냅샷도 감시를 거쳐 빠진 줄의 결과를 묻고 워커에 버전을 알린다", async () => {
     const r = rig();
     await flush();

@@ -53,6 +53,8 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
   let stopped = false;
   let reading: Promise<void> | null = null;
   let asked: string[] = [];
+  let recheckDue = false;
+  let recheckRetry = false;
   const pending = new Set<string>();
   let pollTimer: unknown = null;
   let revealTimer: unknown = null;
@@ -61,8 +63,9 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
     if (stopped) return;
     const state = store.getState();
     if (pollTimer !== null) deps.clearTimer(pollTimer);
-    pollTimer = showsOpenLines(state) ? deps.setTimer(() => {
+    pollTimer = showsOpenLines(state) || recheckRetry ? deps.setTimer(() => {
       pollTimer = null;
+      recheckRetry = false;
       void refresh();
     }, LEDGER_POLL_MS) : null;
     if (revealTimer !== null) deps.clearTimer(revealTimer);
@@ -74,9 +77,12 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
     }, Math.max(0, reveal - state.nowMs));
   };
 
-  const applied = (): void => {
-    const gone = Object.keys(store.getState().gone);
-    if (gone.length > 0) void refresh(gone);
+  const applied = (previous: number | null): void => {
+    const state = store.getState();
+    const gone = Object.keys(state.gone);
+    const moved = previous !== null && state.ledger !== null && state.ledger.version > previous;
+    if (moved && recheckedKeys(deps.now(), RECHECKED_MAX).length > 0) recheckDue = true;
+    if (gone.length > 0 || recheckDue) void refresh(gone);
     schedule();
   };
 
@@ -95,10 +101,14 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
     remember(keys);
     asked = [...new Set([...asked, ...keys, ...Object.keys(store.getState().gone)])];
     if (reading !== null) return reading;
-    const wanted = [...new Set([...asked, ...pending, ...recheckedKeys(deps.now(), RECHECKED_MAX)])];
+    const rechecked = recheckedKeys(deps.now(), RECHECKED_MAX);
+    const rechecking = rechecked.length > 0;
+    const wanted = [...new Set([...asked, ...pending, ...rechecked])];
     asked = [];
+    recheckDue = false;
     const run = (async () => {
       const view = await deps.audit.ledger(wanted);
+      if (view === null && rechecking) recheckRetry = true;
       if (view === null || stopped) return;
       const state = store.getState();
       for (const { idempotencyKey, result } of view.results) state.close(idempotencyKey, result);
@@ -112,7 +122,7 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
       .finally(() => {
         reading = null;
         const fresh = Object.keys(store.getState().gone).filter((key) => !wanted.includes(key));
-        if (!stopped && (asked.length > 0 || fresh.length > 0)) void refresh(fresh);
+        if (!stopped && (asked.length > 0 || fresh.length > 0 || recheckDue)) void refresh(fresh);
         else schedule();
       });
     reading = run;
@@ -122,9 +132,11 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
   const stopEvents = deps.events((event) => {
     const state = store.getState();
     switch (event.type) {
-      case "order_ledger":
-        if (state.applyLedger(event.ledger, deps.now())) applied();
+      case "order_ledger": {
+        const previous = state.ledger?.version ?? null;
+        if (state.applyLedger(event.ledger, deps.now())) applied(previous);
         return;
+      }
       case "order_view":
         state.view(event.key, event.view);
         return;
@@ -143,9 +155,10 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
     refresh,
     apply: (ledger) => {
       if (stopped) return;
+      const previous = store.getState().ledger?.version ?? null;
       if (!store.getState().applyLedger(ledger, deps.now())) return;
       deps.heard(ledger.version);
-      applied();
+      applied(previous);
     },
     versionHeard: (version) => {
       const held = store.getState().ledger;
