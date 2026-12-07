@@ -46,6 +46,8 @@ function makeConnectedRig(options: {
   switchOn?: boolean;
   broker?: "kiwoom" | "kis";
   keyAccountNo?: string;
+  accountOfBox?: { value: string | null };
+  accountPendingBox?: { value: boolean };
   buyingPowerWon?: number;
   buyingPowerOutcome?: () => Promise<import("../api/generated/contract/GatewayOutcome").GatewayOutcome>;
   claimStatus?: number;
@@ -112,9 +114,10 @@ function makeConnectedRig(options: {
       timers.delete(handle as number);
     },
     keys: () => keys,
-    accountOf: (id) => (id === KEY_ID ? keyAccountNo : null),
+    accountOf: (id) => (id === KEY_ID ? (options.accountOfBox ? options.accountOfBox.value : keyAccountNo) : null),
     isKeyOwned: (id) => id === KEY_ID && owned,
     isKeyOwnershipPending: (id) => id === KEY_ID && ownershipPending,
+    ...(options.accountPendingBox ? { isKeyAccountPending: (id: string) => id === KEY_ID && options.accountPendingBox!.value } : {}),
     isOrderSwitchReady: () => orderSwitchReady,
     orderSwitchOn: () => switchOn,
     query: async (_target, query) => {
@@ -737,5 +740,53 @@ describe("WASM accumulate-core 기반 워커 예약 실행과 앱 브리지", ()
     expect(useAccumulateWorkerStore.getState().snapshot?.paused).toBe(true);
     expect(useAccumulateWorkerStore.getState().snapshot?.dailyLimitWon).toBe(500_000);
     stop();
+  });
+
+  test("F18: 키움 계좌가 엔진 조회(ka00001)로 늦게 확인되면 당일 규칙을 영구 skipped로 봉인하지 않고 계좌 확인 뒤 발주한다", async () => {
+    const accountOfBox = { value: null as string | null };
+    const rig = makeConnectedRig({ accountOfBox });
+    rig.bridge.start();
+    rig.scheduler.onReady();
+    rig.emitState("ready");
+
+    await flush();
+    await rig.scheduler.onMessage("tick", undefined);
+    await flush();
+    expect(rig.recordedServerRuns).toHaveLength(0);
+    expect(rig.placedOrders).toHaveLength(0);
+
+    accountOfBox.value = "1234567890";
+    rig.scheduler.onKeysChanged();
+    await rig.scheduler.onMessage("tick", undefined);
+    await flush();
+
+    expect(rig.recordedServerRuns.map((record) => record.reply)).toEqual([{ type: "accepted", orderNo: "0000777", duplicate: false }]);
+    expect(rig.placedOrders).toHaveLength(1);
+    rig.bridge.stop();
+    rig.scheduler.dispose();
+  });
+
+  test("F18: 키움 계좌 조회가 확정적으로 실패하면(isKeyAccountPending=false) unavailable로 skipped/order_switch_off를 기록한다", async () => {
+    const accountOfBox = { value: null as string | null };
+    const accountPendingBox = { value: true };
+    const rig = makeConnectedRig({ accountOfBox, accountPendingBox });
+    rig.bridge.start();
+    rig.scheduler.onReady();
+    rig.emitState("ready");
+
+    await flush();
+    await rig.scheduler.onMessage("tick", undefined);
+    await flush();
+    expect(rig.recordedServerRuns).toHaveLength(0);
+
+    accountPendingBox.value = false;
+    rig.scheduler.onKeysChanged();
+    await rig.scheduler.onMessage("tick", undefined);
+    await flush();
+
+    expect(rig.recordedServerRuns.map((record) => record.reply)).toEqual([{ type: "skipped", reason: "order_switch_off" }]);
+    expect(rig.placedOrders).toHaveLength(0);
+    rig.bridge.stop();
+    rig.scheduler.dispose();
   });
 });

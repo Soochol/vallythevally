@@ -579,7 +579,14 @@ export class AccumulateScheduler implements AccumulateHook {
       if (key.disabled || key.broker !== target.broker) continue;
       const account = this.host.accountOf(key.id);
       if (account === null) {
-        if (this.host.isKeyOwnershipPending?.(key.id)) sawPending = true;
+        if (this.host.isKeyOwnershipPending?.(key.id)) {
+          sawPending = true;
+          continue;
+        }
+        const accountPending = this.host.isKeyAccountPending
+          ? this.host.isKeyAccountPending(key.id)
+          : key.broker === "kiwoom" && this.host.isKeyOwned(key.id);
+        if (accountPending) sawPending = true;
         continue;
       }
       if (!sameBrokerAccount(account, target.brokerAccount)) continue;

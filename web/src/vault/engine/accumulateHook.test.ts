@@ -294,4 +294,92 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
     expect(hostRef!.isKeyOwnershipPending?.(keyId)).toBe(false);
     expect(hostRef!.isKeyOwned(keyId)).toBe(true);
   });
+
+  test("F18: 키움 키는 기동·잠금해제 뒤 key_account 도착 전까지 isKeyAccountPending=true이고 차단 시 false와 재평가를 알린다", async () => {
+    let hostRef: AccumulateHost | null = null;
+    let keysChangedCount = 0;
+    let emitEvent!: (event: EngineEvent) => void;
+    const store: WorkerStore = {
+      ...fakeStore(),
+      keys: async () => [{ broker: "kiwoom", label: "키움 계좌", appKey: "KW-KEY", appSecret: "KW-SEC" }],
+    };
+    const service = new EngineService({
+      now: () => 1_000,
+      setTimer: () => 1,
+      clearTimer: () => undefined,
+      ownEngine: async () => true,
+      openStore: async () => store,
+      createAudit: () => ({
+        intent: async () => ({ kind: "recorded", ledger: { version: 2, open: [], claimed: [] } }),
+        sendStarted: async () => "marked",
+        result: async () => ({ kind: "recorded", result: { result: "accepted", orderNo: "KW-900" }, ledger: { version: 3, open: [], claimed: ["1"] } }),
+        ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
+        switchChanged: async () => true,
+      }),
+      accumulate: (host) => {
+        hostRef = host;
+        return {
+          onKeysChanged: () => {
+            keysChangedCount += 1;
+          },
+        };
+      },
+      startEngine: async (_bytes, _endpoints, onEvent) => {
+        emitEvent = (event) => onEvent(event);
+        return { command: () => undefined, setKisBridge: () => undefined, dispose: () => undefined };
+      },
+    });
+    const control: ControlPort = { postMessage: vi.fn() };
+    const appPort: AppPort = { postMessage: vi.fn() };
+
+    await service.receiveControl(
+      control,
+      {
+        type: "attach_app",
+        endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" },
+        auditOrigin: "https://tikk.trading",
+        claimFirst: true,
+        place: "app",
+        kisBridge: BRIDGE,
+      },
+      appPort,
+    );
+    await service.receiveControl(control, { type: "module", bytes: new ArrayBuffer(4) });
+    const keyId = hostRef!.keys()[0]!.id;
+
+    emitEvent({ type: "key", key: keyId, view: { type: "disabled" } });
+    await service.receiveApp(appPort, { type: "command", command: { type: "key_owner", id: keyId, owned: true } });
+    expect(hostRef!.accountOf(keyId)).toBeNull();
+    expect(hostRef!.isKeyOwnershipPending?.(keyId)).toBe(false);
+    expect(hostRef!.isKeyAccountPending?.(keyId)).toBe(true);
+
+    const beforeAccount = keysChangedCount;
+    emitEvent({ type: "key_account", key: keyId, account: "1234567890" });
+    expect(hostRef!.accountOf(keyId)).toBe("1234567890");
+    expect(hostRef!.isKeyAccountPending?.(keyId)).toBe(false);
+    expect(keysChangedCount).toBe(beforeAccount + 1);
+
+    await service.receiveControl(control, { type: "lock" });
+    const reopenApp: AppPort = { postMessage: vi.fn() };
+    await service.receiveControl(
+      control,
+      {
+        type: "attach_app",
+        endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" },
+        auditOrigin: "https://tikk.trading",
+        claimFirst: true,
+        place: "app",
+        kisBridge: BRIDGE,
+      },
+      reopenApp,
+    );
+    await service.receiveApp(reopenApp, { type: "command", command: { type: "key_owner", id: keyId, owned: true } });
+    expect(hostRef!.accountOf(keyId)).toBeNull();
+    expect(hostRef!.isKeyAccountPending?.(keyId)).toBe(true);
+
+    const beforeBlocked = keysChangedCount;
+    emitEvent({ type: "key", key: keyId, view: { type: "blocked", reason: "token_rejected", sinceMs: 2_000 } });
+    expect(hostRef!.isKeyAccountPending?.(keyId)).toBe(false);
+    expect(keysChangedCount).toBe(beforeBlocked + 1);
+  });
 });

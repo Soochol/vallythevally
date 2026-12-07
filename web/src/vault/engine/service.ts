@@ -567,7 +567,10 @@ export class EngineService {
     this.elsewhere.delete(id);
     this.owned.add(id);
     this.reconcile();
-    if (wasBlocked && this.stage.name === "running" && !this.locked && this.applied.has(id)) this.stage.engine.command({ type: "retry_key", id });
+    if (wasBlocked && this.stage.name === "running" && !this.locked && this.applied.has(id)) {
+      this.keyViews.delete(id);
+      this.stage.engine.command({ type: "retry_key", id });
+    }
     this.accumulate?.onKeyOwnerChanged?.(id, true);
   }
 
@@ -622,6 +625,7 @@ export class EngineService {
       if (held.has(id)) continue;
       engine.command({ type: "remove_key", id });
       this.applied.delete(id);
+      this.keyViews.delete(id);
       this.accountViews.delete(id);
     }
     for (const [id, heldKey] of held) {
@@ -631,6 +635,7 @@ export class EngineService {
       if (known !== undefined && known.credential !== credential) {
         engine.command({ type: "remove_key", id });
         this.applied.delete(id);
+        this.keyViews.delete(id);
         this.accountViews.delete(id);
         this.notifiedElsewhere.delete(id);
       }
@@ -640,6 +645,7 @@ export class EngineService {
         engine.command({ type: "add_key", id, key: heldKey.key });
         this.applied.set(id, { disabled, credential });
       } else if (applied.disabled !== disabled) {
+        if (!disabled) this.keyViews.delete(id);
         engine.command({ type: "set_key_disabled", id, disabled });
         this.applied.set(id, { disabled, credential });
       }
@@ -673,8 +679,12 @@ export class EngineService {
     }
     if (!APP_EVENT_TYPES.includes(event.type)) return;
     const appEvent = event as EngineAppEvent;
-    if (appEvent.type === "key") this.keyViews.set(appEvent.key, appEvent);
-    else if (appEvent.type === "key_account") {
+    if (appEvent.type === "key") {
+      this.keyViews.set(appEvent.key, appEvent);
+      if (appEvent.view.type === "blocked" || appEvent.view.type === "disabled" || appEvent.view.type === "unsupported") {
+        this.accumulate?.onKeysChanged?.(this.listing);
+      }
+    } else if (appEvent.type === "key_account") {
       this.accountViews.set(appEvent.key, appEvent);
       this.accumulate?.onKeysChanged?.(this.listing);
     } else if (appEvent.type === "session") this.sessionViews.set(appEvent.key, appEvent);
@@ -727,6 +737,7 @@ export class EngineService {
       },
       isKeyOwned: (keyId) => this.owned.has(keyId),
       isKeyOwnershipPending: (keyId) => this.claimFirst && !this.owned.has(keyId) && !this.elsewhere.has(keyId),
+      isKeyAccountPending: (keyId) => this.isKeyAccountPending(keyId),
       isOrderSwitchReady: () => this.orderDesk?.currentSwitch !== null && this.orderDesk?.currentSwitch !== undefined,
       orderSwitchOn: () => this.orderDesk?.currentSwitch === true,
       query: (target, query) => this.internalQuery(target, query),
@@ -742,6 +753,17 @@ export class EngineService {
         if (store.saveAccumulateState) await store.saveAccumulateState(state);
       },
     };
+  }
+
+  private isKeyAccountPending(keyId: string): boolean {
+    if (this.locked || this.stage.name !== "running") return false;
+    const held = this.heldKeys.get(keyId);
+    if (!held || held.disabled || held.key.broker !== "kiwoom") return false;
+    if (this.accountViews.get(keyId)?.type === "key_account") return false;
+    if (this.elsewhere.has(keyId)) return false;
+    const keyView = this.keyViews.get(keyId);
+    if (keyView?.type === "key" && (keyView.view.type === "blocked" || keyView.view.type === "disabled" || keyView.view.type === "unsupported")) return false;
+    return true;
   }
 
   private internalQuery(target: EngineAccountTarget, query: EngineAccountQuery): Promise<GatewayOutcome> {

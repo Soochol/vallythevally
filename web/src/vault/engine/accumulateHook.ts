@@ -19,6 +19,7 @@ export interface AccumulateHost {
   readonly accountOf: (keyId: string) => string | null;
   readonly isKeyOwned: (keyId: string) => boolean;
   readonly isKeyOwnershipPending?: (keyId: string) => boolean;
+  readonly isKeyAccountPending?: (keyId: string) => boolean;
   readonly isOrderSwitchReady?: () => boolean;
   readonly orderSwitchOn: () => boolean;
   readonly query: (target: EngineAccountTarget, query: EngineAccountQuery) => Promise<GatewayOutcome>;
