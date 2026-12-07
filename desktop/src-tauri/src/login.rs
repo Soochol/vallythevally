@@ -6,17 +6,18 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::pin::Pin;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::Poll;
 use std::time::Duration;
 use tauri::{AppHandle, State, Url, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::sync::{Semaphore, mpsc, oneshot};
 
 const MIN_LOOPBACK_PORT: u16 = 1024;
+const MAX_CONCURRENT_CALLBACK_CONNECTIONS: usize = 8;
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 const CONNECTION_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_REQUEST_BYTES: usize = 8192;
@@ -205,28 +206,64 @@ async fn bind_loopback_listener() -> Result<(TcpListener, u16), String> {
     Ok((listener, port))
 }
 
-async fn wait_for_callback(listener: TcpListener, expected_state: &str, timeout: Duration, mut cancel_rx: oneshot::Receiver<()>) -> Result<CallbackOutcome, String> {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        let accepted = accept_or_cancel(&listener, deadline, &mut cancel_rx).await?;
-        if let Some(outcome) = handle_connection(accepted, expected_state).await {
-            return Ok(outcome);
-        }
-    }
+enum CallbackLoopEvent {
+    Accepted(TcpStream),
+    Outcome(CallbackOutcome),
 }
 
-async fn accept_or_cancel(listener: &TcpListener, deadline: tokio::time::Instant, cancel_rx: &mut oneshot::Receiver<()>) -> Result<TcpStream, String> {
+async fn wait_for_callback(listener: TcpListener, expected_state: &str, timeout: Duration, mut cancel_rx: oneshot::Receiver<()>) -> Result<CallbackOutcome, String> {
+    let deadline = tokio::time::Instant::now() + timeout;
+    let (outcome_tx, mut outcome_rx) = mpsc::channel::<CallbackOutcome>(4);
+    let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_CALLBACK_CONNECTIONS));
+    let expected = Arc::<str>::from(expected_state);
+    let mut handles = Vec::new();
+    let result = loop {
+        match poll_callback_loop(&listener, deadline, &mut cancel_rx, &mut outcome_rx).await {
+            Ok(CallbackLoopEvent::Outcome(outcome)) => break Ok(outcome),
+            Ok(CallbackLoopEvent::Accepted(stream)) => {
+                let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
+                    drop(stream);
+                    continue;
+                };
+                let expected = Arc::clone(&expected);
+                let tx = outcome_tx.clone();
+                handles.retain(|handle: &tokio::task::JoinHandle<()>| !handle.is_finished());
+                handles.push(tokio::spawn(async move {
+                    let _permit = permit;
+                    if let Some(outcome) = handle_connection(stream, &expected).await {
+                        let _ = tx.send(outcome).await;
+                    }
+                }));
+            }
+            Err(error) => break Err(error),
+        }
+    };
+    for handle in handles {
+        handle.abort();
+    }
+    result
+}
+
+async fn poll_callback_loop(
+    listener: &TcpListener,
+    deadline: tokio::time::Instant,
+    cancel_rx: &mut oneshot::Receiver<()>,
+    outcome_rx: &mut mpsc::Receiver<CallbackOutcome>,
+) -> Result<CallbackLoopEvent, String> {
     let mut timer = std::pin::pin!(tokio::time::sleep_until(deadline));
     let mut cancel = Pin::new(cancel_rx);
     std::future::poll_fn(|cx| {
         if cancel.as_mut().poll(cx).is_ready() {
             return Poll::Ready(Err(LOGIN_CANCELLED_ERROR.to_string()));
         }
+        if let Poll::Ready(Some(outcome)) = outcome_rx.poll_recv(cx) {
+            return Poll::Ready(Ok(CallbackLoopEvent::Outcome(outcome)));
+        }
         if timer.as_mut().poll(cx).is_ready() {
             return Poll::Ready(Err(LOGIN_TIMEOUT_ERROR.to_string()));
         }
         match listener.poll_accept(cx) {
-            Poll::Ready(Ok((stream, _))) => Poll::Ready(Ok(stream)),
+            Poll::Ready(Ok((stream, _))) => Poll::Ready(Ok(CallbackLoopEvent::Accepted(stream))),
             Poll::Ready(Err(error)) => Poll::Ready(Err(format!("루프백 연결을 받지 못했습니다: {error}"))),
             Poll::Pending => Poll::Pending,
         }
@@ -299,6 +336,10 @@ impl LoginCoordinator {
         (id, rx)
     }
 
+    fn is_active(&self, id: u64) -> bool {
+        self.active.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).as_ref().is_some_and(|active| active.id == id)
+    }
+
     fn clear_if(&self, id: u64) {
         let mut guard = self.active.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if guard.as_ref().is_some_and(|active| active.id == id) {
@@ -337,11 +378,17 @@ pub async fn begin_login(
     focus_window(&window);
     match outcome {
         CallbackOutcome::Code(code) => {
+            if !coordinator.is_active(id) {
+                return Err(LOGIN_CANCELLED_ERROR.to_string());
+            }
             let current = window.url().map_err(|error| error.to_string())?;
             if current.origin() != policy.app_url().origin() {
                 return Err(LOGIN_FAILED_ERROR.to_string());
             }
             let script = finish_post_script(&code, &pkce.verifier)?;
+            if !coordinator.is_active(id) {
+                return Err(LOGIN_CANCELLED_ERROR.to_string());
+            }
             window.eval(&script).map_err(|error| error.to_string())?;
             Ok(())
         }
@@ -472,6 +519,36 @@ mod tests {
             assert!(coordinator.active.lock().unwrap().as_ref().is_some_and(|active| active.id == second_id));
             coordinator.clear_if(second_id);
             assert!(coordinator.active.lock().unwrap().is_none());
+        });
+    }
+
+    #[test]
+    fn stalled_tcp_client_does_not_block_valid_callback_or_cancellation() {
+        tauri::async_runtime::block_on(async {
+            let (listener, port) = bind_loopback_listener().await.unwrap();
+            let (_tx, rx) = oneshot::channel();
+            let state = "state-concurrent-123456";
+            let server = tokio::spawn(async move { wait_for_callback(listener, state, Duration::from_secs(5), rx).await });
+            let _stalled = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            let mut valid = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            valid
+                .write_all(format!("GET /done?code=fast-code&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes())
+                .await
+                .unwrap();
+            let outcome = tokio::time::timeout(Duration::from_secs(1), server).await.unwrap().unwrap();
+            assert_eq!(outcome, Ok(CallbackOutcome::Code("fast-code".to_string())));
+
+            let coordinator = LoginCoordinator::default();
+            let (listener2, port2) = bind_loopback_listener().await.unwrap();
+            let (first_id, first_rx) = coordinator.register();
+            assert!(coordinator.is_active(first_id));
+            let server2 = tokio::spawn(async move { wait_for_callback(listener2, "state-cancel-123456", Duration::from_secs(10), first_rx).await });
+            let _stalled2 = TcpStream::connect((Ipv4Addr::LOCALHOST, port2)).await.unwrap();
+            let (second_id, _second_rx) = coordinator.register();
+            assert!(!coordinator.is_active(first_id));
+            assert!(coordinator.is_active(second_id));
+            let cancelled = tokio::time::timeout(Duration::from_secs(1), server2).await.unwrap().unwrap();
+            assert_eq!(cancelled, Err(LOGIN_CANCELLED_ERROR.to_string()));
         });
     }
 

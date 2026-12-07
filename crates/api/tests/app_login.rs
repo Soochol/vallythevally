@@ -204,6 +204,23 @@ async fn app_login_code_is_single_use_and_expires_after_sixty_seconds() {
     let mut late_window = harness.browser();
     let late = finish_json(&mut late_window, &expired_code, verifier_expired).await;
     assert_eq!(error_code(late).await, (400, "invalid_grant".to_owned()));
+
+    let late_form_window = harness.browser();
+    let late_form = late_form_window
+        .http
+        .post(format!("{}/v1/app-login/finish", harness.base))
+        .header("origin", &harness.base)
+        .header("accept", "text/html,application/xhtml+xml")
+        .header("content-type", "application/x-www-form-urlencoded")
+        .body(format!("code={expired_code}&verifier={verifier_expired}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(late_form.status(), 400);
+    assert!(late_form.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").starts_with("text/html"));
+    assert_eq!(late_form.headers().get("cache-control").and_then(|v| v.to_str().ok()), Some("no-store"));
+    let html = late_form.text().await.unwrap();
+    assert!(html.contains("href=\"/\""));
     assert!(late_window.cookies.is_empty());
 
     let mut unknown_window = harness.browser();

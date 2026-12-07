@@ -205,23 +205,65 @@ fn validate_rest_subpath(path: &str) -> Result<RestPrefix, StatusCode> {
     }
 }
 
-fn is_safe_path(path: &str) -> bool {
+fn percent_decode_once(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            if i + 2 >= bytes.len() {
+                return None;
+            }
+            let hi = (bytes[i + 1] as char).to_digit(16)?;
+            let lo = (bytes[i + 2] as char).to_digit(16)?;
+            out.push(((hi << 4) | lo) as u8);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+fn is_clean_path_pass(path: &str) -> bool {
     if !path.starts_with('/') || path.contains("//") || path.contains('\\') || path.contains('@') {
         return false;
     }
-    if path.bytes().any(|byte| byte.is_ascii_control() || byte == b' ') {
+    if path.bytes().any(|byte| byte < 0x20 || byte == 0x7f || byte == b' ') {
         return false;
     }
     for segment in path.split('/') {
         if segment == "." || segment == ".." {
             return false;
         }
-        let lower = segment.to_ascii_lowercase();
-        if lower.contains("%2e") || lower.contains("%2f") || lower.contains("%5c") {
-            return false;
+        for part in segment.split(';') {
+            if part == "." || part == ".." {
+                return false;
+            }
         }
     }
     true
+}
+
+fn is_safe_path(path: &str) -> bool {
+    if !is_clean_path_pass(path) {
+        return false;
+    }
+    let mut current = path.to_string();
+    for _ in 0..4 {
+        let Some(decoded) = percent_decode_once(&current) else {
+            return false;
+        };
+        if !is_clean_path_pass(&decoded) {
+            return false;
+        }
+        if decoded == current {
+            return true;
+        }
+        current = decoded;
+    }
+    false
 }
 
 pub fn extract_ws_ticket_protocol(headers: &HeaderMap, expected_ticket: &str) -> Option<String> {
@@ -240,14 +282,28 @@ pub fn extract_ws_ticket_protocol(headers: &HeaderMap, expected_ticket: &str) ->
 }
 
 fn has_valid_rest_ticket(headers: &HeaderMap, expected_ticket: &str) -> bool {
-    let Some(value) = headers.get(TICKET_HEADER).and_then(|value| value.to_str().ok()) else {
+    let mut values = headers.get_all(TICKET_HEADER).iter();
+    let Some(first) = values.next() else {
+        return false;
+    };
+    if values.next().is_some() {
+        return false;
+    }
+    let Ok(value) = first.to_str() else {
         return false;
     };
     ct_eq(value.trim().as_bytes(), expected_ticket.as_bytes())
 }
 
 fn has_allowed_origin(headers: &HeaderMap, allowed_origin: &str) -> bool {
-    headers.get(ORIGIN).and_then(|value| value.to_str().ok()) == Some(allowed_origin)
+    let mut values = headers.get_all(ORIGIN).iter();
+    let Some(first) = values.next() else {
+        return false;
+    };
+    if values.next().is_some() {
+        return false;
+    }
+    first.to_str().ok() == Some(allowed_origin)
 }
 
 fn ct_eq(left: &[u8], right: &[u8]) -> bool {
@@ -954,5 +1010,30 @@ mod tests {
                 }
             }
         });
+    }
+
+    #[test]
+    fn path_and_header_guards_reject_encoded_traversal_controls_and_duplicate_headers() {
+        for bad in [
+            "/uapi/..;/secret",
+            "/uapi/%252e%252e/secret",
+            "/uapi/a%00b",
+            "/uapi/a%0d%0ab",
+            "/uapi/%2",
+            "/uapi/foo;..",
+        ] {
+            assert!(!is_safe_path(bad), "위험 경로가 통과했습니다: {bad}");
+        }
+        assert!(is_safe_path("/uapi/domestic-stock/v1/trading/order-cash"));
+
+        let mut dup_origin = HeaderMap::new();
+        dup_origin.append(ORIGIN, HeaderValue::from_static(DEFAULT_VAULT_ORIGIN));
+        dup_origin.append(ORIGIN, HeaderValue::from_static("https://evil.example"));
+        assert!(!has_allowed_origin(&dup_origin, DEFAULT_VAULT_ORIGIN));
+
+        let mut dup_ticket = HeaderMap::new();
+        dup_ticket.append(TICKET_HEADER, HeaderValue::from_static("ticket-1"));
+        dup_ticket.append(TICKET_HEADER, HeaderValue::from_static("ticket-2"));
+        assert!(!has_valid_rest_ticket(&dup_ticket, "ticket-1"));
     }
 }

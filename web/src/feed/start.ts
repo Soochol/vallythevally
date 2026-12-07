@@ -110,7 +110,8 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     feed.setSeats(new Set(state.seats.keys()), live);
   });
   let stopAccumulate: (() => void) | null = null;
-  let accumulateStopped = false;
+  let unsubEarlyAccumulate: (() => void) | null = null;
+  let accumulateEpoch = 0;
   return {
     engine: {
       feed,
@@ -121,14 +122,34 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
       owner.start();
       port.start();
       if (isDesktopApp()) {
-        accumulateStopped = false;
-        void import("../accumulate-engine/appBridge").then(({ attachDesktopAccumulateBridge }) => {
-          if (!accumulateStopped) stopAccumulate = attachDesktopAccumulateBridge(port, { now });
+        const myEpoch = ++accumulateEpoch;
+        stopAccumulate?.();
+        stopAccumulate = null;
+        unsubEarlyAccumulate?.();
+        const buffered: import("./enginePort").EngineReply[] = [];
+        unsubEarlyAccumulate = port.subscribe({
+          reply: (reply) => {
+            if (reply.type === "accumulate_event" || reply.type === "accumulate_result") buffered.push(reply);
+          },
         });
+        void import("../accumulate-engine/appBridge")
+          .then(({ attachDesktopAccumulateBridge }) => {
+            if (accumulateEpoch !== myEpoch) return;
+            unsubEarlyAccumulate?.();
+            unsubEarlyAccumulate = null;
+            stopAccumulate = attachDesktopAccumulateBridge(port, { now }, buffered);
+          })
+          .catch(() => {
+            if (accumulateEpoch !== myEpoch) return;
+            unsubEarlyAccumulate?.();
+            unsubEarlyAccumulate = null;
+          });
       }
     },
     stop: () => {
-      accumulateStopped = true;
+      accumulateEpoch += 1;
+      unsubEarlyAccumulate?.();
+      unsubEarlyAccumulate = null;
       stopAccumulate?.();
       stopAccumulate = null;
       installEngineCaller(null);

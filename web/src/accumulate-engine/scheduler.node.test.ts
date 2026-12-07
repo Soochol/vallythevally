@@ -8,7 +8,7 @@ import type { EngineReply, EngineSink, EngineState } from "../feed/enginePort";
 import type { AccumulateHost } from "../vault/engine/accumulateHook";
 import type { EngineKeyListing, EnginePlace } from "../vault/protocol";
 import { initSync } from "../wasm/accumulate/accumulate.js";
-import { AccumulateAppBridge, defaultFetchMarketContext, type AccumulatePortChannel, useAccumulateWorkerStore } from "./appBridge";
+import { AccumulateAppBridge, attachDesktopAccumulateBridge, defaultFetchMarketContext, type AccumulatePortChannel, useAccumulateWorkerStore } from "./appBridge";
 import { createAccumulateHook } from "./register";
 import { AccumulateScheduler } from "./scheduler";
 
@@ -699,5 +699,43 @@ describe("WASM accumulate-core 기반 워커 예약 실행과 앱 브리지", ()
 
     rig.bridge.stop();
     rig.scheduler.dispose();
+  });
+
+  test("F16: 비동기 브리지 부착 시 이미 ready인 포트에서 status를 요청하고 먼저 도착한 이벤트를 재생한다", () => {
+    const requested: string[] = [];
+    const port: AccumulatePortChannel = {
+      request: (msg) => {
+        if (msg.type === "accumulate" && typeof msg.action === "string") requested.push(msg.action);
+        return 1;
+      },
+      subscribe: (sink) => {
+        sink.state?.("ready");
+        return () => undefined;
+      },
+    };
+    const buffered: EngineReply[] = [
+      {
+        type: "accumulate_event",
+        event: {
+          kind: "snapshot",
+          snapshot: {
+            active: true,
+            paused: true,
+            dailyLimitWon: 500_000,
+            ruleCount: 2,
+            todaySpentWon: 100_000,
+            nextWakeMs: null,
+            nextRuns: [],
+            pendingCount: 0,
+          },
+        },
+      },
+    ];
+    const stop = attachDesktopAccumulateBridge(port, { fetchRules: async () => [] }, buffered);
+    expect(requested).toContain("status");
+    expect(requested).toContain("sync_calendar");
+    expect(useAccumulateWorkerStore.getState().snapshot?.paused).toBe(true);
+    expect(useAccumulateWorkerStore.getState().snapshot?.dailyLimitWon).toBe(500_000);
+    stop();
   });
 });

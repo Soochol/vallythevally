@@ -147,6 +147,7 @@ export class AccumulateAppBridge {
         const wasReady = this.engineReady;
         this.engineReady = state === "ready";
         if (this.engineReady && !wasReady) {
+          this.send("status");
           this.syncCalendar();
           this.scheduleMidnightSync();
           void this.refreshRules();
@@ -246,6 +247,10 @@ export class AccumulateAppBridge {
     this.send("tick");
   }
 
+  receiveReply(reply: EngineReply): void {
+    if (!this.stopped) this.handleReply(reply);
+  }
+
   private send(action: string, payload?: unknown): void {
     this.port.request(payload === undefined ? { type: "accumulate", action } : { type: "accumulate", action, payload });
   }
@@ -307,10 +312,15 @@ export function installAccumulateBridge(bridge: AccumulateAppBridge | null): voi
 
 export const installedAccumulateBridge = (): AccumulateAppBridge | null => installed;
 
-export function attachDesktopAccumulateBridge(port: AccumulatePortChannel, deps?: AccumulateAppBridgeDeps): () => void {
+export function attachDesktopAccumulateBridge(
+  port: AccumulatePortChannel,
+  deps?: AccumulateAppBridgeDeps,
+  bufferedReplies: readonly EngineReply[] = [],
+): () => void {
   const bridge = new AccumulateAppBridge(port, deps);
   installAccumulateBridge(bridge);
   bridge.start();
+  for (const reply of bufferedReplies) bridge.receiveReply(reply);
   return () => {
     if (installed === bridge) installAccumulateBridge(null);
     bridge.stop();

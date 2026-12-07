@@ -79,6 +79,9 @@ describe("운영 원본 헤더", () => {
     expect(vaultBlock).toContain("import /opt/tikk/web/vault-csp.caddy");
     expect(vaultBlock).toContain("handle_path /app/*");
     expect(vaultBlock).toContain('header Cache-Control "private"');
+    expect(vaultBlock).toContain('header Vary "User-Agent"');
+    expect(vaultBlock.indexOf('header Cache-Control "private"')).toBeLessThan(vaultBlock.indexOf("handle @desktop_app"));
+    expect(vaultBlock.indexOf('header Vary "User-Agent"')).toBeLessThan(vaultBlock.indexOf("handle @desktop_app"));
     expect(vaultBlock).toContain("import vault-csp-direct-app");
     expect(vaultBlock).toContain("import vault-worker-csp-app");
     expect(headerIn("vault.tikk.trading", "Origin-Agent-Cluster")).toEqual(["?1", "?1"]);

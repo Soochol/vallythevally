@@ -205,11 +205,11 @@ fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i
 }
 
 async fn server_mode(State(state): Shared) -> Json<server::public::ServerMode> {
-    let is_trading_day = match state.reads.as_deref() {
-        Some(reads) => reads.is_trading_day_async(reads.clock_now().kst_date()).await,
-        None => server::calendar::is_weekday(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
+    let (market_closed_today, closed_days, open_overrides) = match state.reads.as_deref() {
+        Some(reads) => reads.calendar_snapshot_async(reads.clock_now().kst_date()).await,
+        None => (!server::calendar::is_weekday(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()), None, None),
     };
-    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public, market_closed_today: !is_trading_day })
+    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public, market_closed_today, closed_days, open_overrides })
 }
 
 async fn health(State(state): Shared) -> Response {

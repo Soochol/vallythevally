@@ -1,7 +1,7 @@
 import type { AccountProvider } from "../api/generated/AccountProvider";
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import type { Broker } from "../api/generated/contract/Broker";
-import type { AppLoginHandoff } from "../public-mode/session";
+import { readDirectEnabled } from "../feed/direct/config";
 
 export type ShellCommand = "begin_login" | "shell_info";
 
@@ -20,6 +20,7 @@ export interface ShellHost {
 
 const APP_VAULT_PREFIX = "/app/";
 const BRIDGE_TICKET = /^[A-Za-z0-9._-]{1,256}$/;
+const bridgeAvailability = new WeakMap<ShellHost, boolean>();
 
 declare global {
   interface Window {
@@ -79,20 +80,11 @@ export async function invokeShellCommand(
   }
 }
 
-export function parseAppLoginHandoff(value: unknown): AppLoginHandoff | null {
-  if (!isRecord(value)) return null;
-  const code = typeof value.code === "string" ? value.code.trim() : "";
-  const verifier = typeof value.verifier === "string" ? value.verifier.trim() : "";
-  if (code === "" || verifier === "") return null;
-  return { code, verifier };
-}
-
 export async function beginDesktopLogin(
   provider: AccountProvider,
   host: ShellHost | null = defaultHost(),
-): Promise<AppLoginHandoff | null> {
-  const result = await invokeShellCommand("begin_login", { provider }, host, "로그인을 시작하지 못했습니다");
-  return parseAppLoginHandoff(result);
+): Promise<void> {
+  await invokeShellCommand("begin_login", { provider }, host, "로그인을 시작하지 못했습니다");
 }
 
 export function parseShellInfo(value: unknown): ShellInfo | null {
@@ -107,16 +99,23 @@ export function parseShellInfo(value: unknown): ShellInfo | null {
 }
 
 export async function readShellInfo(host: ShellHost | null = defaultHost()): Promise<ShellInfo | null> {
-  if (!isDesktopApp(host)) return null;
+  if (!isDesktopApp(host) || host === null) return null;
   try {
-    return parseShellInfo(await invokeShellCommand("shell_info", undefined, host));
+    const parsed = parseShellInfo(await invokeShellCommand("shell_info", undefined, host));
+    bridgeAvailability.set(host, parsed !== null);
+    return parsed;
   } catch {
+    bridgeAvailability.set(host, false);
     return null;
   }
 }
 
-export function resolveVaultUrl(rawUrl: string, host: ShellHost | null = defaultHost()): string {
-  if (!isDesktopApp(host)) return rawUrl;
+export function resolveVaultUrl(
+  rawUrl: string,
+  host: ShellHost | null = defaultHost(),
+  directEnabled: boolean = readDirectEnabled(),
+): string {
+  if (!isDesktopApp(host) || !directEnabled) return rawUrl;
   try {
     const parsed = new URL(rawUrl);
     if (parsed.pathname.startsWith(APP_VAULT_PREFIX)) return parsed.toString();
@@ -129,7 +128,8 @@ export function resolveVaultUrl(rawUrl: string, host: ShellHost | null = default
 
 export function isBrokerAppOnlyHere(broker: Broker, host: ShellHost | null = defaultHost()): boolean {
   const placement = BROKER_PROFILE[broker].placement;
-  return (isDesktopApp(host) ? placement.app : placement.web) === "app_only";
+  const appAvailable = isDesktopApp(host) && (host === null || bridgeAvailability.get(host) !== false);
+  return (appAvailable ? placement.app : placement.web) === "app_only";
 }
 
 export function isBrokerDirectHere(broker: Broker, host: ShellHost | null = defaultHost()): boolean {

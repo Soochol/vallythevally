@@ -3,7 +3,7 @@ import { ApiRequestError } from "../api/http";
 import { findForbiddenPublicCopy } from "../lib/publicCopy";
 import { APP_LOGIN_FINISH_PATH, finishAppLogin } from "../public-mode/session";
 import { vaultLocation } from "../vault-client/config";
-import { beginDesktopLogin, invokeShellCommand, isBrokerAppOnlyHere, isBrokerDirectHere, isDesktopApp, parseAppLoginHandoff, parseShellInfo, readShellInfo, readShellInvoke, resolveVaultUrl } from "./index";
+import { beginDesktopLogin, invokeShellCommand, isBrokerAppOnlyHere, isBrokerDirectHere, isDesktopApp, parseShellInfo, readShellInfo, readShellInvoke, resolveVaultUrl } from "./index";
 
 describe("앱 안 판별", () => {
   test("window.__TAURI_INTERNALS__가 객체일 때만 데스크톱 앱으로 본다", () => {
@@ -65,26 +65,16 @@ describe("껍데기 명령 호출", () => {
 });
 
 describe("데스크톱 로그인 넘겨주기", () => {
-  test("begin_login에 provider를 넘기고 빈 응답이면 null을 돌려준다", async () => {
+  test("begin_login에 provider를 넘기고 완료되면 void로 마무리한다", async () => {
     const invoke = vi.fn(async () => undefined);
     const host = { __TAURI_INTERNALS__: { invoke } };
 
-    expect(await beginDesktopLogin("google", host)).toBeNull();
-    expect(await beginDesktopLogin("naver", host)).toBeNull();
+    await expect(beginDesktopLogin("google", host)).resolves.toBeUndefined();
+    await expect(beginDesktopLogin("naver", host)).resolves.toBeUndefined();
     expect(invoke.mock.calls).toEqual([
       ["begin_login", { provider: "google" }],
       ["begin_login", { provider: "naver" }],
     ]);
-  });
-
-  test("코드와 검증값이 둘 다 비어 있지 않을 때만 넘겨주기 값을 돌려준다", async () => {
-    expect(parseAppLoginHandoff({ code: "  code-1  ", verifier: "  ver-1  " })).toEqual({ code: "code-1", verifier: "ver-1" });
-    expect(parseAppLoginHandoff({ code: "", verifier: "ver-1" })).toBeNull();
-    expect(parseAppLoginHandoff({ code: "code-1" })).toBeNull();
-    expect(parseAppLoginHandoff(null)).toBeNull();
-
-    const host = { __TAURI_INTERNALS__: { invoke: vi.fn(async () => ({ code: "c-1", verifier: "v-1" })) } };
-    expect(await beginDesktopLogin("google", host)).toEqual({ code: "c-1", verifier: "v-1" });
   });
 
   test("finishAppLogin은 /v1/app-login/finish에 JSON POST를 보내고 실패 시 ApiRequestError를 던진다", async () => {
@@ -138,23 +128,28 @@ describe("껍데기 정보와 앱 전용 금고 경로", () => {
     expect(host.__TAURI_INTERNALS__.invoke).toHaveBeenCalledWith("shell_info", undefined);
   });
 
-  test("앱 안에서는 금고 경로 앞에 /app을 붙이고 브라우저에서는 그대로 둔다", () => {
+  test("앱 안에서는 직결이 켜진 경우에만 금고 경로 앞에 /app을 붙이고 브라우저나 직결 꺼짐에서는 그대로 둔다", () => {
     const appHost = { __TAURI_INTERNALS__: {} };
-    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html", {})).toBe("https://vault.tikk.trading/vault.html");
-    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html", appHost)).toBe("https://vault.tikk.trading/app/vault.html");
-    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html?mode=manage", appHost)).toBe("https://vault.tikk.trading/app/vault.html?mode=manage");
-    expect(resolveVaultUrl("https://vault.tikk.trading/app/vault.html", appHost)).toBe("https://vault.tikk.trading/app/vault.html");
-    expect(vaultLocation("https://vault.tikk.trading/vault.html", {})).toEqual({
+    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html", {}, true)).toBe("https://vault.tikk.trading/vault.html");
+    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html", appHost, false)).toBe("https://vault.tikk.trading/vault.html");
+    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html", appHost, true)).toBe("https://vault.tikk.trading/app/vault.html");
+    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html?mode=manage", appHost, true)).toBe("https://vault.tikk.trading/app/vault.html?mode=manage");
+    expect(resolveVaultUrl("https://vault.tikk.trading/app/vault.html", appHost, true)).toBe("https://vault.tikk.trading/app/vault.html");
+    expect(vaultLocation("https://vault.tikk.trading/vault.html", {}, true)).toEqual({
       url: "https://vault.tikk.trading/vault.html",
       origin: "https://vault.tikk.trading",
     });
-    expect(vaultLocation("https://vault.tikk.trading/vault.html", appHost)).toEqual({
+    expect(vaultLocation("https://vault.tikk.trading/vault.html", appHost, false)).toEqual({
+      url: "https://vault.tikk.trading/vault.html",
+      origin: "https://vault.tikk.trading",
+    });
+    expect(vaultLocation("https://vault.tikk.trading/vault.html", appHost, true)).toEqual({
       url: "https://vault.tikk.trading/app/vault.html",
       origin: "https://vault.tikk.trading",
     });
   });
 
-  test("실행 환경별 증권사 주문 가능 판정은 브라우저에서 한투를 앱 전용으로, 앱 안에서는 직결로 본다", () => {
+  test("실행 환경별 증권사 주문 가능 판정은 브라우저와 shell_info 실패 앱에서 한투를 앱 전용 잠금으로 유지한다", async () => {
     const appHost = { __TAURI_INTERNALS__: {} };
     expect(isBrokerAppOnlyHere("kiwoom", {})).toBe(false);
     expect(isBrokerDirectHere("kiwoom", {})).toBe(true);
@@ -163,5 +158,15 @@ describe("껍데기 정보와 앱 전용 금고 경로", () => {
     expect(isBrokerAppOnlyHere("kis", appHost)).toBe(false);
     expect(isBrokerDirectHere("kis", appHost)).toBe(true);
     expect(isBrokerDirectHere("kiwoom", appHost)).toBe(true);
+
+    const brokenHost = {
+      __TAURI_INTERNALS__: {
+        invoke: vi.fn(async () => Promise.reject(new Error("bridge dead"))),
+      },
+    };
+    expect(await readShellInfo(brokenHost)).toBeNull();
+    expect(isBrokerAppOnlyHere("kis", brokenHost)).toBe(true);
+    expect(isBrokerDirectHere("kis", brokenHost)).toBe(false);
+    expect(isBrokerDirectHere("kiwoom", brokenHost)).toBe(true);
   });
 });

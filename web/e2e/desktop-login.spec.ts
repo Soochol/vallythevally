@@ -73,28 +73,21 @@ test("데스크톱 앱에서 begin_login이 거절되면 오류를 보이고 다
   await expect(dialog.getByRole("button", { name: "네이버 로그인" })).toBeEnabled();
 });
 
-test("데스크톱 앱에서 begin_login이 넘겨주기 코드를 주면 /v1/app-login/finish로 세션을 마무리하고 작업 영역으로 간다", async ({ page, scenario }) => {
+test("데스크톱 앱에서 begin_login이 페이지 이동 없이 끝나면 단추가 다시 활성화된다", async ({ page, scenario }) => {
   scenario.publicMode.enable(null);
-  const finishedBodies: unknown[] = [];
-  scenario.on(
-    (url, request) => url.pathname === "/v1/app-login/finish" && request.method() === "POST",
-    (request) => {
-      finishedBodies.push(request.postDataJSON());
-      scenario.publicMode.enable({ provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000 });
-      return { status: 200, body: {} };
-    },
-  );
   await installDesktopShellStub(page);
   await page.goto("/");
 
   await page.getByRole("button", { name: "로그인", exact: true }).click();
-  await page.getByRole("dialog", { name: "로그인" }).getByRole("button", { name: "Google로 로그인" }).click();
+  const dialog = page.getByRole("dialog", { name: "로그인" });
+  await dialog.getByRole("button", { name: "Google로 로그인" }).click();
 
   await expect.poll(() => page.evaluate(() => (window as DesktopTestWindow).__DESKTOP_TEST__?.calls.length ?? 0)).toBe(1);
+  await expect(dialog.getByRole("button", { name: "Google로 로그인" })).toBeDisabled();
   await page.evaluate(() => {
-    (window as DesktopTestWindow).__DESKTOP_TEST__?.resolveCurrent?.({ code: "handoff-code-1", verifier: "pkce-verifier-1" });
+    (window as DesktopTestWindow).__DESKTOP_TEST__?.resolveCurrent?.(undefined);
   });
 
-  await expect(page.getByRole("complementary", { name: "관심종목" })).toBeVisible();
-  expect(finishedBodies).toEqual([{ code: "handoff-code-1", verifier: "pkce-verifier-1" }]);
+  await expect(dialog.getByRole("button", { name: "Google로 로그인" })).toBeEnabled();
+  await expect(dialog.getByRole("button", { name: "네이버 로그인" })).toBeEnabled();
 });

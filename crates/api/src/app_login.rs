@@ -5,7 +5,7 @@ use crate::secrets::{Secret, random_string, s256_challenge, sha256};
 use crate::store::{PENDING_LOGIN_SECONDS, PendingLogin, SESSION_ABSOLUTE_SECONDS};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, RawQuery, State};
-use axum::http::header::{CONTENT_TYPE, LOCATION, ORIGIN};
+use axum::http::header::{ACCEPT, CACHE_CONTROL, CONTENT_TYPE, LOCATION, ORIGIN, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -211,7 +211,32 @@ fn loopback_done_url(port: LoopbackPort, pairs: &[(&str, &str)]) -> String {
     url.into()
 }
 
-fn invalid_grant() -> Response {
+const FINISH_ERROR_HTML: &str = "<!doctype html><html lang=\"ko\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>로그인 다시 시도</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;background:#0f1115;color:#eef1f6}main{max-width:420px;padding:32px;border-radius:12px;background:#171a21;border:1px solid #282d39;text-align:center}h1{margin:0 0 12px;font-size:18px}p{margin:0 0 20px;font-size:14px;line-height:1.5;color:#aeb6c4}a{display:inline-block;padding:10px 18px;border-radius:8px;background:#2f6fed;color:#fff;text-decoration:none;font-size:14px;font-weight:600}</style></head><body><main><h1>로그인을 마무리하지 못했습니다</h1><p>인증 코드가 만료되었거나 올바르지 않습니다. 다시 로그인해 주세요.</p><a href=\"/\">처음으로 돌아가기</a></main></body></html>";
+
+fn wants_html(headers: &HeaderMap) -> bool {
+    headers
+        .get(ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|accept| accept.to_ascii_lowercase().contains("text/html"))
+}
+
+fn invalid_grant_html() -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        [
+            (CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8")),
+            (CACHE_CONTROL, HeaderValue::from_static("no-store")),
+            (X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+        ],
+        FINISH_ERROR_HTML,
+    )
+        .into_response()
+}
+
+fn invalid_grant(as_html: bool) -> Response {
+    if as_html {
+        return invalid_grant_html();
+    }
     let body = ApiErrorBody { code: "invalid_grant".to_owned(), message: "코드를 쓸 수 없습니다".to_owned() };
     (StatusCode::BAD_REQUEST, Json(body)).into_response()
 }
@@ -346,24 +371,33 @@ async fn finish(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result
     let Some(kind) = finish_content_type(&headers) else {
         return Ok(unsupported_finish_media_type());
     };
-    let request = parse_finish_body(kind, &body)?;
+    let html_error = wants_html(&headers) || matches!(kind, FinishContentType::Form);
+    let request = match parse_finish_body(kind, &body) {
+        Ok(request) => request,
+        Err(error) => {
+            if wants_html(&headers) {
+                return Ok(invalid_grant_html());
+            }
+            return Err(error);
+        }
+    };
     let now = state.clock.now_secs();
     let Some(record) = state.app_login.take_code(&request.code, now) else {
-        return Ok(invalid_grant());
+        return Ok(invalid_grant(html_error));
     };
     if !is_valid_verifier(&request.verifier) || !ct_eq(s256_challenge(&request.verifier).as_bytes(), record.challenge.as_str().as_bytes()) {
-        return Ok(invalid_grant());
+        return Ok(invalid_grant(html_error));
     }
     let session = random_string(32);
     if let Err(error) = state.store.insert_session(&session, record.account, now).await {
         if error.as_database_error().is_some_and(|database| database.is_foreign_key_violation()) {
-            return Ok(invalid_grant());
+            return Ok(invalid_grant(html_error));
         }
         return Err(error.into());
     }
     if state.store.touch_session(&session, now).await?.is_none() {
         state.store.revoke_session(&session).await?;
-        return Ok(invalid_grant());
+        return Ok(invalid_grant(html_error));
     }
     state.store.append_audit(record.account, state.clock.now_ms(), None, AuditEvent::Login { provider: record.provider }).await?;
     tracing::info!(provider = record.provider.as_str(), account = %record.account.to_base64url(), "앱 로그인");

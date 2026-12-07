@@ -59,6 +59,8 @@ tikk.trading {
 vault.tikk.trading {
 	import common
 	handle_path /app/* {
+		header Cache-Control "private"
+		header Vary "User-Agent"
 		@desktop_app {
 			header_regexp User-Agent (^|\s)TikkDesktop/[0-9A-Za-z._-]+(\s|$)
 			file {
@@ -67,8 +69,6 @@ vault.tikk.trading {
 			}
 		}
 		handle @desktop_app {
-			header Cache-Control "private"
-			header Vary "User-Agent"
 			handle /vault-config.json {
 				root * /etc/tikk/vault
 				file_server

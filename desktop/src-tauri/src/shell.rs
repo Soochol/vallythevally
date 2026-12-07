@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::utils::config::WindowConfig;
@@ -410,6 +411,37 @@ fn navigate_platform_webview(platform: &tauri::webview::PlatformWebview, url: &U
     }
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#[derive(Default)]
+struct PendingNavigations {
+    entries: VecDeque<(u64, String)>,
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+impl PendingNavigations {
+    const MAX_ENTRIES: usize = 64;
+
+    fn record(&mut self, id: u64, uri: String) {
+        self.entries.retain(|(existing, _)| *existing != id);
+        if self.entries.len() >= Self::MAX_ENTRIES {
+            self.entries.pop_front();
+        }
+        self.entries.push_back((id, uri));
+    }
+
+    fn take_or_fallback(&mut self, id: u64, fallback: Option<String>) -> Option<String> {
+        if let Some(position) = self.entries.iter().position(|(existing, _)| *existing == id) {
+            self.entries.remove(position).map(|(_, uri)| uri)
+        } else {
+            fallback
+        }
+    }
+
+    fn remove(&mut self, id: u64) {
+        self.entries.retain(|(existing, _)| *existing != id);
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn attach_load_failed_handler(
     platform: &tauri::webview::PlatformWebview,
@@ -419,7 +451,7 @@ fn attach_load_failed_handler(
     start_page: Option<Url>,
 ) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_WEB_ERROR_STATUS, COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED};
-    use webview2_com::{NavigationCompletedEventHandler, take_pwstr};
+    use webview2_com::{NavigationCompletedEventHandler, NavigationStartingEventHandler, take_pwstr};
     use windows_core::{BOOL, PWSTR};
 
     let controller = platform.controller();
@@ -427,20 +459,47 @@ fn attach_load_failed_handler(
         let Ok(webview) = controller.CoreWebView2() else {
             return;
         };
+        let pending = Arc::new(Mutex::new(PendingNavigations::default()));
+        let starting_pending = Arc::clone(&pending);
+        let mut starting_token = 0i64;
+        let starting_handler = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut nav_id = 0u64;
+            let mut raw = PWSTR::null();
+            if args.NavigationId(&mut nav_id).is_ok() && args.Uri(&mut raw).is_ok() {
+                let uri = take_pwstr(raw);
+                starting_pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).record(nav_id, uri);
+            }
+            Ok(())
+        }));
+        let _ = webview.add_NavigationStarting(&starting_handler, &mut starting_token);
+
         let mut token = 0i64;
         let handler = NavigationCompletedEventHandler::create(Box::new(move |webview, args| {
             let (Some(webview), Some(args)) = (webview, args) else {
                 return Ok(());
             };
+            let mut nav_id = 0u64;
+            let has_nav_id = args.NavigationId(&mut nav_id).is_ok();
             let mut is_success = BOOL::from(true);
             if args.IsSuccess(&mut is_success).is_err() || is_success.as_bool() {
+                if has_nav_id {
+                    pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(nav_id);
+                }
                 return Ok(());
             }
             let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
             let cancelled = args.WebErrorStatus(&mut status).is_ok() && status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
             let mut raw = PWSTR::null();
             let source = webview.Source(&mut raw).ok().map(|()| take_pwstr(raw));
-            if should_show_connection_error(source.as_deref(), cancelled, &policy) {
+            let failing_uri = if has_nav_id {
+                pending.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take_or_fallback(nav_id, source)
+            } else {
+                source
+            };
+            if should_show_connection_error(failing_uri.as_deref(), cancelled, &policy) {
                 connection.mark_failed();
                 if let Some(url) = &start_page {
                     let _ = window.navigate(url.clone());
@@ -562,6 +621,18 @@ mod tests {
         assert!(!should_show_connection_error(Some("https://example.com/"), false, &policy));
         assert!(!should_show_connection_error(Some("tauri://localhost/index.html"), false, &policy));
         assert!(!should_show_connection_error(None, false, &policy));
+    }
+
+    #[test]
+    fn pending_navigations_resolve_failing_remote_uri_over_committed_local_source() {
+        let policy = NavigationPolicy::from_overrides(None, None, false);
+        let mut navs = PendingNavigations::default();
+        navs.record(101, "https://tikk.trading/".to_string());
+        let committed_source = Some("http://tauri.localhost/index.html".to_string());
+        let target = navs.take_or_fallback(101, committed_source.clone());
+        assert_eq!(target.as_deref(), Some("https://tikk.trading/"));
+        assert!(should_show_connection_error(target.as_deref(), false, &policy));
+        assert_eq!(navs.take_or_fallback(101, committed_source.clone()), committed_source);
     }
 
     #[test]

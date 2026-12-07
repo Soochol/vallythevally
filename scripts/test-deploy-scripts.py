@@ -1912,29 +1912,42 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
         ua_pattern = re.compile(match.group(1))
         if not path.startswith("/app/"):
             return 404, {}
+        shared_headers = {}
+        app_block = block[block.index("handle_path /app/*"):]
+        desktop_idx = app_block.index("handle @desktop_app")
+        if 'header Cache-Control "private"' in app_block[:desktop_idx]:
+            shared_headers["Cache-Control"] = "private"
+        if 'header Vary "User-Agent"' in app_block[:desktop_idx]:
+            shared_headers["Vary"] = "User-Agent"
         if not (direct_enabled and ua_pattern.search(user_agent)):
-            return 404, {}
+            return 404, shared_headers
         stripped = path[len("/app"):]
         if stripped == "/vault.html":
-            return 200, {"Cache-Control": "private", "Vary": "User-Agent", "csp_snippet": "vault-csp-direct-app"}
+            return 200, {**shared_headers, "csp_snippet": "vault-csp-direct-app"}
         if stripped.startswith("/assets/"):
-            return 200, {"Cache-Control": "private", "Vary": "User-Agent", "csp_snippet": "vault-worker-csp-app"}
+            return 200, {**shared_headers, "csp_snippet": "vault-worker-csp-app"}
         if stripped == "/vault-config.json":
-            return 200, {"Cache-Control": "private", "Vary": "User-Agent"}
-        return 404, {}
+            return 200, shared_headers
+        return 404, shared_headers
 
     def test_app_vault_path_requires_desktop_user_agent_and_direct_mode(self):
         block = self._vault_block()
         self.assertIn("handle_path /app/*", block)
         self.assertIn("try_files /vault-app-direct", block)
         self.assertIn('header Cache-Control "private"', block)
+        self.assertIn('header Vary "User-Agent"', block)
+        self.assertLess(block.index('header Cache-Control "private"'), block.index("handle @desktop_app"))
+        self.assertLess(block.index('header Vary "User-Agent"'), block.index("handle @desktop_app"))
         self.assertIn("import vault-csp-direct-app", block)
         self.assertIn("import vault-worker-csp-app", block)
 
         browser_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0"
         desktop_ua = f"{browser_ua} TikkDesktop/0.1.0"
 
-        self.assertEqual(self._app_vault_response("/app/vault.html", browser_ua, True)[0], 404)
+        browser_status, browser_headers = self._app_vault_response("/app/vault.html", browser_ua, True)
+        self.assertEqual(browser_status, 404)
+        self.assertEqual(browser_headers.get("Cache-Control"), "private")
+        self.assertEqual(browser_headers.get("Vary"), "User-Agent")
         self.assertEqual(self._app_vault_response("/app/vault.html", "", True)[0], 404)
         self.assertEqual(self._app_vault_response("/app/vault.html", desktop_ua, False)[0], 404)
         status, headers = self._app_vault_response("/app/vault.html", desktop_ua, True)
