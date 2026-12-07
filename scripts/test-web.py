@@ -772,6 +772,65 @@ class E2ESelectorTests(unittest.TestCase):
             web.resolve_e2e_options(self.root, ["--base=main"])
         with self.assertRaises(ValueError):
             web.resolve_e2e_options(self.root, ["--quick", "--base"])
+        with self.assertRaises(ValueError):
+            web.resolve_e2e_options(self.root, ["--quick", "--base="])
+        with self.assertRaises(ValueError):
+            web.resolve_e2e_options(self.root, ["--quick", "--base", "--workers=4"])
+
+    def test_select_quick_errors_on_missing_base_ref(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "T"], cwd=repo, check=True)
+        (repo / "a.txt").write_text("hi\n", encoding="utf-8")
+        subprocess.run(["git", "add", "a.txt"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+        with self.assertRaises(ValueError):
+            e2e_select.changed_files_in_repo(repo, base="no-such-branch")
+
+    def test_changed_files_includes_nested_untracked_and_non_ascii_paths(self):
+        repo = self.root / "repo_status"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "T"], cwd=repo, check=True)
+        (repo / "init.txt").write_text("init\n", encoding="utf-8")
+        subprocess.run(["git", "add", "init.txt"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+        (repo / "web/src/새기능").mkdir(parents=True)
+        (repo / "web/src/새기능/파일.ts").write_text("export {};\n", encoding="utf-8")
+        changed = e2e_select.changed_files_in_repo(repo, base="HEAD")
+        self.assertEqual(changed, ["web/src/새기능/파일.ts"])
+
+    def test_select_quick_maps_grid_phone_ui_ui_gateway_engine_wasm_and_expands_broad_helper(self):
+        extra = (
+            "e2e/chart-readability.spec.ts",
+            "e2e/phone-home.spec.ts",
+            "e2e/control-density.spec.ts",
+            "e2e/gateway-orders.spec.ts",
+            "e2e/direct-full.spec.ts",
+        )
+        for spec in extra:
+            (self.root / "web" / spec).write_text("", encoding="utf-8")
+
+        for changed_path, expected_spec in (
+            ("web/src/features/grid/useChartCellRuntime.ts", "e2e/chart-readability.spec.ts"),
+            ("web/src/features/phone-ui/Sheet.tsx", "e2e/phone-home.spec.ts"),
+            ("web/src/features/ui/Button.tsx", "e2e/control-density.spec.ts"),
+            ("web/src/gateway/bars.ts", "e2e/gateway-orders.spec.ts"),
+            ("crates/engine-wasm/src/lib.rs", "e2e/direct-full.spec.ts"),
+        ):
+            with self.subTest(changed_path):
+                picked = e2e_select.select_quick_e2e_specs(self.root, changed=[changed_path])
+                self.assertIn(expected_spec, picked["specs"])
+
+        (self.root / "web/e2e/order-window.ts").write_text("export {};\n", encoding="utf-8")
+        for index in range(25):
+            (self.root / f"web/e2e/broad-{index:02d}.spec.ts").write_text("import './order-window';\n", encoding="utf-8")
+        picked = e2e_select.select_quick_e2e_specs(self.root, changed=["web/e2e/order-window.ts"])
+        self.assertEqual(set(picked["specs"]), set(e2e_select.available_specs(self.root)))
+        self.assertFalse(picked["truncated"])
 
 
 if __name__ == "__main__":

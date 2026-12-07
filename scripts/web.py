@@ -375,12 +375,16 @@ def resolve_e2e_options(root, arguments):
         elif arg.startswith("--base="):
             saw_base = True
             base = arg[len("--base="):]
+            if not base or base.startswith("-"):
+                raise ValueError("--base 뒤에 비교할 git 기준을 적으세요")
         elif arg == "--base":
             if index + 1 >= len(arguments):
                 raise ValueError("--base 뒤에 비교할 git 기준을 적으세요")
             index += 1
             saw_base = True
             base = arguments[index]
+            if not base or base.startswith("-"):
+                raise ValueError("--base 뒤에 비교할 git 기준을 적으세요")
         else:
             rest.append(arg)
         index += 1
