@@ -172,6 +172,23 @@ systemctl --user is-active vally-screener.service
 - 데몬이 재시작되면 `PartOf=` 때문에 이 유닛도 함께 다시 뜬다. 혼자 다시 띄울 때는 `systemctl --user restart vally-screener.service`다. 갱신은 목표일 비교와 재조회 큐로 이어진다.
 - 종료 코드 2(인수 오류, 쓰기 잠금을 못 쥠)는 다시 띄우지 않는다. `journalctl --user -u vally-screener.service`로 이유를 본다.
 
+### ETF 유닛 첫 설치
+
+ETF 원자료(구성내역 PDF와 상장좌수)는 수집기의 별도 프로세스 `collector etf run`이 장 마감 뒤에 모은다([ETF API](etf-api.md#일별-구성내역-수집)). `collector-install`은 키 파일과 서버 수집 끔 전제가 필요한 `vally-etf.service`는 이미 설치된 경우만 바꾸므로 처음 설치는 손으로 한다. 새 `collector`가 `~/.local/bin/collector`에 들어간 뒤여야 하며(수집 시간 안에 배포했으면 마감 뒤 데몬 재시작이 `.next`를 옮긴 다음), 거래소 자료 키 파일(`~/.config/vally/krx-api-key`, 권한 600)이 준비되고 `vally-server`에 `VALLY_ETF_COLLECT=off`가 적용된 상태여야 한다("ETF 수집 전환" 5단계).
+
+```sh
+cp ~/apps/vallythevally/deploy/systemd/vally-etf.service ~/.config/systemd/user/
+systemd-analyze --user verify ~/.config/systemd/user/vally-etf.service
+systemctl --user daemon-reload
+systemctl --user enable --now vally-etf.service
+systemctl --user is-active vally-etf.service
+```
+
+- 첫 설치 뒤에는 `orch deploy`의 `collector-install`이 이 유닛도 저장소 판으로 바꾼다. 수집 시간 안이면 `.next`에 두고 마감 뒤 `collector-restart`가 옮긴다.
+- 값을 바꿀 때는 유닛 파일이 아니라 `systemctl --user edit vally-etf.service`의 드롭인에 둔다.
+- 실시간 수집 유닛(`vally-collector.service`)과 별개 프로세스이며 `CPUWeight=20`, `IOWeight=20`으로 낮게 둔다. `PartOf=vally-collector.service`로 데몬 재시작 시 함께 다시 뜬다.
+- 종료 코드 2(인수 오류, 키 파일 권한·내용 오류)는 다시 띄우지 않는다. `journalctl --user -u vally-etf.service`로 이유를 본다.
+
 ### tailscale serve
 
 serve 설정은 전환 순서의 마지막에 한다. 명령과 확인은 다음과 같다.
@@ -606,6 +623,90 @@ systemctl --user is-active vally-server.service
 
 데몬이 남긴 상태 파일(`screener-copy.status.json`)이 있어야 사본을 읽는 서버가 상태의 `writer`를 싣는다. 파일이 없으면 `writer`를 싣지 않아 화면에 수집기 데몬 경고가 뜨지 않는다. 되돌린 뒤에도 파일이 남으면 하트비트가 낡아 `tikk-api` 사용자에게 응답 없음 배너가 계속 뜨므로 위 `rm -f`로 지운다.
 
+## ETF 수집 전환
+
+ETF 원자료 수집(구성내역 PDF, 상장좌수·백필)을 `vally-server`에서 수집기의 `vally-etf.service`로 옮기는 절차다([ETF API](etf-api.md#일별-구성내역-수집)). 사용자 승인 뒤 장 마감 이후 서버 PC에서 진행한다. `tikk-api`는 같은 폴더(`TIKK_API_ETF_PDF_DIR`·`TIKK_API_ETF_SHARES_DIR`)를 그대로 읽으므로 전환 중에도 조회가 끊기지 않는다. 실시간 수집과 감독 데몬은 건드리지 않는다.
+
+아래에서 `~/vally-data/server`는 서버 PC의 ETF 폴더 부모이고, 서버 주소는 `http://127.0.0.1:8080`이다. 키 값은 화면에 내지 않는다.
+
+1. **전제를 확인한다.** 수집기 공용 자료에 `symbols` 파일이 쌓이고 있는지, `tikk-api`와 `vally-server`가 같은 ETF 폴더를 가리키는지 확인한다.
+
+   ```sh
+   ls -lt ~/vally-data/hoga/shared/symbols/ | head -n 5
+   systemctl --user cat tikk-api.service | grep -E 'TIKK_API_ETF_(PDF|SHARES)_DIR'
+   ls -ld ~/vally-data/server/etf-pdf ~/vally-data/server/etf-shares
+   ```
+
+2. **배포한다.** `orch deploy`로 서버와 수집 바이너리를 배포한다. 서버는 기본값(`VALLY_ETF_COLLECT=on`)이므로 동작이 바뀌지 않는다. 이 단계에서는 `vally-etf.service`를 설치하지 않는다. 수집 시간 안이면 마감 뒤 `collector-restart`가 `~/.local/bin/collector.next`를 옮길 때까지 기다린다.
+
+   ```sh
+   ls ~/.local/bin/collector.next
+   ```
+
+   파일이 없다고 나와야 한다.
+
+3. **전환 전 상태를 저장한다.** 7단계에서 대조할 고정 펀드 3개와 자금 흐름 응답을 저장한다.
+
+   ```sh
+   mkdir -p ~/etf-before
+   for code in 091160 445290 069500; do
+       curl -sS "http://127.0.0.1:8080/api/etf/funds/$code" > ~/etf-before/fund-$code.json
+   done
+   curl -sS 'http://127.0.0.1:8080/api/etf/flows?window=5&direction=all' > ~/etf-before/flows.json
+   ```
+
+4. **거래소 자료 키 파일을 만든다.** `server.env`에 `VALLY_KRX_API_KEY`가 있으면 값만 파일로 옮긴다. 값은 화면에 나오지 않는다. 권한과 크기만 본다.
+
+   ```sh
+   ( umask 077; grep '^VALLY_KRX_API_KEY=' ~/.config/vally/server.env | cut -d= -f2- > ~/.config/vally/krx-api-key )
+   chmod 600 ~/.config/vally/krx-api-key
+   stat -c '%a %s' ~/.config/vally/krx-api-key
+   ```
+
+   `600`과 0보다 큰 크기가 나와야 한다. 좌수 수집을 쓰지 않는 환경이면 유닛 드롭인에서 `--krx-key`를 뺀다.
+
+5. **서버의 ETF 수집을 끈다.** 드롭인에 `VALLY_ETF_COLLECT=off`를 넣고 `vally-server`를 재시작한다. 두 프로세스가 같은 폴더에 동시에 쓰지 않도록 반드시 유닛을 켜기 전에 한다.
+
+   ```sh
+   mkdir -p ~/.config/systemd/user/vally-server.service.d
+   printf '[Service]\nEnvironment=VALLY_ETF_COLLECT=off\n' > ~/.config/systemd/user/vally-server.service.d/etf-off.conf
+   systemctl --user daemon-reload
+   systemctl --user restart vally-server.service
+   systemctl --user is-active vally-server.service
+   ```
+
+   저널에 `VALLY_ETF_COLLECT=off로 ETF 수집을 끄고 폴더만 읽습니다`가 남아야 한다.
+
+6. **ETF 유닛을 설치하고 켠다.** "ETF 유닛 첫 설치" 절차를 따른다.
+
+   ```sh
+   systemctl --user is-active vally-etf.service
+   journalctl --user -u vally-etf.service -n 50 --no-pager
+   ```
+
+7. **대조한다.** 3단계에서 저장한 고정 펀드 3개와 자금 흐름 응답이 전환 뒤에도 같은지 비교한다.
+
+   ```sh
+   for code in 091160 445290 069500; do
+       curl -sS "http://127.0.0.1:8080/api/etf/funds/$code" | cmp - ~/etf-before/fund-$code.json && echo "같음 $code"
+   done
+   curl -sS 'http://127.0.0.1:8080/api/etf/flows?window=5&direction=all' | cmp - ~/etf-before/flows.json && echo "같음 flows"
+   ```
+
+8. **다음 관측일 마감 뒤 자동 수집을 확인한다.** 장중에는 `vally-etf.service`가 외부 호출을 시작하지 않고, 마감 뒤(PDF 16:00, 좌수 19:10) 새 날짜 파일이 `etf-pdf/pdf/<YYYYMMDD>/`와 `etf-shares/days/<YYYYMMDD>.json`에 쓰이며 `tikk-api` ETF 페이지에 반영되는지 확인한다. 3거래일 무사히 지나면 `~/etf-before`를 지운다.
+
+### ETF 수집 전환 되돌리기
+
+어느 단계에서든 1분 안에 되돌릴 수 있다. ETF 유닛을 멈추고 서버의 수집 끔 드롭인을 지운 뒤 `vally-server`를 재시작한다. 폴더와 파일 형식이 같으므로 자료가 갈라지지 않는다.
+
+```sh
+systemctl --user disable --now vally-etf.service
+rm ~/.config/systemd/user/vally-server.service.d/etf-off.conf
+systemctl --user daemon-reload
+systemctl --user restart vally-server.service
+systemctl --user is-active vally-server.service
+```
+
 ## 키움 상류 상태 보기
 
 키움이 점검 페이지나 502·503·504로 답하면 조회는 공유 관문(Outage 관문)으로 늦춰지고 스스로 복구한다([ADR 0078](adr/0078-kiwoom-upstream-down-is-a-gate-that-heals-itself.md)). 상태는 운영자 리스너에서만 본다. 공개 주소에는 이 경로가 없다.
@@ -679,7 +780,7 @@ journalctl --user -u vally-server.service -n 200 --no-pager
 | `deploy/server-install` | 이미 설치된 `vally-server.service`를 저장소 판으로 원자 교체(모드 644, 심볼릭 링크 유지)하고 바뀐 때만 `systemctl --user daemon-reload`를 부른다(실패하면 `.vally-server-reload-pending`을 남겨 다음 실행에서 다시 부른다). 설치된 유닛에 저장소 판과 `vally-server.service.d/*.conf` 드롭인 어디에도 없는 호스트 `Environment=` 키(`VALLY_TAILNET_HOSTS` 등)가 남아 있으면 키 이름만 알리고 종료 코드 2로 멈춰 호스트 설정이 사라지는 것을 막는다. 유닛이 설치되지 않았으면 만들지 않고 건너뛴다 | `VALLY_SYSTEMD_USER_DIR`(`${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`) |
 | `deploy/web-build` | `web/`에서 `pnpm install --frozen-lockfile` 뒤 `pnpm build` | `VALLY_NODE_BIN`(필수): node와 pnpm이 있는 폴더로, `~` 없는 절대 경로다. 없거나 그 폴더에 `pnpm`이 없으면 0이 아닌 코드로 멈추고 찾는 법을 알린다. `VALLY_CARGO_BIN`, `VALLY_BUILD_JOBS`는 위와 같다 |
 | `deploy/collector-build` | `server-build`와 같은 방식으로 `ORCH_DEPLOY_SHA`와 checkout HEAD를 대조하고 공용 `compile.lock`을 잡은 뒤 `cargo build --locked --release -p collector`를 한다 | `VALLY_CARGO_BIN`, `VALLY_BUILD_JOBS`: `server-build`와 같다 |
-| `deploy/collector-install` | `target/release/collector`를 `~/.local/bin/collector`로, `collector-restart`를 `~/.local/bin/vally-collector-restart`(데몬 유닛의 시작 전 정리)로, 전제 조건 없는 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-history.service`)과 이미 설치된 경보 스크립트(`vally-collector-alert-telegram`)·전환형 유닛(`vally-financials.service`, `vally-screener.service`)을 저장소 판으로 맞춘다. 전제 조건이 없는 수집기 사용자 유닛은 아직 설치되지 않았어도 배포 시 첫 설치하며(`systemctl --user mask`로 `/dev/null`을 가리키는 유닛은 건너뛴다), 중간 실패 시 부분 `.next` 파일을 남기지 않도록 2단계로 stage한다. 승격 시 `systemctl --user daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛은 `systemctl --user enable`까지 처리하고(`vally-collector-alert.service`처럼 `[Install]`이 없거나 이미 설치돼 있던 유닛은 `enable`하지 않는다), 새로 활성화된 보조 유닛(`vally-history.service` 등)은 `.vally-collector-start-pending`에 기록해 `collector-restart`가 `vally-collector.service` 재시작 확인 직후 `systemctl --user start`로 기동한다. `enable` 실패 시 앞서 활성화한 유닛을 `disable`하고 옮긴 파일을 `.next`로 되돌린 뒤 `daemon-reload`를 다시 수행해 메모리 상태까지 일치시킨다. 수집 시간 밖(`collector-restart --check`가 `now`)이면 같은 폴더에 새 파일을 쓰고 rename해 바로 바꾸고(돌고 있는 데몬의 실행 파일이 깨지지 않는다) 남은 `.next`를 지운다. 수집 시간 안이면 제자리 파일은 그대로 두고 `<이름>.next`로만 둔다(위 "수집 데몬 재시작"). 내용이 같으면 건드리지 않는다. 바뀐 유닛이나 새 유닛이 제자리에 들어갈 때만 `systemctl --user daemon-reload`를 부르고, 실패하면 다음 실행(수집 시간 안의 설치 포함)이 다시 부른다. 수집 시간 밖이면 `.vally-collector-install-verdict`를 남기고 안이면 지운다(위 "수집 데몬 재시작"). 파일을 두는 동안 `.vally-collector-deploy.lock`을 잡는다. `.next`가 같은 내용이어도 모드는 다시 맞춘다. 설치되지 않은 경보 스크립트(`vally-collector-alert-telegram`)와 전환형 유닛(`vally-financials.service`, `vally-screener.service`)은 만들지 않고 건너뛴다. 유닛 모드는 저장소 파일 모드와 상관없이 644다. 설치된 유닛이 심볼릭 링크면 링크를 두고 가리키는 파일을 바꾼다. `vally-server.service`는 `deploy/server-install`이 맡으므로 건드리지 않는다. 서버 PC에서 유닛을 고칠 때는 `systemctl --user edit`의 드롭인(`<유닛>.d/`)으로 한다. 유닛 파일 자체를 고치면 이 단계가 저장소 판으로 덮는다 | `VALLY_COLLECTOR_BIN_DIR`(`$HOME/.local/bin`), `VALLY_SYSTEMD_USER_DIR`(`${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`). 판정에는 재시작 단계와 같은 `VALLY_DATA`, `VALLY_COLLECTOR_SCHEDULE_ARGS`, `VALLY_COLLECTOR_FINALIZE_MINUTES`를 쓴다 |
+| `deploy/collector-install` | `target/release/collector`를 `~/.local/bin/collector`로, `collector-restart`를 `~/.local/bin/vally-collector-restart`(데몬 유닛의 시작 전 정리)로, 전제 조건 없는 수집기 사용자 유닛(`vally-collector.service`, `vally-collector-alert.service`, `vally-history.service`)과 이미 설치된 경보 스크립트(`vally-collector-alert-telegram`)·전환형 유닛(`vally-financials.service`, `vally-screener.service`, `vally-etf.service`)을 저장소 판으로 맞춘다. 전제 조건이 없는 수집기 사용자 유닛은 아직 설치되지 않았어도 배포 시 첫 설치하며(`systemctl --user mask`로 `/dev/null`을 가리키는 유닛은 건너뛴다), 중간 실패 시 부분 `.next` 파일을 남기지 않도록 2단계로 stage한다. 승격 시 `systemctl --user daemon-reload` 뒤 `[Install]` 절이 있는 새 유닛은 `systemctl --user enable`까지 처리하고(`vally-collector-alert.service`처럼 `[Install]`이 없거나 이미 설치돼 있던 유닛은 `enable`하지 않는다), 새로 활성화된 보조 유닛(`vally-history.service` 등)은 `.vally-collector-start-pending`에 기록해 `collector-restart`가 `vally-collector.service` 재시작 확인 직후 `systemctl --user start`로 기동한다. `enable` 실패 시 앞서 활성화한 유닛을 `disable`하고 옮긴 파일을 `.next`로 되돌린 뒤 `daemon-reload`를 다시 수행해 메모리 상태까지 일치시킨다. 수집 시간 밖(`collector-restart --check`가 `now`)이면 같은 폴더에 새 파일을 쓰고 rename해 바로 바꾸고(돌고 있는 데몬의 실행 파일이 깨지지 않는다) 남은 `.next`를 지운다. 수집 시간 안이면 제자리 파일은 그대로 두고 `<이름>.next`로만 둔다(위 "수집 데몬 재시작"). 내용이 같으면 건드리지 않는다. 바뀐 유닛이나 새 유닛이 제자리에 들어갈 때만 `systemctl --user daemon-reload`를 부르고, 실패하면 다음 실행(수집 시간 안의 설치 포함)이 다시 부른다. 수집 시간 밖이면 `.vally-collector-install-verdict`를 남기고 안이면 지운다(위 "수집 데몬 재시작"). 파일을 두는 동안 `.vally-collector-deploy.lock`을 잡는다. `.next`가 같은 내용이어도 모드는 다시 맞춘다. 설치되지 않은 경보 스크립트(`vally-collector-alert-telegram`)와 전환형 유닛(`vally-financials.service`, `vally-screener.service`, `vally-etf.service`)은 만들지 않고 건너뛴다. 유닛 모드는 저장소 파일 모드와 상관없이 644다. 설치된 유닛이 심볼릭 링크면 링크를 두고 가리키는 파일을 바꾼다. `vally-server.service`는 `deploy/server-install`이 맡으므로 건드리지 않는다. 서버 PC에서 유닛을 고칠 때는 `systemctl --user edit`의 드롭인(`<유닛>.d/`)으로 한다. 유닛 파일 자체를 고치면 이 단계가 저장소 판으로 덮는다 | `VALLY_COLLECTOR_BIN_DIR`(`$HOME/.local/bin`), `VALLY_SYSTEMD_USER_DIR`(`${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user`). 판정에는 재시작 단계와 같은 `VALLY_DATA`, `VALLY_COLLECTOR_SCHEDULE_ARGS`, `VALLY_COLLECTOR_FINALIZE_MINUTES`를 쓴다 |
 | `deploy/collector-restart` | 데몬을 재시작해도 되는지 `collector restart-window`(데몬과 같은 달력·시각 설정, 아래 "수집 데몬 재시작")로 판정한다. 수집 시간 밖이거나 쉬는 날이면 바로 재시작하고 `VALLY_COLLECTOR_STABLE_SECONDS`초 동안 active인지 본다. 중간에 active가 아니면 `journalctl` 안내와 함께 실패한다. 수집 시간 안이거나 판정이 불확실하면 재시작하지 않고 `systemd-run --user`의 일회 타이머(`vally-collector-restart`) 하나를 마감 정리 여유가 끝나는 시각에 걸고, 이미 있던 예약은 새 시각으로 바꾼다. 어느 쪽인지 출력에 한 줄로 남는다. 타이머는 `VALLY_COLLECTOR_SERVICE`, `VALLY_COLLECTOR_STABLE_SECONDS`, `VALLY_COLLECTOR_BIN`, `VALLY_SYSTEMD_USER_DIR`를 `--setenv`로 이어받아 `collector-restart --scheduled`를 불러 판정 없이 재시작한다. 재시작 전에는 늘 `.next`를 제자리로 옮기고(유닛이 바뀌면 `daemon-reload`) `systemctl --user restart`를 한다. 수동 인수는 `--check`(판정만 출력. 공용 자료 일이 꺼진 설정이면 `collector shared-check`의 경고를 stderr에 한 줄 더하고 판정과 종료 코드는 그대로다. [공용 자료](collector-shared-data.md#키-배정표)), `--promote`(`.next` 옮기기만), `--retry-reload`(남은 reload 표시만 다시), `--before-start`(데몬 유닛의 `ExecStartPre=`가 부르는 정리), `--validate`(두 초 값만 검사하고 끝. `collector-install`이 아무것도 바꾸기 전에 부른다)가 있다. 설치 단계의 판정 파일이 30분 안의 `now`면 자기 판정을 묻지 않고 재시작한다 | `VALLY_COLLECTOR_SERVICE`(`vally-collector.service`), `VALLY_COLLECTOR_BIN`(`$HOME/.local/bin/collector`), `VALLY_DATA`(`$HOME/vally-data/hoga`): 유닛의 `VALLY_DATA`와 같아야 한다. `VALLY_KEYS`(`$HOME/.config/vally/collector-keys.json`), `VALLY_SHARED_CONFIG`(`$HOME/.config/vally/collector-shared.json`), `VALLY_STATE`(`$HOME/.local/state/vallythevally/collector`): `--check`의 공용 자료 검사가 읽는 경로로 유닛과 같아야 한다. `VALLY_COLLECTOR_SCHEDULE_ARGS`(비어 있음): 유닛 `ExecStart=`에 `--judge-at`·`--plan-at`·`--launch-at`·`--close-at`을 적었다면 같은 인수. `VALLY_COLLECTOR_FINALIZE_MINUTES`(`120`): 마감 시각 뒤 정리를 기다리는 분. `VALLY_COLLECTOR_STABLE_SECONDS`(`10`, 1 이상 600 이하의 정수이고 아니면 재시작 전에 종료 코드 2로 실패. `00600`처럼 앞의 0은 값으로 센다), `VALLY_SYSTEMD_USER_DIR`(설치 단계와 같다), `VALLY_COLLECTOR_LOCK_SECONDS`(`120`, 1 이상 3600 이하의 정수이고 소수나 문자면 재시작 전에 종료 코드 2로 실패. 앞의 0은 값으로 센다. 설치 단계도 파일을 바꾸기 전에 `collector-restart --validate`로 이 값과 `VALLY_COLLECTOR_STABLE_SECONDS`를 검사하고 잘못되면 그 이름을 담은 한 줄과 종료 코드 2로 끝난다. 재시작 잠금의 대기는 여기에 확인 시간을 더한 값이다. `--promote`·`--retry-reload`·`--before-start`도 잠금을 잡기 전에 같은 규칙으로 검사하고 아니면 파일을 옮기거나 `systemctl`을 부르지 않고 종료 코드 2로 끝난다) |
 | `deploy/backup` | `vally.db`를 SQLite backup API로 떠서 `integrity_check`가 `ok`일 때만 fsync 뒤 원자 교체로 남기고, 보관 개수를 넘는 오래된 백업을 지운다. 원본이 없으면 경로를 알리고 실패한다 | `VALLY_DATA_DIR`(`$HOME/vally-data`): 원본 `server/vally.db`, 보관 폴더 `backups/`. `VALLY_BACKUP_KEEP`(`30`): 1 이상 |
 | `deploy/restart` | 서비스를 재시작하고, 서비스가 active이고 확인 주소가 응답할 때까지 1초마다 본다. 기다림 안에 안 되면 `journalctl` 안내와 함께 실패한다 | `VALLY_SERVICE`(`vally-server.service`), `VALLY_HEALTH_URL`(`http://127.0.0.1:8080/api/system/market-source`), `VALLY_RESTART_WAIT`(`120`초, 1 이상의 정수. 아니면 재시작 전에 멈춘다) |

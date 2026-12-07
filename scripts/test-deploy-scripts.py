@@ -21,6 +21,7 @@ AUTO_INSTALL_UNITS = (
 PREREQ_UNITS = (
     "vally-financials.service",
     "vally-screener.service",
+    "vally-etf.service",
 )
 COLLECTOR_UNITS = AUTO_INSTALL_UNITS + PREREQ_UNITS
 ENABLEABLE_AUTO_INSTALL_UNITS = (
@@ -907,6 +908,23 @@ class DeferredDeployTest(FakeCollectorHost):
         result = self.run_script("collector-restart", "--scheduled", **scheduled_env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.units / "vally-financials.service").read_text(), (DEPLOY / "systemd/vally-financials.service").read_text())
+        self.assertEqual(self.names_with_next(), [])
+
+    def test_stages_and_promotes_installed_etf_unit_without_auto_installing_it(self):
+        self.say("wait\t2026-11-24 22:05:00 Asia/Seoul\t수집 시간 안이다")
+        self.deploy("before-etf")
+        self.assertFalse((self.units / "vally-etf.service").exists())
+        self.assertFalse((self.units / "vally-etf.service.next").exists())
+
+        (self.units / "vally-etf.service").write_text("[Service]\nExecStart=/old\n")
+        env = self.deploy("with-etf")
+        self.assertEqual((self.units / "vally-etf.service").read_text(), "[Service]\nExecStart=/old\n")
+        self.assertEqual((self.units / "vally-etf.service.next").read_text(), (DEPLOY / "systemd/vally-etf.service").read_text())
+
+        scheduled_env = {key: env[key] for key in ["VALLY_COLLECTOR_BIN", "VALLY_SYSTEMD_USER_DIR", "VALLY_COLLECTOR_STABLE_SECONDS"]}
+        promoted = self.run_script("collector-restart", "--scheduled", **scheduled_env)
+        self.assertEqual(promoted.returncode, 0, promoted.stderr)
+        self.assertEqual((self.units / "vally-etf.service").read_text(), (DEPLOY / "systemd/vally-etf.service").read_text())
         self.assertEqual(self.names_with_next(), [])
 
     def test_a_deploy_outside_collection_hours_replaces_and_restarts_without_a_pending_copy(self):
