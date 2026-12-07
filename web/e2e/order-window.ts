@@ -175,7 +175,10 @@ export function tradingApi(scenario: Scenario, open: TradingOpenOrder[] = []): A
     const account = typeof body.account === "string" ? body.account : url.searchParams.get("account");
     const ref = account ?? ACCOUNT;
     api.writes.push({ path, body, header: request.headers()["x-vally-order"], account });
-    if (path.endsWith("/place")) return { body: commandOf(body.side === "sell" ? "sell" : "buy", { accountRef: ref, quantity: Number(body.quantity), price: Number(body.price), ...api.placeReply }) };
+    if (path.endsWith("/place")) {
+      if (api.placeReply.state === "unknown") api.blocked = true;
+      return { body: commandOf(body.side === "sell" ? "sell" : "buy", { accountRef: ref, quantity: Number(body.quantity), price: Number(body.price), ...api.placeReply }) };
+    }
     if (path.endsWith("/modify")) return { body: commandOf("modify", { accountRef: ref, price: Number(body.price), targetOrderNo: String(body.orderNo) }) };
     if (path.endsWith("/cancel")) return { body: commandOf("cancel", { accountRef: ref, targetOrderNo: String(body.orderNo) }) };
     if (path.endsWith("/reconcile")) { api.blocked = false; return { body: { accountRef: ref, cleared: 1, openOrders: api.open, executions: [] } }; }

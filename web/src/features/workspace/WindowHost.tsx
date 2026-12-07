@@ -1,4 +1,4 @@
-import { memo, type RefObject, useLayoutEffect, useState } from "react";
+import { memo, Suspense, type RefObject, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import type { WindowState } from "../../stores/layout";
 import { KeyGate, useIsKeyGated } from "../../public-mode/KeyGate";
@@ -28,7 +28,9 @@ export const WindowHost = memo(
     return createPortal(
       window.kind === "chart" || active ? (
         <WindowVisibleProvider value={visible}>
-          {gated ? <KeyGate /> : <Content id={window.id} />}
+          <Suspense fallback={null}>
+            {gated ? <KeyGate /> : <Content id={window.id} />}
+          </Suspense>
         </WindowVisibleProvider>
       ) : null,
       host,

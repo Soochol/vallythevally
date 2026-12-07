@@ -4,7 +4,6 @@ import { useLocation } from "react-router";
 import { PageRail } from "./features/page-rail/PageRail";
 import { RouteShell } from "./features/shell/RouteShell";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
-import { PageStage } from "./features/page-rail/PageStage";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
 import { useHiddenWorkspaceKeys } from "./features/page-rail/useHiddenWorkspaceKeys";
 import { isContentPage, pageOfPath, type PageId } from "./features/page-rail/pages";
@@ -48,6 +47,7 @@ applyStoredDensity();
 watchChartSettings();
 
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
+const PageStage = lazy(() => import("./features/page-rail/PageStage").then((module) => ({ default: module.PageStage })));
 
 const isAnySoundEnabled = (): boolean => {
   const { orderSettings, tradeHighlight } = useUiStore.getState().prefs;
@@ -96,7 +96,11 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               <Workspace />
             </WindowVisibleProvider>
           </div>
-          {shownPage && <PageStage page={shownPage} />}
+          {shownPage && (
+            <Suspense fallback={null}>
+              <PageStage page={shownPage} />
+            </Suspense>
+          )}
         </div>
         <PageRail page={page} />
       </div>
