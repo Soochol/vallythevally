@@ -496,6 +496,19 @@ fn unknown_pending(outputs: &[Output], key: &IdempotencyKey) -> bool {
 }
 
 #[test]
+fn an_unmarked_order_that_expired_leaves_no_mark_that_would_restart_its_probe_on_every_sync() {
+    let mut rig = Rig::live();
+    rig.command(unmarked(&[("aged", place(1))], false));
+    rig.now += 86_400_000 + 1_000;
+    rig.send(Input::Tick);
+    let marked = || Command::SyncOrders { orders: vec![RevivedOrder { key: idem("aged"), command: place(1), at_ms: 86_401_000, send_started: true }], claimed: Vec::new(), announce: false };
+    let held_again = rig.command(marked());
+    assert_eq!(events(&held_again), vec![&EngineEvent::OrderUnresolved { key: idem("aged") }]);
+    let same_again = rig.command(marked());
+    assert!(events(&same_again).is_empty());
+}
+
+#[test]
 fn a_synced_open_place_the_engine_never_saw_is_held_once_and_probed() {
     let mut rig = Rig::live();
     let first = rig.command(synced(&[("srv", place(1)), ("srvcx", cancel("0000123", None))]));

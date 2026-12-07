@@ -3,7 +3,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { EngineHandle, initSync } from "../../wasm/engine/engine.js";
-import { CROSS_REF, CROSS_START_MS, CrossRun, runCross, type CrossDeps } from "./orderCrossRig";
+import { linesOf, useUnresolvedStore } from "../../features/order/unresolved";
+import { CROSS_ACCOUNT, CROSS_REF, CROSS_START_MS, CrossRun, runCross, type CrossDeps } from "./orderCrossRig";
 
 initSync({ module: readFileSync(new URL("../../wasm/engine/engine_bg.wasm", import.meta.url)) });
 
@@ -264,4 +265,22 @@ describe("주문 교차 실행 탐색", () => {
     if (process.env.CROSS_OUT) writeFileSync(process.env.CROSS_OUT, found.join("\n") || "violations none");
     expect(true).toBe(true);
   }, 600_000);
+});
+
+describe("F111 늦게 도착한 보냄 시작 표시 (실제 WASM 엔진·OrderDesk·탭 장부 캐시)", () => {
+  test("표시가 없어 수동 확정이던 줄은 표시가 오면 엔진 조회와 함께 확인 중으로 돌아간다", async () => {
+    const { run } = await placedRun();
+    const key = "f111-place-0001-pad";
+    const command = { type: "place", target: { broker: "kiwoom", brokerAccount: CROSS_ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70_000 }, quantity: 7 } as const;
+    const stage = () => linesOf(useUnresolvedStore.getState(), CROSS_REF).find((line) => line.key === key)?.stage;
+    run.server.sync();
+    await run.server.intent({ order: { deviceKey: "A".repeat(43), command, idempotencyKey: key, signedAtMs: Date.now(), signature: "S".repeat(86) }, origin: "web" });
+    await run.step({ type: "beat" });
+    await until(() => stage() === "manual");
+    const lookups = run.kiwoom.lookupCalls;
+    await run.server.sendStarted(key);
+    await run.step({ type: "beat" });
+    await until(() => run.kiwoom.lookupCalls > lookups);
+    expect(stage()).toBe("checking");
+  });
 });

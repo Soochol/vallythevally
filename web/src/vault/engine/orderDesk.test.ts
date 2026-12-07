@@ -280,7 +280,7 @@ describe("워커 주문 데스크", () => {
     expect(stuck.port.results.at(-1)).toEqual({ id: 2, key: OTHER, outcome: err("unknown_pending") });
   });
 
-  test("엔진 조회 확정은 보고하고 보기를 앞으로만 옮기며, 결과 모름은 열린 채 보고한다", async () => {
+  test("엔진 조회 확정은 보고하고, 확인 중·수동은 엔진의 단계를 따르며, 결과 모름은 열린 채 보고한다", async () => {
     const r = await opened();
     await r.desk.place(r.port, 1, signed());
     r.desk.onEvent({ type: "order_result", key: KEY, outcome: err("unknown", true) });
@@ -292,6 +292,7 @@ describe("워커 주문 데스크", () => {
     expect(r.events.filter((event) => event.type === "order_view")).toEqual([
       { type: "order_view", key: KEY, view: "probing" },
       { type: "order_view", key: KEY, view: "manual" },
+      { type: "order_view", key: KEY, view: "probing" },
     ]);
     r.desk.onEvent({ type: "order_resolved", key: KEY, orderNo: "0000777", by: "probe" });
     await flush();

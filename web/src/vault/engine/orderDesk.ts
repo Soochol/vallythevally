@@ -90,7 +90,6 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private rereading = false;
   private readRetry: unknown = null;
   private readonly ledger = new OrderLedgerCache();
-  private announceDue = false;
   private readonly views = new Map<string, EngineView>();
   private readonly flights = new Map<string, Flight<TPort>>();
   private readonly abandoned = new Set<string>();
@@ -323,8 +322,8 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     }
     const result = unsent ? NOT_SENT : auditResultOf(outcome);
     this.reporter.report(key, this.accountOf(key, flight?.command ?? null), result);
-    if (isManualUnknown(outcome)) return this.setView(key, "probing");
-    this.setView(key, result.result === "accepted" ? "accepted" : "decided");
+    if (!isManualUnknown(outcome)) return this.setView(key, result.result === "accepted" ? "accepted" : "decided");
+    if (!this.views.has(key)) this.setView(key, "probing");
   }
 
   private accountOf(key: string, command: OrderCommand | null): string {
@@ -347,22 +346,20 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     if (end.ledger !== null) this.applyLedger(end.ledger);
   }
 
-  private applyLedger(snapshot: OrderLedgerSnapshot): void {
+  private applyLedger(snapshot: OrderLedgerSnapshot, announce = false): void {
     if (!this.ledger.apply(snapshot)) {
-      if (this.announceDue) this.syncEngine();
+      if (announce) this.syncEngine(announce);
       return;
     }
     const open = new Set(snapshot.open.map((row) => row.idempotencyKey));
     for (const key of [...this.views.keys()]) if (!open.has(key) && !this.flights.has(key)) this.views.delete(key);
     this.deps.broadcast({ type: "order_ledger", ledger: snapshot });
-    this.syncEngine();
+    this.syncEngine(announce);
   }
 
-  private syncEngine(): void {
+  private syncEngine(announce: boolean): void {
     const snapshot = this.ledger.snapshot;
     if (!this.running || snapshot === null) return;
-    const announce = this.announceDue;
-    this.announceDue = false;
     const sync = engineSyncOf(snapshot, (key) => this.flights.has(key) || this.abandoned.has(key) || this.reporter.settles(key));
     this.deps.send(announce ? { type: "sync_orders", orders: sync.orders, claimed: sync.claimed, announce } : { type: "sync_orders", orders: sync.orders, claimed: sync.claimed });
   }
@@ -378,8 +375,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       const view = await this.deps.audit.ledger();
       if (this.epoch !== epoch) return;
       if (view === null) return this.retryRead();
-      this.announceDue = true;
-      this.applyLedger({ version: view.version, open: view.open, claimed: view.claimed });
+      this.applyLedger({ version: view.version, open: view.open, claimed: view.claimed }, true);
     })().finally(() => {
       if (this.reading !== run) return;
       this.reading = null;

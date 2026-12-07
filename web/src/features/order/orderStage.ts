@@ -13,11 +13,11 @@ export type OpenStage = "checking" | "manual" | "outside" | "recording";
 
 export type ClosedView = { readonly kind: "placed"; readonly orderNo: string | null } | { readonly kind: "not_placed" } | { readonly kind: "acknowledged" };
 
-const VIEW_ORDER: Readonly<Record<EngineView, number>> = { probing: 0, manual: 1, decided: 2, accepted: 3 };
+const VIEW_RANK: Readonly<Record<EngineView, number>> = { probing: 0, manual: 0, decided: 1, accepted: 2 };
 
 export const ENGINE_VIEWS: readonly EngineView[] = ["probing", "manual", "decided", "accepted"];
 
-export const advanceView = (held: EngineView | undefined, next: EngineView): EngineView => (held === undefined || VIEW_ORDER[next] > VIEW_ORDER[held] ? next : held);
+export const advanceView = (held: EngineView | undefined, next: EngineView): EngineView => (held === undefined || VIEW_RANK[next] >= VIEW_RANK[held] ? next : held);
 
 export const fromOtherDevice = (origin: OrderAuditOrigin): boolean => origin === "app" || origin === "gateway";
 

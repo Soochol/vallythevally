@@ -178,10 +178,9 @@ export class HttpOrderAudit implements OrderAudit {
     const parts: string[][] = [];
     for (let start = 0; start < asked.length; start += LEDGER_RESULT_KEYS_MAX) parts.push(asked.slice(start, start + LEDGER_RESULT_KEYS_MAX));
     for (let attempt = 0; attempt < LEDGER_PART_ATTEMPTS; attempt += 1) {
-      const views = await Promise.all(parts.map((part) => this.ledgerPart(part)));
-      const first = views[0];
-      if (first === null || first === undefined || views.some((view) => view === null)) return null;
-      if (views.every((view) => view!.version === first.version)) return { ...first, results: views.flatMap((view) => view!.results) };
+      const views = (await Promise.all(parts.map((part) => this.ledgerPart(part)))).filter((view): view is OrderLedgerView => view !== null);
+      if (views.length < parts.length) return null;
+      if (new Set(views.map((view) => view.version)).size === 1) return views.reduce((merged, view) => ({ ...merged, results: [...merged.results, ...view.results] }));
     }
     return null;
   }

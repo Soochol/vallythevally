@@ -58,7 +58,7 @@ describe("탭 장부 캐시", () => {
     store().view("b", "probing");
     store().view("d", "accepted");
     store().view("a", "probing");
-    expect(lines().map((line) => [line.key, line.stage])).toEqual([["a", "manual"], ["b", "checking"], ["c", "outside"], ["d", "recording"]]);
+    expect(lines().map((line) => [line.key, line.stage])).toEqual([["a", "checking"], ["b", "checking"], ["c", "outside"], ["d", "recording"]]);
     store().setEngineUp(false);
     expect(lines().map((line) => [line.key, line.stage])).toEqual([["a", "manual"], ["b", "manual"], ["c", "outside"], ["d", "manual"]]);
   });

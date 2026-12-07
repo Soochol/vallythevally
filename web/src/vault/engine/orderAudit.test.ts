@@ -5,7 +5,7 @@ import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedg
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
 import { confirmByUser, HttpOrderAudit, intentVerdictOf, LEDGER_PART_ATTEMPTS, LEDGER_RESULT_KEYS_MAX, ledgerPath, resultText, resultVerdictOf, userResolutionResult, type ResultVerdict } from "./orderAudit";
-import { FakeLedgerServer } from "./orderAuditFake";
+import { answerLedgerHttp, FakeLedgerServer, type FakeHttpPath } from "./orderAuditFake";
 import { ORDER_WINDOW_MS } from "./orderLedger";
 import { INTENT_TIMEOUT_MS, MARK_TIMEOUT_MS } from "./orderBudget";
 import { FakeClock } from "./testkit";
@@ -165,11 +165,38 @@ describe("ledger reads", () => {
     expect(seen).toHaveLength(2 * LEDGER_PART_ATTEMPTS);
   });
 
-  test("F103 the fake server refuses more keys than the server takes", async () => {
+  test("F113 the fake client takes any number of keys like HttpOrderAudit, and only its HTTP boundary refuses more than the server takes", async () => {
     const server = new FakeLedgerServer();
     const keys = Array.from({ length: LEDGER_RESULT_KEYS_MAX + 1 }, (_, i) => `k${i}`);
-    expect(await server.ledger(keys)).toBeNull();
-    expect(await server.ledger([...keys.slice(0, LEDGER_RESULT_KEYS_MAX), keys[0]!])).not.toBeNull();
+    expect(await server.ledger(keys)).not.toBeNull();
+    const asked = (part: string[]) => answerLedgerHttp(server, "ledger", new URLSearchParams({ results: part.join(",") }), null);
+    expect((await asked(keys)).status).toBe(400);
+    expect((await asked([...keys.slice(0, LEDGER_RESULT_KEYS_MAX), keys[0]!])).status).toBe(200);
+  });
+
+  test("F113 over the HTTP boundary the fake ledger answers HttpOrderAudit as it answers a direct caller", async () => {
+    const server = new FakeLedgerServer();
+    const clock = new FakeClock();
+    const audit = new HttpOrderAudit({
+      baseUrl: "https://api.example",
+      fetch: async (url, init) => {
+        const parsed = new URL(url);
+        const answer = await answerLedgerHttp(server, parsed.pathname.split("/").pop() as FakeHttpPath, parsed.searchParams, typeof init?.body === "string" ? JSON.parse(init.body) : null);
+        return { status: answer.status, text: async () => (answer.body === undefined ? "" : JSON.stringify(answer.body)) };
+      },
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    const request = { order: { deviceKey: "A".repeat(43), command: PLACE, idempotencyKey: KEY, signedAtMs: 5, signature: "S".repeat(86) }, origin: "web" as const };
+    expect((await audit.intent(request)).kind).toBe("recorded");
+    expect((await audit.intent(request)).kind).toBe("duplicate");
+    expect(await audit.result({ idempotencyKey: KEY, result: { result: "duplicate" } })).toMatchObject({ kind: "recorded" });
+    expect(server.snapshot().open.map((row) => row.idempotencyKey)).toEqual([KEY]);
+    server.nowMs += ORDER_WINDOW_MS + 1;
+    expect(await audit.sendStarted(KEY)).toBe("closed");
+    expect((await audit.ledger())?.open).toEqual([]);
+    expect(await audit.sendStarted("never-recorded")).toBe("not_found");
+    expect(await audit.result({ idempotencyKey: "never-recorded", result: { result: "duplicate" } })).toEqual({ kind: "gone" });
   });
 
   test("a malformed ledger reads as no ledger", async () => {
