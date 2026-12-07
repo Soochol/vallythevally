@@ -1,6 +1,20 @@
 #!/bin/sh
 set -eu
 service="${VALLY_SERVICE:-vally-server.service}"
+operator_server="${VALLY_DEPLOY_OPERATOR_SERVER:-on}"
+case "$operator_server" in
+    on) ;;
+    off)
+        if [ "$service" = "vally-server.service" ]; then
+            echo "VALLY_DEPLOY_OPERATOR_SERVER=off: vally-server.service 재시작을 건너뜁니다"
+            exit 0
+        fi
+        ;;
+    *)
+        echo "vally-deploy restart: VALLY_DEPLOY_OPERATOR_SERVER는 on이나 off여야 합니다($operator_server)" >&2
+        exit 2
+        ;;
+esac
 health_url="${VALLY_HEALTH_URL:-http://127.0.0.1:8080/api/system/market-source}"
 limit="${VALLY_RESTART_WAIT:-120}"
 case "$limit" in

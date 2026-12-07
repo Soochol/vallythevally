@@ -1,26 +1,38 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use domain::{KstDate, KstTime, StockCode, TimeOfDay, Weekday};
 use serde::{Deserialize, Serialize};
+use tokio::io::AsyncWriteExt;
 use ts_rs::TS;
 
 use super::catalog::Catalog;
 use super::EtfStyle;
 use crate::api::{KstDate as ApiKstDate, UnixSeconds};
+use crate::clock::Clock;
 use crate::config::Secret;
 use crate::http::{ApiFailure, AppState};
 
+pub const DEFAULT_KRX_BASE_URL: &str = "https://data-dbg.krx.co.kr";
+pub const DEFAULT_BACKFILL_DAYS: u32 = 60;
+pub const MAX_BACKFILL_DAYS: u32 = 250;
 const STORED_SCHEMA_VERSION: u32 = 1;
 const DAYS_DIR: &str = "days";
 const STATE_FILE: &str = "state.json";
-const CALL_SPACING: Duration = Duration::from_millis(500);
+pub const CALL_SPACING: Duration = Duration::from_millis(500);
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_EMPTY_LOOKBACK_DAYS: i64 = 420;
 const SPARKLINE_LEN: usize = 10;
+
+const MARKET_HOURS_START: TimeOfDay = match TimeOfDay::hms(8, 30, 0) {
+    Some(at) => at,
+    None => panic!("올바른 시각"),
+};
 
 const SCHEDULE_SLOTS: [TimeOfDay; 3] = [
     match TimeOfDay::hms(8, 15, 0) {
@@ -248,15 +260,15 @@ struct StoredSharesDay {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct StoredSharesRow {
-    code: String,
-    name: String,
-    listed_shares: u64,
-    aum_won: u64,
-    market_cap_won: u64,
-    nav: f64,
-    close_price: u64,
-    trading_value_won: u64,
+pub struct StoredSharesRow {
+    pub code: String,
+    pub name: String,
+    pub listed_shares: u64,
+    pub aum_won: u64,
+    pub market_cap_won: u64,
+    pub nav: f64,
+    pub close_price: u64,
+    pub trading_value_won: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -933,20 +945,24 @@ struct KrxRow {
     list_shrs: String,
 }
 
-enum FetchError {
+pub enum FetchError {
     AuthFailed(String),
     RateLimited(String),
     Other(String),
 }
 
-struct KrxClient {
+pub trait SharesSource: Send + Sync {
+    fn fetch_day(&self, day: KstDate) -> Pin<Box<dyn Future<Output = Result<Vec<StoredSharesRow>, FetchError>> + Send + '_>>;
+}
+
+pub struct KrxClient {
     http: reqwest::Client,
     base: String,
     api_key: Secret<String>,
 }
 
 impl KrxClient {
-    fn new(base: String, api_key: Secret<String>) -> Result<KrxClient, reqwest::Error> {
+    pub fn new(base: String, api_key: Secret<String>) -> Result<KrxClient, reqwest::Error> {
         let http = reqwest::Client::builder()
             .tls_backend_native()
             .user_agent(concat!("vallythevally/", env!("CARGO_PKG_VERSION")))
@@ -956,7 +972,7 @@ impl KrxClient {
         Ok(KrxClient { http, base, api_key })
     }
 
-    async fn fetch_day(&self, day: KstDate) -> Result<Vec<StoredSharesRow>, FetchError> {
+    pub async fn fetch_day(&self, day: KstDate) -> Result<Vec<StoredSharesRow>, FetchError> {
         let yyyymmdd = day.yyyymmdd();
         let url = format!("{}/svc/apis/etp/etf_bydd_trd?basDd={yyyymmdd}", self.base);
         let response = self
@@ -984,6 +1000,64 @@ impl KrxClient {
             return Err(FetchError::Other(format!("KRX 응답이 {MAX_BODY_BYTES}바이트를 넘습니다")));
         }
         parse_krx_response(&body, day).map_err(FetchError::Other)
+    }
+}
+
+impl SharesSource for KrxClient {
+    fn fetch_day(&self, day: KstDate) -> Pin<Box<dyn Future<Output = Result<Vec<StoredSharesRow>, FetchError>> + Send + '_>> {
+        Box::pin(KrxClient::fetch_day(self, day))
+    }
+}
+
+pub trait SharesCollectHost: Send + Sync + 'static {
+    fn shares(&self) -> &EtfSharesBook;
+    fn clock(&self) -> &Clock;
+}
+
+impl SharesCollectHost for AppState {
+    fn shares(&self) -> &EtfSharesBook {
+        self.etf.shares()
+    }
+
+    fn clock(&self) -> &Clock {
+        &self.clock
+    }
+}
+
+pub struct StandaloneSharesHost {
+    shares: EtfSharesBook,
+    clock: Clock,
+}
+
+impl StandaloneSharesHost {
+    pub fn new(clock: Clock) -> Self {
+        Self { shares: EtfSharesBook::default(), clock }
+    }
+}
+
+impl SharesCollectHost for StandaloneSharesHost {
+    fn shares(&self) -> &EtfSharesBook {
+        &self.shares
+    }
+
+    fn clock(&self) -> &Clock {
+        &self.clock
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SharesSchedule {
+    pub spacing: Duration,
+    pub skip_market_hours: bool,
+}
+
+impl SharesSchedule {
+    pub fn server_default() -> Self {
+        Self { spacing: CALL_SPACING, skip_market_hours: false }
+    }
+
+    pub fn after_close() -> Self {
+        Self { spacing: CALL_SPACING, skip_market_hours: true }
     }
 }
 
@@ -1048,8 +1122,19 @@ fn day_file_path(dir: &Path, day: KstDate) -> PathBuf {
 }
 
 async fn write_atomically(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let temporary = path.with_extension("tmp");
-    tokio::fs::write(&temporary, bytes).await?;
+    let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("file");
+    let temporary = path.with_file_name(format!(".{name}.tmp-{}", std::process::id()));
+    let write_result = async {
+        let mut file = tokio::fs::File::create(&temporary).await?;
+        file.write_all(bytes).await?;
+        file.sync_all().await?;
+        Ok::<(), std::io::Error>(())
+    }
+    .await;
+    if let Err(error) = write_result {
+        let _ = tokio::fs::remove_file(&temporary).await;
+        return Err(error);
+    }
     tokio::fs::rename(&temporary, path).await
 }
 
@@ -1145,6 +1230,13 @@ fn next_schedule_slot(now: KstTime) -> KstTime {
     KstTime::from_kst_civil(today.add_days(1), SCHEDULE_SLOTS[0])
 }
 
+fn is_market_hours_wait(now: KstTime) -> bool {
+    let today = now.kst_date();
+    is_weekday(today)
+        && now >= KstTime::from_kst_civil(today, MARKET_HOURS_START)
+        && now < KstTime::from_kst_civil(today, FIRST_SAME_DAY_SLOT)
+}
+
 pub fn start(state: Arc<AppState>, dir: PathBuf, base_url: String, api_key: Option<Secret<String>>, backfill_days: u32) -> tokio::task::JoinHandle<()> {
     let configured = api_key.is_some();
     state.etf.shares().configure(configured, backfill_days);
@@ -1156,22 +1248,31 @@ pub fn start(state: Arc<AppState>, dir: PathBuf, base_url: String, api_key: Opti
             return;
         };
         match KrxClient::new(base_url, key) {
-            Ok(client) => run_loop(state, dir, client, backfill_days as usize).await,
+            Ok(client) => run_loop_loaded(state, dir, client, backfill_days as usize, SharesSchedule::server_default()).await,
             Err(e) => tracing::error!(error = %e, "KRX Open API용 HTTP 클라이언트를 만들 수 없습니다"),
         }
     })
 }
 
-async fn run_loop(st: Arc<AppState>, dir: PathBuf, client: KrxClient, backfill_days: usize) {
+pub async fn run_loop<H: SharesCollectHost, S: SharesSource>(host: Arc<H>, dir: PathBuf, source: S, backfill_days: u32, schedule: SharesSchedule) {
+    host.shares().configure(true, backfill_days);
+    let (days, saved_state) = load_from_disk(&dir).await;
+    host.shares().restore(days, saved_state);
+    run_loop_loaded(host, dir, source, backfill_days as usize, schedule).await;
+}
+
+async fn run_loop_loaded<H: SharesCollectHost, S: SharesSource>(host: Arc<H>, dir: PathBuf, source: S, backfill_days: usize, schedule: SharesSchedule) {
     loop {
-        let now = st.clock.now();
-        backfill_recent(&st, &dir, &client, backfill_days, now).await;
-        let wake_at = next_schedule_slot(st.clock.now());
-        st.clock.sleep_until(wake_at).await;
+        let now = host.clock().now();
+        if !(schedule.skip_market_hours && is_market_hours_wait(now)) {
+            backfill_recent(host.as_ref(), &dir, &source, backfill_days, now, schedule.spacing).await;
+        }
+        let wake_at = next_schedule_slot(host.clock().now());
+        host.clock().sleep_until(wake_at).await;
     }
 }
 
-async fn backfill_recent(st: &AppState, dir: &Path, client: &KrxClient, target_days: usize, now: KstTime) {
+pub async fn backfill_recent<H: SharesCollectHost, S: SharesSource>(host: &H, dir: &Path, source: &S, target_days: usize, now: KstTime, spacing: Duration) {
     let start_day = latest_candidate_day(now);
     let today = now.kst_date();
     let mut cursor = start_day;
@@ -1179,7 +1280,7 @@ async fn backfill_recent(st: &AppState, dir: &Path, client: &KrxClient, target_d
     let mut covered = 0usize;
     let mut last_finished: Option<tokio::time::Instant> = None;
 
-    st.etf.shares().set_backfilling(true);
+    host.shares().set_backfilling(true);
 
     while covered < target_days && looked < MAX_EMPTY_LOOKBACK_DAYS {
         if !is_weekday(cursor) {
@@ -1187,21 +1288,21 @@ async fn backfill_recent(st: &AppState, dir: &Path, client: &KrxClient, target_d
             looked += 1;
             continue;
         }
-        if st.etf.shares().has_day(cursor) {
+        if host.shares().has_day(cursor) {
             covered += 1;
             cursor = cursor.add_days(-1);
             looked += 1;
             continue;
         }
-        if st.etf.shares().is_empty_day(cursor) {
+        if host.shares().is_empty_day(cursor) {
             cursor = cursor.add_days(-1);
             looked += 1;
             continue;
         }
         if let Some(last) = last_finished {
-            tokio::time::sleep_until(last + CALL_SPACING).await;
+            tokio::time::sleep_until(last + spacing).await;
         }
-        let outcome = fetch_and_persist_day(st, dir, client, cursor, cursor < today).await;
+        let outcome = fetch_and_persist_day(host, dir, source, cursor, cursor < today).await;
         last_finished = Some(tokio::time::Instant::now());
         match outcome {
             StepOutcome::Stored => covered += 1,
@@ -1212,7 +1313,7 @@ async fn backfill_recent(st: &AppState, dir: &Path, client: &KrxClient, target_d
         looked += 1;
     }
 
-    st.etf.shares().set_backfilling(false);
+    host.shares().set_backfilling(false);
 }
 
 #[derive(PartialEq, Eq)]
@@ -1222,11 +1323,11 @@ enum StepOutcome {
     AbortLoop,
 }
 
-async fn fetch_and_persist_day(st: &AppState, dir: &Path, client: &KrxClient, day: KstDate, permanent_empty: bool) -> StepOutcome {
-    let at = UnixSeconds(st.clock.now().unix());
-    match client.fetch_day(day).await {
+async fn fetch_and_persist_day<H: SharesCollectHost, S: SharesSource>(host: &H, dir: &Path, source: &S, day: KstDate, permanent_empty: bool) -> StepOutcome {
+    let at = UnixSeconds(host.clock().now().unix());
+    match source.fetch_day(day).await {
         Ok(rows) if rows.is_empty() => {
-            let state = st.etf.shares().record_empty(day, permanent_empty, at);
+            let state = host.shares().record_empty(day, permanent_empty, at);
             if let Err(e) = save_state(dir, &state).await {
                 tracing::warn!(error = %e, "ETF 상장좌수 상태를 저장하지 못했습니다");
             }
@@ -1235,11 +1336,11 @@ async fn fetch_and_persist_day(st: &AppState, dir: &Path, client: &KrxClient, da
         Ok(rows) => {
             if let Err(e) = save_day(dir, day, &rows).await {
                 tracing::warn!(date = %day, error = %e, "ETF 상장좌수 일별 파일을 저장하지 못했습니다");
-                let state = st.etf.shares().record_error(StoredErrorKind::Error, format!("저장 실패: {e}"), at);
+                let state = host.shares().record_error(StoredErrorKind::Error, format!("저장 실패: {e}"), at);
                 let _ = save_state(dir, &state).await;
                 return StepOutcome::AbortLoop;
             }
-            let state = st.etf.shares().record_day(day, to_record_map(&rows), at);
+            let state = host.shares().record_day(day, to_record_map(&rows), at);
             if let Err(e) = save_state(dir, &state).await {
                 tracing::warn!(error = %e, "ETF 상장좌수 상태를 저장하지 못했습니다");
             }
@@ -1247,19 +1348,19 @@ async fn fetch_and_persist_day(st: &AppState, dir: &Path, client: &KrxClient, da
         }
         Err(FetchError::AuthFailed(message)) => {
             tracing::warn!(date = %day, %message, "KRX Open API 인증 오류로 ETF 상장좌수 수집을 멈춥니다");
-            let state = st.etf.shares().record_error(StoredErrorKind::AuthFailed, message, at);
+            let state = host.shares().record_error(StoredErrorKind::AuthFailed, message, at);
             let _ = save_state(dir, &state).await;
             StepOutcome::AbortLoop
         }
         Err(FetchError::RateLimited(message)) => {
             tracing::warn!(date = %day, %message, "KRX Open API 호출 한도로 ETF 상장좌수 수집을 멈춥니다");
-            let state = st.etf.shares().record_error(StoredErrorKind::RateLimited, message, at);
+            let state = host.shares().record_error(StoredErrorKind::RateLimited, message, at);
             let _ = save_state(dir, &state).await;
             StepOutcome::AbortLoop
         }
         Err(FetchError::Other(message)) => {
             tracing::warn!(date = %day, %message, "ETF 상장좌수 일별 수집에 실패했습니다");
-            let state = st.etf.shares().record_error(StoredErrorKind::Error, message, at);
+            let state = host.shares().record_error(StoredErrorKind::Error, message, at);
             let _ = save_state(dir, &state).await;
             StepOutcome::AbortLoop
         }

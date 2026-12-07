@@ -1,0 +1,21 @@
+[Unit]
+Description=Vally 수집기 운영 알림 감시 (collector alert watch)
+PartOf=vally-collector.service
+After=vally-collector.service
+StartLimitIntervalSec=1h
+StartLimitBurst=5
+
+[Service]
+Type=simple
+Environment=RUST_LOG=info
+CPUWeight=10
+IOWeight=10
+WorkingDirectory=%h
+ExecStart=%h/.local/bin/collector alert watch --upstream off
+Restart=on-failure
+RestartSec=30
+RestartPreventExitStatus=2
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
