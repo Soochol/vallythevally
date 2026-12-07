@@ -480,7 +480,7 @@ async fn summary_store_resolves_custom_buckets_and_rejects_missing_metadata() {
     assert!(matches!(loaded.days.get(&d_no_buckets_meta).unwrap(), DaySummary::NoSummary));
     assert!(matches!(loaded.days.get(&d_v2).unwrap(), DaySummary::NoSummary));
 
-    let latest = latest_summary_day(&store, &paths, stock, date(25)).await.unwrap();
+    let latest = latest_summary_day(&store, &paths, stock, date(25), SummaryColumns::Ticks).await.unwrap();
     assert_eq!(latest, Some(d_16));
 }
 
@@ -877,4 +877,65 @@ async fn bench_watch_micro_200_stocks_250_days() {
     assert_eq!(cache.summary_query_count(), 1);
     assert!(cold_ms <= 1_000.0, "200종목 250일 cold 읽기가 1초를 넘었습니다: {cold_ms:.1}ms");
     assert!(warm_ms <= 50.0, "200종목 250일 warm 읽기가 50ms를 넘었습니다: {warm_ms:.1}ms");
+}
+
+#[test]
+fn day_lru_touching_oldest_entry_protects_it_from_eviction() {
+    let mut lru: DayLru<u32> = DayLru::new();
+    for idx in 0..CACHE_CAPACITY {
+        lru.insert((format!("{idx:06}"), "20261123".to_owned()), format!("c{idx}"), Arc::new(vec![idx as u32]));
+    }
+    let oldest = ("000000".to_owned(), "20261123".to_owned());
+    let second = ("000001".to_owned(), "20261123".to_owned());
+    assert!(lru.get(&oldest).is_some());
+    lru.insert(("999999".to_owned(), "20261123".to_owned()), "c_new".to_owned(), Arc::new(vec![999]));
+    assert!(lru.get(&oldest).is_some(), "recently accessed oldest key must stay in LRU");
+    assert!(lru.get(&second).is_none(), "least recently used key must be evicted");
+}
+
+#[tokio::test]
+async fn read_candidate_files_aborts_per_file_fallback_immediately_past_max_raw_days() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared_dir = tmp.path().join("shared");
+    let end_day = KstDate::new(2026, 11, 23).unwrap();
+    let mut closed_dates = Vec::new();
+    for offset in 0..40 {
+        let day = end_day.add_days(-offset);
+        let date_str = format_yyyymmdd(day);
+        let path = micro_minutes::symbol_bucket_path(&shared_dir, &date_str, "005930", DEFAULT_BUCKETS);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let conn = duckdb::Connection::open_in_memory().unwrap();
+        let escaped = path.to_string_lossy().replace('\'', "''");
+        conn.execute_batch(&format!(
+            "SET threads = 1; \
+             COPY (SELECT '005930'::VARCHAR AS symbol, 540::INTEGER AS minute) TO '{escaped}' \
+             (FORMAT PARQUET, KV_METADATA {{ 'vally.format_version': '1', 'vally.buckets': '{DEFAULT_BUCKETS}' }});"
+        ))
+        .unwrap();
+        closed_dates.push(day);
+    }
+
+    let store = Arc::new(crate::collected_store::CollectedStore::new());
+    let paths = CollectorPaths::shared_only(shared_dir);
+    let probes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let max_raw_days = 10i64;
+    let err = summary_store::load_closed_summaries_counting_fallback(
+        ClosedSummaryRequest {
+            store: &store,
+            paths: &paths,
+            stock: StockCode::parse("005930").unwrap(),
+            closed_dates: &closed_dates,
+            non_closed_days: 0,
+            columns: SummaryColumns::Ticks,
+            max_raw_days,
+        },
+        Arc::clone(&probes),
+    )
+    .await;
+    assert!(matches!(err, Err(SummaryLoadError::RawLimitExceeded)));
+    assert_eq!(
+        probes.load(std::sync::atomic::Ordering::Relaxed),
+        (max_raw_days as usize) + 1,
+        "per-file fallback must abort as soon as raw_days exceeds max_raw_days instead of scanning all 40 files"
+    );
 }

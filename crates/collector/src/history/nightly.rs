@@ -149,6 +149,13 @@ pub struct NightlyScope<'a> {
     pub latest_closed_day: KstDate,
 }
 
+#[derive(Clone, Copy)]
+pub struct NightlyProgress<'a> {
+    pub nightly: &'a NightlyStatus,
+    pub seals: &'a BTreeMap<DataKind, KstDate>,
+    pub unsealed_floors: &'a BTreeMap<DataKind, KstDate>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NightlyOutcome {
     Done {
@@ -496,10 +503,18 @@ struct PassState<'a> {
     last_error: Option<String>,
     seals: BTreeMap<DataKind, KstDate>,
     retry_state: &'a mut NightlyRetryState,
-    persistent_floors: &'a mut BTreeMap<DataKind, KstDate>,
+    persistent_floors: BTreeMap<DataKind, KstDate>,
 }
 
 impl PassState<'_> {
+    fn progress(&self) -> NightlyProgress<'_> {
+        NightlyProgress {
+            nightly: &self.status,
+            seals: &self.seals,
+            unsealed_floors: &self.persistent_floors,
+        }
+    }
+
     fn is_eligible(&self, kind: DataKind, target_day: KstDate, now: KstTime) -> bool {
         !self.blocked_kinds.contains(&kind)
             && self.seals.get(&kind).is_none_or(|&sealed| sealed < target_day)
@@ -519,13 +534,13 @@ impl PassState<'_> {
             self.last_error = Some(err);
         }
         if let Some(stop) = step.stop {
-            record_all_unsealed_floors(self.persistent_floors, &self.seals, target_day);
+            record_all_unsealed_floors(&mut self.persistent_floors, &self.seals, target_day);
             return Err(runner_stop_into_outcome(stop));
         }
         if step.failed.is_empty() {
             Ok(true)
         } else {
-            record_unsealed_floor(self.persistent_floors, &self.seals, kind, target_day);
+            record_unsealed_floor(&mut self.persistent_floors, &self.seals, kind, target_day);
             self.retry_state.record_failure(target_day, kind, wrap_failed(step.failed), now);
             self.blocked_kinds.insert(kind);
             Ok(false)
@@ -592,18 +607,18 @@ pub async fn run_nightly_pass<F>(
     ctx: &FetchContext<'_>,
     scope: NightlyScope<'_>,
     retry_state: &mut NightlyRetryState,
-    persistent_floors: &mut BTreeMap<DataKind, KstDate>,
     shutdown: &mut watch::Receiver<bool>,
     mut on_status: F,
 ) -> Result<NightlyOutcome, String>
 where
-    F: FnMut(&NightlyStatus),
+    F: FnMut(NightlyProgress<'_>),
 {
     let NightlyScope { calendar, universe, latest_closed_day } = scope;
     let seals = writer.reader().seals().await.map_err(|err| err.to_string())?;
+    let mut persistent_floors = writer.reader().unsealed_floors().await.map_err(|err| err.to_string())?;
     retry_state.prune_sealed(&seals);
-    prune_sealed_floors(persistent_floors, &seals);
-    let days = unsealed_days(&seals, retry_state, persistent_floors, calendar, latest_closed_day);
+    prune_sealed_floors(&mut persistent_floors, &seals);
+    let days = unsealed_days(&seals, retry_state, &persistent_floors, calendar, latest_closed_day);
     let mut pass = PassState {
         status: NightlyStatus::default(),
         blocked_kinds: BTreeSet::new(),
@@ -623,18 +638,25 @@ where
     let universe_nxt_map: HashMap<StockCode, bool> = universe.iter().map(|stock| (stock.code, stock.nxt_enabled)).collect();
 
     for target_day in days {
+        let unsealed_for_day: Vec<(DataKind, KstDate)> = DataKind::ALL
+            .into_iter()
+            .filter(|kind| !pass.seals.contains_key(kind))
+            .map(|kind| (kind, target_day))
+            .collect();
+        if !unsealed_for_day.is_empty() {
+            writer.record_unsealed_floors(&unsealed_for_day).await.map_err(|err| err.to_string())?;
+            record_all_unsealed_floors(&mut pass.persistent_floors, &pass.seals, target_day);
+        }
         if *shutdown.borrow() {
-            record_all_unsealed_floors(pass.persistent_floors, &pass.seals, target_day);
             return Ok(NightlyOutcome::Shutdown);
         }
         if !in_working_window(calendar, ctx.clock.now()) {
-            record_all_unsealed_floors(pass.persistent_floors, &pass.seals, target_day);
             return Ok(NightlyOutcome::WindowClosed);
         }
 
         pass.status.target_day = Some(target_day.yyyymmdd());
         pass.status.kinds.clear();
-        on_status(&pass.status);
+        on_status(pass.progress());
         let mut completed_kinds: Vec<DataKind> = Vec::new();
         let bound = FillBound { filled_from: target_day, earliest: None };
         let now = ctx.clock.now();
@@ -647,12 +669,12 @@ where
 
         if pass.is_eligible(DataKind::Daily, target_day, ctx.clock.now()) {
             let targets = retry_feeds(pass.retry_state, target_day, DataKind::Daily, universe);
-            let status_ref = &pass.status;
+            let progress_ref = pass.progress();
             let step = run_step(
                 targets,
                 ctx,
                 shutdown,
-                |_| on_status(status_ref),
+                |_| on_status(progress_ref),
                 |feed, rx, aborted| async move { fetch_daily_for_feed(ctx, calendar, feed, target_day, latest_closed_day, rx, &aborted).await },
                 |feed, bars| async move {
                     if let Feed::Stock(code, _) = feed
@@ -679,17 +701,17 @@ where
                 Ok(false) => {}
                 Err(outcome) => return Ok(outcome),
             }
-            on_status(&pass.status);
+            on_status(pass.progress());
         }
 
         if pass.is_eligible(DataKind::Minute, target_day, ctx.clock.now()) {
             let targets = retry_feeds(pass.retry_state, target_day, DataKind::Minute, universe);
-            let status_ref = &pass.status;
+            let progress_ref = pass.progress();
             let step = run_step(
                 targets,
                 ctx,
                 shutdown,
-                |_| on_status(status_ref),
+                |_| on_status(progress_ref),
                 |feed, rx, aborted| async move { fetch_minute_for_feed(ctx, calendar, feed, target_day, latest_closed_day, rx, &aborted).await },
                 |feed, maybe_day| async move {
                     store_optional_row(writer, Series::Minute(feed), bound, maybe_day, |day| async move {
@@ -704,11 +726,11 @@ where
                 Ok(false) => {}
                 Err(outcome) => return Ok(outcome),
             }
-            on_status(&pass.status);
+            on_status(pass.progress());
         }
 
         if pass.is_eligible(DataKind::Investor, target_day, ctx.clock.now()) {
-            let status_ref = &pass.status;
+            let progress_ref = pass.progress();
             if target_day == latest_closed_day {
                 let scans = match pass.retry_state.get(target_day, DataKind::Investor) {
                     Some(KindRetry { failed: FailedTargets::InvestorScans(failed), .. }) => failed.iter().copied().collect(),
@@ -718,7 +740,7 @@ where
                     scans,
                     ctx,
                     shutdown,
-                    |_| on_status(status_ref),
+                    |_| on_status(progress_ref),
                     |scan, rx, aborted| async move { fetch_investor_scan(ctx, calendar, scan, target_day, rx, &aborted).await },
                     |scan, rows| {
                         let nxt_map = &universe_nxt_map;
@@ -749,7 +771,7 @@ where
                     targets,
                     ctx,
                     shutdown,
-                    |_| on_status(status_ref),
+                    |_| on_status(progress_ref),
                     |(code, venue), rx, aborted| async move { fetch_past_investor_for_stock(ctx, calendar, code, venue, target_day, rx, &aborted).await },
                     |(code, venue), rows| async move {
                         if rows.is_empty() {
@@ -768,7 +790,7 @@ where
                     Err(outcome) => return Ok(outcome),
                 }
             }
-            on_status(&pass.status);
+            on_status(pass.progress());
         }
 
         if pass.is_eligible(DataKind::Program, target_day, ctx.clock.now()) {
@@ -776,12 +798,12 @@ where
                 Some(KindRetry { failed: FailedTargets::ProgramScans(failed), .. }) => failed.iter().copied().collect(),
                 _ => ProgramScanKey::all(),
             };
-            let status_ref = &pass.status;
+            let progress_ref = pass.progress();
             let step = run_step(
                 scans,
                 ctx,
                 shutdown,
-                |_| on_status(status_ref),
+                |_| on_status(progress_ref),
                 |scan, rx, aborted| async move { fetch_program_scan(ctx, calendar, scan, target_day, rx, &aborted).await },
                 |scan, rows| {
                     let nxt_map = &universe_nxt_map;
@@ -803,17 +825,17 @@ where
                 Ok(false) => {}
                 Err(outcome) => return Ok(outcome),
             }
-            on_status(&pass.status);
+            on_status(pass.progress());
         }
 
         if pass.is_eligible(DataKind::ForeignHolding, target_day, ctx.clock.now()) {
             let targets = retry_stocks(pass.retry_state, target_day, DataKind::ForeignHolding, universe);
-            let status_ref = &pass.status;
+            let progress_ref = pass.progress();
             let step = run_step(
                 targets,
                 ctx,
                 shutdown,
-                |_| on_status(status_ref),
+                |_| on_status(progress_ref),
                 |code, rx, aborted| async move { fetch_foreign_for_stock(ctx, calendar, code, target_day, rx, &aborted).await },
                 |code, maybe_row| async move {
                     store_optional_row(writer, Series::ForeignHolding(code), bound, maybe_row, |row| async move {
@@ -828,17 +850,17 @@ where
                 Ok(false) => {}
                 Err(outcome) => return Ok(outcome),
             }
-            on_status(&pass.status);
+            on_status(pass.progress());
         }
 
         if pass.is_eligible(DataKind::Credit, target_day, ctx.clock.now()) {
             let targets = retry_stocks(pass.retry_state, target_day, DataKind::Credit, universe);
-            let status_ref = &pass.status;
+            let progress_ref = pass.progress();
             let step = run_step(
                 targets,
                 ctx,
                 shutdown,
-                |_| on_status(status_ref),
+                |_| on_status(progress_ref),
                 |code, rx, aborted| async move { fetch_credit_for_stock(ctx, calendar, code, target_day, rx, &aborted).await },
                 |code, maybe_row| async move {
                     store_optional_row(writer, Series::Credit(code), bound, maybe_row, |row| async move {
@@ -853,7 +875,7 @@ where
                 Ok(false) => {}
                 Err(outcome) => return Ok(outcome),
             }
-            on_status(&pass.status);
+            on_status(pass.progress());
         }
 
         for kind in completed_kinds {
@@ -862,7 +884,8 @@ where
             pass.retry_state.clear(target_day, kind);
         }
         pass.retry_state.prune_sealed(&pass.seals);
-        prune_sealed_floors(pass.persistent_floors, &pass.seals);
+        prune_sealed_floors(&mut pass.persistent_floors, &pass.seals);
+        on_status(pass.progress());
     }
 
     Ok(NightlyOutcome::Done {

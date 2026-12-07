@@ -9,11 +9,12 @@ mod tests;
 
 pub use aggregate::{
     aggregate_foreign_broker_day, aggregate_program_day, aggregate_tick_cvd_day, bucket_brokers_by_minute, bucket_program_by_minute,
-    bucket_ticks_by_minute, build_volume_profile, is_foreign_broker_name, period_seconds, rollup_foreign_broker_day,
+    bucket_ticks_by_minute, build_volume_profile, period_seconds, rollup_foreign_broker_day,
     rollup_program_daily_bars, rollup_program_day, rollup_tape_velocity_day, rollup_tick_cvd_day, top5_foreign_net_qty,
 };
 pub use crate::shared_data::micro_minutes::{
     BrokerMinuteBucket, LARGE_MIN_WON, MID_MIN_WON, ProgramMinuteBucket, TickMinuteBucket, TickTier, WHALE_MIN_WON, classify_tick_tier,
+    is_foreign_broker_name,
 };
 pub use daily_cache::DailyProgramCache;
 pub use types::{
@@ -22,6 +23,7 @@ pub use types::{
 };
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::future::Future;
 #[cfg(test)]
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -32,6 +34,7 @@ use axum::{Extension, Router};
 use domain::{KstDate, KstTime, Period, StockCode};
 
 use crate::api::BrokerDaySource;
+use crate::collected::DaySlice;
 use crate::collected_host::CollectedHost;
 use crate::http::{ApiFailure, AppState};
 use crate::shared_data::CollectorPaths;
@@ -68,8 +71,12 @@ impl<V> DayLru<V> {
         Self { entries: HashMap::new(), order: VecDeque::new() }
     }
 
-    fn peek(&self, key: &CacheKey) -> Option<(String, Arc<Vec<V>>)> {
-        self.entries.get(key).map(|entry| (entry.cursor.clone(), Arc::clone(&entry.buckets)))
+    fn get(&mut self, key: &CacheKey) -> Option<(String, Arc<Vec<V>>)> {
+        let entry = self.entries.get(key)?;
+        let value = (entry.cursor.clone(), Arc::clone(&entry.buckets));
+        self.order.retain(|existing| existing != key);
+        self.order.push_back(key.clone());
+        Some(value)
     }
 
     fn insert(&mut self, key: CacheKey, cursor: String, buckets: Arc<Vec<V>>) {
@@ -123,6 +130,12 @@ impl Default for MicroSeriesCache {
     fn default() -> Self {
         Self::new()
     }
+}
+
+struct DayLookup<'a> {
+    stock: StockCode,
+    date: KstDate,
+    date_str: &'a str,
 }
 
 impl MicroSeriesCache {
@@ -224,19 +237,21 @@ impl MicroSeriesCache {
         Ok((loaded.days, loaded.raw_days))
     }
 
-    async fn load_tick_minutes(
-        &self,
-        st: &impl CollectedHost,
-        paths: CollectorPaths,
-        stock: StockCode,
-        date: KstDate,
-        date_str: &str,
-        now: KstTime,
-    ) -> Result<(bool, Arc<Vec<TickMinuteBucket>>), String> {
-        let key = (stock.as_str().to_owned(), date_str.to_owned());
-        let cached = self.ticks.lock().expect("micro ticks cache").peek(&key);
-        let after = cached.as_ref().map(|(cursor, _)| cursor.as_str());
-        let slice = st.services().collected.ticks_day(paths, stock, date, date_str, after, now).await?;
+    async fn load_cached_day_minutes<V, S, FetchFut>(
+        cache: &Mutex<DayLru<V>>,
+        label: &'static str,
+        lookup: DayLookup<'_>,
+        fetch: impl FnOnce(Option<String>) -> FetchFut,
+        merge: fn(KstDate, &[V], &[S]) -> Vec<V>,
+        build: fn(KstDate, &[S]) -> Vec<V>,
+    ) -> Result<(bool, Arc<Vec<V>>), String>
+    where
+        FetchFut: Future<Output = Result<DaySlice<S>, String>>,
+    {
+        let key = (lookup.stock.as_str().to_owned(), lookup.date_str.to_owned());
+        let cached = cache.lock().expect(label).get(&key);
+        let after = cached.as_ref().map(|(cursor, _)| cursor.clone());
+        let slice = fetch(after).await?;
         if slice.source == BrokerDaySource::None {
             return Ok((false, Arc::new(Vec::new())));
         }
@@ -246,13 +261,35 @@ impl MicroSeriesCache {
             if slice.snapshots.is_empty() {
                 return Ok((true, prev_buckets));
             }
-            let merged = Arc::new(merge_tick_minutes(date, &prev_buckets, &slice.snapshots));
-            self.ticks.lock().expect("micro ticks cache").insert(key, slice.cursor, Arc::clone(&merged));
+            let merged = Arc::new(merge(lookup.date, &prev_buckets, &slice.snapshots));
+            cache.lock().expect(label).insert(key, slice.cursor, Arc::clone(&merged));
             return Ok((true, merged));
         }
-        let built = Arc::new(bucket_ticks_by_minute(date, &slice.snapshots));
-        self.ticks.lock().expect("micro ticks cache").insert(key, slice.cursor, Arc::clone(&built));
+        let built = Arc::new(build(lookup.date, &slice.snapshots));
+        cache.lock().expect(label).insert(key, slice.cursor, Arc::clone(&built));
         Ok((true, built))
+    }
+
+    async fn load_tick_minutes(
+        &self,
+        st: &impl CollectedHost,
+        paths: CollectorPaths,
+        stock: StockCode,
+        date: KstDate,
+        date_str: &str,
+        now: KstTime,
+    ) -> Result<(bool, Arc<Vec<TickMinuteBucket>>), String> {
+        Self::load_cached_day_minutes(
+            &self.ticks,
+            "micro ticks cache",
+            DayLookup { stock, date, date_str },
+            |after| async move {
+                st.services().collected.ticks_day(paths, stock, date, date_str, after.as_deref(), now).await
+            },
+            merge_tick_minutes,
+            bucket_ticks_by_minute,
+        )
+        .await
     }
 
     async fn load_program_minutes(
@@ -264,26 +301,17 @@ impl MicroSeriesCache {
         date_str: &str,
         now: KstTime,
     ) -> Result<(bool, Arc<Vec<ProgramMinuteBucket>>), String> {
-        let key = (stock.as_str().to_owned(), date_str.to_owned());
-        let cached = self.program.lock().expect("micro program cache").peek(&key);
-        let after = cached.as_ref().map(|(cursor, _)| cursor.as_str());
-        let slice = st.services().collected.program_day(paths, stock, date, date_str, after, now).await?;
-        if slice.source == BrokerDaySource::None {
-            return Ok((false, Arc::new(Vec::new())));
-        }
-        if !slice.reset
-            && let Some((_, prev_buckets)) = cached
-        {
-            if slice.snapshots.is_empty() {
-                return Ok((true, prev_buckets));
-            }
-            let merged = Arc::new(merge_program_minutes(date, &prev_buckets, &slice.snapshots));
-            self.program.lock().expect("micro program cache").insert(key, slice.cursor, Arc::clone(&merged));
-            return Ok((true, merged));
-        }
-        let built = Arc::new(bucket_program_by_minute(date, &slice.snapshots));
-        self.program.lock().expect("micro program cache").insert(key, slice.cursor, Arc::clone(&built));
-        Ok((true, built))
+        Self::load_cached_day_minutes(
+            &self.program,
+            "micro program cache",
+            DayLookup { stock, date, date_str },
+            |after| async move {
+                st.services().collected.program_day(paths, stock, date, date_str, after.as_deref(), now).await
+            },
+            merge_program_minutes,
+            bucket_program_by_minute,
+        )
+        .await
     }
 
     async fn load_broker_minutes(
@@ -295,26 +323,17 @@ impl MicroSeriesCache {
         date_str: &str,
         now: KstTime,
     ) -> Result<(bool, Arc<Vec<BrokerMinuteBucket>>), String> {
-        let key = (stock.as_str().to_owned(), date_str.to_owned());
-        let cached = self.brokers.lock().expect("micro brokers cache").peek(&key);
-        let after = cached.as_ref().map(|(cursor, _)| cursor.as_str());
-        let slice = st.services().collected.broker_day(paths, stock, date, date_str, after, now).await?;
-        if slice.source == BrokerDaySource::None {
-            return Ok((false, Arc::new(Vec::new())));
-        }
-        if !slice.reset
-            && let Some((_, prev_buckets)) = cached
-        {
-            if slice.snapshots.is_empty() {
-                return Ok((true, prev_buckets));
-            }
-            let merged = Arc::new(merge_broker_minutes(date, &prev_buckets, &slice.snapshots));
-            self.brokers.lock().expect("micro brokers cache").insert(key, slice.cursor, Arc::clone(&merged));
-            return Ok((true, merged));
-        }
-        let built = Arc::new(bucket_brokers_by_minute(date, &slice.snapshots));
-        self.brokers.lock().expect("micro brokers cache").insert(key, slice.cursor, Arc::clone(&built));
-        Ok((true, built))
+        Self::load_cached_day_minutes(
+            &self.brokers,
+            "micro brokers cache",
+            DayLookup { stock, date, date_str },
+            |after| async move {
+                st.services().collected.broker_day(paths, stock, date, date_str, after.as_deref(), now).await
+            },
+            merge_broker_minutes,
+            bucket_brokers_by_minute,
+        )
+        .await
     }
 }
 
