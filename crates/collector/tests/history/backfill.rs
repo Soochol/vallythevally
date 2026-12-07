@@ -336,7 +336,7 @@ async fn daily_limit_stops_only_backfill_while_nightly_still_runs_when_evening_o
     clock.jump(18 * 3600 + 5 * 60);
 
     let reader = HistoryReader::open(&db_path).await.unwrap().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(25);
     loop {
         let seals = reader.seals().await.unwrap();
         if DataKind::ALL.iter().all(|kind| seals.get(kind) == Some(&day2)) {

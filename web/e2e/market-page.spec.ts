@@ -564,7 +564,7 @@ test.describe("1440×900 격자", () => {
     const rrgBefore = (await card(page, "로테이션 RRG").boundingBox())!.y;
 
     await sector.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 테마" }).click();
-    await expect(sector.locator(".mk-theme-card")).toHaveCount(8);
+    await expect(sector.locator(".mk-theme-row")).toHaveCount(eightWrappedThemes.length);
     const rrgAfter = (await card(page, "로테이션 RRG").boundingBox())!.y;
     expect(rrgAfter).toBe(rrgBefore);
   });
@@ -1588,6 +1588,105 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
     await expect(page).toHaveURL(/scope=kospi/);
     await expect(flow.getByTestId("futures-section")).toBeVisible();
   });
+});
+
+test("업종 패널은 30개 전체 목록과 partOf 꼬리표를 보이고 지도에서 partOf를 빼며 줄 클릭으로 바로 전환한다", async ({ page, scenario }) => {
+  const sectors = [
+    { code: "021", name: "금융", level: 700, changeRate: 1.4, tradeValueEok: 21_000, partOf: null },
+    { code: "024", name: "증권", level: 1800, changeRate: 2.2, tradeValueEok: 2_000, partOf: "021" },
+    { code: "025", name: "보험", level: 1500, changeRate: 0.9, tradeValueEok: 2_100, partOf: "021" },
+    ...Array.from({ length: 27 }, (_, idx) => ({
+      code: String(100 + idx).padStart(3, "0"),
+      name: `업종${idx + 1}`,
+      level: 500 + idx * 10,
+      changeRate: Number((3.5 - idx * 0.25).toFixed(2)),
+      tradeValueEok: 1_000 + idx * 150,
+      partOf: null,
+    })),
+  ];
+  const flows = [
+    { code: "001", name: "코스피 종합", wholeMarket: true, individualEok: -1_000, foreignEok: 700, institutionEok: 300 },
+    ...sectors.map((item, idx) => ({
+      code: item.code,
+      name: item.name,
+      wholeMarket: false,
+      individualEok: -100 + idx * 10,
+      foreignEok: 200 - idx * 5,
+      institutionEok: -100 - idx * 5,
+    })),
+  ];
+  scenario.reply((url) => url.pathname === "/api/market-overview/sectors", {
+    body: {
+      context: { market: "kospi", phase: "regular", receivedAt: 1_794_186_000, source: "kiwoom" },
+      sectors: { status: "ok", value: sectors },
+      flows: { status: "ok", value: flows },
+    },
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/market");
+  const sectorCard = await revealCard(page, "업종 지도");
+  const panel = sectorCard.getByTestId("sector-panel");
+
+  await expect(panel).toContainText("업종 30개 · 등락률순");
+  await expect(panel.locator(".mk-sector-row")).toHaveCount(30);
+  const scrollable = await panel.locator(".mk-sector-list").evaluate((el) => el.scrollHeight > el.clientHeight);
+  expect(scrollable).toBe(true);
+
+  await expect(sectorCard.locator('.mk-tile[data-code="021"]')).toHaveCount(1);
+  await expect(sectorCard.locator('.mk-tile[data-code="024"]')).toHaveCount(0);
+  await expect(sectorCard.locator('.mk-tile[data-code="025"]')).toHaveCount(0);
+  await expect(panel.locator('.mk-sector-row[data-code="024"] .mk-sector-part-tag')).toHaveText("금융");
+  await expect(panel.locator('.mk-sector-row[data-code="025"] .mk-sector-part-tag')).toHaveText("금융");
+
+  const securitiesRow = panel.locator('.mk-sector-row[data-code="024"]');
+  const financeRow = panel.locator('.mk-sector-row[data-code="021"]');
+  await securitiesRow.click();
+  await expect(securitiesRow).toHaveAttribute("aria-pressed", "true");
+  await expect(panel.getByRole("region", { name: "증권 주체별 수급" })).toBeVisible();
+  await expect(panel.locator(".mk-sector-row")).toHaveCount(30);
+
+  await financeRow.click();
+  await expect(financeRow).toHaveAttribute("aria-pressed", "true");
+  await expect(securitiesRow).toHaveAttribute("aria-pressed", "false");
+  await expect(panel.getByRole("region", { name: "금융 주체별 수급" })).toBeVisible();
+
+  await financeRow.click();
+  await expect(financeRow).toHaveAttribute("aria-pressed", "false");
+  await expect(panel.getByRole("region", { name: "금융 주체별 수급" })).toHaveCount(0);
+});
+
+test("테마 패널은 40개 전체를 두 줄 목록으로 보이고 주도 종목 단추로 차트를 연다", async ({ page, scenario }) => {
+  const fortyThemes = Array.from({ length: 40 }, (_, idx) => ({
+    code: String(401 + idx),
+    name: `테마목록 ${idx + 1}`,
+    stockCount: 12 + (idx % 5),
+    changeRate: Number((5.2 - idx * 0.22).toFixed(2)),
+    periodReturn: Number((8.0 - idx * 0.3).toFixed(2)),
+    rising: 8,
+    falling: 3,
+    leaders: idx === 0 ? ["SK하이닉스", "삼성전자"] : ["삼성전자"],
+  }));
+  scenario.reply((url) => url.pathname === "/api/market-overview/themes", {
+    body: {
+      phase: "regular",
+      receivedAt: 1_794_186_000,
+      source: "kiwoom",
+      themes: { status: "ok", value: fortyThemes },
+    },
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/market");
+  const sectorCard = await revealCard(page, "업종 지도");
+  const panel = sectorCard.getByTestId("sector-panel");
+  await panel.getByRole("group", { name: "업종 보기" }).getByRole("button", { name: "장중 테마" }).click();
+
+  await expect(panel).toContainText("테마 40개 · 등락률순");
+  await expect(panel.locator(".mk-theme-row")).toHaveCount(40);
+  await panel.locator('.mk-theme-row[data-code="401"]').getByRole("button", { name: "SK하이닉스" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: SK하이닉스/);
 });
 
 test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
