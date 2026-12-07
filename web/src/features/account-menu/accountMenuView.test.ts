@@ -82,5 +82,9 @@ describe("accountMenuView", () => {
     const controlOnly = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: " \u200B\u0000 " })!;
     expect(controlOnly.head.title).toBe("Google 계정");
     expect(controlOnly.trigger.mark).toMatchObject({ kind: "seed" });
+
+    const zwjEmoji = accountMenuView({ status: signedIn, link: null, publicMode: true, displayName: null, nickname: "👨‍👩‍👧 가족" })!;
+    expect(zwjEmoji.head.title).toBe("👨‍👩‍👧 가족");
+    expect(zwjEmoji.trigger.mark).toMatchObject({ kind: "initials", text: "👨‍👩‍👧" });
   });
 });
