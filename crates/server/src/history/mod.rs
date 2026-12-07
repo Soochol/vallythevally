@@ -14,7 +14,7 @@ mod tests;
 
 pub use fold::fold_minute_day;
 pub use open::{HistoryReader, HistoryWriter};
-pub use read::{IndexDailyFingerprint, IndexDailyLoad};
+pub use read::{IndexDailyBarSummary, IndexDailyFingerprint, IndexDailyLoad};
 pub use types::{
     AdjustmentRatio, AdjustmentState, BasisPoints, CreditDay, DailyBar, DataKind, FillBound, ForeignHoldingDay,
     HistoryError, InvestorDay, InvestorFlows, InvestorSide, InvestorUnit, MinuteBar, MinuteDay, MinuteOfDay,
