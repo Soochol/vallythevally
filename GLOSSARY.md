@@ -265,8 +265,20 @@ _Avoid_: 서비스 모드, 호스팅 모드
 _Avoid_: 외부 서버, 공개 서버
 
 **운영자 리스너**:
-운영자가 루프백이나 tailnet 이름(`tailscale serve`)으로 쓰는 기존 리스너. 모든 라우트가 있고 **공개 리스너**와 같은 프로세스에서 돈다.
+운영자가 루프백이나 tailnet 이름(`tailscale serve`)으로 쓰는 기존 리스너. 모든 라우트가 있고 **공개 리스너**와 같은 프로세스에서 돈다. 운영자도 정문만 쓰기로 결정해 단계 A(리스너 내림)·단계 B(`vally-server.service` 정지)로 퇴역 예정이다([ADR 0083](docs/adr/0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
 _Avoid_: 내부 서버, 관리자 서버
+
+**운영 라우트**:
+공용 정문(`tikk-api`)에서 **운영자 역할**을 가진 세션에만 여는 읽기 전용(`GET`) 경로(`/v1/ops/*`). 서비스 상태와 수집 현황판을 보여 주며, 비운영자 요청에는 `404`로 답한다. 서버 상태를 바꾸는 쓰기 경로는 두지 않는다([ADR 0083](docs/adr/0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
+_Avoid_: 관리자 API, 어드민 엔드포인트
+
+**운영자 역할**:
+공용 정문(`tikk-api`)의 닫힌 역할 열거형(`Role { Operator, CatalogEditor }`) 가운데 운영 화면과 카탈로그 게시 권한을 함께 갖는 역할. 허용 목록은 서버 설정 `TIKK_API_OPERATORS`(base64url `AccountId` 목록)로 받아 메모리 집합으로 판정한다([ADR 0083](docs/adr/0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
+_Avoid_: 관리자 등급, 어드민 권한
+
+**관리 채널**:
+수집기 재시작, 스크리너 강제 갱신, 수집 키 교체, 계정 차단 목록 갱신, 테마 CLI SSH 포워드처럼 서버 상태를 바꾸는 운영 조작을 수행하는 Tailscale SSH 경로. 인터넷에 열린 정문과 분리해 쓰기 표면을 늘리지 않는다([ADR 0083](docs/adr/0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md)).
+_Avoid_: 백도어, 운영자 뒷문, 관리자 포털
 
 **공용 자료**:
 운영자 쪽이 운영자 키(수집 키 포함)로 만들어 로그인한 모든 **사용자**에게 주는 자료. 종목 목록, 일봉 저장소, 스크리너, 재무, ETF, 순위, 시장 개요, 히트맵이 든다. **감독 데몬**이 정해진 주기에 `rest` 역할 키로 만들어 공용 자료 폴더에 파일로 쓰고 서버는 그것을 읽어 주기만 한다([ADR 0043](docs/adr/0043-collector-makes-shared-data-and-the-server-only-reads-it.md), 형식은 [`docs/collector-shared-data.md`](docs/collector-shared-data.md)). 서버가 읽는 길이 켜지기 전에는(`VALLY_SHARED_DATA_DIR`이 없으면) 지금처럼 서버가 운영자 시세 키로 받는다([ADR 0038](docs/adr/0038-user-kiwoom-keys-stay-in-the-browser-and-collection-runs-on-one-server.md)).

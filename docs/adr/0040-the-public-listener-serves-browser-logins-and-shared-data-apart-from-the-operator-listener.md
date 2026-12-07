@@ -4,6 +4,7 @@
 - (2026-11-23 개정) 공개 리스너는 웹 공개판의 입구가 아니라 공용 서버의 입구다. 브라우저 직접 경로를 걷어 CSP `connect-src`는 `'self'`뿐이다. [ADR 0045](0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md).
 - (2026-11-30 개정) 공개 리스너의 인터넷 입구를 Tailscale Funnel(`*.ts.net`)에서 Cloudflare Tunnel과 `https://tikk.trading`으로 바꿨다. 아래 Funnel 기반 입구 두 안(별도 `tailscaled` 노드 443, 같은 호스트 8443)과 같은 `ts.net` 사이트 공유 전제는 대체했고, 클라이언트 IP 제한은 Cloudflare 엣지 규칙과 후속 `public-client-ip` 작업으로 푼다. [ADR 0059](0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md).
 - (2026-11-30 개정) 공개 리스너는 새 구조의 개시 전까지 지금 공용 서버의 입구로 남는다. 새 구조에서 `tikk.trading`의 입구는 `api`이고, 실시간은 `rt.tikk.trading`, 계좌·주문은 `gw.tikk.trading`이 Cloudflare를 지나지 않고 따로 받는다. [ADR 0060](0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md).
+- (2026-12-06 개정) 운영자 리스너를 두 단계(단계 A 리스너 내림, 단계 B `vally-server.service` 정지)로 퇴역한다. 운영 화면은 `tikk-api`의 읽기 전용 `/v1/ops/*`(`TIKK_API_OPERATORS`)가 맡고, `VALLY_COLLECTOR_ADMINS`와 `/api/public-usage`는 대체된다. [ADR 0083](0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md).
 
 [ADR 0038](0038-user-kiwoom-keys-stay-in-the-browser-and-collection-runs-on-one-server.md)에 따라 이 도구를 여러 사람이 웹 화면만 열어 쓰는 서비스로 연다. 공개 방법은 Tailscale Funnel이다(사용자가 정했다, 2026-11-22). 지금 코드로는 다음이 막는다.
 

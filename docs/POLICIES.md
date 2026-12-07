@@ -1,6 +1,6 @@
 # Vally / Tikk 전체 핵심 정책 총괄 기준서
 
-최종 갱신: 2026-12-03 (`origin/main` `05cab2eb`)
+최종 갱신: 2026-12-06 (`origin/main` `52cf413fa`, [ADR 0083](adr/0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md))
 
 이 문서는 프로젝트 전반의 **아키텍처 · 로그인/계정/세션 · 사용자 DB/문서 동기화 · 사용자 키/금고/모으기 · 공용 데이터/조회 풀 · 워크스페이스 UX · 개발/리뷰/머지 파이프라인**의 핵심 정책을 빠짐없이 정리한 총괄 기준서입니다. 세부 설계 근거와 이력은 `docs/adr/`를 따르며, 인터랙티브 다이어그램은 `docs/architecture-and-policies.html`에서 확인할 수 있습니다.
 
@@ -18,7 +18,9 @@
 | **계좌·주문** | `gw.tikk.trading` | 직결 HTTPS·WSS → `broker-gw` 셀 | 60초 입장권 + 기기 서명 | 토큰(메모리) / 임대 개인키(셀 마운트) |
 
 - **엣지 분리**: 실시간 시세, 주문, 키 봉투, 금고 번들은 Cloudflare를 거치지 않고 서울 원본에서 직접 TLS를 종료합니다.
-- **정문 통일 및 병행 기동 현황**: `greenfield-v2` 핵심 평면(`tikk-api`·`broker-gw`·`feed-hub`·`rest-pool`·`shared-reads`)은 `main`에 반영 완료되었습니다. 현재 `100.84.241.32`에 `tikk-postgres`·`tikk-api`·`tikk-gw`·`tikk-caddy`가 병행 기동 중이며, `tikk-feed` 기동 및 `vault.`·`rt.`·`gw.` 서브도메인 3종 터널/직결 연결 마무리가 진행 중입니다. 남은 정문 전환 항목은 `screener-copy.duckdb` 읽기 사본 연결, 공개 모드 고래 창(`subscribe_whales`), 백테스트·일지·운영자 뒷문 종료 기준 확정입니다. 전환 완료 후 운영자도 `tikk.trading` 정문을 사용하며, 기존 Tailscale 리스너는 서버 인프라 관리(SSH·프리뷰·수집기 제어)용으로만 유지합니다.
+- **정문 통일 및 병행 기동 현황**: `greenfield-v2` 핵심 평면(`tikk-api`·`broker-gw`·`feed-hub`·`rest-pool`·`shared-reads`)은 `main`에 반영 완료되었습니다. 백테스트(`/api/backtest/*`), 유사 패턴, 스크리너 읽기 사본(`TIKK_API_SCREENER_DB`), 고래 창(`feed-hub` `WHALE:ALL` + `hubWhaleRoute`), 문서 9종(`watchlists`·`screens`·`layouts`·`drawings`·`settings`·`heatmap_themes`·`accumulate_rules`·`similar_patterns`·`strategies`), 히트맵 카탈로그 게시는 이미 정문에 들어 있습니다. 운영자 서버 은퇴([ADR 0083](adr/0083-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md))를 위해 남은 항목은 다섯 덩어리와 끄기 2단계입니다.
+  - 남은 다섯 덩어리: (1) 운영 화면(`/v1/ops/status`·`/v1/ops/collector/*` 읽기 전용 운영 라우트와 `/ops` 페이지), (2) 매매 복기 공개 모드(직결 엔진 기간 조회 + 확정일 캐시, 브라우저 WASM 포렌식, `journal` 계정 문서), (3) 웹 셋업 내보내기·가져오기(문서 API 기반), (4) 히트맵 테마 CLI 작업 공간의 정문 내부 라우트 전환, (5) 백그라운드 작업 주체 단일화(스크리너 `vally-screener.service` 전환, ETF `vally-etf.service` 이전, 운영 알림 `vally-collector-alert.service` 이전).
+  - 끄기 2단계: 단계 A(`tailscale serve --https=443 off`로 운영자 리스너 내림, `scripts/operator_parity.py --strict`·동등성 e2e·자료 이전·운영자 서버 키 비움 통과 뒤) → 5거래일 관찰 → 단계 B(`vally-server.service` 정지, 스크리너·ETF 쓰기 주체 전환 완료 뒤). 전환 완료 후 운영자도 `tikk.trading` 정문만 쓰며, Tailscale에는 서버 관리(SSH·수집기 제어·키 교체·테마 CLI 포워드)와 프리뷰(`:8443`)만 남깁니다.
 - **공용 시세 허브 확장 (PR #1411 · #1421)**: `feed-hub`/`feed-ingest`는 체결·호가·분봉 외 5개 추가 채널(지수 `0J`·프로그램 `0w`·거래원 `0F`·장후시간외 `0E`·VI `1h`)과 `NxtListing` 기반 예상체결 이어 붙이기를 지원합니다. 계정당 동시 WebSocket 연결 상한은 `TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT = 5`이며 초과 시 `4029 connection_limit`로 닫습니다.
 - **데스크톱 앱**: `rt.`·`gw.`에 붙는 얇은 껍데기(Tauri 2)로 동작합니다.
 
@@ -43,7 +45,7 @@
 
 ### 2.4 가입 상한 · 차단 · 권한 · 계정 삭제
 - **가입 상한 & 차단**: 새 다중 사용자 `api` 서버의 기본 가입 상한은 **`DEFAULT_MAX_ACCOUNTS = 10`명**(`TIKK_API_MAX_ACCOUNTS`, `crates/api/src/config.rs`)이며, ADR 0060 개시 순서(초대 10명 → 100명 → 공개)에 맞춰 환경변수로 단계 상향합니다 *(구 단일 서버 공개 리스너의 기본값은 100명)*. 상한을 초과하면 신규 가입만 거절하고 기존 계정 로그인은 허용합니다. `VALLY_PUBLIC_BLOCKED_ACCOUNTS`(`provider:subject`) 목록 계정은 세션 검증(401)과 로그인을 모두 차단합니다.
-- **관리자 권한**: 수집 현황(`/api/collector/*`) 등 운영자 기능은 `VALLY_COLLECTOR_ADMINS`에 등록된 계정만 접근할 수 있습니다.
+- **운영자 권한 (ADR 0074 · 0083)**: 역할은 닫힌 열거형 `Role { Operator, CatalogEditor }` 하나며 `Operator`는 `CatalogEditor`를 포함합니다. 허용 목록은 서버 설정 `TIKK_API_OPERATORS`(base64url `AccountId` 목록, `TIKK_API_CATALOG_EDITORS`와 같은 형식과 같은 파서)로 받아 시작 시 메모리 집합으로 판정합니다(DB 조회 0회). `SessionView.roles`는 UI 표시용이며 서버는 요청마다 다시 확인합니다. 운영 라우트(`/v1/ops/*`)는 `GET` 전용이고 비운영자에게는 `404`(세션 없으면 `401`)로 답하며 자체 동시 상한(2)·읽기 한도(계정당 2/초, 버스트 10)와 `AuditEvent::OpsViewed` 감사(표면·세션당 시간당 1회)를 둡니다. 서버 상태를 바꾸는 조작(수집기 재시작, 스크리너 강제 갱신, 키 교체, 차단 목록)은 Tailscale SSH 관리 채널에 남깁니다. 구 단일 서버 공개 리스너의 `VALLY_COLLECTOR_ADMINS`는 운영자 리스너 퇴역과 함께 대체됩니다.
 - **계정 삭제 (`DELETE /v1/account`)**: 계정의 identity, 세션, 커넥터 토큰, 모든 사용자 문서(셋업), 기기 키, 임대 봉투를 서버에서 일괄 삭제하고 세션을 즉시 폐기합니다. (브라우저 로컬 금고 삭제는 화면에서 별도 안내)
 
 ---
@@ -56,7 +58,7 @@
 - **시세 캐시 분리 (ADR 0003)**: 시세·일봉·분봉·호가 데이터는 사용자 DB에 섞지 않고 별도 캐시/디스크 저장소(DuckDB·Parquet·공용 파일)로 관리합니다.
 
 ### 3.2 사용자 문서 (Setup Documents, `/v1/documents/{kind}[/{id}]`)
-- **문서 종류 (`DocumentKind`)**: `watchlists`(관심종목·그룹), `screens`(스크리너 조건식), `layouts`(창 배치·연동 색), `drawings`(차트 드로잉), `settings`(화면 설정), `heatmap_themes`(히트맵 테마), `accumulate_rules`(서명된 모으기 규칙).
+- **문서 종류 (`DocumentKind`, 9종 + `journal` 예정)**: `watchlists`(관심종목·그룹), `screens`(스크리너 조건식), `layouts`(창 배치·연동 색), `drawings`(차트 드로잉), `settings`(화면 설정), `heatmap_themes`(히트맵 테마), `accumulate_rules`(서명된 모으기 규칙), `similar_patterns`(유사 패턴 보관), `strategies`(백테스트 전략). 매매 복기 진입 맥락·메모용 `journal`(월별)을 추가 예정입니다(ADR 0083).
 - **원칙**:
   - 문서에는 **시세 원문이나 시세에서 파생된 계산값을 저장하지 않습니다**.
   - 모든 문서는 **`revision` 기반 낙관적 동시성 제어**, **삭제 표시(tombstone)**, **문서 크기 상한** 규칙(ADR 0024)을 따릅니다.
@@ -90,7 +92,7 @@
 - **장애 격리**: `rest-pool/src/breaker.rs` 회로 차단기는 특정 차선에서 **일시 오류 3연속** 또는 **분당 제한 응답(429) 10회**가 누적되면 그 차선만 **60초 냉각(`Cooling`)** 상태로 격리하고 나머지 정상 차선으로 자동 우회합니다.
 
 ### 5.2 공개 모드(키 없는 사용자) 데이터 제공 & 한도
-- **전 창 열람 허용(주문만 잠금)**: 키 없는 사용자도 공용 조회 풀 + 수집 파일 기반으로 차트·호가·체결·프로그램·거래원·시초 전·체결 매트릭스·관심종목 현재가를 모두 열람할 수 있으며, **주문(`order`) 창만 잠금**을 유지합니다. (단, 공개 모드 고래 창 `subscribe_whales` 연결은 정문 전환 마무리 항목으로 남아 있습니다.)
+- **전 창 열람 허용(주문만 잠금)**: 키 없는 사용자도 공용 조회 풀 + 수집 파일 + 시세 허브(`WHALE:ALL` 고래 창 포함) 기반으로 차트·호가·체결·프로그램·거래원·시초 전·체결 매트릭스·관심종목 현재가·고래 창을 모두 열람할 수 있으며, **주문(`order`) 창만 잠금**을 유지합니다.
 - **수집기·공용 자료 및 스크리너 확장 (PR #1418 · #1420 · #1422 · #1424)**:
   - 장중 5초 `daily-micro-live` 오버레이(`LIVE_MICRO_EVERY = 5s`)로 장중 프로그램·고래·VI 미시 열을 보강합니다.
   - 동시호가·VI 예상체결은 허브 세션 보드(`ExpectedHistoryBoard`)와 수집기 `0H` 백필(`GET /api/symbols/{code}/expected-history`)로 복원하고 적응형 빈 행 도킹 패널로 표시합니다(ADR 0067).
