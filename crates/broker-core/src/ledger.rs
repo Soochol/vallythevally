@@ -3,6 +3,11 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use contract::audit::UNRESOLVED_ORDER_WINDOW_MS;
 use contract::gateway::{BrokerAccountRef, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo};
 
+pub fn same_account(left: &BrokerAccountRef, right: &BrokerAccountRef) -> bool {
+    left.broker == right.broker
+        && left.broker_account.as_str().bytes().filter(|&b| b != b'-').eq(right.broker_account.as_str().bytes().filter(|&b| b != b'-'))
+}
+
 pub const MAX_ORDER_RECORDS: usize = 10_000;
 pub const ORDER_BOOK_IDLE_MS: i64 = 24 * 3_600_000;
 
@@ -162,7 +167,7 @@ impl<C: Clone, W> OrderBook<C, W> {
     }
 
     pub fn fence(&self, target: &BrokerAccountRef) -> Option<bool> {
-        let mut held = self.unresolved.iter().filter(|entry| entry.command.target() == target).peekable();
+        let mut held = self.unresolved.iter().filter(|entry| same_account(entry.command.target(), target)).peekable();
         held.peek()?;
         Some(held.all(|entry| entry.phase == Phase::Manual))
     }
@@ -180,7 +185,7 @@ impl<C: Clone, W> OrderBook<C, W> {
     }
 
     pub fn wake_account(&mut self, target: &BrokerAccountRef, order_no: Option<&OrderNo>, now_ms: i64) {
-        for entry in self.unresolved.iter_mut().filter(|entry| entry.phase == Phase::Probing && entry.command.target() == target) {
+        for entry in self.unresolved.iter_mut().filter(|entry| entry.phase == Phase::Probing && same_account(entry.command.target(), target)) {
             if entry.due_ms != i64::MAX {
                 entry.due_ms = entry.due_ms.min(now_ms);
             }
@@ -332,5 +337,22 @@ mod tests {
         assert!(book.mark_switch(10));
         assert!(!book.mark_switch(10) && !book.mark_switch(9));
         assert!(book.switch_is_newer(11));
+    }
+
+    #[test]
+    fn dashed_and_plain_account_numbers_share_the_same_fence_and_notice_wake_per_broker() {
+        let kis_dashed = BrokerAccountRef { broker: Broker::Kis, broker_account: BrokerAccountNo::parse("50012356-01").unwrap() };
+        let kis_plain = BrokerAccountRef { broker: Broker::Kis, broker_account: BrokerAccountNo::parse("5001235601").unwrap() };
+        let kiwoom_same = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("5001235601").unwrap() };
+        let cmd = OrderCommand::Place { target: kis_plain.clone(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
+        let mut book = Book::new(0);
+        book.hold(Unresolved::new(1, key("order-kis-0001"), cmd, 100, 9_000));
+        assert_eq!(book.fence(&kis_dashed), Some(false));
+        assert_eq!(book.fence(&kiwoom_same), None);
+        let order_no = OrderNo::parse("0000117057").unwrap();
+        book.wake_account(&kis_dashed, Some(&order_no), 500);
+        let due = book.due(500);
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].noticed, Some(order_no));
     }
 }

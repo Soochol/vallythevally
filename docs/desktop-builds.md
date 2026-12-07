@@ -1,6 +1,6 @@
 # 데스크톱 앱 빌드와 실행
 
-`desktop/`은 Tauri 2 껍데기다. 창이 원격 화면(`https://tikk.trading`)을 그대로 열고, 화면과 WASM 주문 엔진·키 금고는 웹과 같은 것을 쓴다. 껍데기는 `vally-server` 자식 프로세스를 띄우지 않으며, 창·이동 가드·연결 안내 화면·사용자 에이전트 표식·껍데기 업데이트만 맡는다(로그인 넘겨주기와 한투 다리는 다음 단계에서 붙인다).
+`desktop/`은 Tauri 2 껍데기다. 창이 원격 화면(`https://tikk.trading`)을 그대로 열고, 화면과 WASM 주문 엔진·키 금고는 웹과 같은 것을 쓴다. 껍데기는 `vally-server` 자식 프로세스를 띄우지 않으며, 창·이동 가드·연결 안내 화면·사용자 에이전트 표식·로그인 넘겨주기·한투 다리·껍데기 업데이트만 맡는다.
 
 ## 준비 패키지
 
@@ -57,6 +57,8 @@ Windows 설치본 빌드, 코드 서명, 자동 업데이트, 릴리스 올리�
 - **사용자 에이전트 표식.** 창을 열기 전에 웹뷰의 기본 사용자 에이전트 문자열을 읽어 끝에 `TikkDesktop/<판>`을 덧붙인다(Linux WebKitGTK는 `SettingsExt::user_agent` / `set_user_agent`, Windows WebView2는 `ICoreWebView2Settings2::UserAgent` / `SetUserAgent`). `window.open`으로 여는 같은 출처 새 창도 같은 표식을 붙인다.
 - **이동 가드.** 최상위 이동(`on_navigation`)은 앱 출처와 내부 로컬 화면만 허용한다. 앱 출처 밖의 `http`/`https` 주소는 웹뷰 이동을 막고 기본 브라우저(`tauri-plugin-opener`)로 연다. `file:`·`javascript:` 등 다른 스킴은 차단한다. `window.open`(`on_new_window`)은 같은 출처만 새 앱 창으로 열고, 외부 `http`/`https`는 기본 브라우저로 넘긴다. Linux WebKitGTK는 `decide-policy`가 iframe 이동에도 호출되므로 금고 출처(`vault.<앱 호스트>` 또는 디버그 전용 `TIKK_DESKTOP_VAULT_URL`)를 허용한다.
 - **연결 안내 화면.** 앱 주소 이동이 네트워크 오류 등으로 실패하면(이동 가드 취소가 아닐 때) 로컬 연결 안내 화면으로 돌아가 `"서버에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해 주세요."`와 `[다시 시도]` 단추를 보인다.
+- **로그인 넘겨주기.** 원격 앱 출처(`https://tikk.trading/*`)에는 `capabilities/remote.json`으로 `begin_login`과 `shell_info` 두 명령만 허용한다(로컬 연결 안내·업데이트 명령은 `capabilities/local.json`으로 로컬 화면에만 준다). `begin_login(provider)`는 PKCE 검증값·S256 도전값과 `state`를 만들고 `127.0.0.1` 빈 포트(1024 이상)에 한 번짜리 리스너를 연 뒤 기본 브라우저로 `/v1/app-login/start`를 연다. `/done` 콜백의 `state`를 상수 시간 비교로 확인한 뒤 앱 창을 앞으로 가져오고 같은 출처에서 `/v1/app-login/finish`로 `code`·`verifier`를 POST해 웹과 같은 세션 쿠키를 받는다.
+- **한투 다리와 `shell_info`.** 껍데기는 시작할 때 `127.0.0.1` 빈 포트에 HTTP·WebSocket 다리를 열고 32바이트 실행별 입장권(base64url)을 만든다. 원격 화면은 `shell_info`로 `{ version, kisBridgePort, kisBridgeTicket }`을 받아 금고 iframe에 `shell_bridge` 메시지로 넘긴다. 다리가 받는 경로는 `/kis/real/rest/<경로>`, `/kis/mock/rest/<경로>`, `/kis/real/ws`, `/kis/mock/ws` 넷뿐이며 가는 곳은 빌드 상수(`openapi.koreainvestment.com:9443`, `openapivts.koreainvestment.com:29443`, `ops.koreainvestment.com:21000`, `ops.koreainvestment.com:31000`)다. 디버그 빌드에서만 `TIKK_DESKTOP_KIS_{REAL,MOCK}_{REST,WS}_URL`로 합성 서버를 주입한다. 다리는 ① `Origin`이 금고 출처(`https://vault.tikk.trading`)일 것, ② 실행별 입장권(REST 헤더 `x-tikk-bridge-ticket`, WebSocket `Sec-WebSocket-Protocol: tikk-bridge.<입장권>`), ③ REST 앞부분 허용 목록(`/oauth2/`, `/uapi/`)과 헤더 허용 목록(`content-type`, `accept`, `authorization`, `appkey`, `appsecret`, `tr_id`, `tr_cont`, `custtype`, `hashkey`, `gt_uid`)을 강제한다. 입장권·`Origin`·비허용 헤더는 상류로 넘기지 않고, 로그에는 경로 종류·상태 코드·걸린 시간만 남기며 헤더·본문·입장권은 기록하지 않는다.
 - **단일 실행.** 두 번째 실행은 새 창을 띄우지 않고 기존 창을 앞으로 가져온다(`tauri-plugin-single-instance`).
 
 ## 연기 시험
@@ -72,6 +74,8 @@ xvfb-run -a desktop/scripts/smoke.sh
 - 원격 화면에 `window.__TAURI_INTERNALS__`가 보이고, 껍데기 로컬 명령(`connection_status`) 호출은 ACL로 거절된다.
 - 같은 출처 `window.open`은 새 앱 창으로 열리고 표식을 유지한다.
 - 외부 출처 `window.open`과 최상위 이동은 웹뷰가 직접 요청하지 않고 기본 브라우저(`xdg-open`)로 넘긴다.
+- `begin_login("google")`가 기본 브라우저로 `/v1/app-login/start`를 열고, 루프백 리스너가 `/favicon.ico`(404)와 잘못된 `state`(400)를 거절한 뒤 올바른 콜백을 받아 앱 창이 같은 출처 `/v1/app-login/finish` POST(S256 검증)와 세션 쿠키로 `/`를 다시 연다. 로그에 코드·verifier·state가 남지 않는다.
+- `shell_info`가 판·한투 다리 포트·입장권을 돌려주고, 앱 출처의 직접 요청은 `Origin` 검사로 거절되며, 금고 iframe이 CORS 사전 요청과 함께 한투 다리를 통해 합성 한투 응답과 `tr_cont`를 받는다. 상류에는 허용 헤더만 전달되고 앱 로그에는 앱키·시크릿·입장권이 남지 않는다.
 - 두 번째 실행은 곧바로 정상 종료하고 기존 창은 그대로 떠 있으며, `WM_DELETE_WINDOW`로 창을 닫으면 앱이 정상 종료한다.
 - 닫힌 포트로 연결이 실패해도 앱이 죽지 않고 창이 연결 안내 화면으로 유지된다.
 - 기본 설정 앱은 원격 앱 주소 밖으로 연결하지 않으며 갱신 확인도 보내지 않는다.
