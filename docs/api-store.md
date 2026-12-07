@@ -146,7 +146,7 @@ Postgres와 견줄 때는 `TIKK_API_MEASURE_DATABASE_URL`에 데이터베이스�
 
 ## 도구
 
-`cargo build --release -p api`가 `tikk-api`와 함께 두 도구를 `target/release/`에 만든다. 배포 스크립트는 이 둘을 설치하지 않으므로 빌드한 자리에서 부른다.
+`cargo build --release -p api`가 `tikk-api`와 함께 두 도구를 `target/release/`에 만든다. 배포할 때 `deploy/multiuser-install`이 서비스 응답을 확인한 뒤 둘을 `~/.local/bin`(`TIKK_TOOLS_DIR`)에 설치한다.
 
 | 명령 | 하는 일 |
 |---|---|
@@ -173,7 +173,7 @@ Postgres와 견줄 때는 `TIKK_API_MEASURE_DATABASE_URL`에 데이터베이스�
 2. 리허설: 서버를 둔 채 임시 경로로 옮겨 보고 걸린 시간을 잰 뒤 파일을 지운다. 읽기 전용 스냅샷이라 서비스에 쓰지 않는다.
 
 ```sh
-TIKK_API_ENV_FILE=<서비스 env 파일> target/release/tikk-api-migrate --to <임시 폴더의 절대 경로>/api.db
+TIKK_API_ENV_FILE=<서비스 env 파일> ~/.local/bin/tikk-api-migrate --to <임시 폴더의 절대 경로>/api.db
 ```
 
 ### 전환
