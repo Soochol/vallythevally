@@ -188,6 +188,9 @@ class FakeKiwoom {
   readonly orders: BrokerOrder[] = [];
   readonly issued = new Set<string>();
   readonly keyOfQuantity = new Map<number, string>();
+  readonly changeCalls: string[] = [];
+  changeHold: Promise<void> | null = null;
+  readHold: Promise<void> | null = null;
   private nextNo = 1_000;
 
   constructor(
@@ -217,7 +220,11 @@ class FakeKiwoom {
       case "kt10001":
         return this.order(init.signal, init.body, api === "kt10000");
       case "ka10075":
+        if (this.readHold !== null) return this.readHold.then(() => this.read(init.signal, this.openBody()));
         return this.read(init.signal, this.openBody());
+      case "kt10002":
+      case "kt10003":
+        return this.change(init.signal, api);
       case "kt00007":
         return this.read(init.signal, NO_FILLS);
       default:
@@ -228,9 +235,17 @@ class FakeKiwoom {
   private openBody(): string {
     const today = kstDay(Date.now());
     const rows = this.orders
-      .filter((order) => kstDay(order.placedAtMs) === today)
+      .filter((order) => kstDay(order.placedAtMs) === today && order.quantity > 0)
       .map((order) => '{"ord_no":"' + order.orderNo + '","stk_cd":"005930","ord_qty":"' + order.quantity + '","ord_pric":"' + PRICE + '","oso_qty":"' + order.quantity + '","io_tp_nm":"-매수","trde_tp":"보통","tm":"' + kstClock(order.placedAtMs) + '","stex_tp":"1"}');
     return '{"oso":[' + rows.join(",") + '],"return_code":0,"return_msg":"정상"}';
+  }
+
+  private async change(signal: AbortSignal, api: string): Promise<Response> {
+    this.changeCalls.push(api);
+    const order = this.create(null, 0);
+    this.log("kiwoom " + api + " " + order.orderNo);
+    if (this.changeHold !== null) await this.changeHold;
+    return this.answer(signal, 5, '{"ord_no":"' + order.orderNo + '","return_code":0,"return_msg":"정상적으로 처리되었습니다"}');
   }
 
   private read(signal: AbortSignal, body: string): Promise<Response> {
@@ -689,8 +704,7 @@ export class CrossRun {
         await this.deps.advance(step.ms);
         return;
       case "lock":
-        this.locked = true;
-        this.vaultSignal("lock");
+        this.lockVault();
         if (this.sideRng() < 0.3) {
           await this.deps.advance(Math.floor(this.sideRng() * 30));
           this.note("step unlock (잠근 직후 다시 열기)");
@@ -748,6 +762,11 @@ export class CrossRun {
         break;
     }
     await this.deps.advance(Math.floor(this.rng() * 400));
+  }
+
+  lockVault(): void {
+    this.locked = true;
+    this.vaultSignal("lock");
   }
 
   private restartWorker(): void {

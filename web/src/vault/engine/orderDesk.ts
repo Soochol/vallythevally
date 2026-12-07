@@ -166,6 +166,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       this.flights.delete(flight.key);
       if (flight.stage === "claimed") this.abandoned.add(flight.key);
       if (flight.marked) this.answerWaiters(flight, failure("unknown", true));
+      else if (flight.stage === "sent" && flight.command.type !== "place") this.answerWaiters(flight, failure("unknown"));
       else if (flight.stage === "sent") this.answerWaiters(flight, failure("not_connected"), ORDER_UNSENT_TEXT);
       else this.answerWaiters(flight, failure("not_connected"));
     }

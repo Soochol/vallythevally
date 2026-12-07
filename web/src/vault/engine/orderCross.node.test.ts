@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { EngineHandle, initSync } from "../../wasm/engine/engine.js";
-import { CROSS_START_MS, runCross, type CrossDeps } from "./orderCrossRig";
+import { CROSS_REF, CROSS_START_MS, CrossRun, runCross, type CrossDeps } from "./orderCrossRig";
 
 initSync({ module: readFileSync(new URL("../../wasm/engine/engine_bg.wasm", import.meta.url)) });
 
@@ -115,6 +115,65 @@ describe("주문 교차 실행", () => {
     for (let seed = 1; seed <= 300 && found.length < 5; seed += 1) found.push(...(await violationsOf(seed, 80)));
     expect(found).toEqual([]);
   }, 120_000);
+});
+
+const opening = <T,>(): { readonly promise: Promise<T>; readonly open: (value: T) => void } => {
+  let open!: (value: T) => void;
+  const promise = new Promise<T>((resolve) => (open = resolve));
+  return { promise, open };
+};
+
+async function placedRun(): Promise<{ run: CrossRun; orderNo: string }> {
+  const run = new CrossRun(1, deps);
+  await run.start();
+  run.net.weather = "calm";
+  run.kiwoom.weather = "calm";
+  const placing = run.tab.orders.place({ account: CROSS_REF, commandId: "f109-place-0001-pad", code: "005930", side: "buy", quantity: 1, price: 70_000, venue: "krx", confirmHighValue: false });
+  await deps.advance(3_000);
+  const placed = await placing;
+  expect(placed.state).toBe("accepted");
+  const listing = run.tab.orders.openOrders(CROSS_REF);
+  await deps.advance(2_000);
+  await listing;
+  return { run, orderNo: placed.orderNo! };
+}
+
+describe("F109 정정·취소 중 금고 잠금 (실제 WASM 엔진·EngineHost·OrderDesk)", () => {
+  test("키움으로 이미 나간 취소 중에 잠기면 보내지 않음으로 확정하지 않고 결과 모름으로 넘긴다", async () => {
+    const { run, orderNo } = await placedRun();
+    const held = opening<void>();
+    run.kiwoom.changeHold = held.promise;
+    const cancelling = run.tab.orders.cancel({ account: CROSS_REF, commandId: "f109-cancel-0001-pad", orderNo });
+    for (let i = 0; i < 40 && run.kiwoom.changeCalls.length === 0; i += 1) await deps.advance(100);
+    expect(run.kiwoom.changeCalls).toEqual(["kt10003"]);
+    run.lockVault();
+    await deps.advance(500);
+    const cancelled = await cancelling;
+    held.open();
+    await deps.advance(5_000);
+    expect(cancelled.state).toBe("unknown");
+    expect(cancelled.reason).toBeNull();
+    expect(run.server.rows.get("f109-cancel-0001-pad")?.result).toMatchObject({ result: "accepted" });
+    freeEngines();
+  });
+
+  test("미체결 조회를 기다리는 정정 중에 잠기면 잠금 뒤 정정 TR을 새로 보내지 않고, 답은 결과 모름이다", async () => {
+    const { run, orderNo } = await placedRun();
+    const held = opening<void>();
+    run.kiwoom.readHold = held.promise;
+    const amending = run.tab.orders.modify({ account: CROSS_REF, commandId: "f109-amend-0001-pad", orderNo, price: 69_900, confirmHighValue: false });
+    await deps.advance(1_000);
+    run.lockVault();
+    await deps.advance(500);
+    const amended = await amending;
+    run.kiwoom.readHold = null;
+    held.open();
+    await deps.advance(10_000);
+    expect(amended.state).toBe("unknown");
+    expect(run.kiwoom.changeCalls).toEqual([]);
+    expect(run.server.rows.get("f109-amend-0001-pad")?.result).toMatchObject({ result: "refused" });
+    freeEngines();
+  });
 });
 
 describe("주문 교차 실행 탐색", () => {
