@@ -5,7 +5,7 @@ import type { FeedServerMessage } from "../api/generated/contract/FeedServerMess
 import type { ProgramRow } from "../api/generated/contract/ProgramRow";
 import type { ViRow } from "../api/generated/contract/ViRow";
 import { encodeFeedFrame, VI_STREAM_SYMBOL, WHALE_STREAM_SYMBOL } from "./frame";
-import { FeedHub, type HubSocketEvents, type TabPort } from "./hub";
+import { ACCOUNT_SYMBOL_QUOTA, FeedHub, type HubSocketEvents, type TabPort } from "./hub";
 import { CONNECTION_LIMIT_CLOSE_CODE, CONNECTION_LIMIT_RETRY_MS, type HubEvent, RECENT_PROGRAM_ROWS, RECONNECT_DELAYS_MS, type StreamRef, TAB_SILENCE_MS, TICKET_WAIT_MS, type WorkerMessage } from "./protocol";
 
 const TRADES: StreamRef = { channel: "trades", venue: "combined", symbol: "005930" };
@@ -735,5 +735,60 @@ describe("끊김과 이어 받기", () => {
         body: { channel: "whales", data: { reset: true, watchedCount: 2_700, events: [], summaries: [] } },
       },
     });
+  });
+});
+
+describe("계정 몫 100을 넘으면 높은 우선순위만 허브에 구독한다", () => {
+  const tradesOf = (n: number): StreamRef => ({ channel: "trades", venue: "combined", symbol: String(n).padStart(6, "0") });
+  const bookOf = (n: number): StreamRef => ({ channel: "book", venue: "combined", symbol: String(n).padStart(6, "0") });
+  const hundredTrades = () => Array.from({ length: ACCOUNT_SYMBOL_QUOTA }, (_, n) => tradesOf(n));
+  const sentTypes = (type: "subscribe" | "unsubscribe") => socket().sent.filter((m) => m.type === type).map((m) => (m as { symbol: string }).symbol);
+
+  test("100종목 체결을 구독한 뒤 호가 창이 새 종목을 열면 가장 늦게 연 체결 종목이 밀려나 거절을 받고 호가가 구독된다", () => {
+    const tab = new Tab();
+    state(tab, true, hundredTrades());
+    openWith(tab);
+    expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA);
+
+    state(tab, true, [...hundredTrades(), bookOf(100)]);
+    expect(sentTypes("unsubscribe")).toEqual(["000099"]);
+    expect(sentTypes("subscribe").at(-1)).toBe("000100");
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: tradesOf(99), reason: "subscription_limit" });
+    expect(tab.events().some((e) => e.type === "rejected" && e.stream.symbol === "000100")).toBe(false);
+  });
+
+  test("같은 순위면 먼저 연 종목이 남고 나중에 연 종목이 거절을 받는다", () => {
+    const tab = new Tab();
+    state(tab, true, hundredTrades());
+    openWith(tab);
+    state(tab, true, [...hundredTrades(), tradesOf(100)]);
+    expect(sentTypes("subscribe")).not.toContain("000100");
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: tradesOf(100), reason: "subscription_limit" });
+  });
+
+  test("한 종목이 호가와 체결 둘 다 있으면 높은 순위 하나만 센다", () => {
+    const tab = new Tab();
+    state(tab, true, [...hundredTrades(), bookOf(0)]);
+    openWith(tab);
+    expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA + 1);
+  });
+
+  test("자리가 비면 밀려났던 종목을 다시 구독한다", () => {
+    const tab = new Tab();
+    state(tab, true, [...hundredTrades(), tradesOf(100)]);
+    expect(tab.events()).toContainEqual({ type: "rejected", stream: tradesOf(100), reason: "subscription_limit" });
+    openWith(tab);
+    expect(sentTypes("subscribe")).not.toContain("000100");
+    state(tab, true, [...hundredTrades().slice(1), tradesOf(100)]);
+    expect(sentTypes("unsubscribe")).toEqual(["000000"]);
+    expect(sentTypes("subscribe").at(-1)).toBe("000100");
+  });
+
+  test("지수·VI는 몫에 세지 않는다", () => {
+    const tab = new Tab();
+    state(tab, true, [...hundredTrades(), { channel: "index", venue: "combined", symbol: "IDX:001" }, { channel: "vi", venue: "combined", symbol: "VI:ALL" }]);
+    openWith(tab);
+    expect(sentTypes("subscribe")).toHaveLength(ACCOUNT_SYMBOL_QUOTA + 2);
+    expect(tab.events().some((e) => e.type === "rejected")).toBe(false);
   });
 });

@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { ApiRequestError } from "../api/http";
 import { ORDERS_QUERY_KEY, switchOrders, useOrdersStatus } from "../api/system";
+import { ORDER_LOCK_TEXT, webOrderLocked } from "../features/order/orderAccount";
 
 export function GatewayOrderSwitch() {
   const status = useOrdersStatus();
@@ -10,14 +11,15 @@ export function GatewayOrderSwitch() {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const data = status.data;
-  if (!data || data.accounts.length === 0) {
+  const accounts = data?.accounts.filter((account) => !webOrderLocked(account.broker)) ?? [];
+  if (!data || accounts.length === 0) {
     return (
       <p className="text-m text-text-3" data-testid="gateway-orders">
-        {data?.message ?? "계좌를 읽는 중"}
+        {data === undefined ? "계좌를 읽는 중" : data.accounts.length > 0 ? ORDER_LOCK_TEXT : data.message}
       </p>
     );
   }
-  const first = data.accounts[0]!;
+  const first = accounts[0]!;
   const on = data.state === "on";
   const apply = async (enabled: boolean) => {
     setBusy(true);
@@ -34,7 +36,7 @@ export function GatewayOrderSwitch() {
   return (
     <div className="flex flex-col gap-[var(--sys-tile-py,var(--size-8))]" data-testid="gateway-orders">
       <ul className="text-m">
-        {data.accounts.map((account) => (
+        {accounts.map((account) => (
           <li key={account.keyId}>
             {account.alias} · ****-**{account.accountTail}
           </li>

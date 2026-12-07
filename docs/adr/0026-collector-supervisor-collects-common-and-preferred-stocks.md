@@ -4,6 +4,7 @@
 
 이 ADR은 ADR 0025의 "키", "구성", "종목 목록", "용량", "수집 계획", "수집 상태 화면", "하루 순서", 그리고 "수집 저장소"의 원문 지우기를 대체한다. 분담, REST 분담, 정리 완료 표시 경계, 커버리지, 받는 타입, 수집 저장소의 나머지는 ADR 0025를 따른다.
 
+- (2026-12-05 개정) 운영자 키는 모두 수집기로 간다. 수집 자식은 원문 프레임을 허브 탭 소켓으로 넘긴다(허브가 없거나 막히면 버린다). 시장 단위 수집 타입에 VI `1h`를 더한다. [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md).
 - (2026-12-02 개정) 수집 키의 20:05 토큰 재발급은 관측일이 아닌 날에도 돈다. **조회 풀**은 수집 키의 토큰 파일을 잠금 없이 읽기만 한다. 아래 "토큰"과 "관측일 판단"의 개정 줄.
 - (2026-11-23 개정) 감독 데몬은 수집 키 말고 `rest` 역할 키마다 공용 자료 자식(`collector shared --child`)도 띄운다. 자식·데몬 줄 JSON 형식은 버전 2다. [ADR 0043](0043-collector-makes-shared-data-and-the-server-only-reads-it.md).
 

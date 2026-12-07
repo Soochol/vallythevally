@@ -1,12 +1,15 @@
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::num::NonZeroU64;
 use std::sync::Arc;
 
 use domain::{StockCode, Symbol, SymbolInfo, Venue};
+use sha2::{Digest, Sha256};
 
 use super::journal::{BatchBegun, Begun, JournalError, Prepared, PreparedBatch};
 use super::kis::{KisOrigin, KisOutbound, KisTarget, kis_order_number, kis_reason, settle_kis};
 use super::memory::PriceBand;
+use super::order_audit::IntentDecision;
 use super::request::{BuyOrder, CancelOrder, ModifyOrder, NewOrder, OrderAck, OrderNumber, OrderPricing, OrderRoute, SellOrder, TradingRequest};
 use super::service::{OpenEntry, Trading, TradingError};
 use super::switch::SwitchRecord;
@@ -39,7 +42,7 @@ impl OrderLimits {
     }
 }
 
-enum Work {
+pub(super) enum Work {
     Place { code: StockCode, side: OrderSide, quantity: NonZeroU64, pricing: OrderPricing, venue: Venue, confirmed: bool },
     Modify { order_no: OrderNumber, price: NonZeroU64, confirmed: bool },
     Cancel { order_no: OrderNumber, listed: Option<Box<OpenEntry>> },
@@ -135,11 +138,11 @@ fn kiwoom_said_no(failure: &Failure) -> bool {
     }
 }
 
-struct Settled {
-    state: OrderCommandState,
-    reason: Option<OrderRejectReason>,
-    order_no: Option<String>,
-    market_closed: bool,
+pub(super) struct Settled {
+    pub(super) state: OrderCommandState,
+    pub(super) reason: Option<OrderRejectReason>,
+    pub(super) order_no: Option<String>,
+    pub(super) market_closed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,6 +173,19 @@ fn valid_command_id(id: &str) -> bool {
     COMMAND_ID_LEN.contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+fn batch_child_command_id(batch_id: &str, order_no: &str) -> String {
+    let joined = format!("{batch_id}_{order_no}");
+    if joined.len() <= *COMMAND_ID_LEN.end() {
+        return joined;
+    }
+    let digest = Sha256::digest(joined.as_bytes());
+    let mut id = String::from("batch_");
+    for byte in &digest[..24] {
+        let _ = write!(id, "{byte:02x}");
+    }
+    id
+}
+
 fn positive(value: u64, what: &'static str) -> Result<NonZeroU64, TradingError> {
     NonZeroU64::new(value).filter(|v| i64::try_from(v.get()).is_ok()).ok_or(TradingError::BadRequest(what))
 }
@@ -186,7 +202,7 @@ impl Trading {
         }
     }
 
-    async fn ready(&self) -> Result<(), TradingError> {
+    pub(super) async fn ready(&self) -> Result<(), TradingError> {
         self.recovered.get_or_init(|| async { self.journal.recover(self.clock.now().unix()).await.map_err(|e| e.to_string()) }).await.clone().map_err(TradingError::Journal)
     }
 
@@ -291,7 +307,7 @@ impl Trading {
         let listed: HashMap<String, OpenEntry> = entries.into_iter().filter(|e| e.order.code == code.as_str() && e.order.side == input.side && e.order.price == input.price && e.order.open_quantity > 0).map(|e| (e.order.order_no.clone(), e)).collect();
         let mut targets: Vec<String> = listed.keys().cloned().collect();
         targets.sort();
-        let cancels: Vec<Prepared> = targets.iter().map(|order_no| Prepared { command_id: format!("{}_{order_no}", input.batch_id), account_ref: account_ref.clone(), kind: OrderCommandKind::Cancel, order_type: None, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.clone()) }).collect();
+        let cancels: Vec<Prepared> = targets.iter().map(|order_no| Prepared { command_id: batch_child_command_id(&input.batch_id, order_no), account_ref: account_ref.clone(), kind: OrderCommandKind::Cancel, order_type: None, code: None, venue: None, quantity: None, price: None, target_order_no: Some(order_no.clone()) }).collect();
         let begun = self.journal.begin_batch(&batch, &cancels, self.clock.now().unix()).await?;
         let BatchBegun::Created(commands) = &begun else {
             return self.batch_reply(account_ref, begun).await;
@@ -357,6 +373,8 @@ impl Trading {
         self.ensure_current_account(&account_ref).await?;
         let cleared = self.journal.mark_reconciled(&account_ref, self.clock.now().unix()).await?;
         tracing::info!(cleared, "미체결과 당일 체결을 다시 조회해 결과 불명 명령을 대조했습니다");
+        let audit = self.clone();
+        tokio::spawn(async move { audit.revive_order_audit().await });
         self.notify(account_ref.clone());
         Ok(api::OrderReconciliation { account_ref, cleared, open_orders: entries.into_iter().map(|e| e.order).collect(), executions: executions.executions })
     }
@@ -399,51 +417,76 @@ impl Trading {
             }
             Err(Stop::Broken(why)) => return Err(TradingError::Journal(why)),
         };
-        self.journal.mark_sending(command_id, now()).await?;
-        let orders_on = || self.open.load(std::sync::atomic::Ordering::SeqCst);
-        let settled = match outbound {
-            Outbound::Kis(outbound) => {
-                match self.kis_desk_for_ref(account_ref).await {
-                    Ok(desk) => {
-                        let (result, transmitted) = self.kis_send_once(&desk, &outbound).await;
-                        let settled = settle_kis(result, transmitted, orders_on());
-                        Settled { state: settled.state, reason: settled.reason, order_no: settled.order_no, market_closed: false }
-                    }
-                    Err(TradingError::AccountChanged) => Settled { state: OrderCommandState::Rejected, reason: Some(OrderRejectReason::AccountChanged), order_no: None, market_closed: false },
-                    Err(_) => {
-                        let settled = settle_kis(Err(crate::kis::rest::KisError::NotAdmitted), false, orders_on());
-                        Settled { state: settled.state, reason: settled.reason, order_no: settled.order_no, market_closed: false }
-                    }
-                }
+        let permit = match self.record_audit_intent(command_id, &work).await {
+            Ok(IntentDecision::Permit(permit)) => permit,
+            Ok(IntentDecision::DuplicateExisting(existing)) => {
+                self.journal.finish_without_sending(command_id, existing.command.state, existing.command.reason, existing.command.order_no.as_deref(), existing.market_closed, now()).await?;
+                let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;
+                return Ok(PlacedOrder { command, market_closed: existing.market_closed });
             }
-            kiwoom => {
-                let (result, transmitted) = self.send_once(kiwoom).await;
-                settle(result, transmitted.happened(), orders_on())
+            Ok(IntentDecision::DuplicateUnknown) => {
+                self.journal.finish_without_sending(command_id, OrderCommandState::Unknown, None, None, false, now()).await?;
+                let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;
+                return Ok(PlacedOrder { command, market_closed: false });
+            }
+            Err(reason) => {
+                self.journal.reject(command_id, reason, now()).await?;
+                let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;
+                return Ok(PlacedOrder { command, market_closed: false });
             }
         };
+        self.journal.mark_sending(command_id, now()).await?;
+        let (settled, audited) = self.send_permitted(account_ref, outbound, permit).await;
         if matches!(settled.state, OrderCommandState::Accepted | OrderCommandState::Unknown) {
             self.recent_open.forget();
         }
         if let Err(e) = self.journal.finish_sending(command_id, settled.state, settled.reason, settled.order_no.as_deref(), settled.market_closed, now()).await {
             tracing::error!(error = %e, "보낸 뒤 결과를 저널에 쓰지 못했습니다. 결과 불명으로 남깁니다");
             let _ = self.journal.finish_sending(command_id, OrderCommandState::Unknown, None, None, false, now()).await;
+            self.report_audit_result(audited);
             return Err(e.into());
+        }
+        self.report_audit_result(audited);
+        if matches!(work, Work::Modify { .. } | Work::Cancel { .. }) && settled.state == OrderCommandState::Unknown {
+            let _ = self.open_entries(Priority::Screen).await;
         }
         let command = self.journal.get(command_id).await?.ok_or(TradingError::CommandNotFound)?;
         Ok(PlacedOrder { command, market_closed: settled.market_closed })
     }
 
-    async fn send_once(&self, outbound: Outbound) -> (Result<Page<OrderAck>, KiwoomError>, Transmitted) {
+    async fn send_permitted(&self, account_ref: &str, outbound: Outbound, permit: crate::order_audit::SendPermit) -> (Settled, Option<crate::order_audit::AuditedIntent>) {
+        let orders_on = || self.open.load(std::sync::atomic::Ordering::SeqCst);
         match outbound {
-            Outbound::Buy(order) => self.dispatch_once(&order).await,
-            Outbound::Sell(order) => self.dispatch_once(&order).await,
-            Outbound::Modify(order) => self.dispatch_once(&order).await,
-            Outbound::Cancel(order) => self.dispatch_once(&order).await,
-            Outbound::Kis(_) => (Err(KiwoomError::NotConnected), Transmitted::default()),
+            Outbound::Kis(outbound) => match self.kis_desk_for_ref(account_ref).await {
+                Ok(desk) => {
+                    let (result, transmitted, audited) = self.kis_send_once(&desk, &outbound, permit).await;
+                    let settled = settle_kis(result, transmitted, orders_on());
+                    (Settled { state: settled.state, reason: settled.reason, order_no: settled.order_no, market_closed: false }, audited)
+                }
+                Err(TradingError::AccountChanged) => (Settled { state: OrderCommandState::Rejected, reason: Some(OrderRejectReason::AccountChanged), order_no: None, market_closed: false }, permit.into_audited()),
+                Err(_) => {
+                    let settled = settle_kis(Err(crate::kis::rest::KisError::NotAdmitted), false, orders_on());
+                    (Settled { state: settled.state, reason: settled.reason, order_no: settled.order_no, market_closed: false }, permit.into_audited())
+                }
+            },
+            kiwoom => {
+                let (result, transmitted, audited) = self.send_once(kiwoom, permit).await;
+                (settle(result, transmitted.happened(), orders_on()), audited)
+            }
         }
     }
 
-    async fn dispatch_once<R: TradingRequest<Response = OrderAck>>(&self, request: &R) -> (Result<Page<OrderAck>, KiwoomError>, Transmitted) {
+    async fn send_once(&self, outbound: Outbound, permit: crate::order_audit::SendPermit) -> (Result<Page<OrderAck>, KiwoomError>, Transmitted, Option<crate::order_audit::AuditedIntent>) {
+        match outbound {
+            Outbound::Buy(order) => self.dispatch_once(&order, permit).await,
+            Outbound::Sell(order) => self.dispatch_once(&order, permit).await,
+            Outbound::Modify(order) => self.dispatch_once(&order, permit).await,
+            Outbound::Cancel(order) => self.dispatch_once(&order, permit).await,
+            Outbound::Kis(_) => (Err(KiwoomError::NotConnected), Transmitted::default(), permit.into_audited()),
+        }
+    }
+
+    async fn dispatch_once<R: TradingRequest<Response = OrderAck>>(&self, request: &R, permit: crate::order_audit::SendPermit) -> (Result<Page<OrderAck>, KiwoomError>, Transmitted, Option<crate::order_audit::AuditedIntent>) {
         let body = serde_json::to_string(request).expect("요청 타입은 언제나 직렬화된다");
         let open = self.open.clone();
         let transmitted = Transmitted::default();
@@ -456,10 +499,11 @@ impl Trading {
             admit: Some(Arc::new(move || open.load(std::sync::atomic::Ordering::SeqCst))),
             once: Some(SendOnce { transmitted: transmitted.clone() }),
         };
-        match self.rest() {
-            Ok(rest) => (rest.call_endpoint(call, |_| true).await, transmitted),
-            Err(_) => (Err(KiwoomError::NotConnected), transmitted),
-        }
+        let result = match self.rest() {
+            Ok(rest) => rest.call_endpoint(call, |_| true).await,
+            Err(_) => Err(KiwoomError::NotConnected),
+        };
+        (result, transmitted, permit.into_audited())
     }
 
     fn info_of(&self, code: StockCode) -> Result<SymbolInfo, Stop> {
@@ -508,11 +552,11 @@ impl Trading {
                 false
             }
         };
-        if self.journal.blocking_unknown(account_ref).await? > 0 {
-            return Err(OrderRejectReason::UnknownPending.into());
-        }
         match work {
             Work::Place { code, side, quantity, pricing, venue, confirmed } => {
+                if self.journal.blocking_unknown(account_ref).await? > 0 {
+                    return Err(OrderRejectReason::UnknownPending.into());
+                }
                 if mock && *venue != Venue::Krx {
                     return Err(OrderRejectReason::MockKrxOnly.into());
                 }

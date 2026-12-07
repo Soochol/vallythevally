@@ -852,7 +852,7 @@ async fn a_failed_answer_for_a_replaced_key_ends_the_new_keys_connect_as_failed(
 }
 
 #[tokio::test]
-async fn a_rejected_saved_token_inside_the_issue_interval_ends_the_connect_as_a_wait() {
+async fn a_rejected_saved_token_inside_the_issue_interval_halts_the_connect_without_reissuing() {
     let fake = ScriptedTransport::new();
     fake.respond_with("ka10099", 200, json!({"return_code": 3, "return_msg": "인증 실패[8005:Token이 유효하지 않습니다]"}));
     let env = env();
@@ -861,7 +861,7 @@ async fn a_rejected_saved_token_inside_the_issue_interval_ends_the_connect_as_a_
     let server = spawn(&fake, &env, &[OFF]);
     server.addr().await;
     let outcome = tokio::time::timeout(Duration::from_secs(6), server.connect(false)).await.expect("연결이 끝나야 한다");
-    assert_eq!(failure(outcome).problem, Problem::IssueIntervalWait);
+    assert_eq!(failure(outcome).problem, Problem::AuthUncertain);
     assert_eq!(fake.issued(), 0);
     server.stop().await;
 }

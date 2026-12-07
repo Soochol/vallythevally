@@ -215,7 +215,7 @@ impl Journal {
     }
 
     pub async fn blocking_unknown(&self, account_ref: &str) -> Result<u64, JournalError> {
-        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM order_commands WHERE account_ref = ? AND state IN ('sending', 'unknown') AND reconciled = 0").bind(account_ref).fetch_one(self.db.read()).await?;
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM order_commands WHERE account_ref = ? AND kind IN ('buy', 'sell') AND state IN ('sending', 'unknown') AND reconciled = 0").bind(account_ref).fetch_one(self.db.read()).await?;
         Ok(count.unsigned_abs())
     }
 
@@ -227,6 +227,10 @@ impl Journal {
         self.exactly_one(sqlx::query("UPDATE order_commands SET state = 'rejected', reason = ?, updated_at = ? WHERE command_id = ? AND state = 'prepared'").bind(wire(&reason)).bind(now).bind(command_id)).await
     }
 
+    pub async fn finish_without_sending(&self, command_id: &str, state: OrderCommandState, reason: Option<OrderRejectReason>, order_no: Option<&str>, market_closed: bool, now: i64) -> Result<(), JournalError> {
+        self.exactly_one(sqlx::query("UPDATE order_commands SET state = ?, reason = ?, order_no = ?, market_closed = ?, updated_at = ? WHERE command_id = ? AND state = 'prepared'").bind(wire(&state)).bind(reason.map(|r| wire(&r))).bind(order_no).bind(i64::from(market_closed)).bind(now).bind(command_id)).await
+    }
+
     pub async fn mark_sending(&self, command_id: &str, now: i64) -> Result<(), JournalError> {
         self.exactly_one(sqlx::query("UPDATE order_commands SET state = 'sending', updated_at = ? WHERE command_id = ? AND state = 'prepared'").bind(now).bind(command_id)).await
     }
@@ -235,9 +239,34 @@ impl Journal {
         self.exactly_one(sqlx::query("UPDATE order_commands SET state = ?, reason = ?, order_no = ?, market_closed = ?, updated_at = ? WHERE command_id = ? AND state = 'sending'").bind(wire(&state)).bind(reason.map(|r| wire(&r))).bind(order_no).bind(i64::from(market_closed)).bind(now).bind(command_id)).await
     }
 
+    pub async fn mark_audit_pending(&self, command_id: &str, now: i64) -> Result<(), JournalError> {
+        let mut tx = self.db.begin_write().await?;
+        sqlx::query("INSERT INTO order_command_audit (command_id, reported, updated_at) VALUES (?, 0, ?) ON CONFLICT(command_id) DO UPDATE SET reported = 0, updated_at = excluded.updated_at").bind(command_id).bind(now).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn mark_audit_reported(&self, command_id: &str, now: i64) -> Result<(), JournalError> {
+        let mut tx = self.db.begin_write().await?;
+        sqlx::query("UPDATE order_command_audit SET reported = 1, updated_at = ? WHERE command_id = ?").bind(now).bind(command_id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn has_pending_audit_reports(&self) -> Result<bool, JournalError> {
+        let pending: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM order_command_audit a JOIN order_commands c ON c.command_id = a.command_id WHERE a.reported = 0 AND c.state NOT IN ('prepared', 'sending'))").fetch_one(self.db.read()).await?;
+        Ok(pending)
+    }
+
+    pub async fn pending_audit_reports(&self) -> Result<Vec<OrderCommand>, JournalError> {
+        let rows = sqlx::query("SELECT c.* FROM order_commands c JOIN order_command_audit a ON c.command_id = a.command_id WHERE a.reported = 0 AND c.state NOT IN ('prepared', 'sending') ORDER BY c.updated_at ASC, c.rowid ASC").fetch_all(self.db.read()).await?;
+        rows.iter().map(command_of).collect()
+    }
+
     pub async fn mark_reconciled(&self, account_ref: &str, now: i64) -> Result<u64, JournalError> {
         let mut tx = self.db.begin_write().await?;
-        let changed = sqlx::query("UPDATE order_commands SET state = 'unknown', reason = NULL, reconciled = 1, updated_at = ? WHERE account_ref = ? AND state IN ('sending', 'unknown') AND reconciled = 0").bind(now).bind(account_ref).execute(&mut *tx).await?.rows_affected();
+        sqlx::query("UPDATE order_command_audit SET reported = 0, updated_at = ? WHERE command_id IN (SELECT command_id FROM order_commands WHERE account_ref = ? AND kind IN ('buy', 'sell') AND state IN ('sending', 'unknown') AND reconciled = 0)").bind(now).bind(account_ref).execute(&mut *tx).await?;
+        let changed = sqlx::query("UPDATE order_commands SET state = 'unknown', reason = NULL, reconciled = 1, updated_at = ? WHERE account_ref = ? AND kind IN ('buy', 'sell') AND state IN ('sending', 'unknown') AND reconciled = 0").bind(now).bind(account_ref).execute(&mut *tx).await?.rows_affected();
         tx.commit().await?;
         Ok(changed)
     }

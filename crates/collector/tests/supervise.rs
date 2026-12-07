@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use collector::keys::{ActiveKey, KeyIdentity, KeyRole};
-use collector::plan::{InputSummary, KeyShare, MARKET_TYPES, PlanFile, check_plan};
-use collector::protocol::{Batch, Command, Event, KeyName, Registration, Rejection, SessionState};
+use collector::plan::{InputSummary, KeyShare, MARKET_TYPES, PlanFile, check_plan, plan_path, read_plan, write_plan};
+use collector::protocol::{Batch, Command, Event, HubTapLine, KeyName, RealType, Registration, Rejection, SessionState};
 use collector::supervise::{
     ChildMessage, ChildProcess, DaemonStatus, Injected, Inputs, KeyState, Launcher, STOCK_TYPES, Settings, Spawned, StartError, Supervisor,
     effective_plan, journal_path, load_plan,
@@ -425,6 +425,29 @@ async fn a_key_past_the_restart_limit_hands_its_share_to_the_spare_and_is_never_
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_hub_tap_report_reaches_the_key_status_and_starts_over_with_a_new_child() {
+    let world = World::start(plan_for(2, 2));
+    world.pass(30).await;
+    let quiet = world.status_of("collect-01");
+    assert_eq!((quiet.hub_connected, quiet.hub_sent, quiet.hub_dropped, quiet.hub_dropped_idle), (false, 0, 0, 0));
+
+    let child = world.launcher.only("collect-01");
+    child.emit(Event::HubTap(HubTapLine { connected: true, sent: 5, dropped: 2, dropped_idle: 9 }));
+    world.pass(1).await;
+    let reported = world.status_of("collect-01");
+    assert_eq!((reported.hub_connected, reported.hub_sent, reported.hub_dropped, reported.hub_dropped_idle), (true, 5, 2, 9));
+    let other = world.status_of("collect-02");
+    assert_eq!((other.hub_connected, other.hub_sent), (false, 0));
+
+    child.exit(1);
+    world.pass(30).await;
+    assert_eq!(world.launcher.children_of("collect-01").len(), 2);
+    let restarted = world.status_of("collect-01");
+    assert_eq!((restarted.hub_connected, restarted.hub_sent, restarted.hub_dropped, restarted.hub_dropped_idle), (false, 0, 0, 0));
+    world.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_key_that_gets_8050_is_handed_off_at_once_and_the_second_stopped_key_is_not() {
     let world = World::start_with(plan_for(3, 3), Settings::default(), |_, transport| {
         transport.refuse_8050("collect-02");
@@ -708,6 +731,58 @@ async fn a_spare_that_is_being_restarted_still_takes_the_share_and_registers_it_
     let wire: Vec<String> = spares[1].registers().iter().flat_map(Registration::wire_items).collect();
     assert_eq!(wire, ["000004_AL", "000005_AL", "000006_AL"]);
     world.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn handing_off_the_market_type_holder_rewrites_the_plan_file_atomically_and_allows_same_day_restart() {
+    let initial = plan_for(2, 3);
+    let folder = tempfile::tempdir().unwrap();
+    let data = folder.path().join("data");
+    write_plan(&data, &initial).unwrap();
+
+    let launcher = Arc::new(FakeLauncher::default());
+    let transport = FakeTransport::new();
+    transport.refuse_8050("collect-01");
+    let clock = Clock::fake(kst(KstDate::new(2026, 11, 18).unwrap(), 9, 0, 0));
+    let keys = active_keys_for(folder.path(), &initial);
+    let supervisor = Supervisor::start(
+        Inputs { plan: initial.clone(), keys, data_dir: data.clone(), settings: Settings::default() },
+        Injected { launcher: launcher.clone(), transport: transport.clone(), clock: clock.clone() },
+    )
+    .unwrap();
+    let (stop, shutdown) = watch::channel(false);
+    let task = tokio::spawn(supervisor.run(shutdown));
+    for _ in 0..60 {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+
+    let on_disk = read_plan(&data, DATE).unwrap();
+    check_plan(&on_disk).unwrap();
+    let expected = effective_plan(&initial, Some((&KeyName::parse("collect-01").unwrap(), &KeyName::parse("spare-01").unwrap())));
+    assert_eq!(on_disk, expected);
+    let spare = on_disk.keys.iter().find(|share| share.name.as_str() == "spare-01").unwrap();
+    assert!(spare.market_types.contains(&RealType::SectorIndex));
+    assert!(spare.market_types.contains(&RealType::VolatilityInterruption));
+    assert_eq!(spare.stocks, ["000001", "000002", "000003"]);
+    let giver = on_disk.keys.iter().find(|share| share.name.as_str() == "collect-01").unwrap();
+    assert!(giver.stocks.is_empty() && giver.market_types.is_empty());
+
+    let mut plan_files: Vec<String> = std::fs::read_dir(plan_path(&data, DATE).parent().unwrap())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    plan_files.sort();
+    assert_eq!(plan_files, [format!("{DATE}.events.jsonl"), format!("{DATE}.json")]);
+
+    let _ = stop.send(true);
+    task.await.unwrap();
+
+    let reloaded = load_plan(&data, DATE).unwrap();
+    let restarted = Supervisor::start(
+        Inputs { plan: reloaded, keys: active_keys_for(folder.path(), &initial), data_dir: data, settings: Settings::default() },
+        Injected { launcher: Arc::new(FakeLauncher::default()), transport, clock },
+    );
+    assert!(restarted.is_ok(), "인계 뒤 같은 날 재시작은 기록된 역할 교환을 받아들여야 한다: {:?}", restarted.err());
 }
 
 #[tokio::test(start_paused = true)]

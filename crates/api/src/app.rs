@@ -23,6 +23,7 @@ use std::sync::Arc;
 const SESSION_TOKEN_LENGTH: usize = 43;
 const LOGIN_COOKIE_SECONDS: u32 = 600;
 const BODY_LIMIT: usize = 4096;
+const CONNECTOR_TOKEN_MAX: usize = 256;
 
 pub(crate) struct AppState {
     pub(crate) store: Store,
@@ -37,6 +38,7 @@ pub(crate) struct AppState {
     pub(crate) vault_reads: crate::vault_blob::VaultReads,
     pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
     pub(crate) assist: crate::script_assist::Assist,
+    connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
     reads: Option<Arc<shared_reads::Reads>>,
 }
 
@@ -84,14 +86,15 @@ pub struct Extras {
     pub gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
     pub shutdown: tokio::sync::watch::Receiver<bool>,
     pub assist: crate::script_assist::Assist,
+    pub connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
 }
 
 pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, reads: Option<Arc<shared_reads::Reads>>, gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>, shutdown: tokio::sync::watch::Receiver<bool>) -> Router {
-    router_with_assist(config, store, signer, clock, Extras { reads, gateway, shutdown, assist: crate::script_assist::Assist::disabled() })
+    router_with_assist(config, store, signer, clock, Extras { reads, gateway, shutdown, assist: crate::script_assist::Assist::disabled(), connector: None })
 }
 
 pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras) -> Router {
-    let Extras { reads, gateway, shutdown, assist } = extras;
+    let Extras { reads, gateway, shutdown, assist, connector } = extras;
     let reads_router = reads.as_ref().map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
     let state = Arc::new(AppState {
@@ -107,6 +110,7 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         vault_reads: crate::vault_blob::VaultReads::default(),
         shutdown,
         assist,
+        connector,
         reads,
     });
     crate::script_assist::spawn_sweeper(&state);
@@ -117,6 +121,7 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         .route("/v1/session/{provider}/start", get(start_login))
         .route("/v1/auth/{provider}/callback", get(callback))
         .route("/v1/session", get(current_session))
+        .route("/v1/session/connector", post(connector_session))
         .route("/v1/session/logout", post(logout))
         .route("/v1/account", delete(delete_account))
         .route("/v1/device-key", post(bind_device_key))
@@ -127,8 +132,11 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         .route("/internal/v1/audit", post(gateway_audit))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
         .merge(crate::documents::routes())
-        .merge(crate::accumulate::routes())
+        .merge(crate::accumulate::routes().layer(axum::middleware::from_fn_with_state(state.clone(), accumulate_lease_gate)))
         .merge(crate::internal_orders::routes())
+        .merge(crate::gateway_drain::routes())
+        .merge(crate::key_owner::routes())
+        .merge(crate::orders_user::routes())
         .merge(crate::vault_blob::routes())
         .merge(crate::heatmap_catalog::routes())
         .merge(crate::script_assist::routes())
@@ -140,6 +148,14 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         Some(reads) => reads.method_not_allowed_fallback(|| async { server::shared_reads::method_not_allowed() }).layer(axum::middleware::map_response(no_store)).merge(app),
         None => app,
     }
+}
+
+async fn accumulate_lease_gate(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let grants_lease = request.method() == axum::http::Method::PUT && request.uri().path() == "/v1/accumulate/lease";
+    if grants_lease && state.config.accumulate == crate::settings::ScheduledRuns::Off {
+        return ApiError::accumulate_off().into_response();
+    }
+    next.run(request).await
 }
 
 async fn signed_in(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -275,10 +291,46 @@ impl AppState {
         response
     }
 
+    pub(crate) fn vault_preflight(&self, headers: &HeaderMap, allowed_method: &'static str) -> Response {
+        let Some(vault) = self.config.vault_origin.as_deref() else {
+            return ApiError::method_not_allowed().into_response();
+        };
+        if headers.get(ORIGIN).and_then(|value| value.to_str().ok()) != Some(vault) {
+            return ApiError::forbidden().into_response();
+        }
+        let requested_method = headers.get(header::ACCESS_CONTROL_REQUEST_METHOD).and_then(|value| value.to_str().ok());
+        if requested_method.is_some_and(|method| !method.eq_ignore_ascii_case(allowed_method)) {
+            return ApiError::method_not_allowed().into_response();
+        }
+        let mut response = self.vault_cors(headers, StatusCode::NO_CONTENT.into_response());
+        let out = response.headers_mut();
+        out.insert(header::ACCESS_CONTROL_ALLOW_METHODS, HeaderValue::from_static(allowed_method));
+        out.insert(header::ACCESS_CONTROL_ALLOW_HEADERS, HeaderValue::from_static("content-type"));
+        out.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("600"));
+        out.insert(header::VARY, HeaderValue::from_static("Origin, Access-Control-Request-Method, Access-Control-Request-Headers"));
+        response
+    }
+
     pub(crate) fn require_internal(&self, headers: &HeaderMap) -> Result<(), ApiError> {
         let Some(expected) = self.config.internal_token.as_ref() else { return Err(ApiError::not_found()) };
         if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), expected.expose()) {
             return Err(ApiError::unauthorized());
+        }
+        Ok(())
+    }
+
+    fn is_vault_origin(&self, origin: &str) -> bool {
+        self.config.vault_origin.as_deref() == Some(origin)
+    }
+
+    fn require_json_content_type(headers: &HeaderMap) -> Result<(), ApiError> {
+        let is_json = headers
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("application/json"));
+        if !is_json {
+            return Err(ApiError::unsupported_media_type());
         }
         Ok(())
     }
@@ -288,13 +340,25 @@ impl AppState {
         if !same_origin {
             return Err(ApiError::forbidden());
         }
-        let is_json = headers
-            .get(CONTENT_TYPE)
+        Self::require_json_content_type(headers)
+    }
+
+    pub(crate) fn require_app_or_vault_origin_json(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        let allowed = headers
+            .get(ORIGIN)
             .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.split(';').next())
-            .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("application/json"));
-        if !is_json {
-            return Err(ApiError::unsupported_media_type());
+            .is_some_and(|origin| origin == self.config.public_url.origin() || self.is_vault_origin(origin));
+        if !allowed {
+            return Err(ApiError::forbidden());
+        }
+        Self::require_json_content_type(headers)
+    }
+
+    pub(crate) fn require_optional_app_or_vault_origin(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        let Some(raw) = headers.get(ORIGIN) else { return Ok(()) };
+        let allowed = raw.to_str().ok().is_some_and(|origin| origin == self.config.public_url.origin() || self.is_vault_origin(origin));
+        if !allowed {
+            return Err(ApiError::forbidden());
         }
         Ok(())
     }
@@ -398,6 +462,40 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
     Ok(with_cookie(response, &clear))
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ConnectorSession {
+    session_token: String,
+    cookie_name: &'static str,
+    device_key_bound: bool,
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let token = value.strip_prefix("Bearer ")?.trim();
+    (!token.is_empty() && token.len() <= CONNECTOR_TOKEN_MAX).then_some(token)
+}
+
+async fn connector_session(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
+    let verifier = state.connector.as_ref().ok_or_else(ApiError::not_found)?;
+    let token = bearer_token(&headers).ok_or_else(ApiError::unauthorized)?;
+    let identity = verifier.verify(token).await.map_err(|failure| match failure {
+        crate::connector::ConnectorFailure::Rejected => ApiError::unauthorized(),
+        crate::connector::ConnectorFailure::Unavailable => ApiError::connector_unavailable(),
+    })?;
+    let now = state.clock.now_secs();
+    let account = match state.store.account_for_identity(identity.provider, &identity.subject, now, state.config.max_accounts).await? {
+        AccountSlot::Existing(account) | AccountSlot::Created(account) => account,
+        AccountSlot::Full => return Err(ApiError::account_limit()),
+    };
+    let session = random_string(32);
+    state.store.insert_session(&session, account, now).await?;
+    state.store.append_audit(account, state.clock.now_ms(), None, AuditEvent::Login { provider: identity.provider }).await?;
+    tracing::info!(provider = identity.provider.as_str(), account = %account.to_base64url(), "앱 로그인 교환");
+    let body = ConnectorSession { session_token: session, cookie_name: state.session_cookie_name, device_key_bound: false };
+    Ok(([(CACHE_CONTROL, "no-store")], Json(body)).into_response())
+}
+
 fn view(state: &AppState, record: &SessionRecord) -> SessionView {
     SessionView {
         account: record.account,
@@ -449,7 +547,7 @@ async fn gateway_audit(State(state): Shared, headers: HeaderMap, body: Bytes) ->
     if !record.from_gateway() {
         return Err(ApiError::invalid_request("게이트웨이가 남기는 감사 사건이 아닙니다"));
     }
-    state.store.append_audit(record.account, record.at_ms, record.device_key, record.event).await?;
+    state.store.record_gateway_audit(record.account, record.at_ms, record.device_key, record.event).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -482,6 +580,9 @@ async fn issue_ticket(State(state): Shared, headers: HeaderMap, body: Bytes) -> 
     state.require_same_origin_json(&headers)?;
     let (token, record) = state.session(&headers).await?;
     let request: TicketRequest = parse_body(&body)?;
+    if request.audience == Audience::Gw && state.config.gateway_tickets == crate::config::GatewayTickets::Off {
+        return Err(ApiError::gateway_off());
+    }
     let device_key = record.device_key.ok_or_else(ApiError::device_key_required)?;
     let now_ms = state.clock.now_ms();
     check_signed_at(request.signed_at_ms, now_ms).map_err(|_| ApiError::stale_signature())?;

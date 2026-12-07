@@ -1,12 +1,11 @@
 use crate::plan::{KeyShare, PlanFile};
 use crate::protocol::{KeyName, RealType, Registration, RegistrationError};
 
-pub const STOCK_TYPES: [RealType; 8] = [
+pub const STOCK_TYPES: [RealType; 7] = [
     RealType::Trade,
     RealType::OrderBook,
     RealType::ProgramTrade,
     RealType::BrokerFlow,
-    RealType::VolatilityInterruption,
     RealType::ExpectedTrade,
     RealType::AfterHoursOrderBook,
     RealType::StockInfo,
@@ -19,7 +18,7 @@ pub fn registrations_of(share: &KeyShare, id_prefix: &str) -> Result<Vec<Registr
     }
     for market_type in &share.market_types {
         let items = match market_type {
-            RealType::MarketHours => vec![String::new()],
+            RealType::MarketHours | RealType::VolatilityInterruption => vec![String::new()],
             RealType::SectorIndex | RealType::SectorBreadth => {
                 if share.sector_codes.is_empty() {
                     continue;

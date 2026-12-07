@@ -1,0 +1,1 @@
+ALTER TABLE accounts ADD COLUMN order_version BIGINT NOT NULL DEFAULT 0;

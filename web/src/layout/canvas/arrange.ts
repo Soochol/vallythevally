@@ -25,6 +25,7 @@ export const DEFAULT_WINDOW_SIZE: Readonly<Record<WindowKind, Size>> = Object.fr
   similar: { w: 420, h: 520 },
   index_intraday: { w: 480, h: 280 },
   investors: { w: 640, h: 480 },
+  portfolio: { w: 720, h: 520 },
 });
 
 const sameSpot = (a: Rect, b: Rect): boolean => Math.abs(a.x - b.x) < 1 && Math.abs(a.y - b.y) < 1;

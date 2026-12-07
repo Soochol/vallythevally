@@ -12,31 +12,7 @@ use crate::account::{AccountServerUrl, ProviderSubject};
 use crate::api::KiwoomEnvironment;
 use crate::kiwoom::wire::parse_kst_datetime;
 
-/// Debug와 Display 모두 "[가림]"만 낸다. 값은 `expose()`로만 꺼낸다(§11.3).
-#[derive(Clone, PartialEq, Eq)]
-pub struct Secret<T>(T);
-
-impl<T> Secret<T> {
-    pub fn new(v: T) -> Self {
-        Secret(v)
-    }
-
-    pub fn expose(&self) -> &T {
-        &self.0
-    }
-}
-
-impl<T> fmt::Debug for Secret<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[가림]")
-    }
-}
-
-impl<T> fmt::Display for Secret<T> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("[가림]")
-    }
-}
+pub use kiwoom_core::secret::Secret;
 
 #[derive(Debug, Clone)]
 pub struct KiwoomCredentials {
@@ -63,6 +39,7 @@ pub const KIWOOM_BASE_URL: &str = "https://api.kiwoom.com";
 pub const KIWOOM_WS_URL: &str = "wss://api.kiwoom.com:10000/api/dostk/websocket";
 pub const KIWOOM_MOCK_BASE_URL: &str = "https://mockapi.kiwoom.com";
 pub const KIWOOM_MOCK_WS_URL: &str = "wss://mockapi.kiwoom.com:10000/api/dostk/websocket";
+pub const DEFAULT_API_URL: &str = "https://tikk.trading";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError(pub String);
@@ -203,6 +180,7 @@ const KNOWN_KEYS: &[&str] = &[
     "VALLY_KIWOOM_THEMES_DIR",
     "VALLY_WHALES_DIR",
     "VALLY_ACCOUNT_SERVER_URL",
+    "VALLY_API_URL",
     "VALLY_ACCOUNT_STATE_PATH",
     "VALLY_COLLECTOR_SOCKET",
     "VALLY_COLLECTOR_ADMINS",
@@ -238,6 +216,7 @@ pub struct Config {
     pub kis_token_path: Option<PathBuf>,
     /// 시험용. 서버 시계가 이 KST 시각에서 시작해 실제 시간만큼 흐른다. 실제 키움 주소와 함께 주면 시작하지 않는다.
     pub clock_start: Option<KstTime>,
+    pub engine_token_host: bool,
     pub lock_path: PathBuf,
     pub token_path: PathBuf,
     pub kiwoom_key_path: PathBuf,
@@ -265,6 +244,7 @@ pub struct Config {
     pub kiwoom_themes_dir: PathBuf,
     pub whales_dir: PathBuf,
     pub account_server_url: Option<AccountServerUrl>,
+    pub order_audit_url: Option<AccountServerUrl>,
     pub account_state_path: Option<PathBuf>,
     pub collector_socket: Option<PathBuf>,
     pub collector_admins: Vec<ProviderSubject>,
@@ -528,6 +508,11 @@ impl Config {
         if mock && account_server_url.is_some() {
             return Err(ConfigError("VALLY_KIWOOM_ENV=mock이면 VALLY_ACCOUNT_SERVER_URL을 쓰지 않습니다. 셋업 동기화가 실전과 모의의 레이아웃·설정을 한 문서로 합칩니다".into()));
         }
+        let order_audit_url = match url("VALLY_API_URL") {
+            Some(value) => Some(AccountServerUrl::parse(&value).map_err(|e| ConfigError(format!("VALLY_API_URL: {e}")))?),
+            None if account_server_url.is_some() && clock_start.is_none() => Some(AccountServerUrl::parse(DEFAULT_API_URL).expect("기본 API 주소는 유효한 HTTPS 출처다")),
+            None => None,
+        };
         let account_state_path = match (vars.get("VALLY_ACCOUNT_STATE_PATH"), &account_server_url) {
             (Some(p), _) => Some(PathBuf::from(p)),
             (None, Some(_)) => Some(default_account()?),
@@ -574,6 +559,11 @@ impl Config {
             kis_ws_url,
             kis_token_path: None,
             clock_start,
+            engine_token_host: match vars.get("VALLY_ENGINE_TOKEN").map(String::as_str) {
+                None | Some("on") => true,
+                Some("off") => false,
+                Some(other) => return Err(ConfigError(format!("VALLY_ENGINE_TOKEN은 on이나 off입니다: {other}"))),
+            },
             lock_path: match vars.get("VALLY_LOCK_PATH") {
                 Some(p) => PathBuf::from(p),
                 None => state_default(default_lock())?,
@@ -608,6 +598,7 @@ impl Config {
             },
             screener_snapshot_stale_limit: screener_snapshot_stale_limit(&vars)?,
             account_server_url,
+            order_audit_url,
             account_state_path,
             collector_socket,
             collector_admins,
@@ -1213,6 +1204,22 @@ mod tests {
     }
 
     #[test]
+    fn the_engine_owns_tokens_unless_switched_off() {
+        let base = [("VALLY_KIWOOM_APP_KEY", KEY), ("VALLY_KIWOOM_APP_SECRET", SECRET)];
+        let start = |extra: Option<&str>| {
+            let mut pairs = base.to_vec();
+            if let Some(value) = extra {
+                pairs.push(("VALLY_ENGINE_TOKEN", value));
+            }
+            Config::from_vars(vars(&pairs), vars(&REAL), lock, token, key, account)
+        };
+        assert!(start(None).unwrap().0.engine_token_host);
+        assert!(start(Some("on")).unwrap().0.engine_token_host);
+        assert!(!start(Some("off")).unwrap().0.engine_token_host);
+        assert!(start(Some("maybe")).is_err());
+    }
+
+    #[test]
     fn screener_mode_defaults_to_writer_and_accepts_copy() {
         let mode = |value: Option<&str>| {
             let mut pairs = vec![("VALLY_KIWOOM_APP_KEY", KEY), ("VALLY_KIWOOM_APP_SECRET", SECRET)];
@@ -1399,6 +1406,30 @@ mod tests {
         let error = start(&[("VALLY_COLLECTOR_ADMINS", "google:1234")]).expect_err("소켓 없이 허용 목록만").to_string();
         assert!(error.contains("VALLY_COLLECTOR_SOCKET"), "{error}");
         assert!(start(&[socket]).is_ok(), "소켓만 있고 허용 목록이 비어도 시작한다(꺼짐)");
+    }
+
+    #[test]
+    fn the_order_audit_api_uses_the_build_default_when_linked_and_only_https_or_loopback() {
+        let start = |pairs: &[(&str, &str)]| Config::from_vars(vars(&[]), vars(pairs), lock, token, key, account).map(|(config, _)| config.order_audit_url.map(|url| url.as_str().to_owned()));
+        assert_eq!(start(&[]).unwrap(), None, "계정이 연결되지 않으면 주문 기록 주소를 기본으로 넣지 않는다");
+        assert_eq!(start(&[("VALLY_API_URL", "")]).unwrap(), None);
+        assert_eq!(start(&[("VALLY_ACCOUNT_SERVER_URL", "https://account.example.com")]).unwrap().as_deref(), Some(DEFAULT_API_URL), "계정이 연결되고 주소가 없으면 빌드 기본값을 쓴다");
+        assert_eq!(
+            start(&[
+                ("VALLY_ACCOUNT_SERVER_URL", "http://127.0.0.1:8090"),
+                ("VALLY_CLOCK_START", "20261106203000"),
+                ("VALLY_KIWOOM_BASE_URL", "http://127.0.0.1:1"),
+                ("VALLY_KIWOOM_WS_URL", "ws://127.0.0.1:1"),
+            ])
+            .unwrap(),
+            None,
+            "시험 시계에서는 주소가 비어 있을 때 운영 기본값을 부르지 않는다"
+        );
+        assert_eq!(start(&[("VALLY_API_URL", "https://api.example.com/")]).unwrap().as_deref(), Some("https://api.example.com"));
+        for bad in ["http://api.example.com", "https://api.example.com/v1", "api.example.com"] {
+            let error = start(&[("VALLY_API_URL", bad)]).expect_err(bad).to_string();
+            assert!(error.contains("VALLY_API_URL"), "{error}");
+        }
     }
 
     #[test]

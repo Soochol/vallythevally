@@ -1,0 +1,41 @@
+import type { Broker } from "../api/generated/contract/Broker";
+import { KIWOOM_PORTAL_STEPS, KIWOOM_PORTAL_URL } from "./kiwoomPortal";
+
+export interface BrokerGuide {
+  readonly name: string;
+  readonly shortName: string;
+  readonly keyLabelPrefix: string;
+  readonly portalUrl: string;
+  readonly keyIssue: string;
+  readonly ipSteps: readonly string[];
+  readonly accountNote: string;
+  readonly placementNote: string;
+}
+
+export const BROKER_GUIDE: Record<Broker, BrokerGuide> = {
+  kiwoom: {
+    name: "키움증권",
+    shortName: "키움",
+    keyLabelPrefix: "키움",
+    portalUrl: KIWOOM_PORTAL_URL,
+    keyIssue: "앱키와 시크릿은 키움 Open API 포털의 앱 관리에서 받습니다.",
+    ipSteps: KIWOOM_PORTAL_STEPS,
+    accountNote: "키움은 계좌 하나에 앱키 하나입니다. 실시간 종목 자리는 계좌마다 198개이고, 자리를 늘리려면 키움 계좌를 더 만들고 그 계좌의 키를 등록하세요.",
+    placementNote: "이 브라우저에서 키움에 직접 연결해 시세를 받고 주문합니다.",
+  },
+  kis: {
+    name: "한국투자증권",
+    shortName: "한국투자",
+    keyLabelPrefix: "한투",
+    portalUrl: "https://apiportal.koreainvestment.com",
+    keyIssue: "앱키와 시크릿은 KIS Developers 포털의 서비스 신청에서 받습니다. 계좌번호(8-2자리)와 HTS ID도 함께 확인해 두세요.",
+    ipSteps: [
+      "KIS Developers 포털에 로그인합니다.",
+      "앱키 발급 화면에서 허용 IP(IP 제한) 항목을 엽니다.",
+      "위에서 확인한 IP를 추가하고 저장합니다.",
+      "이 화면으로 돌아와 확인 칸을 체크합니다.",
+    ],
+    accountNote: "한국투자 키도 계좌마다 따로 등록합니다. 계좌번호(8-2자리)를 함께 넣어야 계좌 목록에 나옵니다.",
+    placementNote: "웹에서는 시세와 조회만 쓸 수 있고, 이 계좌는 데스크톱 앱에서 주문할 수 있습니다.",
+  },
+};

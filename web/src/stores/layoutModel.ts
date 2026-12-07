@@ -127,7 +127,7 @@ export function normalizeInvestorView(view: InvestorView | null | undefined): In
 
 export type TapeMatrixWindowState = { id: WindowId; link: LinkColor | null; kind: "tape_matrix"; symbols?: SymbolCode[]; cols?: TapeMatrixCols; depth?: TapeMatrixDepth; show?: TapeMatrixShow };
 export type OtherWindowState =
-  | { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "whale" }
+  | { id: WindowId; link: LinkColor | null; kind: "indicators" | "scanner" | "themes" | "whale" | "portfolio" }
   | WatchlistWindowState
   | ScreenerWindowState
   | PinnableWindowState

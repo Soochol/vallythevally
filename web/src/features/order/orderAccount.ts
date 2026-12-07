@@ -2,7 +2,13 @@ import type { Broker } from "../../api/generated/Broker";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import type { OrdersState } from "../../api/generated/OrdersState";
 import type { OrdersStatus } from "../../api/generated/OrdersStatus";
+import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
+import { readDirectEnabled } from "../../feed/direct/config";
 import { BROKERS } from "../system-settings/brokers";
+
+export const ORDER_LOCK_TEXT = "이 계좌는 데스크톱 앱에서 주문할 수 있습니다";
+
+export const webOrderLocked = (broker: Broker): boolean => readDirectEnabled() && BROKER_PROFILE[broker].placement.web === "app_only";
 
 export const FALLBACK_NOTICE = "고른 계좌가 꺼져 시세 키 계좌로 돌아갑니다";
 export const MANAGE_ACCOUNTS_TEXT = "시스템 설정에서 계좌 관리";

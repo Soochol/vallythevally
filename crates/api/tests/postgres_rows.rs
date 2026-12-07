@@ -20,6 +20,47 @@ async fn corrupt_postgres_rows_surface_as_errors_instead_of_disappearing() {
 }
 
 #[tokio::test]
+async fn a_gateway_audit_whose_chain_append_fails_leaves_no_mirrored_order_row() {
+    use contract::audit::AuditEvent;
+    use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderPrice, OrderSide, OrderVenue};
+    let (store, url) = common::fresh_store_with_url().await;
+    let Some(url) = url else { return };
+    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "mirror", 1, 10).await.unwrap() else { panic!() };
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    sqlx::query("UPDATE accounts SET audit_head = $1 WHERE id = $2").bind([1u8; 3].as_slice()).bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
+    let command = OrderCommand::Place { target: BrokerAccountRef { broker: contract::Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: contract::SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
+    let event = AuditEvent::OrderIntent { idempotency_key: IdempotencyKey::parse("gateway-intent-0000001").unwrap(), command };
+    assert!(store.record_gateway_audit(account, 20, None, event).await.is_err());
+    assert_eq!(store.order_rows_of(account).await.unwrap(), 0, "감사 사슬 기록이 실패하면 미러 행도 남지 않는다");
+}
+
+#[tokio::test]
+async fn a_send_start_mark_waits_for_the_account_lock_and_sees_a_close_made_under_it() {
+    use api::store::{NewOrderIntent, OrderSendStartOutcome};
+    use contract::audit::OrderAuditOrigin;
+    use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderPrice, OrderSide, OrderVenue};
+    let (store, url) = common::fresh_store_with_url().await;
+    let Some(url) = url else { return };
+    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "send-lock", 1, 10).await.unwrap() else { panic!() };
+    let command = OrderCommand::Place { target: BrokerAccountRef { broker: contract::Broker::Kiwoom, broker_account: BrokerAccountNo::parse("12345678").unwrap() }, symbol: contract::SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
+    let key = IdempotencyKey::parse("send-lock-order-000001").unwrap();
+    store.record_order_intent(account, None, NewOrderIntent { key: key.clone(), command, origin: OrderAuditOrigin::Web }, 20).await.unwrap();
+    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let mut closing = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE").bind(account.as_bytes().as_slice()).execute(&mut *closing).await.unwrap();
+    let mut marking = tokio::spawn({
+        let (store, key) = (store.clone(), key.clone());
+        async move { store.mark_order_send_started(account, &key, 30).await.unwrap() }
+    });
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(300), &mut marking).await.is_err(), "표시는 계좌 행 잠금을 기다린다");
+    sqlx::query("UPDATE order_intents SET result = '{\"result\":\"duplicate\"}', settled_at_ms = 25 WHERE account_id = $1").bind(account.as_bytes().as_slice()).execute(&mut *closing).await.unwrap();
+    closing.commit().await.unwrap();
+    assert_eq!(marking.await.unwrap(), OrderSendStartOutcome::Closed);
+    let marked: Option<i64> = sqlx::query_scalar("SELECT send_started_at_ms FROM order_intents WHERE account_id = $1").bind(account.as_bytes().as_slice()).fetch_one(&pool).await.unwrap();
+    assert_eq!(marked, None);
+}
+
+#[tokio::test]
 async fn concurrent_first_vault_uploads_write_once_and_the_rest_conflict_with_the_winner() {
     use api::store::VaultBlobWrite;
     use contract::vault_blob::{VaultBlob, VaultKdf};

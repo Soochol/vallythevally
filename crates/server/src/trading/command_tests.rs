@@ -163,9 +163,11 @@ async fn unknown_blocks_new_writes_until_reconciled() {
     assert_eq!(unknown["state"], "unknown");
     *f.mode.lock().unwrap() = WriteMode::Accept;
     refused(&f, buy("cmd-blocked-01", 1, 71_000), "unknown_pending").await;
-    let (_, cancel) = order(&f.app, CANCEL, json!({"commandId": "cmd-blocked-02", "orderNo": "0012345"})).await;
-    assert_eq!((cancel["state"].clone(), cancel["reason"].clone()), (json!("rejected"), json!("unknown_pending")), "취소도 막는다");
-    assert_eq!(writes(&f).len(), 1);
+    let (_, modify) = order(&f.app, MODIFY, json!({"commandId": "cmd-blocked-03", "orderNo": "0012345", "price": 71_100})).await;
+    assert_eq!(modify["state"], "accepted", "정정은 결과 모름 울타리에 막히지 않는다: {modify}");
+    let (_, cancel) = order(&f.app, CANCEL, json!({"commandId": "cmd-blocked-02", "orderNo": "0012346"})).await;
+    assert_eq!(cancel["state"], "accepted", "취소는 결과 모름 울타리에 막히지 않는다: {cancel}");
+    assert_eq!(writes(&f).len(), 3);
     let (_, list) = get(&f.app, "/api/trading/commands").await;
     assert_eq!(list["blocked"], true);
 

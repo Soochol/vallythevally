@@ -13,6 +13,14 @@ import { REMOVE_ORDERS_NOTE } from "./orderUse";
 
 export const KEY_LIST_REFRESH_MS = 5000;
 
+export const RECONNECT_NOTICE = "이 키를 다시 연결해 주세요. 다시 연결은 10분에 한 번 할 수 있어요.";
+
+export function reconnectNotice(key: KiwoomKey, now: number): string | null {
+  if (key.blocked !== "tokenRejected") return null;
+  const remaining = key.reconnectAt === null ? 0 : Math.max(0, Math.ceil(key.reconnectAt - now));
+  return remaining > 0 ? `${RECONNECT_NOTICE} ${formatRemaining(remaining)} 뒤에 다시 연결할 수 있어요.` : RECONNECT_NOTICE;
+}
+
 export function shortReason(link: KiwoomLinkStatus, now: number, broker: Broker = "kiwoom"): string | null {
   if (link.state === "connecting" && link.step === "issueInterval") return waiting("발급 간격 대기", link, now);
   if (link.state !== "failed") return null;
@@ -52,7 +60,14 @@ function waiting(label: string, link: KiwoomLinkStatus, now: number): string {
 
 export const brokersShown = (list: KiwoomKeyList): Broker[] => brokerOrder().filter((broker) => broker === "kiwoom" || brokerKeys(list, broker).length > 0);
 
-export const hasKeyError = (key: KiwoomKey): boolean => key.link.state === "failed";
+export const hasKeyError = (key: KiwoomKey): boolean => !key.disabled && key.link.state === "failed";
+
+export function keyReason(key: KiwoomKey, now: number): string | null {
+  if (key.disabled) return "이 PC에서 쓰지 않음";
+  if (key.blocked === "tokenRejected") return "다시 연결 필요";
+  if (key.blocked === "ipNotRegistered") return "이 PC의 IP 등록 필요";
+  return shortReason(key.link, now, key.broker);
+}
 
 export function menuDotTone(market: KiwoomLinkStatus | null, keys: readonly KiwoomKey[] | undefined): ConnectionTone {
   const tone = linkDotTone(market);
@@ -63,7 +78,8 @@ export function menuDotTone(market: KiwoomLinkStatus | null, keys: readonly Kiwo
 export const marketKeyOf = (keys: readonly KiwoomKey[]): KiwoomKey | undefined => keys.find((key) => key.market);
 
 export function nextMarketKey(keys: readonly KiwoomKey[], removing: KiwoomKey): KiwoomKey | undefined {
-  return keys.find((key) => key.keyId !== removing.keyId);
+  const usable = keys.filter((key) => key.keyId !== removing.keyId && !key.disabled && key.blocked === null);
+  return usable.find((key) => key.broker === "kiwoom") ?? usable[0];
 }
 
 export interface ConfirmText {
@@ -71,9 +87,11 @@ export interface ConfirmText {
   readonly detail: readonly string[];
 }
 
-export function marketChangeText(alias: string, from: Broker | null = null, to: Broker | null = null): ConfirmText {
-  const note = from !== null && to !== null && from !== to ? BROKERS[to].sourceNote : null;
-  return { title: `시세를 ‘${alias}’에서 받습니다`, detail: ["열린 차트·호가·체결을 새로 받습니다", "주문 계좌는 바뀌지 않습니다", ...(note === null ? [] : [note])] };
+export function disableText(key: KiwoomKey): ConfirmText {
+  return {
+    title: `‘${key.alias}’ 키를 이 PC에서 쓰지 않습니다`,
+    detail: ["이 키로는 시세·주문·쌓기를 하지 않고 연결을 닫습니다", ...(key.market ? ["시세 키입니다. 쓸 수 있는 다음 키로 시세를 옮깁니다"] : []), "이 PC에만 적용되고 설정 동기화에는 들어가지 않습니다"],
+  };
 }
 
 export function removeText(keys: readonly KiwoomKey[], removing: KiwoomKey, ordersInUse = false): ConfirmText {
@@ -86,19 +104,6 @@ function removeConsequences(keys: readonly KiwoomKey[], removing: KiwoomKey): st
   if (!next) return ["시세 키입니다. 지우면 키가 없어 시세를 받지 못합니다"];
   const switched = next.broker !== removing.broker ? BROKERS[next.broker].sourceNote : null;
   return [`시세 키입니다. 지우면 시세를 ‘${next.alias}’에서 받습니다`, ...(switched ? [switched] : [])];
-}
-
-export interface PickerOption {
-  readonly value: string;
-  readonly label: string;
-  readonly hint: string;
-  readonly group: string;
-}
-
-export function pickerOption(key: KiwoomKey, now: number): PickerOption {
-  const reason = shortReason(key.link, now, key.broker);
-  const tail = key.appKeyTail ? `••••${key.appKeyTail}` : null;
-  return { value: key.keyId, label: key.alias, hint: [tail, reason ?? linkStateText(key.link)].filter((part) => part !== null).join(" · "), group: BROKERS[key.broker].name };
 }
 
 export const reasonTone = (link: KiwoomLinkStatus): "danger" | "warning" => (linkDotTone(link) === "red" ? "danger" : "warning");

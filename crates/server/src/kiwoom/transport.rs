@@ -1,6 +1,5 @@
 //! HTTP 한 번 보내기. 대기열(`rest`)은 이 trait만 안다. 테스트는 가짜 전송을 쓴다.
 
-use std::time::Duration;
 
 use futures::future::BoxFuture;
 
@@ -26,51 +25,11 @@ pub struct HttpResponse {
     pub body: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Stage {
-    Connect,
-    AwaitResponse,
-    ReadBody,
-}
+pub use kiwoom_core::transport::{SEND_TIMEOUT, Stage, TransportError};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TransportError {
-    pub stage: Stage,
-    pub timed_out: bool,
-}
-
-pub const SEND_TIMEOUT: Duration = Duration::from_secs(15);
-
-impl Stage {
-    pub fn label(self) -> &'static str {
-        match self {
-            Stage::Connect => "연결",
-            Stage::AwaitResponse => "응답 대기",
-            Stage::ReadBody => "본문 수신",
-        }
-    }
-}
-
-impl TransportError {
-    pub fn refused() -> Self {
-        TransportError { stage: Stage::Connect, timed_out: false }
-    }
-
-    fn of(stage: Stage, e: &reqwest::Error) -> Self {
-        let stage = if e.is_connect() { Stage::Connect } else { stage };
-        TransportError { stage, timed_out: e.is_timeout() }
-    }
-}
-
-impl std::fmt::Display for TransportError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let stage = self.stage.label();
-        if self.timed_out {
-            write!(f, "{stage} 단계에서 {}초 시간 초과", SEND_TIMEOUT.as_secs())
-        } else {
-            write!(f, "{stage} 단계에서 실패")
-        }
-    }
+fn transport_failure(stage: Stage, e: &reqwest::Error) -> TransportError {
+    let stage = if e.is_connect() { Stage::Connect } else { stage };
+    TransportError { stage, timed_out: e.is_timeout() }
 }
 
 pub trait Transport: Send + Sync + 'static {
@@ -105,7 +64,7 @@ impl Transport for ReqwestTransport {
             builder = builder.header("cont-yn", "Y").header("next-key", cont.as_str());
         }
         Box::pin(async move {
-            let resp = builder.send().await.map_err(|e| TransportError::of(Stage::AwaitResponse, &e))?;
+            let resp = builder.send().await.map_err(|e| transport_failure(Stage::AwaitResponse, &e))?;
             let status = resp.status().as_u16();
             let header = |name: &str| resp.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("").to_owned();
             let next_key = (header("cont-yn") == "Y").then(|| header("next-key"));
@@ -113,7 +72,7 @@ impl Transport for ReqwestTransport {
             if status == 429 && !retry_after.is_empty() {
                 tracing::warn!(api_id = api_id.as_str(), retry_after, "키움이 429 응답에 Retry-After를 보냈습니다");
             }
-            let body = resp.text().await.map_err(|e| TransportError::of(Stage::ReadBody, &e))?;
+            let body = resp.text().await.map_err(|e| transport_failure(Stage::ReadBody, &e))?;
             Ok(HttpResponse { status, next_key, body })
         })
     }

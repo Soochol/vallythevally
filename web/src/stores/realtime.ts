@@ -3,14 +3,19 @@ import { type Connection, MarketSocket, sameOriginWsUrl } from "../api/socket";
 import { fetchQuotePages } from "../api/userData";
 import { receiveCollectorDaemon } from "../features/collector-board/alerts";
 import { readFeedHubUrl } from "../feed/config";
-import { hubBarRoute, hubFeedRoute } from "../feed/legacy";
+import { readDirectEnabled } from "../feed/direct/config";
+import { serverPastBars } from "../feed/direct/pastBars";
+import { directBarRoute, directFeedRoute } from "../feed/router";
+import { type BarRoute, type FeedRoute, hubBarRoute, hubFeedRoute } from "../feed/legacy";
 import { hubWatchRoute } from "../feed/quotes";
-import { startHubFeed } from "../feed/start";
+import { startEnginePort, startHubFeed, type DirectRuntime } from "../feed/start";
 import { hubViRoute } from "../feed/vi";
 import { hubWhaleRoute } from "../feed/whale";
 import type { AccountStatus } from "../api/generated/AccountStatus";
 import type { ServerModeKind } from "../api/generated/ServerModeKind";
 import type { HubFeed } from "../feed/client";
+import type { DirectEngine } from "../feed/router";
+import { readVaultLocation } from "../vault-client/config";
 import { barRouteWithFallback, feedRouteWithFallback, restBarRoute, restFeedRoute, restWatchRoute } from "../public-mode/restFeeds";
 import { serverNow, useServerClock } from "./serverClock";
 import { receiveAccountPush, useAccountStore } from "./account";
@@ -77,6 +82,35 @@ export function bindPublicWhaleRoute(
   });
 }
 
+export function installPublicMarketRoutes(
+  socket: Pick<MarketSocket, "routeFeeds" | "routeBars">,
+  fallback: { readonly feeds: FeedRoute; readonly bars: BarRoute },
+  direct: DirectEngine | null,
+): void {
+  socket.routeBars(direct ? directBarRoute(direct, fallback.bars, serverPastBars) : fallback.bars);
+  socket.routeFeeds(direct ? directFeedRoute(direct, fallback.feeds) : fallback.feeds);
+}
+
+export function bindEnginePort(runtime: Pick<DirectRuntime, "start" | "stop">, account: AccountStatusSource): () => void {
+  let on = false;
+  const apply = (status: AccountStatus | null) => {
+    const next = status?.state === "signed_in";
+    if (next === on) return;
+    on = next;
+    if (next) runtime.start();
+    else runtime.stop();
+  };
+  apply(account.getState().status);
+  const stop = account.subscribe((state) => apply(state.status));
+  return () => {
+    stop();
+    if (on) runtime.stop();
+    on = false;
+  };
+}
+
+let directRuntime: DirectRuntime | null = null;
+let stopEnginePortGate: (() => void) | null = null;
 let stopPublicViGate: (() => void) | null = null;
 let stopPublicWhaleGate: (() => void) | null = null;
 
@@ -85,9 +119,14 @@ export function startRealtime(mode: ServerModeKind): void {
   stopPublicViGate = null;
   stopPublicWhaleGate?.();
   stopPublicWhaleGate = null;
+  stopEnginePortGate?.();
+  stopEnginePortGate = null;
   if (mode === "local") return marketSocket.start();
-  marketSocket.routeBars(barRouteWithFallback(hubBars, restBarRoute()));
-  marketSocket.routeFeeds(feedRouteWithFallback(hubFeeds, restFeedRoute()));
+  const vault = readDirectEnabled() ? readVaultLocation() : null;
+  if (vault !== null) directRuntime ??= startEnginePort(vault, () => serverNow(useServerClock.getState().serverTimeOrigin));
+  const direct = vault !== null ? directRuntime : null;
+  installPublicMarketRoutes(marketSocket, { feeds: feedRouteWithFallback(hubFeeds, restFeedRoute()), bars: barRouteWithFallback(hubBars, restBarRoute()) }, direct?.engine ?? null);
+  if (direct) stopEnginePortGate = bindEnginePort(direct, useAccountStore);
   const restWatch = restWatchRoute();
   marketSocket.routeWatch(hubFeed ? hubWatchRoute(hubFeed, restWatch) : restWatch);
   marketSocket.serveWithoutSocket(Math.floor(serverNow(useServerClock.getState().serverTimeOrigin) / 1000));

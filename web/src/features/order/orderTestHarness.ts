@@ -203,6 +203,7 @@ export function setupOrderEnv(opts: {
   const keys: KiwoomKeyList = {
     keys: [],
     limit: 5,
+    ipHalt: null,
     keyFileProblem: null,
   };
 

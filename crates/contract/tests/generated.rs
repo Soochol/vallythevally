@@ -9,6 +9,8 @@ use contract::envelope::*;
 use contract::feed::*;
 use contract::gateway::*;
 use contract::heatmap_catalog::*;
+use contract::orders_user::{OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpen, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
+use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerBeat, KeyOwnerBeatReply, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerState, KeyOwnerView};
 use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
 use contract::session::{ApiErrorBody, LoginProvider, SessionView};
@@ -183,6 +185,33 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<VenueSet>(),
         generated::<TradingCapabilities>(),
         generated::<BrokerProfile>(),
+        generated::<KeyOwnerFingerprint>(),
+        generated::<KeyOwnerHolder>(),
+        generated::<KeyOwnerPlace>(),
+        generated::<KeyOwnerClaim>(),
+        generated::<KeyOwnerState>(),
+        generated::<KeyOwnerClaimed>(),
+        generated::<KeyOwnerErrorCode>(),
+        generated::<KeyOwnerConflict>(),
+        generated::<KeyOwnerBeat>(),
+        generated::<KeyOwnerBeatReply>(),
+        generated::<KeyOwnerView>(),
+        generated::<KeyOwnerChange>(),
+        generated::<OrderAuditOrigin>(),
+        generated::<OrderIntentKind>(),
+        generated::<OrderIntentRequest>(),
+        generated::<OrderIntentState>(),
+        generated::<OrderIntentReply>(),
+        generated::<OrderAuditResultRequest>(),
+        generated::<OrderIntentOpen>(),
+        generated::<OrderIntentOpenList>(),
+        generated::<OrderSendStartRequest>(),
+        generated::<OrderLedgerSnapshot>(),
+        generated::<OrderLedgerResult>(),
+        generated::<OrderLedgerView>(),
+        generated::<OrderIntentLedgerReply>(),
+        generated::<OrderResultLedgerReply>(),
+        generated::<OrderLedgerRefusal>(),
     ]
 }
 
@@ -209,6 +238,23 @@ fn the_broker_profile_data_module_matches_the_committed_file() {
     }
     let head = git(&["show", "HEAD:web/src/api/generated/brokerProfiles.ts"]);
     assert_eq!(text, head, "brokerProfiles.ts가 커밋된 것과 다릅니다. cargo test로 다시 만들고 함께 커밋하세요");
+}
+
+#[test]
+fn the_order_no_limit_module_matches_the_committed_file() {
+    let text = order_no_limit_module();
+    let path = repo_root().join("web/src/api/generated/orderNoLimit.ts");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+        std::fs::write(&path, &text).expect("orderNoLimit.ts를 쓸 수 없습니다");
+    }
+    let head = git(&["show", "HEAD:web/src/api/generated/orderNoLimit.ts"]);
+    assert_eq!(text, head, "orderNoLimit.ts가 커밋된 것과 다릅니다. cargo test로 다시 만들고 함께 커밋하세요");
+}
+
+#[test]
+fn order_numbers_stop_at_the_one_shared_limit() {
+    assert!(OrderNo::parse(&"1".repeat(ORDER_NO_MAX_BYTES)).is_ok());
+    assert!(OrderNo::parse(&"1".repeat(ORDER_NO_MAX_BYTES + 1)).is_err());
 }
 
 fn field_names(declaration: &str) -> Vec<String> {
@@ -248,6 +294,10 @@ fn client_requests_have_no_account_identifier_field() {
         BrokerKey::decl(),
         BrokerToken::decl(),
         HeatmapCatalogPublish::decl(),
+        KeyOwnerClaim::decl(),
+        KeyOwnerBeat::decl(),
+        OrderIntentRequest::decl(),
+        OrderAuditResultRequest::decl(),
     ];
     let forbidden = ["account", "accountId", "account_id", "tenant", "tenantId", "user", "userId", "owner"];
     for declaration in requests {
