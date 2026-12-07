@@ -10,9 +10,11 @@ export interface PlacedLabel {
 }
 
 export interface RrgSeriesMarkProps {
+  id: string;
   series: MarketOverviewRrgSeries;
   projected: readonly Point2D[];
   isActive: boolean;
+  isFocusVisible: boolean;
   placed: PlacedLabel | undefined;
 }
 
@@ -25,9 +27,11 @@ function shortDate(date: string): string {
 }
 
 export const RrgSeriesMark = memo(function RrgSeriesMark({
+  id,
   series,
   projected,
   isActive,
+  isFocusVisible,
   placed,
 }: RrgSeriesMarkProps) {
   const head = projected.at(-1);
@@ -38,14 +42,15 @@ export const RrgSeriesMark = memo(function RrgSeriesMark({
   const pastPoints = projected.slice(0, -1);
   const pastCount = pastPoints.length;
   const radiusScale = isActive ? 1.35 : 1;
-  const label = placed;
 
   return (
     <g
+      id={id}
       className="mk-rrg-series"
       data-code={series.code}
       data-quadrant={series.quadrant}
       data-active={isActive ? "true" : "false"}
+      data-focus-visible={isFocusVisible ? "true" : undefined}
       tabIndex={0}
       role="button"
       aria-label={`${series.name} ${rrgQuadrantLabel(series.quadrant)} ${signedRate(series.changeRate)}`}
@@ -117,13 +122,13 @@ export const RrgSeriesMark = memo(function RrgSeriesMark({
             </text>
           );
         })}
-      {label !== undefined && (
+      {placed !== undefined && (
         <text
           className="mk-rrg-node-label"
           data-active={isActive ? "true" : "false"}
-          x={label.x}
-          y={label.y}
-          textAnchor={label.anchor}
+          x={placed.x}
+          y={placed.y}
+          textAnchor={placed.anchor}
         >
           {series.name}
         </text>

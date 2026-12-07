@@ -14,7 +14,7 @@ use server::api::Market;
 use server::clock::{Clock, kst};
 use server::history::{DataKind, HistoryWriter, Series, SeriesRead};
 use server::kiwoom::wire::WON_PER_MILLION_U64;
-use server::market_overview::sector_taxonomy::tracked_sector_codes;
+use server::sector_taxonomy::tracked_sector_codes;
 use tokio::sync::watch;
 
 use crate::support::{
@@ -443,5 +443,80 @@ async fn sector_daily_pagination_stops_at_one_page_for_60d_and_at_20d_when_page_
             panic!("expected history for 013");
         };
         assert_eq!(rows.len(), 20);
+    }
+}
+
+#[tokio::test]
+async fn multi_day_recovery_fills_sectors_before_sealing_past_day_and_blocks_seal_on_past_day_sector_failure() {
+    let day1 = d(2026, 11, 5);
+    let day2 = d(2026, 11, 6);
+    let clock = Clock::frozen(kst(day2, 21, 0, 0));
+
+    {
+        let (tx, mut shutdown) = watch::channel(false);
+        let rig = TestRig::new(
+            SyntheticState {
+                stock_codes: vec!["005930".to_owned()],
+                trading_days: vec![day1, day2],
+                on_call: Some(std::sync::Arc::new(move |api_id, body, _| {
+                    if api_id == "ka20006" && body["base_dt"].as_str() == Some("20261106") {
+                        let _ = tx.send(true);
+                    }
+                })),
+                ..SyntheticState::default()
+            },
+            clock.clone(),
+            2,
+        );
+        let calendar = load_test_calendar(&rig.data_dir).await;
+        let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+        writer.record_unsealed_floors(&[(DataKind::Daily, day1)]).await.unwrap();
+        let client = HistoryClient::new(rig.socket.clone());
+        let ctx = FetchContext::new(&client, &clock, 12);
+        let universe = to_universe_stocks(&[("005930", false)]);
+        let mut retry = NightlyRetryState::default();
+
+        let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: day2 };
+        let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
+        assert_eq!(outcome, NightlyOutcome::Shutdown);
+
+        let reader = writer.reader();
+        let seals = reader.seals().await.unwrap();
+        assert_eq!(seals.get(&DataKind::Daily), Some(&day1), "day1 must seal after completing all sectors");
+        for code in sector_index_codes() {
+            let SeriesRead::History { rows, .. } = reader.daily_bars(Feed::Index(code), day1, day1).await.unwrap() else {
+                panic!("past day {day1} sealed without sector {code:?}");
+            };
+            assert_eq!(rows.len(), 1, "missing day1 bar for sector {code:?}");
+            assert_eq!(rows[0].day, day1);
+        }
+    }
+
+    {
+        let rig = TestRig::new(
+            SyntheticState {
+                stock_codes: vec!["005930".to_owned()],
+                trading_days: vec![day1, day2],
+                fail_rules: vec![("ka20006".to_owned(), Some("013".to_owned()))],
+                ..SyntheticState::default()
+            },
+            clock.clone(),
+            2,
+        );
+        let calendar = load_test_calendar(&rig.data_dir).await;
+        let writer = HistoryWriter::open(&rig.db_path).await.unwrap();
+        writer.record_unsealed_floors(&[(DataKind::Daily, day1)]).await.unwrap();
+        let client = HistoryClient::new(rig.socket.clone());
+        let ctx = FetchContext::new(&client, &clock, 12);
+        let universe = to_universe_stocks(&[("005930", false)]);
+        let mut retry = NightlyRetryState::default();
+        let (_tx, mut shutdown) = watch::channel(false);
+
+        let scope = NightlyScope { calendar: &calendar, universe: &universe, latest_closed_day: day2 };
+        let outcome = run_nightly_pass(&writer, &ctx, scope, &mut retry, &mut shutdown, |_| {}).await.unwrap();
+        assert!(matches!(outcome, NightlyOutcome::Done { last_error: Some(_), .. }), "{outcome:?}");
+
+        let seals = writer.reader().seals().await.unwrap();
+        assert_eq!(seals.get(&DataKind::Daily), None, "sector failure on past day1 must prevent sealing day1");
     }
 }

@@ -1,12 +1,13 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use domain::{Feed, IndexCode, KstDate, Venue};
+use domain::{Feed, IndexCode, KstDate, Ohlcv, Price, Venue, Volume};
 
 use super::super::codec::synthetic_tick_day;
 use super::super::{
     AdjustmentRatio, BasisPoints, CreditDay, DailyBar, DataKind, FillBound, ForeignHoldingDay, HistoryError,
-    InvestorDay, InvestorFlows, InvestorSide, InvestorUnit, MinuteDay, MinuteVenue, ProgramDay, Series, SeriesRead,
+    IndexDailyBarSummary, IndexDailyLoad, InvestorDay, InvestorFlows, InvestorSide, InvestorUnit, MinuteDay,
+    MinuteVenue, ProgramDay, Series, SeriesRead,
 };
 use super::{code, d, ohlcv, open_temp_writer, sample_minute_day};
 
@@ -501,4 +502,90 @@ async fn reader_raw_inspection_helpers_bypass_seals_and_pending_adjustments() {
         vec![Venue::Combined, Venue::Krx, Venue::Nxt]
     );
     assert_eq!(reader.stored_venues(code("000660")).await.unwrap(), Vec::new());
+}
+
+#[tokio::test]
+async fn index_daily_closes_if_changed_returns_domain_prices_named_summary_and_detects_in_place_updates() {
+    let (_dir, _path, writer) = open_temp_writer().await;
+    let reader = writer.reader();
+
+    let day1 = d(2026, 11, 5);
+    let day2 = d(2026, 11, 6);
+    let sector = IndexCode::parse("013").unwrap();
+    let codes = [IndexCode::KOSPI, sector];
+
+    let bar = |day: KstDate, centi: u64| DailyBar {
+        day,
+        ohlcv: Ohlcv::try_new(
+            Price::from_centi(centi).unwrap(),
+            Price::from_centi(centi).unwrap(),
+            Price::from_centi(centi).unwrap(),
+            Price::from_centi(centi).unwrap(),
+            Volume(1_000),
+        )
+        .unwrap(),
+        traded_won: None,
+    };
+    writer
+        .put_daily_bars_and_extend(
+            Feed::Index(IndexCode::KOSPI),
+            &[bar(day1, 250_000), bar(day2, 251_000)],
+            FillBound { filled_from: day1, earliest: None },
+        )
+        .await
+        .unwrap();
+    writer
+        .put_daily_bars_and_extend(
+            Feed::Index(sector),
+            &[bar(day1, 100_000), bar(day2, 102_500)],
+            FillBound { filled_from: day1, earliest: None },
+        )
+        .await
+        .unwrap();
+    writer.advance_seal(DataKind::Daily, day2).await.unwrap();
+
+    let IndexDailyLoad::Loaded { fingerprint: fp1, by_code } = reader
+        .index_daily_closes_if_changed(&codes, 30, None)
+        .await
+        .unwrap()
+    else {
+        panic!("cold read must load closes");
+    };
+    assert_eq!(fp1.sealed_through, Some(day2));
+    assert_eq!(
+        by_code.get(&sector).unwrap(),
+        &vec![(day1, Price::from_centi(100_000).unwrap()), (day2, Price::from_centi(102_500).unwrap())]
+    );
+    assert_eq!(
+        fp1.bar_summary,
+        vec![
+            IndexDailyBarSummary { code: IndexCode::KOSPI, count: 2, latest_day: Some(day2), close_centi_sum: 501_000 },
+            IndexDailyBarSummary { code: sector, count: 2, latest_day: Some(day2), close_centi_sum: 202_500 },
+        ]
+    );
+
+    let unchanged = reader
+        .index_daily_closes_if_changed(&codes, 30, Some(&fp1))
+        .await
+        .unwrap();
+    assert!(matches!(unchanged, IndexDailyLoad::Unchanged));
+
+    writer
+        .put_daily_bars_and_extend(
+            Feed::Index(sector),
+            &[bar(day2, 103_000)],
+            FillBound { filled_from: day1, earliest: None },
+        )
+        .await
+        .unwrap();
+
+    let IndexDailyLoad::Loaded { fingerprint: fp2, by_code: updated } = reader
+        .index_daily_closes_if_changed(&codes, 30, Some(&fp1))
+        .await
+        .unwrap()
+    else {
+        panic!("in-place bar update must reload");
+    };
+    assert_eq!(updated.get(&sector).unwrap()[1], (day2, Price::from_centi(103_000).unwrap()));
+    assert_eq!(fp2.bar_summary[1].close_centi_sum, 203_000);
 }

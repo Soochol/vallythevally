@@ -299,8 +299,7 @@ test("활성 계열은 SVG 맨 위에 그려져 겹친 점을 눌러도 가로�
   await expect(svg).toHaveAttribute("data-has-active", "true");
   await expect(rrg.locator('.mk-rrg-chip[data-code="301"]')).toHaveAttribute("aria-pressed", "true");
 
-  const lastCodeInSvg = await svg.locator(".mk-rrg-series").last().getAttribute("data-code");
-  expect(lastCodeInSvg).toBe("301");
+  await expect(svg.locator(".mk-rrg-active-overlay")).toHaveAttribute("data-code", "301");
 
   const hitBox = await svg.locator('.mk-rrg-series[data-code="301"] .mk-rrg-hit').boundingBox();
   expect(hitBox).not.toBeNull();
@@ -315,4 +314,52 @@ test("활성 계열은 SVG 맨 위에 그려져 겹친 점을 눌러도 가로�
   await expect(svg).toHaveAttribute("data-has-active", "false");
   await expect(rrg.locator(".mk-rrg-series")).toHaveCount(1);
   await expect(rrg.locator('.mk-rrg-series[data-code="303"]')).toBeVisible();
+});
+
+test("RRG SVG 궤적은 Tab과 Shift+Tab으로 모든 계열을 순서대로 왕복하며 포커스 트랩 없이 빠져나온다", async ({
+  page,
+}) => {
+  await page.goto("/market");
+  const rrg = await revealRrg(page);
+  const svg = rrg.locator(".mk-rrg-svg");
+  const expectedCodes = await svg.locator(".mk-rrg-series").evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute("data-code")!),
+  );
+  expect(expectedCodes.length).toBe(4);
+
+  const focusedCode = () =>
+    page.evaluate(() => {
+      const el = document.activeElement;
+      if (!el?.classList.contains("mk-rrg-series")) return null;
+      return el.getAttribute("data-code");
+    });
+
+  await svg.locator(`.mk-rrg-series[data-code="${expectedCodes[0]}"]`).focus();
+  const forwardVisited: string[] = [];
+  for (let idx = 0; idx < expectedCodes.length; idx += 1) {
+    const current = await focusedCode();
+    expect(current).toBe(expectedCodes[idx]);
+    forwardVisited.push(current!);
+    if (idx === 1) {
+      await page.keyboard.press("Enter");
+      await expect(rrg.locator(`.mk-rrg-chip[data-code="${expectedCodes[1]}"]`)).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    }
+    await page.keyboard.press("Tab");
+  }
+  expect(forwardVisited).toEqual(expectedCodes);
+  expect(await focusedCode()).toBeNull();
+
+  const backwardVisited: string[] = [];
+  for (let idx = expectedCodes.length - 1; idx >= 0; idx -= 1) {
+    await page.keyboard.press("Shift+Tab");
+    const current = await focusedCode();
+    expect(current).toBe(expectedCodes[idx]);
+    backwardVisited.push(current!);
+  }
+  expect(backwardVisited).toEqual([...expectedCodes].reverse());
+  await page.keyboard.press("Shift+Tab");
+  expect(await focusedCode()).toBeNull();
 });

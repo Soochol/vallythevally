@@ -30,7 +30,7 @@ use server::market_overview::disclosures::{build_disclosure_radar, classify_repo
 use server::market_overview::pro::{ProInputs, derive_pro_card};
 use server::market_overview::rrg::{classify_quadrant, rrg_trajectory_of};
 use server::market_overview::sector_rrg::{SectorDailyCloses, build_sector_rrg_series};
-use server::market_overview::sector_taxonomy::tracked_sector_codes;
+use server::sector_taxonomy::tracked_sector_codes;
 use server::market_overview::session_dna::{active_window_at, build_session_dna};
 use server::market_overview::{
     MarketOverviewBreadth, MarketOverviewContext, MarketOverviewDisclosureCategory, MarketOverviewIndex, MarketOverviewIndexCard,

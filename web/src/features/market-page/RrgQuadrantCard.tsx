@@ -1,6 +1,7 @@
 import {
   memo,
   useCallback,
+  useId,
   useMemo,
   useState,
   type FocusEvent,
@@ -143,7 +144,9 @@ function RrgPlot({
   seriesList: readonly MarketOverviewRrgSeries[];
   externalPin: RrgPinRequest | null;
 }) {
+  const seriesIdPrefix = `rrg-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
+  const [focusVisibleCode, setFocusVisibleCode] = useState<string | null>(null);
   const [localPin, setLocalPin] = useState<{ code: string | null; afterSeq: number }>({ code: null, afterSeq: 0 });
   const [localFilter, setLocalFilter] = useState<{ value: QuadrantFilter; afterSeq: number }>({ value: "all", afterSeq: 0 });
   const [userTrailLimit, setUserTrailLimit] = useState<RrgTrailLimit | null>(null);
@@ -277,17 +280,6 @@ function RrgPlot({
     return { trailEntries: trails, restDots: rest };
   }, [projectedEntries, trailCodes]);
 
-  const activeSeriesCode = activeSeries?.code ?? null;
-  const orderedTrailEntries = useMemo(() => {
-    if (activeSeriesCode === null) return trailEntries;
-    const activeIndex = trailEntries.findIndex((entry) => entry.series.code === activeSeriesCode);
-    if (activeIndex < 0 || activeIndex === trailEntries.length - 1) return trailEntries;
-    const ordered = trailEntries.slice();
-    const [active] = ordered.splice(activeIndex, 1);
-    ordered.push(active!);
-    return ordered;
-  }, [trailEntries, activeSeriesCode]);
-
   const togglePin = useCallback(
     (code: string) => {
       setLocalPin((current) => {
@@ -323,7 +315,11 @@ function RrgPlot({
 
   const handleFocus = useCallback((event: FocusEvent<SVGSVGElement | HTMLUListElement>) => {
     const code = codeFromTarget(event.target);
-    if (code !== null) setHoveredCode(code);
+    if (code !== null) {
+      setHoveredCode(code);
+      const visible = event.target instanceof Element && event.target.matches(":focus-visible");
+      setFocusVisibleCode(visible ? code : null);
+    }
   }, []);
 
   const handleBlur = useCallback((event: FocusEvent<SVGSVGElement | HTMLUListElement>) => {
@@ -335,6 +331,7 @@ function RrgPlot({
         : null;
     if (related === null) {
       setHoveredCode((current) => (current === leaving ? null : current));
+      setFocusVisibleCode((current) => (current === leaving ? null : current));
     }
   }, []);
 
@@ -448,7 +445,7 @@ function RrgPlot({
 
           <RrgRestDots dots={restDots} />
 
-          {orderedTrailEntries.map(({ series, projected, head }) => {
+          {trailEntries.map(({ series, projected, head }) => {
             const isActive = activeSeries.code === series.code;
             const placed =
               labelPositions.get(series.code) ??
@@ -456,13 +453,23 @@ function RrgPlot({
             return (
               <RrgSeriesMark
                 key={series.code}
+                id={`${seriesIdPrefix}-${series.code}`}
                 series={series}
                 projected={projected}
                 isActive={isActive}
+                isFocusVisible={focusVisibleCode === series.code}
                 placed={placed}
               />
             );
           })}
+          {activeCode !== null && trailCodes.has(activeCode) && (
+            <use
+              className="mk-rrg-active-overlay"
+              href={`#${seriesIdPrefix}-${activeCode}`}
+              data-code={activeCode}
+              aria-hidden="true"
+            />
+          )}
         </svg>
       </div>
 
