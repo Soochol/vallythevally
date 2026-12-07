@@ -121,6 +121,8 @@ export function sendStartVerdictOf({ status, body }: Answer): SendStartVerdict {
   return "unreachable";
 }
 
+export const LEDGER_PART_ATTEMPTS = 3;
+
 export const ledgerPath = (keys: readonly string[] = []): string => {
   const asked = [...new Set(keys)];
   return asked.length === 0 ? "/v1/orders/ledger" : `/v1/orders/ledger?results=${asked.map(encodeURIComponent).join(",")}`;
@@ -175,13 +177,13 @@ export class HttpOrderAudit implements OrderAudit {
     if (asked.length <= LEDGER_RESULT_KEYS_MAX) return this.ledgerPart(asked);
     const parts: string[][] = [];
     for (let start = 0; start < asked.length; start += LEDGER_RESULT_KEYS_MAX) parts.push(asked.slice(start, start + LEDGER_RESULT_KEYS_MAX));
-    const views = await Promise.all(parts.map((part) => this.ledgerPart(part)));
-    let newest: OrderLedgerView | null = null;
-    for (const view of views) {
-      if (view === null) return null;
-      if (newest === null || view.version > newest.version) newest = view;
+    for (let attempt = 0; attempt < LEDGER_PART_ATTEMPTS; attempt += 1) {
+      const views = await Promise.all(parts.map((part) => this.ledgerPart(part)));
+      const first = views[0];
+      if (first === null || first === undefined || views.some((view) => view === null)) return null;
+      if (views.every((view) => view!.version === first.version)) return { ...first, results: views.flatMap((view) => view!.results) };
     }
-    return newest === null ? null : { ...newest, results: views.flatMap((view) => view?.results ?? []) };
+    return null;
   }
 
   private async ledgerPart(keys: readonly string[]): Promise<OrderLedgerView | null> {

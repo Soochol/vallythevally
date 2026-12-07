@@ -4,7 +4,7 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
-import { confirmByUser, HttpOrderAudit, intentVerdictOf, LEDGER_RESULT_KEYS_MAX, ledgerPath, resultText, resultVerdictOf, userResolutionResult, type ResultVerdict } from "./orderAudit";
+import { confirmByUser, HttpOrderAudit, intentVerdictOf, LEDGER_PART_ATTEMPTS, LEDGER_RESULT_KEYS_MAX, ledgerPath, resultText, resultVerdictOf, userResolutionResult, type ResultVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
 import { ORDER_WINDOW_MS } from "./orderLedger";
 import { INTENT_TIMEOUT_MS, MARK_TIMEOUT_MS } from "./orderBudget";
@@ -123,8 +123,7 @@ describe("ledger reads", () => {
     expect(ledgerPath(["a b", "a b"])).toBe("/v1/orders/ledger?results=a%20b");
   });
 
-  test("F103 more keys than the server takes are asked in several reads and merged, never cut", async () => {
-    const keys = Array.from({ length: LEDGER_RESULT_KEYS_MAX + 8 }, (_, i) => `order-key-${String(i).padStart(10, "0")}`);
+  const splitAudit = (versionOf: (read: number) => number) => {
     const clock = new FakeClock();
     const seen: string[] = [];
     const audit = new HttpOrderAudit({
@@ -132,18 +131,38 @@ describe("ledger reads", () => {
       fetch: async (url) => {
         seen.push(url);
         const asked = new URL(url).searchParams.get("results")?.split(",") ?? [];
-        const version = seen.length === 1 ? 4 : 5;
+        const version = versionOf(seen.length);
         const body = { version, open: [], claimed: [String(version).padStart(7, "0")], results: asked.map((key) => ({ idempotencyKey: key, result: { result: "refused", code: "not_connected" } })) };
         return { status: asked.length > LEDGER_RESULT_KEYS_MAX ? 400 : 200, text: async () => JSON.stringify(body) };
       },
       setTimer: clock.setTimer,
       clearTimer: clock.clearTimer,
     });
-    const view = await audit.ledger(keys);
+    return { audit, seen };
+  };
+  const manyKeys = Array.from({ length: LEDGER_RESULT_KEYS_MAX + 8 }, (_, i) => `order-key-${String(i).padStart(10, "0")}`);
+
+  test("F103 more keys than the server takes are asked in several reads and merged, never cut", async () => {
+    const { audit, seen } = splitAudit(() => 5);
+    const view = await audit.ledger(manyKeys);
     expect(seen).toHaveLength(2);
-    expect(view?.results.map((row) => row.idempotencyKey).sort()).toEqual([...keys].sort());
+    expect(view?.results.map((row) => row.idempotencyKey).sort()).toEqual([...manyKeys].sort());
     expect(view?.version).toBe(5);
     expect(view?.claimed).toEqual(["0000005"]);
+  });
+
+  test("F110 split reads that answer different versions are asked again whole until one version answers them all", async () => {
+    const { audit, seen } = splitAudit((read) => (read <= 2 ? read + 3 : 6));
+    const view = await audit.ledger(manyKeys);
+    expect(seen).toHaveLength(4);
+    expect(view?.version).toBe(6);
+    expect(view?.results).toHaveLength(manyKeys.length);
+  });
+
+  test("F110 split reads that never agree on a version give no ledger after a bounded number of rounds", async () => {
+    const { audit, seen } = splitAudit((read) => read);
+    expect(await audit.ledger(manyKeys)).toBeNull();
+    expect(seen).toHaveLength(2 * LEDGER_PART_ATTEMPTS);
   });
 
   test("F103 the fake server refuses more keys than the server takes", async () => {

@@ -1,6 +1,6 @@
 import { STAGE_SHOW_AFTER_MS } from "../features/order/orderStage";
 import { nextRevealMs, recheckedKeys, useUnresolvedStore, type UnresolvedState } from "../features/order/unresolved";
-import { HttpOrderAudit, type OrderAudit } from "../vault/engine/orderAudit";
+import { HttpOrderAudit, LEDGER_RESULT_KEYS_MAX, type OrderAudit } from "../vault/engine/orderAudit";
 import { LEDGER_POLL_MS } from "../vault/engine/orderBudget";
 import type { OrderLedgerSnapshot } from "../api/generated/contract/OrderLedgerSnapshot";
 import type { DeskEvent } from "../vault/engine/types";
@@ -54,7 +54,7 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
   let reading: Promise<void> | null = null;
   let asked: string[] = [];
   let recheckDue = false;
-  let recheckRetry = false;
+  let readRetry = false;
   const pending = new Set<string>();
   let pollTimer: unknown = null;
   let revealTimer: unknown = null;
@@ -63,9 +63,9 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
     if (stopped) return;
     const state = store.getState();
     if (pollTimer !== null) deps.clearTimer(pollTimer);
-    pollTimer = showsOpenLines(state) || recheckRetry ? deps.setTimer(() => {
+    pollTimer = showsOpenLines(state) || readRetry ? deps.setTimer(() => {
       pollTimer = null;
-      recheckRetry = false;
+      readRetry = false;
       void refresh();
     }, LEDGER_POLL_MS) : null;
     if (revealTimer !== null) deps.clearTimer(revealTimer);
@@ -108,7 +108,7 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
     recheckDue = false;
     const run = (async () => {
       const view = await deps.audit.ledger(wanted);
-      if (view === null && rechecking) recheckRetry = true;
+      if (view === null && (rechecking || wanted.length > LEDGER_RESULT_KEYS_MAX)) readRetry = true;
       if (view === null || stopped) return;
       const state = store.getState();
       for (const { idempotencyKey, result } of view.results) state.close(idempotencyKey, result);
