@@ -276,13 +276,33 @@ async fn next_source_state(socket: &mut tokio_tungstenite::WebSocketStream<tokio
     }
 }
 
+struct WorkDir(std::path::PathBuf);
+
+impl WorkDir {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn socket_work_dir(name: &str) -> WorkDir {
+    let dir = std::path::Path::new("/tmp").join(format!("fh{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("hub-tap-v1")).unwrap();
+    assert!(dir.join("hub-tap-v1").join("live-1.sock").as_os_str().len() < 108, "소켓 경로가 너무 길다");
+    WorkDir(dir)
+}
+
 #[tokio::test]
 async fn a_frame_from_the_collector_socket_reaches_a_subscriber_and_link_state_reaches_late_subscribers() {
     use tokio::io::AsyncWriteExt;
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("t").join("e2e");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("hub-tap-v1")).unwrap();
-    let listener = tokio::net::UnixListener::bind(dir.join("hub-tap-v1").join("live-1.sock")).unwrap();
+    let dir = socket_work_dir("e2e");
+    let listener = tokio::net::UnixListener::bind(dir.path().join("hub-tap-v1").join("live-1.sock")).unwrap();
 
     let (ingest_events, ingest_rx) = mpsc::channel(64);
     let (demand_tx, mut demand_rx) = mpsc::channel::<HubDemand>(64);
@@ -290,7 +310,7 @@ async fn a_frame_from_the_collector_socket_reaches_a_subscriber_and_link_state_r
     let plan = TapPlan { keys: vec![TapKeyPlan { name: KeyName("live-1".to_owned()), stocks: vec![SymbolCode::parse("005930").unwrap()], carries_index: true, carries_vi: true }] };
     let (_plan_tx, plan_rx) = watch::channel(Arc::new(plan));
     let start = KstTime::from_kst_civil(KstDate::new(2026, 12, 7).unwrap(), TimeOfDay::hms(9, 30, 0).unwrap());
-    let (commands, _tap) = spawn_tap(TapConfig::new(dir.clone()), Clock::fake(start), plan_rx, ingest_events);
+    let (commands, _tap) = spawn_tap(TapConfig::new(dir.path().to_path_buf()), Clock::fake(start), plan_rx, ingest_events);
     tokio::spawn(async move {
         while let Some(demand) = demand_rx.recv().await {
             if commands.send(IngestCommand::Demand(demand)).await.is_err() {
