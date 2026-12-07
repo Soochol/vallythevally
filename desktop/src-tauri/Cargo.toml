@@ -14,6 +14,7 @@ tauri-build = { version = "=2.7.6", features = [] }
 
 [dependencies]
 tauri = { version = "=2.12.7", features = [] }
+tauri-plugin-opener = "=2.7.3"
 tauri-plugin-single-instance = "=2.5.5"
 tauri-plugin-updater = "=2.14.1"
 serde = { version = "1", features = ["derive"] }
@@ -25,8 +26,9 @@ tauri = { version = "=2.12.7", features = ["test"] }
 minisign = "=0.10.0"
 base64 = "0.23"
 
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0.2"
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+[target.'cfg(target_os = "windows")'.dependencies]
+webview2-com = "0.39.1"
+windows-core = "0.62.2"

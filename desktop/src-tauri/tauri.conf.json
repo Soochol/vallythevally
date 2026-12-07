@@ -14,7 +14,8 @@
         "title": "vally",
         "width": 1440,
         "height": 900,
-        "zoomHotkeysEnabled": true
+        "zoomHotkeysEnabled": true,
+        "create": false
       }
     ],
     "security": {

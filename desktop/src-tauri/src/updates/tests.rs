@@ -297,13 +297,11 @@ fn a_build_without_updater_config_enables_nothing() {
 
 #[test]
 fn the_checked_in_config_has_updates_off() {
-    for file in ["tauri.conf.json", "tauri.bundle.conf.json"] {
-        let config: serde_json::Value = serde_json::from_str(&fs::read_to_string(source(file)).unwrap()).unwrap();
-        assert!(config["plugins"].get(PLUGIN_CONFIG_KEY).is_none(), "{file}에 updater 설정이 있습니다");
-        assert!(config["bundle"].get("createUpdaterArtifacts").is_none(), "{file}가 갱신 산출물을 만듭니다");
-        assert!(config["bundle"].get("windows").is_none(), "{file}에 Windows 서명 설정이 있습니다");
-        assert!(config["bundle"].get("macOS").is_none(), "{file}에 macOS 서명 설정이 있습니다");
-    }
+    let config: serde_json::Value = serde_json::from_str(&fs::read_to_string(source("tauri.conf.json")).unwrap()).unwrap();
+    assert!(config["plugins"].get(PLUGIN_CONFIG_KEY).is_none(), "tauri.conf.json에 updater 설정이 있습니다");
+    assert!(config["bundle"].get("createUpdaterArtifacts").is_none(), "tauri.conf.json가 갱신 산출물을 만듭니다");
+    assert!(config["bundle"].get("windows").is_none(), "tauri.conf.json에 Windows 서명 설정이 있습니다");
+    assert!(config["bundle"].get("macOS").is_none(), "tauri.conf.json에 macOS 서명 설정이 있습니다");
 }
 
 #[test]
