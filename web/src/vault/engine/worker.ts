@@ -58,12 +58,14 @@ const service = new EngineService({
   onVaultChange,
   startEngine: async (bytes, endpoints, onEvent, hooks): Promise<RunningEngine> => {
     await init({ module_or_path: bytes });
+    const kisBridge = hooks.kisBridge ?? null;
     const host = new EngineHost(
       {
-        engine: new EngineHandle(Date.now(), ENGINE_RETRY_MS),
+        engine: EngineHandle.withCapabilities(Date.now(), ENGINE_RETRY_MS, kisBridge !== null),
         endpoints,
+        kisBridge,
         fetch: (url, request) => fetch(url, { ...request, credentials: "omit", referrerPolicy: "no-referrer" }),
-        openSocket: (url) => new WebSocket(url),
+        openSocket: (url, protocols) => (protocols && protocols.length > 0 ? new WebSocket(url, [...protocols]) : new WebSocket(url)),
         now: () => Date.now(),
         setTimer: (run, ms) => setTimeout(run, ms),
         clearTimer: (handle) => clearTimeout(handle as number),

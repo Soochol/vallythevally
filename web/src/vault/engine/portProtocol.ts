@@ -9,10 +9,12 @@ import {
   parseSignedSwitch,
   type EngineAppCommand,
   type EngineKeyListing,
+  type EnginePlace,
   type VaultFailure,
 } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
 import type { AppOnlyAccountListing } from "./keys";
+import type { KisBridgeConfig } from "./kisBridge";
 import type { DeskEvent, EngineAccountQuery, EngineAccountTarget, EngineAppEvent } from "./types";
 
 export interface MarketTiming {
@@ -32,7 +34,8 @@ export interface OrderTiming {
 }
 
 export type ControlToWorker =
-  | { readonly type: "attach_app"; readonly endpoints: EngineEndpoints; readonly auditOrigin: string; readonly claimFirst?: boolean; readonly measure?: boolean; readonly tabLock?: string }
+  | { readonly type: "attach_app"; readonly endpoints: EngineEndpoints; readonly auditOrigin: string; readonly claimFirst?: boolean; readonly measure?: boolean; readonly place?: EnginePlace; readonly kisBridge?: KisBridgeConfig; readonly tabLock?: string }
+  | { readonly type: "shell_bridge"; readonly bridge: KisBridgeConfig }
   | { readonly type: "module"; readonly bytes: ArrayBuffer }
   | { readonly type: "module_failed" }
   | { readonly type: "lock" }

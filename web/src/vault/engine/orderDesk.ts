@@ -32,6 +32,7 @@ export interface OrderDeskDeps<TPort extends OrderTarget = OrderTarget> {
   readonly clearTimer: (handle: unknown) => void;
   readonly measure?: () => boolean;
   readonly epochNow?: () => number;
+  readonly origin?: "web" | "app";
 }
 
 interface Waiter<TPort extends OrderTarget> {
@@ -96,9 +97,17 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private readonly flights = new Map<string, Flight<TPort>>();
   private readonly abandoned = new Set<string>();
   private readonly reporter: OrderReporter;
+  private orderOrigin: "web" | "app";
 
   constructor(private readonly deps: OrderDeskDeps<TPort>) {
+    this.orderOrigin = deps.origin ?? "web";
     this.reporter = new OrderReporter({ audit: deps.audit, setTimer: deps.setTimer, clearTimer: deps.clearTimer, ended: (key, end) => this.reportEnded(key, end) });
+  }
+
+  setOrigin(origin: "web" | "app"): void {
+    if (this.orderOrigin === origin) return;
+    this.orderOrigin = origin;
+    if (this.running && this.ledger.snapshot !== null) this.syncEngine(false);
   }
 
   get currentSwitch(): boolean | null {
@@ -274,7 +283,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     if (settling !== null) await this.within(settling, INTENT_TIMEOUT_MS);
     if (flight.aborted) return;
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditStart = this.deps.epochNow();
-    const verdict = await this.deps.audit.intent({ order, origin: "web" });
+    const verdict = await this.deps.audit.intent({ order, origin: this.orderOrigin });
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditEnd = this.deps.epochNow();
     if (flight.aborted) {
       if (verdict.kind === "recorded" || verdict.kind === "unreachable") this.reporter.report(key, flight.accountRef, NOT_SENT);
@@ -380,7 +389,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private syncEngine(announce: boolean): void {
     const snapshot = this.ledger.snapshot;
     if (!this.running || snapshot === null) return;
-    const sync = engineSyncOf(snapshot, (key) => this.flights.has(key) || this.abandoned.has(key) || this.reporter.settles(key));
+    const sync = engineSyncOf(snapshot, (key) => this.flights.has(key) || this.abandoned.has(key) || this.reporter.settles(key), this.orderOrigin);
     this.deps.send(announce ? { type: "sync_orders", orders: sync.orders, claimed: sync.claimed, announce } : { type: "sync_orders", orders: sync.orders, claimed: sync.claimed });
   }
 
