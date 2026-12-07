@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use contract::ingest::HubId;
@@ -28,8 +29,8 @@ pub struct NodeSettings {
     pub bind: SocketAddr,
     pub hub: HubId,
     pub ticket_key: TicketPublicKey,
-    pub max_connections: usize,
-    pub max_connections_per_account: usize,
+    pub max_connections: NonZeroUsize,
+    pub max_connections_per_account: NonZeroUsize,
     pub shared_dir: Option<PathBuf>,
     pub account_symbols: usize,
     pub collector_plan_dir: PathBuf,
@@ -37,6 +38,13 @@ pub struct NodeSettings {
 
 fn fail<T>(message: impl Into<String>) -> Result<T, NodeError> {
     Err(NodeError(message.into()))
+}
+
+fn positive(value: Option<&str>, name: &str, default: NonZeroUsize) -> Result<NonZeroUsize, NodeError> {
+    match value {
+        None => Ok(default),
+        Some(text) => text.parse::<NonZeroUsize>().map_err(|_| NodeError(format!("{name}는 1 이상 정수여야 합니다"))),
+    }
 }
 
 pub const REMOVED_SETTINGS: [&str; 2] = ["TIKK_FEED_KEYS", "TIKK_FEED_SOURCE"];
@@ -48,14 +56,8 @@ impl NodeSettings {
         }
         let get = |name: &str| values.get(name).map(|value| value.trim()).filter(|value| !value.is_empty());
         let required = |name: &str| get(name).ok_or_else(|| NodeError(format!("{name}가 필요합니다")));
-        let max_connections = match get("TIKK_FEED_MAX_CONNECTIONS") {
-            None => DEFAULT_MAX_CONNECTIONS,
-            Some(text) => text.parse::<usize>().ok().filter(|limit| *limit > 0).ok_or_else(|| NodeError("TIKK_FEED_MAX_CONNECTIONS는 1 이상 정수여야 합니다".into()))?,
-        };
-        let max_connections_per_account = match get("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT") {
-            None => DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT,
-            Some(text) => text.parse::<usize>().ok().filter(|limit| *limit > 0).ok_or_else(|| NodeError("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT는 1 이상 정수여야 합니다".into()))?,
-        };
+        let max_connections = positive(get("TIKK_FEED_MAX_CONNECTIONS"), "TIKK_FEED_MAX_CONNECTIONS", DEFAULT_MAX_CONNECTIONS)?;
+        let max_connections_per_account = positive(get("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT"), "TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT", DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT)?;
         let absolute_dir = |name: &str| match get(name) {
             None => Ok(None),
             Some(text) => {
@@ -67,10 +69,7 @@ impl NodeSettings {
         let shared_dir = absolute_dir("TIKK_FEED_SHARED_DIR")?;
         let collector_plan_dir = required_dir("TIKK_FEED_COLLECTOR_PLAN_DIR")?;
         let tap_dir = required_dir("TIKK_FEED_TAP_DIR")?;
-        let account_symbols = match get("TIKK_FEED_ACCOUNT_SYMBOLS") {
-            None => DEFAULT_ACCOUNT_SYMBOLS,
-            Some(text) => text.parse::<usize>().ok().filter(|limit| *limit > 0).ok_or_else(|| NodeError("TIKK_FEED_ACCOUNT_SYMBOLS는 1 이상 정수여야 합니다".into()))?,
-        };
+        let account_symbols = positive(get("TIKK_FEED_ACCOUNT_SYMBOLS"), "TIKK_FEED_ACCOUNT_SYMBOLS", NonZeroUsize::new(DEFAULT_ACCOUNT_SYMBOLS).expect("기본 종목 수는 0이 아니다"))?.get();
         Ok(NodeSettings {
             bind: get("TIKK_FEED_BIND").unwrap_or(DEFAULT_BIND).parse().map_err(|_| NodeError("TIKK_FEED_BIND를 읽을 수 없습니다".into()))?,
             hub: HubId(required("TIKK_FEED_HUB")?.parse().map_err(|_| NodeError("TIKK_FEED_HUB는 0 이상 정수여야 합니다".into()))?),

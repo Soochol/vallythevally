@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use feed_hub::node::{NodeSettings, parse_env_file};
@@ -53,7 +54,7 @@ fn optional_settings_override_their_defaults() {
     custom.insert("TIKK_FEED_SHARED_DIR".to_owned(), "/srv/tikk/shared".to_owned());
     custom.insert("TIKK_FEED_ACCOUNT_SYMBOLS".to_owned(), "30".to_owned());
     let parsed = NodeSettings::from_values(&custom).unwrap();
-    assert_eq!((parsed.max_connections, parsed.max_connections_per_account, parsed.account_symbols), (420, 12, 30));
+    assert_eq!((parsed.max_connections, parsed.max_connections_per_account, parsed.account_symbols), (NonZeroUsize::new(420).unwrap(), NonZeroUsize::new(12).unwrap(), 30));
     assert_eq!(parsed.shared_dir, Some(PathBuf::from("/srv/tikk/shared")));
 }
 
