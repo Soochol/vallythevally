@@ -3,8 +3,10 @@ use std::collections::HashSet;
 use broker_core::judge::resolved_outcome;
 use broker_core::ledger::{OrderState, Phase, Unresolved};
 use broker_core::reconcile::{FailureDecision, day_changed, record_probe_failure, should_hold_unknown};
+use contract::Broker;
 use contract::audit::{OrderResolvedBy, UNRESOLVED_ORDER_WINDOW_MS};
 use contract::gateway::{GatewayError, GatewayErrorCode, GatewayOutcome, IdempotencyKey, OrderNo};
+use kis_core::account::kis_account_parts;
 use kiwoom_core::account::KIWOOM_OPEN_ORDERS_BODY;
 use kiwoom_core::api_id::TradingApiId;
 
@@ -27,7 +29,14 @@ impl Engine {
         if let Some(held) = self.book.unresolved_mut(&entry.key) {
             held.due_ms = i64::MAX;
         }
-        self.send_read(now_ms, Read::kiwoom(owner, TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned(), Purpose::Open { entry: entry.key }), out);
+        let read = match entry.command.target().broker {
+            Broker::Kiwoom => Read::kiwoom(owner, TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned(), Purpose::Open { entry: entry.key }),
+            Broker::Kis => match kis_account_parts(&entry.command.target().broker_account) {
+                Ok(parts) => Read::kis_open_orders(owner, parts, Purpose::Open { entry: entry.key }),
+                Err(_) => return self.hand_to_user(&entry.key, out),
+            },
+        };
+        self.send_read(now_ms, read, out);
     }
 
     pub(super) fn postpone_probe(&mut self, now_ms: i64, key: &IdempotencyKey, code: GatewayErrorCode, out: &mut Vec<Output>) {

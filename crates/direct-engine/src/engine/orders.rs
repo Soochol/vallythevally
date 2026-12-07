@@ -1,6 +1,6 @@
 use broker_core::capability::reject_unsupported;
 use broker_core::ledger::{OrderState, Unresolved};
-use broker_core::limit::Priority;
+use broker_core::limit::{KIS_WINDOW, Priority};
 use broker_core::reconcile::should_hold_unknown;
 use broker_core::seats::{BlockReason, KeyId, PoolStatus};
 use contract::Broker;
@@ -34,7 +34,7 @@ impl OutboundApi {
     fn window_key(&self) -> &'static str {
         match self {
             OutboundApi::Kiwoom(api) => api.as_str(),
-            OutboundApi::Kis(api) => api.tr_id(),
+            OutboundApi::Kis(_) => KIS_WINDOW,
         }
     }
 }
@@ -139,7 +139,8 @@ impl Engine {
         let Some((app_key, app_secret, token)) = self.authed_credentials(sent.key).filter(|_| !sent.revoked) else {
             return self.unsent(sent.idempotency, GatewayErrorCode::NotConnected, out);
         };
-        if let Err(at_ms) = self.windows.try_send(sent.api.window_key(), Priority::Order, now_ms) {
+        let limit_result = self.keys.get_mut(&sent.key).map(|entry| entry.windows.try_send(sent.api.window_key(), Priority::Order, now_ms));
+        if let Some(Err(at_ms)) = limit_result {
             self.queued.push((at_ms, sent));
             return;
         }
@@ -173,9 +174,11 @@ impl Engine {
                 },
                 Err(failure) => match failure.category() {
                     Category::RateLimit if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
-                        self.windows.rate_limited(api.as_str(), now_ms);
-                        if let Some(allowance) = failure.rate_allowance() {
-                            self.windows.set_limit(api.as_str(), allowance);
+                        if let Some(entry) = self.keys.get_mut(&sent.key) {
+                            entry.windows.rate_limited(api.as_str(), now_ms);
+                            if let Some(allowance) = failure.rate_allowance() {
+                                entry.windows.set_limit(api.as_str(), allowance);
+                            }
                         }
                         sent.resends += 1;
                         self.send_order(now_ms, sent, out);
@@ -205,14 +208,16 @@ impl Engine {
                     }
                 },
             },
-            OutboundApi::Kis(api) => match kis_judge_market(status, &body) {
+            OutboundApi::Kis(_) => match kis_judge_market(status, &body) {
                 None => match serde_json::from_str::<KisOrderAck>(&body).ok().and_then(|ack| ack.order_no().ok()) {
                     Some(order_no) => self.settle(&sent.idempotency, GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no, duplicate: false } }, out),
                     None => self.unknown(now_ms, sent, out),
                 },
                 Some(failure) => match failure.category() {
                     KisCategory::RateLimited if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
-                        self.windows.rate_limited(api.tr_id(), now_ms);
+                        if let Some(entry) = self.keys.get_mut(&sent.key) {
+                            entry.windows.rate_limited(KIS_WINDOW, now_ms);
+                        }
                         sent.resends += 1;
                         self.send_order(now_ms, sent, out);
                     }
