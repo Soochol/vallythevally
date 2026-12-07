@@ -125,7 +125,9 @@ async fn get(router: &Router, path: &str) -> (u16, Value) {
     (status, body)
 }
 
-fn reads() -> Vec<(String, Option<&'static str>)> {
+fn moved_day_reads() -> Vec<(String, Option<&'static str>)> {
+    let day = domain::KstDate::new(2026, 11, 16).unwrap();
+    let range = format!("from={}&to={}", kst(day, 8, 0, 0).unix(), kst(day, 16, 0, 0).unix());
     vec![
         ("/api/symbols/005930/book-replay/days".to_owned(), Some("/days")),
         (format!("/api/symbols/005930/book-replay/meta?date={MOVED}"), Some("/minutes")),
@@ -134,15 +136,26 @@ fn reads() -> Vec<(String, Option<&'static str>)> {
         (format!("/api/symbols/005930/fresh-walls?date={MOVED}"), Some("/walls")),
         (format!("/api/symbols/005930/micro-events?date={MOVED}"), Some("/events")),
         (format!("/api/premarket/snapshot?date={MOVED}"), Some("/rows")),
-        (format!("/api/symbols/005930/program-series?date={MOVED}&period=1m"), Some("/points")),
-        (format!("/api/symbols/005930/tick-cvd?date={MOVED}&period=1m"), Some("/points")),
+        (format!("/api/symbols/005930/program-series?period=1m&{range}"), Some("/points")),
+        (format!("/api/symbols/005930/tick-cvd?period=1m&{range}"), Some("/points")),
         (format!("/api/symbols/005930/brokers?date={MOVED}"), Some("/snapshots")),
     ]
 }
 
-async fn answers(router: &Router) -> Vec<(u16, Value)> {
+fn latest_day_reads() -> Vec<(String, Option<&'static str>)> {
+    vec![
+        ("/api/symbols/005930/program-series?period=1m".to_owned(), Some("/points")),
+        ("/api/symbols/005930/tick-cvd?period=1m".to_owned(), Some("/points")),
+    ]
+}
+
+fn every_read() -> Vec<(String, Option<&'static str>)> {
+    moved_day_reads().into_iter().chain(latest_day_reads()).collect()
+}
+
+async fn answers(router: &Router, reads: Vec<(String, Option<&'static str>)>) -> Vec<(u16, Value)> {
     let mut answers = Vec::new();
-    for (path, rows) in reads() {
+    for (path, rows) in reads {
         let (status, body) = get(router, &path).await;
         assert_eq!(status, 200, "{path}: {body}");
         if let Some(rows) = rows {
@@ -163,14 +176,15 @@ async fn a_day_that_only_the_warm_root_holds_answers_like_before_the_move() {
     let shared = data.path().join("shared");
 
     let local = router(data.path(), &shared);
-    let before = answers(&local).await;
+    let before = answers(&local, every_read()).await;
 
     let report = move_sealed_days(data.path(), archive.path(), 1).unwrap();
     assert_eq!((report.moved, report.failed), (vec![MOVED], Vec::new()));
     assert!(!store_dir(data.path(), MOVED).exists());
 
     let warmed = router(data.path(), &shared);
-    for (((path, _), earlier), (later, still)) in reads().into_iter().zip(before).zip(answers(&warmed).await.into_iter().zip(answers(&local).await)) {
+    let after = answers(&warmed, every_read()).await.into_iter().zip(answers(&local, every_read()).await);
+    for (((path, _), earlier), (later, still)) in every_read().into_iter().zip(before).zip(after) {
         assert_eq!(later, earlier, "{path}");
         assert_eq!(still, earlier, "{path}");
     }
@@ -280,7 +294,9 @@ async fn a_day_filled_from_r2_on_first_read_answers_like_the_local_day() {
     let source = tempdir().unwrap();
     write_day(source.path(), MOVED);
     write_day(source.path(), KEPT);
-    let before = answers(&router(source.path(), &source.path().join("shared"))).await;
+    let local = router(source.path(), &source.path().join("shared"));
+    let moved_day = answers(&local, moved_day_reads()).await;
+    let latest_day = answers(&local, latest_day_reads()).await;
     let vm = Vm::start();
     vm.publish(source.path(), MOVED);
     vm.publish(source.path(), KEPT);
@@ -293,14 +309,22 @@ async fn a_day_filled_from_r2_on_first_read_answers_like_the_local_day() {
     assert_eq!((vm.parquet_files(MOVED), vm.parquet_files(KEPT)), (Vec::new(), Vec::new()));
 
     let shared = vm.data.path().join("shared");
-    let cold = answers(&router(vm.data.path(), &shared)).await;
-    for (((path, _), earlier), later) in reads().into_iter().zip(&before).zip(&cold) {
-        assert_eq!(later, earlier, "{path}");
+    let cold = router(vm.data.path(), &shared);
+    for (((path, _), earlier), later) in moved_day_reads().into_iter().zip(&moved_day).zip(answers(&cold, moved_day_reads()).await) {
+        assert_eq!(&later, earlier, "{path}");
     }
-    assert!(!vm.parquet_files(MOVED).is_empty());
+    let of_moved_day = ["0B/000.parquet", "0D/000.parquet", "0F/000.parquet", "0H/000.parquet", "0w/000.parquet"];
+    assert_eq!(vm.parquet_files(MOVED), of_moved_day);
+    assert_eq!(vm.parquet_files(KEPT), Vec::<String>::new());
+
+    assert_eq!(answers(&cold, latest_day_reads()).await, latest_day);
+    assert_eq!(vm.parquet_files(MOVED), of_moved_day);
+    assert_eq!(vm.parquet_files(KEPT), ["0B/000.parquet", "0w/000.parquet"]);
 
     let downloads = vm.downloads().len();
-    assert_eq!(answers(&router(vm.data.path(), &shared)).await, before);
+    let again = router(vm.data.path(), &shared);
+    assert_eq!(answers(&again, moved_day_reads()).await, moved_day);
+    assert_eq!(answers(&again, latest_day_reads()).await, latest_day);
     assert_eq!(vm.downloads().len(), downloads);
 }
 
