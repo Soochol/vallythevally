@@ -42,7 +42,7 @@
 | `api` | `GET http://127.0.0.1:8790/internal/v1/health` | 모으기 예약 연결 여부, 셀 수, 저장소 통계(`storage`, [읽는 법](api-store.md#상태-확인)) |
 | 백업·복제·감시 | `tikk-watch status` | 유닛, 디스크 여유, DB·WAL 크기, 스냅샷·원격 보관·복제 지연, 가입·동시 접속 |
 | 게이트웨이 셀 | `GET http://127.0.0.1:8791/internal/v1/health` | 셀 번호, Actor 수, 용량, 임대 키 여부 |
-| 시세 노드 | `GET http://127.0.0.1:8792/internal/v1/health` | 허브 번호 |
+| 시세 노드 | `GET http://127.0.0.1:8792/internal/v1/health` | 허브 번호, 활성 연결 수(`connections`), 연결 상한(`maxConnections`), 거절 누적 수(`rejectedConnections`) |
 | 프로세스 | `systemctl --user status 'tikk-*'`, journald | 재시작 횟수, 오류 줄 |
 
 - 상태 경로는 개수와 연결 여부만 답한다. 계정·키·토큰은 싣지 않는다.

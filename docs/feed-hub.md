@@ -32,6 +32,7 @@
 ## 연결
 
 - `GET /v1/feed?ticket=<입장권>`을 WebSocket으로 올린다. 입장권은 대상이 `rt`이고 만료 전이어야 하며, 아니면 `401`이다. 입장권은 연결할 때만 본다.
+- 노드 프로세스 전체의 동시 WebSocket 연결 수는 기본 300개(`TIKK_FEED_MAX_CONNECTIONS`)로 제한한다. 계정 상한 거절은 전역 자리를 쓰지 않고, 전체 상한에 닿은 새 연결은 WebSocket 업그레이드 전에 HTTP `503`으로 거절하며 경고 로그에 현재 연결 수·상한·누적 거절 횟수를 남긴다. 연결이 끝나면 자리를 바로 돌려준다. 현재 연결 수(`connections`), 상한(`maxConnections`), 누적 거절 횟수(`rejectedConnections`)는 `GET /internal/v1/health`에서 본다.
 - 계정당 동시 WebSocket 연결 수는 노드 프로세스마다 기본 5개(`TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT`)로 제한한다. 브라우저는 업그레이드 HTTP 상태를 읽지 못하므로, 상한을 넘은 새 연결은 업그레이드 뒤 `4029 connection_limit`로 닫고 기존 연결은 유지한다. 연결이 끝나면 자리를 돌려준다. 노드가 여럿일 때의 전역 상한은 `api` 입장권 발급 단계 몫이다.
 - 클라이언트 메시지는 JSON 텍스트 프레임 `FeedClientMessage`(`subscribe`, `unsubscribe`)이고 4KB 이하다. 모르는 칸이나 형식이 틀린 메시지, 클라이언트의 이진 프레임을 받으면 연결을 끊는다.
 - 서버 제어 메시지는 JSON 텍스트 `FeedServerMessage`이다.
