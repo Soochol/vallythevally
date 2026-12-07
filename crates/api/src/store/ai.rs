@@ -148,6 +148,7 @@ pub struct AiSpent {
 pub struct AiUsage {
     pub day: AiSpent,
     pub month: AiSpent,
+    pub limits: Option<AiLimitOverride>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,6 +185,7 @@ pub struct AiBudget {
     pub cost_micros: i64,
     pub held_micros: i64,
     pub calls: i64,
+    pub alerted: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

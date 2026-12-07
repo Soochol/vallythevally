@@ -14,6 +14,7 @@ export type Availability =
   | { kind: "quota"; scope: QuotaScope; retryAt: string; usage: AssistUsage | null }
   | { kind: "budget"; retryAt: string; usage: AssistUsage | null }
   | { kind: "paused"; retryAt: string | null }
+  | { kind: "blocked"; retryAt: string | null }
   | { kind: "error"; message: string };
 
 export type Turn =
@@ -31,6 +32,8 @@ export function availabilityFromStatus(status: ScriptAssistStatus): Availability
       return { kind: "budget", retryAt: status.retryAt ?? status.dayResetAt, usage: status.usage };
     case "upstreamPaused":
       return { kind: "paused", retryAt: status.retryAt };
+    case "blocked":
+      return { kind: "blocked", retryAt: status.retryAt };
     case "ready":
       return status.usage === null ? { kind: "disabled" } : { kind: "ready", usage: status.usage, dayResetAt: status.dayResetAt };
   }
@@ -52,6 +55,8 @@ export function availabilityFromRefusal(refusal: AssistRefusal): Availability | 
     case "ai_upstream_paused":
     case "ai_busy":
       return { kind: "paused", retryAt: refusal.retryAt };
+    case "ai_blocked":
+      return { kind: "blocked", retryAt: refusal.retryAt };
     default:
       return null;
   }
@@ -96,6 +101,8 @@ export function copyFor(availability: Availability): Copy {
       return { chip: "AI 보조 · 오늘 마감", note: `오늘 AI 보조 예산이 다 찼습니다. 내 사용량은 줄지 않았습니다. ${kstLabel(availability.retryAt)}에 다시 열립니다`, tone: "danger" };
     case "paused":
       return { chip: "AI 보조 · 잠시 쉬는 중", note: availability.retryAt === null ? "AI 서버가 붐빕니다. 잠시 뒤 다시 해 보세요" : `AI 서버가 붐빕니다. ${kstLabel(availability.retryAt)} 이후에 다시 해 보세요`, tone: "warning" };
+    case "blocked":
+      return { chip: "AI 보조 꺼짐", note: availability.retryAt === null ? "이 계정은 AI 보조를 쓸 수 없습니다" : `${kstLabel(availability.retryAt)}부터 AI 보조를 쓸 수 있습니다`, tone: "off" };
   }
 }
 

@@ -75,6 +75,7 @@ async fn read(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiE
 async fn write(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (token, record) = state.session(&headers).await?;
+    state.admit_write(record.account, crate::admission::AccountWrite::Vault)?;
     let put: VaultBlobPut = parse_body(&body)?;
     let device_key = signed(&state, &token, &record, put.signed_at_ms, &put.signature, &VaultBlobPut::signing_input(put.read_version, &put.blob, put.signed_at_ms)).await?;
     put.blob.check(put.read_version).map_err(|error| ApiError::invalid_request(error.message()))?;
@@ -92,6 +93,7 @@ async fn write(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<
 async fn remove(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (token, record) = state.session(&headers).await?;
+    state.admit_write(record.account, crate::admission::AccountWrite::Vault)?;
     let delete: VaultBlobDelete = parse_body(&body)?;
     let device_key = signed(&state, &token, &record, delete.signed_at_ms, &delete.signature, &VaultBlobDelete::signing_input(delete.read_version, delete.signed_at_ms)).await?;
     match state.store.delete_vault_blob(record.account, delete.read_version).await? {

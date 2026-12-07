@@ -67,9 +67,9 @@ async fn the_audit_log_needs_a_session() {
 #[tokio::test]
 async fn postgres_refuses_to_rewrite_or_remove_audit_rows_while_the_account_exists() {
     let harness = Harness::start().await;
-    let Some(url) = harness.store_url.clone() else { return };
+    let Some(url) = harness.database.postgres_url() else { return };
     let mut browser = harness.login("google", "immutable").await;
-    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let pool = sqlx::PgPool::connect(url).await.unwrap();
     let update = sqlx::query("UPDATE audit_log SET entry = '{}'").execute(&pool).await;
     assert!(update.unwrap_err().to_string().contains("덧붙이기만"));
     let delete = sqlx::query("DELETE FROM audit_log").execute(&pool).await;
