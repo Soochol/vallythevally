@@ -55,17 +55,18 @@ test("첫 화면은 코스피·코스닥을 동시에 보이고 카드를 눌러
   await expect(main(page).getByRole("group", { name: "시장 범위" }).getByRole("button", { name: "전체" })).toHaveAttribute("aria-pressed", "true");
 });
 
-test("지수 종목 수가 없으면 '-'로 보이고 막대는 그리지 않는다", async ({ page, scenario }) => {
+test("지수 종목 수가 없어도 지수·거래대금·진단 점수를 정상으로 보이고 상한·하한과 종목 수 줄은 그리지 않는다", async ({ page, scenario }) => {
   scenario.reply((url) => url.pathname === "/api/market-overview/index", { body: indexCardWithoutBreadth("kospi") });
   await page.goto("/market");
   const index = card(page, "지수·폭");
   const kospiTile = index.locator('.mk-market-card[data-market="kospi"]');
   await expect(kospiTile.getByText("코스피", { exact: true })).toBeVisible();
-  await expect(kospiTile.getByText("상승 -")).toBeVisible();
-  await expect(kospiTile.getByText("보합 -")).toBeVisible();
-  await expect(kospiTile.getByText("하락 -")).toBeVisible();
-  await expect(kospiTile.locator('[data-cell="limit"] .mk-metric-val')).toHaveText("상한 - · 하한 -");
+  await expect(kospiTile.locator('[data-cell="value"]')).toContainText("8.5조");
+  await expect(kospiTile.locator('[data-cell="limit"]')).toHaveCount(0);
+  await expect(kospiTile.locator('[data-cell="breadth"]')).toHaveCount(0);
   await expect(index.locator(".mk-breadth-bar")).toHaveCount(0);
+  await expect(index.getByTestId("market-diagnosis")).toContainText("체력");
+  await expect(index.getByTestId("market-diagnosis")).not.toContainText("상승 비중");
 });
 
 test("기간을 바꾸면 기간 인자가 달린 칸만 그 기간으로 다시 받는다", async ({ page, scenario }) => {
@@ -480,7 +481,7 @@ test.describe("1440×900 격자", () => {
     expect(await top()).toEqual(waiting);
   });
 
-  test("지수·폭 카드는 코스피·코스닥을 나란히 28px로 보이고 코스피에 VKOSPI를 둔다", async ({ page }) => {
+  test("지수·폭 카드는 코스피·코스닥을 나란히 28px로 보이고 상한·하한·종목 수 없이 거래대금·VKOSPI·체력 요약을 보인다", async ({ page }) => {
     await page.goto("/market");
     const index = card(page, "지수·폭");
     const size = await index.locator(".mk-big").first().evaluate((node) => getComputedStyle(node).fontSize);
@@ -488,10 +489,19 @@ test.describe("1440×900 격자", () => {
     const kospiTile = index.locator('.mk-market-card[data-market="kospi"]');
     const kosdaqTile = index.locator('.mk-market-card[data-market="kosdaq"]');
     await expect(kospiTile.locator('[data-cell="level"]')).toContainText("(+0.85%)");
-    await expect(kospiTile.locator('[data-cell="limit"] .mk-metric-val')).toHaveText("상한 3 · 하한 1");
+    await expect(kospiTile.locator('[data-cell="value"]')).toContainText("8.5조");
     await expect(kospiTile.locator('[data-cell="vkospi"]')).toContainText("18.40");
     await expect(kosdaqTile.locator('[data-cell="level"]')).toContainText("(−0.30%)");
+    await expect(kosdaqTile.locator('[data-cell="value"]')).toContainText("6.0조");
     await expect(kosdaqTile.locator('[data-cell="vkospi"]')).toHaveCount(0);
+    await expect(index.locator('[data-cell="limit"]')).toHaveCount(0);
+    await expect(index.locator('[data-cell="breadth"]')).toHaveCount(0);
+    await expect(index.locator(".mk-breadth-bar")).toHaveCount(0);
+    await expect(kospiTile).not.toContainText("상한");
+    await expect(kospiTile).not.toContainText("보합");
+    await expect(kosdaqTile).not.toContainText("상한");
+    await expect(kosdaqTile).not.toContainText("보합");
+    await expect(index.getByTestId("market-diagnosis")).toContainText("상승 비중");
   });
 
   test("종목 탭은 화살표 키로 옮기고 업종 칸은 다시 누르면 풀린다", async ({ page }) => {
