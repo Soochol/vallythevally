@@ -620,6 +620,7 @@ async fn blocked_tier_precedes_new_account_wait_and_circuit_breaker_on_both_get_
         internal_token: Some(Secret::new(TOKEN)),
         catalog_editors: HashSet::new(),
         catalog_token: None,
+        operator: crate::config::OperatorConfig::default(),
         accumulate: crate::settings::ScheduledRuns::Off,
         gateway_tickets: GatewayTickets::On,
     };
