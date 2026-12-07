@@ -1,0 +1,117 @@
+import { describe, expect, test, vi } from "vitest";
+import { ApiRequestError } from "../api/http";
+import { findForbiddenPublicCopy } from "../lib/publicCopy";
+import { APP_LOGIN_FINISH_PATH, finishAppLogin } from "../public-mode/session";
+import { beginDesktopLogin, invokeShellCommand, isDesktopApp, parseAppLoginHandoff, readShellInvoke } from "./index";
+
+describe("앱 안 판별", () => {
+  test("window.__TAURI_INTERNALS__가 객체일 때만 데스크톱 앱으로 본다", () => {
+    expect(isDesktopApp(null)).toBe(false);
+    expect(isDesktopApp({})).toBe(false);
+    expect(isDesktopApp({ __TAURI_INTERNALS__: undefined })).toBe(false);
+    expect(isDesktopApp({ __TAURI_INTERNALS__: null })).toBe(false);
+    expect(isDesktopApp({ __TAURI_INTERNALS__: "1" })).toBe(false);
+    expect(isDesktopApp({ __TAURI_INTERNALS__: [] })).toBe(false);
+    expect(isDesktopApp({ __TAURI_INTERNALS__: {} })).toBe(true);
+    expect(isDesktopApp({ __TAURI_INTERNALS__: { invoke: vi.fn() } })).toBe(true);
+  });
+});
+
+describe("껍데기 명령 호출", () => {
+  test("__TAURI_INTERNALS__.invoke를 우선 호출하고 없으면 __TAURI__.core.invoke를 쓴다", async () => {
+    const calls: Array<{ receiver: unknown; command: string; args: Record<string, unknown> | undefined }> = [];
+    const internals = {
+      tag: "internals",
+      invoke(this: unknown, command: string, args?: Record<string, unknown>) {
+        calls.push({ receiver: this, command, args });
+        return Promise.resolve({ ok: true });
+      },
+    };
+    expect(await invokeShellCommand("shell_info", undefined, { __TAURI_INTERNALS__: internals })).toEqual({ ok: true });
+    expect(calls).toEqual([{ receiver: internals, command: "shell_info", args: undefined }]);
+
+    const core = {
+      tag: "core",
+      invoke(this: unknown, command: string, args?: Record<string, unknown>) {
+        calls.push({ receiver: this, command, args });
+        return Promise.resolve("via-core");
+      },
+    };
+    expect(await invokeShellCommand("begin_login", { provider: "google" }, { __TAURI_INTERNALS__: {}, __TAURI__: { core } })).toBe("via-core");
+    expect(calls[1]).toEqual({ receiver: core, command: "begin_login", args: { provider: "google" } });
+  });
+
+  test("호출 함수가 없으면 금지어 없는 오류를 던진다", async () => {
+    expect(readShellInvoke({})).toBeNull();
+    let message = "";
+    try {
+      await invokeShellCommand("begin_login", { provider: "google" }, { __TAURI_INTERNALS__: {} });
+    } catch (error) {
+      expect(error).toBeInstanceOf(Error);
+      message = (error as Error).message;
+    }
+    expect(message).not.toBe("");
+    expect(findForbiddenPublicCopy(message)).toBeNull();
+  });
+
+  test("문자열 거절과 빈 오류를 Error로 정규화한다", async () => {
+    const stringReject = { __TAURI_INTERNALS__: { invoke: vi.fn(async () => Promise.reject("기본 브라우저를 열 수 없습니다")) } };
+    await expect(beginDesktopLogin("google", stringReject)).rejects.toThrow("기본 브라우저를 열 수 없습니다");
+
+    const emptyReject = { __TAURI_INTERNALS__: { invoke: vi.fn(async () => Promise.reject("")) } };
+    await expect(beginDesktopLogin("naver", emptyReject)).rejects.toThrow("로그인을 시작하지 못했습니다");
+  });
+});
+
+describe("데스크톱 로그인 넘겨주기", () => {
+  test("begin_login에 provider를 넘기고 빈 응답이면 null을 돌려준다", async () => {
+    const invoke = vi.fn(async () => undefined);
+    const host = { __TAURI_INTERNALS__: { invoke } };
+
+    expect(await beginDesktopLogin("google", host)).toBeNull();
+    expect(await beginDesktopLogin("naver", host)).toBeNull();
+    expect(invoke.mock.calls).toEqual([
+      ["begin_login", { provider: "google" }],
+      ["begin_login", { provider: "naver" }],
+    ]);
+  });
+
+  test("코드와 검증값이 둘 다 비어 있지 않을 때만 넘겨주기 값을 돌려준다", async () => {
+    expect(parseAppLoginHandoff({ code: "  code-1  ", verifier: "  ver-1  " })).toEqual({ code: "code-1", verifier: "ver-1" });
+    expect(parseAppLoginHandoff({ code: "", verifier: "ver-1" })).toBeNull();
+    expect(parseAppLoginHandoff({ code: "code-1" })).toBeNull();
+    expect(parseAppLoginHandoff(null)).toBeNull();
+
+    const host = { __TAURI_INTERNALS__: { invoke: vi.fn(async () => ({ code: "c-1", verifier: "v-1" })) } };
+    expect(await beginDesktopLogin("google", host)).toEqual({ code: "c-1", verifier: "v-1" });
+  });
+
+  test("finishAppLogin은 /v1/app-login/finish에 JSON POST를 보내고 실패 시 ApiRequestError를 던진다", async () => {
+    const calls: Array<[RequestInfo | URL, RequestInit | undefined]> = [];
+    const okFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push([input, init]);
+      return new Response(null, { status: 200 });
+    }) as typeof fetch;
+
+    await finishAppLogin({ code: "code-1", verifier: "verifier-1" }, okFetch);
+    expect(calls).toEqual([
+      [
+        APP_LOGIN_FINISH_PATH,
+        expect.objectContaining({
+          method: "POST",
+          credentials: "same-origin",
+          body: JSON.stringify({ code: "code-1", verifier: "verifier-1" }),
+        }),
+      ],
+    ]);
+
+    const failFetch = (async () => new Response(JSON.stringify({ code: "invalid_grant", message: "코드를 쓸 수 없습니다" }), { status: 400 })) as typeof fetch;
+    await expect(finishAppLogin({ code: "bad", verifier: "bad" }, failFetch)).rejects.toMatchObject({
+      code: "bad_request",
+      message: "코드를 쓸 수 없습니다",
+    });
+
+    const plainFailFetch = (async () => new Response("error", { status: 500 })) as typeof fetch;
+    await expect(finishAppLogin({ code: "bad", verifier: "bad" }, plainFailFetch)).rejects.toBeInstanceOf(ApiRequestError);
+  });
+});
