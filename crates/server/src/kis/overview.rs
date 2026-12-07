@@ -8,6 +8,7 @@ use super::rest::{KisPage, KisRequest, KisRest};
 use crate::api::{self, ApiErrorCode, ApiErrorReason, Market};
 use crate::investor_days::{InvestorDay, InvestorUnit};
 use crate::market_overview::MarketOverviewPeriod;
+use crate::market_overview::sector_taxonomy::tracked_kis_sector_code;
 use crate::market_source::{
     DayRange, IndexBreadth, IndexLevel, IntradayProgram, InvestorNetEok, MarketIndexSnapshot, OverviewFeature, OverviewFeatures, OverviewSource, Priority, ProgramDay, SectorFlow, SourceError, SourceFailure, StreakRow,
     StreakSide, TradingDay, protocol, unsupported,
@@ -45,6 +46,7 @@ const ESTIMATE_FROM: TimeOfDay = match TimeOfDay::hms(9, 0, 0) {
 
 struct MarketCodes {
     index: &'static str,
+    common_index: &'static str,
     name: &'static str,
     exchange_class: &'static str,
     investor_market: &'static str,
@@ -52,8 +54,8 @@ struct MarketCodes {
 
 fn codes(market: Market) -> MarketCodes {
     match market {
-        Market::Kospi => MarketCodes { index: "0001", name: "코스피", exchange_class: "K", investor_market: "KSP" },
-        Market::Kosdaq => MarketCodes { index: "1001", name: "코스닥", exchange_class: "Q", investor_market: "KSQ" },
+        Market::Kospi => MarketCodes { index: "0001", common_index: "001", name: "코스피", exchange_class: "K", investor_market: "KSP" },
+        Market::Kosdaq => MarketCodes { index: "1001", common_index: "101", name: "코스닥", exchange_class: "Q", investor_market: "KSQ" },
     }
 }
 
@@ -240,10 +242,14 @@ impl OverviewSource for KisOverview {
             let rows = self.sector_rows(market, priority).await?;
             Ok(rows
                 .iter()
-                .filter(|row| row.bstp_cls_code.trim() != whole)
                 .filter_map(|row| {
+                    let raw = row.bstp_cls_code.trim();
+                    if raw.is_empty() || raw == whole {
+                        return None;
+                    }
+                    let common = tracked_kis_sector_code(market, raw)?;
                     Some(IndexLevel {
-                        code: row.bstp_cls_code.trim().to_owned(),
+                        code: common.to_owned(),
                         name: row.hts_kor_isnm.trim().to_owned(),
                         level: float(&row.bstp_nmix_prpr)?,
                         change_rate: signed_rate(&row.bstp_nmix_prdy_ctrt, &row.prdy_vrss_sign)?,
@@ -258,18 +264,29 @@ impl OverviewSource for KisOverview {
         Box::pin(async move {
             let market_codes = codes(market);
             let rows = self.sector_rows(market, Priority::Background).await?;
-            let mut sectors: Vec<(String, String)> = vec![(market_codes.index.to_owned(), market_codes.name.to_owned())];
+            let mut sectors: Vec<(String, String, String, bool)> = vec![(
+                market_codes.index.to_owned(),
+                market_codes.common_index.to_owned(),
+                market_codes.name.to_owned(),
+                true,
+            )];
             for row in &rows {
-                let code = row.bstp_cls_code.trim();
-                if !code.is_empty() && !sectors.iter().any(|(known, _)| known == code) {
-                    sectors.push((code.to_owned(), row.hts_kor_isnm.trim().to_owned()));
+                let raw = row.bstp_cls_code.trim();
+                if raw.is_empty() || raw == market_codes.index {
+                    continue;
+                }
+                let Some(common) = tracked_kis_sector_code(market, raw) else {
+                    continue;
+                };
+                if !sectors.iter().any(|(_, known_common, _, _)| known_common == common) {
+                    sectors.push((raw.to_owned(), common.to_owned(), row.hts_kor_isnm.trim().to_owned(), false));
                 }
             }
-            let nets = join_all(sectors.iter().map(|(code, _)| self.investor_net_now(market, code, Priority::Background))).await;
+            let nets = join_all(sectors.iter().map(|(kis_code, _, _, _)| self.investor_net_now(market, kis_code, Priority::Background))).await;
             let mut flows = Vec::with_capacity(sectors.len());
-            for ((code, name), net) in sectors.into_iter().zip(nets) {
+            for ((_, code, name, whole_market), net) in sectors.into_iter().zip(nets) {
                 let Some(net) = net? else { continue };
-                flows.push(SectorFlow { whole_market: code == market_codes.index, code, name, net });
+                flows.push(SectorFlow { whole_market, code, name, net });
             }
             Ok(flows)
         })
