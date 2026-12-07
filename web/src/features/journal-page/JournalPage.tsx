@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router";
 import type { TradingExecution } from "../../api/generated/TradingExecution";
 import { useOrdersStatus } from "../../api/system";
@@ -22,6 +22,7 @@ import { combineDayExecutionsWithForensics, normalizeDayString } from "./journal
 import { buildPatternReadings, patternIndexOf, type PatternStatus } from "./journalPatternModel";
 import { useJournalStore } from "./journalStore";
 import { JournalStudioView } from "./JournalStudioView";
+import { usePendingDaysBackfill } from "./usePendingDaysBackfill";
 import "./journalPage.css";
 
 interface AccumulatedHistory {
@@ -106,19 +107,17 @@ export function JournalPage() {
   }, [accountKey, historyData]);
 
   const rangeKey = historyRange === null ? "all" : `${historyRange[0]}..${historyRange[1]}`;
-  const backfillStateRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
+  const backfillScopeKey = `${accountKey}|${rangeKey}`;
   const pendingFromServer = historyData?.pendingDays ?? 0;
 
-  useEffect(() => {
-    const fullKey = `${accountKey}|${rangeKey}`;
-    if (backfillStateRef.current.key !== fullKey) {
-      backfillStateRef.current = { key: fullKey, pending: null };
-    }
-    if (demoMode || pendingFromServer <= 0 || historyFetching || historyHasError) return;
-    if (backfillStateRef.current.pending !== null && pendingFromServer >= backfillStateRef.current.pending) return;
-    backfillStateRef.current = { key: fullKey, pending: pendingFromServer };
-    void refetchHistory();
-  }, [accountKey, rangeKey, demoMode, pendingFromServer, historyFetching, historyHasError, refetchHistory]);
+  usePendingDaysBackfill({
+    scopeKey: backfillScopeKey,
+    enabled: !demoMode,
+    pendingDays: pendingFromServer,
+    isFetching: historyFetching,
+    isError: historyHasError,
+    refetch: refetchHistory,
+  });
 
   useEffect(() => {
     if (serverToday !== "") syncInitialAnchor(serverToday);
@@ -154,18 +153,14 @@ export function JournalPage() {
   );
   const patternIndex = useMemo(() => patternIndexOf(patternReadings), [patternReadings]);
 
-  const contextsPending = contextsQuery.data?.pendingDays ?? 0;
-  const contextsFetching = contextsQuery.isFetching;
-  const refetchContexts = contextsQuery.refetch;
-  const contextsBackfillRef = useRef<{ key: string; pending: number | null }>({ key: "", pending: null });
-  useEffect(() => {
-    const key = `${accountKey}|${rangeKey}`;
-    if (contextsBackfillRef.current.key !== key) contextsBackfillRef.current = { key, pending: null };
-    if (demoMode || contextsPending <= 0 || contextsFetching || contextsQuery.isError) return;
-    if (contextsBackfillRef.current.pending !== null && contextsPending >= contextsBackfillRef.current.pending) return;
-    contextsBackfillRef.current = { key, pending: contextsPending };
-    void refetchContexts();
-  }, [accountKey, rangeKey, demoMode, contextsPending, contextsFetching, contextsQuery.isError, refetchContexts]);
+  usePendingDaysBackfill({
+    scopeKey: backfillScopeKey,
+    enabled: !demoMode,
+    pendingDays: contextsQuery.data?.pendingDays ?? 0,
+    isFetching: contextsQuery.isFetching,
+    isError: contextsQuery.isError,
+    refetch: contextsQuery.refetch,
+  });
 
   const filteredAllTrades = useMemo(
     () => allTrades.filter((t) => matchTradeFilter(t, filters, notes, afterCost, patternIndex)),

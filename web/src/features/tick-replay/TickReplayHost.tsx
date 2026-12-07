@@ -19,8 +19,11 @@ import { ownsChartKeyboard } from "../overlay/topLayer";
 import { pageOfPath } from "../page-rail/pages";
 import { ReplayEngine } from "../replay-core/replayEngine";
 import { useReplayData } from "../replay-core/useReplayData";
-import { getPhoneChart, usePhoneChartSnapshot } from "../surface/surfacePort";
-import { useWorkspaceReplayCharts } from "../surface/workspaceSurface";
+import {
+  getWorkspaceSurface,
+  useWorkspaceReplayCharts,
+  useWorkspaceSurface,
+} from "../surface/workspaceSurface";
 import { shouldStopTickReplayOnLayout } from "./scope";
 import { useExploreReplayTarget } from "./useExploreReplayTarget";
 
@@ -85,9 +88,12 @@ function ActiveTickReplayHost({
   const groupSymbols = useLayoutStore((s) => s.groupSymbols);
   const layoutSession = useLayoutStore((s) => s.session);
   const venue = useVenue();
-  const phoneChart = usePhoneChartSnapshot();
+  const surface = useWorkspaceSurface();
+  const replayCharts = useWorkspaceReplayCharts();
 
-  const targetIsPhoneRef = useRef(getPhoneChart()?.snapshot.cellId === target.cellId);
+  const targetIsPhoneRef = useRef(
+    getWorkspaceSurface().kind === "phone" && getWorkspaceSurface().chart(target.cellId) !== null,
+  );
   const initialLayoutRef = useRef({ id: layout.id, session: layoutSession, venue });
   const attachedRef = useRef(false);
   const controlUnsubRef = useRef<(() => void) | null>(null);
@@ -95,7 +101,10 @@ function ActiveTickReplayHost({
   useEffect(() => {
     const initial = initialLayoutRef.current;
     if (targetIsPhoneRef.current) {
-      if (venue !== initial.venue || phoneChart === null || phoneChart.symbol !== target.symbol) {
+      const currentChart = surface.kind === "phone"
+        ? replayCharts.find((chart) => chart.id === target.cellId)
+        : undefined;
+      if (venue !== initial.venue || currentChart === undefined || currentChart.symbol !== target.symbol) {
         useTickReplayStore.getState().stop();
       }
       return;
@@ -108,7 +117,7 @@ function ActiveTickReplayHost({
     ) {
       useTickReplayStore.getState().stop();
     }
-  }, [layout, groupSymbols, layoutSession, venue, target, phoneChart]);
+  }, [layout, groupSymbols, layoutSession, venue, target, surface, replayCharts]);
 
   useEffect(() => {
     const store = useTickReplayStore.getState();

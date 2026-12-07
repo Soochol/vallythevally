@@ -38,6 +38,47 @@ const INITIAL_FREEZE: FreezeState = {
   snapshot: null,
 };
 
+type FreezeAction =
+  | { readonly kind: "press-start"; readonly snapshot: WhaleBookSnapshot }
+  | { readonly kind: "press-end" }
+  | { readonly kind: "toggle-manual"; readonly snapshot: WhaleBookSnapshot }
+  | { readonly kind: "sync"; readonly snapshot: WhaleBookSnapshot };
+
+function transitionFreeze(prev: FreezeState, action: FreezeAction): FreezeState {
+  switch (action.kind) {
+    case "press-start":
+      return {
+        manualPaused: prev.manualPaused,
+        pressing: true,
+        snapshot: prev.snapshot ?? action.snapshot,
+      };
+    case "press-end": {
+      if (!prev.pressing && (prev.manualPaused || prev.snapshot === null)) return prev;
+      return {
+        manualPaused: prev.manualPaused,
+        pressing: false,
+        snapshot: prev.manualPaused ? prev.snapshot : null,
+      };
+    }
+    case "toggle-manual": {
+      const manualPaused = !prev.manualPaused;
+      const nextFrozen = isStreamFrozen({ manualPaused, pressing: prev.pressing });
+      return {
+        manualPaused,
+        pressing: prev.pressing,
+        snapshot: nextFrozen ? (prev.snapshot ?? action.snapshot) : null,
+      };
+    }
+    case "sync": {
+      if (prev.snapshot === null) return prev;
+      if (prev.snapshot.epoch !== action.snapshot.epoch || action.snapshot.availability !== "ready") {
+        return INITIAL_FREEZE;
+      }
+      return prev;
+    }
+  }
+}
+
 export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
   const [liveSnapshot, setLiveSnapshot] = useState<WhaleBookSnapshot>(() => whaleBook.getSnapshot());
   const [freeze, setFreeze] = useState<FreezeState>(INITIAL_FREEZE);
@@ -53,14 +94,7 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
 
   const releasePress = useCallback(() => {
     clearPressListeners();
-    setFreeze((prev) => {
-      if (!prev.pressing && (prev.manualPaused || prev.snapshot === null)) return prev;
-      return {
-        ...prev,
-        pressing: false,
-        snapshot: prev.manualPaused ? prev.snapshot : null,
-      };
-    });
+    setFreeze((prev) => transitionFreeze(prev, { kind: "press-end" }));
   }, [clearPressListeners]);
 
   useEffect(() => clearPressListeners, [clearPressListeners]);
@@ -74,27 +108,27 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
     const sync = () => {
       const next = whaleBook.getSnapshot();
       setLiveSnapshot(next);
+      setFreeze((prev) => {
+        const updated = transitionFreeze(prev, { kind: "sync", snapshot: next });
+        if (updated !== prev && updated === INITIAL_FREEZE) clearPressListeners();
+        return updated;
+      });
       if (next.initialized) setFetchedAt(Date.now());
     };
 
     sync();
     return whaleBook.subscribe(sync);
-  }, [live, releasePress]);
+  }, [live, releasePress, clearPressListeners]);
 
   const toggleManualPause = useCallback(() => {
-    setFreeze((prev) => {
-      const manualPaused = !prev.manualPaused;
-      const nextFrozen = isStreamFrozen({ manualPaused, pressing: prev.pressing });
-      return {
-        ...prev,
-        manualPaused,
-        snapshot: nextFrozen ? (prev.snapshot ?? whaleBook.getSnapshot()) : null,
-      };
-    });
-  }, []);
+    if (!live) return;
+    const captured = whaleBook.getSnapshot();
+    setFreeze((prev) => transitionFreeze(prev, { kind: "toggle-manual", snapshot: captured }));
+  }, [live]);
 
   const onPressStart = useCallback(() => {
     if (!live) return;
+    const captured = whaleBook.getSnapshot();
     clearPressListeners();
     const onEnd = () => {
       releasePress();
@@ -105,11 +139,7 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
       window.removeEventListener("pointerup", onEnd);
       window.removeEventListener("pointercancel", onEnd);
     };
-    setFreeze((prev) => ({
-      ...prev,
-      pressing: true,
-      snapshot: prev.snapshot ?? whaleBook.getSnapshot(),
-    }));
+    setFreeze((prev) => transitionFreeze(prev, { kind: "press-start", snapshot: captured }));
   }, [live, clearPressListeners, releasePress]);
 
   const displayedSnapshot = frozen && freeze.snapshot !== null ? freeze.snapshot : liveSnapshot;

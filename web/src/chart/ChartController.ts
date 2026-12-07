@@ -825,7 +825,13 @@ export class ChartController {
   reload(): void {
     if (!this.view) return;
     if (this.tickReplay !== null) {
+      if (!this.tickReplay.isArchive && this.tickReplay.priorBars.length === 0 && isMinutePeriod(this.view.period)) {
+        this.feed.reload();
+      }
       this.applyTickReplayFrame(this.tickReplay.engine.getFrame(), false, true);
+      if (this.ready === null) {
+        this.onStatus({ kind: "loading" });
+      }
       return;
     }
     this.jumpToken++;
@@ -967,6 +973,9 @@ export class ChartController {
     });
     if (this.tickReplay === active) {
       this.tickReplay = { ...active, unsub };
+      if (config.isArchive && this.ready === null) {
+        this.onStatus({ kind: "loading" });
+      }
     } else {
       unsub();
     }

@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
@@ -11,7 +11,7 @@ import {
   useMarketStreaks,
 } from "../../api/marketOverview";
 import { fetchWatchMicro } from "../../api/microSeries";
-import { useSymbolInfos } from "../../api/queries";
+import { useSymbolInfosQuery } from "../../api/queries";
 import { fetchQuotes } from "../../api/userData";
 import { isIndexCode } from "../../lib/symbol";
 import { displayOrder } from "../../lib/watchlist";
@@ -49,7 +49,6 @@ import {
 
 const HOME_SNAPSHOT_STALE_MS = 60_000;
 const LIVE_QUOTE_THROTTLE_MS = 250;
-const EMPTY_SYMBOLS: readonly SymbolCode[] = [];
 const EMPTY_MOVERS: readonly HomeMoverCardModel[] = [];
 
 export interface HomeDataResult {
@@ -113,24 +112,14 @@ export function useHomeData({
   }, [watchlist]);
 
   const candidatesKey = candidates.join(",");
-  const symbolInfos = useSymbolInfos(liveGate ? candidates : EMPTY_SYMBOLS);
-  const knownNamesRef = useRef<Map<SymbolCode, string> | null>(null);
-  if (knownNamesRef.current === null) {
-    const seed = new Map<SymbolCode, string>();
-    for (const item of cachedSnapshot?.movers ?? EMPTY_MOVERS) {
-      if (item.name && item.name !== item.symbol) seed.set(item.symbol, item.name);
-    }
-    knownNamesRef.current = seed;
-  }
-  for (const info of symbolInfos) {
-    knownNamesRef.current.set(info.code, info.name);
-  }
-  const lastRankedMoversRef = useRef<readonly HomeMoverCardModel[] | null>(null);
+  const symbolInfosQuery = useSymbolInfosQuery(candidates, { enabled: liveGate });
+  const symbolInfos = symbolInfosQuery.data;
 
   const quotesQuery = useQuery({
     queryKey: ["phone-home", "quotes", venue, candidatesKey] as const,
     queryFn: ({ signal }) => fetchQuotes(candidates, venue, signal),
     enabled: liveGate && candidates.length > 0,
+    placeholderData: keepPreviousData,
     staleTime: HOME_SNAPSHOT_STALE_MS,
     refetchInterval: liveGate ? HOME_SNAPSHOT_STALE_MS : false,
     retry: false,
@@ -145,20 +134,20 @@ export function useHomeData({
     retry: false,
   });
 
-  const rankedMovers = useMemo(() => {
-    if (!liveGate && lastRankedMoversRef.current !== null) {
-      return lastRankedMoversRef.current;
-    }
+  const quotesSettled = quotesQuery.data !== undefined && !quotesQuery.isPlaceholderData;
 
+  const rankedMovers = useMemo(() => {
     if (candidates.length === 0) {
       if (!watchlistLoaded && cachedSnapshot && cachedSnapshot.movers.length > 0) {
         return cachedSnapshot.movers;
       }
-      lastRankedMoversRef.current = [];
       return [];
     }
 
-    const symbolNames = new Map<SymbolCode, string>(knownNamesRef.current ?? undefined);
+    const symbolNames = new Map<SymbolCode, string>();
+    for (const item of cachedSnapshot?.movers ?? EMPTY_MOVERS) {
+      if (item.name && item.name !== item.symbol) symbolNames.set(item.symbol, item.name);
+    }
     for (const info of symbolInfos) symbolNames.set(info.code, info.name);
 
     const quoteMap = new Map<SymbolCode, Quote>();
@@ -179,15 +168,13 @@ export function useHomeData({
       },
     ];
 
-    const quotesSettled = quotesQuery.data !== undefined;
-
-    if (!quotesSettled && cachedSnapshot && cachedSnapshot.movers.length > 0) {
+    if (quotesQuery.data === undefined && cachedSnapshot && cachedSnapshot.movers.length > 0) {
       const candidateSet = new Set(candidates);
       const cachedMatching = cachedSnapshot.movers.filter((item) => candidateSet.has(item.symbol));
       if (cachedMatching.length > 0) return cachedMatching;
     }
 
-    const computed = rankHomeMovers({
+    return rankHomeMovers({
       symbols: candidates,
       symbolNames,
       quotes: quoteMap,
@@ -197,10 +184,7 @@ export function useHomeData({
       streakBoards,
       limit: HOME_MOVER_LIMIT,
     });
-    lastRankedMoversRef.current = computed;
-    return computed;
   }, [
-    liveGate,
     candidates,
     watchlistLoaded,
     cachedSnapshot,
@@ -349,18 +333,21 @@ export function useHomeData({
   const cachedMovers = cachedSnapshot?.movers ?? EMPTY_MOVERS;
   const moversReadyForSnapshot =
     candidates.length === 0
-    || quotesQuery.data !== undefined
-    || cachedMovers.length === 0;
+      ? watchlistLoaded
+      : quotesSettled && !symbolInfosQuery.isPending;
 
   useEffect(() => {
     if (!liveGate || !hasLiveData) return;
+    const persistedMovers = moversReadyForSnapshot
+      ? movers
+      : (readHomeSnapshot()?.movers ?? cachedMovers);
     writeHomeSnapshot({
       version: 1,
       savedAt: Date.now(),
       indices,
       breadth,
       subjects,
-      movers: moversReadyForSnapshot ? movers : cachedMovers,
+      movers: persistedMovers,
       sectorTiles,
     });
   }, [liveGate, hasLiveData, indices, breadth, subjects, movers, moversReadyForSnapshot, cachedMovers, sectorTiles]);

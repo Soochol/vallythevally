@@ -809,4 +809,71 @@ describe("ChartController 실시간 프레임과 시세 중단", () => {
     expect(useOutageStore.getState().outage).toBeNull();
     h.controller.dispose();
   });
+
+  test("F24: 오프라인 초기 /bars 실패 뒤 비아카이브 tickReplay에서 reload()는 priorBars를 재조회하고 0-bar 아카이브 프레임에서는 error 상태를 해제한다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createHarness();
+    h.controller.apply(h.view("1m"));
+    expect(h.normal).toHaveLength(1);
+    h.normal.shift()!.reject(new Error("offline"));
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("error");
+
+    const emptyFrame = {
+      cursorMs: 9 * 60 * 60_000,
+      lastBook: null,
+      bookTsMs: null,
+      price: null,
+      inGap: false,
+      inSession: false,
+      bars1m: [],
+      quoteTotals: { totalAsk: 0, totalBid: 0, programNetQty: null, programNetAmtMillion: null },
+      tradeIndex: -1,
+      recentTrades: [],
+    };
+    const fakeEngine = {
+      getFrame: () => emptyFrame,
+      subscribeFrame: (cb: (f: typeof emptyFrame) => void) => {
+        cb(emptyFrame);
+        return () => {};
+      },
+    };
+    const fakeSession = {
+      symbol: "005930",
+      date: "20261109",
+      dayStartUnix: kst("2026-11-09T00:00:00"),
+      minutes: [],
+      trades: [],
+      books: [],
+    };
+
+    h.controller.setTickReplay({
+      session: fakeSession as never,
+      engine: fakeEngine as never,
+      isArchive: false,
+    });
+    h.controller.reload();
+    expect(h.normal).toHaveLength(1);
+    h.normal.shift()!.resolve(pageOf("1m", [minBar("2026-11-06T15:19:00", 70_000)]));
+    await flush();
+    expect(h.statuses.at(-1)?.kind).toBe("ready");
+    expect(h.el.dataset.barCount).toBe("1");
+    h.controller.dispose();
+
+    const archiveH = createHarness();
+    archiveH.controller.apply(archiveH.view("1m"));
+    archiveH.normal.shift()!.reject(new Error("offline"));
+    await flush();
+    expect(archiveH.statuses.at(-1)?.kind).toBe("error");
+
+    archiveH.controller.setTickReplay({
+      session: fakeSession as never,
+      engine: fakeEngine as never,
+      isArchive: true,
+    });
+    archiveH.controller.reload();
+    expect(archiveH.normal).toHaveLength(0);
+    expect(archiveH.statuses.at(-1)?.kind).not.toBe("error");
+    archiveH.controller.dispose();
+  });
 });

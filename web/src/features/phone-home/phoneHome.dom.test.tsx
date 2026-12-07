@@ -125,18 +125,12 @@ function makeProps(overrides: Partial<PhoneScreenProps> = {}): PhoneScreenProps 
   };
 }
 
-function renderHome(
+function homeElement(
   props: PhoneScreenProps,
-  options: { readonly resumeCount?: number; readonly queryClient?: QueryClient } = {},
+  options: { readonly resumeCount?: number; readonly queryClient: QueryClient },
 ) {
-  const queryClient =
-    options.queryClient
-    ?? new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-
-  return render(
-    <QueryClientProvider client={queryClient}>
+  return (
+    <QueryClientProvider client={options.queryClient}>
       <MemoryRouter initialEntries={["/?tab=home"]}>
         <Routes>
           <Route
@@ -156,8 +150,21 @@ function renderHome(
           <Route path="/heatmap" element={<div data-testid="heatmap-route">히트맵 페이지</div>} />
         </Routes>
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+}
+
+function renderHome(
+  props: PhoneScreenProps,
+  options: { readonly resumeCount?: number; readonly queryClient?: QueryClient } = {},
+) {
+  const queryClient =
+    options.queryClient
+    ?? new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+  return render(homeElement(props, { resumeCount: options.resumeCount, queryClient }));
 }
 
 beforeEach(() => {
@@ -439,15 +446,7 @@ describe("PhoneHomeScreen DOM behavior", () => {
 
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const liveProps = makeProps({ active: true, liveActive: true });
-    const view = render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/"]}>
-          <PhoneLiveProvider active visible resumeCount={0}>
-            <PhoneHomeScreen {...liveProps} />
-          </PhoneLiveProvider>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    const view = renderHome(liveProps, { queryClient });
 
     await waitFor(() => {
       expect(screen.getByText("SK하이닉스")).toBeTruthy();
@@ -455,30 +454,219 @@ describe("PhoneHomeScreen DOM behavior", () => {
     });
 
     const hiddenProps = makeProps({ active: false, liveActive: false });
-    view.rerender(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/"]}>
-          <PhoneLiveProvider active={false} visible={false} resumeCount={0}>
-            <PhoneHomeScreen {...hiddenProps} />
-          </PhoneLiveProvider>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    view.rerender(homeElement(hiddenProps, { queryClient }));
 
     expect(screen.getByText("SK하이닉스")).toBeTruthy();
     expect(readHomeSnapshot()?.movers[0]?.name).toBe("SK하이닉스");
 
-    view.rerender(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/"]}>
-          <PhoneLiveProvider active visible resumeCount={0}>
-            <PhoneHomeScreen {...liveProps} />
-          </PhoneLiveProvider>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    );
+    view.rerender(homeElement(liveProps, { queryClient }));
 
     expect(screen.getByText("SK하이닉스")).toBeTruthy();
     expect(readHomeSnapshot()?.movers[0]?.name).toBe("SK하이닉스");
+  });
+
+  it("F25: 홈 숨김(liveGate=false) 중 관심종목 전체 삭제 시 숨김 DOM에서 직전 mover가 즉시 제거된다", async () => {
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: ["000660"],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+        },
+      ],
+      revision: 1,
+      loadedRevision: 1,
+    });
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: unknown) => {
+        const url = String(input);
+        if (url.includes("/api/symbols/000660")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ code: "000660", name: "SK하이닉스", market: "kospi", kind: "common", nxtEnabled: true }),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        if (url.includes("/api/quotes")) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify([
+                { symbol: "000660", price: 214_500, change: 6_500, changeRate: 3.12, volume: 1_000_000, amount: 214_500_000_000 },
+              ]),
+              { status: 200, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+        if (url.includes("/api/market-overview/index")) {
+          return Promise.resolve(
+            new Response(JSON.stringify(MOCK_INDEX_CARD), { status: 200, headers: { "Content-Type": "application/json" } }),
+          );
+        }
+        return new Promise<Response>(() => {});
+      }),
+    );
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const liveProps = makeProps({ active: true, liveActive: true });
+    const view = renderHome(liveProps, { queryClient });
+
+    await waitFor(() => {
+      expect(screen.getByText("SK하이닉스")).toBeTruthy();
+    });
+
+    const hiddenProps = makeProps({ active: false, liveActive: false });
+    view.rerender(homeElement(hiddenProps, { queryClient }));
+
+    expect(screen.getByText("SK하이닉스")).toBeTruthy();
+
+    useWatchlistStore.setState({
+      lists: [
+        {
+          id: FIRST_WATCHLIST_ID,
+          name: "기본",
+          symbols: [],
+          groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: [] }],
+        },
+      ],
+      revision: 2,
+      loadedRevision: 2,
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("SK하이닉스")).toBeNull();
+    });
+  });
+
+  it("F26: 숨김 중 관심종목 추가 후 복귀 시 새 quotes·symbolInfos 완료 전 localStorage에 raw 코드·price:null이 기록되거나 구가격으로 되감기지 않는다", async () => {
+    const runScenario = async (seedCache: boolean) => {
+      window.localStorage.removeItem(HOME_SNAPSHOT_KEY);
+      if (seedCache) {
+        writeHomeSnapshot({
+          ...CACHED_SNAPSHOT,
+          movers: [{ ...CACHED_SNAPSHOT.movers[0]!, price: 200_000 }],
+        });
+      }
+      useWatchlistStore.setState({
+        lists: [
+          {
+            id: FIRST_WATCHLIST_ID,
+            name: "기본",
+            symbols: ["000660"],
+            groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660"] }],
+          },
+        ],
+        revision: 1,
+        loadedRevision: 1,
+      });
+
+      let holdAdded = false;
+      const resolvers: Array<() => void> = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn((input: unknown) => {
+          const url = String(input);
+          if (url.includes("/api/symbols/000660")) {
+            return Promise.resolve(
+              new Response(
+                JSON.stringify({ code: "000660", name: "SK하이닉스", market: "kospi", kind: "common", nxtEnabled: true }),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              ),
+            );
+          }
+          if (url.includes("/api/symbols/005930")) {
+            if (holdAdded) {
+              return new Promise<Response>((resolve) => {
+                resolvers.push(() =>
+                  resolve(
+                    new Response(
+                      JSON.stringify({ code: "005930", name: "삼성전자", market: "kospi", kind: "common", nxtEnabled: true }),
+                      { status: 200, headers: { "Content-Type": "application/json" } },
+                    ),
+                  ),
+                );
+              });
+            }
+          }
+          if (url.includes("/api/quotes")) {
+            if (holdAdded) {
+              return new Promise<Response>((resolve) => {
+                resolvers.push(() =>
+                  resolve(
+                    new Response(
+                      JSON.stringify([
+                        { symbol: "000660", price: 214_500, change: 6_500, changeRate: 3.12, volume: 1_000_000, amount: 214_500_000_000 },
+                        { symbol: "005930", price: 72_000, change: 1_000, changeRate: 1.41, volume: 2_000_000, amount: 144_000_000_000 },
+                      ]),
+                      { status: 200, headers: { "Content-Type": "application/json" } },
+                    ),
+                  ),
+                );
+              });
+            }
+            return Promise.resolve(
+              new Response(
+                JSON.stringify([
+                  { symbol: "000660", price: 214_500, change: 6_500, changeRate: 3.12, volume: 1_000_000, amount: 214_500_000_000 },
+                ]),
+                { status: 200, headers: { "Content-Type": "application/json" } },
+              ),
+            );
+          }
+          if (url.includes("/api/market-overview/index")) {
+            return Promise.resolve(
+              new Response(JSON.stringify(MOCK_INDEX_CARD), { status: 200, headers: { "Content-Type": "application/json" } }),
+            );
+          }
+          return new Promise<Response>(() => {});
+        }),
+      );
+
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const liveProps = makeProps({ active: true, liveActive: true });
+      const view = renderHome(liveProps, { queryClient });
+
+      await waitFor(() => {
+        expect(readHomeSnapshot()?.movers[0]?.price).toBe(214_500);
+      });
+
+      const hiddenProps = makeProps({ active: false, liveActive: false });
+      view.rerender(homeElement(hiddenProps, { queryClient }));
+
+      holdAdded = true;
+      useWatchlistStore.setState({
+        lists: [
+          {
+            id: FIRST_WATCHLIST_ID,
+            name: "기본",
+            symbols: ["000660", "005930"],
+            groups: [{ id: FIRST_WATCH_GROUP_ID, name: "기본", symbols: ["000660", "005930"] }],
+          },
+        ],
+        revision: 2,
+        loadedRevision: 2,
+      });
+
+      view.rerender(homeElement(liveProps, { queryClient }));
+
+      const pendingSnapshot = readHomeSnapshot();
+      expect(pendingSnapshot?.movers.some((m) => m.price === null || m.name === m.symbol)).toBe(false);
+      expect(pendingSnapshot?.movers.find((m) => m.symbol === "000660")?.price).toBe(214_500);
+
+      for (const resolve of resolvers) resolve();
+      await waitFor(() => {
+        const settled = readHomeSnapshot();
+        expect(settled?.movers.find((m) => m.symbol === "005930")?.name).toBe("삼성전자");
+        expect(settled?.movers.find((m) => m.symbol === "005930")?.price).toBe(72_000);
+      });
+
+      view.unmount();
+    };
+
+    await runScenario(false);
+    await runScenario(true);
   });
 });
