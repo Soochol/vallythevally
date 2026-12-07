@@ -19,7 +19,7 @@
 | 작업공간·검사 | `Cargo.toml` members, `chute.toml`의 clippy `-p broker-gw`와 `broker-gw-test` 검사, `crates/service-env/tests/env.rs`가 유닛 파일을 include | 같이 삭제 |
 | deploy | `multiuser-build`(`-p broker-gw`), `multiuser-install`(서비스 목록·실행 파일 확인·`TIKK_WEB_GW`·`tikk-gw` meta·journalctl 문구), `tikk-gw@.service`, `gw.env.example`, `gw-stop` | 삭제. `gw-stop`은 api의 drain 경로와 함께 2차 |
 | Caddyfile | `gw.tikk.trading` 호스트, `vault-csp-gateway`, 앱 CSP의 `https://gw…`·`wss://gw…`. `web/src/vault/headers.ts`와 `headers.test.ts`·`public-csp.spec.ts`가 이 값과 대조한다 | 웹 금고 정리와 한 PR(2차) |
-| `web/src/gateway/` | 죽은 것: `hub.ts`·`worker.ts`·`socket.ts`·`bars.ts`·`config.ts`, `start.ts`의 `startGateway`. 산 것: `transport.ts`·`unresolvedWatch.ts`·`orders.ts`·`signing.ts`. `client.ts`·`closed.ts`·`protocol.ts`는 직결에서 "늘 닫힌 연결"로만 남아 화면 15곳이 구독한다 | 부분 삭제(2차) |
+| `web/src/gateway/` | 죽은 것: `hub.ts`·`worker.ts`·`socket.ts`·`bars.ts`·`config.ts`, `start.ts`의 `startGateway`. 산 것: `transport.ts`·`unresolvedWatch.ts`·`orders.ts`·`signing.ts`. `client.ts`·`closed.ts`·`protocol.ts`는 직결에서 "늘 닫힌 연결"로만 남아 여러 화면이 구독한다 | 부분 삭제(2차) |
 | 금고 게이트웨이 모드 | `vault/connect.ts`의 `connectKeys`, `certificate.ts`, `protocol.ts`의 `GatewayOnlyCommand`, `vault-client`의 연결 단추·`LeaseControls`·`egress.ts`, `"gw"` 입장권 | 삭제(2차) |
 | `crates/api` | `AccumulateGateway`·`HttpGateway`·`AccumulateScheduler`, 임대 3경로, `/internal/v1/audit`, `/internal/v1/key-owners/*`, `gateway_drain`, gw 입장권과 `TIKK_API_GATEWAY`, `TIKK_API_GW_CELLS`·`CELL_CAPACITY`, `TIKK_API_GATEWAY_INTERNAL_URL` | 삭제(2차) |
 | `crates/contract` | 게이트웨이 소켓 전용 타입(`GatewayRequest`·`GatewayServerMessage`·`ConnectReply`·`GatewayKeyCertificate`·`GatewayEgress`·`GatewayRevoke`·`GatewayKeyOwnerClaim`·`GatewayAuditRecord`·`Audience::Gw`·임대 봉투)과 생성된 TS | 삭제(2차 마지막) |
@@ -112,7 +112,7 @@ python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task gw-ret
 | web | w1 게이트웨이 소켓 경로 삭제 → w2 닫힌 연결 걷어내기 → w3 금고 게이트웨이 모드·임대·CSP | 순차 | `web/src/gateway/**`, `web/src/api/bars.ts`, `web/src/api/system.ts`, `web/src/api/trading.ts`, `web/src/features/order/**`, `web/src/features/portfolio/**`, `web/src/features/relay-limits/**`, `web/src/features/sunset/**`, `web/src/features/journal-page/TodayOnlyNotice.tsx`, `web/src/features/journal-page/JournalPage.dom.test.tsx`, `web/src/features/key-wizard/**`, `web/src/public-mode/KeyGate*`, `web/src/public-mode/PublicSetupWizard*`, `web/src/public-mode/PublicMode.dom.test.tsx`, `web/src/public-mode/accumulate.ts`, `web/src/vault/**`, `web/src/vault-client/**`, `web/src/feed/start.ts`, `web/src/feed/ticket.ts`, `web/src/feed/enginePort.test.ts`, `web/e2e/gateway-orders.spec.ts`, `web/e2e/fixtures/gateway.ts`, `web/e2e/fixtures/vault.ts`, `web/e2e/fixtures/direct-app.ts`, `web/e2e/direct-full.spec.ts`, `web/e2e/multi-broker-order-capabilities.spec.ts`, `web/e2e/order-lock.spec.ts`, `web/e2e/public-mode.spec.ts`, `web/e2e/vault.spec.ts`, `web/e2e/public-csp.spec.ts`, `deploy/multiuser/Caddyfile`, `deploy/entry/**`, `deploy/multiuser-install`, `scripts/test-multiuser-install.py`, `docs/vault.md`, `docs/direct-trading.md`, `docs/design-system.md` | 순차 3 step |
 | api | a1 api의 게이트웨이 경로 삭제 → a2 contract 전용 타입 삭제 | a2는 a1과 web:3 뒤(생성된 TS를 웹이 더는 import하지 않아야 한다) | `crates/api/src/**`, `crates/api/tests/**`, `deploy/gw-stop`, `scripts/test-gw-stop.py`, `deploy/multiuser/api.env.example`, `docs/key-owner.md`, `docs/order-audit.md`, `crates/contract/src/**`, `crates/contract/tests/**`, `web/src/api/generated/contract/**`, `crates/feed-hub/tests/server.rs` | a1은 web과 병렬, a2는 마지막 |
 
-- **w1**: `hub.ts`·`worker.ts`·`socket.ts`·`bars.ts`·`config.ts`와 시험 삭제, `start.ts`에서 `startGateway`와 `"gateway"` 종류 삭제, `egress.ts`와 키 마법사의 게이트웨이 IP 안내 삭제. e2e는 `gateway-orders.spec.ts`와 `direct-full`의 "tikk-gw 있음" 묶음을 지우고, `FakeGateway`를 쓰는 `multi-broker-order-capabilities`(4)·`order-lock`(2)·`public-mode`(15)는 시험마다 같은 동작을 보는 직결 시험이 있는지 대응표를 만들어 옮기거나 지운다. 대응 없는 시험을 조용히 지우지 않는다.
+- **w1**: `hub.ts`·`worker.ts`·`socket.ts`·`bars.ts`·`config.ts`와 시험 삭제, `start.ts`에서 `startGateway`와 `"gateway"` 종류 삭제, `egress.ts`와 키 마법사의 게이트웨이 IP 안내 삭제. e2e는 `gateway-orders.spec.ts`와 `direct-full`의 "tikk-gw 있음" 묶음을 지우고, `FakeGateway`를 쓰는 `multi-broker-order-capabilities`·`order-lock`·`public-mode`(spec의 시험 수 4·2·15, 그중 `FakeGateway`를 쓰는 것)는 시험마다 같은 동작을 보는 직결 시험이 있는지 대응표를 만들어 옮기거나 지운다. 대응 없는 시험을 조용히 지우지 않는다.
 - **w2**: `GatewayClient`·`closed.ts`·`protocol.ts`의 연결 상태를 없애고, 그것을 구독하던 화면(`KeyGate`, `gatewayStatus`, `connection`, `useKeylessRelay`, `SunsetNotice`, `PublicSetupWizard`, `KeyConnectPanel`, `useAccountUpdates`)은 엔진 상태만 본다. 화면에 증권사 이름·점검 문구를 새로 넣지 않는다.
 - **w3**: 금고의 `connectKeys`·게이트웨이 키 인증서·`GatewayOnlyCommand`·임대 봉투, `LeaseControls`, `"gw"` 입장권 호출 삭제. `headers.ts`에서 게이트웨이 출처 인자를 빼고 Caddyfile의 `gw.tikk.trading`(cloud entry가 넣은 `(gw-site)`·터널 호스트 포함)·`vault-csp-gateway`·앱 CSP의 gw 출처를 지운다. `multiuser-install`의 `TIKK_DIRECT=off`는 `vault-csp-direct`를 쓴다.
 - **a1**: 서버 쪽 적립식 실행(`AccumulateGateway`·`HttpGateway`·`AccumulateScheduler`·임대 경로·`revoke_actor`)과 desktop-web-engine이 넣은 앱 실행 경로를 구분해 앞의 것만 지운다. gw 입장권과 셀 배정 코드, `/internal/v1/audit`, 내부 키 주인 경로, drain 경로와 `deploy/gw-stop`, 관련 env 5개(`TIKK_API_GATEWAY`·`TIKK_API_GATEWAY_INTERNAL_URL`·`TIKK_API_GW_CELLS`·`TIKK_API_GW_CELL_CAPACITY`·`TIKK_API_ACCUMULATE`)를 지운다. 남은 env가 주어지면 시작을 막지 않고 무시한다(서버 env 정리와 배포 순서를 묶지 않기 위해).
@@ -133,7 +133,7 @@ python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task gw-ret
 **S0 (지금, [Q1])**
 1. `~/.config/vally/tikk/api.env`를 날짜 붙인 사본으로 백업하고 `TIKK_API_GATEWAY_INTERNAL_URL` 줄을 지우고 `TIKK_API_GATEWAY=off`를 넣는다. 장이 닫힌 시간에 `systemctl --user restart tikk-api.service`.
 2. `systemctl --user mask tikk-gw.service`로 배포의 restart가 되살리지 못하게 한다. 1차가 배포되기 전까지의 배포에는 `TIKK_SERVICES="tikk-api.service tikk-feed.service" TIKK_WEB_GW=off`를 준다.
-3. 확인: `curl 127.0.0.1:8790`의 상태 응답에서 `gatewayScheduler`가 false, `tikk-gw.service`가 masked.
+3. 확인: api 상태 응답의 `gatewayScheduler`가 false, `tikk-gw.service`가 masked.
 
 **S1 (1차 배포 뒤)**
 - `~/.config/systemd/user/tikk-gw.service` 삭제와 `daemon-reload`, `gw-0.env`·`gw0.cert`·`gw0.seed`·`gw0-lease.cert`·`gw0-lease.seed`를 보관 폴더로 옮긴다(삭제는 S2). `target/release/broker-gw` 삭제.
@@ -147,5 +147,5 @@ python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task gw-ret
 
 - **되돌리기 상실**: 1차 뒤에는 설정으로 게이트웨이를 되살릴 수 없다. [Q2]의 장중 확인이 그 대신이다.
 - **부분 삭제의 중간 상태**: 1차와 2차 사이에 웹·api에 죽은 게이트웨이 코드가 남는다. 직결 모드에서는 실행되지 않는 가지이고(`runtimeKindOf`가 `closed`), S0 뒤에는 api도 게이트웨이를 부르지 않는다.
-- **e2e 범위 축소**: `FakeGateway` 시험 21개가 직결 대응 없이 사라지지 않게 w1에서 대응표를 PR에 넣는다.
+- **e2e 범위 축소**: `FakeGateway`를 쓰는 세 spec(시험 합계 21개 중 해당 시험)이 직결 대응 없이 사라지지 않게 w1에서 대응표를 PR에 넣는다.
 - **확인하지 못한 것**: 서버의 배포 실행 스크립트가 `TIKK_SERVICES`를 어디서 주는지(서버 설정 폴더와 배포 checkout에서 찾지 못함), 계정 삭제 503의 실서버 재현, DB의 게이트웨이 사건 행 수.
