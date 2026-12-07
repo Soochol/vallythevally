@@ -27,11 +27,11 @@ export const holdsOrders = (snapshot: OrderLedgerSnapshot | null, accountRef: st
 
 export const isOpen = (snapshot: OrderLedgerSnapshot | null, key: string): boolean => snapshot !== null && snapshot.open.some((row) => row.idempotencyKey === key);
 
-export function engineSyncOf(snapshot: OrderLedgerSnapshot, claimed: readonly string[], skips: (key: string) => boolean = () => false): EngineSync {
+export function engineSyncOf(snapshot: OrderLedgerSnapshot, skips: (key: string) => boolean = () => false): EngineSync {
   const orders = snapshot.open
     .filter((row) => row.origin === "web" && row.command.type === "place" && !skips(row.idempotencyKey))
     .map((row) => ({ key: row.idempotencyKey, command: row.command, atMs: row.atMs, sendStarted: row.sendStarted }));
-  return { orders, claimed };
+  return { orders, claimed: snapshot.claimed };
 }
 
 export type LedgerListener = (snapshot: OrderLedgerSnapshot) => void;

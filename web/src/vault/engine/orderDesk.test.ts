@@ -401,19 +401,19 @@ describe("보냄 시작 표시 (Q251)", () => {
 describe("재리뷰 6에서 찾은 데스크 결함", () => {
   const OTHER_TARGET = { broker: "kiwoom", brokerAccount: "5000000200" } as const;
 
-  test("F100 의도 응답의 버전이 내가 올린 만큼보다 더 뛰면 장부를 다시 읽어 다른 기기가 붙인 주문번호를 엔진에 알린다", async () => {
+  test("F100 의도 응답 스냅샷의 claimed로 다른 기기가 붙인 주문번호를 장부를 다시 읽지 않고 엔진에 알린다", async () => {
     const r = await opened();
     r.server.open("app-key", { ...PLACE, target: OTHER_TARGET }, "app");
     await r.server.result({ idempotencyKey: "app-key", result: { result: "accepted", orderNo: "0000901" } });
     const reads = r.server.count("ledger");
     await r.desk.place(r.port, 1, signed());
     await flush();
-    expect(r.server.count("ledger")).toBe(reads + 1);
+    expect(r.server.count("ledger")).toBe(reads);
     const syncs = r.sent.filter((command): command is Extract<EngineOrderWire, { type: "sync_orders" }> => command.type === "sync_orders");
     expect(syncs.at(-1)?.claimed).toEqual(["0000901"]);
   });
 
-  test("F100 내 의도 하나만큼 오른 버전은 장부를 다시 읽지 않는다", async () => {
+  test("F100 주문 경로 응답만으로는 장부를 다시 읽지 않는다", async () => {
     const r = await opened();
     const reads = r.server.count("ledger");
     await r.desk.place(r.port, 1, signed());
@@ -421,18 +421,59 @@ describe("재리뷰 6에서 찾은 데스크 결함", () => {
     expect(r.server.count("ledger")).toBe(reads);
   });
 
-  test("F100 보고 응답으로 버전이 뛰어도 장부를 다시 읽는다", async () => {
+  test("F100 보고 응답 스냅샷의 claimed로 다른 기기가 붙인 주문번호를 엔진에 알린다", async () => {
     const r = await opened();
     await r.desk.place(r.port, 1, signed());
     expect(await r.desk.markSendStarted(KEY)).toBe(true);
     r.server.open("app-key", { ...PLACE, target: OTHER_TARGET }, "app");
     await r.server.result({ idempotencyKey: "app-key", result: { result: "accepted", orderNo: "0000902" } });
-    const reads = r.server.count("ledger");
     r.desk.onEvent({ type: "order_result", key: KEY, outcome: accepted("0000903") });
     await flush();
-    expect(r.server.count("ledger")).toBeGreaterThan(reads);
     const syncs = r.sent.filter((command): command is Extract<EngineOrderWire, { type: "sync_orders" }> => command.type === "sync_orders");
     expect(syncs.at(-1)?.claimed).toContain("0000902");
+  });
+
+  test("F100 이미 읽은 확정 결과를 엔진이 처음 보고해 서버 버전이 그대로일 때 다른 기기가 붙인 주문번호도 엔진에 알린다", async () => {
+    const r = await opened();
+    r.server.open("app-key", { ...PLACE, target: OTHER_TARGET }, "app");
+    await r.desk.place(r.port, 1, signed());
+    expect(await r.desk.markSendStarted(KEY)).toBe(true);
+    await r.server.result({ idempotencyKey: KEY, result: { result: "accepted", orderNo: "0000999" } });
+    r.desk.heard(r.server.version);
+    await flush();
+    const held = gate();
+    r.server.resultGate = held.promise;
+    r.desk.onEvent({ type: "order_result", key: KEY, outcome: accepted("0000999") });
+    await flush();
+    r.server.resultGate = null;
+    await r.server.result({ idempotencyKey: "app-key", result: { result: "accepted", orderNo: "0000904" } });
+    held.open();
+    await flush();
+    const syncs = r.sent.filter((command): command is Extract<EngineOrderWire, { type: "sync_orders" }> => command.type === "sync_orders");
+    expect(syncs.at(-1)?.claimed).toContain("0000904");
+  });
+
+  test("F100 더 낮은 버전 스냅샷의 claimed는 쓰지 않고, 가진 더 새 스냅샷의 claimed로 엔진을 맞춘다", async () => {
+    const r = await opened();
+    r.desk.lock();
+    const held = gate();
+    const read = r.server.ledger.bind(r.server);
+    r.server.ledger = async (keys) => {
+      const view = await read(keys);
+      await held.promise;
+      return view;
+    };
+    r.desk.open();
+    await flush();
+    r.server.open("app-key", { ...PLACE, target: OTHER_TARGET }, "app");
+    await r.server.result({ idempotencyKey: "app-key", result: { result: "accepted", orderNo: "0000905" } });
+    await r.desk.place(r.port, 1, signed());
+    await flush();
+    held.open();
+    await flush();
+    const syncs = r.sent.filter((command): command is Extract<EngineOrderWire, { type: "sync_orders" }> => command.type === "sync_orders");
+    expect(syncs.at(-1)?.claimed).toEqual(["0000905"]);
+    expect(syncs.at(-1)?.announce).toBe(true);
   });
 
   test("F102 다시 열 때의 장부 읽기가 더 새 스냅샷에 밀려 버려져도 엔진에 단계를 다시 알리게 한다", async () => {

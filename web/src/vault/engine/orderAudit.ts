@@ -72,12 +72,11 @@ const RESULT_KINDS: ReadonlySet<unknown> = new Set(["accepted", "duplicate", "re
 
 export const isAuditResult = (value: unknown): value is OrderAuditResult => isRecord(value) && RESULT_KINDS.has(value.result);
 
-export const isLedgerSnapshot = (value: unknown): value is OrderLedgerSnapshot => isRecord(value) && isVersion(value.version) && Array.isArray(value.open) && value.open.every(isOpenRow);
+export const isLedgerSnapshot = (value: unknown): value is OrderLedgerSnapshot =>
+  isRecord(value) && isVersion(value.version) && Array.isArray(value.open) && value.open.every(isOpenRow) && Array.isArray(value.claimed) && value.claimed.every((orderNo) => typeof orderNo === "string");
 
 export const isLedgerView = (value: unknown): value is OrderLedgerView =>
   isLedgerSnapshot(value) &&
-  Array.isArray((value as Record<string, unknown>).claimed) &&
-  ((value as Record<string, unknown>).claimed as unknown[]).every((no) => typeof no === "string") &&
   Array.isArray((value as Record<string, unknown>).results) &&
   ((value as Record<string, unknown>).results as unknown[]).every((row) => isRecord(row) && typeof row.idempotencyKey === "string" && isAuditResult(row.result));
 

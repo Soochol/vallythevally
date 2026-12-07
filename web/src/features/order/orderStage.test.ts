@@ -25,14 +25,14 @@ describe("open line stage", () => {
     const seen: EngineView[] = [];
     for (const next of steps) seen.push((view = advanceView(view, next)));
     expect(seen).toEqual(["manual", "manual", "decided", "decided", "accepted", "accepted", "accepted"]);
-    expect(openLinesOf({ version: 3, open: [] }, new Map([["a", "manual"]]), true, new Map(), 10_000)).toEqual([]);
+    expect(openLinesOf({ version: 3, open: [], claimed: [] }, new Map([["a", "manual"]]), true, new Map(), 10_000)).toEqual([]);
   });
 
   test("a row open less than the threshold draws no line, so a normal order never blinks", () => {
     expect(shownYet(1_000, 1_000 + STAGE_SHOW_AFTER_MS - 1)).toBe(false);
     expect(shownYet(1_000, 1_000 + STAGE_SHOW_AFTER_MS)).toBe(true);
     const firstSeen = new Map([["new", 9_000], ["old", 1_000]]);
-    const lines = openLinesOf({ version: 3, open: [row("new"), row("old")] }, new Map(), true, firstSeen, 10_000);
+    const lines = openLinesOf({ version: 3, open: [row("new"), row("old")], claimed: [] }, new Map(), true, firstSeen, 10_000);
     expect(lines.map((line) => line.key)).toEqual(["old"]);
   });
 
@@ -40,7 +40,7 @@ describe("open line stage", () => {
     const views = new Map<string, EngineView>([["closed-before-lock", "manual"], ["open", "probing"]]);
     const open = [row("open"), row("cancel", "web", CANCEL), row("other", "app")];
     const firstSeen = new Map(open.map((line) => [line.idempotencyKey, 0]));
-    const lines = openLinesOf({ version: 9, open }, views, false, firstSeen, 100_000);
+    const lines = openLinesOf({ version: 9, open, claimed: [] }, views, false, firstSeen, 100_000);
     expect(lines.map((line) => [line.key, line.stage])).toEqual([
       ["open", "checking"],
       ["other", "outside"],

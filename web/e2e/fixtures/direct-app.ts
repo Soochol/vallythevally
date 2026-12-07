@@ -120,9 +120,11 @@ export class OrderAuditDesk {
     return this.calls.filter((call) => call.path === path);
   }
 
-  snapshot(): { version: number; open: unknown[] } {
-    const open = [...this.rows.values()].filter((row) => row.result === null).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStarted }));
-    return { version: this.version, open };
+  snapshot(): { version: number; open: unknown[]; claimed: string[] } {
+    const rows = [...this.rows.values()];
+    const open = rows.filter((row) => row.result === null).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStarted }));
+    const claimed = [...new Set(rows.flatMap((row) => (typeof row.result?.orderNo === "string" ? [row.result.orderNo] : [])))];
+    return { version: this.version, open, claimed };
   }
 
   open(key: string, command: LedgerRow["command"], origin = "web", atMs = Date.now(), sendStarted = origin === "gateway"): void {
@@ -153,7 +155,7 @@ export class OrderAuditDesk {
         return { status: 204 };
       case "ledger":
         if (new Set((query.get("results") ?? "").split(",").filter((key) => key !== "")).size > LEDGER_RESULT_KEYS_MAX) return { status: 400, body: { code: "invalid_request", message: "too many keys" } };
-        return { status: 200, body: { ...this.snapshot(), claimed: [], results: this.resultsOf(query.get("results")) } };
+        return { status: 200, body: { ...this.snapshot(), results: this.resultsOf(query.get("results")) } };
       case "intent":
         return this.intent(body as { order: { idempotencyKey: string; command: LedgerRow["command"] }; origin?: string });
       case "result":

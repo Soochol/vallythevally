@@ -51,7 +51,7 @@ export class FakeLedgerServer implements OrderAudit {
 
   snapshot(): OrderLedgerSnapshot {
     const open = [...this.rows.values()].filter((row) => this.openPlace(row)).sort((a, b) => a.atMs - b.atMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0)).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStartedAtMs !== undefined }));
-    return { version: this.version, open };
+    return { version: this.version, open, claimed: this.claimed() };
   }
 
   open(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web"): void {
@@ -139,7 +139,7 @@ export class FakeLedgerServer implements OrderAudit {
       const result = this.rows.get(key)?.result;
       return result === null || result === undefined ? [] : [{ idempotencyKey: key, result }];
     });
-    return { ...this.snapshot(), claimed: this.claimed(), results };
+    return { ...this.snapshot(), results };
   }
 
   async switchChanged(_signed: SignedOrderSwitch): Promise<boolean> {

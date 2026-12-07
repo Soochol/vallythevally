@@ -116,7 +116,7 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
       const absent = wanted.filter((key) => !answered.has(key) && !view.open.some((row) => row.idempotencyKey === key));
       for (const key of [...answered, ...absent]) pending.delete(key);
       state.forget(absent);
-      if (store.getState().applyLedger({ version: view.version, open: view.open }, deps.now())) deps.heard(view.version);
+      if (store.getState().applyLedger({ version: view.version, open: view.open, claimed: view.claimed }, deps.now())) deps.heard(view.version);
     })()
       .catch(() => undefined)
       .finally(() => {

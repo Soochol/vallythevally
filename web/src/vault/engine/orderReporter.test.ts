@@ -13,7 +13,7 @@ const OTHER_ACCOUNT = "kiwoom:5000000200";
 const PLACE: OrderCommand = { type: "place", target: { broker: "kiwoom", brokerAccount: "5000000100" }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70000 }, quantity: 3 };
 const ACCEPTED: OrderAuditResult = { result: "accepted", orderNo: "0000222" };
 const NOT_SENT: OrderAuditResult = { result: "refused", code: "not_connected" };
-const LEDGER = { version: 1, open: [] };
+const LEDGER = { version: 1, open: [], claimed: [] };
 
 const flush = async (): Promise<void> => {
   for (let i = 0; i < 10; i += 1) await Promise.resolve();

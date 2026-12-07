@@ -8,7 +8,7 @@ const target = (brokerAccount: string) => ({ broker: "kiwoom", brokerAccount }) 
 const place = (account = "5000000100"): OrderCommand => ({ type: "place", target: target(account), symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70000 }, quantity: 3 });
 const cancel = (account = "5000000100"): OrderCommand => ({ type: "cancel", target: target(account), symbol: "005930", originalOrderNo: "0000123" });
 const row = (key: string, command: OrderCommand = place(), origin: OrderIntentOpen["origin"] = "web"): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 10, sendStarted: true });
-const snap = (version: number, ...open: OrderIntentOpen[]): OrderLedgerSnapshot => ({ version, open });
+const snap = (version: number, ...open: OrderIntentOpen[]): OrderLedgerSnapshot => ({ version, open, claimed: [] });
 
 describe("ledger cache", () => {
   test("holds the last snapshot with the highest version whatever order they arrive in (invariant a)", () => {
@@ -94,7 +94,7 @@ describe("fence", () => {
 describe("engine sync", () => {
   test("syncs web places only and leaves out the key about to be sent", () => {
     const ledger = snap(4, row("a"), row("b", cancel()), row("c", place(), "app"), row("sending"));
-    expect(engineSyncOf(ledger, ["0000001"], (key) => key === "sending")).toEqual({ orders: [{ key: "a", command: place(), atMs: 10, sendStarted: true }], claimed: ["0000001"] });
-    expect(engineSyncOf(snap(5), []).orders).toEqual([]);
+    expect(engineSyncOf({ ...ledger, claimed: ["0000001"] }, (key) => key === "sending")).toEqual({ orders: [{ key: "a", command: place(), atMs: 10, sendStarted: true }], claimed: ["0000001"] });
+    expect(engineSyncOf(snap(5)).orders).toEqual([]);
   });
 });

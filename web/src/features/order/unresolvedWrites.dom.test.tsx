@@ -110,7 +110,7 @@ test("응답을 못 받은 주문이 늦은 결과로 풀리면 다시 보내기
   const [broker, brokerAccount] = ACCOUNT.split(":") as [string, string];
   const row = (idempotencyKey: string) => ({ origin: "web" as const, idempotencyKey, command: { type: "place" as const, target: { broker: broker as "kiwoom", brokerAccount }, symbol: CODE, side: "buy" as const, venue: "krx" as const, price: { kind: "limit" as const, price: BASE }, quantity: 1 }, atMs: 1, sendStarted: true });
   act(() => {
-    useUnresolvedStore.getState().applyLedger({ version: 1, open: [row(key), row(otherKey)] });
+    useUnresolvedStore.getState().applyLedger({ version: 1, open: [row(key), row(otherKey)], claimed: [] });
   });
   act(() => {
     useUnresolvedStore.getState().close(otherKey, { result: "resolved", by: "probe" });

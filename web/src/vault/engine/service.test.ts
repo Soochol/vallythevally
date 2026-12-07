@@ -300,7 +300,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.attach(new FakeControl(), later);
     expect(later.got.filter((message) => message.type === "order_event")).toEqual([
       { type: "order_event", event: { type: "order_switch", enabled: true } },
-      { type: "order_event", event: { type: "order_ledger", ledger: { version: r.audit.version, open: [] } } },
+      { type: "order_event", event: { type: "order_ledger", ledger: { version: r.audit.version, open: [], claimed: [] } } },
     ]);
   });
 
@@ -598,7 +598,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await settle();
     expect(b.types()).toContain("ready");
     expect(b.got.filter((message) => message.type === "order_event" && message.event.type === "order_view")).toEqual([]);
-    const closed = { type: "order_event", event: { type: "order_ledger", ledger: { version: r.audit.version, open: [] } } };
+    const closed = { type: "order_event", event: { type: "order_ledger", ledger: { version: r.audit.version, open: [], claimed: [] } } };
     expect(a.got).toContainEqual(closed);
     expect(b.got).toContainEqual(closed);
     expect(r.commands).toContainEqual({ type: "sync_orders", orders: [], claimed: [], announce: true });
