@@ -542,10 +542,22 @@ pub struct Usage {
     pub trs: Vec<TrUsage>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QueueDepth {
-    pub queued: usize,
-    pub abandoned: usize,
+pub(crate) struct QueueDepth {
+    pub(crate) queued: usize,
+    pub(crate) abandoned: usize,
+}
+
+#[cfg(test)]
+pub(crate) struct QueueHold(Arc<Inner>);
+
+#[cfg(test)]
+impl Drop for QueueHold {
+    fn drop(&mut self) {
+        self.0.lock().held = false;
+        self.0.wake.notify_one();
+    }
 }
 
 struct Job {
@@ -583,6 +595,8 @@ enum Gate {
 
 #[derive(Default)]
 struct Queue {
+    #[cfg(test)]
+    held: bool,
     lanes: [VecDeque<u64>; 5],
     jobs: HashMap<u64, Job>,
     by_key: HashMap<DedupeKey, u64>,
@@ -873,7 +887,14 @@ impl KiwoomRest {
         self.inner.usage()
     }
 
-    pub fn queue_depth(&self, api_id: impl Into<Endpoint>) -> QueueDepth {
+    #[cfg(test)]
+    pub(crate) fn hold_queue(&self) -> QueueHold {
+        self.inner.lock().held = true;
+        QueueHold(self.inner.clone())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn queue_depth(&self, api_id: impl Into<Endpoint>) -> QueueDepth {
         let api_id = api_id.into();
         let q = self.inner.lock();
         let mut queued = 0;
@@ -1203,6 +1224,10 @@ impl Inner {
     fn next_step(&self) -> Step {
         let now_kst = self.clock.now();
         let mut q = self.lock();
+        #[cfg(test)]
+        if q.held {
+            return Step::Idle;
+        }
         let current_gen = self.auth.rebind_gen();
         q.fail_stale_issue_waiters(current_gen);
         if let Some(err) = self.access_refusal() {
