@@ -26,6 +26,7 @@ pub(super) struct Outbound {
     pub(super) body: String,
     pub(super) sent_at_ms: i64,
     pub(super) resends: u8,
+    pub(super) place: bool,
 }
 
 enum Plan {
@@ -90,7 +91,7 @@ impl Engine {
         self.unsent.retain(|held| *held != key);
         self.book.begin(key.clone(), command.clone(), ());
         match plan {
-            Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0 }, out),
+            Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true }, out),
             Plan::Lookup => self.send_read(now_ms, Read::new(owner, TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned(), Purpose::Origin { idempotency: key, command }), out),
         }
     }
@@ -104,7 +105,7 @@ impl Engine {
             return;
         }
         let call_id = self.fresh_id();
-        out.push(Output::Http(HttpCall { id: call_id, path: sent.api.path().to_owned(), api_id: sent.api.as_str().to_owned(), token: Some(token), body: SecretText::new(sent.body.clone()), continue_key: None }));
+        out.push(Output::Http(HttpCall { id: call_id, path: sent.api.path().to_owned(), api_id: sent.api.as_str().to_owned(), token: Some(token), body: SecretText::new(sent.body.clone()), continue_key: None, order_key: sent.place.then(|| sent.idempotency.clone()) }));
         self.pending.insert(call_id, Pending::Order(sent));
     }
 

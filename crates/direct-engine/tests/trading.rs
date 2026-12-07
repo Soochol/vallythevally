@@ -421,7 +421,7 @@ fn an_order_from_an_earlier_day_goes_to_manual_once_without_asking_the_broker() 
 fn a_revived_order_from_an_earlier_day_is_manual_at_once() {
     let mut rig = Rig::live();
     rig.now += 15 * 3_600_000;
-    let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("stale"), command: place(1), at_ms: 500 }], claimed: Vec::new() });
+    let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("stale"), command: place(1), at_ms: 500, send_started: true }], claimed: Vec::new() });
     assert_eq!(events(&revived), vec![&EngineEvent::OrderUnresolved { key: idem("stale") }, &EngineEvent::OrderManual { key: idem("stale") }]);
     let tick = rig.send(Input::Tick);
     assert!(events(&tick).iter().all(|event| !matches!(event, EngineEvent::OrderManual { .. })));
@@ -430,7 +430,7 @@ fn a_revived_order_from_an_earlier_day_is_manual_at_once() {
 #[test]
 fn revived_orders_are_unresolved_again_and_their_claimed_numbers_are_not_candidates() {
     let mut rig = Rig::live();
-    let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("old"), command: place(1), at_ms: 500 }, RevivedOrder { key: idem("oldcx"), command: cancel("0000123", None), at_ms: 600 }], claimed: vec![order_no("0000777")] });
+    let revived = rig.command(Command::ReviveOrders { orders: vec![RevivedOrder { key: idem("old"), command: place(1), at_ms: 500, send_started: true }, RevivedOrder { key: idem("oldcx"), command: cancel("0000123", None), at_ms: 600, send_started: true }], claimed: vec![order_no("0000777")] });
     assert_eq!(events(&revived), vec![&EngineEvent::OrderUnresolved { key: idem("old") }]);
     assert_eq!(rig.engine.ignored_non_place_revivals(), 1);
     let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
@@ -442,11 +442,15 @@ fn revived_orders_are_unresolved_again_and_their_claimed_numbers_are_not_candida
 }
 
 fn synced(entries: &[(&str, OrderCommand)]) -> Command {
-    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900 }).collect(), claimed: Vec::new(), announce: false }
+    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900, send_started: true }).collect(), claimed: Vec::new(), announce: false }
 }
 
 fn announced(entries: &[(&str, OrderCommand)]) -> Command {
-    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900 }).collect(), claimed: Vec::new(), announce: true }
+    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900, send_started: true }).collect(), claimed: Vec::new(), announce: true }
+}
+
+fn unmarked(entries: &[(&str, OrderCommand)], announce: bool) -> Command {
+    Command::SyncOrders { orders: entries.iter().map(|(tag, command)| RevivedOrder { key: idem(tag), command: command.clone(), at_ms: 900, send_started: false }).collect(), claimed: Vec::new(), announce }
 }
 
 fn unknown_pending(outputs: &[Output], key: &IdempotencyKey) -> bool {
@@ -651,4 +655,51 @@ fn a_query_for_another_account_or_a_key_without_a_token_is_refused_without_a_cal
     cold.command(Command::AddKey { id: key_id(), key: BrokerKey { broker: Broker::Kiwoom, label: "키".to_owned(), app_key: SecretText::new("APPKEY-1".to_owned()), app_secret: SecretText::new("APPSECRET-1".to_owned()), hts_id: None, account_no: Some(account()) } });
     let early = cold.command(Command::QueryAccount { request: 2, target: target(), query: AccountQuery::Balance });
     assert_eq!(query_result(&early, 2), vec![refused(GatewayErrorCode::NotConnected)]);
+}
+
+#[test]
+fn a_place_call_carries_its_key_for_the_send_start_mark_and_a_cancel_call_does_not() {
+    let mut rig = Rig::live();
+    let sent = rig.order("mark", place(1));
+    assert_eq!(calls(&sent)[0].order_key, Some(idem("mark")));
+    rig.reply(calls(&sent)[0].id, answer(ACK_BODY));
+    let lookup = rig.order("cx", cancel("0000999", None));
+    assert_eq!(calls(&lookup)[0].order_key, None);
+    let cancel_sent = rig.reply(calls(&lookup)[0].id, answer(&open_page(&[open_row("0000999", 1, 1, "1")])));
+    assert!(!calls(&cancel_sent).is_empty());
+    assert!(calls(&cancel_sent).iter().all(|call| call.order_key.is_none()));
+}
+
+#[test]
+fn a_synced_place_never_marked_as_sent_is_held_for_the_user_and_never_matched_to_a_look_alike_order() {
+    let mut rig = Rig::live();
+    let held = rig.command(unmarked(&[("ghost", place(1))], false));
+    assert_eq!(events(&held), vec![&EngineEvent::OrderManual { key: idem("ghost") }]);
+    let next = rig.order("next", place(1));
+    assert!(matches!(results(&next, &idem("next"))[0], GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, manual_action_required: true, .. } }));
+    assert!(calls(&rig.send(Input::Tick)).is_empty(), "표시 없는 행은 증권사 주문을 조회하지 않는다");
+    assert!(events(&rig.command(unmarked(&[("ghost", place(1))], false))).is_empty());
+    assert_eq!(events(&rig.command(unmarked(&[("ghost", place(1))], true))), vec![&EngineEvent::OrderManual { key: idem("ghost") }]);
+    let settled = rig.command(Command::ResolveOrder { key: idem("ghost"), order_no: None });
+    assert_eq!(events(&settled), vec![&EngineEvent::OrderResolved { key: idem("ghost"), order_no: None, by: OrderResolvedBy::User }]);
+}
+
+#[test]
+fn an_unmarked_row_that_comes_back_marked_is_probed_as_usual() {
+    let mut rig = Rig::live();
+    rig.command(unmarked(&[("late", place(1))], false));
+    let marked = rig.command(synced(&[("late", place(1))]));
+    assert_eq!(events(&marked), vec![&EngineEvent::OrderUnresolved { key: idem("late") }]);
+    let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
+    assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("late"), order_no: Some(order_no("0000777")), by: OrderResolvedBy::Probe }]);
+}
+
+#[test]
+fn a_marked_sync_does_not_wake_an_order_the_engine_already_handed_to_the_user() {
+    let mut rig = Rig::live();
+    rig.now += 15 * 3_600_000;
+    let stale = rig.command(synced(&[("day", place(1))]));
+    assert!(events(&stale).contains(&&EngineEvent::OrderManual { key: idem("day") }));
+    assert!(events(&rig.command(synced(&[("day", place(1))]))).is_empty());
+    assert!(calls(&rig.send(Input::Tick)).is_empty());
 }

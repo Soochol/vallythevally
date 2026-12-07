@@ -555,7 +555,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                     order_seq += 1;
                     let cancel_key = idem(&format!("rev-cx-s{seed}n{order_seq}"));
                     oracle.non_place_keys.insert(cancel_key.clone());
-                    Input::Command(Command::ReviveOrders { orders: vec![RevivedOrder { key: cancel_key, command: cancel(key_n, "0000123"), at_ms: now }], claimed: Vec::new() })
+                    Input::Command(Command::ReviveOrders { orders: vec![RevivedOrder { key: cancel_key, command: cancel(key_n, "0000123"), at_ms: now, send_started: true }], claimed: Vec::new() })
                 }
                 _ => {
                     was_tick = true;

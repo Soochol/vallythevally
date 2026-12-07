@@ -154,7 +154,7 @@ impl Engine {
                     kiwoom_core::wire::issue_request_body(entry.key.app_key.expose(), entry.key.app_secret.expose())
                 };
                 self.pending.insert(call_id, Pending::Token(id));
-                out.push(Output::Http(HttpCall { id: call_id, path: Endpoint::ISSUE.path().to_owned(), api_id: Endpoint::ISSUE.as_str().to_owned(), token: None, body: SecretText::new(body), continue_key: None }));
+                out.push(Output::Http(HttpCall { id: call_id, path: Endpoint::ISSUE.path().to_owned(), api_id: Endpoint::ISSUE.as_str().to_owned(), token: None, body: SecretText::new(body), continue_key: None, order_key: None }));
             }
             PhaseTarget::Authed { token, refresh } => {
                 if !self.usable(id) {

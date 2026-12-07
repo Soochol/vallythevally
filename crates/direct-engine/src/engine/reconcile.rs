@@ -48,6 +48,7 @@ impl Engine {
 
     pub(super) fn resolve(&mut self, key: &IdempotencyKey, order_no: Option<OrderNo>, by: OrderResolvedBy, out: &mut Vec<Output>) {
         self.book.release(key);
+        self.unmarked.remove(key);
         self.book.finish(key, resolved_outcome(order_no.as_ref()));
         out.push(Output::Event(EngineEvent::OrderResolved { key: key.clone(), order_no, by }));
     }
@@ -59,11 +60,23 @@ impl Engine {
         self.resolve(&key, order_no, OrderResolvedBy::User, out);
     }
 
+    fn start_probing(&mut self, now_ms: i64, key: &IdempotencyKey, at_ms: i64, out: &mut Vec<Output>) {
+        if let Some(held) = self.book.unresolved_mut(key) {
+            held.phase = Phase::Probing;
+            held.due_ms = now_ms;
+        }
+        out.push(Output::Event(EngineEvent::OrderUnresolved { key: key.clone() }));
+        if day_changed(at_ms, now_ms) {
+            self.hand_to_user(key, out);
+        }
+    }
+
     pub(super) fn sync_orders(&mut self, now_ms: i64, orders: Vec<RevivedOrder>, claimed: Vec<OrderNo>, announce: bool, out: &mut Vec<Output>) {
         let open: HashSet<&IdempotencyKey> = orders.iter().map(|order| &order.key).collect();
         let closed: Vec<IdempotencyKey> = self.book.unresolved_keys().filter(|key| !open.contains(key)).cloned().collect();
         for key in &closed {
             self.book.release(key);
+            self.unmarked.remove(key);
         }
         self.revive_orders(now_ms, orders, claimed, announce, out);
     }
@@ -80,6 +93,10 @@ impl Engine {
                 continue;
             }
             if let Some(phase) = self.book.unresolved_mut(&order.key).map(|held| held.phase) {
+                if order.send_started && self.unmarked.remove(&order.key) {
+                    self.start_probing(now_ms, &order.key, order.at_ms, out);
+                    continue;
+                }
                 if announce {
                     let key = order.key;
                     out.push(Output::Event(if phase == Phase::Manual { EngineEvent::OrderManual { key } } else { EngineEvent::OrderUnresolved { key } }));
@@ -95,6 +112,14 @@ impl Engine {
             }
             self.book.begin(order.key.clone(), order.command.clone(), ());
             self.book.finish(&order.key, unknown_outcome());
+            if !order.send_started {
+                let mut entry = Unresolved::new((), order.key.clone(), order.command, order.at_ms, now_ms);
+                entry.phase = Phase::Manual;
+                self.book.hold(entry);
+                out.push(Output::Event(EngineEvent::OrderManual { key: order.key.clone() }));
+                self.unmarked.insert(order.key);
+                continue;
+            }
             out.push(Output::Event(EngineEvent::OrderUnresolved { key: order.key.clone() }));
             let stale = day_changed(order.at_ms, now_ms);
             let key = order.key.clone();

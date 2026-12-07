@@ -4,7 +4,7 @@ mod reads;
 mod reconcile;
 mod view;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use broker_core::ledger::OrderBook;
 use broker_core::limit::RateWindows;
@@ -66,6 +66,7 @@ pub struct Engine {
     queued_reads: Vec<(i64, Read)>,
     waiters: HashMap<IdempotencyKey, u32>,
     unsent: VecDeque<IdempotencyKey>,
+    unmarked: HashSet<IdempotencyKey>,
     next_id: u64,
     switch_on: bool,
     shown_pool: PoolView,
@@ -93,6 +94,7 @@ impl Engine {
             queued_reads: Vec::new(),
             waiters: HashMap::new(),
             unsent: VecDeque::new(),
+            unmarked: HashSet::new(),
             next_id: 1,
             switch_on: false,
             shown_pool: PoolView::Running,
@@ -273,7 +275,7 @@ impl Engine {
             return refuse(out, RestRefusal::NotConnected);
         };
         let call_id = self.fresh_id();
-        out.push(Output::Http(HttpCall { id: call_id, path: api.path().to_owned(), api_id: api.as_str().to_owned(), token: Some(token), body: SecretText::new(body), continue_key }));
+        out.push(Output::Http(HttpCall { id: call_id, path: api.path().to_owned(), api_id: api.as_str().to_owned(), token: Some(token), body: SecretText::new(body), continue_key, order_key: None }));
         self.pending.insert(call_id, Pending::Rest { request, key: id, api });
     }
 

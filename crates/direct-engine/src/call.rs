@@ -1,6 +1,7 @@
 use std::fmt;
 
 use contract::envelope::BrokerKeyFingerprint;
+use contract::gateway::IdempotencyKey;
 use contract::secret::SecretText;
 use serde::{Deserialize, Serialize};
 
@@ -16,6 +17,8 @@ pub struct HttpCall {
     pub body: SecretText,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub continue_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub order_key: Option<IdempotencyKey>,
 }
 
 impl fmt::Debug for HttpCall {

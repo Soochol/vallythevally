@@ -87,7 +87,7 @@ impl Engine {
         if matches!(read.purpose, Purpose::Account) {
             self.set_account_phase(read.key, AccountPhase::Asking { call: Some(call_id) });
         }
-        out.push(Output::Http(HttpCall { id: call_id, path: read.api.path().to_owned(), api_id: read.api.as_str().to_owned(), token: Some(token), body: SecretText::new(read.body.clone()), continue_key: read.cursor.clone() }));
+        out.push(Output::Http(HttpCall { id: call_id, path: read.api.path().to_owned(), api_id: read.api.as_str().to_owned(), token: Some(token), body: SecretText::new(read.body.clone()), continue_key: read.cursor.clone(), order_key: None }));
         self.pending.insert(call_id, Pending::Read(read));
     }
 
@@ -240,7 +240,7 @@ impl Engine {
             OrderCommand::Cancel { quantity, .. } => cancel_request(origin.route, original, symbol, quantity.unwrap_or(origin.remaining)),
             _ => return self.unsent(idempotency, GatewayErrorCode::Unsupported, out),
         };
-        self.send_order(now_ms, Outbound { idempotency, key, api, body: body.to_string(), sent_at_ms: now_ms, resends: 0 }, out);
+        self.send_order(now_ms, Outbound { idempotency, key, api, body: body.to_string(), sent_at_ms: now_ms, resends: 0, place: false }, out);
     }
 }
 

@@ -46,4 +46,5 @@ pub struct RevivedOrder {
     pub key: IdempotencyKey,
     pub command: OrderCommand,
     pub at_ms: i64,
+    pub send_started: bool,
 }
