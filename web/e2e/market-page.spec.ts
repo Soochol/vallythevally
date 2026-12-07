@@ -2006,7 +2006,7 @@ test.describe("시장 종합 쉬는 날·장 마감 상단 표시", () => {
 
       const freshness = page.getByRole("status", { name: "자료 신선도" });
       await expect(async () => {
-        await page.clock.runFor(50);
+        await page.clock.runFor(0);
         await expect(freshness).toHaveAttribute("data-tone", "ok", { timeout: 500 });
       }).toPass();
       await page.clock.runFor(61_000);

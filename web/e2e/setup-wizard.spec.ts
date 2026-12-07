@@ -490,7 +490,12 @@ test.describe("셋업 알림과 선택 대기의 경계", () => {
     await expect(notice(page)).toHaveCount(0);
     let loads = 0;
     page.on("load", () => { loads++; });
+    const putFinished = page.waitForResponse(
+      (res) => new URL(res.url()).pathname.startsWith("/api/layouts/") && res.request().method() === "PUT",
+    );
     release();
+    await putFinished;
+    await page.evaluate(() => Promise.resolve());
     await passTime(page, 1500);
     expect(loads).toBe(0);
     scenario.live.emit({ type: "setup_changed", kinds: ["watchlists"] });
