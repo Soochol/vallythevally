@@ -1,4 +1,4 @@
-export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate";
+export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate" | "ops";
 
 export interface PageEntry {
   id: PageId;
@@ -14,21 +14,31 @@ export const RAIL_PAGES = [
   { id: "journal", path: "/journal", label: "매매 복기" },
   { id: "backtest", path: "/backtest", label: "백테스트" },
   { id: "accumulate", path: "/accumulate", label: "모으기" },
+  { id: "ops", path: "/ops", label: "운영" },
 ] as const satisfies readonly PageEntry[];
 
 export const HOME_PAGE = { id: "home", path: "/home", label: "랜딩" } as const satisfies PageEntry;
 
 export const ALL_PAGES: readonly PageEntry[] = [...RAIL_PAGES, HOME_PAGE];
 
-export const SHORTCUT_PAGES = RAIL_PAGES.filter((page) => page.id !== "workspace");
+type RailPage = (typeof RAIL_PAGES)[number];
+type ShortcutPage = Exclude<RailPage, { id: "workspace" | "ops" }>;
 
-const HIDDEN_IN_PUBLIC_MODE: readonly PageId[] = ["accumulate"];
+const isShortcutPage = (page: RailPage): page is ShortcutPage => page.id !== "workspace" && page.id !== "ops";
 
-export const isPageShown = (id: PageId, publicMode: boolean): boolean => !(publicMode && HIDDEN_IN_PUBLIC_MODE.includes(id));
+export const SHORTCUT_PAGES: readonly ShortcutPage[] = RAIL_PAGES.filter(isShortcutPage);
 
-export const railPagesFor = (publicMode: boolean): readonly (typeof RAIL_PAGES)[number][] => RAIL_PAGES.filter((page) => isPageShown(page.id, publicMode));
+export const isPageShown = (id: PageId, publicMode: boolean, operator = false): boolean => {
+  if (id === "ops") return publicMode && operator;
+  if (id === "accumulate") return !publicMode;
+  return true;
+};
 
-export const shortcutPagesFor = (publicMode: boolean): typeof SHORTCUT_PAGES => SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode));
+export const railPagesFor = (publicMode: boolean, operator = false): readonly RailPage[] =>
+  RAIL_PAGES.filter((page) => isPageShown(page.id, publicMode, operator));
+
+export const shortcutPagesFor = (publicMode: boolean): readonly ShortcutPage[] =>
+  SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode));
 
 export const JOURNAL_ANALYTICS_PATH = "/journal/analytics";
 
@@ -40,7 +50,7 @@ export function pageOfPath(pathname: string): PageId | null {
 
 export const pathOfPage = (id: PageId): string => ALL_PAGES.find((page) => page.id === id)!.path;
 
-export type ContentPageId = "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate";
+export type ContentPageId = "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate" | "ops";
 
 export const isContentPage = (id: PageId): id is ContentPageId =>
-  id === "market" || id === "heatmap" || id === "etf" || id === "journal" || id === "backtest" || id === "accumulate";
+  id === "market" || id === "heatmap" || id === "etf" || id === "journal" || id === "backtest" || id === "accumulate" || id === "ops";

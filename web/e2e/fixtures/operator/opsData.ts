@@ -1,0 +1,131 @@
+import type { CollectorCoverage } from "../../../src/api/generated/CollectorCoverage";
+import type { CollectorDisk } from "../../../src/api/generated/CollectorDisk";
+import type { CollectorStatus } from "../../../src/api/generated/CollectorStatus";
+import type { CollectorStatusPage } from "../../../src/api/generated/CollectorStatusPage";
+import type { OpsStatus } from "../../../src/api/generated/contract/OpsStatus";
+import type { Role } from "../../../src/api/generated/contract/Role";
+import type { PublicSession } from "../public-mode-data";
+import type { FixtureReply, Scenario } from "../scenario";
+
+const GB = 1024 ** 3;
+
+export const OPS_GENERATED_AT = Date.parse("2026-11-18T09:30:12+09:00") / 1000;
+
+export const PUBLIC_BASE_SESSION: PublicSession = {
+  provider: "google",
+  createdAt: Date.parse("2026-11-18T09:00:00+09:00") / 1000,
+};
+
+export const SAMPLE_OPS_STATUS: OpsStatus = {
+  accounts: { count: { state: "unknown" }, limit: 100 },
+  reads: {
+    rejections: [
+      { class: "source", count: 3 },
+      { class: "shared", count: 1 },
+      { class: "backtest", count: 0 },
+    ],
+    queryLanes: { state: "unknown" },
+    backtest: { state: "known", value: { running: 1, waiting: 2 } },
+  },
+  sharedData: {
+    state: "known",
+    value: [
+      { kind: "rankings", asOf: OPS_GENERATED_AT - 120 },
+      { kind: "source_themes", asOf: OPS_GENERATED_AT - 30 },
+      { kind: "market_overview", asOf: null },
+    ],
+  },
+  screenerCopy: {
+    state: "known",
+    value: { enabled: true, generation: 42, modifiedAt: OPS_GENERATED_AT - 600 },
+  },
+  upstream: {
+    state: "known",
+    value: { phase: "up", observedAt: OPS_GENERATED_AT - 15 },
+  },
+  assist: {
+    enabled: true,
+    today: { state: "known", value: { calls: 12, costMicros: 125_000, heldMicros: 10_000 } },
+    month: { state: "unknown" },
+  },
+  hub: {
+    state: "known",
+    value: {
+      connections: 7,
+      batches: 10,
+      framesSent: 255,
+      framesDropped: 0,
+      tap: { planLoaded: true, collectedSymbols: 2400, interruptedStreams: 0 },
+      whaleSource: true,
+    },
+  },
+  generatedAt: OPS_GENERATED_AT,
+};
+
+export const SAMPLE_COLLECTOR_STATUS: CollectorStatus = {
+  date: 20261118,
+  phase: "collecting",
+  today: { planned_stocks: 2600, receiving_stocks: 2380, register_failed_batches: 1, disconnected_stocks: 190, handed_off_stocks: 30, excluded_stocks: 12 },
+  keys: [
+    { name: "수집-01", app_key_hash_prefix: "a1b2c3d4", role: "collecting", state: "receiving", stocks: 190, messages_per_second: 412.5, register_failures: 0, restarts: 0, rest: { planned_jobs: 0, finished_jobs: 0 } },
+  ],
+  universe_changes: { added: [], removed: [], renamed: [], halt_started: [], halt_lifted: [] },
+  observation_day: { verdict: "observed", reasons: ["평일이고 공휴일이 아니다"] },
+  alerts: [],
+};
+
+export const SAMPLE_COLLECTOR_STATUS_PAGE: CollectorStatusPage = {
+  judgment: "healthy",
+  status: SAMPLE_COLLECTOR_STATUS,
+  sent_at: "2026-11-18T09:30:12+09:00",
+  received_at: OPS_GENERATED_AT,
+};
+
+export const SAMPLE_COLLECTOR_COVERAGE: CollectorCoverage = {
+  sent_at: "2026-11-18T09:30:12+09:00",
+  days: [{ date: 20261117, state: "complete", verified: true, planned_stocks: 2600, received_stocks: 2588 }],
+};
+
+export const SAMPLE_COLLECTOR_DISK: CollectorDisk = {
+  sent_at: "2026-11-18T09:30:12+09:00",
+  disk: {
+    filesystem: { free_bytes: 800 * GB, total_bytes: 2048 * GB },
+    raw: [{ date: 20261118, bytes: 12 * GB }],
+    store: [{ date: 20261117, bytes: 20 * GB }],
+  },
+};
+
+export function setupPublicOpsSession(
+  scenario: Scenario,
+  options: {
+    readonly roles: readonly Role[];
+    readonly account?: string;
+    readonly opsStatusReply?: FixtureReply;
+    readonly collectorStatus?: CollectorStatusPage;
+    readonly collectorCoverage?: CollectorCoverage;
+    readonly collectorDisk?: CollectorDisk;
+  },
+): void {
+  const account = options.account ?? (options.roles.includes("operator") ? "acct-op" : "acct-user");
+  scenario.publicMode.enable(PUBLIC_BASE_SESSION);
+  scenario.on("/v1/session", (request) => {
+    if (request.method() !== "GET") return { status: 204 };
+    return {
+      body: {
+        ...PUBLIC_BASE_SESSION,
+        account,
+        catalogEditor: options.roles.includes("catalog_editor") || options.roles.includes("operator"),
+        roles: [...options.roles],
+      },
+    };
+  });
+  scenario.reply(
+    "/v1/ops/status",
+    options.opsStatusReply ?? (options.roles.includes("operator")
+      ? { body: SAMPLE_OPS_STATUS }
+      : { status: 404, body: { code: "not_found", message: "없는 경로입니다" } }),
+  );
+  scenario.reply("/v1/ops/collector/status", { body: options.collectorStatus ?? SAMPLE_COLLECTOR_STATUS_PAGE });
+  scenario.reply("/v1/ops/collector/coverage", { body: options.collectorCoverage ?? SAMPLE_COLLECTOR_COVERAGE });
+  scenario.reply("/v1/ops/collector/disk", { body: options.collectorDisk ?? SAMPLE_COLLECTOR_DISK });
+}
