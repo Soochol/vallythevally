@@ -1365,19 +1365,20 @@ impl Screener {
         Ok(filtered)
     }
 
-    fn stale_basis_failure(self: &Arc<Self>, from_shared_data_only: bool) -> Result<ApiFailure, StoreError> {
+    fn stale_basis_failure(self: &Arc<Self>, from_shared_data_only: bool) -> ApiFailure {
+        if let Run::Running { progress, .. } = &*self.run()
+            && (progress.phase == UpdatePhase::Refetch || progress.full)
         {
-            if let Run::Running { progress, .. } = &*self.run()
-                && (progress.phase == UpdatePhase::Refetch || progress.full)
-            {
-                return Ok(refetch_in_progress(progress.done, progress.total));
-            }
+            return refetch_in_progress(progress.done, progress.total);
         }
-        let refetch_summary = self.store.refetch_summary()?;
+        let refetch_summary = match self.store.refetch_summary() {
+            Ok(summary) => summary,
+            Err(err) => return err.into(),
+        };
         if !refetch_summary.pending_codes.is_empty() || refetch_summary.full_refetch {
-            return Ok(self.handle_pending_refetch(&refetch_summary.pending_codes, refetch_summary.full_refetch, self.clock.now(), from_shared_data_only));
+            return self.handle_pending_refetch(&refetch_summary.pending_codes, refetch_summary.full_refetch, self.clock.now(), from_shared_data_only);
         }
-        Ok(data_changed("수집 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요"))
+        data_changed("수집 중 확정 이력이 바뀌었습니다. 업데이트가 끝난 뒤 다시 실행하세요")
     }
 
     async fn judge(self: &Arc<Self>, judging: Judging) -> Result<ScreenerResult, ApiFailure> {
@@ -1392,7 +1393,7 @@ impl Screener {
                 return Err(data_changed("실행 중 날짜가 바뀌었습니다. 다시 실행하세요"));
             }
             if batch.basis != basis || me.store.generation() != generation || me.next_run.load(Ordering::SeqCst) != update_epoch {
-                return Err(me.stale_basis_failure(from_shared_data_only)?);
+                return Err(me.stale_basis_failure(from_shared_data_only));
             }
             me.check_ready(&edition, need_day, now, from_shared_data_only)?;
             let adjustments = engine::adjustments(&edition, &batch);
@@ -1402,7 +1403,7 @@ impl Screener {
                 if wrote {
                     return Err(me.handle_pending_refetch(&codes, false, me.clock.now(), from_shared_data_only));
                 }
-                return Err(me.stale_basis_failure(from_shared_data_only)?);
+                return Err(me.stale_basis_failure(from_shared_data_only));
             }
             let resolved = engine::resolved_mismatches(&edition, &batch);
             let (active_edition, expected_gen, cleared) = if !resolved.is_empty() && me.store.clear_mismatches(&resolved, Some(generation))? {
