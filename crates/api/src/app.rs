@@ -228,7 +228,7 @@ async fn server_mode(State(state): Shared) -> Json<server::public::ServerMode> {
 }
 
 async fn health(State(state): Shared) -> Response {
-    Json(serde_json::json!({ "gatewayScheduler": state.gateway.is_some(), "cells": state.cells().cells() })).into_response()
+    Json(serde_json::json!({ "gatewayScheduler": state.gateway.is_some(), "cells": state.cells().cells(), "storage": state.store.storage_stats() })).into_response()
 }
 
 async fn no_store(response: Response) -> Response {

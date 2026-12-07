@@ -1,5 +1,6 @@
 use super::ai::AiQuotaKey;
-use super::sqlite_writer::{Batching, Durability, GroupCommit, Verdict, Writer};
+use super::sqlite_stats::StorageStats;
+use super::sqlite_writer::{Batching, Durability, GroupCommit, LogKeeper, Verdict, Writer};
 use super::{AccountProfile, AccountSlot, CHANGE_CHANNEL_CAPACITY, CellSlot, ChangeSignal, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, ProfileUpdate, SESSION_ABSOLUTE_SECONDS, SESSION_IDLE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -17,8 +18,9 @@ use std::time::Duration;
 use tokio::sync::broadcast;
 
 const READERS: u32 = 8;
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const CHECKPOINT_EVERY: Duration = Duration::from_secs(1);
+const RESTART_WAL_FRAMES: i64 = 16_384;
 const CACHE_SIZE_KIB: &str = "-65536";
 const WAL_SIZE_LIMIT_BYTES: &str = "67108864";
 
@@ -70,16 +72,22 @@ fn create_private_file(path: &Path) -> std::io::Result<()> {
     }
 }
 
-async fn checkpoint_while(mut connection: SqliteConnection, alive: impl Fn() -> bool + Send) {
+async fn checkpoint(connection: &mut SqliteConnection) -> Result<i64, sqlx::Error> {
+    sqlx::raw_sql("PRAGMA wal_checkpoint(PASSIVE)").fetch_one(connection).await?.try_get(1)
+}
+
+async fn checkpoint_while(mut connection: SqliteConnection, writer: LogKeeper) {
     let mut every = tokio::time::interval(CHECKPOINT_EVERY);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         every.tick().await;
-        if !alive() {
+        if !writer.alive() {
             break;
         }
-        if let Err(error) = sqlx::raw_sql("PRAGMA wal_checkpoint(PASSIVE)").execute(&mut connection).await {
-            tracing::warn!(%error, "저장소 체크포인트에 실패했다");
+        match checkpoint(&mut connection).await {
+            Ok(frames) if frames >= RESTART_WAL_FRAMES => writer.request_restart(),
+            Ok(_) => {}
+            Err(error) => tracing::warn!(%error, "저장소 체크포인트에 실패했다"),
         }
     }
     let _ = connection.close().await;
@@ -107,8 +115,10 @@ impl SqliteStore {
         let readers = SqlitePoolOptions::new().max_connections(READERS).connect_with(shared.read_only(true)).await?;
         let changes = broadcast::channel(CHANGE_CHANNEL_CAPACITY).0;
         let writer = Writer::start(writer, writing, group_commit, changes.clone());
-        tokio::spawn(checkpoint_while(checkpointer, writer.alive()));
-        Ok(SqliteStore { readers, writer, changes })
+        tokio::spawn(checkpoint_while(checkpointer, writer.log_keeper()));
+        let store = SqliteStore { readers, writer, changes };
+        store.finish_closures().await?;
+        Ok(store)
     }
 
     pub(super) async fn synced<T, F>(&self, work: F) -> Result<T, sqlx::Error>
@@ -127,6 +137,18 @@ impl SqliteStore {
         self.writer.submit(Durability::Relaxed, Batching::Grouped, work).await
     }
 
+    pub(super) async fn alone<T, F>(&self, work: F) -> Result<T, sqlx::Error>
+    where
+        T: Send + 'static,
+        F: for<'c> FnOnce(&'c mut SqliteConnection) -> BoxFuture<'c, Result<Verdict<T>, sqlx::Error>> + Send + 'static,
+    {
+        self.writer.submit(Durability::Synced, Batching::Alone, work).await
+    }
+
+    pub fn stats(&self) -> StorageStats {
+        self.writer.stats()
+    }
+
     pub fn subscribe_changes(&self) -> broadcast::Receiver<ChangeSignal> {
         self.changes.subscribe()
     }
@@ -143,7 +165,8 @@ impl SqliteStore {
                 Ok(Verdict::Commit(()))
             })
         })
-        .await
+        .await?;
+        self.finish_closures().await
     }
 
     pub async fn insert_pending_login(&self, pending: NewPendingLogin<'_>, now: i64, limit: u32) -> Result<PendingLoginSlot, sqlx::Error> {
@@ -604,17 +627,6 @@ impl SqliteStore {
             })
         })
         .await
-    }
-
-    pub async fn delete_account(&self, account: AccountId) -> Result<(), sqlx::Error> {
-        self.writer
-            .submit(Durability::Synced, Batching::Alone, move |connection| {
-                Box::pin(async move {
-                    sqlx::query("DELETE FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).execute(&mut *connection).await?;
-                    Ok(Verdict::Commit(()))
-                })
-            })
-            .await
     }
 
     pub async fn assigned_cell(&self, account: AccountId) -> Result<Option<CellId>, sqlx::Error> {

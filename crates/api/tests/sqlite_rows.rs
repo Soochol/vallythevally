@@ -165,3 +165,65 @@ async fn the_file_is_private_keeps_its_rows_across_a_reopen_and_knows_every_docu
     let journal: String = sqlx::query_scalar("PRAGMA journal_mode").fetch_one(&pool).await.unwrap();
     assert_eq!(journal, "wal");
 }
+
+async fn count(pool: &SqlitePool, table: &str, account: AccountId) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table} WHERE account_id = $1"))).bind(account.as_bytes().as_slice()).fetch_one(pool).await.unwrap()
+}
+
+async fn pile_up(pool: &SqlitePool, account: AccountId, audit_rows: i64, documents: i64) {
+    sqlx::query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $2) INSERT INTO audit_log (account_id, seq, prev_hash, hash, entry, at_ms, event_type) SELECT $1, i, zeroblob(32), zeroblob(32), '{}', i, 'login' FROM n")
+        .bind(account.as_bytes().as_slice())
+        .bind(audit_rows)
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < $2) INSERT INTO documents (account_id, kind, id, version, deleted, body, size, seq, updated_at_ms) SELECT $1, 'layouts', 'd' || i, 1, 0, '{}', 2, i, 0 FROM n")
+        .bind(account.as_bytes().as_slice())
+        .bind(documents)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_large_account_is_deleted_in_steps_and_leaves_its_neighbour_alone() {
+    let store = common::sqlite_store().await;
+    let leaving = account(&store, "large").await;
+    let staying = account(&store, "neighbour").await;
+    let pool = outside(&store.database.sqlite_path().unwrap()).await;
+    pile_up(&pool, leaving, 4_500, 1_200).await;
+    pile_up(&pool, staying, 3, 2).await;
+    let before = store.storage_stats().unwrap().batches;
+    store.delete_account(leaving).await.unwrap();
+    assert!(store.storage_stats().unwrap().batches - before > 3);
+    assert!(rows_of(&pool, leaving).await.iter().all(|(_, count)| *count == 0));
+    assert_eq!((count(&pool, "audit_log", staying).await, count(&pool, "documents", staying).await), (3, 2));
+    assert_eq!(store.account_count().await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn an_interrupted_deletion_has_already_withdrawn_access_and_is_finished_later() {
+    for resume_by_reopening in [false, true] {
+        let store = common::sqlite_store().await;
+        let path = store.database.sqlite_path().unwrap();
+        let leaving = account(&store, "interrupted").await;
+        store.insert_session("session-token", leaving, 1).await.unwrap();
+        let pool = outside(&path).await;
+        pile_up(&pool, leaving, 2_500, 1).await;
+        sqlx::query("CREATE TRIGGER interrupt_closure BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT, 'forced_interruption'); END").execute(&pool).await.unwrap();
+        assert!(store.delete_account(leaving).await.is_err());
+        assert!(store.touch_session("session-token", 2).await.unwrap().is_none());
+        assert_eq!((count(&pool, "identities", leaving).await, count(&pool, "account_closures", leaving).await), (0, 1));
+        assert_eq!(count(&pool, "audit_log", leaving).await, 500);
+        sqlx::query("DROP TRIGGER interrupt_closure").execute(&pool).await.unwrap();
+        let reopened;
+        if resume_by_reopening {
+            reopened = Store::sqlite(&path, common::GROUP_COMMIT).await.unwrap();
+        } else {
+            store.purge_expired(10).await.unwrap();
+            reopened = (*store).clone();
+        }
+        assert!(rows_of(&pool, leaving).await.iter().all(|(_, count)| *count == 0));
+        assert_eq!(reopened.account_count().await.unwrap(), 0);
+    }
+}

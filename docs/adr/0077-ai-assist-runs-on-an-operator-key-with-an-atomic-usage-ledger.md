@@ -28,4 +28,4 @@
 ## 남은 것
 
 - 사용자 키(BYOK) 2층과 금고 출처의 `connect-src`는 다음 단계다.
-- 계정별 한도 덮어쓰기와 차단을 다루는 운영 화면은 아직 없다. `ai_limits`에 직접 넣는다. 화면에 보이는 한도는 서버 기본값이다.
+- 계정별 한도 덮어쓰기와 차단을 다루는 운영 화면은 아직 없다. 운영자 토큰으로 `POST /internal/v1/ai/limits`에 `{account, tier: free|plus|blocked, dayCalls?, monthCalls?, dayTokens?, monthTokens?}`를 보내면 `204`다. `ai_limits`를 직접 고치지 않는다. 화면에 보이는 한도는 서버 기본값이다.
