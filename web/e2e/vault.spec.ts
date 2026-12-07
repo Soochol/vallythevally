@@ -418,6 +418,21 @@ test("웹 변형 금고 헤더는 127.0.0.1 연결을 CSP로 막고, 앱 전용 
   const appPage = await context.newPage();
   await appPage.addInitScript(() => {
     (window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> }).__TAURI_INTERNALS__ = {};
+    const addDirect = () => {
+      if (!document.head) return false;
+      if (document.querySelector('meta[name="tikk-direct"]')) return true;
+      const meta = document.createElement("meta");
+      meta.name = "tikk-direct";
+      meta.content = "on";
+      document.head.append(meta);
+      return true;
+    };
+    if (!addDirect()) {
+      const observer = new MutationObserver(() => {
+        if (addDirect()) observer.disconnect();
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    }
   });
   await startKeyConnect(appPage);
   await expect.poll(() => iframeMetrics(appPage)).toMatchObject({ src: `${VAULT_ORIGIN}/app/vault.html?mode=manage` });
