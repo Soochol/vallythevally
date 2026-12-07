@@ -212,6 +212,6 @@ test("탭 A에서 주문한 뒤 탭 A를 닫아도 워커가 결과를 감사에
   const ledgers = async () =>
     (await typed(tabB, "order_event")).map((reply) => reply.event as { type: string; ledger?: { version: number; open: { idempotencyKey: string }[] } }).flatMap((event) => (event.type === "order_ledger" && event.ledger ? [event.ledger] : []));
   await expect.poll(async () => (await ledgers()).some((ledger) => ledger.open.some((row) => row.idempotencyKey === KEY_A))).toBe(true);
-  await expect.poll(async () => (await ledgers()).at(-1)).toEqual({ version: audits.version, open: [] });
+  await expect.poll(async () => (await ledgers()).at(-1)).toEqual({ version: audits.version, open: [], claimed: ["0000888"] });
   await tabB.close();
 });
