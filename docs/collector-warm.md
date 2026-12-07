@@ -126,7 +126,7 @@ VM에 실제로 설치하고 R2 토큰을 발급하는 일은 사용자 승인�
 2. 빈 폴더를 만들고 `.vally-warm-cache`를 둔다. 읽는 프로세스(`tikk-api` 등)와 같은 사용자가 쓸 수 있어야 한다. 읽는 쪽이 파일을 받아 쓰고 읽은 시각을 남긴다.
 3. `~/.config/vally/warm.env`에 `VALLY_WARM_CACHE_DIR=<절대 경로>`와 필요하면 `VALLY_WARM_CACHE_GB`를 적는다.
 4. [`vally-warm-cache.service`](../deploy/systemd/vally-warm-cache.service)와 [`vally-warm-cache.timer`](../deploy/systemd/vally-warm-cache.timer)를 `~/.config/systemd/user/`에 복사하고 `systemctl --user daemon-reload` 뒤 한 번 `start`해 `journalctl --user -u vally-warm-cache`를 보고 타이머를 켠다.
-5. 읽는 프로세스의 유닛에 샌드박스(`ProtectSystem=strict`, `ProtectHome=` 등)가 있으면 캐시 뿌리를 `ReadWritePaths=`에 넣고 토큰 파일은 읽을 수 있게 둔다. 쓰지 못하면 캐시의 날을 읽는 요청이 오류가 된다.
+5. 읽는 프로세스의 유닛에 샌드박스(`ProtectSystem=strict`, `ProtectHome=` 등)가 있으면 캐시 뿌리를 `ReadWritePaths=`에 넣고 토큰 파일은 읽을 수 있게 둔다. 쓰지 못하면 아직 받지 않은 파일이 필요한 요청이 오류가 된다.
 
 타이머는 10분마다 돈다. 실행마다 날짜 목록 요청을 보낸다. 실패는 journal에만 남는다.
 
