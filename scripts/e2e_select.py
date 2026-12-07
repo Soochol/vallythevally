@@ -14,6 +14,8 @@ CORE_E2E_SPECS = (
     "e2e/phone-shell.spec.ts",
 )
 
+MEASURE_ONLY_SPECS = ("e2e/direct-measure.spec.ts",)
+
 MAX_QUICK_AFFECTED = 10
 BROAD_IMPORT_THRESHOLD = 20
 
@@ -51,7 +53,7 @@ FEATURE_SPEC_PREFIXES = {
     "landing": ("landing", "onboarding", "public-"),
     "layouts": ("win-layouts", "win-manage", "restore"),
     "list": ("watchlist", "screener"),
-    "market-page": ("market-page", "quote-"),
+    "market-page": ("market-page", "market-rrg", "quote-"),
     "market-window": ("market-window", "market-windows", "mw-render"),
     "menu": ("context-menu-dismissal", "float-menus", "browser-contextmenu"),
     "order": ("win-order", "order-", "multi-broker-order", "gateway-orders"),
@@ -99,8 +101,11 @@ CHART_SUBDIR_PREFIXES = {
     "quotes": ("quote-", "win-book"),
 }
 
+DIRECT_ENGINE_SPEC_PREFIXES = ("direct-", "vault-engine", "order-lock", "portfolio")
+
 CRATE_SPEC_PREFIXES = {
-    "engine-wasm": ("direct-", "vault-engine", "order-lock", "portfolio"),
+    "direct-engine": DIRECT_ENGINE_SPEC_PREFIXES,
+    "engine-wasm": DIRECT_ENGINE_SPEC_PREFIXES,
     "indicators": ("indicator", "volume-overlay"),
     "indicators-wasm": ("indicator", "volume-overlay"),
     "script": ("backtest-",),
@@ -115,7 +120,8 @@ def available_specs(root):
     e2e_dir = root / "web/e2e"
     if not e2e_dir.is_dir():
         return []
-    return sorted(f"e2e/{path.name}" for path in e2e_dir.glob("*.spec.ts"))
+    found = (f"e2e/{path.name}" for path in e2e_dir.glob("*.spec.ts"))
+    return sorted(spec for spec in found if spec not in MEASURE_ONLY_SPECS)
 
 
 def changed_files_in_repo(root, base="origin/main"):
@@ -131,7 +137,7 @@ def changed_files_in_repo(root, base="origin/main"):
         raise ValueError(f"비교할 git 기준을 찾을 수 없습니다: {base}")
     paths = set()
     diff = subprocess.run(
-        ["git", "diff", "--name-only", "-z", f"{base}...HEAD"],
+        ["git", "diff", "--name-only", "--no-renames", "-z", f"{base}...HEAD"],
         cwd=root,
         text=True,
         encoding="utf-8",
@@ -141,7 +147,7 @@ def changed_files_in_repo(root, base="origin/main"):
         raise ValueError(f"git diff 실행 실패({base}): {diff.stderr.strip()}")
     paths.update(entry for entry in diff.stdout.split("\x00") if entry)
     status = subprocess.run(
-        ["git", "-c", "core.quotepath=false", "status", "--porcelain", "-uall", "-z"],
+        ["git", "-c", "core.quotepath=false", "status", "--porcelain", "--no-renames", "-uall", "-z"],
         cwd=root,
         text=True,
         encoding="utf-8",
@@ -149,17 +155,7 @@ def changed_files_in_repo(root, base="origin/main"):
     )
     if status.returncode != 0:
         raise ValueError(f"git status 실행 실패: {status.stderr.strip()}")
-    tokens = status.stdout.split("\x00")
-    index = 0
-    while index < len(tokens):
-        entry = tokens[index]
-        index += 1
-        if len(entry) < 4:
-            continue
-        code = entry[:2]
-        paths.add(entry[3:])
-        if code[0] in ("R", "C"):
-            index += 1
+    paths.update(entry[3:] for entry in status.stdout.split("\x00") if len(entry) >= 4)
     return sorted(paths)
 
 
@@ -226,8 +222,6 @@ def domain_prefixes_for(path):
         feature = parts[3]
         if feature in FEATURE_SPEC_PREFIXES:
             return FEATURE_SPEC_PREFIXES[feature]
-        if feature.startswith("phone-"):
-            return (feature,)
         return (feature,)
     if len(parts) >= 3 and parts[:2] == ("web", "src"):
         area = parts[2]

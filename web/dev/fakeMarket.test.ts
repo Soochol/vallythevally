@@ -1,5 +1,4 @@
 import { expect, test } from "vitest";
-import { MarketFixtures } from "../e2e/fixtures/scenario.ts";
 import { barsPage, findSymbol, publicInfo, quoteOf, resolveVenue, search, seriesOf } from "./fakeMarket.ts";
 
 const now = Date.UTC(2026, 10, 9, 3, 0); // 2026-11-09(월) 12:00 KST
@@ -167,12 +166,12 @@ test("시세를 먼저 조회해도 같은 종목의 과거 봉 개수는 바뀌
   expect(history(quoteFirstAt)).toBe(expected);
 });
 
-test("MarketFixtures.page()에서 반환한 Bar를 변이해도 다음 Scenario의 캐시가 오염되지 않는다", () => {
-  const first = new MarketFixtures(now).page({ symbol: "005930" });
+test("barsPage가 반환한 Bar를 변이해도 다음 호출의 캐시가 오염되지 않는다", () => {
+  const first = barsPage(samsung, "combined", "D", 499, null, now);
   const originalFirstClose = first.bars[0]!.c;
   first.current!.c = 999_999_999;
   first.bars[0]!.c = 888_888_888;
-  const second = new MarketFixtures(now).page({ symbol: "005930" });
+  const second = barsPage(samsung, "combined", "D", 499, null, now);
   expect(second.current?.c).toBe(193_500);
   expect(second.bars[0]!.c).toBe(originalFirstClose);
 });

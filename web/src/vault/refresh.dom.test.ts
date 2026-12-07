@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import type { VaultConfig } from "./connect";
 import { Vault } from "./main";
@@ -20,11 +20,37 @@ const keyOf = (appKey: string, label = "주계좌"): StoredKey => ({
 installDomShims();
 resetDomAfterEach();
 
+const vaultListeners: Parameters<typeof window.addEventListener>[] = [];
+
+beforeEach(() => {
+  const add = window.addEventListener.bind(window);
+  vi.spyOn(window, "addEventListener").mockImplementation((...listener: Parameters<typeof window.addEventListener>) => {
+    vaultListeners.push(listener);
+    add(...listener);
+  });
+});
+
 afterEach(() => {
+  window.dispatchEvent(new Event("pagehide"));
+  for (const [type, listener] of vaultListeners.splice(0)) window.removeEventListener(type, listener);
   vi.restoreAllMocks();
 });
 
 describe("Vault.refresh 직렬화와 listSignature", () => {
+  it("이름과 앱키에 구분자 문자가 있어도 다른 키 목록은 다시 그린다", async () => {
+    let keys: StoredKey[] = [keyOf("AAAA\nkiwoom\0둘째\0BBBB", "첫째")];
+    const store = { keys: async () => keys, saveKeys: async () => {} } as unknown as VaultStore;
+    const root = document.createElement("div");
+    const vault = new Vault(configOf(), store, root, true);
+    await vault.start();
+    expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(1);
+
+    keys = [keyOf("AAAA", "첫째"), keyOf("BBBB", "둘째")];
+    await (vault as unknown as { refresh(): Promise<void> }).refresh();
+
+    expect(root.querySelectorAll("ul.vault-keys li")).toHaveLength(2);
+  });
+
   it("같은 appKey 앞 4자를 공유하는 다른 키로 바뀌면 목록 DOM을 다시 그린다", async () => {
     let keys: StoredKey[] = [keyOf("ABCD1111")];
     const store = { keys: async () => keys, saveKeys: async (next: readonly StoredKey[]) => { keys = [...next]; } } as unknown as VaultStore;
@@ -80,7 +106,7 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
 
   it("add 중 후속 refresh가 큐에 쌓여도 완료 시 부모에게 최신 keys 개수와 보이는 목록을 보낸다", async () => {
     let saved: StoredKey[] = [];
-    let keysCall = 0;
+    let holdNextKeys = false;
     let releaseRefreshKeys!: (value: StoredKey[]) => void;
     let onRefreshKeysStarted!: () => void;
     const refreshKeysStarted = new Promise<void>((resolve) => {
@@ -88,8 +114,8 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
     });
     const store = {
       keys: () => {
-        keysCall += 1;
-        if (keysCall === 3) {
+        if (holdNextKeys) {
+          holdNextKeys = false;
           onRefreshKeysStarted();
           return new Promise<StoredKey[]>((resolve) => {
             releaseRefreshKeys = resolve;
@@ -99,6 +125,7 @@ describe("Vault.refresh 직렬화와 listSignature", () => {
       },
       saveKeys: async (next: readonly StoredKey[]) => {
         saved = [...next];
+        holdNextKeys = true;
       },
     } as unknown as VaultStore;
     const postMessage = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
