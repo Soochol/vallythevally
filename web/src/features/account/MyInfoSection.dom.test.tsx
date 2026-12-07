@@ -6,7 +6,6 @@ import { useUiStore } from "../../stores/ui";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { DialogFrame } from "../dialog/DialogParts";
 import { MyInfoSection, NO_NICKNAME_TEXT } from "./MyInfoSection";
-import { cancelNicknameEdit } from "./nicknameEditing";
 
 resetDomAfterEach();
 
@@ -149,10 +148,7 @@ test("DialogFrame 안에서 편집 중 Esc는 대화상자를 닫지 않고 편�
     <DialogFrame
       labelledBy="settings-title"
       width="w-[480px]"
-      onClose={(reason) => {
-        if (reason !== "outside" && cancelNicknameEdit()) return;
-        onDialogClose();
-      }}
+      onClose={onDialogClose}
     >
       <h2 id="settings-title">시스템 설정</h2>
       <MyInfoSection provider="naver" profile={{ nickname: "별빛", email: null }} />
@@ -191,4 +187,98 @@ test("DialogFrame 안에서 편집 중 Esc는 대화상자를 닫지 않고 편�
 
   dispatchWindowEscape();
   expect(onDialogClose).toHaveBeenCalledTimes(1);
+});
+
+test("DialogFrame에 별도 배선 없이도 편집 중 Esc는 편집만 취소하고 중첩 대화상자 Esc와 충돌하지 않는다", () => {
+  const onOuterClose = vi.fn();
+  const onInnerClose = vi.fn();
+  const { rerender } = render(
+    <DialogFrame labelledBy="outer-title" width="w-[480px]" onClose={onOuterClose}>
+      <h2 id="outer-title">시스템 설정</h2>
+      <MyInfoSection provider="naver" profile={{ nickname: "별빛", email: null }} />
+    </DialogFrame>,
+  );
+
+  const dispatchWindowEscape = () => {
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+  };
+
+  fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+  dispatchWindowEscape();
+  expect(onOuterClose).not.toHaveBeenCalled();
+  expect(screen.queryByRole("textbox", { name: "닉네임" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+  rerender(
+    <DialogFrame labelledBy="outer-title" width="w-[480px]" onClose={onOuterClose}>
+      <h2 id="outer-title">시스템 설정</h2>
+      <MyInfoSection provider="naver" profile={{ nickname: "별빛", email: null }} />
+      <DialogFrame labelledBy="inner-title" width="w-[320px]" onClose={onInnerClose}>
+        <h2 id="inner-title">확인</h2>
+      </DialogFrame>
+    </DialogFrame>,
+  );
+  dispatchWindowEscape();
+  expect(onInnerClose).toHaveBeenCalledTimes(1);
+  expect(onOuterClose).not.toHaveBeenCalled();
+  expect(screen.getByRole("textbox", { name: "닉네임" })).toBeTruthy();
+});
+
+test("저장된 displayName이 공급자 닉네임과 같을 때 같은 값 저장 시 displayName을 null로 정리한다", () => {
+  useUiStore.setState({ prefs: { ...DEFAULT_UI_PREFS, profile: { displayName: "별빛" } } });
+  render(<MyInfoSection provider="naver" profile={{ nickname: "별빛", email: null }} />);
+  fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  expect(useUiStore.getState().prefs.profile.displayName).toBeNull();
+});
+
+test("닉네임 편집 중 바깥 입력칸에 초점이 있을 때 Esc는 바깥 입력칸의 초점을 빼앗지 않는다", () => {
+  const onDialogClose = vi.fn();
+  render(
+    <DialogFrame labelledBy="settings-title" width="w-[480px]" onClose={onDialogClose}>
+      <h2 id="settings-title">시스템 설정</h2>
+      <MyInfoSection provider="naver" profile={{ nickname: "별빛", email: null }} />
+      <input aria-label="계정 삭제 확인" />
+    </DialogFrame>,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+  const deleteInput = screen.getByRole("textbox", { name: "계정 삭제 확인" });
+  deleteInput.focus();
+  expect(document.activeElement).toBe(deleteInput);
+
+  act(() => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  expect(screen.queryByRole("textbox", { name: "닉네임" })).toBeNull();
+  expect(onDialogClose).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(deleteInput);
+});
+
+test("닉네임 입력칸은 안내 문구를 aria-describedby로 연결하고 이모지 12자와 12자 초과 경고를 정확히 처리한다", () => {
+  const longProvider = "긴네이버닉네임열다섯글자이상임";
+  render(<MyInfoSection provider="naver" profile={{ nickname: longProvider, email: null }} />);
+  fireEvent.click(screen.getByRole("button", { name: "바꾸기" }));
+  const input = screen.getByRole("textbox", { name: "닉네임" }) as HTMLInputElement;
+
+  expect(input.getAttribute("maxlength")).toBeNull();
+  const describedBy = input.getAttribute("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  const hint = document.getElementById(describedBy!.split(/\s+/)[0]!);
+  expect(hint?.textContent).toContain("최대 12자");
+
+  fireEvent.change(input, { target: { value: longProvider.slice(0, -1) } });
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  expect(useUiStore.getState().prefs.profile.displayName).toBeNull();
+  expect(screen.getByRole("textbox", { name: "닉네임" })).toBeTruthy();
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(screen.getByRole("alert").textContent).toContain("12자");
+
+  const twelveEmojis = "😀".repeat(12);
+  fireEvent.change(input, { target: { value: twelveEmojis } });
+  fireEvent.click(screen.getByRole("button", { name: "저장" }));
+  expect(useUiStore.getState().prefs.profile.displayName).toBe(twelveEmojis);
+  expect(screen.queryByRole("textbox", { name: "닉네임" })).toBeNull();
 });
