@@ -3032,24 +3032,29 @@ impl Default for TapeMatrixShow {
     }
 }
 
-pub(crate) fn is_default_tape_matrix_show(show: &Option<TapeMatrixShow>) -> bool {
+fn is_default_tape_matrix_show(show: &Option<TapeMatrixShow>) -> bool {
     show.is_none_or(TapeMatrixShow::is_default)
 }
 
-pub(crate) fn deserialize_tape_matrix_show<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TapeMatrixShow>, D::Error> {
+fn deserialize_tape_matrix_show<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<TapeMatrixShow>, D::Error> {
     Ok(Option::<TapeMatrixShow>::deserialize(deserializer)?.and_then(TapeMatrixShow::normalized))
 }
 
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct TapeMatrixSettings {
+#[ts(export)]
+pub struct TapeMatrixSettings {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub symbols: Option<Vec<SymbolCode>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub cols: Option<TapeMatrixCols>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub depth: Option<TapeMatrixDepth>,
     #[serde(default, deserialize_with = "deserialize_tape_matrix_show", skip_serializing_if = "is_default_tape_matrix_show")]
+    #[ts(optional)]
     pub show: Option<TapeMatrixShow>,
 }
 
@@ -3138,20 +3143,7 @@ pub enum WindowContent {
     Scanner,
     Themes,
     #[serde(rename = "tape_matrix")]
-    TapeMatrix {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        symbols: Option<Vec<SymbolCode>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        cols: Option<TapeMatrixCols>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        depth: Option<TapeMatrixDepth>,
-        #[serde(default, deserialize_with = "deserialize_tape_matrix_show", skip_serializing_if = "is_default_tape_matrix_show")]
-        #[ts(optional)]
-        show: Option<TapeMatrixShow>,
-    },
+    TapeMatrix(TapeMatrixSettings),
     Whale,
     Portfolio,
     Similar {

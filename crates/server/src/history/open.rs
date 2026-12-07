@@ -37,10 +37,10 @@ pub struct HistoryReader {
 
 impl HistoryReader {
     pub async fn open(path: &Path) -> Result<Option<Self>, HistoryError> {
-        if !tokio::fs::try_exists(path).await? {
+        let dir = parent_dir(path);
+        if !tokio::fs::try_exists(path).await.map_err(|e| map_dir_error(dir, e))? {
             return Ok(None);
         }
-        let dir = parent_dir(path);
         probe_dir_writable(dir)?;
         let pool = connect_read_pool(path).await?;
         let mut conn = pool.acquire().await?;
@@ -72,24 +72,30 @@ impl HistoryWriter {
         path: &Path,
         legacy_floors: &BTreeMap<DataKind, KstDate>,
     ) -> Result<Self, HistoryError> {
-        let (dir, file_name, lock) = prepare_writer_dir_and_lock(path)?;
-        if !tokio::fs::try_exists(path).await? {
-            let temp_path = create_initialized_temp(&dir, &file_name).await?;
-            publish_temp_db(&temp_path, path, &dir)?;
-        }
-        open_writer_pools(path, lock, legacy_floors).await
+        Self::open_publishing(path, legacy_floors, std::future::ready(())).await
     }
 
     #[cfg(test)]
     pub(super) async fn open_with_init_hook(path: &Path, barrier: InitBarrier) -> Result<Self, HistoryError> {
+        let hold = async move {
+            let _ = barrier.ready_tx.send(());
+            let _ = barrier.proceed_rx.await;
+        };
+        Self::open_publishing(path, &BTreeMap::new(), hold).await
+    }
+
+    async fn open_publishing(
+        path: &Path,
+        legacy_floors: &BTreeMap<DataKind, KstDate>,
+        before_publish: impl Future<Output = ()>,
+    ) -> Result<Self, HistoryError> {
         let (dir, file_name, lock) = prepare_writer_dir_and_lock(path)?;
         if !tokio::fs::try_exists(path).await? {
             let temp_path = create_initialized_temp(&dir, &file_name).await?;
-            let _ = barrier.ready_tx.send(());
-            let _ = barrier.proceed_rx.await;
+            before_publish.await;
             publish_temp_db(&temp_path, path, &dir)?;
         }
-        open_writer_pools(path, lock, &BTreeMap::new()).await
+        open_writer_pools(path, lock, legacy_floors).await
     }
 }
 

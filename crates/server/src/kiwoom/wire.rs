@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 
 use domain::{AuditStatus, KstDate, KstTime, ListingRow, Market, Ohlcv, Period, Price, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Venue, Volume};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::api::InvestorUnit;
@@ -776,7 +776,13 @@ impl TryFrom<std::collections::HashMap<String, Value>> for StockOrderBookRespons
     type Error = WireError;
 
     fn try_from(fields: std::collections::HashMap<String, Value>) -> Result<Self, WireError> {
-        let text = |name: &str| match fields.get(name) {
+        Self::read(|name| fields.get(name))
+    }
+}
+
+impl StockOrderBookResponse {
+    pub fn read<'a>(field: impl Fn(&str) -> Option<&'a Value>) -> Result<Self, WireError> {
+        let text = |name: &str| match field(name) {
             Some(Value::String(s)) => Ok(s.as_str()),
             Some(other) => Err(WireError(format!("{name}가 문자열이 아닙니다: {other}"))),
             None => Err(WireError(format!("{name}가 없습니다"))),
@@ -793,7 +799,7 @@ impl TryFrom<std::collections::HashMap<String, Value>> for StockOrderBookRespons
             }
             Ok(levels)
         };
-        let optional_unsigned = |name: &str| fields.get(name).and_then(Value::as_str).and_then(|s| optional(s, unsigned).ok().flatten());
+        let optional_unsigned = |name: &str| field(name).and_then(Value::as_str).and_then(|s| optional(s, unsigned).ok().flatten());
         let expected = optional_unsigned("exp_cntr_pric")
             .filter(|price| *price > 0)
             .map(|price| api::FeedExpected { price: price as f64, qty: optional_unsigned("exp_cntr_qty").unwrap_or(0) });
@@ -1786,7 +1792,7 @@ fn unknown_keys<'a>(extras: impl IntoIterator<Item = &'a BTreeMap<String, Value>
     extras.into_iter().flat_map(|extra| extra.keys().cloned()).collect()
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeGroupsResponse {
     thema_grp: Vec<ThemeGroupWireRow>,
@@ -1794,7 +1800,7 @@ pub struct ThemeGroupsResponse {
     extra: BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct ThemeGroupWireRow {
     thema_grp_cd: String,
@@ -1850,7 +1856,7 @@ impl ThemeGroupsResponse {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeMembersResponse {
     flu_rt: String,
@@ -1860,7 +1866,7 @@ pub struct ThemeMembersResponse {
     extra: BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct ThemeMemberWireRow {
     stk_cd: String,
