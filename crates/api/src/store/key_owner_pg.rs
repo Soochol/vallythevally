@@ -1,4 +1,5 @@
 use super::PgStore;
+use super::order_intents::window_start;
 use super::key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, KeyOwnerTransition, KeyOwnerRequest, key_owner_stale};
 use contract::Broker;
 use contract::key_owner::{KEY_OWNER_STALE_AFTER_MS, KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace, KeyOwnerView};
@@ -86,18 +87,21 @@ impl PgStore {
     }
 
     pub async fn beat_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder, now_ms: i64) -> Result<KeyOwnerBeatOutcome, sqlx::Error> {
-        let beat: Option<Option<i64>> = sqlx::query_scalar(
-            "UPDATE key_owners SET beat_at_ms = $1 WHERE broker = $2 AND key_fingerprint = $3 AND account_id = $4 AND holder = $5 RETURNING (SELECT order_version FROM accounts WHERE id = $4)",
+        let beat: Option<(Option<i64>, bool)> = sqlx::query_as(
+            "UPDATE key_owners SET beat_at_ms = $1 WHERE broker = $2 AND key_fingerprint = $3 AND account_id = $4 AND holder = $5 RETURNING (SELECT order_version FROM accounts WHERE id = $4),
+                EXISTS (SELECT 1 FROM order_intents WHERE account_id = $4 AND result IS NULL AND kind = 'place' AND NOT lapsed AND at_ms < $6)",
         )
             .bind(now_ms)
             .bind(i16::from(broker.wire()))
             .bind(key_fingerprint.as_str())
             .bind(account.as_bytes().as_slice())
             .bind(holder.as_str())
+            .bind(window_start(now_ms))
             .fetch_optional(&self.pool)
             .await?;
-        if let Some(order_version) = beat {
-            return Ok(KeyOwnerBeatOutcome::Beat { order_version: order_version.unwrap_or(0) });
+        if let Some((order_version, expired_open)) = beat {
+            let order_version = if expired_open { self.lapse_order_ledger(account, now_ms).await? } else { order_version.unwrap_or(0) };
+            return Ok(KeyOwnerBeatOutcome::Beat { order_version });
         }
         let held: Option<String> = sqlx::query_scalar("SELECT holder FROM key_owners WHERE broker = $1 AND key_fingerprint = $2 AND account_id = $3")
             .bind(i16::from(broker.wire()))

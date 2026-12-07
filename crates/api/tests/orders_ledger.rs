@@ -307,13 +307,76 @@ async fn the_unresolved_list_and_the_fence_read_the_same_rows() {
 }
 
 #[tokio::test]
-async fn a_row_past_the_window_leaves_the_snapshot_without_moving_the_version() {
+async fn a_row_past_the_window_leaves_the_snapshot_and_moves_the_version_exactly_once() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "ledger-window").await;
     let opened = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await.ledger;
     harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS + 1_000);
     let aged = seat.view("").await;
-    assert_eq!((aged.version, aged.open.len()), (opened.version, 0));
+    assert_eq!((aged.version, aged.open.len()), (opened.version + 1, 0), "만료 전후 스냅샷은 버전이 다르다(F87)");
+    assert_eq!(seat.view("").await.version, aged.version, "만료된 행은 버전을 한 번만 올린다");
+    assert!(seat.unresolved().await.orders.is_empty());
+    assert_eq!(seat.view("").await.version, aged.version);
+}
+
+#[tokio::test]
+async fn a_write_after_a_row_expired_counts_the_expiry_before_its_own_change() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-window-write").await;
+    let opened = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await.ledger;
+    harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS + 1_000);
+    let next = intent_reply(seat.intent(&harness, place(2), "order-key-000000002").await).await.ledger;
+    assert_eq!(next.version, opened.version + 2);
+    assert_eq!(open_keys(&next.open), vec!["order-key-000000002"]);
+
+    harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS + 1_000);
+    post_gateway_audit(&harness, seat.account, AuditEvent::OrderIntent { idempotency_key: key("order-key-000000009"), command: place_at("87654321", 1) }).await;
+    let mirrored = seat.view("").await;
+    assert_eq!(mirrored.version, next.version + 2);
+    assert_eq!(open_keys(&mirrored.open), vec!["order-key-000000009"]);
+}
+
+#[tokio::test]
+async fn a_result_for_an_expired_row_moves_the_version_past_the_expiry() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-window-result").await;
+    let opened = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await.ledger;
+    harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS + 1_000);
+    let settled = result_reply(seat.result("order-key-000000001", accepted("0000123")).await).await;
+    assert_eq!(settled.ledger.version, opened.version + 2);
+    assert!(settled.ledger.open.is_empty());
+    assert_eq!(seat.view("").await.claimed, vec![order_no("0000123")]);
+}
+
+#[tokio::test]
+async fn a_row_opened_a_day_ago_but_settled_recently_keeps_its_order_number() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-retention").await;
+    intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS - 3_600_000);
+    result_reply(seat.result("order-key-000000001", accepted("0000123")).await).await;
+    harness.clock.advance_ms(2 * 3_600_000);
+    intent_reply(seat.intent(&harness, place(2), "order-key-000000002").await).await;
+    let view = seat.view("order-key-000000001").await;
+    assert_eq!(view.claimed, vec![order_no("0000123")], "확정된 지 하루가 안 된 주문번호는 남는다(F93)");
+    assert_eq!(view.results, vec![OrderLedgerResult { idempotency_key: key("order-key-000000001"), result: accepted("0000123") }]);
+
+    harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS);
+    intent_reply(seat.intent(&harness, place_at("87654321", 1), "order-key-000000003").await).await;
+    let aged = seat.view("order-key-000000001").await;
+    assert!(aged.claimed.is_empty() && aged.results.is_empty(), "확정된 지 하루가 지나면 지운다: {aged:?}");
+}
+
+#[tokio::test]
+async fn asking_for_the_same_key_twice_answers_it_once() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-duplicate-keys").await;
+    intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    result_reply(seat.result("order-key-000000001", accepted("0000123")).await).await;
+    let view = seat.view("order-key-000000001,order-key-000000001").await;
+    assert_eq!(view.results, vec![OrderLedgerResult { idempotency_key: key("order-key-000000001"), result: accepted("0000123") }]);
+    let repeated = vec!["order-key-000000001"; 33].join(",");
+    assert_eq!(seat.ledger(&repeated).await.status(), 200);
 }
 
 #[tokio::test]
@@ -344,4 +407,10 @@ async fn the_key_owner_beat_reports_the_ledger_version() {
     let after: KeyOwnerBeatReply = seat.browser.post("/v1/key-owners/beat", &beat_body).await.json().await.unwrap();
     assert_eq!(before.order_version, 0);
     assert_eq!(after.order_version, recorded.ledger.version);
+
+    harness.clock.advance_ms(api::store::ORDER_LEDGER_WINDOW_MS + 1_000);
+    let expired: KeyOwnerBeatReply = seat.browser.post("/v1/key-owners/beat", &beat_body).await.json().await.unwrap();
+    assert_eq!(expired.order_version, recorded.ledger.version + 1, "박동도 만료를 반영해 탭이 장부를 다시 읽는다(F87)");
+    let again: KeyOwnerBeatReply = seat.browser.post("/v1/key-owners/beat", &beat_body).await.json().await.unwrap();
+    assert_eq!(again.order_version, expired.order_version);
 }

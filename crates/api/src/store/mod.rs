@@ -16,7 +16,7 @@ use crate::documents::{DocumentRow, Mutation};
 use crate::secrets::Secret;
 use contract::accumulate::AccumulateRunRecord;
 use contract::audit::{AuditEvent, AuditPage, OrderAuditResult};
-use contract::gateway::{IdempotencyKey, OrderNo};
+use contract::gateway::IdempotencyKey;
 use contract::device::{DeviceKeyFingerprint, DevicePublicKey};
 use contract::documents::{DocumentChange, DocumentChanges, DocumentKind, StoredDocument};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalog};
@@ -619,10 +619,6 @@ impl Store {
 
     pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
         dispatch!(self.order_ledger(account, asked, now_ms))
-    }
-
-    pub async fn claimed_order_nos(&self, account: AccountId, now_ms: i64) -> Result<Vec<OrderNo>, sqlx::Error> {
-        dispatch!(self.claimed_order_nos(account, now_ms))
     }
 
     pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {

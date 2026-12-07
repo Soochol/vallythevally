@@ -108,7 +108,7 @@ impl MemoryStore {
             }
             row.beat_at_ms = now_ms;
         }
-        KeyOwnerBeatOutcome::Beat { order_version: self.order_version_of(account) }
+        KeyOwnerBeatOutcome::Beat { order_version: self.order_version_at(account, now_ms) }
     }
 
     pub fn release_key_owner(&self, account: AccountId, broker: Broker, key_fingerprint: &KeyOwnerFingerprint, holder: &KeyOwnerHolder) -> Option<KeyOwnerPlace> {

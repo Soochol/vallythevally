@@ -3,7 +3,7 @@ use super::order_intents::{NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, 
 use super::postgres::append_audit_in;
 use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
-use contract::gateway::{IdempotencyKey, OrderNo};
+use contract::gateway::IdempotencyKey;
 use contract::orders_user::{OrderIntentOpen, OrderLedgerResult};
 use contract::ticket::AccountId;
 use sqlx::Row;
@@ -16,10 +16,12 @@ const MIRROR_INTENT: &str = "INSERT INTO order_intents (account_id, idempotency_
 
 const BUMP_VERSION: &str = "UPDATE accounts SET order_version = order_version + 1 WHERE id = $1";
 
-const LEDGER: &str = "SELECT a.order_version, i.origin, i.idempotency_key, i.command, i.at_ms, i.result
+const LAPSE: &str = "UPDATE order_intents SET lapsed = TRUE WHERE account_id = $1 AND result IS NULL AND kind = 'place' AND NOT lapsed AND at_ms < $2";
+
+const LEDGER: &str = "SELECT a.order_version, i.origin, i.idempotency_key, i.command, i.at_ms, i.result, i.settled_at_ms
     FROM accounts a
     LEFT JOIN order_intents i ON i.account_id = a.id
-        AND ((i.result IS NULL AND i.kind = 'place' AND i.at_ms >= $2) OR (i.result IS NOT NULL AND i.idempotency_key = ANY($3)))
+        AND ((i.result IS NULL AND i.kind = 'place' AND NOT i.lapsed) OR (i.result IS NOT NULL AND (i.settled_at_ms >= $2 OR i.idempotency_key = ANY($3))))
     WHERE a.id = $1
     ORDER BY i.at_ms, i.idempotency_key";
 
@@ -33,6 +35,60 @@ fn parse_result(text: &str) -> Result<OrderAuditResult, sqlx::Error> {
 
 fn parse_kind(text: &str) -> Result<OrderIntentKind, sqlx::Error> {
     OrderIntentKind::parse(text).ok_or_else(|| decode_error(format!("알 수 없는 주문 종류: {text}")))
+}
+
+async fn lock_ledger_in(connection: &mut sqlx::PgConnection, owner: &[u8], now_ms: i64) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *connection).await?;
+    let expired = sqlx::query(LAPSE).bind(owner).bind(window_start(now_ms)).execute(&mut *connection).await?;
+    if expired.rows_affected() > 0 {
+        sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *connection).await?;
+    }
+    Ok(())
+}
+
+struct LedgerRows {
+    read: OrderLedgerRead,
+    expired_open: bool,
+}
+
+async fn ledger_in(executor: impl sqlx::PgExecutor<'_>, owner: &[u8], asked: &[&str], since_ms: i64) -> Result<LedgerRows, sqlx::Error> {
+    let rows = sqlx::query(LEDGER).bind(owner).bind(since_ms).bind(asked).fetch_all(executor).await?;
+    let mut read = OrderLedgerRead::default();
+    let mut expired_open = false;
+    let mut settled = Vec::new();
+    for row in rows {
+        read.snapshot.version = row.try_get("order_version")?;
+        let Some(key) = row.try_get::<Option<String>, _>("idempotency_key")? else { continue };
+        let idempotency_key = IdempotencyKey::parse(&key).map_err(|_| decode_error(format!("주문 멱등 키 모양이 맞지 않는다: {key}")))?;
+        if let Some(result) = row.try_get::<Option<String>, _>("result")? {
+            let result = parse_result(&result)?;
+            if let Some(settled_at_ms) = row.try_get::<Option<i64>, _>("settled_at_ms")?.filter(|at| *at >= since_ms) {
+                settled.push((settled_at_ms, key.clone(), result.clone()));
+            }
+            if asked.contains(&key.as_str()) {
+                read.results.push(OrderLedgerResult { idempotency_key, result });
+            }
+            continue;
+        }
+        let at_ms: i64 = row.try_get("at_ms")?;
+        if at_ms < since_ms {
+            expired_open = true;
+            continue;
+        }
+        let origin: String = row.try_get("origin")?;
+        let command: String = row.try_get("command")?;
+        read.snapshot.open.push(OrderIntentOpen {
+            origin: OrderAuditOrigin::parse(&origin).ok_or_else(|| decode_error(format!("알 수 없는 주문 출처: {origin}")))?,
+            idempotency_key,
+            command: serde_json::from_str(&command).map_err(|error| decode_error(format!("주문 명령을 읽을 수 없다: {error}")))?,
+            at_ms,
+        });
+    }
+    settled.sort_by(|(a_at, a_key, _), (b_at, b_key, _)| (a_at, a_key).cmp(&(b_at, b_key)));
+    for (_, _, result) in &settled {
+        push_claimed(&mut read.claimed, result);
+    }
+    Ok(LedgerRows { read, expired_open })
 }
 
 async fn locked_row_in(connection: &mut sqlx::PgConnection, owner: &[u8], key: &IdempotencyKey) -> Result<Option<(OrderIntentKind, Option<OrderAuditResult>)>, sqlx::Error> {
@@ -60,10 +116,9 @@ async fn settle_in(connection: &mut sqlx::PgConnection, owner: &[u8], key: &Idem
 impl PgStore {
     pub async fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> Result<OrderIntentOutcome, sqlx::Error> {
         let owner = account.as_bytes().as_slice();
-        let since_ms = window_start(at_ms);
         let mut transaction = self.pool.begin().await?;
-        sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *transaction).await?;
-        sqlx::query("DELETE FROM order_intents WHERE account_id = $1 AND at_ms < $2").bind(owner).bind(since_ms).execute(&mut *transaction).await?;
+        lock_ledger_in(&mut transaction, owner, at_ms).await?;
+        sqlx::query("DELETE FROM order_intents WHERE account_id = $1 AND COALESCE(settled_at_ms, at_ms) < $2").bind(owner).bind(window_start(at_ms)).execute(&mut *transaction).await?;
         let command = command_text(&intent.command);
         let existing: Option<String> = sqlx::query_scalar("SELECT command FROM order_intents WHERE account_id = $1 AND idempotency_key = $2").bind(owner).bind(intent.key.as_str()).fetch_optional(&mut *transaction).await?;
         if let Some(existing) = existing {
@@ -74,12 +129,11 @@ impl PgStore {
         let broker = i16::from(target.broker.wire());
         if needs_fence(OrderIntentKind::of(&intent.command)) {
             let blocked: Option<i32> = sqlx::query_scalar(
-                "SELECT 1 FROM order_intents WHERE account_id = $1 AND broker = $2 AND broker_account = $3 AND result IS NULL AND kind = 'place' AND at_ms >= $4 LIMIT 1",
+                "SELECT 1 FROM order_intents WHERE account_id = $1 AND broker = $2 AND broker_account = $3 AND result IS NULL AND kind = 'place' AND NOT lapsed LIMIT 1",
             )
                 .bind(owner)
                 .bind(broker)
                 .bind(target.broker_account.as_str())
-                .bind(since_ms)
                 .fetch_optional(&mut *transaction)
                 .await?;
             if blocked.is_some() {
@@ -98,7 +152,7 @@ impl PgStore {
     pub async fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> Result<OrderResultOutcome, sqlx::Error> {
         let owner = account.as_bytes().as_slice();
         let mut transaction = self.pool.begin().await?;
-        sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE").bind(owner).fetch_optional(&mut *transaction).await?;
+        lock_ledger_in(&mut transaction, owner, at_ms).await?;
         let outcome = match settle_in(&mut transaction, owner, key, &result, at_ms).await? {
             None => OrderResultOutcome::NotFound,
             Some(Settlement::Same) => OrderResultOutcome::Recorded,
@@ -114,47 +168,34 @@ impl PgStore {
 
     pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
         let mut transaction = self.pool.begin().await?;
-        sqlx::query("SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE").bind(account.as_bytes().as_slice()).fetch_optional(&mut *transaction).await?;
+        lock_ledger_in(&mut transaction, account.as_bytes().as_slice(), at_ms).await?;
         mirror_gateway_order_event_in(&mut transaction, account, at_ms, &event).await?;
         append_audit_in(&mut transaction, account, at_ms, device_key, event).await?;
         transaction.commit().await
     }
 
     pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
+        let owner = account.as_bytes().as_slice();
         let asked: Vec<&str> = asked.iter().map(IdempotencyKey::as_str).collect();
-        let rows = sqlx::query(LEDGER).bind(account.as_bytes().as_slice()).bind(window_start(now_ms)).bind(&asked).fetch_all(&self.pool).await?;
-        let mut read = OrderLedgerRead::default();
-        for row in rows {
-            read.snapshot.version = row.try_get("order_version")?;
-            let Some(key) = row.try_get::<Option<String>, _>("idempotency_key")? else { continue };
-            let idempotency_key = IdempotencyKey::parse(&key).map_err(|_| decode_error(format!("주문 멱등 키 모양이 맞지 않는다: {key}")))?;
-            if let Some(result) = row.try_get::<Option<String>, _>("result")? {
-                read.results.push(OrderLedgerResult { idempotency_key, result: parse_result(&result)? });
-                continue;
-            }
-            let origin: String = row.try_get("origin")?;
-            let command: String = row.try_get("command")?;
-            read.snapshot.open.push(OrderIntentOpen {
-                origin: OrderAuditOrigin::parse(&origin).ok_or_else(|| decode_error(format!("알 수 없는 주문 출처: {origin}")))?,
-                idempotency_key,
-                command: serde_json::from_str(&command).map_err(|error| decode_error(format!("주문 명령을 읽을 수 없다: {error}")))?,
-                at_ms: row.try_get("at_ms")?,
-            });
+        let since_ms = window_start(now_ms);
+        let rows = ledger_in(&self.pool, owner, &asked, since_ms).await?;
+        if !rows.expired_open {
+            return Ok(rows.read);
         }
-        Ok(read)
+        let mut transaction = self.pool.begin().await?;
+        lock_ledger_in(&mut transaction, owner, now_ms).await?;
+        let rows = ledger_in(&mut *transaction, owner, &asked, since_ms).await?;
+        transaction.commit().await?;
+        Ok(rows.read)
     }
 
-    pub async fn claimed_order_nos(&self, account: AccountId, now_ms: i64) -> Result<Vec<OrderNo>, sqlx::Error> {
-        let results: Vec<String> = sqlx::query_scalar("SELECT result FROM order_intents WHERE account_id = $1 AND result IS NOT NULL AND settled_at_ms >= $2 ORDER BY settled_at_ms, idempotency_key")
-            .bind(account.as_bytes().as_slice())
-            .bind(window_start(now_ms))
-            .fetch_all(&self.pool)
-            .await?;
-        let mut claimed = Vec::new();
-        for text in results {
-            push_claimed(&mut claimed, &parse_result(&text)?);
-        }
-        Ok(claimed)
+    pub(super) async fn lapse_order_ledger(&self, account: AccountId, now_ms: i64) -> Result<i64, sqlx::Error> {
+        let owner = account.as_bytes().as_slice();
+        let mut transaction = self.pool.begin().await?;
+        lock_ledger_in(&mut transaction, owner, now_ms).await?;
+        let version: i64 = sqlx::query_scalar("SELECT order_version FROM accounts WHERE id = $1").bind(owner).fetch_one(&mut *transaction).await?;
+        transaction.commit().await?;
+        Ok(version)
     }
 
     pub async fn open_order_rows_of(&self, account: AccountId) -> Result<i64, sqlx::Error> {

@@ -196,10 +196,8 @@ async fn unresolved(State(state): Shared, headers: HeaderMap) -> Response {
 async fn unresolved_inner(state: &AppState, headers: &HeaderMap) -> Result<OrderIntentOpenList, ApiError> {
     state.require_optional_app_or_vault_origin(headers)?;
     let (_, record) = state.session(headers).await?;
-    let now_ms = state.clock.now_ms();
-    let read = state.store.order_ledger(record.account, &[], now_ms).await?;
-    let claimed = state.store.claimed_order_nos(record.account, now_ms).await?;
-    Ok(OrderIntentOpenList { orders: read.snapshot.open, claimed })
+    let read = state.store.order_ledger(record.account, &[], state.clock.now_ms()).await?;
+    Ok(OrderIntentOpenList { orders: read.snapshot.open, claimed: read.claimed })
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -209,9 +207,16 @@ struct LedgerQuery {
 }
 
 fn asked_keys(results: Option<&str>) -> Result<Vec<IdempotencyKey>, ApiError> {
-    let keys = results.unwrap_or_default().split(',').filter(|text| !text.is_empty()).map(|text| IdempotencyKey::parse(text).map_err(|_| ApiError::invalid_request("멱등 키 형식이 맞지 않습니다"))).collect::<Result<Vec<_>, _>>()?;
-    if keys.len() > ORDER_LEDGER_RESULT_KEYS_MAX {
-        return Err(ApiError::invalid_request("결과를 묻는 키가 너무 많습니다"));
+    let mut keys: Vec<IdempotencyKey> = Vec::new();
+    for text in results.unwrap_or_default().split(',').filter(|text| !text.is_empty()) {
+        let key = IdempotencyKey::parse(text).map_err(|_| ApiError::invalid_request("멱등 키 형식이 맞지 않습니다"))?;
+        if keys.contains(&key) {
+            continue;
+        }
+        if keys.len() == ORDER_LEDGER_RESULT_KEYS_MAX {
+            return Err(ApiError::invalid_request("결과를 묻는 키가 너무 많습니다"));
+        }
+        keys.push(key);
     }
     Ok(keys)
 }
@@ -228,8 +233,6 @@ async fn ledger_inner(state: &AppState, headers: &HeaderMap, query: &LedgerQuery
     state.require_optional_app_or_vault_origin(headers)?;
     let (_, record) = state.session(headers).await?;
     let asked = asked_keys(query.results.as_deref())?;
-    let now_ms = state.clock.now_ms();
-    let read = state.store.order_ledger(record.account, &asked, now_ms).await?;
-    let claimed = state.store.claimed_order_nos(record.account, now_ms).await?;
-    Ok(OrderLedgerView { version: read.snapshot.version, open: read.snapshot.open, claimed, results: read.results })
+    let read = state.store.order_ledger(record.account, &asked, state.clock.now_ms()).await?;
+    Ok(OrderLedgerView { version: read.snapshot.version, open: read.snapshot.open, claimed: read.claimed, results: read.results })
 }

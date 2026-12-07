@@ -39,16 +39,16 @@
 | `Place` | 의도가 열린 채 남음 | 같은 계좌의 새 `Place`를 `409 unknown_pending`으로 거절 | 포함 |
 | `Amend`·`Cancel` | 보고 즉시 의도를 닫음 | 막지 않음 | 제외 |
 
-- 의도는 24시간 창(`ORDER_LEDGER_WINDOW_MS`)만 지킨다. 그보다 오래된 행은 다음 의도 기록 때 지우고 울타리에서도 뺀다.
+- 의도는 24시간 창(`ORDER_LEDGER_WINDOW_MS`)만 지킨다. 열린 행은 연 시각(`at_ms`)이 창을 벗어나면 열린 목록과 울타리에서 빠지고, 닫힌 행은 확정 시각(`settled_at_ms`)이 창을 벗어날 때까지 주문번호(`claimed`)와 `?results` 답을 위해 남는다. 지우기는 다음 의도 기록 때 `COALESCE(settled_at_ms, at_ms)` 기준으로 한다.
 - 두 요청이 동시에 와도 계정 행 잠금으로 순서를 세워 `Place` 하나만 통과한다.
 
 ## 장부 버전과 스냅샷
 
 [ADR 0083](adr/0083-the-server-order-ledger-is-the-only-truth-of-unresolved-orders-and-clients-swap-in-versioned-snapshots.md)을 따른다.
 
-- `accounts.order_version`(마이그레이션 `0022_order_ledger_version.sql`)은 계정의 장부 버전이다. 의도 행이 생기거나(사용자 경로·게이트웨이 거울), 행이 닫히거나, 위 규칙으로 결과가 바뀌는 트랜잭션에서 계정 행 잠금 안에 1 오른다. 중복 의도, 울타리·멱등 거절, 행을 닫지 않는 결과(`Place`의 `Unknown`, `Duplicate`), 같은 결과 재전송은 올리지 않는다. 24시간 창을 넘긴 행은 읽을 때 `open`에서 빠질 뿐 버전은 그대로다.
-- 스냅샷 `{version, open}`의 `open`은 창 안의 열린 `Place`를 `atMs`·키 순으로 담는다. 의도·결과 응답의 스냅샷은 쓰기 뒤 한 SQL 문으로 읽으므로 그 사이 다른 쓰기가 끼면 더 새 상태가 실린다. 받는 쪽은 `받은 version >= 쥔 version`일 때만 통째로 갈아 끼운다.
-- `GET /v1/orders/ledger`의 `results`는 물은 키(쉼표로 32개까지, 넘거나 모양이 틀리면 400) 가운데 닫힌 행의 결과다. 열린 키와 모르는 키는 빠진다. `claimed`는 24시간 안에 닫힌 행의 주문번호(`Accepted`, 주문번호 있는 `Resolved`)를 닫힌 순서로 겹치지 않게 담는다.
+- `accounts.order_version`(마이그레이션 `0022_order_ledger_version.sql`)은 계정의 장부 버전이다. 의도 행이 생기거나(사용자 경로·게이트웨이 거울), 행이 닫히거나, 위 규칙으로 결과가 바뀌는 트랜잭션에서 계정 행 잠금 안에 1 오른다. 중복 의도, 울타리·멱등 거절, 행을 닫지 않는 결과(`Place`의 `Unknown`, `Duplicate`), 같은 결과 재전송은 올리지 않는다. 열린 `Place`가 24시간 창을 벗어나면, 그 계정의 장부를 읽거나 바꾸는 트랜잭션(장부·목록 읽기, 의도·결과 기록, 게이트웨이 감사 거울, 키 주인 박동)이 계정 행 잠금 안에서 그 행에 만료 표시(`order_intents.lapsed`, 마이그레이션 `0023_order_ledger_lapsed.sql`)를 하고 버전을 1 올린다. 만료 표시는 한 번뿐이라 같은 행이 버전을 두 번 올리지 않고, 표시된 행은 시계가 뒤로 가도 다시 열린 목록에 들지 않는다. 그래서 만료 전 스냅샷과 만료 뒤 스냅샷은 버전이 다르다.
+- 스냅샷 `{version, open}`의 `open`은 창 안의 열린 `Place`를 `atMs`·키 순으로 담는다. `version`·`open`·`claimed`·`results`는 한 SQL 문(만료를 반영할 때는 계정 행을 잠근 한 트랜잭션)으로 읽어 서로 어긋나지 않는다. 의도·결과 응답의 스냅샷은 쓰기 뒤 한 SQL 문으로 읽으므로 그 사이 다른 쓰기가 끼면 더 새 상태가 실린다. 받는 쪽은 `받은 version >= 쥔 version`일 때만 통째로 갈아 끼운다.
+- `GET /v1/orders/ledger`의 `results`는 물은 키(쉼표로, 겹친 키는 한 번으로 세어 32개까지, 넘거나 모양이 틀리면 400) 가운데 닫힌 행의 결과다. 열린 키와 모르는 키는 빠진다. `claimed`는 24시간 안에 확정된 행(연 지 24시간이 넘었어도)의 주문번호(`Accepted`, 주문번호 있는 `Resolved`)를 닫힌 순서로 겹치지 않게 담는다.
 - `POST /v1/key-owners/beat`(사용자 자리)는 `200 {orderVersion}`을 낸다. 게이트웨이 내부 박동은 `204` 그대로다.
 
 ## 감사 사건

@@ -34,6 +34,7 @@ pub enum OrderResultOutcome {
 pub struct OrderLedgerRead {
     pub snapshot: OrderLedgerSnapshot,
     pub results: Vec<OrderLedgerResult>,
+    pub claimed: Vec<OrderNo>,
 }
 
 impl OrderLedgerRead {
@@ -97,15 +98,16 @@ struct IntentRow {
     at_ms: i64,
     result: Option<OrderAuditResult>,
     settled_at_ms: Option<i64>,
+    lapsed: bool,
 }
 
 impl IntentRow {
     fn new(key: IdempotencyKey, origin: OrderAuditOrigin, command: OrderCommand, at_ms: i64) -> Self {
-        IntentRow { key, origin, kind: OrderIntentKind::of(&command), command, at_ms, result: None, settled_at_ms: None }
+        IntentRow { key, origin, kind: OrderIntentKind::of(&command), command, at_ms, result: None, settled_at_ms: None, lapsed: false }
     }
 
-    fn open_place_since(&self, since_ms: i64) -> bool {
-        self.result.is_none() && self.kind.is_place() && self.at_ms >= since_ms
+    fn open_place(&self) -> bool {
+        self.result.is_none() && self.kind.is_place() && !self.lapsed
     }
 
     fn settle(&mut self, result: OrderAuditResult, at_ms: i64) {
@@ -136,6 +138,20 @@ impl OrderTable {
         *self.versions.entry(account).or_insert(0) += 1;
     }
 
+    fn lapse(&mut self, account: AccountId, now_ms: i64) {
+        let since_ms = window_start(now_ms);
+        let mut expired = false;
+        for ((owner, _), row) in &mut self.rows {
+            if *owner == account && row.open_place() && row.at_ms < since_ms {
+                row.lapsed = true;
+                expired = true;
+            }
+        }
+        if expired {
+            self.bump(account);
+        }
+    }
+
     fn row_mut(&mut self, account: AccountId, key: &IdempotencyKey) -> Option<&mut IntentRow> {
         self.rows.get_mut(&(account, key.as_str().to_owned()))
     }
@@ -150,9 +166,9 @@ impl OrderTable {
         Some(settlement)
     }
 
-    fn read(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> OrderLedgerRead {
-        let since_ms = window_start(now_ms);
-        let mut open: Vec<&IntentRow> = self.rows.iter().filter(|((owner, _), row)| *owner == account && row.open_place_since(since_ms)).map(|(_, row)| row).collect();
+    fn read(&mut self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> OrderLedgerRead {
+        self.lapse(account, now_ms);
+        let mut open: Vec<&IntentRow> = self.rows.iter().filter(|((owner, _), row)| *owner == account && row.open_place()).map(|(_, row)| row).collect();
         open.sort_by(|a, b| (a.at_ms, a.key.as_str()).cmp(&(b.at_ms, b.key.as_str())));
         let results = asked
             .iter()
@@ -162,7 +178,7 @@ impl OrderTable {
             })
             .collect();
         let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms }).collect();
-        OrderLedgerRead { snapshot: OrderLedgerSnapshot { version: self.version_of(account), open }, results }
+        OrderLedgerRead { snapshot: OrderLedgerSnapshot { version: self.version_of(account), open }, results, claimed: self.claimed(account, now_ms) }
     }
 
     fn claimed(&self, account: AccountId, now_ms: i64) -> Vec<OrderNo> {
@@ -183,14 +199,15 @@ impl OrderTable {
 impl MemoryStore {
     pub fn record_order_intent(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, intent: NewOrderIntent, at_ms: i64) -> OrderIntentOutcome {
         let mut table = self.order_rows();
+        table.lapse(account, at_ms);
         let since_ms = window_start(at_ms);
-        table.rows.retain(|(owner, _), row| *owner != account || row.at_ms >= since_ms);
+        table.rows.retain(|(owner, _), row| *owner != account || row.settled_at_ms.unwrap_or(row.at_ms) >= since_ms);
         if let Some(existing) = table.rows.get(&(account, intent.key.as_str().to_owned())) {
             return if existing.command == intent.command { OrderIntentOutcome::Duplicate } else { OrderIntentOutcome::Conflict };
         }
         let target = intent.command.target();
         if needs_fence(OrderIntentKind::of(&intent.command)) {
-            let blocked = table.rows.iter().any(|((owner, _), row)| *owner == account && row.open_place_since(since_ms) && row.command.target() == target);
+            let blocked = table.rows.iter().any(|((owner, _), row)| *owner == account && row.open_place() && row.command.target() == target);
             if blocked {
                 return OrderIntentOutcome::UnknownPending;
             }
@@ -203,6 +220,7 @@ impl MemoryStore {
 
     pub fn record_order_result(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, result: OrderAuditResult, at_ms: i64) -> OrderResultOutcome {
         let mut table = self.order_rows();
+        table.lapse(account, at_ms);
         match table.settle(account, key, &result, at_ms) {
             None => OrderResultOutcome::NotFound,
             Some(Settlement::Same) => OrderResultOutcome::Recorded,
@@ -221,6 +239,7 @@ impl MemoryStore {
 
     fn mirror_gateway_order_event(&self, account: AccountId, at_ms: i64, event: &AuditEvent) {
         let mut table = self.order_rows();
+        table.lapse(account, at_ms);
         match event {
             AuditEvent::OrderIntent { idempotency_key, command } => {
                 if let std::collections::hash_map::Entry::Vacant(slot) = table.rows.entry((account, idempotency_key.as_str().to_owned())) {
@@ -239,12 +258,10 @@ impl MemoryStore {
         self.order_rows().read(account, asked, now_ms)
     }
 
-    pub fn claimed_order_nos(&self, account: AccountId, now_ms: i64) -> Vec<OrderNo> {
-        self.order_rows().claimed(account, now_ms)
-    }
-
-    pub(super) fn order_version_of(&self, account: AccountId) -> i64 {
-        self.order_rows().version_of(account)
+    pub(super) fn order_version_at(&self, account: AccountId, now_ms: i64) -> i64 {
+        let mut table = self.order_rows();
+        table.lapse(account, now_ms);
+        table.version_of(account)
     }
 
     pub(super) fn open_gateway_intents_since(&self, since_ms: i64) -> u64 {
