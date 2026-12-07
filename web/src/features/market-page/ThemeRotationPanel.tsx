@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { KiwoomTheme } from "../../api/generated/KiwoomTheme";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { getJson } from "../../api/http";
@@ -9,37 +9,95 @@ import { EmptyNote, Loaded, PartView } from "./CardPart";
 import { formatCount, signedRate, toneOf } from "./marketFormat";
 
 const THEME_SKELETON = { shape: "card", minHeight: "var(--mk-skeleton-sector)" } as const;
-const MAX_THEMES = 8;
 
-function ThemeCardRow({ theme, onOpenLeader, busyLeader }: { theme: KiwoomTheme; onOpenLeader: (name: string) => void; busyLeader: string | null }) {
+function ThemeRow({
+  theme,
+  maxAbsRate,
+  onOpenLeader,
+  busyLeader,
+}: {
+  theme: KiwoomTheme;
+  maxAbsRate: number;
+  onOpenLeader: (name: string) => void;
+  busyLeader: string | null;
+}) {
+  const tone = toneOf(theme.changeRate);
+  const widthPct = maxAbsRate > 0 ? (Math.abs(theme.changeRate) / maxAbsRate) * 50 : 0;
+
   return (
-    <li className="mk-theme-card" data-code={theme.code} data-tone={toneOf(theme.changeRate)}>
-      <div className="mk-theme-top">
+    <li className="mk-theme-row" data-code={theme.code} data-tone={tone}>
+      <div className="mk-theme-line1">
         <strong className="mk-theme-name">{theme.name}</strong>
-        <span className="mk-theme-rate mk-num" data-tone={toneOf(theme.changeRate)}>{signedRate(theme.changeRate)}</span>
+        <span className="mk-bar-track mk-sector-track" aria-hidden="true">
+          {theme.changeRate !== 0 && (
+            <i
+              data-side={tone}
+              style={{
+                width: `${widthPct}%`,
+                [theme.changeRate < 0 ? "right" : "left"]: "50%",
+              }}
+            />
+          )}
+        </span>
+        <span className="mk-theme-rate mk-num" data-tone={tone}>{signedRate(theme.changeRate)}</span>
       </div>
-      <div className="mk-theme-counts">
-        <span>총 {formatCount(theme.stockCount)}</span>
+      <div className="mk-theme-line2">
+        <span>{formatCount(theme.stockCount)}종목</span>
         <span data-tone="up">상승 {formatCount(theme.rising)}</span>
         <span data-tone="down">하락 {formatCount(theme.falling)}</span>
+        {theme.leaders.length > 0 && (
+          <span className="mk-theme-leaders" aria-label={`${theme.name} 주도 종목`}>
+            {theme.leaders.map((leader) => (
+              <button
+                key={leader}
+                type="button"
+                className="mk-leader-btn"
+                disabled={busyLeader === leader}
+                onClick={() => onOpenLeader(leader)}
+              >
+                {leader}
+              </button>
+            ))}
+          </span>
+        )}
       </div>
-      {theme.leaders.length > 0 && (
-        <div className="mk-theme-leaders" aria-label={`${theme.name} 주도 종목`}>
-          {theme.leaders.map((leader) => (
-            <button
-              key={leader}
-              type="button"
-              className="ui-chip mk-leader-chip"
-              data-size="xs"
-              disabled={busyLeader === leader}
-              onClick={() => onOpenLeader(leader)}
-            >
-              {leader}
-            </button>
-          ))}
-        </div>
-      )}
     </li>
+  );
+}
+
+function ThemeList({
+  themes,
+  onOpenLeader,
+  busyLeader,
+}: {
+  themes: readonly KiwoomTheme[];
+  onOpenLeader: (name: string) => void;
+  busyLeader: string | null;
+}) {
+  const ranked = useMemo(() => {
+    const items = [...themes].sort((a, b) => b.changeRate - a.changeRate);
+    let maxAbsRate = 0;
+    for (const theme of items) {
+      const abs = Math.abs(theme.changeRate);
+      if (Number.isFinite(abs) && abs > maxAbsRate) maxAbsRate = abs;
+    }
+    return { items, maxAbsRate };
+  }, [themes]);
+
+  if (ranked.items.length === 0) return <EmptyNote>표시할 장중 키움 테마가 없습니다</EmptyNote>;
+
+  return (
+    <ul className="mk-theme-list" aria-label="장중 키움 테마 목록">
+      {ranked.items.map((theme) => (
+        <ThemeRow
+          key={theme.code}
+          theme={theme}
+          maxAbsRate={ranked.maxAbsRate}
+          onOpenLeader={onOpenLeader}
+          busyLeader={busyLeader}
+        />
+      ))}
+    </ul>
   );
 }
 
@@ -84,17 +142,9 @@ export function ThemeRotationPanel({ enabled }: { enabled: boolean }) {
     <Loaded query={query} label="장중 키움 테마" skeleton={THEME_SKELETON}>
       {(card) => (
         <PartView part={card.themes}>
-          {(themes) => {
-            if (themes.length === 0) return <EmptyNote>표시할 장중 키움 테마가 없습니다</EmptyNote>;
-            const sorted = [...themes].sort((a, b) => b.changeRate - a.changeRate).slice(0, MAX_THEMES);
-            return (
-              <ul className="mk-theme-grid" aria-label="장중 키움 테마 목록">
-                {sorted.map((theme) => (
-                  <ThemeCardRow key={theme.code} theme={theme} onOpenLeader={openLeader} busyLeader={busyLeader} />
-                ))}
-              </ul>
-            );
-          }}
+          {(themes) => (
+            <ThemeList themes={themes} onOpenLeader={openLeader} busyLeader={busyLeader} />
+          )}
         </PartView>
       )}
     </Loaded>
