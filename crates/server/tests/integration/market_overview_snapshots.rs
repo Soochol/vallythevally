@@ -3,7 +3,6 @@ use crate::support;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::{Extension, Router, body::Body, http::Request};
 use domain::{KstDate, KstTime, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay};
@@ -108,6 +107,7 @@ struct Harness {
     fake: ScriptedTransport,
     state: Arc<AppState>,
     app: Router,
+    app_operator: Router,
     clock: Clock,
     shared: PathBuf,
     _run_dir: tempfile::TempDir,
@@ -116,7 +116,7 @@ struct Harness {
 impl Harness {
     async fn boot(db_path: &Path, clock_at: KstTime, listed: &[ScreenerListing]) -> Harness {
         let fake = ScriptedTransport::new();
-        let clock = Clock::fake(clock_at);
+        let clock = Clock::frozen(clock_at);
         let auth = KiwoomAuth::new(Secret::new("FAKE_KEY".into()), Secret::new("FAKE_SECRET".into()), None);
         let rest = KiwoomRest::new(fake.transport(), auth, clock.clone());
         let symbols = Arc::new(SymbolDirectory::default());
@@ -160,7 +160,8 @@ impl Harness {
         let shared = run_dir.path().join("shared");
         state.shared_data.enable(shared.clone());
         let app = server::market_overview::routes().layer(Extension(PublicRoute)).with_state(state.clone());
-        Harness { fake, state, app, clock, shared, _run_dir: run_dir }
+        let app_operator = server::market_overview::routes().with_state(state.clone());
+        Harness { fake, state, app, app_operator, clock, shared, _run_dir: run_dir }
     }
 
     async fn poll(&self) {
@@ -169,6 +170,13 @@ impl Harness {
 
     async fn get(&self, path: &str) -> (u16, Value) {
         let response = self.app.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
+        let status = response.status().as_u16();
+        let body = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        (status, body)
+    }
+
+    async fn get_operator(&self, path: &str) -> (u16, Value) {
+        let response = self.app_operator.clone().oneshot(Request::get(path).body(Body::empty()).unwrap()).await.unwrap();
         let status = response.status().as_u16();
         let body = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
         (status, body)
@@ -488,11 +496,10 @@ async fn background_snapshot_saver_persists_all_scopes_at_market_close_without_h
             },
         );
         h_fri.poll().await;
-        let saver = server::market_overview::start(h_fri.state.clone(), tmp.path().join("samples"));
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        h_fri.clock.jump(120);
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        saver.abort();
+        let next_tick = server::market_overview::next_snapshot_save_at(h_fri.clock.now());
+        assert_eq!(next_tick, at(friday, 15, 30, 0));
+        h_fri.clock.jump(next_tick.unix() - h_fri.clock.now().unix());
+        assert!(server::market_overview::run_snapshot_saver_step(&h_fri.state).await);
         assert_eq!(h_fri.broker_calls(), 0);
     }
 
@@ -588,11 +595,10 @@ async fn nxt_premarket_with_stale_krx_snapshot_falls_back_without_polluting_toda
         assert!((derived["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 70.0).abs() < 1e-9);
         assert!((derived["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
 
-        let saver = server::market_overview::start(h_mon.state.clone(), tmp.path().join("samples"));
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        h_mon.clock.jump(120);
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        saver.abort();
+        let next_tick = server::market_overview::next_snapshot_save_at(h_mon.clock.now());
+        assert_eq!(next_tick, at(monday, 8, 20, 0));
+        h_mon.clock.jump(next_tick.unix() - h_mon.clock.now().unix());
+        assert!(server::market_overview::run_snapshot_saver_step(&h_mon.state).await);
     }
 
     {
@@ -682,11 +688,10 @@ async fn premarket_nxt_attribution_does_not_overwrite_prior_close_snapshot_and_f
         assert_eq!(live_pre["attribution"]["value"]["indexChangePoints"], 0.0);
         assert!(live_pre["attribution"]["value"].get("snapshotDay").is_none());
 
-        let saver = server::market_overview::start(h_mon.state.clone(), tmp.path().join("samples"));
-        tokio::time::sleep(Duration::from_millis(20)).await;
-        h_mon.clock.jump(120);
-        tokio::time::sleep(Duration::from_millis(120)).await;
-        saver.abort();
+        let next_tick = server::market_overview::next_snapshot_save_at(h_mon.clock.now());
+        assert_eq!(next_tick, at(monday, 8, 35, 0));
+        h_mon.clock.jump(next_tick.unix() - h_mon.clock.now().unix());
+        assert!(server::market_overview::run_snapshot_saver_step(&h_mon.state).await);
     }
 
     {
@@ -725,4 +730,437 @@ async fn premarket_nxt_attribution_does_not_overwrite_prior_close_snapshot_and_f
         assert_eq!(legacy["attribution"]["value"]["snapshotDay"], "2026-11-06");
         assert!(legacy["attribution"]["value"].get("basis").is_none(), "load_snapshot 폴백은 저장돼 있던 basis를 비워야 한다: {legacy}");
     }
+}
+
+#[tokio::test]
+async fn premarket_venue_share_does_not_overwrite_prior_close_snapshot_via_shared_saver_or_operator_live() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db_path = tmp.path().join("vally.db");
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000),
+    ];
+    let friday = day(2026, 11, 6);
+    let monday = day(2026, 11, 9);
+
+    {
+        let h_fri = Harness::boot(&db_path, at(friday, 15, 25, 0), &listed).await;
+        write_live_day(
+            &h_fri.shared,
+            LiveDayInput {
+                obs_day: friday,
+                as_of: at(friday, 15, 25, 0).unix(),
+                krx_samsung_million: 5_000,
+                nxt_samsung_million: 1_500,
+                samsung_current: 110,
+                kospi_bid: 300_000,
+                foreign_eok: 420,
+            },
+        );
+        h_fri.poll().await;
+        let (status, derived) = h_fri.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{derived}");
+        assert!((derived["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 70.0).abs() < 1e-9);
+        assert!((derived["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
+    }
+
+    {
+        let h_mon = Harness::boot(&db_path, at(monday, 8, 30, 0), &listed).await;
+        let mon_as_of = at(monday, 8, 30, 0).unix();
+        write_snap(
+            &h_mon.shared,
+            DataKind::SnapshotKrx,
+            monday,
+            mon_as_of,
+            vec![
+                snap_row("005930", monday, 110, 110, 0, mon_as_of),
+                snap_row("247540", monday, 105, 105, 0, mon_as_of),
+            ],
+            vec![],
+        );
+        write_snap(
+            &h_mon.shared,
+            DataKind::SnapshotNxt,
+            monday,
+            mon_as_of,
+            vec![
+                snap_row("005930", monday, 115, 110, 400, mon_as_of),
+                snap_row("247540", monday, 102, 105, 100, mon_as_of),
+            ],
+            vec![],
+        );
+        h_mon.poll().await;
+
+        let (status, live_pre) = h_mon.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{live_pre}");
+        assert_eq!(live_pre["venueShare"]["status"], "ok");
+        assert!((live_pre["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 0.0).abs() < 1e-9);
+        assert!((live_pre["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 5.0).abs() < 1e-9);
+
+        h_mon.clock.jump(300);
+        assert!(server::market_overview::run_snapshot_saver_step(&h_mon.state).await);
+    }
+
+    {
+        let h_fallback = Harness::boot(&db_path, at(monday, 8, 36, 0), &listed).await;
+        let (status, fallback) = h_fallback.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{fallback}");
+        assert_eq!(fallback["venueShare"]["value"]["snapshotDay"], "2026-11-06", "{fallback}");
+        assert!((fallback["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 70.0).abs() < 1e-9);
+        assert!((fallback["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
+    }
+
+    {
+        let h_op = Harness::boot(&db_path, at(monday, 8, 40, 0), &listed).await;
+        h_op.fake.respond_with(
+            "ka20003",
+            200,
+            json!({
+                "all_inds_idex": [
+                    {"stk_cd": "001", "stk_nm": "종합(KOSPI)", "cur_prc": "2650.00", "flu_rt": "+0.00", "rising": "0", "stdns": "0", "fall": "0", "upl": "0", "lst": "0", "trde_prica": "0"},
+                    {"stk_cd": "101", "stk_nm": "종합(KOSDAQ)", "cur_prc": "840.00", "flu_rt": "+0.00", "rising": "0", "stdns": "0", "fall": "0", "upl": "0", "lst": "0", "trde_prica": "0"}
+                ],
+                "return_code": 0,
+                "return_msg": "정상"
+            }),
+        );
+        h_op.fake.respond_with(
+            "ka10095",
+            200,
+            json!({
+                "atn_stk_infr": [
+                    {"stk_cd": "005930_NX", "dt": "20261109", "cntr_tm": "084000", "cur_prc": "115", "base_pric": "110", "open_pric": "110", "high_pric": "115", "low_pric": "110", "trde_qty": "1000", "trde_prica": "400"},
+                    {"stk_cd": "247540_NX", "dt": "20261109", "cntr_tm": "084000", "cur_prc": "102", "base_pric": "105", "open_pric": "105", "high_pric": "105", "low_pric": "102", "trde_qty": "500", "trde_prica": "100"}
+                ],
+                "return_code": 0,
+                "return_msg": "정상"
+            }),
+        );
+        let (status, op_live) = h_op.get_operator("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{op_live}");
+        assert_eq!(op_live["venueShare"]["status"], "ok");
+        assert!((op_live["venueShare"]["value"]["nxtRatioPct"].as_f64().unwrap() - 100.0).abs() < 1e-9);
+    }
+
+    {
+        let h_verify = Harness::boot(&db_path, at(monday, 8, 42, 0), &listed).await;
+        let (status, fallback) = h_verify.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{fallback}");
+        assert_eq!(fallback["venueShare"]["value"]["snapshotDay"], "2026-11-06", "{fallback}");
+        assert!((fallback["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 70.0).abs() < 1e-9);
+        assert!((fallback["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
+    }
+}
+
+#[tokio::test]
+async fn regular_open_at_0900_ignores_0859_premarket_boards_and_flushes_first_regular_board_immediately() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db_path = tmp.path().join("vally.db");
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000),
+    ];
+    let friday = day(2026, 11, 6);
+    let monday = day(2026, 11, 9);
+
+    {
+        let h_fri = Harness::boot(&db_path, at(friday, 15, 25, 0), &listed).await;
+        write_live_day(
+            &h_fri.shared,
+            LiveDayInput {
+                obs_day: friday,
+                as_of: at(friday, 15, 25, 0).unix(),
+                krx_samsung_million: 5_000,
+                nxt_samsung_million: 1_500,
+                samsung_current: 110,
+                kospi_bid: 300_000,
+                foreign_eok: 420,
+            },
+        );
+        h_fri.poll().await;
+        let (status, derived) = h_fri.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{derived}");
+        assert!(derived["attribution"]["value"]["indexChangePoints"].as_f64().unwrap() > 10.0);
+    }
+
+    let h_mon = Harness::boot(&db_path, at(monday, 8, 59, 30), &listed).await;
+    let pre_as_of = at(monday, 8, 59, 30).unix();
+    write_snap(
+        &h_mon.shared,
+        DataKind::SnapshotCombined,
+        monday,
+        pre_as_of,
+        vec![
+            snap_row("005930", monday, 115, 110, 400, pre_as_of),
+            snap_row("247540", monday, 102, 105, 100, pre_as_of),
+        ],
+        vec![IndexRow { code: "001".into(), name: "코스피".into(), level: 2650.0, change_rate: 1.5, trade_million_won: 0 }],
+    );
+    write_snap(
+        &h_mon.shared,
+        DataKind::SnapshotKrx,
+        monday,
+        pre_as_of,
+        vec![
+            snap_row("005930", monday, 110, 110, 0, pre_as_of),
+            snap_row("247540", monday, 105, 105, 0, pre_as_of),
+        ],
+        vec![],
+    );
+    write_snap(
+        &h_mon.shared,
+        DataKind::SnapshotNxt,
+        monday,
+        pre_as_of,
+        vec![
+            snap_row("005930", monday, 115, 110, 400, pre_as_of),
+            snap_row("247540", monday, 102, 105, 100, pre_as_of),
+        ],
+        vec![],
+    );
+    h_mon.poll().await;
+
+    let next_tick = server::market_overview::next_snapshot_save_at(h_mon.clock.now());
+    assert_eq!(next_tick, at(monday, 9, 0, 0));
+    h_mon.clock.jump(next_tick.unix() - h_mon.clock.now().unix());
+    assert!(server::market_overview::run_snapshot_saver_step(&h_mon.state).await);
+
+    {
+        let h_after_0900 = Harness::boot(&db_path, at(monday, 9, 0, 2), &listed).await;
+        let (status, fallback) = h_after_0900.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{fallback}");
+        assert_eq!(fallback["attribution"]["value"]["snapshotDay"], "2026-11-06", "{fallback}");
+        assert_eq!(fallback["venueShare"]["value"]["snapshotDay"], "2026-11-06", "{fallback}");
+        assert!((fallback["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 70.0).abs() < 1e-9);
+    }
+
+    h_mon.clock.jump(10);
+    let reg_as_of = at(monday, 9, 0, 10).unix();
+    write_live_day(
+        &h_mon.shared,
+        LiveDayInput {
+            obs_day: monday,
+            as_of: reg_as_of,
+            krx_samsung_million: 10_000,
+            nxt_samsung_million: 2_500,
+            samsung_current: 118,
+            kospi_bid: 310_000,
+            foreign_eok: 500,
+        },
+    );
+    h_mon.poll().await;
+    let (status, live_reg) = h_mon.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{live_reg}");
+    assert_eq!(live_reg["phase"], "regular");
+
+    {
+        let h_verify = Harness::boot(&db_path, at(monday, 9, 0, 20), &listed).await;
+        let (status, fallback) = h_verify.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{fallback}");
+        assert_eq!(fallback["attribution"]["value"]["snapshotDay"], "2026-11-09", "{fallback}");
+        assert_eq!(fallback["venueShare"]["value"]["snapshotDay"], "2026-11-09", "{fallback}");
+        assert!((fallback["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 120.0).abs() < 1e-9);
+        assert!((fallback["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 30.0).abs() < 1e-9);
+    }
+}
+
+#[tokio::test]
+async fn premarket_operator_index_quote_cache_does_not_leak_into_0900_live_venue_share_or_block_regular_flush() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db_path = tmp.path().join("vally.db");
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000),
+    ];
+    let friday = day(2026, 11, 6);
+    let monday = day(2026, 11, 9);
+
+    {
+        let h_fri = Harness::boot(&db_path, at(friday, 15, 25, 0), &listed).await;
+        write_live_day(
+            &h_fri.shared,
+            LiveDayInput {
+                obs_day: friday,
+                as_of: at(friday, 15, 25, 0).unix(),
+                krx_samsung_million: 5_000,
+                nxt_samsung_million: 1_500,
+                samsung_current: 110,
+                kospi_bid: 300_000,
+                foreign_eok: 420,
+            },
+        );
+        h_fri.poll().await;
+        let (status, derived) = h_fri.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{derived}");
+        assert!((derived["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 70.0).abs() < 1e-9);
+    }
+
+    let h_mon = Harness::boot(&db_path, at(monday, 8, 59, 30), &listed).await;
+    h_mon.fake.respond_with(
+        "ka20003",
+        200,
+        json!({
+            "all_inds_idex": [
+                {"stk_cd": "001", "stk_nm": "종합(KOSPI)", "cur_prc": "2650.00", "flu_rt": "-0.67", "rising": "410", "stdns": "52", "fall": "498", "upl": "3", "lst": "0", "trde_prica": "13485976"},
+                {"stk_cd": "101", "stk_nm": "종합(KOSDAQ)", "cur_prc": "840.00", "flu_rt": "-0.30", "rising": "300", "stdns": "40", "fall": "400", "upl": "1", "lst": "0", "trde_prica": "5000000"}
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+    h_mon.fake.respond_with(
+        "ka10095",
+        200,
+        json!({
+            "atn_stk_infr": [
+                {"stk_cd": "005930_NX", "dt": "20261109", "cntr_tm": "085930", "cur_prc": "115", "base_pric": "110", "open_pric": "110", "high_pric": "115", "low_pric": "110", "trde_qty": "1000", "trde_prica": "400"},
+                {"stk_cd": "247540_NX", "dt": "20261109", "cntr_tm": "085930", "cur_prc": "102", "base_pric": "105", "open_pric": "105", "high_pric": "105", "low_pric": "102", "trde_qty": "500", "trde_prica": "100"}
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+
+    let (status, idx_kospi) = h_mon.get_operator("/api/market-overview/index?market=kospi").await;
+    assert_eq!(status, 200, "{idx_kospi}");
+    assert_eq!(idx_kospi["context"]["phase"], "preMarket");
+    let (status, idx_kosdaq) = h_mon.get_operator("/api/market-overview/index?market=kosdaq").await;
+    assert_eq!(status, 200, "{idx_kosdaq}");
+    let (status, pre_derived) = h_mon.get_operator("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{pre_derived}");
+    let calls_before_open = h_mon.broker_calls();
+
+    h_mon.clock.jump(40);
+    h_mon.fake.respond_with(
+        "ka20003",
+        200,
+        json!({
+            "all_inds_idex": [
+                {"stk_cd": "001", "stk_nm": "종합(KOSPI)", "cur_prc": "2650.00", "flu_rt": "+0.00", "rising": "0", "stdns": "0", "fall": "0", "upl": "0", "lst": "0", "trde_prica": "0"},
+                {"stk_cd": "101", "stk_nm": "종합(KOSDAQ)", "cur_prc": "840.00", "flu_rt": "+0.00", "rising": "0", "stdns": "0", "fall": "0", "upl": "0", "lst": "0", "trde_prica": "0"}
+            ],
+            "return_code": 0,
+            "return_msg": "정상"
+        }),
+    );
+    let (status, at_090010) = h_mon.get_operator("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{at_090010}");
+    assert_eq!(at_090010["phase"], "regular");
+    assert!(h_mon.broker_calls() > calls_before_open + 1, "PreMarket->Regular 전환 시 index_quotes와 live_nxt_trade 캐시를 모두 무효화해 재조회해야 한다");
+    assert!((at_090010["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 0.0).abs() < 1e-9, "{at_090010}");
+
+    {
+        let h_after_090010 = Harness::boot(&db_path, at(monday, 9, 0, 12), &listed).await;
+        let (status, fallback) = h_after_090010.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{fallback}");
+        assert_eq!(fallback["venueShare"]["value"]["snapshotDay"], "2026-11-06", "{fallback}");
+        assert!((fallback["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 70.0).abs() < 1e-9);
+        assert!((fallback["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
+    }
+
+    h_mon.clock.jump(5);
+    write_live_day(
+        &h_mon.shared,
+        LiveDayInput {
+            obs_day: monday,
+            as_of: at(monday, 9, 0, 15).unix(),
+            krx_samsung_million: 10_000,
+            nxt_samsung_million: 2_500,
+            samsung_current: 118,
+            kospi_bid: 310_000,
+            foreign_eok: 500,
+        },
+    );
+    h_mon.poll().await;
+    let (status, at_090015) = h_mon.get_operator("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{at_090015}");
+    assert!((at_090015["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 120.0).abs() < 1e-9);
+
+    {
+        let h_verify = Harness::boot(&db_path, at(monday, 9, 0, 20), &listed).await;
+        let (status, fallback) = h_verify.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{fallback}");
+        assert_eq!(fallback["venueShare"]["value"]["snapshotDay"], "2026-11-09", "{fallback}");
+        assert!((fallback["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 120.0).abs() < 1e-9);
+        assert!((fallback["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 30.0).abs() < 1e-9);
+    }
+}
+
+#[tokio::test]
+async fn regular_derived_http_response_filters_0859_premarket_boards_and_falls_back_to_prior_close() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db_path = tmp.path().join("vally.db");
+    let listed = vec![
+        listing("005930", "삼성전자", Market::Kospi, 2_000_000),
+        listing("247540", "에코프로비엠", Market::Kosdaq, 1_000_000),
+    ];
+    let friday = day(2026, 11, 6);
+    let monday = day(2026, 11, 9);
+
+    {
+        let h_fri = Harness::boot(&db_path, at(friday, 15, 25, 0), &listed).await;
+        write_live_day(
+            &h_fri.shared,
+            LiveDayInput {
+                obs_day: friday,
+                as_of: at(friday, 15, 25, 0).unix(),
+                krx_samsung_million: 5_000,
+                nxt_samsung_million: 1_500,
+                samsung_current: 110,
+                kospi_bid: 300_000,
+                foreign_eok: 420,
+            },
+        );
+        h_fri.poll().await;
+        let (status, derived) = h_fri.get("/api/market-overview/derived?scope=all").await;
+        assert_eq!(status, 200, "{derived}");
+        assert!((derived["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 70.0).abs() < 1e-9);
+    }
+
+    let h_mon = Harness::boot(&db_path, at(monday, 9, 0, 2), &listed).await;
+    let pre_as_of = at(monday, 8, 59, 30).unix();
+    write_snap(
+        &h_mon.shared,
+        DataKind::SnapshotCombined,
+        monday,
+        pre_as_of,
+        vec![
+            snap_row("005930", monday, 115, 110, 400, pre_as_of),
+            snap_row("247540", monday, 102, 105, 100, pre_as_of),
+        ],
+        vec![IndexRow { code: "001".into(), name: "코스피".into(), level: 2650.0, change_rate: 1.5, trade_million_won: 0 }],
+    );
+    write_snap(
+        &h_mon.shared,
+        DataKind::SnapshotKrx,
+        monday,
+        pre_as_of,
+        vec![
+            snap_row("005930", monday, 110, 110, 0, pre_as_of),
+            snap_row("247540", monday, 105, 105, 0, pre_as_of),
+        ],
+        vec![],
+    );
+    write_snap(
+        &h_mon.shared,
+        DataKind::SnapshotNxt,
+        monday,
+        pre_as_of,
+        vec![
+            snap_row("005930", monday, 115, 110, 400, pre_as_of),
+            snap_row("247540", monday, 102, 105, 100, pre_as_of),
+        ],
+        vec![],
+    );
+    h_mon.poll().await;
+
+    let (status, body) = h_mon.get("/api/market-overview/derived?scope=all").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(body["phase"], "regular");
+    assert_eq!(body["venueShare"]["value"]["snapshotDay"], "2026-11-06", "{body}");
+    assert!((body["venueShare"]["value"]["krxTradeValueEok"].as_f64().unwrap() - 70.0).abs() < 1e-9);
+    assert!((body["venueShare"]["value"]["nxtTradeValueEok"].as_f64().unwrap() - 20.0).abs() < 1e-9);
+    assert_eq!(body["attribution"]["value"]["snapshotDay"], "2026-11-06", "{body}");
+    assert!(body["attribution"]["value"].get("basis").is_none());
+    assert_eq!(body["histogram"]["status"], "failed", "{body}");
 }

@@ -7,6 +7,7 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import { invalidateOrdersOnStaleError, KIWOOM_KEYS_QUERY_KEY, ORDERS_QUERY_KEY, useKiwoomKeys } from "../../api/system";
 import { useOutagePausedInterval } from "../status/useOutagePause";
+import { accountNeedsReconnect, useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomOnlyLink } from "../../stores/kiwoomLink";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import { type OrderAccountChoice, webOrderLocked } from "./orderAccount";
@@ -35,10 +36,12 @@ export function orderAccessOf(
   choice: OrderAccountChoice,
   marketLink: KiwoomLinkStatus | null,
   keys: readonly KiwoomKey[] | undefined,
+  needsReconnect = false,
 ): OrderAccess {
   if (!choice.current) return { open: false, reason: "주문 사용 상태를 확인하는 중입니다" };
   const current = choice.current;
   if (webOrderLocked(current.broker)) return { open: false, reason: null };
+  if (needsReconnect) return { open: false, reason: DISCONNECTED_REASON };
   const account = current.keyId === null ? undefined : choice.accounts.find((item) => item.keyId === current.keyId);
   const key = current.keyId === null ? undefined : keys?.find((item) => item.keyId === current.keyId);
   if (key !== undefined) {
@@ -54,6 +57,7 @@ export function useOrderAccess(choice: OrderAccountChoice): OrderAccess {
   const queryClient = useQueryClient();
   const link = useKiwoomOnlyLink();
   const keys = useKiwoomKeys(POLL_MS).data?.keys;
+  const needsReconnect = useKeyPresenceStore((state) => accountNeedsReconnect(state, choice.current?.ref ?? null));
   const lastLinkState = useRef(link?.state);
   useEffect(() => {
     if (lastLinkState.current === link?.state) return;
@@ -61,7 +65,7 @@ export function useOrderAccess(choice: OrderAccountChoice): OrderAccess {
     void queryClient.invalidateQueries({ queryKey: KIWOOM_KEYS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
   }, [link?.state, queryClient]);
-  return orderAccessOf(choice, link, keys);
+  return orderAccessOf(choice, link, keys, needsReconnect);
 }
 
 export interface OrderDataProblem {

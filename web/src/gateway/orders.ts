@@ -215,11 +215,7 @@ export async function batchCommandId(batchId: string, orderNo: string): Promise<
 
 const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "fills", "fills_range"]);
 
-const withoutNote = (command: NotedCommand): NotedCommand => {
-  const copy: { -readonly [K in keyof NotedCommand]: NotedCommand[K] } = { ...command };
-  delete copy.note;
-  return copy;
-};
+const withoutNote = ({ note: _note, ...command }: NotedCommand): NotedCommand => command;
 
 export class GatewayOrders {
   private readonly signed = new Map<string, GatewayCommand>();

@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import { STAGE_SHOW_AFTER_MS } from "../features/order/orderStage";
-import { linesOf, settledKey, useUnresolvedStore } from "../features/order/unresolved";
-import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
+import { linesOf, RECHECK_MS, settledKey, useUnresolvedStore } from "../features/order/unresolved";
+import { answerLedgerHttp, FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { LEDGER_POLL_MS } from "../vault/engine/orderBudget";
 import { FakeClock } from "../vault/engine/testkit";
 import type { DeskEvent } from "../vault/engine/types";
+import { closedResultOf } from "../features/order/unresolved";
+import { HttpOrderAudit } from "../vault/engine/orderAudit";
 import { watchLedger } from "./unresolvedWatch";
 
 const ACCOUNT = "kiwoom:5000000100";
@@ -37,8 +39,110 @@ function rig() {
   return { clock, server, heard, watch, emit: (event: DeskEvent) => emit(event), lines };
 }
 
+function httpRig(beforeAnswer: (asked: readonly string[], server: FakeLedgerServer) => void) {
+  const clock = new FakeClock();
+  const server = new FakeLedgerServer();
+  let emit: (event: DeskEvent) => void = () => undefined;
+  const audit = new HttpOrderAudit({
+    baseUrl: "https://api.example",
+    fetch: async (url) => {
+      const query = new URL(url).searchParams;
+      beforeAnswer(query.get("results")?.split(",").filter((key) => key !== "") ?? [], server);
+      const answer = await answerLedgerHttp(server, "ledger", query, null);
+      return { status: answer.status, text: async () => JSON.stringify(answer.body ?? {}) };
+    },
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+  });
+  const watch = watchLedger({
+    events: (handler) => {
+      emit = handler;
+      return () => {
+        emit = () => undefined;
+      };
+    },
+    audit,
+    heard: () => undefined,
+    now: () => clock.nowMs,
+    setTimer: clock.setTimer,
+    clearTimer: clock.clearTimer,
+  });
+  return { clock, server, watch, emit: (event: DeskEvent) => emit(event) };
+}
+
+const MANY = ["a", ...Array.from({ length: 39 }, (_, i) => "k" + String(i).padStart(2, "0"))];
+
 beforeEach(() => useUnresolvedStore.getState().reset());
 afterEach(() => useUnresolvedStore.getState().reset());
+
+describe("F110 32키를 넘겨 나눠 읽은 장부의 버전 일치", () => {
+  test("나눠 읽는 사이 앞 조각의 열린 키가 접수로 닫혀도 없는 키로 지우지 않고 주문번호를 받는다", async () => {
+    let armed = false;
+    const r = httpRig((asked, server) => {
+      if (!armed || asked.includes("a")) return;
+      armed = false;
+      void server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000777" } });
+    });
+    await flush();
+    r.server.open("a", PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
+    armed = true;
+    await r.watch.refresh(MANY);
+    await flush();
+    expect(closedResultOf("a")).toEqual({ kind: "placed", orderNo: "0000777" });
+    r.watch.stop();
+  });
+
+  test("나눠 읽는 사이 번호 없이 닫힌 키가 늦은 주문번호를 얻어도 옛 조각의 결과에 새 버전을 찍지 않는다", async () => {
+    let armed = false;
+    const r = httpRig((asked, server) => {
+      if (!armed || asked.includes("a")) return;
+      armed = false;
+      void server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000888" } });
+    });
+    await flush();
+    r.server.open("a", PLACE);
+    await r.server.result({ idempotencyKey: "a", result: { result: "resolved", by: "user" } });
+    await r.watch.refresh(["a"]);
+    await flush();
+    expect(closedResultOf("a")?.kind).not.toBe("placed");
+    armed = true;
+    await r.watch.refresh(MANY);
+    await flush();
+    expect(closedResultOf("a")).toEqual({ kind: "placed", orderNo: "0000888" });
+    r.watch.stop();
+  });
+
+  test("버전이 끝내 맞지 않아 이번 판을 건너뛰면 열린 줄이 없어도 조회 주기 뒤 다시 묻는다", async () => {
+    let churn = false;
+    let serial = 0;
+    const r = httpRig((asked, server) => {
+      if (!churn || asked.includes("a") || asked.length === 0) return;
+      serial += 1;
+      server.open("churn-" + serial, PLACE, "app");
+      void server.result({ idempotencyKey: "churn-" + serial, result: { result: "refused", code: "not_connected" } });
+    });
+    await flush();
+    r.server.open("a", PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
+    churn = true;
+    await r.watch.refresh(MANY.slice(1));
+    await flush();
+    await r.server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000999" } });
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    await flush();
+    expect(closedResultOf("a")).toBeUndefined();
+    churn = false;
+    r.clock.advance(LEDGER_POLL_MS);
+    await flush();
+    await flush();
+    expect(closedResultOf("a")).toEqual({ kind: "placed", orderNo: "0000999" });
+    r.watch.stop();
+  });
+});
 
 describe("장부 감시", () => {
   test("처음 한 번 장부를 읽고, 열린 줄이 없으면 주기 읽기를 하지 않는다 (§6.2)", async () => {
@@ -253,6 +357,101 @@ describe("교차 실행에서 찾은 감시 결함", () => {
     await flush();
     expect(useUnresolvedStore.getState().closed["b"]?.view).toEqual({ kind: "placed", orderNo: "0000558" });
     expect(r.heard).toContain(end.ledger.version);
+    r.watch.stop();
+  });
+});
+
+describe("F112·F119 읽기 재시도와 다시 묻기", () => {
+  const closedByUser = async (r: ReturnType<typeof rig>, key: string) => {
+    r.server.open(key, PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
+    await flush();
+    await r.server.result({ idempotencyKey: key, result: { result: "resolved", by: "user" } });
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+  };
+
+  const failedAsk = async (r: ReturnType<typeof rig>, key: string) => {
+    r.server.down = true;
+    await r.watch.refresh([key]);
+    await flush();
+    r.server.down = false;
+  };
+
+  test("F119 열린 줄이 없어도 키 하나를 묻는 읽기가 실패하면 조회 주기 뒤 다시 묻는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    await r.server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000601" } });
+    await failedAsk(r, "a");
+    expect(closedResultOf("a")).toBeUndefined();
+    r.clock.advance(LEDGER_POLL_MS);
+    await flush();
+    expect(closedResultOf("a")).toEqual({ kind: "placed", orderNo: "0000601" });
+    r.watch.stop();
+  });
+
+  test("F119 조회 주기보다 잦은 무관한 장부 알림이 와도 실패한 키의 재시도는 밀리지 않는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    await r.server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000602" } });
+    await failedAsk(r, "a");
+    for (let beat = 0; beat < 3; beat += 1) {
+      r.clock.advance(LEDGER_POLL_MS - 1_000);
+      r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+      await flush();
+    }
+    expect(closedResultOf("a")).toEqual({ kind: "placed", orderNo: "0000602" });
+    r.watch.stop();
+  });
+
+  test("F112 실패 뒤 다른 읽기가 성공하면 남은 재시도는 하지 않는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    await r.server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000603" } });
+    await failedAsk(r, "a");
+    await r.watch.refresh();
+    await flush();
+    const reads = r.server.count("ledger");
+    r.clock.advance(LEDGER_POLL_MS * 3);
+    await flush();
+    expect(r.server.count("ledger")).toBe(reads);
+    r.watch.stop();
+  });
+
+  test("F112 다시 묻기 창은 감시의 시계로 재서, 창이 지나면 번호 없는 확정을 묻지 않는다", async () => {
+    const r = rig();
+    await flush();
+    await closedByUser(r, "a");
+    r.clock.advance(RECHECK_MS + 1);
+    await flush();
+    r.server.open("other", PLACE, "app");
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    const reads = r.server.count("ledger");
+    await r.watch.refresh();
+    expect(r.server.calls.filter((call) => call.path === "ledger").slice(reads).flatMap((call) => call.body)).not.toContain("a");
+    r.watch.stop();
+  });
+
+  test("F112 서버가 바꿀 수 없는 거절 결과는 다시 묻지 않는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
+    await flush();
+    await r.server.result({ idempotencyKey: "a", result: { result: "refused", code: "not_connected" } });
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    const reads = r.server.count("ledger");
+    r.server.open("other", PLACE, "app");
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    expect(r.server.count("ledger")).toBe(reads);
     r.watch.stop();
   });
 });

@@ -1,23 +1,18 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router";
-import type { LinkColor } from "../../api/generated/LinkColor";
 import type { Quote } from "../../api/generated/Quote";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
 import { useSymbolInfos, useSymbolSearch } from "../../api/queries";
 import { compareRefusal } from "../../chart/settings";
-import type { WindowId } from "../../layout/kinds";
 import { KIND_LABEL, MARKET_LABEL } from "../../lib/symbol";
 import { defaultPutGroup } from "../../lib/watchlist";
 import { activeWindowId } from "../../stores/activeWindow";
 import {
   chartWindows,
-  isFollowsWindow,
   isWindowLocked,
   useLayoutStore,
   windowName,
-  type EditableLayout,
-  type WindowState,
 } from "../../stores/layout";
 import { type SearchPurpose, useSelectionStore } from "../../stores/selection";
 import { useActionKeys, useUiStore } from "../../stores/ui";
@@ -45,28 +40,6 @@ import { useSearchQuotes } from "./useSearchQuotes";
 
 type CommandRowGroup = "frequent" | CommandGroup;
 type ResultRow = { kind: "symbol"; info: SymbolInfo; group: SearchGroup } | { kind: "command"; command: SearchCommand; group: CommandRowGroup };
-type SearchTarget =
-  | { kind: "link"; link: LinkColor }
-  | { kind: "window"; windowId: WindowId }
-  | { kind: "chart"; link: LinkColor | null };
-
-function resolveInitialSearchTarget(
-  layout: EditableLayout,
-  activeWin: WindowState | undefined,
-  lastUsedLink: LinkColor | null,
-): SearchTarget {
-  if (activeWin && isFollowsWindow(activeWin)) {
-    return activeWin.link !== null ? { kind: "link", link: activeWin.link } : { kind: "window", windowId: activeWin.id };
-  }
-  if (
-    activeWin
-    && activeWin.link !== null
-    && layout.windows.some((w) => w.link === activeWin.link && isFollowsWindow(w))
-  ) {
-    return { kind: "link", link: activeWin.link };
-  }
-  return { kind: "chart", link: lastUsedLink };
-}
 
 const COMMAND_ROW_LABEL: Record<CommandRowGroup, string> = { frequent: "자주 쓰는 명령", ...COMMAND_GROUP_LABEL };
 
@@ -107,10 +80,8 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
   const [active, setActive] = useState(0);
   const layout = useLayoutStore((s) => s.layout);
   const layoutWindows = layout.windows;
-  const lastUsedLink = useLayoutStore((s) => s.lastUsedLink);
   const lockedWindows = useLayoutStore((s) => s.lockedWindows);
   const activeWin = layoutWindows.find((w) => w.id === activeWindowId());
-  const searchTarget = resolveInitialSearchTarget(layout, activeWin, lastUsedLink);
   const [unlockOnApply, setUnlockOnApply] = useState(false);
   const activeWinLocked = surface.supportsWindowLayout && activeWin !== undefined && isWindowLocked(activeWin, lockedWindows) && !unlockOnApply;
   const inputRef = useRef<HTMLInputElement>(null);
@@ -190,24 +161,12 @@ function SearchDialogBody({ purpose }: { purpose: SearchPurpose }) {
       if (purpose === "page") {
         sendToLinkedChart(info);
       } else {
-        const store = useLayoutStore.getState();
-        let notice: string | null = null;
-        if (searchTarget.kind === "window") {
-          notice = store.setWindowSymbol(searchTarget.windowId, info, { unlock: unlockOnApply }).notice;
-        } else if (searchTarget.kind === "chart") {
-          notice = store.sendSymbolToChart(searchTarget.link, cellId, info).notice;
-        } else {
-          const targetFollowers = store.layout.windows.filter((w) => w.link === searchTarget.link && isFollowsWindow(w));
-          const hasUnlockedFollower = targetFollowers.some((w) => !isWindowLocked(w, store.lockedWindows));
-          const lockedActiveInTarget = activeWin !== undefined
-            && activeWin.link === searchTarget.link
-            && isWindowLocked(activeWin, store.lockedWindows);
-          if (lockedActiveInTarget && (unlockOnApply || !hasUnlockedFollower)) {
-            notice = store.setWindowSymbol(activeWin.id, info, { unlock: unlockOnApply }).notice;
-          } else {
-            notice = store.sendSymbolToLink(searchTarget.link, cellId, info).notice;
-          }
-        }
+        const { notice } = useLayoutStore.getState().openSymbolFromSearch(
+          activeWin?.id ?? null,
+          cellId,
+          info,
+          { unlock: unlockOnApply },
+        );
         if (notice) selection.showToast(notice);
       }
     }

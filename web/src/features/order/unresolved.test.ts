@@ -3,8 +3,9 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import { CLOSED_SHOW_MS, STAGE_SHOW_AFTER_MS } from "./orderStage";
+import { watchLedger } from "../../gateway/unresolvedWatch";
 import { ORDER_WINDOW_MS } from "../../vault/engine/orderLedger";
-import { closedResultOf, createOrderFence, holdsOrders, linesOf, nextRevealMs, settledKey, useUnresolvedStore } from "./unresolved";
+import { closedResultOf, createOrderFence, holdsOrders, linesOf, nextRevealMs, RECHECK_MS, recheckedKeys, settledKey, useUnresolvedStore } from "./unresolved";
 
 const ACCOUNT = "kiwoom:5000000100";
 const place = (brokerAccount = "5000000100"): OrderCommand => ({ type: "place", target: { broker: "kiwoom", brokerAccount }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 71_500 }, quantity: 3 });
@@ -58,7 +59,7 @@ describe("탭 장부 캐시", () => {
     store().view("b", "probing");
     store().view("d", "accepted");
     store().view("a", "probing");
-    expect(lines().map((line) => [line.key, line.stage])).toEqual([["a", "manual"], ["b", "checking"], ["c", "outside"], ["d", "recording"]]);
+    expect(lines().map((line) => [line.key, line.stage])).toEqual([["a", "checking"], ["b", "checking"], ["c", "outside"], ["d", "recording"]]);
     store().setEngineUp(false);
     expect(lines().map((line) => [line.key, line.stage])).toEqual([["a", "manual"], ["b", "manual"], ["c", "outside"], ["d", "manual"]]);
   });
@@ -95,7 +96,7 @@ describe("탭 장부 캐시", () => {
 
   test("확정 응답은 결과를 줄로 남기고 스냅샷을 갈아 끼운 뒤 워커에 버전 숫자만 알린다", () => {
     const heard: number[] = [];
-    const fence = createOrderFence({ engineRoute: () => true, heard: (version) => heard.push(version) });
+    const fence = createOrderFence({ engineRoute: () => true, apply: (ledger) => store().applyLedger(ledger) && heard.push(ledger.version) });
     store().applyLedger(snap(3, row("a")), T0);
     fence.settled("a", { result: "resolved", orderNo: "0000777", by: "user" }, snap(4));
     expect(fence.held(ACCOUNT, null)).toBe(false);
@@ -144,6 +145,58 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
     store().tick(later + STAGE_SHOW_AFTER_MS);
     expect(holdsOrders(store(), ACCOUNT)).toBe(false);
     expect(lines()).toEqual([]);
+  });
+
+  test("F105 같은 결과를 다시 받아도 확정 줄의 만료와 다시 묻는 기한은 처음 확정부터 센다", () => {
+    store().applyLedger(snap(1, row("a")), T0);
+    const result = { result: "resolved", by: "probe" } as const;
+    store().close("a", result, T0);
+    vi.advanceTimersByTime(CLOSED_SHOW_MS - 5_000);
+    store().close("a", result, T0 + CLOSED_SHOW_MS - 5_000);
+    vi.advanceTimersByTime(5_000);
+    expect(store().closed["a"]).toBeUndefined();
+    store().close("a", result, T0 + RECHECK_MS);
+    expect(recheckedKeys(T0 + RECHECK_MS, 10)).toEqual(["a"]);
+    expect(recheckedKeys(T0 + RECHECK_MS + 1, 10)).toEqual([]);
+  });
+
+  test("F105 만료되거나 닫은 확정 줄은 같은 결과를 다시 받아도 되살아나지 않는다", () => {
+    store().applyLedger(snap(1, row("a"), row("b")), T0);
+    const result = { result: "resolved", by: "probe" } as const;
+    store().close("a", result, T0);
+    store().close("b", result, T0);
+    store().dismiss("b");
+    vi.advanceTimersByTime(CLOSED_SHOW_MS);
+    store().close("a", result, T0 + CLOSED_SHOW_MS);
+    store().close("b", result, T0 + CLOSED_SHOW_MS);
+    expect(store().closed["a"]).toBeUndefined();
+    expect(store().closed["b"]).toBeUndefined();
+  });
+
+  test("F105 만료된 확정 줄은 감시가 장부를 다시 읽어도 되살아나지 않는다", async () => {
+    const result = { result: "resolved", by: "probe" } as const;
+    const watch = watchLedger({
+      events: () => () => undefined,
+      audit: { ledger: async () => ({ version: 2, open: [], claimed: [], results: [{ idempotencyKey: "a", result }] }) },
+      heard: () => undefined,
+      now: () => T0 + CLOSED_SHOW_MS,
+      setTimer: () => 0,
+      clearTimer: () => undefined,
+    });
+    store().applyLedger(snap(1, row("a")), T0);
+    store().close("a", result, T0);
+    vi.advanceTimersByTime(CLOSED_SHOW_MS);
+    await watch.refresh(["a"]);
+    expect(store().closed["a"]).toBeUndefined();
+    watch.stop();
+  });
+
+  test("F105 만료 뒤에 주문번호가 붙은 새 결과는 다시 보여 준다", () => {
+    store().applyLedger(snap(1, row("a")), T0);
+    store().close("a", { result: "resolved", by: "probe" }, T0);
+    vi.advanceTimersByTime(CLOSED_SHOW_MS);
+    store().close("a", { result: "resolved", orderNo: "0000906", by: "probe" }, T0 + CLOSED_SHOW_MS);
+    expect(store().closed["a"]?.view).toEqual({ kind: "placed", orderNo: "0000906" });
   });
 
   test("F96 확정 응답의 스냅샷은 감시를 거쳐 적용한다", () => {

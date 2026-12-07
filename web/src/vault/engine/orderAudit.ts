@@ -8,6 +8,7 @@ import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerVi
 import type { OrderSendStartRequest } from "../../api/generated/contract/OrderSendStartRequest";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
+import { parseOrderCommand } from "../protocol";
 import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS, SWITCH_TIMEOUT_MS } from "./orderBudget";
 
 export const LEDGER_RESULT_KEYS_MAX = 32;
@@ -66,11 +67,26 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const isVersion = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 const isOpenRow = (value: unknown): value is OrderIntentOpen =>
-  isRecord(value) && (value.origin === "web" || value.origin === "app" || value.origin === "gateway") && typeof value.idempotencyKey === "string" && isRecord(value.command) && typeof value.command.type === "string" && Number.isSafeInteger(value.atMs) && typeof value.sendStarted === "boolean";
+  isRecord(value) && (value.origin === "web" || value.origin === "app" || value.origin === "gateway") && typeof value.idempotencyKey === "string" && parseOrderCommand(value.command) !== null && Number.isSafeInteger(value.atMs) && typeof value.sendStarted === "boolean";
 
-const RESULT_KINDS: ReadonlySet<unknown> = new Set(["accepted", "duplicate", "refused", "unknown", "resolved"]);
+const RESOLVERS: ReadonlySet<unknown> = new Set(["probe", "fill_notice", "user"]);
 
-export const isAuditResult = (value: unknown): value is OrderAuditResult => isRecord(value) && RESULT_KINDS.has(value.result);
+export const isAuditResult = (value: unknown): value is OrderAuditResult => {
+  if (!isRecord(value)) return false;
+  switch (value.result) {
+    case "duplicate":
+    case "unknown":
+      return true;
+    case "accepted":
+      return typeof value.orderNo === "string";
+    case "refused":
+      return typeof value.code === "string";
+    case "resolved":
+      return RESOLVERS.has(value.by) && (value.orderNo === undefined || typeof value.orderNo === "string");
+    default:
+      return false;
+  }
+};
 
 export const isLedgerSnapshot = (value: unknown): value is OrderLedgerSnapshot =>
   isRecord(value) && isVersion(value.version) && Array.isArray(value.open) && value.open.every(isOpenRow) && Array.isArray(value.claimed) && value.claimed.every((orderNo) => typeof orderNo === "string");
@@ -120,6 +136,8 @@ export function sendStartVerdictOf({ status, body }: Answer): SendStartVerdict {
   if (status === 404 && code === "order_intent_not_found") return "not_found";
   return "unreachable";
 }
+
+export const LEDGER_PART_ATTEMPTS = 3;
 
 export const ledgerPath = (keys: readonly string[] = []): string => {
   const asked = [...new Set(keys)];
@@ -175,13 +193,12 @@ export class HttpOrderAudit implements OrderAudit {
     if (asked.length <= LEDGER_RESULT_KEYS_MAX) return this.ledgerPart(asked);
     const parts: string[][] = [];
     for (let start = 0; start < asked.length; start += LEDGER_RESULT_KEYS_MAX) parts.push(asked.slice(start, start + LEDGER_RESULT_KEYS_MAX));
-    const views = await Promise.all(parts.map((part) => this.ledgerPart(part)));
-    let newest: OrderLedgerView | null = null;
-    for (const view of views) {
-      if (view === null) return null;
-      if (newest === null || view.version > newest.version) newest = view;
+    for (let attempt = 0; attempt < LEDGER_PART_ATTEMPTS; attempt += 1) {
+      const views = (await Promise.all(parts.map((part) => this.ledgerPart(part)))).filter((view): view is OrderLedgerView => view !== null);
+      if (views.length < parts.length) return null;
+      if (new Set(views.map((view) => view.version)).size === 1) return views.reduce((merged, view) => ({ ...merged, results: [...merged.results, ...view.results] }));
     }
-    return newest === null ? null : { ...newest, results: views.flatMap((view) => view?.results ?? []) };
+    return null;
   }
 
   private async ledgerPart(keys: readonly string[]): Promise<OrderLedgerView | null> {

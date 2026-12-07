@@ -4,7 +4,7 @@ import type { LinkColor } from "../../api/generated/LinkColor";
 import { resolveChartTarget, type SymbolTarget, useLayoutStore } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
 import { pathOfPage } from "../page-rail/pages";
-import { getPhoneSurface } from "../surface/surfacePort";
+import { getWorkspaceSurface } from "../surface/workspaceSurface";
 
 export function resolvePageTargetLink(): LinkColor | null {
   const { layout, lastUsedLink, lockedWindows } = useLayoutStore.getState();
@@ -14,11 +14,7 @@ export function resolvePageTargetLink(): LinkColor | null {
 }
 
 export function sendSymbolToLinkedChart(target: SymbolTarget, navigate: (to: string) => void): void {
-  const phoneSurface = getPhoneSurface();
-  if (phoneSurface) {
-    phoneSurface.openStock(target);
-    return;
-  }
+  if (getWorkspaceSurface().openStock(target)) return;
   linkSymbol(target);
   navigate(pathOfPage("workspace"));
 }

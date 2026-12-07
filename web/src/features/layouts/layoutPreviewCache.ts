@@ -19,9 +19,7 @@ export type HoveredLayoutPreview =
   | { readonly status: "ready"; readonly entry: LayoutPreviewEntry }
   | { readonly status: "error" };
 
-type SettledPreview =
-  | { readonly seq: number; readonly status: "ready"; readonly entry: LayoutPreviewEntry }
-  | { readonly seq: number; readonly status: "error" };
+type RequestOutcome = { readonly key: string; readonly status: "ready" | "error" };
 
 const previewCache = new Map<string, LayoutPreviewEntry>();
 
@@ -51,18 +49,11 @@ export function useHoveredLayoutPreview(options: {
   const cached = targetId !== null ? previewCache.get(targetId) : undefined;
   const freshCached = cached && cached.updatedAt === targetUpdatedAt ? cached : null;
 
-  const [attempt, setAttempt] = useState<{ readonly key: string | null; readonly seq: number }>({
-    key: requestKey,
-    seq: 0,
-  });
-  if (attempt.key !== requestKey) {
-    setAttempt({ key: requestKey, seq: attempt.seq + 1 });
-  }
-  const activeSeq = attempt.key === requestKey ? attempt.seq : attempt.seq + 1;
-  const [settled, setSettled] = useState<SettledPreview | null>(null);
+  const [outcome, setOutcome] = useState<RequestOutcome | null>(null);
 
   useEffect(() => {
-    if (targetId === null || targetUpdatedAt === null || freshCached !== null) return;
+    setOutcome((prev) => (prev && prev.key !== requestKey ? null : prev));
+    if (targetId === null || targetUpdatedAt === null || requestKey === null || freshCached !== null) return;
     let controller: AbortController | null = null;
     const timer = setTimeout(() => {
       controller = new AbortController();
@@ -72,11 +63,11 @@ export function useHoveredLayoutPreview(options: {
           if (signal.aborted) return;
           const entry = toPreviewEntry(targetUpdatedAt, layout);
           previewCache.set(targetId, entry);
-          setSettled({ seq: activeSeq, status: "ready", entry });
+          setOutcome({ key: requestKey, status: "ready" });
         },
         () => {
           if (signal.aborted) return;
-          setSettled({ seq: activeSeq, status: "error" });
+          setOutcome({ key: requestKey, status: "error" });
         },
       );
     }, LAYOUT_PREVIEW_DELAY_MS);
@@ -84,12 +75,10 @@ export function useHoveredLayoutPreview(options: {
       clearTimeout(timer);
       controller?.abort();
     };
-  }, [targetId, targetUpdatedAt, activeSeq, freshCached, fetcher]);
+  }, [targetId, targetUpdatedAt, requestKey, freshCached, fetcher]);
 
-  if (targetId === null || targetUpdatedAt === null) return { status: "idle" };
+  if (targetId === null || targetUpdatedAt === null || requestKey === null) return { status: "idle" };
   if (freshCached) return { status: "ready", entry: freshCached };
-  if (settled && settled.seq === activeSeq) {
-    return settled.status === "ready" ? { status: "ready", entry: settled.entry } : { status: "error" };
-  }
+  if (outcome && outcome.key === requestKey && outcome.status === "error") return { status: "error" };
   return { status: "loading" };
 }

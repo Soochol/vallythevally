@@ -1,9 +1,9 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useSymbolInfo } from "../../api/queries";
 import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useUiStore } from "../../stores/ui";
-import { Freshness, type FreshnessSource, type FreshnessWaitState } from "./Freshness";
+import { FreshnessDisplay, type FreshnessSource, useFreshnessView } from "./Freshness";
 import { usePageSlot } from "./pageSlot";
 import { useSendSymbol } from "./sendSymbol";
 import "./pageFrame.css";
@@ -22,12 +22,8 @@ export function PageFrame({ title, freshness, actions, fullWidth = false, childr
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const inlineFreshness = useMediaQuery(WIDE_TOPBAR_QUERY);
   const slot = usePageSlot();
-  const waitRef = useRef<FreshnessWaitState | null>(null);
-  const hasStatus = freshness !== undefined;
-  useEffect(() => {
-    if (!hasStatus) waitRef.current = null;
-  }, [hasStatus]);
-  const status = hasStatus ? <Freshness source={freshness} waitRef={waitRef} /> : null;
+  const freshnessView = useFreshnessView(freshness);
+  const status = freshnessView !== null ? <FreshnessDisplay view={freshnessView} /> : null;
   const topbarContent = (
     <>
       <h1 className="page-frame-title">{title}</h1>

@@ -5,6 +5,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import { useAccountSourceStore } from "../portfolio/accountSource";
 import { CREATABLE_WINDOW_KINDS, windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useSelectionStore } from "../../stores/selection";
 import { registerPhoneSurface } from "../surface/surfacePort";
 import { KIND_ICONS } from "../workspace/kindIcons";
@@ -60,6 +61,16 @@ test("계좌 원천이 없으면 계좌 모아보기 더하기 명령이 없고 
   expect(defaultSearchCommands(DEFAULT_KEYS).some((command) => command.id === "add-window-portfolio")).toBe(false);
   useAccountSourceStore.setState({ gatewayAccounts: 2, checkedAt: Date.now() });
   expect(defaultSearchCommands(DEFAULT_KEYS).some((command) => command.id === "add-window-portfolio")).toBe(true);
+});
+
+test("F56 앱 전용 계좌만 있는 사용자는 게이트웨이를 다시 묻기 전에도 계좌 모아보기 더하기 명령이 있다", () => {
+  useAccountSourceStore.setState({ gatewayAccounts: 0, checkedAt: Date.now() });
+  useKeyPresenceStore.getState().setEngine("ready");
+  useKeyPresenceStore.getState().receiveKeys([], [{ broker: "kis", brokerAccount: null, alias: "번호 없음" }]);
+  expect(defaultSearchCommands(DEFAULT_KEYS).some((command) => command.id === "add-window-portfolio")).toBe(false);
+  useKeyPresenceStore.getState().receiveKeys([], [{ broker: "kis", brokerAccount: "12345678-01", alias: "앱 전용" }]);
+  expect(defaultSearchCommands(DEFAULT_KEYS).some((command) => command.id === "add-window-portfolio")).toBe(true);
+  useKeyPresenceStore.getState().setEngine("off");
 });
 
 test("창 더하기 명령의 아이콘은 kindIcons와 모두 일치한다", () => {

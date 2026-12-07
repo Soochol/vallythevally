@@ -142,13 +142,15 @@ fn explicit_dates(from: Option<i64>, to: Option<i64>, now: KstTime, limit: SpanL
     }
 }
 
-fn parse_stock_and_period(code: &str, q: &HashMap<String, String>) -> Result<(StockCode, Period, Option<i64>, Option<i64>), ApiFailure> {
+fn parse_stock_and_range(
+    code: &str,
+    q: &HashMap<String, String>,
+    index_error: &str,
+) -> Result<(StockCode, Option<i64>, Option<i64>), ApiFailure> {
     let symbol = Symbol::parse(code).map_err(|e| ApiFailure::bad_request(format!("{e}: {code}")))?;
     let Symbol::Stock(stock) = symbol else {
-        return Err(ApiFailure::bad_request(format!("지수는 미세 수급 지표를 지원하지 않습니다: {code}")));
+        return Err(ApiFailure::bad_request(format!("{index_error}: {code}")));
     };
-    let period_raw = q.get("period").ok_or_else(|| ApiFailure::bad_request("period가 필요합니다"))?;
-    let period = Period::parse(period_raw).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     let from = parse_optional_unix(q, "from")?;
     let to = parse_optional_unix(q, "to")?;
     if let (Some(start), Some(end)) = (from, to)
@@ -156,6 +158,13 @@ fn parse_stock_and_period(code: &str, q: &HashMap<String, String>) -> Result<(St
     {
         return Err(ApiFailure::bad_request("from은 to보다 늦을 수 없습니다"));
     }
+    Ok((stock, from, to))
+}
+
+fn parse_stock_and_period(code: &str, q: &HashMap<String, String>) -> Result<(StockCode, Period, Option<i64>, Option<i64>), ApiFailure> {
+    let (stock, from, to) = parse_stock_and_range(code, q, "지수는 미세 수급 지표를 지원하지 않습니다")?;
+    let period_raw = q.get("period").ok_or_else(|| ApiFailure::bad_request("period가 필요합니다"))?;
+    let period = Period::parse(period_raw).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     Ok((stock, period, from, to))
 }
 
@@ -230,29 +239,83 @@ async fn native_days<H: CollectedHost>(st: &H, paths: CollectorPaths, stock: Sto
     .map_err(|e| internal_error(kind.days_error_message(), e))
 }
 
+async fn day_has_intraday_points<H: CollectedHost>(
+    st: &H,
+    cache: &MicroSeriesCache,
+    paths: &CollectorPaths,
+    stock: StockCode,
+    date: KstDate,
+    now: KstTime,
+    kind: IntradayKind,
+) -> Result<bool, ApiFailure> {
+    let date_str = format_yyyymmdd(date);
+    match kind {
+        IntradayKind::Ticks => {
+            let (_, minutes) = cache
+                .load_tick_minutes(st, paths.clone(), stock, date, &date_str, now)
+                .await
+                .map_err(|e| internal_error("수집 체결 자료를 읽지 못했습니다", e))?;
+            Ok(!minutes.is_empty())
+        }
+        IntradayKind::Program => {
+            let (_, minutes) = cache
+                .load_program_minutes(st, paths.clone(), stock, date, &date_str, now)
+                .await
+                .map_err(|e| internal_error("수집 프로그램 자료를 읽지 못했습니다", e))?;
+            Ok(!minutes.is_empty())
+        }
+        IntradayKind::Brokers => {
+            let (_, minutes) = cache
+                .load_broker_minutes(st, paths.clone(), stock, date, &date_str, now)
+                .await
+                .map_err(|e| internal_error("수집 거래원 자료를 읽지 못했습니다", e))?;
+            Ok(!minutes.is_empty())
+        }
+    }
+}
+
 pub(super) async fn latest_collected_date<H: CollectedHost>(
     st: &H,
+    cache: &MicroSeriesCache,
     paths: &CollectorPaths,
     stock: StockCode,
     now: KstTime,
     kind: IntradayKind,
 ) -> Result<Option<KstDate>, ApiFailure> {
     let available = native_days(st, paths.clone(), stock, now, kind).await?;
-    let native_latest = match available.last() {
-        Some(latest_str) => Some(
-            KstDate::parse_yyyymmdd(latest_str)
-                .ok_or_else(|| internal_error(kind.invalid_date_message(), latest_str))?,
-        ),
-        None => None,
-    };
-    let today = now.kst_date();
-    if native_latest == Some(today) {
-        return Ok(native_latest);
+    let mut parsed_native = Vec::with_capacity(available.len());
+    for date_str in &available {
+        let date = KstDate::parse_yyyymmdd(date_str)
+            .ok_or_else(|| internal_error(kind.invalid_date_message(), date_str))?;
+        parsed_native.push(date);
     }
-    let summary_latest = summary_store::latest_summary_day(st.services().collected.store(), paths, stock, today)
-        .await
-        .map_err(|e| internal_error("분 요약 최신 날짜를 읽지 못했습니다", e))?;
-    Ok(native_latest.max(summary_latest))
+    let today = now.kst_date();
+    if parsed_native.last().copied() == Some(today)
+        && day_has_intraday_points(st, cache, paths, stock, today, now, kind).await?
+    {
+        return Ok(Some(today));
+    }
+    let summary_latest = summary_store::latest_summary_day(
+        st.services().collected.store(),
+        paths,
+        stock,
+        today,
+        kind.summary_columns(),
+    )
+    .await
+    .map_err(|e| internal_error("분 요약 최신 날짜를 읽지 못했습니다", e))?;
+    for &date in parsed_native.iter().rev() {
+        if summary_latest.is_some_and(|summary_day| date <= summary_day) {
+            break;
+        }
+        if date == today {
+            continue;
+        }
+        if day_has_intraday_points(st, cache, paths, stock, date, now, kind).await? {
+            return Ok(Some(date));
+        }
+    }
+    Ok(summary_latest.or_else(|| parsed_native.last().copied()))
 }
 
 async fn has_any_collected_day<H: CollectedHost>(
@@ -265,9 +328,15 @@ async fn has_any_collected_day<H: CollectedHost>(
     if !native_days(st, paths.clone(), stock, now, kind).await?.is_empty() {
         return Ok(true);
     }
-    let found = summary_store::latest_summary_day(st.services().collected.store(), paths, stock, now.kst_date())
-        .await
-        .map_err(|e| internal_error("분 요약 수집 여부를 확인하지 못했습니다", e))?;
+    let found = summary_store::latest_summary_day(
+        st.services().collected.store(),
+        paths,
+        stock,
+        now.kst_date(),
+        kind.summary_columns(),
+    )
+    .await
+    .map_err(|e| internal_error("분 요약 수집 여부를 확인하지 못했습니다", e))?;
     Ok(found.is_some())
 }
 
@@ -300,7 +369,7 @@ async fn prepare_intraday<H: CollectedHost>(
     let limit = SpanLimit::Points { period_secs: query.period_secs, max_points };
     let dates = match explicit_dates(query.from, query.to, now, limit)? {
         Some(dates) => dates,
-        None => match latest_collected_date(st, &paths, query.stock, now, kind).await? {
+        None => match latest_collected_date(st, cache, &paths, query.stock, now, kind).await? {
             Some(latest) => vec![latest],
             None => return Ok(IntradayPrep::State(MicroSeriesState::NotCollected)),
         },
@@ -518,17 +587,7 @@ pub(super) async fn volume_profile<H: CollectedHost>(
 ) -> Result<Json<VolumeProfilePage>, H::Failure> {
     st.answer(async {
         let st = st.as_ref();
-        let symbol = Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(format!("{e}: {code}")))?;
-        let Symbol::Stock(stock) = symbol else {
-            return Err(ApiFailure::bad_request(format!("지수는 매물대 지표를 지원하지 않습니다: {code}")));
-        };
-        let from = parse_optional_unix(&q, "from")?;
-        let to = parse_optional_unix(&q, "to")?;
-        if let (Some(start), Some(end)) = (from, to)
-            && start > end
-        {
-            return Err(ApiFailure::bad_request("from은 to보다 늦을 수 없습니다"));
-        }
+        let (stock, from, to) = parse_stock_and_range(&code, &q, "지수는 매물대 지표를 지원하지 않습니다")?;
         let day_limit = SpanLimit::Days(st.source_budget().collected_days(MAX_RANGE_DAYS));
         validate_span(from, to, day_limit)?;
         let bins_count = q

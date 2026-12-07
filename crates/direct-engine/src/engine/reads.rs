@@ -32,6 +32,7 @@ pub(super) struct Read {
     pub(super) bodies: Vec<String>,
     pub(super) seen: HashSet<String>,
     pub(super) resends: u8,
+    pub(super) revoked: bool,
     pub(super) purpose: Purpose,
 }
 
@@ -43,9 +44,16 @@ pub(super) enum Purpose {
     Fills { entry: IdempotencyKey, open: Vec<OpenOrder> },
 }
 
+struct Origin {
+    key: KeyId,
+    revoked: bool,
+    idempotency: IdempotencyKey,
+    command: OrderCommand,
+}
+
 impl Read {
     pub(super) fn new(key: KeyId, api: TradingApiId, body: String, purpose: Purpose) -> Read {
-        Read { key, api, body, cursor: None, bodies: Vec::new(), seen: HashSet::new(), resends: 0, purpose }
+        Read { key, api, body, cursor: None, bodies: Vec::new(), seen: HashSet::new(), resends: 0, revoked: false, purpose }
     }
 }
 
@@ -72,7 +80,7 @@ impl Engine {
     }
 
     pub(super) fn send_read(&mut self, now_ms: i64, read: Read, out: &mut Vec<Output>) {
-        let Some(token) = self.authed_token(read.key) else {
+        let Some(token) = self.authed_token(read.key).filter(|_| !read.revoked) else {
             return self.read_failed(now_ms, read, GatewayErrorCode::NotConnected, out);
         };
         let priority = if matches!(read.purpose, Purpose::Origin { .. }) { Priority::Order } else { Priority::Recovery };
@@ -119,15 +127,19 @@ impl Engine {
                     self.send_read(now_ms, read, out);
                 }
                 Category::AuthBlocked => {
-                    if failure.detail() == Some(CodeKey::Rest(8050)) {
-                        self.reject_ip(now_ms, read.key, out);
-                    } else {
-                        self.block(now_ms, read.key, BlockReason::TokenRejected, out);
+                    if !read.revoked {
+                        if failure.detail() == Some(CodeKey::Rest(8050)) {
+                            self.reject_ip(now_ms, read.key, out);
+                        } else {
+                            self.block(now_ms, read.key, BlockReason::TokenRejected, out);
+                        }
                     }
                     self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, out);
                 }
                 Category::TokenInvalid => {
-                    self.block(now_ms, read.key, BlockReason::TokenLost, out);
+                    if !read.revoked {
+                        self.block(now_ms, read.key, BlockReason::TokenLost, out);
+                    }
                     self.read_failed(now_ms, read, GatewayErrorCode::TokenInvalid, out);
                 }
                 category => self.read_failed(now_ms, read, kiwoom_code(category), out),
@@ -191,14 +203,14 @@ impl Engine {
     }
 
     fn read_done(&mut self, now_ms: i64, read: Read, out: &mut Vec<Output>) {
-        let Read { key, bodies, purpose, .. } = read;
+        let Read { key, bodies, purpose, revoked, .. } = read;
         match purpose {
             Purpose::Account => self.account_found(now_ms, key, &bodies, out),
             Purpose::Query { request, query, account } => {
                 let outcome = account_reply(&query, &account, &bodies, now_ms).map_or_else(|| failed(GatewayErrorCode::Unknown), |reply| GatewayOutcome::Ok { reply });
                 out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome }));
             }
-            Purpose::Origin { idempotency, command } => self.origin_read(now_ms, key, idempotency, command, &bodies, out),
+            Purpose::Origin { idempotency, command } => self.origin_read(now_ms, Origin { key, revoked, idempotency, command }, &bodies, out),
             Purpose::Open { entry } => {
                 let Some(held) = self.book.unresolved_mut(&entry).map(|held| held.clone()) else { return };
                 let open = pages::<KiwoomOpenOrdersPage>(&bodies).and_then(|pages| kiwoom_open_orders(&pages, &held.command.target().broker_account, now_ms).ok());
@@ -225,7 +237,8 @@ impl Engine {
         }
     }
 
-    fn origin_read(&mut self, now_ms: i64, key: KeyId, idempotency: IdempotencyKey, command: OrderCommand, bodies: &[String], out: &mut Vec<Output>) {
+    fn origin_read(&mut self, now_ms: i64, origin_of: Origin, bodies: &[String], out: &mut Vec<Output>) {
+        let Origin { key, revoked, idempotency, command } = origin_of;
         let origins = pages::<KiwoomOpenOrdersPage>(bodies).and_then(|pages| kiwoom_order_origins(&pages).ok());
         let Some(origins) = origins else { return self.unsent(idempotency, GatewayErrorCode::Unknown, out) };
         let (original, symbol) = match &command {
@@ -240,7 +253,7 @@ impl Engine {
             OrderCommand::Cancel { quantity, .. } => cancel_request(origin.route, original, symbol, quantity.unwrap_or(origin.remaining)),
             _ => return self.unsent(idempotency, GatewayErrorCode::Unsupported, out),
         };
-        self.send_order(now_ms, Outbound { idempotency, key, api, body: body.to_string(), sent_at_ms: now_ms, resends: 0, place: false }, out);
+        self.send_order(now_ms, Outbound { idempotency, key, api, body: body.to_string(), sent_at_ms: now_ms, resends: 0, place: false, revoked }, out);
     }
 }
 

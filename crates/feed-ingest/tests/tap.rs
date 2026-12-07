@@ -26,12 +26,26 @@ fn recv_ms(offset_secs: i64) -> i64 {
     (start_time().unix() + offset_secs) * 1000
 }
 
-fn work_dir(name: &str) -> PathBuf {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("t").join(name);
+struct WorkDir(PathBuf);
+
+impl WorkDir {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn work_dir(name: &str) -> WorkDir {
+    let dir = Path::new("/tmp").join(format!("fi{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("hub-tap-v1")).unwrap();
     assert!(dir.join("hub-tap-v1").join("live-1.sock").as_os_str().len() < 108, "소켓 경로가 너무 길다");
-    dir
+    WorkDir(dir)
 }
 
 fn record(recv_ms: i64, kind: u8, payload: &[u8]) -> Vec<u8> {
@@ -81,7 +95,7 @@ fn about_vi(event: &IngestEvent) -> bool {
 }
 
 struct Tap {
-    dir: PathBuf,
+    dir: WorkDir,
     commands: mpsc::Sender<IngestCommand>,
     events: mpsc::Receiver<IngestEvent>,
     plan: watch::Sender<Arc<TapPlan>>,
@@ -91,7 +105,7 @@ fn start(name: &str, plan: TapPlan) -> Tap {
     let dir = work_dir(name);
     let (outlet, events) = mpsc::channel(256);
     let (plan_tx, plan_rx) = watch::channel(Arc::new(plan));
-    let mut config = TapConfig::new(dir.clone());
+    let mut config = TapConfig::new(dir.path().to_path_buf());
     config.reconnect = Duration::from_millis(20);
     config.ingest.linger = Duration::from_millis(100);
     let (commands, _task) = spawn_tap(config, Clock::fake(start_time()), plan_rx, outlet);
@@ -104,7 +118,7 @@ impl Tap {
     }
 
     fn listen(&self, key: &str) -> UnixListener {
-        UnixListener::bind(self.dir.join("hub-tap-v1").join(format!("{key}.sock"))).unwrap()
+        UnixListener::bind(self.dir.path().join("hub-tap-v1").join(format!("{key}.sock"))).unwrap()
     }
 
     async fn up(&self, key: &str) -> (UnixListener, UnixStream) {
@@ -562,12 +576,12 @@ async fn expected_trade_0h_synthesizes_onto_a_demanded_book_during_call_auction(
     let auction_ms = |offset: i64| (auction_time.unix() + offset) * 1000;
     let (outlet, mut events) = mpsc::channel(256);
     let (_plan_tx, plan_rx) = watch::channel(Arc::new(plan(&[("live-1", &["005930", "000660"])])));
-    let mut config = TapConfig::new(dir.clone());
+    let mut config = TapConfig::new(dir.path().to_path_buf());
     config.reconnect = Duration::from_millis(20);
     config.ingest.always.clear();
     let (commands, _task) = spawn_tap(config, Clock::fake(auction_time), plan_rx, outlet);
 
-    let listener = UnixListener::bind(dir.join("hub-tap-v1").join("live-1.sock")).unwrap();
+    let listener = UnixListener::bind(dir.path().join("hub-tap-v1").join("live-1.sock")).unwrap();
     let mut stream = accept(&listener).await;
     send(&mut stream, auction_ms(0), 1, "").await;
     tokio::time::sleep(Duration::from_millis(100)).await;

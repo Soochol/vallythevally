@@ -98,6 +98,7 @@ function useWatchColumnPlan(
   chosen: readonly WatchColumn[],
   rowFontPx: number,
   edgePx: number,
+  grouped: boolean,
 ): ColumnPlan {
   const fallback = useMemo<ColumnPlan>(
     () => ({ count: 1, columnWidth: 0, narrowed: false, shown: chosen, hidden: NO_COLUMNS }),
@@ -110,7 +111,7 @@ function useWatchColumnPlan(
     const read = () => {
       const width = element.clientWidth;
       const next = width > 0
-        ? planWatchColumns({ width, choice, chosen, rowFontPx, edgePx, variant: "desktop" })
+        ? planWatchColumns({ width, choice, chosen, rowFontPx, edgePx, grouped, variant: "desktop" })
         : { count: 1, columnWidth: 0, narrowed: false, shown: chosen, hidden: NO_COLUMNS };
       setPlan((now) => (now !== null && sameColumnPlan(now, next) ? now : next));
     };
@@ -118,17 +119,18 @@ function useWatchColumnPlan(
     observer.observe(element);
     read();
     return () => observer.disconnect();
-  }, [ref, choice, chosen, rowFontPx, edgePx]);
+  }, [ref, choice, chosen, rowFontPx, edgePx, grouped]);
   return plan ?? fallback;
 }
 
 export function WatchPanel({ id }: { id: WindowId }) {
   const [naming, onNaming] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  const list = useWindowWatchlist(id);
   const chosen = useUiStore((s) => s.prefs.watchColumns);
   const spec = densitySpec(useDensity());
   const view = useWindowWatchView(id);
-  const columnPlan = useWatchColumnPlan(scroller, view.columns, chosen, spec.rowFontPx, spec.winPadXPx);
+  const columnPlan = useWatchColumnPlan(scroller, view.columns, chosen, spec.rowFontPx, spec.winPadXPx, list.groups.length > 1);
   return (
     <aside aria-label="관심종목" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <WatchHead window={id} hidden={columnPlan.hidden} columnPlan={columnPlan} onNaming={onNaming} />

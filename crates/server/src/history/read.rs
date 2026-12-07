@@ -524,6 +524,27 @@ impl HistoryReader {
         Ok(out)
     }
 
+    pub async fn unsealed_floors(&self) -> Result<BTreeMap<DataKind, KstDate>, HistoryError> {
+        let has_table: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'unsealed_floors')",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        if !has_table {
+            return Ok(BTreeMap::new());
+        }
+        let rows = sqlx::query("SELECT kind, floor_day FROM unsealed_floors ORDER BY kind ASC")
+            .fetch_all(&self.pool)
+            .await?;
+        let mut out = BTreeMap::new();
+        for row in rows {
+            let kind = int_to_kind(row.get("kind"))?;
+            let day = int_to_day(row.get::<i64, _>("floor_day"), "unsealed_floors.floor_day")?;
+            out.insert(kind, day);
+        }
+        Ok(out)
+    }
+
     pub async fn pending_adjustments(&self) -> Result<Vec<PendingAdjustment>, HistoryError> {
         let rows = sqlx::query(
             "SELECT symbol, day, ratio_num, ratio_den, found_on
@@ -646,33 +667,6 @@ impl HistoryReader {
         let body: &[u8] = row.get("body");
         let mut decoder = PooledDecoder::checkout()?;
         Ok(Some(decoder.decode_with_count(day, expected_bars, body)?))
-    }
-
-    pub async fn stored_minute_days_from(
-        &self,
-        feed: Feed,
-        from_inclusive: KstDate,
-    ) -> Result<Vec<MinuteDay>, HistoryError> {
-        let from_int = day_to_int(from_inclusive)?;
-        let (symbol, venue_int) = feed_key(feed);
-        let rows = sqlx::query(
-            "SELECT day, bars, body
-             FROM minute_days
-             WHERE symbol = ? AND venue = ? AND day >= ?
-             ORDER BY day ASC",
-        )
-        .bind(&symbol)
-        .bind(venue_int)
-        .bind(from_int)
-        .fetch_all(&self.pool)
-        .await?;
-        if rows.len() <= INLINE_DECODE_THRESHOLD {
-            decode_minute_chunk(&rows)
-        } else {
-            tokio::task::spawn_blocking(move || decode_minute_rows(rows))
-                .await
-                .map_err(|e| HistoryError::Codec(format!("minute decode task failed: {e}")))?
-        }
     }
 
     pub async fn stored_venues(&self, code: StockCode) -> Result<Vec<Venue>, HistoryError> {

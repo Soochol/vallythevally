@@ -5,7 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 use domain::{Feed, KstDate, Ohlcv, StockCode, Venue};
 use server::history::{
-    AdjustmentRatio, AdjustmentState, DailyBar, FillBound, HistoryError, HistoryWriter, MinuteDay, MinuteOfDay, RebuildPlan, Series, VenueRebuild,
+    AdjustmentRatio, AdjustmentState, DailyBar, FillBound, HistoryError, HistoryWriter, MinuteOfDay, RebuildPlan, Series, VenueRebuild,
 };
 use server::shared_data::{Board, DataKind as SharedDataKind, SnapshotBody};
 use tokio::sync::watch;
@@ -189,19 +189,7 @@ pub async fn rebuild_stock(
             max_day_inclusive: cutoff_day,
         };
         let minute_res = fetch_minute_pages(ctx, None, minute_plan, shutdown, &aborted).await?;
-        let preserved_post_adj = writer
-            .reader()
-            .stored_minute_days_from(Feed::Stock(code, venue), adjustment_day)
-            .await
-            .map_err(RebuildFailure::Store)?;
-        let mut merged_minutes: BTreeMap<KstDate, MinuteDay> = BTreeMap::new();
-        for day in preserved_post_adj {
-            merged_minutes.insert(day.day(), day);
-        }
-        for day in minute_res.days {
-            merged_minutes.insert(day.day(), day);
-        }
-        let minute_days: Vec<MinuteDay> = merged_minutes.into_values().collect();
+        let minute_days = minute_res.days;
 
         let existing_minute = writer
             .reader()

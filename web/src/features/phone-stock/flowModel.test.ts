@@ -546,4 +546,34 @@ describe("buildStockFlowModel", () => {
     expect(flatPressure?.kind === "available" && flatPressure.strength).toBe(0);
     expect(flatPressure?.kind === "available" && flatPressure.normalizedValue).toBe(0);
   });
+
+  test("F20: top5에서 fid267로 sourceSwitched 전환 시 전환 전 top5 누적 기준값을 합산해 방향을 반전시키지 않는다", () => {
+    const t0 = Date.parse("2026-11-10T09:00:00+09:00") / 1000;
+    const model = buildStockFlowModel({
+      tickCvd: null,
+      program: null,
+      foreignBroker: {
+        symbol: "005930",
+        period: "1m",
+        state: "ready",
+        points: [
+          { t: t0, top5ForeignNetQty: -50_000 },
+          { t: t0 + 60, foreignEstNetQty: 100_000, top5ForeignNetQty: -40_000 },
+          { t: t0 + 120, foreignEstNetQty: 120_000, top5ForeignNetQty: -30_000 },
+        ],
+      },
+      etf: null,
+      tapeVelocity: null,
+    });
+
+    const broker = model.axes[2];
+    expect(broker?.kind).toBe("available");
+    if (broker?.kind === "available") {
+      expect(broker.direction).toBe("up");
+      expect(broker.valueText).toBe("+20,000주");
+      expect(broker.evidence).toBe("상위 창구 2분 순매수 +20,000주");
+    }
+    expect(model.buyCount).toBe(1);
+    expect(model.sellCount).toBe(0);
+  });
 });

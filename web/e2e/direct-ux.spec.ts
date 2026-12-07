@@ -222,9 +222,13 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 직결 
   await expect.poll(() => kiwoom.tokenRequests.filter((request) => request.appKey === KEY_TWO.appKey).length).toBe(1);
 
   await openKeySettings(page);
-  const manage = page.getByRole("dialog", { name: "시스템 설정" }).frameLocator('iframe[title="증권사 키 금고"]');
+  const settings = page.getByRole("dialog", { name: "시스템 설정" });
+  const manage = settings.frameLocator('iframe[title="증권사 키 금고"]');
   await expect(manage.getByRole("button", { name: "삭제" })).toHaveCount(2);
+  await expect(settings.getByTestId("vault-frame-wrap")).not.toHaveClass(/pointer-events-none/);
+  await expect(manage.getByRole("button", { name: "삭제" }).last()).toBeVisible();
   await manage.getByRole("button", { name: "삭제" }).last().click();
+  await expect(manage.getByText("키를 지웠습니다", { exact: false })).toBeVisible();
   await page.getByRole("dialog", { name: "시스템 설정" }).getByRole("button", { name: "닫기" }).click();
   await expect(chip).toHaveText("실시간 · 계좌 1개 · 198×1");
 });

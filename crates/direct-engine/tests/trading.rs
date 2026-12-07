@@ -97,14 +97,24 @@ struct Rig {
 impl Rig {
     fn live() -> Rig {
         let mut rig = Rig { engine: Engine::new(0), now: 1_000 };
+        rig.connect();
+        rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
+        rig
+    }
+
+    fn connect(&mut self) {
+        let rig = self;
         let issued = rig.command(Command::AddKey { id: key_id(), key: BrokerKey { broker: Broker::Kiwoom, label: "키".to_owned(), app_key: SecretText::new("APPKEY-1".to_owned()), app_secret: SecretText::new("APPSECRET-1".to_owned()), hts_id: None, account_no: Some(account()) } });
         let call = calls(&issued)[0].id;
         rig.reply(call, answer(TOKEN_BODY));
         rig.send(Input::WsOpened { key: key_id() });
         rig.send(Input::WsFrame { key: key_id(), text: LOGIN_OK.to_owned() });
         rig.send(Input::WsFrame { key: key_id(), text: REG_OK.to_owned() });
-        rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
-        rig
+    }
+
+    fn reopen(&mut self) {
+        self.command(Command::RemoveKey { id: key_id() });
+        self.connect();
     }
 
     fn send(&mut self, input: Input) -> Vec<Output> {
@@ -197,6 +207,95 @@ fn a_cancel_first_reads_the_open_orders_for_the_route_then_cancels_the_whole_rem
     assert_eq!(body, serde_json::json!({"dmst_stex_tp": "NXT", "orig_ord_no": "0000123", "stk_cd": "005930", "cncl_qty": "3"}));
     let done = rig.reply(sent[0].id, answer(ACK_BODY));
     assert_eq!(results(&done, &idem("c")), vec![accepted("0000999")]);
+}
+
+#[test]
+fn a_lookup_answer_for_a_key_removed_and_added_again_never_sends_the_change() {
+    let mut rig = Rig::live();
+    let lookup = rig.order("c", cancel("0000123", None));
+    let lookup_id = calls(&lookup)[0].id;
+    rig.reopen();
+    let late = rig.reply(lookup_id, answer(&open_page(&[open_row("0000123", 5, 3, "2")])));
+    assert!(calls(&late).is_empty());
+    assert_eq!(results(&late, &idem("c")), vec![refused(GatewayErrorCode::NotConnected)]);
+}
+
+#[test]
+fn a_rate_reply_for_a_key_removed_and_added_again_is_not_sent_again_but_an_acknowledgement_is_still_recorded() {
+    let limited = HttpResult::Answered { status: 429, body: r#"{"return_code":5,"return_msg":"허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=5, API ID=kt10003]"}"#.to_owned(), next_key: None };
+    for (reply, wanted) in [(limited, refused(GatewayErrorCode::NotConnected)), (answer(ACK_BODY), accepted("0000999"))] {
+        let mut rig = Rig::live();
+        let lookup = rig.order("c", cancel("0000123", None));
+        let sent = rig.reply(calls(&lookup)[0].id, answer(&open_page(&[open_row("0000123", 5, 3, "2")])));
+        let sent_id = calls(&sent)[0].id;
+        rig.reopen();
+        let late = rig.reply(sent_id, reply);
+        assert!(calls(&late).is_empty());
+        assert_eq!(results(&late, &idem("c")), vec![wanted]);
+        rig.now += 5_000;
+        assert!(calls(&rig.send(Input::Tick)).iter().all(|call| call.path != "/api/dostk/ordr"));
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum SessionBreak {
+    Relock,
+    Disable,
+    Block,
+    Halt,
+}
+
+impl Rig {
+    fn break_and_restore(&mut self, how: SessionBreak) {
+        let issued = match how {
+            SessionBreak::Relock => return self.reopen(),
+            SessionBreak::Disable => {
+                self.command(Command::SetKeyDisabled { id: key_id(), disabled: true });
+                self.command(Command::SetKeyDisabled { id: key_id(), disabled: false })
+            }
+            SessionBreak::Block => {
+                self.command(Command::TokenRejected { id: key_id() });
+                self.command(Command::RetryKey { id: key_id() })
+            }
+            SessionBreak::Halt => {
+                self.command(Command::IpRejected { id: key_id() });
+                self.command(Command::Reconnect)
+            }
+        };
+        self.reply(calls(&issued)[0].id, answer(TOKEN_BODY));
+        self.send(Input::WsOpened { key: key_id() });
+        self.send(Input::WsFrame { key: key_id(), text: LOGIN_OK.to_owned() });
+        self.send(Input::WsFrame { key: key_id(), text: REG_OK.to_owned() });
+    }
+}
+
+#[test]
+fn an_auth_refusal_of_a_request_from_an_earlier_session_leaves_the_restored_key_alone() {
+    let bad_token = r#"{"return_code":3,"return_msg":"인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}"#;
+    let bad_ip = r#"{"return_code":3,"return_msg":"지정단말기 인증에 실패했습니다[8050:지정단말기 인증실패]"}"#;
+    for how in [SessionBreak::Relock, SessionBreak::Disable, SessionBreak::Block, SessionBreak::Halt] {
+        for (body, code) in [(bad_token, GatewayErrorCode::TokenInvalid), (bad_ip, GatewayErrorCode::AuthBlocked)] {
+            for change_already_sent in [false, true] {
+                let case = format!("{how:?} {code:?} sent={change_already_sent}");
+                let mut rig = Rig::live();
+                let lookup = rig.order("c", cancel("0000123", None));
+                let mut stale = calls(&lookup)[0].id;
+                if change_already_sent {
+                    let sent = rig.reply(stale, answer(&open_page(&[open_row("0000123", 5, 3, "2")])));
+                    stale = calls(&sent)[0].id;
+                }
+                rig.break_and_restore(how);
+                let late = rig.reply(stale, answer(body));
+                assert!(!late.iter().any(|output| matches!(output, Output::WsClose { .. })), "{case}: {late:?}");
+                assert!(!events(&late).iter().any(|event| matches!(event, EngineEvent::Key { .. } | EngineEvent::Session { .. })), "{case}: {late:?}");
+                assert_eq!(results(&late, &idem("c")), vec![refused(code)], "{case}");
+                let placed = rig.order("p", place(1));
+                assert_eq!(calls(&placed).len(), 1, "{case}: {placed:?}");
+                let done = rig.reply(calls(&placed)[0].id, answer(ACK_BODY));
+                assert_eq!(results(&done, &idem("p")), vec![accepted("0000999")], "{case}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -455,6 +554,19 @@ fn unmarked(entries: &[(&str, OrderCommand)], announce: bool) -> Command {
 
 fn unknown_pending(outputs: &[Output], key: &IdempotencyKey) -> bool {
     matches!(results(outputs, key).first(), Some(GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::UnknownPending, .. } }))
+}
+
+#[test]
+fn an_unmarked_order_that_expired_leaves_no_mark_that_would_restart_its_probe_on_every_sync() {
+    let mut rig = Rig::live();
+    rig.command(unmarked(&[("aged", place(1))], false));
+    rig.now += 86_400_000 + 1_000;
+    rig.send(Input::Tick);
+    let marked = || Command::SyncOrders { orders: vec![RevivedOrder { key: idem("aged"), command: place(1), at_ms: 86_401_000, send_started: true }], claimed: Vec::new(), announce: false };
+    let held_again = rig.command(marked());
+    assert_eq!(events(&held_again), vec![&EngineEvent::OrderUnresolved { key: idem("aged") }]);
+    let same_again = rig.command(marked());
+    assert!(events(&same_again).is_empty());
 }
 
 #[test]

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 
 use domain::{AuditStatus, KstDate, KstTime, ListingRow, Market, Ohlcv, Period, Price, StockCode, Symbol, SymbolInfo, SymbolKind, TimeOfDay, Venue, Volume};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::api::InvestorUnit;
@@ -699,19 +699,19 @@ impl DayPage for StockInvestorDaysResponse {
                 change_rate_bp: optional_field("changeRateBp", "flu_rt", &r.flu_rt, signed_i32)?,
                 volume: optional_field("volume", "acc_trde_qty", &r.acc_trde_qty, unsigned)?,
                 turnover_million_won: optional_field("turnoverMillionWon", "acc_trde_prica", &r.acc_trde_prica, unsigned)?,
-                individual: field("individual", "ind_invsr", &r.ind_invsr, signed_quantity)?,
-                foreign: field("foreign", "frgnr_invsr", &r.frgnr_invsr, signed_quantity)?,
-                institution: field("institution", "orgn", &r.orgn, signed_quantity)?,
-                financial_investment: field("financialInvestment", "fnnc_invt", &r.fnnc_invt, signed_quantity)?,
-                insurance: field("insurance", "insrnc", &r.insrnc, signed_quantity)?,
-                investment_trust: field("investmentTrust", "invtrt", &r.invtrt, signed_quantity)?,
-                other_financial: field("otherFinancial", "etc_fnnc", &r.etc_fnnc, signed_quantity)?,
-                bank: field("bank", "bank", &r.bank, signed_quantity)?,
-                pension_fund: field("pensionFund", "penfnd_etc", &r.penfnd_etc, signed_quantity)?,
-                private_fund: field("privateFund", "samo_fund", &r.samo_fund, signed_quantity)?,
-                government: field("government", "natn", &r.natn, signed_quantity)?,
-                other_corporation: field("otherCorporation", "etc_corp", &r.etc_corp, signed_quantity)?,
-                domestic_foreign: optional_field("domesticForeign", "natfor", &r.natfor, signed_quantity)?,
+                individual: field("individual", "ind_invsr", &r.ind_invsr, signed)?,
+                foreign: field("foreign", "frgnr_invsr", &r.frgnr_invsr, signed)?,
+                institution: field("institution", "orgn", &r.orgn, signed)?,
+                financial_investment: field("financialInvestment", "fnnc_invt", &r.fnnc_invt, signed)?,
+                insurance: field("insurance", "insrnc", &r.insrnc, signed)?,
+                investment_trust: field("investmentTrust", "invtrt", &r.invtrt, signed)?,
+                other_financial: field("otherFinancial", "etc_fnnc", &r.etc_fnnc, signed)?,
+                bank: field("bank", "bank", &r.bank, signed)?,
+                pension_fund: field("pensionFund", "penfnd_etc", &r.penfnd_etc, signed)?,
+                private_fund: field("privateFund", "samo_fund", &r.samo_fund, signed)?,
+                government: field("government", "natn", &r.natn, signed)?,
+                other_corporation: field("otherCorporation", "etc_corp", &r.etc_corp, signed)?,
+                domestic_foreign: optional_field("domesticForeign", "natfor", &r.natfor, signed)?,
             })
         })
     }
@@ -747,10 +747,10 @@ impl DayPage for StockProgramDailyResponse {
                 volume: field("volume", "trde_qty", &r.trde_qty, unsigned)?,
                 sell_amount_million_won: field("sellAmountMillionWon", "prm_sell_amt", &r.prm_sell_amt, unsigned)?,
                 buy_amount_million_won: field("buyAmountMillionWon", "prm_buy_amt", &r.prm_buy_amt, unsigned)?,
-                net_buy_amount_million_won: field("netBuyAmountMillionWon", "prm_netprps_amt", &r.prm_netprps_amt, signed_quantity)?,
+                net_buy_amount_million_won: field("netBuyAmountMillionWon", "prm_netprps_amt", &r.prm_netprps_amt, signed)?,
                 sell_qty: field("sellQty", "prm_sell_qty", &r.prm_sell_qty, unsigned)?,
                 buy_qty: field("buyQty", "prm_buy_qty", &r.prm_buy_qty, unsigned)?,
-                net_buy_qty: field("netBuyQty", "prm_netprps_qty", &r.prm_netprps_qty, signed_quantity)?,
+                net_buy_qty: field("netBuyQty", "prm_netprps_qty", &r.prm_netprps_qty, signed)?,
             })
         })
     }
@@ -776,7 +776,13 @@ impl TryFrom<std::collections::HashMap<String, Value>> for StockOrderBookRespons
     type Error = WireError;
 
     fn try_from(fields: std::collections::HashMap<String, Value>) -> Result<Self, WireError> {
-        let text = |name: &str| match fields.get(name) {
+        Self::read(|name| fields.get(name))
+    }
+}
+
+impl StockOrderBookResponse {
+    pub fn read<'a>(field: impl Fn(&str) -> Option<&'a Value>) -> Result<Self, WireError> {
+        let text = |name: &str| match field(name) {
             Some(Value::String(s)) => Ok(s.as_str()),
             Some(other) => Err(WireError(format!("{name}가 문자열이 아닙니다: {other}"))),
             None => Err(WireError(format!("{name}가 없습니다"))),
@@ -793,7 +799,7 @@ impl TryFrom<std::collections::HashMap<String, Value>> for StockOrderBookRespons
             }
             Ok(levels)
         };
-        let optional_unsigned = |name: &str| fields.get(name).and_then(Value::as_str).and_then(|s| optional(s, unsigned).ok().flatten());
+        let optional_unsigned = |name: &str| field(name).and_then(Value::as_str).and_then(|s| optional(s, unsigned).ok().flatten());
         let expected = optional_unsigned("exp_cntr_pric")
             .filter(|price| *price > 0)
             .map(|price| api::FeedExpected { price: price as f64, qty: optional_unsigned("exp_cntr_qty").unwrap_or(0) });
@@ -822,21 +828,15 @@ fn clock_text(s: &str) -> Result<String, WireError> {
     }
 }
 
-/// 부호 붙은 정수. `+`와 `-`가 겹쳐 와도 앞의 부호만 방향으로 읽는다.
-fn signed_quantity(s: &str) -> Result<i64, WireError> {
-    let magnitude = i64::try_from(unsigned(s)?).map_err(|_| WireError(format!("값이 너무 큽니다: {s:?}")))?;
-    Ok(if s.trim().starts_with('-') { -magnitude } else { magnitude })
-}
-
 fn signed_i32(s: &str) -> Result<i32, WireError> {
-    i32::try_from(signed_quantity(s)?).map_err(|_| WireError(format!("값이 너무 큽니다: {s:?}")))
+    i32::try_from(signed(s)?).map_err(|_| WireError(format!("값이 너무 큽니다: {s:?}")))
 }
 
 const WON_PER_MILLION: i64 = 1_000_000;
 
 /// 백만원 단위 금액을 원으로. 부호는 방향이다.
 fn million_won(s: &str) -> Result<i64, WireError> {
-    signed_quantity(s)?.checked_mul(WON_PER_MILLION).ok_or_else(|| WireError(format!("금액이 너무 큽니다: {s:?}")))
+    signed(s)?.checked_mul(WON_PER_MILLION).ok_or_else(|| WireError(format!("금액이 너무 큽니다: {s:?}")))
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -881,7 +881,7 @@ impl StockTradesResponse {
                 "NXT" => Some(api::Venue::Nxt),
                 _ => None,
             };
-            Ok(api::TradePrint { time: clock_text(r.tm.trim())?, price: unsigned(&r.cur_prc)?, quantity: signed_quantity(&r.cntr_trde_qty)?, exchange })
+            Ok(api::TradePrint { time: clock_text(r.tm.trim())?, price: unsigned(&r.cur_prc)?, quantity: signed(&r.cntr_trde_qty)?, exchange })
         }, "ka10003")
     }
 }
@@ -912,7 +912,7 @@ impl StockProgramTradesResponse {
                 price: optional(&r.cur_prc, unsigned)?,
                 sell_quantity: unsigned(&r.prm_sell_qty)?,
                 buy_quantity: unsigned(&r.prm_buy_qty)?,
-                net_quantity: signed_quantity(&r.prm_netprps_qty)?,
+                net_quantity: signed(&r.prm_netprps_qty)?,
                 sell_amount: million_won(&r.prm_sell_amt)?.abs(),
                 buy_amount: million_won(&r.prm_buy_amt)?.abs(),
                 net_amount: million_won(&r.prm_netprps_amt)?,
@@ -941,7 +941,7 @@ fn rank_count(s: &str) -> Result<u64, WireError> {
 }
 
 fn rank_signed(s: &str) -> Result<i64, WireError> {
-    signed_quantity(&without_commas(s))
+    signed(&without_commas(s))
 }
 
 fn rank_rate(s: &str) -> Result<f64, WireError> {
@@ -1792,7 +1792,7 @@ fn unknown_keys<'a>(extras: impl IntoIterator<Item = &'a BTreeMap<String, Value>
     extras.into_iter().flat_map(|extra| extra.keys().cloned()).collect()
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeGroupsResponse {
     thema_grp: Vec<ThemeGroupWireRow>,
@@ -1800,7 +1800,7 @@ pub struct ThemeGroupsResponse {
     extra: BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct ThemeGroupWireRow {
     thema_grp_cd: String,
@@ -1856,7 +1856,7 @@ impl ThemeGroupsResponse {
     }
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeMembersResponse {
     flu_rt: String,
@@ -1866,7 +1866,7 @@ pub struct ThemeMembersResponse {
     extra: BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct ThemeMemberWireRow {
     stk_cd: String,

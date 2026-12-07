@@ -182,6 +182,52 @@ describe("planWatchColumns", () => {
     });
     expect(micro2.count).toBe(2);
     expect(micro2.narrowed).toBe(false);
+
+    const microGrouped2 = planWatchColumns({
+      width: 385,
+      choice: 2,
+      chosen: FULL_COLUMNS,
+      rowFontPx: 11,
+      edgePx: 6,
+      grouped: true,
+      variant: "desktop",
+    });
+    expect(microGrouped2.count).toBe(1);
+    expect(microGrouped2.narrowed).toBe(true);
+
+    const microGroupedAuto = planWatchColumns({
+      width: 529,
+      choice: "auto",
+      chosen: FULL_COLUMNS,
+      rowFontPx: 11,
+      edgePx: 6,
+      grouped: true,
+      variant: "desktop",
+    });
+    expect(microGroupedAuto.count).toBe(1);
+
+    const ultraGrouped2 = planWatchColumns({
+      width: 393,
+      choice: 2,
+      chosen: FULL_COLUMNS,
+      rowFontPx: 12,
+      edgePx: 8,
+      grouped: true,
+      variant: "desktop",
+    });
+    expect(ultraGrouped2.count).toBe(1);
+    expect(ultraGrouped2.narrowed).toBe(true);
+
+    const ultraGroupedAuto = planWatchColumns({
+      width: 537,
+      choice: "auto",
+      chosen: FULL_COLUMNS,
+      rowFontPx: 12,
+      edgePx: 8,
+      grouped: true,
+      variant: "desktop",
+    });
+    expect(ultraGroupedAuto.count).toBe(1);
   });
 });
 

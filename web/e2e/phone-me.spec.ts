@@ -457,8 +457,7 @@ test("공개 모드에서는 계좌 요청이 0건이고 중립 빈 화면과 �
   await mePane.getByRole("tab", { name: "일지", exact: true }).click();
   await expect(mePane.getByTestId("phone-me-journal-section")).toContainText("이 기기에서는 일지를 볼 수 없습니다");
 
-  await mePane.getByRole("tab", { name: "모으기", exact: true }).click();
-  await expect(mePane.getByTestId("phone-me-accumulate-section")).toContainText("이 기기에서는 모으기를 볼 수 없습니다");
+  await expect(mePane.getByRole("tab", { name: "모으기", exact: true })).toHaveCount(0);
 
   expect(tradingRequests).toBe(0);
   expect(ordersRequests).toBe(0);

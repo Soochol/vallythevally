@@ -1,7 +1,7 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { EngineAppCommand } from "../../vault/protocol";
 import type { DeviceSigner } from "../ticket";
-import { claimSigningInput, fingerprintHex, KEY_OWNER_BEAT_MS, KEY_OWNER_HOLDER_STORAGE, KEY_OWNER_LOCK, KEY_OWNER_RETRY_MS, KeyOwnerCoordinator, type KeyOwner, type OwnerChannel, type OwnerDetail, type OwnerLocks, type OwnerRequest } from "./keyOwner";
+import { browserKeyOwnerDeps, claimSigningInput, fingerprintHex, KEY_OWNER_BEAT_MS, KEY_OWNER_HOLDER_STORAGE, KEY_OWNER_LOCK, KEY_OWNER_RETRY_MS, KeyOwnerCoordinator, type KeyOwner, type OwnerChannel, type OwnerDetail, type OwnerLocks, type OwnerRequest } from "./keyOwner";
 
 const ID = "A".repeat(43);
 const LISTING = { id: ID, broker: "kiwoom" as const, alias: "주계좌" };
@@ -25,6 +25,7 @@ class Rig {
   lockRelease: (() => void)[] = [];
   signed: string[] = [];
   withLocks = true;
+  orderReads = 0;
   posted: OwnerRequest[] = [];
   handlers: ((request: OwnerRequest) => void)[] = [];
 
@@ -76,6 +77,8 @@ class Rig {
       },
       { command: (command) => this.commands.push(command) },
       (id, owner, detail) => this.reports.push([id, owner, detail]),
+      undefined,
+      () => void (this.orderReads += 1),
     );
     return coordinator;
   }
@@ -143,6 +146,22 @@ describe("키 주인 claim", () => {
     expect(rig.storage.get(KEY_OWNER_HOLDER_STORAGE)).toBe("ab".repeat(16));
     rig.storage.set(KEY_OWNER_HOLDER_STORAGE, "c".repeat(32));
     expect(rig.make().holder).toBe("c".repeat(32));
+  });
+
+  test("저장소를 읽는 것부터 막힌 브라우저에서도 holder를 만들어 쓴다", () => {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => {
+      throw new DOMException("denied", "SecurityError");
+    } });
+    vi.stubGlobal("BroadcastChannel", undefined);
+    try {
+      const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(new Rig().signer), { command: () => undefined }, () => undefined);
+      const holder = owner.holder;
+      expect(holder).toMatch(/^[0-9a-f]{32}$/);
+      expect(owner.holder).toBe(holder);
+    } finally {
+      Reflect.deleteProperty(globalThis, "localStorage");
+      vi.unstubAllGlobals();
+    }
   });
 
   test("409 key_in_use면 owned:false를 알리고 자리·시각을 함께 보고한다", async () => {
@@ -422,5 +441,50 @@ describe("키 주인 가져오기와 쓰지 않기", () => {
     owner.keys([{ ...LISTING, disabled: false }]);
     await flush();
     expect(rig.paths()).toEqual(["claim"]);
+  });
+});
+
+describe("F95 다른 곳이 쥔 키만 있는 브라우저의 장부 읽기", () => {
+  const watching = async (rig: Rig) => {
+    const owner = rig.make();
+    owner.start();
+    await rig.grantLock();
+    owner.engineState("ready");
+    owner.keys([LISTING]);
+    await flush();
+    return owner;
+  };
+
+  test.each([
+    ["claim이 key_in_use", [json(409, { code: "key_in_use", place: "app", sinceMs: 5 })]],
+    ["beat가 taken_over", [json(200, { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 }), json(409, { code: "taken_over" })]],
+  ])("%s로 끝나도 박동 주기마다 장부를 읽고, 가져오면 박동으로 돌아간다", async (_, answers) => {
+    const rig = new Rig();
+    for (const answer of answers) rig.answers.push(() => answer);
+    const owner = await watching(rig);
+    if (answers.length > 1) await rig.advance(KEY_OWNER_BEAT_MS);
+    rig.calls.length = 0;
+    const before = rig.orderReads;
+    await rig.advance(KEY_OWNER_BEAT_MS);
+    await rig.advance(KEY_OWNER_BEAT_MS);
+    expect(rig.orderReads - before).toBe(2);
+    expect(rig.calls).toEqual([]);
+    await owner.takeover(ID);
+    rig.calls.length = 0;
+    const read = rig.orderReads;
+    await rig.advance(KEY_OWNER_BEAT_MS);
+    expect(rig.paths()).toEqual(["beat"]);
+    expect(rig.orderReads).toBe(read);
+  });
+
+  test("다른 곳이 쥔 키가 목록에서 빠지면 읽기를 멈춘다", async () => {
+    const rig = new Rig();
+    rig.answers.push(() => json(409, { code: "key_in_use" }));
+    const owner = await watching(rig);
+    owner.keys([]);
+    await flush();
+    const before = rig.orderReads;
+    await rig.advance(KEY_OWNER_BEAT_MS * 3);
+    expect(rig.orderReads).toBe(before);
   });
 });

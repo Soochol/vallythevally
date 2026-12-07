@@ -456,6 +456,25 @@ async fn frames_queued_before_a_link_down_are_delivered_before_it() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_backlog_larger_than_one_batch_is_delivered_whole_before_the_link_down() {
+    let dir = tempdir().unwrap();
+    let (feed, worker, stats) = start(dir.path());
+    let mut client = connected_client(dir.path(), &stats).await;
+    feed.on_link(BASE_MS + 1, true);
+    read_records(&mut client, 1).await;
+
+    for number in 0..1_200 {
+        feed.offer_frame(BASE_MS + 10 + number as i64, &frame(number));
+    }
+    feed.on_link(BASE_MS + 5_000, false);
+    let records = read_records(&mut client, 1_201).await;
+    assert_eq!(stats.snapshot().dropped, 0);
+    assert_eq!(records.iter().position(|record| record.kind == RecordKind::LinkDown), Some(1_200));
+    drop(feed);
+    worker.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn a_link_down_lands_between_frames_queued_before_and_after_it() {
     let dir = tempdir().unwrap();
     let (feed, worker, stats) = start(dir.path());

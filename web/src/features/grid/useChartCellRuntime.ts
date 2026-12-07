@@ -19,7 +19,7 @@ import { useSymbolVi } from "../../stores/symbolVi";
 import { useTickReplayStore } from "../../stores/tickReplay";
 import { replayPointScheduler } from "../book-replay/pointScheduler";
 import { useBookReplayEnabled } from "../book-replay/useBookReplay";
-import { beforeConnect, NOT_CONNECTED_FALLBACK } from "../status/beforeConnect";
+import { NOT_CONNECTED_FALLBACK, useBeforeConnect } from "../status/beforeConnect";
 import { openSystemSettings } from "../system-settings/open";
 import { useTickReplayMatch } from "../tick-replay/scope";
 import { type CellAction, cellErrorView, keptBarsView, olderErrorView } from "./cellError";
@@ -132,9 +132,9 @@ export function useChartCellRuntime({
   }, [theme, ctl]);
 
   const link = useKiwoomLinkStore((s) => s.status);
-  const broker = useKiwoomLinkStore((s) => s.source?.broker ?? null);
+  const guide = useBeforeConnect();
   const refusedBeforeConnect = status.kind === "error" && status.error.reason === "not_connected";
-  const notice = beforeConnect(link, broker) ?? (refusedBeforeConnect && link === null ? NOT_CONNECTED_FALLBACK : null);
+  const notice = guide ?? (refusedBeforeConnect && link === null ? NOT_CONNECTED_FALLBACK : null);
   const connected = link?.state === "connected";
   const failedRef = useRef(false);
   failedRef.current = status.kind === "error" || (status.kind === "ready" && Boolean(status.refreshError));

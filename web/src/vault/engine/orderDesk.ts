@@ -5,14 +5,13 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
-import { advanceView, type EngineView } from "../../features/order/orderStage";
-import { ORDER_UNSENT_TEXT } from "../../features/order/unresolvedText";
 import type { VaultFailure } from "../protocol";
 import type { OrderAudit } from "./orderAudit";
 import { INTENT_TIMEOUT_MS, LEDGER_POLL_MS, RESEND_WAIT_MAX_MS, SEND_DEADLINE_MS } from "./orderBudget";
 import { accountRefOfTarget, engineSyncOf, OrderLedgerCache } from "./orderLedger";
 import { OrderReporter, type ReportEnd } from "./orderReporter";
 import type { OrderSwitchStorage } from "./orderSwitch";
+import { advanceView, ORDER_UNSENT_TEXT, type EngineView } from "./orderView";
 import type { OrderTiming } from "./portProtocol";
 import type { DeskEvent, EngineOrderEvent, EngineOrderWire } from "./types";
 
@@ -46,6 +45,7 @@ interface Flight<TPort extends OrderTarget> {
   readonly accountRef: string;
   readonly deadlineMs: number;
   readonly waiters: Waiter<TPort>[];
+  readonly alreadyOpen: boolean;
   stage: "claimed" | "sent";
   aborted: boolean;
   marked: boolean;
@@ -58,9 +58,11 @@ export const failure = (code: GatewayErrorCode, manualActionRequired = false): G
 
 const NOT_SENT: OrderAuditResult = { result: "refused", code: "not_connected" };
 
-export function auditResultOf(outcome: GatewayOutcome): OrderAuditResult {
+export function auditResultOf(outcome: GatewayOutcome, command: OrderCommand | null): OrderAuditResult {
   if (outcome.status === "ok") return outcome.reply.type === "order_accepted" ? { result: "accepted", orderNo: outcome.reply.orderNo } : { result: "duplicate" };
-  return outcome.error.code === "unknown" && outcome.error.manualActionRequired ? { result: "unknown" } : { result: "refused", code: outcome.error.code };
+  const { code, manualActionRequired } = outcome.error;
+  const refusedPlace = !manualActionRequired && command?.type === "place";
+  return code === "unknown" && !refusedPlace ? { result: "unknown" } : { result: "refused", code };
 }
 
 export function duplicateOutcomeOf(result: OrderAuditResult | null): GatewayOutcome {
@@ -90,7 +92,6 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private rereading = false;
   private readRetry: unknown = null;
   private readonly ledger = new OrderLedgerCache();
-  private announceDue = false;
   private readonly views = new Map<string, EngineView>();
   private readonly flights = new Map<string, Flight<TPort>>();
   private readonly abandoned = new Set<string>();
@@ -164,8 +165,9 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     for (const flight of [...this.flights.values()]) {
       flight.aborted = true;
       this.flights.delete(flight.key);
-      if (flight.stage === "claimed") this.abandoned.add(flight.key);
+      if (flight.stage === "claimed" && !flight.alreadyOpen) this.abandoned.add(flight.key);
       if (flight.marked) this.answerWaiters(flight, failure("unknown", true));
+      else if (flight.stage === "sent" && flight.command.type !== "place") this.answerWaiters(flight, failure("unknown"));
       else if (flight.stage === "sent") this.answerWaiters(flight, failure("not_connected"), ORDER_UNSENT_TEXT);
       else this.answerWaiters(flight, failure("not_connected"));
     }
@@ -198,6 +200,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       accountRef: accountRefOfTarget(order.command.target),
       deadlineMs: arrivedMs + SEND_DEADLINE_MS,
       waiters: [{ port, id }],
+      alreadyOpen: this.openRow(key) !== undefined,
       stage: "claimed",
       aborted: false,
       marked: false,
@@ -211,6 +214,8 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   async setSwitch(port: TPort, id: number, signed: SignedOrderSwitch): Promise<void> {
     if (!this.running) return this.fail(port, id, "unsupported");
     const epoch = this.epoch;
+    if (this.switchLoad !== null) await this.switchLoad;
+    if (this.epoch !== epoch) return this.fail(port, id, "unsupported");
     const audited = await this.deps.audit.switchChanged(signed);
     if (this.epoch !== epoch) return this.fail(port, id, "unsupported");
     if (signed.enabled && !audited) return this.fail(port, id, "rejected");
@@ -253,22 +258,31 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   }
 
   private async claim(flight: Flight<TPort>, order: SignedOrder): Promise<void> {
+    await this.sendIntent(flight, order);
+    if (flight.aborted && this.abandoned.delete(flight.key)) this.syncEngine(false);
+  }
+
+  private async sendIntent(flight: Flight<TPort>, order: SignedOrder): Promise<void> {
     const { key } = flight;
     if (this.switchLoad !== null) await this.switchLoad;
-    if (flight.aborted) return void this.abandoned.delete(key);
+    if (flight.aborted) return;
     if (!this.switchOn) {
       this.flights.delete(key);
       return this.answerWaiters(flight, failure("order_switch_off"));
     }
     const settling = this.reporter.settling(flight.accountRef);
     if (settling !== null) await this.within(settling, INTENT_TIMEOUT_MS);
-    if (flight.aborted) return void this.abandoned.delete(key);
+    if (flight.aborted) return;
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditStart = this.deps.epochNow();
     const verdict = await this.deps.audit.intent({ order, origin: "web" });
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditEnd = this.deps.epochNow();
     if (flight.aborted) {
       if (verdict.kind === "recorded" || verdict.kind === "unreachable") this.reporter.report(key, flight.accountRef, NOT_SENT);
-      this.abandoned.delete(key);
+      else {
+        const released = this.abandoned.delete(key);
+        const synced = verdict.ledger !== null && this.applyLedger(verdict.ledger);
+        if (released && !synced) this.syncEngine(false);
+      }
       return;
     }
     switch (verdict.kind) {
@@ -320,14 +334,19 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       if (unsent) this.answerWaiters(flight, failure("not_connected"), ORDER_UNSENT_TEXT);
       else this.answerWaiters(flight, outcome, flight.text);
     }
-    const result = unsent ? NOT_SENT : auditResultOf(outcome);
-    this.reporter.report(key, this.accountOf(key, flight?.command ?? null), result);
-    if (isManualUnknown(outcome)) return this.setView(key, "probing");
-    this.setView(key, result.result === "accepted" ? "accepted" : "decided");
+    const command = flight?.command ?? this.openRow(key)?.command ?? null;
+    const result = unsent ? NOT_SENT : auditResultOf(outcome, command);
+    this.reporter.report(key, this.accountOf(key, command), result);
+    if (!isManualUnknown(outcome)) return this.setView(key, result.result === "accepted" ? "accepted" : "decided");
+    if (!this.views.has(key)) this.setView(key, "probing");
+  }
+
+  private openRow(key: string): OrderLedgerSnapshot["open"][number] | undefined {
+    return this.ledger.snapshot?.open.find((row) => row.idempotencyKey === key);
   }
 
   private accountOf(key: string, command: OrderCommand | null): string {
-    const known = command ?? this.ledger.snapshot?.open.find((row) => row.idempotencyKey === key)?.command ?? null;
+    const known = command ?? this.openRow(key)?.command ?? null;
     return known === null ? "" : accountRefOfTarget(known.target);
   }
 
@@ -346,22 +365,21 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     if (end.ledger !== null) this.applyLedger(end.ledger);
   }
 
-  private applyLedger(snapshot: OrderLedgerSnapshot): void {
+  private applyLedger(snapshot: OrderLedgerSnapshot, announce = false): boolean {
     if (!this.ledger.apply(snapshot)) {
-      if (this.announceDue) this.syncEngine();
-      return;
+      if (announce) this.syncEngine(announce);
+      return announce;
     }
     const open = new Set(snapshot.open.map((row) => row.idempotencyKey));
     for (const key of [...this.views.keys()]) if (!open.has(key) && !this.flights.has(key)) this.views.delete(key);
     this.deps.broadcast({ type: "order_ledger", ledger: snapshot });
-    this.syncEngine();
+    this.syncEngine(announce);
+    return true;
   }
 
-  private syncEngine(): void {
+  private syncEngine(announce: boolean): void {
     const snapshot = this.ledger.snapshot;
     if (!this.running || snapshot === null) return;
-    const announce = this.announceDue;
-    this.announceDue = false;
     const sync = engineSyncOf(snapshot, (key) => this.flights.has(key) || this.abandoned.has(key) || this.reporter.settles(key));
     this.deps.send(announce ? { type: "sync_orders", orders: sync.orders, claimed: sync.claimed, announce } : { type: "sync_orders", orders: sync.orders, claimed: sync.claimed });
   }
@@ -377,8 +395,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       const view = await this.deps.audit.ledger();
       if (this.epoch !== epoch) return;
       if (view === null) return this.retryRead();
-      this.announceDue = true;
-      this.applyLedger({ version: view.version, open: view.open, claimed: view.claimed });
+      this.applyLedger({ version: view.version, open: view.open, claimed: view.claimed }, true);
     })().finally(() => {
       if (this.reading !== run) return;
       this.reading = null;
