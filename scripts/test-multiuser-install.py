@@ -72,7 +72,7 @@ class MultiuserInstallTest(unittest.TestCase):
         shutil.copy(DEPLOY / "multiuser-install", self.root / "deploy" / "multiuser-install")
         release = self.root / "target" / "release"
         release.mkdir(parents=True)
-        for name in ("tikk-api", "feed-hub", "broker-gw"):
+        for name in ("tikk-api", "tikk-api-restore", "tikk-api-migrate", "feed-hub", "broker-gw"):
             stub(release, name, "exit 0\n")
         (self.root / "web" / "dist").mkdir(parents=True)
         (self.root / "web" / "dist" / "index.html").write_text(INDEX)
@@ -222,6 +222,66 @@ class MultiuserInstallTest(unittest.TestCase):
         full.update({"HOME": self.temp.name, "PATH": f"{self.stubs}:{full['PATH']}", "TIKK_WEB_DIR": str(self.web_dir), "TIKK_PUBLIC_HOST": "tikk.test", "TIKK_RESTART_WAIT": "2", "TIKK_CADDY_WAIT": "2"})
         full.update(env)
         return subprocess.run([str(self.root / "deploy" / "multiuser-install")], cwd="/", env=full, capture_output=True, text=True, timeout=60)
+
+    def user_units(self, installed):
+        units = Path(self.temp.name) / "units"
+        units.mkdir()
+        source = self.root / "deploy" / "systemd"
+        source.mkdir()
+        for name in ("tikk-backup.service", "tikk-backup.timer", "tikk-litestream.service", "tikk-watch.service", "tikk-watch.timer", "tikk-watch-alert@.service", "tikk-watch-onfailure.conf"):
+            shutil.copy(DEPLOY / "systemd" / name, source / name)
+        for name in installed:
+            (units / name).write_text("old\n")
+        return units
+
+    def test_installed_user_units_follow_the_repository_and_missing_ones_stay_missing(self):
+        units = self.user_units(["tikk-backup.service"])
+        result = self.install(VALLY_SYSTEMD_USER_DIR=str(units))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((units / "tikk-backup.service").read_text(), (DEPLOY / "systemd" / "tikk-backup.service").read_text())
+        self.assertEqual([path.name for path in units.iterdir()], ["tikk-backup.service"])
+        self.assertIn("systemctl --user daemon-reload", self.calls.read_text().splitlines())
+
+    def test_unchanged_installed_user_units_do_not_trigger_daemon_reload(self):
+        units = self.user_units(["tikk-backup.service"])
+        self.assertEqual(self.install(VALLY_SYSTEMD_USER_DIR=str(units)).returncode, 0)
+        self.calls.unlink(missing_ok=True)
+        result = self.install(VALLY_SYSTEMD_USER_DIR=str(units))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("systemctl --user daemon-reload", self.calls.read_text().splitlines())
+
+    def test_host_without_installed_user_units_is_not_reloaded(self):
+        units = self.user_units([])
+        result = self.install(VALLY_SYSTEMD_USER_DIR=str(units))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = self.calls.read_text().splitlines()
+        self.assertNotIn("systemctl --user daemon-reload", calls)
+        self.assertNotIn("systemctl --user try-restart tikk-litestream.service", calls)
+
+    def test_installed_replication_restarts_and_failure_dropins_follow_the_repository(self):
+        units = self.user_units(["tikk-litestream.service", "tikk-watch-alert@.service"])
+        (units / "tikk-api.service.d").mkdir()
+        (units / "tikk-api.service.d" / "tikk-watch.conf").write_text("old\n")
+        result = self.install(VALLY_SYSTEMD_USER_DIR=str(units))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((units / "tikk-api.service.d" / "tikk-watch.conf").read_text(), (DEPLOY / "systemd" / "tikk-watch-onfailure.conf").read_text())
+        self.assertEqual((units / "tikk-watch-alert@.service").read_text(), (DEPLOY / "systemd" / "tikk-watch-alert@.service").read_text())
+        calls = self.calls.read_text().splitlines()
+        self.assertLess(calls.index("systemctl --user daemon-reload"), calls.index("systemctl --user try-restart tikk-litestream.service"))
+
+    def test_api_tools_are_installed_after_the_services_answer_and_a_removed_migrate_tool_is_not_required(self):
+        (self.root / "target" / "release" / "tikk-api-migrate").unlink()
+        tools_dir = Path(self.temp.name) / ".local" / "bin"
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([path.name for path in tools_dir.iterdir()], ["tikk-api-restore"])
+        self.assertTrue(os.access(tools_dir / "tikk-api-restore", os.X_OK))
+
+    def test_api_tools_stay_old_when_the_services_do_not_answer(self):
+        self.curl_fails.touch()
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((Path(self.temp.name) / ".local" / "bin").exists())
 
     def published(self):
         return (self.web_dir / "index.html").read_text()

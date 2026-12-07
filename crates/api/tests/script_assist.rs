@@ -425,7 +425,7 @@ fn the_assist_settings_default_to_haiku_with_the_agreed_limits() {
     let on = Settings::from_values(&values(&[("TIKK_API_ANTHROPIC_API_KEY", OPERATOR_KEY)])).unwrap().assist;
     assert_eq!(on.settings.model, "claude-haiku-5-5");
     assert!(!on.settings.fallbacks);
-    assert_eq!((on.settings.limits.day_calls, on.settings.limits.month_calls, on.settings.limits.day_tokens, on.settings.limits.month_tokens), (30, 300, 300_000, 3_000_000));
+    assert_eq!((on.settings.limits.day_calls, on.settings.limits.month_calls, on.settings.limits.day_tokens, on.settings.limits.month_tokens), (10, 100, 300_000, 3_000_000));
     assert_eq!((on.daily_budget_micros, on.warn_percent), (10_000_000, 80));
     assert!(!format!("{on:?}").contains(OPERATOR_KEY));
 }

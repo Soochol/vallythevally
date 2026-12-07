@@ -12,9 +12,11 @@ LoadCredential=api.env:/etc/tikk/api.env
 Environment=TIKK_API_ENV_FILE=%d/api.env
 Environment=TIKK_API_LOG=info
 Restart=on-failure
-RestartSec=10
+RestartSec=2
 TimeoutStopSec=30
 DynamicUser=yes
+StateDirectory=tikk-api
+StateDirectoryMode=0700
 ReadOnlyPaths=/srv/tikk/shared
 UMask=0077
 LimitCORE=0

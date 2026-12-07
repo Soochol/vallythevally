@@ -1,5 +1,5 @@
 use super::ai::AiQuotaKey;
-use super::{AccountProfile, AccumulateClaim, CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, ClaimOrigin, ClaimOutcome, ProfileUpdate, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountProfile, AccumulateClaim, CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, ClaimOrigin, ClaimOutcome, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -197,6 +197,98 @@ impl PgStore {
             .await?;
         transaction.commit().await?;
         Ok(AccountSlot::Created(account))
+    }
+
+    pub async fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> Result<IdentityEntry, sqlx::Error> {
+        let find = "SELECT account_id FROM identities WHERE provider = $1 AND subject = $2";
+        let existing: Option<Vec<u8>> = sqlx::query_scalar(find).bind(provider.as_str()).bind(subject).fetch_optional(&self.pool).await?;
+        if let Some(account) = existing.and_then(account_id) {
+            return Ok(IdentityEntry::Existing(account));
+        }
+        let mut transaction = self.pool.begin().await?;
+        sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(ACCOUNT_CREATION_LOCK).execute(&mut *transaction).await?;
+        let existing: Option<Vec<u8>> = sqlx::query_scalar(find).bind(provider.as_str()).bind(subject).fetch_optional(&mut *transaction).await?;
+        if let Some(account) = existing.and_then(account_id) {
+            return Ok(IdentityEntry::Existing(account));
+        }
+        let row: Option<(String, Option<i64>)> = sqlx::query_as("SELECT signup, max_accounts FROM service_settings WHERE singleton").fetch_optional(&mut *transaction).await?;
+        let signup = match row {
+            None => SignupSettings::default(),
+            Some((gate, max_accounts)) => SignupSettings {
+                gate: SignupGate::parse(&gate).ok_or_else(|| corrupt("service_settings.signup"))?,
+                max_accounts: max_accounts.map(u32::try_from).transpose().map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            },
+        };
+        if signup.gate == SignupGate::Paused {
+            return Ok(IdentityEntry::Paused);
+        }
+        let max_accounts = signup.max_accounts.unwrap_or(default_max_accounts);
+        let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts").fetch_one(&mut *transaction).await?;
+        if accounts >= i64::from(max_accounts) {
+            return Ok(IdentityEntry::Full);
+        }
+        let account = AccountId::from_bytes(random_bytes());
+        sqlx::query("INSERT INTO accounts (id, provider, created_at, ai_quota_key, terms_version, terms_accepted_at) VALUES ($1, $2, $3, $4, $5, $3)")
+            .bind(account.as_bytes().as_slice())
+            .bind(provider.as_str())
+            .bind(now)
+            .bind(AiQuotaKey::derive(provider, subject).as_bytes().as_slice())
+            .bind(terms_version.as_str())
+            .execute(&mut *transaction)
+            .await?;
+        sqlx::query("INSERT INTO identities (provider, subject, account_id) VALUES ($1, $2, $3)")
+            .bind(provider.as_str())
+            .bind(subject)
+            .bind(account.as_bytes().as_slice())
+            .execute(&mut *transaction)
+            .await?;
+        transaction.commit().await?;
+        Ok(IdentityEntry::Created(account))
+    }
+
+    pub async fn account_count(&self) -> Result<i64, sqlx::Error> {
+        sqlx::query_scalar("SELECT COUNT(*) FROM accounts").fetch_one(&self.pool).await
+    }
+
+    pub async fn account_created_at(&self, account: AccountId) -> Result<Option<i64>, sqlx::Error> {
+        sqlx::query_scalar("SELECT created_at FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await
+    }
+
+    pub async fn signup_settings(&self) -> Result<SignupSettings, sqlx::Error> {
+        let row: Option<(String, Option<i64>)> = sqlx::query_as("SELECT signup, max_accounts FROM service_settings WHERE singleton").fetch_optional(&self.pool).await?;
+        let Some((signup, max_accounts)) = row else { return Ok(SignupSettings::default()) };
+        Ok(SignupSettings {
+            gate: SignupGate::parse(&signup).ok_or_else(|| corrupt("service_settings.signup"))?,
+            max_accounts: max_accounts.map(u32::try_from).transpose().map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        })
+    }
+
+    pub async fn set_signup_settings(&self, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT INTO service_settings (singleton, signup, max_accounts, updated_at) VALUES (TRUE, $1, $2, $3) ON CONFLICT (singleton) DO UPDATE SET signup = EXCLUDED.signup, max_accounts = EXCLUDED.max_accounts, updated_at = EXCLUDED.updated_at")
+            .bind(settings.gate.as_str())
+            .bind(settings.max_accounts.map(i64::from))
+            .bind(now)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn record_terms_acceptance(&self, account: AccountId, version: &TermsVersion, now: i64) -> Result<bool, sqlx::Error> {
+        let recorded = sqlx::query("UPDATE accounts SET terms_version = $2, terms_accepted_at = $3 WHERE id = $1 AND terms_version IS NULL")
+            .bind(account.as_bytes().as_slice())
+            .bind(version.as_str())
+            .bind(now)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(recorded == 1)
+    }
+
+    pub async fn terms_acceptance(&self, account: AccountId) -> Result<Option<TermsAcceptance>, sqlx::Error> {
+        let row: Option<(Option<String>, Option<i64>)> = sqlx::query_as("SELECT terms_version, terms_accepted_at FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        let Some((Some(version), Some(accepted_at))) = row else { return Ok(None) };
+        let version = TermsVersion::parse(&version).ok_or_else(|| corrupt("accounts.terms_version"))?;
+        Ok(Some(TermsAcceptance { version, accepted_at }))
     }
 
     pub async fn update_profile(&self, account: AccountId, profile: ProfileUpdate) -> Result<(), sqlx::Error> {

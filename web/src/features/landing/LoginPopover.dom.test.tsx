@@ -51,12 +51,17 @@ describe("LoginPopover", () => {
     expect(onLogin.mock.calls).toEqual([["naver"], ["google"]]);
   });
 
-  test("Google과 네이버 로그인의 수집 정보 안내를 표시한다", () => {
+  test("Google과 네이버 로그인의 수집 정보와 약관·개인정보처리방침 동의 안내를 표시한다", () => {
     installDomShims();
     render(<Harness onLogin={vi.fn()} />);
 
     expect(screen.getByText("Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.")).toBeTruthy();
     expect(screen.queryByText(/Google 로그인은 고유 번호만 받습니다/)).toBeNull();
+    const termsLink = screen.getByRole("link", { name: "이용약관" });
+    const privacyLink = screen.getByRole("link", { name: "개인정보처리방침" });
+    expect(termsLink.getAttribute("href")).toBe("/terms.html");
+    expect(privacyLink.getAttribute("href")).toBe("/privacy.html");
+    expect(termsLink.closest("p")?.textContent).toBe("로그인하면 이용약관과 개인정보처리방침에 동의합니다.");
   });
 
   test("데스크톱 앱과 브라우저에서 로그인 진행 안내 문구가 알맞고 금지어가 없다", () => {

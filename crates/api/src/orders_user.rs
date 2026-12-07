@@ -110,6 +110,7 @@ async fn intent_reply(state: &AppState, written: Written<OrderIntentOutcome>, wi
 async fn intent_inner(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<Written<OrderIntentOutcome>, ApiError> {
     state.require_app_or_vault_origin_json(headers)?;
     let (_, record) = state.session(headers).await?;
+    state.admit_write(record.account, crate::admission::AccountWrite::Order)?;
     let request: OrderIntentRequest = parse_body(body)?;
     if !request.origin.is_user_seat() {
         return Err(ApiError::invalid_request("웹 또는 앱 자리만 기록할 수 있습니다"));
@@ -151,6 +152,7 @@ async fn result_reply(state: &AppState, written: Written<OrderResultOutcome>, in
 async fn result_inner(state: &AppState, headers: &HeaderMap, body: &Bytes) -> Result<(Written<OrderResultOutcome>, OrderAuditResult), ApiError> {
     state.require_app_or_vault_origin_json(headers)?;
     let (_, record) = state.session(headers).await?;
+    state.admit_write(record.account, crate::admission::AccountWrite::Order)?;
     let request: OrderAuditResultRequest = parse_body(body)?;
     match (&request.result, &request.resolution) {
         (OrderAuditResult::Resolved { order_no, by: OrderResolvedBy::User }, Some(resolution)) => {
