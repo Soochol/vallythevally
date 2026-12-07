@@ -88,7 +88,7 @@
 .draw-tree-name { font-size:var(--fs-s); font-weight:600; color:var(--text); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .draw-tree-meta { font-size:var(--fs-xs); color:var(--text-3); font-family:var(--font-mono); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .draw-tree-acts { display:flex; align-items:center; gap:var(--size-1); flex:none; }
-.draw-tree-act { display:grid; place-items:center; width:var(--size-20); height:var(--size-20); border-radius:var(--r-s); color:var(--text-3); }
+.draw-tree-act { display:grid; place-items:center; width:var(--size-24); height:var(--size-24); border-radius:var(--r-s); color:var(--text-3); }
 .draw-tree-act:hover { background:var(--raised); color:var(--text); }
 .draw-tree-act[data-on] { color:var(--warning); }
 .draw-tree-foot { display:flex; align-items:center; justify-content:space-between; gap:var(--size-6); padding:var(--size-6) var(--size-8); border-top:var(--size-1) solid var(--line); }
@@ -150,8 +150,10 @@
 .draw-dialog-title strong { font-size:var(--ctrl-fs-m); line-height:1.2; color:var(--text); }
 .draw-dialog-sub { font-size:var(--ctrl-fs-sub); color:var(--text-3); }
 .draw-dialog-actions { display:flex; align-items:center; gap:var(--size-2); flex:none; }
-.draw-tabs { gap:var(--ctrl-dlg-pad); padding:0 var(--ctrl-pad); border-bottom:var(--size-1) solid var(--line); }
-.draw-tabs button { min-height:var(--ctrl-l); padding-bottom:var(--ctrl-gap-s); font-size:var(--ctrl-fs-s); }
+@layer components {
+  .ui-tabs.draw-tabs { gap:var(--ctrl-dlg-pad); padding:0 var(--ctrl-pad); border-bottom:var(--size-1) solid var(--line); }
+  .ui-tabs.draw-tabs button { padding-bottom:var(--ctrl-gap-s); font-size:var(--ctrl-fs-s); }
+}
 .draw-details-body { min-height:0; flex:1 1 auto; overflow-y:auto; padding:var(--ctrl-pad); }
 .draw-panel[hidden] { display:none; }
 .draw-settings-foot { display:flex; align-items:center; gap:var(--ctrl-gap); padding:var(--ctrl-pad-x) var(--ctrl-pad); flex-shrink:0; border-top:var(--size-1) solid var(--line); background:var(--surface); }

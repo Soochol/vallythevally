@@ -1,14 +1,14 @@
 @layer components {
-.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:where(:not([data-window-kind="chart"])) { --ctl-xs:var(--ctrl-xs); --ctl-s:var(--ctrl-s); --ctl-m:var(--ctrl-m); --ctl-l:var(--ctrl-l); --ui-seg-min-w:var(--ctrl-xs); --ui-seg-px:var(--ctrl-pad-x); --ui-seg-px-sm:var(--ctrl-gap-s); --ui-seg-xs-h:var(--ctrl-xs); --ui-chip-min-w:var(--ctrl-xs); --ui-chip-px:var(--ctrl-pad-x); --ui-field-py:var(--ctrl-gap-s); --ui-field-px:var(--ctrl-pad-x); --ui-btn-px:var(--ctrl-pad); --ui-btn-sm-px:var(--ctrl-pad-x); --ui-notice-gap:var(--ctrl-gap); --ui-notice-px:var(--ctrl-pad); --ui-switch-min-h:var(--ctrl-xs); --ui-fs-sub:var(--ctrl-fs-sub); --ui-fs-s:var(--ctrl-fs-s); --ui-fs-b:var(--ctrl-fs-b); --ui-fs-m:var(--ctrl-fs-m); }
+.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:where(:not([data-window-kind="chart"])) { --ctl-xs:var(--ctrl-xs); --ctl-s:var(--ctrl-s); --ctl-m:var(--ctrl-m); --ctl-l:var(--ctrl-l); --ui-gap-s:var(--ctrl-gap-s); --ui-gap:var(--ctrl-gap); --ui-dlg-pad:var(--ctrl-dlg-pad); --ui-seg-min-w:var(--ctrl-xs); --ui-seg-px:var(--ctrl-pad-x); --ui-seg-px-sm:var(--ctrl-gap-s); --ui-seg-xs-h:var(--ctrl-xs); --ui-chip-min-w:var(--ctrl-xs); --ui-chip-px:var(--ctrl-pad-x); --ui-field-py:var(--ctrl-gap-s); --ui-field-px:var(--ctrl-pad-x); --ui-btn-px:var(--ctrl-pad); --ui-btn-sm-px:var(--ctrl-pad-x); --ui-notice-gap:var(--ctrl-gap); --ui-notice-px:var(--ctrl-pad); --ui-switch-min-h:var(--ctrl-xs); --ui-fs-sub:var(--ctrl-fs-sub); --ui-fs-s:var(--ctrl-fs-s); --ui-fs-b:var(--ctrl-fs-b); --ui-fs-m:var(--ctrl-fs-m); }
 .ui-dialog-backdrop { padding:var(--size-24); align-items:center; }
 .ui-dialog { max-height:calc(100dvh - var(--size-48)); border:var(--size-1) solid var(--line-strong); background:var(--glass); -webkit-backdrop-filter:var(--glass-blur); backdrop-filter:var(--glass-blur); box-shadow:var(--shadow); }
 .ui-popover.ui-dialog-backdrop:not([data-command-frame]) .ui-dialog,.ui-dialog[data-solid] { background:var(--glass-solid); -webkit-backdrop-filter:none; backdrop-filter:none; }
-.ui-dialog[data-size=compact] .ui-dialog-head { padding:var(--ctrl-dlg-pad); border-bottom:0; }
+.ui-dialog[data-size=compact] .ui-dialog-head { padding:var(--ui-dlg-pad); border-bottom:0; }
 .ui-dialog[data-size=compact] .ui-dialog-head h2 { font-size:var(--fs-l); font-weight:600; letter-spacing:0; }
-.ui-dialog[data-size=compact] .ui-dialog-foot { padding:var(--ctrl-gap) var(--ctrl-dlg-pad) var(--ctrl-dlg-pad); border-top:0; }
-.ui-dialog-head { display:flex; flex:none; align-items:center; gap:var(--ctrl-dlg-pad); padding:var(--ctrl-dlg-pad) calc(var(--ctrl-dlg-pad) + var(--ctrl-pad-x)); border-bottom:var(--size-1) solid var(--line); }
+.ui-dialog[data-size=compact] .ui-dialog-foot { padding:var(--ui-gap) var(--ui-dlg-pad) var(--ui-dlg-pad); border-top:0; }
+.ui-dialog-head { display:flex; flex:none; align-items:center; gap:var(--ui-dlg-pad); padding:var(--ui-dlg-pad) calc(var(--ui-dlg-pad) + var(--ctrl-pad-x)); border-bottom:var(--size-1) solid var(--line); }
 .ui-dialog-head h2 { font-size:var(--fs-h); font-weight:600; letter-spacing:-0.02em; }
-.ui-dialog-foot { display:flex; flex:none; align-items:center; gap:var(--ctrl-gap); padding:var(--ctrl-pad) calc(var(--ctrl-dlg-pad) + var(--ctrl-pad-x)); border-top:var(--size-1) solid var(--line); }
+.ui-dialog-foot { display:flex; flex:none; align-items:center; gap:var(--ui-gap); padding:var(--ctrl-pad) calc(var(--ui-dlg-pad) + var(--ctrl-pad-x)); border-top:var(--size-1) solid var(--line); }
 .ui-dialog-row { display:grid; grid-template-columns:92px minmax(0, 1fr); align-items:start; gap:var(--ctrl-gap); }
 .ui-dialog-row-caption { color:var(--text-2); font-size:var(--ctrl-fs-s); line-height:var(--ctrl-m); }
 .ui-field { flex-shrink:0; min-height:var(--ctl-l); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--chart-bg); padding:var(--ui-field-py, var(--size-8)) var(--ui-field-px, var(--size-8)); font-size:var(--ui-fs-b, inherit); outline:none; color:var(--text); transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
@@ -34,10 +34,15 @@
   .ui-sheet-handle > span { width:var(--size-36); height:var(--size-4); border-radius:var(--r-round); background:var(--line-strong); }
   .screen-fields { padding:var(--size-16); gap:var(--size-16); }
   .screen-part + .screen-part { padding-top:var(--size-16); }
+  .ui-field { min-height:var(--touch-min); }
+  .ui-field-cell .ui-field { min-height:var(--size-48); }
+  .ui-dialog :is(.btn, .btn-ghost, .btn-primary, .btn-danger) { min-height:var(--touch-min); min-width:var(--touch-min); }
+  .ui-dialog .icon-btn,
+  .ui-dialog .ui-chip { min-height:var(--touch-min); min-width:var(--touch-min); }
   .ui-dialog-head { padding:var(--size-16) var(--size-16); }
   .ui-dialog-foot { padding:var(--size-16) var(--size-16); }
   .ui-tabs { gap:var(--size-16); padding-inline:var(--size-16); }
-  .ui-tabs button { min-height:var(--size-42); }
+  .ui-tabs button { min-height:var(--touch-min); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ui-dialog { transition:none; }
@@ -91,6 +96,9 @@
 .ui-switch[data-size=sm] .ui-switch-track { width:var(--size-28); height:var(--size-16); }
 .ui-switch[data-size=sm] .ui-switch-track>span { top:var(--size-2); left:var(--size-2); width:var(--size-12); height:var(--size-12); }
 .ui-switch[data-size=sm][aria-checked=true] .ui-switch-track>span { left:var(--size-14); }
+@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
+  .ui-switch { min-height:var(--touch-min); }
+}
 }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
