@@ -97,7 +97,7 @@ pub(super) async fn verify_in(connection: &mut SqliteConnection) -> Result<Verif
 }
 
 pub async fn verify_database(path: &Path) -> Result<Verified, CheckError> {
-    let mut connection = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(path).create_if_missing(false).foreign_keys(true)).await?;
+    let mut connection = SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(path).create_if_missing(false).read_only(true).foreign_keys(true)).await?;
     let mut snapshot = connection.begin().await?;
     let verified = verify_in(&mut snapshot).await?;
     snapshot.commit().await?;

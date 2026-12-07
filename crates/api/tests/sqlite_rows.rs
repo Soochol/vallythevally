@@ -1,15 +1,17 @@
 mod common;
 
 use api::documents::Mutation;
-use api::store::{AccountSlot, CatalogPublisher, NewOrderIntent, OrderSendStartOutcome, Store, StoredLease};
+use api::store::{AccountSlot, CatalogPublisher, KeyOwnerRequest, NewOrderIntent, OrderSendStartOutcome, Store, StoredLease};
 use contract::SymbolCode;
-use contract::audit::{AuditEvent, OrderAuditOrigin};
+use contract::audit::{AuditEvent, AuditHash, OrderAuditOrigin};
 use contract::device::DeviceKeyFingerprint;
 use contract::documents::DocumentKind;
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderPrice, OrderSide, OrderVenue};
 use contract::heatmap_catalog::CatalogTheme;
+use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace};
 use contract::session::LoginProvider;
 use contract::ticket::AccountId;
+use contract::vault_blob::{VaultBlob, VaultKdf};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
 use std::time::Duration;
 
@@ -226,4 +228,80 @@ async fn an_interrupted_deletion_has_already_withdrawn_access_and_is_finished_la
         assert!(rows_of(&pool, leaving).await.iter().all(|(_, count)| *count == 0));
         assert_eq!(reopened.account_count().await.unwrap(), 0);
     }
+}
+
+#[tokio::test]
+async fn writes_for_an_account_mid_closure_are_refused_and_leave_no_rows() {
+    let store = common::sqlite_store().await;
+    let path = store.database.sqlite_path().unwrap();
+    let leaving = account(&store, "closing-writes").await;
+    let pool = outside(&path).await;
+    pile_up(&pool, leaving, 2_500, 1).await;
+    sqlx::query("CREATE TRIGGER pause_closure BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT, 'paused'); END").execute(&pool).await.unwrap();
+    assert!(store.delete_account(leaving).await.is_err());
+    assert_eq!(count(&pool, "account_closures", leaving).await, 1);
+
+    let key_claim = KeyOwnerRequest {
+        account: leaving,
+        broker: contract::Broker::Kiwoom,
+        key_fingerprint: KeyOwnerFingerprint::parse(&"a".repeat(64)).unwrap(),
+        place: KeyOwnerPlace::Gateway,
+        holder: KeyOwnerHolder::parse(&"b".repeat(32)).unwrap(),
+        takeover: false,
+        device_key: None,
+    };
+    assert!(store.claim_key_owner(key_claim, 100).await.is_err());
+    let intent = NewOrderIntent { key: IdempotencyKey::parse("closing-order-00000001").unwrap(), command: place_order(), origin: OrderAuditOrigin::Web };
+    assert!(store.record_order_intent(leaving, None, intent, 101).await.is_err());
+    assert!(!matches!(
+        store.mutate_document(leaving, DocumentKind::Layouts, "during-close", Mutation::Put { read_version: 0, body: serde_json::json!({}) }, 102).await,
+        Ok(api::store::DocumentOutcome::Written(_))
+    ));
+    let blob = VaultBlob {
+        format: 1,
+        version: 1,
+        kdf: VaultKdf::Argon2id { memory_kib: 65_536, iterations: 3, parallelism: 1 },
+        salt: "AAAAAAAAAAAAAAAAAAAAAA".to_owned(),
+        iv: "AAAAAAAAAAAAAAAA".to_owned(),
+        ciphertext: "AAAA".to_owned(),
+    };
+    assert!(!matches!(store.put_vault_blob(leaving, 0, blob, 103).await, Ok(api::store::VaultBlobWrite::Written)));
+    assert!(store.append_audit(leaving, 104, None, AuditEvent::Login { provider: LoginProvider::Google }).await.is_err());
+    let gw_event = AuditEvent::OrderIntent { idempotency_key: IdempotencyKey::parse("closing-gw-0000000001").unwrap(), command: place_order() };
+    assert!(store.record_gateway_audit(leaving, 105, None, gw_event).await.is_err());
+
+    assert_eq!(count(&pool, "key_owners", leaving).await, 0);
+    assert_eq!(count(&pool, "order_intents", leaving).await, 0);
+    assert_eq!(count(&pool, "vault_blobs", leaving).await, 0);
+    assert_eq!(count(&pool, "documents", leaving).await, 1);
+    assert_eq!(count(&pool, "audit_log", leaving).await, 500);
+
+    sqlx::query("DROP TRIGGER pause_closure").execute(&pool).await.unwrap();
+    store.purge_expired(200).await.unwrap();
+    assert!(rows_of(&pool, leaving).await.iter().all(|(_, n)| *n == 0));
+}
+
+#[tokio::test]
+async fn audit_page_and_document_changes_read_consistent_snapshots_under_concurrent_writes() {
+    let store = common::sqlite_store().await;
+    let owner = account(&store, "snapshot-reader").await;
+    let writer_store = (*store).clone();
+    let writer = tokio::spawn(async move {
+        for index in 0..200_i64 {
+            writer_store.append_audit(owner, 1_000 + index, None, AuditEvent::OrderSwitch { enabled: index % 2 == 0 }).await.unwrap();
+            let id = format!("doc-{index}");
+            writer_store.mutate_document(owner, DocumentKind::Layouts, &id, Mutation::Put { read_version: 0, body: serde_json::json!({"n": index}) }, 1_000 + index).await.unwrap();
+        }
+    });
+    while !writer.is_finished() {
+        let audit = store.audit_page(owner, 0, 500).await.unwrap();
+        assert!(!audit.more);
+        assert_eq!(audit.cursor, audit.head_seq, "찢어진 감사 스냅샷: cursor={} head={}", audit.cursor, audit.head_seq);
+        let tail_hash = audit.records.last().map_or(AuditHash::GENESIS, |record| record.hash);
+        assert_eq!(tail_hash, audit.head_hash, "찢어진 감사 해시: cursor={} head={}", audit.cursor, audit.head_seq);
+        let changes = store.changes(owner, 0, 500).await.unwrap();
+        assert!(!changes.more && !changes.resync);
+        assert_eq!(changes.cursor, changes.head, "찢어진 문서 스냅샷: cursor={} head={}", changes.cursor, changes.head);
+    }
+    writer.await.unwrap();
 }

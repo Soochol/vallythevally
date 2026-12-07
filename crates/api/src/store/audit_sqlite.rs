@@ -98,17 +98,19 @@ impl SqliteStore {
     }
 
     pub async fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> Result<AuditPage, sqlx::Error> {
+        let mut snapshot = self.readers.begin().await?;
         let rows = sqlx::query("SELECT seq, prev_hash, hash, entry FROM audit_log WHERE account_id = $1 AND seq > $2 ORDER BY seq LIMIT $3")
             .bind(account.as_bytes().as_slice())
             .bind(after)
             .bind(i64::try_from(limit + 1).unwrap_or(i64::MAX))
-            .fetch_all(&self.readers)
+            .fetch_all(&mut *snapshot)
             .await?;
         let records = rows
             .into_iter()
             .map(|row| Ok(AuditRecord { seq: row.get("seq"), prev_hash: audit_hash(row.get("prev_hash"))?, hash: audit_hash(row.get("hash"))?, entry: row.get("entry") }))
             .collect::<Result<Vec<_>, sqlx::Error>>()?;
-        let head: Option<(i64, Vec<u8>)> = sqlx::query_as("SELECT audit_seq, audit_head FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.readers).await?;
+        let head: Option<(i64, Vec<u8>)> = sqlx::query_as("SELECT audit_seq, audit_head FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&mut *snapshot).await?;
+        snapshot.commit().await?;
         let (head_seq, head_hash) = match head {
             Some((seq, hash)) => (seq, audit_hash(hash)?),
             None => (0, AuditHash::GENESIS),
@@ -155,8 +157,10 @@ impl SqliteStore {
     }
 
     pub async fn gateway_drain(&self, since_ms: i64, unresolved_since_ms: i64) -> Result<GatewayDrain, sqlx::Error> {
-        let (count, last): (i64, Option<i64>) = sqlx::query_as(sqlx::AssertSqlSafe(gateway_events_query())).bind(since_ms).fetch_one(&self.readers).await?;
-        let unresolved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM order_intents WHERE origin = 'gateway' AND result IS NULL AND at_ms >= $1").bind(unresolved_since_ms).fetch_one(&self.readers).await?;
+        let mut snapshot = self.readers.begin().await?;
+        let (count, last): (i64, Option<i64>) = sqlx::query_as(sqlx::AssertSqlSafe(gateway_events_query())).bind(since_ms).fetch_one(&mut *snapshot).await?;
+        let unresolved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM order_intents WHERE origin = 'gateway' AND result IS NULL AND at_ms >= $1").bind(unresolved_since_ms).fetch_one(&mut *snapshot).await?;
+        snapshot.commit().await?;
         Ok(GatewayDrain { events: u64::try_from(count).unwrap_or(0), last_event_at_ms: last, unresolved_intents: u64::try_from(unresolved).unwrap_or(0) })
     }
 }

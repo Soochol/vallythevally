@@ -6,7 +6,7 @@ use sqlx::SqliteConnection;
 const AUDIT_ROWS_PER_STEP: i64 = 2_000;
 const DOCUMENTS_PER_STEP: i64 = 500;
 
-const WITHDRAW_ACCESS: [&str; 7] = [
+const WITHDRAW_ACCESS: [&str; 8] = [
     "DELETE FROM identities WHERE account_id = $1",
     "DELETE FROM sessions WHERE account_id = $1",
     "DELETE FROM device_keys WHERE account_id = $1",
@@ -14,6 +14,7 @@ const WITHDRAW_ACCESS: [&str; 7] = [
     "DELETE FROM accumulate_leases WHERE account_id = $1",
     "DELETE FROM vault_blobs WHERE account_id = $1",
     "DELETE FROM account_cells WHERE account_id = $1",
+    "DELETE FROM order_intents WHERE account_id = $1",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

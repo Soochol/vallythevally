@@ -174,6 +174,9 @@ impl ApiError {
 
 impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
+        if matches!(&error, sqlx::Error::Database(database) if database.message().contains("account_closing")) {
+            return Self::account_not_found();
+        }
         tracing::error!(%error, "저장소 오류");
         Self::internal()
     }

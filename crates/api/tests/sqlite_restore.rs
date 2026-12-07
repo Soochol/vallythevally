@@ -119,3 +119,38 @@ async fn verification_passes_over_an_account_whose_deletion_was_cut_short() {
     let verified = verify_database(&path).await.unwrap();
     assert_eq!((verified.accounts, verified.closing_accounts, verified.audit_records), (1, 1, 0));
 }
+
+#[tokio::test]
+async fn verify_and_restore_never_checkpoint_or_modify_an_uncheckpointed_wal_database() {
+    let (live, _account) = used_store().await;
+    let live_path = live.database.sqlite_path().unwrap();
+    let snap_dir = tempfile::Builder::new().prefix("api-wal-snap-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let path = snap_dir.path().join("api.db");
+    let wal = PathBuf::from(format!("{}-wal", path.display()));
+    let shm = PathBuf::from(format!("{}-shm", path.display()));
+    std::fs::copy(&live_path, &path).unwrap();
+    std::fs::copy(format!("{}-wal", live_path.display()), &wal).unwrap();
+    std::fs::copy(format!("{}-shm", live_path.display()), &shm).unwrap();
+    drop(live);
+    assert!(wal.is_file() && std::fs::metadata(&wal).unwrap().len() > 0);
+    assert!(shm.is_file());
+    let db_before = std::fs::read(&path).unwrap();
+    let wal_before = std::fs::read(&wal).unwrap();
+
+    let verified = verify_database(&path).await.unwrap();
+    assert_eq!(verified.accounts, 1);
+    assert!(verified.audit_records >= 1);
+    assert!(std::fs::read(&path).unwrap() == db_before, "verify_database가 api.db 바이트를 바꿨다");
+    assert!(wal.is_file(), "verify_database가 -wal을 지웠다");
+    assert!(std::fs::read(&wal).unwrap() == wal_before, "verify_database가 -wal을 바꿨다");
+    assert!(shm.is_file(), "verify_database가 -shm을 지웠다");
+
+    let out_dir = tempfile::Builder::new().prefix("api-restore-ro-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let restored = out_dir.path().join("restored.db");
+    let copied = restore_database(&path, &restored).await.unwrap();
+    assert_eq!(copied.accounts, 1);
+    assert!(std::fs::read(&path).unwrap() == db_before, "restore_database가 원본 api.db 바이트를 바꿨다");
+    assert!(wal.is_file(), "restore_database가 원본 -wal을 지웠다");
+    assert!(std::fs::read(&wal).unwrap() == wal_before, "restore_database가 원본 -wal을 바꿨다");
+    assert!(shm.is_file(), "restore_database가 원본 -shm을 지웠다");
+}

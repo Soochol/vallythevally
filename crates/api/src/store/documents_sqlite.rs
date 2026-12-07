@@ -49,7 +49,7 @@ async fn document_in(executor: impl sqlx::SqliteExecutor<'_>, owner: &[u8], kind
 
 async fn mutate_in(connection: &mut SqliteConnection, account: AccountId, kind: DocumentKind, id: String, mutation: Mutation, now_ms: i64) -> Result<Verdict<DocumentOutcome>, sqlx::Error> {
     let owner = account.as_bytes().as_slice();
-    let counters = sqlx::query("SELECT document_seq, document_bytes, document_count, purged_through_seq FROM accounts WHERE id = $1").bind(owner).fetch_optional(&mut *connection).await?;
+    let counters = sqlx::query("SELECT document_seq, document_bytes, document_count, purged_through_seq FROM accounts WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = id)").bind(owner).fetch_optional(&mut *connection).await?;
     let Some(counters) = counters else { return Ok(Verdict::Rollback(DocumentOutcome::NotFound)) };
     let (document_seq, document_bytes, document_count, known_purged_through): (i64, i64, i64, i64) = (counters.get("document_seq"), counters.get("document_bytes"), counters.get("document_count"), counters.get("purged_through_seq"));
     let current = document_in(&mut *connection, owner, kind, &id).await?;
@@ -148,14 +148,16 @@ impl SqliteStore {
     }
 
     pub async fn changes(&self, account: AccountId, after: i64, limit: usize) -> Result<DocumentChanges, sqlx::Error> {
+        let mut snapshot = self.readers.begin().await?;
         let query = format!("SELECT {DOCUMENT_COLUMNS} FROM documents WHERE account_id = $1 AND seq > $2 ORDER BY seq LIMIT $3");
         let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(account.as_bytes().as_slice())
             .bind(after)
             .bind(i64::try_from(limit + 1).unwrap_or(i64::MAX))
-            .fetch_all(&self.readers)
+            .fetch_all(&mut *snapshot)
             .await?;
-        let counters: Option<(i64, i64)> = sqlx::query_as("SELECT document_seq, purged_through_seq FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.readers).await?;
+        let counters: Option<(i64, i64)> = sqlx::query_as("SELECT document_seq, purged_through_seq FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&mut *snapshot).await?;
+        snapshot.commit().await?;
         let (head, purged_through) = counters.unwrap_or((0, 0));
         if after < purged_through {
             return Ok(resync_page(head));

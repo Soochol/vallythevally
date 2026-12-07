@@ -307,3 +307,95 @@ CREATE TABLE service_settings (
     max_accounts INTEGER CHECK (max_accounts IS NULL OR max_accounts >= 0),
     updated_at INTEGER NOT NULL
 ) STRICT;
+
+CREATE TRIGGER identities_no_insert_closing BEFORE INSERT ON identities
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER identities_no_update_closing BEFORE UPDATE ON identities
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER sessions_no_insert_closing BEFORE INSERT ON sessions
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER sessions_no_update_closing BEFORE UPDATE ON sessions
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER account_cells_no_insert_closing BEFORE INSERT ON account_cells
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER account_cells_no_update_closing BEFORE UPDATE ON account_cells
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER documents_no_insert_closing BEFORE INSERT ON documents
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER documents_no_update_closing BEFORE UPDATE ON documents
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER audit_log_no_insert_closing BEFORE INSERT ON audit_log
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER device_keys_no_insert_closing BEFORE INSERT ON device_keys
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER device_keys_no_update_closing BEFORE UPDATE ON device_keys
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER accumulate_leases_no_insert_closing BEFORE INSERT ON accumulate_leases
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER accumulate_leases_no_update_closing BEFORE UPDATE ON accumulate_leases
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER accumulate_runs_no_insert_closing BEFORE INSERT ON accumulate_runs
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER accumulate_runs_no_update_closing BEFORE UPDATE ON accumulate_runs
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER accumulate_claims_no_insert_closing BEFORE INSERT ON accumulate_claims
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER accumulate_claims_no_update_closing BEFORE UPDATE ON accumulate_claims
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER vault_blobs_no_insert_closing BEFORE INSERT ON vault_blobs
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER vault_blobs_no_update_closing BEFORE UPDATE ON vault_blobs
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER key_owners_no_insert_closing BEFORE INSERT ON key_owners
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER key_owners_no_update_closing BEFORE UPDATE ON key_owners
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER order_intents_no_insert_closing BEFORE INSERT ON order_intents
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
+
+CREATE TRIGGER order_intents_no_update_closing BEFORE UPDATE ON order_intents
+WHEN EXISTS (SELECT 1 FROM account_closures WHERE account_id = NEW.account_id)
+BEGIN SELECT RAISE(ABORT, 'account_closing'); END;
