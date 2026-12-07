@@ -300,8 +300,9 @@ async fn the_budget_alert_is_claimed_exactly_once_per_day() {
 #[tokio::test]
 async fn the_quota_key_follows_the_identity_across_account_deletion_and_rejoining() {
     let store = common::fresh_store().await;
-    let slot = store.account_for_identity(LoginProvider::Google, "rejoiner", 1, 100).await.unwrap();
-    let api::store::AccountSlot::Created(first) = slot else { panic!("새 계정이어야 한다") };
+    let terms = api::store::TermsVersion::parse("2026-12-07").unwrap();
+    let slot = store.enter_identity(LoginProvider::Google, "rejoiner", 1, 100, &terms).await.unwrap();
+    let api::store::IdentityEntry::Created(first) = slot else { panic!("새 계정이어야 한다") };
     let first_key = store.ai_quota_key_of(first).await.unwrap().unwrap();
     assert_eq!(first_key, AiQuotaKey::derive(LoginProvider::Google, "rejoiner"));
     let id = held(&store, request(first_key, NOW, 1_000_000)).await;
@@ -309,15 +310,15 @@ async fn the_quota_key_follows_the_identity_across_account_deletion_and_rejoinin
 
     store.delete_account(first).await.unwrap();
     assert_eq!(store.ai_quota_key_of(first).await.unwrap(), None);
-    let api::store::AccountSlot::Created(second) = store.account_for_identity(LoginProvider::Google, "rejoiner", 2, 100).await.unwrap() else { panic!("새 계정이어야 한다") };
+    let api::store::IdentityEntry::Created(second) = store.enter_identity(LoginProvider::Google, "rejoiner", 2, 100, &terms).await.unwrap() else { panic!("새 계정이어야 한다") };
     assert_ne!(first, second);
     let second_key = store.ai_quota_key_of(second).await.unwrap().unwrap();
     assert_eq!(second_key, first_key);
     let usage = store.ai_usage(second_key, NOW + 5_000).await.unwrap();
     assert_eq!((usage.day.calls, usage.month.calls, usage.month.tokens), (1, 1, 25));
 
-    let stranger = store.account_for_identity(LoginProvider::Naver, "rejoiner", 3, 100).await.unwrap();
-    let api::store::AccountSlot::Created(stranger) = stranger else { panic!("새 계정이어야 한다") };
+    let stranger = store.enter_identity(LoginProvider::Naver, "rejoiner", 3, 100, &terms).await.unwrap();
+    let api::store::IdentityEntry::Created(stranger) = stranger else { panic!("새 계정이어야 한다") };
     assert_ne!(store.ai_quota_key_of(stranger).await.unwrap().unwrap(), first_key);
 }
 

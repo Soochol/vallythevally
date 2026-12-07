@@ -2,7 +2,7 @@ use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
 use super::key_owner::KeyOwnerTable;
 use super::order_intents::OrderTable;
-use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -166,33 +166,8 @@ impl MemoryStore {
         self.tables().signup = settings;
     }
 
-    pub fn record_terms_acceptance(&self, account: AccountId, version: &TermsVersion, now: i64) -> bool {
-        match self.tables().accounts.get_mut(&account) {
-            Some(row) if row.terms.is_none() => {
-                row.terms = Some(TermsAcceptance { version: version.clone(), accepted_at: now });
-                true
-            }
-            _ => false,
-        }
-    }
-
     pub fn terms_acceptance(&self, account: AccountId) -> Option<TermsAcceptance> {
         self.tables().accounts.get(&account).and_then(|row| row.terms.clone())
-    }
-
-    pub fn account_for_identity(&self, provider: LoginProvider, subject: &str, now: i64, max_accounts: u32) -> AccountSlot {
-        let mut tables = self.tables();
-        let key = (provider, subject.to_owned());
-        if let Some(account) = tables.identities.get(&key) {
-            return AccountSlot::Existing(*account);
-        }
-        if tables.accounts.len() >= max_accounts as usize {
-            return AccountSlot::Full;
-        }
-        let account = AccountId::from_bytes(random_bytes());
-        tables.accounts.insert(account, AccountRow { provider, ai_quota_key: AiQuotaKey::derive(provider, subject), document_seq: 0, document_bytes: 0, document_count: 0, purged_through_seq: 0, profile: AccountProfile::default(), created_at: now, terms: None });
-        tables.identities.insert(key, account);
-        AccountSlot::Created(account)
     }
 
     pub fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> IdentityEntry {
@@ -279,8 +254,11 @@ impl MemoryStore {
 
     pub fn put_vault_blob(&self, account: AccountId, read_version: u64, blob: contract::vault_blob::VaultBlob, at_ms: i64) -> VaultBlobWrite {
         let mut tables = self.tables();
+        if !tables.accounts.contains_key(&account) {
+            return VaultBlobWrite::AccountNotFound;
+        }
         let current = tables.vault_blobs.get(&account).cloned();
-        if !tables.accounts.contains_key(&account) || current.as_ref().map_or(0, |view| view.blob.version) != read_version {
+        if current.as_ref().map_or(0, |view| view.blob.version) != read_version {
             return VaultBlobWrite::Conflict(current);
         }
         tables.vault_blobs.insert(account, contract::vault_blob::VaultBlobView { blob, updated_at_ms: at_ms });
@@ -289,6 +267,9 @@ impl MemoryStore {
 
     pub fn delete_vault_blob(&self, account: AccountId, read_version: u64) -> VaultBlobWrite {
         let mut tables = self.tables();
+        if !tables.accounts.contains_key(&account) {
+            return VaultBlobWrite::AccountNotFound;
+        }
         let current = tables.vault_blobs.get(&account).cloned();
         match current {
             Some(view) if view.blob.version == read_version => {

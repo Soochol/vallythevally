@@ -120,6 +120,8 @@ async fn downloads_are_limited_per_account_per_hour_and_rows_go_with_the_account
     harness.clock.advance_ms(10);
     let limited = alice.get(harness.now_ms()).await;
     assert_eq!(limited.status(), 429);
+    let limited_body: serde_json::Value = limited.json().await.unwrap();
+    assert_eq!(limited_body["code"], "vault_reads_exhausted");
     harness.clock.advance_ms(3_600_000);
     assert_eq!(alice.get(harness.now_ms()).await.status(), 200);
     assert_eq!(alice.browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);

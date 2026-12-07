@@ -331,3 +331,32 @@ async fn a_rule_edited_after_its_plan_was_claimed_gets_a_fresh_plan_instead_of_a
     assert_eq!(seen.iter().map(|request| request.plan.quantity).collect::<Vec<_>>(), vec![2, 1]);
     assert!(seen[1].rule.rule.order_for(&seen[1].plan).is_ok());
 }
+
+#[tokio::test]
+async fn a_closing_account_is_skipped_by_the_scheduler_without_failing_other_accounts() {
+    let harness = Harness::start().await;
+    let Some(path) = harness.database.sqlite_path() else { return };
+    let alice_device = Device::new();
+    let mut alice = leased(&harness, &alice_device).await;
+    let session: serde_json::Value = alice.get(&format!("{}/v1/session", harness.base)).await.json().await.unwrap();
+    let alice_id = contract::ticket::AccountId::from_base64url(session["account"].as_str().unwrap()).unwrap();
+
+    let bob_device = Device::new();
+    let mut bob = harness.login("naver", "bob").await;
+    assert_eq!(bob.post("/v1/device-key", &bob_device.binding(harness.now_ms())).await.status(), 200);
+    let expires_secs = harness.now_ms() / 1000 + 30 * 86_400;
+    let body = contract::accumulate::AccumulateLeaseGrant { envelope: lease_envelope(expires_secs), expires_at_ms: expires_secs * 1000 };
+    assert_eq!(bob.send(reqwest::Method::PUT, "/v1/accumulate/lease", &serde_json::to_string(&body).unwrap()).await.status(), 200);
+    sign_rule(&mut bob, &bob_device, &rule(harness.now_ms()), harness.now_ms(), 0).await;
+
+    let pool = sqlx::sqlite::SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&path).foreign_keys(true)).await.unwrap();
+    sqlx::query("INSERT INTO account_closures (account_id) VALUES ($1)").bind(alice_id.as_bytes().as_slice()).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM accumulate_leases WHERE account_id = $1").bind(alice_id.as_bytes().as_slice()).execute(&pool).await.unwrap();
+    pool.close().await;
+
+    let gateway = Arc::new(Gateway::default());
+    harness.clock.advance_ms(MONDAY_TEN_MS);
+    let recorded = scheduler(&harness, Some(71_000), gateway.clone()).run_due().await.unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert_ne!(recorded[0].0, alice_id);
+}
