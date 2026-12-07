@@ -142,28 +142,21 @@ export function useChartCellRuntime({
     failure !== null &&
     !failure.manualActionRequired &&
     (failure.reason === "not_connected" || failure.reason === "kiwoom_unreachable");
-  const retryOnConnectRef = useRef(false);
-  const loadingBeforeConnectRef = useRef(false);
+  const target = JSON.stringify([symbol, venue, period]);
+  const beforeConnectRef = useRef<{ target: string; pending: "none" | "failed" | "loading" }>({ target, pending: "none" });
 
   useEffect(() => {
     if (!connected) {
-      retryOnConnectRef.current = failed;
-      loadingBeforeConnectRef.current = status.kind === "loading";
+      const pending = retryablePreConnectError ? "failed" : status.kind === "loading" ? "loading" : "none";
+      beforeConnectRef.current = { target, pending };
       return;
     }
-    if (failed) {
-      const shouldReload =
-        retryOnConnectRef.current || (loadingBeforeConnectRef.current && retryablePreConnectError);
-      retryOnConnectRef.current = false;
-      loadingBeforeConnectRef.current = false;
-      if (shouldReload) ctl.current?.reload();
-      return;
-    }
-    retryOnConnectRef.current = false;
-    if (status.kind === "ready") {
-      loadingBeforeConnectRef.current = false;
-    }
-  }, [connected, failed, retryablePreConnectError, status.kind, ctl]);
+    const before = beforeConnectRef.current;
+    const pending = before.target === target ? before.pending : "none";
+    const settled = failed || status.kind === "ready" || pending === "failed";
+    beforeConnectRef.current = { target, pending: settled ? "none" : pending };
+    if (pending !== "none" && retryablePreConnectError) ctl.current?.reload();
+  }, [connected, failed, retryablePreConnectError, status.kind, target, ctl]);
 
   const tickReplayAttached =
     tickReplay !== null && isMinutePeriod(period) && tickReplay.session !== null && tickReplay.engine !== null;

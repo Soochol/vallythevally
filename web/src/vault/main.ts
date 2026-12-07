@@ -292,7 +292,7 @@ export class Vault {
     const next = this.refreshQueue.then(async () => {
       const keys = await this.store.keys();
       this.keyCount = keys.length;
-      const signature = keys.map((key) => `${key.broker}\0${key.label}\0${key.appKey}`).join("\n");
+      const signature = JSON.stringify(keys.map((key) => [key.broker, key.label, key.appKey]));
       if (signature !== this.listSignature) {
         this.listSignature = signature;
         this.list.replaceChildren(

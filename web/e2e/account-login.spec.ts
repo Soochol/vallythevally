@@ -149,11 +149,11 @@ test.describe("1440×900", () => {
     await held.received;
     scenario.live.setAccount(SIGNED_OUT);
     await expect(landing(page)).toBeVisible();
-    const uiStateDone = page.waitForResponse(
-      (res) => new URL(res.url()).pathname === "/api/ui-state" && res.request().method() === "GET",
+    const layoutRead = page.waitForResponse(
+      (res) => new URL(res.url()).pathname.startsWith("/api/layouts/") && res.request().method() === "GET",
     );
     held.reply({ body: scenario.documents.uiState() });
-    await uiStateDone;
+    await (await layoutRead).finished();
     await page.evaluate(() => Promise.resolve());
     await passTime(page, 1500);
     expect(scenario.requests.filter((r) => r.method() === "PUT")).toHaveLength(0);
