@@ -1,4 +1,18 @@
 import type { DensitySpec } from "../persist/density";
+import {
+  type ComplexSelector,
+  type CompoundSelector,
+  type CssRule,
+  type ElementState,
+  type SimpleSelector,
+  collectCascadedProps,
+  groupMediaRules,
+  matchesCompound,
+  parseStylesheet,
+  pseudoKey,
+  resolveCssPx,
+  tokenDependencies,
+} from "./cssCascade";
 import { ALLOWED_FONT_SIZES_PX, type RuleViolation } from "./styleRules";
 
 export const MAX_ROW_FONT_TO_HEIGHT_RATIO = 0.8;
@@ -43,321 +57,242 @@ const CONTROL_FONT_HEIGHT_PAIRS: readonly [string, string][] = [
 ];
 const CONTROL_TIERS = ["micro", "ultra", "compact", "normal"] as const;
 const CONTROL_NORMAL_CAP_TIERS = ["spacious", "relaxed", "max"] as const;
+const DENSITY_ROW_HEIGHT_TOKENS = ["--row-h", "--row-h-sm", "--tape-row-h"] as const;
+const DENSITY_ROW_FONT_TOKENS = ["--fs-row", "--fs-row-sub"] as const;
+const UNKNOWN_DENSITY_SENTINEL = "__unknown_density__";
+const MAX_COMBINED_PREDICATE_AXES = 4;
 
-const BLOCK_COMMENT = /\/\*[\s\S]*?\*\//g;
-const CSS_RULE_BLOCK = /([^{}]+)\{([^{}]*)\}/g;
-const CUSTOM_PROPERTY_DECL = /(?:^|[;\s])(--[\w-]+)\s*:\s*([^;{}]+)/g;
-const EXACT_VAR_REF = /^var\(\s*(--[\w-]+)\s*\)$/;
-const EXACT_PX_VALUE = /^([\d.]+)px$/i;
-const DENSITY_VALUE_ATTR_ALL = /\[data-density="([^"]+)"\]/g;
-const UNCONDITIONAL_ROOT = /^(?::root|html)$/;
-const UNCONDITIONAL_DENSITY_ANY = /^(?::root|html)?\[data-density\]$/;
-const UNCONDITIONAL_DENSITY_VALUE = /^(?::root|html)?\[data-density="([^"]+)"\]$/;
-
-type Specificity = readonly [number, number, number];
-
-interface CustomPropertyRule {
-  readonly order: number;
-  readonly selectors: readonly string[];
-  readonly props: ReadonlyMap<string, string>;
+interface RootEnv {
+  readonly attrs: ReadonlyMap<string, string>;
+  readonly classes: ReadonlySet<string>;
+  readonly ids: ReadonlySet<string>;
+  readonly pseudos: ReadonlySet<string>;
 }
 
-interface MatchedEntry {
-  readonly specificity: Specificity;
-  readonly order: number;
-  readonly props: ReadonlyMap<string, string>;
+type PredicateAxis =
+  | { readonly kind: "attr"; readonly name: string; readonly values: readonly (string | null)[] }
+  | { readonly kind: "class"; readonly name: string }
+  | { readonly kind: "id"; readonly name: string }
+  | { readonly kind: "pseudo"; readonly key: string };
+
+const EMPTY_ROOT_ENV: RootEnv = { attrs: new Map(), classes: new Set(), ids: new Set(), pseudos: new Set() };
+
+function rootElement(tier: string | null, env: RootEnv = EMPTY_ROOT_ENV): ElementState {
+  const attrs = new Map(env.attrs);
+  if (tier !== null) attrs.set("data-density", tier);
+  else attrs.delete("data-density");
+  return { tag: "html", isRoot: true, attrs, classes: env.classes, ids: env.ids, pseudos: env.pseudos };
 }
 
-function escapeSelectorRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function matchesRootSelector(selector: ComplexSelector, tier: string | null, env: RootEnv = EMPTY_ROOT_ENV): boolean {
+  return selector.compounds.length === 1 && matchesCompound(selector.compounds[0]!, rootElement(tier, env));
 }
 
-function splitAtMediaBlocks(css: string): { topLevel: string; mediaBlocks: { prelude: string; body: string }[] } {
-  let topLevel = "";
-  const mediaBlocks: { prelude: string; body: string }[] = [];
-  let index = 0;
-  while (index < css.length) {
-    const start = css.indexOf("@media", index);
-    if (start < 0) {
-      topLevel += css.slice(index);
-      break;
-    }
-    topLevel += css.slice(index, start);
-    const open = css.indexOf("{", start);
-    if (open < 0) break;
-    const prelude = css.slice(start, open).trim().replace(/\s+/g, " ");
-    let depth = 1;
-    let cursor = open + 1;
-    while (cursor < css.length && depth > 0) {
-      if (css[cursor] === "{") depth += 1;
-      else if (css[cursor] === "}") depth -= 1;
-      cursor += 1;
-    }
-    mediaBlocks.push({ prelude, body: css.slice(open + 1, cursor - 1) });
-    index = cursor;
-  }
-  return { topLevel, mediaBlocks };
+function isPositiveTierSelector(selector: ComplexSelector, tier: string): boolean {
+  return (
+    matchesRootSelector(selector, tier, EMPTY_ROOT_ENV) &&
+    !matchesRootSelector(selector, null, EMPTY_ROOT_ENV) &&
+    !matchesRootSelector(selector, UNKNOWN_DENSITY_SENTINEL, EMPTY_ROOT_ENV)
+  );
 }
 
-function splitSelectorArgs(text: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  for (let index = 0; index < text.length; index += 1) {
-    const char = text[index];
-    if (char === "(" || char === "[") depth += 1;
-    else if (char === ")" || char === "]") depth = Math.max(0, depth - 1);
-    else if (char === "," && depth === 0) {
-      parts.push(text.slice(start, index).trim());
-      start = index + 1;
-    }
-  }
-  const tail = text.slice(start).trim();
-  if (tail) parts.push(tail);
-  return parts;
+function hasRootRule(rules: readonly CssRule[]): boolean {
+  return rules.some((rule) => rule.selectors.some((selector) => matchesRootSelector(selector, null, EMPTY_ROOT_ENV)));
 }
 
-function compareSpecificity(left: Specificity, right: Specificity): number {
-  if (left[0] !== right[0]) return left[0] - right[0];
-  if (left[1] !== right[1]) return left[1] - right[1];
-  return left[2] - right[2];
-}
-
-function maxSpecificity(list: readonly Specificity[]): Specificity {
-  let best: Specificity = [0, 0, 0];
-  for (const item of list) {
-    if (compareSpecificity(item, best) > 0) best = item;
-  }
-  return best;
-}
-
-function selectorSpecificity(selector: string): Specificity {
-  let ids = 0;
-  let classes = 0;
-  let types = 0;
-  let index = 0;
-  while (index < selector.length) {
-    const char = selector[index]!;
-    if (char === "#") {
-      ids += 1;
-      index += 1;
-      while (index < selector.length && /[\w-]/.test(selector[index]!)) index += 1;
-    } else if (char === ".") {
-      classes += 1;
-      index += 1;
-      while (index < selector.length && /[\w-]/.test(selector[index]!)) index += 1;
-    } else if (char === "[") {
-      classes += 1;
-      const close = selector.indexOf("]", index + 1);
-      index = close < 0 ? selector.length : close + 1;
-    } else if (char === ":") {
-      const isPseudoElement = selector[index + 1] === ":";
-      index += isPseudoElement ? 2 : 1;
-      const nameStart = index;
-      while (index < selector.length && /[\w-]/.test(selector[index]!)) index += 1;
-      const name = selector.slice(nameStart, index).toLowerCase();
-      if (selector[index] === "(") {
-        let depth = 1;
-        let cursor = index + 1;
-        while (cursor < selector.length && depth > 0) {
-          if (selector[cursor] === "(") depth += 1;
-          else if (selector[cursor] === ")") depth -= 1;
-          cursor += 1;
-        }
-        const inner = selector.slice(index + 1, cursor - 1);
-        if (name === "where") {
-          index = cursor;
-          continue;
-        }
-        if (name === "is" || name === "not" || name === "has") {
-          const argSpec = maxSpecificity(splitSelectorArgs(inner).map(selectorSpecificity));
-          ids += argSpec[0];
-          classes += argSpec[1];
-          types += argSpec[2];
-        } else {
-          classes += 1;
-        }
-        index = cursor;
-      } else if (isPseudoElement) {
-        types += 1;
-      } else {
-        classes += 1;
-      }
-    } else if (/[a-zA-Z]/.test(char)) {
-      types += 1;
-      while (index < selector.length && /[\w-]/.test(selector[index]!)) index += 1;
-    } else {
-      index += 1;
-    }
-  }
-  return [ids, classes, types];
-}
-
-function extractNotClauses(selector: string): { outside: string; negated: string[] } {
-  let outside = "";
-  const negated: string[] = [];
-  let index = 0;
-  while (index < selector.length) {
-    if (selector.slice(index, index + 5) === ":not(") {
-      let depth = 1;
-      let cursor = index + 5;
-      while (cursor < selector.length && depth > 0) {
-        if (selector[cursor] === "(") depth += 1;
-        else if (selector[cursor] === ")") depth -= 1;
-        cursor += 1;
-      }
-      negated.push(selector.slice(index + 5, cursor - 1));
-      index = cursor;
-    } else {
-      outside += selector[index];
-      index += 1;
-    }
-  }
-  return { outside, negated };
-}
-
-function matchingDensityTiers(selector: string, allTiers: readonly string[]): readonly string[] {
-  const { outside, negated } = extractNotClauses(selector);
-  const excluded = new Set<string>();
-  for (const clause of negated) {
-    for (const match of clause.matchAll(DENSITY_VALUE_ATTR_ALL)) {
-      excluded.add(match[1]!);
-    }
-  }
-  const positive = [...outside.matchAll(DENSITY_VALUE_ATTR_ALL)].map((match) => match[1]!);
-  if (positive.length > 0) {
-    const unique = new Set(positive);
-    if (unique.size > 1) return [];
-    const target = positive[0]!;
-    return allTiers.includes(target) && !excluded.has(target) ? [target] : [];
-  }
-  return allTiers.filter((tier) => !excluded.has(tier));
-}
-
-function isRootSelector(selector: string): boolean {
-  return UNCONDITIONAL_ROOT.test(selector);
-}
-
-function isUnconditionalDensityAny(selector: string): boolean {
-  return UNCONDITIONAL_DENSITY_ANY.test(selector);
-}
-
-function unconditionalDensityValue(selector: string): string | null {
-  return UNCONDITIONAL_DENSITY_VALUE.exec(selector)?.[1] ?? null;
-}
-
-function isScopedOrCustomSelector(selector: string): boolean {
-  return !isRootSelector(selector) && !isUnconditionalDensityAny(selector) && unconditionalDensityValue(selector) === null;
-}
-
-function normalizeDensitySelector(selector: string): string {
-  return selector
-    .trim()
-    .replace(/\s+/g, " ")
-    .replace(/\[data-density=(?:'([^']+)'|"([^"]+)"|([^\]]+))\]/g, (_, single?: string, double?: string, bare?: string) => `[data-density="${(single ?? double ?? bare ?? "").trim()}"]`);
-}
-
-function parseCustomPropertyRules(css: string, startOrder = 0): CustomPropertyRule[] {
-  const rules: CustomPropertyRule[] = [];
-  let order = startOrder;
-  for (const match of css.matchAll(CSS_RULE_BLOCK)) {
-    const selectors = splitSelectorArgs(match[1]!).map(normalizeDensitySelector);
-    const props = new Map<string, string>();
-    for (const decl of match[2]!.matchAll(CUSTOM_PROPERTY_DECL)) {
-      props.set(decl[1]!, decl[2]!.trim());
-    }
-    rules.push({ order, selectors, props });
-    order += 1;
-  }
-  return rules;
-}
-
-function mergeByCascade(entries: readonly MatchedEntry[]): Map<string, string> {
-  const sorted = [...entries].sort((left, right) => {
-    const diff = compareSpecificity(left.specificity, right.specificity);
-    return diff !== 0 ? diff : left.order - right.order;
-  });
-  const merged = new Map<string, string>();
-  for (const entry of sorted) {
-    for (const [key, value] of entry.props) merged.set(key, value);
-  }
-  return merged;
-}
-
-function collectCascadedProps(
-  rules: readonly CustomPropertyRule[],
-  matches: (selector: string) => boolean,
-  base?: ReadonlyMap<string, string>,
-): Map<string, string> {
-  const entries: MatchedEntry[] = [];
-  for (const rule of rules) {
-    let best: Specificity | null = null;
-    for (const selector of rule.selectors) {
-      if (!matches(selector)) continue;
-      const spec = selectorSpecificity(selector);
-      if (best === null || compareSpecificity(spec, best) > 0) best = spec;
-    }
-    if (best !== null) entries.push({ specificity: best, order: rule.order, props: rule.props });
-  }
-  const merged = new Map<string, string>(base);
-  for (const [key, value] of mergeByCascade(entries)) merged.set(key, value);
-  return merged;
-}
-
-function parseMatchingCustomProperties(css: string, selector: string): Map<string, string> {
-  const target = normalizeDensitySelector(selector);
-  const rules = parseCustomPropertyRules(splitAtMediaBlocks(css).topLevel);
-  return collectCascadedProps(rules, (candidate) => candidate === target);
-}
-
-function parseBlockCustomProperties(css: string, selector: string): Map<string, string> | null {
-  const topLevel = splitAtMediaBlocks(css).topLevel;
-  const pattern = new RegExp(`(?:^|[\\n}])\\s*${escapeSelectorRegExp(selector)}\\s*\\{([^}]*)\\}`, "g");
-  const props = new Map<string, string>();
-  let found = false;
-  for (const match of topLevel.matchAll(pattern)) {
-    found = true;
-    for (const decl of match[1]!.matchAll(CUSTOM_PROPERTY_DECL)) {
-      props.set(decl[1]!, decl[2]!.trim());
-    }
-  }
-  return found ? props : null;
-}
-
-function resolveCssPx(name: string, props: ReadonlyMap<string, string>, seen = new Set<string>()): number | null {
-  if (seen.has(name)) return null;
-  const raw = props.get(name);
-  if (raw === undefined) return null;
-  const px = EXACT_PX_VALUE.exec(raw);
-  if (px) return Number(px[1]);
-  const ref = EXACT_VAR_REF.exec(raw);
-  if (!ref) return null;
-  seen.add(name);
-  return resolveCssPx(ref[1]!, props, seen);
-}
-
-function controlTokenDependencies(props: ReadonlyMap<string, string>): Set<string> {
-  const deps = new Set<string>();
-  const stack: string[] = [...CONTROL_DENSITY_TOKENS];
-  while (stack.length > 0) {
-    const name = stack.pop()!;
-    if (deps.has(name)) continue;
-    deps.add(name);
-    const raw = props.get(name);
-    if (!raw) continue;
-    const ref = EXACT_VAR_REF.exec(raw);
-    if (ref) stack.push(ref[1]!);
-  }
-  return deps;
-}
-
-function ruleAffectsControlTokens(props: ReadonlyMap<string, string>, deps: ReadonlySet<string>): boolean {
+function ruleTouchesDeps(props: ReadonlyMap<string, string>, deps: ReadonlySet<string>): boolean {
   for (const key of props.keys()) {
-    if (key.startsWith("--ctrl-") || key.startsWith("--fs-") || key.startsWith("--size-") || /^--s\d+$/.test(key) || deps.has(key)) {
+    if (deps.has(key)) return true;
+  }
+  return false;
+}
+
+function compoundReferencesRootOrDensity(compound: CompoundSelector): boolean {
+  for (const part of compound.parts) {
+    if ((part.kind === "type" && part.name === "html") || (part.kind === "attr" && part.name === "data-density")) return true;
+    if (part.kind === "pseudo-class" && (part.name === "root" || part.args?.some((arg) => arg.compounds.some(compoundReferencesRootOrDensity)))) return true;
+  }
+  return false;
+}
+
+function compoundRequiresRoot(compound: CompoundSelector): boolean {
+  return compound.parts.some((part) => (part.kind === "type" && part.name === "html") || (part.kind === "pseudo-class" && part.name === "root"));
+}
+
+function compoundHasDescendantSubject(compound: CompoundSelector): boolean {
+  for (const part of compound.parts) {
+    if (part.kind === "class" || part.kind === "id" || (part.kind === "type" && part.name !== "html")) return true;
+    if (part.kind === "pseudo-class" && (part.name === "is" || part.name === "where") && part.args?.some((arg) => arg.compounds.length === 1 && compoundHasDescendantSubject(arg.compounds[0]!))) {
       return true;
     }
   }
   return false;
+}
+
+function isDescendantSelector(selector: ComplexSelector): boolean {
+  if (selector.compounds.length > 1) return true;
+  const only = selector.compounds[0];
+  return only !== undefined && !compoundRequiresRoot(only) && compoundHasDescendantSubject(only);
+}
+
+function matchesDescendantSelector(selector: ComplexSelector, rootEl: ElementState, descEl: ElementState): boolean {
+  if (!isDescendantSelector(selector)) return false;
+  const lastIndex = selector.compounds.length - 1;
+  if (!matchesCompound(selector.compounds[lastIndex]!, descEl)) return false;
+  for (let index = 0; index < lastIndex; index += 1) {
+    const ancestor = selector.compounds[index]!;
+    const combinator = selector.combinators[index];
+    if (index > 0 && compoundRequiresRoot(ancestor)) return false;
+    if ((combinator === "+" || combinator === "~") && compoundRequiresRoot(ancestor)) return false;
+    if (compoundReferencesRootOrDensity(ancestor) || (!compoundHasDescendantSubject(ancestor) && ancestor.parts.some((part) => part.kind === "attr"))) {
+      if (!matchesCompound(ancestor, rootEl)) return false;
+    }
+  }
+  return true;
+}
+
+function sampleAttrValue(part: Extract<SimpleSelector, { kind: "attr" }>): string {
+  return part.op === null || !part.value ? "1" : part.value;
+}
+
+function collectCompoundPredicates(
+  compound: CompoundSelector,
+  attrValues: Map<string, Set<string>>,
+  classes: Set<string>,
+  ids: Set<string>,
+  pseudos: Set<string>,
+): void {
+  for (const part of compound.parts) {
+    if (part.kind === "attr" && part.name !== "data-density") {
+      const bucket = attrValues.get(part.name) ?? new Set<string>();
+      bucket.add(sampleAttrValue(part));
+      attrValues.set(part.name, bucket);
+    } else if (part.kind === "class") {
+      classes.add(part.name);
+    } else if (part.kind === "id") {
+      ids.add(part.name);
+    } else if (part.kind === "pseudo-class" && part.name !== "root") {
+      if (part.args) {
+        for (const arg of part.args) {
+          for (const nested of arg.compounds) collectCompoundPredicates(nested, attrValues, classes, ids, pseudos);
+        }
+      } else {
+        pseudos.add(pseudoKey(part));
+      }
+    }
+  }
+}
+
+function rootEnvsForRules(rules: readonly CssRule[], deps: ReadonlySet<string>): RootEnv[] {
+  const attrValues = new Map<string, Set<string>>();
+  const classes = new Set<string>();
+  const ids = new Set<string>();
+  const pseudos = new Set<string>();
+
+  for (const rule of rules) {
+    if (!ruleTouchesDeps(rule.props, deps)) continue;
+    for (const selector of rule.selectors) {
+      if (selector.compounds.length === 1 && isDescendantSelector(selector)) continue;
+      const candidate = selector.compounds[0];
+      if (!candidate || candidate.parts.some((part) => part.kind === "type" && part.name !== "html")) continue;
+      collectCompoundPredicates(candidate, attrValues, classes, ids, pseudos);
+    }
+  }
+
+  const axes: PredicateAxis[] = [
+    ...[...attrValues.entries()].map(([name, values]) => ({ kind: "attr", name, values: [null, ...values] }) as const),
+    ...[...classes].map((name) => ({ kind: "class", name }) as const),
+    ...[...ids].map((name) => ({ kind: "id", name }) as const),
+    ...[...pseudos].map((key) => ({ kind: "pseudo", key }) as const),
+  ];
+  if (axes.length === 0) return [];
+
+  const withAxis = (base: RootEnv, axis: PredicateAxis, choice: string | boolean | null): RootEnv => {
+    const attrs = new Map(base.attrs);
+    const nextClasses = new Set(base.classes);
+    const nextIds = new Set(base.ids);
+    const nextPseudos = new Set(base.pseudos);
+    if (axis.kind === "attr") {
+      if (typeof choice === "string") attrs.set(axis.name, choice);
+      else attrs.delete(axis.name);
+    } else if (axis.kind === "class" && choice === true) nextClasses.add(axis.name);
+    else if (axis.kind === "id" && choice === true) nextIds.add(axis.name);
+    else if (axis.kind === "pseudo" && choice === true) nextPseudos.add(axis.key);
+    return { attrs, classes: nextClasses, ids: nextIds, pseudos: nextPseudos };
+  };
+
+  if (axes.length <= MAX_COMBINED_PREDICATE_AXES) {
+    let envs: RootEnv[] = [EMPTY_ROOT_ENV];
+    for (const axis of axes) {
+      const choices: readonly (string | boolean | null)[] = axis.kind === "attr" ? axis.values : [false, true];
+      envs = envs.flatMap((env) => choices.map((choice) => withAxis(env, axis, choice)));
+    }
+    return envs.slice(1);
+  }
+
+  return axes.flatMap((axis) =>
+    axis.kind === "attr"
+      ? axis.values.filter((v): v is string => v !== null).map((value) => withAxis(EMPTY_ROOT_ENV, axis, value))
+      : [withAxis(EMPTY_ROOT_ENV, axis, true)],
+  );
+}
+
+function elementKey(el: ElementState): string {
+  const attrs = [...el.attrs.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => `[${k}=${v}]`).join("");
+  return `${el.tag}${[...el.ids].sort().map((i) => `#${i}`).join("")}${[...el.classes].sort().map((c) => `.${c}`).join("")}${attrs}${[...el.pseudos].sort().join("")}`;
+}
+
+function elementFromDescendantCompound(compound: CompoundSelector): ElementState[] {
+  const baseTag = compound.parts.find((part): part is Extract<SimpleSelector, { kind: "type" }> => part.kind === "type" && part.name !== "html")?.name ?? "div";
+  const attrs = new Map<string, string>();
+  const classes = new Set<string>();
+  const ids = new Set<string>();
+  const pseudos = new Set<string>();
+  const branches: CompoundSelector[] = [];
+
+  for (const part of compound.parts) {
+    if (part.kind === "attr" && part.name !== "data-density") attrs.set(part.name, sampleAttrValue(part));
+    else if (part.kind === "class") classes.add(part.name);
+    else if (part.kind === "id") ids.add(part.name);
+    else if (part.kind === "pseudo-class") {
+      if (part.name === "is" || part.name === "where") {
+        for (const arg of part.args ?? []) {
+          if (arg.compounds.length === 1 && !compoundRequiresRoot(arg.compounds[0]!) && compoundHasDescendantSubject(arg.compounds[0]!)) {
+            branches.push(arg.compounds[0]!);
+          }
+        }
+      } else if (part.name !== "root" && part.name !== "not") {
+        pseudos.add(pseudoKey(part));
+      }
+    }
+  }
+
+  if (branches.length === 0) return [{ tag: baseTag, isRoot: false, attrs, classes, ids, pseudos }];
+  return branches.flatMap((branch) =>
+    elementFromDescendantCompound(branch).map((nested) => ({
+      tag: nested.tag !== "div" ? nested.tag : baseTag,
+      isRoot: false,
+      attrs: new Map([...attrs, ...nested.attrs]),
+      classes: new Set([...classes, ...nested.classes]),
+      ids: new Set([...ids, ...nested.ids]),
+      pseudos: new Set([...pseudos, ...nested.pseudos]),
+    })),
+  );
+}
+
+function descendantTargetsForRules(rules: readonly CssRule[], deps: ReadonlySet<string>): ElementState[] {
+  const seen = new Map<string, ElementState>();
+  for (const rule of rules) {
+    if (!ruleTouchesDeps(rule.props, deps)) continue;
+    for (const selector of rule.selectors) {
+      if (!isDescendantSelector(selector)) continue;
+      for (const el of elementFromDescendantCompound(selector.compounds[selector.compounds.length - 1]!)) {
+        const key = elementKey(el);
+        if (!seen.has(key)) seen.set(key, el);
+      }
+    }
+  }
+  return [...seen.values()];
 }
 
 function checkControlTokenValues(
@@ -380,15 +315,11 @@ function checkControlTokenValues(
   }
   for (const prop of CONTROL_FONT_TOKENS) {
     const px = values.get(prop);
-    if (px !== undefined && !ALLOWED_FONT_SIZES_PX.includes(px)) {
-      report(`${prop}: 허용 밖 ${px}px`);
-    }
+    if (px !== undefined && !ALLOWED_FONT_SIZES_PX.includes(px)) report(`${prop}: 허용 밖 ${px}px`);
   }
   for (const prop of CONTROL_TARGET_TOKENS) {
     const px = values.get(prop);
-    if (px !== undefined && px < MIN_CONTROL_TARGET_PX) {
-      report(`${prop}: ${px}px < ${MIN_CONTROL_TARGET_PX}px`);
-    }
+    if (px !== undefined && px < MIN_CONTROL_TARGET_PX) report(`${prop}: ${px}px < ${MIN_CONTROL_TARGET_PX}px`);
   }
   for (const [fontProp, heightProp] of CONTROL_FONT_HEIGHT_PAIRS) {
     const fontPx = values.get(fontProp);
@@ -419,7 +350,6 @@ function checkNormalCapAndMonotonicity(
       }
     }
   }
-
   for (let index = 1; index < CONTROL_TIERS.length; index += 1) {
     const prevName = CONTROL_TIERS[index - 1]!;
     const nextName = CONTROL_TIERS[index]!;
@@ -438,14 +368,23 @@ function checkNormalCapAndMonotonicity(
   }
 }
 
+function createReporter(path: string, rule: string): { violations: RuleViolation[]; report: (detail: string) => void } {
+  const violations: RuleViolation[] = [];
+  const reported = new Set<string>();
+  const report = (detail: string) => {
+    if (reported.has(detail)) return;
+    reported.add(detail);
+    violations.push({ path, rule, detail });
+  };
+  return { violations, report };
+}
+
 export function parseControlDensityTable(tokensCss: string, scale: readonly DensitySpec[]): Map<string, Record<ControlDensityToken, number>> {
-  const css = tokensCss.replace(BLOCK_COMMENT, "");
-  const rootProps = parseBlockCustomProperties(css, ":root");
-  if (!rootProps) throw new Error(":root 블록이 없다");
+  const { topRules } = groupMediaRules(parseStylesheet(tokensCss));
+  if (!hasRootRule(topRules)) throw new Error(":root 블록이 없다");
   const table = new Map<string, Record<ControlDensityToken, number>>();
   for (const spec of scale) {
-    const blockProps = parseMatchingCustomProperties(css, `[data-density="${spec.value}"]`);
-    const merged = new Map([...rootProps, ...blockProps]);
+    const merged = collectCascadedProps(topRules, (selector) => matchesRootSelector(selector, spec.value, EMPTY_ROOT_ENV));
     const row = {} as Record<ControlDensityToken, number>;
     for (const prop of CONTROL_DENSITY_TOKENS) {
       const px = resolveCssPx(prop, merged);
@@ -458,131 +397,145 @@ export function parseControlDensityTable(tokensCss: string, scale: readonly Dens
 }
 
 export function findControlDensityViolations(tokensPath: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
-  const css = tokensCss.replace(BLOCK_COMMENT, "");
-  const { topLevel, mediaBlocks } = splitAtMediaBlocks(css);
-  const topRules = parseCustomPropertyRules(topLevel);
-  if (!topRules.some((rule) => rule.selectors.includes(":root"))) {
+  const { topRules, mediaGroups } = groupMediaRules(parseStylesheet(tokensCss));
+  if (!hasRootRule(topRules)) {
     return [{ path: tokensPath, rule: "조작 밀도 표 정합", detail: ":root 블록이 없다" }];
   }
-  const allTiers = scale.map((spec) => spec.value);
-  const rootProps = collectCascadedProps(topRules, isRootSelector);
-  const violations: RuleViolation[] = [];
-  const reported = new Set<string>();
-  const report = (detail: string) => {
-    if (reported.has(detail)) return;
-    reported.add(detail);
-    violations.push({ path: tokensPath, rule: "조작 밀도 표 정합", detail });
-  };
+  const { violations, report } = createReporter(tokensPath, "조작 밀도 표 정합");
 
-  const tierMatcher = (tier: string) => (selector: string) =>
-    isRootSelector(selector) || isUnconditionalDensityAny(selector) || unconditionalDensityValue(selector) === tier;
-
-  const topTierMerged = new Map<string, Map<string, string>>();
-  const resolvedByDensity = new Map<string, Map<string, number>>();
-  for (const spec of scale) {
-    const merged = collectCascadedProps(topRules, tierMatcher(spec.value));
-    const tierDeclared = new Set<string>();
-    for (const rule of topRules) {
-      if (!rule.selectors.some((selector) => unconditionalDensityValue(selector) === spec.value)) continue;
-      for (const key of rule.props.keys()) tierDeclared.add(key);
-    }
-    topTierMerged.set(spec.value, merged);
-    const values = checkControlTokenValues(merged, (detail) => report(`${spec.value} ${detail}`), tierDeclared);
-    resolvedByDensity.set(spec.value, values);
-  }
-
-  const checkScopedOverlays = (
-    rules: readonly CustomPropertyRule[],
-    baseByTier: ReadonlyMap<string, ReadonlyMap<string, string>>,
+  const evaluateContext = (
+    activeRules: readonly CssRule[],
     prefix: string,
+    strictMonotonic: boolean,
+    checkRequired: boolean,
     skipDetails?: ReadonlySet<string>,
-  ) => {
-    for (const rule of rules) {
-      for (const selector of rule.selectors) {
-        if (!isScopedOrCustomSelector(selector)) continue;
-        const tiers = matchingDensityTiers(selector, allTiers);
-        for (const tier of tiers) {
-          const base = baseByTier.get(tier);
-          if (!base) continue;
-          const deps = controlTokenDependencies(base);
-          if (!ruleAffectsControlTokens(rule.props, deps)) continue;
-          checkControlTokenValues(new Map([...base, ...rule.props]), (detail) => {
-            if (!skipDetails?.has(detail)) report(`${prefix}${tier} ${detail}`);
-          });
+  ): Map<string, Map<string, number>> => {
+    const resolvedByDensity = new Map<string, Map<string, number>>();
+    for (const spec of scale) {
+      const merged = collectCascadedProps(activeRules, (selector) => matchesRootSelector(selector, spec.value, EMPTY_ROOT_ENV));
+      let tierDeclared: Set<string> | undefined;
+      if (checkRequired) {
+        tierDeclared = new Set<string>();
+        for (const rule of activeRules) {
+          if (rule.selectors.some((selector) => isPositiveTierSelector(selector, spec.value))) {
+            for (const key of rule.props.keys()) tierDeclared.add(key);
+          }
         }
       }
+      resolvedByDensity.set(
+        spec.value,
+        checkControlTokenValues(merged, (detail) => { if (!skipDetails?.has(detail)) report(`${prefix}${spec.value} ${detail}`); }, tierDeclared),
+      );
     }
+    checkNormalCapAndMonotonicity(resolvedByDensity, (detail) => report(`${prefix}${detail}`), strictMonotonic);
+
+    const deps = tokenDependencies(activeRules, CONTROL_DENSITY_TOKENS);
+    const extraRootEnvs = rootEnvsForRules(activeRules, deps);
+    for (const env of extraRootEnvs) {
+      const envResolved = new Map<string, Map<string, number>>();
+      for (const spec of scale) {
+        const merged = collectCascadedProps(activeRules, (selector) => matchesRootSelector(selector, spec.value, env));
+        envResolved.set(spec.value, checkControlTokenValues(merged, (detail) => { if (!skipDetails?.has(detail)) report(`${prefix}${spec.value} ${detail}`); }));
+      }
+      checkNormalCapAndMonotonicity(envResolved, (detail) => report(`${prefix}${detail}`), strictMonotonic);
+    }
+
+    for (const descEl of descendantTargetsForRules(activeRules, deps)) {
+      for (const env of [EMPTY_ROOT_ENV, ...extraRootEnvs]) {
+        const descResolved = new Map<string, Map<string, number>>();
+        for (const spec of scale) {
+          const rootEl = rootElement(spec.value, env);
+          const rootMerged = collectCascadedProps(activeRules, (selector) => matchesRootSelector(selector, spec.value, env));
+          const descMerged = collectCascadedProps(activeRules, (selector) => matchesDescendantSelector(selector, rootEl, descEl), rootMerged);
+          descResolved.set(spec.value, checkControlTokenValues(descMerged, (detail) => { if (!skipDetails?.has(detail)) report(`${prefix}${spec.value} ${detail}`); }));
+        }
+        checkNormalCapAndMonotonicity(descResolved, (detail) => report(`${prefix}${detail}`), false);
+      }
+    }
+
+    return resolvedByDensity;
   };
 
-  checkScopedOverlays(topRules, topTierMerged, "");
-
-  const compactValues = resolvedByDensity.get("compact");
+  const resolvedTop = evaluateContext(topRules, "", true, true);
+  const rootProps = collectCascadedProps(topRules, (selector) => matchesRootSelector(selector, null, EMPTY_ROOT_ENV));
+  const compactValues = resolvedTop.get("compact");
   if (compactValues) {
     for (const prop of CONTROL_DENSITY_TOKENS) {
       const rootPx = resolveCssPx(prop, rootProps);
       const compactPx = compactValues.get(prop);
-      if (compactPx !== undefined && rootPx !== compactPx) {
-        report(`:root ${prop}: ${rootPx ?? "없음"} !== compact ${compactPx}px`);
-      }
+      if (compactPx !== undefined && rootPx !== compactPx) report(`:root ${prop}: ${rootPx ?? "없음"} !== compact ${compactPx}px`);
     }
   }
 
-  checkNormalCapAndMonotonicity(resolvedByDensity, report, true);
-
-  for (const media of mediaBlocks) {
-    const mediaRules = parseCustomPropertyRules(media.body, topRules.length);
+  for (const [prelude, mediaRules] of mediaGroups) {
     if (mediaRules.every((rule) => rule.props.size === 0)) continue;
     const combinedRules = [...topRules, ...mediaRules];
-    const mediaRootProps = collectCascadedProps(mediaRules, isRootSelector);
+    const mediaRootProps = collectCascadedProps(mediaRules, (selector) => matchesRootSelector(selector, null, EMPTY_ROOT_ENV));
     const mediaRootReported = new Set<string>();
-    const reportMediaRoot = (detail: string) => {
-      if (mediaRootReported.has(detail)) return;
-      mediaRootReported.add(detail);
-      report(`${media.prelude} ${detail}`);
-    };
     if (mediaRootProps.size > 0) {
-      const cascadedRoot = collectCascadedProps(combinedRules, isRootSelector);
-      checkControlTokenValues(cascadedRoot, reportMediaRoot);
-    }
-    const mediaTierMerged = new Map<string, Map<string, string>>();
-    const mediaResolved = new Map<string, Map<string, number>>();
-    for (const spec of scale) {
-      const tierMerged = collectCascadedProps(combinedRules, tierMatcher(spec.value));
-      mediaTierMerged.set(spec.value, tierMerged);
-      const values = checkControlTokenValues(tierMerged, (detail) => {
-        if (!mediaRootReported.has(detail)) report(`${media.prelude} ${spec.value} ${detail}`);
+      const cascadedRoot = collectCascadedProps(combinedRules, (selector) => matchesRootSelector(selector, null, EMPTY_ROOT_ENV));
+      checkControlTokenValues(cascadedRoot, (detail) => {
+        if (mediaRootReported.has(detail)) return;
+        mediaRootReported.add(detail);
+        report(`${prelude} ${detail}`);
       });
-      mediaResolved.set(spec.value, values);
     }
-    checkNormalCapAndMonotonicity(mediaResolved, (detail) => report(`${media.prelude} ${detail}`), false);
-    checkScopedOverlays(mediaRules, mediaTierMerged, `${media.prelude} `, mediaRootReported);
+    evaluateContext(combinedRules, `${prelude} `, false, false, mediaRootReported);
   }
 
   return violations;
 }
 
+function checkWindowMonotonicity(
+  scale: readonly DensitySpec[],
+  resolvedByDensity: ReadonlyMap<string, ReadonlyMap<string, number>>,
+  report: (detail: string) => void,
+  strictColsAndChips: boolean,
+): void {
+  for (let index = 1; index < scale.length; index += 1) {
+    const prevSpec = scale[index - 1]!;
+    const nextSpec = scale[index]!;
+    const prev = resolvedByDensity.get(prevSpec.value);
+    const next = resolvedByDensity.get(nextSpec.value);
+    if (!prev || !next) continue;
+    for (const prop of WINDOW_DENSITY_TOKENS) {
+      const prevPx = prev.get(prop);
+      const nextPx = next.get(prop);
+      if (prevPx === undefined || nextPx === undefined) continue;
+      const strict = strictColsAndChips && (prop === "--win-colhead-h" || prop === "--win-chip-h");
+      if (strict ? nextPx <= prevPx : nextPx < prevPx) {
+        report(`${prevSpec.value}→${nextSpec.value} ${prop}: ${prevPx}px ${strict ? ">=" : ">"} ${nextPx}px`);
+      }
+    }
+  }
+}
+
 export function findWindowDensityViolations(tokensPath: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
-  const css = tokensCss.replace(BLOCK_COMMENT, "");
-  const rootProps = parseBlockCustomProperties(css, ":root");
-  if (!rootProps) {
+  const { topRules, mediaGroups } = groupMediaRules(parseStylesheet(tokensCss));
+  if (!hasRootRule(topRules)) {
     return [{ path: tokensPath, rule: "창 본문 밀도 표 정합", detail: ":root 블록이 없다" }];
   }
-  const violations: RuleViolation[] = [];
-  const report = (detail: string) => violations.push({ path: tokensPath, rule: "창 본문 밀도 표 정합", detail });
+  const { violations, report } = createReporter(tokensPath, "창 본문 밀도 표 정합");
+  const rootProps = collectCascadedProps(topRules, (selector) => matchesRootSelector(selector, null, EMPTY_ROOT_ENV));
   const resolvedByDensity = new Map<string, Map<string, number>>();
 
   for (const spec of scale) {
-    const blockProps = parseMatchingCustomProperties(css, `[data-density="${spec.value}"]`);
-    const merged = new Map([...rootProps, ...blockProps]);
+    const merged = collectCascadedProps(topRules, (selector) => matchesRootSelector(selector, spec.value, EMPTY_ROOT_ENV));
+    const tierDeclared = new Set<string>();
+    for (const rule of topRules) {
+      if (rule.selectors.some((selector) => isPositiveTierSelector(selector, spec.value))) {
+        for (const key of rule.props.keys()) tierDeclared.add(key);
+      }
+    }
     const values = new Map<string, number>();
     for (const prop of WINDOW_DENSITY_TOKENS) {
-      if (!blockProps.has(prop)) {
+      if (!tierDeclared.has(prop)) {
         report(`${spec.value} ${prop}: 선언이 없다`);
         continue;
       }
       const px = resolveCssPx(prop, merged);
       if (px === null) {
-        report(`${spec.value} ${prop}: px로 풀 수 없다 (${blockProps.get(prop)})`);
+        report(`${spec.value} ${prop}: px로 풀 수 없다 (${merged.get(prop)})`);
         continue;
       }
       values.set(prop, px);
@@ -597,9 +550,7 @@ export function findWindowDensityViolations(tokensPath: string, tokensCss: strin
     ];
     for (const [prop, expectedPx] of expectedWindowPairs) {
       const actualPx = values.get(prop);
-      if (actualPx !== undefined && actualPx !== expectedPx) {
-        report(`${spec.value} ${prop}: CSS ${actualPx}px !== density.ts ${expectedPx}px`);
-      }
+      if (actualPx !== undefined && actualPx !== expectedPx) report(`${spec.value} ${prop}: CSS ${actualPx}px !== density.ts ${expectedPx}px`);
     }
     const chipH = values.get("--win-chip-h");
     if (chipH !== undefined && spec.rowSubFontPx > chipH * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
@@ -616,40 +567,49 @@ export function findWindowDensityViolations(tokensPath: string, tokensCss: strin
     for (const prop of WINDOW_DENSITY_TOKENS) {
       const rootPx = resolveCssPx(prop, rootProps);
       const compactPx = compactValues.get(prop);
-      if (compactPx !== undefined && rootPx !== compactPx) {
-        report(`:root ${prop}: ${rootPx ?? "없음"} !== compact ${compactPx}px`);
-      }
+      if (compactPx !== undefined && rootPx !== compactPx) report(`:root ${prop}: ${rootPx ?? "없음"} !== compact ${compactPx}px`);
     }
   }
 
-  for (let index = 1; index < scale.length; index += 1) {
-    const prevSpec = scale[index - 1]!;
-    const nextSpec = scale[index]!;
-    const prev = resolvedByDensity.get(prevSpec.value);
-    const next = resolvedByDensity.get(nextSpec.value);
-    if (!prev || !next) continue;
-    for (const prop of WINDOW_DENSITY_TOKENS) {
-      const prevPx = prev.get(prop);
-      const nextPx = next.get(prop);
-      if (prevPx === undefined || nextPx === undefined) continue;
-      const strict = prop === "--win-colhead-h" || prop === "--win-chip-h";
-      if (strict ? nextPx <= prevPx : nextPx < prevPx) {
-        report(`${prevSpec.value}→${nextSpec.value} ${prop}: ${prevPx}px ${strict ? ">=" : ">"} ${nextPx}px`);
+  checkWindowMonotonicity(scale, resolvedByDensity, report, true);
+
+  for (const [prelude, mediaRules] of mediaGroups) {
+    const combinedRules = [...topRules, ...mediaRules];
+    const windowDeps = tokenDependencies(combinedRules, [...WINDOW_DENSITY_TOKENS, "--fs-row-sub"]);
+    if (!mediaRules.some((rule) => ruleTouchesDeps(rule.props, windowDeps))) continue;
+    const mediaResolved = new Map<string, Map<string, number>>();
+    for (const spec of scale) {
+      const merged = collectCascadedProps(combinedRules, (selector) => matchesRootSelector(selector, spec.value, EMPTY_ROOT_ENV));
+      const values = new Map<string, number>();
+      for (const prop of WINDOW_DENSITY_TOKENS) {
+        const px = resolveCssPx(prop, merged);
+        if (px === null) report(`${prelude} ${spec.value} ${prop}: px로 풀 수 없다 (${merged.get(prop)})`);
+        else values.set(prop, px);
+      }
+      mediaResolved.set(spec.value, values);
+      const subFontPx = resolveCssPx("--fs-row-sub", merged) ?? spec.rowSubFontPx;
+      const chipH = values.get("--win-chip-h");
+      if (chipH !== undefined && subFontPx > chipH * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
+        report(`${prelude} ${spec.value} --win-chip-h: ${subFontPx}px > ${chipH}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);
+      }
+      const colheadH = values.get("--win-colhead-h");
+      if (colheadH !== undefined && subFontPx > colheadH * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
+        report(`${prelude} ${spec.value} --win-colhead-h: ${subFontPx}px > ${colheadH}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);
       }
     }
+    checkWindowMonotonicity(scale, mediaResolved, (detail) => report(`${prelude} ${detail}`), false);
   }
 
   return violations;
 }
 
 export function findDensityScaleViolations(tokensPath: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
-  const css = tokensCss.replace(BLOCK_COMMENT, "");
-  const rootProps = parseBlockCustomProperties(css, ":root");
-  if (!rootProps) {
+  const { topRules, mediaGroups } = groupMediaRules(parseStylesheet(tokensCss));
+  if (!hasRootRule(topRules)) {
     return [{ path: tokensPath, rule: "밀도 표 정합", detail: ":root 블록이 없다" }];
   }
-  const violations: RuleViolation[] = [];
-  const report = (detail: string) => violations.push({ path: tokensPath, rule: "밀도 표 정합", detail });
+  const { violations, report } = createReporter(tokensPath, "밀도 표 정합");
+  const rootProps = collectCascadedProps(topRules, (selector) => matchesRootSelector(selector, null, EMPTY_ROOT_ENV));
 
   for (const spec of scale) {
     if (!ALLOWED_FONT_SIZES_PX.includes(spec.rowFontPx)) report(`${spec.value} rowFontPx: 허용 밖 ${spec.rowFontPx}px`);
@@ -671,12 +631,11 @@ export function findDensityScaleViolations(tokensPath: string, tokensCss: string
     const stepSubFont = resolveCssPx(`--fs-row-sub-${spec.step}`, rootProps);
     if (stepSubFont !== spec.rowSubFontPx) report(`--fs-row-sub-${spec.step}: ${stepSubFont ?? "없음"} !== ${spec.rowSubFontPx}px`);
 
-    const blockProps = parseBlockCustomProperties(css, `[data-density="${spec.value}"]`);
-    if (!blockProps) {
+    if (!topRules.some((rule) => rule.selectors.some((selector) => isPositiveTierSelector(selector, spec.value)))) {
       report(`[data-density="${spec.value}"] 블록이 없다`);
       continue;
     }
-    const merged = new Map([...rootProps, ...blockProps]);
+    const merged = collectCascadedProps(topRules, (selector) => matchesRootSelector(selector, spec.value, EMPTY_ROOT_ENV));
     const expected: readonly [string, number][] = [
       ["--row-h", spec.listRowPx],
       ["--row-h-sm", spec.tapeRowPx],
@@ -689,45 +648,92 @@ export function findDensityScaleViolations(tokensPath: string, tokensCss: string
       if (actual !== px) report(`${spec.value} ${prop}: ${actual ?? "없음"} !== ${px}px`);
     }
   }
+
+  for (const [prelude, mediaRules] of mediaGroups) {
+    const combinedRules = [...topRules, ...mediaRules];
+    const rowDeps = tokenDependencies(combinedRules, [...DENSITY_ROW_HEIGHT_TOKENS, ...DENSITY_ROW_FONT_TOKENS]);
+    if (!mediaRules.some((rule) => ruleTouchesDeps(rule.props, rowDeps))) continue;
+    const overriddenHeights = new Set<string>();
+    for (const rule of mediaRules) {
+      for (const prop of DENSITY_ROW_HEIGHT_TOKENS) {
+        if (rule.props.has(prop)) overriddenHeights.add(prop);
+      }
+    }
+    for (const spec of scale) {
+      const merged = collectCascadedProps(combinedRules, (selector) => matchesRootSelector(selector, spec.value, EMPTY_ROOT_ENV));
+      for (const fontProp of DENSITY_ROW_FONT_TOKENS) {
+        const fontPx = resolveCssPx(fontProp, merged);
+        if (fontPx === null) report(`${prelude} ${spec.value} ${fontProp}: px로 풀 수 없다 (${merged.get(fontProp)})`);
+        else if (!ALLOWED_FONT_SIZES_PX.includes(fontPx)) report(`${prelude} ${spec.value} ${fontProp}: 허용 밖 ${fontPx}px`);
+      }
+      const rowFontPx = resolveCssPx("--fs-row", merged) ?? spec.rowFontPx;
+      for (const heightProp of overriddenHeights) {
+        const heightPx = resolveCssPx(heightProp, merged);
+        if (heightPx === null) report(`${prelude} ${spec.value} ${heightProp}: px로 풀 수 없다 (${merged.get(heightProp)})`);
+        else if (rowFontPx > heightPx * MAX_ROW_FONT_TO_HEIGHT_RATIO) {
+          report(`${prelude} ${spec.value} ${heightProp}: ${rowFontPx}px > ${heightPx}px * ${MAX_ROW_FONT_TO_HEIGHT_RATIO}`);
+        }
+      }
+    }
+  }
+
   return violations;
 }
 
+function ladderElement(className: "bk" | "od", tier: string | null): ElementState {
+  const attrs = new Map<string, string>();
+  if (tier !== null) attrs.set("data-ladder-density", tier);
+  return { tag: "div", isRoot: false, attrs, classes: new Set([className]), ids: new Set(), pseudos: new Set() };
+}
+
+function matchesLadderSelector(selector: ComplexSelector, className: "bk" | "od", tier: string | null): boolean {
+  return selector.compounds.length === 1 && matchesCompound(selector.compounds[0]!, ladderElement(className, tier));
+}
+
 export function findLadderScaleViolations(marketWindowPath: string, marketWindowCss: string, tokensCss: string, scale: readonly DensitySpec[]): RuleViolation[] {
-  const tokensClean = tokensCss.replace(BLOCK_COMMENT, "");
-  const rootProps = parseBlockCustomProperties(tokensClean, ":root");
-  if (!rootProps) {
+  const { topRules: tokenRules } = groupMediaRules(parseStylesheet(tokensCss));
+  if (!hasRootRule(tokenRules)) {
     return [{ path: marketWindowPath, rule: "호가 밀도 표 정합", detail: "tokens.css에 :root 블록이 없다" }];
   }
-  const marketClean = marketWindowCss.replace(BLOCK_COMMENT, "");
-  const baseProps = parseBlockCustomProperties(marketClean, ".bk, .od");
-  if (!baseProps) {
+  const rootProps = collectCascadedProps(tokenRules, (selector) => matchesRootSelector(selector, null, EMPTY_ROOT_ENV));
+  const { topRules: marketRules } = groupMediaRules(parseStylesheet(marketWindowCss));
+  const hasBase =
+    marketRules.some((rule) => rule.selectors.some((selector) => matchesLadderSelector(selector, "bk", null))) &&
+    marketRules.some((rule) => rule.selectors.some((selector) => matchesLadderSelector(selector, "od", null)));
+  if (!hasBase) {
     return [{ path: marketWindowPath, rule: "호가 밀도 표 정합", detail: ".bk, .od 블록이 없다" }];
   }
-  const violations: RuleViolation[] = [];
-  const report = (detail: string) => violations.push({ path: marketWindowPath, rule: "호가 밀도 표 정합", detail });
+  const { violations, report } = createReporter(marketWindowPath, "호가 밀도 표 정합");
 
   for (const spec of scale) {
-    const selector = spec.value === "normal" ? ".bk, .od" : `.bk[data-ladder-density=${spec.value}], .od[data-ladder-density=${spec.value}]`;
-    const blockProps = spec.value === "normal" ? baseProps : parseBlockCustomProperties(marketClean, selector);
-    if (!blockProps) {
-      report(`${selector} 블록이 없다`);
+    const tier = spec.value === "normal" ? null : spec.value;
+    const selectorLabel = spec.value === "normal" ? ".bk, .od" : `.bk[data-ladder-density=${spec.value}], .od[data-ladder-density=${spec.value}]`;
+    const hasTier =
+      spec.value === "normal" ||
+      (marketRules.some((rule) => rule.selectors.some((selector) => matchesLadderSelector(selector, "bk", spec.value) && !matchesLadderSelector(selector, "bk", null))) &&
+        marketRules.some((rule) => rule.selectors.some((selector) => matchesLadderSelector(selector, "od", spec.value) && !matchesLadderSelector(selector, "od", null))));
+    if (!hasTier) {
+      report(`${selectorLabel} 블록이 없다`);
       continue;
     }
-    if (blockProps.get("--mw-row-fs") !== `var(--fs-row-${spec.step})`) {
-      report(`${spec.value} --mw-row-fs: ${blockProps.get("--mw-row-fs") ?? "없음"} !== var(--fs-row-${spec.step})`);
-    }
-    if (blockProps.get("--mw-card-fs") !== `var(--fs-row-sub-${spec.step})`) {
-      report(`${spec.value} --mw-card-fs: ${blockProps.get("--mw-card-fs") ?? "없음"} !== var(--fs-row-sub-${spec.step})`);
-    }
-    const merged = new Map([...rootProps, ...baseProps, ...blockProps]);
-    const expected: readonly [string, number][] = [
-      ["--mw-row-h", spec.ladderRowPx],
-      ["--mw-row-fs", spec.rowFontPx],
-      ["--mw-card-fs", spec.rowSubFontPx],
-    ];
-    for (const [prop, px] of expected) {
-      const actual = resolveCssPx(prop, merged);
-      if (actual !== px) report(`${spec.value} ${prop}: ${actual ?? "없음"} !== ${px}px`);
+    for (const className of ["bk", "od"] as const) {
+      const ladderProps = collectCascadedProps(marketRules, (selector) => matchesLadderSelector(selector, className, tier));
+      if (ladderProps.get("--mw-row-fs") !== `var(--fs-row-${spec.step})`) {
+        report(`${spec.value} --mw-row-fs: ${ladderProps.get("--mw-row-fs") ?? "없음"} !== var(--fs-row-${spec.step})`);
+      }
+      if (ladderProps.get("--mw-card-fs") !== `var(--fs-row-sub-${spec.step})`) {
+        report(`${spec.value} --mw-card-fs: ${ladderProps.get("--mw-card-fs") ?? "없음"} !== var(--fs-row-sub-${spec.step})`);
+      }
+      const merged = new Map([...rootProps, ...ladderProps]);
+      const expected: readonly [string, number][] = [
+        ["--mw-row-h", spec.ladderRowPx],
+        ["--mw-row-fs", spec.rowFontPx],
+        ["--mw-card-fs", spec.rowSubFontPx],
+      ];
+      for (const [prop, px] of expected) {
+        const actual = resolveCssPx(prop, merged);
+        if (actual !== px) report(`${spec.value} ${prop}: ${actual ?? "없음"} !== ${px}px`);
+      }
     }
   }
   return violations;

@@ -260,10 +260,13 @@ describe("밀도 표 정합", () => {
     const brokenMediaCustomPanel = `${tokensText}\n@media (width < 60rem) { .panel { --ctrl-fs-b: var(--fs-h); } }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaCustomPanel, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
 
-    const mediaWithMultilineRoot = `${tokensText}\n@media (width < 40rem) {\n  :root {\n    --fs-xs: 12px;\n    --row-h: 44px;\n    --win-colhead-h: 32px;\n  }\n}`;
+    const mediaWithMultilineRoot = `${tokensText}\n@media (width < 40rem) {\n  :root {\n    --fs-xs: 12px;\n    --row-h: 44px;\n    --win-colhead-h: 32px;\n    --win-chip-h: 16px;\n  }\n}`;
     expect(parseControlDensityTable(mediaWithMultilineRoot, DENSITY_SCALE).get("micro")?.["--ctrl-fs-sub"]).toBe(11);
     expect(findDensityScaleViolations(TOKENS_PATH, mediaWithMultilineRoot, DENSITY_SCALE)).toEqual([]);
     expect(findWindowDensityViolations(TOKENS_PATH, mediaWithMultilineRoot, DENSITY_SCALE)).toEqual([]);
+
+    const brokenMediaWindowChipViaFont = `${tokensText}\n@media (width < 40rem) { :root { --fs-xs: 12px; } }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowChipViaFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 40rem) micro --win-chip-h: 12px > 14px * 0.8");
 
     const brokenNotNormal = `${tokensText}\n:not([data-density="normal"]) { --ctrl-xs: 20px; }`;
     const notNormalDetails = findControlDensityViolations(TOKENS_PATH, brokenNotNormal, DENSITY_SCALE).map((violation) => violation.detail);
@@ -287,6 +290,100 @@ describe("밀도 표 정합", () => {
 
     const brokenSizeRef = `${tokensText.replaceAll("--ctrl-xs: 24px;", "--ctrl-xs: var(--size-24);")}\n.panel { --size-24: 18px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenSizeRef, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 18px < 24px");
+  });
+
+  it("단일 CSS 파서가 html[data-density=…]·후행 :root·@media·:is()/:where()·:not()·scoped 캐스케이드를 일관되게 처리한다", () => {
+    const tokensText = rawSources[TOKENS_PATH]!;
+
+    const htmlUnquotedCtrl = `${tokensText}\nhtml[data-density=micro] { --ctrl-xs: 20px; }`;
+    expect(parseControlDensityTable(htmlUnquotedCtrl, DENSITY_SCALE).get("micro")?.["--ctrl-xs"]).toBe(20);
+
+    const trailingRootCtrl = `${tokensText}\n:root { --ctrl-xs: 20px; }`;
+    expect(parseControlDensityTable(trailingRootCtrl, DENSITY_SCALE).get("micro")?.["--ctrl-xs"]).toBe(20);
+
+    const earlierHtmlBeatsTrailingRoot = `${tokensText}\nhtml[data-density=micro] { --ctrl-xs: 20px; }\n:root { --ctrl-xs: 24px; }`;
+    expect(parseControlDensityTable(earlierHtmlBeatsTrailingRoot, DENSITY_SCALE).get("micro")?.["--ctrl-xs"]).toBe(20);
+
+    const htmlUnquotedWindow = `${tokensText}\nhtml[data-density=micro] { --win-colhead-h: 18px; }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, htmlUnquotedWindow, DENSITY_SCALE).map((v) => v.detail)).toContain("micro --win-colhead-h: CSS 18px !== density.ts 20px");
+
+    const trailingRootWindow = `${tokensText}\n:root { --win-colhead-h: 26px; }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, trailingRootWindow, DENSITY_SCALE).map((v) => v.detail)).toContain("micro --win-colhead-h: CSS 26px !== density.ts 20px");
+
+    const brokenMediaWindowRatio = `${tokensText}\n@media (width < 60rem) { [data-density="micro"] { --win-colhead-h: 12px; } }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowRatio, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --win-colhead-h: 11px > 12px * 0.8");
+
+    const brokenMediaWindowMono = `${tokensText}\n@media (width < 60rem) { [data-density="normal"] { --win-colhead-h: 20px; } }`;
+    expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowMono, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) compact→normal --win-colhead-h: 24px > 20px");
+
+    const htmlUnquotedScale = `${tokensText}\nhtml[data-density=micro] { --row-h: 22px; }`;
+    expect(findDensityScaleViolations(TOKENS_PATH, htmlUnquotedScale, DENSITY_SCALE).map((v) => v.detail)).toContain("micro --row-h: 22 !== 20px");
+
+    const trailingRootScale = `${tokensText}\n:root { --row-h: 44px; }`;
+    expect(findDensityScaleViolations(TOKENS_PATH, trailingRootScale, DENSITY_SCALE).map((v) => v.detail)).toContain("micro --row-h: 44 !== 20px");
+
+    const brokenMediaScaleFont = `${tokensText}\n@media (width < 60rem) { [data-density="micro"] { --fs-row: 10px; } }`;
+    expect(findDensityScaleViolations(TOKENS_PATH, brokenMediaScaleFont, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --fs-row: 허용 밖 10px");
+
+    const brokenMediaScaleRow = `${tokensText}\n@media (width < 60rem) { [data-density="micro"] { --row-h: 12px; } }`;
+    expect(findDensityScaleViolations(TOKENS_PATH, brokenMediaScaleRow, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --row-h: 11px > 12px * 0.8");
+
+    const isMultiDensity = `${tokensText}\n:is([data-density="micro"], [data-density="ultra"]) { --ctrl-xs: 20px; }`;
+    const isMultiDetails = findControlDensityViolations(TOKENS_PATH, isMultiDensity, DENSITY_SCALE).map((v) => v.detail);
+    expect(isMultiDetails).toContain("micro --ctrl-xs: 20px < 24px");
+    expect(isMultiDetails).toContain("ultra --ctrl-xs: 20px < 24px");
+    expect(isMultiDetails).not.toContain("compact --ctrl-xs: 20px < 24px");
+
+    const whereLowerSpecificity = `${tokensText}\n:where([data-density="micro"], [data-density="ultra"]) { --ctrl-xs: 20px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, whereLowerSpecificity, DENSITY_SCALE)).toEqual([]);
+
+    const whereActive = tokensText
+      .replace(`[data-density="micro"] { --ctrl-xs: 24px;`, `[data-density="micro"] {`)
+      .replace(`[data-density="ultra"] { --ctrl-xs: 24px;`, `[data-density="ultra"] {`)
+      .replace(`--ctrl-xs: 24px; --ctrl-s: 26px;`, `--ctrl-s: 26px;`)
+      .concat(`\n:where([data-density="micro"], [data-density="ultra"]) { --ctrl-xs: 20px; }`);
+    const whereActiveDetails = findControlDensityViolations(TOKENS_PATH, whereActive, DENSITY_SCALE).map((v) => v.detail);
+    expect(whereActiveDetails).toContain("micro --ctrl-xs: 20px < 24px");
+    expect(whereActiveDetails).toContain("ultra --ctrl-xs: 20px < 24px");
+
+    const upperNotNormal = `${tokensText}\n:NOT([data-density="normal"]) { --ctrl-xs: 20px; }`;
+    const upperNotDetails = findControlDensityViolations(TOKENS_PATH, upperNotNormal, DENSITY_SCALE).map((v) => v.detail);
+    expect(upperNotDetails).toContain("micro --ctrl-xs: 20px < 24px");
+    expect(upperNotDetails).not.toContain("normal --ctrl-xs: 20px < 24px");
+
+    const notAnyDensity = `${tokensText}\n:not([data-density]) { --ctrl-xs: 20px; }`;
+    const notAnyDetails = findControlDensityViolations(TOKENS_PATH, notAnyDensity, DENSITY_SCALE).map((v) => v.detail);
+    expect(notAnyDetails).toContain(":root --ctrl-xs: 20 !== compact 24px");
+    expect(notAnyDetails).not.toContain("micro --ctrl-xs: 20px < 24px");
+
+    const compoundNot = `${tokensText}\n:not([data-density="normal"][data-style="bento"]) { --ctrl-xs: 20px; }`;
+    const compoundNotDetails = findControlDensityViolations(TOKENS_PATH, compoundNot, DENSITY_SCALE).map((v) => v.detail);
+    expect(compoundNotDetails).toContain("normal --ctrl-xs: 20px < 24px");
+    expect(compoundNotDetails).toContain("micro --ctrl-xs: 20px < 24px");
+
+    const notNormalCap = `${tokensText}\n:not([data-density="normal"]) { --ctrl-row: 40px; }`;
+    const notNormalCapDetails = findControlDensityViolations(TOKENS_PATH, notNormalCap, DENSITY_SCALE).map((v) => v.detail);
+    expect(notNormalCapDetails).toContain("max --ctrl-row: 40px !== normal 38px");
+    expect(notNormalCapDetails).toContain("compact→normal --ctrl-row: 40px >= 38px");
+
+    const scopedCap = `${tokensText}\n[data-style="bento"][data-density="max"] { --ctrl-row: 44px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, scopedCap, DENSITY_SCALE).map((v) => v.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
+
+    const scopedMono = `${tokensText}\n[data-style="bento"][data-density="normal"] { --ctrl-m: 26px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, scopedMono, DENSITY_SCALE).map((v) => v.detail)).toContain("compact→normal --ctrl-m: 30px >= 26px");
+
+    const scopedTrailingOverride = `${tokensText}\n[data-density="micro"][data-style="bento"] { --ctrl-xs: 20px; }\n[data-density="micro"][data-style="bento"] { --ctrl-xs: 24px; }\n.panel { --ctrl-xs: 20px; }\n.panel { --ctrl-xs: 24px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, scopedTrailingOverride, DENSITY_SCALE)).toEqual([]);
+
+    const topScopedPlusMedia = `${tokensText}\n[data-density="normal"][data-style="bento"], [data-density="spacious"][data-style="bento"], [data-density="relaxed"][data-style="bento"], [data-density="max"][data-style="bento"] { --ctrl-fs-b: var(--fs-h); }\n@media (width < 60rem) { :root, [data-density] { --ctrl-row: 24px; } }`;
+    const topScopedPlusMediaDetails = findControlDensityViolations(TOKENS_PATH, topScopedPlusMedia, DENSITY_SCALE).map((v) => v.detail);
+    expect(topScopedPlusMediaDetails).toContain("@media (width < 60rem) normal --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    expect(topScopedPlusMediaDetails.some((detail) => !detail.startsWith("@media "))).toBe(false);
+
+    const topDescendantPlusMedia = `${tokensText}\n[data-density="normal"] .panel, [data-density="spacious"] .panel, [data-density="relaxed"] .panel, [data-density="max"] .panel { --ctrl-fs-b: var(--fs-h); }\n@media (width < 60rem) { :root, [data-density] { --ctrl-row: 24px; } }`;
+    const topDescendantPlusMediaDetails = findControlDensityViolations(TOKENS_PATH, topDescendantPlusMedia, DENSITY_SCALE).map((v) => v.detail);
+    expect(topDescendantPlusMediaDetails).toContain("@media (width < 60rem) normal --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    expect(topDescendantPlusMediaDetails.some((detail) => !detail.startsWith("@media "))).toBe(false);
   });
 
   it("창 본문 7단계 밀도 토큰이 단조 증가·compact=:root·글자 비율·폰 리셋을 만족한다", () => {
