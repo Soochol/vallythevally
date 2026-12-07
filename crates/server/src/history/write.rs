@@ -1,5 +1,4 @@
 use std::future::Future;
-use std::pin::Pin;
 
 use domain::{Feed, KstDate, StockCode, Venue};
 use sqlx::SqliteConnection;
@@ -79,42 +78,42 @@ pub(super) struct PreparedFill {
 }
 
 trait InsertableRow: Sync {
-    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>>;
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> impl Future<Output = Result<(), HistoryError>> + Send + 'c;
 }
 
 impl InsertableRow for PreparedMinuteRow {
-    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
-        Box::pin(insert_minute_row(conn, self))
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> impl Future<Output = Result<(), HistoryError>> + Send + 'c {
+        insert_minute_row(conn, self)
     }
 }
 
 impl InsertableRow for PreparedDailyRow {
-    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
-        Box::pin(insert_daily_row(conn, self))
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> impl Future<Output = Result<(), HistoryError>> + Send + 'c {
+        insert_daily_row(conn, self)
     }
 }
 
 impl InsertableRow for PreparedInvestorRow {
-    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
-        Box::pin(insert_investor_row(conn, self))
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> impl Future<Output = Result<(), HistoryError>> + Send + 'c {
+        insert_investor_row(conn, self)
     }
 }
 
 impl InsertableRow for PreparedProgramRow {
-    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
-        Box::pin(insert_program_row(conn, self))
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> impl Future<Output = Result<(), HistoryError>> + Send + 'c {
+        insert_program_row(conn, self)
     }
 }
 
 impl InsertableRow for PreparedForeignRow {
-    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
-        Box::pin(insert_foreign_row(conn, self))
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> impl Future<Output = Result<(), HistoryError>> + Send + 'c {
+        insert_foreign_row(conn, self)
     }
 }
 
 impl InsertableRow for PreparedCreditRow {
-    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> Pin<Box<dyn Future<Output = Result<(), HistoryError>> + Send + 'c>> {
-        Box::pin(insert_credit_row(conn, self))
+    fn insert<'c>(&'c self, conn: &'c mut SqliteConnection) -> impl Future<Output = Result<(), HistoryError>> + Send + 'c {
+        insert_credit_row(conn, self)
     }
 }
 

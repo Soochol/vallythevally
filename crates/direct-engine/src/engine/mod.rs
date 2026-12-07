@@ -299,6 +299,8 @@ impl Engine {
 
     fn tick(&mut self, now_ms: i64, out: &mut Vec<Output>) {
         self.book.expire_unresolved(now_ms);
+        let held: HashSet<&IdempotencyKey> = self.book.unresolved_keys().collect();
+        self.unmarked.retain(|key| held.contains(key));
         self.windows.forget_idle(now_ms);
         let ids: Vec<KeyId> = self.keys.keys().copied().collect();
         for id in ids {

@@ -3,7 +3,7 @@ use sqlx::Row;
 use sqlx::SqliteConnection;
 use sqlx::sqlite::SqliteRow;
 
-use crate::api::{HeatmapTheme, HeatmapThemes, InvestorView, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, UiState, UnixSeconds, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, parse_layout_feed};
+use crate::api::{HeatmapTheme, HeatmapThemes, InvestorView, Layout, LayoutInput, LayoutSummary, LayoutWindow, Revision, Screens, SymbolCode, TapeMatrixSettings, UiState, UnixSeconds, WatchGroup, WatchView, Watchlist, Watchlists, WindowContent, WindowId, parse_layout_feed};
 use crate::db::{AppDb, DbError};
 use crate::sync_log;
 use setup::{DocumentKind, SINGLETON_ID};
@@ -308,10 +308,10 @@ fn read_window(r: &SqliteRow) -> Result<LayoutWindow, StoreError> {
         }
         "tape_matrix" => match r.get::<Option<String>, _>("tape_matrix") {
             Some(raw) => {
-                let stored = serde_json::from_str::<crate::api::TapeMatrixSettings>(&raw).map_err(|e| corrupt("호가 미니 그리드 창", e))?.normalized();
-                WindowContent::TapeMatrix { symbols: stored.symbols, cols: stored.cols, depth: stored.depth, show: stored.show }
+                let stored = serde_json::from_str::<TapeMatrixSettings>(&raw).map_err(|e| corrupt("호가 미니 그리드 창", e))?;
+                WindowContent::TapeMatrix(stored.normalized())
             }
-            None => WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None },
+            None => WindowContent::TapeMatrix(TapeMatrixSettings::default()),
         },
         "trades" | "book" | "program" | "premarket" => {
             let symbol: Option<String> = r.get("symbol");
@@ -455,8 +455,8 @@ impl WindowRowColumns {
                     .map(|v| serde_json::to_string(&v).expect("InvestorView는 언제나 직렬화된다")),
                 ..Self::default()
             },
-            WindowContent::TapeMatrix { symbols, cols, depth, show } => {
-                let settings = crate::api::TapeMatrixSettings { symbols: symbols.clone(), cols: *cols, depth: *depth, show: *show }.normalized();
+            WindowContent::TapeMatrix(settings) => {
+                let settings = settings.clone().normalized();
                 Self {
                     tape_matrix: (!settings.is_empty()).then(|| serde_json::to_string(&settings).expect("TapeMatrixSettings는 언제나 직렬화된다")),
                     ..Self::default()
@@ -1992,7 +1992,7 @@ mod tests {
 
     #[test]
     fn tape_matrix_settings_normalize_defaults_and_read_legacy_json() {
-        use crate::api::{TapeMatrixCols, TapeMatrixDepth, TapeMatrixSettings, TapeMatrixShow};
+        use crate::api::{TapeMatrixCols, TapeMatrixDepth, TapeMatrixShow};
         let defaults = TapeMatrixSettings {
             symbols: None,
             cols: Some(TapeMatrixCols::Auto),
@@ -2024,7 +2024,7 @@ mod tests {
         let db = AppDb::open(&path).await.unwrap();
         assert_eq!(
             get_layout(&db, "L-tm").await.unwrap().windows[1].content,
-            WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None }
+            WindowContent::TapeMatrix(TapeMatrixSettings::default())
         );
         let custom_show = crate::api::TapeMatrixShow { rate: false, bars: true, totals: false, vi: true, skip: true };
         let windows = vec![
@@ -2032,32 +2032,30 @@ mod tests {
             LayoutWindow {
                 id: window_id("tm-none"),
                 link: None,
-                content: WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None },
+                content: WindowContent::TapeMatrix(TapeMatrixSettings::default()),
             },
             LayoutWindow {
                 id: window_id("tm-default-show"),
                 link: None,
-                content: WindowContent::TapeMatrix {
-                    symbols: None,
-                    cols: None,
-                    depth: None,
+                content: WindowContent::TapeMatrix(TapeMatrixSettings {
                     show: Some(crate::api::TapeMatrixShow::DEFAULT),
-                },
+                    ..Default::default()
+                }),
             },
             LayoutWindow {
                 id: window_id("tm-empty"),
                 link: None,
-                content: WindowContent::TapeMatrix { symbols: Some(vec![]), cols: None, depth: None, show: None },
+                content: WindowContent::TapeMatrix(TapeMatrixSettings { symbols: Some(vec![]), ..Default::default() }),
             },
             LayoutWindow {
                 id: window_id("tm-custom"),
                 link: Some(LinkColor::A),
-                content: WindowContent::TapeMatrix {
+                content: WindowContent::TapeMatrix(TapeMatrixSettings {
                     symbols: Some(vec![SymbolCode("005930".into()), SymbolCode("000660".into())]),
                     cols: Some(crate::api::TapeMatrixCols::Three),
                     depth: Some(crate::api::TapeMatrixDepth::Ten),
                     show: Some(custom_show),
-                },
+                }),
             },
         ];
         let layout = layout_at("L-tm", "호가그리드", windows.clone(), 2);
@@ -2065,7 +2063,7 @@ mod tests {
         put_layout(&db, &layout, UnixSeconds(100)).await.unwrap();
 
         let mut expected = windows;
-        expected[2].content = WindowContent::TapeMatrix { symbols: None, cols: None, depth: None, show: None };
+        expected[2].content = WindowContent::TapeMatrix(TapeMatrixSettings::default());
         assert_eq!(get_layout(&db, "L-tm").await.unwrap().windows, expected);
 
         let stored_none: Option<String> = sqlx::query_scalar("SELECT tape_matrix FROM layout_windows WHERE layout_id = 'L-tm' AND id = 'tm-none'").fetch_one(db.read()).await.unwrap();

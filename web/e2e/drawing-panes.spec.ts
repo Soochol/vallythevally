@@ -501,7 +501,7 @@ test("RSI를 MACD 패널에 합치면 같은 pane에서 각 축으로 투영되�
   await expect(tree.locator(".draw-tree-subgroup-head")).toHaveText(["MACD 12 26 9", "RSI 14"]);
 
   const beforeSwitchY = (await mirror(page)).find((item) => item.id === RSI_HLINE_ID)!.points[0]!.y;
-  await tree.getByRole("listitem").filter({ hasText: "수평선" }).click();
+  await tree.getByRole("listitem").filter({ hasText: "수평선" }).locator(".draw-tree-name").click();
   await cell(page).getByRole("button", { name: "드로잉 세부 설정", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "수평선 세부 설정", exact: true });
   await expect(dialog).toBeVisible();
@@ -605,7 +605,7 @@ test("RSI가 없는 다른 칸에서는 RSI 드로잉이 없는 패널 그룹에
   await expect(tree2.locator(".draw-tree-group[data-missing]").getByRole("listitem")).toHaveCount(1);
 
   const tree1 = await openObjectTree(page, 1);
-  await tree1.getByRole("listitem").first().click();
+  await tree1.getByRole("listitem").first().locator(".draw-tree-name").click();
   await cell(page, 1).focus();
   await page.keyboard.press("Control+c");
 

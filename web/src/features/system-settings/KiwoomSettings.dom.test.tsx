@@ -694,3 +694,27 @@ test("키움 연결 상태 변경 푸시와 연결 끊기 시 주문 상태 캐�
   await waitFor(() => expect(within(rowOrders).queryByRole("button", { name: "주문 끄기" })).toBeNull());
   client.clear();
 });
+
+test("한투 키를 더한 뒤 닿지 못하면 결과 문구는 한투를 말한다", async () => {
+  const env = setupApi({
+    link: NO_KEY,
+    handlers: {
+      "POST /api/system/kiwoom/keys": () => {
+        const next = listOf(keyEntry("k-kis", "한투 1", failed("network", null, "연결 실패"), { broker: "kis" }));
+        env.setKeys(next);
+        return { body: next };
+      },
+    },
+  });
+
+  const { client } = renderSettings("kiwoom");
+  fireEvent.click(await screen.findByRole("button", { name: /^한국투자증권/ }));
+  await screen.findByLabelText("별칭");
+  fireEvent.change(screen.getByLabelText("앱키"), { target: { value: FAKE_KEY } });
+  fireEvent.change(screen.getByLabelText("시크릿"), { target: { value: FAKE_SECRET } });
+  fireEvent.change(screen.getByLabelText("계좌번호"), { target: { value: "12345678-01" } });
+  fireEvent.submit(screen.getByRole("form", { name: "키 더하기" }));
+
+  expect((await screen.findByTestId("add-result")).textContent).toContain("대기 · 한투에 닿지 못함");
+  client.clear();
+});

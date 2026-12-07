@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import { STAGE_SHOW_AFTER_MS } from "../features/order/orderStage";
-import { linesOf, settledKey, useUnresolvedStore } from "../features/order/unresolved";
-import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
+import { linesOf, RECHECK_MS, settledKey, useUnresolvedStore } from "../features/order/unresolved";
+import { answerLedgerHttp, FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { LEDGER_POLL_MS } from "../vault/engine/orderBudget";
 import { FakeClock } from "../vault/engine/testkit";
 import type { DeskEvent } from "../vault/engine/types";
@@ -42,16 +42,14 @@ function rig() {
 function httpRig(beforeAnswer: (asked: readonly string[], server: FakeLedgerServer) => void) {
   const clock = new FakeClock();
   const server = new FakeLedgerServer();
-  let reads = 0;
   let emit: (event: DeskEvent) => void = () => undefined;
   const audit = new HttpOrderAudit({
     baseUrl: "https://api.example",
-    fetch: (url) => {
-      reads += 1;
-      const asked = new URL(url).searchParams.get("results")?.split(",").filter((key) => key !== "") ?? [];
-      beforeAnswer(asked, server);
-      const answer = server.ledger(asked);
-      return answer.then((view) => (view === null ? { status: 400, text: async () => "{}" } : { status: 200, text: async () => JSON.stringify(view) }));
+    fetch: async (url) => {
+      const query = new URL(url).searchParams;
+      beforeAnswer(query.get("results")?.split(",").filter((key) => key !== "") ?? [], server);
+      const answer = await answerLedgerHttp(server, "ledger", query, null);
+      return { status: answer.status, text: async () => JSON.stringify(answer.body ?? {}) };
     },
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
@@ -69,7 +67,7 @@ function httpRig(beforeAnswer: (asked: readonly string[], server: FakeLedgerServ
     setTimer: clock.setTimer,
     clearTimer: clock.clearTimer,
   });
-  return { clock, server, watch, emit: (event: DeskEvent) => emit(event), reads: () => reads };
+  return { clock, server, watch, emit: (event: DeskEvent) => emit(event) };
 }
 
 const MANY = ["a", ...Array.from({ length: 39 }, (_, i) => "k" + String(i).padStart(2, "0"))];
@@ -359,6 +357,101 @@ describe("교차 실행에서 찾은 감시 결함", () => {
     await flush();
     expect(useUnresolvedStore.getState().closed["b"]?.view).toEqual({ kind: "placed", orderNo: "0000558" });
     expect(r.heard).toContain(end.ledger.version);
+    r.watch.stop();
+  });
+});
+
+describe("F112·F119 읽기 재시도와 다시 묻기", () => {
+  const closedByUser = async (r: ReturnType<typeof rig>, key: string) => {
+    r.server.open(key, PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
+    await flush();
+    await r.server.result({ idempotencyKey: key, result: { result: "resolved", by: "user" } });
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+  };
+
+  const failedAsk = async (r: ReturnType<typeof rig>, key: string) => {
+    r.server.down = true;
+    await r.watch.refresh([key]);
+    await flush();
+    r.server.down = false;
+  };
+
+  test("F119 열린 줄이 없어도 키 하나를 묻는 읽기가 실패하면 조회 주기 뒤 다시 묻는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    await r.server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000601" } });
+    await failedAsk(r, "a");
+    expect(closedResultOf("a")).toBeUndefined();
+    r.clock.advance(LEDGER_POLL_MS);
+    await flush();
+    expect(closedResultOf("a")).toEqual({ kind: "placed", orderNo: "0000601" });
+    r.watch.stop();
+  });
+
+  test("F119 조회 주기보다 잦은 무관한 장부 알림이 와도 실패한 키의 재시도는 밀리지 않는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    await r.server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000602" } });
+    await failedAsk(r, "a");
+    for (let beat = 0; beat < 3; beat += 1) {
+      r.clock.advance(LEDGER_POLL_MS - 1_000);
+      r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+      await flush();
+    }
+    expect(closedResultOf("a")).toEqual({ kind: "placed", orderNo: "0000602" });
+    r.watch.stop();
+  });
+
+  test("F112 실패 뒤 다른 읽기가 성공하면 남은 재시도는 하지 않는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    await r.server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000603" } });
+    await failedAsk(r, "a");
+    await r.watch.refresh();
+    await flush();
+    const reads = r.server.count("ledger");
+    r.clock.advance(LEDGER_POLL_MS * 3);
+    await flush();
+    expect(r.server.count("ledger")).toBe(reads);
+    r.watch.stop();
+  });
+
+  test("F112 다시 묻기 창은 감시의 시계로 재서, 창이 지나면 번호 없는 확정을 묻지 않는다", async () => {
+    const r = rig();
+    await flush();
+    await closedByUser(r, "a");
+    r.clock.advance(RECHECK_MS + 1);
+    await flush();
+    r.server.open("other", PLACE, "app");
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    const reads = r.server.count("ledger");
+    await r.watch.refresh();
+    expect(r.server.calls.filter((call) => call.path === "ledger").slice(reads).flatMap((call) => call.body)).not.toContain("a");
+    r.watch.stop();
+  });
+
+  test("F112 서버가 바꿀 수 없는 거절 결과는 다시 묻지 않는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
+    await flush();
+    await r.server.result({ idempotencyKey: "a", result: { result: "refused", code: "not_connected" } });
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    const reads = r.server.count("ledger");
+    r.server.open("other", PLACE, "app");
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    await flush();
+    expect(r.server.count("ledger")).toBe(reads);
     r.watch.stop();
   });
 });

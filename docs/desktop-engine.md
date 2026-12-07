@@ -332,7 +332,7 @@ IPC 채널은 같은 일에 화면 CPU를 2.5~2.7배(측정, 위 표) 쓴다. �
 
 ## 12. 키 정책 (직결 3판 결정, desk-1)
 
-개인 엔진의 키 정책이 3판 결정으로 바뀌었다. `direct-engine`은 띄우지 않고 지금 앱의 키 목록·레인 코드(`crates/server/src/kiwoom/keys.rs`)만 고쳤다. 아래 규칙이 `direct-engine`이 따를 기준이다. 용어 「시세 공급원 키」는 `GLOSSARY.md`에 이 규칙대로 적었다.
+개인 엔진의 키 정책이 3판 결정으로 바뀌었다. `direct-engine`은 띄우지 않고 지금 앱의 키 목록·레인 코드(`crates/server/src/kiwoom/keys/`)만 고쳤다. 아래 규칙이 `direct-engine`이 따를 기준이다. 용어 「시세 공급원 키」는 `GLOSSARY.md`에 이 규칙대로 적었다.
 
 ### 12.1 시세 키는 저절로 정한다
 

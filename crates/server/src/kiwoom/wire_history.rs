@@ -506,7 +506,7 @@ mod tests {
     use super::*;
     use crate::kiwoom::wire::{
         DailyChartResponse, IndexDailyChartResponse, IndexMinuteChartResponse, MinuteChartResponse,
-        signed, signed_decimal, signed_quantity,
+        signed, signed_decimal,
     };
 
     fn fixture(name: &str) -> String {
@@ -516,12 +516,10 @@ mod tests {
 
     #[test]
     fn unified_signed_code_and_percent_basis_point_parsers() {
-        assert_eq!(signed_quantity("--123"), Ok(-123));
-        assert_eq!(signed_quantity("+123"), Ok(123));
         assert_eq!(signed("--123"), Ok(-123));
         assert_eq!(signed("+123"), Ok(123));
-        assert!(signed_quantity("").is_err());
-        assert!(signed_quantity("--").is_err());
+        assert!(signed("").is_err());
+        assert!(signed("--").is_err());
 
         assert_eq!(signed_decimal("+12.34"), Ok(12.34));
         assert_eq!(signed_decimal("--12.34"), Ok(-12.34));

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { PresenceView } from "../router";
 import { createLightMode, LIGHT_MODE_STORAGE, lightAwarePresence } from "./lightMode";
 
@@ -40,6 +40,21 @@ describe("가벼운 모드 설정", () => {
     expect(broken.on()).toBe(false);
     broken.set(true);
     expect(broken.on()).toBe(true);
+  });
+
+  test("저장소를 읽는 것부터 막힌 브라우저에서도 모듈이 읽히고 메모리로 동작한다", async () => {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => {
+      throw new DOMException("denied", "SecurityError");
+    } });
+    try {
+      vi.resetModules();
+      const { lightMode } = await import("./lightMode");
+      expect(lightMode.on()).toBe(false);
+      lightMode.set(true);
+      expect(lightMode.on()).toBe(true);
+    } finally {
+      Reflect.deleteProperty(globalThis, "localStorage");
+    }
   });
 
   test("켜진 동안 직결이 없다고 답하고, 바뀌면 구독자에게 알린다", () => {

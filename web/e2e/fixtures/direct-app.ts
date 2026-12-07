@@ -5,8 +5,10 @@ import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import type { BrowserContext, Page, Route } from "@playwright/test";
+import type { OrderAuditOrigin } from "../../src/api/generated/contract/OrderAuditOrigin";
+import type { OrderCommand } from "../../src/api/generated/contract/OrderCommand";
 import type { LayoutWindow } from "../../src/api/generated/LayoutWindow";
-import { LEDGER_RESULT_KEYS_MAX } from "../../src/vault/engine/orderAudit";
+import { answerLedgerHttp, FakeLedgerServer, type FakeHttpPath } from "../../src/vault/engine/orderAuditFake";
 import { DEFAULT_LAYOUT_ID, test as base, type Scenario } from "../harness";
 import type { PublicSession } from "./public-mode-data";
 import { FakeFeedHub, showFeedHubMeta } from "./feed-hub";
@@ -62,7 +64,7 @@ export class KeyOwnerDesk {
   }
 }
 
-export type AuditPath = "intent" | "result" | "switch" | "ledger" | "send-started";
+export type AuditPath = FakeHttpPath;
 
 export interface AuditCall {
   readonly path: AuditPath;
@@ -72,35 +74,13 @@ export interface AuditCall {
   readonly query: string;
 }
 
-interface LedgerRow {
-  readonly key: string;
-  readonly origin: string;
-  readonly command: { readonly type: string; readonly target: { readonly broker: string; readonly brokerAccount: string } };
-  readonly atMs: number;
-  result: Record<string, unknown> | null;
-  sendStarted: boolean;
-}
-
 const AUDIT_SCRATCH = path.resolve("test-results", "order-audit");
-
-const sortedJson = (value: unknown): string => {
-  const sorted = (item: unknown): unknown =>
-    typeof item === "object" && item !== null && !Array.isArray(item)
-      ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, sorted((item as Record<string, unknown>)[key])]))
-      : item;
-  return JSON.stringify(sorted(value));
-};
-
-const numbered = (result: Record<string, unknown>): boolean => result.result === "accepted" || (result.result === "resolved" && typeof result.orderNo === "string" && result.by !== "user");
-
-const accountOf = (row: Pick<LedgerRow, "command">): string => `${row.command.target.broker}:${row.command.target.brokerAccount}`;
 
 export class OrderAuditDesk {
   readonly calls: AuditCall[] = [];
   readonly sequence: string[] = [];
-  readonly rows = new Map<string, LedgerRow>();
   overrides: Partial<Record<AuditPath, OwnerAnswer>> = {};
-  version = 0;
+  private readonly ledger = new FakeLedgerServer();
   private server: Server | null = null;
   private dir: string | null = null;
   private port = 0;
@@ -116,20 +96,23 @@ export class OrderAuditDesk {
     return `https://127.0.0.1:${this.port}`;
   }
 
+  get rows(): FakeLedgerServer["rows"] {
+    return this.ledger.rows;
+  }
+
+  get version(): number {
+    return this.ledger.version;
+  }
+
   of(path: AuditPath): AuditCall[] {
     return this.calls.filter((call) => call.path === path);
   }
 
-  snapshot(): { version: number; open: unknown[]; claimed: string[] } {
-    const rows = [...this.rows.values()];
-    const open = rows.filter((row) => row.result === null).map((row) => ({ origin: row.origin, idempotencyKey: row.key, command: row.command, atMs: row.atMs, sendStarted: row.sendStarted }));
-    const claimed = [...new Set(rows.flatMap((row) => (typeof row.result?.orderNo === "string" ? [row.result.orderNo] : [])))];
-    return { version: this.version, open, claimed };
-  }
-
-  open(key: string, command: LedgerRow["command"], origin = "web", atMs = Date.now(), sendStarted = origin === "gateway"): void {
-    this.rows.set(key, { key, origin, command, atMs, result: null, sendStarted });
-    this.version += 1;
+  open(key: string, command: OrderCommand, origin: OrderAuditOrigin = "web", atMs = Date.now(), sendStarted = origin === "gateway"): void {
+    this.ledger.nowMs = atMs;
+    this.ledger.open(key, command, origin);
+    const row = this.ledger.rows.get(key);
+    if (row !== undefined && sendStarted) row.sendStartedAtMs = atMs;
   }
 
   async stop(): Promise<void> {
@@ -147,80 +130,13 @@ export class OrderAuditDesk {
     }
   }
 
-  private answer(path: AuditPath, query: URLSearchParams, body: unknown): OwnerAnswer {
-    const override = this.overrides[path];
-    if (override !== undefined) return override;
-    switch (path) {
-      case "switch":
-        return { status: 204 };
-      case "ledger":
-        if (new Set((query.get("results") ?? "").split(",").filter((key) => key !== "")).size > LEDGER_RESULT_KEYS_MAX) return { status: 400, body: { code: "invalid_request", message: "too many keys" } };
-        return { status: 200, body: { ...this.snapshot(), results: this.resultsOf(query.get("results")) } };
-      case "intent":
-        return this.intent(body as { order: { idempotencyKey: string; command: LedgerRow["command"] }; origin?: string });
-      case "result":
-        return this.result(body as { idempotencyKey: string; result: Record<string, unknown> });
-      case "send-started":
-        return this.sendStarted(body as { idempotencyKey: string });
-    }
-  }
-
-  private resultsOf(asked: string | null): unknown[] {
-    if (asked === null || asked === "") return [];
-    return asked.split(",").flatMap((key) => {
-      const result = this.rows.get(key)?.result;
-      return result === null || result === undefined ? [] : [{ idempotencyKey: key, result }];
-    });
-  }
-
-  private intent(request: { order: { idempotencyKey: string; command: LedgerRow["command"] }; origin?: string }): OwnerAnswer {
-    const { idempotencyKey: key, command } = request.order;
-    const prior = this.rows.get(key);
-    if (prior !== undefined) {
-      if (sortedJson(prior.command) !== sortedJson(command)) return { status: 409, body: { code: "idempotency_conflict", message: "conflict", ledger: this.snapshot() } };
-      return { status: 200, body: { state: "duplicate", ledger: this.snapshot(), ...(prior.result === null ? {} : { result: prior.result }) } };
-    }
-    const fenced = command.type === "place" && [...this.rows.values()].some((row) => row.result === null && row.command.type === "place" && accountOf(row) === accountOf({ command }));
-    if (fenced) return { status: 409, body: { code: "unknown_pending", message: "pending", ledger: this.snapshot() } };
-    this.open(key, command, request.origin ?? "web");
-    return { status: 200, body: { state: "recorded", ledger: this.snapshot() } };
-  }
-
-  private sendStarted(request: { idempotencyKey: string }): OwnerAnswer {
-    const row = this.rows.get(request.idempotencyKey);
-    if (row === undefined) return { status: 404, body: { code: "order_intent_not_found", message: "not found" } };
-    if (row.result !== null) return { status: 409, body: { code: "order_intent_closed", message: "closed" } };
-    if (!row.sendStarted) {
-      row.sendStarted = true;
-      this.version += 1;
-    }
-    return { status: 204 };
-  }
-
-  private result(request: { idempotencyKey: string; result: Record<string, unknown> }): OwnerAnswer {
-    const row = this.rows.get(request.idempotencyKey);
-    if (row === undefined) return { status: 404, body: { code: "order_intent_not_found", message: "not found" } };
-    const incoming = request.result;
-    if (row.result === null) {
-      if (!(incoming.result === "unknown" && row.command.type === "place")) {
-        row.result = incoming;
-        this.version += 1;
-      }
-      return { status: 200, body: { result: incoming, ledger: this.snapshot() } };
-    }
-    if (sortedJson(row.result) === sortedJson(incoming)) return { status: 200, body: { result: row.result, ledger: this.snapshot() } };
-    if (row.result.result === "resolved" && row.result.orderNo === undefined && numbered(incoming)) {
-      row.result = incoming;
-      this.version += 1;
-      return { status: 200, body: { result: incoming, ledger: this.snapshot() } };
-    }
-    return { status: 409, body: { code: "result_conflict", message: "conflict", result: row.result, ledger: this.snapshot() } };
-  }
-
-  private record(path: AuditPath, method: string, query: URLSearchParams, body: unknown, origin: string | undefined): OwnerAnswer {
+  private record(path: AuditPath, method: string, query: URLSearchParams, body: unknown, origin: string | undefined): Promise<OwnerAnswer> {
     this.calls.push({ path, method, body, origin, query: query.toString() });
     this.sequence.push(path);
-    return this.answer(path, query, body);
+    const override = this.overrides[path];
+    if (override !== undefined) return Promise.resolve(override);
+    this.ledger.nowMs = Date.now();
+    return answerLedgerHttp(this.ledger, path, query, body);
   }
 
   private async startServer(allowedOrigin: string): Promise<void> {
@@ -261,7 +177,7 @@ export class OrderAuditDesk {
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk as Buffer);
     const raw = Buffer.concat(chunks).toString("utf8");
-    const answer = this.record(kind, request.method ?? "GET", url.searchParams, raw === "" ? null : JSON.parse(raw), request.headers.origin);
+    const answer = await this.record(kind, request.method ?? "GET", url.searchParams, raw === "" ? null : JSON.parse(raw), request.headers.origin);
     if (answer.body === undefined) {
       response.writeHead(answer.status, cors);
       response.end();
@@ -276,7 +192,7 @@ export class OrderAuditDesk {
     const url = new URL(request.url());
     const kind = url.pathname.split("/").pop() as AuditPath;
     if (!AUDIT_PATHS.has(kind)) return route.fulfill({ status: 404 });
-    const answer = this.record(kind, request.method(), url.searchParams, request.postData() === null ? null : request.postDataJSON(), request.headers().origin);
+    const answer = await this.record(kind, request.method(), url.searchParams, request.postData() === null ? null : request.postDataJSON(), request.headers().origin);
     if (answer.body === undefined) return route.fulfill({ status: answer.status });
     return route.fulfill({ status: answer.status, contentType: "application/json", body: JSON.stringify(answer.body) });
   }

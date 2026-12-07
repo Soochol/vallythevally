@@ -1,6 +1,6 @@
 import { STAGE_SHOW_AFTER_MS } from "../features/order/orderStage";
 import { nextRevealMs, recheckedKeys, useUnresolvedStore, type UnresolvedState } from "../features/order/unresolved";
-import { HttpOrderAudit, LEDGER_RESULT_KEYS_MAX, type OrderAudit } from "../vault/engine/orderAudit";
+import { HttpOrderAudit, type OrderAudit } from "../vault/engine/orderAudit";
 import { LEDGER_POLL_MS } from "../vault/engine/orderBudget";
 import type { OrderLedgerSnapshot } from "../api/generated/contract/OrderLedgerSnapshot";
 import type { DeskEvent } from "../vault/engine/types";
@@ -62,12 +62,16 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
   const schedule = (): void => {
     if (stopped) return;
     const state = store.getState();
-    if (pollTimer !== null) deps.clearTimer(pollTimer);
-    pollTimer = showsOpenLines(state) || readRetry ? deps.setTimer(() => {
+    const polling = showsOpenLines(state) || readRetry;
+    if (polling && pollTimer === null) {
+      pollTimer = deps.setTimer(() => {
+        pollTimer = null;
+        void refresh();
+      }, LEDGER_POLL_MS);
+    } else if (!polling && pollTimer !== null) {
+      deps.clearTimer(pollTimer);
       pollTimer = null;
-      readRetry = false;
-      void refresh();
-    }, LEDGER_POLL_MS) : null;
+    }
     if (revealTimer !== null) deps.clearTimer(revealTimer);
     const reveal = nextRevealMs(state);
     revealTimer = reveal === null ? null : deps.setTimer(() => {
@@ -101,17 +105,15 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
     remember(keys);
     asked = [...new Set([...asked, ...keys, ...Object.keys(store.getState().gone)])];
     if (reading !== null) return reading;
-    const rechecked = recheckedKeys(deps.now(), RECHECKED_MAX);
-    const rechecking = rechecked.length > 0;
-    const wanted = [...new Set([...asked, ...pending, ...rechecked])];
+    const wanted = [...new Set([...asked, ...pending, ...recheckedKeys(deps.now(), RECHECKED_MAX)])];
     asked = [];
     recheckDue = false;
     const run = (async () => {
       const view = await deps.audit.ledger(wanted);
-      if (view === null && (rechecking || wanted.length > LEDGER_RESULT_KEYS_MAX)) readRetry = true;
+      readRetry = view === null && wanted.length > 0;
       if (view === null || stopped) return;
       const state = store.getState();
-      for (const { idempotencyKey, result } of view.results) state.close(idempotencyKey, result);
+      for (const { idempotencyKey, result } of view.results) state.close(idempotencyKey, result, deps.now());
       const answered = new Set(view.results.map((row) => row.idempotencyKey));
       const absent = wanted.filter((key) => !answered.has(key) && !view.open.some((row) => row.idempotencyKey === key));
       for (const key of [...answered, ...absent]) pending.delete(key);
@@ -142,7 +144,7 @@ export function watchLedger(deps: LedgerWatchDeps): LedgerWatch {
         return;
       case "order_closed":
         pending.delete(event.key);
-        state.close(event.key, event.result);
+        state.close(event.key, event.result, deps.now());
         return;
       default:
         return;
