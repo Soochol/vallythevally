@@ -1936,7 +1936,7 @@ dependencies = [
 name = "kis-core"
 version = "0.1.0"
 dependencies = [
- "aes 0.8.4",
+ "aes",
  "base64 0.22.1",
  "broker-core",
  "cbc",
