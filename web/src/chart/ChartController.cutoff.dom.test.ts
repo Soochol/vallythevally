@@ -1,254 +1,31 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { BarsQuery, JumpQuery } from "../api/bars";
-import type { Bar } from "../api/generated/Bar";
-import type { BarsPage } from "../api/generated/BarsPage";
-import type { JumpBarsPage } from "../api/generated/JumpBarsPage";
-import type { Period } from "../api/generated/Period";
-import type { MarketSocketLike, SubEvent } from "../api/socket";
+import { describe, expect, test, vi } from "vitest";
 import { useOutageStore } from "../features/status/outageStore";
 import { shownVenue } from "../lib/venue";
-import { installDomShims, resetDomAfterEach } from "../test/domSetup";
-import type { ToWorker } from "./indicators/protocol";
 import { RIGHT_OFFSET } from "./initialRange";
-import type { JumpBadgeState } from "./jumpBadge";
-import { DEFAULT_CHART_SETTINGS, type ChartSettings } from "./settings";
-import { readThemeTokens } from "./theme";
 import { toChartTime } from "./time";
 
-let fakeTimes: number[] = [];
-let fakeRange: { from: number; to: number } | null = null;
-let rangeListeners: (() => void)[] = [];
-let mainSetDataCount = 0;
-let mainUpdateCount = 0;
-
 vi.mock("lightweight-charts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("lightweight-charts")>();
-  return {
-    ...actual,
-    createChart: (el: HTMLElement) => {
-      const chartEl = document.createElement("div");
-      el.append(chartEl);
-      let chartOptions = {
-        handleScroll: true,
-        handleScale: true,
-        layout: { fontSize: 12 },
-        rightPriceScale: { minimumWidth: 72 },
-        leftPriceScale: { minimumWidth: 72 },
-      };
-      const priceScale = {
-        width: () => chartOptions.rightPriceScale.minimumWidth,
-        applyOptions: (next: { minimumWidth?: number }) => {
-          if (next.minimumWidth !== undefined) chartOptions.rightPriceScale.minimumWidth = next.minimumWidth;
-        },
-        options: () => ({ mode: 0, autoScale: true, invertScale: false, scaleMargins: { top: 0.08, bottom: 0.08 } }),
-        getVisibleRange: () => ({ from: 100, to: 200 }),
-      };
-      const pane = {
-        setPreserveEmptyPane: () => {},
-        setStretchFactor: () => {},
-        getSeries: () => [],
-        attachPrimitive: () => {},
-        detachPrimitive: () => {},
-        getHeight: () => 400,
-        getHTMLElement: () => el,
-        priceScale: () => priceScale,
-      };
-      const timeScale = {
-        getVisibleLogicalRange: () => fakeRange,
-        setVisibleLogicalRange: (range: { from: number; to: number }) => { fakeRange = range; },
-        subscribeVisibleLogicalRangeChange: (cb: () => void) => { rangeListeners.push(cb); },
-        subscribeSizeChange: () => {},
-        width: () => 600,
-        height: () => 24,
-        options: () => ({ barSpacing: 8, rightBarStaysOnScroll: true }),
-        applyOptions: () => {},
-        timeToCoordinate: (time: number) => {
-          const idx = fakeTimes.indexOf(time);
-          return idx >= 0 ? idx * 8 : null;
-        },
-        logicalToCoordinate: (index: number) => (index >= 0 && index < fakeTimes.length ? index : null),
-        coordinateToTime: (coord: number) => (coord >= 0 && coord < fakeTimes.length ? fakeTimes[coord]! : null),
-        timeToIndex: (time: number) => {
-          const idx = fakeTimes.indexOf(time);
-          return idx >= 0 ? idx : null;
-        },
-        scrollPosition: () => 0,
-        scrollToPosition: () => {},
-      };
-      const makeSeries = (isMain: boolean) => ({
-        setData: (data: readonly { time: number }[]) => {
-          if (isMain) {
-            mainSetDataCount += 1;
-            fakeTimes = data.map((d) => d.time);
-          }
-        },
-        update: (bar: { time: number }) => {
-          if (isMain) {
-            mainUpdateCount += 1;
-            if (fakeTimes.at(-1) === bar.time) return;
-            fakeTimes.push(bar.time);
-          }
-        },
-        applyOptions: () => {},
-        priceFormatter: () => ({ format: String }),
-        priceScale: () => priceScale,
-        getPane: () => pane,
-        dataByIndex: () => null,
-        barsInLogicalRange: () => null,
-        priceToCoordinate: () => 100,
-        createPriceLine: () => ({}),
-        removePriceLine: () => {},
-        attachPrimitive: () => {},
-        detachPrimitive: () => {},
-        seriesOrder: () => 0,
-        setSeriesOrder: () => {},
-      });
-      return {
-        chartElement: () => chartEl,
-        panes: () => [pane],
-        addSeries: (def: unknown) => makeSeries(def === actual.CandlestickSeries),
-        addCustomSeries: () => makeSeries(false),
-        removeSeries: () => {},
-        applyOptions: (next: Partial<typeof chartOptions>) => { chartOptions = { ...chartOptions, ...next }; },
-        options: () => chartOptions,
-        priceScale: () => priceScale,
-        timeScale: () => timeScale,
-        subscribeCrosshairMove: () => {},
-        takeScreenshot: () => document.createElement("canvas"),
-        remove: () => { chartEl.remove(); },
-      };
-    },
-  };
+  const { createMockLightweightCharts } = await import("./chartControllerTestHarness");
+  return createMockLightweightCharts(await importOriginal<typeof import("lightweight-charts")>());
 });
 
-import { type CellStatus, type CellView, ChartController } from "./ChartController";
+import { ChartController } from "./ChartController";
+import {
+  createChartControllerHarness,
+  dayBar,
+  flush,
+  jumpPageOf,
+  kst,
+  minBar,
+  mockChartState,
+  pageOf,
+  setupChartControllerDomTest,
+} from "./chartControllerTestHarness";
 
-const kst = (iso: string) => Date.parse(`${iso}+09:00`) / 1000;
-const dayBar = (date: string, price = 70_000): Bar => ({
-  t: kst(`${date}T00:00:00`),
-  o: price,
-  h: price + 500,
-  l: price - 500,
-  c: price,
-  v: 1000,
-});
-const minBar = (iso: string, price = 70_000): Bar => ({
-  t: kst(iso),
-  o: price,
-  h: price + 100,
-  l: price - 100,
-  c: price,
-  v: 100,
-});
+const createHarness = () => createChartControllerHarness(ChartController);
 
-const pageOf = (period: Period, bars: Bar[], nextBefore: number | null = null, current: Bar | null = null, symbol = "005930"): BarsPage => ({
-  symbol,
-  venue: "combined",
-  period,
-  bars,
-  current,
-  nextBefore,
-  seq: null,
-});
-
-const jumpPageOf = (period: Period, date: string, bars: Bar[], nextBefore: number | null = null): JumpBarsPage => ({
-  symbol: "005930",
-  venue: "combined",
-  period,
-  date,
-  bars,
-  nextBefore,
-  unadjustedDays: [],
-});
-
-interface Pending<Q, R> {
-  q: Q;
-  resolve: (value: R) => void;
-  reject: (reason: unknown) => void;
-}
-
-function flush() {
-  return new Promise<void>((resolve) => setTimeout(resolve, 0));
-}
-
-function createHarness() {
-  const el = document.createElement("div");
-  Object.defineProperty(el, "clientWidth", { value: 800, configurable: true });
-  Object.defineProperty(el, "clientHeight", { value: 400, configurable: true });
-  document.body.append(el);
-
-  const statuses: CellStatus[] = [];
-  const notices: string[] = [];
-  const badges: (JumpBadgeState | null)[] = [];
-  const workerMessages: ToWorker[] = [];
-  const normal: Pending<BarsQuery, BarsPage>[] = [];
-  const jumps: Pending<JumpQuery, JumpBarsPage>[] = [];
-  const subListeners = new Set<(event: SubEvent) => void>();
-
-  const socket: MarketSocketLike = {
-    subscribe: (_key, listener) => {
-      subListeners.add(listener);
-      return () => { subListeners.delete(listener); };
-    },
-    subscribeFeed: () => () => {},
-    watch: () => () => {},
-    setWatch: () => {},
-    onQuotes: () => () => {},
-  };
-
-  const controller = new ChartController(el, {
-    tokens: readThemeTokens(),
-    onStatus: (status) => { statuses.push(status); },
-    onNotice: (message) => { notices.push(message); },
-    onJumpBadge: (state) => { badges.push(state); },
-    fetchPage: (q) => new Promise((resolve, reject) => { normal.push({ q, resolve, reject }); }),
-    fetchJump: (q) => new Promise((resolve, reject) => { jumps.push({ q, resolve, reject }); }),
-    socket,
-    indicators: () => ({
-      chart: 1,
-      post: (msg) => { workerMessages.push(msg); },
-      close: () => {},
-    }),
-  });
-
-  const view = (period: Period, overrides: Partial<CellView> = {}, settings: Partial<ChartSettings> = {}): CellView => ({
-    symbol: "005930",
-    venue: shownVenue("005930", "combined", undefined),
-    period,
-    settings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 10, ...settings },
-    info: undefined,
-    keepDateOnPeriodChange: true,
-    ...overrides,
-  });
-
-  const emitLive = (event: SubEvent) => {
-    for (const listener of subListeners) listener(event);
-  };
-
-  return { el, controller, statuses, notices, badges, workerMessages, normal, jumps, view, emitLive };
-}
-
-beforeEach(() => {
-  fakeTimes = [];
-  fakeRange = null;
-  rangeListeners = [];
-  mainSetDataCount = 0;
-  mainUpdateCount = 0;
-  installDomShims();
-  Object.defineProperty(document, "fonts", {
-    value: { addEventListener: () => {}, removeEventListener: () => {}, ready: new Promise(() => {}) },
-    configurable: true,
-  });
-  vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => Number(setTimeout(() => cb(performance.now()), 0)));
-  vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
-
-resetDomAfterEach();
+setupChartControllerDomTest();
 
 describe("ChartController 일봉 시점 차단", () => {
   test("jumpToDate는 기준일 끝까지 봉을 자르고 워커 지표에 미래 봉을 넘기지 않으며 오른쪽 여백과 배지를 유지한다", async () => {
@@ -273,7 +50,7 @@ describe("ChartController 일봉 시점 차단", () => {
     expect(h.jumps).toHaveLength(0);
     expect(h.el.dataset.barCount).toBe("3");
     expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-04T00:00:00")));
-    expect(fakeRange!.to).toBe(2 + RIGHT_OFFSET);
+    expect(mockChartState.range!.to).toBe(2 + RIGHT_OFFSET);
     expect(h.controller.jumpBadgeState()).toEqual({
       date: "2026-11-04",
       viewingDate: "2026-11-04",
@@ -313,12 +90,12 @@ describe("ChartController 일봉 시점 차단", () => {
     await flush();
 
     expect(await h.controller.jumpToDate("2026-11-04")).toBe("moved");
-    const setDataBefore = mainSetDataCount;
-    const updateBefore = mainUpdateCount;
+    const setDataBefore = mockChartState.mainSetDataCount;
+    const updateBefore = mockChartState.mainUpdateCount;
 
     expect(await h.controller.stepJumpDate(1)).toEqual({ date: "2026-11-06", outcome: "moved" });
-    expect(mainSetDataCount).toBe(setDataBefore);
-    expect(mainUpdateCount).toBe(updateBefore + 1);
+    expect(mockChartState.mainSetDataCount).toBe(setDataBefore);
+    expect(mockChartState.mainUpdateCount).toBe(updateBefore + 1);
     expect(h.el.dataset.barCount).toBe("3");
     expect(h.el.dataset.lastBarT).toBe(String(kst("2026-11-06T00:00:00")));
 
@@ -467,7 +244,7 @@ describe("ChartController 일봉 시점 차단", () => {
 
     expect(h.controller.jumpBadgeState()).toBeNull();
     expect(h.el.dataset.barCount).toBe("3");
-    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-10-12T00:00:00")));
+    expect(mockChartState.times[Math.round(mockChartState.range!.to)]).toBe(toChartTime(kst("2026-10-12T00:00:00")));
     h.controller.dispose();
   });
 
@@ -481,8 +258,8 @@ describe("ChartController 일봉 시점 차단", () => {
     expect(await h.controller.jumpToDate("2026-11-05")).toBe("moved");
     expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", viewingDate: "2026-11-05" });
 
-    fakeRange = { from: 0, to: 0 };
-    for (const listener of rangeListeners) listener();
+    mockChartState.range = { from: 0, to: 0 };
+    for (const listener of mockChartState.rangeListeners) listener();
     expect(h.controller.jumpBadgeState()).toMatchObject({ date: "2026-11-05", viewingDate: "2026-11-03" });
     h.controller.dispose();
   });
@@ -661,7 +438,7 @@ describe("ChartController 일봉 시점 차단", () => {
 
     expect(h.statuses.at(-1)?.kind).toBe("ready");
     expect(h.controller.jumpBadgeState()).toBeNull();
-    expect(fakeTimes[Math.round(fakeRange!.to)]).toBe(toChartTime(kst("2026-10-12T00:00:00")));
+    expect(mockChartState.times[Math.round(mockChartState.range!.to)]).toBe(toChartTime(kst("2026-10-12T00:00:00")));
     h.controller.dispose();
   });
 
