@@ -31,11 +31,26 @@ function openMinute(scenario: Scenario, settings: Partial<ChartSettings> = {}) {
     chartSettings: { ...DEFAULT_CHART_SETTINGS, ...settings } }) });
 }
 
+async function waitChartWidthStable(page: Page) {
+  await expect.poll(() => page.evaluate(() => {
+    const el = window.chartProbe?.chart.chartElement();
+    const host = el?.parentElement;
+    return el && host ? Math.abs(el.clientWidth - host.clientWidth) : 999;
+  })).toBeLessThanOrEqual(2);
+  await afterPaint(page);
+}
+
+async function waitChartReady(page: Page) {
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => page.evaluate(() => window.chartProbe?.chart.timeScale().timeToCoordinate(0 as UTCTimestamp) !== undefined)).toBe(true);
+  await page.evaluate(() => document.fonts.ready);
+  await waitChartWidthStable(page);
+}
+
 async function open(page: Page) {
   await page.addInitScript(installChartProbe);
   await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await expect.poll(() => page.evaluate(() => window.chartProbe?.chart.timeScale().timeToCoordinate(0 as UTCTimestamp) !== undefined)).toBe(true);
+  await waitChartReady(page);
 }
 
 async function setSwitch(page: Page, on: boolean) {
@@ -43,7 +58,8 @@ async function setSwitch(page: Page, on: boolean) {
   if (await daySwitch(page).getAttribute("aria-checked") !== String(on)) await daySwitch(page).click();
   await expect(daySwitch(page)).toHaveAttribute("aria-checked", String(on));
   await closeChartSettings(page);
-  await afterPaint(page);
+  await page.mouse.move(0, 0);
+  await waitChartWidthStable(page);
 }
 
 async function choosePeriod(page: Page, button: string, label: string) {
@@ -51,7 +67,7 @@ async function choosePeriod(page: Page, button: string, label: string) {
   await toolbar(page).getByRole("group", { name: "봉 주기" }).getByRole("button", { name: button, exact: true }).click();
   await expect(cell(page)).toHaveAttribute("aria-label", new RegExp(` ${label}$`));
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await afterPaint(page);
+  await waitChartWidthStable(page);
 }
 
 const afterPaint = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
@@ -105,6 +121,7 @@ async function separatorsAt(page: Page): Promise<number[][]> {
 }
 
 async function expectSeparatorsOnEveryPane(page: Page, panes: number) {
+  await waitChartWidthStable(page);
   const want = await midpoints(page);
   expect(want).toHaveLength(DAY_STARTS.length);
   const drawn = await separatorsAt(page);
@@ -141,11 +158,12 @@ test("새로고침 뒤에도 날짜 구분선 스위치가 켜져 있고 구분�
   await setSwitch(page, true);
   await pollSaved(() => saved(scenario).showDaySeparators).toBe(true);
   await page.reload();
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await waitChartReady(page);
   await setSwitch(page, true);
   await openChartSettings(page, "시간");
   await expect(daySwitch(page)).toHaveAttribute("aria-checked", "true");
   await closeChartSettings(page);
+  await waitChartWidthStable(page);
   await expectSeparatorsOnEveryPane(page, 2);
   await pollSaved(() => saved(scenario).showDaySeparators).toBe(true);
 });

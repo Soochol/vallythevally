@@ -19,6 +19,7 @@ from unittest.mock import MagicMock, patch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import e2e_rules
+import e2e_select
 SPEC = importlib.util.spec_from_file_location("web_checks", ROOT / "scripts/web.py")
 web = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(web)
@@ -273,7 +274,7 @@ class WebWorkflowTest(unittest.TestCase):
 
     def test_e2e_without_workers_uses_default(self):
         arguments, notices = self.playwright_arguments(["e2e/example.spec.ts"])
-        self.assertEqual([arg for arg in arguments if arg.startswith("--workers")], ["--workers=2"])
+        self.assertEqual([arg for arg in arguments if arg.startswith("--workers")], [f"--workers={web.DEFAULT_E2E_WORKERS}"])
         self.assertEqual(notices, [])
 
     def test_e2e_worker_percent_follows_cpu_count(self):
@@ -295,9 +296,28 @@ class WebWorkflowTest(unittest.TestCase):
 
     def test_playwright_config_project_workers_match_cap(self):
         config = (ROOT / "web/playwright.config.ts").read_text()
-        match = re.search(r'name: "chromium",\s*workers: (\d+)', config)
-        self.assertIsNotNone(match)
-        self.assertEqual(int(match.group(1)), web.MAX_E2E_WORKERS)
+        top_section = config.split("projects:", 1)[0]
+        top = re.search(r"\bworkers:\s*(\d+)", top_section)
+        self.assertIsNotNone(top)
+        self.assertEqual(int(top.group(1)), web.MAX_E2E_WORKERS)
+        project_workers = {
+            name: int(workers)
+            for name, workers in re.findall(r'name:\s*"([^"]+)"[^}]*?\bworkers:\s*(\d+)', config)
+        }
+        self.assertIn("chromium", project_workers)
+        self.assertIn("broker", project_workers)
+        for name, workers in project_workers.items():
+            with self.subTest(name):
+                self.assertLessEqual(workers, web.MAX_E2E_WORKERS)
+
+    def test_playwright_config_retains_trace_on_failure(self):
+        config = (ROOT / "web/playwright.config.ts").read_text()
+        self.assertIn('trace: "retain-on-failure"', config)
+
+    def test_local_tls_uses_system_tmpdir(self):
+        source = (ROOT / "web/e2e/fixtures/local-tls.ts").read_text()
+        self.assertNotIn("test-results", source)
+        self.assertIn("tmpdir()", source)
 
     def test_parallel_static_hosts_use_distinct_ports_and_cleanup_owned_processes(self):
         distribution = self.root / "dist"
@@ -697,6 +717,122 @@ class E2eRulesTest(unittest.TestCase):
         with patch("sys.stdout", io.StringIO()) as output:
             self.assertEqual(e2e_rules.main(self.root), 1)
         self.assertIn("web/e2e/a.spec.ts:1", output.getvalue())
+
+
+class E2ESelectorTests(unittest.TestCase):
+    def setUp(self):
+        temporary = ROOT / "target/web-workflow-tests"
+        temporary.mkdir(parents=True, exist_ok=True)
+        self.directory = tempfile.TemporaryDirectory(dir=temporary)
+        self.addCleanup(self.directory.cleanup)
+        self.root = Path(self.directory.name)
+        (self.root / "web/e2e/fixtures").mkdir(parents=True)
+        for spec in (*e2e_select.CORE_E2E_SPECS, "e2e/win-order.spec.ts", "e2e/order-lock.spec.ts", "e2e/drawing-cells.spec.ts", "e2e/vault.spec.ts", "e2e/backtest-page.spec.ts", "e2e/phone-alerts.spec.ts"):
+            path = self.root / "web" / spec
+            path.write_text("import { test } from './fixtures/scenario';\n", encoding="utf-8")
+        (self.root / "web/e2e/fixtures/scenario.ts").write_text("export {};\n", encoding="utf-8")
+
+    def test_select_quick_picks_core_direct_and_domain_specs(self):
+        picked = e2e_select.select_quick_e2e_specs(
+            self.root,
+            changed=[
+                "web/e2e/vault.spec.ts",
+                "web/src/features/order/OrderWindow.tsx",
+                "web/src/features/phone-alerts/AlertsView.tsx",
+                "crates/script/src/lib.rs",
+            ],
+        )
+        self.assertEqual(picked["direct"], ["e2e/vault.spec.ts"])
+        self.assertEqual(picked["core"], [spec for spec in e2e_select.CORE_E2E_SPECS])
+        self.assertIn("e2e/win-order.spec.ts", picked["domain"])
+        self.assertIn("e2e/order-lock.spec.ts", picked["domain"])
+        self.assertIn("e2e/phone-alerts.spec.ts", picked["domain"])
+        self.assertIn("e2e/backtest-page.spec.ts", picked["domain"])
+        self.assertEqual(picked["specs"][0], "e2e/vault.spec.ts")
+        self.assertFalse(picked["truncated"])
+
+    def test_select_quick_caps_broad_domain_matches_and_resolves_options(self):
+        for index in range(15):
+            (self.root / "web/e2e" / f"drawing-extra-{index:02d}.spec.ts").write_text("", encoding="utf-8")
+        picked = e2e_select.select_quick_e2e_specs(
+            self.root,
+            changed=["web/src/features/drawings/Tool.tsx", "web/e2e/drawing-cells.spec.ts"],
+        )
+        self.assertTrue(picked["truncated"])
+        self.assertEqual(len(picked["domain"]), e2e_select.MAX_QUICK_AFFECTED)
+        self.assertEqual(picked["specs"][0], "e2e/drawing-cells.spec.ts")
+
+        with patch.object(e2e_select, "select_quick_e2e_specs", return_value=picked) as mock_select:
+            resolved = web.resolve_e2e_options(self.root, ["--quick", "--base=main", "--workers=6", "e2e/drawing-cells.spec.ts", "--shard=1/2"])
+        mock_select.assert_called_once_with(self.root, base="main")
+        self.assertEqual(resolved.count("e2e/drawing-cells.spec.ts"), 1)
+        self.assertIn("--workers=6", resolved)
+        self.assertIn("--shard=1/2", resolved)
+
+    def test_resolve_e2e_options_rejects_invalid_base_usage(self):
+        with self.assertRaises(ValueError):
+            web.resolve_e2e_options(self.root, ["--base=main"])
+        with self.assertRaises(ValueError):
+            web.resolve_e2e_options(self.root, ["--quick", "--base"])
+        with self.assertRaises(ValueError):
+            web.resolve_e2e_options(self.root, ["--quick", "--base="])
+        with self.assertRaises(ValueError):
+            web.resolve_e2e_options(self.root, ["--quick", "--base", "--workers=4"])
+
+    def test_select_quick_errors_on_missing_base_ref(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "T"], cwd=repo, check=True)
+        (repo / "a.txt").write_text("hi\n", encoding="utf-8")
+        subprocess.run(["git", "add", "a.txt"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+        with self.assertRaises(ValueError):
+            e2e_select.changed_files_in_repo(repo, base="no-such-branch")
+
+    def test_changed_files_includes_nested_untracked_and_non_ascii_paths(self):
+        repo = self.root / "repo_status"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-b", "main"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=repo, check=True)
+        subprocess.run(["git", "config", "user.name", "T"], cwd=repo, check=True)
+        (repo / "init.txt").write_text("init\n", encoding="utf-8")
+        subprocess.run(["git", "add", "init.txt"], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+        (repo / "web/src/새기능").mkdir(parents=True)
+        (repo / "web/src/새기능/파일.ts").write_text("export {};\n", encoding="utf-8")
+        changed = e2e_select.changed_files_in_repo(repo, base="HEAD")
+        self.assertEqual(changed, ["web/src/새기능/파일.ts"])
+
+    def test_select_quick_maps_grid_phone_ui_ui_gateway_engine_wasm_and_expands_broad_helper(self):
+        extra = (
+            "e2e/chart-readability.spec.ts",
+            "e2e/phone-home.spec.ts",
+            "e2e/control-density.spec.ts",
+            "e2e/gateway-orders.spec.ts",
+            "e2e/direct-full.spec.ts",
+        )
+        for spec in extra:
+            (self.root / "web" / spec).write_text("", encoding="utf-8")
+
+        for changed_path, expected_spec in (
+            ("web/src/features/grid/useChartCellRuntime.ts", "e2e/chart-readability.spec.ts"),
+            ("web/src/features/phone-ui/Sheet.tsx", "e2e/phone-home.spec.ts"),
+            ("web/src/features/ui/Button.tsx", "e2e/control-density.spec.ts"),
+            ("web/src/gateway/bars.ts", "e2e/gateway-orders.spec.ts"),
+            ("crates/engine-wasm/src/lib.rs", "e2e/direct-full.spec.ts"),
+        ):
+            with self.subTest(changed_path):
+                picked = e2e_select.select_quick_e2e_specs(self.root, changed=[changed_path])
+                self.assertIn(expected_spec, picked["specs"])
+
+        (self.root / "web/e2e/order-window.ts").write_text("export {};\n", encoding="utf-8")
+        for index in range(25):
+            (self.root / f"web/e2e/broad-{index:02d}.spec.ts").write_text("import './order-window';\n", encoding="utf-8")
+        picked = e2e_select.select_quick_e2e_specs(self.root, changed=["web/e2e/order-window.ts"])
+        self.assertEqual(set(picked["specs"]), set(e2e_select.available_specs(self.root)))
+        self.assertFalse(picked["truncated"])
 
 
 if __name__ == "__main__":

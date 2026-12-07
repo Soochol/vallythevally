@@ -11,13 +11,11 @@ import {
   summarizeSeries,
 } from "../src/feed/direct/measureStats";
 import { ACK_OK, bookFrame, type SyntheticKiwoom, type SyntheticSocket } from "./fixtures/kiwoom-direct/synthetic";
-import { BROKER_BROWSER_ARGS, CODE, hubStreams, kstMs, marketLayout, postToEngine, registeredSymbols, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
+import { CODE, hubStreams, kstMs, marketLayout, postToEngine, registeredSymbols, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
 import { ACCOUNT, KEY_ONE, KEY_TWO, ownerOf } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
 import { BASE, openOrderWindow, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
-
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 const IDLE_COUNT = Number(process.env.VALLY_MEASURE_IDLE_COUNT ?? 100);
 const EVEN_COUNT = Number(process.env.VALLY_MEASURE_EVEN_COUNT ?? 100);

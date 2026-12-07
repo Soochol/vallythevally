@@ -438,7 +438,6 @@ test("결과 불명이면 새 주문 칸을 막고 조회로 확인하면 풀린
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
   api.placeReply = { state: "unknown", orderNo: null };
-  api.blocked = true;
   await cellAt(page, "buy", 70_000).dblclick();
   await expect(status(page)).toContainText("결과를 확인하지 못했습니다");
   await expect(win(page)).not.toHaveAttribute("data-writable", "");
@@ -469,7 +468,6 @@ test("쓰기가 막혀 있으면 접수 합계 메뉴의 취소 항목이 꺼져
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5)]);
   await openOrderWindow(page, scenario);
   api.placeReply = { state: "unknown", orderNo: null };
-  api.blocked = true;
   await cellAt(page, "buy", 69_900).dblclick();
   await expect(win(page)).not.toHaveAttribute("data-writable", "");
   const before = api.writes.length;
@@ -699,7 +697,6 @@ test("결과 미확인 알림은 시간이 지나도 남고 조회로 확인하�
   const api = tradingApi(scenario);
   await openOrderWindow(page, scenario);
   api.placeReply = { state: "unknown", orderNo: null };
-  api.blocked = true;
   await cellAt(page, "buy", 70_000).dblclick();
   await expect(status(page)).toContainText("결과를 확인하지 못했습니다");
   await page.clock.fastForward(10_000);
@@ -825,7 +822,6 @@ test("주문 사용이 막혀 있으면 합계 칸과 목록 항목을 끌어도
   const api = tradingApi(scenario, SAMPLE());
   await openOrderWindow(page, scenario);
   api.placeReply = { state: "unknown", orderNo: null };
-  api.blocked = true;
   await cellAt(page, "buy", 69_800).dblclick();
   await expect(win(page)).not.toHaveAttribute("data-writable", "");
   const before = api.writes.length;

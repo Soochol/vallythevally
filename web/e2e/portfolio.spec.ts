@@ -2,12 +2,10 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
 import { type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
-import { ACCOUNT, BROKER_BROWSER_ARGS, KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
+import { ACCOUNT, KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
 import { openOrderWindow, pinQuote, SETTINGS, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
-
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 const ACCOUNT_TWO = "5000000207";
 const KIS_ACCOUNT = "12345678-01";

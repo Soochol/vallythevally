@@ -12,6 +12,15 @@ export const VAULT_ORIGIN = "https://vault.tikk.test";
 export const GATEWAY_ORIGIN = "https://gw.tikk.test";
 const STATIC = path.resolve(process.env.VALLY_E2E_STATIC_DIR ?? "dist");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
+const vaultAssets = new Map<string, Buffer>();
+
+async function readVaultAsset(file: string): Promise<Buffer> {
+  const cached = vaultAssets.get(file);
+  if (cached) return cached;
+  const body = await readFile(file);
+  vaultAssets.set(file, body);
+  return body;
+}
 
 export interface BrokerEndpoints {
   readonly restUrl: string;
@@ -121,7 +130,7 @@ export class SyntheticGateway {
       pathname === "/vault.html"
         ? { ...cacheHeaders, "content-security-policy": csp, "origin-agent-cluster": "?1" }
         : { ...cacheHeaders, "content-security-policy": vaultWorkerContentSecurityPolicy(this.appOrigin, workerSources, variant) };
-    return route.fulfill({ status: 200, body: await readFile(file), contentType: TYPES[path.extname(file)] ?? "application/octet-stream", headers });
+    return route.fulfill({ status: 200, body: await readVaultAsset(file), contentType: TYPES[path.extname(file)] ?? "application/octet-stream", headers });
   }
 
   private async serveGateway(route: Route): Promise<void> {
