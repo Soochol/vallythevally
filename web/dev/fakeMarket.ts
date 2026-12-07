@@ -220,28 +220,39 @@ function aggregateMinutes(minutes: Bar[], n: number): Bar[] {
   return out;
 }
 
-const cache = new Map<string, { minute: number; bars: Bar[] }>();
-/** 분봉은 오늘 지금까지만 있으므로 분이 바뀌면 새로 만든다. */
-function cached(key: string, nowMs: number, make: () => Bar[]): Bar[] {
-  const minute = Math.floor(nowMs / 60000);
+const MAX_CACHE_ENTRIES = 128;
+const cache = new Map<string, Bar[]>();
+function cached(key: string, make: () => Bar[]): Bar[] {
   const hit = cache.get(key);
-  if (hit?.minute === minute) return hit.bars;
+  if (hit) {
+    cache.delete(key);
+    cache.set(key, hit);
+    return hit;
+  }
   const bars = make();
-  cache.set(key, { minute, bars });
+  cache.set(key, bars);
+  if (cache.size > MAX_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
   return bars;
 }
 
 /** 마지막 원소가 진행 중 구간(current)이다. 지수는 venue가 null, 주식은 셋 중 하나다. */
 export function seriesOf(s: FakeSymbol, venue: Venue | null, period: Period, nowMs: number): Bar[] {
-  return cached(`${s.code}/${venue}/${period}`, nowMs, () => {
-    if (period === "D") {
-      const base = cached(`${s.code}/base`, nowMs, () => dailyBars(s, nowMs));
-      return venue === null || venue === "combined" ? base : venueDaily(base, s, venue);
-    }
-    if (period === "W" || period === "M" || period === "Q" || period === "Y") return aggregate(seriesOf(s, venue, "D", nowMs), period);
-    if (period === "1m") return minuteBars(seriesOf(s, venue, "D", nowMs), s, venue, nowMs);
-    return aggregateMinutes(seriesOf(s, venue, "1m", nowMs), PERIOD_MINUTES[period]);
-  });
+  const day = todayUtcDay(nowMs);
+  if (period === "D") {
+    const base = cached(`${s.code}/base/${day}`, () => dailyBars(s, nowMs));
+    return venue === null || venue === "combined" ? base : cached(`${s.code}/${venue}/D/${day}`, () => venueDaily(base, s, venue));
+  }
+  if (period === "W" || period === "M" || period === "Q" || period === "Y") {
+    return cached(`${s.code}/${venue}/${period}/${day}`, () => aggregate(seriesOf(s, venue, "D", nowMs), period));
+  }
+  const minute = Math.floor(nowMs / 60000);
+  if (period === "1m") {
+    return cached(`${s.code}/${venue}/1m/${minute}`, () => minuteBars(seriesOf(s, venue, "D", nowMs), s, venue, nowMs));
+  }
+  return cached(`${s.code}/${venue}/${period}/${minute}`, () => aggregateMinutes(seriesOf(s, venue, "1m", nowMs), PERIOD_MINUTES[period]));
 }
 
 function countBefore(bars: Bar[], before: number): number {
@@ -282,14 +293,15 @@ export function barsPage(
   const confirmedEnd = Math.max(0, all.length - 1);
   const end = before === null ? confirmedEnd : Math.min(confirmedEnd, countBefore(all, before));
   const start = Math.max(0, end - limit);
-  const bars = all.slice(start, end);
+  const bars = all.slice(start, end).map((bar) => ({ ...bar }));
+  const last = all[all.length - 1];
   const first = bars[0];
   return {
     symbol: s.code,
     venue,
     period,
     bars,
-    current: before === null ? (all[all.length - 1] ?? null) : null,
+    current: before === null && last ? { ...last } : null,
     nextBefore: first && start > 0 ? first.t : null,
     seq: null,
   };

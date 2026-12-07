@@ -70,7 +70,13 @@ async function saveKey(page: Page, label: string, appKey = APP_KEY, secret = SEC
   await wizard.getByRole("button", { name: "나중에 하기" }).click();
   await expect(wizard).toHaveCount(0);
   await openKeyConnect(page);
+  await expect(connectStatus(page)).toHaveText(/^저장된 키 \d+개/);
+  await expect.poll(async () => (await iframeMetrics(page)).height).toBeGreaterThanOrEqual(150);
   await expect(vault(page).getByText(`키움 · ${label}`)).toBeVisible();
+  const vaultFrame = page.frames().find((f) => f.url().includes("mode=manage"));
+  if (vaultFrame) {
+    await vaultFrame.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  }
 }
 
 async function iframeMetrics(page: Page) {
@@ -321,6 +327,7 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   await saveKey(page, "주계좌");
   const sync = page.getByTestId("vault-sync");
   await sync.getByRole("button", { name: "서버에 저장" }).click();
+  await waitPromptReady(page);
   const frame = vault(page);
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByLabel("동기화 비밀번호 확인").fill(password);
@@ -328,6 +335,7 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   await expect(sync.getByTestId("vault-sync-status")).toHaveText("저장됨 · v1");
 
   await sync.getByRole("button", { name: "이 기기로 불러오기" }).click();
+  await waitPromptReady(page);
   await frame.getByRole("button", { name: /서버 저장 초기화/ }).click();
   const resetDialog = page.getByRole("alertdialog", { name: "서버 저장을 초기화합니다" });
   await expect(resetDialog).toBeVisible();

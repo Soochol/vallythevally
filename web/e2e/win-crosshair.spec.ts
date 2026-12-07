@@ -186,8 +186,10 @@ test("레이아웃 메뉴에서 십자선 연동이 제거되고 차트 설정 �
   await ready(page);
 
   await layoutButton(page).click();
+  await expect(layoutButton(page)).toHaveAttribute("aria-expanded", "true");
   await expect(page.getByRole("group", { name: "십자선 연동", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
+  await expect(layoutButton(page)).toHaveAttribute("aria-expanded", "false");
 
   await point(page, 1, TARGET);
   await expect(marker(page)).toBeVisible();

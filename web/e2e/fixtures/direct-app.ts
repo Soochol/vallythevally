@@ -1,9 +1,6 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
-import path from "node:path";
 import type { BrowserContext, Page, Route } from "@playwright/test";
 import type { OrderAuditOrigin } from "../../src/api/generated/contract/OrderAuditOrigin";
 import type { OrderCommand } from "../../src/api/generated/contract/OrderCommand";
@@ -13,6 +10,7 @@ import { DEFAULT_LAYOUT_ID, test as base, type Scenario } from "../harness";
 import type { PublicSession } from "./public-mode-data";
 import { FakeFeedHub, showFeedHubMeta } from "./feed-hub";
 import { FakeGateway, showGatewayMeta } from "./gateway";
+import { localTlsCredentials } from "./local-tls";
 import { SyntheticKiwoom, type SyntheticSocket } from "./kiwoom-direct/synthetic";
 import { SyntheticGateway, VAULT_ORIGIN } from "./vault";
 import { BROKER_BROWSER_ARGS, mountVault, ownerOf, saveVaultKey } from "./vault-engine";
@@ -74,15 +72,12 @@ export interface AuditCall {
   readonly query: string;
 }
 
-const AUDIT_SCRATCH = path.resolve("test-results", "order-audit");
-
 export class OrderAuditDesk {
   readonly calls: AuditCall[] = [];
   readonly sequence: string[] = [];
   overrides: Partial<Record<AuditPath, OwnerAnswer>> = {};
   private readonly ledger = new FakeLedgerServer();
   private server: Server | null = null;
-  private dir: string | null = null;
   private port = 0;
 
   static async install(context: BrowserContext, allowedOrigin = VAULT_ORIGIN): Promise<OrderAuditDesk> {
@@ -124,10 +119,6 @@ export class OrderAuditDesk {
         server.closeAllConnections();
       });
     }
-    if (this.dir) {
-      rmSync(this.dir, { recursive: true, force: true });
-      this.dir = null;
-    }
   }
 
   private record(path: AuditPath, method: string, query: URLSearchParams, body: unknown, origin: string | undefined): Promise<OwnerAnswer> {
@@ -140,17 +131,11 @@ export class OrderAuditDesk {
   }
 
   private async startServer(allowedOrigin: string): Promise<void> {
-    mkdirSync(AUDIT_SCRATCH, { recursive: true });
-    const dir = mkdtempSync(path.join(AUDIT_SCRATCH, "tls-"));
-    const keyFile = path.join(dir, "key.pem");
-    const certFile = path.join(dir, "cert.pem");
-    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", keyFile, "-out", certFile, "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
-    const server = createServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, (request, response) => {
+    const server = createServer(localTlsCredentials(), (request, response) => {
       void this.serveHttp(request, response, allowedOrigin);
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     this.server = server;
-    this.dir = dir;
     this.port = (server.address() as AddressInfo).port;
   }
 

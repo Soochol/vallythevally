@@ -58,7 +58,7 @@ function fakeWorker() {
   return { w, sent, reply };
 }
 
-test("워커는 첫 칸이 열 때 하나 만들고, 응답은 그 칸에만 간다", () => {
+test("워커는 첫 계산 요청이 갈 때 하나 만들고 drop만으로는 만들지 않으며, 응답은 그 칸에만 간다", () => {
   const f = fakeWorker();
   const make = vi.fn(() => f.w);
   const open = createHub(make);
@@ -66,8 +66,13 @@ test("워커는 첫 칸이 열 때 하나 만들고, 응답은 그 칸에만 간
   const two = { message: vi.fn(), broken: vi.fn() };
   const p1 = open(one);
   const p2 = open(two);
-  expect(make).toHaveBeenCalledOnce();
   p1.post({ type: "drop", chart: p1.chart, ids: "all" });
+  expect(make).not.toHaveBeenCalled();
+  p1.warm?.();
+  expect(make).toHaveBeenCalledOnce();
+  p1.post({ type: "bar", chart: p1.chart, kind: "confirm", bar: [1, 1, 1, 1, 1, 1] });
+  p2.post({ type: "bar", chart: p2.chart, kind: "confirm", bar: [1, 1, 1, 1, 1, 1] });
+  expect(make).toHaveBeenCalledOnce();
   f.reply({ type: "tail", chart: p2.chart, results: [] });
   expect(two.message).toHaveBeenCalledOnce();
   expect(one.message).not.toHaveBeenCalled();
@@ -82,7 +87,7 @@ test("wasm init 실패나 워커 오류면 모든 칸이 계산 오류를 알고
   const open = createHub(() => f.w);
   const one = { message: vi.fn(), broken: vi.fn() };
   const p1 = open(one);
-  p1.post({ type: "drop", chart: p1.chart, ids: "all" });
+  p1.post({ type: "bar", chart: p1.chart, kind: "confirm", bar: [1, 1, 1, 1, 1, 1] });
   f.reply({ type: "fatal", message: "init 실패" });
   expect(one.broken).toHaveBeenCalledWith("init 실패");
   f.w.onerror?.({ message: "또" } as ErrorEvent);
@@ -102,7 +107,7 @@ test("워커를 만들지 못해도 칸은 계산 오류만 한 번 받는다", 
   });
   const one = { message: vi.fn(), broken: vi.fn() };
   const p = open(one);
-  expect(() => p.post({ type: "drop", chart: p.chart, ids: "all" })).not.toThrow();
+  expect(() => p.post({ type: "bar", chart: p.chart, kind: "confirm", bar: [1, 1, 1, 1, 1, 1] })).not.toThrow();
   await Promise.resolve();
   expect(one.broken).toHaveBeenCalledOnce();
   expect(one.broken).toHaveBeenCalledWith("Worker 없음");

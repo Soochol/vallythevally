@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
-use domain::{Feed, KstDate, StockCode, Venue};
+use domain::{Feed, IndexCode, KstDate, StockCode, Venue};
 use server::history::{DailyBar, FillBound, HistoryWriter, Series};
 use server::kiwoom::wire::WON_PER_MILLION_U64;
 use server::screener::store::Store;
@@ -242,10 +242,10 @@ pub(crate) fn sector_daily_feeds() -> Vec<Feed> {
     sector_index_codes().into_iter().map(Feed::Index).collect()
 }
 
-pub(crate) fn count_filled_sector_daily(progress: &BTreeMap<Series, FillBound>) -> usize {
-    sector_daily_feeds()
+pub(crate) fn count_filled_sector_daily(progress: &BTreeMap<IndexCode, FillBound>) -> usize {
+    sector_index_codes()
         .into_iter()
-        .filter(|&feed| progress.contains_key(&Series::Daily(feed)))
+        .filter(|code| progress.contains_key(code))
         .count()
 }
 

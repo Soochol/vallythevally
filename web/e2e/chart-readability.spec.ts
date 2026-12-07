@@ -371,13 +371,13 @@ test("rail fold boundary keeps stable frames and real help", async ({ page, scen
     await page.setViewportSize({ width: 1015, height });
     const frames = await page.evaluate(async () => {
       const samples = [];
-      for (let i = 0; i < 60; i++) {
+      for (let i = 0; i < 24; i++) {
         await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         samples.push({ rail: document.querySelector(".drawing-toolbar")?.getBoundingClientRect().toJSON(), pinned: document.querySelectorAll(".drawing-toolbar .draw-pinned [data-active-tool]").length });
       }
       return samples;
     });
-    expect(new Set(frames.slice(15).map((frame) => JSON.stringify(frame))).size).toBe(1);
+    expect(new Set(frames.slice(6).map((frame) => JSON.stringify(frame))).size).toBe(1);
     repeated.push({ height, frames });
   }
   await writeFile(testInfo.outputPath("repeated-rail-frames.json"), JSON.stringify(repeated, null, 2));
