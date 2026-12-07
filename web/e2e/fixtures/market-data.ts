@@ -71,9 +71,9 @@ const sectors = (market: Market): Wire<MarketOverviewSectorsCard> => {
   return {
     context: context(market),
     sectors: part([
-      { code: "013", name: a, level: 900.1, changeRate: 2.1, tradeValueEok: 30_000 },
-      { code: "021", name: b, level: 700.2, changeRate: -0.8, tradeValueEok: 12_000 },
-      { code: "009", name: c, level: 500.3, changeRate: 0.4, tradeValueEok: 6_000 },
+      { code: "013", name: a, level: 900.1, changeRate: 2.1, tradeValueEok: 30_000, partOf: null },
+      { code: "021", name: b, level: 700.2, changeRate: -0.8, tradeValueEok: 12_000, partOf: null },
+      { code: "009", name: c, level: 500.3, changeRate: 0.4, tradeValueEok: 6_000, partOf: null },
     ]),
     flows: part([
       flowOf("001", `${NAMES[market]} 종합`, true, -1_200, 800, 400),

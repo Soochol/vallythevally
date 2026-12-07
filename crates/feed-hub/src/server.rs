@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -26,7 +27,20 @@ use crate::stats::HubStats;
 pub const BATCH_INTERVAL: Duration = Duration::from_millis(100);
 pub const CLIENT_MESSAGE_BYTES: usize = 4096;
 pub const SEND_TIMEOUT: Duration = Duration::from_secs(10);
-pub const DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT: usize = 5;
+pub const DEFAULT_MAX_CONNECTIONS: NonZeroUsize = NonZeroUsize::new(300).unwrap();
+pub const DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT: NonZeroUsize = NonZeroUsize::new(5).unwrap();
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ConnectionLimits {
+    pub max_connections: NonZeroUsize,
+    pub max_connections_per_account: NonZeroUsize,
+}
+
+impl Default for ConnectionLimits {
+    fn default() -> ConnectionLimits {
+        ConnectionLimits { max_connections: DEFAULT_MAX_CONNECTIONS, max_connections_per_account: DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT }
+    }
+}
 
 pub enum HubCommand {
     Connect(ConnId, AccountId, Outbox),
@@ -37,12 +51,17 @@ pub enum HubCommand {
 
 #[derive(Clone)]
 pub struct HubHandle {
+    id: HubId,
     commands: mpsc::Sender<HubCommand>,
     next: Arc<AtomicU64>,
     stats: Arc<HubStats>,
 }
 
 impl HubHandle {
+    pub fn id(&self) -> HubId {
+        self.id
+    }
+
     fn next_id(&self) -> ConnId {
         ConnId(self.next.fetch_add(1, Ordering::Relaxed))
     }
@@ -91,7 +110,7 @@ pub fn spawn_hub(id: HubId, mut config: HubConfig, mut ingest: mpsc::Receiver<In
             }
         }
     });
-    (HubHandle { commands, next: Arc::new(AtomicU64::new(1)), stats }, task)
+    (HubHandle { id, commands, next: Arc::new(AtomicU64::new(1)), stats }, task)
 }
 
 pub trait Now: Send + Sync + 'static {
@@ -108,38 +127,68 @@ impl Now for SystemNow {
 
 #[derive(Clone)]
 struct ConnectionSlots {
-    limit: usize,
-    counts: Arc<Mutex<HashMap<AccountId, usize>>>,
+    max_connections: NonZeroUsize,
+    max_connections_per_account: NonZeroUsize,
+    inner: Arc<Mutex<SlotCounts>>,
+}
+
+#[derive(Default)]
+struct SlotCounts {
+    total: usize,
+    counts: HashMap<AccountId, usize>,
+    rejected_global: u64,
+}
+
+enum AcquireError {
+    PerAccount,
+    Global { active: usize, max_connections: usize, rejected: u64 },
+}
+
+struct HealthSnapshot {
+    connections: usize,
+    max_connections: usize,
+    rejected_connections: u64,
 }
 
 struct ConnectionSlot {
     account: AccountId,
-    counts: Arc<Mutex<HashMap<AccountId, usize>>>,
+    inner: Arc<Mutex<SlotCounts>>,
 }
 
 impl ConnectionSlots {
-    fn new(limit: usize) -> ConnectionSlots {
-        ConnectionSlots { limit, counts: Arc::new(Mutex::new(HashMap::new())) }
+    fn new(limits: ConnectionLimits) -> ConnectionSlots {
+        ConnectionSlots { max_connections: limits.max_connections, max_connections_per_account: limits.max_connections_per_account, inner: Arc::new(Mutex::new(SlotCounts::default())) }
     }
 
-    fn acquire(&self, account: AccountId) -> Option<ConnectionSlot> {
-        let mut counts = self.counts.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let current = counts.get(&account).copied().unwrap_or(0);
-        if current >= self.limit {
-            return None;
+    fn acquire(&self, account: AccountId) -> Result<ConnectionSlot, AcquireError> {
+        let mut state = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let current = state.counts.get(&account).copied().unwrap_or(0);
+        if current >= self.max_connections_per_account.get() {
+            return Err(AcquireError::PerAccount);
         }
-        counts.insert(account, current + 1);
-        Some(ConnectionSlot { account, counts: Arc::clone(&self.counts) })
+        if state.total >= self.max_connections.get() {
+            state.rejected_global += 1;
+            return Err(AcquireError::Global { active: state.total, max_connections: self.max_connections.get(), rejected: state.rejected_global });
+        }
+        state.total += 1;
+        state.counts.insert(account, current + 1);
+        Ok(ConnectionSlot { account, inner: Arc::clone(&self.inner) })
+    }
+
+    fn health(&self) -> HealthSnapshot {
+        let state = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        HealthSnapshot { connections: state.total, max_connections: self.max_connections.get(), rejected_connections: state.rejected_global }
     }
 }
 
 impl Drop for ConnectionSlot {
     fn drop(&mut self) {
-        let mut counts = self.counts.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(count) = counts.get_mut(&self.account) {
+        let mut state = self.inner.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.total -= 1;
+        if let Some(count) = state.counts.get_mut(&self.account) {
             *count -= 1;
             if *count == 0 {
-                counts.remove(&self.account);
+                state.counts.remove(&self.account);
             }
         }
     }
@@ -157,9 +206,20 @@ struct FeedQuery {
     ticket: String,
 }
 
-pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, max_connections_per_account: usize) -> Router {
-    let state = Arc::new(ServerState { hub, ticket_key, now: Box::new(now), slots: ConnectionSlots::new(max_connections_per_account) });
-    Router::new().route("/v1/feed", get(upgrade)).with_state(state)
+pub fn router(hub: HubHandle, ticket_key: TicketPublicKey, now: impl Now, limits: ConnectionLimits) -> Router {
+    let state = Arc::new(ServerState { hub, ticket_key, now: Box::new(now), slots: ConnectionSlots::new(limits) });
+    Router::new().route("/v1/feed", get(upgrade)).route("/internal/v1/health", get(health)).with_state(state)
+}
+
+async fn health(State(state): State<Arc<ServerState>>) -> impl IntoResponse {
+    let snapshot = state.slots.health();
+    axum::Json(serde_json::json!({
+        "hub": state.hub.id().0,
+        "connections": snapshot.connections,
+        "maxConnections": snapshot.max_connections,
+        "rejectedConnections": snapshot.rejected_connections,
+        "stats": state.hub.stats().status(),
+    }))
 }
 
 async fn upgrade(State(state): State<Arc<ServerState>>, query: Result<Query<FeedQuery>, QueryRejection>, ws: WebSocketUpgrade) -> Response {
@@ -167,8 +227,13 @@ async fn upgrade(State(state): State<Arc<ServerState>>, query: Result<Query<Feed
     let Ok(claims) = state.ticket_key.verify(&query.ticket, TicketTarget::Rt, state.now.unix_secs()) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    let Some(slot) = state.slots.acquire(claims.account()) else {
-        return ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(reject_limit);
+    let slot = match state.slots.acquire(claims.account()) {
+        Ok(slot) => slot,
+        Err(AcquireError::PerAccount) => return ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(reject_limit),
+        Err(AcquireError::Global { active, max_connections, rejected }) => {
+            tracing::warn!(active, max_connections, rejected, "전체 동시 접속 상한에 닿아 연결을 거절했다");
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
     };
     let hub = state.hub.clone();
     ws.max_message_size(CLIENT_MESSAGE_BYTES).on_upgrade(move |socket| serve(socket, hub, slot))

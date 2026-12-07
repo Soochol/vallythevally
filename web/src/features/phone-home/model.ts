@@ -9,7 +9,6 @@ import type { Connection } from "../../api/socket";
 import { SESSION_LABEL } from "../../lib/marketSession";
 import type { SeriesRuntime } from "../index-intraday/intradayData";
 import { INDEX_SERIES_META } from "../index-intraday/series";
-import { breadthShares, formatOptionalCount } from "../market-page/breadth";
 import { SUBJECT_LABEL, type Subject } from "../market-page/cumulativeLines";
 import { investorTotals } from "../market-page/investorTotals";
 import { formatLevel, signedEok, signedRate, toneOf } from "../market-page/marketFormat";
@@ -18,10 +17,10 @@ import type { MiniMapTile } from "../phone-ui/types";
 import {
   HOME_SECTOR_TILE_LIMIT,
   HOME_SUBJECT_ORDER,
-  type HomeBreadthModel,
   type HomeConnectionBadge,
   type HomeIndexCardModel,
   type HomeIndexId,
+  type HomeMarketContext,
   type HomeSubjectFlowRow,
 } from "./types";
 
@@ -117,29 +116,25 @@ export function buildIndexCards(input: BuildIndexCardsInput): readonly HomeIndex
   ];
 }
 
-export function buildBreadthModel(
+export function resolveMarketContext(
   kospiCard: MarketOverviewIndexCard | undefined,
-  cached: HomeBreadthModel | undefined,
-): HomeBreadthModel {
-  if (kospiCard?.index.status === "ok") {
-    const breadth = kospiCard.index.value.breadth;
+  flowCard: MarketOverviewFlowCard | undefined,
+  cached: HomeMarketContext | undefined,
+): HomeMarketContext {
+  const ctx =
+    kospiCard?.index.status === "ok"
+      ? kospiCard.context
+      : flowCard?.investors.status === "ok"
+        ? flowCard.context
+        : null;
+  if (ctx !== null) {
     return {
-      market: "kospi",
-      rising: breadth.rising,
-      flat: breadth.flat,
-      falling: breadth.falling,
-      shares: breadthShares(breadth),
-      receivedAt: kospiCard.context.receivedAt,
-      phase: kospiCard.context.phase,
+      receivedAt: ctx.receivedAt,
+      phase: ctx.phase,
     };
   }
   if (cached !== undefined) return cached;
   return {
-    market: "kospi",
-    rising: null,
-    flat: null,
-    falling: null,
-    shares: null,
     receivedAt: null,
     phase: null,
   };
@@ -192,7 +187,7 @@ export function buildSectorTiles(
   cached: readonly MiniMapTile[] | undefined,
 ): readonly MiniMapTile[] {
   if (sectorsCard?.sectors.status === "ok") {
-    const sectors = sectorsCard.sectors.value;
+    const sectors = sectorsCard.sectors.value.filter((sector) => (sector.partOf ?? null) === null);
     const byCode = new Map<string, MarketOverviewSector>();
     for (const sector of sectors) byCode.set(sector.code, sector);
     const rects = layoutSectorMap(sectors, SECTOR_LAYOUT_W, SECTOR_LAYOUT_H);
@@ -249,4 +244,4 @@ export function resolveConnectionBadge(input: {
   return { kind: "live", label: "연결됨" };
 }
 
-export { formatLevel, formatOptionalCount, SECTOR_RATE_RANGE, signedEok, signedRate };
+export { formatLevel, SECTOR_RATE_RANGE, signedEok, signedRate };

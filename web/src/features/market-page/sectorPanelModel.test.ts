@@ -1,51 +1,47 @@
 import { describe, expect, it } from "vitest";
 import type { MarketOverviewSector } from "../../api/generated/MarketOverviewSector";
-import { pickSectorHighlights } from "./sectorPanelModel";
+import { rankSectors } from "./sectorPanelModel";
 
-const makeSector = (code: string, changeRate: number, tradeValueEok = 1000): MarketOverviewSector => ({
+const makeSector = (
+  code: string,
+  changeRate: number,
+  tradeValueEok = 1000,
+  partOf: string | null = null,
+): MarketOverviewSector => ({
   code,
   name: `업종 ${code}`,
   level: 100,
   changeRate,
   tradeValueEok,
+  partOf,
 });
 
-describe("pickSectorHighlights", () => {
-  it("빈 목록이면 빈 배열을 낸다", () => {
-    expect(pickSectorHighlights([])).toEqual([]);
+describe("rankSectors", () => {
+  it("빈 목록이면 빈 결과와 0을 낸다", () => {
+    expect(rankSectors([])).toEqual({ items: [], maxAbsRate: 0 });
   });
 
-  it("6개 이하일 때는 중복 없이 등락률 내림차순으로 전부 낸다", () => {
-    const three = [makeSector("A", -1.2), makeSector("B", 2.4), makeSector("C", 0.5)];
-    expect(pickSectorHighlights(three).map((s) => s.code)).toEqual(["B", "C", "A"]);
-
-    const six = [
-      makeSector("1", 0.1),
-      makeSector("2", -3.0),
-      makeSector("3", 4.2),
-      makeSector("4", -0.5),
-      makeSector("5", 1.8),
-      makeSector("6", 2.9),
+  it("전부를 등락률 내림차순으로 정렬하고 동률이면 거래대금 내림차순으로 둔다", () => {
+    const input = [
+      makeSector("A", -1.2, 500),
+      makeSector("B", 1.5, 400),
+      makeSector("C", 1.5, 900),
+      makeSector("D", -3.4, 200),
+      makeSector("E", 0.0, 1200),
     ];
-    const picked = pickSectorHighlights(six);
-    expect(picked.map((s) => s.code)).toEqual(["3", "6", "5", "1", "4", "2"]);
-    expect(new Set(picked.map((s) => s.code)).size).toBe(6);
+    const ranked = rankSectors(input);
+    expect(ranked.items.map((sector) => sector.code)).toEqual(["C", "B", "E", "A", "D"]);
+    expect(ranked.maxAbsRate).toBe(3.4);
   });
 
-  it("7개 이상일 때는 등락률 위 3개와 아래 3개를 중복 없이 낸다", () => {
-    const nine = [
-      makeSector("1", 4.5),
-      makeSector("2", 3.1),
-      makeSector("3", 2.2),
-      makeSector("4", 1.0),
-      makeSector("5", 0.2),
-      makeSector("6", -0.4),
-      makeSector("7", -1.1),
-      makeSector("8", -2.3),
-      makeSector("9", -3.8),
-    ];
-    const picked = pickSectorHighlights(nine);
-    expect(picked.map((s) => s.code)).toEqual(["1", "2", "3", "7", "8", "9"]);
-    expect(new Set(picked.map((s) => s.code)).size).toBe(6);
+  it("업종이 많아도 자르지 않고 전부를 남긴다", () => {
+    const thirty = Array.from({ length: 30 }, (_, idx) =>
+      makeSector(String(idx + 1).padStart(3, "0"), (idx - 15) * 0.25, (idx + 1) * 100),
+    );
+    const ranked = rankSectors(thirty);
+    expect(ranked.items).toHaveLength(30);
+    expect(ranked.items[0]!.code).toBe("030");
+    expect(ranked.items.at(-1)!.code).toBe("001");
+    expect(ranked.maxAbsRate).toBe(3.75);
   });
 });
