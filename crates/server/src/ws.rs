@@ -21,7 +21,7 @@ use crate::market::{ConnId, SubId};
 /// 구독 하나에 `bar`는 초당 10회까지다.
 pub const BAR_FLUSH: Duration = Duration::from_millis(100);
 const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
-const WS_PEER_CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
+pub(crate) const WS_PEER_CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 pub(crate) const WS_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 
 enum LoopExit {
@@ -131,7 +131,7 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
             if tokio::time::timeout(WS_CLOSE_TIMEOUT, &mut writer).await.is_err() {
                 writer.abort();
             } else {
-                let _ = tokio::time::timeout(WS_PEER_CLOSE_TIMEOUT, drain_incoming(&mut incoming)).await;
+                let _ = tokio::time::timeout(st.ws_peer_close_timeout(), drain_incoming(&mut incoming)).await;
             }
         }
         LoopExit::CloseWriterOnly => {

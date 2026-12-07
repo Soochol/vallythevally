@@ -73,6 +73,7 @@ pub struct AppState {
 pub(crate) struct Shutdown {
     signal: tokio::sync::watch::Sender<bool>,
     active_ws: tokio::sync::watch::Sender<usize>,
+    ws_peer_close_timeout_ms: std::sync::atomic::AtomicU64,
     tasks: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
@@ -80,7 +81,12 @@ impl Shutdown {
     pub(crate) fn new() -> Self {
         let (signal, _) = tokio::sync::watch::channel(false);
         let (active_ws, _) = tokio::sync::watch::channel(0);
-        Self { signal, active_ws, tasks: std::sync::Mutex::new(Vec::new()) }
+        Self {
+            signal,
+            active_ws,
+            ws_peer_close_timeout_ms: std::sync::atomic::AtomicU64::new(crate::ws::WS_PEER_CLOSE_TIMEOUT.as_millis() as u64),
+            tasks: std::sync::Mutex::new(Vec::new()),
+        }
     }
 }
 
@@ -101,6 +107,15 @@ impl AppState {
 
     pub fn begin_shutdown(&self) {
         self.shutdown.signal.send_replace(true);
+    }
+
+    pub fn set_ws_peer_close_timeout(&self, timeout: Duration) {
+        let millis = u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX);
+        self.shutdown.ws_peer_close_timeout_ms.store(millis, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub(crate) fn ws_peer_close_timeout(&self) -> Duration {
+        Duration::from_millis(self.shutdown.ws_peer_close_timeout_ms.load(std::sync::atomic::Ordering::Relaxed))
     }
 
     pub(crate) fn track_ws(&self) -> WsConnectionGuard {
