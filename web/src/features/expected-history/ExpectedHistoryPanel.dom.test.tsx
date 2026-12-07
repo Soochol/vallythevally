@@ -3,12 +3,16 @@ import { useRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { activeCallAuction } from "../../stores/expectedHistory";
+import { expectedHistoryStore } from "../../stores/realtime";
+import { useViSession } from "../../stores/viSession";
 import { applyDensity } from "../../persist/density";
 import { resetDensityCssCache } from "../../styles/cssDensity";
 import { installDomShims } from "../../test/domSetup";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
+import type { ViState } from "../../api/generated/ViState";
 import { DialogFrame } from "../dialog/DialogParts";
 import type { LadderRow } from "../market-window/ladder";
+import { resolveLadderMarket } from "../market-window/ladderMarket";
 import { ExpectedHeaderBar } from "../order/ExpectedHeaderBar";
 import { ExpectedChart, ExpectedInlineSpark } from "./ExpectedChart";
 import { ExpectedHistoryPanel } from "./ExpectedHistoryPanel";
@@ -973,5 +977,71 @@ describe("useExpectedSessionLatch", () => {
       <LatchHarness session={null} scopeKey="005930:krx" enabled lastPrice={72_900} lastPriceAt={endAt + 3} />,
     );
     expect(screen.getByTestId("outcome").textContent).toBe("71400");
+  });
+
+  it("combined 보기 15:20 시작·15:30 종료 경계에서 useViSession이 활성 NXT VI 이력에 KRX 동시호가 예상체결을 오염 기록하지 않는다", () => {
+    vi.useFakeTimers();
+    const at = (clock: string) => Math.floor(Date.parse(`2026-11-18T${clock}+09:00`) / 1000);
+    const hydrateSpy = vi.spyOn(expectedHistoryStore, "hydrate").mockResolvedValue(undefined);
+    expectedHistoryStore.clear();
+
+    function BoundaryHarness({ nowSeconds, frameTime, nxtVi }: { nowSeconds: UnixSeconds; frameTime: UnixSeconds; nxtVi: ViState }) {
+      const market = resolveLadderMarket({
+        book: {
+          phase: "live",
+          view: {
+            t: frameTime,
+            asks: [{ price: 70_100, quantity: 100, change: 0 }],
+            bids: [{ price: 70_000, quantity: 200, change: 0 }],
+            totalAsk: 100,
+            totalBid: 200,
+            expected: { price: 70_800, qty: 250 },
+          },
+        },
+        afterHours: null,
+        lastPrice: 70_000,
+        previousClose: 69_500,
+        fundamentals: undefined,
+        symbolKind: "common",
+        replay: { kind: "live" },
+        vi: null,
+        nxtVi,
+        venue: "combined",
+        nxtEnabled: true,
+        nowSeconds,
+        skipSpreadGap: false,
+      });
+      const viState = useViSession("005930", market.venueVi, market.expected, true, true, market.liveView?.t ?? null);
+      return <div data-testid="vi-kind">{viState.kind}</div>;
+    }
+
+    const startTrig = at("15:19:30");
+    const startNxtVi: ViState = {
+      symbol: "005930",
+      market: "nxt",
+      active: true,
+      direction: "down",
+      triggerPrice: 70_000,
+      base: 70_500,
+      triggeredAt: startTrig,
+      releasedAt: null,
+    };
+    vi.setSystemTime(at("15:19:59") * 1000);
+    const view = render(<BoundaryHarness nowSeconds={at("15:19:59")} frameTime={at("15:20:00")} nxtVi={startNxtVi} />);
+    expect(screen.getByTestId("vi-kind").textContent).toBe("inactive");
+    expect(expectedHistoryStore.get("005930", "nxt", startTrig)).toEqual([]);
+
+    const endTrig = at("15:29:30");
+    const endNxtVi: ViState = {
+      ...startNxtVi,
+      triggeredAt: endTrig,
+    };
+    vi.setSystemTime(at("15:30:00") * 1000);
+    view.rerender(<BoundaryHarness nowSeconds={at("15:30:00")} frameTime={at("15:29:59")} nxtVi={endNxtVi} />);
+    expect(screen.getByTestId("vi-kind").textContent).toBe("inactive");
+    expect(expectedHistoryStore.get("005930", "nxt", endTrig)).toEqual([]);
+
+    hydrateSpy.mockRestore();
+    expectedHistoryStore.clear();
   });
 });

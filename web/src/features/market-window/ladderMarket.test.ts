@@ -343,4 +343,49 @@ describe("resolveLadderMarket", () => {
     expect(nxtOnly.activeVi).toBe(nxtViAt1525);
     expect(nxtOnly.venueVi).toBe(nxtViAt1525);
   });
+
+  it("combined 보기 08:50·09:00·15:20·15:30 경계에서 nowSeconds와 liveView.t가 어긋나도 활성 NXT VI가 KRX 동시호가 프레임을 가로채지 않는다", () => {
+    const at = (clock: string) => Date.parse(`2026-11-18T${clock}+09:00`) / 1000;
+    const base = {
+      afterHours: null,
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
+      symbolKind: "common" as const,
+      replay: { kind: "live" as const },
+      vi: null,
+      venue: "combined" as const,
+      nxtEnabled: true,
+      skipSpreadGap: false,
+    };
+
+    const boundaries = [
+      { now: at("15:19:59"), frame: at("15:20:00"), trig: at("15:19:30") },
+      { now: at("15:30:00"), frame: at("15:29:59"), trig: at("15:29:30") },
+      { now: at("08:49:59"), frame: at("08:50:00"), trig: at("08:49:30") },
+      { now: at("09:00:00"), frame: at("08:59:59"), trig: at("08:59:30") },
+    ];
+    for (const { now, frame, trig } of boundaries) {
+      const nxtVi = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 70_000, base: 70_500, triggeredAt: trig, releasedAt: null };
+      const resolved = resolveLadderMarket({
+        ...base,
+        book: { phase: "live", view: { ...LIVE_VIEW, t: frame } },
+        nxtVi,
+        nowSeconds: now,
+      });
+      expect(resolved.activeVi).toBeNull();
+      expect(resolved.venueVi).toBeNull();
+      expect(resolved.expected).toBeNull();
+    }
+
+    const nxtViPost = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 70_000, base: 70_500, triggeredAt: at("15:29:30"), releasedAt: null };
+    const afterClose = resolveLadderMarket({
+      ...base,
+      book: { phase: "live", view: { ...LIVE_VIEW, t: at("15:30:00") } },
+      nxtVi: nxtViPost,
+      nowSeconds: at("15:30:00"),
+    });
+    expect(afterClose.activeVi).toBe(nxtViPost);
+    expect(afterClose.expected).toEqual(LIVE_VIEW.expected);
+  });
 });

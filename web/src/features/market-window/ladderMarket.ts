@@ -5,7 +5,7 @@ import type { Venue } from "../../api/generated/Venue";
 import type { ViState } from "../../api/generated/ViState";
 import { type AfterHoursState, type BookState, type BookView, type StripTotals, stripTotals } from "../book/bookModel";
 import { isNxtAfterAuction, isRegularSession, visibleAfterHours, visibleExpected } from "../book/sessionWindows";
-import { activeCallAuction } from "../../stores/expectedHistory";
+import { viForExpected } from "../../stores/expectedHistory";
 import { type ReplayReference, replayReference, type ReplayView } from "../book-replay/replay";
 import { buildDefaultLadder, type LadderQuotes, type LadderRow, trimSinglePriceLevels } from "./ladder";
 import { type TickRule, tickRuleOf } from "./tick";
@@ -50,24 +50,7 @@ export interface ResolvedLadderMarket {
   readonly headPreviousClose: number | null;
 }
 
-function viEventTime(vi: ViState): number {
-  return vi.releasedAt ?? vi.triggeredAt ?? -1;
-}
-
-export function viForExpected(
-  venue: Venue,
-  krxVi: ViState | null,
-  nxtVi: ViState | null,
-  nowSeconds?: UnixSeconds,
-): ViState | null {
-  if (venue === "nxt") return nxtVi;
-  if (venue === "krx") return krxVi;
-  if (krxVi?.active) return krxVi;
-  if (nowSeconds !== undefined && activeCallAuction(nowSeconds, "combined", false)?.market === "krx") return krxVi;
-  if (nxtVi?.active) return nxtVi;
-  if (krxVi !== null && nxtVi !== null && viEventTime(nxtVi) > viEventTime(krxVi)) return nxtVi;
-  return krxVi ?? nxtVi;
-}
+export { viForExpected };
 
 export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMarket {
   const { book, afterHours, lastPrice, previousClose, fundamentals, symbolKind, replay, vi, nowSeconds, skipSpreadGap } = input;
@@ -102,7 +85,7 @@ export function resolveLadderMarket(input: LadderMarketInput): ResolvedLadderMar
           tickRule,
         })
       : [];
-  const expectedVi = viForExpected(venue, vi, nxtVi, nowSeconds);
+  const expectedVi = viForExpected(venue, vi, nxtVi, nowSeconds, liveView?.t ?? null);
   const activeVi = expectedVi?.active === true ? expectedVi : null;
   const expected = replay.kind === "live" && liveView !== null ? visibleExpected(liveView.t, nowSeconds, liveView.expected, expectedVi, venue, nxtEnabled) : null;
   const liveTotals = stripTotals(liveView && { ask: liveView.totalAsk, bid: liveView.totalBid }, visibleAfterHours(afterHours?.totals ?? null, nowSeconds, venue, nxtEnabled));

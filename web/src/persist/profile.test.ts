@@ -25,6 +25,9 @@ describe("normalizeDisplayName", () => {
     expect(normalizeDisplayName("🏴󠁧󠁢󠁥󠁮󠁧󠁿")).toBe("🏴󠁧󠁢󠁥󠁮󠁧󠁿");
     expect(normalizeDisplayName("\u200D")).toBeNull();
     expect(normalizeDisplayName("\u{E0067}\u{E007F}")).toBeNull();
+    expect(normalizeDisplayName("\u200D\uFE0F")).toBeNull();
+    expect(normalizeDisplayName("\uFE0F")).toBeNull();
+    expect(normalizeDisplayName("가나다라마바사아자차카타\u{E0067}\u{E007F}")).toBe("가나다라마바사아자차카타");
   });
 });
 
@@ -37,6 +40,10 @@ describe("normalizeProviderNickname", () => {
     expect(normalizeProviderNickname("👨‍👩‍👧 가족")).toBe("👨‍👩‍👧 가족");
     expect(normalizeProviderNickname("🏳️‍🌈")).toBe("🏳️‍🌈");
     expect(normalizeProviderNickname("🏴󠁧󠁢󠁥󠁮󠁧󠁿")).toBe("🏴󠁧󠁢󠁥󠁮󠁧󠁿");
+    expect(normalizeProviderNickname("\u200D별빛")).toBe("별빛");
+    expect(normalizeProviderNickname("\u{E0067}\u{E007F}별빛")).toBe("별빛");
+    expect(normalizeProviderNickname("\u200DAlice")).toBe("Alice");
+    expect(normalizeProviderNickname("\uFE0F별빛")).toBe("별빛");
   });
 
   it("비었거나 제어 문자뿐이거나 없으면 null이다", () => {
@@ -44,6 +51,7 @@ describe("normalizeProviderNickname", () => {
     expect(normalizeProviderNickname("\u200B\u0000\n")).toBeNull();
     expect(normalizeProviderNickname("\u200D")).toBeNull();
     expect(normalizeProviderNickname("\u{E0067}\u{E007F}")).toBeNull();
+    expect(normalizeProviderNickname("\u200D\uFE0F")).toBeNull();
     expect(normalizeProviderNickname(null)).toBeNull();
     expect(normalizeProviderNickname(undefined)).toBeNull();
   });
