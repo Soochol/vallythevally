@@ -146,6 +146,7 @@ pub enum RegistrationError {
     RepeatedType(RealType),
     MixedScopes,
     Stock(String),
+    EmptySectorItem,
     RepeatedItem(String),
 }
 
@@ -157,6 +158,7 @@ impl fmt::Display for RegistrationError {
             RegistrationError::RepeatedType(kind) => write!(formatter, "types에 {}이 두 번 있습니다", kind.wire()),
             RegistrationError::MixedScopes => formatter.write_str("종목 단위 타입과 시장 단위 타입을 한 명령에 섞을 수 없습니다"),
             RegistrationError::Stock(_) => formatter.write_str("종목코드가 아닌 값이 있습니다"),
+            RegistrationError::EmptySectorItem => formatter.write_str("업종 단위 타입(0J·0U)에 빈 항목을 등록할 수 없습니다"),
             RegistrationError::RepeatedItem(_) => formatter.write_str("같은 항목이 두 번 있습니다"),
         }
     }
@@ -194,10 +196,14 @@ impl Registration {
         if items.is_empty() {
             return Err(RegistrationError::NoItems);
         }
+        let needs_sector_code = types.iter().any(|kind| matches!(kind, RealType::SectorIndex | RealType::SectorBreadth));
         let mut seen_items = HashSet::new();
         for item in &items {
             if scope == Scope::Stock && StockCode::parse(item).is_err() {
                 return Err(RegistrationError::Stock(item.clone()));
+            }
+            if needs_sector_code && item.trim().is_empty() {
+                return Err(RegistrationError::EmptySectorItem);
             }
             if !seen_items.insert(item.as_str()) {
                 return Err(RegistrationError::RepeatedItem(item.clone()));
@@ -605,7 +611,7 @@ mod tests {
                 app_secret: Some(Secret::new("FAKE-KIS-SECRET".to_owned())),
             },
             Command::Register(Registration::new("r1", vec!["005930".into(), "000660".into()], vec![RealType::Trade, RealType::OrderBook]).unwrap()),
-            Command::Unregister(Registration::new("u1", vec!["001".into(), String::new()], vec![RealType::SectorIndex]).unwrap()),
+            Command::Unregister(Registration::new("u1", vec!["001".into(), "101".into()], vec![RealType::SectorIndex]).unwrap()),
             Command::Lanes { lanes: vec![QueryLane { name: KeyName::parse("collect-01").unwrap(), token_path: PathBuf::from("/state/collect-01/token.json"), credential: "sha256:abc".to_owned() }] },
             Command::Shutdown,
         ];
@@ -719,6 +725,10 @@ mod tests {
         assert_eq!(stock(&["005930"], &[RealType::Trade, RealType::SectorIndex]), Err(RegistrationError::MixedScopes));
         assert!(stock(&["", ""], &[RealType::MarketHours]).is_err());
         assert!(stock(&[""], &[RealType::MarketHours]).is_ok());
+        assert_eq!(stock(&[""], &[RealType::SectorIndex]), Err(RegistrationError::EmptySectorItem));
+        assert_eq!(stock(&[" "], &[RealType::SectorBreadth]), Err(RegistrationError::EmptySectorItem));
+        assert_eq!(stock(&["001", ""], &[RealType::SectorIndex, RealType::SectorBreadth]), Err(RegistrationError::EmptySectorItem));
+        assert!(stock(&["001", "101"], &[RealType::SectorIndex, RealType::SectorBreadth]).is_ok());
     }
 
     #[test]

@@ -149,6 +149,27 @@ impl MarketRequest for StockList {
     type Response = wire::StockListResponse;
 }
 
+#[derive(Serialize)]
+pub struct SectorCodeList {
+    mrkt_tp: &'static str,
+}
+
+impl SectorCodeList {
+    pub const KOSPI: SectorCodeList = SectorCodeList { mrkt_tp: "0" };
+    pub const KOSDAQ: SectorCodeList = SectorCodeList { mrkt_tp: "1" };
+    pub const KOSPI200: SectorCodeList = SectorCodeList { mrkt_tp: "2" };
+
+    pub const fn market_type(&self) -> &'static str {
+        self.mrkt_tp
+    }
+}
+
+impl sealed::Sealed for SectorCodeList {}
+impl MarketRequest for SectorCodeList {
+    const API_ID: ApiId = ApiId::Ka10101;
+    type Response = wire::SectorCodeListResponse;
+}
+
 /// ka10095 여러 종목 현재가. 거래소는 종목코드 접미사로 고른다. 한 번에 100종목까지 된다. 101개부터는
 /// 행 없이 1634로 거절된다(kiwoom.md §10.6). 생성자가 개수를 막으므로 넘치는 요청은 만들 수 없다.
 #[derive(Serialize)]

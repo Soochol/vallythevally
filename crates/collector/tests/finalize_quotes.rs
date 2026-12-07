@@ -108,6 +108,7 @@ fn write_day_plan(data: &Path, date: u32) {
         role,
         app_key_hash: format!("hash-{name}"),
         stocks: stocks.iter().map(|code| (*code).to_owned()).collect(),
+        sector_codes: Vec::new(),
         market_types: if market { MARKET_TYPES.to_vec() } else { Vec::new() },
         rest_jobs: Vec::new(),
         load: 0,
@@ -119,6 +120,7 @@ fn write_day_plan(data: &Path, date: u32) {
         input: InputSummary { active_keys: 2, universe_replaced: None },
         keys: vec![share("collect-01", KeyRole::Collecting, &[BUSY, KRX_ONLY, SILENT], true), share("spare-01", KeyRole::Spare, &[], false)],
         excluded: vec![EXCLUDED.to_owned()],
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     };

@@ -39,6 +39,13 @@ pub enum MarketOverviewPhase {
     AfterMarket,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum MarketOverviewBasis {
+    NxtPreMarket,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -87,6 +94,9 @@ pub struct MarketOverviewIndex {
     pub breadth: MarketOverviewBreadth,
     pub trade_value_eok: f64,
     pub volatility: Option<MarketOverviewVolatility>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub basis: Option<MarketOverviewBasis>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -258,6 +268,9 @@ pub struct MarketOverviewTurnoverCard {
     pub context: MarketOverviewContext,
     pub period: MarketOverviewPeriod,
     pub days: MarketOverviewPart<Vec<MarketOverviewTurnoverDay>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub basis: Option<MarketOverviewBasis>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -344,6 +357,9 @@ pub struct MarketOverviewAttribution {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub snapshot_day: Option<KstDate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub basis: Option<MarketOverviewBasis>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -375,6 +391,9 @@ pub struct MarketOverviewDerivedCard {
     pub phase: MarketOverviewPhase,
     pub received_at: Option<UnixSeconds>,
     pub histogram: MarketOverviewPart<Vec<MarketOverviewHistogramBucket>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub histogram_basis: Option<MarketOverviewBasis>,
     pub venue_share: MarketOverviewPart<MarketOverviewVenueShare>,
     pub attribution: MarketOverviewPart<MarketOverviewAttribution>,
     pub ma_thrust: MarketOverviewPart<MarketOverviewMaThrust>,

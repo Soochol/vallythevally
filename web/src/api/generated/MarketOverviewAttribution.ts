@@ -2,5 +2,6 @@
 import type { KstDate } from "./KstDate";
 import type { Market } from "./Market";
 import type { MarketOverviewAttributionRow } from "./MarketOverviewAttributionRow";
+import type { MarketOverviewBasis } from "./MarketOverviewBasis";
 
-export type MarketOverviewAttribution = { market: Market, indexChangePoints: number, topPositive: Array<MarketOverviewAttributionRow>, topNegative: Array<MarketOverviewAttributionRow>, topTwoConcentrationPct: number, snapshotDay?: KstDate, };
+export type MarketOverviewAttribution = { market: Market, indexChangePoints: number, topPositive: Array<MarketOverviewAttributionRow>, topNegative: Array<MarketOverviewAttributionRow>, topTwoConcentrationPct: number, snapshotDay?: KstDate, basis?: MarketOverviewBasis, };

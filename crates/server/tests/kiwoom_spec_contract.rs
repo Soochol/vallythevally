@@ -17,7 +17,7 @@ use server::kiwoom::api::{
     AfterCloseInvestorTrade, AllIndices, ApiId, BalanceOrder, CreditRatioRanking, DailyChart, DailyStockPrice, ExpectedExecutionRanking, ExpectedOrder, ForeignStreakRanking, IndexDailyChart,
     IndexMinuteChart, IndexMonthlyChart, IndexWeeklyChart, IndexYearlyChart, InstitutionForeignStreak, InvestorGroup, InvestorNetRanking, InvestorUnit, LimitMoves, ListedMarket, ManagedIssues,
     MarketRequest, MinimumTradeValue, MinuteChart, MonthlyChart, MostViewedRanking, NetSide, OrderBookBalanceRanking, PriceChangeRanking, PriceDirection, ProgramNetRanking, ProgramSide,
-    ProgramTrendByDay, ProgramTrendByMinute, RankMarket, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
+    ProgramTrendByDay, ProgramTrendByMinute, RankMarket, SectorCodeList, SectorInvestorNet, StockBasicInfo, StockForeignHoldings, StockInvestorChart, StockInvestorDays, StockList, StockOrderBook,
     StockProgramDaily, StockProgramStatus, StockProgramTrades, StockQuotes, StockTrades, StreakSide, SurgeBaseline, SurgeOrder, ThemeGroups, ThemeMembers, TradeValueRanking, TradingSession,
     TradingVolumeRanking, ViTriggeredStocks, ViewWindow, VolumeOrder, VolumeSurgeRanking, WeeklyChart, YearlyChart,
 };
@@ -390,6 +390,7 @@ fn market_samples() -> Vec<Sample> {
         sample(IndexMinuteChart::new(kospi, Period::M1, today).unwrap()),
         sample(StockList::EXCHANGE),
         sample(StockList::KOSDAQ),
+        sample(SectorCodeList::KOSPI),
         fixture_sample(StockQuotes::new(&[code], Venue::Combined).unwrap(), "ka10095_synthetic.json"),
         sample(StockBasicInfo::new(code)),
         sample(StockForeignHoldings::new(code)),

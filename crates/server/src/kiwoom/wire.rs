@@ -215,6 +215,21 @@ pub struct StockListResponse {
     pub list: Vec<ListingRow>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SectorCodeRow {
+    pub market_code: String,
+    pub code: String,
+    pub name: String,
+    pub group: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct SectorCodeListResponse {
+    pub list: Vec<SectorCodeRow>,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct WireListRow {

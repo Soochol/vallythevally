@@ -19,6 +19,7 @@ data/hoga/
   store/<YYYYMMDD>/complete.json                  정리 완료 표시. 앱은 이 파일이 있는 날만 읽는다
   store/prune.log.jsonl                           원문 지우기 기록
   plan/<YYYYMMDD>.json                            그날의 수집 계획
+  sectors/<YYYYMMDD>.json                         장전 ka10101로 받은 업종 코드 목록
   turnover/<YYYYMMDD>.json                        마감 뒤 받은 그날 종목별 통합 거래대금
   shared/trade-minute/<YYYYMMDD>/<키 이름>/<종목코드>.jsonl  1분 체결(마지막 10건, 최근 7일 유지)
 ```
@@ -211,7 +212,7 @@ stdin은 명령을, stdout은 사건을 준다. 줄마다 JSON 객체 하나이�
 | `shutdown` | 없음 | 종료 |
 
 - `types`는 `0B`·`0D`·`0w`·`0F`·`0H`·`0E`·`0g`(종목 단위) 또는 `0J`·`0U`·`0s`·`1h`(시장 단위) 가운데 하나 이상이다. `1h`(VI 발동·해제)는 종목마다 거는 대신 시장 단위로 항목 `""` 하나에 건다. 한 명령에 두 갈래를 섞을 수 없다. 같은 타입을 두 번 적을 수 없다.
-- 종목 단위 타입의 `items`는 종목코드(6자리 영숫자 대문자)이고 자식이 `_AL`을 붙인다. 시장 단위 타입의 `items`는 글자 그대로 REG의 `item`에 간다(업종 코드, 빈 글자 `""` 등). 이 네 타입의 항목 형식은 키움 공식 명세(`kiwoom_api_spec.json`, [ADR 0012](adr/0012-quarterly-bars-from-kiwoom-monthly-bars.md)가 링크한 고정본)에도, `docs/research/2026-11-15-kiwoom-al-realtime-types.md`에도 적혀 있지 않다. 명세는 `item`을 "거래소별 종목코드, 업종코드"라고만 적는다. 그래서 자식은 항목을 검사하지 않고 데몬이 정한 대로 보낸다. 어떤 항목이 실제로 받아들여지는지는 실제 접속으로 확인해야 하고, 거절은 `registered`의 `ok:false`로 보인다.
+- 종목 단위 타입의 `items`는 종목코드(6자리 영숫자 대문자)이고 자식이 `_AL`을 붙인다. 시장 단위 타입의 `items`는 글자 그대로 REG의 `item`에 간다. `0J`(업종지수)와 `0U`(업종등락)는 `ka10101`로 받은 업종 코드를 쓰며 빈 글자나 공백 항목을 거절한다. `0s`(장시작시간)와 `1h`는 빈 글자 `""`을 쓴다. `items`가 50개를 넘으면 자식이 50개씩 나눠 REG로 보내고, 거절은 `registered`의 `ok:false`로 보인다.
 - `items`는 비면 안 되고 같은 항목이 두 번 있으면 안 된다. 같은 (항목, 타입)을 다시 등록하면 한 벌만 남는다.
 
 사건(자식 → 데몬). 모양은 `{"v":2,"event":"<이름>",…}`다.
@@ -630,13 +631,15 @@ data/hoga/calendar/
 
 ## 수집 계획
 
-`collector::plan::build_plan`이 그날의 수집 계획을 정하는 순수 함수다. 입력은 활성 키(`KeyList::identities`), 그날의 수집 종목 목록(`UniverseFile`), `종목 → 전날 메시지 수` 맵, 선택적인 `종목 → 전 관측일 통합 거래대금(백만원)` 맵이다. 읽어 오는 일과 부르는 시각은 호출하는 쪽이 정한다. 같은 입력이면 입력 순서와 상관없이 같은 계획이 나온다.
+`collector::plan::build_plan`이 그날의 수집 계획을 정하는 순수 함수다. 입력은 활성 키(`KeyList::identities`), 그날의 수집 종목 목록(`UniverseFile`), 장전 `ka10101`로 얻은 업종 코드 목록(`sector_codes`), `종목 → 전날 메시지 수` 맵, 선택적인 `종목 → 전 관측일 통합 거래대금(백만원)` 맵이다. 읽어 오는 일과 부르는 시각은 호출하는 쪽이 정한다. 같은 입력이면 입력 순서와 상관없이 같은 계획이 나온다.
 
-- 키 하나의 몫은 190종목이다(`KEY_CAPACITY`). 예비 키에는 종목, 시장 단위 타입, REST 작업을 맡기지 않는다.
-- 등록할 종목이 수집 키 수 × 190보다 많으면 전 관측일 통합 거래대금이 큰 순(같으면 종목코드 오름차순, 값이 없는 종목은 0)으로 채우고 나머지는 `excluded`에 종목코드 순으로 남기며 `alerts`에 거래대금 순서로 제외했다고 적는다.
+- 키 하나의 몫은 종목과 업종 코드를 합쳐 190개다(`KEY_CAPACITY`, 키움 연결당 등록 한도 200개에서 여유 10개). 예비 키에는 종목, 업종 코드, 시장 단위 타입, REST 작업을 맡기지 않는다.
+- 업종 코드(`sector_codes`)는 공백을 떼고 중복을 없앤 뒤 오름차순으로 정렬한다. 전체 수집 용량(수집 키 수 × 190) 안에 들어가는 업종 코드 자리를 먼저 잡고, 용량을 넘는 업종 코드는 `excluded_sectors`에 남기며 경보를 적는다.
+- 등록할 종목이 남은 용량(전체 용량 − 배치할 업종 코드 수)보다 많으면 전 관측일 통합 거래대금이 큰 순(같으면 종목코드 오름차순, 값이 없는 종목은 0)으로 채우고 나머지는 `excluded`에 종목코드 순으로 남기며 `alerts`에 거래대금 순서로 제외했다고 적는다.
 - 감독 데몬은 `turnover/<YYYYMMDD>.json` 가운데 오늘보다 이르고 세 관측일 전(`calendar.observation_days_before(today, 3)`) 이상인 가장 늦은 읽히는 비어 있지 않은 파일을 쓴다. 관측일 셋을 정할 수 없으면(달력이 없거나 판단을 모름) 오늘에서 달력 날짜로 열흘 전까지를 쓴다. 쓸 수 있는 파일이 없으면 종목코드 순으로 채우고 `alerts`에 종목코드 순서로 제외했다고 적는다.
 - 전날 메시지 수가 큰 종목부터 합이 가장 작은 키(같으면 종목 수가 적은 키, 같으면 키 이름 순)에 넣는다. 전날 값이 없는 종목은 부하 0으로 보고 마지막에 종목 수가 가장 적은 키에 넣는다.
-- 시장 단위 타입 `0J`·`0U`·`0s`·`1h`는 종목을 나눈 뒤 부하가 가장 작은 수집 키(같으면 종목 수가 적은 키, 같으면 키 이름 순) 하나에 건다.
+- `0s`(장시작시간)와 `1h`(VI)는 종목을 나눈 뒤 부하가 가장 작은 수집 키(같으면 종목 수가 적은 키, 같으면 키 이름 순) 하나에 건다.
+- 업종 코드가 있으면 `0J`·`0U`와 `sector_codes`를 부하가 가장 작은 수집 키부터(같으면 종목 수가 적은 키, 같으면 키 이름 순) 키당 190개 한도 안에서 채워 넣는다. 한 키에 다 안 들어가면 다음 수집 키로 나눈다. 업종 코드가 비어 있으면 어느 키에도 `0J`·`0U`를 넣지 않는다.
 - 거래정지로 등록하지 않는 종목은 `unregistered`에 남고 어느 키에도 들지 않는다.
 - `rest_jobs`는 지금 빈 목록이다.
 
@@ -646,10 +649,10 @@ data/hoga/calendar/
 |---|---|
 | `format_version`, `date`, `created_at` | 형식 버전(1, `1h`가 시장 단위가 된 뒤에도 같다), 날짜, 만든 KST 시각 |
 | `input` | `active_keys`(활성 키 수, 예비 키 포함), `universe_replaced`(종목 목록이 이전 목록으로 대체됐으면 그 까닭과 원래 날짜) |
-| `keys[]` | `name`, `role`(`collecting`·`spare`), `app_key_hash`, `stocks`, `market_types`, `rest_jobs`, `load`(몫의 전날 메시지 수 합) |
-| `excluded`, `unregistered`, `alerts` | 제외한 종목코드, 등록하지 않는 종목코드, 경보 문구 |
+| `keys[]` | `name`, `role`(`collecting`·`spare`), `app_key_hash`, `stocks`, `sector_codes`(비면 생략), `market_types`, `rest_jobs`, `load`(몫의 전날 메시지 수 합) |
+| `excluded`, `excluded_sectors`, `unregistered`, `alerts` | 제외한 종목코드, 용량으로 제외한 업종 코드(비면 생략), 등록하지 않는 종목코드, 경보 문구 |
 
-`check_plan`이 한 종목이 정확히 한 키에만 드는지(와 키마다 190 이하, 예비 키가 비어 있는지, 시장 단위 타입이 수집 키 하나에만 있는지)를 확인한다. `write_plan`이 쓰기 전에 부르고, 인계 때 데몬이 다시 부른다. 아침 생성에 쓰는 `write_plan`은 임시 파일에 쓴 뒤 이름을 바꾸고, 파일이 이미 있으면 덮어쓰지 않고 오류를 낸다. 인계 때 쓰는 `replace_plan`은 `check_plan`을 통과한 유효 계획을 같은 폴더 임시 파일에 쓰고 이름 바꾸기로 `plan/<YYYYMMDD>.json`을 원자적으로 교체한다. `read_plan`은 형식 버전을 확인하고 읽는다. `market_types`는 이미 모든 타입 코드를 받으므로 `1h`가 더해진 새 계획 파일도 옛 읽는 쪽이 읽고, `1h`가 없는 옛 계획 파일도 `read_plan`과 `finalize`가 읽는다. 다만 데몬이 뜰 때와 인계 때 부르는 `check_plan`은 `1h`가 없는 옛 계획을 거절한다. 같은 날 안에 새 판으로 데몬을 다시 띄우면 그날 계획을 다시 만들어야 하므로, 데몬 재시작은 지금처럼 마감과 `finalize`가 끝난 뒤에만 한다.
+`check_plan`이 한 종목과 한 업종 코드가 정확히 한 키에만 드는지, 키마다 `stocks + sector_codes`가 190 이하인지, 예비 키가 비어 있는지, `0s`와 `1h`가 각각 수집 키 하나에만 있는지, `sector_codes`가 있는 키마다 `0J`·`0U`가 함께 붙는지를 확인한다. `write_plan`이 쓰기 전에 부르고, 인계 때 데몬이 다시 부른다. 아침 생성에 쓰는 `write_plan`은 임시 파일에 쓴 뒤 이름을 바꾸고, 파일이 이미 있으면 덮어쓰지 않고 오류를 낸다. 인계 때 쓰는 `replace_plan`은 `check_plan`을 통과한 유효 계획을 같은 폴더 임시 파일에 쓰고 이름 바꾸기로 `plan/<YYYYMMDD>.json`을 원자적으로 교체한다. `read_plan`은 형식 버전을 확인하고 읽는다. `market_types`는 이미 모든 타입 코드를 받으므로 `1h`가 더해진 새 계획 파일도 옛 읽는 쪽이 읽고, `1h`가 없는 옛 계획 파일도 `read_plan`과 `finalize`가 읽는다. 다만 데몬이 뜰 때와 인계 때 부르는 `check_plan`은 `1h`가 없는 옛 계획을 거절한다. 같은 날 안에 새 판으로 데몬을 다시 띄우면 그날 계획을 다시 만들어야 하므로, 데몬 재시작은 지금처럼 마감과 `finalize`가 끝난 뒤에만 한다.
 
 시험은 `python3 scripts/dev.py cargo test -p collector --test plan`이다. 가짜 키와 비밀값 파일만 쓴다.
 
@@ -689,11 +692,11 @@ data/hoga/calendar/
 - 재시작 간격은 `restart_delays`(1, 2, 5, 10, 30초이고 끝 값을 계속 쓴다), 그날 재시작 한도는 `restart_limit`(5회)다. 한도를 넘어 끝난 키는 멈춤이다.
 - `hello`가 틀린 키를 말하거나 줄이 프로토콜에 맞지 않으면 그 자식을 끝내고 다시 띄운다. 형식 버전이 다른 줄이면 다시 띄워도 같으므로 그 키를 멈춤으로 한다.
 - 등록 결과(`registered`)는 `(id, part, parts)`가 같으면 하나로 센다. 쪼개진 묶음이 재전송되면 같은 묶음의 결과가 두 번 오기 때문이다. 나중 결과가 앞의 것을 대체하고, 등록 실패 수는 마지막 결과가 거절인 묶음 수다.
-- 등록 명령은 키의 `stocks`를 한 묶음(`<키>-stocks`, 타입은 `0B`·`0D`·`0w`·`0F`·`0H`·`0E`·`0g`)으로, 시장 단위 타입을 타입마다 하나(`<키>-market-<타입>`, 항목은 빈 글자 하나)로 보낸다. `1h`도 `<키>-market-1h`로 간다. 시장 단위 타입의 항목 형식은 아직 실접속으로 확인하지 않았다. 거절은 `registered`의 `ok:false`로 보이고 사건 기록에 남는다.
+- 등록 명령은 키의 `stocks`를 한 묶음(`<키>-stocks`, 타입은 `0B`·`0D`·`0w`·`0F`·`0H`·`0E`·`0g`)으로, 시장 단위 타입을 타입마다 하나(`<키>-market-<타입>`)로 보낸다. `0s`와 `1h`는 항목을 빈 글자 `[""]`로 보내고, `0J`·`0U`는 그 키가 맡은 `sector_codes`를 보낸다(`sector_codes`가 비어 있으면 `0J`·`0U`를 보내지 않는다). 자식은 각 명령의 항목을 50개씩 나눠 REG로 보내고, 거절은 `registered`의 `ok:false`로 보이며 사건 기록에 남는다.
 
 ### 인계
 
-- 수집 키가 멈춤이 되면(재시작 한도를 넘음, 8050, 버전 불일치) 그 키의 몫(종목과 시장 단위 타입)을 예비 키 자식에게 `register`로 보낸다. id는 `handoff-<키>-…`다. 원래 키는 `HandedOff`가 되고 그날 다시 띄우지도 등록하지도 않는다.
+- 수집 키가 멈춤이 되면(재시작 한도를 넘음, 8050, 버전 불일치) 그 키의 몫(종목, 업종 코드, 시장 단위 타입)을 예비 키 자식에게 `register`로 보낸다. id는 `handoff-<키>-…`다. 원래 키는 `HandedOff`가 되고 그날 다시 띄우지도 등록하지도 않는다.
 - 예비 키는 멈춘 키 하나의 몫만 받는다. 두 번째로 멈춘 키는 인계하지 않고 수집 끊김(`Stopped`)으로 남으며 `handoff_skipped`가 기록된다. 예비 키가 멈췄거나 몫이 없는 키는 인계하지 않는다.
 - 인계 전후에 `check_plan`을 부른다. 인계 뒤의 모양은 `effective_plan`이 만든다. 멈춘 키는 비워 예비 역할로, 받는 키는 그 몫(종목과 `0J`·`0U`·`0s`·`1h` 시장 단위 타입)을 쥔 수집 역할로 바꾼 계획이다. 어느 쪽이든 틀리면 인계하지 않고 이유를 기록한다. 메모리 계획을 바꾼 뒤 `replace_plan`으로 `plan/<YYYYMMDD>.json`을 원자적으로 다시 써서 허브나 재시작한 데몬이 같은 유효 계획을 읽게 한다. 같은 날 재시작은 사건 기록의 `handoff`에 적힌 역할 교환을 허용한다.
 - 예비 키 자식은 장 시작부터 띄워 두고(등록 없이 LOGIN까지) 토큰도 미리 받아 둔다. 예비 키 자식이 다시 뜨면 받은 몫을 다시 등록한다.
@@ -710,7 +713,7 @@ data/hoga/calendar/
 | `child_rejected` | `key`, `reason` | 띄우지 못했거나 프로토콜에 맞지 않는 줄을 보냈다 |
 | `restart` | `key`, `restart`, `delay_secs` | 다시 띄우기로 했다. `restart`는 1부터 센 번호 |
 | `key_stopped` | `key`, `reason` | 키가 멈췄다. 이 키의 수집은 그 시각부터 끊긴다(인계가 없으면 그날 끝까지) |
-| `handoff` | `from`, `to`, `stocks`, `market_types` | `from`의 몫을 `to`로 옮겼다. 이 시각 이후 `stocks`는 `to` 키의 원문에 들어간다 |
+| `handoff` | `from`, `to`, `stocks`, `sector_codes`(비면 생략), `market_types` | `from`의 몫을 `to`로 옮겼다. 이 시각 이후 `stocks`와 `sector_codes`는 `to` 키의 원문에 들어간다 |
 | `handoff_skipped` | `key`, `reason` | 인계하지 않았다 |
 | `register_failed` | `key`, `id`, `part`, `parts`, `items`, `reason`, `return_code`, `detail` | 등록 묶음이 거절됐다. 같은 묶음의 재전송 거절은 한 번만 적는다 |
 | `token_issued` | `key`, `generation` | 토큰을 새로 받았다(값은 적지 않는다) |
@@ -737,6 +740,7 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 - `tests/restart_window_cli.rs`: `collector restart-window`의 출력(`now`, `wait <시각> Asia/Seoul`), 특일정보 캐시의 공휴일, 캐시가 없을 때의 예약, 데몬과 같은 시각 인수, 틀린 값의 종료 코드 2를 확인한다. 판정 규칙 자체는 `src/supervise/restart_window.rs`의 단위 시험이 가짜 달력과 임시 폴더로 확인한다. `python3 scripts/dev.py cargo test -p collector --test restart_window_cli`.
 - `tests/restart_script.rs`: `deploy/collector-restart`를 가짜 `systemctl`·`systemd-run`과 `--now`를 붙이는 `collector` 껍데기로 돌려, 실제 판정이 바로 재시작과 예약으로 이어지는지 확인한다. 나머지 배포 스크립트(`collector-build`, `collector-install`, `collector-restart`)의 경우별 시험은 옆 자리·예약·설치와 재시작의 같은 판정·reload 실패 되돌림과 경보·시작 전 정리·잠금·reload 재시도·링크·모드를 포함해 `python3 scripts/test-deploy-scripts.py`에 있다.
 - `tests/supervise_process.rs`: 실제 `collector supervise`가 실제 `collect --child` 자식 둘을 루프백 WebSocket 시험 서버에 붙여 LOGIN과 REG까지 가고, 데몬을 끝내면(SIGTERM) 자식도 끝나고, 데몬을 SIGKILL로 죽여도 자식이 끝남을 확인한다. 토큰은 토큰 파일에 미리 넣어 두고 `VALLY_COLLECTOR_REST_URL`(`http://127.0.0.1…`만 받는다)을 닫힌 포트로 돌려 키움에는 아무것도 보내지 않는다. `python3 scripts/dev.py cargo test -p collector --test supervise_process`.
+- `tests/sector_realtime.rs`: 합성 `Transport`로 `ka10101`(코스피·코스닥·코스피200) 페이지 수집·중복 제거·이전 파일 대체·초기 실패를 확인하고, 50개 단위 REG 분할·수집 키 간 190개 용량 분배·인계·실시간 `0J`·`0U` 수신 저장 뒤 `verify.json`에서 `0J`·`0U`가 비어 있지 않고 대조를 통과하는지 확인한다. `python3 scripts/dev.py cargo test -p collector --test sector_realtime`.
 
 ## 공용 자료 자식과 일 실행기
 
@@ -790,8 +794,8 @@ SIGTERM·SIGINT나 종료 시각(`end_at`, 기본 20:05 KST, 계획 파일의 �
 | 시각 | 단계(상태 `phase`) | 하는 일 | 이미 끝난 것으로 보는 조건 |
 |---|---|---|---|
 | 07:20 | 판단(`off_hours`) | 특일정보와 수정 파일로 그날 관측일을 판단하고 `observation_judged`를 적는다 | 항상 다시 한다 |
-| 07:20 뒤 | 종목 목록(`morning_prep`) | 예비 키 토큰으로 `ka10099`를 받아 `universe/<날짜>.json`을 쓴다 | 그 파일이 있다 |
-| 07:35 | 계획(`morning_prep`) | 직전 관측일 `store/<날짜>/complete.json`의 종목별 `messages` 합을 부하로 계획을 세워 `plan/<날짜>.json`을 쓴다(없으면 빈 부하) | 그 파일이 있다. 있으면 읽어 쓰고 다시 쓰지 않는다 |
+| 07:20 뒤 | 종목·업종 목록(`morning_prep`) | 예비 키 토큰으로 `ka10099`를 받아 `universe/<날짜>.json`을 쓰고, `ka10101`(코스피·코스닥·코스피200)로 업종 코드를 받아 `sectors/<날짜>.json`을 쓴다. `ka10101`이 실패하면 직전 `sectors/*.json`으로 대체하고 경보하며, 대체 파일도 없으면 경보만 남기고 `0J`·`0U` 없이 종목 수집은 계속한다 | 각각 그 파일이 있거나 오늘 계획 파일이 있다 |
+| 07:35 | 계획(`morning_prep`) | 직전 관측일 `store/<날짜>/complete.json`의 종목별 `messages` 합을 부하로, `universe/<날짜>.json`과 `sectors/<날짜>.json`으로 계획을 세워 `plan/<날짜>.json`을 쓴다(없으면 빈 부하·빈 업종) | 그 파일이 있다. 있으면 읽어 쓰고 다시 쓰지 않는다 |
 | 07:55 | 장중(`collecting`) | `Supervisor`로 자식 띄우기, 토큰, 등록, 감시, 인계 | 20:05가 지났으면 건너뛴다 |
 | 20:05 | 마감 뒤 처리(`after_close`) | 자식을 끄고 마감 뒤 목록(`universe/<날짜>.after.json`)을 받는다 | 그 파일이 있다 |
 | 목록 직후 | 〃 | 예비 키로 코스피 지수 일봉(`ka20006`) 한 쪽을 받아 그날 봉이 있는지 판단과 견준다(`index_checked`) | 사건 기록에 `index_checked`가 있다 |
@@ -844,7 +848,7 @@ REST용 키는 키 목록의 예비 키이고, 예비 키가 없으면 첫 활�
 
 ### 시험
 
-`tests/supervise_day.rs`: 가짜 자식, 합성 `Transport`(`au10001`, `ka10099`, `ka20006`), 합성 `HolidayTransport`, 실제 `finalize::run`을 같은 인수로 부르는 `FinalizeRunner`, 멈춘 tokio 시간과 `Clock::fake`로 하루를 몇 초에 돌린다. 평일 하루의 순서와 시각, 쉬는 날, 판단 모름, `0s`가 오지 않음, 지수 일봉 어긋남과 실패, 개장 시각이 바뀐 날, 11:00과 21:00에 뜬 데몬, 마감 뒤에 직접 시작한 `Supervisor`, 상태 소켓의 단계별 응답과 계약 예시 모양, 종료 신호, 정리 실패와 다음 날 다시 하기, 월요일에 뜬 데몬이 금요일을 포함해 밀린 날을 오래된 순으로 정리하는 것, 밀린 날이 길면 07:20 앞에서 멈추고 나머지를 다음 날 시작에 정리하는 것, 마감 뒤에 뜬 데몬이 밀린 날 때문에 07:20에 닿으면 그날 정리를 시작하지 않는 것, 보관 옵션이 지우기 판단에 닿는 것, 끝 줄바꿈 없이 잘린 사건 기록 뒤의 판단이 `complete.json`에 나오는 것을 확인한다. `python3 scripts/dev.py cargo test -p collector --test supervise_day`.
+`tests/supervise_day.rs`: 가짜 자식, 합성 `Transport`(`au10001`, `ka10099`, `ka10101`, `ka20006`), 합성 `HolidayTransport`, 실제 `finalize::run`을 같은 인수로 부르는 `FinalizeRunner`, 멈춘 tokio 시간과 `Clock::fake`로 하루를 몇 초에 돌린다. 평일 하루의 순서와 시각, 쉬는 날, 판단 모름, `0s`가 오지 않음, 지수 일봉 어긋남과 실패, 개장 시각이 바뀐 날, 11:00과 21:00에 뜬 데몬, 마감 뒤에 직접 시작한 `Supervisor`, 상태 소켓의 단계별 응답과 계약 예시 모양, 종료 신호, 정리 실패와 다음 날 다시 하기, 월요일에 뜬 데몬이 금요일을 포함해 밀린 날을 오래된 순으로 정리하는 것, 밀린 날이 길면 07:20 앞에서 멈추고 나머지를 다음 날 시작에 정리하는 것, 마감 뒤에 뜬 데몬이 밀린 날 때문에 07:20에 닿으면 그날 정리를 시작하지 않는 것, 보관 옵션이 지우기 판단에 닿는 것, 끝 줄바꿈 없이 잘린 사건 기록 뒤의 판단이 `complete.json`에 나오는 것, 장전 `ka10101` 업종 등록과 실패 시 대체·건너뛰기를 확인한다. `python3 scripts/dev.py cargo test -p collector --test supervise_day`.
 
 ## 재무 프로세스
 

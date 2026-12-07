@@ -1210,7 +1210,7 @@ test.describe("시장 종합 레이아웃", () => {
     await expect(kospiTile.locator('[data-cell="level"]')).toContainText("2,650.12");
     await expect(kospiTile.locator('[data-cell="investors"]')).toHaveAttribute("data-state", "waiting");
     await expect(kospiTile.locator('[data-cell="investors"] .mk-inv-val')).toHaveText(["—", "—", "—"]);
-    await expect(kospiTile.locator('[data-cell="investors"] .mk-inv-note')).toHaveText("정규장 09:00 개시 후 수신");
+    await expect(kospiTile.locator('[data-cell="investors"] .mk-inv-note')).toHaveText("투자자 수급 09:00 개시 후 집계");
 
     const kosdaqTile = index.locator('.mk-market-card[data-market="kosdaq"]');
     await expect(kosdaqTile.locator('[data-cell="level"]')).toContainText("850.50");
@@ -1230,6 +1230,200 @@ test.describe("시장 종합 레이아웃", () => {
     await expect(kospiTile.locator('[data-cell="investors"] .mk-inv-note')).toHaveText("휴장 · 수급 미수신");
     await expect(kosdaqTile.locator('[data-cell="investors"] .mk-inv-val')).toHaveText(["—", "—", "—"]);
     await expect(kosdaqTile.locator('[data-cell="investors"] .mk-inv-note')).toHaveCount(0);
+  });
+
+  test("장전(08:00~09:00)에는 지수·X-Ray·기여도·거래대금에 NXT 장전 집계를 보이고 5축 진단과 수급은 개시 안내로 구분한다", async ({ page, scenario }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const preMarketIndex = (market: "kospi" | "kosdaq") => {
+      const base = indexCardWithInvestors(
+        market,
+        market === "kosdaq"
+          ? { status: "ok", value: { individualEok: 640, foreignEok: -640, institutionEok: 0 } }
+          : { status: "ok", value: null },
+        "preMarket",
+      );
+      if (base.index.status !== "ok") return base;
+      return {
+        ...base,
+        index: {
+          status: "ok" as const,
+          value: {
+            ...base.index.value,
+            tradeValueEok: market === "kospi" ? 12_000 : 3_000,
+            breadth: market === "kospi"
+              ? { rising: 210, flat: 40, falling: 110, upperLimit: null, lowerLimit: null }
+              : { rising: 140, flat: 20, falling: 81, upperLimit: null, lowerLimit: null },
+            basis: "nxtPreMarket" as const,
+          },
+        },
+      };
+    };
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/index" && url.searchParams.get("market") === "kospi",
+      { body: preMarketIndex("kospi") },
+    );
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/index" && url.searchParams.get("market") === "kosdaq",
+      { body: preMarketIndex("kosdaq") },
+    );
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/derived",
+      {
+        body: {
+          scope: "all",
+          phase: "preMarket",
+          receivedAt: 1_794_180_600,
+          histogramBasis: "nxtPreMarket",
+          histogram: {
+            status: "ok",
+            value: [
+              { label: "≤-10%", count: 2, sharePct: 0.3 },
+              { label: "-10~-5%", count: 15, sharePct: 2.5 },
+              { label: "-5~-2%", count: 48, sharePct: 8.0 },
+              { label: "-2~-0.5%", count: 126, sharePct: 21.0 },
+              { label: "-0.5~+0.5%", count: 60, sharePct: 10.0 },
+              { label: "+0.5~+2%", count: 210, sharePct: 34.9 },
+              { label: "+2~+5%", count: 102, sharePct: 17.0 },
+              { label: "+5~+10%", count: 32, sharePct: 5.3 },
+              { label: "≥+10%", count: 6, sharePct: 1.0 },
+            ],
+          },
+          venueShare: {
+            status: "ok",
+            value: { krxTradeValueEok: 0, nxtTradeValueEok: 15_000, krxRatioPct: 0, nxtRatioPct: 100 },
+          },
+          attribution: {
+            status: "ok",
+            value: {
+              market: "kospi",
+              indexChangePoints: 0,
+              basis: "nxtPreMarket",
+              topPositive: [{ code: "005930", name: "삼성전자", market: "kospi", changeRate: 2.4, points: 11.42, capDeltaEok: 82_000 }],
+              topNegative: [{ code: "051910", name: "LG화학", market: "kospi", changeRate: -1.8, points: -2.1, capDeltaEok: -9_000 }],
+              topTwoConcentrationPct: 64.5,
+            },
+          },
+          maThrust: {
+            status: "ok",
+            value: { asOf: "2026-11-09", totalStocks: 601, above5Pct: 60.0, above20Pct: 55.0, above60Pct: 50.0, above200Pct: 45.0, history20d: [{ date: "2026-11-09", above20Pct: 55.0 }] },
+          },
+        },
+      },
+    );
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/turnover",
+      {
+        body: {
+          context: { market: "kospi", phase: "preMarket", receivedAt: 1_794_180_600, source: "kiwoom" },
+          period: "20",
+          basis: "nxtPreMarket",
+          days: {
+            status: "ok",
+            value: [
+              { date: "2026-11-06", tradeValueEok: 82_000 },
+              { date: "2026-11-09", tradeValueEok: 12_000 },
+            ],
+          },
+        },
+      },
+    );
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/flow",
+      {
+        body: {
+          context: { market: "kospi", phase: "preMarket", receivedAt: 1_794_180_600, source: "kiwoom" },
+          period: "20",
+          investors: {
+            status: "ok",
+            value: [{ date: "2026-11-06", individualEok: -100, foreignEok: 600, institutionEok: -500 }],
+          },
+          program: {
+            status: "ok",
+            value: [{ date: "2026-11-06", arbitrageEok: 10, nonArbitrageEok: 90, totalEok: 100 }],
+          },
+        },
+      },
+    );
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/flow/intraday",
+      {
+        body: {
+          context: { market: "kospi", phase: "preMarket", receivedAt: 1_794_180_600, source: "kiwoom" },
+          day: "2026-11-09",
+          points: [],
+        },
+      },
+    );
+
+    await page.goto("/market");
+    const index = card(page, "지수·폭");
+    const kospiTile = index.locator('.mk-market-card[data-market="kospi"]');
+    await expect(kospiTile).toContainText("NXT 장전");
+    await expect(kospiTile).toContainText("전일 종가 · 공식 지수 09:00 개시");
+    await expect(kospiTile.locator('[data-cell="value"]')).toContainText("거래대금 (NXT)");
+    await expect(kospiTile.locator('[data-cell="value"]')).toContainText("1.2조");
+    await expect(kospiTile.locator('[data-cell="investors"] .mk-inv-note')).toHaveText("투자자 수급 09:00 개시 후 집계");
+    const kosdaqTile = index.locator('.mk-market-card[data-market="kosdaq"]');
+    await expect(kosdaqTile.locator('[data-cell="investors"]')).toHaveAttribute("data-state", "waiting");
+    await expect(kosdaqTile.locator('[data-cell="investors"] .mk-inv-val')).toHaveText(["—", "—", "—"]);
+    await expect(kosdaqTile.locator('[data-cell="investors"] .mk-inv-note')).toHaveText("투자자 수급 09:00 개시 후 집계");
+
+    const diagnosis = index.getByTestId("market-diagnosis");
+    await expect(diagnosis).toHaveAttribute("data-mode", "premarket");
+    await expect(diagnosis).toContainText("08:00부터 NXT 거래대금·등락 종목 수·분포·순위를 갱신합니다");
+    await expect(diagnosis.locator(".mk-radar-svg")).toHaveCount(0);
+
+    const xray = card(page, "시장 체력 X-Ray");
+    await xray.scrollIntoViewIfNeeded();
+    await expect(xray.locator(".mk-card-basis")).toContainText("NXT 장전");
+    await expect(xray).toContainText("NXT 대상 601종목");
+
+    const attribution = card(page, "지수 기여도");
+    await attribution.scrollIntoViewIfNeeded();
+    await expect(attribution.locator(".mk-card-basis")).toContainText("NXT 장전");
+    await expect(attribution.locator(".mk-card-basis")).not.toContainText("지수 +0.00pt");
+
+    const turnover = card(page, "거래대금 추이");
+    await turnover.scrollIntoViewIfNeeded();
+    await expect(turnover.locator(".mk-card-basis")).toContainText("NXT 장전");
+    await expect(turnover.locator('li[data-today="true"]')).toHaveAttribute("aria-label", /NXT 장전/);
+
+    const flow = card(page, "누가 사고 파나");
+    await flow.scrollIntoViewIfNeeded();
+    await expect(flow.locator('[role="alert"]')).toHaveCount(0);
+    await expect(flow).toContainText("직전 거래일 확정 기준 · 당일 투자자 수급은 09:00 개시 후 집계합니다");
+    await expect(flow).toContainText("투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다");
+
+    scenario.reply(
+      (url) => url.pathname === "/api/market-overview/derived",
+      {
+        body: {
+          scope: "all",
+          phase: "preMarket",
+          receivedAt: 1_794_180_600,
+          histogram: { status: "ok", value: [] },
+          venueShare: { status: "ok", value: { krxTradeValueEok: 70_000, nxtTradeValueEok: 20_000, krxRatioPct: 77.8, nxtRatioPct: 22.2, snapshotDay: "2026-11-06" } },
+          attribution: {
+            status: "ok",
+            value: {
+              market: "kospi",
+              indexChangePoints: 22.34,
+              basis: "nxtPreMarket",
+              snapshotDay: "2026-11-06",
+              topPositive: [{ code: "005930", name: "삼성전자", market: "kospi", changeRate: 2.4, points: 11.42, capDeltaEok: 82_000 }],
+              topNegative: [],
+              topTwoConcentrationPct: 64.5,
+            },
+          },
+          maThrust: { status: "ok", value: { asOf: "2026-11-06", totalStocks: 601, above5Pct: 60.0, above20Pct: 55.0, above60Pct: 50.0, above200Pct: 45.0, history20d: [] } },
+        },
+      },
+    );
+    await page.reload();
+    await attribution.scrollIntoViewIfNeeded();
+    await expect(attribution.locator(".mk-card-basis")).toContainText("11/06 마감 기준");
+    await expect(attribution.locator(".mk-card-basis")).toContainText("지수 +22.34pt");
+    await expect(attribution.locator(".mk-card-basis")).not.toContainText("NXT 장전");
   });
 
   test("모바일 390px 2열 지수 카드의 수급 스트립은 가로 넘침 없이 3행으로 접힌다", async ({ page }) => {
