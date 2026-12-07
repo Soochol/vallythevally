@@ -3,7 +3,7 @@ import { OPEN_PAGE, OPEN_ROW, type SyntheticKiwoom } from "./fixtures/kiwoom-dir
 import { showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
 import { VAULT_ORIGIN } from "./fixtures/vault";
 import { ACCOUNT, BROKER_BROWSER_ARGS, KEY_ONE } from "./fixtures/vault-engine";
-import { activateWindow, cell, expect } from "./harness";
+import { activateWindow, cell, expect, fixedWait } from "./harness";
 import { BASE, cellAt, chipAt, openOrderWindow, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 
@@ -172,7 +172,7 @@ test("Q251 보냄 시작 표시가 없는 서버 장부의 주문은 같은 종�
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).getByTestId("unresolved-manual-note")).toBeVisible({ timeout: 20_000 });
   await expect(bandOf(page)).toHaveCount(1);
-  await page.waitForTimeout(3_000);
+  await fixedWait(page, 3_000, "표시 없는 행에 자동 대조 결과가 붙지 않는 것을 보려면 실제 시간이 지나야 한다");
   expect(audits.rows.get("order-key-0000000778")?.result).toBeNull();
   expect(audits.of("send-started")).toHaveLength(0);
   expect(count(kiwoom, "kt10000")).toBe(0);

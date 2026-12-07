@@ -66,7 +66,8 @@ API(추가만, 기존 응답은 그대로라 데스크톱 앱과 호환):
 | `GET /v1/orders/unresolved` | 모양 그대로. 감사 사슬 훑기 대신 같은 표 조회로 만든다(서버 안의 두 번째 유도를 없앰, F41) |
 | `POST /v1/key-owners/beat` | 응답에 `orderVersion` 추가(§6.3) |
 
-- `claimed`는 대조에만 쓰이고 하루 치 주문번호라 클 수 있어 GET에만 싣는다. 주문 경로 응답은 `{version, open}`뿐이다(보통 행 0~1개).
+- `claimed`는 대조에만 쓰이고 하루 치 주문번호라 클 수 있어 GET에만 싣는다. 주문 경로 응답은 `{version, open}`뿐이다(보통 행 0~1개). 그래서 워커는 주문 경로 응답의 버전이 자기가 올린 만큼(의도 1, 결과 1, 표시 1, 새로 보인 열린 행 수)보다 더 뛰면 GET으로 다시 읽어 `claimed`를 맞추고, 자기가 기록한 번호 결과는 곧바로 `claimed`에 더한다(F100).
+- 결과 키가 32개를 넘으면 클라이언트는 32개씩 나눠 묻고 결과를 합친다. 조용히 자르지 않는다(F103).
 - 24시간 창은 그대로다. 창을 넘긴 열린 행은 읽을 때 `open`에서 빠진다(쓰기가 아니라 버전은 그대로, 그래서 R3이 `>=`).
 
 ### 1.4 워커 저널: 없앤다 (Q1)
@@ -115,7 +116,7 @@ IndexedDB 주문 저널(`claimed/permitted/sent/settled/reported`)과 보관 서
 
 엔진은 실행기와 조회기다. `OrderBook`은 전송 중 중복 합치기와 대조 보류만 맡는다.
 
-- 워커 → 엔진 명령: `place_order`, `set_order_switch`, 새 `sync_orders{orders, claimed, announce?}`(서버 스냅샷의 web 출처 열린 Place 집합으로 보류 집합을 맞춤: 없는 것은 되살리고, 목록에 없는 보류는 풀며, 전송 중인 키는 건드리지 않음). 장부를 새로 읽어 맞출 때는 `announce`로 이미 보류 중인 키의 단계를 다시 알리게 한다.
+- 워커 → 엔진 명령: `place_order`, `set_order_switch`, 새 `sync_orders{orders, claimed, announce?}`(서버 스냅샷의 web 출처 열린 Place 집합으로 보류 집합을 맞춤: 없는 것은 되살리고, 목록에 없는 보류는 풀며, 전송 중인 키는 건드리지 않음). 장부를 새로 읽어 맞출 때는 `announce`로 이미 보류 중인 키의 단계를 다시 알리게 한다. 그 읽기의 스냅샷이 더 새 버전에 밀려 버려져도 `announce`는 다음 `sync_orders`에 싣는다(F102). 엔진이 보내기 전에 거절한 키는 보내지 않은 키로 기억해 되살리지 않고, `IdempotencyConflict`만 예외다(F106). 탭은 열린 행이 없어도 버전이 오르면 번호 없이 닫힌 최근 줄을 다시 묻는다(F101).
 - 보냄 시작 표시(Q251): `orders`의 행마다 `sendStarted`가 있다. 표시가 없는 행은 되살릴 때 `OrderManual`로만 두고(울타리·수동 확정 단추는 남김) 미체결 조회·체결 통보·`claimed` 어느 것으로도 번호를 붙이지 않는다. 엔진이 보내기 전에 워커가 죽었거나 표시 왕복 중에 재기동된 행이 같은 종목·수량·가격의 다른 HTS 주문 번호를 가져가지 않게 하는 규칙이다. 같은 키가 뒤에 `sendStarted: true`로 오면 보통의 조회로 넘긴다. 표시는 Place 주문에만 남기고 정정·취소에는 남기지 않는다. 서버가 만드는 행(게이트웨이 감사 미러)은 만들 때 표시가 있다. 웹은 `resolve_order`·`revive_orders`를 더는 쓰지 않는다(데스크톱용으로 엔진에는 남김).
 - 엔진 → 워커 사건: `order_result`, `order_refusal`, `order_unresolved`, `order_manual`, `order_resolved{by: probe|fill_notice}`. `order_outside_engine`은 발생 경로가 사라진다.
 
