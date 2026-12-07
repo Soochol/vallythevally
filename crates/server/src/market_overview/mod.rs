@@ -13,6 +13,7 @@ pub mod pro;
 pub mod rrg;
 mod sampler;
 mod samples;
+pub mod sector_rrg;
 pub mod sector_taxonomy;
 mod session;
 pub mod session_dna;
@@ -191,6 +192,7 @@ pub struct MarketOverview {
     local_futures_days: Arc<FuturesDaysBoard>,
     generation: SourceGeneration,
     pub(crate) derived_ma_cache: derived::DerivedMaCache,
+    sector_daily_cache: sector_rrg::SectorDailyCache,
     financial_db_path: Mutex<Option<PathBuf>>,
     disclosure_cache: disclosures::DisclosureCache,
     pub(crate) snapshot_throttle: snapshot_store::SnapshotThrottle,
@@ -302,6 +304,7 @@ impl MarketOverview {
             local_futures_days: Arc::new(FuturesDaysBoard::new()),
             generation,
             derived_ma_cache: derived::DerivedMaCache::default(),
+            sector_daily_cache: sector_rrg::SectorDailyCache::default(),
             financial_db_path: Mutex::default(),
             disclosure_cache: disclosures::DisclosureCache::default(),
             snapshot_throttle: snapshot_store::SnapshotThrottle::default(),
@@ -359,6 +362,17 @@ impl MarketOverview {
     pub(crate) async fn load_market_disclosures(&self) -> Option<Arc<Vec<MarketDisclosure>>> {
         let path = self.financial_db_path()?;
         self.disclosure_cache.load(&path).await
+    }
+
+    pub(crate) async fn load_sector_daily_closes(&self, shared_dir: Option<&std::path::Path>) -> Arc<sector_rrg::SectorDailyCloses> {
+        match shared_dir {
+            Some(dir) => self.sector_daily_cache.load(dir).await,
+            None => self.sector_daily_cache.empty(),
+        }
+    }
+
+    pub fn sector_daily_warehouse_reads(&self) -> u64 {
+        self.sector_daily_cache.warehouse_read_count()
     }
 
     pub fn ticket(&self) -> GenerationTicket {
