@@ -223,6 +223,31 @@ class MultiuserInstallTest(unittest.TestCase):
         full.update(env)
         return subprocess.run([str(self.root / "deploy" / "multiuser-install")], cwd="/", env=full, capture_output=True, text=True, timeout=60)
 
+    def user_units(self, installed):
+        units = Path(self.temp.name) / "units"
+        units.mkdir()
+        source = self.root / "deploy" / "systemd"
+        source.mkdir()
+        for name in ("tikk-backup.service", "tikk-backup.timer"):
+            shutil.copy(DEPLOY / "systemd" / name, source / name)
+        for name in installed:
+            (units / name).write_text("old\n")
+        return units
+
+    def test_installed_user_units_follow_the_repository_and_missing_ones_stay_missing(self):
+        units = self.user_units(["tikk-backup.service"])
+        result = self.install(VALLY_SYSTEMD_USER_DIR=str(units))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((units / "tikk-backup.service").read_text(), (DEPLOY / "systemd" / "tikk-backup.service").read_text())
+        self.assertEqual([path.name for path in units.iterdir()], ["tikk-backup.service"])
+        self.assertIn("systemctl --user daemon-reload", self.calls.read_text().splitlines())
+
+    def test_host_without_installed_user_units_is_not_reloaded(self):
+        units = self.user_units([])
+        result = self.install(VALLY_SYSTEMD_USER_DIR=str(units))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("systemctl --user daemon-reload", self.calls.read_text().splitlines())
+
     def published(self):
         return (self.web_dir / "index.html").read_text()
 

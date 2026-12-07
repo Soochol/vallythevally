@@ -26,7 +26,11 @@
 - [ ] 운영자 키움 키에 호스트 고정 IP를 등록했다.
 - [ ] 셀 env의 `TIKK_GW_EGRESS_IPS`에 호스트 고정 공인 IP를 넣고 `GET /v1/gateway-egress`가 그 목록과 `assignment: "register_all"`을 앱 출처 CORS로 돌려주는지 확인했다.
 - [ ] 사용자 안내에 "키움·한투 앱 설정에 게이트웨이 IP를 등록해야 한다"는 문장과 그 IP가 있다.
-- [ ] Postgres 매일 백업과 되살리기 연습을 한 번 했다. 감사 해시 사슬이 되살린 뒤에도 이어진다.
+- [ ] Postgres로 도는 동안: Postgres 매일 백업과 되살리기 연습을 한 번 했다. 감사 해시 사슬이 되살린 뒤에도 이어진다.
+- [ ] SQLite로 전환한 뒤: `tikk-backup.timer`가 켜져 있고 `journalctl --user -u tikk-backup`에 `원격 보관:`이 보인다([`multiuser-deploy.md`](multiuser-deploy.md)의 "api DB 백업과 복구").
+- [ ] age 개인키가 오프라인 매체와 개발 PC 비밀 저장소에 있고, 서버 PC와 R2에는 없다. R2 수명 주기 규칙(시간별 3일, 일별 30일)을 걸었다.
+- [ ] 개인키를 꺼내 오는 단계부터 원격 사본 복원까지 복구 연습을 한 번 했다. 이후 분기마다 한다.
+- [ ] 배포 되돌리기 전에 [`multiuser-deploy.md`](multiuser-deploy.md)의 "배포 되돌리기"를 읽었다(Postgres 마이그레이션 0025 뒤에는 이전 바이너리가 뜨지 않는다).
 
 ## 관측
 

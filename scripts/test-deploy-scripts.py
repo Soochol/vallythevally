@@ -1,4 +1,5 @@
 import fcntl
+import http.server
 import os
 from pathlib import Path
 import shutil
@@ -1676,6 +1677,170 @@ class BackupTest(DeployScriptCase):
         result = self.run_script("backup")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(list((default / "backups").glob("vally-*.db"))), 1)
+
+
+class ApiBackupTest(DeployScriptCase):
+    def setUp(self):
+        super().setUp()
+        self.data = Path(self.temp.name) / "data"
+        (self.data / "server").mkdir(parents=True)
+        sqlite3.connect(self.data / "server/vally.db").close()
+        self.folder = self.data / "backups/tikk-api"
+        self.config = Path(self.temp.name) / "offsite"
+        self.puts = []
+        self.status = 200
+        test = self
+
+        class Bucket(http.server.BaseHTTPRequestHandler):
+            def do_PUT(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                test.puts.append((self.path, dict(self.headers), body))
+                self.send_response(test.status)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, format, *args):
+                pass
+
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), Bucket)
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        write_stub(self.stubs, "age", 'printf "age-encryption.org/v1\\n" > "$5"\ncksum "$6" >> "$5"\n')
+
+    def create_api_database(self):
+        (self.data / "tikk-api").mkdir()
+        database = sqlite3.connect(self.data / "tikk-api/api.db")
+        database.execute("pragma journal_mode=wal")
+        database.execute("pragma wal_autocheckpoint=0")
+        database.execute("create table accounts (name text) strict")
+        database.execute("insert into accounts values ('first')")
+        database.commit()
+        self.addCleanup(database.close)
+        return database
+
+    def write_config(self, mode=0o600, **changes):
+        values = {
+            "age_recipient": "age1synthetic",
+            "endpoint": f"http://127.0.0.1:{self.server.server_port}",
+            "bucket": "backups",
+            "access_key_id": "synthetic-id",
+            "secret_access_key": "synthetic-secret",
+        } | changes
+        self.config.write_text("".join(f"{key}={value}\n" for key, value in values.items()))
+        self.config.chmod(mode)
+
+    def backup(self, *arguments, **env):
+        return self.run_script("backup", *arguments, VALLY_DATA_DIR=str(self.data), TIKK_OFFSITE_CONFIG=str(self.config), **env)
+
+    def rows(self, path):
+        copy = sqlite3.connect(path)
+        try:
+            return copy.execute("select name from accounts").fetchall()
+        finally:
+            copy.close()
+
+    def test_without_api_database_the_deploy_step_only_backs_up_the_server(self):
+        result = self.backup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.folder.exists())
+
+    def test_api_mode_without_database_fails_naming_path(self):
+        result = self.backup("api")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(self.data / "tikk-api/api.db"), result.stderr)
+
+    def test_configured_database_path_that_is_missing_fails_the_deploy_step(self):
+        missing = Path(self.temp.name) / "elsewhere.db"
+        result = self.backup(TIKK_API_DB_PATH=str(missing))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(missing), result.stderr)
+
+    def test_snapshot_includes_rows_still_in_the_wal_and_is_private(self):
+        self.create_api_database()
+        result = self.backup()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [hourly] = list((self.folder / "hourly").iterdir())
+        [daily] = list((self.folder / "daily").iterdir())
+        self.assertEqual(self.rows(hourly), [("first",)])
+        self.assertEqual(self.rows(daily), [("first",)])
+        self.assertEqual(stat.S_IMODE(hourly.stat().st_mode), 0o600)
+        for folder in (self.folder, self.folder / "hourly", self.folder / "daily"):
+            self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o700)
+        self.assertEqual(self.puts, [])
+
+    def test_keeps_forty_eight_hourly_and_thirty_daily_snapshots(self):
+        self.create_api_database()
+        (self.folder / "hourly").mkdir(parents=True)
+        (self.folder / "daily").mkdir()
+        for index in range(60):
+            (self.folder / "hourly" / f"api-20200101-{index:06d}.db").write_bytes(b"old")
+            (self.folder / "daily" / f"api-2019{index:04d}.db").write_bytes(b"old")
+        result = self.backup("api")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(list((self.folder / "hourly").iterdir())), 48)
+        self.assertEqual(len(list((self.folder / "daily").iterdir())), 30)
+        self.assertFalse((self.folder / "hourly/api-20200101-000000.db").exists())
+
+    def test_without_offsite_config_stays_local(self):
+        self.create_api_database()
+        result = self.backup("api")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("로컬에만", result.stdout)
+        self.assertEqual(self.puts, [])
+        self.assertFalse((self.folder / "last-upload").exists())
+
+    def test_uploads_only_ciphertext_under_hourly_and_daily_keys(self):
+        self.create_api_database()
+        self.write_config()
+        result = self.backup("api")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        [hourly, daily] = self.puts
+        self.assertRegex(hourly[0], r"^/backups/tikk-api/hourly/api-\d{8}-\d{6}\.db\.gz\.age$")
+        self.assertRegex(daily[0], r"^/backups/tikk-api/daily/api-\d{8}\.db\.gz\.age$")
+        for _, headers, body in self.puts:
+            self.assertTrue(body.startswith(b"age-encryption.org/v1"))
+            self.assertTrue(headers["Authorization"].startswith("AWS4-HMAC-SHA256 Credential=synthetic-id/"))
+        self.assertNotIn("synthetic-secret", result.stdout + result.stderr)
+        self.assertTrue((self.folder / "last-upload").is_file())
+        self.assertEqual(list(self.folder.glob(".upload-*")), [])
+
+    def test_rejected_upload_fails_and_keeps_the_local_snapshot(self):
+        self.create_api_database()
+        self.write_config()
+        self.status = 403
+        result = self.backup("api")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("원격 업로드에 실패", result.stderr)
+        self.assertEqual(len(list((self.folder / "hourly").iterdir())), 1)
+        self.assertFalse((self.folder / "last-upload").exists())
+
+    def test_nothing_is_uploaded_when_encryption_does_not_produce_ciphertext(self):
+        self.create_api_database()
+        self.write_config()
+        for body in ("exit 1\n", 'cp "$6" "$5"\n'):
+            with self.subTest(body=body):
+                write_stub(self.stubs, "age", body)
+                result = self.backup("api")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(self.puts, [])
+                self.assertEqual(list(self.folder.glob(".upload-*")), [])
+
+    def test_unsafe_offsite_config_is_refused_before_upload(self):
+        self.create_api_database()
+        cases = {
+            "open permission": {"mode": 0o644},
+            "identity instead of recipient": {"age_recipient": "AGE-SECRET-KEY-1SYNTHETIC"},
+            "plain remote endpoint": {"endpoint": "http://example.invalid"},
+        }
+        for name, changes in cases.items():
+            with self.subTest(name):
+                self.write_config(**changes)
+                result = self.backup("api")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("AGE-SECRET-KEY-1SYNTHETIC", result.stdout + result.stderr)
+                self.assertEqual(self.puts, [])
 
 
 class RestartTest(DeployScriptCase):

@@ -49,7 +49,7 @@
 `deploy/multiuser/tikk-gw@.service`와 `tikk-api.service`가 건다.
 
 - `DynamicUser=yes`: 셀마다 OS 사용자가 다르다. 시세 노드(`tikk-feed@.service`)만 예외로 수집기와 같은 사용자(`User=server`)로 돈다(수집 탭 소켓이 0600·폴더 0700이라서다).
-- `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`: 쓸 수 있는 경로가 없다. `api`와 시세 노드(`tikk-feed@.service`)만 공용 자료 폴더(`/srv/tikk/shared`)를 읽기 전용으로 본다.
+- `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`: 쓸 수 있는 경로가 없다. 예외는 `api`의 상태 폴더(`StateDirectory=tikk-api`) 하나다. `api`와 시세 노드(`tikk-feed@.service`)만 공용 자료 폴더(`/srv/tikk/shared`)를 읽기 전용으로 본다.
 - `LimitCORE=0`, `ProtectProc=invisible`, `NoNewPrivileges`, `CapabilityBoundingSet=`(빈 값).
 - seccomp: `SystemCallFilter=@system-service`에서 `@privileged @resources @mount @debug @cpu-emulation @obsolete`를 뺀다. 셀은 `MemoryDenyWriteExecute`도 건다.
 - `systemd-analyze verify`로 두 유닛을 확인했다(실행 파일이 아직 없다는 경고만 남는다).
@@ -57,6 +57,84 @@
 ## api 운영 설정
 
 - `TIKK_API_ACCUMULATE`는 기본이 꺼짐이다. `on`이면 `api`가 모으기 예약 실행을 하고 공개 모드 임대를 허용한다. 끈 채로 시작하면 남아 있는 임대를 회수한다.
+
+## api DB 백업과 복구
+
+`api` 저장소가 SQLite 파일(`TIKK_API_DB_PATH`)일 때의 절차다([ADR 0084](adr/0084-the-api-store-is-one-sqlite-file-held-by-one-process-and-writes-are-serialized-globally.md)). Postgres로 도는 동안에는 이 절의 타이머를 켜지 않는다. 서버 PC의 변경은 배포 담당이 사용자 승인 뒤에 한다.
+
+### 파일 위치
+
+| 배치 | `TIKK_API_DB_PATH` |
+|---|---|
+| 서버 PC(사용자 서비스) | `/home/server/vally-data/tikk-api/api.db`. 폴더 700, 파일 600 |
+| `deploy/multiuser/tikk-api.service`(`DynamicUser`) | `/var/lib/tikk-api/api.db`. 유닛의 `StateDirectory=tikk-api`가 폴더를 700으로 만든다 |
+
+값은 `api`가 읽는 env 파일에 적고 유닛의 `Environment=`에는 적지 않는다. 프로세스 환경 변수가 env 파일보다 앞서므로, 유닛에 적으면 env 파일의 `TIKK_API_DATABASE_URL`과 겹쳐 시작을 거부하고 Postgres로 되돌릴 수 없게 된다. `api`는 1초마다 스스로 `wal_checkpoint(PASSIVE)`를 돌린다.
+
+저장소 유닛은 비정상 종료 2초 뒤 다시 띄운다(`RestartSec=2`). 서버 PC의 사용자 유닛은 저장소가 관리하지 않으므로 드롭인(`systemctl --user edit tikk-api`)에 같은 값을 넣는다.
+
+### 스냅샷
+
+`deploy/backup`은 SQLite 온라인 백업 API로 사본을 뜨고 `integrity_check`가 `ok`일 때만 남긴다. `api`가 쓰는 중에도 돈다.
+
+| 부르는 곳 | 하는 일 |
+|---|---|
+| `deploy/backup`(배포 단계) | `vally.db` 백업에 이어 `api.db`가 있으면 로컬 스냅샷을 뜬다. 기본 위치에 파일이 없으면 건너뛴다. `TIKK_API_DB_PATH`를 줬는데 파일이 없으면 실패한다 |
+| `deploy/backup api`(`tikk-backup.timer`, 한 시간마다) | `api.db`만 스냅샷을 뜨고, 원격 보관 설정이 있으면 암호화해 올린다. 파일이 없으면 실패한다 |
+
+- 로컬 사본은 `<VALLY_DATA_DIR>/backups/tikk-api/hourly/`에 최근 48개, `daily/`에 날짜마다 마지막 것 30개를 둔다. 폴더 700, 파일 600.
+- 스냅샷은 압축하지 않은 전체 사본이다. DB가 커지면 `(48 + 30) × DB 크기`까지 디스크를 쓴다(일별 사본은 같은 파일의 하드 링크라 시간별에 남아 있는 동안은 더 쓰지 않는다).
+- 유닛이 실패하면 `vally-collector-alert-telegram`으로 알린다.
+
+### 원격 보관(Cloudflare R2, age)
+
+스냅샷을 gzip으로 줄이고 [age](https://age-encryption.org) 공개키로 암호화한 파일만 올린다. Litestream 연속 복제는 쓰지 않는다. age를 지원하는 Litestream(0.3.x)은 서버에 공개키만 두면 다시 시작한 뒤 `cannot determine replica position`만 남기고 복제를 멈추고(0.3.14로 재현), 0.5.x는 age를 지원하지 않는다. 그래서 잃을 수 있는 구간은 10초가 아니라 **최대 1시간**이다.
+
+1. **키 쌍**: 서버 PC가 아닌 곳에서 `age-keygen -o tikk-backup-identity.txt`로 X25519 키를 만든다(age 1.3 이상은 `-pq=false`를 붙인다. 서버 PC 배포판의 age는 후양자 공개키를 읽지 못할 수 있다). 개인키 파일은 오프라인 매체와 개발 PC 비밀 저장소 두 곳에만 둔다. R2와 서버 PC에는 두지 않는다. 개인키를 잃으면 원격 백업은 열 수 없다.
+2. **R2**: 버킷을 만들고 그 버킷만 읽고 쓰는 API 토큰을 낸다. 수명 주기 규칙으로 `tikk-api/hourly/`는 3일 뒤, `tikk-api/daily/`는 30일 뒤 지운다. 스크립트는 원격 객체를 지우지 않는다.
+3. **서버 PC**: `age`를 설치하고 `~/.config/vally/tikk-offsite`(600)에 아래 다섯 줄을 적는다. 값은 저장소·보고·로그에 남기지 않는다.
+
+   ```
+   age_recipient=<age1로 시작하는 공개키>
+   endpoint=https://<R2 계정 ID>.r2.cloudflarestorage.com
+   bucket=<버킷 이름>
+   access_key_id=<토큰 ID>
+   secret_access_key=<토큰 비밀>
+   ```
+
+4. **타이머**: `api.db`가 생긴 뒤(SQLite 전환 뒤) 한 번 설치한다. 이후 유닛 변경은 `deploy/multiuser-install`이 설치된 파일에만 반영한다.
+
+   ```sh
+   cp ~/apps/vallythevally/deploy/systemd/tikk-backup.service ~/apps/vallythevally/deploy/systemd/tikk-backup.timer ~/.config/systemd/user/
+   systemctl --user daemon-reload
+   systemctl --user enable --now tikk-backup.timer
+   systemctl --user start tikk-backup.service
+   journalctl --user -u tikk-backup -n 20
+   ```
+
+   마지막 줄에 `원격 보관:`이 보여야 한다. 성공한 시각은 `backups/tikk-api/last-upload`에 남는다. 이 타이머는 서버 PC의 사용자 서비스 배치용이다.
+
+### 복구
+
+1. `tikk-backup.timer`와 `tikk-api`를 멈춘다.
+2. 지금의 `api.db`, `api.db-wal`, `api.db-shm`을 함께 다른 폴더로 옮긴다. 지우지 않는다.
+3. 사본을 고른다. 디스크가 살아 있으면 `backups/tikk-api/`의 파일을 그대로 쓴다. 아니면 R2에서 내려받아 **개인키가 있는 PC에서** 푼다. 개인키는 서버 PC로 옮기지 않는다.
+
+   ```sh
+   age --decrypt --identity tikk-backup-identity.txt api-<시각>.db.gz.age | gunzip > api.db
+   ```
+
+4. `python3 -c 'import sqlite3;print(sqlite3.connect("api.db").execute("pragma integrity_check").fetchone())'`가 `('ok',)`인지 본 뒤 `TIKK_API_DB_PATH`에 두고 권한 600을 건다. 옛 `-wal`·`-shm`이 남아 있으면 안 된다.
+5. **서비스를 열기 전에 반드시** `api`의 복구 도구로 모든 계정의 `order_version`을 크게 올리고 문서의 `purged_through_seq`를 올린다. 되살린 DB는 번호가 뒤로 가 있어, 탭과 워커가 되살린 서버의 장부 스냅샷을 모두 버린다([ADR 0083](adr/0083-the-server-order-ledger-is-the-only-truth-of-unresolved-orders-and-clients-swap-in-versioned-snapshots.md)). 도구가 없는 판으로는 복구한 파일로 서비스를 열지 않는다.
+6. `tikk-api`를 띄우고 로그인·문서·감사 읽기를 확인한 뒤 타이머를 다시 켠다.
+7. 사용자에게 알릴 것: 사본 시각 뒤에 낸 주문은 장부에 없다. 열린 주문은 증권사에서 확인해야 한다.
+
+복구 연습은 개시 전에 한 번, 그 뒤 분기마다 한다. 개인키를 꺼내 오는 단계부터 R2 객체 복원 → `integrity_check` → 전 계정 감사 해시 사슬 검증 → 임시 포트로 띄워 로그인까지다.
+
+## 배포 되돌리기
+
+- Postgres 마이그레이션 `0025`가 한 번 적용된 DB에는 그 앞의 `tikk-api` 바이너리가 뜨지 않는다(sqlx가 적용된 마이그레이션이 없다며 거절한다). 이전 커밋을 그대로 다시 배포해 되돌릴 수 없다. 마이그레이션 파일은 남기고 문제의 코드만 `git revert`하는 PR을 머지해 배포한다.
+- `TIKK_API_DATABASE_URL`과 `TIKK_API_DB_PATH` 사이를 env로 바꾸면 그 뒤에 쌓인 쓰기는 넘어가지 않는다.
 
 ## 시세 노드
 
