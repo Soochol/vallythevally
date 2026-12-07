@@ -1122,6 +1122,7 @@ dependencies = [
  "broker-core",
  "contract",
  "domain",
+ "kis-core",
  "kiwoom-core",
  "serde",
  "serde_json",

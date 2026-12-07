@@ -172,7 +172,7 @@ fn rust_repro_5_late_token_reply_and_late_ws_open_are_dropped_after_park() {
     let stale = engine.step(now + 20, Input::Http { id: call1, result: answer(TOKEN_BODY) });
     assert!(stale.is_empty(), "이전 발급 호출의 늦은 응답은 버린다: {stale:?}");
     let fresh = engine.step(now + 30, Input::Http { id: call2, result: answer(TOKEN_BODY) });
-    assert!(fresh.contains(&Output::WsOpen { key: key_id(1) }));
+    assert!(fresh.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kiwoom }));
 
     let mut engine = Engine::new(0);
     let added = engine.step(now, Input::Command(Command::AddKey { id: key_id(1), key: broker_key(1, true) }));
@@ -332,7 +332,7 @@ impl FuzzOracle {
                     assert_eq!(engine.pool().status(), PoolStatus::Running, "seed={seed} step={step_no}: I2 au10001 while pool halted");
                     assert_eq!(engine.pool().key_state(&owner), Some(KeyState::Active), "seed={seed} step={step_no}: I2 au10001 on non-active key");
                 }
-                Output::WsOpen { key } => {
+                Output::WsOpen { key, .. } => {
                     assert_eq!(engine.pool().status(), PoolStatus::Running, "seed={seed} step={step_no}: I2 WsOpen while pool halted");
                     assert_eq!(engine.pool().key_state(key), Some(KeyState::Active), "seed={seed} step={step_no}: I2 WsOpen on non-active key");
                 }
@@ -606,7 +606,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
 #[test]
 fn seeded_fuzz_holds_invariants_i1_to_i4() {
     let default_policy = Policy::default();
-    let host_policy = Policy { retry_ms: 5_000, retry_token: false, learn_account: false };
+    let host_policy = Policy { retry_ms: 5_000, retry_token: false, learn_account: false, ..Policy::default() };
     for seed in 1..=24 {
         run_fuzz_seed(seed, default_policy);
     }
