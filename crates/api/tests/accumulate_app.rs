@@ -1,13 +1,18 @@
 mod common;
 
-use api::accumulate::{AppAccumulateClaimReply, AppAccumulateClaimRequest, AppAccumulateRunRequest};
+use std::sync::{Arc, Mutex};
+
+use api::accumulate::{AccumulateGateway, AccumulateMarket, AccumulateScheduler, AppAccumulateClaimReply, AppAccumulateClaimRequest, AppAccumulateReleaseClaimRequest, AppAccumulateRunRequest};
 use api::settings::ScheduledRuns;
 use common::{Browser, Device, Harness, Options, VAULT_ORIGIN};
-use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulatePlan, AccumulateRule, AccumulateRuleId, AccumulateRunRecord, AccumulateRunReply, AccumulateSkip, SignedAccumulateRule};
+use contract::accumulate::{AccumulateBasis, AccumulateCycle, AccumulateOrderKind, AccumulatePlan, AccumulateRule, AccumulateRuleId, AccumulateRunRecord, AccumulateRunReply, AccumulateRunRequest, AccumulateSkip, SignedAccumulateRule};
 use contract::audit::{AuditEntry, AuditEvent, AuditPage, OrderAuditOrigin};
+use contract::envelope::{EnvelopeNonce, HPKE_ENC_BYTES, RecipientKeyId, SealPurpose, SealedEnvelope};
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, OrderNo, OrderPrice, OrderVenue};
 use contract::session::ApiErrorBody;
 use contract::{Broker, SymbolCode};
+use domain::{KstDate, Weekday};
+use futures_util::future::BoxFuture;
 use reqwest::Method;
 use serde_json::json;
 
@@ -162,6 +167,15 @@ async fn app_run_records_audit_is_idempotent_on_retry_and_blocks_later_claims() 
     let harness = Harness::start_with(Options { accumulate: ScheduledRuns::Off, ..Options::default() }).await;
     let (mut browser, _) = signed_in_with_rule(&harness, "carol", "rule-0003").await;
 
+    let claim_day1 = serde_json::to_string(&AppAccumulateClaimRequest {
+        origin: OrderAuditOrigin::App,
+        rule_id: AccumulateRuleId::parse("rule-0003").unwrap(),
+        run_date: "20270118".to_owned(),
+        plan: sample_plan(),
+    })
+    .unwrap();
+    assert_eq!(browser.send_from(Method::POST, "/v1/accumulate/claims", &claim_day1, VAULT_ORIGIN).await.status(), 200);
+
     let accepted = AppAccumulateRunRequest {
         origin: OrderAuditOrigin::App,
         rule_id: AccumulateRuleId::parse("rule-0003").unwrap(),
@@ -199,6 +213,15 @@ async fn app_run_records_audit_is_idempotent_on_retry_and_blocks_later_claims() 
     })
     .unwrap();
     assert_eq!(error_code(browser.post("/v1/accumulate/claims", &late_claim).await).await, (409, "already_recorded".to_owned()));
+
+    let claim_day2 = serde_json::to_string(&AppAccumulateClaimRequest {
+        origin: OrderAuditOrigin::App,
+        rule_id: AccumulateRuleId::parse("rule-0003").unwrap(),
+        run_date: "20270119".to_owned(),
+        plan: sample_plan(),
+    })
+    .unwrap();
+    assert_eq!(browser.post("/v1/accumulate/claims", &claim_day2).await.status(), 200);
 
     let refused = serde_json::to_string(&AppAccumulateRunRequest {
         origin: OrderAuditOrigin::App,
@@ -253,6 +276,17 @@ async fn app_run_rejects_non_app_origin_and_preflight_allows_vault_methods() {
     assert_eq!(claims_preflight.headers()["access-control-allow-origin"], VAULT_ORIGIN);
     assert_eq!(claims_preflight.headers()["access-control-allow-methods"], "POST");
 
+    let claims_delete_preflight = browser
+        .http
+        .request(Method::OPTIONS, format!("{}/v1/accumulate/claims", harness.base))
+        .header("origin", VAULT_ORIGIN)
+        .header("access-control-request-method", "DELETE")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(claims_delete_preflight.status(), 204);
+    assert_eq!(claims_delete_preflight.headers()["access-control-allow-methods"], "DELETE");
+
     let runs_get_preflight = browser
         .http
         .request(Method::OPTIONS, format!("{}/v1/accumulate/runs", harness.base))
@@ -276,4 +310,180 @@ async fn app_run_rejects_non_app_origin_and_preflight_allows_vault_methods() {
     assert_eq!(runs_post_preflight.headers()["access-control-allow-methods"], "POST");
 
     assert_eq!(browser.get_from(&format!("{}/v1/accumulate/runs", harness.base), "https://evil.example").await.status(), 403);
+}
+
+struct StaticMarket {
+    price: Option<u64>,
+}
+
+impl AccumulateMarket for StaticMarket {
+    fn is_trading_day(&self, day: KstDate) -> bool {
+        !matches!(day.weekday(), Weekday::Sat | Weekday::Sun)
+    }
+
+    fn price<'a>(&'a self, _: &'a SymbolCode) -> BoxFuture<'a, Option<u64>> {
+        Box::pin(async move { self.price })
+    }
+}
+
+#[derive(Default)]
+struct RecordingGateway {
+    seen: Mutex<Vec<AccumulateRunRequest>>,
+    fail: std::sync::atomic::AtomicBool,
+}
+
+impl AccumulateGateway for RecordingGateway {
+    fn run(&self, request: AccumulateRunRequest) -> BoxFuture<'_, Result<AccumulateRunReply, String>> {
+        self.seen.lock().unwrap().push(request);
+        let fail = self.fail.load(std::sync::atomic::Ordering::SeqCst);
+        Box::pin(async move {
+            if fail {
+                Err("gateway down".to_owned())
+            } else {
+                Ok(AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000999").unwrap(), duplicate: false })
+            }
+        })
+    }
+
+    fn revoke(&self, _: contract::ticket::AccountId, _: contract::ticket::CellId) -> BoxFuture<'_, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+fn lease_envelope(expires_at_secs: i64) -> String {
+    SealedEnvelope {
+        purpose: SealPurpose::LeaseToGateway,
+        recipient: RecipientKeyId(77),
+        expires_at: expires_at_secs,
+        nonce: EnvelopeNonce::from_bytes([5; 16]),
+        enc: [4; HPKE_ENC_BYTES],
+        ciphertext: vec![1, 2, 3],
+    }
+    .to_base64url()
+    .unwrap()
+}
+
+#[tokio::test]
+async fn server_scheduler_never_adopts_app_claim_before_or_after_cutoff() {
+    let harness = Harness::start().await;
+    let (mut browser, _) = signed_in_with_rule(&harness, "eve", "rule-0005").await;
+    let expires_secs = harness.now_ms() / 1000 + 10 * 86_400;
+    let granted = browser
+        .send(Method::PUT, "/v1/accumulate/lease", &json!({ "envelope": lease_envelope(expires_secs), "expiresAtMs": expires_secs * 1000 }).to_string())
+        .await;
+    assert_eq!(granted.status(), 200);
+
+    let claim_body = serde_json::to_string(&AppAccumulateClaimRequest {
+        origin: OrderAuditOrigin::App,
+        rule_id: AccumulateRuleId::parse("rule-0005").unwrap(),
+        run_date: "20270118".to_owned(),
+        plan: sample_plan(),
+    })
+    .unwrap();
+    assert_eq!(browser.post("/v1/accumulate/claims", &claim_body).await.status(), 200);
+
+    let gateway = Arc::new(RecordingGateway::default());
+    let runner = AccumulateScheduler {
+        store: harness.store.clone(),
+        market: Arc::new(StaticMarket { price: Some(71_000) }),
+        gateway: gateway.clone(),
+        clock: harness.clock.clone(),
+        cells: harness.config.cells,
+    };
+
+    let monday_ten_ms: i64 = 65 * 3600 * 1000;
+    harness.clock.advance_ms(monday_ten_ms);
+    assert!(runner.run_due().await.unwrap().is_empty());
+    assert!(gateway.seen.lock().unwrap().is_empty());
+
+    harness.clock.advance_ms(5 * 3600 * 1000 + 20 * 60 * 1000);
+    assert!(runner.run_due().await.unwrap().is_empty());
+    assert!(gateway.seen.lock().unwrap().is_empty());
+
+    let accepted = serde_json::to_string(&AppAccumulateRunRequest {
+        origin: OrderAuditOrigin::App,
+        rule_id: AccumulateRuleId::parse("rule-0005").unwrap(),
+        run_date: "20270118".to_owned(),
+        reply: AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000124").unwrap(), duplicate: false },
+    })
+    .unwrap();
+    assert_eq!(browser.post("/v1/accumulate/runs", &accepted).await.status(), 200);
+}
+
+#[tokio::test]
+async fn app_run_requires_app_claim_and_active_rule_and_release_only_frees_unrecorded_app_claim() {
+    let harness = Harness::start().await;
+    let (mut browser, _) = signed_in_with_rule(&harness, "frank", "rule-0006").await;
+    let expires_secs = harness.now_ms() / 1000 + 10 * 86_400;
+    assert_eq!(
+        browser
+            .send(Method::PUT, "/v1/accumulate/lease", &json!({ "envelope": lease_envelope(expires_secs), "expiresAtMs": expires_secs * 1000 }).to_string())
+            .await
+            .status(),
+        200
+    );
+
+    let accepted_without_claim = serde_json::to_string(&AppAccumulateRunRequest {
+        origin: OrderAuditOrigin::App,
+        rule_id: AccumulateRuleId::parse("rule-0006").unwrap(),
+        run_date: "20270118".to_owned(),
+        reply: AccumulateRunReply::Accepted { order_no: OrderNo::parse("0000125").unwrap(), duplicate: false },
+    })
+    .unwrap();
+    assert_eq!(error_code(browser.post("/v1/accumulate/runs", &accepted_without_claim).await).await, (409, "claim_required".to_owned()));
+
+    let missing_rule = serde_json::to_string(&AppAccumulateRunRequest {
+        origin: OrderAuditOrigin::App,
+        rule_id: AccumulateRuleId::parse("rule-9998").unwrap(),
+        run_date: "20270118".to_owned(),
+        reply: AccumulateRunReply::Skipped { reason: AccumulateSkip::Missed },
+    })
+    .unwrap();
+    assert_eq!(error_code(browser.post("/v1/accumulate/runs", &missing_rule).await).await, (404, "document_not_found".to_owned()));
+
+    let claim_body = serde_json::to_string(&AppAccumulateClaimRequest {
+        origin: OrderAuditOrigin::App,
+        rule_id: AccumulateRuleId::parse("rule-0006").unwrap(),
+        run_date: "20270118".to_owned(),
+        plan: sample_plan(),
+    })
+    .unwrap();
+    assert_eq!(browser.post("/v1/accumulate/claims", &claim_body).await.status(), 200);
+
+    let release_body = serde_json::to_string(&AppAccumulateReleaseClaimRequest {
+        origin: OrderAuditOrigin::App,
+        rule_id: AccumulateRuleId::parse("rule-0006").unwrap(),
+        run_date: "20270118".to_owned(),
+    })
+    .unwrap();
+    let released = browser.send_from(Method::DELETE, "/v1/accumulate/claims", &release_body, VAULT_ORIGIN).await;
+    assert_eq!(released.status(), 200);
+    assert_eq!(released.json::<serde_json::Value>().await.unwrap()["released"], json!(true));
+
+    let gateway = Arc::new(RecordingGateway::default());
+    gateway.fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    let runner = AccumulateScheduler {
+        store: harness.store.clone(),
+        market: Arc::new(StaticMarket { price: Some(71_000) }),
+        gateway: gateway.clone(),
+        clock: harness.clock.clone(),
+        cells: harness.config.cells,
+    };
+    harness.clock.advance_ms(65 * 3600 * 1000);
+    assert!(runner.run_due().await.unwrap().is_empty());
+    assert_eq!(gateway.seen.lock().unwrap().len(), 1);
+
+    assert_eq!(error_code(browser.post("/v1/accumulate/claims", &claim_body).await).await, (409, "already_claimed".to_owned()));
+    let release_server_claim = browser.send_from(Method::DELETE, "/v1/accumulate/claims", &release_body, VAULT_ORIGIN).await;
+    assert_eq!(release_server_claim.status(), 200);
+    assert_eq!(release_server_claim.json::<serde_json::Value>().await.unwrap()["released"], json!(false));
+
+    let skip_over_server = serde_json::to_string(&AppAccumulateRunRequest {
+        origin: OrderAuditOrigin::App,
+        rule_id: AccumulateRuleId::parse("rule-0006").unwrap(),
+        run_date: "20270118".to_owned(),
+        reply: AccumulateRunReply::Skipped { reason: AccumulateSkip::Missed },
+    })
+    .unwrap();
+    assert_eq!(error_code(browser.post("/v1/accumulate/runs", &skip_over_server).await).await, (409, "already_claimed".to_owned()));
 }

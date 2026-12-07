@@ -23,6 +23,8 @@ export interface AccumulateHost {
   readonly placeOrder: (order: SignedOrder) => Promise<AccumulateOrderOutcome>;
   readonly broadcast: (event: unknown) => void;
   readonly loadWasm?: () => Promise<ArrayBuffer>;
+  readonly loadState?: () => Promise<unknown | null>;
+  readonly saveState?: (state: unknown) => Promise<void>;
 }
 
 export interface AccumulateHook {

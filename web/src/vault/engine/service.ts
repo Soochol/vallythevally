@@ -38,6 +38,8 @@ export interface RunningEngine {
 
 export interface WorkerStore extends EngineKeySource, OrderSwitchStorage {
   saveEngineDisabledKeys(fingerprints: readonly string[]): Promise<void>;
+  accumulateState?(): Promise<unknown | null>;
+  saveAccumulateState?(state: unknown): Promise<void>;
 }
 
 export interface EngineStartHooks {
@@ -660,6 +662,10 @@ export class EngineService {
       const orderEvent = event as EngineOrderEvent;
       if (this.queryDesk?.onEvent(orderEvent)) return;
       this.orderDesk?.onEvent(orderEvent);
+      if (orderEvent.type === "order_resolved") {
+        const result = orderEvent.orderNo === null ? { result: "resolved" as const, by: orderEvent.by } : { result: "resolved" as const, orderNo: orderEvent.orderNo, by: orderEvent.by };
+        this.accumulate?.onOrderEvent?.({ type: "order_closed", key: orderEvent.key, result });
+      }
       return;
     }
     if (!APP_EVENT_TYPES.includes(event.type)) return;
@@ -722,6 +728,14 @@ export class EngineService {
       placeOrder: (order) => this.internalOrder(order),
       broadcast: (event) => this.broadcast({ type: "accumulate_event", event }),
       loadWasm: () => this.requestAccumulateModule(),
+      loadState: async () => {
+        const store = await this.openStore();
+        return store.accumulateState ? store.accumulateState() : null;
+      },
+      saveState: async (state) => {
+        const store = await this.openStore();
+        if (store.saveAccumulateState) await store.saveAccumulateState(state);
+      },
     };
   }
 

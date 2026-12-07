@@ -48,6 +48,10 @@ function makeConnectedRig(options: {
   halted?: boolean;
   viActive?: boolean;
   rules?: readonly SignedAccumulateRule[];
+  persistedBox?: { value: unknown };
+  placeOrder?: (order: SignedOrder) => Promise<import("../vault/engine/accumulateHook").AccumulateOrderOutcome>;
+  fillsQuery?: () => Promise<import("../api/generated/contract/GatewayOutcome").GatewayOutcome>;
+  signFails?: () => boolean;
 }) {
   let currentNow = options.nowMs ?? KST_2027_01_18_10_00;
   let place: EnginePlace = options.place ?? "app";
@@ -55,12 +59,13 @@ function makeConnectedRig(options: {
   let switchOn = options.switchOn ?? true;
   const buyingPowerWon = options.buyingPowerWon ?? 500_000;
   const claimStatus = options.claimStatus ?? 200;
+  const persistedBox = options.persistedBox ?? { value: null };
   const fills: { orderNo: string; side: "buy" | "sell"; quantity: number; price: number }[] = [];
   const fetchLog: { url: string; method: string; body: unknown }[] = [];
   const placedOrders: SignedOrder[] = [];
   const toasts: string[] = [];
   const recordedServerRuns: AccumulateRunRecord[] = [];
-  const timers = new Map<number, () => void>();
+  const timers = new Map<number, { readonly run: () => void; readonly ms: number }>();
   let nextTimerId = 1;
   const sinks = new Set<EngineSink>();
   let scheduler!: AccumulateScheduler;
@@ -86,9 +91,9 @@ function makeConnectedRig(options: {
     auditOrigin: "https://tikk.test",
     place: () => place,
     now: () => currentNow,
-    setTimer: (run) => {
+    setTimer: (run, ms) => {
       const id = nextTimerId++;
-      timers.set(id, run);
+      timers.set(id, { run, ms });
       return id;
     },
     clearTimer: (handle) => {
@@ -109,6 +114,7 @@ function makeConnectedRig(options: {
         };
       }
       if (query.type === "fills") {
+        if (options.fillsQuery) return options.fillsQuery();
         return {
           status: "ok",
           reply: {
@@ -121,10 +127,15 @@ function makeConnectedRig(options: {
     },
     placeOrder: async (order) => {
       placedOrders.push(order);
+      if (options.placeOrder) return options.placeOrder(order);
       return { key: order.idempotencyKey, outcome: { status: "ok", reply: { type: "order_accepted", orderNo: "0000777", duplicate: false } } };
     },
     broadcast: (event) => {
       for (const sink of [...sinks]) sink.reply?.({ type: "accumulate_event", event });
+    },
+    loadState: async () => (persistedBox.value === null ? null : structuredClone(persistedBox.value)),
+    saveState: async (state) => {
+      persistedBox.value = structuredClone(state);
     },
   };
 
@@ -164,7 +175,10 @@ function makeConnectedRig(options: {
     }),
     signer: {
       publicKey: async () => new Uint8Array(65).fill(0),
-      sign: async () => new Uint8Array(64).fill(0),
+      sign: async () => {
+        if (options.signFails?.()) throw new Error("sign unavailable");
+        return new Uint8Array(64).fill(0);
+      },
     },
     bindDeviceKey: async () => undefined,
     readMarketClosedToday: () => false,
@@ -318,5 +332,170 @@ describe("WASM accumulate-core 기반 워커 예약 실행과 앱 브리지", ()
     await expect(hook.onMessage?.("status", undefined)).rejects.toThrow();
     expect(hook.replay?.()).toEqual([]);
     hook.dispose?.();
+  });
+
+  test("서명에 실패하면 선점을 호출하지 않고 서명 복구 뒤 같은 날 재시도로 체결된다", async () => {
+    let failSign = true;
+    const rig = makeConnectedRig({ signFails: () => failSign });
+    rig.bridge.start();
+    rig.scheduler.onReady();
+    rig.emitState("ready");
+
+    await flush();
+    expect(rig.fetchLog.some((entry) => entry.url.endsWith("/v1/accumulate/claims"))).toBe(false);
+    expect(rig.placedOrders).toHaveLength(0);
+
+    failSign = false;
+    await rig.scheduler.onMessage("tick", undefined);
+    await vi.waitFor(() => expect(rig.recordedServerRuns).toHaveLength(1));
+    expect(rig.placedOrders).toHaveLength(1);
+    expect(rig.recordedServerRuns[0]!.reply).toEqual({ type: "accepted", orderNo: "0000777", duplicate: false });
+
+    rig.bridge.stop();
+    rig.scheduler.dispose();
+  });
+
+  test("일시정지·일일 한도·당일 집행액·미체결 목록이 워커 재시작 뒤에도 유지된다", async () => {
+    const persistedBox = { value: null as unknown };
+    const secondRule: SignedAccumulateRule = {
+      ...SAMPLE_RULE,
+      rule: { ...SAMPLE_RULE.rule, id: "rule-0002", atMinute: 10 * 60 + 30 },
+    };
+
+    const first = makeConnectedRig({ nowMs: KST_2027_01_18_10_00, rules: [SAMPLE_RULE, secondRule], persistedBox });
+    first.bridge.start();
+    first.scheduler.onReady();
+    first.emitState("ready");
+    await first.scheduler.onMessage("set_settings", { paused: false, dailyLimitWon: 200_000 });
+    await vi.waitFor(() => expect(first.recordedServerRuns).toHaveLength(1));
+    expect(first.placedOrders).toHaveLength(1);
+    first.bridge.stop();
+    first.scheduler.dispose();
+
+    const restarted = makeConnectedRig({
+      nowMs: Date.parse("2027-01-18T10:35:00+09:00"),
+      rules: [SAMPLE_RULE, secondRule],
+      persistedBox,
+    });
+    restarted.bridge.start();
+    restarted.scheduler.onReady();
+    restarted.emitState("ready");
+
+    await vi.waitFor(() => expect(restarted.recordedServerRuns.some((run) => run.ruleId === "rule-0002")).toBe(true));
+    expect(restarted.placedOrders).toHaveLength(0);
+    expect(useAccumulateWorkerStore.getState().detailReasons["rule-0002|20270118"]).toBe("over_daily_limit");
+    expect(useAccumulateWorkerStore.getState().snapshot?.dailyLimitWon).toBe(200_000);
+    expect(useAccumulateWorkerStore.getState().snapshot?.todaySpentWon).toBe(142_000);
+    expect(useAccumulateWorkerStore.getState().snapshot?.pendingCount).toBe(1);
+
+    await restarted.scheduler.onMessage("set_settings", { paused: true });
+    restarted.bridge.stop();
+    restarted.scheduler.dispose();
+
+    const third = makeConnectedRig({ nowMs: Date.parse("2027-01-19T10:00:00+09:00"), rules: [SAMPLE_RULE], persistedBox });
+    third.bridge.start();
+    third.scheduler.onReady();
+    third.emitState("ready");
+    await vi.waitFor(() => expect(third.recordedServerRuns).toHaveLength(1));
+    expect(third.placedOrders).toHaveLength(0);
+    expect(useAccumulateWorkerStore.getState().snapshot?.paused).toBe(true);
+    expect(useAccumulateWorkerStore.getState().snapshot?.todaySpentWon).toBe(0);
+    expect(useAccumulateWorkerStore.getState().snapshot?.pendingCount).toBe(0);
+    third.bridge.stop();
+    third.scheduler.dispose();
+  });
+
+  test("주문 결과가 unknown이면 즉시 refused를 기록하지 않고 order_resolved 확정 뒤 accepted와 정산을 이어간다", async () => {
+    const rig = makeConnectedRig({
+      nowMs: KST_2027_01_18_10_00,
+      placeOrder: async (order) => ({
+        key: order.idempotencyKey,
+        outcome: { status: "err", error: { code: "unknown", manualActionRequired: true } },
+      }),
+    });
+    rig.bridge.start();
+    rig.scheduler.onReady();
+    rig.emitState("ready");
+
+    await vi.waitFor(() => expect(rig.placedOrders).toHaveLength(1));
+    await flush();
+    expect(rig.recordedServerRuns).toHaveLength(0);
+    expect(useAccumulateWorkerStore.getState().snapshot?.todaySpentWon).toBe(142_000);
+
+    rig.scheduler.onOrderEvent({ type: "order_closed", key: "acc-rule-0001-20270118", result: { result: "unknown" } });
+    await flush();
+    expect(rig.recordedServerRuns).toHaveLength(0);
+
+    rig.fills.push({ orderNo: "0000888", side: "buy", quantity: 2, price: 71_000 });
+    rig.scheduler.onOrderEvent({
+      type: "order_closed",
+      key: "acc-rule-0001-20270118",
+      result: { result: "resolved", orderNo: "0000888", by: "probe" },
+    });
+
+    await vi.waitFor(() => expect(rig.recordedServerRuns).toHaveLength(1));
+    expect(rig.recordedServerRuns[0]!.reply).toEqual({ type: "accepted", orderNo: "0000888", duplicate: false });
+    await vi.waitFor(() => expect(useAccumulateWorkerStore.getState().snapshot?.pendingCount).toBe(0));
+    expect(rig.toasts.some((line) => line.includes("체결 완료"))).toBe(true);
+    rig.bridge.stop();
+    rig.scheduler.dispose();
+  });
+
+  test("계좌 이벤트 연타 시 fills 조회가 직렬화되고 실패 시 지수 백오프로 재시도한다", async () => {
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let shouldFail = false;
+    let releaseFirst!: () => void;
+    let firstBlocked = true;
+
+    const rig = makeConnectedRig({
+      nowMs: KST_2027_01_18_10_00,
+      fillsQuery: async () => {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        if (firstBlocked) {
+          firstBlocked = false;
+          await new Promise<void>((resolve) => {
+            releaseFirst = resolve;
+          });
+        }
+        inFlight -= 1;
+        if (shouldFail) return { status: "err", error: { code: "broker_unavailable", manualActionRequired: false } };
+        return { status: "ok", reply: { type: "fills", items: [] } };
+      },
+    });
+    rig.bridge.start();
+    rig.scheduler.onReady();
+    rig.emitState("ready");
+
+    await vi.waitFor(() => expect(rig.recordedServerRuns).toHaveLength(1));
+
+    const accountEvent = {
+      type: "account" as const,
+      target: { broker: "kiwoom", brokerAccount: "1234567890" },
+      update: { type: "order_changed" as const, orderNo: "0000777", filledQuantity: 0 },
+    };
+    rig.scheduler.onOrderEvent(accountEvent);
+    rig.scheduler.onOrderEvent(accountEvent);
+    rig.scheduler.onOrderEvent(accountEvent);
+    await flush();
+    expect(maxInFlight).toBe(1);
+    releaseFirst();
+    await flush();
+    expect(maxInFlight).toBe(1);
+
+    shouldFail = true;
+    rig.setNow(KST_2027_01_18_15_45);
+    await rig.scheduler.onMessage("tick", undefined);
+    const firstTimer = [...rig.timers.values()].at(-1);
+    expect(firstTimer?.ms).toBeGreaterThanOrEqual(5_000);
+
+    rig.setNow(KST_2027_01_18_15_45 + 5_000);
+    await rig.scheduler.onMessage("tick", undefined);
+    const secondTimer = [...rig.timers.values()].at(-1);
+    expect(secondTimer?.ms).toBeGreaterThanOrEqual(10_000);
+
+    rig.bridge.stop();
+    rig.scheduler.dispose();
   });
 });

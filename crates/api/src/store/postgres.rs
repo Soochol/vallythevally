@@ -1,5 +1,5 @@
 use super::ai::AiQuotaKey;
-use super::{AccountProfile, CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, ProfileUpdate, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountProfile, AccumulateClaim, CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, ClaimOrigin, ClaimOutcome, ProfileUpdate, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -378,24 +378,73 @@ impl PgStore {
         Ok(inserted == 1)
     }
 
-    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<contract::accumulate::AccumulatePlan>, sqlx::Error> {
-        let plan: Option<serde_json::Value> = sqlx::query_scalar("SELECT plan FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3").bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.pool).await?;
-        plan.map(|plan| serde_json::from_value(plan).map_err(|error| sqlx::Error::Decode(Box::new(error)))).transpose()
-    }
-
-    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
-        let encode = |plan| serde_json::to_value(plan).map_err(|error| sqlx::Error::Encode(Box::new(error)));
-        let (body, stale) = (encode(plan)?, stale.map(encode).transpose()?);
-        sqlx::query("INSERT INTO accumulate_claims (account_id, rule_id, run_date, plan, claimed_at_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (account_id, rule_id, run_date) DO UPDATE SET plan = EXCLUDED.plan, claimed_at_ms = EXCLUDED.claimed_at_ms WHERE accumulate_claims.plan = $6")
+    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<AccumulateClaim>, sqlx::Error> {
+        let row = sqlx::query("SELECT plan, origin FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3")
             .bind(account.as_bytes().as_slice())
             .bind(rule_id)
             .bind(run_date)
-            .bind(body)
-            .bind(at_ms)
-            .bind(stale)
-            .execute(&self.pool)
+            .fetch_optional(&self.pool)
             .await?;
-        self.accumulate_claim(account, rule_id, run_date).await?.ok_or(sqlx::Error::RowNotFound)
+        row.map(|row| {
+            let plan_value: serde_json::Value = row.get("plan");
+            let plan = serde_json::from_value(plan_value).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+            let origin_raw: String = row.get("origin");
+            let origin = ClaimOrigin::parse(&origin_raw).ok_or_else(|| sqlx::Error::Decode(Box::new(std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid claim origin"))))?;
+            Ok(AccumulateClaim { plan, origin })
+        })
+        .transpose()
+    }
+
+    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, claim: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<ClaimOutcome, sqlx::Error> {
+        let encode = |plan| serde_json::to_value(plan).map_err(|error| sqlx::Error::Encode(Box::new(error)));
+        let body = encode(claim.plan)?;
+        match claim.origin {
+            ClaimOrigin::App => {
+                let inserted = sqlx::query("INSERT INTO accumulate_claims (account_id, rule_id, run_date, plan, origin, claimed_at_ms) VALUES ($1, $2, $3, $4, 'app', $5) ON CONFLICT (account_id, rule_id, run_date) DO NOTHING")
+                    .bind(account.as_bytes().as_slice())
+                    .bind(rule_id)
+                    .bind(run_date)
+                    .bind(body)
+                    .bind(at_ms)
+                    .execute(&self.pool)
+                    .await?
+                    .rows_affected();
+                if inserted == 1 {
+                    return Ok(ClaimOutcome::Claimed(claim.plan));
+                }
+                let existing = self.accumulate_claim(account, rule_id, run_date).await?.ok_or(sqlx::Error::RowNotFound)?;
+                Ok(ClaimOutcome::OwnedByOther(existing))
+            }
+            ClaimOrigin::Server => {
+                let stale = stale.map(encode).transpose()?;
+                sqlx::query("INSERT INTO accumulate_claims (account_id, rule_id, run_date, plan, origin, claimed_at_ms) VALUES ($1, $2, $3, $4, 'server', $5) ON CONFLICT (account_id, rule_id, run_date) DO UPDATE SET plan = EXCLUDED.plan, claimed_at_ms = EXCLUDED.claimed_at_ms WHERE accumulate_claims.origin = 'server' AND accumulate_claims.plan = $6")
+                    .bind(account.as_bytes().as_slice())
+                    .bind(rule_id)
+                    .bind(run_date)
+                    .bind(body)
+                    .bind(at_ms)
+                    .bind(stale)
+                    .execute(&self.pool)
+                    .await?;
+                let existing = self.accumulate_claim(account, rule_id, run_date).await?.ok_or(sqlx::Error::RowNotFound)?;
+                if existing.origin == ClaimOrigin::Server {
+                    Ok(ClaimOutcome::Claimed(existing.plan))
+                } else {
+                    Ok(ClaimOutcome::OwnedByOther(existing))
+                }
+            }
+        }
+    }
+
+    pub async fn release_app_accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
+        let deleted = sqlx::query("DELETE FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND origin = 'app' AND NOT EXISTS (SELECT 1 FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3)")
+            .bind(account.as_bytes().as_slice())
+            .bind(rule_id)
+            .bind(run_date)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(deleted == 1)
     }
 
     pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
