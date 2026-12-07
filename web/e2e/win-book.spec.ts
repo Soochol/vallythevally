@@ -529,6 +529,7 @@ const ladderPrice = (page: Page, price: number) => ladderRows(page).filter({ has
 
 test("체결강도 줄이 11행, 체결 행이 12행부터의 top에 24px 간격으로 있고 왼쪽 테두리와 대량 글자·막대가 없으며 새 체결이 맨 위에 온다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
+  await expect(ladderRows(page)).toHaveCount(20);
   const before = await tops(ladderRows(page));
   await emitTrade(scenario, 1, 70000, 3);
   await emitTrade(scenario, 2, 70100, 1_200_000);
