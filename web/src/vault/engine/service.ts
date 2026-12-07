@@ -366,9 +366,10 @@ export class EngineService {
     const epoch = this.lockEpoch;
     this.locked = false;
     return this.loadKeys(
-      this.reloadKeys(true).then(() => {
+      this.reloadKeys(true).then(async () => {
         if (this.lockEpoch !== epoch || this.locked) return;
-        this.orderDesk?.open();
+        await this.orderDesk?.open();
+        if (this.lockEpoch !== epoch || this.locked) return;
         this.accumulate?.onReady?.();
       }),
     );
@@ -523,8 +524,10 @@ export class EngineService {
       await this.loadKeys(this.reloadKeys(false));
     }
     if (this.locked || this.lockEpoch !== lockEpoch) return;
+    const switchReady = this.orderDesk.open();
     this.readyUnready();
-    this.orderDesk.open();
+    await switchReady;
+    if (this.locked || this.lockEpoch !== lockEpoch) return;
     this.accumulate?.onReady?.();
   }
 
@@ -723,6 +726,8 @@ export class EngineService {
         return view?.type === "key_account" ? view.account : null;
       },
       isKeyOwned: (keyId) => this.owned.has(keyId),
+      isKeyOwnershipPending: (keyId) => this.claimFirst && !this.owned.has(keyId) && !this.elsewhere.has(keyId),
+      isOrderSwitchReady: () => this.orderDesk?.currentSwitch !== null && this.orderDesk?.currentSwitch !== undefined,
       orderSwitchOn: () => this.orderDesk?.currentSwitch === true,
       query: (target, query) => this.internalQuery(target, query),
       placeOrder: (order) => this.internalOrder(order),

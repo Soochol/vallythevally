@@ -554,7 +554,13 @@ pub fn parse_symbol(code: &str) -> Result<Symbol, ApiFailure> {
 }
 
 pub fn symbol_in(dir: &crate::symbols::Directory, symbol: Symbol, code: &str) -> Result<api::SymbolInfo, ApiFailure> {
-    dir.get(symbol).map(api::SymbolInfo::from).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")))
+    let mut info = dir.get(symbol).map(api::SymbolInfo::from).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")))?;
+    if let Symbol::Stock(stock) = symbol
+        && dir.screener_listing().iter().any(|item| item.code == stock && item.excludable_as.contains(&api::ExcludeKind::TradingHalted))
+    {
+        info.trading_halted = Some(true);
+    }
+    Ok(info)
 }
 
 pub(crate) async fn search(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<api::SymbolInfo>>, ApiFailure> {

@@ -1,13 +1,18 @@
 import { create } from "zustand";
+import type { OrderBook } from "../api/generated/OrderBook";
+import type { SymbolInfo } from "../api/generated/SymbolInfo";
 import type { AccumulateRunRecord } from "../api/generated/contract/AccumulateRunRecord";
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
+import { getJson } from "../api/http";
 import { fetchQuotes } from "../api/userData";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
 import { bindDeviceKey, browserDeviceSigner, type DeviceSigner } from "../feed/ticket";
 import { signOrder } from "../gateway/signing";
 import { fetchRules, runText } from "../public-mode/accumulate";
-import { useServerModeStore } from "../public-mode/serverMode";
+import { useServerCalendarStore, useServerModeStore } from "../public-mode/serverMode";
+import { msUntilNextKstMidnight } from "../public-mode/serverModeLoad";
+import { viBook } from "../stores/realtime";
 import { useSelectionStore } from "../stores/selection";
 import {
   isWorkerSnapshot,
@@ -50,6 +55,9 @@ export interface AccumulateAppBridgeDeps {
   readonly signer?: DeviceSigner;
   readonly bindDeviceKey?: (signer: DeviceSigner) => Promise<void>;
   readonly readMarketClosedToday?: () => boolean | null;
+  readonly readCalendar?: () => { readonly closedDays: readonly string[]; readonly openOverrides: readonly string[] };
+  readonly setTimer?: (run: () => void, ms: number) => unknown;
+  readonly clearTimer?: (handle: unknown) => void;
   readonly now?: () => number;
   readonly showToast?: (message: string) => void;
   readonly onRunRecorded?: (record: AccumulateRunRecord) => void;
@@ -57,20 +65,43 @@ export interface AccumulateAppBridgeDeps {
 
 export type AccumulatePortChannel = Pick<EnginePort, "request" | "subscribe">;
 
+const MIDNIGHT_SYNC_BUFFER_MS = 500;
+
 function kstTodayYyyymmdd(nowMs: number): string {
   const kst = new Date(nowMs + KST_OFFSET_MS);
   return `${kst.getUTCFullYear()}${String(kst.getUTCMonth() + 1).padStart(2, "0")}${String(kst.getUTCDate()).padStart(2, "0")}`;
 }
 
-async function defaultFetchMarketContext(symbol: string): Promise<AccumulateMarketContext> {
-  try {
-    const quotes = await fetchQuotes([symbol], "krx");
-    const found = quotes.find((item) => item.symbol === symbol);
-    const currentWon = found && found.price > 0 ? found.price : null;
-    return { currentWon, bestAskWon: null, halted: false, viActive: false };
-  } catch {
-    return { currentWon: null, bestAskWon: null, halted: false, viActive: false };
-  }
+export async function defaultFetchMarketContext(
+  symbol: string,
+  needOrderBook = false,
+  readers: {
+    readonly fetchQuotes?: typeof fetchQuotes;
+    readonly fetchSymbolInfo?: (code: string) => Promise<SymbolInfo>;
+    readonly fetchOrderBook?: (code: string) => Promise<OrderBook>;
+    readonly readViActive?: (code: string) => boolean;
+  } = {},
+): Promise<AccumulateMarketContext> {
+  const readQuotes = readers.fetchQuotes ?? ((codes, venue) => fetchQuotes(codes, venue));
+  const readInfo = readers.fetchSymbolInfo ?? ((code) => getJson<SymbolInfo>(`/api/symbols/${encodeURIComponent(code)}`));
+  const readBook = readers.fetchOrderBook ?? ((code) => getJson<OrderBook>(`/api/symbols/${encodeURIComponent(code)}/order-book?venue=krx`));
+  const readVi = readers.readViActive ?? ((code) => viBook.get(code, "krx")?.active === true);
+
+  const [quotesResult, infoResult, bookResult] = await Promise.allSettled([
+    readQuotes([symbol], "krx"),
+    readInfo(symbol),
+    needOrderBook ? readBook(symbol) : Promise.resolve(null),
+  ]);
+
+  const found = quotesResult.status === "fulfilled" ? quotesResult.value.find((item) => item.symbol === symbol) : undefined;
+  const currentWon = found && found.price > 0 ? found.price : null;
+  const halted = infoResult.status === "fulfilled" && infoResult.value.tradingHalted === true;
+  const asks = bookResult.status === "fulfilled" && bookResult.value !== null ? bookResult.value.asks : [];
+  const askPrices = asks.map((level) => level.price).filter((price) => price > 0);
+  const bestAskWon = askPrices.length > 0 ? Math.min(...askPrices) : null;
+  const viActive = readVi(symbol);
+
+  return { currentWon, bestAskWon, halted, viActive };
 }
 
 export class AccumulateAppBridge {
@@ -79,11 +110,16 @@ export class AccumulateAppBridge {
   private readonly signer: DeviceSigner;
   private readonly bindKey: (signer: DeviceSigner) => Promise<void>;
   private readonly readClosedToday: () => boolean | null;
+  private readonly readCalendar: () => { readonly closedDays: readonly string[]; readonly openOverrides: readonly string[] };
+  private readonly setTimer: (run: () => void, ms: number) => unknown;
+  private readonly clearTimer: (handle: unknown) => void;
   private readonly now: () => number;
   private readonly toast: (message: string) => void;
   private readonly runListeners = new Set<(record: AccumulateRunRecord) => void>();
   private unsubPort: (() => void) | null = null;
   private unsubServerMode: (() => void) | null = null;
+  private unsubServerCalendar: (() => void) | null = null;
+  private midnightTimer: unknown = null;
   private engineReady = false;
   private stopped = false;
 
@@ -92,10 +128,13 @@ export class AccumulateAppBridge {
     deps: AccumulateAppBridgeDeps = {},
   ) {
     this.loadRules = deps.fetchRules ?? (async () => (await fetchRules()).map((item) => item.signed));
-    this.loadMarketContext = deps.fetchMarketContext ?? defaultFetchMarketContext;
+    this.loadMarketContext = deps.fetchMarketContext ?? ((symbol, needOrderBook) => defaultFetchMarketContext(symbol, needOrderBook));
     this.signer = deps.signer ?? browserDeviceSigner();
     this.bindKey = deps.bindDeviceKey ?? ((signer) => bindDeviceKey(signer, fetch, Date.now));
     this.readClosedToday = deps.readMarketClosedToday ?? (() => useServerModeStore.getState().marketClosedToday);
+    this.readCalendar = deps.readCalendar ?? (() => useServerCalendarStore.getState());
+    this.setTimer = deps.setTimer ?? ((run, ms) => setTimeout(run, ms));
+    this.clearTimer = deps.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
     this.now = deps.now ?? Date.now;
     this.toast = deps.showToast ?? ((message) => useSelectionStore.getState().showToast(message));
     if (deps.onRunRecorded) this.runListeners.add(deps.onRunRecorded);
@@ -109,8 +148,10 @@ export class AccumulateAppBridge {
         this.engineReady = state === "ready";
         if (this.engineReady && !wasReady) {
           this.syncCalendar();
+          this.scheduleMidnightSync();
           void this.refreshRules();
         } else if (!this.engineReady) {
+          this.clearMidnightTimer();
           useAccumulateWorkerStore.getState().setSnapshot(null);
         }
       },
@@ -119,16 +160,41 @@ export class AccumulateAppBridge {
     this.unsubServerMode = useServerModeStore.subscribe(() => {
       if (this.engineReady) this.syncCalendar();
     });
+    this.unsubServerCalendar = useServerCalendarStore.subscribe(() => {
+      if (this.engineReady) this.syncCalendar();
+    });
   }
 
   stop(): void {
     this.stopped = true;
+    this.clearMidnightTimer();
     this.unsubPort?.();
     this.unsubPort = null;
     this.unsubServerMode?.();
     this.unsubServerMode = null;
+    this.unsubServerCalendar?.();
+    this.unsubServerCalendar = null;
     this.runListeners.clear();
     useAccumulateWorkerStore.getState().reset();
+  }
+
+  private clearMidnightTimer(): void {
+    if (this.midnightTimer !== null) {
+      this.clearTimer(this.midnightTimer);
+      this.midnightTimer = null;
+    }
+  }
+
+  private scheduleMidnightSync(): void {
+    this.clearMidnightTimer();
+    if (this.stopped || !this.engineReady) return;
+    const waitMs = msUntilNextKstMidnight(this.now()) + MIDNIGHT_SYNC_BUFFER_MS;
+    this.midnightTimer = this.setTimer(() => {
+      this.midnightTimer = null;
+      if (this.stopped || !this.engineReady) return;
+      this.syncCalendar();
+      this.scheduleMidnightSync();
+    }, waitMs);
   }
 
   onRunRecorded(listener: (record: AccumulateRunRecord) => void): () => void {
@@ -150,9 +216,21 @@ export class AccumulateAppBridge {
   syncCalendar(): void {
     if (this.stopped || !this.engineReady) return;
     const closed = this.readClosedToday();
+    const calendar = this.readCalendar();
     const today = kstTodayYyyymmdd(this.now());
-    const payload: AccumulateCalendarSync =
-      closed === true ? { closedDays: [today], openOverrides: [] } : closed === false ? { closedDays: [], openOverrides: [today] } : { closedDays: [], openOverrides: [] };
+    const closedDays = new Set(calendar.closedDays);
+    const openOverrides = new Set(calendar.openOverrides);
+    if (closed === true) {
+      closedDays.add(today);
+      openOverrides.delete(today);
+    } else if (closed === false) {
+      openOverrides.add(today);
+      closedDays.delete(today);
+    }
+    const payload: AccumulateCalendarSync = {
+      closedDays: [...closedDays],
+      openOverrides: [...openOverrides],
+    };
     this.send("sync_calendar", payload);
   }
 

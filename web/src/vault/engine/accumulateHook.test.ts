@@ -224,4 +224,74 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
     await service.receiveControl(controlB, { type: "accumulate_module", bytes: expected });
     expect((await loading).byteLength).toBe(12);
   });
+
+  test("F3: EngineService.load는 비동기 engineOrderSwitch 조회 완료 뒤에 accumulate.onReady를 부르고 claimFirst 선점 대기를 알린다", async () => {
+    let resolveSwitch!: (value: { enabled: boolean; signedAtMs: number }) => void;
+    let readyCalled = false;
+    let switchOnAtReady: boolean | null = null;
+    let pendingAtReady: boolean | null = null;
+    let hostRef: AccumulateHost | null = null;
+    const store: WorkerStore = {
+      ...fakeStore(),
+      engineOrderSwitch: () =>
+        new Promise((resolve) => {
+          resolveSwitch = resolve;
+        }),
+    };
+    const service = new EngineService({
+      now: () => 1_000,
+      setTimer: () => 1,
+      clearTimer: () => undefined,
+      ownEngine: async () => true,
+      openStore: async () => store,
+      createAudit: () => ({
+        intent: async () => ({ kind: "recorded", ledger: { version: 2, open: [], claimed: [] } }),
+        sendStarted: async () => "marked",
+        result: async () => ({ kind: "recorded", result: { result: "accepted", orderNo: "KIS-900" }, ledger: { version: 3, open: [], claimed: ["1"] } }),
+        ledger: async () => ({ version: 1, open: [], claimed: [], results: [] }),
+        switchChanged: async () => true,
+      }),
+      accumulate: (host) => {
+        hostRef = host;
+        return {
+          onReady: () => {
+            readyCalled = true;
+            switchOnAtReady = host.orderSwitchOn();
+            const firstKey = host.keys()[0]?.id;
+            pendingAtReady = firstKey ? (host.isKeyOwnershipPending?.(firstKey) ?? false) : null;
+          },
+        };
+      },
+      startEngine: async () => ({ command: () => undefined, setKisBridge: () => undefined, dispose: () => undefined }),
+    });
+    const control: ControlPort = { postMessage: vi.fn() };
+    const appPort: AppPort = { postMessage: vi.fn() };
+
+    await service.receiveControl(
+      control,
+      {
+        type: "attach_app",
+        endpoints: { restUrl: "https://rest.synthetic.test", wsUrl: "wss://ws.synthetic.test" },
+        auditOrigin: "https://tikk.trading",
+        claimFirst: true,
+        place: "app",
+        kisBridge: BRIDGE,
+      },
+      appPort,
+    );
+    const loading = service.receiveControl(control, { type: "module", bytes: new ArrayBuffer(4) });
+    await vi.waitFor(() => expect(resolveSwitch).toBeTypeOf("function"));
+
+    expect(readyCalled).toBe(false);
+    resolveSwitch({ enabled: true, signedAtMs: 500 });
+    await loading;
+
+    expect(readyCalled).toBe(true);
+    expect(switchOnAtReady).toBe(true);
+    expect(pendingAtReady).toBe(true);
+    const keyId = hostRef!.keys()[0]!.id;
+    await service.receiveApp(appPort, { type: "command", command: { type: "key_owner", id: keyId, owned: true } });
+    expect(hostRef!.isKeyOwnershipPending?.(keyId)).toBe(false);
+    expect(hostRef!.isKeyOwned(keyId)).toBe(true);
+  });
 });

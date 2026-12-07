@@ -146,7 +146,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     return events;
   }
 
-  open(): void {
+  open(): Promise<void> {
     const epoch = ++this.epoch;
     this.running = true;
     const load = (async () => {
@@ -162,6 +162,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     });
     void this.deps.switches.dropOrderJournal().catch(() => undefined);
     void this.readLedger();
+    return load;
   }
 
   lock(): void {

@@ -17,6 +17,7 @@ import { useSelectionStore } from "../../stores/selection";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { AccumulatePage } from "./AccumulatePage";
 import { DESKTOP_ACCUMULATE_HELP_TEXT } from "./PublicAccumulatePage";
+import { sameBrokerAccount } from "../../vault/brokerKeys";
 
 const STORED_RULE: SignedAccumulateRule = {
   rule: {
@@ -127,4 +128,10 @@ test("앱 안 모으기 페이지는 임대 호출 없이 실행 안내·워커 
 
   fireEvent.click(screen.getByRole("button", { name: "삭제" }));
   await waitFor(() => expect(refreshSpy).toHaveBeenCalledTimes(1));
+});
+
+test("F7: 한투 계좌는 하이픈 없는 10자리와 8자리-2자리가 같은 계좌로 비교된다", () => {
+  expect(sameBrokerAccount("5001235601", "50012356-01")).toBe(true);
+  expect(sameBrokerAccount("50012356-01", "5001235601")).toBe(true);
+  expect(sameBrokerAccount("5001235601", "5001235602")).toBe(false);
 });

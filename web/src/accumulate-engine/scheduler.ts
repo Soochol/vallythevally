@@ -2,10 +2,12 @@ import type { AccumulatePlan } from "../api/generated/contract/AccumulatePlan";
 import type { AccumulateRunRecord } from "../api/generated/contract/AccumulateRunRecord";
 import type { AccumulateRunReply } from "../api/generated/contract/AccumulateRunReply";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
+import type { GatewayErrorCode } from "../api/generated/contract/GatewayErrorCode";
 import type { OrderAuditResult } from "../api/generated/contract/OrderAuditResult";
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
+import { normalizeBrokerAccount, sameBrokerAccount } from "../vault/brokerKeys";
 import type { AccumulateHook, AccumulateHost } from "../vault/engine/accumulateHook";
 import type { DeskEvent } from "../vault/engine/types";
 import type { EnginePlace } from "../vault/protocol";
@@ -21,6 +23,7 @@ import {
   type AccumulateWorkerEvent,
   type AccumulateWorkerSnapshot,
 } from "./protocol";
+import { parsePersistedState, type PendingOrderState, type PersistedAccumulateState, type UnresolvedOrderState } from "./persistedState";
 import { initAccumulateWasm, wasmAccumulateCore, type AccumulateCoreBindings, type SettleFillEntry } from "./wasmCore";
 
 export { initAccumulateWasm };
@@ -32,38 +35,6 @@ const FILLS_BACKOFF_MAX_MS = 60_000;
 const APP_RPC_TIMEOUT_MS = 10_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 const EOD_SETTLE_MINUTES = 15 * 60 + 40;
-
-interface PendingOrderState {
-  readonly ruleId: string;
-  readonly runDate: string;
-  readonly target: BrokerAccountRef;
-  readonly orderNo: string;
-  readonly orderedQuantity: number;
-  readonly basis: SignedAccumulateRule["rule"]["basis"];
-  readonly budgetWon: number;
-  filledQuantity: number;
-  filledAmountWon: number;
-}
-
-interface UnresolvedOrderState {
-  readonly ruleId: string;
-  readonly runDate: string;
-  readonly target: BrokerAccountRef;
-  readonly idempotencyKey: string;
-  readonly orderedQuantity: number;
-  readonly amountWon: number;
-  readonly basis: SignedAccumulateRule["rule"]["basis"];
-  readonly budgetWon: number;
-}
-
-interface PersistedAccumulateState {
-  readonly version: 1;
-  readonly settings: AccumulateSettingsState;
-  readonly tradingDay: string | null;
-  readonly todayLiveSpentWon: number;
-  readonly pendingOrders: readonly PendingOrderState[];
-  readonly unresolvedOrders: readonly UnresolvedOrderState[];
-}
 
 interface PendingRpc<T> {
   readonly resolve: (value: T) => void;
@@ -96,8 +67,17 @@ function runKey(ruleId: string, runDate: string): string {
   return `${ruleId}|${runDate}`;
 }
 
+const PERMANENT_ACCOUNT_ERRORS: ReadonlySet<GatewayErrorCode> = new Set([
+  "order_switch_off",
+  "unknown_broker_account",
+  "invalid_keys",
+  "auth_blocked",
+  "unsupported",
+  "key_in_use",
+]);
+
 function targetKey(target: BrokerAccountRef): string {
-  return `${target.broker}:${target.brokerAccount}`;
+  return `${target.broker}:${normalizeBrokerAccount(target.brokerAccount)}`;
 }
 
 function validStrings(value: unknown): string[] {
@@ -113,113 +93,6 @@ function parseRules(value: unknown): SignedAccumulateRule[] {
     rules.push(entry as unknown as SignedAccumulateRule);
   }
   return rules;
-}
-
-function isTarget(value: unknown): value is BrokerAccountRef {
-  return isRecord(value) && (value.broker === "kiwoom" || value.broker === "kis") && typeof value.brokerAccount === "string";
-}
-
-function isBasis(value: unknown): value is SignedAccumulateRule["rule"]["basis"] {
-  if (!isRecord(value)) return false;
-  if (value.kind === "amount") return typeof value.won === "number" && Number.isSafeInteger(value.won) && value.won > 0;
-  if (value.kind === "quantity") return typeof value.shares === "number" && Number.isSafeInteger(value.shares) && value.shares > 0;
-  return false;
-}
-
-function parsePendingOrder(value: unknown): PendingOrderState | null {
-  if (!isRecord(value)) return null;
-  if (
-    typeof value.ruleId !== "string" ||
-    typeof value.runDate !== "string" ||
-    !isTarget(value.target) ||
-    typeof value.orderNo !== "string" ||
-    typeof value.orderedQuantity !== "number" ||
-    !Number.isSafeInteger(value.orderedQuantity) ||
-    value.orderedQuantity <= 0 ||
-    !isBasis(value.basis) ||
-    typeof value.budgetWon !== "number" ||
-    !Number.isSafeInteger(value.budgetWon) ||
-    value.budgetWon < 0 ||
-    typeof value.filledQuantity !== "number" ||
-    !Number.isSafeInteger(value.filledQuantity) ||
-    value.filledQuantity < 0 ||
-    typeof value.filledAmountWon !== "number" ||
-    !Number.isSafeInteger(value.filledAmountWon) ||
-    value.filledAmountWon < 0
-  ) {
-    return null;
-  }
-  return {
-    ruleId: value.ruleId,
-    runDate: value.runDate,
-    target: value.target,
-    orderNo: value.orderNo,
-    orderedQuantity: value.orderedQuantity,
-    basis: value.basis,
-    budgetWon: value.budgetWon,
-    filledQuantity: value.filledQuantity,
-    filledAmountWon: value.filledAmountWon,
-  };
-}
-
-function parseUnresolvedOrder(value: unknown): UnresolvedOrderState | null {
-  if (!isRecord(value)) return null;
-  if (
-    typeof value.ruleId !== "string" ||
-    typeof value.runDate !== "string" ||
-    !isTarget(value.target) ||
-    typeof value.idempotencyKey !== "string" ||
-    typeof value.orderedQuantity !== "number" ||
-    !Number.isSafeInteger(value.orderedQuantity) ||
-    value.orderedQuantity <= 0 ||
-    typeof value.amountWon !== "number" ||
-    !Number.isSafeInteger(value.amountWon) ||
-    value.amountWon < 0 ||
-    !isBasis(value.basis) ||
-    typeof value.budgetWon !== "number" ||
-    !Number.isSafeInteger(value.budgetWon) ||
-    value.budgetWon < 0
-  ) {
-    return null;
-  }
-  return {
-    ruleId: value.ruleId,
-    runDate: value.runDate,
-    target: value.target,
-    idempotencyKey: value.idempotencyKey,
-    orderedQuantity: value.orderedQuantity,
-    amountWon: value.amountWon,
-    basis: value.basis,
-    budgetWon: value.budgetWon,
-  };
-}
-
-function parsePersistedState(raw: unknown): PersistedAccumulateState | null {
-  if (!isRecord(raw) || raw.version !== 1 || !isRecord(raw.settings)) return null;
-  const paused = typeof raw.settings.paused === "boolean" ? raw.settings.paused : false;
-  const dailyLimitWon =
-    typeof raw.settings.dailyLimitWon === "number" && Number.isSafeInteger(raw.settings.dailyLimitWon) && raw.settings.dailyLimitWon >= 1_000
-      ? raw.settings.dailyLimitWon
-      : DEFAULT_DAILY_LIMIT_WON;
-  const tradingDay = typeof raw.tradingDay === "string" ? raw.tradingDay : null;
-  const todayLiveSpentWon =
-    typeof raw.todayLiveSpentWon === "number" && Number.isSafeInteger(raw.todayLiveSpentWon) && raw.todayLiveSpentWon >= 0
-      ? raw.todayLiveSpentWon
-      : 0;
-  const pendingOrders = Array.isArray(raw.pendingOrders)
-    ? raw.pendingOrders.map(parsePendingOrder).filter((item): item is PendingOrderState => item !== null)
-    : [];
-  const unresolvedOrders = Array.isArray(raw.unresolvedOrders)
-    ? raw.unresolvedOrders.map(parseUnresolvedOrder).filter((item): item is UnresolvedOrderState => item !== null)
-    : [];
-  return {
-    version: 1,
-    settings: { paused, dailyLimitWon },
-    tradingDay,
-    todayLiveSpentWon,
-    pendingOrders,
-    unresolvedOrders,
-  };
 }
 
 export class AccumulateScheduler implements AccumulateHook {
@@ -251,6 +124,9 @@ export class AccumulateScheduler implements AccumulateHook {
   private reconcileRequested = false;
   private fillsFailureCount = 0;
   private nextFillsRetryMs: number | null = null;
+  private runsLoadFailures = 0;
+  private transientFailures = 0;
+  private nextTransientRetryMs: number | null = null;
   private nextRpcId = 1;
   private readonly marketRpcs = new Map<number, PendingRpc<AccumulateMarketContext | null>>();
   private readonly signRpcs = new Map<number, PendingRpc<SignedOrder | null>>();
@@ -516,15 +392,20 @@ export class AccumulateScheduler implements AccumulateHook {
       this.rescanNeeded = true;
       return this.tickChain;
     }
-    const run = (async () => {
-      do {
-        this.rescanNeeded = false;
-        await this.runTick();
-      } while (this.rescanNeeded && this.isAppActive());
-    })().finally(() => {
-      if (this.tickChain === run) this.tickChain = null;
-    });
-    this.tickChain = run;
+    let finished = false;
+    let run: Promise<void> | null = null;
+    run = (async () => {
+      try {
+        do {
+          this.rescanNeeded = false;
+          await this.runTick();
+        } while (this.rescanNeeded && this.isAppActive());
+      } finally {
+        finished = true;
+        if (this.tickChain === run) this.tickChain = null;
+      }
+    })();
+    if (!finished) this.tickChain = run;
     return run;
   }
 
@@ -533,8 +414,21 @@ export class AccumulateScheduler implements AccumulateHook {
     this.clearTimer();
     await this.ensureStateLoaded();
     if (!this.isAppActive()) return;
-    if (!this.runsLoaded) await this.loadRuns();
-    if (!this.isAppActive()) return;
+    if (!this.runsLoaded) {
+      await this.loadRuns();
+      if (!this.isAppActive()) return;
+      if (!this.runsLoaded) {
+        this.runsLoadFailures += 1;
+        const delay = Math.min(FILLS_BACKOFF_MAX_MS, FILLS_BACKOFF_BASE_MS * 2 ** Math.min(this.runsLoadFailures - 1, 6));
+        this.wakeTimer = this.host.setTimer(() => {
+          this.wakeTimer = null;
+          void this.scheduleTick();
+        }, delay);
+        this.broadcastSnapshot();
+        return;
+      }
+      this.runsLoadFailures = 0;
+    }
 
     const nowMs = this.host.now();
     const initialPlan = this.planDay(nowMs);
@@ -546,6 +440,8 @@ export class AccumulateScheduler implements AccumulateHook {
         this.claimedToday.clear();
         this.fillsFailureCount = 0;
         this.nextFillsRetryMs = null;
+        this.transientFailures = 0;
+        this.nextTransientRetryMs = null;
         for (const [slotKey, pending] of [...this.pendingOrders]) {
           if (pending.runDate !== initialPlan.tradingDay) this.pendingOrders.delete(slotKey);
         }
@@ -565,11 +461,21 @@ export class AccumulateScheduler implements AccumulateHook {
     }
 
     const byId = new Map(this.rules.map((entry) => [entry.rule.id, entry]));
+    let deferredTransient = false;
     for (const ruleId of initialPlan.dueNow) {
       if (!this.isAppActive()) return;
       const signed = byId.get(ruleId);
       if (!signed) continue;
-      await this.executeDueRule(signed, initialPlan.tradingDay);
+      const outcome = await this.executeDueRule(signed, initialPlan.tradingDay);
+      if (outcome === "transient") deferredTransient = true;
+    }
+    if (deferredTransient) {
+      this.transientFailures += 1;
+      const delay = Math.min(FILLS_BACKOFF_MAX_MS, FILLS_BACKOFF_BASE_MS * 2 ** Math.min(this.transientFailures - 1, 6));
+      this.nextTransientRetryMs = this.host.now() + delay;
+    } else if (initialPlan.dueNow.length > 0) {
+      this.transientFailures = 0;
+      this.nextTransientRetryMs = null;
     }
 
     const triggeredReconcile = this.reconcileRequested;
@@ -592,6 +498,9 @@ export class AccumulateScheduler implements AccumulateHook {
       let wakeAtMs = afterPlan.nextWakeMs;
       if (this.pendingOrders.size > 0 && this.nextFillsRetryMs !== null && wakeAtMs < this.nextFillsRetryMs) {
         wakeAtMs = this.nextFillsRetryMs;
+      }
+      if (this.nextTransientRetryMs !== null && wakeAtMs < this.nextTransientRetryMs) {
+        wakeAtMs = this.nextTransientRetryMs;
       }
       const waitMs = Math.min(MAX_WAKE_MS, Math.max(MIN_WAKE_MS, wakeAtMs - afterMs));
       this.wakeTimer = this.host.setTimer(() => {
@@ -662,29 +571,38 @@ export class AccumulateScheduler implements AccumulateHook {
     });
   }
 
-  private findReadyOwnedKey(target: BrokerAccountRef): string | null {
-    if (!this.host.orderSwitchOn()) return null;
+  private keyAvailability(target: BrokerAccountRef): { readonly state: "ready"; readonly keyId: string } | { readonly state: "pending" } | { readonly state: "unavailable" } {
+    if (this.host.isOrderSwitchReady && !this.host.isOrderSwitchReady()) return { state: "pending" };
+    if (!this.host.orderSwitchOn()) return { state: "unavailable" };
+    let sawPending = false;
     for (const key of this.host.keys()) {
       if (key.disabled || key.broker !== target.broker) continue;
-      if (this.host.accountOf(key.id) !== target.brokerAccount) continue;
-      if (this.host.isKeyOwned(key.id)) return key.id;
+      const account = this.host.accountOf(key.id);
+      if (account === null) {
+        if (this.host.isKeyOwnershipPending?.(key.id)) sawPending = true;
+        continue;
+      }
+      if (!sameBrokerAccount(account, target.brokerAccount)) continue;
+      if (this.host.isKeyOwned(key.id)) return { state: "ready", keyId: key.id };
+      if (this.host.isKeyOwnershipPending?.(key.id)) sawPending = true;
     }
-    return null;
+    return sawPending ? { state: "pending" } : { state: "unavailable" };
   }
 
-  private async executeDueRule(signed: SignedAccumulateRule, tradingDay: string): Promise<void> {
+  private async executeDueRule(signed: SignedAccumulateRule, tradingDay: string): Promise<"done" | "pending" | "transient"> {
     const rule = signed.rule;
     const key = runKey(rule.id, tradingDay);
-    if (this.recordedRuns.has(key) || this.claimedToday.has(key) || this.hasUnresolvedForSlot(rule.id, tradingDay)) return;
+    if (this.recordedRuns.has(key) || this.claimedToday.has(key) || this.hasUnresolvedForSlot(rule.id, tradingDay)) return "done";
 
-    const ownedKeyId = this.findReadyOwnedKey(rule.target);
-    const accountAvailable = ownedKeyId !== null;
+    const availability = this.keyAvailability(rule.target);
+    if (availability.state === "pending") return "pending";
+    const accountAvailable = availability.state === "ready";
     let context: AccumulateMarketContext = { currentWon: null, bestAskWon: null, halted: false, viActive: false };
 
     if (!this.settings.paused && accountAvailable) {
       context = (await this.requestMarketContext(rule.symbol, rule.orderKind === "best_limit")) ?? context;
     }
-    if (!this.isAppActive()) return;
+    if (!this.isAppActive()) return "done";
 
     const spentWon = this.effectiveTodaySpentWon(tradingDay);
     const preEval = this.core.evaluate({
@@ -703,11 +621,12 @@ export class AccumulateScheduler implements AccumulateHook {
 
     if (preEval.kind === "skip") {
       await this.recordRun(rule.id, tradingDay, { type: "skipped", reason: preEval.contractSkip }, preEval.reason);
-      return;
+      return "done";
     }
 
-    const buyingPower = await this.queryBuyingPower(rule.target, rule.symbol, preEval.priceWon);
-    if (!this.isAppActive()) return;
+    const power = await this.queryBuyingPower(rule.target, rule.symbol, preEval.priceWon);
+    if (!this.isAppActive()) return "done";
+    if (power.kind === "transient") return "transient";
 
     const decision = this.core.evaluate({
       signed,
@@ -715,8 +634,8 @@ export class AccumulateScheduler implements AccumulateHook {
       todayLiveSpentWon: this.effectiveTodaySpentWon(tradingDay),
       currentWon: context.currentWon,
       bestAskWon: context.bestAskWon,
-      accountAvailable: buyingPower !== null,
-      buyingPowerWon: buyingPower ?? 0,
+      accountAvailable: power.kind === "ok",
+      buyingPowerWon: power.kind === "ok" ? power.cashWon : 0,
       confirmWon: this.confirmWon,
       halted: context.halted,
       viActive: context.viActive,
@@ -725,27 +644,29 @@ export class AccumulateScheduler implements AccumulateHook {
 
     if (decision.kind === "skip") {
       await this.recordRun(rule.id, tradingDay, { type: "skipped", reason: decision.contractSkip }, decision.reason);
-      return;
+      return "done";
     }
 
-    if (this.findReadyOwnedKey(rule.target) === null) {
+    const recheckBeforeSign = this.keyAvailability(rule.target);
+    if (recheckBeforeSign.state === "pending") return "pending";
+    if (recheckBeforeSign.state !== "ready") {
       await this.recordRun(rule.id, tradingDay, { type: "skipped", reason: "order_switch_off" }, "account_unavailable");
-      return;
+      return "done";
     }
 
     const signedOrder = await this.requestOrderSignature(decision.command, decision.idempotencyKey, this.host.now());
-    if (signedOrder === null || signedOrder.idempotencyKey !== decision.idempotencyKey) return;
-    if (!this.isAppActive() || this.findReadyOwnedKey(rule.target) === null) return;
+    if (signedOrder === null || signedOrder.idempotencyKey !== decision.idempotencyKey) return "done";
+    if (!this.isAppActive() || this.keyAvailability(rule.target).state !== "ready") return "done";
 
     const claim = await this.claimRun(rule.id, tradingDay, decision.plan);
     if (claim.kind === "conflict") {
       this.claimedToday.add(key);
-      return;
+      return "done";
     }
-    if (claim.kind === "retryable_error") return;
-    if (!this.isAppActive() || this.findReadyOwnedKey(rule.target) === null || claim.reply.idempotencyKey !== signedOrder.idempotencyKey) {
+    if (claim.kind === "retryable_error") return "transient";
+    if (!this.isAppActive() || this.keyAvailability(rule.target).state !== "ready" || claim.reply.idempotencyKey !== signedOrder.idempotencyKey) {
       await this.releaseClaim(rule.id, tradingDay);
-      return;
+      return "done";
     }
 
     this.claimedToday.add(key);
@@ -766,7 +687,7 @@ export class AccumulateScheduler implements AccumulateHook {
       });
       await this.persistState();
       await this.recordRun(rule.id, tradingDay, { type: "accepted", orderNo, duplicate: placed.outcome.reply.duplicate });
-      return;
+      return "done";
     }
 
     if (placed.outcome.status === "err") {
@@ -783,18 +704,22 @@ export class AccumulateScheduler implements AccumulateHook {
         });
         await this.persistState();
         this.broadcastSnapshot();
-        return;
+        return "done";
       }
       await this.recordRun(rule.id, tradingDay, { type: "refused", error: placed.outcome.error });
     }
+    return "done";
   }
 
-  private async queryBuyingPower(target: BrokerAccountRef, symbol: string, price: number): Promise<number | null> {
+  private async queryBuyingPower(target: BrokerAccountRef, symbol: string, price: number): Promise<{ readonly kind: "ok"; readonly cashWon: number } | { readonly kind: "unavailable" } | { readonly kind: "transient" }> {
     const outcome = await this.host.query(target, { type: "buying_power", symbol, price });
     if (outcome.status === "ok" && outcome.reply.type === "buying_power") {
-      return outcome.reply.power.cashWon;
+      return { kind: "ok", cashWon: outcome.reply.power.cashWon };
     }
-    return null;
+    if (outcome.status === "err" && PERMANENT_ACCOUNT_ERRORS.has(outcome.error.code)) {
+      return { kind: "unavailable" };
+    }
+    return { kind: "transient" };
   }
 
   private async reconcilePending(finalizeEod: boolean): Promise<void> {

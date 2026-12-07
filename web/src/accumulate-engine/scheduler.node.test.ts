@@ -8,7 +8,7 @@ import type { EngineReply, EngineSink, EngineState } from "../feed/enginePort";
 import type { AccumulateHost } from "../vault/engine/accumulateHook";
 import type { EngineKeyListing, EnginePlace } from "../vault/protocol";
 import { initSync } from "../wasm/accumulate/accumulate.js";
-import { AccumulateAppBridge, type AccumulatePortChannel, useAccumulateWorkerStore } from "./appBridge";
+import { AccumulateAppBridge, defaultFetchMarketContext, type AccumulatePortChannel, useAccumulateWorkerStore } from "./appBridge";
 import { createAccumulateHook } from "./register";
 import { AccumulateScheduler } from "./scheduler";
 
@@ -41,13 +41,20 @@ function makeConnectedRig(options: {
   nowMs?: number;
   place?: EnginePlace;
   owned?: boolean;
+  ownershipPending?: boolean;
+  orderSwitchReady?: boolean;
   switchOn?: boolean;
+  broker?: "kiwoom" | "kis";
+  keyAccountNo?: string;
   buyingPowerWon?: number;
+  buyingPowerOutcome?: () => Promise<import("../api/generated/contract/GatewayOutcome").GatewayOutcome>;
   claimStatus?: number;
+  runsStatus?: () => number;
   currentWon?: number | null;
   halted?: boolean;
   viActive?: boolean;
   rules?: readonly SignedAccumulateRule[];
+  closedDays?: readonly string[];
   persistedBox?: { value: unknown };
   placeOrder?: (order: SignedOrder) => Promise<import("../vault/engine/accumulateHook").AccumulateOrderOutcome>;
   fillsQuery?: () => Promise<import("../api/generated/contract/GatewayOutcome").GatewayOutcome>;
@@ -56,7 +63,11 @@ function makeConnectedRig(options: {
   let currentNow = options.nowMs ?? KST_2027_01_18_10_00;
   let place: EnginePlace = options.place ?? "app";
   let owned = options.owned ?? true;
+  let ownershipPending = options.ownershipPending ?? false;
+  let orderSwitchReady = options.orderSwitchReady ?? true;
   let switchOn = options.switchOn ?? true;
+  const broker = options.broker ?? "kiwoom";
+  const keyAccountNo = options.keyAccountNo ?? "1234567890";
   const buyingPowerWon = options.buyingPowerWon ?? 500_000;
   const claimStatus = options.claimStatus ?? 200;
   const persistedBox = options.persistedBox ?? { value: null };
@@ -66,6 +77,7 @@ function makeConnectedRig(options: {
   const toasts: string[] = [];
   const recordedServerRuns: AccumulateRunRecord[] = [];
   const timers = new Map<number, { readonly run: () => void; readonly ms: number }>();
+  const bridgeTimers = new Map<number, { readonly run: () => void; readonly ms: number }>();
   let nextTimerId = 1;
   const sinks = new Set<EngineSink>();
   let scheduler!: AccumulateScheduler;
@@ -86,7 +98,7 @@ function makeConnectedRig(options: {
     },
   };
 
-  const keys: readonly EngineKeyListing[] = [{ id: KEY_ID, broker: "kiwoom", alias: "계좌1", disabled: false }];
+  const keys: readonly EngineKeyListing[] = [{ id: KEY_ID, broker, alias: "계좌1", disabled: false }];
   const host: AccumulateHost = {
     auditOrigin: "https://tikk.test",
     place: () => place,
@@ -100,11 +112,14 @@ function makeConnectedRig(options: {
       timers.delete(handle as number);
     },
     keys: () => keys,
-    accountOf: (id) => (id === KEY_ID ? "1234567890" : null),
+    accountOf: (id) => (id === KEY_ID ? keyAccountNo : null),
     isKeyOwned: (id) => id === KEY_ID && owned,
+    isKeyOwnershipPending: (id) => id === KEY_ID && ownershipPending,
+    isOrderSwitchReady: () => orderSwitchReady,
     orderSwitchOn: () => switchOn,
     query: async (_target, query) => {
       if (query.type === "buying_power") {
+        if (options.buyingPowerOutcome) return options.buyingPowerOutcome();
         return {
           status: "ok",
           reply: {
@@ -145,6 +160,8 @@ function makeConnectedRig(options: {
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
     fetchLog.push({ url, method, body });
     if (url.endsWith("/v1/accumulate/runs") && method === "GET") {
+      const status = options.runsStatus?.() ?? 200;
+      if (status !== 200) return new Response("{}", { status });
       return new Response(JSON.stringify(recordedServerRuns), { status: 200, headers: { "Content-Type": "application/json" } });
     }
     if (url.endsWith("/v1/accumulate/claims") && method === "POST") {
@@ -182,6 +199,15 @@ function makeConnectedRig(options: {
     },
     bindDeviceKey: async () => undefined,
     readMarketClosedToday: () => false,
+    readCalendar: () => ({ closedDays: options.closedDays ?? [], openOverrides: [] }),
+    setTimer: (run, ms) => {
+      const id = nextTimerId++;
+      bridgeTimers.set(id, { run, ms });
+      return id;
+    },
+    clearTimer: (handle) => {
+      bridgeTimers.delete(handle as number);
+    },
     now: () => currentNow,
     showToast: (message) => toasts.push(message),
   });
@@ -199,6 +225,7 @@ function makeConnectedRig(options: {
     toasts,
     fills,
     timers,
+    bridgeTimers,
     emitState,
     setNow: (ms: number) => {
       currentNow = ms;
@@ -209,10 +236,12 @@ function makeConnectedRig(options: {
     },
     setOwned: (next: boolean) => {
       owned = next;
+      ownershipPending = false;
       scheduler.onKeyOwnerChanged();
     },
     setSwitch: (next: boolean) => {
       switchOn = next;
+      orderSwitchReady = true;
     },
   };
 }
@@ -494,6 +523,179 @@ describe("WASM accumulate-core 기반 워커 예약 실행과 앱 브리지", ()
     await rig.scheduler.onMessage("tick", undefined);
     const secondTimer = [...rig.timers.values()].at(-1);
     expect(secondTimer?.ms).toBeGreaterThanOrEqual(10_000);
+
+    rig.bridge.stop();
+    rig.scheduler.dispose();
+  });
+
+  test("F2: WASM 적재 중 onLocked가 호출되면 적재 완료 뒤 스케줄러를 활성화하지 않는다", async () => {
+    let resolveWasm!: (bytes: ArrayBuffer) => void;
+    const wasmBytes = readFileSync(new URL("../wasm/accumulate/accumulate_bg.wasm", import.meta.url));
+    const snapshots: unknown[] = [];
+    const host: AccumulateHost = {
+      auditOrigin: "https://tikk.test",
+      place: () => "app",
+      now: () => KST_2027_01_18_10_00,
+      setTimer: () => 1,
+      clearTimer: () => undefined,
+      keys: () => [],
+      accountOf: () => null,
+      isKeyOwned: () => false,
+      orderSwitchOn: () => false,
+      query: async () => ({ status: "err", error: { code: "not_connected", manualActionRequired: false } }),
+      placeOrder: async (order) => ({ key: order.idempotencyKey, outcome: { status: "err", error: { code: "not_connected", manualActionRequired: false } } }),
+      broadcast: (event) => snapshots.push(event),
+      loadWasm: () =>
+        new Promise<ArrayBuffer>((resolve) => {
+          resolveWasm = resolve;
+        }),
+    };
+
+    const hook = createAccumulateHook(host);
+    hook.onReady?.();
+    hook.onLocked?.();
+    resolveWasm(wasmBytes.buffer.slice(wasmBytes.byteOffset, wasmBytes.byteOffset + wasmBytes.byteLength));
+    await flush();
+
+    expect(snapshots).toHaveLength(0);
+    hook.dispose?.();
+  });
+
+  test("F3: 주문 스위치 적재와 키 선점이 끝나기 전에는 건너뜀을 기록하지 않고 완료 뒤 실행한다", async () => {
+    const rig = makeConnectedRig({ owned: false, ownershipPending: true, orderSwitchReady: false, switchOn: false });
+    rig.bridge.start();
+    rig.scheduler.onReady();
+    rig.emitState("ready");
+
+    await flush();
+    expect(rig.recordedServerRuns).toHaveLength(0);
+    expect(rig.placedOrders).toHaveLength(0);
+
+    rig.setSwitch(true);
+    rig.scheduler.onOrderEvent({ type: "order_switch", enabled: true });
+    await flush();
+    expect(rig.recordedServerRuns).toHaveLength(0);
+
+    rig.setOwned(true);
+    await vi.waitFor(() => expect(rig.recordedServerRuns).toHaveLength(1));
+    expect(rig.placedOrders).toHaveLength(1);
+    expect(rig.recordedServerRuns[0]!.reply).toEqual({ type: "accepted", orderNo: "0000777", duplicate: false });
+
+    rig.bridge.stop();
+    rig.scheduler.dispose();
+  });
+
+  test("F7: 한투 계좌번호는 하이픈 유무와 무관하게 일치한다", async () => {
+    const kisSignedRule: SignedAccumulateRule = {
+      ...SAMPLE_RULE,
+      rule: {
+        ...SAMPLE_RULE.rule,
+        id: "rule-kis-1",
+        target: { broker: "kis", brokerAccount: "50012356-01" },
+      },
+    };
+    const rig = makeConnectedRig({
+      broker: "kis",
+      keyAccountNo: "5001235601",
+      rules: [kisSignedRule],
+    });
+    rig.bridge.start();
+    rig.scheduler.onReady();
+    rig.emitState("ready");
+
+    await vi.waitFor(() => expect(rig.recordedServerRuns).toHaveLength(1));
+    expect(rig.placedOrders).toHaveLength(1);
+    expect(rig.recordedServerRuns[0]!.reply).toEqual({ type: "accepted", orderNo: "0000777", duplicate: false });
+
+    rig.bridge.stop();
+    rig.scheduler.dispose();
+  });
+
+  test("F11: 실행 이력 조회 실패 시 허위 missed를 기록하지 않고, 주문가능금액 일시 오류는 보류 후 재시도한다", async () => {
+    let runsStatus = 500;
+    const missedRig = makeConnectedRig({ nowMs: KST_2027_01_18_15_20, runsStatus: () => runsStatus });
+    missedRig.bridge.start();
+    missedRig.scheduler.onReady();
+    missedRig.emitState("ready");
+    await flush();
+    expect(missedRig.recordedServerRuns).toHaveLength(0);
+    expect([...missedRig.timers.values()].at(-1)?.ms).toBeGreaterThanOrEqual(5_000);
+    runsStatus = 200;
+    await missedRig.scheduler.onMessage("tick", undefined);
+    await vi.waitFor(() => expect(missedRig.recordedServerRuns).toHaveLength(1));
+    expect(missedRig.recordedServerRuns[0]!.reply).toEqual({ type: "skipped", reason: "missed" });
+    missedRig.bridge.stop();
+    missedRig.scheduler.dispose();
+
+    let transient = true;
+    const bpRig = makeConnectedRig({
+      nowMs: KST_2027_01_18_10_00,
+      buyingPowerOutcome: async () =>
+        transient
+          ? { status: "err", error: { code: "rate_limited", manualActionRequired: false } }
+          : { status: "ok", reply: { type: "buying_power", power: { cashWon: 500_000, cashQuantity: 7, depositWon: 500_000, unpaidWon: 0 } } },
+    });
+    bpRig.bridge.start();
+    bpRig.scheduler.onReady();
+    bpRig.emitState("ready");
+    await flush();
+    expect(bpRig.recordedServerRuns).toHaveLength(0);
+    expect(bpRig.placedOrders).toHaveLength(0);
+
+    transient = false;
+    await bpRig.scheduler.onMessage("tick", undefined);
+    await vi.waitFor(() => expect(bpRig.recordedServerRuns).toHaveLength(1));
+    expect(bpRig.placedOrders).toHaveLength(1);
+    bpRig.bridge.stop();
+    bpRig.scheduler.dispose();
+  });
+
+  test("F12: 호가·거래정지·VI 문맥을 채우고 휴장일 목록으로 주간 이월과 자정 갱신을 수행한다", async () => {
+    const context = await defaultFetchMarketContext("005930", true, {
+      fetchQuotes: async () => [{ symbol: "005930", price: 70_500, change: 0, changeRate: 0, volume: 100, t: 1, source: "polled", venue: "krx" }],
+      fetchSymbolInfo: async () => ({ code: "005930", name: "삼성전자", kind: "common", market: "kospi", nxtEnabled: true, tradingHalted: true }),
+      fetchOrderBook: async () => ({
+        symbol: "005930",
+        asks: [
+          { price: 70_700, quantity: 10 },
+          { price: 70_600, quantity: 20 },
+        ],
+        bids: [],
+        totalAskQuantity: 30,
+        totalBidQuantity: 0,
+        afterHoursAskQuantity: null,
+        afterHoursBidQuantity: null,
+        bookTime: "10:00:00",
+        expected: null,
+      }),
+      readViActive: () => true,
+    });
+    expect(context).toEqual({ currentWon: 70_500, bestAskWon: 70_600, halted: true, viActive: true });
+
+    const fridayWeeklyRule: SignedAccumulateRule = {
+      ...SAMPLE_RULE,
+      signedAtMs: Date.parse("2026-12-01T10:00:00+09:00"),
+      rule: {
+        ...SAMPLE_RULE.rule,
+        id: "rule-fri-weekly",
+        cycle: { kind: "weekly", weekdays: 1 << 4 },
+        expiresAtMs: Date.parse("2027-03-01T00:00:00+09:00"),
+      },
+    };
+    const mondayAfterXmas = Date.parse("2026-12-28T10:00:00+09:00");
+    const rig = makeConnectedRig({
+      nowMs: mondayAfterXmas,
+      rules: [fridayWeeklyRule],
+      closedDays: ["20261225"],
+    });
+    rig.bridge.start();
+    rig.scheduler.onReady();
+    rig.emitState("ready");
+
+    await vi.waitFor(() => expect(rig.recordedServerRuns).toHaveLength(1));
+    expect(rig.placedOrders).toHaveLength(1);
+    expect(rig.recordedServerRuns[0]!.runDate).toBe("20261228");
+    expect(rig.bridgeTimers.size).toBe(1);
 
     rig.bridge.stop();
     rig.scheduler.dispose();

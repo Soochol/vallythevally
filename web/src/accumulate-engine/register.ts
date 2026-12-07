@@ -7,6 +7,7 @@ export const createAccumulateHook: AccumulateHookFactory = (host: AccumulateHost
   let loading: Promise<AccumulateHook | null> | null = null;
   let ready = false;
   let disposed = false;
+  let epoch = 0;
 
   const ensureLoaded = (): Promise<AccumulateHook | null> => {
     if (disposed || host.place() !== "app") return Promise.resolve(null);
@@ -18,7 +19,6 @@ export const createAccumulateHook: AccumulateHookFactory = (host: AccumulateHost
         if (disposed || host.place() !== "app") return null;
         const created = mod.createAccumulateScheduler(host);
         inner = created;
-        if (ready) created.onReady?.();
         return created;
       })
       .finally(() => {
@@ -30,10 +30,24 @@ export const createAccumulateHook: AccumulateHookFactory = (host: AccumulateHost
   return {
     onReady: () => {
       ready = true;
-      if (host.place() === "app") void ensureLoaded().then((hook) => hook?.onReady?.(), () => undefined);
+      const myEpoch = ++epoch;
+      if (host.place() !== "app") return;
+      if (inner !== null) {
+        inner.onReady?.();
+        return;
+      }
+      void ensureLoaded().then(
+        (hook) => {
+          if (hook && ready && !disposed && epoch === myEpoch && host.place() === "app") {
+            hook.onReady?.();
+          }
+        },
+        () => undefined,
+      );
     },
     onLocked: () => {
       ready = false;
+      epoch += 1;
       inner?.onLocked?.();
     },
     onKeysChanged: (keys: readonly EngineKeyListing[]) => {
@@ -47,7 +61,20 @@ export const createAccumulateHook: AccumulateHookFactory = (host: AccumulateHost
     },
     onPlaceChanged: (place: EnginePlace) => {
       if (place === "app") {
-        void ensureLoaded().then((hook) => hook?.onPlaceChanged?.(place), () => undefined);
+        const myEpoch = epoch;
+        if (inner !== null) {
+          inner.onPlaceChanged?.(place);
+          if (ready) inner.onReady?.();
+          return;
+        }
+        void ensureLoaded().then(
+          (hook) => {
+            if (!hook || disposed || host.place() !== "app") return;
+            hook.onPlaceChanged?.(place);
+            if (ready && epoch === myEpoch) hook.onReady?.();
+          },
+          () => undefined,
+        );
       } else {
         inner?.onPlaceChanged?.(place);
       }
@@ -62,6 +89,7 @@ export const createAccumulateHook: AccumulateHookFactory = (host: AccumulateHost
     dispose: () => {
       disposed = true;
       ready = false;
+      epoch += 1;
       inner?.dispose?.();
       inner = null;
     },
