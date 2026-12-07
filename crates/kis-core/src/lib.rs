@@ -1,5 +1,10 @@
 pub mod account;
 pub mod api_id;
+pub mod auth;
 pub mod classify;
 pub mod error;
+pub mod order;
+pub mod query;
+pub mod secret;
 pub mod wire;
+pub mod ws;
