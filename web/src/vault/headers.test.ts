@@ -36,7 +36,7 @@ describe("운영 원본 헤더", () => {
     expect(blockOf("vault.tikk.trading")).toContain("import /opt/tikk/web/vault-csp.caddy");
     expect(headerIn("vault.tikk.trading", "Origin-Agent-Cluster")).toEqual(["?1"]);
     expect(MULTIUSER_INSTALL).toContain("import vault-csp-direct");
-    expect(MULTIUSER_INSTALL).toContain("import vault-csp-gateway");
+    expect(MULTIUSER_INSTALL).not.toContain("import vault-csp-gateway");
   });
 
   test("앱 화면 CSP는 공개 서버 정책(WASM 허용)에 실시간·게이트웨이·금고 출처만 더하고 Trusted Types를 요구하지 않는다", () => {

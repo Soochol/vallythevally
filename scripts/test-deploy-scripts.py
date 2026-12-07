@@ -2208,11 +2208,11 @@ class TikkWatchTest(unittest.TestCase):
         self.assertIn("tikk-api.service 유닛이 실패", message)
 
     def test_an_alert_that_could_not_be_sent_is_tried_again(self):
-        self.inactive.write_text("tikk-gw.service\n")
+        self.inactive.write_text("tikk-feed.service\n")
         write_stub(self.stubs, "alert", "exit 1\n")
         self.assertEqual(self.watch().returncode, 1)
         write_stub(self.stubs, "alert", f'echo "$1" >> "{self.messages}"\n')
-        self.assertIn("tikk-gw.service", self.only_message())
+        self.assertIn("tikk-feed.service", self.only_message())
 
     def test_low_disk_pauses_signup_once_and_never_prints_the_token(self):
         result = self.watch(TIKK_WATCH_DISK_PAUSE_PERCENT="101")
