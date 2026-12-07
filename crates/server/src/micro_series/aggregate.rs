@@ -5,7 +5,7 @@ use domain::{KstDate, KstTime, Period, TimeOfDay};
 use crate::api::{self, UnixSeconds};
 use crate::collected::kind::{CollectedProgramRow, CollectedTradeTick};
 use crate::shared_data::micro_minutes::{
-    BrokerMinuteBucket, DayBounds, ProgramMinuteBucket, StockMinuteFolder, TickMinuteBucket,
+    BrokerMinuteBucket, DayBounds, ProgramMinuteBucket, StockMinuteFolder, TickMinuteBucket, is_foreign_broker_name,
 };
 
 use super::WON_PER_MILLION;
@@ -73,44 +73,6 @@ pub(super) fn merge_program_minutes(date: KstDate, existing: &[ProgramMinuteBuck
         );
     }
     folder.into_program_buckets(bounds)
-}
-
-const FOREIGN_BROKER_KEYWORDS: &[&str] = &[
-    "모건",
-    "모간",
-    "JP모간",
-    "제이피모간",
-    "골드만",
-    "메릴",
-    "UBS",
-    "유비에스",
-    "씨티",
-    "CLSA",
-    "HSBC",
-    "노무라",
-    "맥쿼리",
-    "다이와",
-    "도이치",
-    "BNP",
-    "SG",
-    "소시에테",
-    "제프리스",
-    "바클레이",
-    "크레디트",
-    "CS",
-    "홍콩상하이",
-    "미즈호",
-    "스탠다드",
-    "CIMB",
-];
-
-pub fn is_foreign_broker_name(name: &str) -> bool {
-    let normalized: String = name
-        .chars()
-        .filter(|ch| !ch.is_whitespace() && *ch != '.')
-        .collect::<String>()
-        .to_uppercase();
-    FOREIGN_BROKER_KEYWORDS.iter().any(|kw| normalized.contains(kw))
 }
 
 pub fn top5_foreign_net_qty(snapshot: &api::FeedBrokers) -> i64 {

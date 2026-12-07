@@ -93,6 +93,7 @@ export class LegacyFeedEvents {
   private seen = false;
   private down = false;
   private resynced = false;
+  private lastBookAtMs: number | null = null;
   private lastBrokersAtMs: number | null = null;
 
   constructor(
@@ -121,7 +122,11 @@ export class LegacyFeedEvents {
       case "frame": {
         const { frame } = event;
         const body = frame.body;
-        if (body.channel === "book") return this.deliver({ type: "feed_book", sub: this.sub, book: legacyBook(body.data) });
+        if (body.channel === "book") {
+          if (frame.kind === "cache" && this.lastBookAtMs !== null && body.data.atMs <= this.lastBookAtMs) return;
+          this.lastBookAtMs = body.data.atMs;
+          return this.deliver({ type: "feed_book", sub: this.sub, book: legacyBook(body.data) });
+        }
         if (body.channel === "after_hours") return this.deliver({ type: "feed_after_hours", sub: this.sub, totals: legacyAfterHours(body.data) });
         if (body.channel === "brokers") {
           if (frame.kind === "cache" && this.lastBrokersAtMs !== null && body.data.atMs <= this.lastBrokersAtMs) return;

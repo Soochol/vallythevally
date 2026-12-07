@@ -775,4 +775,46 @@ describe("동일 epoch 캐시 하이드레이션과 서버 스냅샷 분리", ()
     expect(programEventsA.filter((event) => event.type === "resync")).toHaveLength(1);
     expect(barEventsA.filter((event) => event.type === "resync")).toHaveLength(1);
   });
+
+  test("호가 채널은 동일 epoch 탭 복귀·재연결의 cache 재전달을 걸러 잔량 증감 초기화를 막고 신규 탭에는 전달한다", async () => {
+    const BOOK_REF: StreamRef = { channel: "book", venue: "combined", symbol: "005930" };
+    const h = createConnectedFeedHarness();
+    const events: FeedEvent[] = [];
+    hubFeedRoute(h.feed).subscribe({ symbol: "005930", kind: "book", venue: "combined" }, "bk1", (event) => events.push(event));
+
+    await h.flush();
+    h.open();
+    h.reply({ type: "subscribed", ...BOOK_REF, symbolId: 7, epoch: 11 });
+    h.push({
+      kind: "snapshot",
+      venue: "combined",
+      symbol: 7,
+      sequence: 1,
+      body: {
+        channel: "book",
+        data: { atMs: 1_000_000, asks: [{ price: 70_100, quantity: 100 }], bids: [{ price: 70_000, quantity: 200 }], totalAskQuantity: 100, totalBidQuantity: 200, expected: null },
+      },
+    });
+    h.push({
+      kind: "delta",
+      venue: "combined",
+      symbol: 7,
+      sequence: 2,
+      body: {
+        channel: "book",
+        data: { atMs: 1_001_000, asks: [{ price: 70_100, quantity: 130 }], bids: [{ price: 70_000, quantity: 200 }], totalAskQuantity: 130, totalBidQuantity: 200, expected: null },
+      },
+    });
+    expect(events.filter((event) => event.type === "feed_book")).toHaveLength(2);
+
+    h.hide();
+    h.show();
+    h.reply({ type: "subscribed", ...BOOK_REF, symbolId: 8, epoch: 11 });
+    expect(events.filter((event) => event.type === "feed_book")).toHaveLength(2);
+
+    const lateTab = h.addTab();
+    const lateEvents: FeedEvent[] = [];
+    hubFeedRoute(lateTab.feed).subscribe({ symbol: "005930", kind: "book", venue: "combined" }, "bk2", (event) => lateEvents.push(event));
+    expect(lateEvents.filter((event) => event.type === "feed_book")).toHaveLength(1);
+  });
 });

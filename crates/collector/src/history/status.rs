@@ -8,7 +8,6 @@ use std::process::ExitCode;
 use domain::KstTime;
 use serde::{Deserialize, Serialize};
 use server::clock::Clock;
-use server::history::DataKind;
 
 use crate::args::Arguments;
 use crate::collect::config::process_variables;
@@ -98,18 +97,6 @@ struct StatusJsonView<'a> {
     stale: bool,
     age_secs: Option<i64>,
     status: Option<&'a HistoryStatus>,
-}
-
-pub fn parse_kind_name(name: &str) -> Option<DataKind> {
-    match name {
-        "minute" => Some(DataKind::Minute),
-        "daily" => Some(DataKind::Daily),
-        "investor" => Some(DataKind::Investor),
-        "program" => Some(DataKind::Program),
-        "foreign_holding" => Some(DataKind::ForeignHolding),
-        "credit" => Some(DataKind::Credit),
-        _ => None,
-    }
 }
 
 pub fn write_status(state_dir: &Path, status: &HistoryStatus) -> io::Result<()> {

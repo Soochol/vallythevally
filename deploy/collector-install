@@ -43,49 +43,115 @@ release_lock() {
     exec 9>&-
 }
 
-stage() {
+is_masked() {
+    [ -L "$1" ] || return 1
+    link_target="$(readlink "$1" 2>/dev/null || true)"
+    [ "$link_target" = "/dev/null" ] && return 0
+    resolved_target="$(readlink -f "$1" 2>/dev/null || true)"
+    [ "$resolved_target" = "/dev/null" ]
+}
+
+stage_suffix=".next.stage.$$"
+
+cleanup_stage_files() {
+    while [ "$#" -ge 2 ]; do
+        if [ "$1" = stage ]; then
+            rm -f "$2$stage_suffix"
+        fi
+        shift 2
+    done
+}
+
+fail_staging() {
+    cleanup_stage_files "$@"
+    release_lock
+    exit 1
+}
+
+prepare_target() {
     source="$1"
     target="$2"
     mode="$3"
-    real="$(resolve_link "$target")" || exit 1
+    create_if_missing="$4"
+    stage_action=skip
+    stage_real=""
+    if is_masked "$target"; then
+        echo "마스크됨, 건너뜀: $target"
+        return 0
+    fi
+    if [ "$create_if_missing" = no ] && [ ! -e "$target" ]; then
+        echo "설치 안 됨, 건너뜀: $target (처음 설치는 docs/hoga-collector.md의 설치 절)"
+        return 0
+    fi
+    real="$(resolve_link "$target")" || return 1
     pending="$real.next"
     if [ -e "$real" ] && cmp -s "$source" "$real"; then
-        rm -f "$pending"
+        stage_action=drop
+        stage_real="$real"
         echo "그대로: $target"
         return 0
     fi
     if [ -e "$pending" ] && cmp -s "$source" "$pending"; then
-        chmod "$mode" "$pending"
+        stage_action="chmod:$mode"
+        stage_real="$real"
         echo "이미 옆 자리에 있음: $pending"
         return 0
     fi
-    mkdir -p "$(dirname "$real")"
-    partial="$(mktemp "$pending.part.XXXXXX")"
-    if ! { cp "$source" "$partial" && chmod "$mode" "$partial" && mv -f "$partial" "$pending"; }; then
-        rm -f "$partial"
+    mkdir -p "$(dirname "$real")" || return 1
+    staged="$real$stage_suffix"
+    if ! { cp "$source" "$staged" && chmod "$mode" "$staged"; }; then
+        rm -f "$staged"
         echo "vally-deploy collector-install: $pending을 쓰지 못했습니다" >&2
-        exit 1
+        return 1
     fi
-    echo "옆 자리에 둠: $pending"
-}
-
-stage_if_installed() {
-    if [ -e "$2" ]; then
-        stage "$@"
-    else
-        echo "설치 안 됨, 건너뜀: $2 (처음 설치는 docs/hoga-collector.md의 설치 절)"
-    fi
+    stage_action=stage
+    stage_real="$real"
+    return 0
 }
 
 daemon_installed=no
 [ -e "$bin_dir/collector" ] && daemon_installed=yes
 
 acquire_lock
-stage "$built" "$bin_dir/collector" 755
-stage "$here/collector-restart" "$bin_dir/vally-collector-restart" 755
-stage_if_installed "$here/systemd/vally-collector-alert-telegram" "$bin_dir/vally-collector-alert-telegram" 755
-for unit in vally-collector.service vally-collector-alert.service vally-financials.service vally-screener.service vally-history.service; do
-    stage_if_installed "$here/systemd/$unit" "$unit_dir/$unit" 644
+set --
+prepare_target "$built" "$bin_dir/collector" 755 yes || fail_staging "$@"
+[ "$stage_action" != skip ] && set -- "$@" "$stage_action" "$stage_real"
+prepare_target "$here/collector-restart" "$bin_dir/vally-collector-restart" 755 yes || fail_staging "$@"
+[ "$stage_action" != skip ] && set -- "$@" "$stage_action" "$stage_real"
+prepare_target "$here/systemd/vally-collector-alert-telegram" "$bin_dir/vally-collector-alert-telegram" 755 no || fail_staging "$@"
+[ "$stage_action" != skip ] && set -- "$@" "$stage_action" "$stage_real"
+for unit in vally-collector.service vally-collector-alert.service vally-history.service; do
+    prepare_target "$here/systemd/$unit" "$unit_dir/$unit" 644 yes || fail_staging "$@"
+    [ "$stage_action" != skip ] && set -- "$@" "$stage_action" "$stage_real"
+done
+for unit in vally-financials.service vally-screener.service; do
+    prepare_target "$here/systemd/$unit" "$unit_dir/$unit" 644 no || fail_staging "$@"
+    [ "$stage_action" != skip ] && set -- "$@" "$stage_action" "$stage_real"
+done
+
+while [ "$#" -ge 2 ]; do
+    action="$1"
+    real="$2"
+    shift 2
+    case "$action" in
+        stage)
+            if mv -f "$real$stage_suffix" "$real.next"; then
+                echo "옆 자리에 둠: $real.next"
+            else
+                rm -f "$real$stage_suffix"
+                cleanup_stage_files "$@"
+                release_lock
+                echo "vally-deploy collector-install: $real.next을 쓰지 못했습니다" >&2
+                exit 1
+            fi
+            ;;
+        drop)
+            rm -f "$real.next"
+            ;;
+        chmod:*)
+            chmod "${action#chmod:}" "$real.next"
+            ;;
+    esac
 done
 
 decision=wait

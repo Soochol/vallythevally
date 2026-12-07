@@ -1,5 +1,5 @@
 import type { AccountProvider } from "../../api/generated/AccountProvider";
-import { normalizeDisplayName, normalizeProviderNickname } from "../../persist/profile";
+import { graphemeCount, MAX_DISPLAY_NAME, normalizeDisplayName, normalizeProviderNickname } from "../../persist/profile";
 import { PROVIDER_NAME } from "./provider";
 
 export const NO_NICKNAME_TEXT = "닉네임 없음";
@@ -12,7 +12,7 @@ export interface NicknameInput {
 
 export type NicknameView =
   | { kind: "empty"; display: typeof NO_NICKNAME_TEXT; actionLabel: "정하기"; initialDraft: ""; providerNote: null }
-  | { kind: "provider"; display: string; actionLabel: "바꾸기"; initialDraft: string; providerNote: null }
+  | { kind: "provider"; display: string; actionLabel: "바꾸기"; initialDraft: string; providerNote: null; hasStoredCustom: boolean }
   | { kind: "custom"; display: string; actionLabel: "바꾸기"; initialDraft: string; providerNote: null }
   | {
       kind: "custom_over_provider";
@@ -22,7 +22,10 @@ export type NicknameView =
       providerNote: { nickname: string; text: string; revertLabel: "되돌리기" };
     };
 
-export type NicknameSaveDecision = { changed: false } | { changed: true; raw: string };
+export type NicknameSaveDecision =
+  | { kind: "noop" }
+  | { kind: "save"; raw: string }
+  | { kind: "too_long"; length: number; max: typeof MAX_DISPLAY_NAME };
 
 export function nicknameView({ provider, customName, providerNickname }: NicknameInput): NicknameView {
   const custom = customName === null ? null : normalizeDisplayName(customName);
@@ -40,24 +43,35 @@ export function nicknameView({ provider, customName, providerNickname }: Nicknam
     return { kind: "custom", display: custom, actionLabel: "바꾸기", initialDraft: custom, providerNote: null };
   }
   if (providerNick !== null) {
-    return { kind: "provider", display: providerNick, actionLabel: "바꾸기", initialDraft: providerNick, providerNote: null };
+    return {
+      kind: "provider",
+      display: providerNick,
+      actionLabel: "바꾸기",
+      initialDraft: providerNick,
+      providerNote: null,
+      hasStoredCustom: custom !== null,
+    };
   }
   return { kind: "empty", display: NO_NICKNAME_TEXT, actionLabel: "정하기", initialDraft: "", providerNote: null };
 }
 
 export function nicknameDraftToSave(view: NicknameView, draft: string): NicknameSaveDecision {
   const cleaned = normalizeProviderNickname(draft);
-  switch (view.kind) {
-    case "provider":
-      return cleaned === view.display ? { changed: false } : { changed: true, raw: draft };
-    case "custom_over_provider":
-      return cleaned === view.providerNote.nickname ? { changed: true, raw: "" } : { changed: true, raw: draft };
-    case "empty":
-    case "custom":
-      return { changed: true, raw: draft };
-    default: {
-      const _exhaustive: never = view;
-      return _exhaustive;
-    }
+  if (cleaned === null) {
+    if (view.kind === "empty" || (view.kind === "provider" && !view.hasStoredCustom)) return { kind: "noop" };
+    return { kind: "save", raw: "" };
   }
+  const providerNick = view.kind === "provider" ? view.display : view.kind === "custom_over_provider" ? view.providerNote.nickname : null;
+  if (providerNick !== null && cleaned === providerNick) {
+    if (view.kind === "provider" && !view.hasStoredCustom) return { kind: "noop" };
+    return { kind: "save", raw: "" };
+  }
+  const length = graphemeCount(cleaned);
+  if (length > MAX_DISPLAY_NAME) {
+    return { kind: "too_long", length, max: MAX_DISPLAY_NAME };
+  }
+  if ((view.kind === "custom" || view.kind === "custom_over_provider") && cleaned === view.display) {
+    return { kind: "noop" };
+  }
+  return { kind: "save", raw: cleaned };
 }

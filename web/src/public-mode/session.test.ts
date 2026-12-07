@@ -70,6 +70,8 @@ describe("닉네임·이메일 반영", () => {
   test("세션 응답의 닉네임과 이메일을 읽고 비었거나 문자열이 아니면 null로 둔다", () => {
     expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "별빛", email: "star@example.test" })?.profile).toEqual({ nickname: "별빛", email: "star@example.test" });
     expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "  별\u200B빛\u0000  ", email: "  star@example.test  " })?.profile).toEqual({ nickname: "별빛", email: "star@example.test" });
+    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "👨‍👩‍👧 가족", email: null })?.profile).toEqual({ nickname: "👨‍👩‍👧 가족", email: null });
+    expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: "🏳️‍🌈", email: null })?.profile).toEqual({ nickname: "🏳️‍🌈", email: null });
     expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: " \u200B\u0007 ", email: "  " })?.profile).toEqual({ nickname: null, email: null });
     expect(parseSessionView({ provider: "naver", createdAt: 5, nickname: null, email: "  " })?.profile).toEqual({ nickname: null, email: null });
     expect(parseSessionView({ provider: "google", createdAt: 5, nickname: 7 })?.profile).toEqual({ nickname: null, email: null });
