@@ -48,7 +48,23 @@ impl AppState {
     }
 
     pub(crate) fn roles(&self) -> crate::roles::Roles<'_> {
-        crate::roles::Roles { operators: &self.config.operators, catalog_editors: &self.config.catalog_editors }
+        crate::roles::Roles { operators: &self.config.operator.accounts, catalog_editors: &self.config.catalog_editors }
+    }
+
+    pub(crate) fn operator_config(&self) -> &crate::config::OperatorConfig {
+        &self.config.operator
+    }
+
+    pub(crate) fn max_accounts(&self) -> u32 {
+        self.config.max_accounts
+    }
+
+    pub(crate) fn shared_reads(&self) -> Option<&shared_reads::Reads> {
+        self.reads.as_deref()
+    }
+
+    pub(crate) fn rejected_reads(&self, class: crate::read_limit::ReadClass) -> u64 {
+        self.read_limits.rejected(class)
     }
 
     pub(crate) fn is_catalog_editor(&self, account: contract::ticket::AccountId) -> bool {

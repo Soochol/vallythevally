@@ -1,3 +1,5 @@
+mod status;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -17,6 +19,8 @@ use crate::clock::Clock;
 use crate::error::ApiError;
 use crate::read_limit::{ReadClass, ReadLimits};
 use crate::roles::RequireRole;
+
+pub use status::OPS_STATUS_CACHE_MS;
 
 pub const OPS_CONCURRENCY: usize = 2;
 pub const OPS_VIEW_AUDIT_WINDOW_MS: i64 = 3_600_000;
@@ -125,7 +129,12 @@ impl OpsRouter {
 }
 
 pub(crate) fn routes(app: Arc<AppState>) -> Router<Arc<AppState>> {
-    OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).router
+    let board = Arc::new(status::StatusBoard::new());
+    let status = move |State(state): Shared| {
+        let board = board.clone();
+        async move { Json(board.current(&state).await) }
+    };
+    OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status).router
 }
 
 #[derive(Serialize)]

@@ -138,10 +138,26 @@ pub struct ApiConfig {
     pub vault_origin: Option<String>,
     pub internal_token: Option<Secret>,
     pub catalog_editors: HashSet<AccountId>,
-    pub operators: HashSet<AccountId>,
+    pub operator: OperatorConfig,
     pub catalog_token: Option<Secret>,
     pub accumulate: crate::settings::ScheduledRuns,
     pub gateway_tickets: GatewayTickets,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct OperatorConfig {
+    pub accounts: HashSet<AccountId>,
+    pub feed_health_url: Option<Url>,
+}
+
+pub fn parse_feed_health_url(value: &str) -> Result<Url, ConfigError> {
+    let refused = || ConfigError("TIKK_API_FEED_INTERNAL_URL은 경로 없는 루프백 http 주소여야 합니다(예: http://127.0.0.1:8792)".into());
+    let url = Url::parse(value).map_err(|_| refused())?;
+    let bare = url.path() == "/" && url.query().is_none() && url.fragment().is_none() && url.username().is_empty() && url.password().is_none();
+    if url.scheme() != "http" || !is_loopback_ip(&url) || !bare {
+        return Err(refused());
+    }
+    url.join("internal/v1/health").map_err(|_| refused())
 }
 
 pub const INTERNAL_TOKEN_MIN_CHARS: usize = 32;

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use contract::ticket::AccountId;
 
@@ -76,6 +77,7 @@ impl Bucket {
 #[derive(Debug, Default)]
 pub struct ReadLimits {
     buckets: Mutex<HashMap<(AccountId, ReadClass), Bucket>>,
+    rejected: [AtomicU64; ReadClass::Ops as usize + 1],
 }
 
 impl ReadLimits {
@@ -91,8 +93,13 @@ impl ReadLimits {
             return Ok(());
         }
         buckets.insert((account, class), bucket);
+        self.rejected[class as usize].fetch_add(1, Ordering::Relaxed);
         let wait_ms = (TOKEN - bucket.ticks + per_min - 1) / per_min;
         Err(now_ms + wait_ms)
+    }
+
+    pub fn rejected(&self, class: ReadClass) -> u64 {
+        self.rejected[class as usize].load(Ordering::Relaxed)
     }
 
     pub fn tracked(&self) -> usize {

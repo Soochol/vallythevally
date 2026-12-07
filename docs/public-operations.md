@@ -163,6 +163,28 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 - **한도.** 운영 경로 전체의 동시 처리는 2이고, 넘으면 기다리지 않고 `503`과 `retryAt`을 준다. 계정당 읽기는 초당 2, 몰아 10이며 넘으면 `429`와 `retryAt`이다. 두 한도는 사용자 읽기 한도와 따로 센다.
 - **확인.** `GET /v1/ops/whoami`는 `{"roles": [...]}`만 답한다.
 
+### 서비스 상태 `GET /v1/ops/status`
+
+`api` 프로세스가 이미 가진 값을 한 번에 답한다. `{"state": "known", "value": …}` 또는 `{"state": "unknown"}`인 칸은 그 값만 못 읽어도 나머지가 온다. 시각은 Unix 초이고 나이는 화면이 계산한다. 계정·키·파일 경로는 싣지 않는다.
+
+| 칸 | 내용 |
+|---|---|
+| `accounts` | 가입 상한 `limit`. 계정 수 `count`는 아직 `unknown` |
+| `reads.rejections` | 이 프로세스가 시작한 뒤 읽기 한도로 거절한 수. 분류는 `source`, `shared`, `pattern_search`, `backtest`, `backtest_sweep` |
+| `reads.queryLanes` | 조회 풀 차선의 열림·냉각 수. 차선은 수집기 프로세스에 있어 아직 `unknown` |
+| `reads.backtest` | 실행 중·대기 중인 백테스트 수 |
+| `sharedData` | 공용 자료 종류별 마지막 판의 시각 `asOf`. 읽은 판이 없으면 `null` |
+| `screenerCopy` | 스크리너 사본의 켜짐 여부, 세대 번호, 파일 수정 시각 |
+| `upstream` | 조회 응답에서 마지막으로 본 시세 원천 판정(`up`, `suspect`, `outage`, `probing`, `recovering`)과 본 시각. 시작 뒤 본 적이 없으면 `unknown` |
+| `assist` | AI 보조 켜짐 여부와 오늘(KST) 호출 수·비용·예약 비용(백만분의 1달러). 이번 달 합계 `month`는 아직 `unknown` |
+| `hub` | 시세 노드의 연결 수, 프레임을 보낸 묶음 수와 보낸 프레임 수, 느린 연결이 건너뛴 프레임 수, 수집 계획 적재·종목 수·끊긴 스트림 수, 고래 원천 켜짐 |
+| `generatedAt` | 이 답을 만든 시각 |
+
+- 답은 5초 동안 다시 쓴다. 그동안은 시세 노드와 저장소를 다시 부르지 않는다.
+- `hub`는 `TIKK_API_FEED_INTERNAL_URL`(예: `http://127.0.0.1:8792`)의 `/internal/v1/health`를 읽는다. 경로 없는 루프백 http 주소만 받고, 다른 값이면 시작하지 않는다. 비우거나 2초 안에 답이 없으면 `unknown`이다. 묶음당 프레임 수는 `framesSent / batches`다.
+- 시세 노드의 `/internal/v1/health`는 개수와 켜짐 여부만 답한다. 공개 입구에서는 `/internal/*`를 열지 않는다.
+- 새 `hub` 값은 `tikk-api`와 시세 노드를 둘 다 새 판으로 올려야 보인다. 옛 시세 노드면 `hub`만 `unknown`이다.
+
 ## 운영 단계 P0~P5
 
 ★는 사용자 승인이 필요하다.

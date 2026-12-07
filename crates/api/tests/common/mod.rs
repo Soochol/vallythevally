@@ -110,7 +110,7 @@ impl Harness {
             vault_origin: Some(VAULT_ORIGIN.to_owned()),
             internal_token: Some(Secret::new(INTERNAL_TOKEN)),
             catalog_editors: options.catalog_editors,
-            operators: HashSet::new(),
+            operator: Default::default(),
             catalog_token: options.catalog_token.map(Secret::new),
             accumulate: options.accumulate,
             gateway_tickets: options.gateway_tickets,

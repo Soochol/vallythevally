@@ -9,14 +9,20 @@ use axum::routing::get;
 use common::{Browser, Device, Harness, START_SECS};
 use contract::audit::{AuditEvent, AuditPage};
 use contract::heatmap_catalog::{CatalogTheme, HeatmapCatalogPublish};
-use contract::ops::{OpsSurface, Role};
+use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubHealth, OpsHubStatus, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, Role};
 use contract::session::SessionView;
-use contract::ticket::AccountId;
+use contract::ticket::{AccountId, TicketSigner};
 use contract::SymbolCode;
+use domain::{KstDate, KstTime, TimeOfDay};
+use futures_util::future::BoxFuture;
 use reqwest::Method;
 use serde_json::json;
+use server::script_assist::provider::{Provider, ProviderFailure, Reply};
+use server::shared_data::{Broker, DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
+use shared_reads::{QuerySettings, Reads, ReadsConfig};
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, mpsc};
 
@@ -49,7 +55,7 @@ async fn staff() -> Staff {
     let editor_account = account_of(&harness, &mut editor).await;
     let base = harness
         .second_instance_with(|config| {
-            config.operators.insert(operator_account);
+            config.operator.accounts.insert(operator_account);
             config.catalog_editors.insert(editor_account);
         })
         .await;
@@ -231,10 +237,224 @@ fn a_broken_operator_list_refuses_to_start() {
     };
     let account = AccountId::from_bytes([3; 16]);
     let settings = Settings::from_values(&values(&account.to_base64url())).unwrap();
-    assert!(settings.config.operators.contains(&account));
-    assert!(Settings::from_values(&values("")).unwrap().config.operators.is_empty());
+    assert!(settings.config.operator.accounts.contains(&account));
+    assert!(Settings::from_values(&values("")).unwrap().config.operator.accounts.is_empty());
     for broken in ["not-an-account".to_owned(), format!("{},", account.to_base64url())] {
         let refusal = Settings::from_values(&values(&broken)).err().expect("기동을 거절해야 한다").to_string();
         assert!(refusal.starts_with("TIKK_API_OPERATORS의 계정 ID 형식이 맞지 않습니다"), "{refusal}");
+    }
+}
+
+const STATUS: &str = "/v1/ops/status";
+const DAY: &str = "20260720";
+
+const HUB: OpsHubStatus = OpsHubStatus {
+    connections: 3,
+    batches: 10,
+    frames_sent: 42,
+    frames_dropped: 1,
+    tap: OpsTapStatus { plan_loaded: true, collected_symbols: 7, interrupted_streams: 0 },
+    whale_source: true,
+};
+
+struct FakeHub {
+    url: String,
+    calls: Arc<AtomicUsize>,
+}
+
+async fn fake_hub(delay: Duration, gate: Option<Arc<Semaphore>>) -> FakeHub {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let health = move || {
+        let calls = counted.clone();
+        let gate = gate.clone();
+        async move {
+            calls.fetch_add(1, Ordering::SeqCst);
+            tokio::time::sleep(delay).await;
+            if let Some(gate) = gate {
+                gate.acquire().await.unwrap().forget();
+            }
+            axum::Json(OpsHubHealth { hub: 1, stats: HUB })
+        }
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().route("/internal/v1/health", get(health));
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    FakeHub { url, calls }
+}
+
+struct SilentProvider;
+
+impl Provider for SilentProvider {
+    fn ask<'a>(&'a self, _body: &'a serde_json::Value) -> BoxFuture<'a, Result<Reply, ProviderFailure>> {
+        Box::pin(std::future::pending())
+    }
+}
+
+struct Front {
+    harness: Harness,
+    base: String,
+    operator: Browser,
+    plain: Browser,
+}
+
+async fn front(hub: &FakeHub, reads: Option<Arc<Reads>>, provider: Option<Arc<dyn Provider>>) -> Front {
+    let harness = Harness::start().await;
+    let mut operator = harness.login("google", "operator").await;
+    let plain = harness.login("naver", "plain").await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let mut config = harness.config.clone();
+    config.public_url = api::config::PublicUrl::parse(&base).unwrap();
+    config.operator.accounts.insert(account_of(&harness, &mut operator).await);
+    config.operator.feed_health_url = Some(api::config::parse_feed_health_url(&hub.url).unwrap());
+    let assist = match provider {
+        Some(provider) => api::script_assist::Assist::with_provider(Default::default(), Some(provider), harness.clock.clone()),
+        None => api::script_assist::Assist::disabled(),
+    };
+    let extras = api::Extras { reads, gateway: None, shutdown: tokio::sync::watch::channel(false).1, assist, connector: None };
+    let app = api::router_with_assist(config, harness.store.clone(), TicketSigner::from_seed(&common::TICKET_SEED).unwrap(), harness.clock.clone(), extras);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    Front { operator: operator.on(base.clone()), plain: plain.on(base.clone()), base, harness }
+}
+
+async fn status_of(browser: &mut Browser) -> OpsStatus {
+    let (status, _, body) = answer(browser, Method::GET, STATUS).await;
+    assert_eq!(status, 200, "{body}");
+    serde_json::from_str(&body).unwrap()
+}
+
+fn idle_status(hub: OpsCell<OpsHubStatus>, generated_at: i64) -> OpsStatus {
+    let rejections = ["source", "shared", "pattern_search", "backtest", "backtest_sweep"].map(|class| serde_json::from_value(json!({ "class": class, "count": 0 })).unwrap());
+    OpsStatus {
+        accounts: OpsAccounts { count: OpsCell::Unknown, limit: 100 },
+        reads: contract::ops::OpsReads { rejections: rejections.to_vec(), query_lanes: OpsCell::Unknown, backtest: OpsCell::Unknown },
+        shared_data: OpsCell::Unknown,
+        screener_copy: OpsCell::Known(OpsScreenerCopy { enabled: false, generation: None, modified_at: None }),
+        upstream: OpsCell::Unknown,
+        assist: OpsAssist { enabled: false, today: OpsCell::Unknown, month: OpsCell::Unknown },
+        hub,
+        generated_at,
+    }
+}
+
+#[tokio::test]
+async fn status_gathers_what_the_api_holds_and_shows_switched_off_parts_as_off() {
+    let hub = fake_hub(Duration::ZERO, None).await;
+    let mut front = front(&hub, None, None).await;
+    let mut anonymous = front.harness.browser().on(front.base.clone());
+    assert_eq!(answer(&mut anonymous, Method::GET, STATUS).await.0, 401);
+    assert_eq!(answer(&mut front.plain, Method::GET, STATUS).await.0, 404);
+    assert_eq!(hub.calls.load(Ordering::SeqCst), 0);
+    assert_eq!(status_of(&mut front.operator).await, idle_status(OpsCell::Known(HUB), START_SECS));
+}
+
+#[tokio::test]
+async fn status_is_reused_for_five_seconds_without_asking_the_hub_again() {
+    let hub = fake_hub(Duration::ZERO, None).await;
+    let mut front = front(&hub, None, None).await;
+    let first = status_of(&mut front.operator).await;
+    front.harness.clock.advance_ms(4_000);
+    assert_eq!(status_of(&mut front.operator).await, first);
+    assert_eq!(hub.calls.load(Ordering::SeqCst), 1);
+    front.harness.clock.advance_ms(2_000);
+    assert_eq!(status_of(&mut front.operator).await.generated_at, START_SECS + 6);
+    assert_eq!(hub.calls.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn a_hub_that_does_not_answer_in_time_leaves_only_its_own_cell_unknown() {
+    let hub = fake_hub(Duration::from_secs(3), None).await;
+    let mut front = front(&hub, None, None).await;
+    let status = tokio::time::timeout(Duration::from_millis(2_900), status_of(&mut front.operator)).await.expect("2초 뒤에는 답해야 한다");
+    assert_eq!(status, idle_status(OpsCell::Unknown, START_SECS));
+}
+
+#[tokio::test]
+async fn the_real_status_route_refuses_a_third_concurrent_view() {
+    let gate = Arc::new(Semaphore::new(0));
+    let hub = fake_hub(Duration::ZERO, Some(gate.clone())).await;
+    let front = front(&hub, None, None).await;
+    let mut views = tokio::task::JoinSet::new();
+    for _ in 0..=OPS_CONCURRENCY {
+        let mut operator = front.operator.on(front.base.clone());
+        views.spawn(async move { answer(&mut operator, Method::GET, STATUS).await.0 });
+    }
+    assert_eq!(views.join_next().await.unwrap().unwrap(), 503);
+    gate.add_permits(1);
+    assert_eq!(views.join_all().await, vec![200; OPS_CONCURRENCY]);
+    assert_eq!(hub.calls.load(Ordering::SeqCst), 1);
+}
+
+async fn fake_query_pool(socket: &std::path::Path) {
+    let listener = tokio::net::UnixListener::bind(socket).unwrap();
+    let app = Router::new().fallback(|| async { ([("x-tikk-source-health", "kiwoom=outage")], axum::Json(json!([]))) });
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+}
+
+#[tokio::test]
+async fn status_reports_reads_boards_upstream_and_assist_without_broker_names() {
+    let shared = tempfile::Builder::new().prefix("api-ops").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let sockets = tempfile::Builder::new().prefix("ops").tempdir_in("/tmp").unwrap();
+    let socket = sockets.path().join("q.sock");
+    fake_query_pool(&socket).await;
+    let day = KstDate::parse_yyyymmdd(DAY).unwrap();
+    let header = Header::new(DataKind::Symbols, day, 1_700_000_000, 1_700_000_000, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
+    let row = ListedRow { code: "005930".into(), name: "삼성전자".into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), list_count: "1000".into() };
+    write_snapshot_at(data_path(shared.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![row] }).unwrap();
+    let query = QuerySettings { socket, per_second: 1_000, burst: 1_000 };
+    let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: Some(query), latest_reuse: Duration::ZERO };
+    let now = KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap());
+    let reads = Reads::new(&config, server::clock::Clock::frozen(now)).unwrap();
+    reads.refresh(shared.path()).await;
+    let hub = fake_hub(Duration::ZERO, None).await;
+    let mut front = front(&hub, Some(reads), Some(Arc::new(SilentProvider))).await;
+
+    let quotes = format!("{}/api/quotes?symbols=005930", front.base);
+    for _ in 0..api::read_limit::OPERATOR_READ_BURST {
+        assert_eq!(front.plain.get(&quotes).await.status(), 200);
+    }
+    assert_eq!(front.plain.get(&quotes).await.status(), 429);
+
+    let body = answer(&mut front.operator, Method::GET, STATUS).await.2;
+    let status: OpsStatus = serde_json::from_str(&body).unwrap();
+    assert_eq!(status.reads.rejections.iter().map(|row| row.count).collect::<Vec<_>>(), [1, 0, 0, 0, 0]);
+    assert_eq!(status.reads.backtest, OpsCell::Known(OpsBacktestQueue { running: 0, waiting: 0 }));
+    assert_eq!(status.upstream, OpsCell::Known(OpsUpstream { phase: OpsSourcePhase::Outage, observed_at: now.unix() }));
+    assert_eq!(status.assist, OpsAssist { enabled: true, today: OpsCell::Known(OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 }), month: OpsCell::Unknown });
+    let OpsCell::Known(boards) = status.shared_data else { panic!("{body}") };
+    assert_eq!(boards.len(), 9);
+    assert_eq!(boards[0], OpsBoard { kind: OpsBoardKind::Symbols, as_of: Some(1_700_000_000) });
+    assert!(boards[1..].iter().all(|board| board.as_of.is_none()));
+
+    let shown = body.to_lowercase();
+    for word in ["kiwoom", "키움", "kis", "한투", "한국투자", "koreainvestment"] {
+        assert!(!shown.contains(word), "{word}: {body}");
+    }
+    assert!(!shown.contains(&shared.path().to_string_lossy().to_lowercase()), "{body}");
+}
+
+#[tokio::test]
+async fn status_reports_an_opened_screener_copy() {
+    let shared = tempfile::Builder::new().prefix("api-ops").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let copy = shared.path().join("screener-copy.duckdb");
+    server::shared_reads::ScreenerStore::open(&shared.path().join("operator.duckdb")).unwrap().export_copy(&copy).unwrap();
+    let modified = std::fs::metadata(&copy).unwrap().modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: Some(copy), snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: None, latest_reuse: Duration::ZERO };
+    let reads = Reads::new(&config, server::clock::Clock::system()).unwrap();
+    let hub = fake_hub(Duration::ZERO, None).await;
+    let mut front = front(&hub, Some(reads), None).await;
+    let status = status_of(&mut front.operator).await;
+    let OpsCell::Known(copy) = status.screener_copy else { panic!("{status:?}") };
+    assert!(copy.enabled && copy.generation.is_some(), "{copy:?}");
+    assert_eq!(copy.modified_at, i64::try_from(modified).ok());
+}
+
+#[test]
+fn the_hub_address_must_be_a_bare_loopback_http_url() {
+    assert_eq!(api::config::parse_feed_health_url("http://127.0.0.1:8792").unwrap().as_str(), "http://127.0.0.1:8792/internal/v1/health");
+    for refused in ["https://127.0.0.1:8792", "http://10.0.0.5:8792", "http://localhost.example:8792", "http://127.0.0.1:8792/internal", "http://user@127.0.0.1:8792", "127.0.0.1:8792"] {
+        assert!(api::config::parse_feed_health_url(refused).is_err(), "{refused}");
     }
 }

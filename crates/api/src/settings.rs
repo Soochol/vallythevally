@@ -106,7 +106,10 @@ impl Settings {
         }
         let account_list = |name: &str| get(name).map_or_else(|| Ok(std::collections::HashSet::new()), |value| crate::config::parse_account_list(name, value));
         let catalog_editors = account_list("TIKK_API_CATALOG_EDITORS")?;
-        let operators = account_list("TIKK_API_OPERATORS")?;
+        let operator = OperatorConfig {
+            accounts: account_list("TIKK_API_OPERATORS")?,
+            feed_health_url: get("TIKK_API_FEED_INTERNAL_URL").map(|value| crate::config::parse_feed_health_url(value)).transpose()?,
+        };
         let scheduled_runs = match get("TIKK_API_ACCUMULATE").map(String::as_str) {
             None | Some("off") => ScheduledRuns::Off,
             Some("on") => ScheduledRuns::On,
@@ -127,7 +130,7 @@ impl Settings {
             internal_token,
             vault_origin: get("TIKK_API_VAULT_ORIGIN").map(|value| crate::config::parse_vault_origin(value)).transpose()?,
             catalog_editors,
-            operators,
+            operator,
             catalog_token,
             accumulate: scheduled_runs,
             gateway_tickets,
