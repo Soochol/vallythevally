@@ -389,7 +389,7 @@ class OperatorParityTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("error:", err)
 
-    def test_real_repository_passes_default_and_reports_pending_in_strict(self):
+    def test_real_repository_passes_default_and_strict(self):
         normal = subprocess.run(
             [sys.executable, str(SCRIPT_PATH)],
             capture_output=True,
@@ -406,9 +406,9 @@ class OperatorParityTests(unittest.TestCase):
             text=True,
             check=False,
         )
-        self.assertEqual(strict.returncode, 1)
-        for pr_id in ("ops-api-1", "ops-api-2", "ops-api-3", "userdata-1", "userdata-2", "userdata-4"):
-            self.assertIn(pr_id, strict.stderr)
+        self.assertEqual(strict.returncode, 0, strict.stderr)
+        self.assertEqual(strict.stderr, "")
+        self.assertIn("pending_entries=0, pending_routes=0", strict.stdout)
 
 
 if __name__ == "__main__":

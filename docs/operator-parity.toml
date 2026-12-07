@@ -272,73 +272,61 @@ where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
 path = "/api/public-usage"
 class = "front-door"
 where = "crates/api GET /v1/ops/status 사용량 칸"
-pending = "ops-api-2"
 
 [[route]]
 path = "/api/system/settings"
 class = "front-door"
 where = "crates/api GET /v1/ops/status 읽기 부분(설정 변경은 관리 채널)"
-pending = "ops-api-2"
 
 [[route]]
 path = "/api/system/kiwoom/health"
 class = "front-door"
 where = "crates/api GET /v1/ops/status 상류 상태 읽기 부분"
-pending = "ops-api-2"
 
 [[route]]
 path = "/api/collector/access"
 class = "front-door"
 where = "세션 역할 SessionView.roles 판정"
-pending = "ops-api-1"
 
 [[route]]
 path = "/api/collector/status"
 class = "front-door"
 where = "crates/api GET /v1/ops/collector/{status,coverage,disk}"
-pending = "ops-api-3"
 
 [[route]]
 path = "/api/collector/coverage"
 class = "front-door"
 where = "crates/api GET /v1/ops/collector/{status,coverage,disk}"
-pending = "ops-api-3"
 
 [[route]]
 path = "/api/collector/disk"
 class = "front-door"
 where = "crates/api GET /v1/ops/collector/{status,coverage,disk}"
-pending = "ops-api-3"
 
 [[route]]
 path = "/api/setup/export"
 class = "front-door"
 where = "웹 문서 API 셋업 묶음 내보내기·가져오기"
-pending = "userdata-1"
 
 [[route]]
 path = "/api/setup/import"
 class = "front-door"
 where = "웹 문서 API 셋업 묶음 내보내기·가져오기"
-pending = "userdata-1"
 
 [[route]]
 path = "/api/trading/executions/context"
 class = "front-door"
 where = "crates/api /v1/documents/journal + 웹 어댑터"
-pending = "userdata-2"
 
 [[route]]
 path = "/api/trading/executions/history"
 class = "front-door"
 where = "공개 모드 일지: 직결 엔진 fills_range + 브라우저 확정일 캐시"
-pending = "userdata-4"
 
 [[route]]
 path = "/api/trading/executions/forensics"
 class = "front-door"
 where = "공개 모드 일지: 브라우저 WASM(journal-core) + shared-reads 시세"
-pending = "userdata-4"
 
 [[route]]
 path = "/api/screener/update"
