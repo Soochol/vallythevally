@@ -1,11 +1,42 @@
+import { expect, type Locator, type Page } from "@playwright/test";
 import type { CollectorCoverage } from "../../../src/api/generated/CollectorCoverage";
 import type { CollectorDisk } from "../../../src/api/generated/CollectorDisk";
 import type { CollectorStatus } from "../../../src/api/generated/CollectorStatus";
 import type { CollectorStatusPage } from "../../../src/api/generated/CollectorStatusPage";
 import type { OpsStatus } from "../../../src/api/generated/contract/OpsStatus";
 import type { Role } from "../../../src/api/generated/contract/Role";
+import { findForbiddenPublicCopy, FORBIDDEN_PUBLIC_COPY_TERMS } from "../../../src/lib/publicCopy";
 import type { PublicSession } from "../public-mode-data";
 import type { FixtureReply, Scenario } from "../scenario";
+
+export { findForbiddenPublicCopy, FORBIDDEN_PUBLIC_COPY_TERMS };
+
+export async function assertNoForbiddenCopy(
+  page: Page,
+  scope?: Locator,
+  options?: { readonly excludeSelectors?: readonly string[] },
+): Promise<void> {
+  const target = scope ?? page.locator("body");
+  const exclude = options?.excludeSelectors ?? [];
+  const text =
+    exclude.length === 0
+      ? await target.innerText()
+      : await target.evaluate((root, selectors) => {
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          const chunks: string[] = [];
+          for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+            const parent = node.parentElement;
+            if (!parent) continue;
+            if (selectors.some((selector) => parent.closest(selector) !== null)) continue;
+            const style = getComputedStyle(parent);
+            if (style.display === "none" || style.visibility === "hidden") continue;
+            const value = node.textContent?.trim();
+            if (value) chunks.push(value);
+          }
+          return chunks.join(" ");
+        }, exclude);
+  expect(findForbiddenPublicCopy(text)).toBeNull();
+}
 
 const GB = 1024 ** 3;
 
