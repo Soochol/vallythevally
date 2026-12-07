@@ -7,9 +7,18 @@ import { CROSS_START_MS, runCross, type CrossDeps } from "./orderCrossRig";
 
 initSync({ module: readFileSync(new URL("../../wasm/engine/engine_bg.wasm", import.meta.url)) });
 
+const engines: EngineHandle[] = [];
 const deps: CrossDeps = {
-  engine: (nowMs) => new EngineHandle(nowMs, 5_000),
+  engine: (nowMs) => {
+    const engine = new EngineHandle(nowMs, 5_000);
+    engines.push(engine);
+    return engine;
+  },
   advance: (ms) => vi.advanceTimersByTimeAsync(ms).then(() => undefined),
+};
+const freeEngines = (): void => {
+  vi.clearAllTimers();
+  for (const engine of engines.splice(0)) engine.free();
 };
 
 beforeEach(() => {
@@ -26,11 +35,49 @@ const SEEDS = Number(process.env.CROSS_SEEDS ?? "0");
 const FIRST = Number(process.env.CROSS_FIRST ?? "1");
 const STEPS = Number(process.env.CROSS_STEPS ?? "40");
 
+const FOUND_BEFORE_FIX: readonly (readonly [number, number])[] = [
+  [19, 80],
+  [49, 80],
+  [67, 80],
+  [69, 80],
+  [77, 80],
+  [78, 80],
+  [85, 80],
+  [102, 80],
+  [103, 80],
+  [106, 80],
+  [280, 80],
+  [361, 80],
+  [457, 80],
+  [490, 80],
+  [833, 80],
+  [2562, 120],
+];
+
+const violationsOf = async (seed: number, steps: number): Promise<string[]> => {
+  const report = await runCross(seed, steps, deps);
+  freeEngines();
+  return report.violations.map((text) => "seed " + seed + ": " + text);
+};
+
+describe("주문 교차 실행", () => {
+  test.each(FOUND_BEFORE_FIX)("고치기 전 불변식을 깼던 시드 %i(%i단계)가 이제 깨지 않는다", async (seed, steps) => {
+    expect(await violationsOf(seed, steps)).toEqual([]);
+  });
+
+  test("시드 1~300을 80단계씩 돌려도 불변식을 깨지 않는다", async () => {
+    const found: string[] = [];
+    for (let seed = 1; seed <= 300 && found.length < 5; seed += 1) found.push(...(await violationsOf(seed, 80)));
+    expect(found).toEqual([]);
+  }, 120_000);
+});
+
 describe("주문 교차 실행 탐색", () => {
   test.skipIf(SEEDS === 0)("시드 탐색", async () => {
     const found: string[] = [];
     for (let seed = FIRST; seed < FIRST + SEEDS; seed += 1) {
       const report = await runCross(seed, STEPS, deps);
+      freeEngines();
       if (process.env.CROSS_TRACE === String(seed) && process.env.CROSS_OUT) writeFileSync(process.env.CROSS_OUT + ".trace", report.trace.join("\n"));
       if (report.violations.length > 0) {
         found.push("seed " + seed + ": " + [...new Set(report.violations.map((text) => text.replace(/^[^:]*: /, "").replace(/cross-\d+-\d+-pad|app-\d+-\d+-pad/g, "K").replace(/\d{7}/g, "N").replace(/v\d+/g, "v")))].join(" | "));

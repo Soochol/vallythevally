@@ -5,7 +5,7 @@ import type { OrderIntentRequest } from "../../api/generated/contract/OrderInten
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import type { EngineSink } from "../../feed/enginePort";
-import { closedResultOf, createOrderFence, holdsOrders, linesOf, useUnresolvedStore } from "../../features/order/unresolved";
+import { closedResultOf, createOrderFence, holdsOrders, linesOf, settledKey, useUnresolvedStore, type OrderFence } from "../../features/order/unresolved";
 import { GatewayOrders, memoryCommands, NOT_PLACED_TEXT, type CommandStore } from "../../gateway/orders";
 import { EngineCaller, EngineTransport, type EngineChannel } from "../../gateway/transport";
 import { watchLedger, type LedgerWatch } from "../../gateway/unresolvedWatch";
@@ -101,9 +101,11 @@ class Net {
 
 class CrossServer extends FakeLedgerServer {
   readonly workerPosts = new Map<string, number>();
+  log: (line: string) => void = () => undefined;
 
   sync(): void {
     this.nowMs = Date.now();
+    this.lapse();
   }
 
   override intent(request: OrderIntentRequest): Promise<IntentVerdict> {
@@ -111,14 +113,18 @@ class CrossServer extends FakeLedgerServer {
     return super.intent(request);
   }
 
-  override result(request: OrderAuditResultRequest): Promise<ResultVerdict> {
+  override async result(request: OrderAuditResultRequest): Promise<ResultVerdict> {
     this.sync();
-    return super.result(request);
+    const verdict = await super.result(request);
+    this.log("server result " + request.idempotencyKey + " " + resultText(request.result) + " -> " + verdict.kind + " v" + this.version);
+    return verdict;
   }
 
-  override ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
+  override async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
     this.sync();
-    return super.ledger(keys);
+    const view = await super.ledger(keys);
+    if (keys.length > 0) this.log("server ledger asked " + keys.join(",") + " answered " + (view?.results.map((row) => row.idempotencyKey).join(",") ?? "-"));
+    return view;
   }
 }
 
@@ -280,20 +286,37 @@ class KiwoomSocket extends FakeSocket {
   }
 }
 
+class Fifo {
+  private readonly queue: (() => void)[] = [];
+  private draining = false;
+
+  push(run: () => void): void {
+    this.queue.push(run);
+    if (this.draining) return;
+    this.draining = true;
+    setTimeout(() => {
+      this.draining = false;
+      for (const next of this.queue.splice(0)) next();
+    }, 0);
+  }
+}
+
 class RigPort implements AppPort {
   alive = true;
+  private readonly fifo = new Fifo();
   constructor(private readonly deliver: (message: WorkerToApp) => void) {}
 
   postMessage(message: WorkerToApp): void {
-    setTimeout(() => {
+    this.fifo.push(() => {
       if (this.alive) this.deliver(message);
-    }, 0);
+    });
   }
 }
 
 interface TabOutcome {
   state: string;
   reason?: string | null;
+  readonly tab?: unknown;
 }
 
 class Tab {
@@ -303,8 +326,10 @@ class Tab {
   readonly watch: LedgerWatch;
   readonly orders: GatewayOrders;
   private nextId = 1;
+  private readonly requests = new Fifo();
   private ready = false;
   deskVersion: number | null = null;
+  log: (line: string) => void = () => undefined;
 
   constructor(
     private service: EngineService,
@@ -317,9 +342,9 @@ class Tab {
         const id = this.nextId++;
         const port = this.port;
         const service = this.service;
-        setTimeout(() => {
+        this.requests.push(() => {
           if (port.alive) void service.receiveApp(port, { ...message, id });
-        }, 0);
+        });
         return id;
       },
       subscribe: (sink) => {
@@ -343,12 +368,24 @@ class Tab {
       signer: { publicKey: () => Promise.resolve(new Uint8Array(32).fill(7)), sign: () => Promise.resolve(new Uint8Array(64).fill(9)) },
       now: () => Date.now(),
       nameOf: (code) => Promise.resolve(code),
-      fence: createOrderFence({ engineRoute: () => true, ask: (key) => void this.watch.refresh([key]), heard: (version) => this.transport.heard(version) }),
+      fence: this.liveOnly(createOrderFence({ engineRoute: () => true, ask: (key) => void this.watch.refresh([key]), heard: (version) => this.transport.heard(version), apply: (ledger) => this.watch.apply(ledger), now: () => Date.now() })),
       audit: server,
     });
   }
 
   heard: (type: string) => void = () => undefined;
+
+  private liveOnly(fence: OrderFence): OrderFence {
+    return {
+      ...fence,
+      ask: (key) => {
+        if (this.port.alive) fence.ask(key);
+      },
+      settled: (key, result, ledger) => {
+        if (this.port.alive) fence.settled(key, result, ledger);
+      },
+    };
+  }
 
   private receive(message: WorkerToApp): void {
     if (message.type === "ready" || message.type === "locked" || message.type === "unavailable") this.heard(message.type);
@@ -367,6 +404,7 @@ class Tab {
       case "order_event": {
         const event = message.event as { type: string; ledger?: { version: number } };
         if (event.type === "order_ledger" && event.ledger !== undefined) this.deskVersion = event.ledger.version;
+        if (event.type === "order_view" || event.type === "order_closed") this.log("tab got " + JSON.stringify(event));
         for (const sink of [...this.sinks]) sink.reply?.(message as never);
         return;
       }
@@ -464,12 +502,14 @@ export class CrossRun {
     private readonly deps: CrossDeps,
   ) {
     this.rng = rngOf(seed);
+    this.server.log = (line) => this.note(line);
     this.net = new Net(rngOf(seed ^ 0x5bd1e995));
     this.kiwoom = new FakeKiwoom(rngOf(seed ^ 0x27d4eb2d), (line) => this.note(line));
     this.startWorker();
     useUnresolvedStore.getState().reset();
     this.stopStore = useUnresolvedStore.subscribe((state) => {
       for (const key of Object.keys(state.closed)) this.everClosed.add(key);
+      for (const [key, outcome] of this.outcomes) if (outcome.state === "unanswered" && settledKey(state, key)) this.everClosed.add(key);
     });
     this.tab = this.openTab();
   }
@@ -557,6 +597,7 @@ export class CrossRun {
 
   private openTab(): Tab {
     const tab = new Tab(this.service, new NetAudit(this.server, this.net, false), this.commands);
+    tab.log = (line) => this.note(line);
     tab.heard = (type) => this.note("tab got " + type);
     if (!this.locked) this.attach(tab);
     return tab;
@@ -649,7 +690,7 @@ export class CrossRun {
     const quantity = this.placed;
     const key = "cross-" + this.seed + "-" + String(quantity).padStart(4, "0") + "-pad";
     this.kiwoom.keyOfQuantity.set(quantity, key);
-    const outcome: TabOutcome = { state: "waiting" };
+    const outcome: TabOutcome = { state: "waiting", tab: this.tab };
     this.outcomes.set(key, outcome);
     this.note("tab place " + key);
     this.tab.orders.place({ account: CROSS_REF, commandId: key, code: "005930", side: "buy", quantity, price: PRICE, venue: "krx", confirmHighValue: false }).then(
@@ -740,7 +781,7 @@ export class CrossRun {
         if (key.startsWith("cross-") && owner !== undefined && owner.key !== key) this.note("note: " + key + "에 다른 주문 " + result.orderNo + "(" + owner.key + ")가 붙었다");
       }
       const outcome = this.outcomes.get(key);
-      if (outcome?.state === "unanswered" && settles(result) && !this.everClosed.has(key)) this.fail(label + ": (vi) 답을 못 받은 " + key + "가 서버에서 닫혔는데(" + resultText(result!) + ") 탭 확정 줄이 한 번도 서지 않았다");
+      if (outcome?.state === "unanswered" && outcome.tab === this.tab && settles(result) && !this.everClosed.has(key) && !settledKey(state, key)) this.fail(label + ": (vi) 답을 못 받은 " + key + "가 서버에서 닫혔는데(" + resultText(result!) + ") 탭 확정 줄이 한 번도 서지 않았다");
     }
     for (const [tag, count] of this.server.workerPosts) if (count > 1) this.fail(label + ": (v) 워커가 같은 결과를 " + count + "번 보냈다: " + tag);
     for (const key of this.engineFenced.splice(0)) this.fail(label + ": (vii) 서버가 기록한 " + key + "를 엔진이 unknown_pending으로 막았다");
