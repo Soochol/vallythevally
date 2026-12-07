@@ -8,11 +8,11 @@ import type { WatchMicroRow } from "../../api/generated/WatchMicroRow";
 import type { WhaleStockSummary } from "../../api/generated/WhaleStockSummary";
 import { parseHomeSnapshot } from "./cache";
 import {
-  buildBreadthModel,
   buildIndexCards,
   buildSectorTiles,
   buildSubjectFlowRows,
   resolveConnectionBadge,
+  resolveMarketContext,
   sampleSparkline,
 } from "./model";
 import { rankHomeMovers } from "./movers";
@@ -127,15 +127,8 @@ describe("phone-home cache boundary parser", () => {
           prevClose: 2627.8,
         },
       ],
-      breadth: {
-        market: "kospi",
-        rising: 520,
-        flat: 60,
-        falling: 310,
-        shares: { up: 58.4, flat: 6.7, down: 34.8 },
-        receivedAt: 1_794_186_000,
-        phase: "regular",
-      },
+      receivedAt: 1_794_186_000,
+      phase: "regular",
       subjects: [
         { subject: "foreign", label: "외국인", valueEok: 12_480, direction: "up" },
       ],
@@ -173,7 +166,7 @@ describe("phone-home cache boundary parser", () => {
     expect(parseHomeSnapshot({ ...valid, version: 2 })).toBeNull();
     expect(parseHomeSnapshot({ ...valid, indices: [] })).toBeNull();
     expect(parseHomeSnapshot({ ...valid, movers: [...valid.movers, ...valid.movers, ...valid.movers, ...valid.movers] })).toBeNull();
-    expect(parseHomeSnapshot({ ...valid, breadth: { ...valid.breadth, market: "nasdaq" } })).toBeNull();
+    expect(parseHomeSnapshot({ ...valid, phase: "after" })).toBeNull();
     expect(parseHomeSnapshot({ ...valid, indices: [{ ...valid.indices[0], spark: [NaN] }] })).toBeNull();
   });
 });
@@ -289,7 +282,7 @@ describe("phone-home model builders", () => {
     expect(sampled[sampled.length - 1]).toBe(2719);
   });
 
-  it("builds 4 index cards, breadth, fixed-order subject flows, and sector tiles", () => {
+  it("builds 4 index cards, market context, fixed-order subject flows, and sector tiles", () => {
     const indices = buildIndexCards({
       kospiCard: SAMPLE_KOSPI_CARD,
       kosdaqCard: SAMPLE_KOSDAQ_CARD,
@@ -324,9 +317,12 @@ describe("phone-home model builders", () => {
     expect(indices[3]!.level).toBe(18.4);
     expect(indices[3]!.direction).toBe("down");
 
-    const breadth = buildBreadthModel(SAMPLE_KOSPI_CARD, undefined);
-    expect(breadth.rising).toBe(520);
-    expect(breadth.shares).not.toBeNull();
+    const marketContext = resolveMarketContext(SAMPLE_KOSPI_CARD, SAMPLE_FLOW_CARD, undefined);
+    expect(marketContext).toEqual({ receivedAt: 1_794_186_000, phase: "regular" });
+    expect(resolveMarketContext(undefined, SAMPLE_FLOW_CARD, undefined)).toEqual({
+      receivedAt: 1_794_186_000,
+      phase: "regular",
+    });
 
     const subjects = buildSubjectFlowRows(SAMPLE_KOSPI_CARD, SAMPLE_FLOW_CARD, undefined);
     expect(subjects.map((row) => row.subject)).toEqual(["foreign", "institution", "individual", "program"]);

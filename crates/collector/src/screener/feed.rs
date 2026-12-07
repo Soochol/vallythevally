@@ -421,7 +421,8 @@ mod tests {
 
         let asked: Arc<Mutex<Vec<Vec<String>>>> = Arc::new(Mutex::new(Vec::new()));
         let asked_for_route = asked.clone();
-        let socket_path = dir.path().join("query.sock");
+        let socket_dir = tempfile::Builder::new().prefix("sf").tempdir_in("/tmp").unwrap();
+        let socket_path = socket_dir.path().join("query.sock");
         let listener = UnixListener::bind(&socket_path).unwrap();
         let router = Router::new().route(
             DAY_QUOTES_PATH,
