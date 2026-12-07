@@ -1,0 +1,168 @@
+import type { TradingExecution } from "../api/generated/TradingExecution";
+import type { TradingExecutionDay } from "../api/generated/TradingExecutionDay";
+import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
+import { ApiRequestError } from "../api/http";
+import { gatewayRuntime } from "../gateway/start";
+import { useAccountStore } from "../stores/account";
+import { isConfirmedDay, journalHistoryCache, type JournalHistoryStore } from "./historyCache";
+import { opaqueAccountRef } from "./opaqueAccount";
+
+const DAY_MS = 86_400_000;
+const KST_OFFSET_MS = 9 * 3_600_000;
+const DEFAULT_LOOKBACK_DAYS = 31;
+
+export interface PublicHistoryDeps {
+  readonly fetchFromRuntime: (accountRef: string | null, range: readonly [string, string] | null) => Promise<TradingExecutionHistory>;
+  readonly cache: JournalHistoryStore;
+  readonly accountId: () => string;
+  readonly todayKst: () => string;
+  readonly yieldLowPriority?: () => Promise<void>;
+}
+
+function kstToday(): string {
+  return new Date(Date.now() + KST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+function addDays(day: string, delta: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + delta * DAY_MS).toISOString().slice(0, 10);
+}
+
+function enumerateDays(from: string, to: string): string[] {
+  if (from === "" || to === "" || from > to) return [];
+  const out: string[] = [];
+  for (let current = from; current <= to; current = addDays(current, 1)) {
+    out.push(current);
+  }
+  return out;
+}
+
+function normalizeDay(raw: string): string {
+  const digits = raw.replace(/\D/g, "");
+  return digits.length === 8 ? `${digits.slice(0, 4)}-${digits.slice(4, 6)}-${digits.slice(6, 8)}` : raw;
+}
+
+export function contiguousUncachedRanges(days: readonly string[], cached: ReadonlySet<string>): readonly (readonly [string, string])[] {
+  const ranges: (readonly [string, string])[] = [];
+  let start: string | null = null;
+  let prev: string | null = null;
+  for (const day of days) {
+    if (cached.has(day)) {
+      if (start !== null && prev !== null) {
+        ranges.push([start, prev]);
+        start = null;
+        prev = null;
+      }
+      continue;
+    }
+    if (start === null) start = day;
+    prev = day;
+  }
+  if (start !== null && prev !== null) ranges.push([start, prev]);
+  return ranges.reverse();
+}
+
+function lowPriorityPause(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
+function currentSignedInAccountId(): string {
+  const status = useAccountStore.getState().status;
+  return status?.state === "signed_in" && status.accountId !== "" ? status.accountId : "anonymous";
+}
+
+function defaultDeps(): PublicHistoryDeps {
+  return {
+    fetchFromRuntime: (accountRef, range) => {
+      const runtime = gatewayRuntime();
+      if (runtime === null) {
+        return Promise.reject(new ApiRequestError("not_prepared", "지금 체결 내역을 받지 못합니다. 잠시 뒤 다시 시도하세요", { reason: "not_connected" }));
+      }
+      return runtime.orders.executionHistory(accountRef, range);
+    },
+    cache: journalHistoryCache(),
+    accountId: currentSignedInAccountId,
+    todayKst: kstToday,
+    yieldLowPriority: lowPriorityPause,
+  };
+}
+
+export async function fetchPublicExecutionHistoryWith(
+  deps: PublicHistoryDeps,
+  accountRef: string | null,
+  range: readonly [string, string] | null,
+  signal?: AbortSignal,
+): Promise<TradingExecutionHistory> {
+  const fallbackToday = deps.todayKst();
+  const effectiveFrom = range !== null ? normalizeDay(range[0]) : addDays(fallbackToday, -(DEFAULT_LOOKBACK_DAYS - 1));
+  const effectiveTo = range !== null ? normalizeDay(range[1]) : fallbackToday;
+  const clampedTo = effectiveTo < fallbackToday ? effectiveTo : fallbackToday;
+  const allDays = enumerateDays(effectiveFrom, clampedTo);
+  const confirmedCandidates = allDays.filter((day) => isConfirmedDay(day, fallbackToday));
+  const accountId = deps.accountId();
+  const opaqueRef = accountRef !== null && accountRef !== "" ? await opaqueAccountRef(accountRef) : null;
+
+  const cachedMap =
+    opaqueRef !== null && confirmedCandidates.length > 0
+      ? await deps.cache.getMany(accountId, opaqueRef, confirmedCandidates)
+      : new Map<string, readonly TradingExecution[]>();
+
+  const merged = new Map<string, readonly TradingExecution[]>(cachedMap);
+  const uncachedRanges = contiguousUncachedRanges(allDays, new Set(cachedMap.keys()));
+
+  let resolvedAccountRef = accountRef ?? "";
+  let resolvedToday = fallbackToday;
+
+  for (let i = 0; i < uncachedRanges.length; i += 1) {
+    if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+    if (i > 0 && deps.yieldLowPriority !== undefined) await deps.yieldLowPriority();
+    const subRange = uncachedRanges[i]!;
+    const response = await deps.fetchFromRuntime(accountRef, subRange);
+    if (response.accountRef !== "") resolvedAccountRef = response.accountRef;
+    if (response.today !== "") resolvedToday = normalizeDay(response.today);
+    const keyRef = resolvedAccountRef !== "" ? await opaqueAccountRef(resolvedAccountRef) : opaqueRef;
+
+    const returnedDays = new Set<string>();
+    for (const entry of response.days) {
+      const day = normalizeDay(entry.day);
+      returnedDays.add(day);
+      merged.set(day, entry.executions);
+      if (keyRef !== null && isConfirmedDay(day, resolvedToday)) {
+        await deps.cache.putConfirmed(accountId, keyRef, day, resolvedToday, entry.executions);
+      }
+    }
+
+    const strictlyPastSubRange = subRange[1] < resolvedToday;
+    if (keyRef !== null && strictlyPastSubRange) {
+      for (const day of enumerateDays(subRange[0], subRange[1])) {
+        if (!returnedDays.has(day) && isConfirmedDay(day, resolvedToday)) {
+          merged.set(day, []);
+          await deps.cache.putConfirmed(accountId, keyRef, day, resolvedToday, []);
+        }
+      }
+    }
+  }
+
+  const days: TradingExecutionDay[] = [...merged.entries()]
+    .filter(([day, executions]) => day >= effectiveFrom && day <= effectiveTo && executions.length > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, executions]) => ({ day, executions: [...executions] }));
+
+  return {
+    accountRef: resolvedAccountRef,
+    today: resolvedToday,
+    from: effectiveFrom,
+    to: effectiveTo,
+    days,
+    pendingDays: 0,
+  };
+}
+
+export function fetchPublicExecutionHistory(
+  accountRef: string | null,
+  range: readonly [string, string] | null,
+  signal?: AbortSignal,
+): Promise<TradingExecutionHistory> {
+  return fetchPublicExecutionHistoryWith(defaultDeps(), accountRef, range, signal);
+}

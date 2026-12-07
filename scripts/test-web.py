@@ -57,7 +57,7 @@ class WebWorkflowTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         files = {
-            "Cargo.toml": '[workspace]\nmembers = ["crates/indicators-wasm", "crates/script-wasm", "crates/engine-wasm", "crates/engine"]\n',
+            "Cargo.toml": '[workspace]\nmembers = ["crates/indicators-wasm", "crates/script-wasm", "crates/engine-wasm", "crates/journal-wasm", "crates/engine"]\n',
             "Cargo.lock": "locked dependencies",
             "crates/indicators-wasm/Cargo.toml": '[package]\nname = "indicators-wasm"\n[dependencies]\nengine = { path = "../engine" }\n',
             "crates/indicators-wasm/src/lib.rs": "wasm API",
@@ -65,6 +65,8 @@ class WebWorkflowTest(unittest.TestCase):
             "crates/script-wasm/src/lib.rs": "language service",
             "crates/engine-wasm/Cargo.toml": '[package]\nname = "engine-wasm"\n[dependencies]\nengine = { path = "../engine" }\n',
             "crates/engine-wasm/src/lib.rs": "engine shell",
+            "crates/journal-wasm/Cargo.toml": '[package]\nname = "journal-wasm"\n[dependencies]\nengine = { path = "../engine" }\n',
+            "crates/journal-wasm/src/lib.rs": "journal forensics",
             "crates/engine/Cargo.toml": '[package]\nname = "engine"\n',
             "crates/engine/src/lib.rs": "calculation",
             "scripts/web.py": "builder",
