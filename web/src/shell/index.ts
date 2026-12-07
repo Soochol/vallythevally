@@ -5,10 +5,19 @@ export type ShellCommand = "begin_login" | "shell_info";
 
 export type ShellInvoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>;
 
+export interface ShellInfo {
+  readonly version: string;
+  readonly kisBridgePort: number;
+  readonly kisBridgeTicket: string;
+}
+
 export interface ShellHost {
   readonly __TAURI_INTERNALS__?: unknown;
   readonly __TAURI__?: unknown;
 }
+
+const APP_VAULT_PREFIX = "/app/";
+const BRIDGE_TICKET = /^[A-Za-z0-9._-]{1,256}$/;
 
 declare global {
   interface Window {
@@ -82,4 +91,36 @@ export async function beginDesktopLogin(
 ): Promise<AppLoginHandoff | null> {
   const result = await invokeShellCommand("begin_login", { provider }, host, "로그인을 시작하지 못했습니다");
   return parseAppLoginHandoff(result);
+}
+
+export function parseShellInfo(value: unknown): ShellInfo | null {
+  if (!isRecord(value)) return null;
+  const version = typeof value.version === "string" ? value.version.trim() : "";
+  const port = value.kisBridgePort;
+  const ticket = typeof value.kisBridgeTicket === "string" ? value.kisBridgeTicket.trim() : "";
+  if (version === "" || typeof port !== "number" || !Number.isSafeInteger(port) || port < 1 || port > 65535 || !BRIDGE_TICKET.test(ticket)) {
+    return null;
+  }
+  return { version, kisBridgePort: port, kisBridgeTicket: ticket };
+}
+
+export async function readShellInfo(host: ShellHost | null = defaultHost()): Promise<ShellInfo | null> {
+  if (!isDesktopApp(host)) return null;
+  try {
+    return parseShellInfo(await invokeShellCommand("shell_info", undefined, host));
+  } catch {
+    return null;
+  }
+}
+
+export function resolveVaultUrl(rawUrl: string, host: ShellHost | null = defaultHost()): string {
+  if (!isDesktopApp(host)) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.pathname.startsWith(APP_VAULT_PREFIX)) return parsed.toString();
+    parsed.pathname = `/app${parsed.pathname.startsWith("/") ? parsed.pathname : `/${parsed.pathname}`}`;
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
 }

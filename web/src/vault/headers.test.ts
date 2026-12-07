@@ -2,7 +2,12 @@ import { describe, expect, test } from "vitest";
 import CADDYFILE from "../../../deploy/multiuser/Caddyfile?raw";
 import MULTIUSER_INSTALL from "../../../deploy/multiuser-install?raw";
 import PUBLIC_POLICY from "../../../crates/server/src/public/csp.txt?raw";
-import { appContentSecurityPolicy, vaultContentSecurityPolicy, vaultWorkerContentSecurityPolicy } from "./headers";
+import {
+  APP_LOOPBACK_CONNECT_SOURCES,
+  appContentSecurityPolicy,
+  vaultContentSecurityPolicy,
+  vaultWorkerContentSecurityPolicy,
+} from "./headers";
 
 function blockOf(label: string): string {
   const start = CADDYFILE.indexOf(`\n${label} {`);
@@ -13,30 +18,73 @@ function headerIn(label: string, name: string): string[] {
   return [...blockOf(label).matchAll(new RegExp(`header ${name} "([^"]*)"`, "g"))].map((match) => match[1]!);
 }
 
+function directiveMap(policy: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const raw of policy.split(";")) {
+    const part = raw.trim();
+    if (part === "") continue;
+    const space = part.indexOf(" ");
+    map.set(part.slice(0, space), part.slice(space + 1));
+  }
+  return map;
+}
+
 describe("운영 원본 헤더", () => {
-  test("직결 금고 CSP에는 게이트웨이 출처가 없고, 옛 모드 금고 CSP에는 게이트웨이 출처가 있다", () => {
-    const directPolicy = vaultContentSecurityPolicy("https://tikk.trading", null);
-    const gatewayPolicy = vaultContentSecurityPolicy("https://tikk.trading", "https://gw.tikk.trading");
-    expect(directPolicy).not.toContain("gw.tikk.trading");
-    expect(gatewayPolicy).toContain("https://gw.tikk.trading");
+  test("금고 문서·워커 × 웹·앱 네 변형 CSP가 Caddyfile과 바이트로 일치하고 웹 변형에는 127.0.0.1이 없다", () => {
+    const directWeb = vaultContentSecurityPolicy("https://tikk.trading", null, undefined, "web");
+    const directApp = vaultContentSecurityPolicy("https://tikk.trading", null, undefined, "app");
+    const gatewayWeb = vaultContentSecurityPolicy("https://tikk.trading", "https://gw.tikk.trading", undefined, "web");
+    const workerWeb = vaultWorkerContentSecurityPolicy("https://tikk.trading", undefined, "web");
+    const workerApp = vaultWorkerContentSecurityPolicy("https://tikk.trading", undefined, "app");
 
-    expect(headerIn("(vault-csp-direct)", "Content-Security-Policy")).toEqual([directPolicy]);
-    expect(headerIn("(vault-csp-gateway)", "Content-Security-Policy")).toEqual([gatewayPolicy]);
+    expect(directWeb).not.toContain("gw.tikk.trading");
+    expect(directWeb).not.toContain("127.0.0.1");
+    expect(gatewayWeb).toContain("https://gw.tikk.trading");
+    expect(gatewayWeb).not.toContain("127.0.0.1");
+    expect(workerWeb).not.toContain("127.0.0.1");
+    expect(directApp).toContain(APP_LOOPBACK_CONNECT_SOURCES);
+    expect(workerApp).toContain(APP_LOOPBACK_CONNECT_SOURCES);
 
+    const webDocMap = directiveMap(directWeb);
+    const appDocMap = directiveMap(directApp);
+    expect([...appDocMap.keys()]).toEqual([...webDocMap.keys()]);
+    for (const [key, value] of webDocMap) {
+      if (key === "connect-src") expect(appDocMap.get(key)).toBe(`${value} ${APP_LOOPBACK_CONNECT_SOURCES}`);
+      else expect(appDocMap.get(key)).toBe(value);
+    }
+
+    const webWorkerMap = directiveMap(workerWeb);
+    const appWorkerMap = directiveMap(workerApp);
+    expect([...appWorkerMap.keys()]).toEqual([...webWorkerMap.keys()]);
+    for (const [key, value] of webWorkerMap) {
+      if (key === "connect-src") expect(appWorkerMap.get(key)).toBe(`${value} ${APP_LOOPBACK_CONNECT_SOURCES}`);
+      else expect(appWorkerMap.get(key)).toBe(value);
+    }
+
+    expect(headerIn("(vault-csp-direct)", "Content-Security-Policy")).toEqual([directWeb]);
+    expect(headerIn("(vault-csp-direct-app)", "Content-Security-Policy")).toEqual([directApp]);
+    expect(headerIn("(vault-csp-gateway)", "Content-Security-Policy")).toEqual([gatewayWeb]);
+    expect(headerIn("(vault-worker-csp-app)", "Content-Security-Policy")).toEqual([workerApp]);
+
+    const vaultBlock = blockOf("vault.tikk.trading");
     const workerPolicies = headerIn("vault.tikk.trading", "Content-Security-Policy");
-    expect(workerPolicies).toEqual([vaultWorkerContentSecurityPolicy("https://tikk.trading")]);
-    const workerPolicy = workerPolicies[0]!;
-    expect(directPolicy).toContain("style-src 'self';");
-    expect(directPolicy).not.toContain("'unsafe-inline'");
-    expect(directPolicy).toContain("script-src 'self' 'wasm-unsafe-eval';");
-    expect(directPolicy).toContain("worker-src 'self';");
-    expect(directPolicy).toContain("https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org;");
-    expect(workerPolicy).toContain("connect-src https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org");
-    expect(workerPolicy).not.toContain("'unsafe-eval'");
-    expect(blockOf("vault.tikk.trading")).toContain("import /opt/tikk/web/vault-csp.caddy");
-    expect(headerIn("vault.tikk.trading", "Origin-Agent-Cluster")).toEqual(["?1"]);
+    expect(workerPolicies).toEqual([workerWeb]);
+    expect(directWeb).toContain("style-src 'self';");
+    expect(directWeb).not.toContain("'unsafe-inline'");
+    expect(directWeb).toContain("script-src 'self' 'wasm-unsafe-eval';");
+    expect(directWeb).toContain("worker-src 'self';");
+    expect(directWeb).toContain("https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org;");
+    expect(workerWeb).toContain("connect-src https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org");
+    expect(workerWeb).not.toContain("'unsafe-eval'");
+    expect(vaultBlock).toContain("import /opt/tikk/web/vault-csp.caddy");
+    expect(vaultBlock).toContain("handle_path /app/*");
+    expect(vaultBlock).toContain('header Cache-Control "private"');
+    expect(vaultBlock).toContain("import vault-csp-direct-app");
+    expect(vaultBlock).toContain("import vault-worker-csp-app");
+    expect(headerIn("vault.tikk.trading", "Origin-Agent-Cluster")).toEqual(["?1", "?1"]);
     expect(MULTIUSER_INSTALL).toContain("import vault-csp-direct");
     expect(MULTIUSER_INSTALL).toContain("import vault-csp-gateway");
+    expect(MULTIUSER_INSTALL).toContain("vault-app-direct");
   });
 
   test("앱 화면 CSP는 공개 서버 정책(WASM 허용)에 실시간·게이트웨이·금고 출처만 더하고 Trusted Types를 요구하지 않는다", () => {
@@ -55,5 +103,6 @@ describe("운영 원본 헤더", () => {
     expect(app).toMatch(/handle \/internal\/\* \{\n\t\trespond 404/);
     expect(app).toMatch(/handle \/vault\.html \{\n\t\trespond 404/);
     expect(app).toMatch(/handle \/vault-csp\.caddy \{\n\t\trespond 404/);
+    expect(app).toMatch(/handle \/vault-app-direct \{\n\t\trespond 404/);
   });
 });

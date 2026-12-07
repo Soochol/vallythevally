@@ -2,7 +2,8 @@ import { describe, expect, test, vi } from "vitest";
 import { ApiRequestError } from "../api/http";
 import { findForbiddenPublicCopy } from "../lib/publicCopy";
 import { APP_LOGIN_FINISH_PATH, finishAppLogin } from "../public-mode/session";
-import { beginDesktopLogin, invokeShellCommand, isDesktopApp, parseAppLoginHandoff, readShellInvoke } from "./index";
+import { vaultLocation } from "../vault-client/config";
+import { beginDesktopLogin, invokeShellCommand, isDesktopApp, parseAppLoginHandoff, parseShellInfo, readShellInfo, readShellInvoke, resolveVaultUrl } from "./index";
 
 describe("앱 안 판별", () => {
   test("window.__TAURI_INTERNALS__가 객체일 때만 데스크톱 앱으로 본다", () => {
@@ -113,5 +114,43 @@ describe("데스크톱 로그인 넘겨주기", () => {
 
     const plainFailFetch = (async () => new Response("error", { status: 500 })) as typeof fetch;
     await expect(finishAppLogin({ code: "bad", verifier: "bad" }, plainFailFetch)).rejects.toBeInstanceOf(ApiRequestError);
+  });
+});
+
+describe("껍데기 정보와 앱 전용 금고 경로", () => {
+  test("shell_info 응답을 경계에서 파싱하고 브라우저에서는 null을 돌려준다", async () => {
+    expect(parseShellInfo({ version: "0.1.0", kisBridgePort: 41234, kisBridgeTicket: "ticket_abc-1" })).toEqual({
+      version: "0.1.0",
+      kisBridgePort: 41234,
+      kisBridgeTicket: "ticket_abc-1",
+    });
+    expect(parseShellInfo({ version: "", kisBridgePort: 41234, kisBridgeTicket: "t" })).toBeNull();
+    expect(parseShellInfo({ version: "0.1.0", kisBridgePort: 0, kisBridgeTicket: "t" })).toBeNull();
+    expect(parseShellInfo({ version: "0.1.0", kisBridgePort: 41234, kisBridgeTicket: "bad ticket" })).toBeNull();
+
+    expect(await readShellInfo({})).toBeNull();
+    const host = {
+      __TAURI_INTERNALS__: {
+        invoke: vi.fn(async () => ({ version: "0.1.0", kisBridgePort: 45555, kisBridgeTicket: "T-123" })),
+      },
+    };
+    expect(await readShellInfo(host)).toEqual({ version: "0.1.0", kisBridgePort: 45555, kisBridgeTicket: "T-123" });
+    expect(host.__TAURI_INTERNALS__.invoke).toHaveBeenCalledWith("shell_info", undefined);
+  });
+
+  test("앱 안에서는 금고 경로 앞에 /app을 붙이고 브라우저에서는 그대로 둔다", () => {
+    const appHost = { __TAURI_INTERNALS__: {} };
+    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html", {})).toBe("https://vault.tikk.trading/vault.html");
+    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html", appHost)).toBe("https://vault.tikk.trading/app/vault.html");
+    expect(resolveVaultUrl("https://vault.tikk.trading/vault.html?mode=manage", appHost)).toBe("https://vault.tikk.trading/app/vault.html?mode=manage");
+    expect(resolveVaultUrl("https://vault.tikk.trading/app/vault.html", appHost)).toBe("https://vault.tikk.trading/app/vault.html");
+    expect(vaultLocation("https://vault.tikk.trading/vault.html", {})).toEqual({
+      url: "https://vault.tikk.trading/vault.html",
+      origin: "https://vault.tikk.trading",
+    });
+    expect(vaultLocation("https://vault.tikk.trading/vault.html", appHost)).toEqual({
+      url: "https://vault.tikk.trading/app/vault.html",
+      origin: "https://vault.tikk.trading",
+    });
   });
 });

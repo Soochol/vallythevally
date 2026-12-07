@@ -53,7 +53,7 @@ class Rig {
     },
   };
 
-  make(): KeyOwnerCoordinator {
+  make(place?: "web" | "app"): KeyOwnerCoordinator {
     const coordinator = new KeyOwnerCoordinator(
       {
         fetch: async (input, init) => {
@@ -74,6 +74,7 @@ class Rig {
         storage: { getItem: (key) => this.storage.get(key) ?? null, setItem: (key, value) => void this.storage.set(key, value) },
         randomBytes: (length) => new Uint8Array(length).fill(0xab),
         channel: this.channel,
+        ...(place ? { place } : {}),
       },
       { command: (command) => this.commands.push(command) },
       (id, owner, detail) => this.reports.push([id, owner, detail]),
@@ -475,6 +476,18 @@ describe("F95 다른 곳이 쥔 키만 있는 브라우저의 장부 읽기", ()
     await rig.advance(KEY_OWNER_BEAT_MS);
     expect(rig.paths()).toEqual(["beat"]);
     expect(rig.orderReads).toBe(read);
+  });
+
+  test("데스크톱 앱 자리(place=app)는 서명 입력과 claim 본문 모두 app으로 보낸다", async () => {
+    const rig = new Rig();
+    const owner = rig.make("app");
+    owner.start();
+    await rig.grantLock();
+    owner.engineState("ready");
+    owner.keys([LISTING]);
+    await flush();
+    expect(rig.signed[0]).toBe(claimSigningInput("kiwoom", "0".repeat(64), "app", "ab".repeat(16), false, 1_000));
+    expect(rig.calls[0]!.body).toMatchObject({ place: "app", takeover: false });
   });
 
   test("다른 곳이 쥔 키가 목록에서 빠지면 읽기를 멈춘다", async () => {

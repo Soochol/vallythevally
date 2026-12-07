@@ -7,6 +7,7 @@ import type { SignedOrderResolution } from "../api/generated/contract/SignedOrde
 import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwitch";
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
 import { isBroker, isBrokerAccount } from "./brokerKeys";
+import { parseKisBridgeConfig } from "./engine/kisBridge";
 import type { EngineAccountQuery, EngineAccountTarget } from "./engine/types";
 
 export type VaultBroker = Broker;
@@ -15,6 +16,8 @@ export type VaultViewMode = "list" | "keys" | "sync";
 
 export type VaultMode = "direct" | "gateway";
 
+export type EnginePlace = "web" | "app";
+
 export type DirectVaultCommand =
   | { readonly type: "disconnect"; readonly id: number }
   | { readonly type: "lock"; readonly id: number }
@@ -22,7 +25,8 @@ export type DirectVaultCommand =
   | { readonly type: "view"; readonly id: number; readonly view: VaultViewMode; readonly broker?: VaultBroker }
   | { readonly type: "sync_seal"; readonly id: number; readonly version: number }
   | { readonly type: "sync_open"; readonly id: number; readonly blob: VaultBlob }
-  | { readonly type: "engine_hello"; readonly id: number; readonly version: number; readonly claimFirst?: boolean; readonly measure?: boolean }
+  | { readonly type: "engine_hello"; readonly id: number; readonly version: number; readonly claimFirst?: boolean; readonly measure?: boolean; readonly place?: EnginePlace }
+  | { readonly type: "shell_bridge"; readonly id: number; readonly port: number; readonly ticket: string }
   | { readonly type: "public_ip"; readonly id: number };
 
 export type GatewayOnlyCommand =
@@ -53,7 +57,7 @@ export interface EngineKeyListing {
   readonly disabled?: boolean;
 }
 
-export const DIRECT_VAULT_COMMANDS: readonly DirectVaultCommand["type"][] = ["disconnect", "lock", "status", "view", "sync_seal", "sync_open", "engine_hello", "public_ip"];
+export const DIRECT_VAULT_COMMANDS: readonly DirectVaultCommand["type"][] = ["disconnect", "lock", "status", "view", "sync_seal", "sync_open", "engine_hello", "shell_bridge", "public_ip"];
 export const VAULT_COMMANDS: readonly VaultCommand["type"][] = ["connect", "lease", ...DIRECT_VAULT_COMMANDS];
 export const MAX_SYNC_CIPHERTEXT_CHARS = 12 * 1024;
 
@@ -228,7 +232,7 @@ export function parseCommand(data: unknown, mode: "direct"): DirectVaultCommand 
 export function parseCommand(data: unknown, mode?: "gateway"): VaultCommand | { readonly type: "unknown"; readonly id: number } | null;
 export function parseCommand(data: unknown, mode: VaultMode = "gateway"): VaultCommand | { readonly type: "unknown"; readonly id: number } | null {
   if (typeof data !== "object" || data === null) return null;
-  const { type, id, ticket, expiresAt, orderAllowed, version, claimFirst, measure, blob, view, broker } = data as {
+  const { type, id, ticket, expiresAt, orderAllowed, version, claimFirst, measure, place, port, blob, view, broker } = data as {
     type?: unknown;
     id?: unknown;
     ticket?: unknown;
@@ -237,6 +241,8 @@ export function parseCommand(data: unknown, mode: VaultMode = "gateway"): VaultC
     version?: unknown;
     claimFirst?: unknown;
     measure?: unknown;
+    place?: unknown;
+    port?: unknown;
     blob?: unknown;
     view?: unknown;
     broker?: unknown;
@@ -257,14 +263,26 @@ export function parseCommand(data: unknown, mode: VaultMode = "gateway"): VaultC
   if (type === "sync_seal") return Number.isSafeInteger(version) && (version as number) >= 1 ? { type, id, version: version as number } : { type: "unknown", id };
   if (type === "sync_open") return isBlob(blob) ? { type, id, blob } : { type: "unknown", id };
   if (type === "engine_hello") {
-    if (!Number.isSafeInteger(version) || (claimFirst !== undefined && typeof claimFirst !== "boolean") || (measure !== undefined && typeof measure !== "boolean")) return { type: "unknown", id };
+    if (
+      !Number.isSafeInteger(version) ||
+      (claimFirst !== undefined && typeof claimFirst !== "boolean") ||
+      (measure !== undefined && typeof measure !== "boolean") ||
+      (place !== undefined && place !== "web" && place !== "app")
+    ) {
+      return { type: "unknown", id };
+    }
     return {
       type,
       id,
       version: version as number,
       ...(claimFirst === true ? { claimFirst } : {}),
       ...(measure === true ? { measure } : {}),
+      ...(place === "app" ? { place } : {}),
     };
+  }
+  if (type === "shell_bridge") {
+    const parsed = parseKisBridgeConfig({ port, ticket });
+    return parsed ? { type, id, port: parsed.port, ticket: parsed.ticket } : { type: "unknown", id };
   }
   if (type === "disconnect" || type === "lock" || type === "status" || type === "public_ip") return { type, id };
   return { type: "unknown", id };

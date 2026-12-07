@@ -1,8 +1,9 @@
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
-import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type VaultFailure } from "../protocol";
+import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type VaultFailure } from "../protocol";
 import { MarketBatcher, type BatcherDeps, type BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
 import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineKeySource, type EngineWorkerKey } from "./keys";
+import { parseKisBridgeConfig, type KisBridgeConfig } from "./kisBridge";
 import { encodeMarketBatch } from "./marketWire";
 import type { OrderAudit } from "./orderAudit";
 import { OrderDesk, type OrderTarget } from "./orderDesk";
@@ -28,6 +29,7 @@ export interface AppPort {
 
 export interface RunningEngine {
   command(command: EngineCommandWire): void;
+  setKisBridge?(bridge: KisBridgeConfig | null): void;
   dispose(): void;
 }
 
@@ -40,6 +42,7 @@ export interface EngineStartHooks {
   readonly epochNow: () => number;
   readonly beforeOrderSend: (key: string) => Promise<boolean>;
   readonly onOrderSend: (key: string, atMs: number) => void;
+  readonly kisBridge?: KisBridgeConfig | null;
 }
 
 export type VaultSignal = "changed" | "lock";
@@ -128,6 +131,8 @@ export class EngineService {
   private readonly batcher: MarketBatcher;
   private endpoints: EngineEndpoints | null = null;
   private auditOrigin: string | null = null;
+  private kisBridge: KisBridgeConfig | null = null;
+  private orderOrigin: EnginePlace = "web";
   private ownership: Promise<boolean> | null = null;
   private storePromise: Promise<WorkerStore> | null = null;
   private orderDesk: OrderDesk<PortTarget> | null = null;
@@ -152,7 +157,19 @@ export class EngineService {
     switch (message.type) {
       case "attach_app":
         if (!appPort) return;
-        return this.attachApp(control, appPort, message.endpoints, message.auditOrigin, message.claimFirst === true, message.measure === true, message.tabLock);
+        return this.attachApp(
+          control,
+          appPort,
+          message.endpoints,
+          message.auditOrigin,
+          message.claimFirst === true,
+          message.measure === true,
+          message.place,
+          message.kisBridge,
+          message.tabLock,
+        );
+      case "shell_bridge":
+        return this.applyKisBridge(message.bridge);
       case "module":
         return this.load(message.bytes, control);
       case "module_failed":
@@ -204,7 +221,7 @@ export class EngineService {
     const run = this.reloadChain.then(async () => {
       if (this.locked || this.stage.name !== "running") return;
       const store = await this.openStore();
-      const { workerKeys, listing, appOnlyAccounts } = await engineKeySet(store);
+      const { workerKeys, listing, appOnlyAccounts } = await engineKeySet(store, this.kisBridge !== null);
       if (this.locked || this.stage.name !== "running") return;
       this.heldKeys.clear();
       for (const key of workerKeys) this.heldKeys.set(key.id, key);
@@ -253,6 +270,16 @@ export class EngineService {
     });
   }
 
+  private applyKisBridge(raw: KisBridgeConfig): void {
+    const parsed = parseKisBridgeConfig(raw);
+    if (parsed === null) return;
+    const same = this.kisBridge !== null && this.kisBridge.port === parsed.port && this.kisBridge.ticket === parsed.ticket && this.kisBridge.env === parsed.env;
+    this.kisBridge = parsed;
+    if (this.stage.name !== "running" || same) return;
+    this.stage.engine.setKisBridge?.(parsed);
+    void this.reloadKeys(true);
+  }
+
   private async attachApp(
     control: ControlPort,
     appPort: AppPort,
@@ -260,11 +287,18 @@ export class EngineService {
     auditOrigin: string,
     claimFirst: boolean,
     measure: boolean,
+    place: EnginePlace | undefined,
+    kisBridge: KisBridgeConfig | undefined,
     tabLock: string | undefined,
   ): Promise<void> {
     this.ensureAppPort(appPort, measure);
     this.endpoints ??= endpoints;
     this.auditOrigin ??= auditOrigin;
+    if (place === "app") {
+      this.orderOrigin = "app";
+      this.orderDesk?.setOrigin("app");
+    }
+    if (kisBridge !== undefined) this.applyKisBridge(kisBridge);
     this.watchAppPort(appPort, tabLock);
     if (claimFirst && !this.claimFirst) {
       this.claimFirst = true;
@@ -350,6 +384,7 @@ export class EngineService {
       epochNow: () => this.epochNow(),
       beforeOrderSend: (key) => this.orderDesk?.markSendStarted(key) ?? Promise.resolve(false),
       onOrderSend: (key, atMs) => this.orderDesk?.noteOrderSend(key, atMs),
+      kisBridge: this.kisBridge,
     };
     const [started, opened] = await Promise.allSettled([this.deps.startEngine(bytes, this.endpoints, (event, timing) => this.engineEvent(event, timing), hooks), this.openStore()]);
     this.loadInFlight = false;
@@ -386,6 +421,7 @@ export class EngineService {
       clearTimer: this.deps.clearTimer,
       measure: () => this.isMeasuring(),
       epochNow: () => this.epochNow(),
+      origin: this.orderOrigin,
     });
     this.stage = { name: "running", engine };
     for (const waiter of waitingApps) {
