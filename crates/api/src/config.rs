@@ -138,6 +138,7 @@ pub struct ApiConfig {
     pub vault_origin: Option<String>,
     pub internal_token: Option<Secret>,
     pub catalog_editors: HashSet<AccountId>,
+    pub operators: HashSet<AccountId>,
     pub catalog_token: Option<Secret>,
     pub accumulate: crate::settings::ScheduledRuns,
     pub gateway_tickets: GatewayTickets,
@@ -152,17 +153,17 @@ pub fn parse_internal_token(value: &str) -> Result<Secret, ConfigError> {
     Ok(Secret::new(value))
 }
 
-pub fn parse_catalog_editors(value: &str) -> Result<HashSet<AccountId>, ConfigError> {
+pub fn parse_account_list(name: &str, value: &str) -> Result<HashSet<AccountId>, ConfigError> {
     if value.trim().is_empty() {
         return Ok(HashSet::new());
     }
-    let mut editors = HashSet::new();
+    let mut accounts = HashSet::new();
     for entry in value.split(',') {
         let trimmed = entry.trim();
-        let account = AccountId::from_base64url(trimmed).map_err(|_| ConfigError(format!("TIKK_API_CATALOG_EDITORS의 계정 ID 형식이 맞지 않습니다: {trimmed}")))?;
-        editors.insert(account);
+        let account = AccountId::from_base64url(trimmed).map_err(|_| ConfigError(format!("{name}의 계정 ID 형식이 맞지 않습니다: {trimmed}")))?;
+        accounts.insert(account);
     }
-    Ok(editors)
+    Ok(accounts)
 }
 
 pub fn parse_vault_origin(value: &str) -> Result<String, ConfigError> {

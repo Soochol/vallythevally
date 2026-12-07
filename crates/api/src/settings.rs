@@ -104,8 +104,9 @@ impl Settings {
         {
             return Err(ConfigError("TIKK_API_CATALOG_TOKEN은 TIKK_API_INTERNAL_TOKEN과 다른 값이어야 합니다".into()));
         }
-        let catalog_editors = get("TIKK_API_CATALOG_EDITORS")
-            .map_or_else(|| Ok(std::collections::HashSet::new()), |value| crate::config::parse_catalog_editors(value))?;
+        let account_list = |name: &str| get(name).map_or_else(|| Ok(std::collections::HashSet::new()), |value| crate::config::parse_account_list(name, value));
+        let catalog_editors = account_list("TIKK_API_CATALOG_EDITORS")?;
+        let operators = account_list("TIKK_API_OPERATORS")?;
         let scheduled_runs = match get("TIKK_API_ACCUMULATE").map(String::as_str) {
             None | Some("off") => ScheduledRuns::Off,
             Some("on") => ScheduledRuns::On,
@@ -126,6 +127,7 @@ impl Settings {
             internal_token,
             vault_origin: get("TIKK_API_VAULT_ORIGIN").map(|value| crate::config::parse_vault_origin(value)).transpose()?,
             catalog_editors,
+            operators,
             catalog_token,
             accumulate: scheduled_runs,
             gateway_tickets,

@@ -15,6 +15,8 @@ pub const BACKTEST_RUN_BURST: i64 = 8;
 pub const BACKTEST_SWEEPS_PER_MINUTE: i64 = 4;
 pub const BACKTEST_SWEEP_BURST: i64 = 2;
 const BACKTEST_RUN_PATHS: [&str; 4] = ["/api/backtest/run", "/api/backtest/verdict", "/api/backtest/candidates", "/api/backtest/trace"];
+pub const OPS_READS_PER_SEC: i64 = 2;
+pub const OPS_READ_BURST: i64 = 10;
 pub const PRUNE_ABOVE_BUCKETS: usize = 10_000;
 const TOKEN: i64 = 60_000;
 pub const OPERATOR_SYMBOL_READS: [&str; 10] = ["day-summary", "fundamentals", "order-book", "trades", "trades/older", "program-trades", "program-series", "investor-net-shares", "investor-days", "foreign-holdings"];
@@ -26,6 +28,7 @@ pub enum ReadClass {
     PatternSearch,
     Backtest,
     BacktestSweep,
+    Ops,
 }
 
 impl ReadClass {
@@ -51,6 +54,7 @@ impl ReadClass {
             ReadClass::PatternSearch => (PATTERN_SEARCHES_PER_MIN, PATTERN_SEARCH_BURST),
             ReadClass::Backtest => (BACKTEST_RUNS_PER_MINUTE, BACKTEST_RUN_BURST),
             ReadClass::BacktestSweep => (BACKTEST_SWEEPS_PER_MINUTE, BACKTEST_SWEEP_BURST),
+            ReadClass::Ops => (OPS_READS_PER_SEC * 60, OPS_READ_BURST),
         }
     }
 }

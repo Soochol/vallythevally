@@ -47,8 +47,12 @@ impl AppState {
         self.config.cells
     }
 
+    pub(crate) fn roles(&self) -> crate::roles::Roles<'_> {
+        crate::roles::Roles { operators: &self.config.operators, catalog_editors: &self.config.catalog_editors }
+    }
+
     pub(crate) fn is_catalog_editor(&self, account: contract::ticket::AccountId) -> bool {
-        self.config.catalog_editors.contains(&account)
+        self.roles().is_catalog_editor(account)
     }
 
     pub(crate) fn catalog_token(&self) -> Option<&Secret> {
@@ -140,6 +144,7 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         .merge(crate::vault_blob::routes())
         .merge(crate::heatmap_catalog::routes())
         .merge(crate::script_assist::routes())
+        .merge(crate::ops::routes(state.clone()))
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
         .layer(axum::middleware::map_response(no_store))
@@ -174,15 +179,20 @@ async fn signed_in(State(state): Shared, request: axum::extract::Request, next: 
     }
 }
 
-fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i64) -> Response {
-    let retry_at = (retry_at_ms + 999).div_euclid(1000);
+pub(crate) fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i64) -> Response {
     let message = match class {
         crate::read_limit::ReadClass::Operator => "시세 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
         crate::read_limit::ReadClass::Shared => "공용 자료 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
         crate::read_limit::ReadClass::Backtest => "백테스트 실행이 너무 잦습니다. 잠시 뒤 다시 실행하세요",
         crate::read_limit::ReadClass::BacktestSweep => "민감도 스윕 실행이 너무 잦습니다. 잠시 뒤 다시 실행하세요",
         crate::read_limit::ReadClass::PatternSearch => "유사 패턴 검색이 너무 잦습니다. 잠시 뒤 다시 검색하세요",
+        crate::read_limit::ReadClass::Ops => "운영 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
     };
+    retry_later(StatusCode::TOO_MANY_REQUESTS, message, now_ms, retry_at_ms)
+}
+
+pub(crate) fn retry_later(status: StatusCode, message: &str, now_ms: i64, retry_at_ms: i64) -> Response {
+    let retry_at = (retry_at_ms + 999).div_euclid(1000);
     let body = server::api::ApiError {
         error: server::api::ApiErrorBody {
             code: server::api::ApiErrorCode::KiwoomUnavailable,
@@ -193,7 +203,7 @@ fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i
             link_closure: server::api::LinkClosure::NotClosed,
         },
     };
-    let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    let mut response = (status, Json(body)).into_response();
     let wait = (retry_at - now_ms.div_euclid(1000)).max(1);
     if let Ok(value) = HeaderValue::from_str(&wait.to_string()) {
         response.headers_mut().insert(RETRY_AFTER, value);
@@ -497,12 +507,14 @@ async fn connector_session(State(state): Shared, headers: HeaderMap) -> Result<R
 }
 
 fn view(state: &AppState, record: &SessionRecord) -> SessionView {
+    let roles = state.roles().roles_of(record.account);
     SessionView {
         account: record.account,
         provider: record.provider,
         created_at: record.created_at,
         device_key_bound: record.device_key.is_some(),
-        catalog_editor: state.config.catalog_editors.contains(&record.account),
+        catalog_editor: roles.contains(&contract::ops::Role::CatalogEditor),
+        roles,
         nickname: record.profile.nickname.clone(),
         email: record.profile.email.clone(),
     }
