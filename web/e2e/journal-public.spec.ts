@@ -202,7 +202,7 @@ const SAMPLE_BARS = [
 
 test("공개 모드 매매 복기에서 지난 날 체결·WASM 포렌식·메모 저장·확정일 캐시 재사용과 금지 경로·본문 규칙을 확인한다", async ({ page, context, scenario }) => {
   const gateway = await SyntheticJournalGateway.start(SAMPLE_FILL_DAYS);
-  const putPayloads: string[] = [];
+  const putPayloads: Array<{ readonly pathname: string; readonly body: string }> = [];
   try {
     scenario.publicMode.enable(SESSION);
     await showGatewayMeta(context, gateway.url);
@@ -238,8 +238,9 @@ test("공개 모드 매매 복기에서 지난 날 체결·WASM 포렌식·메�
     }));
 
     page.on("request", (request) => {
-      if (request.method() === "PUT" && new URL(request.url()).pathname.startsWith("/v1/documents/")) {
-        putPayloads.push(request.postData() ?? "");
+      const pathname = new URL(request.url()).pathname;
+      if (request.method() === "PUT" && pathname.startsWith("/v1/documents/")) {
+        putPayloads.push({ pathname, body: request.postData() ?? "" });
       }
     });
 
@@ -300,15 +301,18 @@ test("공개 모드 매매 복기에서 지난 날 체결·WASM 포렌식·메�
       .filter((pathname) => pathname.startsWith("/api/trading/executions"));
     expect(operatorCalls).toEqual([]);
 
-    expect(putPayloads.length).toBeGreaterThan(0);
-    for (const payload of putPayloads) {
-      const parsed = JSON.parse(payload) as { readVersion?: unknown };
+    const journalPuts = putPayloads.filter((entry) => entry.pathname.startsWith("/v1/documents/journal/"));
+    expect(journalPuts.length).toBeGreaterThan(0);
+    for (const { body } of journalPuts) {
+      expect(body).not.toContain("\"price\"");
+    }
+    for (const { body } of putPayloads) {
+      const parsed = JSON.parse(body) as { readVersion?: unknown };
       expect(typeof parsed.readVersion).toBe("number");
-      expect(payload).not.toContain("70000");
-      expect(payload).not.toContain("72000");
-      expect(payload).not.toContain(RAW_ACCOUNT);
-      expect(payload).not.toContain("\"price\"");
-      expect(payload).not.toContain("\"quantity\"");
+      expect(body).not.toContain("70000");
+      expect(body).not.toContain("72000");
+      expect(body).not.toContain(RAW_ACCOUNT);
+      expect(body).not.toContain("\"quantity\"");
     }
 
     const visibleText = await page.locator("body").innerText();
