@@ -186,6 +186,7 @@ impl Engine {
     }
 
     fn leave_phase(&mut self, id: KeyId, out: &mut Vec<Output>) {
+        self.revoke_pending(id);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         match &entry.phase {
             KeyPhase::Parked(_) | KeyPhase::Backoff { .. } => {}
@@ -271,7 +272,6 @@ impl Engine {
 
     pub(super) fn remove_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         if self.keys.contains_key(&id) {
-            self.revoke_pending(id);
             self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);
             self.keys.remove(&id);
         }

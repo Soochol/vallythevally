@@ -613,6 +613,59 @@ describe("교차 실행에서 찾은 데스크 결함", () => {
     expect(syncedKeys()).toEqual([KEY]);
   });
 
+  test.each([
+    ["다시 연 장부 읽기보다 중복 응답이 먼저 오면", "intent"],
+    ["다시 연 장부 읽기가 중복 응답보다 먼저 끝나면", "ledger"],
+  ] as const)("F108 잠금 전부터 열려 있던 키는 %s 엔진 동기화 목록에서 빠지지 않는다", async (_name, first) => {
+    const r = await opened();
+    r.server.open(KEY, PLACE, "web");
+    r.desk.heard(r.server.version);
+    await flush();
+    r.desk.onEvent({ type: "order_manual", key: KEY });
+    const intentHeld = gate();
+    r.server.intentGate = intentHeld.promise;
+    const placing = r.desk.place(r.port, 1, signed());
+    await flush();
+    r.desk.lock();
+    r.sent.length = 0;
+    const ledgerHeld = gate();
+    r.server.ledgerGate = ledgerHeld.promise;
+    r.desk.open();
+    await flush();
+    const syncs = () => r.sent.flatMap((command) => (command.type === "sync_orders" ? [command.orders.map((order) => order.key)] : []));
+    if (first === "ledger") {
+      ledgerHeld.open();
+      await flush();
+      expect(syncs()).toEqual([[KEY]]);
+      r.sent.length = 0;
+    }
+    intentHeld.open();
+    await placing;
+    await flush();
+    expect(syncs()).toEqual([[KEY]]);
+    ledgerHeld.open();
+  });
+
+  test("F108 데스크가 모르던 키도 중단된 중복 응답이 먼저 오면 빈 목록 없이 한 번에 맞춘다", async () => {
+    const r = await opened();
+    r.server.open(KEY, PLACE, "web");
+    const intentHeld = gate();
+    r.server.intentGate = intentHeld.promise;
+    const placing = r.desk.place(r.port, 1, signed());
+    await flush();
+    r.desk.lock();
+    r.sent.length = 0;
+    const ledgerHeld = gate();
+    r.server.ledgerGate = ledgerHeld.promise;
+    r.desk.open();
+    await flush();
+    intentHeld.open();
+    await placing;
+    await flush();
+    expect(r.sent.flatMap((command) => (command.type === "sync_orders" ? [command.orders.map((order) => order.key)] : []))).toEqual([[KEY]]);
+    ledgerHeld.open();
+  });
+
   test("F91 앞 보고를 기다리는 사이 잠기면 의도를 보내지 않는다", async () => {
     const r = await opened();
     await r.desk.place(r.port, 1, signed());

@@ -45,6 +45,7 @@ interface Flight<TPort extends OrderTarget> {
   readonly accountRef: string;
   readonly deadlineMs: number;
   readonly waiters: Waiter<TPort>[];
+  readonly alreadyOpen: boolean;
   stage: "claimed" | "sent";
   aborted: boolean;
   marked: boolean;
@@ -57,9 +58,11 @@ export const failure = (code: GatewayErrorCode, manualActionRequired = false): G
 
 const NOT_SENT: OrderAuditResult = { result: "refused", code: "not_connected" };
 
-export function auditResultOf(outcome: GatewayOutcome): OrderAuditResult {
+export function auditResultOf(outcome: GatewayOutcome, command: OrderCommand | null): OrderAuditResult {
   if (outcome.status === "ok") return outcome.reply.type === "order_accepted" ? { result: "accepted", orderNo: outcome.reply.orderNo } : { result: "duplicate" };
-  return outcome.error.code === "unknown" ? { result: "unknown" } : { result: "refused", code: outcome.error.code };
+  const { code, manualActionRequired } = outcome.error;
+  const refusedPlace = !manualActionRequired && command?.type === "place";
+  return code === "unknown" && !refusedPlace ? { result: "unknown" } : { result: "refused", code };
 }
 
 export function duplicateOutcomeOf(result: OrderAuditResult | null): GatewayOutcome {
@@ -162,7 +165,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     for (const flight of [...this.flights.values()]) {
       flight.aborted = true;
       this.flights.delete(flight.key);
-      if (flight.stage === "claimed") this.abandoned.add(flight.key);
+      if (flight.stage === "claimed" && !flight.alreadyOpen) this.abandoned.add(flight.key);
       if (flight.marked) this.answerWaiters(flight, failure("unknown", true));
       else if (flight.stage === "sent" && flight.command.type !== "place") this.answerWaiters(flight, failure("unknown"));
       else if (flight.stage === "sent") this.answerWaiters(flight, failure("not_connected"), ORDER_UNSENT_TEXT);
@@ -197,6 +200,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       accountRef: accountRefOfTarget(order.command.target),
       deadlineMs: arrivedMs + SEND_DEADLINE_MS,
       waiters: [{ port, id }],
+      alreadyOpen: this.openRow(key) !== undefined,
       stage: "claimed",
       aborted: false,
       marked: false,
@@ -274,7 +278,11 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditEnd = this.deps.epochNow();
     if (flight.aborted) {
       if (verdict.kind === "recorded" || verdict.kind === "unreachable") this.reporter.report(key, flight.accountRef, NOT_SENT);
-      else if (verdict.ledger !== null) this.applyLedger(verdict.ledger);
+      else {
+        const released = this.abandoned.delete(key);
+        const synced = verdict.ledger !== null && this.applyLedger(verdict.ledger);
+        if (released && !synced) this.syncEngine(false);
+      }
       return;
     }
     switch (verdict.kind) {
@@ -326,14 +334,19 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       if (unsent) this.answerWaiters(flight, failure("not_connected"), ORDER_UNSENT_TEXT);
       else this.answerWaiters(flight, outcome, flight.text);
     }
-    const result = unsent ? NOT_SENT : auditResultOf(outcome);
-    this.reporter.report(key, this.accountOf(key, flight?.command ?? null), result);
+    const command = flight?.command ?? this.openRow(key)?.command ?? null;
+    const result = unsent ? NOT_SENT : auditResultOf(outcome, command);
+    this.reporter.report(key, this.accountOf(key, command), result);
     if (!isManualUnknown(outcome)) return this.setView(key, result.result === "accepted" ? "accepted" : "decided");
     if (!this.views.has(key)) this.setView(key, "probing");
   }
 
+  private openRow(key: string): OrderLedgerSnapshot["open"][number] | undefined {
+    return this.ledger.snapshot?.open.find((row) => row.idempotencyKey === key);
+  }
+
   private accountOf(key: string, command: OrderCommand | null): string {
-    const known = command ?? this.ledger.snapshot?.open.find((row) => row.idempotencyKey === key)?.command ?? null;
+    const known = command ?? this.openRow(key)?.command ?? null;
     return known === null ? "" : accountRefOfTarget(known.target);
   }
 
@@ -352,15 +365,16 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     if (end.ledger !== null) this.applyLedger(end.ledger);
   }
 
-  private applyLedger(snapshot: OrderLedgerSnapshot, announce = false): void {
+  private applyLedger(snapshot: OrderLedgerSnapshot, announce = false): boolean {
     if (!this.ledger.apply(snapshot)) {
       if (announce) this.syncEngine(announce);
-      return;
+      return announce;
     }
     const open = new Set(snapshot.open.map((row) => row.idempotencyKey));
     for (const key of [...this.views.keys()]) if (!open.has(key) && !this.flights.has(key)) this.views.delete(key);
     this.deps.broadcast({ type: "order_ledger", ledger: snapshot });
     this.syncEngine(announce);
+    return true;
   }
 
   private syncEngine(announce: boolean): void {

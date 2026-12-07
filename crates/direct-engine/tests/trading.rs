@@ -237,6 +237,67 @@ fn a_rate_reply_for_a_key_removed_and_added_again_is_not_sent_again_but_an_ackno
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+enum SessionBreak {
+    Relock,
+    Disable,
+    Block,
+    Halt,
+}
+
+impl Rig {
+    fn break_and_restore(&mut self, how: SessionBreak) {
+        let issued = match how {
+            SessionBreak::Relock => return self.reopen(),
+            SessionBreak::Disable => {
+                self.command(Command::SetKeyDisabled { id: key_id(), disabled: true });
+                self.command(Command::SetKeyDisabled { id: key_id(), disabled: false })
+            }
+            SessionBreak::Block => {
+                self.command(Command::TokenRejected { id: key_id() });
+                self.command(Command::RetryKey { id: key_id() })
+            }
+            SessionBreak::Halt => {
+                self.command(Command::IpRejected { id: key_id() });
+                self.command(Command::Reconnect)
+            }
+        };
+        self.reply(calls(&issued)[0].id, answer(TOKEN_BODY));
+        self.send(Input::WsOpened { key: key_id() });
+        self.send(Input::WsFrame { key: key_id(), text: LOGIN_OK.to_owned() });
+        self.send(Input::WsFrame { key: key_id(), text: REG_OK.to_owned() });
+    }
+}
+
+#[test]
+fn an_auth_refusal_of_a_request_from_an_earlier_session_leaves_the_restored_key_alone() {
+    let bad_token = r#"{"return_code":3,"return_msg":"인증에 실패했습니다[8005:Token이 유효하지 않습니다]"}"#;
+    let bad_ip = r#"{"return_code":3,"return_msg":"지정단말기 인증에 실패했습니다[8050:지정단말기 인증실패]"}"#;
+    for how in [SessionBreak::Relock, SessionBreak::Disable, SessionBreak::Block, SessionBreak::Halt] {
+        for (body, code) in [(bad_token, GatewayErrorCode::TokenInvalid), (bad_ip, GatewayErrorCode::AuthBlocked)] {
+            for change_already_sent in [false, true] {
+                let case = format!("{how:?} {code:?} sent={change_already_sent}");
+                let mut rig = Rig::live();
+                let lookup = rig.order("c", cancel("0000123", None));
+                let mut stale = calls(&lookup)[0].id;
+                if change_already_sent {
+                    let sent = rig.reply(stale, answer(&open_page(&[open_row("0000123", 5, 3, "2")])));
+                    stale = calls(&sent)[0].id;
+                }
+                rig.break_and_restore(how);
+                let late = rig.reply(stale, answer(body));
+                assert!(!late.iter().any(|output| matches!(output, Output::WsClose { .. })), "{case}: {late:?}");
+                assert!(!events(&late).iter().any(|event| matches!(event, EngineEvent::Key { .. } | EngineEvent::Session { .. })), "{case}: {late:?}");
+                assert_eq!(results(&late, &idem("c")), vec![refused(code)], "{case}");
+                let placed = rig.order("p", place(1));
+                assert_eq!(calls(&placed).len(), 1, "{case}: {placed:?}");
+                let done = rig.reply(calls(&placed)[0].id, answer(ACK_BODY));
+                assert_eq!(results(&done, &idem("p")), vec![accepted("0000999")], "{case}");
+            }
+        }
+    }
+}
+
 #[test]
 fn an_amend_keeps_reading_pages_until_the_order_turns_up_and_sends_the_new_price_and_quantity() {
     let mut rig = Rig::live();

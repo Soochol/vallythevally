@@ -55,6 +55,7 @@ interface KnownResult {
   readonly view: ClosedView;
   readonly atMs: number;
   readonly replaceable: boolean;
+  readonly shown: boolean;
 }
 
 const knownResults = new Map<string, KnownResult>();
@@ -139,11 +140,12 @@ export const useUnresolvedStore = create<UnresolvedState>((set, get) => {
         return;
       }
       const repeated = held !== undefined && sameView(held.view, view);
-      const replaceable = serverMayReplace(result);
-      if (repeated) knownResults.set(key, { view, atMs: held.atMs, replaceable });
-      else remember(key, { view, atMs: nowMs, replaceable });
+      const shown = repeated && held.shown;
+      const known = { view, atMs: repeated ? held.atMs : nowMs, replaceable: serverMayReplace(result), shown: shown || row?.command.type === "place" };
+      if (repeated) knownResults.set(key, known);
+      else remember(key, known);
       set({ gone: omit(state.gone, [key]) });
-      if (row === undefined || row.command.type !== "place" || (repeated && state.closed[key] !== undefined)) return;
+      if (row === undefined || row.command.type !== "place" || shown) return;
       const by = result.result === "resolved" ? result.by : null;
       set((current) => ({ closed: { ...current.closed, [key]: { row, view, by } } }));
       const previous = expiries.get(key);

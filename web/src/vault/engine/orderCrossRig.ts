@@ -193,6 +193,7 @@ class FakeKiwoom {
   lookupCalls = 0;
   changeLimited = false;
   changeSilent = false;
+  placeAnswer: string | null = null;
   changeHold: Promise<void> | null = null;
   readHold: Promise<void> | null = null;
   private nextNo = 1_000;
@@ -266,6 +267,7 @@ class FakeKiwoom {
     const key = this.keyOfQuantity.get(quantity) ?? null;
     if (key !== null && place) this.placing(key);
     if (key !== null) this.issued.add(key);
+    if (place && this.placeAnswer !== null) return this.answer(signal, 15, this.placeAnswer);
     const roll = this.weather === "calm" ? 0 : this.rng();
     const ack = (order: BrokerOrder) => '{"ord_no":"' + order.orderNo + '","return_code":0,"return_msg":"주문이 완료되었습니다"}';
     if (roll < 0.6) {

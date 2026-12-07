@@ -232,6 +232,28 @@ describe("F118 잠근 뒤 바로 다시 열어도 잠금 전 정정·취소는 T
   });
 });
 
+describe("F117 회귀 키움이 거절한 신규 주문", () => {
+  test("분류에 없는 거절(1511)은 결과 모름이 아니라 거절로 기록하고 다음 신규 주문을 막지 않는다", async () => {
+    const run = new CrossRun(1, deps);
+    runs.push(run);
+    await run.start();
+    run.net.weather = "calm";
+    run.kiwoom.weather = "calm";
+    const placeWith = (commandId: string) => run.tab.orders.place({ account: CROSS_REF, commandId, code: "005930", side: "buy", quantity: 1, price: 70_000, venue: "krx", confirmHighValue: false });
+    run.kiwoom.placeAnswer = '{"return_code":2,"return_msg":"입력 값 오류입니다[1511:필수]"}';
+    const refused = placeWith("f117-refused-0001-pad");
+    await deps.advance(3_000);
+    await refused;
+    await deps.advance(2_000);
+    expect(run.server.rows.get("f117-refused-0001-pad")?.result).toEqual({ result: "refused", code: "unknown" });
+    expect(run.server.snapshot().open).toEqual([]);
+    run.kiwoom.placeAnswer = null;
+    const next = placeWith("f117-next-000001-pad");
+    await deps.advance(3_000);
+    expect((await next).state).toBe("accepted");
+  });
+});
+
 describe("F117 키움 응답을 잃은 정정·취소", () => {
   test.each([
     ["취소", "f117-cancel-0001-pad", cancelWith],

@@ -127,15 +127,19 @@ impl Engine {
                     self.send_read(now_ms, read, out);
                 }
                 Category::AuthBlocked => {
-                    if failure.detail() == Some(CodeKey::Rest(8050)) {
-                        self.reject_ip(now_ms, read.key, out);
-                    } else {
-                        self.block(now_ms, read.key, BlockReason::TokenRejected, out);
+                    if !read.revoked {
+                        if failure.detail() == Some(CodeKey::Rest(8050)) {
+                            self.reject_ip(now_ms, read.key, out);
+                        } else {
+                            self.block(now_ms, read.key, BlockReason::TokenRejected, out);
+                        }
                     }
                     self.read_failed(now_ms, read, GatewayErrorCode::AuthBlocked, out);
                 }
                 Category::TokenInvalid => {
-                    self.block(now_ms, read.key, BlockReason::TokenLost, out);
+                    if !read.revoked {
+                        self.block(now_ms, read.key, BlockReason::TokenLost, out);
+                    }
                     self.read_failed(now_ms, read, GatewayErrorCode::TokenInvalid, out);
                 }
                 category => self.read_failed(now_ms, read, kiwoom_code(category), out),

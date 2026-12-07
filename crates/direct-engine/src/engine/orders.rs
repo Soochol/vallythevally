@@ -132,15 +132,19 @@ impl Engine {
                 }
                 Category::UpstreamDown | Category::Transient | Category::Protocol => self.unknown(now_ms, sent, out),
                 Category::AuthBlocked => {
-                    if failure.detail() == Some(CodeKey::Rest(8050)) {
-                        self.reject_ip(now_ms, sent.key, out);
-                    } else {
-                        self.block(now_ms, sent.key, BlockReason::TokenRejected, out);
+                    if !sent.revoked {
+                        if failure.detail() == Some(CodeKey::Rest(8050)) {
+                            self.reject_ip(now_ms, sent.key, out);
+                        } else {
+                            self.block(now_ms, sent.key, BlockReason::TokenRejected, out);
+                        }
                     }
                     self.settle(&sent.idempotency, failed(GatewayErrorCode::AuthBlocked), out);
                 }
                 Category::TokenInvalid => {
-                    self.block(now_ms, sent.key, BlockReason::TokenLost, out);
+                    if !sent.revoked {
+                        self.block(now_ms, sent.key, BlockReason::TokenLost, out);
+                    }
                     self.settle(&sent.idempotency, failed(GatewayErrorCode::TokenInvalid), out);
                 }
                 category => {
