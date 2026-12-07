@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
-use server::collected_store::manifest::{DayManifest, Difference, MANIFEST_FILE_NAME};
+use server::collected_store::manifest::{DayManifest, Difference, MANIFEST_FILE_NAME, day_files};
 
 use super::check::VERIFY_FILE_NAME;
 use super::complete::read_verified_complete_json;
@@ -61,7 +61,7 @@ fn require_verified_sizes(day_dir: &Path) -> io::Result<()> {
     let verified: VerifiedFiles = serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     let expected: BTreeMap<String, u64> = verified.files.into_iter().map(|file| (file.path, file.bytes)).collect();
     let mut found = BTreeMap::new();
-    for (path, full_path) in server::collected_store::manifest::day_files(day_dir)? {
+    for (path, full_path) in day_files(day_dir)? {
         if path.ends_with(".parquet") {
             found.insert(path, fs::metadata(full_path)?.len());
         }
