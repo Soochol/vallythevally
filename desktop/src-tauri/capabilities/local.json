@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "local",
+  "description": "로컬 연결 안내 화면과 업데이트 알림 창 전용 권한",
+  "windows": ["main", "update"],
+  "local": true,
+  "permissions": [
+    "allow-connection-status",
+    "allow-retry-connection",
+    "allow-update-status",
+    "allow-install-update",
+    "allow-dismiss-update-notice",
+    "allow-restart-app"
+  ]
+}

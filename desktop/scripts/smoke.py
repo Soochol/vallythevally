@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
+import base64
 import ctypes
 import ctypes.util
+import hashlib
 import json
 import os
 import re
@@ -12,6 +14,8 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -99,24 +103,44 @@ def unused_loopback_port():
 
 
 class HttpSite:
-    def __init__(self, handler_fn):
+    def __init__(self, handler_fn, post_handler_fn=None):
         self.requests = []
         self.lock = threading.Lock()
         site = self
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):
-                user_agent = self.headers.get("User-Agent", "")
-                with site.lock:
-                    site.requests.append((self.path, user_agent))
-                status, content_type, body = handler_fn(self.path, user_agent)
+            def send_reply(self, reply):
+                if len(reply) == 3:
+                    status, content_type, body = reply
+                    extra_headers = []
+                else:
+                    status, content_type, body, extra_headers = reply
                 data = body.encode("utf-8") if isinstance(body, str) else body
                 self.send_response(status)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(data)))
                 self.send_header("Cache-Control", "no-store")
+                for name, value in extra_headers:
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(data)
+
+            def do_GET(self):
+                user_agent = self.headers.get("User-Agent", "")
+                with site.lock:
+                    site.requests.append(("GET", self.path, user_agent, self.headers.get("Cookie", "")))
+                self.send_reply(handler_fn(self.path, user_agent, self.headers))
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = self.rfile.read(length) if length > 0 else b""
+                user_agent = self.headers.get("User-Agent", "")
+                with site.lock:
+                    site.requests.append(("POST", self.path, user_agent, self.headers.get("Cookie", "")))
+                if post_handler_fn is None:
+                    self.send_reply((405, "text/plain; charset=utf-8", "method not allowed"))
+                else:
+                    self.send_reply(post_handler_fn(self.path, self.headers, body))
 
             def log_message(self, *arguments):
                 pass
@@ -131,7 +155,7 @@ class HttpSite:
 
     def snapshot(self):
         with self.lock:
-            return list(self.requests)
+            return [(path, ua) for method, path, ua, _cookie in self.requests if method == "GET"]
 
 
 class ProcessId:
@@ -327,12 +351,12 @@ def inet_connects(trace_text):
 def scenario_remote_window_guards_and_user_agent(bus):
     expected_token = f"TikkDesktop/{app_version()}"
     probes = {}
-    outside_site = HttpSite(lambda path, _ua: (200, "text/plain; charset=utf-8", f"outside {path}"))
-    vault_site = HttpSite(lambda _path, _ua: (200, "text/html; charset=utf-8", "<!doctype html><html><body>vault</body></html>"))
+    outside_site = HttpSite(lambda path, _ua, _headers: (200, "text/plain; charset=utf-8", f"outside {path}"))
+    vault_site = HttpSite(lambda _path, _ua, _headers: (200, "text/html; charset=utf-8", "<!doctype html><html><body>vault</body></html>"))
     external_popup_url = outside_site.url("/popup-out")
     external_nav_url = outside_site.url("/nav-out")
 
-    def app_handler(path, _ua):
+    def app_handler(path, _ua, _headers):
         parsed = urlparse(path)
         if parsed.path == "/probe":
             query = parse_qs(parsed.query)
@@ -462,8 +486,130 @@ def scenario_unreachable_server_keeps_guide_open(bus):
         run.app.kill()
 
 
+def fetch_loopback(url):
+    try:
+        with urllib.request.urlopen(url, timeout=5) as response:
+            return response.status, response.headers.get("Cache-Control", ""), response.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as error:
+        return error.code, error.headers.get("Cache-Control", ""), error.read().decode("utf-8", errors="replace")
+
+
+def s256_challenge(verifier):
+    digest = hashlib.sha256(verifier.encode("utf-8")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def scenario_login_handoff(bus):
+    issued_code = "smoke-one-time-handoff-code-0123456789"
+    recorded = {}
+
+    def get_handler(path, _ua, headers):
+        parsed = urlparse(path)
+        if parsed.path == "/probe":
+            query = parse_qs(parsed.query)
+            for key, values in query.items():
+                recorded[key] = values[-1]
+            return 200, "text/plain; charset=utf-8", "ok"
+        cookie = headers.get("Cookie", "")
+        if "test_session=handoff-ok" in cookie:
+            return (
+                200,
+                "text/html; charset=utf-8",
+                f"<!doctype html><html><head><title>{WINDOW_TITLE}</title></head>"
+                "<body>logged-in<script>fetch('/probe?logged_in=true');</script></body></html>",
+            )
+        return (
+            200,
+            "text/html; charset=utf-8",
+            f"<!doctype html><html><head><title>{WINDOW_TITLE}</title></head>"
+            "<body><script>"
+            "window.__TAURI__.core.invoke('begin_login', { provider: 'google' })"
+            ".catch((error) => fetch('/probe?login_error=' + encodeURIComponent(String(error))));"
+            "</script></body></html>",
+        )
+
+    def post_handler(path, headers, body):
+        if path != "/v1/app-login/finish":
+            return 404, "text/plain; charset=utf-8", "not found"
+        recorded["finish_origin"] = headers.get("Origin", "")
+        recorded["finish_content_type"] = headers.get("Content-Type", "")
+        form = parse_qs(body.decode("utf-8", errors="replace"))
+        code = form.get("code", [""])[0]
+        verifier = form.get("verifier", [""])[0]
+        recorded["finish_code"] = code
+        recorded["finish_verifier"] = verifier
+        expected_challenge = recorded.get("challenge", "")
+        if code != issued_code or not verifier or s256_challenge(verifier) != expected_challenge:
+            return 400, "text/plain; charset=utf-8", "invalid_grant"
+        recorded["pkce_verified"] = True
+        return (
+            303,
+            "text/plain; charset=utf-8",
+            "",
+            [
+                ("Location", "/"),
+                ("Set-Cookie", "test_session=handoff-ok; Path=/; HttpOnly; SameSite=Lax"),
+            ],
+        )
+
+    login_site = HttpSite(get_handler, post_handler_fn=post_handler)
+    run = Run("login", bus, login_site.url("/"))
+    say(f"로그인 넘겨주기 시험: 앱 pid={run.app.pid}, 원격 포트={login_site.port}")
+
+    start_url = wait_until(
+        PAGE_TIMEOUT,
+        lambda: next((url for url in run.opened_urls() if "/v1/app-login/start?" in url), None),
+    )
+    if not check(start_url is not None, f"begin_login이 기본 브라우저로 /v1/app-login/start를 연다 ({run.opened_urls()})"):
+        run.app.kill()
+        return
+
+    parsed = urlparse(start_url)
+    params = {key: values[-1] for key, values in parse_qs(parsed.query).items()}
+    port = int(params.get("port", "0"))
+    state = params.get("state", "")
+    challenge = params.get("challenge", "")
+    recorded["challenge"] = challenge
+    check(
+        params.get("provider") == "google" and port >= 1024 and len(challenge) == 43 and len(state) >= 16,
+        f"start 매개변수가 계약과 맞다 (provider={params.get('provider')}, port={port}, challenge_len={len(challenge)}, state_len={len(state)})",
+    )
+
+    favicon_status, _, _ = fetch_loopback(f"http://127.0.0.1:{port}/favicon.ico")
+    check(favicon_status == 404, f"루프백 리스너가 /favicon.ico에 404로 답하고 대기를 유지한다 ({favicon_status})")
+    wrong_status, _, _ = fetch_loopback(f"http://127.0.0.1:{port}/done?code=evil&state=wrong-state")
+    check(wrong_status == 400, f"루프백 리스너가 state 불일치를 400으로 거절한다 ({wrong_status})")
+    done_status, done_cache, done_body = fetch_loopback(f"http://127.0.0.1:{port}/done?code={issued_code}&state={state}")
+    check(
+        done_status == 200 and "no-store" in done_cache and "앱으로 돌아가 주세요." in done_body,
+        f"올바른 state 콜백에 no-store와 안내 문서를 돌려준다 ({done_status})",
+    )
+
+    wait_until(PAGE_TIMEOUT, lambda: recorded.get("logged_in") == "true" or "login_error" in recorded)
+    expected_origin = f"http://127.0.0.1:{login_site.port}"
+    check(recorded.get("finish_origin") == expected_origin, f"앱 창이 같은 출처 Origin으로 /v1/app-login/finish를 POST한다 ({recorded.get('finish_origin')})")
+    check(recorded.get("pkce_verified") is True, "PKCE verifier가 challenge의 S256과 일치한다")
+    check(recorded.get("logged_in") == "true", f"finish의 303 + Set-Cookie 뒤 앱 창이 로그인 세션으로 /를 다시 열었다 (오류 {recorded.get('login_error')})")
+    log_text = run.log_text()
+    verifier = recorded.get("finish_verifier", "")
+    check(
+        issued_code not in log_text and state not in log_text and (not verifier or verifier not in log_text),
+        "앱 로그에 일회용 코드·PKCE verifier·state가 남지 않는다",
+    )
+
+    window = wait_until(10, window_id)
+    if window is not None:
+        send_close_request(window)
+        app_exit = wait_until(WINDOW_CLOSE_DEADLINE, lambda: run.app.poll() is not None)
+        if not check(app_exit is not None, "로그인 시험 뒤 창을 닫으면 앱이 종료한다"):
+            run.app.kill()
+            run.app.wait()
+    else:
+        run.app.kill()
+
+
 def scenario_default_build_sends_no_update_request(bus):
-    quiet_site = HttpSite(lambda _path, _ua: (200, "text/html; charset=utf-8", f"<!doctype html><html><head><title>{WINDOW_TITLE}</title></head><body>quiet</body></html>"))
+    quiet_site = HttpSite(lambda _path, _ua, _headers: (200, "text/html; charset=utf-8", f"<!doctype html><html><head><title>{WINDOW_TITLE}</title></head><body>quiet</body></html>"))
     trace_path = RUNS / "silent" / "app-trace.txt"
     trace_path.parent.mkdir(parents=True)
     run = Run("silent-run", bus, quiet_site.url("/"), app_trace=trace_path)
@@ -506,6 +652,7 @@ def main():
     bus = start_session_bus()
     try:
         scenario_remote_window_guards_and_user_agent(bus)
+        scenario_login_handoff(bus)
         scenario_unreachable_server_keeps_guide_open(bus)
         scenario_default_build_sends_no_update_request(bus)
     finally:

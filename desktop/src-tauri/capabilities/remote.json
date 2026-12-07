@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "remote",
+  "description": "원격 앱 출처에만 허용하는 껍데기 명령",
+  "windows": ["main", "window-*"],
+  "local": false,
+  "remote": {
+    "urls": ["https://tikk.trading/*"]
+  },
+  "permissions": [
+    "allow-begin-login"
+  ]
+}
