@@ -21,6 +21,8 @@ interface FakeRow {
 
 const numbered = (result: OrderAuditResult): boolean => result.result === "accepted" || (result.result === "resolved" && result.orderNo !== undefined && result.by !== "user");
 
+const orderNoOf = (result: OrderAuditResult | null): string | null => (result?.result === "accepted" || result?.result === "resolved" ? result.orderNo ?? null : null);
+
 export const replacesUnnumbered = (settled: OrderAuditResult, incoming: OrderAuditResult): boolean => settled.result === "resolved" && settled.orderNo === undefined && numbered(incoming);
 
 export class FakeLedgerServer implements OrderAudit {
@@ -97,6 +99,19 @@ export class FakeLedgerServer implements OrderAudit {
     return { kind: "conflict", result: row.result, ledger: this.snapshot() };
   }
 
+  claimed(): string[] {
+    const since = this.nowMs - ORDER_WINDOW_MS;
+    const settled = [...this.rows.values()]
+      .filter((row) => row.settledAtMs !== undefined && row.settledAtMs >= since)
+      .sort((a, b) => a.settledAtMs! - b.settledAtMs! || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const claimed: string[] = [];
+    for (const row of settled) {
+      const orderNo = orderNoOf(row.result);
+      if (orderNo !== null && !claimed.includes(orderNo)) claimed.push(orderNo);
+    }
+    return claimed;
+  }
+
   async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
     this.calls.push({ path: "ledger", body: keys });
     if (this.down) return null;
@@ -105,7 +120,7 @@ export class FakeLedgerServer implements OrderAudit {
       const result = this.rows.get(key)?.result;
       return result === null || result === undefined ? [] : [{ idempotencyKey: key, result }];
     });
-    return { ...this.snapshot(), claimed: [], results };
+    return { ...this.snapshot(), claimed: this.claimed(), results };
   }
 
   async switchChanged(_signed: SignedOrderSwitch): Promise<boolean> {
