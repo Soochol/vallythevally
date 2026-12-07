@@ -194,11 +194,16 @@ async fn ask_screener(socket: &Path, command: ScreenerCommand) -> Reply {
     serde_json::from_str(&line).unwrap()
 }
 
+fn socket_dir() -> tempfile::TempDir {
+    tempfile::Builder::new().prefix("sd").tempdir_in("/tmp").unwrap()
+}
+
 #[tokio::test]
 async fn daemon_updates_exports_copy_serves_shared_reads_and_blocks_second_writer() {
     let root = tempfile::tempdir().unwrap();
+    let sockets = socket_dir();
     let shared_dir = root.path().join("shared");
-    let state_dir = root.path().join("state");
+    let state_dir = sockets.path().join("state");
     let db_path = root.path().join("server/screener.duckdb");
     let copy_path = root.path().join("server/screener-copy.duckdb");
     let obs = day(2026, 11, 6);
@@ -208,7 +213,7 @@ async fn daemon_updates_exports_copy_serves_shared_reads_and_blocks_second_write
     write_shared_symbols(&shared_dir, obs);
     write_closing_snapshot(&shared_dir, obs, now.unix());
 
-    let (query_socket, query_stop, query_task, _query_cmds) = start_query_pool(root.path(), &shared_dir, clock.clone()).await;
+    let (query_socket, query_stop, query_task, _query_cmds) = start_query_pool(sockets.path(), &shared_dir, clock.clone()).await;
 
     let config = RunConfig {
         database: db_path.clone(),
@@ -317,8 +322,9 @@ async fn daemon_updates_exports_copy_serves_shared_reads_and_blocks_second_write
 #[tokio::test]
 async fn daemon_starts_in_feed_unavailable_when_query_socket_is_absent() {
     let root = tempfile::tempdir().unwrap();
+    let sockets = socket_dir();
     let shared_dir = root.path().join("shared");
-    let state_dir = root.path().join("state");
+    let state_dir = sockets.path().join("state");
     let db_path = root.path().join("server/screener.duckdb");
     let copy_path = root.path().join("server/screener-copy.duckdb");
     let now = KstTime::from_kst_civil(day(2026, 11, 6), TimeOfDay::hms(12, 0, 0).unwrap());
@@ -332,7 +338,7 @@ async fn daemon_starts_in_feed_unavailable_when_query_socket_is_absent() {
                 copy_path: copy_path.clone(),
                 shared_dir,
                 state_folder: state_dir.clone(),
-                query_socket: root.path().join("absent-query.sock"),
+                query_socket: sockets.path().join("absent-query.sock"),
                 telegram: None,
                 duckdb_threads: 2,
             },

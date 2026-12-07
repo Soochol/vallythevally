@@ -21,7 +21,7 @@ function seedWatchlist(scenario: Scenario, symbols: readonly string[]): void {
 
 async function readCardBoxes(page: Page) {
   return page.evaluate(() => {
-    const ids = ["indices", "breadth", "movers", "sectors"] as const;
+    const ids = ["indices", "flow", "movers", "sectors"] as const;
     return ids.map((id) => {
       const el = document.querySelector(`[data-home-card='${id}']`)!;
       const rect = el.getBoundingClientRect();
@@ -105,6 +105,12 @@ test("늦게 오는 자료에도 네 카드의 높이와 y 위치가 밀리지 �
 
   const home = page.locator("[data-phone-pane='home']");
   await expect(home.locator("[data-index-id='kospi']")).toContainText("2,650.12");
+  await expect(home.locator("[data-home-card='flow']")).toBeVisible();
+  await expect(home.locator("[data-home-card='breadth']")).toHaveCount(0);
+  await expect(home.locator(".ph-breadth-bar")).toHaveCount(0);
+  await expect(home).not.toContainText("시장 폭");
+  await expect(home).not.toContainText("상한");
+  await expect(home).not.toContainText("보합");
   await expect(home.getByTestId("data-age")).toBeVisible();
   await expect(home.locator("canvas.phone-minimap-canvas")).toHaveAttribute("data-tile-count", "3");
 
