@@ -128,6 +128,8 @@ pub struct MarketOverviewSector {
     pub level: f64,
     pub change_rate: f64,
     pub trade_value_eok: f64,
+    #[serde(default)]
+    pub part_of: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

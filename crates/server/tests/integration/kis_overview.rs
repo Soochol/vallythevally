@@ -325,6 +325,7 @@ async fn the_sectors_card_reads_levels_once_and_flows_per_sector_in_the_backgrou
             let (individual, foreign, institution) = match sector {
                 "0001" => ("-878700", "647300", "189300"),
                 "0013" => ("-10000", "5000", "2500"),
+                "0024" => ("-300", "400", "500"),
                 _ => ("100", "200", "300"),
             };
             return ok(json!({"rt_cd": "0", "output": [{"prsn_ntby_tr_pbmn": individual, "frgn_ntby_tr_pbmn": foreign, "orgn_ntby_tr_pbmn": institution}]}).to_string());
@@ -336,21 +337,74 @@ async fn the_sectors_card_reads_levels_once_and_flows_per_sector_in_the_backgrou
     assert_eq!(
         body["sectors"]["value"],
         json!([
-            {"code": "0013", "name": "전기전자", "level": 3100.5, "changeRate": 1.25, "tradeValueEok": 40000.0},
-            {"code": "0021", "name": "금융", "level": 900.1, "changeRate": -0.11, "tradeValueEok": 2500.0}
+            {"code": "013", "name": "전기전자", "level": 3100.5, "changeRate": 1.25, "tradeValueEok": 40000.0, "partOf": null},
+            {"code": "021", "name": "금융", "level": 900.1, "changeRate": -0.11, "tradeValueEok": 2500.0, "partOf": null},
+            {"code": "024", "name": "증권", "level": 2100.0, "changeRate": 1.2, "tradeValueEok": 1500.0, "partOf": "021"}
         ])
     );
     assert_eq!(
         body["flows"]["value"],
         json!([
-            {"code": "0001", "name": "코스피", "wholeMarket": true, "individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893},
-            {"code": "0013", "name": "전기전자", "wholeMarket": false, "individualEok": -100, "foreignEok": 50, "institutionEok": 25},
-            {"code": "0021", "name": "금융", "wholeMarket": false, "individualEok": 1, "foreignEok": 2, "institutionEok": 3}
+            {"code": "001", "name": "코스피", "wholeMarket": true, "individualEok": -8787, "foreignEok": 6473, "institutionEok": 1893},
+            {"code": "013", "name": "전기전자", "wholeMarket": false, "individualEok": -100, "foreignEok": 50, "institutionEok": 25},
+            {"code": "021", "name": "금융", "wholeMarket": false, "individualEok": 1, "foreignEok": 2, "institutionEok": 3},
+            {"code": "024", "name": "증권", "wholeMarket": false, "individualEok": -3, "foreignEok": 4, "institutionEok": 5}
         ])
     );
     let flows = h.kis.sent_to(KisApiId::InvestorTimeByMarket);
-    assert_eq!(flows.len(), 3, "업종 둘과 종합 하나");
+    let queried: Vec<&str> = flows.iter().map(|s| s.get("FID_INPUT_ISCD_2")).collect();
+    assert_eq!(queried, vec!["0001", "0013", "0021", "0024"], "종합 1 + 남은 업종 3만 묻고 묶음·미등록은 건너뛴다");
     assert!(flows.iter().all(|s| s.get("FID_INPUT_ISCD") == "0001"));
+}
+
+#[tokio::test]
+async fn kosdaq_sectors_map_kis_codes_to_common_codes_and_skip_bundles_before_flow_calls() {
+    let h = Harness::start(at(10, 0, 0), |sent| {
+        if sent.is(KisApiId::IndexCategoryPrice) {
+            return ok(json!({
+                "rt_cd": "0",
+                "output1": {"bstp_nmix_prpr": "880.10"},
+                "output2": [
+                    {"bstp_cls_code": "1001", "hts_kor_isnm": "KOSDAQ", "bstp_nmix_prpr": "880.10", "prdy_vrss_sign": "2", "bstp_nmix_prdy_ctrt": "0.50", "acml_tr_pbmn": "5000000"},
+                    {"bstp_cls_code": "1009", "hts_kor_isnm": "제조", "bstp_nmix_prpr": "1200.00", "prdy_vrss_sign": "2", "bstp_nmix_prdy_ctrt": "0.80", "acml_tr_pbmn": "3000000"},
+                    {"bstp_cls_code": "1028", "hts_kor_isnm": "전기·전자", "bstp_nmix_prpr": "1500.00", "prdy_vrss_sign": "2", "bstp_nmix_prdy_ctrt": "2.10", "acml_tr_pbmn": "900000"},
+                    {"bstp_cls_code": "1033", "hts_kor_isnm": "IT 서비스", "bstp_nmix_prpr": "700.00", "prdy_vrss_sign": "5", "bstp_nmix_prdy_ctrt": "0.40", "acml_tr_pbmn": "400000"},
+                    {"bstp_cls_code": "1042", "hts_kor_isnm": "우량기업", "bstp_nmix_prpr": "1100.00", "prdy_vrss_sign": "2", "bstp_nmix_prdy_ctrt": "0.90", "acml_tr_pbmn": "2000000"},
+                    {"bstp_cls_code": "1999", "hts_kor_isnm": "미등록", "bstp_nmix_prpr": "100.00", "prdy_vrss_sign": "2", "bstp_nmix_prdy_ctrt": "0.10", "acml_tr_pbmn": "5000"}
+                ]
+            }).to_string());
+        }
+        if sent.is(KisApiId::InvestorTimeByMarket) {
+            let (individual, foreign, institution) = match sent.get("FID_INPUT_ISCD_2") {
+                "1001" => ("-20000", "15000", "5000"),
+                "1028" => ("-5000", "4000", "1000"),
+                _ => ("200", "-100", "-100"),
+            };
+            return ok(json!({"rt_cd": "0", "output": [{"prsn_ntby_tr_pbmn": individual, "frgn_ntby_tr_pbmn": foreign, "orgn_ntby_tr_pbmn": institution}]}).to_string());
+        }
+        route(sent)
+    })
+    .await;
+    let body = h.ok("/api/market-overview/sectors?market=kosdaq").await;
+    assert_eq!(
+        body["sectors"]["value"],
+        json!([
+            {"code": "124", "name": "전기·전자", "level": 1500.0, "changeRate": 2.1, "tradeValueEok": 9000.0, "partOf": null},
+            {"code": "129", "name": "IT 서비스", "level": 700.0, "changeRate": -0.4, "tradeValueEok": 4000.0, "partOf": null}
+        ])
+    );
+    assert_eq!(
+        body["flows"]["value"],
+        json!([
+            {"code": "101", "name": "코스닥", "wholeMarket": true, "individualEok": -200, "foreignEok": 150, "institutionEok": 50},
+            {"code": "124", "name": "전기·전자", "wholeMarket": false, "individualEok": -50, "foreignEok": 40, "institutionEok": 10},
+            {"code": "129", "name": "IT 서비스", "wholeMarket": false, "individualEok": 2, "foreignEok": -1, "institutionEok": -1}
+        ])
+    );
+    let flows = h.kis.sent_to(KisApiId::InvestorTimeByMarket);
+    let queried: Vec<&str> = flows.iter().map(|s| s.get("FID_INPUT_ISCD_2")).collect();
+    assert_eq!(queried, vec!["1001", "1028", "1033"], "종합 1 + 남은 업종 2만 묻는다");
+    assert!(flows.iter().all(|s| s.get("FID_INPUT_ISCD") == "1001"));
 }
 
 fn flow_day_handler(days: Vec<KstDate>) -> impl Fn(&Sent) -> HttpResponse + Send + Sync + 'static {

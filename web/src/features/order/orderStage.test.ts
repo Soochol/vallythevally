@@ -19,12 +19,12 @@ describe("open line stage", () => {
     expect(openStageOf(row("a"), undefined, true)).toBe("checking");
   });
 
-  test("the engine view only moves forward and never opens or closes a line", () => {
+  test("probing and manual follow the engine both ways, decided and accepted only move forward, and no view opens or closes a line (F111)", () => {
     const steps: EngineView[] = ["manual", "probing", "decided", "manual", "accepted", "decided", "probing"];
     let view: EngineView | undefined;
     const seen: EngineView[] = [];
     for (const next of steps) seen.push((view = advanceView(view, next)));
-    expect(seen).toEqual(["manual", "manual", "decided", "decided", "accepted", "accepted", "accepted"]);
+    expect(seen).toEqual(["manual", "probing", "decided", "decided", "accepted", "accepted", "accepted"]);
     expect(openLinesOf({ version: 3, open: [], claimed: [] }, new Map([["a", "manual"]]), true, new Map(), 10_000)).toEqual([]);
   });
 

@@ -179,6 +179,7 @@ pub enum Availability {
     Disabled,
     BudgetExhausted,
     UpstreamPaused,
+    Blocked,
 }
 
 #[derive(Debug, Clone, Serialize, TS)]

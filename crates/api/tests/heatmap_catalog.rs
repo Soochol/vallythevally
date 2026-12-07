@@ -238,11 +238,11 @@ async fn internal_catalog_routes_require_dedicated_catalog_token_and_record_cli_
 #[tokio::test]
 async fn catalog_history_rejects_every_mutation_except_nulling_a_deleted_publisher() {
     let harness = Harness::start().await;
-    let Some(url) = harness.store_url.clone() else { return };
+    let Some(url) = harness.database.postgres_url() else { return };
     let mut editor = harness.login("google", "editor").await;
     let editor_view: SessionView = editor.get(&format!("{}/v1/session", harness.base)).await.json().await.unwrap();
 
-    let pool = sqlx::PgPool::connect(&url).await.unwrap();
+    let pool = sqlx::PgPool::connect(url).await.unwrap();
     let account = editor_view.account.as_bytes().to_vec();
     sqlx::query("INSERT INTO heatmap_catalog_versions (version, body, published_at_ms, published_by, via, note, added, removed, changed) VALUES (1, '{}', 1, $1, 'session', 'n', 0, 0, 0)")
         .bind(&account)

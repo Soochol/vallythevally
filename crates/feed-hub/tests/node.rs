@@ -1,8 +1,9 @@
 use std::collections::HashMap;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use feed_hub::node::{NodeSettings, parse_env_file};
-use feed_hub::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT};
+use feed_hub::{DEFAULT_ACCOUNT_SYMBOLS, DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT};
 
 const APP_KEY: &str = "FAKE-feed-app-key";
 
@@ -40,7 +41,7 @@ fn without(name: &str) -> HashMap<String, String> {
 #[test]
 fn a_node_reads_its_hub_ticket_key_and_collector_folders() {
     let settings = NodeSettings::from_values(&values()).unwrap();
-    assert_eq!((settings.hub.0, settings.bind.to_string(), settings.max_connections_per_account), (2, "127.0.0.1:8792".to_owned(), DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT));
+    assert_eq!((settings.hub.0, settings.bind.to_string(), settings.max_connections, settings.max_connections_per_account), (2, "127.0.0.1:8792".to_owned(), DEFAULT_MAX_CONNECTIONS, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT));
     assert_eq!((settings.tap_dir, settings.collector_plan_dir), (PathBuf::from("/run/tikk/hub"), PathBuf::from("/srv/tikk/collector/plan")));
     assert_eq!((settings.account_symbols, settings.shared_dir), (DEFAULT_ACCOUNT_SYMBOLS, None));
 }
@@ -48,11 +49,12 @@ fn a_node_reads_its_hub_ticket_key_and_collector_folders() {
 #[test]
 fn optional_settings_override_their_defaults() {
     let mut custom = values();
+    custom.insert("TIKK_FEED_MAX_CONNECTIONS".to_owned(), "420".to_owned());
     custom.insert("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT".to_owned(), "12".to_owned());
     custom.insert("TIKK_FEED_SHARED_DIR".to_owned(), "/srv/tikk/shared".to_owned());
     custom.insert("TIKK_FEED_ACCOUNT_SYMBOLS".to_owned(), "30".to_owned());
     let parsed = NodeSettings::from_values(&custom).unwrap();
-    assert_eq!((parsed.max_connections_per_account, parsed.account_symbols), (12, 30));
+    assert_eq!((parsed.max_connections, parsed.max_connections_per_account, parsed.account_symbols), (NonZeroUsize::new(420).unwrap(), NonZeroUsize::new(12).unwrap(), 30));
     assert_eq!(parsed.shared_dir, Some(PathBuf::from("/srv/tikk/shared")));
 }
 
@@ -80,6 +82,7 @@ fn relative_folders_are_refused() {
 fn invalid_counts_are_refused() {
     for bad in ["0", "-1", "abc"] {
         assert!(error(&with("TIKK_FEED_ACCOUNT_SYMBOLS", bad)).contains("TIKK_FEED_ACCOUNT_SYMBOLS"), "{bad}");
+        assert!(error(&with("TIKK_FEED_MAX_CONNECTIONS", bad)).contains("TIKK_FEED_MAX_CONNECTIONS"), "{bad}");
         assert!(error(&with("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT", bad)).contains("TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT"), "{bad}");
     }
 }

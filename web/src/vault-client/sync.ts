@@ -12,7 +12,7 @@ const versionKey = (account: string) => `${VERSION_KEY}.${account}`;
 export const VAULT_SYNC_AUDIT_KEY = ["vault-sync", "downloads"] as const;
 
 export function vaultSyncProblemText(error: unknown): string {
-  if (error instanceof VaultSyncError && error.status === 429) return "내려받기가 한 시간 한도를 넘었습니다. 잠시 뒤 다시 하세요.";
+  if (error instanceof VaultSyncError && error.status === 429) return error.serverMessage || "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.";
   if (error instanceof VaultSyncError && error.status === 401) return "로그인 상태를 확인하지 못했습니다.";
   return "키 암호화 서버 저장 요청이 실패했습니다.";
 }
@@ -23,6 +23,7 @@ export class VaultSyncError extends Error {
   constructor(
     readonly status: number,
     readonly code: string | null,
+    readonly serverMessage: string | null = null,
   ) {
     super(`키 암호화 서버 저장 요청이 ${status}${code ? ` ${code}` : ""}로 끝났습니다`);
   }
@@ -40,13 +41,21 @@ export const deleteSigningInput = (readVersion: number, signedAtMs: number): str
 
 export const readSigningInput = (signedAtMs: number): string => `${CONTEXT}\nget\n${signedAtMs}`;
 
-async function code(response: Response): Promise<string | null> {
+async function problem(response: Response): Promise<{ code: string | null; message: string | null }> {
   try {
-    const body = (await response.clone().json()) as { code?: unknown };
-    return typeof body.code === "string" ? body.code : null;
+    const body = (await response.clone().json()) as { code?: unknown; message?: unknown };
+    return {
+      code: typeof body.code === "string" ? body.code : null,
+      message: typeof body.message === "string" && body.message.trim() !== "" ? body.message : null,
+    };
   } catch {
-    return null;
+    return { code: null, message: null };
   }
+}
+
+async function failureError(response: Response): Promise<VaultSyncError> {
+  const { code, message } = await problem(response);
+  return new VaultSyncError(response.status, code, message);
 }
 
 async function signedSend(signer: DeviceSigner, send: (signedAtMs: number) => Promise<Response>, fetcher: typeof fetch, now: () => number): Promise<Response> {
@@ -55,7 +64,7 @@ async function signedSend(signer: DeviceSigner, send: (signedAtMs: number) => Pr
     const signedAtMs = Math.max(now(), last + 1);
     last = signedAtMs;
     const response = await send(signedAtMs);
-    const failure = response.ok ? null : await code(response);
+    const failure = response.ok ? null : (await problem(response)).code;
     if (failure === "device_key_required") await bindDeviceKey(signer, fetcher, now);
     else if (failure !== "replayed_signature") return response;
   }
@@ -67,21 +76,21 @@ const json = { "Content-Type": "application/json" };
 export async function fetchBlob(signer: DeviceSigner, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<VaultBlobView | null> {
   const response = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { credentials: "include", headers: { "x-tikk-signed-at": String(signedAtMs), "x-tikk-signature": base64url(await signer.sign(readSigningInput(signedAtMs))) } }), fetcher, now);
   if (response.status === 404) return null;
-  if (!response.ok) throw new VaultSyncError(response.status, await code(response));
+  if (!response.ok) throw await failureError(response);
   return (await response.json()) as VaultBlobView;
 }
 
 export async function putBlob(signer: DeviceSigner, readVersion: number, blob: VaultBlob, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<BlobWrite> {
   const response = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { method: "PUT", credentials: "include", headers: json, body: JSON.stringify({ readVersion, blob, signedAtMs, signature: base64url(await signer.sign(await putSigningInput(readVersion, blob, signedAtMs))) }) }), fetcher, now);
   if (response.status === 409) return { ok: false, latest: ((await response.json()) as VaultBlobConflict).latest };
-  if (!response.ok) throw new VaultSyncError(response.status, await code(response));
+  if (!response.ok) throw await failureError(response);
   return { ok: true, view: (await response.json()) as VaultBlobView };
 }
 
 export async function deleteBlob(signer: DeviceSigner, readVersion: number, fetcher: typeof fetch = fetch, now: () => number = Date.now): Promise<BlobWrite> {
   const response = await signedSend(signer, async (signedAtMs) => fetcher(PATH, { method: "DELETE", credentials: "include", headers: json, body: JSON.stringify({ readVersion, signedAtMs, signature: base64url(await signer.sign(deleteSigningInput(readVersion, signedAtMs))) }) }), fetcher, now);
   if (response.status === 409) return { ok: false, latest: ((await response.json()) as VaultBlobConflict).latest };
-  if (!response.ok) throw new VaultSyncError(response.status, await code(response));
+  if (!response.ok) throw await failureError(response);
   return { ok: true, view: null };
 }
 

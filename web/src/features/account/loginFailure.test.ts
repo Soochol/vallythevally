@@ -10,9 +10,12 @@ describe("로그인 실패 이유 문장", () => {
   });
 
   test("공개 모드 로그인이 돌려주는 이유에도 문장이 있다", () => {
-    expect(loginFailureText("account_limit")).toContain("새 계정을 더 받지 않습니다");
+    expect(loginFailureText("account_limit")).toBe("가입 인원이 가득 찼습니다. 자리가 나면 다시 열립니다.");
+    expect(loginFailureText("signup_paused")).toBe("지금은 새 가입을 잠시 받지 않습니다. 이미 가입한 계정은 그대로 로그인할 수 있습니다.");
+    expect(loginFailureText("rate_limited")).toBe("요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.");
     expect(loginFailureText("blocked")).toContain("이 계정은 쓸 수 없습니다");
     expect(loginFailureText("account_limit")).not.toBe(loginFailureText(null));
+    expect(loginFailureText("signup_paused")).not.toBe(loginFailureText(null));
   });
 
   test("취소는 오류처럼 보이지 않는 문장이다", () => {

@@ -65,7 +65,7 @@ export function AddKeyPanel({ list, now, onOpenIpHelp, onOpenOrders }: { list: K
 
   if (shown.step === "confirm") {
     const added = list.keys.find((key) => key.keyId === shown.keyId);
-    const result = added ? addResult(added.link, now) : null;
+    const result = added ? addResult(added.link, now, added.broker) : null;
     return (
       <div role="status" className="flex flex-col gap-2" data-testid="add-result">
         {added && result && <p className="text-m text-text"><span className="font-semibold">{added.alias}</span> · <span data-tone={result.tone} className="data-[tone=error]:text-danger data-[tone=ok]:text-success data-[tone=wait]:text-warning">{result.text}</span></p>}

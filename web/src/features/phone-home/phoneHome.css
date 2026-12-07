@@ -212,77 +212,12 @@
   color: var(--text);
 }
 
-.ph-breadth-body {
-  display: flex;
-  flex-direction: column;
-  gap: var(--size-10);
-  padding: var(--size-12);
-}
-
-.ph-breadth-bar {
-  display: flex;
-  width: 100%;
-  height: var(--size-10);
-  border-radius: var(--r-s);
-  background: var(--raised);
-  overflow: hidden;
-}
-
-.ph-breadth-seg {
-  display: block;
-  height: 100%;
-}
-
-.ph-breadth-seg[data-side="up"] {
-  background: var(--up);
-}
-
-.ph-breadth-seg[data-side="flat"] {
-  background: var(--flat);
-}
-
-.ph-breadth-seg[data-side="down"] {
-  background: var(--down);
-}
-
-.ph-breadth-counts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--size-6);
-  height: var(--size-42);
-}
-
-.ph-breadth-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--size-2);
-  border-radius: var(--r-s);
-  background: var(--bg);
-}
-
-.ph-breadth-val {
-  font-size: var(--fs-b);
-  font-weight: 700;
-  line-height: 1.15;
-  color: var(--flat);
-}
-
-.ph-breadth-lbl {
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  font-weight: 500;
-  line-height: 1.1;
-}
-
 .ph-flow-list {
   display: flex;
   flex-direction: column;
   margin: 0;
-  padding: 0;
+  padding: 0 var(--size-12);
   list-style: none;
-  border-top: var(--size-1) solid var(--line-subtle);
 }
 
 .ph-flow-row {

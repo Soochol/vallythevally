@@ -186,6 +186,7 @@ impl Engine {
     }
 
     fn leave_phase(&mut self, id: KeyId, out: &mut Vec<Output>) {
+        self.revoke_pending(id);
         let Some(entry) = self.keys.get_mut(&id) else { return };
         match &entry.phase {
             KeyPhase::Parked(_) | KeyPhase::Backoff { .. } => {}
@@ -255,6 +256,16 @@ impl Engine {
             let reason = self.park_reason_for(id);
             if let Some(entry) = self.keys.get_mut(&id) {
                 entry.phase = KeyPhase::Parked(reason);
+            }
+        }
+    }
+
+    fn revoke_pending(&mut self, id: KeyId) {
+        for pending in self.pending.values_mut() {
+            match pending {
+                Pending::Order(sent) if sent.key == id => sent.revoked = true,
+                Pending::Read(read) if read.key == id => read.revoked = true,
+                _ => {}
             }
         }
     }

@@ -1,4 +1,5 @@
 import type { ApiErrorCode } from "../api/generated/ApiErrorCode";
+import type { ApiErrorReason } from "../api/generated/ApiErrorReason";
 import type { DocumentConflict } from "../api/generated/contract/DocumentConflict";
 import type { DocumentDelete } from "../api/generated/contract/DocumentDelete";
 import type { DocumentKind } from "../api/generated/contract/DocumentKind";
@@ -8,6 +9,7 @@ import type { DrawingPatch } from "../api/generated/contract/DrawingPatch";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
 import type { SimilarPatternInput } from "../api/generated/SimilarPatternInput";
 import type { SimilarPatternSummary } from "../api/generated/SimilarPatternSummary";
+import { RATE_LIMITED_TEXT } from "../features/account/loginFailure";
 import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../lib/watchlist";
 
@@ -70,6 +72,7 @@ interface Failure {
   code: string;
   message: string;
   body: unknown;
+  retryAt: number | null;
 }
 
 interface DrawingSnapshot {
@@ -92,8 +95,16 @@ const secondsOf = (document: StoredDocument): number => Math.floor(document.upda
 const documentPath = (kind: DocumentKind, id: string) => `${DOCUMENTS_PATH}/${kind}/${encodeURIComponent(id)}`;
 const cacheKey = (kind: DocumentKind, id: string) => `${kind}/${id}`;
 
-function legacyFailure(status: number, code: ApiErrorCode, message: string): Response {
-  return Response.json({ error: { code, message, reason: null, retryAt: null, manualActionRequired: false } }, { status });
+function legacyFailure(
+  status: number,
+  code: ApiErrorCode,
+  message: string,
+  extra: { reason?: ApiErrorReason | null; retryAt?: number | null } = {},
+): Response {
+  return Response.json(
+    { error: { code, message, reason: extra.reason ?? null, retryAt: extra.retryAt ?? null, manualActionRequired: false } },
+    { status },
+  );
 }
 
 const staleRevision = (stored: number) => legacyFailure(409, "stale_revision", `더 새 편집(revision ${stored})이 이미 저장돼 있습니다`);
@@ -104,14 +115,33 @@ class Refusal extends Error {
   }
 }
 
-async function readFailure(res: Response): Promise<Failure> {
-  const body: unknown = await res.json().catch(() => null);
-  const code = isRecord(body) && typeof body.code === "string" ? body.code : "internal";
-  const message = isRecord(body) && typeof body.message === "string" ? body.message : `서버 응답을 읽지 못했습니다 (HTTP ${res.status})`;
-  return { status: res.status, code, message, body };
+function parseRetryAfter(headers: Headers): number | null {
+  const raw = headers.get("Retry-After")?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const waitSeconds = Number.parseInt(raw, 10);
+  if (!Number.isFinite(waitSeconds) || waitSeconds <= 0) return null;
+  const dateHeader = headers.get("Date");
+  const parsedDate = dateHeader ? Date.parse(dateHeader) : Number.NaN;
+  const baseSeconds = Number.isFinite(parsedDate) ? Math.floor(parsedDate / 1000) : Math.floor(Date.now() / 1000);
+  return baseSeconds + waitSeconds;
 }
 
-const refusalOf = (failure: Failure) => new Refusal(legacyFailure(failure.status, LEGACY_CODES[failure.code] ?? "internal", failure.message));
+async function readFailure(res: Response): Promise<Failure> {
+  const body: unknown = await res.json().catch(() => null);
+  const code = isRecord(body) && typeof body.code === "string" ? body.code : res.status === 429 ? "rate_limited" : "internal";
+  const rawMessage = isRecord(body) && typeof body.message === "string" && body.message.trim() !== "" ? body.message : null;
+  const message = rawMessage ?? (res.status === 429 ? RATE_LIMITED_TEXT : `서버 응답을 읽지 못했습니다 (HTTP ${res.status})`);
+  const retryAt = res.status === 429 ? parseRetryAfter(res.headers) : null;
+  return { status: res.status, code, message, body, retryAt };
+}
+
+const refusalOf = (failure: Failure) =>
+  new Refusal(
+    legacyFailure(failure.status, LEGACY_CODES[failure.code] ?? "internal", failure.message, {
+      reason: failure.status === 429 || failure.code === "rate_limited" ? "rate_limited" : null,
+      retryAt: failure.retryAt,
+    }),
+  );
 
 function latestOf(failure: Failure): StoredDocument | null {
   const conflict = failure.body as Partial<DocumentConflict> | null;

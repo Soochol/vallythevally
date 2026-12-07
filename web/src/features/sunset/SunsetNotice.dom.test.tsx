@@ -2,6 +2,7 @@
 import { act, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import { useAccountStore } from "../../stores/account";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { renderWithProviders } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
 import { SUNSET_FORBIDDEN_WORDS, SUNSET_TEXT } from "./copy";
@@ -125,4 +126,17 @@ test("증권사 이름이나 점검 표현이 화면과 문구 상수에 없다"
   for (const value of Object.values(copy)) {
     if (typeof value === "string") expect(value).not.toMatch(SUNSET_FORBIDDEN_WORDS);
   }
+});
+
+test("F56 계좌번호 없이 저장한 앱 전용 키도 안내에 별칭이 뜨고 확인하면 다시 뜨지 않는다", async () => {
+  useKeyPresenceStore.getState().setEngine("ready");
+  useKeyPresenceStore.getState().receiveKeys([], [{ broker: "kis", brokerAccount: null, alias: "번호 없는 한투" }]);
+  const view = await mount();
+  expect(notice()?.textContent ?? "").toContain("번호 없는 한투");
+  fireEvent.click(screen.getByRole("button", { name: copy.SUNSET_CONFIRM_ACTION }));
+  expect(notice()).toBeNull();
+  view.unmount();
+  await mount();
+  expect(notice()).toBeNull();
+  useKeyPresenceStore.getState().setEngine("off");
 });

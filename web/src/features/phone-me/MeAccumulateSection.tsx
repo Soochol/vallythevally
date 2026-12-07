@@ -1,4 +1,3 @@
-import { usePublicMode } from "../../public-mode/serverMode";
 import {
   formatBasis,
   formatCycle,
@@ -14,18 +13,7 @@ export interface MeAccumulateSectionProps {
 }
 
 export function MeAccumulateSection({ active, onOpenAccumulatePage }: MeAccumulateSectionProps) {
-  const publicMode = usePublicMode();
-  const overviewQuery = useAccumulateOverview(!publicMode && active);
-
-  if (publicMode) {
-    return (
-      <div className="phone-me-section-body" data-testid="phone-me-accumulate-section">
-        <EmptyState kind="none" title="이 기기에서는 모으기를 볼 수 없습니다">
-          개인 엔진에 연결된 기기에서 모으기 규칙을 확인합니다.
-        </EmptyState>
-      </div>
-    );
-  }
+  const overviewQuery = useAccumulateOverview(active);
 
   if (overviewQuery.isPending && overviewQuery.data === undefined) {
     return (

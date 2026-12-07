@@ -1,3 +1,4 @@
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 
 use contract::device::DeviceKeyFingerprint;
@@ -7,7 +8,7 @@ use contract::ticket::{AccountId, Audience, CellId, TicketClaims, TicketId, Tick
 use contract::SymbolCode;
 use domain::{KstDate, KstTime, TimeOfDay};
 use feed_hub::collected::spawn_collected_watcher;
-use feed_hub::{DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT, HubConfig, HubHandle, Now, router, spawn_hub};
+use feed_hub::{ConnectionLimits, HubConfig, HubHandle, Now, router, spawn_hub};
 use feed_ingest::{IngestCommand, KeyName, TapConfig, TapKeyPlan, TapPlan, spawn_tap};
 use futures_util::{SinkExt, StreamExt};
 use server::clock::Clock;
@@ -47,23 +48,54 @@ struct Running {
     demand: mpsc::Receiver<HubDemand>,
 }
 
+fn nz(value: usize) -> NonZeroUsize {
+    NonZeroUsize::new(value).unwrap()
+}
+
 async fn start() -> Running {
-    start_with_limit(DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT).await
+    start_with(HubConfig::default(), ConnectionLimits::default()).await
 }
 
 async fn start_with_limit(max_connections_per_account: usize) -> Running {
-    start_with(HubConfig::default(), max_connections_per_account).await
+    start_with(HubConfig::default(), ConnectionLimits { max_connections_per_account: nz(max_connections_per_account), ..ConnectionLimits::default() }).await
 }
 
-async fn start_with(config: HubConfig, max_connections_per_account: usize) -> Running {
+async fn start_with(config: HubConfig, limits: ConnectionLimits) -> Running {
     let (ingest, ingest_rx) = mpsc::channel(64);
     let (demand_tx, demand) = mpsc::channel(64);
     let (handle, _task) = spawn_hub(HubId(7), config, ingest_rx, demand_tx);
-    let app = router(handle.clone(), signer().public_key(), Fixed, max_connections_per_account);
+    let app = router(handle.clone(), signer().public_key(), Fixed, limits);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("ws://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     Running { hub: handle, base, ingest, demand }
+}
+
+async fn fetch_health(base: &str) -> serde_json::Value {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let addr = base.strip_prefix("ws://").expect("ws:// base");
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let request = format!("GET /internal/v1/health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    timeout(Duration::from_secs(5), stream.read_to_end(&mut raw)).await.unwrap().unwrap();
+    let text = String::from_utf8(raw).unwrap();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap();
+    assert!(head.starts_with("HTTP/1.1 200 "), "{head}");
+    serde_json::from_str(body).unwrap()
+}
+
+async fn wait_demand<F: Fn(&[DemandKey]) -> bool>(demand: &mut mpsc::Receiver<HubDemand>, predicate: F) {
+    timeout(Duration::from_secs(5), async {
+        loop {
+            let message = demand.recv().await.unwrap();
+            if predicate(&message.keys) {
+                return;
+            }
+        }
+    })
+    .await
+    .unwrap();
 }
 
 async fn connect(running: &Running, ticket: &str) -> Result<tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>, u16> {
@@ -209,7 +241,7 @@ fn is_rejected(message: &FeedServerMessage, expected: FeedRejectReason) -> bool 
 
 #[tokio::test]
 async fn an_accounts_symbol_quota_spans_all_its_connections() {
-    let running = start_with(HubConfig { account_symbols: 2, ..HubConfig::default() }, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT).await;
+    let running = start_with(HubConfig { account_symbols: 2, ..HubConfig::default() }, ConnectionLimits::default()).await;
     let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
     let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
     let mut first = connect(&running, &ticket_a).await.unwrap();
@@ -276,13 +308,33 @@ async fn next_source_state(socket: &mut tokio_tungstenite::WebSocketStream<tokio
     }
 }
 
+struct WorkDir(std::path::PathBuf);
+
+impl WorkDir {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+impl Drop for WorkDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn socket_work_dir(name: &str) -> WorkDir {
+    let dir = std::path::Path::new("/tmp").join(format!("fh{}-{name}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("hub-tap-v1")).unwrap();
+    assert!(dir.join("hub-tap-v1").join("live-1.sock").as_os_str().len() < 108, "소켓 경로가 너무 길다");
+    WorkDir(dir)
+}
+
 #[tokio::test]
 async fn a_frame_from_the_collector_socket_reaches_a_subscriber_and_link_state_reaches_late_subscribers() {
     use tokio::io::AsyncWriteExt;
-    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("t").join("e2e");
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(dir.join("hub-tap-v1")).unwrap();
-    let listener = tokio::net::UnixListener::bind(dir.join("hub-tap-v1").join("live-1.sock")).unwrap();
+    let dir = socket_work_dir("e2e");
+    let listener = tokio::net::UnixListener::bind(dir.path().join("hub-tap-v1").join("live-1.sock")).unwrap();
 
     let (ingest_events, ingest_rx) = mpsc::channel(64);
     let (demand_tx, mut demand_rx) = mpsc::channel::<HubDemand>(64);
@@ -290,7 +342,7 @@ async fn a_frame_from_the_collector_socket_reaches_a_subscriber_and_link_state_r
     let plan = TapPlan { keys: vec![TapKeyPlan { name: KeyName("live-1".to_owned()), stocks: vec![SymbolCode::parse("005930").unwrap()], carries_index: true, carries_vi: true }] };
     let (_plan_tx, plan_rx) = watch::channel(Arc::new(plan));
     let start = KstTime::from_kst_civil(KstDate::new(2026, 12, 7).unwrap(), TimeOfDay::hms(9, 30, 0).unwrap());
-    let (commands, _tap) = spawn_tap(TapConfig::new(dir.clone()), Clock::fake(start), plan_rx, ingest_events);
+    let (commands, _tap) = spawn_tap(TapConfig::new(dir.path().to_path_buf()), Clock::fake(start), plan_rx, ingest_events);
     tokio::spawn(async move {
         while let Some(demand) = demand_rx.recv().await {
             if commands.send(IngestCommand::Demand(demand)).await.is_err() {
@@ -298,7 +350,7 @@ async fn a_frame_from_the_collector_socket_reaches_a_subscriber_and_link_state_r
             }
         }
     });
-    let app = router(hub, signer().public_key(), Fixed, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT);
+    let app = router(hub, signer().public_key(), Fixed, ConnectionLimits::default());
     let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("ws://{}", tcp.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(tcp, app).await.unwrap() });
@@ -360,7 +412,7 @@ async fn whale_producer_delivers_snapshot_delta_and_link_state_through_feed_hub(
     let (demand_tx, _demand_rx) = mpsc::channel::<HubDemand>(64);
     let _producer = feed_ingest::spawn_whale_producer(dir.clone(), clock.clone(), ingest_tx, Duration::from_millis(10), Duration::from_secs(90));
     let (hub_handle, _hub_task) = spawn_hub(HubId(7), HubConfig { whales_enabled: true, ..HubConfig::default() }, ingest_rx, demand_tx);
-    let app = router(hub_handle, signer().public_key(), Fixed, DEFAULT_MAX_CONNECTIONS_PER_ACCOUNT);
+    let app = router(hub_handle, signer().public_key(), Fixed, ConnectionLimits::default());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("ws://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -408,4 +460,140 @@ async fn whale_producer_delivers_snapshot_delta_and_link_state_through_feed_hub(
     assert_eq!(interrupted, SourceState::Interrupted);
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn global_connection_cap_rejects_excess_with_503_and_releases_slots_on_disconnect() {
+    let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(5) }).await;
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 0, "maxConnections": 2, "rejectedConnections": 0 }));
+
+    let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
+    let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
+    let ticket_c = ticket_for(AccountId::from_bytes([3; 16]), Audience::Rt, NOW);
+
+    let mut first = connect(&running, &ticket_a).await.unwrap();
+    let mut second = connect(&running, &ticket_b).await.unwrap();
+    assert!(matches!(subscribe_to(&mut first, "005930").await, FeedServerMessage::Subscribed { .. }));
+    assert!(matches!(subscribe_to(&mut second, "000660").await, FeedServerMessage::Subscribed { .. }));
+    wait_demand(&mut running.demand, |keys| keys.len() == 2).await;
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 0 }));
+
+    assert_eq!(connect(&running, &ticket_c).await.err(), Some(503));
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 1 }));
+
+    let print_a = TradePrint { at_ms: 10, price: 70_100, quantity: 1, side: TradeSide::Buy, venue: PrintVenue::Krx };
+    let print_b = TradePrint { at_ms: 11, price: 190_100, quantity: 2, side: TradeSide::Sell, venue: PrintVenue::Krx };
+    running.ingest.send(IngestEvent::Data { data: MarketData::Trades { symbol: SymbolCode::parse("005930").unwrap(), venue: FeedVenue::Combined, prints: vec![print_a] } }).await.unwrap();
+    running.ingest.send(IngestEvent::Data { data: MarketData::Trades { symbol: SymbolCode::parse("000660").unwrap(), venue: FeedVenue::Combined, prints: vec![print_b] } }).await.unwrap();
+    for (socket, expected) in [(&mut first, print_a), (&mut second, print_b)] {
+        let message = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+        let Message::Binary(bytes) = message else { panic!("{message:?}") };
+        assert!(matches!(FeedFrame::decode(&bytes).unwrap().body, FeedBody::Trades(prints) if prints == vec![expected]));
+    }
+
+    first.close(None).await.unwrap();
+    drop(first);
+    wait_demand(&mut running.demand, |keys| keys.len() == 1).await;
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 1, "maxConnections": 2, "rejectedConnections": 1 }));
+
+    let mut third = connect(&running, &ticket_c).await.unwrap();
+    assert!(matches!(subscribe_to(&mut third, "005930").await, FeedServerMessage::Subscribed { .. }));
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 1 }));
+
+    second.close(None).await.unwrap();
+    drop(second);
+    third.close(None).await.unwrap();
+    drop(third);
+    wait_demand(&mut running.demand, |keys| keys.is_empty()).await;
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 0, "maxConnections": 2, "rejectedConnections": 1 }));
+}
+
+#[tokio::test]
+async fn concurrent_connects_never_exceed_global_cap_and_release_cleanly() {
+    let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(5) }).await;
+    let tickets: Vec<String> = (10u8..18u8).map(|i| ticket_for(AccountId::from_bytes([i; 16]), Audience::Rt, NOW)).collect();
+    let results = futures_util::future::join_all(tickets.iter().map(|ticket| connect(&running, ticket))).await;
+
+    let mut sockets = Vec::new();
+    let mut rejected = Vec::new();
+    for result in results {
+        match result {
+            Ok(socket) => sockets.push(socket),
+            Err(status) => rejected.push(status),
+        }
+    }
+    assert_eq!(sockets.len(), 2);
+    assert_eq!(rejected, vec![503; 6]);
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 6 }));
+
+    for (socket, symbol) in sockets.iter_mut().zip(["005930", "000660"]) {
+        assert!(matches!(subscribe_to(socket, symbol).await, FeedServerMessage::Subscribed { .. }));
+    }
+    wait_demand(&mut running.demand, |keys| keys.len() == 2).await;
+
+    for mut socket in sockets {
+        socket.close(None).await.unwrap();
+        drop(socket);
+    }
+    wait_demand(&mut running.demand, |keys| keys.is_empty()).await;
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 0, "maxConnections": 2, "rejectedConnections": 6 }));
+
+    let next_a = connect(&running, &ticket_for(AccountId::from_bytes([30; 16]), Audience::Rt, NOW)).await;
+    let next_b = connect(&running, &ticket_for(AccountId::from_bytes([31; 16]), Audience::Rt, NOW)).await;
+    assert!(next_a.is_ok() && next_b.is_ok());
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 6 }));
+}
+
+#[tokio::test]
+async fn account_limit_4029_rejection_releases_its_global_slot() {
+    let running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(1) }).await;
+    let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
+    let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
+    let ticket_c = ticket_for(AccountId::from_bytes([3; 16]), Audience::Rt, NOW);
+
+    let first_a = connect(&running, &ticket_a).await.unwrap();
+    let mut second_a = connect(&running, &ticket_a).await.unwrap();
+    let close = timeout(Duration::from_secs(5), second_a.next()).await.unwrap().unwrap().unwrap();
+    assert!(matches!(close, Message::Close(Some(frame)) if u16::from(frame.code) == 4029 && frame.reason.as_str() == "connection_limit"));
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 1, "maxConnections": 2, "rejectedConnections": 0 }));
+
+    let mut first_b = connect(&running, &ticket_b).await.unwrap();
+    assert!(matches!(subscribe_trades(&mut first_b).await, FeedServerMessage::Subscribed { .. }));
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 0 }));
+
+    assert_eq!(connect(&running, &ticket_c).await.err(), Some(503));
+    assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 1 }));
+    drop(first_a);
+    drop(first_b);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_4029_reconnect_burst_never_causes_503_for_other_accounts() {
+    let mut running = start_with(HubConfig::default(), ConnectionLimits { max_connections: nz(2), max_connections_per_account: nz(1) }).await;
+    let ticket_a = ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW);
+    let ticket_b = ticket_for(AccountId::from_bytes([2; 16]), Audience::Rt, NOW);
+
+    let first_a = connect(&running, &ticket_a).await.unwrap();
+
+    for _ in 0..3 {
+        let a_burst = futures_util::future::join_all((0..20).map(|_| connect(&running, &ticket_a)));
+        let b_connect = connect(&running, &ticket_b);
+        let (a_results, b_result) = tokio::join!(a_burst, b_connect);
+
+        let mut b_socket = b_result.expect("여유 슬롯이 있어 다른 계정은 503이 아니어야 한다");
+        assert!(matches!(subscribe_to(&mut b_socket, "005930").await, FeedServerMessage::Subscribed { .. }));
+        wait_demand(&mut running.demand, |keys| keys.len() == 1).await;
+        for result in a_results {
+            let mut sock = result.expect("계정 상한 초과는 503이 아니라 4029로 닫혀야 한다");
+            let close = timeout(Duration::from_secs(5), sock.next()).await.unwrap().unwrap().unwrap();
+            assert!(matches!(close, Message::Close(Some(frame)) if u16::from(frame.code) == 4029 && frame.reason.as_str() == "connection_limit"));
+        }
+        assert_eq!(fetch_health(&running.base).await, serde_json::json!({ "hub": 7, "connections": 2, "maxConnections": 2, "rejectedConnections": 0 }));
+
+        b_socket.close(None).await.unwrap();
+        drop(b_socket);
+        wait_demand(&mut running.demand, |keys| keys.is_empty()).await;
+    }
+
+    drop(first_a);
 }

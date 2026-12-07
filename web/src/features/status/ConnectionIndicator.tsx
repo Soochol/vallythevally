@@ -1,5 +1,5 @@
 import { useSourceBroker } from "../../stores/kiwoomLink";
-import { BROKERS } from "../system-settings/brokers";
+import { brokerSubject } from "../system-settings/brokers";
 import { openSystemSettings } from "../system-settings/open";
 import type { ConnectionView } from "./connectionView";
 import { useConnectionViewStore } from "./connectionViewStore";
@@ -17,7 +17,7 @@ export const shortConnectionText = (view: ConnectionView): string => (view.tone 
 /** 연결 상태 점과 문장, 바로 연결 단추(frontend.md §2.2). */
 export function ConnectionIndicator({ view, short = false, className = "" }: { view: ConnectionView; short?: boolean; className?: string }) {
   const { busy, error, connect, restart } = useConnectKiwoom();
-  const name = BROKERS[useSourceBroker()].shortName;
+  const name = brokerSubject(useSourceBroker());
   const text = short ? shortConnectionText(view) : view.text;
   return (
     <span role="status" className={`flex min-w-0 items-center gap-1.5 ${className}`}>

@@ -18,6 +18,8 @@ use crate::http::{ApiFailure, AppState, Lookup, SourceReads, venue_param};
 use crate::market_source::{Cursor, MarketFeature, MarketSource, Priority, SourceError};
 use crate::quotes::{effective_book_venue, effective_venue};
 
+#[cfg(test)]
+mod abandoned_book_tests;
 mod program;
 
 pub use program::{DEFAULT_PROGRAM_LIMIT, DEFAULT_PROGRAM_MAX_PAGES, PROGRAM_CACHE_TTL_SECS, ProgramTradeCache};

@@ -6,7 +6,7 @@ use domain::{Feed, KstDate, KstTime, Ohlcv, Period, Price, TimeOfDay, Venue, Vol
 use crate::market_source::PeriodBar;
 
 use super::super::codec::{
-    MAX_DECOMPRESSED_BYTES, compress_raw_for_test, decode_minute_day, encode_minute_day, synthetic_tick_day,
+    MAX_DECOMPRESSED_BYTES, MinuteDecoder, compress_raw_for_test, decode_minute_day, encode_minute_day, synthetic_tick_day,
 };
 use super::super::{
     AdjustmentRatio, BasisPoints, DataKind, FillBound, HistoryError, MinuteBar, MinuteDay, MinuteOfDay, MinuteVenue,
@@ -356,4 +356,25 @@ async fn f13_decodes_over_16kib_nxt_721_bars_full_1440_bars_and_unknown_size_zst
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].bars().len(), 1440);
     assert_eq!(rows[1].bars().len(), 721);
+}
+
+#[test]
+fn a_bundle_of_two_zstd_frames_is_corrupt_whether_the_decoder_is_new_or_reused() {
+    let day = d(2026, 11, 6);
+    let small = synthetic_tick_day(day, 7, 280);
+    let encoded = encode_minute_day(&small).unwrap();
+    let raw = zstd::stream::decode_all(&encoded[1..]).unwrap();
+    let (head, tail) = raw.split_at(raw.len() / 2);
+    let mut two_frames = compress_raw_for_test(head);
+    two_frames.extend_from_slice(&compress_raw_for_test(tail)[1..]);
+    let mut reused = MinuteDecoder::new().unwrap();
+    let large = encode_minute_day(&dense_minute_day(day, 0, 1440)).unwrap();
+    reused.decode(day, &large).unwrap();
+    for decoder in [&mut MinuteDecoder::new().unwrap(), &mut reused] {
+        match decoder.decode(day, &two_frames) {
+            Err(HistoryError::Corrupt(message)) => assert!(message.contains("exactly one zstd frame"), "{message}"),
+            other => panic!("expected a corrupt bundle, got {other:?}"),
+        }
+    }
+    assert_eq!(reused.decode(day, &encoded).unwrap(), small);
 }

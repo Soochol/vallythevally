@@ -14,7 +14,7 @@ use tokio::sync::watch;
 use crate::calendar::Calendar;
 use crate::history::backfill_plan::{
     STAGE_FLOW_FINAL_DAYS, STAGE_MEDIUM_DAYS, STAGE_MINUTE_FINAL_DAYS, STAGE_SHALLOW_DAYS, index_feeds, is_series_covered, merge_fill,
-    stock_flow_series_ordered, stock_ohlcv_feeds_ordered,
+    sector_daily_feeds, stock_flow_series_ordered, stock_ohlcv_feeds_ordered,
 };
 pub use crate::history::backfill_plan::{ScreenerImportOutcome, compute_backfill_status, import_screener_copy, load_turnover_order};
 use crate::history::fetch::{
@@ -716,6 +716,7 @@ where
     let env = BackfillEnv { writer, ctx, calendar, latest_closed_day };
     let minute_items = |feeds: &[Feed]| -> Vec<(Series, Feed)> { feeds.iter().map(|&f| (Series::Minute(f), f)).collect() };
     let daily_items = |feeds: &[Feed]| -> Vec<(Series, Feed)> { feeds.iter().map(|&f| (Series::Daily(f), f)).collect() };
+    let sector_feeds = sector_daily_feeds();
     let investor_items = || -> Vec<(Series, (StockCode, Venue))> { flow_series.iter().map(|&sv| (Series::Investor(sv.0, sv.1), sv)).collect() };
     let foreign_items = || -> Vec<(Series, StockCode)> { ordered.iter().map(|s| (Series::ForeignHolding(s.code), s.code)).collect() };
     let credit_items = || -> Vec<(Series, StockCode)> { ordered.iter().map(|s| (Series::Credit(s.code), s.code)).collect() };
@@ -733,6 +734,7 @@ where
 
     if let Some(out) = runner.run_stage("stage1_20d_minute", true, minute_items(&all_feeds), Some(d20), shutdown, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d20), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage1_20d_daily", true, daily_items(&all_feeds), Some(d20), shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d20), ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage1_sector_daily", true, daily_items(&sector_feeds), Some(d20), shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d20), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage2_120d_minute", true, minute_items(&all_feeds), Some(d120), shutdown, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d120), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage2_120d_daily", true, daily_items(&all_feeds), Some(d120), shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d120), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage2_120d_investor", true, investor_items(), Some(d120), shutdown, |(c, v), ex, rx, ab| async move { backfill_investor_series(env, c, v, d120, ex, rx, &ab).await }).await? { return Ok(out); }

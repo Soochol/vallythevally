@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use contract::ingest::HubDemand;
 use feed_hub::collected::{COLLECTED_POLL, spawn_collected_watcher};
 use feed_hub::node::{ENV_PREFIX, NodeSettings};
-use feed_hub::{HubConfig, SystemNow, router, spawn_hub};
+use feed_hub::{ConnectionLimits, HubConfig, SystemNow, router, spawn_hub};
 use feed_ingest::{IngestCommand, TapConfig, WHALE_LINK_STALE_TIMEOUT, WHALE_POLL_INTERVAL, spawn_tap, spawn_whale_producer};
 use tokio::sync::mpsc;
 
@@ -33,10 +33,9 @@ async fn run() -> Result<(), String> {
         let _ = commands.send(IngestCommand::HubGone(hub_id)).await;
     });
     let listener = tokio::net::TcpListener::bind(settings.bind).await.map_err(|error| format!("{}에 묶지 못했다: {error}", settings.bind))?;
-    tracing::info!(bind = %settings.bind, hub = settings.hub.0, tap_dir = %settings.tap_dir.display(), max_connections_per_account = settings.max_connections_per_account, account_symbols = settings.account_symbols, whales = settings.shared_dir.is_some(), "시세 노드를 열었다");
-    let hub_number = settings.hub.0;
-    let health = axum::Router::new().route("/internal/v1/health", axum::routing::get(move || async move { axum::Json(serde_json::json!({ "hub": hub_number })) }));
-    axum::serve(listener, router(hub, settings.ticket_key, SystemNow, settings.max_connections_per_account).merge(health)).with_graceful_shutdown(service_env::shutdown_signal()).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"))
+    tracing::info!(bind = %settings.bind, hub = settings.hub.0, tap_dir = %settings.tap_dir.display(), max_connections = settings.max_connections.get(), max_connections_per_account = settings.max_connections_per_account.get(), account_symbols = settings.account_symbols, whales = settings.shared_dir.is_some(), "시세 노드를 열었다");
+    let limits = ConnectionLimits { max_connections: settings.max_connections, max_connections_per_account: settings.max_connections_per_account };
+    axum::serve(listener, router(hub, settings.ticket_key, SystemNow, limits)).with_graceful_shutdown(service_env::shutdown_signal()).await.map_err(|error| format!("시세 노드가 멈췄다: {error}"))
 }
 
 fn main() -> ExitCode {
