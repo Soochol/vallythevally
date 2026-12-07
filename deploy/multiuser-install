@@ -4,7 +4,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 public_host="${TIKK_PUBLIC_HOST:-tikk.trading}"
 web_dir="${TIKK_WEB_DIR:-$HOME/vally-data/tikk-web}"
 web_dir="$(printf '%s' "$web_dir" | sed 's#/*$##')"
-services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service tikk-gw.service}"
+services="${TIKK_SERVICES:-tikk-api.service tikk-feed.service}"
 edge="${TIKK_EDGE_URL:-http://127.0.0.1:8081/}"
 limit="${TIKK_RESTART_WAIT:-120}"
 caddy_reload="${TIKK_CADDY_RELOAD:-docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock}"
@@ -24,16 +24,8 @@ case "$direct" in
         exit 1
         ;;
 esac
-web_gw="${TIKK_WEB_GW:-on}"
-case "$web_gw" in
-    on|off) ;;
-    *)
-        echo "vally-deploy multiuser-install: TIKK_WEB_GW는 on 또는 off여야 합니다(받은 값: $web_gw)" >&2
-        exit 1
-        ;;
-esac
 dist="$root/web/dist"
-for bin in tikk-api feed-hub broker-gw; do
+for bin in tikk-api feed-hub; do
     if [ ! -x "$root/target/release/$bin" ]; then
         echo "vally-deploy multiuser-install: target/release/$bin가 없습니다. deploy/multiuser-build를 먼저 돌리세요" >&2
         exit 1
@@ -51,12 +43,7 @@ stage="$(mktemp -d "$web_dir.stage.XXXXXX")"
 csp_next="$stage.csp-next"
 trap 'rm -rf "$stage" "$stage.previous" "$csp_next"' EXIT
 cp -a "$dist/." "$stage/"
-meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />"
-if [ "$web_gw" = on ]; then
-    meta="$meta\\
-    <meta name=\"tikk-gw\" content=\"wss://gw.$public_host/v1/gateway\" />"
-fi
-meta="$meta\\
+meta="    <meta name=\"tikk-vault\" content=\"https://vault.$public_host/vault.html\" />\\
     <meta name=\"tikk-rt-feed\" content=\"wss://rt.$public_host/v1/feed\" />"
 if [ "$direct" = on ]; then
     meta="$meta\\
@@ -71,10 +58,8 @@ sed -i "s#</head>#$meta\\
 for name in tikk-vault tikk-rt-feed; do
     grep -q "name=\"$name\"" "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 $name meta를 넣지 못했습니다" >&2; exit 1; }
 done
-if [ "$web_gw" = on ]; then
-    grep -q 'name="tikk-gw"' "$stage/index.html" || { echo "vally-deploy multiuser-install: index.html에 tikk-gw meta를 넣지 못했습니다" >&2; exit 1; }
-elif grep -q 'name="tikk-gw"' "$stage/index.html"; then
-    echo "vally-deploy multiuser-install: TIKK_WEB_GW=off인데 index.html에 tikk-gw meta가 있습니다" >&2
+if grep -q 'name="tikk-gw"' "$stage/index.html"; then
+    echo "vally-deploy multiuser-install: index.html에 tikk-gw meta가 있습니다" >&2
     exit 1
 fi
 if [ "$direct" = on ]; then
@@ -207,5 +192,5 @@ while :; do
     sleep 1
 done
 rollback_all
-echo "공개 서비스가 ${limit}초 안에 응답하지 않아 웹 폴더와 Caddy 설정을 이전 상태로 되돌렸습니다. journalctl --user -u tikk-api -u tikk-feed -u tikk-gw 를 확인하세요" >&2
+echo "공개 서비스가 ${limit}초 안에 응답하지 않아 웹 폴더와 Caddy 설정을 이전 상태로 되돌렸습니다. journalctl --user -u tikk-api -u tikk-feed 를 확인하세요" >&2
 exit 1

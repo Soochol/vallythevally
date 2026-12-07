@@ -72,7 +72,7 @@ class MultiuserInstallTest(unittest.TestCase):
         shutil.copy(DEPLOY / "multiuser-install", self.root / "deploy" / "multiuser-install")
         release = self.root / "target" / "release"
         release.mkdir(parents=True)
-        for name in ("tikk-api", "feed-hub", "broker-gw"):
+        for name in ("tikk-api", "feed-hub"):
             stub(release, name, "exit 0\n")
         (self.root / "web" / "dist").mkdir(parents=True)
         (self.root / "web" / "dist" / "index.html").write_text(INDEX)
@@ -310,7 +310,7 @@ class MultiuserInstallTest(unittest.TestCase):
         self.assertIn('name="tikk-direct"', self.published())
         self.assertEqual(self.live_csp(), "import vault-csp-direct\n")
         self.assertEqual(len(self.reload_calls()), 2)
-        self.assertEqual(len(self.restarted()), 3, "실패한 설치는 서비스를 다시 띄우지 않는다")
+        self.assertEqual(len(self.restarted()), 2, "실패한 설치는 서비스를 다시 띄우지 않는다")
         self.reload_fails.unlink()
         self.assertEqual(self.install(TIKK_DIRECT="off").returncode, 0)
         self.assertNotIn('name="tikk-direct"', self.published())
@@ -356,46 +356,23 @@ class MultiuserInstallTest(unittest.TestCase):
         self.assertIn("custom-reload", self.calls.read_text())
         self.assertEqual(self.docker_calls(), [])
 
-    def test_by_default_every_tikk_meta_is_injected_and_all_three_services_restart(self):
+    def test_by_default_tikk_metas_are_injected_without_gw_and_both_services_restart(self):
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
         published = self.published()
-        for name in ("tikk-vault", "tikk-gw", "tikk-rt-feed", "tikk-direct"):
-            self.assertIn(f'name="{name}"', published)
-        self.assertEqual(self.restarted(), ["systemctl --user restart tikk-api.service", "systemctl --user restart tikk-feed.service", "systemctl --user restart tikk-gw.service"])
-
-    def test_web_gw_off_leaves_only_the_gw_meta_out(self):
-        result = self.install(TIKK_WEB_GW="off")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        published = self.published()
-        self.assertNotIn('name="tikk-gw"', published)
-        self.assertNotIn("/v1/gateway", published)
         for name in ("tikk-vault", "tikk-rt-feed", "tikk-direct"):
             self.assertIn(f'name="{name}"', published)
-        self.assertIn("</head>", published)
-
-    def test_web_gw_off_does_not_touch_the_default_service_list(self):
-        self.assertEqual(self.install(TIKK_WEB_GW="off").returncode, 0)
-        self.assertEqual(len(self.restarted()), 3)
-        self.calls.unlink()
-        self.assertEqual(self.install(TIKK_WEB_GW="off", TIKK_SERVICES="tikk-api.service tikk-feed.service").returncode, 0)
+        self.assertNotIn('name="tikk-gw"', published)
+        self.assertNotIn("/v1/gateway", published)
         self.assertEqual(self.restarted(), ["systemctl --user restart tikk-api.service", "systemctl --user restart tikk-feed.service"])
 
-    def test_web_gw_and_direct_switch_independently(self):
-        result = self.install(TIKK_WEB_GW="off", TIKK_DIRECT="off")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        published = self.published()
-        self.assertNotIn('name="tikk-gw"', published)
-        self.assertNotIn('name="tikk-direct"', published)
-        self.assertIn('name="tikk-rt-feed"', published)
-        self.assertEqual(self.install(TIKK_DIRECT="off").returncode, 0)
-        self.assertIn('name="tikk-gw"', self.published())
-        self.assertNotIn('name="tikk-direct"', self.published())
-
-    def test_a_value_other_than_on_or_off_is_refused_before_anything_is_published(self):
-        result = self.install(TIKK_WEB_GW="maybe")
+    def test_a_built_index_with_tikk_gw_meta_is_refused_before_publishing(self):
+        (self.root / "web" / "dist" / "index.html").write_text(
+            INDEX.replace("</head>", '<meta name="tikk-gw" content="wss://gw.tikk.test/v1/gateway" />\n  </head>')
+        )
+        result = self.install()
         self.assertEqual(result.returncode, 1)
-        self.assertIn("TIKK_WEB_GW", result.stderr)
+        self.assertIn("tikk-gw", result.stderr)
         self.assertEqual(list(self.web_dir.iterdir()), [])
         self.assertFalse(self.calls.exists())
 
@@ -421,7 +398,7 @@ class MultiuserInstallTest(unittest.TestCase):
         self.assertEqual(self.caddy_loaded_csp(), "import vault-csp-direct\n")
         self.assertEqual(len(self.reload_calls()), 3)
         self.assertEqual(Path(str(self.web_dir) + ".csp-applied").read_text(), "import vault-csp-direct\n")
-        self.assertEqual(len(self.restarted()), 3)
+        self.assertEqual(len(self.restarted()), 2)
 
     def test_f76_failed_wait_after_caddy_restart_reverts_live_caddy_to_previous_csp(self):
         self.admin_socket.touch()
@@ -512,6 +489,8 @@ class MultiuserInstallTest(unittest.TestCase):
         self.curl_fails.touch()
         failed = self.install(TIKK_DIRECT="off")
         self.assertEqual(failed.returncode, 1)
+        self.assertIn("journalctl --user -u tikk-api -u tikk-feed 를", failed.stderr)
+        self.assertNotIn("tikk-gw", failed.stderr)
         self.assertIn('name="tikk-direct"', self.published())
         self.assertEqual(self.live_csp(), "import vault-csp-direct\n")
         self.assertEqual(self.caddy_loaded_csp(), "import vault-csp-direct\n")

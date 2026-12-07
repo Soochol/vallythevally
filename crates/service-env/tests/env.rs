@@ -47,7 +47,6 @@ fn secrets_compare_whole_and_bearer_needs_the_prefix() {
 fn the_deployed_units_start_the_built_binaries_with_their_own_env_and_log_variables() {
     let units = [
         (include_str!("../../../deploy/multiuser/tikk-api.service"), "ExecStart=/opt/tikk/bin/tikk-api", "TIKK_API_ENV_FILE=%d/api.env", "TIKK_API_LOG="),
-        (include_str!("../../../deploy/multiuser/tikk-gw@.service"), "ExecStart=/opt/tikk/bin/broker-gw serve", "TIKK_GW_ENV_FILE=%d/gw.env", "TIKK_GW_LOG="),
         (include_str!("../../../deploy/multiuser/tikk-feed@.service"), "ExecStart=/opt/tikk/bin/feed-hub", "TIKK_FEED_ENV_FILE=%d/feed.env", "TIKK_FEED_LOG="),
     ];
     for (unit, start, env, log) in units {
