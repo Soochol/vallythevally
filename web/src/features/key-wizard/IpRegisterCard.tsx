@@ -5,6 +5,7 @@ import { BROKER_GUIDE } from "../../lib/brokerGuides";
 import { ExternalLinkIcon } from "../icons";
 import { IpCopyChip, useClipboardCopy } from "../ui/IpCopyChip";
 import { readDirectEnabled } from "../../feed/direct/config";
+import { isBrokerDirectHere, isDesktopApp } from "../../shell";
 import { type DirectIpCheck, DirectIpSection, PathLine } from "../direct-feed/DirectIpSection";
 import type { IpToRegister, WizardMode } from "./flow";
 
@@ -58,9 +59,9 @@ function PrepareList({
   const guide = BROKER_GUIDE[broker];
   const egress = BROKER_PROFILE[broker].egress;
   const showIp = egress !== "not_required";
-  const webDirect = BROKER_PROFILE[broker].placement.web === "direct";
+  const webDirect = isBrokerDirectHere(broker);
   const direct = readDirectEnabled();
-  const directSource = webDirect ? "내 브라우저" : "데스크톱 앱";
+  const directSource = isDesktopApp() || !webDirect ? "데스크톱 앱" : "내 브라우저";
 
   return (
     <ol aria-label="키 준비 목록" className="flex flex-col gap-3">

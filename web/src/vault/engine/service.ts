@@ -1,5 +1,8 @@
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
+import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
+import { isBrokerAccount } from "../brokerKeys";
 import { ENGINE_VERSION, type EngineAppCommand, type EngineKeyListing, type EnginePlace, type VaultFailure } from "../protocol";
+import type { AccumulateHook, AccumulateHookFactory, AccumulateHost, AccumulateOrderOutcome } from "./accumulateHook";
 import { MarketBatcher, type BatcherDeps, type BatcherTiming } from "./batcher";
 import type { EngineEndpoints } from "./endpoints";
 import { engineKeySet, setEngineKeyDisabled, type AppOnlyAccountListing, type EngineKeySource, type EngineWorkerKey } from "./keys";
@@ -17,7 +20,7 @@ import {
   type WorkerToControl,
 } from "./portProtocol";
 import { QueryDesk, type QueryTarget } from "./queries";
-import { ORDER_EVENT_TYPES, type EngineAppEvent, type EngineCommandWire, type EngineEvent, type EngineMarketData, type EngineOrderEvent } from "./types";
+import { ORDER_EVENT_TYPES, type EngineAccountQuery, type EngineAccountTarget, type EngineAppEvent, type EngineCommandWire, type EngineEvent, type EngineMarketData, type EngineOrderEvent } from "./types";
 
 export interface ControlPort {
   postMessage(message: WorkerToControl): void;
@@ -61,6 +64,7 @@ export interface ServiceDeps extends BatcherDeps {
   readonly checkPublicIp?: () => Promise<string | null>;
   readonly watchTab?: (lockName: string, onGone: () => void) => () => void;
   readonly onVaultChange?: (onSignal: (signal: VaultSignal) => void) => () => void;
+  readonly accumulate?: AccumulateHookFactory | null;
 }
 
 type PortTarget = OrderTarget & QueryTarget;
@@ -137,6 +141,9 @@ export class EngineService {
   private storePromise: Promise<WorkerStore> | null = null;
   private orderDesk: OrderDesk<PortTarget> | null = null;
   private queryDesk: QueryDesk<PortTarget> | null = null;
+  private accumulate: AccumulateHook | null = null;
+  private readonly internalTargets = new Set<PortTarget>();
+  private internalRequestId = 0;
   private vaultSubscribed = false;
   private reloadChain: Promise<void> = Promise.resolve();
 
@@ -207,6 +214,8 @@ export class EngineService {
       case "query":
         if (!this.queryDesk) return state.target.queryResult(message.id, NOT_CONNECTED);
         return this.queryDesk.ask(state.target, message.id, message.target, message.query);
+      case "accumulate":
+        return this.handleAccumulate(port, message.id, message.action, message.payload);
       case "public_ip": {
         const ip = this.deps.checkPublicIp ? await this.deps.checkPublicIp() : null;
         if (!this.appPorts.has(port)) return;
@@ -228,7 +237,12 @@ export class EngineService {
       this.listing = listing;
       this.appOnlyAccounts = appOnlyAccounts;
       this.reconcile();
-      if (notify) this.broadcast({ type: "keys", keys: listing, ...(appOnlyAccounts.length > 0 ? { appOnly: appOnlyAccounts } : {}) });
+      const accountEvents = this.syncKnownAccounts();
+      this.accumulate?.onKeysChanged?.(listing);
+      if (notify) {
+        this.broadcast({ type: "keys", keys: listing, ...(appOnlyAccounts.length > 0 ? { appOnly: appOnlyAccounts } : {}) });
+        for (const event of accountEvents) this.broadcast({ type: "event", event });
+      }
     });
     this.reloadChain = run.catch(() => undefined);
     return run;
@@ -294,9 +308,10 @@ export class EngineService {
     this.ensureAppPort(appPort, measure);
     this.endpoints ??= endpoints;
     this.auditOrigin ??= auditOrigin;
-    if (place === "app") {
+    if (place === "app" && this.orderOrigin !== "app") {
       this.orderOrigin = "app";
       this.orderDesk?.setOrigin("app");
+      this.accumulate?.onPlaceChanged?.("app");
     }
     if (kisBridge !== undefined) this.applyKisBridge(kisBridge);
     this.watchAppPort(appPort, tabLock);
@@ -338,7 +353,13 @@ export class EngineService {
   private reopen(): Promise<void> {
     const epoch = this.lockEpoch;
     this.locked = false;
-    return this.loadKeys(this.reloadKeys(true).then(() => (this.lockEpoch === epoch && !this.locked ? this.orderDesk?.open() : undefined)));
+    return this.loadKeys(
+      this.reloadKeys(true).then(() => {
+        if (this.lockEpoch !== epoch || this.locked) return;
+        this.orderDesk?.open();
+        this.accumulate?.onReady?.();
+      }),
+    );
   }
 
   private loadKeys(work: Promise<void>): Promise<void> {
@@ -403,6 +424,7 @@ export class EngineService {
       if (this.stage.name === "running" && !this.locked) this.stage.engine.command(command);
     };
     const isLive = (target: PortTarget) => {
+      if (this.internalTargets.has(target)) return true;
       for (const state of this.appPorts.values()) if (state.target === target) return true;
       return false;
     };
@@ -415,7 +437,10 @@ export class EngineService {
       send: sendOrder,
       audit: this.deps.createAudit(this.auditOrigin),
       switches: store,
-      broadcast: (event) => this.broadcast({ type: "order_event", event }),
+      broadcast: (event) => {
+        this.broadcast({ type: "order_event", event });
+        this.accumulate?.onOrderEvent?.(event);
+      },
       isLive,
       setTimer: this.deps.setTimer,
       clearTimer: this.deps.clearTimer,
@@ -423,6 +448,7 @@ export class EngineService {
       epochNow: () => this.epochNow(),
       origin: this.orderOrigin,
     });
+    this.accumulate = this.deps.accumulate ? this.deps.accumulate(this.makeAccumulateHost(this.auditOrigin)) : null;
     this.stage = { name: "running", engine };
     for (const waiter of waitingApps) {
       if (this.appPorts.has(waiter)) this.unreadyApps.add(waiter);
@@ -443,12 +469,14 @@ export class EngineService {
     if (this.locked || this.lockEpoch !== lockEpoch) return;
     this.readyUnready();
     this.orderDesk.open();
+    this.accumulate?.onReady?.();
   }
 
   private replay(port: AppPort): void {
     port.postMessage({ type: "keys", keys: this.listing, ...(this.appOnlyAccounts.length > 0 ? { appOnly: this.appOnlyAccounts } : {}) });
     for (const event of [...this.keyViews.values(), ...this.accountViews.values(), ...(this.seatsView ? [this.seatsView] : []), ...this.sessionViews.values()]) port.postMessage({ type: "event", event });
     for (const event of this.orderDesk?.replayEvents() ?? []) port.postMessage({ type: "order_event", event });
+    for (const event of this.accumulate?.replay?.() ?? []) port.postMessage({ type: "accumulate_event", event });
   }
 
   private async appCommand(port: AppPort, command: EngineAppCommand): Promise<void> {
@@ -472,13 +500,16 @@ export class EngineService {
     if (!owned) {
       this.owned.delete(id);
       this.elsewhere.add(id);
-      return this.reconcile();
+      this.reconcile();
+      this.accumulate?.onKeyOwnerChanged?.(id, false);
+      return;
     }
     const wasBlocked = this.notifiedElsewhere.delete(id);
     this.elsewhere.delete(id);
     this.owned.add(id);
     this.reconcile();
     if (wasBlocked && this.stage.name === "running" && !this.locked && this.applied.has(id)) this.stage.engine.command({ type: "retry_key", id });
+    this.accumulate?.onKeyOwnerChanged?.(id, true);
   }
 
   private lock(): void {
@@ -499,6 +530,8 @@ export class EngineService {
     this.seatMap.clear();
     this.queryDesk?.lock();
     this.orderDesk?.lock();
+    this.internalTargets.clear();
+    this.accumulate?.onLocked?.();
     this.broadcast({ type: "locked" });
   }
 
@@ -530,6 +563,7 @@ export class EngineService {
       if (held.has(id)) continue;
       engine.command({ type: "remove_key", id });
       this.applied.delete(id);
+      this.accountViews.delete(id);
     }
     for (const [id, heldKey] of held) {
       const disabled = heldKey.disabled || (this.claimFirst && !this.owned.has(id));
@@ -538,6 +572,7 @@ export class EngineService {
       if (known !== undefined && known.credential !== credential) {
         engine.command({ type: "remove_key", id });
         this.applied.delete(id);
+        this.accountViews.delete(id);
         this.notifiedElsewhere.delete(id);
       }
       const applied = this.applied.get(id);
@@ -576,10 +611,104 @@ export class EngineService {
     if (!APP_EVENT_TYPES.includes(event.type)) return;
     const appEvent = event as EngineAppEvent;
     if (appEvent.type === "key") this.keyViews.set(appEvent.key, appEvent);
-    else if (appEvent.type === "key_account") this.accountViews.set(appEvent.key, appEvent);
-    else if (appEvent.type === "session") this.sessionViews.set(appEvent.key, appEvent);
+    else if (appEvent.type === "key_account") {
+      this.accountViews.set(appEvent.key, appEvent);
+      this.accumulate?.onKeysChanged?.(this.listing);
+    } else if (appEvent.type === "session") this.sessionViews.set(appEvent.key, appEvent);
     else this.seatsView = this.accumulateSeats(appEvent);
     this.broadcast({ type: "event", event: appEvent });
+  }
+
+  private syncKnownAccounts(): EngineAppEvent[] {
+    for (const id of [...this.accountViews.keys()]) {
+      if (!this.heldKeys.has(id)) this.accountViews.delete(id);
+    }
+    const added: EngineAppEvent[] = [];
+    for (const [id, heldKey] of this.heldKeys) {
+      const accountNo = heldKey.key.accountNo;
+      if (!accountNo || !isBrokerAccount(accountNo)) continue;
+      const existing = this.accountViews.get(id);
+      if (existing?.type === "key_account" && existing.account === accountNo) continue;
+      const event: EngineAppEvent = { type: "key_account", key: id, account: accountNo };
+      this.accountViews.set(id, event);
+      added.push(event);
+    }
+    return added;
+  }
+
+  private async handleAccumulate(port: AppPort, id: number, action: string, payload: unknown): Promise<void> {
+    const handler = this.accumulate?.onMessage;
+    if (!handler) {
+      if (this.appPorts.has(port)) port.postMessage({ type: "failed", id, code: "unsupported" });
+      return;
+    }
+    try {
+      const result = await handler(action, payload);
+      if (this.appPorts.has(port)) port.postMessage({ type: "accumulate_result", id, payload: result });
+    } catch {
+      if (this.appPorts.has(port)) port.postMessage({ type: "failed", id, code: "rejected" });
+    }
+  }
+
+  private makeAccumulateHost(auditOrigin: string): AccumulateHost {
+    return {
+      auditOrigin,
+      place: () => this.orderOrigin,
+      now: this.deps.now,
+      setTimer: this.deps.setTimer,
+      clearTimer: this.deps.clearTimer,
+      keys: () => this.listing,
+      accountOf: (keyId) => {
+        const view = this.accountViews.get(keyId);
+        return view?.type === "key_account" ? view.account : null;
+      },
+      isKeyOwned: (keyId) => this.owned.has(keyId),
+      orderSwitchOn: () => this.orderDesk?.currentSwitch === true,
+      query: (target, query) => this.internalQuery(target, query),
+      placeOrder: (order) => this.internalOrder(order),
+      broadcast: (event) => this.broadcast({ type: "accumulate_event", event }),
+    };
+  }
+
+  private internalQuery(target: EngineAccountTarget, query: EngineAccountQuery): Promise<GatewayOutcome> {
+    if (!this.queryDesk || this.locked || this.stage.name !== "running") return Promise.resolve(NOT_CONNECTED);
+    const desk = this.queryDesk;
+    const id = ++this.internalRequestId;
+    return new Promise((resolve) => {
+      const internal: PortTarget = {
+        orderResult: () => undefined,
+        queryResult: (_id, outcome) => {
+          this.internalTargets.delete(internal);
+          resolve(outcome);
+        },
+        done: () => undefined,
+        failed: () => undefined,
+      };
+      this.internalTargets.add(internal);
+      desk.ask(internal, id, target, query);
+    });
+  }
+
+  private internalOrder(order: SignedOrder): Promise<AccumulateOrderOutcome> {
+    if (!this.orderDesk || this.locked || this.stage.name !== "running") return Promise.resolve({ key: order.idempotencyKey, outcome: NOT_CONNECTED });
+    const desk = this.orderDesk;
+    const id = ++this.internalRequestId;
+    return new Promise((resolve) => {
+      const internal: PortTarget = {
+        orderResult: (_id, key, outcome, text) => {
+          this.internalTargets.delete(internal);
+          resolve(text === undefined ? { key, outcome } : { key, outcome, text });
+        },
+        queryResult: () => undefined,
+        done: () => undefined,
+        failed: () => {
+          this.internalTargets.delete(internal);
+          resolve({ key: order.idempotencyKey, outcome: NOT_CONNECTED });
+        },
+      };
+      this.internalTargets.add(internal);
+      void desk.place(internal, id, order);
+    });
   }
 
   private accumulateSeats(event: Extract<EngineAppEvent, { type: "seats" }>): EngineAppEvent {

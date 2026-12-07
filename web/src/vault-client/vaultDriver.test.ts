@@ -52,3 +52,17 @@ test("한투 키가 있어도 정해진 증권사가 키움이면 한투 키는 
   expect(summaryOf([key("good", { view: { type: "ready" } })], "kiwoom", KIS_STORED)).toMatchObject({ state: "connected", statusText: "연결됨" });
   expect(summaryOf([], "kiwoom", KIS_STORED)).toMatchObject({ state: "running" });
 });
+
+test("데스크톱 앱 안에서는 한투 키의 실제 연결 상태를 추적한다", () => {
+  const hadWindow = "window" in globalThis;
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  Object.defineProperty(globalThis, "window", { value: { __TAURI_INTERNALS__: {} }, configurable: true, writable: true });
+  try {
+    expect(summaryOf([key("kis-1", { broker: "kis", view: null })], "kis")).toMatchObject({ state: "running", statusText: "연결 확인 중" });
+    expect(summaryOf([key("kis-1", { broker: "kis", view: { type: "ready" } })], "kis")).toMatchObject({ state: "connected", statusText: "연결됨", targetKeyId: "kis-1" });
+    expect(summaryOf([key("kis-1", { broker: "kis", view: { type: "blocked", reason: "token_rejected", sinceMs: 1 } })], "kis")).toMatchObject({ state: "failed", refusal: "key_rejected" });
+  } finally {
+    if (hadWindow) Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true, writable: true });
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});

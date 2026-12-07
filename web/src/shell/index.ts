@@ -1,4 +1,6 @@
 import type { AccountProvider } from "../api/generated/AccountProvider";
+import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
+import type { Broker } from "../api/generated/contract/Broker";
 import type { AppLoginHandoff } from "../public-mode/session";
 
 export type ShellCommand = "begin_login" | "shell_info";
@@ -123,4 +125,13 @@ export function resolveVaultUrl(rawUrl: string, host: ShellHost | null = default
   } catch {
     return rawUrl;
   }
+}
+
+export function isBrokerAppOnlyHere(broker: Broker, host: ShellHost | null = defaultHost()): boolean {
+  const placement = BROKER_PROFILE[broker].placement;
+  return (isDesktopApp(host) ? placement.app : placement.web) === "app_only";
+}
+
+export function isBrokerDirectHere(broker: Broker, host: ShellHost | null = defaultHost()): boolean {
+  return !isBrokerAppOnlyHere(broker, host);
 }

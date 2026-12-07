@@ -331,14 +331,19 @@ impl Engine {
             return;
         }
         let broker = key.broker;
+        let initially_disabled = self.pending_disabled.remove(&id);
         let initial_phase = if broker == Broker::Kis && !self.capabilities.kis { KeyPhase::Parked(ParkReason::Unsupported) } else { KeyPhase::Parked(ParkReason::Idle) };
         let windows = match broker {
             Broker::Kiwoom => RateWindows::default(),
             Broker::Kis => RateWindows::new(KIS_SENDS_PER_WINDOW),
         };
-        self.keys.insert(id, Entry { key, phase: initial_phase, shown: None, market: Market::default(), windows, kis_state: KeyState::Active, kis_approval: None, kis_cipher: None });
+        let kis_state = if initially_disabled { KeyState::Disabled } else { KeyState::Active };
+        self.keys.insert(id, Entry { key, phase: initial_phase, shown: None, market: Market::default(), windows, kis_state, kis_approval: None, kis_cipher: None });
         match broker {
             Broker::Kiwoom => {
+                if initially_disabled {
+                    let _ = self.pool.set_disabled(id, true);
+                }
                 let plan = self.pool.add_key(id);
                 self.apply_plan(now_ms, plan, out);
             }
@@ -365,6 +370,7 @@ impl Engine {
     }
 
     pub(super) fn remove_key(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
+        self.pending_disabled.remove(&id);
         let broker = self.keys.get(&id).map(|entry| entry.key.broker);
         if broker.is_some() {
             self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);
@@ -377,21 +383,34 @@ impl Engine {
     }
 
     pub(super) fn set_key_disabled(&mut self, now_ms: i64, id: KeyId, disabled: bool, out: &mut Vec<Output>) {
-        match self.keys.get_mut(&id).map(|entry| entry.key.broker) {
+        match self.keys.get(&id).map(|entry| entry.key.broker) {
+            None => {
+                if disabled {
+                    self.pending_disabled.insert(id);
+                } else {
+                    self.pending_disabled.remove(&id);
+                }
+            }
             Some(Broker::Kis) => {
                 if let Some(entry) = self.keys.get_mut(&id) {
-                    entry.kis_state = if disabled { KeyState::Disabled } else { KeyState::Active };
+                    entry.kis_state = if disabled {
+                        KeyState::Disabled
+                    } else if entry.kis_state == KeyState::Disabled {
+                        KeyState::Active
+                    } else {
+                        entry.kis_state
+                    };
                 }
                 if disabled {
                     self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);
-                } else if self.usable(id) && self.keys.get(&id).is_some_and(|entry| matches!(entry.phase, KeyPhase::Parked(_))) {
-                    self.enter(now_ms, id, PhaseTarget::Issue, out);
-                } else {
+                } else if !self.usable(id) {
                     let reason = self.park_reason_for(id);
                     self.enter(now_ms, id, PhaseTarget::Parked(reason), out);
+                } else if self.keys.get(&id).is_some_and(|entry| matches!(entry.phase, KeyPhase::Parked(_))) {
+                    self.enter(now_ms, id, PhaseTarget::Issue, out);
                 }
             }
-            _ => {
+            Some(Broker::Kiwoom) => {
                 let plan = self.pool.set_disabled(id, disabled);
                 if disabled {
                     self.enter(now_ms, id, PhaseTarget::Parked(ParkReason::Disabled), out);

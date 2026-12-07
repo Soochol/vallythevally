@@ -3,7 +3,7 @@ import { ApiRequestError } from "../api/http";
 import { findForbiddenPublicCopy } from "../lib/publicCopy";
 import { APP_LOGIN_FINISH_PATH, finishAppLogin } from "../public-mode/session";
 import { vaultLocation } from "../vault-client/config";
-import { beginDesktopLogin, invokeShellCommand, isDesktopApp, parseAppLoginHandoff, parseShellInfo, readShellInfo, readShellInvoke, resolveVaultUrl } from "./index";
+import { beginDesktopLogin, invokeShellCommand, isBrokerAppOnlyHere, isBrokerDirectHere, isDesktopApp, parseAppLoginHandoff, parseShellInfo, readShellInfo, readShellInvoke, resolveVaultUrl } from "./index";
 
 describe("앱 안 판별", () => {
   test("window.__TAURI_INTERNALS__가 객체일 때만 데스크톱 앱으로 본다", () => {
@@ -152,5 +152,16 @@ describe("껍데기 정보와 앱 전용 금고 경로", () => {
       url: "https://vault.tikk.trading/app/vault.html",
       origin: "https://vault.tikk.trading",
     });
+  });
+
+  test("실행 환경별 증권사 주문 가능 판정은 브라우저에서 한투를 앱 전용으로, 앱 안에서는 직결로 본다", () => {
+    const appHost = { __TAURI_INTERNALS__: {} };
+    expect(isBrokerAppOnlyHere("kiwoom", {})).toBe(false);
+    expect(isBrokerDirectHere("kiwoom", {})).toBe(true);
+    expect(isBrokerAppOnlyHere("kis", {})).toBe(true);
+    expect(isBrokerDirectHere("kis", {})).toBe(false);
+    expect(isBrokerAppOnlyHere("kis", appHost)).toBe(false);
+    expect(isBrokerDirectHere("kis", appHost)).toBe(true);
+    expect(isBrokerDirectHere("kiwoom", appHost)).toBe(true);
   });
 });
