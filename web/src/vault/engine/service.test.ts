@@ -581,7 +581,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     const closed = { type: "order_event", event: { type: "order_ledger", ledger: { version: r.audit.version, open: [] } } };
     expect(a.got).toContainEqual(closed);
     expect(b.got).toContainEqual(closed);
-    expect(r.commands).toContainEqual({ type: "sync_orders", orders: [], claimed: [] });
+    expect(r.commands).toContainEqual({ type: "sync_orders", orders: [], claimed: [], announce: true });
   });
 
   test("F62·F69 ready는 서버 장부 읽기를 기다리지 않는다 (불변식 e)", async () => {

@@ -125,6 +125,23 @@ describe("order reporter", () => {
   });
 });
 
+describe("an order waits for reports still waiting to retry (F94)", () => {
+  test("a report waiting for its retry is sent at once when an order of its account needs the ledger settled", async () => {
+    const server = new FakeLedgerServer();
+    server.open("k", PLACE);
+    const { reporter } = reporterWith(server);
+    server.down = true;
+    reporter.report("k", ACCOUNT, ACCEPTED);
+    await flush();
+    server.down = false;
+    const waiting = reporter.settling(ACCOUNT);
+    expect(waiting).not.toBeNull();
+    await waiting;
+    expect(server.rows.get("k")?.result).toEqual(ACCEPTED);
+    expect(reporter.settling(ACCOUNT)).toBeNull();
+  });
+});
+
 describe("a crossing between the engine and the user ends on the numbered result (invariant c)", () => {
   const userConfirm = (server: FakeLedgerServer) =>
     confirmByUser({ audit: server, sign: async () => ({ deviceKey: "D".repeat(43), idempotencyKey: "k", signedAtMs: 1, signature: "S".repeat(86) }) });

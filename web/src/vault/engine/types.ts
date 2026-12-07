@@ -3,6 +3,7 @@ import type { BookState } from "../../api/generated/contract/BookState";
 import type { BrokerSessionState } from "../../api/generated/contract/BrokerSessionState";
 import type { GatewayOutcome } from "../../api/generated/contract/GatewayOutcome";
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
+import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderResolvedBy } from "../../api/generated/contract/OrderResolvedBy";
 import type { EngineView } from "../../features/order/orderStage";
@@ -69,7 +70,7 @@ export type EngineOrderWire =
   | { readonly type: "query_account"; readonly request: number; readonly target: EngineAccountTarget; readonly query: EngineAccountQuery }
   | { readonly type: "place_order"; readonly key: string; readonly command: OrderCommand }
   | { readonly type: "set_order_switch"; readonly enabled: boolean; readonly signedAtMs: number }
-  | { readonly type: "sync_orders"; readonly orders: readonly { readonly key: string; readonly command: OrderCommand; readonly atMs: number }[]; readonly claimed: readonly string[] };
+  | { readonly type: "sync_orders"; readonly orders: readonly { readonly key: string; readonly command: OrderCommand; readonly atMs: number }[]; readonly claimed: readonly string[]; readonly announce?: boolean };
 
 export type EngineOrderEvent =
   | { readonly type: "order_result"; readonly key: string; readonly outcome: GatewayOutcome }
@@ -87,6 +88,7 @@ export const ORDER_EVENT_TYPES: readonly string[] = ["order_result", "order_refu
 export type DeskEvent =
   | { readonly type: "order_ledger"; readonly ledger: OrderLedgerSnapshot }
   | { readonly type: "order_view"; readonly key: string; readonly view: EngineView }
+  | { readonly type: "order_closed"; readonly key: string; readonly result: OrderAuditResult }
   | { readonly type: "order_switch"; readonly enabled: boolean }
   | { readonly type: "account"; readonly target: EngineAccountTarget; readonly update: AccountUpdate };
 

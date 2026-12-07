@@ -94,7 +94,7 @@ describe("fence", () => {
 describe("engine sync", () => {
   test("syncs web places only and leaves out the key about to be sent", () => {
     const ledger = snap(4, row("a"), row("b", cancel()), row("c", place(), "app"), row("sending"));
-    expect(engineSyncOf(ledger, ["0000001"], ["sending"])).toEqual({ orders: [{ key: "a", command: place(), atMs: 10 }], claimed: ["0000001"] });
+    expect(engineSyncOf(ledger, ["0000001"], (key) => key === "sending")).toEqual({ orders: [{ key: "a", command: place(), atMs: 10 }], claimed: ["0000001"] });
     expect(engineSyncOf(snap(5), []).orders).toEqual([]);
   });
 });

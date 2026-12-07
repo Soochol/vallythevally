@@ -46,8 +46,14 @@ export class OrderReporter {
   }
 
   settling(accountRef: string): Promise<void> | null {
+    for (const [key, report] of this.waiting) if (report.accountRef === accountRef && !this.flying.has(key)) this.send(key);
     const runs = [...this.flying.values()].filter((flight) => flight.report.accountRef === accountRef).map((flight) => flight.run);
     return runs.length === 0 ? null : Promise.all(runs).then(() => undefined);
+  }
+
+  settles(key: string): boolean {
+    const report = this.flying.get(key)?.report ?? this.waiting.get(key);
+    return report !== undefined && report.result.result !== "unknown" && report.result.result !== "duplicate";
   }
 
   get pendingKeys(): string[] {

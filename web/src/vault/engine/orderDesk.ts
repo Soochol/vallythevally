@@ -9,7 +9,7 @@ import { advanceView, type EngineView } from "../../features/order/orderStage";
 import { ORDER_UNSENT_TEXT } from "../../features/order/unresolvedText";
 import type { VaultFailure } from "../protocol";
 import type { OrderAudit } from "./orderAudit";
-import { INTENT_TIMEOUT_MS, SEND_DEADLINE_MS } from "./orderBudget";
+import { INTENT_TIMEOUT_MS, LEDGER_POLL_MS, SEND_DEADLINE_MS } from "./orderBudget";
 import { accountRefOfTarget, engineSyncOf, OrderLedgerCache } from "./orderLedger";
 import { OrderReporter, type ReportEnd } from "./orderReporter";
 import type { OrderSwitchStorage } from "./orderSwitch";
@@ -86,10 +86,13 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private switchLoad: Promise<void> | null = null;
   private claimed: readonly string[] = [];
   private reading: Promise<void> | null = null;
+  private rereading = false;
+  private readRetry: unknown = null;
   private activeSend: Flight<TPort> | null = null;
   private readonly ledger = new OrderLedgerCache();
   private readonly views = new Map<string, EngineView>();
   private readonly flights = new Map<string, Flight<TPort>>();
+  private readonly abandoned = new Set<string>();
   private readonly reporter: OrderReporter;
 
   constructor(private readonly deps: OrderDeskDeps<TPort>) {
@@ -140,9 +143,12 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     this.running = false;
     this.switchOn = false;
     this.views.clear();
+    if (this.readRetry !== null) this.deps.clearTimer(this.readRetry);
+    this.readRetry = null;
     for (const flight of [...this.flights.values()]) {
       flight.aborted = true;
       this.flights.delete(flight.key);
+      if (flight.stage === "claimed") this.abandoned.add(flight.key);
       this.answerWaiters(flight, flight.stage === "sent" ? failure("unknown", true) : failure("not_connected"));
     }
   }
@@ -229,18 +235,20 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private async claim(flight: Flight<TPort>, order: SignedOrder): Promise<void> {
     const { key } = flight;
     if (this.switchLoad !== null) await this.switchLoad;
-    if (flight.aborted) return;
+    if (flight.aborted) return void this.abandoned.delete(key);
     if (!this.switchOn) {
       this.flights.delete(key);
       return this.answerWaiters(flight, failure("order_switch_off"));
     }
     const settling = this.reporter.settling(flight.accountRef);
     if (settling !== null) await this.within(settling, INTENT_TIMEOUT_MS);
+    if (flight.aborted) return void this.abandoned.delete(key);
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditStart = this.deps.epochNow();
     const verdict = await this.deps.audit.intent({ order, origin: "web" });
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditEnd = this.deps.epochNow();
     if (flight.aborted) {
       if (verdict.kind === "recorded" || verdict.kind === "unreachable") this.reporter.report(key, flight.accountRef, NOT_SENT);
+      this.abandoned.delete(key);
       return;
     }
     switch (verdict.kind) {
@@ -302,6 +310,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   }
 
   private setView(key: string, view: EngineView): void {
+    if (!this.running) return;
     const held = this.views.get(key);
     const next = advanceView(held, view);
     if (next === held) return;
@@ -309,33 +318,50 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     this.deps.broadcast({ type: "order_view", key, view: next });
   }
 
-  private reportEnded(_key: string, end: ReportEnd): void {
-    if (end.kind !== "gone" && end.ledger !== null) this.applyLedger(end.ledger);
+  private reportEnded(key: string, end: ReportEnd): void {
+    if (end.kind === "gone") return;
+    if (end.result !== null) this.deps.broadcast({ type: "order_closed", key, result: end.result });
+    if (end.ledger !== null) this.applyLedger(end.ledger);
   }
 
-  private applyLedger(snapshot: OrderLedgerSnapshot): void {
+  private applyLedger(snapshot: OrderLedgerSnapshot, announce = false): void {
     if (!this.ledger.apply(snapshot)) return;
     const open = new Set(snapshot.open.map((row) => row.idempotencyKey));
     for (const key of [...this.views.keys()]) if (!open.has(key) && !this.flights.has(key)) this.views.delete(key);
     this.deps.broadcast({ type: "order_ledger", ledger: snapshot });
     if (!this.running) return;
-    const sync = engineSyncOf(snapshot, this.claimed, this.flights.keys());
-    this.deps.send({ type: "sync_orders", orders: sync.orders, claimed: sync.claimed });
+    const sync = engineSyncOf(snapshot, this.claimed, (key) => this.flights.has(key) || this.abandoned.has(key) || this.reporter.settles(key));
+    this.deps.send(announce ? { type: "sync_orders", orders: sync.orders, claimed: sync.claimed, announce } : { type: "sync_orders", orders: sync.orders, claimed: sync.claimed });
   }
 
   private readLedger(): Promise<void> {
-    if (this.reading !== null) return this.reading;
+    if (this.reading !== null) {
+      this.rereading = true;
+      return this.reading;
+    }
     const epoch = this.epoch;
+    this.rereading = false;
     const run = (async () => {
       const view = await this.deps.audit.ledger();
-      if (view === null || this.epoch !== epoch) return;
+      if (this.epoch !== epoch) return;
+      if (view === null) return this.retryRead();
       this.claimed = view.claimed;
-      this.applyLedger({ version: view.version, open: view.open });
+      this.applyLedger({ version: view.version, open: view.open }, true);
     })().finally(() => {
-      if (this.reading === run) this.reading = null;
+      if (this.reading !== run) return;
+      this.reading = null;
+      if (this.rereading && this.running) void this.readLedger();
     });
     this.reading = run;
     return run;
+  }
+
+  private retryRead(): void {
+    if (!this.running || this.readRetry !== null) return;
+    this.readRetry = this.deps.setTimer(() => {
+      this.readRetry = null;
+      if (this.running) void this.readLedger();
+    }, LEDGER_POLL_MS);
   }
 
   private isLive(port: TPort): boolean {

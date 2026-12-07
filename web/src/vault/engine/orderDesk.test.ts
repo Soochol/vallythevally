@@ -8,7 +8,7 @@ import { ORDER_UNSENT_TEXT } from "../../features/order/unresolvedText";
 import type { VaultFailure } from "../protocol";
 import type { IntentVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
-import { INTENT_TIMEOUT_MS, SEND_DEADLINE_MS } from "./orderBudget";
+import { INTENT_TIMEOUT_MS, LEDGER_POLL_MS, SEND_DEADLINE_MS } from "./orderBudget";
 import { duplicateOutcomeOf, OrderDesk, type OrderTarget } from "./orderDesk";
 import type { OrderSwitchState } from "./orderSwitch";
 import { FakeClock } from "./testkit";
@@ -301,7 +301,7 @@ describe("워커 주문 데스크", () => {
     r.desk.heard(r.server.version);
     await flush();
     expect(r.server.count("ledger")).toBe(reads + 1);
-    expect(r.sent.at(-1)).toEqual({ type: "sync_orders", orders: [], claimed: [] });
+    expect(r.sent.at(-1)).toEqual({ type: "sync_orders", orders: [], claimed: [], announce: true });
     expect(r.desk.ledgerVersion).toBe(r.server.version);
   });
 
@@ -318,5 +318,147 @@ describe("워커 주문 데스크", () => {
     await r.desk.setSwitch(r.port, 3, sw);
     expect(r.port.fails).toContainEqual([3, "unsupported"]);
     expect(ACCOUNT).toBe("kiwoom:5000000100");
+  });
+});
+
+describe("교차 실행에서 찾은 데스크 결함", () => {
+  test("F83 잠긴 뒤 온 엔진 단계는 보기를 바꾸지 않고, 다시 열면 장부 동기화가 엔진에 단계를 다시 알리게 한다", async () => {
+    const r = await opened();
+    await r.desk.place(r.port, 1, signed());
+    r.desk.onEvent({ type: "order_result", key: KEY, outcome: err("unknown", true) });
+    await flush();
+    r.desk.lock();
+    r.events.length = 0;
+    r.desk.onEvent({ type: "order_manual", key: KEY });
+    expect(r.events).toEqual([]);
+    expect(r.desk.replayEvents().filter((event) => event.type === "order_view")).toEqual([]);
+    r.sent.length = 0;
+    r.desk.open();
+    await flush();
+    const sync = r.sent.find((command) => command.type === "sync_orders") as Extract<EngineOrderWire, { type: "sync_orders" }>;
+    expect(sync.orders.map((order) => order.key)).toEqual([KEY]);
+    expect(sync.announce).toBe(true);
+  });
+
+  test("F86 장부를 읽는 중 잠갔다 다시 열면 그 읽기를 버리고 새로 읽는다", async () => {
+    const r = await opened();
+    const held = gate();
+    r.server.ledgerGate = held.promise;
+    r.server.open("elsewhere", PLACE, "app");
+    r.desk.heard(r.server.version);
+    await flush();
+    r.desk.lock();
+    r.desk.open();
+    held.open();
+    await flush();
+    r.server.ledgerGate = null;
+    await flush();
+    expect(r.desk.ledgerVersion).toBe(r.server.version);
+  });
+
+  test("F86 읽는 중에 들은 더 새 버전은 읽기가 끝난 뒤 한 번 더 읽는다", async () => {
+    const r = await opened();
+    const held = gate();
+    r.server.open("one", PLACE, "app");
+    const stale: OrderLedgerView = { ...r.server.snapshot(), claimed: [], results: [] };
+    const read = r.server.ledger.bind(r.server);
+    let first = true;
+    r.server.ledger = async (keys?: readonly string[]) => {
+      if (!first) return read(keys);
+      first = false;
+      await held.promise;
+      return stale;
+    };
+    r.desk.heard(r.server.version);
+    await flush();
+    r.server.open("two", PLACE, "app");
+    r.desk.heard(r.server.version);
+    held.open();
+    await flush();
+    expect(r.desk.ledgerVersion).toBe(r.server.version);
+  });
+
+  test("F86 장부를 읽지 못하면 조회 주기 뒤 다시 읽고, 잠그면 그만 읽는다", async () => {
+    const r = await opened();
+    r.server.down = true;
+    r.server.open("elsewhere", PLACE, "app");
+    r.desk.heard(r.server.version);
+    await flush();
+    r.server.down = false;
+    r.clock.advance(LEDGER_POLL_MS);
+    await flush();
+    expect(r.desk.ledgerVersion).toBe(r.server.version);
+    r.server.down = true;
+    r.server.open("later", PLACE, "app");
+    r.desk.heard(r.server.version);
+    await flush();
+    r.desk.lock();
+    const reads = r.server.count("ledger");
+    r.clock.advance(LEDGER_POLL_MS * 4);
+    await flush();
+    expect(r.server.count("ledger")).toBe(reads);
+  });
+
+  test("F91 앞 보고를 기다리는 사이 잠기면 의도를 보내지 않는다", async () => {
+    const r = await opened();
+    await r.desk.place(r.port, 1, signed());
+    const held = gate();
+    r.server.resultGate = held.promise;
+    r.desk.onEvent({ type: "order_result", key: KEY, outcome: accepted("0000999") });
+    const next = r.desk.place(r.port, 2, signed(OTHER));
+    await flush();
+    r.desk.lock();
+    held.open();
+    await next;
+    await flush();
+    expect(r.server.count("intent")).toBe(1);
+    expect(r.server.rows.has(OTHER)).toBe(false);
+    expect(r.port.results.at(-1)).toEqual({ id: 2, key: OTHER, outcome: err("not_connected") });
+  });
+
+  test("F84 보내지 않았다고 보고하는 중인 키는 엔진 동기화 목록에 넣지 않는다", async () => {
+    const r = await opened();
+    const held = gate();
+    r.server.intentGate = held.promise;
+    r.server.resultGate = new Promise<void>(() => undefined);
+    const placing = r.desk.place(r.port, 1, signed());
+    r.clock.advance(SEND_DEADLINE_MS);
+    held.open();
+    await placing;
+    await flush();
+    expect(r.server.rows.get(KEY)?.result).toBeNull();
+    r.server.open("elsewhere", PLACE, "app");
+    r.desk.heard(r.server.version);
+    await flush();
+    const sync = r.sent.filter((command) => command.type === "sync_orders").at(-1) as Extract<EngineOrderWire, { type: "sync_orders" }>;
+    expect(sync.orders.map((order) => order.key)).toEqual([]);
+  });
+
+  test("F84 의도를 기다리는 중 잠갔다 다시 열면, 의도 응답이 오기 전 읽은 장부에서도 그 키는 엔진 동기화 목록에 넣지 않는다", async () => {
+    const r = await opened();
+    const held = gate();
+    r.server.intentGate = held.promise;
+    const placing = r.desk.place(r.port, 1, signed());
+    await flush();
+    r.desk.lock();
+    r.server.open(KEY, PLACE, "web");
+    r.sent.length = 0;
+    r.desk.open();
+    await flush();
+    const sync = r.sent.find((command) => command.type === "sync_orders") as Extract<EngineOrderWire, { type: "sync_orders" }>;
+    expect(sync.orders.map((order) => order.key)).toEqual([]);
+    r.server.intentGate = null;
+    held.open();
+    await placing;
+    await flush();
+    expect(r.types()).not.toContain("place_order");
+  });
+
+  test("F88 보고가 끝나면 서버에 적힌 결과를 탭에 알린다", async () => {
+    const r = await opened();
+    await r.desk.place(r.port, 1, signed());
+    r.desk.onEvent({ type: "order_result", key: KEY, outcome: accepted("0000999") });
+    await flush();
+    expect(r.events).toContainEqual({ type: "order_closed", key: KEY, result: { result: "accepted", orderNo: "0000999" } });
   });
 });

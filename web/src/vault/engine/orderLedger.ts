@@ -13,21 +13,22 @@ export interface EngineSync {
   readonly claimed: readonly string[];
 }
 
+export const ORDER_WINDOW_MS = 24 * 3_600_000;
+
 export const accountRefOfTarget = (target: { readonly broker: string; readonly brokerAccount: string }): string => `${target.broker}:${target.brokerAccount}`;
 
 export const accountRefOfRow = (row: OrderIntentOpen): string => accountRefOfTarget(row.command.target);
 
 export const takesLedger = (held: OrderLedgerSnapshot | null, next: OrderLedgerSnapshot): boolean => held === null || next.version >= held.version;
 
-export const holdsOrders = (snapshot: OrderLedgerSnapshot | null, accountRef: string, exceptKey: string | null = null): boolean =>
-  snapshot !== null && snapshot.open.some((row) => row.command.type === "place" && row.idempotencyKey !== exceptKey && accountRefOfRow(row) === accountRef);
+export const holdsOrders = (snapshot: OrderLedgerSnapshot | null, accountRef: string, exceptKey: string | null = null, sinceMs = -Infinity): boolean =>
+  snapshot !== null && snapshot.open.some((row) => row.command.type === "place" && row.atMs >= sinceMs && row.idempotencyKey !== exceptKey && accountRefOfRow(row) === accountRef);
 
 export const isOpen = (snapshot: OrderLedgerSnapshot | null, key: string): boolean => snapshot !== null && snapshot.open.some((row) => row.idempotencyKey === key);
 
-export function engineSyncOf(snapshot: OrderLedgerSnapshot, claimed: readonly string[], except: Iterable<string> = []): EngineSync {
-  const skipped = new Set(except);
+export function engineSyncOf(snapshot: OrderLedgerSnapshot, claimed: readonly string[], skips: (key: string) => boolean = () => false): EngineSync {
   const orders = snapshot.open
-    .filter((row) => row.origin === "web" && row.command.type === "place" && !skipped.has(row.idempotencyKey))
+    .filter((row) => row.origin === "web" && row.command.type === "place" && !skips(row.idempotencyKey))
     .map((row) => ({ key: row.idempotencyKey, command: row.command, atMs: row.atMs }));
   return { orders, claimed };
 }

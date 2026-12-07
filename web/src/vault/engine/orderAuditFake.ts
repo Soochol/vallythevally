@@ -7,8 +7,7 @@ import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedg
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import { resultText, type IntentVerdict, type OrderAudit, type ResultVerdict } from "./orderAudit";
-import { ORDER_WINDOW_MS } from "./orderBudget";
-import { accountRefOfTarget } from "./orderLedger";
+import { accountRefOfTarget, ORDER_WINDOW_MS } from "./orderLedger";
 
 interface FakeRow {
   readonly key: string;
@@ -16,6 +15,8 @@ interface FakeRow {
   readonly command: OrderCommand;
   readonly atMs: number;
   result: OrderAuditResult | null;
+  settledAtMs?: number;
+  lapsed?: boolean;
 }
 
 const numbered = (result: OrderAuditResult): boolean => result.result === "accepted" || (result.result === "resolved" && result.orderNo !== undefined && result.by !== "user");
@@ -30,7 +31,17 @@ export class FakeLedgerServer implements OrderAudit {
   readonly calls: { readonly path: "intent" | "result" | "ledger" | "switch"; readonly body?: unknown }[] = [];
 
   private openPlace(row: FakeRow): boolean {
-    return row.result === null && row.command.type === "place" && row.atMs >= this.nowMs - ORDER_WINDOW_MS;
+    return row.result === null && row.command.type === "place" && row.lapsed !== true;
+  }
+
+  lapse(): void {
+    let expired = false;
+    for (const row of this.rows.values()) {
+      if (!this.openPlace(row) || row.atMs >= this.nowMs - ORDER_WINDOW_MS) continue;
+      row.lapsed = true;
+      expired = true;
+    }
+    if (expired) this.version += 1;
   }
 
   snapshot(): OrderLedgerSnapshot {
@@ -48,7 +59,8 @@ export class FakeLedgerServer implements OrderAudit {
     if (this.down) return { kind: "unreachable" };
     const { order, origin } = request;
     const key = order.idempotencyKey;
-    for (const [held, row] of this.rows) if (row.atMs < this.nowMs - ORDER_WINDOW_MS) this.rows.delete(held);
+    this.lapse();
+    for (const [held, row] of this.rows) if ((row.settledAtMs ?? row.atMs) < this.nowMs - ORDER_WINDOW_MS) this.rows.delete(held);
     const prior = this.rows.get(key);
     if (prior !== undefined) {
       if (JSON.stringify(prior.command) !== JSON.stringify(order.command)) return { kind: "refused", code: "idempotency_conflict", ledger: this.snapshot() };
@@ -64,18 +76,21 @@ export class FakeLedgerServer implements OrderAudit {
   async result(request: OrderAuditResultRequest): Promise<ResultVerdict> {
     this.calls.push({ path: "result", body: request });
     if (this.down) return { kind: "retry" };
+    this.lapse();
     const row = this.rows.get(request.idempotencyKey);
     if (row === undefined) return { kind: "gone" };
     const incoming = request.result;
     if (row.result === null) {
       if (incoming.result === "duplicate" || (incoming.result === "unknown" && row.command.type === "place")) return { kind: "recorded", result: incoming, ledger: this.snapshot() };
       row.result = incoming;
+      row.settledAtMs = this.nowMs;
       this.version += 1;
       return { kind: "recorded", result: incoming, ledger: this.snapshot() };
     }
     if (resultText(row.result) === resultText(incoming)) return { kind: "recorded", result: row.result, ledger: this.snapshot() };
     if (replacesUnnumbered(row.result, incoming)) {
       row.result = incoming;
+      row.settledAtMs = this.nowMs;
       this.version += 1;
       return { kind: "recorded", result: incoming, ledger: this.snapshot() };
     }
@@ -85,6 +100,7 @@ export class FakeLedgerServer implements OrderAudit {
   async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
     this.calls.push({ path: "ledger", body: keys });
     if (this.down) return null;
+    this.lapse();
     const results = keys.flatMap((key) => {
       const result = this.rows.get(key)?.result;
       return result === null || result === undefined ? [] : [{ idempotencyKey: key, result }];
