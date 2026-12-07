@@ -1568,6 +1568,7 @@ export class ChartController {
       this.requestLegendSources("base", "indicators", "compare");
     }
     this.refreshReady();
+    if (!tail && prev.length === 0 && next.length > 0) this.notifyViewport();
   }
 
   private onConnection(c: Connection): void {
