@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentType } from "react";
+import { lazy, Suspense, type ComponentType, type ReactNode } from "react";
 import { Navigate } from "react-router";
 import { usePublicMode } from "../../public-mode/serverMode";
 import { ALL_PAGES, isPageShown, type ContentPageId } from "./pages";
@@ -17,12 +17,12 @@ const BODIES: Record<ContentPageId, ComponentType> = {
   accumulate: lazyPage(() => import("../accumulate-page/AccumulatePage"), "AccumulatePage"),
 };
 
-export function PageStage({ page }: { page: ContentPageId }) {
+export function PageStage({ page, fallback = null }: { page: ContentPageId; fallback?: ReactNode }) {
   if (!isPageShown(page, usePublicMode())) return <Navigate to="/" replace />;
   const Body = BODIES[page];
   return (
     <main aria-label={ALL_PAGES.find((entry) => entry.id === page)!.label} className="page-stage">
-      <Suspense fallback={null}>
+      <Suspense fallback={fallback}>
         <Body />
       </Suspense>
     </main>

@@ -327,6 +327,7 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   await saveKey(page, "주계좌");
   const sync = page.getByTestId("vault-sync");
   await sync.getByRole("button", { name: "서버에 저장" }).click();
+  await waitPromptReady(page);
   const frame = vault(page);
   await frame.getByLabel("동기화 비밀번호", { exact: true }).fill(password);
   await frame.getByLabel("동기화 비밀번호 확인").fill(password);
@@ -334,6 +335,7 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   await expect(sync.getByTestId("vault-sync-status")).toHaveText("저장됨 · v1");
 
   await sync.getByRole("button", { name: "이 기기로 불러오기" }).click();
+  await waitPromptReady(page);
   await frame.getByRole("button", { name: /서버 저장 초기화/ }).click();
   const resetDialog = page.getByRole("alertdialog", { name: "서버 저장을 초기화합니다" });
   await expect(resetDialog).toBeVisible();

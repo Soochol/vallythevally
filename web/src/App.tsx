@@ -2,6 +2,7 @@ import { useRefetchNamesOnConnect } from "./api/refetchNamesOnConnect";
 import { lazy, Suspense, useEffect } from "react";
 import { useLocation } from "react-router";
 import { PageRail } from "./features/page-rail/PageRail";
+import { PageStage } from "./features/page-rail/PageStage";
 import { RouteShell } from "./features/shell/RouteShell";
 import { ShellSkeleton } from "./features/shell/ShellSkeleton";
 import { PageTopbar } from "./features/page-rail/PageTopbar";
@@ -47,7 +48,6 @@ applyStoredDensity();
 watchChartSettings();
 
 const PhoneShell = lazy(() => import("./features/phone-shell/PhoneShell").then((module) => ({ default: module.PhoneShell })));
-const PageStage = lazy(() => import("./features/page-rail/PageStage").then((module) => ({ default: module.PageStage })));
 
 const isAnySoundEnabled = (): boolean => {
   const { orderSettings, tradeHighlight } = useUiStore.getState().prefs;
@@ -96,11 +96,7 @@ function DesktopWorkspaceShell({ page }: { page: PageId }) {
               <Workspace />
             </WindowVisibleProvider>
           </div>
-          {shownPage && (
-            <Suspense fallback={null}>
-              <PageStage page={shownPage} />
-            </Suspense>
-          )}
+          {shownPage && <PageStage page={shownPage} />}
         </div>
         <PageRail page={page} />
       </div>
