@@ -48,6 +48,7 @@ class Vault {
   private brokers: VaultBroker[] = [];
   private keyCount = 0;
   private viewMode: VaultViewMode = "list";
+  private listSignature: string | null = null;
   private keysBroker: VaultBroker = BROKERS_IN_ORDER[0]!;
   private syncBrokerFields: () => void = () => undefined;
   private readonly heading = element("h1", {}, "증권사 키 금고");
@@ -289,17 +290,21 @@ class Vault {
   private async refresh(): Promise<void> {
     const keys = await this.store.keys();
     this.keyCount = keys.length;
-    this.list.replaceChildren(
-      ...keys.map((key, index) =>
-        element(
-          "li",
-          {},
-          element("span", { className: "vault-key-label" }, `${BROKER_GUIDE[key.broker].shortName} · ${key.label}`),
-          element("span", { className: "vault-key-mask" }, `${key.appKey.slice(0, 4)}••••`),
-          element("button", { type: "button", className: "vault-btn", onclick: () => void this.remove(index) }, "삭제"),
+    const signature = keys.map((key) => `${key.broker}\0${key.label}\0${key.appKey.slice(0, 4)}`).join("\n");
+    if (signature !== this.listSignature) {
+      this.listSignature = signature;
+      this.list.replaceChildren(
+        ...keys.map((key, index) =>
+          element(
+            "li",
+            {},
+            element("span", { className: "vault-key-label" }, `${BROKER_GUIDE[key.broker].shortName} · ${key.label}`),
+            element("span", { className: "vault-key-mask" }, `${key.appKey.slice(0, 4)}••••`),
+            element("button", { type: "button", className: "vault-btn", onclick: () => void this.remove(index) }, "삭제"),
+          ),
         ),
-      ),
-    );
+      );
+    }
     this.updateListVisibility();
   }
 

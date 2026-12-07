@@ -136,12 +136,16 @@ export function useChartCellRuntime({
   const refusedBeforeConnect = status.kind === "error" && status.error.reason === "not_connected";
   const notice = guide ?? (refusedBeforeConnect && link === null ? NOT_CONNECTED_FALLBACK : null);
   const connected = link?.state === "connected";
-  const failedRef = useRef(false);
-  failedRef.current = status.kind === "error" || (status.kind === "ready" && Boolean(status.refreshError));
+  const failed = status.kind === "error" || (status.kind === "ready" && Boolean(status.refreshError));
+  const retryOnConnectRef = useRef(false);
+  if (!connected && (status.kind === "loading" || failed)) retryOnConnectRef.current = true;
+  else if (connected && status.kind === "ready" && !status.refreshError) retryOnConnectRef.current = false;
 
   useEffect(() => {
-    if (connected && failedRef.current) ctl.current?.reload();
-  }, [connected, ctl]);
+    if (!connected || !failed || !retryOnConnectRef.current) return;
+    retryOnConnectRef.current = false;
+    ctl.current?.reload();
+  }, [connected, failed, ctl]);
 
   const tickReplayAttached =
     tickReplay !== null && isMinutePeriod(period) && tickReplay.session !== null && tickReplay.engine !== null;
