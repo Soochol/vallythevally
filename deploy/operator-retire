@@ -5,6 +5,7 @@ import ipaddress
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import urllib.parse
@@ -172,9 +173,6 @@ def count_operator_keys(payload):
     keys = payload.get("keys")
     if isinstance(keys, list):
         return len(keys)
-    key_source = payload.get("keySource")
-    if isinstance(key_source, str):
-        return 0 if key_source == "none" else 1
     raise CheckFailed("시세 키 상태 응답에서 키 개수를 판정할 수 없습니다")
 
 
@@ -232,7 +230,7 @@ def check_stage_a(arguments, out=sys.stdout):
         raise CheckFailed(f"대조표 검사 실행 오류(종료 코드 {parity_result.returncode})")
 
     base_url = loopback_url(arguments.operator_url)
-    key_count = count_operator_keys(curl_json(f"{base_url}/api/system/kiwoom"))
+    key_count = count_operator_keys(curl_json(f"{base_url}/api/system/kiwoom/keys"))
     accumulate_enabled = count_enabled_accumulate(curl_json(f"{base_url}/api/accumulate"))
     auto_order_active = count_active_auto_orders(curl_json(f"{base_url}/api/trading/auto-orders"))
 
@@ -317,6 +315,10 @@ def systemctl_unit_start_epoch(unit):
     return int(raw_usec) / 1_000_000.0
 
 
+DATE_DIR_PATTERN = re.compile(r"^\d{8}$")
+MAX_DATE_SUBDIRS_INSPECTED = 4
+
+
 def inspect_latest_mtime(target_path, kind):
     path = Path(target_path)
     try:
@@ -327,73 +329,104 @@ def inspect_latest_mtime(target_path, kind):
         return st.st_mtime
     if not path.is_dir():
         return None
+    latest = _walk_latest_file_mtime(path, depth=0)
+    return latest if latest is not None else st.st_mtime
+
+
+def _walk_latest_file_mtime(directory, depth):
     latest = None
-    newest_subdir = None
-    newest_subdir_name = ""
+    named_subdirs = []
+    date_subdirs = []
     try:
-        with os.scandir(path) as entries:
+        with os.scandir(directory) as entries:
             for entry in entries:
                 if entry.name.startswith("."):
                     continue
                 try:
-                    entry_stat = entry.stat()
+                    entry_stat = entry.stat(follow_symlinks=False)
                 except OSError:
                     continue
-                if entry.is_file():
+                if entry.is_file(follow_symlinks=False):
                     if latest is None or entry_stat.st_mtime > latest:
                         latest = entry_stat.st_mtime
-                elif entry.is_dir():
-                    if entry.name > newest_subdir_name:
-                        newest_subdir_name = entry.name
-                        newest_subdir = Path(entry.path)
+                elif entry.is_dir(follow_symlinks=False) and depth < 3:
+                    if DATE_DIR_PATTERN.match(entry.name):
+                        date_subdirs.append((entry.name, entry_stat.st_mtime, Path(entry.path)))
+                    else:
+                        named_subdirs.append(Path(entry.path))
     except OSError:
         return None
-    if newest_subdir is not None:
-        sub_latest = _latest_one_level_file_mtime(newest_subdir)
+    subdirs_to_visit = list(named_subdirs)
+    if len(date_subdirs) <= MAX_DATE_SUBDIRS_INSPECTED * 2:
+        subdirs_to_visit.extend(item[2] for item in date_subdirs)
+    else:
+        by_name = sorted(date_subdirs, key=lambda item: item[0], reverse=True)[:MAX_DATE_SUBDIRS_INSPECTED]
+        by_mtime = sorted(date_subdirs, key=lambda item: item[1], reverse=True)[:MAX_DATE_SUBDIRS_INSPECTED]
+        seen = set()
+        for _, _, subdir in (*by_name, *by_mtime):
+            if subdir not in seen:
+                seen.add(subdir)
+                subdirs_to_visit.append(subdir)
+    for subdir in subdirs_to_visit:
+        sub_latest = _walk_latest_file_mtime(subdir, depth + 1)
         if sub_latest is not None and (latest is None or sub_latest > latest):
             latest = sub_latest
-        else:
-            nested = _newest_subdir(newest_subdir)
-            if nested is not None:
-                nested_latest = _latest_one_level_file_mtime(nested)
-                if nested_latest is not None and (latest is None or nested_latest > latest):
-                    latest = nested_latest
-    return latest if latest is not None else st.st_mtime
-
-
-def _newest_subdir(directory):
-    best_name = ""
-    best_path = None
-    try:
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                if entry.name.startswith("."):
-                    continue
-                if entry.is_dir() and entry.name > best_name:
-                    best_name = entry.name
-                    best_path = Path(entry.path)
-    except OSError:
-        return None
-    return best_path
-
-
-def _latest_one_level_file_mtime(directory):
-    latest = None
-    try:
-        with os.scandir(directory) as entries:
-            for entry in entries:
-                if entry.name.startswith("."):
-                    continue
-                if entry.is_file():
-                    try:
-                        mtime = entry.stat().st_mtime
-                    except OSError:
-                        continue
-                    if latest is None or mtime > latest:
-                        latest = mtime
-    except OSError:
-        return None
     return latest
+
+
+def _expand_unit_path(raw_value):
+    return raw_value.replace("%h", str(Path.home()))
+
+
+def _read_optional_env_file(path):
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    values = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, _, value = stripped.partition("=")
+        cleaned = value.strip().strip('"').strip("'")
+        if cleaned:
+            values[key.strip()] = cleaned
+    return values
+
+
+def read_server_unit_env(cat_output):
+    process_env = {}
+    for raw_line in cat_output.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#") or stripped.startswith(";"):
+            continue
+        if stripped.startswith("EnvironmentFile="):
+            file_spec = stripped.partition("=")[2].strip().strip('"').strip("'")
+            optional_path = file_spec.lstrip("-")
+            if optional_path:
+                process_env.update(_read_optional_env_file(_expand_unit_path(optional_path)))
+            continue
+        if stripped.startswith("Environment="):
+            rhs = stripped.partition("=")[2].strip()
+            if not rhs:
+                process_env.clear()
+                continue
+            try:
+                tokens = shlex.split(rhs)
+            except ValueError:
+                tokens = rhs.split()
+            for token in tokens:
+                if "=" not in token:
+                    continue
+                key, _, value = token.partition("=")
+                process_env[key.strip()] = _expand_unit_path(value)
+    merged = {}
+    env_file = process_env.get("VALLY_ENV_FILE")
+    if env_file:
+        merged.update(_read_optional_env_file(env_file))
+    merged.update(process_env)
+    return merged
 
 
 def has_valid_backup(backup_file, backup_dir):
@@ -450,8 +483,9 @@ def check_stage_b(arguments, out=sys.stdout):
     cat_result = run_cmd(["systemctl", "--user", "cat", "vally-server.service"], timeout=10)
     if cat_result.returncode != 0:
         raise CheckFailed("vally-server.service 설정 조회 실패")
-    server_copy_mode = bool(re.search(r"\bVALLY_SCREENER_MODE=copy\b", cat_result.stdout))
-    server_etf_off = bool(re.search(r"\bVALLY_ETF_COLLECT=off\b", cat_result.stdout))
+    server_env = read_server_unit_env(cat_result.stdout)
+    server_copy_mode = server_env.get("VALLY_SCREENER_MODE") == "copy"
+    server_etf_off = server_env.get("VALLY_ETF_COLLECT") == "off"
 
     env = read_env_file(arguments.api_env)
     unit_starts = {}

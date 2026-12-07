@@ -1,21 +1,29 @@
+import { useEffect } from "react";
 import type { CollectorDayBytes } from "../../api/generated/CollectorDayBytes";
 import type { CollectorDisk } from "../../api/generated/CollectorDisk";
-import { useCollectorCoverage, useCollectorDisk } from "../../api/collector";
+import { isOpsDeniedError, useCollectorCoverage, useCollectorDisk } from "../../api/collector";
+import { usePublicMode } from "../../public-mode/serverMode";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { bytesText, coverageRatio, dateText, dayStateOf } from "./labels";
 import { Cell, Empty, Section, Status, Table } from "./parts";
 
-export function CollectorStore() {
+export function CollectorStore({ onDenied }: { readonly onDenied?: () => void } = {}) {
   return (
     <>
-      <Coverage />
-      <Disk />
+      <Coverage onDenied={onDenied} />
+      <Disk onDenied={onDenied} />
     </>
   );
 }
 
-function Coverage() {
+function Coverage({ onDenied }: { readonly onDenied?: () => void }) {
+  const publicMode = usePublicMode();
   const coverage = useCollectorCoverage();
+  const denied = publicMode && isOpsDeniedError(coverage.error);
+  useEffect(() => {
+    if (denied) onDenied?.();
+  }, [denied, onDenied]);
+  if (denied) return null;
   return (
     <Section id="collector-coverage" title="날짜별 커버리지" note="최근 날짜부터">
       {coverage.isPending ? <Skeleton label="커버리지를 불러오는 중" /> : coverage.isError ? <ErrorState message="커버리지를 받지 못했습니다. 감독 데몬이 응답해야 읽을 수 있습니다" retry={() => void coverage.refetch()} /> : coverage.data.days.length === 0 ? <Empty>정리된 날짜가 없습니다.</Empty> : (
@@ -37,8 +45,14 @@ function Coverage() {
   );
 }
 
-function Disk() {
+function Disk({ onDenied }: { readonly onDenied?: () => void }) {
+  const publicMode = usePublicMode();
   const disk = useCollectorDisk();
+  const denied = publicMode && isOpsDeniedError(disk.error);
+  useEffect(() => {
+    if (denied) onDenied?.();
+  }, [denied, onDenied]);
+  if (denied) return null;
   return (
     <Section id="collector-disk" title="디스크 사용량">
       {disk.isPending ? <Skeleton label="디스크 사용량을 불러오는 중" /> : disk.isError ? <ErrorState message="디스크 사용량을 받지 못했습니다. 감독 데몬이 응답해야 읽을 수 있습니다" retry={() => void disk.refetch()} /> : <DiskBody disk={disk.data} />}

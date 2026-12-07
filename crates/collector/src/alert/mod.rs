@@ -31,8 +31,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use collector::protocol::SourcePhase;
-    use collector::supervise::{DayPhase, ObservationVerdict};
+    use collector::keys::KeyRole;
+    use collector::protocol::{KeyName, SourcePhase};
+    use collector::supervise::{DaemonStatus, DayPhase, KeyState, KeyStatus, ObservationDay, ObservationVerdict, RestProgress};
     use domain::KstDate;
     use server::clock::{Clock, kst};
     use tokio::sync::watch;
@@ -222,5 +223,74 @@ mod tests {
         std::fs::set_permissions(&failing, std::fs::Permissions::from_mode(0o755)).unwrap();
         let fail_args = vec!["--sender".into(), failing.to_string_lossy().into_owned()];
         assert_eq!(run_test_with_env(&fail_args, &BTreeMap::new()), std::process::ExitCode::FAILURE);
+    }
+
+    fn key_status(name: &str, role: KeyRole, state: KeyState, stocks: usize, rate: Option<f64>) -> KeyStatus {
+        KeyStatus {
+            name: KeyName::parse(name).unwrap(),
+            app_key_hash_prefix: "12345678".to_owned(),
+            role,
+            state,
+            stocks,
+            messages_per_second: rate,
+            register_failures: 0,
+            restarts: 0,
+            rest: RestProgress::default(),
+            usage: None,
+            hub_connected: false,
+            hub_sent: 0,
+            hub_dropped: 0,
+            hub_dropped_idle: 0,
+        }
+    }
+
+    #[test]
+    fn spare_key_after_handoff_is_counted_and_idle_spare_is_ignored() {
+        let mut status = DaemonStatus {
+            phase: DayPhase::Collecting,
+            observation_day: Some(ObservationDay { verdict: ObservationVerdict::Observed, reasons: vec![] }),
+            keys: vec![
+                key_status("collect-01", KeyRole::Collecting, KeyState::HandedOff, 0, None),
+                key_status("spare-01", KeyRole::Spare, KeyState::Receiving, 120, Some(12.5)),
+                key_status("spare-02", KeyRole::Spare, KeyState::Waiting, 0, None),
+                key_status("rest-01", KeyRole::Rest, KeyState::Receiving, 0, Some(1.0)),
+            ],
+            ..DaemonStatus::default()
+        };
+        let active = SessionSnapshot::from_daemon_status(&status);
+        assert_eq!((active.collecting_total, active.collecting_receiving_frames), (1, 1));
+
+        status.keys[1].state = KeyState::Disconnected;
+        status.keys[1].messages_per_second = Some(0.0);
+        let stalled = SessionSnapshot::from_daemon_status(&status);
+        assert_eq!((stalled.collecting_total, stalled.collecting_receiving_frames), (1, 0));
+
+        let day = KstDate::new(2026, 11, 20).unwrap();
+        let mut eval = OpsAlertEvaluator::new(AlertThresholds { halt_duration_secs: 180, halt_ratio: 1.0, emit_upstream: false });
+        assert!(eval.evaluate(kst(day, 10, 0, 0), &stalled).is_empty());
+        let fired = eval.evaluate(kst(day, 10, 3, 0), &stalled);
+        assert_eq!(fired.len(), 1);
+        assert!(matches!(fired[0], OpsAlertKind::RealtimeHalted { receiving: 0, total: 1, .. }));
+    }
+
+    #[test]
+    fn quiet_window_resets_realtime_and_upstream_alert_state_for_next_trading_day() {
+        let day1 = KstDate::new(2026, 11, 20).unwrap();
+        let day2 = KstDate::new(2026, 11, 23).unwrap();
+        let mut eval = OpsAlertEvaluator::new(AlertThresholds { halt_duration_secs: 180, halt_ratio: 1.0, emit_upstream: true });
+
+        assert!(eval.evaluate(kst(day1, 14, 50, 0), &live_snapshot(0, 2, Some(SourcePhase::Outage), 1)).len() == 1);
+        let day1_halt = eval.evaluate(kst(day1, 14, 53, 0), &live_snapshot(0, 2, Some(SourcePhase::Outage), 1));
+        assert!(matches!(day1_halt.as_slice(), [OpsAlertKind::RealtimeHalted { .. }]));
+
+        assert!(eval.evaluate(kst(day1, 15, 35, 0), &live_snapshot(0, 2, Some(SourcePhase::Outage), 1)).is_empty());
+
+        let day2_open = eval.evaluate(kst(day2, 9, 0, 0), &live_snapshot(2, 2, Some(SourcePhase::Up), 0));
+        assert!(day2_open.is_empty(), "전일 경보 상태가 남아 개장 시 허위 회복 알림이 울리면 안 된다: {day2_open:?}");
+
+        let day2_down = eval.evaluate(kst(day2, 9, 5, 0), &live_snapshot(0, 2, Some(SourcePhase::Outage), 2));
+        assert_eq!(day2_down, vec![OpsAlertKind::UpstreamDown { lanes_down: 2 }]);
+        let day2_halt = eval.evaluate(kst(day2, 9, 8, 0), &live_snapshot(0, 2, Some(SourcePhase::Outage), 2));
+        assert!(matches!(day2_halt.as_slice(), [OpsAlertKind::RealtimeHalted { .. }]));
     }
 }

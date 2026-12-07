@@ -413,18 +413,45 @@ pub fn start(state: Arc<AppState>, dir: PathBuf, base_url: String) -> tokio::tas
     })
 }
 
+async fn wait_stop(stop: &mut watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stopped| *stopped).await;
+}
+
 pub async fn run_loop<H: PdfCollectHost, S: PdfSource>(host: Arc<H>, dir: PathBuf, source: S, schedule: PdfSchedule) {
+    let (_keep, stop) = watch::channel(false);
+    run_loop_until(host, dir, source, schedule, stop).await;
+}
+
+pub async fn run_loop_until<H: PdfCollectHost, S: PdfSource>(host: Arc<H>, dir: PathBuf, source: S, schedule: PdfSchedule, mut stop: watch::Receiver<bool>) {
     host.book().pdf_dir.set(dir.clone()).ok();
     host.book().restore(load(&dir).await);
     let mut listing = host.symbol_updates();
     loop {
-        let Ok(listed) = listing.wait_for(Option::is_some).await.map(|d| d.clone().expect("Some을 기다렸다")) else { return };
+        if *stop.borrow() {
+            return;
+        }
+        let listed = tokio::select! {
+            biased;
+            _ = wait_stop(&mut stop) => return,
+            ready = listing.wait_for(Option::is_some) => match ready {
+                Ok(dir) => dir.clone().expect("Some을 기다렸다"),
+                Err(_) => return,
+            },
+        };
         let now = host.clock().now();
         let today = now.kst_date();
         if now >= KstTime::from_kst_civil(today, schedule.collect_at) {
-            collect_day(host.as_ref(), &dir, &source, &listed, today, schedule.spacing).await;
+            collect_day_until(host.as_ref(), &dir, &source, &listed, today, schedule.spacing, &mut stop).await;
+            if *stop.borrow() {
+                return;
+            }
         }
-        host.clock().sleep_until(next_daily(host.clock().now(), schedule.collect_at)).await;
+        let wake_at = next_daily(host.clock().now(), schedule.collect_at);
+        tokio::select! {
+            biased;
+            _ = wait_stop(&mut stop) => return,
+            _ = host.clock().sleep_until(wake_at) => {}
+        }
     }
 }
 
@@ -438,6 +465,11 @@ fn etf_codes(listed: &Directory) -> Vec<StockCode> {
 }
 
 pub async fn collect_day<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, listed: &Directory, today: KstDate, spacing: Duration) -> usize {
+    let (_keep, mut stop) = watch::channel(false);
+    collect_day_until(host, dir, source, listed, today, spacing, &mut stop).await
+}
+
+async fn collect_day_until<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, listed: &Directory, today: KstDate, spacing: Duration, stop: &mut watch::Receiver<bool>) -> usize {
     let pending: Vec<StockCode> = etf_codes(listed).into_iter().filter(|code| !host.book().attempted_on(*code, today)).collect();
     if pending.is_empty() {
         return 0;
@@ -446,10 +478,22 @@ pub async fn collect_day<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, 
     let mut last_finished: Option<tokio::time::Instant> = None;
     let mut failed = 0usize;
     for code in pending {
-        if let Some(last) = last_finished {
-            tokio::time::sleep_until(last + spacing).await;
+        if *stop.borrow() {
+            break;
         }
-        let outcome = fetch_and_store(host, dir, source, code, today).await;
+        if let Some(last) = last_finished {
+            tokio::select! {
+                biased;
+                _ = wait_stop(stop) => break,
+                _ = tokio::time::sleep_until(last + spacing) => {}
+            }
+        }
+        let raw = tokio::select! {
+            biased;
+            _ = wait_stop(stop) => break,
+            fetched = source.components(code) => fetched,
+        };
+        let outcome = persist_response(host, dir, code, today, raw).await;
         last_finished = Some(tokio::time::Instant::now());
         let failure = outcome.as_ref().err();
         if let Some(reason) = failure {
@@ -467,8 +511,8 @@ pub async fn collect_day<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, 
     failed
 }
 
-async fn fetch_and_store<H: PdfCollectHost, S: PdfSource>(host: &H, dir: &Path, source: &S, code: StockCode, today: KstDate) -> Result<CollectedFund, String> {
-    let raw = source.components(code).await?;
+async fn persist_response<H: PdfCollectHost>(host: &H, dir: &Path, code: StockCode, today: KstDate, raw: Result<Vec<u8>, String>) -> Result<CollectedFund, String> {
+    let raw = raw?;
     let parsed = parse_response(code, &raw, today, host.book().latest_as_of(code))?;
     save_pdf(dir, code, &raw, &parsed).await.map_err(|e| format!("저장하지 못했습니다: {e}"))?;
     let holdings = parsed.holdings.iter().map(|h| CollectedHolding { code: StockCode::parse(&h.code).expect("파싱에서 확인했다"), name: h.name.clone(), weight_bps: h.weight_bps }).collect();

@@ -6,7 +6,11 @@ import type { CollectorAccess } from "./generated/CollectorAccess";
 import type { CollectorCoverage } from "./generated/CollectorCoverage";
 import type { CollectorDisk } from "./generated/CollectorDisk";
 import type { CollectorStatusPage } from "./generated/CollectorStatusPage";
-import { getJson } from "./http";
+import { ApiRequestError, getJson } from "./http";
+
+export function isOpsDeniedError(error: unknown): boolean {
+  return error instanceof ApiRequestError && error.code === "not_found";
+}
 
 const LOCAL_COLLECTOR = "/api/collector";
 const PUBLIC_COLLECTOR = "/v1/ops/collector";
@@ -55,7 +59,7 @@ export function useCollectorStatus() {
   return useQuery({
     queryKey: ["collector", "status", publicMode ? "public" : "local"],
     queryFn: ({ signal }) => getJson<CollectorStatusPage>(`${base}/status`, signal),
-    refetchInterval: hidden ? false : publicMode ? PUBLIC_STATUS_REFRESH_MS : STATUS_REFRESH_MS,
+    refetchInterval: (query) => (hidden || (publicMode && isOpsDeniedError(query.state.error)) ? false : publicMode ? PUBLIC_STATUS_REFRESH_MS : STATUS_REFRESH_MS),
     refetchIntervalInBackground: false,
   });
 }
@@ -67,7 +71,7 @@ export function useCollectorCoverage() {
   return useQuery({
     queryKey: ["collector", "coverage", publicMode ? "public" : "local"],
     queryFn: ({ signal }) => getJson<CollectorCoverage>(`${base}/coverage`, signal),
-    refetchInterval: hidden ? false : publicMode ? PUBLIC_SLOW_REFRESH_MS : SLOW_REFRESH_MS,
+    refetchInterval: (query) => (hidden || (publicMode && isOpsDeniedError(query.state.error)) ? false : publicMode ? PUBLIC_SLOW_REFRESH_MS : SLOW_REFRESH_MS),
     refetchIntervalInBackground: false,
   });
 }
@@ -79,7 +83,7 @@ export function useCollectorDisk() {
   return useQuery({
     queryKey: ["collector", "disk", publicMode ? "public" : "local"],
     queryFn: ({ signal }) => getJson<CollectorDisk>(`${base}/disk`, signal),
-    refetchInterval: hidden ? false : publicMode ? PUBLIC_SLOW_REFRESH_MS : SLOW_REFRESH_MS,
+    refetchInterval: (query) => (hidden || (publicMode && isOpsDeniedError(query.state.error)) ? false : publicMode ? PUBLIC_SLOW_REFRESH_MS : SLOW_REFRESH_MS),
     refetchIntervalInBackground: false,
   });
 }

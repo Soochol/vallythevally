@@ -1,7 +1,6 @@
 import { expect, test } from "./harness";
-import { setupPublicOpsSession } from "./fixtures/operator/opsData";
+import { assertNoForbiddenCopy, setupPublicOpsSession } from "./fixtures/operator/opsData";
 
-const FORBIDDEN_COPY = /키움|한투|한국투자|점검|게이트웨이/i;
 const WRITE_METHODS = new Set(["POST", "PUT", "DELETE", "PATCH"]);
 
 test.use({ clockStart: "20261118093012" });
@@ -39,15 +38,13 @@ test("운영자 세션은 레일에서 운영 페이지를 열어 서비스 상�
   await expect(main.getByRole("region", { name: "시세 원천" })).toContainText("정상");
   await expect(main.getByRole("region", { name: "실시간 허브" })).toContainText("25.5");
 
-  const statusText = await main.innerText();
-  expect(statusText).not.toMatch(FORBIDDEN_COPY);
+  await assertNoForbiddenCopy(page, main);
 
   await main.getByRole("tab", { name: "수집 현황판" }).click();
   await expect(main.getByRole("table", { name: "키별 상태" })).toBeVisible();
   await expect(main.getByRole("region", { name: "디스크 사용량" })).toContainText("800 GB");
 
-  const collectorText = await main.innerText();
-  expect(collectorText).not.toMatch(FORBIDDEN_COPY);
+  await assertNoForbiddenCopy(page, main);
 
   const opsAndCollectorRequests = scenario.requests.filter((req) => {
     const { pathname } = new URL(req.url());
@@ -82,6 +79,21 @@ test("운영자 세션이라도 /v1/ops/status가 404면 토스트 없이 작업
 
   await expect(page).toHaveURL(/\/$/);
   await expect(page.getByRole("navigation", { name: "페이지 메뉴" })).toBeVisible();
+  await expect(page.locator(".ui-toast")).toHaveCount(0);
+});
+
+test("수집 현황판 탭에서 운영자 권한이 회수돼 /v1/ops/collector/*가 404를 돌려주면 작업 영역으로 이탈한다", async ({ page, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator"] });
+  scenario.reply("/v1/ops/collector/status", { status: 404, body: { code: "not_found", message: "없는 길입니다" } });
+  scenario.reply("/v1/ops/collector/coverage", { status: 404, body: { code: "not_found", message: "없는 길입니다" } });
+  scenario.reply("/v1/ops/collector/disk", { status: 404, body: { code: "not_found", message: "없는 길입니다" } });
+
+  await page.goto("/ops");
+  const main = page.getByRole("main", { name: "운영" });
+  await expect(main.getByRole("region", { name: "계정" })).toBeVisible();
+
+  await main.getByRole("tab", { name: "수집 현황판" }).click();
+  await expect(page).toHaveURL(/\/$/);
   await expect(page.locator(".ui-toast")).toHaveCount(0);
 });
 

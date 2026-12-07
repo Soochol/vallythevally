@@ -2017,7 +2017,8 @@ class OperatorRetireTest(DeployScriptCase):
 for arg in "$@"; do url="$arg"; done
 if [ -e "{self.curl_state}/fail" ]; then exit 7; fi
 case "$url" in
-    */api/system/kiwoom) cat "{self.curl_state}/kiwoom.json" ;;
+    */api/system/kiwoom/keys) cat "{self.curl_state}/kiwoom.json" ;;
+    */api/system/kiwoom) printf '{{"keySource":"none"}}' ;;
     */api/accumulate) cat "{self.curl_state}/accumulate.json" ;;
     */api/trading/auto-orders) cat "{self.curl_state}/auto_orders.json" ;;
     *) exit 22 ;;
@@ -2241,6 +2242,91 @@ esac
             str(backup_dir),
         )
         self.assertEqual(missing_path.returncode, 2, missing_path.stdout + missing_path.stderr)
+
+    def test_stage_b_inspects_all_subdirs_ignores_comments_and_reads_server_env(self):
+        clean_serve = "https://server.example.ts.net:8443 (tailnet only)\n|-- / proxy http://127.0.0.1:8082"
+        backup_dir = self._setup_stage_b_fixture(clean_serve)
+        data_root = Path(self.temp.name) / "data-b"
+
+        old_time = time.time() - 7200
+        vi_events = data_root / "shared" / "vi_events"
+        vi_events.mkdir(parents=True, exist_ok=True)
+        stale_vi = vi_events / "20261119.json"
+        stale_vi.write_text("old")
+        os.utime(stale_vi, (old_time, old_time))
+
+        hoga_store = data_root / "hoga" / "store" / "20261120" / "complete.json"
+        os.utime(hoga_store, (old_time, old_time))
+        hoga_raw = data_root / "hoga" / "raw" / "20261120"
+        hoga_raw.mkdir(parents=True, exist_ok=True)
+        (hoga_raw / "stream.bin").write_text("fresh")
+
+        server_env_file = Path(self.temp.name) / "server.env"
+        server_env_file.write_text("VALLY_SCREENER_MODE=copy\nVALLY_ETF_COLLECT=off\n")
+        unit_start_usec = int((time.time() - 3600) * 1_000_000)
+
+        write_stub(
+            self.stubs,
+            "systemctl",
+            f"""case "$2" in
+    is-active) echo "active" ;;
+    cat)
+        echo "# Environment=VALLY_SCREENER_MODE=copy"
+        echo "# Environment=VALLY_ETF_COLLECT=off"
+        ;;
+    show)
+        echo "ActiveState=active"
+        echo "ActiveEnterTimestampUSec={unit_start_usec}"
+        ;;
+esac
+""",
+        )
+        commented = self.run_script(
+            "operator-retire",
+            "check",
+            "--stage",
+            "b",
+            "--since",
+            "2026-11-16",
+            "--today",
+            "2026-11-23",
+            "--api-env",
+            str(self.api_env),
+            "--backup-dir",
+            str(backup_dir),
+        )
+        self.assertEqual(commented.returncode, 1, commented.stdout)
+
+        write_stub(
+            self.stubs,
+            "systemctl",
+            f"""case "$2" in
+    is-active) echo "active" ;;
+    cat)
+        echo "Environment=VALLY_ENV_FILE={server_env_file}"
+        ;;
+    show)
+        echo "ActiveState=active"
+        echo "ActiveEnterTimestampUSec={unit_start_usec}"
+        ;;
+esac
+""",
+        )
+        from_server_env = self.run_script(
+            "operator-retire",
+            "check",
+            "--stage",
+            "b",
+            "--since",
+            "2026-11-16",
+            "--today",
+            "2026-11-23",
+            "--api-env",
+            str(self.api_env),
+            "--backup-dir",
+            str(backup_dir),
+        )
+        self.assertEqual(from_server_env.returncode, 0, from_server_env.stdout + from_server_env.stderr)
 
     def test_operator_retire_source_has_no_mutating_commands(self):
         import ast

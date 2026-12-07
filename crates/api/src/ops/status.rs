@@ -1,10 +1,11 @@
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubHealth, OpsHubStatus, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsUpstream};
 use server::market_source::health::HealthPhase;
 use server::shared_data::DataKind;
 use shared_reads::Reads;
-use tokio::sync::Mutex;
+use tokio::sync::watch;
 use url::Url;
 
 use crate::app::AppState;
@@ -31,9 +32,27 @@ const BOARDS: [(DataKind, OpsBoardKind); 9] = [
     (DataKind::MarketOverview, OpsBoardKind::MarketOverview),
 ];
 
+struct StatusSlot {
+    cached: Option<(i64, OpsStatus)>,
+    in_flight: Option<watch::Receiver<Option<OpsStatus>>>,
+}
+
+struct StatusGuard {
+    slot: Arc<Mutex<StatusSlot>>,
+    finished: bool,
+}
+
+impl Drop for StatusGuard {
+    fn drop(&mut self) {
+        if !self.finished {
+            self.slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).in_flight = None;
+        }
+    }
+}
+
 pub(crate) struct StatusBoard {
     http: reqwest::Client,
-    cached: Mutex<Option<(i64, OpsStatus)>>,
+    slot: Arc<Mutex<StatusSlot>>,
 }
 
 impl StatusBoard {
@@ -44,20 +63,46 @@ impl StatusBoard {
             .timeout(HUB_TIMEOUT)
             .build()
             .expect("루프백 HTTP 클라이언트");
-        Self { http, cached: Mutex::new(None) }
+        Self { http, slot: Arc::new(Mutex::new(StatusSlot { cached: None, in_flight: None })) }
     }
 
-    pub(crate) async fn current(&self, state: &AppState) -> OpsStatus {
-        let mut cached = self.cached.lock().await;
+    pub(crate) async fn current(self: &Arc<Self>, state: Arc<AppState>) -> OpsStatus {
         let now_ms = state.clock.now_ms();
-        if let Some((at_ms, status)) = cached.as_ref()
-            && (0..OPS_STATUS_CACHE_MS).contains(&(now_ms - at_ms))
+        let mut rx = {
+            let mut slot = self.slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some((at_ms, status)) = slot.cached.as_ref()
+                && (0..OPS_STATUS_CACHE_MS).contains(&(now_ms - *at_ms))
+            {
+                return status.clone();
+            }
+            if let Some(rx) = slot.in_flight.clone() {
+                rx
+            } else {
+                let (tx, rx) = watch::channel(None);
+                slot.in_flight = Some(rx.clone());
+                let board = self.clone();
+                let slot_state = self.slot.clone();
+                let gather_state = state.clone();
+                tokio::spawn(async move {
+                    let mut guard = StatusGuard { slot: slot_state.clone(), finished: false };
+                    let status = board.gather(&gather_state, now_ms).await;
+                    {
+                        let mut locked = slot_state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                        locked.cached = Some((now_ms, status.clone()));
+                        locked.in_flight = None;
+                        guard.finished = true;
+                    }
+                    let _ = tx.send(Some(status));
+                });
+                rx
+            }
+        };
+        if let Ok(status) = rx.wait_for(Option::is_some).await
+            && let Some(value) = status.clone()
         {
-            return status.clone();
+            return value;
         }
-        let status = self.gather(state, now_ms).await;
-        *cached = Some((now_ms, status.clone()));
-        status
+        self.gather(&state, now_ms).await
     }
 
     async fn gather(&self, state: &AppState, now_ms: i64) -> OpsStatus {
@@ -118,11 +163,17 @@ async fn screener_copy(reads: Option<&Reads>) -> OpsScreenerCopy {
     let Some((screener, path)) = reads.and_then(Reads::screener_copy) else {
         return OpsScreenerCopy { enabled: false, generation: None, modified_at: None };
     };
-    let modified_at = std::fs::metadata(path)
-        .and_then(|meta| meta.modified())
-        .ok()
-        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
-        .and_then(|since| i64::try_from(since.as_secs()).ok());
+    let path = path.to_owned();
+    let modified_at = tokio::task::spawn_blocking(move || {
+        std::fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+            .and_then(|since| i64::try_from(since.as_secs()).ok())
+    })
+    .await
+    .ok()
+    .flatten();
     let enabled = screener.is_configured();
     let generation = if enabled { screener.store_generation().await.ok() } else { None };
     OpsScreenerCopy { enabled, generation, modified_at }

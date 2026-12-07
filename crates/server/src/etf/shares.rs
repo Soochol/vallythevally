@@ -8,6 +8,7 @@ use std::time::Duration;
 use domain::{KstDate, KstTime, StockCode, TimeOfDay, Weekday};
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncWriteExt;
+use tokio::sync::watch;
 use ts_rs::TS;
 
 use super::catalog::Catalog;
@@ -1254,25 +1255,54 @@ pub fn start(state: Arc<AppState>, dir: PathBuf, base_url: String, api_key: Opti
     })
 }
 
+async fn wait_stop(stop: &mut watch::Receiver<bool>) {
+    let _ = stop.wait_for(|stopped| *stopped).await;
+}
+
 pub async fn run_loop<H: SharesCollectHost, S: SharesSource>(host: Arc<H>, dir: PathBuf, source: S, backfill_days: u32, schedule: SharesSchedule) {
+    let (_keep, stop) = watch::channel(false);
+    run_loop_until(host, dir, source, backfill_days, schedule, stop).await;
+}
+
+pub async fn run_loop_until<H: SharesCollectHost, S: SharesSource>(host: Arc<H>, dir: PathBuf, source: S, backfill_days: u32, schedule: SharesSchedule, stop: watch::Receiver<bool>) {
     host.shares().configure(true, backfill_days);
     let (days, saved_state) = load_from_disk(&dir).await;
     host.shares().restore(days, saved_state);
-    run_loop_loaded(host, dir, source, backfill_days as usize, schedule).await;
+    run_loop_loaded_until(host, dir, source, backfill_days as usize, schedule, stop).await;
 }
 
 async fn run_loop_loaded<H: SharesCollectHost, S: SharesSource>(host: Arc<H>, dir: PathBuf, source: S, backfill_days: usize, schedule: SharesSchedule) {
+    let (_keep, stop) = watch::channel(false);
+    run_loop_loaded_until(host, dir, source, backfill_days, schedule, stop).await;
+}
+
+async fn run_loop_loaded_until<H: SharesCollectHost, S: SharesSource>(host: Arc<H>, dir: PathBuf, source: S, backfill_days: usize, schedule: SharesSchedule, mut stop: watch::Receiver<bool>) {
     loop {
+        if *stop.borrow() {
+            return;
+        }
         let now = host.clock().now();
         if !(schedule.skip_market_hours && is_market_hours_wait(now)) {
-            backfill_recent(host.as_ref(), &dir, &source, backfill_days, now, schedule.spacing).await;
+            backfill_recent_until(host.as_ref(), &dir, &source, backfill_days, now, schedule.spacing, &mut stop).await;
+            if *stop.borrow() {
+                return;
+            }
         }
         let wake_at = next_schedule_slot(host.clock().now());
-        host.clock().sleep_until(wake_at).await;
+        tokio::select! {
+            biased;
+            _ = wait_stop(&mut stop) => return,
+            _ = host.clock().sleep_until(wake_at) => {}
+        }
     }
 }
 
 pub async fn backfill_recent<H: SharesCollectHost, S: SharesSource>(host: &H, dir: &Path, source: &S, target_days: usize, now: KstTime, spacing: Duration) {
+    let (_keep, mut stop) = watch::channel(false);
+    backfill_recent_until(host, dir, source, target_days, now, spacing, &mut stop).await;
+}
+
+async fn backfill_recent_until<H: SharesCollectHost, S: SharesSource>(host: &H, dir: &Path, source: &S, target_days: usize, now: KstTime, spacing: Duration, stop: &mut watch::Receiver<bool>) {
     let start_day = latest_candidate_day(now);
     let today = now.kst_date();
     let mut cursor = start_day;
@@ -1283,6 +1313,9 @@ pub async fn backfill_recent<H: SharesCollectHost, S: SharesSource>(host: &H, di
     host.shares().set_backfilling(true);
 
     while covered < target_days && looked < MAX_EMPTY_LOOKBACK_DAYS {
+        if *stop.borrow() {
+            break;
+        }
         if !is_weekday(cursor) {
             cursor = cursor.add_days(-1);
             looked += 1;
@@ -1300,9 +1333,18 @@ pub async fn backfill_recent<H: SharesCollectHost, S: SharesSource>(host: &H, di
             continue;
         }
         if let Some(last) = last_finished {
-            tokio::time::sleep_until(last + spacing).await;
+            tokio::select! {
+                biased;
+                _ = wait_stop(stop) => break,
+                _ = tokio::time::sleep_until(last + spacing) => {}
+            }
         }
-        let outcome = fetch_and_persist_day(host, dir, source, cursor, cursor < today).await;
+        let fetched = tokio::select! {
+            biased;
+            _ = wait_stop(stop) => break,
+            result = source.fetch_day(cursor) => result,
+        };
+        let outcome = persist_day_outcome(host, dir, cursor, cursor < today, fetched).await;
         last_finished = Some(tokio::time::Instant::now());
         match outcome {
             StepOutcome::Stored => covered += 1,
@@ -1323,9 +1365,9 @@ enum StepOutcome {
     AbortLoop,
 }
 
-async fn fetch_and_persist_day<H: SharesCollectHost, S: SharesSource>(host: &H, dir: &Path, source: &S, day: KstDate, permanent_empty: bool) -> StepOutcome {
+async fn persist_day_outcome<H: SharesCollectHost>(host: &H, dir: &Path, day: KstDate, permanent_empty: bool, fetched: Result<Vec<StoredSharesRow>, FetchError>) -> StepOutcome {
     let at = UnixSeconds(host.clock().now().unix());
-    match source.fetch_day(day).await {
+    match fetched {
         Ok(rows) if rows.is_empty() => {
             let state = host.shares().record_empty(day, permanent_empty, at);
             if let Err(e) = save_state(dir, &state).await {

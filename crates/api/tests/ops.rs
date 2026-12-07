@@ -179,9 +179,22 @@ async fn ops_reads_have_their_own_account_limit() {
     let refused = answer(&mut staff.operator, Method::GET, WHOAMI).await;
     assert_eq!(refused.0, 429);
     let body: serde_json::Value = serde_json::from_str(&refused.2).unwrap();
+    assert_eq!(body["error"]["code"], json!("rate_limited"));
     assert!(body["error"]["retryAt"].as_i64().unwrap() > START_SECS);
     staff.harness.clock.advance_ms(500);
     assert_eq!(answer(&mut staff.operator, Method::GET, WHOAMI).await.0, 200);
+}
+
+#[tokio::test]
+async fn disallowed_methods_do_not_consume_ops_read_burst_tokens() {
+    let mut staff = staff().await;
+    for _ in 0..(api::read_limit::OPS_READ_BURST + 5) {
+        assert_eq!(answer(&mut staff.operator, Method::POST, WHOAMI).await.0, 405);
+    }
+    for _ in 0..api::read_limit::OPS_READ_BURST {
+        assert_eq!(answer(&mut staff.operator, Method::GET, WHOAMI).await.0, 200);
+    }
+    assert_eq!(answer(&mut staff.operator, Method::GET, WHOAMI).await.0, 429);
 }
 
 #[tokio::test]
@@ -212,6 +225,7 @@ async fn a_request_past_the_concurrency_limit_is_refused_at_once() {
     assert_eq!(refused.status(), 503);
     assert_eq!(refused.headers()["retry-after"], "1");
     let body: serde_json::Value = refused.json().await.unwrap();
+    assert_eq!(body["error"]["code"], json!("rate_limited"));
     assert_eq!(body["error"]["retryAt"], json!(START_SECS + 1));
 
     release.add_permits(OPS_CONCURRENCY);
@@ -631,4 +645,67 @@ async fn a_stopped_daemon_is_reported_down_with_the_last_status_kept() {
     assert_eq!(json_of(&mut front.operator, COLLECTOR[0].0).await, (200, down));
     let (status, body) = json_of(&mut front.operator, COLLECTOR[1].0).await;
     assert_eq!((status, body["error"]["code"].as_str()), (503, Some("collector_unavailable")), "{body}");
+}
+
+#[tokio::test]
+async fn collector_status_sanitizes_broker_names_and_filesystem_paths_in_alerts() {
+    let folder = tempfile::Builder::new().prefix("ops").tempdir_in("/tmp").unwrap();
+    let socket = folder.path().join("c.sock");
+    let listener = tokio::net::UnixListener::bind(&socket).unwrap();
+    let _serving = tokio::spawn(async move {
+        loop {
+            let Ok((stream, _)) = listener.accept().await else { break };
+            tokio::spawn(async move {
+                let mut stream = BufReader::new(stream);
+                let mut request = String::new();
+                if stream.read_line(&mut request).await.is_err() {
+                    return;
+                }
+                let mut reply = reply_of("status");
+                reply["status"]["alerts"] = json!([
+                    {
+                        "at": "2026-11-18T09:10:00+09:00",
+                        "kind": "stage_failed",
+                        "message": "한투 REST 실패 (/home/dev/vally-data/hoga/raw/20261118.bin) · 키움 점검"
+                    },
+                    {
+                        "at": "2026-11-18T09:11:00+09:00",
+                        "kind": "plan_note",
+                        "message": "kiwoom/kis 토큰 ~/secret/token.json 읽기 실패"
+                    }
+                ]);
+                let _ = stream.get_mut().write_all(format!("{reply}\n").as_bytes()).await;
+            });
+        }
+    });
+
+    let mut front = board_front(Some(socket)).await;
+    let (status, body) = json_of(&mut front.operator, COLLECTOR[0].0).await;
+    assert_eq!(status, 200, "{body}");
+    let shown = body.to_string().to_lowercase();
+    for forbidden in ["한투", "한국투자", "키움", "kiwoom", "kis", "/home/dev", "~/secret", "점검"] {
+        assert!(!shown.contains(forbidden), "금지어 '{forbidden}'가 운영 응답에 남음: {body}");
+    }
+    assert!(shown.contains("(경로 생략)"), "{body}");
+}
+
+#[tokio::test]
+async fn cancelling_an_in_flight_collector_request_does_not_poison_cache_or_following_callers() {
+    let gate = Arc::new(Semaphore::new(0));
+    let daemon = Daemon::start(Duration::ZERO, Some(gate.clone()));
+    let front = board_front(Some(daemon.socket())).await;
+
+    let mut first = front.operator.on(front.base.clone());
+    let first_task = tokio::spawn(async move { json_of(&mut first, COLLECTOR[1].0).await });
+    while daemon.asked().is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    first_task.abort();
+    let _ = first_task.await;
+
+    let mut second = front.operator.on(front.base.clone());
+    let second_task = tokio::spawn(async move { json_of(&mut second, COLLECTOR[1].0).await });
+    gate.add_permits(2);
+    assert_eq!(second_task.await.unwrap(), (200, board_reply("coverage")));
+    assert_eq!(daemon.asked(), ["coverage"]);
 }

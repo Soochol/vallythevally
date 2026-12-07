@@ -15,7 +15,7 @@ use contract::ops::{OpsSurface, Role};
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-use crate::app::{AppState, RATE_LIMITED, Shared, read_limited, retry_later};
+use crate::app::{AppState, RetryCause, Shared, retry_later};
 use crate::clock::Clock;
 use crate::error::ApiError;
 use crate::read_limit::{ReadClass, ReadLimits};
@@ -27,6 +27,7 @@ pub use status::OPS_STATUS_CACHE_MS;
 pub const OPS_CONCURRENCY: usize = 2;
 pub const OPS_VIEW_AUDIT_WINDOW_MS: i64 = 3_600_000;
 const BUSY_RETRY_MS: i64 = 1000;
+const OPS_RATE_LIMITED: RetryCause = (server::api::ApiErrorCode::RateLimited, Some(server::api::ApiErrorReason::RateLimited));
 
 #[derive(Clone)]
 pub struct OpsSlots {
@@ -43,7 +44,7 @@ impl OpsSlots {
 pub async fn within_slots(State(slots): State<OpsSlots>, request: Request, next: Next) -> Response {
     let Ok(_permit) = slots.permits.try_acquire() else {
         let now_ms = slots.clock.now_ms();
-        return retry_later(StatusCode::SERVICE_UNAVAILABLE, RATE_LIMITED, "운영 조회가 몰렸습니다. 잠시 뒤 다시 묻습니다", now_ms, now_ms + BUSY_RETRY_MS);
+        return retry_later(StatusCode::SERVICE_UNAVAILABLE, OPS_RATE_LIMITED, "운영 조회가 몰렸습니다. 잠시 뒤 다시 묻습니다", now_ms, now_ms + BUSY_RETRY_MS);
     };
     next.run(request).await
 }
@@ -81,7 +82,7 @@ async fn operators_only(viewer: RequireRole, mut request: Request, next: Next) -
 async fn metered(State((meter, surface)): State<(Arc<Meter>, OpsSurface)>, Extension(viewer): Extension<RequireRole>, request: Request, next: Next) -> Response {
     let now_ms = meter.app.clock.now_ms();
     if let Err(retry_at_ms) = meter.reads.admit(viewer.account, ReadClass::Ops, now_ms) {
-        return read_limited(ReadClass::Ops, now_ms, retry_at_ms);
+        return retry_later(StatusCode::TOO_MANY_REQUESTS, OPS_RATE_LIMITED, "운영 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다", now_ms, retry_at_ms);
     }
     let response = next.run(request).await;
     if response.status().is_success() {
@@ -120,10 +121,11 @@ impl OpsRouter {
         H: Handler<T, Arc<AppState>>,
         T: 'static,
     {
-        let route = axum::routing::get(handler)
-            .fallback(|| async { ApiError::method_not_allowed().into_response() })
+        let read_handler = handler
             .layer(from_fn_with_state(self.slots.clone(), within_slots))
-            .layer(from_fn_with_state((self.meter.clone(), surface), metered))
+            .layer(from_fn_with_state((self.meter.clone(), surface), metered));
+        let route = axum::routing::get(read_handler)
+            .fallback(|| async { ApiError::method_not_allowed().into_response() })
             .layer(from_fn_with_state(self.meter.app.clone(), operators_only));
         self.router = self.router.route(path, route);
         self
@@ -134,7 +136,7 @@ pub(crate) fn routes(app: Arc<AppState>) -> Router<Arc<AppState>> {
     let board = Arc::new(status::StatusBoard::new());
     let status = move |State(state): Shared| {
         let board = board.clone();
-        async move { Json(board.current(&state).await) }
+        async move { Json(board.current(state).await) }
     };
     let routes = OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status);
     collector::routes(routes).router

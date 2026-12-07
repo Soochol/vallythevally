@@ -6,7 +6,7 @@ use collector::args::Arguments;
 use collector::collect::start::init_logging;
 use server::clock::Clock;
 use server::etf::{
-    AFTER_CLOSE_COLLECT_AT, KrxClient, NaverClient, PdfSchedule, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, run_pdf_loop, run_shares_loop,
+    AFTER_CLOSE_COLLECT_AT, KrxClient, NaverClient, PdfSchedule, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, run_pdf_loop_until, run_shares_loop_until,
 };
 use tokio::sync::watch;
 
@@ -77,15 +77,15 @@ pub async fn execute_with_shutdown(config: RunConfig, clock: Clock, symbol_poll:
         None => None,
     };
 
-    let (symbols_rx, symbols_task) = watch_symbols(shared_dir.clone(), symbol_poll);
+    let (symbols_rx, symbols_task) = watch_symbols(shared_dir.clone(), symbol_poll, stopped.clone());
     let pdf_host = Arc::new(StandalonePdfHost::new(clock.clone(), symbols_rx));
     let pdf_schedule = PdfSchedule { collect_at: AFTER_CLOSE_COLLECT_AT, spacing };
-    let pdf_task = tokio::spawn(run_pdf_loop(pdf_host, pdf_dir.clone(), naver, pdf_schedule));
+    let pdf_task = tokio::spawn(run_pdf_loop_until(pdf_host, pdf_dir.clone(), naver, pdf_schedule, stopped.clone()));
 
     let shares_task = krx.map(|client| {
         let shares_host = Arc::new(StandaloneSharesHost::new(clock.clone()));
         let shares_schedule = SharesSchedule { spacing, skip_market_hours: true };
-        tokio::spawn(run_shares_loop(shares_host, shares_dir.clone(), client, backfill_days, shares_schedule))
+        tokio::spawn(run_shares_loop_until(shares_host, shares_dir.clone(), client, backfill_days, shares_schedule, stopped.clone()))
     });
 
     tracing::info!(
@@ -97,13 +97,20 @@ pub async fn execute_with_shutdown(config: RunConfig, clock: Clock, symbol_poll:
     );
 
     let _ = stopped.wait_for(|stop| *stop).await;
-    pdf_task.abort();
+    drain_task(pdf_task).await;
     if let Some(task) = shares_task {
-        task.abort();
+        drain_task(task).await;
     }
-    symbols_task.abort();
+    drain_task(symbols_task).await;
     tracing::info!("ETF 원자료 수집 프로세스를 끝냅니다");
     ExitCode::SUCCESS
+}
+
+async fn drain_task(mut task: tokio::task::JoinHandle<()>) {
+    if tokio::time::timeout(RUNTIME_STOP_LIMIT, &mut task).await.is_err() {
+        task.abort();
+        let _ = task.await;
+    }
 }
 
 #[cfg(test)]
@@ -123,7 +130,7 @@ mod tests {
     use serde_json::{Value, json};
     use server::clock::{Clock, kst};
     use server::etf::{
-        EtfBook, EtfDataSource, KrxClient, NaverClient, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop,
+        EtfBook, EtfDataSource, KrxClient, NaverClient, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop_until,
     };
     use server::shared_data::{DataKind, Header, ListedRow, SymbolsBody, write_snapshot};
     use tokio::sync::watch;
@@ -337,12 +344,14 @@ mod tests {
 
         let shares_host = Arc::new(StandaloneSharesHost::new(server_clock));
         let krx = KrxClient::new(base, server::config::Secret::new(SECRET_KEY.into())).unwrap();
-        let shares_task = tokio::spawn(run_shares_loop(
+        let (srv_stop_tx, srv_stop_rx) = watch::channel(false);
+        let shares_task = tokio::spawn(run_shares_loop_until(
             shares_host,
             server_shares.clone(),
             krx,
             2,
             SharesSchedule { spacing: Duration::from_millis(1), skip_market_hours: false },
+            srv_stop_rx,
         ));
         for _ in 0..200 {
             if server_shares.join("days/20261119.json").exists()
@@ -353,7 +362,8 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(15)).await;
         }
-        shares_task.abort();
+        let _ = srv_stop_tx.send(true);
+        shares_task.await.unwrap();
 
         let collector_pdf_tree = collect_tree_bytes(&collector_pdf);
         let server_pdf_tree = collect_tree_bytes(&server_pdf);
@@ -547,5 +557,71 @@ mod tests {
         let err = RunConfig::load(&Arguments::parse(&raw, &RUN_SPEC).unwrap()).err().unwrap();
         assert!(err.contains("600"), "{err}");
         assert!(!err.contains(SECRET_KEY), "{err}");
+    }
+
+    #[tokio::test]
+    async fn graceful_shutdown_during_collection_leaves_no_orphan_tmp_files() {
+        let (fake, base, server_task) = spawn_fake_http().await;
+        let codes = ["091160", "091170", "091180", "091190", "091200"];
+        for code in codes {
+            fake.set_naver(code, "2026-11-20");
+        }
+        fake.set_krx_day("20261120", 11_000_000);
+        fake.set_krx_day("20261119", 10_000_000);
+        fake.set_krx_day("20261118", 9_000_000);
+
+        let tmp = tempfile::tempdir().unwrap();
+        let shared_dir = tmp.path().join("shared");
+        write_shared_symbols(&shared_dir, &codes);
+        let key_path = write_key_file(tmp.path(), "krx.key", 0o600);
+        let pdf_dir = tmp.path().join("pdf");
+        let shares_dir = tmp.path().join("shares");
+
+        let raw = vec![
+            "--pdf-dir".into(),
+            pdf_dir.to_string_lossy().into_owned(),
+            "--shares-dir".into(),
+            shares_dir.to_string_lossy().into_owned(),
+            "--shared".into(),
+            shared_dir.to_string_lossy().into_owned(),
+            "--krx-key".into(),
+            key_path.to_string_lossy().into_owned(),
+            "--backfill-days".into(),
+            "3".into(),
+            "--naver-base-url".into(),
+            base.clone(),
+            "--krx-base-url".into(),
+            base,
+            "--spacing-millis".into(),
+            "2".into(),
+        ];
+        let cfg = RunConfig::load(&Arguments::parse(&raw, &RUN_SPEC).unwrap()).unwrap();
+        let now = kst(KstDate::new(2026, 11, 20).unwrap(), 19, 30, 0);
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let task = tokio::spawn(execute_with_shutdown(cfg, Clock::frozen(now), Duration::from_millis(10), stop_rx));
+
+        for _ in 0..200 {
+            if fake.naver_count() >= 1 && fake.krx_count() >= 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let _ = stop_tx.send(true);
+        assert_eq!(task.await.unwrap(), ExitCode::SUCCESS);
+
+        for (label, root) in [("pdf", &pdf_dir), ("shares", &shares_dir)] {
+            let tree = collect_tree_bytes(root);
+            assert!(
+                !tree.keys().any(|path| path.to_string_lossy().contains(".tmp-")),
+                "{label}에 고아 tmp 파일이 남았다: {:?}",
+                tree.keys().collect::<Vec<_>>()
+            );
+            for (path, bytes) in &tree {
+                if path.extension().and_then(|ext| ext.to_str()) == Some("json") {
+                    serde_json::from_slice::<Value>(bytes).unwrap_or_else(|e| panic!("{label}/{} JSON 손상: {e}", path.display()));
+                }
+            }
+        }
+        server_task.abort();
     }
 }

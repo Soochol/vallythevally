@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { Navigate } from "react-router";
 import { useOpsStatus } from "../../api/ops";
 import { CollectorBoard } from "../collector-board/CollectorBoard";
@@ -22,10 +22,12 @@ function isOpsTabId(id: string): id is OpsTabId {
 export function OpsPage() {
   const idPrefix = useId();
   const [tab, setTab] = useState<OpsTabId>("status");
+  const [collectorDenied, setCollectorDenied] = useState(false);
+  const handleCollectorDenied = useCallback(() => setCollectorDenied(true), []);
   const statusQuery = useOpsStatus(tab === "status");
   const statusResult = statusQuery.data;
 
-  if (statusResult?.kind === "denied") {
+  if (collectorDenied || statusResult?.kind === "denied") {
     return <Navigate to="/" replace />;
   }
 
@@ -74,7 +76,7 @@ export function OpsPage() {
             <ServiceStatus status={statusResult.status} />
           )
         ) : (
-          <CollectorBoard />
+          <CollectorBoard onDenied={handleCollectorDenied} />
         )}
       </div>
     </div>

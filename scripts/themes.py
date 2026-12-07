@@ -185,7 +185,10 @@ class Workspace(Server):
         if status != 200:
             raise Refused(f"테마를 읽지 못했습니다({status}): {message_of(body)}")
         self.read_version = body["version"]
-        return {"themes": [], "revision": 0} if body["deleted"] else body["body"]
+        if body.get("deleted") or body.get("body") is None:
+            self.missing = True
+            return {"themes": [], "revision": 0}
+        return body["body"]
 
     def save(self, document):
         status, body = self.call("PUT", WORKSPACE_PATH, {"readVersion": self.read_version, "body": document})

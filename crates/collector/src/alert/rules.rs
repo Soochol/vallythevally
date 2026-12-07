@@ -33,11 +33,15 @@ pub struct SessionSnapshot {
 
 impl SessionSnapshot {
     pub fn from_daemon_status(status: &DaemonStatus) -> Self {
-        let collecting_keys = status.keys.iter().filter(|key| key.role == KeyRole::Collecting);
         let mut collecting_total = 0usize;
         let mut collecting_receiving_frames = 0usize;
-        for key in collecting_keys {
-            if key.state == KeyState::HandedOff {
+        for key in &status.keys {
+            let active_collector = match key.role {
+                KeyRole::Collecting => key.state != KeyState::HandedOff,
+                KeyRole::Spare => key.state != KeyState::HandedOff && (key.stocks > 0 || key.state == KeyState::Receiving),
+                KeyRole::Rest => false,
+            };
+            if !active_collector {
                 continue;
             }
             collecting_total += 1;
@@ -122,6 +126,8 @@ impl OpsAlertEvaluator {
         }
         if is_quiet_window(now, snapshot.phase, snapshot.observation) {
             self.stalled_since = None;
+            self.realtime_alerted = false;
+            self.upstream_outage_active = false;
             return Vec::new();
         }
 

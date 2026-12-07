@@ -28,6 +28,7 @@ const API_ERROR_CODES = [
   "collector_unavailable",
   "signed_out",
   "not_prepared",
+  "rate_limited",
   "internal",
 ] as const satisfies readonly ApiErrorCode[];
 

@@ -32,6 +32,7 @@ class FakeServer:
     def __init__(self, catalog_token=None):
         self.document = {"themes": [], "revision": 0}
         self.version = 1
+        self.deleted = False
         self.seen = []
         self.theme_gets = 0
         self.puts = []
@@ -66,7 +67,14 @@ class FakeServer:
                 return True
 
             def stored(self):
-                return {"kind": "heatmap_themes", "id": "main", "version": fake.version, "deleted": False, "body": copy.deepcopy(fake.document), "updatedAtMs": 1}
+                return {
+                    "kind": "heatmap_themes",
+                    "id": "main",
+                    "version": fake.version,
+                    "deleted": fake.deleted,
+                    "body": None if fake.deleted else copy.deepcopy(fake.document),
+                    "updatedAtMs": 1,
+                }
 
             def do_GET(self):
                 url = parse.urlsplit(self.path)
@@ -135,6 +143,7 @@ class FakeServer:
                     if any(not name.strip() or name != name.strip() for name in names):
                         return self.reply(400, {"code": "invalid_request", "message": "테마 이름은 앞뒤 공백 없이 1~40자여야 합니다"})
                     fake.document = copy.deepcopy(document)
+                    fake.deleted = False
                     fake.version += 1
                     return self.reply(200, document if legacy else self.stored())
 
@@ -676,6 +685,22 @@ class CatalogCliTests(unittest.TestCase):
         self.assertEqual(received, [])
         self.assertNotIn(self.TOKEN, out)
         self.assertNotIn(self.TOKEN, err)
+
+    def test_catalog_publish_refuses_deleted_workspace_tombstone(self):
+        self.source.deleted = True
+        self.source.version = 3
+        self.target.seed_catalog(2, ("AI 반도체", ["005930"]))
+
+        code, out, err = self.run_cli("catalog", "publish", "--to", self.target.url)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("아직 없어", err)
+        self.assertEqual(self.target.catalog_puts, [])
+        self.assertEqual([t["name"] for t in self.target.catalog["themes"]], ["AI 반도체"])
+
+        code, _, err = self.run_cli("create", "새 테마")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.source.version, 4)
+        self.assertFalse(self.source.deleted)
 
 
 if __name__ == "__main__":
