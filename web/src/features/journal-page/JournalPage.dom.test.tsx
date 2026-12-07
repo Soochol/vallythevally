@@ -9,6 +9,7 @@ import { useServerModeStore } from "../../public-mode/serverMode";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
+import { todayKstIso } from "./journalEngine";
 import { JournalPage } from "./JournalPage";
 import { JOURNAL_TF_STORAGE_KEY, loadJournalTf, useJournalStore } from "./journalStore";
 
@@ -55,15 +56,24 @@ vi.mock("lightweight-charts", async (importOriginal) => {
 
 beforeEach(() => {
   localStorage.removeItem(JOURNAL_TF_STORAGE_KEY);
-  useJournalStore.setState({ tf: null, selection: null });
+  useJournalStore.setState({
+    tf: null,
+    selection: null,
+    period: { type: "month", anchor: todayKstIso() },
+    anchorTouched: false,
+  });
   useServerModeStore.setState({ kind: "local" });
   useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: null });
 });
 
 resetDomAfterEach();
 
-test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에서는 안내 카드를 보인다", () => {
-  stubFetch(() => ({ body: { records: [] } }));
+test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에서 키 유무와 오늘만 계좌를 구분한다", async () => {
+  const seenPaths: string[] = [];
+  stubFetch(({ pathname }) => {
+    seenPaths.push(pathname);
+    return { body: { records: [] } };
+  });
 
   const local = renderWithProviders(<JournalPage />, { route: "/journal" });
   expect(local.container.querySelector(".page-frame[data-full-width]")).toBeTruthy();
@@ -71,14 +81,37 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
   local.unmount();
   local.client.clear();
 
+  seenPaths.length = 0;
   useServerModeStore.setState({ kind: "public" });
   const pub = renderWithProviders(<JournalPage />, { route: "/journal" });
   expect(pub.container.querySelector(".page-frame[data-full-width]")).toBeTruthy();
-  expect(screen.getByTestId("public-unavailable").textContent).toContain("매매 복기는 준비 중입니다");
+  expect(screen.getByTestId("journal-no-keys").textContent).toContain("증권사 키를 등록하면 매매 복기를 볼 수 있습니다");
   expect(screen.queryByTestId("key-gate")).toBeNull();
+  expect(seenPaths.filter((p) => p.startsWith("/api/trading/") || p.startsWith("/api/system/"))).toEqual([]);
   pub.unmount();
   pub.client.clear();
 
+  seenPaths.length = 0;
+  const executionHistory = vi.fn(async (_account: string | null, range: readonly [string, string] | null) => {
+    if (range !== null && range[1] < "2026-11-09") {
+      throw new GatewayRefused({ code: "unsupported", manualActionRequired: false });
+    }
+    return {
+      accountRef: "kiwoom:5000000100",
+      today: "2026-11-09",
+      from: range?.[0] ?? "2026-11-09",
+      to: range?.[1] ?? "2026-11-09",
+      days: [],
+      pendingDays: 0,
+    };
+  });
+  const status: OrdersStatus = {
+    state: "on",
+    accountRef: "kiwoom:5000000100",
+    accountTail: "00",
+    message: "",
+    accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: false, state: "on", accountRef: "kiwoom:5000000100", accountTail: "00" }],
+  };
   const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
     client: {
       watchLink(listener: (view: LinkView) => void) {
@@ -86,11 +119,16 @@ test("매매 복기 페이지는 PageFrame 안에서 열리고 공개 모드에�
         return () => {};
       },
     },
+    orders: { status: async () => status, executionHistory },
   } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
   try {
+    useJournalStore.getState().setPeriod({ type: "day", anchor: "2026-11-06" });
     const pubConnected = renderWithProviders(<JournalPage />, { route: "/journal" });
-    expect(screen.getByTestId("public-unavailable").textContent).toContain("매매 복기는 준비 중입니다");
+    const notice = await screen.findByTestId("journal-today-only");
+    expect(notice.textContent).toContain("이 계좌의 체결 내역은 오늘 것만 볼 수 있습니다");
     expect(screen.queryByTestId("key-gate")).toBeNull();
+    expect(seenPaths.filter((p) => p.startsWith("/api/trading/executions"))).toEqual([]);
+    pubConnected.unmount();
     pubConnected.client.clear();
   } finally {
     spy.mockRestore();
