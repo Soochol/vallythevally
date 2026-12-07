@@ -8,6 +8,7 @@ import { DESKTOP_QUERY, useMediaQuery } from "../../lib/media";
 import { useMarketSource } from "../../stores/kiwoomLink";
 import { useElementSize } from "../heatmap-page/useElementSize";
 import { feedBrokerOf, useOverviewOn } from "../status/marketFeed";
+import { Badge } from "../ui/Badge";
 import { CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge, PartView } from "./CardPart";
 import { SectorPanel, type SectorPanelMode } from "./SectorPanel";
 import { formatEok, signedRate, toneOf } from "./marketFormat";
@@ -135,7 +136,12 @@ export function SectorCard({
     <CardShell
       title="업종 지도"
       card="sector"
-      basis={<MarketBasisBadge scope={scope} />}
+      basis={
+        <>
+          <MarketBasisBadge scope={scope} />
+          {query.data?.context.phase === "preMarket" && <Badge>전일 종가 · 09:00 개시</Badge>}
+        </>
+      }
       controls={
         <>
           <span className="mk-card-meta">칸 크기 거래대금 · 색 등락률</span>
@@ -174,6 +180,7 @@ export function SectorCard({
           themesOn={themesOn}
           sectors={sectorsList}
           flowsPart={query.data?.flows ?? null}
+          phase={query.data?.context.phase}
           selected={selected}
           onSelectSector={onSelectSector}
           onJumpRrg={onJumpRrg}

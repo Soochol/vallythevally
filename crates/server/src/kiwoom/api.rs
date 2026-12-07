@@ -13,6 +13,7 @@ pub enum ApiId {
     Ka10099,
     /// 종목정보 하나
     Ka10100,
+    Ka10101,
     /// 지정종목 정보(여러 종목 현재가, 한 번에 100개까지)
     Ka10095,
     /// 주식기본정보(시가총액, PER, 250일 최고·최저 등)
@@ -75,6 +76,7 @@ impl ApiId {
             ApiId::Au10001 => "/oauth2/token",
             ApiId::Ka10099
             | ApiId::Ka10100
+            | ApiId::Ka10101
             | ApiId::Ka10095
             | ApiId::Ka10001
             | ApiId::Ka10059
@@ -121,6 +123,7 @@ impl ApiId {
             ApiId::Au10001 => "au10001",
             ApiId::Ka10099 => "ka10099",
             ApiId::Ka10100 => "ka10100",
+            ApiId::Ka10101 => "ka10101",
             ApiId::Ka10095 => "ka10095",
             ApiId::Ka10001 => "ka10001",
             ApiId::Ka10080 => "ka10080",
@@ -362,6 +365,27 @@ impl sealed::Sealed for StockList {}
 impl MarketRequest for StockList {
     const API_ID: ApiId = ApiId::Ka10099;
     type Response = wire::StockListResponse;
+}
+
+#[derive(Serialize)]
+pub struct SectorCodeList {
+    mrkt_tp: &'static str,
+}
+
+impl SectorCodeList {
+    pub const KOSPI: SectorCodeList = SectorCodeList { mrkt_tp: "0" };
+    pub const KOSDAQ: SectorCodeList = SectorCodeList { mrkt_tp: "1" };
+    pub const KOSPI200: SectorCodeList = SectorCodeList { mrkt_tp: "2" };
+
+    pub const fn market_type(&self) -> &'static str {
+        self.mrkt_tp
+    }
+}
+
+impl sealed::Sealed for SectorCodeList {}
+impl MarketRequest for SectorCodeList {
+    const API_ID: ApiId = ApiId::Ka10101;
+    type Response = wire::SectorCodeListResponse;
 }
 
 /// ka10095 여러 종목 현재가. 거래소는 종목코드 접미사로 고른다. 한 번에 100종목까지 된다. 101개부터는

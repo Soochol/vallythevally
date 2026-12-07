@@ -117,11 +117,13 @@ fn prepared_day(data: &Path, date: u32) {
             role: KeyRole::Collecting,
             app_key_hash: "hash-collect-01".to_owned(),
             stocks: vec![BUSY.to_owned(), KRX_ONLY.to_owned(), SILENT.to_owned()],
+            sector_codes: Vec::new(),
             market_types: MARKET_TYPES.to_vec(),
             rest_jobs: Vec::new(),
             load: 0,
         }],
         excluded: Vec::new(),
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     };

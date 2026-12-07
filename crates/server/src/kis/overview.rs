@@ -299,7 +299,7 @@ impl OverviewSource for KisOverview {
         })
     }
 
-    fn investor_day(&self, market: Market, day: KstDate, priority: Priority) -> BoxFuture<'_, Result<InvestorNetEok, SourceError>> {
+    fn investor_day(&self, market: Market, day: KstDate, priority: Priority) -> BoxFuture<'_, Result<Option<InvestorNetEok>, SourceError>> {
         Box::pin(async move {
             let market_codes = codes(market);
             let query = vec![
@@ -311,11 +311,7 @@ impl OverviewSource for KisOverview {
                 ("FID_INPUT_ISCD_2", market_codes.index.to_owned()),
             ];
             let body: InvestorFlowBody = self.body(KisApiId::InvestorDailyByMarket, query, priority).await?;
-            body.output
-                .iter()
-                .find(|row| date_of(&row.stck_bsop_date) == Some(day))
-                .and_then(InvestorFlowRow::net)
-                .ok_or_else(|| protocol(format!("한투 시장별 투자자매매동향(일별)이 {day}의 {} 행을 주지 않았습니다", market_codes.name)))
+            Ok(body.output.iter().find(|row| date_of(&row.stck_bsop_date) == Some(day)).and_then(InvestorFlowRow::net))
         })
     }
 

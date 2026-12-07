@@ -17,6 +17,7 @@ use crate::finalize::{COMPLETE_FILE_NAME, IndexCheckResult, JudgedVerdict, Treat
 use crate::shared::Reload;
 use crate::plan::{PlanFile, PlanInput, build_plan, plan_path, write_plan};
 use crate::raw_write::raw_day_dir;
+use crate::sectors::{MorningSectors, carry_previous_sectors, collect_morning_sectors, read_sectors_if_present};
 use crate::supervise::daemon::{Injected, Inputs, Supervisor, load_plan};
 use crate::supervise::journal::{Journal, JournalEvent, has_event, journal_path};
 use crate::supervise::shared::{SharedInjected, SharedInputs, SharedSupervisor};
@@ -170,6 +171,40 @@ impl Daemon {
         Ok(morning)
     }
 
+    pub(super) async fn morning_sectors(&mut self, day: &DayRun, shutdown: &mut watch::Receiver<bool>) -> Result<Vec<String>, DayEnd> {
+        if plan_path(&self.data_dir, day.date).exists() {
+            return Ok(Vec::new());
+        }
+        if let Ok(Some(file)) = read_sectors_if_present(&self.data_dir, day.date) {
+            return Ok(file.codes);
+        }
+        let fetched = match self.open_rest(shutdown).await {
+            Ok(session) => {
+                let collecting = collect_morning_sectors(session.rest(), &self.data_dir, day.date, kst_of(self.clock.now()));
+                stoppable(shutdown, collecting).await.map_err(|_| DayEnd::Stopped)?
+            }
+            Err(Halt::Stopped) => return Err(DayEnd::Stopped),
+            Err(Halt::UpstreamDown(detail)) => {
+                carry_previous_sectors(&self.data_dir, day.date, kst_of(self.clock.now()), ReplaceReason::UpstreamDown, detail)
+            }
+            Err(Halt::Failed(detail)) => {
+                carry_previous_sectors(&self.data_dir, day.date, kst_of(self.clock.now()), ReplaceReason::FetchFailed, detail)
+            }
+        };
+        match fetched {
+            MorningSectors::Fresh(file) => Ok(file.codes),
+            MorningSectors::Fallback { file, detail, .. } => {
+                let source = file.replaced.as_ref().map_or(file.date, |replaced| replaced.source_date);
+                self.reporter.alert(AlertKind::StageFailed, format!("업종 코드 목록: {detail}. {source}의 목록으로 대체했습니다"));
+                Ok(file.codes)
+            }
+            MorningSectors::Unavailable { detail, .. } => {
+                self.reporter.alert(AlertKind::StageFailed, format!("업종 코드 목록을 받지 못해 0J·0U를 등록하지 않습니다: {detail}"));
+                Ok(Vec::new())
+            }
+        }
+    }
+
     pub(super) fn reload_shared_assignment(&mut self, notice: SharedJobsNotice) {
         let Some(shared) = &mut self.shared else { return };
         let outcome = shared.store.reload(&self.rest_keys);
@@ -203,12 +238,12 @@ impl Daemon {
         }
     }
 
-    pub(super) fn plan(&mut self, day: &DayRun, universe: Option<UniverseFile>) -> Result<PlanFile, DayEnd> {
-        let built = self.plan_file(day, universe.as_ref());
+    pub(super) fn plan(&mut self, day: &DayRun, universe: Option<UniverseFile>, sector_codes: &[String]) -> Result<PlanFile, DayEnd> {
+        let built = self.plan_file(day, universe.as_ref(), sector_codes);
         self.soft("계획", built)?.ok_or(DayEnd::Done)
     }
 
-    fn plan_file(&self, day: &DayRun, universe: Option<&UniverseFile>) -> StageResult<PlanFile> {
+    fn plan_file(&self, day: &DayRun, universe: Option<&UniverseFile>, sector_codes: &[String]) -> StageResult<PlanFile> {
         let failed = |error: &dyn std::fmt::Display| Halt::Failed(error.to_string());
         if plan_path(&self.data_dir, day.date).exists() {
             return load_plan(&self.data_dir, day.date).map_err(|error| failed(&error));
@@ -224,6 +259,7 @@ impl Daemon {
             universe,
             previous_messages: &previous_messages,
             turnover: turnover.as_ref().map(|file| &file.traded_million_won),
+            sector_codes,
         })
         .map_err(|error| failed(&error))?;
         match write_plan(&self.data_dir, &plan) {

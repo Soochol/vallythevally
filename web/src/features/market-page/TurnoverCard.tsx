@@ -22,6 +22,7 @@ export function TurnoverCard({ scope, market, period, enabled }: { scope: Market
         <>
           <MarketBasisBadge scope={scope} />
           <Badge>{period}일</Badge>
+          {query.data?.basis === "nxtPreMarket" && <Badge>NXT 장전</Badge>}
         </>
       }
       source={query.data?.context.source}
@@ -39,12 +40,16 @@ export function TurnoverCard({ scope, market, period, enabled }: { scope: Market
                   <span className="mk-turnover-max">최대 {formatEok(largest)}</span>
                   <div className="mk-turnover-plot">
                     <ol className="mk-turnover" aria-label="일별 거래대금">
-                      {days.map((day) => (
-                        <li key={day.date} data-date={day.date} data-eok={day.tradeValueEok} data-today={day.date === today} tabIndex={0} aria-label={`${day.date} ${formatEok(day.tradeValueEok)}`}>
-                          <i style={{ height: `${(day.tradeValueEok / largest) * 100}%` }} />
-                          <span className="mk-turnover-tip" role="tooltip">{day.date} {formatEok(day.tradeValueEok)}</span>
-                        </li>
-                      ))}
+                      {days.map((day) => {
+                        const isToday = day.date === today;
+                        const label = `${day.date} ${formatEok(day.tradeValueEok)}${isToday && card.basis === "nxtPreMarket" ? " (NXT 장전)" : ""}`;
+                        return (
+                          <li key={day.date} data-date={day.date} data-eok={day.tradeValueEok} data-today={isToday} tabIndex={0} aria-label={label}>
+                            <i style={{ height: `${(day.tradeValueEok / largest) * 100}%` }} />
+                            <span className="mk-turnover-tip" role="tooltip">{label}</span>
+                          </li>
+                        );
+                      })}
                     </ol>
                     <span className="mk-turnover-average" style={{ bottom: `${(average / largest) * 100}%` }}>
                       <span>{period}일 평균 {formatEok(Math.round(average))}</span>

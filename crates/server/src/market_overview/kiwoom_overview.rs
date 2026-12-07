@@ -146,12 +146,10 @@ impl<P: KiwoomPages + 'static> OverviewSource for KiwoomOverview<P> {
         })
     }
 
-    fn investor_day(&self, market: Market, day: KstDate, priority: Priority) -> BoxFuture<'_, Result<InvestorNetEok, SourceError>> {
+    fn investor_day(&self, market: Market, day: KstDate, priority: Priority) -> BoxFuture<'_, Result<Option<InvestorNetEok>, SourceError>> {
         Box::pin(async move {
-            let Some(whole) = self.whole_market_flow(market, day, priority).await? else {
-                return Err(protocol(format!("키움 업종별 투자자 순매수가 {day}의 종합({}) 행을 주지 않았습니다", whole_index_code(market))));
-            };
-            Ok(InvestorNetEok { individual: whole.individual_eok, foreign: whole.foreign_eok, institution: whole.institution_eok })
+            let whole = self.whole_market_flow(market, day, priority).await?;
+            Ok(whole.map(|row| InvestorNetEok { individual: row.individual_eok, foreign: row.foreign_eok, institution: row.institution_eok }))
         })
     }
 
