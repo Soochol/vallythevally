@@ -186,7 +186,7 @@ impl OrderTable {
             })
             .collect();
         let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms, send_started: row.send_started_at_ms.is_some() }).collect();
-        OrderLedgerRead { snapshot: OrderLedgerSnapshot { version: self.version_of(account), open }, results, claimed: self.claimed(account, now_ms) }
+        OrderLedgerRead { snapshot: OrderLedgerSnapshot { version: self.version_of(account), open, claimed: Vec::new() }, results, claimed: self.claimed(account, now_ms) }
     }
 
     fn claimed(&self, account: AccountId, now_ms: i64) -> Vec<OrderNo> {

@@ -74,6 +74,7 @@ pub struct OrderLedgerSnapshot {
     #[ts(type = "number")]
     pub version: i64,
     pub open: Vec<OrderIntentOpen>,
+    pub claimed: Vec<OrderNo>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -149,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_ledger_reply_leaves_out_an_absent_result_and_keeps_the_version_a_number() {
-        let reply = OrderIntentLedgerReply { state: OrderIntentState::Recorded, ledger: OrderLedgerSnapshot { version: 7, open: Vec::new() }, result: None };
-        assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({ "state": "recorded", "ledger": { "version": 7, "open": [] } }));
+        let reply = OrderIntentLedgerReply { state: OrderIntentState::Recorded, ledger: OrderLedgerSnapshot { version: 7, open: Vec::new(), claimed: Vec::new() }, result: None };
+        assert_eq!(serde_json::to_value(&reply).unwrap(), serde_json::json!({ "state": "recorded", "ledger": { "version": 7, "open": [], "claimed": [] } }));
     }
 }
