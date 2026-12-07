@@ -136,7 +136,12 @@ export function fetchExpectedHistory(
   return getJson<ExpectedHistoryDay>(`/api/symbols/${encodeURIComponent(code)}/expected-history${qs}`, signal);
 }
 
-function activeViForVenue(lookup: ViStateLookup, code: SymbolCode, venue: Venue): ViState | null {
+function activeViForVenue(
+  lookup: ViStateLookup,
+  code: SymbolCode,
+  venue: Venue,
+  krxAuctionActive = false,
+): ViState | null {
   if (venue === "nxt") {
     const nxt = lookup.get(code, "nxt");
     return nxt?.active ? nxt : null;
@@ -147,6 +152,7 @@ function activeViForVenue(lookup: ViStateLookup, code: SymbolCode, venue: Venue)
   }
   const krx = lookup.get(code, "krx");
   if (krx?.active) return krx;
+  if (krxAuctionActive) return null;
   const nxt = lookup.get(code, "nxt");
   return nxt?.active ? nxt : null;
 }
@@ -284,14 +290,15 @@ export class ExpectedHistoryStore {
   private onFeedTap(request: FeedRequest, event: FeedEvent): void {
     if (request.kind !== "book" || event.type !== "feed_book" || event.book.expected === null) return;
     const venue = request.venue ?? "combined";
+    const auction = activeCallAuction(event.book.t, venue, this.isNxtEnabled(request.symbol, venue));
+    const krxAuctionActive = venue === "combined" && auction?.market === "krx";
     if (this.viLookup !== undefined) {
-      const active = activeViForVenue(this.viLookup, request.symbol, venue);
+      const active = activeViForVenue(this.viLookup, request.symbol, venue, krxAuctionActive);
       if (active !== null) {
         this.record(request.symbol, active.market, active.triggeredAt, event.book.expected, event.book.t);
         return;
       }
     }
-    const auction = activeCallAuction(event.book.t, venue, this.isNxtEnabled(request.symbol, venue));
     if (auction !== null) {
       this.recordCallAuction(request.symbol, auction.kind, event.book.expected, event.book.t);
     }
