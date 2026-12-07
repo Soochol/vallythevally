@@ -137,6 +137,7 @@ struct FakeKiwoom {
     after_close_from: KstTime,
     candles: Candles,
     listing_fails: bool,
+    sectors_fail: bool,
     turnover: Turnover,
     quote_codes: Mutex<Vec<String>>,
     issued: Mutex<Vec<(String, KstTime)>>,
@@ -150,7 +151,7 @@ impl FakeKiwoom {
     }
 
     fn calls(&self) -> usize {
-        ["au10001", "ka10099", "ka20006"].iter().map(|api| self.recorder.count(api)).sum()
+        ["au10001", "ka10099", "ka10101", "ka20006"].iter().map(|api| self.recorder.count(api)).sum()
     }
 }
 
@@ -173,6 +174,16 @@ impl Transport for FakeKiwoom {
             "ka10099" => {
                 let codes: &[&str] = if self.recorder.clock.now() >= self.after_close_from { &AFTER_CLOSE_CODES } else { &MORNING_CODES };
                 let rows = if body["mrkt_tp"] == "0" { listing_rows(codes) } else { Vec::new() };
+                ok(json!({"list": rows, "return_code": 0, "return_msg": "정상"}))
+            }
+            "ka10101" if self.sectors_fail => Err(TransportError::refused()),
+            "ka10101" => {
+                let rows = match body["mrkt_tp"].as_str().unwrap_or("") {
+                    "0" => vec![json!({"marketCode": "0", "code": "001", "name": "종합(KOSPI)", "group": "1"})],
+                    "1" => vec![json!({"marketCode": "1", "code": "101", "name": "종합(KOSDAQ)", "group": "1"})],
+                    "2" => vec![json!({"marketCode": "2", "code": "201", "name": "KOSPI200", "group": "1"})],
+                    _ => Vec::new(),
+                };
                 ok(json!({"list": rows, "return_code": 0, "return_msg": "정상"}))
             }
             "ka10095" if self.turnover == Turnover::Failing => Err(TransportError::refused()),
@@ -386,6 +397,7 @@ struct Config {
     hold_finalize: Duration,
     forced_exit: Option<i32>,
     listing_fails: bool,
+    sectors_fail: bool,
     outages: Vec<Outage>,
     turnover: Turnover,
     socket: bool,
@@ -406,6 +418,7 @@ impl Default for Config {
             hold_finalize: Duration::ZERO,
             forced_exit: None,
             listing_fails: false,
+            sectors_fail: false,
             outages: Vec::new(),
             turnover: Turnover::Today,
             socket: false,
@@ -501,6 +514,7 @@ impl Harness {
             after_close_from: at(20, 0, 0),
             candles: config.candles,
             listing_fails: config.listing_fails,
+            sectors_fail: config.sectors_fail,
             turnover: config.turnover,
             quote_codes: Mutex::default(),
             issued: Mutex::default(),
@@ -1064,6 +1078,7 @@ async fn a_supervisor_started_after_its_end_time_launches_nothing_and_asks_for_n
         after_close_from: at(20, 0, 0),
         candles: Candles::Failing,
         listing_fails: false,
+        sectors_fail: false,
         turnover: Turnover::Today,
         quote_codes: Mutex::default(),
         issued: Mutex::default(),
@@ -1583,15 +1598,15 @@ async fn excluded_of_a_crowded_morning(files: &[(u32, Option<bool>)]) -> PlanFil
 async fn the_morning_plan_uses_the_newest_fresh_turnover_file() {
     let numbered = |range: std::ops::RangeInclusive<u32>| range.map(|number| format!("{:06}", number * 10)).collect::<Vec<_>>();
     let fresh = excluded_of_a_crowded_morning(&[(20261116, Some(false)), (PREVIOUS_DATE, Some(true)), (DATE, Some(false))]).await;
-    assert_eq!(fresh.excluded, numbered(1..=20), "전 관측일 거래대금이 작은 종목이 빠진다");
+    assert_eq!(fresh.excluded, numbered(1..=23), "업종 코드 3개를 뺀 몫(377) 밖의 전 관측일 거래대금이 작은 종목이 빠진다");
     assert!(fresh.alerts.iter().any(|alert| alert.contains("거래대금")), "{:?}", fresh.alerts);
 
     let three_days_old = excluded_of_a_crowded_morning(&[(20261113, Some(true)), (PREVIOUS_DATE, None)]).await;
-    assert_eq!(three_days_old.excluded, numbered(1..=20), "깨진 파일은 건너뛰고 세 관측일 전 것까지는 쓴다");
+    assert_eq!(three_days_old.excluded, numbered(1..=23), "깨진 파일은 건너뛰고 세 관측일 전 것까지는 쓴다");
 
     for stale in [vec![(20261112, Some(true))], vec![(PREVIOUS_DATE, None)], Vec::new()] {
         let plan = excluded_of_a_crowded_morning(&stale).await;
-        assert_eq!(plan.excluded, numbered(381..=400));
+        assert_eq!(plan.excluded, numbered(378..=400));
         assert!(plan.alerts.iter().any(|alert| alert.contains("종목코드 순서")), "{:?}", plan.alerts);
     }
 }
@@ -1602,6 +1617,7 @@ fn day_plan() -> PlanFile {
         role,
         app_key_hash: credential_id(&app_key_of(name)),
         stocks: stocks.iter().map(|code| (*code).to_owned()).collect(),
+        sector_codes: if market { vec!["001".to_owned(), "101".to_owned(), "201".to_owned()] } else { Vec::new() },
         market_types: if market { MARKET_TYPES.to_vec() } else { Vec::new() },
         rest_jobs: Vec::new(),
         load: 0,
@@ -1618,6 +1634,7 @@ fn day_plan() -> PlanFile {
         input: InputSummary { active_keys: keys.len(), universe_replaced: None },
         keys,
         excluded: Vec::new(),
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     }
@@ -2012,5 +2029,84 @@ async fn disk_critical_during_collecting_fires_before_after_close() {
     harness.until(at(11, 10, 0)).await;
     let texts = hook.texts();
     assert!(texts.iter().any(|text| text.contains("P1 장애") && text.contains("데이터 디스크 임계")), "{texts:?}");
+    harness.finish().await;
+}
+
+fn collecting_registrations(harness: &Harness) -> Vec<collector::protocol::Registration> {
+    ["collect-01", "collect-02"]
+        .into_iter()
+        .flat_map(|name| {
+            harness
+                .launcher
+                .child(name)
+                .commands
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|command| if let Command::Register(registration) = command { Some(registration.clone()) } else { None })
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn morning_daemon_fetches_sector_codes_and_registers_0j_0u_with_codes_not_empty_string() {
+    let harness = Harness::start(Config::default());
+    harness.until(at(8, 0, 0)).await;
+    assert_eq!(harness.recorder.count("ka10101"), 3);
+    let plan = read_plan(&harness.data(), DATE).unwrap();
+    let assigned_sectors: Vec<String> = plan.keys.iter().flat_map(|share| share.sector_codes.clone()).collect();
+    assert_eq!(assigned_sectors, ["001", "101", "201"]);
+    let regs = collecting_registrations(&harness);
+    let reg_0j = regs.iter().find(|reg| reg.types() == [collector::protocol::RealType::SectorIndex]).expect("0J 등록이 있어야 한다");
+    let reg_0u = regs.iter().find(|reg| reg.types() == [collector::protocol::RealType::SectorBreadth]).expect("0U 등록이 있어야 한다");
+    let reg_0s = regs.iter().find(|reg| reg.types() == [collector::protocol::RealType::MarketHours]).expect("0s 등록이 있어야 한다");
+    assert_eq!(reg_0j.wire_items(), ["001", "101", "201"]);
+    assert_eq!(reg_0u.wire_items(), ["001", "101", "201"]);
+    assert_eq!(reg_0s.wire_items(), [""]);
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn morning_daemon_without_sector_codes_alerts_and_still_collects_stocks_and_0s() {
+    let harness = Harness::start(Config { sectors_fail: true, ..Config::default() });
+    harness.until(at(8, 0, 0)).await;
+    assert!(
+        harness.status_now().alerts.iter().any(|alert| alert.message.contains("0J·0U를 등록하지 않습니다")),
+        "{:?}",
+        harness.status_now().alerts
+    );
+    let regs = collecting_registrations(&harness);
+    assert!(regs.iter().all(|reg| !reg.types().contains(&collector::protocol::RealType::SectorIndex)));
+    assert!(regs.iter().all(|reg| !reg.types().contains(&collector::protocol::RealType::SectorBreadth)));
+    assert!(regs.iter().any(|reg| reg.types() == [collector::protocol::RealType::MarketHours] && reg.wire_items() == [""]));
+    assert!(regs.iter().any(|reg| reg.types() == collector::supervise::STOCK_TYPES));
+    harness.finish().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn morning_daemon_falls_back_to_previous_sector_file_when_ka10101_fails() {
+    let harness = Harness::start_with(Config { sectors_fail: true, ..Config::default() }, |data| {
+        let previous = json!({
+            "format_version": 1,
+            "date": PREVIOUS_DATE,
+            "fetched_at": "2026-11-17T07:20:00+09:00",
+            "codes": ["001", "101", "201"],
+            "entries": [],
+            "replaced": null
+        });
+        write(&data.join("sectors").join(format!("{PREVIOUS_DATE}.json")), &previous.to_string());
+    });
+    harness.until(at(8, 0, 0)).await;
+    assert!(
+        harness.status_now().alerts.iter().any(|alert| alert.message.contains(&PREVIOUS_DATE.to_string())),
+        "{:?}",
+        harness.status_now().alerts
+    );
+    let regs = collecting_registrations(&harness);
+    let reg_0j = regs.iter().find(|reg| reg.types() == [collector::protocol::RealType::SectorIndex]).expect("이전 업종 코드로 0J를 등록해야 한다");
+    let reg_0u = regs.iter().find(|reg| reg.types() == [collector::protocol::RealType::SectorBreadth]).expect("이전 업종 코드로 0U를 등록해야 한다");
+    assert_eq!(reg_0j.wire_items(), ["001", "101", "201"]);
+    assert_eq!(reg_0u.wire_items(), ["001", "101", "201"]);
     harness.finish().await;
 }

@@ -100,6 +100,7 @@ fn set_up() -> Setup {
             role: if spare { KeyRole::Spare } else { KeyRole::Collecting },
             app_key_hash: hash,
             stocks: if spare { Vec::new() } else { vec!["000001".to_owned(), "000002".to_owned()] },
+            sector_codes: if spare { Vec::new() } else { vec!["001".to_owned(), "101".to_owned(), "201".to_owned()] },
             market_types: if spare { Vec::new() } else { MARKET_TYPES.to_vec() },
             rest_jobs: Vec::new(),
             load: 0,
@@ -114,6 +115,7 @@ fn set_up() -> Setup {
         input: InputSummary { active_keys: 2, universe_replaced: None },
         keys: shares,
         excluded: Vec::new(),
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     };
@@ -177,13 +179,16 @@ async fn daemon_with_two_children_online(setup: &Setup, kiwoom: &Kiwoom) -> (Chi
     let daemon = spawn_daemon(setup, kiwoom);
     let daemon_pid = daemon.id().unwrap();
     kiwoom.until("LOGIN", 2).await;
-    kiwoom.until("REG", 1).await;
+    kiwoom.until("REG", 4).await;
     let logins: Vec<String> = kiwoom.requests("LOGIN").iter().map(|request| request["token"].as_str().unwrap().to_owned()).collect();
     for (name, _) in KEYS {
         assert!(logins.contains(&seeded_token(name)), "{name}의 토큰으로 LOGIN해야 한다: {logins:?}");
     }
     let registered_items: Vec<Value> = kiwoom.requests("REG").iter().flat_map(|request| request["data"].as_array().unwrap().clone()).collect();
     assert!(registered_items.iter().any(|item| item["item"] == json!(["000001_AL", "000002_AL"])), "{registered_items:?}");
+    assert!(registered_items.iter().any(|item| item["type"] == json!(["0J"]) && item["item"] == json!(["001", "101", "201"])), "{registered_items:?}");
+    assert!(registered_items.iter().any(|item| item["type"] == json!(["0U"]) && item["item"] == json!(["001", "101", "201"])), "{registered_items:?}");
+    assert!(registered_items.iter().any(|item| item["type"] == json!(["0s"]) && item["item"] == json!([""])), "{registered_items:?}");
     sleep(Duration::from_secs(1)).await;
     let children = children_of(daemon_pid);
     assert_eq!(children.len(), 2, "자식은 수집 키 하나와 예비 키 하나");

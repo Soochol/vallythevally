@@ -26,7 +26,14 @@ pub enum JournalEvent {
     ChildRejected { key: KeyName, reason: String },
     Restart { key: KeyName, restart: u32, delay_secs: u64 },
     KeyStopped { key: KeyName, reason: String },
-    Handoff { from: KeyName, to: KeyName, stocks: Vec<String>, market_types: Vec<RealType> },
+    Handoff {
+        from: KeyName,
+        to: KeyName,
+        stocks: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sector_codes: Vec<String>,
+        market_types: Vec<RealType>,
+    },
     HandoffSkipped { key: KeyName, reason: String },
     RegisterFailed { key: KeyName, id: String, part: u32, parts: u32, items: usize, reason: String, return_code: Option<i64>, detail: Option<u16> },
     TokenIssued { key: KeyName, generation: u64 },

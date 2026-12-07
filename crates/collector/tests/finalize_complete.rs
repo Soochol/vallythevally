@@ -81,6 +81,7 @@ fn share(name: &str, role: KeyRole, stocks: Vec<String>, market_types: bool) -> 
         role,
         app_key_hash: format!("hash-{name}"),
         stocks,
+        sector_codes: Vec::new(),
         market_types: if market_types { MARKET_TYPES.to_vec() } else { Vec::new() },
         rest_jobs: Vec::new(),
         load: 0,
@@ -100,6 +101,7 @@ fn write_day_plan(data: &Path) {
             share("spare-01", KeyRole::Spare, Vec::new(), false),
         ],
         excluded: vec!["300001".to_owned()],
+        excluded_sectors: Vec::new(),
         unregistered: vec!["300002".to_owned()],
         alerts: vec!["시험 경보".to_owned()],
     };
@@ -460,6 +462,7 @@ fn write_day_plan_for<const A: usize, const B: usize>(data: &Path, first: [&str;
             share("collect-02", KeyRole::Collecting, second.map(String::from).to_vec(), false),
         ],
         excluded: Vec::new(),
+        excluded_sectors: Vec::new(),
         unregistered: Vec::new(),
         alerts: Vec::new(),
     };
