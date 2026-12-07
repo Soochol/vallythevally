@@ -18,8 +18,8 @@ export interface SendOptions {
   keepalive?: boolean;
 }
 
-const DOCUMENTS_PATH = "/v1/documents";
-const SINGLETON_ID = "main";
+export const DOCUMENTS_PATH = "/v1/documents";
+export const SINGLETON_ID = "main";
 const WATCHLISTS_VERSION_HEADER = { "x-vally-watchlists-version": "2" };
 const NO_SUCH_LAYOUT = "없는 레이아웃입니다";
 const NO_SUCH_STRATEGY = "전략이 없습니다";
@@ -86,10 +86,10 @@ type Removal = "removed" | "absent" | "conflict";
 
 type Route = (init: RequestInit) => Promise<Response>;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const revisionOf = (value: unknown): number => (isRecord(value) && typeof value.revision === "number" ? value.revision : Number.NEGATIVE_INFINITY);
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const revisionOf = (value: unknown): number => (isRecord(value) && typeof value.revision === "number" ? value.revision : Number.NEGATIVE_INFINITY);
 const secondsOf = (document: StoredDocument): number => Math.floor(document.updatedAtMs / 1000);
-const documentPath = (kind: DocumentKind, id: string) => `${DOCUMENTS_PATH}/${kind}/${encodeURIComponent(id)}`;
+export const documentPath = (kind: DocumentKind, id: string) => `${DOCUMENTS_PATH}/${kind}/${encodeURIComponent(id)}`;
 const cacheKey = (kind: DocumentKind, id: string) => `${kind}/${id}`;
 
 function legacyFailure(status: number, code: ApiErrorCode, message: string): Response {
@@ -118,7 +118,7 @@ function latestOf(failure: Failure): StoredDocument | null {
   return conflict?.latest ?? null;
 }
 
-function itemsOf(document: StoredDocument | null): Record<string, unknown> {
+export function itemsOf(document: StoredDocument | null): Record<string, unknown> {
   if (document === null || document.deleted || !isRecord(document.body) || !isRecord(document.body.items)) return {};
   return document.body.items;
 }
