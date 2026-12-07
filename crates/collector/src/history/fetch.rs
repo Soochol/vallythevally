@@ -3,10 +3,10 @@ use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use domain::{Feed, KstDate, KstTime};
+use domain::{Feed, IndexCode, KstDate, KstTime};
 use futures::stream::{self, BufferUnordered, StreamExt};
 use server::clock::Clock;
-use server::history::{MinuteBar, MinuteDay, MinuteOfDay};
+use server::history::{DailyBar, MinuteBar, MinuteDay, MinuteOfDay};
 use tokio::sync::watch;
 
 use crate::calendar::Calendar;
@@ -256,6 +256,70 @@ pub async fn fetch_minute_pages(
         reached_earliest,
         oldest_complete_day,
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectorDailyFetch {
+    pub bars: Vec<DailyBar>,
+    pub reached_earliest: bool,
+}
+
+#[derive(Default)]
+struct SectorDailyAcc {
+    by_day: BTreeMap<KstDate, DailyBar>,
+    reached_earliest: bool,
+}
+
+pub async fn fetch_sector_daily_pages(
+    ctx: &FetchContext<'_>,
+    calendar: Option<&Calendar>,
+    code: IndexCode,
+    base_day: KstDate,
+    min_days: usize,
+    shutdown: &mut watch::Receiver<bool>,
+    aborted: &AtomicBool,
+) -> Result<SectorDailyFetch, FetchStop> {
+    let kind = HistoryRequestKind::IndexDaily {
+        code: code.as_str().to_owned(),
+        base: base_day.yyyymmdd(),
+    };
+    let (acc, status) = fetch_paged_async(
+        PagedFetch { ctx, calendar, kind, aborted },
+        shutdown,
+        SectorDailyAcc::default(),
+        |acc| *acc = SectorDailyAcc::default(),
+        |mut acc, response| {
+            let has_next = response.next.is_some();
+            let result = match response.payload {
+                HistoryPayload::Daily { rows, empty_response } => {
+                    for bar in rows {
+                        if bar.day <= base_day {
+                            acc.by_day.entry(bar.day).or_insert(bar);
+                        }
+                    }
+                    if empty_response || !has_next {
+                        acc.reached_earliest = true;
+                        Ok(true)
+                    } else {
+                        Ok(acc.by_day.len() >= min_days)
+                    }
+                }
+                other => Err(FetchStop::Failed(format!("예상치 못한 업종 일봉 응답 형식: {other:?}"))),
+            };
+            async move { (acc, result) }
+        },
+    )
+    .await;
+    match status? {
+        PagedStatus::Completed => Ok(SectorDailyFetch {
+            bars: acc.by_day.into_values().collect(),
+            reached_earliest: acc.reached_earliest,
+        }),
+        PagedStatus::UnknownSymbol => Ok(SectorDailyFetch {
+            bars: Vec::new(),
+            reached_earliest: true,
+        }),
+    }
 }
 
 pub struct ConcurrentRunner<Fut: Future> {

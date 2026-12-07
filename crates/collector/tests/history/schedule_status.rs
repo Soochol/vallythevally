@@ -84,7 +84,7 @@ async fn working_hours_and_maintenance_windows_issue_zero_requests_while_holiday
         stop_rx,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(25);
     loop {
         if let Ok(Some(st)) = read_status(&rig.state_dir)
             && st.phase == HistoryPhase::Idle

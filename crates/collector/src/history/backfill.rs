@@ -3,7 +3,7 @@ use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-use domain::{Feed, KstDate, StockCode, Venue};
+use domain::{Feed, IndexCode, KstDate, StockCode, Venue};
 use server::history::{
     CreditDay, DailyBar, FillBound, ForeignHoldingDay, HistoryError, HistoryWriter, InvestorDay, InvestorSide, InvestorUnit, MinuteDay, ProgramDay,
     Series,
@@ -19,8 +19,9 @@ use crate::history::backfill_plan::{
 pub use crate::history::backfill_plan::{ScreenerImportOutcome, compute_backfill_status, import_screener_copy, load_turnover_order};
 use crate::history::fetch::{
     FetchStop, MinuteFetchPlan, PagedFetch, PagedStatus, RunnerStop, STATUS_HEARTBEAT_SECS, fetch_minute_pages, fetch_paged, fetch_paged_async,
-    start_concurrent,
+    fetch_sector_daily_pages, start_concurrent,
 };
+use crate::history::{SECTOR_DAILY_MIN_DAYS, sector_index_codes};
 use crate::history::run::{FetchContext, UniverseStock};
 use crate::history::schedule::{is_observation_day, observation_days_back};
 use crate::history::status::BackfillStatus;
@@ -301,6 +302,37 @@ async fn backfill_daily_feed(
         |bars, bound| async move { env.writer.put_daily_bars_and_extend(feed, &bars, bound).await },
     )
     .await
+}
+
+async fn backfill_sector_daily_feed(
+    env: BackfillEnv<'_>,
+    code: IndexCode,
+    existing: Option<FillBound>,
+    mut shutdown: watch::Receiver<bool>,
+    aborted: &AtomicBool,
+) -> (Option<FillBound>, Result<(), FetchStop>) {
+    let feed = Feed::Index(code);
+    let series = Series::Daily(feed);
+    let base_day = env.latest_closed_day;
+    match fetch_sector_daily_pages(env.ctx, Some(env.calendar), code, base_day, SECTOR_DAILY_MIN_DAYS, &mut shutdown, aborted).await {
+        Ok(fetched) => {
+            let oldest = fetched.bars.first().map(|bar| bar.day).unwrap_or(base_day).min(base_day);
+            let bound = FillBound {
+                filled_from: oldest,
+                earliest: fetched.reached_earliest.then_some(oldest),
+            };
+            let write_res = if fetched.bars.is_empty() {
+                env.writer.extend_fill(series, bound).await.map_err(store_err)
+            } else {
+                env.writer.put_daily_bars_and_extend(feed, &fetched.bars, bound).await.map_err(store_err)
+            };
+            match write_res {
+                Ok(()) => (Some(merge_fill(existing, bound)), Ok(())),
+                Err(err) => (existing, Err(err)),
+            }
+        }
+        Err(err) => (existing, Err(err)),
+    }
 }
 
 async fn backfill_investor_series(
@@ -716,6 +748,10 @@ where
     let env = BackfillEnv { writer, ctx, calendar, latest_closed_day };
     let minute_items = |feeds: &[Feed]| -> Vec<(Series, Feed)> { feeds.iter().map(|&f| (Series::Minute(f), f)).collect() };
     let daily_items = |feeds: &[Feed]| -> Vec<(Series, Feed)> { feeds.iter().map(|&f| (Series::Daily(f), f)).collect() };
+    let sector_daily_items: Vec<(Series, IndexCode)> = sector_index_codes()
+        .into_iter()
+        .map(|code| (Series::Daily(Feed::Index(code)), code))
+        .collect();
     let investor_items = || -> Vec<(Series, (StockCode, Venue))> { flow_series.iter().map(|&sv| (Series::Investor(sv.0, sv.1), sv)).collect() };
     let foreign_items = || -> Vec<(Series, StockCode)> { ordered.iter().map(|s| (Series::ForeignHolding(s.code), s.code)).collect() };
     let credit_items = || -> Vec<(Series, StockCode)> { ordered.iter().map(|s| (Series::Credit(s.code), s.code)).collect() };
@@ -733,6 +769,7 @@ where
 
     if let Some(out) = runner.run_stage("stage1_20d_minute", true, minute_items(&all_feeds), Some(d20), shutdown, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d20), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage1_20d_daily", true, daily_items(&all_feeds), Some(d20), shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d20), ex, rx, &ab).await }).await? { return Ok(out); }
+    if let Some(out) = runner.run_stage("stage1_sector_daily", true, sector_daily_items, Some(d20), shutdown, |c, ex, rx, ab| async move { backfill_sector_daily_feed(env, c, ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage2_120d_minute", true, minute_items(&all_feeds), Some(d120), shutdown, |f, ex, rx, ab| async move { backfill_minute_feed(env, f, Some(d120), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage2_120d_daily", true, daily_items(&all_feeds), Some(d120), shutdown, |f, ex, rx, ab| async move { backfill_daily_feed(env, f, Some(d120), ex, rx, &ab).await }).await? { return Ok(out); }
     if let Some(out) = runner.run_stage("stage2_120d_investor", true, investor_items(), Some(d120), shutdown, |(c, v), ex, rx, ab| async move { backfill_investor_series(env, c, v, d120, ex, rx, &ab).await }).await? { return Ok(out); }
