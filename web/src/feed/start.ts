@@ -1,4 +1,4 @@
-import { isBrokerDirectHere } from "../shell";
+import { isBrokerDirectHere, isDesktopApp } from "../shell";
 import { browserTransportDeps, EngineCaller, EngineTransport, installEngineCaller } from "../gateway/transport";
 import { browserLedgerAudit, installLedgerWatch, watchLedger } from "../gateway/unresolvedWatch";
 import { directUsable, useKeyPresenceStore } from "../stores/keyPresence";
@@ -109,6 +109,8 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     lastLive = live;
     feed.setSeats(new Set(state.seats.keys()), live);
   });
+  let stopAccumulate: (() => void) | null = null;
+  let accumulateStopped = false;
   return {
     engine: {
       feed,
@@ -118,8 +120,17 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
     start: () => {
       owner.start();
       port.start();
+      if (isDesktopApp()) {
+        accumulateStopped = false;
+        void import("../accumulate-engine/appBridge").then(({ attachDesktopAccumulateBridge }) => {
+          if (!accumulateStopped) stopAccumulate = attachDesktopAccumulateBridge(port, { now });
+        });
+      }
     },
     stop: () => {
+      accumulateStopped = true;
+      stopAccumulate?.();
+      stopAccumulate = null;
       installEngineCaller(null);
       installDirectControls(null);
       ledger.stop();
