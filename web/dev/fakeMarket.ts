@@ -293,14 +293,15 @@ export function barsPage(
   const confirmedEnd = Math.max(0, all.length - 1);
   const end = before === null ? confirmedEnd : Math.min(confirmedEnd, countBefore(all, before));
   const start = Math.max(0, end - limit);
-  const bars = all.slice(start, end);
+  const bars = all.slice(start, end).map((bar) => ({ ...bar }));
+  const last = all[all.length - 1];
   const first = bars[0];
   return {
     symbol: s.code,
     venue,
     period,
     bars,
-    current: before === null ? (all[all.length - 1] ?? null) : null,
+    current: before === null && last ? { ...last } : null,
     nextBefore: first && start > 0 ? first.t : null,
     seq: null,
   };

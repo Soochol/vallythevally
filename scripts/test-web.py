@@ -294,9 +294,28 @@ class WebWorkflowTest(unittest.TestCase):
 
     def test_playwright_config_project_workers_match_cap(self):
         config = (ROOT / "web/playwright.config.ts").read_text()
-        match = re.search(r'name: "chromium",\s*workers: (\d+)', config)
-        self.assertIsNotNone(match)
-        self.assertEqual(int(match.group(1)), web.MAX_E2E_WORKERS)
+        top_section = config.split("projects:", 1)[0]
+        top = re.search(r"\bworkers:\s*(\d+)", top_section)
+        self.assertIsNotNone(top)
+        self.assertEqual(int(top.group(1)), web.MAX_E2E_WORKERS)
+        project_workers = {
+            name: int(workers)
+            for name, workers in re.findall(r'name:\s*"([^"]+)"[^}]*?\bworkers:\s*(\d+)', config)
+        }
+        self.assertIn("chromium", project_workers)
+        self.assertIn("broker", project_workers)
+        for name, workers in project_workers.items():
+            with self.subTest(name):
+                self.assertLessEqual(workers, web.MAX_E2E_WORKERS)
+
+    def test_playwright_config_retains_trace_on_failure(self):
+        config = (ROOT / "web/playwright.config.ts").read_text()
+        self.assertIn('trace: "retain-on-failure"', config)
+
+    def test_local_tls_uses_system_tmpdir(self):
+        source = (ROOT / "web/e2e/fixtures/local-tls.ts").read_text()
+        self.assertNotIn("test-results", source)
+        self.assertIn("tmpdir()", source)
 
     def test_parallel_static_hosts_use_distinct_ports_and_cleanup_owned_processes(self):
         distribution = self.root / "dist"

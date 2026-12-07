@@ -15,6 +15,7 @@ export default defineConfig({
   testDir: "e2e",
   forbidOnly: !!process.env.CI,
   fullyParallel: true,
+  workers: 12,
   retries: 0,
   grepInvert: process.argv.some((argument) => argument.includes("@measure")) ? undefined : /@measure/,
   timeout: 90_000,
@@ -24,7 +25,7 @@ export default defineConfig({
   use: {
     baseURL: origin,
     serviceWorkers: "block",
-    trace: "on-first-retry",
+    trace: "retain-on-failure",
     screenshot: "off",
     locale: "ko-KR",
     timezoneId: "Asia/Seoul",
