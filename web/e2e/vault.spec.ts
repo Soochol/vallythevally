@@ -362,8 +362,11 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   expect(gateway.received).toHaveLength(0);
 });
 
-test("웹 변형 금고 헤더는 127.0.0.1 연결을 CSP로 막고, 앱 전용 금고 헤더(/app/vault.html)는 합성 다리에 닿는다", async ({ page, context, gateway }) => {
+test("웹 변형 금고 헤더는 127.0.0.1 연결을 CSP로 막고, 앱 전용 금고 헤더(/app/vault.html)는 합성 다리에 닿는다", async ({ page, context, gateway, scenario }) => {
   gateway.direct = true;
+  scenario.on((url) => url.pathname === "/v1/orders/ledger", () => ({ status: 200, body: { version: 1, open: [], claimed: [], results: [] } }));
+  scenario.on((url) => url.pathname === "/v1/accumulate/runs", () => ({ status: 200, body: [] }));
+  scenario.on((url) => url.pathname === "/v1/documents/accumulate_rules", () => ({ status: 200, body: [] }));
   const bridgePort = 43210;
   const hits: Array<{ method: string; path: string; origin: string | undefined; ticket: string | undefined }> = [];
   await context.route(`http://127.0.0.1:${bridgePort}/**`, async (route) => {
