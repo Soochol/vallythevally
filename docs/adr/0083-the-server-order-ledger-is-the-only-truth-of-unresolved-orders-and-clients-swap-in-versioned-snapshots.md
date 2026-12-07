@@ -8,7 +8,7 @@
 
 - 주문이 열려 있는지는 서버 **주문 장부**(`order_intents` 행의 `result IS NULL`)만 말한다.
 - 계정마다 **장부 버전**(`accounts.order_version`, 마이그레이션 `0022_order_ledger_version.sql`)을 둔다. 행을 열거나 닫거나 결과를 바꾸거나 처음 보냄 시작 표시를 붙이는 트랜잭션은 이미 잡은 계정 행 잠금 안에서 1 올린다. 결과 모름(`Unknown`)·`Duplicate`처럼 행이 그대로인 기록, 중복 의도, 울타리 거절은 올리지 않는다. 열린 `Place`가 24시간 창을 벗어나면, 그 계정의 장부를 읽거나 바꾸는 서버 트랜잭션(박동 포함)이 계정 행 잠금 안에서 행에 만료 표시(`order_intents.lapsed`, 마이그레이션 `0023_order_ledger_lapsed.sql`)를 남기고 버전을 올린다. 만료된 행마다 한 번만 반영하므로 만료 전과 뒤의 스냅샷은 버전이 다르고, `>=` 교체 규칙으로 만료 주문이 되살아나지 않는다. 클라이언트(워커·탭·엔진 되살리기)는 `atMs`가 24시간을 지난 열린 행을 차단이나 되살림의 근거로 쓰지 않는다.
-- 장부를 읽거나 바꾼 응답은 **장부 스냅샷** `{version, open}`을 싣는다. `open`은 창 안의 열린 `Place`(출처 web·app·gateway)다. 대조용 `claimed`(하루 치 주문번호)는 `GET /v1/orders/ledger`에만 싣는다.
+- 장부를 읽거나 바꾼 응답은 **장부 스냅샷** `{version, open, claimed}`을 싣는다. `open`은 창 안의 열린 `Place`(출처 web·app·gateway), `claimed`는 대조용 하루 치 주문번호다. 셋은 한 번의 읽기에서 나온다. `claimed`를 `GET /v1/orders/ledger`에만 실었을 때는 클라이언트가 버전이 오른 폭으로 놓친 번호가 있는지 짐작해야 했고, 서버가 버전을 올리지 않는 같은 결과 재전송에서 그 셈이 틀렸다(PR #1532 리뷰 F100).
 - 탭과 워커는 스냅샷을 `받은 version >= 쥔 version`일 때만 통째로 갈아 끼운다. 합치기·키별 기억·"확정한 키" 집합을 두지 않는다. 늦게 온 옛 응답은 버전이 낮아 버려진다.
 - `GET /v1/orders/unresolved`도 같은 표로 만든다. 감사 사슬을 따로 훑는 두 번째 유도를 없앤다.
 
@@ -42,7 +42,7 @@
 | 경로 | 응답 |
 |---|---|
 | `GET /v1/orders/ledger?results=k1,k2`(키 32개까지) | `{version, open, claimed, results:[{idempotencyKey, result}]}` |
-| `POST /v1/orders/intent?ledger=1` | `200 {state, ledger, result?}`, 409 본문 `{code, message, ledger}` |
+| `POST /v1/orders/intent?ledger=1` | `200 {state, ledger: {version, open, claimed}, result?}`, 409 본문 `{code, message, ledger}` |
 | `POST /v1/orders/result?ledger=1` | `200 {result, ledger}`, `409 result_conflict` 본문 `{code, message, ledger, result}` |
 | `POST /v1/orders/send-started` | `204`, `409 order_intent_closed`, `404 order_intent_not_found` |
 
