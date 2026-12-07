@@ -355,6 +355,13 @@ async fn record_app_run_inner(state: &AppState, headers: &HeaderMap, body: &Byte
     Ok(Json(record).into_response())
 }
 
+pub fn gateway_from_settings(settings: &crate::settings::Settings) -> Result<Option<Arc<dyn AccumulateGateway>>, reqwest::Error> {
+    match (settings.config.gateway_tickets, settings.gateway_internal_url.clone(), settings.config.internal_token.as_ref()) {
+        (crate::config::GatewayTickets::On, Some(url), Some(token)) => Ok(Some(Arc::new(HttpGateway::new(url, token.expose().to_owned())?))),
+        _ => Ok(None),
+    }
+}
+
 pub trait AccumulateMarket: Send + Sync {
     fn is_trading_day(&self, day: KstDate) -> bool;
     fn price<'a>(&'a self, symbol: &'a SymbolCode) -> BoxFuture<'a, Option<u64>>;

@@ -1,6 +1,6 @@
 # 금고 출처(vault)와 키 봉투
 
-그린필드 멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md))에서 증권사 키를 보관하고 게이트웨이로 보내는 `vault.tikk.trading`의 정적 번들이다. 코드는 `web/src/vault/`(번들 입구 `web/vault.html`)이고, 앱 화면 쪽은 `web/src/vault-client/`, 게이트웨이 쪽은 `crates/broker-gw/src/{envelope,server}.rs`(설계는 [게이트웨이 셀](broker-gw.md))다.
+멀티유저 구조([ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md), [ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md))에서 증권사 키를 보관하고 직결 엔진 워커(`crates/direct-engine/`, `crates/engine-wasm/`)를 돌리는 `vault.tikk.trading`의 정적 번들이다. 코드는 `web/src/vault/`(번들 입구 `web/vault.html`)이고, 앱 화면 쪽은 `web/src/vault-client/`다. 아래 "흐름"·"봉투"·"모으기 임대"의 서버 게이트웨이 경로는 [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)로 퇴역했으며, 웹에 남은 죽은 게이트웨이 경로는 2차 `gw-retire-b`에서 제거한다.
 
 ## 흐름
 
@@ -13,7 +13,7 @@
    3. 키 묶음(`KeyBundle`: 키, 아직 쓸 수 있는 되받은 토큰, 금고 되받기 공개키)을 HPKE로 봉한다. 묶음은 DHKEM(P-256, HKDF-SHA256), HKDF-SHA256, AES-256-GCM이다.
    4. 봉투를 `POST {gw}/v1/keys`에 `Authorization: Bearer <입장권>`, `application/octet-stream`으로 보낸다.
 5. 게이트웨이는 봉투를 열어 Actor를 만들고, 새로 발급한 토큰을 금고의 되받기 공개키로 봉해 돌려준다(`KeysAccepted.sealedTokens`). 금고는 그것을 열어 저장한다. 다음 연결에서는 토큰을 함께 보내 발급을 건너뛴다.
-6. 계좌 WSS(`GET {gw}/v1/gateway?ticket=`)는 앱 출처에서 열고, 이미 있는 Actor에 붙는다. 앱 쪽 연결은 `web/src/gateway/`의 연결 워커가 맡는다([게이트웨이 셀](broker-gw.md)의 "앱 화면 쪽 연결"). 금고에서 연결에 성공하면 앱 화면이 워커에 다시 붙으라고 알린다.
+6. 계좌 WSS(`GET {gw}/v1/gateway?ticket=`)는 퇴역 전 게이트웨이 경로로, `web/src/gateway/`의 죽은 연결 워커 코드는 2차 `gw-retire-b`에서 제거한다. 현재 직결 모드에서는 아래 "엔진 워커" 경로만 사용한다.
 
 ## 봉투
 
@@ -46,13 +46,9 @@
   { "direct": true, "appOrigin": "https://tikk.trading" }
   ```
 
-  게이트웨이 모드(`TIKK_DIRECT=off`):
+  게이트웨이 모드(`TIKK_DIRECT=off`, `vault-csp-gateway`)는 [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)로 폐지됐다.
 
-  ```json
-  { "appOrigin": "https://tikk.trading", "gatewayUrl": "https://gw.tikk.trading", "rootPublicKey": "<65바이트 P-256 공개키 base64url>" }
-  ```
-
-- 금고 응답 헤더. 값은 `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`·`vaultWorkerContentSecurityPolicy`가 변형(`"web"` | `"app"`)을 받아 한 곳에서 만든다. `deploy/multiuser-install`이 `TIKK_DIRECT`에 따라 `vault-csp.caddy`에서 `(vault-csp-direct)`(게이트웨이 출처 없음) 또는 `(vault-csp-gateway)`를 고르며 `deploy/multiuser/Caddyfile`이 그 값을 쓴다. 앱 변형(`"app"`)은 `connect-src` 끝에만 `http://127.0.0.1:* ws://127.0.0.1:*`를 더하고, 서버는 `TIKK_DIRECT=on`(`/vault-app-direct` 표식 파일 존재)이고 요청 `User-Agent`에 `TikkDesktop/<판>` 표식이 있을 때만 `/app/*` 경로(`/app/vault.html`, `/app/assets/*`, `/app/vault-config.json`)에 `(vault-csp-direct-app)`·`(vault-worker-csp-app)`과 `Cache-Control: private`, `Vary: User-Agent`를 붙여 응답한다. 표식이 없거나 직결이 꺼져 있으면 `/app/*`는 404다. `src/vault/headers.test.ts`가 네 조각(문서·워커 × 웹·앱)을 Caddyfile과 바이트로 대조한다:
+- 금고 응답 헤더. 값은 `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`·`vaultWorkerContentSecurityPolicy`가 변형(`"web"` | `"app"`)을 받아 한 곳에서 정하고, `deploy/multiuser-install`이 `vault-csp.caddy`에 `(vault-csp-direct)`(게이트웨이 출처 없음)를 쓰며 `deploy/multiuser/Caddyfile`이 그 값을 쓴다. 앱 변형(`"app"`)은 `connect-src` 끝에만 `http://127.0.0.1:* ws://127.0.0.1:*`를 더하고, 서버는 `/vault-app-direct` 표식 파일이 있고 요청 `User-Agent`에 `TikkDesktop/<판>` 표식이 있을 때만 `/app/*` 경로(`/app/vault.html`, `/app/assets/*`, `/app/vault-config.json`)에 `(vault-csp-direct-app)`·`(vault-worker-csp-app)`과 `Cache-Control: private`, `Vary: User-Agent`를 붙여 응답한다. 표식이 없으면 `/app/*`는 404다. `src/vault/headers.test.ts`가 네 조각(문서·워커 × 웹·앱)을 Caddyfile과 바이트로 대조한다:
 
   ```text
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'
@@ -165,10 +161,8 @@
 | 앱 출처 스크립트가 금고 입력 값·IndexedDB를 읽지 못함 | `e2e/vault.spec.ts` "앱 화면의 스크립트는…"(`SecurityError`, 앱 출처 DB 목록에 `tikk-vault` 없음) |
 | 금고 동기화: 평문 키·비밀번호가 요청에 0회, 틀린 비밀번호는 서버 요청 0회 | `e2e/vault.spec.ts` "금고 동기화는…", `src/vault/sync.test.ts`, `crates/api/tests/vault_blob.rs` |
 | 금고 명령에 키·토큰 반환 없음 | 같은 e2e와 `src/vault/connect.test.ts` "금고 메시지" |
-| 네트워크 기록의 봉투 본문에 평문 키 없음 | `e2e/vault.spec.ts` 첫 시험(모든 요청 본문 검사), `src/vault/hpke.test.ts` |
-| 재전송·만료·다른 계정 AAD 거절 | `crates/broker-gw/tests/envelope.rs`, `tests/server.rs` |
+| 네트워크 기록의 봉투 본문에 평문 키 없음 | `e2e/vault.spec.ts` 첫 시험(모든 요청 본문 검사), `src/vault/hpke.test.ts`, `crates/contract/src/envelope.rs` |
 | 다른 계정 입장권으로 키를 보내지 않음 | `e2e/vault.spec.ts` 마지막 시험, `src/vault/connect.test.ts`, `crates/api/tests/tickets.rs`(세션 CORS) |
-| 자료 폴더 새 파일 0개 | `crates/broker-gw/tests/disk.rs` |
 | 두 키 토큰·소켓·종목 등록·체결/호가 전달, 이 키 쓰지 않기, 8050 정지·재연결, 버전 불일치, 잠금, 명령 허용 목록, 저장소 | `e2e/vault-engine.spec.ts`(합성 TLS 서버, 시험은 `--ignore-certificate-errors`와 로컬망 검사 끔) |
 | 서명된 주문: 스위치 꺼짐·켜기, 의도 먼저, 같은 키 한 번만, 서버 거절 시 미전송, 1904 중립 문구, 끊긴 주문 unknown과 서명 확정, 계좌번호 읽기 | `e2e/vault-engine-orders.spec.ts`, `src/vault/engine/orders.test.ts`, `crates/direct-engine/tests/trading.rs` |
 | 계좌 조회 요청·결과 짝짓기, 공인 IP 확인(IPv4만, 오류는 null), 조회·IP 명령 모양 | `src/vault/engine/queries.test.ts`, `publicIp.test.ts`, `protocol.test.ts`, `crates/direct-engine/tests/trading.rs`, `e2e/vault-engine-orders.spec.ts` 마지막 시험 |
@@ -180,4 +174,3 @@
 ## 아직 없는 것
 
 - 선택 잠금 비밀번호(PBKDF2-SHA256 600,000회). `lock` 명령은 지금 `unsupported`다.
-- 금고에서 키를 지웠을 때 게이트웨이 Actor를 바로 끝내는 길. `api`가 셀의 `revoke`를 부르는 내부 경로와 함께 만든다.

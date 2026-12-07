@@ -834,6 +834,48 @@ class E2ESelectorTests(unittest.TestCase):
         self.assertEqual(set(picked["specs"]), set(e2e_select.available_specs(self.root)))
         self.assertFalse(picked["truncated"])
 
+    def test_select_quick_maps_direct_engine_crate_and_market_rrg(self):
+        for spec in ("e2e/direct-full.spec.ts", "e2e/market-rrg.spec.ts"):
+            (self.root / "web" / spec).write_text("", encoding="utf-8")
+        for changed_path, expected_spec in (
+            ("crates/direct-engine/src/lib.rs", "e2e/direct-full.spec.ts"),
+            ("web/src/features/market-page/MarketPage.tsx", "e2e/market-rrg.spec.ts"),
+        ):
+            with self.subTest(changed_path):
+                picked = e2e_select.select_quick_e2e_specs(self.root, changed=[changed_path])
+                self.assertIn(expected_spec, picked["specs"])
+
+    def test_select_quick_leaves_measure_only_specs_out_of_the_capped_slots(self):
+        for spec in e2e_select.MEASURE_ONLY_SPECS:
+            (self.root / "web" / spec).write_text("", encoding="utf-8")
+        self.assertFalse(set(e2e_select.MEASURE_ONLY_SPECS) & set(e2e_select.available_specs(self.root)))
+        picked = e2e_select.select_quick_e2e_specs(e2e_select.Path(__file__).resolve().parent.parent, changed=["web/e2e/fixtures/broker-args.ts"])
+        self.assertIn("e2e/vault-restore-broker.spec.ts", picked["specs"])
+        self.assertFalse(picked["truncated"])
+
+    def test_changed_files_keeps_both_sides_of_committed_and_staged_renames(self):
+        repo = self.root / "repo_rename"
+        repo.mkdir()
+
+        def git(*arguments):
+            subprocess.run(["git", *arguments], cwd=repo, check=True, stdout=subprocess.DEVNULL)
+
+        git("init", "-b", "main")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "T")
+        (repo / "committed-old.ts").write_text("export const committed = 1;\n", encoding="utf-8")
+        (repo / "staged-old.ts").write_text("export const staged = 2;\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-m", "init")
+        git("branch", "base")
+        git("mv", "committed-old.ts", "committed-new.ts")
+        git("commit", "-m", "move")
+        git("mv", "staged-old.ts", "staged-new.ts")
+        self.assertEqual(
+            e2e_select.changed_files_in_repo(repo, base="base"),
+            ["committed-new.ts", "committed-old.ts", "staged-new.ts", "staged-old.ts"],
+        )
+
 
 if __name__ == "__main__":
     with contextlib.redirect_stdout(io.StringIO()):

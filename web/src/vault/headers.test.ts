@@ -86,7 +86,7 @@ describe("운영 원본 헤더", () => {
     expect(vaultBlock).toContain("import vault-worker-csp-app");
     expect(headerIn("vault.tikk.trading", "Origin-Agent-Cluster")).toEqual(["?1", "?1"]);
     expect(MULTIUSER_INSTALL).toContain("import vault-csp-direct");
-    expect(MULTIUSER_INSTALL).toContain("import vault-csp-gateway");
+    expect(MULTIUSER_INSTALL).not.toContain("import vault-csp-gateway");
     expect(MULTIUSER_INSTALL).toContain("vault-app-direct");
   });
 
