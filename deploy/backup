@@ -137,7 +137,15 @@ def send_offsite(packed, work, root, config):
     for key in (f"tikk-api/hourly/{sealed.name}", f"tikk-api/daily/api-{day}.db.gz.age"):
         upload(config, key, sealed, digest)
     size = sealed.stat().st_size
-    (root / "last-upload").write_text(f"{int(time.time())}\n")
+    marker = root / "last-upload"
+    partial = root / f"last-upload.{os.getpid()}.part"
+    try:
+        partial.write_text(f"{int(time.time())}\n", encoding="utf-8")
+        sync_to_disk(partial)
+        os.replace(partial, marker)
+        sync_to_disk(root)
+    finally:
+        partial.unlink(missing_ok=True)
     print(f"원격 보관: {sealed.name} ({size} bytes)")
 
 

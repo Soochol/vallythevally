@@ -4,12 +4,12 @@ import gzip
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 import urllib.request
+import zlib
 from pathlib import Path
 
 HOUR = 3600
@@ -66,8 +66,11 @@ class Report:
 
 class Api:
     def __init__(self, values):
-        host, _, port = values.get("TIKK_API_BIND", "127.0.0.1:8790").rpartition(":")
-        if host in ("0.0.0.0", "[::]"):
+        bind = (values.get("TIKK_API_BIND") or "").strip() or "127.0.0.1:8790"
+        host, sep, port = bind.rpartition(":")
+        if not sep or not port:
+            host, port = "127.0.0.1", "8790"
+        if host in ("", "0.0.0.0", "[::]"):
             host = "127.0.0.1"
         self.base = f"http://{host}:{port}"
         self.token = values.get("TIKK_API_INTERNAL_TOKEN")
@@ -109,17 +112,29 @@ def wait_p99(bounds, counts):
     return None
 
 
-def check_storage(report, state, storage):
+def check_storage(report, state, storage, now):
     occupancy = storage["occupancyLastMinute"]
     report.note(f"쓰기 점유율(최근 1분): {occupancy:.1%}")
     sustained(report, state, "occupancy", occupancy > OCCUPANCY_LIMIT, WARNING, f"api 쓰기 점유율이 {occupancy:.0%}로 {SUSTAINED_RUNS}분 넘게 높습니다")
     waits = storage["writeWaitMicros"]
     previous = state.get("storage")
-    current = {"uptime": storage["uptimeMicros"], "counts": waits["counts"], "failed": storage["failedBatches"]}
+    current = {"uptime": storage["uptimeMicros"], "counts": waits["counts"], "failed": storage["failedBatches"], "at": now}
     state["storage"] = current
-    if not previous or previous["uptime"] > current["uptime"]:
+    restarted = (
+        not previous
+        or previous.get("uptime", 0) > current["uptime"]
+        or len(previous.get("counts", [])) != len(current["counts"])
+        or current["failed"] < previous.get("failed", 0)
+        or any(now_c < prev_c for now_c, prev_c in zip(current["counts"], previous["counts"]))
+    )
+    if not restarted and isinstance(previous.get("at"), (int, float)):
+        elapsed_wall = now - previous["at"]
+        elapsed_up = (current["uptime"] - previous["uptime"]) / 1_000_000
+        if elapsed_wall > 10 and elapsed_up >= 0 and elapsed_wall - elapsed_up > 10:
+            restarted = True
+    if restarted:
         previous = {"counts": [0] * len(current["counts"]), "failed": 0}
-    recent = [now - before for now, before in zip(current["counts"], previous["counts"])]
+    recent = [now_c - before for now_c, before in zip(current["counts"], previous["counts"])]
     slow = False
     if sum(recent) >= WAIT_MIN_SAMPLES:
         p99 = wait_p99(waits["bounds"], recent)
@@ -207,7 +222,7 @@ def verify_snapshot(snapshot, folder):
             with gzip.open(snapshot, "rb") as packed, open(plain, "wb") as unpacked:
                 shutil.copyfileobj(packed, unpacked)
             outcome = subprocess.run([str(tool), "check", str(plain)], capture_output=True, text=True, timeout=300)
-    except (OSError, EOFError, subprocess.TimeoutExpired) as error:
+    except (OSError, EOFError, zlib.error, subprocess.TimeoutExpired) as error:
         return str(error)
     return None if outcome.returncode == 0 else (outcome.stderr.strip() or f"종료 코드 {outcome.returncode}")[-300:]
 
@@ -216,12 +231,25 @@ def check_restorable(report, state, now, act):
     snapshots = sorted((home_path("VALLY_DATA_DIR", "vally-data") / "backups/tikk-api/daily").glob("api-*.db.gz"))
     day = int(now + KST_OFFSET) // DAY
     last = state.get("verified")
-    if act and snapshots and (not last or last["day"] != day):
-        folder = state_dir()
-        for stale in folder.glob(".verify-*"):
-            shutil.rmtree(stale, ignore_errors=True)
-        last = {"day": day, "name": snapshots[-1].name, "error": verify_snapshot(snapshots[-1], folder)}
-        state["verified"] = last
+    if act and snapshots:
+        latest = snapshots[-1]
+        try:
+            info = latest.stat()
+            stamp = [latest.name, info.st_mtime_ns, info.st_size]
+        except OSError:
+            stamp = None
+        needs_check = (
+            not last
+            or last.get("day") != day
+            or last.get("name") != latest.name
+            or (bool(last.get("error")) and (stamp != last.get("stamp") or now - last.get("checked_at", 0) >= HOUR))
+        )
+        if needs_check:
+            folder = state_dir()
+            for stale in folder.glob(".verify-*"):
+                shutil.rmtree(stale, ignore_errors=True)
+            last = {"day": day, "name": latest.name, "stamp": stamp, "checked_at": now, "error": verify_snapshot(latest, folder)}
+            state["verified"] = last
     if not last:
         return
     report.note(f"스냅샷 검사(tikk-api-restore check): {last['name']} {'실패' if last['error'] else '통과'}")
@@ -231,20 +259,25 @@ def check_restorable(report, state, now, act):
 
 def check_replica(report, db):
     replica = home_path("TIKK_LITESTREAM_DIR", "vally-data/backups/tikk-api/replica")
-    stamps = []
-    for path in replica.rglob("*.ltx"):
+    newest = None
+    for root_dir, _, files in os.walk(replica):
+        ltx = [name for name in files if name.endswith(".ltx")]
+        if not ltx:
+            continue
         try:
-            stamps.append(path.stat().st_mtime)
+            stamp = (Path(root_dir) / max(ltx)).stat().st_mtime
         except FileNotFoundError:
             continue
-    if not stamps:
+        if newest is None or stamp > newest:
+            newest = stamp
+    if newest is None:
         report.add("replica-lag", OUTAGE, f"로컬 복제본이 {replica}에 없습니다 | 조치: journalctl --user -u tikk-litestream -n 50")
         return
     try:
         written = Path(f"{db}-wal").stat().st_mtime
     except FileNotFoundError:
         written = 0
-    lag = max(0, int(written - max(stamps)))
+    lag = max(0, int(written - newest))
     report.note(f"로컬 복제 지연: {lag}초")
     if lag > REPLICA_MAX_LAG:
         report.add("replica-lag", OUTAGE, f"로컬 복제가 마지막 쓰기보다 {lag // 60}분 뒤처졌습니다 | 조치: journalctl --user -u tikk-litestream -n 50")
@@ -270,19 +303,24 @@ def check_connections(report):
         report.add("connections", WARNING, f"시세 동시 연결이 {count}개로 상한 {limit}개의 {CAPACITY_PERCENT}%에 닿았습니다")
 
 
-def check_assist_budget(report, db, now):
-    day = int(now + KST_OFFSET) // DAY
+def check_assist_budget(report, api):
+    if not api.token:
+        return
     try:
-        database = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=2)
-        try:
-            row = database.execute("select cost_micros + held_micros from ai_budget_days where day = ? and alerted_at_ms is not null", (day,)).fetchone()
-        finally:
-            database.close()
-    except sqlite3.Error as error:
+        budget = api.call("/internal/v1/ai/budget")
+    except (OSError, ValueError) as error:
         report.add("assist-budget-unknown", WARNING, f"AI 예산 사용량을 읽지 못했습니다({error})", DAY)
         return
-    if row:
-        report.add(f"assist-budget:{day}", WARNING, f"AI 보조 하루 예산이 경고 비율에 닿았습니다(지금까지 {row[0] / 1_000_000:.2f}달러)", DAY)
+    if budget.get("alerted"):
+        spent = (budget.get("costMicros", 0) + budget.get("heldMicros", 0)) / 1_000_000
+        report.add(f"assist-budget:{budget.get('day')}", WARNING, f"AI 보조 하루 예산이 경고 비율에 닿았습니다(지금까지 {spent:.2f}달러)", DAY)
+
+
+def run_check(report, key, fn):
+    try:
+        fn()
+    except Exception as error:
+        report.add(f"check-error:{key}", WARNING, f"{key} 점검 중 오류가 났습니다({error})")
 
 
 def collect(state, now, act):
@@ -294,12 +332,13 @@ def collect(state, now, act):
         values = {}
         report.add("api-env", WARNING, f"{env_path}를 읽지 못해 가입 수·가입 중지를 다룰 수 없습니다. TIKK_WATCH_API_ENV를 확인하세요", DAY)
     api = Api(values)
-    check_units(report, setting("TIKK_WATCH_UNITS", UNITS))
+    report.note(f"api 주소: {api.base}")
+    run_check(report, "units", lambda: check_units(report, setting("TIKK_WATCH_UNITS", UNITS)))
     storage = None
     try:
         storage = api.call("/internal/v1/health")["storage"]
     except (OSError, ValueError, KeyError) as error:
-        report.add("health", OUTAGE, f"api health가 응답하지 않습니다({error})")
+        report.add("health", OUTAGE, f"api health({api.base})가 응답하지 않습니다({error})")
     signup = None
     if api.token:
         try:
@@ -309,24 +348,23 @@ def collect(state, now, act):
     configured = values.get("TIKK_API_DB_PATH")
     ops_path = os.environ.get("TIKK_API_DB_PATH")
     db = Path(configured or ops_path or home_path("VALLY_DATA_DIR", "vally-data") / "tikk-api/api.db")
-    check_disk(report, [db.parent, home_path("TIKK_LITESTREAM_DIR", "vally-data/backups/tikk-api/replica")], api, signup, act)
+    run_check(report, "disk", lambda: check_disk(report, [db.parent, home_path("TIKK_LITESTREAM_DIR", "vally-data/backups/tikk-api/replica")], api, signup, act))
     if signup:
-        check_accounts(report, signup)
-    check_connections(report)
-    if storage is None and not configured:
+        run_check(report, "accounts", lambda: check_accounts(report, signup))
+    run_check(report, "connections", lambda: check_connections(report))
+    if storage is None and not configured and not ops_path:
         report.note("api가 SQLite를 쓰지 않아 DB·백업·복제·AI 예산 점검을 건너뜁니다")
         return report
     if configured and ops_path and Path(configured) != Path(ops_path):
         report.add("db-path", OUTAGE, f"api의 DB 경로({configured})와 백업·복제가 보는 경로({ops_path})가 다릅니다")
-    check_units(report, setting("TIKK_WATCH_SQLITE_UNITS", SQLITE_UNITS))
+    run_check(report, "sqlite-units", lambda: check_units(report, setting("TIKK_WATCH_SQLITE_UNITS", SQLITE_UNITS)))
     if storage is not None:
-        check_storage(report, state, storage)
-    check_files(report, db)
-    check_snapshots(report, now)
-    check_replica(report, db)
-    if db.is_file():
-        check_assist_budget(report, db, now)
-    check_restorable(report, state, now, act)
+        run_check(report, "storage", lambda: check_storage(report, state, storage, now))
+    run_check(report, "files", lambda: check_files(report, db))
+    run_check(report, "snapshots", lambda: check_snapshots(report, now))
+    run_check(report, "replica", lambda: check_replica(report, db))
+    run_check(report, "assist-budget", lambda: check_assist_budget(report, api))
+    run_check(report, "restorable", lambda: check_restorable(report, state, now, act))
     return report
 
 

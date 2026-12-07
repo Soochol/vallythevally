@@ -242,6 +242,14 @@ class MultiuserInstallTest(unittest.TestCase):
         self.assertEqual([path.name for path in units.iterdir()], ["tikk-backup.service"])
         self.assertIn("systemctl --user daemon-reload", self.calls.read_text().splitlines())
 
+    def test_unchanged_installed_user_units_do_not_trigger_daemon_reload(self):
+        units = self.user_units(["tikk-backup.service"])
+        self.assertEqual(self.install(VALLY_SYSTEMD_USER_DIR=str(units)).returncode, 0)
+        self.calls.unlink(missing_ok=True)
+        result = self.install(VALLY_SYSTEMD_USER_DIR=str(units))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("systemctl --user daemon-reload", self.calls.read_text().splitlines())
+
     def test_host_without_installed_user_units_is_not_reloaded(self):
         units = self.user_units([])
         result = self.install(VALLY_SYSTEMD_USER_DIR=str(units))

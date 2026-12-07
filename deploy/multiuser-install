@@ -44,9 +44,9 @@ unit_dir="${VALLY_SYSTEMD_USER_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/systemd/us
 user_units="tikk-backup.service tikk-backup.timer tikk-litestream.service tikk-watch.service tikk-watch.timer tikk-watch-alert@.service"
 sync_user_file() {
     [ -f "$2" ] || return 0
-    synced=1
     cmp -s "$1" "$2" && return 0
     cp "$1" "$2.part" && chmod 644 "$2.part" && mv -f "$2.part" "$2" || return 1
+    synced=1
     echo "사용자 유닛을 바꿨습니다: $2"
 }
 sync_user_units() {

@@ -2093,6 +2093,7 @@ class TikkWatchTest(unittest.TestCase):
         self.connections = self.home / "connections"
         self.posts = []
         self.signup = {"signup": "open", "maxAccounts": 100, "accounts": 3, "legalReady": False}
+        self.ai_budget = {"day": (int(time.time()) + 9 * 3600) // 86400, "costMicros": 0, "heldMicros": 0, "calls": 0, "alerted": False}
         self.storage = self.storage_stats()
         self.healthy = True
         self.inactive.write_text("")
@@ -2114,10 +2115,12 @@ class TikkWatchTest(unittest.TestCase):
             def do_GET(self):
                 if self.path == "/internal/v1/health":
                     self.answer({"storage": test.storage}, 200 if test.healthy else 503)
-                elif self.headers["Authorization"] == "Bearer synthetic-internal-token":
-                    self.answer(test.signup)
-                else:
+                elif self.headers["Authorization"] != "Bearer synthetic-internal-token":
                     self.answer({}, 401)
+                elif self.path == "/internal/v1/ai/budget":
+                    self.answer(test.ai_budget)
+                else:
+                    self.answer(test.signup)
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -2129,6 +2132,7 @@ class TikkWatchTest(unittest.TestCase):
                 pass
 
         server = http.server.HTTPServer(("127.0.0.1", 0), Api)
+        self.server_port = server.server_port
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -2263,10 +2267,9 @@ class TikkWatchTest(unittest.TestCase):
     def test_accounts_connections_and_assist_budget_at_eighty_percent(self):
         self.signup["accounts"] = 80
         self.connections.write_text("connection\n" * 8)
-        database = sqlite3.connect(self.db)
-        database.execute("insert into ai_budget_days values (?, 8100000, 0, 1)", ((int(time.time()) + 9 * 3600) // 86400,))
-        database.commit()
-        database.close()
+        self.ai_budget = {"day": (int(time.time()) + 9 * 3600) // 86400, "costMicros": 8_100_000, "heldMicros": 0, "calls": 5, "alerted": True}
+        self.db.chmod(0o000)
+        self.addCleanup(lambda: self.db.chmod(0o600))
         os.utime(self.segment)
         messages = "\n".join(self.run_quietly(TIKK_WATCH_MAX_CONNECTIONS="10"))
         for expected in ("상한 100개의 80%", "상한 10개의 80%", "8.10달러"):
@@ -2301,7 +2304,7 @@ class TikkWatchTest(unittest.TestCase):
 
     def test_unanswered_health_is_an_outage(self):
         self.healthy = False
-        self.assertIn("health가 응답하지 않습니다", self.only_message())
+        self.assertIn("응답하지 않습니다", self.only_message())
 
     def test_replication_path_that_differs_from_the_api_database_is_reported(self):
         self.assertIn("다릅니다", self.only_message(TIKK_API_DB_PATH=str(self.home / "other.db")))
@@ -2312,6 +2315,54 @@ class TikkWatchTest(unittest.TestCase):
         self.inactive.write_text("tikk-litestream.service\n")
         shutil.rmtree(self.backups)
         self.assertEqual(self.run_quietly(), [])
+
+    def test_corrupt_deflate_snapshot_reports_outage_and_saves_state_without_crashing(self):
+        self.snapshot.write_bytes(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\xff\xff\xff\xff\xff\xff")
+        self.inactive.write_text("tikk-feed.service\n")
+        messages = "\n".join(self.run_quietly())
+        self.assertIn("tikk-api-restore check", messages)
+        self.assertIn("tikk-feed.service", messages)
+        self.assertTrue((self.state / "state.json").exists())
+
+    def test_restorable_checks_new_day_snapshot_after_midnight_and_clears_outage_on_fresh_backup(self):
+        self.assertEqual(self.run_quietly(), [])
+        corrupt = self.backups / "daily/api-20260102.db.gz"
+        corrupt.write_bytes(b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\x03\xff\xff\xff\xff\xff\xff")
+        messages = "\n".join(self.run_quietly())
+        self.assertIn("api-20260102.db.gz", messages)
+        self.assertIn("[P1 장애]", messages)
+        corrupt.write_bytes(gzip.compress(b"fresh-valid-snapshot"))
+        status = self.watch()
+        self.assertEqual(status.returncode, 0, status.stdout + status.stderr)
+        saved = json.loads((self.state / "state.json").read_text())
+        self.assertIsNone(saved["verified"]["error"])
+
+    def test_empty_api_bind_uses_default_and_restarted_storage_reports_failures_without_losing_streak(self):
+        self.api_env.write_text(f'TIKK_API_BIND=\nTIKK_API_DB_PATH={self.db}\n')
+        status = self.watch("status")
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertIn("127.0.0.1:8790", status.stdout)
+        self.assertNotIn("http://:", status.stdout)
+
+        self.api_env.write_text(f'TIKK_API_BIND=127.0.0.1:{self.server_port}\nTIKK_API_INTERNAL_TOKEN="synthetic-internal-token"\nTIKK_API_DB_PATH={self.db}\n')
+        for run in range(1, 5):
+            self.storage = self.storage_stats(counts=(0, 200 * run), occupancy=0.0, uptime=10 + run, failed=5)
+            self.run_quietly()
+        state = json.loads((self.state / "state.json").read_text())
+        state["sent"].pop("failed-batches", None)
+        (self.state / "state.json").write_text(json.dumps(state))
+        self.messages.unlink(missing_ok=True)
+        self.storage = self.storage_stats(counts=(0, 200), occupancy=0.0, uptime=100, failed=2)
+        messages = "\n".join(self.run_quietly())
+        self.assertIn("쓰기 대기 p99", messages)
+        self.assertIn("2번 실패", messages)
+
+    def test_missing_api_env_with_health_failure_still_checks_sqlite_using_ops_path(self):
+        self.api_env.unlink()
+        self.healthy = False
+        self.inactive.write_text("tikk-litestream.service\n")
+        messages = "\n".join(self.run_quietly(TIKK_API_DB_PATH=str(self.db)))
+        self.assertIn("tikk-litestream.service", messages)
 
 
 if __name__ == "__main__":
