@@ -513,6 +513,7 @@ export class CrossRun {
   readonly appResults = new Map<string, string>();
   readonly refusedBy = new Map<string, number>();
   lastSync: { readonly claimed: readonly string[] } | null = null;
+  announceOwed = false;
   generation = 0;
   tab: Tab;
   locked = false;
@@ -605,7 +606,10 @@ export class CrossRun {
         );
         return Promise.resolve({
           command: (command: EngineCommandWire) => {
-            if (command.type === "sync_orders" && !gate.dead) this.lastSync = { claimed: command.claimed };
+            if (command.type === "sync_orders" && !gate.dead) {
+              this.lastSync = { claimed: command.claimed };
+              if (command.announce === true) this.announceOwed = false;
+            }
             host.command(command);
           },
           dispose: () => host.dispose(),
@@ -691,11 +695,13 @@ export class CrossRun {
           await this.deps.advance(Math.floor(this.sideRng() * 30));
           this.note("step unlock (잠근 직후 다시 열기)");
           this.locked = false;
+          this.announceOwed = true;
           this.attach(this.tab);
         }
         break;
       case "unlock":
         this.locked = false;
+        this.announceOwed = true;
         this.attach(this.tab);
         break;
       case "restart_tab":
@@ -748,6 +754,7 @@ export class CrossRun {
     this.gate.dead = true;
     this.startWorker();
     this.locked = false;
+    this.announceOwed = true;
     this.tab.rebind(this.service);
     this.attach(this.tab);
   }
@@ -871,6 +878,7 @@ export class CrossRun {
       if (outcome?.state === "unanswered" && outcome.tab === this.tab && settles(result) && !this.everClosed.has(key) && !settledKey(state, key)) this.fail(label + ": (vi) 답을 못 받은 " + key + "가 서버에서 닫혔는데(" + resultText(result!) + ") 탭 확정 줄이 한 번도 서지 않았다");
     }
     for (const [tag, count] of this.server.workerPosts) if (count > 1) this.fail(label + ": (v) 워커가 같은 결과를 " + count + "번 보냈다: " + tag);
+    if (!this.locked && this.announceOwed && !label.startsWith("step")) this.fail(label + ": (xiv) 다시 연 데스크가 장부를 읽고도 엔진에 announce를 싣지 않았다");
     if (!this.locked && this.lastSync !== null) {
       const missing = this.server.claimed().filter((orderNo) => !this.lastSync!.claimed.includes(orderNo));
       if (missing.length > 0) this.fail(label + ": (xi) 엔진이 받은 claimed에 서버가 가진 주문번호 " + missing.join(",") + "가 없다");

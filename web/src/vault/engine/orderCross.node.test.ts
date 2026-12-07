@@ -77,6 +77,12 @@ const LATE_NUMBER_UNSEEN_BEFORE_FIX: readonly (readonly [number, number])[] = [
   [2647, 80],
 ];
 
+const ANNOUNCE_LOST_BEFORE_FIX: readonly (readonly [number, number])[] = [
+  [816, 80],
+  [986, 80],
+  [1002, 80],
+];
+
 const violationsOf = async (seed: number, steps: number): Promise<string[]> => {
   const report = await runCross(seed, steps, deps);
   freeEngines();
@@ -97,6 +103,10 @@ describe("주문 교차 실행", () => {
   });
 
   test.each(LATE_NUMBER_UNSEEN_BEFORE_FIX)("F101 늦게 기록된 주문번호를 탭이 못 봤던 시드 %i(%i단계)가 이제 깨지 않는다", async (seed, steps) => {
+    expect(await violationsOf(seed, steps)).toEqual([]);
+  });
+
+  test.each(ANNOUNCE_LOST_BEFORE_FIX)("F102 다시 연 데스크의 announce를 잃었던 시드 %i(%i단계)가 이제 깨지 않는다", async (seed, steps) => {
     expect(await violationsOf(seed, steps)).toEqual([]);
   });
 
