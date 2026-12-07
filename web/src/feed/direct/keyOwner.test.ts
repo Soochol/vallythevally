@@ -1,7 +1,7 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import type { EngineAppCommand } from "../../vault/protocol";
 import type { DeviceSigner } from "../ticket";
-import { claimSigningInput, fingerprintHex, KEY_OWNER_BEAT_MS, KEY_OWNER_HOLDER_STORAGE, KEY_OWNER_LOCK, KEY_OWNER_RETRY_MS, KeyOwnerCoordinator, type KeyOwner, type OwnerChannel, type OwnerDetail, type OwnerLocks, type OwnerRequest } from "./keyOwner";
+import { browserKeyOwnerDeps, claimSigningInput, fingerprintHex, KEY_OWNER_BEAT_MS, KEY_OWNER_HOLDER_STORAGE, KEY_OWNER_LOCK, KEY_OWNER_RETRY_MS, KeyOwnerCoordinator, type KeyOwner, type OwnerChannel, type OwnerDetail, type OwnerLocks, type OwnerRequest } from "./keyOwner";
 
 const ID = "A".repeat(43);
 const LISTING = { id: ID, broker: "kiwoom" as const, alias: "주계좌" };
@@ -146,6 +146,22 @@ describe("키 주인 claim", () => {
     expect(rig.storage.get(KEY_OWNER_HOLDER_STORAGE)).toBe("ab".repeat(16));
     rig.storage.set(KEY_OWNER_HOLDER_STORAGE, "c".repeat(32));
     expect(rig.make().holder).toBe("c".repeat(32));
+  });
+
+  test("저장소를 읽는 것부터 막힌 브라우저에서도 holder를 만들어 쓴다", () => {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, get: () => {
+      throw new DOMException("denied", "SecurityError");
+    } });
+    vi.stubGlobal("BroadcastChannel", undefined);
+    try {
+      const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(new Rig().signer), { command: () => undefined }, () => undefined);
+      const holder = owner.holder;
+      expect(holder).toMatch(/^[0-9a-f]{32}$/);
+      expect(owner.holder).toBe(holder);
+    } finally {
+      Reflect.deleteProperty(globalThis, "localStorage");
+      vi.unstubAllGlobals();
+    }
   });
 
   test("409 key_in_use면 owned:false를 알리고 자리·시각을 함께 보고한다", async () => {
