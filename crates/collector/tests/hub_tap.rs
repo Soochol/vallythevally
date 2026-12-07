@@ -24,6 +24,10 @@ impl WallClock for FixedWall {
     }
 }
 
+fn socket_dir() -> tempfile::TempDir {
+    tempfile::Builder::new().prefix("ht").tempdir_in("/tmp").unwrap()
+}
+
 fn key() -> KeyName {
     KeyName::parse("k1").unwrap()
 }
@@ -77,7 +81,7 @@ async fn read_records(client: &mut UnixStream, count: usize) -> Vec<DecodedRecor
 
 #[tokio::test(start_paused = true)]
 async fn without_a_client_a_hundred_thousand_frames_are_all_dropped_idle_and_nothing_queues() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let text = frame(1);
     for number in 0..100_000i64 {
@@ -98,7 +102,7 @@ async fn without_a_client_a_hundred_thousand_frames_are_all_dropped_idle_and_not
 
 #[tokio::test(start_paused = true)]
 async fn a_connected_client_receives_every_record_in_order_with_the_original_bytes() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let mut client = connected_client(dir.path(), &stats).await;
 
@@ -133,7 +137,7 @@ async fn a_connected_client_receives_every_record_in_order_with_the_original_byt
 
 #[tokio::test(start_paused = true)]
 async fn a_client_that_connects_late_first_gets_the_current_link_state() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     feed.on_link(BASE_MS + 10, true);
     feed.offer_frame(BASE_MS + 11, &frame(1));
@@ -159,7 +163,7 @@ async fn a_client_that_connects_late_first_gets_the_current_link_state() {
 
 #[tokio::test(start_paused = true)]
 async fn a_client_that_connects_before_any_link_event_gets_no_link_record() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let mut client = connected_client(dir.path(), &stats).await;
     let marker = frame(3);
@@ -172,7 +176,7 @@ async fn a_client_that_connects_before_any_link_event_gets_no_link_record() {
 
 #[tokio::test(start_paused = true)]
 async fn a_client_that_stops_reading_loses_batches_then_the_link_is_cut_after_one_second_and_a_new_client_starts_fresh() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let stalled = connected_client(dir.path(), &stats).await;
 
@@ -214,7 +218,7 @@ async fn a_client_that_stops_reading_loses_batches_then_the_link_is_cut_after_on
 
 #[tokio::test(start_paused = true)]
 async fn a_slow_but_moving_client_is_never_cut() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let mut client = connected_client(dir.path(), &stats).await;
     let big = bulky_frame(40_000);
@@ -236,7 +240,7 @@ async fn a_slow_but_moving_client_is_never_cut() {
 
 #[tokio::test(start_paused = true)]
 async fn a_new_client_closes_the_old_connection() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let mut first = connected_client(dir.path(), &stats).await;
     let mut second = UnixStream::connect(socket_path(dir.path(), &key())).await.unwrap();
@@ -261,7 +265,7 @@ async fn a_new_client_closes_the_old_connection() {
 
 #[tokio::test(start_paused = true)]
 async fn a_client_that_hangs_up_is_noticed_without_any_frame() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let client = connected_client(dir.path(), &stats).await;
     drop(client);
@@ -276,7 +280,7 @@ async fn a_client_that_hangs_up_is_noticed_without_any_frame() {
 async fn the_socket_folder_and_file_are_private_and_removed_when_the_tap_ends() {
     use std::os::unix::fs::PermissionsExt;
 
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, _stats) = start(dir.path());
     let path = socket_path(dir.path(), &key());
     let folder = dir.path().join(FORMAT_FOLDER);
@@ -289,7 +293,7 @@ async fn the_socket_folder_and_file_are_private_and_removed_when_the_tap_ends() 
 
 #[tokio::test(start_paused = true)]
 async fn a_stale_socket_file_is_replaced_and_an_unusable_folder_leaves_collection_alone() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let folder = dir.path().join(FORMAT_FOLDER);
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(socket_path(dir.path(), &key()), b"stale").unwrap();
@@ -310,7 +314,7 @@ async fn a_stale_socket_file_is_replaced_and_an_unusable_folder_leaves_collectio
 
 #[tokio::test(start_paused = true)]
 async fn a_link_down_survives_a_brief_wouldblock_batch_drop_and_is_delivered_next() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let mut client = connected_client(dir.path(), &stats).await;
 
@@ -366,7 +370,7 @@ async fn a_link_down_survives_a_brief_wouldblock_batch_drop_and_is_delivered_nex
 
 #[tokio::test(start_paused = true)]
 async fn a_full_data_channel_never_drops_a_link_state_update() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let mut client = connected_client(dir.path(), &stats).await;
 
@@ -403,7 +407,7 @@ async fn a_full_data_channel_never_drops_a_link_state_update() {
 
 #[tokio::test(start_paused = true)]
 async fn reconnecting_after_a_stall_delivers_the_current_link_state_first() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let mut first = connected_client(dir.path(), &stats).await;
 
@@ -435,7 +439,7 @@ async fn reconnecting_after_a_stall_delivers_the_current_link_state_first() {
 
 #[tokio::test(start_paused = true)]
 async fn frames_queued_before_a_link_down_are_delivered_before_it() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let mut client = connected_client(dir.path(), &stats).await;
     feed.on_link(BASE_MS + 1, true);
@@ -457,7 +461,7 @@ async fn frames_queued_before_a_link_down_are_delivered_before_it() {
 
 #[tokio::test(start_paused = true)]
 async fn a_backlog_larger_than_one_batch_is_delivered_whole_before_the_link_down() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let mut client = connected_client(dir.path(), &stats).await;
     feed.on_link(BASE_MS + 1, true);
@@ -476,7 +480,7 @@ async fn a_backlog_larger_than_one_batch_is_delivered_whole_before_the_link_down
 
 #[tokio::test(start_paused = true)]
 async fn a_link_down_lands_between_frames_queued_before_and_after_it() {
-    let dir = tempdir().unwrap();
+    let dir = socket_dir();
     let (feed, worker, stats) = start(dir.path());
     let mut client = connected_client(dir.path(), &stats).await;
     feed.on_link(BASE_MS + 1, true);
@@ -517,7 +521,7 @@ struct Probe {
 async fn probe_run(frames: &[(i64, Utf8Bytes)], mode: Mode) -> Probe {
     const CHUNK_SIZE: usize = 10_000;
     let dir = tempdir().unwrap();
-    let hub_dir = tempdir().unwrap();
+    let hub_dir = socket_dir();
     let mut offering_ms = 0.0;
     let mut offer_cpu_ms = 0.0;
     let mut total_ms = 0.0;
