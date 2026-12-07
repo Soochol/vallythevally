@@ -330,21 +330,25 @@ pub(super) fn opt_i64_to_u64(value: Option<i64>, field: &'static str) -> Result<
     value.map(|v| i64_to_u64(v, field)).transpose()
 }
 
+async fn table_columns(conn: &mut SqliteConnection, table: &str) -> Result<Vec<String>, HistoryError> {
+    let is_table: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)",
+    )
+    .bind(table)
+    .fetch_one(&mut *conn)
+    .await?;
+    if !is_table {
+        return Err(HistoryError::Corrupt(format!("missing table: {table}")));
+    }
+    Ok(sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid ASC")
+        .bind(table)
+        .fetch_all(&mut *conn)
+        .await?)
+}
+
 async fn validate_tables(conn: &mut SqliteConnection, tables: &[(&str, &[&str])]) -> Result<(), HistoryError> {
     for &(table, expected_columns) in tables {
-        let is_table: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?)",
-        )
-        .bind(table)
-        .fetch_one(&mut *conn)
-        .await?;
-        if !is_table {
-            return Err(HistoryError::Corrupt(format!("missing table: {table}")));
-        }
-        let actual_columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid ASC")
-            .bind(table)
-            .fetch_all(&mut *conn)
-            .await?;
+        let actual_columns = table_columns(conn, table).await?;
         let matches = actual_columns.len() == expected_columns.len()
             && actual_columns.iter().zip(expected_columns.iter()).all(|(a, &b)| a == b);
         if !matches {
@@ -356,25 +360,33 @@ async fn validate_tables(conn: &mut SqliteConnection, tables: &[(&str, &[&str])]
     Ok(())
 }
 
-pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<i64, HistoryError> {
-    validate_tables(conn, EXPECTED_TABLES_V1).await?;
-
-    let versions: Vec<i64> = sqlx::query_scalar("SELECT schema_version FROM store_meta")
-        .fetch_all(&mut *conn)
-        .await?;
-    if versions.len() != 1 {
+async fn read_schema_version(conn: &mut SqliteConnection) -> Result<i64, HistoryError> {
+    let columns = table_columns(conn, "store_meta").await?;
+    if !columns.iter().any(|column| column == "schema_version") {
+        return Err(HistoryError::Corrupt(format!("unexpected columns in store_meta: found {columns:?}")));
+    }
+    let versions: Vec<Option<i64>> =
+        sqlx::query_scalar("SELECT CASE WHEN typeof(schema_version) = 'integer' THEN schema_version END FROM store_meta")
+            .fetch_all(&mut *conn)
+            .await?;
+    let [version] = versions.as_slice() else {
         return Err(HistoryError::Corrupt(format!(
             "store_meta must contain exactly 1 row, found {}",
             versions.len()
         )));
-    }
-    let version = versions[0];
+    };
+    version.ok_or_else(|| HistoryError::Corrupt("store_meta.schema_version is not an integer".to_owned()))
+}
+
+pub(super) async fn validate_schema(conn: &mut SqliteConnection) -> Result<i64, HistoryError> {
+    let version = read_schema_version(conn).await?;
     if version != SCHEMA_VERSION && version != PREVIOUS_SCHEMA_VERSION {
         return Err(HistoryError::UnsupportedSchemaVersion {
             found: version,
             expected: SCHEMA_VERSION,
         });
     }
+    validate_tables(conn, EXPECTED_TABLES_V1).await?;
     if version == SCHEMA_VERSION {
         validate_tables(conn, EXPECTED_TABLES_V2_EXTRA).await?;
     }
