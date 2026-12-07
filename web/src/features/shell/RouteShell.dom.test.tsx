@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { createRef } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../../api/generated/AccountStatus";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { useAccountStore } from "../../stores/account";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { usePersistStore } from "../../stores/persist";
 import { useSelectionStore } from "../../stores/selection";
@@ -15,6 +16,9 @@ import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { LandingBar } from "../landing/LandingBar";
 import { useWizardStore } from "../setup-wizard/wizardOpen";
 import { RouteShell } from "./RouteShell";
+
+const direct = vi.hoisted(() => ({ enabled: false }));
+vi.mock("../../feed/direct/config", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../feed/direct/config")>()), readDirectEnabled: () => direct.enabled }));
 
 const NO_KEY_LINK: KiwoomLinkStatus = {
   environment: "real",
@@ -150,5 +154,41 @@ test("signedOutRedirect 경로도 restoring + needs_choice에서는 마법사를
   rerender(renderCollector());
   expect(screen.getByTestId("home-route")).toBeTruthy();
   expect(screen.queryByRole("dialog", { name: "처음 설정" })).toBeNull();
+  queryClient.clear();
+});
+
+test("F57 키 주인 대화상자는 홈·수집 현황판과 처음 설정 마법사 위에는 뜨지 않고 작업 화면에서 뜬다", () => {
+  stubWizardEndpoints();
+  direct.enabled = true;
+  sessionStorage.clear();
+  const key = "A".repeat(43);
+  useKeyPresenceStore.getState().setEngine("ready");
+  useKeyPresenceStore.getState().receiveKeys([{ id: key, broker: "kiwoom", alias: "주계좌" }]);
+  useKeyPresenceStore.getState().setOwner(key, "elsewhere");
+  useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrap = (accountDialogs: boolean | undefined) => (
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>
+        <RouteShell accountDialogs={accountDialogs}>
+          <div>본문</div>
+        </RouteShell>
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+
+  const { rerender } = render(wrap(undefined));
+  expect(screen.queryByTestId("key-owner-dialog")).toBeNull();
+
+  act(() => useAccountStore.setState({ status: NEEDS_CHOICE_ACCOUNT, loginFailure: null }));
+  rerender(wrap(true));
+  expect(screen.getByRole("dialog", { name: "처음 설정" })).toBeTruthy();
+  expect(screen.queryByTestId("key-owner-dialog")).toBeNull();
+
+  act(() => useAccountStore.setState({ status: { state: "local_only" }, loginFailure: null }));
+  expect(screen.getByTestId("key-owner-dialog")).toBeTruthy();
+
+  direct.enabled = false;
+  useKeyPresenceStore.getState().setEngine("off");
   queryClient.clear();
 });

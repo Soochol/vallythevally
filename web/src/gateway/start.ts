@@ -108,7 +108,6 @@ function directRuntimeOver(client: GatewayClient, signer: ReturnType<typeof brow
       fence: createOrderFence({
         engineRoute: (target) => installedEngineCaller()?.knows(target) ?? false,
         ask: (key) => void installedLedgerWatch()?.refresh([key]),
-        heard: (version) => installedEngineCaller()?.transport.heard(version),
         apply: (ledger) => applyThroughWatch(ledger, (version) => installedEngineCaller()?.transport.heard(version)),
         now: () => Date.now(),
       }),

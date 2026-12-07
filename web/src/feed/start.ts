@@ -85,7 +85,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   const wants = new SeatWants((symbols) => port.command({ type: "want_symbols", symbols }), browserSeatWantsDeps);
   wants.suspend(lightMode.on());
   lightMode.subscribe(() => wants.suspend(lightMode.on()));
-  const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger.versionHeard(version));
+  const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger.versionHeard(version), () => void ledger.refresh());
   installDirectControls(createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) }));
   port.subscribe({
     state: (state) => {
