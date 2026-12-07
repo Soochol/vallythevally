@@ -108,7 +108,7 @@ def main(argv, environ):
     manifest.add_argument("--notes", default="")
     manifest.add_argument("--tag", help="GitHub Release 태그(기본 v<판>)")
     manifest.add_argument("--pub-date", help="RFC 3339(기본 지금)")
-    manifest.add_argument("--artifact", action="append", default=[], metavar="플랫폼=파일", help="예: windows-x86_64=vally_0.2.0_x64-setup.exe (옆에 .sig가 있어야 한다)")
+    manifest.add_argument("--artifact", action="append", default=[], metavar="플랫폼=파일", help="예: windows-x86_64=tikk_0.2.0_x64-setup.exe (옆에 .sig가 있어야 한다)")
     arguments = parser.parse_args(argv)
     try:
         if arguments.command == "config":

@@ -222,3 +222,20 @@ test("처음 실패한 계좌는 목록을 다시 읽을 때 재시도되고, �
   expect(byRef.get(KIWOOM_B)?.balance?.totalEvaluation).toBe(730_000);
   racing.stop();
 });
+
+test("데스크톱 앱 안에서는 한투 계좌도 앱 전용 잠금이 풀려 잔고를 읽고 변동을 감시한다", async () => {
+  const hadWindow = "window" in globalThis;
+  const prevWindow = (globalThis as { window?: unknown }).window;
+  Object.defineProperty(globalThis, "window", { value: { __TAURI_INTERNALS__: {} }, configurable: true, writable: true });
+  try {
+    const appRig = rig(false);
+    await appRig.portfolio.start();
+    const kis = appRig.portfolio.getSnapshot().accounts.find((view) => view.ref === KIS)!;
+    expect([kis.appOnly, kis.balance?.totalEvaluation, kis.unsupported]).toEqual([false, 730_000, false]);
+    expect(appRig.watchers.has(KIS)).toBe(true);
+    appRig.portfolio.stop();
+  } finally {
+    if (hadWindow) Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true, writable: true });
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});

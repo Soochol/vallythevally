@@ -2,6 +2,7 @@
 
 - (2026-11-30 개정) 웹 공개판을 운영한다. 공용 서버가 사용자 키로 하는 일을 맡지 않는다는 부분은 게이트웨이 셀이 메모리 토큰으로 계좌·주문을 맡는 것으로 바뀐다. 키가 사용자 PC 밖으로 나가지 않는다는 조건은 브라우저 금고가 키 봉투로 게이트웨이 메모리에만 건네는 것으로 바뀐다. 데스크톱 앱은 같은 화면이 `rt.`·`gw.`에 붙는 얇은 껍데기이고 개인 엔진은 대상이 아니다. [ADR 0060](0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md).
 - (2026-12-05 개정) 개인 엔진이 직결 자리이고, 로그인한 앱은 주문 의도를 `api`에 먼저 기록한다. [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md).
+- (2026-12-07 개정) 앱은 웹과 같은 화면과 같은 WASM 엔진을 쓰는 원격 창이다. 개인 엔진(네이티브, 자식 프로세스)과 "화면은 개인 엔진의 루프백만 부른다"는 기대값은 대체된다. 한투는 껍데기의 한투 다리를 지나 같은 엔진이 직결한다. Tauri 2와 Windows 먼저는 그대로다. [ADR 0086](0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md).
 
 [ADR 0038](0038-user-kiwoom-keys-stay-in-the-browser-and-collection-runs-on-one-server.md)과 [ADR 0041](0041-browser-keys-are-locked-by-default-and-the-kiwoom-engine-runs-in-the-browser-as-wasm.md)은 사용자 키를 브라우저에만 두고 브라우저가 증권사를 직접 부르게 했다. 사용자가 그리는 최종 모습은 사용자 N명이 각자 N개 증권사를 쓰는 시스템이다. 한투는 브라우저에서 직접 부를 수 없다. REST는 preflight에 501을 주고 CORS 허용 헤더가 없으며, 실시간은 평문 `ws://`라 https 페이지에서 mixed content로 막힌다(조사일 2026-11-22). 다른 증권사도 브라우저 직접 호출을 보장하지 않으므로 그 방향은 N개 증권사로 넓힐 수 없다. 사용자가 정했다(2026-11-23). 플랜은 [`docs/plans/desktop-app.md`](../plans/desktop-app.md)다. 사용자는 설계에서 성능을 가장 중요하게 본다.
 

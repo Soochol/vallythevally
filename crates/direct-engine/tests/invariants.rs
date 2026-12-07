@@ -172,7 +172,7 @@ fn rust_repro_5_late_token_reply_and_late_ws_open_are_dropped_after_park() {
     let stale = engine.step(now + 20, Input::Http { id: call1, result: answer(TOKEN_BODY) });
     assert!(stale.is_empty(), "이전 발급 호출의 늦은 응답은 버린다: {stale:?}");
     let fresh = engine.step(now + 30, Input::Http { id: call2, result: answer(TOKEN_BODY) });
-    assert!(fresh.contains(&Output::WsOpen { key: key_id(1) }));
+    assert!(fresh.contains(&Output::WsOpen { key: key_id(1), broker: Broker::Kiwoom }));
 
     let mut engine = Engine::new(0);
     let added = engine.step(now, Input::Command(Command::AddKey { id: key_id(1), key: broker_key(1, true) }));
@@ -332,7 +332,7 @@ impl FuzzOracle {
                     assert_eq!(engine.pool().status(), PoolStatus::Running, "seed={seed} step={step_no}: I2 au10001 while pool halted");
                     assert_eq!(engine.pool().key_state(&owner), Some(KeyState::Active), "seed={seed} step={step_no}: I2 au10001 on non-active key");
                 }
-                Output::WsOpen { key } => {
+                Output::WsOpen { key, .. } => {
                     assert_eq!(engine.pool().status(), PoolStatus::Running, "seed={seed} step={step_no}: I2 WsOpen while pool halted");
                     assert_eq!(engine.pool().key_state(key), Some(KeyState::Active), "seed={seed} step={step_no}: I2 WsOpen on non-active key");
                 }
@@ -606,7 +606,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
 #[test]
 fn seeded_fuzz_holds_invariants_i1_to_i4() {
     let default_policy = Policy::default();
-    let host_policy = Policy { retry_ms: 5_000, retry_token: false, learn_account: false };
+    let host_policy = Policy { retry_ms: 5_000, retry_token: false, learn_account: false, ..Policy::default() };
     for seed in 1..=24 {
         run_fuzz_seed(seed, default_policy);
     }
@@ -624,4 +624,63 @@ fn key_view_transitions_match_key_phase_for_disabled_blocked_and_ready() {
     let call = http_calls(&added)[0].id;
     let ready = engine.step(now + 10, Input::Http { id: call, result: answer(TOKEN_BODY) });
     assert!(events(&ready).contains(&&EngineEvent::Key { key: key_id(1), view: KeyView::Ready }));
+}
+
+#[test]
+fn kis_keys_hold_invariants_i1_to_i3_across_capability_toggles_rate_limits_and_reconcile() {
+    let mut engine = Engine::with_policy(0, Policy { capabilities: direct_engine::HostCapabilities { kis: true }, ..Policy::default() });
+    let mut now = 1_000_i64;
+    let id = key_id(5);
+    let acc = BrokerAccountNo::parse("50012356-01").unwrap();
+    let target = BrokerAccountRef { broker: Broker::Kis, broker_account: acc.clone() };
+    let key = BrokerKey { broker: Broker::Kis, label: "한투".to_owned(), app_key: SecretText::new("KIS-KEY".to_owned()), app_secret: SecretText::new("KIS-SEC".to_owned()), hts_id: Some("fakeuser".to_owned()), account_no: Some(acc) };
+
+    let added = engine.step(now, Input::Command(Command::AddKey { id, key }));
+    let token_id = http_calls(&added)[0].id;
+    let authed = engine.step(now, Input::Http { id: token_id, result: answer(r#"{"access_token":"KIS-T","expires_in":86400}"#) });
+    let appr_id = http_calls(&authed)[0].id;
+    engine.step(now, Input::Http { id: appr_id, result: answer(r#"{"approval_key":"KIS-A"}"#) });
+    engine.step(now, Input::Command(Command::SetOrderSwitch { enabled: true, signed_at_ms: now }));
+
+    let mut expected = std::collections::HashMap::<IdempotencyKey, usize>::new();
+    let mut seen = std::collections::HashMap::<IdempotencyKey, usize>::new();
+    let mut pending_orders = Vec::new();
+    for n in 0..18 {
+        let k = idem(&format!("kis-inv-{n}"));
+        *expected.entry(k.clone()).or_default() += 1;
+        let cmd = OrderCommand::Place { target: target.clone(), symbol: SymbolCode::parse("005930").unwrap(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
+        let out = engine.step(now, Input::Command(Command::PlaceOrder { key: k, command: cmd }));
+        for call in http_calls(&out) {
+            pending_orders.push(call.id);
+        }
+        for event in events(&out) {
+            if let EngineEvent::OrderResult { key, .. } = event {
+                *seen.entry(key.clone()).or_default() += 1;
+            }
+        }
+    }
+    assert_eq!(pending_orders.len(), broker_core::limit::KIS_SENDS_PER_WINDOW as usize);
+
+    let toggled_off = engine.step(now, Input::Command(Command::SetHostCapabilities { kis: false }));
+    for event in events(&toggled_off) {
+        if let EngineEvent::OrderResult { key, .. } = event {
+            *seen.entry(key.clone()).or_default() += 1;
+        }
+    }
+    for call_id in pending_orders {
+        let out = engine.step(now, Input::Http { id: call_id, result: HttpResult::Failed { stage: FailStage::Connect, timed_out: false } });
+        assert!(http_calls(&out).is_empty(), "I2: parked KIS key must not emit new calls");
+        for event in events(&out) {
+            if let EngineEvent::OrderResult { key, .. } = event {
+                *seen.entry(key.clone()).or_default() += 1;
+            }
+        }
+    }
+    now += 5_000;
+    let tick = engine.step(now, Input::Tick);
+    assert!(http_calls(&tick).is_empty(), "I2: disabled capability must not issue token");
+    assert!(engine.next_wake_ms().is_none_or(|wake| wake > now), "I3: next_wake_ms must be strictly after now");
+    for (k, want) in expected {
+        assert_eq!(seen.get(&k).copied().unwrap_or(0), want, "I1: order {k:?}");
+    }
 }

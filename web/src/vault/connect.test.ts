@@ -152,7 +152,7 @@ describe("모으기 임대 봉투", () => {
 
 describe("금고 메시지", () => {
   test("명령은 연결·해제·잠금·상태·보기·임대와 동기화 봉하기·풀기, 엔진 포트(인사·허용 목록 명령·서명된 주문과 감사 응답)이고, 키나 토큰을 평문으로 돌려주는 명령은 없다", () => {
-    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "engine_hello", "lease", "lock", "public_ip", "status", "sync_open", "sync_seal", "view"]);
+    expect([...VAULT_COMMANDS].sort()).toEqual(["connect", "disconnect", "engine_hello", "lease", "lock", "public_ip", "shell_bridge", "status", "sync_open", "sync_seal", "view"]);
     expect(parseCommand({ type: "view", id: 10, view: "keys" })).toEqual({ type: "view", id: 10, view: "keys" });
     expect(parseCommand({ type: "view", id: 11, view: "sync" })).toEqual({ type: "view", id: 11, view: "sync" });
     expect(parseCommand({ type: "view", id: 12, view: "list" })).toEqual({ type: "view", id: 12, view: "list" });
@@ -162,7 +162,7 @@ describe("금고 메시지", () => {
     expect(parseCommand({ type: "sync_seal", id: 8, version: 1, password: "x" })).toEqual({ type: "sync_seal", id: 8, version: 1 });
     expect(parseCommand({ type: "sync_open", id: 9, blob: { format: 1, version: 1, kdf: { kind: "pbkdf2_sha256", iterations: 600000 }, salt: "s", iv: "i", ciphertext: "c".repeat(12 * 1024 + 1) } })).toEqual({ type: "unknown", id: 9 });
     expect(parseCommand({ type: "lease", id: 4, ticket: "t", expiresAt: 5, orderAllowed: true })).toEqual({ type: "lease", id: 4, ticket: "t", expiresAt: 5, orderAllowed: true });
-    expect([...DIRECT_VAULT_COMMANDS].sort()).toEqual(["disconnect", "engine_hello", "lock", "public_ip", "status", "sync_open", "sync_seal", "view"]);
+    expect([...DIRECT_VAULT_COMMANDS].sort()).toEqual(["disconnect", "engine_hello", "lock", "public_ip", "shell_bridge", "status", "sync_open", "sync_seal", "view"]);
     expect(parseCommand({ type: "connect", id: 20, ticket: "t" }, "direct")).toEqual({ type: "unknown", id: 20 });
     expect(parseCommand({ type: "lease", id: 21, ticket: "t", expiresAt: 5, orderAllowed: true }, "direct")).toEqual({ type: "unknown", id: 21 });
     expect(parseCommand({ type: "status", id: 22 }, "direct")).toEqual({ type: "status", id: 22 });

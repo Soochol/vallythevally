@@ -17,3 +17,12 @@ const BROKER_ACCOUNT = /^[0-9-]{1,20}$/;
 export function isBrokerAccount(value: unknown): value is string {
   return typeof value === "string" && BROKER_ACCOUNT.test(value);
 }
+
+export function normalizeBrokerAccount(account: string): string {
+  return account.replace(/[-\s]/g, "");
+}
+
+export function sameBrokerAccount(left: string | null | undefined, right: string | null | undefined): boolean {
+  if (!left || !right) return false;
+  return normalizeBrokerAccount(left) === normalizeBrokerAccount(right);
+}

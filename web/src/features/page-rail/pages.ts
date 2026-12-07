@@ -1,3 +1,5 @@
+import { isDesktopApp } from "../../shell";
+
 export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate";
 
 export interface PageEntry {
@@ -24,11 +26,13 @@ export const SHORTCUT_PAGES = RAIL_PAGES.filter((page) => page.id !== "workspace
 
 const HIDDEN_IN_PUBLIC_MODE: readonly PageId[] = ["accumulate"];
 
-export const isPageShown = (id: PageId, publicMode: boolean): boolean => !(publicMode && HIDDEN_IN_PUBLIC_MODE.includes(id));
+export const isPageShown = (id: PageId, publicMode: boolean, desktopApp: boolean = isDesktopApp()): boolean => !(publicMode && !desktopApp && HIDDEN_IN_PUBLIC_MODE.includes(id));
 
-export const railPagesFor = (publicMode: boolean): readonly (typeof RAIL_PAGES)[number][] => RAIL_PAGES.filter((page) => isPageShown(page.id, publicMode));
+export const railPagesFor = (publicMode: boolean, desktopApp: boolean = isDesktopApp()): readonly (typeof RAIL_PAGES)[number][] =>
+  RAIL_PAGES.filter((page) => isPageShown(page.id, publicMode, desktopApp));
 
-export const shortcutPagesFor = (publicMode: boolean): typeof SHORTCUT_PAGES => SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode));
+export const shortcutPagesFor = (publicMode: boolean, desktopApp: boolean = isDesktopApp()): typeof SHORTCUT_PAGES =>
+  SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode, desktopApp));
 
 export const JOURNAL_ANALYTICS_PATH = "/journal/analytics";
 

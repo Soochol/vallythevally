@@ -1,5 +1,6 @@
-import type { EngineUnavailableReason } from "../protocol";
+import type { EnginePlace, EngineUnavailableReason } from "../protocol";
 import type { EngineEndpoints } from "./endpoints";
+import type { KisBridgeConfig } from "./kisBridge";
 import type { ControlToWorker, WorkerToControl } from "./portProtocol";
 
 export interface ClientControlPort {
@@ -22,6 +23,7 @@ export interface EngineClientDeps {
   readonly openPort: (() => ClientControlPort) | null;
   readonly createChannel: () => PortPair;
   readonly loadModule: () => Promise<ArrayBuffer>;
+  readonly loadAccumulateModule?: () => Promise<ArrayBuffer>;
   readonly endpoints: EngineEndpoints;
   readonly auditOrigin: string;
   readonly holdTabLock?: () => Promise<TabLockHandle>;
@@ -43,7 +45,7 @@ export class EngineClient {
     private readonly sink: EngineClientSink,
   ) {}
 
-  hello(claimFirst = false, measure = false): void {
+  hello(claimFirst = false, measure = false, place?: EnginePlace, kisBridge?: KisBridgeConfig | null): void {
     if (!this.deps.openPort) return this.sink.unavailable("no_shared_worker");
     if (!this.control) {
       const port = this.deps.openPort();
@@ -61,6 +63,8 @@ export class EngineClient {
           auditOrigin: this.deps.auditOrigin,
           ...(claimFirst ? { claimFirst } : {}),
           ...(measure ? { measure } : {}),
+          ...(place === "app" ? { place } : {}),
+          ...(kisBridge ? { kisBridge } : {}),
           ...(tabLock ? { tabLock } : {}),
         },
         [workerPort],
@@ -78,6 +82,10 @@ export class EngineClient {
     });
   }
 
+  setBridge(bridge: KisBridgeConfig): void {
+    this.control?.postMessage({ type: "shell_bridge", bridge });
+  }
+
   lock(): void {
     this.control?.postMessage({ type: "lock" });
   }
@@ -92,13 +100,27 @@ export class EngineClient {
   }
 
   private fromWorker(message: WorkerToControl): void {
-    if (message.type !== "need_module") return;
-    void this.deps.loadModule().then(
-      (bytes) => this.control?.postMessage({ type: "module", bytes }, [bytes]),
-      () => {
-        this.control?.postMessage({ type: "module_failed" });
-        this.sink.unavailable("load_failed");
-      },
-    );
+    if (message.type === "need_module") {
+      void this.deps.loadModule().then(
+        (bytes) => this.control?.postMessage({ type: "module", bytes }, [bytes]),
+        () => {
+          this.control?.postMessage({ type: "module_failed" });
+          this.sink.unavailable("load_failed");
+        },
+      );
+      return;
+    }
+    if (message.type === "need_accumulate_module") {
+      if (!this.deps.loadAccumulateModule) {
+        this.control?.postMessage({ type: "accumulate_module_failed" });
+        return;
+      }
+      void this.deps.loadAccumulateModule().then(
+        (bytes) => this.control?.postMessage({ type: "accumulate_module", bytes }, [bytes]),
+        () => {
+          this.control?.postMessage({ type: "accumulate_module_failed" });
+        },
+      );
+    }
   }
 }

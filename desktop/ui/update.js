@@ -42,12 +42,8 @@ function render(status) {
   } else if (status.state === "install_failed") {
     headline.textContent = "새 판을 설치하지 못했습니다";
     detail.textContent = status.reason;
-    if (status.engine_stopped) {
-      showButton(primary, "앱 다시 시작", () => invoke("restart_app"));
-    } else {
-      showButton(primary, "다시 시도", () => invoke("install_update").catch(() => {}));
-      showButton(secondary, "닫기", () => invoke("dismiss_update_notice"));
-    }
+    showButton(primary, "다시 시도", () => invoke("install_update").catch(() => {}));
+    showButton(secondary, "닫기", () => invoke("dismiss_update_notice"));
   } else if (status.state === "check_failed") {
     headline.textContent = "업데이트를 확인하지 못했습니다";
     detail.textContent = status.reason;

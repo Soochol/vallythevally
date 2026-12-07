@@ -124,6 +124,14 @@ export class VaultStore {
     return this.save("engineOrderSwitch", state);
   }
 
+  accumulateState(): Promise<unknown | null> {
+    return this.load<unknown | null>("accumulateState", null);
+  }
+
+  saveAccumulateState(state: unknown): Promise<void> {
+    return this.save("accumulateState", state);
+  }
+
   async dropOrderJournal(): Promise<void> {
     await request(this.db.transaction(STORE, "readwrite").objectStore(STORE).delete("orderJournal"));
   }

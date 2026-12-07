@@ -262,6 +262,24 @@ impl TradingDayCalendar {
         }
         !matches!(date.weekday(), Weekday::Sat | Weekday::Sun)
     }
+
+    pub fn snapshot_days(&self) -> (Vec<String>, Vec<String>) {
+        let mut closed: Vec<u32> = self.holidays.iter().copied().collect();
+        let mut open = Vec::new();
+        for (&date, &is_closed) in &self.overrides {
+            if is_closed {
+                closed.push(date);
+            } else {
+                open.push(date);
+            }
+        }
+        closed.sort_unstable();
+        closed.dedup();
+        open.sort_unstable();
+        open.dedup();
+        let format = |date: u32| format!("{date:08}");
+        (closed.into_iter().map(format).collect(), open.into_iter().map(format).collect())
+    }
 }
 
 pub fn is_trading_day(paths: &CollectorPaths, date: KstDate) -> bool {

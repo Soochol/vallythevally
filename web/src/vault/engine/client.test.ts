@@ -20,7 +20,7 @@ class FakeControlPort implements ClientControlPort {
   }
 }
 
-function rig(options: { sharedWorker?: boolean; module?: Promise<ArrayBuffer>; tabLock?: () => Promise<TabLockHandle> } = {}) {
+function rig(options: { sharedWorker?: boolean; module?: Promise<ArrayBuffer>; accumulateModule?: Promise<ArrayBuffer>; tabLock?: () => Promise<TabLockHandle> } = {}) {
   const control = new FakeControlPort();
   const handedOff: MessagePort[] = [];
   const unavailable: string[] = [];
@@ -41,6 +41,7 @@ function rig(options: { sharedWorker?: boolean; module?: Promise<ArrayBuffer>; t
         return { appPort: { tag: `app-${channels}` } as unknown as MessagePort, workerPort: { tag: `worker-${channels}` } as unknown as MessagePort };
       },
       loadModule: () => options.module ?? Promise.resolve(new ArrayBuffer(4)),
+      loadAccumulateModule: options.accumulateModule ? () => options.accumulateModule! : undefined,
       endpoints: ENDPOINTS,
       auditOrigin: AUDIT_ORIGIN,
       holdTabLock: options.tabLock,
@@ -97,6 +98,23 @@ describe("금고 페이지의 엔진 클라이언트(직통 포트 넘기기)", 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(broken.unavailable).toEqual(["load_failed"]);
     expect(broken.control.sent.at(-1)?.message).toEqual({ type: "module_failed" });
+  });
+
+  test("모으기 모듈 요구에는 바이트를 넘기고, 실패해도 주 엔진 불가로 떨어뜨리지 않는다", async () => {
+    const r = rig({ accumulateModule: Promise.resolve(new ArrayBuffer(8)) });
+    r.client.hello();
+    r.control.fromWorker({ type: "need_accumulate_module" });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(r.control.sent.at(-1)?.message.type).toBe("accumulate_module");
+    expect(r.unavailable).toEqual([]);
+
+    const broken = rig({ accumulateModule: Promise.reject(new Error("net")) });
+    broken.client.hello();
+    broken.control.fromWorker({ type: "need_accumulate_module" });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(broken.unavailable).toEqual([]);
+    expect(broken.control.sent.at(-1)?.message).toEqual({ type: "accumulate_module_failed" });
   });
 
   test("탭 잠금을 받기 전에 작별하면 늦게 받은 잠금을 바로 놓고 워커에 붙지 않는다", async () => {
