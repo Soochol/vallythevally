@@ -689,3 +689,108 @@ async fn foreign_broker_series_counts_hoga_archive_fallback_days_against_raw_lim
     assert_eq!(s_owner_31, 200, "owner 31 archive-fallback days should pass: {b_owner_31}");
     assert_eq!(b_owner_31["points"].as_array().unwrap().len(), 31);
 }
+
+fn write_corrupt_schema_parquet(shared_dir: &Path, date: KstDate, symbol: &str) {
+    let date_str = format_date_yyyymmdd(date);
+    let path = micro_minutes::symbol_bucket_path(shared_dir, &date_str, symbol, DEFAULT_BUCKETS);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let conn = Connection::open_in_memory().unwrap();
+    let escaped = path.to_string_lossy().replace('\'', "''");
+    conn.execute_batch(&format!(
+        "SET threads = 1; \
+         COPY (SELECT '{symbol}'::VARCHAR AS {COL_SYMBOL}, 540::INTEGER AS {COL_MINUTE}) TO '{escaped}' \
+         (FORMAT PARQUET, KV_METADATA {{ '{METADATA_FORMAT_VERSION}': '1', '{METADATA_BUCKETS}': '{DEFAULT_BUCKETS}' }});"
+    ))
+    .unwrap();
+}
+
+#[tokio::test]
+async fn latest_day_omitted_query_checks_endpoint_columns_and_skips_corrupt_latest_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared_dir = tmp.path().join("shared");
+    let archive_dir = tmp.path().join("archive");
+    let prev_day = date_of(20);
+    let latest_day = date_of(23);
+
+    let mut prev_folder = StockMinuteFolder::new();
+    let prev_idx = DayBounds::from_date(prev_day).minute_from_hhmmss(TimeOfDay::hms(9, 5, 0).unwrap());
+    prev_folder.set_program(prev_idx, 500, 42, 80, 38);
+    write_micro_minutes_parquet(&shared_dir, prev_day, "005930", &prev_folder.into_rows("005930"), Some("1"));
+    write_archive_foreign_brokers(&archive_dir, &format_date_yyyymmdd(prev_day), "005930", 5_000, 1_500);
+
+    let mut latest_folder = StockMinuteFolder::new();
+    let latest_idx = DayBounds::from_date(latest_day).minute_from_hhmmss(TimeOfDay::hms(9, 5, 0).unwrap());
+    latest_folder.add_tick(latest_idx, 100_000, 1_500, Some(TradeSide::Buy));
+    write_micro_minutes_parquet(&shared_dir, latest_day, "005930", &latest_folder.into_rows("005930"), Some("1"));
+
+    let h = Harness::with_paths(CollectorPaths::shared_only(shared_dir).with_archive(Some(archive_dir))).await;
+
+    let (broker_status, broker_body) = h.get("/api/symbols/005930/foreign-broker-series?period=5m").await;
+    assert_eq!(broker_status, 200, "{broker_body}");
+    assert_eq!(broker_body["state"], "ready");
+    assert!(!broker_body["points"].as_array().unwrap().is_empty(), "0B-only latest day must not hide previous hoga_archive day: {broker_body}");
+
+    let (prog_status, prog_body) = h.get("/api/symbols/005930/program-series?period=5m").await;
+    assert_eq!(prog_status, 200, "{prog_body}");
+    assert_eq!(prog_body["state"], "ready");
+    assert!(!prog_body["points"].as_array().unwrap().is_empty(), "0B-only latest day must not hide previous program day: {prog_body}");
+
+    let (watch_status, watch_body) = h.get("/api/watch/micro?symbols=005930").await;
+    assert_eq!(watch_status, 200, "{watch_body}");
+    let row = &watch_body["rows"][0];
+    assert_eq!(row["programNetMillionWon"], json!(42.0), "watch_micro must carry previous day programNetMillionWon: {watch_body}");
+    assert_eq!(row["whaleNetMillionWon"], json!(150.0), "watch_micro must keep latest day whaleNetMillionWon: {watch_body}");
+
+    let tmp_corrupt = tempfile::tempdir().unwrap();
+    let corrupt_shared = tmp_corrupt.path().join("shared");
+    let mut healthy_folder = StockMinuteFolder::new();
+    let healthy_idx = DayBounds::from_date(prev_day).minute_from_hhmmss(TimeOfDay::hms(9, 5, 0).unwrap());
+    healthy_folder.add_tick(healthy_idx, 100_000, 2_000, Some(TradeSide::Buy));
+    write_micro_minutes_parquet(&corrupt_shared, prev_day, "005930", &healthy_folder.into_rows("005930"), Some("1"));
+    write_corrupt_schema_parquet(&corrupt_shared, latest_day, "005930");
+
+    let h_corrupt = Harness::with_paths(CollectorPaths::shared_only(corrupt_shared)).await;
+    let (tick_status, tick_body) = h_corrupt.get("/api/symbols/005930/tick-cvd?period=5m").await;
+    assert_eq!(tick_status, 200, "{tick_body}");
+    assert_eq!(tick_body["state"], "ready");
+    assert!(!tick_body["points"].as_array().unwrap().is_empty(), "corrupt latest day must fall back to previous healthy summary day: {tick_body}");
+}
+
+#[tokio::test]
+async fn corrupt_unrelated_first_bucket_file_does_not_invalidate_custom_bucket_day() {
+    let tmp = tempfile::tempdir().unwrap();
+    let shared_dir = tmp.path().join("shared");
+    let day = date_of(23);
+    let custom_buckets = 8usize;
+    let symbols = ["005931", "000660"];
+    for symbol in symbols {
+        assert_ne!(micro_minutes::bucket_of(symbol, custom_buckets), 0);
+        let mut folder = StockMinuteFolder::new();
+        let idx = DayBounds::from_date(day).minute_from_hhmmss(TimeOfDay::hms(9, 5, 0).unwrap());
+        folder.add_tick(idx, 100_000, 1_500, Some(TradeSide::Buy));
+        folder.set_program(idx, 100, 25, 40, 15);
+        write_micro_minutes_parquet_with_options(
+            &shared_dir,
+            day,
+            symbol,
+            &folder.into_rows(symbol),
+            custom_buckets,
+            Some("1"),
+            true,
+        );
+    }
+
+    let corrupt_first = micro_minutes::bucket_path(&shared_dir, &format_date_yyyymmdd(day), 0);
+    std::fs::write(&corrupt_first, b"not-a-valid-parquet").unwrap();
+
+    let h = Harness::with_paths(CollectorPaths::shared_only(shared_dir)).await;
+    for symbol in symbols {
+        let (status, body) = h.get(&format!("/api/symbols/{symbol}/tick-cvd?period=5m")).await;
+        assert_eq!(status, 200, "{symbol}: {body}");
+        assert_eq!(body["state"], "ready", "{symbol}: {body}");
+        assert!(!body["points"].as_array().unwrap().is_empty(), "{symbol} must not fail due to unrelated corrupt 000.parquet: {body}");
+    }
+    let (watch_status, watch_body) = h.get("/api/watch/micro?symbols=005931,000660").await;
+    assert_eq!(watch_status, 200, "{watch_body}");
+    assert_eq!(watch_body["rows"].as_array().unwrap().len(), 2, "{watch_body}");
+}

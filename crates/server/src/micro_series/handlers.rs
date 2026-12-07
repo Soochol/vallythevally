@@ -142,13 +142,15 @@ fn explicit_dates(from: Option<i64>, to: Option<i64>, now: KstTime, limit: SpanL
     }
 }
 
-fn parse_stock_and_period(code: &str, q: &HashMap<String, String>) -> Result<(StockCode, Period, Option<i64>, Option<i64>), ApiFailure> {
+fn parse_stock_and_range(
+    code: &str,
+    q: &HashMap<String, String>,
+    index_error: &str,
+) -> Result<(StockCode, Option<i64>, Option<i64>), ApiFailure> {
     let symbol = Symbol::parse(code).map_err(|e| ApiFailure::bad_request(format!("{e}: {code}")))?;
     let Symbol::Stock(stock) = symbol else {
-        return Err(ApiFailure::bad_request(format!("지수는 미세 수급 지표를 지원하지 않습니다: {code}")));
+        return Err(ApiFailure::bad_request(format!("{index_error}: {code}")));
     };
-    let period_raw = q.get("period").ok_or_else(|| ApiFailure::bad_request("period가 필요합니다"))?;
-    let period = Period::parse(period_raw).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     let from = parse_optional_unix(q, "from")?;
     let to = parse_optional_unix(q, "to")?;
     if let (Some(start), Some(end)) = (from, to)
@@ -156,6 +158,13 @@ fn parse_stock_and_period(code: &str, q: &HashMap<String, String>) -> Result<(St
     {
         return Err(ApiFailure::bad_request("from은 to보다 늦을 수 없습니다"));
     }
+    Ok((stock, from, to))
+}
+
+fn parse_stock_and_period(code: &str, q: &HashMap<String, String>) -> Result<(StockCode, Period, Option<i64>, Option<i64>), ApiFailure> {
+    let (stock, from, to) = parse_stock_and_range(code, q, "지수는 미세 수급 지표를 지원하지 않습니다")?;
+    let period_raw = q.get("period").ok_or_else(|| ApiFailure::bad_request("period가 필요합니다"))?;
+    let period = Period::parse(period_raw).map_err(|e| ApiFailure::bad_request(e.to_string()))?;
     Ok((stock, period, from, to))
 }
 
@@ -249,9 +258,15 @@ pub(super) async fn latest_collected_date<H: CollectedHost>(
     if native_latest == Some(today) {
         return Ok(native_latest);
     }
-    let summary_latest = summary_store::latest_summary_day(st.services().collected.store(), paths, stock, today)
-        .await
-        .map_err(|e| internal_error("분 요약 최신 날짜를 읽지 못했습니다", e))?;
+    let summary_latest = summary_store::latest_summary_day(
+        st.services().collected.store(),
+        paths,
+        stock,
+        today,
+        kind.summary_columns(),
+    )
+    .await
+    .map_err(|e| internal_error("분 요약 최신 날짜를 읽지 못했습니다", e))?;
     Ok(native_latest.max(summary_latest))
 }
 
@@ -265,9 +280,15 @@ async fn has_any_collected_day<H: CollectedHost>(
     if !native_days(st, paths.clone(), stock, now, kind).await?.is_empty() {
         return Ok(true);
     }
-    let found = summary_store::latest_summary_day(st.services().collected.store(), paths, stock, now.kst_date())
-        .await
-        .map_err(|e| internal_error("분 요약 수집 여부를 확인하지 못했습니다", e))?;
+    let found = summary_store::latest_summary_day(
+        st.services().collected.store(),
+        paths,
+        stock,
+        now.kst_date(),
+        kind.summary_columns(),
+    )
+    .await
+    .map_err(|e| internal_error("분 요약 수집 여부를 확인하지 못했습니다", e))?;
     Ok(found.is_some())
 }
 
@@ -518,17 +539,7 @@ pub(super) async fn volume_profile<H: CollectedHost>(
 ) -> Result<Json<VolumeProfilePage>, H::Failure> {
     st.answer(async {
         let st = st.as_ref();
-        let symbol = Symbol::parse(&code).map_err(|e| ApiFailure::bad_request(format!("{e}: {code}")))?;
-        let Symbol::Stock(stock) = symbol else {
-            return Err(ApiFailure::bad_request(format!("지수는 매물대 지표를 지원하지 않습니다: {code}")));
-        };
-        let from = parse_optional_unix(&q, "from")?;
-        let to = parse_optional_unix(&q, "to")?;
-        if let (Some(start), Some(end)) = (from, to)
-            && start > end
-        {
-            return Err(ApiFailure::bad_request("from은 to보다 늦을 수 없습니다"));
-        }
+        let (stock, from, to) = parse_stock_and_range(&code, &q, "지수는 매물대 지표를 지원하지 않습니다")?;
         let day_limit = SpanLimit::Days(st.source_budget().collected_days(MAX_RANGE_DAYS));
         validate_span(from, to, day_limit)?;
         let bins_count = q

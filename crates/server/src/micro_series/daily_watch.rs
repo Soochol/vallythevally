@@ -230,13 +230,14 @@ async fn fallback_raw_program_net<H: CollectedHost>(
     latest_store: Option<KstDate>,
     now: KstTime,
 ) -> Result<Option<f64>, ApiFailure> {
-    if let Some(entry) = summary
-        && latest_store.is_none_or(|store_day| store_day <= entry.date)
+    let summary_program = summary.and_then(|entry| entry.program);
+    if let Some((sum_date, value)) = summary_program
+        && latest_store.is_none_or(|store_day| store_day <= sum_date)
     {
-        return Ok(entry.program_net_million_won);
+        return Ok(Some(value));
     }
     if latest_store.is_none() {
-        return Ok(summary.and_then(|entry| entry.program_net_million_won));
+        return Ok(summary_program.map(|(_, value)| value));
     }
     let available = st
         .services()
@@ -245,15 +246,15 @@ async fn fallback_raw_program_net<H: CollectedHost>(
         .await
         .map_err(|e| internal_error("프로그램 수집 날짜 목록을 읽지 못했습니다", e))?;
     let Some(latest_str) = available.last() else {
-        return Ok(summary.and_then(|entry| entry.program_net_million_won));
+        return Ok(summary_program.map(|(_, value)| value));
     };
     let Some(latest) = KstDate::parse_yyyymmdd(latest_str) else {
         return Err(internal_error("프로그램 수집 날짜 형식이 잘못되었습니다", latest_str));
     };
-    if let Some(entry) = summary
-        && entry.date >= latest
+    if let Some((sum_date, value)) = summary_program
+        && sum_date >= latest
     {
-        return Ok(entry.program_net_million_won);
+        return Ok(Some(value));
     }
     let (_, latest_minutes) = cache
         .load_program_minutes(st, paths.clone(), stock, latest, latest_str, now)
@@ -271,13 +272,14 @@ async fn fallback_raw_whale_net<H: CollectedHost>(
     latest_store: Option<KstDate>,
     now: KstTime,
 ) -> Result<Option<f64>, ApiFailure> {
-    if let Some(entry) = summary
-        && latest_store.is_none_or(|store_day| store_day <= entry.date)
+    let summary_whale = summary.and_then(|entry| entry.whale);
+    if let Some((sum_date, value)) = summary_whale
+        && latest_store.is_none_or(|store_day| store_day <= sum_date)
     {
-        return Ok(entry.whale_net_million_won);
+        return Ok(Some(value));
     }
     if latest_store.is_none() {
-        return Ok(summary.and_then(|entry| entry.whale_net_million_won));
+        return Ok(summary_whale.map(|(_, value)| value));
     }
     let available = st
         .services()
@@ -286,15 +288,15 @@ async fn fallback_raw_whale_net<H: CollectedHost>(
         .await
         .map_err(|e| internal_error("체결 수집 날짜 목록을 읽지 못했습니다", e))?;
     let Some(latest_str) = available.last() else {
-        return Ok(summary.and_then(|entry| entry.whale_net_million_won));
+        return Ok(summary_whale.map(|(_, value)| value));
     };
     let Some(latest) = KstDate::parse_yyyymmdd(latest_str) else {
         return Err(internal_error("체결 수집 날짜 형식이 잘못되었습니다", latest_str));
     };
-    if let Some(entry) = summary
-        && entry.date >= latest
+    if let Some((sum_date, value)) = summary_whale
+        && sum_date >= latest
     {
-        return Ok(entry.whale_net_million_won);
+        return Ok(Some(value));
     }
     let (_, latest_minutes) = cache
         .load_tick_minutes(st, paths.clone(), stock, latest, latest_str, now)
