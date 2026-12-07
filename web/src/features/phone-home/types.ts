@@ -1,8 +1,6 @@
 import type { IndexSeries } from "../../api/generated/IndexSeries";
-import type { Market } from "../../api/generated/Market";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { BreadthShares } from "../market-page/breadth";
 import type { Subject } from "../market-page/cumulativeLines";
 import type { ConsensusAxisPoint, MiniMapTile, PhoneDirection, SpoofingCostTier } from "../phone-ui";
 export type { SpoofingCostTier };
@@ -34,12 +32,7 @@ export interface HomeIndexCardModel {
   readonly prevClose: number | undefined;
 }
 
-export interface HomeBreadthModel {
-  readonly market: Market;
-  readonly rising: number | null;
-  readonly flat: number | null;
-  readonly falling: number | null;
-  readonly shares: BreadthShares | null;
+export interface HomeMarketContext {
   readonly receivedAt: number | null;
   readonly phase: MarketOverviewPhase | null;
 }
@@ -68,7 +61,8 @@ export interface HomeSnapshot {
   readonly version: 1;
   readonly savedAt: number;
   readonly indices: readonly HomeIndexCardModel[];
-  readonly breadth: HomeBreadthModel;
+  readonly receivedAt: number | null;
+  readonly phase: MarketOverviewPhase | null;
   readonly subjects: readonly HomeSubjectFlowRow[];
   readonly movers: readonly HomeMoverCardModel[];
   readonly sectorTiles: readonly MiniMapTile[];
