@@ -44,3 +44,12 @@
 | 저장하지 않음 (쓰기 시 `400 invalid_request`) | 체결 원문(`price`, `entryPrice`, `quantity`, `amount`), 계좌번호 원문(`accountNo`, `accountNumber`, 또는 8~12자리 숫자/`DDDDDDDD-DD` 형태의 `accountRef`), 시세 원문·파생 계산값(`daily`, `size`, `volume`, `market`, `intraday`, `flow`, `book`, `mfePct`, `maePct`, `slippageTicks`, `ohlcv`, `bars`, `candles`, `quotes`) |
 
 시세 파생 계산값은 서버 문서에 저장하지 않고 브라우저에서 공용 읽기 자료와 체결 내역으로 다시 계산한다. 운영자 서버 셋업 묶음에서 진입 맥락을 가져올 때도 금지 칸은 떼고 저장하며 화면에 "시세 값은 다시 계산됩니다"를 안내한다.
+
+## 순수 계산 코어와 WASM 경계 (`journal-core` · `journal-wasm`)
+
+체결 포렌식과 진입 장중 맥락의 순수 계산은 `crates/journal-core`에 두고, 서버(`crates/server/src/trading/{forensics,entry_intraday}.rs`)는 입출력만 모아 같은 코어를 참조로 호출한다. 코어는 `domain`과 `serde`만 쓰며 `tokio`·`reqwest`·`Instant`·파일·환경 변수를 쓰지 않고 체결 내역을 로그나 전역 상태에 남기지 않는다.
+
+브라우저용 WASM 묶음 `crates/journal-wasm`은 `scripts/web.py`가 `web/src/wasm/journal/`에 빌드하며 두 함수를 내보낸다.
+
+- `computeForensics(inputJson: string)`: `ForensicsDayInput`(`date`, `account`, `fills`, `intendedPrices`, `symbols: { [code]: { kind?, ticks?, bars?, program?, microEvents? } }`)을 받아 `ExecutionForensics` JSON 객체를 돌려준다. `ticks`가 비어 있으면 1분봉 `bars`로 틱 점을 합성해 MFE/MAE와 기준가를 계산한다.
+- `computeEntryIntraday(inputJson: string)`: `EntryIntradayInput`(`minutes`, `entrySecs`, `price`, `indexMinutes?`, `indexPrevClose?`, `programPoints?`)을 받아 `EntryIntradaySummary`(`toEntry`, `volumeBefore`, `indexChangePct`, `program`) JSON 객체를 돌려준다.
