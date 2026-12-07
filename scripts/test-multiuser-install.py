@@ -94,6 +94,8 @@ class MultiuserInstallTest(unittest.TestCase):
         self.reload_fails_on_second = base / "reload-fails-on-second"
         self.reload_count = base / "reload-count"
         self.restart_fails = base / "restart-fails"
+        self.caddy_requires_import = base / "caddy-requires-import"
+        self.systemctl_restart_kills_socket = base / "systemctl-restart-kills-socket"
         self.restart_leaves_no_socket = base / "restart-leaves-no-socket"
         self.restart_leaves_stale_socket = base / "restart-leaves-stale-socket"
         self.systemctl_restart_fails = base / "systemctl-restart-fails"
@@ -118,7 +120,9 @@ class MultiuserInstallTest(unittest.TestCase):
             "systemctl",
             f'echo "systemctl $*" >> "{self.calls}"\n'
             f'case "$*" in\n'
-            f'  *" restart "*) [ ! -e "{self.systemctl_restart_fails}" ] ;;\n'
+            f'  *" restart "*)\n'
+            f'    if [ -e "{self.systemctl_restart_kills_socket}" ]; then rm -f "{self.admin_socket}"; exit 1; fi\n'
+            f'    [ ! -e "{self.systemctl_restart_fails}" ] ;;\n'
             f'  *) exit 0 ;;\n'
             f'esac\n',
         )
@@ -157,6 +161,7 @@ class MultiuserInstallTest(unittest.TestCase):
             f'    rc_n=$((rc_n + 1))\n'
             f'    printf "%s" "$rc_n" > "{self.reload_count}"\n'
             f'    if [ -e "{self.reload_fails}" ]; then exit 1; fi\n'
+            f'    if [ -e "{self.caddy_requires_import}" ] && [ ! -f "{self.web_dir}/vault-csp.caddy" ]; then exit 1; fi\n'
             f'    if [ -e "{self.reload_fails_on_second}" ] && [ "$rc_n" -ge 2 ]; then exit 1; fi\n'
             f'    if [ -f "{self.web_dir}/vault-csp.caddy" ]; then cp "{self.web_dir}/vault-csp.caddy" "{self.live_caddy_csp}"; else rm -f "{self.live_caddy_csp}"; fi\n'
             f'    exit 0\n'
@@ -168,6 +173,7 @@ class MultiuserInstallTest(unittest.TestCase):
             f'  "restart "*)\n'
             f'    if [ -e "{self.restart_fails}" ]; then exit 1; fi\n'
             f'    if [ -f "{self.web_dir}/vault-csp.caddy" ]; then cp "{self.web_dir}/vault-csp.caddy" "{self.live_caddy_csp}"; else rm -f "{self.live_caddy_csp}"; fi\n'
+            f'    if [ -e "{self.caddy_requires_import}" ] && [ ! -f "{self.web_dir}/vault-csp.caddy" ]; then rm -f "{self.admin_socket}"; exit 0; fi\n'
             f'    if [ -e "{self.restart_leaves_stale_socket}" ]; then\n'
             f'      rm -f "{self.admin_socket}"\n'
             f'      touch "{self.admin_socket_stale}"\n'
@@ -278,11 +284,11 @@ class MultiuserInstallTest(unittest.TestCase):
         self.assertEqual(self.install().returncode, 0)
         self.assertEqual(len(self.reload_calls()), 4)
 
-    def test_a_failed_first_install_leaves_no_import_file_and_the_next_run_still_reloads(self):
+    def test_a_failed_first_install_publishes_no_page_and_the_next_run_still_reloads(self):
         self.admin_socket.touch()
         self.reload_fails.touch()
         self.assertEqual(self.install().returncode, 1)
-        self.assertFalse((self.web_dir / "vault-csp.caddy").exists())
+        self.assertFalse((self.web_dir / "index.html").exists())
         self.reload_fails.unlink()
         self.assertEqual(self.install().returncode, 0)
         self.assertEqual(len(self.reload_calls()), 2)
@@ -315,7 +321,7 @@ class MultiuserInstallTest(unittest.TestCase):
         self.restart_leaves_no_socket.touch()
         failed = self.install()
         self.assertEqual(failed.returncode, 1)
-        self.assertEqual(list(self.web_dir.iterdir()), [])
+        self.assertEqual([path.name for path in self.web_dir.iterdir()], ["vault-csp.caddy"])
         self.assertFalse(Path(str(self.web_dir) + ".csp-applied").exists())
         self.restart_leaves_no_socket.unlink()
         self.admin_socket.touch()
@@ -450,7 +456,7 @@ class MultiuserInstallTest(unittest.TestCase):
         failed = self.install(TIKK_DIRECT="on")
         self.assertEqual(failed.returncode, 1)
         self.assertEqual(self.reload_calls(), [])
-        self.assertEqual(list(self.web_dir.iterdir()), [])
+        self.assertEqual([path.name for path in self.web_dir.iterdir()], ["vault-csp.caddy"])
         self.assertFalse(Path(str(self.web_dir) + ".csp-applied").exists())
 
         self.restart_leaves_stale_socket.unlink()
@@ -540,6 +546,39 @@ class MultiuserInstallTest(unittest.TestCase):
         recovered = self.install(TIKK_DIRECT="on")
         self.assertEqual(recovered.returncode, 0, recovered.stderr)
         self.assertEqual(self.caddy_loaded_csp(), "import vault-csp-direct\n")
+
+    def test_f90_a_failed_first_rollout_keeps_an_import_file_so_caddy_can_still_load(self):
+        self.admin_socket.touch()
+        self.caddy_requires_import.touch()
+        self.curl_fails.touch()
+        failed = self.install(TIKK_DIRECT="on")
+        self.assertEqual(failed.returncode, 1)
+        self.assertEqual(self.live_csp(), "import vault-csp-gateway\n")
+        self.assertEqual(self.caddy_loaded_csp(), "import vault-csp-gateway\n")
+        self.assertNotIn("되돌리지 못했습니다. Caddy 상태", failed.stderr)
+        self.assertFalse((self.web_dir / "index.html").exists())
+        self.assertFalse(Path(str(self.web_dir) + ".csp-applied").exists())
+
+    def test_f90_the_fallback_import_follows_the_mode_of_the_page_already_published(self):
+        self.admin_socket.touch()
+        self.caddy_requires_import.touch()
+        (self.web_dir / "index.html").write_text(INDEX.replace("</head>", '<meta name="tikk-direct" content="on" />\n  </head>'))
+        self.systemctl_restart_fails.touch()
+        failed = self.install(TIKK_DIRECT="off")
+        self.assertEqual(failed.returncode, 1)
+        self.assertEqual(self.live_csp(), "import vault-csp-direct\n")
+        self.assertEqual(self.caddy_loaded_csp(), "import vault-csp-direct\n")
+        self.assertIn('name="tikk-direct"', self.published())
+
+    def test_f97_a_revert_restart_that_leaves_the_socket_dead_is_reported(self):
+        self.admin_socket.touch()
+        self.assertEqual(self.install(TIKK_DIRECT="on").returncode, 0)
+        self.systemctl_restart_kills_socket.touch()
+        self.restart_leaves_no_socket.touch()
+        failed = self.install(TIKK_DIRECT="off")
+        self.assertEqual(failed.returncode, 1)
+        self.assertEqual(len(self.restart_calls()), 1)
+        self.assertIn("라이브 Caddy를 이전 설정으로 되돌리지 못했습니다", failed.stderr)
 
 
 if __name__ == "__main__":

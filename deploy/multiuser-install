@@ -97,6 +97,13 @@ fi
 previous="$stage.previous"
 mkdir "$previous"
 cp -a "$web_dir/." "$previous/"
+if [ ! -f "$previous/vault-csp.caddy" ]; then
+    if grep -qs 'name="tikk-direct"' "$previous/index.html"; then
+        printf 'import vault-csp-direct\n' > "$previous/vault-csp.caddy"
+    else
+        printf 'import vault-csp-gateway\n' > "$previous/vault-csp.caddy"
+    fi
+fi
 caddy_touched=0
 restore_published() {
     if ! rsync -a --delete-after "$previous/" "$web_dir/"; then
@@ -145,7 +152,7 @@ revert_caddy() {
         fi
     else
         rm -f "$csp_applied"
-        if sh -c "$caddy_restart"; then
+        if sh -c "$caddy_restart" && wait_for_caddy; then
             return 0
         fi
     fi
