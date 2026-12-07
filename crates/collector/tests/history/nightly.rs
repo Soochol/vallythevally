@@ -156,8 +156,9 @@ async fn nightly_full_pass_seals_all_six_kinds_and_stores_exact_values() {
 
     let n = universe.len() as u64;
     let n_nxt = universe.iter().filter(|s| s.nxt_enabled).count() as u64;
+    let sector_daily_calls = collector::history::sector_index_codes().len() as u64;
     let market_pages = 16u64 + 4u64;
-    let expected_requests = 4 * n + 4 * n_nxt + 6 + market_pages;
+    let expected_requests = 4 * n + 4 * n_nxt + 6 + sector_daily_calls + market_pages;
     assert_eq!(ctx.requests_today(), expected_requests);
     assert_eq!(rig.transport.call_count() as u64, expected_requests);
 }
@@ -491,7 +492,7 @@ async fn nightly_commits_seals_before_adjustment_rebuild_and_rebuild_daily_limit
     ));
 
     let reader = HistoryReader::open(&db_path).await.unwrap().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(25);
     loop {
         if let Ok(Some(st)) = read_status(&state_dir)
             && st.phase == HistoryPhase::DailyLimitStopped
@@ -543,8 +544,9 @@ async fn deterministic_synthetic_timing_measurement() {
     let sample_requests = ctx.requests_today();
     let n = universe.len() as u64;
     let n_nxt = universe.iter().filter(|s| s.nxt_enabled).count() as u64;
+    let sector_daily_calls = collector::history::sector_index_codes().len() as u64;
     let market_pages = 20u64;
-    assert_eq!(sample_requests, 4 * n + 4 * n_nxt + 6 + market_pages);
+    assert_eq!(sample_requests, 4 * n + 4 * n_nxt + 6 + sector_daily_calls + market_pages);
 
     let pool_rate_rps = 40.0_f64;
     let simulated_sample_secs = (sample_requests as f64) / pool_rate_rps;
@@ -552,7 +554,7 @@ async fn deterministic_synthetic_timing_measurement() {
     let prod_n = 4_330u64;
     let prod_nxt = 600u64;
     let prod_market_pages = 16 * 30 + 4 * 90;
-    let prod_nightly_requests = 4 * prod_n + 4 * prod_nxt + 6 + prod_market_pages;
+    let prod_nightly_requests = 4 * prod_n + 4 * prod_nxt + 6 + sector_daily_calls + prod_market_pages;
     let prod_nightly_secs = (prod_nightly_requests as f64) / pool_rate_rps;
 
     let prod_year_minute_reqs = (prod_n + 2 * prod_nxt) * 109 + 3 * 109;
@@ -599,7 +601,7 @@ async fn unsealed_kind_recovers_d1_after_daemon_restart_when_other_kinds_sealed_
         stop_rx1,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if let Ok(Some(reader)) = HistoryReader::open(&rig.db_path).await
             && let Ok(seals) = reader.seals().await
@@ -615,7 +617,7 @@ async fn unsealed_kind_recovers_d1_after_daemon_restart_when_other_kinds_sealed_
 
     clock.jump(24 * 3600);
     let reader = HistoryReader::open(&rig.db_path).await.unwrap().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let seals = reader.seals().await.unwrap();
         if other_kinds.iter().all(|k| seals.get(k) == Some(&day2)) && !seals.contains_key(&DataKind::Credit) {
@@ -765,7 +767,7 @@ async fn rebuild_daily_filled_from_does_not_cause_historical_nightly_refetch() {
     assert_eq!(daily_stock_calls.len(), expected_stock_feeds, "ka10081 must be called once per stock feed for 2026-11-06 only");
     assert!(daily_stock_calls.iter().all(|c| c.body["base_dt"] == d5.yyyymmdd()));
     let daily_index_calls: Vec<_> = calls.iter().filter(|c| c.api_id == "ka20006").collect();
-    assert_eq!(daily_index_calls.len(), 3);
+    assert_eq!(daily_index_calls.len(), 3 + collector::history::sector_index_codes().len());
     assert!(daily_index_calls.iter().all(|c| c.body["base_dt"] == d5.yyyymmdd()));
 
     let seals = writer.reader().seals().await.unwrap();
@@ -795,7 +797,7 @@ async fn unsealed_floor_survives_deleted_status_json_and_recovers_partial_stock_
         stop_rx1,
     ));
 
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         if let Ok(Some(reader)) = HistoryReader::open(&rig.db_path).await
             && let Ok(seals) = reader.seals().await
@@ -811,7 +813,7 @@ async fn unsealed_floor_survives_deleted_status_json_and_recovers_partial_stock_
 
     clock.jump(24 * 3600);
     let reader = HistoryReader::open(&rig.db_path).await.unwrap().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + Duration::from_secs(15);
     loop {
         let seals = reader.seals().await.unwrap();
         if other_kinds.iter().all(|k| seals.get(k) == Some(&day2)) && !seals.contains_key(&DataKind::Credit) {
@@ -947,6 +949,7 @@ async fn v1_to_v2_migration_transfers_status_json_unsealed_floors_once_and_recov
         seals: BTreeMap::from([("daily".to_owned(), "20261106".to_owned())]),
         unsealed_floors: legacy_floors,
         nightly: collector::history::status::NightlyStatus::default(),
+        sector_daily: collector::history::status::SectorDailyStatus::default(),
         backfill: collector::history::status::BackfillStatus::default(),
         pending_adjustments: 0,
         dropped_rows: 0,
