@@ -1,5 +1,6 @@
 import type { KeyOwnerConflict } from "../../api/generated/contract/KeyOwnerConflict";
 import type { KeyOwnerPlace } from "../../api/generated/contract/KeyOwnerPlace";
+import { deviceStorage } from "../../lib/deviceStorage";
 import type { EngineAppCommand, EngineKeyListing } from "../../vault/protocol";
 import { base64url, bindDeviceKey, type DeviceSigner } from "../ticket";
 import type { EngineState } from "../enginePort";
@@ -375,6 +376,8 @@ function browserOwnerChannel(): OwnerChannel | null {
   };
 }
 
+const FORGETFUL_STORAGE: KeyOwnerDeps["storage"] = { getItem: () => null, setItem: () => undefined };
+
 export function browserKeyOwnerDeps(signer: DeviceSigner): KeyOwnerDeps {
   return {
     fetch: (input, init) => fetch(input, init),
@@ -383,7 +386,7 @@ export function browserKeyOwnerDeps(signer: DeviceSigner): KeyOwnerDeps {
     setTimer: (run, ms) => setTimeout(run, ms),
     clearTimer: (handle) => clearTimeout(handle as number),
     locks: typeof navigator !== "undefined" && navigator.locks ? { request: (name, callback) => navigator.locks.request(name, callback) } : null,
-    storage: localStorage,
+    storage: deviceStorage() ?? FORGETFUL_STORAGE,
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
     channel: browserOwnerChannel(),
   };
