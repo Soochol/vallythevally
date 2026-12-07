@@ -100,6 +100,20 @@ const failedWith = (reason: ApiErrorReason, manualActionRequired = false): CellS
 
 const LOADING: CellStatus = { kind: "loading" };
 
+const errored = (error: ApiRequestError): CellStatus => ({ kind: "error", error });
+
+const TRANSIENT = [
+  ["kiwoom_timeout", failure("kiwoom_timeout")],
+  ["network", new ApiRequestError("network", "서버에 닿지 못했습니다")],
+] as const;
+
+const PERMANENT = [
+  ["manualActionRequired auth_blocked", failure("auth_blocked", true)],
+  ["auth_blocked", failure("auth_blocked")],
+  ["unknown_symbol", new ApiRequestError("unknown_symbol", "종목을 찾을 수 없습니다")],
+  ["symbol_mismatch", failure("symbol_mismatch")],
+] as const;
+
 const ready = (refreshError?: ApiRequestError): CellStatus => ({
   kind: "ready",
   latest: LATEST_BAR,
@@ -137,13 +151,33 @@ describe("useChartCellRuntime 연결 재시도 순수성", () => {
     expect(cell.reload).toHaveBeenCalledTimes(1);
   });
 
-  it.each([
-    ["auth_blocked", true],
-    ["symbol_mismatch", false],
-  ] as const)("연결 전에 영구 오류(%s)로 실패했으면 connected가 되어도 reload()를 부르지 않는다", (reason, manualActionRequired) => {
+  it.each(TRANSIENT)("연결 전에 일시 오류(%s)로 실패했으면 connected가 될 때 reload()를 한 번 호출한다", (_name, error) => {
     useKiwoomLinkStore.setState({ status: CONNECTING });
-    const cell = mountCell(failedWith(reason, manualActionRequired));
+    const cell = mountCell(errored(error));
     connect();
+    expect(cell.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(TRANSIENT)("연결 전에 시작한 로딩이 connected 뒤 일시 오류(%s)로 끝나면 reload()를 한 번 호출한다", (_name, error) => {
+    useKiwoomLinkStore.setState({ status: CONNECTING });
+    const cell = mountCell(LOADING);
+    connect();
+    cell.show(errored(error));
+    expect(cell.reload).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(PERMANENT)("연결 전에 영구 오류(%s)로 실패했으면 connected가 되어도 reload()를 부르지 않는다", (_name, error) => {
+    useKiwoomLinkStore.setState({ status: CONNECTING });
+    const cell = mountCell(errored(error));
+    connect();
+    expect(cell.reload).toHaveBeenCalledTimes(0);
+  });
+
+  it.each(PERMANENT)("연결 전에 시작한 로딩이 connected 뒤 영구 오류(%s)로 끝나면 reload()를 부르지 않는다", (_name, error) => {
+    useKiwoomLinkStore.setState({ status: CONNECTING });
+    const cell = mountCell(LOADING);
+    connect();
+    cell.show(errored(error));
     expect(cell.reload).toHaveBeenCalledTimes(0);
   });
 
@@ -182,14 +216,6 @@ describe("useChartCellRuntime 연결 재시도 순수성", () => {
     cell.show(LOADING);
     connect();
     cell.show(failedWith("auth_blocked", true));
-    expect(cell.reload).toHaveBeenCalledTimes(0);
-  });
-
-  it("연결 전 로딩 후 connected에서 auth_blocked(manualActionRequired=false)가 도착해도 reload()를 부르지 않는다", () => {
-    useKiwoomLinkStore.setState({ status: CONNECTING });
-    const cell = mountCell(LOADING);
-    connect();
-    cell.show(failedWith("auth_blocked"));
     expect(cell.reload).toHaveBeenCalledTimes(0);
   });
 
