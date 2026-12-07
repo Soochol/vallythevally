@@ -50,7 +50,7 @@ export function LeaseControls({ client, signer, ready }: { client: VaultClient; 
 
   const current = lease.data ?? null;
   return (
-    <section className="flex flex-col gap-2 rounded-m border border-line p-3" data-testid="accumulate-lease" aria-label="모으기 임대">
+    <section className="sys-card rounded-m border border-line" data-testid="accumulate-lease" aria-label="모으기 임대">
       <h3 className="text-m font-semibold">모으기 임대</h3>
       <p className="text-s text-text-3">앱을 열지 않아도 서명한 모으기 규칙이 만료일까지 주문합니다. 키는 주문 서버만 열 수 있는 봉투로 보관합니다.</p>
       {current ? (

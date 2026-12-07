@@ -77,8 +77,8 @@ export function HotkeysMenuContent() {
   };
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <div className="sys-sticky-head sticky top-0 z-10 -mx-5 flex flex-wrap items-center gap-2 bg-[var(--glass-solid)] px-5 pb-2 pt-1 max-md:-mx-4 max-md:px-4">
+    <div className="sys-stack min-w-0">
+      <div className="sys-sticky-head sticky top-0 z-10 flex flex-wrap items-center gap-2 bg-[var(--glass-solid)] pb-2 pt-1">
         <input
           id={searchId}
           type="search"
@@ -91,7 +91,7 @@ export function HotkeysMenuContent() {
         <button type="button" className="btn" disabled={changedCount === 0} onClick={() => { stopRecording(); setNotice(null); setConfirmingAll(true); }}>모두 기본값으로</button>
       </div>
       {confirmingAll && (
-        <div role="group" aria-label="기본값 확인" className="flex flex-wrap items-center gap-2 rounded-m border border-line bg-raised px-3 py-2 text-m">
+        <div role="group" aria-label="기본값 확인" className="text-m flex flex-wrap items-center gap-2 rounded-m border border-line bg-raised px-3 py-2">
           <span className="min-w-0 flex-1">바꾼 키를 모두 되돌릴까요?</span>
           <button type="button" className="btn" onClick={() => setConfirmingAll(false)}>취소</button>
           <button type="button" className="btn-danger" onClick={() => { setHotkeys(resetAllActions()); setConfirmingAll(false); }}>되돌리기</button>
@@ -100,7 +100,7 @@ export function HotkeysMenuContent() {
       {groups.length === 0 && <p className="text-m text-text-2">맞는 단축키가 없습니다</p>}
       {groups.map(({ group, label, actions }) => (
         <section key={group} aria-label={label} className="flex min-w-0 flex-col">
-          <h3 className="pb-1 text-s font-semibold text-text-2">{label}</h3>
+          <h3 className="text-s pb-1 font-semibold text-text-2">{label}</h3>
           <ul className="flex flex-col">
             {actions.map((a) => {
               const own = keys[a.id] ?? [];
@@ -110,7 +110,7 @@ export function HotkeysMenuContent() {
               return (
                 <li key={a.id} data-action={a.id} data-recording={recording || undefined} className="flex min-w-0 flex-col gap-1 rounded-m border-t border-line px-2 py-1 first:border-t-0 data-[recording]:bg-accent-soft">
                   <div className="flex min-h-9 min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="flex min-w-0 basis-40 items-center gap-2 text-m text-text">
+                    <span className="text-m flex min-w-0 basis-40 items-center gap-2 text-text">
                       <span className="min-w-0 truncate">{a.name}</span>
                       {a.desktopOnly && <Badge>데스크톱</Badge>}
                       {changed && <Badge tone="accent">바꿈</Badge>}
@@ -149,8 +149,8 @@ export function HotkeysMenuContent() {
       ))}
       {query.trim() === "" && (
         <section aria-label="바꿀 수 없는 키" className="flex min-w-0 flex-col">
-          <h3 className="pb-1 text-s font-semibold text-text-2">바꿀 수 없는 키</h3>
-          <dl className="grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 text-m max-md:grid-cols-1">
+          <h3 className="text-s pb-1 font-semibold text-text-2">바꿀 수 없는 키</h3>
+          <dl className="text-m grid grid-cols-[minmax(0,14rem)_minmax(0,1fr)] gap-x-4 gap-y-2 max-md:grid-cols-1">
             {LOCKED_KEY_ROWS.map(([keysText, what]) => (
               <div key={keysText} className="contents">
                 <dt className="flex min-w-0 flex-wrap items-center gap-1">

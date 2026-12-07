@@ -178,9 +178,15 @@
   .ia-search>input { font-size:var(--fs-l); }
   .ia-clear { width:var(--touch-min); height:var(--touch-min); }
   .ia-row { min-height:var(--touch-min); font-size:var(--fs-m); }
-  .ia-more { min-height:var(--touch-min); min-width:var(--touch-min); padding:0 var(--size-10); }
+  .ia-more, .ia-config { min-height:var(--touch-min); min-width:var(--touch-min); height:auto; padding:0 var(--size-10); }
   .ia-ma-chip { min-width:var(--touch-min); height:var(--touch-min); }
   .cs-apply-all-btn, .cs-reset-btn { min-height:var(--touch-min); }
   .cs-input { font-size:var(--fs-l); }
-  .ind-form-preset, .ind-form-width { min-height:var(--size-28); }
+  .ip-head .icon-btn { width:var(--touch-min); height:var(--touch-min); }
+  .ip-switch-chip, .ip-chip { min-height:var(--touch-min); min-width:var(--touch-min); height:auto; padding:0 var(--size-12); }
+  .ip-reset, .ip-place-toggle { min-height:var(--touch-min); min-width:var(--touch-min); }
+  .color-more { min-height:var(--touch-min); height:auto; }
+  .ind-form .ui-field, .ind-form-switch, .ind-form-range, .ind-form-range input[type="range"] { min-height:var(--touch-min); }
+  .ind-form-preset, .ind-form-preset-sm, .ind-form-width { min-height:var(--touch-min); min-width:var(--touch-min); height:auto; }
+  .ip-sheet :is(.btn, .btn-ghost, .btn-primary, .btn-danger) { min-height:var(--touch-min); min-width:var(--touch-min); }
 }

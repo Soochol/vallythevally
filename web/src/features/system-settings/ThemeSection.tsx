@@ -16,7 +16,7 @@ export function ThemeSection() {
   const style = useSyncExternalStore(subscribeTheme, () => appliedThemeStyle(), () => DEFAULT_THEME_STYLE);
   const mode = useSyncExternalStore(subscribeTheme, () => appliedThemeMode(), () => DEFAULT_THEME_MODE);
   return (
-    <section aria-label="화면 스타일과 색상" className="flex flex-col gap-4 border-t border-line bg-transparent py-4">
+    <section aria-label="화면 스타일과 색상" className="sys-section sys-section-loose border-t border-line bg-transparent">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="text-m font-semibold">스타일</h3>
