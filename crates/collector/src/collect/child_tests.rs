@@ -669,7 +669,7 @@ fn raw_tree(folder: &std::path::Path) -> String {
 async fn the_raw_file_is_byte_identical_with_the_hub_tap_on_and_off() {
     use crate::shared::hub::socket::{RecordKind, decode_records};
 
-    let hub_dir = tempfile::tempdir().unwrap();
+    let hub_dir = tempfile::Builder::new().prefix("ct").tempdir_in("/tmp").unwrap();
     let (without, nothing) = scripted_raw_bytes(None).await;
     let (with, received) = scripted_raw_bytes(Some(hub_dir.path())).await;
     assert!(nothing.is_empty());

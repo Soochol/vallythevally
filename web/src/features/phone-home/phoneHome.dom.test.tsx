@@ -60,15 +60,8 @@ const CACHED_SNAPSHOT: HomeSnapshot = {
       prevClose: 18.62,
     },
   ],
-  breadth: {
-    market: "kospi",
-    rising: 520,
-    flat: 60,
-    falling: 310,
-    shares: { up: 58.4, flat: 6.7, down: 34.8 },
-    receivedAt: 1_794_186_000,
-    phase: "regular",
-  },
+  receivedAt: 1_794_186_000,
+  phase: "regular",
   subjects: [
     { subject: "foreign", label: "외국인", valueEok: 12_480, direction: "up" },
     { subject: "institution", label: "기관", valueEok: 3_120, direction: "up" },
@@ -236,6 +229,11 @@ describe("PhoneHomeScreen DOM behavior", () => {
     expect(Number(root.getAttribute("data-phone-home-subs"))).toBe(4);
 
     expect(screen.getByText("2,650.12")).toBeTruthy();
+    expect(screen.getByText("주체별 순매수")).toBeTruthy();
+    expect(screen.queryByText("시장 폭")).toBeNull();
+    expect(container.querySelector("[data-home-card='breadth']")).toBeNull();
+    expect(container.querySelector(".ph-breadth-bar")).toBeNull();
+    expect(container.querySelector("[data-home-card='flow']")).not.toBeNull();
     expect(screen.getByText("SK하이닉스")).toBeTruthy();
     expect(screen.getByText("5축 중 5 매수 · 비용 높음")).toBeTruthy();
     expect(screen.getByTestId("home-connection-badge").textContent).toBe("정규장");
