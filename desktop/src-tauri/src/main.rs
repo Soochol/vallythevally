@@ -4,10 +4,12 @@
 mod bench;
 #[cfg(test)]
 mod capabilities;
+mod login;
 mod shell;
 mod updates;
 
-use shell::{ConnectionCell, MAIN_WINDOW, NavigationPolicy};
+use login::LoginCoordinator;
+use shell::{ConnectionCell, MAIN_WINDOW, NavigationPolicy, focus_window};
 use tauri::{AppHandle, Manager};
 use updates::UpdateCenter;
 
@@ -24,10 +26,12 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _arguments, _working_dir| focus_main_window(app)))
         .manage(policy)
         .manage(ConnectionCell::connecting())
+        .manage(LoginCoordinator::default())
         .manage(UpdateCenter::default())
         .invoke_handler(tauri::generate_handler![
             shell::connection_status,
             shell::retry_connection,
+            login::begin_login,
             updates::update_status,
             updates::install_update,
             updates::dismiss_update_notice,
@@ -45,8 +49,6 @@ fn main() {
 
 fn focus_main_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        let _ = window.set_focus();
+        focus_window(&window);
     }
 }

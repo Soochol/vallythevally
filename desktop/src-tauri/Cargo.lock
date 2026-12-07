@@ -4839,14 +4839,17 @@ name = "vally-desktop"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "getrandom 0.4.3",
  "minisign",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tauri",
  "tauri-build",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tokio",
  "tungstenite",
  "webkit2gtk",
  "webview2-com",

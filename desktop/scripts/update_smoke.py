@@ -108,7 +108,7 @@ def run():
     smoke.RUNS.mkdir(parents=True)
     bus = smoke.start_session_bus()
     server = ListServer()
-    app_site = smoke.HttpSite(lambda _path, _ua: (200, "text/html; charset=utf-8", "<!doctype html><html><head><title>vally</title></head><body>ok</body></html>"))
+    app_site = smoke.HttpSite(lambda _path, _ua, _headers: (200, "text/html; charset=utf-8", "<!doctype html><html><head><title>vally</title></head><body>ok</body></html>"))
     try:
         scenario_newer_release(bus, server, app_site)
         scenario_broken_list(bus, server, app_site)

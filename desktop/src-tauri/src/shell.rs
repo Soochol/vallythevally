@@ -179,6 +179,7 @@ fn same_origin(left: &Url, right: &Url) -> bool {
 }
 
 pub fn open_main_window(app: &AppHandle, policy: NavigationPolicy) -> Result<(), String> {
+    register_debug_remote_capability(app, &policy)?;
     let config = main_window_config(app)?;
     let version = app.package_info().version.to_string();
     let connection = app.state::<ConnectionCell>().inner().clone();
@@ -186,6 +187,35 @@ pub fn open_main_window(app: &AppHandle, policy: NavigationPolicy) -> Result<(),
     let window = attach_window_guards(builder, app, &policy, &version, Some(connection.clone())).build().map_err(|error| error.to_string())?;
     let start_page = window.url().ok();
     configure_main_webview(&window, policy, connection, start_page, version)
+}
+
+pub fn focus_window(window: &WebviewWindow) {
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+#[cfg(debug_assertions)]
+fn register_debug_remote_capability(app: &AppHandle, policy: &NavigationPolicy) -> Result<(), String> {
+    let default = Url::parse(DEFAULT_APP_URL).expect("기본 앱 주소가 올바릅니다");
+    if same_origin(&default, policy.app_url()) {
+        return Ok(());
+    }
+    let pattern = format!("{}/*", policy.app_url().origin().ascii_serialization());
+    let capability = serde_json::json!({
+        "identifier": "remote-debug",
+        "windows": [MAIN_WINDOW, "window-*"],
+        "local": false,
+        "remote": { "urls": [pattern] },
+        "permissions": ["allow-begin-login"]
+    })
+    .to_string();
+    app.add_capability(capability).map_err(|error| error.to_string())
+}
+
+#[cfg(not(debug_assertions))]
+fn register_debug_remote_capability(_app: &AppHandle, _policy: &NavigationPolicy) -> Result<(), String> {
+    Ok(())
 }
 
 fn main_window_config(app: &AppHandle) -> Result<WindowConfig, String> {
