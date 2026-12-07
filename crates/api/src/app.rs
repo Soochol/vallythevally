@@ -204,16 +204,20 @@ pub(crate) fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, ret
         crate::read_limit::ReadClass::PatternSearch => "유사 패턴 검색이 너무 잦습니다. 잠시 뒤 다시 검색하세요",
         crate::read_limit::ReadClass::Ops => "운영 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
     };
-    retry_later(StatusCode::TOO_MANY_REQUESTS, message, now_ms, retry_at_ms)
+    retry_later(StatusCode::TOO_MANY_REQUESTS, RATE_LIMITED, message, now_ms, retry_at_ms)
 }
 
-pub(crate) fn retry_later(status: StatusCode, message: &str, now_ms: i64, retry_at_ms: i64) -> Response {
+pub(crate) type RetryCause = (server::api::ApiErrorCode, Option<server::api::ApiErrorReason>);
+
+pub(crate) const RATE_LIMITED: RetryCause = (server::api::ApiErrorCode::KiwoomUnavailable, Some(server::api::ApiErrorReason::RateLimited));
+
+pub(crate) fn retry_later(status: StatusCode, (code, reason): RetryCause, message: &str, now_ms: i64, retry_at_ms: i64) -> Response {
     let retry_at = (retry_at_ms + 999).div_euclid(1000);
     let body = server::api::ApiError {
         error: server::api::ApiErrorBody {
-            code: server::api::ApiErrorCode::KiwoomUnavailable,
+            code,
             message: message.to_owned(),
-            reason: Some(server::api::ApiErrorReason::RateLimited),
+            reason,
             retry_at: Some(server::api::UnixSeconds(retry_at)),
             manual_action_required: false,
             link_closure: server::api::LinkClosure::NotClosed,

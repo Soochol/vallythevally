@@ -185,6 +185,16 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 - 시세 노드의 `/internal/v1/health`는 개수와 켜짐 여부만 답한다. 공개 입구에서는 `/internal/*`를 열지 않는다.
 - 새 `hub` 값은 `tikk-api`와 시세 노드를 둘 다 새 판으로 올려야 보인다. 옛 시세 노드면 `hub`만 `unknown`이다.
 
+### 수집 현황 `GET /v1/ops/collector/{status,coverage,disk}`
+
+수집 감독 데몬의 [상태 API](collector-status-api.md)를 읽어, 운영자 리스너의 `/api/collector/*`와 같은 모양으로 답한다. 읽기 요청만 보내며 `access` 경로는 없다(화면은 세션의 `roles`로 판단한다).
+
+- **설정.** `TIKK_API_COLLECTOR_SOCKET`에 데몬 소켓의 절대 경로를 적는다. 비우면 세 경로는 `404` `not_prepared`다. `tikk-api`를 돌리는 사용자가 그 소켓(권한 600)을 열 수 있어야 한다. 저장소의 `deploy/multiuser/tikk-api.service`는 `DynamicUser=yes`, `ProtectHome=yes`라 그대로는 수집 사용자 홈의 소켓에 닿지 않는다. 소켓을 넘겨줄 방법을 정해 놓기 전에는 이 값을 비워 둔다.
+- **제한 시간.** 데몬이 2초 안에 답하지 않거나 요청을 거절하면 `503` `collector_unavailable`과 `retryAt`이다.
+- **다시 쓰기.** `status`는 5초, `coverage`와 `disk`는 30초 동안 같은 답을 쓴다. 겹친 요청은 앞의 읽기를 기다려 같은 답을 받고, 실패한 답은 5초 동안 다시 쓴다. 데몬이 받는 요청 수는 보는 사람 수와 무관하다.
+- **데몬이 꺼진 때.** `status`는 `200`에 `judgment: "down"`과 마지막으로 본 상태를 준다. 마지막 상태는 `tikk-api` 프로세스 메모리에 있어, 아무도 보지 않던 동안의 상태는 남지 않는다. `coverage`와 `disk`는 `503`이다.
+- **운영자 리스너와 다른 점.** 상시 감시 연결을 두지 않고 요청이 있을 때 묻는다. 그래서 `checking`·`unresponsive` 판정은 나오지 않고, 응답이 없으면 `503`이다. 데몬 알림(`collector_daemon`)은 보내지 않으므로 화면이 주기 조회한다.
+
 ## 운영 단계 P0~P5
 
 ★는 사용자 승인이 필요하다.

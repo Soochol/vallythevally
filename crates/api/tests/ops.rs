@@ -18,12 +18,14 @@ use futures_util::future::BoxFuture;
 use reqwest::Method;
 use serde_json::json;
 use server::script_assist::provider::{Provider, ProviderFailure, Reply};
+use server::shared_reads::{CollectorCoverage, CollectorDisk, CollectorStatusPage, DaemonJudgment};
 use server::shared_data::{Broker, DataKind, Header, ListedRow, SourceKey, SymbolsBody, data_path, write_snapshot_at};
 use shared_reads::{QuerySettings, Reads, ReadsConfig};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::{Semaphore, mpsc};
 
 const WHOAMI: &str = "/v1/ops/whoami";
@@ -300,6 +302,11 @@ struct Front {
 }
 
 async fn front(hub: &FakeHub, reads: Option<Arc<Reads>>, provider: Option<Arc<dyn Provider>>) -> Front {
+    let url = api::config::parse_feed_health_url(&hub.url).unwrap();
+    front_with(reads, provider, move |operator| operator.feed_health_url = Some(url)).await
+}
+
+async fn front_with(reads: Option<Arc<Reads>>, provider: Option<Arc<dyn Provider>>, configure: impl FnOnce(&mut api::config::OperatorConfig)) -> Front {
     let harness = Harness::start().await;
     let mut operator = harness.login("google", "operator").await;
     let plain = harness.login("naver", "plain").await;
@@ -308,7 +315,7 @@ async fn front(hub: &FakeHub, reads: Option<Arc<Reads>>, provider: Option<Arc<dy
     let mut config = harness.config.clone();
     config.public_url = api::config::PublicUrl::parse(&base).unwrap();
     config.operator.accounts.insert(account_of(&harness, &mut operator).await);
-    config.operator.feed_health_url = Some(api::config::parse_feed_health_url(&hub.url).unwrap());
+    configure(&mut config.operator);
     let assist = match provider {
         Some(provider) => api::script_assist::Assist::with_provider(Default::default(), Some(provider), harness.clock.clone()),
         None => api::script_assist::Assist::disabled(),
@@ -457,4 +464,171 @@ fn the_hub_address_must_be_a_bare_loopback_http_url() {
     for refused in ["https://127.0.0.1:8792", "http://10.0.0.5:8792", "http://localhost.example:8792", "http://127.0.0.1:8792/internal", "http://user@127.0.0.1:8792", "127.0.0.1:8792"] {
         assert!(api::config::parse_feed_health_url(refused).is_err(), "{refused}");
     }
+}
+
+const COLLECTOR: [(&str, &str); 3] = [("/v1/ops/collector/status", "status"), ("/v1/ops/collector/coverage", "coverage"), ("/v1/ops/collector/disk", "disk")];
+
+fn reply_of(kind: &str) -> serde_json::Value {
+    let path = format!("{}/../collector/tests/fixtures/status/reply-{kind}.json", env!("CARGO_MANIFEST_DIR"));
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+struct Daemon {
+    folder: tempfile::TempDir,
+    asked: Arc<std::sync::Mutex<Vec<String>>>,
+    serving: tokio::task::JoinHandle<()>,
+}
+
+impl Daemon {
+    fn start(delay: Duration, gate: Option<Arc<Semaphore>>) -> Daemon {
+        let folder = tempfile::Builder::new().prefix("ops").tempdir_in("/tmp").unwrap();
+        let listener = tokio::net::UnixListener::bind(folder.path().join("c.sock")).unwrap();
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        let serving = tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                let (seen, gate) = (seen.clone(), gate.clone());
+                tokio::spawn(async move {
+                    let mut stream = BufReader::new(stream);
+                    let mut request = String::new();
+                    stream.read_line(&mut request).await.unwrap();
+                    let kind = serde_json::from_str::<serde_json::Value>(&request).unwrap()["type"].as_str().unwrap().to_owned();
+                    seen.lock().unwrap().push(kind.clone());
+                    tokio::time::sleep(delay).await;
+                    if let Some(gate) = gate {
+                        gate.acquire().await.unwrap().forget();
+                    }
+                    let _ = stream.get_mut().write_all(format!("{}\n", reply_of(&kind)).as_bytes()).await;
+                });
+            }
+        });
+        Daemon { folder, asked, serving }
+    }
+
+    fn socket(&self) -> std::path::PathBuf {
+        self.folder.path().join("c.sock")
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+
+    async fn stop(&mut self) {
+        self.serving.abort();
+        let _ = (&mut self.serving).await;
+        std::fs::remove_file(self.socket()).unwrap();
+    }
+}
+
+async fn board_front(socket: Option<std::path::PathBuf>) -> Front {
+    front_with(None, None, move |operator| operator.collector_socket = socket).await
+}
+
+async fn json_of(browser: &mut Browser, path: &str) -> (u16, serde_json::Value) {
+    let (status, _, body) = answer(browser, Method::GET, path).await;
+    (status, serde_json::from_str(&body).unwrap())
+}
+
+fn board_reply(kind: &str) -> serde_json::Value {
+    let line = reply_of(kind);
+    match kind {
+        "status" => serde_json::to_value(CollectorStatusPage {
+            judgment: DaemonJudgment::Healthy,
+            status: Some(serde_json::from_value(line["status"].clone()).unwrap()),
+            sent_at: Some(line["sent_at"].as_str().unwrap().to_owned()),
+            received_at: Some(server::api::UnixSeconds(START_SECS)),
+        }),
+        "coverage" => serde_json::to_value(serde_json::from_value::<CollectorCoverage>(line).unwrap()),
+        _ => serde_json::to_value(serde_json::from_value::<CollectorDisk>(line).unwrap()),
+    }
+    .unwrap()
+}
+
+#[tokio::test]
+async fn the_collector_routes_answer_with_the_board_types_of_the_operator_listener() {
+    let daemon = Daemon::start(Duration::ZERO, None);
+    let mut front = board_front(Some(daemon.socket())).await;
+    for (path, kind) in COLLECTOR {
+        assert_eq!(json_of(&mut front.operator, path).await, (200, board_reply(kind)), "{path}");
+        assert_eq!(answer(&mut front.plain, Method::GET, path).await.0, 404, "{path}");
+        assert_eq!(answer(&mut front.operator, Method::POST, path).await.0, 405, "{path}");
+    }
+    assert_eq!(daemon.asked(), ["status", "coverage", "disk"]);
+    let views = settled_views(&mut front.operator, 1).await;
+    assert_eq!(views.iter().map(|(_, surface)| *surface).collect::<Vec<_>>(), [OpsSurface::Collector]);
+}
+
+#[tokio::test]
+async fn without_a_collector_socket_the_board_is_not_prepared() {
+    let mut front = board_front(None).await;
+    for (path, _) in COLLECTOR {
+        let (status, body) = json_of(&mut front.operator, path).await;
+        assert_eq!((status, body["error"]["code"].as_str()), (404, Some("not_prepared")), "{path}: {body}");
+    }
+}
+
+#[tokio::test]
+async fn a_silent_daemon_is_given_up_after_two_seconds_with_a_time_to_ask_again() {
+    let daemon = Daemon::start(Duration::from_secs(3), None);
+    let mut front = board_front(Some(daemon.socket())).await;
+    let (status, body) = tokio::time::timeout(Duration::from_millis(2_900), json_of(&mut front.operator, COLLECTOR[0].0)).await.expect("2초 뒤에는 답해야 한다");
+    assert_eq!((status, body["error"]["code"].as_str(), body["error"]["retryAt"].as_i64()), (503, Some("collector_unavailable"), Some(START_SECS + 5)), "{body}");
+    assert_eq!(json_of(&mut front.operator, COLLECTOR[0].0).await.0, 503);
+    assert_eq!(daemon.asked(), ["status"]);
+}
+
+#[tokio::test]
+async fn board_answers_are_reused_so_the_daemon_is_asked_once_a_period() {
+    let daemon = Daemon::start(Duration::ZERO, None);
+    let mut front = board_front(Some(daemon.socket())).await;
+    for (path, _) in COLLECTOR {
+        assert_eq!(json_of(&mut front.operator, path).await.0, 200);
+    }
+    front.harness.clock.advance_ms(4_000);
+    for (path, _) in COLLECTOR {
+        assert_eq!(json_of(&mut front.operator, path).await.0, 200);
+    }
+    assert_eq!(daemon.asked(), ["status", "coverage", "disk"]);
+    front.harness.clock.advance_ms(2_000);
+    for (path, _) in COLLECTOR {
+        assert_eq!(json_of(&mut front.operator, path).await.0, 200);
+    }
+    assert_eq!(daemon.asked(), ["status", "coverage", "disk", "status"]);
+    front.harness.clock.advance_ms(25_000);
+    assert_eq!(json_of(&mut front.operator, COLLECTOR[1].0).await.0, 200);
+    assert_eq!(daemon.asked().last().map(String::as_str), Some("coverage"));
+}
+
+#[tokio::test]
+async fn two_overlapping_coverage_reads_ask_the_daemon_once() {
+    let gate = Arc::new(Semaphore::new(0));
+    let daemon = Daemon::start(Duration::ZERO, Some(gate.clone()));
+    let front = board_front(Some(daemon.socket())).await;
+    let mut views = tokio::task::JoinSet::new();
+    for _ in 0..2 {
+        let mut operator = front.operator.on(front.base.clone());
+        views.spawn(async move { json_of(&mut operator, COLLECTOR[1].0).await });
+    }
+    while daemon.asked().is_empty() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    gate.add_permits(2);
+    assert_eq!(views.join_all().await, vec![(200, board_reply("coverage")); 2]);
+    assert_eq!(daemon.asked(), ["coverage"]);
+}
+
+#[tokio::test]
+async fn a_stopped_daemon_is_reported_down_with_the_last_status_kept() {
+    let mut daemon = Daemon::start(Duration::ZERO, None);
+    let mut front = board_front(Some(daemon.socket())).await;
+    assert_eq!(json_of(&mut front.operator, COLLECTOR[0].0).await.0, 200);
+    daemon.stop().await;
+    front.harness.clock.advance_ms(6_000);
+    let mut down = board_reply("status");
+    down["judgment"] = json!("down");
+    assert_eq!(json_of(&mut front.operator, COLLECTOR[0].0).await, (200, down));
+    let (status, body) = json_of(&mut front.operator, COLLECTOR[1].0).await;
+    assert_eq!((status, body["error"]["code"].as_str()), (503, Some("collector_unavailable")), "{body}");
 }

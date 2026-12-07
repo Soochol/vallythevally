@@ -1,3 +1,4 @@
+mod collector;
 mod status;
 
 use std::collections::HashMap;
@@ -14,12 +15,13 @@ use contract::ops::{OpsSurface, Role};
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-use crate::app::{AppState, Shared, read_limited, retry_later};
+use crate::app::{AppState, RATE_LIMITED, Shared, read_limited, retry_later};
 use crate::clock::Clock;
 use crate::error::ApiError;
 use crate::read_limit::{ReadClass, ReadLimits};
 use crate::roles::RequireRole;
 
+pub use collector::{OPS_COLLECTOR_FILES_CACHE_MS, OPS_COLLECTOR_STATUS_CACHE_MS};
 pub use status::OPS_STATUS_CACHE_MS;
 
 pub const OPS_CONCURRENCY: usize = 2;
@@ -41,7 +43,7 @@ impl OpsSlots {
 pub async fn within_slots(State(slots): State<OpsSlots>, request: Request, next: Next) -> Response {
     let Ok(_permit) = slots.permits.try_acquire() else {
         let now_ms = slots.clock.now_ms();
-        return retry_later(StatusCode::SERVICE_UNAVAILABLE, "운영 조회가 몰렸습니다. 잠시 뒤 다시 묻습니다", now_ms, now_ms + BUSY_RETRY_MS);
+        return retry_later(StatusCode::SERVICE_UNAVAILABLE, RATE_LIMITED, "운영 조회가 몰렸습니다. 잠시 뒤 다시 묻습니다", now_ms, now_ms + BUSY_RETRY_MS);
     };
     next.run(request).await
 }
@@ -134,7 +136,8 @@ pub(crate) fn routes(app: Arc<AppState>) -> Router<Arc<AppState>> {
         let board = board.clone();
         async move { Json(board.current(&state).await) }
     };
-    OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status).router
+    let routes = OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status);
+    collector::routes(routes).router
 }
 
 #[derive(Serialize)]
