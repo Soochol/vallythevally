@@ -15,7 +15,7 @@ import { browserCommands, browserMargins, GatewayOrders } from "./orders";
 import { type GatewayTabMessage, type GatewayWorkerMessage, TAB_HEARTBEAT_MS } from "./protocol";
 import { browserGatewayDeps } from "./socket";
 import { DirectCaller, installedEngineCaller } from "./transport";
-import { browserLedgerAudit, installedLedgerWatch } from "./unresolvedWatch";
+import { applyThroughWatch, browserLedgerAudit, installedLedgerWatch } from "./unresolvedWatch";
 
 export interface GatewayRuntime {
   readonly client: GatewayClient;
@@ -109,6 +109,8 @@ function directRuntimeOver(client: GatewayClient, signer: ReturnType<typeof brow
         engineRoute: (target) => installedEngineCaller()?.knows(target) ?? false,
         ask: (key) => void installedLedgerWatch()?.refresh([key]),
         heard: (version) => installedEngineCaller()?.transport.heard(version),
+        apply: (ledger) => applyThroughWatch(ledger, (version) => installedEngineCaller()?.transport.heard(version)),
+        now: () => Date.now(),
       }),
       audit: browserLedgerAudit(),
       bind: () => bindDeviceKey(signer, fetch, () => Date.now()),

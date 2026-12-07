@@ -215,6 +215,12 @@ export async function batchCommandId(batchId: string, orderNo: string): Promise<
 
 const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "fills", "fills_range"]);
 
+const withoutNote = (command: NotedCommand): NotedCommand => {
+  const copy: { -readonly [K in keyof NotedCommand]: NotedCommand[K] } = { ...command };
+  delete copy.note;
+  return copy;
+};
+
 export class GatewayOrders {
   private readonly signed = new Map<string, GatewayCommand>();
   private readonly openCache = new Map<string, OpenOrder[]>();
@@ -464,9 +470,14 @@ export class GatewayOrders {
     if (fence === undefined) return stored;
     let changed = false;
     const settled = stored.map((command): NotedCommand => {
-      if (command.state !== "unknown" || command.reconciled) return command;
+      if (command.state !== "unknown" && !command.reconciled) return command;
       const closed = fence.closedOf(command.commandId);
       if (closed === undefined) return command;
+      if (command.reconciled) {
+        if (closed.kind !== "placed" || closed.orderNo === null || (command.state === "accepted" && command.orderNo === closed.orderNo)) return command;
+        changed = true;
+        return withoutNote({ ...command, state: "accepted", reason: null, orderNo: closed.orderNo, updatedAt: Math.floor(this.deps.now() / 1000) });
+      }
       changed = true;
       const updatedAt = Math.floor(this.deps.now() / 1000);
       return closed.kind === "not_placed" ? { ...command, state: "rejected", reason: null, orderNo: null, reconciled: true, updatedAt, note: NOT_PLACED_TEXT } : { ...command, state: "accepted", orderNo: closed.kind === "placed" ? closed.orderNo : null, reconciled: true, updatedAt };

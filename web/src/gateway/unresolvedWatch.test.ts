@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import { STAGE_SHOW_AFTER_MS } from "../features/order/orderStage";
-import { linesOf, useUnresolvedStore } from "../features/order/unresolved";
+import { linesOf, settledKey, useUnresolvedStore } from "../features/order/unresolved";
 import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { LEDGER_POLL_MS } from "../vault/engine/orderBudget";
 import { FakeClock } from "../vault/engine/testkit";
@@ -135,6 +135,65 @@ describe("장부 감시", () => {
     r.watch.engineUp(true);
     await flush();
     expect(r.server.count("ledger")).toBe(reads + 1);
+    r.watch.stop();
+  });
+});
+
+describe("교차 실행에서 찾은 감시 결함", () => {
+  test("F88 워커가 알린 결과는 확정 줄이 된다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.emit({ type: "order_closed", key: "a", result: { result: "accepted", orderNo: "0000555" } });
+    expect(useUnresolvedStore.getState().closed["a"]?.view).toEqual({ kind: "placed", orderNo: "0000555" });
+    r.watch.stop();
+  });
+
+  test("F89 물은 키가 아직 열려 있으면 닫힐 때까지 다음 읽기에서 다시 묻는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    await r.watch.refresh(["a"]);
+    await flush();
+    expect(settledKey(useUnresolvedStore.getState(), "a")).toBe(false);
+    await r.server.result({ idempotencyKey: "a", result: { result: "accepted", orderNo: "0000556" } });
+    await r.watch.refresh();
+    await flush();
+    expect(settledKey(useUnresolvedStore.getState(), "a")).toBe(true);
+    r.watch.stop();
+  });
+
+  test("F88 번호 없이 닫힌 줄은 다음 읽기에서 다시 물어 서버가 번호로 바꾼 결과를 받는다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    await r.watch.refresh();
+    await flush();
+    await r.server.result({ idempotencyKey: "a", result: { result: "resolved", by: "user" } });
+    useUnresolvedStore.getState().close("a", { result: "resolved", by: "user" });
+    await r.server.result({ idempotencyKey: "a", result: { result: "resolved", orderNo: "0000557", by: "probe" } });
+    await r.watch.refresh();
+    await flush();
+    expect(useUnresolvedStore.getState().closed["a"]?.view).toEqual({ kind: "placed", orderNo: "0000557" });
+    r.watch.stop();
+  });
+
+  test("F96 확정 응답의 스냅샷도 감시를 거쳐 빠진 줄의 결과를 묻고 워커에 버전을 알린다", async () => {
+    const r = rig();
+    await flush();
+    r.server.open("a", PLACE);
+    r.server.open("b", PLACE);
+    r.emit({ type: "order_ledger", ledger: r.server.snapshot() });
+    r.clock.advance(STAGE_SHOW_AFTER_MS);
+    await flush();
+    await r.server.result({ idempotencyKey: "b", result: { result: "accepted", orderNo: "0000558" } });
+    const end = await r.server.result({ idempotencyKey: "a", result: { result: "resolved", by: "user" } });
+    if (end.kind !== "recorded") throw new Error("not recorded");
+    r.watch.apply(end.ledger);
+    await flush();
+    expect(useUnresolvedStore.getState().closed["b"]?.view).toEqual({ kind: "placed", orderNo: "0000558" });
+    expect(r.heard).toContain(end.ledger.version);
     r.watch.stop();
   });
 });

@@ -3,7 +3,8 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import { CLOSED_SHOW_MS, STAGE_SHOW_AFTER_MS } from "./orderStage";
-import { closedResultOf, createOrderFence, holdsOrders, linesOf, nextRevealMs, useUnresolvedStore } from "./unresolved";
+import { ORDER_WINDOW_MS } from "../../vault/engine/orderLedger";
+import { closedResultOf, createOrderFence, holdsOrders, linesOf, nextRevealMs, settledKey, useUnresolvedStore } from "./unresolved";
 
 const ACCOUNT = "kiwoom:5000000100";
 const place = (brokerAccount = "5000000100"): OrderCommand => ({ type: "place", target: { broker: "kiwoom", brokerAccount }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 71_500 }, quantity: 3 });
@@ -103,5 +104,53 @@ describe("탭 장부 캐시", () => {
     fence.settled("a", null, snap(2, row("a")));
     expect(heard).toEqual([4]);
     expect(fence.held(ACCOUNT, null)).toBe(false);
+  });
+});
+
+describe("교차 실행에서 찾은 탭 장부 결함", () => {
+  test("F88 늦게 온 번호 없는 확정은 주문번호 있는 결과를 덮지 않고, 번호 있는 결과는 번호 없는 확정 줄을 고친다", () => {
+    store().applyLedger(snap(1, row("a"), row("b")), T0);
+    store().close("a", { result: "resolved", orderNo: "0000901", by: "probe" });
+    store().close("a", { result: "resolved", by: "user" });
+    expect(closedResultOf("a")).toEqual({ kind: "placed", orderNo: "0000901" });
+    expect(store().closed["a"]?.view).toEqual({ kind: "placed", orderNo: "0000901" });
+    store().close("b", { result: "resolved", by: "user" });
+    store().close("b", { result: "resolved", orderNo: "0000902", by: "probe" });
+    expect(store().closed["b"]?.view).toEqual({ kind: "placed", orderNo: "0000902" });
+    expect(closedResultOf("b")).toEqual({ kind: "placed", orderNo: "0000902" });
+  });
+
+  test("F88 번호 없는 확정 응답은 서버가 그사이 주문번호로 바꿨는지 한 번 더 묻는다", () => {
+    const asked: string[] = [];
+    const fence = createOrderFence({ engineRoute: () => true, ask: (key) => asked.push(key) });
+    store().applyLedger(snap(5), T0);
+    fence.settled("late", { result: "resolved", by: "user" }, snap(3, row("late")));
+    fence.settled("numbered", { result: "resolved", orderNo: "0000905", by: "user" }, snap(4));
+    expect(asked).toEqual(["late"]);
+  });
+
+  test("F89 탭이 열린 행을 본 적 없는 키도 결과를 받으면 답 못 받은 띠가 풀린다", () => {
+    store().applyLedger(snap(1), T0);
+    expect(settledKey(store(), "never-seen")).toBe(false);
+    store().close("never-seen", { result: "accepted", orderNo: "0000903" });
+    expect(settledKey(store(), "never-seen")).toBe(true);
+  });
+
+  test("F87 24시간 창을 넘긴 열린 행은 울타리도 줄도 만들지 않는다", () => {
+    const later = T0 + ORDER_WINDOW_MS + 1;
+    store().applyLedger(snap(1, { ...row("old"), atMs: T0 }), T0 + 10);
+    expect(holdsOrders(store(), ACCOUNT)).toBe(true);
+    expect(createOrderFence({ engineRoute: () => true, now: () => later }).held(ACCOUNT, null)).toBe(false);
+    store().tick(later + STAGE_SHOW_AFTER_MS);
+    expect(holdsOrders(store(), ACCOUNT)).toBe(false);
+    expect(lines()).toEqual([]);
+  });
+
+  test("F96 확정 응답의 스냅샷은 감시를 거쳐 적용한다", () => {
+    const applied: number[] = [];
+    const fence = createOrderFence({ engineRoute: () => true, apply: (ledger) => applied.push(ledger.version) });
+    store().applyLedger(snap(3, row("a")), T0);
+    fence.settled("a", { result: "resolved", orderNo: "0000777", by: "user" }, snap(4));
+    expect(applied).toEqual([4]);
   });
 });

@@ -2,6 +2,7 @@ import type { OrderAuditOrigin } from "../../api/generated/contract/OrderAuditOr
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
+import { ORDER_WINDOW_MS } from "../../vault/engine/orderLedger";
 
 export const STAGE_SHOW_AFTER_MS = 1_500;
 export const CLOSED_SHOW_MS = 30_000;
@@ -55,6 +56,6 @@ export interface StageLine {
 export function openLinesOf(snapshot: OrderLedgerSnapshot | null, views: ReadonlyMap<string, EngineView>, engineUp: boolean, firstSeen: ReadonlyMap<string, number>, nowMs: number): StageLine[] {
   if (snapshot === null) return [];
   return snapshot.open
-    .filter((row) => row.command.type === "place" && shownYet(firstSeen.get(row.idempotencyKey) ?? nowMs, nowMs))
+    .filter((row) => row.command.type === "place" && row.atMs >= nowMs - ORDER_WINDOW_MS && shownYet(firstSeen.get(row.idempotencyKey) ?? nowMs, nowMs))
     .map((row) => ({ key: row.idempotencyKey, row, stage: openStageOf(row, views.get(row.idempotencyKey), engineUp) }));
 }

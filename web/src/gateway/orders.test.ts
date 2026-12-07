@@ -12,7 +12,7 @@ import { createOrderFence, type OrderFence, useUnresolvedStore } from "../featur
 import type { OrderAudit } from "../vault/engine/orderAudit";
 import { FakeLedgerServer } from "../vault/engine/orderAuditFake";
 import { GatewayUnanswered } from "./client";
-import { batchCommandId, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, targetOf } from "./orders";
+import { batchCommandId, type CommandStore, GatewayOrders, memoryCommands, NOT_CONNECTED_TEXT, NOT_PLACED_TEXT, targetOf } from "./orders";
 
 const KIWOOM_REF = "kiwoom:1234567890";
 const KIS_REF = "kis:12345678-01";
@@ -397,7 +397,7 @@ describe("엔진 길 계좌의 결과 모름 울타리", () => {
   };
   const openOnServer = (server: FakeLedgerServer, origin: "web" | "app" = "web") => {
     server.open(KEY, PLACE_COMMAND, origin);
-    useUnresolvedStore.getState().applyLedger(server.snapshot());
+    useUnresolvedStore.getState().applyLedger(server.snapshot(), server.nowMs);
   };
 
   test("끊긴 새 주문은 로컬 줄을 만들지 않고 서버 장부를 묻으며, 울타리는 서버 스냅샷에서만 나와 새 주문만 막고 정정·취소는 보낸다", async () => {
@@ -444,6 +444,26 @@ describe("엔진 길 계좌의 결과 모름 울타리", () => {
     expect(after.commands[0]).toMatchObject({ commandId: KEY, state: "accepted", orderNo: "0000901", reconciled: true });
     expect(store.load(KIWOOM_REF)[0]).toMatchObject({ state: "accepted", reconciled: true });
     expect((await orders.place({ ...place, commandId: "cmd-after-resolved-001" })).state).toBe("accepted");
+  });
+
+  test("F88 '주문되지 않음'으로 맞춘 명령도 서버가 주문번호로 바꾸면 접수로 고친다", async () => {
+    fresh();
+    const server = new FakeLedgerServer();
+    const store = memoryCommands();
+    const fence = engineKiwoom();
+    const { orders } = harness(lostThenOk(), store, fence);
+    await orders.place(place).catch(() => null);
+    openOnServer(server);
+    const user = await server.result({ idempotencyKey: KEY, result: { result: "resolved", by: "user" } });
+    if (user.kind !== "recorded") throw new Error("not recorded");
+    fence.settled(KEY, user.result, user.ledger);
+    expect((await orders.commands(KIWOOM_REF)).commands[0]).toMatchObject({ state: "rejected", note: NOT_PLACED_TEXT });
+    const probe = await server.result({ idempotencyKey: KEY, result: { result: "resolved", orderNo: "0000904", by: "probe" } });
+    if (probe.kind !== "recorded") throw new Error("not recorded");
+    fence.settled(KEY, probe.result, probe.ledger);
+    const after = (await orders.commands(KIWOOM_REF)).commands[0];
+    expect(after).toMatchObject({ state: "accepted", orderNo: "0000904", reconciled: true });
+    expect(after).not.toHaveProperty("note");
   });
 
   test("정정·취소 결과 모름은 장부를 묻지 않고 뒤따르는 새 주문을 막지 않는다", async () => {

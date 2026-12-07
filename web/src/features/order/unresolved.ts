@@ -5,7 +5,7 @@ import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOp
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderResolvedBy } from "../../api/generated/contract/OrderResolvedBy";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import { accountRefOfRow, holdsOrders as ledgerHolds, takesLedger } from "../../vault/engine/orderLedger";
+import { accountRefOfRow, holdsOrders as ledgerHolds, ORDER_WINDOW_MS, takesLedger } from "../../vault/engine/orderLedger";
 import { CLOSED_SHOW_MS, advanceView, closedViewOf, openLinesOf, STAGE_SHOW_AFTER_MS, type ClosedView, type EngineView, type OpenStage } from "./orderStage";
 
 export type UnresolvedStage = OpenStage | "resolved";
@@ -49,12 +49,16 @@ export interface UnresolvedState {
 export const RESOLVED_SHOW_MS = CLOSED_SHOW_MS;
 const MAX_KNOWN_RESULTS = 2_000;
 
-const knownResults = new Map<string, ClosedView>();
+export const RECHECK_MS = 600_000;
+
+const knownResults = new Map<string, { readonly view: ClosedView; readonly atMs: number }>();
 const expiries = new Map<string, ReturnType<typeof setTimeout>>();
+
+const numberedView = (view: ClosedView): boolean => view.kind === "placed" && view.orderNo !== null;
 
 const remember = (key: string, view: ClosedView): void => {
   knownResults.delete(key);
-  knownResults.set(key, view);
+  knownResults.set(key, { view, atMs: Date.now() });
   if (knownResults.size > MAX_KNOWN_RESULTS) {
     const oldest = knownResults.keys().next().value;
     if (oldest !== undefined) knownResults.delete(oldest);
@@ -116,9 +120,14 @@ export const useUnresolvedStore = create<UnresolvedState>((set, get) => {
     },
     close: (key, result) => {
       const state = get();
-      const row = state.gone[key] ?? state.ledger?.open.find((open) => open.idempotencyKey === key);
+      const row = state.gone[key] ?? state.ledger?.open.find((open) => open.idempotencyKey === key) ?? state.closed[key]?.row;
       const view = closedViewOf(result, row?.origin ?? null);
       if (view === null) return;
+      const known = knownResults.get(key)?.view;
+      if (known !== undefined && numberedView(known) && !numberedView(view)) {
+        set({ gone: omit(state.gone, [key]) });
+        return;
+      }
       remember(key, view);
       set({ gone: omit(state.gone, [key]) });
       if (row === undefined || row.command.type !== "place") return;
@@ -140,7 +149,15 @@ export const useUnresolvedStore = create<UnresolvedState>((set, get) => {
   };
 });
 
-export const closedResultOf = (key: string): ClosedView | undefined => knownResults.get(key);
+export const closedResultOf = (key: string): ClosedView | undefined => knownResults.get(key)?.view;
+
+export const settledKey = (state: Pick<UnresolvedState, "closed">, key: string): boolean => state.closed[key] !== undefined || knownResults.has(key);
+
+export const recheckedKeys = (nowMs: number, max: number): string[] => {
+  const keys: string[] = [];
+  for (const [key, known] of knownResults) if (!numberedView(known.view) && known.atMs >= nowMs - RECHECK_MS) keys.push(key);
+  return keys.slice(-max);
+};
 
 export function linesOf(state: Pick<UnresolvedState, "ledger" | "views" | "engineUp" | "firstSeen" | "closed" | "nowMs">, accountRef: string): UnresolvedLine[] {
   const views = new Map(Object.entries(state.views));
@@ -156,7 +173,8 @@ export function linesOf(state: Pick<UnresolvedState, "ledger" | "views" | "engin
   return [...open, ...closed].filter((line) => line.accountRef === accountRef);
 }
 
-export const holdsOrders = (state: Pick<UnresolvedState, "ledger">, accountRef: string, exceptKey: string | null = null): boolean => ledgerHolds(state.ledger, accountRef, exceptKey);
+export const holdsOrders = (state: Pick<UnresolvedState, "ledger" | "nowMs">, accountRef: string, exceptKey: string | null = null, nowMs = state.nowMs): boolean =>
+  ledgerHolds(state.ledger, accountRef, exceptKey, nowMs - ORDER_WINDOW_MS);
 
 export const nextRevealMs = (state: Pick<UnresolvedState, "firstSeen" | "nowMs">): number | null => {
   const waiting = Object.values(state.firstSeen).map((seen) => seen + STAGE_SHOW_AFTER_MS).filter((at) => at > state.nowMs);
@@ -175,18 +193,29 @@ export interface OrderFenceDeps {
   readonly engineRoute: OrderFence["engineRoute"];
   readonly ask?: (key: string) => void;
   readonly heard?: (version: number) => void;
+  readonly apply?: (ledger: OrderLedgerSnapshot) => void;
+  readonly now?: () => number;
 }
 
 export function createOrderFence(deps: OrderFenceDeps): OrderFence {
   return {
     engineRoute: deps.engineRoute,
-    held: (accountRef, exceptKey) => holdsOrders(useUnresolvedStore.getState(), accountRef, exceptKey),
+    held: (accountRef, exceptKey) => {
+      const state = useUnresolvedStore.getState();
+      return holdsOrders(state, accountRef, exceptKey, Math.max(state.nowMs, deps.now?.() ?? state.nowMs));
+    },
     closedOf: closedResultOf,
     ask: (key) => deps.ask?.(key),
     settled: (key, result, ledger) => {
       const store = useUnresolvedStore.getState();
-      if (result !== null) store.close(key, result);
-      if (ledger !== null && store.applyLedger(ledger)) deps.heard?.(ledger.version);
+      if (result !== null) {
+        store.close(key, result);
+        const known = closedResultOf(key);
+        if (known !== undefined && !numberedView(known)) deps.ask?.(key);
+      }
+      if (ledger === null) return;
+      if (deps.apply !== undefined) deps.apply(ledger);
+      else if (store.applyLedger(ledger)) deps.heard?.(ledger.version);
     },
   };
 }
