@@ -25,6 +25,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "accumulate-core"
+version = "0.1.0"
+dependencies = [
+ "contract",
+ "domain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "accumulate-wasm"
+version = "0.1.0"
+dependencies = [
+ "accumulate-core",
+ "contract",
+ "domain",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -990,6 +1012,7 @@ dependencies = [
  "broker-core",
  "contract",
  "domain",
+ "kis-core",
  "kiwoom-core",
  "serde",
  "serde_json",
@@ -1933,7 +1956,10 @@ dependencies = [
 name = "kis-core"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "base64 0.22.1",
  "broker-core",
+ "cbc",
  "contract",
  "domain",
  "serde",

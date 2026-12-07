@@ -2,7 +2,7 @@ use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
 use super::key_owner::KeyOwnerTable;
 use super::order_intents::OrderTable;
-use super::{AccountProfile, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountProfile, AccumulateClaim, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ClaimOrigin, ClaimOutcome, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -73,7 +73,7 @@ struct Tables {
     leases: HashMap<AccountId, StoredLease>,
     vault_blobs: HashMap<AccountId, contract::vault_blob::VaultBlobView>,
     runs: HashMap<(AccountId, String, String), AccumulateRunRecord>,
-    claims: HashMap<(AccountId, String, String), contract::accumulate::AccumulatePlan>,
+    claims: HashMap<(AccountId, String, String), AccumulateClaim>,
     heatmap_catalog: Option<CatalogRow>,
     heatmap_catalog_versions: Vec<CatalogVersionRecord>,
     signup: SignupSettings,
@@ -309,17 +309,42 @@ impl MemoryStore {
         true
     }
 
-    pub fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Option<contract::accumulate::AccumulatePlan> {
+    pub fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Option<AccumulateClaim> {
         self.tables().claims.get(&(account, rule_id.to_owned(), run_date.to_owned())).copied()
     }
 
-    pub fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, _at_ms: i64) -> contract::accumulate::AccumulatePlan {
+    pub fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, claim: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>, _at_ms: i64) -> ClaimOutcome {
         let mut tables = self.tables();
-        let claim = tables.claims.entry((account, rule_id.to_owned(), run_date.to_owned())).or_insert(plan);
-        if stale.is_some_and(|stale| *claim == stale) {
-            *claim = plan;
+        let key = (account, rule_id.to_owned(), run_date.to_owned());
+        if let Some(existing) = tables.claims.get_mut(&key) {
+            match claim.origin {
+                ClaimOrigin::App => return ClaimOutcome::OwnedByOther(*existing),
+                ClaimOrigin::Server => {
+                    if existing.origin != ClaimOrigin::Server {
+                        return ClaimOutcome::OwnedByOther(*existing);
+                    }
+                    if stale.is_some_and(|stale| existing.plan == stale) {
+                        existing.plan = claim.plan;
+                    }
+                    return ClaimOutcome::Claimed(existing.plan);
+                }
+            }
         }
-        *claim
+        tables.claims.insert(key, claim);
+        ClaimOutcome::Claimed(claim.plan)
+    }
+
+    pub fn release_app_accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> bool {
+        let mut tables = self.tables();
+        let key = (account, rule_id.to_owned(), run_date.to_owned());
+        if tables.runs.contains_key(&key) {
+            return false;
+        }
+        if tables.claims.get(&key).is_some_and(|claim| claim.origin == ClaimOrigin::App) {
+            tables.claims.remove(&key);
+            return true;
+        }
+        false
     }
 
     pub fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> bool {

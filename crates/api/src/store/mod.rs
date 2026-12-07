@@ -375,6 +375,41 @@ pub enum DeviceBind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimOrigin {
+    App,
+    Server,
+}
+
+impl ClaimOrigin {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ClaimOrigin::App => "app",
+            ClaimOrigin::Server => "server",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "app" => Some(ClaimOrigin::App),
+            "server" => Some(ClaimOrigin::Server),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccumulateClaim {
+    pub plan: contract::accumulate::AccumulatePlan,
+    pub origin: ClaimOrigin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimOutcome {
+    Claimed(contract::accumulate::AccumulatePlan),
+    OwnedByOther(AccumulateClaim),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CellSlot {
     Assigned(CellId),
     Full,
@@ -569,12 +604,16 @@ impl Store {
         dispatch!(self.record_accumulate_run(account, record))
     }
 
-    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<contract::accumulate::AccumulatePlan>, sqlx::Error> {
+    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<AccumulateClaim>, sqlx::Error> {
         dispatch!(self.accumulate_claim(account, rule_id, run_date))
     }
 
-    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
-        dispatch!(self.claim_accumulate_run(account, rule_id, run_date, plan, stale, at_ms))
+    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, claim: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<ClaimOutcome, sqlx::Error> {
+        dispatch!(self.claim_accumulate_run(account, rule_id, run_date, claim, stale, at_ms))
+    }
+
+    pub async fn release_app_accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
+        dispatch!(self.release_app_accumulate_claim(account, rule_id, run_date))
     }
 
     pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {

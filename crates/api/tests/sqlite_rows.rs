@@ -1,8 +1,9 @@
 mod common;
 
 use api::documents::Mutation;
-use api::store::{CatalogPublisher, IdentityEntry, KeyOwnerRequest, NewOrderIntent, OrderSendStartOutcome, Store, StoredLease, TermsVersion};
+use api::store::{AccumulateClaim, CatalogPublisher, ClaimOrigin, IdentityEntry, KeyOwnerRequest, NewOrderIntent, OrderSendStartOutcome, Store, StoredLease, TermsVersion};
 use contract::SymbolCode;
+use contract::accumulate::{AccumulatePlan, AccumulateRuleId, AccumulateRunRecord, AccumulateRunReply, AccumulateSkip};
 use contract::audit::{AuditEvent, AuditHash, OrderAuditOrigin};
 use contract::device::DeviceKeyFingerprint;
 use contract::documents::DocumentKind;
@@ -273,11 +274,19 @@ async fn writes_for_an_account_mid_closure_are_refused_and_leave_no_rows() {
     assert!(store.append_audit(leaving, 104, None, AuditEvent::Login { provider: LoginProvider::Google }).await.is_err());
     let gw_event = AuditEvent::OrderIntent { idempotency_key: IdempotencyKey::parse("closing-gw-0000000001").unwrap(), command: place_order() };
     assert!(store.record_gateway_audit(leaving, 105, None, gw_event).await.is_err());
+    let plan = AccumulatePlan { quantity: 1, price: OrderPrice::Limit { price: 70_000 }, reference_price_won: 70_000, venue: OrderVenue::Krx };
+    assert!(store.claim_accumulate_run(leaving, "rule-0001", "20270118", AccumulateClaim { plan, origin: ClaimOrigin::App }, None, 106).await.is_err());
+    assert!(store.claim_accumulate_run(leaving, "rule-0001", "20270118", AccumulateClaim { plan, origin: ClaimOrigin::Server }, None, 106).await.is_err());
+    assert!(store.record_accumulate_run(leaving, AccumulateRunRecord { rule_id: AccumulateRuleId::parse("rule-0001").unwrap(), run_date: "20270118".to_owned(), at_ms: 107, reply: AccumulateRunReply::Skipped { reason: AccumulateSkip::NoLease } }).await.is_err());
+    assert_eq!(store.accumulate_claim(leaving, "rule-0001", "20270118").await.unwrap(), None);
+    assert!(!store.release_app_accumulate_claim(leaving, "rule-0001", "20270118").await.unwrap());
     assert!(store.documents_of_kind(DocumentKind::Layouts).await.unwrap().is_empty());
 
     assert_eq!(count(&pool, "key_owners", leaving).await, 0);
     assert_eq!(count(&pool, "order_intents", leaving).await, 0);
     assert_eq!(count(&pool, "vault_blobs", leaving).await, 0);
+    assert_eq!(count(&pool, "accumulate_claims", leaving).await, 0);
+    assert_eq!(count(&pool, "accumulate_runs", leaving).await, 0);
     assert_eq!(count(&pool, "documents", leaving).await, 1);
     assert_eq!(count(&pool, "audit_log", leaving).await, 500);
 

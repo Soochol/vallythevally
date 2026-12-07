@@ -1,5 +1,5 @@
 {
-  "name": "vally-desktop",
+  "name": "tikk-desktop",
   "private": true,
   "scripts": {
     "tauri": "tauri"

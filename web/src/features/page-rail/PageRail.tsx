@@ -8,7 +8,7 @@ import "./pageRail.css";
 const ICONS = { workspace: WorkspaceIcon, market: MarketIcon, heatmap: HeatmapIcon, etf: EtfIcon, journal: JournalIcon, backtest: BacktestIcon, accumulate: AccumulateIcon, ops: SlidersIcon } as const;
 
 export function PageRail({ page }: { page: PageId }) {
-  const railPages = railPagesFor(usePublicMode(), useIsOperator());
+  const railPages = railPagesFor(usePublicMode(), { operator: useIsOperator() });
   return (
     <nav aria-label="페이지 메뉴" className="page-rail ui-island phone:hidden">
       {railPages.map(({ id, path, label }) => {

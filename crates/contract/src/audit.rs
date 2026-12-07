@@ -18,6 +18,7 @@ use crate::wire::base64url_bytes;
 
 pub const MAX_AUDIT_PAGE: usize = 500;
 pub const TICKET_REFUSAL_AUDIT_WINDOW_MS: i64 = 10 * 60 * 1000;
+#[cfg(feature = "sign")]
 const AUDIT_HASH_CONTEXT: &[u8] = b"tikk-audit-v1\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

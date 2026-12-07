@@ -22,7 +22,7 @@ const BODIES: Record<ContentPageId, ComponentType> = {
 export function PageStage({ page, fallback = null }: { page: ContentPageId; fallback?: ReactNode }) {
   const publicMode = usePublicMode();
   const operator = useIsOperator();
-  if (!isPageShown(page, publicMode, operator)) return <Navigate to="/" replace />;
+  if (!isPageShown(page, publicMode, { operator })) return <Navigate to="/" replace />;
   const Body = BODIES[page];
   return (
     <main aria-label={ALL_PAGES.find((entry) => entry.id === page)!.label} className="page-stage">

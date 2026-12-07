@@ -12,8 +12,37 @@ import { isPublicMode, usePublicMode } from "./serverMode";
 export const SESSION_PATH = "/v1/session";
 export const LOGOUT_PATH = "/v1/session/logout";
 export const ACCOUNT_PATH = "/v1/account";
+export const APP_LOGIN_FINISH_PATH = "/v1/app-login/finish";
 
 export const loginStartPath = (provider: AccountProvider): string => `/v1/session/${provider}/start`;
+
+export interface AppLoginHandoff {
+  readonly code: string;
+  readonly verifier: string;
+}
+
+async function readFinishErrorMessage(res: Response): Promise<string> {
+  try {
+    const body: unknown = await res.json();
+    if (typeof body === "object" && body !== null && "message" in body && typeof body.message === "string" && body.message.trim() !== "") {
+      return body.message.trim();
+    }
+  } catch {
+    return "로그인을 마무리하지 못했습니다";
+  }
+  return "로그인을 마무리하지 못했습니다";
+}
+
+export async function finishAppLogin(handoff: AppLoginHandoff, fetcher: typeof fetch = fetch): Promise<void> {
+  const res = await fetcher(APP_LOGIN_FINISH_PATH, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify({ code: handoff.code, verifier: handoff.verifier }),
+  });
+  if (res.ok || res.status === 303 || res.type === "opaqueredirect") return;
+  throw new ApiRequestError("bad_request", await readFinishErrorMessage(res));
+}
 
 const NO_SYNC: SyncStatus = { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null };
 

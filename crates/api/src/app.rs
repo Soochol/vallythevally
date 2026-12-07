@@ -29,15 +29,16 @@ const CONNECTOR_TOKEN_MAX: usize = 256;
 
 pub(crate) struct AppState {
     pub(crate) store: Store,
-    idp: IdpClient,
+    pub(crate) idp: IdpClient,
     pub(crate) clock: Arc<dyn Clock>,
-    config: ApiConfig,
+    pub(crate) config: ApiConfig,
     signer: TicketSigner,
     session_cookie_name: &'static str,
     login_cookie_prefix: &'static str,
     pub(crate) gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
     read_limits: crate::read_limit::ReadLimits,
     pub(crate) vault_reads: crate::vault_blob::VaultReads,
+    pub(crate) app_login: crate::app_login::AppLogin,
     pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
     pub(crate) assist: crate::script_assist::Assist,
     connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
@@ -143,6 +144,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         gateway,
         read_limits: crate::read_limit::ReadLimits::default(),
         vault_reads: crate::vault_blob::VaultReads::default(),
+        app_login: crate::app_login::AppLogin::default(),
         shutdown,
         assist,
         connector,
@@ -174,6 +176,7 @@ fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock
         .merge(crate::key_owner::routes())
         .merge(crate::orders_user::routes())
         .merge(crate::vault_blob::routes())
+        .merge(crate::app_login::routes())
         .merge(crate::heatmap_catalog::routes())
         .merge(crate::script_assist::routes())
         .merge(crate::ops::routes(state.clone()))
@@ -251,11 +254,11 @@ pub(crate) fn retry_later(status: StatusCode, (code, reason): RetryCause, messag
 }
 
 async fn server_mode(State(state): Shared) -> Json<server::public::ServerMode> {
-    let is_trading_day = match state.reads.as_deref() {
-        Some(reads) => reads.is_trading_day_async(reads.clock_now().kst_date()).await,
-        None => server::calendar::is_weekday(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
+    let (market_closed_today, closed_days, open_overrides) = match state.reads.as_deref() {
+        Some(reads) => reads.calendar_snapshot_async(reads.clock_now().kst_date()).await,
+        None => (!server::calendar::is_weekday(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()), None, None),
     };
-    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public, market_closed_today: !is_trading_day })
+    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public, market_closed_today, closed_days, open_overrides })
 }
 
 async fn health(State(state): Shared) -> Response {
@@ -281,14 +284,14 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|(_, value)| value.to_owned())
 }
 
-fn redirect(location: &str) -> Response {
+pub(crate) fn redirect(location: &str) -> Response {
     match HeaderValue::from_str(location) {
         Ok(value) => (StatusCode::FOUND, [(LOCATION, value)]).into_response(),
         Err(_) => ApiError::internal().into_response(),
     }
 }
 
-fn with_cookie(mut response: Response, cookie: &str) -> Response {
+pub(crate) fn with_cookie(mut response: Response, cookie: &str) -> Response {
     if let Ok(value) = HeaderValue::from_str(cookie) {
         response.headers_mut().append(SET_COOKIE, value);
     }
@@ -300,11 +303,11 @@ impl AppState {
         if self.config.public_url.is_secure() { "; Secure" } else { "" }
     }
 
-    fn login_cookie(&self, idp_state: &str, value: &str, max_age: u32) -> String {
+    pub(crate) fn login_cookie(&self, idp_state: &str, value: &str, max_age: u32) -> String {
         format!("{}{idp_state}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", self.login_cookie_prefix, self.secure_suffix())
     }
 
-    fn session_cookie(&self, value: &str, max_age: i64) -> String {
+    pub(crate) fn session_cookie(&self, value: &str, max_age: i64) -> String {
         format!("{}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", self.session_cookie_name, self.secure_suffix())
     }
 
@@ -318,7 +321,7 @@ impl AppState {
         Ok((token, record))
     }
 
-    fn enabled_provider(&self, raw: &str) -> Result<LoginProvider, ApiError> {
+    pub(crate) fn enabled_provider(&self, raw: &str) -> Result<LoginProvider, ApiError> {
         let provider = LoginProvider::parse(raw).ok_or_else(ApiError::provider_not_found)?;
         if !self.idp.is_enabled(provider) {
             return Err(ApiError::provider_disabled());
@@ -455,7 +458,7 @@ fn login_error_page() -> Response {
     (StatusCode::BAD_REQUEST, [(CONTENT_TYPE, "text/html; charset=utf-8")], body).into_response()
 }
 
-fn login_busy_page() -> Response {
+pub(crate) fn login_busy_page() -> Response {
     let body = "<!doctype html><meta charset=\"utf-8\"><title>로그인 대기</title><p>로그인 요청이 많아 잠시 받지 않습니다. 잠시 뒤 다시 시작하세요.</p>";
     (StatusCode::SERVICE_UNAVAILABLE, [(CONTENT_TYPE, "text/html; charset=utf-8"), (RETRY_AFTER, "60")], body).into_response()
 }
@@ -485,7 +488,13 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
     let Some(idp_state) = query.get("state") else { return Ok(login_error_page()) };
     let Some(browser_secret) = cookie_value(&headers, &format!("{}{idp_state}", state.login_cookie_prefix)) else { return Ok(login_error_page()) };
     let now = state.clock.now_secs();
-    let Some(pending) = state.store.take_pending_login(provider, idp_state, &browser_secret, now).await? else { return Ok(login_error_page()) };
+    let (pending, app_flow) = match state.app_login.take_pending(provider, idp_state, &browser_secret, now) {
+        Some((pending, app_flow)) => (pending, Some(app_flow)),
+        None => {
+            let Some(pending) = state.store.take_pending_login(provider, idp_state, &browser_secret, now).await? else { return Ok(login_error_page()) };
+            (pending, None)
+        }
+    };
     let clear = state.login_cookie(idp_state, "", 0);
     let admission = if query.contains_key("error") {
         Err(Refusal::Cancelled)
@@ -508,6 +517,9 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
     } else {
         Err(Refusal::IdpFailed)
     };
+    if let Some(app_flow) = app_flow {
+        return Ok(with_cookie(state.app_login.complete_callback(app_flow, provider, admission.map_err(Refusal::code), now, state.config.pending_login_limit), &clear));
+    }
     let response = match admission {
         Err(refusal) => redirect(&state.landing(Some(refusal))),
         Ok(account) => {

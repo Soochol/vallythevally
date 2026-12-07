@@ -1,0 +1,16 @@
+[package]
+name = "accumulate-core"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+contract = { path = "../contract", default-features = false }
+domain = { path = "../domain" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

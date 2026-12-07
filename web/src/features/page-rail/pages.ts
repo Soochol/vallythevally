@@ -1,3 +1,5 @@
+import { isDesktopApp } from "../../shell";
+
 export type PageId = "workspace" | "home" | "market" | "heatmap" | "etf" | "journal" | "backtest" | "accumulate" | "ops";
 
 export interface PageEntry {
@@ -26,19 +28,26 @@ type ShortcutPage = Exclude<RailPage, { id: "workspace" | "ops" }>;
 
 const isShortcutPage = (page: RailPage): page is ShortcutPage => page.id !== "workspace" && page.id !== "ops";
 
+export interface PageVisibility {
+  operator?: boolean;
+  desktopApp?: boolean;
+}
+
 export const SHORTCUT_PAGES: readonly ShortcutPage[] = RAIL_PAGES.filter(isShortcutPage);
 
-export const isPageShown = (id: PageId, publicMode: boolean, operator = false): boolean => {
+export const isPageShown = (id: PageId, publicMode: boolean, visibility: PageVisibility = {}): boolean => {
+  const operator = visibility.operator ?? false;
+  const desktopApp = visibility.desktopApp ?? isDesktopApp();
   if (id === "ops") return publicMode && operator;
-  if (id === "accumulate") return !publicMode;
+  if (id === "accumulate") return !publicMode || desktopApp;
   return true;
 };
 
-export const railPagesFor = (publicMode: boolean, operator = false): readonly RailPage[] =>
-  RAIL_PAGES.filter((page) => isPageShown(page.id, publicMode, operator));
+export const railPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly RailPage[] =>
+  RAIL_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
 
-export const shortcutPagesFor = (publicMode: boolean): readonly ShortcutPage[] =>
-  SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode));
+export const shortcutPagesFor = (publicMode: boolean, visibility?: PageVisibility): readonly ShortcutPage[] =>
+  SHORTCUT_PAGES.filter((page) => isPageShown(page.id, publicMode, visibility));
 
 export const JOURNAL_ANALYTICS_PATH = "/journal/analytics";
 

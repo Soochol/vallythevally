@@ -2,6 +2,7 @@ import type { OrderAuditOrigin } from "../../api/generated/contract/OrderAuditOr
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOpen";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
+import { isDesktopApp } from "../../shell";
 import { ORDER_WINDOW_MS } from "../../vault/engine/orderLedger";
 import type { EngineView } from "../../vault/engine/orderView";
 
@@ -14,7 +15,7 @@ export type OpenStage = "checking" | "manual" | "outside" | "recording";
 
 export type ClosedView = { readonly kind: "placed"; readonly orderNo: string | null } | { readonly kind: "not_placed" } | { readonly kind: "acknowledged" };
 
-export const fromOtherDevice = (origin: OrderAuditOrigin): boolean => origin === "app" || origin === "gateway";
+export const fromOtherDevice = (origin: OrderAuditOrigin, localOrigin: OrderAuditOrigin = isDesktopApp() ? "app" : "web"): boolean => origin !== localOrigin;
 
 export function openStageOf(row: OrderIntentOpen, view: EngineView | undefined, engineUp: boolean): OpenStage {
   if (view === "manual") return "manual";

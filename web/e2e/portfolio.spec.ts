@@ -111,10 +111,11 @@ test("계좌 사건이 온 계좌만 다시 조회하고 사건이 없으면 조
   answering(kiwoom);
   await openPortfolio(page, scenario, kiwoom);
   await expect(accounts(page)).toHaveCount(2);
+  await expect(lineOf(page, "주계좌").getByTestId("portfolio-evaluation")).toHaveText("710,000원");
   await expect(lineOf(page, "보조계좌").getByTestId("portfolio-evaluation")).toHaveText("2,730,000원");
   const before = { one: balanceReads(kiwoom, KEY_ONE.appKey), two: balanceReads(kiwoom, KEY_TWO.appKey) };
   sendTo(kiwoom, KEY_ONE.appKey, JSON.stringify({ trnm: "REAL", data: [{ type: "00", item: "", values: { "9201": ACCOUNT, "9203": "0000777", "913": "접수", "915": "+0" } }] }));
-  await expect.poll(() => balanceReads(kiwoom, KEY_ONE.appKey)).toBe(before.one + 1);
+  await expect.poll(() => balanceReads(kiwoom, KEY_ONE.appKey)).toBe(before.one + 2);
   expect(balanceReads(kiwoom, KEY_TWO.appKey)).toBe(before.two);
 });
 

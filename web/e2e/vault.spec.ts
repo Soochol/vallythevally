@@ -369,3 +369,108 @@ test("저장된 키 불러오기 화면에서 비밀번호 분실 초기화를 �
   await expect(page.getByRole("alert").first()).toContainText("증권사가 이 IP를 거절했습니다");
   expect(gateway.received).toHaveLength(0);
 });
+
+test("웹 변형 금고 헤더는 127.0.0.1 연결을 CSP로 막고, 앱 전용 금고 헤더(/app/vault.html)는 합성 다리에 닿는다", async ({ page, context, gateway, scenario }) => {
+  gateway.direct = true;
+  scenario.on((url) => url.pathname === "/v1/orders/ledger", () => ({ status: 200, body: { version: 1, open: [], claimed: [], results: [] } }));
+  scenario.on((url) => url.pathname === "/v1/accumulate/runs", () => ({ status: 200, body: [] }));
+  scenario.on((url) => url.pathname === "/v1/documents/accumulate_rules", () => ({ status: 200, body: [] }));
+  const bridgePort = 43210;
+  const hits: Array<{ method: string; path: string; origin: string | undefined; ticket: string | undefined }> = [];
+  await context.route(`http://127.0.0.1:${bridgePort}/**`, async (route) => {
+    const req = route.request();
+    const cors = {
+      "access-control-allow-origin": VAULT_ORIGIN,
+      "access-control-allow-methods": "GET, POST, OPTIONS",
+      "access-control-allow-headers": "content-type, x-tikk-bridge-ticket",
+      "access-control-allow-private-network": "true",
+      vary: "Origin",
+    };
+    if (req.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
+    hits.push({
+      method: req.method(),
+      path: new URL(req.url()).pathname,
+      origin: req.headers().origin,
+      ticket: req.headers()["x-tikk-bridge-ticket"],
+    });
+    await route.fulfill({ status: 200, contentType: "application/json", headers: cors, body: JSON.stringify({ ok: true }) });
+  });
+
+  await startKeyConnect(page);
+  await expect.poll(() => iframeMetrics(page)).toMatchObject({ src: `${VAULT_ORIGIN}/vault.html?mode=manage` });
+  const webVaultFrame = page.frames().find((frame) => frame.url().startsWith(`${VAULT_ORIGIN}/vault.html`))!;
+  const webResult = await webVaultFrame.evaluate(async (port: number) => {
+    const violation = new Promise<string>((resolve) => {
+      document.addEventListener(
+        "securitypolicyviolation",
+        (event) => resolve(event.effectiveDirective || event.violatedDirective),
+        { once: true },
+      );
+    });
+    let ok = false;
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/kis/real/rest/oauth2/tokenP`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tikk-bridge-ticket": "SYNTH-TICKET" },
+        body: "{}",
+      });
+      ok = res.ok;
+    } catch {
+      ok = false;
+    }
+    return { ok, directive: await violation };
+  }, bridgePort);
+  expect(webResult).toEqual({ ok: false, directive: "connect-src" });
+  expect(hits).toEqual([]);
+
+  const appPage = await context.newPage();
+  await appPage.addInitScript(() => {
+    (window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> }).__TAURI_INTERNALS__ = {};
+    const addDirect = () => {
+      if (!document.head) return false;
+      if (document.querySelector('meta[name="tikk-direct"]')) return true;
+      const meta = document.createElement("meta");
+      meta.name = "tikk-direct";
+      meta.content = "on";
+      document.head.append(meta);
+      return true;
+    };
+    if (!addDirect()) {
+      const observer = new MutationObserver(() => {
+        if (addDirect()) observer.disconnect();
+      });
+      observer.observe(document, { childList: true, subtree: true });
+    }
+  });
+  await startKeyConnect(appPage);
+  await expect.poll(() => iframeMetrics(appPage)).toMatchObject({ src: `${VAULT_ORIGIN}/app/vault.html?mode=manage` });
+  const appVaultFrame = appPage.frames().find((frame) => frame.url().startsWith(`${VAULT_ORIGIN}/app/vault.html`))!;
+  const appResult = await appVaultFrame.evaluate(async (port: number) => {
+    const violations: string[] = [];
+    const onViolation = (event: SecurityPolicyViolationEvent) => violations.push(event.violatedDirective);
+    document.addEventListener("securitypolicyviolation", onViolation);
+    try {
+      const res = await fetch(`http://127.0.0.1:${port}/kis/real/rest/oauth2/tokenP`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-tikk-bridge-ticket": "SYNTH-TICKET" },
+        body: "{}",
+      });
+      return { ok: res.ok, status: res.status, violations };
+    } finally {
+      document.removeEventListener("securitypolicyviolation", onViolation);
+    }
+  }, bridgePort);
+  expect(appResult).toEqual({ ok: true, status: 200, violations: [] });
+  expect(hits).toEqual([
+    {
+      method: "POST",
+      path: "/kis/real/rest/oauth2/tokenP",
+      origin: VAULT_ORIGIN,
+      ticket: "SYNTH-TICKET",
+    },
+  ]);
+  await appPage.close();
+});

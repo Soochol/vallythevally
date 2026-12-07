@@ -8,6 +8,7 @@ import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwi
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { capabilitiesOf } from "../features/order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
+import { isBrokerAppOnlyHere } from "../shell";
 import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";
 import type { DeskEvent, EngineAccountQuery, EngineAccountTarget } from "../vault/engine/types";
 import { GatewayUnanswered } from "./client";
@@ -228,7 +229,7 @@ export class EngineCaller implements GatewayCaller {
   }
 }
 
-const appOnly = (broker: BrokerAccountRef["broker"]): boolean => BROKER_PROFILE[broker].placement.web === "app_only";
+const isWebAppOnly = (broker: BrokerAccountRef["broker"]): boolean => BROKER_PROFILE[broker].placement.web === "app_only";
 
 function targetOfCall(call: GatewayCall): BrokerAccountRef | null {
   switch (call.type) {
@@ -272,10 +273,17 @@ export class DirectCaller implements GatewayCaller {
         return unsupported();
       default: {
         const target = targetOfCall(call);
-        if (target === null || appOnly(target.broker)) return unsupported();
-        return ready ? engine.call(call) : failure("not_connected");
+        if (target === null || isBrokerAppOnlyHere(target.broker)) return unsupported();
+        if (!ready) return failure("not_connected");
+        if (!engine.knows(target) && this.isAppOnlyFallback(target)) return unsupported();
+        return engine.call(call);
       }
     }
+  }
+
+  private isAppOnlyFallback(target: BrokerAccountRef): boolean {
+    const key = accountKey(target);
+    return (this.deps.appOnlyRows?.() ?? []).some((row) => isWebAppOnly(row.target.broker) && accountKey(row.target) === key);
   }
 
   private accounts(engine: EngineCaller | null): GatewayOutcome {
@@ -285,7 +293,7 @@ export class DirectCaller implements GatewayCaller {
     const engineItems = own.map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
     const seen = new Set(engineItems.map((item) => accountKey(item.target)));
     const extraItems = extra
-      .filter((row) => appOnly(row.target.broker) && !seen.has(accountKey(row.target)))
+      .filter((row) => isWebAppOnly(row.target.broker) && !seen.has(accountKey(row.target)))
       .map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
     return { status: "ok", reply: { type: "accounts", items: [...engineItems, ...extraItems], orderSwitch } };
   }

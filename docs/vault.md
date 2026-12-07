@@ -48,14 +48,14 @@
 
   게이트웨이 모드(`TIKK_DIRECT=off`, `vault-csp-gateway`)는 [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)로 폐지됐다.
 
-- 금고 응답 헤더. 값은 `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`가 정하고, `deploy/multiuser-install`이 `vault-csp.caddy`에 `(vault-csp-direct)`(게이트웨이 출처 없음)를 쓰며 `deploy/multiuser/Caddyfile`이 그 값을 쓴다(`src/vault/headers.test.ts`가 대조한다):
+- 금고 응답 헤더. 값은 `web/src/vault/headers.ts`의 `vaultContentSecurityPolicy`·`vaultWorkerContentSecurityPolicy`가 변형(`"web"` | `"app"`)을 받아 한 곳에서 정하고, `deploy/multiuser-install`이 `vault-csp.caddy`에 `(vault-csp-direct)`(게이트웨이 출처 없음)를 쓰며 `deploy/multiuser/Caddyfile`이 그 값을 쓴다. 앱 변형(`"app"`)은 `connect-src` 끝에만 `http://127.0.0.1:* ws://127.0.0.1:*`를 더하고, 서버는 `/vault-app-direct` 표식 파일이 있고 요청 `User-Agent`에 `TikkDesktop/<판>` 표식이 있을 때만 `/app/*` 경로(`/app/vault.html`, `/app/assets/*`, `/app/vault-config.json`)에 `(vault-csp-direct-app)`·`(vault-worker-csp-app)`과 `Cache-Control: private`, `Vary: User-Agent`를 붙여 응답한다. 표식이 없으면 `/app/*`는 404다. `src/vault/headers.test.ts`가 네 조각(문서·워커 × 웹·앱)을 Caddyfile과 바이트로 대조한다:
 
   ```text
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'
   Origin-Agent-Cluster: ?1
   ```
 
-  e2e(`web/e2e/vault.spec.ts`)는 이 헤더를 그대로 건 채 금고를 띄운다. 앱 화면 CSP의 `frame-src`에 금고 출처가 있어야 한다.
+  웹 브라우저의 금고 헤더는 바뀌지 않는다. e2e(`web/e2e/vault.spec.ts`)는 웹 헤더에서 `127.0.0.1` 연결이 CSP로 막히고 앱 헤더에서는 합성 다리에 닿음을 확인한다. 앱 화면 CSP의 `frame-src`에 금고 출처가 있어야 한다.
 - 번들은 Vite의 둘째 입구(`vault.html`)다. 금고 청크는 앱 코드를 import하지 않는다(생성 타입은 타입 전용 import).
 
 ## 금고 동기화(기본 꺼짐)
@@ -74,12 +74,14 @@
 - 암호화: 지금은 PBKDF2-SHA256 600,000회(WebCrypto)로 AES-256-GCM 키를 만든다. AAD는 `tikk-vault-sync-v1`, 계정 ID, 형식, KDF, 판 번호다. Argon2id는 아직 번들에 없다(`src/vault/sync.ts`의 `derive`가 `argon2id` 묶음은 풀지 않는다).
 - 앱 화면 `VaultSyncControls`가 서명해 올리고 받는다(`src/vault-client/sync.ts`). 판 번호는 기기 localStorage에 둔다. 감사 기록에서 이 기기가 아닌 지문의 `downloaded`가 보이면 "다른 기기가 내려받았다"고 알린다.
 
-## 엔진 워커(키움 직결 시세)
+## 엔진 워커(직결 시세 · 앱 한투 다리)
 
-- `vault.` 출처의 SharedWorker(`tikk-engine`)가 WASM 엔진(`direct-engine`)을 하나만 돌린다. 앱이 `engine_hello`를 보내기 전에는 워커도 만들지 않는다. 락 `tikk-engine`을 못 잡으면 `engine_unavailable(other_engine)`이다.
+- `vault.` 출처의 SharedWorker(`tikk-engine`)가 WASM 엔진(`direct-engine`)을 하나만 돌린다. 앱이 `engine_hello`를 보내기 전에는 워커도 만들지 않는다. 락 `tikk-engine`을 못 잡으면 `engine_unavailable(other_engine)`이다. 데스크톱 앱 안에서는 `web/src/shell/index.ts`의 `resolveVaultUrl`이 금고를 `/app/vault.html`로 열고, 금고 페이지(`vault/engine/page.ts`)가 같은 `/app/` 접두를 유지한 워커 스크립트 URL로 SharedWorker를 띄운다.
 - WASM 바이트는 금고 페이지가 읽어 워커에 넘긴다. 워커는 자기 출처의 정적 파일을 따로 받지 않는다.
-- 토큰 발급·키움 REST·시세 소켓은 모두 워커가 부른다. 주소는 `src/vault/engine/endpoints.ts` 상수이고, 시험용으로만 `vault-config.json`의 `kiwoomRestUrl`(https)·`kiwoomWsUrl`(wss)·`auditUrl`(https)로 바꾼다. 배포 설정에는 넣지 않는다.
-- 워커가 금고 IndexedDB(`tikk-vault`)를 직접 열어 `placement.web = direct`인 증권사 키, 주문 일지, 주문 스위치를 읽고 쓴다. 포트 메시지에는 앱키·시크릿·토큰을 담는 칸이 없다. 어느 금고 페이지에서든 키를 저장·삭제·되살리면 `BroadcastChannel("tikk-vault-changed")`로 바뀜만 알리고, 워커가 저장소를 다시 읽어 엔진에 반영한 뒤 지문·증권사·별칭 목록을 모든 포트에 방송한다.
+- 키움 토큰·REST·시세 소켓은 웹·앱 모두 워커가 직접 부른다. 주소는 `src/vault/engine/endpoints.ts` 상수이고, 시험용으로만 `vault-config.json`의 `kiwoomRestUrl`(https)·`kiwoomWsUrl`(wss)·`auditUrl`(https)로 바꾼다. 배포 설정에는 넣지 않는다.
+- 데스크톱 앱의 한투 다리: 앱 화면이 `shell_info`로 받은 포트·입장권을 금고 iframe에 `shell_bridge {port, ticket}`로 넘긴다. 금고 문서는 LNA 권한 확보를 위해 첫 `OPTIONS` 확인 요청을 문서 컨텍스트에서 보낸 뒤 워커에 `shell_bridge`를 전달한다. 워커는 `EngineHandle.withCapabilities(..., kis)` 능력을 켜고, `vault/engine/kisBridge.ts`가 한투 REST(`http://127.0.0.1:<포트>/kis/{real|mock}/rest/...`, `x-tikk-bridge-ticket` 헤더)와 체결통보 WS(`ws://127.0.0.1:<포트>/kis/{real|mock}/ws`, `tikk-bridge.<입장권>` 서브프로토콜)를 운반한다. 앱에서는 `engine_hello`에 `place: "app"`을 실어 주문 의도 감사(`origin: "app"`)와 장부 동기화를 앱 자리로 기록한다.
+- 워커가 금고 IndexedDB(`tikk-vault`)를 직접 열어 직결 가능한 증권사 키(`placement.web = direct`, 다리가 켜진 앱에서는 `kis` 포함), 주문 일지, 주문 스위치를 읽고 쓴다. 저장된 키에 유효한 `accountNo`가 있으면 `EngineService`가 `key_account` 사건으로 즉시 전파한다. 포트 메시지에는 앱키·시크릿·토큰을 담는 칸이 없다. 어느 금고 페이지에서든 키를 저장·삭제·되살리면 `BroadcastChannel("tikk-vault-changed")`로 바뀜만 알리고, 워커가 저장소를 다시 읽어 엔진에 반영한 뒤 지문·증권사·별칭 목록을 모든 포트에 방송한다.
+- 모으기 등록 자리(빈 훅): `vault/engine/accumulateHook.ts`가 `AccumulateHost`·`AccumulateHook` 인터페이스와 등록기를 두고, `worker.ts`가 `web/src/accumulate-engine/register.ts`를 선택 glob으로 발견한다. 등록된 훅이 없으면 `accumulate` 포트 메시지는 `failed(unsupported)`로 거절하고 추가 타이머·요청을 만들지 않는다.
 - 탭 생존: 금고 iframe이 탭마다 배타 Web Lock `tikk-engine-tab:<무작위>`를 쥐고 이름을 `hello`에 싣는다. 워커는 같은 잠금을 기다리다 얻으면 그 포트를 내린다. `pagehide`의 `bye`는 빠른 길로 남긴다.
 - 토큰·앱키·요청 본문은 콘솔과 IndexedDB에 남기지 않는다.
 - `lock`은 모든 키를 엔진에서 빼고 소켓을 닫으며 모든 포트에 `locked`를 알린다. 다음 `engine_hello`까지 키 동기화와 새 주문을 받지 않는다.
@@ -93,8 +95,8 @@
 
 - 포트 넘기기: 앱이 금고 iframe에 `engine_hello {id, version, claimFirst?, measure?}`를 보내면 금고 iframe은 `MessageChannel`을 만들어 한쪽을 SharedWorker에 넘기고 다른 한쪽을 `postMessage({type: "engine_port", version}, appOrigin, [port])`로 부모 탭에 한 번 넘긴다. 그 뒤 모든 엔진 메시지는 이 `MessagePort`를 통해 앱 탭과 SharedWorker 사이에서 직접 오가며 금고 페이지를 지나지 않는다. 금고 iframe에는 워커 띄우기, 포트 넘기기, 탭 생존 잠금만 남는다.
 - 워커 입구 검증: 워커는 포트에서 받은 모든 입력을 믿지 않고 입구 파서(`portProtocol.ts`의 `parseAppPortMessage`)로 모양과 허용 목록을 거른다.
-- 앱 → 워커(포트): `command {id, command}`(`want_symbols` 1,000개 이하·`set_key_disabled`·`key_in_use_elsewhere`·`key_owner {id, owned}`·`retry_key`·`reconnect`), `order {id, order, tClick?}`, `order_switch {id, signed}`, `order_resolve {id, resolution}`, `query {id, target, query}`, `public_ip {id}`, `bye`. `add_key`·`place_order`·`remove_key` 등은 `unknown_command`로 거절한다. 금고 iframe은 `engine_command` 등 엔진 중계 명령을 받지 않는다(`unknown_command`).
-- 워커 → 앱(포트): `ready {version}`, `locked`, `unavailable {reason}`(`version`·`no_shared_worker`·`other_engine`·`load_failed`), `keys`(비밀 없는 목록, 저장소 변경 때마다 모든 포트에 방송), `event`(키·자리·세션·`key_account`), `market`(배처 묶음), `order_result {id, key, outcome, text?, timing?}`, `order_event {event}`, `query_result {id, outcome}`, `done {id}`, `failed {id, code}`.
+- 앱 → 워커(포트): `command {id, command}`(`want_symbols` 1,000개 이하·`set_key_disabled`·`key_in_use_elsewhere`·`key_owner {id, owned}`·`retry_key`·`reconnect`), `order {id, order, tClick?}`, `order_switch {id, signed}`, `order_resolve {id, resolution}`, `query {id, target, query}`, `accumulate {id, action, payload?}`, `public_ip {id}`, `bye`. `add_key`·`place_order`·`remove_key` 등은 `unknown_command`로 거절한다. 금고 iframe은 `engine_command` 등 엔진 중계 명령을 받지 않는다(`unknown_command`).
+- 워커 → 앱(포트): `ready {version}`, `locked`, `unavailable {reason}`(`version`·`no_shared_worker`·`other_engine`·`load_failed`), `keys`(비밀 없는 목록, 저장소 변경 때마다 모든 포트에 방송), `event`(키·자리·세션·`key_account`), `market`(배처 묶음), `order_result {id, key, outcome, text?, timing?}`, `order_event {event}`, `query_result {id, outcome}`, `accumulate_result {id, payload}`, `accumulate_event {event}`, `done {id}`, `failed {id, code}`.
 - 금고 → 앱(창 메시지): `engine_port {version}`(포트 이전), `engine_unavailable {reason}`. 버전 상수는 `ENGINE_VERSION`(`protocol.ts`, 현재 `2`) 하나다. 판이 다르면 포트를 만들지 않고 `engine_unavailable(version)`만 답한다.
 - 배처(`vault/engine/batcher.ts`): 한가할 때 첫 시세 프레임은 타이머 없이 즉시 보낸다. 직전에 보낸 지 `MARKET_COALESCE_MS`(4ms) 안에 온 것만 모아 창 끝에 한 번 보낸다. 같은 종목·거래소의 호가는 마지막 값만 남긴다.
 - 구간 측정 시각 칸: 문서에 `<meta name="tikk-measure" content="on">`이 있을 때만 `engine_hello`에 `measure: true`를 싣는다. 이 포트에 나가는 `market` 메시지에만 `timing {t1, t2, t3}`(소켓 수신·엔진 출력·포트 전송, `performance.timeOrigin + performance.now()`)이 붙고, 앱이 `t4`(포트 수신)·`t5`(스토어 반영)를 붙여 `window.__tikkMeasure.market`에 쌓는다. 주문도 같은 방식으로 `tClick`·`tWorker`·`tAuditStart`·`tAuditEnd`·`tEngineSend`·`tAppResult`를 `window.__tikkMeasure.orders`에 쌓는다. meta가 없으면 시각 칸도 버퍼도 만들지 않는다.
@@ -166,6 +168,8 @@
 | 계좌 조회 요청·결과 짝짓기, 공인 IP 확인(IPv4만, 오류는 null), 조회·IP 명령 모양 | `src/vault/engine/queries.test.ts`, `publicIp.test.ts`, `protocol.test.ts`, `crates/direct-engine/tests/trading.rs`, `e2e/vault-engine-orders.spec.ts` 마지막 시험 |
 | 증권사 카드의 웹 주문 칩, 증권사 안내 두 줄, 이 PC IP 확인(누를 때만 외부 호출, 실패 경고), 한국투자는 IP 칸 없음 | `src/features/key-wizard/*.test.*`, `e2e/key-wizard-broker-picker.spec.ts` |
 | 실행기(http 단계·소켓·단일 타이머)·서비스(키 합집합·잠금·재생)·묶음(한가할 때 즉시·4ms 모으기·마지막 호가)·직통 포트 입구 검증 | `src/vault/engine/*.test.ts`, `src/feed/enginePort.test.ts` |
+| 금고 CSP 두 변형(문서·워커 × 웹·앱) 바이트 대조, 표식 없는 `/app/*` 404, 웹 CSP 루프백 차단 vs 앱 다리 연결 | `src/vault/headers.test.ts`, `scripts/test-deploy-scripts.py`, `e2e/vault.spec.ts` |
+| 한투 다리 운반·`shell_bridge`·`origin: app`·모으기 빈 훅·앱 안 합성 한투 조회·주문 | `src/vault/engine/kisBridge.test.ts`, `src/vault/engine/accumulateHook.test.ts`, `e2e/desktop-kis.spec.ts` |
 
 ## 아직 없는 것
 

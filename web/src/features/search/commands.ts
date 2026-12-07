@@ -72,7 +72,7 @@ const undoLayoutCommand: SearchCommand = {
   },
 };
 
-const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode(), isOperator()).map(({ id, path, label }): SearchCommand => ({
+const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode(), { operator: isOperator() }).map(({ id, path, label }): SearchCommand => ({
   id: `page-${id}`,
   label: `${label} 열기`,
   keywords: `페이지 이동 ${id}`,

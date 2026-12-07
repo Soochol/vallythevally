@@ -1,5 +1,6 @@
 import init, { EngineHandle } from "../../wasm/engine/engine.js";
 import { VaultStore } from "../store";
+import { resolveAccumulateHook, type AccumulateRegistrationModule } from "./accumulateHook";
 import { EngineHost } from "./host";
 import { VAULT_CHANGED_CHANNEL } from "./keys";
 import { HttpOrderAudit } from "./orderAudit";
@@ -39,6 +40,8 @@ function onVaultChange(onSignal: (signal: VaultSignal) => void): () => void {
   return () => channel.close();
 }
 
+const accumulateModules = import.meta.glob<AccumulateRegistrationModule>("../../accumulate-engine/register.ts", { eager: true });
+
 const service = new EngineService({
   now: () => Date.now(),
   epochNow: () => performance.timeOrigin + performance.now(),
@@ -56,14 +59,17 @@ const service = new EngineService({
   checkPublicIp: () => checkPublicIp({ fetch: (url, init) => fetch(url, init), signal: () => AbortSignal.timeout(8_000) }),
   watchTab,
   onVaultChange,
+  accumulate: resolveAccumulateHook(accumulateModules),
   startEngine: async (bytes, endpoints, onEvent, hooks): Promise<RunningEngine> => {
     await init({ module_or_path: bytes });
+    const kisBridge = hooks.kisBridge ?? null;
     const host = new EngineHost(
       {
-        engine: new EngineHandle(Date.now(), ENGINE_RETRY_MS),
+        engine: EngineHandle.withCapabilities(Date.now(), ENGINE_RETRY_MS, kisBridge !== null),
         endpoints,
+        kisBridge,
         fetch: (url, request) => fetch(url, { ...request, credentials: "omit", referrerPolicy: "no-referrer" }),
-        openSocket: (url) => new WebSocket(url),
+        openSocket: (url, protocols) => (protocols && protocols.length > 0 ? new WebSocket(url, [...protocols]) : new WebSocket(url)),
         now: () => Date.now(),
         setTimer: (run, ms) => setTimeout(run, ms),
         clearTimer: (handle) => clearTimeout(handle as number),

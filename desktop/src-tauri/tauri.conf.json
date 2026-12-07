@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "vally",
+  "productName": "tikk",
   "version": "0.1.0",
-  "identifier": "com.vallythevally.desktop",
+  "identifier": "trading.tikk.desktop",
   "build": {
     "frontendDist": "../ui"
   },
@@ -11,10 +11,11 @@
     "windows": [
       {
         "label": "main",
-        "title": "vally",
+        "title": "tikk",
         "width": 1440,
         "height": 900,
-        "zoomHotkeysEnabled": true
+        "zoomHotkeysEnabled": true,
+        "create": false
       }
     ],
     "security": {

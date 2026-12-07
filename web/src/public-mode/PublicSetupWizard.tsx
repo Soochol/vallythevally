@@ -37,7 +37,7 @@ import { enabledBrokers } from "../vault-client/brokers";
 import { VaultClient } from "../vault-client/client";
 import { readVaultLocation, type VaultLocation } from "../vault-client/config";
 import { fetchGatewayEgress, readGatewayHttpOrigin } from "../vault-client/egress";
-import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
+import { isBrokerAppOnlyHere, isDesktopApp } from "../shell";
 import { readDirectEnabled } from "../feed/direct/config";
 import { installedDirectControls } from "../feed/direct/controls";
 import { GatewayOrderSwitch } from "../vault-client/GatewayOrderSwitch";
@@ -684,9 +684,11 @@ function PublicVaultWizard({
                   <strong className="text-m font-semibold text-text">연결했습니다</strong>
                   <p className="text-s text-text-2">
                     {directMode
-                      ? BROKER_PROFILE[activeBroker].placement.web === "app_only"
+                      ? isBrokerAppOnlyHere(activeBroker)
                         ? "키를 저장했습니다. 주문은 데스크톱 앱에서 진행합니다."
-                        : "이 브라우저에서 증권사 토큰과 연결을 확인했습니다."
+                        : isDesktopApp()
+                          ? "이 앱에서 증권사 토큰과 연결을 확인했습니다."
+                          : "이 브라우저에서 증권사 토큰과 연결을 확인했습니다."
                       : "주문 서버가 토큰을 받아 금고에 돌려주었습니다. 다음 연결은 발급을 건너뜁니다."}
                   </p>
                 </div>

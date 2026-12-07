@@ -1788,6 +1788,9 @@ pub struct SymbolInfo {
     pub market: Market,
     /// NXT를 고를 수 있는가. 지수는 false.
     pub nxt_enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub trading_halted: Option<bool>,
 }
 
 impl From<&domain::SymbolInfo> for SymbolInfo {
@@ -1798,6 +1801,7 @@ impl From<&domain::SymbolInfo> for SymbolInfo {
             kind: s.kind.into(),
             market: s.market.into(),
             nxt_enabled: s.nxt_enabled,
+            trading_halted: None,
         }
     }
 }
@@ -4919,7 +4923,7 @@ mod tests {
             serde_json::to_value(&err).unwrap(),
             json!({"error": {"code": "kiwoom_unavailable", "message": "m", "reason": "rate_limited", "retryAt": 1_794_182_430, "manualActionRequired": false}})
         );
-        let info = SymbolInfo { code: SymbolCode("005935".into()), name: "삼성전자우".into(), kind: SymbolKind::Preferred, market: Market::Kospi, nxt_enabled: false };
+        let info = SymbolInfo { code: SymbolCode("005935".into()), name: "삼성전자우".into(), kind: SymbolKind::Preferred, market: Market::Kospi, nxt_enabled: false, trading_halted: None };
         assert_eq!(
             serde_json::to_value(&info).unwrap(),
             json!({"code": "005935", "name": "삼성전자우", "kind": "preferred", "market": "kospi", "nxtEnabled": false})
