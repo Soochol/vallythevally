@@ -5,6 +5,7 @@ use std::num::NonZeroU32;
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
+use server::collected_store::warm;
 
 use super::complete::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, read_complete_json};
 use super::raw_files::RawFiles;
@@ -241,7 +242,8 @@ pub fn first_complete_day(data_dir: &Path) -> io::Result<Option<u32>> {
 
 pub fn raw_days_without_complete(data_dir: &Path, before: u32) -> io::Result<Vec<u32>> {
     let raw_days = date_folders(&data_dir.join(RAW_FOLDER))?;
-    Ok(raw_days.into_iter().filter(|date| *date < before && !store_dir(data_dir, *date).join(COMPLETE_FILE_NAME).is_file()).collect())
+    let sealed = |date: u32| warm::day_dir(data_dir, &date.to_string()).join(COMPLETE_FILE_NAME).is_file();
+    Ok(raw_days.into_iter().filter(|date| *date < before && !sealed(*date)).collect())
 }
 
 fn raw_state(data_dir: &Path, date: u32, recorded: Option<RawFiles>) -> RawState {

@@ -58,7 +58,7 @@ pub(super) fn read_live_day(shared: &Path, stock: StockCode, date: KstDate, date
 
 pub(super) fn live_days(data_dir: &Path, shared_dir: &Path, stock_code: &str) -> Result<Vec<String>, String> {
     let mut days = live_quote_days_for_stock(shared_dir, stock_code).map_err(|e| format!("장중 분 호가 날짜 목록을 읽지 못했습니다: {e}"))?;
-    days.retain(|date| !data_dir.join("store").join(date).join("complete.json").is_file());
+    days.retain(|date| !crate::collected_store::warm::day_dir(data_dir, date).join("complete.json").is_file());
     Ok(days)
 }
 

@@ -15,9 +15,11 @@ store/<YYYYMMDD>/            정리가 끝난 날. 앱이 읽는다.
   manifest.json             봉인일 목록(아래 "manifest.json")
 store/<YYYYMMDD>.old-<시각>/ 다시 정리하는 중 잠깐 있는 옛 폴더. 앱은 읽지 않는다.
 store/prune.log.jsonl        원문 지우기 기록(아래 "원문 지우기")
+store/warm.json              보관 뿌리 표지(아래 "보관 뿌리 표지")
 ```
 
-- 앱은 `store/<YYYYMMDD>/` 가운데 `complete.json`이 있는 날짜만 읽는다. `.tmp`와 `.old-<시각>` 폴더는 읽지 않는다.
+- 앱은 `store/<YYYYMMDD>/` 가운데 `complete.json`이 있는 날짜만 읽는다. `.tmp`, `.old-<시각>`, `.moved-<시각>` 폴더는 읽지 않는다.
+- 로컬에 없는 날짜는 보관 뿌리에서 읽는다([봉인일 보관 뿌리](collector-warm.md)).
 - `<타입>`은 키움 실시간 타입 코드다. 대소문자를 구분한다. 받는 열한 가지는 `0B`·`0D`·`0w`·`0F`·`1h`·`0H`·`0E`·`0g`·`0J`·`0U`·`0s`다. 그날 행이 없는 타입은 폴더가 없다.
 - `<버킷 번호>`는 세 자리 0 채움 정수다. 종목 하나의 행은 한 타입에서 파일 하나에만 있다. 행이 없는 버킷은 파일이 없다. 타입 폴더의 `*.parquet`를 모두 읽으면 그 타입의 전부다.
 - 버킷은 `symbol`의 UTF-8 바이트에 FNV-1a 64비트(오프셋 `0xcbf29ce484222325`, 소수 `0x100000001b3`)를 적용한 값을 버킷 수로 나눈 나머지다. 기본 버킷 수는 64다. 종목 하나의 파일만 읽으려면 이 규칙으로 번호를 구한다. 예를 들어 `005930_AL`은 64개일 때 56번이다.
@@ -164,6 +166,10 @@ store/prune.log.jsonl        원문 지우기 기록(아래 "원문 지우기")
 - `collector warm manifest [--data <폴더>] [--date YYYYMMDD]`는 목록이 없는 봉인일의 목록을 채운다. `complete.json`의 `verify.passed`가 `true`이고 `verify.json`의 `files`가 적은 Parquet 파일·크기가 지금 폴더와 같은 날만 쓴다. 이미 있는 목록은 다시 쓰지 않는다.
 - `collector warm verify [--data <폴더>] [--date YYYYMMDD]`는 봉인일을 목록과 대조한다. 목록이 없거나 다른 날이 하나라도 있으면 종료 코드 1이다.
 - 목록을 쓴 뒤 `finalize --verify-only`가 다른 내용의 `verify.json`을 쓰면 대조에 실패한다. 그날을 다시 정리하면 목록도 새로 쓴다.
+
+## 보관 뿌리 표지
+
+`store/warm.json`은 `{"format_version":1,"root":"<보관 뿌리 절대 경로>"}`다. 옮기기 명령이 표식 파일을 확인한 뒤, 첫 로컬 폴더를 지우기 전에 쓴다. 없거나 해석할 수 없으면 읽는 쪽은 로컬만 본다. 보관 뿌리의 날짜 폴더는 `<root>/store/<YYYYMMDD>/`이고 안의 구조는 로컬과 같다.
 
 ## 열 표
 

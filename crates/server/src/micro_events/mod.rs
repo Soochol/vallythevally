@@ -154,7 +154,7 @@ fn compute_and_cache_store_day(
     let Some(coverage) = index.stocks.get(stock_str) else {
         return Ok(None);
     };
-    let day_dir = dir.join("store").join(date_str);
+    let day_dir = crate::collected_store::warm::day_dir(dir, date_str);
     let events = Arc::new(compute_store_day(&service.store, &day_dir, date, stock_str, index.buckets, &coverage.gaps)?);
     service.cache.lock().expect("micro events cache").insert(cache_key.clone(), stamp, Arc::clone(&events));
     Ok(Some(events))

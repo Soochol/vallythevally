@@ -633,7 +633,7 @@ fn raw_store_day_exists(hoga_dir: Option<&Path>, date_str: &str) -> Result<bool,
     let Some(dir) = hoga_dir else {
         return Ok(false);
     };
-    dir_exists(&dir.join("store").join(date_str))
+    dir_exists(&collected_store::warm::day_dir(dir, date_str))
 }
 
 fn scan_closed_day_files(

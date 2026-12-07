@@ -920,28 +920,10 @@ fn normalize_al_stock_code(raw: &str) -> Option<String> {
 }
 
 fn read_store_day_stamps(hoga_dir: &Path) -> Result<Vec<(String, Option<FileStamp>)>, String> {
-    let store_dir = hoga_dir.join("store");
-    let entries = match std::fs::read_dir(&store_dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(e) => return Err(format!("{}를 읽을 수 없습니다: {e}", store_dir.display())),
-    };
-    let mut dates = Vec::new();
-    for entry in entries {
-        let entry = entry.map_err(|e| format!("{} 항목을 읽을 수 없습니다: {e}", store_dir.display()))?;
-        let Ok(name) = entry.file_name().into_string() else { continue };
-        if KstDate::parse_yyyymmdd(&name).is_none() {
-            continue;
-        }
-        if entry.file_type().is_ok_and(|ft| ft.is_dir()) {
-            dates.push(name);
-        }
-    }
-    dates.sort_unstable_by(|a, b| b.cmp(a));
-    dates.truncate(MAX_STORE_DAY_FOLDERS);
-    dates.reverse();
-    let mut stamps = Vec::with_capacity(dates.len());
-    for date in dates {
+    let days = crate::collected_store::warm::day_names(hoga_dir).map_err(|e| format!("{}의 저장소를 읽을 수 없습니다: {e}", hoga_dir.display()))?;
+    let older = days.len().saturating_sub(MAX_STORE_DAY_FOLDERS);
+    let mut stamps = Vec::new();
+    for date in days.into_iter().skip(older) {
         let stamp = read_stamp(hoga_dir, &date)?;
         stamps.push((date, stamp));
     }
@@ -1086,7 +1068,7 @@ fn scan_closed_day_snapshot(
     let DayIndexState::Ready(index) = state else {
         return Ok(None);
     };
-    let day_dir = hoga_dir.join("store").join(date_str);
+    let day_dir = crate::collected_store::warm::day_dir(hoga_dir, date_str);
     let expected_files = list_parquet_files(&day_dir.join("0H"))?;
     if expected_files.is_empty() {
         return Ok(Some(Vec::new()));

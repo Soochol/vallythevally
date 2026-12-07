@@ -712,7 +712,7 @@ fn load_or_cached_previous_close(replay: &BookReplay, lookup: &DayLookup<'_>) ->
         let (stamp, state) = replay.store.load_day_index(hoga_dir, lookup.date_str)?;
         match state {
             DayIndexState::Ready(index) if index.stocks.contains_key(lookup.stock.as_str()) => {
-                let day_dir = hoga_dir.join("store").join(lookup.date_str);
+                let day_dir = crate::collected_store::warm::day_dir(hoga_dir, lookup.date_str);
                 let conn = replay.store.connect()?;
                 let previous_close = reference::read_store_previous_close(&conn, &day_dir, lookup.date, lookup.stock.as_str(), index.buckets)?;
                 if let Some(stamp) = stamp {
@@ -801,7 +801,7 @@ fn load_or_cached_meta(
             DayIndexState::UnsupportedVersion => {}
             DayIndexState::Ready(index) => match index.stocks.get(stock.as_str()) {
                 Some(coverage) => {
-                    let day_dir = hoga_dir.join("store").join(date_str);
+                    let day_dir = crate::collected_store::warm::day_dir(hoga_dir, date_str);
                     let response = span::read_day_meta(&replay.store, &day_dir, date, date_str, stock, index.buckets, coverage)?;
                     let shared = Arc::new(response);
                     if let Some(stamp) = stamp {
@@ -866,7 +866,7 @@ fn load_or_cached_span(replay: &BookReplay, lookup: SpanLookup<'_>) -> Result<Op
             DayIndexState::UnsupportedVersion => {}
             DayIndexState::Ready(index) => {
                 if let Some(coverage) = index.stocks.get(lookup.stock.as_str()) {
-                    let day_dir = hoga_dir.join("store").join(lookup.date_str);
+                    let day_dir = crate::collected_store::warm::day_dir(hoga_dir, lookup.date_str);
                     let span_data = span::read_span(
                         &replay.store,
                         &day_dir,
@@ -921,7 +921,7 @@ fn load_day(replay: &BookReplay, lookup: &DayLookup<'_>) -> Result<(Option<FileS
             DayIndexState::UnsupportedVersion => {}
             DayIndexState::Ready(index) => match index.stocks.get(lookup.stock.as_str()) {
                 Some(coverage) => {
-                    let day_dir = hoga_dir.join("store").join(lookup.date_str);
+                    let day_dir = crate::collected_store::warm::day_dir(hoga_dir, lookup.date_str);
                     let data = store::read_day_data(&replay.store, &day_dir, lookup.date, lookup.stock.as_str(), index.buckets, coverage)?;
                     return Ok((
                         stamp,

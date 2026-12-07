@@ -1,0 +1,14 @@
+[Unit]
+Description=Vally 봉인일 보관 뿌리 이동 (collector warm move)
+
+[Service]
+Type=oneshot
+Environment=VALLY_WARM_DIR=
+Environment=RUST_LOG=info
+EnvironmentFile=-%h/.config/vally/warm.env
+WorkingDirectory=%h
+Nice=10
+IOSchedulingClass=idle
+ExecStart=-%h/.local/bin/collector warm manifest --data %h/vally-data/hoga
+ExecStart=%h/.local/bin/collector warm move --data %h/vally-data/hoga
+ExecStopPost=/bin/sh -c 'test "$SERVICE_RESULT" = success || exec %h/.local/bin/vally-collector-alert-telegram "[P2 주의] vally-warm-move 실패 | 봉인일을 보관 뿌리로 옮기지 못했습니다 | 조치: journalctl --user -u vally-warm-move -n 50"'

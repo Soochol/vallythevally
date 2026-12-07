@@ -1,12 +1,22 @@
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+
+use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in, warm_root};
 
 use crate::args::{ArgSpec, Arguments};
 use crate::finalize::{ManifestOutcome, check_manifest, fill_manifest, list_complete_days, require_sealed, store_dir};
 
-const USAGE: &str = "사용법: collector warm <manifest|verify> [--data <폴더>] [--date YYYYMMDD]";
+mod mover;
+
+pub use mover::{DEFAULT_KEEP_DAYS, MoveReport, move_sealed_days};
+
+pub const WARM_DIR_VARIABLE: &str = "VALLY_WARM_DIR";
+
+const USAGE: &str = "사용법: collector warm <manifest|verify> [--data <폴더>] [--date YYYYMMDD]\n       collector warm move [--data <폴더>] [--warm <보관 뿌리>] [--keep-days N]";
 
 const SPEC: ArgSpec = ArgSpec { value_options: &["date"], flag_options: &[] };
+const MOVE_SPEC: ArgSpec = ArgSpec { value_options: &["warm", "keep-days"], flag_options: &[] };
 
 #[derive(Debug, Clone, Copy)]
 enum Action {
@@ -21,6 +31,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let action = match action.as_str() {
+        "move" => return run_move(rest),
         "manifest" => Action::Manifest,
         "verify" => Action::Verify,
         unknown => {
@@ -44,7 +55,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
                 return ExitCode::from(2);
             }
         },
-        None => match list_complete_days(&data_dir) {
+        None => match listed_days(&data_dir, action) {
             Ok(dates) => dates,
             Err(error) => {
                 eprintln!("warm: 봉인일을 셀 수 없습니다: {error}");
@@ -56,6 +67,60 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
         Action::Manifest => fill_manifests(&data_dir, &dates),
         Action::Verify => verify_days(&data_dir, &dates),
     }
+}
+
+fn run_move(raw_arguments: &[String]) -> ExitCode {
+    let arguments = match Arguments::parse(raw_arguments, &MOVE_SPEC) {
+        Ok(arguments) => arguments,
+        Err(error) => {
+            eprintln!("warm: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    let keep_days = match arguments.value("keep-days").map(str::parse::<usize>) {
+        None => DEFAULT_KEEP_DAYS,
+        Some(Ok(days)) if days > 0 => days,
+        Some(_) => {
+            eprintln!("warm: --keep-days는 1 이상의 정수여야 합니다");
+            return ExitCode::from(2);
+        }
+    };
+    let configured = arguments.value("warm").map(PathBuf::from).or_else(|| std::env::var_os(WARM_DIR_VARIABLE).map(PathBuf::from));
+    let Some(warm) = configured.filter(|path| !path.as_os_str().is_empty()) else {
+        println!("warm: 보관 뿌리({WARM_DIR_VARIABLE})가 비어 있어 아무것도 옮기지 않습니다");
+        return ExitCode::SUCCESS;
+    };
+    match move_sealed_days(&arguments.data_dir(), &warm, keep_days) {
+        Ok(report) => {
+            for (date, detail) in &report.failed {
+                eprintln!("warm: {date} 옮기지 못했습니다: {detail}");
+            }
+            println!("warm: {}일 옮김, {}일 남은 삭제 마저 함, {}일 실패", report.moved.len(), report.cleaned.len(), report.failed.len());
+            exit_of(report.failed.len())
+        }
+        Err(error) => {
+            eprintln!("warm: 옮길 수 없습니다: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn listed_days(data_dir: &Path, action: Action) -> std::io::Result<Vec<u32>> {
+    let mut days: BTreeSet<u32> = list_complete_days(data_dir)?.into_iter().collect();
+    if let (Action::Verify, Some(warm)) = (action, warm_root(data_dir)) {
+        if !warm.join(WARM_ROOT_MARK_FILE_NAME).is_file() {
+            return Err(std::io::Error::other(format!("보관 뿌리 {}에 닿지 않아 옮긴 날을 셀 수 없습니다", warm.display())));
+        }
+        days.extend(days_in(&warm)?.iter().filter_map(|day| day.parse::<u32>().ok()));
+    }
+    Ok(days.into_iter().collect())
+}
+
+fn root_holding(data_dir: &Path, date: u32) -> PathBuf {
+    if store_dir(data_dir, date).is_dir() {
+        return data_dir.to_path_buf();
+    }
+    warm_root(data_dir).filter(|warm| store_dir(warm, date).is_dir()).unwrap_or_else(|| data_dir.to_path_buf())
 }
 
 fn parse_date(text: &str) -> Option<u32> {
@@ -85,7 +150,8 @@ fn fill_manifests(data_dir: &Path, dates: &[u32]) -> ExitCode {
 fn verify_days(data_dir: &Path, dates: &[u32]) -> ExitCode {
     let (mut passed, mut failed) = (0usize, 0usize);
     for &date in dates {
-        match require_sealed(data_dir, date).and_then(|()| check_manifest(&store_dir(data_dir, date), date)) {
+        let root = root_holding(data_dir, date);
+        match require_sealed(&root, date).and_then(|()| check_manifest(&store_dir(&root, date), date)) {
             Ok(differences) if differences.is_empty() => passed += 1,
             Ok(differences) => {
                 for difference in &differences {
