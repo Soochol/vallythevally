@@ -16,6 +16,8 @@ store/<YYYYMMDD>/            정리가 끝난 날. 앱이 읽는다.
 store/<YYYYMMDD>.old-<시각>/ 다시 정리하는 중 잠깐 있는 옛 폴더. 앱은 읽지 않는다.
 store/prune.log.jsonl        원문 지우기 기록(아래 "원문 지우기")
 store/warm.json              보관 뿌리 표지(아래 "보관 뿌리 표지")
+store/uploads/<YYYYMMDD>.json R2 올림 기록(아래 "R2 객체와 올림 기록")
+store/placement/.lock        옮기기와 올리기가 같은 날을 동시에 다루지 않게 하는 잠금
 ```
 
 - 앱은 `store/<YYYYMMDD>/` 가운데 `complete.json`이 있는 날짜만 읽는다. `.tmp`, `.old-<시각>`, `.moved-<시각>` 폴더는 읽지 않는다.
@@ -170,6 +172,12 @@ store/warm.json              보관 뿌리 표지(아래 "보관 뿌리 표지")
 ## 보관 뿌리 표지
 
 `store/warm.json`은 `{"format_version":1,"root":"<보관 뿌리 절대 경로>"}`다. 옮기기 명령이 표식 파일을 확인한 뒤, 첫 로컬 폴더를 지우기 전에 쓴다. 없거나 해석할 수 없으면 읽는 쪽은 로컬만 본다. 보관 뿌리의 날짜 폴더는 `<root>/store/<YYYYMMDD>/`이고 안의 구조는 로컬과 같다.
+
+## R2 객체와 올림 기록
+
+R2 객체 열쇠는 `store/v1/<YYYYMMDD>/<날짜 폴더 안의 상대 경로>`다. `manifest.json`과 그 목록의 모든 파일이 올라간다. `manifest.json`은 마지막에 올라가므로 이 객체가 있는 날짜만 온전하다.
+
+`store/uploads/<YYYYMMDD>.json`은 대조까지 끝난 날의 기록 `{"format_version":1,"date":…,"destination":…,"manifest_sha256":…,"files":…,"bytes":…}`다. `destination`은 endpoint와 bucket을 이은 글자의 sha256이다. 로컬 `manifest.json`의 sha256이 `manifest_sha256`과 다르면 아직 올리지 않은 것으로 본다.
 
 ## 열 표
 

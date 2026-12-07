@@ -6,17 +6,25 @@ use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in, warm_root
 
 use crate::args::{ArgSpec, Arguments};
 use crate::finalize::{ManifestOutcome, check_manifest, fill_manifest, list_complete_days, require_sealed, store_dir};
+use crate::fs_util::ArchiveLock;
 
 mod mover;
+mod r2;
+mod upload;
 
 pub use mover::{DEFAULT_KEEP_DAYS, MoveReport, move_sealed_days};
+pub use r2::{ObjectDigest, R2Bucket};
+pub use upload::{UploadReport, upload_sealed_days};
 
 pub const WARM_DIR_VARIABLE: &str = "VALLY_WARM_DIR";
+pub const R2_CONFIG_VARIABLE: &str = "VALLY_WARM_R2_CONFIG";
+const PLACEMENT_LOCK_FOLDER: &str = "placement";
 
-const USAGE: &str = "사용법: collector warm <manifest|verify> [--data <폴더>] [--date YYYYMMDD]\n       collector warm move [--data <폴더>] [--warm <보관 뿌리>] [--keep-days N]";
+const USAGE: &str = "사용법: collector warm <manifest|verify> [--data <폴더>] [--date YYYYMMDD]\n       collector warm move [--data <폴더>] [--warm <보관 뿌리>] [--keep-days N]\n       collector warm upload [--data <폴더>] [--config <R2 설정 파일>] [--date YYYYMMDD]";
 
 const SPEC: ArgSpec = ArgSpec { value_options: &["date"], flag_options: &[] };
 const MOVE_SPEC: ArgSpec = ArgSpec { value_options: &["warm", "keep-days"], flag_options: &[] };
+const UPLOAD_SPEC: ArgSpec = ArgSpec { value_options: &["config", "date"], flag_options: &[] };
 
 #[derive(Debug, Clone, Copy)]
 enum Action {
@@ -32,6 +40,7 @@ pub fn run(raw_arguments: &[String]) -> ExitCode {
     };
     let action = match action.as_str() {
         "move" => return run_move(rest),
+        "upload" => return run_upload(rest),
         "manifest" => Action::Manifest,
         "verify" => Action::Verify,
         unknown => {
@@ -100,6 +109,60 @@ fn run_move(raw_arguments: &[String]) -> ExitCode {
         }
         Err(error) => {
             eprintln!("warm: 옮길 수 없습니다: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn hold_day_placement(data_dir: &Path) -> std::io::Result<ArchiveLock> {
+    ArchiveLock::acquire(&data_dir.join("store").join(PLACEMENT_LOCK_FOLDER))
+}
+
+fn run_upload(raw_arguments: &[String]) -> ExitCode {
+    let arguments = match Arguments::parse(raw_arguments, &UPLOAD_SPEC) {
+        Ok(arguments) => arguments,
+        Err(error) => {
+            eprintln!("warm: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    let only = match arguments.value("date").map(|text| parse_date(text).ok_or(text)) {
+        None => None,
+        Some(Ok(date)) => Some(date),
+        Some(Err(text)) => {
+            eprintln!("warm: 날짜는 유효한 YYYYMMDD여야 합니다: {text:?}");
+            return ExitCode::from(2);
+        }
+    };
+    let configured = arguments.value("config").map(PathBuf::from).or_else(|| std::env::var_os(R2_CONFIG_VARIABLE).map(PathBuf::from));
+    let bucket = match configured.filter(|path| !path.as_os_str().is_empty()).map(|path| R2Bucket::load(&path)).transpose() {
+        Ok(bucket) => bucket.flatten(),
+        Err(error) => {
+            eprintln!("warm: R2 설정을 읽을 수 없습니다: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let Some(bucket) = bucket else {
+        println!("warm: R2 설정({R2_CONFIG_VARIABLE})이 없어 아무것도 올리지 않습니다");
+        return ExitCode::SUCCESS;
+    };
+    let outcome = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .and_then(|runtime| runtime.block_on(upload_sealed_days(&arguments.data_dir(), &bucket, only)));
+    match outcome {
+        Ok(report) => {
+            for (date, detail) in &report.failed {
+                eprintln!("warm: {date} 올리지 못했습니다: {detail}");
+            }
+            if let Some(warm) = &report.unreachable_warm_root {
+                eprintln!("warm: 보관 뿌리 {}에 닿지 않아 옮긴 날은 올리지 못했습니다", warm.display());
+            }
+            println!("warm: {}일 올림, {}일 실패", report.uploaded.len(), report.failed.len());
+            exit_of(report.failed.len() + usize::from(report.unreachable_warm_root.is_some()))
+        }
+        Err(error) => {
+            eprintln!("warm: 올릴 수 없습니다: {error}");
             ExitCode::FAILURE
         }
     }

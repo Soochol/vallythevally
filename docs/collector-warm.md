@@ -1,4 +1,4 @@
-# 봉인일 보관 뿌리
+# 봉인일 보관 뿌리와 R2
 
 오래된 봉인일의 원본(`store/<YYYYMMDD>/`)을 SSD에서 다른 디스크(HDD)의 보관 뿌리로 옮긴다. 봉인일은 바뀌지 않으므로 읽는 쪽은 어느 디스크에 있는지만 다르다. 목록(`manifest.json`) 형식은 [수집 저장소 형식](collector-store-format.md)에 있다.
 
@@ -43,6 +43,41 @@ collector warm verify --data <데이터 폴더>
 4. 처음에는 `systemctl --user start vally-warm-move.service`로 돌려 `journalctl --user -u vally-warm-move`와 `warm verify`를 본다.
 
 타이머는 매일 02:30(KST)에 목록 채우기와 옮기기를 돌리고 실패하면 텔레그램으로 알린다. 보관 뿌리가 마운트되지 않은 날도 여기서 알림이 온다. 끄려면 타이머를 끈다. 이미 옮긴 날은 `warm.json`이 있는 동안 계속 읽힌다.
+
+## R2에 올리기
+
+집 밖 한 벌이다. 봉인일의 파일을 Cloudflare R2에 `store/v1/<날짜>/<로컬과 같은 경로>`로 올린다. 올리기는 SSD의 날을 지우거나 옮기지 않는다.
+
+```sh
+collector warm upload --data <데이터 폴더> [--config <R2 설정 파일>] [--date YYYYMMDD]
+```
+
+설정은 `--config`나 `VALLY_WARM_R2_CONFIG`가 가리키는 파일 한 개다. 권한이 600이 아니면 거절한다. 파일이 없으면 아무것도 하지 않고 성공으로 끝난다. 값은 저장소·보고·로그에 남기지 않는다.
+
+```
+endpoint=https://<R2 계정 ID>.r2.cloudflarestorage.com
+bucket=<버킷 이름>
+access_key_id=<토큰 ID>
+secret_access_key=<토큰 비밀>
+```
+
+- 올림 기록(`store/uploads/<날짜>.json`)이 없는 봉인일을 새 날부터 올린다. 옛 날짜를 채우는 중에 새로 봉인된 날은 다음 차례가 된다. 보관 뿌리로 옮긴 날은 거기서 읽어 올린다. 올리는 중인 날은 올리기가 끝날 때까지 옮기지 않고 기다린다.
+- 하루의 순서: 폴더 전체를 목록과 대조(다르면 아무것도 보내지 않음) → 파일마다 `If-None-Match: *`로 올리고 다시 내려받아 크기·sha256 대조 → `manifest.json`을 마지막에 올려 대조 → 올림 기록. R2에 `manifest.json`이 있는 날은 목록의 파일이 모두 대조를 통과한 날이다.
+- 덮어쓰지 않는다. 이미 있는 객체(412, 버킷 잠금이면 409)는 내려받아 대조하고 같으면 넘어간다. 다르면 그날은 실패다. 멈춘 뒤 다시 돌리면 이어서 끝난다.
+- 같은 날짜를 다시 `finalize`해 내용이 바뀌었고 R2에 `manifest.json`이 있으면 아무것도 더하지 않고 실패한다. 어느 쪽이 맞는지는 사람이 정한다.
+- 전송 오류·429·5xx는 세 번까지 다시 한다. 그 밖의 거절은 바로 실패한다. 한 날이 실패해도 다른 날은 계속하고 종료 코드 1이다.
+- `--date`는 올림 기록이 있어도 그날을 다시 대조하고 없는 객체를 채운다.
+- 올림 기록은 endpoint와 bucket에 묶인다. 설정을 다른 버킷으로 바꾸면 모든 날을 다시 올린다.
+
+### R2 준비와 타이머
+
+1. 원본 전용 버킷(Standard, 위치 힌트 `apac`)과 그 버킷에만 읽고 쓰는 API 토큰을 만든다. 계정 DB 백업용 버킷·토큰과 따로 둔다.
+2. **처음에는 잠금이 없는 시험 버킷으로** `--date` 하루를 올려 보고 `journalctl`과 버킷의 객체를 본다. 잠금을 건 버킷에 잘못 올린 객체는 보존 기간 동안 지우지도 덮어쓰지도 못한다.
+3. 원본 버킷에 `store/v1/` 접두사 보존 2년의 버킷 잠금을 걸고 설정 파일(`~/.config/vally/warm-r2`, 600)을 쓴다.
+4. [`vally-warm-upload.service`](../deploy/systemd/vally-warm-upload.service)와 [`vally-warm-upload.timer`](../deploy/systemd/vally-warm-upload.timer)를 `~/.config/systemd/user/`에 복사하고 `systemctl --user daemon-reload`.
+5. 쌓인 날은 장외 밤에 `systemctl --user start vally-warm-upload.service`로 한 번 올린다. 하루치를 올리고 다시 내려받아 대조하므로 회선을 올린 양만큼 더 쓴다. 끝난 뒤 `systemctl --user enable --now vally-warm-upload.timer`.
+
+타이머는 10분마다 돈다. 새 날이 없으면 요청을 보내지 않는다. 실패하면 텔레그램으로 한 번 알리고, 성공한 실행이 있기 전까지 다시 알리지 않는다.
 
 ## 옮긴 날에 하지 않는 일
 

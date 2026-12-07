@@ -6,6 +6,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use server::collected_store::manifest::{DayManifest, MANIFEST_FILE_NAME, day_files};
 use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in, pointer_bytes, pointer_path, warm_root};
 
+use super::hold_day_placement;
 use crate::finalize::{check_manifest, list_complete_days, require_sealed, store_dir};
 use crate::fs_util::{ArchiveLock, remove_path_if_exists, sync_dir, sync_tree, write_atomically};
 
@@ -87,7 +88,7 @@ pub fn move_sealed_days(data_dir: &Path, warm: &Path, keep_days: usize) -> io::R
     let local_days = list_complete_days(data_dir)?;
     let older = local_days.len().saturating_sub(keep_days);
     for &date in &local_days[..older] {
-        match move_day(data_dir, &root, date) {
+        match hold_day_placement(data_dir).and_then(|_placement| move_day(data_dir, &root, date)) {
             Ok(()) => report.moved.push(date),
             Err(error) => report.failed.push((date, error.to_string())),
         }
