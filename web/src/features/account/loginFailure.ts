@@ -1,10 +1,16 @@
 const CANCELLED = "로그인을 취소했습니다";
 
+export const SIGNUP_PAUSED_TEXT = "지금은 새 가입을 잠시 받지 않습니다. 이미 가입한 계정은 그대로 로그인할 수 있습니다.";
+export const ACCOUNT_LIMIT_TEXT = "가입 인원이 가득 찼습니다. 자리가 나면 다시 열립니다.";
+export const RATE_LIMITED_TEXT = "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.";
+
 const TEXT: Record<string, string> = {
   state: "이 브라우저에서 시작한 로그인이 아니어서 받지 않았습니다. 다시 로그인하세요",
   cancelled: CANCELLED,
   access_denied: CANCELLED,
-  account_limit: "새 계정을 더 받지 않습니다. 이미 만든 계정으로는 로그인할 수 있습니다",
+  account_limit: ACCOUNT_LIMIT_TEXT,
+  signup_paused: SIGNUP_PAUSED_TEXT,
+  rate_limited: RATE_LIMITED_TEXT,
   blocked: "이 계정은 쓸 수 없습니다",
   idp_failed: "Google 또는 네이버가 로그인을 마치지 못했습니다. 잠시 뒤 다시 시도하세요",
   bad_request: "로그인 응답이 올바르지 않았습니다. 다시 시도하세요",
