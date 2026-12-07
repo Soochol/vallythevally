@@ -119,7 +119,7 @@ export function ExpectedChart({
 }: ExpectedChartProps) {
   const series = session.expectedSeries;
   const w = Math.max(160, Math.round(widthPx));
-  const h = Math.max(36, Math.round(heightPx));
+  const h = Math.max(16, Math.round(heightPx));
 
   if (series.length === 0) {
     return (
@@ -131,10 +131,10 @@ export function ExpectedChart({
 
   const padL = 4;
   const padR = w < 220 ? 38 : 48;
-  const padT = 6;
-  const padB = showAxis ? 14 : 4;
+  const padT = h < 32 ? 2 : 6;
+  const padB = showAxis ? 14 : h < 32 ? 2 : 4;
   const innerW = Math.max(40, w - padL - padR);
-  const innerH = Math.max(20, h - padT - padB);
+  const innerH = Math.max(8, h - padT - padB);
   const priceAreaH = innerH * 0.7;
   const barAreaH = innerH * 0.28;
   const yBase = padT + innerH;

@@ -88,13 +88,6 @@ export function readPersistedPhoneStockState(): PersistedPhoneStockState {
   return { symbol, period, lastMinute, chartSettings, priceAlerts };
 }
 
-function persistStockSettings(state: PersistedStockSettings): void {
-  patchPhoneStateRecord({
-    chartSettings: state.chartSettings,
-    priceAlerts: state.priceAlerts,
-  });
-}
-
 export function nextChartHeightTier(current: ChartHeightTier, direction: "up" | "down"): ChartHeightTier {
   const index = CHART_HEIGHT_TIERS.indexOf(current);
   const delta = direction === "up" ? -1 : 1;
@@ -155,12 +148,12 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
 
   setScale: (scale) => {
     set((state) => ({ chartSettings: { ...state.chartSettings, scale } }));
-    persistStockSettings(get());
+    patchPhoneStateRecord({ chartSettings: get().chartSettings });
   },
 
   setStyle: (style) => {
     set((state) => ({ chartSettings: { ...state.chartSettings, style } }));
-    persistStockSettings(get());
+    patchPhoneStateRecord({ chartSettings: get().chartSettings });
   },
 
   toggleMaPeriod: (maPeriod) => {
@@ -195,7 +188,7 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
         },
       };
     });
-    persistStockSettings(get());
+    patchPhoneStateRecord({ chartSettings: get().chartSettings });
   },
 
   toggleIndicatorKind: (kind) => {
@@ -231,7 +224,7 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
         },
       };
     });
-    persistStockSettings(get());
+    patchPhoneStateRecord({ chartSettings: get().chartSettings });
   },
 
   removeIndicator: (id) => {
@@ -242,7 +235,7 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
       );
       return { chartSettings: { ...state.chartSettings, indicators: remaining, panels } };
     });
-    persistStockSettings(get());
+    patchPhoneStateRecord({ chartSettings: get().chartSettings });
   },
 
   toggleIndicatorVisible: (id) => {
@@ -254,7 +247,7 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
         ),
       },
     }));
-    persistStockSettings(get());
+    patchPhoneStateRecord({ chartSettings: get().chartSettings });
   },
 
   addPriceAlert: (symbol, price) => {
@@ -272,13 +265,13 @@ export const usePhoneStockStore = create<PhoneStockStore>()((set, get) => ({
     set((state) => ({
       priceAlerts: [alert, ...state.priceAlerts],
     }));
-    persistStockSettings(get());
+    patchPhoneStateRecord({ priceAlerts: get().priceAlerts });
     return alert;
   },
 
   removePriceAlert: (id) => {
     set((state) => ({ priceAlerts: state.priceAlerts.filter((item) => item.id !== id) }));
-    persistStockSettings(get());
+    patchPhoneStateRecord({ priceAlerts: get().priceAlerts });
   },
 
   hydrateFromStorage: () => {

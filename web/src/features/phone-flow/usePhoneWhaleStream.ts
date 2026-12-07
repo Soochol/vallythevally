@@ -38,6 +38,67 @@ const INITIAL_FREEZE: FreezeState = {
   snapshot: null,
 };
 
+type FreezeAction =
+  | { readonly kind: "press-start"; readonly snapshot: WhaleBookSnapshot }
+  | { readonly kind: "press-end" }
+  | { readonly kind: "toggle-manual"; readonly snapshot: WhaleBookSnapshot }
+  | { readonly kind: "sync"; readonly snapshot: WhaleBookSnapshot };
+
+function canFreezeSnapshot(snapshot: WhaleBookSnapshot): boolean {
+  return snapshot.initialized && snapshot.availability === "ready";
+}
+
+function transitionFreeze(prev: FreezeState, action: FreezeAction): FreezeState {
+  switch (action.kind) {
+    case "press-start": {
+      const nextSnapshot = prev.snapshot ?? action.snapshot;
+      if (!canFreezeSnapshot(nextSnapshot)) return prev;
+      return {
+        manualPaused: prev.manualPaused,
+        pressing: true,
+        snapshot: nextSnapshot,
+      };
+    }
+    case "press-end": {
+      if (!prev.pressing && (prev.manualPaused || prev.snapshot === null)) return prev;
+      return {
+        manualPaused: prev.manualPaused,
+        pressing: false,
+        snapshot: prev.manualPaused ? prev.snapshot : null,
+      };
+    }
+    case "toggle-manual": {
+      const manualPaused = !prev.manualPaused;
+      const nextFrozen = isStreamFrozen({ manualPaused, pressing: prev.pressing });
+      if (nextFrozen) {
+        const nextSnapshot = prev.snapshot ?? action.snapshot;
+        if (!canFreezeSnapshot(nextSnapshot)) return prev;
+        return {
+          manualPaused,
+          pressing: prev.pressing,
+          snapshot: nextSnapshot,
+        };
+      }
+      return {
+        manualPaused,
+        pressing: prev.pressing,
+        snapshot: null,
+      };
+    }
+    case "sync": {
+      if (prev.snapshot === null) return prev;
+      if (
+        !canFreezeSnapshot(prev.snapshot)
+        || !canFreezeSnapshot(action.snapshot)
+        || prev.snapshot.epoch !== action.snapshot.epoch
+      ) {
+        return INITIAL_FREEZE;
+      }
+      return prev;
+    }
+  }
+}
+
 export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
   const [liveSnapshot, setLiveSnapshot] = useState<WhaleBookSnapshot>(() => whaleBook.getSnapshot());
   const [freeze, setFreeze] = useState<FreezeState>(INITIAL_FREEZE);
@@ -53,15 +114,12 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
 
   const releasePress = useCallback(() => {
     clearPressListeners();
-    setFreeze((prev) => {
-      if (!prev.pressing && (prev.manualPaused || prev.snapshot === null)) return prev;
-      return {
-        ...prev,
-        pressing: false,
-        snapshot: prev.manualPaused ? prev.snapshot : null,
-      };
-    });
+    setFreeze((prev) => transitionFreeze(prev, { kind: "press-end" }));
   }, [clearPressListeners]);
+
+  useEffect(() => {
+    if (!freeze.pressing) clearPressListeners();
+  }, [freeze.pressing, liveSnapshot, clearPressListeners]);
 
   useEffect(() => clearPressListeners, [clearPressListeners]);
 
@@ -74,6 +132,7 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
     const sync = () => {
       const next = whaleBook.getSnapshot();
       setLiveSnapshot(next);
+      setFreeze((prev) => transitionFreeze(prev, { kind: "sync", snapshot: next }));
       if (next.initialized) setFetchedAt(Date.now());
     };
 
@@ -82,19 +141,16 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
   }, [live, releasePress]);
 
   const toggleManualPause = useCallback(() => {
-    setFreeze((prev) => {
-      const manualPaused = !prev.manualPaused;
-      const nextFrozen = isStreamFrozen({ manualPaused, pressing: prev.pressing });
-      return {
-        ...prev,
-        manualPaused,
-        snapshot: nextFrozen ? (prev.snapshot ?? whaleBook.getSnapshot()) : null,
-      };
-    });
-  }, []);
+    if (!live) return;
+    const captured = whaleBook.getSnapshot();
+    if (!canFreezeSnapshot(captured)) return;
+    setFreeze((prev) => transitionFreeze(prev, { kind: "toggle-manual", snapshot: captured }));
+  }, [live]);
 
   const onPressStart = useCallback(() => {
     if (!live) return;
+    const captured = whaleBook.getSnapshot();
+    if (!canFreezeSnapshot(captured)) return;
     clearPressListeners();
     const onEnd = () => {
       releasePress();
@@ -105,11 +161,7 @@ export function usePhoneWhaleStream(live: boolean): PhoneWhaleStreamState {
       window.removeEventListener("pointerup", onEnd);
       window.removeEventListener("pointercancel", onEnd);
     };
-    setFreeze((prev) => ({
-      ...prev,
-      pressing: true,
-      snapshot: prev.snapshot ?? whaleBook.getSnapshot(),
-    }));
+    setFreeze((prev) => transitionFreeze(prev, { kind: "press-start", snapshot: captured }));
   }, [live, clearPressListeners, releasePress]);
 
   const displayedSnapshot = frozen && freeze.snapshot !== null ? freeze.snapshot : liveSnapshot;

@@ -12,7 +12,7 @@ use super::samples::{Sample, SampleValue};
 use super::session::{observation_day, phase_at};
 use super::shared;
 use super::snapshot_store::{PersistParams, SnapshotMetric, SnapshotScope, load_snapshot, persist_snapshot};
-use super::{IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, host_is_trading_day, overview_source};
+use super::{IndexInvestorEntry, IndexQuoteSnapshot, MarketOverview, OverviewHost, futures_flow_source, host_is_trading_day, overview_source};
 use crate::api::{self, ApiErrorBody, ApiErrorCode, ApiErrorReason, Broker, LinkClosure, Market};
 use crate::bars::BarError;
 use crate::clock::Clock;
@@ -144,7 +144,6 @@ struct NxtPreMarketSummary {
     as_of: i64,
     trade_value_eok: f64,
     breadth: MarketOverviewBreadth,
-    breadth_stocks: u32,
 }
 
 fn matches_market(market: domain::Market, wanted: Market) -> bool {
@@ -182,11 +181,15 @@ fn nxt_premarket_summary(shared: &SharedData, directory: Option<&Directory>, now
     if breadth_stocks == 0 && trade_million_won == 0 {
         return None;
     }
+    let breadth = if breadth_stocks > 0 {
+        MarketOverviewBreadth { rising: Some(rising), flat: Some(flat), falling: Some(falling), upper_limit: None, lower_limit: None }
+    } else {
+        MarketOverviewBreadth { rising: None, flat: None, falling: None, upper_limit: None, lower_limit: None }
+    };
     Some(NxtPreMarketSummary {
         as_of: nxt.header.as_of,
         trade_value_eok: trade_million_won as f64 / MILLION_WON_PER_EOK,
-        breadth: MarketOverviewBreadth { rising: Some(rising), flat: Some(flat), falling: Some(falling), upper_limit: None, lower_limit: None },
-        breadth_stocks,
+        breadth,
     })
 }
 
@@ -197,28 +200,17 @@ fn max_received_at(current: Option<api::UnixSeconds>, candidate: i64) -> Option<
     })
 }
 
-fn shared_overview_is_stale(shared: &SharedData, now: KstTime) -> bool {
-    let expected_day = observation_day(now).yyyymmdd();
-    shared
-        .is_ready(DataKind::MarketOverview)
-        .then(|| shared.market_overview.current())
-        .flatten()
-        .is_some_and(|board| board.header.observation_date != expected_day)
-}
-
 fn clear_stale_premarket_investors(card: &mut MarketOverviewIndexCard) {
     if matches!(card.investors, Some(MarketOverviewPart::Ok { value: Some(_) })) {
         card.investors = Some(MarketOverviewPart::Ok { value: None });
     }
 }
 
-pub(crate) fn apply_premarket_nxt_index(card: &mut MarketOverviewIndexCard, shared: &SharedData, directory: Option<&Directory>, now: KstTime) {
+pub(crate) fn apply_premarket_index(card: &mut MarketOverviewIndexCard, shared: &SharedData, directory: Option<&Directory>, now: KstTime) {
     if card.context.phase != MarketOverviewPhase::PreMarket {
         return;
     }
-    if shared_overview_is_stale(shared, now) {
-        clear_stale_premarket_investors(card);
-    }
+    clear_stale_premarket_investors(card);
     let MarketOverviewPart::Ok { value } = &mut card.index else {
         return;
     };
@@ -226,12 +218,9 @@ pub(crate) fn apply_premarket_nxt_index(card: &mut MarketOverviewIndexCard, shar
         return;
     };
     value.trade_value_eok = summary.trade_value_eok;
-    if summary.breadth_stocks > 0 {
-        value.breadth = summary.breadth;
-    }
+    value.breadth = summary.breadth;
     value.basis = Some(MarketOverviewBasis::NxtPreMarket);
     card.context.received_at = max_received_at(card.context.received_at, summary.as_of);
-    clear_stale_premarket_investors(card);
 }
 
 pub(crate) fn apply_premarket_nxt_turnover(card: &mut MarketOverviewTurnoverCard, shared: &SharedData, directory: Option<&Directory>, now: KstTime) {
@@ -272,29 +261,36 @@ pub async fn index(State(st): State<Arc<AppState>>, policy: SourcePolicy, Query(
         }
     };
     let directory = st.symbols.updates().borrow().clone();
-    apply_premarket_nxt_index(&mut card, &st.shared_data, directory.as_deref(), st.clock.now());
+    apply_premarket_index(&mut card, &st.shared_data, directory.as_deref(), st.clock.now());
     Ok(Json(card))
 }
 
 pub async fn index_card(env: &CardEnv<'_>, market: Market) -> MarketOverviewIndexCard {
     let started = env.book.ticket();
+    let requested_at = env.clock.now();
+    let requested_phase = phase_at(requested_at, env.is_trading_day);
     let (mut index_answers, mut investor_answers) = (Answers::new(env.broker), Answers::new(env.broker));
     let (index_result, investors_result) = tokio::join!(
         index_answers.ask(env, env.source.index(market, env.priority)),
         index_investors(env, market, started, &mut investor_answers),
     );
     if let Ok(snapshot) = &index_result {
-        env.book.cache_index_quote(
-            env.clock.now(),
-            env.broker,
-            market,
-            IndexQuoteSnapshot {
-                level: snapshot.whole.level,
-                change_rate: snapshot.whole.change_rate,
-                trade_value_eok: snapshot.whole.trade_value_eok,
-            },
-            started,
-        );
+        let completed_at = env.clock.now();
+        let completed_phase = phase_at(completed_at, env.is_trading_day);
+        if requested_phase == completed_phase {
+            env.book.cache_index_quote(
+                completed_at,
+                completed_phase,
+                env.broker,
+                market,
+                IndexQuoteSnapshot {
+                    level: snapshot.whole.level,
+                    change_rate: snapshot.whole.change_rate,
+                    trade_value_eok: snapshot.whole.trade_value_eok,
+                },
+                started,
+            );
+        }
     }
     let index = part(index_result.map(index_dto));
     let investors = Some(part(investors_result));
@@ -309,7 +305,11 @@ async fn index_investors(
     answers: &mut Answers,
 ) -> Result<Option<MarketOverviewInvestorFlow>, ApiErrorBody> {
     let now = env.clock.now();
-    if let Some((flow, fetched_at)) = env.book.cached_index_investors(now, env.broker, market) {
+    let requested_phase = phase_at(now, env.is_trading_day);
+    if requested_phase == MarketOverviewPhase::PreMarket {
+        return Ok(None);
+    }
+    if let Some((flow, fetched_at)) = env.book.cached_index_investors(now, requested_phase, env.broker, market) {
         answers.latest = Some(fetched_at);
         return Ok(Some(flow));
     }
@@ -320,7 +320,19 @@ async fn index_investors(
         institution_eok: row.institution,
     });
     if let Some(flow) = flow {
-        env.book.cache_index_investors(now, env.clock.now(), env.broker, market, flow, started);
+        let completed_at = env.clock.now();
+        let completed_phase = phase_at(completed_at, env.is_trading_day);
+        if requested_phase == completed_phase {
+            env.book.cache_index_investors(IndexInvestorEntry {
+                requested_at: now,
+                completed_at,
+                phase: completed_phase,
+                broker: env.broker,
+                market,
+                flow,
+                started,
+            });
+        }
     }
     Ok(flow)
 }

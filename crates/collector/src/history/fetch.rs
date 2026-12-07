@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,7 +16,14 @@ use crate::history::schedule::in_working_window;
 use crate::history::wire::{HistoryCursor, HistoryFetchRequest, HistoryFetchResponse, HistoryPayload, HistoryRequestKind};
 
 pub const MAX_LANE_LOST_RESTARTS: usize = 3;
+pub const MAX_DISTINCT_LANE_LOST_RESTARTS: usize = 64;
 pub const STATUS_HEARTBEAT_SECS: i64 = 60;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PagedStatus {
+    Completed,
+    UnknownSymbol,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FetchStop {
@@ -60,6 +67,73 @@ pub fn check_can_continue(
     Ok(())
 }
 
+pub struct PagedFetch<'a> {
+    pub ctx: &'a FetchContext<'a>,
+    pub calendar: Option<&'a Calendar>,
+    pub kind: HistoryRequestKind,
+    pub aborted: &'a AtomicBool,
+}
+
+pub async fn fetch_paged_async<Acc, OnRestart, Step, StepFut>(
+    fetch: PagedFetch<'_>,
+    shutdown: &mut watch::Receiver<bool>,
+    mut acc: Acc,
+    mut on_restart: OnRestart,
+    mut step: Step,
+) -> (Acc, Result<PagedStatus, FetchStop>)
+where
+    OnRestart: FnMut(&mut Acc),
+    Step: FnMut(Acc, HistoryFetchResponse) -> StepFut,
+    StepFut: Future<Output = (Acc, Result<bool, FetchStop>)>,
+{
+    let PagedFetch { ctx, calendar, kind, aborted } = fetch;
+    let mut lost_lanes: BTreeSet<String> = BTreeSet::new();
+    let mut repeat_restarts = 0usize;
+    'attempt: loop {
+        let mut cursor: Option<HistoryCursor> = None;
+        loop {
+            if let Err(stop) = check_can_continue(calendar, ctx.clock, shutdown, aborted) {
+                return (acc, Err(stop));
+            }
+            let req = HistoryFetchRequest { kind: kind.clone(), cursor: cursor.clone() };
+            match ctx.fetch(&req, shutdown).await {
+                Ok(response) => {
+                    let next = response.next.clone();
+                    let (next_acc, done_res) = step(acc, response).await;
+                    acc = next_acc;
+                    let done = match done_res {
+                        Ok(done) => done,
+                        Err(err) => return (acc, Err(err)),
+                    };
+                    if done || next.is_none() {
+                        return (acc, Ok(PagedStatus::Completed));
+                    }
+                    cursor = next;
+                }
+                Err(FetchError::UnknownSymbol) => return (acc, Ok(PagedStatus::UnknownSymbol)),
+                Err(FetchError::LaneLost(_)) => {
+                    let new_lane = cursor
+                        .as_ref()
+                        .is_some_and(|c| !c.lane.is_empty() && lost_lanes.insert(c.lane.clone()));
+                    let can_retry = if new_lane {
+                        lost_lanes.len() <= MAX_DISTINCT_LANE_LOST_RESTARTS
+                    } else {
+                        repeat_restarts += 1;
+                        repeat_restarts <= MAX_LANE_LOST_RESTARTS
+                    };
+                    if can_retry {
+                        on_restart(&mut acc);
+                        continue 'attempt;
+                    }
+                    return (acc, Err(FetchStop::Failed("연속조회 재시도 한도를 넘었습니다".to_owned())));
+                }
+                Err(FetchError::DailyLimit(msg)) => return (acc, Err(FetchStop::DailyLimit(msg))),
+                Err(err) => return (acc, Err(FetchStop::Failed(err.to_string()))),
+            }
+        }
+    }
+}
+
 pub async fn fetch_paged<Acc, Step>(
     ctx: &FetchContext<'_>,
     calendar: Option<&Calendar>,
@@ -73,29 +147,22 @@ where
     Acc: Default,
     Step: FnMut(&mut Acc, HistoryFetchResponse) -> Result<bool, FetchStop>,
 {
-    'attempt: for attempt in 0..=MAX_LANE_LOST_RESTARTS {
-        let mut cursor: Option<HistoryCursor> = None;
-        let mut acc = Acc::default();
-        loop {
-            check_can_continue(calendar, ctx.clock, shutdown, aborted)?;
-            let req = HistoryFetchRequest { kind: kind.clone(), cursor };
-            match ctx.fetch(&req, shutdown).await {
-                Ok(response) => {
-                    let next = response.next.clone();
-                    let done = step(&mut acc, response)?;
-                    if done || next.is_none() {
-                        return Ok(acc);
-                    }
-                    cursor = next;
-                }
-                Err(FetchError::UnknownSymbol) if unknown_as_empty => return Ok(Acc::default()),
-                Err(FetchError::LaneLost(_)) if attempt < MAX_LANE_LOST_RESTARTS => continue 'attempt,
-                Err(FetchError::DailyLimit(msg)) => return Err(FetchStop::DailyLimit(msg)),
-                Err(err) => return Err(FetchStop::Failed(err.to_string())),
-            }
-        }
+    let (acc, status) = fetch_paged_async(
+        PagedFetch { ctx, calendar, kind, aborted },
+        shutdown,
+        Acc::default(),
+        |acc| *acc = Acc::default(),
+        |mut acc, response| {
+            let res = step(&mut acc, response);
+            async move { (acc, res) }
+        },
+    )
+    .await;
+    match status? {
+        PagedStatus::Completed => Ok(acc),
+        PagedStatus::UnknownSymbol if unknown_as_empty => Ok(Acc::default()),
+        PagedStatus::UnknownSymbol => Err(FetchStop::Failed(FetchError::UnknownSymbol.to_string())),
     }
-    Err(FetchStop::Failed("연속조회 재시도 한도를 넘었습니다".to_owned()))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

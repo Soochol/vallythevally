@@ -209,6 +209,53 @@ describe("phone-stock store isolation and persistence", () => {
     expect(afterClearWrite.chartSettings).toBeUndefined();
     expect(afterClearWrite.unknownExternalKey).toBeUndefined();
   });
+
+  test("F21: 같은 스토어 내 변경 키만 패치해 타 탭의 형제 키 변경을 보존하고 clear 뒤 형제 키를 부활시키지 않는다", () => {
+    usePhoneShellStore.getState().setSymbol("005930");
+    usePhoneShellStore.getState().setPeriod("15m");
+    usePhoneShellStore.getState().setDensity("compact");
+    usePhoneStockStore.getState().setScale("log");
+    usePhoneStockStore.getState().addPriceAlert("005930", 72_000);
+
+    const externalAlerts = [{ id: "tab2-alert", symbol: "000660", price: 210_000, createdAt: 1_700_000_000_000 }];
+    const externalRecord = JSON.parse(localStorage.getItem(PHONE_STATE_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    localStorage.setItem(
+      PHONE_STATE_STORAGE_KEY,
+      JSON.stringify({
+        ...externalRecord,
+        density: "spacious",
+        lastMinute: "30m",
+        priceAlerts: externalAlerts,
+      }),
+    );
+
+    usePhoneShellStore.getState().setSymbol("035420");
+    const afterSymbol = JSON.parse(localStorage.getItem(PHONE_STATE_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    expect(afterSymbol.symbol).toBe("035420");
+    expect(afterSymbol.density).toBe("spacious");
+    expect(afterSymbol.lastMinute).toBe("30m");
+
+    usePhoneStockStore.getState().setStyle("line");
+    const afterStyle = JSON.parse(localStorage.getItem(PHONE_STATE_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    expect(afterStyle.priceAlerts).toEqual(externalAlerts);
+
+    localStorage.clear();
+    usePhoneShellStore.getState().setDensity("normal");
+    const afterShellClear = JSON.parse(localStorage.getItem(PHONE_STATE_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(afterShellClear)).toEqual(["density"]);
+
+    localStorage.clear();
+    usePhoneStockStore.getState().setScale("normal");
+    const afterChartClear = JSON.parse(localStorage.getItem(PHONE_STATE_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(afterChartClear)).toEqual(["chartSettings"]);
+    expect(afterChartClear.priceAlerts).toBeUndefined();
+
+    localStorage.clear();
+    usePhoneStockStore.getState().addPriceAlert("035420", 220_000);
+    const afterAlertClear = JSON.parse(localStorage.getItem(PHONE_STATE_STORAGE_KEY) ?? "{}") as Record<string, unknown>;
+    expect(Object.keys(afterAlertClear)).toEqual(["priceAlerts"]);
+    expect(afterAlertClear.chartSettings).toBeUndefined();
+  });
 });
 
 describe("list navigation context and stepping", () => {

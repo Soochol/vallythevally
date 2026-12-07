@@ -3,6 +3,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use domain::KstDate;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use super::check::VerifyReport;
@@ -21,73 +22,62 @@ pub const REPLACED_SUFFIX: &str = ".old-";
 const DATE_FOLDER_LEN: usize = 8;
 
 #[derive(Deserialize)]
-pub(super) struct CompleteRecord {
+struct CompleteVersionHeader {
     #[serde(default)]
-    pub format_version: Option<u32>,
-    #[serde(default)]
-    pub verify: Option<CompleteVerify>,
-    #[serde(default)]
-    pub raw_files: Option<RawFiles>,
-    #[serde(default)]
-    pub stocks: Option<Vec<CompleteStock>>,
-}
-
-pub(super) struct VerifiedComplete {
-    pub verify: CompleteVerify,
-    pub stocks: Vec<CompleteStock>,
+    format_version: Option<u32>,
 }
 
 #[derive(Deserialize)]
-pub(super) struct CompleteVerify {
-    pub passed: bool,
+struct CompleteVerifyGate {
     #[serde(default)]
-    pub buckets: Option<usize>,
+    verify: Option<CompleteVerifyPassed>,
 }
 
 #[derive(Deserialize)]
-pub(super) struct CompleteStock {
-    pub code: String,
-    #[serde(default)]
-    pub registered: bool,
-    #[serde(default)]
-    pub received: bool,
-    #[serde(default)]
-    pub gaps: Vec<CompleteGap>,
+struct CompleteVerifyPassed {
+    passed: bool,
 }
 
-#[derive(Deserialize)]
-pub(super) struct CompleteGap {
-    pub from_ms: i64,
-    pub to_ms: i64,
+pub(super) fn read_complete_json<T: DeserializeOwned>(day_store: &Path) -> io::Result<T> {
+    let bytes = fs::read(day_store.join(COMPLETE_FILE_NAME))?;
+    parse_complete_json(&bytes)
 }
 
-pub(super) fn read_complete_record(day_store: &Path) -> io::Result<CompleteRecord> {
-    let path = day_store.join(COMPLETE_FILE_NAME);
-    let bytes = fs::read(&path)?;
-    serde_json::from_slice(&bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+pub(super) fn read_complete_for_version<T: DeserializeOwned>(day_store: &Path, expected_version: u32) -> io::Result<Option<T>> {
+    let bytes = fs::read(day_store.join(COMPLETE_FILE_NAME))?;
+    let format_version = require_format_version(&bytes)?;
+    if format_version != expected_version {
+        return Ok(None);
+    }
+    parse_complete_json(&bytes).map(Some)
 }
 
-pub(super) fn read_verified_complete(data_dir: &Path, date: u32) -> io::Result<VerifiedComplete> {
-    let complete = read_complete_record(&store_dir(data_dir, date))?;
-    let Some(format_version) = complete.format_version else {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 format_version이 없다"));
-    };
+pub(super) fn read_verified_complete_json<T: DeserializeOwned>(data_dir: &Path, date: u32) -> io::Result<T> {
+    let bytes = fs::read(store_dir(data_dir, date).join(COMPLETE_FILE_NAME))?;
+    let format_version = require_format_version(&bytes)?;
     if format_version != COMPLETE_FORMAT_VERSION {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("complete.json 형식 버전이 맞지 않는다: {format_version}"),
         ));
     }
-    let Some(verify) = complete.verify else {
+    let gate: CompleteVerifyGate = parse_complete_json(&bytes)?;
+    let Some(verify) = gate.verify else {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 verify가 없다"));
     };
     if !verify.passed {
         return Err(io::Error::new(io::ErrorKind::InvalidData, "원문 대조를 통과하지 못한 complete.json이다"));
     }
-    let Some(stocks) = complete.stocks else {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "complete.json에 stocks가 없다"));
-    };
-    Ok(VerifiedComplete { verify, stocks })
+    parse_complete_json(&bytes)
+}
+
+fn require_format_version(bytes: &[u8]) -> io::Result<u32> {
+    let header: CompleteVersionHeader = parse_complete_json(bytes)?;
+    header.format_version.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "complete.json에 format_version이 없다"))
+}
+
+fn parse_complete_json<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
+    serde_json::from_slice(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 pub(super) fn list_complete_days(data_dir: &Path) -> io::Result<Vec<u32>> {

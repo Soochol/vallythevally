@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::Path;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -57,11 +59,33 @@ pub(super) struct ClosedSummaryLoad {
     pub ran_duckdb_query: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(super) struct WatchSummaryEntry {
-    pub date: KstDate,
-    pub program_net_million_won: Option<f64>,
-    pub whale_net_million_won: Option<f64>,
+    pub program: Option<(KstDate, f64)>,
+    pub whale: Option<(KstDate, f64)>,
+}
+
+impl WatchSummaryEntry {
+    fn is_empty(&self) -> bool {
+        self.program.is_none() && self.whale.is_none()
+    }
+
+    fn is_complete(&self) -> bool {
+        self.program.is_some() && self.whale.is_some()
+    }
+
+    fn merge(&mut self, other: WatchSummaryEntry) {
+        if let Some((date, value)) = other.program
+            && self.program.is_none_or(|(prev_date, _)| date > prev_date)
+        {
+            self.program = Some((date, value));
+        }
+        if let Some((date, value)) = other.whale
+            && self.whale.is_none_or(|(prev_date, _)| date > prev_date)
+        {
+            self.whale = Some((date, value));
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,7 +126,7 @@ pub(super) struct ClosedSummaryRequest<'a> {
 }
 
 pub(super) async fn load_closed_summaries(req: ClosedSummaryRequest<'_>) -> Result<ClosedSummaryLoad, SummaryLoadError> {
-    load_closed_summaries_inner(req, None).await
+    load_closed_summaries_inner(req, None, #[cfg(test)] None).await
 }
 
 #[cfg(test)]
@@ -110,12 +134,21 @@ pub(super) async fn load_closed_summaries_with_hook(
     req: ClosedSummaryRequest<'_>,
     on_blocking_enter: Box<dyn FnOnce() + Send>,
 ) -> Result<ClosedSummaryLoad, SummaryLoadError> {
-    load_closed_summaries_inner(req, Some(on_blocking_enter)).await
+    load_closed_summaries_inner(req, Some(on_blocking_enter), None).await
+}
+
+#[cfg(test)]
+pub(super) async fn load_closed_summaries_counting_fallback(
+    req: ClosedSummaryRequest<'_>,
+    fallback_probes: Arc<AtomicUsize>,
+) -> Result<ClosedSummaryLoad, SummaryLoadError> {
+    load_closed_summaries_inner(req, None, Some(fallback_probes)).await
 }
 
 async fn load_closed_summaries_inner(
     req: ClosedSummaryRequest<'_>,
     on_blocking_enter: Option<Box<dyn FnOnce() + Send>>,
+    #[cfg(test)] fallback_probes: Option<Arc<AtomicUsize>>,
 ) -> Result<ClosedSummaryLoad, SummaryLoadError> {
     let ClosedSummaryRequest { store, paths, stock, closed_dates, non_closed_days, columns, max_raw_days } = req;
     if non_closed_days as i64 > max_raw_days {
@@ -208,6 +241,8 @@ async fn load_closed_summaries_inner(
             non_closed_days,
             columns,
             max_raw_days,
+            #[cfg(test)]
+            fallback_probes,
         })
     })
     .await
@@ -226,6 +261,7 @@ pub(super) async fn latest_summary_day(
     paths: &CollectorPaths,
     stock: StockCode,
     before_date: KstDate,
+    columns: SummaryColumns,
 ) -> Result<Option<KstDate>, String> {
     let Some(shared_dir) = paths.shared_dir() else {
         return Ok(None);
@@ -255,7 +291,7 @@ pub(super) async fn latest_summary_day(
             if resolved.valid_files.is_empty() {
                 continue;
             }
-            if let Some(found) = find_latest_matching_date(&conn, &resolved.valid_files, stock.as_str()) {
+            if let Some(found) = find_latest_matching_date(&conn, &resolved.valid_files, stock.as_str(), columns) {
                 return Ok(Some(found));
             }
         }
@@ -341,14 +377,69 @@ pub(super) async fn load_watch_summaries_batch(
             }
             let chunk_hits = query_watch_chunk_resilient(&conn, &chunk_files, &remaining);
             for (stock, entry) in chunk_hits {
-                empty.insert(stock, Some(entry));
-                remaining.remove(&stock);
+                let merged = empty.entry(stock).or_insert(None).get_or_insert_with(WatchSummaryEntry::default);
+                merged.merge(entry);
+                if merged.is_complete() {
+                    remaining.remove(&stock);
+                }
             }
         }
         Ok(empty)
     })
     .await
     .map_err(|e| format!("관심종목 분 요약 일괄 조회 작업이 실패했습니다: {e}"))?
+}
+
+fn query_batch_or_each<Item, BatchOut, RunBatch, MergeOne>(
+    items: &[Item],
+    batch_warn: &'static str,
+    item_warn: &'static str,
+    item_label: impl Fn(&Item) -> &str,
+    mut run_batch: RunBatch,
+    mut init: BatchOut,
+    mut merge_one: MergeOne,
+) -> BatchOut
+where
+    RunBatch: FnMut(&[Item]) -> Result<BatchOut, String>,
+    MergeOne: FnMut(&mut BatchOut, &Item, BatchOut),
+{
+    if items.is_empty() {
+        return init;
+    }
+    match run_batch(items) {
+        Ok(result) => result,
+        Err(batch_err) => {
+            tracing::warn!(reason = %batch_err, files = items.len(), "{batch_warn}");
+            for item in items {
+                match run_batch(std::slice::from_ref(item)) {
+                    Ok(single) => merge_one(&mut init, item, single),
+                    Err(single_err) => {
+                        tracing::warn!(path = %item_label(item), reason = %single_err, "{item_warn}");
+                    }
+                }
+            }
+            init
+        }
+    }
+}
+
+fn probe_sibling_buckets(
+    conn: &Connection,
+    day_dir: &Path,
+    skip_path: &str,
+    expected_version: &str,
+) -> Result<Option<(String, usize)>, String> {
+    for path in list_parquets_in_dir(day_dir)? {
+        if path == skip_path {
+            continue;
+        }
+        if let Ok(meta) = query_kv_metadata_batch(conn, std::slice::from_ref(&path))
+            && let Some(buckets) = parse_valid_buckets(meta.get(&path), expected_version)
+        {
+            return Ok(Some((path, buckets)));
+        }
+    }
+    Ok(None)
 }
 
 fn resolve_chunk_day_buckets(conn: &Connection, shared_dir: &Path, dates: &[KstDate]) -> Result<Vec<(KstDate, String, usize)>, String> {
@@ -370,6 +461,11 @@ fn resolve_chunk_day_buckets(conn: &Connection, shared_dir: &Path, dates: &[KstD
     for (date, date_str, probe_path) in probes {
         if let Some(buckets) = parse_valid_buckets(meta.get(&probe_path), &expected_version) {
             valid.push((date, date_str, buckets));
+        } else {
+            let dir = micro_minutes::day_dir(shared_dir, &date_str);
+            if let Some((_, buckets)) = probe_sibling_buckets(conn, &dir, &probe_path, &expected_version)? {
+                valid.push((date, date_str, buckets));
+            }
         }
     }
     Ok(valid)
@@ -401,33 +497,19 @@ fn query_watch_chunk_resilient(
     chunk_files: &[(KstDate, String)],
     remaining: &HashSet<StockCode>,
 ) -> HashMap<StockCode, WatchSummaryEntry> {
-    match query_watch_files_batch(conn, chunk_files, remaining) {
-        Ok(hits) => hits,
-        Err(batch_err) => {
-            tracing::warn!(reason = %batch_err, files = chunk_files.len(), "관심종목 분 요약 일괄 조회 실패로 파일별 조회로 전환합니다");
-            let mut merged: HashMap<StockCode, WatchSummaryEntry> = HashMap::new();
-            for item in chunk_files {
-                match query_watch_files_batch(conn, std::slice::from_ref(item), remaining) {
-                    Ok(single_hits) => {
-                        for (stock, entry) in single_hits {
-                            merged
-                                .entry(stock)
-                                .and_modify(|current| {
-                                    if entry.date > current.date {
-                                        *current = entry;
-                                    }
-                                })
-                                .or_insert(entry);
-                        }
-                    }
-                    Err(single_err) => {
-                        tracing::warn!(path = %item.1, reason = %single_err, "손상된 관심종목 분 요약 파일을 건너뜁니다");
-                    }
-                }
+    query_batch_or_each(
+        chunk_files,
+        "관심종목 분 요약 일괄 조회 실패로 파일별 조회로 전환합니다",
+        "손상된 관심종목 분 요약 파일을 건너뜁니다",
+        |(_, path)| path.as_str(),
+        |files| query_watch_files_batch(conn, files, remaining),
+        HashMap::new(),
+        |merged, _, single_hits| {
+            for (stock, entry) in single_hits {
+                merged.entry(stock).or_default().merge(entry);
             }
-            merged
-        }
-    }
+        },
+    )
 }
 
 fn query_watch_files_batch(
@@ -465,17 +547,13 @@ fn query_watch_files_batch(
         let Some(&date) = path_to_date.get(filename.as_str()) else { continue };
         let Ok(stock) = StockCode::parse(&symbol_raw) else { continue };
         let entry = WatchSummaryEntry {
-            date,
-            program_net_million_won: last_prog_net.map(|v| v as f64),
-            whale_net_million_won: (tick_rows > 0).then_some(whale_sum / WON_PER_MILLION),
+            program: last_prog_net.map(|v| (date, v as f64)),
+            whale: (tick_rows > 0).then_some((date, whale_sum / WON_PER_MILLION)),
         };
-        best.entry(stock)
-            .and_modify(|current| {
-                if entry.date > current.date {
-                    *current = entry;
-                }
-            })
-            .or_insert(entry);
+        if entry.is_empty() {
+            continue;
+        }
+        best.entry(stock).or_default().merge(entry);
     }
     Ok(best)
 }
@@ -488,13 +566,13 @@ fn dir_exists(path: &Path) -> Result<bool, String> {
     }
 }
 
-fn first_parquet_in_dir(dir: &Path) -> Result<Option<String>, String> {
+fn list_parquets_in_dir(dir: &Path) -> Result<Vec<String>, String> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("{}를 읽을 수 없습니다: {e}", dir.display())),
     };
-    let mut best: Option<String> = None;
+    let mut paths = Vec::new();
     for entry in entries {
         let Ok(entry) = entry else { continue };
         let path = entry.path();
@@ -504,12 +582,16 @@ fn first_parquet_in_dir(dir: &Path) -> Result<Option<String>, String> {
         if !entry.file_type().map(|ft| ft.is_file()).unwrap_or(false) {
             continue;
         }
-        let Some(path_text) = path.to_str() else { continue };
-        if best.as_ref().is_none_or(|current| path_text < current.as_str()) {
-            best = Some(path_text.to_owned());
+        if let Some(path_text) = path.to_str() {
+            paths.push(path_text.to_owned());
         }
     }
-    Ok(best)
+    paths.sort_unstable();
+    Ok(paths)
+}
+
+fn first_parquet_in_dir(dir: &Path) -> Result<Option<String>, String> {
+    Ok(list_parquets_in_dir(dir)?.into_iter().next())
 }
 
 fn list_summary_dates_desc(shared_dir: &Path, before_date: KstDate) -> Result<Vec<KstDate>, String> {
@@ -640,25 +722,15 @@ fn query_kv_metadata_batch(conn: &Connection, paths: &[String]) -> Result<FileKv
 }
 
 fn read_kv_metadata_resilient(conn: &Connection, paths: &[String]) -> FileKvMeta {
-    if paths.is_empty() {
-        return HashMap::new();
-    }
-    match query_kv_metadata_batch(conn, paths) {
-        Ok(meta) => meta,
-        Err(batch_err) => {
-            tracing::warn!(reason = %batch_err, files = paths.len(), "분 요약 일괄 메타데이터 읽기 실패로 파일별 검증으로 전환합니다");
-            let mut merged = HashMap::new();
-            for path in paths {
-                match query_kv_metadata_batch(conn, std::slice::from_ref(path)) {
-                    Ok(single) => merged.extend(single),
-                    Err(single_err) => {
-                        tracing::warn!(path = %path, reason = %single_err, "손상되거나 읽을 수 없는 분 요약 파일을 원본 폴백으로 넘깁니다");
-                    }
-                }
-            }
-            merged
-        }
-    }
+    query_batch_or_each(
+        paths,
+        "분 요약 일괄 메타데이터 읽기 실패로 파일별 검증으로 전환합니다",
+        "손상되거나 읽을 수 없는 분 요약 파일을 원본 폴백으로 넘깁니다",
+        String::as_str,
+        |slice| query_kv_metadata_batch(conn, slice),
+        HashMap::new(),
+        |merged, _, single| merged.extend(single),
+    )
 }
 
 fn parse_valid_buckets(meta: Option<&(Option<String>, Option<String>)>, expected_version: &str) -> Option<usize> {
@@ -685,13 +757,24 @@ fn resolve_valid_day_files(
     let mut recheck_files: Vec<(KstDate, String, usize)> = Vec::new();
 
     for candidate in candidates {
-        let Some(actual_buckets) = parse_valid_buckets(probe_meta.get(&candidate.probe_path), &expected_version) else {
-            invalid_dates.push(candidate.date);
-            continue;
-        };
+        let (actual_buckets, validated_path, probe_failed) =
+            if let Some(buckets) = parse_valid_buckets(probe_meta.get(&candidate.probe_path), &expected_version) {
+                (buckets, candidate.probe_path.clone(), false)
+            } else {
+                let day_dir = micro_minutes::day_dir(shared_dir, &candidate.date_str);
+                let Some((sibling_path, buckets)) =
+                    probe_sibling_buckets(conn, &day_dir, &candidate.probe_path, &expected_version)?
+                else {
+                    invalid_dates.push(candidate.date);
+                    continue;
+                };
+                (buckets, sibling_path, true)
+            };
         let actual_path = micro_minutes::symbol_bucket_path(shared_dir, &candidate.date_str, stock.as_str(), actual_buckets);
         let actual_path_str = collected_store::path_str(&actual_path)?.to_owned();
-        if actual_path_str == candidate.probe_path {
+        if probe_failed && actual_path_str == candidate.probe_path {
+            invalid_dates.push(candidate.date);
+        } else if actual_path_str == validated_path {
             valid_files.push((candidate.date, actual_path_str));
         } else if !collected_store::file_exists(&actual_path)? {
             empty_dates.push(candidate.date);
@@ -724,12 +807,30 @@ struct ReadCandidatesParams<'a> {
     non_closed_days: usize,
     columns: SummaryColumns,
     max_raw_days: i64,
+    #[cfg(test)]
+    fallback_probes: Option<Arc<AtomicUsize>>,
 }
 
 fn read_candidate_files(params: ReadCandidatesParams<'_>) -> Result<(BTreeMap<KstDate, DaySummary>, usize), SummaryLoadError> {
-    let ReadCandidatesParams { store, shared_dir, stock, scanned, closed_count, non_closed_days, columns, max_raw_days } = params;
+    let ReadCandidatesParams {
+        store,
+        shared_dir,
+        stock,
+        scanned,
+        closed_count,
+        non_closed_days,
+        columns,
+        max_raw_days,
+        #[cfg(test)]
+        fallback_probes,
+    } = params;
     let conn = store.connect().map_err(SummaryLoadError::Io)?;
     let resolved = resolve_valid_day_files(&conn, shared_dir, stock, &scanned.candidates).map_err(SummaryLoadError::Io)?;
+
+    let base_raw_days = non_closed_days + scanned.missing_trading_dates.len() + resolved.invalid_dates.len();
+    if base_raw_days as i64 > max_raw_days {
+        return Err(SummaryLoadError::RawLimitExceeded);
+    }
 
     let mut degraded_days = 0usize;
     let mut by_date: BTreeMap<KstDate, DaySummaryBuckets> = BTreeMap::new();
@@ -749,19 +850,26 @@ fn read_candidate_files(params: ReadCandidatesParams<'_>) -> Result<(BTreeMap<Ks
         tracing::warn!(reason = %batch_err, files = valid_paths.len(), "분 요약 일괄 읽기 실패로 파일별 읽기로 전환합니다");
         by_date.clear();
         for (date, path) in &resolved.valid_files {
+            #[cfg(test)]
+            if let Some(counter) = &fallback_probes {
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
             by_date.insert(*date, DaySummaryBuckets::default());
             if let Err(file_err) = query_summary_files(&conn, std::slice::from_ref(path), stock.as_str(), columns, &path_to_day, &mut by_date) {
                 tracing::warn!(path = %path, reason = %file_err, "손상된 분 요약 파일을 원본 폴백으로 넘깁니다");
                 by_date.remove(date);
                 degraded_dates.push(*date);
                 degraded_days += 1;
+                if (base_raw_days + degraded_days) as i64 > max_raw_days {
+                    return Err(SummaryLoadError::RawLimitExceeded);
+                }
             }
         }
     }
 
     let valid_summary_days = scanned.empty_summary_dates.len() + resolved.empty_dates.len() + by_date.len();
     let effective_raw_days = if valid_summary_days > 0 {
-        non_closed_days + scanned.missing_trading_dates.len() + resolved.invalid_dates.len() + degraded_days
+        base_raw_days + degraded_days
     } else {
         non_closed_days + closed_count
     };
@@ -801,10 +909,15 @@ fn read_candidate_files(params: ReadCandidatesParams<'_>) -> Result<(BTreeMap<Ks
     Ok((out, effective_raw_days))
 }
 
-fn find_latest_matching_date(conn: &Connection, valid_files: &[(KstDate, String)], stock_code: &str) -> Option<KstDate> {
+fn find_latest_matching_date(
+    conn: &Connection,
+    valid_files: &[(KstDate, String)],
+    stock_code: &str,
+    columns: SummaryColumns,
+) -> Option<KstDate> {
     let path_to_date: HashMap<&str, KstDate> = valid_files.iter().map(|(date, path)| (path.as_str(), *date)).collect();
     let paths: Vec<String> = valid_files.iter().map(|(_, path)| path.clone()).collect();
-    match query_matching_filenames(conn, &paths, stock_code) {
+    match query_matching_filenames(conn, &paths, stock_code, columns) {
         Ok(found) => found.iter().filter_map(|path| path_to_date.get(path.as_str()).copied()).max(),
         Err(batch_err) => {
             tracing::warn!(reason = %batch_err, files = paths.len(), "분 요약 최신일 일괄 조회 실패로 파일별 조회로 전환합니다");
@@ -813,7 +926,7 @@ fn find_latest_matching_date(conn: &Connection, valid_files: &[(KstDate, String)
                 if latest.is_some_and(|best| best >= *date) {
                     continue;
                 }
-                match query_matching_filenames(conn, std::slice::from_ref(path), stock_code) {
+                match query_matching_filenames(conn, std::slice::from_ref(path), stock_code, columns) {
                     Ok(found) if !found.is_empty() => latest = Some(*date),
                     Ok(_) => {}
                     Err(single_err) => {
@@ -826,16 +939,78 @@ fn find_latest_matching_date(conn: &Connection, valid_files: &[(KstDate, String)
     }
 }
 
-fn query_matching_filenames(conn: &Connection, paths: &[String], stock_code: &str) -> Result<Vec<String>, String> {
+fn latest_check_clause(columns: SummaryColumns) -> (&'static [&'static str], String) {
+    match columns {
+        SummaryColumns::Ticks => (
+            &[
+                COL_MINUTE,
+                COL_TRADES,
+                COL_BUY_VOLUME,
+                COL_SELL_VOLUME,
+                COL_TOTAL_TRADED_WON,
+                COL_WHALE_NET_WON,
+                COL_LARGE_NET_WON,
+                COL_MID_NET_WON,
+                COL_RETAIL_NET_WON,
+            ],
+            format!("{COL_TRADES} > 0"),
+        ),
+        SummaryColumns::ProgramWithTicks => (
+            &[
+                COL_MINUTE,
+                COL_TRADES,
+                COL_BUY_VOLUME,
+                COL_SELL_VOLUME,
+                COL_TOTAL_TRADED_WON,
+                COL_WHALE_NET_WON,
+                COL_LARGE_NET_WON,
+                COL_MID_NET_WON,
+                COL_RETAIL_NET_WON,
+                COL_PROGRAM_NET_BUY_QTY,
+                COL_PROGRAM_NET_BUY_MILLION_WON,
+                COL_PROGRAM_BUY_MILLION_WON,
+                COL_PROGRAM_SELL_MILLION_WON,
+            ],
+            format!(
+                "{COL_PROGRAM_NET_BUY_QTY} IS NOT NULL AND {COL_PROGRAM_NET_BUY_MILLION_WON} IS NOT NULL \
+                 AND {COL_PROGRAM_BUY_MILLION_WON} IS NOT NULL AND {COL_PROGRAM_SELL_MILLION_WON} IS NOT NULL"
+            ),
+        ),
+        SummaryColumns::Brokers => (
+            &[COL_MINUTE, COL_FOREIGN_EST_NET_QTY, COL_TOP5_FOREIGN_NET_QTY],
+            format!("{COL_TOP5_FOREIGN_NET_QTY} IS NOT NULL"),
+        ),
+    }
+}
+
+fn query_matching_filenames(
+    conn: &Connection,
+    paths: &[String],
+    stock_code: &str,
+    columns: SummaryColumns,
+) -> Result<Vec<String>, String> {
     let path_list = sql_path_list(paths);
-    let sql = format!("SELECT DISTINCT filename FROM read_parquet([{path_list}], filename = true) WHERE {COL_SYMBOL} = ?");
+    let (check_cols, predicate) = latest_check_clause(columns);
+    let agg_cols = check_cols
+        .iter()
+        .map(|col| format!("MAX({col})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sql = format!(
+        "SELECT filename, {agg_cols} \
+         FROM read_parquet([{path_list}], filename = true) \
+         WHERE {COL_SYMBOL} = ? AND {predicate} \
+         GROUP BY filename"
+    );
     let mut stmt = conn.prepare(&sql).map_err(|e| format!("분 요약 존재 확인 질의 준비 실패: {e}"))?;
-    let rows = stmt
-        .query_map(params![stock_code], |row| row.get::<_, String>(0))
-        .map_err(|e| format!("분 요약 존재 확인 읽기 실패: {e}"))?;
+    let mut rows = stmt.query(params![stock_code]).map_err(|e| format!("분 요약 존재 확인 읽기 실패: {e}"))?;
     let mut out = Vec::new();
-    for row in rows {
-        out.push(row.map_err(|e| format!("분 요약 존재 확인 행 읽기 실패: {e}"))?);
+    while let Some(row) = rows.next().map_err(|e| format!("분 요약 존재 확인 행 읽기 실패: {e}"))? {
+        let filename: String = row.get(0).map_err(|e| format!("분 요약 파일명 읽기 실패: {e}"))?;
+        for idx in 1..=check_cols.len() {
+            let _: Option<i64> = row.get(idx).map_err(|e| format!("분 요약 열 읽기 실패: {e}"))?;
+        }
+        out.push(filename);
     }
     Ok(out)
 }

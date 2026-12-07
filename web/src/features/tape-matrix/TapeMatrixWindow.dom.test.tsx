@@ -5,8 +5,9 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
 import { type WindowId, windowId } from "../../layout/kinds";
 import { DEFAULT_LAYOUT, useLayoutStore } from "../../stores/layout";
-import { quoteBook } from "../../stores/realtime";
+import { quoteBook, viBook } from "../../stores/realtime";
 import { useSelectionStore } from "../../stores/selection";
+import { useUiStore } from "../../stores/ui";
 import { useWatchlistStore } from "../../stores/watchlist";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { EMPTY_BOOK } from "../book/bookModel";
@@ -109,6 +110,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -518,4 +520,83 @@ test("편집 모드에서 순서 이동·종목 교체·삭제(되돌리기)와 
 
   fireEvent.click(screen.getByTestId("tape-edit-done"));
   expect(screen.getByTestId("tape-ghost-card")).toBeTruthy();
+});
+
+test("combined 보기 15:25 KRX 장후 동시호가에서 활성 NXT VI가 TapeCard의 VI 배지·배너로 가로채지 않고 정규장에는 VI로 표시한다", () => {
+  vi.useFakeTimers();
+  const at = (clock: string) => Date.parse(`2026-11-18T${clock}+09:00`) / 1000;
+  useUiStore.setState((state) => ({ ...state, prefs: { ...state.prefs, venue: "combined" } }));
+  const nxtVi = {
+    symbol: "005930",
+    market: "nxt" as const,
+    active: true,
+    direction: "down" as const,
+    triggerPrice: 70_000,
+    base: 70_500,
+    triggeredAt: at("15:24:30"),
+    releasedAt: null,
+  };
+  vi.spyOn(viBook, "get").mockImplementation((code, market) => (code === "005930" && market === "nxt" ? nxtVi : null));
+  const at1525 = at("15:25:00");
+  vi.setSystemTime(at1525 * 1000);
+  feeds.set(
+    "005930",
+    makeBookFeed({
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      book: {
+        phase: "live",
+        view: {
+          t: at1525,
+          asks: [{ price: 70_100, quantity: 100, change: 0 }],
+          bids: [{ price: 70_000, quantity: 200, change: 0 }],
+          totalAsk: 100,
+          totalBid: 200,
+          expected: { price: 70_800, qty: 250 },
+        },
+      },
+    }),
+  );
+  seedTapeMatrix(winId, { cols: "2", depth: "5", symbols: ["005930"] });
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const { unmount } = render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+
+  expect(screen.getByTestId("tape-badge-005930").textContent).toBe("예상");
+  expect(screen.getByTestId("tape-expected-005930").textContent).toContain("예상체결");
+  expect(screen.getByTestId("tape-expected-005930").textContent).not.toContain("VI 발동");
+  unmount();
+
+  const at1000 = at("10:00:00");
+  vi.setSystemTime(at1000 * 1000);
+  const nxtViRegular = { ...nxtVi, triggeredAt: at("09:59:30") };
+  vi.mocked(viBook.get).mockImplementation((code, market) => (code === "005930" && market === "nxt" ? nxtViRegular : null));
+  feeds.set(
+    "005930",
+    makeBookFeed({
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      book: {
+        phase: "live",
+        view: {
+          t: at1000,
+          asks: [{ price: 70_100, quantity: 100, change: 0 }],
+          bids: [{ price: 70_000, quantity: 200, change: 0 }],
+          totalAsk: 100,
+          totalBid: 200,
+          expected: { price: 70_800, qty: 250 },
+        },
+      },
+    }),
+  );
+  render(
+    <QueryClientProvider client={qc}>
+      <TapeMatrixWindow id={winId} />
+    </QueryClientProvider>,
+  );
+  expect(screen.getByTestId("tape-badge-005930").textContent).toBe("VI");
+  expect(screen.getByTestId("tape-expected-005930").textContent).toContain("VI 발동");
 });

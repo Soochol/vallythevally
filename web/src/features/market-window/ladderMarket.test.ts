@@ -279,4 +279,113 @@ describe("resolveLadderMarket", () => {
     const nxtReleasedLater = { ...nxtActive, active: false, triggeredAt: at1000, releasedAt: at1000 + 120 };
     expect(viForExpected("combined", krxReleasedEarly, nxtReleasedLater)).toBe(nxtReleasedLater);
   });
+
+  it("combined 보기에서 KRX 장전·장후 동시호가 중에는 활성 NXT VI가 KRX 동시호가를 가로채지 않는다", () => {
+    const at0855 = Date.parse("2026-11-18T08:55:00+09:00") / 1000;
+    const at1525 = Date.parse("2026-11-18T15:25:00+09:00") / 1000;
+    const nxtViAt0855 = { symbol: "005930", market: "nxt" as const, active: true, direction: "up" as const, triggerPrice: 70_000, base: 69_500, triggeredAt: at0855 - 10, releasedAt: null };
+    const nxtViAt1525 = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 70_000, base: 70_500, triggeredAt: at1525 - 10, releasedAt: null };
+    const krxReleased = { symbol: "005930", market: "krx" as const, active: false, direction: "up" as const, triggerPrice: 71_000, base: 70_000, triggeredAt: at1525 - 3600, releasedAt: at1525 - 3480 };
+
+    const opening = resolveLadderMarket({
+      book: { phase: "live", view: { ...LIVE_VIEW, t: at0855 } },
+      afterHours: null,
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
+      symbolKind: "common",
+      replay: { kind: "live" },
+      vi: null,
+      nxtVi: nxtViAt0855,
+      venue: "combined",
+      nxtEnabled: true,
+      nowSeconds: at0855,
+      skipSpreadGap: false,
+    });
+    expect(opening.activeVi).toBeNull();
+    expect(opening.venueVi).toBeNull();
+    expect(opening.expected).toEqual(LIVE_VIEW.expected);
+
+    const closing = resolveLadderMarket({
+      book: { phase: "live", view: { ...LIVE_VIEW, t: at1525 } },
+      afterHours: null,
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
+      symbolKind: "common",
+      replay: { kind: "live" },
+      vi: krxReleased,
+      nxtVi: nxtViAt1525,
+      venue: "combined",
+      nxtEnabled: true,
+      nowSeconds: at1525,
+      skipSpreadGap: false,
+    });
+    expect(closing.activeVi).toBeNull();
+    expect(closing.venueVi).toBe(krxReleased);
+    expect(closing.expected).toEqual(LIVE_VIEW.expected);
+
+    const nxtOnly = resolveLadderMarket({
+      book: { phase: "live", view: { ...LIVE_VIEW, t: at1525 } },
+      afterHours: null,
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
+      symbolKind: "common",
+      replay: { kind: "live" },
+      vi: krxReleased,
+      nxtVi: nxtViAt1525,
+      venue: "nxt",
+      nxtEnabled: true,
+      nowSeconds: at1525,
+      skipSpreadGap: false,
+    });
+    expect(nxtOnly.activeVi).toBe(nxtViAt1525);
+    expect(nxtOnly.venueVi).toBe(nxtViAt1525);
+  });
+
+  it("combined 보기 08:50·09:00·15:20·15:30 경계에서 nowSeconds와 liveView.t가 어긋나도 활성 NXT VI가 KRX 동시호가 프레임을 가로채지 않는다", () => {
+    const at = (clock: string) => Date.parse(`2026-11-18T${clock}+09:00`) / 1000;
+    const base = {
+      afterHours: null,
+      lastPrice: 70_000,
+      previousClose: 69_500,
+      fundamentals: { lowerLimit: 48_650, upperLimit: 90_350 } as never,
+      symbolKind: "common" as const,
+      replay: { kind: "live" as const },
+      vi: null,
+      venue: "combined" as const,
+      nxtEnabled: true,
+      skipSpreadGap: false,
+    };
+
+    const boundaries = [
+      { now: at("15:19:59"), frame: at("15:20:00"), trig: at("15:19:30") },
+      { now: at("15:30:00"), frame: at("15:29:59"), trig: at("15:29:30") },
+      { now: at("08:49:59"), frame: at("08:50:00"), trig: at("08:49:30") },
+      { now: at("09:00:00"), frame: at("08:59:59"), trig: at("08:59:30") },
+    ];
+    for (const { now, frame, trig } of boundaries) {
+      const nxtVi = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 70_000, base: 70_500, triggeredAt: trig, releasedAt: null };
+      const resolved = resolveLadderMarket({
+        ...base,
+        book: { phase: "live", view: { ...LIVE_VIEW, t: frame } },
+        nxtVi,
+        nowSeconds: now,
+      });
+      expect(resolved.activeVi).toBeNull();
+      expect(resolved.venueVi).toBeNull();
+      expect(resolved.expected).toBeNull();
+    }
+
+    const nxtViPost = { symbol: "005930", market: "nxt" as const, active: true, direction: "down" as const, triggerPrice: 70_000, base: 70_500, triggeredAt: at("15:29:30"), releasedAt: null };
+    const afterClose = resolveLadderMarket({
+      ...base,
+      book: { phase: "live", view: { ...LIVE_VIEW, t: at("15:30:00") } },
+      nxtVi: nxtViPost,
+      nowSeconds: at("15:30:00"),
+    });
+    expect(afterClose.activeVi).toBe(nxtViPost);
+    expect(afterClose.expected).toEqual(LIVE_VIEW.expected);
+  });
 });

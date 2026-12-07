@@ -391,3 +391,109 @@ test("F8: pendingDays 백필 중 일시적 오류 뒤 재시도·복구 시 pend
   });
   expect(recoveredCalls).toBeGreaterThanOrEqual(2);
 });
+
+test("F23: 계좌 전환 시 직전 계좌의 과거 월 범위로 새 계좌 실행 이력을 불필요 조회하지 않는다", async () => {
+  let currentAccount = "acc-1";
+  const acc2ToDates: string[] = [];
+
+  stubFetch((call) => {
+    if (call.pathname === "/api/system/orders") {
+      return {
+        body: {
+          state: "on",
+          accountRef: currentAccount,
+          accountTail: currentAccount === "acc-1" ? "12" : "34",
+          message: "",
+          accounts: [
+            {
+              accountRef: currentAccount,
+              broker: "kiwoom",
+              keyId: "k1",
+              alias: currentAccount === "acc-1" ? "주계좌" : "부계좌",
+              accountTail: currentAccount === "acc-1" ? "12" : "34",
+              state: "on",
+              market: true,
+            },
+          ],
+          capabilities: {},
+        },
+      };
+    }
+    if (call.pathname === "/api/trading/executions/history") {
+      const accountRef = call.url.searchParams.get("account") ?? "";
+      const from = call.url.searchParams.get("from") ?? "";
+      const to = call.url.searchParams.get("to") ?? "";
+      if (accountRef === "acc-2") {
+        acc2ToDates.push(to);
+      }
+      return {
+        body: {
+          accountRef,
+          today: "2026-11-27",
+          from: from || "2026-11-01",
+          to: to || "2026-11-27",
+          days: [
+            {
+              day: to.startsWith("2026-10") ? "2026-10-15" : "2026-11-27",
+              executions: [
+                {
+                  orderNo: `${accountRef}-B1`,
+                  code: "005930",
+                  name: accountRef === "acc-1" ? "삼성전자" : "NAVER",
+                  side: "buy",
+                  quantity: 10,
+                  price: 70_000,
+                  time: "09:15:00",
+                  venue: "krx",
+                },
+                {
+                  orderNo: `${accountRef}-S1`,
+                  code: "005930",
+                  name: accountRef === "acc-1" ? "삼성전자" : "NAVER",
+                  side: "sell",
+                  quantity: 10,
+                  price: 71_000,
+                  time: "09:30:00",
+                  venue: "krx",
+                },
+              ],
+            },
+          ],
+          pendingDays: 0,
+        },
+      };
+    }
+    if (call.pathname === "/api/trading/executions/context") {
+      return {
+        body: {
+          accountRef: call.url.searchParams.get("account") ?? "acc-1",
+          from: call.url.searchParams.get("from") ?? "2026-11-01",
+          to: call.url.searchParams.get("to") ?? "2026-11-27",
+          items: [],
+          pendingDays: 0,
+        },
+      };
+    }
+    return undefined;
+  });
+
+  const view = renderWithProviders(<MeJournalSection active onOpenJournalPage={() => {}} />);
+
+  await waitFor(() => {
+    expect(screen.getByText("삼성전자")).toBeTruthy();
+  });
+
+  fireEvent.click(screen.getByRole("button", { name: "이전 달" }));
+  await waitFor(() => {
+    expect(screen.getByTestId("phone-me-journal-range").textContent).toContain("10월");
+  });
+
+  currentAccount = "acc-2";
+  await view.client.invalidateQueries({ queryKey: ["system", "orders"] });
+
+  await waitFor(() => {
+    expect(screen.getByText("NAVER")).toBeTruthy();
+  });
+  expect(acc2ToDates.length).toBeGreaterThan(0);
+  expect(acc2ToDates.some((to) => to.startsWith("2026-10"))).toBe(false);
+});

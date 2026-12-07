@@ -563,3 +563,65 @@ fn daily_micro_overhead_stays_within_eight_percent_of_finalize_baseline() {
     );
     assert!(ratio_pct < 8.0, "daily_micro overhead {ratio_pct:.2}% exceeded 8% budget (baseline={baseline:?}, median={median_micro:?})");
 }
+
+#[test]
+fn daily_micro_ignores_future_format_version_and_unused_complete_fields() {
+    let dir = tempdir().unwrap();
+    let data = dir.path().join("data");
+    let shared = dir.path().join("shared");
+    fs::create_dir_all(&data).unwrap();
+    write_day_plan(&data, DATE, &[ALPHA, SILENT]);
+
+    let mut writer = RawWriter::for_key(&data, key("collect-01"));
+    writer.write(&RawLine::Frame { recv_ms: at_ms(DATE, 9, 0, 0), text: &json!({"trnm": "LOGIN", "return_code": 0}).to_string() }).unwrap();
+    writer.write(&RawLine::Frame { recv_ms: at_ms(DATE, 9, 0, 5), text: &trade_frame(ALPHA, "090005", "+10000", "+10") }).unwrap();
+    writer.close().unwrap();
+
+    let options = Options {
+        data_dir: data.clone(),
+        date: DATE,
+        threads: 2,
+        buckets: 4,
+        verify_only: false,
+        spill_budget_bytes: finalize::DEFAULT_SPILL_BUDGET_BYTES,
+    };
+    assert!(finalize_day_with_shared(&options, &shared).unwrap().passed);
+
+    let complete_path = finalize::store_dir(&data, DATE).join("complete.json");
+    fs::write(
+        &complete_path,
+        json!({
+            "format_version": 2,
+            "verify": "v2-shape",
+            "raw_files": ["v2-shape"],
+            "stocks": {"changed": true}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let report_v2 = write_daily_micro(&data, &shared, DATE, 2).unwrap();
+    assert_eq!(report_v2.stocks, 1);
+    let rows_v2 = read_parquet_rows(&daily_micro_path(&shared, DATE));
+    assert!(rows_v2.contains_key(ALPHA));
+    assert!(!rows_v2.contains_key(SILENT));
+
+    fs::write(
+        &complete_path,
+        json!({
+            "format_version": 1,
+            "verify": "changed-unused-field",
+            "raw_files": ["changed-unused-field"],
+            "stocks": [
+                {"code": ALPHA, "registered": true, "received": "unused", "gaps": "unused"},
+                {"code": SILENT, "registered": true, "received": "unused", "gaps": "unused"}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let report_v1 = write_daily_micro(&data, &shared, DATE, 2).unwrap();
+    assert_eq!(report_v1.stocks, 2);
+    let rows_v1 = read_parquet_rows(&daily_micro_path(&shared, DATE));
+    assert!(rows_v1.contains_key(ALPHA));
+    assert!(rows_v1.contains_key(SILENT));
+}

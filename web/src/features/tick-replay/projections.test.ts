@@ -244,5 +244,32 @@ describe("tick-replay projections", () => {
       reason: "이 날짜 이전 자료는 없습니다 · 11/06부터 있습니다",
       edge: programEdge,
     });
+    expect(tickScrubOverlayFor(loadingActive, true)).toEqual({
+      testId: "tick-replay-buffering",
+      text: "불러오는 중",
+    });
+    expect(
+      tickScrubOverlayFor(
+        makeActive({
+          load: { kind: "ready" },
+          control: {
+            playing: false,
+            buffering: true,
+            mode: { kind: "time", speed: 1, skipIdleMs: null },
+            activeSecond: 540 * 60 + 10,
+            loadedSpanCount: 1,
+          },
+        }),
+        true,
+      ),
+    ).toEqual({
+      testId: "tick-replay-buffering",
+      text: "불러오는 중",
+    });
+    expect(tickScrubOverlayFor(makeActive({ load: { kind: "ready" } }), true)).toEqual({
+      testId: "tick-replay-ended",
+      text: "끝 · Space 처음부터",
+    });
+    expect(tickScrubOverlayFor(makeActive({ load: { kind: "ready" } }), false)).toBeNull();
   });
 });

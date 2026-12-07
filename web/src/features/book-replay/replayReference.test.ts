@@ -98,3 +98,28 @@ test("오늘 마감 봉이 미수집이면 응답 나이에 따라 즉시 또는
   expect(todayRefreshDelayMs({ ...day, coverage: "day_not_collected", covered: [] }, bar0905, now, 1000, 21_000, 20_000)).toBe(0);
   expect(todayRefreshDelayMs(day, barInterval(at(9, 5) - DAY_SECONDS, "5m"), now, 1000, 25_000, 20_000)).toBeNull();
 });
+
+test("F15: todayRefreshDelayMs는 books·trades를 읽거나 replayView를 실행하지 않고 covered 끝만 검사한다", () => {
+  const at = (hour: number, minute: number) => TODAY_MIDNIGHT + hour * 3600 + minute * 60;
+  let touchedBooksOrTrades = 0;
+  const day: BookReplayDay = {
+    symbol: "005930",
+    date: "20261123",
+    coverage: "collected",
+    previousClose: 70_000,
+    covered: [[540, 544]],
+    get books(): BookReplayDay["books"] {
+      touchedBooksOrTrades += 1;
+      return [{ minute: 540, asks: [[71_200, 10]], bids: [[71_100, 20]], totalAsk: 10, totalBid: 20 }];
+    },
+    get trades(): BookReplayDay["trades"] {
+      touchedBooksOrTrades += 1;
+      return [[540, 9 * 3600 + 1, 71_100, 10]];
+    },
+  };
+  const now = at(9, 12);
+
+  expect(todayRefreshDelayMs(day, barInterval(at(9, 0), "5m"), now, 1000, 25_000, 20_000)).toBeNull();
+  expect(todayRefreshDelayMs(day, barInterval(at(9, 5), "5m"), now, 1000, 13_000, 20_000)).toBe(8_000);
+  expect(touchedBooksOrTrades).toBe(0);
+});
