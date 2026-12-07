@@ -5,7 +5,6 @@ import re
 import subprocess
 import sys
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -57,6 +56,7 @@ class ListServer:
                 pass
 
         self.server = ThreadingHTTPServer(("127.0.0.1", UPDATE_PORT), Handler)
+        smoke.cleanup_servers.append(self.server)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
 
     def announce_newer_release(self):
@@ -74,27 +74,27 @@ def wait_for_title(wanted):
     return smoke.wait_until(TITLE_POLL_SECONDS, lambda: wanted in window_titles(), pause=0.25)
 
 
-def scenario_newer_release(bus, server):
+def scenario_newer_release(bus, server, app_site):
     server.announce_newer_release()
     trace = smoke.RUNS / "newer" / "app-trace.txt"
     trace.parent.mkdir(parents=True)
-    run = smoke.Run("newer-run", bus, app_trace=trace)
+    run = smoke.Run("newer-run", bus, app_site.url("/"), app_trace=trace)
     smoke.check(bool(wait_for_title(f"vally · 새 판 {ANNOUNCED_VERSION} 있음")), "새 판이 있으면 앱 창 제목에 알린다")
     smoke.check(bool(wait_for_title(NOTICE_TITLE)), "새 판이 있으면 알림 창이 뜬다")
     smoke.check(MANIFEST_PATH in server.requests, f"설정이 켜진 앱은 켤 때 갱신 목록을 부른다 (요청 {server.requests})")
-    smoke.check(smoke.server_mode_status(run.port) == 200, "알림이 떠 있어도 엔진은 정상이다")
+    smoke.check(run.app.poll() is None, "알림이 떠 있어도 앱 창은 정상이다")
     os.kill(run.app.pid, smoke.signal.SIGTERM)
     smoke.wait_until(smoke.WINDOW_CLOSE_DEADLINE, lambda: run.launcher.poll() is not None)
     connects = smoke.inet_connects(trace.read_text(errors="replace"))
     smoke.check(("127.0.0.1", UPDATE_PORT) in connects, f"strace가 갱신 확인 연결을 본다. 기본 빌드의 무음 단정이 헛돌지 않는다 (연결 {sorted(set(connects))})")
 
 
-def scenario_broken_list(bus, server):
+def scenario_broken_list(bus, server, app_site):
     server.manifest = None
-    run = smoke.Run("broken-run", bus)
+    run = smoke.Run("broken-run", bus, app_site.url("/"))
     smoke.check(bool(wait_for_title("vally · 업데이트 확인 실패")), "목록을 못 받으면 앱 창 제목에 작게 표시한다")
     smoke.check(NOTICE_TITLE not in window_titles(), "확인 실패는 알림 창을 띄우지 않는다")
-    smoke.check(smoke.server_mode_status(run.port) == 200 and run.app.poll() is None, "확인 실패가 앱 사용을 막지 않는다")
+    smoke.check(run.app.poll() is None, "확인 실패가 앱 사용을 막지 않는다")
     os.kill(run.app.pid, smoke.signal.SIGTERM)
     smoke.wait_until(smoke.WINDOW_CLOSE_DEADLINE, lambda: run.app.poll() is not None)
 
@@ -108,9 +108,10 @@ def run():
     smoke.RUNS.mkdir(parents=True)
     bus = smoke.start_session_bus()
     server = ListServer()
+    app_site = smoke.HttpSite(lambda _path, _ua: (200, "text/html; charset=utf-8", "<!doctype html><html><head><title>vally</title></head><body>ok</body></html>"))
     try:
-        scenario_newer_release(bus, server)
-        scenario_broken_list(bus, server)
+        scenario_newer_release(bus, server, app_site)
+        scenario_broken_list(bus, server, app_site)
     finally:
         smoke.finish()
     if smoke.failures:
