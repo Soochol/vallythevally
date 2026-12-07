@@ -9,7 +9,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 - 상태: **연결됨**(서버·웹 둘 다 있음) / **부분**(서버만 있거나 일부만 있음) / **빈 칸**(다중 사용자 경로 없음) / **운영자·해당 없음**.
 - `SR` = `crates/shared-reads/src/lib.rs` `Reads::router`(53~91행 부근에서 경로 등록, 재무는 `crates/server/src/financials/routes.rs`, ETF는 `server::reads::etf_routes`)
 - `DOC` = `crates/api/src/documents/mod.rs` `/v1/documents/{kind}[/{id}]`, 종류 `crates/contract/src/documents.rs` `DocumentKind` 6개(watchlists, screens, layouts, drawings, settings, heatmap_themes)
-- `GW` = `crates/contract/src/gateway.rs` `GatewayCall`(balance, holdings, open_orders, watch_account, unwatch_account, order, order_switch, lease, accounts, buying_power, fills, detach), 웹 어댑터 `web/src/gateway/orders.ts`
+- `GW` = 주문·계좌 웹 어댑터 `web/src/gateway/orders.ts` → 금고 `engine-wasm` 직결 엔진(게이트웨이 셀은 [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)로 퇴역·삭제, `GatewayCall` 이름은 호환용으로만 남음)
 - `HUB` = `crates/feed-hub`, 웹 라우팅 `web/src/feed/legacy.ts`(`hubFeedRoute`는 `trades`·`book`만, `hubBarRoute`는 통합 거래소 봉만)
 - 웹 어댑터: 공개 모드에서만 `web/src/public-mode/documents.ts`가 `web/src/api/http.ts`의 요청 계층에서 옛 `/api/watchlists`·`/api/screens`·`/api/heatmap/themes`·`/api/ui-state`·`/api/layouts`·`/api/drawings` 호출을 `/v1/documents`로 바꿔 보낸다. 호출처 코드와 응답 모양은 그대로이고 로컬 모드는 옛 경로를 그대로 쓴다. 본문은 `revision`까지 그대로 문서 본문에 저장한다(서버 히트맵 읽기가 `HeatmapThemes` 모양을 읽는다).
 - 확인 필요: 코드를 읽고도 단정하지 못한 행.
@@ -32,7 +32,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 실시간 봉(통합 거래소, 1~60분) | `/api/ws` `subscribe`(bar/confirmed) | HUB 분봉 채널 + `hubBarRoute` (`web/src/feed/legacy.ts`) | 연결됨 |
 | 실시간 일·주·월·분기·년봉 | `/api/ws` `subscribe` | HUB 분봉으로 합침, 시드는 SR `/api/bars?limit=1` | 연결됨 |
 | 거래소별(KRX/NXT) 실시간 봉 | `/api/ws` `subscribe` venue | 없음(`docs/feed-hub.md`: 한투 수집은 거래소별 체결 없음) | 빈 칸 |
-| 과거 봉 페이지 | `GET /api/bars` | SR `/api/bars`(오늘 분봉=수집 파일, 과거=운영자 키+캐시). SR이 `kiwoom_unavailable`(503)이면 게이트웨이 `bars`로 사용자 키움 키에서 한 쪽씩(낮은 우선순위, 키움만·지수 제외) | 연결됨 |
+| 과거 봉 페이지 | `GET /api/bars` | SR `/api/bars`(오늘 분봉=수집 파일, 과거=운영자 키+캐시, 상류 장애 시 저장 자료 폴백) | 연결됨 |
 | 날짜 점프 | `GET /api/bars/jump` | SR `/api/bars/jump`(운영자 키+캐시) | 연결됨 |
 | 재무 지표 오버레이 | `/api/symbols/{code}/financials`, `financial-source` | SR 재무(`TIKK_API_FINANCIAL_DB` 켰을 때) | 연결됨 |
 | 투자자 순매수 지표 | `/api/symbols/{code}/investor-net-shares` | SR `investor-net-shares`(운영자 키) | 연결됨 (웹 공개 모드는 REST 주기 조회) |
@@ -146,12 +146,12 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 미체결 | `/api/trading/open-orders` | GW `open_orders` | 연결됨 |
 | 신규·정정·취소·일괄 취소 | `/api/trading/commands/place`·`modify`·`cancel`·`cancel-batch` | GW `order` (서명 `signing.ts`) | 연결됨 |
 | 명령 목록·조회 확인 | `/api/trading/commands`, `commands/reconcile` | 브라우저 `localStorage` 명령 저장소(서버 저장 없음) | 부분 (기기를 바꾸면 사라짐) |
-| 주문 가능 금액 | `/api/trading/orderable` | GW `buying_power` (`orders.ts:309`) | 연결됨 (`docs/broker-gw.md`는 아직 "거절"이라고 적혀 있어 문서가 뒤처짐) |
+| 주문 가능 금액 | `/api/trading/orderable` | GW `buying_power` (`orders.ts:309`) | 연결됨 |
 | 당일 체결 | `/api/trading/executions` | GW `fills` (`orders.ts:289`) | 연결됨 |
 | 계좌 실시간 알림 | ws `trading_account_changed` | GW `watch_account` | 연결됨 |
 | 미수 정책 | `PUT /api/system/orders/margin` | 웹 `GatewayOrders.setMarginPolicy`(계좌별, 이 기기 저장). 주문 가능 금액을 GW `buying_power` 증거금 값으로 표시, 계좌 증거금률 100%면 현금 기준 | 부분 (기기마다 따로) |
-| 증권사 키 연결 | `/api/system/kiwoom/*` | 금고 출처 `web/src/vault/*` + `POST /v1/keys` (`docs/vault.md`) | 연결됨 (잠금 비밀번호는 아직 `unsupported`) |
-| 키 삭제 시 Actor 즉시 종료 | `/api/system/kiwoom/keys/{id}` | 금고 `changed` 알림 → 앱이 GW `detach`와 임대 끄기, api가 임대 종료·계정 삭제 때 GW `/internal/v1/revoke` | 연결됨 (앱이 열려 있어야 금고 삭제가 즉시 반영) |
+| 증권사 키 연결 | `/api/system/kiwoom/*` | 금고 출처 `web/src/vault/*` + 금고 엔진 워커(게이트웨이 셀 봉투 퇴역 ADR 0085) (`docs/vault.md`) | 연결됨 |
+| 키 삭제 시 연결 즉시 종료 | `/api/system/kiwoom/keys/{id}` | 금고 `changed` 알림 → 앱·워커가 즉시 연결을 닫고 키 주인 `release` 전송 | 연결됨 |
 | 사용량·IP 확인·등록 IP | `/api/system/kiwoom/usage`, `ip-check`, `registered-ip` | 없음 | 빈 칸 (사용자 키 기준 필요, 확인 필요) |
 | 시세 출처(마켓 키) | `/api/system/market-source`, `market-key` | 공용 수집으로 대체 | 운영자·해당 없음 |
 | 실시간 재시작 | `/api/system/realtime/restart` | 해당 없음 | 운영자·해당 없음 |
@@ -192,10 +192,10 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 
 | 기능 | 기존 경로 | 다중 사용자 경로 | 상태 |
 |---|---|---|---|
-| 적립 규칙·설정·실행 기록 | `/api/accumulate*` | DOC `accumulate_rules`(기기 서명 규칙), API `/v1/accumulate/{lease,runs}`, api 예약기 → GW `/internal/v1/accumulate/run`(ADR 0065) | 연결됨 (공개 모드 모으기 화면, 일일 한도·이월·모의 실행은 없음) |
+| 적립 규칙·설정·실행 기록 | `/api/accumulate*` | 공개 모드 모으기·게이트웨이 다일 임대는 퇴역(ADR 0082·0085), 데스크톱 앱 모으기만 유지 | 운영자·해당 없음 |
 | 자동주문 규칙·마스터 | `/api/trading/auto-orders*`, ws `auto_order_*` | 없음 | 빈 칸 |
-| 알림·토스트 | 클라이언트, ws 이벤트 | GW 계좌 이벤트는 오지만 자동주문 이벤트 없음 | 부분 |
-| 임대(장 마감까지 유지) | (없음) | 여러 날 모으기 임대: 금고가 `LeaseToGateway` 봉투를 봉하고 api가 보관(ADR 0065), 키 연결 패널의 임대 켜기·끄기 | 부분 (모으기만, 자동 감시 임대는 없음) |
+| 알림·토스트 | 클라이언트, ws 이벤트 | 직결 계좌 이벤트는 오지만 자동주문 이벤트 없음 | 부분 |
+| 임대(장 마감까지 유지) | (없음) | 게이트웨이 셀 퇴역(ADR 0082·0085)으로 폐기 | 운영자·해당 없음 |
 
 ## 16. 복기·수집(`book-replay`, `tick-replay`, `replay-core`, `premarket`, `collector-board`)
 
@@ -231,15 +231,11 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 - 새 종류: `strategy`(ADR 0062), 일지 메모(확인 필요). 적립 규칙은 `accumulate_rules`로 연결
 - 변경 알림(`document-events`)을 `setup_changed` 자리에 연결
 
-### D. 게이트웨이 호출 추가
-- 기간별 체결 이력, 포렌식(`executions/history`, `forensics`)
-- 미수 정책(`orders/margin`)
-- 키 삭제 때 Actor 즉시 종료(`api`가 `revoke`를 부르는 내부 경로)
-- 명령 목록의 서버 저장(지금은 `localStorage`)
+### D. 직결 엔진·주문 장부(게이트웨이 퇴역)
+- 게이트웨이 셀(`broker-gw`)은 퇴역·삭제됐고 주문·계좌·불확정 대조는 사용자 PC 직결 엔진과 `api` 주문 장부(`order_intents`, ADR 0082·0083·0085)가 맡는다.
 
-### E. 서버 쪽 스케줄러·임대 실행
-- 적립식, 자동주문: 브라우저가 닫힌 뒤에도 돌아야 하므로 게이트웨이의 `lease`와 서버 측 예약 실행이 필요
-- 백테스트 실행(`crates/backtest`를 `api`에 붙이기, 계정별 한도), 스크리너 실행 한도
+### E. 서버 쪽 한도·계산
+- 백테스트 실행(`crates/backtest`를 `api`에 붙이기, 계정별 한도), 스크리너 실행 한도(웹 모으기 임대 실행은 ADR 0082·0085로 퇴역)
 - 스크립트 도움(LLM) 호출과 사용량 한도
 
 ### F. 운영자 전용·해당 없음(채울 필요 없음)

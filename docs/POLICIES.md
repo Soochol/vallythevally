@@ -1,26 +1,25 @@
 # Vally / Tikk 전체 핵심 정책 총괄 기준서
 
-최종 갱신: 2026-12-03 (`origin/main` `05cab2eb`)
+최종 갱신: 2026-12-07 (`ADR 0085` 게이트웨이 셀 퇴역 반영)
 
 이 문서는 프로젝트 전반의 **아키텍처 · 로그인/계정/세션 · 사용자 DB/문서 동기화 · 사용자 키/금고/모으기 · 공용 데이터/조회 풀 · 워크스페이스 UX · 개발/리뷰/머지 파이프라인**의 핵심 정책을 빠짐없이 정리한 총괄 기준서입니다. 세부 설계 근거와 이력은 `docs/adr/`를 따르며, 인터랙티브 다이어그램은 `docs/architecture-and-policies.html`에서 확인할 수 있습니다.
 
 ---
 
-## 1. 서비스 아키텍처 — 3평면 분리 (ADR 0059 · 0060)
+## 1. 서비스 아키텍처 — 평면 분리 (ADR 0059 · 0060 · 0082 · 0085)
 
-불특정 다수가 `https://tikk.trading`에서 로그인해 시세·차트·스크리너·계좌·실주문을 모두 사용할 수 있도록, 서버를 **서로 다른 프로세스·호스트·권한을 가진 3개 평면 + 별도 출처 금고**로 분리합니다.
+불특정 다수가 `https://tikk.trading`에서 로그인해 시세·차트·스크리너·계좌·실주문을 모두 사용할 수 있도록, 서버는 **계정·문서**와 **공용 시세** 평면(및 수집 데몬 조회 풀)만 맡고 사용자 키와 주문·계좌·내 종목 실시간은 **별도 출처 금고와 사용자 PC 직결 엔진**에서 처리합니다([ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md), [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)). 서버의 `broker-gw` 게이트웨이 셀은 퇴역·삭제되었습니다.
 
-| 평면 | 호스트 | 경로 / 컴포넌트 | 인증 | 서버가 쥐는 비밀값 |
+| 평면 | 호스트 / 자리 | 경로 / 컴포넌트 | 인증 | 서버가 쥐는 비밀값 |
 |---|---|---|---|---|
 | **계정·문서** | `tikk.trading` | Cloudflare → `api`, 정적 자산 | `__Host-` 세션 쿠키 | 세션 해시 |
-| **금고 (별도 출처)** | `vault.tikk.trading` | 서울 원본 정적 번들 (Cloudflare 미경유) | iframe 출처 검사 | 없음 |
+| **금고 · 직결 엔진** | `vault.tikk.trading` / 사용자 PC | 서울 원본 정적 번들 + WASM 엔진 워커 (Cloudflare 미경유) | iframe 출처 검사 | 없음 |
 | **공용 시세** | `rt.tikk.trading` | 직결 WSS → `feed-hub` (`feed-ingest`) | 60초 Ed25519 입장권 | 없음 |
-| **계좌·주문** | `gw.tikk.trading` | 직결 HTTPS·WSS → `broker-gw` 셀 | 60초 입장권 + 기기 서명 | 토큰(메모리) / 임대 개인키(셀 마운트) |
 
-- **엣지 분리**: 실시간 시세, 주문, 키 봉투, 금고 번들은 Cloudflare를 거치지 않고 서울 원본에서 직접 TLS를 종료합니다.
-- **정문 통일 및 병행 기동 현황**: `greenfield-v2` 핵심 평면(`tikk-api`·`broker-gw`·`feed-hub`·`rest-pool`·`shared-reads`)은 `main`에 반영 완료되었습니다. 현재 `100.84.241.32`에 `tikk-postgres`·`tikk-api`·`tikk-gw`·`tikk-caddy`가 병행 기동 중이며, `tikk-feed` 기동 및 `vault.`·`rt.`·`gw.` 서브도메인 3종 터널/직결 연결 마무리가 진행 중입니다. 남은 정문 전환 항목은 `screener-copy.duckdb` 읽기 사본 연결, 공개 모드 고래 창(`subscribe_whales`), 백테스트·일지·운영자 뒷문 종료 기준 확정입니다. 전환 완료 후 운영자도 `tikk.trading` 정문을 사용하며, 기존 Tailscale 리스너는 서버 인프라 관리(SSH·프리뷰·수집기 제어)용으로만 유지합니다.
-- **공용 시세 허브 확장 (PR #1411 · #1421)**: `feed-hub`/`feed-ingest`는 체결·호가·분봉 외 5개 추가 채널(지수 `0J`·프로그램 `0w`·거래원 `0F`·장후시간외 `0E`·VI `1h`)과 `NxtListing` 기반 예상체결 이어 붙이기를 지원합니다. 계정당 동시 WebSocket 연결 상한은 `TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT = 5`이며 초과 시 `4029 connection_limit`로 닫습니다.
-- **데스크톱 앱**: `rt.`·`gw.`에 붙는 얇은 껍데기(Tauri 2)로 동작합니다.
+- **엣지 분리**: 실시간 시세와 금고 번들은 Cloudflare를 거치지 않고 서울 원본에서 직접 TLS를 종료하며, 사용자 키 주문과 계좌 실시간은 사용자 PC에서 증권사로 직접 나갑니다.
+- **정문 통일 및 병행 기동 현황**: `tikk-api`·`feed-hub`·`rest-pool`·`shared-reads`와 직결 엔진(`direct-engine`·`engine-wasm`)이 `main`에 반영되어 있으며, 게이트웨이 셀(`broker-gw`, `tikk-gw@.service`)은 퇴역·제거되었습니다(남은 웹·금고·Caddy·`api`·`contract`의 죽은 게이트웨이 경로는 2차 `gw-retire-b`에서 정리). 전환 완료 후 운영자도 `tikk.trading` 정문을 사용하며, 기존 Tailscale 리스너는 서버 인프라 관리(SSH·프리뷰·수집기 제어)용으로만 유지합니다.
+- **공용 시세 허브 확장 (PR #1411 · #1421)**: `feed-hub`/`feed-ingest`는 체결·호가·분봉 외 5개 추가 채널(지수 `0J`·프로그램 `0w`·거래원 `0F`·장후시간외 `0E`·VI `1h`)과 `NxtListing` 기반 예상체결 이어 붙이기를 지원합니다. 원천은 수집기의 **수집 탭**입니다([ADR 0082](adr/0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md)). 계정당 동시 WebSocket 연결 상한은 `TIKK_FEED_MAX_CONNECTIONS_PER_ACCOUNT = 5`이며 초과 시 `4029 connection_limit`로 닫습니다.
+- **데스크톱 앱**: 사용자 PC에서 네이티브 개인 엔진(Tauri 2)으로 증권사에 직접 연결하고, 로그인·문서·공용 시세·주문 장부는 `tikk.trading`·`rt.`와 연동합니다.
 
 ---
 
@@ -38,13 +37,13 @@
 - **CSRF·출처 보호**: 모든 요청의 `Host`가 공개 출처와 일치해야 하며, `GET`·`HEAD`·`OPTIONS` 외 요청은 `Origin` 일치와 `Content-Type: application/json`이 필수입니다.
 
 ### 2.3 입장권 & 기기 서명
-- **60초 입장권(Ticket)**: `api`가 Ed25519로 서명해 수명 60초, 대상(`rt` 또는 `gw`), 계정 ID, 기기 키 지문, 셀 배정을 실어 발급합니다. `feed-hub`와 `broker-gw`는 `api` 공개키로만 검증합니다.
+- **60초 입장권(Ticket)**: `api`가 Ed25519로 서명해 수명 60초, 대상(`rt`), 계정 ID, 기기 키 지문을 실어 발급합니다. `feed-hub`는 `api` 공개키로만 검증합니다. (`gw` 대상과 셀 배정은 게이트웨이 퇴역으로 사용하지 않습니다.)
 - **기기 공개키 등록부 (`device_keys`)**: `/v1/device-key` 등록 시 계정별 `device_keys` 표에 기기 공개키를 보관합니다. 브라우저 주문은 30초 유효 기기 서명(`SignedOrder`), 모으기 자동 매수는 규칙 서명(`tikk-accumulate-rule-v1`)을 검증하며, 키가 폐기되면 해당 키로 서명된 규칙은 실행하지 않습니다.
 
 ### 2.4 가입 상한 · 차단 · 권한 · 계정 삭제
 - **가입 상한 & 차단**: 새 다중 사용자 `api` 서버의 기본 가입 상한은 **`DEFAULT_MAX_ACCOUNTS = 10`명**(`TIKK_API_MAX_ACCOUNTS`, `crates/api/src/config.rs`)이며, ADR 0060 개시 순서(초대 10명 → 100명 → 공개)에 맞춰 환경변수로 단계 상향합니다 *(구 단일 서버 공개 리스너의 기본값은 100명)*. 상한을 초과하면 신규 가입만 거절하고 기존 계정 로그인은 허용합니다. `VALLY_PUBLIC_BLOCKED_ACCOUNTS`(`provider:subject`) 목록 계정은 세션 검증(401)과 로그인을 모두 차단합니다.
 - **관리자 권한**: 수집 현황(`/api/collector/*`) 등 운영자 기능은 `VALLY_COLLECTOR_ADMINS`에 등록된 계정만 접근할 수 있습니다.
-- **계정 삭제 (`DELETE /v1/account`)**: 계정의 identity, 세션, 커넥터 토큰, 모든 사용자 문서(셋업), 기기 키, 임대 봉투를 서버에서 일괄 삭제하고 세션을 즉시 폐기합니다. (브라우저 로컬 금고 삭제는 화면에서 별도 안내)
+- **계정 삭제 (`DELETE /v1/account`)**: 계정의 identity, 세션, 커넥터 토큰, 모든 사용자 문서(셋업), 기기 키, 동기화 암호문 등을 서버에서 일괄 삭제하고 세션을 즉시 폐기합니다. (브라우저 로컬 금고 삭제는 화면에서 별도 안내)
 
 ---
 
@@ -52,7 +51,7 @@
 
 ### 3.1 저장소 엔진 분리
 - **1인용 로컬 서버 (`vally-server`)**: 로컬 SQLite(`data/vally.db`, `crates/server/src/config.rs` 기본 경로)에 사용자 셋업·매매일지 컨텍스트 등을 저장합니다.
-- **다중 사용자 공용 서버 (`crates/api`, `greenfield-v2`)**: **Postgres**를 사용합니다. `api` DB에는 증권사 앱키·시크릿·토큰 평문을 담는 컬럼이 없으며, 예외적으로 금고 동기화 암호문(서버 복호화 불가)과 모으기 다일 임대 봉투(게이트웨이 임대 개인키로만 복호화 가능)만 보관합니다.
+- **다중 사용자 공용 서버 (`crates/api`)**: 사용자 DB에는 증권사 앱키·시크릿·토큰 평문을 담는 컬럼이 없으며, 예외적으로 금고 동기화 암호문(서버 복호화 불가)만 보관합니다. (과거 모으기 임대 표와 저장된 감사 출처 이름은 기록 호환용으로 유지합니다.)
 - **시세 캐시 분리 (ADR 0003)**: 시세·일봉·분봉·호가 데이터는 사용자 DB에 섞지 않고 별도 캐시/디스크 저장소(DuckDB·Parquet·공용 파일)로 관리합니다.
 
 ### 3.2 사용자 문서 (Setup Documents, `/v1/documents/{kind}[/{id}]`)
@@ -64,21 +63,21 @@
   - 공개 모드 웹은 요청 계층(`web/src/public-mode/documents.ts`)에서 기존 `/api/watchlists`·`/api/layouts`·`/api/drawings` 등을 `/v1/documents`로 투명하게 변환합니다.
 
 ### 3.3 감사 로그 (Audit Hash Chain)
-- 로그인, 기기 키 등록/폐기, 주문 실행, 모으기 임대 등록/해제, 모으기 예약 실행 결과 등 중요 사건은 `/v1/audit`·`/internal/v1/audit`에 **해시 체인**으로 기록해 위변조를 탐지할 수 있게 합니다.
+- 로그인, 기기 키 등록/폐기, 주문 의도/확정 결과 등 중요 사건은 `/v1/audit`에 **해시 체인**으로 기록해 위변조를 탐지할 수 있게 합니다. 미해결 주문 열림·닫힘의 진실은 서버 주문 장부(`order_intents`, [ADR 0083](adr/0083-the-server-order-ledger-is-the-only-truth-of-unresolved-orders-and-clients-swap-in-versioned-snapshots.md))가 쥡니다.
 
 ---
 
-## 4. 사용자 키 · 금고 · 모으기(자동 매수) 보안 (ADR 0060 · 0065)
+## 4. 사용자 키 · 금고 · 모으기 보안 (ADR 0060 · 0082 · 0085)
 
 ### 4.1 브라우저 금고 (`vault.tikk.trading`)
-- **기본값(로컬 금고)**: 사용자 증권사 앱키·시크릿은 별도 출처(`vault.tikk.trading`)의 브라우저 로컬 금고에만 보관합니다. 금고 메시지 명령은 `connect`, `disconnect`, `lock`, `status`, `view`, `lease`, `sync_seal`, `sync_open` 8종입니다.
-- **키 등록 마법사 & 거절 복구 (PR #1416)**: 공개 모드는 **준비·IP 등록 → 키 입력 → 보관·동기화 → 연결 테스트** 4단계 마법사(`web/src/features/key-wizard/`)와 금고 동기화 UI(`VaultSyncControls`)를 제공합니다. `broker-gw`는 `GET /v1/gateway-egress`로 등록할 출구 IP를 내려주며, 키움 `8050` 거절(`BrokerRefusal::IpNotRegistered`) 시 확인 체크 기반 `RecoveryCard` 복구 흐름으로 연결합니다.
+- **기본값(로컬 금고 + 직결 엔진 워커)**: 사용자 증권사 앱키·시크릿·토큰은 별도 출처(`vault.tikk.trading`)의 브라우저 로컬 금고와 SharedWorker WASM 직결 엔진(`engine-wasm`) 안에만 둡니다. 서버는 사용자 키를 받지 않으며 주문과 계좌 실시간은 사용자 PC에서 증권사로 직접 나갑니다.
+- **키 등록 마법사 & 거절 복구**: 공개 모드는 **준비·IP 등록 → 키 입력 → 보관·동기화 → 연결 테스트** 4단계 마법사(`web/src/features/key-wizard/`)와 금고 동기화 UI(`VaultSyncControls`)를 제공합니다. 키움 `8050` 거절 시 사용자 PC의 공인 IP(`api.ipify.org`) 확인과 `RecoveryCard` 복구 흐름으로 연결합니다.
 - **금고 동기화(선택, 기본 꺼짐, ADR 0066)**: 사용자가 켤 경우 금고 비밀번호로 브라우저에서 직접 암호화한 암호문 한 덩어리만 서버(`vault_blobs`)에 보관합니다. 현재 구현은 WebCrypto 네이티브 **PBKDF2-SHA256 600,000회**를 사용하며(CSP `wasm-unsafe-eval` 회피), 계약·서버는 **Argon2id (64MiB·3회)** 하한도 함께 수용하도록 준비돼 있어 추후 확장할 예정입니다.
 - **분실 복구**: 서버가 비밀번호를 모르므로 복구 불가하며, 「동기화 금고 초기화」 후 새 비밀번호로 증권사 키를 재등록합니다.
 
-### 4.2 모으기 다일 임대 (ADR 0065)
-- **다일 자동 실행**: 앱을 열지 않아도 최대 90일(만료일까지) 모으기가 자동 실행되도록, 금고가 게이트웨이 임대 수신 키 인증서를 검증한 뒤 `{keys, orderAllowed}`를 `LeaseToGateway` 봉투(AAD = 계정 + 규칙 서명 기기 키 지문)로 봉해 `api`에 보관합니다.
-- **실행 검증**: `AccumulateScheduler`(20초 주기)가 거래일·주기·시각을 확인해 `POST /internal/v1/accumulate/run`을 호출하면, **게이트웨이가 규칙 서명·만료·상한가/금액·주문 스위치 ON을 직접 검증**한 뒤 멱등 키(`acc-<id>-<날짜>`)로 주문을 실행합니다.
+### 4.2 모으기 (ADR 0082 · 0085)
+- **웹 다일 임대 퇴역**: 게이트웨이 셀 퇴역에 따라 서버가 `LeaseToGateway` 봉투로 웹 사용자의 모으기 주문을 대신 실행하는 경로(`/internal/v1/accumulate/run`)는 폐기했습니다. 공개 모드에서는 모으기 화면을 열지 않고 `api` 예약 실행을 끈 채 둡니다.
+- **데스크톱 앱 모으기**: 데스크톱 앱의 모으기만 남기며, 실행 전에 서버 키 주인 표를 확인합니다.
 
 ---
 
