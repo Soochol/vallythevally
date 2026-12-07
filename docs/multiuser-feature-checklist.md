@@ -22,7 +22,7 @@ PR 14의 머지 조건("1인용 화면 기능 목록 대조표에 빈 칸 없음
 | 계정 삭제 | `/api/account/delete` | `DELETE /v1/account` (`app.rs`) | 연결됨 (웹 호출처 확인 필요) |
 | 최초 동기화·로컬 교체 | `/api/account/initial-sync`, `replace-local`, `sync` | 해당 없음(계정이 곧 문서 저장소, 동기화 개념 없음) | 운영자·해당 없음 |
 | 서버 모드 판별 | `/api/server-mode`, `/api/public-usage` | `GET /api/server-mode` (`crates/api/src/app.rs`, 비인증 `{"mode":"public"}`), `/api/public-usage`는 운영자 전용 | 연결됨 |
-| 감사 기록 | (없음) | `/v1/audit`, `/internal/v1/audit` | 연결됨 (신규) |
+| 감사 기록 | (없음) | `/v1/audit` (`/internal/v1/audit`은 호출자 `broker-gw` 퇴역으로 미사용, 2차 `gw-retire-b`에서 제거) | 연결됨 (신규) |
 | 입장권 | (없음) | `POST /v1/tickets`, `/v1/device-key`, `/v1/ticket-key` | 연결됨 (신규) |
 
 ## 2. 차트(`features/grid`, `chart/`, `jump`, `chart-settings`, `indicator-*`)

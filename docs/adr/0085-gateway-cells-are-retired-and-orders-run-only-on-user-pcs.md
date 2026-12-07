@@ -6,7 +6,7 @@
 
 ### 게이트웨이 셀과 배포·유닛을 제거한다
 
-- `crates/broker-gw`, `tikk-gw@.service`, `gw.env.example`, `deploy/multiuser-build`의 `-p broker-gw`, `deploy/multiuser-install`의 `tikk-gw` 서비스·메타 태그(`tikk-gw`)·`TIKK_WEB_GW`를 제거한다.
+- `crates/broker-gw`, `tikk-gw@.service`, `gw.env.example`, `deploy/multiuser-build`의 `-p broker-gw`, `deploy/multiuser-install`의 `tikk-gw` 서비스·메타 태그(`tikk-gw`)·`TIKK_WEB_GW`·`TIKK_DIRECT=off`·`vault-csp-gateway`, `deploy/multiuser/api.env.example`의 `TIKK_API_GATEWAY_INTERNAL_URL`·`TIKK_API_INTERNAL_TOKEN`을 제거하고 `TIKK_API_GATEWAY=off`를 명시한다. `deploy/multiuser-install`은 잔존 `tikk-gw` 사용자 유닛을 중지·비활성화한다.
 - 서버 게이트웨이를 다시 켜는 설정 되돌리기(`TIKK_DIRECT=off` + 셀 재기동)는 없앤다. 직결 주문을 되돌리려면 git revert PR과 배포가 필요하다.
 - [ADR 0065](0065-multi-day-lease-keeps-a-sealed-broker-key-that-only-gateway-cells-open-for-signed-accumulate-rules.md)의 웹 모으기 다일 임대(`LeaseToGateway` 봉투, `AccumulateScheduler` → 게이트웨이 실행)는 쓰지 않는다.
 
@@ -19,7 +19,7 @@
 ### 두 차례로 나눠 지우고 저장된 이름은 남긴다
 
 - **1차(`gw-retire`)**: `broker-gw` 크레이트, systemd 유닛, 배포 스크립트, 게이트웨이 운영 문서를 제거한다.
-- **2차(`gw-retire-b`)**: 웹(`web/src/gateway/`의 죽은 소켓·워커 경로), 금고 게이트웨이 모드, `Caddyfile`의 `gw.` 호스트, `api`·`contract`의 게이트웨이 전용 경로와 타입, `deploy/gw-stop`을 제거한다. 1차와 2차 사이에는 직결 모드에서 `runtimeKindOf`가 `closed`로 고정되고 `api`도 게이트웨이를 부르지 않으므로 죽은 코드가 실행되지 않는다.
+- **2차(`gw-retire-b`)**: 웹(`web/src/gateway/`의 죽은 소켓·워커 경로), 금고 게이트웨이 모드, `Caddyfile`의 `gw.` 호스트, `api`·`contract`의 게이트웨이 전용 경로와 타입, `deploy/gw-stop`을 제거한다. 1차와 2차 사이에는 직결 모드에서 `runtimeKindOf`가 `closed`로 고정되고, `api`는 `TIKK_API_GATEWAY=off`(및 `TIKK_API_GATEWAY_INTERNAL_URL` 제거)로 `gw` 입장권을 발급하지 않으며 내부 `HttpGateway` 클라이언트를 만들지 않으므로 죽은 코드가 실행되지 않는다.
 - **DB와 저장된 이름**: `accumulate_leases` 표, 계정의 셀 배정 열, 감사·주문 기록에 저장된 이름(`origin = gateway`, `place = gateway`, `broker_connected` 등)은 과거 감사 기록 해석과 스키마 호환을 위해 남긴다.
 
 ## 받아들인 위험

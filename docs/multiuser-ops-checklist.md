@@ -7,7 +7,7 @@
 | 항목 | 정의 |
 |---|---|
 | 리전·망 | 서울 리전(D6) 호스트 하나. 공개 포트는 80·443뿐이다. SSH와 Postgres는 tailnet에서만 받는다 |
-| 고정 IP | 호스트에 고정 공인 IP 하나. 수집기와 시세 노드의 운영자 키 호출이 이 IP에서 나간다(사용자 키 주문은 사용자 PC에서 직접 나간다) |
+| 고정 IP | 호스트에 고정 공인 IP 하나. 수집기(및 `api` 공용 읽기)의 운영자 키 호출이 이 IP에서 나간다(시세 노드는 증권사 키를 갖지 않으며, 사용자 키 주문은 사용자 PC에서 직접 나간다) |
 | L4 | 개시 단계는 부하분산 없이 고정 IP로 받는다. TLS는 호스트의 Caddy가 끝낸다(ADR 0060) |
 | DNS | `tikk.trading`만 Cloudflare 프록시. `vault.`·`rt.`는 프록시하지 않는 A 레코드로 고정 IP를 가리킨다 |
 | Cloudflare 규칙 | `/assets/*`만 캐시한다. `/v1/*`·`/api/*`는 캐시하지 않는다. `/v1/auth/*`·`/v1/session/*/start`에 IP당 요청 수 제한을 건다. 원본 인증서는 Caddy가 받은 것을 쓰고 SSL 모드는 Full(strict) |
@@ -16,7 +16,7 @@
 ## 켜기 전
 
 - [ ] `api`·시세 노드 env가 600이고 `LoadCredential` 경로에 있다.
-- [ ] 추천 테마 게시를 쓸 때 `api` env에 `TIKK_API_CATALOG_EDITORS`(계정 ID base64url 쉼표 목록)와 `TIKK_API_CATALOG_TOKEN`(`TIKK_API_INTERNAL_TOKEN`을 둔다면 그와 다른 32자 이상 전용 토큰)을 넣었다.
+- [ ] 추천 테마 게시를 쓸 때 `api` env에 `TIKK_API_CATALOG_EDITORS`(계정 ID base64url 쉼표 목록)와 `TIKK_API_CATALOG_TOKEN`(공백 없는 32자 이상 전용 토큰)을 넣었다.
 - [ ] `caddy validate --config deploy/multiuser/Caddyfile`이 통과한다(개발 PC에는 Caddy가 없어 아직 돌리지 않았다).
 - [ ] `systemd-analyze verify`로 두 유닛(`tikk-api.service`, `tikk-feed@.service`)을 확인했다.
 - [ ] 실제 브라우저로 앱 화면을 열어 CSP 위반 보고가 0이다(e2e `public-csp`가 같은 정책으로 확인한다).
