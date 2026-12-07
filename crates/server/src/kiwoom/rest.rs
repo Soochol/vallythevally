@@ -1968,6 +1968,12 @@ pub mod testing {
         }
     }
 
+    impl Drop for FakeHold {
+        fn drop(&mut self) {
+            self.release();
+        }
+    }
+
     pub struct FakeTransport {
         sent: Mutex<Vec<Sent>>,
         handler: Handler,
@@ -1987,7 +1993,9 @@ pub mod testing {
                 arrived_count: std::sync::atomic::AtomicUsize::new(0),
                 gate: tokio::sync::Semaphore::new(0),
             });
-            self.holds.lock().unwrap().push(held.clone());
+            let mut holds = self.holds.lock().unwrap();
+            holds.retain(|existing| !existing.gate.is_closed());
+            holds.push(held.clone());
             FakeHold { held }
         }
 
@@ -2021,9 +2029,7 @@ pub mod testing {
                 if let Some(held) = held {
                     let _ = held.gate.acquire().await;
                 }
-                if !latency.is_zero() {
-                    tokio::time::sleep(latency).await;
-                }
+                tokio::time::sleep(latency).await;
                 reply
             })
         }

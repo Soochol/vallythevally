@@ -650,7 +650,6 @@ async fn wait_command_state(app: &Router, write_releases: &mut tokio::sync::watc
 #[tokio::test]
 async fn a_dropped_http_request_does_not_strand_the_command() {
     let f = on().await;
-    let mut changes = f.state.accounts.subscribe_changes();
     let mut write_releases = f.state.db.write_releases();
 
     for (id, endpoint, mid_state) in [
@@ -665,7 +664,7 @@ async fn a_dropped_http_request_does_not_strand_the_command() {
         let (code, mid) = get(&f.app, &format!("/api/trading/commands/{id}")).await;
         assert_eq!((code, mid["state"].as_str()), (StatusCode::OK, Some(mid_state)), "{id}: {mid}");
         hold.release();
-        tokio::time::timeout(Duration::from_secs(2), changes.recv()).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(2), wait_command_state(&f.app, &mut write_releases, id, "accepted")).await.unwrap();
         let (_, command) = order(&f.app, PLACE, buy(id, 1, 71_000)).await;
         assert_eq!(command["state"], "accepted", "{id}: {command}");
     }
@@ -684,10 +683,8 @@ async fn a_dropped_http_request_does_not_strand_the_command() {
     }
 
     hold_write.release();
-    for _ in 0..2 {
-        tokio::time::timeout(Duration::from_secs(2), changes.recv()).await.unwrap().unwrap();
-    }
     for id in ["cmd-drop-0003", "cmd-drop-0004"] {
+        tokio::time::timeout(Duration::from_secs(2), wait_command_state(&f.app, &mut write_releases, id, "accepted")).await.unwrap();
         let (_, command) = order(&f.app, PLACE, buy(id, 1, 71_000)).await;
         assert_eq!(command["state"], "accepted", "{id}: {command}");
     }
