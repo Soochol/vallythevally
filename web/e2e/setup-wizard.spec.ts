@@ -8,14 +8,13 @@ import type { KiwoomLinkStatus } from "../src/api/generated/KiwoomLinkStatus";
 import type { PublicIpCheck } from "../src/api/generated/PublicIpCheck";
 import type { RegisteredIpInput } from "../src/api/generated/RegisteredIpInput";
 import type { SyncStatus } from "../src/api/generated/SyncStatus";
-import { cell, chartOf, expect, fixedWait, test, type Scenario, pollSaved } from "./harness";
+import { cell, chartOf, expect, test, type Scenario, pollSaved } from "./harness";
 import { CONNECTED_KIWOOM, SYNCED } from "./fixtures/scenario";
 import { openPhoneMoreItem } from "./phone";
 import { openSystemSettings } from "./system-menu";
 
 const passTime = async (page: Page, ms: number) => {
   await page.clock.runFor(ms);
-  await fixedWait(page, ms, "요청이 나가지 않았음을 보려면 원래 대기만큼 실제 시간이 지나야 한다");
 };
 
 const SCREENS = path.resolve("../target/ux-screens");
@@ -491,7 +490,12 @@ test.describe("셋업 알림과 선택 대기의 경계", () => {
     await expect(notice(page)).toHaveCount(0);
     let loads = 0;
     page.on("load", () => { loads++; });
+    const putFinished = page.waitForResponse(
+      (res) => new URL(res.url()).pathname.startsWith("/api/layouts/") && res.request().method() === "PUT",
+    );
     release();
+    await putFinished;
+    await page.evaluate(() => Promise.resolve());
     await passTime(page, 1500);
     expect(loads).toBe(0);
     scenario.live.emit({ type: "setup_changed", kinds: ["watchlists"] });

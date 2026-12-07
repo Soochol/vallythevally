@@ -186,8 +186,10 @@ test.describe("시장 종합 레이아웃", () => {
 
     await page.goto("/market");
     for (const [theme, style, mode] of skins) {
-      await page.evaluate((value) => localStorage.setItem("vally.theme", value), theme);
-      await page.reload();
+      if (theme !== "editorial-dark") {
+        await page.evaluate((value) => localStorage.setItem("vally.theme", value), theme);
+        await page.reload();
+      }
       await expect(page.locator("html")).toHaveAttribute("data-style", style);
       await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
       await expect(card(page, "시장 추세 체력").locator(".mk-ma-gauge").first()).toBeVisible();

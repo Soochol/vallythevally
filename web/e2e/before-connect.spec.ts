@@ -186,9 +186,11 @@ test("연결 중 다른 이유로 실패한 차트도 연결됨이 되면 다시
     requests.push(request.url());
     return { status: 503, body: { error: { code: "kiwoom_unavailable", message: "키움에 닿지 못했습니다", reason: "kiwoom_unreachable", retryAt: null, manualActionRequired: false } } };
   });
+  const failedBars = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/bars" && response.status() === 503);
   await open(page);
   await expect(guide(page).getByRole("heading", { name: "시세에 연결하는 중입니다" })).toBeVisible();
   await expect(guide(page).getByRole("button")).toHaveCount(0);
+  await failedBars;
   failing = false;
   scenario.reply("/api/quotes", { body: [] });
   scenario.live.link({ ...CONNECTED_KIWOOM });

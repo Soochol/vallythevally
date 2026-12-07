@@ -200,7 +200,16 @@ test("가격만 축에 맞춤 스위치는 SMA 200을 Y축 자동 범위에서 �
     return o !== null && o.loaded === 2 && r0 !== null && r0.to > 55_000 && r1 !== null && r1.to > r1.from;
   }).toBe(true);
 
-  const rsiBefore = (await visiblePriceRange(page, 1))!;
+  let prevRsi: { from: number; to: number } | null = null;
+  let rsiBefore!: { from: number; to: number };
+  await expect(async () => {
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    const current = (await visiblePriceRange(page, 1))!;
+    const same = prevRsi !== null && Math.abs(current.from - prevRsi.from) < 0.01 && Math.abs(current.to - prevRsi.to) < 0.01;
+    prevRsi = current;
+    expect(same).toBe(true);
+    rsiBefore = current;
+  }).toPass();
 
   await openChartSettings(page, "축 · 눈금");
   await expect(scalePriceOnlySwitch(page)).toHaveAttribute("aria-checked", "false");
@@ -214,9 +223,10 @@ test("가격만 축에 맞춤 스위치는 SMA 200을 Y축 자동 범위에서 �
     return r0 !== null && r0.to < 53_000 && r0.from > 47_000;
   }).toBe(true);
 
-  const rsiAfter = (await visiblePriceRange(page, 1))!;
-  expect(Math.abs(rsiAfter.from - rsiBefore.from)).toBeLessThan(1);
-  expect(Math.abs(rsiAfter.to - rsiBefore.to)).toBeLessThan(1);
+  await expect.poll(async () => {
+    const rsiAfter = await visiblePriceRange(page, 1);
+    return rsiAfter !== null && Math.abs(rsiAfter.from - rsiBefore.from) < 1 && Math.abs(rsiAfter.to - rsiBefore.to) < 1;
+  }).toBe(true);
 
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");

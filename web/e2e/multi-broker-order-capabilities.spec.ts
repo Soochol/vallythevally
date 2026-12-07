@@ -61,6 +61,7 @@ test("가격만 정정하는 계좌에서는 정정 끌기가 그대로 게이�
   gateway.capabilities = { ...BROKERS.kiwoom.trading, amend: "price_only" };
   gateway.open = [{ orderNo: "0000777", symbol: CODE, side: "buy", price: { kind: "limit", price: BASE - 100 }, quantity: 5, remainingQuantity: 5, placedAtMs: Date.now() }];
   await openOrderWindow(page, scenario);
+  await expect(chipAt(page, "buy", BASE - 100)).toBeVisible();
   await dragChip(page, chipAt(page, "buy", BASE - 100), await center(cellAt(page, "buy", BASE - 200)));
   await expect.poll(() => gateway.calls("order").length).toBe(1);
   expect(gateway.calls("order")[0]!.order.command).toMatchObject({ type: "amend", originalOrderNo: "0000777", price: { kind: "limit", price: BASE - 200 }, quantity: 5 });

@@ -1,0 +1,338 @@
+from pathlib import Path
+import re
+import subprocess
+
+
+CORE_E2E_SPECS = (
+    "e2e/boot-states.spec.ts",
+    "e2e/page-frame.spec.ts",
+    "e2e/win-canvas.spec.ts",
+    "e2e/search.spec.ts",
+    "e2e/indicators.spec.ts",
+    "e2e/screener.spec.ts",
+    "e2e/direct-ux.spec.ts",
+    "e2e/phone-shell.spec.ts",
+)
+
+MAX_QUICK_AFFECTED = 10
+BROAD_IMPORT_THRESHOLD = 20
+
+FEATURE_SPEC_PREFIXES = {
+    "account": ("account-",),
+    "account-menu": ("account-menu", "account-band"),
+    "accumulate-page": ("accumulate-",),
+    "backtest-page": ("backtest-",),
+    "book": ("win-book", "crossed-book", "crossed-chips", "ladder-", "motion-ladder"),
+    "book-replay": ("book-replay", "topbar-replay"),
+    "brokers": ("win-brokers",),
+    "chart-settings": ("chart-settings", "chart-period-settings", "chart-display", "chart-day-cutoff", "sync-settings"),
+    "coach": ("onboarding",),
+    "collector-board": ("collector-board",),
+    "color": ("color-popover", "theme", "chart-settings"),
+    "commands": ("completion-controls", "hotkey-bindings"),
+    "data-age": ("pending-frame", "realtime"),
+    "dialog": ("float-menus", "shared-overlays"),
+    "direct-feed": ("direct-feed",),
+    "drawings": ("drawing-",),
+    "etf-page": ("etf-",),
+    "expected-history": ("expected-history", "call-auction"),
+    "grid": ("win-canvas", "chart-", "compare", "day-separators", "before-connect", "workspace-tick-replay", "candles-"),
+    "heatmap-page": ("heatmap-", "quote-heatmap"),
+    "history-edge": ("win-bar-jump", "ten-minute"),
+    "hotkey-sheet": ("hotkey-bindings",),
+    "index-intraday": ("index-intraday",),
+    "indicator-command": ("indicator-add", "indicators"),
+    "indicator-dialog": ("indicator-", "indicators"),
+    "indicator-inspector": ("indicator-", "indicators"),
+    "investors": ("win-investors",),
+    "journal-page": ("journal-",),
+    "jump": ("chart-tools", "win-bar-jump"),
+    "key-wizard": ("key-wizard", "setup-wizard", "direct-"),
+    "landing": ("landing", "onboarding", "public-"),
+    "layouts": ("win-layouts", "win-manage", "restore"),
+    "list": ("watchlist", "screener"),
+    "market-page": ("market-page", "quote-"),
+    "market-window": ("market-window", "market-windows", "mw-render"),
+    "menu": ("context-menu-dismissal", "float-menus", "browser-contextmenu"),
+    "order": ("win-order", "order-", "multi-broker-order", "gateway-orders"),
+    "overlay": ("overlay-input", "shared-overlays", "tooltip"),
+    "page-rail": ("page-frame", "page-rail"),
+    "pages": ("page-frame",),
+    "phone": ("phone-",),
+    "phone-ui": ("phone-",),
+    "portfolio": ("portfolio",),
+    "premarket": ("premarket",),
+    "program": ("win-program",),
+    "ranking": ("win-ranking",),
+    "relay-limits": ("relay-limits",),
+    "replay-core": ("book-replay", "tick-replay", "workspace-tick-replay", "topbar-replay"),
+    "scanner": ("scanner", "pro-windows"),
+    "screen-dialog": ("screener", "sentence-conditions"),
+    "screener": ("screener", "feedback-screener", "sentence-conditions"),
+    "search": ("search", "inline-symbol-input"),
+    "session-moments": ("session-",),
+    "setup-wizard": ("setup-wizard",),
+    "shell": ("shell-recovery", "win-shell", "float-shell"),
+    "similar": ("similar-",),
+    "snapshot": ("snapshot", "publication-regression"),
+    "status": ("before-connect", "collector-board", "kiwoom-outage", "market-source", "session-"),
+    "sunset": ("sunset",),
+    "surface": ("density", "control-density", "window-density", "theme"),
+    "system-settings": ("system-settings",),
+    "tab-title": ("tab-focus",),
+    "tape-matrix": ("tape-matrix",),
+    "themes": ("theme", "heatmap-themes"),
+    "tick-replay": ("tick-replay", "workspace-tick-replay"),
+    "toast": ("feedback-toast",),
+    "topbar": ("topbar-", "venue-global"),
+    "trades": ("win-trades", "motion-tick"),
+    "ui": ("control-density", "density", "float-menus", "shared-overlays", "select-option", "tooltip"),
+    "venue": ("venue-",),
+    "watch": ("watch", "watchlist", "venue-watch"),
+    "whale": ("win-whale", "public-whale"),
+    "workspace": ("win-canvas", "win-layouts", "win-manage", "win-multi", "win-link", "win-shell", "win-add-palette", "win-arrangement-undo", "window-density", "window-steps", "open-windows", "pane-merge-dnd"),
+}
+
+CHART_SUBDIR_PREFIXES = {
+    "drawings": ("drawing-",),
+    "indicators": ("indicator", "volume-overlay", "fresh-wall", "chart-investor-flow", "chart-micro", "chart-pro-indicators"),
+    "quotes": ("quote-", "win-book"),
+}
+
+CRATE_SPEC_PREFIXES = {
+    "engine-wasm": ("direct-", "vault-engine", "order-lock", "portfolio"),
+    "indicators": ("indicator", "volume-overlay"),
+    "indicators-wasm": ("indicator", "volume-overlay"),
+    "script": ("backtest-",),
+    "script-wasm": ("backtest-",),
+    "backtest": ("backtest-",),
+}
+
+IMPORT_PATTERN = re.compile(r"""(?:from|import)\s+["'](\.[^"']+)["']""")
+
+
+def available_specs(root):
+    e2e_dir = root / "web/e2e"
+    if not e2e_dir.is_dir():
+        return []
+    return sorted(f"e2e/{path.name}" for path in e2e_dir.glob("*.spec.ts"))
+
+
+def changed_files_in_repo(root, base="origin/main"):
+    if not base or base.startswith("-"):
+        raise ValueError(f"비교할 git 기준이 올바르지 않습니다: {base!r}")
+    ref_check = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", "--end-of-options", base],
+        cwd=root,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if ref_check.returncode != 0:
+        raise ValueError(f"비교할 git 기준을 찾을 수 없습니다: {base}")
+    paths = set()
+    diff = subprocess.run(
+        ["git", "diff", "--name-only", "-z", f"{base}...HEAD"],
+        cwd=root,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+    )
+    if diff.returncode != 0:
+        raise ValueError(f"git diff 실행 실패({base}): {diff.stderr.strip()}")
+    paths.update(entry for entry in diff.stdout.split("\x00") if entry)
+    status = subprocess.run(
+        ["git", "-c", "core.quotepath=false", "status", "--porcelain", "-uall", "-z"],
+        cwd=root,
+        text=True,
+        encoding="utf-8",
+        capture_output=True,
+    )
+    if status.returncode != 0:
+        raise ValueError(f"git status 실행 실패: {status.stderr.strip()}")
+    tokens = status.stdout.split("\x00")
+    index = 0
+    while index < len(tokens):
+        entry = tokens[index]
+        index += 1
+        if len(entry) < 4:
+            continue
+        code = entry[:2]
+        paths.add(entry[3:])
+        if code[0] in ("R", "C"):
+            index += 1
+    return sorted(paths)
+
+
+def resolve_ts_import(source_file, specifier):
+    target = (source_file.parent / specifier).resolve()
+    candidates = [target]
+    if target.suffix not in (".ts", ".tsx"):
+        candidates.extend([
+            target.with_suffix(".ts"),
+            target.with_suffix(".tsx"),
+            target / "index.ts",
+            target / "index.tsx",
+        ])
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def direct_import_importers(root, spec_files):
+    importers = {}
+    resolved_root = root.resolve()
+    deps_cache = {}
+
+    def relative_deps(file_path):
+        cached = deps_cache.get(file_path)
+        if cached is not None:
+            return cached
+        try:
+            text = file_path.read_text(encoding="utf-8")
+        except OSError:
+            deps_cache[file_path] = ()
+            return ()
+        deps = []
+        for match in IMPORT_PATTERN.finditer(text):
+            resolved = resolve_ts_import(file_path, match.group(1))
+            if resolved is not None:
+                deps.append(resolved)
+        deps_cache[file_path] = tuple(deps)
+        return deps_cache[file_path]
+
+    for spec in spec_files:
+        spec_path = (root / "web" / spec).resolve()
+        queue = list(relative_deps(spec_path))
+        visited = set(queue)
+        while queue:
+            target = queue.pop()
+            try:
+                rel = target.relative_to(resolved_root).as_posix()
+            except ValueError:
+                continue
+            importers.setdefault(rel, set()).add(spec)
+            if rel.startswith(("web/e2e/", "web/dev/")):
+                for child in relative_deps(target):
+                    if child not in visited:
+                        visited.add(child)
+                        queue.append(child)
+    return importers
+
+
+def domain_prefixes_for(path):
+    parts = Path(path).parts
+    if len(parts) >= 4 and parts[:3] == ("web", "src", "features"):
+        feature = parts[3]
+        if feature in FEATURE_SPEC_PREFIXES:
+            return FEATURE_SPEC_PREFIXES[feature]
+        if feature.startswith("phone-"):
+            return (feature,)
+        return (feature,)
+    if len(parts) >= 3 and parts[:2] == ("web", "src"):
+        area = parts[2]
+        if area == "chart" and len(parts) >= 4:
+            sub = Path(parts[3]).stem
+            if sub in CHART_SUBDIR_PREFIXES:
+                return CHART_SUBDIR_PREFIXES[sub]
+            if sub in ("settings", "snapshot"):
+                return ("chart-settings", "chart-period-settings", "chart-display", "chart-day-cutoff")
+            if sub in ("financials",):
+                return ("financial", "quarter-year")
+            return ("chart-", "legend-", "axis-", "compare", "day-separators", "regular-hours")
+        if area == "gateway":
+            return ("gateway-", "direct-", "order-lock", "portfolio", "sunset", "vault")
+        if area in ("vault", "vault-client"):
+            return ("vault", "direct-")
+        if area == "public-mode":
+            return ("public-", "phone-", "landing", "similar-public")
+        if area == "feed":
+            return ("feed-", "direct-feed", "realtime")
+        if area == "layout":
+            return ("win-canvas", "win-layouts", "pane-merge-dnd")
+        if area == "persist":
+            return ("restore", "boot-states", "setup-wizard")
+    if len(parts) >= 2 and parts[0] == "crates":
+        return CRATE_SPEC_PREFIXES.get(parts[1], ())
+    if parts == ("web", "e2e", "fixtures", "broker-args.ts"):
+        return ("direct-", "order-lock", "portfolio", "sunset", "vault-engine", "vault-restore-broker")
+    return ()
+
+
+def matching_specs_by_prefix(specs, prefixes):
+    if not prefixes:
+        return []
+    matched = []
+    for spec in specs:
+        stem = Path(spec).name.removesuffix(".spec.ts")
+        if any(stem.startswith(prefix) or f"-{prefix}" in stem for prefix in prefixes):
+            matched.append(spec)
+    return matched
+
+
+def select_quick_e2e_specs(root, base="origin/main", changed=None):
+    specs = available_specs(root)
+    spec_set = set(specs)
+    core = [spec for spec in CORE_E2E_SPECS if spec in spec_set]
+    changed_paths = changed_files_in_repo(root, base) if changed is None else sorted(set(changed))
+    direct_specs = []
+    seen_direct = set()
+    domain_specs = []
+    seen_domain = set()
+    importers = direct_import_importers(root, specs)
+    truncated = False
+    expand_all = False
+
+    for path in changed_paths:
+        if path.startswith("web/e2e/") and path.endswith(".spec.ts"):
+            rel = path[len("web/"):]
+            if rel in spec_set and rel not in seen_direct:
+                seen_direct.add(rel)
+                direct_specs.append(rel)
+            continue
+        direct_users = sorted(importers.get(path, ()))
+        if len(direct_users) > BROAD_IMPORT_THRESHOLD:
+            expand_all = True
+        else:
+            for spec in direct_users:
+                if spec not in seen_domain:
+                    seen_domain.add(spec)
+                    domain_specs.append(spec)
+        prefixes = domain_prefixes_for(path)
+        for spec in matching_specs_by_prefix(specs, prefixes):
+            if spec not in seen_domain:
+                seen_domain.add(spec)
+                domain_specs.append(spec)
+
+    chosen = []
+    seen = set()
+    for spec in [*direct_specs, *core]:
+        if spec not in seen:
+            seen.add(spec)
+            chosen.append(spec)
+
+    if expand_all:
+        remaining = [spec for spec in specs if spec not in seen]
+        chosen.extend(remaining)
+        return {
+            "specs": chosen,
+            "core": core,
+            "direct": direct_specs,
+            "domain": remaining,
+            "changed": changed_paths,
+            "truncated": False,
+        }
+
+    remaining_domain = [spec for spec in domain_specs if spec not in seen]
+    if len(remaining_domain) > MAX_QUICK_AFFECTED:
+        truncated = True
+        remaining_domain = remaining_domain[:MAX_QUICK_AFFECTED]
+    chosen.extend(remaining_domain)
+    return {
+        "specs": chosen,
+        "core": core,
+        "direct": direct_specs,
+        "domain": remaining_domain,
+        "changed": changed_paths,
+        "truncated": truncated,
+    }

@@ -1,11 +1,9 @@
 import type { Page } from "@playwright/test";
 import { bookFrame, IP_REJECTED, TOKEN_OK } from "./fixtures/kiwoom-direct/synthetic";
-import { BROKER_BROWSER_ARGS, CODE, hubStreams, marketLayout, OTHER, postToEngine, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { CODE, hubStreams, marketLayout, OTHER, postToEngine, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
 import { openSystemSettings } from "./system-menu";
-
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 const BOOK_KEY = `book|combined|${CODE}`;
 const FORBIDDEN = /키움|한투|8005|8050|1904|점검|장애/;
