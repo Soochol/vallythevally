@@ -82,6 +82,7 @@ function operatorServerBundle(): SetupBundle {
       { kind: "drawing", id: "d3", revision: 8, deleted: false, body: { id: "d3", symbol: "000660", tool: "trend_line", points: [] } },
       { kind: "strategy", id: "st1", revision: 2, deleted: false, body: { id: "st1", name: "돌파", source: "buy(when=close > open)\n", lastRun: null } },
       { kind: "similar_pattern", id: "sp1", revision: 9, deleted: false, body: { id: "sp1", name: "눌림", memo: "", tags: [], ref: { code: "005930" }, filters: {}, bookmarks: [], snapshot: [], savedLastDay: "2026-11-06" } },
+      { kind: "journal", id: "2026-11", revision: 4, deleted: false, body: { entries: [{ accountRef: "acc-opaque-1", day: "2026-11-09", orderNo: "ord-1", code: "005930", memo: "돌파 매수", tags: ["돌파"], chart: { period: "5m", indicators: ["vwap"] } }] } },
     ],
   };
 }
@@ -162,6 +163,72 @@ describe("셋업 묶음 코덱과 왕복", () => {
       kind: "size_limit",
     } satisfies Partial<BundleError>);
     expect(arrayBuffer).not.toHaveBeenCalled();
+  });
+
+  test("운영자 서버 진입 맥락 묶음에서 시세·체결 금지 칸을 떼고 안내 카운트를 기록한다", async () => {
+    const api = new FakeDocumentApi();
+    const raw = {
+      version: 1,
+      documents: [
+        {
+          kind: "entry_contexts",
+          id: "2026-11",
+          revision: 3,
+          deleted: false,
+          body: {
+            entries: [{
+              accountRef: "acc-opaque-1",
+              day: "2026-11-09",
+              orderNo: "ord-9",
+              code: "005930",
+              memo: "장초반 진입",
+              tags: ["오전장"],
+              price: 70_000,
+              daily: { state: "measured", prevClose: 69_000 },
+              book: { state: "measured", askTotal: 1000 },
+            }],
+          },
+        },
+      ],
+    };
+    const parsed = parseBundleText(JSON.stringify(raw));
+    expect(parsed.strippedJournalMarketFields).toBe(3);
+    expect(parsed.items).toEqual([{
+      documentKind: "journal",
+      wireKind: "journal",
+      id: "2026-11",
+      revision: 3,
+      body: {
+        entries: [{
+          accountRef: "acc-opaque-1",
+          day: "2026-11-09",
+          orderNo: "ord-9",
+          code: "005930",
+          memo: "장초반 진입",
+          tags: ["오전장"],
+        }],
+      },
+    }]);
+
+    const preview = await inspectImport(parsed, { fetcher: api.fetch });
+    expect(preview.strippedJournalMarketFields).toBe(3);
+    const result = await executeImport(preview, defaultOverlapPolicies(), {
+      fetcher: api.fetch,
+      sleep: async () => {},
+      writeIntervalMs: 0,
+    });
+    expect(result.strippedJournalMarketFields).toBe(3);
+    expect(api.stored.get("journal/2026-11")?.body).toEqual({
+      revision: 3,
+      entries: [{
+        accountRef: "acc-opaque-1",
+        day: "2026-11-09",
+        orderNo: "ord-9",
+        code: "005930",
+        memo: "장초반 진입",
+        tags: ["오전장"],
+      }],
+    });
   });
 
   test("형식 오류는 원인을 사용자 말로 돌려준다", () => {

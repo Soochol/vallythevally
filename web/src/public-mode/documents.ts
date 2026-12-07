@@ -5,7 +5,10 @@ import type { DocumentKind } from "../api/generated/contract/DocumentKind";
 import type { DocumentWrite } from "../api/generated/contract/DocumentWrite";
 import type { DrawingOp } from "../api/generated/contract/DrawingOp";
 import type { DrawingPatch } from "../api/generated/contract/DrawingPatch";
+import type { JournalEntry } from "../api/generated/contract/JournalEntry";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
+import type { EntryContext } from "../api/generated/EntryContext";
+import type { EntryContexts } from "../api/generated/EntryContexts";
 import type { SimilarPatternInput } from "../api/generated/SimilarPatternInput";
 import type { SimilarPatternSummary } from "../api/generated/SimilarPatternSummary";
 import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
@@ -24,6 +27,8 @@ const WATCHLISTS_VERSION_HEADER = { "x-vally-watchlists-version": "2" };
 const NO_SUCH_LAYOUT = "없는 레이아웃입니다";
 const NO_SUCH_STRATEGY = "전략이 없습니다";
 const SIMILAR_PATTERNS_PATH = "/api/setup/similar-patterns";
+const EXECUTION_CONTEXT_PATH = "/api/trading/executions/context";
+const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const noSuchPattern = (id: string) => `유사 패턴이 없습니다: ${id}`;
 
 interface Singleton {
@@ -188,6 +193,9 @@ export class DocumentAdapter {
     if (drawingId !== null) {
       if (method === "PUT") return (init) => this.putDrawing(drawingId, init);
       if (method === "DELETE") return (init) => this.deleteDrawing(drawingId, init);
+    }
+    if (url.pathname === EXECUTION_CONTEXT_PATH && method === "GET") {
+      return (init) => this.getExecutionContexts(url.searchParams, init);
     }
     return null;
   }
@@ -494,6 +502,146 @@ export class DocumentAdapter {
     this.drawingSymbols.delete(id);
     return this.noContent();
   }
+
+  private async getExecutionContexts(params: URLSearchParams, options: SendOptions): Promise<Response> {
+    const from = params.get("from") ?? "";
+    const to = params.get("to") ?? "";
+    const account = params.get("account") ?? "";
+    if (!ISO_DAY_PATTERN.test(from) || !ISO_DAY_PATTERN.test(to) || from > to) {
+      return legacyFailure(400, "bad_request", "조회 기간(from, to)이 올바르지 않습니다");
+    }
+    const months = monthsInRange(from, to);
+    const items: EntryContext[] = [];
+    for (const month of months) {
+      const document = await this.readDocument("journal", month, options);
+      if (document === null || !isRecord(document.body) || !Array.isArray(document.body.entries)) continue;
+      for (const raw of document.body.entries) {
+        if (!isJournalEntryRecord(raw)) continue;
+        if (raw.day < from || raw.day > to) continue;
+        if (account !== "" && raw.accountRef !== account) continue;
+        items.push(journalEntryToContext(raw));
+      }
+    }
+    items.sort((a, b) => a.day.localeCompare(b.day) || a.orderNo.localeCompare(b.orderNo));
+    const response: EntryContexts = { accountRef: account, from, to, items, pendingDays: 0 };
+    return this.ok(response);
+  }
+}
+
+export function monthsInRange(from: string, to: string): string[] {
+  if (!ISO_DAY_PATTERN.test(from) || !ISO_DAY_PATTERN.test(to) || from > to) return [];
+  let year = Number(from.slice(0, 4));
+  let month = Number(from.slice(5, 7));
+  const endYear = Number(to.slice(0, 4));
+  const endMonth = Number(to.slice(5, 7));
+  const out: string[] = [];
+  while (year < endYear || (year === endYear && month <= endMonth)) {
+    out.push(`${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return out;
+}
+
+function isJournalEntryRecord(value: unknown): value is JournalEntry {
+  return (
+    isRecord(value) &&
+    typeof value.accountRef === "string" &&
+    typeof value.day === "string" &&
+    typeof value.orderNo === "string"
+  );
+}
+
+export function journalEntryToContext(entry: JournalEntry): EntryContext {
+  const pending = "pending" as const;
+  return {
+    day: entry.day,
+    orderNo: entry.orderNo,
+    code: entry.code ?? "",
+    name: "",
+    time: "",
+    price: 0,
+    daily: {
+      state: pending,
+      dayOpen: null,
+      prevOpen: null,
+      prevClose: null,
+      recentCloses: [],
+      ma5: null,
+      ma20: null,
+      ma60: null,
+      ma120: null,
+      prevMa20: null,
+      prevMa60: null,
+      prevMa120: null,
+      vah: null,
+      poc: null,
+      val: null,
+      high52w: null,
+      low52w: null,
+      high60d: null,
+      low60d: null,
+      low5d: null,
+    },
+    size: {
+      state: pending,
+      marketCapWon: null,
+      capBasis: "current_shares",
+      avgValueWon20d: null,
+      market: null,
+    },
+    volume: {
+      state: pending,
+      prevVolume: null,
+      avgVolume20d: null,
+      intradayState: pending,
+      source: null,
+      volumeToEntry: null,
+      prevVolumeToSameTime: null,
+      rankState: pending,
+      valueRankToEntry: null,
+      rankedStocks: null,
+    },
+    market: {
+      state: pending,
+      indexCode: null,
+      indexPrevClose: null,
+      indexMa20: null,
+      indexMa5: null,
+      indexMa5Prev: null,
+      intradayState: pending,
+      source: null,
+      indexChangePctAtEntry: null,
+    },
+    intraday: {
+      state: pending,
+      source: null,
+      highToEntry: null,
+      lowToEntry: null,
+      vwapToEntry: null,
+      valueWonToEntry: null,
+    },
+    flow: {
+      state: pending,
+      source: null,
+      programNetWonToEntry: null,
+      programNetWonLast10m: null,
+      programNetWonPrev30m: null,
+      programNetWonDay: null,
+      valueWonDay: null,
+    },
+    book: {
+      state: pending,
+      askTotal: null,
+      bidTotal: null,
+      asks: [],
+      bids: [],
+      snapshotAgeMs: null,
+    },
+  };
 }
 
 function idAfter(pathname: string, prefix: string): string | null {

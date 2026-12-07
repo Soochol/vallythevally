@@ -43,6 +43,7 @@ export function defaultOverlapPolicies(): OverlapPolicies {
     drawings: "skip",
     strategies: "skip",
     similar_patterns: "skip",
+    journal: "skip",
   };
 }
 
@@ -195,6 +196,7 @@ export function buildImportPreview(parsed: ParsedBundle, existing: ExistingDocum
     kinds,
     desktopOnly: parsed.desktopOnly,
     unimported: parsed.unimported,
+    strippedJournalMarketFields: parsed.strippedJournalMarketFields,
   };
 }
 
@@ -419,6 +421,7 @@ export async function executeImport(
     failures,
     desktopOnly: preview.desktopOnly,
     unimported: preview.unimported,
+    strippedJournalMarketFields: preview.strippedJournalMarketFields,
     verification: {
       version: BUNDLE_FORMAT_VERSION,
       summary,

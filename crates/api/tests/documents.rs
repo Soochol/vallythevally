@@ -572,3 +572,58 @@ async fn an_account_keeps_at_most_the_similar_pattern_limit_of_live_patterns_and
     let layout = store.mutate_document(account, DocumentKind::Layouts, "home", Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
     assert!(matches!(layout, DocumentOutcome::Written(_)), "다른 종류는 이 상한과 무관하다");
 }
+
+fn journal_month(day: &str, memo: &str, revision: i64) -> Value {
+    json!({
+        "revision": revision,
+        "entries": [{
+            "accountRef": "acc_opaque_demo",
+            "day": day,
+            "orderNo": "0001001",
+            "code": "005930",
+            "memo": memo,
+            "tags": ["돌파"],
+            "chart": { "period": "5m", "indicators": ["vwap"] }
+        }]
+    })
+}
+
+#[tokio::test]
+async fn journal_documents_validate_id_body_conflicts_deletes_events_and_account_erasure() {
+    let harness = Harness::start().await;
+    let mut writer = harness.login("google", "journal-user").await;
+    let mut watcher = harness.login("google", "journal-user").await;
+    let mut stream = get(&mut watcher, "/v1/document-events").await;
+    assert_eq!(stream.status(), 200);
+
+    let first_body = journal_month("2026-11-09", "오전장 돌파", 1);
+    let first = written(put(&mut writer, "/v1/documents/journal/2026-11", 0, first_body.clone()).await).await;
+    assert_eq!((first.kind, first.id.as_str(), first.version, first.body), (DocumentKind::Journal, "2026-11", 1, Some(first_body.clone())));
+
+    let mut buffer = String::new();
+    let pushed = next_change(&mut stream, &mut buffer).await;
+    assert_eq!((pushed.kind, pushed.id.as_str(), pushed.version, pushed.deleted), (DocumentKind::Journal, "2026-11", 1, false));
+
+    let fetched: StoredDocument = get(&mut writer, "/v1/documents/journal/2026-11").await.json().await.unwrap();
+    assert_eq!(fetched.body, Some(first_body));
+
+    let stale = conflict(put(&mut writer, "/v1/documents/journal/2026-11", 0, journal_month("2026-11-09", "충돌", 2)).await).await;
+    assert_eq!(stale.code, "version_conflict");
+
+    assert_eq!(error_code(put(&mut writer, "/v1/documents/journal/2026-13", 0, journal_month("2026-11-09", "잘못된 월", 1)).await).await, (400, "invalid_request".to_owned()));
+    let mut forbidden = journal_month("2026-11-09", "금지 칸", 2);
+    forbidden["entries"][0]["price"] = json!(70_000);
+    assert_eq!(error_code(put(&mut writer, "/v1/documents/journal/2026-11", 1, forbidden).await).await, (400, "invalid_request".to_owned()));
+    assert_eq!(error_code(put(&mut writer, "/v1/documents/journal/2026-11", 1, journal_month("2026-12-01", "월 불일치", 2)).await).await, (400, "invalid_request".to_owned()));
+
+    let tombstone = written(writer.send(Method::DELETE, "/v1/documents/journal/2026-11", r#"{"readVersion":1}"#).await).await;
+    assert_eq!((tombstone.version, tombstone.deleted, tombstone.body), (2, true, None));
+    let revived = written(put(&mut writer, "/v1/documents/journal/2026-11", 2, journal_month("2026-11-10", "복원", 3)).await).await;
+    assert_eq!(revived.version, 3);
+
+    assert_eq!(writer.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+    let mut after_erase = harness.login("google", "journal-user").await;
+    assert_eq!(error_code(get(&mut after_erase, "/v1/documents/journal/2026-11").await).await, (404, "document_not_found".to_owned()));
+    let listed: Vec<StoredDocument> = get(&mut after_erase, "/v1/documents/journal").await.json().await.unwrap();
+    assert!(listed.is_empty());
+}

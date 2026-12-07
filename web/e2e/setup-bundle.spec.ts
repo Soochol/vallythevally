@@ -189,3 +189,57 @@ test("겹침 기본은 건너뛰기이며 모으기 규칙만 든 묶음은 안�
   expect(scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r) === "/v1/documents/watchlists/main")).toHaveLength(wlPutsBefore);
   expect((scenario.publicMode.documents.body("watchlists", "main") as { lists: { id: string }[] }).lists[0]?.id).toBe("wl-keep");
 });
+
+test("진입 맥락 묶음 가져오기 시 금지 시세 칸을 제외하고 안내 문구를 보이며 journal 문서에 저장한다", async ({ page, scenario }) => {
+  scenario.publicMode.enable(SESSION_B);
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await openSystemSettings(page);
+  const dlg = page.getByRole("dialog", { name: "시스템 설정", exact: true });
+  await dlg.getByRole("tab", { name: "데이터" }).click();
+
+  const journalBundle = {
+    version: 1,
+    documents: [{
+      kind: "journal",
+      id: "2026-11",
+      revision: 2,
+      deleted: false,
+      body: {
+        entries: [{
+          accountRef: "acc_opaque_b",
+          day: "2026-11-09",
+          orderNo: "ord-77",
+          code: "005930",
+          memo: "시세 제거 확인",
+          tags: ["복기"],
+          price: 71_000,
+          daily: { state: "measured" },
+        }],
+      },
+    }],
+  };
+
+  await dlg.getByLabel("셋업 묶음 파일 선택").setInputFiles({
+    name: "journal-context.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(journalBundle), "utf8"),
+  });
+
+  const preview = dlg.getByTestId("setup-bundle-preview");
+  await expect(preview.getByTestId("setup-bundle-journal-recompute")).toContainText("시세 값은 다시 계산됩니다");
+  await preview.getByRole("button", { name: "가져오기 실행" }).click();
+  await expect(dlg.getByTestId("setup-bundle-result").locator('[data-result-kind="journal"]')).toContainText("1");
+
+  expect(scenario.publicMode.documents.body("journal", "2026-11")).toEqual({
+    revision: 2,
+    entries: [{
+      accountRef: "acc_opaque_b",
+      day: "2026-11-09",
+      orderNo: "ord-77",
+      code: "005930",
+      memo: "시세 제거 확인",
+      tags: ["복기"],
+    }],
+  });
+});

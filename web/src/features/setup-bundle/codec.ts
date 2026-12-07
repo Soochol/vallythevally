@@ -37,6 +37,51 @@ const DESKTOP_ONLY_LABELS: Readonly<Record<string, string>> = {
   order_journal: "주문 명령",
 };
 
+const JOURNAL_MONTH_ID_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+const JOURNAL_ENTRY_ALLOWED_KEYS = new Set(["accountRef", "day", "orderNo", "code", "memo", "tags", "chart"]);
+
+function sanitizeJournalChart(raw: unknown): Record<string, unknown> | undefined {
+  if (!isRecord(raw)) return undefined;
+  const out: Record<string, unknown> = {};
+  if (typeof raw.period === "string" && raw.period.trim() !== "") out.period = raw.period;
+  if (Array.isArray(raw.indicators)) {
+    const indicators = raw.indicators.filter((x): x is string => typeof x === "string" && x.trim() !== "");
+    if (indicators.length > 0) out.indicators = indicators;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function sanitizeJournalBody(body: Record<string, unknown>): { clean: Record<string, unknown>; stripped: number } {
+  let stripped = 0;
+  for (const key of Object.keys(body)) {
+    if (key !== "entries" && key !== "revision") stripped += 1;
+  }
+  const rawEntries = Array.isArray(body.entries) ? body.entries : [];
+  const entries: Record<string, unknown>[] = [];
+  for (const rawEntry of rawEntries) {
+    if (!isRecord(rawEntry)) continue;
+    for (const key of Object.keys(rawEntry)) {
+      if (!JOURNAL_ENTRY_ALLOWED_KEYS.has(key)) stripped += 1;
+    }
+    if (typeof rawEntry.accountRef !== "string" || typeof rawEntry.day !== "string" || typeof rawEntry.orderNo !== "string") {
+      continue;
+    }
+    const cleanEntry: Record<string, unknown> = {
+      accountRef: rawEntry.accountRef,
+      day: rawEntry.day,
+      orderNo: rawEntry.orderNo,
+      memo: typeof rawEntry.memo === "string" ? rawEntry.memo : "",
+      tags: Array.isArray(rawEntry.tags) ? rawEntry.tags.filter((x): x is string => typeof x === "string") : [],
+    };
+    if (typeof rawEntry.code === "string" && rawEntry.code !== "") cleanEntry.code = rawEntry.code;
+    const chart = sanitizeJournalChart(rawEntry.chart);
+    if (chart !== undefined) cleanEntry.chart = chart;
+    entries.push(cleanEntry);
+  }
+  return { clean: { entries }, stripped };
+}
+
 export function specForDocumentKind(kind: SupportedDocumentKind): KindSpec {
   const spec = SPEC_BY_DOCUMENT_KIND.get(kind);
   if (spec === undefined) throw new Error(`알 수 없는 문서 종류입니다: ${kind}`);
@@ -134,6 +179,7 @@ export function parseBundleText(rawText: string): ParsedBundle {
   const desktopCounts = new Map<string, number>();
   const unknownByKind = new Map<string, unknown[]>();
   const deletedDocs: unknown[] = [];
+  let strippedJournalMarketFields = 0;
 
   for (const entry of documents) {
     if (!isRecord(entry) || typeof entry.kind !== "string" || typeof entry.id !== "string") {
@@ -155,7 +201,8 @@ export function parseBundleText(rawText: string): ParsedBundle {
       continue;
     }
 
-    const spec = SPEC_BY_WIRE_KIND.get(entry.kind);
+    const resolvedWireKind = entry.kind === "entry_context" || entry.kind === "entry_contexts" ? "journal" : entry.kind;
+    const spec = SPEC_BY_WIRE_KIND.get(resolvedWireKind);
     if (spec === undefined) {
       const bucket = unknownByKind.get(entry.kind) ?? [];
       bucket.push(entry);
@@ -171,6 +218,21 @@ export function parseBundleText(rawText: string): ParsedBundle {
     }
     if (spec.documentKind === "drawings" && (typeof entry.body.symbol !== "string" || entry.body.symbol.trim() === "")) {
       throw new BundleError("format", `형식 오류: 그리기 문서 ${entry.id}에 종목 코드가 없습니다`);
+    }
+    if (spec.documentKind === "journal") {
+      if (!JOURNAL_MONTH_ID_PATTERN.test(entry.id)) {
+        throw new BundleError("format", `형식 오류: 일지 문서 id는 YYYY-MM 형식이어야 합니다 (${entry.id})`);
+      }
+      const { clean, stripped } = sanitizeJournalBody(entry.body);
+      strippedJournalMarketFields += stripped;
+      items.push({
+        documentKind: spec.documentKind,
+        wireKind: spec.wireKind,
+        id: entry.id,
+        revision: Math.floor(entry.revision),
+        body: clean,
+      });
+      continue;
     }
     items.push({
       documentKind: spec.documentKind,
@@ -197,7 +259,7 @@ export function parseBundleText(rawText: string): ParsedBundle {
     unimported.push({ label: "deleted", reason: "삭제 표시 문서", count: deletedDocs.length, raw: deletedDocs });
   }
 
-  return { version, items, desktopOnly, unimported };
+  return { version, items, desktopOnly, unimported, strippedJournalMarketFields };
 }
 
 function isGzipBytes(bytes: Uint8Array): boolean {

@@ -7,6 +7,7 @@ export const WRITE_INTERVAL_MS = 200;
 export const MAX_RETRY_ATTEMPTS = 5;
 
 export const DESKTOP_ONLY_MESSAGE = "이 화면에서는 가져오지 않습니다. 데스크톱 앱에서 가져오세요";
+export const MARKET_VALUES_RECOMPUTED_MESSAGE = "시세 값은 다시 계산됩니다";
 
 export type SupportedDocumentKind = Exclude<DocumentKind, "accumulate_rules">;
 
@@ -18,7 +19,8 @@ export type BundleWireKind =
   | "drawing"
   | "heatmap_themes"
   | "similar_pattern"
-  | "strategy";
+  | "strategy"
+  | "journal";
 
 export interface KindSpec {
   readonly documentKind: SupportedDocumentKind;
@@ -36,6 +38,7 @@ export const SUPPORTED_KIND_SPECS: readonly KindSpec[] = [
   { documentKind: "drawings", wireKind: "drawing", label: "그리기", singleton: false },
   { documentKind: "strategies", wireKind: "strategy", label: "전략", singleton: false },
   { documentKind: "similar_patterns", wireKind: "similar_pattern", label: "유사 패턴", singleton: false },
+  { documentKind: "journal", wireKind: "journal", label: "매매 복기 메모", singleton: false },
 ] as const;
 
 export const MAX_BUNDLE_BYTES = MAX_DOCUMENT_BYTES * SUPPORTED_KIND_SPECS.length;
@@ -84,6 +87,7 @@ export interface ParsedBundle {
   readonly items: readonly SupportedBundleItem[];
   readonly desktopOnly: readonly DesktopOnlyGroup[];
   readonly unimported: readonly UnimportedEntry[];
+  readonly strippedJournalMarketFields: number;
 }
 
 export interface ExistingDocumentSnapshot {
@@ -103,6 +107,7 @@ export interface ImportPreview {
   readonly kinds: readonly KindPreview[];
   readonly desktopOnly: readonly DesktopOnlyGroup[];
   readonly unimported: readonly UnimportedEntry[];
+  readonly strippedJournalMarketFields: number;
 }
 
 export interface KindImportOutcome {
@@ -143,6 +148,7 @@ export interface ImportResult {
   readonly failures: readonly ImportFailureItem[];
   readonly desktopOnly: readonly DesktopOnlyGroup[];
   readonly unimported: readonly UnimportedEntry[];
+  readonly strippedJournalMarketFields: number;
   readonly verification: VerificationReport;
 }
 

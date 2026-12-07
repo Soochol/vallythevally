@@ -3,12 +3,13 @@ import { Notice } from "../ui/Notice";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { readBundleFile } from "./codec";
 import { defaultOverlapPolicies, executeImport, exportBundle, inspectImport } from "./transfer";
-import type {
-  ImportPreview,
-  ImportResult,
-  OverlapPolicies,
-  OverlapPolicy,
-  SupportedDocumentKind,
+import {
+  MARKET_VALUES_RECOMPUTED_MESSAGE,
+  type ImportPreview,
+  type ImportResult,
+  type OverlapPolicies,
+  type OverlapPolicy,
+  type SupportedDocumentKind,
 } from "./types";
 
 const POLICY_OPTIONS: readonly SegmentedOption<OverlapPolicy>[] = [
@@ -114,7 +115,7 @@ export function SetupBundleSection() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <h3 className="text-m font-semibold text-text">셋업 내보내기</h3>
-            <p className="text-s mt-0.5 text-text-2">관심종목·조건식·레이아웃·그리기·화면 상태·히트맵 테마·전략·유사 패턴을 JSON 묶음으로 내려받습니다.</p>
+            <p className="text-s mt-0.5 text-text-2">관심종목·조건식·레이아웃·그리기·화면 상태·히트맵 테마·전략·유사 패턴·매매 복기 메모를 JSON 묶음으로 내려받습니다.</p>
           </div>
           <button type="button" className="btn flex-none" disabled={busy} onClick={() => void onExport()}>
             {phase.kind === "exporting" ? "내보내는 중…" : "셋업 내보내기"}
@@ -184,6 +185,14 @@ export function SetupBundleSection() {
               <p className="text-s text-text-2">이 화면에서 가져올 수 있는 문서가 없습니다.</p>
             )}
 
+            {phase.preview.strippedJournalMarketFields > 0 && (
+              <Notice tone="info">
+                <span data-testid="setup-bundle-journal-recompute">
+                  진입 맥락의 시세·체결 원문 항목 {phase.preview.strippedJournalMarketFields}개를 제외했습니다. {MARKET_VALUES_RECOMPUTED_MESSAGE}.
+                </span>
+              </Notice>
+            )}
+
             {phase.preview.desktopOnly.length > 0 && (
               <Notice tone="warning">
                 <span data-testid="setup-bundle-desktop-only">
@@ -250,6 +259,12 @@ export function SetupBundleSection() {
             {phase.result.failures.length > 0 && (
               <Notice tone="danger">
                 실패 {phase.result.failures.length}건: {phase.result.failures.map((f) => `${f.documentKind}/${f.id} (${f.reason})`).join(", ")}
+              </Notice>
+            )}
+
+            {phase.result.strippedJournalMarketFields > 0 && (
+              <Notice tone="info">
+                진입 맥락의 시세·체결 원문 항목을 제외하고 저장했습니다. {MARKET_VALUES_RECOMPUTED_MESSAGE}.
               </Notice>
             )}
 
