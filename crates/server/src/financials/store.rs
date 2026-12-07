@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use sqlx::{Row, SqlitePool, sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous}};
+use sqlx::{Row, SqlitePool, sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions}};
 
 use super::model::{Collection, Failure, Security};
 
@@ -49,7 +49,6 @@ impl Store {
                 .filename(path)
                 .create_if_missing(true)
                 .journal_mode(SqliteJournalMode::Wal)
-                .synchronous(SqliteSynchronous::Normal)
                 .busy_timeout(Duration::from_secs(5)),
         ).await
     }
@@ -65,7 +64,7 @@ impl Store {
         self.0.connect_options().get_filename().to_owned()
     }
 
-    async fn open_with(options: SqliteConnectOptions) -> Result<Self, Failure> {
+    pub async fn open_with(options: SqliteConnectOptions) -> Result<Self, Failure> {
         let path = options.get_filename().to_owned();
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             tokio::fs::create_dir_all(parent).await.map_err(|_| Failure::Storage)?;
@@ -307,12 +306,12 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn collection_store_uses_wal_and_normal_synchronous_mode() {
+    async fn collection_store_uses_wal_and_full_synchronous_mode() {
         let dir = tempfile::tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
         let store = Store::open_for_collection(&dir.path().join("f.db")).await.unwrap();
         let mode: String = sqlx::query_scalar("PRAGMA journal_mode").fetch_one(&store.0).await.unwrap();
         let sync: i64 = sqlx::query_scalar("PRAGMA synchronous").fetch_one(&store.0).await.unwrap();
         assert_eq!(mode.to_ascii_lowercase(), "wal");
-        assert_eq!(sync, 1);
+        assert_eq!(sync, 2);
     }
 }

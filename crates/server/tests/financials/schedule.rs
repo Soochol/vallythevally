@@ -19,7 +19,7 @@ impl Drop for ScheduledApp {
 
 impl ScheduledApp {
     async fn launch(fake: &Fake, path: &std::path::Path, clock: Clock) -> Self {
-        let service = Financials::new(Some(fake.client()), Store::open_for_collection(path).await.unwrap(), clock.clone());
+        let service = Financials::new(Some(fake.client()), open_test_store(path).await, clock.clone());
         let collector = collector::Collector::attach(service, clock, &[("005930", false)]);
         let (_listings, scheduler) = collector.start_automatic().await;
         Self { collector: Some(collector), scheduler: Some(scheduler), _listings }
@@ -206,7 +206,7 @@ async fn automatic_storage_failure_keeps_progress_without_retry_loops_and_reopen
     let fake = Fake::start().await;
     let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
     let path = dir.path().join("f.db");
-    Store::open_for_collection(&path).await.unwrap();
+    open_test_store(&path).await;
     let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
     sqlx::query("CREATE TRIGGER fail_auto BEFORE INSERT ON companies BEGIN SELECT RAISE(FAIL,'synthetic automatic checkpoint failure'); END").execute(&mut connection).await.unwrap();
     let clock = Clock::fake(kst(KstDate::new(2015, 12, 31).unwrap(), 12, 0, 0));
@@ -235,7 +235,7 @@ async fn upgrading_an_old_completed_scope_checks_the_current_year_despite_a_rece
     let fake = Fake::start().await;
     let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
     let path = dir.path().join("f.db");
-    Store::open_for_collection(&path).await.unwrap();
+    open_test_store(&path).await;
     let now = kst(KstDate::new(2016, 1, 1).unwrap(), 12, 0, 0);
     let legacy = json!({"id":1,"status":"ready","phase":"complete","from_year":2015,"through_year":2015,"targets":[],"companies":{},"started_at":1451530800_i64,"checked_at":now.unix()});
     let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();

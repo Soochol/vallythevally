@@ -45,7 +45,7 @@ pub(super) fn tempdir() -> tempfile::TempDir {
 async fn explicit_listing_notice_shares_company_collection_and_preserves_separate_dps_identity() {
     let fake = verified_source().await;
     let dir = tempdir();
-    let store = Store::open(&dir.path().join("financials.db")).await.unwrap();
+    let store = open_test_store(&dir.path().join("financials.db")).await;
     let service = Financials::new(Some(fake.client()),store.clone(),clock());
     run_update(&service,&[("005930",false),("005935",true)]).await;
     let common = service.read("005930").await.security.unwrap();
@@ -182,7 +182,7 @@ async fn unrecognized_notice_retries_in_the_next_update(body: String) {
     for already_collected in [false,true] {
         let fake = verified_source().await;
         let dir = tempdir();
-        let store = Store::open(&dir.path().join("financials.db")).await.unwrap();
+        let store = open_test_store(&dir.path().join("financials.db")).await;
         let service = Financials::new(Some(fake.client()),store.clone(),clock());
         let previous = if already_collected { Some(settled(&service).await.collection) } else { None };
         fake.state.lock().unwrap().notice = Some(body.clone());
@@ -227,7 +227,7 @@ async fn valid_conflicting_notices_remain_mapping_absence_rather_than_source_fai
         let fake = verified_source().await;
         fake.state.lock().unwrap().notice = Some(body);
         let dir = tempdir();
-        let store = Store::open(&dir.path().join("financials.db")).await.unwrap();
+        let store = open_test_store(&dir.path().join("financials.db")).await;
         let service = Financials::new(Some(fake.client()),store.clone(),clock());
         let snapshot = settled_stock(&service,"005935",true).await;
         assert_eq!(snapshot.state,ReadState::Unsupported);
@@ -244,7 +244,7 @@ async fn first_and_mid_notice_failures_retry_without_discarding_saved_company_or
         for failure in [Failure::Remote,Failure::Network,Failure::InvalidResponse] {
             let fake = verified_source().await;
             let dir = tempdir();
-            let store = Store::open(&dir.path().join("financials.db")).await.unwrap();
+            let store = open_test_store(&dir.path().join("financials.db")).await;
             let service = Financials::new(Some(fake.client()),store.clone(),clock());
             let previous = if already_collected { Some(settled(&service).await.collection) } else { None };
             {
