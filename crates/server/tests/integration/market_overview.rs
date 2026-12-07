@@ -983,12 +983,12 @@ async fn live_market_overview_and_server_mode_respect_weekday_holiday_calendar()
     std::fs::write(cal.join("holidays-2026.json"), r#"{"version":1,"year":2026,"holidays":[{"date":20261109}]}"#).unwrap();
     h.state.collector_paths.configure(server::shared_data::CollectorPaths::shared_only(shared_dir.path().to_path_buf()));
 
-    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": true}));
+    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": true, "closedDays": ["20261109"]}));
     assert_eq!(h.ok("/api/market-overview/index?market=kospi").await["context"]["phase"], "closed");
     assert_eq!(h.ok("/api/market-overview/flow/intraday?market=kospi").await["context"]["phase"], "closed");
 
     std::fs::write(cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261109}]}"#).unwrap();
-    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": false}));
+    assert_eq!(h.ok("/api/server-mode").await, json!({"mode": "local", "marketClosedToday": false, "closedDays": ["20261109"], "openOverrides": ["20261109"]}));
 }
 
 #[tokio::test]

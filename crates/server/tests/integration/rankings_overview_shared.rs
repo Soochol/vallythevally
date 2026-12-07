@@ -677,7 +677,7 @@ async fn shared_overview_and_server_mode_report_closed_on_weekday_holiday_from_c
         assert_eq!(card["context"]["phase"], "closed", "{card}");
         assert_eq!(card["context"]["receivedAt"], RECEIVED_AT, "{card}");
     }
-    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": true})));
+    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": true, "closedDays": ["20261109"]})));
 }
 
 #[tokio::test]
@@ -761,7 +761,7 @@ async fn derived_pro_themes_vi_follow_calendar_on_holiday_weekend_and_open_overr
     assert!(pro_sat["sessionDna"]["value"]["activeWindow"].is_null(), "{pro_sat}");
 
     std::fs::write(cal.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261107}]}"#).unwrap();
-    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": false})));
+    assert_eq!(h.get(&h.operator, "/api/server-mode").await, (200, json!({"mode": "local", "marketClosedToday": false, "closedDays": ["20261109"], "openOverrides": ["20261107"]})));
     let (status, derived_stale) = h.get(&h.public, "/api/market-overview/derived?scope=all").await;
     assert_eq!(
         (
