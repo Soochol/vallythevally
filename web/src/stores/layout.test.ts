@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { DEFAULT_CHART_SETTINGS, extractPeriodSettings } from "../chart/settings";
+import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../chart/settings";
 import { normalizeHex } from "../lib/colors";
 import { detachWindow, moveFloat } from "../layout/dock/floats";
 import { useUiStore } from "./ui";
@@ -75,7 +75,7 @@ test("배치 반영은 같은 배치면 저장하지 않는다", () => {
 });
 
 const chart = (id: string, link: LinkColor | null, symbol: SymbolCode, period: ChartWindowState["period"]): ChartWindowState =>
-  ({ id: windowId(id), link, kind: "chart", symbol, period, chartSettings: DEFAULT_CHART_SETTINGS });
+  ({ id: windowId(id), link, kind: "chart", symbol, period, chartSettings: SAVED_CHART_BASE_SETTINGS });
 
 function linked(...extra: WindowState[]) {
   const layout = structuredClone(DEFAULT_LAYOUT);
@@ -216,12 +216,15 @@ test("색을 맞추면 앞선 차트의 종목을 따른다", () => {
   expect(shown().off).toEqual(["005930", "D"]);
 });
 
-test("차트 더하기는 원본 칸의 종목·봉 주기·차트 설정·연동 색을 복사해 원본 옆 묶음에 놓고, 8개가 차면 더하지 않는다", () => {
-  const source = { ...firstChart(), symbol: "005930", period: "W" as const, link: "b" as const, chartSettings: { ...DEFAULT_CHART_SETTINGS, style: "line" as const, visibleBars: 120 } };
+test("차트 더하기는 원본 칸의 종목·봉 주기·연동 색만 물려받아 기본 설정으로 원본 옆 묶음에 놓고, 8개가 차면 더하지 않는다", () => {
+  const source = { ...firstChart(), symbol: "005930", period: "W" as const, link: "b" as const, chartSettings: { ...SAVED_CHART_BASE_SETTINGS, style: "line" as const, visibleBars: 120, compare: ["000660"], showOhlcChange: true }, settingsByPeriod: { minute: { ...CODE_DEFAULT_PERIOD_SETTINGS.minute, style: "area" as const } } };
   useLayoutStore.setState({ layout: { ...state().layout, windows: state().layout.windows.map((w) => (w.id === source.id ? source : w)) } });
   const id = state().addChart(source.id, room);
   if (!id) throw new Error("차트 창을 더하지 못했습니다");
-  expect(chartWindow(state().layout, id)).toEqual({ ...source, id });
+  expect(chartWindow(state().layout, id)).toEqual({ id, kind: "chart", link: "b", symbol: "005930", period: "W", chartSettings: defaultChartSettings("W") });
+  state().setPeriod(id, "5m");
+  expect(chartWindow(state().layout, id).chartSettings).toEqual(defaultChartSettings("5m"));
+  state().setPeriod(id, "W");
   expect(id).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
   const dock = state().layout.placement.dock!;
   const boxes = layoutDock(dock.root, room.area, room.gap).groups;
@@ -1127,24 +1130,24 @@ test("캔들을 지표 위에·가격만 축에 맞춤 설정은 값이 바뀔 �
   const id = firstChart().id;
   const startRevision = state().revision;
   expect(chartWindow(state().layout, id).chartSettings.candlesOnTop).toBe(false);
-  expect(chartWindow(state().layout, id).chartSettings.scalePriceOnly).toBe(false);
+  expect(chartWindow(state().layout, id).chartSettings.scalePriceOnly).toBe(true);
   state().setCandlesOnTop(id, false);
-  state().setScalePriceOnly(id, false);
+  state().setScalePriceOnly(id, true);
   expect(state().revision).toBe(startRevision);
   state().setCandlesOnTop(id, true);
   expect(chartWindow(state().layout, id).chartSettings.candlesOnTop).toBe(true);
   expect(state().revision).toBe(startRevision + 1);
   state().setCandlesOnTop(id, true);
   expect(state().revision).toBe(startRevision + 1);
-  state().setScalePriceOnly(id, true);
-  expect(chartWindow(state().layout, id).chartSettings.scalePriceOnly).toBe(true);
+  state().setScalePriceOnly(id, false);
+  expect(chartWindow(state().layout, id).chartSettings.scalePriceOnly).toBe(false);
   expect(state().revision).toBe(startRevision + 2);
-  state().setScalePriceOnly(id, true);
+  state().setScalePriceOnly(id, false);
   expect(state().revision).toBe(startRevision + 2);
   state().setCandlesOnTop(id, false);
-  state().setScalePriceOnly(id, false);
+  state().setScalePriceOnly(id, true);
   expect(chartWindow(state().layout, id).chartSettings.candlesOnTop).toBe(false);
-  expect(chartWindow(state().layout, id).chartSettings.scalePriceOnly).toBe(false);
+  expect(chartWindow(state().layout, id).chartSettings.scalePriceOnly).toBe(true);
   expect(state().revision).toBe(startRevision + 4);
 });
 
@@ -1167,14 +1170,14 @@ test("주기 프로필 전환은 표시·축·시간·지표를 프로필별로 
   expect(onFiveMin.chartSettings.indicators.some((i) => i.id === maId)).toBe(false);
   expect(onFiveMin.chartSettings.compare).toEqual(["000660"]);
 
-  state().setShowDaySeparators(id, true);
+  state().setShowDaySeparators(id, false);
   state().setRegularHoursOnly(id, true);
   const rsiId = state().addIndicator(id, { kind: "rsi", period: 14, signal: null }, { colors: ["ind-3"], width: 1 });
 
   state().setPeriod(id, "15m");
   const onFifteenMin = chartWindow(state().layout, id);
   expect(onFifteenMin.period).toBe("15m");
-  expect(onFifteenMin.chartSettings.showDaySeparators).toBe(true);
+  expect(onFifteenMin.chartSettings.showDaySeparators).toBe(false);
   expect(onFifteenMin.chartSettings.regularHoursOnly).toBe(true);
   expect(onFifteenMin.chartSettings.showOhlcChange).toBe(true);
   expect(onFifteenMin.chartSettings.indicators.some((i) => i.id === rsiId)).toBe(true);
@@ -1190,7 +1193,8 @@ test("주기 프로필 전환은 표시·축·시간·지표를 프로필별로 
   expect(backDaily.chartSettings.style).toBe("line");
   expect(backDaily.chartSettings.visibleBars).toBe(240);
   expect(backDaily.chartSettings.showOhlcChange).toBe(true);
-  expect(backDaily.chartSettings.showDaySeparators).toBe(false);
+  expect(backDaily.chartSettings.showDaySeparators).toBe(true);
+  expect(backDaily.chartSettings.regularHoursOnly).toBe(false);
   expect(backDaily.chartSettings.indicators.some((i) => i.id === maId)).toBe(true);
   expect(backDaily.chartSettings.indicators.some((i) => i.id === rsiId)).toBe(false);
   expect(backDaily.chartSettings.compare).toEqual(["000660"]);
@@ -1225,7 +1229,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   state().addCompare(c3, "051910");
 
   state().setStyle(c1, "line");
-  state().setShowDaySeparators(c1, true);
+  state().setShowDaySeparators(c1, false);
   state().addIndicator(c1, { kind: "ma", method: "ema", period: 10 }, { colors: ["ind-2"], width: 2 });
   state().setStyle(c2, "bar");
 
@@ -1249,10 +1253,10 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
 
   state().restorePeriodSettingsBatch(result.snapshot);
   expect(chartWindow(state().layout, c2).chartSettings.style).toBe("bar");
-  expect(chartWindow(state().layout, c2).chartSettings.showDaySeparators).toBe(false);
+  expect(chartWindow(state().layout, c2).chartSettings.showDaySeparators).toBe(true);
   expect(chartWindow(state().layout, c2).chartSettings.compare).toEqual(["035420"]);
   expect(chartWindow(state().layout, c3).chartSettings.style).toBe("candle");
-  expect(chartWindow(state().layout, c3).chartSettings.showDaySeparators).toBe(false);
+  expect(chartWindow(state().layout, c3).chartSettings.showDaySeparators).toBe(true);
   expect(useUiStore.getState().prefs.chartPeriodTemplates.minute).toBeUndefined();
 });
 
@@ -1268,7 +1272,7 @@ test("모두 적용으로 전역 템플릿과 같아진 칸이 다른 주기로 
   expect(chartWindow(state().layout, c1).settingsByPeriod?.D?.style).toBe("line");
   expect(chartWindow(state().layout, c2).settingsByPeriod?.D?.style).toBe("line");
 
-  useUiStore.getState().setChartPeriodTemplate("D", extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, style: "area" }));
+  useUiStore.getState().setChartPeriodTemplate("D", extractPeriodSettings({ ...SAVED_CHART_BASE_SETTINGS, style: "area" }));
   state().setPeriod(c1, "D");
   state().setPeriod(c2, "D");
   expect(chartWindow(state().layout, c1).chartSettings.style).toBe("line");
@@ -1296,7 +1300,7 @@ test("지표만 같은 주기에 모두 적용은 연동 색과 무관하게 모
   state().addCompare(c3, "051910");
 
   state().setStyle(c1, "line");
-  state().setShowDaySeparators(c1, true);
+  state().setShowDaySeparators(c1, false);
   state().setRegularHoursOnly(c1, true);
   const maId = state().addIndicator(c1, { kind: "ma", method: "ema", period: 10 }, { colors: [normalizeHex("#8B5CF6")!], width: 3 })!;
   const rsiId = state().addIndicator(c1, { kind: "rsi", period: 7, signal: 3 }, { colors: ["ind-4"], width: 2 })!;
@@ -1335,7 +1339,7 @@ test("지표만 같은 주기에 모두 적용은 연동 색과 무관하게 모
   expect(c3Minute?.indicators).toEqual(sourceSettings.indicators);
   expect(c3Minute?.panels).toEqual(sourceSettings.panels);
   expect(c3Minute?.style).toBe("candle");
-  expect(c3Minute?.showDaySeparators).toBe(false);
+  expect(c3Minute?.showDaySeparators).toBe(true);
 
   const c4Minute = chartWindow(state().layout, c4).settingsByPeriod?.minute;
   expect(c4Minute?.indicators).toEqual(sourceSettings.indicators);
@@ -1347,7 +1351,7 @@ test("지표만 같은 주기에 모두 적용은 연동 색과 무관하게 모
   expect(templateMinute?.indicators).toEqual(sourceSettings.indicators);
   expect(templateMinute?.panels).toEqual(sourceSettings.panels);
   expect(templateMinute?.style).toBe("candle");
-  expect(templateMinute?.showDaySeparators).toBe(false);
+  expect(templateMinute?.showDaySeparators).toBe(true);
 
   const c5 = state().addChart(c3, room)!;
   state().setPeriod(c5, "5m");
@@ -1368,7 +1372,7 @@ test("지표만 같은 주기에 모두 적용은 연동 색과 무관하게 모
 test("지표만 같은 주기에 모두 적용은 기존 기본 템플릿의 표시 설정을 유지하고 지표 0개 상태도 적용·복구한다", () => {
   useUiStore.getState().load(DEFAULT_UI_PREFS, {});
   const existingTemplate = extractPeriodSettings({
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     style: "area",
     scale: "log",
     showDaySeparators: true,
@@ -1644,4 +1648,30 @@ test("F10: layoutModel에서 순수 헬퍼 freeWindowId·freeChartId·withOption
   const withVal = withOptional(base, "screen", "sc-1");
   expect(withVal).toEqual({ id: "s1", screen: "sc-1" });
   expect(withOptional(withVal, "screen", null)).toEqual({ id: "s1" });
+});
+
+test("새 차트는 활성 차트 대신 그 주기의 사용자 기본값으로 뜬다", () => {
+  const minute = { ...CODE_DEFAULT_PERIOD_SETTINGS.minute, style: "bar" as const };
+  const daily = { ...CODE_DEFAULT_PERIOD_SETTINGS.D, style: "area" as const };
+  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, chartPeriodTemplates: { minute, D: daily } }, {});
+  const source = firstChart().id;
+  state().setStyle(source, "line");
+  state().setShowOhlcChange(source, true);
+  state().addCompare(source, "000660");
+  const added = state().addChart(source, room)!;
+  expect(chartWindow(state().layout, added)).not.toHaveProperty("settingsByPeriod");
+  expect(chartWindow(state().layout, added).chartSettings).toEqual({ ...daily, v: 2, compare: [], showOhlcChange: false });
+  state().setPeriod(added, "5m");
+  expect(chartWindow(state().layout, added).chartSettings.style).toBe("bar");
+});
+
+test("저장 칸이 없는 주기로 바꾸면 그 주기의 코드 기본값으로 연다", () => {
+  useUiStore.getState().load(DEFAULT_UI_PREFS, {});
+  const id = firstChart().id;
+  state().setPeriod(id, "5m");
+  expect(extractPeriodSettings(firstChart().chartSettings)).toEqual(CODE_DEFAULT_PERIOD_SETTINGS.minute);
+  expect(firstChart()).not.toHaveProperty("settingsByPeriod");
+  state().setPeriod(id, "Y");
+  expect(extractPeriodSettings(firstChart().chartSettings)).toEqual(CODE_DEFAULT_PERIOD_SETTINGS.D);
+  expect(firstChart()).not.toHaveProperty("settingsByPeriod");
 });

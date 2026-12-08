@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { cellAt, center, chipAt, commandOf, dragChip, openOrder, openOrderWindow, ordersOn, status, tradingApi, win, writesTo } from "./order-window";
+import { ACCOUNT, cellAt, center, chipAt, commandOf, dragChip, openOrder, openOrderWindow, ordersOn, status, tradingApi, win, writesTo } from "./order-window";
 import { openSystemSettings } from "./system-menu";
 import { expect, pollSaved, type Scenario, test } from "./harness";
 
@@ -253,15 +253,31 @@ test("일부가 거절되면 원래 가격에 남았다고 알리고 다시 보�
   await expect.poll(() => modifies(api).slice(3)).toEqual([["0000003", 69_800]]);
 });
 
-test("그사이 체결되어 새 미체결 목록에 없는 주문은 보내지 않고 제외로 센다", async ({ page, scenario }) => {
+test("그사이 체결되어 새 미체결 목록에 없는 주문은 보내지 않고 제외로 세며 뒤따르는 체결 알림이 요약을 덮지 않는다", async ({ page, scenario }) => {
   const api = await openWithOrders(page, scenario);
   await dragTotal(page, 69_800, false);
   const filled = api.open.find((order) => order.orderNo === "0000002")!;
-  api.open = api.open.filter((order) => order !== filled);
+  const remaining = api.open.filter((order) => order !== filled);
+  const listing = () => scenario.hold((url) => url.pathname === "/api/trading/open-orders");
+  const listedBeforeSending = listing();
+  let listedAfterSending: ReturnType<typeof listing> | undefined;
+  scenario.on((url) => url.pathname === "/api/trading/commands/modify", (request) => {
+    listedAfterSending ??= listing();
+    const body = request.postDataJSON() as { orderNo: string; price: number };
+    api.writes.push({ path: "/api/trading/commands/modify", body, header: undefined, account: null });
+    return { body: commandOf("modify", { price: body.price, targetOrderNo: body.orderNo }) };
+  });
   api.executions = [{ orderNo: filled.orderNo, code: filled.code, name: filled.name, side: filled.side, quantity: filled.quantity, price: filled.price, time: "100100", venue: filled.venue }];
   await page.mouse.up();
-  await expect(status(page)).toContainText("매수 2건 정정 접수 → 69,800 · 1건은 그사이 체결되어 제외");
+  listedBeforeSending.reply({ body: { accountRef: ACCOUNT, orders: remaining } });
+  const summary = "매수 2건 정정 접수 → 69,800 · 1건은 그사이 체결되어 제외";
+  await expect(status(page)).toContainText(summary);
   expect(modifies(api)).toEqual([["0000001", 69_800], ["0000003", 69_800]]);
+  await expect(page.getByTestId("account-tab-fills")).toHaveAccessibleName("내 체결 1");
+  await listedAfterSending!.received;
+  listedAfterSending!.reply({ body: { accountRef: ACCOUNT, orders: remaining } });
+  await expect(chipAt(page, "buy", 70_000)).toHaveCount(0);
+  await expect(status(page)).toContainText(summary);
 });
 
 async function turnOnConfirm(page: Page): Promise<void> {

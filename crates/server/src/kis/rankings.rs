@@ -5,9 +5,8 @@ use futures::future::BoxFuture;
 use serde::Deserialize;
 
 use super::api::KisApiId;
-use super::error::Category;
-use super::market_rest::{reason_of, whole};
-use super::rest::{KisError, KisPage, KisRequest, KisRest, Priority as KisPriority};
+use super::market_rest::{failure_of, whole};
+use super::rest::{KisPage, KisRequest, KisRest, Priority as KisPriority};
 use crate::api::{self, ApiErrorCode, ApiErrorReason, Percent, Ranking, RankingFigures, Shares, Venue, Won};
 use crate::clock::Clock;
 use crate::market_source::rankings::{Demand, RankedRow, RankingChoices, RankingError, RankingFetch, RankingKind, RankingSource, Unsupported};
@@ -156,7 +155,7 @@ impl RankingSource for KisRankings {
                 return Err(RankingError::Source(SourceError::Malformed("한투 순위는 이어 받는 쪽이 없습니다".into())));
             }
             let plan = self.plan(ranking)?;
-            let page = demand.run(|priority| self.rest.call(KisRequest::new(plan.api, plan.query.clone(), priority.into()))).await.map_err(|e| RankingError::Source(source_error(&e)))?;
+            let page = demand.run(|priority| self.rest.call(KisRequest::new(plan.api, plan.query.clone(), priority.into()))).await.map_err(|e| RankingError::Source(failure_of(&e)))?;
             let rows = plan.read.rows(plan.api, &page).map_err(RankingError::Source)?;
             Ok(RankingFetch { rows, next: None, continues_without_cursor: false })
         })
@@ -409,25 +408,6 @@ impl KisRankings {
 fn protocol_failure(api: KisApiId) -> SourceError {
     tracing::error!(tr_id = api.tr_id(), "한투 순위 응답을 읽지 못했습니다");
     SourceError::Failed(SourceFailure::new(ApiErrorCode::KiwoomUnavailable, ApiErrorReason::Protocol, format!("한투 순위 응답을 읽지 못했습니다({})", api.tr_id())))
-}
-
-fn source_error(error: &KisError) -> SourceError {
-    let unavailable = |reason| SourceFailure::new(ApiErrorCode::KiwoomUnavailable, reason, error.to_string());
-    let failure = match error {
-        KisError::Failed(failure) => unavailable(reason_of(failure.category())),
-        KisError::PathClosed { failure, until } => SourceFailure { retry_at: Some(*until), ..unavailable(reason_of(failure.category())) },
-        KisError::Stopped(failure) if matches!(failure.category(), Category::AuthBlocked | Category::TokenInvalid) => {
-            SourceFailure { code: ApiErrorCode::KiwoomAuthFailed, reason: ApiErrorReason::AuthBlocked, manual_action_required: true, ..unavailable(ApiErrorReason::AuthBlocked) }
-        }
-        KisError::Stopped(_) => unavailable(ApiErrorReason::UnknownFailure),
-        KisError::Gated { until } => SourceFailure { retry_at: Some(*until), ..unavailable(ApiErrorReason::IssueInterval) },
-        KisError::TokenFile(_) => SourceFailure { code: ApiErrorCode::KiwoomAuthFailed, manual_action_required: true, ..unavailable(ApiErrorReason::TokenFile) },
-        KisError::TokenNotSupplied => unavailable(ApiErrorReason::TokenInvalid),
-        KisError::Transport(transport) => unavailable(if transport.timed_out { ApiErrorReason::KiwoomTimeout } else { ApiErrorReason::KiwoomUnreachable }),
-        KisError::BadTokenResponse => unavailable(ApiErrorReason::Protocol),
-        KisError::QueueGone | KisError::NotAdmitted => unavailable(ApiErrorReason::KiwoomUnreachable),
-    };
-    SourceError::Failed(failure)
 }
 
 fn signed_whole(text: &str) -> Option<i64> {

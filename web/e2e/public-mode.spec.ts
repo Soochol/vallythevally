@@ -339,14 +339,14 @@ test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매�
   }
 });
 
-test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 5개를 열고 시스템 설정 일반 탭에서 스타일·색상·밀도를 바꿀 수 있다", async ({ page, scenario }) => {
+test("공개 모드 첫 진입은 삼성전자·연동 A·기본 지표 6개를 열고 시스템 설정 일반 탭에서 스타일·색상·밀도를 바꿀 수 있다", async ({ page, scenario }) => {
   scenario.documents.deleteLayout(DEFAULT_LAYOUT_ID);
   scenario.publicMode.enable(SESSION);
   serveRankings(scenario, { rows: () => rankingRows(10), pageSize: 10 });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(cell(page)).toHaveAttribute("aria-label", /삼성전자/);
-  await expect(cell(page).locator("[data-indicator-row]")).toHaveCount(5);
+  await expect(cell(page).locator("[data-indicator-row]")).toHaveCount(6);
   for (const winId of ["cell-0", "watchlist", "screener"]) {
     await expect(windowHeaderById(page, winId).locator(".link-dot")).toHaveAccessibleName("연동 색: A");
   }

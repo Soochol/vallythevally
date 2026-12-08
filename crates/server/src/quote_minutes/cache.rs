@@ -9,6 +9,7 @@ use super::QuoteDayState;
 use crate::clock::Clock;
 use crate::collected_store::CollectedStore;
 use crate::hoga_archive::ArchiveDayLookup;
+use crate::hoga_archive::query::QuoteDayError;
 use crate::shared_data::{QuoteDay, quote_days, read_quote_day};
 
 pub const CLOSED_CAPACITY: usize = 64;
@@ -297,10 +298,11 @@ fn load_archive_quote_day(store: &CollectedStore, root: &Path, date_str: &str, c
         ArchiveDayLookup::Found { hogaplay_dir, .. } => match crate::hoga_archive::query::read_quote_day(store, &hogaplay_dir) {
             Ok(Some(day)) => Ok(ArchiveQuoteOutcome::Found(day)),
             Ok(None) => Ok(ArchiveQuoteOutcome::MissingStock),
-            Err(reason) => {
-                tracing::warn!(%reason, date = date_str, code, "보관소의 분 호가를 읽지 못해 그날만 미수집으로 답합니다");
+            Err(QuoteDayError::Corrupt(reason)) => {
+                tracing::warn!(%reason, date = date_str, code, "보관소의 분 호가 파일이 깨져 그날만 미수집으로 답합니다");
                 Ok(ArchiveQuoteOutcome::Unreadable)
             }
+            Err(QuoteDayError::Unavailable(reason)) => Err(reason),
         },
     }
 }

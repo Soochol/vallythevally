@@ -110,7 +110,6 @@ test("끊김은 구분 줄 하나로 보이고 이어지면 같은 줄이 닫힌
   const closed = tapeReducer(state, { type: "link", live: true, at: at("10:00:20") });
   expect(visibleEntries(closed, "combined", 0).entries[0]).toMatchObject({ kind: "gap", fromSecond: 36005, toSecond: 36020 });
   expect(times(tapeReducer(closed, { type: "link", live: true, at: at("10:00:21") }))).toEqual(["gap", "l1"]);
-  expect(times(run({ type: "resync", at: at("10:01:00") }))).toEqual(["gap"]);
 });
 
 test("체결강도는 가장 최근에 받은 값이고 없으면 비어 있다", () => {

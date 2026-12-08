@@ -7,7 +7,7 @@ import type { ApiErrorReason } from "../../api/generated/ApiErrorReason";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import { ApiRequestError } from "../../api/http";
 import type { CellStatus, ChartController } from "../../chart/ChartController";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
@@ -64,7 +64,7 @@ function Harness({
     symbol,
     venue: "combined",
     period: "D",
-    chartSettings: DEFAULT_CHART_SETTINGS,
+    chartSettings: SAVED_CHART_BASE_SETTINGS,
     status,
     onOpenSearch: () => {},
   });

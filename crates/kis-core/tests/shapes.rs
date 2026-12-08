@@ -33,6 +33,9 @@ fn a_judged_issue_failure_maps_to_the_gateway_code_and_refusal() {
     assert_eq!(kis_code(Category::SeatsExceeded), GatewayErrorCode::Unknown);
     let down = judge_issue(503, "").unwrap();
     assert_eq!(kis_refusal(&down), Some(BrokerRefusal::BrokerDown));
+    assert_eq!(kis_code(down.category()), GatewayErrorCode::BrokerUnavailable);
+    let crowded = judge_issue(500, r#"{"error_code":"EGW00133"}"#).unwrap();
+    assert_eq!((crowded.category(), kis_refusal(&crowded)), (Category::IssueLimited, None));
     assert_eq!(KIS_TOKEN_PATH, "/oauth2/tokenP");
     assert_eq!(KIS_FILL_NOTICE_TR, "H0STCNI0");
 }

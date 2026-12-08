@@ -1384,6 +1384,31 @@ async fn a_broken_archive_day_leaves_the_other_quote_minute_days_visible() {
 }
 
 #[tokio::test]
+async fn an_archive_day_that_cannot_be_opened_for_now_is_not_answered_as_not_collected() {
+    use std::os::unix::fs::PermissionsExt;
+    let h = Harness::with(|dir| ReadsConfig { archive_dir: Some(dir.join("parquet")), ..config(dir) }, None);
+    let archive = h.shared().join("parquet");
+    for date in ["20261104", "20261105"] {
+        write_archive_snapshots(&archive, date, "005930", 100);
+    }
+    let blocked = archive.join("20261105/005930/hogaplay/snapshots.parquet");
+    std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o000)).unwrap();
+    write_symbols(h.shared());
+    h.refresh().await;
+
+    let range = "period=1m&from=2026-11-04&to=2026-11-05";
+    for path in ["quote-totals", "quote-depth"] {
+        let (status, failed) = h.get(&format!("/api/symbols/005930/{path}?{range}")).await;
+        assert_eq!(status, 500, "{failed}");
+    }
+
+    std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let (status, page) = h.get(&format!("/api/symbols/005930/quote-totals?{range}")).await;
+    assert_eq!(status, 200, "{page}");
+    assert_eq!([&page["days"][0]["state"], &page["days"][1]["state"]], ["closed", "closed"], "{page}");
+}
+
+#[tokio::test]
 async fn quote_minutes_read_the_same_archive_index_as_the_other_collected_reads() {
     let h = Harness::with(|dir| ReadsConfig { archive_dir: Some(dir.join("parquet")), ..config(dir) }, None);
     let archive = h.shared().join("parquet");

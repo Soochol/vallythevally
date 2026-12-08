@@ -8,6 +8,7 @@ import type { HubEvent, StreamRef } from "./protocol";
 import { directBarRoute, directFeedRoute, HANDOVER_MAX_MS, UPGRADE_HYSTERESIS_MS, type DirectEngine, type PresenceView } from "./router";
 import { createLightMode, lightAwarePresence } from "./direct/lightMode";
 import { SeatWants } from "./seats";
+import { EngineFeed } from "./direct/engineFeed";
 
 const BOOK: StreamRef = { channel: "book", venue: "combined", symbol: "005930" };
 const BARS: StreamRef = { channel: "bars", venue: "combined", symbol: "005930" };
@@ -211,6 +212,93 @@ describe("직결 라우터(시세)", () => {
     r.presence.set(["005930"]);
     expect(r.engineSubs).toHaveLength(2);
     expect(r.presence.listeners.size).toBe(0);
+  });
+});
+
+const emptyBook = { t: 3, asks: [], bids: [], totalAskQty: 0, totalBidQty: 0, expected: null };
+const fallbackBook: FeedEvent = { type: "feed_book", sub: "s1", book: emptyBook };
+const fallbackSubscribed: FeedEvent = { type: "feed_subscribed", sub: "s1", kind: "book" };
+const fallbackLink = (live: boolean): FeedEvent => ({ type: "feed_link", sub: "s1", live, at: 7 });
+const links = (events: FeedEvent[]) => events.flatMap((event) => (event.type === "feed_link" ? [event.live] : []));
+const microtasks = () => new Promise<void>((resolve) => queueMicrotask(resolve));
+
+describe("직결 라우터(원천 교대와 끊김 상태)", () => {
+  const engineRig = () => {
+    const r = rig();
+    const feed = new EngineFeed({ past: () => Promise.resolve({} as never), now: r.clock.deps.now });
+    r.presence.subscribe(() => feed.setSeats(r.presence.seated, true));
+    const route = directFeedRoute({ ...r.engine, feed }, { handles: () => true, subscribe: (request, _sub, handler) => { const sub = { request, handler, stopped: false }; r.fallbackFeeds.push(sub); return () => (sub.stopped = true); } }, r.clock.deps);
+    return { ...r, feed, open: () => route.subscribe({ symbol: "005930", kind: "book" }, "s1", (event) => r.delivered.push(event)) };
+  };
+
+  test("엔진이 라우터보다 먼저 자리 해제를 들어도 교대 중 직결의 끊김은 나가지 않는다", async () => {
+    const r = engineRig();
+    r.presence.set(["005930"]);
+    r.open();
+    await microtasks();
+    r.presence.set([]);
+    expect(r.fallbackFeeds).toHaveLength(1);
+    r.fallbackFeeds[0]!.handler(fallbackSubscribed);
+    r.fallbackFeeds[0]!.handler(fallbackBook);
+    expect(links(r.delivered)).toEqual([]);
+  });
+
+  test("새 원천이 갱신 없이 열리기만 해도 교대 중에는 끊김이 보이지 않는다", async () => {
+    const r = engineRig();
+    r.presence.set(["005930"]);
+    r.open();
+    await microtasks();
+    r.presence.set([]);
+    r.fallbackFeeds[0]!.handler(fallbackSubscribed);
+    r.clock.advance(HANDOVER_MAX_MS);
+    expect(links(r.delivered)).toEqual([]);
+  });
+
+  test("새 원천이 2초 동안 아무 말이 없으면 옛 원천의 끊김을 알리고, 열리면 복구를 알린다", async () => {
+    const r = engineRig();
+    r.presence.set(["005930"]);
+    r.open();
+    await microtasks();
+    r.presence.set([]);
+    r.clock.advance(HANDOVER_MAX_MS - 1);
+    expect(links(r.delivered)).toEqual([]);
+    r.clock.advance(1);
+    expect(links(r.delivered)).toEqual([false]);
+    r.fallbackFeeds[0]!.handler(fallbackSubscribed);
+    expect(links(r.delivered)).toEqual([false, true]);
+  });
+
+  test("끊김을 알린 뒤 다른 원천으로 갈아타면 호가 갱신이 없어도 복구를 알린다", () => {
+    const r = rig();
+    r.open();
+    r.fallbackFeeds[0]!.handler(fallbackSubscribed);
+    r.fallbackFeeds[0]!.handler(fallbackLink(false));
+    r.presence.set(["005930"]);
+    r.engineSubs[0]!.handler({ type: "subscribed", stream: BOOK });
+    r.clock.advance(HANDOVER_MAX_MS);
+    expect(links(r.delivered)).toEqual([false, true]);
+  });
+
+  test("같은 원천이 끊긴 뒤 다시 구독되면 복구를 알린다", () => {
+    const r = rig();
+    r.open();
+    r.fallbackFeeds[0]!.handler(fallbackSubscribed);
+    r.fallbackFeeds[0]!.handler(fallbackLink(false));
+    r.fallbackFeeds[0]!.handler(fallbackSubscribed);
+    expect(links(r.delivered)).toEqual([false, true]);
+    r.fallbackFeeds[0]!.handler(fallbackSubscribed);
+    expect(links(r.delivered)).toEqual([false, true]);
+  });
+
+  test("새 원천도 끊겨 있으면 교대 뒤 끊김이 남는다", () => {
+    const r = rig();
+    r.presence.set(["005930"]);
+    r.open();
+    r.presence.set([]);
+    r.fallbackFeeds[0]!.handler(fallbackSubscribed);
+    r.fallbackFeeds[0]!.handler(fallbackLink(false));
+    r.clock.advance(HANDOVER_MAX_MS);
+    expect(links(r.delivered).at(-1)).toBe(false);
   });
 });
 

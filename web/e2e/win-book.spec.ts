@@ -761,6 +761,17 @@ test("끊기면 사다리를 흐리게 하고 끊김을 보인다", async ({ pag
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: "../target/ux-screens/win-book-disconnected.png" });
 });
 
+test("끊김 뒤에 호가가 다시 오면 끊김 표시와 흐림이 풀린다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000);
+  const bookSub = await subOf(scenario, "book");
+  scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
+  await expect(page.getByTestId("feed-down")).toContainText("실시간 끊김");
+  await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf([[70100, 50]], [[70000, 80]], [50, 80]) });
+  await expect(page.getByTestId("feed-down")).toHaveCount(0);
+  await expect(page.locator(".bk-ladder")).not.toHaveAttribute("data-stale");
+});
+
 test("위 막대 거래소를 KRX로 바꾸면 호가·체결을 krx로 다시 구독하고 order-book?venue=krx의 KRX 사다리를 보인다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   venueScene(scenario, { krx: 60000 }, 1000);
@@ -922,6 +933,22 @@ test("구독 직후 끊김이 오면 호가가 오기 전에도 끊김을 보이
   scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
   await expect(page.getByRole("status").filter({ hasText: "끊김" })).toBeVisible();
   await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
+});
+
+test.describe("장 마감 뒤", () => {
+  test.use({ clockStart: "20261109213000" });
+
+  test("원천이 쉬는 끊김 알림에는 끊김 표시도 흐림도 없다", async ({ page, scenario }) => {
+    await open(page, scenario, 70000);
+    const bookSub = await subOf(scenario, "book");
+    scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
+    scenario.live.emit({ type: "feed_book", sub: await subOf(scenario, "book"), book: liveOf([[70100, 50]], [[70000, 80]], [50, 80]) });
+    scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 2 });
+    await expect(page.getByTestId("book-total-ask")).toContainText("50");
+    await expect(book(page)).toHaveAttribute("data-connected", "");
+    await expect(page.getByTestId("feed-down")).toHaveCount(0);
+    await expect(page.locator(".bk-ladder")).not.toHaveAttribute("data-stale");
+  });
 });
 
 test("자리 부족 안내는 같은 구독의 구독 복구에서만 사라지고 다른 구독의 응답은 지우지 않는다", async ({ page, scenario }) => {

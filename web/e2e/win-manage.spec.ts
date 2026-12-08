@@ -3,6 +3,7 @@ import type { DrawingInput } from "../src/api/generated/DrawingInput";
 import type { Layout } from "../src/api/generated/Layout";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { STAGING_PREFIX } from "../src/chart/drawings/journal";
+import { defaultChartSettings } from "../src/chart/settings";
 import { findSymbol } from "../dev/fakeMarket";
 import { type Scenario, activateWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader } from "./harness";
 import { runCommand } from "./fixtures/layout-commands";
@@ -57,7 +58,7 @@ test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
 });
 
-test("창 더하기에서 차트를 고르면 활성 칸을 복사한 둘째 차트가 생기고 활성 칸이 되며 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
+test("창 더하기에서 차트를 고르면 종목·주기만 물려받고 기본 설정인 둘째 차트가 생기고 활성 칸이 되며 새로고침 뒤에도 남는다", async ({ page, scenario }) => {
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addWindow(page, "차트");
@@ -71,9 +72,10 @@ test("창 더하기에서 차트를 고르면 활성 칸을 복사한 둘째 차
   await pollSaved(() => saved(scenario).windows.filter((w) => w.kind === "chart").length).toBe(2);
   const layout = saved(scenario);
   expectServerRules(layout);
-  const [source, copy] = layout.windows.filter((w) => w.kind === "chart");
-  expect(copy!.link).toBe("a");
-  expect({ ...copy, id: source!.id, link: source!.link }).toEqual(source);
+  const [source, added] = layout.windows.filter((w) => w.kind === "chart");
+  expect(added).toMatchObject({ link: "a", symbol: source!.symbol, period: source!.period });
+  expect(added!.chartSettings).toEqual(defaultChartSettings("D"));
+  expect(added!.chartSettings).not.toEqual(source!.chartSettings);
 
   await page.reload();
   await expect(cell(page, 2)).toBeVisible();

@@ -34,7 +34,7 @@ PASS, FAIL, UNMEASURED = "pass", "fail", "unmeasured"
 EXIT_CODES = {PASS: 0, FAIL: 1, UNMEASURED: 3}
 WS_ACCEPT_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 OP_CLOSE, OP_PING, OP_PONG = 0x8, 0x9, 0xA
-NOT_JUDGED = ("주문 e2e(direct-measure)", "인증서 넷 발급", "방패 켜기·끄기 각 1분 안", "수집 빈틈 0")
+NOT_JUDGED = ("주문 e2e(direct-measure)", "인증서 셋 발급", "방패 켜기·끄기 각 1분 안", "수집 빈틈 0")
 
 
 class HandshakeRefused(Exception):

@@ -8,7 +8,7 @@ use contract::ticket::{AccountId, Audience, CellId, TicketClaims, TicketId, Tick
 use contract::SymbolCode;
 use domain::{KstDate, KstTime, TimeOfDay};
 use feed_hub::collected::spawn_collected_watcher;
-use feed_hub::{ConnectionLimits, HubConfig, HubHandle, Now, router, spawn_hub};
+use feed_hub::{ConnectionLimits, HubConfig, HubHandle, KEEPALIVE_INTERVAL, Now, router, spawn_hub};
 use feed_ingest::{IngestCommand, KeyName, TapConfig, TapKeyPlan, TapPlan, spawn_tap};
 use futures_util::{SinkExt, StreamExt};
 use server::clock::Clock;
@@ -177,6 +177,21 @@ async fn subscribe_trades(socket: &mut tokio_tungstenite::WebSocketStream<tokio_
     let reply = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
     let Message::Text(text) = reply else { panic!("{reply:?}") };
     serde_json::from_str(&text).unwrap()
+}
+
+#[tokio::test]
+async fn an_idle_connection_is_pinged_so_that_nothing_on_the_way_drops_it() {
+    let running = start().await;
+    let mut socket = connect(&running, &ticket_for(AccountId::from_bytes([1; 16]), Audience::Rt, NOW)).await.unwrap();
+    assert!(matches!(subscribe_trades(&mut socket).await, FeedServerMessage::Subscribed { .. }));
+
+    for _ in 0..2 {
+        tokio::time::pause();
+        tokio::time::advance(KEEPALIVE_INTERVAL).await;
+        tokio::time::resume();
+        let reply = timeout(Duration::from_secs(5), socket.next()).await.unwrap().unwrap().unwrap();
+        assert!(matches!(reply, Message::Ping(_)), "{reply:?}");
+    }
 }
 
 #[tokio::test]

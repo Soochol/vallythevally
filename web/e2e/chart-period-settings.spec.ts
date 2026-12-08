@@ -2,7 +2,8 @@ import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import {
   type ChartSettings,
-  DEFAULT_CHART_SETTINGS,
+  extractPeriodSettings,
+  SAVED_CHART_BASE_SETTINGS,
   type PeriodSettingsMap,
   parseChartSettingsBundle,
 } from "../src/chart/settings";
@@ -64,7 +65,7 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
       symbol: "005930",
       venue: "combined",
       period: "D",
-      chartSettings: { ...DEFAULT_CHART_SETTINGS, compare: ["000660"] },
+      chartSettings: { ...SAVED_CHART_BASE_SETTINGS, compare: ["000660"] },
     }),
   });
 
@@ -109,7 +110,7 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
   await expect(cell(page).locator('[data-compare-row="000660"]')).toBeVisible();
   await openChartSettings(page, "시간");
-  await expect(popover(page).getByRole("switch", { name: /^날짜 구분선/ })).toHaveAttribute("aria-checked", "true");
+  await expect(popover(page).getByRole("switch", { name: /^날짜 구분선/ })).toHaveAttribute("aria-checked", "false");
   await expect(popover(page).getByRole("switch", { name: /^정규장만 보기/ })).toHaveAttribute("aria-checked", "true");
 
   await pickPeriod(page, "일");
@@ -128,7 +129,7 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   }).toEqual({
     dailyStyle: "line",
     dailyBars: 240,
-    minuteDaySep: true,
+    minuteDaySep: false,
     minuteRegular: true,
   });
 
@@ -141,7 +142,7 @@ test("주기 프로필별로 표시·축·시간·지표를 독립 보관하고 
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "RSI 14" })).toHaveCount(1);
   await expect(cell(page).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(0);
   await openChartSettings(page, "시간");
-  await expect(popover(page).getByRole("switch", { name: /^날짜 구분선/ })).toHaveAttribute("aria-checked", "true");
+  await expect(popover(page).getByRole("switch", { name: /^날짜 구분선/ })).toHaveAttribute("aria-checked", "false");
   await expect(popover(page).getByRole("switch", { name: /^정규장만 보기/ })).toHaveAttribute("aria-checked", "true");
 });
 
@@ -155,7 +156,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
     symbol: "005930",
     venue: "combined",
     period: "3m",
-    chartSettings: { ...DEFAULT_CHART_SETTINGS, compare: ["000660"] },
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, compare: ["000660"] },
   };
   const c2: LayoutWindow = {
     id: "cell-1",
@@ -164,7 +165,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
     symbol: "000660",
     venue: "combined",
     period: "15m",
-    chartSettings: { ...DEFAULT_CHART_SETTINGS, style: "bar", compare: ["035420"] },
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, style: "bar", compare: ["035420"] },
   };
   const c3: LayoutWindow = {
     id: "cell-2",
@@ -173,7 +174,7 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
     symbol: "035420",
     venue: "combined",
     period: "D",
-    chartSettings: DEFAULT_CHART_SETTINGS,
+    chartSettings: SAVED_CHART_BASE_SETTINGS,
   };
   scenario.documents.saveLayout({
     ...layout,
@@ -306,7 +307,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
     symbol: "005930",
     venue: "combined",
     period: "3m",
-    chartSettings: { ...DEFAULT_CHART_SETTINGS, compare: ["000660"] },
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, compare: ["000660"] },
   };
   const c2: LayoutWindow = {
     id: "cell-1",
@@ -315,7 +316,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
     symbol: "000660",
     venue: "combined",
     period: "15m",
-    chartSettings: { ...DEFAULT_CHART_SETTINGS, style: "bar", compare: ["035420"] },
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, style: "bar", compare: ["035420"] },
   };
   const c3: LayoutWindow = {
     id: "cell-2",
@@ -324,7 +325,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
     symbol: "035420",
     venue: "combined",
     period: "D",
-    chartSettings: DEFAULT_CHART_SETTINGS,
+    chartSettings: SAVED_CHART_BASE_SETTINGS,
   };
   scenario.documents.saveLayout({
     ...layout,
@@ -393,7 +394,7 @@ test("우측 패널 지표 탭의 같은 주기에 모두 적용은 표시 설�
   await expect(applyAllBtn).toBeVisible();
   await applyAllBtn.click();
 
-  const defaultSpecs = DEFAULT_CHART_SETTINGS.indicators.map((item) => item.spec);
+  const defaultSpecs = SAVED_CHART_BASE_SETTINGS.indicators.map((item) => item.spec);
   const toast = page.locator(".ui-toast").filter({ hasText: "분봉 차트 3개에 지표를 적용했습니다" });
   await expect(toast).toBeVisible();
   await expect(cell(page, 2).locator("[data-indicator-row]").filter({ hasText: "이동평균 단순 9" })).toHaveCount(1);
@@ -507,6 +508,7 @@ test("우측 패널 지표 탭의 모두 적용 버튼 문구는 활성 주기 �
 
 test("시간 탭의 주기 전환 날짜 유지 스위치는 전역으로 저장되고 기본값 복원·모두 적용·주기 전환에 영향받지 않는다", async ({ page, scenario }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), chartPeriodTemplates: { D: extractPeriodSettings(SAVED_CHART_BASE_SETTINGS) } });
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
@@ -568,7 +570,7 @@ function saveMultiChartWithWatchlist(scenario: Scenario) {
     symbol: "005930",
     venue: "combined",
     period: "D",
-    chartSettings: DEFAULT_CHART_SETTINGS,
+    chartSettings: SAVED_CHART_BASE_SETTINGS,
   };
   const c2: LayoutWindow = {
     id: "cell-1",
@@ -577,7 +579,7 @@ function saveMultiChartWithWatchlist(scenario: Scenario) {
     symbol: "000660",
     venue: "combined",
     period: "15m",
-    chartSettings: DEFAULT_CHART_SETTINGS,
+    chartSettings: SAVED_CHART_BASE_SETTINGS,
   };
   const watchlist: LayoutWindow = {
     id: "watchlist",
@@ -783,7 +785,7 @@ test("세로 도킹에서 아래 차트를 클릭하거나 호버한 뒤 위 차
     symbol: "005930",
     venue: "combined",
     period: "D",
-    chartSettings: DEFAULT_CHART_SETTINGS,
+    chartSettings: SAVED_CHART_BASE_SETTINGS,
   };
   const bottomChart: LayoutWindow = {
     id: "cell-1",
@@ -792,7 +794,7 @@ test("세로 도킹에서 아래 차트를 클릭하거나 호버한 뒤 위 차
     symbol: "000660",
     venue: "combined",
     period: "15m",
-    chartSettings: DEFAULT_CHART_SETTINGS,
+    chartSettings: SAVED_CHART_BASE_SETTINGS,
   };
   scenario.documents.saveLayout({
     ...layout,

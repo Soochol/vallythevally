@@ -88,7 +88,7 @@
 	}
 	handle {
 		root * /opt/tikk/web
-		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://rt.tikk.trading https://gw.tikk.trading wss://gw.tikk.trading; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src https://vault.tikk.trading"
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://rt.tikk.trading; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src https://vault.tikk.trading"
 		try_files {path} /index.html
 		file_server
 	}
@@ -158,18 +158,6 @@
 	}
 }
 
-(gw-site) {
-	import common
-	handle /internal/* {
-		respond 404
-	}
-	handle {
-		reverse_proxy {$TIKK_GW_UPSTREAM:127.0.0.1:8791} {
-			import client-ip
-		}
-	}
-}
-
 tikk.trading {
 	import direct
 	import app-site
@@ -185,11 +173,6 @@ rt.tikk.trading {
 	import rt-site
 }
 
-gw.tikk.trading {
-	import direct
-	import gw-site
-}
-
 http://tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081}, http://127.0.0.1:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
 	import tunnel
 	import app-site
@@ -203,11 +186,6 @@ http://vault.tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
 http://rt.tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
 	import tunnel
 	import rt-site
-}
-
-http://gw.tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
-	import tunnel
-	import gw-site
 }
 
 import /etc/caddy/entry.d/*.caddy

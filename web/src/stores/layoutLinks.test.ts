@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from "vitest";
 import type { LinkColor } from "../api/generated/LinkColor";
 import type { Period } from "../api/generated/Period";
-import { DEFAULT_CHART_SETTINGS } from "../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import { windowId } from "../layout/kinds";
 import { resetActiveWindow, touchWindow } from "./activeWindow";
 import {
@@ -27,7 +27,7 @@ const chart = (id: string, link: LinkColor | null, symbol: string, period: Perio
   kind: "chart",
   symbol,
   period,
-  chartSettings: DEFAULT_CHART_SETTINGS,
+  chartSettings: SAVED_CHART_BASE_SETTINGS,
 });
 
 beforeEach(() => {
