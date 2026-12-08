@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>증권사 · 계좌 설정과 키 추가 마법사 — 버그 원인과 UX 개선 제안</title>
+<style>
+:root{--bg:#0b0b0b;--surface:#141414;--raised:#1e1e1e;--line:#2c2c2c;--line2:#444;--text:#eceae4;--t2:#a9a69e;--t3:#77746d;--ok:#5fd38d;--oks:#17301f;--warn:#f0a23c;--warns:#33240f;--danger:#ff6b5e;--dangers:#3a1714;--ink:#f1efe8}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.6 Pretendard,"Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:40px 24px 96px}
+h1{font-size:28px;line-height:1.25;margin:0 0 8px;text-wrap:balance}h2{font-size:20px;margin:56px 0 12px;padding-top:16px;border-top:1px solid var(--line)}h3{font-size:17px;margin:28px 0 8px}h4{font-size:14px;margin:16px 0 6px}
+p{margin:6px 0;max-width:72ch}.lead{color:var(--t2)}code{font:12px ui-monospace,Menlo,monospace;background:var(--raised);padding:1px 5px;border:1px solid var(--line)}
+pre{background:var(--surface);border:1px solid var(--line);padding:12px;overflow-x:auto;font:12px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-all}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}th{background:var(--surface);color:var(--t2);font-weight:600}
+.wrap{overflow-x:auto}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin:12px 0}.grid.ph{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+figure{margin:0;border:1px solid var(--line);background:var(--surface)}figure img{display:block;width:100%;height:auto}figcaption{font-size:12px;color:var(--t2);padding:6px 8px;border-top:1px solid var(--line)}
+.tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 6px;border:1px solid var(--line2);color:var(--t2);margin-right:4px}.tag.hi{border-color:var(--danger);color:var(--danger)}.tag.mid{border-color:var(--warn);color:var(--warn)}.tag.rec{border-color:var(--ok);color:var(--ok)}
+.box{border:1px solid var(--line);background:var(--surface);padding:14px 16px;margin:12px 0}.box.ok{border-color:var(--ok);background:var(--oks)}.box.warn{border-color:var(--warn);background:var(--warns)}.box.danger{border-color:var(--danger);background:var(--dangers)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:760px){.two{grid-template-columns:1fr}}
+.mock{border:1px solid var(--line2);background:#101010;padding:20px;max-width:520px}.mock .ttl{font-size:17px;font-weight:600;margin:0 0 4px}.mock .sub{color:var(--t2);font-size:13px;margin:0 0 14px}
+.rail{display:flex;gap:6px;margin-bottom:16px}.rail span{flex:1;font-size:12px;color:var(--t3);border-top:3px solid var(--line2);padding-top:6px}.rail .done{border-color:var(--ok);color:var(--ok)}.rail .now{border-color:var(--ink);color:var(--text);font-weight:600}
+.card{border:1px solid var(--line);background:var(--raised);padding:12px 14px;margin:10px 0}.row{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+.btn{display:inline-flex;align-items:center;height:36px;padding:0 14px;border:1px solid var(--line2);color:var(--text);font-weight:600;font-size:13px}.btn.p{background:var(--ink);color:#111;border-color:var(--ink)}.btn.d{border-color:var(--danger);color:var(--danger)}.btn.off{background:var(--raised);color:var(--t3);border-color:var(--line)}
+.inp{display:inline-flex;align-items:center;height:36px;min-width:64px;padding:0 10px;border:1px solid var(--line2);background:#000;font:600 14px ui-monospace,monospace;letter-spacing:2px}.inp.wide{flex:1;justify-content:space-between;letter-spacing:0;font-weight:400;color:var(--t3)}
+.sw{width:36px;height:20px;border:1px solid var(--line2);background:var(--raised);position:relative;display:inline-block;border-radius:10px}.sw:after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:var(--t2)}.sw.on{background:var(--ink)}.sw.on:after{left:18px;background:#111}
+.badge{font-size:11px;height:18px;display:inline-flex;align-items:center;padding:0 6px;border:1px solid var(--line2);color:var(--t2)}.badge.ok{border-color:var(--ok);color:var(--ok)}.badge.w{border-color:var(--warn);color:var(--warn)}
+.mono{font-family:ui-monospace,Menlo,monospace}.small{font-size:12px;color:var(--t2)}ul{margin:6px 0;padding-left:20px}li{margin:3px 0}
+</style></head><body><main>
+<p class="small">bolt · broker-wizard-ux-fable · 2026-12-08 · 플래닝 전용(구현 없음)</p>
+<h1>증권사 · 계좌 설정과 키 추가 마법사<br>버그 두 건의 원인과 UX 개선 제안</h1>
+<p class="lead">시스템 설정 &gt; 증권사 · 계좌 탭에서 키 추가 마법사 완료까지 모든 화면을 직결 e2e 하니스(합성 증권사 transport, 금고 픽스처)로 재현해 캡처했다. 실제 증권사는 부르지 않았고 실키를 넣지 않았다. 운영 사이트는 공개 응답(헤더·meta·preflight)만 확인했다.</p>
+
+<div class="box"><h4 style="margin-top:0">요약</h4><ul>
+<li><b>주문 켜기가 안 됨</b>: 원인 세 가지가 겹친다. 끝 2자리 입력 칸에 테두리가 없어 보이지 않고(그래서 버튼이 꺼져 있음), 화면이 요구하는 끝 2자리가 사용자가 아는 계좌번호 8자리의 끝이 아니라 10자리의 끝(상품 구분)이며, 서버가 거절하면 원인을 알 수 없는 영문 코드만 나온다.</li>
+<li><b>붙여넣기 버튼이 안 먹힘</b>: 금고 칸은 다른 출처 iframe인데 <code>allow="clipboard-read"</code>가 없어 브라우저가 클립보드 읽기를 막는다. 실패하면 조용히 포커스만 옮겨 무반응처럼 보인다. 속성을 달면 동작함을 확인했다.</li>
+<li><b>UX</b>: 5단계 중 "보관·동기화"는 기본값 그대로 지나가는 단계라 완료 뒤 선택으로 빼 4단계로 줄이고, 주문 사용은 설계 문서대로 스위치·경고 띠·위험 버튼 카드로 바꾸고, 설정 탭은 계좌 카드 중심으로 다시 묶기를 권한다. 폰 폭에서는 금고 칸이 가로로 넘쳐 붙여넣기 버튼이 잘린다.</li>
+<li><b>착지 순서</b>: 두 트랙(orders·wizard)의 첫 step이 각각 버그 수정이고 서로 파일이 겹치지 않아 동시에 먼저 착지한다.</li></ul></div>
+
+<h2>1. 버그 (a) 주문 활성화가 안 됨</h2>
+<table><tr><th style="width:26%">결함</th><th>원인(코드)</th><th style="width:26%">재현 근거</th></tr>
+<tr><td><span class="tag hi">high</span>끝 2자리 입력 칸이 안 보임</td><td><code>web/src/vault-client/GatewayOrderSwitch.tsx</code>의 입력이 <code>className="ml-2 w-16"</code>뿐이라 테두리·배경이 없다. 2자를 넣기 전에는 "주문 켜기"가 꺼져 있어, 누를 것이 없는 화면으로 보인다. 폰에서는 높이 23px.</td><td>캡처 d-10·p-10(빈 공간 옆 꺼진 버튼), <code>p-facts.json</code></td></tr>
+<tr><td><span class="tag hi">high</span>끝 2자리 뜻이 틀림</td><td><code>web/src/gateway/orders.ts</code> <code>tailOf</code>가 계좌 문자열의 마지막 2자를 쓴다. ADR 0029 개정과 GLOSSARY "주문 사용"은 사용자가 아는 8자리의 끝 2자리(10자리 중 7·8번째)이고 뒤 2자리는 상품 구분이다. 서버 쪽 <code>crates/server/src/trading/service.rs</code> <code>tail_of</code>는 올바르다. 화면 표시(<code>****-**NN</code>)와 비교가 같은 함수를 써서, 사용자가 자기 계좌번호 끝자리를 넣으면 "계좌번호 끝자리가 맞지 않습니다"가 난다.</td><td>계좌 <span class="mono">5012345611</span>: 화면 <span class="mono">****-**11</span>, <span class="mono">56</span> 입력 → 거절·감사 호출 0건, <span class="mono">11</span> 입력 → 켜짐·감사 1건 (<code>a-tail-facts.json</code>)</td></tr>
+<tr><td><span class="tag mid">medium</span>거절 사유가 영문 코드</td><td>감사 서버가 거절하면(예: 기기 키 없음 409) 화면에 <code>주문 서버 거절: broker_unavailable</code>이 그대로 나온다. 무엇을 해야 하는지 없다.</td><td>캡처 a-audit-refused</td></tr>
+<tr><td><span class="tag">low</span>"주문 끄기"가 맨 글자</td><td><code>.btn-secondary</code>는 스타일 정의가 없다(<code>web/src/styles</code>).</td><td>캡처 d-11·d-12</td></tr>
+<tr><td><span class="tag">low</span>기존 시험이 못 잡음</td><td>e2e 합성 계좌 <span class="mono">5000000100</span>은 두 뜻이 모두 00이다.</td><td><code>web/e2e/fixtures/vault-engine.ts</code></td></tr></table>
+<div class="grid"><figure><a href="shots/d-10-connected.png"><img loading="lazy" src="shots/d-10-connected.png" alt="마법사 마지막 단계: 입력 칸이 보이지 않는다"></a><figcaption>마법사 마지막 단계: 입력 칸이 보이지 않는다</figcaption></figure><figure><a href="shots/a-tail-rejected.png"><img loading="lazy" src="shots/a-tail-rejected.png" alt="56 입력 → 끝자리가 맞지 않습니다"></a><figcaption>56 입력 → 끝자리가 맞지 않습니다</figcaption></figure><figure><a href="shots/a-audit-refused.png"><img loading="lazy" src="shots/a-audit-refused.png" alt="서버 거절 → 영문 코드 노출"></a><figcaption>서버 거절 → 영문 코드 노출</figcaption></figure><figure><a href="shots/d-11-orders-after-click.png"><img loading="lazy" src="shots/d-11-orders-after-click.png" alt="켜진 뒤: 주문 끄기가 맨 글자"></a><figcaption>켜진 뒤: 주문 끄기가 맨 글자</figcaption></figure></div>
+<div class="box warn"><b>확인 범위</b> 합성 하니스에서 세 결함 모두 재현했다. 운영에서는 CORS preflight(금고 출처 → <code>/v1/orders/switch</code>) 204와 meta·CSP만 확인했고, 로그인 세션으로 실제 켜기는 해 보지 않았다. 따라서 사용자 기기에서 감사 서버가 따로 거절하는 경우를 배제하지 못했다. 사용자가 "주계좌 계좌번호 끝 2자리" 글자 바로 오른쪽 빈 곳을 눌러 화면의 <span class="mono">****-**</span> 뒤 두 자리를 넣었을 때 켜지는지가 이를 가른다(bolt #4 Q1로 물어 둠).</div>
+<h4>수정 범위 (orders 트랙 step 1)</h4><ul>
+<li><code>tailOf</code>를 8자리 기준으로 고치고 표시와 비교가 같은 값을 쓰게 유지. 10자리가 아닌 입력의 동작을 단위 시험으로 고정.</li>
+<li>입력을 공용 <code>Field</code> 모양(36px, 테두리)으로, 끄기 버튼을 <code>.btn</code>으로.</li>
+<li>거절 문구를 중립 문장과 다음 행동으로("지금 주문을 켤 수 없습니다. 이 브라우저를 새로 고친 뒤 다시 켜 주세요" 등 코드별 문장, 코드는 "자세히" 안).</li>
+<li>e2e 계좌를 <span class="mono">5012345611</span>로 바꿔 틀린 끝자리 거절·맞는 끝자리 켜짐, 그리고 마법사 마지막 단계에서 새로 고침 없이 켜는 경로를 시험.</li></ul>
+
+<h2>2. 버그 (b) 붙여넣기 버튼이 안 먹힘</h2>
+<p>금고 폼(<code>web/src/vault/main.ts</code> <code>pasteInto</code>)은 <code>navigator.clipboard.readText()</code>를 부른다. 금고는 앱과 다른 출처의 iframe이라 Permissions-Policy 기본값으로 <code>clipboard-read</code>가 꺼져 있다. iframe 두 곳(<code>web/src/public-mode/PublicSetupWizard.tsx</code>, <code>web/src/vault-client/KeyConnectPanel.tsx</code>) 모두 <code>allow</code> 속성이 없다. 실패하면 <code>input.focus()</code>만 해서 아무 일도 없는 것처럼 보인다.</p>
+<table><tr><th>조건</th><th>결과</th></tr>
+<tr><td>지금(allow 없음)</td><td><code>featurePolicy.allowsFeature("clipboard-read") = false</code>, <code>NotAllowedError … blocked because of a permissions policy</code>, 칸은 비고 포커스만 감</td></tr>
+<tr><td>iframe에 <code>allow="clipboard-read"</code></td><td>붙여넣기 성공, 앞뒤 공백 잘림 (<code>b-paste-facts.json</code>)</td></tr>
+<tr><td>운영 응답</td><td>앱·금고 응답에 Permissions-Policy 헤더 없음, iframe에 allow 없음 → 같은 조건</td></tr></table>
+<div class="grid"><figure><a href="shots/b-paste-broken.png"><img loading="lazy" src="shots/b-paste-broken.png" alt="붙여넣기 누름: 포커스만 가고 값 없음"></a><figcaption>붙여넣기 누름: 포커스만 가고 값 없음</figcaption></figure><figure><a href="shots/b-paste-fixed.png"><img loading="lazy" src="shots/b-paste-fixed.png" alt="allow 속성 뒤: 값이 들어감"></a><figcaption>allow 속성 뒤: 값이 들어감</figcaption></figure></div>
+<h4>수정 범위 (wizard 트랙 step 1)</h4><ul>
+<li>두 iframe에 <code>allow="clipboard-read"</code>.</li>
+<li>읽기 실패 때 칸 아래 한 줄 안내("붙여넣기가 막혀 있습니다. 칸을 누르고 Ctrl+V(⌘V)로 붙여 넣으세요")와 포커스. Chromium 밖 브라우저는 이 속성으로 풀리는지 확인하지 못했으므로 안내 문구가 그 경우의 안전판이다.</li>
+<li>e2e: 금고 iframe에서 붙여넣기 버튼으로 값이 들어가는지, 권한 거부 때 안내가 나오는지.</li></ul>
+
+<h2>3. 지금 화면 (데스크톱 1440)</h2>
+<div class="grid"><figure><a href="shots/d-01-settings-empty.png"><img loading="lazy" src="shots/d-01-settings-empty.png" alt="설정 탭 · 키 없음"></a><figcaption>설정 탭 · 키 없음</figcaption></figure><figure><a href="shots/d-02-broker.png"><img loading="lazy" src="shots/d-02-broker.png" alt="1 증권사 고르기"></a><figcaption>1 증권사 고르기</figcaption></figure><figure><a href="shots/d-03-broker-picked.png"><img loading="lazy" src="shots/d-03-broker-picked.png" alt="1 고른 뒤"></a><figcaption>1 고른 뒤</figcaption></figure><figure><a href="shots/d-04-prepare.png"><img loading="lazy" src="shots/d-04-prepare.png" alt="2 준비·IP 등록"></a><figcaption>2 준비·IP 등록</figcaption></figure><figure><a href="shots/d-05-keys-empty.png"><img loading="lazy" src="shots/d-05-keys-empty.png" alt="3 키 입력"></a><figcaption>3 키 입력</figcaption></figure><figure><a href="shots/d-06-keys-filled.png"><img loading="lazy" src="shots/d-06-keys-filled.png" alt="3 채운 뒤"></a><figcaption>3 채운 뒤</figcaption></figure><figure><a href="shots/d-07-keys-saved.png"><img loading="lazy" src="shots/d-07-keys-saved.png" alt="3 저장 뒤"></a><figcaption>3 저장 뒤</figcaption></figure><figure><a href="shots/d-08-storage.png"><img loading="lazy" src="shots/d-08-storage.png" alt="4 보관·동기화"></a><figcaption>4 보관·동기화</figcaption></figure><figure><a href="shots/d-09-storage-sync.png"><img loading="lazy" src="shots/d-09-storage-sync.png" alt="4 동기화 고름"></a><figcaption>4 동기화 고름</figcaption></figure><figure><a href="shots/d-10-connected.png"><img loading="lazy" src="shots/d-10-connected.png" alt="5 연결 성공"></a><figcaption>5 연결 성공</figcaption></figure><figure><a href="shots/d-20-connect-ip-rejected.png"><img loading="lazy" src="shots/d-20-connect-ip-rejected.png" alt="5 IP 거절 복구"></a><figcaption>5 IP 거절 복구</figcaption></figure><figure><a href="shots/d-12-settings-after.png"><img loading="lazy" src="shots/d-12-settings-after.png" alt="설정 탭 · 완료 뒤"></a><figcaption>설정 탭 · 완료 뒤</figcaption></figure><figure><a href="shots/d-13-settings-after-bottom.png"><img loading="lazy" src="shots/d-13-settings-after-bottom.png" alt="설정 탭 · 아래쪽"></a><figcaption>설정 탭 · 아래쪽</figcaption></figure></div>
+<h3>폰 폭 (390)</h3>
+<div class="grid ph"><figure><a href="shots/p-00-me.png"><img loading="lazy" src="shots/p-00-me.png" alt="내 것 탭"></a><figcaption>내 것 탭</figcaption></figure><figure><a href="shots/p-01b-settings-tab.png"><img loading="lazy" src="shots/p-01b-settings-tab.png" alt="설정 탭"></a><figcaption>설정 탭</figcaption></figure><figure><a href="shots/p-02-broker.png"><img loading="lazy" src="shots/p-02-broker.png" alt="1 증권사"></a><figcaption>1 증권사</figcaption></figure><figure><a href="shots/p-04-prepare.png"><img loading="lazy" src="shots/p-04-prepare.png" alt="2 준비"></a><figcaption>2 준비</figcaption></figure><figure><a href="shots/p-05-keys.png"><img loading="lazy" src="shots/p-05-keys.png" alt="3 키 입력(넘침)"></a><figcaption>3 키 입력(넘침)</figcaption></figure><figure><a href="shots/p-07-keys-saved.png"><img loading="lazy" src="shots/p-07-keys-saved.png" alt="3 저장 뒤"></a><figcaption>3 저장 뒤</figcaption></figure><figure><a href="shots/p-08-storage.png"><img loading="lazy" src="shots/p-08-storage.png" alt="4 보관"></a><figcaption>4 보관</figcaption></figure><figure><a href="shots/p-10-connected.png"><img loading="lazy" src="shots/p-10-connected.png" alt="5 연결 성공"></a><figcaption>5 연결 성공</figcaption></figure></div>
+
+<h2>4. 화면별 관찰</h2>
+<table><tr><th style="width:17%">화면</th><th>관찰</th><th style="width:34%">제안</th></tr>
+<tr><td>설정 탭 · 키 없음</td><td>"저장된 키 없음"과 "연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 등록하세요"가 겹치고, 이미 시스템 설정 안인데 시스템 설정으로 가라고 한다. 키가 없는데 "키 암호화 서버 저장" 카드가 먼저 보인다.</td><td>빈 상태 한 장(<code>EmptyState</code>): 제목·세 걸음 요약·주요 버튼 하나. 다른 기기에서 가져오기는 보조 링크로.</td></tr>
+<tr><td>마법사 공통</td><td>"Google 계정으로 로그인했습니다. 키는 금고 출처에만 저장되고 tikk 앱은 읽지 못합니다"가 모든 단계에 되풀이된다. "금고 출처"는 내부 용어다. 단계 레일의 "끝"·"지금" 글자가 폰에서 두 줄 라벨과 겹쳐 높이를 차지한다.</td><td>보안 한 줄은 키 입력 단계에만. 레일은 폰에서 "3 / 4 · 키 입력" 한 줄.</td></tr>
+<tr><td>1 증권사 고르기</td><td>칩 7개가 같은 무게로 늘어서고 "토큰 하나만 유효"·"연결 중 시크릿 보관"·"정정"은 뜻을 알기 어렵다. 고른 뒤 "다음"을 한 번 더 눌러야 한다.</td><td>카드마다 한 줄 요약("이 브라우저에서 주문까지" / "주문은 앱에서")과 필요한 준비 한 줄. 카드를 누르면 바로 다음 단계.</td></tr>
+<tr><td>2 준비·IP 등록</td><td>카드 셋이 길어 확인 칸이 화면 아래로 밀린다. IP를 확인하기 전에는 무엇을 복사할지 보이지 않는다.</td><td>IP를 맨 위에 크게 보이고 복사 버튼 하나, 포털 순서는 번호 목록 한 장. 확인 칸과 "다음"을 붙인다.</td></tr>
+<tr><td>3 키 입력</td><td>테두리 띠가 <span class="mono">https://vault… (금고 iframe)</span>라는 개발자 표현이다. 저장한 뒤에도 빈 폼이 그대로 남아 하나 더 넣어야 하는지 헷갈린다. 저장 확인 문구가 버튼 아래 작게 나온다. 폰에서는 폼이 가로로 넘쳐(326 &gt; 288px) 붙여넣기 버튼이 잘리고 높이 28px이다.</td><td>띠는 자물쇠와 "키 전용 보안 칸 · 이 칸의 내용은 tikk 화면이 읽지 못합니다", 주소는 "자세히" 안. 저장하면 폼을 접고 저장된 키 줄과 "키 하나 더 추가". 붙여넣으면 길이·공백을 바로 알려 준다. 폰에서 넘침 없이 터치 44px.</td></tr>
+<tr><td>4 보관·동기화</td><td>"IndexedDB", "PBKDF2 600,000회" 같은 구현 용어. 기본값이 이미 골라져 있어 대부분 그냥 지나간다.</td><td>단계에서 빼고 완료 화면·설정 탭의 "다른 기기에서도 쓰기"로(결정 D1). 문구는 "이 브라우저에만 / 비밀번호로 잠가 서버에 보관".</td></tr>
+<tr><td>5 연결 테스트</td><td>성공하면 초록 상자 아래에 계좌·주문 줄이 맨 글자로 붙는다. 무엇이 끝났고 다음에 무엇을 할지 요약이 없다. 실패 복구 카드(IP 거절)는 잘 짜여 있다.</td><td>완료 요약(계좌, 실시간 자리 198, 주문 꺼짐)과 주문 사용 카드, 다음 할 일 두 줄.</td></tr>
+<tr><td>설정 탭 · 완료 뒤</td><td>금고 칸이 키 한 줄에 큰 빈 상자로 남는다. "연결됨"·계좌·주문이 맨 글자이고, 아래 "계좌 1개 · 실시간 198×1" 카드에 같은 계좌가 다시 나온다. 주문 스위치는 docs/design-system.md의 규칙(스위치, "실제 체결" 경고 띠, <code>.btn-danger</code> "실전 주문 켜기")과 다르다.</td><td>계좌 카드 한 장에 상태·주문 스위치·이 키 쓰지 않기·삭제를 모은다(결정 D4).</td></tr></table>
+
+<h2>5. 개선안 목업</h2>
+<div class="two">
+<div><h4>키 입력 단계(4단계 레일)</h4><div class="mock">
+<div class="rail"><span class="done">1 증권사</span><span class="done">2 준비</span><span class="now">3 키 입력</span><span>4 연결 · 주문</span></div>
+<p class="ttl">앱키와 시크릿을 붙여 넣습니다</p><p class="sub">포털의 앱 관리에서 복사한 값을 그대로 붙여 넣으세요.</p>
+<div class="card" style="border-style:dashed;border-color:var(--warn)"><div class="row"><b>🔒 키 전용 보안 칸</b><span class="small">자세히</span></div><p class="small">이 칸의 내용은 tikk 화면이 읽지 못하고 이 브라우저에만 보관됩니다.</p>
+<p class="small" style="margin-top:10px">앱키</p><div class="row"><span class="inp wide">붙여 넣기 전<b style="color:var(--text)">붙여넣기</b></span></div>
+<p class="small" style="margin-top:10px">시크릿</p><div class="row"><span class="inp wide">••••••••<b style="color:var(--text)">보기 · 붙여넣기</b></span></div>
+<p class="small" style="color:var(--warn)">⚠ 붙여넣기가 막혀 있습니다. 칸을 누르고 Ctrl+V로 붙여 넣으세요.</p></div>
+<div class="row"><span class="btn">이전</span><span class="btn p">저장하고 연결</span></div></div></div>
+<div><h4>연결 성공 · 주문 사용 카드</h4><div class="mock">
+<div class="rail"><span class="done">1 증권사</span><span class="done">2 준비</span><span class="done">3 키 입력</span><span class="now">4 연결 · 주문</span></div>
+<p class="ttl">연결했습니다</p>
+<div class="card"><div class="row"><b>주계좌 <span class="mono">****-**56</span></b><span class="badge ok">● 연결됨</span></div><p class="small">실시간 자리 198 · 시세와 잔고를 이 브라우저에서 받습니다.</p></div>
+<div class="card"><div class="row"><b>주문 사용</b><span class="sw on"></span></div>
+<div class="box warn" style="margin:10px 0;padding:8px 10px"><b>실제 체결됩니다.</b> <span class="small">켜면 이 브라우저에서 낸 주문이 주계좌로 나갑니다.</span></div>
+<div class="row"><span>계좌번호 8자리의 끝 2자리</span><span class="inp">56</span></div>
+<div class="row" style="margin-top:10px;justify-content:flex-end"><span class="btn">취소</span><span class="btn d">실전 주문 켜기</span></div></div>
+<p class="small">주문은 나중에 시스템 설정 &gt; 증권사 · 계좌에서도 켤 수 있습니다.</p>
+<div class="row"><span class="small">다른 기기에서도 쓰기 ›</span><span class="btn p">차트 보기</span></div></div></div>
+</div>
+<h4>설정 탭 · 계좌 카드 중심</h4>
+<div class="mock" style="max-width:720px">
+<div class="row"><p class="ttl">증권사 · 계좌</p><span class="btn">＋ 키 추가</span></div>
+<div class="card"><div class="row"><b>키움 · 주계좌 <span class="mono">****-**56</span></b><span><span class="badge ok">● 연결됨</span> <span class="badge">실시간 198</span></span></div>
+<div class="row" style="margin-top:10px"><span>주문 사용 <span class="small">꺼짐</span></span><span class="sw"></span></div>
+<div class="row" style="margin-top:6px"><span>이 키 쓰지 않기</span><span class="sw"></span></div>
+<div class="row" style="margin-top:10px"><span class="small mono">SYNT••••</span><span class="btn d" style="height:30px">키 삭제</span></div></div>
+<div class="card"><div class="row"><span><b>다른 기기에서도 쓰기</b><br><span class="small">비밀번호로 잠가 서버에 보관합니다. 비밀번호를 잊으면 되살릴 수 없습니다.</span></span><span class="btn">설정</span></div></div>
+<div class="card"><div class="row"><span><b>이 PC의 IP</b> <span class="small">포털 허용 목록과 같은지 확인</span></span><span class="btn">확인</span></div></div>
+<div class="card"><div class="row"><span><b>가벼운 모드</b> <span class="small">실시간을 중계로 받아 회선과 CPU를 덜 씁니다</span></span><span class="sw"></span></div></div></div>
+
+<h2>6. 결정 항목</h2>
+<table><tr><th style="width:18%">항목</th><th>A</th><th>B</th><th>C</th><th style="width:20%">권장</th></tr>
+<tr><td>D1 단계 수</td><td>4단계: 증권사 → 준비 → 키 입력 → 연결·주문. 보관·동기화는 완료 화면과 설정 탭의 선택으로</td><td>5단계 유지, 문구만 다듬기</td><td>3단계: 증권사와 준비를 한 화면으로</td><td><span class="tag rec">A</span>기본값을 그대로 지나가는 단계를 없애고, 준비 화면은 길어 합치지 않는다</td></tr>
+<tr><td>D2 주문 켜기 위치</td><td>마법사 마지막 화면의 카드(건너뛸 수 있음) + 설정 탭 계좌 카드</td><td>설정 탭에서만</td><td>마법사의 별도 단계</td><td><span class="tag rec">A</span>연결 직후가 가장 자연스럽고 강제하지 않는다</td></tr>
+<tr><td>D3 금고 칸 겉모습</td><td>자물쇠와 "키 전용 보안 칸" 한 줄, 주소는 "자세히" 안</td><td>지금처럼 주소와 "금고 iframe" 표시</td><td>띠 없이 일반 입력처럼</td><td><span class="tag rec">A</span>보안 경계는 알리되 개발자 표현을 뺀다</td></tr>
+<tr><td>D4 설정 탭 구조</td><td>계좌 카드 한 장에 상태·주문·쓰지 않기·삭제, 나머지는 접힌 줄</td><td>지금 순서 유지, 스타일만 맞춤</td><td>"계좌"와 "키 관리" 두 메뉴로 나눔</td><td><span class="tag rec">A</span>같은 계좌가 세 곳에 나오는 중복을 없앤다. 키 삭제를 금고 밖 카드에서 부르려면 금고에 삭제 요청 메시지 하나가 더 필요하다(키 값은 넘기지 않음)</td></tr>
+<tr><td>D5 증권사 이름 표기</td><td>고른 증권사 이름은 준비·연결 안내에 유지, 오류·상태 문구는 중립("증권사가 이 IP를 거절했습니다")</td><td>마법사 전체를 "증권사"로만</td><td>—</td><td><span class="tag rec">A</span>사용자가 고른 이름이고 포털을 찾는 데 필요하다. 오류 문구는 지금도 중립이다</td></tr></table>
+
+<h2>7. 트랙 분할</h2>
+<div class="wrap"><table><tr><th>트랙</th><th>PR → step 순서</th><th>앞 step 의존</th><th>touch-set(파일·glob)</th><th>순차/병렬</th></tr>
+<tr><td><b>orders</b></td><td>① 끝 2자리 뜻 고침(8자리 기준) + 입력 칸·끄기 버튼 보이게 + 거절 문구 중립<br>② 주문 사용 카드 재설계(스위치, 실제 체결 경고 띠, <code>.btn-danger</code>, 터치 44px)</td><td>②는 ① 뒤</td><td><code>web/src/gateway/orders.ts</code><br><code>web/src/gateway/orders.test.ts</code><br><code>web/src/vault-client/GatewayOrderSwitch.tsx</code><br><code>web/src/vault-client/GatewayOrderSwitch.dom.test.tsx</code><br><code>web/e2e/direct-orders.spec.ts</code><br><code>web/e2e/fixtures/vault-engine.ts</code></td><td>트랙 안 순차<br>wizard와 병렬</td></tr>
+<tr><td><b>wizard</b></td><td>① 금고 iframe <code>allow="clipboard-read"</code> + 실패 안내<br>② 금고 입력 칸: 폰 넘침, 터치 44px, 저장 뒤 접힘, 출처 띠 문구(D3)<br>③ 마법사 단계·문구·완료 요약(D1·D2·D5)<br>④ 설정 탭 계좌 카드 재구성(D4) + design-system 문서</td><td>각 step은 앞 step 뒤</td><td><code>web/src/public-mode/PublicSetupWizard.tsx</code><br><code>web/src/public-mode/PublicSetupWizard.dom.test.tsx</code><br><code>web/src/public-mode/PublicSystemSettings.tsx</code><br><code>web/src/vault-client/KeyConnectPanel.tsx</code><br><code>web/src/vault-client/KeyConnectPanel.dom.test.tsx</code><br><code>web/src/vault-client/VaultSyncControls.tsx</code><br><code>web/src/vault-client/VaultSyncControls.dom.test.tsx</code><br><code>web/src/vault-client/vaultDriver.ts</code><br><code>web/src/vault-client/vaultDriver.test.ts</code><br><code>web/src/vault/main.ts</code><br><code>web/src/vault/vault.css</code><br><code>web/vault.html</code><br><code>web/src/features/key-wizard/**</code><br><code>web/src/features/direct-feed/DirectKeysPanel.tsx</code><br><code>web/src/features/direct-feed/DirectKeysPanel.dom.test.tsx</code><br><code>web/src/features/direct-feed/copy.ts</code><br><code>web/src/features/direct-feed/copy.test.ts</code><br><code>web/e2e/direct-vault-paste.spec.ts</code><br><code>web/e2e/direct-wizard.spec.ts</code><br><code>web/e2e/key-wizard-broker-picker.spec.ts</code><br><code>web/e2e/direct-ux.spec.ts</code><br><code>docs/design-system.md</code></td><td>트랙 안 순차<br>orders와 병렬</td></tr></table></div>
+<ul><li>두 트랙의 touch-set은 겹치지 않는다. 저장소에 <code>policy.toml</code>의 [hot] 목록은 찾지 못했다.</li>
+<li>wizard ③·④는 <code>GatewayOrderSwitch</code>를 놓는 자리만 바꾸고 컴포넌트 안은 orders 트랙이 맡는다.</li>
+<li><code>features/key-wizard/</code>는 로컬 모드 마법사와 공용이다. wizard ③은 <code>web/e2e/setup-wizard.spec.ts</code>를 고치지 않고 돌려 회귀를 확인한다.</li>
+<li>구현 모델은 규칙대로 sonnet(bug-fix·feature). 각 step은 관련 e2e spec을 <code>python3 scripts/web.py e2e</code>로 돌린다.</li></ul>
+<h4>승인 뒤 실행할 선언</h4><pre>python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task broker-wizard-ux-fable --track orders:2 --track wizard:4 --track-touch orders=web/src/gateway/orders.ts,web/src/gateway/orders.test.ts,web/src/vault-client/GatewayOrderSwitch.tsx,web/src/vault-client/GatewayOrderSwitch.dom.test.tsx,web/e2e/direct-orders.spec.ts,web/e2e/fixtures/vault-engine.ts --track-touch wizard=web/src/public-mode/PublicSetupWizard.tsx,web/src/public-mode/PublicSetupWizard.dom.test.tsx,web/src/public-mode/PublicSystemSettings.tsx,web/src/vault-client/KeyConnectPanel.tsx,web/src/vault-client/KeyConnectPanel.dom.test.tsx,web/src/vault-client/VaultSyncControls.tsx,web/src/vault-client/VaultSyncControls.dom.test.tsx,web/src/vault-client/vaultDriver.ts,web/src/vault-client/vaultDriver.test.ts,web/src/vault/main.ts,web/src/vault/vault.css,web/vault.html,web/src/features/key-wizard/**,web/src/features/direct-feed/DirectKeysPanel.tsx,web/src/features/direct-feed/DirectKeysPanel.dom.test.tsx,web/src/features/direct-feed/copy.ts,web/src/features/direct-feed/copy.test.ts,web/e2e/direct-vault-paste.spec.ts,web/e2e/direct-wizard.spec.ts,web/e2e/key-wizard-broker-picker.spec.ts,web/e2e/direct-ux.spec.ts,docs/design-system.md</pre>
+
+<h2>8. 그 밖에 본 것</h2><ul>
+<li>운영 <code>vault.tikk.trading/vault-config.json</code>이 12-03자 옛 모양이다(<code>direct: true</code> 없음). 코드상 주문 경로에는 영향이 없고 <code>docs/vault.md</code>와 다르다. 배포 설정 쪽 일이라 이 계획에 넣지 않았다.</li>
+<li>같은 출처의 <code>web/src/features/ui/Field.tsx</code> 붙여넣기는 iframe이 아니라 이 문제와 무관하다.</li>
+<li>캡처와 사실 기록은 <code>handoffs/broker-wizard-ux/shots/</code>에 있다(PNG, <code>*-facts.json</code>). 재현에 쓴 임시 e2e spec은 지웠다.</li></ul>
+</main></body></html>

@@ -1,0 +1,11 @@
+{
+  "account": "5012345611",
+  "userVisibleEight": "50123456",
+  "userTail": "56",
+  "productDigits": "11",
+  "shown": "주계좌 · ****-**11\n\n주문 사용 꺼짐 · 연결된 모든 계좌에 함께 적용됩니다\n\n주계좌 계좌번호 끝 2자리\n주문 켜기",
+  "afterUserTail": "주계좌 · ****-**11\n\n주문 사용 꺼짐 · 연결된 모든 계좌에 함께 적용됩니다\n\n주계좌 계좌번호 끝 2자리\n주문 켜기\n\n계좌번호 끝자리가 맞지 않습니다",
+  "switchAuditsAfterUserTail": 0,
+  "afterProductDigits": "주계좌 · ****-**11\n\n주문 사용 켜짐 · 연결된 모든 계좌에 함께 적용됩니다\n\n주문 끄기",
+  "switchAuditsAfterProductDigits": 1
+}

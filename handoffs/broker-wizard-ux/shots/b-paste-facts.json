@@ -1,0 +1,18 @@
+{
+  "before": {
+    "allowed": false,
+    "perm": "granted",
+    "secure": true,
+    "origin": "https://vault.tikk.test"
+  },
+  "valueAfterClickWithoutAllow": "",
+  "focusedAfterClick": true,
+  "readTextError": "NotAllowedError: Failed to execute 'readText' on 'Clipboard': The Clipboard API has been blocked because of a permissions policy applied to the current document. See https://crbug.com/414348233 for more details.",
+  "after": {
+    "allowed": true,
+    "perm": "granted",
+    "secure": true,
+    "origin": "https://vault.tikk.test"
+  },
+  "valueAfterClickWithAllow": "SYNTH-PASTED-APPKEY"
+}

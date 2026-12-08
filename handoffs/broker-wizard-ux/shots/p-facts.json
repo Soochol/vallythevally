@@ -1,0 +1,27 @@
+{
+  "meButtons": [],
+  "frameScroll": {
+    "scrollHeight": 382,
+    "clientHeight": 382,
+    "scrollWidth": 326,
+    "clientWidth": 288
+  },
+  "pasteButton": {
+    "x": 314,
+    "y": 438.03125,
+    "width": 62,
+    "height": 28
+  },
+  "orderInput": {
+    "x": 186,
+    "y": 495.296875,
+    "width": 64,
+    "height": 22.9375
+  },
+  "orderButton": {
+    "x": 258,
+    "y": 491.765625,
+    "width": 73,
+    "height": 30
+  }
+}

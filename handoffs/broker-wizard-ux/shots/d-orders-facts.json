@@ -1,0 +1,12 @@
+{
+  "panelCount": 1,
+  "panelTextFirst": "주계좌 · ****-**00\n\n주문 사용 꺼짐 · 연결된 모든 계좌에 함께 적용됩니다\n\n주계좌 계좌번호 끝 2자리\n주문 켜기",
+  "panelTextSettled": "주계좌 · ****-**00\n\n주문 사용 꺼짐 · 연결된 모든 계좌에 함께 적용됩니다\n\n주계좌 계좌번호 끝 2자리\n주문 켜기",
+  "panelTextAfterEnable": "주계좌 · ****-**00\n\n주문 사용 켜짐 · 연결된 모든 계좌에 함께 적용됩니다\n\n주문 끄기",
+  "switchAudits": [
+    {
+      "method": "POST",
+      "origin": "https://vault.tikk.test"
+    }
+  ]
+}
