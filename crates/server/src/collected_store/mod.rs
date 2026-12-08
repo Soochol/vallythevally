@@ -60,7 +60,7 @@ impl CollectedStore {
     }
 
     pub(crate) fn read<T, E: StoreReadError>(&self, query: impl Fn(&Connection) -> Result<T, E>) -> Result<T, E> {
-        let shared = self.connect().map_err(E::unavailable)?;
+        let shared = self.shared_connection().map_err(E::unavailable)?;
         self.read_on(shared, query)
     }
 
@@ -74,7 +74,21 @@ impl CollectedStore {
         }
     }
 
+    pub(crate) fn connect_probed(&self) -> Result<Connection, String> {
+        let shared = self.shared_connection()?;
+        if shared.execute_batch("SELECT 1").is_ok() {
+            return Ok(shared);
+        }
+        self.discard_invalidated();
+        self.shared_connection()
+    }
+
+    #[cfg(test)]
     pub(crate) fn connect(&self) -> Result<Connection, String> {
+        self.shared_connection()
+    }
+
+    fn shared_connection(&self) -> Result<Connection, String> {
         let mut guard = self.db.lock().expect("수집 저장소 DuckDB 잠금");
         if let Some(Ok(connection)) = guard.as_ref().map(Connection::try_clone) {
             return Ok(connection);

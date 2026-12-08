@@ -251,19 +251,9 @@ impl BookPlan {
         if !self.needs_query() {
             return self.reads;
         }
-        let conn = match store.connect() {
-            Ok(conn) => conn,
-            Err(reason) => {
-                tracing::warn!(%reason, day = %self.day, "호가 조회 연결을 열지 못해 진입 호가를 비웁니다");
-                for ask in self.by_file.values().flatten() {
-                    self.reads[ask.slot] = BookRead::Unreadable;
-                }
-                return self.reads;
-            }
-        };
         for (path, group) in std::mem::take(&mut self.by_file) {
             let wanted: Vec<(usize, String, i64)> = group.iter().map(|ask| (ask.slot, ask.symbol.clone(), ask.before_ms)).collect();
-            match read_bucket_books(&conn, &path, self.day_start_ms, &wanted) {
+            match store.read(|conn| read_bucket_books(conn, &path, self.day_start_ms, &wanted)) {
                 Ok(mut found) => {
                     for ask in &group {
                         self.reads[ask.slot] = match found.remove(&ask.slot) {

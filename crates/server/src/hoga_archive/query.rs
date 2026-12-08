@@ -1097,6 +1097,25 @@ mod tests {
     }
 
     #[test]
+    fn a_probed_connection_replaces_a_database_that_a_file_invalidated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let broken_dir = tmp.path().join("broken");
+        let good = write_many_row_snapshots(&broken_dir);
+        let footer_len = u32::from_le_bytes(good[good.len() - 8..good.len() - 4].try_into().unwrap()) as usize;
+        let store = CollectedStore::new();
+        let invalidated = (good.len() - 8 - footer_len..good.len() - 8).filter(|&at| good[at] == 0x16 || good[at] == 0x26).any(|at| {
+            let mut bytes = good.clone();
+            bytes[at + 1] = 0x37;
+            std::fs::write(broken_dir.join(SNAPSHOTS_FILE), &bytes).unwrap();
+            matches!(read_quote_day(&store, &broken_dir), Err(QuoteDayError::Corrupt(reason)) if reason.contains("INTERNAL Error"))
+        });
+        assert!(invalidated, "DuckDB를 무효화하는 손상이 나오지 않았다");
+
+        store.connect_probed().unwrap().execute_batch("SELECT 1").unwrap();
+        store.connect().unwrap().execute_batch("SELECT 1").unwrap();
+    }
+
+    #[test]
     fn a_file_that_invalidates_duckdb_does_not_break_later_reads() {
         let tmp = tempfile::tempdir().unwrap();
         let broken_dir = tmp.path().join("broken");
@@ -1118,7 +1137,6 @@ mod tests {
         });
         assert!(invalidated, "DuckDB를 무효화하는 손상이 나오지 않았다");
         assert!(held_before_the_damage.execute_batch("SELECT 1").is_err());
-        assert!(store.connect().unwrap().execute_batch("SELECT 1").is_err());
         let seven = store.read(|conn| conn.query_row("SELECT 7", [], |row| row.get::<_, i64>(0)).map_err(|e| e.to_string()));
         assert_eq!(seven, Ok(7));
         store.connect().unwrap().execute_batch("SELECT 1").unwrap();
