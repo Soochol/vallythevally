@@ -89,7 +89,7 @@
 .link-swatch:focus-visible { outline:var(--size-2) solid var(--text); outline-offset:var(--size-5); }
 .link-swatch-note { width:0; min-width:100%; margin-top:var(--ctrl-pad); overflow:hidden; color:var(--text-2); font-size:var(--ctrl-fs-sub); white-space:nowrap; text-overflow:ellipsis; }
 .link-swatch-divider { height:1px; margin:var(--ctrl-gap) 0; background:var(--line); }
-.link-swatch-lock { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); width:100%; min-height:var(--ctrl-xs); padding:var(--ctrl-gap-s) var(--size-2); border-radius:var(--r-s); color:var(--text); font-size:var(--ctrl-fs-s); font-weight:500; text-align:left; outline:none; transition:background-color var(--dur-fast) var(--ease); }
+.link-swatch-lock { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); width:100%; min-height:var(--ctl-s); padding:var(--ctrl-gap-s) var(--size-2); border-radius:var(--r-s); color:var(--text); font-size:var(--ctrl-fs-s); font-weight:500; text-align:left; outline:none; transition:background-color var(--dur-fast) var(--ease); }
 .link-swatch-lock:hover { background:var(--hover); }
 .link-swatch-lock:focus-visible { background:var(--hover); outline:var(--size-2) solid var(--accent); outline-offset:var(--size-1); }
 .link-swatch-lock-label { display:inline-flex; align-items:center; gap:var(--size-6); }
@@ -282,7 +282,7 @@ html.canvas-gesturing[data-canvas-cursor="nesw-resize"], html.canvas-gesturing[d
 .ow-quick { display:inline-flex; flex:none; align-items:center; gap:var(--size-2); padding-right:var(--size-4); opacity:0; pointer-events:none; }
 .ow-row:hover .ow-quick, .ow-row:focus-within .ow-quick { opacity:1; pointer-events:auto; }
 @media (hover:none) { .ow-quick { opacity:1; pointer-events:auto; } }
-.ow-act { display:grid; place-items:center; width:var(--ctrl-xs); height:var(--ctrl-xs); border-radius:var(--r-s); color:var(--text-2); }
+.ow-act { display:grid; place-items:center; width:var(--ctl-s); height:var(--ctl-s); border-radius:var(--r-s); color:var(--text-2); }
 .ow-act:hover:not(:disabled) { background:var(--accent-soft); color:var(--text); }
 .ow-act:focus-visible { outline:none; color:var(--text); box-shadow:inset 0 0 0 var(--size-2) var(--accent); }
 .ow-act[aria-pressed=true] { color:var(--accent); }

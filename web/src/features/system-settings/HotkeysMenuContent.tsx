@@ -78,7 +78,7 @@ export function HotkeysMenuContent() {
 
   return (
     <div className="sys-stack min-w-0">
-      <div className="sys-sticky-head sticky top-0 z-10 flex flex-wrap items-center gap-2 bg-[var(--glass-solid)] pb-2 pt-1">
+      <div className="sys-sticky-head sticky top-0 z-10 flex flex-wrap items-center gap-2 bg-[var(--overlay)] pb-2 pt-1">
         <input
           id={searchId}
           type="search"
@@ -120,7 +120,7 @@ export function HotkeysMenuContent() {
                       {own.map((key) => (
                         <span key={key} className="ui-chip sys-keychip">
                           <Pieces pieces={keyPieces(key)} />
-                          <button type="button" className="icon-btn h-[var(--ctrl-xs)] w-[var(--ctrl-xs)]" aria-label={`${a.name}에서 ${keyLabel(key)} 빼기`} onClick={() => { setNotice(null); setHotkeys(removeKey(hotkeys, a.id, key)); }}><CloseIcon size={12} /></button>
+                          <button type="button" className="icon-btn h-[var(--ctl-s)] w-[var(--ctl-s)]" aria-label={`${a.name}에서 ${keyLabel(key)} 빼기`} onClick={() => { setNotice(null); setHotkeys(removeKey(hotkeys, a.id, key)); }}><CloseIcon size={12} /></button>
                         </span>
                       ))}
                       <button type="button" className="ui-chip sys-keychip sys-keychip-add" aria-label={`${a.name}에 키 더하기`} aria-pressed={recording} onClick={() => record(a.id)}>

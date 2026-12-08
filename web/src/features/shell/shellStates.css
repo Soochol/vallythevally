@@ -12,7 +12,7 @@
 .shell-skeleton-bone[data-size="tile"] { width: var(--size-24); height: var(--size-24); border-radius: var(--r-m); }
 .shell-skeleton-status { color: var(--text-2); }
 .shell-error { display: grid; place-items: center; height: 100dvh; padding: var(--size-24); background: var(--bg); }
-.shell-error-card { display: flex; flex-direction: column; gap: var(--size-16); width: min(100%, var(--size-480)); padding: var(--size-24); border-radius: var(--r-l); background: var(--glass-solid); box-shadow: var(--shadow); }
+.shell-error-card { display: flex; flex-direction: column; gap: var(--size-16); width: min(100%, var(--size-480)); padding: var(--size-24); border-radius: var(--r-l); background: var(--overlay); box-shadow: var(--shadow); }
 .shell-error-brand { display: flex; align-items: center; gap: var(--size-4); color: var(--text); font-size: var(--fs-m); font-weight: 700; }
 .shell-error-brand svg { color: var(--accent); }
 .shell-error-card h1 { font-size: var(--fs-h); font-weight: 600; }

@@ -15,8 +15,8 @@
   }
   .sys-nav { display: flex; flex-direction: column; gap: var(--ctrl-gap-s); padding: var(--ctrl-pad); }
   .sys-nav-group { padding: var(--ctrl-pad) var(--size-8) var(--size-4); font-size: var(--ctrl-fs-sub); }
-  .sys-nav-tab { height: var(--ctrl-l); padding-inline: var(--ctrl-pad-x); font-size: var(--ctrl-fs-m); }
-  .sys-head { height: calc(var(--ctrl-l) + var(--size-12)); padding-inline: var(--sys-body-px); }
+  .sys-nav-tab { height: var(--ctl-l); padding-inline: var(--ctrl-pad-x); font-size: var(--ctrl-fs-m); }
+  .sys-head { height: calc(var(--ctl-l) + var(--size-12)); padding-inline: var(--sys-body-px); }
   .sys-body { padding: var(--ctrl-dlg-pad) var(--sys-body-px) var(--sys-body-px); }
   .sys-sticky-head { margin-inline: calc(-1 * var(--sys-body-px)); padding-inline: var(--sys-body-px); }
   .sys-stack { display: flex; flex-direction: column; gap: var(--sys-stack-gap, var(--size-16)); }
@@ -30,7 +30,7 @@
   .sys-dialog .ui-badge { height: calc(var(--ctrl-fs-sub) + var(--size-8)); }
   .sys-dialog .sys-picker > div > span:last-child { display: flex; width: 100%; flex: 1; }
   .sys-dialog .sys-keychip { gap: var(--size-4); padding: 0 var(--size-4) 0 var(--size-8); color: var(--text); }
-  .sys-dialog .sys-keychip-add { min-width: var(--ctrl-xs); padding-right: var(--size-8); color: var(--text-2); }
+  .sys-dialog .sys-keychip-add { min-width: var(--ctl-s); padding-right: var(--size-8); color: var(--text-2); }
   .sys-density-control { display: flex; flex-direction: column; gap: var(--ctrl-gap-s); min-width: 0; width: 100%; box-sizing: border-box; padding: var(--ctrl-pad-x) var(--ctrl-pad); border: var(--size-1) solid var(--line); border-radius: var(--r-m); background: var(--surface); }
   .sys-density-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s1) var(--s2); min-width: 0; }
   .sys-density-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s0) var(--s2); min-width: 0; font-variant-numeric: tabular-nums; }

@@ -109,7 +109,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--s0);
-  height: var(--ctrl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--ctrl-pad-x);
   border-radius: var(--r-s);
   font-size: var(--ctrl-fs-sub);
@@ -255,7 +255,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--ctrl-gap-s);
-  height: var(--ctrl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--ctrl-pad-x);
   border-radius: var(--r-pill);
   border: 1px solid var(--line);
@@ -418,7 +418,7 @@
 }
 
 .sim-star-filter {
-  height: var(--ctrl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--ctrl-gap-s);
   border-radius: var(--r-s);
   border: 1px solid var(--line);
@@ -443,7 +443,7 @@
 }
 
 .sim-sort-btn {
-  height: var(--ctrl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--ctrl-gap-s);
   border: none;
   background: transparent;
@@ -476,7 +476,7 @@
 }
 
 .sim-banner-btn {
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--s1);
   border-radius: var(--r-s);
   border: 1px solid var(--line-strong);
@@ -645,8 +645,8 @@
 }
 
 .sim-star-btn {
-  width: var(--ctrl-xs);
-  height: var(--ctrl-xs);
+  width: var(--ctl-s);
+  height: var(--ctl-s);
   border: none;
   background: transparent;
   color: var(--text-3);
@@ -799,7 +799,7 @@
 }
 
 .sim-relax-btn {
-  height: var(--ctrl-s);
+  height: var(--ctl-s);
   padding: 0 var(--ctrl-pad-x);
   border-radius: var(--r-s);
   border: 1px solid var(--line-strong);
@@ -840,8 +840,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--ctrl-xs);
-  height: var(--ctrl-xs);
+  width: var(--ctl-s);
+  height: var(--ctl-s);
   border: 1px solid var(--line);
   border-radius: var(--r-round);
   background: transparent;

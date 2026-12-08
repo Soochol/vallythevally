@@ -66,7 +66,7 @@ export function GroupHead({ list, group, collapsed, naming, onNaming, drop, pane
       <DropNote note={drop.note} />
       <button
         type="button"
-        className="icon-btn h-[var(--ctrl-xs)] w-[var(--ctrl-xs)] flex-none text-accent hover:text-accent opacity-0 group-focus-within/head:opacity-100 group-hover/head:opacity-100 [@media(hover:none)]:opacity-100 phone:h-11 phone:w-11 phone:opacity-100"
+        className="icon-btn h-[var(--ctl-s)] w-[var(--ctl-s)] flex-none text-accent hover:text-accent opacity-0 group-focus-within/head:opacity-100 group-hover/head:opacity-100 [@media(hover:none)]:opacity-100 phone:h-11 phone:w-11 phone:opacity-100"
         title={`${group.name}에 종목 넣기`}
         aria-label={`${group.name}에 종목 넣기`}
         aria-haspopup="dialog"

@@ -35,7 +35,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
       <button
         ref={trigger}
         type="button"
-        className={`btn-ghost btn-sm h-[var(--ctrl-s)] flex-none gap-1 rounded-m text-[length:var(--ctrl-fs-s)] phone:h-11 phone:min-w-11 phone:px-2 ${
+        className={`btn-ghost btn-sm h-[var(--ctl-s)] flex-none gap-1 rounded-m text-[length:var(--ctrl-fs-s)] phone:h-11 phone:min-w-11 phone:px-2 ${
           open || !isDefault
             ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
             : ""
@@ -64,7 +64,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
             {!isDefault && (
               <button
                 type="button"
-                className="ui-pop-sub inline-flex min-h-[var(--ctrl-xs)] items-center rounded-s px-1.5 text-text-2 hover:bg-[var(--hover)] hover:text-text phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] phone:justify-center phone:px-3"
+                className="ui-pop-sub inline-flex min-h-[var(--ctl-s)] items-center rounded-s px-1.5 text-text-2 hover:bg-[var(--hover)] hover:text-text phone:min-h-[var(--touch-min)] phone:min-w-[var(--touch-min)] phone:justify-center phone:px-3"
                 onClick={() => ui.setWatchColumns(DEFAULT_WATCH_COLUMNS)}
               >
                 기본으로
@@ -126,7 +126,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
                     <span className="flex flex-none items-center gap-0.5">
                       <button
                         type="button"
-                        className="icon-btn h-[var(--ctrl-xs)] w-[var(--ctrl-xs)] phone:h-11 phone:w-11"
+                        className="icon-btn h-[var(--ctl-s)] w-[var(--ctl-s)] phone:h-11 phone:w-11"
                         aria-label={`${WATCH_COLUMN_LABEL[column]} 위로`}
                         disabled={activeIndex === 0}
                         onClick={() => ui.moveWatchColumn(column, -1)}
@@ -135,7 +135,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
                       </button>
                       <button
                         type="button"
-                        className="icon-btn h-[var(--ctrl-xs)] w-[var(--ctrl-xs)] phone:h-11 phone:w-11"
+                        className="icon-btn h-[var(--ctl-s)] w-[var(--ctl-s)] phone:h-11 phone:w-11"
                         aria-label={`${WATCH_COLUMN_LABEL[column]} 아래로`}
                         disabled={activeIndex === columns.length - 1}
                         onClick={() => ui.moveWatchColumn(column, 1)}
