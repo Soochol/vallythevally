@@ -218,10 +218,10 @@ test("계정 메뉴가 4묶음 조작 밀도·상한 일치·compact 8px 여백 
     const pop = await boxMetrics(menu);
     byDensity[density] = { height: item.height, fontSize: item.fontSize, pad: pop.paddingTop };
   }
-  expect(byDensity.micro).toEqual({ height: 28, fontSize: 11, pad: 5 });
-  expect(byDensity.ultra).toEqual({ height: 32, fontSize: 12, pad: 6 });
+  expect(byDensity.micro).toEqual({ height: 36, fontSize: 11, pad: 5 });
+  expect(byDensity.ultra).toEqual({ height: 36, fontSize: 12, pad: 6 });
   expect(byDensity.compact).toEqual({ height: 36, fontSize: 13, pad: 8 });
-  expect(byDensity.normal).toEqual({ height: 40, fontSize: 14, pad: 12 });
+  expect(byDensity.normal).toEqual({ height: 36, fontSize: 14, pad: 12 });
   for (const capped of CAPPED_TIERS) {
     expect(byDensity[capped], capped).toEqual(byDensity.normal);
   }
@@ -242,10 +242,10 @@ test("시스템 설정 일반·데이터·단축키 탭이 4묶음 밀도·카�
     const m = await boxMetrics(navTab);
     tabByDensity[density] = { height: m.height, fontSize: m.fontSize };
   }
-  expect(tabByDensity.micro).toEqual({ height: 28, fontSize: 12 });
-  expect(tabByDensity.ultra).toEqual({ height: 32, fontSize: 13 });
+  expect(tabByDensity.micro).toEqual({ height: 36, fontSize: 12 });
+  expect(tabByDensity.ultra).toEqual({ height: 36, fontSize: 13 });
   expect(tabByDensity.compact).toEqual({ height: 36, fontSize: 14 });
-  expect(tabByDensity.normal).toEqual({ height: 40, fontSize: 14 });
+  expect(tabByDensity.normal).toEqual({ height: 36, fontSize: 14 });
   for (const capped of CAPPED_TIERS) {
     expect(tabByDensity[capped], capped).toEqual(tabByDensity.normal);
   }
@@ -343,9 +343,9 @@ test("차트 설정 패널·지표 상세·세그먼트가 4묶음 밀도를 따
     await applyDensityAttr(page, density);
     detailByDensity[density] = (await boxMetrics(detailHead)).height;
   }
-  expect([detailByDensity.micro, detailByDensity.ultra, detailByDensity.compact, detailByDensity.normal]).toEqual([28, 32, 36, 40]);
+  expect([detailByDensity.micro, detailByDensity.ultra, detailByDensity.compact, detailByDensity.normal]).toEqual([36, 36, 36, 36]);
   for (const capped of CAPPED_TIERS) {
-    expect(detailByDensity[capped], capped).toBe(40);
+    expect(detailByDensity[capped], capped).toBe(36);
   }
 
   await rightPanel(page).getByRole("tab", { name: "차트 설정", exact: true }).click();
@@ -474,7 +474,7 @@ test("최대 밀집에서 피보나치 빠른 수준과 드로잉 세부 설정(
   await checkMicroFloors(details);
 });
 
-test("드로잉 템플릿 버튼 높이가 4묶음 조작 밀도를 따른다", async ({ scenario, page }) => {
+test("드로잉 템플릿 버튼 높이는 조작 밀도와 무관하게 고정이다", async ({ scenario, page }) => {
   seedWorkspace(scenario);
   await openDesktop(page);
 
@@ -487,7 +487,7 @@ test("드로잉 템플릿 버튼 높이가 4묶음 조작 밀도를 따른다", 
     await applyDensityAttr(page, density);
     tplHeights[density] = (await boxMetrics(tplPop.locator(".draw-tpl-actions .draw-tpl-apply").first())).height;
   }
-  expect(tplHeights).toEqual({ micro: 26, compact: 30, normal: 34 });
+  expect(tplHeights).toEqual({ micro: 28, compact: 28, normal: 28 });
 });
 
 for (const density of ["normal", "max"] as const) {
@@ -613,7 +613,7 @@ test("boxed Segmented 모양과 DrawingDetails 탭 모양이 깨지지 않는다
     tabsBorderBottom: "1px",
     tabsPadTop: 0,
     tabsPadBottom: 0,
-    tabHeight: 40,
+    tabHeight: 36,
     tabRadius: "4px",
     tabPadTop: 0,
     tabPadBottom: 6,

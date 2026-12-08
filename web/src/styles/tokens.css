@@ -7,18 +7,20 @@
   --fs-row-sub-1: var(--fs-xs); --fs-row-sub-2: var(--fs-xs); --fs-row-sub-3: var(--fs-xs); --fs-row-sub-4: var(--fs-xs); --fs-row-sub-5: var(--fs-s); --fs-row-sub-6: var(--fs-s); --fs-row-sub-7: var(--fs-s);
   --fs-row: var(--fs-row-3); --fs-row-sub: var(--fs-row-sub-3); --fs-row-note: var(--fs-xs);
   --fs-display: clamp(34px, 6vw, 88px); --fs-title: clamp(26px, 3vw, 40px); --fs-lead: clamp(15px, 1.4vw, 19px);
-  --s1: 2px; --s2: 4px; --s3: 8px; --s4: 12px; --s5: 16px; --s6: 24px;
+  --s0: 2px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --r-s: 4px; --r-m: 6px; --r-l: 8px; --r-pill: var(--r-s); --r-round: 9999px;
   --island-gap: 6px; --island-h: 48px; --sentence-editor-max-h: 785px;
-  --ctl-xs: 22px; --ctl-s: 26px; --ctl-m: 30px; --ctl-l: 36px; --row-h: 32px; --row-h-sm: 24px; --tape-row-h: 24px; --row-ctl-h: min(var(--ctl-xs), calc(var(--row-h) - var(--size-2))); --win-head-h: 32px; --win-colhead-h: 24px; --win-pad-x: var(--s4); --win-pad-xs: var(--s3); --win-gap: var(--s2); --win-chip-h: var(--size-16); --colhead-h-page: 32px;
-  --ctrl-xs: 24px; --ctrl-s: 26px; --ctrl-m: 30px; --ctrl-l: 36px; --ctrl-row: 32px;
+  --ctl-xs: var(--ctl-s); --ctl-s: 24px; --ctl-m: 28px; --ctl-l: 36px; --row-h: 32px; --row-h-sm: 24px; --tape-row-h: 24px; --row-ctl-h: min(var(--ctl-xs), calc(var(--row-h) - var(--size-2))); --win-head-h: 32px; --win-colhead-h: 24px; --win-pad-x: var(--s3); --win-pad-xs: var(--s2); --win-gap: var(--s1); --win-chip-h: var(--size-16); --colhead-h-page: 32px;
+  --ctrl-xs: var(--ctl-s); --ctrl-s: var(--ctl-s); --ctrl-m: var(--ctl-m); --ctrl-l: var(--ctl-l); --ctrl-row: 32px;
   --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m);
-  --ctrl-gap-s: var(--s2); --ctrl-gap: var(--s3); --ctrl-pad-x: var(--s3); --ctrl-pad: var(--s4); --ctrl-dlg-pad: var(--s5); --ctrl-pop-w-sm: var(--size-220);
+  --ctrl-gap-s: var(--s1); --ctrl-gap: var(--s2); --ctrl-pad-x: var(--s2); --ctrl-pad: var(--s3); --ctrl-dlg-pad: var(--s4); --ctrl-pop-w-sm: var(--size-220);
   --z-chart-extreme: 3; --z-chart-hud: 6; --z-chart-drawing: 7; --z-chart-quickbar: 9; --z-chart-panel: 10; --z-chart-guard: 14; --z-chart-state: 15;
   --z-dock-divider: 20; --z-dock-junction: 21; --z-dock-floats: 25; --z-dock-overlay: 40; --z-dock-drag: 110;
   --z-chrome: 20; --z-banner: 30; --z-notice: 50; --z-modal: 60; --z-drag-ghost: 120;
+  --z-sticky: 5; --z-rail: var(--z-chrome); --z-pop: 40; --z-dialog: var(--z-modal); --z-toast: 70;
+  --ring-line: inset 0 0 0 var(--size-1) var(--line); --ring-strong: inset 0 0 0 var(--size-1) var(--line-strong); --ring-focus: inset 0 0 0 var(--size-2) var(--accent);
   --sel-ring: inset 0 calc(-1 * var(--size-2)) 0 var(--sel-edge); --sel-ring-start: inset var(--size-2) 0 0 var(--sel-edge);
-  --dur-fast: 80ms; --dur: 140ms; --dur-slow: 220ms; --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 80ms; --dur: 120ms; --dur-slow: var(--dur); --ease: cubic-bezier(0.2, 0, 0, 1);
   --bg: #08090B; --chart-bg: #15171B; --surface: #15171B; --strip-cover: var(--surface); --raised: #23282F; --overlay: #2A2F36; --line: rgba(255, 255, 255, 0.1); --line-subtle: rgba(255, 255, 255, 0.06); --line-strong: rgba(255, 255, 255, 0.18); --grid: rgba(255, 255, 255, 0.045); --grid-h: rgba(255, 255, 255, 0.06); --day-separator: rgba(255, 255, 255, 0.15);
   --text: #ECEEF1; --text-name: var(--text); --text-price: var(--text); --text-2: #B0B6BF; --text-3: #929AA5;
   --accent: #ECEEF1; --accent-ink: #08090B; --accent-soft: rgba(236, 238, 241, 0.10); --sel-edge: var(--accent); --hover: rgba(255, 255, 255, 0.045);
@@ -43,24 +45,24 @@
   --picker-sv: linear-gradient(0deg, #000000, transparent), linear-gradient(90deg, #FFFFFF, transparent);
   --picker-hue: linear-gradient(to right, #FF0000, #FFFF00, #00FF00, #00FFFF, #0000FF, #FF00FF, #FF0000);
   --size-1: 1px;
-  --size-2: 2px;
+  --size-2: var(--s0);
   --size-3: 3px;
-  --size-4: 4px;
+  --size-4: var(--s1);
   --size-5: 5px;
   --size-6: 6px;
-  --size-8: 8px;
+  --size-8: var(--s2);
   --size-10: 10px;
-  --size-12: 12px;
+  --size-12: var(--s3);
   --size-14: 14px;
-  --size-16: 16px;
+  --size-16: var(--s4);
   --size-18: 18px;
   --size-20: 20px;
   --size-22: 22px;
-  --size-24: 24px;
+  --size-24: var(--s5);
   --size-26: 26px;
   --size-28: 28px;
   --size-30: 30px;
-  --size-32: 32px;
+  --size-32: var(--s6);
   --size-34: 34px;
   --size-36: 36px;
   --size-38: 38px;
@@ -138,20 +140,20 @@
 [data-density="relaxed"] { --row-h: 40px; --row-h-sm: 30px; --tape-row-h: 30px; --fs-row: var(--fs-row-6); --fs-row-sub: var(--fs-row-sub-6); }
 [data-density="max"] { --row-h: 44px; --row-h-sm: 32px; --tape-row-h: 32px; --fs-row: var(--fs-row-7); --fs-row-sub: var(--fs-row-sub-7); }
 
-[data-density="micro"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-xs); --ctrl-fs-m: var(--fs-s); --ctrl-gap-s: var(--s1); --ctrl-gap: var(--s2); --ctrl-pad-x: var(--size-5); --ctrl-pad: var(--size-6); --ctrl-dlg-pad: var(--size-10); --ctrl-pop-w-sm: var(--size-220); }
-[data-density="ultra"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 28px; --ctrl-l: 32px; --ctrl-row: 28px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-s); --ctrl-fs-m: var(--fs-b); --ctrl-gap-s: var(--size-3); --ctrl-gap: var(--size-6); --ctrl-pad-x: var(--size-6); --ctrl-pad: var(--s3); --ctrl-dlg-pad: var(--s4); --ctrl-pop-w-sm: var(--size-220); }
-[data-density="compact"] { --ctrl-xs: 24px; --ctrl-s: 26px; --ctrl-m: 30px; --ctrl-l: 36px; --ctrl-row: 32px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m); --ctrl-gap-s: var(--s2); --ctrl-gap: var(--s3); --ctrl-pad-x: var(--s3); --ctrl-pad: var(--s4); --ctrl-dlg-pad: var(--s5); --ctrl-pop-w-sm: var(--size-220); }
-[data-density="normal"], [data-density="spacious"], [data-density="relaxed"], [data-density="max"] { --ctrl-xs: 28px; --ctrl-s: 30px; --ctrl-m: 34px; --ctrl-l: 40px; --ctrl-row: 38px; --ctrl-fs-sub: var(--fs-s); --ctrl-fs-s: var(--fs-b); --ctrl-fs-b: var(--fs-m); --ctrl-fs-m: var(--fs-m); --ctrl-gap-s: var(--size-6); --ctrl-gap: var(--s4); --ctrl-pad-x: var(--s4); --ctrl-pad: var(--s5); --ctrl-dlg-pad: var(--size-20); --ctrl-pop-w-sm: var(--size-260); }
+[data-density="micro"] { --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-xs); --ctrl-fs-m: var(--fs-s); --ctrl-gap-s: var(--s0); --ctrl-gap: var(--s1); --ctrl-pad-x: var(--size-5); --ctrl-pad: var(--size-6); --ctrl-dlg-pad: var(--size-10); --ctrl-pop-w-sm: var(--size-220); }
+[data-density="ultra"] { --ctrl-row: 28px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-s); --ctrl-fs-m: var(--fs-b); --ctrl-gap-s: var(--size-3); --ctrl-gap: var(--size-6); --ctrl-pad-x: var(--size-6); --ctrl-pad: var(--s2); --ctrl-dlg-pad: var(--s3); --ctrl-pop-w-sm: var(--size-220); }
+[data-density="compact"] { --ctrl-row: 32px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m); --ctrl-gap-s: var(--s1); --ctrl-gap: var(--s2); --ctrl-pad-x: var(--s2); --ctrl-pad: var(--s3); --ctrl-dlg-pad: var(--s4); --ctrl-pop-w-sm: var(--size-220); }
+[data-density="normal"], [data-density="spacious"], [data-density="relaxed"], [data-density="max"] { --ctrl-row: 38px; --ctrl-fs-sub: var(--fs-s); --ctrl-fs-s: var(--fs-b); --ctrl-fs-b: var(--fs-m); --ctrl-fs-m: var(--fs-m); --ctrl-gap-s: var(--size-6); --ctrl-gap: var(--s3); --ctrl-pad-x: var(--s3); --ctrl-pad: var(--s4); --ctrl-dlg-pad: var(--size-20); --ctrl-pop-w-sm: var(--size-260); }
 
-[data-density="micro"] { --win-colhead-h: 20px; --win-pad-x: var(--size-6); --win-pad-xs: var(--s2); --win-gap: var(--s1); --win-chip-h: 14px; }
-[data-density="ultra"] { --win-colhead-h: 22px; --win-pad-x: var(--s3); --win-pad-xs: var(--size-6); --win-gap: var(--size-3); --win-chip-h: 15px; }
-[data-density="compact"] { --win-colhead-h: 24px; --win-pad-x: var(--s4); --win-pad-xs: var(--s3); --win-gap: var(--s2); --win-chip-h: 16px; }
-[data-density="normal"] { --win-colhead-h: 26px; --win-pad-x: var(--s4); --win-pad-xs: var(--s3); --win-gap: var(--size-5); --win-chip-h: 18px; }
+[data-density="micro"] { --win-colhead-h: 20px; --win-pad-x: var(--size-6); --win-pad-xs: var(--s1); --win-gap: var(--s0); --win-chip-h: 14px; }
+[data-density="ultra"] { --win-colhead-h: 22px; --win-pad-x: var(--s2); --win-pad-xs: var(--size-6); --win-gap: var(--size-3); --win-chip-h: 15px; }
+[data-density="compact"] { --win-colhead-h: 24px; --win-pad-x: var(--s3); --win-pad-xs: var(--s2); --win-gap: var(--s1); --win-chip-h: 16px; }
+[data-density="normal"] { --win-colhead-h: 26px; --win-pad-x: var(--s3); --win-pad-xs: var(--s2); --win-gap: var(--size-5); --win-chip-h: 18px; }
 [data-density="spacious"] { --win-colhead-h: 28px; --win-pad-x: var(--size-14); --win-pad-xs: var(--size-10); --win-gap: var(--size-6); --win-chip-h: 20px; }
-[data-density="relaxed"] { --win-colhead-h: 30px; --win-pad-x: var(--s5); --win-pad-xs: var(--s4); --win-gap: var(--s3); --win-chip-h: 22px; }
-[data-density="max"] { --win-colhead-h: 32px; --win-pad-x: var(--size-18); --win-pad-xs: var(--size-14); --win-gap: var(--s3); --win-chip-h: 24px; }
+[data-density="relaxed"] { --win-colhead-h: 30px; --win-pad-x: var(--s4); --win-pad-xs: var(--s3); --win-gap: var(--s2); --win-chip-h: 22px; }
+[data-density="max"] { --win-colhead-h: 32px; --win-pad-x: var(--size-18); --win-pad-xs: var(--size-14); --win-gap: var(--s2); --win-chip-h: 24px; }
 
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
   :root { --fs-row: max(var(--fs-m), var(--fs-row-7)); --fs-row-sub: var(--fs-s); }
-  :root, [data-density] { --ctrl-xs: 24px; --ctrl-s: 26px; --ctrl-m: 30px; --ctrl-l: 36px; --ctrl-row: 32px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m); --ctrl-gap-s: var(--s2); --ctrl-gap: var(--s3); --ctrl-pad-x: var(--s3); --ctrl-pad: var(--s4); --ctrl-dlg-pad: var(--s5); --ctrl-pop-w-sm: var(--size-220); --win-colhead-h: 24px; --win-pad-x: var(--s4); --win-pad-xs: var(--s3); --win-gap: var(--s2); --win-chip-h: 16px; }
+  :root, [data-density] { --ctrl-row: 32px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m); --ctrl-gap-s: var(--s1); --ctrl-gap: var(--s2); --ctrl-pad-x: var(--s2); --ctrl-pad: var(--s3); --ctrl-dlg-pad: var(--s4); --ctrl-pop-w-sm: var(--size-220); --win-colhead-h: 24px; --win-pad-x: var(--s3); --win-pad-xs: var(--s2); --win-gap: var(--s1); --win-chip-h: 16px; }
 }

@@ -59,7 +59,7 @@
 @container scn (width < 360px) {
   .scn-head {
     gap: var(--size-4);
-    padding: 0 var(--s2);
+    padding: 0 var(--s1);
   }
   .scn-head .ui-live-status > :not(.ui-live-dot):not(.ui-live-pause) {
     display: none;

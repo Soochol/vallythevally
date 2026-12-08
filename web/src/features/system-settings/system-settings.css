@@ -32,23 +32,23 @@
   .sys-dialog .sys-keychip { gap: var(--size-4); padding: 0 var(--size-4) 0 var(--size-8); color: var(--text); }
   .sys-dialog .sys-keychip-add { min-width: var(--ctrl-xs); padding-right: var(--size-8); color: var(--text-2); }
   .sys-density-control { display: flex; flex-direction: column; gap: var(--ctrl-gap-s); min-width: 0; width: 100%; box-sizing: border-box; padding: var(--ctrl-pad-x) var(--ctrl-pad); border: var(--size-1) solid var(--line); border-radius: var(--r-m); background: var(--surface); }
-  .sys-density-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2) var(--s3); min-width: 0; }
-  .sys-density-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); min-width: 0; font-variant-numeric: tabular-nums; }
+  .sys-density-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s1) var(--s2); min-width: 0; }
+  .sys-density-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s0) var(--s2); min-width: 0; font-variant-numeric: tabular-nums; }
   .sys-density-label { color: var(--text); font-size: var(--ctrl-fs-m); font-weight: 600; }
   .sys-density-metrics { color: var(--text-2); font-size: var(--ctrl-fs-s); font-weight: 400; }
   .sys-dialog .sys-density-reset, .sys-density-reset { flex: none; font-size: var(--ctrl-fs-s); }
   .sys-density-phone-note { display: none; margin: 0; color: var(--text-3); font-size: var(--fs-xs); }
-  .sys-density-ladder { padding-top: var(--s3); border-top: var(--size-1) solid var(--line-subtle); }
+  .sys-density-ladder { padding-top: var(--s2); border-top: var(--size-1) solid var(--line-subtle); }
   .sys-density-ladder fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
-  .sys-density-ladder legend { margin-bottom: var(--s2); padding: 0; color: var(--text); font-size: var(--ctrl-fs-m); font-weight: 600; }
-  .sys-density-preview { display: flex; flex-direction: column; margin-top: var(--s1); border: var(--size-1) solid var(--line); border-radius: var(--r-s); background: var(--bg); overflow: hidden; font-variant-numeric: tabular-nums; user-select: none; }
-  .sys-density-preview-row { box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--s3); height: var(--row-h); padding: 0 var(--s3); font-size: var(--fs-row); line-height: 1; white-space: nowrap; }
+  .sys-density-ladder legend { margin-bottom: var(--s1); padding: 0; color: var(--text); font-size: var(--ctrl-fs-m); font-weight: 600; }
+  .sys-density-preview { display: flex; flex-direction: column; margin-top: var(--s0); border: var(--size-1) solid var(--line); border-radius: var(--r-s); background: var(--bg); overflow: hidden; font-variant-numeric: tabular-nums; user-select: none; }
+  .sys-density-preview-row { box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--s2); height: var(--row-h); padding: 0 var(--s2); font-size: var(--fs-row); line-height: 1; white-space: nowrap; }
   .sys-density-preview-row + .sys-density-preview-row { border-top: var(--size-1) solid var(--line-subtle); }
   .sys-density-preview-ladder { grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); height: var(--preview-ladder-h); font-size: var(--preview-ladder-fs); background: var(--down-soft); }
   .sys-density-preview-tag { color: var(--text-3); font-size: var(--fs-row-note); font-weight: 500; }
   .sys-density-preview-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-name); font-weight: 600; }
   .sys-density-preview-price { color: var(--text-price); font-weight: 500; text-align: right; }
-  .sys-density-preview-badge { display: inline-flex; align-items: center; justify-content: flex-end; height: var(--row-ctl-h); padding: 0 var(--s2); border-radius: var(--r-s); background: var(--up-soft); color: var(--up); font-size: var(--fs-row-sub); font-weight: 600; line-height: 1; }
+  .sys-density-preview-badge { display: inline-flex; align-items: center; justify-content: flex-end; height: var(--row-ctl-h); padding: 0 var(--s1); border-radius: var(--r-s); background: var(--up-soft); color: var(--up); font-size: var(--fs-row-sub); font-weight: 600; line-height: 1; }
   .sys-density-preview-qty { color: var(--text-2); text-align: right; }
   .sys-density-preview-mid { color: var(--down); font-weight: 600; text-align: center; }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {
