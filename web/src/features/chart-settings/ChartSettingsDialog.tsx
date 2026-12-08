@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import type { CrosshairScope } from "../../api/generated/CrosshairScope";
 import type { Period } from "../../api/generated/Period";
-import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, defaultPeriodSettings, type ExtremeBasis, PERIOD_PROFILE_LABEL, type PeriodChartSettings, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
+import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, DEFAULT_SHOW_OHLC_CHANGE, defaultPeriodSettings, type ExtremeBasis, PERIOD_PROFILE_LABEL, type PeriodChartSettings, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL } from "../../lib/symbol";
 import { type ChartWindowState, useCell, useLayoutStore } from "../../stores/layout";
@@ -37,7 +37,7 @@ function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSet
     return settings.style !== defaults.style
       || settings.candlesOnTop !== defaults.candlesOnTop
       || settings.showLegend !== defaults.showLegend
-      || settings.showOhlcChange
+      || settings.showOhlcChange !== DEFAULT_SHOW_OHLC_CHANGE
       || settings.showExtremes !== defaults.showExtremes
       || settings.extremeBasis !== defaults.extremeBasis;
   }
@@ -107,7 +107,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
       scale: locked ? settings.scale : defaults.scale,
       visibleBars: defaults.visibleBars,
       showLegend: defaults.showLegend,
-      showOhlcChange: false,
+      showOhlcChange: DEFAULT_SHOW_OHLC_CHANGE,
       showExtremes: defaults.showExtremes,
       extremeBasis: defaults.extremeBasis,
       showHorzGrid: defaults.showHorzGrid,

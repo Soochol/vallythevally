@@ -10,6 +10,8 @@ import {
   type IndicatorConfig,
   clampVisibleBars,
   SAVED_CHART_BASE_SETTINGS,
+  DEFAULT_MINUTE_VOLUME_STRETCH,
+  DEFAULT_SHOW_OHLC_CHANGE,
   DEFAULT_ICHIMOKU_STYLE,
   CODE_DEFAULT_PERIOD_SETTINGS,
   defaultChartSettings,
@@ -204,7 +206,8 @@ test("코드 기본값은 분봉과 일봉이 다르고 주·월·분기·연봉
   expect(lines("D")).toEqual([["volume", null, "ind-1", 1], ["ma", 5, "ind-10", 1], ["ma", 10, "ind-12", 1], ["ma", 20, "ind-4", 1], ["ma", 60, "ind-11", 1], ["ma", 120, "ind-8", 3]]);
   expect(CODE_DEFAULT_PERIOD_SETTINGS.minute.indicators[0]).toMatchObject({ spec: { maPeriod: null }, style: { barOpacity: 0.85 } });
   expect(CODE_DEFAULT_PERIOD_SETTINGS.D.indicators[0]).toMatchObject({ spec: { maPeriod: null }, style: { barOpacity: 0.7, overlayHeight: 0.2 } });
-  expect(CODE_DEFAULT_PERIOD_SETTINGS.minute.panels[0]!.stretch).toBe(0.5514765246463142);
+  expect(CODE_DEFAULT_PERIOD_SETTINGS.minute.panels[0]!.stretch).toBe(DEFAULT_MINUTE_VOLUME_STRETCH);
+  expect(DEFAULT_MINUTE_VOLUME_STRETCH).toBe(0.5514765246463142);
   expect(CODE_DEFAULT_PERIOD_SETTINGS.D.panels[0]!.stretch).toBe(0.25);
   for (const profile of PERIOD_PROFILES) {
     const settings = CODE_DEFAULT_PERIOD_SETTINGS[profile];
@@ -223,6 +226,27 @@ test("기본 설정은 사용자 기본값이 있으면 그것, 없으면 주기
   const weekly = defaultChartSettings("W");
   expect(weekly).toEqual({ ...CODE_DEFAULT_PERIOD_SETTINGS.D, v: 2, compare: [], showOhlcChange: false });
   expect(weekly.indicators).not.toBe(CODE_DEFAULT_PERIOD_SETTINGS.D.indicators);
+});
+
+test("옛 바탕값과 주기별 기본값은 같은 지표에 같은 id를 쓴다", () => {
+  const identity = (item: IndicatorConfig) => (item.spec.kind === "ma" ? `ma-${item.spec.period}` : item.spec.kind);
+  const ids = new Map<string, Set<string>>();
+  for (const settings of [SAVED_CHART_BASE_SETTINGS, ...PERIOD_PROFILES.map((profile) => CODE_DEFAULT_PERIOD_SETTINGS[profile])]) {
+    for (const item of settings.indicators) ids.set(identity(item), (ids.get(identity(item)) ?? new Set()).add(item.id));
+  }
+  expect([...ids.keys()].sort()).toEqual(["ma-10", "ma-120", "ma-20", "ma-5", "ma-60", "volume"]);
+  expect([...ids.values()].map((set) => set.size)).toEqual([1, 1, 1, 1, 1, 1]);
+});
+
+test("새 차트의 등락률 표시는 이름 붙인 기본값이다", () => {
+  expect(defaultChartSettings("D").showOhlcChange).toBe(DEFAULT_SHOW_OHLC_CHANGE);
+});
+
+test.each(["5m", "D"] as const)("깨진 저장 설정은 두 읽기 경로 모두 %s 코드 기본값으로 연다", (period) => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const broken = { ...SAVED_CHART_BASE_SETTINGS, style: "heikin" };
+  expect(parseChartSettings(broken, period)).toEqual(defaultChartSettings(period));
+  expect(parseChartSettingsBundle(broken, period).chartSettings).toEqual(defaultChartSettings(period));
 });
 
 test("이미 저장된 v2 설정은 덮어쓰지 않는다", () => {
@@ -304,7 +328,7 @@ test.each([
   ["높이 비율이 문자열", { ...rsi, panels: [{ id: "p1", stretch: "0.3" }] }],
 ])("모양이 틀리면(%s) 기본 설정으로 열고 콘솔에 남긴다", (_, raw) => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(parseChartSettings(raw)).toEqual(SAVED_CHART_BASE_SETTINGS);
+  expect(parseChartSettings(raw)).toEqual(defaultChartSettings("D"));
   expect(warn).toHaveBeenCalledOnce();
 });
 
@@ -351,7 +375,7 @@ test("가격 패널에 겹친 거래량은 패널 없이 읽는다", () => {
   const over = withVolume("price");
   expect(parseChartSettings(over)).toEqual(over);
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  expect(parseChartSettings({ ...over, panels: [{ id: "p0", stretch: 0.25 }, ...rsi.panels] })).toEqual(SAVED_CHART_BASE_SETTINGS);
+  expect(parseChartSettings({ ...over, panels: [{ id: "p0", stretch: 0.25 }, ...rsi.panels] })).toEqual(defaultChartSettings("D"));
   expect(warn).toHaveBeenCalledOnce();
 });
 
@@ -953,7 +977,7 @@ test("freshWall 설정은 display를 저장·복원하고 display가 없는 옛 
         { id: "fw-bad", spec: { ...base, display: invalidDisplay }, panel: "price", visible: true, style: { colors: ["down", "up"], width: 1 } },
       ],
     });
-    expect(parsed).toEqual(SAVED_CHART_BASE_SETTINGS);
+    expect(parsed).toEqual(defaultChartSettings("D"));
     expect(warn).toHaveBeenCalledOnce();
     warn.mockRestore();
   }

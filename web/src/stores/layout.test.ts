@@ -1260,6 +1260,28 @@ test("같은 주기에 모두 적용은 연동 색과 무관하게 모든 차트
   expect(useUiStore.getState().prefs.chartPeriodTemplates.minute).toBeUndefined();
 });
 
+test.each([
+  ["기본 템플릿이 있으면 템플릿", { ...CODE_DEFAULT_PERIOD_SETTINGS.D, showVertGrid: false }],
+  ["기본 템플릿이 없으면 코드 기본값", undefined],
+])("저장 칸이 없는 칸의 지표만 적용과 되돌리기는 %s을 바탕으로 한다", (_, template) => {
+  useUiStore.getState().load({ ...DEFAULT_UI_PREFS, chartPeriodTemplates: template ? { D: template } : {} }, {});
+  const base = template ?? CODE_DEFAULT_PERIOD_SETTINGS.D;
+  const source = firstChart().id;
+  const other = state().addChart(source, room)!;
+  state().setPeriod(other, "5m");
+  state().addIndicator(source, { kind: "rsi", period: 14, signal: null }, { colors: ["ind-3"], width: 1 });
+
+  const result = state().applyPeriodSettingsToAll(source, "indicators")!;
+  const applied = extractPeriodSettings(chartWindow(state().layout, source).chartSettings);
+  const merged = { ...base, indicators: applied.indicators, panels: applied.panels };
+  expect(chartWindow(state().layout, other).settingsByPeriod?.D).toEqual(merged);
+  expect(useUiStore.getState().prefs.chartPeriodTemplates.D).toEqual(merged);
+
+  state().setPeriod(other, "D");
+  state().restorePeriodSettingsBatch(result.snapshot);
+  expect(extractPeriodSettings(chartWindow(state().layout, other).chartSettings)).toEqual(base);
+});
+
 test("모두 적용으로 전역 템플릿과 같아진 칸이 다른 주기로 전환해도 이후 전역 템플릿 변경에 덮이지 않는다", () => {
   useUiStore.getState().load(DEFAULT_UI_PREFS, {});
   const c1 = firstChart().id;
