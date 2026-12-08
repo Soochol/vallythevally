@@ -4,12 +4,12 @@ import { parsePlacement } from "../src/layout/placement";
 import { windowId } from "../src/layout/kinds";
 import { drawings, mirror } from "./drawing-probe";
 import { canvasWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, pollSaved, test, type Scenario, windowHeaderById } from "./harness";
+import { runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000", viewport: { width: 1440, height: 900 } });
 
 const area = (page: Page) => page.getByRole("main", { name: "작업 영역" });
 const notice = (page: Page, text: string) => page.getByRole("status").filter({ hasText: text });
-const layoutMenu = (page: Page) => page.getByRole("menu", { name: "레이아웃", exact: true });
 const savedPlacement = (scenario: Scenario) => parsePlacement(scenario.documents.layout(DEFAULT_LAYOUT_ID).placement);
 const savedCanvas = (scenario: Scenario) => savedPlacement(scenario).canvas;
 const SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
@@ -152,25 +152,42 @@ test("창을 끄는 중의 Ctrl+Z는 배치를 되돌리지 않고 이어 놓으
   await expect(notice(page, "배치를 되돌렸습니다")).toHaveCount(0);
 });
 
-test("배치 메뉴의 배치 다시 하기는 되돌린 뒤에만 켜지고 누르면 다시 한다", async ({ page, scenario }) => {
+test("명령 찾기의 배치 다시 하기는 되돌린 배치를 다시 하고 없으면 알린다", async ({ page, scenario }) => {
   seedCanvas(scenario);
   await open(page);
   const frame = canvasWindow(page, "cell-0");
   const before = await boxOf(frame);
-  const trigger = page.getByRole("button", { name: /^레이아웃:/ });
-  const redo = () => layoutMenu(page).getByRole("group", { name: "배치", exact: true }).getByRole("menuitem", { name: /^배치 다시 하기/ });
-  await trigger.click();
-  await expect(redo()).toBeDisabled();
-  await page.keyboard.press("Escape");
+  await runCommand(page, "배치 다시 하기");
+  await expect(notice(page, "다시 할 배치 변경이 없습니다")).toBeVisible();
   await moveWindow(page, "cell-0", 100, 50);
   const moved = await boxOf(frame);
   await page.keyboard.press("Control+z");
   expect(await boxOf(frame)).toEqual(before);
-  await trigger.click();
-  await expect(redo()).toBeEnabled();
-  await redo().click();
-  expect(await boxOf(frame)).toEqual(moved);
-  await expect(redo()).toBeDisabled();
-  await page.keyboard.press("Escape");
+  await runCommand(page, "배치 다시 하기");
+  await expect.poll(() => boxOf(frame)).toEqual(moved);
   await expect(area(page)).toBeVisible();
 });
+
+for (const { command, returnsTo } of [{ command: "가지런히 놓기", returnsTo: "moved" }, { command: "배치 되돌리기", returnsTo: "original" }] as const) {
+  test(`차트 칸에서 /로 연 명령 찾기의 ${command} 뒤에도 Ctrl+Z가 배치를 되돌린다`, async ({ page, scenario }) => {
+    seedCanvas(scenario);
+    await open(page);
+    const frame = canvasWindow(page, "cell-0");
+    const original = await boxOf(frame);
+    await moveWindow(page, "cell-0", 100, 50);
+    await moveWindow(page, "cell-0", 40, 30);
+    const moved = await boxOf(frame);
+    await cell(page).focus();
+    await page.keyboard.press("/");
+    const dialog = page.getByRole("dialog", { name: "종목 검색" });
+    await dialog.getByRole("combobox").fill(`> ${command}`);
+    await expect(dialog.getByRole("option", { name: new RegExp(`^${command}`) })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Enter");
+    await expect(dialog).toBeHidden();
+    await expect.poll(() => boxOf(frame)).not.toEqual(moved);
+    await expect(windowHeaderById(page, "cell-0")).toBeFocused();
+    await page.keyboard.press("Control+z");
+    await expect(notice(page, "배치를 되돌렸습니다")).toBeVisible();
+    await expect.poll(() => boxOf(frame)).toEqual({ moved, original }[returnsTo]);
+  });
+}

@@ -10,6 +10,7 @@ import { ApiRequestError } from "../../api/http";
 import { browserDeviceSigner } from "../../feed/ticket";
 import { deleteRule, fetchRules, fetchRuns, newRuleId, RULE_DAY_CHOICES, RUNS_POLL_MS, runText, saveRule, type StoredRule } from "../../public-mode/accumulate";
 import { useKeyPresenceStore } from "../../stores/keyPresence";
+import { userAccountTail } from "../../vault/brokerKeys";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
 import { formatWon, MAX_AT_MINUTE, MIN_AMOUNT_WON, MIN_AT_MINUTE, ORDER_KIND_LABEL, parsePriceCap, parseTimeToMinute, SKIP_REASON_LABEL, WEEKDAY_LABEL, WEEKDAY_ORDER } from "./accumulateModel";
@@ -284,7 +285,7 @@ export function PublicAccumulatePage() {
           <p className="text-text-3">{DESKTOP_ACCUMULATE_HELP_TEXT}</p>
           {connectedAccounts.length > 0 ? (
             <p className="text-text-3">
-              연결된 계좌: {connectedAccounts.map((item) => `${item.alias}(${item.account.slice(-2)})`).join(", ")}
+              연결된 계좌: {connectedAccounts.map((item) => `${item.alias}(${userAccountTail(item.account)})`).join(", ")}
             </p>
           ) : null}
         </div>

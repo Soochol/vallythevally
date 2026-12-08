@@ -18,6 +18,11 @@ export function isBrokerAccount(value: unknown): value is string {
   return typeof value === "string" && BROKER_ACCOUNT.test(value);
 }
 
+const USER_VISIBLE_DIGITS = 8;
+const TAIL_DIGITS = 2;
+
+export const userAccountTail = (account: string): string => normalizeBrokerAccount(account).slice(USER_VISIBLE_DIGITS - TAIL_DIGITS, USER_VISIBLE_DIGITS);
+
 export function normalizeBrokerAccount(account: string): string {
   return account.replace(/[-\s]/g, "");
 }

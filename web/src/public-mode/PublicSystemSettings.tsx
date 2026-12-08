@@ -134,7 +134,7 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
                   aria-controls={showContent ? `${ids}-panel` : undefined}
                   tabIndex={m.id === current.id ? 0 : -1}
                   onClick={() => { setSelected(m.id); setView("content"); }}
-                  className="sys-nav-tab flex items-center gap-2 rounded-s text-left text-text-2 hover:bg-hover hover:text-text aria-selected:bg-hover aria-selected:font-semibold aria-selected:text-text aria-selected:shadow-[inset_2px_0_0_var(--accent)] phone:rounded-none phone:border-t phone:border-line phone:aria-selected:bg-transparent phone:aria-selected:text-text phone:aria-selected:shadow-none"
+                  className="sys-nav-tab flex items-center gap-2 rounded-s text-left text-text-2 hover:bg-hover hover:text-text aria-selected:bg-accent-soft aria-selected:font-semibold aria-selected:text-text phone:rounded-none phone:border-t phone:border-line phone:aria-selected:bg-transparent phone:aria-selected:text-text"
                 >
                   <span aria-hidden="true" className="flex-none">{m.icon}</span>
                   <span className="min-w-0 flex-1 truncate">{m.label}</span>

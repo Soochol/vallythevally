@@ -4,7 +4,7 @@ import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMet
 import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
 import { SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
-import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
+import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, test as base } from "./harness";
 import { BASE, cellAt, openOrderWindow, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
@@ -58,8 +58,8 @@ test("직결이 켜져 있으면 한투 계좌는 호가를 보이되 안내 띠
 
   await openSystemSettings(page);
   const panel = page.getByTestId("gateway-orders");
-  await expect(panel).toContainText(`****-**${ACCOUNT.slice(-2)}`);
-  await panel.getByRole("textbox").fill(ACCOUNT.slice(-2));
+  await expect(panel).toContainText(`****-**${userTail(ACCOUNT)}`);
+  await panel.getByRole("textbox").fill(userTail(ACCOUNT));
   await panel.getByRole("button", { name: "주문 켜기" }).click();
   await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
   await page.keyboard.press("Escape");
