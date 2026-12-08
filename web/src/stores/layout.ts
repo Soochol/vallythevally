@@ -16,7 +16,6 @@ import {
   applyPeriodSettings,
   type ChartSettings,
   type ChartStyle,
-  CODE_DEFAULT_PERIOD_SETTINGS,
   defaultChartSettings,
   defaultPeriodSettings,
   type ExtremeBasis,
@@ -727,7 +726,8 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
       if (!source) return null;
       const profile = periodProfileOf(source.period);
       const applied = extractPeriodSettings(source.chartSettings);
-      const currentTemplate = useUiStore.getState().prefs.chartPeriodTemplates[profile];
+      const templates = useUiStore.getState().prefs.chartPeriodTemplates;
+      const currentTemplate = templates[profile];
       const previousTemplate = currentTemplate ? structuredClone(currentTemplate) : undefined;
       const cells = new Map<WindowId, PeriodChartSettings | undefined>();
       for (const chart of charts) {
@@ -736,10 +736,9 @@ export const useLayoutStore = create<LayoutState>()((set, get) => {
           : chart.settingsByPeriod?.[profile];
         cells.set(chart.id, previous ? structuredClone(previous) : undefined);
       }
-      const baseTemplate = currentTemplate ?? CODE_DEFAULT_PERIOD_SETTINGS[profile];
-      const nextTemplate = mergePeriodSettings(baseTemplate, applied, scope);
+      const nextTemplate = mergePeriodSettings(defaultPeriodSettings(profile, templates), applied, scope);
       useUiStore.getState().setChartPeriodTemplate(profile, nextTemplate);
-      patchWindows((w) => applyPeriodSettingsToWindow(w, profile, applied, currentTemplate, scope));
+      patchWindows((w) => applyPeriodSettingsToWindow(w, profile, applied, templates, scope));
       return {
         profile,
         scope,

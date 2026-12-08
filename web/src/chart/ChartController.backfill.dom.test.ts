@@ -7,10 +7,14 @@ vi.mock("lightweight-charts", async (importOriginal) => {
 });
 
 import { ChartController } from "./ChartController";
+import { barInterval } from "./crosshairSync";
 import {
   createChartControllerHarness,
   dayBar,
   flush,
+  jumpPageOf,
+  kst,
+  minBar,
   mockChartState,
   pageOf,
   setupChartControllerDomTest,
@@ -20,6 +24,9 @@ setupChartControllerDomTest();
 
 const bars = (firstDay: number, count: number) =>
   Array.from({ length: count }, (_, i) => dayBar(new Date(Date.UTC(2020, 0, firstDay + i)).toISOString().slice(0, 10)));
+
+const minutes = (count: number) =>
+  Array.from({ length: count }, (_, i) => minBar(`2026-11-05T10:${String(i).padStart(2, "0")}:00`));
 
 async function opened(nextBefore: number | null, count = 200) {
   const h = createChartControllerHarness(ChartController);
@@ -149,6 +156,64 @@ describe("ChartController 과거 채우기", () => {
     drag(-30, 10);
     expect(lastReady(h).historyEnd).toBe("longer");
     h.controller.dispose();
+  });
+
+  test("봉 설정을 다시 거른 뒤에도 왼쪽이 비면 스크롤 없이 받는다", async () => {
+    const h = createChartControllerHarness(ChartController);
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", minutes(20), 1));
+    await flush();
+    await flush();
+    const seekingPage = { ...pageOf("1m", [], 1), seeking: true };
+    h.normal.shift()!.resolve(seekingPage);
+    await flush();
+    await flush();
+    expect(h.normal).toHaveLength(0);
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    await flush();
+    expect(h.normal.map((r) => r.q.before)).toEqual([1]);
+    h.controller.dispose();
+  });
+
+  test("날짜로 이동해 새 봉 열을 연 뒤에도 왼쪽이 비면 받는다", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-09T15:00:00+09:00"));
+    const h = createChartControllerHarness(ChartController);
+    h.controller.apply(h.view("1m"));
+    h.normal.shift()!.resolve(pageOf("1m", [minBar("2026-11-09T14:58:00")]));
+    await flush();
+    const moved = h.controller.jumpTo({ date: "2026-11-05", interval: barInterval(kst("2026-11-05T09:30:00"), "1m") });
+    h.jumps.shift()!.resolve(jumpPageOf("1m", "2026-11-05", [minBar("2026-11-05T09:30:00")], 7));
+    expect(await moved).toBe("moved");
+    await flush();
+    await flush();
+    expect(h.jumps.map((r) => r.q.before)).toEqual([7]);
+    h.controller.dispose();
+  });
+
+  test("붙인 봉이 걸러져 화면이 그대로여도 이어 받는다", async () => {
+    const h = createChartControllerHarness(ChartController);
+    h.controller.apply(h.view("1m", {}, { regularHoursOnly: true }));
+    h.normal.shift()!.resolve(pageOf("1m", minutes(20), kst("2026-11-05T10:00:00")));
+    await flush();
+    await flush();
+    const afterHours = Array.from({ length: 60 }, (_, i) => minBar(`2026-11-04T18:${String(i).padStart(2, "0")}:00`));
+    h.normal.shift()!.resolve(pageOf("1m", afterHours, 8));
+    await flush();
+    await flush();
+    expect(h.el.dataset.barCount).toBe("20");
+    expect(h.normal.map((r) => r.q.before)).toEqual([8]);
+    h.controller.dispose();
+  });
+
+  test("닫은 차트는 예약해 둔 채우기를 하지 않는다", async () => {
+    const h = createChartControllerHarness(ChartController);
+    h.controller.apply(h.view("D"));
+    h.normal.shift()!.resolve(pageOf("D", bars(1000, 20), 1));
+    await Promise.resolve();
+    h.controller.dispose();
+    await flush();
+    await flush();
+    expect(h.normal).toHaveLength(0);
   });
 
   test("미래 쪽으로 끌면 끝 안내를 띄우지 않는다", async () => {

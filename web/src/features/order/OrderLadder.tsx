@@ -6,6 +6,7 @@ import { useStoreValue, type ValueStore } from "../../lib/valueStore";
 import type { CallAuctionViewState } from "../../stores/callAuctionSession";
 import type { ViViewState } from "../../stores/viSession";
 import { ClockIcon } from "../icons";
+import { ColHead } from "../ui/ColHead";
 import { buildLadderRows, type LadderQuotes, type LadderRow, maxBookQuantity } from "../market-window/ladder";
 import type { LadderBounds } from "../market-window/ladderMarket";
 import { type DayPrices, ladderColumns, type LadderRowSlots, PriceLadder } from "../market-window/PriceLadder";
@@ -204,7 +205,7 @@ const LadderHead = memo(function LadderHead({
   readonly onToggleEnded: () => void;
 }) {
   return (
-    <div className="od-colhead" role="row" data-testid="order-colhead" style={{ gridTemplateColumns: HEAD_COLUMNS }}>
+    <ColHead className="od-colhead" role="row" data-testid="order-colhead" style={{ gridTemplateColumns: HEAD_COLUMNS }}>
       <span role="columnheader" data-short="매도"><i>매도주문</i></span>
       <span role="columnheader" data-short="잔량"><i>매도잔량</i></span>
       {endedChip !== null ? (
@@ -217,7 +218,7 @@ const LadderHead = memo(function LadderHead({
       )}
       <span role="columnheader" data-short="잔량"><i>매수잔량</i></span>
       <span role="columnheader" data-short="매수"><i>매수주문</i></span>
-    </div>
+    </ColHead>
   );
 });
 

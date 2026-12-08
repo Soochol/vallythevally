@@ -1,7 +1,7 @@
 import type { LayoutSync } from "../api/generated/LayoutSync";
-import { defaultChartSettings, type PeriodSettingsMap } from "../chart/settings";
-import type { EditableLayout, WindowState } from "../stores/layout";
-import { withDefaultChartSettings } from "../stores/layoutModel";
+import type { PeriodSettingsMap } from "../chart/settings";
+import type { EditableLayout } from "../stores/layout";
+import { type TemplateWindow, withDefaultChartSettings } from "./chartDefaults";
 import { windowId, type WindowId } from "./kinds";
 import type { DockNode, Placement, Rect } from "./placement";
 
@@ -12,7 +12,7 @@ export interface LayoutPreset {
   readonly name: string;
   readonly summary: string;
   readonly sync: LayoutSync;
-  readonly windows: readonly WindowState[];
+  readonly windows: readonly TemplateWindow[];
   readonly placement: Placement;
 }
 
@@ -44,7 +44,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = Object.freeze([
     summary: "차트와 관심종목·스크리너를 나란히 봅니다",
     sync: DEFAULT_SYNC,
     windows: [
-      { id: DEFAULT_CHART, link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: defaultChartSettings("D") },
+      { id: DEFAULT_CHART, link: "a", kind: "chart", symbol: "005930", period: "D" },
       { id: WATCHLIST, link: "a", kind: "watchlist" },
       { id: SCREENER, link: "a", kind: "screener" },
     ],
@@ -76,7 +76,7 @@ export function layoutFromPreset(preset: LayoutPreset, id: string, name: string,
     id,
     name,
     sync: structuredClone(preset.sync),
-    windows: withDefaultChartSettings(structuredClone(preset.windows) as WindowState[], templates),
+    windows: withDefaultChartSettings(structuredClone(preset.windows), templates),
     placement: structuredClone(preset.placement),
   };
 }

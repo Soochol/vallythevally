@@ -177,11 +177,7 @@
   flex: none;
   grid-template-columns: 72px minmax(0, 1fr) minmax(0, 1fr) 76px;
   align-items: center;
-  padding: var(--size-6) var(--size-12);
-  border-bottom: var(--size-1) solid var(--line);
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  font-weight: 500;
+  padding: 0 var(--size-12);
 }
 
 .phone-stock-trade-row {
