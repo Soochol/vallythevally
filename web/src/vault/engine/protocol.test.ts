@@ -34,7 +34,6 @@ describe("금고 인사 명령과 워커 입구 검증", () => {
       { type: "add_key", id: ID, key },
       { type: "remove_key", id: ID },
       { type: "place_order", key: "x", command: {} },
-      { type: "set_order_switch", enabled: true, signedAtMs: 1 },
       { type: "retry_key", id: "short" },
       { type: "set_key_disabled", id: ID, disabled: "yes" },
       { type: "key_owner", id: "short", owned: true },

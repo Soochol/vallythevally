@@ -98,7 +98,6 @@ impl Rig {
     fn live() -> Rig {
         let mut rig = Rig { engine: Engine::new(0), now: 1_000 };
         rig.connect();
-        rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
         rig
     }
 
@@ -172,7 +171,6 @@ fn a_key_without_an_account_number_asks_for_it_after_the_token_and_names_the_acc
     rig.send(Input::WsOpened { key: key_id() });
     rig.send(Input::WsFrame { key: key_id(), text: LOGIN_OK.to_owned() });
     rig.send(Input::WsFrame { key: key_id(), text: REG_OK.to_owned() });
-    rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now });
     let order = OrderCommand::Place { target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: wanted }, symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
     let sent = rig.order("named", order);
     assert_eq!(calls(&sent)[0].api_id, "kt10000");
@@ -819,14 +817,11 @@ fn a_marked_sync_does_not_wake_an_order_the_engine_already_handed_to_the_user() 
 #[test]
 fn an_order_the_engine_refused_before_sending_is_never_revived_even_when_a_later_sync_lists_it_as_marked() {
     let mut rig = Rig::live();
-    rig.command(Command::SetOrderSwitch { enabled: false, signed_at_ms: rig.now + 1 });
-    assert_eq!(results(&rig.order("off", place(1)), &idem("off")), vec![refused(GatewayErrorCode::OrderSwitchOff)]);
-    rig.command(Command::SetOrderSwitch { enabled: true, signed_at_ms: rig.now + 2 });
     let elsewhere = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("60000001").unwrap() };
     let stranger = OrderCommand::Place { target: elsewhere, symbol: samsung(), side: OrderSide::Buy, venue: OrderVenue::Krx, price: OrderPrice::Limit { price: 70_000 }, quantity: 1 };
     assert_eq!(results(&rig.order("stranger", stranger.clone()), &idem("stranger")), vec![refused(GatewayErrorCode::UnknownBrokerAccount)]);
     assert_eq!(results(&rig.order("zero", place(0)), &idem("zero")), vec![refused(GatewayErrorCode::BusinessRejected)]);
-    let synced_out = rig.command(synced(&[("off", place(1)), ("stranger", stranger), ("zero", place(0))]));
+    let synced_out = rig.command(synced(&[("stranger", stranger), ("zero", place(0))]));
     assert!(events(&synced_out).is_empty(), "엔진이 보내기 전에 거절한 주문은 되살려 조회하지 않는다");
     assert!(calls(&rig.send(Input::Tick)).is_empty());
 }

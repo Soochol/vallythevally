@@ -172,11 +172,6 @@ export class AccumulateScheduler implements AccumulateHook {
 
   onOrderEvent(event: DeskEvent): void {
     if (!this.isAppActive()) return;
-    if (event.type === "order_switch") {
-      this.broadcastSnapshot();
-      void this.scheduleTick();
-      return;
-    }
     if (event.type === "order_closed") {
       this.closedOrderQueue.push({ key: event.key, result: event.result });
       void this.scheduleTick();

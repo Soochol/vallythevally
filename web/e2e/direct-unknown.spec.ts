@@ -5,8 +5,6 @@ import { VAULT_ORIGIN } from "./fixtures/vault";
 import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, fixedWait } from "./harness";
 import { BASE, cellAt, chipAt, openOrderWindow, win } from "./order-window";
-import { openSystemSettings } from "./system-menu";
-import { turnOrdersOn } from "./order-switch";
 
 const BIG_POWER = JSON.stringify({ aplc_rt: "100.00", min_ord_alow_amt: "100000000", min_ord_alowq: "1000", entr: "100000000", uncla: "0", return_code: 0, return_msg: "정상" });
 const BAND = "결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다. 취소는 할 수 있습니다";
@@ -26,17 +24,6 @@ function answering(kiwoom: Kiwoom, answer: Answer): void {
   kiwoom.apiAnswer = (request) => answer(request) ?? (request.apiId === "kt00011" ? { body: BIG_POWER } : undefined);
 }
 
-async function enableOrders(page: Page, tail: string) {
-  await openSystemSettings(page);
-  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
-  await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
-  if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  await turnOrdersOn(page, tail);
-  await page.keyboard.press("Escape");
-  await expect(dialog).toHaveCount(0);
-}
-
 async function ready(page: Page, scenario: Parameters<typeof openOrderWindow>[1], context: Parameters<typeof showDirectMeta>[0], kiwoom: Kiwoom) {
   await showDirectMeta(context);
   kiwoom.accounts = { [KEY_ONE.appKey]: ACCOUNT };
@@ -44,9 +31,9 @@ async function ready(page: Page, scenario: Parameters<typeof openOrderWindow>[1]
   await storeVaultKey(page, KEY_ONE);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await enableOrders(page, userTail(ACCOUNT));
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
+  await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
 }
 
 const LOST = { status: 502, body: "{}" };

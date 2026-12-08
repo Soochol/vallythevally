@@ -3,7 +3,6 @@ import type { OrderAuditResultRequest } from "../../api/generated/contract/Order
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
-import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import type { EngineSink } from "../../feed/enginePort";
 import { closedResultOf, createOrderFence, holdsOrders, linesOf, RECHECK_MS, settledKey, useUnresolvedStore, type OrderFence } from "../../features/order/unresolved";
 import { GatewayOrders, memoryCommands, NOT_PLACED_TEXT, type CommandStore } from "../../gateway/orders";
@@ -13,9 +12,8 @@ import type { StoredKey } from "../store";
 import { EngineHost, type HostDeps } from "./host";
 import { resultText, type IntentVerdict, type OrderAudit, type ResultVerdict, type SendStartVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
-import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS, SWITCH_TIMEOUT_MS } from "./orderBudget";
+import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS } from "./orderBudget";
 import { ORDER_WINDOW_MS } from "./orderLedger";
-import type { OrderSwitchState } from "./orderSwitch";
 import type { WorkerToApp, WorkerToControl } from "./portProtocol";
 import { EngineService, type AppPort, type ControlPort, type VaultSignal, type WorkerStore } from "./service";
 import { FakeSocket } from "./testkit";
@@ -164,10 +162,6 @@ class NetAudit implements OrderAudit {
 
   ledger(keys?: readonly string[]): Promise<OrderLedgerView | null> {
     return this.net.call(LEDGER_TIMEOUT_MS, () => this.server.ledger(keys), null);
-  }
-
-  switchChanged(signed: SignedOrderSwitch): Promise<boolean> {
-    return this.net.call(SWITCH_TIMEOUT_MS, () => this.server.switchChanged(signed), false);
   }
 }
 
@@ -507,10 +501,6 @@ class GatedAudit implements OrderAudit {
   ledger(keys?: readonly string[]): Promise<OrderLedgerView | null> {
     return this.pass(() => this.inner.ledger(keys));
   }
-
-  switchChanged(signed: SignedOrderSwitch): Promise<boolean> {
-    return this.pass(() => this.inner.switchChanged(signed));
-  }
 }
 
 const isNumbered = (result: OrderAuditResult | null | undefined): result is OrderAuditResult & { readonly orderNo: string } =>
@@ -544,7 +534,6 @@ export class CrossRun {
   locked = false;
   placed = 0;
   private vaultSignal: (signal: VaultSignal) => void = () => undefined;
-  private switchState: OrderSwitchState | null = { enabled: true, signedAtMs: 5 };
   private stopStore: () => void;
 
   constructor(
@@ -581,11 +570,7 @@ export class CrossRun {
       engineDisabledKeys: () => Promise.resolve([]),
       saveEngineDisabledKeys: () => Promise.resolve(),
       dropOrderJournal: () => Promise.resolve(),
-      engineOrderSwitch: () => Promise.resolve(this.switchState),
-      saveEngineOrderSwitch: (state) => {
-        this.switchState = state;
-        return Promise.resolve();
-      },
+      dropOrderSwitch: () => Promise.resolve(),
     };
     const gate = new Gate();
     this.gate = gate;
@@ -661,7 +646,7 @@ export class CrossRun {
 
   private engineEvent(event: EngineEvent): void {
     const typed = event as { type: string; key?: string; outcome?: { status: string; error?: { code: string } }; orderNo?: string | null; by?: string };
-    if (typed.type.startsWith("order_") && typed.type !== "order_switch") this.note("engine " + typed.type + " " + (typed.key ?? "") + (typed.outcome ? " " + (typed.outcome.status === "ok" ? "ok" : typed.outcome.error?.code) : "") + (typed.orderNo !== undefined ? " no=" + typed.orderNo : ""));
+    if (typed.type.startsWith("order_")) this.note("engine " + typed.type + " " + (typed.key ?? "") + (typed.outcome ? " " + (typed.outcome.status === "ok" ? "ok" : typed.outcome.error?.code) : "") + (typed.orderNo !== undefined ? " no=" + typed.orderNo : ""));
     if (typed.type === "order_result" && typed.outcome?.error?.code === "unknown_pending" && typed.key !== undefined) this.engineFenced.push(typed.key);
     if (typed.type === "order_resolved" && typeof typed.orderNo === "string" && typed.key !== undefined && this.refusedBy.get(typed.key) === this.generation) this.fail("engine: (iv) 이 워커가 보내지 않았다고 답한 " + typed.key + "에 엔진이 주문번호 " + typed.orderNo + "를 붙였다");
   }

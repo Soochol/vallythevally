@@ -4,11 +4,9 @@ import type { AccumulateHost } from "../vault/engine/accumulateHook";
 
 export type KeyAvailability = "ready" | "pending" | "unavailable";
 
-export type KeyAvailabilitySource = Pick<AccumulateHost, "keys" | "accountOf" | "isKeyOwned" | "isKeyOwnershipPending" | "isKeyAccountPending" | "isOrderSwitchReady" | "orderSwitchOn">;
+export type KeyAvailabilitySource = Pick<AccumulateHost, "keys" | "accountOf" | "isKeyOwned" | "isKeyOwnershipPending" | "isKeyAccountPending">;
 
 export function keyAvailability(host: KeyAvailabilitySource, target: BrokerAccountRef): KeyAvailability {
-  if (!host.isOrderSwitchReady()) return "pending";
-  if (!host.orderSwitchOn()) return "unavailable";
   let targetPending = false;
   let targetRefused = false;
   let unknownPending = false;

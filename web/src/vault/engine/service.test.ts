@@ -13,7 +13,6 @@ import { MARKET_COALESCE_MS, type BatcherTiming } from "./batcher";
 import { decodeMarketBatch } from "./marketWire";
 import type { IntentVerdict } from "./orderAudit";
 import { FakeLedgerServer } from "./orderAuditFake";
-import type { OrderSwitchState } from "./orderSwitch";
 import type { ControlToWorker, WorkerToApp, WorkerToControl } from "./portProtocol";
 import { EngineService, type AppPort, type ControlPort, type EngineStartHooks, type RunningEngine, type VaultSignal, type WorkerStore } from "./service";
 import { FakeClock } from "./testkit";
@@ -55,7 +54,7 @@ class MemoryStore implements WorkerStore {
   storedKeys: StoredKey[] = [];
   disabled: string[] = [];
   journalDrops = 0;
-  switchState: OrderSwitchState | null = null;
+  switchDrops = 0;
   keys = () => Promise.resolve([...this.storedKeys]);
   engineDisabledKeys = () => Promise.resolve([...this.disabled]);
   saveEngineDisabledKeys = (fingerprints: readonly string[]) => {
@@ -66,15 +65,13 @@ class MemoryStore implements WorkerStore {
     this.journalDrops += 1;
     return Promise.resolve();
   };
-  engineOrderSwitch = () => Promise.resolve(this.switchState);
-  saveEngineOrderSwitch = (state: OrderSwitchState) => {
-    this.switchState = state;
+  dropOrderSwitch = () => {
+    this.switchDrops += 1;
     return Promise.resolve();
   };
 }
 
 class FakeAudit extends FakeLedgerServer {
-  readonly switches: boolean[] = [];
   intentOverride: IntentVerdict | null = null;
   ledgerGate: Promise<void> | null = null;
 
@@ -99,19 +96,13 @@ class FakeAudit extends FakeLedgerServer {
     if (this.ledgerGate !== null) await this.ledgerGate;
     return super.ledger(keys);
   }
-
-  override async switchChanged(signed: SignedOrderSwitch): Promise<boolean> {
-    this.switches.push(signed.enabled);
-    return super.switchChanged(signed);
-  }
 }
 
-function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: number; engineGate?: Promise<void>; keys?: StoredKey[]; disabled?: string[]; switchOn?: boolean } = {}) {
+function rig(options: { owns?: boolean; failLoad?: boolean; failStoreTimes?: number; engineGate?: Promise<void>; keys?: StoredKey[]; disabled?: string[] } = {}) {
   const clock = new FakeClock();
   const store = new MemoryStore();
   store.storedKeys = [...(options.keys ?? [])];
   store.disabled = [...(options.disabled ?? [])];
-  if (options.switchOn) store.switchState = { enabled: true, signedAtMs: 5 };
   const audit = new FakeAudit();
   const commands: EngineCommandWire[] = [];
   let onEvent: (event: EngineEvent, timing?: BatcherTiming) => void = () => undefined;
@@ -206,7 +197,7 @@ const NOT_CONNECTED: GatewayOutcome = { status: "err", error: { code: "not_conne
 
 describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   test("탭 A가 주문한 뒤 닫혀도 워커가 결과를 감사에 보고하고 탭 B에 방송한다", async () => {
-    const r = rig({ keys: [STORED_A], switchOn: true });
+    const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
     const b = new FakeAppPort();
     await r.start(a, { tabLock: "tikk-engine-tab:a" });
@@ -241,7 +232,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   });
 
   test("한 탭이 잠그면 모든 포트에 locked를 알리고 진행 중 주문과 조회를 즉시 끝낸다", async () => {
-    const r = rig({ keys: [STORED_A], switchOn: true });
+    const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
     const b = new FakeAppPort();
     const controlA = await r.start(a);
@@ -260,7 +251,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   });
 
   test("Q251 엔진의 주문 전송 문은 데스크의 보냄 시작 표시에 묶이고, 표시가 확정된 뒤에 잠기면 결과 모름으로 답한다", async () => {
-    const r = rig({ keys: [STORED_A], switchOn: true });
+    const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
     await r.start(a);
     await settle();
@@ -274,8 +265,8 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(a.got).toContainEqual({ type: "order_result", id: 10, key: KEY_ORDER, outcome: { status: "err", error: { code: "unknown", manualActionRequired: true } } });
   });
 
-  test("새로 붙은 포트에는 스위치와 서버 장부 스냅샷과 엔진 보기를 되풀이하고, 닫힌 주문은 장부에서 빠진다", async () => {
-    const r = rig({ keys: [STORED_A], switchOn: true });
+  test("새로 붙은 포트에는 서버 장부 스냅샷과 엔진 보기를 되풀이하고, 닫힌 주문은 장부에서 빠진다", async () => {
+    const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
     await r.start(a);
     await settle();
@@ -288,9 +279,9 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     const late = new FakeAppPort();
     await r.attach(new FakeControl(), late);
     expect(late.got[0]).toEqual({ type: "ready", version: ENGINE_VERSION });
+    expect(r.store.switchDrops).toBe(1);
     const lateEvents = late.got.filter((message) => message.type === "order_event");
     expect(lateEvents).toEqual([
-      { type: "order_event", event: { type: "order_switch", enabled: true } },
       { type: "order_event", event: { type: "order_ledger", ledger: r.audit.snapshot() } },
       { type: "order_event", event: { type: "order_view", key: KEY_ORDER, view: "manual" } },
     ]);
@@ -299,7 +290,6 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     const later = new FakeAppPort();
     await r.attach(new FakeControl(), later);
     expect(later.got.filter((message) => message.type === "order_event")).toEqual([
-      { type: "order_event", event: { type: "order_switch", enabled: true } },
       { type: "order_event", event: { type: "order_ledger", ledger: { version: r.audit.version, open: [], claimed: [] } } },
     ]);
   });
@@ -367,7 +357,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(decodeMarketBatch(secondPlain[1]!.buffer)).toEqual([book(2), trade(2)]);
   });
 
-  test("set_key_disabled·claimFirst·스위치·조회 명령이 워커에서 동작한다", async () => {
+  test("set_key_disabled·claimFirst·조회 명령이 워커에서 동작하고, 남은 스위치 명령은 성공만 답한다", async () => {
     const r = rig({ keys: [STORED_A] });
     const port = new FakeAppPort();
     const id = await idOf(STORED_A);
@@ -407,7 +397,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   });
 
   test("한 탭이 잠근 뒤 다른 탭이 다시 열면 먼저 있던 탭에도 키를 다시 알리고 주문을 받는다", async () => {
-    const r = rig({ keys: [STORED_A], switchOn: true });
+    const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
     const b = new FakeAppPort();
     const controlA = await r.start(a);
@@ -454,7 +444,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   test("엔진을 싣는 중에 잠기면 주문 데스크를 열지 않아 의도를 남기지 않고 연결 안 됨으로 답한다", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
-    const r = rig({ keys: [STORED_A], switchOn: true, engineGate: gate });
+    const r = rig({ keys: [STORED_A], engineGate: gate });
     const a = new FakeAppPort();
     const control = new FakeControl();
     await r.attach(control, a);
@@ -470,7 +460,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   });
 
   test("엔진이 키를 읽는 중에 잠기고 다른 탭이 바로 다시 열어도 그 탭은 키와 함께 ready를 받고 주문이 된다", async () => {
-    const r = rig({ keys: [STORED_A], switchOn: true });
+    const r = rig({ keys: [STORED_A] });
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     const readKeys = r.store.keys;
@@ -582,7 +572,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   });
 
   test("F50 잠긴 사이 서버에서 풀린 주문은 다시 열 때 재생되지 않고, 모든 탭이 더 높은 장부 스냅샷으로 푼다 (불변식 d)", async () => {
-    const r = rig({ keys: [STORED_A], switchOn: true });
+    const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
     const controlA = await r.start(a);
     await settle();
@@ -605,7 +595,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   });
 
   test("F62·F69 ready는 서버 장부 읽기를 기다리지 않는다 (불변식 e)", async () => {
-    const r = rig({ keys: [STORED_A], switchOn: true });
+    const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
     const controlA = await r.start(a);
     await settle();
@@ -623,7 +613,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   });
 
   test("F66 엔진이 키를 읽는 사이 잠기고 바로 다시 열리면 적재는 ready를 보내지 않고, 다시 연 쪽이 키와 서버 목록을 다 읽은 뒤 모두에게 보낸다", async () => {
-    const r = rig({ keys: [STORED_A], switchOn: true });
+    const r = rig({ keys: [STORED_A] });
     const readKeys = r.store.keys;
     let control!: FakeControl;
     let reopening: Promise<void> | null = null;
@@ -651,7 +641,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
   });
 
   test("F70 409 응답에 실린 스냅샷을 모든 탭에 넘기고 엔진을 맞추며, 새로 붙은 탭도 그 스냅샷을 받는다", async () => {
-    const r = rig({ keys: [STORED_A], switchOn: true });
+    const r = rig({ keys: [STORED_A] });
     const a = new FakeAppPort();
     await r.start(a);
     await settle();

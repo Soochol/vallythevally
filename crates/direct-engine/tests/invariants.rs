@@ -96,7 +96,6 @@ fn rust_repro_2_queued_orders_settle_as_unsent_on_ip_halt_disable_and_remove() {
     let mut engine = Engine::new(0);
     let now = 1_000;
     bring_live(&mut engine, now, 1);
-    engine.step(now, Input::Command(Command::SetOrderSwitch { enabled: true, signed_at_ms: now }));
 
     let mut first_call = 0;
     for i in 0..5 {
@@ -194,7 +193,6 @@ fn a_failed_token_refresh_before_expiry_keeps_the_live_socket_and_queued_orders_
     engine.step(start, Input::WsOpened { key: key_id(1) });
     engine.step(start, Input::WsFrame { key: key_id(1), text: LOGIN_OK.to_owned() });
     engine.step(start, Input::WsFrame { key: key_id(1), text: REG_OK.to_owned() });
-    engine.step(start, Input::Command(Command::SetOrderSwitch { enabled: true, signed_at_ms: start }));
     for i in 0..5 {
         engine.step(start, Input::Command(Command::PlaceOrder { key: idem(&format!("w{i}")), command: place(1, 1) }));
     }
@@ -383,7 +381,6 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
     let mut unresolved_keys: Vec<IdempotencyKey> = Vec::new();
     let mut rest_seq: u64 = 1;
     let mut query_seq: u64 = 1;
-    let mut switch_signed: i64 = now;
 
     let valid_pool = [sym("005930"), sym("000660"), sym("IDX:001"), sym("IDX:101"), sym("001")];
     let invalid_pool = [sym("BOGUS"), sym("IDX:XX"), sym("12345"), sym("IDX:0001")];
@@ -411,7 +408,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
     for step_no in 0..350 {
         let key_n = (rng.range(3) + 1) as u8;
         let mut was_tick = false;
-        let input = match rng.range(18) {
+        let input = match rng.range(17) {
             0 => Input::Command(Command::AddKey { id: key_id(key_n), key: broker_key(key_n, rng.range(2) == 0) }),
             1 => Input::Command(Command::RemoveKey { id: key_id(key_n) }),
             2 => Input::Command(Command::SetKeyDisabled { id: key_id(key_n), disabled: rng.range(2) == 0 }),
@@ -433,12 +430,6 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
             }
             9 => Input::Command(Command::WantVi { wanted: rng.range(2) == 0 }),
             10 => {
-                if rng.range(4) != 0 {
-                    switch_signed += 10;
-                }
-                Input::Command(Command::SetOrderSwitch { enabled: rng.range(3) != 0, signed_at_ms: switch_signed })
-            }
-            11 => {
                 let key = if !order_keys.is_empty() && rng.range(5) == 0 {
                     order_keys[rng.range(order_keys.len())].clone()
                 } else {
@@ -460,7 +451,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                 *oracle.expected_results.entry(key.clone()).or_default() += 1;
                 Input::Command(Command::PlaceOrder { key, command })
             }
-            12 => {
+            11 => {
                 let req = query_seq;
                 query_seq += 1;
                 let query = match rng.range(3) {
@@ -470,7 +461,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                 };
                 Input::Command(Command::QueryAccount { request: req, target: BrokerAccountRef { broker: Broker::Kiwoom, broker_account: account(key_n) }, query })
             }
-            13 => {
+            12 => {
                 let req = rest_seq;
                 rest_seq += 1;
                 let api = match rng.range(3) {
@@ -480,7 +471,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                 };
                 Input::Command(Command::CallRest { request: req, key: key_id(key_n), api_id: api.to_owned(), body: "{}".to_owned(), continue_key: None })
             }
-            14 => {
+            13 => {
                 if !live_http.is_empty() && rng.range(5) != 0 {
                     let idx = rng.range(live_http.len());
                     let call_id = *live_http.keys().nth(idx).unwrap();
@@ -523,7 +514,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                     Input::Tick
                 }
             }
-            15 => match rng.range(4) {
+            14 => match rng.range(4) {
                 0 => Input::WsOpened { key: key_id(key_n) },
                 1 => Input::WsClosed { key: key_id(key_n) },
                 2 => {
@@ -542,7 +533,7 @@ fn run_fuzz_seed(seed: u64, policy: Policy) {
                     Input::WsFrame { key: key_id(key_n), text: notice }
                 }
             },
-            16 => match rng.range(3) {
+            15 => match rng.range(3) {
                 0 if !unresolved_keys.is_empty() => {
                     let key = unresolved_keys[rng.range(unresolved_keys.len())].clone();
                     Input::Command(Command::ResolveOrder { key, order_no: None })
@@ -640,7 +631,6 @@ fn kis_keys_hold_invariants_i1_to_i3_across_capability_toggles_rate_limits_and_r
     let authed = engine.step(now, Input::Http { id: token_id, result: answer(r#"{"access_token":"KIS-T","expires_in":86400}"#) });
     let appr_id = http_calls(&authed)[0].id;
     engine.step(now, Input::Http { id: appr_id, result: answer(r#"{"approval_key":"KIS-A"}"#) });
-    engine.step(now, Input::Command(Command::SetOrderSwitch { enabled: true, signed_at_ms: now }));
 
     let mut expected = std::collections::HashMap::<IdempotencyKey, usize>::new();
     let mut seen = std::collections::HashMap::<IdempotencyKey, usize>::new();
