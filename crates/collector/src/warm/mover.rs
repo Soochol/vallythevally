@@ -37,10 +37,7 @@ impl WarmRoot {
         if !path.is_absolute() {
             return Err(refused(format!("보관 뿌리는 절대 경로여야 합니다: {}", path.display())));
         }
-        let mark = path.join(WARM_ROOT_MARK_FILE_NAME);
-        if !fs::metadata(&mark).is_ok_and(|metadata| metadata.is_file()) {
-            return Err(refused(format!("표식 파일 {}이 없어 옮기지 않습니다. 디스크가 마운트됐는지 봅니다", mark.display())));
-        }
+        require_mark(path)?;
         let path = fs::canonicalize(path)?;
         if is_cache_root(&path) {
             return Err(refused(format!("{}는 R2 캐시입니다. 파일이 지워지는 곳으로는 옮기지 않습니다", path.display())));
@@ -185,6 +182,7 @@ fn announce(data_dir: &Path, root: &WarmRoot) -> io::Result<()> {
         return Err(refused(format!("데이터 폴더가 R2 캐시 {}를 쓰고 있어 보관 뿌리로 바꾸지 않습니다", cache.display())));
     }
     if let Some(previous) = warm_root(data_dir).filter(|previous| *previous != root.path) {
+        require_mark(&previous)?;
         let held = days_in(&root.path)?;
         let local = days_in(data_dir)?;
         let stranded = days_in(&previous)?.into_iter().filter(|day| !held.contains(day) && !local.contains(day)).count();
@@ -201,6 +199,14 @@ fn announce(data_dir: &Path, root: &WarmRoot) -> io::Result<()> {
         return Ok(());
     }
     write_atomically(&path, &bytes)
+}
+
+fn require_mark(root: &Path) -> io::Result<()> {
+    let mark = root.join(WARM_ROOT_MARK_FILE_NAME);
+    if fs::metadata(&mark).is_ok_and(|metadata| metadata.is_file()) {
+        return Ok(());
+    }
+    Err(refused(format!("표식 파일 {}이 없어 옮기지 않습니다. 디스크가 마운트됐는지 봅니다", mark.display())))
 }
 
 fn require_matching(day_dir: &Path, date: u32) -> io::Result<()> {

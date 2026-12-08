@@ -10,7 +10,8 @@ use server::collected_store::manifest::{DayManifest, Difference, MANIFEST_FILE_N
 use super::check::VERIFY_FILE_NAME;
 use super::complete::read_verified_complete_json;
 use super::store_dir;
-use crate::fs_util::write_atomically;
+use crate::fs_util::write_atomically_in_existing_folder;
+use crate::warm::hold_day_placement;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManifestOutcome {
@@ -30,19 +31,27 @@ struct VerifiedFile {
 }
 
 pub fn write_manifest(day_dir: &Path, date: u32) -> io::Result<()> {
-    write_atomically(&day_dir.join(MANIFEST_FILE_NAME), &DayManifest::of_folder(day_dir, date)?.to_bytes())
+    write_atomically_in_existing_folder(&day_dir.join(MANIFEST_FILE_NAME), &DayManifest::of_folder(day_dir, date)?.to_bytes())
 }
 
 pub fn require_sealed(data_dir: &Path, date: u32) -> io::Result<()> {
     read_verified_complete_json::<IgnoredAny>(data_dir, date).map(|_| ())
 }
 
-pub fn fill_manifest(data_dir: &Path, date: u32) -> io::Result<ManifestOutcome> {
+fn has_manifest(data_dir: &Path, date: u32) -> io::Result<bool> {
     require_sealed(data_dir, date)?;
-    let day_dir = store_dir(data_dir, date);
-    if day_dir.join(MANIFEST_FILE_NAME).try_exists()? {
+    store_dir(data_dir, date).join(MANIFEST_FILE_NAME).try_exists()
+}
+
+pub fn fill_manifest(data_dir: &Path, date: u32) -> io::Result<ManifestOutcome> {
+    if has_manifest(data_dir, date)? {
         return Ok(ManifestOutcome::Present);
     }
+    let _placement = hold_day_placement(data_dir)?;
+    if has_manifest(data_dir, date)? {
+        return Ok(ManifestOutcome::Present);
+    }
+    let day_dir = store_dir(data_dir, date);
     require_verified_sizes(&day_dir)?;
     write_manifest(&day_dir, date)?;
     Ok(ManifestOutcome::Written)

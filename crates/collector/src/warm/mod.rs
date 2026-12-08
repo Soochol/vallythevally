@@ -124,7 +124,7 @@ fn run_move(raw_arguments: &[String]) -> ExitCode {
     }
 }
 
-fn hold_day_placement(data_dir: &Path) -> std::io::Result<ArchiveLock> {
+pub(crate) fn hold_day_placement(data_dir: &Path) -> std::io::Result<ArchiveLock> {
     ArchiveLock::acquire(&data_dir.join("store").join(PLACEMENT_LOCK_FOLDER))
 }
 
@@ -154,6 +154,10 @@ fn run_upload(raw_arguments: &[String]) -> ExitCode {
     };
     let Some(bucket) = bucket else {
         println!("warm: R2 설정({R2_CONFIG_VARIABLE})이 없어 아무것도 올리지 않습니다");
+        let data_dir = arguments.data_dir();
+        if upload::receipt_folder(&data_dir).is_dir() {
+            notify(&data_dir, &BTreeSet::new(), |_| false);
+        }
         return ExitCode::SUCCESS;
     };
     let outcome = tokio::runtime::Builder::new_current_thread()

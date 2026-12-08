@@ -1,8 +1,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::Duration;
 
 use collector::finalize::{check_manifest, fill_manifest, raw_days_without_complete, store_dir};
+use collector::fs_util::ArchiveLock;
 use collector::warm::{MoveReport, WARM_DIR_VARIABLE, move_sealed_days};
 use serde_json::json;
 use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, day_dir, pointer_path, warm_root};
@@ -288,6 +290,56 @@ fn a_new_warm_root_is_refused_while_the_old_one_alone_holds_days() {
     copy_tree(&roots.archived(OLD), &store_dir(other.path(), OLD));
     assert!(move_sealed_days(roots.data.path(), other.path(), 1).is_ok());
     assert_eq!(warm_root(roots.data.path()), Some(fs::canonicalize(other.path()).unwrap()));
+}
+
+#[test]
+fn an_unmounted_old_warm_root_is_not_taken_for_an_empty_one() {
+    let roots = Roots::with_days(&[OLD, NEW]);
+    roots.run(1);
+    let announced = warm_root(roots.data.path());
+    let unmounted = tempdir().unwrap();
+    for name in [WARM_ROOT_MARK_FILE_NAME, "store"] {
+        fs::rename(roots.warm.path().join(name), unmounted.path().join(name)).unwrap();
+    }
+    let other = tempdir().unwrap();
+    fs::write(other.path().join(WARM_ROOT_MARK_FILE_NAME), "").unwrap();
+
+    assert!(move_sealed_days(roots.data.path(), other.path(), 1).is_err());
+    assert_eq!(warm_root(roots.data.path()), announced);
+
+    for name in [WARM_ROOT_MARK_FILE_NAME, "store"] {
+        fs::rename(unmounted.path().join(name), roots.warm.path().join(name)).unwrap();
+    }
+    assert_eq!(day_dir(roots.data.path(), &OLD.to_string()), fs::canonicalize(roots.archived(OLD)).unwrap());
+}
+
+#[test]
+fn a_local_folder_without_its_seal_does_not_hide_the_moved_day() {
+    let roots = Roots::with_days(&[OLD, NEW]);
+    roots.run(1);
+    fs::create_dir_all(roots.local(OLD)).unwrap();
+    fs::write(roots.local(OLD).join("manifest.json"), "{}").unwrap();
+
+    assert_eq!(day_dir(roots.data.path(), &OLD.to_string()), fs::canonicalize(roots.archived(OLD)).unwrap());
+}
+
+#[test]
+fn a_manifest_is_not_written_while_the_day_is_being_placed_elsewhere() {
+    let roots = Roots::with_days(&[OLD]);
+    let day = roots.local(OLD);
+    fs::remove_file(day.join("manifest.json")).unwrap();
+    let placement = ArchiveLock::acquire(&roots.data.path().join("store").join("placement")).unwrap();
+    let data = roots.data.path().to_path_buf();
+
+    let filling = std::thread::spawn(move || fill_manifest(&data, OLD));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!day.join("manifest.json").exists());
+    assert!(!filling.is_finished());
+    fs::remove_dir_all(&day).unwrap();
+    drop(placement);
+
+    assert!(filling.join().unwrap().is_err());
+    assert!(!day.exists());
 }
 
 #[test]

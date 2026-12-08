@@ -10,6 +10,7 @@ pub const WARM_ROOT_MARK_FILE_NAME: &str = ".vally-warm-root";
 pub const WARM_POINTER_FILE_NAME: &str = "warm.json";
 const WARM_POINTER_FORMAT_VERSION: u32 = 1;
 const STORE_FOLDER: &str = "store";
+const SEAL_FILE_NAME: &str = "complete.json";
 
 #[derive(Serialize, Deserialize)]
 struct WarmPointer {
@@ -49,7 +50,7 @@ pub fn warm_root(data_dir: &Path) -> Option<PathBuf> {
 
 pub fn day_dir(data_dir: &Path, date: &str) -> PathBuf {
     let local = data_dir.join(STORE_FOLDER).join(date);
-    if local.is_dir() {
+    if local.join(SEAL_FILE_NAME).is_file() {
         return local;
     }
     match warm_root(data_dir).map(|root| root.join(STORE_FOLDER).join(date)) {
