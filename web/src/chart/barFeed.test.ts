@@ -570,6 +570,16 @@ describe("BarFeed fillOlder", () => {
     expect(events.at(-1)).toBe(`prepend ${MAX_FILL_PAGES}`);
   });
 
+  test("같은 커서로 빈 쪽이 오면 이어 묻지 않고 멈춘다", async () => {
+    const { feed, calls, events, flush, history } = await opened();
+    feed.fillOlder(1500);
+    calls[1]!.resolve(page([], 10_000));
+    await flush();
+    expect(calls).toHaveLength(2);
+    expect(events.at(-1)).toBe("prepend 0");
+    expect(history()?.nextBefore).toBe(10_000);
+  });
+
   test("중간에 실패하면 모은 것을 붙이고 실패를 알린 뒤 다시 시도 전까지 받지 않는다", async () => {
     const { feed, calls, events, flush } = await opened();
     feed.fillOlder(1500);

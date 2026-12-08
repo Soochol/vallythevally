@@ -247,10 +247,12 @@ export class BarFeed {
     this.fetchPage({ ...key, before: fill.nextBefore, limit }, this.abort.signal).then(
       (page) => {
         if (this.fill !== fill || !this.history) return;
-        fill.bars = barsBefore(page.bars, fill.bars[0] ?? this.history.bars[0] ?? this.history.current).concat(fill.bars);
+        const older = barsBefore(page.bars, fill.bars[0] ?? this.history.bars[0] ?? this.history.current);
+        const stalled = older.length === 0 && page.nextBefore === fill.nextBefore;
+        fill.bars = older.concat(fill.bars);
         fill.pages++;
         if (page.nextBefore !== null) fill.nextBefore = page.nextBefore;
-        if (page.nextBefore === null || fill.pages >= MAX_FILL_PAGES || fill.bars.length >= fill.wanted) {
+        if (stalled || page.nextBefore === null || fill.pages >= MAX_FILL_PAGES || fill.bars.length >= fill.wanted) {
           this.dropFill();
           this.deliver(fill, page.nextBefore, false);
           this.settleOlder();
