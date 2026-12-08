@@ -6,9 +6,9 @@ mod history;
 mod ma;
 mod shares;
 
-use std::sync::Arc;
-
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::response::Json;
@@ -21,13 +21,45 @@ use ts_rs::TS;
 use crate::api::{self, KstDate, UnixSeconds};
 use crate::http::{ApiFailure, AppState};
 use ma::MaCache;
-pub use collect::{EtfBook, start as start_collection};
+pub use collect::{
+    AFTER_CLOSE_COLLECT_AT, CALL_SPACING as PDF_CALL_SPACING, COLLECT_AT, DEFAULT_NAVER_BASE_URL, EtfBook, NaverClient, PdfCollectHost, PdfSchedule, PdfSource, StandalonePdfHost,
+    collect_day as collect_pdf_day, run_loop as run_pdf_loop, start as start_collection,
+};
 pub use catalog::{Catalog, Fund, Holding, Loaded, MAX_WEIGHT_SUM_BPS, Rejection};
 pub use shares::{
-    EtfFlowDirection, EtfFlowRankRow, EtfFlowRanking, EtfFlowScope, EtfFlowSort, EtfFlowSummary,
-    EtfSharesBook, EtfSharesLatest, EtfSharesPoint, EtfSharesSeries, EtfSharesState, EtfSharesStatus,
+    CALL_SPACING as SHARES_CALL_SPACING, DEFAULT_BACKFILL_DAYS, DEFAULT_KRX_BASE_URL, EtfFlowDirection, EtfFlowRankRow, EtfFlowRanking, EtfFlowScope, EtfFlowSort, EtfFlowSummary,
+    EtfSharesBook, EtfSharesLatest, EtfSharesPoint, EtfSharesSeries, EtfSharesState, EtfSharesStatus, FetchError as SharesFetchError, KrxClient, MAX_BACKFILL_DAYS, SharesCollectHost,
+    SharesSchedule, SharesSource, StandaloneSharesHost, StoredSharesRow, run_loop as run_shares_loop,
     start as start_shares_collection,
 };
+
+const FOLDER_READ_POLL_SECS: i64 = 30 * 60;
+
+pub fn start_folder_reader(state: Arc<AppState>, pdf_dir: PathBuf, shares_dir: PathBuf) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        loop {
+            state.etf.read_folders(Some(&pdf_dir), Some(&shares_dir)).await;
+            let next = state.clock.now().plus_secs(FOLDER_READ_POLL_SECS);
+            state.clock.sleep_until(next).await;
+        }
+    })
+}
+
+pub fn start_from_config(state: Arc<AppState>, config: &crate::config::Config) {
+    if config.etf_collect {
+        start_collection(state.clone(), config.etf_pdf_dir.clone(), config.naver_base_url.clone());
+        start_shares_collection(
+            state,
+            config.etf_shares_dir.clone(),
+            config.krx_base_url.clone(),
+            config.krx_api_key.clone(),
+            config.etf_shares_backfill_days,
+        );
+    } else {
+        tracing::info!("VALLY_ETF_COLLECT=off로 ETF 수집을 끄고 폴더만 읽습니다");
+        start_folder_reader(state, config.etf_pdf_dir.clone(), config.etf_shares_dir.clone());
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -506,4 +538,133 @@ async fn fund_shares<H: EtfHost>(
         .series(&catalog, stock, days)
         .map(Json)
         .ok_or_else(|| ApiFailure::new(api::ApiErrorCode::NotFound, format!("상장좌수 자료가 없는 ETF입니다: {code}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use axum::extract::State as AxumState;
+    use axum::http::StatusCode;
+    use domain::{KstDate, Market, SymbolInfo, SymbolKind};
+    use futures::future::BoxFuture;
+
+    use super::*;
+    use crate::app::{ApplicationInputs, application};
+    use crate::clock::{Clock, kst};
+    use crate::config::Config;
+    use crate::db::AppDb;
+    use crate::kiwoom::auth::KiwoomAuth;
+    use crate::kiwoom::rest::KiwoomRest;
+    use crate::kiwoom::stream::KiwoomStream;
+    use crate::kiwoom::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+    use crate::screener::store::Store;
+    use crate::symbols::{Directory, SymbolDirectory};
+
+    struct RejectTransport;
+
+    impl Transport for RejectTransport {
+        fn send(&self, _req: HttpRequest) -> BoxFuture<'static, Result<HttpResponse, TransportError>> {
+            Box::pin(async { Err(TransportError::refused()) })
+        }
+    }
+
+    async fn count_hit(AxumState(counter): AxumState<Arc<AtomicUsize>>) -> StatusCode {
+        counter.fetch_add(1, Ordering::SeqCst);
+        StatusCode::OK
+    }
+
+    #[tokio::test]
+    async fn etf_collect_off_makes_zero_external_calls_and_reads_existing_folders_ignoring_temp_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pdf_dir = tmp.path().join("etf-pdf");
+        let shares_dir = tmp.path().join("etf-shares");
+        let day_pdf_dir = pdf_dir.join("pdf/20261119");
+        let days_shares_dir = shares_dir.join("days");
+        std::fs::create_dir_all(&day_pdf_dir).unwrap();
+        std::fs::create_dir_all(&days_shares_dir).unwrap();
+
+        std::fs::write(
+            day_pdf_dir.join("091160.json"),
+            r#"{"schemaVersion":1,"code":"091160","asOf":"2026-11-19","holdings":[{"code":"005930","name":"삼성전자","cuQuantity":100.0,"weightBps":6000}]}"#,
+        )
+        .unwrap();
+        std::fs::write(day_pdf_dir.join(".091160.json.tmp-99999"), "{not valid json").unwrap();
+        std::fs::write(
+            days_shares_dir.join("20261119.json"),
+            r#"{"schemaVersion":1,"date":"2026-11-19","rows":[{"code":"091160","name":"KODEX 반도체","listedShares":1000000,"aumWon":40000000000,"marketCapWon":40020000000,"nav":40000.0,"closePrice":40020,"tradingValueWon":5000000000}]}"#,
+        )
+        .unwrap();
+        std::fs::write(days_shares_dir.join(".20261119.json.tmp-99999"), "{not valid json").unwrap();
+
+        let hits = Arc::new(AtomicUsize::new(0));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new()
+            .route("/api/domestic/detail/{code}/ETFComponent", get(count_hit))
+            .route("/svc/apis/etp/etf_bydd_trd", get(count_hit))
+            .with_state(hits.clone());
+        let server_task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let clock = Clock::frozen(kst(KstDate::new(2026, 11, 20).unwrap(), 20, 0, 0));
+        let symbols = Arc::new(SymbolDirectory::default());
+        symbols.replace(Directory::build(vec![SymbolInfo {
+            symbol: Symbol::Stock(StockCode::parse("091160").unwrap()),
+            name: "KODEX 반도체".into(),
+            kind: SymbolKind::Etf,
+            market: Market::Kospi,
+            nxt_enabled: false,
+        }]));
+        let db = AppDb::open(&tmp.path().join("vally.db")).await.unwrap();
+        let screener_store = Store::pending_read_only(tmp.path().join("screener.duckdb"), 1);
+        let rest = KiwoomRest::new(Arc::new(RejectTransport), KiwoomAuth::keyless(None), clock.clone());
+        let state = application(ApplicationInputs {
+            rest,
+            clock,
+            symbols,
+            db,
+            screener_store,
+            stream: (KiwoomStream::detached().0, tokio::sync::mpsc::channel(1).1),
+            static_dir: tmp.path().to_path_buf(),
+            screener_update_on_connect: false,
+        });
+
+        let mut vars = BTreeMap::new();
+        vars.insert("VALLY_LOCK_PATH".into(), tmp.path().join("server.lock").to_string_lossy().into_owned());
+        vars.insert("VALLY_TOKEN_PATH".into(), tmp.path().join("token.json").to_string_lossy().into_owned());
+        vars.insert("VALLY_KIWOOM_KEY_PATH".into(), tmp.path().join("keys.json").to_string_lossy().into_owned());
+        vars.insert("VALLY_ACCOUNT_STATE_PATH".into(), tmp.path().join("account.json").to_string_lossy().into_owned());
+        vars.insert("VALLY_ETF_COLLECT".into(), "off".into());
+        vars.insert("VALLY_ETF_PDF_DIR".into(), pdf_dir.to_string_lossy().into_owned());
+        vars.insert("VALLY_ETF_SHARES_DIR".into(), shares_dir.to_string_lossy().into_owned());
+        vars.insert("VALLY_NAVER_BASE_URL".into(), base_url.clone());
+        vars.insert("VALLY_KRX_BASE_URL".into(), base_url);
+        vars.insert("VALLY_KRX_API_KEY".into(), "synthetic-test-key".into());
+        let (config, warnings) = Config::from_values(vars).unwrap();
+        assert!(warnings.is_empty());
+        assert!(!config.etf_collect);
+
+        start_from_config(state.clone(), &config);
+
+        for _ in 0..50 {
+            if state.etf.catalog().fund(StockCode::parse("091160").unwrap()).is_some_and(|f| f.status.source == EtfDataSource::Collected)
+                && state.etf.shares().status().collected_days == 1
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+
+        let fund = state.etf.catalog().fund(StockCode::parse("091160").unwrap()).unwrap().clone();
+        assert_eq!(fund.status.source, EtfDataSource::Collected);
+        assert_eq!(fund.status.holdings_as_of.0, KstDate::new(2026, 11, 19).unwrap());
+        assert_eq!(state.etf.shares().status().collected_days, 1);
+        assert_eq!(state.etf.shares().status().state, EtfSharesState::Ready);
+        assert_eq!(hits.load(Ordering::SeqCst), 0);
+
+        server_task.abort();
+    }
 }

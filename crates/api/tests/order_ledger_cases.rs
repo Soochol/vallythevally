@@ -1,6 +1,6 @@
 mod common;
 
-use api::store::{AccountSlot, NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
+use api::store::{IdentityEntry, NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, TermsVersion};
 use contract::audit::{OrderAuditOrigin, OrderAuditResult};
 use common::TestStore;
 use contract::gateway::{IdempotencyKey, OrderCommand};
@@ -71,9 +71,10 @@ fn read_value(read: &OrderLedgerRead) -> Value {
 async fn walk_the_case_table(open: impl AsyncFn() -> TestStore) {
     let table: Table = serde_json::from_str(TABLE).unwrap();
     assert!(table.cases.len() >= 23);
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
     for case in &table.cases {
         let store = open().await;
-        let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "ledger", 0, 1).await.unwrap() else { panic!("새 계정이어야 한다") };
+        let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "ledger", 0, 1, &terms).await.unwrap() else { panic!("새 계정이어야 한다") };
         for (index, step) in case.steps.iter().enumerate() {
             let place = format!("{} / 단계 {}", case.name, index + 1);
             match step {

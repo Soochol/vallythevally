@@ -127,7 +127,7 @@ impl SqliteStore {
     }
 
     pub async fn documents_of_kind(&self, kind: DocumentKind) -> Result<Vec<(AccountId, StoredDocument)>, sqlx::Error> {
-        let query = format!("SELECT account_id, {DOCUMENT_COLUMNS} FROM documents WHERE kind = $1 AND NOT deleted ORDER BY account_id, id");
+        let query = format!("SELECT account_id, {DOCUMENT_COLUMNS} FROM documents WHERE kind = $1 AND NOT deleted AND NOT EXISTS (SELECT 1 FROM account_closures WHERE account_id = documents.account_id) ORDER BY account_id, id");
         let rows = sqlx::query(sqlx::AssertSqlSafe(query)).bind(kind.wire_name()).fetch_all(&self.readers).await?;
         Ok(rows
             .iter()

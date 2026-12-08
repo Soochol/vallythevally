@@ -44,14 +44,15 @@ pub(super) fn block_view(reason: BlockReason) -> BlockView {
 impl Engine {
     pub(super) fn show_keys(&mut self, out: &mut Vec<Output>) {
         for (&id, entry) in &mut self.keys {
-            let state = self.pool.key_state(&id);
             let view = match &entry.phase {
                 KeyPhase::Authed { .. } => KeyView::Ready,
                 KeyPhase::Issuing { .. } | KeyPhase::Backoff { .. } => KeyView::Issuing,
-                KeyPhase::Parked(reason) => match (reason, state) {
-                    (ParkReason::Disabled, _) | (_, Some(KeyState::Disabled)) => KeyView::Disabled,
-                    (_, Some(KeyState::Blocked { reason, since_ms })) => KeyView::Blocked { reason: block_view(reason), since_ms },
-                    (ParkReason::TokenRejected | ParkReason::TokenLost | ParkReason::InUseElsewhere | ParkReason::IpRegistrationNeeded | ParkReason::Idle, _) => KeyView::Waiting,
+                KeyPhase::Parked(ParkReason::Unsupported) => KeyView::Unsupported,
+                KeyPhase::Parked(ParkReason::Disabled) => KeyView::Disabled,
+                KeyPhase::Parked(ParkReason::TokenRejected | ParkReason::TokenLost | ParkReason::InUseElsewhere | ParkReason::IpRegistrationNeeded | ParkReason::Idle) => match self.states.state(id) {
+                    Some(KeyState::Disabled) => KeyView::Disabled,
+                    Some(KeyState::Blocked { reason, since_ms }) => KeyView::Blocked { reason: block_view(reason), since_ms },
+                    Some(KeyState::Active) | None => KeyView::Waiting,
                 },
             };
             if entry.shown != Some(view) {

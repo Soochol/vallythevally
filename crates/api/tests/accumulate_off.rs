@@ -197,6 +197,32 @@ async fn without_a_gateway_the_remaining_leases_still_end() {
 }
 
 #[tokio::test]
+async fn an_account_with_a_legacy_cell_deletes_lease_and_account_without_gateway_503() {
+    let harness = Harness::start().await;
+    let device = Device::new();
+    let mut browser = leased_with_a_gateway_actor(&harness, &device).await;
+    let view: contract::session::SessionView = browser.get(&format!("{}/v1/session", harness.base)).await.json().await.unwrap();
+    assert!(harness.store.assigned_cell(view.account).await.unwrap().is_some());
+
+    let leftover = [
+        ("TIKK_API_SHARED_DIR", "/srv/shared"),
+        ("TIKK_API_INTERNAL_TOKEN", "internal-token-internal-token-0123456789"),
+        ("TIKK_API_GATEWAY_INTERNAL_URL", "http://127.0.0.1:1"),
+    ];
+    let switched_on = settings_with(&[&leftover[..], &[("TIKK_API_GATEWAY", "on")]].concat()).unwrap();
+    let on_base = harness.second_instance_through(api::accumulate::gateway_from_settings(&switched_on).unwrap(), |config| config.gateway_tickets = switched_on.config.gateway_tickets).await;
+    let mut on_browser = browser.on(on_base);
+    assert_eq!(on_browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 503);
+    assert_eq!(on_browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 503);
+
+    let unset = settings_with(&leftover).unwrap();
+    let unset_base = harness.second_instance_through(api::accumulate::gateway_from_settings(&unset).unwrap(), |config| config.gateway_tickets = unset.config.gateway_tickets).await;
+    let mut unset_browser = browser.on(unset_base);
+    assert_eq!(unset_browser.send(Method::DELETE, "/v1/accumulate/lease", "{}").await.status(), 204);
+    assert_eq!(unset_browser.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+}
+
+#[tokio::test]
 async fn with_scheduled_runs_on_the_scheduler_still_runs_a_leased_rule() {
     let gateway = Arc::new(Gateway::default());
     let harness = Harness::start().await;

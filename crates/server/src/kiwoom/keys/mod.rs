@@ -150,12 +150,17 @@ impl KeyRing {
     }
 
     fn apply_ip_halt(&self) -> bool {
+        self.apply_ip_halt_reading(Entry::halt)
+    }
+
+    fn apply_ip_halt_reading(&self, read_halt: impl FnMut(&Entry) -> Option<Halt>) -> bool {
         let now = self.factory.as_ref().map_or(0, |factory| factory.clock.now().unix());
         let (spread, released, mut changed) = {
             let mut inner = self.lock();
-            let still_spread: Vec<KeyId> = inner.ip_spread.iter().filter(|id| inner.entries.iter().any(|entry| entry.id == **id && entry.halt().is_some_and(|halt| halt.is_8050()))).cloned().collect();
+            let halts: Vec<Option<Halt>> = inner.entries.iter().map(read_halt).collect();
+            let still_spread: Vec<KeyId> = inner.ip_spread.iter().filter(|id| inner.entries.iter().zip(&halts).any(|(entry, halt)| entry.id == **id && halt.as_ref().is_some_and(Halt::is_8050))).cloned().collect();
             inner.ip_spread = still_spread;
-            let source = inner.entries.iter().filter(|entry| !entry.disabled && !inner.ip_spread.contains(&entry.id)).find_map(|entry| entry.halt().filter(Halt::is_8050));
+            let source = inner.entries.iter().zip(&halts).filter(|(entry, _)| !entry.disabled && !inner.ip_spread.contains(&entry.id)).find_map(|(_, halt)| halt.clone().filter(Halt::is_8050));
             match source {
                 None => {
                     let released: Vec<Lane> = inner.entries.iter().filter(|entry| inner.ip_spread.contains(&entry.id)).filter_map(|entry| entry.kiwoom_lane().cloned()).collect();
@@ -168,7 +173,7 @@ impl KeyRing {
                     if started {
                         inner.ip_halt = Some(now);
                     }
-                    let targets: Vec<(KeyId, Lane)> = inner.entries.iter().filter(|entry| !entry.disabled && entry.halt().is_none()).filter_map(|entry| entry.kiwoom_lane().map(|lane| (entry.id.clone(), lane.clone()))).collect();
+                    let targets: Vec<(KeyId, Lane)> = inner.entries.iter().zip(&halts).filter(|(entry, halt)| !entry.disabled && halt.is_none()).filter_map(|(entry, _)| entry.kiwoom_lane().map(|lane| (entry.id.clone(), lane.clone()))).collect();
                     inner.ip_spread.extend(targets.iter().map(|(id, _)| id.clone()));
                     let lanes: Vec<Lane> = targets.into_iter().map(|(_, lane)| lane).collect();
                     (Some((halt, lanes)), Vec::new(), started)

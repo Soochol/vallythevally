@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
-import { BROKER_PROFILE } from "../../api/generated/brokerProfiles";
 import type { OrdersAccount } from "../../api/generated/OrdersAccount";
 import { readDirectEnabled } from "../../feed/direct/config";
 import { gatewayRuntime } from "../../gateway/start";
+import { isBrokerAppOnlyHere, isDesktopApp } from "../../shell";
 import { useAccountStore } from "../../stores/account";
 import { accountSignatureOf, useKeyPresenceStore } from "../../stores/keyPresence";
 import { DialogFrame } from "../dialog/DialogParts";
@@ -30,7 +30,7 @@ function saveSeen(seen: ReadonlySet<string>): void {
   }
 }
 
-const isAppOnly = (account: OrdersAccount): boolean => BROKER_PROFILE[account.broker].placement.web === "app_only";
+const isAppOnly = (account: OrdersAccount): boolean => isBrokerAppOnlyHere(account.broker);
 
 async function appOnlyAccounts(): Promise<readonly OrdersAccount[]> {
   const status = await gatewayRuntime()?.orders.status();
@@ -99,6 +99,6 @@ function SunsetDialog() {
 
 export function SunsetNotice() {
   const signedIn = useAccountStore((state) => state.status?.state === "signed_in");
-  if (!readDirectEnabled() || !signedIn) return null;
+  if (!readDirectEnabled() || !signedIn || isDesktopApp()) return null;
   return <SunsetDialog />;
 }

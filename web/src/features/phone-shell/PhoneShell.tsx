@@ -4,6 +4,7 @@ import { type PhoneShellTab, useSelectionStore } from "../../stores/selection";
 import { useUiStore } from "../../stores/ui";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { isContentPage, type PageId } from "../page-rail/pages";
+import { PageStage } from "../page-rail/PageStage";
 import { PhoneSaveBand } from "../status/SaveStatus";
 import { WindowVisibleProvider } from "../workspace/windowVisibility";
 import { registerPhoneSurface } from "../surface/surfacePort";
@@ -20,9 +21,6 @@ import {
 import { buildPhoneUrl, parsePhoneRoute, PHONE_TAB_META, PHONE_TABS, type PhoneScreenName, tabForContentPage } from "./routes";
 import { PhoneLiveProvider, usePhoneVisibility } from "./usePhoneVisibility";
 
-const LazyPageStage = lazy(() =>
-  import("../page-rail/PageStage").then((module) => ({ default: module.PageStage })),
-);
 const LazyPhoneScreener = lazy(() =>
   import("../screener/PhoneScreener").then((module) => ({ default: module.PhoneScreener })),
 );
@@ -353,9 +351,7 @@ export function PhoneShell({
 
         {shownPage && (
           <div data-phone-pane={`page-${shownPage}`} className="phone-shell-pane">
-            <Suspense fallback={<Skeleton shape="card" rows={4} />}>
-              <LazyPageStage page={shownPage} />
-            </Suspense>
+            <PageStage page={shownPage} fallback={<Skeleton shape="card" rows={4} />} />
           </div>
         )}
       </div>

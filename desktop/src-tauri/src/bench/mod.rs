@@ -37,7 +37,8 @@ pub fn run(request: Request, context: Context) {
         .invoke_handler(tauri::generate_handler![stream::bench_stream])
         .setup(move |app| {
             app.add_capability(CAPABILITY)?;
-            let window = app.get_webview_window(MAIN_WINDOW).ok_or("측정 창이 없습니다")?;
+            let config = app.config().app.windows.iter().find(|window| window.label == MAIN_WINDOW).cloned().ok_or("측정 창 설정이 없습니다")?;
+            let window = tauri::WebviewWindowBuilder::from_config(app, &config)?.build()?;
             window.navigate(url.parse()?)?;
             Ok(())
         })

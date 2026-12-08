@@ -1,23 +1,33 @@
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::header::{AUTHORIZATION, ETAG, IF_NONE_MATCH};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use contract::documents::{DocumentConflict, DocumentKind, DocumentWrite, SINGLETON_DOCUMENT_ID, StoredDocument};
 use contract::heatmap_catalog::{CatalogConflict, CatalogTheme, HeatmapCatalog, HeatmapCatalogPublish, MAX_CATALOG_BODY_BYTES, MAX_CATALOG_NOTE_CHARS};
+use contract::ticket::AccountId;
 
 use crate::app::{AppState, Shared, parse_body};
+use crate::documents::{DOCUMENT_BODY_LIMIT, Mutation};
 use crate::error::ApiError;
-use crate::store::{CatalogPublishOutcome, CatalogPublisher};
+use crate::store::{CatalogPublishOutcome, CatalogPublisher, DocumentOutcome};
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
+    let workspace = Router::new()
+        .route("/internal/v1/heatmap/workspace", get(read_workspace).put(write_workspace))
+        .layer(DefaultBodyLimit::max(DOCUMENT_BODY_LIMIT));
     Router::new()
         .route("/v1/heatmap/catalog", get(read_public).put(publish_public))
         .route("/internal/v1/heatmap/catalog", get(read_internal).put(publish_internal))
         .layer(DefaultBodyLimit::max(MAX_CATALOG_BODY_BYTES))
+        .route("/internal/v1/symbols", get(search_symbols))
+        .route("/internal/v1/symbols/{code}", get(read_symbol))
+        .merge(workspace)
 }
 
 fn etag_text(version: i64) -> String {
@@ -115,4 +125,67 @@ async fn read_internal(State(state): Shared, headers: HeaderMap) -> Result<Respo
 async fn publish_internal(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
     require_catalog_token(&state, &headers)?;
     publish(&state, &body, CatalogPublisher::Cli).await
+}
+
+fn workspace_account(state: &AppState, headers: &HeaderMap) -> Result<AccountId, ApiError> {
+    require_catalog_token(state, headers)?;
+    state.operator_config().catalog_workspace.ok_or_else(ApiError::not_found)
+}
+
+async fn read_workspace(State(state): Shared, headers: HeaderMap) -> Result<Json<StoredDocument>, ApiError> {
+    let account = workspace_account(&state, &headers)?;
+    state.store.document(account, DocumentKind::HeatmapThemes, SINGLETON_DOCUMENT_ID).await?.map(Json).ok_or_else(ApiError::document_not_found)
+}
+
+async fn write_workspace(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
+    let account = workspace_account(&state, &headers)?;
+    let request: DocumentWrite = parse_body(&body)?;
+    let themes: server::api::HeatmapThemes = serde_json::from_value(request.body.clone()).map_err(|_| ApiError::invalid_request("히트맵 테마 형식이 맞지 않습니다"))?;
+    check_heatmap_themes(&themes)?;
+    let mutation = Mutation::Put { read_version: request.read_version, body: request.body };
+    Ok(match state.store.mutate_document(account, DocumentKind::HeatmapThemes, SINGLETON_DOCUMENT_ID, mutation, state.clock.now_ms()).await? {
+        DocumentOutcome::Written(document) => Json(document).into_response(),
+        DocumentOutcome::Conflict(latest) => (StatusCode::CONFLICT, Json(DocumentConflict { code: "version_conflict".to_owned(), latest })).into_response(),
+        DocumentOutcome::Gone => (StatusCode::CONFLICT, Json(DocumentConflict { code: "document_gone".to_owned(), latest: None })).into_response(),
+        DocumentOutcome::NotFound => ApiError::document_not_found().into_response(),
+        DocumentOutcome::Invalid(reason) => ApiError::invalid_request(reason).into_response(),
+        DocumentOutcome::AccountFull => ApiError::account_documents_full().into_response(),
+    })
+}
+
+fn symbols_not_prepared() -> Response {
+    ApiError::not_prepared("종목 사전이 아직 준비되지 않았습니다").into_response()
+}
+
+fn flat_failure(failure: server::shared_reads::ReadFailure) -> Response {
+    let (status, body) = failure.into_status_and_body();
+    let code = serde_json::to_value(body.code).ok().and_then(|code| code.as_str().map(str::to_owned)).unwrap_or_else(|| "internal".to_owned());
+    (status, Json(contract::session::ApiErrorBody { code, message: body.message })).into_response()
+}
+
+async fn search_symbols(State(state): Shared, headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Result<Response, ApiError> {
+    require_catalog_token(&state, &headers)?;
+    let Some(reads) = state.shared_reads() else { return Ok(symbols_not_prepared()) };
+    let filter = match server::shared_reads::search_filter(&query) {
+        Ok(filter) => filter,
+        Err(failure) => return Ok(flat_failure(failure)),
+    };
+    let wanted = query.get("q").map_or("", String::as_str);
+    if server::symbols::normalize(wanted).is_empty() {
+        return Ok(Json(Vec::<server::api::SymbolInfo>::new()).into_response());
+    }
+    Ok(match reads.directory() {
+        Ok(directory) => Json(server::shared_reads::search_in(directory.as_ref(), wanted, filter)).into_response(),
+        Err(failure) => flat_failure(failure),
+    })
+}
+
+async fn read_symbol(State(state): Shared, headers: HeaderMap, Path(code): Path<String>) -> Result<Response, ApiError> {
+    require_catalog_token(&state, &headers)?;
+    let Some(reads) = state.shared_reads() else { return Ok(symbols_not_prepared()) };
+    let found = server::shared_reads::parse_symbol(&code).and_then(|symbol| server::shared_reads::symbol_in(reads.directory()?.as_ref(), symbol, &code));
+    Ok(match found {
+        Ok(info) => Json(info).into_response(),
+        Err(failure) => flat_failure(failure),
+    })
 }

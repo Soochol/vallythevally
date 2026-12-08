@@ -35,7 +35,7 @@ pub(super) async fn source() -> Fake {
 async fn discovers_unlisted_preferred_preserves_provenance_and_shares_company_but_not_dps_identity() {
     let fake = source().await;
     let dir = tempdir();
-    let store = Store::open(&dir.path().join("financials.db")).await.unwrap();
+    let store = open_test_store(&dir.path().join("financials.db")).await;
     let service = Financials::new(Some(fake.client()),store.clone(),clock());
     run_update(&service,&[(COMMON,false),(STOCK,true)]).await;
     let common = service.read(COMMON).await;
@@ -158,7 +158,7 @@ async fn first_and_mid_discovery_failures_retry_in_the_next_update_and_preserve_
             for failure in [Failure::Remote,Failure::Network,Failure::InvalidResponse] {
                 let fake = source().await;
                 let dir = tempdir();
-                let store = Store::open(&dir.path().join("financials.db")).await.unwrap();
+                let store = open_test_store(&dir.path().join("financials.db")).await;
                 let service = Financials::new(Some(fake.client()),store.clone(),clock());
                 let previous = if collected { Some(settled_stock(&service,COMMON,false).await.collection) } else { None };
                 {
@@ -235,7 +235,7 @@ async fn first_and_mid_discovery_failures_are_retryable_and_keep_saved_reports()
 async fn stalled_discovery_does_not_hold_saved_company_data_or_update_status() {
     let fake = source().await;
     let dir = tempdir();
-    let store = Store::open(&dir.path().join("financials.db")).await.unwrap();
+    let store = open_test_store(&dir.path().join("financials.db")).await;
     let service = Financials::new(Some(fake.client()),store,clock());
     let previous = settled_stock(&service,COMMON,false).await.collection;
     fake.state.lock().unwrap().discovery_paused = Some("search".into());

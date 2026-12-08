@@ -2,7 +2,7 @@ mod watch;
 pub mod telegram;
 pub mod wire;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,12 +13,15 @@ use axum::http::{Method, Uri, header};
 use axum::response::{IntoResponse, Json, Response};
 use axum::routing::{any, get};
 use serde::{Deserialize, Serialize};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::UnixStream;
 use ts_rs::TS;
 
 pub use self::watch::{ASK_TIMEOUT, CONNECT_TIMEOUT, DaemonJudgment, DaemonNotice, HEARTBEAT_EVERY, MAX_LINE_BYTES, MISSED_HEARTBEATS, RECONNECT_BACKOFF};
-use self::watch::{Answer, AskFailure, Question, Watcher};
+pub use self::watch::AskFailure;
+use self::watch::{Answer, DaemonView, Question, Watcher};
 use self::telegram::Telegram;
-use self::wire::{CollectorCoverage, CollectorDisk, CollectorStatus};
+use self::wire::{CollectorCoverage, CollectorDisk, CollectorStatus, Line, Reply};
 use crate::account::ProviderSubject;
 use crate::alert::{AlertCode, AlertEvent, AlertPipeline, AlertRouter, AlertSource, MarketContext, MarketObservation, MarketPhase, StateStore, TelegramSink};
 use crate::api::{ApiErrorCode, UnixSeconds};
@@ -26,6 +29,7 @@ use crate::clock::Clock;
 use crate::http::{ApiFailure, AppState};
 
 pub const SUBJECT_RETRY: Duration = Duration::from_secs(30);
+const STATUS_REQUEST: &[u8] = b"{\"v\":1,\"type\":\"status\"}\n";
 
 pub struct CollectorBoard {
     admins: Vec<ProviderSubject>,
@@ -139,39 +143,69 @@ async fn access(State(st): State<Arc<AppState>>, session: Option<Extension<Sessi
 }
 
 async fn status(State(st): State<Arc<AppState>>, session: Option<Extension<SessionIdentity>>) -> Result<Json<CollectorStatusPage>, ApiFailure> {
-    let view = allowed_board(&st, session)?.watcher.view();
+    Ok(Json(page_of(allowed_board(&st, session)?.watcher.view())))
+}
+
+fn page_of(view: DaemonView) -> CollectorStatusPage {
     let (status, sent_at, received_at) = match view.last_status {
         Some(received) => (Some(received.status), Some(received.sent_at), Some(received.received_at)),
         None => (None, None, None),
     };
-    Ok(Json(CollectorStatusPage { judgment: view.judgment, status, sent_at, received_at }))
+    CollectorStatusPage { judgment: view.judgment, status, sent_at, received_at }
 }
 
-async fn ask(st: &AppState, session: Option<Extension<SessionIdentity>>, question: Question) -> Result<Answer, ApiFailure> {
-    let board = allowed_board(st, session)?;
-    watch::ask(&board.socket, question).await.map_err(|failure| {
-        let message = match failure {
-            AskFailure::Down => "감독 데몬이 꺼져 있습니다",
-            AskFailure::Silent => "감독 데몬이 응답하지 않습니다",
-            AskFailure::VersionMismatch => "감독 데몬과 형식 버전이 맞지 않습니다",
-            AskFailure::Refused => "감독 데몬이 요청을 거절했습니다",
-        };
-        ApiFailure::new(ApiErrorCode::CollectorUnavailable, message)
-    })
+pub async fn read_status(socket: &Path, received_at: UnixSeconds) -> Result<CollectorStatusPage, AskFailure> {
+    let exchange = async {
+        let mut stream = BufReader::new(UnixStream::connect(socket).await.map_err(|_| AskFailure::Down)?);
+        stream.get_mut().write_all(STATUS_REQUEST).await.map_err(|_| AskFailure::Down)?;
+        let mut line = Vec::new();
+        (&mut stream).take(MAX_LINE_BYTES as u64 + 1).read_until(b'\n', &mut line).await.map_err(|_| AskFailure::Down)?;
+        if line.pop() != Some(b'\n') {
+            return Err(AskFailure::Down);
+        }
+        match Line::parse(&line) {
+            Line::Reply(Reply::Status(reply)) => Ok(CollectorStatusPage { judgment: DaemonJudgment::Healthy, status: Some(reply.status), sent_at: Some(reply.sent_at), received_at: Some(received_at) }),
+            Line::Incompatible => Err(AskFailure::VersionMismatch),
+            Line::Reply(Reply::Error(error)) if error.code == "unsupported_version" => Err(AskFailure::VersionMismatch),
+            _ => Err(AskFailure::Refused),
+        }
+    };
+    tokio::time::timeout(ASK_TIMEOUT, exchange).await.map_err(|_| AskFailure::Silent)?
 }
 
-async fn coverage(State(st): State<Arc<AppState>>, session: Option<Extension<SessionIdentity>>) -> Result<Json<CollectorCoverage>, ApiFailure> {
-    match ask(&st, session, Question::Coverage).await? {
-        Answer::Coverage(coverage) => Ok(Json(coverage)),
+pub async fn read_coverage(socket: &Path) -> Result<CollectorCoverage, AskFailure> {
+    match watch::ask(socket, Question::Coverage).await? {
+        Answer::Coverage(coverage) => Ok(coverage),
         Answer::Disk(_) => unreachable!("커버리지 질문에는 커버리지 답만 돌려준다"),
     }
 }
 
-async fn disk(State(st): State<Arc<AppState>>, session: Option<Extension<SessionIdentity>>) -> Result<Json<CollectorDisk>, ApiFailure> {
-    match ask(&st, session, Question::Disk).await? {
-        Answer::Disk(disk) => Ok(Json(disk)),
+pub async fn read_disk(socket: &Path) -> Result<CollectorDisk, AskFailure> {
+    match watch::ask(socket, Question::Disk).await? {
+        Answer::Disk(disk) => Ok(disk),
         Answer::Coverage(_) => unreachable!("디스크 질문에는 디스크 답만 돌려준다"),
     }
+}
+
+pub fn failure_message(failure: AskFailure) -> &'static str {
+    match failure {
+        AskFailure::Down => "감독 데몬이 꺼져 있습니다",
+        AskFailure::Silent => "감독 데몬이 응답하지 않습니다",
+        AskFailure::VersionMismatch => "감독 데몬과 형식 버전이 맞지 않습니다",
+        AskFailure::Refused => "감독 데몬이 요청을 거절했습니다",
+    }
+}
+
+fn unavailable(failure: AskFailure) -> ApiFailure {
+    ApiFailure::new(ApiErrorCode::CollectorUnavailable, failure_message(failure))
+}
+
+async fn coverage(State(st): State<Arc<AppState>>, session: Option<Extension<SessionIdentity>>) -> Result<Json<CollectorCoverage>, ApiFailure> {
+    read_coverage(&allowed_board(&st, session)?.socket).await.map(Json).map_err(unavailable)
+}
+
+async fn disk(State(st): State<Arc<AppState>>, session: Option<Extension<SessionIdentity>>) -> Result<Json<CollectorDisk>, ApiFailure> {
+    read_disk(&allowed_board(&st, session)?.socket).await.map(Json).map_err(unavailable)
 }
 
 pub async fn run(st: Arc<AppState>) {
@@ -276,6 +310,43 @@ mod tests {
     use super::*;
     use crate::alert::MemorySink;
     use crate::clock::kst;
+
+    async fn answering_daemon(socket: PathBuf) {
+        const REPLIES: [&str; 2] = [include_str!("../../../collector/tests/fixtures/status/reply-status.json"), include_str!("../../../collector/tests/fixtures/status/reply-heartbeat.json")];
+        let listener = tokio::net::UnixListener::bind(socket).unwrap();
+        tokio::spawn(async move {
+            loop {
+                let (stream, _) = listener.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let mut stream = BufReader::new(stream);
+                    let mut request = String::new();
+                    stream.read_line(&mut request).await.unwrap();
+                    let replies = if request.contains("watch") { &REPLIES[..] } else { &REPLIES[..1] };
+                    for reply in replies {
+                        let line: serde_json::Value = serde_json::from_str(reply).unwrap();
+                        stream.get_mut().write_all(format!("{line}\n").as_bytes()).await.unwrap();
+                    }
+                    std::future::pending::<()>().await;
+                });
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn a_single_status_question_gives_the_page_the_watching_connection_gives() {
+        let dir = tempfile::Builder::new().prefix("cb").tempdir_in("/tmp").unwrap();
+        let socket = dir.path().join("s.sock");
+        answering_daemon(socket.clone()).await;
+        let clock = Clock::fake(kst(domain::KstDate::new(2026, 11, 18).unwrap(), 9, 0, 0));
+        let watcher = Arc::new(Watcher::new());
+        let mut judgments = watcher.subscribe_judgment();
+        let (watched, watching_socket, watching_clock) = (watcher.clone(), socket.clone(), clock.clone());
+        let watching = tokio::spawn(async move { watch::watch_forever(&watching_socket, &watched, &watching_clock).await });
+        judgments.wait_for(|judgment| *judgment == DaemonJudgment::Healthy).await.unwrap();
+        let asked = read_status(&socket, UnixSeconds(clock.now().unix())).await.unwrap();
+        assert_eq!(asked, page_of(watcher.view()));
+        watching.abort();
+    }
 
     #[tokio::test(start_paused = true)]
     async fn brief_down_under_hysteresis_sends_nothing_and_sustained_down_recovers_with_duration() {

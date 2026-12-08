@@ -106,15 +106,18 @@ test("탐색 탭 8칸 바로가기, 탐색 탭 두 번 검색, 미구현 칸 준
   await pane.getByRole("button", { name: "수급", exact: true }).click();
   await expect(page).toHaveURL(/screen=flow/);
 
-  await page.goto("/?tab=explore");
+  await page.goBack();
+  await expect(pane).toBeVisible();
   await pane.getByRole("button", { name: "히트맵", exact: true }).click();
   await expect(page).toHaveURL(/\/heatmap$/);
 
-  await page.goto("/?tab=explore");
+  await page.goBack();
+  await expect(pane).toBeVisible();
   await pane.getByRole("button", { name: "ETF", exact: true }).click();
   await expect(page).toHaveURL(/\/etf$/);
 
-  await page.goto("/?tab=explore");
+  await page.goBack();
+  await expect(pane).toBeVisible();
   await pane.getByRole("button", { name: "스크리너", exact: true }).click();
   await expect(page.locator("aside[aria-label='스크리너']")).toBeVisible();
   await expect(pane).toHaveAttribute("data-phone-live", "false");

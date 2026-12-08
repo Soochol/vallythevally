@@ -95,27 +95,29 @@ test("긴 종목명도 숫자 열을 밀지 않고 보통 이름은 기본 폭�
   await mkdir(path.resolve("../target/ux-screens"), { recursive: true });
   for (const size of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }]) {
     await page.setViewportSize(size);
-    const metrics = await panel(page).evaluate((panel) => {
-      const el = panel.querySelector("ul")!;
-      const box = el.getBoundingClientRect();
-      return { left: box.left, right: box.right, client: el.clientWidth, scroll: el.scrollWidth,
-        headings: [...panel.querySelectorAll("div[aria-hidden=true] > span")].slice(1).map((cell) => { const box = cell.getBoundingClientRect(); return { left: box.left, right: box.right }; }),
-        rows: [...el.querySelectorAll<HTMLButtonElement>("[data-main]")].map((button) => ({
-          cells: [...button.querySelectorAll("[data-cell]")].map((cell) => { const rect = cell.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }; }),
-        })),
-      };
-    });
-    expect(metrics.scroll).toBeLessThanOrEqual(metrics.client);
-    for (const item of metrics.rows) for (const [index, value] of item.cells.entries()) {
-      expect(value.left).toBeGreaterThanOrEqual(metrics.left);
-      expect(value.right).toBeLessThanOrEqual(Math.min(metrics.right, size.width));
-      expect(value.top).toBeGreaterThanOrEqual(0);
-      expect(value.bottom).toBeLessThanOrEqual(size.height);
-      expect(value.left).toBeCloseTo(metrics.rows[0]!.cells[index]!.left, 1);
-      expect(value.right).toBeCloseTo(metrics.rows[0]!.cells[index]!.right, 1);
-      expect(value.left).toBeCloseTo(metrics.headings[index]!.left, 1);
-      expect(value.right).toBeCloseTo(metrics.headings[index]!.right, 1);
-    }
+    await expect(async () => {
+      const metrics = await panel(page).evaluate((panel) => {
+        const el = panel.querySelector("ul")!;
+        const box = el.getBoundingClientRect();
+        return { left: box.left, right: box.right, client: el.clientWidth, scroll: el.scrollWidth,
+          headings: [...panel.querySelectorAll("div[aria-hidden=true] > span")].slice(1).map((cell) => { const box = cell.getBoundingClientRect(); return { left: box.left, right: box.right }; }),
+          rows: [...el.querySelectorAll<HTMLButtonElement>("[data-main]")].map((button) => ({
+            cells: [...button.querySelectorAll("[data-cell]")].map((cell) => { const rect = cell.getBoundingClientRect(); return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }; }),
+          })),
+        };
+      });
+      expect(metrics.scroll).toBeLessThanOrEqual(metrics.client);
+      for (const item of metrics.rows) for (const [index, value] of item.cells.entries()) {
+        expect(value.left).toBeGreaterThanOrEqual(metrics.left);
+        expect(value.right).toBeLessThanOrEqual(Math.min(metrics.right, size.width));
+        expect(value.top).toBeGreaterThanOrEqual(0);
+        expect(value.bottom).toBeLessThanOrEqual(size.height);
+        expect(value.left).toBeCloseTo(metrics.rows[0]!.cells[index]!.left, 1);
+        expect(value.right).toBeCloseTo(metrics.rows[0]!.cells[index]!.right, 1);
+        expect(value.left).toBeCloseTo(metrics.headings[index]!.left, 1);
+        expect(value.right).toBeCloseTo(metrics.headings[index]!.right, 1);
+      }
+    }).toPass();
     for (const code of ["005490", "207940"]) {
       expect(await row(page, code).locator("b").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     }

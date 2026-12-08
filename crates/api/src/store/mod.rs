@@ -79,13 +79,6 @@ pub struct PendingLogin {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccountSlot {
-    Existing(AccountId),
-    Created(AccountId),
-    Full,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IdentityEntry {
     Existing(AccountId),
     Created(AccountId),
@@ -262,6 +255,7 @@ pub enum SignatureMark {
 pub enum VaultBlobWrite {
     Written,
     Conflict(Option<VaultBlobView>),
+    AccountNotFound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -381,6 +375,62 @@ pub enum DeviceBind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimOrigin {
+    App,
+    Server,
+}
+
+impl ClaimOrigin {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ClaimOrigin::App => "app",
+            ClaimOrigin::Server => "server",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "app" => Some(ClaimOrigin::App),
+            "server" => Some(ClaimOrigin::Server),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccumulateClaim {
+    pub plan: contract::accumulate::AccumulatePlan,
+    pub origin: ClaimOrigin,
+    pub claimant: Option<DeviceKeyFingerprint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClaimStep {
+    Write,
+    Answer(ClaimOutcome),
+}
+
+impl ClaimStep {
+    pub(super) fn of(held: Option<AccumulateClaim>, wanted: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>) -> Self {
+        let Some(held) = held else { return ClaimStep::Write };
+        match (held.origin, wanted.origin) {
+            (ClaimOrigin::App, ClaimOrigin::App) if wanted.claimant.is_some() && held.claimant == wanted.claimant => ClaimStep::Write,
+            (ClaimOrigin::Server, ClaimOrigin::Server) if stale == Some(held.plan) => ClaimStep::Write,
+            (ClaimOrigin::Server, ClaimOrigin::Server) => ClaimStep::Answer(ClaimOutcome::Claimed(held.plan)),
+            _ => ClaimStep::Answer(ClaimOutcome::OwnedByOther(held)),
+        }
+    }
+}
+
+pub(super) const RELEASE_APP_CLAIM: &str = "DELETE FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND origin = 'app' AND NOT EXISTS (SELECT 1 FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3)";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimOutcome {
+    Claimed(contract::accumulate::AccumulatePlan),
+    OwnedByOther(AccumulateClaim),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CellSlot {
     Assigned(CellId),
     Full,
@@ -495,10 +545,6 @@ impl Store {
         dispatch!(self.set_signup_settings(settings, now))
     }
 
-    pub async fn record_terms_acceptance(&self, account: AccountId, version: &TermsVersion, now: i64) -> Result<bool, sqlx::Error> {
-        dispatch!(self.record_terms_acceptance(account, version, now))
-    }
-
     pub async fn terms_acceptance(&self, account: AccountId) -> Result<Option<TermsAcceptance>, sqlx::Error> {
         dispatch!(self.terms_acceptance(account))
     }
@@ -513,10 +559,6 @@ impl Store {
 
     pub async fn take_pending_login(&self, provider: LoginProvider, idp_state: &str, browser_secret: &str, now: i64) -> Result<Option<PendingLogin>, sqlx::Error> {
         dispatch!(self.take_pending_login(provider, idp_state, browser_secret, now))
-    }
-
-    pub async fn account_for_identity(&self, provider: LoginProvider, subject: &str, now: i64, max_accounts: u32) -> Result<AccountSlot, sqlx::Error> {
-        dispatch!(self.account_for_identity(provider, subject, now, max_accounts))
     }
 
     pub async fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> Result<IdentityEntry, sqlx::Error> {
@@ -583,12 +625,16 @@ impl Store {
         dispatch!(self.record_accumulate_run(account, record))
     }
 
-    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<contract::accumulate::AccumulatePlan>, sqlx::Error> {
+    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<AccumulateClaim>, sqlx::Error> {
         dispatch!(self.accumulate_claim(account, rule_id, run_date))
     }
 
-    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
-        dispatch!(self.claim_accumulate_run(account, rule_id, run_date, plan, stale, at_ms))
+    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, claim: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<ClaimOutcome, sqlx::Error> {
+        dispatch!(self.claim_accumulate_run(account, rule_id, run_date, claim, stale, at_ms))
+    }
+
+    pub async fn release_app_accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
+        dispatch!(self.release_app_accumulate_claim(account, rule_id, run_date))
     }
 
     pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
@@ -698,6 +744,10 @@ impl Store {
 
     pub async fn ai_budget(&self, now_ms: i64) -> Result<AiBudget, sqlx::Error> {
         dispatch!(self.ai_budget(now_ms))
+    }
+
+    pub async fn ai_budget_month(&self, now_ms: i64) -> Result<contract::ops::OpsAssistUsage, sqlx::Error> {
+        dispatch!(self.ai_budget_month(now_ms))
     }
 
     pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {

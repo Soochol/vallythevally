@@ -215,14 +215,11 @@ impl KiwoomHarness {
         let (stream, _desired) = KiwoomStream::detached();
         let (_events, rx) = tokio::sync::mpsc::channel(16);
         let startup = SystemStartup {
-            state: SystemState::unconfigured(),
-            key_setup: None,
-            kis_factory: None,
             order_switch: Some(SwitchStore::file(
                 PrivateFile::new(dir.path().join("state").join(ORDER_SWITCH_FILE_NAME)),
                 KiwoomEnvironment::Real,
             )),
-            duckdb_threads: server::config::default_duckdb_threads(),
+            ..SystemStartup::from(SystemState::unconfigured())
         };
         let state = application_with_system(
             ApplicationInputs {

@@ -11,11 +11,30 @@ pub struct ApiError {
     code: &'static str,
     message: Cow<'static, str>,
     retry_after_secs: Option<i64>,
+    retry_at_secs: Option<i64>,
+}
+
+#[derive(serde::Serialize)]
+struct TimedErrorBody {
+    #[serde(flatten)]
+    body: ApiErrorBody,
+    #[serde(rename = "retryAt")]
+    retry_at: i64,
 }
 
 impl ApiError {
     const fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
-        Self { status, code, message: Cow::Borrowed(message), retry_after_secs: None }
+        Self { status, code, message: Cow::Borrowed(message), retry_after_secs: None, retry_at_secs: None }
+    }
+
+    pub fn retry_later(status: StatusCode, code: &'static str, message: impl Into<Cow<'static, str>>, now_ms: i64, retry_at_ms: i64) -> Self {
+        let retry_at = (retry_at_ms + 999).div_euclid(1000);
+        let wait = (retry_at - now_ms.div_euclid(1000)).max(1);
+        Self { status, code, message: message.into(), retry_after_secs: Some(wait), retry_at_secs: Some(retry_at) }
+    }
+
+    pub const fn not_prepared(message: &'static str) -> Self {
+        Self::new(StatusCode::NOT_FOUND, "not_prepared", message)
     }
 
     pub const fn status(&self) -> StatusCode {
@@ -35,7 +54,7 @@ impl ApiError {
     }
 
     pub fn invalid_request_message(message: impl Into<Cow<'static, str>>) -> Self {
-        Self { status: StatusCode::BAD_REQUEST, code: "invalid_request", message: message.into(), retry_after_secs: None }
+        Self { status: StatusCode::BAD_REQUEST, code: "invalid_request", message: message.into(), retry_after_secs: None, retry_at_secs: None }
     }
 
     pub const fn provider_not_found() -> Self {
@@ -151,7 +170,7 @@ impl ApiError {
     }
 
     pub const fn vault_reads_exhausted() -> Self {
-        Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "vault_reads_exhausted", "금고 묶음 내려받기가 한 시간 한도를 넘었습니다")
     }
 
     pub const fn cells_full() -> Self {
@@ -191,7 +210,10 @@ impl From<sqlx::Error> for ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let body = ApiErrorBody { code: self.code.to_owned(), message: self.message.into_owned() };
-        let mut response = (self.status, Json(body)).into_response();
+        let mut response = match self.retry_at_secs {
+            Some(retry_at) => (self.status, Json(TimedErrorBody { body, retry_at })).into_response(),
+            None => (self.status, Json(body)).into_response(),
+        };
         if let Some(seconds) = self.retry_after_secs
             && let Ok(value) = HeaderValue::from_str(&seconds.to_string())
         {

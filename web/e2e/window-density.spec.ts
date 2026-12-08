@@ -445,6 +445,7 @@ test("거래원·지수 당일 창에서 포인터 이동 프레임 동안 대�
   await activateWindowById(page, "brokers");
   const brokersWin = page.getByTestId("brokers-window");
   await expect(brokersWin.getByTestId("broker-bars").first()).toBeVisible();
+  await expect(page.locator("[data-index-intraday-window] [data-end-tag]").first()).toBeAttached();
 
   const installScopedCounter = async (selector: string) => {
     await page.evaluate((targetSel) => {

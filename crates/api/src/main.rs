@@ -12,6 +12,7 @@ async fn run() -> Result<(), String> {
         StoreSetting::Sqlite { path, group_commit } => Store::sqlite(path, *group_commit).await.map_err(|error| format!("{}를 열지 못했다: {error}", path.display()))?,
         StoreSetting::Memory => Store::memory(),
     };
+    settings.check_stored_signup(&store).await.map_err(|error| error.to_string())?;
     let signer = TicketSigner::from_seed(&settings.ticket_seed).map_err(|_| "입장권 서명 키를 만들지 못했다".to_owned())?;
     let reads = match settings.shared_reads.as_ref() {
         None => None,
@@ -25,10 +26,10 @@ async fn run() -> Result<(), String> {
             Some(reads)
         }
     };
-    let gateway: Option<Arc<dyn api::accumulate::AccumulateGateway>> = match (settings.gateway_internal_url.clone(), settings.config.internal_token.as_ref()) {
-        (Some(url), Some(token)) => Some(Arc::new(api::accumulate::HttpGateway::new(url, token.expose().to_owned()).map_err(|error| format!("게이트웨이 HTTP 클라이언트를 만들지 못했다: {error}"))?)),
-        _ => None,
-    };
+    let gateway = api::accumulate::gateway_from_settings(&settings).map_err(|error| format!("게이트웨이 HTTP 클라이언트를 만들지 못했다: {error}"))?;
+    if gateway.is_none() && settings.gateway_internal_url.is_some() {
+        tracing::warn!("TIKK_API_GATEWAY_INTERNAL_URL이 남아 있지만 게이트웨이 클라이언트는 만들지 않았다. api.env에서 이 줄을 지운다");
+    }
     match settings.scheduled_runs {
         ScheduledRuns::On => {
             if let (Some(gateway), Some(reads)) = (gateway.clone(), reads.clone()) {

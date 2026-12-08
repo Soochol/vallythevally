@@ -1,7 +1,7 @@
-import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import type { Broker } from "../api/generated/contract/Broker";
 import { brokerNeedsIpRegistration, type WizardFacts, type WizardRefusal, type WizardStoredProgress } from "../features/key-wizard/flow";
 import type { EngineState } from "../feed/enginePort";
+import { isBrokerAppOnlyHere, isBrokerDirectHere } from "../shell";
 import type { PresenceKey } from "../stores/keyPresence";
 import type { EnginePoolView } from "../vault/engine/types";
 import type { VaultStatus } from "../vault/protocol";
@@ -50,9 +50,9 @@ export function directConnectSummary(
   if (!hasKeys) {
     return { state: "idle", stage: 0, refusal: null, detail: null, retryKind: null, targetKeyId: null, statusText: "저장된 키 없음" };
   }
-  if (broker && BROKER_PROFILE[broker].placement.web === "app_only") return APP_ONLY_STORED_SUMMARY;
+  if (broker && isBrokerAppOnlyHere(broker)) return APP_ONLY_STORED_SUMMARY;
   const matching = presence.keys.filter((key) => broker === undefined || broker === null || key.broker === broker);
-  const relevant = matching.filter((key) => BROKER_PROFILE[key.broker].placement.web === "direct" && !key.disabled);
+  const relevant = matching.filter((key) => isBrokerDirectHere(key.broker) && !key.disabled);
   const appOnlyStored = (presence.appOnly ?? []).some((item) => broker === undefined || broker === null || item.broker === broker);
   if (relevant.length === 0 && appOnlyStored) return APP_ONLY_STORED_SUMMARY;
   if (relevant.length === 0 && matching.length > 0) return ALL_KEYS_OFF_SUMMARY;

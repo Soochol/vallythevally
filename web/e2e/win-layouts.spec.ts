@@ -392,9 +392,12 @@ test("이름 입력을 키보드로 저장·취소하고 서버가 거절해도 
       await expect(rejected.getByRole("textbox", { name: "레이아웃 이름" })).toBeFocused();
     }
     await rejected.getByRole("textbox", { name: "레이아웃 이름" }).fill("거절된 이름");
+    const putCountBefore = scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname.startsWith("/api/layouts/")).length;
     scenario.reply((url, request) => url.pathname.startsWith("/api/layouts/") && request.method() === "PUT", { status: 409, body: { error: { code: "conflict", message: "서버에서 거절했습니다" } } });
     for (let attempt = 0; attempt < 2; attempt++) {
       await page.keyboard.press("Enter");
+      await expect.poll(() => scenario.requests.filter((request) => request.method() === "PUT" && new URL(request.url()).pathname.startsWith("/api/layouts/")).length).toBe(putCountBefore + attempt + 1);
+      await expect(rejected.getByRole("button", { name: "저장", exact: true })).toBeEnabled();
       await expect(rejected).toContainText("서버에서 거절했습니다");
       await expect(rejected.getByRole("textbox", { name: "레이아웃 이름" })).toBeFocused();
       await expect(rejected.getByRole("textbox", { name: "레이아웃 이름" })).toHaveValue("거절된 이름");

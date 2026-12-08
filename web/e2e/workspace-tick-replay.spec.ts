@@ -1121,9 +1121,14 @@ test("틱 복기 중 거래소를 바꾸면 틱 복기를 종료하고 선택한
       barVenues.push(url.searchParams.get("venue"));
     }
   });
+  const brokersLoaded = page.waitForResponse(
+    (res) => new URL(res.url()).pathname === `/api/symbols/${CODE}/brokers`,
+  );
 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await brokersLoaded;
+  await expect(page.getByText("거래원 불러오는 중")).toHaveCount(0);
 
   const menu = await rightClickBar(page, at(MIDNIGHT, 9, 2));
   await menu.getByRole("menuitem", { name: /이 날 처음부터 틱 복기/ }).click();

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum Command {
+    SetHostCapabilities { kis: bool },
     AddKey { id: BrokerKeyFingerprint, key: BrokerKey },
     RemoveKey { id: BrokerKeyFingerprint },
     SetKeyDisabled { id: BrokerKeyFingerprint, disabled: bool },

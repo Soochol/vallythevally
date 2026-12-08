@@ -1927,6 +1927,7 @@ pub mod testing {
     pub use super::super::api::ApiId;
     use super::super::api::Endpoint;
     use super::super::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+    use crate::pause_gate::{Pause, PauseGate};
 
     #[derive(Debug, Clone)]
     pub struct Sent {
@@ -1943,11 +1944,20 @@ pub mod testing {
         sent: Mutex<Vec<Sent>>,
         handler: Handler,
         latency: Duration,
+        holds: Mutex<Vec<(Endpoint, std::sync::Arc<PauseGate>)>>,
     }
 
     impl FakeTransport {
         pub fn new(latency: Duration, handler: impl Fn(&Sent) -> Result<HttpResponse, TransportError> + Send + Sync + 'static) -> Self {
-            FakeTransport { sent: Mutex::new(Vec::new()), handler: Box::new(handler), latency }
+            FakeTransport { sent: Mutex::new(Vec::new()), handler: Box::new(handler), latency, holds: Mutex::new(Vec::new()) }
+        }
+
+        pub fn hold(&self, api_id: Endpoint) -> Pause {
+            let (gate, pause) = PauseGate::new();
+            let mut holds = self.holds.lock().unwrap();
+            holds.retain(|(_, existing)| !existing.is_released());
+            holds.push((api_id, gate));
+            pause
         }
 
         pub fn sent(&self) -> Vec<Sent> {
@@ -1969,9 +1979,16 @@ pub mod testing {
                 body: req.body.expose().clone(),
             };
             let reply = (self.handler)(&sent);
+            let held = self.holds.lock().unwrap().iter().find(|(api_id, gate)| !gate.is_released() && *api_id == sent.api_id).map(|(_, gate)| gate.clone());
             self.sent.lock().unwrap().push(sent);
+            if let Some(held) = &held {
+                held.arrive();
+            }
             let latency = self.latency;
             Box::pin(async move {
+                if let Some(held) = held {
+                    held.wait_for_release().await;
+                }
                 tokio::time::sleep(latency).await;
                 reply
             })

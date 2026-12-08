@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
+import { isBrokerDirectHere } from "../shell";
 import type { KeyOwner, OwnerDetail } from "../feed/direct/keyOwner";
 import type { EngineState } from "../feed/enginePort";
 import type { AppOnlyAccountListing } from "../vault/engine/keys";
@@ -135,7 +135,7 @@ export const accountSignatureOf = (state: Pick<KeyPresenceState, "keys"> & Parti
   ].join("|");
 
 export const hasDirectAccount = (state: Pick<KeyPresenceState, "keys">): boolean =>
-  state.keys.some((key) => key.account !== null && BROKER_PROFILE[key.broker].placement.web === "direct");
+  state.keys.some((key) => key.account !== null && isBrokerDirectHere(key.broker));
 
 export const accountNeedsReconnect = (state: Pick<KeyPresenceState, "keys">, accountRef: string | null): boolean => {
   const holders = state.keys.filter((key) => key.account !== null && `${key.broker}:${key.account}` === accountRef);

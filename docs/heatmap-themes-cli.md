@@ -1,10 +1,20 @@
 # 히트맵 테마 CLI
 
-`scripts/themes.py`는 히트맵 **테마**를 명령 하나씩 바꾼다. AI 에이전트가 테마를 넣고 빼고 고칠 때 쓴다. 경로 계약은 [히트맵 테마 API](heatmap-themes-api.md)다. `PUT /api/heatmap/themes`를 curl로 직접 보내지 않는다. 그 경로는 문서 전체를 갈아 끼우므로 테마 하나를 빠뜨리면 그 테마가 지워진다.
+`scripts/themes.py`는 히트맵 **테마**를 명령 하나씩 바꾼다. AI 에이전트가 테마를 넣고 빼고 고칠 때 쓴다. 테마 원본은 운영자 계정의 `heatmap_themes/main` 문서(작업 공간)이고 CLI는 `tikk-api`의 [내부 경로](heatmap-catalog-api.md#내부-경로-cli)만 부른다. 테마 모양과 상한은 [히트맵 테마 API](heatmap-themes-api.md)와 같다. 그 경로를 curl로 직접 `PUT`하지 않는다. 문서 전체를 갈아 끼우므로 테마 하나를 빠뜨리면 그 테마가 지워진다.
 
 ## 명령
 
-저장소 루트에서 실행한다. 서버 주소는 `--url`로 주고, 기본은 `http://127.0.0.1:8080`이다. 실서버는 `--url https://server.<tailnet>.ts.net`이다([서버 PC 실서버 운영](server-operations.md)).
+저장소 루트에서 실행한다. 주소는 `--url` 하나이고 기본은 `http://127.0.0.1:8790`(`tikk-api`)이다. 모든 호출에 환경 변수 `TIKK_API_CATALOG_TOKEN`의 토큰을 붙인다.
+
+`/internal/*`은 공개 호스트에서 404라 서버 안에서만 닿는다. 개발 PC에서는 SSH 포워드를 열고 같은 기본 주소를 쓴다.
+
+```sh
+ssh -N -L 8790:127.0.0.1:8790 <사용자>@<서버>
+```
+
+서버의 `tikk-api`에는 `TIKK_API_CATALOG_TOKEN`과 `TIKK_API_CATALOG_WORKSPACE`(작업 공간 계정)가 있어야 한다([공용 서비스 운영](public-operations.md)).
+
+테마를 아직 옛 운영자 서버(`vally.db`)에서 옮기지 않았으면 `--legacy-url <운영자 서버 주소>`를 명령 앞에 둔다. 원본 테마와 종목 찾기를 그 서버에서 하고 토큰은 보내지 않는다. 카탈로그 명령의 대상은 그대로 `--url`이다.
 
 ```sh
 python3 scripts/themes.py list
@@ -41,29 +51,29 @@ python3 scripts/themes.py add "AI 반도체" 삼성전자 --dry-run
 - **하나라도 정해지지 않으면 아무것도 보내지 않는다.** `add`에 종목 셋을 주고 하나가 애매하면 셋 다 넣지 않는다.
 - **이미 있는 종목 넣기, 없는 종목 빼기는 알리기만 한다.** 바뀐 것이 없으면 PUT하지 않는다.
 - **명령마다 최신 문서에 적용한다.**
-  1. GET으로 최신 테마 문서를 읽고, 명령만 적용한다.
+  1. GET으로 최신 테마 문서를 읽고, 명령만 적용한다. 작업 공간에 문서가 아직 없으면 빈 테마에서 시작한다.
   2. revision은 `max(저장된 값 + 1, 지금 밀리초)`로 보낸다. 셋업 동기화가 revision이 큰 쪽을 이기게 하므로([ADR 0024](adr/0024-setup-storage-and-sync.md)) 브라우저와 같은 밀리초 시각을 쓴다.
-  3. 다른 편집과 겹쳐 409를 받으면 다시 읽어 같은 명령을 다시 적용한다. 3번까지 하고 그래도 겹치면 실패한다.
+  3. 읽은 문서 버전을 함께 보낸다. 다른 편집과 겹쳐 409를 받으면 다시 읽어 같은 명령을 다시 적용한다. 3번까지 하고 그래도 겹치면 실패한다.
 - **상한과 이름 모양은 서버가 검사한다.** 서버가 거절하면 그 이유를 그대로 보인다.
 
 종료 코드는 0(성공, 바뀐 것 없음, `--dry-run` 포함), 1(거절: 애매한 종목, 없는 테마, 서버 400, 계속 겹침), 2(서버에 닿지 못함)다.
 
 ## 추천 테마 게시
 
-운영자 서버(`--url`)의 테마와 공용 정문(`--to`)의 추천 테마 카탈로그를 조회·비교하고, 운영자 테마를 카탈로그로 게시한다. 대상 경로는 `/internal/v1/heatmap/catalog`이며 원본 서버 루프백(`http://127.0.0.1:8790`)에서 실행한다.
+작업 공간 테마와 추천 테마 카탈로그를 조회·비교하고, 작업 공간 테마를 카탈로그로 게시한다. 대상 경로는 `/internal/v1/heatmap/catalog`이다. 대상 주소를 따로 둘 때만 `--to`를 주며, 없으면 `--url`이다.
 
 ```sh
-TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog show --to http://127.0.0.1:8790
-TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py --url https://server.<tailnet>.ts.net catalog diff --to http://127.0.0.1:8790
-TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py --url https://server.<tailnet>.ts.net catalog publish --to http://127.0.0.1:8790 --note "12월 정리" --dry-run
-TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py --url https://server.<tailnet>.ts.net catalog publish --to http://127.0.0.1:8790 --note "12월 정리"
+TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog show
+TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog diff
+TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog publish --note "12월 정리" --dry-run
+TIKK_API_CATALOG_TOKEN=… python3 scripts/themes.py catalog publish --note "12월 정리"
 ```
 
 | 명령 | 하는 일 |
 |---|---|
-| `catalog show --to <대상>` | 게시된 카탈로그 버전과 테마 목록을 보인다. `--url` 서버에는 접속하지 않는다 |
-| `catalog diff --to <대상>` | 원본(`--url`)과 카탈로그(`--to`)의 차이를 테마 이름 기준으로 보인다 |
-| `catalog publish --to <대상> [--note <메모>] [--dry-run]` | 원본 테마를 카탈로그에 게시한다. `--note`는 최대 40자다. `--dry-run`은 차이만 보이고 PUT하지 않는다 |
+| `catalog show [--to <대상>]` | 게시된 카탈로그 버전과 테마 목록을 보인다. 원본 테마는 읽지 않는다 |
+| `catalog diff [--to <대상>]` | 원본(작업 공간)과 카탈로그의 차이를 테마 이름 기준으로 보인다 |
+| `catalog publish [--to <대상>] [--note <메모>] [--dry-run]` | 원본 테마를 카탈로그에 게시한다. `--note`는 최대 40자다. `--dry-run`은 차이만 보이고 PUT하지 않는다. 작업 공간에 문서가 아직 없으면 게시하지 않는다 |
 
 - **인증 토큰은 환경 변수 `TIKK_API_CATALOG_TOKEN`으로만 넘긴다.** 셸 명령 인자로는 받지 않는다. 값이 비어 있거나 공백뿐이면 요청을 보내지 않고 종료 코드 1로 끝낸다.
 - **차이는 테마 이름으로 비교한다.** 추가(`+`), 삭제(`-`), 종목 추가·삭제·순서 변경(`~`), 테마 순서 변경을 요약한다. 바뀐 것이 없으면 `publish`는 PUT하지 않고 끝낸다.

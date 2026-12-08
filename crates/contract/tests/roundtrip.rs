@@ -867,6 +867,7 @@ fn a_lease_envelope_lives_up_to_ninety_days_and_a_rule_bounds_the_order_it_allow
     assert!(market.order_for(&AccumulatePlan { price: OrderPrice::Market, ..plan(3, 70_000) }).is_ok());
     assert_eq!(market.order_for(&AccumulatePlan { price: OrderPrice::Market, ..plan(4, 70_000) }), Err(AccumulateSkip::OutOfRange));
     assert_eq!(rule.run_key("20261118").unwrap().as_str(), "acc-rule-0001-20261118");
+    assert_eq!(accumulate_rule(&"a".repeat(40)).run_key("20261118").unwrap().as_str().len(), 53);
 }
 
 #[test]
@@ -922,7 +923,7 @@ fn heatmap_catalog_types_round_trip_and_reject_unknown_fields() {
 
     let legacy_session = format!(r#"{{"account":"{}","provider":"google","createdAt":10,"deviceKeyBound":true}}"#, account(1).to_base64url());
     let decoded: SessionView = serde_json::from_str(&legacy_session).unwrap();
-    assert_eq!(decoded, SessionView { account: account(1), provider: LoginProvider::Google, created_at: 10, device_key_bound: true, catalog_editor: false, nickname: None, email: None });
+    assert_eq!(decoded, SessionView { account: account(1), provider: LoginProvider::Google, created_at: 10, device_key_bound: true, catalog_editor: false, roles: Vec::new(), nickname: None, email: None });
 
     let with_profile = format!(r#"{{"account":"{}","provider":"naver","createdAt":10,"deviceKeyBound":false,"catalogEditor":false,"nickname":"별빛","email":"person@example.test"}}"#, account(1).to_base64url());
     let decoded: SessionView = serde_json::from_str(&with_profile).unwrap();

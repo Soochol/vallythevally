@@ -293,7 +293,7 @@ async fn the_health_route_needs_no_session_and_reports_only_the_wiring() {
     }
     let mut fields: Vec<&str> = storage.as_object().unwrap().keys().map(String::as_str).collect();
     fields.sort_unstable();
-    assert_eq!(fields, ["batchJobs", "batches", "busyMicros", "commitMicros", "failedBatches", "jobs", "longestBatchMicros", "occupancyLastMinute", "syncedBatches", "uptimeMicros", "writeWaitMicros"]);
+    assert_eq!(fields, ["batchJobs", "batches", "busyMicros", "commitMicros", "failedBatches", "instanceId", "jobs", "longestBatchMicros", "occupancyLastMinute", "syncedBatches", "uptimeMicros", "writeWaitMicros"]);
 }
 
 #[tokio::test]

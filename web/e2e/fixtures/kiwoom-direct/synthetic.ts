@@ -1,14 +1,11 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, type Server } from "node:https";
 import type { AddressInfo } from "node:net";
 import type { Duplex } from "node:stream";
-import path from "node:path";
+import { localTlsCredentials } from "../local-tls";
 
 const WEBSOCKET_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-const SCRATCH = path.resolve("test-results", "kiwoom-direct");
 
 export const TOKEN_OK = (token: string) => JSON.stringify({ expires_dt: "20991231235959", token_type: "bearer", token, return_code: 0, return_msg: "정상적으로 처리되었습니다" });
 export const IP_REJECTED = JSON.stringify({ return_code: 3, return_msg: "지정단말기 인증에 실패했습니다[8050:지정단말기 인증실패]" });
@@ -124,30 +121,21 @@ export class SyntheticKiwoom {
   apiAnswer: (request: ApiRequest) => ApiAnswer | Promise<ApiAnswer | undefined> | undefined = () => undefined;
   tokenBody: (appKey: string, attempt: number) => string = (appKey, attempt) => TOKEN_OK(`SYNTH-TOKEN-${appKey}-${attempt}`);
   private readonly attempts = new Map<string, number>();
-  private readonly dir: string;
 
   private constructor(
     private readonly server: Server,
     readonly port: number,
-    dir: string,
     private readonly allowedOrigin: string,
-  ) {
-    this.dir = dir;
-  }
+  ) {}
 
   static async start(allowedOrigin: string): Promise<SyntheticKiwoom> {
-    mkdirSync(SCRATCH, { recursive: true });
-    const dir = mkdtempSync(path.join(SCRATCH, "tls-"));
-    const keyFile = path.join(dir, "key.pem");
-    const certFile = path.join(dir, "cert.pem");
-    execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", keyFile, "-out", certFile, "-days", "1", "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
     let instance: SyntheticKiwoom | null = null;
-    const server = createServer({ key: readFileSync(keyFile), cert: readFileSync(certFile) }, (request, response) => {
+    const server = createServer(localTlsCredentials(), (request, response) => {
       void instance!.rest(request, response);
     });
     server.on("upgrade", (request, connection) => instance!.upgrade(request, connection));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    instance = new SyntheticKiwoom(server, (server.address() as AddressInfo).port, dir, allowedOrigin);
+    instance = new SyntheticKiwoom(server, (server.address() as AddressInfo).port, allowedOrigin);
     return instance;
   }
 
@@ -177,7 +165,6 @@ export class SyntheticKiwoom {
       this.server.close(() => resolve());
       this.server.closeAllConnections();
     });
-    rmSync(this.dir, { recursive: true, force: true });
   }
 
   private cors(): Record<string, string> {

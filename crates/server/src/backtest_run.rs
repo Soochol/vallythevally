@@ -306,6 +306,7 @@ pub(crate) struct CachedRun {
 
 pub struct BacktestService {
     pub(crate) permits: Arc<tokio::sync::Semaphore>,
+    slots: usize,
     cache: LruCache<Key, Arc<BacktestResult>>,
     recent: LruCache<Key, Arc<CachedRun>>,
     verdicts: LruCache<Key, Arc<verdict::BacktestVerdict>>,
@@ -350,6 +351,7 @@ impl BacktestService {
     pub fn new(concurrent: usize, time_limit: Duration) -> Self {
         BacktestService {
             permits: Arc::new(tokio::sync::Semaphore::new(concurrent.max(1))),
+            slots: concurrent.max(1),
             cache: LruCache::new(CACHED_RESULTS),
             recent: LruCache::new(RECENT_SIGNALS),
             verdicts: LruCache::new(CACHED_RESULTS),
@@ -380,6 +382,10 @@ impl BacktestService {
 
     pub fn waiting_count(&self) -> usize {
         self.waiting.load(Ordering::SeqCst)
+    }
+
+    pub fn running_count(&self) -> usize {
+        self.slots.saturating_sub(self.permits.available_permits())
     }
 
     pub(crate) fn queue_sweep(self: &Arc<Self>, label: &str) -> Result<QueuedSweep, ApiFailure> {

@@ -31,12 +31,14 @@ impl MemoryStore {
 
 impl PgStore {
     pub async fn gateway_drain(&self, since_ms: i64, unresolved_since_ms: i64) -> Result<GatewayDrain, sqlx::Error> {
+        let mut snapshot = self.read_snapshot().await?;
         let events = format!(
             "SELECT COUNT(*), MAX((entry::jsonb ->> 'atMs')::bigint) FROM audit_log WHERE (entry::jsonb #>> '{{event,type}}') IN ({}) AND (entry::jsonb ->> 'atMs')::bigint >= $1",
             event_type_list()
         );
-        let (count, last): (i64, Option<i64>) = sqlx::query_as(sqlx::AssertSqlSafe(events)).bind(since_ms).fetch_one(&self.pool).await?;
-        let unresolved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM order_intents WHERE origin = 'gateway' AND result IS NULL AND at_ms >= $1").bind(unresolved_since_ms).fetch_one(&self.pool).await?;
+        let (count, last): (i64, Option<i64>) = sqlx::query_as(sqlx::AssertSqlSafe(events)).bind(since_ms).fetch_one(&mut *snapshot).await?;
+        let unresolved: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM order_intents WHERE origin = 'gateway' AND result IS NULL AND at_ms >= $1").bind(unresolved_since_ms).fetch_one(&mut *snapshot).await?;
+        snapshot.commit().await?;
         Ok(GatewayDrain { events: u64::try_from(count).unwrap_or(0), last_event_at_ms: last, unresolved_intents: u64::try_from(unresolved).unwrap_or(0) })
     }
 }

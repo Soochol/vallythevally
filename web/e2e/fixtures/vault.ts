@@ -12,6 +12,15 @@ export const VAULT_ORIGIN = "https://vault.tikk.test";
 export const GATEWAY_ORIGIN = "https://gw.tikk.test";
 const STATIC = path.resolve(process.env.VALLY_E2E_STATIC_DIR ?? "dist");
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm" };
+const vaultAssets = new Map<string, Buffer>();
+
+async function readVaultAsset(file: string): Promise<Buffer> {
+  const cached = vaultAssets.get(file);
+  if (cached) return cached;
+  const body = await readFile(file);
+  vaultAssets.set(file, body);
+  return body;
+}
 
 export interface BrokerEndpoints {
   readonly restUrl: string;
@@ -96,7 +105,12 @@ export class SyntheticGateway {
 
   private async serveVault(route: Route): Promise<void> {
     const url = new URL(route.request().url());
-    if (url.pathname === "/vault-config.json") {
+    const isAppPath = url.pathname.startsWith("/app/");
+    if (isAppPath && !this.direct) return route.fulfill({ status: 404 });
+    const pathname = isAppPath ? url.pathname.slice("/app".length) : url.pathname;
+    const variant = isAppPath ? "app" : "web";
+    const cacheHeaders: Record<string, string> = isAppPath ? { "cache-control": "private", vary: "User-Agent" } : {};
+    if (pathname === "/vault-config.json") {
       const endpoints = this.brokerEndpoints
         ? {
             kiwoomRestUrl: this.brokerEndpoints.restUrl,
@@ -104,19 +118,19 @@ export class SyntheticGateway {
             ...(this.brokerEndpoints.auditUrl ? { auditUrl: this.brokerEndpoints.auditUrl } : {}),
           }
         : {};
-      if (this.direct) return json(route, 200, { direct: true, appOrigin: this.appOrigin, ...endpoints });
-      return json(route, 200, { appOrigin: this.appOrigin, gatewayUrl: GATEWAY_ORIGIN, rootPublicKey: toBase64url(rawPublic(this.root.publicKey)), ...endpoints });
+      if (this.direct) return json(route, 200, { direct: true, appOrigin: this.appOrigin, ...endpoints }, cacheHeaders);
+      return json(route, 200, { appOrigin: this.appOrigin, gatewayUrl: GATEWAY_ORIGIN, rootPublicKey: toBase64url(rawPublic(this.root.publicKey)), ...endpoints }, cacheHeaders);
     }
-    const file = path.resolve(STATIC, `.${url.pathname}`);
-    if (!file.startsWith(`${STATIC}${path.sep}`) || !(url.pathname === "/vault.html" || url.pathname.startsWith("/assets/"))) return route.fulfill({ status: 404 });
+    const file = path.resolve(STATIC, `.${pathname}`);
+    if (!file.startsWith(`${STATIC}${path.sep}`) || !(pathname === "/vault.html" || pathname.startsWith("/assets/"))) return route.fulfill({ status: 404 });
     const brokerSources = this.brokerEndpoints?.connectSources;
     const workerSources = [brokerSources, this.brokerEndpoints?.auditUrl].filter(Boolean).join(" ") || undefined;
-    const csp = vaultContentSecurityPolicy(this.appOrigin, this.direct ? null : GATEWAY_ORIGIN, brokerSources);
+    const csp = vaultContentSecurityPolicy(this.appOrigin, this.direct ? null : GATEWAY_ORIGIN, brokerSources, variant);
     const headers: Record<string, string> =
-      url.pathname === "/vault.html"
-        ? { "content-security-policy": csp, "origin-agent-cluster": "?1" }
-        : { "content-security-policy": vaultWorkerContentSecurityPolicy(this.appOrigin, workerSources) };
-    return route.fulfill({ status: 200, body: await readFile(file), contentType: TYPES[path.extname(file)] ?? "application/octet-stream", headers });
+      pathname === "/vault.html"
+        ? { ...cacheHeaders, "content-security-policy": csp, "origin-agent-cluster": "?1" }
+        : { ...cacheHeaders, "content-security-policy": vaultWorkerContentSecurityPolicy(this.appOrigin, workerSources, variant) };
+    return route.fulfill({ status: 200, body: await readVaultAsset(file), contentType: TYPES[path.extname(file)] ?? "application/octet-stream", headers });
   }
 
   private async serveGateway(route: Route): Promise<void> {

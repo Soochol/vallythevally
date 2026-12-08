@@ -135,16 +135,29 @@ impl Settings {
         {
             return Err(ConfigError("TIKK_API_CATALOG_TOKEN은 TIKK_API_INTERNAL_TOKEN과 다른 값이어야 합니다".into()));
         }
-        let catalog_editors = get("TIKK_API_CATALOG_EDITORS")
-            .map_or_else(|| Ok(std::collections::HashSet::new()), |value| crate::config::parse_catalog_editors(value))?;
+        let account_list = |name: &str| get(name).map_or_else(|| Ok(std::collections::HashSet::new()), |value| crate::config::parse_account_list(name, value));
+        let catalog_editors = account_list("TIKK_API_CATALOG_EDITORS")?;
+        let operators = account_list("TIKK_API_OPERATORS")?;
+        let catalog_workspace = get("TIKK_API_CATALOG_WORKSPACE")
+            .map(|value| contract::ticket::AccountId::from_base64url(value.trim()).map_err(|_| ConfigError("TIKK_API_CATALOG_WORKSPACE는 계정 ID 하나여야 합니다".into())))
+            .transpose()?;
+        if catalog_workspace.is_some_and(|account| !operators.contains(&account) && !catalog_editors.contains(&account)) {
+            return Err(ConfigError("TIKK_API_CATALOG_WORKSPACE의 계정은 TIKK_API_OPERATORS나 TIKK_API_CATALOG_EDITORS에 있어야 합니다".into()));
+        }
+        let operator = OperatorConfig {
+            accounts: operators,
+            catalog_workspace,
+            feed_health_url: get("TIKK_API_FEED_INTERNAL_URL").map(|value| crate::config::parse_feed_health_url(value)).transpose()?,
+            collector_socket: get("TIKK_API_COLLECTOR_SOCKET").map(|value| absolute("TIKK_API_COLLECTOR_SOCKET", value)).transpose()?,
+        };
         let scheduled_runs = match get("TIKK_API_ACCUMULATE").map(String::as_str) {
             None | Some("off") => ScheduledRuns::Off,
             Some("on") => ScheduledRuns::On,
             Some(_) => return Err(ConfigError("TIKK_API_ACCUMULATE는 on 또는 off여야 합니다".into())),
         };
         let gateway_tickets = match get("TIKK_API_GATEWAY").map(String::as_str) {
-            None | Some("on") => GatewayTickets::On,
-            Some("off") => GatewayTickets::Off,
+            None | Some("off") => GatewayTickets::Off,
+            Some("on") => GatewayTickets::On,
             Some(_) => return Err(ConfigError("TIKK_API_GATEWAY는 on 또는 off여야 합니다".into())),
         };
         let config = ApiConfig {
@@ -157,6 +170,7 @@ impl Settings {
             internal_token,
             vault_origin: get("TIKK_API_VAULT_ORIGIN").map(|value| crate::config::parse_vault_origin(value)).transpose()?,
             catalog_editors,
+            operator,
             catalog_token,
             accumulate: scheduled_runs,
             gateway_tickets,
@@ -239,5 +253,19 @@ impl Settings {
             )));
         }
         Ok(Self { bind, store, ticket_seed, config, shared_reads, operator_kiwoom, gateway_internal_url, scheduled_runs, account_server, assist, guard })
+    }
+
+    pub async fn check_stored_signup(&self, store: &crate::store::Store) -> Result<(), ConfigError> {
+        if self.guard.legal_ready {
+            return Ok(());
+        }
+        let stored = store.signup_settings().await.map_err(|error| ConfigError(format!("가입 설정을 읽지 못했습니다: {error}")))?;
+        if stored.max_accounts.is_some_and(|cap| cap >= crate::admission::signup::ACCOUNTS_NEEDING_LEGAL_NOTICE) {
+            return Err(ConfigError(format!(
+                "TIKK_API_LEGAL_READY=1로 바꾸기 전에는 저장된 가입 상한이 {} 이상인 상태로 시작할 수 없습니다",
+                crate::admission::signup::ACCOUNTS_NEEDING_LEGAL_NOTICE
+            )));
+        }
+        Ok(())
     }
 }

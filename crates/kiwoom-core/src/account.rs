@@ -1,6 +1,6 @@
 use broker_core::account::*;
 use contract::SymbolCode;
-use contract::gateway::{AccountBalance, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice};
+use contract::gateway::{AccountBalance, BrokerAccountNo, BuyingPower, Fill, Holding, OpenOrder, OrderNo, OrderPrice, same_account_digits};
 use serde::Deserialize;
 
 pub const KIWOOM_BALANCE_BODY: &str = r#"{"qry_tp":"2","dmst_stex_tp":"KRX"}"#;
@@ -107,7 +107,7 @@ pub fn kiwoom_open_orders(pages: &[KiwoomOpenOrdersPage], account: &BrokerAccoun
     let mut out = Vec::new();
     for row in pages.iter().flat_map(|page| &page.oso) {
         if let Some(text) = row.acnt_no.as_deref().map(str::trim).filter(|text| !text.is_empty())
-            && text.replace('-', "") != account.as_str().replace('-', "")
+            && !same_account_digits(text, account.as_str())
         {
             return Err(Unreadable("다른 계좌의 미체결"));
         }

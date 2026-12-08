@@ -177,6 +177,18 @@ async fn month_limits_sum_the_days_and_reset_at_the_kst_month_boundary() {
 }
 
 #[tokio::test]
+async fn the_month_budget_sums_this_months_days_only() {
+    let store = common::fresh_store().await;
+    for (name, at, cost) in [("last-month", kst(2026, 11, 30, 23, 0, 0), 1), ("first", kst(2026, 12, 1, 1, 0, 0), 10), ("today", kst(2026, 12, 8, 9, 0, 0), 100)] {
+        let reservation = held(&store, request(key(name), at, 1_000_000)).await;
+        assert!(store.ai_settle(reservation, spend(10, cost), at).await.unwrap());
+    }
+    held(&store, request(key("open"), kst(2026, 12, 8, 9, 30, 0), 1_000_000)).await;
+    let month = store.ai_budget_month(kst(2026, 12, 8, 10, 0, 0)).await.unwrap();
+    assert_eq!((month.calls, month.cost_micros, month.held_micros), (2, 110, HOLD_MICROS));
+}
+
+#[tokio::test]
 async fn month_token_limit_blocks_once_spent_reaches_it() {
     let store = common::fresh_store().await;
     let capped = |at: i64| AiReserveRequest { defaults: AiLimits { month_tokens: 100, day_tokens: 10_000, ..limits() }, ..request(key("tokens"), at, 1_000_000) };
@@ -300,8 +312,9 @@ async fn the_budget_alert_is_claimed_exactly_once_per_day() {
 #[tokio::test]
 async fn the_quota_key_follows_the_identity_across_account_deletion_and_rejoining() {
     let store = common::fresh_store().await;
-    let slot = store.account_for_identity(LoginProvider::Google, "rejoiner", 1, 100).await.unwrap();
-    let api::store::AccountSlot::Created(first) = slot else { panic!("새 계정이어야 한다") };
+    let terms = api::store::TermsVersion::parse("2026-12-07").unwrap();
+    let slot = store.enter_identity(LoginProvider::Google, "rejoiner", 1, 100, &terms).await.unwrap();
+    let api::store::IdentityEntry::Created(first) = slot else { panic!("새 계정이어야 한다") };
     let first_key = store.ai_quota_key_of(first).await.unwrap().unwrap();
     assert_eq!(first_key, AiQuotaKey::derive(LoginProvider::Google, "rejoiner"));
     let id = held(&store, request(first_key, NOW, 1_000_000)).await;
@@ -309,15 +322,15 @@ async fn the_quota_key_follows_the_identity_across_account_deletion_and_rejoinin
 
     store.delete_account(first).await.unwrap();
     assert_eq!(store.ai_quota_key_of(first).await.unwrap(), None);
-    let api::store::AccountSlot::Created(second) = store.account_for_identity(LoginProvider::Google, "rejoiner", 2, 100).await.unwrap() else { panic!("새 계정이어야 한다") };
+    let api::store::IdentityEntry::Created(second) = store.enter_identity(LoginProvider::Google, "rejoiner", 2, 100, &terms).await.unwrap() else { panic!("새 계정이어야 한다") };
     assert_ne!(first, second);
     let second_key = store.ai_quota_key_of(second).await.unwrap().unwrap();
     assert_eq!(second_key, first_key);
     let usage = store.ai_usage(second_key, NOW + 5_000).await.unwrap();
     assert_eq!((usage.day.calls, usage.month.calls, usage.month.tokens), (1, 1, 25));
 
-    let stranger = store.account_for_identity(LoginProvider::Naver, "rejoiner", 3, 100).await.unwrap();
-    let api::store::AccountSlot::Created(stranger) = stranger else { panic!("새 계정이어야 한다") };
+    let stranger = store.enter_identity(LoginProvider::Naver, "rejoiner", 3, 100, &terms).await.unwrap();
+    let api::store::IdentityEntry::Created(stranger) = stranger else { panic!("새 계정이어야 한다") };
     assert_ne!(store.ai_quota_key_of(stranger).await.unwrap().unwrap(), first_key);
 }
 

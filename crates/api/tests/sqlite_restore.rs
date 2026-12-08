@@ -1,7 +1,7 @@
 mod common;
 
 use api::documents::Mutation;
-use api::store::{AccountSlot, CheckError, NewOrderIntent, RESTORE_VERSION_JUMP, RestoreError, Store, restore_database, verify_database};
+use api::store::{CheckError, IdentityEntry, NewOrderIntent, RESTORE_VERSION_JUMP, RestoreError, Store, TermsVersion, restore_database, verify_database};
 use common::{GROUP_COMMIT, TestStore};
 use contract::SymbolCode;
 use contract::audit::{AuditEvent, OrderAuditOrigin};
@@ -9,6 +9,7 @@ use contract::documents::DocumentKind;
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, IdempotencyKey, OrderCommand, OrderPrice, OrderSide, OrderVenue};
 use contract::session::LoginProvider;
 use contract::ticket::AccountId;
+use sqlx::Connection;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
 use std::path::{Path, PathBuf};
 
@@ -26,7 +27,8 @@ fn order() -> NewOrderIntent {
 
 async fn used_store() -> (TestStore, AccountId) {
     let store = common::sqlite_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "restored", 1, 10).await.unwrap() else { panic!("새 계정이어야 한다") };
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "restored", 1, 10, &terms).await.unwrap() else { panic!("새 계정이어야 한다") };
     store.insert_session(SESSION, account, 100).await.unwrap();
     store.mutate_document(account, DocumentKind::Layouts, "main", Mutation::Put { read_version: 0, body: serde_json::json!({"v": 1}) }, 110).await.unwrap();
     store.append_audit(account, 120, None, AuditEvent::Login { provider: LoginProvider::Google }).await.unwrap();
@@ -207,4 +209,147 @@ async fn verify_and_restore_work_on_readonly_dirs_and_wal_without_shm_without_cr
     assert_eq!(single_check.unwrap().accounts, 1);
     assert_eq!(single_restore.unwrap().accounts, 1);
     assert_eq!(names(single_dir.path()), ["backup.db"]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn symlinked_wal_databases_include_uncheckpointed_wal_and_catch_wal_tampering() {
+    let (live, account) = used_store().await;
+    let live_path = live.database.sqlite_path().unwrap();
+    let snap_dir = tempfile::Builder::new().prefix("api-wal-symlink-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let real_db = snap_dir.path().join("api.db");
+    let real_wal = PathBuf::from(format!("{}-wal", real_db.display()));
+    std::fs::copy(&live_path, &real_db).unwrap();
+    std::fs::copy(format!("{}-wal", live_path.display()), &real_wal).unwrap();
+    drop(live);
+    assert!(std::fs::metadata(&real_wal).unwrap().len() > 0);
+
+    let link_dir = tempfile::Builder::new().prefix("api-wal-link-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let link = link_dir.path().join("latest.db");
+    std::os::unix::fs::symlink(&real_db, &link).unwrap();
+
+    let verified = verify_database(&link).await.unwrap();
+    assert_eq!(verified.accounts, 1);
+    assert!(verified.audit_records >= 1);
+    let out_dir = tempfile::Builder::new().prefix("api-wal-link-out-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let restored = out_dir.path().join("restored.db");
+    let copied = restore_database(&link, &restored).await.unwrap();
+    assert_eq!(copied.accounts, 1);
+
+    let tamper_pool = outside(&real_db).await;
+    sqlx::raw_sql("PRAGMA wal_autocheckpoint = 0").execute(&tamper_pool).await.unwrap();
+    sqlx::query("DROP TRIGGER audit_log_no_update").execute(&tamper_pool).await.unwrap();
+    sqlx::query("UPDATE audit_log SET entry = entry || ' ' WHERE account_id = $1 AND seq = 1").bind(account.as_bytes().as_slice()).execute(&tamper_pool).await.unwrap();
+    let broken = verify_database(&link).await.unwrap_err();
+    assert!(matches!(broken, CheckError::Chain { after_seq: 0, .. }), "{broken}");
+    tamper_pool.close().await;
+}
+
+#[tokio::test]
+async fn verify_and_restore_survive_concurrent_wal_checkpoints_on_a_live_database() {
+    let (live, account) = used_store().await;
+    let path = live.database.sqlite_path().unwrap();
+    let writer_store = (*live).clone();
+    let checkpoint_path = path.clone();
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let writer_stop = stop.clone();
+    let writer = tokio::spawn(async move {
+        let mut version = 1_i64;
+        while !writer_stop.load(std::sync::atomic::Ordering::Relaxed) {
+            let body = serde_json::json!({"v": version, "pad": "x".repeat(256)});
+            let _ = writer_store.mutate_document(account, DocumentKind::Layouts, "main", Mutation::Put { read_version: version, body }, 200 + version).await;
+            version += 1;
+        }
+    });
+    let checkpoint_stop = stop.clone();
+    let checkpointer = tokio::spawn(async move {
+        let pool = outside(&checkpoint_path).await;
+        let mut round = 0_u32;
+        while !checkpoint_stop.load(std::sync::atomic::Ordering::Relaxed) {
+            let mode = if round.is_multiple_of(2) { "PRAGMA wal_checkpoint(PASSIVE)" } else { "PRAGMA wal_checkpoint(RESTART)" };
+            let _ = sqlx::raw_sql(mode).execute(&pool).await;
+            round = round.wrapping_add(1);
+            tokio::task::yield_now().await;
+        }
+        pool.close().await;
+    });
+    let out_dir = tempfile::Builder::new().prefix("api-live-restore-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    for round in 0..10 {
+        let verified = verify_database(&path).await.unwrap();
+        assert_eq!(verified.accounts, 1);
+        let target = out_dir.path().join(format!("restored-{round}.db"));
+        let copied = restore_database(&path, &target).await.unwrap();
+        assert_eq!(copied.accounts, 1);
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    writer.await.unwrap();
+    checkpointer.await.unwrap();
+}
+
+#[tokio::test]
+async fn verify_and_restore_roll_back_hot_rollback_journals_without_restoring_uncommitted_rows() {
+    let (live, account) = used_store().await;
+    let (folder, backup) = backed_up(&live).await;
+    drop(live);
+
+    let live_del = folder.path().join("delete_mode.db");
+    std::fs::copy(&backup, &live_del).unwrap();
+    let mut writer = sqlx::SqliteConnection::connect_with(&SqliteConnectOptions::new().filename(&live_del).foreign_keys(true)).await.unwrap();
+    sqlx::raw_sql("PRAGMA journal_mode = DELETE; PRAGMA cache_size = 1;").execute(&mut writer).await.unwrap();
+    sqlx::raw_sql("BEGIN IMMEDIATE").execute(&mut writer).await.unwrap();
+    for index in 0..30_i64 {
+        let id = format!("uncommitted-{index}");
+        let body = serde_json::json!({"pad": "u".repeat(4_096)}).to_string();
+        sqlx::query("INSERT INTO documents (account_id, kind, id, version, deleted, body, size, seq, updated_at_ms) VALUES ($1, 'layouts', $2, 1, 0, $3, 4120, $4, 500)")
+            .bind(account.as_bytes().as_slice())
+            .bind(&id)
+            .bind(&body)
+            .bind(100 + index)
+            .execute(&mut writer)
+            .await
+            .unwrap();
+    }
+    let live_journal = PathBuf::from(format!("{}-journal", live_del.display()));
+    assert!(live_journal.is_file() && std::fs::metadata(&live_journal).unwrap().len() > 0);
+
+    let crash_dir = tempfile::Builder::new().prefix("api-hot-journal-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let crashed = crash_dir.path().join("crashed.db");
+    let crashed_journal = PathBuf::from(format!("{}-journal", crashed.display()));
+    std::fs::copy(&live_del, &crashed).unwrap();
+    std::fs::copy(&live_journal, &crashed_journal).unwrap();
+    sqlx::raw_sql("ROLLBACK").execute(&mut writer).await.unwrap();
+    writer.close().await.unwrap();
+
+    let db_before = std::fs::read(&crashed).unwrap();
+    let journal_before = std::fs::read(&crashed_journal).unwrap();
+
+    let verified = verify_database(&crashed).await.unwrap();
+    assert_eq!(verified.accounts, 1);
+    assert_eq!(std::fs::read(&crashed).unwrap(), db_before);
+    assert_eq!(std::fs::read(&crashed_journal).unwrap(), journal_before);
+
+    let out_dir = tempfile::Builder::new().prefix("api-hot-journal-out-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let target = out_dir.path().join("restored.db");
+    let copied = restore_database(&crashed, &target).await.unwrap();
+    assert_eq!(copied.accounts, 1);
+    assert_eq!(std::fs::read(&crashed).unwrap(), db_before);
+    assert_eq!(std::fs::read(&crashed_journal).unwrap(), journal_before);
+
+    let restored_pool = outside(&target).await;
+    let leaked: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM documents WHERE id LIKE 'uncommitted-%'").fetch_one(&restored_pool).await.unwrap();
+    assert_eq!(leaked, 0);
+    restored_pool.close().await;
+}
+
+#[tokio::test]
+async fn restore_database_succeeds_when_backup_contains_a_closing_account() {
+    let (live, account) = used_store().await;
+    let path = live.database.sqlite_path().unwrap();
+    let pool = outside(&path).await;
+    sqlx::query("INSERT INTO account_closures (account_id) VALUES ($1)").bind(account.as_bytes().as_slice()).execute(&pool).await.unwrap();
+    pool.close().await;
+    let out_dir = tempfile::Builder::new().prefix("api-closing-restore-").tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let target = out_dir.path().join("restored.db");
+    let verified = restore_database(&path, &target).await.unwrap();
+    assert_eq!((verified.accounts, verified.closing_accounts), (1, 1));
 }

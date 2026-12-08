@@ -1,16 +1,15 @@
 # 여러 사용자 서비스 배포
 
-[ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)의 `api`와 게이트웨이 셀을 한 호스트에 올리는 절차다. 실제로 켜는 일(호스트 마련, DNS·인증서, Cloudflare 규칙, 로그인 앱 등록)은 사용자 승인 뒤에 한다. 이 문서는 실행 파일과 비밀값을 어떻게 놓는지만 정한다.
+[ADR 0060](adr/0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md)과 [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)의 `api`와 시세 노드를 한 호스트에 올리는 절차다. 게이트웨이 셀(`broker-gw`)은 퇴역해 삭제됐다. 실제로 켜는 일(호스트 마련, DNS·인증서, Cloudflare 규칙, 로그인 앱 등록)은 사용자 승인 뒤에 한다. 이 문서는 실행 파일과 비밀값을 어떻게 놓는지만 정한다.
 
 ## 실행 파일
 
 | 파일 | 크레이트 | 하는 일 |
 |---|---|---|
-| `/opt/tikk/bin/tikk-api` | `api` | 로그인·문서·감사·입장권·모으기 예약 |
-| `/opt/tikk/bin/broker-gw` | `broker-gw` | 게이트웨이 셀 하나. 키 도구도 겸한다 |
+| `/opt/tikk/bin/tikk-api` | `api` | 로그인·문서·감사·입장권·주문 장부 |
 | `/opt/tikk/bin/feed-hub` | `feed-hub` + `feed-ingest` | 시세 노드 하나. 허브와 수집을 한 프로세스에서 채널로 잇는다 |
 
-`python3 scripts/dev.py cargo build --release -p api -p broker-gw -p feed-hub`로 만든다. 셀은 `tikk-gw@<셀 번호>.service`로 여러 개 띄운다. 셀 번호는 `api`의 `TIKK_API_GW_CELLS`보다 작아야 한다.
+`deploy/multiuser-build`(`flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" env CARGO_BUILD_JOBS=4 cargo build --locked --release -p server -p api -p feed-hub`)로 만든다.
 
 ## 서버 PC 배포 단계
 
@@ -18,45 +17,51 @@
 
 | 단계 | 스크립트 | 하는 일 |
 |---|---|---|
-| `multiuser-build` | `deploy/multiuser-build` | 배포 checkout에서 `tikk-api`(복구·이전 도구 포함)·`feed-hub`·`broker-gw` release 빌드(컴파일 잠금 공유). `broker-gw`는 `server`를 기본 기능 없이 쓰므로 `-p server`를 같은 빌드에 넣어 내장 DuckDB 기능을 합친다 |
-| `multiuser-install` | `deploy/multiuser-install` | `web/dist`를 복사해 `index.html`에 `tikk-vault`·`tikk-gw`·`tikk-rt-feed` meta를 넣고 공개 웹 폴더(`TIKK_WEB_DIR`, 기본 `~/vally-data/tikk-web`)에 맞춘 뒤 `tikk-api`·`tikk-feed`·`tikk-gw` 사용자 서비스를 다시 띄우고 Caddy 입구(`TIKK_EDGE_URL`, `Host: TIKK_PUBLIC_HOST`)가 응답하는지 본다. 응답하면 `api` 도구와 설치돼 있는 백업·복제·감시 유닛도 맞춘다([서버 PC에 설치](#서버-pc에-설치)) |
+| `multiuser-build` | `deploy/multiuser-build` | 배포 checkout에서 `tikk-api`(복구·이전 도구 포함)·`feed-hub` release 빌드(컴파일 잠금 공유). `api`가 `server`를 기본 기능 없이 쓰므로 `-p server`를 같은 빌드에 넣어 내장 DuckDB 기능을 합친다 |
+| `multiuser-install` | `deploy/multiuser-install` | `web/dist`를 복사해 `index.html`에 `tikk-vault`·`tikk-rt-feed`·`tikk-direct` meta를 넣고(`TIKK_DIRECT=off`·`tikk-gw` meta 거부) 공개 웹 폴더(`TIKK_WEB_DIR`, 기본 `~/vally-data/tikk-web`)에 맞춘 뒤 `tikk-api`·`tikk-feed` 사용자 서비스를 다시 띄우고 Caddy 입구(`TIKK_EDGE_URL`, `Host: TIKK_PUBLIC_HOST`)가 응답하는지 본다. 응답하면 남아 있는 `tikk-gw` 사용자 유닛을 중지·비활성화하고 `api` 도구와 설치돼 있는 백업·복제·감시 유닛도 맞춘다([서버 PC에 설치](#서버-pc에-설치)) |
 
-`multiuser-install`은 `vault-csp.caddy`가 바뀌었을 때 `TIKK_CADDY_RELOAD`(기본 `docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock`, 서버 PC의 Caddy는 `tikk-caddy` 컨테이너로 돈다)로 Caddy를 다시 읽히고, 재적재·재시작이 실패하거나 관리 소켓이 살아나지 않으면 웹 폴더와 이전 `vault-csp.caddy`를 모두 되돌리고 실패한다(이전 파일이 없던 첫 롤아웃은 게시된 화면의 방식에 맞는 import 파일을 남긴다). 관리 소켓이 아직 없는 첫 전환은 `docker restart tikk-caddy`를 한 번 한다([직결 통합 배포](direct-rollout.md) 6단계). `multiuser-install`은 `web-build` 뒤에 둔다. 공개 웹 폴더는 Caddy 컨테이너가 bind mount로 거는 폴더라 폴더를 바꿔치지 않고 내용만 `rsync`로 맞춘다.
-
-## 키 의식
-
-루트 키는 금고가 게이트웨이 키 인증서를 믿는 근거다. 운영 호스트에 두지 않는다.
-
-1. 오프라인 PC에서 `broker-gw new-root root.pk8`. 파일은 600으로 만들어지고, 표준 출력이 루트 공개키다. 이 값을 금고 번들 설정 `rootPublicKey`와 셀의 `TIKK_GW_ROOT_PUBLIC_KEY`에 넣는다.
-2. 셀마다 `broker-gw new-seed`를 두 번 돌려 연결 키 시드와 임대 키 시드를 만든다.
-3. 오프라인 PC에서 시드를 표준 입력으로 넣어 인증서를 만든다: `broker-gw certify root.pk8 <recipient> <일수>`. recipient는 1 이상이고(0은 금고 몫), 연결 키와 임대 키가 서로 달라야 한다. 일수는 400일까지다.
-4. 증명 시드(`TIKK_GW_PROOF_SEED`)는 한 번 만들어 모든 셀이 같은 값을 쓴다. 셀을 옮겨 다시 붙는 브라우저의 토큰 증명이 맞아야 하기 때문이다.
-5. 내부 토큰은 `api`의 `TIKK_API_INTERNAL_TOKEN`과 셀의 `TIKK_GW_INTERNAL_TOKEN`이 같은 값이다(공백 없는 32자 이상).
-
-세 실행 파일은 env 파일 읽기·권한 검사·출처 검사·내부 토큰 비교·종료 신호(SIGTERM·SIGINT에 연결을 마저 끝내고 멈춤)를 `crates/service-env` 하나로 쓴다.
-
-셀은 인증서의 공개키가 시드에서 나온 키와 다르거나, 루트 서명이 맞지 않거나, 남은 기간이 7일보다 짧으면 뜨지 않는다. 만료 전에 새 인증서를 넣고 셀을 하나씩 다시 띄운다. 임대 키 시드를 바꾸면 이미 맡긴 임대 봉투를 열 수 없으므로, 임대 키는 인증서만 갱신하고 시드는 유지한다.
+`multiuser-install`은 `vault-csp.caddy`가 바뀌었을 때 `TIKK_CADDY_RELOAD`(기본 `docker exec tikk-caddy caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock`, 서버 PC의 Caddy는 `tikk-caddy` 컨테이너로 돈다)로 Caddy를 다시 읽히고, 재적재·재시작이 실패하거나 관리 소켓이 살아나지 않으면 웹 폴더와 이전 `vault-csp.caddy`를 모두 되돌리고 실패한다(이전 파일이 없던 첫 롤아웃은 `import vault-csp-direct` 파일을 남긴다). 관리 소켓이 아직 없는 첫 전환은 `docker restart tikk-caddy`를 한 번 한다([직결 통합 배포](direct-rollout.md) 5단계). `multiuser-install`은 `web-build` 뒤에 둔다. 공개 웹 폴더는 Caddy 컨테이너가 bind mount로 거는 폴더라 폴더를 바꿔치지 않고 내용만 `rsync`로 맞춘다.
 
 ## 비밀값 놓기
 
-- env 파일은 `/etc/tikk/api.env`, `/etc/tikk/gw/<셀 번호>.env`다. 소유자 root, 권한 600. 예시는 `deploy/multiuser/gw.env.example`이다.
+- env 파일은 `/etc/tikk/api.env`, `/etc/tikk/feed/<허브 번호>.env`다. 소유자 root, 권한 600. 예시는 `deploy/multiuser/api.env.example`과 `deploy/multiuser/feed.env.example`이다.
+- 두 실행 파일은 env 파일 읽기·권한 검사·출처 검사·종료 신호(SIGTERM·SIGINT에 연결을 마저 끝내고 멈춤)를 `crates/service-env` 하나로 쓴다.
 - 유닛은 `LoadCredential`로 파일을 넘긴다. 프로세스는 `$CREDENTIALS_DIRECTORY`의 0400 사본만 읽고, 권한이 다른 사용자에게 열린 파일은 거절한다.
-- 값은 프로세스 메모리에만 있다. 셀은 디스크에 쓰지 않고, 로그에는 셀 번호·용량·임대 사용 여부만 남긴다.
-- 임대 개인키를 외부 KMS에 두는 안은 [ADR 0065](adr/0065-multi-day-lease-keeps-a-sealed-broker-key-that-only-gateway-cells-open-for-signed-accumulate-rules.md)대로 아직 비밀 마운트로 둔다. 셀이 여러 호스트로 늘 때 다시 본다.
 
 ## 프로세스 제약
 
-`deploy/multiuser/tikk-gw@.service`와 `tikk-api.service`가 건다.
+`deploy/multiuser/tikk-api.service`와 `deploy/multiuser/tikk-feed@.service`가 건다.
 
-- `DynamicUser=yes`: 셀마다 OS 사용자가 다르다. 시세 노드(`tikk-feed@.service`)만 예외로 수집기와 같은 사용자(`User=server`)로 돈다(수집 탭 소켓이 0600·폴더 0700이라서다).
+- `DynamicUser=yes`: `tikk-api.service`에 건다. 시세 노드(`tikk-feed@.service`)만 예외로 수집기와 같은 사용자(`User=server`)로 돈다(수집 탭 소켓이 0600·폴더 0700이라서다).
 - `ProtectSystem=strict`, `ProtectHome`, `PrivateTmp`, `PrivateDevices`: 쓸 수 있는 경로가 없다. 예외는 `api`의 상태 폴더(`StateDirectory=tikk-api`) 하나다. `api`와 시세 노드(`tikk-feed@.service`)만 공용 자료 폴더(`/srv/tikk/shared`)를 읽기 전용으로 본다.
 - `LimitCORE=0`, `ProtectProc=invisible`, `NoNewPrivileges`, `CapabilityBoundingSet=`(빈 값).
-- seccomp: `SystemCallFilter=@system-service`에서 `@privileged @resources @mount @debug @cpu-emulation @obsolete`를 뺀다. 셀은 `MemoryDenyWriteExecute`도 건다.
+- seccomp: `SystemCallFilter=@system-service`에서 `@privileged @resources @mount @debug @cpu-emulation @obsolete`를 뺀다.
 - `systemd-analyze verify`로 두 유닛을 확인했다(실행 파일이 아직 없다는 경고만 남는다).
 
 ## api 운영 설정
 
-- `TIKK_API_ACCUMULATE`는 기본이 꺼짐이다. `on`이면 `api`가 모으기 예약 실행을 하고 공개 모드 임대를 허용한다. 끈 채로 시작하면 남아 있는 임대를 회수한다.
+- `TIKK_API_GATEWAY=off`로 둔다(`deploy/multiuser/api.env.example` 기본값. 줄이 없어도 `off`이며, `off`에서 `TIKK_API_GATEWAY_INTERNAL_URL`이 남아 있으면 클라이언트를 만들지 않고 시작 때 경고한다). 기존 `/etc/tikk/api.env`에 남아 있는 `TIKK_API_GATEWAY_INTERNAL_URL`은 지운다(`TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로 `/internal/v1/signup`·`/internal/v1/ai/limits` 및 `tikk-watch`용으로만 유지). `TIKK_API_GATEWAY=on`인 채 죽은 `TIKK_API_GATEWAY_INTERNAL_URL`이 남아 있으면 `account_cells` 행이 있는 계정의 `DELETE /v1/account`·`DELETE /v1/accumulate/lease`가 `503 gateway_unavailable`로 실패한다.
+- `TIKK_API_ACCUMULATE`는 기본이 꺼짐이다. 게이트웨이 퇴역으로 웹 모으기 예약 실행은 쓰지 않으므로 끈 채로 둔다.
+
+### 서버 Caddyfile 교체와 vault-app-direct 표식
+
+`multiuser-install`은 서버의 Caddyfile을 바꾸지 않는다. root 소유의 `/etc/caddy/Caddyfile`은 배포 계정이 쓸 수 없고, 입구 변경은 사용자 확인 대상이다. 옛 판은 `/app/*`를 열 때 `vault-app-direct` 표식 파일을 보고(`try_files /vault-app-direct`) 저장소 판은 보지 않는다. 설치가 표식을 계속 게시하므로 두 판 모두에서 `/app/*`가 동작한다.
+
+교체는 사용자가 확인한 뒤 서버 PC의 저장소 폴더에서 한다.
+
+1. `diff /etc/caddy/Caddyfile deploy/multiuser/Caddyfile`로 서버에서만 고친 줄이 없는지 본다. 있으면 멈추고 먼저 저장소에 반영한다.
+2. 파일을 손으로 복사하지 않고 [공개 입구](cloud-entry.md)의 `전환 전 확인`과 `Caddy 전환` 절차(`deploy/entry/caddyctl check`, `apply`)로 바꾼다. 이 Caddyfile은 환경 파일과 추가 마운트가 필요해 파일만 바꿔 다시 읽히면 실패한다.
+3. `curl -s -o /dev/null -w '%{http_code}' -A 'TikkDesktop/0.1.0' https://vault.tikk.trading/app/vault.html`이 200인지 본다.
+
+표식은 다음이 모두 맞은 뒤 후속 PR에서 없앤다: 서버의 Caddyfile을 위 절차로 바꿨고, `grep -c 'try_files /vault-app-direct' /etc/caddy/Caddyfile`이 0이며, 3의 확인이 200이다. 후속 PR은 `deploy/multiuser-install`의 표식 쓰기, `Caddyfile`의 `handle /vault-app-direct`, 이를 확인하는 시험을 함께 지운다.
+
+### 기존 게이트웨이 셀 호스트 정리
+
+기존 운영 호스트에서 `broker-gw`가 돌던 경우 업그레이드 때 다음을 정리한다(비밀값 원문은 저장소·보고·로그에 남기지 않는다).
+
+1. 실행 중이거나 활성화된 `tikk-gw` 유닛을 중지·비활성화한다: `systemctl --user stop 'tikk-gw@*.service'` 뒤 `systemctl --user disable tikk-gw@.service`(템플릿을 끄면 모든 인스턴스가 비활성화된다). `tikk-gw.service`가 있으면 `systemctl --user disable --now tikk-gw.service`도 실행한다. 시스템 유닛이면 같은 명령을 `--user` 대신 `sudo systemctl`로 실행한다. `disable`에는 `tikk-gw@*.service` 같은 glob을 주지 않는다(경고만 내고 성공으로 끝나며 아무것도 꺼지지 않는다). 끝나면 `systemctl --user list-units --all 'tikk-gw*'`와 `systemctl --user list-unit-files 'tikk-gw*'`(시스템 유닛은 `--user` 없이)에 `active`·`enabled`·`indirect`가 없는지 확인한다. `deploy/multiuser-install`은 남은 사용자 `tikk-gw` 유닛만 자동으로 중지·비활성화하고, 시스템 유닛은 경고만 낸다.
+2. `/opt/tikk/bin/broker-gw`, `/etc/tikk/gw*.env`, 기존 `tikk-gw@.service` 유닛 파일을 삭제하고 `systemctl daemon-reload`(사용자 유닛은 `systemctl --user daemon-reload`)를 실행한다.
+3. `/etc/tikk/api.env`에서 `TIKK_API_GATEWAY_INTERNAL_URL`을 제거하고 `TIKK_API_GATEWAY=off`를 넣은 뒤 `tikk-api`를 다시 띄운다.
 
 ## api DB 백업과 복구
 
@@ -164,7 +169,7 @@ SQLite로 전환한 뒤(`api.db`가 생긴 뒤) 한 번 한다. 이후의 유닛
    ```sh
    cd ~/apps/vallythevally/deploy/systemd
    cp tikk-backup.service tikk-backup.timer tikk-litestream.service tikk-watch.service tikk-watch.timer 'tikk-watch-alert@.service' ~/.config/systemd/user/
-   for unit in tikk-api tikk-feed tikk-gw cloudflared-tikk; do
+   for unit in tikk-api tikk-feed cloudflared-tikk; do
        install -D -m 644 tikk-watch-onfailure.conf ~/.config/systemd/user/$unit.service.d/tikk-watch.conf
    done
    systemctl --user daemon-reload
@@ -227,7 +232,7 @@ SQLite로 전환한 뒤(`api.db`가 생긴 뒤) 한 번 한다. 이후의 유닛
 
 | 대상 | 알리는 조건 |
 |---|---|
-| 유닛 | `tikk-api`·`tikk-feed`·`tikk-gw`·`cloudflared-tikk`, SQLite면 `tikk-litestream`·`tikk-backup.timer`가 `active`가 아님 |
+| 유닛 | `tikk-api`·`tikk-feed`·`cloudflared-tikk`, SQLite면 `tikk-litestream`·`tikk-backup.timer`가 `active`가 아님 |
 | `api` health | 응답 없음 |
 | 저장소 | 쓰기 점유율 50% 초과 또는 쓰기 대기 p99 10ms 초과가 5번 연속(p99는 직전 확인 뒤 작업이 100건 이상일 때), 묶음 확정 실패 |
 | 크기 | DB 5,120MB 초과, WAL 파일 512MB 초과 |
@@ -314,17 +319,13 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
 
 ## 원본 서버
 
-`deploy/multiuser/Caddyfile`이 네 호스트의 처리와 헤더를 맡는다. 입구는 둘이다. 직접 TLS(`:8444`)와 루프백 평문(`:8081`, `cloudflared` 터널)이며 호스트별 처리는 같다. 서버 PC에 적용하는 절차, 클라이언트 IP 헤더, DDNS·방패 모드는 [공개 입구](cloud-entry.md)를 따른다. 파일을 서버에 손으로 복사하지 않는다. 헤더 값은 `web/src/vault/headers.test.ts`가 `headers.ts`와 대조하고, 두 입구의 동작은 `scripts/test-entry-caddy.py`가 로컬 Docker의 Caddy로 확인한다.
+`deploy/multiuser/Caddyfile`이 호스트별 처리와 헤더를 맡는다. 입구는 둘이다. 직접 TLS(`:8444`)와 루프백 평문(`:8081`, `cloudflared` 터널)이며 호스트별 처리는 같다. 서버 PC에 적용하는 절차, 클라이언트 IP 헤더, DDNS·방패 모드는 [공개 입구](cloud-entry.md)를 따른다. 파일을 서버에 손으로 복사하지 않는다. 헤더 값은 `web/src/vault/headers.test.ts`가 `headers.ts`와 대조하고, 두 입구의 동작은 `scripts/test-entry-caddy.py`가 로컬 Docker의 Caddy로 확인한다.
 
-- `tikk.trading`: 정적 번들(`/opt/tikk/web`)과 `api`(`/v1/*`, `/api/*`). `/internal/*`과 `/vault.html`은 404다. 앱 CSP는 ADR 0060대로 `rt.`·`gw.`·금고 출처만 연다.
+- `tikk.trading`: 정적 번들(`/opt/tikk/web`)과 `api`(`/v1/*`, `/api/*`). `/internal/*`과 `/vault.html`은 404다. 앱 CSP는 `rt.`·금고 출처를 연다(남은 `gw.` CSP 정리는 2차 작업).
 - `vault.tikk.trading`: `vault.html`·`/assets/*`·`vault-config.json`(`/etc/tikk/vault`)만 내준다. 금고 CSP와 `Origin-Agent-Cluster: ?1`은 금고 문서에 건다.
 - `rt.tikk.trading`: `/v1/feed`만 시세 노드(`127.0.0.1:8792`)로 넘긴다.
-- `gw.tikk.trading`: 셀 하나(`127.0.0.1:8791`)로 넘긴다. `/internal/*`은 404다. `api`는 루프백으로 셀의 내부 경로를 부른다.
 - `api`의 공용 읽기에는 계정별 한도가 있다([`shared-reads.md`](shared-reads.md)).
 
 ## 아직 정하지 않은 것
 
-- 셀이 여럿일 때 브라우저가 입장권의 셀로 가는 길: 지금 웹은 게이트웨이 주소 하나만 안다. 셀별 호스트 이름(`gw-<셀>.`)과 입장권 응답의 주소 중 하나를 골라야 한다. 그때까지 `TIKK_API_GW_CELLS=1`로 띄운다.
-
-- 셀 사이 키 임대 표: 셀마다 `MemoryLeases`다. `api`가 계정을 한 셀에 묶으므로 같은 계정의 키는 한 셀에 모이지만, 다른 계정이 같은 앱키를 넣으면 두 셀이 동시에 쥘 수 있다.
 - 공개 호스트 이름의 L4 부하분산·고정 IP·Cloudflare 규칙은 운영 점검표에 이어 적는다. TLS 종료 위치는 [공개 입구](cloud-entry.md)에 있다.

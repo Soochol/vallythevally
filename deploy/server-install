@@ -1,5 +1,17 @@
 #!/bin/sh
 set -eu
+operator_server="${VALLY_DEPLOY_OPERATOR_SERVER:-on}"
+case "$operator_server" in
+    on) ;;
+    off)
+        echo "VALLY_DEPLOY_OPERATOR_SERVER=off: vally-server.service 설치를 건너뜁니다"
+        exit 0
+        ;;
+    *)
+        echo "vally-deploy server-install: VALLY_DEPLOY_OPERATOR_SERVER는 on이나 off여야 합니다($operator_server)" >&2
+        exit 2
+        ;;
+esac
 here="$(cd "$(dirname "$0")" && pwd)"
 unit_name="vally-server.service"
 source="$here/systemd/$unit_name"
