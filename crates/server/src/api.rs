@@ -3954,6 +3954,7 @@ pub enum ApiErrorReason {
     MinuteUnavailable,
     WriterElsewhere,
     NotConfigured,
+    AccountReadLimit,
 }
 
 impl ApiErrorReason {
@@ -3977,7 +3978,7 @@ impl ApiErrorReason {
             UpstreamMaintenance => Some("증권사 서버가 지금 응답하지 않습니다"),
             NotConnected => Some("증권사에 연결하지 않았습니다. 시스템 설정에서 연결하세요"),
             SymbolListLoading | MissingDay | Updating | DataChanged | RefetchStarted | RefetchInProgress | RefetchRequired | StaleData | OrdersOff | AccountChanged | UnsupportedBySource
-            | MinuteUnavailable | WriterElsewhere | NotConfigured => None,
+            | MinuteUnavailable | WriterElsewhere | NotConfigured | AccountReadLimit => None,
         }
     }
 

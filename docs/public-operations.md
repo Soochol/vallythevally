@@ -147,6 +147,13 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 - **`POST /v1/app-login/finish`**: `Origin`이 공개 출처와 같아야 하며 본문(`application/json` 또는 `application/x-www-form-urlencoded`, 4 KiB 상한)으로 `code`와 `verifier`를 받는다. 조회 시점에 일회용 코드를 바로 소진해 잘못된 `verifier` 시도가 같은 코드를 다시 쓰지 못하게 막고, S256 검증을 통과하면 웹과 같은 세션 쿠키(`__Host-tikk_session`, `Path=/; HttpOnly; SameSite=Lax; Secure`)를 실어 `/`로 `303 See Other`한다.
 - **메모리 보관과 재시작**: 대기 중인 앱 로그인과 60초 일회용 코드는 `tikk-api` 메모리에 해시로만 둔다. 로그인 도중 `tikk-api`가 재시작되면 진행 중이던 흐름은 만료·무효 처리되어 기본 브라우저에 세션이 생기지 않으며 앱에서 다시 로그인한다. `/v1/*` 캐시 금지 규칙이 `/v1/app-login/*`도 함께 덮는다.
 
+## 사용자 읽기 한도(`tikk-api`)
+
+로그인한 계정의 공용 읽기 한도는 `api` 한 곳에서 건다. 묶음·값·거절 모양은 [계정별 읽기 한도](shared-reads.md#계정별-읽기-한도)에 있다.
+
+- **설정.** 시세 원천 묶음만 `TIKK_API_QUERY_PER_SECOND`(기본 20)·`TIKK_API_QUERY_BURST`(기본 120)로 바꾸고 재시작한다. 이미 넣어 둔 값은 그대로 읽는다. 몰아 받는 수를 120보다 낮추면 큰 작업 공간을 열 때 거절이 날 수 있다.
+- **확인.** 거절이 있으면 `journalctl`에 `계정 읽기 한도로 거절했습니다` 경고가 계정·묶음마다 분당 한 번 남는다(`account`는 지문, `class`는 묶음). 누적 수는 `GET /v1/ops/status`의 `reads.rejections`다. 재시작하면 0부터다.
+
 ## AI 보조 운영(`tikk-api`)
 
 백테스트 AI 도우미는 운영자 키 하나로 모든 계정이 쓴다([ADR 0077](adr/0077-ai-assist-runs-on-an-operator-key-with-an-atomic-usage-ledger.md)). 비용 통제는 세 겹이다.
@@ -181,7 +188,7 @@ ANTHROPIC_API_KEY=<운영자 Anthropic 키>
 | 칸 | 내용 |
 |---|---|
 | `accounts` | 가입 상한 `limit`과 계정 수 `count` |
-| `reads.rejections` | 이 프로세스가 시작한 뒤 읽기 한도로 거절한 수. 분류는 `source`, `shared`, `pattern_search`, `backtest`, `backtest_sweep` |
+| `reads.rejections` | 이 프로세스가 시작한 뒤 [계정별 읽기 한도](shared-reads.md#계정별-읽기-한도)로 거절한 수. 분류는 `source`, `shared`, `pattern_search`, `backtest`, `backtest_sweep` |
 | `reads.queryLanes` | 조회 풀 차선의 열림·냉각 수. 수집 감독 데몬의 상태에서 읽으며, 데몬이 없거나 정상이 아니면 `unknown` |
 | `reads.backtest` | 실행 중·대기 중인 백테스트 수 |
 | `sharedData` | 공용 자료 종류별 마지막 판의 시각 `asOf`. 읽은 판이 없으면 `null` |

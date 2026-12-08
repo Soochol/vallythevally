@@ -424,7 +424,7 @@ async fn status_reports_reads_boards_upstream_and_assist_without_broker_names() 
     let header = Header::new(DataKind::Symbols, day, 1_700_000_000, 1_700_000_000, vec![SourceKey { key_name: "rest-01".into(), broker: Broker::Kiwoom }]);
     let row = ListedRow { code: "005930".into(), name: "삼성전자".into(), market_code: "0".into(), company_class_name: String::new(), nxt_enable: "Y".into(), reg_day: "19750611".into(), audit_info: "정상".into(), list_count: "1000".into() };
     write_snapshot_at(data_path(shared.path(), DataKind::Symbols, DAY, "json"), header, SymbolsBody { rows: vec![row] }).unwrap();
-    let query = QuerySettings { socket, per_second: 1_000, burst: 1_000 };
+    let query = QuerySettings { socket, per_second: api::settings::DEFAULT_QUERY_PER_SECOND, burst: api::settings::DEFAULT_QUERY_BURST };
     let config = ReadsConfig { shared_dir: shared.path().to_owned(), poll: Duration::from_secs(1), financial_db: None, screener_db: None, snapshot_stale_limit: Duration::from_secs(120), etf: None, hoga_dir: None, archive_dir: None, query: Some(query), latest_reuse: Duration::ZERO };
     let now = KstTime::from_kst_civil(day, TimeOfDay::hms(10, 0, 0).unwrap());
     let reads = Reads::new(&config, server::clock::Clock::frozen(now)).unwrap();
