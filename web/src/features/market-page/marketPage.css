@@ -532,7 +532,7 @@ th.mk-num, td.mk-num { text-align: right; font-variant-numeric: tabular-nums; }
 @container mk-page (width < 1100px) {
   .mk-section {
     --mk-skeleton-flow-bars: var(--size-96);
-    --mk-skeleton-flow-lines: var(--size-168);
+    --mk-skeleton-flow-lines: calc(var(--size-168) + var(--s0));
     --mk-skeleton-turnover: var(--size-220);
     --mk-skeleton-map: max(var(--size-300), 100cqw * 0.56);
     --mk-skeleton-sector: calc(var(--mk-skeleton-map) + var(--mk-gap) + var(--size-320));

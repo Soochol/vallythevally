@@ -237,15 +237,17 @@ describe("밀도 표 정합", () => {
   it("조작 밀도 4묶음 토큰이 허용 글자 크기·24px 하한·0.8 비율·상한 일치 규칙을 어기면 잡는다", () => {
     const tokensText = rawSources[TOKENS_PATH]!;
     expect(findControlDensityViolations(TOKENS_PATH, tokensText, DENSITY_SCALE)).toEqual([]);
-    const brokenTarget = tokensText.replace("[data-density=\"micro\"] { --ctrl-xs: 24px;", "[data-density=\"micro\"] { --ctrl-xs: 20px;");
+    const brokenTarget = tokensText.replace("[data-density=\"micro\"] { --ctrl-row: 24px;", "[data-density=\"micro\"] { --ctrl-xs: 20px; --ctrl-row: 24px;");
     expect(findControlDensityViolations(TOKENS_PATH, brokenTarget, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
-    const brokenFont = tokensText.replace("[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: 10px;");
+    const brokenFont = tokensText.replace("[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: 10px;");
     expect(findControlDensityViolations(TOKENS_PATH, brokenFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-sub: 허용 밖 10px");
-    const brokenRatio = tokensText.replace("[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-xs: 24px; --ctrl-s: 24px; --ctrl-m: 26px; --ctrl-l: 28px; --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-h);");
+    const brokenRatio = tokensText.replace("[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-h);");
     expect(findControlDensityViolations(TOKENS_PATH, brokenRatio, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
+    const brokenFixedHeight = `${tokensText}\n[data-density="normal"], [data-density="spacious"], [data-density="relaxed"], [data-density="max"] { --ctrl-m: 34px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenFixedHeight, DENSITY_SCALE).map((violation) => violation.detail)).toContain("compact→normal --ctrl-m: 고정 높이 28px !== 34px");
     const brokenCap = `${tokensText}\n[data-density="max"] { --ctrl-row: 44px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
-    const brokenMedia = tokensText.replace(":root, [data-density] { --ctrl-xs: 24px;", ":root, [data-density] { --ctrl-xs: 22px;");
+    const brokenMedia = tokensText.replace(":root, [data-density] { --ctrl-row: 32px;", ":root, [data-density] { --ctrl-xs: 22px; --ctrl-row: 32px;");
     expect(findControlDensityViolations(TOKENS_PATH, brokenMedia, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) --ctrl-xs: 22px < 24px");
     const brokenMediaDensityFont = `${tokensText}\n@media (width < 60rem) { [data-density=micro] { --ctrl-fs-b: var(--fs-h); } }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaDensityFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
@@ -288,9 +290,9 @@ describe("밀도 표 정합", () => {
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) max --ctrl-row: 40px !== normal 38px");
 
     const brokenMediaMono = `${tokensText}\n@media (width < 60rem) { [data-density="normal"] { --ctrl-m: 26px; } }`;
-    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaMono, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) compact→normal --ctrl-m: 30px > 26px");
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaMono, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) compact→normal --ctrl-m: 고정 높이 28px !== 26px");
 
-    const brokenSizeRef = `${tokensText.replaceAll("--ctrl-xs: 24px;", "--ctrl-xs: var(--size-24);")}\n.panel { --size-24: 18px; }`;
+    const brokenSizeRef = `${tokensText.replaceAll("--ctrl-xs: var(--ctl-s);", "--ctrl-xs: var(--size-24);")}\n.panel { --size-24: 18px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenSizeRef, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 18px < 24px");
   });
 
@@ -340,9 +342,7 @@ describe("밀도 표 정합", () => {
     expect(findControlDensityViolations(TOKENS_PATH, whereLowerSpecificity, DENSITY_SCALE)).toEqual([]);
 
     const whereActive = tokensText
-      .replace(`[data-density="micro"] { --ctrl-xs: 24px;`, `[data-density="micro"] {`)
-      .replace(`[data-density="ultra"] { --ctrl-xs: 24px;`, `[data-density="ultra"] {`)
-      .replace(`--ctrl-xs: 24px; --ctrl-s: 26px;`, `--ctrl-s: 26px;`)
+      .replace(`--ctrl-xs: var(--ctl-s); `, "")
       .concat(`\n:where([data-density="micro"], [data-density="ultra"]) { --ctrl-xs: 20px; }`);
     const whereActiveDetails = findControlDensityViolations(TOKENS_PATH, whereActive, DENSITY_SCALE).map((v) => v.detail);
     expect(whereActiveDetails).toContain("micro --ctrl-xs: 20px < 24px");
@@ -372,7 +372,7 @@ describe("밀도 표 정합", () => {
     expect(findControlDensityViolations(TOKENS_PATH, scopedCap, DENSITY_SCALE).map((v) => v.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
 
     const scopedMono = `${tokensText}\n[data-style="bento"][data-density="normal"] { --ctrl-m: 26px; }`;
-    expect(findControlDensityViolations(TOKENS_PATH, scopedMono, DENSITY_SCALE).map((v) => v.detail)).toContain("compact→normal --ctrl-m: 30px >= 26px");
+    expect(findControlDensityViolations(TOKENS_PATH, scopedMono, DENSITY_SCALE).map((v) => v.detail)).toContain("compact→normal --ctrl-m: 고정 높이 28px !== 26px");
 
     const scopedTrailingOverride = `${tokensText}\n[data-density="micro"][data-style="bento"] { --ctrl-xs: 20px; }\n[data-density="micro"][data-style="bento"] { --ctrl-xs: 24px; }\n.panel { --ctrl-xs: 20px; }\n.panel { --ctrl-xs: 24px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, scopedTrailingOverride, DENSITY_SCALE)).toEqual([]);
@@ -395,7 +395,7 @@ describe("밀도 표 정합", () => {
     expect(findWindowDensityViolations(TOKENS_PATH, brokenCompact, DENSITY_SCALE).map((violation) => violation.detail)).toContain(":root --win-colhead-h: 24 !== compact 26px");
     const brokenMono = tokensText.replace("[data-density=\"ultra\"] { --win-colhead-h: 22px;", "[data-density=\"ultra\"] { --win-colhead-h: 20px;");
     expect(findWindowDensityViolations(TOKENS_PATH, brokenMono, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro→ultra --win-colhead-h: 20px >= 20px");
-    expect(tokensText).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{[^}]*--win-colhead-h:\s*24px[^}]*--win-pad-x:\s*var\(--s4\)[^}]*--win-pad-xs:\s*var\(--s3\)[^}]*--win-gap:\s*var\(--s2\)[^}]*--win-chip-h:\s*16px/);
+    expect(tokensText).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{[^}]*--win-colhead-h:\s*24px[^}]*--win-pad-x:\s*var\(--s3\)[^}]*--win-pad-xs:\s*var\(--s2\)[^}]*--win-gap:\s*var\(--s1\)[^}]*--win-chip-h:\s*16px/);
   });
 
   it("market-window.css 7단계 호가 블록이 tokens.css 표(--fs-row-N·--fs-row-sub-N)와 DENSITY_SCALE에 일치한다", () => {
@@ -545,7 +545,7 @@ describe("열 머리 공용 모양 규칙", () => {
   });
 
   it("--colhead-* 토큰, 배치 속성, 머리 안쪽 요소, 본문 칸은 통과한다", () => {
-    const text = ".x th { color: var(--colhead-color); background: var(--colhead-bg); text-align: right; padding: 0 var(--s3); } .x thead span { color: var(--text); } .x td { font-size: var(--fs-s); } .x-theme { color: var(--text); } .x th[scope=\"row\"] { color: var(--text); } .x-tr:not(.x-th):hover { background: var(--hover); } .x tfoot th, .x tbody th { color: var(--text-3); }";
+    const text = ".x th { color: var(--colhead-color); background: var(--colhead-bg); text-align: right; padding: 0 var(--s2); } .x thead span { color: var(--text); } .x td { font-size: var(--fs-s); } .x-theme { color: var(--text); } .x th[scope=\"row\"] { color: var(--text); } .x-tr:not(.x-th):hover { background: var(--hover); } .x tfoot th, .x tbody th { color: var(--text-3); }";
     expect(findColumnHeadViolations(css(text))).toEqual([]);
   });
 

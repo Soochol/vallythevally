@@ -16,7 +16,6 @@
 @import "./colors.css";
 @import "./chart-tools.css";
 @import "./landing.css";
-@import "./themes.css";
 @import "./phone.css";
 
 @custom-variant phone {
@@ -119,7 +118,7 @@
 /* 여러 곳에서 쓰는 버튼 모양(목업 styles.css의 .tb-btn, .seg, .btn, .icon-btn) */
 @layer components {
   .tb-btn {
-    height: 36px; padding: 0 var(--s3); border-radius: var(--r-s);
+    height: 36px; padding: 0 var(--s2); border-radius: var(--r-s);
     display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); white-space: nowrap;
     transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
   }
@@ -138,13 +137,13 @@
   .icon-btn[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
   .icon-btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: var(--sel-ring); }
   .btn, .btn-ghost, .btn-danger, .btn-primary {
-    height: var(--ctl-m); padding: 0 var(--ui-btn-px, var(--s4)); border: 1px solid transparent; border-radius: var(--r-s);
+    height: var(--ctl-m); padding: 0 var(--ui-btn-px, var(--s3)); border: 1px solid transparent; border-radius: var(--r-s);
     display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--text); white-space: nowrap;
     font-size: var(--ui-btn-fs, var(--ui-fs-b, var(--fs-b))); font-weight: 500;
     transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
   }
-  .btn-sm { height: var(--ctl-s); padding: 0 var(--ui-btn-sm-px, var(--s3)); font-size: var(--ui-fs-s, var(--fs-s)); }
-  .btn-lg { height: var(--ctl-l); padding: 0 var(--s5); font-size: var(--ui-fs-m, var(--fs-m)); }
+  .btn-sm { height: var(--ctl-s); padding: 0 var(--ui-btn-sm-px, var(--s2)); font-size: var(--ui-fs-s, var(--fs-s)); }
+  .btn-lg { height: var(--ctl-l); padding: 0 var(--s4); font-size: var(--ui-fs-m, var(--fs-m)); }
   .btn { background: transparent; border-color: var(--line); }
   .btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--hover); border-color: var(--line-strong); color: var(--text); }
   .btn:active:not(:disabled):not([aria-disabled="true"]) { background: var(--raised); transform: scale(0.98); }
@@ -162,7 +161,7 @@
     background: var(--raised); border-color: var(--line); border-style: dashed; color: var(--text-3); filter: none; opacity: 1; cursor: not-allowed;
   }
   .num { font-family: var(--font-num); font-feature-settings: var(--num-features); }
-  .tb-sep { width: 1px; height: 20px; background: var(--line); margin: 0 var(--s2); flex: none; }
+  .tb-sep { width: 1px; height: 20px; background: var(--line); margin: 0 var(--s1); flex: none; }
 
   .conn-dot { position: relative; width: 7px; height: 7px; border-radius: var(--r-round); flex: none; background: var(--text-3); }
   .conn-dot[data-tone="mint"] { background: var(--success); }

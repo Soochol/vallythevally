@@ -117,7 +117,7 @@
     display: none;
   }
 }
-.ui-density { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; }
+.ui-density { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
 .ui-density-slider { --density-thumb: var(--size-16); position: relative; display: flex; align-items: center; width: 100%; min-width: 0; }
 .ui-density-track { position: absolute; top: 50%; left: calc(var(--density-thumb) / 2); right: calc(var(--density-thumb) / 2); height: var(--size-4); transform: translateY(-50%); border-radius: var(--r-pill); background: var(--overlay); overflow: hidden; pointer-events: none; }
 .ui-density-fill { height: 100%; width: var(--density-fill); border-radius: var(--r-pill); background: var(--accent); transition: width var(--dur-fast) var(--ease); }

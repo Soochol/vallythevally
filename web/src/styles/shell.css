@@ -5,7 +5,7 @@
 .minute-menu button>span { flex:1; text-align:left; }
 .minute-menu button[aria-checked=true] { background:var(--accent-soft); color:var(--text); font-weight:600; box-shadow:var(--sel-ring-start); }
 .minute-menu button[aria-checked=true]>svg { opacity:1; }
-.desktop-topbar { --topbar-seg-px:var(--s2); --topbar-seg-min-w:var(--size-26); display:flex; min-width:0; align-items:center; gap:var(--size-6); padding:0 var(--size-12); border-bottom:var(--size-1) solid var(--line); border-radius:0; overflow:visible; white-space:nowrap; }
+.desktop-topbar { --topbar-seg-px:var(--s1); --topbar-seg-min-w:var(--size-26); display:flex; min-width:0; align-items:center; gap:var(--size-6); padding:0 var(--size-12); border-bottom:var(--size-1) solid var(--line); border-radius:0; overflow:visible; white-space:nowrap; }
 .desktop-topbar>* { flex-shrink:0; }
 .topbar-zone { display:flex; align-items:center; gap:var(--size-4); min-width:0; }
 .desktop-topbar .tb-btn { height:var(--ctl-m); padding-inline:var(--size-8); gap:var(--size-4); font-size:var(--fs-s); }

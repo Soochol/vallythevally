@@ -120,9 +120,5 @@ export function parseThemeProperties(css: string, theme: ThemeKey | Theme): Map<
   const rootMatch = /:root\s*\{([^}]*)\}/.exec(css);
   const properties = parseCustomProperties(rootMatch?.[1] ?? css);
   if (resolved.mode === "light") applyBlock(css, '[data-theme="light"]', properties);
-  if (resolved.style !== "editorial") {
-    applyBlock(css, `[data-style="${resolved.style}"]`, properties);
-    applyBlock(css, `[data-style="${resolved.style}"][data-theme="${resolved.mode}"]`, properties);
-  }
   return properties;
 }

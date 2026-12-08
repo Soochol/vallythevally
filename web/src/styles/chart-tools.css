@@ -53,7 +53,7 @@
 .ip-sheet { display:flex; flex:0 1 auto; flex-direction:column; width:100%; min-height:0; max-height:min(62dvh, calc(100dvh - var(--safe-top) - var(--kb-inset) - var(--size-48))); overflow:hidden; border-top:var(--size-1) solid var(--line-strong); border-radius:var(--r-l) var(--r-l) 0 0; background:var(--raised); box-shadow:var(--shadow); padding-bottom:max(0px, calc(var(--safe-bottom) - var(--kb-inset))); padding-left:var(--safe-left); padding-right:var(--safe-right); overscroll-behavior:contain; transition:transform var(--dur) var(--ease); }
 .ip-sheet[data-dragging] { transition:none; }
 @media (prefers-reduced-motion: reduce) { .ip-sheet { transition:none; } }
-.ip-head { display:flex; flex:none; align-items:center; gap:var(--s2); padding:var(--size-8) var(--size-12); border-bottom:var(--size-1) solid var(--line); }
+.ip-head { display:flex; flex:none; align-items:center; gap:var(--s1); padding:var(--size-8) var(--size-12); border-bottom:var(--size-1) solid var(--line); }
 .ip-switch { display:flex; flex:none; align-items:center; gap:var(--size-4); padding:var(--size-6) var(--size-12); border-bottom:var(--size-1) solid var(--line-subtle); overflow-x:auto; scrollbar-width:none; }
 .ip-switch-chip { flex:none; white-space:nowrap; }
 .ip-switch-chip[aria-current=true] { border-color:transparent; background:var(--accent); color:var(--accent-ink); }
@@ -82,7 +82,7 @@
 .ia-panel { display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; background:var(--surface); }
 .ia-panel[hidden] { display:none; }
 .ia-popover .ia-panel, .crp-panel .ia-panel { background:transparent; }
-.ia-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); height:max(var(--win-head-h), calc(var(--ctrl-xs) + var(--s3))); padding:0 var(--ctrl-pad); }
+.ia-head { box-sizing:border-box; display:flex; flex:none; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); height:max(var(--win-head-h), calc(var(--ctrl-xs) + var(--s2))); padding:0 var(--ctrl-pad); }
 .ia-sub-cell { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--ctrl-fs-sub); color:var(--text-3); }
 .ia-title { display:flex; min-width:0; align-items:baseline; gap:var(--ctrl-gap-s); font-size:var(--ctrl-fs-m); font-weight:600; color:var(--text); }
 .ia-title>small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--ctrl-fs-sub); font-weight:400; color:var(--text-3); }

@@ -50,7 +50,7 @@
 .tr-older-retry { padding:var(--size-1) var(--win-gap); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-s); background:var(--raised); color:var(--text); font:inherit; cursor:pointer; }
 .tr-older-retry:hover { background:var(--hover); }
 @keyframes tr-spin { to { transform:rotate(360deg); } }
-.tr-empty { margin:0; padding:var(--s6) var(--win-pad-x); color:var(--text-3); font-size:var(--fs-row-sub); text-align:center; }
+.tr-empty { margin:0; padding:var(--s5) var(--win-pad-x); color:var(--text-3); font-size:var(--fs-row-sub); text-align:center; }
 
 .tr-row[data-fresh][data-side=buy] { animation:flash-row-up var(--flash-row) ease-out; }
 .tr-row[data-fresh][data-side=sell] { animation:flash-row-down var(--flash-row) ease-out; }
