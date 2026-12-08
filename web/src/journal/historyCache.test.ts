@@ -193,6 +193,61 @@ describe("fetchPublicExecutionHistoryWith", () => {
     expect(await store.get("acct-1", opaque, "2026-11-06")).toBeUndefined();
   });
 
+  const servingRuntime = (limit?: string) => {
+    const asked: string[] = [];
+    return {
+      asked,
+      fetchFromRuntime: async (accountRef: string | null, range: readonly [string, string] | null) => {
+        const [from, to] = range!;
+        asked.push(`${from}..${to}`);
+        const cut = limit !== undefined && from < limit;
+        return { accountRef: accountRef!, today: "2026-11-09", from, to, days: [], pendingDays: 0, ...(cut ? { unservedBefore: limit } : {}) };
+      },
+    };
+  };
+  const pagedDeps = (store: ReturnType<typeof createMemoryHistoryStore>, runtime: ReturnType<typeof servingRuntime>) => ({
+    fetchFromRuntime: runtime.fetchFromRuntime,
+    cache: store,
+    accountId: () => "acct-1",
+    todayKst: () => "2026-11-09",
+    yieldLowPriority: async () => undefined,
+  });
+
+  test("긴 구간은 최신부터 평일 5일 조각으로 한 번에 20일까지만 받고 남은 평일 수를 알려 이어 받는다", async () => {
+    const store = createMemoryHistoryStore();
+    const runtime = servingRuntime();
+    const ask = () => fetchPublicExecutionHistoryWith(pagedDeps(store, runtime), "kiwoom:5000000100", ["2026-09-28", "2026-11-09"]);
+
+    expect((await ask()).pendingDays).toBe(11);
+    expect(runtime.asked).toEqual(["2026-11-03..2026-11-09", "2026-10-27..2026-11-02", "2026-10-20..2026-10-26", "2026-10-13..2026-10-19"]);
+
+    runtime.asked.length = 0;
+    expect((await ask()).pendingDays).toBe(0);
+    expect(runtime.asked).toEqual(["2026-11-09..2026-11-09", "2026-10-06..2026-10-12", "2026-09-29..2026-10-05", "2026-09-28..2026-09-28"]);
+  });
+
+  test("증권사가 안 주는 날보다 앞은 더 묻지 않고 빈 날로 저장하지 않으며 경계를 화면에 넘긴다", async () => {
+    const store = createMemoryHistoryStore();
+    const runtime = servingRuntime("2026-10-29");
+    const answer = await fetchPublicExecutionHistoryWith(pagedDeps(store, runtime), "kiwoom:5000000100", ["2026-09-28", "2026-11-09"]);
+
+    expect([answer.pendingDays, answer.unservedBefore]).toEqual([0, "2026-10-29"]);
+    expect(runtime.asked).toEqual(["2026-11-03..2026-11-09", "2026-10-27..2026-11-02"]);
+    const opaque = await opaqueAccountRef("kiwoom:5000000100");
+    expect(await store.get("acct-1", opaque, "2026-10-29")).toEqual([]);
+    expect(await store.get("acct-1", opaque, "2026-10-28")).toBeUndefined();
+  });
+
+  test("400일 상한은 증권사 계좌마다 따로라 다른 계좌의 날을 밀어내지 않는다", async () => {
+    const store = createMemoryHistoryStore(() => 1, 2);
+    for (const opaque of ["one", "two"]) {
+      for (const day of ["2026-11-04", "2026-11-05", "2026-11-06"]) await store.putConfirmed("acct-1", opaque, day, "2026-11-09", []);
+    }
+    expect(await store.countForAccount("acct-1")).toBe(4);
+    expect(await store.get("acct-1", "one", "2026-11-06")).toEqual([]);
+    expect(await store.get("acct-1", "one", "2026-11-04")).toBeUndefined();
+  });
+
   test("splits contiguous uncached ranges in newest-first order", () => {
     const days = ["2026-11-02", "2026-11-03", "2026-11-04", "2026-11-05", "2026-11-06"];
     const cached = new Set(["2026-11-04"]);

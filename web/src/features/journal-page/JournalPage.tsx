@@ -294,7 +294,8 @@ function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
   const pendingDays = demoMode ? 0 : pendingFromServer;
   const isSyncingHistory = !demoMode && (historyFetching || pendingDays > 0);
   const todayOnly = !demoMode && !historyFetching && isTodayOnlyError(historyQuery.error);
-  const pastUnavailable = !demoMode && !todayOnly && (historyData?.unavailableDays ?? 0) > 0;
+  const unservedBefore = (historyData?.unavailableDays ?? 0) > 0 ? undefined : historyData?.unservedBefore;
+  const pastUnavailable = !demoMode && !todayOnly && ((historyData?.unavailableDays ?? 0) > 0 || unservedBefore !== undefined);
   const isInitialLoading = !demoMode && (historyPending || (publicMode && !accountReady && ordersStatus.isPending)) && realTrades.length === 0;
   const isInitialError = !demoMode && historyHasError && !todayOnly && realTrades.length === 0;
   const historyErrorText = publicMode ? PUBLIC_HISTORY_ERROR_TEXT : "체결 이력을 불러오지 못했습니다";
@@ -309,7 +310,7 @@ function JournalContent({ isAnalytics, pageTitle, publicMode }: ContentProps) {
   return (
     <PageFrame title={pageTitle} fullWidth>
       <div className="jrn-root" data-testid="journal-page">
-        {pastUnavailable && <PastUnavailableNotice />}
+        {pastUnavailable && <PastUnavailableNotice unservedBefore={unservedBefore} />}
         {todayOnly ? (
           <TodayOnlyNotice onToday={() => setPeriod({ type: "day", anchor: today })} />
         ) : isInitialLoading ? (

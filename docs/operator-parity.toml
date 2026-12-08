@@ -321,7 +321,7 @@ where = "crates/api /v1/documents/journal + 웹 어댑터"
 [[route]]
 path = "/api/trading/executions/history"
 class = "front-door"
-where = "공개 모드 일지: 직결 엔진 fills_range + 브라우저 확정일 캐시"
+where = "공개 모드 일지: 직결 엔진 fills_range(키움 평일마다 한 번, 한투는 데스크톱 앱에서 89일) + 브라우저 확정일 캐시"
 
 [[route]]
 path = "/api/trading/executions/forensics"

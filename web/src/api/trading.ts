@@ -8,7 +8,7 @@ import { gatewayRuntime } from "../gateway/start";
 import { isPublicMode } from "../public-mode/serverMode";
 import { ApiRequestError, getJson } from "./http";
 
-export type ExecutionHistory = TradingExecutionHistory & { readonly unavailableDays?: number };
+export type ExecutionHistory = TradingExecutionHistory & { readonly unavailableDays?: number; readonly unservedBefore?: string };
 
 const STALE_MS = 15_000;
 const GC_TIME_MS = 10 * 60 * 1000;

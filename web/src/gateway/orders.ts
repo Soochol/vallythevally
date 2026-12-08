@@ -140,6 +140,11 @@ const MAX_FILL_RANGE_DAYS = 31;
 const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 
+interface ServedFills {
+  readonly days: readonly FillDay[];
+  readonly unservedBefore?: string;
+}
+
 export const NOT_CONNECTED_TEXT = "연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 등록하세요";
 
 export const accountRefOf = (target: BrokerAccountRef): string => `${target.broker}:${target.brokerAccount}`;
@@ -368,11 +373,13 @@ export class GatewayOrders {
     const last = to < today ? to : today;
     const fills: FillDay[] = [];
     let unavailableDays = 0;
+    let unservedBefore: string | undefined;
     for (let start = from; start <= last; start = addDays(start, MAX_FILL_RANGE_DAYS)) {
       const chunkEnd = addDays(start, MAX_FILL_RANGE_DAYS - 1);
       const chunk = await this.servedFills(target, start, chunkEnd < last ? chunkEnd : last, today);
       fills.push(...chunk.days);
       unavailableDays += chunk.unavailableDays;
+      unservedBefore = chunk.unservedBefore ?? unservedBefore;
     }
     const days = await Promise.all(
       fills.map(async (day) => ({
@@ -382,25 +389,26 @@ export class GatewayOrders {
         ),
       })),
     );
-    return { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0, unavailableDays };
+    return { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0, unavailableDays, ...(unservedBefore === undefined ? {} : { unservedBefore }) };
   }
 
-  private async servedFills(target: BrokerAccountRef, from: string, to: string, today: string): Promise<{ readonly days: readonly FillDay[]; readonly unavailableDays: number }> {
+  private async servedFills(target: BrokerAccountRef, from: string, to: string, today: string): Promise<ServedFills & { readonly unavailableDays: number }> {
     try {
-      return { days: await this.fillsBetween(target, from, to), unavailableDays: 0 };
+      return { ...(await this.fillsBetween(target, from, to)), unavailableDays: 0 };
     } catch (error) {
       if (!(error instanceof GatewayRefused && error.error.code === "unsupported") || from === today) throw error;
       const askedDays = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
       if (to !== today) return { days: [], unavailableDays: askedDays };
-      return { days: await this.fillsBetween(target, today, today), unavailableDays: askedDays - 1 };
+      return { ...(await this.fillsBetween(target, today, today)), unavailableDays: askedDays - 1 };
     }
   }
 
-  private async fillsBetween(target: BrokerAccountRef, from: string, to: string): Promise<readonly FillDay[]> {
+  private async fillsBetween(target: BrokerAccountRef, from: string, to: string): Promise<ServedFills> {
     const compact = (day: string) => day.replaceAll("-", "");
     const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(from), to: compact(to) });
     if (reply.type !== "fills_range") throw new ApiRequestError("internal", "주문 서버 답이 기간 체결 내역이 아니다");
-    return reply.days;
+    const limit = reply.unservedBefore;
+    return { days: reply.days, ...(limit === undefined ? {} : { unservedBefore: `${limit.slice(0, 4)}-${limit.slice(4, 6)}-${limit.slice(6, 8)}` }) };
   }
 
   async executions(account: string | null): Promise<TradingExecutions> {

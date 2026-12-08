@@ -17,6 +17,8 @@ import { opaqueAccountRef } from "./opaqueAccount";
 const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 const ALL_LOOKBACK_DAYS = MAX_CACHED_DAYS_PER_ACCOUNT;
+const WEEKDAYS_PER_PIECE = 5;
+const WEEKDAYS_PER_VISIT = 20;
 
 export interface PublicHistoryDeps {
   readonly fetchFromRuntime: (accountRef: string | null, range: readonly [string, string] | null) => Promise<ExecutionHistory>;
@@ -66,6 +68,32 @@ export function contiguousUncachedRanges(days: readonly string[], cached: Readon
   }
   if (start !== null && prev !== null) ranges.push([start, prev]);
   return ranges.reverse();
+}
+
+function isWeekday(day: string): boolean {
+  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+  return weekday !== 0 && weekday !== 6;
+}
+
+function weekdayCount([from, to]: readonly [string, string]): number {
+  return enumerateDays(from, to).filter(isWeekday).length;
+}
+
+export function weekdayPiecesNewestFirst([from, to]: readonly [string, string]): readonly (readonly [string, string])[] {
+  const pieces: (readonly [string, string])[] = [];
+  let end = to;
+  let weekdays = 0;
+  for (let day = to; day >= from; day = addDays(day, -1)) {
+    if (!isWeekday(day)) continue;
+    if (weekdays === WEEKDAYS_PER_PIECE) {
+      pieces.push([addDays(day, 1), end]);
+      end = day;
+      weekdays = 0;
+    }
+    weekdays += 1;
+  }
+  pieces.push([from, end]);
+  return pieces;
 }
 
 function lowPriorityPause(): Promise<void> {
@@ -133,17 +161,31 @@ export async function fetchPublicExecutionHistoryWith(
       : new Map<string, readonly TradingExecution[]>();
 
   const merged = new Map<string, readonly TradingExecution[]>(cachedMap);
-  const pendingRanges: (readonly [string, string])[] = [...contiguousUncachedRanges(allDays, new Set(cachedMap.keys()))];
+  const pendingRanges: (readonly [string, string])[] = contiguousUncachedRanges(allDays, new Set(cachedMap.keys())).flatMap(weekdayPiecesNewestFirst);
 
   let resolvedAccountRef = accountRef ?? "";
   let resolvedToday = fallbackToday;
   let clockSkewTailQueued = false;
   let unavailableDays = 0;
+  let unservedBefore: string | undefined;
+  let askedWeekdays = 0;
+  let pendingDays = 0;
 
   for (let i = 0; i < pendingRanges.length; i += 1) {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
-    if (i > 0 && deps.yieldLowPriority !== undefined) await deps.yieldLowPriority();
     const subRange = pendingRanges[i]!;
+    if (unservedBefore !== undefined && subRange[1] < unservedBefore) break;
+    if (unavailableDays > 0) {
+      unavailableDays += enumerateDays(subRange[0], subRange[1]).length;
+      continue;
+    }
+    const weekdays = weekdayCount(subRange);
+    if (opaqueRef !== null && askedWeekdays > 0 && askedWeekdays + weekdays > WEEKDAYS_PER_VISIT) {
+      pendingDays = pendingRanges.slice(i).reduce((total, range) => total + weekdayCount(range), 0);
+      break;
+    }
+    askedWeekdays += weekdays;
+    if (i > 0 && deps.yieldLowPriority !== undefined) await deps.yieldLowPriority();
     const response = await deps.fetchFromRuntime(accountRef, subRange);
     if (response.accountRef !== "") resolvedAccountRef = response.accountRef;
     if (response.today !== "") resolvedToday = normalizeDay(response.today);
@@ -165,10 +207,12 @@ export async function fetchPublicExecutionHistoryWith(
 
     const subRangeUnavailable = response.unavailableDays ?? 0;
     unavailableDays += subRangeUnavailable;
+    const servedFrom = response.unservedBefore;
+    unservedBefore = servedFrom ?? unservedBefore;
 
     if (keyRef !== null && response.pendingDays === 0 && subRangeUnavailable === 0) {
       for (const day of enumerateDays(subRange[0], subRange[1])) {
-        if (!returnedDays.has(day) && isConfirmedDay(day, resolvedToday)) {
+        if (!returnedDays.has(day) && isConfirmedDay(day, resolvedToday) && (servedFrom === undefined || day >= servedFrom)) {
           merged.set(day, []);
           batchToCache.push({ day, executions: [] });
         }
@@ -184,7 +228,7 @@ export async function fetchPublicExecutionHistoryWith(
       const tailEnd = resolvedToday < effectiveTo ? resolvedToday : effectiveTo;
       if (tailStart <= tailEnd) {
         clockSkewTailQueued = true;
-        pendingRanges.push([tailStart, tailEnd]);
+        pendingRanges.splice(i + 1, 0, [tailStart, tailEnd]);
       }
     }
   }
@@ -200,8 +244,9 @@ export async function fetchPublicExecutionHistoryWith(
     from: effectiveFrom,
     to: effectiveTo,
     days,
-    pendingDays: 0,
+    pendingDays,
     unavailableDays,
+    ...(unservedBefore === undefined ? {} : { unservedBefore }),
   };
 }
 

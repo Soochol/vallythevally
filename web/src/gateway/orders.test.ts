@@ -193,6 +193,12 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(await orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-00000000c002" })).toMatchObject({ state: "rejected", reason: "buy_over_buying_power" });
   });
 
+  test("증권사가 안 주는 날의 경계는 청크들 가운데 가장 늦은 날을 화면 형식으로 넘긴다", async () => {
+    const { orders } = harness((call) => ok({ type: "fills_range", days: [], ...(call.type === "fills_range" && call.from < "20251101" ? { unservedBefore: "20251020" } : {}) }));
+    const history = await orders.executionHistory(null, ["2025-10-01", "2025-11-30"]);
+    expect([history.unservedBefore, history.unavailableDays]).toEqual(["2025-10-20", 0]);
+  });
+
   test("과거 구간을 못 주는 직결 엔진에는 오늘 하루만 다시 묻고 못 받은 날은 unavailableDays로 남긴다", async () => {
     const fill = { orderNo: "0000123", symbol: "005930", side: "buy" as const, quantity: 1, price: 70000, filledAtMs: 0, venue: "krx" as const };
     const todayOnly = (call: GatewayCall): GatewayOutcome =>
