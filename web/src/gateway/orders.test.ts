@@ -195,7 +195,7 @@ describe("게이트웨이 주문 어댑터", () => {
 
   test("증권사가 안 주는 날의 경계는 청크들 가운데 가장 늦은 날을 화면 형식으로 넘긴다", async () => {
     const { orders } = harness((call) => ok({ type: "fills_range", days: [], ...(call.type === "fills_range" && call.from < "20251101" ? { unservedBefore: "20251020" } : {}) }));
-    const history = await orders.executionHistory(null, ["2025-10-01", "2025-11-30"]);
+    const history = await orders.executionHistory(KIWOOM_REF, ["2025-10-01", "2025-11-30"]);
     expect([history.unservedBefore, history.unavailableDays]).toEqual(["2025-10-20", 0]);
   });
 
