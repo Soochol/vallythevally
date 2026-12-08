@@ -154,7 +154,13 @@ async fn write_workspace(State(state): Shared, headers: HeaderMap, body: Bytes) 
 }
 
 fn symbols_not_prepared() -> Response {
-    server::shared_reads::not_prepared("종목 사전이 아직 준비되지 않았습니다").into_response()
+    ApiError::not_prepared("종목 사전이 아직 준비되지 않았습니다").into_response()
+}
+
+fn flat_failure(failure: server::shared_reads::ReadFailure) -> Response {
+    let (status, body) = failure.into_status_and_body();
+    let code = serde_json::to_value(body.code).ok().and_then(|code| code.as_str().map(str::to_owned)).unwrap_or_else(|| "internal".to_owned());
+    (status, Json(contract::session::ApiErrorBody { code, message: body.message })).into_response()
 }
 
 async fn search_symbols(State(state): Shared, headers: HeaderMap, Query(query): Query<HashMap<String, String>>) -> Result<Response, ApiError> {
@@ -162,7 +168,7 @@ async fn search_symbols(State(state): Shared, headers: HeaderMap, Query(query): 
     let Some(reads) = state.shared_reads() else { return Ok(symbols_not_prepared()) };
     let filter = match server::shared_reads::search_filter(&query) {
         Ok(filter) => filter,
-        Err(failure) => return Ok(failure.into_response()),
+        Err(failure) => return Ok(flat_failure(failure)),
     };
     let wanted = query.get("q").map_or("", String::as_str);
     if server::symbols::normalize(wanted).is_empty() {
@@ -170,7 +176,7 @@ async fn search_symbols(State(state): Shared, headers: HeaderMap, Query(query): 
     }
     Ok(match reads.directory() {
         Ok(directory) => Json(server::shared_reads::search_in(directory.as_ref(), wanted, filter)).into_response(),
-        Err(failure) => failure.into_response(),
+        Err(failure) => flat_failure(failure),
     })
 }
 
@@ -180,6 +186,6 @@ async fn read_symbol(State(state): Shared, headers: HeaderMap, Path(code): Path<
     let found = server::shared_reads::parse_symbol(&code).and_then(|symbol| server::shared_reads::symbol_in(reads.directory()?.as_ref(), symbol, &code));
     Ok(match found {
         Ok(info) => Json(info).into_response(),
-        Err(failure) => failure.into_response(),
+        Err(failure) => flat_failure(failure),
     })
 }

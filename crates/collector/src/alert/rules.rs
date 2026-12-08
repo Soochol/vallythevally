@@ -1,12 +1,15 @@
-use collector::keys::KeyRole;
-use collector::protocol::SourcePhase;
-use collector::supervise::{DaemonStatus, DayPhase, KeyState, ObservationVerdict};
+use crate::keys::KeyRole;
+use crate::protocol::SourcePhase;
+use crate::supervise::{DaemonStatus, DayPhase, KeyState, ObservationVerdict};
 use domain::KstTime;
+use server::alert::{AlertCode, AlertEngine, AlertEvent, AlertSource, DispatchKind, Fingerprint, MarketContext, MarketObservation, MarketPhase, PolicyRule};
 
 use super::schedule::is_quiet_window;
 
 pub const DEFAULT_HALT_SECS: i64 = 180;
 pub const DEFAULT_HALT_RATIO: f64 = 1.0;
+const ALERT_TARGET: &str = "collector";
+const WATCHED_CODES: [AlertCode; 2] = [AlertCode::RealtimeHalted, AlertCode::UpstreamOutage];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AlertThresholds {
@@ -105,19 +108,24 @@ pub struct OpsAlertEvaluator {
     thresholds: AlertThresholds,
     stalled_since: Option<KstTime>,
     last_frame_at: Option<KstTime>,
-    realtime_alerted: bool,
-    upstream_outage_active: bool,
+    engine: AlertEngine,
 }
 
 impl OpsAlertEvaluator {
     pub fn new(thresholds: AlertThresholds) -> Self {
-        Self {
-            thresholds,
-            stalled_since: None,
-            last_frame_at: None,
-            realtime_alerted: false,
-            upstream_outage_active: false,
-        }
+        let halt = PolicyRule { pending_secs: thresholds.halt_duration_secs.max(0) as u64, backoff_secs: &[], escalate_after_secs: None };
+        Self { thresholds, stalled_since: None, last_frame_at: None, engine: AlertEngine::new().with_policy(AlertCode::RealtimeHalted, halt) }
+    }
+
+    fn judge(&mut self, code: AlertCode, active: bool, now: KstTime) -> Option<DispatchKind> {
+        let event = if active {
+            AlertEvent::active(AlertSource::Supervise, code, ALERT_TARGET, "", "")
+        } else {
+            AlertEvent::resolved(AlertSource::Supervise, code, ALERT_TARGET, "", "")
+        };
+        let date = now.kst_date().yyyymmdd().parse().unwrap_or_default();
+        let context = MarketContext::new(date, MarketPhase::Collecting, MarketObservation::Observed);
+        self.engine.evaluate(event, context, now).first().map(|dispatch| dispatch.kind)
     }
 
     pub fn evaluate(&mut self, now: KstTime, snapshot: &SessionSnapshot) -> Vec<OpsAlertKind> {
@@ -126,50 +134,37 @@ impl OpsAlertEvaluator {
         }
         if is_quiet_window(now, snapshot.phase, snapshot.observation) {
             self.stalled_since = None;
-            self.realtime_alerted = false;
-            self.upstream_outage_active = false;
+            for code in WATCHED_CODES {
+                self.engine.retire_silently(&Fingerprint::new(AlertSource::Supervise, code, ALERT_TARGET));
+            }
             return Vec::new();
         }
 
         let mut alerts = Vec::new();
+        let (receiving, total) = (snapshot.collecting_receiving_frames, snapshot.collecting_total);
 
-        if snapshot.collecting_total > 0 {
-            let stalled_count = snapshot.collecting_total.saturating_sub(snapshot.collecting_receiving_frames);
-            let ratio = stalled_count as f64 / snapshot.collecting_total as f64;
-            if ratio >= self.thresholds.halt_ratio {
-                let since = *self.stalled_since.get_or_insert(now);
-                let elapsed = now.unix().saturating_sub(since.unix());
-                if !self.realtime_alerted && elapsed >= self.thresholds.halt_duration_secs {
-                    self.realtime_alerted = true;
-                    alerts.push(OpsAlertKind::RealtimeHalted {
-                        stalled_minutes: (elapsed / 60).max(1),
-                        receiving: snapshot.collecting_receiving_frames,
-                        total: snapshot.collecting_total,
-                        last_frame_at: self.last_frame_at,
-                    });
+        if total > 0 {
+            let stalled = total.saturating_sub(receiving) as f64 / total as f64 >= self.thresholds.halt_ratio;
+            let since = if stalled { Some(*self.stalled_since.get_or_insert(now)) } else { self.stalled_since.take() };
+            match self.judge(AlertCode::RealtimeHalted, stalled, now) {
+                Some(DispatchKind::Fired) => {
+                    let elapsed = since.map_or(0, |since| now.unix().saturating_sub(since.unix()));
+                    alerts.push(OpsAlertKind::RealtimeHalted { stalled_minutes: (elapsed / 60).max(1), receiving, total, last_frame_at: self.last_frame_at });
                 }
-            } else {
-                self.stalled_since = None;
-                if self.realtime_alerted {
-                    self.realtime_alerted = false;
-                    alerts.push(OpsAlertKind::RealtimeRecovered {
-                        receiving: snapshot.collecting_receiving_frames,
-                        total: snapshot.collecting_total,
-                    });
-                }
+                Some(DispatchKind::Resolved) => alerts.push(OpsAlertKind::RealtimeRecovered { receiving, total }),
+                _ => {}
             }
         }
 
         if self.thresholds.emit_upstream {
-            match snapshot.upstream_phase {
-                Some(SourcePhase::Outage) if !self.upstream_outage_active => {
-                    self.upstream_outage_active = true;
-                    alerts.push(OpsAlertKind::UpstreamDown { lanes_down: snapshot.lanes_down });
-                }
-                Some(SourcePhase::Up) if self.upstream_outage_active => {
-                    self.upstream_outage_active = false;
-                    alerts.push(OpsAlertKind::UpstreamRecovered);
-                }
+            let outage = match snapshot.upstream_phase {
+                Some(SourcePhase::Outage) => Some(true),
+                Some(SourcePhase::Up) => Some(false),
+                _ => None,
+            };
+            match outage.and_then(|outage| self.judge(AlertCode::UpstreamOutage, outage, now)) {
+                Some(DispatchKind::Fired) => alerts.push(OpsAlertKind::UpstreamDown { lanes_down: snapshot.lanes_down }),
+                Some(DispatchKind::Resolved) => alerts.push(OpsAlertKind::UpstreamRecovered),
                 _ => {}
             }
         }

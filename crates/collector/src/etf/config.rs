@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use collector::args::{ArgSpec, Arguments};
-use collector::financials::config::{official_or_loopback, read_key};
+use crate::args::{ArgSpec, Arguments};
+use crate::financials::config::{official_or_loopback, read_key};
 use server::config::Secret;
 use server::etf::{DEFAULT_BACKFILL_DAYS, DEFAULT_KRX_BASE_URL, DEFAULT_NAVER_BASE_URL, MAX_BACKFILL_DAYS, PDF_CALL_SPACING};
 

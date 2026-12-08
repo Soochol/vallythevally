@@ -1,8 +1,18 @@
 use crate::shell::{NavigationPolicy, focus_window};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use bytes::Bytes;
+use http::header::{CACHE_CONTROL, CONNECTION, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+use http::{Method, Request, Response, StatusCode};
+use http_body_util::Full;
+use hyper::body::Incoming;
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::TokioIo;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use subtle::ConstantTimeEq;
+use std::collections::{HashMap, VecDeque};
+use std::convert::Infallible;
 use std::future::Future;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::pin::Pin;
@@ -12,14 +22,14 @@ use std::task::Poll;
 use std::time::Duration;
 use tauri::{AppHandle, State, Url, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Semaphore, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
 
 const MIN_LOOPBACK_PORT: u16 = 1024;
 const MAX_CONCURRENT_CALLBACK_CONNECTIONS: usize = 8;
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
-const CONNECTION_READ_TIMEOUT: Duration = Duration::from_secs(5);
+const CALLBACK_CONNECTION_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_REQUEST_BYTES: usize = 8192;
 const TOKEN_BYTES: usize = 32;
 const START_PATH: &str = "/v1/app-login/start";
@@ -85,17 +95,6 @@ pub fn s256_challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-fn ct_eq(left: &[u8], right: &[u8]) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&a, &b) in left.iter().zip(right.iter()) {
-        diff |= a ^ b;
-    }
-    diff == 0
-}
-
 pub fn build_start_url(app_url: &Url, provider: LoginProvider, challenge: &str, port: u16, state: &str) -> Result<Url, String> {
     if port < MIN_LOOPBACK_PORT {
         return Err("루프백 포트가 허용 범위 밖입니다".to_string());
@@ -142,58 +141,51 @@ enum CallbackOutcome {
 
 #[derive(Debug, PartialEq, Eq)]
 enum CallbackDecision {
-    Finish { status: &'static str, body: &'static str, outcome: CallbackOutcome },
-    Ignore { status: &'static str, body: &'static str },
+    Finish { status: StatusCode, body: &'static str, outcome: CallbackOutcome },
+    Ignore { status: StatusCode, body: &'static str },
 }
 
-fn parse_callback_request(raw: &[u8], expected_state: &str) -> CallbackDecision {
-    let head = String::from_utf8_lossy(raw);
-    let Some(request_line) = head.lines().next() else {
-        return CallbackDecision::Ignore { status: "400 Bad Request", body: INVALID_HTML };
-    };
-    let mut parts = request_line.split_whitespace();
-    let (Some(method), Some(target)) = (parts.next(), parts.next()) else {
-        return CallbackDecision::Ignore { status: "400 Bad Request", body: INVALID_HTML };
-    };
-    if method != "GET" {
-        return CallbackDecision::Ignore { status: "405 Method Not Allowed", body: INVALID_HTML };
+fn decide_callback(method: &Method, target: &str, expected_state: &str) -> CallbackDecision {
+    let invalid = CallbackDecision::Ignore { status: StatusCode::BAD_REQUEST, body: INVALID_HTML };
+    if method != Method::GET {
+        return CallbackDecision::Ignore { status: StatusCode::METHOD_NOT_ALLOWED, body: INVALID_HTML };
     }
     if !target.starts_with('/') {
-        return CallbackDecision::Ignore { status: "400 Bad Request", body: INVALID_HTML };
+        return invalid;
     }
     let Ok(parsed) = Url::parse(&format!("http://127.0.0.1{target}")) else {
-        return CallbackDecision::Ignore { status: "400 Bad Request", body: INVALID_HTML };
+        return invalid;
     };
     if parsed.path() != DONE_PATH {
-        return CallbackDecision::Ignore { status: "404 Not Found", body: "" };
+        return CallbackDecision::Ignore { status: StatusCode::NOT_FOUND, body: "" };
     }
     let mut params = HashMap::new();
     for (key, value) in parsed.query_pairs() {
         if params.insert(key.into_owned(), value.into_owned()).is_some() {
-            return CallbackDecision::Ignore { status: "400 Bad Request", body: INVALID_HTML };
+            return invalid;
         }
     }
     let Some(state) = params.get("state") else {
-        return CallbackDecision::Ignore { status: "400 Bad Request", body: INVALID_HTML };
+        return invalid;
     };
-    if !ct_eq(state.as_bytes(), expected_state.as_bytes()) {
-        return CallbackDecision::Ignore { status: "400 Bad Request", body: INVALID_HTML };
+    if !bool::from(state.as_bytes().ct_eq(expected_state.as_bytes())) {
+        return invalid;
     }
     if let Some(error) = params.get("error").filter(|value| !value.is_empty()) {
         return CallbackDecision::Finish {
-            status: "200 OK",
+            status: StatusCode::OK,
             body: FAILED_HTML,
             outcome: CallbackOutcome::Rejected(error.clone()),
         };
     }
     if let Some(code) = params.get("code").filter(|value| !value.is_empty()) {
         return CallbackDecision::Finish {
-            status: "200 OK",
+            status: StatusCode::OK,
             body: SUCCESS_HTML,
             outcome: CallbackOutcome::Code(code.clone()),
         };
     }
-    CallbackDecision::Ignore { status: "400 Bad Request", body: INVALID_HTML }
+    invalid
 }
 
 async fn bind_loopback_listener() -> Result<(TcpListener, u16), String> {
@@ -214,23 +206,23 @@ enum CallbackLoopEvent {
 async fn wait_for_callback(listener: TcpListener, expected_state: &str, timeout: Duration, mut cancel_rx: oneshot::Receiver<()>) -> Result<CallbackOutcome, String> {
     let deadline = tokio::time::Instant::now() + timeout;
     let (outcome_tx, mut outcome_rx) = mpsc::channel::<CallbackOutcome>(4);
-    let permits = Arc::new(Semaphore::new(MAX_CONCURRENT_CALLBACK_CONNECTIONS));
     let expected = Arc::<str>::from(expected_state);
-    let mut handles = Vec::new();
+    let mut connections = VecDeque::<JoinHandle<()>>::new();
     let result = loop {
         match poll_callback_loop(&listener, deadline, &mut cancel_rx, &mut outcome_rx).await {
             Ok(CallbackLoopEvent::Outcome(outcome)) => break Ok(outcome),
             Ok(CallbackLoopEvent::Accepted(stream)) => {
-                let Ok(permit) = Arc::clone(&permits).try_acquire_owned() else {
-                    drop(stream);
-                    continue;
-                };
+                connections.retain(|connection| !connection.is_finished());
+                if connections.len() >= MAX_CONCURRENT_CALLBACK_CONNECTIONS
+                    && let Some(oldest) = connections.pop_front()
+                {
+                    oldest.abort();
+                    let _ = oldest.await;
+                }
                 let expected = Arc::clone(&expected);
                 let tx = outcome_tx.clone();
-                handles.retain(|handle: &tokio::task::JoinHandle<()>| !handle.is_finished());
-                handles.push(tokio::spawn(async move {
-                    let _permit = permit;
-                    if let Some(outcome) = handle_connection(stream, &expected).await {
+                connections.push_back(tokio::spawn(async move {
+                    if let Some(outcome) = handle_connection(stream, expected).await {
                         let _ = tx.send(outcome).await;
                     }
                 }));
@@ -238,8 +230,8 @@ async fn wait_for_callback(listener: TcpListener, expected_state: &str, timeout:
             Err(error) => break Err(error),
         }
     };
-    for handle in handles {
-        handle.abort();
+    for connection in connections {
+        connection.abort();
     }
     result
 }
@@ -271,47 +263,37 @@ async fn poll_callback_loop(
     .await
 }
 
-async fn handle_connection(mut stream: TcpStream, expected_state: &str) -> Option<CallbackOutcome> {
-    let mut buffer = Vec::with_capacity(1024);
-    let mut chunk = [0u8; 1024];
-    let read_result = tokio::time::timeout(CONNECTION_READ_TIMEOUT, async {
-        loop {
-            let read = stream.read(&mut chunk).await?;
-            if read == 0 {
-                break;
+async fn handle_connection(stream: TcpStream, expected_state: Arc<str>) -> Option<CallbackOutcome> {
+    let received = Arc::new(Mutex::new(None));
+    let outcome_slot = Arc::clone(&received);
+    let service = service_fn(move |request: Request<Incoming>| {
+        let (status, body) = match decide_callback(request.method(), &request.uri().to_string(), &expected_state) {
+            CallbackDecision::Finish { status, body, outcome } => {
+                *outcome_slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(outcome);
+                (status, body)
             }
-            let allowed = MAX_REQUEST_BYTES.saturating_sub(buffer.len()).min(read);
-            buffer.extend_from_slice(&chunk[..allowed]);
-            if buffer.windows(4).any(|window| window == b"\r\n\r\n") || buffer.len() >= MAX_REQUEST_BYTES {
-                break;
-            }
-        }
-        Ok::<(), std::io::Error>(())
-    })
-    .await;
-    if read_result.is_err() || buffer.is_empty() {
-        return None;
-    }
-    let decision = parse_callback_request(&buffer, expected_state);
-    match decision {
-        CallbackDecision::Finish { status, body, outcome } => {
-            write_http_response(&mut stream, status, body).await;
-            Some(outcome)
-        }
-        CallbackDecision::Ignore { status, body } => {
-            write_http_response(&mut stream, status, body).await;
-            None
-        }
-    }
+            CallbackDecision::Ignore { status, body } => (status, body),
+        };
+        std::future::ready(Ok::<_, Infallible>(callback_response(status, body)))
+    });
+    let connection = http1::Builder::new()
+        .keep_alive(false)
+        .title_case_headers(true)
+        .max_buf_size(MAX_REQUEST_BYTES)
+        .serve_connection(TokioIo::new(stream), service);
+    let _ = tokio::time::timeout(CALLBACK_CONNECTION_TIMEOUT, connection).await;
+    received.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
 }
 
-async fn write_http_response(stream: &mut TcpStream, status: &str, body: &str) {
-    let response = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(response.as_bytes()).await;
-    let _ = stream.shutdown().await;
+fn callback_response(status: StatusCode, body: &'static str) -> Response<Full<Bytes>> {
+    Response::builder()
+        .status(status)
+        .header(CONTENT_TYPE, "text/html; charset=utf-8")
+        .header(CACHE_CONTROL, "no-store")
+        .header(X_CONTENT_TYPE_OPTIONS, "nosniff")
+        .header(CONNECTION, "close")
+        .body(Full::new(Bytes::from_static(body.as_bytes())))
+        .expect("고정 콜백 응답")
 }
 
 struct ActiveLogin {
@@ -399,6 +381,7 @@ pub async fn begin_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     const FORBIDDEN_COPY_TERMS: &[&str] = &["키움", "한투", "한국투자", "8005", "8050", "1904", "점검", "장애", "게이트웨이"];
 
@@ -449,31 +432,33 @@ mod tests {
     #[test]
     fn callback_parser_ignores_non_done_paths_and_mismatched_state_and_accepts_code_or_error() {
         let expected = "valid-state-token-0123456789";
-        assert!(matches!(parse_callback_request(b"GET /favicon.ico HTTP/1.1\r\n\r\n", expected), CallbackDecision::Ignore { status: "404 Not Found", .. }));
+        let get = |target: &str| decide_callback(&Method::GET, target, expected);
+        assert!(matches!(get("/favicon.ico"), CallbackDecision::Ignore { status: StatusCode::NOT_FOUND, .. }));
         assert!(matches!(
-            parse_callback_request(b"POST /done?code=abc&state=valid-state-token-0123456789 HTTP/1.1\r\n\r\n", expected),
-            CallbackDecision::Ignore { status: "405 Method Not Allowed", .. }
+            decide_callback(&Method::POST, "/done?code=abc&state=valid-state-token-0123456789", expected),
+            CallbackDecision::Ignore { status: StatusCode::METHOD_NOT_ALLOWED, .. }
+        ));
+        assert!(matches!(get("/done?code=abc&state=wrong-state"), CallbackDecision::Ignore { status: StatusCode::BAD_REQUEST, .. }));
+        assert!(matches!(
+            get("/done?code=abc&code=def&state=valid-state-token-0123456789"),
+            CallbackDecision::Ignore { status: StatusCode::BAD_REQUEST, .. }
         ));
         assert!(matches!(
-            parse_callback_request(b"GET /done?code=abc&state=wrong-state HTTP/1.1\r\n\r\n", expected),
-            CallbackDecision::Ignore { status: "400 Bad Request", .. }
-        ));
-        assert!(matches!(
-            parse_callback_request(b"GET /done?code=abc&code=def&state=valid-state-token-0123456789 HTTP/1.1\r\n\r\n", expected),
-            CallbackDecision::Ignore { status: "400 Bad Request", .. }
+            get("http://127.0.0.1/done?code=abc&state=valid-state-token-0123456789"),
+            CallbackDecision::Ignore { status: StatusCode::BAD_REQUEST, .. }
         ));
         assert_eq!(
-            parse_callback_request(b"GET /done?code=one-time-code&state=valid-state-token-0123456789 HTTP/1.1\r\n\r\n", expected),
+            get("/done?code=one-time-code&state=valid-state-token-0123456789"),
             CallbackDecision::Finish {
-                status: "200 OK",
+                status: StatusCode::OK,
                 body: SUCCESS_HTML,
                 outcome: CallbackOutcome::Code("one-time-code".to_string()),
             }
         );
         assert_eq!(
-            parse_callback_request(b"GET /done?error=access_denied&state=valid-state-token-0123456789 HTTP/1.1\r\n\r\n", expected),
+            get("/done?error=access_denied&state=valid-state-token-0123456789"),
             CallbackDecision::Finish {
-                status: "200 OK",
+                status: StatusCode::OK,
                 body: FAILED_HTML,
                 outcome: CallbackOutcome::Rejected("access_denied".to_string()),
             }
@@ -549,6 +534,33 @@ mod tests {
             assert!(coordinator.is_active(second_id));
             let cancelled = tokio::time::timeout(Duration::from_secs(1), server2).await.unwrap().unwrap();
             assert_eq!(cancelled, Err(LOGIN_CANCELLED_ERROR.to_string()));
+        });
+    }
+
+    #[test]
+    fn idle_connections_filling_the_limit_do_not_swallow_the_valid_callback() {
+        tauri::async_runtime::block_on(async {
+            let (listener, port) = bind_loopback_listener().await.unwrap();
+            let (_tx, rx) = oneshot::channel();
+            let state = "state-saturated-123456";
+            let server = tokio::spawn(async move { wait_for_callback(listener, state, Duration::from_secs(5), rx).await });
+            let mut idle = Vec::new();
+            for _ in 0..MAX_CONCURRENT_CALLBACK_CONNECTIONS {
+                idle.push(TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap());
+            }
+            let mut valid = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await.unwrap();
+            valid
+                .write_all(format!("GET /done?code=late-code&state={state} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").as_bytes())
+                .await
+                .unwrap();
+            let mut evicted = [0u8; 1];
+            let oldest = tokio::time::timeout(Duration::from_secs(1), idle[0].read(&mut evicted)).await;
+            let mut response = String::new();
+            let _ = tokio::time::timeout(Duration::from_secs(1), valid.read_to_string(&mut response)).await;
+            assert!(response.starts_with("HTTP/1.1 200 OK"), "response={response:?}");
+            assert!(matches!(oldest, Ok(Ok(0) | Err(_))), "가장 오래된 유휴 연결이 닫혀야 합니다: {oldest:?}");
+            let outcome = tokio::time::timeout(Duration::from_secs(1), server).await.unwrap().unwrap();
+            assert_eq!(outcome, Ok(CallbackOutcome::Code("late-code".to_string())));
         });
     }
 

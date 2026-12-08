@@ -21,7 +21,9 @@ pkg-config --exists webkit2gtk-4.1 libsoup-3.0 javascriptcoregtk-4.1 && echo ok
 | `desktop/ui/` | 연결 안내 화면("서버에 연결하는 중"·"서버에 연결할 수 없습니다"·다시 시도)과 업데이트 알림 창. `frontendDist`가 `web/dist`에 기대지 않는다 |
 | `desktop/package.json`, `pnpm-lock.yaml` | `@tauri-apps/cli` 2.12.6 고정 |
 | `desktop/scripts/cargo.py` | 공통 컴파일 잠금과 작업 수 4 아래에서 `build`·`clippy`·`test`·`check`를 돈다 |
-| `desktop/scripts/smoke.sh`, `smoke.py` | 연기 시험 |
+| `desktop/scripts/smoke.sh`, `smoke.py` | 연기 시험 진입점 |
+| `desktop/scripts/smoke_harness.py`, `smoke_x11.py` | 연기 시험 공통 도구(합성 HTTP 서버, 앱 실행, X11 창 조작). `update_smoke.py`도 쓴다 |
+| `desktop/scripts/smoke_window.py`, `smoke_bridge.py`, `smoke_vault.py` | 연기 시험 시나리오(창·이동 가드·갱신 무음, 로그인 넘겨주기·한투 다리, 금고·엔진) |
 
 ## 빌드와 실행
 

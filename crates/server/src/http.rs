@@ -73,20 +73,18 @@ pub struct AppState {
 pub(crate) struct Shutdown {
     signal: tokio::sync::watch::Sender<bool>,
     active_ws: tokio::sync::watch::Sender<usize>,
-    ws_peer_close_timeout: Duration,
-    ws_write_hook: Option<crate::ws::WsWriteHook>,
+    ws_seams: crate::ws::WsSeams,
     tasks: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl Shutdown {
-    pub(crate) fn with_ws(ws_peer_close_timeout: Duration, ws_write_hook: Option<crate::ws::WsWriteHook>) -> Self {
+    pub(crate) fn with_ws(ws_seams: crate::ws::WsSeams) -> Self {
         let (signal, _) = tokio::sync::watch::channel(false);
         let (active_ws, _) = tokio::sync::watch::channel(0);
         Self {
             signal,
             active_ws,
-            ws_peer_close_timeout,
-            ws_write_hook,
+            ws_seams,
             tasks: std::sync::Mutex::new(Vec::new()),
         }
     }
@@ -112,11 +110,11 @@ impl AppState {
     }
 
     pub(crate) fn ws_peer_close_timeout(&self) -> Duration {
-        self.shutdown.ws_peer_close_timeout
+        self.shutdown.ws_seams.peer_close_timeout
     }
 
-    pub(crate) fn ws_write_hook(&self) -> Option<crate::ws::WsWriteHook> {
-        self.shutdown.ws_write_hook.clone()
+    pub(crate) fn ws_write_hook(&self) -> Option<crate::ws::testing::WsWriteHook> {
+        self.shutdown.ws_seams.write_hook.clone()
     }
 
     pub(crate) fn track_ws(&self) -> WsConnectionGuard {
@@ -366,6 +364,10 @@ impl ApiFailure {
             manual_action_required: false,
             link_closure: api::LinkClosure::NotClosed,
         })
+    }
+
+    pub fn into_status_and_body(self) -> (StatusCode, api::ApiErrorBody) {
+        (status_of(self.code), self.into_body())
     }
 
     pub(crate) fn into_body(self) -> api::ApiErrorBody {

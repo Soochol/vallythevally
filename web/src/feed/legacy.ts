@@ -20,6 +20,7 @@ import { fetchBarsPage, type SeriesKey } from "../api/bars";
 import type { FeedEvent, FeedRequest, SubEvent } from "../api/socket";
 import type { HubFeed } from "./client";
 import { reportRelayLimits } from "../features/relay-limits/reporting";
+import { KST_OFFSET_SECONDS } from "../lib/kst";
 import type { HubEvent, HubFrameKind, StreamRef } from "./protocol";
 
 export interface FeedRoute {
@@ -306,7 +307,7 @@ const DAY_PERIODS: ReadonlySet<Period> = new Set<Period>(["D", "W", "M", "Q", "Y
 
 export const isDayPeriod = (period: Period): period is DayPeriod => DAY_PERIODS.has(period);
 
-const KST_OFFSET_MS = 9 * 3_600_000;
+const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 const DAY_MS = 86_400_000;
 
 const kstDayIndex = (atMs: number): number => Math.floor((atMs + KST_OFFSET_MS) / DAY_MS);

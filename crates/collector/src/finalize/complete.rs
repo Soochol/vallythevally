@@ -80,7 +80,7 @@ fn parse_complete_json<T: DeserializeOwned>(bytes: &[u8]) -> io::Result<T> {
     serde_json::from_slice(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-pub(super) fn list_complete_days(data_dir: &Path) -> io::Result<Vec<u32>> {
+pub(crate) fn list_complete_days(data_dir: &Path) -> io::Result<Vec<u32>> {
     let entries = match fs::read_dir(store_root(data_dir)) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),

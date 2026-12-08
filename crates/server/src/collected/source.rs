@@ -1140,7 +1140,7 @@ fn load_store_day<K: CollectedKind>(
     let Some(coverage) = index.stocks.get(stock_str) else {
         return Ok(StoreLoad::SymbolNotCollected);
     };
-    let day_dir = dir.join("store").join(date_str);
+    let day_dir = crate::collected_store::warm::day_dir(dir, date_str);
     let day = Arc::new(read_day::<K>(&collected.store, &day_dir, date, stock_str, index.buckets, &coverage.gaps)?);
     kind.store_cache.lock().expect("collected store cache").insert(cache_key.clone(), stamp.clone(), Arc::clone(&day));
     Ok(StoreLoad::Loaded(LoadedStoreDay { stamp, day }))

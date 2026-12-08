@@ -860,6 +860,11 @@ class E2ESelectorTests(unittest.TestCase):
         self.assertIn("e2e/vault-restore-broker.spec.ts", picked["specs"])
         self.assertFalse(picked["truncated"])
 
+    def test_select_quick_runs_the_desktop_kis_spec_when_the_broker_browser_args_change(self):
+        (self.root / "web/e2e/desktop-kis.spec.ts").write_text("", encoding="utf-8")
+        picked = e2e_select.select_quick_e2e_specs(self.root, changed=["web/e2e/fixtures/broker-args.ts"])
+        self.assertIn("e2e/desktop-kis.spec.ts", picked["specs"])
+
     def test_changed_files_keeps_both_sides_of_committed_and_staged_renames(self):
         repo = self.root / "repo_rename"
         repo.mkdir()

@@ -89,6 +89,8 @@ env VALLY_E2E_CPU_THROTTLE=4 python3 scripts/web.py e2e --repeat-each=20 --worke
 
 `VALLY_E2E_CPU_THROTTLE`은 1 이상의 수이며, `scenario` fixture가 그 context의 모든 페이지에 Chromium CPU 제한을 건다. 실제 부하는 시험 실행기와 정적 호스트도 느리게 하므로 완전히 같지는 않지만, 브라우저 안의 타이머·애니메이션·렌더 경합을 반복으로 재현하기에는 충분하다. `--repeat-each`와 `--workers`는 Playwright 인수다. `--workers`가 12를 넘으면 12로 줄어든다.
 
+시험이 Docker 컨테이너를 띄울 때는 `--network host`나 `--network none`을 쓴다. 기본 bridge 네트워크는 호스트에 veth 인터페이스를 만들었다 지우고, 그때 이 PC에서 돌던 Chromium의 요청이 `net::ERR_NETWORK_CHANGED`로 끊긴다. 화면 조각을 못 받은 e2e는 창을 찾다가 시험 제한 90초를 넘긴다.
+
 ## 기계 검사
 
 | 무엇을 | 어디서·언제 | 허용 목록 | 고칠 방법 |

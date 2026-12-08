@@ -1,20 +1,22 @@
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use contract::ops::OpsSurface;
-use server::api::{ApiErrorCode, UnixSeconds};
-use server::shared_reads::{CollectorAskFailure, CollectorCoverage, CollectorDisk, CollectorStatusPage, DaemonJudgment, collector_failure_message, not_prepared, read_collector_coverage, read_collector_disk, read_collector_status};
-use tokio::sync::watch;
+use contract::ops::{OpsQueryLanes, OpsSurface};
+use server::api::UnixSeconds;
+use server::collector::wire::CollectorLaneHealth;
+use server::shared_reads::{CollectorAskFailure, CollectorCoverage, CollectorDisk, CollectorStatusPage, DaemonJudgment, collector_failure_message, read_collector_coverage, read_collector_disk, read_collector_status};
 
 use super::OpsRouter;
-use crate::app::{AppState, Shared, retry_later};
+use super::single_flight::SingleFlight;
+use crate::app::{AppState, Shared};
 use crate::clock::Clock;
+use crate::error::ApiError;
 
 pub const OPS_COLLECTOR_STATUS_CACHE_MS: i64 = 5_000;
 pub const OPS_COLLECTOR_FILES_CACHE_MS: i64 = 30_000;
@@ -26,90 +28,58 @@ struct Unavailable {
     retry_at_ms: i64,
 }
 
-type CachedAnswer<T> = (i64, Result<T, CollectorAskFailure>);
-
-struct CacheSlot<T> {
-    cached: Option<CachedAnswer<T>>,
-    in_flight: Option<watch::Receiver<Option<CachedAnswer<T>>>>,
-}
-
-struct InFlightGuard<T> {
-    slot: Arc<Mutex<CacheSlot<T>>>,
-    finished: bool,
-}
-
-impl<T> Drop for InFlightGuard<T> {
-    fn drop(&mut self) {
-        if !self.finished {
-            self.slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).in_flight = None;
-        }
-    }
-}
-
 struct Reused<T> {
-    slot: Arc<Mutex<CacheSlot<T>>>,
+    flight: SingleFlight<Result<T, CollectorAskFailure>>,
     ttl_ms: i64,
 }
 
 impl<T: Clone + Send + Sync + 'static> Reused<T> {
     fn for_ms(ttl_ms: i64) -> Self {
-        Self { slot: Arc::new(Mutex::new(CacheSlot { cached: None, in_flight: None })), ttl_ms }
-    }
-
-    fn lifetime(&self, answer: &Result<T, CollectorAskFailure>) -> i64 {
-        if answer.is_ok() { self.ttl_ms } else { FAILURE_CACHE_MS }
-    }
-
-    fn finish(&self, (read_at_ms, answer): CachedAnswer<T>) -> Result<T, Unavailable> {
-        let retry_at_ms = read_at_ms + self.lifetime(&answer);
-        answer.map_err(|failure| Unavailable { failure, retry_at_ms })
+        Self { flight: SingleFlight::new(), ttl_ms }
     }
 
     async fn get(&self, clock: &dyn Clock, read: impl Future<Output = Result<T, CollectorAskFailure>> + Send + 'static) -> Result<T, Unavailable> {
         let now_ms = clock.now_ms();
-        let mut rx = {
-            let mut slot = self.slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some((read_at_ms, answer)) = slot.cached.as_ref()
-                && (0..self.lifetime(answer)).contains(&(now_ms - *read_at_ms))
-            {
-                return self.finish((*read_at_ms, answer.clone()));
-            }
-            if let Some(rx) = slot.in_flight.clone() {
-                rx
-            } else {
-                let (tx, rx) = watch::channel(None);
-                slot.in_flight = Some(rx.clone());
-                let state = self.slot.clone();
-                tokio::spawn(async move {
-                    let mut guard = InFlightGuard { slot: state.clone(), finished: false };
-                    let answer = tokio::time::timeout(SOCKET_TIMEOUT, read).await.unwrap_or(Err(CollectorAskFailure::Silent));
-                    let entry = (now_ms, answer);
-                    {
-                        let mut locked = state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                        locked.cached = Some(entry.clone());
-                        locked.in_flight = None;
-                        guard.finished = true;
-                    }
-                    let _ = tx.send(Some(entry));
-                });
-                rx
-            }
-        };
-        let entry = rx
-            .wait_for(Option::is_some)
-            .await
-            .ok()
-            .and_then(|value| value.clone())
-            .unwrap_or((now_ms, Err(CollectorAskFailure::Silent)));
-        self.finish(entry)
+        let ttl_ms = self.ttl_ms;
+        let lifetime = move |answer: &Result<T, CollectorAskFailure>| if answer.is_ok() { ttl_ms } else { FAILURE_CACHE_MS };
+        let read = async move { tokio::time::timeout(SOCKET_TIMEOUT, read).await.unwrap_or(Err(CollectorAskFailure::Silent)) };
+        let (read_at_ms, answer) = self.flight.get(now_ms, lifetime, read).await.unwrap_or((now_ms, Err(CollectorAskFailure::Silent)));
+        let retry_at_ms = read_at_ms + lifetime(&answer);
+        answer.map_err(|failure| Unavailable { failure, retry_at_ms })
     }
 }
 
-struct CollectorViews {
+pub(super) struct CollectorViews {
     status: Reused<CollectorStatusPage>,
     last_seen: Mutex<Option<CollectorStatusPage>>,
     coverage: Reused<CollectorCoverage>,
     disk: Reused<CollectorDisk>,
+}
+
+impl CollectorViews {
+    pub(super) fn new() -> Self {
+        Self {
+            status: Reused::for_ms(OPS_COLLECTOR_STATUS_CACHE_MS),
+            last_seen: Mutex::new(None),
+            coverage: Reused::for_ms(OPS_COLLECTOR_FILES_CACHE_MS),
+            disk: Reused::for_ms(OPS_COLLECTOR_FILES_CACHE_MS),
+        }
+    }
+
+    async fn status_now(self: &Arc<Self>, state: &AppState, socket: PathBuf) -> Result<CollectorStatusPage, Unavailable> {
+        let now_secs = state.clock.now_secs();
+        self.status.get(state.clock.as_ref(), status_page(self.clone(), socket, now_secs)).await
+    }
+
+    pub(super) async fn query_lanes(self: &Arc<Self>, state: &AppState) -> Option<OpsQueryLanes> {
+        let page = self.status_now(state, socket_of(state)?).await.ok()?;
+        if page.judgment != DaemonJudgment::Healthy {
+            return None;
+        }
+        let lanes = page.status?.query_pool?.lanes;
+        let counted = |wanted: fn(&CollectorLaneHealth) -> bool| u32::try_from(lanes.iter().filter(|lane| wanted(&lane.health)).count()).unwrap_or(u32::MAX);
+        Some(OpsQueryLanes { open: counted(|health| matches!(health, CollectorLaneHealth::Open)), cooling: counted(|health| matches!(health, CollectorLaneHealth::Cooling { .. })) })
+    }
 }
 
 fn socket_of(state: &AppState) -> Option<PathBuf> {
@@ -117,13 +87,13 @@ fn socket_of(state: &AppState) -> Option<PathBuf> {
 }
 
 fn without_socket() -> Response {
-    not_prepared("수집 현황이 아직 준비되지 않았습니다").into_response()
+    ApiError::not_prepared("수집 현황이 아직 준비되지 않았습니다").into_response()
 }
 
 fn answered<T: serde::Serialize>(state: &AppState, answer: Result<T, Unavailable>) -> Response {
     match answer {
         Ok(body) => Json(body).into_response(),
-        Err(Unavailable { failure, retry_at_ms }) => retry_later(StatusCode::SERVICE_UNAVAILABLE, (ApiErrorCode::CollectorUnavailable, None), collector_failure_message(failure), state.clock.now_ms(), retry_at_ms),
+        Err(Unavailable { failure, retry_at_ms }) => ApiError::retry_later(StatusCode::SERVICE_UNAVAILABLE, "collector_unavailable", collector_failure_message(failure), state.clock.now_ms(), retry_at_ms).into_response(),
     }
 }
 
@@ -199,18 +169,23 @@ fn replace_ascii_case_insensitive(input: &str, needle_lower: &str, replacement: 
     out
 }
 
+#[derive(serde::Deserialize)]
+struct ForbiddenTerm {
+    term: String,
+    neutral: String,
+}
+
+static FORBIDDEN_PUBLIC_COPY: LazyLock<Vec<ForbiddenTerm>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../../../web/src/lib/forbiddenPublicCopy.json")).expect("저장소의 금지어 목록")
+});
+
 fn sanitize_ops_text(text: &str) -> String {
     let mut cleaned = scrub_filesystem_paths(text);
-    for (needle, replacement) in [
-        ("한국투자증권", "시세 원천"),
-        ("한국투자", "시세 원천"),
-        ("한투", "시세 원천"),
-        ("키움증권", "시세 원천"),
-        ("키움", "시세 원천"),
-        ("게이트웨이", "중계"),
-        ("점검", "일시 중단"),
-    ] {
-        cleaned = cleaned.replace(needle, replacement);
+    for broker in ["한국투자증권", "키움증권"] {
+        cleaned = cleaned.replace(broker, "시세 원천");
+    }
+    for forbidden in FORBIDDEN_PUBLIC_COPY.iter() {
+        cleaned = cleaned.replace(&forbidden.term, &forbidden.neutral);
     }
     cleaned = replace_ascii_case_insensitive(&cleaned, "koreainvestment", "시세 원천", false);
     cleaned = replace_ascii_case_insensitive(&cleaned, "kiwoom", "시세 원천", false);
@@ -251,8 +226,7 @@ async fn status_page(views: Arc<CollectorViews>, socket: PathBuf, now_secs: i64)
 
 async fn status(views: Arc<CollectorViews>, state: Arc<AppState>) -> Response {
     let Some(socket) = socket_of(&state) else { return without_socket() };
-    let now_secs = state.clock.now_secs();
-    let page = views.status.get(state.clock.as_ref(), status_page(views.clone(), socket, now_secs)).await;
+    let page = views.status_now(&state, socket).await;
     answered(&state, page)
 }
 
@@ -268,13 +242,7 @@ async fn disk(views: Arc<CollectorViews>, state: Arc<AppState>) -> Response {
     answered(&state, answer)
 }
 
-pub(super) fn routes(router: OpsRouter) -> OpsRouter {
-    let views = Arc::new(CollectorViews {
-        status: Reused::for_ms(OPS_COLLECTOR_STATUS_CACHE_MS),
-        last_seen: Mutex::new(None),
-        coverage: Reused::for_ms(OPS_COLLECTOR_FILES_CACHE_MS),
-        disk: Reused::for_ms(OPS_COLLECTOR_FILES_CACHE_MS),
-    });
+pub(super) fn routes(router: OpsRouter, views: Arc<CollectorViews>) -> OpsRouter {
     let (for_status, for_coverage, for_disk) = (views.clone(), views.clone(), views);
     router
         .get(OpsSurface::Collector, "/v1/ops/collector/status", move |State(state): Shared| status(for_status.clone(), state))

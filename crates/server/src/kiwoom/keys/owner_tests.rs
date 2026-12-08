@@ -11,6 +11,7 @@ use crate::config::{KiwoomCredentials, Secret};
 use crate::instance::InstanceLock;
 use crate::key_owner_client::{broker_key_fingerprint, owner_fingerprint};
 use crate::kiwoom::auth::KiwoomAuth;
+use crate::kiwoom::error::{CodeKey, Failure};
 use crate::kiwoom::key_file::{FileBases, KeyFile};
 use crate::kiwoom::link::Link;
 use crate::kiwoom::rest::KiwoomRest;
@@ -175,4 +176,22 @@ async fn an_acknowledged_connect_arms_the_takeover_before_the_token_issue_asks_f
     rig.owner.claim_before_issue(contract::Broker::Kiwoom, fingerprint).await;
     let claims = claims_for(&rig, "APPKEY-TAKEN");
     assert_eq!(claims.last().unwrap()["takeover"], true, "{claims:?}");
+}
+
+#[tokio::test]
+async fn an_8050_halt_acknowledged_while_it_spreads_is_not_put_back_on_its_own_key() {
+    let rig = rig();
+    rig.ring.add_for(Broker::Kiwoom, "키", credentials("APPKEY-8050"), KisAccountSettings::default()).unwrap();
+    let lane = rig.ring.lock().entries[0].kiwoom_lane().unwrap().clone();
+    let auth = lane.rest.auth();
+    auth.restore_halt(Halt::Rejected(Failure::restored_auth_block(CodeKey::Rest(8050))));
+
+    rig.ring.apply_ip_halt_reading(|entry| {
+        let seen = entry.halt();
+        auth.release_acknowledged();
+        seen
+    });
+
+    assert!(rig.ring.ip_halt_since().is_some(), "해제 전에 읽은 8050은 IP 정지로 잡힌다");
+    assert!(auth.halted().is_none(), "{:?}", auth.halted());
 }

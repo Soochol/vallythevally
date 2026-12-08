@@ -401,7 +401,28 @@ impl ClaimOrigin {
 pub struct AccumulateClaim {
     pub plan: contract::accumulate::AccumulatePlan,
     pub origin: ClaimOrigin,
+    pub claimant: Option<DeviceKeyFingerprint>,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClaimStep {
+    Write,
+    Answer(ClaimOutcome),
+}
+
+impl ClaimStep {
+    pub(super) fn of(held: Option<AccumulateClaim>, wanted: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>) -> Self {
+        let Some(held) = held else { return ClaimStep::Write };
+        match (held.origin, wanted.origin) {
+            (ClaimOrigin::App, ClaimOrigin::App) if wanted.claimant.is_some() && held.claimant == wanted.claimant => ClaimStep::Write,
+            (ClaimOrigin::Server, ClaimOrigin::Server) if stale == Some(held.plan) => ClaimStep::Write,
+            (ClaimOrigin::Server, ClaimOrigin::Server) => ClaimStep::Answer(ClaimOutcome::Claimed(held.plan)),
+            _ => ClaimStep::Answer(ClaimOutcome::OwnedByOther(held)),
+        }
+    }
+}
+
+pub(super) const RELEASE_APP_CLAIM: &str = "DELETE FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND origin = 'app' AND NOT EXISTS (SELECT 1 FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3)";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaimOutcome {
@@ -723,6 +744,10 @@ impl Store {
 
     pub async fn ai_budget(&self, now_ms: i64) -> Result<AiBudget, sqlx::Error> {
         dispatch!(self.ai_budget(now_ms))
+    }
+
+    pub async fn ai_budget_month(&self, now_ms: i64) -> Result<contract::ops::OpsAssistUsage, sqlx::Error> {
+        dispatch!(self.ai_budget_month(now_ms))
     }
 
     pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {

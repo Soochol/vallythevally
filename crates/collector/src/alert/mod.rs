@@ -31,9 +31,9 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    use collector::keys::KeyRole;
-    use collector::protocol::{KeyName, SourcePhase};
-    use collector::supervise::{DaemonStatus, DayPhase, KeyState, KeyStatus, ObservationDay, ObservationVerdict, RestProgress};
+    use crate::keys::KeyRole;
+    use crate::protocol::{KeyName, SourcePhase};
+    use crate::supervise::{DaemonStatus, DayPhase, KeyState, KeyStatus, ObservationDay, ObservationVerdict, RestProgress};
     use domain::KstDate;
     use server::clock::{Clock, kst};
     use tokio::sync::watch;

@@ -1,6 +1,24 @@
 {
 	email {$TIKK_ACME_EMAIL}
 	admin unix//tmp/caddy-admin.sock
+	https_port {$TIKK_ENTRY_HTTPS_PORT:8444}
+	auto_https disable_redirects
+	cert_issuer acme {
+		disable_http_challenge
+	}
+	servers :{$TIKK_ENTRY_HTTPS_PORT:8444} {
+		protocols h1 h2
+		max_header_size 16KB
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+	servers 127.0.0.1:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
+		trusted_proxies static 127.0.0.1/32 ::1/128
+		trusted_proxies_strict
+		client_ip_headers CF-Connecting-IP
+	}
 }
 
 (common) {
@@ -28,16 +46,36 @@
 	header Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self' https://tikk.trading https://gw.tikk.trading https://api.kiwoom.com wss://api.kiwoom.com:10000 https://api.ipify.org; frame-ancestors https://tikk.trading; base-uri 'none'; form-action 'none'"
 }
 
-tikk.trading {
+(client-ip) {
+	header_up X-Tikk-Client-Ip {client_ip}
+	header_up CF-Connecting-IP {client_ip}
+}
+
+(direct) {
+	encode zstd gzip
+	request_body {
+		max_size 8MiB
+	}
+}
+
+(tunnel) {
+	bind 127.0.0.1 [::1]
+}
+
+(app-site) {
 	import common
 	handle /internal/* {
 		respond 404
 	}
 	handle /v1/* {
-		reverse_proxy 127.0.0.1:8790
+		reverse_proxy {$TIKK_API_UPSTREAM:127.0.0.1:8790} {
+			import client-ip
+		}
 	}
 	handle /api/* {
-		reverse_proxy 127.0.0.1:8790
+		reverse_proxy {$TIKK_API_UPSTREAM:127.0.0.1:8790} {
+			import client-ip
+		}
 	}
 	handle /vault.html {
 		respond 404
@@ -56,17 +94,13 @@ tikk.trading {
 	}
 }
 
-vault.tikk.trading {
+(vault-site) {
 	import common
 	handle_path /app/* {
 		header Cache-Control "private"
 		header Vary "User-Agent"
 		@desktop_app {
 			header_regexp User-Agent (^|\s)TikkDesktop/[0-9A-Za-z._-]+(\s|$)
-			file {
-				root /opt/tikk/web
-				try_files /vault-app-direct
-			}
 		}
 		handle @desktop_app {
 			handle /vault-config.json {
@@ -112,22 +146,68 @@ vault.tikk.trading {
 	}
 }
 
-rt.tikk.trading {
+(rt-site) {
 	import common
 	handle /v1/feed {
-		reverse_proxy 127.0.0.1:8792
+		reverse_proxy {$TIKK_FEED_UPSTREAM:127.0.0.1:8792} {
+			import client-ip
+		}
 	}
 	handle {
 		respond 404
 	}
 }
 
-gw.tikk.trading {
+(gw-site) {
 	import common
 	handle /internal/* {
 		respond 404
 	}
 	handle {
-		reverse_proxy 127.0.0.1:8791
+		reverse_proxy {$TIKK_GW_UPSTREAM:127.0.0.1:8791} {
+			import client-ip
+		}
 	}
 }
+
+tikk.trading {
+	import direct
+	import app-site
+}
+
+vault.tikk.trading {
+	import direct
+	import vault-site
+}
+
+rt.tikk.trading {
+	import direct
+	import rt-site
+}
+
+gw.tikk.trading {
+	import direct
+	import gw-site
+}
+
+http://tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081}, http://127.0.0.1:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
+	import tunnel
+	import app-site
+}
+
+http://vault.tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
+	import tunnel
+	import vault-site
+}
+
+http://rt.tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
+	import tunnel
+	import rt-site
+}
+
+http://gw.tikk.trading:{$TIKK_ENTRY_TUNNEL_PORT:8081} {
+	import tunnel
+	import gw-site
+}
+
+import /etc/caddy/entry.d/*.caddy

@@ -251,24 +251,8 @@ impl Reads {
         server::calendar::is_trading_day_async(self.collector_paths.clone(), day).await
     }
 
-    pub async fn calendar_snapshot_async(&self, day: domain::KstDate) -> (bool, Option<Vec<String>>, Option<Vec<String>>) {
-        let paths = self.collector_paths.clone();
-        if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
-            return (!server::calendar::is_weekday(day), None, None);
-        }
-        let year = day.year();
-        tokio::task::spawn_blocking(move || {
-            let cal = server::calendar::TradingDayCalendar::load(&paths, [year - 1, year, year + 1]);
-            let closed_today = !cal.is_trading_day(day);
-            let (closed_days, open_overrides) = cal.snapshot_days();
-            (
-                closed_today,
-                (!closed_days.is_empty()).then_some(closed_days),
-                (!open_overrides.is_empty()).then_some(open_overrides),
-            )
-        })
-        .await
-        .unwrap_or_else(|_| (!server::calendar::is_weekday(day), None, None))
+    pub async fn calendar_snapshot_async(&self, day: domain::KstDate) -> server::calendar::CalendarSnapshot {
+        server::calendar::CalendarSnapshot::load_async(self.collector_paths.clone(), day).await
     }
 
     async fn trading_days_for(&self, now: domain::KstTime) -> (bool, bool) {

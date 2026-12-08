@@ -8,6 +8,7 @@ import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwi
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { capabilitiesOf } from "../features/order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
+import { KST_OFFSET_SECONDS } from "../lib/kst";
 import { isBrokerAppOnlyHere } from "../shell";
 import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";
 import type { DeskEvent, EngineAccountQuery, EngineAccountTarget } from "../vault/engine/types";
@@ -16,7 +17,7 @@ import type { GatewayCaller } from "./orders";
 
 export const QUERY_WAIT_MS = 15_000;
 export { ORDER_WAIT_MS };
-const KST_OFFSET_MS = 9 * 3_600_000;
+const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 
 export type EngineChannel = Pick<EnginePort, "request" | "subscribe"> & { readonly isMeasuring?: boolean };
 
@@ -221,7 +222,7 @@ export class EngineCaller implements GatewayCaller {
 
   private async fillsToday(call: Extract<GatewayCall, { type: "fills_range" }>): Promise<GatewayOutcome> {
     const today = kstCompact(this.deps.now());
-    if (call.from > today || call.to < today) return unsupported();
+    if (call.from !== today || call.to !== today) return unsupported();
     const answer = (await this.transport.query(call.target, { type: "fills" })).outcome;
     if (answer.status === "err") return answer;
     if (answer.reply.type !== "fills") return failure("unknown");

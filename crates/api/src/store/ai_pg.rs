@@ -217,6 +217,18 @@ impl PgStore {
         Ok(row.map_or_else(AiBudget::default, |row| AiBudget { cost_micros: row.get("cost_micros"), held_micros: row.get("held_micros"), calls: row.get("calls"), alerted: row.get("alerted") }))
     }
 
+    pub async fn ai_budget_month(&self, now_ms: i64) -> Result<contract::ops::OpsAssistUsage, sqlx::Error> {
+        let day = day_of(now_ms);
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT COALESCE(SUM(calls), 0)::bigint AS calls, COALESCE(SUM(cost_micros), 0)::bigint AS cost_micros, COALESCE(SUM(held_micros), 0)::bigint AS held_micros FROM ai_budget_days WHERE day BETWEEN {EPOCH} + $1::int AND {EPOCH} + $2::int"
+        )))
+        .bind(day_number(day.first_of_month()))
+        .bind(day_number(day))
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(contract::ops::OpsAssistUsage { calls: row.get("calls"), cost_micros: row.get("cost_micros"), held_micros: row.get("held_micros") })
+    }
+
     pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {
         let claimed = sqlx::query(sqlx::AssertSqlSafe(format!(
             "UPDATE ai_budget_days SET alerted_at_ms = $2 WHERE day = {EPOCH} + $1::int AND alerted_at_ms IS NULL AND (cost_micros + held_micros) * 100 >= $3::bigint * $4::bigint"

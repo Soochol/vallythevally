@@ -62,7 +62,7 @@ WAL이 16,384프레임(64MB)을 넘으면 쓰기 작업자가 묶음 사이에 `
 
 ```sh
 flock "$(git rev-parse --path-format=absolute --git-common-dir)/compile.lock" env CARGO_BUILD_JOBS=4 \
-  cargo build --locked --release -p server -p api -p feed-hub -p broker-gw --example store_measure
+  cargo build --locked --release -p server -p api -p feed-hub --example store_measure
 target/release/examples/store_measure m1 --backends off,on0
 target/release/examples/store_measure paced --backends off,on0 --rates 117,1000
 target/release/examples/store_measure m3

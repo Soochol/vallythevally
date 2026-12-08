@@ -1,15 +1,7 @@
-use contract::accumulate::AccumulateRuleId;
-use contract::gateway::IdempotencyKey;
-use domain::KstDate;
 use serde::{Deserialize, Serialize};
 
 use crate::evaluate::settled_carry;
 use crate::types::{Basis, Won};
-
-pub fn deterministic_idempotency_key(rule_id: &AccumulateRuleId, trading_day: KstDate) -> IdempotencyKey {
-    let key = format!("acc-{}-{}", rule_id.as_str(), trading_day.yyyymmdd());
-    IdempotencyKey::parse(&key).expect("규칙 ID(8..=40)와 관측일(8)의 조합은 멱등 키 범위(16..=64) 안이다")
-}
 
 pub fn same_order_no(a: &str, b: &str) -> bool {
     let a = a.trim().trim_start_matches('0');
@@ -83,16 +75,6 @@ pub fn settle_pending(pending: &PendingRun, fills: FillSummary, finalize_eod: bo
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn deterministic_key_matches_contract_format() {
-        let id = AccumulateRuleId::parse("rule-0001").unwrap();
-        let day = KstDate::new(2027, 1, 18).unwrap();
-        assert_eq!(deterministic_idempotency_key(&id, day).as_str(), "acc-rule-0001-20270118");
-
-        let max_id = AccumulateRuleId::parse("a".repeat(40).as_str()).unwrap();
-        assert_eq!(deterministic_idempotency_key(&max_id, day).as_str().len(), 53);
-    }
 
     #[test]
     fn aggregate_fills_matches_leading_zeros_and_ignores_sells() {

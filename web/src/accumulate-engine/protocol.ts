@@ -56,7 +56,7 @@ export type AccumulateWorkerEvent =
 export const DEFAULT_DAILY_LIMIT_WON = 1_000_000;
 export const DEFAULT_CONFIRM_WON = 100_000_000;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

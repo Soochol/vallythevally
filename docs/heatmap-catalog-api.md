@@ -96,7 +96,7 @@ CLI의 작업 공간이다. `TIKK_API_CATALOG_WORKSPACE` 계정의 `heatmap_them
 
 ### `GET /internal/v1/symbols?q=`·`GET /internal/v1/symbols/{code}`
 
-공용 읽기의 `GET /api/symbols`·`GET /api/symbols/{code}`와 같은 답이다. 인증은 카탈로그 내부 경로와 같고, 공용 읽기가 꺼져 있으면 `404 not_prepared`다.
+공용 읽기의 `GET /api/symbols`·`GET /api/symbols/{code}`와 같은 답이다. 오류 본문만 다른 내부 경로처럼 평탄한 `{"code", "message"}`다. 인증은 카탈로그 내부 경로와 같고, 공용 읽기가 꺼져 있으면 `404 not_prepared`다.
 
 ## 세션 응답과 설정
 
