@@ -302,7 +302,7 @@ impl Reads {
     }
 
     fn quote_sources(&self) -> server::quote_minutes::QuoteSources<'_> {
-        server::quote_minutes::QuoteSources { symbols: &self.symbols, shared_dir: Some(&self.shared_dir), archive_dir: None, clock: &self.clock }
+        server::quote_minutes::QuoteSources { symbols: &self.symbols, shared_dir: Some(&self.shared_dir), archive_dir: self.collector_paths.archive_dir(), clock: &self.clock }
     }
 
     pub fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {
