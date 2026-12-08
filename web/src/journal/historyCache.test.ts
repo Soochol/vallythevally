@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { TradingExecution } from "../api/generated/TradingExecution";
-import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
-import { GatewayOrders, memoryCommands } from "../gateway/orders";
+import type { ExecutionHistory } from "../api/trading";
 import { useAccountStore } from "../stores/account";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 import {
@@ -128,16 +127,10 @@ describe("historyCache rules", () => {
 describe("fetchPublicExecutionHistoryWith", () => {
   test("serves cached confirmed day with 0 runtime calls and fetches today fresh", async () => {
     const store = createMemoryHistoryStore();
-    const fetchFromRuntime = vi.fn(
-      async (accountRef: string | null, range: readonly [string, string] | null): Promise<TradingExecutionHistory> => ({
-        accountRef: accountRef ?? "kiwoom:5000000100",
-        today: "2026-11-09",
-        from: range?.[0] ?? "2026-11-06",
-        to: range?.[1] ?? "2026-11-06",
-        days: [{ day: range?.[0] ?? "2026-11-06", executions: [SAMPLE_FILL] }],
-        pendingDays: 0,
-      }),
-    );
+    const fetchFromRuntime = vi.fn(async (accountRef: string | null, [from, to]: readonly [string, string]): Promise<ExecutionHistory> => ({
+      history: { accountRef: accountRef ?? "kiwoom:5000000100", today: "2026-11-09", from, to, days: [{ day: from, executions: [SAMPLE_FILL] }], pendingDays: 0 },
+      past: { kind: "full" },
+    }));
 
     const deps = {
       fetchFromRuntime,
@@ -149,48 +142,106 @@ describe("fetchPublicExecutionHistoryWith", () => {
 
     const first = await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-11-06", "2026-11-06"]);
     expect(fetchFromRuntime).toHaveBeenCalledTimes(1);
-    expect(first.days).toHaveLength(1);
+    expect(first.history.days).toHaveLength(1);
 
     const second = await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-11-06", "2026-11-06"]);
     expect(fetchFromRuntime).toHaveBeenCalledTimes(1);
-    expect(second.days).toEqual(first.days);
+    expect(second.history.days).toEqual(first.history.days);
 
     await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-11-09", "2026-11-09"]);
     await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-11-09", "2026-11-09"]);
     expect(fetchFromRuntime).toHaveBeenCalledTimes(3);
   });
 
-  test("과거를 못 주는 직결 런타임의 못 받은 날 수는 화면까지 가고 그 날들은 빈 날로 저장하지 않는다", async () => {
-    const orders = new GatewayOrders({
-      gateway: {
-        call: async (call) =>
-          call.type === "fills_range" && call.from === "20261109" && call.to === "20261109"
-            ? { status: "ok", reply: { type: "fills_range", days: [] } }
-            : { status: "err", error: { code: "unsupported", manualActionRequired: false } },
+  const servingRuntime = (limit?: string) => {
+    const asked: string[] = [];
+    return {
+      asked,
+      fetchFromRuntime: async (accountRef: string | null, [from, to]: readonly [string, string]): Promise<ExecutionHistory> => {
+        asked.push(from === to ? from : `${from}..${to}`);
+        const refused = limit !== undefined && from < limit;
+        return {
+          history: { accountRef: accountRef!, today: "2026-11-09", from, to, days: [], pendingDays: 0 },
+          past: refused ? { kind: "cut", before: accountRef!.startsWith("kis:") ? limit : nextDay(to) } : { kind: "full" },
+        };
       },
-      commands: memoryCommands(),
-      signer: { publicKey: async () => new Uint8Array(65), sign: async () => new Uint8Array(64) },
-      now: () => Date.parse("2026-11-09T10:00:00+09:00"),
-      nameOf: async (code) => code,
-    });
-    const store = createMemoryHistoryStore();
-    const deps = {
-      fetchFromRuntime: (accountRef: string | null, range: readonly [string, string] | null) => orders.executionHistory(accountRef, range),
-      cache: store,
-      accountId: () => "acct-1",
-      todayKst: () => "2026-11-09",
-      yieldLowPriority: async () => undefined,
     };
+  };
+  const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const pagedDeps = (store: ReturnType<typeof createMemoryHistoryStore>, runtime: ReturnType<typeof servingRuntime>) => ({
+    fetchFromRuntime: runtime.fetchFromRuntime,
+    cache: store,
+    accountId: () => "acct-1",
+    todayKst: () => "2026-11-09",
+    yieldLowPriority: async () => undefined,
+    knownCuts: new Map(),
+  });
+  const KIWOOM_ACCOUNT = "kiwoom:5000000100";
 
-    const withToday = await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-11-02", "2026-11-09"]);
-    expect([withToday.pendingDays, withToday.unavailableDays]).toEqual([0, 7]);
+  test("키움은 평일을 최신부터 하루씩 한 번에 20일까지만 묻고 남은 평일 수를 알려 이어 받는다", async () => {
+    const store = createMemoryHistoryStore();
+    const runtime = servingRuntime();
+    const deps = pagedDeps(store, runtime);
+    const ask = () => fetchPublicExecutionHistoryWith(deps, KIWOOM_ACCOUNT, ["2026-09-28", "2026-11-09"]);
 
-    const pastOnly = await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-10-01", "2026-10-31"]);
-    expect([pastOnly.days, pastOnly.pendingDays, pastOnly.unavailableDays]).toEqual([[], 0, 31]);
+    expect((await ask()).history.pendingDays).toBe(11);
+    expect(runtime.asked).toHaveLength(20);
+    expect(runtime.asked.slice(0, 3)).toEqual(["2026-11-09", "2026-11-06", "2026-11-05"]);
+    expect(runtime.asked.at(-1)).toBe("2026-10-13");
 
-    const opaque = await opaqueAccountRef("kiwoom:5000000100");
-    expect(await store.countForAccount("acct-1")).toBe(0);
-    expect(await store.get("acct-1", opaque, "2026-11-06")).toBeUndefined();
+    runtime.asked.length = 0;
+    expect((await ask()).history.pendingDays).toBe(0);
+    expect([runtime.asked.length, runtime.asked[0], runtime.asked[1], runtime.asked.at(-1)]).toEqual([12, "2026-11-09", "2026-10-12", "2026-09-28"]);
+    const opaque = await opaqueAccountRef(KIWOOM_ACCOUNT);
+    expect(await store.get("acct-1", opaque, "2026-11-07")).toEqual([]);
+  });
+
+  test("최신부터 받다가 한도에 닿으면 바로 위가 받은 날이라 더 찾지 않고 그보다 앞은 저장하지 않는다", async () => {
+    const store = createMemoryHistoryStore();
+    const runtime = servingRuntime("2026-11-04");
+    const answer = await fetchPublicExecutionHistoryWith(pagedDeps(store, runtime), KIWOOM_ACCOUNT, ["2026-10-26", "2026-11-09"]);
+
+    expect(answer.past).toEqual({ kind: "cut", before: "2026-11-04" });
+    expect(answer.history.pendingDays).toBe(0);
+    expect(runtime.asked).toEqual(["2026-11-09", "2026-11-06", "2026-11-05", "2026-11-04", "2026-11-03"]);
+    const opaque = await opaqueAccountRef(KIWOOM_ACCOUNT);
+    expect(await store.get("acct-1", opaque, "2026-11-04")).toEqual([]);
+    expect(await store.get("acct-1", opaque, "2026-11-03")).toBeUndefined();
+  });
+
+  test("한도보다 오래된 달을 열면 물은 날이 아니라 실제 첫 제공일을 찾아 알리고, 같은 날에는 다시 찾지 않는다", async () => {
+    const store = createMemoryHistoryStore();
+    const runtime = servingRuntime("2026-06-01");
+    const deps = pagedDeps(store, runtime);
+    const january = await fetchPublicExecutionHistoryWith(deps, KIWOOM_ACCOUNT, ["2026-01-05", "2026-01-30"]);
+
+    expect(january.past).toEqual({ kind: "cut", before: "2026-06-01" });
+    expect(january.history.pendingDays).toBe(0);
+    expect(runtime.asked[0]).toBe("2026-01-30");
+    expect(runtime.asked.length).toBeLessThanOrEqual(10);
+
+    runtime.asked.length = 0;
+    const february = await fetchPublicExecutionHistoryWith(deps, KIWOOM_ACCOUNT, ["2026-02-02", "2026-02-27"]);
+    expect(february.past).toEqual({ kind: "cut", before: "2026-06-01" });
+    expect(runtime.asked).toEqual([]);
+  });
+
+  test("한투는 구간 하나로 묻고 증권사가 알려 준 경계를 그대로 쓴다", async () => {
+    const runtime = servingRuntime("2026-08-12");
+    const answer = await fetchPublicExecutionHistoryWith(pagedDeps(createMemoryHistoryStore(), runtime), "kis:12345678-01", ["2026-07-01", "2026-11-09"]);
+
+    expect(runtime.asked).toEqual(["2026-07-01..2026-11-09"]);
+    expect(answer.past).toEqual({ kind: "cut", before: "2026-08-12" });
+  });
+
+  test("400일 상한은 증권사 계좌마다 따로라 다른 계좌의 날을 밀어내지 않는다", async () => {
+    const store = createMemoryHistoryStore(() => 1, 2);
+    for (const opaque of ["one", "two"]) {
+      for (const day of ["2026-11-04", "2026-11-05", "2026-11-06"]) await store.putConfirmed("acct-1", opaque, day, "2026-11-09", []);
+    }
+    expect(await store.countForAccount("acct-1")).toBe(4);
+    expect(await store.get("acct-1", "one", "2026-11-06")).toEqual([]);
+    expect(await store.get("acct-1", "one", "2026-11-04")).toBeUndefined();
   });
 
   test("splits contiguous uncached ranges in newest-first order", () => {
@@ -205,20 +256,12 @@ describe("fetchPublicExecutionHistoryWith", () => {
   test("F5: caches empty confirmed days even when range includes today, fetches clock-skewed server today, and uses batch writes", async () => {
     const store = createMemoryHistoryStore();
     const putBatchSpy = vi.spyOn(store, "putConfirmedBatch");
-    const calls: (readonly [string, string] | null)[] = [];
-    const fetchFromRuntime = vi.fn(
-      async (accountRef: string | null, range: readonly [string, string] | null): Promise<TradingExecutionHistory> => {
-        calls.push(range);
-        return {
-          accountRef: accountRef ?? "kiwoom:5000000100",
-          today: "2026-11-10",
-          from: range?.[0] ?? "2026-11-07",
-          to: range?.[1] ?? "2026-11-10",
-          days: range?.[0] === "2026-11-10" ? [{ day: "2026-11-10", executions: [SAMPLE_FILL] }] : [],
-          pendingDays: 0,
-        };
-      },
-    );
+    const calls: (readonly [string, string])[] = [];
+    const fetchFromRuntime = vi.fn(async (accountRef: string | null, range: readonly [string, string]): Promise<ExecutionHistory> => {
+      calls.push(range);
+      const days = range[0] === "2026-11-10" ? [{ day: "2026-11-10", executions: [SAMPLE_FILL] }] : [];
+      return { history: { accountRef: accountRef ?? "kiwoom:5000000100", today: "2026-11-10", from: range[0], to: range[1], days, pendingDays: 0 }, past: { kind: "full" } };
+    });
 
     const deps = {
       fetchFromRuntime,
@@ -230,10 +273,10 @@ describe("fetchPublicExecutionHistoryWith", () => {
 
     const result = await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-11-07", "2026-11-10"]);
     expect(calls).toEqual([
-      ["2026-11-07", "2026-11-09"],
+      ["2026-11-09", "2026-11-09"],
       ["2026-11-10", "2026-11-10"],
     ]);
-    expect(result.days.map((d) => d.day)).toEqual(["2026-11-10"]);
+    expect(result.history.days.map((d) => d.day)).toEqual(["2026-11-10"]);
     expect(putBatchSpy).toHaveBeenCalledTimes(1);
 
     const opaque = await opaqueAccountRef("kiwoom:5000000100");

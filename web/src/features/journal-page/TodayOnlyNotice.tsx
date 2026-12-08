@@ -3,8 +3,8 @@ import { EmptyState } from "../overlay/State";
 
 export const TODAY_ONLY_TEXT = "이 계좌의 체결 내역은 오늘 것만 볼 수 있습니다";
 export const BACK_TO_TODAY_TEXT = "오늘로 돌아가기";
-export const PAST_UNAVAILABLE_TEXT = "지금은 오늘 체결만 새로 받을 수 있습니다";
 export const PAST_UNAVAILABLE_DETAIL_TEXT = "받지 못한 지난 날은 목록과 합계에 들어 있지 않습니다";
+export const pastLimitText = (day: string): string => `${day.replaceAll("-", ".")}보다 앞선 체결은 받을 수 없습니다`;
 export const NO_KEYS_TITLE = "증권사 키를 등록하면 매매 복기를 볼 수 있습니다";
 export const NO_KEYS_DESCRIPTION = "체결 내역은 내 PC에서만 조회·분석하며, 메모와 태그는 계정에 보관됩니다.";
 export const PUBLIC_HISTORY_ERROR_TEXT = "지금 체결 내역을 받지 못합니다. 잠시 뒤 다시 시도하세요";
@@ -28,10 +28,10 @@ export function TodayOnlyNotice({ onToday }: Props) {
   );
 }
 
-export function PastUnavailableNotice() {
+export function PastUnavailableNotice({ before }: { readonly before: string }) {
   return (
     <p className="jrn-past-unavailable" role="status" data-testid="journal-past-unavailable">
-      <b>{PAST_UNAVAILABLE_TEXT}</b>
+      <b>{pastLimitText(before)}</b>
       <span>{PAST_UNAVAILABLE_DETAIL_TEXT}</span>
     </p>
   );

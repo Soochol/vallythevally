@@ -399,7 +399,7 @@ class Tab {
       },
     };
     this.transport = new EngineTransport(channel, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) });
-    const caller = new EngineCaller(this.transport, { rows: () => [{ target: TARGET, label: "주" }], now: () => Date.now() });
+    const caller = new EngineCaller(this.transport, { rows: () => [{ target: TARGET, label: "주" }] });
     this.watch = watchLedger({
       events: (handler) => this.transport.onEvent(handler),
       audit: server,

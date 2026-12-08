@@ -1,4 +1,5 @@
 mod diagnose;
+mod history;
 mod key;
 mod lifecycle;
 mod orders;

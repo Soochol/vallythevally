@@ -3,7 +3,7 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, FillDay, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
 use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, RevivedOrder};
@@ -929,4 +929,82 @@ fn an_order_fenced_by_the_engine_is_never_revived_but_a_conflicting_key_keeps_th
     assert!(events(&synced_out).is_empty(), "울타리로 막은 주문은 되살리지 않고, 보낸 주문의 보류는 그대로다");
     let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
     assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("first"), order_no: Some(order_no("0000777")), by: OrderResolvedBy::Probe }]);
+}
+
+const HISTORY_NOW_MS: i64 = 1_794_963_600_000;
+
+fn history_rig() -> Rig {
+    let mut rig = Rig { engine: Engine::new(0), now: HISTORY_NOW_MS };
+    rig.connect();
+    rig
+}
+
+fn fills_on(request: u64, from: &str, to: &str) -> Command {
+    Command::QueryAccount { request, target: target(), query: AccountQuery::FillsRange { from: from.to_owned(), to: to.to_owned() } }
+}
+
+fn history_ok(days: Vec<FillDay>, unserved_before: Option<&str>) -> GatewayOutcome {
+    GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved_before: unserved_before.map(str::to_owned) } }
+}
+
+fn business(reason: u32) -> String {
+    format!(r#"{{"return_code":20,"return_msg":"[2000]({reason}:합성 사유)"}}"#)
+}
+
+#[test]
+fn a_past_day_query_asks_that_day_and_stamps_the_fills_on_it() {
+    let mut rig = history_rig();
+    let asked = rig.command(fills_on(1, "20261113", "20261113"));
+    let call = calls(&asked)[0];
+    assert_eq!(call.api_id, "kt00007");
+    assert!(call.body.expose().contains(r#""ord_dt":"20261113""#), "{}", call.body.expose());
+    let first = rig.reply(call.id, answer_with_next(r#"{"acnt_ord_cntr_prps_dtl":[{"ord_no":"0000101","stk_cd":"A005930","io_tp_nm":"현금매수","cntr_qty":"3","cntr_uv":"70000","cnfm_tm":"09:05:00","ord_tm":"09:04:00","dmst_stex_tp":"KRX"}],"return_code":0,"return_msg":"정상"}"#, "P2"));
+    assert_eq!(calls(&first)[0].continue_key.as_deref(), Some("P2"));
+    let done = rig.reply(calls(&first)[0].id, answer(NO_FILLS));
+    match &query_result(&done, 1)[..] {
+        [GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved_before: None } }] => {
+            assert_eq!((days.len(), days[0].day.as_str(), days[0].items.len()), (1, "20261113", 1));
+            assert_eq!(days[0].items[0].filled_at_ms, 1_794_528_300_000);
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_closed_day_is_empty_and_the_history_limit_marks_where_serving_stops() {
+    let mut rig = history_rig();
+    let closed = rig.command(fills_on(1, "20261113", "20261113"));
+    let closed = rig.reply(calls(&closed)[0].id, answer(&business(571489)));
+    assert_eq!(query_result(&closed, 1), vec![history_ok(Vec::new(), None)]);
+    let old = rig.command(fills_on(2, "20260105", "20260105"));
+    let old = rig.reply(calls(&old)[0].id, answer(&business(500001)));
+    assert_eq!(query_result(&old, 2), vec![history_ok(Vec::new(), Some("20260106"))]);
+    rig.now += 2_000;
+    let today = rig.command(fills_on(3, "20261118", "20261118"));
+    let today = rig.reply(calls(&today)[0].id, answer(&business(500001)));
+    assert_eq!(query_result(&today, 3), vec![refused(GatewayErrorCode::BusinessRejected)]);
+    let plain = rig.command(Command::QueryAccount { request: 4, target: target(), query: AccountQuery::Fills });
+    let plain = rig.reply(calls(&plain)[0].id, answer(&business(571489)));
+    assert_eq!(query_result(&plain, 4), vec![refused(GatewayErrorCode::BusinessRejected)]);
+}
+
+#[test]
+fn a_kiwoom_history_query_takes_one_past_day_only() {
+    let mut rig = history_rig();
+    for (request, from, to) in [(1, "20261112", "20261113"), (2, "20261119", "20261119"), (3, "2026-11-13", "2026-11-13")] {
+        let refusal = rig.command(fills_on(request, from, to));
+        assert!(calls(&refusal).is_empty());
+        assert_eq!(query_result(&refusal, request), vec![refused(GatewayErrorCode::Unsupported)]);
+    }
+}
+
+#[test]
+fn history_queries_leave_room_in_the_fill_window_for_recovery_reads() {
+    let mut rig = history_rig();
+    let sent: usize = (1..=5).map(|request| calls(&rig.command(fills_on(request, "20261113", "20261113"))).len()).sum();
+    assert_eq!(sent, 3);
+    let recovery_reads: usize = (6..=7).map(|request| calls(&rig.command(Command::QueryAccount { request, target: target(), query: AccountQuery::Fills })).len()).sum();
+    assert_eq!(recovery_reads, 2);
+    rig.now += 1_100;
+    assert_eq!(calls(&rig.send(Input::Tick)).iter().filter(|call| call.api_id == "kt00007").count(), 2);
 }

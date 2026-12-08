@@ -1,0 +1,67 @@
+use broker_core::account::kst_noon_ms;
+use contract::gateway::{FillDay, GatewayOutcome, GatewayReply};
+use domain::{KstDate, KstTime};
+use kis_core::account::{KisFillsPage, kis_fill_days};
+use kiwoom_core::account::{KiwoomFillsPage, kiwoom_fills};
+use kiwoom_core::error::{Category, Failure};
+
+use super::reads::pages;
+
+const KIWOOM_MARKET_CLOSED_REASON: u32 = 571489;
+const KIWOOM_HISTORY_LIMIT_REASON: u32 = 500001;
+const KIS_MAX_LOOKBACK_DAYS: i64 = 89;
+
+pub(super) const MAX_HISTORY_PAGES: usize = 100;
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct DaySpan {
+    pub(super) from: KstDate,
+    pub(super) to: KstDate,
+}
+
+pub(super) fn kst_today(now_ms: i64) -> KstDate {
+    KstTime::from_unix(now_ms.div_euclid(1000)).kst_date()
+}
+
+impl DaySpan {
+    pub(super) fn parse(from: &str, to: &str, now_ms: i64) -> Option<DaySpan> {
+        let span = DaySpan { from: KstDate::parse_yyyymmdd(from)?, to: KstDate::parse_yyyymmdd(to)? };
+        (span.from <= span.to && span.to <= kst_today(now_ms)).then_some(span)
+    }
+
+    pub(super) fn single_day(self) -> Option<KstDate> {
+        (self.from == self.to).then_some(self.from)
+    }
+}
+
+pub(super) fn kis_oldest_served(now_ms: i64) -> KstDate {
+    kst_today(now_ms).add_days(-KIS_MAX_LOOKBACK_DAYS)
+}
+
+pub(super) fn fills_reply(days: Vec<FillDay>, unserved_before: Option<KstDate>) -> GatewayReply {
+    GatewayReply::FillsRange { days, unserved_before: unserved_before.map(KstDate::yyyymmdd) }
+}
+
+pub(super) fn kiwoom_day_without_rows(failure: &Failure, day: KstDate, now_ms: i64) -> Option<GatewayOutcome> {
+    if failure.category() != Category::BusinessRejected {
+        return None;
+    }
+    let unserved_before = match failure.vendor_reason()?.number() {
+        KIWOOM_MARKET_CLOSED_REASON => None,
+        KIWOOM_HISTORY_LIMIT_REASON if day < kst_today(now_ms) => Some(day.add_days(1)),
+        _ => return None,
+    };
+    Some(GatewayOutcome::Ok { reply: fills_reply(Vec::new(), unserved_before) })
+}
+
+pub(super) fn kiwoom_history(bodies: &[String], day: KstDate) -> Option<GatewayReply> {
+    let items = kiwoom_fills(&pages::<KiwoomFillsPage>(bodies)?, kst_noon_ms(day)).ok()?;
+    let days = if items.is_empty() { Vec::new() } else { vec![FillDay { day: day.yyyymmdd(), items }] };
+    Some(fills_reply(days, None))
+}
+
+pub(super) fn kis_history(bodies: &[String], requested: DaySpan, now_ms: i64) -> Option<GatewayReply> {
+    let days = kis_fill_days(&pages::<KisFillsPage>(bodies)?, requested.single_day()).ok()?;
+    let oldest = kis_oldest_served(now_ms);
+    Some(fills_reply(days, (requested.from < oldest).then_some(oldest)))
+}

@@ -41,7 +41,7 @@ import type { TradingOrderable } from "../api/generated/TradingOrderable";
 import type { OrderSide } from "../api/generated/OrderSide";
 import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
-import type { ExecutionHistory } from "../api/trading";
+import type { ExecutionHistory, PastCoverage } from "../api/trading";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
 import type { OrderFence } from "../features/order/unresolved";
@@ -136,8 +136,6 @@ export const NOT_PLACED_TEXT = "주문되지 않음";
 const REFUSED_TEXT = "요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요";
 
 const MAX_COMMANDS = 200;
-const MAX_FILL_RANGE_DAYS = 31;
-const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 
 export const NOT_CONNECTED_TEXT = "연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 등록하세요";
@@ -201,7 +199,7 @@ function kstClock(atMs: number): string {
 
 const kstDay = (atMs: number): string => new Date(atMs + KST_OFFSET_MS).toISOString().slice(0, 10);
 
-const addDays = (day: string, count: number): string => new Date(Date.parse(`${day}T00:00:00Z`) + count * DAY_MS).toISOString().slice(0, 10);
+const isoOfCompactDay = (day: string): string => `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6, 8)}`;
 
 function profitRateCenti(holding: Holding): number | null {
   const cost = holding.averagePrice * holding.quantity;
@@ -361,46 +359,27 @@ export class GatewayOrders {
     return { accountRef: accountRefOf(target), orders: await Promise.all(items.map((item) => this.openRow(item))) };
   }
 
-  async executionHistory(account: string | null, range: readonly [string, string] | null): Promise<ExecutionHistory> {
+  async executionHistory(account: string | null, [from, to]: readonly [string, string]): Promise<ExecutionHistory> {
     const target = await this.target(account);
     const today = kstDay(this.deps.now());
-    const [from, to] = range ?? [kstDay(this.deps.now() - (MAX_FILL_RANGE_DAYS - 1) * DAY_MS), today];
     const last = to < today ? to : today;
-    const fills: FillDay[] = [];
-    let unavailableDays = 0;
-    for (let start = from; start <= last; start = addDays(start, MAX_FILL_RANGE_DAYS)) {
-      const chunkEnd = addDays(start, MAX_FILL_RANGE_DAYS - 1);
-      const chunk = await this.servedFills(target, start, chunkEnd < last ? chunkEnd : last, today);
-      fills.push(...chunk.days);
-      unavailableDays += chunk.unavailableDays;
-    }
+    const { fills, past } = from <= last ? await this.fillsBetween(target, from, last) : { fills: [], past: { kind: "full" } as const };
     const days = await Promise.all(
       fills.map(async (day) => ({
-        day: `${day.day.slice(0, 4)}-${day.day.slice(4, 6)}-${day.day.slice(6, 8)}`,
+        day: isoOfCompactDay(day.day),
         executions: await Promise.all(
           day.items.map(async (fill) => ({ orderNo: fill.orderNo, code: fill.symbol, name: await this.deps.nameOf(fill.symbol), side: fill.side, quantity: fill.quantity, price: fill.price, time: kstClock(fill.filledAtMs), venue: fill.venue === "sor" ? ("combined" as const) : fill.venue })),
         ),
       })),
     );
-    return { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0, unavailableDays };
+    return { history: { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0 }, past };
   }
 
-  private async servedFills(target: BrokerAccountRef, from: string, to: string, today: string): Promise<{ readonly days: readonly FillDay[]; readonly unavailableDays: number }> {
-    try {
-      return { days: await this.fillsBetween(target, from, to), unavailableDays: 0 };
-    } catch (error) {
-      if (!(error instanceof GatewayRefused && error.error.code === "unsupported") || from === today) throw error;
-      const askedDays = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
-      if (to !== today) return { days: [], unavailableDays: askedDays };
-      return { days: await this.fillsBetween(target, today, today), unavailableDays: askedDays - 1 };
-    }
-  }
-
-  private async fillsBetween(target: BrokerAccountRef, from: string, to: string): Promise<readonly FillDay[]> {
+  private async fillsBetween(target: BrokerAccountRef, from: string, to: string): Promise<{ readonly fills: readonly FillDay[]; readonly past: PastCoverage }> {
     const compact = (day: string) => day.replaceAll("-", "");
     const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(from), to: compact(to) });
     if (reply.type !== "fills_range") throw new ApiRequestError("internal", "주문 서버 답이 기간 체결 내역이 아니다");
-    return reply.days;
+    return { fills: reply.days, past: reply.unservedBefore === undefined ? { kind: "full" } : { kind: "cut", before: isoOfCompactDay(reply.unservedBefore) } };
   }
 
   async executions(account: string | null): Promise<TradingExecutions> {
