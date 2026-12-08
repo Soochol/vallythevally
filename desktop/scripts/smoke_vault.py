@@ -117,7 +117,7 @@ def scenario_vault_engine_and_reload(bus):
         if (event.data.type === "ready") {{
           const info = await window.__TAURI__.core.invoke("shell_info");
           frame.contentWindow.postMessage({{ type: "shell_bridge", id: 1, port: info.kisBridgePort, ticket: info.kisBridgeTicket }}, vaultOrigin);
-          frame.contentWindow.postMessage({{ type: "engine_hello", id: 2, version: 2, place: "app" }}, vaultOrigin);
+          frame.contentWindow.postMessage({{ type: "engine_hello", id: 2, version: 3, place: "app" }}, vaultOrigin);
           return;
         }}
         if (event.data.type === "engine_unavailable") {{
