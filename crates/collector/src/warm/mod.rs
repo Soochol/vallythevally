@@ -13,27 +13,30 @@ mod alerts;
 mod cache;
 mod mover;
 mod upload;
+mod window;
 
 pub use alerts::{FailureKey, FailureKind};
 pub use cache::{CacheReport, DEFAULT_CAPACITY_GB, sync_cache};
 pub use mover::{DEFAULT_KEEP_DAYS, MoveReport, move_sealed_days};
 pub use server::collected_store::r2::{ObjectDigest, R2Bucket, R2Error};
 pub use upload::{DayFailure, UploadReport, upload_sealed_days};
+pub use window::{WindowReport, trim_local_days};
 
 pub const WARM_DIR_VARIABLE: &str = "VALLY_WARM_DIR";
 pub const R2_CONFIG_VARIABLE: &str = "VALLY_WARM_R2_CONFIG";
 pub const ALERT_COMMAND_VARIABLE: &str = "VALLY_WARM_ALERT_COMMAND";
 pub const CACHE_DIR_VARIABLE: &str = "VALLY_WARM_CACHE_DIR";
 pub const CACHE_CAPACITY_VARIABLE: &str = "VALLY_WARM_CACHE_GB";
+pub const LOCAL_KEEP_DAYS_VARIABLE: &str = "VALLY_WARM_LOCAL_KEEP_DAYS";
 const BYTES_PER_GB: u64 = 1_000_000_000;
 const PLACEMENT_LOCK_FOLDER: &str = "placement";
 
-const USAGE: &str = "사용법: collector warm <manifest|verify> [--data <폴더>] [--date YYYYMMDD]\n       collector warm move [--data <폴더>] [--warm <보관 뿌리>] [--keep-days N]\n       collector warm upload [--data <폴더>] [--config <R2 설정 파일>] [--date YYYYMMDD]\n       collector warm cache [--data <폴더>] [--cache <캐시 뿌리>] [--config <R2 설정 파일>] [--capacity-gb N]";
+const USAGE: &str = "사용법: collector warm <manifest|verify> [--data <폴더>] [--date YYYYMMDD]\n       collector warm move [--data <폴더>] [--warm <보관 뿌리>] [--keep-days N]\n       collector warm upload [--data <폴더>] [--config <R2 설정 파일>] [--date YYYYMMDD]\n       collector warm cache [--data <폴더>] [--cache <캐시 뿌리>] [--config <R2 설정 파일>] [--capacity-gb N] [--keep-days N]";
 
 const SPEC: ArgSpec = ArgSpec { value_options: &["date"], flag_options: &[] };
 const MOVE_SPEC: ArgSpec = ArgSpec { value_options: &["warm", "keep-days"], flag_options: &[] };
 const UPLOAD_SPEC: ArgSpec = ArgSpec { value_options: &["config", "date"], flag_options: &[] };
-const CACHE_SPEC: ArgSpec = ArgSpec { value_options: &["cache", "config", "capacity-gb"], flag_options: &[] };
+const CACHE_SPEC: ArgSpec = ArgSpec { value_options: &["cache", "config", "capacity-gb", "keep-days"], flag_options: &[] };
 
 #[derive(Debug, Clone, Copy)]
 enum Action {
@@ -216,6 +219,14 @@ fn run_cache(raw_arguments: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let keep_days = match setting("keep-days", LOCAL_KEEP_DAYS_VARIABLE).map(|text| text.to_str().and_then(|text| text.parse::<usize>().ok())) {
+        None => None,
+        Some(Some(days)) if days > 0 => Some(days),
+        Some(_) => {
+            eprintln!("warm: 로컬 보관 창(--keep-days, {LOCAL_KEEP_DAYS_VARIABLE})은 1 이상의 정수여야 합니다");
+            return ExitCode::from(2);
+        }
+    };
     let Some(cache) = setting("cache", CACHE_DIR_VARIABLE).map(PathBuf::from) else {
         println!("warm: 캐시 뿌리({CACHE_DIR_VARIABLE})가 비어 있어 아무것도 하지 않습니다");
         return ExitCode::SUCCESS;
@@ -236,12 +247,19 @@ fn run_cache(raw_arguments: &[String]) -> ExitCode {
         }
     };
     let capacity = capacity_gb.saturating_mul(BYTES_PER_GB);
-    let outcome = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .and_then(|runtime| runtime.block_on(sync_cache(&arguments.data_dir(), &cache, &config, &bucket, capacity)));
+    let data_dir = arguments.data_dir();
+    let outcome = tokio::runtime::Builder::new_current_thread().enable_all().build().and_then(|runtime| {
+        runtime.block_on(async {
+            let synced = sync_cache(&data_dir, &cache, &config, &bucket, capacity).await?;
+            let trimmed = match keep_days {
+                Some(keep_days) => Some(trim_local_days(&data_dir, &bucket, keep_days).await?),
+                None => None,
+            };
+            Ok((synced, trimmed))
+        })
+    });
     match outcome {
-        Ok(report) => {
+        Ok((report, trimmed)) => {
             for (date, detail) in &report.failed {
                 eprintln!("warm: {date} 캐시에 더하지 못했습니다: {detail}");
             }
@@ -252,7 +270,14 @@ fn run_cache(raw_arguments: &[String]) -> ExitCode {
                 report.evicted_files,
                 report.held_bytes
             );
-            exit_of(report.failed.len())
+            let kept_back = trimmed.map_or(0, |trimmed| {
+                for (date, detail) in &trimmed.failed {
+                    eprintln!("warm: {date} 로컬에서 지우지 못했습니다: {detail}");
+                }
+                println!("warm: 로컬 {}일 지움, {}일 남은 삭제 마저 함, {}일 실패", trimmed.removed.len(), trimmed.cleaned.len(), trimmed.failed.len());
+                trimmed.failed.len()
+            });
+            exit_of(report.failed.len() + kept_back)
         }
         Err(error) => {
             eprintln!("warm: 캐시를 맞출 수 없습니다: {error}");

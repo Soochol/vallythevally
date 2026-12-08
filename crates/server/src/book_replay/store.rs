@@ -70,12 +70,14 @@ pub(super) fn read_day_data(store: &CollectedStore, day_dir: &Path, date: KstDat
     if !has_books && !has_trades {
         return Ok(DayReplayData { previous_close: None, covered: Vec::new(), books: Vec::new(), trades: Vec::new() });
     }
-    let conn = store.connect()?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
-    let books = if has_books { query_books(&conn, &book_path, &symbol, day_start_ms, day_end_ms)? } else { Vec::new() };
-    let trades = if has_trades { query_trades(&conn, &trade_path, &symbol, day_start_ms, day_end_ms)? } else { Vec::new() };
-    let previous_close = read_store_previous_close(&conn, day_dir, date, stock_code, buckets)?;
+    let (books, trades, previous_close) = store.read(|conn| {
+        let books = if has_books { query_books(conn, &book_path, &symbol, day_start_ms, day_end_ms)? } else { Vec::new() };
+        let trades = if has_trades { query_trades(conn, &trade_path, &symbol, day_start_ms, day_end_ms)? } else { Vec::new() };
+        let previous_close = read_store_previous_close(conn, day_dir, date, stock_code, buckets)?;
+        Ok::<_, String>((books, trades, previous_close))
+    })?;
     let covered = compute_covered(day_start_ms, books.first().map(|b| b.minute), coverage.end_minute_exclusive, &coverage.gaps);
     Ok(DayReplayData { previous_close, covered, books, trades })
 }

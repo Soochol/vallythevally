@@ -212,15 +212,18 @@ fn compute_store_day(store: &CollectedStore, day_dir: &Path, date: KstDate, stoc
     if !file_exists(&book_path)? {
         return Ok(Vec::new());
     }
-    let conn = store.connect()?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
-    let books = query_books(&conn, &book_path, &symbol, day_start_ms, day_end_ms)?;
-    let trades = if file_exists(&trade_path)? {
-        query_trades(&conn, &trade_path, &symbol, day_start_ms, day_end_ms)?
-    } else {
-        Vec::new()
-    };
+    let has_trades = file_exists(&trade_path)?;
+    let (books, trades) = store.read(|conn| {
+        let books = query_books(conn, &book_path, &symbol, day_start_ms, day_end_ms)?;
+        let trades = if has_trades {
+            query_trades(conn, &trade_path, &symbol, day_start_ms, day_end_ms)?
+        } else {
+            Vec::new()
+        };
+        Ok::<_, String>((books, trades))
+    })?;
 
     let gaps = normalize_gaps(gaps_ms);
     let mut gap_idx = 0usize;
