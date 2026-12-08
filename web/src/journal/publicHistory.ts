@@ -18,6 +18,7 @@ const DAY_MS = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 const ALL_LOOKBACK_DAYS = MAX_CACHED_DAYS_PER_ACCOUNT;
 const WEEKDAYS_PER_VISIT = 20;
+const BOUNDARY_SEARCH_WEEKDAYS = 400;
 
 export interface KnownCut {
   readonly today: string;
@@ -25,7 +26,8 @@ export interface KnownCut {
 }
 
 export interface PublicHistoryDeps {
-  readonly fetchFromRuntime: (accountRef: string | null, range: readonly [string, string]) => Promise<ExecutionHistory>;
+  readonly fetchFromRuntime: (accountRef: string, range: readonly [string, string]) => Promise<ExecutionHistory>;
+  readonly defaultAccountRef: () => Promise<string>;
   readonly cache: JournalHistoryStore;
   readonly accountId: () => string;
   readonly todayKst: () => string;
@@ -91,7 +93,7 @@ function weekdayCount([from, to]: readonly [string, string]): number {
   return enumerateDays(from, to).filter(isWeekday).length;
 }
 
-const answersOneDayPerCall = (accountRef: string | null): boolean => !accountRef?.startsWith("kis:");
+const answersOneDayPerCall = (accountRef: string): boolean => !accountRef.startsWith("kis:");
 
 function oneWeekdayPiecesNewestFirst([from, to]: readonly [string, string]): readonly HistoryPiece[] {
   const pieces: HistoryPiece[] = [];
@@ -109,7 +111,7 @@ function oneWeekdayPiecesNewestFirst([from, to]: readonly [string, string]): rea
   return pieces;
 }
 
-function piecesNewestFirst(range: readonly [string, string], accountRef: string | null): readonly HistoryPiece[] {
+function piecesNewestFirst(range: readonly [string, string], accountRef: string): readonly HistoryPiece[] {
   return answersOneDayPerCall(accountRef) ? oneWeekdayPiecesNewestFirst(range) : [{ covered: range, ask: range }];
 }
 
@@ -124,14 +126,23 @@ function currentSignedInAccountId(): string {
   return status?.state === "signed_in" && status.accountId !== "" ? status.accountId : ANONYMOUS_ACCOUNT_BUCKET;
 }
 
+function notConnected(): ApiRequestError {
+  return new ApiRequestError("not_prepared", "지금 체결 내역을 받지 못합니다. 잠시 뒤 다시 시도하세요", { reason: "not_connected" });
+}
+
+function connectedOrders() {
+  const runtime = gatewayRuntime();
+  if (runtime === null) throw notConnected();
+  return runtime.orders;
+}
+
 function defaultDeps(): PublicHistoryDeps {
   return {
-    fetchFromRuntime: (accountRef, range) => {
-      const runtime = gatewayRuntime();
-      if (runtime === null) {
-        return Promise.reject(new ApiRequestError("not_prepared", "지금 체결 내역을 받지 못합니다. 잠시 뒤 다시 시도하세요", { reason: "not_connected" }));
-      }
-      return runtime.orders.executionHistory(accountRef, range);
+    fetchFromRuntime: async (accountRef, range) => connectedOrders().executionHistory(accountRef, range),
+    defaultAccountRef: async () => {
+      const { accountRef } = await connectedOrders().status();
+      if (accountRef === null) throw notConnected();
+      return accountRef;
     },
     cache: journalHistoryCache(),
     accountId: currentSignedInAccountId,
@@ -160,10 +171,11 @@ async function writeConfirmedBatch(
 
 export async function fetchPublicExecutionHistoryWith(
   deps: PublicHistoryDeps,
-  accountRef: string | null,
+  requestedAccountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
 ): Promise<ExecutionHistory> {
+  const accountRef = requestedAccountRef !== null && requestedAccountRef !== "" ? requestedAccountRef : await deps.defaultAccountRef();
   const fallbackToday = deps.todayKst();
   const effectiveFrom = range !== null ? normalizeDay(range[0]) : addDays(fallbackToday, -(ALL_LOOKBACK_DAYS - 1));
   let effectiveTo = range !== null ? normalizeDay(range[1]) : fallbackToday;
@@ -171,17 +183,17 @@ export async function fetchPublicExecutionHistoryWith(
   const allDays = enumerateDays(effectiveFrom, clampedTo);
   const confirmedCandidates = allDays.filter((day) => isConfirmedDay(day, fallbackToday));
   const accountId = deps.accountId();
-  const opaqueRef = accountRef !== null && accountRef !== "" ? await opaqueAccountRef(accountRef) : null;
+  const opaqueRef = await opaqueAccountRef(accountRef);
 
   const cachedMap =
-    opaqueRef !== null && confirmedCandidates.length > 0
+    confirmedCandidates.length > 0
       ? await deps.cache.getMany(accountId, opaqueRef, confirmedCandidates)
       : new Map<string, readonly TradingExecution[]>();
 
   const merged = new Map<string, readonly TradingExecution[]>(cachedMap);
   const pieces: HistoryPiece[] = contiguousUncachedRanges(allDays, new Set(cachedMap.keys())).flatMap((uncached) => piecesNewestFirst(uncached, accountRef));
 
-  let resolvedAccountRef = accountRef ?? "";
+  let resolvedAccountRef = accountRef;
   let resolvedToday = fallbackToday;
 
   const take = async ({ covered, ask }: HistoryPiece): Promise<PastCoverage> => {
@@ -191,7 +203,7 @@ export async function fetchPublicExecutionHistoryWith(
     if (response !== null && response.history.today !== "") resolvedToday = normalizeDay(response.history.today);
     if (range === null && resolvedToday > effectiveTo) effectiveTo = resolvedToday;
     const past: PastCoverage = response?.past ?? { kind: "full" };
-    const keyRef = resolvedAccountRef !== "" ? await opaqueAccountRef(resolvedAccountRef) : opaqueRef;
+    const keyRef = await opaqueAccountRef(resolvedAccountRef);
 
     const returnedDays = new Set<string>();
     const batchToCache: ConfirmedDayBatchEntry[] = [];
@@ -199,12 +211,12 @@ export async function fetchPublicExecutionHistoryWith(
       const day = normalizeDay(entry.day);
       returnedDays.add(day);
       merged.set(day, entry.executions);
-      if (keyRef !== null && isConfirmedDay(day, resolvedToday)) {
+      if (isConfirmedDay(day, resolvedToday)) {
         batchToCache.push({ day, executions: entry.executions });
       }
     }
 
-    if (keyRef !== null && (response === null || response.history.pendingDays === 0)) {
+    if (response === null || response.history.pendingDays === 0) {
       for (const day of enumerateDays(covered[0], covered[1])) {
         if (!returnedDays.has(day) && isConfirmedDay(day, resolvedToday) && (past.kind === "full" || day >= past.before)) {
           merged.set(day, []);
@@ -213,7 +225,7 @@ export async function fetchPublicExecutionHistoryWith(
       }
     }
 
-    if (keyRef !== null && batchToCache.length > 0) {
+    if (batchToCache.length > 0) {
       await writeConfirmedBatch(deps.cache, accountId, keyRef, batchToCache, resolvedToday);
     }
     return past;
@@ -223,19 +235,22 @@ export async function fetchPublicExecutionHistoryWith(
 
   const oldestServedAfter = async (refused: string): Promise<string> => {
     const knownServed = [...cachedMap.keys(), servedFloor ?? resolvedToday].filter((day) => day > refused && isWeekday(day)).sort()[0] ?? resolvedToday;
-    const candidates = enumerateDays(addDays(refused, 1), addDays(knownServed, -1)).filter(isWeekday);
+    const between = enumerateDays(addDays(refused, 1), addDays(knownServed, -1)).filter(isWeekday);
+    const candidates = between.slice(-BOUNDARY_SEARCH_WEEKDAYS);
     let low = 0;
     let high = candidates.length;
     while (low < high) {
       const middle = (low + high) >> 1;
       const day = candidates[middle]!;
+      await deps.yieldLowPriority?.();
       if ((await take({ covered: [day, day], ask: [day, day] })).kind === "cut") low = middle + 1;
       else high = middle;
     }
+    if (low === 0 && candidates.length < between.length) return addDays(refused, 1);
     return candidates[low] ?? knownServed;
   };
 
-  const knownCut = opaqueRef === null ? undefined : deps.knownCuts?.get(opaqueRef);
+  const knownCut = deps.knownCuts?.get(opaqueRef);
   let cutBefore = knownCut?.today === fallbackToday ? knownCut.before : undefined;
   let clockSkewTailQueued = false;
   let askedWeekdays = 0;
@@ -245,7 +260,7 @@ export async function fetchPublicExecutionHistoryWith(
     const piece = pieces[i]!;
     if (cutBefore !== undefined && (piece.ask ?? piece.covered)[1] < cutBefore) break;
     const weekdays = weekdayCount(piece.covered);
-    if (opaqueRef !== null && askedWeekdays > 0 && askedWeekdays + weekdays > WEEKDAYS_PER_VISIT) {
+    if (askedWeekdays > 0 && askedWeekdays + weekdays > WEEKDAYS_PER_VISIT) {
       pendingDays = pieces.slice(i).reduce((total, rest) => total + weekdayCount(rest.covered), 0);
       break;
     }
@@ -254,7 +269,7 @@ export async function fetchPublicExecutionHistoryWith(
     const past = await take(piece);
     if (past.kind === "cut") {
       cutBefore = piece.ask !== null && answersOneDayPerCall(accountRef) ? await oldestServedAfter(piece.ask[1]) : past.before;
-      if (opaqueRef !== null) deps.knownCuts?.set(opaqueRef, { today: fallbackToday, before: cutBefore });
+      deps.knownCuts?.set(opaqueRef, { today: fallbackToday, before: cutBefore });
     } else if (piece.ask !== null && (servedFloor === undefined || piece.ask[0] < servedFloor)) {
       servedFloor = piece.ask[0];
     }
