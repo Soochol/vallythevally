@@ -21,10 +21,9 @@ export const TradeRow = memo(function TradeRow({
 }) {
   const highlighted = isTradeHighlighted(row, thresholdWon);
   const fresh = row.origin === "live" && Date.now() - row.receivedAt < FRESH_MS;
-  const time = formatSecond(row.secondOfDay);
   return (
     <div role="row" className="tr-row" data-testid="trade-row" data-side={row.side} data-hl={highlighted ? "" : undefined} data-fresh={fresh ? "" : undefined} data-price={row.price}>
-      <span role="cell" className="tr-time" title={time}><span className="tr-hour">{time.slice(0, 3)}</span>{time.slice(3)}</span>
+      <span role="cell" className="tr-time">{formatSecond(row.secondOfDay)}</span>
       <span role="cell" className="tr-price" data-dir={priceColor(row, previousClose)}>{formatPrice(row.price, false)}</span>
       <span role="cell" className="tr-qty">{formatPrice(row.quantity, false)}</span>
     </div>
