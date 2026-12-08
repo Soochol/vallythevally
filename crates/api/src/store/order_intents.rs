@@ -2,7 +2,7 @@ use super::MemoryStore;
 use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
 use contract::gateway::{IdempotencyKey, OrderCommand, OrderNo};
-use contract::orders_user::{OrderIntentOpen, OrderLedgerResult, OrderLedgerSnapshot};
+use contract::orders_user::{ORDER_ANSWER_LATEST_MS, OrderIntentOpen, OrderLedgerResult, OrderLedgerSnapshot};
 use contract::ticket::AccountId;
 use std::collections::HashMap;
 
@@ -86,6 +86,10 @@ pub(super) const fn needs_fence(kind: OrderIntentKind) -> bool {
     kind.is_place()
 }
 
+pub(super) fn answer_overdue_before(now_ms: i64) -> i64 {
+    now_ms.saturating_sub(ORDER_ANSWER_LATEST_MS)
+}
+
 pub(super) fn window_start(now_ms: i64) -> i64 {
     now_ms.saturating_sub(ORDER_LEDGER_WINDOW_MS)
 }
@@ -106,15 +110,20 @@ struct IntentRow {
     settled_at_ms: Option<i64>,
     lapsed: bool,
     send_started_at_ms: Option<i64>,
+    unknown_reported: bool,
 }
 
 impl IntentRow {
     fn new(key: IdempotencyKey, origin: OrderAuditOrigin, command: OrderCommand, at_ms: i64) -> Self {
-        IntentRow { key, origin, kind: OrderIntentKind::of(&command), command, at_ms, result: None, settled_at_ms: None, lapsed: false, send_started_at_ms: None }
+        IntentRow { key, origin, kind: OrderIntentKind::of(&command), command, at_ms, result: None, settled_at_ms: None, lapsed: false, send_started_at_ms: None, unknown_reported: false }
     }
 
     fn open_place(&self) -> bool {
         self.result.is_none() && self.kind.is_place() && !self.lapsed
+    }
+
+    fn holds_new_orders(&self, now_ms: i64) -> bool {
+        self.open_place() && (self.unknown_reported || self.at_ms <= answer_overdue_before(now_ms))
     }
 
     fn settle(&mut self, result: OrderAuditResult, at_ms: i64) {
@@ -169,6 +178,9 @@ impl OrderTable {
         if settlement.writes() {
             row.settle(result.clone(), at_ms);
             self.bump(account);
+        } else if settlement == Settlement::StayOpen && row.open_place() && !row.unknown_reported {
+            row.unknown_reported = true;
+            self.bump(account);
         }
         Some(settlement)
     }
@@ -184,7 +196,7 @@ impl OrderTable {
                 Some(OrderLedgerResult { idempotency_key: key.clone(), result: row.result.clone()? })
             })
             .collect();
-        let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms, send_started: row.send_started_at_ms.is_some() }).collect();
+        let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms, send_started: row.send_started_at_ms.is_some(), unknown_reported: row.unknown_reported }).collect();
         OrderLedgerRead { snapshot: OrderLedgerSnapshot { version: self.version_of(account), open, claimed: self.claimed(account, now_ms) }, results }
     }
 
@@ -214,7 +226,7 @@ impl MemoryStore {
         }
         let target = intent.command.target();
         if needs_fence(OrderIntentKind::of(&intent.command)) {
-            let blocked = table.rows.iter().any(|((owner, _), row)| *owner == account && row.open_place() && row.command.target() == target);
+            let blocked = table.rows.iter().any(|((owner, _), row)| *owner == account && row.holds_new_orders(at_ms) && row.command.target() == target);
             if blocked {
                 return OrderIntentOutcome::UnknownPending;
             }

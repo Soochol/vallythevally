@@ -4,12 +4,13 @@ import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOp
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import { CLOSED_SHOW_MS, STAGE_SHOW_AFTER_MS } from "./orderStage";
 import { watchLedger } from "../../gateway/unresolvedWatch";
+import { ORDER_ANSWER_LATEST_MS } from "../../api/generated/orderAnswerLimit";
 import { ORDER_WINDOW_MS } from "../../vault/engine/orderLedger";
 import { closedResultOf, createOrderFence, holdsOrders, linesOf, nextRevealMs, RECHECK_MS, recheckedKeys, settledKey, useUnresolvedStore } from "./unresolved";
 
 const ACCOUNT = "kiwoom:5000000100";
 const place = (brokerAccount = "5000000100"): OrderCommand => ({ type: "place", target: { broker: "kiwoom", brokerAccount }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 71_500 }, quantity: 3 });
-const row = (key: string, origin: OrderIntentOpen["origin"] = "web", command: OrderCommand = place()): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 1, sendStarted: true });
+const row = (key: string, origin: OrderIntentOpen["origin"] = "web", command: OrderCommand = place()): OrderIntentOpen => ({ origin, idempotencyKey: key, command, atMs: 1, sendStarted: true, unknownReported: false });
 const snap = (version: number, ...open: OrderIntentOpen[]): OrderLedgerSnapshot => ({ version, open, claimed: [] });
 const store = () => useUnresolvedStore.getState();
 const lines = () => linesOf(store(), ACCOUNT);
@@ -128,6 +129,35 @@ describe("탭 장부 캐시", () => {
   });
 });
 
+describe("진행 중 주문은 울타리가 아니다", () => {
+  const flying = { ...row("a"), atMs: T0 };
+
+  test("응답 마감 전에는 막지 않고, 마감 시각에 다시 그리도록 알린다", () => {
+    store().applyLedger(snap(1, flying), T0);
+    expect(holdsOrders(store(), ACCOUNT)).toBe(false);
+    store().tick(T0 + STAGE_SHOW_AFTER_MS);
+    expect(holdsOrders(store(), ACCOUNT)).toBe(false);
+    expect(nextRevealMs(store())).toBe(T0 + ORDER_ANSWER_LATEST_MS);
+    store().tick(T0 + ORDER_ANSWER_LATEST_MS);
+    expect(holdsOrders(store(), ACCOUNT)).toBe(true);
+  });
+
+  test("서버가 결과 모름을 받았거나 엔진이 확인·수동으로 쥔 행은 바로 막는다", () => {
+    store().applyLedger(snap(1, { ...flying, unknownReported: true }), T0);
+    expect(holdsOrders(store(), ACCOUNT)).toBe(true);
+    for (const view of ["probing", "manual"] as const) {
+      store().reset();
+      store().applyLedger(snap(1, flying), T0);
+      store().view("a", view);
+      expect(holdsOrders(store(), ACCOUNT)).toBe(true);
+    }
+    store().reset();
+    store().applyLedger(snap(1, flying), T0);
+    store().view("a", "accepted");
+    expect(holdsOrders(store(), ACCOUNT)).toBe(false);
+  });
+});
+
 describe("교차 실행에서 찾은 탭 장부 결함", () => {
   test("F88 늦게 온 번호 없는 확정은 주문번호 있는 결과를 덮지 않고, 번호 있는 결과는 번호 없는 확정 줄을 고친다", () => {
     store().applyLedger(snap(1, row("a"), row("b")), T0);
@@ -159,7 +189,7 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
 
   test("F87 24시간 창을 넘긴 열린 행은 울타리도 줄도 만들지 않는다", () => {
     const later = T0 + ORDER_WINDOW_MS + 1;
-    store().applyLedger(snap(1, { ...row("old"), atMs: T0 }), T0 + 10);
+    store().applyLedger(snap(1, { ...row("old"), atMs: T0, unknownReported: true }), T0 + 10);
     expect(holdsOrders(store(), ACCOUNT)).toBe(true);
     expect(createOrderFence({ engineRoute: () => true, now: () => later }).held(ACCOUNT, null)).toBe(false);
     store().tick(later + STAGE_SHOW_AFTER_MS);

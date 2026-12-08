@@ -311,8 +311,8 @@ describe("워커 한투 키 적재와 자리 app", () => {
       {
         version: 4,
         open: [
-          { origin: "web", idempotencyKey: "web-1", command: signedOrder.command, atMs: 1, sendStarted: true },
-          { origin: "app", idempotencyKey: "app-1", command: signedOrder.command, atMs: 2, sendStarted: true },
+          { origin: "web", idempotencyKey: "web-1", command: signedOrder.command, atMs: 1, sendStarted: true, unknownReported: false },
+          { origin: "app", idempotencyKey: "app-1", command: signedOrder.command, atMs: 2, sendStarted: true, unknownReported: false },
         ],
         claimed: [],
       },

@@ -5,7 +5,7 @@ import type { OrderIntentOpen } from "../../api/generated/contract/OrderIntentOp
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderResolvedBy } from "../../api/generated/contract/OrderResolvedBy";
 import type { OrderSide } from "../../api/generated/OrderSide";
-import { accountRefOfRow, holdsOrders as ledgerHolds, ORDER_WINDOW_MS, takesLedger } from "../../vault/engine/orderLedger";
+import { accountRefOfRow, answerDueMs, holdsOrders as ledgerHolds, takesLedger } from "../../vault/engine/orderLedger";
 import { CLOSED_SHOW_MS, advanceView, closedViewOf, openLinesOf, shownYet, STAGE_SHOW_AFTER_MS, type ClosedView, type EngineView, type OpenStage } from "./orderStage";
 
 export type UnresolvedStage = OpenStage | "resolved";
@@ -195,11 +195,15 @@ export function linesOf(state: Pick<UnresolvedState, "ledger" | "views" | "engin
   return [...open, ...closed].filter((line) => line.accountRef === accountRef);
 }
 
-export const holdsOrders = (state: Pick<UnresolvedState, "ledger" | "nowMs">, accountRef: string, exceptKey: string | null = null, nowMs = state.nowMs): boolean =>
-  ledgerHolds(state.ledger, accountRef, exceptKey, nowMs - ORDER_WINDOW_MS);
+const engineHolding = (view: EngineView | undefined): boolean => view === "probing" || view === "manual";
 
-export const nextRevealMs = (state: Pick<UnresolvedState, "firstSeen" | "nowMs">): number | null => {
-  const waiting = Object.values(state.firstSeen).map((seen) => seen + STAGE_SHOW_AFTER_MS).filter((at) => at > state.nowMs);
+export const holdsOrders = (state: Pick<UnresolvedState, "ledger" | "nowMs" | "views">, accountRef: string, exceptKey: string | null = null, nowMs = state.nowMs): boolean =>
+  ledgerHolds(state.ledger, accountRef, nowMs, exceptKey, (key) => engineHolding(state.views[key]));
+
+export const nextRevealMs = (state: Pick<UnresolvedState, "firstSeen" | "nowMs" | "ledger">): number | null => {
+  const lines = Object.values(state.firstSeen).map((seen) => seen + STAGE_SHOW_AFTER_MS);
+  const fences = (state.ledger?.open ?? []).map(answerDueMs);
+  const waiting = [...lines, ...fences].filter((at) => at > state.nowMs);
   return waiting.length === 0 ? null : Math.min(...waiting);
 };
 

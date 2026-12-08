@@ -177,7 +177,8 @@ async fn a_recorded_intent_answers_with_the_snapshot_that_holds_it_and_a_higher_
 async fn a_fenced_intent_carries_the_snapshot_that_fenced_it() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "ledger-fenced").await;
-    let first = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    let first = result_reply(seat.result("order-key-000000001", OrderAuditResult::Unknown).await).await;
     let (status, fenced) = refusal(seat.intent(&harness, place(2), "order-key-000000002").await).await;
     assert_eq!((status, fenced.code.as_str()), (409, "unknown_pending"));
     assert_eq!(fenced.ledger, first.ledger, "막힌 응답이 그 계좌를 막은 열린 행을 싣는다(F70)");
@@ -189,27 +190,28 @@ async fn a_fenced_intent_carries_the_snapshot_that_fenced_it() {
 }
 
 #[tokio::test]
-async fn the_version_moves_only_when_a_row_opens_or_closes() {
+async fn the_version_moves_only_when_a_row_opens_closes_or_turns_unknown() {
     let harness = Harness::start().await;
     let mut seat = seat(&harness, "ledger-version").await;
     let opened = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await.ledger.version;
     let unknown = result_reply(seat.result("order-key-000000001", OrderAuditResult::Unknown).await).await;
-    assert_eq!(unknown.ledger.version, opened);
+    assert_eq!(unknown.ledger.version, opened + 1);
+    assert!(unknown.ledger.open[0].unknown_reported);
     assert_eq!(unknown.result, OrderAuditResult::Unknown);
     assert_eq!(open_keys(&unknown.ledger.open), vec!["order-key-000000001"]);
-    assert_eq!(result_reply(seat.result("order-key-000000001", OrderAuditResult::Duplicate).await).await.ledger.version, opened);
+    assert_eq!(result_reply(seat.result("order-key-000000001", OrderAuditResult::Duplicate).await).await.ledger.version, opened + 1);
     refusal(seat.intent(&harness, place(2), "order-key-000000002").await).await;
-    assert_eq!(seat.view("").await.version, opened);
+    assert_eq!(seat.view("").await.version, opened + 1);
 
     let closed = result_reply(seat.result("order-key-000000001", accepted("0000123")).await).await;
-    assert_eq!(closed.ledger.version, opened + 1);
+    assert_eq!(closed.ledger.version, opened + 2);
     assert!(closed.ledger.open.is_empty(), "울타리는 서버 행이 닫힐 때만 풀린다(F26)");
-    assert_eq!(result_reply(seat.result("order-key-000000001", accepted("0000123")).await).await.ledger.version, opened + 1);
+    assert_eq!(result_reply(seat.result("order-key-000000001", accepted("0000123")).await).await.ledger.version, opened + 2);
 
     let cancel_opened = intent_reply(seat.intent(&harness, cancel(), "order-key-000000003").await).await;
-    assert_eq!(cancel_opened.ledger.version, opened + 2);
+    assert_eq!(cancel_opened.ledger.version, opened + 3);
     assert!(cancel_opened.ledger.open.is_empty(), "정정·취소는 열린 목록에 들지 않는다");
-    assert_eq!(result_reply(seat.result("order-key-000000003", OrderAuditResult::Unknown).await).await.ledger.version, opened + 3);
+    assert_eq!(result_reply(seat.result("order-key-000000003", OrderAuditResult::Unknown).await).await.ledger.version, opened + 4);
 }
 
 #[tokio::test]
@@ -317,6 +319,7 @@ async fn the_unresolved_list_and_the_fence_read_the_same_rows() {
     let listed = seat.unresolved().await;
     assert_eq!(listed.orders, view.open, "목록과 장부가 같은 표에서 나온다(F41)");
     assert_eq!(open_keys(&listed.orders), vec!["order-key-000000009", "order-key-000000001"]);
+    harness.clock.advance_ms(contract::orders_user::ORDER_ANSWER_LATEST_MS);
     let (status, fenced) = refusal(seat.intent(&harness, place(1), "order-key-000000002").await).await;
     assert_eq!(status, 409);
     assert_eq!(fenced.ledger.open, view.open);
@@ -516,8 +519,8 @@ async fn an_unknown_diagnostic_is_appended_to_the_audit_of_its_own_row_and_leave
     let body = serde_json::to_string(&OrderDiagnosticRequest { idempotency_key: key("order-key-000000001"), diagnostic }).unwrap();
 
     assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body).await.status(), 204);
-    assert_eq!(result_reply(owner.result("order-key-000000001", OrderAuditResult::Unknown).await).await.ledger.version, recorded.ledger.version);
     assert_eq!(owner.view("").await.version, recorded.ledger.version, "진단은 장부를 바꾸지 않는다");
+    result_reply(owner.result("order-key-000000001", OrderAuditResult::Unknown).await).await;
 
     let mut stranger = seat(&harness, "ledger-diagnostic-stranger").await;
     assert_eq!(error_code(stranger.browser.post("/v1/orders/diagnostic", &body).await).await, (404, "order_intent_not_found".to_owned()));
@@ -555,6 +558,7 @@ async fn every_ledger_reply_carries_the_claimed_numbers_read_with_its_snapshot()
     let duplicate = intent_reply(seat.intent(&harness, place(1), "order-key-000000002").await).await;
     assert_eq!(duplicate.ledger.claimed, vec![order_no("0000123")]);
 
+    result_reply(seat.result("order-key-000000002", OrderAuditResult::Unknown).await).await;
     let (status, fenced) = refusal(seat.intent(&harness, place(1), "order-key-000000003").await).await;
     assert_eq!((status, fenced.code.as_str()), (409, "unknown_pending"));
     assert_eq!(fenced.ledger.claimed, vec![order_no("0000123")]);

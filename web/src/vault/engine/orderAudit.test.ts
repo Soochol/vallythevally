@@ -14,7 +14,7 @@ import { FakeClock } from "./testkit";
 const TARGET = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
 const PLACE: OrderCommand = { type: "place", target: TARGET, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70000 }, quantity: 3 };
 const KEY = "order-key-0000000001";
-const LEDGER: OrderLedgerSnapshot = { version: 7, open: [{ origin: "web", idempotencyKey: KEY, command: PLACE, atMs: 5, sendStarted: false }], claimed: ["0000005"] };
+const LEDGER: OrderLedgerSnapshot = { version: 7, open: [{ origin: "web", idempotencyKey: KEY, command: PLACE, atMs: 5, sendStarted: false, unknownReported: false }], claimed: ["0000005"] };
 const ORDER: SignedOrder = { deviceKey: "D".repeat(43), command: PLACE, idempotencyKey: KEY, signedAtMs: 1_700_000_000_000, signature: "S".repeat(86) };
 const resolution = (orderNo?: string, signedAtMs = 1): SignedOrderResolution => ({ deviceKey: "D".repeat(43), idempotencyKey: KEY, ...(orderNo === undefined ? {} : { orderNo }), signedAtMs, signature: "S".repeat(86) });
 

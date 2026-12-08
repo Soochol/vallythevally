@@ -444,7 +444,7 @@ describe("엔진 길 계좌의 결과 모름 울타리", () => {
     asked.length = 0;
   };
   const openOnServer = (server: FakeLedgerServer, origin: "web" | "app" = "web") => {
-    server.open(KEY, PLACE_COMMAND, origin);
+    server.openUnknown(KEY, PLACE_COMMAND, origin);
     useUnresolvedStore.getState().applyLedger(server.snapshot(), server.nowMs);
   };
 

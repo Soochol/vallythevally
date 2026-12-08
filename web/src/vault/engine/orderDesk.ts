@@ -7,8 +7,8 @@ import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import type { VaultFailure } from "../protocol";
 import type { OrderAudit } from "./orderAudit";
-import { INTENT_TIMEOUT_MS, LEDGER_POLL_MS, RESEND_WAIT_MAX_MS, SEND_DEADLINE_MS } from "./orderBudget";
-import { accountRefOfTarget, engineSyncOf, OrderLedgerCache } from "./orderLedger";
+import { LEDGER_POLL_MS, RESEND_WAIT_MAX_MS, SEND_DEADLINE_MS } from "./orderBudget";
+import { accountRefOfTarget, answerDueMs, engineSyncOf, OrderLedgerCache, resultUnknown } from "./orderLedger";
 import { OrderReporter, type ReportEnd } from "./orderReporter";
 import type { OrderSwitchStorage } from "./orderSwitch";
 import { advanceView, ORDER_UNSENT_TEXT, type EngineView } from "./orderView";
@@ -95,6 +95,8 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private readRetry: unknown = null;
   private readonly ledger = new OrderLedgerCache();
   private readonly views = new Map<string, EngineView>();
+  private readonly engineHeld = new Set<string>();
+  private dueSync: unknown = null;
   private readonly flights = new Map<string, Flight<TPort>>();
   private readonly abandoned = new Set<string>();
   private readonly reporter: OrderReporter;
@@ -171,6 +173,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     this.running = false;
     this.switchOn = false;
     this.views.clear();
+    this.dropDueSync();
     if (this.readRetry !== null) this.deps.clearTimer(this.readRetry);
     this.readRetry = null;
     for (const flight of [...this.flights.values()]) {
@@ -248,8 +251,10 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       case "order_result":
         return this.settled(event.key, event.outcome);
       case "order_unresolved":
+        this.engineHeld.add(event.key);
         return this.setView(event.key, "probing");
       case "order_manual":
+        this.engineHeld.add(event.key);
         return this.setView(event.key, "manual");
       case "order_diagnostic":
         return sendDiagnosis(this.deps, { idempotencyKey: event.key, diagnostic: event.diagnostic });
@@ -283,9 +288,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
       this.flights.delete(key);
       return this.answerWaiters(flight, failure("order_switch_off"));
     }
-    const settling = this.reporter.settling(flight.accountRef);
-    if (settling !== null) await this.within(settling, INTENT_TIMEOUT_MS);
-    if (flight.aborted) return;
+    this.reporter.flush(flight.accountRef);
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditStart = this.deps.epochNow();
     const verdict = await this.deps.audit.intent({ order, origin: this.orderOrigin });
     if (flight.timing && this.deps.epochNow) flight.timing.tAuditEnd = this.deps.epochNow();
@@ -327,16 +330,6 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private refuseSend(flight: Flight<TPort>): false {
     flight.unsent = true;
     return false;
-  }
-
-  private within(work: Promise<void>, ms: number): Promise<void> {
-    return new Promise((resolve) => {
-      const timer = this.deps.setTimer(resolve, ms);
-      void work.then(() => {
-        this.deps.clearTimer(timer);
-        resolve();
-      });
-    });
   }
 
   private settled(key: string, outcome: GatewayOutcome): void {
@@ -385,6 +378,7 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
     }
     const open = new Set(snapshot.open.map((row) => row.idempotencyKey));
     for (const key of [...this.views.keys()]) if (!open.has(key) && !this.flights.has(key)) this.views.delete(key);
+    for (const key of [...this.engineHeld]) if (!open.has(key) && !this.flights.has(key)) this.engineHeld.delete(key);
     this.deps.broadcast({ type: "order_ledger", ledger: snapshot });
     this.syncEngine(announce);
     return true;
@@ -393,8 +387,25 @@ export class OrderDesk<TPort extends OrderTarget = OrderTarget> {
   private syncEngine(announce: boolean): void {
     const snapshot = this.ledger.snapshot;
     if (!this.running || snapshot === null) return;
-    const sync = engineSyncOf(snapshot, (key) => this.flights.has(key) || this.abandoned.has(key) || this.reporter.settles(key), this.orderOrigin);
+    const now = this.deps.now();
+    const inProgress = new Map(snapshot.open.filter((row) => !resultUnknown(row, now) && !this.engineHeld.has(row.idempotencyKey)).map((row) => [row.idempotencyKey, row]));
+    const sync = engineSyncOf(snapshot, (key) => inProgress.has(key) || this.flights.has(key) || this.abandoned.has(key) || this.reporter.settles(key), this.orderOrigin);
+    this.syncWhenDue([...inProgress.values()].filter((row) => row.origin === this.orderOrigin), now);
     this.deps.send(announce ? { type: "sync_orders", orders: sync.orders, claimed: sync.claimed, announce } : { type: "sync_orders", orders: sync.orders, claimed: sync.claimed });
+  }
+
+  private syncWhenDue(rows: readonly OrderLedgerSnapshot["open"][number][], now: number): void {
+    this.dropDueSync();
+    if (rows.length === 0) return;
+    this.dueSync = this.deps.setTimer(() => {
+      this.dueSync = null;
+      this.syncEngine(false);
+    }, Math.max(0, Math.min(...rows.map(answerDueMs)) - now));
+  }
+
+  private dropDueSync(): void {
+    if (this.dueSync !== null) this.deps.clearTimer(this.dueSync);
+    this.dueSync = null;
   }
 
   private readLedger(): Promise<void> {

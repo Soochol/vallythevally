@@ -1,5 +1,5 @@
 use super::PgStore;
-use super::order_intents::{NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, Settlement, command_text, needs_fence, push_claimed, result_text, window_start};
+use super::order_intents::{NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, Settlement, answer_overdue_before, command_text, needs_fence, push_claimed, result_text, window_start};
 use super::postgres::append_audit_in;
 use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
@@ -21,9 +21,12 @@ const LAPSE: &str = "UPDATE order_intents SET lapsed = TRUE WHERE account_id = $
 const MARK_SEND_STARTED: &str = "UPDATE order_intents SET send_started_at_ms = $3
     WHERE account_id = $1 AND idempotency_key = $2 AND result IS NULL AND NOT lapsed AND at_ms >= $4 AND send_started_at_ms IS NULL";
 
+const MARK_UNKNOWN_REPORTED: &str = "UPDATE order_intents SET unknown_reported = TRUE
+    WHERE account_id = $1 AND idempotency_key = $2 AND result IS NULL AND kind = 'place' AND NOT lapsed AND NOT unknown_reported";
+
 const OPEN_FOR_SEND: &str = "SELECT result IS NULL AND NOT lapsed AND at_ms >= $3 FROM order_intents WHERE account_id = $1 AND idempotency_key = $2";
 
-const LEDGER: &str = "SELECT a.order_version, i.origin, i.idempotency_key, i.command, i.at_ms, i.result, i.settled_at_ms, i.send_started_at_ms
+const LEDGER: &str = "SELECT a.order_version, i.origin, i.idempotency_key, i.command, i.at_ms, i.result, i.settled_at_ms, i.send_started_at_ms, i.unknown_reported
     FROM accounts a
     LEFT JOIN order_intents i ON i.account_id = a.id
         AND ((i.result IS NULL AND i.kind = 'place' AND NOT i.lapsed) OR (i.result IS NOT NULL AND (i.settled_at_ms >= $2 OR i.idempotency_key = ANY($3))))
@@ -88,6 +91,7 @@ async fn ledger_in(executor: impl sqlx::PgExecutor<'_>, owner: &[u8], asked: &[&
             command: serde_json::from_str(&command).map_err(|error| decode_error(format!("주문 명령을 읽을 수 없다: {error}")))?,
             at_ms,
             send_started: row.try_get::<Option<i64>, _>("send_started_at_ms")?.is_some(),
+            unknown_reported: row.try_get("unknown_reported")?,
         });
     }
     settled.sort_by(|(a_at, a_key, _), (b_at, b_key, _)| (a_at, a_key).cmp(&(b_at, b_key)));
@@ -110,11 +114,21 @@ async fn settle_row_in(connection: &mut sqlx::PgConnection, owner: &[u8], key: &
     Ok(())
 }
 
+async fn mark_unknown_reported_in(connection: &mut sqlx::PgConnection, owner: &[u8], key: &IdempotencyKey) -> Result<(), sqlx::Error> {
+    let marked = sqlx::query(MARK_UNKNOWN_REPORTED).bind(owner).bind(key.as_str()).execute(&mut *connection).await?;
+    if marked.rows_affected() == 1 {
+        sqlx::query(BUMP_VERSION).bind(owner).execute(&mut *connection).await?;
+    }
+    Ok(())
+}
+
 async fn settle_in(connection: &mut sqlx::PgConnection, owner: &[u8], key: &IdempotencyKey, result: &OrderAuditResult, at_ms: i64) -> Result<Option<Settlement>, sqlx::Error> {
     let Some((kind, settled)) = locked_row_in(connection, owner, key).await? else { return Ok(None) };
     let settlement = Settlement::of(kind, settled.as_ref(), result);
     if settlement.writes() {
         settle_row_in(connection, owner, key, result, at_ms).await?;
+    } else if settlement == Settlement::StayOpen {
+        mark_unknown_reported_in(connection, owner, key).await?;
     }
     Ok(Some(settlement))
 }
@@ -135,11 +149,12 @@ impl PgStore {
         let broker = i16::from(target.broker.wire());
         if needs_fence(OrderIntentKind::of(&intent.command)) {
             let blocked: Option<i32> = sqlx::query_scalar(
-                "SELECT 1 FROM order_intents WHERE account_id = $1 AND broker = $2 AND broker_account = $3 AND result IS NULL AND kind = 'place' AND NOT lapsed LIMIT 1",
+                "SELECT 1 FROM order_intents WHERE account_id = $1 AND broker = $2 AND broker_account = $3 AND result IS NULL AND kind = 'place' AND NOT lapsed AND (unknown_reported OR at_ms <= $4) LIMIT 1",
             )
                 .bind(owner)
                 .bind(broker)
                 .bind(target.broker_account.as_str())
+                .bind(answer_overdue_before(at_ms))
                 .fetch_optional(&mut *transaction)
                 .await?;
             if blocked.is_some() {

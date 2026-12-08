@@ -58,6 +58,8 @@ const bandOf = (page: Page) => page.getByTestId("order-status").filter({ hasText
 
 test.beforeEach(({ kiwoom }) => answering(kiwoom, () => undefined));
 
+const LEFT_OVER_MS = 25_000;
+
 test("주문 응답이 끊기면 확인 중 줄과 울타리 띠가 뜨고, 대조에서 주문번호가 나오면 저절로 주문됨이 되며 다시 보내지 않는다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {
   void orderGateway;
   void owners;
@@ -157,7 +159,7 @@ test("울타리 중에도 같은 계좌의 취소는 증권사로 나가고 새 
 test("불변식 d: 서버 장부에만 열려 있는 보냄 시작 표시가 있는 주문도 다시 열면 줄이 생기고 엔진 대조로 확정된다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
   void orderGateway;
   void owners;
-  audits.open("order-key-0000000777", { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never, "web", Date.now(), true);
+  audits.open("order-key-0000000777", { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never, "web", Date.now() - LEFT_OVER_MS, true);
   answering(kiwoom, (request) => (request.apiId === "ka10075" ? "reset" : undefined));
   await ready(page, scenario, context, kiwoom);
   await expect(rows(page)).toHaveCount(1);
@@ -173,7 +175,7 @@ test("불변식 d: 서버 장부에만 열려 있는 보냄 시작 표시가 있
 test("Q251 보냄 시작 표시가 없는 서버 장부의 주문은 같은 종목·수량·가격의 미체결이 있어도 번호를 붙이지 않고 수동 확인으로 둔다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
   void orderGateway;
   void owners;
-  audits.open("order-key-0000000778", { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never);
+  audits.open("order-key-0000000778", { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never, "web", Date.now() - LEFT_OVER_MS);
   answering(kiwoom, (request) => (request.apiId === "ka10075" ? { body: rowsNow("0000556") } : undefined));
   await ready(page, scenario, context, kiwoom);
   await expect(rows(page)).toHaveCount(1);
@@ -204,7 +206,7 @@ test("F70·Q2 다른 기기의 열린 Place는 409 응답 스냅샷만으로 줄
   void owners;
   const otherKey = "order-key-other-device-01";
   await ready(page, scenario, context, kiwoom);
-  audits.open(otherKey, { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never, "app");
+  audits.open(otherKey, { type: "place", target: { broker: "kiwoom", brokerAccount: ACCOUNT }, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: BASE }, quantity: 10 } as never, "app", Date.now() - LEFT_OVER_MS);
   const workerReads = () => audits.of("ledger").filter((call) => call.origin === VAULT_ORIGIN).length;
   const readsBefore = workerReads();
 
@@ -234,6 +236,20 @@ test("F70·Q2 다른 기기의 열린 Place는 409 응답 스냅샷만으로 줄
 
   await cellAt(page, "buy", BASE).dblclick();
   await expect.poll(() => count(kiwoom, "kt10000")).toBe(1);
+});
+
+test("앞 주문의 결과 기록이 끝나지 않은 진행 중에는 같은 계좌의 다음 새 주문이 바로 증권사로 나가고 띠가 없다", async ({ page, context, scenario, kiwoom, orderGateway, owners, audits }) => {
+  void orderGateway;
+  void owners;
+  await ready(page, scenario, context, kiwoom);
+  audits.overrides.result = { status: 503 };
+  await cellAt(page, "buy", BASE).dblclick();
+  await expect.poll(() => count(kiwoom, "kt10000")).toBe(1);
+  await expect(page.getByTestId("order-status")).toContainText("접수");
+  await cellAt(page, "buy", BASE - 100).dblclick();
+  await expect.poll(() => count(kiwoom, "kt10000")).toBe(2);
+  expect([...audits.rows.values()].map((row) => row.result)).toEqual([null, null]);
+  await expect(bandOf(page)).toHaveCount(0);
 });
 
 test("취소 결과 모름은 미해결 목록에 넣지 않고 안내 뒤 새 주문이 통과한다", async ({ page, context, scenario, kiwoom, orderGateway, owners }) => {

@@ -10,7 +10,7 @@ use contract::feed::*;
 use contract::gateway::*;
 use contract::heatmap_catalog::*;
 use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubStatus, OpsQueryLanes, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, Role};
-use contract::orders_user::{OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpen, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
+use contract::orders_user::{order_answer_limit_module, OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpen, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
 use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerBeat, KeyOwnerBeatReply, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerState, KeyOwnerView};
 use contract::device::DeviceKeyBinding;
 use contract::secret::SecretText;
@@ -278,6 +278,17 @@ fn the_order_no_limit_module_matches_the_committed_file() {
     }
     let head = git(&["show", "HEAD:web/src/api/generated/orderNoLimit.ts"]);
     assert_eq!(text, head, "orderNoLimit.ts가 커밋된 것과 다릅니다. cargo test로 다시 만들고 함께 커밋하세요");
+}
+
+#[test]
+fn the_order_answer_limit_module_matches_the_committed_file() {
+    let text = order_answer_limit_module();
+    let path = repo_root().join("web/src/api/generated/orderAnswerLimit.ts");
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(text.as_str()) {
+        std::fs::write(&path, &text).expect("orderAnswerLimit.ts를 쓸 수 없습니다");
+    }
+    let head = git(&["show", "HEAD:web/src/api/generated/orderAnswerLimit.ts"]);
+    assert_eq!(text, head, "orderAnswerLimit.ts가 커밋된 것과 다릅니다. cargo test로 다시 만들고 함께 커밋하세요");
 }
 
 #[test]

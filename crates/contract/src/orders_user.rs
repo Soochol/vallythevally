@@ -5,6 +5,11 @@ use crate::audit::{OrderAuditOrigin, OrderAuditResult};
 use crate::gateway::{IdempotencyKey, OrderCommand, OrderNo, SignedOrder, SignedOrderResolution};
 
 pub const ORDER_LEDGER_RESULT_KEYS_MAX: usize = 32;
+pub const ORDER_ANSWER_LATEST_MS: i64 = 22_150;
+
+pub fn order_answer_limit_module() -> String {
+    format!("export const ORDER_ANSWER_LATEST_MS = {ORDER_ANSWER_LATEST_MS};\n")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -51,6 +56,8 @@ pub struct OrderIntentOpen {
     pub at_ms: i64,
     #[serde(default)]
     pub send_started: bool,
+    #[serde(default)]
+    pub unknown_reported: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -141,7 +148,7 @@ mod tests {
 
     #[test]
     fn an_open_row_from_a_server_without_the_send_start_mark_reads_as_unmarked() {
-        let mut row = serde_json::to_value(OrderIntentOpen { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-0000000001"), command: place(), at_ms: 5, send_started: true }).unwrap();
+        let mut row = serde_json::to_value(OrderIntentOpen { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-0000000001"), command: place(), at_ms: 5, send_started: true, unknown_reported: false }).unwrap();
         row.as_object_mut().unwrap().remove("sendStarted");
         assert!(!serde_json::from_value::<OrderIntentOpen>(row).unwrap().send_started);
     }

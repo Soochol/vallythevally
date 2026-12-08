@@ -533,7 +533,7 @@ fn open_intent(key: &str, origin: OrderAuditOrigin) -> OrderIntentOpen {
         price: OrderPrice::Limit { price: 71_000 },
         quantity: 3,
     };
-    OrderIntentOpen { origin, idempotency_key: IdempotencyKey::parse(key).unwrap(), command, at_ms: 0, send_started: false }
+    OrderIntentOpen { origin, idempotency_key: IdempotencyKey::parse(key).unwrap(), command, at_ms: 0, send_started: false, unknown_reported: false }
 }
 
 #[tokio::test]
