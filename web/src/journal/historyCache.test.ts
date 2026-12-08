@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { TradingExecution } from "../api/generated/TradingExecution";
-import type { ExecutionHistory } from "../api/trading";
+import type { BrokerExecutionHistory } from "../api/trading";
 import { useAccountStore } from "../stores/account";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 import {
@@ -12,7 +12,8 @@ import {
   wireHistoryCacheLifecycle,
 } from "./historyCache";
 import { clearOpaqueAccountRefCache, opaqueAccountRef } from "./opaqueAccount";
-import { contiguousUncachedRanges, fetchPublicExecutionHistoryWith } from "./publicHistory";
+import { contiguousUncachedRanges } from "./historyPlan";
+import { fetchPublicExecutionHistoryWith } from "./publicHistory";
 
 const SAMPLE_FILL: TradingExecution = {
   orderNo: "B1",
@@ -127,7 +128,7 @@ describe("historyCache rules", () => {
 describe("fetchPublicExecutionHistoryWith", () => {
   test("serves cached confirmed day with 0 runtime calls and fetches today fresh", async () => {
     const store = createMemoryHistoryStore();
-    const fetchFromRuntime = vi.fn(async (accountRef: string, [from, to]: readonly [string, string]): Promise<ExecutionHistory> => ({
+    const fetchFromRuntime = vi.fn(async (accountRef: string, [from, to]: readonly [string, string]): Promise<BrokerExecutionHistory> => ({
       history: { accountRef, today: "2026-11-09", from, to, days: [{ day: from, executions: [SAMPLE_FILL] }], pendingDays: 0 },
       past: { kind: "full" },
     }));
@@ -158,17 +159,16 @@ describe("fetchPublicExecutionHistoryWith", () => {
     const asked: string[] = [];
     return {
       asked,
-      fetchFromRuntime: async (accountRef: string, [from, to]: readonly [string, string]): Promise<ExecutionHistory> => {
+      fetchFromRuntime: async (accountRef: string, [from, to]: readonly [string, string]): Promise<BrokerExecutionHistory> => {
         asked.push(from === to ? from : `${from}..${to}`);
         const refused = limit !== undefined && from < limit;
         return {
           history: { accountRef, today: "2026-11-09", from, to, days: [], pendingDays: 0 },
-          past: refused ? { kind: "cut", before: accountRef.startsWith("kis:") ? limit : nextDay(to) } : { kind: "full" },
+          past: !refused ? { kind: "full" } : accountRef.startsWith("kis:") ? { kind: "served_from", day: limit } : { kind: "refused_day", day: to },
         };
       },
     };
   };
-  const nextDay = (day: string) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
   const pagedDeps = (store: ReturnType<typeof createMemoryHistoryStore>, runtime: ReturnType<typeof servingRuntime>) => ({
     fetchFromRuntime: runtime.fetchFromRuntime,
     defaultAccountRef: async () => KIWOOM_ACCOUNT,
@@ -290,7 +290,7 @@ describe("fetchPublicExecutionHistoryWith", () => {
     const store = createMemoryHistoryStore();
     const putBatchSpy = vi.spyOn(store, "putConfirmedBatch");
     const calls: (readonly [string, string])[] = [];
-    const fetchFromRuntime = vi.fn(async (accountRef: string, range: readonly [string, string]): Promise<ExecutionHistory> => {
+    const fetchFromRuntime = vi.fn(async (accountRef: string, range: readonly [string, string]): Promise<BrokerExecutionHistory> => {
       calls.push(range);
       const days = range[0] === "2026-11-10" ? [{ day: "2026-11-10", executions: [SAMPLE_FILL] }] : [];
       return { history: { accountRef, today: "2026-11-10", from: range[0], to: range[1], days, pendingDays: 0 }, past: { kind: "full" } };

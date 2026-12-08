@@ -25,7 +25,7 @@ use crate::call::{HttpCall, HttpHeader, HttpResult, Output};
 use crate::command::AccountQuery;
 use crate::event::EngineEvent;
 
-use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history};
+use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history, served_from};
 use super::key::{AccountPhase, KeyPhase};
 use super::lifecycle::Rejection;
 use super::origin::Sharers;
@@ -154,7 +154,7 @@ impl Engine {
                         };
                         let oldest = kis_oldest_served(now_ms);
                         if span.to < oldest {
-                            let outcome = GatewayOutcome::Ok { reply: fills_reply(Vec::new(), Some(oldest)) };
+                            let outcome = GatewayOutcome::Ok { reply: fills_reply(Vec::new(), Some(served_from(oldest))) };
                             return out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome }));
                         }
                         (KisTradingApiId::DailyFills, KisReadKind::Fills { from: span.from.max(oldest).yyyymmdd(), to: span.to.yyyymmdd() })

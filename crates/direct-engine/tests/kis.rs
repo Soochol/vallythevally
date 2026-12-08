@@ -2,7 +2,7 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, BrokerSessionState, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, UnservedPast};
 use contract::secret::SecretText;
 use direct_engine::call::{FailStage, HttpMethod};
 use direct_engine::event::BlockView;
@@ -648,13 +648,13 @@ fn a_kis_history_query_reads_the_range_in_one_chain_within_the_lookback() {
     assert!(call.path.contains("INQR_STRT_DT=20260821") && call.path.contains("INQR_END_DT=20261113"), "{}", call.path);
     let done = rig.reply(call.id, answer(r#"{"rt_cd":"0","msg_cd":"MCA00000","output1":[{"ord_dt":"20261113","odno":"0000501","pdno":"005930","sll_buy_dvsn_cd":"02","tot_ccld_qty":"2","avg_prvs":"70000","ord_tmd":"091005","excg_id_dvsn_Cd":"KRX"},{"ord_dt":"20261110","odno":"0000502","pdno":"005930","sll_buy_dvsn_cd":"01","tot_ccld_qty":"1","avg_prvs":"71000","ord_tmd":"101005","excg_id_dvsn_Cd":"KRX"}]}"#));
     match &query_result(&done, 1)[..] {
-        [GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved_before } }] => {
+        [GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved } }] => {
             assert_eq!(days.iter().map(|day| day.day.as_str()).collect::<Vec<_>>(), ["20261110", "20261113"]);
-            assert_eq!(unserved_before.as_deref(), Some("20260821"));
+            assert_eq!(unserved, &Some(UnservedPast::ServedFrom { day: "20260821".to_owned() }));
         }
         other => panic!("{other:?}"),
     }
     let older = rig.command(kis_history(2, "20260101", "20260131"));
     assert!(calls(&older).is_empty());
-    assert_eq!(query_result(&older, 2), vec![GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days: Vec::new(), unserved_before: Some("20260821".to_owned()) } }]);
+    assert_eq!(query_result(&older, 2), vec![GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days: Vec::new(), unserved: Some(UnservedPast::ServedFrom { day: "20260821".to_owned() }) } }]);
 }
