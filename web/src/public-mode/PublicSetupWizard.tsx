@@ -624,6 +624,7 @@ function PublicVaultWizard({
             ref={frame}
             title="증권사 키 금고"
             src={vault.url}
+            allow="clipboard-read"
             referrerPolicy="no-referrer"
             className="h-96 w-full rounded-s border border-line bg-surface"
           />

@@ -12,6 +12,7 @@ import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker
 import { HTS_ID_MAX, type StoredKey, validAccountNo, validHtsId, VaultStore } from "./store";
 import { openKeys, passwordProblem, sealKeys, suggestPassphrase } from "./sync";
 
+const PASTE_BLOCKED_NOTICE = "붙여넣기가 막혀 있습니다. 칸을 누르고 Ctrl+V(⌘V)로 붙여 넣으세요.";
 const LABEL_MAX = 20;
 const MAX_KEYS = 10;
 
@@ -345,8 +346,13 @@ export class Vault {
     this.reply({ type: "changed", reason: "key_removed", status: this.status() });
   }
 
-  private renderShapeHint(container: HTMLElement, issue: KeyShapeIssue | null, trimmed: boolean, applySuggested: (value: string) => void): void {
+  private renderShapeHint(container: HTMLElement, issue: KeyShapeIssue | null, trimmed: boolean, pasteBlocked: boolean, applySuggested: (value: string) => void): void {
     const nodes: Node[] = [];
+    if (pasteBlocked) {
+      const blocked = element("span", { className: "vault-shape-hint", role: "alert" }, PASTE_BLOCKED_NOTICE);
+      blocked.dataset.severity = "warning";
+      nodes.push(blocked);
+    }
     if (trimmed) {
       const hint = element("span", { className: "vault-shape-hint" }, KEY_TRIMMED_NOTICE);
       hint.dataset.severity = "info";
@@ -382,15 +388,16 @@ export class Vault {
     const appSecretHint = element("div", { className: "vault-hint-row" });
     let appKeyTrimmed = false;
     let appSecretTrimmed = false;
+    let blockedPaste: HTMLInputElement | null = null;
 
     const updateHints = () => {
       const shape = checkKeyPairShape(appKey.value, appSecret.value);
-      this.renderShapeHint(appKeyHint, shape.appKey, appKeyTrimmed, (value) => {
+      this.renderShapeHint(appKeyHint, shape.appKey, appKeyTrimmed, blockedPaste === appKey, (value) => {
         appKey.value = value;
         appKeyTrimmed = false;
         updateHints();
       });
-      this.renderShapeHint(appSecretHint, shape.appSecret, appSecretTrimmed, (value) => {
+      this.renderShapeHint(appSecretHint, shape.appSecret, appSecretTrimmed, blockedPaste === appSecret, (value) => {
         appSecret.value = value;
         appSecretTrimmed = false;
         updateHints();
@@ -398,19 +405,26 @@ export class Vault {
     };
 
     const pasteInto = (input: HTMLInputElement, setTrimmed: (flag: boolean) => void) => {
-      void navigator.clipboard.readText().then(
+      const reading = navigator.clipboard?.readText() ?? Promise.reject(new Error("clipboard unavailable"));
+      void reading.then(
         (raw) => {
           const result = trimKeyInput(raw);
           input.value = result.value;
           setTrimmed(result.trimmed);
+          blockedPaste = null;
           updateHints();
         },
-        () => input.focus(),
+        () => {
+          blockedPaste = input;
+          updateHints();
+          input.focus();
+        },
       );
     };
 
     appKey.addEventListener("input", () => {
       appKeyTrimmed = false;
+      blockedPaste = null;
       updateHints();
     });
     appKey.addEventListener("blur", () => {
@@ -423,6 +437,7 @@ export class Vault {
     });
     appSecret.addEventListener("input", () => {
       appSecretTrimmed = false;
+      blockedPaste = null;
       updateHints();
     });
     appSecret.addEventListener("blur", () => {
@@ -488,6 +503,7 @@ export class Vault {
       appKey.value = "";
       appKeyTrimmed = false;
       appSecretTrimmed = false;
+      blockedPaste = null;
       updateHints();
       void this.add(key).then(() => form.reset());
     });

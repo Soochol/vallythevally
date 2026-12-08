@@ -202,6 +202,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
           ref={frame}
           title="증권사 키 금고"
           src={frameSrc}
+          allow="clipboard-read"
           referrerPolicy="no-referrer"
           tabIndex={frameExpanded ? undefined : -1}
           className={`${expandedHeight} w-full rounded-m border border-line bg-surface`}
