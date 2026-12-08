@@ -76,7 +76,6 @@ const BROKER_SELECTION_AND_KEY_SETUP_ALLOWLIST: Readonly<Record<string, string>>
 const NON_COPY_TEXT_HELPER_ALLOWLIST: Readonly<Record<string, string>> = {
   "/src/features/backtest-page/codeText.ts": "python_strategy_source_helper",
   "/src/features/backtest-page/failureText.ts": "rate_limit_retry_formatter",
-  "/src/features/relay-limits/useRelayDownText.ts": "react_hook_wrapping_relay_copy",
 };
 
 const ALL_BROKERS: readonly Broker[] = ["kiwoom", "kis"];
@@ -241,7 +240,6 @@ describe("공개 화면 문구 전체 검사", () => {
           relayLimitsCopy.NOT_REALTIME_TEXT,
           relayLimitsCopy.COMBINED_BOOK_ONLY_TEXT,
           relayLimitsCopy.RELAY_DOWN_TEXT,
-          relayLimitsCopy.RELAY_OFF_HOURS_TEXT,
           relayLimitsCopy.notRealtimeLine("not_collected"),
           relayLimitsCopy.notRealtimeLine("over_quota"),
         ],

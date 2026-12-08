@@ -120,6 +120,8 @@ test("10호가창과 호가주문창은 하단 상태바에서 실시간 끊김�
 });
 
 test("10호가창·호가주문창·체결창·거래원창은 connection_limit 사유를 표시하고 일반 끊김 전환·복구 시 갱신한다", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.setSystemTime(Date.parse("2026-11-09T10:00:00+09:00"));
   setupOrderEnv();
   const subscribers = new Map<string, { readonly kind: "book" | "trades" | "brokers"; readonly deliver: (event: FeedEvent) => void }>();
   marketSocket.routeFeeds({

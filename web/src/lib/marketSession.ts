@@ -15,10 +15,11 @@ export const SESSION_LABEL: Readonly<Record<MarketSession, string>> = {
 
 const clockSec = (hour: number, minute: number): number => hour * 3600 + minute * 60;
 
+export const FIRST_SESSION_SECOND = clockSec(8, 0);
 export const REGULAR_OPEN_SECOND = clockSec(9, 0);
 
 const SESSION_STARTS: readonly (readonly [number, MarketSession])[] = [
-  [clockSec(8, 0), "preMarket"],
+  [FIRST_SESSION_SECOND, "preMarket"],
   [clockSec(8, 50), "openingAuction"],
   [REGULAR_OPEN_SECOND, "regular"],
   [clockSec(15, 20), "closingAuction"],
@@ -36,7 +37,7 @@ export function secondOfKstDay(unixSeconds: UnixSeconds): number {
 
 export function isTradingHoursKst(unixSeconds: UnixSeconds): boolean {
   const second = secondOfKstDay(unixSeconds);
-  return second >= clockSec(8, 0) && second < clockSec(20, 0);
+  return second >= FIRST_SESSION_SECOND && second < clockSec(20, 0);
 }
 
 function isMarketOpenForDay(unixSeconds: UnixSeconds, closedToday?: boolean): boolean {
