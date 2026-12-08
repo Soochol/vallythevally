@@ -243,7 +243,78 @@ export function extractPeriodSettings(settings: ChartSettings): PeriodChartSetti
   return periodSettings;
 }
 
-export const DEFAULT_PERIOD_CHART_SETTINGS: PeriodChartSettings = extractPeriodSettings(SAVED_CHART_BASE_SETTINGS);
+const DEFAULT_MA_ID = {
+  5: "01900000-0000-7000-8000-00000000a002",
+  10: "01900000-0000-7000-8000-00000000a006",
+  20: "01900000-0000-7000-8000-00000000a003",
+  60: "01900000-0000-7000-8000-00000000a004",
+  120: "01900000-0000-7000-8000-00000000a005",
+} as const;
+
+function defaultMaLine(period: keyof typeof DEFAULT_MA_ID, color: IndicatorColor, width: LineWidth = 1): IndicatorConfig {
+  return { id: DEFAULT_MA_ID[period], spec: { kind: "ma", method: "sma", period }, panel: "price", visible: true, style: { colors: [color], width } };
+}
+
+function defaultVolume(style: Omit<IndicatorConfig["style"], "colors" | "width">): IndicatorConfig {
+  return { id: DEFAULT_VOLUME_ID, spec: { kind: "volume", maPeriod: null }, panel: DEFAULT_VOLUME_PANEL, visible: true, style: { colors: ["ind-1"], width: 1, ...style } };
+}
+
+const DEFAULT_PERIOD_VIEW: Omit<PeriodChartSettings, "indicators" | "panels"> = {
+  style: "candle",
+  scale: "normal",
+  visibleBars: null,
+  showExtremes: true,
+  showLegend: true,
+  extremeBasis: "extreme",
+  showDaySeparators: true,
+  showHorzGrid: true,
+  showVertGrid: true,
+  regularHoursOnly: false,
+  candlesOnTop: false,
+  scalePriceOnly: true,
+};
+
+const DEFAULT_MINUTE_SETTINGS: PeriodChartSettings = {
+  ...DEFAULT_PERIOD_VIEW,
+  indicators: [
+    defaultVolume({ barOpacity: 0.85 }),
+    defaultMaLine(5, "ind-5"),
+    defaultMaLine(20, "ind-4"),
+    defaultMaLine(60, "ind-11"),
+    defaultMaLine(120, "ind-8", 3),
+  ],
+  panels: [{ id: DEFAULT_VOLUME_PANEL, stretch: 0.5514765246463142 }],
+};
+
+const DEFAULT_DAILY_SETTINGS: PeriodChartSettings = {
+  ...DEFAULT_PERIOD_VIEW,
+  indicators: [
+    defaultVolume({ barOpacity: 0.7, overlayHeight: 0.2 }),
+    defaultMaLine(5, "ind-10"),
+    defaultMaLine(10, "ind-12"),
+    defaultMaLine(20, "ind-4"),
+    defaultMaLine(60, "ind-11"),
+    defaultMaLine(120, "ind-8", 3),
+  ],
+  panels: [{ id: DEFAULT_VOLUME_PANEL, stretch: DEFAULT_PANEL_STRETCH }],
+};
+
+export const CODE_DEFAULT_PERIOD_SETTINGS: Readonly<Record<PeriodProfile, PeriodChartSettings>> = {
+  minute: DEFAULT_MINUTE_SETTINGS,
+  D: DEFAULT_DAILY_SETTINGS,
+  W: DEFAULT_DAILY_SETTINGS,
+  M: DEFAULT_DAILY_SETTINGS,
+  Q: DEFAULT_DAILY_SETTINGS,
+  Y: DEFAULT_DAILY_SETTINGS,
+};
+
+export function defaultPeriodSettings(profile: PeriodProfile, templates: PeriodSettingsMap = {}): PeriodChartSettings {
+  return templates[profile] ?? CODE_DEFAULT_PERIOD_SETTINGS[profile];
+}
+
+export function defaultChartSettings(period: Period, templates: PeriodSettingsMap = {}): ChartSettings {
+  return applyPeriodSettings(SAVED_CHART_BASE_SETTINGS, defaultPeriodSettings(periodProfileOf(period), templates));
+}
 
 export function mergePeriodSettings(
   target: PeriodChartSettings,
@@ -469,7 +540,7 @@ export function parseChartSettingsBundle(raw: unknown, period: Period): { chartS
   const chartSettings = readChartSettings(raw);
   if (!chartSettings) {
     console.warn("chartSettings 모양이 틀려 기본 설정으로 엽니다", raw);
-    return { chartSettings: SAVED_CHART_BASE_SETTINGS };
+    return { chartSettings: defaultChartSettings(period) };
   }
   if (!isRecord(raw) || raw.byPeriod === undefined) return { chartSettings };
   if (!isRecord(raw.byPeriod)) {

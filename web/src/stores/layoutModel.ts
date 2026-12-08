@@ -23,10 +23,10 @@ import type { WatchView } from "../api/generated/WatchView";
 import {
   applyPeriodSettings,
   type ChartSettings,
-  SAVED_CHART_BASE_SETTINGS,
-  DEFAULT_PERIOD_CHART_SETTINGS,
+  CODE_DEFAULT_PERIOD_SETTINGS,
+  defaultChartSettings,
+  defaultPeriodSettings,
   extractPeriodSettings,
-  PERIOD_PROFILES,
   type PeriodApplyScope,
   type PeriodChartSettings,
   type PeriodProfile,
@@ -177,7 +177,7 @@ export const DEFAULT_LAYOUT: EditableLayout = {
   name: "기본",
   sync: { crosshair: true, scroll: true, crosshairScope: "all" },
   windows: [
-    { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
+    { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: defaultChartSettings("D") },
     { id: windowId("watchlist"), link: "a", kind: "watchlist" },
     { id: windowId("screener"), link: "a", kind: "screener" },
   ],
@@ -189,19 +189,8 @@ export function withSettingsByPeriod(cell: ChartWindowState, nextMap: PeriodSett
   return Object.keys(nextMap).length > 0 ? { ...rest, settingsByPeriod: nextMap } : rest;
 }
 
-export function cloneOtherSlots(
-  source: PeriodSettingsMap | undefined,
-  activeProfile: PeriodProfile,
-  templates: PeriodSettingsMap,
-): PeriodSettingsMap | undefined {
-  if (!source) return undefined;
-  const next: PeriodSettingsMap = {};
-  for (const key of PERIOD_PROFILES) {
-    const value = source[key];
-    if (key === activeProfile || value === undefined || templates[key] !== undefined) continue;
-    next[key] = structuredClone(value);
-  }
-  return Object.keys(next).length > 0 ? next : undefined;
+export function withDefaultChartSettings(windows: readonly WindowState[], templates: PeriodSettingsMap): WindowState[] {
+  return windows.map((w) => (w.kind === "chart" ? { ...w, chartSettings: defaultChartSettings(w.period, templates) } : w));
 }
 
 export function switchCellPeriod(cell: ChartWindowState, period: Period, templates: PeriodSettingsMap): ChartWindowState {
@@ -212,9 +201,9 @@ export function switchCellPeriod(cell: ChartWindowState, period: Period, templat
   const prevCurrent = extractPeriodSettings(cell.chartSettings);
   const prevTemplate = templates[prevProfile];
   const nextMap: PeriodSettingsMap = { ...cell.settingsByPeriod };
-  const nextTarget = nextMap[nextProfile] ?? templates[nextProfile] ?? DEFAULT_PERIOD_CHART_SETTINGS;
+  const nextTarget = nextMap[nextProfile] ?? defaultPeriodSettings(nextProfile, templates);
   delete nextMap[nextProfile];
-  const keepPrev = !samePeriodSettings(prevCurrent, DEFAULT_PERIOD_CHART_SETTINGS)
+  const keepPrev = !samePeriodSettings(prevCurrent, CODE_DEFAULT_PERIOD_SETTINGS[prevProfile])
     || (prevTemplate !== undefined && !samePeriodSettings(prevCurrent, prevTemplate));
   if (keepPrev) {
     nextMap[prevProfile] = prevCurrent;

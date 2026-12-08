@@ -11,7 +11,9 @@ import {
   clampVisibleBars,
   SAVED_CHART_BASE_SETTINGS,
   DEFAULT_ICHIMOKU_STYLE,
-  DEFAULT_PERIOD_CHART_SETTINGS,
+  CODE_DEFAULT_PERIOD_SETTINGS,
+  defaultChartSettings,
+  defaultPeriodSettings,
   extractPeriodSettings,
   ichimokuStyleOf,
   MAX_INDICATORS_PER_PANEL,
@@ -192,18 +194,38 @@ test("새 차트에는 거래량(MA 20) 패널과 가격 패널 이동평균선 
     },
   ]);
   expect(SAVED_CHART_BASE_SETTINGS.panels).toEqual([{ id: "01900000-0000-7000-8000-00000000b001", stretch: 0.25 }]);
-  expect(DEFAULT_PERIOD_CHART_SETTINGS).toEqual(extractPeriodSettings(SAVED_CHART_BASE_SETTINGS));
 });
 
-test("분·일·주·월·분기·연봉 모두 기본 지표 프로필을 공유하고 이미 저장된 v2 설정은 덮어쓰지 않는다", () => {
-  for (const period of ["1m", "3m", "5m", "15m", "D", "W", "M", "Q", "Y"] as const) {
-    expect(PERIOD_PROFILES).toContain(periodProfileOf(period));
-    const applied = applyPeriodSettings({ ...SAVED_CHART_BASE_SETTINGS, compare: ["000660"], showOhlcChange: true }, DEFAULT_PERIOD_CHART_SETTINGS);
-    expect(applied.indicators).toEqual(SAVED_CHART_BASE_SETTINGS.indicators);
-    expect(applied.panels).toEqual(SAVED_CHART_BASE_SETTINGS.panels);
-    expect(applied.compare).toEqual(["000660"]);
-    expect(applied.showOhlcChange).toBe(true);
+const lines = (profile: "minute" | "D") => CODE_DEFAULT_PERIOD_SETTINGS[profile].indicators.map((item) =>
+  [item.spec.kind, item.spec.kind === "ma" ? item.spec.period : null, item.style.colors[0], item.style.width]);
+
+test("코드 기본값은 분봉과 일봉이 다르고 주·월·분기·연봉은 일봉과 같다", () => {
+  expect(lines("minute")).toEqual([["volume", null, "ind-1", 1], ["ma", 5, "ind-5", 1], ["ma", 20, "ind-4", 1], ["ma", 60, "ind-11", 1], ["ma", 120, "ind-8", 3]]);
+  expect(lines("D")).toEqual([["volume", null, "ind-1", 1], ["ma", 5, "ind-10", 1], ["ma", 10, "ind-12", 1], ["ma", 20, "ind-4", 1], ["ma", 60, "ind-11", 1], ["ma", 120, "ind-8", 3]]);
+  expect(CODE_DEFAULT_PERIOD_SETTINGS.minute.indicators[0]).toMatchObject({ spec: { maPeriod: null }, style: { barOpacity: 0.85 } });
+  expect(CODE_DEFAULT_PERIOD_SETTINGS.D.indicators[0]).toMatchObject({ spec: { maPeriod: null }, style: { barOpacity: 0.7, overlayHeight: 0.2 } });
+  expect(CODE_DEFAULT_PERIOD_SETTINGS.minute.panels[0]!.stretch).toBe(0.5514765246463142);
+  expect(CODE_DEFAULT_PERIOD_SETTINGS.D.panels[0]!.stretch).toBe(0.25);
+  for (const profile of PERIOD_PROFILES) {
+    const settings = CODE_DEFAULT_PERIOD_SETTINGS[profile];
+    expect(parsePeriodChartSettings(settings)).toEqual(settings);
+    expect(new Set(settings.indicators.map((item) => item.id)).size).toBe(settings.indicators.length);
+    expect(settings).toMatchObject({ style: "candle", scale: "normal", visibleBars: null, showExtremes: true, extremeBasis: "extreme", showDaySeparators: true, scalePriceOnly: true, regularHoursOnly: false });
+    if (profile !== "minute") expect(settings).toEqual(CODE_DEFAULT_PERIOD_SETTINGS.D);
   }
+});
+
+test("기본 설정은 사용자 기본값이 있으면 그것, 없으면 주기별 코드 기본값이고 비교 종목·등락률 표시는 비운다", () => {
+  const mine = { ...CODE_DEFAULT_PERIOD_SETTINGS.minute, style: "line" as const };
+  expect(defaultPeriodSettings("minute", { minute: mine })).toBe(mine);
+  expect(defaultPeriodSettings("D", { minute: mine })).toBe(CODE_DEFAULT_PERIOD_SETTINGS.D);
+  expect(defaultChartSettings("5m", { minute: mine })).toEqual({ ...mine, v: 2, compare: [], showOhlcChange: false });
+  const weekly = defaultChartSettings("W");
+  expect(weekly).toEqual({ ...CODE_DEFAULT_PERIOD_SETTINGS.D, v: 2, compare: [], showOhlcChange: false });
+  expect(weekly.indicators).not.toBe(CODE_DEFAULT_PERIOD_SETTINGS.D.indicators);
+});
+
+test("이미 저장된 v2 설정은 덮어쓰지 않는다", () => {
   const existingUser: ChartSettings = {
     ...SAVED_CHART_BASE_SETTINGS,
     indicators: [{ id: "u-vol", spec: { kind: "volume", maPeriod: null }, panel: "u-pane", visible: true, style: { colors: ["ind-1"], width: 1 } }],
@@ -763,7 +785,7 @@ test("주기별 설정 추출과 적용은 비교 종목과 봉 값 등락률을
   expect(applied).toEqual({ ...rsi, compare: ["000660", "035420"], showOhlcChange: true });
   expect(applied.indicators).not.toBe(sourcePeriod.indicators);
   expect(samePeriodSettings(extractPeriodSettings(applied), sourcePeriod)).toBe(true);
-  expect(samePeriodSettings(sourcePeriod, DEFAULT_PERIOD_CHART_SETTINGS)).toBe(false);
+  expect(samePeriodSettings(sourcePeriod, CODE_DEFAULT_PERIOD_SETTINGS.D)).toBe(false);
 });
 
 test("v1·v2 옛 chartSettings와 byPeriod 번들을 하위 호환으로 읽고 왕복 직렬화한다", () => {

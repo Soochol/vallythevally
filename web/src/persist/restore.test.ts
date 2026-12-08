@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Layout } from "../api/generated/Layout";
 import type { LayoutWindow } from "../api/generated/LayoutWindow";
 import { ApiRequestError } from "../api/http";
-import { SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../chart/settings";
+import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../chart/settings";
 import { toWireWindow } from "./layoutWire";
 import { chartWindows, DEFAULT_LAYOUT } from "../stores/layout";
 import type { SaveTarget } from "../stores/persist";
@@ -328,7 +328,7 @@ test("종목 정보를 받지 않고 연다", async () => {
 test("chartSettings 모양이 틀리면 기본 설정으로 연다", async () => {
   vi.spyOn(console, "warn").mockImplementation(() => {});
   const r = await restore(sources({ layouts: [layout("L1", cell({ chartSettings: { style: "nope" } }))] }));
-  expect(chartWindows(r.layout)[0]!.chartSettings).toEqual(SAVED_CHART_BASE_SETTINGS);
+  expect(chartWindows(r.layout)[0]!.chartSettings).toEqual(defaultChartSettings("D"));
 });
 
 test.each([
@@ -612,4 +612,11 @@ test("계좌 모아보기 창은 restore·toWireWindow 왕복에서 설정 없�
   expect(r.layout.windows.slice(1).map(toWireWindow)).toEqual([{ id: "pf1", link: "b", kind: "portfolio" }]);
   expect(readDraftWindows([cell({}), { id: "pf1", link: null, kind: "portfolio" }])).not.toBeNull();
   expect(readDraftWindows([cell({}), { id: "pf1", link: null, kind: "portfolio" }, { id: "pf2", link: null, kind: "portfolio" }])).toBeNull();
+});
+
+test("레이아웃이 없는 첫 실행은 사용자 기본값이 있으면 그것으로 차트를 연다", async () => {
+  const daily = { ...CODE_DEFAULT_PERIOD_SETTINGS.D, style: "line" as const };
+  const base = sources({ layouts: [] });
+  const r = await restore({ ...base, uiState: async () => ({ revision: 1, chartPeriodTemplates: { D: daily } }) });
+  expect(chartWindows(r.layout)[0]!.chartSettings).toEqual({ ...daily, v: 2, compare: [], showOhlcChange: false });
 });

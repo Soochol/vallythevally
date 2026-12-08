@@ -1,9 +1,10 @@
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import type { CrosshairScope } from "../../api/generated/CrosshairScope";
-import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, SAVED_CHART_BASE_SETTINGS, type ExtremeBasis, PERIOD_PROFILE_LABEL, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
+import type { Period } from "../../api/generated/Period";
+import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, defaultPeriodSettings, type ExtremeBasis, PERIOD_PROFILE_LABEL, type PeriodChartSettings, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL } from "../../lib/symbol";
-import { useCell, useLayoutStore } from "../../stores/layout";
+import { type ChartWindowState, useCell, useLayoutStore } from "../../stores/layout";
 import { useCrosshairSync, useKeepDateOnPeriodChange, useUiStore } from "../../stores/ui";
 import { AXIS_LOCKED, LOG_LOCKED, pressScale, stepIndex } from "../indicator-dialog/compareForm";
 import { CloseIcon } from "../icons";
@@ -31,28 +32,35 @@ const CROSSHAIR_SCOPES = [
   { value: "link", label: "같은 연동 색" },
 ] as const satisfies readonly SegmentedOption<CrosshairScope>[];
 
-function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSettings): boolean {
+function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSettings, defaults: PeriodChartSettings): boolean {
   if (sectionId === "bars") {
-    return settings.style !== SAVED_CHART_BASE_SETTINGS.style
-      || settings.candlesOnTop !== SAVED_CHART_BASE_SETTINGS.candlesOnTop
-      || settings.showLegend !== SAVED_CHART_BASE_SETTINGS.showLegend
-      || settings.showOhlcChange !== SAVED_CHART_BASE_SETTINGS.showOhlcChange
-      || settings.showExtremes !== SAVED_CHART_BASE_SETTINGS.showExtremes
-      || settings.extremeBasis !== SAVED_CHART_BASE_SETTINGS.extremeBasis;
+    return settings.style !== defaults.style
+      || settings.candlesOnTop !== defaults.candlesOnTop
+      || settings.showLegend !== defaults.showLegend
+      || settings.showOhlcChange
+      || settings.showExtremes !== defaults.showExtremes
+      || settings.extremeBasis !== defaults.extremeBasis;
   }
   if (sectionId === "axes") {
-    return settings.scale !== SAVED_CHART_BASE_SETTINGS.scale
-      || settings.scalePriceOnly !== SAVED_CHART_BASE_SETTINGS.scalePriceOnly
-      || settings.showHorzGrid !== SAVED_CHART_BASE_SETTINGS.showHorzGrid
-      || settings.showVertGrid !== SAVED_CHART_BASE_SETTINGS.showVertGrid;
+    return settings.scale !== defaults.scale
+      || settings.scalePriceOnly !== defaults.scalePriceOnly
+      || settings.showHorzGrid !== defaults.showHorzGrid
+      || settings.showVertGrid !== defaults.showVertGrid;
   }
-  return settings.visibleBars !== SAVED_CHART_BASE_SETTINGS.visibleBars
-    || settings.regularHoursOnly !== SAVED_CHART_BASE_SETTINGS.regularHoursOnly
-    || settings.showDaySeparators !== SAVED_CHART_BASE_SETTINGS.showDaySeparators;
+  return settings.visibleBars !== defaults.visibleBars
+    || settings.regularHoursOnly !== defaults.regularHoursOnly
+    || settings.showDaySeparators !== defaults.showDaySeparators;
 }
 
-export function isChartSettingsModified(settings: ChartSettings): boolean {
-  return CHART_SETTINGS_SECTIONS.some((section) => isSectionModified(section.id, settings));
+function useDefaultPeriodSettings(period: Period): PeriodChartSettings {
+  return useUiStore((s) => defaultPeriodSettings(periodProfileOf(period), s.prefs.chartPeriodTemplates));
+}
+
+const anySectionModified = (settings: ChartSettings, defaults: PeriodChartSettings): boolean =>
+  CHART_SETTINGS_SECTIONS.some((section) => isSectionModified(section.id, settings, defaults));
+
+export function useChartSettingsModified({ period, chartSettings }: Pick<ChartWindowState, "period" | "chartSettings">): boolean {
+  return anySectionModified(chartSettings, useDefaultPeriodSettings(period));
 }
 
 const SHORT_SECTION_LABEL: Record<ChartSettingsSectionId, string> = {
@@ -76,7 +84,8 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
   const id = useId();
   const shown = shownScale(settings);
   const locked = settings.compare.length > 0;
-  const anyModified = isChartSettingsModified(settings);
+  const defaults = useDefaultPeriodSettings(cell.period);
+  const anyModified = anySectionModified(settings, defaults);
   const currentMeta = CHART_SETTINGS_SECTIONS.find((s) => s.id === activeSection)!;
 
   const commitDraft = () => {
@@ -94,19 +103,19 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
     setDraft(null);
     setChartSettings(cellId, {
       ...settings,
-      style: SAVED_CHART_BASE_SETTINGS.style,
-      scale: locked ? settings.scale : SAVED_CHART_BASE_SETTINGS.scale,
-      visibleBars: SAVED_CHART_BASE_SETTINGS.visibleBars,
-      showLegend: SAVED_CHART_BASE_SETTINGS.showLegend,
-      showOhlcChange: SAVED_CHART_BASE_SETTINGS.showOhlcChange,
-      showExtremes: SAVED_CHART_BASE_SETTINGS.showExtremes,
-      extremeBasis: SAVED_CHART_BASE_SETTINGS.extremeBasis,
-      showHorzGrid: SAVED_CHART_BASE_SETTINGS.showHorzGrid,
-      showVertGrid: SAVED_CHART_BASE_SETTINGS.showVertGrid,
-      showDaySeparators: SAVED_CHART_BASE_SETTINGS.showDaySeparators,
-      regularHoursOnly: SAVED_CHART_BASE_SETTINGS.regularHoursOnly,
-      candlesOnTop: SAVED_CHART_BASE_SETTINGS.candlesOnTop,
-      scalePriceOnly: SAVED_CHART_BASE_SETTINGS.scalePriceOnly,
+      style: defaults.style,
+      scale: locked ? settings.scale : defaults.scale,
+      visibleBars: defaults.visibleBars,
+      showLegend: defaults.showLegend,
+      showOhlcChange: false,
+      showExtremes: defaults.showExtremes,
+      extremeBasis: defaults.extremeBasis,
+      showHorzGrid: defaults.showHorzGrid,
+      showVertGrid: defaults.showVertGrid,
+      showDaySeparators: defaults.showDaySeparators,
+      regularHoursOnly: defaults.regularHoursOnly,
+      candlesOnTop: defaults.candlesOnTop,
+      scalePriceOnly: defaults.scalePriceOnly,
     });
   };
 
@@ -219,7 +228,7 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
             aria-label={s.label}
             aria-selected={activeSection === s.id}
             data-size="xs"
-            data-modified={isSectionModified(s.id, settings) ? "true" : undefined}
+            data-modified={isSectionModified(s.id, settings, defaults) ? "true" : undefined}
             className="ui-chip cs-dock-pill"
             title={s.label}
             onClick={() => setActiveSection(s.id)}
