@@ -228,7 +228,6 @@ class WebSocketTest(unittest.TestCase):
             result = probe.measure_websocket(entry.ws_url, TICKET, 1, 1, 5)
         self.assertEqual((result["refused"], result["drops"]), (401, 0))
 
-
     def test_an_answer_that_is_not_http_is_a_failed_check_with_its_reason(self):
         for answer in (b"garbage\r\n\r\n", b"SSH-2.0 abc\r\n\r\n", b"HTTP/1.1 abc\r\n\r\n", b"\r\n\r\n"):
             with self.subTest(answer=answer), socket.create_server(("127.0.0.1", 0)) as server:

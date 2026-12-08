@@ -1,10 +1,12 @@
 use std::fs;
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use collector::finalize::{check_manifest, fill_manifest, raw_days_without_complete, store_dir};
-use collector::fs_util::ArchiveLock;
+use collector::fs_util::{day_placement_lock_folder, hold_day_placement};
 use collector::warm::{MoveReport, WARM_DIR_VARIABLE, move_sealed_days};
 use serde_json::json;
 use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, day_dir, pointer_path, warm_root};
@@ -323,18 +325,33 @@ fn a_local_folder_without_its_seal_does_not_hide_the_moved_day() {
     assert_eq!(day_dir(roots.data.path(), &OLD.to_string()), fs::canonicalize(roots.archived(OLD)).unwrap());
 }
 
+#[cfg(target_os = "linux")]
+fn a_thread_waits_for_a_lock_in(folder: &Path) -> bool {
+    let inodes: Vec<String> = fs::read_dir(folder).unwrap().map(|entry| format!(":{}", entry.unwrap().metadata().unwrap().ino())).collect();
+    fs::read_to_string("/proc/locks").unwrap().lines().any(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        fields.contains(&"->") && fields.iter().any(|field| inodes.iter().any(|inode| field.ends_with(inode.as_str())))
+    })
+}
+
+#[cfg(target_os = "linux")]
 #[test]
 fn a_manifest_is_not_written_while_the_day_is_being_placed_elsewhere() {
     let roots = Roots::with_days(&[OLD]);
     let day = roots.local(OLD);
     fs::remove_file(day.join("manifest.json")).unwrap();
-    let placement = ArchiveLock::acquire(&roots.data.path().join("store").join("placement")).unwrap();
+    let placement = hold_day_placement(roots.data.path()).unwrap();
+    let lock_folder = day_placement_lock_folder(roots.data.path());
     let data = roots.data.path().to_path_buf();
 
     let filling = std::thread::spawn(move || fill_manifest(&data, OLD));
-    std::thread::sleep(Duration::from_millis(300));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !a_thread_waits_for_a_lock_in(&lock_folder) {
+        assert!(!filling.is_finished(), "배치 잠금을 기다리지 않고 끝났다");
+        assert!(Instant::now() < deadline, "배치 잠금을 기다리는 것이 보이지 않는다");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert!(!day.join("manifest.json").exists());
-    assert!(!filling.is_finished());
     fs::remove_dir_all(&day).unwrap();
     drop(placement);
 

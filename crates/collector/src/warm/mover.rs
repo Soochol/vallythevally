@@ -7,9 +7,8 @@ use server::collected_store::manifest::{DayManifest, MANIFEST_FILE_NAME, day_fil
 use server::collected_store::remote::is_cache_root;
 use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in, pointer_bytes, pointer_path, warm_root};
 
-use super::hold_day_placement;
 use crate::finalize::{check_manifest, list_complete_days, require_sealed, store_dir};
-use crate::fs_util::{ArchiveLock, remove_path_if_exists, sync_dir, sync_tree, write_atomically};
+use crate::fs_util::{ArchiveLock, hold_day_placement, remove_path_if_exists, sync_dir, sync_tree, write_atomically};
 
 pub const DEFAULT_KEEP_DAYS: usize = 30;
 const TEMPORARY_SUFFIX: &str = ".tmp";

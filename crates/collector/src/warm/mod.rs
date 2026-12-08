@@ -7,7 +7,6 @@ use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in, warm_root
 
 use crate::args::{ArgSpec, Arguments};
 use crate::finalize::{ManifestOutcome, check_manifest, fill_manifest, list_complete_days, require_sealed, store_dir};
-use crate::fs_util::ArchiveLock;
 
 mod alerts;
 mod cache;
@@ -26,7 +25,6 @@ pub const ALERT_COMMAND_VARIABLE: &str = "VALLY_WARM_ALERT_COMMAND";
 pub const CACHE_DIR_VARIABLE: &str = "VALLY_WARM_CACHE_DIR";
 pub const CACHE_CAPACITY_VARIABLE: &str = "VALLY_WARM_CACHE_GB";
 const BYTES_PER_GB: u64 = 1_000_000_000;
-const PLACEMENT_LOCK_FOLDER: &str = "placement";
 
 const USAGE: &str = "사용법: collector warm <manifest|verify> [--data <폴더>] [--date YYYYMMDD]\n       collector warm move [--data <폴더>] [--warm <보관 뿌리>] [--keep-days N]\n       collector warm upload [--data <폴더>] [--config <R2 설정 파일>] [--date YYYYMMDD]\n       collector warm cache [--data <폴더>] [--cache <캐시 뿌리>] [--config <R2 설정 파일>] [--capacity-gb N]";
 
@@ -124,10 +122,6 @@ fn run_move(raw_arguments: &[String]) -> ExitCode {
     }
 }
 
-pub(crate) fn hold_day_placement(data_dir: &Path) -> std::io::Result<ArchiveLock> {
-    ArchiveLock::acquire(&data_dir.join("store").join(PLACEMENT_LOCK_FOLDER))
-}
-
 fn run_upload(raw_arguments: &[String]) -> ExitCode {
     let arguments = match Arguments::parse(raw_arguments, &UPLOAD_SPEC) {
         Ok(arguments) => arguments,
@@ -156,7 +150,7 @@ fn run_upload(raw_arguments: &[String]) -> ExitCode {
         println!("warm: R2 설정({R2_CONFIG_VARIABLE})이 없어 아무것도 올리지 않습니다");
         let data_dir = arguments.data_dir();
         if upload::receipt_folder(&data_dir).is_dir() {
-            notify(&data_dir, &BTreeSet::new(), |_| false);
+            forget_undated_failures(&data_dir);
         }
         return ExitCode::SUCCESS;
     };
@@ -192,7 +186,15 @@ fn setup_failed(data_dir: &Path) -> ExitCode {
 
 fn notify(data_dir: &Path, failing: &BTreeSet<FailureKey>, resolved: impl Fn(u32) -> bool) {
     let sender = std::env::var_os(ALERT_COMMAND_VARIABLE).map(PathBuf::from).filter(|path| !path.as_os_str().is_empty());
-    if let Err(error) = alerts::settle(&upload::receipt_folder(data_dir), sender.as_deref(), failing, resolved) {
+    report_alert_error(alerts::settle(&upload::receipt_folder(data_dir), sender.as_deref(), failing, resolved));
+}
+
+fn forget_undated_failures(data_dir: &Path) {
+    report_alert_error(alerts::forget_undated(&upload::receipt_folder(data_dir)));
+}
+
+fn report_alert_error(outcome: std::io::Result<()>) {
+    if let Err(error) = outcome {
         eprintln!("warm: 알림을 보내거나 기록하지 못했습니다: {error}");
     }
 }

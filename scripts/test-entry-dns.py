@@ -3,6 +3,7 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import re
 import subprocess
 import tempfile
 import threading
@@ -13,7 +14,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 
-ENTRY = Path(__file__).resolve().parent.parent / "deploy" / "entry"
+REPO = Path(__file__).resolve().parent.parent
+ENTRY = REPO / "deploy" / "entry"
 TOKEN = "synthetic-dns-token-0123456789"
 TARGET = "11111111-2222-3333-4444-555555555555.cfargotunnel.com"
 OTHER_TARGET = "99999999-2222-3333-4444-555555555555.cfargotunnel.com"
@@ -389,11 +391,18 @@ class AlertTest(unittest.TestCase):
         [script] = [line.removeprefix("ExecStopPost=/bin/sh -c '").removesuffix("'") for line in lines if line.startswith("ExecStopPost=")]
         script = script.replace("%t", str(self.folder)).replace("%h", str(self.folder))
         sender = self.folder / ".local" / "bin" / "vally-collector-alert-telegram"
+        [telegram] = [line.removeprefix("Environment=VALLY_TELEGRAM=").replace("%h", str(self.folder)) for line in lines if line.startswith("Environment=VALLY_TELEGRAM=")]
+        telegram = Path(telegram)
 
         def run(result, status=0):
             self.sender(sender, status)
-            subprocess.run(["/bin/sh", "-c", script], env={"SERVICE_RESULT": result, "PATH": "/usr/bin:/bin"}, check=False)
+            subprocess.run(["/bin/sh", "-c", script], env={"SERVICE_RESULT": result, "VALLY_TELEGRAM": str(telegram), "PATH": "/usr/bin:/bin"}, check=False)
             return len(self.sent())
+
+        self.assertEqual(run("exit-code"), 0)
+        self.assertEqual(run("timeout"), 0)
+        telegram.parent.mkdir(parents=True)
+        telegram.touch()
 
         self.assertEqual(run("success"), 0)
         self.assertEqual(run("exit-code", status=1), 1)
@@ -404,6 +413,15 @@ class AlertTest(unittest.TestCase):
 
 
 class UnitTest(unittest.TestCase):
+    def test_an_alert_outlives_the_retries_of_the_sender_within_the_unit_timeout(self):
+        sender = (REPO / "deploy" / "systemd" / "vally-collector-alert-telegram").read_text()
+        [attempt] = re.findall(r"--max-time (\d+)", sender)
+        [retries] = re.findall(r"--retry-max-time (\d+)", sender)
+        [unit] = re.findall(r"^TimeoutStartSec=(\d+)$", (ENTRY / "vally-entry-ddns.service").read_text(), re.MULTILINE)
+
+        self.assertGreater(entrydns.ALERT_TIMEOUT, int(attempt) + int(retries))
+        self.assertGreater(int(unit), entrydns.ALERT_TIMEOUT + 4 * entrydns.TIMEOUT)
+
     def test_units_take_the_token_from_the_env_file_and_never_on_the_command_line(self):
         for name, action in (("vally-entry-ddns.service", "ddns"), ("vally-entry-shield@.service", "%i")):
             with self.subTest(unit=name):

@@ -112,7 +112,7 @@ python3 scripts/entry-probe.py --base https://direct.tikk.trading --ws-url wss:/
 - 로그에는 공인 IP를 적지 않는다. 바뀐 횟수는 `journalctl --user -u vally-entry-ddns`의 고친 줄로 센다.
 - 공인 IP가 바뀌어 레코드를 고치면 바뀐 이름을 텔레그램으로 알린다. IP 값은 보내지 않는다. 보내지 못하면 로그에 남기고 고친 레코드는 그대로 둔다. 이 알림은 다시 보내지 않는다.
 - 유닛이 실패하면 텔레그램으로 알린다. 연속 실패에는 한 번만 알리고, 한 번 성공한 뒤 다시 실패하면 또 알린다. 보내지 못한 실패 알림은 다음 실행에서 다시 보낸다.
-- 알림은 `~/.local/bin/vally-collector-alert-telegram`을 쓴다. 타이머를 켜기 전에 이 파일과 텔레그램 설정(`~/.config/vally/telegram`, 권한 600)이 있는지 본다. 설정 파일이 없으면 알림 명령은 아무것도 보내지 않고 성공으로 끝난다.
+- 알림은 `~/.local/bin/vally-collector-alert-telegram`을 쓴다. 타이머를 켜기 전에 이 파일과 텔레그램 설정(`~/.config/vally/telegram`, 권한 600)이 있는지 본다. 설정 파일이 없으면 알림 명령은 아무것도 보내지 않고 성공으로 끝난다. 그동안의 실패는 알린 것으로 치지 않아, 설정을 넣으면 다음 실패에서 알린다.
 
 ## 방패 모드
 

@@ -10,9 +10,9 @@ use server::collected_store::r2::{ObjectDigest, R2Bucket, R2Error, sha256_hex};
 use server::collected_store::warm::{WARM_ROOT_MARK_FILE_NAME, days_in};
 
 use super::alerts::{FailureKey, FailureKind};
-use super::{archive_root, hold_day_placement, root_holding};
+use super::{archive_root, root_holding};
 use crate::finalize::{check_manifest, list_complete_days, require_sealed, store_dir};
-use crate::fs_util::{ArchiveLock, write_atomically};
+use crate::fs_util::{ArchiveLock, hold_day_placement, write_atomically};
 
 const RECEIPT_FOLDER: &str = "uploads";
 const RECEIPT_FORMAT_VERSION: u32 = 1;
