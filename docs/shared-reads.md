@@ -54,7 +54,7 @@
   - 수집 저장소 부담도 묶는다. 공용 수집 저장소는 동시 조회 2개, 최근 파일 16개만 들고 있으므로 미시 지표의 조회 기간은 10일(`SHARED_COLLECTED_DAYS`, 기존 31일), 관심종목 미시 열은 한 번에 40종목(`SHARED_WATCH_SYMBOLS`, 기존 200종목)까지다. 넘으면 `400`이다. `from`·`to`는 0 이상 9999년 끝 이하의 Unix 초만 받는다.
   - 오류는 운영자 키 경로와 같은 경계를 지난다. 핸들러 반환 타입이 `H::Failure`이고 `ApiFailure`에서 그 타입으로 가는 길은 `CollectedHost::fail`뿐이라 가리기를 빠뜨릴 수 없다. 공용 쪽 `fail`은 `for_shared_users`다. 수집 파일을 읽지 못한 `500`도 `503 kiwoom_unavailable`과 고정 문구로 나간다.
   - 수집 저장소 캐시(`CollectedStore`)와 서비스(호가 복기, 호가벽, 미시 이벤트, 시초 전)는 `api` 프로세스 안에 따로 둔다. 기존 서버와 파일만 같이 읽는다.
-- **분 호가**(`quote-totals`, `quote-depth`)는 운영자 키 없이 공용 자료 폴더의 분 호가 파일(`quote-minutes`)을 읽는다. 보관소(`TIKK_API_HOGA_ARCHIVE_DIR`)를 주면 공용 폴더에 그날 그 종목이 없을 때만 보관소 호가로 메운다([분 호가 조회 API](quote-minutes-api.md#읽기와-캐시)). 분 호가는 자기 수집 저장소(`QuoteCache`)를 따로 둔다. 그래서 보관소 동시 조회 2개 한도와 보관소 색인이 위 수집 저장소 읽기와 별개이고, 다시 띄운 뒤 보관소 폴더도 따로 한 번 더 훑는다. 조회 기간 상한은 그대로 31일이다.
+- **분 호가**(`quote-totals`, `quote-depth`)는 운영자 키 없이 공용 자료 폴더의 분 호가 파일(`quote-minutes`)을 읽는다. 보관소(`TIKK_API_HOGA_ARCHIVE_DIR`)를 주면 공용 폴더에 그날 그 종목이 없을 때만 보관소 호가로 메운다([분 호가 조회 API](quote-minutes-api.md#읽기와-캐시)). 분 호가는 위 수집 저장소를 같이 쓴다(`CollectedReads::quote_cache`). 그래서 보관소 색인은 한 벌이고 다시 띄운 뒤 보관소 폴더를 한 번만 훑으며, 동시 조회 2개 한도도 함께 나눈다. 조회 기간 상한은 그대로 31일이다.
 - **종목 사전**은 수집기의 공용 자료 `symbols`([종목 사전](collector-shared-data.md#종목-사전-symbols))로 만든다. 판이 바뀌면 사전을 바꾼다. 파일이 아직 없으면 사전이 필요한 경로는 `404 not_prepared`다.
 
 ## `api`에 붙이기
@@ -131,7 +131,7 @@
 - `crates/shared-reads/tests/reads.rs`: 합성 공용 자료로 경로마다 답과 `not_prepared`를 본다. 시장 개요 파생·프로·장중 수급은 시계를 다음 날로 옮겨 메모리 스냅샷으로 답하는지, 공용 자료 폴더에 새 파일이 생기지 않는지도 본다.
 - `crates/server/src/market_overview/snapshot_store.rs`: 메모리 스냅샷 저장소가 SQLite처럼 더 새로운 거래일만 남긴다.
 - `crates/shared-reads/tests/reads.rs`의 봉 시험: 합성 공급원으로 오늘 주식·지수 분봉은 수집 파일에서 답하고 과거만 공급원에 가는지, 긴 분봉 합치기, 수집 파일에 없거나 깨졌거나 장 시작 뒤에 시작한 수집 분봉이면 공급원으로 넘어가는지, 공급원 쪽이 오늘 봉만 담았을 때 연속조회를 따라가는지, 일봉·다른 거래소·바로가기가 공급원에서 오는지 본다.
-- `crates/shared-reads/tests/reads.rs`의 시세 시험: 시세는 스냅샷이 있으면 공급원을 부르지 않는지, 일 요약·호가가 공급원에서 오는지, 없는 종목·지수 거절, 키움 테마는 운영자 키움 REST가 없으면 `not_prepared`인지, 분 호가가 공용 폴더에서 답하는지, 공용 폴더에 없는 날·종목만 합성 보관소에서 메우는지 본다.
+- `crates/shared-reads/tests/reads.rs`의 시세 시험: 시세는 스냅샷이 있으면 공급원을 부르지 않는지, 일 요약·호가가 공급원에서 오는지, 없는 종목·지수 거절, 키움 테마는 운영자 키움 REST가 없으면 `not_prepared`인지, 분 호가가 공용 폴더에서 답하는지, 공용 폴더에 없는 날·종목만 합성 보관소에서 메우는지, 깨진 보관소 날만 `notCollected`가 되는지, 분 호가가 다른 수집 읽기와 같은 보관소 색인을 쓰는지 본다.
 - `crates/api/tests/shared_reads.rs`: 세션이 없으면 `401`, 있으면 공용 읽기가 답한다. 백테스트는 비로그인 `401`과 계정별 `429`를 본다.
 - `crates/shared-reads/tests/backtest.rs`: 합성 사본으로 백테스트 경로가 계산하는지, 대기열 포화 `503`, 스윕 NDJSON 흘림과 취소를 본다.
 - `crates/api/tests/settings.rs`: 운영자 키는 짝으로, 공용 자료 폴더와 함께만 받는다.
