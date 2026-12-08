@@ -503,6 +503,8 @@ const NOT_COLUMN_HEAD_CLASSES = new Set([...TITLE_HEAD_CLASSES, ...COLUMN_HEAD_E
 const HEAD_COMPOUND = /^(?:th|thead)(?![\w-])|\.[\w-]*colhead[\w-]*|\.[\w-]+-(?:th|lhead)(?![\w-])|\[role=["']?columnheader["']?\]/;
 const HEAD_SUFFIX_CLASS = /\.([\w-]+-head)(?![\w-])/g;
 const SHARED_HEAD_ELEMENT = /<(?:ColHead|TableHead)\b[^<>]*?\bclassName="([^"]*)"/g;
+const COLUMN_CELL_ELEMENT = /<th\b(?![^<>]*\bscope="row")[^<>]*?\bclassName="([^"]*)"/g;
+const BODY_CELL_COMPOUND = /^td(?![\w-])|:(?:where|is)\(td\)/;
 const HEAD_LOOK_PROPERTIES = new Set(["font", "font-size", "font-weight", "line-height", "color", "background", "background-color", "height", "min-height"]);
 const SHARED_HEAD_VALUE = /^(?:var\(\s*--colhead-|inherit$)/;
 
@@ -517,7 +519,7 @@ const classNamesIn = (selector: string): string[] => [...selector.matchAll(/\.([
 function sharedHeadClasses(files: readonly SourceFile[]): Set<string> {
   const names = files
     .filter((file) => file.path.endsWith(".tsx"))
-    .flatMap((file) => [...file.text.matchAll(SHARED_HEAD_ELEMENT)])
+    .flatMap((file) => [...file.text.matchAll(SHARED_HEAD_ELEMENT), ...file.text.matchAll(COLUMN_CELL_ELEMENT)])
     .flatMap((match) => whitespaceTokens(match[1]!));
   return new Set(names);
 }
@@ -526,7 +528,7 @@ function targetsColumnHead(selector: string, headClasses: ReadonlySet<string>): 
   const compounds = selector.trim().split(/(?<![(\s])\s*[>+~]\s*|\s+(?![^()]*\))/);
   const written = compounds.at(-1) ?? "";
   const compound = written.replace(NEGATION, "").replace(/:where\(\)/g, "");
-  if (ROW_HEADER.test(compound) || OUTSIDE_THEAD.test(selector)) return false;
+  if (ROW_HEADER.test(compound) || BODY_CELL_COMPOUND.test(compound) || OUTSIDE_THEAD.test(selector)) return false;
   const isHeadName = (name: string) => headClasses.has(name) || HEAD_COMPOUND.test(`.${name}`);
   const excludesHead = [...written.matchAll(NEGATION)].some((negation) => classNamesIn(negation[0]).some(isHeadName));
   if (excludesHead) return false;

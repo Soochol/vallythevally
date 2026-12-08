@@ -569,6 +569,14 @@ describe("열 머리 공용 모양 규칙", () => {
     expect(findColumnHeadViolations(files).map((violation) => violation.detail)).toEqual([".x-tr: height", ".x-labels: color", ".x-tr:hover: background"]);
   });
 
+  it("열 머리 th에 붙인 칸 클래스도 열 머리로 보고, td로 좁힌 규칙은 통과한다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/features/x/X.tsx", text: '<th scope="col" className="x-rank">#</th><th className="x-num">값</th><th scope="row" className="x-name">이름</th>' },
+      { path: "/src/features/x/a.css", text: ".x-rank { color: var(--text-2); } .x-num { font-weight: 600; } .x-name { color: var(--text); } .x-rank:where(td) { color: var(--text-2); } .x-table td.x-num { color: var(--text); }" },
+    ];
+    expect(findColumnHeadViolations(files).map((violation) => violation.detail)).toEqual([".x-rank: color", ".x-num: font-weight"]);
+  });
+
   it("행 클래스가 :not으로 열 머리를 빼면 통과한다", () => {
     const files: SourceFile[] = [
       { path: "/src/features/x/X.tsx", text: '<ColHead className="x-tr x-th" />' },
