@@ -193,7 +193,7 @@ describe("게이트웨이 주문 어댑터", () => {
     expect(await orders.place({ ...place, commandId: "cmd-00000000-0000-0000-0000-00000000c002" })).toMatchObject({ state: "rejected", reason: "buy_over_buying_power" });
   });
 
-  test("과거 구간을 못 주는 직결 엔진에는 오늘 하루만 다시 묻고 못 받은 날은 pendingDays로 남긴다", async () => {
+  test("과거 구간을 못 주는 직결 엔진에는 오늘 하루만 다시 묻고 못 받은 날은 unavailableDays로 남긴다", async () => {
     const fill = { orderNo: "0000123", symbol: "005930", side: "buy" as const, quantity: 1, price: 70000, filledAtMs: 0, venue: "krx" as const };
     const todayOnly = (call: GatewayCall): GatewayOutcome =>
       call.type === "fills_range" && call.from === "20251130" && call.to === "20251130"
@@ -202,7 +202,7 @@ describe("게이트웨이 주문 어댑터", () => {
     const { orders, calls } = harness(todayOnly);
     const history = await orders.executionHistory(KIWOOM_REF, ["2025-10-18", "2025-11-30"]);
     expect(history.days.map((day) => day.day)).toEqual(["2025-11-30"]);
-    expect(history.pendingDays).toBe(43);
+    expect([history.pendingDays, history.unavailableDays]).toEqual([0, 43]);
     expect(calls.map((call) => (call.type === "fills_range" ? [call.from, call.to] : null))).toEqual([
       ["20251018", "20251117"],
       ["20251118", "20251130"],
@@ -210,7 +210,7 @@ describe("게이트웨이 주문 어댑터", () => {
     ]);
 
     const past = await harness(todayOnly).orders.executionHistory(KIWOOM_REF, ["2025-11-01", "2025-11-29"]);
-    expect([past.days, past.pendingDays]).toEqual([[], 29]);
+    expect([past.days, past.pendingDays, past.unavailableDays]).toEqual([[], 0, 29]);
 
     const nothing = harness(() => ({ status: "err", error: { code: "unsupported", manualActionRequired: false } }));
     await expect(nothing.orders.executionHistory(KIWOOM_REF, ["2025-11-24", "2025-11-30"])).rejects.toMatchObject({ error: { code: "unsupported" } });
