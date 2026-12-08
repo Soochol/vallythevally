@@ -3,7 +3,9 @@ Description=공개 입구 DDNS(직접 A 레코드를 지금 공인 IP에 맞춘�
 
 [Service]
 Type=oneshot
+Environment=TIKK_ENTRY_ALERT_COMMAND=%h/.local/bin/vally-collector-alert-telegram
 EnvironmentFile=%h/.config/vally/tikk-entry.env
 EnvironmentFile=%h/.config/vally/cloudflare-dns.env
 ExecStart=/usr/bin/python3 -I %h/apps/vallythevally/deploy/entry/entrydns ddns
+ExecStopPost=/bin/sh -c 'if [ "$SERVICE_RESULT" = success ]; then rm -f %t/vally-entry-ddns.failed; elif [ ! -e %t/vally-entry-ddns.failed ]; then %h/.local/bin/vally-collector-alert-telegram "[P2 주의] vally-entry-ddns 실패 | 공개 입구 A 레코드를 지금 공인 IP에 맞추지 못하고 있습니다 | 조치: journalctl --user -u vally-entry-ddns -n 20" && : > %t/vally-entry-ddns.failed; fi'
 TimeoutStartSec=50

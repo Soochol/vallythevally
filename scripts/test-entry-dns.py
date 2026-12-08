@@ -3,6 +3,8 @@ import importlib.machinery
 import importlib.util
 import io
 import json
+import subprocess
+import tempfile
 import threading
 import unittest
 from collections.abc import Callable
@@ -326,6 +328,79 @@ class EntryDnsTest(unittest.TestCase):
             with self.subTest(usage=argument):
                 self.assertEqual(self.run_tool(argument)[0], 2)
         self.assertEqual(self.cloudflare.batches, [])
+
+
+class AlertTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.log = self.folder / "alerts.log"
+
+    def sender(self, path, status=0):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f'#!/bin/sh\necho "$1" >> {self.log}\nexit {status}\n')
+        path.chmod(0o700)
+        return path
+
+    def sent(self):
+        return self.log.read_text().splitlines() if self.log.exists() else []
+
+    def ddns(self, records, sender):
+        cloudflare = FakeCloudflare()
+        self.addCleanup(cloudflare.close)
+        for name, (content, ttl) in zip(NAMES, records):
+            cloudflare.add(name, "A", content, False, ttl)
+        output, errors = io.StringIO(), io.StringIO()
+        environ = {entrydns.TOKEN_NAME: TOKEN, "TIKK_ENTRY_ALERT_COMMAND": str(sender)}
+        sources = (cloudflare.url + "/ip/0", cloudflare.url + "/ip/1")
+        code = entrydns.main(["ddns"], environ=environ, api=cloudflare.url, sources=sources, output=output, errors=errors)
+        return code, output.getvalue() + errors.getvalue()
+
+    def test_a_changed_address_is_announced_once_with_names_and_no_addresses(self):
+        sender = self.sender(self.folder / "alert")
+
+        self.assertEqual(self.ddns([(OLD_HOME, 60), (OLD_HOME, 60), (HOME, 60), (HOME, 60)], sender)[0], 0)
+
+        [message] = self.sent()
+        self.assertIn("공인 IP 변경", message)
+        self.assertIn("tikk.trading, rt.tikk.trading의", message)
+        for address in (HOME, OLD_HOME):
+            self.assertNotIn(address, message)
+
+    def test_nothing_is_announced_when_the_address_did_not_change(self):
+        sender = self.sender(self.folder / "alert")
+
+        for records in ([(HOME, 60)] * 4, [(HOME, 300)] * 4):
+            self.assertEqual(self.ddns(records, sender)[0], 0)
+
+        self.assertEqual(self.sent(), [])
+
+    def test_an_alert_that_cannot_be_sent_is_said_and_does_not_undo_the_update(self):
+        for sender in (self.sender(self.folder / "alert", status=1), self.folder / "absent"):
+            code, text = self.ddns([(OLD_HOME, 60)] * 4, sender)
+
+            self.assertEqual(code, 0, text)
+            self.assertIn("알림을 보내지 못했습니다", text)
+
+    def test_the_unit_announces_a_failing_streak_once_and_retries_an_unsent_alert(self):
+        lines = (ENTRY / "vally-entry-ddns.service").read_text().splitlines()
+        self.assertIn("Environment=TIKK_ENTRY_ALERT_COMMAND=%h/.local/bin/vally-collector-alert-telegram", lines)
+        [script] = [line.removeprefix("ExecStopPost=/bin/sh -c '").removesuffix("'") for line in lines if line.startswith("ExecStopPost=")]
+        script = script.replace("%t", str(self.folder)).replace("%h", str(self.folder))
+        sender = self.folder / ".local" / "bin" / "vally-collector-alert-telegram"
+
+        def run(result, status=0):
+            self.sender(sender, status)
+            subprocess.run(["/bin/sh", "-c", script], env={"SERVICE_RESULT": result, "PATH": "/usr/bin:/bin"}, check=False)
+            return len(self.sent())
+
+        self.assertEqual(run("success"), 0)
+        self.assertEqual(run("exit-code", status=1), 1)
+        self.assertEqual(run("exit-code"), 2)
+        self.assertEqual(run("timeout"), 2)
+        self.assertEqual(run("success"), 2)
+        self.assertEqual(run("exit-code"), 3)
 
 
 class UnitTest(unittest.TestCase):

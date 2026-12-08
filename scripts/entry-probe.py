@@ -6,6 +6,7 @@ import http.client
 import json
 import math
 import os
+import re
 import socket
 import ssl
 import struct
@@ -177,7 +178,10 @@ class FeedSocket:
             self.fill()
         head, self.buffer = self.buffer.split(b"\r\n\r\n", 1)
         status_line, *header_lines = head.decode("latin-1").split("\r\n")
-        status = int(status_line.split()[1])
+        answered = re.match(r"HTTP/[0-9.]+ ([0-9]{3})(?: |$)", status_line)
+        if answered is None:
+            raise Dropped("WebSocket 응답이 HTTP가 아님")
+        status = int(answered[1])
         if status != 101:
             raise HandshakeRefused(status)
         headers = {name.strip().lower(): value.strip() for name, _, value in (line.partition(":") for line in header_lines)}

@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import socket
 import struct
 import threading
 import unittest
@@ -226,6 +227,23 @@ class WebSocketTest(unittest.TestCase):
         with FakeEntry(upgrade_status=401) as entry:
             result = probe.measure_websocket(entry.ws_url, TICKET, 1, 1, 5)
         self.assertEqual((result["refused"], result["drops"]), (401, 0))
+
+
+    def test_an_answer_that_is_not_http_is_a_failed_check_with_its_reason(self):
+        for answer in (b"garbage\r\n\r\n", b"SSH-2.0 abc\r\n\r\n", b"HTTP/1.1 abc\r\n\r\n", b"\r\n\r\n"):
+            with self.subTest(answer=answer), socket.create_server(("127.0.0.1", 0)) as server:
+                def reply():
+                    client, _ = server.accept()
+                    with client:
+                        client.recv(65536)
+                        client.sendall(answer)
+
+                thread = threading.Thread(target=reply, daemon=True)
+                thread.start()
+                result = probe.measure_websocket(f"ws://127.0.0.1:{server.getsockname()[1]}/v1/feed", TICKET, 1, 1, 5)
+                thread.join(5)
+                self.assertEqual((result["refused"], result["drops"], result["reason"]), (None, 1, "WebSocket 응답이 HTTP가 아님"))
+                self.assertEqual(verdicts(probe.websocket_checks(result)), ["fail", "fail"])
 
 
 class CommandTest(unittest.TestCase):
