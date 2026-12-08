@@ -577,7 +577,7 @@ impl CollectedReads {
         }
     }
 
-    pub fn quote_cache(&self) -> crate::quote_minutes::QuoteCache {
+    pub fn new_quote_cache(&self) -> crate::quote_minutes::QuoteCache {
         crate::quote_minutes::QuoteCache::with_store(self.collected.store().clone())
     }
 
