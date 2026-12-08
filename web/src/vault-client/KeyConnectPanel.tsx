@@ -15,7 +15,6 @@ import type { VaultFailure, VaultStatus } from "../vault/protocol";
 import { VaultClient } from "./client";
 import { GatewayOrderSwitch } from "./GatewayOrderSwitch";
 import { LEASE_QUERY_KEY } from "./LeaseControls";
-import { rememberedVersion } from "./sync";
 import { VaultSyncControls } from "./VaultSyncControls";
 import { endLease } from "../public-mode/accumulate";
 import type { VaultLocation } from "./config";
@@ -158,7 +157,7 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
   const accountId = account?.state === "signed_in" ? account.accountId : null;
   const closeDialog = useSelectionStore((s) => s.closeDialog);
   const savedProgress = readWizardProgress(accountId);
-  const pausedStep = resumeStepNumber("public", publicWizardFacts(status, savedProgress, accountId ? rememberedVersion(accountId) : null, null, directSummary?.state === "connected"));
+  const pausedStep = resumeStepNumber("public", publicWizardFacts(status, savedProgress, null, directSummary?.state === "connected"));
 
   const launchWizard = () => {
     closeDialog();
@@ -183,11 +182,11 @@ export function KeyConnectPanel({ vault }: { vault: VaultLocation }) {
           <p className="text-s text-text-2">
             {directMode
               ? hasKeys
-                ? "이 PC의 IP 확인, 키 추가 입력, 보관 방식 선택, 연결 테스트를 마법사로 차례대로 진행합니다."
-                : "이 PC의 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다."
+                ? "이 PC의 IP 확인, 키 추가 입력, 연결을 마법사로 차례대로 진행합니다."
+                : "이 PC의 IP 등록, 금고 키 입력, 연결을 한 흐름으로 안내합니다."
               : hasKeys
-                ? "출구 IP 확인, 키 추가 입력, 서버 저장·연결 테스트를 마법사로 차례대로 진행합니다."
-                : "출구 IP 등록, 금고 키 입력, 보관 방식 선택, 연결 테스트를 한 흐름으로 안내합니다."}
+                ? "출구 IP 확인, 키 추가 입력, 연결을 마법사로 차례대로 진행합니다."
+                : "출구 IP 등록, 금고 키 입력, 연결을 한 흐름으로 안내합니다."}
           </p>
         </div>
         <button type="button" className={hasKeys ? "btn" : "btn-primary"} onClick={launchWizard}>

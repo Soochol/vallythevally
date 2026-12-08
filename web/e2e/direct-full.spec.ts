@@ -268,7 +268,6 @@ function suite(withGateway: boolean): void {
       await frame.getByRole("button", { name: "키 저장" }).click();
       await expect(wizard.getByRole("button", { name: "다음" })).toBeEnabled();
       await wizard.getByRole("button", { name: "다음" }).click();
-      await wizard.getByRole("button", { name: "다음" }).click();
 
       await expect(wizard.getByRole("button", { name: "완료" })).toBeVisible();
       expect(await wizard.innerText()).not.toContain("게이트웨이");
