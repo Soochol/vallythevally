@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { THEME_KEYS } from "../src/persist/theme";
-import { contrastRatio, resolveColors } from "./contrast";
+import { contrastOf, contrastRatio, inkAndFill, resolveColors } from "./contrast";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { cell, expect, test } from "./harness";
 import { openSystemSettings } from "./system-menu";
@@ -9,6 +9,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 const MIN_EDGE_CONTRAST = 3;
 const MIN_EDGE_PX = 2;
+const MIN_TEXT_CONTRAST = 4.5;
 
 interface Edge { color: string; width: number }
 
@@ -45,6 +46,19 @@ async function expectEdgeReadable(page: Page, target: Locator, label: string): P
   expect(contrastRatio(edgeColor!, surface!), `${label} 가장자리 대비`).toBeGreaterThanOrEqual(MIN_EDGE_CONTRAST);
 }
 
+async function expectFaceSelected(page: Page, selected: Locator, other: Locator, label: string): Promise<void> {
+  await expect(selected, label).toBeVisible();
+  const edge = await selectedEdge(selected);
+  expect(edge.width, `${label} 가장자리 없음`).toBe(0);
+  await expect(selected, `${label} 굵기`).toHaveCSS("font-weight", "600");
+  const [on] = await inkAndFill(selected);
+  const [off] = await inkAndFill(other);
+  expect(on!.fill, `${label} 고른 면`).not.toBe(off!.fill);
+  expect(on!.ink, `${label} 고른 글자색`).not.toBe(off!.ink);
+  const [ratio] = await contrastOf(page, [on!], await surfaceColor(page));
+  expect(ratio, `${label} 글자 대비`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+}
+
 const useTheme = (page: Page, themeKey: string) => page.addInitScript((key) => localStorage.setItem("vally.theme", key), themeKey);
 
 for (const themeKey of THEME_KEYS) {
@@ -55,22 +69,25 @@ for (const themeKey of THEME_KEYS) {
     await expectEdgeReadable(page, page.getByRole("group", { name: "봉 주기" }).locator("[aria-pressed='true']").first(), `${themeKey} 봉 주기`);
   });
 
-  test(`${themeKey}: 시스템 설정 고른 메뉴가 2px 가장자리와 3:1 이상 대비다`, async ({ page }) => {
+  test(`${themeKey}: 시스템 설정 고른 메뉴는 가장자리 없이 면·글자색·굵기로 가리고 글자 대비가 4.5:1 이상이다`, async ({ page }) => {
     await useTheme(page, themeKey);
     await page.goto("/?symbol=005930");
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
     await openSystemSettings(page);
     const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-    await expectEdgeReadable(page, dialog.getByRole("tab", { selected: true }), `${themeKey} 시스템 설정 메뉴`);
+    await expectFaceSelected(page, dialog.getByRole("tab", { selected: true }), dialog.getByRole("tab", { selected: false }).first(), `${themeKey} 시스템 설정 메뉴`);
   });
 
-  test(`${themeKey}: 페이지 레일의 지금 페이지가 2px 가장자리와 3:1 이상 대비이고 가로 넘침이 없다`, async ({ page, scenario }) => {
+  test(`${themeKey}: 페이지 레일의 지금 페이지는 가장자리 없이 면·글자색·굵기로 가리고 글자가 칸과 화면을 넘치지 않는다`, async ({ page, scenario }) => {
     serveMarketRankings(scenario);
     await useTheme(page, themeKey);
     await page.goto("/market");
     const main = page.getByRole("main", { name: "시장 종합", exact: true });
     await expect(main).toBeVisible();
-    await expectEdgeReadable(page, page.locator(".page-rail-item[aria-current='page']"), `${themeKey} 페이지 레일`);
+    const current = page.locator(".page-rail-item[aria-current='page']");
+    await expectFaceSelected(page, current, page.locator(".page-rail-item:not([aria-current])").first(), `${themeKey} 페이지 레일`);
+    const spill = await current.evaluate((item) => item.querySelector("span")!.getBoundingClientRect().width - item.getBoundingClientRect().width);
+    expect(spill, `${themeKey} 고른 글자 넘침`).toBeLessThanOrEqual(0);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, `${themeKey} 가로 넘침`).toBeLessThanOrEqual(0);
   });

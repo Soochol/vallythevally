@@ -310,12 +310,6 @@
   background: var(--hover);
 }
 
-[data-style="bento"] .page-rail-item[aria-current="page"] {
-  background: var(--accent-soft);
-  color: var(--accent);
-  box-shadow: inset var(--size-2) 0 0 var(--sel-edge);
-}
-
 [data-style="bento"] .ui-badge {
   padding-inline: var(--size-8);
   border: 0;
