@@ -113,8 +113,10 @@ export function readLadderGeometry(container: HTMLElement): LadderGeometry {
   };
 }
 
+export const blockedAt = (geometry: LadderGeometry, x: number, y: number): boolean => geometry.blocked.some((box) => hits(box, x, y));
+
 export function orderCellIn(geometry: LadderGeometry, x: number, y: number): ResolvedOrderCell | null {
-  if (geometry.blocked.some((box) => hits(box, x, y))) return null;
+  if (blockedAt(geometry, x, y)) return null;
   const direct = geometry.cells.find((cell) => hits(cell, x, y));
   if (direct) return { side: direct.side, price: direct.price, rowKey: direct.rowKey };
   return findNearestOrderCell(geometry.cells, x, y);
