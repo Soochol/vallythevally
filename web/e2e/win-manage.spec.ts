@@ -84,8 +84,7 @@ test("창 더하기에서 지표를 고르면 지표 창이 생기고, 다시 �
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await addButton(page).click();
-  await expect(kindItem(page, "지표")).not.toContainText("열려 있음");
-  await expect(kindItem(page, "관심종목")).toContainText("1개 열림");
+  await expect(kindItem(page, "관심종목")).not.toContainText("열림");
   await kindItem(page, "지표").click();
   await expect(windowHeader(page, "지표")).toBeVisible();
   await expect(frames(page)).toHaveCount(4);
@@ -548,7 +547,7 @@ test("창 더하기 메뉴와 창 머리의 닫기 버튼을 키보드만으로 
   await page.keyboard.press("ArrowDown");
   await expect(kindItem(page, "차트")).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(kindItem(page, "지수 당일")).toBeFocused();
+  await expect(kindItem(page, "유사 패턴")).toBeFocused();
   await page.keyboard.press("ArrowUp");
   await expect(kindItem(page, "차트")).toBeFocused();
   await page.keyboard.press("ArrowRight");

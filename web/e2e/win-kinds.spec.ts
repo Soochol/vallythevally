@@ -71,7 +71,6 @@ for (const { kind, name } of KINDS) {
     await pollSaved(() => savedWindows(scenario).find((w) => w.kind === kind)?.link).toBe("b");
 
     await addButton(page).click();
-    await expect(kindItem(page, name)).toContainText("1개 열림");
     await kindItem(page, name).click();
     await expect(windowHeader(page, `${name} 1`)).toHaveCount(1);
     await expect(windowHeader(page, `${name} 2`)).toHaveCount(1);
@@ -101,7 +100,6 @@ test("순위 창은 창 더하기에서 열리고 고른 순위와 연동 색 �
   await pollSaved(() => savedWindows(scenario).find((w) => w.kind === "ranking")?.link).toBe("b");
 
   await addButton(page).click();
-  await expect(kindItem(page, "순위")).toContainText("1개 열림");
   await kindItem(page, "순위").click();
   await expect(windowHeader(page, "순위 1")).toHaveCount(1);
   await expect(windowHeader(page, "순위 2")).toHaveCount(1);
