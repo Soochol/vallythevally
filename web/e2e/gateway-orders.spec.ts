@@ -1,9 +1,7 @@
 import type { Request } from "@playwright/test";
-import { FakeGateway, GATEWAY_TARGET, showGatewayMeta, showVaultMeta } from "./fixtures/gateway";
+import { FakeGateway, GATEWAY_TARGET, showGatewayMeta } from "./fixtures/gateway";
 import { activateWindow, cell, chartOf, expect, test as base } from "./harness";
 import { BASE, CODE, cellAt, openOrderWindow, status, win } from "./order-window";
-import { openSystemSettings } from "./system-menu";
-import { orderDialog, orderSwitch, submitOrderTail } from "./order-switch";
 
 const test = base.extend<{ gateway: FakeGateway; legacyTrading: Request[] }>({
   gateway: async ({ context }, use) => {
@@ -82,27 +80,6 @@ test("체결 탭과 매수 한도는 게이트웨이의 당일 체결과 주문 
   await expect(status(page)).toContainText("최대 5");
   expect(gateway.calls("order")).toHaveLength(0);
   expect(legacyTrading.map((request) => new URL(request.url()).pathname)).toEqual([]);
-});
-
-test("게이트웨이 모드의 설정 화면에서 계좌 끝자리를 확인해야 주문을 켠다", async ({ page, context, gateway }) => {
-  gateway.orderSwitch = false;
-  await showVaultMeta(context);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await openSystemSettings(page);
-  const dialog = page.getByRole("dialog", { name: "시스템 설정", exact: true });
-  if ((await page.getByTestId("key-connect").count()) === 0) await dialog.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
-  await expect(orderSwitch(page)).not.toBeChecked();
-  await orderSwitch(page).click();
-  await expect(orderDialog(page)).toContainText("키움 합성 · ****-**78");
-  await submitOrderTail(page, "11");
-  await expect(orderDialog(page).getByRole("alert")).toContainText("끝자리");
-  expect(gateway.calls("order_switch")).toHaveLength(0);
-  await submitOrderTail(page, "78");
-  await expect(orderSwitch(page)).toBeChecked();
-  expect(gateway.calls("order_switch").map((call) => call.switch.enabled)).toEqual([true]);
-  expect(gateway.orderSwitch).toBe(true);
 });
 
 test("운영자 키로 봉을 받지 못하면 게이트웨이 내 키로 받아 차트를 그린다", async ({ page, scenario, gateway }) => {

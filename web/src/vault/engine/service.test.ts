@@ -4,7 +4,6 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderIntentRequest } from "../../api/generated/contract/OrderIntentRequest";
 import type { OrderLedgerView } from "../../api/generated/contract/OrderLedgerView";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
-import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import { ORDER_UNSENT_TEXT } from "../../features/order/unresolvedText";
 import { toBase64url } from "../bytes";
 import { ENGINE_VERSION } from "../protocol";
@@ -26,7 +25,6 @@ const TARGET = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
 const PLACE: OrderCommand = { type: "place", target: TARGET, symbol: "005930", side: "buy", venue: "krx", price: { kind: "limit", price: 70_000 }, quantity: 3 };
 const KEY_ORDER = "order-key-0000000001";
 const signed = (key = KEY_ORDER): SignedOrder => ({ deviceKey: "D".repeat(43), command: PLACE, idempotencyKey: key, signedAtMs: 1_700_000_000_000, signature: "S".repeat(86) });
-const signedSwitch = (enabled: boolean): SignedOrderSwitch => ({ deviceKey: "D".repeat(43), enabled, signedAtMs: 10, signature: "S".repeat(86) });
 const accepted = (orderNo: string): GatewayOutcome => ({ status: "ok", reply: { type: "order_accepted", orderNo, duplicate: false } });
 
 const idOf = async (key: StoredKey) => toBase64url(await keyFingerprint(key));
@@ -357,7 +355,7 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     expect(decodeMarketBatch(secondPlain[1]!.buffer)).toEqual([book(2), trade(2)]);
   });
 
-  test("set_key_disabled·claimFirst·조회 명령이 워커에서 동작하고, 남은 스위치 명령은 성공만 답한다", async () => {
+  test("set_key_disabled·claimFirst·조회 명령이 워커에서 동작한다", async () => {
     const r = rig({ keys: [STORED_A] });
     const port = new FakeAppPort();
     const id = await idOf(STORED_A);
@@ -369,8 +367,6 @@ describe("엔진 서비스: 워커 단일 소유와 직통 앱 포트", () => {
     await r.sendApp(port, { type: "command", command: { type: "key_owner", id, owned: true } });
     await r.sendApp(port, { type: "command", command: { type: "set_key_disabled", id, disabled: true } });
     expect(r.store.disabled).toEqual([id]);
-    await r.sendApp(port, { type: "order_switch", id: 1, signed: signedSwitch(true) });
-    expect(port.got).toContainEqual({ type: "done", id: 1 });
     await r.sendApp(port, { type: "query", id: 2, target: TARGET, query: { type: "balance" } });
     const queryWire = r.commands.find((command) => command.type === "query_account") as Extract<EngineCommandWire, { type: "query_account" }>;
     r.emit({ type: "account_query_result", request: queryWire.request, outcome: { status: "ok", reply: { type: "done" } } } as EngineEvent);

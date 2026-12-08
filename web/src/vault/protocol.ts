@@ -4,7 +4,6 @@ import type { OrderCommand } from "../api/generated/contract/OrderCommand";
 import type { OrderPrice } from "../api/generated/contract/OrderPrice";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../api/generated/contract/SignedOrderResolution";
-import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwitch";
 import type { VaultBlob } from "../api/generated/contract/VaultBlob";
 import { isBroker, isBrokerAccount } from "./brokerKeys";
 import { parseKisBridgeConfig } from "./engine/kisBridge";
@@ -197,12 +196,6 @@ export function parseSignedOrder(value: unknown): SignedOrder | null {
   const command = parseOrderCommand(value.command);
   if (!signed || !command || typeof value.idempotencyKey !== "string" || !IDEMPOTENCY_KEY.test(value.idempotencyKey)) return null;
   return { ...signed, command, idempotencyKey: value.idempotencyKey };
-}
-
-export function parseSignedSwitch(value: unknown): SignedOrderSwitch | null {
-  if (!isRecord(value) || typeof value.enabled !== "boolean") return null;
-  const signed = signedFields(value);
-  return signed ? { ...signed, enabled: value.enabled } : null;
 }
 
 export function parseSignedResolution(value: unknown): SignedOrderResolution | null {

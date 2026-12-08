@@ -15,7 +15,6 @@ import type { DeskEvent, EngineOrderEvent, EngineOrderWire } from "./types";
 
 export interface OrderTarget {
   orderResult(id: number, key: string, outcome: GatewayOutcome, text?: string, timing?: OrderTiming): void;
-  done(id: number): void;
   failed(id: number, code: VaultFailure): void;
 }
 

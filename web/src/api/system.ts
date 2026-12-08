@@ -134,7 +134,7 @@ export function useOrdersStatus() {
   return useQuery({ queryKey: ORDERS_QUERY_KEY, queryFn: ({ signal }) => gatewayOrders()?.status() ?? getJson<OrdersStatus>(ORDERS, signal), staleTime: Infinity });
 }
 export const checkOrdersAccount = (keyId: string) => gatewayOrders()?.checkAccount(keyId) ?? sendJson<OrdersAccountCheck>("POST", `${ORDERS}/check-account?keyId=${encodeURIComponent(keyId)}`, "{}");
-export const switchOrders = (input: OrdersSwitchInput) => gatewayOrders()?.switchOrders(input) ?? putJson<OrdersStatus>(ORDERS, input);
+export const switchOrders = (input: OrdersSwitchInput) => putJson<OrdersStatus>(ORDERS, input);
 
 export function useKiwoomUsage(refreshMs: number) {
   return useQuery({ queryKey: ["system", "kiwoom-usage"], queryFn: ({ signal }) => getJson<KiwoomUsage>(`${KIWOOM}/usage`, signal), refetchInterval: refreshMs, staleTime: 0 });

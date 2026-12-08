@@ -445,7 +445,6 @@ class Tab {
       }
       case "order_result":
       case "query_result":
-      case "done":
       case "failed":
         for (const sink of [...this.sinks]) sink.reply?.(message as never);
         return;

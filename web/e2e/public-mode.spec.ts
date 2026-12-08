@@ -273,7 +273,6 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
 
 test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매매 복기는 준비 중 안내를 보이며 no_keys에서만 키 안내 카드로 돌아간다", async ({ page, context, scenario }) => {
   const gateway = await FakeGateway.start();
-  gateway.orderSwitch = false;
   try {
     scenario.publicMode.enable(SESSION);
     await showGatewayMeta(context, gateway.url);
@@ -292,7 +291,7 @@ test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매�
     await expect(orderWindow).toBeVisible();
     await expect(page.getByTestId("key-gate")).toHaveCount(0);
     await expect.poll(() => gateway.calls("accounts").length).toBeGreaterThan(0);
-    await expect(orderWindow.getByTestId("order-gate")).toBeVisible();
+    await expect(orderWindow.getByTestId("order-gate")).toHaveCount(0);
     listenerOnlyForbidden(scenario);
 
     await page.evaluate(() => {
