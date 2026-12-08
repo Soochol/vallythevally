@@ -138,7 +138,7 @@ pub fn application_with_system(inputs: ApplicationInputs, system: impl Into<Syst
 }
 
 pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<SystemStartup>, source: Arc<dyn MarketSource>) -> Arc<AppState> {
-    let SystemStartup { state: system, key_setup, kis_factory, order_switch, duckdb_threads, ws_peer_close_timeout, ws_write_hook } = startup.into();
+    let SystemStartup { state: system, key_setup, kis_factory, order_switch, duckdb_threads, ws_seams } = startup.into();
     let ApplicationInputs { rest, clock, symbols, db, screener_store, stream: (stream, events), static_dir, screener_update_on_connect } = inputs;
     let generation = symbols.generation();
     let route = Arc::new(FeatureRoute::new(rest.clone(), clock.clone()));
@@ -199,7 +199,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
     let collected_store = crate::collected_store::CollectedStore::with_threads(duckdb_threads);
     let collected = crate::collected::Collected::new(collected_store.clone());
     let premarket = crate::premarket::PreMarketService::new(collected.clone());
-    let shutdown = Shutdown::with_ws(ws_peer_close_timeout, ws_write_hook);
+    let shutdown = Shutdown::with_ws(ws_seams);
     Arc::new(AppState {
         symbols,
         bars,

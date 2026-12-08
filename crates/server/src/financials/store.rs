@@ -64,7 +64,7 @@ impl Store {
         self.0.connect_options().get_filename().to_owned()
     }
 
-    pub async fn open_with(options: SqliteConnectOptions) -> Result<Self, Failure> {
+    async fn open_with(options: SqliteConnectOptions) -> Result<Self, Failure> {
         let path = options.get_filename().to_owned();
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
             tokio::fs::create_dir_all(parent).await.map_err(|_| Failure::Storage)?;
@@ -298,6 +298,27 @@ impl Store {
         list.push_unseparated(")");
         let row = query.build().fetch_one(&self.0).await.map_err(|_| Failure::Storage)?;
         Ok(row.get::<i64, _>(0) == corps.len() as i64)
+    }
+}
+
+pub mod testing {
+    use std::path::Path;
+    use std::time::Duration;
+
+    use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
+
+    use super::Store;
+    use crate::financials::model::Failure;
+
+    pub async fn open_without_fsync(path: &Path) -> Result<Store, Failure> {
+        Store::open_with(
+            SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Wal)
+                .synchronous(SqliteSynchronous::Off)
+                .busy_timeout(Duration::from_secs(5)),
+        ).await
     }
 }
 
