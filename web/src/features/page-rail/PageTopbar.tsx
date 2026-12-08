@@ -18,7 +18,6 @@ export function PageTopbar() {
           <BrandLink />
           <MockBadge />
         </div>
-        <span className="tb-sep" />
         <div ref={setPageSlot} className="page-topbar-slot" />
       </div>
       <div className="page-topbar-center">

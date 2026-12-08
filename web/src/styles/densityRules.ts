@@ -45,9 +45,10 @@ export const WINDOW_DENSITY_TOKENS = [
   "--win-chip-h",
 ] as const;
 
+const CONTROL_FIXED_HEIGHT_TOKENS: readonly string[] = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l"];
 const CONTROL_TARGET_TOKENS = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctrl-row"] as const;
 const CONTROL_FONT_TOKENS = ["--ctrl-fs-sub", "--ctrl-fs-s", "--ctrl-fs-b", "--ctrl-fs-m"] as const;
-const CONTROL_STRICT_MONOTONIC_TOKENS = ["--ctrl-m", "--ctrl-l", "--ctrl-row", "--ctrl-gap-s", "--ctrl-gap", "--ctrl-pad-x", "--ctrl-pad", "--ctrl-dlg-pad"] as const;
+const CONTROL_STRICT_MONOTONIC_TOKENS = ["--ctrl-row", "--ctrl-gap-s", "--ctrl-gap", "--ctrl-pad-x", "--ctrl-pad", "--ctrl-dlg-pad"] as const;
 const CONTROL_FONT_HEIGHT_PAIRS: readonly [string, string][] = [
   ["--ctrl-fs-sub", "--ctrl-xs"],
   ["--ctrl-fs-s", "--ctrl-s"],
@@ -302,7 +303,7 @@ function checkControlTokenValues(
 ): Map<string, number> {
   const values = new Map<string, number>();
   for (const prop of CONTROL_DENSITY_TOKENS) {
-    if (required && !required.has(prop)) {
+    if (required && !required.has(prop) && !CONTROL_FIXED_HEIGHT_TOKENS.includes(prop)) {
       report(`${prop}: 선언이 없다`);
       continue;
     }
@@ -360,6 +361,10 @@ function checkNormalCapAndMonotonicity(
       const prevPx = prev.get(prop);
       const nextPx = next.get(prop);
       if (prevPx === undefined || nextPx === undefined) continue;
+      if (CONTROL_FIXED_HEIGHT_TOKENS.includes(prop)) {
+        if (nextPx !== prevPx) report(`${prevName}→${nextName} ${prop}: 고정 높이 ${prevPx}px !== ${nextPx}px`);
+        continue;
+      }
       const strict = strictMonotonic && (CONTROL_STRICT_MONOTONIC_TOKENS as readonly string[]).includes(prop);
       if (strict ? nextPx <= prevPx : nextPx < prevPx) {
         report(`${prevName}→${nextName} ${prop}: ${prevPx}px ${strict ? ">=" : ">"} ${nextPx}px`);

@@ -108,8 +108,8 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s1);
-  padding: var(--s1) var(--s2);
+  gap: var(--s0);
+  padding: var(--s0) var(--s1);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
   background: var(--chart-bg);
@@ -118,8 +118,8 @@
 .sim-tag-chip {
   display: inline-flex;
   align-items: center;
-  gap: var(--s1);
-  padding: 2px var(--s2);
+  gap: var(--s0);
+  padding: 2px var(--s1);
   border-radius: var(--r-pill);
   background: var(--accent-soft);
   color: var(--text);
@@ -146,7 +146,7 @@
   background: transparent;
   color: var(--text);
   font-size: var(--fs-xs);
-  padding: var(--s1) 0;
+  padding: var(--s0) 0;
 }
 
 .sim-tag-input:focus {
@@ -156,12 +156,12 @@
 .sim-tag-suggestions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s1);
-  margin-top: var(--s1);
+  gap: var(--s0);
+  margin-top: var(--s0);
 }
 
 .sim-tag-suggest-btn {
-  padding: 2px var(--s2);
+  padding: 2px var(--s1);
   border: 1px dashed var(--line);
   border-radius: var(--r-pill);
   background: transparent;
@@ -179,8 +179,8 @@
 .sim-save-summary {
   display: flex;
   align-items: center;
-  gap: var(--s3);
-  padding: var(--s2) var(--s3);
+  gap: var(--s2);
+  padding: var(--s1) var(--s2);
   border-radius: var(--r-s);
   background: var(--raised);
   border: 1px solid var(--line);
@@ -245,7 +245,7 @@
 }
 
 .sim-lib-popover {
-  width: min(400px, calc(100vw - var(--s5)));
+  width: min(400px, calc(100vw - var(--s4)));
   max-height: min(600px, 80dvh);
   display: flex;
   flex-direction: column;
@@ -262,8 +262,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s2);
-  padding: var(--s2) var(--s3);
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
   background: var(--warning-soft);
   border-bottom: 1px solid var(--line);
   font-size: var(--fs-xs);
@@ -292,13 +292,13 @@
   overflow-y: auto;
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s1);
-  padding: var(--s2) var(--s3);
+  gap: var(--s0);
+  padding: var(--s1) var(--s2);
   border-bottom: 1px solid var(--line-subtle);
 }
 
 .sim-lib-tag-btn {
-  padding: 2px var(--s2);
+  padding: 2px var(--s1);
   border: 1px solid var(--line);
   border-radius: var(--r-pill);
   background: transparent;
@@ -324,7 +324,7 @@
 }
 
 .sim-lib-empty {
-  padding: var(--s5) var(--s3);
+  padding: var(--s4) var(--s2);
   text-align: center;
   color: var(--text-3);
   font-size: var(--ctrl-fs-sub);
@@ -342,7 +342,7 @@
 
 .sim-lib-card-top {
   display: flex;
-  gap: var(--s2);
+  gap: var(--s1);
   min-width: 0;
 }
 
@@ -355,13 +355,13 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--s1);
+  gap: var(--s0);
 }
 
 .sim-lib-card-title-row {
   display: flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--s1);
   min-width: 0;
 }
 
@@ -386,7 +386,7 @@
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
-  padding: 2px var(--s1);
+  padding: 2px var(--s0);
   border-radius: var(--r-s);
   opacity: 0.45;
 }
@@ -404,7 +404,7 @@
 .sim-lib-card-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s1);
+  gap: var(--s0);
   font-size: var(--fs-xs);
   color: var(--text-3);
 }
@@ -422,7 +422,7 @@
 .sim-lib-card-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s1);
+  gap: var(--s0);
 }
 
 .sim-lib-card-tag {
@@ -434,16 +434,16 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--s2);
+  gap: var(--s1);
 }
 
 .sim-lib-history {
   border-top: 1px solid var(--line);
-  padding: var(--s2) var(--s3);
+  padding: var(--s1) var(--s2);
   background: var(--chart-bg);
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
+  gap: var(--s1);
 }
 
 .sim-lib-history-head {
@@ -456,7 +456,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s2);
+  gap: var(--s1);
 }
 
 .sim-lib-history-info {

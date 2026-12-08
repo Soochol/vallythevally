@@ -21,7 +21,7 @@ const isInside = (path: string, folder: string): boolean => path.startsWith(`${f
 
 interface ScannedScript { code: string; literals: string[] }
 
-function scanScript(text: string): ScannedScript {
+export function scanScript(text: string): ScannedScript {
   let code = "";
   const literals: string[] = [];
   let index = 0;
@@ -194,7 +194,7 @@ function namedColorsIn(value: string): string[] {
   return [...value.replace(/url\([^)]*\)/gi, "").matchAll(NAMED_COLOR)].map((match) => match[0]);
 }
 
-function declarationsOf(text: string, isStyleSheetText: boolean): { property: string; value: string }[] {
+export function declarationsOf(text: string, isStyleSheetText: boolean): { property: string; value: string }[] {
   const pattern = isStyleSheetText
     ? /(?:^|[{;])\s*([a-z-][\w-]*)\s*:\s*([^;{}]+)/gi
     : /(?<![\w-])([a-z-][\w-]*)\s*:\s*([^;}\n"'`]+)/gi;

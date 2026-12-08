@@ -20,7 +20,7 @@
 
 .tm-head {
   box-sizing: border-box;
-  height: max(var(--win-head-h), calc(var(--ctrl-xs) + var(--s3)));
+  height: max(var(--win-head-h), calc(var(--ctrl-xs) + var(--s2)));
   flex: none;
   display: flex;
   align-items: center;

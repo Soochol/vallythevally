@@ -26,14 +26,14 @@ test("위 막대 섬은 창 폭을 쓰고 작업 영역은 그 아래에서 6px 
   const chart = await boxOf(cell(page));
   const chartFrame = await boxOf(canvasWindow(page, "cell-0"));
   const sideFrame = await boxOf(canvasWindow(page, "watchlist"));
-  expect(bar).toMatchObject({ x: GAP, y: GAP, width: 1440 - GAP * 2, height: 48 });
+  expect(bar).toMatchObject({ x: GAP, y: GAP, width: 1440 - GAP * 2, height: 44 });
   const rail = await boxOf(page.getByRole("navigation", { name: "드로잉 도구" }));
   expect(rail).toMatchObject({ x: GAP, y: area.y, height: area.height });
   const pages = await boxOf(page.getByRole("navigation", { name: "페이지 메뉴" }));
   expect(pages).toMatchObject({ x: 1440 - GAP - pages.width, y: area.y, height: area.height });
-  expect(area).toMatchObject({ x: rail.x + rail.width + GAP, y: GAP * 2 + 48, width: 1440 - GAP * 2 - rail.width - GAP - pages.width - GAP });
+  expect(area).toMatchObject({ x: rail.x + rail.width + GAP, y: GAP * 2 + 44, width: 1440 - GAP * 2 - rail.width - GAP - pages.width - GAP });
   expect(area.x + area.width + GAP).toBe(pages.x);
-  expect(strip).toMatchObject({ x: 0, width: 1440, height: 28 });
+  expect(strip).toMatchObject({ x: 0, width: 1440, height: 24 });
   expect(strip.y + strip.height).toBe(900);
   expect(area.y + area.height).toBe(strip.y - GAP);
   expect(Math.abs(chartFrame.x - area.x)).toBeLessThanOrEqual(1);
@@ -93,7 +93,7 @@ test("1024px 창에서도 위 막대가 창 폭을 쓰고 작업 영역이 그 �
   await page.setViewportSize({ width: 1024, height: 768 });
   const bar = await boxOf(toolbar(page));
   expect(bar).toMatchObject({ x: GAP, width: 1024 - GAP * 2 });
-  expect((await boxOf(workspace(page))).y).toBe(GAP * 2 + 48);
+  expect((await boxOf(workspace(page))).y).toBe(GAP * 2 + 44);
   expect(await toolbar(page).evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
   expect(await overflow(page)).toEqual([0, 0]);
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: info.outputPath("1024-shell.png") });

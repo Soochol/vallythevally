@@ -84,6 +84,25 @@ test("local_only는 같은 자리 톱니 단추가 같은 메뉴를 열고 로�
   await expect(menu(page).getByRole("menuitem", { name: "계정 설정" })).toHaveCount(0);
 });
 
+test("메뉴는 테두리 카드 없이 연결 상태를 한 줄로 보이고 화면 색은 이름표 옆 두 칸으로 고른다", async ({ page }) => {
+  await page.goto("/");
+  await avatar(page).click();
+  const connection = menu(page).getByRole("region", { name: "시세 연결" });
+  await expect(connection).toContainText("시세 연결 연결됨");
+  await expect(connection).toHaveCSS("border-top-width", "0px");
+  await expect(connection.getByText("시세 연결 연결됨")).toHaveCount(1);
+  const title = (await connection.getByText("시세 연결 연결됨").boundingBox())!;
+  const storage = (await connection.getByText("키는 PC 키체인에 보관").boundingBox())!;
+  expect(Math.abs(title.y + title.height / 2 - (storage.y + storage.height / 2))).toBeLessThanOrEqual(2);
+
+  const label = (await menu(page).getByText("화면", { exact: true }).boundingBox())!;
+  const dark = menu(page).getByRole("menuitemradio", { name: "다크" });
+  const darkBox = (await dark.boundingBox())!;
+  expect(darkBox.x).toBeGreaterThan(label.x + label.width);
+  expect(Math.abs(label.y + label.height / 2 - (darkBox.y + darkBox.height / 2))).toBeLessThanOrEqual(2);
+  await expect(dark).toHaveCSS("font-weight", "600");
+});
+
 for (const size of [{ width: 1280, height: 900 }, { width: 1024, height: 768 }]) {
   test(`${size.width}×${size.height}에서 위 막대가 가로로 넘치지 않고 아바타가 막대 안에 있다`, async ({ page, scenario }) => {
     scenario.publicMode.enable(SESSION);

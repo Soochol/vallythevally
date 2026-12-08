@@ -71,14 +71,14 @@ function StatusLine() {
   );
 }
 
-test("시세 공급원을 모를 때 상태 줄은 증권사 이름 대신 중립 문구를 쓴다", () => {
+test("상태 줄은 증권사 이름 대신 중립 문구를 쓴다", () => {
   useKiwoomLinkStore.setState({ status: NO_SOURCE_LINK, kiwoom: NO_SOURCE_LINK, source: null });
   const view = render(<StatusLine />);
-  expect(view.getByRole("status").textContent).toContain("증권사 키가 없습니다: 시스템 설정에서 넣으세요");
-  expect(view.getByTitle("증권사 연결 설정 열기")).toBeTruthy();
+  expect(view.getByRole("status").textContent).toContain("시세 키가 없습니다: 시스템 설정에서 넣으세요");
+  expect(view.getByTitle("시세 연결 설정 열기")).toBeTruthy();
   const disconnected: KiwoomLinkStatus = { ...NO_SOURCE_LINK, keySource: "file", state: "disconnected" };
   act(() => useKiwoomLinkStore.setState({ status: disconnected, kiwoom: disconnected }));
-  expect(view.getByRole("button", { name: "증권사에 연결" })).toBeTruthy();
+  expect(view.getByRole("button", { name: "시세에 연결" })).toBeTruthy();
   expect(view.container.textContent).not.toContain("키움");
   useKiwoomLinkStore.setState({ status: null, kiwoom: null, source: null });
 });

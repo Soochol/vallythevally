@@ -161,8 +161,6 @@ test("휴대폰 차트 지표 범례 줄은 높이 44px 한 덩어리 단추로 
 const THEME_COMBOS = [
   { style: "editorial", theme: "dark" },
   { style: "editorial", theme: "light" },
-  { style: "bento", theme: "dark" },
-  { style: "bento", theme: "light" },
 ] as const;
 
 test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 대비가 기준을 지킨다", async ({ page, scenario }) => {

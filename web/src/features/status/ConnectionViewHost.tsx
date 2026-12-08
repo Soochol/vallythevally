@@ -1,5 +1,5 @@
 import { useLayoutEffect } from "react";
-import { useKiwoomLinkStore, useSourceBroker } from "../../stores/kiwoomLink";
+import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
 import { useBrowserOffline, useConnectionMoments, useSecondsSince } from "../session-moments/useConnectionMoments";
 import { type ConnectionView, connectionView } from "./connectionView";
@@ -15,7 +15,7 @@ function useComputedConnectionView(): ConnectionView {
   const serverDownSeconds = useSecondsSince(connection.socket !== "open");
   const now = useServerTime(countsDownSeconds(link) ? "second" : "minute");
   const marketClosedToday = useServerMarketClosed();
-  const base = connectionView(connection, now, link, useSourceBroker(), { offline, serverDownSeconds, marketClosedToday });
+  const base = connectionView(connection, now, link, { offline, serverDownSeconds, marketClosedToday });
   return useConnectionMoments(base);
 }
 

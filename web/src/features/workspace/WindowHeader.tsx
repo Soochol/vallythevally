@@ -5,6 +5,7 @@ import { ScreenerBadge } from "../screener/ScreenerPanel";
 import { ChartHeadTools } from "./ChartHeadTools";
 import { LinkDot } from "./LinkDot";
 import { closeWindow, LAST_CHART_REASON } from "./manage";
+import { WindowSubject } from "./WindowSubject";
 
 type HeaderProps = { window: WindowState } & (
   | { action: { kind: "attach"; run(): void }; maximized?: never; onMaximize?: never; alwaysOnTop?: never; onToggleAlwaysOnTop?: never }
@@ -18,7 +19,10 @@ export function WindowHeader({ window, maximized, onMaximize, alwaysOnTop, onTog
   return (
     <>
       <LinkDot window={window} selected />
-      <span className="window-title">{name}</span>
+      <span className="window-name">
+        <span className="window-title">{name}</span>
+        <WindowSubject window={window} />
+      </span>
       {window.kind === "screener" && <ScreenerBadge id={window.id} />}
       <IntegratedBadge id={window.id} kind={window.kind} />
       <span className="window-actions">{showChartControls && <ChartHeadTools cellId={window.id} variant="window" />}

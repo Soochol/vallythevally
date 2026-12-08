@@ -428,8 +428,6 @@ test.describe("좁은 폭 축약 규칙과 4개 테마 대비", () => {
     const themes = [
       { style: "editorial", theme: "dark" },
       { style: "editorial", theme: "light" },
-      { style: "bento", theme: "dark" },
-      { style: "bento", theme: "light" },
     ] as const;
     for (const { style, theme } of themes) {
       await page.evaluate(({ s, t }) => {

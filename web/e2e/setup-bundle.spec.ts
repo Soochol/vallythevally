@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
+import { cell, DEFAULT_LAYOUT_ID, expect, pollSaved, test } from "./harness";
 import type { PublicSession } from "./fixtures/public-mode-data";
 import { openSystemSettings } from "./system-menu";
 
@@ -139,8 +139,12 @@ test("겹침 기본은 건너뛰기이며 모으기 규칙만 든 묶음은 안�
     lists: [{ id: "wl-keep", name: "유지 목록", symbols: ["035420"], groups: [] }],
   });
 
+  const documentPuts = () => scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r).startsWith("/v1/documents/")).map(pathOf);
+  const savedRecentSymbols = () => (scenario.publicMode.documents.body("settings", "main") as { recentSymbols?: string[] }).recentSymbols;
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await pollSaved(savedRecentSymbols).toEqual(["IDX:001"]);
+  const bootPuts = documentPuts();
   await openSystemSettings(page);
   const dlg = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await dlg.getByRole("tab", { name: "데이터" }).click();
@@ -152,7 +156,6 @@ test("겹침 기본은 건너뛰기이며 모으기 규칙만 든 묶음은 안�
     ],
   };
 
-  const putsBefore = scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r).startsWith("/v1/documents/")).length;
   await dlg.getByLabel("셋업 묶음 파일 선택").setInputFiles({
     name: "accumulate-only.json",
     mimeType: "application/json",
@@ -162,7 +165,7 @@ test("겹침 기본은 건너뛰기이며 모으기 규칙만 든 묶음은 안�
   const preview = dlg.getByTestId("setup-bundle-preview");
   await expect(preview.getByTestId("setup-bundle-desktop-only")).toContainText("이 화면에서는 가져오지 않습니다. 데스크톱 앱에서 가져오세요");
   await expect(preview.getByRole("button", { name: "가져오기 실행" })).toBeDisabled();
-  expect(scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r).startsWith("/v1/documents/"))).toHaveLength(putsBefore);
+  expect(documentPuts()).toEqual(bootPuts);
 
   await preview.getByRole("button", { name: "취소" }).click();
 
@@ -172,7 +175,6 @@ test("겹침 기본은 건너뛰기이며 모으기 규칙만 든 묶음은 안�
       { kind: "watchlists", id: "main", revision: 99, deleted: false, body: { lists: [{ id: "wl-new", name: "새 목록", symbols: ["005930"], groups: [] }] } },
     ],
   };
-  const wlPutsBefore = scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r) === "/v1/documents/watchlists/main").length;
   await dlg.getByLabel("셋업 묶음 파일 선택").setInputFiles({
     name: "overlap-watchlist.json",
     mimeType: "application/json",
@@ -186,7 +188,7 @@ test("겹침 기본은 건너뛰기이며 모으기 규칙만 든 묶음은 안�
 
   const result = dlg.getByTestId("setup-bundle-result");
   await expect(result.locator('[data-result-kind="watchlists"]')).toContainText("1");
-  expect(scenario.requests.filter((r) => r.method() === "PUT" && pathOf(r) === "/v1/documents/watchlists/main")).toHaveLength(wlPutsBefore);
+  expect(documentPuts()).toEqual(bootPuts);
   expect((scenario.publicMode.documents.body("watchlists", "main") as { lists: { id: string }[] }).lists[0]?.id).toBe("wl-keep");
 });
 

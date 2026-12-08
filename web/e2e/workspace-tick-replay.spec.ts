@@ -1204,12 +1204,12 @@ test("통합 복기 탐색 중 차트 힌트 없이 상단 고정폭 툴바의 �
   await expect(replayToolbar(page)).not.toContainText("1분 스냅샷");
   await expect(replayToolbar(page).getByTestId("explore-replay-guide")).toHaveText("차트 시점 가리키기");
   await expect(playBtn).toBeDisabled();
-  await expect.poll(() => replayToolbar(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(30);
-  await expect.poll(() => playBtn.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(22);
+  await expect.poll(() => replayToolbar(page).evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(28);
+  await expect.poll(() => playBtn.evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBe(24);
   await expect.poll(() => replayToolbar(page).getByTestId("explore-replay-exit").evaluate((el) => {
     const r = el.getBoundingClientRect();
     return `${Math.round(r.width)}x${Math.round(r.height)}`;
-  })).toBe("22x22");
+  })).toBe("24x24");
   await expect.poll(() => playBtn.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
 
   await hoverBar(page, at(MIDNIGHT, 9, 2));

@@ -175,17 +175,17 @@ test("목록 밀도를 따르는 호가주문창은 자유 배치에서 전역 �
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 
   await pickGlobalDensity(page, "micro");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "micro");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 354 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 348 });
 
   await pickGlobalDensity(page, "ultra");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 
   await pickGlobalDensity(page, "max");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "max");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 });

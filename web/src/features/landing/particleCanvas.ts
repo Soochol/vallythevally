@@ -25,7 +25,7 @@ export function readParticlePalette(root: Element = document.documentElement): P
 
 export function observeThemeChanges(onChange: () => void, root: Element = document.documentElement): () => void {
   const observer = new MutationObserver(() => onChange());
-  observer.observe(root, { attributes: true, attributeFilter: ["data-theme", "data-style"] });
+  observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
   return () => observer.disconnect();
 }
 

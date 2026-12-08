@@ -155,10 +155,10 @@ test("이미 고른 값을 한투가 받지 않으면 첫 받는 값으로 바�
   await pollSaved(() => savedRanking(scenario)).toEqual({ ...MOST_VIEWED_MINUTE, span: "today" });
 });
 
-test("한투로 받을 때 위 막대 연결 표시에 한투 이름이 붙고 키움이면 그대로다", async ({ page, scenario }) => {
+test("시세 공급원이 무엇이든 위 막대 연결 표시에 증권사 이름이 없다", async ({ page, scenario }) => {
   scenario.live.marketSource = KIS_MARKET_SOURCE;
   await page.goto("/");
-  await expect(statusBar(page).getByRole("status")).toHaveText("한투 실시간 연결됨");
+  await expect(statusBar(page).getByRole("status")).toHaveText("실시간 연결됨");
   scenario.live.source(KIWOOM_MARKET_SOURCE);
   await expect(statusBar(page).getByRole("status")).toHaveText("실시간 연결됨");
 });
