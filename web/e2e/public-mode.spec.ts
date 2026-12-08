@@ -190,7 +190,9 @@ test("공개 모드 첫 로그인 뒤 마법사는 자동으로 열리지 않고
   await dlg.getByLabel("포털에 이 IP를 등록했습니다").check();
   await dlg.getByRole("button", { name: "다음" }).click();
 
-  await expect(dlg).toContainText(`${VAULT_ORIGIN} (금고 iframe)`);
+  await expect(dlg).toContainText("키 전용 보안 칸");
+  await expect(dlg).not.toContainText("금고 iframe");
+  await expect(dlg.getByText(VAULT_ORIGIN)).toBeHidden();
   const frame = page.frameLocator('iframe[title="증권사 키 금고"]');
   await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-PUBLIC-APPKEY-01");
   await frame.getByLabel("시크릿").fill("SYNTH-PUBLIC-SECRET-01");

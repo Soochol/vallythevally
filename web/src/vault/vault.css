@@ -38,20 +38,36 @@ h2 {
   padding: 6px 0;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
+.vault-key-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vault-keys li button {
+  flex: none;
+}
 .vault-key-mask {
   color: #8e8b84;
   font-family: ui-monospace, monospace;
 }
 .vault-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+}
+.vault-form[hidden],
+.vault-actions[hidden] {
+  display: none;
 }
 .vault-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
 }
 .vault-form label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   font-size: 13px;
   color: #b6b3ab;
@@ -63,10 +79,14 @@ h2 {
 }
 .vault-input-row input {
   flex: 1;
-  min-width: 0;
+}
+.vault-input-row button {
+  flex: none;
 }
 input,
 select {
+  min-width: 0;
+  max-width: 100%;
   font: inherit;
   height: 36px;
   padding: 0 10px;
@@ -172,4 +192,16 @@ button {
 [data-view="sync"] .vault-sync,
 [data-mode="manage"] .vault-keys[hidden] + .vault-sync {
   margin-top: 0;
+}
+@media (max-width: 400px), (pointer: coarse) {
+  input,
+  select,
+  button,
+  .vault-btn,
+  .vault-btn-primary,
+  .vault-btn-sm,
+  .vault-reset-link {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }

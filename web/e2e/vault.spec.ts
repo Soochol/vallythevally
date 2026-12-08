@@ -137,6 +137,7 @@ test("앱 화면의 스크립트는 금고의 입력 값과 저장소를 읽지 
   await frame.getByLabel("시크릿").fill(SECRET);
   await frame.getByRole("button", { name: "키 저장" }).click();
   await expect(frame.getByText("키움 · 보조")).toBeVisible();
+  await frame.getByRole("button", { name: "키 하나 더 추가" }).click();
   await frame.getByLabel("시크릿").fill("SYNTH-SECRET-typed-only");
 
   const reach = await page.evaluate(() => {
@@ -313,6 +314,8 @@ test("마법사의 금고 view 명령과 형식 경고·이름표 떼기·기본
   await frame.getByRole("button", { name: "키 저장" }).click();
   await expect(frame.getByRole("button", { name: "삭제" })).toBeVisible();
 
+  await expect(frame.getByRole("textbox", { name: "앱키" })).toBeHidden();
+  await frame.getByRole("button", { name: "키 교체" }).click();
   await frame.getByRole("textbox", { name: "앱키" }).fill("SYNTH-KEY-REPLACED-2");
   await frame.getByLabel("시크릿").fill("SYNTH-SECRET-REPLACED-2");
   await frame.getByRole("button", { name: "키 저장" }).click();
