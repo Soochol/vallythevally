@@ -98,7 +98,7 @@ export const SCALE_BASELINE: ScaleBaseline = {
   "/src/styles/landing.css": {"size-token":60,"raw-spacing":3,"bold-weight":4,"unnamed-z":2},
   "/src/styles/market-window.css": {"size-token":176,"bold-weight":9,"unnamed-z":8},
   "/src/styles/motion.css": {"size-token":3},
-  "/src/styles/order-window.css": {"size-token":215,"bold-weight":16,"unnamed-z":7},
+  "/src/styles/order-window.css": {"size-token":215,"bold-weight":16,"unnamed-z":6},
   "/src/styles/phone.css": {"size-token":36,"bold-weight":2,"unnamed-z":3},
   "/src/styles/screener-live.css": {"size-token":5},
   "/src/styles/screener.css": {"size-token":24},
