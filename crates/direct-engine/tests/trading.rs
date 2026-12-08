@@ -444,6 +444,36 @@ fn two_look_alike_orders_leave_the_decision_to_the_user_and_the_user_can_settle_
 }
 
 #[test]
+fn a_lost_place_never_takes_the_number_of_a_look_alike_order_still_on_its_way() {
+    let mut rig = Rig::live();
+    let first = rig.order("a", place(1));
+    let second = rig.order("b", place(1));
+    rig.reply(calls(&first)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    let early = rig.probe_reads(&open_page(&[open_row("0000702", 1, 1, "1")]), NO_FILLS);
+    assert!(events(&early).is_empty());
+    assert_eq!(rig.engine.next_wake_ms(), Some(rig.now + broker_core::judge::PROBE_RETRY_MS));
+
+    let done = rig.reply(calls(&second)[0].id, answer(r#"{"return_code":0,"return_msg":"ok","ord_no":"0000702"}"#));
+    assert_eq!(results(&done, &idem("b")), vec![accepted("0000702")]);
+    rig.now += broker_core::judge::PROBE_RETRY_MS;
+    let absent = rig.probe_reads(&open_page(&[open_row("0000702", 1, 1, "1")]), NO_FILLS);
+    assert!(events(&absent).is_empty());
+    rig.now += broker_core::judge::ABSENT_RECHECK_MS;
+    let settled = rig.probe_reads(&open_page(&[open_row("0000702", 1, 1, "1")]), NO_FILLS);
+    assert_eq!(events(&settled), vec![&EngineEvent::OrderResolved { key: idem("a"), order_no: None, by: OrderResolvedBy::Probe }]);
+}
+
+#[test]
+fn a_different_order_on_its_way_does_not_delay_the_lookup_of_a_lost_place() {
+    let mut rig = Rig::live();
+    let first = rig.order("a", place(1));
+    rig.order("b", place(2));
+    rig.reply(calls(&first)[0].id, HttpResult::Failed { stage: FailStage::AwaitResponse, timed_out: true });
+    let found = rig.probe_reads(&open_page(&[open_row("0000777", 1, 1, "1")]), NO_FILLS);
+    assert_eq!(events(&found), vec![&EngineEvent::OrderResolved { key: idem("a"), order_no: Some(order_no("0000777")), by: OrderResolvedBy::Probe }]);
+}
+
+#[test]
 fn resolving_a_key_outside_the_engine_reports_outside_engine_and_leaves_the_ledger_untouched() {
     let mut rig = Rig::live();
     let out = rig.command(Command::ResolveOrder { key: idem("none"), order_no: None });
