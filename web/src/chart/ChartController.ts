@@ -174,7 +174,6 @@ export type CellStatus =
       olderError: ApiRequestError | null;
       olderLoading: boolean;
       refreshError?: ApiRequestError | null;
-      /** 가장 이른 봉이 보이고 더 받을 과거가 없다. 분봉이면 `intraday`다. */
       historyEnd: HistoryEnd | null;
     }
   | { kind: "error"; error: ApiRequestError };
