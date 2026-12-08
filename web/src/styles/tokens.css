@@ -177,7 +177,7 @@
 }
 
 [data-density] { --row-ctl-h: min(var(--ctl-xs), calc(var(--row-h) - var(--size-2))); }
-.ui-colhead { --colhead-h: var(--win-colhead-h); --colhead-fs: var(--fs-row-sub); --colhead-fw: 500; --colhead-color: var(--text-3); --colhead-bg: var(--strip-cover); --colhead-line: var(--line); }
+.ui-colhead, .mw-lhead, .od-colhead { --colhead-h: var(--win-colhead-h); --colhead-fs: var(--fs-row-sub); --colhead-fw: 500; --colhead-color: var(--text-3); --colhead-bg: var(--strip-cover); --colhead-line: var(--line); }
 .ui-colhead[data-surface="page"] { --colhead-h: var(--colhead-h-page); --colhead-fs: var(--fs-xs); }
 
 [data-density="micro"] { --row-h: 20px; --row-h-sm: 16px; --tape-row-h: 16px; --fs-row: var(--fs-row-1); --fs-row-sub: var(--fs-row-sub-1); }

@@ -174,7 +174,7 @@
 
   .ui-colhead { box-sizing:border-box; background:var(--colhead-bg); color:var(--colhead-color); font-size:var(--colhead-fs); font-weight:var(--colhead-fw); white-space:nowrap; user-select:none; }
   .ui-colhead:where(div) { height:var(--colhead-h); padding-inline:var(--win-pad-x); box-shadow:inset 0 calc(-1 * var(--size-1)) 0 var(--colhead-line); }
-  .ui-colhead:where(thead) th { height:var(--colhead-h); font-weight:var(--colhead-fw); text-align:start; }
+  .ui-colhead:where(thead) th { height:var(--colhead-h); background:var(--colhead-bg); font-weight:var(--colhead-fw); text-align:start; }
   .ui-colhead:where(thead) > tr > * { box-shadow:inset 0 calc(-1 * var(--size-1)) 0 var(--colhead-line); }
   .ui-colhead [data-align=start] { text-align:start; }
   .ui-colhead [data-align=center] { text-align:center; }

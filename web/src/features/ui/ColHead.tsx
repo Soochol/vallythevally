@@ -2,7 +2,7 @@ import type { ButtonHTMLAttributes, HTMLAttributes, ThHTMLAttributes } from "rea
 import { SortIcon } from "../icons";
 
 export type ColAlign = "start" | "center" | "end";
-export type SortDirection = "ascending" | "descending";
+export type HeadSort = "ascending" | "descending";
 
 export function ColHead({ className = "", ...rest }: HTMLAttributes<HTMLDivElement>) {
   return <div {...rest} className={`ui-colhead ${className}`} />;
@@ -15,7 +15,7 @@ export function TableHead({ className = "", ...rest }: HTMLAttributes<HTMLTableS
 interface SortHeadProps extends Omit<ThHTMLAttributes<HTMLTableCellElement>, "align" | "aria-sort"> {
   cell?: "th" | "span";
   align?: ColAlign;
-  direction: SortDirection | null;
+  direction: HeadSort | null;
   onSort(): void;
   buttonProps?: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "type" | "onClick"> & Record<`data-${string}`, string | boolean>;
 }
