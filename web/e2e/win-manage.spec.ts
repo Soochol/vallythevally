@@ -5,6 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { STAGING_PREFIX } from "../src/chart/drawings/journal";
 import { findSymbol } from "../dev/fakeMarket";
 import { type Scenario, activateWindow, cell, chartOf, DEFAULT_LAYOUT_ID, expect, test, pollSaved, windowHeader } from "./harness";
+import { runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000" });
 
@@ -230,8 +231,7 @@ test("닫기 버튼은 창 머리에서 연동 색 점에 가리지 않고 버�
   twoSamsungCharts(scenario);
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
-  await topbar(page).getByRole("button", { name: /^레이아웃:/ }).click();
-  await page.getByRole("menu", { name: "레이아웃", exact: true }).getByRole("menuitem", { name: /^가지런히/ }).click();
+  await runCommand(page, "가지런히 놓기");
   const buttons = page.locator("[data-window-header]").getByRole("button", { name: /닫기$/ });
   await expect(buttons).toHaveCount(4);
   for (const button of await buttons.all()) {

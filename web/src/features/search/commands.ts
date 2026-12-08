@@ -6,9 +6,10 @@ import { DESKTOP_QUERY } from "../../lib/media";
 import { WINDOW_KINDS } from "../../layout/kinds";
 import { creatableWindowKinds, paletteAccountSource } from "../portfolio/accountSource";
 import { useLayoutStore } from "../../stores/layout";
+import { layoutCommands } from "../layouts/controller";
 import { useSelectionStore } from "../../stores/selection";
 import type { SearchCommand } from "../commands/registry";
-import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, SlidersIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../icons";
+import { AccumulateIcon, BacktestIcon, CameraIcon, CopyIcon, EtfIcon, FunnelIcon, GearIcon, HeatmapIcon, IndicatorIcon, KeyboardIcon, ListIcon, LogScaleIcon, MarketIcon, RedoIcon, SlidersIcon, TidyIcon, TradesIcon, UndoIcon, WorkspaceIcon } from "../icons";
 import { isPublicMode } from "../../public-mode/serverMode";
 import { isOperator } from "../../public-mode/session";
 import { railPagesFor } from "../page-rail/pages";
@@ -72,6 +73,32 @@ const undoLayoutCommand: SearchCommand = {
   },
 };
 
+const redoLayoutCommand: SearchCommand = {
+  id: "layout-redo",
+  label: "배치 다시 하기",
+  keywords: "창 레이아웃 redo",
+  shortcut: "Ctrl+Shift+Z",
+  group: "layout",
+  icon: RedoIcon,
+  run: () => {
+    if (!getWorkspaceSurface().supportsWindowLayout) return;
+    const layout = useLayoutStore.getState();
+    if (layout.redos.length === 0) useSelectionStore.getState().showToast("다시 할 배치 변경이 없습니다");
+    else layout.redoArrangement();
+  },
+};
+
+const tidyLayoutCommand: SearchCommand = {
+  id: "layout-tidy",
+  label: "가지런히 놓기",
+  keywords: "창 레이아웃 정리 겹침 tidy",
+  group: "layout",
+  icon: TidyIcon,
+  run: () => {
+    if (getWorkspaceSurface().supportsWindowLayout) layoutCommands.resetPlacement();
+  },
+};
+
 const pageCommands = (): readonly SearchCommand[] => railPagesFor(isPublicMode(), { operator: isOperator() }).map(({ id, path, label }): SearchCommand => ({
   id: `page-${id}`,
   label: `${label} 열기`,
@@ -116,7 +143,7 @@ export const defaultSearchCommands = (keys: ActionKeys): readonly SearchCommand[
       }
     }),
     screenerRunCommand((client) => screenEditingFor(client, onDesktop() ? firstScreenerWindow() : null)),
-    ...(surface.supportsWindowLayout ? [...addWindowCommands(), undoLayoutCommand] : []),
+    ...(surface.supportsWindowLayout ? [...addWindowCommands(), tidyLayoutCommand, undoLayoutCommand, redoLayoutCommand] : []),
     ...pageCommands(),
     hotkeySheetCommand,
   ];
