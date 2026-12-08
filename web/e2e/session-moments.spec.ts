@@ -10,26 +10,27 @@ async function pauseClock(page: Page) {
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 3000));
 }
 
-const clockText = (page: Page) => chip(page).locator(".topbar-clock-time");
+const fullTime = async (page: Page): Promise<string> => /\d\d:\d\d:\d\d/.exec((await chip(page).getAttribute("title")) ?? "")![0];
+const expectTime = (page: Page, time: string) => expect(chip(page)).toHaveAttribute("title", new RegExp(`^KST ${time} `));
 const secondsOf = (text: string): number => {
   const [h, m, sec] = text.split(":").map(Number);
   return h! * 3600 + m! * 60 + sec!;
 };
 
 async function shownSeconds(page: Page): Promise<number> {
-  return secondsOf(await clockText(page).innerText());
+  return secondsOf(await fullTime(page));
 }
 
 async function advanceTo(page: Page, target: string) {
   const delta = secondsOf(target) - (await shownSeconds(page));
   await page.clock.runFor(delta * 1000);
-  await expect(clockText(page)).toHaveText(target);
+  await expectTime(page, target);
 }
 
 async function advanceBy(page: Page, seconds: number) {
   const target = (await shownSeconds(page)) + seconds;
   await page.clock.runFor(seconds * 1000);
-  await expect(clockText(page)).toHaveText(new Date(target * 1000).toISOString().slice(11, 19));
+  await expectTime(page, new Date(target * 1000).toISOString().slice(11, 19));
 }
 
 const noteBlocksPointer = (page: Page) =>

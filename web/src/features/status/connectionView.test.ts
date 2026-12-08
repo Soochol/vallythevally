@@ -58,7 +58,7 @@ const link = (patch: Partial<KiwoomLinkStatus>): KiwoomLinkStatus => ({
 });
 
 test.each<[string, Partial<KiwoomLinkStatus>, Omit<ReturnType<typeof connectionView>, "action" | "pulse" | "recovered">]>([
-  ["키 없음", { state: "noKey" }, { tone: "gray", text: "키움 키가 없습니다: 시스템 설정에서 넣으세요" }],
+  ["키 없음", { state: "noKey" }, { tone: "gray", text: "시세 키가 없습니다: 시스템 설정에서 넣으세요" }],
   ["연결 안 함, 시작 때 연결", { state: "disconnected", atStart: "connects" }, { tone: "gray", text: "키는 저장됨 · 연결하지 않았습니다" }],
   ["연결 안 함, 끊어 둠", { state: "disconnected", atStart: "keptDisconnected" }, { tone: "gray", text: "연결을 끊어 두었습니다" }],
   ["연결 중", { state: "connecting" }, { tone: "amber", text: "시세에 연결하는 중" }],
@@ -122,25 +122,18 @@ describe("상태 줄의 바로 연결 단추", () => {
   });
 });
 
-test("시세 공급원이 한투이면 연결됨·장 마감에만 이름이 붙고 끊김·연결 전 문장은 공급원과 상관없이 같다", () => {
-  expect(connectionView(open({}), MON_1000, null, "kis").text).toBe("한투 실시간 연결됨");
-  expect(connectionView(open({}), MON_1000, null, "kiwoom").text).toBe("실시간 연결됨");
-  expect(connectionView(open({ realtime: "notConnected" }), MON_1000, null, "kis").text).toBe("시세에 연결하지 않았습니다");
-  expect(connectionView(open({ realtime: "reconnecting" }), MON_1000, null, "kis").text).toBe("시세에 다시 연결하는 중 (14:02부터)");
-});
-
 describe("서버 끊김은 경고색이고 오래가면 위험색이다", () => {
   test("10초 전까지는 amber, 10초부터는 red이고 문장은 같다", () => {
     const closed = { socket: "closed" } as const;
-    const calm = (serverDownSeconds: number) => connectionView(closed, MON_1000, null, "kiwoom", { offline: false, serverDownSeconds });
+    const calm = (serverDownSeconds: number) => connectionView(closed, MON_1000, null, { offline: false, serverDownSeconds });
     expect(calm(0)).toMatchObject({ tone: "amber", text: "서버에 다시 연결하는 중" });
     expect(calm(SERVER_DOWN_RED_AFTER_SECONDS - 1).tone).toBe("amber");
     expect(calm(SERVER_DOWN_RED_AFTER_SECONDS)).toMatchObject({ tone: "red", text: "서버에 다시 연결하는 중" });
   });
 
   test("브라우저가 오프라인이면 소켓 상태와 상관없이 즉시 red 인터넷 연결 없음이다", () => {
-    expect(connectionView(open({}), MON_1000, null, "kiwoom", { offline: true, serverDownSeconds: 0 })).toMatchObject({ tone: "red", text: OFFLINE_TEXT, action: null });
-    expect(connectionView({ socket: "closed" }, MON_1000, null, "kiwoom", { offline: true, serverDownSeconds: 0 }).text).toBe(OFFLINE_TEXT);
+    expect(connectionView(open({}), MON_1000, null, { offline: true, serverDownSeconds: 0 })).toMatchObject({ tone: "red", text: OFFLINE_TEXT, action: null });
+    expect(connectionView({ socket: "closed" }, MON_1000, null, { offline: true, serverDownSeconds: 0 }).text).toBe(OFFLINE_TEXT);
   });
 });
 

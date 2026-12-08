@@ -9,7 +9,7 @@
   --fs-display: clamp(34px, 6vw, 88px); --fs-title: clamp(26px, 3vw, 40px); --fs-lead: clamp(15px, 1.4vw, 19px);
   --s0: 2px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
   --r-s: 4px; --r-m: 6px; --r-l: 8px; --r-pill: var(--r-s); --r-round: 9999px;
-  --island-gap: 6px; --island-h: 48px; --sentence-editor-max-h: 785px;
+  --island-gap: 6px; --island-h: 44px; --sentence-editor-max-h: 785px;
   --ctl-xs: var(--ctl-s); --ctl-s: 24px; --ctl-m: 28px; --ctl-l: 36px; --row-h: 32px; --row-h-sm: 24px; --tape-row-h: 24px; --row-ctl-h: min(var(--ctl-xs), calc(var(--row-h) - var(--size-2))); --win-head-h: 32px; --win-colhead-h: 24px; --win-pad-x: var(--s3); --win-pad-xs: var(--s2); --win-gap: var(--s1); --win-chip-h: var(--size-16); --colhead-h-page: 32px;
   --ctrl-xs: var(--ctl-s); --ctrl-s: var(--ctl-s); --ctrl-m: var(--ctl-m); --ctrl-l: var(--ctl-l); --ctrl-row: 32px;
   --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m);

@@ -297,13 +297,11 @@ test("상단 바 호가 복기 버튼이 컴팩트 고정폭 통합 툴바로 �
       animationName: cs.animationName,
       borderTopWidth: cs.borderTopWidth,
       borderBottomWidth: cs.borderBottomWidth,
-      borderTopColor: cs.borderTopColor,
     };
   });
   expect(idleStyle.animationName).toBe("none");
-  expect(idleStyle.borderTopWidth).toBe("1px");
-  expect(idleStyle.borderBottomWidth).toBe("1px");
-  expect(idleStyle.borderTopColor).not.toBe("rgba(0, 0, 0, 0)");
+  expect(idleStyle.borderTopWidth).toBe("0px");
+  expect(idleStyle.borderBottomWidth).toBe("0px");
 
   await replay.click();
   await expect(morphToolbar).toBeVisible();
