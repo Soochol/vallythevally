@@ -5,6 +5,7 @@ import { ACCOUNT, KEY_ONE, SPLIT_TAIL_ACCOUNT, userTail } from "./fixtures/vault
 import { activateWindow, cell, expect } from "./harness";
 import { BASE, cellAt, openOrderWindow, status, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
+import { orderDialog, orderSwitch, submitOrderTail, turnOrdersOn } from "./order-switch";
 
 
 
@@ -16,15 +17,12 @@ async function openSwitchPanel(page: Page) {
   const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
   await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
   if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  return { dialog, panel: page.getByTestId("gateway-orders") };
+  return dialog;
 }
 
 async function enableOrders(page: Page, tail: string) {
-  const { dialog, panel } = await openSwitchPanel(page);
-  await expect(panel).toContainText(`****-**${tail}`);
-  await panel.getByRole("textbox").fill(tail);
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
+  const dialog = await openSwitchPanel(page);
+  await turnOrdersOn(page, tail);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 }
@@ -148,19 +146,18 @@ test("주문 켜기는 8자리 계좌번호의 끝 2자리를 받고 상품 구�
   void orderGateway;
   await showDirectMeta(context);
   await openWithStoredKey(page, scenario, kiwoom, SPLIT_TAIL_ACCOUNT);
-  const { panel } = await openSwitchPanel(page);
-  await expect(panel).toContainText("****-**56");
-  const input = panel.getByRole("textbox");
-  expect(await borderWidthOf(input)).toBeGreaterThan(0);
-  await input.fill("11");
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByRole("alert")).toContainText("계좌번호 끝자리가 맞지 않습니다");
+  await openSwitchPanel(page);
+  await orderSwitch(page).click();
+  await expect(orderDialog(page)).toContainText("실제 체결됩니다");
+  await expect(orderDialog(page)).toContainText("****-**56");
+  expect(await borderWidthOf(orderDialog(page).getByRole("textbox"))).toBeGreaterThan(0);
+  await submitOrderTail(page, "11");
+  await expect(orderDialog(page).getByRole("alert")).toContainText("계좌번호 끝자리가 맞지 않습니다");
   expect(audits.of("switch")).toHaveLength(0);
-  await input.fill("56");
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
+  await submitOrderTail(page, "56");
+  await expect(orderDialog(page)).toHaveCount(0);
+  await expect(orderSwitch(page)).toBeChecked();
   expect(audits.of("switch")).toHaveLength(1);
-  expect(await borderWidthOf(panel.getByRole("button", { name: "주문 끄기" }))).toBeGreaterThan(0);
 });
 
 test("주문 켜기를 감사가 거절하면 내부 코드 없는 중립 문구가 보인다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
@@ -168,10 +165,40 @@ test("주문 켜기를 감사가 거절하면 내부 코드 없는 중립 문구
   audits.overrides.switch = { status: 409, body: { code: "bad_signature", message: "거절" } };
   await showDirectMeta(context);
   await openWithStoredKey(page, scenario, kiwoom, SPLIT_TAIL_ACCOUNT);
-  const { panel } = await openSwitchPanel(page);
-  await panel.getByRole("textbox").fill("56");
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByRole("alert")).toHaveText("요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요");
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 꺼짐");
+  await openSwitchPanel(page);
+  await orderSwitch(page).click();
+  await submitOrderTail(page, "56");
+  await expect(orderDialog(page).getByRole("alert")).toHaveText("요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요");
+  await expect(orderSwitch(page)).not.toBeChecked();
   expect(audits.of("switch")).toHaveLength(1);
+});
+
+test("확인 창을 닫으면 설정 창은 남고 감사 호출 없이 꺼진 채다", async ({ page, context, scenario, kiwoom, audits, orderGateway }) => {
+  void orderGateway;
+  await showDirectMeta(context);
+  await openWithStoredKey(page, scenario, kiwoom, SPLIT_TAIL_ACCOUNT);
+  const settings = await openSwitchPanel(page);
+  await orderSwitch(page).click();
+  await expect(orderDialog(page).getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(orderDialog(page)).toHaveCount(0);
+  await expect(settings).toBeVisible();
+  await expect(orderSwitch(page)).not.toBeChecked();
+  expect(audits.of("switch")).toHaveLength(0);
+});
+
+test("휴대폰 폭에서도 스위치와 확인 창 단추가 44px 이상이고 가로로 넘치지 않는다", async ({ page, context, scenario, kiwoom, orderGateway }) => {
+  void orderGateway;
+  await showDirectMeta(context);
+  await openWithStoredKey(page, scenario, kiwoom, SPLIT_TAIL_ACCOUNT);
+  await openSwitchPanel(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const heightOf = async (target: Locator) => (await target.boundingBox())!.height;
+  expect(await heightOf(orderSwitch(page))).toBeGreaterThanOrEqual(44);
+  await orderSwitch(page).click();
+  const confirm = orderDialog(page);
+  for (const target of [confirm.getByRole("textbox"), confirm.getByRole("button", { name: "취소" }), confirm.getByRole("button", { name: "실전 주문 켜기" })]) {
+    expect(await heightOf(target)).toBeGreaterThanOrEqual(44);
+  }
+  expect(await confirm.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 });
