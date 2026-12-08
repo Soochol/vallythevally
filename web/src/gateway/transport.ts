@@ -9,7 +9,6 @@ import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwi
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { capabilitiesOf } from "../features/order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
-import { KST_OFFSET_SECONDS } from "../lib/kst";
 import { isBrokerAppOnlyHere } from "../shell";
 import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";
 import type { DeskEvent, EngineAccountQuery, EngineAccountTarget } from "../vault/engine/types";
@@ -19,7 +18,6 @@ import type { GatewayCaller } from "./orders";
 export const QUERY_WAIT_MS = 15_000;
 export const HISTORY_WAIT_MS = 60_000;
 export { ORDER_WAIT_MS };
-const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 
 export type EngineChannel = Pick<EnginePort, "request" | "subscribe"> & { readonly isMeasuring?: boolean };
 
@@ -150,14 +148,12 @@ export interface EngineAccountRow {
 
 export interface EngineCallerDeps {
   readonly rows: () => readonly EngineAccountRow[];
-  readonly now: () => number;
 }
 
 const unsupported = (): GatewayOutcome => failure("unsupported");
 const done: GatewayOutcome = { status: "ok", reply: { type: "done" } };
 const accountKey = (target: EngineAccountTarget): string => `${target.broker}:${target.brokerAccount}`;
 const compactDay = (utcMs: number): string => new Date(utcMs).toISOString().slice(0, 10).replaceAll("-", "");
-const kstCompact = (atMs: number): string => compactDay(atMs + KST_OFFSET_MS);
 const utcMsOf = (day: string): number => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)));
 
 interface DaySpan {
@@ -244,10 +240,9 @@ export class EngineCaller implements GatewayCaller {
   }
 
   private async fillsRange(call: Extract<GatewayCall, { type: "fills_range" }>): Promise<GatewayOutcome> {
-    const today = kstCompact(this.deps.now());
     const days: FillDay[] = [];
     let unservedBefore: string | undefined;
-    for (const span of historySpans(call.target.broker, { from: call.from, to: call.to < today ? call.to : today })) {
+    for (const span of historySpans(call.target.broker, call)) {
       if (unservedBefore !== undefined && span.to < unservedBefore) break;
       const answer = (await this.transport.query(call.target, { type: "fills_range", ...span })).outcome;
       if (answer.status === "err") return answer;

@@ -187,7 +187,7 @@ function engineRig(rows: readonly EngineAccountRow[] = [{ target: KIWOOM, label:
       else base.channel.fromVault({ type: "done", id });
     });
   };
-  const caller = new EngineCaller(base.transport, { rows: () => rows, now: () => NOW });
+  const caller = new EngineCaller(base.transport, { rows: () => rows });
   return { ...base, caller, answers };
 }
 
@@ -240,7 +240,7 @@ describe("엔진 호출기", () => {
 
   test("키움 기간 체결은 평일마다 최신 날부터 하루씩 묻고 날짜 순으로 모은다", async () => {
     const { caller, channel, history } = historyRig((from) => ok({ type: "fills_range", days: from === "20261130" ? [] : [{ day: from, items: [FILL] }] }));
-    const answer = await caller.call({ type: "fills_range", target: KIWOOM, from: "20261127", to: "20261203" });
+    const answer = await caller.call({ type: "fills_range", target: KIWOOM, from: "20261127", to: "20261201" });
     expect(history()).toEqual(["20261201..20261201", "20261130..20261130", "20261127..20261127"]);
     expect(answer).toEqual(ok({ type: "fills_range", days: [{ day: "20261127", items: [FILL] }, { day: "20261201", items: [FILL] }] }));
     expect(channel.requests.every((request) => (request.message.query as { type: string }).type === "fills_range")).toBe(true);
@@ -255,18 +255,20 @@ describe("엔진 호출기", () => {
 
   test("한투 기간 체결은 구간 하나로 묻고, 중간에 실패하면 그 오류를 그대로 답한다", async () => {
     const kis = historyRig(() => ok({ type: "fills_range", days: [], unservedBefore: "20260903" }), [{ target: KIS, label: "한투" }]);
-    expect(await kis.caller.call({ type: "fills_range", target: KIS, from: "20260801", to: "20261203" })).toEqual(ok({ type: "fills_range", days: [], unservedBefore: "20260903" }));
+    expect(await kis.caller.call({ type: "fills_range", target: KIS, from: "20260801", to: "20261201" })).toEqual(ok({ type: "fills_range", days: [], unservedBefore: "20260903" }));
     expect(kis.history()).toEqual(["20260801..20261201"]);
     const failing = historyRig((from) => (from === "20261130" ? err("rate_limited") : ok({ type: "fills_range", days: [] })));
     expect(await failing.caller.call({ type: "fills_range", target: KIWOOM, from: "20261127", to: "20261201" })).toEqual(err("rate_limited"));
     expect(failing.history()).toEqual(["20261201..20261201", "20261130..20261130"]);
   });
 
-  test("주말만 있거나 앞날뿐인 구간은 증권사에 묻지 않고 빈 답이다", async () => {
-    const { caller, channel } = historyRig(() => err("unknown"));
-    expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261128", to: "20261129" })).toEqual(ok({ type: "fills_range", days: [] }));
-    expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261202", to: "20261203" })).toEqual(ok({ type: "fills_range", days: [] }));
-    expect(channel.requests).toEqual([]);
+  test("주말만 있는 구간은 증권사에 묻지 않고, 날짜는 호출기 시계로 자르지 않고 받은 대로 엔진에 맡긴다", async () => {
+    const weekend = historyRig(() => err("unknown"));
+    expect(await weekend.caller.call({ type: "fills_range", target: KIWOOM, from: "20261128", to: "20261129" })).toEqual(ok({ type: "fills_range", days: [] }));
+    expect(weekend.channel.requests).toEqual([]);
+    const ahead = historyRig(() => err("unsupported"));
+    expect(await ahead.caller.call({ type: "fills_range", target: KIWOOM, from: "20991201", to: "20991201" })).toEqual(err("unsupported"));
+    expect(ahead.history()).toEqual(["20991201..20991201"]);
   });
 
   test("계좌 목록은 열쇠가 아는 계좌와 기능 집합이고, 구독 호출은 보낼 것이 없으며, 엔진에 없는 호출은 지원하지 않는다", async () => {
