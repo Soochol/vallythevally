@@ -1,9 +1,11 @@
 import type { ReactNode, Ref } from "react";
-import { SortIcon } from "../icons";
 import { type EmptyKind, EmptyState, ErrorState, Skeleton } from "../overlay/State";
+import { type ColAlign, SortHead, TableHead } from "../ui/ColHead";
 import type { PhoneDensity, PhoneTableSort, SortDirection } from "./types";
 
 export type PhoneTableAlign = "left" | "right" | "center";
+
+const HEAD_ALIGN: Record<PhoneTableAlign, ColAlign> = { left: "start", right: "end", center: "center" };
 
 export interface PhoneTableColumn<T, K extends string = string> {
   readonly key: K;
@@ -93,37 +95,27 @@ export function PhoneTable<T, K extends string = string>({
 
   const [firstColumn, ...restColumns] = columns;
 
-  const ariaSortOf = (column: PhoneTableColumn<T, K>): "ascending" | "descending" | "none" | undefined => {
-    if (!column.sortable || !onSortChange) return undefined;
-    if (sort?.key !== column.key) return "none";
-    return sort.direction === "asc" ? "ascending" : "descending";
-  };
-
   const renderHeadCell = (column: PhoneTableColumn<T, K>, index: number) => {
     const align: PhoneTableAlign = column.align ?? (index === 0 ? "left" : "right");
-    const sortState = ariaSortOf(column);
-    const active = sort?.key === column.key;
+    const headAlign = HEAD_ALIGN[align];
+    if (!column.sortable || !onSortChange) {
+      return (
+        <th key={column.key} scope="col" data-col={column.key} data-align={headAlign}>
+          {column.label}
+        </th>
+      );
+    }
     return (
-      <th
+      <SortHead
         key={column.key}
-        scope="col"
         data-col={column.key}
-        data-align={align}
-        aria-sort={sortState}
+        align={headAlign}
+        direction={sort?.key !== column.key ? null : sort.direction === "asc" ? "ascending" : "descending"}
+        onSort={() => onSortChange(nextTableSort(sort, column.key, column.defaultSort ?? "desc"))}
+        buttonProps={{ className: "phone-table-sort" }}
       >
-        {column.sortable && onSortChange ? (
-          <button
-            type="button"
-            className="phone-table-sort"
-            onClick={() => onSortChange(nextTableSort(sort, column.key, column.defaultSort ?? "desc"))}
-          >
-            <span>{column.label}</span>
-            {active && sort && <SortIcon dir={sort.direction === "asc" ? "up" : "down"} size={12} />}
-          </button>
-        ) : (
-          column.label
-        )}
-      </th>
+        <span>{column.label}</span>
+      </SortHead>
     );
   };
 
@@ -135,12 +127,12 @@ export function PhoneTable<T, K extends string = string>({
     >
       <table className="phone-table" data-density={density} aria-label={ariaLabel}>
         {caption && <caption className="sr-only">{caption}</caption>}
-        <thead>
+        <TableHead data-surface="phone">
           <tr>
             {renderHeadCell(firstColumn, 0)}
             {restColumns.map((column, index) => renderHeadCell(column, index + 1))}
           </tr>
-        </thead>
+        </TableHead>
         <tbody>
           {topSpacer > 0 && (
             <tr aria-hidden="true" className="phone-table-spacer">

@@ -470,10 +470,10 @@ function targetsColumnHead(selector: string): boolean {
   return HEAD_COMPOUND.test(compound) && !ROW_HEADER.test(compound) && !OUTSIDE_THEAD.test(selector);
 }
 
-export function findColumnHeadViolations(files: readonly SourceFile[], legacyFolders: readonly string[]): RuleViolation[] {
+export function findColumnHeadViolations(files: readonly SourceFile[]): RuleViolation[] {
   const violations: RuleViolation[] = [];
   for (const file of files) {
-    if (!isStyleSheet(file.path) || !file.path.startsWith(FEATURE_ROOT) || legacyFolders.some((folder) => isInside(file.path, folder))) continue;
+    if (!isStyleSheet(file.path) || !file.path.startsWith(FEATURE_ROOT)) continue;
     const css = file.text.replace(BLOCK_COMMENT, "");
     for (const match of css.matchAll(CSS_RULE_BLOCK)) {
       const selectors = splitTopLevel(match[1]!, ",").filter(targetsColumnHead);
