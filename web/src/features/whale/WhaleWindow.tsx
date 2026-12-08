@@ -16,6 +16,7 @@ import { useWindowedRows } from "../market-window/useWindowedRows";
 import { Popover } from "../overlay/Popover";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
+import { useShownWhaleAvailability } from "../status/feedLoss";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -259,6 +260,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     paused ? NOOP_SUBSCRIBE : subscribeWhaleBook,
     () => (paused ? frozenSnapshot : whaleBook.getSnapshot()),
   );
+  const availability = useShownWhaleAvailability(snapshot.availability);
   const [presetMinWon, setPresetMinWon] = useState<number>(DEFAULT_WHALE_MIN_WON);
   const [minWon, setMinWon] = useState<number>(DEFAULT_WHALE_MIN_WON);
   const [customInput, setCustomInput] = useState("");
@@ -472,7 +474,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     : null;
 
   const emptyBody = renderWhaleEmptyState({
-    availability: snapshot.availability,
+    availability,
     initialized: snapshot.initialized,
     watchedCount: snapshot.watchedCount,
     eventsLength: snapshot.events.length,
@@ -490,10 +492,10 @@ export function WhaleWindow({ id }: { id: WindowId }) {
       <div className="wh-head">
         <div className="wh-head-bar">
           <Segmented<WhaleSideFilter> label="방향" variant="boxed" size="xs" options={SIDE_OPTIONS} value={side} onChange={setSide} />
-          {(snapshot.availability === "ready" || snapshot.availability === "interrupted") && (
+          {(availability === "ready" || availability === "interrupted") && (
             <span className="wh-scope" data-testid="whale-watched-count">감시 {snapshot.watchedCount.toLocaleString("ko-KR")}종목</span>
           )}
-          {snapshot.availability === "interrupted" && (
+          {availability === "interrupted" && (
             <span className="wh-status-badge" data-testid="whale-status-badge" role="status">
               <Badge tone="danger" size="xs" dot>수집 끊김</Badge>
             </span>

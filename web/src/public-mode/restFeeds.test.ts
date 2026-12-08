@@ -322,6 +322,20 @@ test("공유 중에 실패하면 모든 구독에 끊김을 알리고, 늦게 �
   expect(late.filter((event) => event.type === "feed_link")).toEqual([{ type: "feed_link", sub: "b", live: false, at: NOW_MS / 1000 }]);
 });
 
+test("끊긴 동안 늦게 합류한 곳은 지난 응답을 먼저 받고 마지막에 끊김을 듣는다", async () => {
+  const held = { symbol: SAMSUNG, asks: [], bids: [{ price: 70_000, quantity: 3 }], totalAskQuantity: 0, totalBidQuantity: 3, afterHoursAskQuantity: null, afterHoursBidQuantity: null, bookTime: "09:30:00", expected: null };
+  const { deps, next } = polled([held, failure()]);
+  const route = restFeedRoute(deps);
+  route.subscribe({ kind: "book", symbol: SAMSUNG, venue: "combined" }, "a", () => {});
+  await flush();
+  await next();
+  const late: FeedEvent[] = [];
+  route.subscribe({ kind: "book", symbol: SAMSUNG, venue: "combined" }, "b", (event) => late.push(event));
+  await flush();
+  await flush();
+  expect(late.map((event) => event.type)).toEqual(["feed_subscribed", "feed_book", "feed_link"]);
+});
+
 test("실패 중에 구독을 풀었다 다시 붙여도 쉬는 시간을 지키고, 성공하면 기억을 지운다", async () => {
   const { deps, pending, asked, next } = polled([failure(), failure(), page([bar(0, 1)], bar(60, 2)), page([bar(0, 1)], bar(60, 2))]);
   const route = restBarRoute(deps);
