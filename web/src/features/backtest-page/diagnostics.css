@@ -122,6 +122,14 @@
   font-weight: 500;
 }
 
+.bt-diag-grid thead th {
+  border: 0;
+}
+
+.bt-diag-grid thead th[data-group-edge] {
+  border-left: var(--size-1) solid var(--colhead-line);
+}
+
 .bt-diag-grid td span {
   display: block;
   color: var(--text-3);

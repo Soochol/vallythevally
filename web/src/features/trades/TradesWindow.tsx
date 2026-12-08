@@ -24,6 +24,7 @@ import { scrollAction } from "../market-window/recentTrades";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { EmptyState } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
+import { ColHead } from "../ui/ColHead";
 import { TradeRow } from "./TradeRow";
 import { TradesSettingsPopover } from "./TradesSettingsPopover";
 import { cumulativeDayVolume, formatSecond, LOAD_AHEAD_ROWS, MIN_AMOUNT_OPTIONS, minAmountWon, pendingTradeCount, recentBuySell, syncDayVolumeAnchor, visibleEntries, type DayVolumeAnchor, type MinAmountKey, type TapeEntry } from "./tape";
@@ -253,11 +254,11 @@ function TradesBody({ id, code, venue }: { id: WindowId; code: SymbolCode; venue
               </button>
             )}
             <div ref={windowed.scroller} className="tr-tape" data-testid="trade-tape" data-held={isLive && state.holding ? "" : undefined} role="table" aria-label="체결 내역" onScroll={onTapeScroll}>
-              <div role="row" className="tr-head">
+              <ColHead role="row" className="tr-head">
                 <span role="columnheader">시각</span>
                 <span role="columnheader">체결가</span>
                 <span role="columnheader">체결량</span>
-              </div>
+              </ColHead>
               <div ref={windowed.list} className="tr-rows" style={windowed.spacing} data-busy={isBusy(entries) ? "" : undefined}>
                 {entries.slice(windowed.range.start, windowed.range.end).map((entry) =>
                   entry.kind === "gap" ? (

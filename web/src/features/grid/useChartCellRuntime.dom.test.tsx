@@ -121,7 +121,7 @@ const ready = (refreshError?: ApiRequestError): CellStatus => ({
   isCurrent: true,
   olderError: null,
   olderLoading: false,
-  intradayEnd: false,
+  historyEnd: null,
   ...(refreshError ? { refreshError } : {}),
 });
 

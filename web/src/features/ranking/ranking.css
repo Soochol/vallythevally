@@ -25,7 +25,7 @@
 .rk-table th, .rk-table td { padding:0 0 0 var(--win-pad-xs); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; }
 .rk-table th:first-child, .rk-table td:first-child { padding-left:var(--win-pad-x); }
 .rk-table th:last-child, .rk-table td:last-child { padding-right:var(--win-pad-x); }
-.rk-table thead th { position:sticky; top:0; z-index:1; height:var(--win-colhead-h); border-bottom:var(--size-1) solid var(--line); background:var(--strip-cover); font-size:var(--fs-row-sub); font-weight:400; color:var(--text-3); }
+.rk-table thead th { position:sticky; top:0; z-index:1; color:var(--colhead-color); }
 .rk-table td { height:var(--row-h); }
 .rk-table th.rk-rank, .rk-table td.rk-rank, .rk-table th.rk-name, .rk-table td.rk-name { text-align:left; }
 .rk-line { cursor:pointer; outline:none; }

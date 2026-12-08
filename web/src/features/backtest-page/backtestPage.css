@@ -538,15 +538,6 @@
   color: var(--text);
 }
 
-.bt-sort {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
 .bt-trace-summary {
   margin: 0;
   color: var(--text-2);
@@ -997,16 +988,17 @@
   white-space: nowrap;
 }
 
-.bt-months th[scope="col"],
-.bt-trades th[scope="col"] {
-  color: var(--text-3);
-  font-weight: 500;
-}
-
 .bt-trades th:first-child,
 .bt-trades td:first-child,
 .bt-months th[scope="row"] {
   text-align: left;
+}
+
+.bt-months thead th,
+.bt-trades thead th,
+.bt-compare-table thead th,
+.bt-candidates-table thead th {
+  border-bottom: 0;
 }
 
 .bt-months {
@@ -1412,11 +1404,6 @@
   text-align: left;
 }
 
-.bt-compare-table th[scope="col"] {
-  color: var(--text-3);
-  font-weight: 500;
-}
-
 .bt-compare-table td[data-verdict="better"] {
   color: var(--up);
 }
@@ -1474,8 +1461,19 @@
 
 .bt-sweep-grid th {
   padding: var(--size-4) var(--size-6);
+}
+
+.bt-sweep-grid th[scope="row"] {
   color: var(--text-3);
   font-weight: 500;
+}
+
+.bt-sweep-grid thead th {
+  border: 0;
+}
+
+.bt-sweep-grid thead th[data-group-edge] {
+  border-left: var(--size-1) solid var(--colhead-line);
 }
 
 .bt-sweep-grid td button {
@@ -2333,11 +2331,6 @@
 .bt-candidates-table th:last-child,
 .bt-candidates-table td:last-child {
   text-align: right;
-}
-
-.bt-candidates-table th {
-  color: var(--text-3);
-  font-weight: 500;
 }
 
 .bt-ai-usage[data-tone="off"] {

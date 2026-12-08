@@ -1,10 +1,11 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { BarsQuery, SeriesKey } from "../api/bars";
 import type { Bar } from "../api/generated/Bar";
 import type { BarsPage } from "../api/generated/BarsPage";
 import { ApiRequestError } from "../api/http";
 import type { SubEvent } from "../api/socket";
-import { BarFeed, displayBars, filterRegularHistory, type History, prependOlder } from "./barFeed";
+import { BarFeed, displayBars, type FetchedPage, filterRegularHistory, type History, prependOlder } from "./barFeed";
+import { FILL_PARTIAL_MS, MAX_FILL_PAGES } from "./olderCover";
 
 const key = (symbol: string, period: SeriesKey["period"], venue: SeriesKey["venue"] = "combined"): SeriesKey => ({
   symbol,
@@ -107,7 +108,7 @@ function fakeSocket() {
 
 /** 응답을 손으로 풀어 주는 가짜 fetch. */
 function harness(socket?: ReturnType<typeof fakeSocket>["socket"]) {
-  const calls: { q: BarsQuery; resolve: (p: BarsPage) => void; reject: (e: unknown) => void }[] = [];
+  const calls: { q: BarsQuery; resolve: (p: FetchedPage) => void; reject: (e: unknown) => void }[] = [];
   const events: string[] = [];
   let olderLoads = 0;
   let last: History | null = null;
@@ -115,7 +116,7 @@ function harness(socket?: ReturnType<typeof fakeSocket>["socket"]) {
     (q) => new Promise((resolve, reject) => calls.push({ q, resolve, reject })),
     {
       reset: (h) => { last = h; events.push(`reset ${h.bars.length}`); },
-      prepended: (h, added) => { last = h; events.push(`prepend ${added}`); },
+      prepended: (h, added, more) => { last = h; events.push(`prepend ${added}${more ? " more" : ""}`); },
       failed: (e) => events.push(`failed ${e.code}`),
       olderFailed: (e) => events.push(`olderFailed ${e.code}`),
       olderLoading: () => { olderLoads++; },
@@ -484,4 +485,151 @@ test("페이지보다 옛 confirmed와 reload는 버린다", async () => {
   expect(calls).toHaveLength(1);
   push({ type: "bar", sub: "s1", seq: 13, bar: bar(60, 210) });
   expect(shown(history())).toEqual(["0:0", "60:210"]);
+});
+
+describe("BarFeed fillOlder", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const run = (from: number, count: number) => Array.from({ length: count }, (_, i) => bar(from + i));
+
+  async function opened() {
+    const h = harness();
+    h.feed.open(key("005930", "D"));
+    h.calls[0]!.resolve(page(run(10_000, 500), 10_000));
+    await h.flush();
+    return h;
+  }
+
+  test("남은 봉 수에 맞춘 limit으로 이어 받고 한 번만 붙인다", async () => {
+    const { feed, calls, events, flush, history, olderLoads } = await opened();
+    feed.fillOlder(1700);
+    expect(calls[1]!.q).toMatchObject({ before: 10_000, limit: 1000 });
+    calls[1]!.resolve(page(run(9000, 1000), 9000));
+    await flush();
+    expect(calls[2]!.q).toMatchObject({ before: 9000, limit: 700 });
+    calls[2]!.resolve(page(run(8300, 700), 8300));
+    await flush();
+    expect(events).toEqual(["reset 500", "prepend 1700"]);
+    expect(calls).toHaveLength(3);
+    expect(olderLoads()).toBe(1);
+    expect(history()?.bars.length).toBe(2200);
+    expect(history()?.nextBefore).toBe(8300);
+  });
+
+  test("받는 중 더 큰 목표가 오면 목표만 올리고 요청은 직렬이다", async () => {
+    const { feed, calls, events, flush } = await opened();
+    feed.fillOlder(100);
+    feed.fillOlder(900);
+    feed.needOlder();
+    expect(calls).toHaveLength(2);
+    calls[1]!.resolve(page(run(9500, 500), 9500));
+    await flush();
+    expect(calls[2]!.q).toMatchObject({ before: 9500, limit: 500 });
+    calls[2]!.resolve(page(run(9000, 500), 9000));
+    await flush();
+    expect(events.at(-1)).toBe("prepend 1000");
+  });
+
+  test("첫 응답 뒤 400ms가 지나면 모은 것을 한 번 먼저 붙인다", async () => {
+    const { feed, calls, events, history } = await opened();
+    vi.useFakeTimers();
+    feed.fillOlder(1500);
+    calls[1]!.resolve(page(run(9500, 500), 9500));
+    await vi.advanceTimersByTimeAsync(FILL_PARTIAL_MS);
+    expect(events.at(-1)).toBe("prepend 500 more");
+    expect(history()?.nextBefore).toBe(9500);
+    calls[2]!.resolve(page(run(9000, 500), 9000));
+    await vi.advanceTimersByTimeAsync(FILL_PARTIAL_MS * 3);
+    calls[3]!.resolve(page(run(8500, 500), 8500));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(events).toEqual(["reset 500", "prepend 500 more", "prepend 1000"]);
+    expect(history()?.bars.length).toBe(2000);
+  });
+
+  test("과거 끝에 닿으면 멈춘다", async () => {
+    const { feed, calls, events, flush, history } = await opened();
+    feed.fillOlder(5000);
+    calls[1]!.resolve(page(run(9900, 100), null));
+    await flush();
+    expect(events.at(-1)).toBe("prepend 100");
+    expect(history()?.nextBefore).toBeNull();
+    feed.fillOlder(5000);
+    expect(calls).toHaveLength(2);
+  });
+
+  test("한 채우기는 쪽 수 상한에서 멈춘다", async () => {
+    const { feed, calls, events, flush } = await opened();
+    feed.fillOlder(100_000);
+    for (let i = 1; i <= MAX_FILL_PAGES; i++) {
+      calls[i]!.resolve(page([bar(10_000 - i)], 10_000 - i));
+      await flush();
+    }
+    expect(calls).toHaveLength(MAX_FILL_PAGES + 1);
+    expect(events.at(-1)).toBe(`prepend ${MAX_FILL_PAGES}`);
+  });
+
+  test("같은 커서로 빈 쪽이 오면 그 커서를 끝으로 기억한다", async () => {
+    const { feed, calls, events, flush, history } = await opened();
+    feed.fillOlder(1500);
+    calls[1]!.resolve(page([], 10_000));
+    await flush();
+    expect(events.at(-1)).toBe("prepend 0");
+    expect(history()?.nextBefore).toBeNull();
+    feed.fillOlder(1500);
+    feed.needOlder();
+    expect(calls).toHaveLength(2);
+  });
+
+  test("원천이 아직 찾는 중이라고 알린 빈 쪽은 멈추되 다음에 같은 커서로 이어 묻는다", async () => {
+    const { feed, calls, flush, history } = await opened();
+    feed.fillOlder(1500);
+    calls[1]!.resolve({ ...page([], 10_000), seeking: true });
+    await flush();
+    expect(calls).toHaveLength(2);
+    expect(history()?.nextBefore).toBe(10_000);
+    feed.fillOlder(1500);
+    expect(calls[2]!.q.before).toBe(10_000);
+  });
+
+  test("중간에 실패하면 모은 것을 붙이고 실패를 알린 뒤 다시 시도 전까지 받지 않는다", async () => {
+    const { feed, calls, events, flush } = await opened();
+    feed.fillOlder(1500);
+    calls[1]!.resolve(page(run(9500, 500), 9500));
+    await flush();
+    calls[2]!.reject(new ApiRequestError("kiwoom_unavailable", "x"));
+    await flush();
+    expect(events.slice(1)).toEqual(["prepend 500", "olderFailed kiwoom_unavailable"]);
+    feed.fillOlder(1500);
+    expect(calls).toHaveLength(3);
+    feed.retryOlder();
+    expect(calls[3]!.q.before).toBe(9500);
+  });
+
+  test("다시 열면 모으던 것을 버리고 이전 요청을 취소한다", async () => {
+    vi.useFakeTimers();
+    const signals: AbortSignal[] = [];
+    const resolvers: ((p: BarsPage) => void)[] = [];
+    const events: string[] = [];
+    const feed = new BarFeed(
+      (_q, signal) => new Promise((resolve) => { signals.push(signal); resolvers.push(resolve); }),
+      {
+        reset: (h) => events.push(`reset ${h.bars.length}`),
+        prepended: (_h, added) => events.push(`prepend ${added}`),
+        failed: () => {}, olderFailed: () => {}, live: () => {}, confirmed: () => {}, subError: () => {},
+      },
+    );
+    feed.open(key("005930", "D"));
+    resolvers[0]!(page(run(10_000, 500), 10_000));
+    await vi.advanceTimersByTimeAsync(0);
+    feed.fillOlder(1500);
+    resolvers[1]!(page(run(9500, 500), 9500));
+    await vi.advanceTimersByTimeAsync(0);
+    feed.open(key("000660", "D"));
+    resolvers[2]!(page(run(9000, 500), 9000));
+    await vi.advanceTimersByTimeAsync(FILL_PARTIAL_MS * 2);
+    expect(signals[2]!.aborted).toBe(true);
+    expect(events).toEqual(["reset 500"]);
+  });
 });

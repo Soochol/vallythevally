@@ -96,8 +96,16 @@ export class JumpableFeed {
     this.normal.reload();
   }
 
+  get filling(): boolean {
+    return this.current.filling;
+  }
+
   needOlder(): void {
     this.current.needOlder();
+  }
+
+  fillOlder(need: number): void {
+    this.current.fillOlder(need);
   }
 
   retryOlder(): void {
@@ -184,8 +192,8 @@ export class JumpableFeed {
         this.listener.reset(history);
         this.settleExiting("ended");
       },
-      prepended: (history, added) => {
-        this.listener.prepended(history, added);
+      prepended: (history, added, more) => {
+        this.listener.prepended(history, added, more);
       },
       failed: (error) => {
         this.listener.failed(error);
@@ -259,9 +267,9 @@ export class JumpableFeed {
         this.listener.failed(error);
         this.listener.modeChanged();
       },
-      prepended: (history, added) => {
+      prepended: (history, added, more) => {
         if (!active()) return;
-        this.listener.prepended(history, added);
+        this.listener.prepended(history, added, more);
         this.listener.modeChanged();
       },
       olderFailed: (error) => {

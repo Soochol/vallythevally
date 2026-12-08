@@ -711,7 +711,7 @@ async fn flow_card_futures_reports_coverage_days_empty_ledger_and_unsupported_wi
                 individual_contracts: Some(-contracts),
                 foreign_contracts: Some(contracts),
                 institution_contracts: Some(0),
-                closed_at: at(day_num, 15, 46, 0).unix(),
+                closed_at: at(day_num, 16, 10, 0).unix(),
             },
         )
         .unwrap();
@@ -739,9 +739,9 @@ async fn flow_card_futures_reports_coverage_days_empty_ledger_and_unsupported_wi
 
 #[tokio::test]
 async fn intraday_flow_merges_futures_samples_and_keeps_pre_open_and_close_extension_points() {
-    let h = Harness::start(at(MONDAY, 15, 46, 0), true).await;
+    let h = Harness::start(at(MONDAY, 16, 11, 0), true).await;
     let ticket = h.state.market_overview.samples.ticket();
-    let now = at(MONDAY, 15, 46, 0);
+    let now = at(MONDAY, 16, 11, 0);
     let futures_sample = |hour: u32, minute: u32, foreign: i64, contracts: Option<i64>| server::market_overview::Sample {
         at: at(MONDAY, hour, minute, 0).unix(),
         received_at: at(MONDAY, hour, minute, 5).unix(),
@@ -773,11 +773,12 @@ async fn intraday_flow_merges_futures_samples_and_keeps_pre_open_and_close_exten
         .await;
     h.state.market_overview.samples.record(now, futures_sample(9, 0, 120_000, Some(1100)), ticket).await;
     h.state.market_overview.samples.record(now, futures_sample(15, 45, 385_000, None), ticket).await;
-    h.state.market_overview.samples.record(now, futures_sample(15, 46, 390_000, None), ticket).await;
+    h.state.market_overview.samples.record(now, futures_sample(16, 10, 390_000, None), ticket).await;
+    h.state.market_overview.samples.record(now, futures_sample(16, 11, 395_000, None), ticket).await;
 
     let body = h.ok("/api/market-overview/flow/intraday?market=kospi").await;
     let points = body["points"].as_array().unwrap();
-    assert_eq!(points.len(), 3, "08:45, 09:00, 15:45만 포함하고 15:46은 제외한다");
+    assert_eq!(points.len(), 4, "08:45, 09:00, 15:45, 16:10만 포함하고 16:11은 제외한다");
     assert_eq!(
         points[0],
         json!({
