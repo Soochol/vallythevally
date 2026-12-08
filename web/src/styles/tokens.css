@@ -10,7 +10,7 @@
   --s1: 2px; --s2: 4px; --s3: 8px; --s4: 12px; --s5: 16px; --s6: 24px;
   --r-s: 2px; --r-m: 2px; --r-l: 0px; --r-pill: 2px; --r-round: 9999px;
   --island-gap: 6px; --island-h: 48px; --sentence-editor-max-h: 785px;
-  --ctl-xs: 22px; --ctl-s: 26px; --ctl-m: 30px; --ctl-l: 36px; --row-h: 32px; --row-h-sm: 24px; --tape-row-h: 24px; --row-ctl-h: min(var(--ctl-xs), calc(var(--row-h) - var(--size-2))); --win-head-h: 32px; --win-colhead-h: 24px; --win-pad-x: var(--s4); --win-pad-xs: var(--s3); --win-gap: var(--s2); --win-chip-h: var(--size-16);
+  --ctl-xs: 22px; --ctl-s: 26px; --ctl-m: 30px; --ctl-l: 36px; --row-h: 32px; --row-h-sm: 24px; --tape-row-h: 24px; --row-ctl-h: min(var(--ctl-xs), calc(var(--row-h) - var(--size-2))); --win-head-h: 32px; --win-colhead-h: 24px; --win-pad-x: var(--s4); --win-pad-xs: var(--s3); --win-gap: var(--s2); --win-chip-h: var(--size-16); --colhead-h-page: 32px;
   --ctrl-xs: 24px; --ctrl-s: 26px; --ctrl-m: 30px; --ctrl-l: 36px; --ctrl-row: 32px;
   --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-s); --ctrl-fs-b: var(--fs-b); --ctrl-fs-m: var(--fs-m);
   --ctrl-gap-s: var(--s2); --ctrl-gap: var(--s3); --ctrl-pad-x: var(--s3); --ctrl-pad: var(--s4); --ctrl-dlg-pad: var(--s5); --ctrl-pop-w-sm: var(--size-220);
@@ -177,6 +177,9 @@
 }
 
 [data-density] { --row-ctl-h: min(var(--ctl-xs), calc(var(--row-h) - var(--size-2))); }
+.ui-colhead { --colhead-h: var(--win-colhead-h); --colhead-fs: var(--fs-row-sub); --colhead-fw: 500; --colhead-color: var(--text-3); --colhead-bg: var(--strip-cover); --colhead-line: var(--line); }
+.ui-colhead[data-surface="page"] { --colhead-h: var(--colhead-h-page); --colhead-fs: var(--fs-xs); }
+
 [data-density="micro"] { --row-h: 20px; --row-h-sm: 16px; --tape-row-h: 16px; --fs-row: var(--fs-row-1); --fs-row-sub: var(--fs-row-sub-1); }
 [data-density="ultra"] { --row-h: 24px; --row-h-sm: 18px; --tape-row-h: 18px; --fs-row: var(--fs-row-2); --fs-row-sub: var(--fs-row-sub-2); }
 [data-density="compact"] { --row-h: 28px; --row-h-sm: 21px; --tape-row-h: 21px; --fs-row: var(--fs-row-3); --fs-row-sub: var(--fs-row-sub-3); }

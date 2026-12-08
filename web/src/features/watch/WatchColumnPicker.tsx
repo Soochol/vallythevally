@@ -35,10 +35,10 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
       <button
         ref={trigger}
         type="button"
-        className={`inline-flex h-7 flex-none items-center gap-1 rounded-m px-1.5 text-xs font-[500] phone:h-11 phone:min-w-11 phone:justify-center phone:px-2 ${
+        className={`btn-ghost btn-sm h-[var(--ctrl-s)] flex-none gap-1 rounded-m text-[length:var(--ctrl-fs-s)] phone:h-11 phone:min-w-11 phone:px-2 ${
           open || !isDefault
             ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
-            : "text-text-2 hover:bg-[var(--hover)] hover:text-text"
+            : ""
         }`}
         title="관심종목 표시 열 설정"
         aria-label="관심종목 열 설정"
@@ -46,7 +46,7 @@ export function WatchColumnPicker({ hidden }: { hidden: readonly WatchColumn[] }
         aria-expanded={open}
         onClick={() => setOpen((was) => !was)}
       >
-        <SlidersIcon size={13} />
+        <SlidersIcon size={14} />
         <span>열</span>
       </button>
       {open && (
