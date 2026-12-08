@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
+import { GatewayOrders, memoryCommands } from "../gateway/orders";
 import { useAccountStore } from "../stores/account";
 import { useKeyPresenceStore } from "../stores/keyPresence";
 import {
@@ -157,6 +158,39 @@ describe("fetchPublicExecutionHistoryWith", () => {
     await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-11-09", "2026-11-09"]);
     await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-11-09", "2026-11-09"]);
     expect(fetchFromRuntime).toHaveBeenCalledTimes(3);
+  });
+
+  test("과거를 못 주는 직결 런타임의 못 받은 날 수는 화면까지 가고 그 날들은 빈 날로 저장하지 않는다", async () => {
+    const orders = new GatewayOrders({
+      gateway: {
+        call: async (call) =>
+          call.type === "fills_range" && call.from === "20261109" && call.to === "20261109"
+            ? { status: "ok", reply: { type: "fills_range", days: [] } }
+            : { status: "err", error: { code: "unsupported", manualActionRequired: false } },
+      },
+      commands: memoryCommands(),
+      signer: { publicKey: async () => new Uint8Array(65), sign: async () => new Uint8Array(64) },
+      now: () => Date.parse("2026-11-09T10:00:00+09:00"),
+      nameOf: async (code) => code,
+    });
+    const store = createMemoryHistoryStore();
+    const deps = {
+      fetchFromRuntime: (accountRef: string | null, range: readonly [string, string] | null) => orders.executionHistory(accountRef, range),
+      cache: store,
+      accountId: () => "acct-1",
+      todayKst: () => "2026-11-09",
+      yieldLowPriority: async () => undefined,
+    };
+
+    const withToday = await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-11-02", "2026-11-09"]);
+    expect([withToday.pendingDays, withToday.unavailableDays]).toEqual([0, 7]);
+
+    const pastOnly = await fetchPublicExecutionHistoryWith(deps, "kiwoom:5000000100", ["2026-10-01", "2026-10-31"]);
+    expect([pastOnly.days, pastOnly.pendingDays, pastOnly.unavailableDays]).toEqual([[], 0, 31]);
+
+    const opaque = await opaqueAccountRef("kiwoom:5000000100");
+    expect(await store.countForAccount("acct-1")).toBe(0);
+    expect(await store.get("acct-1", opaque, "2026-11-06")).toBeUndefined();
   });
 
   test("splits contiguous uncached ranges in newest-first order", () => {

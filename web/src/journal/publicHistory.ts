@@ -1,7 +1,7 @@
 import type { TradingExecution } from "../api/generated/TradingExecution";
 import type { TradingExecutionDay } from "../api/generated/TradingExecutionDay";
-import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
 import { ApiRequestError } from "../api/http";
+import type { ExecutionHistory } from "../api/trading";
 import { gatewayRuntime } from "../gateway/start";
 import { useAccountStore } from "../stores/account";
 import {
@@ -19,7 +19,7 @@ const KST_OFFSET_MS = 9 * 3_600_000;
 const ALL_LOOKBACK_DAYS = MAX_CACHED_DAYS_PER_ACCOUNT;
 
 export interface PublicHistoryDeps {
-  readonly fetchFromRuntime: (accountRef: string | null, range: readonly [string, string] | null) => Promise<TradingExecutionHistory>;
+  readonly fetchFromRuntime: (accountRef: string | null, range: readonly [string, string] | null) => Promise<ExecutionHistory>;
   readonly cache: JournalHistoryStore;
   readonly accountId: () => string;
   readonly todayKst: () => string;
@@ -117,7 +117,7 @@ export async function fetchPublicExecutionHistoryWith(
   accountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
-): Promise<TradingExecutionHistory> {
+): Promise<ExecutionHistory> {
   const fallbackToday = deps.todayKst();
   const effectiveFrom = range !== null ? normalizeDay(range[0]) : addDays(fallbackToday, -(ALL_LOOKBACK_DAYS - 1));
   let effectiveTo = range !== null ? normalizeDay(range[1]) : fallbackToday;
@@ -138,6 +138,7 @@ export async function fetchPublicExecutionHistoryWith(
   let resolvedAccountRef = accountRef ?? "";
   let resolvedToday = fallbackToday;
   let clockSkewTailQueued = false;
+  let unavailableDays = 0;
 
   for (let i = 0; i < pendingRanges.length; i += 1) {
     if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
@@ -162,7 +163,10 @@ export async function fetchPublicExecutionHistoryWith(
       }
     }
 
-    if (keyRef !== null && response.pendingDays === 0) {
+    const subRangeUnavailable = response.unavailableDays ?? 0;
+    unavailableDays += subRangeUnavailable;
+
+    if (keyRef !== null && response.pendingDays === 0 && subRangeUnavailable === 0) {
       for (const day of enumerateDays(subRange[0], subRange[1])) {
         if (!returnedDays.has(day) && isConfirmedDay(day, resolvedToday)) {
           merged.set(day, []);
@@ -197,6 +201,7 @@ export async function fetchPublicExecutionHistoryWith(
     to: effectiveTo,
     days,
     pendingDays: 0,
+    unavailableDays,
   };
 }
 
@@ -204,6 +209,6 @@ export function fetchPublicExecutionHistory(
   accountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
-): Promise<TradingExecutionHistory> {
+): Promise<ExecutionHistory> {
   return fetchPublicExecutionHistoryWith(defaultDeps(), accountRef, range, signal);
 }
