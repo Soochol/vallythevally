@@ -70,9 +70,8 @@ for (const theme of THEME_KEYS) {
       }
     });
 
-    it("흐린 글자는 다크의 --overlay 위에서 4.5:1 미만이라 쌍에 넣지 않고, 모든 테마에서 --overlay와 고른 줄(--accent-soft) 위에는 --text-2를 쓴다", () => {
+    it("뜨는 면(--overlay)과 고른 줄(--accent-soft) 위에서 본문 보조 글자가 4.5:1 이상이다", () => {
       const picked = over(color("--accent-soft"), color("--surface"));
-      if (theme.endsWith("-dark")) expect(ratio("--text-3", color("--overlay")), `${theme} --text-3 × --overlay`).toBeLessThan(MIN_TEXT_CONTRAST);
       for (const [surface, background] of [["--overlay", color("--overlay")], ["--accent-soft(--surface 위)", picked]] as const) {
         expect(ratio("--text-2", background), `${theme} --text-2 × ${surface}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       }
@@ -268,8 +267,8 @@ describe("공통 치수 토큰", () => {
     expect(tokensCss).toMatch(/\[data-density="max"\]\s*\{[^}]*--row-h:\s*44px[^}]*--row-h-sm:\s*32px[^}]*--tape-row-h:\s*32px[^}]*--fs-row:\s*var\(--fs-row-7\)[^}]*--fs-row-sub:\s*var\(--fs-row-sub-7\)/);
   });
 
-  it("스위스 에디토리얼 모서리와 간격·조작부 높이가 규격과 일치한다", () => {
-    expect(["--r-s", "--r-m", "--r-l", "--r-pill"].map(token)).toEqual(["2px", "2px", "0px", "2px"]);
+  it("모서리와 간격·조작부 높이가 규격과 일치한다", () => {
+    expect(["--r-s", "--r-m", "--r-l", "--r-pill"].map(token)).toEqual(["4px", "6px", "8px", "var(--r-s)"]);
     expect(["--s1", "--s2", "--island-gap"].map(token)).toEqual(["2px", "4px", "6px"]);
     expect(["--ctl-xs", "--ctl-s", "--ctl-m", "--ctl-l"].map(token)).toEqual(["22px", "26px", "30px", "36px"]);
   });
@@ -295,19 +294,37 @@ describe("공통 치수 토큰", () => {
     expect(tokensCss).toMatch(/@media \(width < 48rem\), \(\(height < 30rem\) and \(pointer: coarse\)\)\s*\{[\s\S]*:root,\s*\[data-density\]\s*\{[^}]*--ctrl-xs:\s*24px[^}]*--ctrl-s:\s*26px[^}]*--ctrl-m:\s*30px[^}]*--ctrl-l:\s*36px[^}]*--ctrl-row:\s*32px[^}]*--ctrl-pop-w-sm:\s*var\(--size-220\)/);
   });
 
-  it("소프트 카드 다크·화이트 조형과 잉크 강조 토큰이 규격과 일치한다", () => {
-    const bentoDark = parseThemeProperties(tokensCss, "bento-dark");
-    expect(["--bg", "--chart-bg", "--surface", "--r-s", "--r-m", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => bentoDark.get(name))).toEqual(["#06080B", "#0B0E14", "#0F1319", "8px", "12px", "16px", "999px", "10px", "#EFF3F8"]);
-    const bentoLight = parseThemeProperties(tokensCss, "bento-light");
-    expect(["--bg", "--surface", "--chart-bg", "--r-l", "--r-pill", "--island-gap", "--accent"].map((name) => bentoLight.get(name))).toEqual(["#F2F4F6", "#FFFFFF", "#FFFFFF", "16px", "999px", "10px", "#191F28"]);
-  });
-
-  it("잉크 원장 라이트는 종이 바탕 위에 더 밝은 창을 둔다", () => {
+  it("바탕·창 면·올린 면·뜨는 면 네 단과 선·글자색이 다크·화이트 새 값이다", () => {
+    const names = ["--bg", "--surface", "--chart-bg", "--raised", "--overlay", "--line-subtle", "--line", "--line-strong", "--text", "--text-2", "--text-3"];
+    expect(names.map(token)).toEqual(["#08090B", "#15171B", "#15171B", "#23282F", "#2A2F36", "rgba(255, 255, 255, 0.06)", "rgba(255, 255, 255, 0.1)", "rgba(255, 255, 255, 0.18)", "#ECEEF1", "#B0B6BF", "#929AA5"]);
     const light = parseThemeProperties(tokensCss, "editorial-light");
-    expect(["--bg", "--surface", "--chart-bg"].map((name) => light.get(name))).toEqual(["#F3F1EC", "#FAF9F6", "#FAF9F6"]);
+    expect(names.map((name) => light.get(name))).toEqual(["#EEF0F3", "#FEFFFF", "#FEFFFF", "#E7EAEE", "#FEFFFF", "rgba(22, 24, 28, 0.06)", "rgba(22, 24, 28, 0.1)", "rgba(22, 24, 28, 0.18)", "#16181C", "#414851", "#5F6772"]);
   });
 
-  it("옛 스타일 블록(카본·글래스·포레스트)이 tokens.css에 남아 있지 않다", () => {
-    for (const retired of ["carbon", "glass", "forest"]) expect(tokensCss).not.toContain(`[data-style="${retired}"]`);
+  it("창 면이 바탕에서 면만으로 드러나고 이름·가격 글자색은 본문 글자색 하나다", () => {
+    for (const theme of THEME_KEYS) {
+      const properties = parseThemeProperties(tokensCss, theme);
+      expect(contrastRatio(parseColor(properties.get("--surface")!), parseColor(properties.get("--bg")!)), theme).toBeGreaterThanOrEqual(1.1);
+      expect([properties.get("--text-name"), properties.get("--text-price")], theme).toEqual(["var(--text)", "var(--text)"]);
+    }
+  });
+
+  it("면·강조 색 토큰은 빌드가 세 자리 hex로 줄이지 못하는 값이라 hex를 읽는 코드가 그대로 해석한다", () => {
+    const SHORTENABLE_HEX = /^#([0-9a-f])\1([0-9a-f])\2([0-9a-f])\3$/i;
+    for (const theme of THEME_KEYS) {
+      const properties = parseThemeProperties(tokensCss, theme);
+      for (const name of ["--bg", "--surface", "--chart-bg", "--raised", "--overlay", "--text", "--accent", "--accent-ink"]) {
+        expect(properties.get(name), `${theme} ${name}`).not.toMatch(SHORTENABLE_HEX);
+      }
+    }
+  });
+
+  it("뜨는 면은 불투명하고 배경 흐림이 없다", () => {
+    expect(["--glass", "--glass-solid", "--glass-blur"].map(token)).toEqual(["var(--overlay)", "var(--overlay)", "none"]);
+    expect(tokensCss).not.toContain("blur(");
+  });
+
+  it("스타일별 블록이 tokens.css에 남아 있지 않다", () => {
+    expect(tokensCss).not.toContain("[data-style");
   });
 });

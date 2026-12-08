@@ -59,23 +59,19 @@ test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단�
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true })).toBeVisible();
 });
 
-test("아바타 메뉴의 색상 모드 항목은 현재 스타일을 유지한 채 라이트와 다크만 전환한다", async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem("vally.theme", "bento-dark"));
+test("아바타 메뉴의 색상 모드 항목은 라이트와 다크만 전환한다", async ({ page }) => {
   await page.goto("/");
   const html = page.locator("html");
-  await expect(html).toHaveAttribute("data-style", "bento");
   await expect(html).toHaveAttribute("data-theme", "dark");
 
   await accountMenuButton(page).click();
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitemradio", { name: "화이트" }).click();
-  await expect(html).toHaveAttribute("data-style", "bento");
   await expect(html).toHaveAttribute("data-theme", "light");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("bento-light");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("editorial-light");
 
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitemradio", { name: "다크" }).click();
-  await expect(html).toHaveAttribute("data-style", "bento");
   await expect(html).toHaveAttribute("data-theme", "dark");
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("bento-dark");
+  await expect.poll(() => page.evaluate(() => localStorage.getItem("vally.theme"))).toBe("editorial-dark");
 });
 
 test("시장 종합에서 새로 고침해도 그 주소이고, 뒤로 가기로 작업 영역에 돌아온다", async ({ page }) => {

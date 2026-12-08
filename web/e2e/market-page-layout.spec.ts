@@ -175,22 +175,19 @@ test.describe("시장 종합 레이아웃", () => {
     await expectTouchTargets(page);
   });
 
-  test("Editorial과 Bento 다크·라이트에서 카드 안쪽 면 배경색이 통일되고 가로 스크롤이 없다", async ({ page }) => {
+  test("다크·라이트에서 카드 안쪽 면 배경색이 통일되고 가로 스크롤이 없다", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     const skins = [
-      ["editorial-dark", "editorial", "dark"],
-      ["editorial-light", "editorial", "light"],
-      ["bento-dark", "bento", "dark"],
-      ["bento-light", "bento", "light"],
+      ["editorial-dark", "dark"],
+      ["editorial-light", "light"],
     ] as const;
 
     await page.goto("/market");
-    for (const [theme, style, mode] of skins) {
+    for (const [theme, mode] of skins) {
       if (theme !== "editorial-dark") {
         await page.evaluate((value) => localStorage.setItem("vally.theme", value), theme);
         await page.reload();
       }
-      await expect(page.locator("html")).toHaveAttribute("data-style", style);
       await expect(page.locator("html")).toHaveAttribute("data-theme", mode);
       await expect(card(page, "시장 추세 체력").locator(".mk-ma-gauge").first()).toBeVisible();
       const rrg = await revealCard(page, "로테이션 RRG");

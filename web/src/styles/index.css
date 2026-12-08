@@ -16,7 +16,6 @@
 @import "./colors.css";
 @import "./chart-tools.css";
 @import "./landing.css";
-@import "./themes.css";
 @import "./phone.css";
 
 @custom-variant phone {
