@@ -23,7 +23,6 @@ import { openSystemSettings } from "../system-settings/open";
 import { useWindowVisible } from "../workspace/windowVisibility";
 import { AccountBand, type AccountPanelKind } from "./AccountBand";
 import { DragGhost } from "./DragGhost";
-import { HighValueConfirm } from "./HighValueConfirm";
 import { atLivePrice, averageRowPrice, holdingOf, type ProfitUnit, remainingToSell, sellOrderQuantity, toggledUnit } from "./holdingSummary";
 import { ChevronIcon } from "../icons";
 import { HoldingSummary } from "./HoldingSummary";
@@ -41,9 +40,11 @@ import { QuantityRow } from "./QuantityRow";
 import { REPLAY_LOCKED_TEXT, statusOfReplayLocked } from "./statusText";
 import { type AccountBalanceState, useAccountBalance } from "./useAccountBalance";
 import { useOrderAccount } from "./useOrderAccount";
-import { supportedRoutes } from "./orderCapabilities";
+import { bestQuotes } from "./bestQuotes";
+import { canAmend, supportedRoutes } from "./orderCapabilities";
 import { useOrderCommands } from "./useOrderCommands";
 import { type OrderRoute, useOrderRoute } from "./useOrderRoute";
+import { OrderConfirm } from "./OrderConfirm";
 import { OrderLockBand } from "./OrderLockBand";
 import { type OrderAccess, useOrderAccess, useOrderData } from "./useOrderData";
 import { type OrderDrag, useOrderDrag } from "./useOrderDrag";
@@ -210,6 +211,8 @@ function OrderBody({
       capacity: data.capacity,
       groups: data.groups,
       openOrdersListedAt: data.openOrdersListedAt,
+      openOrders: data.openOrders,
+      confirmOrders: settings.confirmOrders,
     },
     writes,
     (nextQuantity, usedAt) => rememberEntry(entryKey, { quantity: nextQuantity, usedAt }),
@@ -217,7 +220,8 @@ function OrderBody({
     exitActiveReplay,
   );
 
-  const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome));
+  const drag = useOrderDrag(ladder, (source, outcome) => commands.drop(source, outcome), canAmend(route.capabilities));
+  const best = bestQuotes(replay.kind === "live" ? liveQuotes : null);
   const dragging = useStoreValue(drag.views, (view) => view !== null);
   const heldLadder = useHeldWhile(liveLadder, dragging, sameLadderPrices);
 
@@ -361,8 +365,8 @@ function OrderBody({
       />
       <UnresolvedOrders accountRef={accountRef} />
       <OrderStatusBar status={writes.status} queued={writes.queued} blocked={engineChecks ? engineHold : data.blocked} engineChecks={engineChecks} dataProblem={data.problem} feed={feedStatus} replay={market.replayEnabled ? replay : null} onUndo={commands.cancelOne} onReconcile={writes.reconcile} onDismiss={writes.dismiss} />
-      <DragGhost drag={drag} />
-      {commands.confirm && <HighValueConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
+      <DragGhost drag={drag} bestAsk={best.ask} bestBid={best.bid} />
+      {commands.confirm && <OrderConfirm request={commands.confirm} onClose={commands.clearConfirm} />}
     </div>
   );
 }

@@ -22,6 +22,7 @@ export type PendingWrite = Stamped & (
   | { readonly kind: "canceling"; readonly key: string; readonly orderNo: string }
   | { readonly kind: "canceling-price"; readonly key: string; readonly side: OrderSide; readonly price: number }
   | { readonly kind: "modifying"; readonly key: string; readonly orderNo: string }
+  | { readonly kind: "failed"; readonly key: string; readonly orderNo: string }
   | { readonly kind: "placed"; readonly order: TradingOpenOrder; readonly replaces?: string }
   | { readonly kind: "gone"; readonly orderNo: string }
 );
@@ -30,7 +31,7 @@ type Unstamped<T> = T extends unknown ? Omit<T, "since"> : never;
 
 export type PendingDraft = Unstamped<PendingWrite>;
 
-const isRemembered = (write: PendingWrite): boolean => write.kind === "placed" || write.kind === "gone";
+const isRemembered = (write: PendingWrite | PendingDraft): boolean => write.kind === "placed" || write.kind === "gone" || write.kind === "failed";
 
 export const isExpired = (write: PendingWrite, now: number): boolean => isRemembered(write) && now - write.since > PENDING_MEMORY_MS;
 
@@ -45,6 +46,7 @@ export function settleAgainstOpenOrders(writes: readonly PendingWrite[], code: s
     if (write.code !== code) return true;
     if (write.kind === "placed") return fetched.at < write.since || (!listed.has(write.order.orderNo) && write.replaces !== undefined && listed.has(write.replaces));
     if (write.kind === "gone") return listed.has(write.orderNo);
+    if (write.kind === "failed") return fetched.at < write.since || listed.has(write.orderNo);
     return true;
   });
 }
@@ -78,7 +80,7 @@ export function createPendingWrites(now: () => number = Date.now): PendingWrites
   const stamp = (draft: PendingDraft): PendingWrite => ({ ...draft, since: now() }) as PendingWrite;
   const sweep = () => set(writes.filter((write) => !isExpired(write, now())));
   const remember = (drafts: readonly PendingDraft[]) => {
-    if (drafts.some((draft) => draft.kind === "placed" || draft.kind === "gone")) setTimeout(sweep, PENDING_MEMORY_MS + 1);
+    if (drafts.some(isRemembered)) setTimeout(sweep, PENDING_MEMORY_MS + 1);
   };
   return {
     begin: (draft) => set([...writes, stamp(draft)]),

@@ -9,7 +9,7 @@ describe("호가주문 설정", () => {
   });
 
   it("저장된 값을 읽는다", () => {
-    expect(parseOrderSettings({ amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, venue: "nxt", account: "ref-b" })).toEqual({ version: ORDER_SETTINGS_VERSION, amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, venue: "nxt", account: "ref-b" });
+    expect(parseOrderSettings({ amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, confirmOrders: true, venue: "nxt", account: "ref-b" })).toEqual({ version: ORDER_SETTINGS_VERSION, amountPresets: [5, 6, 7, 8], presetMode: "sell", ladderDensity: "compact", averageDot: false, divider: false, rate: false, skipSpreadGap: true, maskAccount: false, keepLastEntry: false, sound: false, confirmOrders: true, venue: "nxt", account: "ref-b" });
   });
 
   it("호가 간격은 기본이 목록 밀도 따름이고 없거나 모르는 값이면 따름이며 따로 고정은 전역과 같은 7단계를 읽는다", () => {
@@ -131,4 +131,11 @@ describe("호가주문 설정", () => {
     expect(parseOrderSettings({ account: "" }).account).toBeNull();
     expect(parseOrderSettings({ account: "ref-b" }).account).toBe("ref-b");
   });
+});
+
+it("주문 확인은 기본이 꺼짐이고 저장한 값을 되살린다", () => {
+  expect(DEFAULT_ORDER_SETTINGS.confirmOrders).toBe(false);
+  expect(parseOrderSettings({}).confirmOrders).toBe(false);
+  expect(parseOrderSettings({ confirmOrders: "yes" }).confirmOrders).toBe(false);
+  expect(parseOrderSettings(JSON.parse(JSON.stringify({ ...DEFAULT_ORDER_SETTINGS, confirmOrders: true }))).confirmOrders).toBe(true);
 });
