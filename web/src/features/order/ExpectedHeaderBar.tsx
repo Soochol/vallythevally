@@ -19,6 +19,7 @@ import type { ExpectedEndedControl, ExpectedHeaderPanelControl } from "../expect
 import type { EndedSessionSnapshot } from "../expected-history/useExpectedSessionLatch";
 import { CloseIcon } from "../icons";
 import { Popover } from "../overlay/Popover";
+import { ColHead } from "../ui/ColHead";
 
 const INLINE_W = 72;
 const INLINE_H = 18;
@@ -200,7 +201,7 @@ export function ExpectedEndedHeaderBar(props: EndedHeaderProps) {
   }
 
   return (
-    <div
+    <ColHead
       className={headClass}
       data-testid="order-expected-ended"
       data-kind={session.kind}
@@ -258,7 +259,7 @@ export function ExpectedEndedHeaderBar(props: EndedHeaderProps) {
         <CloseIcon size={12} />
       </button>
       {explorerTrail}
-    </div>
+    </ColHead>
   );
 }
 
@@ -334,7 +335,7 @@ export function ExpectedHeaderBar(props: Props) {
 
   return (
     <>
-      <div
+      <ColHead
         className={headClass}
         data-testid={isVi ? "order-vi-top" : "order-auction-top"}
         data-kind={session.kind}
@@ -406,7 +407,7 @@ export function ExpectedHeaderBar(props: Props) {
           )}
         </button>
         {explorerTrail}
-      </div>
+      </ColHead>
       {standaloneOpen && (
         <StandaloneMiniPortal anchor={mainRef} onClose={() => setStandaloneOpenKey(null)}>
           <ExpectedHistoryPanel

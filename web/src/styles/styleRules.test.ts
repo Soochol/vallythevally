@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { contentMinSize, type WindowKind } from "../layout/kinds";
 import { WINDOW_CONTAINER, WINDOW_HEIGHT_STEPS, WINDOW_WIDTH_STEPS } from "../layout/windowSteps";
 import { DENSITY_SCALE } from "../persist/density";
-import { findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
+import { COLUMN_HEAD_EXCEPTION_CLASSES, TITLE_HEAD_CLASSES, findColumnHeadViolations, findControlDensityViolations, findDensityScaleViolations, findLadderScaleViolations, findListRowTsxFontViolations, findMotionLiteralViolations, findStickyStripBgViolations, findUi2Violations, findUndefinedTokens, findUnreachableContainerQueries, findWindowDensityViolations, findWindowRowFontSizeViolations, findWindowStepViolations, folderOf, LIST_ROW_TSX_PATHS, parseControlDensityTable, type SourceFile } from "./styleRules";
+
+import DESIGN_SYSTEM from "../../../docs/design-system.md?raw";
 
 const TOKENS_PATH = "/src/styles/tokens.css";
 const TOKENS_TEXT = ":root { --text: #fff; --size-3: 3px; }";
@@ -545,6 +547,85 @@ describe("열 머리 공용 모양 규칙", () => {
   it("--colhead-* 토큰, 배치 속성, 머리 안쪽 요소, 본문 칸은 통과한다", () => {
     const text = ".x th { color: var(--colhead-color); background: var(--colhead-bg); text-align: right; padding: 0 var(--s3); } .x thead span { color: var(--text); } .x td { font-size: var(--fs-s); } .x-theme { color: var(--text); } .x th[scope=\"row\"] { color: var(--text); } .x-tr:not(.x-th):hover { background: var(--hover); } .x tfoot th, .x tbody th { color: var(--text-3); }";
     expect(findColumnHeadViolations(css(text))).toEqual([]);
+  });
+
+  it("-head·-lhead 클래스, columnheader 역할, thead tr, min-height·line-height를 잡는다", () => {
+    const text = ".x-tbl-head { font-size: var(--fs-s); } .x-lhead { color: var(--text); } .x [role=\"columnheader\"] { font-weight: 600; } .x thead tr { background: var(--bg); } .x th { min-height: 24px; line-height: 1; }";
+    expect(findColumnHeadViolations(css(text)).map((violation) => violation.detail)).toEqual([
+      ".x-tbl-head: font-size",
+      ".x-lhead: color",
+      ".x [role=\"columnheader\"]: font-weight",
+      ".x thead tr: background",
+      ".x th: min-height",
+      ".x th: line-height",
+    ]);
+  });
+
+  it("ColHead·TableHead에 붙인 클래스는 이름과 상관없이 열 머리로 본다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/features/x/X.tsx", text: '<ColHead\n  data-surface="phone"\n  className="x-tr x-labels"\n  role="row"\n/>' },
+      { path: "/src/features/x/a.css", text: ".x-tr { height: 24px; } .x-labels { color: var(--text); } .x-tr:hover { background: var(--hover); } .x-row { color: var(--text); }" },
+    ];
+    expect(findColumnHeadViolations(files).map((violation) => violation.detail)).toEqual([".x-tr: height", ".x-labels: color", ".x-tr:hover: background"]);
+  });
+
+  it("행 클래스가 :not으로 열 머리를 빼면 통과한다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/features/x/X.tsx", text: '<ColHead className="x-tr x-th" />' },
+      { path: "/src/features/x/a.css", text: ".x-tr:where(:not(.x-th)) { height: 24px; font-size: var(--fs-s); } .x-tr:not(.x-th):hover { background: var(--hover); } .x-tr { display: grid; }" },
+    ];
+    expect(findColumnHeadViolations(files)).toEqual([]);
+  });
+
+  it("행 클래스가 열 머리가 아닌 것만 빼면 여전히 잡는다", () => {
+    const files: SourceFile[] = [
+      { path: "/src/features/x/X.tsx", text: '<ColHead className="x-tr x-th" />' },
+      { path: "/src/features/x/a.css", text: ".x-tr:not(.x-estimated) { height: 24px; }" },
+    ];
+    expect(findColumnHeadViolations(files).map((violation) => violation.detail)).toEqual([".x-tr:not(.x-estimated): height"]);
+  });
+
+  it("제목 줄과 문서에 적은 예외 클래스는 통과한다", () => {
+    const text = [...TITLE_HEAD_CLASSES, ...COLUMN_HEAD_EXCEPTION_CLASSES].map((name) => `.${name} { color: var(--text); }`).join(" ");
+    expect(findColumnHeadViolations(css(text))).toEqual([]);
+  });
+
+  it("예외 목록의 클래스는 실제 features 시트에 남아 있다", () => {
+    const sheets = sources.filter((file) => file.path.startsWith("/src/features/") && file.path.endsWith(".css")).map((file) => file.text).join("\n");
+    const stale = [...TITLE_HEAD_CLASSES, ...COLUMN_HEAD_EXCEPTION_CLASSES].filter((name) => !new RegExp(`\\.${name}(?![\\w-])`).test(sheets));
+    expect(stale).toEqual([]);
+  });
+
+  it("열 머리 모양 예외는 디자인 문서에 적혀 있다", () => {
+    const documented = [...COLUMN_HEAD_EXCEPTION_CLASSES, "br-tbl-side-sell", "br-tbl-side-buy", "br-tbl-split"];
+    expect(documented.filter((name) => !DESIGN_SYSTEM.includes(`\`.${name}\``))).toEqual([]);
+  });
+
+  it("행과 함께 쓰는 프로그램 표 클래스는 열 머리 모양을 바꾸지 않는다", () => {
+    const rowRules = sources
+      .find((file) => file.path === "/src/styles/market-window.css")!
+      .text.split("\n")
+      .filter((line) => /^\s*\.pg-t[rh](?![\w-])/.test(line))
+      .join("\n");
+    const window = sources.find((file) => file.path === "/src/features/program/ProgramWindow.tsx")!;
+    expect(findColumnHeadViolations([window, { path: "/src/features/program/rows.css", text: rowRules }])).toEqual([]);
+    expect(rowRules).not.toContain("--colhead-");
+  });
+
+  it("투자자·순위 표는 --colhead-* 값을 다시 적어 행 규칙을 덮지 않는다", () => {
+    const sheet = (path: string) => sources.find((file) => file.path === path)!.text;
+    expect(sheet("/src/features/investors/investors.css")).not.toContain("var(--colhead-");
+    expect(sheet("/src/features/ranking/ranking.css")).not.toContain("var(--colhead-");
+  });
+
+  it("호가 사다리 머리는 ColHead가 모양을 정하고 배치 클래스는 다시 적지 않는다", () => {
+    const sheet = (path: string) => sources.find((file) => file.path === path)!.text;
+    const layout = sheet("/src/styles/market-window.css").split("\n").find((line) => line.startsWith(".mw-lhead, .od-colhead {"))!;
+    expect(layout).not.toMatch(/(?<![\w-])(?:color|background|font-size|font-weight|white-space):|--colhead-/);
+    expect(sheet("/src/styles/market-window.css")).not.toContain("--mw-colhead-h:var(--win-colhead-h)");
+    expect(sheet("/src/styles/tokens.css")).not.toMatch(/\.(?:mw-lhead|od-colhead)/);
+    const handmade = sources.flatMap((file) => [...file.text.matchAll(/<div\s[^<>]*className="((?:mw-lhead|od-colhead)(?![\w-])[^"]*)"/g)].map((match) => match[1]));
+    expect(handmade).toEqual(["od-colhead od-replay-banner"]);
   });
 
   it("features 밖 시트는 건너뛴다", () => {

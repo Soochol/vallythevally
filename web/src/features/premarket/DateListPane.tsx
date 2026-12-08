@@ -1,5 +1,6 @@
 import { Fragment, useMemo } from "react";
 import type { PreMarketDaySeries } from "../../api/generated/PreMarketDaySeries";
+import { ColHead } from "../ui/ColHead";
 import {
   formatKoreanWeekday,
   formatShortDate,
@@ -50,10 +51,10 @@ export function DateListPane({
       onPointerLeave={() => onHoverDate(null)}
       onMouseLeave={() => onHoverDate(null)}
     >
-      <div className="pm-side-head">
+      <ColHead className="pm-side-head">
         <span>{range === 5 ? "최근 5일" : "최근 2주"}</span>
         <span>마감</span>
-      </div>
+      </ColHead>
       <div
         className="pm-side-list"
         role="list"

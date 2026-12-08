@@ -140,6 +140,10 @@ test("F37/F42: 필터 결과가 0건이어도 토글 버튼이 남아 필터를 
     expect(screen.getByText("70,100")).toBeTruthy();
   });
 
+  const head = screen.getByText("체결가").parentElement!;
+  expect(head.classList.contains("ui-colhead")).toBe(true);
+  expect(head.getAttribute("data-surface")).toBe("phone");
+
   const toggle = screen.getByRole("button", { name: "3,000만 이상만" });
   fireEvent.click(toggle);
 
