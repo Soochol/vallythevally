@@ -383,6 +383,17 @@ impl Rig {
 }
 
 #[test]
+fn a_kis_place_answered_by_a_server_error_stays_unresolved_instead_of_failed() {
+    for status in [500, 502, 503, 504] {
+        let mut rig = Rig::live();
+        let sent = rig.command(Command::PlaceOrder { key: idem("down"), command: kis_place(account_plain(), 1) });
+        let answered = rig.reply(calls(&sent)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None });
+        assert!(events(&answered).contains(&&EngineEvent::OrderUnresolved { key: idem("down") }), "{status}");
+        assert!(calls(&answered).is_empty(), "{status}: 주문은 다시 보내지 않는다");
+    }
+}
+
+#[test]
 fn a_lost_kis_place_fences_dashed_and_plain_targets_probes_open_and_fills_and_lifts_when_found() {
     let mut rig = Rig::live();
     rig.lost_kis_place("lost1", account_plain(), 2);

@@ -1022,17 +1022,23 @@ fn halt_error(halt: &Halt) -> SourceError {
     }
 }
 
+pub(crate) fn reason_of(category: Category) -> ApiErrorReason {
+    match category {
+        Category::RateLimited => ApiErrorReason::RateLimited,
+        Category::TokenInvalid => ApiErrorReason::TokenInvalid,
+        Category::IssueLimited => ApiErrorReason::IssueInterval,
+        Category::BusinessRejected => ApiErrorReason::BusinessRejected,
+        Category::AuthBlocked => ApiErrorReason::AuthBlocked,
+        Category::Transient => ApiErrorReason::KiwoomUnreachable,
+        Category::Unknown | Category::SeatsExceeded | Category::InUseElsewhere => ApiErrorReason::UnknownFailure,
+    }
+}
+
 pub(crate) fn failure_of(error: &KisError) -> SourceError {
     let unavailable = |reason| SourceFailure::new(ApiErrorCode::KiwoomUnavailable, reason, error.to_string());
     let failure = match error {
-        KisError::Failed(failure) => unavailable(match failure.category() {
-            Category::RateLimited => ApiErrorReason::RateLimited,
-            Category::TokenInvalid => ApiErrorReason::TokenInvalid,
-            Category::IssueLimited => ApiErrorReason::IssueInterval,
-            Category::BusinessRejected => ApiErrorReason::BusinessRejected,
-            Category::AuthBlocked => ApiErrorReason::AuthBlocked,
-            Category::Unknown | Category::SeatsExceeded | Category::InUseElsewhere => ApiErrorReason::UnknownFailure,
-        }),
+        KisError::Failed(failure) => unavailable(reason_of(failure.category())),
+        KisError::PathClosed { failure, until } => SourceFailure { retry_at: Some(*until), ..unavailable(reason_of(failure.category())) },
         KisError::Stopped(failure) if matches!(failure.category(), Category::AuthBlocked | Category::TokenInvalid) => {
             SourceFailure { code: ApiErrorCode::KiwoomAuthFailed, reason: ApiErrorReason::AuthBlocked, manual_action_required: true, ..unavailable(ApiErrorReason::AuthBlocked) }
         }
@@ -1072,6 +1078,14 @@ mod tests {
         assert_eq!(signed_whole("-1103.4"), Some(-1_103));
         assert_eq!(float("12.50"), Some(12.5));
         assert_eq!(float(""), None);
+    }
+
+    #[test]
+    fn a_closed_path_tells_when_to_ask_again() {
+        let failure = crate::kis::error::judge_market(502, "").unwrap();
+        let until = KstTime::from_unix(1_794_152_040);
+        let SourceError::Failed(shown) = failure_of(&KisError::PathClosed { failure, until }) else { panic!("실패다") };
+        assert_eq!((shown.reason, shown.retry_at), (ApiErrorReason::KiwoomUnreachable, Some(until)));
     }
 
     #[test]
