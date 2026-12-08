@@ -63,7 +63,7 @@ taskset -c 0-1 python3 scripts/dev.py cargo test -p server --test <이름>
 
 ## 시험 feature 통합
 
-`server`를 빌드하는 병합 검사 시험 단계들이 같은 `server` 산출물을 쓰도록, 단계마다 달라지는 feature를 [`crates/test-features`](../crates/test-features/Cargo.toml)에 모으고 해당 크레이트의 `[dev-dependencies]`에만 넣는다. 배포 빌드의 feature 해석에는 들어가지 않는다. 의존성을 바꾼 뒤에는 아래 검사를 돌린다. 컴파일 없이 단계별 해석만 비교하고, 어긋난 패키지와 feature를 알려 준다. 병합 검사는 `clippy` 단계에서 함께 돈다.
+`server`를 빌드하는 병합 검사 시험 단계들이 같은 `server` 산출물을 쓰도록, 단계마다 달라지는 feature를 [`crates/test-features`](../crates/test-features/Cargo.toml)에 모으고 해당 크레이트의 `[dev-dependencies]`에만 넣는다. 배포 빌드의 feature 해석에는 들어가지 않는다. 의존성을 바꾼 뒤에는 아래 검사를 돌린다. 컴파일 없이 단계별 해석만 비교하고, 어긋난 패키지와 feature를 알려 준다. 병합 검사는 `clippy` 단계에서 함께 돈다. 같은 검사가 Cargo를 부르는 단계마다 `paths`가 의존하는 저장소 크레이트를 모두 담는지도 확인하고, 빠진 경로를 알려 준다. `include_str!`이나 시험이 읽는 파일처럼 의존 그래프에 없는 입력은 확인하지 않으므로 손으로 적는다.
 
 ```sh
 python3 -I scripts/check-test-features.py
