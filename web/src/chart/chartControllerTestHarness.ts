@@ -28,12 +28,14 @@ export const mockChartState = {
   times: [] as number[],
   range: null as MockLogicalRange | null,
   rangeListeners: [] as (() => void)[],
+  chartElement: null as HTMLElement | null,
   mainSetDataCount: 0,
   mainUpdateCount: 0,
   reset() {
     this.times = [];
     this.range = null;
     this.rangeListeners = [];
+    this.chartElement = null;
     this.mainSetDataCount = 0;
     this.mainUpdateCount = 0;
   },
@@ -45,6 +47,7 @@ export function createMockLightweightCharts(actual: typeof import("lightweight-c
     createChart: (el: HTMLElement) => {
       const chartEl = document.createElement("div");
       el.append(chartEl);
+      mockChartState.chartElement = chartEl;
       let chartOptions = {
         handleScroll: true,
         handleScale: true,

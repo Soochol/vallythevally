@@ -1,9 +1,9 @@
-import type { BarsPage } from "../api/generated/BarsPage";
 import type { BarVenue } from "../api/generated/contract/BarVenue";
 import type { GatewayError } from "../api/generated/contract/GatewayError";
 import type { GatewayBar } from "../api/generated/contract/GatewayBar";
 import type { BarsQuery } from "../api/bars";
 import { ApiRequestError } from "../api/http";
+import type { FetchedPage } from "../chart/barFeed";
 import { UPSTREAM_MAINTENANCE } from "../features/status/upstreamOutage";
 import { GatewayUnanswered } from "./client";
 import type { GatewayCaller } from "./orders";
@@ -52,7 +52,7 @@ export class GatewayBars {
     return outcome.reply;
   }
 
-  async page(query: BarsQuery): Promise<BarsPage> {
+  async page(query: BarsQuery): Promise<FetchedPage> {
     if (query.venue === null) throw new ApiRequestError("kiwoom_unavailable", FALLBACK_TEXT);
     const series = `${query.symbol}|${query.venue}|${query.period}`;
     const before = query.before;
@@ -68,6 +68,7 @@ export class GatewayBars {
     const nextBefore = reply.next === null ? null : (oldest?.t ?? before ?? null);
     if (nextBefore !== null) this.cursors.set(`${series}|${nextBefore}`, reply.next!);
     const current = before === undefined && reply.current !== null ? barOf(reply.current) : null;
-    return { symbol: query.symbol, venue: query.venue, period: query.period, bars, current, nextBefore, seq: null };
+    const seeking = before !== undefined && bars.length === 0 && nextBefore !== null;
+    return { symbol: query.symbol, venue: query.venue, period: query.period, bars, current, nextBefore, seq: null, seeking };
   }
 }
