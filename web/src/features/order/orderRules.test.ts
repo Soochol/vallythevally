@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
 import type { PendingWrite } from "./pendingWrites";
-import { type BuyingPower, buyBlock, buyingPowerOf, buyPreview, buyQuantityForRatio, buyRatioLabel, capacityProblem, dragCancels, type DragSource, marginOf, maxBuyQuantity, modifyBuyProblem, type DragTarget, dragGhostText, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
+import { type BuyingPower, buyBlock, buyingPowerOf, buyPreview, buyQuantityForRatio, buyRatioLabel, capacityProblem, type DragSource, marginOf, maxBuyQuantity, modifyBuyProblem, type DragTarget, dragQuantity, dragSide, groupOpenOrders, groupWithPending, HIGH_VALUE_WON, judgeDrag, needsHighValueConfirm, orderCountOf, orderQuantityForPrice, planCancel, type PriceGroup, quantityForAmount, quantityForRatio, RATIO_PRESETS, resolveQuantityDisplay, sideTotal, typedQuantity } from "./orderRules";
 
 const order = (orderNo: string, side: "buy" | "sell", price: number, openQuantity: number, code = "005930"): TradingOpenOrder => ({
   orderNo, code, name: "삼성전자", side, quantity: openQuantity, price, openQuantity, status: "접수", orderedAt: "090000", originalOrderNo: null, venue: "krx",
@@ -26,7 +26,7 @@ const chip = (price = 71_000, side: "buy" | "sell" = "buy"): DragSource => ({ ki
 const listed: DragSource = { kind: "order", order: order("0000002", "buy", 71_000, 7) };
 const total: DragSource = { kind: "total", side: "buy", groups: [chipGroup("buy", 71_000, [5, 7]), chipGroup("buy", 70_900, [3])] };
 const cell = (side: "buy" | "sell", price: number): DragTarget => ({ kind: "cell", side, price });
-const judge = (source: DragSource, target: DragTarget, escaped = false) => judgeDrag({ source, target, escaped });
+const judge = (source: DragSource, target: DragTarget, escaped = false, canModify = true) => judgeDrag({ source, target, escaped, canModify });
 
 test("칩: 사다리 밖이면 그 가격 취소, 같은 방향 다른 가격 칸이면 정정", () => {
   expect(judge(chip(), { kind: "outside" })).toEqual({ kind: "cancel" });
@@ -51,24 +51,18 @@ test("목록 항목: 사다리 밖이면 그 주문 취소, 같은 방향 다른
   expect(judge(listed, { kind: "outside" }, true)).toEqual({ kind: "abort" });
 });
 
-test("합계 칸: 사다리 밖이면 그 방향 전부 취소, 합계 버튼 위와 사다리 안 어느 칸이든 중단", () => {
+test("합계 칸: 사다리 밖이면 그 방향 전부 취소, 같은 방향 칸이면 전체 정정, 합계 줄과 반대 방향 칸은 중단", () => {
   expect(judge(total, { kind: "outside" })).toEqual({ kind: "cancel" });
   expect(judge(total, { kind: "origin" })).toEqual({ kind: "abort" });
-  expect(judge(total, cell("buy", 70_900))).toEqual({ kind: "abort" });
+  expect(judge(total, cell("buy", 70_900))).toEqual({ kind: "modify", price: 70_900 });
+  expect(judge({ kind: "total", side: "buy", groups: [chipGroup("buy", 70_900, [3])] }, cell("buy", 70_900))).toEqual({ kind: "abort" });
   expect(judge(total, cell("sell", 70_900))).toEqual({ kind: "abort" });
   expect(judge(total, { kind: "ladder" })).toEqual({ kind: "abort" });
   expect(judge(total, { kind: "outside" }, true)).toEqual({ kind: "abort" });
-});
-
-test("고스트는 출발점마다 무엇이 취소되는지 알리고 정정이면 새 가격을 보인다", () => {
-  expect(dragGhostText({ kind: "outside" }, chip())).toBe("놓으면 71,000원 매수 2건 취소");
-  expect(dragGhostText({ kind: "outside" }, listed)).toBe("놓으면 이 주문 취소");
-  expect(dragGhostText({ kind: "outside" }, total)).toBe("놓으면 매수 3건 모두 취소");
-  expect(dragGhostText(cell("buy", 71_100), chip())).toBe("→ 71,100원");
-  expect(dragGhostText(cell("buy", 70_900), listed)).toBe("→ 70,900원");
-  expect(dragGhostText(cell("buy", 70_900), total)).toBe("");
-  expect(dragGhostText({ kind: "ladder" }, chip())).toBe("");
-  expect(dragGhostText({ kind: "origin" }, listed)).toBe("");
+  for (const source of [chip(), total]) {
+    expect(judge(source, cell("buy", 70_900), false, false)).toEqual({ kind: "abort" });
+    expect(judge(source, { kind: "outside" }, false, false)).toEqual({ kind: "cancel" });
+  }
 });
 
 test("고스트 수량은 끄는 대상의 잔량이다", () => {
@@ -310,13 +304,6 @@ test("가격 묶음들의 주문 수를 센다", () => {
   const groups = [{ orders: [1, 2] }, { orders: [3] }];
   expect(orderCountOf(groups)).toBe(3);
   expect(orderCountOf([])).toBe(0);
-});
-
-test("사다리 밖에 놓는 끌기만 취소로 본다", () => {
-  const source: DragSource = { kind: "order", order: order("0000001", "buy", 70_000, 5) };
-  expect(dragCancels({ kind: "outside" }, source)).toBe(true);
-  expect(dragCancels({ kind: "ladder" }, source)).toBe(false);
-  expect(dragCancels({ kind: "cell", side: "buy", price: 69_900 }, source)).toBe(false);
 });
 
 test("여러 건 취소 대상은 지금 그 가격들에 걸린 주문이고 보내는 중 칩만 있는 가격은 빼며 건수를 함께 낸다", () => {

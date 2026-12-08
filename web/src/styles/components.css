@@ -172,6 +172,20 @@
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { .ui-mode-bar { background:var(--glass-solid); } }
   @media (prefers-reduced-transparency:reduce) { .ui-mode-bar { background:var(--glass-solid); -webkit-backdrop-filter:none; backdrop-filter:none; } }
 
+  .ui-colhead { box-sizing:border-box; background:var(--colhead-bg); color:var(--colhead-color); font-size:var(--colhead-fs); font-weight:var(--colhead-fw); white-space:nowrap; user-select:none; }
+  .ui-colhead:where(div) { height:var(--colhead-h); padding-inline:var(--win-pad-x); box-shadow:inset 0 calc(-1 * var(--size-1)) 0 var(--colhead-line); }
+  .ui-colhead:where(thead) th { height:var(--colhead-h); background:var(--colhead-bg); font-weight:var(--colhead-fw); text-align:start; }
+  .ui-colhead:where(thead) > tr > * { box-shadow:inset 0 calc(-1 * var(--size-1)) 0 var(--colhead-line); }
+  .ui-colhead [data-align=start] { text-align:start; }
+  .ui-colhead [data-align=center] { text-align:center; }
+  .ui-colhead [data-align=end] { text-align:end; }
+  .ui-colhead [data-group-edge] { border-left:var(--size-1) solid var(--colhead-line); }
+  .ui-colhead-sort { display:flex; align-items:center; gap:var(--size-4); width:calc(100% + var(--size-8)); height:100%; margin-inline:calc(-1 * var(--size-4)); padding:0 var(--size-4); border-radius:var(--r-s); color:inherit; white-space:nowrap; cursor:pointer; }
+  .ui-colhead [data-align=center] > .ui-colhead-sort { justify-content:center; }
+  .ui-colhead [data-align=end] > .ui-colhead-sort { justify-content:flex-end; }
+  .ui-colhead-sort:hover { background:var(--hover); color:var(--text); }
+  .ui-colhead [aria-sort]:not([aria-sort=none]) > .ui-colhead-sort { color:var(--text); font-weight:600; }
+
   .dock-window-host:where(:not([data-window-kind="chart"])) .ui-badge { height:calc(var(--win-chip-h) + var(--size-2)); font-size:var(--fs-row-sub); }
   .dock-window-host:where(:not([data-window-kind="chart"])) .ui-live-status { font-size:var(--ctrl-fs-s); }
   @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {

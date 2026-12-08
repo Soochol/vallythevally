@@ -26,7 +26,7 @@ const PHONE_CHART_OVERLAY_CLASSES: ChartOverlayClassNames = {
   keptBars: "phone-stock-chart-banner",
   olderError: "phone-stock-chart-alert",
   olderLoading: "phone-stock-chart-older",
-  intradayEnd: "phone-stock-chart-alert",
+  historyEnd: "phone-stock-chart-alert phone-stock-chart-end",
   errorWrap: "phone-stock-chart-error",
 };
 

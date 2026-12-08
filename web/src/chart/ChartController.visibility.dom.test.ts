@@ -8,7 +8,7 @@ import type { Period } from "../api/generated/Period";
 import { shownVenue } from "../lib/venue";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import { barInterval, type PointedBar } from "./crosshairSync";
-import { DEFAULT_CHART_SETTINGS } from "./settings";
+import { SAVED_CHART_BASE_SETTINGS } from "./settings";
 import { readThemeTokens } from "./theme";
 import { toChartTime } from "./time";
 
@@ -166,7 +166,7 @@ describe("ChartController elVisible recovery without resize", () => {
       symbol: "005930",
       venue: shownVenue("005930", "combined", undefined),
       period: "5m",
-      settings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 10 },
+      settings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 10 },
       info: undefined,
       keepDateOnPeriodChange: false,
     };

@@ -3,6 +3,7 @@ import { toWireWindow } from "../persist/layoutWire";
 import { readDraftWindows } from "../persist/restore";
 import { WINDOW_KINDS, type WindowKind } from "./kinds";
 import { parsePlacement } from "./placement";
+import { CODE_DEFAULT_PERIOD_SETTINGS, defaultChartSettings, type PeriodSettingsMap } from "../chart/settings";
 import { LAYOUT_PRESETS, layoutFromPreset, presetById } from "./presets";
 
 test("모든 레이아웃 틀이 유효한 창 목록과 배치를 갖는다", () => {
@@ -33,9 +34,17 @@ test("모든 레이아웃 틀이 유효한 창 목록과 배치를 갖는다", (
 
 test("layoutFromPreset은 틀과 독립된 사본을 만든다", () => {
   const basic = presetById("default");
-  const copy = layoutFromPreset(basic, "custom-id", "기본");
+  const copy = layoutFromPreset(basic, "custom-id", "기본", {});
   expect(copy.id).toBe("custom-id");
   expect(copy.name).toBe("기본");
   expect(copy.windows).not.toBe(basic.windows);
   expect(copy.placement).not.toBe(basic.placement);
+});
+
+test("프리셋의 차트는 사용자 기본값, 없으면 주기별 코드 기본값으로 만든다", () => {
+  const chartSettingsOf = (templates: PeriodSettingsMap) =>
+    layoutFromPreset(presetById("default"), "id", "기본", templates).windows.flatMap((w) => (w.kind === "chart" ? [w.chartSettings] : []));
+  const daily = { ...CODE_DEFAULT_PERIOD_SETTINGS.D, style: "line" as const };
+  expect(chartSettingsOf({})).toEqual([defaultChartSettings("D")]);
+  expect(chartSettingsOf({ D: daily })).toEqual([{ ...daily, v: 2, compare: [], showOhlcChange: false }]);
 });

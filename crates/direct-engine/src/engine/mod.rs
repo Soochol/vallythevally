@@ -1,6 +1,7 @@
 mod key;
 mod lifecycle;
 mod orders;
+mod origin;
 mod reads;
 mod reconcile;
 mod view;
@@ -34,6 +35,7 @@ pub const TOKEN_REFRESH_MARGIN_MS: i64 = 300_000;
 pub const ORDER_RATE_LIMIT_RESENDS: u8 = 2;
 pub const MAX_READ_PAGES: usize = 20;
 pub const MAX_UNSENT_MEMORY: usize = 1_024;
+pub const ORIGIN_REUSE_MS: i64 = 5_000;
 
 enum Pending {
     Rest { request: u64, key: KeyId, api: ApiId },

@@ -8,7 +8,7 @@ import type { NotedCommand } from "../features/order/statusText";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "../features/order/orderCapabilities";
 import { isBroker } from "../features/system-settings/brokers";
 import { KST_OFFSET_SECONDS } from "../lib/kst";
-import { isBrokerAccount } from "../vault/brokerKeys";
+import { isBrokerAccount, userAccountTail } from "../vault/brokerKeys";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
@@ -133,6 +133,7 @@ export interface GatewayOrderDeps {
 }
 
 export const NOT_PLACED_TEXT = "주문되지 않음";
+const REFUSED_TEXT = "요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요";
 
 const MAX_COMMANDS = 200;
 const MAX_FILL_RANGE_DAYS = 31;
@@ -149,11 +150,9 @@ export function targetOf(ref: string): BrokerAccountRef | null {
   return isBroker(broker) ? { broker, brokerAccount: account } : null;
 }
 
-const tailOf = (account: string): string => account.replace(/-/g, "").slice(-2);
-
 export class GatewayRefused extends ApiRequestError {
   constructor(readonly error: GatewayError) {
-    super(error.code === "not_connected" ? "not_prepared" : error.code === "rate_limited" ? "conflict" : "kiwoom_unavailable", error.code === "not_connected" ? NOT_CONNECTED_TEXT : `주문 서버 거절: ${error.code}`, {
+    super(error.code === "not_connected" ? "not_prepared" : error.code === "rate_limited" ? "conflict" : "kiwoom_unavailable", error.code === "not_connected" ? NOT_CONNECTED_TEXT : REFUSED_TEXT, {
       reason: error.code === "rate_limited" ? "rate_limited" : error.code === "not_connected" ? "not_connected" : error.code === "auth_blocked" ? "auth_blocked" : null,
       retryAt: error.retryAtMs === undefined ? null : Math.ceil(error.retryAtMs / 1000),
       manualActionRequired: error.manualActionRequired,
@@ -277,7 +276,7 @@ export class GatewayOrders {
     if (reply.type !== "accounts") throw new ApiRequestError("internal", "주문 서버 답이 계좌 목록이 아니다");
     this.accounts = reply.items;
     const state = reply.orderSwitch ? "on" : "off";
-    const accounts = reply.items.map((item) => ({ keyId: accountRefOf(item.target), broker: item.target.broker, alias: item.label, market: false, state, accountRef: accountRefOf(item.target), accountTail: tailOf(item.target.brokerAccount) }) as const);
+    const accounts = reply.items.map((item) => ({ keyId: accountRefOf(item.target), broker: item.target.broker, alias: item.label, market: false, state, accountRef: accountRefOf(item.target), accountTail: userAccountTail(item.target.brokerAccount) }) as const);
     const first = accounts[0];
     return { state, accountRef: first?.accountRef ?? null, accountTail: first?.accountTail ?? null, message: first ? "" : NOT_CONNECTED_TEXT, accounts };
   }
@@ -287,7 +286,7 @@ export class GatewayOrders {
     if (input.enabled && input.confirmAccountTail !== null) {
       if (this.accounts.length === 0) await this.status();
       const chosen = input.keyId ? this.accounts.find((item) => accountRefOf(item.target) === input.keyId) : this.accounts[0];
-      if (!chosen || tailOf(chosen.target.brokerAccount) !== input.confirmAccountTail) throw new ApiRequestError("conflict", "계좌번호 끝자리가 맞지 않습니다", { reason: "account_changed" });
+      if (!chosen || userAccountTail(chosen.target.brokerAccount) !== input.confirmAccountTail) throw new ApiRequestError("conflict", "계좌번호 끝자리가 맞지 않습니다", { reason: "account_changed" });
     }
     await this.askOrNetwork({ type: "order_switch", switch: await signSwitch(this.deps.signer, input.enabled, this.deps.now()) });
     return this.status();
@@ -297,7 +296,7 @@ export class GatewayOrders {
     await this.status();
     const found = this.accounts.find((item) => accountRefOf(item.target) === keyId);
     if (!found) throw new ApiRequestError("not_found", "주문 서버에서 이 계좌를 찾지 못했습니다");
-    return { broker: found.target.broker, accountTail: tailOf(found.target.brokerAccount) };
+    return { broker: found.target.broker, accountTail: userAccountTail(found.target.brokerAccount) };
   }
 
   async accountNumber(account: string | null): Promise<TradingAccountNumber> {

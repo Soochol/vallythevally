@@ -20,6 +20,7 @@ import {
 } from "./etfModel";
 import type { SharesDaysOption, SharesOverlayKey, SharesUrlState } from "./etfUrlState";
 import { type SortAccessors, nextSort, sortRows } from "./tableSort";
+import { TableHead } from "../ui/ColHead";
 
 const LEDGER_VISIBLE_ROWS = 10;
 
@@ -600,7 +601,7 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
         </div>
         <div className="etf-table-wrap">
           <table className="etf-table" aria-label="일별 상장좌수 원장 표">
-            <thead>
+            <TableHead data-surface="page">
               <tr>
                 <SortHeader columnKey="date" label="기준일" sort={effectiveOrder} onSort={handleSort} />
                 <SortHeader columnKey="shares" label="상장좌수" sort={effectiveOrder} onSort={handleSort} numeric />
@@ -611,7 +612,7 @@ export function SharesTab({ code, state, onChange, onOpenFlows, onOpenHistory }:
                 <SortHeader columnKey="nav" label="NAV" sort={effectiveOrder} onSort={handleSort} numeric hide="m" />
                 <SortHeader columnKey="close" label="종가 (괴리율)" sort={effectiveOrder} onSort={handleSort} numeric hide="m" />
               </tr>
-            </thead>
+            </TableHead>
             <tbody>
               {shownLedger.map((point) => (
                 <tr key={point.date} data-date={point.date}>

@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import type { Page } from "@playwright/test";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { ChartSettings } from "../src/chart/settings";
-import { DEFAULT_CHART_SETTINGS } from "../src/chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
 import { cell, chartOf, expect, type Scenario, test } from "./harness";
@@ -12,7 +12,7 @@ test.use({ clockStart: "20261109100000" });
 
 function seed(scenario: Scenario, settings: Partial<ChartSettings> = {}) {
   const layout = scenario.documents.layout();
-  scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "D", chartSettings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, ...settings } }], placement: {} });
+  scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "D", chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 40, ...settings } }], placement: {} });
 }
 
 async function frames(page: Page, count = 12) {

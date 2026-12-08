@@ -5,7 +5,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { Period } from "../src/api/generated/Period";
 import {
   type ChartSettings,
-  DEFAULT_CHART_SETTINGS,
+  SAVED_CHART_BASE_SETTINGS,
   extractPeriodSettings,
   type PeriodSettingsMap,
   serializeChartSettingsBundle,
@@ -31,7 +31,7 @@ function movingAverages(count: number): ChartSettings["indicators"] {
 }
 
 function chartWindow(id: string, settings: Partial<ChartSettings>, period: Period = "D"): LayoutWindow {
-  return { id, kind: "chart", link: null, symbol: "005930", venue: "combined", period, chartSettings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, ...settings, indicators: [...DEFAULT_CHART_SETTINGS.indicators.filter((i) => i.panel !== "price"), ...(settings.indicators ?? [])] } };
+  return { id, kind: "chart", link: null, symbol: "005930", venue: "combined", period, chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 40, ...settings, indicators: [...SAVED_CHART_BASE_SETTINGS.indicators.filter((i) => i.panel !== "price"), ...(settings.indicators ?? [])] } };
 }
 
 type DockNode = object;
@@ -600,10 +600,10 @@ function maIndicators(periods: readonly number[], options: { visible?: boolean; 
 
 function periodChartSettings(extra: ChartSettings["indicators"], patch: Partial<ChartSettings> = {}): ChartSettings {
   return {
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     visibleBars: 40,
     ...patch,
-    indicators: [...DEFAULT_CHART_SETTINGS.indicators.filter((i) => i.panel !== "price"), ...extra],
+    indicators: [...SAVED_CHART_BASE_SETTINGS.indicators.filter((i) => i.panel !== "price"), ...extra],
   };
 }
 
@@ -646,7 +646,7 @@ test("일·분봉과 주·월·분기·연봉 전환 및 소수 봉과 재무 �
         { id: "q-ichi", spec: { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, panel: "price", visible: true, style: { colors: ["ind-1", "ind-2", "ind-3", "ind-4", "ind-5"], width: 1 } },
         { id: "fin-rev", spec: { kind: "revenue" }, panel: "p-rev", visible: true, style: { colors: ["ind-1"], width: 1 } },
       ],
-      { panels: [...DEFAULT_CHART_SETTINGS.panels, { id: "p-rev", stretch: 0.3 }] },
+      { panels: [...SAVED_CHART_BASE_SETTINGS.panels, { id: "p-rev", stretch: 0.3 }] },
     )),
     Y: extractPeriodSettings(periodChartSettings(maIndicators([5, 20, 60, 120], { prefix: "y-ma" }))),
   };

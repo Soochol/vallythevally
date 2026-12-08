@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SymbolInfo } from "../../api/generated/SymbolInfo";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { DEFAULT_UI_PREFS } from "../../persist/uiState";
 import { chartWindow, DEFAULT_LAYOUT, isWindowLocked, useLayoutStore } from "../../stores/layout";
@@ -73,8 +73,8 @@ function seedLayout() {
   useLayoutStore.getState().load({
     ...structuredClone(DEFAULT_LAYOUT),
     windows: [
-      { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
-      { id: windowId("cell-1"), link: "a", kind: "chart", symbol: "005930", period: "5m", chartSettings: DEFAULT_CHART_SETTINGS },
+      { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
+      { id: windowId("cell-1"), link: "a", kind: "chart", symbol: "005930", period: "5m", chartSettings: SAVED_CHART_BASE_SETTINGS },
       { id: windowId("book"), link: "a", kind: "book" },
       { id: windowId("order"), link: null, kind: "order", venue: "combined" },
     ],

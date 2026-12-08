@@ -3,7 +3,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { ACK_OK, bookFrame, IP_REJECTED, OPEN_PAGE, OPEN_ROW, TOKEN_OK, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, CHART_SETTINGS, hubStreams, kstMs, marketLayout, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
 import type { FakeGateway } from "./fixtures/gateway";
-import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
+import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, fixedWait, type Scenario } from "./harness";
 import { BASE, cellAt, center, chipAt, dragChip, openOrderWindow, status, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
@@ -61,7 +61,7 @@ async function openOrders(page: Page, scenario: Scenario, kiwoom: SyntheticKiwoo
   await storeVaultKey(page, KEY_ONE);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await enableOrders(page, ACCOUNT.slice(-2));
+  await enableOrders(page, userTail(ACCOUNT));
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
 }
@@ -277,7 +277,7 @@ function suite(withGateway: boolean): void {
 
       await expect(page.getByTestId("key-gate")).toHaveCount(0);
       await expect(win(page)).toBeVisible();
-      await expect(win(page)).toContainText("****-**00");
+      await expect(win(page)).toContainText(`****-**${userTail(ACCOUNT)}`);
     });
   });
 }

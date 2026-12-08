@@ -49,32 +49,25 @@
   --phone-row-h: var(--phone-row-spacious);
 }
 
+.phone-table .ui-colhead[data-surface="phone"] {
+  --colhead-h: var(--phone-colhead-h);
+}
+
 .phone-table thead th {
   position: sticky;
   top: 0;
   z-index: 2;
-  height: var(--phone-colhead-h);
   padding: 0 var(--size-10);
-  border-bottom: var(--size-1) solid var(--line);
-  background: var(--strip-cover);
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-  font-weight: 500;
   text-align: right;
   vertical-align: middle;
 }
 
-.phone-table thead th[data-align="left"] {
+.phone-table thead th[data-align="start"] {
   text-align: left;
 }
 
 .phone-table thead th[data-align="center"] {
   text-align: center;
-}
-
-.phone-table thead th[aria-sort="ascending"],
-.phone-table thead th[aria-sort="descending"] {
-  color: var(--text);
 }
 
 .phone-table th:first-child,
@@ -92,6 +85,7 @@
 
 .phone-table thead th:first-child {
   z-index: 3;
+  box-shadow: var(--size-1) 0 0 var(--line), inset 0 calc(-1 * var(--size-1)) 0 var(--colhead-line);
 }
 
 .phone-table tbody th,
@@ -152,28 +146,11 @@
 }
 
 .phone-table-sort {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--size-4);
   width: 100%;
   min-width: var(--touch-min);
   min-height: var(--touch-min);
+  margin: 0;
   padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.phone-table thead th:first-child .phone-table-sort,
-.phone-table thead th[data-align="left"] .phone-table-sort {
-  justify-content: flex-start;
-}
-
-.phone-table thead th[data-align="center"] .phone-table-sort {
-  justify-content: center;
 }
 
 .phone-table-row-btn {

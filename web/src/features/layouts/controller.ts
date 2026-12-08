@@ -158,7 +158,7 @@ export function createLayoutCommands(deps: LayoutCommandsDeps) {
       const saver = layoutAutosave().savers.layout;
       await saver.save();
       const nextName = nextPresetLayoutName(preset.name, await refresh());
-      const draft = layoutFromPreset(preset, deps.uuid(), nextName);
+      const draft = layoutFromPreset(preset, deps.uuid(), nextName, useUiStore.getState().prefs.chartPeriodTemplates);
       const saved = await deps.put({ ...draft, windows: draft.windows.map(toWireWindow), revision: Date.now() });
       try {
         const next = await deps.restore(saved);

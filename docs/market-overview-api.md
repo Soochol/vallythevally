@@ -86,7 +86,7 @@
 
 ### `flow/intraday`
 
-오늘(관측일)의 누적선이다. 키움을 부르지 않고 서버가 1분마다 쌓은 표본에서 만든다. `points`는 분 시작 시각(`at`, Unix 초) 순이고, 값은 그날 처음부터의 누적이다. 분마다 `individualEok`, `foreignEok`, `institutionEok`(`ka10051`)과 `programEok`(`ka90005` 전체, 억원)가 있다. 한투 보조 공급원으로 코스피200 지수선물 표본이 쌓여 있으면 같은 분의 점에 선택 필드 `futuresIndividualEok`, `futuresForeignEok`, `futuresInstitutionEok`(억원)과 `futuresIndividualContracts`, `futuresForeignContracts`, `futuresInstitutionContracts`(계약)가 합쳐진다. `08:45~08:59`와 `15:31~15:45`에는 현물 필드가 `null`이고 선물 필드만 채워진 점이 생긴다. 그 분에 한 TR이 실패했으면 그 TR의 값만 `null`이다. 현물 표본은 정규장에만 쌓이므로 표본이 없으면 `points`는 빈 배열이다. 장이 끝난 뒤에도 그날 표본은 다음 관측일 07:45까지 남는다.
+오늘(관측일)의 누적선이다. 키움을 부르지 않고 서버가 1분마다 쌓은 표본에서 만든다. `points`는 분 시작 시각(`at`, Unix 초) 순이고, 값은 그날 처음부터의 누적이다. 분마다 `individualEok`, `foreignEok`, `institutionEok`(`ka10051`)과 `programEok`(`ka90005` 전체, 억원)가 있다. 한투 보조 공급원으로 코스피200 지수선물 표본이 쌓여 있으면 같은 분의 점에 선택 필드 `futuresIndividualEok`, `futuresForeignEok`, `futuresInstitutionEok`(억원)과 `futuresIndividualContracts`, `futuresForeignContracts`, `futuresInstitutionContracts`(계약)가 합쳐진다. `08:45~08:59`와 `15:31~16:10`에는 현물 필드가 `null`이고 선물 필드만 채워진 점이 생긴다. 그 분에 한 TR이 실패했으면 그 TR의 값만 `null`이다. 현물 표본은 정규장에만 쌓이므로 표본이 없으면 `points`는 빈 배열이다. 장이 끝난 뒤에도 그날 표본은 다음 관측일 07:45까지 남는다.
 
 ### `turnover`
 
@@ -118,7 +118,7 @@
 `scope`(`all`, `kospi`, `kosdaq`) 기준의 프로 인텔리전스 네 구역을 각각 독립된 `MarketOverviewPart`로 돌려준다. 외부 증권사 API를 추가로 부르지 않고 공용 자료(스냅샷·순위·테마·장중 표본), 일봉 저장소, 재무 DB 공시에서 계산한다. 구역 하나에 원천 자료가 없으면 그 구역만 `not_prepared`로 실패하고 나머지는 정상 반환된다.
 
 - `rrg`: 테마(`themes`)와 업종(`sectors`)의 Relative Rotation Graph 궤적(`asOf`, 각 항목의 `code`, `name`, `quadrant`(`leading`·`weakening`·`lagging`·`improving`), `changeRate`, `memberCount`, 최근 5거래일 `points`(`date`, `rsRatio`, `rsMomentum`)). 기준선 `(100, 100)` 중심의 z-정규화 궤적이며 서버가 자르지 않고 전체 테마와 분류 표의 추적 업종을 중심 거리→등락률 절댓값→코드 순으로 내려준다. 업종 궤적은 시세 창고(`history/history.db`)의 최근 20거래일 업종 일봉 종가를 해당 시장 종합 지수(`001`·`101`)와 견줘 테마와 같은 `rrg_trajectory_of`로 계산하고, 당일 값은 시장 개요 판(`index`·`sectors`의 `level`)을 얹는다. 창고는 일봉 봉인일이 바뀔 때만 메모리로 다시 읽고, 창고가 없거나 유효 종가가 15거래일 미만인 업종은 뺀다. `scope=all`일 때는 업종 이름 앞에 시장(`코스피 `·`코스닥 `)을 붙이고 코드는 그대로 둔다.
-- `sessionDna`: 관측일(`day`), 현재 진행 구간(`activeWindow`: `nxtPre`·`krxOpen`·`krxMid`·`krxClose`·`nxtMain`·`nxtLate` 또는 `null`), KRX·NXT 합산 거래대금(`krxTradeValueEok`, `nxtTradeValueEok`), 08:00–20:00 KST 6구간(`windows`)별 외국인·기관·개인·프로그램 순매수 증감(`*DeltaEok`)과 현물 표본 수(`sampleCount`). `scope`가 `all`·`kospi`이고 코스피200 지수선물 표본이 있으면 각 구간에 선택 필드 `futures`(`individualDeltaEok`, `foreignDeltaEok`, `institutionDeltaEok`, `sampleCount`, `traded`)를 함께 돌려준다. `nxtPre`는 `08:45–09:00`, `krxOpen`은 `09:00–09:30`, `krxMid`는 `09:30–14:30`, `krxClose`는 `14:30–15:45` 구간을 차분하며, `nxtMain`·`nxtLate`는 `traded: false`다. `scope=all`에서도 선물은 한 번만 센다. `scope=kosdaq`이거나 선물 표본이 없으면 `futures`를 생략한다.
+- `sessionDna`: 관측일(`day`), 현재 진행 구간(`activeWindow`: `nxtPre`·`krxOpen`·`krxMid`·`krxClose`·`nxtMain`·`nxtLate` 또는 `null`), KRX·NXT 합산 거래대금(`krxTradeValueEok`, `nxtTradeValueEok`), 08:00–20:00 KST 6구간(`windows`)별 외국인·기관·개인·프로그램 순매수 증감(`*DeltaEok`)과 현물 표본 수(`sampleCount`). `scope`가 `all`·`kospi`이고 코스피200 지수선물 표본이 있으면 각 구간에 선택 필드 `futures`(`individualDeltaEok`, `foreignDeltaEok`, `institutionDeltaEok`, `sampleCount`, `traded`)를 함께 돌려준다. `nxtPre`는 `08:45–09:00`, `krxOpen`은 `09:00–09:30`, `krxMid`는 `09:30–14:30`, `krxClose`는 `14:30–16:10` 구간을 차분하며, `nxtMain`·`nxtLate`는 `traded: false`다. `scope=all`에서도 선물은 한 번만 센다. `scope=kosdaq`이거나 선물 표본이 없으면 `futures`를 생략한다.
 - `brokerBook`: 공용 순위(호가잔량·외국인 순매수·프로그램 순매수)에서 집계한 전체 매수/매도 잔량(`totalBidRemaining`, `totalAskRemaining`), 매수 압력 비중(`buyPressurePct`), 매수/매도 압력 상위 종목(`topBuyPressure`, `topSellPressure`), 외국인·프로그램 순매수 상위 종목(`foreignLeaders`, `programLeaders`).
 - `disclosures`: 재무 DB의 OpenDART 공시를 키워드 4유형(`contract` 수주·계약, `shareholder` 주주환원, `earnings` 실적, `capital` 증자·CB)으로 분류하고 당일 등락률(`changeRate`)을 조인한 목록(`totalMatched`, `counts`, `items` 최대 30건).
 
@@ -151,6 +151,8 @@
 | `flow/intraday` 표본 | `ka10051`·`ka90005` | `FHPTJ04030000`·`FHPPG04600101` |
 | `turnover` | `ka20006` | `FHKUP03500100` |
 | `streaks` | `ka10131` | 없음. 요청을 보내지 않고 `unsupported_by_source`로 답한다 |
-| 지수선물 수급(보조 공급원) | 없음 | `FHPTJ04030000`(`K2I`/`F001`, 08:45~15:46) + 자체 일별 원장(ADR 0073) |
+| 지수선물 수급(보조 공급원) | 없음 | `FHPTJ04030000`(`K2I`/`F001`, 08:45~16:10) + 자체 일별 원장(ADR 0073) |
+
+한투 `FHPTJ04030000`은 `FID_INPUT_ISCD`에 시장 구분(코스피 `KSP`, 코스닥 `KSQ`), `FID_INPUT_ISCD_2`에 업종 코드(종합 `0001`·`1001`)를 넣는다. 시장 구분 자리에 지수 코드를 넣으면 오류 없이 순매수가 모두 `0`인 행이 온다.
 
 한투의 시간별 프로그램매매는 차익·비차익 열이 없다. 그래서 한투가 쌓은 표본의 프로그램 줄에는 `arbitrage_million_won`·`non_arbitrage_million_won`이 없고 `total_million_won`만 있다. 키움 줄은 세 열이 그대로 있다.

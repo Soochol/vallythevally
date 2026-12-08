@@ -6,7 +6,7 @@ use serde::Deserialize;
 
 use super::api::KisApiId;
 use super::error::Category;
-use super::market_rest::whole;
+use super::market_rest::{reason_of, whole};
 use super::rest::{KisError, KisPage, KisRequest, KisRest, Priority as KisPriority};
 use crate::api::{self, ApiErrorCode, ApiErrorReason, Percent, Ranking, RankingFigures, Shares, Venue, Won};
 use crate::clock::Clock;
@@ -414,14 +414,8 @@ fn protocol_failure(api: KisApiId) -> SourceError {
 fn source_error(error: &KisError) -> SourceError {
     let unavailable = |reason| SourceFailure::new(ApiErrorCode::KiwoomUnavailable, reason, error.to_string());
     let failure = match error {
-        KisError::Failed(failure) => unavailable(match failure.category() {
-            Category::RateLimited => ApiErrorReason::RateLimited,
-            Category::TokenInvalid => ApiErrorReason::TokenInvalid,
-            Category::IssueLimited => ApiErrorReason::IssueInterval,
-            Category::BusinessRejected => ApiErrorReason::BusinessRejected,
-            Category::AuthBlocked => ApiErrorReason::AuthBlocked,
-            Category::Unknown | Category::SeatsExceeded | Category::InUseElsewhere => ApiErrorReason::UnknownFailure,
-        }),
+        KisError::Failed(failure) => unavailable(reason_of(failure.category())),
+        KisError::PathClosed { failure, until } => SourceFailure { retry_at: Some(*until), ..unavailable(reason_of(failure.category())) },
         KisError::Stopped(failure) if matches!(failure.category(), Category::AuthBlocked | Category::TokenInvalid) => {
             SourceFailure { code: ApiErrorCode::KiwoomAuthFailed, reason: ApiErrorReason::AuthBlocked, manual_action_required: true, ..unavailable(ApiErrorReason::AuthBlocked) }
         }

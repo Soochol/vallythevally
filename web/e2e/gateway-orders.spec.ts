@@ -94,12 +94,12 @@ test("게이트웨이 모드의 설정 화면에서 계좌 끝자리를 확인�
   if ((await page.getByTestId("key-connect").count()) === 0) await dialog.getByRole("tab", { name: /^증권사 · 계좌/ }).click();
   const panel = page.getByTestId("gateway-orders");
   await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 꺼짐");
-  await expect(panel).toContainText("키움 합성 · ****-**90");
+  await expect(panel).toContainText("키움 합성 · ****-**78");
   await panel.getByRole("textbox").fill("11");
   await panel.getByRole("button", { name: "주문 켜기" }).click();
   await expect(panel.getByRole("alert")).toContainText("끝자리");
   expect(gateway.calls("order_switch")).toHaveLength(0);
-  await panel.getByRole("textbox").fill("90");
+  await panel.getByRole("textbox").fill("78");
   await panel.getByRole("button", { name: "주문 켜기" }).click();
   await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
   expect(gateway.calls("order_switch").map((call) => call.switch.enabled)).toEqual([true]);

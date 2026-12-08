@@ -178,3 +178,76 @@ test("소프트 카드에서는 고른 상태 표기가 모두 같은 테두리 
   expect(bento).toHaveLength(SELECTED_PROBES.length);
   for (const shadow of bento) expect(shadow).toMatch(/0px 0px 0px 2px inset/);
 });
+
+const WINDOW_OUTLINE_SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
+
+for (const theme of ["editorial-dark", "editorial-light", "bento-dark", "bento-light"] as const) {
+  test(`${theme}에서 차트 창의 포커스 외곽선은 체결창과 같다`, async ({ page, scenario }) => {
+    scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const windows: LayoutWindow[] = [
+      { id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: WINDOW_OUTLINE_SETTINGS },
+      { id: "trades", link: null, kind: "trades", symbol: "005930" },
+    ];
+    const rects = { "cell-0": { x: 0.02, y: 0.04, w: 0.5, h: 0.8 }, trades: { x: 0.6, y: 0.04, w: 0.35, h: 0.8 } };
+    scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas: { rects, order: ["trades", "cell-0"] } }, revision: layout.revision + 1 });
+    await page.addInitScript((value) => localStorage.setItem("vally.theme", value), theme);
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    const frame = (id: string) => page.locator(`[data-canvas-window="${id}"]`);
+    const outline = (id: string) => frame(id).evaluate((el) => {
+      for (const animation of el.getAnimations()) animation.finish();
+      const style = getComputedStyle(el);
+      return [style.borderTopWidth, style.borderTopStyle, style.borderTopColor, style.boxShadow, style.outlineStyle].join(" / ");
+    });
+
+    await activateWindowById(page, "cell-0");
+    await expect(frame("cell-0")).toHaveAttribute("data-active-cell", "");
+    const chartFocused = await outline("cell-0");
+    const tradesIdle = await outline("trades");
+
+    await activateWindowById(page, "trades");
+    await expect(frame("cell-0")).toHaveAttribute("data-active-cell", "");
+    expect(await outline("trades")).toBe(chartFocused);
+    expect(await outline("cell-0")).toBe(tradesIdle);
+  });
+}
+
+for (const theme of ["bento-dark", "bento-light"] as const) {
+  test.describe(theme, () => {
+  test(`${theme}의 캔버스 창은 늘 1px --line 테두리이고 맨 앞 창은 --line-strong, 활성 칸인 차트 창도 같은 규칙이다`, async ({ page, scenario }) => {
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const rects = { "cell-0": { x: 0.02, y: 0.04, w: 0.45, h: 0.6 }, watchlist: { x: 0.2, y: 0.15, w: 0.35, h: 0.6 }, screener: { x: 0.35, y: 0.25, w: 0.4, h: 0.6 } };
+    scenario.documents.saveLayout({ ...layout, placement: { v: 1, dock: null, canvas: { rects, order: ["cell-0", "watchlist", "screener"] } }, revision: layout.revision + 1 });
+    await page.addInitScript((value) => localStorage.setItem("vally.theme", value), theme);
+    await page.goto("/?symbol=005930");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    const token = (name: string) => page.evaluate((variable) => {
+      const probe = document.body.appendChild(document.createElement("div"));
+      probe.style.borderTop = `1px solid var(${variable})`;
+      const color = getComputedStyle(probe).borderTopColor;
+      probe.remove();
+      return color;
+    }, name);
+    const frame = (id: string) => page.locator(`[data-canvas-window="${id}"]`);
+    await expect(frame("screener")).toHaveAttribute("data-front", "");
+    await expect(frame("watchlist")).toHaveCSS("border-top-width", "1px");
+    await expect(frame("watchlist")).toHaveCSS("border-top-color", await token("--line"));
+    await expect(frame("screener")).toHaveCSS("border-top-color", await token("--line-strong"));
+    await expect(frame("cell-0")).toHaveAttribute("data-active-cell", "");
+    await expect(frame("cell-0")).toHaveCSS("border-top-color", await token("--line"));
+    const floatBorder = await page.evaluate(() => {
+      const probe = document.body.appendChild(document.createElement("section"));
+      probe.className = "window-frame";
+      probe.dataset.dockFloat = "probe";
+      const color = getComputedStyle(probe).borderTopColor;
+      probe.remove();
+      return color;
+    });
+    expect(floatBorder, "도킹 떠 있는 창은 캔버스 외곽선 밖").toBe("rgba(0, 0, 0, 0)");
+    await activateWindowById(page, "cell-0");
+    await expect(frame("cell-0")).toHaveCSS("border-top-color", await token("--line-strong"));
+  });
+  });
+}
+

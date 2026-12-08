@@ -1238,7 +1238,7 @@ test("단일가 호가에서 칩을 끄는 도중 단 가격이 바뀌어도 놓
   await expect(ladderRows(page).nth(10).locator(".mw-px-num")).toHaveText("69,500");
   await expect(chipAt(page, "buy", 69_500)).toBeVisible();
   await dragChip(page, chipAt(page, "buy", 69_500), await center(cellAt(page, "buy", 69_400)), false);
-  await expect(page.getByTestId("order-ghost")).toContainText("→ 69,400원");
+  await expect(page.getByTestId("order-ghost")).toContainText("1건 정정 → 69,400");
   await emitSingleBook(scenario, SINGLE_PRICE_ASKS.map((l) => ({ ...l, price: l.price + 100 })), [{ price: 69_600, qty: 11 }, { price: 69_500, qty: 777 }, { price: 69_400, qty: 22 }]);
   await expect(ladderRows(page).nth(10).locator(".mw-qty[data-side=bid] .mw-qty-value")).toHaveText("777");
   await expect(ladderRows(page).nth(10).locator(".mw-px-num")).toHaveText("69,500");

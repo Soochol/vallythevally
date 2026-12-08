@@ -10,7 +10,7 @@ import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import type { CellStatus, CellView, ChartController } from "./ChartController";
 import type { ToWorker } from "./indicators/protocol";
 import type { JumpBadgeState } from "./jumpBadge";
-import { DEFAULT_CHART_SETTINGS, type ChartSettings } from "./settings";
+import { SAVED_CHART_BASE_SETTINGS, type ChartSettings } from "./settings";
 import { readThemeTokens } from "./theme";
 
 export interface MockLogicalRange {
@@ -28,12 +28,14 @@ export const mockChartState = {
   times: [] as number[],
   range: null as MockLogicalRange | null,
   rangeListeners: [] as (() => void)[],
+  chartElement: null as HTMLElement | null,
   mainSetDataCount: 0,
   mainUpdateCount: 0,
   reset() {
     this.times = [];
     this.range = null;
     this.rangeListeners = [];
+    this.chartElement = null;
     this.mainSetDataCount = 0;
     this.mainUpdateCount = 0;
   },
@@ -45,6 +47,7 @@ export function createMockLightweightCharts(actual: typeof import("lightweight-c
     createChart: (el: HTMLElement) => {
       const chartEl = document.createElement("div");
       el.append(chartEl);
+      mockChartState.chartElement = chartEl;
       let chartOptions = {
         handleScroll: true,
         handleScale: true,
@@ -244,7 +247,7 @@ export function createChartControllerHarness(ControllerClass: typeof ChartContro
     symbol: "005930",
     venue: shownVenue("005930", "combined", undefined),
     period,
-    settings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 10, ...settings },
+    settings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 10, ...settings },
     info: undefined,
     keepDateOnPeriodChange: true,
     ...overrides,

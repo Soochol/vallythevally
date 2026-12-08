@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import type { BacktestMonth } from "../../api/generated/BacktestMonth";
 import { direction, formatPercent } from "./compare";
 import { ALL, heatOf, monthKey, monthOf, pickableMonths, type Focus } from "./curves";
+import { TableHead } from "../ui/ColHead";
 
 function level(value: number): number {
   const size = Math.abs(value);
@@ -43,7 +44,7 @@ export function MonthlyHeatmap({ months, dates, focus, onFocus }: { months: Back
       </h2>
       <div className="bt-scroll">
         <table className="bt-months">
-          <thead>
+          <TableHead data-surface="page">
             <tr>
               <th scope="col">년</th>
               {MONTHS.map((m) => (
@@ -53,7 +54,7 @@ export function MonthlyHeatmap({ months, dates, focus, onFocus }: { months: Back
               ))}
               <th scope="col">연간</th>
             </tr>
-          </thead>
+          </TableHead>
           <tbody>
             {heat.rows.map((row) => (
               <tr key={row.year} data-year={row.year}>

@@ -20,6 +20,7 @@ use crate::call::{HttpCall, HttpResult, Output};
 use crate::event::{EngineEvent, KeyView};
 use crate::market::Market;
 
+use super::origin::OriginShelf;
 use super::reads::Purpose;
 use super::{Engine, Pending, TOKEN_REFRESH_MARGIN_MS};
 
@@ -88,6 +89,7 @@ pub(super) struct Entry {
     pub(super) shown: Option<KeyView>,
     pub(super) market: Market,
     pub(super) windows: RateWindows,
+    pub(super) origins: OriginShelf,
     pub(super) kis_approval: Option<SecretText>,
     pub(super) kis_cipher: Option<NoticeCipher>,
 }
@@ -274,6 +276,7 @@ impl Engine {
                     out.push(Output::WsClose { key: id });
                 }
                 entry.market.reset();
+                entry.origins = OriginShelf::default();
                 entry.kis_approval = None;
                 entry.kis_cipher = None;
             }
@@ -483,6 +486,7 @@ impl Engine {
         {
             out.push(Output::WsClose { key: id });
             entry.market.reset();
+            entry.origins = OriginShelf::default();
             entry.kis_approval = None;
             entry.kis_cipher = None;
             *socket = SocketPhase::Backoff { until: now_ms + self.retry_ms };
@@ -524,6 +528,7 @@ impl Engine {
             && !matches!(socket, SocketPhase::Backoff { .. } | SocketPhase::Disabled | SocketPhase::Approving { .. })
         {
             entry.market.reset();
+            entry.origins = OriginShelf::default();
             entry.kis_approval = None;
             entry.kis_cipher = None;
             if usable {
@@ -585,6 +590,7 @@ impl Engine {
                 for notice in notices.iter().filter(|notice| notice.matches_account(&target)) {
                     let order_no = OrderNo::parse(&notice.order_no).ok();
                     self.book.wake_account(&target, order_no.as_ref(), now_ms);
+                    self.forget_origin(id, order_no.as_ref());
                     out.push(Output::Event(EngineEvent::Account { target: target.clone(), update: AccountUpdate::OrderChanged { order_no, filled_quantity: notice.quantity } }));
                 }
             }
@@ -609,6 +615,7 @@ impl Engine {
                 AccountKind::OrderFill => {
                     let order_no = frame.fill.as_ref().and_then(|fill| fill.order_no.as_deref()).and_then(|text| OrderNo::parse(text).ok());
                     self.book.wake_account(&target, order_no.as_ref(), now_ms);
+                    self.forget_origin(id, order_no.as_ref());
                     AccountUpdate::OrderChanged { order_no, filled_quantity: frame.fill.as_ref().and_then(|fill| fill.quantity) }
                 }
             };

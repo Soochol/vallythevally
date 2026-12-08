@@ -7,7 +7,7 @@ import type { SimilarWindowFilters } from "../api/generated/SimilarWindowFilters
 import type { WatchView } from "../api/generated/WatchView";
 import {
   applyPeriodSettings,
-  DEFAULT_PERIOD_CHART_SETTINGS,
+  CODE_DEFAULT_PERIOD_SETTINGS,
   extractPeriodSettings,
   mergePeriodSettings,
   type PeriodApplyScope,
@@ -189,7 +189,7 @@ export function applyPeriodSettingsToWindow(
     delete nextMap[profile];
     return withSettingsByPeriod({ ...w, chartSettings: nextSettings }, nextMap);
   }
-  const base = w.settingsByPeriod?.[profile] ?? currentTemplate ?? DEFAULT_PERIOD_CHART_SETTINGS;
+  const base = w.settingsByPeriod?.[profile] ?? currentTemplate ?? CODE_DEFAULT_PERIOD_SETTINGS[profile];
   const merged = mergePeriodSettings(base, applied, scope);
   const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod, [profile]: merged };
   return withSettingsByPeriod(w, nextMap);
@@ -202,7 +202,7 @@ export function restorePeriodSettingsOnWindow(
   if (!isChartWindow(w) || !snapshot.cells.has(w.id)) return w;
   const previousForProfile = snapshot.cells.get(w.id);
   if (periodProfileOf(w.period) === snapshot.profile) {
-    const target = previousForProfile ?? snapshot.previousTemplate ?? DEFAULT_PERIOD_CHART_SETTINGS;
+    const target = previousForProfile ?? snapshot.previousTemplate ?? CODE_DEFAULT_PERIOD_SETTINGS[snapshot.profile];
     const nextMap: PeriodSettingsMap = { ...w.settingsByPeriod };
     delete nextMap[snapshot.profile];
     return withSettingsByPeriod({ ...w, chartSettings: applyPeriodSettings(w.chartSettings, target) }, nextMap);

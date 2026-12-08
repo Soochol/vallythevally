@@ -3,6 +3,7 @@ import { useKiwoomUsage } from "../../api/system";
 import { ChevronIcon } from "../icons";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { HIT_LIMIT_LABEL, RATE_LIMITED_LABEL, USAGE_REFRESH_MS, usageView } from "./kiwoomUsage";
+import { TableHead } from "../ui/ColHead";
 
 const HEADERS = ["TR", "1분 전송", "1초 최대", "기다림 최대", "제한 응답"];
 
@@ -42,13 +43,13 @@ export const KiwoomUsageCard = memo(function KiwoomUsageCard() {
           {open && (
             <div className="overflow-x-auto px-[var(--sys-card-pad,var(--size-16))] pb-[var(--sys-card-pad,var(--size-16))]">
               <table aria-label="TR별 호출 한도 사용률" className="text-m w-full border-collapse">
-                <thead>
+                <TableHead data-surface="page">
                   <tr>
                     {HEADERS.map((header, i) => (
-                      <th key={header} scope="col" className={`whitespace-nowrap border-b border-line px-2 py-1.5 font-normal text-text-3 ${i === 0 ? "text-left" : "text-right"}`}>{header}</th>
+                      <th key={header} scope="col" className={`px-2 ${i === 0 ? "text-left" : "text-right"}`}>{header}</th>
                     ))}
                   </tr>
-                </thead>
+                </TableHead>
                 <tbody>
                   {view.rows.map((row) => (
                     <tr key={row.apiId} data-warning={row.warning || undefined} className={row.warning ? "text-warning" : "text-text"}>
