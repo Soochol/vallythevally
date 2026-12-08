@@ -746,6 +746,10 @@ impl Store {
         dispatch!(self.ai_budget(now_ms))
     }
 
+    pub async fn ai_budget_month(&self, now_ms: i64) -> Result<contract::ops::OpsAssistUsage, sqlx::Error> {
+        dispatch!(self.ai_budget_month(now_ms))
+    }
+
     pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {
         dispatch!(self.ai_claim_budget_alert(now_ms, alert_percent, budget_micros))
     }

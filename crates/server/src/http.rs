@@ -366,6 +366,10 @@ impl ApiFailure {
         })
     }
 
+    pub fn into_status_and_body(self) -> (StatusCode, api::ApiErrorBody) {
+        (status_of(self.code), self.into_body())
+    }
+
     pub(crate) fn into_body(self) -> api::ApiErrorBody {
         api::ApiErrorBody {
             code: self.code,

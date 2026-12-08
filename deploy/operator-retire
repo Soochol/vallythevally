@@ -380,23 +380,14 @@ def _expand_unit_path(raw_value):
 
 def _read_optional_env_file(path):
     try:
-        text = Path(path).read_text(encoding="utf-8")
-    except OSError:
+        return read_env_file(path)
+    except CheckFailed:
         return {}
-    values = {}
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        key, _, value = stripped.partition("=")
-        cleaned = value.strip().strip('"').strip("'")
-        if cleaned:
-            values[key.strip()] = cleaned
-    return values
 
 
 def read_server_unit_env(cat_output):
-    process_env = {}
+    inline_env = {}
+    env_files = []
     for raw_line in cat_output.splitlines():
         stripped = raw_line.strip()
         if not stripped or stripped.startswith("#") or stripped.startswith(";"):
@@ -405,12 +396,14 @@ def read_server_unit_env(cat_output):
             file_spec = stripped.partition("=")[2].strip().strip('"').strip("'")
             optional_path = file_spec.lstrip("-")
             if optional_path:
-                process_env.update(_read_optional_env_file(_expand_unit_path(optional_path)))
+                env_files.append(_expand_unit_path(optional_path))
+            else:
+                env_files.clear()
             continue
         if stripped.startswith("Environment="):
             rhs = stripped.partition("=")[2].strip()
             if not rhs:
-                process_env.clear()
+                inline_env.clear()
                 continue
             try:
                 tokens = shlex.split(rhs)
@@ -420,7 +413,10 @@ def read_server_unit_env(cat_output):
                 if "=" not in token:
                     continue
                 key, _, value = token.partition("=")
-                process_env[key.strip()] = _expand_unit_path(value)
+                inline_env[key.strip()] = _expand_unit_path(value)
+    process_env = dict(inline_env)
+    for path in env_files:
+        process_env.update(_read_optional_env_file(path))
     merged = {}
     env_file = process_env.get("VALLY_ENV_FILE")
     if env_file:

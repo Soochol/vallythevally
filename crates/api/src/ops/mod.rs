@@ -1,4 +1,5 @@
 mod collector;
+mod single_flight;
 mod status;
 
 use std::collections::HashMap;
@@ -15,7 +16,7 @@ use contract::ops::{OpsSurface, Role};
 use serde::Serialize;
 use tokio::sync::Semaphore;
 
-use crate::app::{AppState, RetryCause, Shared, retry_later};
+use crate::app::{AppState, Shared};
 use crate::clock::Clock;
 use crate::error::ApiError;
 use crate::read_limit::{ReadClass, ReadLimits};
@@ -27,7 +28,6 @@ pub use status::OPS_STATUS_CACHE_MS;
 pub const OPS_CONCURRENCY: usize = 2;
 pub const OPS_VIEW_AUDIT_WINDOW_MS: i64 = 3_600_000;
 const BUSY_RETRY_MS: i64 = 1000;
-const OPS_RATE_LIMITED: RetryCause = (server::api::ApiErrorCode::RateLimited, Some(server::api::ApiErrorReason::RateLimited));
 
 #[derive(Clone)]
 pub struct OpsSlots {
@@ -44,7 +44,7 @@ impl OpsSlots {
 pub async fn within_slots(State(slots): State<OpsSlots>, request: Request, next: Next) -> Response {
     let Ok(_permit) = slots.permits.try_acquire() else {
         let now_ms = slots.clock.now_ms();
-        return retry_later(StatusCode::SERVICE_UNAVAILABLE, OPS_RATE_LIMITED, "운영 조회가 몰렸습니다. 잠시 뒤 다시 묻습니다", now_ms, now_ms + BUSY_RETRY_MS);
+        return ApiError::retry_later(StatusCode::SERVICE_UNAVAILABLE, "rate_limited", "운영 조회가 몰렸습니다. 잠시 뒤 다시 묻습니다", now_ms, now_ms + BUSY_RETRY_MS).into_response();
     };
     next.run(request).await
 }
@@ -82,7 +82,7 @@ async fn operators_only(viewer: RequireRole, mut request: Request, next: Next) -
 async fn metered(State((meter, surface)): State<(Arc<Meter>, OpsSurface)>, Extension(viewer): Extension<RequireRole>, request: Request, next: Next) -> Response {
     let now_ms = meter.app.clock.now_ms();
     if let Err(retry_at_ms) = meter.reads.admit(viewer.account, ReadClass::Ops, now_ms) {
-        return retry_later(StatusCode::TOO_MANY_REQUESTS, OPS_RATE_LIMITED, "운영 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다", now_ms, retry_at_ms);
+        return ApiError::retry_later(StatusCode::TOO_MANY_REQUESTS, "rate_limited", "운영 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다", now_ms, retry_at_ms).into_response();
     }
     let response = next.run(request).await;
     if response.status().is_success() {
@@ -133,13 +133,14 @@ impl OpsRouter {
 }
 
 pub(crate) fn routes(app: Arc<AppState>) -> Router<Arc<AppState>> {
-    let board = Arc::new(status::StatusBoard::new());
+    let views = Arc::new(collector::CollectorViews::new());
+    let board = Arc::new(status::StatusBoard::new(views.clone()));
     let status = move |State(state): Shared| {
         let board = board.clone();
-        async move { Json(board.current(state).await) }
+        async move { board.current(state).await.map(Json).ok_or_else(ApiError::internal) }
     };
     let routes = OpsRouter::new(app).get(OpsSurface::Status, "/v1/ops/whoami", whoami).get(OpsSurface::Status, "/v1/ops/status", status);
-    collector::routes(routes).router
+    collector::routes(routes, views).router
 }
 
 #[derive(Serialize)]

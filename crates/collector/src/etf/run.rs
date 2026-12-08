@@ -2,28 +2,13 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use collector::args::Arguments;
-use collector::collect::start::init_logging;
+use crate::args::Arguments;
+use crate::collect::start::{forward_termination_signals, init_logging};
 use server::clock::Clock;
 use server::etf::{
-    AFTER_CLOSE_COLLECT_AT, KrxClient, NaverClient, PdfSchedule, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, run_pdf_loop_until, run_shares_loop_until,
+    AFTER_CLOSE_COLLECT_AT, KrxClient, NaverClient, PdfSchedule, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, run_pdf_loop, run_shares_loop,
 };
 use tokio::sync::watch;
-
-async fn forward_termination_signals(stop: watch::Sender<bool>) {
-    let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
-    tokio::select! {
-        _ = tokio::signal::ctrl_c() => {}
-        _ = async {
-            if let Some(signal) = term.as_mut() {
-                signal.recv().await;
-            } else {
-                std::future::pending::<()>().await;
-            }
-        } => {}
-    }
-    let _ = stop.send(true);
-}
 
 use super::config::{RUN_SPEC, RunConfig};
 use super::symbols::{POLL_INTERVAL, watch_symbols};
@@ -80,12 +65,12 @@ pub async fn execute_with_shutdown(config: RunConfig, clock: Clock, symbol_poll:
     let (symbols_rx, symbols_task) = watch_symbols(shared_dir.clone(), symbol_poll, stopped.clone());
     let pdf_host = Arc::new(StandalonePdfHost::new(clock.clone(), symbols_rx));
     let pdf_schedule = PdfSchedule { collect_at: AFTER_CLOSE_COLLECT_AT, spacing };
-    let pdf_task = tokio::spawn(run_pdf_loop_until(pdf_host, pdf_dir.clone(), naver, pdf_schedule, stopped.clone()));
+    let pdf_task = tokio::spawn(run_pdf_loop(pdf_host, pdf_dir.clone(), naver, pdf_schedule, stopped.clone()));
 
     let shares_task = krx.map(|client| {
         let shares_host = Arc::new(StandaloneSharesHost::new(clock.clone()));
         let shares_schedule = SharesSchedule { spacing, skip_market_hours: true };
-        tokio::spawn(run_shares_loop_until(shares_host, shares_dir.clone(), client, backfill_days, shares_schedule, stopped.clone()))
+        tokio::spawn(run_shares_loop(shares_host, shares_dir.clone(), client, backfill_days, shares_schedule, stopped.clone()))
     });
 
     tracing::info!(
@@ -130,7 +115,7 @@ mod tests {
     use serde_json::{Value, json};
     use server::clock::{Clock, kst};
     use server::etf::{
-        EtfBook, EtfDataSource, KrxClient, NaverClient, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop_until,
+        EtfBook, EtfDataSource, KrxClient, NaverClient, PdfCollectHost, SharesSchedule, StandalonePdfHost, StandaloneSharesHost, collect_pdf_day, run_shares_loop,
     };
     use server::shared_data::{DataKind, Header, ListedRow, SymbolsBody, write_snapshot};
     use tokio::sync::watch;
@@ -340,12 +325,14 @@ mod tests {
         let server_clock = Clock::frozen(now);
         let pdf_host = StandalonePdfHost::new(server_clock.clone(), sym_rx);
         let naver = NaverClient::new(base.clone()).unwrap();
-        assert_eq!(collect_pdf_day(&pdf_host, &server_pdf, &naver, &dir, now.kst_date(), Duration::from_millis(1)).await, 0);
+        let (_keep_collecting, mut collecting) = watch::channel(false);
+        assert_eq!(collect_pdf_day(&pdf_host, &server_pdf, &naver, &dir, now.kst_date(), Duration::from_millis(1), &mut collecting).await, 0);
+        assert_eq!(pdf_host.book().revision(), 0, "독립 수집 프로세스는 아무도 읽지 않는 목록 겹침을 만들지 않는다");
 
         let shares_host = Arc::new(StandaloneSharesHost::new(server_clock));
         let krx = KrxClient::new(base, server::config::Secret::new(SECRET_KEY.into())).unwrap();
         let (srv_stop_tx, srv_stop_rx) = watch::channel(false);
-        let shares_task = tokio::spawn(run_shares_loop_until(
+        let shares_task = tokio::spawn(run_shares_loop(
             shares_host,
             server_shares.clone(),
             krx,

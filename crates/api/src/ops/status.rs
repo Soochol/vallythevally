@@ -1,13 +1,14 @@
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubHealth, OpsHubStatus, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsUpstream};
 use server::market_source::health::HealthPhase;
 use server::shared_data::DataKind;
 use shared_reads::Reads;
-use tokio::sync::watch;
 use url::Url;
 
+use super::collector::CollectorViews;
+use super::single_flight::SingleFlight;
 use crate::app::AppState;
 use crate::read_limit::ReadClass;
 
@@ -32,87 +33,44 @@ const BOARDS: [(DataKind, OpsBoardKind); 9] = [
     (DataKind::MarketOverview, OpsBoardKind::MarketOverview),
 ];
 
-struct StatusSlot {
-    cached: Option<(i64, OpsStatus)>,
-    in_flight: Option<watch::Receiver<Option<OpsStatus>>>,
-}
-
-struct StatusGuard {
-    slot: Arc<Mutex<StatusSlot>>,
-    finished: bool,
-}
-
-impl Drop for StatusGuard {
-    fn drop(&mut self) {
-        if !self.finished {
-            self.slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).in_flight = None;
-        }
-    }
-}
-
 pub(crate) struct StatusBoard {
     http: reqwest::Client,
-    slot: Arc<Mutex<StatusSlot>>,
+    collector: Arc<CollectorViews>,
+    cache: SingleFlight<OpsStatus>,
 }
 
 impl StatusBoard {
-    pub(crate) fn new() -> Self {
+    pub(super) fn new(collector: Arc<CollectorViews>) -> Self {
         let http = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(HUB_TIMEOUT)
             .build()
             .expect("루프백 HTTP 클라이언트");
-        Self { http, slot: Arc::new(Mutex::new(StatusSlot { cached: None, in_flight: None })) }
+        Self { http, collector, cache: SingleFlight::new() }
     }
 
-    pub(crate) async fn current(self: &Arc<Self>, state: Arc<AppState>) -> OpsStatus {
+    pub(crate) async fn current(self: &Arc<Self>, state: Arc<AppState>) -> Option<OpsStatus> {
         let now_ms = state.clock.now_ms();
-        let mut rx = {
-            let mut slot = self.slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            if let Some((at_ms, status)) = slot.cached.as_ref()
-                && (0..OPS_STATUS_CACHE_MS).contains(&(now_ms - *at_ms))
-            {
-                return status.clone();
-            }
-            if let Some(rx) = slot.in_flight.clone() {
-                rx
-            } else {
-                let (tx, rx) = watch::channel(None);
-                slot.in_flight = Some(rx.clone());
-                let board = self.clone();
-                let slot_state = self.slot.clone();
-                let gather_state = state.clone();
-                tokio::spawn(async move {
-                    let mut guard = StatusGuard { slot: slot_state.clone(), finished: false };
-                    let status = board.gather(&gather_state, now_ms).await;
-                    {
-                        let mut locked = slot_state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                        locked.cached = Some((now_ms, status.clone()));
-                        locked.in_flight = None;
-                        guard.finished = true;
-                    }
-                    let _ = tx.send(Some(status));
-                });
-                rx
-            }
-        };
-        if let Ok(status) = rx.wait_for(Option::is_some).await
-            && let Some(value) = status.clone()
-        {
-            return value;
-        }
-        self.gather(&state, now_ms).await
+        let board = self.clone();
+        let gather = async move { board.gather(&state, now_ms).await };
+        self.cache.get(now_ms, |_| OPS_STATUS_CACHE_MS, gather).await.map(|(_, status)| status)
     }
 
     async fn gather(&self, state: &AppState, now_ms: i64) -> OpsStatus {
         let reads = state.shared_reads();
-        let (hub, assist, screener_copy) = tokio::join!(self.hub(state.operator_config().feed_health_url.as_ref()), assist(state, now_ms), screener_copy(reads));
+        let (hub, assist, screener_copy, accounts, query_lanes) = tokio::join!(
+            self.hub(state.operator_config().feed_health_url.as_ref()),
+            assist(state, now_ms),
+            screener_copy(reads),
+            account_count(state),
+            self.collector.query_lanes(state)
+        );
         OpsStatus {
-            accounts: OpsAccounts { count: OpsCell::Unknown, limit: state.max_accounts() },
+            accounts: OpsAccounts { count: accounts.into(), limit: state.max_accounts() },
             reads: OpsReads {
                 rejections: READ_CLASSES.iter().map(|(class, shown)| OpsRejections { class: *shown, count: state.rejected_reads(*class) }).collect(),
-                query_lanes: OpsCell::Unknown,
+                query_lanes: query_lanes.into(),
                 backtest: reads.map(backtest_queue).into(),
             },
             shared_data: reads.map(boards).into(),
@@ -179,18 +137,18 @@ async fn screener_copy(reads: Option<&Reads>) -> OpsScreenerCopy {
     OpsScreenerCopy { enabled, generation, modified_at }
 }
 
+async fn account_count(state: &AppState) -> Option<u32> {
+    let count = state.store.account_count().await.inspect_err(|error| tracing::warn!(%error, "계정 수를 읽지 못했습니다")).ok()?;
+    u32::try_from(count).ok()
+}
+
 async fn assist(state: &AppState, now_ms: i64) -> OpsAssist {
     let enabled = state.assist.enabled();
-    let today = if enabled {
-        state
-            .store
-            .ai_budget(now_ms)
-            .await
-            .inspect_err(|error| tracing::warn!(%error, "AI 보조 원장을 읽지 못했습니다"))
-            .ok()
-            .map(|budget| OpsAssistUsage { calls: budget.calls, cost_micros: budget.cost_micros, held_micros: budget.held_micros })
-    } else {
-        None
-    };
-    OpsAssist { enabled, today: today.into(), month: OpsCell::Unknown }
+    if !enabled {
+        return OpsAssist { enabled, today: OpsCell::Unknown, month: OpsCell::Unknown };
+    }
+    let (today, month) = tokio::join!(state.store.ai_budget(now_ms), state.store.ai_budget_month(now_ms));
+    let unread = |error: &sqlx::Error| tracing::warn!(%error, "AI 보조 원장을 읽지 못했습니다");
+    let today = today.inspect_err(unread).ok().map(|budget| OpsAssistUsage { calls: budget.calls, cost_micros: budget.cost_micros, held_micros: budget.held_micros });
+    OpsAssist { enabled, today: today.into(), month: month.inspect_err(unread).ok().into() }
 }

@@ -148,6 +148,17 @@ impl MemoryStore {
         ai.budget.get(&day_of(now_ms)).map(|row| AiBudget { cost_micros: row.cost_micros, held_micros: row.held_micros, calls: row.calls, alerted: row.alerted_at_ms.is_some() }).unwrap_or_default()
     }
 
+    pub fn ai_budget_month(&self, now_ms: i64) -> contract::ops::OpsAssistUsage {
+        let day = day_of(now_ms);
+        let ai = self.ai();
+        let this_month = ai.budget.iter().filter(|(row_day, _)| **row_day >= day.first_of_month() && **row_day <= day);
+        this_month.fold(contract::ops::OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 }, |sum, (_, row)| contract::ops::OpsAssistUsage {
+            calls: sum.calls + row.calls,
+            cost_micros: sum.cost_micros + row.cost_micros,
+            held_micros: sum.held_micros + row.held_micros,
+        })
+    }
+
     pub fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> bool {
         let mut ai = self.ai();
         let Some(row) = ai.budget.get_mut(&day_of(now_ms)) else { return false };
