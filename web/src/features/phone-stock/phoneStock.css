@@ -215,6 +215,10 @@
   box-shadow: var(--shadow-s);
 }
 
+.phone-stock-chart-end {
+  pointer-events: none;
+}
+
 .phone-stock-chart-alert {
   position: absolute;
   left: var(--size-8);

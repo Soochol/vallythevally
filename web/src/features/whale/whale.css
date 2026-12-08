@@ -141,20 +141,12 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--strip-cover);
-  border-bottom: var(--size-1) solid var(--line);
 }
 
 .wh-table th {
   box-sizing: border-box;
-  height: var(--win-colhead-h);
   padding: 0 calc(var(--win-gap) + var(--size-1));
-  font-size: var(--fs-row-sub);
-  font-weight: 500;
-  color: var(--text-3);
   text-align: left;
-  white-space: nowrap;
-  user-select: none;
 }
 
 .wh-table th.wh-num,
@@ -174,34 +166,15 @@
 
 .wh-sort-btn {
   box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
   width: 100%;
-  height: 100%;
+  margin: 0;
   border: 0;
   padding: 0 calc(var(--win-gap) + var(--size-1));
-  background: transparent;
-  font: inherit;
-  color: inherit;
-  cursor: pointer;
 }
 
-.wh-table th.wh-num .wh-sort-btn {
-  justify-content: flex-end;
-}
-
-.wh-table th.wh-center .wh-sort-btn {
-  justify-content: center;
-}
-
-.wh-sort-btn:hover {
-  color: var(--text);
-}
-
-.wh-table th[data-sort-active] {
-  color: var(--accent);
-  font-weight: 600;
+.wh-table th:first-child .wh-sort-btn {
+  gap: var(--size-1);
+  padding-right: 0;
 }
 
 .wh-table tbody tr {

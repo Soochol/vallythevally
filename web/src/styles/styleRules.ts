@@ -455,3 +455,34 @@ export function findListRowTsxFontViolations(files: readonly SourceFile[], targe
   }
   return violations;
 }
+
+const FEATURE_ROOT = "/src/features/";
+const HEAD_COMPOUND = /^(?:th|thead)(?![\w-])|\.[\w-]*colhead[\w-]*|\.[\w-]+-th(?![\w-])/;
+const HEAD_LOOK_PROPERTIES = new Set(["font", "font-size", "font-weight", "color", "background", "background-color", "height"]);
+const SHARED_HEAD_VALUE = /^(?:var\(\s*--colhead-|inherit$)/;
+
+const NEGATION = /:not\([^)]*\)/g;
+const ROW_HEADER = /\[scope=["']?row["']?\]/;
+const OUTSIDE_THEAD = /(?<![\w.#-])(?:tbody|tfoot)(?![\w-])/;
+
+function targetsColumnHead(selector: string): boolean {
+  const compound = selector.trim().replace(NEGATION, "").split(/\s*[>+~]\s*|\s+/).at(-1) ?? "";
+  return HEAD_COMPOUND.test(compound) && !ROW_HEADER.test(compound) && !OUTSIDE_THEAD.test(selector);
+}
+
+export function findColumnHeadViolations(files: readonly SourceFile[]): RuleViolation[] {
+  const violations: RuleViolation[] = [];
+  for (const file of files) {
+    if (!isStyleSheet(file.path) || !file.path.startsWith(FEATURE_ROOT)) continue;
+    const css = file.text.replace(BLOCK_COMMENT, "");
+    for (const match of css.matchAll(CSS_RULE_BLOCK)) {
+      const selectors = splitTopLevel(match[1]!, ",").filter(targetsColumnHead);
+      if (selectors.length === 0) continue;
+      for (const { property, value } of declarationsOf(match[2]!, true)) {
+        if (!HEAD_LOOK_PROPERTIES.has(property) || SHARED_HEAD_VALUE.test(withoutImportant(value))) continue;
+        violations.push({ path: file.path, rule: "열 머리 모양 직접 정하기", detail: `${selectors.join(", ")}: ${property}` });
+      }
+    }
+  }
+  return violations;
+}

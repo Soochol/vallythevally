@@ -60,7 +60,7 @@ test.describe("장중 세션 DNA 지수선물 (DNA-1)", () => {
     await expect(nxtPre.locator(".mk-dna-samples")).toContainText("· 선물 15");
 
     const krxClose = dna.locator('.mk-dna-window[data-window="krxClose"]');
-    await expect(krxClose.locator(".mk-dna-fut-head")).toContainText("선물 ~15:45");
+    await expect(krxClose.locator(".mk-dna-fut-head")).toContainText("선물 ~16:10");
     await expect(krxClose.locator('.mk-dna-fut li[data-subject="foreign"] .mk-dna-val')).toHaveText("+880억");
     await expect(krxClose.locator('.mk-dna-track i[data-futures="true"]')).toHaveCount(1);
     await expect(krxClose.locator(".mk-dna-samples")).toContainText("· 선물 76");

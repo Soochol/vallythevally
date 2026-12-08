@@ -39,6 +39,7 @@ import type { JournalTrade } from "./journalTypes";
 import { aggregateWhere, formatWhereWon, formatWinRate } from "./journalWhereModel";
 import { ConclusionText } from "./JournalWhereSection";
 import { usePlotWidth } from "./usePlotWidth";
+import { TableHead } from "../ui/ColHead";
 
 export interface JournalPatternData {
   readonly readings: ReadonlyMap<string, PatternReading>;
@@ -241,7 +242,7 @@ function CrossCard({
       <div className="jrn-v2-card-body">
         <div className="jrn-pt-mx-wrap">
           <table className="jrn-pt-mx">
-            <thead>
+            <TableHead data-surface="page">
               <tr>
                 <th />
                 {cols.bins.map((col) => (
@@ -250,7 +251,7 @@ function CrossCard({
                   </th>
                 ))}
               </tr>
-            </thead>
+            </TableHead>
             <tbody>
               {cross.cells.map((line, r) => (
                 <tr key={rows.bins[r]}>

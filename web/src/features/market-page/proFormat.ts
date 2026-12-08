@@ -178,7 +178,7 @@ export function sessionFuturesMaxAbsEok(windows: readonly MarketOverviewSessionW
 
 export function sessionFuturesWindowNote(id: MarketOverviewSessionWindowId): string {
   if (id === "nxtPre") return "선물 08:45–";
-  if (id === "krxClose") return "선물 ~15:45";
+  if (id === "krxClose") return "선물 ~16:10";
   return "";
 }
 
