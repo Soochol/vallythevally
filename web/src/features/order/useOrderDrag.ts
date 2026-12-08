@@ -1,12 +1,11 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { createValueStore, type ValueStore } from "../../lib/valueStore";
-import { resolveOrderCellAt } from "./nearestCell";
-import { type DragOutcome, type DragSource, type DragTarget, judgeDrag } from "./orderRules";
+import { ghostTransform, type Viewport } from "./ghostPlacement";
+import { boxContains, type LadderGeometry, orderCellIn, readLadderGeometry } from "./nearestCell";
+import { type DragOutcome, type DragSource, type DragTarget, judgeDrag, sameDragTarget } from "./orderRules";
 
 export interface DragView {
   readonly source: DragSource;
-  readonly x: number;
-  readonly y: number;
   readonly target: DragTarget;
 }
 
@@ -20,18 +19,25 @@ export interface OrderDrag {
   readonly views: ValueStore<DragView | null>;
   begin(start: DragStart, event: React.PointerEvent): void;
   abort(): void;
+  attachGhost(node: HTMLElement | null): void;
+  remeasure(): void;
+}
+
+interface ActiveDrag {
+  finish(escaped: boolean): void;
+  place(): void;
+  remeasure(): void;
 }
 
 const MOVE_THRESHOLD_PX = 4;
 
-const within = (box: DOMRect, x: number, y: number): boolean => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom;
+const viewportSize = (): Viewport => ({ width: window.innerWidth, height: window.innerHeight });
 
-function targetAt(ladder: HTMLElement, origin: DOMRect | null, x: number, y: number): DragTarget {
-  if (origin && within(origin, x, y)) return { kind: "origin" };
-  if (!within(ladder.getBoundingClientRect(), x, y)) return { kind: "outside" };
-  const resolved = resolveOrderCellAt(ladder, x, y);
-  if (resolved === null) return { kind: "ladder" };
-  return { kind: "cell", side: resolved.side, price: resolved.price, rowKey: resolved.rowKey };
+function targetAt(geometry: LadderGeometry, origin: DOMRect | null, x: number, y: number): DragTarget {
+  if (origin && boxContains(origin, x, y)) return { kind: "origin" };
+  if (!boxContains(geometry.bounds, x, y)) return { kind: "outside" };
+  const resolved = orderCellIn(geometry, x, y);
+  return resolved === null ? { kind: "ladder" } : { kind: "cell", ...resolved };
 }
 
 function swallowNextClick(): void {
@@ -54,26 +60,54 @@ function swallowReleaseClick(): void {
 
 export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (source: DragSource, outcome: DragOutcome) => void): OrderDrag {
   const views = useMemo(() => createValueStore<DragView | null>(null), []);
-  const stop = useRef<(() => void) | null>(null);
-  const aborting = useRef<(() => void) | null>(null);
+  const active = useRef<ActiveDrag | null>(null);
+  const ghost = useRef<HTMLElement | null>(null);
   const drop = useRef(onDrop);
   useEffect(() => { drop.current = onDrop; });
-  useEffect(() => () => stop.current?.(), []);
+  useEffect(() => () => active.current?.finish(true), []);
 
   const begin = useCallback(({ source, origin, onMoved }: DragStart, event: React.PointerEvent) => {
     if (event.button !== 0 || !ladder.current) return;
-    stop.current?.();
+    active.current?.finish(true);
     const area = ladder.current;
     const pointerId = event.pointerId;
     const start = { x: event.clientX, y: event.clientY };
+    let pointer = start;
+    let viewport = viewportSize();
+    let geometry: LadderGeometry | null = null;
+    let target: DragTarget = { kind: "ladder" };
+    let frame = 0;
     let moved = false;
     let finished = false;
-    let target: DragTarget = { kind: "ladder" };
+    let observed = false;
+    const retarget = () => {
+      geometry ??= readLadderGeometry(area);
+      const next = targetAt(geometry, origin, pointer.x, pointer.y);
+      if (views.get() !== null && sameDragTarget(target, next)) return;
+      target = next;
+      views.set({ source, target });
+    };
+    const place = () => {
+      if (ghost.current) ghost.current.style.transform = ghostTransform(pointer.x, pointer.y, viewport);
+    };
+    const schedule = () => {
+      if (frame !== 0) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        retarget();
+        place();
+      });
+    };
+    const remeasure = () => {
+      geometry = null;
+      if (moved) schedule();
+    };
     const finish = (escaped: boolean) => {
       if (finished) return;
       finished = true;
-      stop.current?.();
-      stop.current = null;
+      if (moved && !escaped) retarget();
+      detach();
+      active.current = null;
       views.set(null);
       if (!moved) return;
       if (escaped) {
@@ -88,16 +122,15 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
       if (!moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < MOVE_THRESHOLD_PX) return;
       if (!moved) onMoved?.();
       moved = true;
-      target = targetAt(area, origin, e.clientX, e.clientY);
-      views.set({ source, x: e.clientX, y: e.clientY, target });
+      pointer = { x: e.clientX, y: e.clientY };
+      retarget();
+      schedule();
     };
     const onUp = (e: PointerEvent) => {
-      if (e.pointerId !== pointerId) return;
-      finish(false);
+      if (e.pointerId === pointerId) finish(false);
     };
     const onCancel = (e: PointerEvent) => {
-      if (e.pointerId !== pointerId) return;
-      finish(true);
+      if (e.pointerId === pointerId) finish(true);
     };
     const onBlur = () => finish(true);
     const onVisibility = () => {
@@ -109,24 +142,49 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
       e.stopPropagation();
       finish(true);
     };
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onCancel);
-    window.addEventListener("blur", onBlur);
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("keydown", onKey, true);
-    stop.current = () => {
+    const onResize = () => {
+      viewport = viewportSize();
+      remeasure();
+    };
+    const onScroll = (e: Event) => {
+      if (e.target instanceof Node && e.target.contains(area)) remeasure();
+    };
+    const resized = new ResizeObserver(() => {
+      if (observed) remeasure();
+      observed = true;
+    });
+    const detach = () => {
+      cancelAnimationFrame(frame);
+      resized.disconnect();
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("scroll", onScroll, true);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("keydown", onKey, true);
     };
-    aborting.current = () => finish(true);
+    resized.observe(area);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("resize", onResize);
+    document.addEventListener("scroll", onScroll, true);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("keydown", onKey, true);
+    active.current = { finish, place, remeasure };
   }, [ladder, views]);
 
-  const abort = useCallback(() => aborting.current?.(), []);
+  const abort = useCallback(() => active.current?.finish(true), []);
+  const remeasure = useCallback(() => active.current?.remeasure(), []);
+  const attachGhost = useCallback((node: HTMLElement | null) => {
+    ghost.current = node;
+    if (node === null) return;
+    node.showPopover();
+    active.current?.place();
+  }, []);
 
-  return useMemo(() => ({ views, begin, abort }), [views, begin, abort]);
+  return useMemo(() => ({ views, begin, abort, attachGhost, remeasure }), [views, begin, abort, attachGhost, remeasure]);
 }

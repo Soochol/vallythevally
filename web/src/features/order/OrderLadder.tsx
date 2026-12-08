@@ -421,6 +421,8 @@ export function OrderLadder({ windowId = "order", sessionScope = "order", lastPr
     measureRange();
   }, [exploring, rowHeightPx]);
 
+  useLayoutEffect(() => { drag.remeasure(); }, [drag, exploring, range.start, range.end, rowHeightPx]);
+
   const hasCurrent = !exploring && rows.some((row) => row.current);
   const hasPricedRows = !exploring && rows.some((row) => row.price !== null);
   const placed = useRef<number | null>(null);

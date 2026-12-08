@@ -127,6 +127,11 @@ export type DragTarget =
   | { readonly kind: "origin" }
   | { readonly kind: "outside" };
 
+export function sameDragTarget(a: DragTarget, b: DragTarget): boolean {
+  if (a.kind !== "cell" || b.kind !== "cell") return a.kind === b.kind;
+  return a.side === b.side && a.price === b.price && a.rowKey === b.rowKey;
+}
+
 export type DragOutcome =
   | { readonly kind: "modify"; readonly price: number }
   | { readonly kind: "cancel" }
