@@ -93,9 +93,12 @@ export async function defaultFetchMarketContext(
     needOrderBook ? readBook(symbol) : Promise.resolve(null),
   ]);
 
-  const found = quotesResult.status === "fulfilled" ? quotesResult.value.find((item) => item.symbol === symbol) : undefined;
+  if (quotesResult.status === "rejected") throw quotesResult.reason;
+  if (infoResult.status === "rejected") throw infoResult.reason;
+
+  const found = quotesResult.value.find((item) => item.symbol === symbol);
   const currentWon = found && found.price > 0 ? found.price : null;
-  const halted = infoResult.status === "fulfilled" && infoResult.value.tradingHalted === true;
+  const halted = infoResult.value.tradingHalted === true;
   const asks = bookResult.status === "fulfilled" && bookResult.value !== null ? bookResult.value.asks : [];
   const askPrices = asks.map((level) => level.price).filter((price) => price > 0);
   const bestAskWon = askPrices.length > 0 ? Math.min(...askPrices) : null;

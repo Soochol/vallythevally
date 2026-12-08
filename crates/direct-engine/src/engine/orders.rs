@@ -2,7 +2,7 @@ use broker_core::capability::reject_unsupported;
 use broker_core::ledger::{OrderState, Unresolved};
 use broker_core::limit::{KIS_WINDOW, Priority};
 use broker_core::reconcile::should_hold_unknown;
-use broker_core::seats::{BlockReason, KeyId, PoolStatus};
+use broker_core::seats::KeyId;
 use contract::Broker;
 use contract::gateway::{AccountUpdate, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderPrice};
 use contract::secret::SecretText;
@@ -15,12 +15,13 @@ use kis_core::order::place_request as kis_place_request;
 use kiwoom_core::account::{KIWOOM_OPEN_ORDERS_BODY, KiwoomOrderAck};
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
-use kiwoom_core::error::{Category, CodeKey, judge};
+use kiwoom_core::error::{Category, judge};
 use kiwoom_core::order::place_request;
 
 use crate::call::{FailStage, HttpCall, HttpHeader, HttpResult, Output};
 use crate::event::EngineEvent;
 
+use super::lifecycle::Rejection;
 use super::reads::{Purpose, Read};
 use super::view::{as_duplicate, failed, unknown_outcome};
 use super::{Engine, MAX_UNSENT_MEMORY, ORDER_RATE_LIMIT_RESENDS, Pending};
@@ -59,7 +60,7 @@ impl Engine {
     pub(super) fn place_order(&mut self, now_ms: i64, key: IdempotencyKey, command: OrderCommand, out: &mut Vec<Output>) {
         let refuse = |out: &mut Vec<Output>, code| out.push(Output::Event(EngineEvent::OrderResult { key: key.clone(), outcome: failed(code) }));
         let target = command.target().clone();
-        if target.broker == Broker::Kis && !self.capabilities.kis {
+        if !self.states.supports(target.broker) {
             return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out);
         }
         if let Err(code) = reject_unsupported(&target.broker.profile().trading, &command) {
@@ -115,7 +116,7 @@ impl Engine {
         if quantity == Some(0) {
             return self.refuse_unsent(&key, failed(GatewayErrorCode::BusinessRejected), out);
         }
-        if target.broker == Broker::Kiwoom && self.pool.status() != PoolStatus::Running {
+        if self.states.awaits_ip_registration(target.broker) {
             return self.refuse_unsent(&key, GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::AuthBlocked, retry_at_ms: None, manual_action_required: true } }, out);
         }
         let Some(owner) = self.owner_for(&target) else {
@@ -184,28 +185,15 @@ impl Engine {
                         self.send_order(now_ms, sent, out);
                     }
                     Category::UpstreamDown | Category::Transient | Category::Protocol => self.unknown(now_ms, sent, out),
-                    Category::AuthBlocked => {
-                        if !sent.revoked {
-                            if failure.detail() == Some(CodeKey::Rest(8050)) {
-                                self.reject_ip(now_ms, sent.key, out);
-                            } else {
-                                self.block(now_ms, sent.key, BlockReason::TokenRejected, out);
+                    category => match Rejection::kiwoom_call(&failure) {
+                        Some(rejection) => self.order_rejected(now_ms, sent, rejection, out),
+                        None => {
+                            if let Some(text) = failure.neutral_text() {
+                                out.push(Output::Event(EngineEvent::OrderRefusal { key: sent.idempotency.clone(), text: text.to_owned() }));
                             }
+                            self.settle(&sent.idempotency, failed(kiwoom_code(category)), out)
                         }
-                        self.settle(&sent.idempotency, failed(GatewayErrorCode::AuthBlocked), out);
-                    }
-                    Category::TokenInvalid => {
-                        if !sent.revoked {
-                            self.block(now_ms, sent.key, BlockReason::TokenLost, out);
-                        }
-                        self.settle(&sent.idempotency, failed(GatewayErrorCode::TokenInvalid), out);
-                    }
-                    category => {
-                        if let Some(text) = failure.neutral_text() {
-                            out.push(Output::Event(EngineEvent::OrderRefusal { key: sent.idempotency.clone(), text: text.to_owned() }));
-                        }
-                        self.settle(&sent.idempotency, failed(kiwoom_code(category)), out)
-                    }
+                    },
                 },
             },
             OutboundApi::Kis(_) => match kis_judge_market(status, &body) {
@@ -222,22 +210,20 @@ impl Engine {
                         self.send_order(now_ms, sent, out);
                     }
                     KisCategory::Unknown => self.unknown(now_ms, sent, out),
-                    KisCategory::AuthBlocked => {
-                        if !sent.revoked {
-                            self.block(now_ms, sent.key, BlockReason::TokenRejected, out);
-                        }
-                        self.settle(&sent.idempotency, failed(GatewayErrorCode::AuthBlocked), out);
-                    }
-                    KisCategory::TokenInvalid => {
-                        if !sent.revoked {
-                            self.block(now_ms, sent.key, BlockReason::TokenLost, out);
-                        }
-                        self.settle(&sent.idempotency, failed(GatewayErrorCode::TokenInvalid), out);
-                    }
-                    category => self.settle(&sent.idempotency, failed(kis_code(category)), out),
+                    category => match Rejection::kis_call(category) {
+                        Some(rejection) => self.order_rejected(now_ms, sent, rejection, out),
+                        None => self.settle(&sent.idempotency, failed(kis_code(category)), out),
+                    },
                 },
             },
         }
+    }
+
+    fn order_rejected(&mut self, now_ms: i64, sent: Outbound, rejection: Rejection, out: &mut Vec<Output>) {
+        if !sent.revoked {
+            self.reject(now_ms, sent.key, rejection, out);
+        }
+        self.settle(&sent.idempotency, failed(rejection.error_code()), out);
     }
 
     pub(super) fn settle(&mut self, key: &IdempotencyKey, outcome: GatewayOutcome, out: &mut Vec<Output>) {

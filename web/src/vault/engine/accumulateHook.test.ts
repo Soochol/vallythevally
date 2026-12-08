@@ -258,7 +258,7 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
             readyCalled = true;
             switchOnAtReady = host.orderSwitchOn();
             const firstKey = host.keys()[0]?.id;
-            pendingAtReady = firstKey ? (host.isKeyOwnershipPending?.(firstKey) ?? false) : null;
+            pendingAtReady = firstKey ? host.isKeyOwnershipPending(firstKey) : null;
           },
         };
       },
@@ -291,7 +291,7 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
     expect(pendingAtReady).toBe(true);
     const keyId = hostRef!.keys()[0]!.id;
     await service.receiveApp(appPort, { type: "command", command: { type: "key_owner", id: keyId, owned: true } });
-    expect(hostRef!.isKeyOwnershipPending?.(keyId)).toBe(false);
+    expect(hostRef!.isKeyOwnershipPending(keyId)).toBe(false);
     expect(hostRef!.isKeyOwned(keyId)).toBe(true);
   });
 
@@ -350,13 +350,13 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
     emitEvent({ type: "key", key: keyId, view: { type: "disabled" } });
     await service.receiveApp(appPort, { type: "command", command: { type: "key_owner", id: keyId, owned: true } });
     expect(hostRef!.accountOf(keyId)).toBeNull();
-    expect(hostRef!.isKeyOwnershipPending?.(keyId)).toBe(false);
-    expect(hostRef!.isKeyAccountPending?.(keyId)).toBe(true);
+    expect(hostRef!.isKeyOwnershipPending(keyId)).toBe(false);
+    expect(hostRef!.isKeyAccountPending(keyId)).toBe(true);
 
     const beforeAccount = keysChangedCount;
     emitEvent({ type: "key_account", key: keyId, account: "1234567890" });
     expect(hostRef!.accountOf(keyId)).toBe("1234567890");
-    expect(hostRef!.isKeyAccountPending?.(keyId)).toBe(false);
+    expect(hostRef!.isKeyAccountPending(keyId)).toBe(false);
     expect(keysChangedCount).toBe(beforeAccount + 1);
 
     await service.receiveControl(control, { type: "lock" });
@@ -375,11 +375,18 @@ describe("워커 모으기 등록 자리(빈 훅)와 저장된 계좌번호 전�
     );
     await service.receiveApp(reopenApp, { type: "command", command: { type: "key_owner", id: keyId, owned: true } });
     expect(hostRef!.accountOf(keyId)).toBeNull();
-    expect(hostRef!.isKeyAccountPending?.(keyId)).toBe(true);
+    expect(hostRef!.isKeyAccountPending(keyId)).toBe(true);
 
     const beforeBlocked = keysChangedCount;
     emitEvent({ type: "key", key: keyId, view: { type: "blocked", reason: "token_rejected", sinceMs: 2_000 } });
-    expect(hostRef!.isKeyAccountPending?.(keyId)).toBe(false);
+    expect(hostRef!.isKeyAccountPending(keyId)).toBe(false);
     expect(keysChangedCount).toBe(beforeBlocked + 1);
+
+    emitEvent({ type: "key", key: keyId, view: { type: "issuing" } });
+    expect(hostRef!.isKeyAccountPending(keyId)).toBe(true);
+    const beforeWaiting = keysChangedCount;
+    emitEvent({ type: "key", key: keyId, view: { type: "waiting" } });
+    expect(hostRef!.isKeyAccountPending(keyId)).toBe(false);
+    expect(keysChangedCount).toBe(beforeWaiting + 1);
   });
 });

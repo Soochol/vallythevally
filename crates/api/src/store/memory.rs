@@ -2,7 +2,7 @@ use super::ai::AiQuotaKey;
 use super::ai_memory::AiTables;
 use super::key_owner::KeyOwnerTable;
 use super::order_intents::OrderTable;
-use super::{AccountProfile, AccumulateClaim, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ClaimOrigin, ClaimOutcome, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountProfile, AccumulateClaim, CatalogPublishOutcome, CatalogPublisher, CatalogVersionRecord, ClaimOrigin, ClaimOutcome, ClaimStep, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -316,22 +316,13 @@ impl MemoryStore {
     pub fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, claim: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>, _at_ms: i64) -> ClaimOutcome {
         let mut tables = self.tables();
         let key = (account, rule_id.to_owned(), run_date.to_owned());
-        if let Some(existing) = tables.claims.get_mut(&key) {
-            match claim.origin {
-                ClaimOrigin::App => return ClaimOutcome::OwnedByOther(*existing),
-                ClaimOrigin::Server => {
-                    if existing.origin != ClaimOrigin::Server {
-                        return ClaimOutcome::OwnedByOther(*existing);
-                    }
-                    if stale.is_some_and(|stale| existing.plan == stale) {
-                        existing.plan = claim.plan;
-                    }
-                    return ClaimOutcome::Claimed(existing.plan);
-                }
+        match ClaimStep::of(tables.claims.get(&key).copied(), claim, stale) {
+            ClaimStep::Write => {
+                tables.claims.insert(key, claim);
+                ClaimOutcome::Claimed(claim.plan)
             }
+            ClaimStep::Answer(outcome) => outcome,
         }
-        tables.claims.insert(key, claim);
-        ClaimOutcome::Claimed(claim.plan)
     }
 
     pub fn release_app_accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> bool {

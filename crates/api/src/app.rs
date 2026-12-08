@@ -254,11 +254,11 @@ pub(crate) fn retry_later(status: StatusCode, (code, reason): RetryCause, messag
 }
 
 async fn server_mode(State(state): Shared) -> Json<server::public::ServerMode> {
-    let (market_closed_today, closed_days, open_overrides) = match state.reads.as_deref() {
+    let calendar = match state.reads.as_deref() {
         Some(reads) => reads.calendar_snapshot_async(reads.clock_now().kst_date()).await,
-        None => (!server::calendar::is_weekday(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()), None, None),
+        None => server::calendar::CalendarSnapshot::weekdays_only(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
     };
-    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public, market_closed_today, closed_days, open_overrides })
+    Json(server::public::ServerMode::new(server::public::ServerModeKind::Public, calendar))
 }
 
 async fn health(State(state): Shared) -> Response {

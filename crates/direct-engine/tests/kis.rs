@@ -535,3 +535,80 @@ fn kis_set_key_disabled_false_keeps_issuing_or_authed_key_alive() {
     let queried_live = live.command(Command::QueryAccount { request: 2, target: target(account_dashed()), query: AccountQuery::Balance });
     assert_eq!(calls(&queried_live).len(), 1);
 }
+
+fn kis_view(outputs: &[Output]) -> Vec<KeyView> {
+    events(outputs).into_iter().filter_map(|event| if let EngineEvent::Key { view, .. } = event { Some(*view) } else { None }).collect()
+}
+
+#[test]
+fn disabling_a_live_kis_key_closes_its_socket_and_enabling_issues_a_new_token() {
+    let mut rig = Rig::live();
+    let disabled = rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: true });
+    assert!(disabled.contains(&Output::WsClose { key: key_id(1) }));
+    assert_eq!(kis_view(&disabled), vec![KeyView::Disabled]);
+    assert!(calls(&rig.command(Command::RetryKey { id: key_id(1) })).is_empty());
+    assert!(calls(&rig.command(Command::Reconnect)).is_empty());
+    let enabled = rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: false });
+    assert_eq!(calls(&enabled).iter().map(|call| call.path.as_str()).collect::<Vec<_>>(), vec!["/oauth2/tokenP"]);
+}
+
+#[test]
+fn a_kis_block_survives_enable_and_capability_toggles_but_is_cleared_by_disabling() {
+    let mut rig = Rig::live();
+    let blocked = rig.command(Command::TokenRejected { id: key_id(1) });
+    let view = KeyView::Blocked { reason: BlockView::TokenRejected, since_ms: 1_000 };
+    assert_eq!(kis_view(&blocked), vec![view]);
+    rig.now += 10;
+    assert!(calls(&rig.command(Command::KeyInUseElsewhere { id: key_id(1) })).is_empty());
+    assert!(calls(&rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: false })).is_empty());
+    assert!(calls(&rig.command(Command::Reconnect)).is_empty());
+    assert_eq!(kis_view(&rig.command(Command::SetHostCapabilities { kis: false })), vec![KeyView::Unsupported]);
+    let supported = rig.command(Command::SetHostCapabilities { kis: true });
+    assert!(calls(&supported).is_empty());
+    assert!(matches!(kis_view(&supported)[..], [KeyView::Blocked { since_ms: 1_000, .. }]));
+    assert_eq!(kis_view(&rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: true })), vec![KeyView::Disabled]);
+    assert_eq!(calls(&rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: false })).len(), 1);
+}
+
+#[test]
+fn a_rejection_of_a_disabled_kis_key_is_not_remembered() {
+    let mut rig = Rig::live();
+    rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: true });
+    assert!(kis_view(&rig.command(Command::TokenRejected { id: key_id(1) })).is_empty());
+    assert_eq!(calls(&rig.command(Command::SetKeyDisabled { id: key_id(1), disabled: false })).len(), 1);
+}
+
+#[test]
+fn an_ip_rejection_command_leaves_a_kis_key_untouched() {
+    let mut rig = Rig::live();
+    assert!(rig.command(Command::IpRejected { id: key_id(1) }).is_empty());
+    assert!(rig.command(Command::Reconnect).is_empty());
+    let queried = rig.command(Command::QueryAccount { request: 1, target: target(account_dashed()), query: AccountQuery::Balance });
+    assert_eq!(calls(&queried).len(), 1);
+}
+
+#[test]
+fn a_kis_call_answered_with_an_invalid_token_blocks_the_key_unless_the_call_was_revoked() {
+    let denial = || HttpResult::Answered { status: 401, body: r#"{"rt_cd":"1","msg_cd":"EGW00123"}"#.to_owned(), next_key: None };
+    let view = KeyView::Blocked { reason: BlockView::TokenLost, since_ms: 1_000 };
+
+    let mut ordering = Rig::live();
+    let sent = ordering.command(Command::PlaceOrder { key: idem("deny"), command: kis_place(account_dashed(), 1) });
+    let denied = ordering.reply(calls(&sent)[0].id, denial());
+    assert_eq!(kis_view(&denied), vec![view]);
+    assert_eq!(results(&denied, &idem("deny")), vec![refused(GatewayErrorCode::TokenInvalid)]);
+
+    let mut reading = Rig::live();
+    let asked = reading.command(Command::QueryAccount { request: 7, target: target(account_dashed()), query: AccountQuery::Balance });
+    let denied = reading.reply(calls(&asked)[0].id, denial());
+    assert_eq!(kis_view(&denied), vec![view]);
+    assert_eq!(query_result(&denied, 7), vec![refused(GatewayErrorCode::TokenInvalid)]);
+
+    let mut revoked = Rig::live();
+    let sent = revoked.command(Command::PlaceOrder { key: idem("late"), command: kis_place(account_dashed(), 1) });
+    revoked.command(Command::SetKeyDisabled { id: key_id(1), disabled: true });
+    revoked.command(Command::SetKeyDisabled { id: key_id(1), disabled: false });
+    let late = revoked.reply(calls(&sent)[0].id, denial());
+    assert!(kis_view(&late).is_empty());
+    assert_eq!(results(&late, &idem("late")), vec![refused(GatewayErrorCode::TokenInvalid)]);
+}

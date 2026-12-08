@@ -70,7 +70,7 @@ async fn seeded() -> Option<Source> {
     store.put_lease(account_id, StoredLease { device_key: DeviceKeyFingerprint::from_bytes([3; 32]), envelope: "envelope".to_owned(), expires_at_ms: 900, granted_at_ms: 140 }).await.unwrap();
     let rule = AccumulateRuleId::parse("rule-0001").unwrap();
     store.record_accumulate_run(account_id, AccumulateRunRecord { rule_id: rule, run_date: RUN_DATE.to_owned(), at_ms: 150, reply: AccumulateRunReply::Skipped { reason: AccumulateSkip::NoLease } }).await.unwrap();
-    store.claim_accumulate_run(account_id, "rule-0001", RUN_DATE, AccumulateClaim { plan: AccumulatePlan { quantity: 2, price: OrderPrice::Limit { price: 71_000 }, reference_price_won: 71_000, venue: OrderVenue::Krx }, origin: ClaimOrigin::App }, None, 151).await.unwrap();
+    store.claim_accumulate_run(account_id, "rule-0001", RUN_DATE, AccumulateClaim { plan: AccumulatePlan { quantity: 2, price: OrderPrice::Limit { price: 71_000 }, reference_price_won: 71_000, venue: OrderVenue::Krx }, origin: ClaimOrigin::App, claimant: None }, None, 151).await.unwrap();
     let blob = VaultBlob { format: 1, version: 1, kdf: VaultKdf::Argon2id { memory_kib: 65_536, iterations: 3, parallelism: 1 }, salt: "AAAAAAAAAAAAAAAAAAAAAA".into(), iv: "AAAAAAAAAAAAAAAA".into(), ciphertext: "eA".into() };
     store.put_vault_blob(account_id, 0, blob, 160).await.unwrap();
     store.publish_heatmap_catalog(0, themes("t-1"), None, CatalogPublisher::Cli, 170).await.unwrap();

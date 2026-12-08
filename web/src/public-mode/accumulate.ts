@@ -93,8 +93,3 @@ export function runText(reply: AccumulateRunReply): string {
   }
 }
 
-export function newRuns(previous: readonly AccumulateRunRecord[] | null, next: readonly AccumulateRunRecord[]): AccumulateRunRecord[] {
-  if (previous === null) return [];
-  const seen = new Set(previous.map((run) => `${run.ruleId}|${run.runDate}`));
-  return next.filter((run) => !seen.has(`${run.ruleId}|${run.runDate}`));
-}

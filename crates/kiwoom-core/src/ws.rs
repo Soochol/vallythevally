@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::fmt;
 
+use contract::gateway::same_account_digits;
 use serde_json::{Value, json};
 
 use crate::error::WsRejection;
@@ -18,12 +19,7 @@ pub struct AccountFrame {
 
 impl AccountFrame {
     pub fn is_for(&self, account: &str) -> bool {
-        self.account
-            .expose()
-            .trim()
-            .bytes()
-            .filter(|&b| b != b'-')
-            .eq(account.trim().bytes().filter(|&b| b != b'-'))
+        same_account_digits(self.account.expose(), account)
     }
 }
 
