@@ -761,6 +761,17 @@ test("끊기면 사다리를 흐리게 하고 끊김을 보인다", async ({ pag
   if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: "../target/ux-screens/win-book-disconnected.png" });
 });
 
+test("끊김 뒤에 호가가 다시 오면 끊김 표시와 흐림이 풀린다", async ({ page, scenario }) => {
+  await open(page, scenario, 70000);
+  const bookSub = await subOf(scenario, "book");
+  scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
+  await expect(page.getByTestId("feed-down")).toContainText("실시간 끊김");
+  await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
+  scenario.live.emit({ type: "feed_book", sub: bookSub, book: liveOf([[70100, 50]], [[70000, 80]], [50, 80]) });
+  await expect(page.getByTestId("feed-down")).toHaveCount(0);
+  await expect(page.locator(".bk-ladder")).not.toHaveAttribute("data-stale");
+});
+
 test("위 막대 거래소를 KRX로 바꾸면 호가·체결을 krx로 다시 구독하고 order-book?venue=krx의 KRX 사다리를 보인다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   venueScene(scenario, { krx: 60000 }, 1000);

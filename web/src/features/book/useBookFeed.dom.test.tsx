@@ -415,3 +415,40 @@ test("useBookFeed는 한가할 때 첫 호가를 rAF 대기 없이 반영하고 
     globalThis.cancelAnimationFrame = origCancel;
   }
 });
+
+test.each([
+  ["feed_book", (sub: string) => ({ type: "feed_book" as const, sub, book: makeLive(70_000, 145, 245, 10) })],
+  ["feed_after_hours", (sub: string) => ({ type: "feed_after_hours" as const, sub, totals: { t: 11, askQty: 40, bidQty: 50 } })],
+])("원천 교대 중 끊김 뒤에 %s가 다시 오면 연결됨으로 되돌린다", async (_type, resumed) => {
+  const socket = installMockWebSocket(marketSocket);
+  stubFetch((call) => {
+    if (call.pathname === `/api/symbols/${CODE}/order-book`) return jsonResponse(makeSnapshot(70_000, 145, 245));
+    if (call.pathname === `/api/symbols/${CODE}/day-summary`) return jsonResponse({ symbol: CODE, price: 70_000, previousClose: 69_000, open: 69_900, high: 70_400, low: 69_400, volume: 100, t: 1 });
+    return undefined;
+  });
+
+  let latest!: BookFeed;
+  function Probe() {
+    latest = useBookFeed(CODE, "combined", null);
+    return null;
+  }
+
+  const { client, unmount } = mountWithQuery(<Probe />);
+  await waitFor(() => expect(socket.subsOf("book", CODE).length).toBeGreaterThan(0));
+  const sub = socket.subsOf("book", CODE).at(-1)!;
+  await act(async () => {
+    socket.emit({ type: "feed_book", sub, book: makeLive(70_000, 145, 245, 10) });
+    socket.emit({ type: "feed_link", sub, live: false, at: 2 });
+    await flushFrame();
+  });
+  expect(latest.connected).toBe(false);
+
+  await act(async () => {
+    socket.emit(resumed(sub));
+    await flushFrame();
+  });
+  expect(latest.connected).toBe(true);
+
+  unmount();
+  client.clear();
+});
