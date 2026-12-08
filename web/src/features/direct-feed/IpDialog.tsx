@@ -1,0 +1,36 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { DialogFrame } from "../dialog/DialogParts";
+import { CLOSE_ACTION, IP_MENU_ACTION } from "./copy";
+import { DirectIpCard, IpCheckSection, useIpRegistrationNeeded } from "./DirectIpCard";
+import { useIpDialog } from "./ipDialog";
+
+function OpenIpDialog({ onClose }: { onClose(): void }) {
+  const titleId = useId();
+  const needed = useIpRegistrationNeeded();
+  const wasNeeded = useRef(needed);
+  useEffect(() => {
+    if (wasNeeded.current && !needed) onClose();
+    wasNeeded.current = needed;
+  }, [needed, onClose]);
+  return (
+    <DialogFrame labelledBy={titleId} size="compact" solid width="w-[min(440px,calc(100vw-32px))]" onClose={onClose}>
+      <div className="ui-dialog-head">
+        <h2 id={titleId}>{IP_MENU_ACTION}</h2>
+      </div>
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto px-[var(--ui-dlg-pad)]">{needed ? <DirectIpCard /> : <IpCheckSection />}</div>
+      <div className="ui-dialog-foot justify-end">
+        <button type="button" className="btn" onClick={onClose}>
+          {CLOSE_ACTION}
+        </button>
+      </div>
+    </DialogFrame>
+  );
+}
+
+export function IpDialog() {
+  const open = useIpDialog((state) => state.open);
+  const hide = useIpDialog((state) => state.hide);
+  const [hostShown, setHostShown] = useState(false);
+  useEffect(() => setHostShown(true), []);
+  return open && hostShown ? <OpenIpDialog onClose={hide} /> : null;
+}

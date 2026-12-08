@@ -17,7 +17,7 @@ async function chooseKiwoomThenRestoreKisVault(page: Page, gateway: SyntheticGat
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await openSystemSettings(page);
   const tab = page.getByRole("dialog", { name: "시스템 설정", exact: true }).getByRole("tab", { name: /^증권사 · 계좌/ });
-  const open = page.getByRole("button", { name: "키 등록 마법사 열기" });
+  const open = page.getByRole("button", { name: /^(키 등록 마법사 열기|계좌 연결)$/ });
   await expect(tab.or(open).first()).toBeVisible();
   if ((await open.count()) === 0) await tab.click();
   await open.click();

@@ -47,7 +47,7 @@ const STEP_KEYS: WizardStep = { id: "keys", label: "키 입력" };
 const STEP_CONNECT: WizardStep = { id: "connect", label: "연결 테스트" };
 const STEP_SETUP: WizardStep = { id: "setup", label: "셋업 고르기" };
 
-const PUBLIC_STEPS: readonly WizardStep[] = [STEP_BROKER, { id: "prepare", label: "준비" }, STEP_KEYS, { id: "connect", label: "연결 · 주문" }];
+const PUBLIC_STEPS: readonly WizardStep[] = [STEP_BROKER, { id: "prepare", label: "준비" }, STEP_KEYS, { id: "connect", label: "연결" }];
 const LOCAL_STEPS: readonly WizardStep[] = [STEP_PREPARE, STEP_KEYS, STEP_CONNECT];
 const LOCAL_CHOICE_STEPS: readonly WizardStep[] = [STEP_PREPARE, STEP_KEYS, STEP_CONNECT, STEP_SETUP];
 

@@ -41,7 +41,6 @@ import { fetchGatewayEgress, readGatewayHttpOrigin } from "../vault-client/egres
 import { isBrokerAppOnlyHere, isBrokerDirectHere, isDesktopApp } from "../shell";
 import { readDirectEnabled } from "../feed/direct/config";
 import { installedDirectControls } from "../feed/direct/controls";
-import { GatewayOrderSwitch } from "../vault-client/GatewayOrderSwitch";
 import { endActorAndLease, FAILURE_TEXT } from "../vault-client/KeyConnectPanel";
 import { LEASE_QUERY_KEY } from "../vault-client/LeaseControls";
 import { fetchBlob, rememberVersion, resetSyncBlob, VAULT_SYNC_AUDIT_KEY, vaultSyncProblemText } from "../vault-client/sync";
@@ -556,12 +555,7 @@ function PublicVaultWizard({
                     </p>
                   )}
                 </div>
-                {gatewayRuntime() ? (
-                  <section aria-label="주문 사용" className="flex flex-col gap-2 rounded-m border border-line p-4">
-                    <GatewayOrderSwitch />
-                    <p className="text-s text-text-3">건너뛰어도 됩니다. 주문은 나중에 시스템 설정 &gt; 증권사 · 계좌에서도 켤 수 있습니다.</p>
-                  </section>
-                ) : null}
+                {readyAccounts.length > 0 && <p className="text-s text-text-2">바로 주문할 수 있습니다.</p>}
                 <button type="button" aria-expanded={syncOpen} className="btn self-start" onClick={toggleSync}>
                   다른 기기에서도 쓰기
                 </button>
