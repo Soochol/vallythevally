@@ -1,4 +1,5 @@
 mod key;
+mod lifecycle;
 mod orders;
 mod reads;
 mod reconcile;
@@ -7,13 +8,14 @@ mod view;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use broker_core::ledger::OrderBook;
-use broker_core::limit::RateWindows;
-use broker_core::seats::{BlockReason, KeyId, KeyState, PoolStatus, SeatPlan, SeatPool};
+use broker_core::seats::{BlockReason, KeyId, SeatPlan, SeatPool};
+use contract::Broker;
 use contract::SymbolCode;
-use contract::gateway::{BrokerAccountRef, IdempotencyKey};
+use contract::gateway::{BrokerAccountRef, IdempotencyKey, same_account_digits};
 use contract::secret::SecretText;
 use kiwoom_core::api_id::ApiId;
-use kiwoom_core::error::{Category, CodeKey, judge};
+use kiwoom_core::error::judge;
+use serde::{Deserialize, Serialize};
 
 use crate::call::{HttpCall, HttpResult, Output};
 use crate::command::Command;
@@ -21,7 +23,8 @@ use crate::event::{EngineEvent, PoolView, RestOutcome, RestRefusal};
 use crate::input::Input;
 use crate::market::Market;
 
-use self::key::{AccountPhase, Entry, KeyPhase, ParkReason, PhaseTarget, SocketPhase, TokenRefresh};
+use self::key::{AccountPhase, Entry, KeyPhase, PhaseTarget, SocketPhase, TokenRefresh};
+use self::lifecycle::{KeyStates, Rejection};
 use self::orders::Outbound;
 use self::reads::Read;
 use self::view::pool_view;
@@ -35,8 +38,16 @@ pub const MAX_UNSENT_MEMORY: usize = 1_024;
 enum Pending {
     Rest { request: u64, key: KeyId, api: ApiId },
     Token(KeyId),
+    Approval(KeyId),
     Order(Outbound),
-    Read(Read),
+    Read(Box<Read>),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostCapabilities {
+    #[serde(default)]
+    pub kis: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,11 +55,12 @@ pub struct Policy {
     pub retry_ms: i64,
     pub retry_token: bool,
     pub learn_account: bool,
+    pub capabilities: HostCapabilities,
 }
 
 impl Default for Policy {
     fn default() -> Policy {
-        Policy { retry_ms: RETRY_MS, retry_token: true, learn_account: true }
+        Policy { retry_ms: RETRY_MS, retry_token: true, learn_account: true, capabilities: HostCapabilities::default() }
     }
 }
 
@@ -56,11 +68,10 @@ pub struct Engine {
     retry_ms: i64,
     retry_token: bool,
     learn_account: bool,
+    states: KeyStates,
     vi_wanted: bool,
-    pool: SeatPool,
     keys: BTreeMap<KeyId, Entry>,
     book: OrderBook<(), ()>,
-    windows: RateWindows,
     pending: HashMap<u64, Pending>,
     queued: Vec<(i64, Outbound)>,
     queued_reads: Vec<(i64, Read)>,
@@ -84,11 +95,10 @@ impl Engine {
             retry_ms: policy.retry_ms.max(1),
             retry_token: policy.retry_token,
             learn_account: policy.learn_account,
+            states: KeyStates::new(policy.capabilities),
             vi_wanted: false,
-            pool: SeatPool::new(),
             keys: BTreeMap::new(),
             book: OrderBook::new(now_ms),
-            windows: RateWindows::default(),
             pending: HashMap::new(),
             queued: Vec::new(),
             queued_reads: Vec::new(),
@@ -101,6 +111,10 @@ impl Engine {
             shown_overflow: Vec::new(),
             ignored_non_place_revivals: 0,
         }
+    }
+
+    pub fn capabilities(&self) -> HostCapabilities {
+        self.states.capabilities()
     }
 
     pub fn ignored_non_place_revivals(&self) -> u64 {
@@ -119,7 +133,7 @@ impl Engine {
     }
 
     pub fn pool(&self) -> &SeatPool {
-        &self.pool
+        self.states.pool()
     }
 
     pub fn next_wake_ms(&self) -> Option<i64> {
@@ -146,8 +160,11 @@ impl Engine {
     }
 
     fn sync_vi(&mut self, now_ms: i64, out: &mut Vec<Output>) {
-        let holder = self.vi_wanted.then(|| self.keys.iter().find(|(id, entry)| entry.socket_is_live() && self.usable(**id)).map(|(id, _)| *id)).flatten();
+        let holder = self.vi_wanted.then(|| self.keys.iter().find(|(id, entry)| entry.key.broker == Broker::Kiwoom && entry.socket_is_live() && self.usable(**id)).map(|(id, _)| *id)).flatten();
         for (&id, entry) in &mut self.keys {
+            if entry.key.broker != Broker::Kiwoom {
+                continue;
+            }
             if entry.market.set_vi(holder == Some(id))
                 && entry.socket_is_live()
                 && let Some(text) = entry.market.next_message(now_ms)
@@ -159,13 +176,13 @@ impl Engine {
 
     fn command(&mut self, now_ms: i64, command: Command, out: &mut Vec<Output>) {
         match command {
+            Command::SetHostCapabilities { kis } => self.set_host_capabilities(now_ms, kis, out),
             Command::AddKey { id, key } => self.add_key(now_ms, id, key, out),
             Command::RemoveKey { id } => self.remove_key(now_ms, id, out),
             Command::SetKeyDisabled { id, disabled } => self.set_key_disabled(now_ms, id, disabled, out),
             Command::KeyInUseElsewhere { id } => self.block(now_ms, id, BlockReason::InUseElsewhere, out),
-            Command::TokenRejected { id } if self.keys.contains_key(&id) => self.block(now_ms, id, BlockReason::TokenRejected, out),
-            Command::IpRejected { id } if self.keys.contains_key(&id) => self.reject_ip(now_ms, id, out),
-            Command::TokenRejected { .. } | Command::IpRejected { .. } => {}
+            Command::TokenRejected { id } => self.block(now_ms, id, BlockReason::TokenRejected, out),
+            Command::IpRejected { id } => self.reject_ip(now_ms, id, out),
             Command::RetryKey { id } => self.retry_key(now_ms, id, out),
             Command::WantSymbols { symbols } => self.want_symbols(now_ms, symbols, out),
             Command::WantVi { wanted } => self.vi_wanted = wanted,
@@ -207,7 +224,7 @@ impl Engine {
         if !invalid.is_empty() {
             out.push(Output::Event(EngineEvent::InvalidSymbols { symbols: invalid }));
         }
-        let plan = self.pool.want(valid);
+        let plan = self.states.want(valid);
         self.apply_plan(now_ms, plan, out);
     }
 
@@ -240,16 +257,12 @@ impl Engine {
 
     fn pump_market(&mut self, now_ms: i64, id: KeyId, out: &mut Vec<Output>) {
         let Some(entry) = self.keys.get_mut(&id) else { return };
-        if !entry.socket_is_live() {
+        if entry.key.broker != Broker::Kiwoom || !entry.socket_is_live() {
             return;
         }
         if let Some(text) = entry.market.next_message(now_ms) {
             out.push(Output::WsSend { key: id, text: SecretText::new(text) });
         }
-    }
-
-    fn usable(&self, id: KeyId) -> bool {
-        self.pool.status() == PoolStatus::Running && self.pool.key_state(&id) == Some(KeyState::Active)
     }
 
     fn fresh_id(&mut self) -> u64 {
@@ -262,8 +275,9 @@ impl Engine {
         match self.pending.remove(&id) {
             Some(Pending::Rest { request, key, api }) => self.rest_reply(now_ms, request, key, api, result, out),
             Some(Pending::Token(key)) => self.token_reply(now_ms, key, id, result, out),
+            Some(Pending::Approval(key)) => self.approval_reply(now_ms, key, id, result, out),
             Some(Pending::Order(sent)) => self.order_reply(now_ms, sent, result, out),
-            Some(Pending::Read(read)) => self.read_reply(now_ms, read, result, out),
+            Some(Pending::Read(read)) => self.read_reply(now_ms, *read, result, out),
             None => {}
         }
     }
@@ -271,11 +285,14 @@ impl Engine {
     fn call_rest(&mut self, request: u64, id: KeyId, api_id: &str, body: String, continue_key: Option<String>, out: &mut Vec<Output>) {
         let refuse = |out: &mut Vec<Output>, reason: RestRefusal| out.push(Output::Event(EngineEvent::RestResult { request, outcome: RestOutcome::Refused { reason } }));
         let Some(api) = ApiId::from_wire(api_id).filter(|api| *api != ApiId::Au10001) else { return refuse(out, RestRefusal::UnknownApi) };
+        if self.keys.get(&id).is_none_or(|entry| entry.key.broker != Broker::Kiwoom) {
+            return refuse(out, RestRefusal::NotConnected);
+        }
         let Some(token) = self.authed_token(id) else {
             return refuse(out, RestRefusal::NotConnected);
         };
         let call_id = self.fresh_id();
-        out.push(Output::Http(HttpCall { id: call_id, path: api.path().to_owned(), api_id: api.as_str().to_owned(), token: Some(token), body: SecretText::new(body), continue_key, order_key: None }));
+        out.push(Output::Http(HttpCall::kiwoom(call_id, api.path().to_owned(), api.as_str().to_owned(), Some(token), SecretText::new(body), continue_key, None)));
         self.pending.insert(call_id, Pending::Rest { request, key: id, api });
     }
 
@@ -283,13 +300,10 @@ impl Engine {
         let outcome = match result {
             HttpResult::Failed { timed_out, .. } => RestOutcome::Unreached { timed_out },
             HttpResult::Answered { status, body, next_key } => {
-                if let Err(failure) = judge(api, status, &body) {
-                    match failure.category() {
-                        Category::AuthBlocked if failure.detail() == Some(CodeKey::Rest(8050)) => self.reject_ip(now_ms, id, out),
-                        Category::AuthBlocked => self.block(now_ms, id, BlockReason::TokenRejected, out),
-                        Category::TokenInvalid => self.block(now_ms, id, BlockReason::TokenLost, out),
-                        _ => {}
-                    }
+                if let Err(failure) = judge(api, status, &body)
+                    && let Some(rejection) = Rejection::kiwoom_call(&failure)
+                {
+                    self.reject(now_ms, id, rejection, out);
                 }
                 RestOutcome::Answered { status, body, next_key }
             }
@@ -299,7 +313,11 @@ impl Engine {
 
     fn tick(&mut self, now_ms: i64, out: &mut Vec<Output>) {
         self.book.expire_unresolved(now_ms);
-        self.windows.forget_idle(now_ms);
+        let held: HashSet<&IdempotencyKey> = self.book.unresolved_keys().collect();
+        self.unmarked.retain(|key| held.contains(key));
+        for entry in self.keys.values_mut() {
+            entry.windows.forget_idle(now_ms);
+        }
         let ids: Vec<KeyId> = self.keys.keys().copied().collect();
         for id in ids {
             self.tick_key(now_ms, id, out);
@@ -307,19 +325,19 @@ impl Engine {
         for entry in self.book.due(now_ms) {
             self.start_probe(now_ms, entry, out);
         }
-        for (at_ms, read) in std::mem::take(&mut self.queued_reads) {
-            if at_ms <= now_ms {
-                self.send_read(now_ms, read, out);
-            } else {
-                self.queued_reads.push((at_ms, read));
-            }
-        }
         let waiting = std::mem::take(&mut self.queued);
         for (at_ms, sent) in waiting {
             if at_ms <= now_ms {
                 self.send_order(now_ms, sent, out);
             } else {
                 self.queued.push((at_ms, sent));
+            }
+        }
+        for (at_ms, read) in std::mem::take(&mut self.queued_reads) {
+            if at_ms <= now_ms {
+                self.send_read(now_ms, read, out);
+            } else {
+                self.queued_reads.push((at_ms, read));
             }
         }
     }
@@ -332,7 +350,7 @@ impl Engine {
                 KeyPhase::Backoff { until } => (*until <= now_ms, false, false, false, false),
                 KeyPhase::Authed { refresh, socket, account, .. } => (
                     false,
-                    *socket == SocketPhase::Live && entry.market.timed_out(now_ms),
+                    entry.key.broker == Broker::Kiwoom && *socket == SocketPhase::Live && entry.market.timed_out(now_ms),
                     matches!(socket, SocketPhase::Backoff { until } if *until <= now_ms),
                     matches!(refresh, TokenRefresh::Scheduled { at_ms, .. } if *at_ms <= now_ms),
                     matches!(account, AccountPhase::Backoff { until } if *until <= now_ms),
@@ -366,21 +384,21 @@ impl Engine {
         }
     }
 
+    pub(super) fn authed_credentials(&self, id: KeyId) -> Option<(SecretText, SecretText, SecretText)> {
+        let token = self.authed_token(id)?;
+        let entry = self.keys.get(&id)?;
+        Some((entry.key.app_key.clone(), entry.key.app_secret.clone(), token))
+    }
+
+    pub(super) fn account_known(&self, target: &BrokerAccountRef) -> bool {
+        self.keys.values().any(|entry| entry.key.broker == target.broker && entry.key.account_no.as_ref().is_some_and(|no| same_account_digits(no.as_str(), target.broker_account.as_str())))
+    }
+
     fn owner_for(&self, target: &BrokerAccountRef) -> Option<KeyId> {
         self.keys
             .iter()
-            .find(|(id, entry)| entry.key.account_no.as_ref() == Some(&target.broker_account) && matches!(entry.phase, KeyPhase::Authed { .. }) && self.usable(**id))
+            .find(|(id, entry)| entry.key.broker == target.broker && entry.key.account_no.as_ref().is_some_and(|no| same_account_digits(no.as_str(), target.broker_account.as_str())) && matches!(entry.phase, KeyPhase::Authed { .. }) && self.usable(**id))
             .map(|(id, _)| *id)
     }
-
-    fn park_reason_for(&self, id: KeyId) -> ParkReason {
-        match self.pool.key_state(&id) {
-            Some(KeyState::Disabled) => ParkReason::Disabled,
-            Some(KeyState::Blocked { reason: BlockReason::InUseElsewhere, .. }) => ParkReason::InUseElsewhere,
-            Some(KeyState::Blocked { reason: BlockReason::TokenRejected, .. }) => ParkReason::TokenRejected,
-            Some(KeyState::Blocked { reason: BlockReason::TokenLost, .. }) => ParkReason::TokenLost,
-            _ if self.pool.status() != PoolStatus::Running => ParkReason::IpRegistrationNeeded,
-            _ => ParkReason::Idle,
-        }
-    }
 }
+

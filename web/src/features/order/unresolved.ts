@@ -39,7 +39,7 @@ export interface UnresolvedState {
   applyLedger(snapshot: OrderLedgerSnapshot, nowMs?: number): boolean;
   view(key: string, view: EngineView): void;
   setEngineUp(up: boolean): void;
-  close(key: string, result: OrderAuditResult): void;
+  close(key: string, result: OrderAuditResult, nowMs?: number): void;
   forget(keys: readonly string[]): void;
   tick(nowMs: number): void;
   dismiss(key: string): void;
@@ -51,14 +51,25 @@ const MAX_KNOWN_RESULTS = 2_000;
 
 export const RECHECK_MS = 600_000;
 
-const knownResults = new Map<string, { readonly view: ClosedView; readonly atMs: number }>();
+interface KnownResult {
+  readonly view: ClosedView;
+  readonly atMs: number;
+  readonly replaceable: boolean;
+  readonly shown: boolean;
+}
+
+const knownResults = new Map<string, KnownResult>();
 const expiries = new Map<string, ReturnType<typeof setTimeout>>();
 
 const numberedView = (view: ClosedView): boolean => view.kind === "placed" && view.orderNo !== null;
 
-const remember = (key: string, view: ClosedView): void => {
+const sameView = (held: ClosedView, next: ClosedView): boolean => held.kind === next.kind && (held.kind !== "placed" || next.kind !== "placed" || held.orderNo === next.orderNo);
+
+const serverMayReplace = (result: OrderAuditResult): boolean => result.result === "resolved" && result.orderNo === undefined;
+
+const remember = (key: string, known: KnownResult): void => {
   knownResults.delete(key);
-  knownResults.set(key, { view, atMs: Date.now() });
+  knownResults.set(key, known);
   if (knownResults.size > MAX_KNOWN_RESULTS) {
     const oldest = knownResults.keys().next().value;
     if (oldest !== undefined) knownResults.delete(oldest);
@@ -118,19 +129,23 @@ export const useUnresolvedStore = create<UnresolvedState>((set, get) => {
     setEngineUp: (up) => {
       if (get().engineUp !== up) set(up ? { engineUp: true } : { engineUp: false, views: {} });
     },
-    close: (key, result) => {
+    close: (key, result, nowMs = Date.now()) => {
       const state = get();
       const row = state.gone[key] ?? state.ledger?.open.find((open) => open.idempotencyKey === key) ?? state.closed[key]?.row;
       const view = closedViewOf(result, row?.origin ?? null);
       if (view === null) return;
-      const known = knownResults.get(key)?.view;
-      if (known !== undefined && numberedView(known) && !numberedView(view)) {
+      const held = knownResults.get(key);
+      if (held !== undefined && numberedView(held.view) && !numberedView(view)) {
         set({ gone: omit(state.gone, [key]) });
         return;
       }
-      remember(key, view);
+      const repeated = held !== undefined && sameView(held.view, view);
+      const shown = repeated && held.shown;
+      const known = { view, atMs: repeated ? held.atMs : nowMs, replaceable: serverMayReplace(result), shown: shown || row?.command.type === "place" };
+      if (repeated) knownResults.set(key, known);
+      else remember(key, known);
       set({ gone: omit(state.gone, [key]) });
-      if (row === undefined || row.command.type !== "place") return;
+      if (row === undefined || row.command.type !== "place" || shown) return;
       const by = result.result === "resolved" ? result.by : null;
       set((current) => ({ closed: { ...current.closed, [key]: { row, view, by } } }));
       const previous = expiries.get(key);
@@ -155,7 +170,7 @@ export const settledKey = (state: Pick<UnresolvedState, "closed">, key: string):
 
 export const recheckedKeys = (nowMs: number, max: number): string[] => {
   const keys: string[] = [];
-  for (const [key, known] of knownResults) if (!numberedView(known.view) && known.atMs >= nowMs - RECHECK_MS) keys.push(key);
+  for (const [key, known] of knownResults) if (known.replaceable && known.atMs >= nowMs - RECHECK_MS) keys.push(key);
   return keys.slice(-max);
 };
 
@@ -192,7 +207,6 @@ export interface OrderFence {
 export interface OrderFenceDeps {
   readonly engineRoute: OrderFence["engineRoute"];
   readonly ask?: (key: string) => void;
-  readonly heard?: (version: number) => void;
   readonly apply?: (ledger: OrderLedgerSnapshot) => void;
   readonly now?: () => number;
 }
@@ -209,13 +223,13 @@ export function createOrderFence(deps: OrderFenceDeps): OrderFence {
     settled: (key, result, ledger) => {
       const store = useUnresolvedStore.getState();
       if (result !== null) {
-        store.close(key, result);
+        store.close(key, result, deps.now?.());
         const known = closedResultOf(key);
         if (known !== undefined && !numberedView(known)) deps.ask?.(key);
       }
       if (ledger === null) return;
       if (deps.apply !== undefined) deps.apply(ledger);
-      else if (store.applyLedger(ledger)) deps.heard?.(ledger.version);
+      else store.applyLedger(ledger);
     },
   };
 }

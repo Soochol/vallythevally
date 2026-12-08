@@ -1,5 +1,8 @@
 import { ORDER_NO_MAX_LENGTH } from "../../api/generated/orderNoLimit";
 import { FORBIDDEN_PUBLIC_COPY } from "../../lib/publicCopy";
+import { ORDER_UNSENT_TEXT } from "../../vault/engine/orderView";
+
+export { ORDER_UNSENT_TEXT };
 
 export const UNRESOLVED_BAND_TEXT = "결과를 확인하는 주문이 있어 새 주문을 잠시 막았습니다. 취소는 할 수 있습니다";
 export const UNRESOLVED_CHECKING_TEXT = "결과 확인 중";
@@ -20,7 +23,6 @@ export const UNRESOLVED_FAILED_TEXT = "확정을 기록하지 못했습니다. �
 export const UNRESOLVED_ACKNOWLEDGED_TEXT = "확인함";
 export const UNRESOLVED_PLACED_TEXT = "주문됨";
 export const UNRESOLVED_RECORDING_TEXT = "주문은 접수되었습니다. 기록을 마치는 중이라 새 주문은 잠시 뒤에 보낼 수 있습니다.";
-export const ORDER_UNSENT_TEXT = "주문을 보내지 않았습니다. 연결 상태를 확인한 뒤 다시 시도해 주세요.";
 export const UNRESOLVED_DISMISS = "닫기";
 export const UNRESOLVED_ABSENT_ARM_MS = 2_000;
 export const UNRESOLVED_FORBIDDEN_WORDS = FORBIDDEN_PUBLIC_COPY;

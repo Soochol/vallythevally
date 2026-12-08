@@ -19,6 +19,36 @@ export const useServerModeStore = create<ServerModeStore>()(() => ({
   marketClosedToday: null,
 }));
 
+export interface ServerCalendarState {
+  closedDays: readonly string[];
+  openOverrides: readonly string[];
+}
+
+export const useServerCalendarStore = create<ServerCalendarState>()(() => ({
+  closedDays: [],
+  openOverrides: [],
+}));
+
+const DATE_LIST_ITEM = /^\d{8}$/;
+
+function validDateList(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  return value.filter((item): item is string => typeof item === "string" && DATE_LIST_ITEM.test(item));
+}
+
+export function extractServerCalendar(body: unknown): ServerCalendarState | null {
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return null;
+  const candidate = body as Partial<Record<keyof ServerMode, unknown>>;
+  if (candidate.mode !== "public" && candidate.mode !== "local") return null;
+  const closedDays = validDateList(candidate.closedDays);
+  const openOverrides = validDateList(candidate.openOverrides);
+  if (closedDays === undefined && openOverrides === undefined) return null;
+  return {
+    closedDays: closedDays ?? [],
+    openOverrides: openOverrides ?? [],
+  };
+}
+
 export const isPublicMode = (): boolean => useServerModeStore.getState().kind === "public";
 
 export const usePublicMode = (): boolean => useServerModeStore((s) => s.kind === "public");

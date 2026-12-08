@@ -1,14 +1,20 @@
 import type { ApiErrorCode } from "../api/generated/ApiErrorCode";
+import type { ApiErrorReason } from "../api/generated/ApiErrorReason";
 import type { DocumentConflict } from "../api/generated/contract/DocumentConflict";
 import type { DocumentDelete } from "../api/generated/contract/DocumentDelete";
 import type { DocumentKind } from "../api/generated/contract/DocumentKind";
 import type { DocumentWrite } from "../api/generated/contract/DocumentWrite";
 import type { DrawingOp } from "../api/generated/contract/DrawingOp";
 import type { DrawingPatch } from "../api/generated/contract/DrawingPatch";
+import type { JournalEntry } from "../api/generated/contract/JournalEntry";
 import type { StoredDocument } from "../api/generated/contract/StoredDocument";
+import type { EntryContext } from "../api/generated/EntryContext";
+import type { EntryContexts } from "../api/generated/EntryContexts";
 import type { SimilarPatternInput } from "../api/generated/SimilarPatternInput";
 import type { SimilarPatternSummary } from "../api/generated/SimilarPatternSummary";
+import { RATE_LIMITED_TEXT } from "../features/account/loginFailure";
 import { DEFAULT_WATCH_PACK } from "../features/watch/packs";
+import { opaqueAccountRef } from "../journal/opaqueAccount";
 import { FIRST_WATCH_GROUP_ID, FIRST_WATCHLIST_ID } from "../lib/watchlist";
 
 export type Transport = (path: string, init: RequestInit) => Promise<Response>;
@@ -18,12 +24,14 @@ export interface SendOptions {
   keepalive?: boolean;
 }
 
-const DOCUMENTS_PATH = "/v1/documents";
-const SINGLETON_ID = "main";
+export const DOCUMENTS_PATH = "/v1/documents";
+export const SINGLETON_ID = "main";
 const WATCHLISTS_VERSION_HEADER = { "x-vally-watchlists-version": "2" };
 const NO_SUCH_LAYOUT = "없는 레이아웃입니다";
 const NO_SUCH_STRATEGY = "전략이 없습니다";
 const SIMILAR_PATTERNS_PATH = "/api/setup/similar-patterns";
+const EXECUTION_CONTEXT_PATH = "/api/trading/executions/context";
+const ISO_DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const noSuchPattern = (id: string) => `유사 패턴이 없습니다: ${id}`;
 
 interface Singleton {
@@ -70,6 +78,7 @@ interface Failure {
   code: string;
   message: string;
   body: unknown;
+  retryAt: number | null;
 }
 
 interface DrawingSnapshot {
@@ -86,14 +95,22 @@ type Removal = "removed" | "absent" | "conflict";
 
 type Route = (init: RequestInit) => Promise<Response>;
 
-const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
-const revisionOf = (value: unknown): number => (isRecord(value) && typeof value.revision === "number" ? value.revision : Number.NEGATIVE_INFINITY);
+export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export const revisionOf = (value: unknown): number => (isRecord(value) && typeof value.revision === "number" ? value.revision : Number.NEGATIVE_INFINITY);
 const secondsOf = (document: StoredDocument): number => Math.floor(document.updatedAtMs / 1000);
-const documentPath = (kind: DocumentKind, id: string) => `${DOCUMENTS_PATH}/${kind}/${encodeURIComponent(id)}`;
+export const documentPath = (kind: DocumentKind, id: string) => `${DOCUMENTS_PATH}/${kind}/${encodeURIComponent(id)}`;
 const cacheKey = (kind: DocumentKind, id: string) => `${kind}/${id}`;
 
-function legacyFailure(status: number, code: ApiErrorCode, message: string): Response {
-  return Response.json({ error: { code, message, reason: null, retryAt: null, manualActionRequired: false } }, { status });
+function legacyFailure(
+  status: number,
+  code: ApiErrorCode,
+  message: string,
+  extra: { reason?: ApiErrorReason | null; retryAt?: number | null } = {},
+): Response {
+  return Response.json(
+    { error: { code, message, reason: extra.reason ?? null, retryAt: extra.retryAt ?? null, manualActionRequired: false } },
+    { status },
+  );
 }
 
 const staleRevision = (stored: number) => legacyFailure(409, "stale_revision", `더 새 편집(revision ${stored})이 이미 저장돼 있습니다`);
@@ -104,21 +121,40 @@ class Refusal extends Error {
   }
 }
 
-async function readFailure(res: Response): Promise<Failure> {
-  const body: unknown = await res.json().catch(() => null);
-  const code = isRecord(body) && typeof body.code === "string" ? body.code : "internal";
-  const message = isRecord(body) && typeof body.message === "string" ? body.message : `서버 응답을 읽지 못했습니다 (HTTP ${res.status})`;
-  return { status: res.status, code, message, body };
+function parseRetryAfter(headers: Headers): number | null {
+  const raw = headers.get("Retry-After")?.trim();
+  if (!raw || !/^\d+$/.test(raw)) return null;
+  const waitSeconds = Number.parseInt(raw, 10);
+  if (!Number.isFinite(waitSeconds) || waitSeconds <= 0) return null;
+  const dateHeader = headers.get("Date");
+  const parsedDate = dateHeader ? Date.parse(dateHeader) : Number.NaN;
+  const baseSeconds = Number.isFinite(parsedDate) ? Math.floor(parsedDate / 1000) : Math.floor(Date.now() / 1000);
+  return baseSeconds + waitSeconds;
 }
 
-const refusalOf = (failure: Failure) => new Refusal(legacyFailure(failure.status, LEGACY_CODES[failure.code] ?? "internal", failure.message));
+async function readFailure(res: Response): Promise<Failure> {
+  const body: unknown = await res.json().catch(() => null);
+  const code = isRecord(body) && typeof body.code === "string" ? body.code : res.status === 429 ? "rate_limited" : "internal";
+  const rawMessage = isRecord(body) && typeof body.message === "string" && body.message.trim() !== "" ? body.message : null;
+  const message = rawMessage ?? (res.status === 429 ? RATE_LIMITED_TEXT : `서버 응답을 읽지 못했습니다 (HTTP ${res.status})`);
+  const retryAt = res.status === 429 ? parseRetryAfter(res.headers) : null;
+  return { status: res.status, code, message, body, retryAt };
+}
+
+const refusalOf = (failure: Failure) =>
+  new Refusal(
+    legacyFailure(failure.status, LEGACY_CODES[failure.code] ?? "internal", failure.message, {
+      reason: failure.status === 429 || failure.code === "rate_limited" ? "rate_limited" : null,
+      retryAt: failure.retryAt,
+    }),
+  );
 
 function latestOf(failure: Failure): StoredDocument | null {
   const conflict = failure.body as Partial<DocumentConflict> | null;
   return conflict?.latest ?? null;
 }
 
-function itemsOf(document: StoredDocument | null): Record<string, unknown> {
+export function itemsOf(document: StoredDocument | null): Record<string, unknown> {
   if (document === null || document.deleted || !isRecord(document.body) || !isRecord(document.body.items)) return {};
   return document.body.items;
 }
@@ -188,6 +224,9 @@ export class DocumentAdapter {
     if (drawingId !== null) {
       if (method === "PUT") return (init) => this.putDrawing(drawingId, init);
       if (method === "DELETE") return (init) => this.deleteDrawing(drawingId, init);
+    }
+    if (url.pathname === EXECUTION_CONTEXT_PATH && method === "GET") {
+      return (init) => this.getExecutionContexts(url.searchParams, init);
     }
     return null;
   }
@@ -463,7 +502,7 @@ export class DocumentAdapter {
     const symbol = typeof body.symbol === "string" ? body.symbol : "";
     const seenBefore = this.drawingSymbols.has(id);
     const stale = (snapshot: DrawingSnapshot) => {
-      if (!(id in snapshot.items)) return seenBefore && snapshot.updatedAtMs >= revisionOf(body) ? staleRevision(snapshot.updatedAtMs) : null;
+      if (!Object.hasOwn(snapshot.items, id)) return seenBefore && snapshot.updatedAtMs >= revisionOf(body) ? staleRevision(snapshot.updatedAtMs) : null;
       const stored = revisionOf(snapshot.items[id]);
       return stored >= revisionOf(body) ? staleRevision(stored) : null;
     };
@@ -488,12 +527,153 @@ export class DocumentAdapter {
   private async deleteDrawing(id: string, init: RequestInit): Promise<Response> {
     const symbol = await this.symbolOfDrawing(id, init);
     if (symbol === undefined) return this.noContent();
-    const absent = (snapshot: DrawingSnapshot) => (id in snapshot.items ? null : this.noContent());
+    const absent = (snapshot: DrawingSnapshot) => (Object.hasOwn(snapshot.items, id) ? null : this.noContent());
     const result = await this.patchDrawings(symbol, { op: "remove", itemId: id }, init, absent);
     if (result instanceof Response) return result;
     this.drawingSymbols.delete(id);
     return this.noContent();
   }
+
+  private async getExecutionContexts(params: URLSearchParams, options: SendOptions): Promise<Response> {
+    const from = params.get("from") ?? "";
+    const to = params.get("to") ?? "";
+    const account = params.get("account") ?? "";
+    if (!ISO_DAY_PATTERN.test(from) || !ISO_DAY_PATTERN.test(to) || from > to) {
+      return legacyFailure(400, "bad_request", "조회 기간(from, to)이 올바르지 않습니다");
+    }
+    const months = monthsInRange(from, to);
+    const opaqueAccount = account !== "" ? await opaqueAccountRef(account) : null;
+    const items: EntryContext[] = [];
+    for (const month of months) {
+      const document = await this.readDocument("journal", month, options);
+      if (document === null || !isRecord(document.body) || !Array.isArray(document.body.entries)) continue;
+      for (const raw of document.body.entries) {
+        if (!isJournalEntryRecord(raw)) continue;
+        if (raw.day < from || raw.day > to) continue;
+        if (account !== "" && raw.accountRef !== account && raw.accountRef !== opaqueAccount) continue;
+        items.push(journalEntryToContext(raw));
+      }
+    }
+    items.sort((a, b) => a.day.localeCompare(b.day) || a.orderNo.localeCompare(b.orderNo));
+    const response: EntryContexts = { accountRef: account, from, to, items, pendingDays: 0 };
+    return this.ok(response);
+  }
+}
+
+export function monthsInRange(from: string, to: string): string[] {
+  if (!ISO_DAY_PATTERN.test(from) || !ISO_DAY_PATTERN.test(to) || from > to) return [];
+  let year = Number(from.slice(0, 4));
+  let month = Number(from.slice(5, 7));
+  const endYear = Number(to.slice(0, 4));
+  const endMonth = Number(to.slice(5, 7));
+  const out: string[] = [];
+  while (year < endYear || (year === endYear && month <= endMonth)) {
+    out.push(`${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`);
+    month += 1;
+    if (month > 12) {
+      month = 1;
+      year += 1;
+    }
+  }
+  return out;
+}
+
+function isJournalEntryRecord(value: unknown): value is JournalEntry {
+  return (
+    isRecord(value) &&
+    typeof value.accountRef === "string" &&
+    typeof value.day === "string" &&
+    typeof value.orderNo === "string"
+  );
+}
+
+export function journalEntryToContext(entry: JournalEntry): EntryContext {
+  const pending = "pending" as const;
+  return {
+    day: entry.day,
+    orderNo: entry.orderNo,
+    code: entry.code ?? "",
+    name: "",
+    time: "",
+    price: 0,
+    daily: {
+      state: pending,
+      dayOpen: null,
+      prevOpen: null,
+      prevClose: null,
+      recentCloses: [],
+      ma5: null,
+      ma20: null,
+      ma60: null,
+      ma120: null,
+      prevMa20: null,
+      prevMa60: null,
+      prevMa120: null,
+      vah: null,
+      poc: null,
+      val: null,
+      high52w: null,
+      low52w: null,
+      high60d: null,
+      low60d: null,
+      low5d: null,
+    },
+    size: {
+      state: pending,
+      marketCapWon: null,
+      capBasis: "current_shares",
+      avgValueWon20d: null,
+      market: null,
+    },
+    volume: {
+      state: pending,
+      prevVolume: null,
+      avgVolume20d: null,
+      intradayState: pending,
+      source: null,
+      volumeToEntry: null,
+      prevVolumeToSameTime: null,
+      rankState: pending,
+      valueRankToEntry: null,
+      rankedStocks: null,
+    },
+    market: {
+      state: pending,
+      indexCode: null,
+      indexPrevClose: null,
+      indexMa20: null,
+      indexMa5: null,
+      indexMa5Prev: null,
+      intradayState: pending,
+      source: null,
+      indexChangePctAtEntry: null,
+    },
+    intraday: {
+      state: pending,
+      source: null,
+      highToEntry: null,
+      lowToEntry: null,
+      vwapToEntry: null,
+      valueWonToEntry: null,
+    },
+    flow: {
+      state: pending,
+      source: null,
+      programNetWonToEntry: null,
+      programNetWonLast10m: null,
+      programNetWonPrev30m: null,
+      programNetWonDay: null,
+      valueWonDay: null,
+    },
+    book: {
+      state: pending,
+      askTotal: null,
+      bidTotal: null,
+      asks: [],
+      bids: [],
+      snapshotAgeMs: null,
+    },
+  };
 }
 
 function idAfter(pathname: string, prefix: string): string | null {

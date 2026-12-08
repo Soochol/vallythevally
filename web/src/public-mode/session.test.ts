@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import { ApiRequestError } from "../api/http";
-import { loginStartPath, parseSessionView, readSession, SESSION_PATH, statusOfSession, useSessionCapabilitiesStore, useSessionProfileStore } from "./session";
+import { useAccountStore } from "../stores/account";
+import { useServerModeStore } from "./serverMode";
+import { isOperator, loginStartPath, parseRoles, parseSessionView, readSession, SESSION_PATH, statusOfSession, useSessionCapabilitiesStore, useSessionProfileStore } from "./session";
 
 const reply = (status: number, body: unknown = null) => (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch;
 
 beforeEach(() => {
-  useSessionCapabilitiesStore.setState({ catalogEditor: false, accountId: null });
+  useServerModeStore.setState({ kind: "local", marketClosedToday: null });
+  useAccountStore.setState({ status: null });
+  useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
   useSessionProfileStore.setState({ nickname: null, email: null });
 });
 
@@ -35,6 +39,18 @@ describe("로그인 상태 읽기", () => {
     await expect(readSession(reply(200, { provider: "x" }))).rejects.toBeInstanceOf(ApiRequestError);
   });
 
+  test("429 응답은 rate_limited 사유와 중립 문구로 던진다", async () => {
+    await expect(readSession(reply(429, { code: "rate_limited", message: "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요." }))).rejects.toMatchObject({
+      reason: "rate_limited",
+      serverCode: "rate_limited",
+      message: "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.",
+    });
+    await expect(readSession((async () => new Response("busy", { status: 429 })) as unknown as typeof fetch)).rejects.toMatchObject({
+      reason: "rate_limited",
+      message: "요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.",
+    });
+  });
+
   test("세션 경로를 GET으로 부른다", async () => {
     const calls: Array<[RequestInfo | URL, RequestInit | undefined]> = [];
     await readSession((async (input: RequestInfo | URL, init?: RequestInit) => { calls.push([input, init]); return new Response("{}", { status: 401 }); }) as typeof fetch);
@@ -53,16 +69,62 @@ describe("catalogEditor 세션 권한 반영", () => {
     expect(parseSessionView({ provider: "google", createdAt: 5, account: "acct-user" })?.catalogEditor).toBe(false);
 
     await readSession(reply(200, { provider: "google", createdAt: 5, account: "acct-op", catalogEditor: true }));
-    expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: true, accountId: "acct-op" });
+    expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: true, roles: [], accountId: "acct-op" });
 
     await readSession(reply(200, { provider: "google", createdAt: 6, account: "acct-user", catalogEditor: false }));
-    expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: false, accountId: "acct-user" });
+    expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: false, roles: [], accountId: "acct-user" });
   });
 
-  test("401 응답은 저장된 catalogEditor 권한을 초기화한다", async () => {
-    useSessionCapabilitiesStore.setState({ catalogEditor: true, accountId: "acct-op" });
+  test("401 응답은 저장된 catalogEditor 권한과 역할을 초기화한다", async () => {
+    useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator", "catalog_editor"], accountId: "acct-op" });
     expect(await readSession(reply(401, { code: "unauthorized" }))).toEqual({ state: "signed_out" });
-    expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: false, accountId: null });
+    expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: false, roles: [], accountId: null });
+  });
+});
+
+describe("roles 파싱과 운영자 판정", () => {
+  test("아는 역할만 남기고 모르는 문자열·비문자열·중복은 무시한다", () => {
+    expect(parseRoles(["operator", "catalog_editor", "unknown", 123, null, "operator"])).toEqual(["operator", "catalog_editor"]);
+    expect(parseRoles(undefined)).toEqual([]);
+    expect(parseRoles("operator")).toEqual([]);
+    expect(parseRoles(null)).toEqual([]);
+    expect(parseSessionView({ provider: "google", createdAt: 5, account: "acct-op", roles: ["operator", "admin", 7] })?.roles).toEqual(["operator"]);
+  });
+
+  test("readSession이 역할을 저장하고 401에 비운다", async () => {
+    await readSession(reply(200, { provider: "google", createdAt: 5, account: "acct-op", catalogEditor: true, roles: ["operator", "catalog_editor", "future_role"] }));
+    expect(useSessionCapabilitiesStore.getState()).toEqual({ catalogEditor: true, roles: ["operator", "catalog_editor"], accountId: "acct-op" });
+
+    await readSession(reply(401, { code: "unauthorized" }));
+    expect(useSessionCapabilitiesStore.getState().roles).toEqual([]);
+  });
+
+  test("isOperator는 공개 모드·로그인·계정 일치·operator 역할이 모두 맞을 때만 참이다", () => {
+    const signedIn = {
+      state: "signed_in" as const,
+      provider: "google" as const,
+      accountId: "acct-op",
+      signedInAt: 5,
+      sync: { state: "running" as const, lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    };
+
+    useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator", "catalog_editor"], accountId: "acct-op" });
+    useAccountStore.setState({ status: signedIn });
+
+    expect(isOperator()).toBe(false);
+
+    useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+    expect(isOperator()).toBe(true);
+
+    useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["catalog_editor"], accountId: "acct-op" });
+    expect(isOperator()).toBe(false);
+
+    useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator"], accountId: "acct-other" });
+    expect(isOperator()).toBe(false);
+
+    useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator"], accountId: "acct-op" });
+    useAccountStore.setState({ status: { state: "signed_out" } });
+    expect(isOperator()).toBe(false);
   });
 });
 

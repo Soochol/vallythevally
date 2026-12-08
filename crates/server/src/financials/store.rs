@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::time::Duration;
 
 use sqlx::{Row, SqlitePool, sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions}};
 
@@ -43,7 +44,13 @@ impl Store {
     }
 
     pub async fn open_for_collection(path: &Path) -> Result<Self, Failure> {
-        Self::open_with(SqliteConnectOptions::new().filename(path).create_if_missing(true).journal_mode(SqliteJournalMode::Wal)).await
+        Self::open_with(
+            SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Wal)
+                .busy_timeout(Duration::from_secs(5)),
+        ).await
     }
 
     pub async fn open_read_only(path: &Path) -> Result<Option<Self>, Failure> {
@@ -63,6 +70,7 @@ impl Store {
             tokio::fs::create_dir_all(parent).await.map_err(|_| Failure::Storage)?;
         }
         let pool = SqlitePoolOptions::new().max_connections(1).connect_with(options).await.map_err(|_| Failure::Storage)?;
+        let mut tx = pool.begin().await.map_err(|_| Failure::Storage)?;
         for query in [
             "CREATE TABLE IF NOT EXISTS securities (stock_code TEXT PRIMARY KEY, body TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS companies (corp_code TEXT PRIMARY KEY, body TEXT NOT NULL)",
@@ -75,8 +83,9 @@ impl Store {
             "CREATE TABLE IF NOT EXISTS financial_update (id INTEGER PRIMARY KEY CHECK(id = 1), body TEXT NOT NULL)",
             "CREATE TABLE IF NOT EXISTS financial_stop (id INTEGER PRIMARY KEY CHECK(id = 1), body TEXT NOT NULL)",
         ] {
-            sqlx::query(query).execute(&pool).await.map_err(|_| Failure::Storage)?;
+            sqlx::query(query).execute(&mut *tx).await.map_err(|_| Failure::Storage)?;
         }
+        tx.commit().await.map_err(|_| Failure::Storage)?;
         Ok(Self(pool))
     }
 
@@ -289,5 +298,41 @@ impl Store {
         list.push_unseparated(")");
         let row = query.build().fetch_one(&self.0).await.map_err(|_| Failure::Storage)?;
         Ok(row.get::<i64, _>(0) == corps.len() as i64)
+    }
+}
+
+pub mod testing {
+    use std::path::Path;
+    use std::time::Duration;
+
+    use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqliteSynchronous};
+
+    use super::Store;
+    use crate::financials::model::Failure;
+
+    pub async fn open_without_fsync(path: &Path) -> Result<Store, Failure> {
+        Store::open_with(
+            SqliteConnectOptions::new()
+                .filename(path)
+                .create_if_missing(true)
+                .journal_mode(SqliteJournalMode::Wal)
+                .synchronous(SqliteSynchronous::Off)
+                .busy_timeout(Duration::from_secs(5)),
+        ).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn collection_store_uses_wal_and_full_synchronous_mode() {
+        let dir = tempfile::tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
+        let store = Store::open_for_collection(&dir.path().join("f.db")).await.unwrap();
+        let mode: String = sqlx::query_scalar("PRAGMA journal_mode").fetch_one(&store.0).await.unwrap();
+        let sync: i64 = sqlx::query_scalar("PRAGMA synchronous").fetch_one(&store.0).await.unwrap();
+        assert_eq!(mode.to_ascii_lowercase(), "wal");
+        assert_eq!(sync, 2);
     }
 }

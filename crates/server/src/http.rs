@@ -73,14 +73,20 @@ pub struct AppState {
 pub(crate) struct Shutdown {
     signal: tokio::sync::watch::Sender<bool>,
     active_ws: tokio::sync::watch::Sender<usize>,
+    ws_seams: crate::ws::WsSeams,
     tasks: std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>,
 }
 
 impl Shutdown {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn with_ws(ws_seams: crate::ws::WsSeams) -> Self {
         let (signal, _) = tokio::sync::watch::channel(false);
         let (active_ws, _) = tokio::sync::watch::channel(0);
-        Self { signal, active_ws, tasks: std::sync::Mutex::new(Vec::new()) }
+        Self {
+            signal,
+            active_ws,
+            ws_seams,
+            tasks: std::sync::Mutex::new(Vec::new()),
+        }
     }
 }
 
@@ -101,6 +107,14 @@ impl AppState {
 
     pub fn begin_shutdown(&self) {
         self.shutdown.signal.send_replace(true);
+    }
+
+    pub(crate) fn ws_peer_close_timeout(&self) -> Duration {
+        self.shutdown.ws_seams.peer_close_timeout
+    }
+
+    pub(crate) fn ws_write_hook(&self) -> Option<crate::ws::testing::WsWriteHook> {
+        self.shutdown.ws_seams.write_hook.clone()
     }
 
     pub(crate) fn track_ws(&self) -> WsConnectionGuard {
@@ -311,6 +325,7 @@ pub fn status_of(code: api::ApiErrorCode) -> StatusCode {
         Conflict | StaleRevision | ScreenerNotReady => StatusCode::CONFLICT,
         PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
+        RateLimited => StatusCode::TOO_MANY_REQUESTS,
         Internal => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
@@ -349,6 +364,10 @@ impl ApiFailure {
             manual_action_required: false,
             link_closure: api::LinkClosure::NotClosed,
         })
+    }
+
+    pub fn into_status_and_body(self) -> (StatusCode, api::ApiErrorBody) {
+        (status_of(self.code), self.into_body())
     }
 
     pub(crate) fn into_body(self) -> api::ApiErrorBody {
@@ -554,7 +573,13 @@ pub fn parse_symbol(code: &str) -> Result<Symbol, ApiFailure> {
 }
 
 pub fn symbol_in(dir: &crate::symbols::Directory, symbol: Symbol, code: &str) -> Result<api::SymbolInfo, ApiFailure> {
-    dir.get(symbol).map(api::SymbolInfo::from).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")))
+    let mut info = dir.get(symbol).map(api::SymbolInfo::from).ok_or_else(|| ApiFailure::new(api::ApiErrorCode::UnknownSymbol, format!("없는 종목입니다: {code}")))?;
+    if let Symbol::Stock(stock) = symbol
+        && dir.screener_listing().iter().any(|item| item.code == stock && item.excludable_as.contains(&api::ExcludeKind::TradingHalted))
+    {
+        info.trading_halted = Some(true);
+    }
+    Ok(info)
 }
 
 pub(crate) async fn search(State(st): State<Arc<AppState>>, Query(q): Query<HashMap<String, String>>) -> Result<Json<Vec<api::SymbolInfo>>, ApiFailure> {

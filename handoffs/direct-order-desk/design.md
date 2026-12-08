@@ -22,7 +22,7 @@
 ### 1.1 규칙
 
 - R1. 주문이 열려 있는지는 서버 주문 장부(`order_intents` 행의 `result IS NULL`)만 말한다.
-- R2. 서버는 계정마다 장부 버전(`order_version`, 단조 증가)을 두고, 장부를 바꾸는 모든 트랜잭션에서 1 올린다. 장부를 읽거나 바꾼 응답은 `{version, open}` 스냅샷을 싣는다.
+- R2. 서버는 계정마다 장부 버전(`order_version`, 단조 증가)을 두고, 장부를 바꾸는 모든 트랜잭션에서 1 올린다. 장부를 읽거나 바꾼 응답은 `{version, open, claimed}` 스냅샷을 싣는다.
 - R3. 탭과 워커는 스냅샷을 **통째로 갈아 끼운다**. 조건은 `받은 version >= 쥔 version` 하나다. 합치기·키별 기억·"확정한 키" 집합이 없다. 늦게 도착한 옛 응답은 버전이 낮아 버려진다.
 - R4. 결과를 서버에 보내는 주체는 결과 종류마다 하나다. 엔진이 안 사실(접수·거절·결과 모름·조회 확정)은 워커가, 사용자의 확정(주문됨·주문 안 됨·확인했어요)은 탭이 `POST /v1/orders/result`로 보낸다. 사용자 확정은 워커와 엔진을 거치지 않는다.
 - R5. 서로 다른 결과가 엇갈리면 서버가 정한다(§3.2). 탭·워커는 응답에 실린 "서버가 채택한 결과"만 화면에 쓴다.
@@ -60,9 +60,9 @@ API(추가만, 기존 응답은 그대로라 데스크톱 앱과 호환):
 
 | 경로 | 응답 |
 | --- | --- |
-| `GET /v1/orders/ledger?results=k1,k2`(키 32개까지, 넘으면 클라이언트가 나눠 묻는다) | `{version, open:[{origin, idempotencyKey, command, atMs}], claimed:[orderNo], results:[{idempotencyKey, result}]}`. `results`는 물은 키 가운데 닫힌 것의 결과다 |
-| `POST /v1/orders/intent?ledger=1` | `200 {state, ledger:{version, open}, result?}`, 409 본문에도 `ledger` |
-| `POST /v1/orders/result?ledger=1` | `200 {result, ledger:{version, open}}`(result는 서버가 채택한 결과), `409 result_conflict` 본문에도 `result`·`ledger` |
+| `GET /v1/orders/ledger?results=k1,k2`(키 32개까지, 넘으면 클라이언트가 나눠 묻는다) | `{version, open:[{origin, idempotencyKey, command, atMs, sendStarted}], claimed:[orderNo], results:[{idempotencyKey, result}]}`. `results`는 물은 키 가운데 닫힌 것의 결과다 |
+| `POST /v1/orders/intent?ledger=1` | `200 {state, ledger:{version, open, claimed}, result?}`, 409 본문에도 `ledger` |
+| `POST /v1/orders/result?ledger=1` | `200 {result, ledger:{version, open, claimed}}`(result는 서버가 채택한 결과), `409 result_conflict` 본문에도 `result`·`ledger` |
 | `GET /v1/orders/unresolved` | 모양 그대로. 감사 사슬 훑기 대신 같은 표 조회로 만든다(서버 안의 두 번째 유도를 없앰, F41) |
 | `POST /v1/key-owners/beat` | 응답에 `orderVersion` 추가(§6.3) |
 
@@ -77,8 +77,9 @@ IndexedDB 주문 저널(`claimed/permitted/sent/settled/reported`)과 보관 서
 
 | 워커가 죽는 시점 | 서버 상태 | 복구 |
 | --- | --- | --- |
-| 의도 기록 뒤, 전송 전 | 행 열림 | 다음 워커가 스냅샷으로 엔진에 되살림 → 미체결·당일 체결 조회 → 없음 → `Resolved{주문번호 없음, by: probe}` |
-| 전송 뒤, 답 전 | 행 열림 | 같은 조회로 주문번호를 찾아 `Resolved{orderNo, by: probe}` 또는 수동 |
+| 의도 기록 뒤, 보냄 시작 표시 전 | 행 열림, 표시 없음 | 다음 워커가 스냅샷으로 엔진에 되살리되 조회하지 않고 수동 확인으로 둠(Q251) |
+| 표시 뒤, 전송 전 | 행 열림, 표시 있음 | 미체결·당일 체결 조회 → 없음 → `Resolved{주문번호 없음, by: probe}` |
+| 전송 뒤, 답 전 | 행 열림, 표시 있음 | 같은 조회로 주문번호를 찾아 `Resolved{orderNo, by: probe}` 또는 수동 |
 | 답 뒤, 결과 보고 전 | 행 열림 | 위와 같음. 감사에는 `by: probe`로 남는다 |
 | 정정·취소 | 울타리에 들지 않음 | 행은 24시간 뒤 사라짐. 미체결은 화면이 다시 읽는다(지금과 같음) |
 
@@ -187,7 +188,7 @@ IndexedDB 주문 저널(`claimed/permitted/sent/settled/reported`)과 보관 서
 | 전송 직전 `journal.put(sent)` 대기 제거(IndexedDB 쓰기 1회) | 감소 |
 | `journal.put(claimed)` 제거(의도와 병렬이었음) | 대기 영향 없음, 디스크 쓰기 감소 |
 | 의도 트랜잭션에 `UPDATE accounts SET order_version` 1문(이미 잠근 행) | 서버 수백 µs 이내 예상 |
-| 의도 응답 본문 `{version, open}`(행 0~1개) | 수백 바이트 |
+| 의도 응답 본문 `{version, open, claimed}`(행 0~1개) | 수백 바이트 |
 | 스냅샷 적용·엔진 동기화(동기, 보통 빈 집합) | µs |
 | 보냄 시작 표시 왕복 1회(Q251, 서명 없음, 계정 행 잠금 안의 UPDATE 1문, 본문 없는 204) | 증가. `tMarkStart→tMarkEnd`로 따로 잰다 |
 
@@ -195,7 +196,7 @@ IndexedDB 주문 저널(`claimed/permitted/sent/settled/reported`)과 보관 서
 
 ### 6.2 평상시 요청 수
 
-주문 한 건의 서버 호출은 지금과 같이 2번(의도·결과)이다. 미해결이 없을 때 주기적 읽기는 0이다.
+`Place` 한 건의 서버 호출은 3번(의도·보냄 시작 표시·결과), 정정·취소는 2번(의도·결과)이다. 미해결이 없을 때 주기적 읽기는 0이다.
 
 ### 6.3 폴링도 새 구독도 아닌 편승 (Q5)
 
@@ -219,7 +220,7 @@ IndexedDB 주문 저널(`claimed/permitted/sent/settled/reported`)과 보관 서
 | F72 `reported`를 `settled`로 덮어 재방송 | 저널 기록 덮어쓰기 | 덮어쓸 기록이 없음. 닫힘은 서버 행 |
 | F73 `flushSettled`/되살리기 순서로 유령 줄·영구 울타리 | 시작 때 두 비동기의 경합 | 시작 때 비울 것도 되살릴 순서도 없음. 버전 스냅샷 하나를 적용 |
 | F74 조회 중 새 주문을 "없음"으로 오판해 `order_cleared` | 순서 없는 목록에서 부재 추측, `settledKeys` 영구 등록 | 새 주문의 의도 응답 버전이 더 높아 옛 조회는 버려짐. `order_cleared`·`settledKeys` 삭제 |
-| F75 세대 검사 누락 3건 | await마다 세대 확인이 필요한 구조 | 주문 경로의 await는 의도 한 번. 그 뒤 `aborted` 한 번 확인. 보고 대기열의 사실은 세대와 무관하게 참 |
+| F75 세대 검사 누락 3건 | await마다 세대 확인이 필요한 구조 | 주문 경로의 서버 await는 의도 기록과 보냄 시작 표시 둘이고, 각각 뒤에 `aborted`를 확인. 보고 대기열의 사실은 세대와 무관하게 참 |
 | F77 참조 비교로 중복 POST | 역직렬화된 기록 비교 | 값(문자열) 비교, 역직렬화 없음 |
 | F78 닫힘 기록 없어 되살림 | 닫힘을 로컬 기록에서 유도 | 닫힘은 서버만 말함 |
 | F79 1,066줄 혼재 | 한 파일 | 감사 경계·장부 캐시·보고 대기열·데스크·예산으로 분리(각 300줄 안팎 목표) |

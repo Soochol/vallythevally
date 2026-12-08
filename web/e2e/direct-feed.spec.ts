@@ -1,10 +1,9 @@
 import { bookFrame, IP_REJECTED } from "./fixtures/kiwoom-direct/synthetic";
-import { APP_ORIGIN, appFrameCount, BROKER_BROWSER_ARGS, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
+import { APP_ORIGIN, appFrameCount, CODE, hubStreams, kstMs, marketLayout, OTHER, postToEngine, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
 import { fingerprintOf, KEY_ONE } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
 
 void APP_ORIGIN;
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 const BOOK_KEY = `book|combined|${CODE}`;
 const chip = (page: import("@playwright/test").Page) => page.getByTestId("relay-limit-chip");

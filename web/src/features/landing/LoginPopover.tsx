@@ -1,6 +1,8 @@
 import type { ReactNode, RefObject } from "react";
 import type { AccountProvider } from "../../api/generated/AccountProvider";
+import { isDesktopApp } from "../../shell";
 import { Popover } from "../overlay/Popover";
+import { LEGAL_PATHS } from "../account/LegalLinksSection";
 import { PROVIDER_NAME } from "../account/provider";
 
 const GOOGLE_BUTTON = "h-11 w-full rounded-m border border-line bg-raised px-4 text-left text-m font-semibold text-text hover:bg-hover disabled:opacity-60";
@@ -31,11 +33,18 @@ interface Props {
   failure: string | null;
   leaving: AccountProvider | null;
   error: string | null;
+  desktopApp?: boolean;
   onLogin(provider: AccountProvider): void;
   onClose(): void;
 }
 
-export function LoginPopover({ anchor, failure, leaving, error, onLogin, onClose }: Props) {
+export function LoginPopover({ anchor, failure, leaving, error, desktopApp = isDesktopApp(), onLogin, onClose }: Props) {
+  const leavingText = leaving === null
+    ? null
+    : desktopApp
+      ? `기본 브라우저에서 ${PROVIDER_NAME[leaving]} 로그인을 진행합니다`
+      : `${PROVIDER_NAME[leaving]} 로그인 화면으로 이동합니다`;
+
   return (
     <Popover role="dialog" aria-label="로그인" anchor={anchor} placement="bottom" onClose={onClose} className="flex w-[300px] flex-col gap-3 p-4">
       <h2 className="text-l font-semibold">로그인</h2>
@@ -52,7 +61,14 @@ export function LoginPopover({ anchor, failure, leaving, error, onLogin, onClose
           );
         })}
       </div>
-      {leaving && <p role="status" className="text-m text-accent">{PROVIDER_NAME[leaving]} 로그인 화면으로 이동합니다</p>}
+      {leavingText && <p role="status" className="text-m text-accent">{leavingText}</p>}
+      <p className="text-s text-text-2">
+        로그인하면{" "}
+        <a href={LEGAL_PATHS.terms} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-text">이용약관</a>
+        과{" "}
+        <a href={LEGAL_PATHS.privacy} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2 hover:text-text">개인정보처리방침</a>
+        에 동의합니다.
+      </p>
       <p className="text-s text-text-3">Google과 네이버 로그인은 고유 식별자·이름(닉네임)·이메일을 받아 계정 표시·알림·계정 찾기에 씁니다.</p>
       <p className="text-s text-text-3">Google과 네이버는 서로 다른 계정입니다. 같은 사람이어도 셋업이 따로 저장됩니다.</p>
     </Popover>

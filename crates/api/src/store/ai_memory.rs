@@ -104,7 +104,7 @@ impl MemoryStore {
     pub fn ai_usage(&self, key: AiQuotaKey, now_ms: i64) -> AiUsage {
         let ai = self.ai();
         let day = day_of(now_ms);
-        AiUsage { day: ai.usage.get(&(key, day)).map(UsageRow::spent).unwrap_or_default(), month: ai.month_spent(key, day) }
+        AiUsage { day: ai.usage.get(&(key, day)).map(UsageRow::spent).unwrap_or_default(), month: ai.month_spent(key, day), limits: ai.limits.get(&key).copied() }
     }
 
     pub fn ai_reserve(&self, request: AiReserveRequest) -> AiAdmission {
@@ -112,7 +112,8 @@ impl MemoryStore {
         let (held_tokens, held_micros) = (signed(hold.tokens), signed(hold.micros));
         let day = day_of(now_ms);
         let mut ai = self.ai();
-        let Some(limits) = effective_limits(defaults, ai.limits.get(&key).copied()) else { return AiAdmission::Refused(Refusal::Blocked) };
+        let override_row = ai.limits.get(&key).copied();
+        let Some(limits) = effective_limits(defaults, override_row) else { return AiAdmission::Refused(Refusal::Blocked) };
         if let Some(refusal) = first_row_refusal(&limits, hold, budget_micros, now_ms) {
             return AiAdmission::Refused(refusal);
         }
@@ -135,7 +136,7 @@ impl MemoryStore {
         ai.next_reservation += 1;
         let reservation = ai.next_reservation;
         ai.reservations.insert(reservation, Reservation { key, day, held_tokens, held_micros, expires_at_ms: now_ms + AI_RESERVATION_TTL_MS });
-        AiAdmission::Held { reservation, usage: AiUsage { day: today, month } }
+        AiAdmission::Held { reservation, usage: AiUsage { day: today, month, limits: override_row } }
     }
 
     pub fn ai_settle(&self, reservation: i64, spend: Spend) -> bool {
@@ -144,7 +145,18 @@ impl MemoryStore {
 
     pub fn ai_budget(&self, now_ms: i64) -> AiBudget {
         let ai = self.ai();
-        ai.budget.get(&day_of(now_ms)).map(|row| AiBudget { cost_micros: row.cost_micros, held_micros: row.held_micros, calls: row.calls }).unwrap_or_default()
+        ai.budget.get(&day_of(now_ms)).map(|row| AiBudget { cost_micros: row.cost_micros, held_micros: row.held_micros, calls: row.calls, alerted: row.alerted_at_ms.is_some() }).unwrap_or_default()
+    }
+
+    pub fn ai_budget_month(&self, now_ms: i64) -> contract::ops::OpsAssistUsage {
+        let day = day_of(now_ms);
+        let ai = self.ai();
+        let this_month = ai.budget.iter().filter(|(row_day, _)| **row_day >= day.first_of_month() && **row_day <= day);
+        this_month.fold(contract::ops::OpsAssistUsage { calls: 0, cost_micros: 0, held_micros: 0 }, |sum, (_, row)| contract::ops::OpsAssistUsage {
+            calls: sum.calls + row.calls,
+            cost_micros: sum.cost_micros + row.cost_micros,
+            held_micros: sum.held_micros + row.held_micros,
+        })
     }
 
     pub fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> bool {

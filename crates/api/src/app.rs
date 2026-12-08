@@ -1,9 +1,11 @@
+use crate::admission::{AccountWrite, Admission, GuardSettings};
+use crate::admission::signup::Entry;
 use crate::clock::Clock;
 use crate::config::ApiConfig;
 use crate::error::ApiError;
 use crate::idp::{AuthorizeParams, CodeGrant, IdpClient};
 use crate::secrets::{Secret, random_bytes, random_string, s256_challenge};
-use crate::store::{AccountSlot, CellSlot, DeviceBind, NewPendingLogin, PendingLoginSlot, SESSION_ABSOLUTE_SECONDS, SessionRecord, Store};
+use crate::store::{CellSlot, DeviceBind, NewPendingLogin, PendingLoginSlot, SESSION_ABSOLUTE_SECONDS, SessionRecord, Store};
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, COOKIE, LOCATION, ORIGIN, RETRY_AFTER, SET_COOKIE};
@@ -27,28 +29,54 @@ const CONNECTOR_TOKEN_MAX: usize = 256;
 
 pub(crate) struct AppState {
     pub(crate) store: Store,
-    idp: IdpClient,
+    pub(crate) idp: IdpClient,
     pub(crate) clock: Arc<dyn Clock>,
-    config: ApiConfig,
+    pub(crate) config: ApiConfig,
     signer: TicketSigner,
     session_cookie_name: &'static str,
     login_cookie_prefix: &'static str,
     pub(crate) gateway: Option<Arc<dyn crate::accumulate::AccumulateGateway>>,
     read_limits: crate::read_limit::ReadLimits,
     pub(crate) vault_reads: crate::vault_blob::VaultReads,
+    pub(crate) app_login: crate::app_login::AppLogin,
     pub(crate) shutdown: tokio::sync::watch::Receiver<bool>,
     pub(crate) assist: crate::script_assist::Assist,
     connector: Option<Arc<dyn crate::connector::ConnectorVerifier>>,
     reads: Option<Arc<shared_reads::Reads>>,
+    pub(crate) admission: Admission,
 }
 
 impl AppState {
+    pub(crate) fn configured_max_accounts(&self) -> u32 {
+        self.config.max_accounts
+    }
+
     pub(crate) fn cells(&self) -> crate::config::CellPlan {
         self.config.cells
     }
 
+    pub(crate) fn roles(&self) -> crate::roles::Roles<'_> {
+        crate::roles::Roles { operators: &self.config.operator.accounts, catalog_editors: &self.config.catalog_editors }
+    }
+
+    pub(crate) fn operator_config(&self) -> &crate::config::OperatorConfig {
+        &self.config.operator
+    }
+
+    pub(crate) fn max_accounts(&self) -> u32 {
+        self.config.max_accounts
+    }
+
+    pub(crate) fn shared_reads(&self) -> Option<&shared_reads::Reads> {
+        self.reads.as_deref()
+    }
+
+    pub(crate) fn rejected_reads(&self, class: crate::read_limit::ReadClass) -> u64 {
+        self.read_limits.rejected(class)
+    }
+
     pub(crate) fn is_catalog_editor(&self, account: contract::ticket::AccountId) -> bool {
-        self.config.catalog_editors.contains(&account)
+        self.roles().is_catalog_editor(account)
     }
 
     pub(crate) fn catalog_token(&self) -> Option<&Secret> {
@@ -94,6 +122,14 @@ pub fn router_with_shutdown(config: ApiConfig, store: Store, signer: TicketSigne
 }
 
 pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras) -> Router {
+    router_admitting(config, store, signer, clock, extras, Admission::unlimited())
+}
+
+pub fn router_with_guard(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras, guard: GuardSettings) -> Router {
+    router_admitting(config, store, signer, clock, extras, Admission::limited(guard))
+}
+
+fn router_admitting(config: ApiConfig, store: Store, signer: TicketSigner, clock: Arc<dyn Clock>, extras: Extras, admission: Admission) -> Router {
     let Extras { reads, gateway, shutdown, assist, connector } = extras;
     let reads_router = reads.as_ref().map(|reads| reads.router(Some(Arc::new(StoreDocuments(store.clone())))));
     let secure = config.public_url.is_secure();
@@ -108,10 +144,12 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         gateway,
         read_limits: crate::read_limit::ReadLimits::default(),
         vault_reads: crate::vault_blob::VaultReads::default(),
+        app_login: crate::app_login::AppLogin::default(),
         shutdown,
         assist,
         connector,
         reads,
+        admission,
     });
     crate::script_assist::spawn_sweeper(&state);
     let signed_in_reads = reads_router.map(|reads| reads.route_layer(axum::middleware::from_fn_with_state(state.clone(), signed_in)));
@@ -138,16 +176,21 @@ pub fn router_with_assist(config: ApiConfig, store: Store, signer: TicketSigner,
         .merge(crate::key_owner::routes())
         .merge(crate::orders_user::routes())
         .merge(crate::vault_blob::routes())
+        .merge(crate::app_login::routes())
         .merge(crate::heatmap_catalog::routes())
         .merge(crate::script_assist::routes())
+        .merge(crate::ops::routes(state.clone()))
+        .merge(crate::admission::signup::routes())
         .fallback(|| async { ApiError::not_found() })
         .method_not_allowed_fallback(|| async { ApiError::method_not_allowed() })
-        .layer(axum::middleware::map_response(no_store))
-        .with_state(state);
-    match signed_in_reads {
-        Some(reads) => reads.method_not_allowed_fallback(|| async { server::shared_reads::method_not_allowed() }).layer(axum::middleware::map_response(no_store)).merge(app),
+        .with_state(state.clone());
+    let routes = match signed_in_reads {
+        Some(reads) => reads.method_not_allowed_fallback(|| async { server::shared_reads::method_not_allowed() }).merge(app),
         None => app,
-    }
+    };
+    routes
+        .layer(axum::middleware::from_fn_with_state(state, crate::admission::gate))
+        .layer(axum::middleware::map_response(no_store))
 }
 
 async fn accumulate_lease_gate(State(state): Shared, request: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -174,26 +217,35 @@ async fn signed_in(State(state): Shared, request: axum::extract::Request, next: 
     }
 }
 
-fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i64) -> Response {
-    let retry_at = (retry_at_ms + 999).div_euclid(1000);
+pub(crate) fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i64) -> Response {
     let message = match class {
         crate::read_limit::ReadClass::Operator => "시세 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
         crate::read_limit::ReadClass::Shared => "공용 자료 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
         crate::read_limit::ReadClass::Backtest => "백테스트 실행이 너무 잦습니다. 잠시 뒤 다시 실행하세요",
         crate::read_limit::ReadClass::BacktestSweep => "민감도 스윕 실행이 너무 잦습니다. 잠시 뒤 다시 실행하세요",
         crate::read_limit::ReadClass::PatternSearch => "유사 패턴 검색이 너무 잦습니다. 잠시 뒤 다시 검색하세요",
+        crate::read_limit::ReadClass::Ops => "운영 조회가 너무 잦습니다. 잠시 뒤 다시 묻습니다",
     };
+    retry_later(StatusCode::TOO_MANY_REQUESTS, RATE_LIMITED, message, now_ms, retry_at_ms)
+}
+
+pub(crate) type RetryCause = (server::api::ApiErrorCode, Option<server::api::ApiErrorReason>);
+
+pub(crate) const RATE_LIMITED: RetryCause = (server::api::ApiErrorCode::KiwoomUnavailable, Some(server::api::ApiErrorReason::RateLimited));
+
+pub(crate) fn retry_later(status: StatusCode, (code, reason): RetryCause, message: &str, now_ms: i64, retry_at_ms: i64) -> Response {
+    let retry_at = (retry_at_ms + 999).div_euclid(1000);
     let body = server::api::ApiError {
         error: server::api::ApiErrorBody {
-            code: server::api::ApiErrorCode::KiwoomUnavailable,
+            code,
             message: message.to_owned(),
-            reason: Some(server::api::ApiErrorReason::RateLimited),
+            reason,
             retry_at: Some(server::api::UnixSeconds(retry_at)),
             manual_action_required: false,
             link_closure: server::api::LinkClosure::NotClosed,
         },
     };
-    let mut response = (StatusCode::TOO_MANY_REQUESTS, Json(body)).into_response();
+    let mut response = (status, Json(body)).into_response();
     let wait = (retry_at - now_ms.div_euclid(1000)).max(1);
     if let Ok(value) = HeaderValue::from_str(&wait.to_string()) {
         response.headers_mut().insert(RETRY_AFTER, value);
@@ -202,15 +254,15 @@ fn read_limited(class: crate::read_limit::ReadClass, now_ms: i64, retry_at_ms: i
 }
 
 async fn server_mode(State(state): Shared) -> Json<server::public::ServerMode> {
-    let is_trading_day = match state.reads.as_deref() {
-        Some(reads) => reads.is_trading_day_async(reads.clock_now().kst_date()).await,
-        None => server::calendar::is_weekday(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
+    let calendar = match state.reads.as_deref() {
+        Some(reads) => reads.calendar_snapshot_async(reads.clock_now().kst_date()).await,
+        None => server::calendar::CalendarSnapshot::weekdays_only(domain::KstTime::from_unix(state.clock.now_secs()).kst_date()),
     };
-    Json(server::public::ServerMode { mode: server::public::ServerModeKind::Public, market_closed_today: !is_trading_day })
+    Json(server::public::ServerMode::new(server::public::ServerModeKind::Public, calendar))
 }
 
 async fn health(State(state): Shared) -> Response {
-    Json(serde_json::json!({ "gatewayScheduler": state.gateway.is_some(), "cells": state.cells().cells() })).into_response()
+    Json(serde_json::json!({ "gatewayScheduler": state.gateway.is_some(), "cells": state.cells().cells(), "storage": state.store.storage_stats() })).into_response()
 }
 
 async fn no_store(response: Response) -> Response {
@@ -232,14 +284,14 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|(_, value)| value.to_owned())
 }
 
-fn redirect(location: &str) -> Response {
+pub(crate) fn redirect(location: &str) -> Response {
     match HeaderValue::from_str(location) {
         Ok(value) => (StatusCode::FOUND, [(LOCATION, value)]).into_response(),
         Err(_) => ApiError::internal().into_response(),
     }
 }
 
-fn with_cookie(mut response: Response, cookie: &str) -> Response {
+pub(crate) fn with_cookie(mut response: Response, cookie: &str) -> Response {
     if let Ok(value) = HeaderValue::from_str(cookie) {
         response.headers_mut().append(SET_COOKIE, value);
     }
@@ -251,11 +303,11 @@ impl AppState {
         if self.config.public_url.is_secure() { "; Secure" } else { "" }
     }
 
-    fn login_cookie(&self, idp_state: &str, value: &str, max_age: u32) -> String {
+    pub(crate) fn login_cookie(&self, idp_state: &str, value: &str, max_age: u32) -> String {
         format!("{}{idp_state}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", self.login_cookie_prefix, self.secure_suffix())
     }
 
-    fn session_cookie(&self, value: &str, max_age: i64) -> String {
+    pub(crate) fn session_cookie(&self, value: &str, max_age: i64) -> String {
         format!("{}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={max_age}{}", self.session_cookie_name, self.secure_suffix())
     }
 
@@ -269,7 +321,7 @@ impl AppState {
         Ok((token, record))
     }
 
-    fn enabled_provider(&self, raw: &str) -> Result<LoginProvider, ApiError> {
+    pub(crate) fn enabled_provider(&self, raw: &str) -> Result<LoginProvider, ApiError> {
         let provider = LoginProvider::parse(raw).ok_or_else(ApiError::provider_not_found)?;
         if !self.idp.is_enabled(provider) {
             return Err(ApiError::provider_disabled());
@@ -311,7 +363,14 @@ impl AppState {
         response
     }
 
+    pub(crate) fn admit_write(&self, account: contract::ticket::AccountId, write: AccountWrite) -> Result<(), ApiError> {
+        self.admission.admit_write(account, write, self.clock.now_ms())
+    }
+
     pub(crate) fn require_internal(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        if self.admission.came_through_ingress(headers) {
+            return Err(ApiError::not_found());
+        }
         let Some(expected) = self.config.internal_token.as_ref() else { return Err(ApiError::not_found()) };
         if !service_env::bearer_matches(headers.get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()), expected.expose()) {
             return Err(ApiError::unauthorized());
@@ -399,7 +458,7 @@ fn login_error_page() -> Response {
     (StatusCode::BAD_REQUEST, [(CONTENT_TYPE, "text/html; charset=utf-8")], body).into_response()
 }
 
-fn login_busy_page() -> Response {
+pub(crate) fn login_busy_page() -> Response {
     let body = "<!doctype html><meta charset=\"utf-8\"><title>로그인 대기</title><p>로그인 요청이 많아 잠시 받지 않습니다. 잠시 뒤 다시 시작하세요.</p>";
     (StatusCode::SERVICE_UNAVAILABLE, [(CONTENT_TYPE, "text/html; charset=utf-8"), (RETRY_AFTER, "60")], body).into_response()
 }
@@ -409,6 +468,7 @@ enum Refusal {
     Cancelled,
     IdpFailed,
     AccountLimit,
+    SignupPaused,
 }
 
 impl Refusal {
@@ -417,6 +477,7 @@ impl Refusal {
             Refusal::Cancelled => "cancelled",
             Refusal::IdpFailed => "idp_failed",
             Refusal::AccountLimit => "account_limit",
+            Refusal::SignupPaused => "signup_paused",
         }
     }
 }
@@ -427,19 +488,26 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
     let Some(idp_state) = query.get("state") else { return Ok(login_error_page()) };
     let Some(browser_secret) = cookie_value(&headers, &format!("{}{idp_state}", state.login_cookie_prefix)) else { return Ok(login_error_page()) };
     let now = state.clock.now_secs();
-    let Some(pending) = state.store.take_pending_login(provider, idp_state, &browser_secret, now).await? else { return Ok(login_error_page()) };
+    let (pending, app_flow) = match state.app_login.take_pending(provider, idp_state, &browser_secret, now) {
+        Some((pending, app_flow)) => (pending, Some(app_flow)),
+        None => {
+            let Some(pending) = state.store.take_pending_login(provider, idp_state, &browser_secret, now).await? else { return Ok(login_error_page()) };
+            (pending, None)
+        }
+    };
     let clear = state.login_cookie(idp_state, "", 0);
     let admission = if query.contains_key("error") {
         Err(Refusal::Cancelled)
     } else if let Some(code) = query.get("code") {
         let grant = CodeGrant { code, state: idp_state, nonce: &pending.nonce, code_verifier: pending.idp_code_verifier.as_ref().map(Secret::expose), now_secs: now };
         match state.idp.identity(provider, grant).await {
-            Ok(identity) => match state.store.account_for_identity(provider, &identity.subject, now, state.config.max_accounts).await? {
-                AccountSlot::Existing(account) | AccountSlot::Created(account) => {
+            Ok(identity) => match crate::admission::signup::enter(&state, provider, &identity.subject, now).await? {
+                Entry::Account(account) => {
                     state.store.update_profile(account, identity.profile).await?;
                     Ok(account)
                 }
-                AccountSlot::Full => Err(Refusal::AccountLimit),
+                Entry::Full => Err(Refusal::AccountLimit),
+                Entry::Paused => Err(Refusal::SignupPaused),
             },
             Err(failure) => {
                 tracing::warn!(provider = provider.as_str(), reason = failure.0, "IdP 로그인 실패");
@@ -449,6 +517,9 @@ async fn callback(State(state): Shared, Path(provider): Path<String>, RawQuery(r
     } else {
         Err(Refusal::IdpFailed)
     };
+    if let Some(app_flow) = app_flow {
+        return Ok(with_cookie(state.app_login.complete_callback(app_flow, provider, admission.map_err(Refusal::code), now, state.config.pending_login_limit), &clear));
+    }
     let response = match admission {
         Err(refusal) => redirect(&state.landing(Some(refusal))),
         Ok(account) => {
@@ -484,9 +555,10 @@ async fn connector_session(State(state): Shared, headers: HeaderMap) -> Result<R
         crate::connector::ConnectorFailure::Unavailable => ApiError::connector_unavailable(),
     })?;
     let now = state.clock.now_secs();
-    let account = match state.store.account_for_identity(identity.provider, &identity.subject, now, state.config.max_accounts).await? {
-        AccountSlot::Existing(account) | AccountSlot::Created(account) => account,
-        AccountSlot::Full => return Err(ApiError::account_limit()),
+    let account = match crate::admission::signup::enter(&state, identity.provider, &identity.subject, now).await? {
+        Entry::Account(account) => account,
+        Entry::Full => return Err(ApiError::account_limit()),
+        Entry::Paused => return Err(ApiError::signup_paused()),
     };
     let session = random_string(32);
     state.store.insert_session(&session, account, now).await?;
@@ -497,12 +569,14 @@ async fn connector_session(State(state): Shared, headers: HeaderMap) -> Result<R
 }
 
 fn view(state: &AppState, record: &SessionRecord) -> SessionView {
+    let roles = state.roles().roles_of(record.account);
     SessionView {
         account: record.account,
         provider: record.provider,
         created_at: record.created_at,
         device_key_bound: record.device_key.is_some(),
-        catalog_editor: state.config.catalog_editors.contains(&record.account),
+        catalog_editor: roles.contains(&contract::ops::Role::CatalogEditor),
+        roles,
         nickname: record.profile.nickname.clone(),
         email: record.profile.email.clone(),
     }
@@ -535,6 +609,7 @@ async fn logout(State(state): Shared, headers: HeaderMap) -> Result<Response, Ap
 async fn delete_account(State(state): Shared, headers: HeaderMap) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, record) = state.session(&headers).await?;
+    state.admit_write(record.account, AccountWrite::AccountDelete)?;
     crate::accumulate::revoke_actor(&state, record.account).await.map_err(|_| ApiError::gateway_unavailable())?;
     state.store.delete_account(record.account).await?;
     tracing::info!(account = %record.account.to_base64url(), "계정 삭제");

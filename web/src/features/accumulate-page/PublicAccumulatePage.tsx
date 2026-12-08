@@ -1,17 +1,18 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { installedAccumulateBridge, useAccumulateWorkerStore } from "../../accumulate-engine/appBridge";
+import type { AccumulateSkipReason } from "../../api/generated/AccumulateSkipReason";
 import type { AccumulateCycle } from "../../api/generated/contract/AccumulateCycle";
 import type { AccumulateOrderKind } from "../../api/generated/contract/AccumulateOrderKind";
 import type { AccumulateRule } from "../../api/generated/contract/AccumulateRule";
 import type { AccumulateRunRecord } from "../../api/generated/contract/AccumulateRunRecord";
 import { ApiRequestError } from "../../api/http";
 import { browserDeviceSigner } from "../../feed/ticket";
-import { deleteRule, fetchLease, fetchRules, fetchRuns, newRuleId, newRuns, RULE_DAY_CHOICES, RUNS_POLL_MS, runText, saveRule, type StoredRule } from "../../public-mode/accumulate";
-import { LEASE_QUERY_KEY } from "../../vault-client/LeaseControls";
-import { useSelectionStore } from "../../stores/selection";
+import { deleteRule, fetchRules, fetchRuns, newRuleId, RULE_DAY_CHOICES, RUNS_POLL_MS, runText, saveRule, type StoredRule } from "../../public-mode/accumulate";
+import { useKeyPresenceStore } from "../../stores/keyPresence";
 import { ErrorState, Skeleton } from "../overlay/State";
 import { openSystemSettings } from "../system-settings/open";
-import { MAX_AT_MINUTE, MIN_AMOUNT_WON, MIN_AT_MINUTE, ORDER_KIND_LABEL, parsePriceCap, parseTimeToMinute, WEEKDAY_LABEL, WEEKDAY_ORDER } from "./accumulateModel";
+import { formatWon, MAX_AT_MINUTE, MIN_AMOUNT_WON, MIN_AT_MINUTE, ORDER_KIND_LABEL, parsePriceCap, parseTimeToMinute, SKIP_REASON_LABEL, WEEKDAY_LABEL, WEEKDAY_ORDER } from "./accumulateModel";
 
 const RULES_QUERY_KEY = ["accumulate", "rules"] as const;
 const RUNS_QUERY_KEY = ["accumulate", "runs"] as const;
@@ -38,6 +39,22 @@ function cycleText(cycle: AccumulateCycle): string {
 const basisText = (rule: AccumulateRule) => (rule.basis.kind === "amount" ? `${rule.basis.won.toLocaleString("ko-KR")}원` : `${rule.basis.shares}주`);
 
 const dateText = (ms: number) => new Date(ms).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" });
+
+const compactDateText = (yyyymmdd: string): string =>
+  yyyymmdd.length === 8 ? `${yyyymmdd.slice(0, 4)}-${yyyymmdd.slice(4, 6)}-${yyyymmdd.slice(6, 8)}` : yyyymmdd;
+
+export const DESKTOP_ACCUMULATE_HELP_TEXT = "앱이 켜져 있는 동안에만 실행됩니다. 창을 닫으면 예약 매수가 멈춥니다.";
+
+function isSkipReasonKey(value: string | undefined): value is AccumulateSkipReason {
+  return value !== undefined && Object.prototype.hasOwnProperty.call(SKIP_REASON_LABEL, value);
+}
+
+function desktopRunLabel(run: AccumulateRunRecord, detailReason?: string): string {
+  if (run.reply.type === "skipped" && isSkipReasonKey(detailReason)) {
+    return `건너뜀 · ${SKIP_REASON_LABEL[detailReason]}`;
+  }
+  return runText(run.reply);
+}
 
 interface Draft {
   symbol: string;
@@ -207,23 +224,39 @@ function RuleForm({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-function useRunToasts(runs: readonly AccumulateRunRecord[] | undefined) {
-  const previous = useRef<readonly AccumulateRunRecord[] | null>(null);
-  useEffect(() => {
-    if (runs === undefined) return;
-    for (const run of newRuns(previous.current, runs)) useSelectionStore.getState().showToast(`모으기 ${run.ruleId}: ${runText(run.reply)}`);
-    previous.current = runs;
-  }, [runs]);
-}
-
 export function PublicAccumulatePage() {
   const queryClient = useQueryClient();
+  const workerSnapshot = useAccumulateWorkerStore((state) => state.snapshot);
+  const detailReasons = useAccumulateWorkerStore((state) => state.detailReasons);
+  const directKeys = useKeyPresenceStore((state) => state.keys);
   const rules = useQuery({ queryKey: RULES_QUERY_KEY, queryFn: () => fetchRules(), retry: false });
-  const lease = useQuery({ queryKey: LEASE_QUERY_KEY, queryFn: () => fetchLease(), retry: false });
   const runs = useQuery({ queryKey: RUNS_QUERY_KEY, queryFn: () => fetchRuns(), retry: false, refetchInterval: RUNS_POLL_MS });
-  useRunToasts(runs.data);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [removeProblem, setRemoveProblem] = useState<string | null>(null);
+
+  useEffect(() => {
+    const bridge = installedAccumulateBridge();
+    if (!bridge) return;
+    return bridge.onRunRecorded(() => {
+      void queryClient.invalidateQueries({ queryKey: RUNS_QUERY_KEY });
+    });
+  }, [queryClient]);
+
+  const nextRunByRule = useMemo(() => {
+    const map = new Map<string, string | null>();
+    for (const item of workerSnapshot?.nextRuns ?? []) map.set(item.ruleId, item.nextRunDate);
+    return map;
+  }, [workerSnapshot?.nextRuns]);
+
+  const connectedAccounts = useMemo(
+    () => directKeys.filter((key) => key.account !== null && !key.disabled).map((key) => ({ broker: key.broker, account: key.account!, alias: key.alias })),
+    [directKeys],
+  );
+
+  const syncWorkerRules = () => {
+    void queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY });
+    void installedAccumulateBridge()?.refreshRules();
+  };
 
   const remove = async (rule: StoredRule) => {
     setDeleting(rule.signed.rule.id);
@@ -234,21 +267,43 @@ export function PublicAccumulatePage() {
       setRemoveProblem(error instanceof ApiRequestError && error.code === "conflict" ? "다른 기기에서 규칙이 바뀌었습니다. 새로 읽은 규칙으로 다시 삭제하세요." : "규칙을 삭제하지 못했습니다.");
     } finally {
       setDeleting(null);
-      await queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY });
+      syncWorkerRules();
     }
   };
 
+  const desktopStatusLabel = workerSnapshot?.active ? (workerSnapshot.paused ? "전체 일시정지" : "실행 대기 중") : "엔진 연결 대기";
+
   return (
     <div className="flex flex-col gap-4" data-testid="public-accumulate">
-      <section aria-label="모으기 임대 상태" className="flex flex-wrap items-center gap-3">
-        <span role="status" data-testid="public-accumulate-lease">
-          {lease.data ? `임대 ${dateText(lease.data.expiresAtMs)}까지 켜짐` : "임대 꺼짐 · 앱을 닫으면 모으기가 돌지 않습니다"}
-        </span>
-        <button type="button" className="btn" onClick={() => openSystemSettings("kiwoom")}>
-          증권사 키에서 임대 켜기·끄기
-        </button>
+      <section aria-label="앱 모으기 상태" data-testid="desktop-accumulate-status" className="flex flex-wrap items-center justify-between gap-3 rounded-m border border-line p-3 text-s">
+        <div className="flex flex-col gap-1">
+          <span role="status" className="font-semibold">
+            {desktopStatusLabel}
+            {workerSnapshot ? ` · 오늘 실주문 ${formatWon(workerSnapshot.todaySpentWon)}원 / 일일 한도 ${formatWon(workerSnapshot.dailyLimitWon)}원` : ""}
+          </span>
+          <p className="text-text-3">{DESKTOP_ACCUMULATE_HELP_TEXT}</p>
+          {connectedAccounts.length > 0 ? (
+            <p className="text-text-3">
+              연결된 계좌: {connectedAccounts.map((item) => `${item.alias}(${item.account.slice(-2)})`).join(", ")}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-2">
+          {workerSnapshot ? (
+            <button
+              type="button"
+              className="btn"
+              onClick={() => installedAccumulateBridge()?.setPaused(!workerSnapshot.paused)}
+            >
+              {workerSnapshot.paused ? "다시 시작" : "전체 일시정지"}
+            </button>
+          ) : null}
+          <button type="button" className="btn" onClick={() => openSystemSettings("kiwoom")}>
+            계좌 · 주문 설정
+          </button>
+        </div>
       </section>
-      <RuleForm onSaved={() => void queryClient.invalidateQueries({ queryKey: RULES_QUERY_KEY })} />
+      <RuleForm onSaved={syncWorkerRules} />
       <section aria-label="모으기 규칙">
         <h3 className="text-m font-semibold">규칙</h3>
         {removeProblem ? (
@@ -266,6 +321,7 @@ export function PublicAccumulatePage() {
           <ul className="flex flex-col gap-1">
             {rules.data.map((stored) => {
               const rule = stored.signed.rule;
+              const nextDate = nextRunByRule.get(rule.id) ?? null;
               return (
                 <li key={rule.id} data-rule-id={rule.id} className="flex flex-wrap items-center gap-3 text-s">
                   <b>{rule.symbol}</b>
@@ -273,6 +329,7 @@ export function PublicAccumulatePage() {
                   <span>{cycleText(rule.cycle)} {minuteText(rule.atMinute)}</span>
                   <span>{ORDER_KIND_LABEL[rule.orderKind]}</span>
                   {rule.priceCapWon !== null ? <span>상한 {rule.priceCapWon.toLocaleString("ko-KR")}원</span> : null}
+                  {nextDate !== null ? <span>다음 실행 {compactDateText(nextDate)}</span> : null}
                   <span>{dateText(rule.expiresAtMs)}까지</span>
                   <button type="button" className="btn" disabled={deleting === rule.id} onClick={() => void remove(stored)}>
                     삭제
@@ -291,7 +348,7 @@ export function PublicAccumulatePage() {
           <ul className="flex flex-col gap-1 text-s">
             {(runs.data ?? []).map((run) => (
               <li key={`${run.ruleId}|${run.runDate}`} data-run={`${run.ruleId}|${run.runDate}`}>
-                {run.runDate} · {run.ruleId} · {runText(run.reply)}
+                {run.runDate} · {run.ruleId} · {desktopRunLabel(run, detailReasons[`${run.ruleId}|${run.runDate}`])}
               </li>
             ))}
           </ul>

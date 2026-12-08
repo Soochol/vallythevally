@@ -77,7 +77,7 @@ export interface JumpQuery extends BarsQuery {
 }
 
 export function fetchJumpPage(q: JumpQuery, signal?: AbortSignal): Promise<JumpBarsPage> {
-  const params = new URLSearchParams({ symbol: q.symbol, period: q.period, date: q.date, limit: "500" });
+  const params = new URLSearchParams({ symbol: q.symbol, period: q.period, date: q.date, limit: String(q.limit ?? 500) });
   if (q.venue !== null) params.set("venue", q.venue);
   if (q.before !== undefined) params.set("before", String(q.before));
   return getJson<JumpBarsPage>(`/api/bars/jump?${params}`, signal);

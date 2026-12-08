@@ -26,6 +26,12 @@ const numbered = (result: OrderAuditResult): boolean => result.result === "accep
 
 const orderNoOf = (result: OrderAuditResult | null): string | null => (result?.result === "accepted" || result?.result === "resolved" ? result.orderNo ?? null : null);
 
+const sortedJson = (value: unknown): string => {
+  const sorted = (item: unknown): unknown =>
+    typeof item === "object" && item !== null && !Array.isArray(item) ? Object.fromEntries(Object.keys(item).sort().map((key) => [key, sorted((item as Record<string, unknown>)[key])])) : item;
+  return JSON.stringify(sorted(value));
+};
+
 export const replacesUnnumbered = (settled: OrderAuditResult, incoming: OrderAuditResult): boolean => settled.result === "resolved" && settled.orderNo === undefined && numbered(incoming);
 
 export class FakeLedgerServer implements OrderAudit {
@@ -82,7 +88,7 @@ export class FakeLedgerServer implements OrderAudit {
     for (const [held, row] of this.rows) if ((row.settledAtMs ?? row.atMs) < this.nowMs - ORDER_WINDOW_MS) this.rows.delete(held);
     const prior = this.rows.get(key);
     if (prior !== undefined) {
-      if (JSON.stringify(prior.command) !== JSON.stringify(order.command)) return { kind: "refused", code: "idempotency_conflict", ledger: this.snapshot() };
+      if (sortedJson(prior.command) !== sortedJson(order.command)) return { kind: "refused", code: "idempotency_conflict", ledger: this.snapshot() };
       return { kind: "duplicate", ledger: this.snapshot(), result: prior.result };
     }
     const account = accountRefOfTarget(order.command.target);
@@ -133,7 +139,6 @@ export class FakeLedgerServer implements OrderAudit {
     this.calls.push({ path: "ledger", body: keys });
     if (this.down) return null;
     const asked = [...new Set(keys)];
-    if (asked.length > LEDGER_RESULT_KEYS_MAX) return null;
     this.lapse();
     const results = asked.flatMap((key) => {
       const result = this.rows.get(key)?.result;
@@ -149,5 +154,46 @@ export class FakeLedgerServer implements OrderAudit {
 
   count(path: FakeAuditPath): number {
     return this.calls.filter((call) => call.path === path).length;
+  }
+}
+
+export type FakeHttpPath = "intent" | "result" | "ledger" | "switch" | "send-started";
+
+export interface FakeHttpAnswer {
+  readonly status: number;
+  readonly body?: unknown;
+}
+
+const refusal = (status: number, code: string, rest: object = {}): FakeHttpAnswer => ({ status, body: { code, message: code, ...rest } });
+
+export async function answerLedgerHttp(server: FakeLedgerServer, path: FakeHttpPath, query: URLSearchParams, body: unknown): Promise<FakeHttpAnswer> {
+  switch (path) {
+    case "switch":
+      return { status: 204 };
+    case "ledger": {
+      const keys = (query.get("results") ?? "").split(",").filter((key) => key !== "");
+      if (new Set(keys).size > LEDGER_RESULT_KEYS_MAX) return refusal(400, "invalid_request");
+      const view = await server.ledger(keys);
+      return view === null ? { status: 503 } : { status: 200, body: view };
+    }
+    case "intent": {
+      const verdict = await server.intent(body as OrderIntentRequest);
+      if (verdict.kind === "unreachable") return { status: 503 };
+      if (verdict.kind === "refused") return refusal(409, verdict.code, { ledger: verdict.ledger });
+      if (verdict.kind === "recorded") return { status: 200, body: { state: "recorded", ledger: verdict.ledger } };
+      return { status: 200, body: { state: "duplicate", ledger: verdict.ledger, ...(verdict.result === null ? {} : { result: verdict.result }) } };
+    }
+    case "result": {
+      const verdict = await server.result(body as OrderAuditResultRequest);
+      if (verdict.kind === "recorded") return { status: 200, body: { result: verdict.result, ledger: verdict.ledger } };
+      if (verdict.kind === "conflict") return refusal(409, "result_conflict", { result: verdict.result, ledger: verdict.ledger });
+      return verdict.kind === "gone" ? refusal(404, "order_intent_not_found") : { status: 503 };
+    }
+    case "send-started": {
+      const verdict = await server.sendStarted((body as { idempotencyKey: string }).idempotencyKey);
+      if (verdict === "marked") return { status: 204 };
+      if (verdict === "closed") return refusal(409, "order_intent_closed");
+      return verdict === "not_found" ? refusal(404, "order_intent_not_found") : { status: 503 };
+    }
   }
 }

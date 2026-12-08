@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import type { DeviceSigner } from "../feed/ticket";
-import { deleteSigningInput, fetchBlob, putBlob, putSigningInput, readSigningInput } from "./sync";
+import { deleteBlob, deleteSigningInput, fetchBlob, putBlob, putSigningInput, readSigningInput, vaultSyncProblemText } from "./sync";
 
 const BLOB = { format: 1, version: 2, kdf: { kind: "pbkdf2_sha256" as const, iterations: 600_000 }, salt: "AAAAAAAAAAAAAAAAAAAAAA", iv: "AAAAAAAAAAAAAAAA", ciphertext: "eA" };
 const signer: DeviceSigner = { publicKey: async () => new Uint8Array(65), sign: async () => new Uint8Array(64) };
@@ -25,6 +25,36 @@ describe("키 암호화 서버 저장 요청", () => {
     expect(await fetchBlob(signer, fetcher, () => 200)).toBeNull();
     expect(sent[2]!.init.headers).toMatchObject({ "x-tikk-signed-at": "200" });
     expect(JSON.stringify(sent.map((call) => call.init.body ?? ""))).not.toMatch(/password/i);
+  });
+
+  test("429 응답은 서버 원문 대신 code로 안내 문구를 고르고 실패 JSON을 한 번만 파싱한다", async () => {
+    const countedReply = (code: string, message: string) => {
+      let jsonCalls = 0;
+      const response = new Response(JSON.stringify({ code, message }), { status: 429 });
+      const original = response.json.bind(response);
+      response.json = () => {
+        jsonCalls += 1;
+        return original();
+      };
+      return { fetcher: (async () => response) as unknown as typeof fetch, calls: () => jsonCalls };
+    };
+    const put = countedReply("rate_limited", "raw server internal detail");
+    const putError = await putBlob(signer, 0, { ...BLOB, version: 1 }, put.fetcher, () => 100).catch((error: unknown) => error);
+    expect(vaultSyncProblemText(putError)).toBe("요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.");
+    expect(put.calls()).toBe(1);
+
+    const del = countedReply("rate_limited", "raw server internal detail");
+    const deleteError = await deleteBlob(signer, 1, del.fetcher, () => 100).catch((error: unknown) => error);
+    expect(vaultSyncProblemText(deleteError)).toBe("요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.");
+    expect(del.calls()).toBe(1);
+
+    const get = countedReply("vault_reads_exhausted", "raw server internal detail");
+    const getError = await fetchBlob(signer, get.fetcher, () => 100).catch((error: unknown) => error);
+    expect(vaultSyncProblemText(getError)).toBe("금고 묶음 내려받기가 한 시간 한도를 넘었습니다.");
+    expect(get.calls()).toBe(1);
+
+    const bare429 = await putBlob(signer, 0, { ...BLOB, version: 1 }, (async () => new Response("", { status: 429 })) as unknown as typeof fetch, () => 100).catch((error: unknown) => error);
+    expect(vaultSyncProblemText(bare429)).toBe("요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.");
   });
 });
 

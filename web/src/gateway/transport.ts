@@ -8,6 +8,8 @@ import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwi
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { capabilitiesOf } from "../features/order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
+import { KST_OFFSET_SECONDS } from "../lib/kst";
+import { isBrokerAppOnlyHere } from "../shell";
 import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";
 import type { DeskEvent, EngineAccountQuery, EngineAccountTarget } from "../vault/engine/types";
 import { GatewayUnanswered } from "./client";
@@ -15,7 +17,7 @@ import type { GatewayCaller } from "./orders";
 
 export const QUERY_WAIT_MS = 15_000;
 export { ORDER_WAIT_MS };
-const KST_OFFSET_MS = 9 * 3_600_000;
+const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 
 export type EngineChannel = Pick<EnginePort, "request" | "subscribe"> & { readonly isMeasuring?: boolean };
 
@@ -220,7 +222,7 @@ export class EngineCaller implements GatewayCaller {
 
   private async fillsToday(call: Extract<GatewayCall, { type: "fills_range" }>): Promise<GatewayOutcome> {
     const today = kstCompact(this.deps.now());
-    if (call.from > today || call.to < today) return unsupported();
+    if (call.from !== today || call.to !== today) return unsupported();
     const answer = (await this.transport.query(call.target, { type: "fills" })).outcome;
     if (answer.status === "err") return answer;
     if (answer.reply.type !== "fills") return failure("unknown");
@@ -228,7 +230,7 @@ export class EngineCaller implements GatewayCaller {
   }
 }
 
-const appOnly = (broker: BrokerAccountRef["broker"]): boolean => BROKER_PROFILE[broker].placement.web === "app_only";
+const isWebAppOnly = (broker: BrokerAccountRef["broker"]): boolean => BROKER_PROFILE[broker].placement.web === "app_only";
 
 function targetOfCall(call: GatewayCall): BrokerAccountRef | null {
   switch (call.type) {
@@ -272,10 +274,17 @@ export class DirectCaller implements GatewayCaller {
         return unsupported();
       default: {
         const target = targetOfCall(call);
-        if (target === null || appOnly(target.broker)) return unsupported();
-        return ready ? engine.call(call) : failure("not_connected");
+        if (target === null || isBrokerAppOnlyHere(target.broker)) return unsupported();
+        if (!ready) return failure("not_connected");
+        if (!engine.knows(target) && this.isAppOnlyFallback(target)) return unsupported();
+        return engine.call(call);
       }
     }
+  }
+
+  private isAppOnlyFallback(target: BrokerAccountRef): boolean {
+    const key = accountKey(target);
+    return (this.deps.appOnlyRows?.() ?? []).some((row) => isWebAppOnly(row.target.broker) && accountKey(row.target) === key);
   }
 
   private accounts(engine: EngineCaller | null): GatewayOutcome {
@@ -285,7 +294,7 @@ export class DirectCaller implements GatewayCaller {
     const engineItems = own.map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
     const seen = new Set(engineItems.map((item) => accountKey(item.target)));
     const extraItems = extra
-      .filter((row) => appOnly(row.target.broker) && !seen.has(accountKey(row.target)))
+      .filter((row) => isWebAppOnly(row.target.broker) && !seen.has(accountKey(row.target)))
       .map((row): GatewayAccount => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
     return { status: "ok", reply: { type: "accounts", items: [...engineItems, ...extraItems], orderSwitch } };
   }

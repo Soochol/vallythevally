@@ -1,6 +1,7 @@
 import type { KeyOwnerConflict } from "../../api/generated/contract/KeyOwnerConflict";
 import type { KeyOwnerPlace } from "../../api/generated/contract/KeyOwnerPlace";
 import { deviceStorage } from "../../lib/deviceStorage";
+import { isDesktopApp } from "../../shell";
 import type { EngineAppCommand, EngineKeyListing } from "../../vault/protocol";
 import { base64url, bindDeviceKey, type DeviceSigner } from "../ticket";
 import type { EngineState } from "../enginePort";
@@ -40,6 +41,7 @@ export interface KeyOwnerDeps {
   readonly storage: Pick<Storage, "getItem" | "setItem">;
   readonly randomBytes: (length: number) => Uint8Array;
   readonly channel?: OwnerChannel | null;
+  readonly place?: KeyOwnerPlace;
 }
 
 export interface KeyOwnerPort {
@@ -72,6 +74,7 @@ type ClaimResult = "owned" | "elsewhere" | "failed";
 export class KeyOwnerCoordinator {
   private readonly listings = new Map<string, EngineKeyListing>();
   private readonly owned = new Set<string>();
+  private readonly heldElsewhere = new Set<string>();
   private readonly claiming = new Set<string>();
   private readonly retries = new Map<string, unknown>();
   private holderValue: string | null = null;
@@ -87,6 +90,7 @@ export class KeyOwnerCoordinator {
     private readonly port: KeyOwnerPort,
     private readonly report: OwnerReport,
     private readonly heardOrderVersion?: (version: number) => void,
+    private readonly readOrderLedger?: () => void,
   ) {}
 
   get holder(): string {
@@ -124,6 +128,7 @@ export class KeyOwnerCoordinator {
     for (const handle of this.retries.values()) this.deps.clearTimer(handle);
     this.retries.clear();
     this.owned.clear();
+    this.heldElsewhere.clear();
     this.listings.clear();
   }
 
@@ -195,6 +200,7 @@ export class KeyOwnerCoordinator {
       if (listing && this.active) void this.post("release", listing);
     }
     this.owned.clear();
+    this.heldElsewhere.clear();
     for (const handle of this.retries.values()) this.deps.clearTimer(handle);
     this.retries.clear();
     this.clearBeat();
@@ -202,10 +208,11 @@ export class KeyOwnerCoordinator {
 
   private forget(id: string): void {
     this.owned.delete(id);
+    this.heldElsewhere.delete(id);
     const handle = this.retries.get(id);
     if (handle !== undefined) this.deps.clearTimer(handle);
     this.retries.delete(id);
-    if (this.owned.size === 0) this.clearBeat();
+    this.clearIdleBeat();
   }
 
   private claimMissing(): void {
@@ -244,14 +251,16 @@ export class KeyOwnerCoordinator {
       let response: Response;
       try {
         const signedAtMs = this.deps.now();
-        const signature = base64url(await this.deps.signer.sign(claimSigningInput(listing.broker, fingerprint, "web", this.holder, takeover, signedAtMs)));
-        response = await this.post("claim", listing, { place: "web", takeover, signedAtMs, signature });
+        const place: KeyOwnerPlace = this.deps.place ?? "web";
+        const signature = base64url(await this.deps.signer.sign(claimSigningInput(listing.broker, fingerprint, place, this.holder, takeover, signedAtMs)));
+        response = await this.post("claim", listing, { place, takeover, signedAtMs, signature });
       } catch {
         return "failed";
       }
       if (response.status === 200) {
         if (!this.active || !this.listings.has(listing.id)) return "owned";
         this.owned.add(listing.id);
+        this.heldElsewhere.delete(listing.id);
         this.port.command({ type: "key_owner", id: listing.id, owned: true });
         if (takeover) this.port.command({ type: "retry_key", id: listing.id });
         this.report(listing.id, "owned");
@@ -272,6 +281,7 @@ export class KeyOwnerCoordinator {
         const conflict = await conflictOf(response);
         this.port.command({ type: "key_owner", id: listing.id, owned: false });
         this.report(listing.id, "elsewhere", conflict);
+        if (this.active && this.listings.has(listing.id)) this.watchElsewhere(listing.id);
         return "elsewhere";
       }
       return "failed";
@@ -294,12 +304,22 @@ export class KeyOwnerCoordinator {
     this.beatTimer = this.deps.setTimer(tick, KEY_OWNER_BEAT_MS);
   }
 
+  private watchElsewhere(id: string): void {
+    this.heldElsewhere.add(id);
+    this.ensureBeat();
+  }
+
+  private clearIdleBeat(): void {
+    if (this.owned.size === 0 && this.heldElsewhere.size === 0) this.clearBeat();
+  }
+
   private clearBeat(): void {
     if (this.beatTimer !== null) this.deps.clearTimer(this.beatTimer);
     this.beatTimer = null;
   }
 
   private async beat(): Promise<void> {
+    if (this.owned.size === 0 && this.heldElsewhere.size > 0) this.readOrderLedger?.();
     for (const id of [...this.owned]) {
       const listing = this.listings.get(id);
       if (!listing || !this.active) continue;
@@ -321,11 +341,12 @@ export class KeyOwnerCoordinator {
       if (code === "taken_over") {
         this.port.command({ type: "key_owner", id, owned: false });
         this.report(id, "taken_over");
+        this.heldElsewhere.add(id);
       } else {
         this.claimMissing();
       }
     }
-    if (this.owned.size === 0) this.clearBeat();
+    this.clearIdleBeat();
   }
 }
 
@@ -389,5 +410,6 @@ export function browserKeyOwnerDeps(signer: DeviceSigner): KeyOwnerDeps {
     storage: deviceStorage() ?? FORGETFUL_STORAGE,
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
     channel: browserOwnerChannel(),
+    place: isDesktopApp() ? "app" : "web",
   };
 }

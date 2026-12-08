@@ -1,0 +1,10 @@
+[Unit]
+Description=tikk api DB를 한 시간마다 스냅샷
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

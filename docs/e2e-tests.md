@@ -19,6 +19,13 @@
 
 반대로 너무 잘게 쪼개지 않는다. 시험마다 새 context를 만들고 앱을 열기 때문에 시험 하나에 약 0.2초(Navigate와 Before Hooks)가 든다. 몇 초짜리 시험을 단언 하나씩으로 쪼개면 전체가 느려진다. 한 동작을 확인하는 데 필요한 단언은 한 시험에 둔다.
 
+같은 페이지 안에서의 단순 탭/목록 전환을 검증할 때마다 `page.goto()`를 반복하지 않고 UI 클릭이나 `page.goBack()`을 쓰며, 반응형 폭 검증도 2px 단위 전수 루프 대신 CSS 브레이크포인트 경계값과 전후 1단계를 고른다.
+
+## `launchOptions`와 선택기 규칙
+
+- 키움 직결·금고 시험은 [`web/playwright.config.ts`](../web/playwright.config.ts)의 `broker` 프로젝트와 [`web/e2e/fixtures/broker-args.ts`](../web/e2e/fixtures/broker-args.ts)가 공용 `launchOptions`를 준다. 개별 spec 파일에 `test.use({ launchOptions })`를 추가해 워커 풀을 쪼개지 않는다.
+- PR·사전 관문용 빠른 선택(`python3 scripts/web.py e2e --quick`)은 [`scripts/e2e_select.py`](../scripts/e2e_select.py)의 `FEATURE_SPEC_PREFIXES`와 `CORE_E2E_SPECS`를 쓴다. 새 `web/src/features/<이름>` 디렉터리나 도메인 spec 접두사가 기존 이름과 다르면 `FEATURE_SPEC_PREFIXES`를 함께 맞춘다.
+
 예산 초과는 실패가 아니라 경고다. 실행이 끝나면 `budget-reporter.ts`가 30초를 넘은 시험을 오래 걸린 순서로 출력하고 실행의 `results/budget.json`에 남긴다. 예산은 `VALLY_E2E_BUDGET_MS`로 바꿀 수 있다.
 
 시험별 시간은 같은 `results/`에 `durations.json`으로도 남는다. 최상위는 `runStart`(실행 시작 시각)와 `count`(시험 수), `tests`(시험마다 `file`, `line`, `title`, `status`, `durationMs`, `workerIndex`, `startMs`(실행 시작부터 잰 시작 시각), `retry`)다. 재시도, 실패, 건너뜀도 한 줄씩 들어간다. 실행 폴더는 곧 지워지므로 같은 JSON을 gzip과 base64로 바꾼 한 줄 `e2e-durations: <base64>`도 표준 출력에 나와 chute 검증 로그에 보존된다. 이 줄은 마지막 요약보다 앞에 나온다. 로그에서 JSON으로 되돌린다.
@@ -81,6 +88,8 @@ env VALLY_E2E_CPU_THROTTLE=4 python3 scripts/web.py e2e --repeat-each=20 --worke
 ```
 
 `VALLY_E2E_CPU_THROTTLE`은 1 이상의 수이며, `scenario` fixture가 그 context의 모든 페이지에 Chromium CPU 제한을 건다. 실제 부하는 시험 실행기와 정적 호스트도 느리게 하므로 완전히 같지는 않지만, 브라우저 안의 타이머·애니메이션·렌더 경합을 반복으로 재현하기에는 충분하다. `--repeat-each`와 `--workers`는 Playwright 인수다. `--workers`가 12를 넘으면 12로 줄어든다.
+
+시험이 Docker 컨테이너를 띄울 때는 `--network host`나 `--network none`을 쓴다. 기본 bridge 네트워크는 호스트에 veth 인터페이스를 만들었다 지우고, 그때 이 PC에서 돌던 Chromium의 요청이 `net::ERR_NETWORK_CHANGED`로 끊긴다. 화면 조각을 못 받은 e2e는 창을 찾다가 시험 제한 90초를 넘긴다.
 
 ## 기계 검사
 

@@ -235,6 +235,12 @@ class EntryCaddyTest(unittest.TestCase):
                 self.assertIsNone(headers["server"])
                 self.assertEqual(send(APP, "/internal/v1/health")[0], 404)
                 self.assertEqual(send(APP, "/vault-csp.caddy")[0], 404)
+                self.assertEqual(send(APP, "/vault-app-direct")[0], 404)
+                desktop = {"User-Agent": "TikkDesktop/0.1.0"}
+                self.assertEqual(send("vault.tikk.trading", "/app/vault.html")[0], 404)
+                status, headers, _ = send("vault.tikk.trading", "/app/vault.html", desktop)
+                self.assertEqual((status, headers["cache-control"]), (200, "private"))
+                self.assertIn("http://127.0.0.1:*", headers["content-security-policy"])
                 self.assertEqual(json.loads(send(APP, "/v1/session")[2])["upstream"], "api")
                 self.assertEqual(json.loads(send("gw.tikk.trading", "/v1/gateway")[2])["upstream"], "gw")
                 self.assertEqual(send("rt.tikk.trading", "/v1/feed")[0], 401)

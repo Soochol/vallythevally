@@ -3,9 +3,11 @@ import type { ServerModeKind } from "../api/generated/ServerModeKind";
 import { DAY_SECONDS, kstIsoDate, KST_OFFSET_SECONDS } from "../lib/kst";
 import { serverNow, useServerClock } from "../stores/serverClock";
 import {
+  extractServerCalendar,
   parseServerModePayload,
   SERVER_MODE_PATH,
   tryParseServerModePayload,
+  useServerCalendarStore,
   useServerModeStore,
   type ServerModePayload,
 } from "./serverMode";
@@ -28,23 +30,30 @@ export function msUntilNextKstMidnight(nowMs: number): number {
 
 export async function loadServerMode(read: ReadMode = readFromServer): Promise<ServerModeKind> {
   let parsed: ServerModePayload = { kind: "local", marketClosedToday: null };
+  let calendar = { closedDays: [] as readonly string[], openOverrides: [] as readonly string[] };
   try {
-    parsed = parseServerModePayload(await read(AbortSignal.timeout(SERVER_MODE_TIMEOUT_MS)));
+    const raw = await read(AbortSignal.timeout(SERVER_MODE_TIMEOUT_MS));
+    parsed = parseServerModePayload(raw);
+    calendar = extractServerCalendar(raw) ?? calendar;
   } catch {
     parsed = { kind: "local", marketClosedToday: null };
   }
   useServerModeStore.setState(parsed);
+  useServerCalendarStore.setState(calendar);
   return parsed.kind;
 }
 
 export async function refreshServerMode(read: ReadMode = readFromServer): Promise<boolean> {
   try {
-    const parsed = tryParseServerModePayload(await read(AbortSignal.timeout(SERVER_MODE_TIMEOUT_MS)));
+    const raw = await read(AbortSignal.timeout(SERVER_MODE_TIMEOUT_MS));
+    const parsed = tryParseServerModePayload(raw);
     if (parsed === null) {
       useServerModeStore.setState({ marketClosedToday: null });
       return false;
     }
     useServerModeStore.setState(parsed);
+    const calendar = extractServerCalendar(raw);
+    if (calendar !== null) useServerCalendarStore.setState(calendar);
     return true;
   } catch {
     useServerModeStore.setState({ marketClosedToday: null });

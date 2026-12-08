@@ -542,10 +542,22 @@ pub struct Usage {
     pub trs: Vec<TrUsage>,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct QueueDepth {
-    pub queued: usize,
-    pub abandoned: usize,
+pub(crate) struct QueueDepth {
+    pub(crate) queued: usize,
+    pub(crate) abandoned: usize,
+}
+
+#[cfg(test)]
+pub(crate) struct QueueHold(Arc<Inner>);
+
+#[cfg(test)]
+impl Drop for QueueHold {
+    fn drop(&mut self) {
+        self.0.lock().held = false;
+        self.0.wake.notify_one();
+    }
 }
 
 struct Job {
@@ -583,6 +595,8 @@ enum Gate {
 
 #[derive(Default)]
 struct Queue {
+    #[cfg(test)]
+    held: bool,
     lanes: [VecDeque<u64>; 5],
     jobs: HashMap<u64, Job>,
     by_key: HashMap<DedupeKey, u64>,
@@ -873,7 +887,14 @@ impl KiwoomRest {
         self.inner.usage()
     }
 
-    pub fn queue_depth(&self, api_id: impl Into<Endpoint>) -> QueueDepth {
+    #[cfg(test)]
+    pub(crate) fn hold_queue(&self) -> QueueHold {
+        self.inner.lock().held = true;
+        QueueHold(self.inner.clone())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn queue_depth(&self, api_id: impl Into<Endpoint>) -> QueueDepth {
         let api_id = api_id.into();
         let q = self.inner.lock();
         let mut queued = 0;
@@ -1203,6 +1224,10 @@ impl Inner {
     fn next_step(&self) -> Step {
         let now_kst = self.clock.now();
         let mut q = self.lock();
+        #[cfg(test)]
+        if q.held {
+            return Step::Idle;
+        }
         let current_gen = self.auth.rebind_gen();
         q.fail_stale_issue_waiters(current_gen);
         if let Some(err) = self.access_refusal() {
@@ -1902,6 +1927,7 @@ pub mod testing {
     pub use super::super::api::ApiId;
     use super::super::api::Endpoint;
     use super::super::transport::{HttpRequest, HttpResponse, Transport, TransportError};
+    use crate::pause_gate::{Pause, PauseGate};
 
     #[derive(Debug, Clone)]
     pub struct Sent {
@@ -1918,11 +1944,20 @@ pub mod testing {
         sent: Mutex<Vec<Sent>>,
         handler: Handler,
         latency: Duration,
+        holds: Mutex<Vec<(Endpoint, std::sync::Arc<PauseGate>)>>,
     }
 
     impl FakeTransport {
         pub fn new(latency: Duration, handler: impl Fn(&Sent) -> Result<HttpResponse, TransportError> + Send + Sync + 'static) -> Self {
-            FakeTransport { sent: Mutex::new(Vec::new()), handler: Box::new(handler), latency }
+            FakeTransport { sent: Mutex::new(Vec::new()), handler: Box::new(handler), latency, holds: Mutex::new(Vec::new()) }
+        }
+
+        pub fn hold(&self, api_id: Endpoint) -> Pause {
+            let (gate, pause) = PauseGate::new();
+            let mut holds = self.holds.lock().unwrap();
+            holds.retain(|(_, existing)| !existing.is_released());
+            holds.push((api_id, gate));
+            pause
         }
 
         pub fn sent(&self) -> Vec<Sent> {
@@ -1944,9 +1979,16 @@ pub mod testing {
                 body: req.body.expose().clone(),
             };
             let reply = (self.handler)(&sent);
+            let held = self.holds.lock().unwrap().iter().find(|(api_id, gate)| !gate.is_released() && *api_id == sent.api_id).map(|(_, gate)| gate.clone());
             self.sent.lock().unwrap().push(sent);
+            if let Some(held) = &held {
+                held.arrive();
+            }
             let latency = self.latency;
             Box::pin(async move {
+                if let Some(held) = held {
+                    held.wait_for_release().await;
+                }
                 tokio::time::sleep(latency).await;
                 reply
             })

@@ -6,7 +6,7 @@ import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderAuditResult } from "../../api/generated/contract/OrderAuditResult";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { OrderResolvedBy } from "../../api/generated/contract/OrderResolvedBy";
-import type { EngineView } from "../../features/order/orderStage";
+import type { EngineView } from "./orderView";
 import type { BrokersState } from "../../api/generated/contract/BrokersState";
 import type { FeedVenue } from "../../api/generated/contract/FeedVenue";
 import type { ProgramRow } from "../../api/generated/contract/ProgramRow";
@@ -38,11 +38,19 @@ export type EngineHttpResult =
   | { readonly type: "answered"; readonly status: number; readonly body: string; readonly nextKey?: string }
   | { readonly type: "failed"; readonly stage: EngineFailStage; readonly timedOut: boolean };
 
+export interface EngineHttpHeader {
+  readonly name: string;
+  readonly value: string;
+}
+
 export interface EngineHttpCall {
   readonly id: number;
+  readonly broker?: "kiwoom" | "kis";
+  readonly method?: "GET" | "POST";
   readonly path: string;
   readonly apiId: string;
   readonly token: string | null;
+  readonly headers?: readonly EngineHttpHeader[];
   readonly body: string;
   readonly continueKey?: string;
   readonly orderKey?: string;
@@ -50,7 +58,7 @@ export interface EngineHttpCall {
 
 export type EngineOutput =
   | { readonly type: "http"; readonly value: EngineHttpCall }
-  | { readonly type: "ws_open"; readonly value: { readonly key: string } }
+  | { readonly type: "ws_open"; readonly value: { readonly key: string; readonly broker?: "kiwoom" | "kis" } }
   | { readonly type: "ws_send"; readonly value: { readonly key: string; readonly text: string } }
   | { readonly type: "ws_close"; readonly value: { readonly key: string } }
   | { readonly type: "event"; readonly value: EngineEvent };
@@ -95,6 +103,7 @@ export type DeskEvent =
 
 export type EngineCommandWire =
   | EngineOrderWire
+  | { readonly type: "set_host_capabilities"; readonly kis: boolean }
   | { readonly type: "add_key"; readonly id: string; readonly key: { readonly broker: string; readonly label: string; readonly appKey: string; readonly appSecret: string; readonly htsId?: string; readonly accountNo?: string } }
   | { readonly type: "remove_key"; readonly id: string }
   | { readonly type: "set_key_disabled"; readonly id: string; readonly disabled: boolean }

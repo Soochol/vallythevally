@@ -16,6 +16,7 @@ pub const TICKET_LIFETIME_SECS: i64 = 60;
 pub const TICKET_MAX_SKEW_SECS: i64 = 5;
 pub const TICKET_CLAIMS_BYTES: usize = 85;
 pub const TICKET_TEXT_MAX_BYTES: usize = 256;
+#[cfg(feature = "sign")]
 const TICKET_SIGNING_CONTEXT: &[u8] = b"tikk-ticket-v1\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

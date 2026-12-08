@@ -49,6 +49,7 @@ pub struct OrderIntentOpen {
     pub command: OrderCommand,
     #[ts(type = "number")]
     pub at_ms: i64,
+    #[serde(default)]
     pub send_started: bool,
 }
 
@@ -136,6 +137,13 @@ mod tests {
 
     fn key(text: &str) -> IdempotencyKey {
         IdempotencyKey::parse(text).unwrap()
+    }
+
+    #[test]
+    fn an_open_row_from_a_server_without_the_send_start_mark_reads_as_unmarked() {
+        let mut row = serde_json::to_value(OrderIntentOpen { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-0000000001"), command: place(), at_ms: 5, send_started: true }).unwrap();
+        row.as_object_mut().unwrap().remove("sendStarted");
+        assert!(!serde_json::from_value::<OrderIntentOpen>(row).unwrap().send_started);
     }
 
     fn place() -> OrderCommand {

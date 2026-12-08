@@ -129,9 +129,9 @@ export function linkStateText(link: KiwoomLinkStatus): string {
 
 export const systemButtonSentence = (link: KiwoomLinkStatus | null): string => (link === null ? "시세 연결 상태를 불러오는 중입니다" : `시세 연결 ${linkStateText(link)}`);
 
-export function addResult(link: KiwoomLinkStatus, now: number): { tone: "ok" | "wait" | "error"; text: string } {
+export function addResult(link: KiwoomLinkStatus, now: number, broker: Broker): { tone: "ok" | "wait" | "error"; text: string } {
   if (link.state === "connected") return { tone: "ok", text: "토큰 받음" };
-  const reason = shortReason(link, now);
+  const reason = shortReason(link, now, broker);
   if (link.state === "failed") return link.problem === "issueIntervalWait" || link.problem === "authUncertain" || link.problem === "network" || link.problem === "upstreamNotAnswering" ? { tone: "wait", text: `대기 · ${reason}` } : { tone: "error", text: `오류 · ${reason}` };
   if (link.state === "connecting") return { tone: "wait", text: reason ? `대기 · ${reason}` : "대기 · 연결하는 중입니다" };
   return { tone: "wait", text: `대기 · ${linkStateText(link)}` };

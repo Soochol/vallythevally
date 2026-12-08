@@ -70,6 +70,10 @@ pub struct BrokerAccountRef {
     pub broker_account: BrokerAccountNo,
 }
 
+pub fn same_account_digits(left: &str, right: &str) -> bool {
+    left.trim().bytes().filter(|&byte| byte != b'-').eq(right.trim().bytes().filter(|&byte| byte != b'-'))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export, export_to = "contract/")]

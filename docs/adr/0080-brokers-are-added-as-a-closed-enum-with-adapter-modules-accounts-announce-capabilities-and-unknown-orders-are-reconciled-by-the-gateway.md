@@ -5,6 +5,7 @@
 [ADR 0043](0043-market-source-is-one-key-of-either-broker-and-switching-drops-the-cache.md)의 "공급원은 기능을 알리고 화면은 그 집합으로 그린다"를 주문 축으로 옮긴다.
 
 - (2026-12-05 개정) 불확정 대조는 엔진이 하고, 프로필에 `placement`를 더한다. 어댑터는 공통 코어로 옮긴다. [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md).
+- (2026-12-07 대체) 게이트웨이 셀(`broker-gw`)이 퇴역해 "불확정 주문은 게이트웨이가 조회로 맞춘다"는 부분을 대체했다. 대조는 직결 엔진이 하고 진실은 서버 주문 장부가 쥔다. [ADR 0085](0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md).
 
 ## 정한 것
 

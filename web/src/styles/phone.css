@@ -633,7 +633,6 @@ button.phone-matrix-cell {
 :is(
   .ph-idx-level,
   .ph-rate-chip,
-  .ph-breadth-val,
   .ph-flow-val,
   .phone-flow-kv-val,
   .phone-flow-bar-val,
@@ -652,7 +651,6 @@ button.phone-matrix-cell {
 :is(
   .ph-idx-level,
   .ph-rate-chip,
-  .ph-breadth-val,
   .ph-flow-val,
   .phone-flow-kv-val,
   .phone-flow-bar-val,

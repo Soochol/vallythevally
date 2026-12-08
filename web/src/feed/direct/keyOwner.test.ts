@@ -25,6 +25,7 @@ class Rig {
   lockRelease: (() => void)[] = [];
   signed: string[] = [];
   withLocks = true;
+  orderReads = 0;
   posted: OwnerRequest[] = [];
   handlers: ((request: OwnerRequest) => void)[] = [];
 
@@ -52,7 +53,7 @@ class Rig {
     },
   };
 
-  make(): KeyOwnerCoordinator {
+  make(place?: "web" | "app"): KeyOwnerCoordinator {
     const coordinator = new KeyOwnerCoordinator(
       {
         fetch: async (input, init) => {
@@ -73,9 +74,12 @@ class Rig {
         storage: { getItem: (key) => this.storage.get(key) ?? null, setItem: (key, value) => void this.storage.set(key, value) },
         randomBytes: (length) => new Uint8Array(length).fill(0xab),
         channel: this.channel,
+        ...(place ? { place } : {}),
       },
       { command: (command) => this.commands.push(command) },
       (id, owner, detail) => this.reports.push([id, owner, detail]),
+      undefined,
+      () => void (this.orderReads += 1),
     );
     return coordinator;
   }
@@ -438,5 +442,62 @@ describe("키 주인 가져오기와 쓰지 않기", () => {
     owner.keys([{ ...LISTING, disabled: false }]);
     await flush();
     expect(rig.paths()).toEqual(["claim"]);
+  });
+});
+
+describe("F95 다른 곳이 쥔 키만 있는 브라우저의 장부 읽기", () => {
+  const watching = async (rig: Rig) => {
+    const owner = rig.make();
+    owner.start();
+    await rig.grantLock();
+    owner.engineState("ready");
+    owner.keys([LISTING]);
+    await flush();
+    return owner;
+  };
+
+  test.each([
+    ["claim이 key_in_use", [json(409, { code: "key_in_use", place: "app", sinceMs: 5 })]],
+    ["beat가 taken_over", [json(200, { state: "owned", beatEveryMs: 30_000, staleAfterMs: 90_000 }), json(409, { code: "taken_over" })]],
+  ])("%s로 끝나도 박동 주기마다 장부를 읽고, 가져오면 박동으로 돌아간다", async (_, answers) => {
+    const rig = new Rig();
+    for (const answer of answers) rig.answers.push(() => answer);
+    const owner = await watching(rig);
+    if (answers.length > 1) await rig.advance(KEY_OWNER_BEAT_MS);
+    rig.calls.length = 0;
+    const before = rig.orderReads;
+    await rig.advance(KEY_OWNER_BEAT_MS);
+    await rig.advance(KEY_OWNER_BEAT_MS);
+    expect(rig.orderReads - before).toBe(2);
+    expect(rig.calls).toEqual([]);
+    await owner.takeover(ID);
+    rig.calls.length = 0;
+    const read = rig.orderReads;
+    await rig.advance(KEY_OWNER_BEAT_MS);
+    expect(rig.paths()).toEqual(["beat"]);
+    expect(rig.orderReads).toBe(read);
+  });
+
+  test("데스크톱 앱 자리(place=app)는 서명 입력과 claim 본문 모두 app으로 보낸다", async () => {
+    const rig = new Rig();
+    const owner = rig.make("app");
+    owner.start();
+    await rig.grantLock();
+    owner.engineState("ready");
+    owner.keys([LISTING]);
+    await flush();
+    expect(rig.signed[0]).toBe(claimSigningInput("kiwoom", "0".repeat(64), "app", "ab".repeat(16), false, 1_000));
+    expect(rig.calls[0]!.body).toMatchObject({ place: "app", takeover: false });
+  });
+
+  test("다른 곳이 쥔 키가 목록에서 빠지면 읽기를 멈춘다", async () => {
+    const rig = new Rig();
+    rig.answers.push(() => json(409, { code: "key_in_use" }));
+    const owner = await watching(rig);
+    owner.keys([]);
+    await flush();
+    const before = rig.orderReads;
+    await rig.advance(KEY_OWNER_BEAT_MS * 3);
+    expect(rig.orderReads).toBe(before);
   });
 });

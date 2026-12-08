@@ -1,0 +1,17 @@
+[Unit]
+Description=tikk 공개 서비스 감시
+OnFailure=tikk-watch-alert@%n.service
+
+[Service]
+Type=oneshot
+Environment=TIKK_API_DB_PATH=%h/vally-data/tikk-api/api.db
+Environment=TIKK_LITESTREAM_DIR=%h/vally-data/backups/tikk-api/replica
+Environment=TIKK_OFFSITE_CONFIG=%h/.config/vally/tikk-offsite
+Environment=TIKK_WATCH_API_ENV=%h/.config/vally/tikk-api.env
+Environment=VALLY_TELEGRAM=%h/.config/vally/telegram
+EnvironmentFile=-%h/.config/vally/tikk-ops.env
+StateDirectory=tikk-watch
+UMask=0077
+Nice=10
+TimeoutStartSec=10min
+ExecStart=%h/apps/vallythevally/deploy/systemd/tikk-watch

@@ -1,5 +1,5 @@
 import { bookFrame, IP_REJECTED, SyntheticKiwoom, tradeFrame } from "./fixtures/kiwoom-direct/synthetic";
-import { BROKER_BROWSER_ARGS, ENGINE_VERSION, everything, fingerprintOf, frameReplies, KEY_ONE, KEY_TWO, openVaultWithTwoKeys, ownerOf, post, postPort, replies, startEngine, typed, wanted } from "./fixtures/vault-engine";
+import { ENGINE_VERSION, everything, fingerprintOf, frameReplies, KEY_ONE, KEY_TWO, openVaultWithTwoKeys, ownerOf, post, postPort, replies, startEngine, typed, wanted } from "./fixtures/vault-engine";
 import { GATEWAY_ORIGIN, SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
 import { decodeMarketBatch } from "../src/vault/engine/marketWire";
 import { expect, fixedWait, test as base } from "./harness";
@@ -24,8 +24,6 @@ type MarketItem = { type: string; symbol: string; state?: { asks: { price: numbe
 
 const marketItems = async (page: Parameters<typeof typed>[0]): Promise<MarketItem[]> =>
   (await typed(page, "market_bin")).flatMap((reply) => (decodeMarketBatch(Uint8Array.from(reply.bytes as number[]).buffer) ?? []) as unknown as MarketItem[]);
-
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 test("두 키로 토큰을 두 번 받고 소켓 둘을 열어, 내 종목을 등록하고 체결·호가를 앱 포트로 돌려준다", async ({ page, kiwoom, gateway }) => {
   void gateway;

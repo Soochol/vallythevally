@@ -138,7 +138,7 @@ pub fn application_with_system(inputs: ApplicationInputs, system: impl Into<Syst
 }
 
 pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<SystemStartup>, source: Arc<dyn MarketSource>) -> Arc<AppState> {
-    let SystemStartup { state: system, key_setup, kis_factory, order_switch, duckdb_threads } = startup.into();
+    let SystemStartup { state: system, key_setup, kis_factory, order_switch, duckdb_threads, ws_seams } = startup.into();
     let ApplicationInputs { rest, clock, symbols, db, screener_store, stream: (stream, events), static_dir, screener_update_on_connect } = inputs;
     let generation = symbols.generation();
     let route = Arc::new(FeatureRoute::new(rest.clone(), clock.clone()));
@@ -199,7 +199,7 @@ pub fn application_with_source(inputs: ApplicationInputs, startup: impl Into<Sys
     let collected_store = crate::collected_store::CollectedStore::with_threads(duckdb_threads);
     let collected = crate::collected::Collected::new(collected_store.clone());
     let premarket = crate::premarket::PreMarketService::new(collected.clone());
-    let shutdown = Shutdown::new();
+    let shutdown = Shutdown::with_ws(ws_seams);
     Arc::new(AppState {
         symbols,
         bars,
@@ -602,14 +602,7 @@ pub async fn start_with(config: &Config, lock: &InstanceLock, adapters: Adapters
     }
     crate::market_overview::start(state.clone(), config.market_samples_dir.clone());
     crate::market::whale_source::start(state.clone(), config.whales_dir.clone()).await;
-    crate::etf::start_collection(state.clone(), config.etf_pdf_dir.clone(), config.naver_base_url.clone());
-    crate::etf::start_shares_collection(
-        state.clone(),
-        config.etf_shares_dir.clone(),
-        config.krx_base_url.clone(),
-        config.krx_api_key.clone(),
-        config.etf_shares_backfill_days,
-    );
+    crate::etf::start_from_config(state.clone(), config);
     crate::kiwoom_themes::start_collection(state.clone(), config.kiwoom_themes_dir.clone());
 
     state.market_overview.set_financial_db_path(Some(config.financial_db_path.clone()));

@@ -1,0 +1,429 @@
+[[route]]
+path = "/api/server-mode"
+class = "front-door"
+where = "crates/api/src/app.rs GET /api/server-mode"
+
+[[route]]
+path = "/api/ws"
+class = "front-door"
+where = "feed-hub /v1/feed + 사용자 PC 직결 엔진"
+
+[[route]]
+path = "/api/symbols"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/bars"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/bars/jump"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/quotes"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/rankings"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/day-summary"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/fundamentals"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/order-book"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/trades"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/trades/older"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/program-trades"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/foreign-holdings"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/investor-net-shares"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/investor-days"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/financial-source"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/financials"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/quote-totals"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/quote-depth"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/tick-cvd"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/volume-profile"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/tape-velocity"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/foreign-broker-series"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/program-series"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/micro-events"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/fresh-walls"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/symbols/{code}/expected-history"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+prefix = "/api/symbols/{code}/brokers"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+prefix = "/api/symbols/{code}/premarket"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+prefix = "/api/symbols/{code}/book-replay"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+prefix = "/api/book-replay/"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/premarket/snapshot"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/watch/micro"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+prefix = "/api/market-overview/"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+prefix = "/api/etf/"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+prefix = "/api/kiwoom-themes"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/heatmap/board"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/heatmap/flow"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/screener/status"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/screener/run"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/screener/live"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+prefix = "/api/backtest/"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/patterns/similar"
+class = "front-door"
+where = "crates/shared-reads"
+
+[[route]]
+path = "/api/script/assist"
+class = "front-door"
+where = "crates/api POST /api/script/assist (ADR 0077)"
+
+[[route]]
+path = "/api/watchlists"
+class = "front-door"
+where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+
+[[route]]
+path = "/api/screens"
+class = "front-door"
+where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+
+[[route]]
+path = "/api/heatmap/themes"
+class = "front-door"
+where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+
+[[route]]
+path = "/api/ui-state"
+class = "front-door"
+where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+
+[[route]]
+prefix = "/api/layouts"
+class = "front-door"
+where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+
+[[route]]
+prefix = "/api/drawings"
+class = "front-door"
+where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+
+[[route]]
+prefix = "/api/strategies"
+class = "front-door"
+where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+
+[[route]]
+prefix = "/api/setup/similar-patterns"
+class = "front-door"
+where = "crates/api /v1/documents + web/src/public-mode/documents.ts"
+
+[[route]]
+path = "/api/public-usage"
+class = "front-door"
+where = "crates/api GET /v1/ops/status 사용량 칸"
+
+[[route]]
+path = "/api/system/settings"
+class = "front-door"
+where = "crates/api GET /v1/ops/status 읽기 부분(설정 변경은 관리 채널)"
+
+[[route]]
+path = "/api/system/kiwoom/health"
+class = "front-door"
+where = "crates/api GET /v1/ops/status 상류 상태 읽기 부분"
+
+[[route]]
+path = "/api/collector/access"
+class = "front-door"
+where = "세션 역할 SessionView.roles 판정"
+
+[[route]]
+path = "/api/collector/status"
+class = "front-door"
+where = "crates/api GET /v1/ops/collector/{status,coverage,disk}"
+
+[[route]]
+path = "/api/collector/coverage"
+class = "front-door"
+where = "crates/api GET /v1/ops/collector/{status,coverage,disk}"
+
+[[route]]
+path = "/api/collector/disk"
+class = "front-door"
+where = "crates/api GET /v1/ops/collector/{status,coverage,disk}"
+
+[[route]]
+path = "/api/setup/export"
+class = "front-door"
+where = "웹 문서 API 셋업 묶음 내보내기·가져오기"
+
+[[route]]
+path = "/api/setup/import"
+class = "front-door"
+where = "웹 문서 API 셋업 묶음 내보내기·가져오기"
+
+[[route]]
+path = "/api/trading/executions/context"
+class = "front-door"
+where = "crates/api /v1/documents/journal + 웹 어댑터"
+
+[[route]]
+path = "/api/trading/executions/history"
+class = "front-door"
+where = "공개 모드 일지: 직결 엔진 fills_range + 브라우저 확정일 캐시"
+
+[[route]]
+path = "/api/trading/executions/forensics"
+class = "front-door"
+where = "공개 모드 일지: 브라우저 WASM(journal-core) + shared-reads 시세"
+
+[[route]]
+path = "/api/screener/update"
+class = "admin-channel"
+where = "Tailscale SSH에서 collector screener start|cancel (ADR 0075)"
+
+[[route]]
+path = "/api/screener/update/cancel"
+class = "admin-channel"
+where = "Tailscale SSH에서 collector screener start|cancel (ADR 0075)"
+
+[[route]]
+path = "/api/system/kiwoom/paths/reset"
+class = "admin-channel"
+where = "Tailscale SSH(서버 저장소·경로 설정 변경)"
+
+[[route]]
+path = "/api/system/kiwoom/saved-only"
+class = "admin-channel"
+where = "Tailscale SSH(서버 저장소·경로 설정 변경)"
+
+[[route]]
+path = "/api/system/realtime/restart"
+class = "admin-channel"
+where = "Tailscale SSH(수집기·허브 유닛 재시작)"
+
+[[route]]
+prefix = "/api/system/kiwoom"
+class = "user-pc"
+where = "사용자 PC 금고·키 등록 마법사(운영자 수집 키는 관리 채널)"
+
+[[route]]
+path = "/api/system/market-source"
+class = "user-pc"
+where = "사용자 PC 직결 엔진·금고(운영자 수집 키는 관리 채널)"
+
+[[route]]
+prefix = "/api/system/orders"
+class = "user-pc"
+where = "사용자 PC 직결 엔진(ADR 0082)"
+
+[[route]]
+path = "/api/trading/account-number"
+class = "user-pc"
+where = "사용자 PC 직결 엔진(ADR 0082)"
+
+[[route]]
+path = "/api/trading/balance"
+class = "user-pc"
+where = "사용자 PC 직결 엔진(ADR 0082)"
+
+[[route]]
+path = "/api/trading/open-orders"
+class = "user-pc"
+where = "사용자 PC 직결 엔진(ADR 0082)"
+
+[[route]]
+path = "/api/trading/orderable"
+class = "user-pc"
+where = "사용자 PC 직결 엔진(ADR 0082)"
+
+[[route]]
+path = "/api/trading/executions"
+class = "user-pc"
+where = "사용자 PC 직결 엔진(ADR 0082)"
+
+[[route]]
+prefix = "/api/trading/commands"
+class = "user-pc"
+where = "사용자 PC 직결 엔진 + api 주문 의도·결과 감사(ADR 0082)"
+
+[[route]]
+prefix = "/api/trading/auto-orders"
+class = "user-pc"
+where = "데스크톱 앱 개인 엔진(자동감시는 앱 전용)"
+
+[[route]]
+prefix = "/api/accumulate"
+class = "user-pc"
+where = "데스크톱 앱 개인 엔진(ADR 0082)"
+
+[[route]]
+path = "/api"
+class = "retired"
+where = "운영자 리스너 404 폴백(crates/api는 자체 404 처리)"
+
+[[route]]
+path = "/api/{*rest}"
+class = "retired"
+where = "운영자 리스너 404 폴백(crates/api는 자체 404 처리)"
+
+[[route]]
+prefix = "/api/account"
+class = "retired"
+where = "커넥터 계정 동기화(정문은 계정이 곧 문서 저장소)"
+
+[[route]]
+path = "/auth/complete"
+class = "retired"
+where = "커넥터 루프백 로그인 완료(정문은 /v1/auth/{provider}/callback)"

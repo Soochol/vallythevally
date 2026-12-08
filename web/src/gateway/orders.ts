@@ -7,6 +7,7 @@ import { marginLocked } from "../features/order/funds";
 import type { NotedCommand } from "../features/order/statusText";
 import { canAmend, capabilitiesOf, orderVenueOf, priceKindSupported, routeSupported } from "../features/order/orderCapabilities";
 import { isBroker } from "../features/system-settings/brokers";
+import { KST_OFFSET_SECONDS } from "../lib/kst";
 import { isBrokerAccount } from "../vault/brokerKeys";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
@@ -136,7 +137,7 @@ export const NOT_PLACED_TEXT = "주문되지 않음";
 const MAX_COMMANDS = 200;
 const MAX_FILL_RANGE_DAYS = 31;
 const DAY_MS = 86_400_000;
-const KST_OFFSET_MS = 9 * 3_600_000;
+const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 
 export const NOT_CONNECTED_TEXT = "연결된 증권사 키가 없습니다. 시스템 설정에서 금고의 키를 등록하세요";
 
@@ -215,11 +216,7 @@ export async function batchCommandId(batchId: string, orderNo: string): Promise<
 
 const SERVED_CALLS: ReadonlySet<GatewayCall["type"]> = new Set(["balance", "holdings", "open_orders", "order", "buying_power", "fills", "fills_range"]);
 
-const withoutNote = (command: NotedCommand): NotedCommand => {
-  const copy: { -readonly [K in keyof NotedCommand]: NotedCommand[K] } = { ...command };
-  delete copy.note;
-  return copy;
-};
+const withoutNote = ({ note: _note, ...command }: NotedCommand): NotedCommand => command;
 
 export class GatewayOrders {
   private readonly signed = new Map<string, GatewayCommand>();
@@ -369,15 +366,14 @@ export class GatewayOrders {
     const target = await this.target(account);
     const today = kstDay(this.deps.now());
     const [from, to] = range ?? [kstDay(this.deps.now() - (MAX_FILL_RANGE_DAYS - 1) * DAY_MS), today];
-    const compact = (day: string) => day.replaceAll("-", "");
     const last = to < today ? to : today;
     const fills: FillDay[] = [];
+    let pendingDays = 0;
     for (let start = from; start <= last; start = addDays(start, MAX_FILL_RANGE_DAYS)) {
       const chunkEnd = addDays(start, MAX_FILL_RANGE_DAYS - 1);
-      const end = chunkEnd < last ? chunkEnd : last;
-      const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(start), to: compact(end) });
-      if (reply.type !== "fills_range") throw new ApiRequestError("internal", "주문 서버 답이 기간 체결 내역이 아니다");
-      fills.push(...reply.days);
+      const chunk = await this.servedFills(target, start, chunkEnd < last ? chunkEnd : last, today);
+      fills.push(...chunk.days);
+      pendingDays += chunk.pendingDays;
     }
     const days = await Promise.all(
       fills.map(async (day) => ({
@@ -387,7 +383,25 @@ export class GatewayOrders {
         ),
       })),
     );
-    return { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0 };
+    return { accountRef: accountRefOf(target), today, from, to, days, pendingDays };
+  }
+
+  private async servedFills(target: BrokerAccountRef, from: string, to: string, today: string): Promise<{ readonly days: readonly FillDay[]; readonly pendingDays: number }> {
+    try {
+      return { days: await this.fillsBetween(target, from, to), pendingDays: 0 };
+    } catch (error) {
+      if (!(error instanceof GatewayRefused && error.error.code === "unsupported") || from === today) throw error;
+      const askedDays = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
+      if (to !== today) return { days: [], pendingDays: askedDays };
+      return { days: await this.fillsBetween(target, today, today), pendingDays: askedDays - 1 };
+    }
+  }
+
+  private async fillsBetween(target: BrokerAccountRef, from: string, to: string): Promise<readonly FillDay[]> {
+    const compact = (day: string) => day.replaceAll("-", "");
+    const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(from), to: compact(to) });
+    if (reply.type !== "fills_range") throw new ApiRequestError("internal", "주문 서버 답이 기간 체결 내역이 아니다");
+    return reply.days;
   }
 
   async executions(account: string | null): Promise<TradingExecutions> {

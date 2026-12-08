@@ -29,6 +29,7 @@ contract = { path = "../contract" }
 domain = { path = "../domain" }
 hoga-format = { path = "../hoga-format" }
 indicators = { path = "../indicators" }
+journal-core = { path = "../journal-core" }
 pattern = { path = "../pattern", features = ["wire"] }
 script = { path = "../script" }
 setup = { path = "../setup" }
@@ -69,6 +70,7 @@ tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
 tracing-log = "0.2"
 script-wasm = { path = "../script-wasm" }
+syn = { version = "2", features = ["full"] }
 
 [lints]
 workspace = true

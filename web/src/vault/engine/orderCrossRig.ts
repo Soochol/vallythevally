@@ -189,6 +189,11 @@ class FakeKiwoom {
   readonly issued = new Set<string>();
   readonly keyOfQuantity = new Map<number, string>();
   readonly changeCalls: string[] = [];
+  tokenCalls = 0;
+  lookupCalls = 0;
+  changeLimited = false;
+  changeSilent = false;
+  placeAnswer: string | null = null;
   changeHold: Promise<void> | null = null;
   readHold: Promise<void> | null = null;
   private nextNo = 1_000;
@@ -213,13 +218,15 @@ class FakeKiwoom {
     const api = init.headers["api-id"];
     switch (api) {
       case "au10001":
+        this.tokenCalls += 1;
         return this.answer(init.signal, 5, TOKEN_BODY);
       case "ka00001":
         return this.answer(init.signal, 5, ACCOUNT_BODY);
       case "kt10000":
       case "kt10001":
-        return this.order(init.signal, init.body, api === "kt10000");
+        return this.order(init.signal, init.body ?? "", api === "kt10000");
       case "ka10075":
+        this.lookupCalls += 1;
         if (this.readHold !== null) return this.readHold.then(() => this.read(init.signal, this.openBody()));
         return this.read(init.signal, this.openBody());
       case "kt10002":
@@ -245,6 +252,8 @@ class FakeKiwoom {
     const order = this.create(null, 0);
     this.log("kiwoom " + api + " " + order.orderNo);
     if (this.changeHold !== null) await this.changeHold;
+    if (this.changeSilent) return this.silent(signal);
+    if (this.changeLimited) return { status: 429, text: () => Promise.resolve('{"return_code":5,"return_msg":"허용된 요청 개수를 초과하였습니다[1700:허용된 API 요청 개수를 초과하였습니다. 유량=5, API ID=kt10003]"}') };
     return this.answer(signal, 5, '{"ord_no":"' + order.orderNo + '","return_code":0,"return_msg":"정상적으로 처리되었습니다"}');
   }
 
@@ -258,6 +267,7 @@ class FakeKiwoom {
     const key = this.keyOfQuantity.get(quantity) ?? null;
     if (key !== null && place) this.placing(key);
     if (key !== null) this.issued.add(key);
+    if (place && this.placeAnswer !== null) return this.answer(signal, 15, this.placeAnswer);
     const roll = this.weather === "calm" ? 0 : this.rng();
     const ack = (order: BrokerOrder) => '{"ord_no":"' + order.orderNo + '","return_code":0,"return_msg":"주문이 완료되었습니다"}';
     if (roll < 0.6) {
@@ -399,7 +409,7 @@ class Tab {
       signer: { publicKey: () => Promise.resolve(new Uint8Array(32).fill(7)), sign: () => Promise.resolve(new Uint8Array(64).fill(9)) },
       now: () => Date.now(),
       nameOf: (code) => Promise.resolve(code),
-      fence: this.liveOnly(createOrderFence({ engineRoute: () => true, ask: (key) => void this.watch.refresh([key]), heard: (version) => this.transport.heard(version), apply: (ledger) => this.watch.apply(ledger), now: () => Date.now() })),
+      fence: this.liveOnly(createOrderFence({ engineRoute: () => true, ask: (key) => void this.watch.refresh([key]), apply: (ledger) => this.watch.apply(ledger), now: () => Date.now() })),
       audit: server,
     });
   }

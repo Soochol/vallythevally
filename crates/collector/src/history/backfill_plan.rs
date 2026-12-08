@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
-use domain::{Feed, KstDate, StockCode, Venue};
+use domain::{Feed, IndexCode, KstDate, StockCode, Venue};
 use server::history::{DailyBar, FillBound, HistoryWriter, Series};
 use server::kiwoom::wire::WON_PER_MILLION_U64;
 use server::screener::store::Store;
@@ -13,7 +13,10 @@ use crate::calendar::Calendar;
 use crate::history::run::{UniverseStock, date_to_u32};
 use crate::history::schedule::{is_observation_day, observation_days_back};
 use crate::history::status::BackfillStatus;
-use crate::history::{INDEX_CODES, ROWS_PER_PAGE_KA10060, ROWS_PER_PAGE_KA10086, ROWS_PER_PAGE_KA20005, ROWS_PER_PAGE_KA90004};
+use crate::history::{
+    INDEX_CODES, ROWS_PER_PAGE_KA10060, ROWS_PER_PAGE_KA10086, ROWS_PER_PAGE_KA20005, ROWS_PER_PAGE_KA90004,
+    SECTOR_DAILY_MIN_DAYS, sector_index_codes,
+};
 
 const DEFAULT_KA10008_ROWS_PER_PAGE: usize = 20;
 const STOCK_MINUTE_ROWS_PER_PAGE: usize = 900;
@@ -235,6 +238,17 @@ pub(crate) fn index_feeds() -> Vec<Feed> {
     INDEX_CODES.into_iter().map(Feed::Index).collect()
 }
 
+pub(crate) fn sector_daily_feeds() -> Vec<Feed> {
+    sector_index_codes().into_iter().map(Feed::Index).collect()
+}
+
+pub(crate) fn count_filled_sector_daily(progress: &BTreeMap<IndexCode, FillBound>) -> usize {
+    sector_index_codes()
+        .into_iter()
+        .filter(|code| progress.contains_key(code))
+        .count()
+}
+
 pub(crate) fn stock_flow_series_ordered(ordered: &[UniverseStock]) -> Vec<(StockCode, Venue)> {
     let mut out = Vec::with_capacity(ordered.len() * 2);
     for stock in ordered {
@@ -314,6 +328,17 @@ pub fn compute_backfill_status(
         total_series += 1;
         let day_series = Series::Daily(feed);
         if is_series_covered(progress, day_series, None) {
+            completed_series += 1;
+        } else {
+            remaining_requests += 1;
+        }
+    }
+
+    let sector_daily_target = observation_days_back(calendar, latest_closed_day, SECTOR_DAILY_MIN_DAYS);
+    for feed in sector_daily_feeds() {
+        total_series += 1;
+        let day_series = Series::Daily(feed);
+        if is_series_covered(progress, day_series, Some(sector_daily_target)) {
             completed_series += 1;
         } else {
             remaining_requests += 1;

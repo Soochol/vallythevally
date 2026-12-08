@@ -5,6 +5,7 @@ import { checkKeyPairShape, defaultVaultKeyLabel, KEY_TRIMMED_NOTICE, type KeySh
 import { BROKERS_IN_ORDER, isBroker, takesKeyField } from "./brokerKeys";
 import type { EngineClient } from "./engine/client";
 import { VAULT_CHANGED_CHANNEL, vaultChangeOf } from "./engine/keys";
+import { kisBridgeProbeUrl, type KisBridgeConfig } from "./engine/kisBridge";
 import { checkPublicIp } from "./engine/publicIp";
 import { startPageEngine } from "./engine/page";
 import { ENGINE_VERSION, parseCommand, type DirectVaultCommand, type VaultBroker, type VaultChangeReason, type VaultFailure, type VaultReply, type VaultStatus, type VaultViewMode } from "./protocol";
@@ -43,11 +44,13 @@ async function loadConfig(): Promise<VaultConfig | null> {
   }
 }
 
-class Vault {
+export class Vault {
   private connected = false;
   private brokers: VaultBroker[] = [];
   private keyCount = 0;
   private viewMode: VaultViewMode = "list";
+  private listSignature: string | null = null;
+  private refreshQueue: Promise<void> = Promise.resolve();
   private keysBroker: VaultBroker = BROKERS_IN_ORDER[0]!;
   private syncBrokerFields: () => void = () => undefined;
   private readonly heading = element("h1", {}, "증권사 키 금고");
@@ -58,6 +61,8 @@ class Vault {
   private readonly prompt = element("section", { className: "vault-sync", hidden: true });
   private cancelPrompt: (() => void) | null = null;
   private engineClient: EngineClient | null = null;
+  private kisBridge: KisBridgeConfig | null = null;
+  private bridgeProbe: Promise<void> | null = null;
   private readonly vaultChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel(VAULT_CHANGED_CHANNEL) : null;
 
   constructor(
@@ -210,9 +215,27 @@ class Vault {
         this.engineClient?.lock();
         this.vaultChannel?.postMessage("lock");
         return this.reply({ type: "result", id: command.id, status: this.status() });
+      case "shell_bridge": {
+        const bridge: KisBridgeConfig = { port: command.port, ticket: command.ticket };
+        this.kisBridge = bridge;
+        const probe = fetch(kisBridgeProbeUrl(bridge), {
+          method: "OPTIONS",
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+          signal: AbortSignal.timeout(2_000),
+        })
+          .then(() => undefined)
+          .catch(() => undefined);
+        this.bridgeProbe = probe;
+        await probe;
+        if (this.bridgeProbe === probe) this.bridgeProbe = null;
+        this.engineClient?.setBridge(bridge);
+        return this.reply({ type: "result", id: command.id, status: this.status() });
+      }
       case "engine_hello": {
         if (command.version !== ENGINE_VERSION) return this.reply({ type: "engine_unavailable", reason: "version" });
-        this.engine().hello(command.claimFirst === true, command.measure === true);
+        if (this.bridgeProbe !== null) await this.bridgeProbe;
+        this.engine().hello(command.claimFirst === true, command.measure === true, command.place, this.kisBridge);
         return;
       }
       case "public_ip": {
@@ -286,21 +309,29 @@ class Vault {
     });
   }
 
-  private async refresh(): Promise<void> {
-    const keys = await this.store.keys();
-    this.keyCount = keys.length;
-    this.list.replaceChildren(
-      ...keys.map((key, index) =>
-        element(
-          "li",
-          {},
-          element("span", { className: "vault-key-label" }, `${BROKER_GUIDE[key.broker].shortName} · ${key.label}`),
-          element("span", { className: "vault-key-mask" }, `${key.appKey.slice(0, 4)}••••`),
-          element("button", { type: "button", className: "vault-btn", onclick: () => void this.remove(index) }, "삭제"),
-        ),
-      ),
-    );
-    this.updateListVisibility();
+  private refresh(): Promise<void> {
+    const next = this.refreshQueue.then(async () => {
+      const keys = await this.store.keys();
+      this.keyCount = keys.length;
+      const signature = JSON.stringify(keys.map((key) => [key.broker, key.label, key.appKey]));
+      if (signature !== this.listSignature) {
+        this.listSignature = signature;
+        this.list.replaceChildren(
+          ...keys.map((key, index) =>
+            element(
+              "li",
+              {},
+              element("span", { className: "vault-key-label" }, `${BROKER_GUIDE[key.broker].shortName} · ${key.label}`),
+              element("span", { className: "vault-key-mask" }, `${key.appKey.slice(0, 4)}••••`),
+              element("button", { type: "button", className: "vault-btn", onclick: () => void this.remove(index) }, "삭제"),
+            ),
+          ),
+        );
+      }
+      this.updateListVisibility();
+    });
+    this.refreshQueue = next.catch(() => {});
+    return next;
   }
 
   private async remove(index: number): Promise<void> {

@@ -1,7 +1,10 @@
-use api::store::{MemoryStore, NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
+mod common;
+
+use api::store::{IdentityEntry, NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, TermsVersion};
 use contract::audit::{OrderAuditOrigin, OrderAuditResult};
+use common::TestStore;
 use contract::gateway::{IdempotencyKey, OrderCommand};
-use contract::ticket::AccountId;
+use contract::session::LoginProvider;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -65,32 +68,42 @@ fn read_value(read: &OrderLedgerRead) -> Value {
     })
 }
 
-#[test]
-fn the_memory_store_answers_every_step_of_the_shared_ledger_case_table() {
+async fn walk_the_case_table(open: impl AsyncFn() -> TestStore) {
     let table: Table = serde_json::from_str(TABLE).unwrap();
     assert!(table.cases.len() >= 23);
-    let account = AccountId::from_bytes([1; 16]);
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
     for case in &table.cases {
-        let store = MemoryStore::default();
+        let store = open().await;
+        let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "ledger", 0, 1, &terms).await.unwrap() else { panic!("새 계정이어야 한다") };
         for (index, step) in case.steps.iter().enumerate() {
             let place = format!("{} / 단계 {}", case.name, index + 1);
             match step {
                 Step::Intent { at, key, command, origin, expect } => {
                     let command = table.commands.get(command).unwrap_or_else(|| panic!("{place}: 명령 {command}이 표에 없다")).clone();
-                    let outcome = store.record_order_intent(account, None, NewOrderIntent { key: key.clone(), command, origin: *origin }, *at);
+                    let outcome = store.record_order_intent(account, None, NewOrderIntent { key: key.clone(), command, origin: *origin }, *at).await.unwrap();
                     assert_eq!(intent_word(outcome), expect, "{place}");
                 }
                 Step::Result { at, key, result, expect } => {
-                    let outcome = store.record_order_result(account, None, key, result.clone(), *at);
+                    let outcome = store.record_order_result(account, None, key, result.clone(), *at).await.unwrap();
                     assert_eq!(result_word(outcome), expect, "{place}");
                 }
                 Step::SendStarted { at, key, expect } => {
-                    assert_eq!(send_started_word(store.mark_order_send_started(account, key, *at)), expect, "{place}");
+                    assert_eq!(send_started_word(store.mark_order_send_started(account, key, *at).await.unwrap()), expect, "{place}");
                 }
                 Step::Read { at, asked, expect } => {
-                    assert_eq!(&read_value(&store.order_ledger(account, asked, *at)), expect, "{place}");
+                    assert_eq!(&read_value(&store.order_ledger(account, asked, *at).await.unwrap()), expect, "{place}");
                 }
             }
         }
     }
+}
+
+#[tokio::test]
+async fn the_default_store_answers_every_step_of_the_shared_ledger_case_table() {
+    walk_the_case_table(common::fresh_store).await;
+}
+
+#[tokio::test]
+async fn the_memory_store_answers_every_step_of_the_shared_ledger_case_table() {
+    walk_the_case_table(async || common::memory_store()).await;
 }

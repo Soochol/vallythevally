@@ -42,7 +42,7 @@ impl Collector {
         let (path, clock) = (dir.join("run/financials.db"), clock_at(start));
         let service = {
             let clock = clock.clone();
-            runtime.spawn(async move { Financials::new(client, Store::open_for_collection(&path).await.unwrap(), clock) }).await.unwrap()
+            runtime.spawn(async move { Financials::new(client, open_test_store(&path).await, clock) }).await.unwrap()
         };
         let listing = listing(stocks);
         let reader = server::financials::routes(service.clone(), directory(&listing));

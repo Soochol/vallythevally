@@ -53,7 +53,11 @@ ETF 페이지가 읽는 서버 경로다. 지금은 서버 실행 파일에 포�
 
 ## 일별 구성내역 수집
 
-서버가 하루 한 번 서버 종목 목록의 ETF 전부의 구성내역(PDF)을 받아 날짜별로 저장한다. 결정과 근거는 [ADR 0035](adr/0035-etf-holdings-are-collected-from-an-external-web-endpoint.md)다. 키움을 부르지 않는다.
+ETF 원자료(구성내역 PDF와 상장좌수)를 쓰는 주체는 둘 가운데 하나를 고른다. 앱과 개발 PC의 `vally-server`는 기본값(`VALLY_ETF_COLLECT=on`)으로 직접 모으고, 서버 PC에서는 `VALLY_ETF_COLLECT=off`로 서버 수집을 끈 뒤 수집기의 별도 유닛 `vally-etf.service`(`collector etf run`)가 같은 폴더에 같은 형식으로 쓴다([ETF 수집 전환](server-operations.md#etf-수집-전환)). `tikk-api`는 어느 쪽이 쓰든 `TIKK_API_ETF_PDF_DIR`·`TIKK_API_ETF_SHARES_DIR`을 30분마다 읽기만 한다. 두 프로세스가 같은 폴더에 동시에 쓰지 않도록 `vally-etf.service`를 켜기 전에 서버 PC의 `VALLY_ETF_COLLECT=off`를 먼저 적용한다.
+
+- **수집기 실행**: `collector etf run --pdf-dir <PDF 폴더> --shares-dir <좌수 폴더> [--data <수집 데이터 폴더>] [--shared <공용 자료 폴더>] [--krx-key <거래소 자료 키 파일>] [--backfill-days <일수>]`. 종목 사전은 수집기 공용 자료 `symbols`에서 읽고, 거래소 자료 키는 권한 600 파일로만 받는다. 구성내역은 장 마감 뒤(16:00 KST), 좌수는 장 마감 뒤 슬롯(19:10·20:30 KST와 장 전 08:15 KST)에 모으며 장중에는 시작하지 않는다. 모든 쓰기는 같은 폴더의 임시 파일(`.이름.tmp-<pid>`)에 기록하고 `fsync`한 뒤 원자적으로 이름을 바꾼다.
+
+서버가 직접 수집할 때(`VALLY_ETF_COLLECT=on`)는 하루 한 번 서버 종목 목록의 ETF 전부의 구성내역(PDF)을 받아 날짜별로 저장한다. 결정과 근거는 [ADR 0035](adr/0035-etf-holdings-are-collected-from-an-external-web-endpoint.md)다. 키움을 부르지 않는다.
 
 - **출처**: `GET {VALLY_NAVER_BASE_URL}/api/domestic/detail/{ETF 코드}/ETFComponent`. 기본 주소는 `https://stock.naver.com`이다. 오늘 구성만 주고 모든 운용사를 한 형식으로 준다. 공식 OpenAPI가 아니다. 응답 필드는 hoga-ops의 `docs/research/2026-10-30-etf-components-api/README.md`에 있다. `VALLY_NAVER_BASE_URL`은 공식 주소이거나 가짜 응답용 `http` 루프백이어야 한다.
 - **시각**: 매일 12:10(KST)이다. 근거는 hoga-ops 조사다. 2026-10-30 12:06(KST)에 38개 ETF를 받았을 때 구성 기준일이 모두 그날이었다. 더 이른 시각은 확인하지 못했다. 주말과 휴장일에도 돌고, 그때 응답의 기준일은 직전 영업일이라 같은 날짜 자료를 다시 쓴다. 시각은 `crates/server/src/etf/collect.rs`의 `COLLECT_AT`이다.

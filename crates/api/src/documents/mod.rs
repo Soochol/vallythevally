@@ -63,6 +63,7 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
     state.require_same_origin_json(headers)?;
     let kind = key_of(kind, id)?;
     let (_, session) = state.session(headers).await?;
+    state.admit_write(session.account, crate::admission::AccountWrite::Document)?;
     let mutation = mutation()?;
     if let Mutation::Put { body, .. } = &mutation {
         match kind {
@@ -70,6 +71,7 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
             DocumentKind::HeatmapThemes => verified_heatmap_themes(body)?,
             DocumentKind::SimilarPatterns => server::shared_reads::check_similar_pattern_document(id, body).map_err(ApiError::invalid_request_message)?,
             DocumentKind::Strategies => server::shared_reads::check_strategy_document(id, body).map_err(ApiError::invalid_request_message)?,
+            DocumentKind::Journal => contract::documents::check_journal_month(id, body).map(|_| ()).map_err(ApiError::invalid_request_message)?,
             _ => {}
         }
     }

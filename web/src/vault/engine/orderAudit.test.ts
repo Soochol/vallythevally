@@ -1,11 +1,12 @@
 import { describe, expect, test } from "vitest";
+import CONTRACT_AUDIT from "../../../../crates/contract/src/audit.rs?raw";
 import CONTRACT_ORDERS from "../../../../crates/contract/src/orders_user.rs?raw";
 import type { OrderCommand } from "../../api/generated/contract/OrderCommand";
 import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedgerSnapshot";
 import type { SignedOrder } from "../../api/generated/contract/SignedOrder";
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
-import { confirmByUser, HttpOrderAudit, intentVerdictOf, LEDGER_PART_ATTEMPTS, LEDGER_RESULT_KEYS_MAX, ledgerPath, resultText, resultVerdictOf, userResolutionResult, type ResultVerdict } from "./orderAudit";
-import { FakeLedgerServer } from "./orderAuditFake";
+import { confirmByUser, HttpOrderAudit, intentVerdictOf, isAuditResult, isLedgerSnapshot, LEDGER_PART_ATTEMPTS, LEDGER_RESULT_KEYS_MAX, ledgerPath, resultText, resultVerdictOf, userResolutionResult, type ResultVerdict } from "./orderAudit";
+import { answerLedgerHttp, FakeLedgerServer, type FakeHttpPath } from "./orderAuditFake";
 import { ORDER_WINDOW_MS } from "./orderLedger";
 import { INTENT_TIMEOUT_MS, MARK_TIMEOUT_MS } from "./orderBudget";
 import { FakeClock } from "./testkit";
@@ -114,6 +115,11 @@ describe("result verdicts", () => {
 });
 
 describe("ledger reads", () => {
+  test("the order window matches the server's", () => {
+    const hours = /pub const UNRESOLVED_ORDER_WINDOW_MS: i64 = (\d+) \* 3_600_000;/.exec(CONTRACT_AUDIT);
+    expect(Number(hours?.[1]) * 3_600_000).toBe(ORDER_WINDOW_MS);
+  });
+
   test("the asked keys are capped at the server's limit", () => {
     const limit = /pub const ORDER_LEDGER_RESULT_KEYS_MAX: usize = (\d+);/.exec(CONTRACT_ORDERS);
     expect(Number(limit?.[1])).toBe(LEDGER_RESULT_KEYS_MAX);
@@ -165,11 +171,38 @@ describe("ledger reads", () => {
     expect(seen).toHaveLength(2 * LEDGER_PART_ATTEMPTS);
   });
 
-  test("F103 the fake server refuses more keys than the server takes", async () => {
+  test("F113 the fake client takes any number of keys like HttpOrderAudit, and only its HTTP boundary refuses more than the server takes", async () => {
     const server = new FakeLedgerServer();
     const keys = Array.from({ length: LEDGER_RESULT_KEYS_MAX + 1 }, (_, i) => `k${i}`);
-    expect(await server.ledger(keys)).toBeNull();
-    expect(await server.ledger([...keys.slice(0, LEDGER_RESULT_KEYS_MAX), keys[0]!])).not.toBeNull();
+    expect(await server.ledger(keys)).not.toBeNull();
+    const asked = (part: string[]) => answerLedgerHttp(server, "ledger", new URLSearchParams({ results: part.join(",") }), null);
+    expect((await asked(keys)).status).toBe(400);
+    expect((await asked([...keys.slice(0, LEDGER_RESULT_KEYS_MAX), keys[0]!])).status).toBe(200);
+  });
+
+  test("F113 over the HTTP boundary the fake ledger answers HttpOrderAudit as it answers a direct caller", async () => {
+    const server = new FakeLedgerServer();
+    const clock = new FakeClock();
+    const audit = new HttpOrderAudit({
+      baseUrl: "https://api.example",
+      fetch: async (url, init) => {
+        const parsed = new URL(url);
+        const answer = await answerLedgerHttp(server, parsed.pathname.split("/").pop() as FakeHttpPath, parsed.searchParams, typeof init?.body === "string" ? JSON.parse(init.body) : null);
+        return { status: answer.status, text: async () => (answer.body === undefined ? "" : JSON.stringify(answer.body)) };
+      },
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    const request = { order: { deviceKey: "A".repeat(43), command: PLACE, idempotencyKey: KEY, signedAtMs: 5, signature: "S".repeat(86) }, origin: "web" as const };
+    expect((await audit.intent(request)).kind).toBe("recorded");
+    expect((await audit.intent(request)).kind).toBe("duplicate");
+    expect(await audit.result({ idempotencyKey: KEY, result: { result: "duplicate" } })).toMatchObject({ kind: "recorded" });
+    expect(server.snapshot().open.map((row) => row.idempotencyKey)).toEqual([KEY]);
+    server.nowMs += ORDER_WINDOW_MS + 1;
+    expect(await audit.sendStarted(KEY)).toBe("closed");
+    expect((await audit.ledger())?.open).toEqual([]);
+    expect(await audit.sendStarted("never-recorded")).toBe("not_found");
+    expect(await audit.result({ idempotencyKey: "never-recorded", result: { result: "duplicate" } })).toEqual({ kind: "gone" });
   });
 
   test("a malformed ledger reads as no ledger", async () => {
@@ -312,4 +345,15 @@ describe("a user confirmation", () => {
     const outcome = await confirmByUser({ audit: server, sign: async () => resolution() });
     expect(outcome).toEqual({ kind: "conflict", result: { result: "resolved", orderNo: "0000222", by: "probe" }, ledger: server.snapshot() });
   });
+});
+
+test("F99 장부 경계는 명령과 결과의 필드까지 확인한다", () => {
+  const row = { origin: "web", idempotencyKey: "order-key-0000000001", command: PLACE, atMs: 1, sendStarted: true };
+  const snapshot = (command: unknown) => ({ version: 1, open: [{ ...row, command }], claimed: [] });
+  expect(isLedgerSnapshot(snapshot(PLACE))).toBe(true);
+  expect(isLedgerSnapshot(snapshot({ type: "cancel", target: TARGET, symbol: "005930", originalOrderNo: "0000111" }))).toBe(true);
+  expect(isLedgerSnapshot(snapshot({ type: "place" }))).toBe(false);
+  expect(isLedgerSnapshot(snapshot({ ...PLACE, quantity: "3" }))).toBe(false);
+  for (const result of [{ result: "accepted", orderNo: "0000222" }, { result: "duplicate" }, { result: "unknown" }, { result: "refused", code: "not_connected" }, { result: "resolved", by: "user" }, { result: "resolved", orderNo: "0000222", by: "probe" }]) expect(isAuditResult(result)).toBe(true);
+  for (const result of [{ result: "accepted" }, { result: "refused" }, { result: "resolved" }, { result: "resolved", by: "someone" }, { result: "resolved", orderNo: 222, by: "user" }, { result: "later" }]) expect(isAuditResult(result)).toBe(false);
 });

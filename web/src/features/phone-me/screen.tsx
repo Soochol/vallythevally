@@ -41,7 +41,7 @@ export default function PhoneMeScreen({
   const accumulateShown = isPageShown("accumulate", usePublicMode());
   const sections = accumulateShown ? ME_SECTIONS : ME_SECTIONS.filter((entry) => entry.id !== "accumulate");
   const parsedSection = parseMeSection(section);
-  const activeSection: MeSectionId = parsedSection === "accumulate" && !accumulateShown ? DEFAULT_ME_SECTION : parsedSection;
+  const activeSection: MeSectionId = sections.some((entry) => entry.id === parsedSection) ? parsedSection : DEFAULT_ME_SECTION;
   const [selectedTrade, setSelectedTrade] = useState<SelectedJournalTrade | null>(null);
   const [journalViewState, setJournalViewState] = useState<MeJournalViewState>(createInitialJournalViewState);
 

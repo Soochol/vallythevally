@@ -7,7 +7,7 @@
 - 엔진은 `tokio`·`reqwest`·`Instant`·트레이트 객체를 쓰지 않는다. 시각은 입력(`now_ms`)으로만 받는다. 시험 `crates/direct-engine/tests/sources.rs`가 소스에서 이 낱말을 검사한다.
 - 엔진은 I/O를 하지 않는다. 입력을 받아 보낼 것(HTTP 호출, WebSocket 열기·보내기·닫기)과 사건을 돌려주면 호스트가 실제로 보낸다.
 - 토큰과 앱키·시크릿은 엔진 상태 안에만 둔다. 밖으로 나가는 사건(`EngineEvent`)에는 시크릿 칸이 없고, 시험이 `event.rs`에 `SecretText`·`token`·`app_secret` 낱말이 없음을 검사한다.
-- 증권사로 가는 호출(`HttpCall`, `Output::WsSend`)은 증권사가 받아야 할 값(앱키·토큰)을 담는다. 이 값은 호스트가 보내는 즉시 쓰고 로그나 저장소에 남기지 않는다. `HttpCall`의 `Debug`는 본문과 토큰을 가린다.
+- 증권사로 가는 호출(`HttpCall`, `Output::WsSend`)은 증권사가 받아야 할 값(앱키·시크릿·토큰)을 담는다. 이 값은 호스트가 보내는 즉시 쓰고 로그나 저장소에 남기지 않는다. `HttpCall`의 `Debug`는 헤더·본문·토큰과 경로의 쿼리 문자열을 가린다.
 
 ## 한 걸음
 
@@ -34,7 +34,8 @@ let wake: Option<i64> = engine.next_wake_ms();
 
 | 명령 | 효과 |
 |---|---|
-| `AddKey { id, key }` | 키를 풀에 넣고 토큰을 받는다. `id`는 `BrokerKeyFingerprint`이고 호스트가 계산해 넘긴다(엔진은 서명 기능 없이 빌드된다). 키움이 아닌 키는 `Unsupported`로 알리고 풀에 넣지 않는다 |
+| `SetHostCapabilities { kis }` | 호스트가 한투 다리를 갖췄는지(`HostCapabilities { kis: bool }`) 바꾼다. 기본값은 `false`이며 `false`일 때 한투 키는 `Unsupported`에 머문다. `true`로 바뀌면 보류된 한투 키의 토큰 발급을 시작하고, `false`로 내리면 한투 소켓을 닫고 대기 주문·조회를 끝맺은 뒤 `Unsupported`로 돌린다 |
+| `AddKey { id, key }` | 키를 풀에 넣고 토큰을 받는다. `id`는 `BrokerKeyFingerprint`이고 호스트가 계산해 넘긴다(엔진은 서명 기능 없이 빌드된다). 한투 키는 `HostCapabilities.kis`가 참일 때만 발급·연결하며 시세 자리 풀(`SeatPool`)에는 들지 않는다 |
 | `RemoveKey { id }` | 소켓을 닫고 키를 뺀다 |
 | `SetKeyDisabled { id, disabled }` | 이 기기에서 "이 키 쓰지 않기". 켜면 세션을 닫고 몫을 넘긴다 |
 | `KeyInUseElsewhere { id }` | 키 주인이 다른 기기다. 그 키를 막고 몫을 넘긴다 |
@@ -49,14 +50,14 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `PlaceOrder { key, command }` | 주문·정정·취소(`Place`·`Amend`·`Cancel`, 아래 참고) |
 | `ResolveOrder { key, order_no }` | 결과를 모르는 주문을 사용자가 확정한다. `order_no`가 없으면 "내지 않았다"이다 |
 | `ReviveOrders { orders, claimed }` | 서버 감사에 남은 결과 없는 의도를 되살린다. `claimed`는 이미 다른 의도가 가진 주문번호다 |
-| `QueryAccount { request, target, query }` | 계좌 조회. `query`는 `balance`·`holdings`(`kt00018`)·`open_orders`(`ka10075`)·`fills`(`kt00007`)·`buying_power { symbol, price }`(`kt00011`)다 |
+| `QueryAccount { request, target, query }` | 계좌 조회. `query`는 `balance`·`holdings`·`open_orders`·`fills`·`buying_power { symbol, price }`다. 키움(`kt00018`·`ka10075`·`kt00007`·`kt00011`)과 한투(`TTTC8434R`·`TTTC0084R`·`TTTC0081R`·`TTTC8908R`) 모두 지원한다 |
 
 ## 출력 `Output`
 
 | 출력 | 호스트가 할 일 |
 |---|---|
-| `Http(HttpCall)` | `path`로 증권사 주소에 POST. 헤더 `api-id`=`api_id`, `content-type: application/json;charset=UTF-8`, `token`이 있으면 `authorization: Bearer`, `continue_key`가 있으면 `cont-yn: Y`와 `next-key`. 결과를 `Input::Http { id }`로 돌려준다. 응답 헤더가 `cont-yn: Y`이면 `Answered`의 `next_key`에 `next-key` 값을 담는다 |
-| `WsOpen { key }` | 그 키의 계좌 WebSocket을 연다. 열리면 `WsOpened` |
+| `Http(HttpCall)` | `broker`(`kiwoom` \| `kis`)와 `method`(`GET` \| `POST`)에 맞춰 `path`로 보낸다. 키움은 `api-id`=`api_id`, `content-type: application/json;charset=UTF-8`, `token`이 있으면 `authorization: Bearer`, `continue_key`가 있으면 `cont-yn: Y`와 `next-key`를 단다. 한투는 `headers`(`appkey`·`appsecret`·`authorization`·`tr_id`·`custtype`·`tr_cont`)를 그대로 싣고 `GET` 조회의 쿼리 파라미터는 `path`에 포함된다. 결과를 `Input::Http { id }`로 돌려준다. 키움은 응답 헤더 `cont-yn: Y`일 때 `next-key`를, 한투는 응답 헤더 `tr_cont`(`F`·`M`)를 `Answered`의 `next_key`에 담는다 |
+| `WsOpen { key, broker }` | 그 키의 계좌 WebSocket을 `broker`(`kiwoom` \| `kis`) 경로로 연다. 열리면 `WsOpened` |
 | `WsSend { key, text }` | 소켓으로 글을 보낸다 |
 | `WsClose { key }` | 소켓을 닫는다 |
 | `Event(EngineEvent)` | 화면·저장소·감사에 알린다. 시크릿이 없다 |
@@ -107,7 +108,14 @@ Parked(Disabled | InUseElsewhere | TokenRejected | TokenLost | IpRegistrationNee
 3. 8050(지정단말기 인증 실패)은 PC 단위다. 풀 전체를 멈추고(`Seats`에 `ip_registration_needed`, 모든 소켓 닫기, 토큰 버리기) 몫을 다른 키로 옮기지 않는다. `Reconnect`만 재개한다. 정지 중에는 토큰을 받지 않고 새 주문은 `auth_blocked`로 거절한다.
 4. 그 밖의 실패(시간 초과, 5xx, 유량)는 `Policy.retry_ms` 뒤 `Tick`에서 다시 받는다. 만료 5분 전에도 `Tick`에서 갱신한다.
 
-호스트가 재시도 정책을 정한다. `Engine::with_policy(now_ms, Policy { retry_ms, retry_token, learn_account })`이고 `Engine::new`는 기본값(`5000`, 켬, 켬)이다. `retry_ms`는 토큰·소켓·계좌번호 읽기의 재시도 간격이다. `retry_token: false`면 일시 실패한 토큰을 스스로 다시 받지 않고 `RetryKey`를 기다린다(발급 시점을 호스트가 쥘 때). `learn_account: false`면 계좌번호 없는 키의 계좌번호를 엔진이 읽지 않는다. 웹 워커는 `new EngineHandle(now_ms, 5000)`로 지금 값을 넘긴다.
+호스트가 재시도 정책과 능력을 정한다. `Engine::with_policy(now_ms, Policy { retry_ms, retry_token, learn_account, capabilities })`이고 `Engine::new`는 기본값(`5000`, 켬, 켬, `HostCapabilities { kis: false }`)이다. `retry_ms`는 토큰·소켓·계좌번호 읽기의 재시도 간격이다. `retry_token: false`면 일시 실패한 토큰을 스스로 다시 받지 않고 `RetryKey`를 기다린다(발급 시점을 호스트가 쥘 때). `learn_account: false`면 계좌번호 없는 키움 키의 계좌번호를 엔진이 읽지 않는다. 웹 워커는 `new EngineHandle(now_ms, 5000)` 또는 `EngineHandle.withCapabilities(now_ms, 5000, kis)`로 열고, 실행 중에는 `SetHostCapabilities` 명령으로 바꾼다.
+
+## 한투 키·체결 알림·한도
+
+- **토큰·접속키**: `HostCapabilities.kis`가 참일 때 `POST /oauth2/tokenP`로 접근토큰을 받는다. `EGW00133`(발급 간격 제한)은 10분(`kis_core::auth::MIN_ISSUE_INTERVAL_MS`) 뒤 다시 시도한다. `4xx` 인증 거절·`EGW00121`·`EGW00123`은 그 한투 키만 막고(`TokenRejected`·`TokenLost`), 키움 8050 정지와는 서로 영향을 주지 않는다.
+- **체결 알림 소켓**: `hts_id`가 있는 한투 키는 토큰 발급 뒤 `POST /oauth2/Approval`로 접속키를 받아 `WsOpen { broker: Kis }`를 열고 `H0STCNI0`을 등록한다. `PINGPONG`은 그대로 돌려보내고, 등록 응답의 `key`·`iv`로 `NoticeCipher`(AES-256-CBC/PKCS7)를 만들어 암호화된 `1|H0STCNI0|...` 체결 알림을 복호화한다. `OPSP8996`은 그 키를 `InUseElsewhere`로 막고, 소켓이 닫히면 `retry_ms` 뒤 새 접속키를 받아 다시 연다. `hts_id`가 없으면 소켓 없이 REST 주문·조회만 준비한다. 한투 키는 시세 구독(`SeatPool`)을 맡지 않는다.
+- **주문·조회·대조**: 신규(`TTTC0012U`/`TTTC0011U`), 정정·취소(`TTTC0013U`, `TTTC0084R`로 원주문 거래소·지점·잔량 조회), 계좌 5종 조회(`TTTC8434R`·`TTTC0084R`·`TTTC0081R`·`TTTC8908R`)와 결과 모름 `Place` 대조(`TTTC0084R` + `TTTC0081R`, `CTX_AREA_FK100`/`NK100` 연속조회)를 키움과 같은 장부·울타리·대조 정책(`broker-core`)으로 처리한다. 계좌번호의 하이픈 유무(`50012356-01`·`5001235601`)는 같은 계좌로 맞춘다.
+- **요청 한도**: 키마다 독립 `RateWindows`를 둔다. 키움 키는 TR별 초당 5건(`ORDER_WRITE_TRS`는 한 창 공유), 한투 키는 키당 전 TR 공용 `KIS_WINDOW` 초당 15건(`KIS_SENDS_PER_WINDOW`)이다. 주문(`Priority::Order`)은 조회·대조(`Priority::Recovery`)보다 2자리를 우선 확보하며, 대기열도 주문이 먼저 나간다. `EGW00201`은 창이 비면 2번까지 다시 보낸다.
 
 ## 계좌 소켓
 
@@ -117,7 +125,7 @@ Parked(Disabled | InUseElsewhere | TokenRejected | TokenLost | IpRegistrationNee
 
 `PlaceOrder`는 다음 순서로 거른다.
 
-1. 증권사가 키움이 아니면 `unsupported`(한투는 웹에서 직결하지 않는다).
+1. 한투인데 호스트 능력(`HostCapabilities.kis`)이 꺼져 있으면 `unsupported`.
 2. 프로필 기능 집합 밖이면 `unsupported`.
 3. 장부의 같은 멱등 키: 다른 내용이면 `idempotency_conflict`, 진행 중이면 기다렸다가 `duplicate: true`로 같은 결과, 끝났으면 `duplicate: true`로 같은 결과.
 4. 스위치가 꺼져 있으면 `order_switch_off`.

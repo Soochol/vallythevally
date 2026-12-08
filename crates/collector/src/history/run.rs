@@ -22,6 +22,7 @@ use crate::history::adjust::{
 use crate::history::backfill::{
     BackfillOutcome, BackfillScope, ScreenerImportOutcome, import_screener_copy, run_backfill_pass,
 };
+use crate::history::backfill_plan::count_filled_sector_daily;
 use crate::history::client::{FetchError, HistoryClient};
 use crate::history::config::{RUN_SPEC, RunConfig};
 use crate::history::fetch::STATUS_HEARTBEAT_SECS;
@@ -33,8 +34,9 @@ use crate::history::schedule::{
     retry_delay_for_attempt,
 };
 use crate::history::status::{
-    BackfillStatus, HistoryPhase, HistoryStatus, NightlyStatus, STATUS_FORMAT_VERSION, read_status, write_status,
+    BackfillStatus, HistoryPhase, HistoryStatus, NightlyStatus, STATUS_FORMAT_VERSION, SectorDailyStatus, read_status, write_status,
 };
+use crate::history::sector_index_codes;
 use crate::history::wire::{HistoryFetchRequest, HistoryFetchResponse};
 use crate::universe::read_listing_upto;
 
@@ -275,6 +277,7 @@ fn same_status_body(left: &HistoryStatus, right: &HistoryStatus) -> bool {
         && left.seals == right.seals
         && left.unsealed_floors == right.unsealed_floors
         && left.nightly == right.nightly
+        && left.sector_daily == right.sector_daily
         && left.backfill == right.backfill
         && left.pending_adjustments == right.pending_adjustments
         && left.dropped_rows == right.dropped_rows
@@ -290,6 +293,7 @@ struct StatusTracker {
     seals: BTreeMap<String, String>,
     unsealed_floors: BTreeMap<String, String>,
     nightly: NightlyStatus,
+    sector_daily: SectorDailyStatus,
     backfill: BackfillStatus,
     pending_adjustments: usize,
     requests_day: KstDate,
@@ -306,6 +310,7 @@ impl StatusTracker {
             seals: BTreeMap::new(),
             unsealed_floors: BTreeMap::new(),
             nightly: NightlyStatus::default(),
+            sector_daily: SectorDailyStatus { total: sector_index_codes().len(), ..SectorDailyStatus::default() },
             backfill: BackfillStatus::default(),
             pending_adjustments: 0,
             requests_day: today,
@@ -325,6 +330,7 @@ impl StatusTracker {
             seals: self.seals.clone(),
             unsealed_floors: self.unsealed_floors.clone(),
             nightly: self.nightly.clone(),
+            sector_daily: self.sector_daily.clone(),
             backfill,
             pending_adjustments: self.pending_adjustments,
             dropped_rows: ctx.dropped_rows(),
@@ -375,6 +381,12 @@ impl StatusTracker {
         }
         if let Ok(pending) = writer.reader().pending_adjustments().await {
             self.pending_adjustments = pending.len();
+        }
+        if let Ok(progress) = writer.reader().index_daily_fill_progress().await {
+            self.sector_daily.filled_series = count_filled_sector_daily(&progress);
+            if self.sector_daily.total == 0 {
+                self.sector_daily.total = sector_index_codes().len();
+            }
         }
     }
 }
@@ -612,6 +624,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                     tracker.phase = HistoryPhase::Nightly;
                     tracker.force_flush(&ctx, clock.now());
                     let state_dir = config.state_dir.clone();
+                    let sector_daily_snapshot = tracker.sector_daily.clone();
                     let backfill_snapshot = tracker.backfill.clone();
                     let pending_snapshot = tracker.pending_adjustments;
                     let requests_day_str = tracker.requests_day.yyyymmdd();
@@ -638,6 +651,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                 seals: kind_dates_to_map(progress.seals),
                                 unsealed_floors: kind_dates_to_map(progress.unsealed_floors),
                                 nightly: progress.nightly.clone(),
+                                sector_daily: progress.sector_daily.cloned().unwrap_or_else(|| sector_daily_snapshot.clone()),
                                 backfill: bf,
                                 pending_adjustments: pending_snapshot,
                                 dropped_rows: ctx.dropped_rows(),
@@ -655,8 +669,11 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                     tracker.last_written = None;
 
                     match outcome {
-                        Ok(NightlyOutcome::Done { nightly, next_retry_at, last_error }) => {
+                        Ok(NightlyOutcome::Done { nightly, sector_daily, next_retry_at, last_error }) => {
                             tracker.nightly = nightly;
+                            if let Some(sd) = sector_daily {
+                                tracker.sector_daily = sd;
+                            }
                             if let Some(err) = last_error {
                                 tracker.last_error = Some(err);
                             }
@@ -758,6 +775,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                 let seals_snapshot = tracker.seals.clone();
                                 let floors_snapshot = tracker.unsealed_floors.clone();
                                 let nightly_snapshot = tracker.nightly.clone();
+                                let sector_daily_snapshot = tracker.sector_daily.clone();
                                 let requests_day_str = tracker.requests_day.yyyymmdd();
                                 let last_error_snapshot = tracker.last_error.clone();
                                 let universe_reason_snapshot = tracker.universe_reason.clone();
@@ -780,6 +798,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                         seals: seals_snapshot.clone(),
                                         unsealed_floors: floors_snapshot.clone(),
                                         nightly: nightly_snapshot.clone(),
+                                        sector_daily: sector_daily_snapshot.clone(),
                                         backfill: bf.clone(),
                                         pending_adjustments: pending_count,
                                         dropped_rows: ctx.dropped_rows(),
@@ -792,6 +811,7 @@ pub async fn run_daemon(runtime: HistoryRuntime, mut shutdown: watch::Receiver<b
                                 })
                                 .await;
                                 tracker.last_written = None;
+                                tracker.refresh_from_store(&writer).await;
 
                                 match outcome {
                                     Ok(BackfillOutcome::Complete(bf)) => {

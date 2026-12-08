@@ -1,13 +1,26 @@
 pub mod ai;
+mod account_closure_sqlite;
 mod ai_memory;
 mod ai_pg;
+mod ai_sqlite;
+mod audit_sqlite;
+mod documents_sqlite;
 mod gateway_drain;
 mod key_owner;
 mod key_owner_pg;
+mod key_owner_sqlite;
 mod memory;
 mod order_intents;
 mod order_intents_pg;
+mod order_intents_sqlite;
+mod pg_to_sqlite;
 mod postgres;
+mod sqlite;
+mod sqlite_check;
+mod sqlite_new_file;
+mod sqlite_restore;
+mod sqlite_stats;
+mod sqlite_writer;
 
 use crate::config::CellPlan;
 use ai::{AiAdmission, AiBudget, AiLimitOverride, AiQuotaKey, AiReserveRequest, AiUsage};
@@ -34,6 +47,12 @@ pub use key_owner::{KeyOwnerBeatOutcome, KeyOwnerClaimOutcome, KeyOwnerPrior, Ke
 pub use memory::MemoryStore;
 pub use order_intents::{NewOrderIntent, ORDER_LEDGER_WINDOW_MS, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome};
 pub use postgres::PgStore;
+pub use sqlite::SqliteStore;
+pub use pg_to_sqlite::{MigrateError, Migrated, migrate_postgres, verify_copy};
+pub use sqlite_check::{CheckError, Verified, verify_database};
+pub use sqlite_restore::{RESTORE_VERSION_JUMP, RestoreError, restore_database};
+pub use sqlite_stats::{Histogram, StorageStats};
+pub use sqlite_writer::GroupCommit;
 
 pub const PENDING_LOGIN_SECONDS: i64 = 10 * 60;
 pub const SESSION_IDLE_SECONDS: i64 = 30 * 24 * 60 * 60;
@@ -60,9 +79,10 @@ pub struct PendingLogin {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AccountSlot {
+pub enum IdentityEntry {
     Existing(AccountId),
     Created(AccountId),
+    Paused,
     Full,
 }
 
@@ -164,6 +184,58 @@ impl ProfileUpdate {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SignupGate {
+    #[default]
+    Open,
+    Paused,
+}
+
+impl SignupGate {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            SignupGate::Open => "open",
+            SignupGate::Paused => "paused",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "open" => Some(SignupGate::Open),
+            "paused" => Some(SignupGate::Paused),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SignupSettings {
+    pub gate: SignupGate,
+    pub max_accounts: Option<u32>,
+}
+
+pub const TERMS_VERSION_MAX_CHARS: usize = 64;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TermsVersion(String);
+
+impl TermsVersion {
+    pub fn parse(text: &str) -> Option<Self> {
+        let usable = (1..=TERMS_VERSION_MAX_CHARS).contains(&text.chars().count()) && !text.chars().any(char::is_control);
+        usable.then(|| Self(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TermsAcceptance {
+    pub version: TermsVersion,
+    pub accepted_at: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRecord {
     pub account: AccountId,
@@ -183,6 +255,7 @@ pub enum SignatureMark {
 pub enum VaultBlobWrite {
     Written,
     Conflict(Option<VaultBlobView>),
+    AccountNotFound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -302,6 +375,62 @@ pub enum DeviceBind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimOrigin {
+    App,
+    Server,
+}
+
+impl ClaimOrigin {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            ClaimOrigin::App => "app",
+            ClaimOrigin::Server => "server",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "app" => Some(ClaimOrigin::App),
+            "server" => Some(ClaimOrigin::Server),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AccumulateClaim {
+    pub plan: contract::accumulate::AccumulatePlan,
+    pub origin: ClaimOrigin,
+    pub claimant: Option<DeviceKeyFingerprint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ClaimStep {
+    Write,
+    Answer(ClaimOutcome),
+}
+
+impl ClaimStep {
+    pub(super) fn of(held: Option<AccumulateClaim>, wanted: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>) -> Self {
+        let Some(held) = held else { return ClaimStep::Write };
+        match (held.origin, wanted.origin) {
+            (ClaimOrigin::App, ClaimOrigin::App) if wanted.claimant.is_some() && held.claimant == wanted.claimant => ClaimStep::Write,
+            (ClaimOrigin::Server, ClaimOrigin::Server) if stale == Some(held.plan) => ClaimStep::Write,
+            (ClaimOrigin::Server, ClaimOrigin::Server) => ClaimStep::Answer(ClaimOutcome::Claimed(held.plan)),
+            _ => ClaimStep::Answer(ClaimOutcome::OwnedByOther(held)),
+        }
+    }
+}
+
+pub(super) const RELEASE_APP_CLAIM: &str = "DELETE FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 AND origin = 'app' AND NOT EXISTS (SELECT 1 FROM accumulate_runs WHERE account_id = $1 AND rule_id = $2 AND run_date = $3)";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClaimOutcome {
+    Claimed(contract::accumulate::AccumulatePlan),
+    OwnedByOther(AccumulateClaim),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CellSlot {
     Assigned(CellId),
     Full,
@@ -367,6 +496,7 @@ fn least_loaded_cell(plan: CellPlan, load: impl Fn(CellId) -> u32) -> Option<Cel
 pub enum Store {
     Memory(MemoryStore),
     Postgres(PgStore),
+    Sqlite(SqliteStore),
 }
 
 macro_rules! dispatch {
@@ -374,6 +504,7 @@ macro_rules! dispatch {
         match $self {
             Store::Memory(store) => Ok(store.$method($($arg),*)),
             Store::Postgres(store) => store.$method($($arg),*).await,
+            Store::Sqlite(store) => store.$method($($arg),*).await,
         }
     };
 }
@@ -385,6 +516,37 @@ impl Store {
 
     pub async fn postgres(url: &str) -> Result<Store, sqlx::Error> {
         PgStore::connect(url).await.map(Store::Postgres)
+    }
+
+    pub async fn sqlite(path: &std::path::Path, group_commit: GroupCommit) -> Result<Store, sqlx::Error> {
+        SqliteStore::open(path, group_commit).await.map(Store::Sqlite)
+    }
+
+    pub fn storage_stats(&self) -> Option<StorageStats> {
+        match self {
+            Store::Memory(_) | Store::Postgres(_) => None,
+            Store::Sqlite(store) => Some(store.stats()),
+        }
+    }
+
+    pub async fn account_count(&self) -> Result<i64, sqlx::Error> {
+        dispatch!(self.account_count())
+    }
+
+    pub async fn account_created_at(&self, account: AccountId) -> Result<Option<i64>, sqlx::Error> {
+        dispatch!(self.account_created_at(account))
+    }
+
+    pub async fn signup_settings(&self) -> Result<SignupSettings, sqlx::Error> {
+        dispatch!(self.signup_settings())
+    }
+
+    pub async fn set_signup_settings(&self, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
+        dispatch!(self.set_signup_settings(settings, now))
+    }
+
+    pub async fn terms_acceptance(&self, account: AccountId) -> Result<Option<TermsAcceptance>, sqlx::Error> {
+        dispatch!(self.terms_acceptance(account))
     }
 
     pub async fn purge_expired(&self, now: i64) -> Result<(), sqlx::Error> {
@@ -399,8 +561,8 @@ impl Store {
         dispatch!(self.take_pending_login(provider, idp_state, browser_secret, now))
     }
 
-    pub async fn account_for_identity(&self, provider: LoginProvider, subject: &str, now: i64, max_accounts: u32) -> Result<AccountSlot, sqlx::Error> {
-        dispatch!(self.account_for_identity(provider, subject, now, max_accounts))
+    pub async fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> Result<IdentityEntry, sqlx::Error> {
+        dispatch!(self.enter_identity(provider, subject, now, default_max_accounts, terms_version))
     }
 
     pub async fn insert_session(&self, session: &str, account: AccountId, now: i64) -> Result<(), sqlx::Error> {
@@ -463,12 +625,16 @@ impl Store {
         dispatch!(self.record_accumulate_run(account, record))
     }
 
-    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<contract::accumulate::AccumulatePlan>, sqlx::Error> {
+    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<AccumulateClaim>, sqlx::Error> {
         dispatch!(self.accumulate_claim(account, rule_id, run_date))
     }
 
-    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
-        dispatch!(self.claim_accumulate_run(account, rule_id, run_date, plan, stale, at_ms))
+    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, claim: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<ClaimOutcome, sqlx::Error> {
+        dispatch!(self.claim_accumulate_run(account, rule_id, run_date, claim, stale, at_ms))
+    }
+
+    pub async fn release_app_accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
+        dispatch!(self.release_app_accumulate_claim(account, rule_id, run_date))
     }
 
     pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
@@ -556,6 +722,7 @@ impl Store {
                 Ok(())
             }
             Store::Postgres(store) => store.ai_set_limits(key, limits, now_ms).await,
+            Store::Sqlite(store) => store.ai_set_limits(key, limits, now_ms).await,
         }
     }
 
@@ -571,11 +738,16 @@ impl Store {
         match self {
             Store::Memory(store) => Ok(store.ai_settle(reservation, spend)),
             Store::Postgres(store) => store.ai_settle(reservation, spend, now_ms).await,
+            Store::Sqlite(store) => store.ai_settle(reservation, spend, now_ms).await,
         }
     }
 
     pub async fn ai_budget(&self, now_ms: i64) -> Result<AiBudget, sqlx::Error> {
         dispatch!(self.ai_budget(now_ms))
+    }
+
+    pub async fn ai_budget_month(&self, now_ms: i64) -> Result<contract::ops::OpsAssistUsage, sqlx::Error> {
+        dispatch!(self.ai_budget_month(now_ms))
     }
 
     pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {
@@ -606,6 +778,7 @@ impl Store {
         match self {
             Store::Memory(store) => Ok(i64::try_from(store.key_owner_rows_of(account)).unwrap_or(i64::MAX)),
             Store::Postgres(store) => store.key_owner_rows_of(account).await,
+            Store::Sqlite(store) => store.key_owner_rows_of(account).await,
         }
     }
 
@@ -637,6 +810,7 @@ impl Store {
         match self {
             Store::Memory(store) => Ok(i64::try_from(store.open_order_rows_of(account)).unwrap_or(i64::MAX)),
             Store::Postgres(store) => store.open_order_rows_of(account).await,
+            Store::Sqlite(store) => store.open_order_rows_of(account).await,
         }
     }
 
@@ -644,6 +818,7 @@ impl Store {
         match self {
             Store::Memory(store) => Ok(i64::try_from(store.order_rows_of(account)).unwrap_or(i64::MAX)),
             Store::Postgres(store) => store.order_rows_of(account).await,
+            Store::Sqlite(store) => store.order_rows_of(account).await,
         }
     }
 
@@ -651,6 +826,7 @@ impl Store {
         match self {
             Store::Memory(store) => store.subscribe_changes(),
             Store::Postgres(store) => store.subscribe_changes(),
+            Store::Sqlite(store) => store.subscribe_changes(),
         }
     }
 }

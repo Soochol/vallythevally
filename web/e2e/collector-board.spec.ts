@@ -5,6 +5,7 @@ import type { CollectorStatus } from "../src/api/generated/CollectorStatus";
 import type { CollectorStatusPage } from "../src/api/generated/CollectorStatusPage";
 import type { DaemonJudgment } from "../src/api/generated/DaemonJudgment";
 import { expect, test, type Scenario } from "./harness";
+import { setupPublicOpsSession } from "./fixtures/operator/opsData";
 
 const GB = 1024 ** 3;
 const RECEIVED_AT = Date.parse("2026-11-18T09:30:12+09:00") / 1000;
@@ -108,4 +109,21 @@ test("F5: 수집 현황판 계정 메뉴에서 키 등록 마법사를 열고 �
   await menu.getByRole("alertdialog", { name: "로그아웃 확인" }).getByRole("button", { name: "로그아웃", exact: true }).click();
   await expect(p).toHaveURL(/\/$/);
   await expect(p.getByTestId("landing")).toBeVisible();
+});
+
+test("공개 모드 운영자는 /ops 수집 현황판 탭에서 /v1/ops/collector/*를 읽고 /api/collector/access는 호출하지 않는다", async ({ page: p, scenario }) => {
+  setupPublicOpsSession(scenario, { roles: ["operator", "catalog_editor"] });
+  await p.goto("/ops");
+
+  const main = p.getByRole("main", { name: "운영" });
+  await main.getByRole("tab", { name: "수집 현황판" }).click();
+  await expect(main.getByRole("table", { name: "키별 상태" })).toBeVisible();
+  await expect(main.getByRole("region", { name: "디스크 사용량" })).toContainText("800 GB");
+
+  const paths = scenario.requests.map((req) => new URL(req.url()).pathname);
+  expect(paths).toContain("/v1/ops/collector/status");
+  expect(paths).toContain("/v1/ops/collector/coverage");
+  expect(paths).toContain("/v1/ops/collector/disk");
+  expect(paths).not.toContain("/api/collector/access");
+  expect(paths).not.toContain("/api/collector/status");
 });

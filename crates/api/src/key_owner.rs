@@ -84,6 +84,7 @@ async fn release_key(state: &AppState, account: AccountId, device_key: Option<De
 async fn claim(State(state): Shared, headers: HeaderMap, body: Bytes) -> Result<Response, ApiError> {
     state.require_same_origin_json(&headers)?;
     let (_, record) = state.session(&headers).await?;
+    state.admit_write(record.account, crate::admission::AccountWrite::KeyOwnerClaim)?;
     let claim: KeyOwnerClaim = parse_body(&body)?;
     if !claim.place.is_user_seat() {
         return Err(ApiError::invalid_request("웹 또는 앱 자리만 요청할 수 있습니다"));

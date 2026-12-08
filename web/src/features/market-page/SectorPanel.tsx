@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import type { MarketOverviewPart } from "../../api/generated/MarketOverviewPart";
 import type { MarketOverviewPhase } from "../../api/generated/MarketOverviewPhase";
 import type { MarketOverviewScope } from "../../api/generated/MarketOverviewScope";
@@ -8,9 +9,9 @@ import type { BadgeTone } from "../ui/Badge";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
 import { CardError, EmptyNote, FeedUnavailable } from "./CardPart";
 import { ThemeRotationPanel } from "./ThemeRotationPanel";
-import { formatEok, signedEok, signedRate, toneOf } from "./marketFormat";
+import { formatCount, formatEok, signedEok, signedRate, toneOf } from "./marketFormat";
 import { formatRrgIndex, rrgQuadrantLabel } from "./proFormat";
-import { pickSectorHighlights } from "./sectorPanelModel";
+import { rankSectors } from "./sectorPanelModel";
 
 export type SectorPanelMode = "sectors" | "themes";
 
@@ -103,6 +104,7 @@ export function SectorPanel({
   onModeChange,
   sectorsOn,
   themesOn,
+  themeCount = null,
   sectors,
   flowsPart,
   phase,
@@ -117,6 +119,7 @@ export function SectorPanel({
   onModeChange: (next: SectorPanelMode) => void;
   sectorsOn: boolean;
   themesOn: boolean;
+  themeCount?: number | null;
   sectors: readonly MarketOverviewSector[] | null;
   flowsPart: MarketOverviewPart<MarketOverviewSectorFlow[]> | null;
   phase?: MarketOverviewPhase;
@@ -133,6 +136,24 @@ export function SectorPanel({
     : null;
   const rrgLast = rrgMatch?.points.at(-1);
 
+  const ranked = useMemo(
+    () => (sectors === null ? { items: [], maxAbsRate: 0 } : rankSectors(sectors)),
+    [sectors],
+  );
+  const nameByCode = useMemo(
+    () => new Map((sectors ?? []).map((sector) => [sector.code, sector.name])),
+    [sectors],
+  );
+
+  const metaText =
+    mode === "sectors"
+      ? sectors !== null && sectors.length > 0
+        ? `업종 ${formatCount(sectors.length)}개 · 등락률순`
+        : null
+      : themesOn && themeCount !== null && themeCount > 0
+        ? `테마 ${formatCount(themeCount)}개 · 등락률순`
+        : null;
+
   return (
     <aside className="mk-sector-panel" data-testid="sector-panel" aria-label="업종 상세 패널">
       <div className="mk-sector-panel-head">
@@ -144,81 +165,106 @@ export function SectorPanel({
           options={PANEL_MODES}
           onChange={onModeChange}
         />
+        {metaText !== null && <span className="mk-panel-meta mk-num">{metaText}</span>}
       </div>
 
       {mode === "themes" ? (
         themesOn ? <ThemeRotationPanel enabled={enabled && mode === "themes"} /> : <FeedUnavailable />
       ) : !sectorsOn ? (
         <FeedUnavailable />
-      ) : selected !== null ? (
-        <div className="mk-sector-panel-body">
-          <div className="mk-panel-selected-head">
-            <div className="mk-panel-selected-title">
-              <h4 title={selected.name}>{selected.name}</h4>
-              <span className="mk-num" data-tone={toneOf(selected.changeRate)}>{signedRate(selected.changeRate)}</span>
-              <span className="mk-sector-flow-val mk-num">거래대금 {formatEok(selected.tradeValueEok)}</span>
-            </div>
-            <button
-              type="button"
-              className="ui-chip"
-              data-size="xs"
-              onClick={() => onSelectSector(null)}
-            >
-              선택 풀기
-            </button>
-          </div>
-
-          <SectorFlowBars sector={selected} flowsPart={flowsPart} phase={phase} onRetry={onRetry} />
-
-          {rrgMatch !== null && rrgLast !== undefined && (
-            <div className="mk-panel-rrg">
-              <h4 className="mk-panel-subhead">로테이션</h4>
-              <div className="mk-panel-rrg-box">
-                <span
-                  className="ui-badge mk-rrg-quad-badge"
-                  data-quadrant={rrgMatch.quadrant}
-                  data-tone={QUADRANT_BADGE_TONE[rrgMatch.quadrant]}
-                >
-                  {rrgQuadrantLabel(rrgMatch.quadrant)}
-                </span>
-                <span className="mk-panel-rrg-vals mk-num">
-                  RS-Ratio {formatRrgIndex(rrgLast.rsRatio)} · RS-Momentum {formatRrgIndex(rrgLast.rsMomentum)}
-                </span>
-                <button
-                  type="button"
-                  className="btn btn-sm mk-panel-rrg-btn"
-                  onClick={() => onJumpRrg(selected.code)}
-                >
-                  RRG 궤적 보기
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
       ) : sectors === null ? (
         <p className="mk-hint">업종 칸을 누르면 주체별 수급이 고정됩니다.</p>
-      ) : sectors.length === 0 ? (
+      ) : ranked.items.length === 0 ? (
         <p className="mk-hint">표시할 업종이 없습니다.</p>
       ) : (
         <div className="mk-sector-panel-body">
-          <p className="mk-hint">업종 칸을 누르면 주체별 수급이 고정됩니다. 아래는 등락률 상·하위 업종입니다.</p>
-          <ul className="mk-sector-quick" aria-label="등락률 상·하위 업종">
-            {pickSectorHighlights(sectors).map((sector) => (
-              <li key={sector.code}>
+          {selected !== null && (
+            <div className="mk-panel-detail">
+              <div className="mk-panel-selected-head">
+                <div className="mk-panel-selected-title">
+                  <h4 title={selected.name}>{selected.name}</h4>
+                  <span className="mk-num" data-tone={toneOf(selected.changeRate)}>{signedRate(selected.changeRate)}</span>
+                  <span className="mk-sector-flow-val mk-num">거래대금 {formatEok(selected.tradeValueEok)}</span>
+                </div>
                 <button
                   type="button"
-                  className="mk-sector-quick-row"
-                  data-code={sector.code}
-                  onClick={() => onSelectSector(sector.code)}
+                  className="ui-chip"
+                  data-size="xs"
+                  onClick={() => onSelectSector(null)}
                 >
-                  <span className="mk-sector-quick-name">{sector.name}</span>
-                  <span className="mk-sector-quick-rate mk-num" data-tone={toneOf(sector.changeRate)}>
-                    {signedRate(sector.changeRate)}
-                  </span>
-                  <span className="mk-sector-quick-val mk-num">{formatEok(sector.tradeValueEok)}</span>
+                  선택 풀기
                 </button>
-              </li>
-            ))}
+              </div>
+
+              <SectorFlowBars sector={selected} flowsPart={flowsPart} phase={phase} onRetry={onRetry} />
+
+              {rrgMatch !== null && rrgLast !== undefined && (
+                <div className="mk-panel-rrg">
+                  <h4 className="mk-panel-subhead">로테이션</h4>
+                  <div className="mk-panel-rrg-box">
+                    <span
+                      className="ui-badge mk-rrg-quad-badge"
+                      data-quadrant={rrgMatch.quadrant}
+                      data-tone={QUADRANT_BADGE_TONE[rrgMatch.quadrant]}
+                    >
+                      {rrgQuadrantLabel(rrgMatch.quadrant)}
+                    </span>
+                    <span className="mk-panel-rrg-vals mk-num">
+                      RS-Ratio {formatRrgIndex(rrgLast.rsRatio)} · RS-Momentum {formatRrgIndex(rrgLast.rsMomentum)}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn btn-sm mk-panel-rrg-btn"
+                      onClick={() => onJumpRrg(selected.code)}
+                    >
+                      RRG 궤적 보기
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <ul className="mk-sector-list" aria-label="업종 전체 목록">
+            {ranked.items.map((sector) => {
+              const isSelected = selected?.code === sector.code;
+              const tone = toneOf(sector.changeRate);
+              const widthPct =
+                ranked.maxAbsRate > 0 ? (Math.abs(sector.changeRate) / ranked.maxAbsRate) * 50 : 0;
+              const parentName =
+                sector.partOf !== null ? (nameByCode.get(sector.partOf) ?? null) : null;
+              return (
+                <li key={sector.code}>
+                  <button
+                    type="button"
+                    className="mk-sector-row"
+                    data-code={sector.code}
+                    aria-pressed={isSelected}
+                    onClick={() => onSelectSector(isSelected ? null : sector.code)}
+                  >
+                    <span className="mk-sector-row-name">
+                      <span className="mk-sector-row-title">{sector.name}</span>
+                      {parentName !== null && <span className="mk-sector-part-tag">{parentName}</span>}
+                    </span>
+                    <span className="mk-bar-track mk-sector-track" aria-hidden="true">
+                      {sector.changeRate !== 0 && (
+                        <i
+                          data-side={tone}
+                          style={{
+                            width: `${widthPct}%`,
+                            [sector.changeRate < 0 ? "right" : "left"]: "50%",
+                          }}
+                        />
+                      )}
+                    </span>
+                    <span className="mk-sector-row-rate mk-num" data-tone={tone}>
+                      {signedRate(sector.changeRate)}
+                    </span>
+                    <span className="mk-sector-row-val mk-num">{formatEok(sector.tradeValueEok)}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}

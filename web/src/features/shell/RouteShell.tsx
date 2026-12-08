@@ -19,13 +19,15 @@ interface RouteShellProps {
   children: ReactNode;
   signedOutRedirect?: boolean;
   overlaysEnabled?: boolean;
+  accountDialogs?: boolean;
 }
 
-export function RouteShell({ children, signedOutRedirect = false, overlaysEnabled = true }: RouteShellProps) {
+export function RouteShell({ children, signedOutRedirect = false, overlaysEnabled = true, accountDialogs = false }: RouteShellProps) {
   const publicMode = usePublicMode();
   const account = useAccountStore((s) => s.status);
   const wizardOpen = useWizardStore((s) => s.open);
   useWizardOpening(account);
+  const wizardShown = wizardVisible(account, wizardOpen);
   if (account?.state === "signed_out") {
     return signedOutRedirect ? <Navigate to="/" replace /> : <Landing />;
   }
@@ -33,13 +35,17 @@ export function RouteShell({ children, signedOutRedirect = false, overlaysEnable
   return (
     <>
       {children}
-      {wizardVisible(account, wizardOpen) && (publicMode ? <PublicSetupWizard /> : <SetupWizard />)}
+      {wizardShown && (publicMode ? <PublicSetupWizard /> : <SetupWizard />)}
       {overlaysEnabled && (
         <>
           <HotkeySheet />
           <SystemSettingsDialog />
-          <KeyOwnerDialog />
-          <SunsetNotice />
+          {accountDialogs && !wizardShown && (
+            <>
+              <KeyOwnerDialog />
+              <SunsetNotice />
+            </>
+          )}
           <Toast />
           <ConfirmHost />
           <TooltipHost />

@@ -28,7 +28,6 @@ impl Write for Captured {
 
 struct Control {
     link: server::kiwoom::link::Link,
-    rest: server::kiwoom::rest::KiwoomRest,
     runtime: tokio::runtime::Handle,
     clock: server::clock::Clock,
     keys: Arc<server::kiwoom::keys::KeyRing>,
@@ -188,6 +187,8 @@ impl Server {
                 None => tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap(),
             };
             runtime.block_on(async move {
+                let state_to_stop: Arc<std::sync::OnceLock<Arc<server::http::AppState>>> = Arc::new(std::sync::OnceLock::new());
+                let publish_state = state_to_stop.clone();
                 tokio::select! {
                     _ = stopped => {},
                     () = cancelled.notified() => {},
@@ -206,8 +207,9 @@ impl Server {
             let adapters = server::app::Adapters { kiwoom: transport.transport(), kis, kis_feed, stream, kiwoom_spacing: Some(millis("KIWOOM_SEND_SPACING_MILLIS")) };
             let started = server::app::start(&config, &instance, adapters).await.unwrap();
             let state = started.state.clone();
+            let _ = publish_state.set(state.clone());
             let mut background = tokio::task::JoinSet::new();
-            publish.set(Control { link: state.link.clone(), rest: state.rest.clone(), runtime: tokio::runtime::Handle::current(), clock: state.clock.clone(), keys: state.keys.clone(), screener: state.screener.clone() }).ok();
+            publish.set(Control { link: state.link.clone(), runtime: tokio::runtime::Handle::current(), clock: state.clock.clone(), keys: state.keys.clone(), screener: state.screener.clone() }).ok();
             if value("VALLY_KIWOOM_CONNECT") == Some("start") {
                 state.keys.connect_at_start();
             } else if value("VALLY_KIWOOM_CONNECT") != Some("off") {
@@ -225,6 +227,10 @@ impl Server {
             let app = started.router;
             axum::serve(listener, app).await.unwrap();
                     } => {},
+                }
+                if let Some(state) = state_to_stop.get() {
+                    state.begin_shutdown();
+                    let _ = tokio::time::timeout(Duration::from_secs(5), state.db.close()).await;
                 }
             });
         });
@@ -299,8 +305,6 @@ impl Server {
     pub fn screener(&self) -> Arc<server::screener::Screener> { self.control.get().expect("서버가 아직 준비되지 않았습니다").screener.clone() }
 
     pub fn link(&self) -> server::kiwoom::link::Link { self.control.get().expect("서버가 아직 준비되지 않았습니다").link.clone() }
-
-    pub fn rest(&self) -> server::kiwoom::rest::KiwoomRest { self.control.get().expect("서버가 아직 준비되지 않았습니다").rest.clone() }
 
     pub fn logs(&self) -> String { String::from_utf8(self.output.0.lock().unwrap().clone()).unwrap() }
 

@@ -1,5 +1,5 @@
 use super::ai::AiQuotaKey;
-use super::{AccountProfile, CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, ProfileUpdate, SignatureMark, StoredLease, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, AccountSlot, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
+use super::{AccountProfile, AccumulateClaim, CatalogPublishOutcome, CatalogPublishVia, CatalogPublisher, CatalogVersionRecord, ClaimOrigin, ClaimOutcome, ClaimStep, RELEASE_APP_CLAIM, IdentityEntry, ProfileUpdate, SignatureMark, SignupGate, SignupSettings, StoredLease, TermsAcceptance, TermsVersion, VaultBlobWrite, audit_page_of, catalog_audit_event, catalog_diff_counts, AccountChange, ChangeSignal, CHANGE_CHANNEL_CAPACITY, CellSlot, DocumentOutcome, KIND_FULL, page, resync_page, stored, DeviceBind, NewPendingLogin, PENDING_LOGIN_SECONDS, PendingLogin, PendingLoginSlot, SESSION_IDLE_SECONDS, SESSION_ABSOLUTE_SECONDS, SESSION_TOUCH_SECONDS, SessionRecord, least_loaded_cell, session_expired};
 use crate::config::CellPlan;
 use crate::documents::{Decision, DocumentRow, Mutation, decide, recreated_above};
 use crate::secrets::{Secret, random_bytes, sha256};
@@ -165,28 +165,45 @@ impl PgStore {
         Ok(row.map(|row| PendingLogin { nonce: row.get("nonce"), idp_code_verifier: row.get::<Option<String>, _>("idp_code_verifier").map(Secret::new) }))
     }
 
-    pub async fn account_for_identity(&self, provider: LoginProvider, subject: &str, now: i64, max_accounts: u32) -> Result<AccountSlot, sqlx::Error> {
+    pub(super) async fn read_snapshot(&self) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, sqlx::Error> {
+        self.pool.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY").await
+    }
+
+    pub async fn enter_identity(&self, provider: LoginProvider, subject: &str, now: i64, default_max_accounts: u32, terms_version: &TermsVersion) -> Result<IdentityEntry, sqlx::Error> {
         let find = "SELECT account_id FROM identities WHERE provider = $1 AND subject = $2";
         let existing: Option<Vec<u8>> = sqlx::query_scalar(find).bind(provider.as_str()).bind(subject).fetch_optional(&self.pool).await?;
         if let Some(account) = existing.and_then(account_id) {
-            return Ok(AccountSlot::Existing(account));
+            return Ok(IdentityEntry::Existing(account));
         }
         let mut transaction = self.pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(ACCOUNT_CREATION_LOCK).execute(&mut *transaction).await?;
         let existing: Option<Vec<u8>> = sqlx::query_scalar(find).bind(provider.as_str()).bind(subject).fetch_optional(&mut *transaction).await?;
         if let Some(account) = existing.and_then(account_id) {
-            return Ok(AccountSlot::Existing(account));
+            return Ok(IdentityEntry::Existing(account));
         }
+        let row: Option<(String, Option<i64>)> = sqlx::query_as("SELECT signup, max_accounts FROM service_settings WHERE singleton").fetch_optional(&mut *transaction).await?;
+        let signup = match row {
+            None => SignupSettings::default(),
+            Some((gate, max_accounts)) => SignupSettings {
+                gate: SignupGate::parse(&gate).ok_or_else(|| corrupt("service_settings.signup"))?,
+                max_accounts: max_accounts.map(u32::try_from).transpose().map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            },
+        };
+        if signup.gate == SignupGate::Paused {
+            return Ok(IdentityEntry::Paused);
+        }
+        let max_accounts = signup.max_accounts.unwrap_or(default_max_accounts);
         let accounts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts").fetch_one(&mut *transaction).await?;
         if accounts >= i64::from(max_accounts) {
-            return Ok(AccountSlot::Full);
+            return Ok(IdentityEntry::Full);
         }
         let account = AccountId::from_bytes(random_bytes());
-        sqlx::query("INSERT INTO accounts (id, provider, created_at, ai_quota_key) VALUES ($1, $2, $3, $4)")
+        sqlx::query("INSERT INTO accounts (id, provider, created_at, ai_quota_key, terms_version, terms_accepted_at) VALUES ($1, $2, $3, $4, $5, $3)")
             .bind(account.as_bytes().as_slice())
             .bind(provider.as_str())
             .bind(now)
             .bind(AiQuotaKey::derive(provider, subject).as_bytes().as_slice())
+            .bind(terms_version.as_str())
             .execute(&mut *transaction)
             .await?;
         sqlx::query("INSERT INTO identities (provider, subject, account_id) VALUES ($1, $2, $3)")
@@ -196,7 +213,41 @@ impl PgStore {
             .execute(&mut *transaction)
             .await?;
         transaction.commit().await?;
-        Ok(AccountSlot::Created(account))
+        Ok(IdentityEntry::Created(account))
+    }
+
+    pub async fn account_count(&self) -> Result<i64, sqlx::Error> {
+        sqlx::query_scalar("SELECT COUNT(*) FROM accounts").fetch_one(&self.pool).await
+    }
+
+    pub async fn account_created_at(&self, account: AccountId) -> Result<Option<i64>, sqlx::Error> {
+        sqlx::query_scalar("SELECT created_at FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await
+    }
+
+    pub async fn signup_settings(&self) -> Result<SignupSettings, sqlx::Error> {
+        let row: Option<(String, Option<i64>)> = sqlx::query_as("SELECT signup, max_accounts FROM service_settings WHERE singleton").fetch_optional(&self.pool).await?;
+        let Some((signup, max_accounts)) = row else { return Ok(SignupSettings::default()) };
+        Ok(SignupSettings {
+            gate: SignupGate::parse(&signup).ok_or_else(|| corrupt("service_settings.signup"))?,
+            max_accounts: max_accounts.map(u32::try_from).transpose().map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+        })
+    }
+
+    pub async fn set_signup_settings(&self, settings: SignupSettings, now: i64) -> Result<(), sqlx::Error> {
+        sqlx::query("INSERT INTO service_settings (singleton, signup, max_accounts, updated_at) VALUES (TRUE, $1, $2, $3) ON CONFLICT (singleton) DO UPDATE SET signup = EXCLUDED.signup, max_accounts = EXCLUDED.max_accounts, updated_at = EXCLUDED.updated_at")
+            .bind(settings.gate.as_str())
+            .bind(settings.max_accounts.map(i64::from))
+            .bind(now)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
+    pub async fn terms_acceptance(&self, account: AccountId) -> Result<Option<TermsAcceptance>, sqlx::Error> {
+        let row: Option<(Option<String>, Option<i64>)> = sqlx::query_as("SELECT terms_version, terms_accepted_at FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        let Some((Some(version), Some(accepted_at))) = row else { return Ok(None) };
+        let version = TermsVersion::parse(&version).ok_or_else(|| corrupt("accounts.terms_version"))?;
+        Ok(Some(TermsAcceptance { version, accepted_at }))
     }
 
     pub async fn update_profile(&self, account: AccountId, profile: ProfileUpdate) -> Result<(), sqlx::Error> {
@@ -312,22 +363,26 @@ impl PgStore {
         let read = i64::try_from(read_version).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
         let body = serde_json::to_value(&blob).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
         let id = account.as_bytes().as_slice();
+        let mut transaction = self.pool.begin().await?;
         let written = if read == 0 {
             sqlx::query("INSERT INTO vault_blobs (account_id, version, blob, updated_at_ms) SELECT $1, $2, $3, $4 WHERE EXISTS (SELECT 1 FROM accounts WHERE id = $1) ON CONFLICT (account_id) DO NOTHING")
                 .bind(id)
                 .bind(version)
                 .bind(body)
                 .bind(at_ms)
-                .execute(&self.pool)
+                .execute(&mut *transaction)
                 .await?
         } else {
-            sqlx::query("UPDATE vault_blobs SET version = $2, blob = $3, updated_at_ms = $4 WHERE account_id = $1 AND version = $5").bind(id).bind(version).bind(body).bind(at_ms).bind(read).execute(&self.pool).await?
+            sqlx::query("UPDATE vault_blobs SET version = $2, blob = $3, updated_at_ms = $4 WHERE account_id = $1 AND version = $5").bind(id).bind(version).bind(body).bind(at_ms).bind(read).execute(&mut *transaction).await?
         };
-        if written.rows_affected() == 1 {
-            return Ok(VaultBlobWrite::Written);
-        }
-        let mut connection = self.pool.acquire().await?;
-        Ok(VaultBlobWrite::Conflict(vault_blob_in(&mut connection, id).await?))
+        let outcome = if written.rows_affected() == 1 {
+            VaultBlobWrite::Written
+        } else {
+            let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1)").bind(id).fetch_one(&mut *transaction).await?;
+            if exists { VaultBlobWrite::Conflict(vault_blob_in(&mut transaction, id).await?) } else { VaultBlobWrite::AccountNotFound }
+        };
+        transaction.commit().await?;
+        Ok(outcome)
     }
 
     pub async fn delete_vault_blob(&self, account: AccountId, read_version: u64) -> Result<VaultBlobWrite, sqlx::Error> {
@@ -335,7 +390,12 @@ impl PgStore {
         let id = account.as_bytes().as_slice();
         let mut transaction = self.pool.begin().await?;
         let deleted = sqlx::query("DELETE FROM vault_blobs WHERE account_id = $1 AND version = $2").bind(id).bind(read).execute(&mut *transaction).await?.rows_affected();
-        let outcome = if deleted == 1 { VaultBlobWrite::Written } else { VaultBlobWrite::Conflict(vault_blob_in(&mut transaction, id).await?) };
+        let outcome = if deleted == 1 {
+            VaultBlobWrite::Written
+        } else {
+            let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1)").bind(id).fetch_one(&mut *transaction).await?;
+            if exists { VaultBlobWrite::Conflict(vault_blob_in(&mut transaction, id).await?) } else { VaultBlobWrite::AccountNotFound }
+        };
         transaction.commit().await?;
         Ok(outcome)
     }
@@ -378,24 +438,63 @@ impl PgStore {
         Ok(inserted == 1)
     }
 
-    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<contract::accumulate::AccumulatePlan>, sqlx::Error> {
-        let plan: Option<serde_json::Value> = sqlx::query_scalar("SELECT plan FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3").bind(account.as_bytes().as_slice()).bind(rule_id).bind(run_date).fetch_optional(&self.pool).await?;
-        plan.map(|plan| serde_json::from_value(plan).map_err(|error| sqlx::Error::Decode(Box::new(error)))).transpose()
-    }
-
-    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, plan: contract::accumulate::AccumulatePlan, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<contract::accumulate::AccumulatePlan, sqlx::Error> {
-        let encode = |plan| serde_json::to_value(plan).map_err(|error| sqlx::Error::Encode(Box::new(error)));
-        let (body, stale) = (encode(plan)?, stale.map(encode).transpose()?);
-        sqlx::query("INSERT INTO accumulate_claims (account_id, rule_id, run_date, plan, claimed_at_ms) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (account_id, rule_id, run_date) DO UPDATE SET plan = EXCLUDED.plan, claimed_at_ms = EXCLUDED.claimed_at_ms WHERE accumulate_claims.plan = $6")
+    pub async fn accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<Option<AccumulateClaim>, sqlx::Error> {
+        let row = sqlx::query("SELECT plan, origin, claimant FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3")
             .bind(account.as_bytes().as_slice())
             .bind(rule_id)
             .bind(run_date)
-            .bind(body)
-            .bind(at_ms)
-            .bind(stale)
-            .execute(&self.pool)
+            .fetch_optional(&self.pool)
             .await?;
-        self.accumulate_claim(account, rule_id, run_date).await?.ok_or(sqlx::Error::RowNotFound)
+        row.as_ref().map(decode_accumulate_claim).transpose()
+    }
+
+    pub async fn claim_accumulate_run(&self, account: AccountId, rule_id: &str, run_date: &str, claim: AccumulateClaim, stale: Option<contract::accumulate::AccumulatePlan>, at_ms: i64) -> Result<ClaimOutcome, sqlx::Error> {
+        let body = serde_json::to_value(claim.plan).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+        let mut transaction = self.pool.begin().await?;
+        let inserted = sqlx::query("INSERT INTO accumulate_claims (account_id, rule_id, run_date, plan, origin, claimed_at_ms, claimant) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (account_id, rule_id, run_date) DO NOTHING")
+            .bind(account.as_bytes().as_slice())
+            .bind(rule_id)
+            .bind(run_date)
+            .bind(body.clone())
+            .bind(claim.origin.as_str())
+            .bind(at_ms)
+            .bind(claim.claimant.map(|claimant| claimant.as_bytes().to_vec()))
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected();
+        if inserted == 0 {
+            let row = sqlx::query("SELECT plan, origin, claimant FROM accumulate_claims WHERE account_id = $1 AND rule_id = $2 AND run_date = $3 FOR UPDATE")
+                .bind(account.as_bytes().as_slice())
+                .bind(rule_id)
+                .bind(run_date)
+                .fetch_one(&mut *transaction)
+                .await?;
+            if let ClaimStep::Answer(outcome) = ClaimStep::of(Some(decode_accumulate_claim(&row)?), claim, stale) {
+                transaction.commit().await?;
+                return Ok(outcome);
+            }
+            sqlx::query("UPDATE accumulate_claims SET plan = $4, claimed_at_ms = $5 WHERE account_id = $1 AND rule_id = $2 AND run_date = $3")
+                .bind(account.as_bytes().as_slice())
+                .bind(rule_id)
+                .bind(run_date)
+                .bind(body)
+                .bind(at_ms)
+                .execute(&mut *transaction)
+                .await?;
+        }
+        transaction.commit().await?;
+        Ok(ClaimOutcome::Claimed(claim.plan))
+    }
+
+    pub async fn release_app_accumulate_claim(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
+        let deleted = sqlx::query(RELEASE_APP_CLAIM)
+            .bind(account.as_bytes().as_slice())
+            .bind(rule_id)
+            .bind(run_date)
+            .execute(&self.pool)
+            .await?
+            .rows_affected();
+        Ok(deleted == 1)
     }
 
     pub async fn accumulate_run_recorded(&self, account: AccountId, rule_id: &str, run_date: &str) -> Result<bool, sqlx::Error> {
@@ -584,14 +683,16 @@ impl PgStore {
     }
 
     pub async fn changes(&self, account: AccountId, after: i64, limit: usize) -> Result<DocumentChanges, sqlx::Error> {
+        let mut snapshot = self.read_snapshot().await?;
         let query = format!("SELECT {DOCUMENT_COLUMNS} FROM documents WHERE account_id = $1 AND seq > $2 ORDER BY seq LIMIT $3");
         let rows = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(account.as_bytes().as_slice())
             .bind(after)
             .bind(i64::try_from(limit + 1).unwrap_or(i64::MAX))
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *snapshot)
             .await?;
-        let counters = sqlx::query("SELECT document_seq, purged_through_seq FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        let counters = sqlx::query("SELECT document_seq, purged_through_seq FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&mut *snapshot).await?;
+        snapshot.commit().await?;
         let (head, purged_through): (i64, i64) = counters.map_or((0, 0), |row| (row.get("document_seq"), row.get("purged_through_seq")));
         if after < purged_through {
             return Ok(resync_page(head));
@@ -693,18 +794,20 @@ impl PgStore {
     }
 
     pub async fn audit_page(&self, account: AccountId, after: i64, limit: usize) -> Result<AuditPage, sqlx::Error> {
+        let mut snapshot = self.read_snapshot().await?;
         let rows = sqlx::query("SELECT seq, prev_hash, hash, entry FROM audit_log WHERE account_id = $1 AND seq > $2 ORDER BY seq LIMIT $3")
             .bind(account.as_bytes().as_slice())
             .bind(after)
             .bind(i64::try_from(limit + 1).unwrap_or(i64::MAX))
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *snapshot)
             .await?;
         let hash = |bytes: Vec<u8>| bytes.try_into().map(AuditHash::from_bytes).map_err(|_| sqlx::Error::Protocol("감사 해시 길이가 32바이트가 아니다".into()));
         let records = rows
             .into_iter()
             .map(|row| Ok(AuditRecord { seq: row.get("seq"), prev_hash: hash(row.get("prev_hash"))?, hash: hash(row.get("hash"))?, entry: row.get("entry") }))
             .collect::<Result<Vec<_>, sqlx::Error>>()?;
-        let head = sqlx::query("SELECT audit_seq, audit_head FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&self.pool).await?;
+        let head = sqlx::query("SELECT audit_seq, audit_head FROM accounts WHERE id = $1").bind(account.as_bytes().as_slice()).fetch_optional(&mut *snapshot).await?;
+        snapshot.commit().await?;
         let (head_seq, head_hash) = match head {
             Some(row) => (row.get("audit_seq"), hash(row.get("audit_head"))?),
             None => (0, AuditHash::GENESIS),
@@ -768,4 +871,13 @@ pub(super) async fn append_audit_in(connection: &mut sqlx::PgConnection, account
         .await?;
     sqlx::query("UPDATE accounts SET audit_seq = $1, audit_head = $2 WHERE id = $3").bind(seq).bind(record.hash.as_bytes().as_slice()).bind(owner).execute(&mut *connection).await?;
     Ok(())
+}
+
+fn decode_accumulate_claim(row: &sqlx::postgres::PgRow) -> Result<AccumulateClaim, sqlx::Error> {
+    let plan_value: serde_json::Value = row.get("plan");
+    let plan = serde_json::from_value(plan_value).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
+    let origin_raw: String = row.get("origin");
+    let origin = ClaimOrigin::parse(&origin_raw).ok_or_else(|| corrupt("accumulate_claims.origin"))?;
+    let claimant = row.get::<Option<Vec<u8>>, _>("claimant").map(|bytes| bytes.try_into().map(DeviceKeyFingerprint::from_bytes).map_err(|_| corrupt("accumulate_claims.claimant"))).transpose()?;
+    Ok(AccumulateClaim { plan, origin, claimant })
 }

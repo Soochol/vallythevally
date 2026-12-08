@@ -168,7 +168,7 @@ async fn server_mode_reports_closed_on_weekend_without_reads_and_respects_hoga_d
     let mut stranger = holiday_harness.browser();
     assert_eq!(
         stranger.get(&format!("{}/api/server-mode", holiday_harness.base)).await.json::<serde_json::Value>().await.unwrap(),
-        serde_json::json!({ "mode": "public", "marketClosedToday": true }),
+        serde_json::json!({ "mode": "public", "marketClosedToday": true, "closedDays": ["20261109"] }),
     );
 
     std::fs::write(cal_dir.join("overrides.json"), r#"{"version":1,"days":[{"kind":"open","date":20261107}]}"#).unwrap();
@@ -190,7 +190,7 @@ async fn server_mode_reports_closed_on_weekend_without_reads_and_respects_hoga_d
     let mut weekend_browser = open_harness.browser();
     assert_eq!(
         weekend_browser.get(&format!("{}/api/server-mode", open_harness.base)).await.json::<serde_json::Value>().await.unwrap(),
-        serde_json::json!({ "mode": "public", "marketClosedToday": false }),
+        serde_json::json!({ "mode": "public", "marketClosedToday": false, "closedDays": ["20261109"], "openOverrides": ["20261107"] }),
     );
 }
 

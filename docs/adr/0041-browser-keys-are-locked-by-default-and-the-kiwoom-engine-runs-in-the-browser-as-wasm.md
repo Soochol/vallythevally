@@ -8,6 +8,8 @@
 
 (2026-12-05 개정) 엔진은 WASM으로 브라우저(금고 출처)에서 돈다. 잠금 기본값은 그대로다. [ADR 0082](0082-orders-and-own-realtime-run-on-the-user-pc-and-the-hub-only-redistributes-what-the-collector-receives.md).
 
+(2026-12-07 개정) 앱에서도 WASM 엔진·SharedWorker·Web Locks를 쓴다. [ADR 0086](0086-desktop-app-opens-the-web-ui-and-wasm-engine-while-the-shell-only-bridges-login-kis-and-updates.md).
+
 [ADR 0038](0038-user-kiwoom-keys-stay-in-the-browser-and-collection-runs-on-one-server.md)에 따라 사용자 키움 키는 브라우저에서 입력해 브라우저에만 저장하고, 서버로 보내지 않는다. 브라우저가 사용자 키로 하는 일은 내가 보는 종목의 실시간, 계좌 실시간, 토큰·계좌 조회·주문 셋뿐이다. 이 ADR은 그 키를 어떻게 지키고, 그 셋을 하는 엔진을 어떤 모양으로 브라우저에 두는지의 방향을 정한다. 공개 서버는 [ADR 0040](0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)이 다룬다. 첫 단계는 키를 저장하는 데까지다. 엔진은 다음 단계이며, 그 구현은 다중 증권사 플랜의 시세·주문 이전 작업이 병합된 뒤에 한다.
 
 ## 정한 것

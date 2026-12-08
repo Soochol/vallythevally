@@ -4,18 +4,17 @@ use domain::{KstDate, Price, StockCode};
 
 use super::derived::{StockCatalog, TodayOverlay, extract_today_overlay};
 use super::dto::{
-    MarketOverviewPart, MarketOverviewRrg, MarketOverviewRrgPoint, MarketOverviewRrgQuadrant, MarketOverviewRrgSeries, MarketOverviewScope,
-    MarketOverviewSector,
+    MarketOverviewRrg, MarketOverviewRrgPoint, MarketOverviewRrgQuadrant, MarketOverviewRrgSeries, MarketOverviewScope,
 };
-use crate::api::{self, Market};
+use super::sector_rrg::{SectorDailyCloses, build_sector_rrg_series};
+use crate::api;
 use crate::kiwoom_themes::{StoredCatalog, members_of};
 use crate::shared_data::{IntradayThemesBody, Loaded, OverviewBody, SnapshotBody};
 
-const MAX_SERIES_DAYS: usize = 20;
+pub(super) const MAX_SERIES_DAYS: usize = 20;
 const RATIO_WINDOW: usize = 10;
 const MOMENTUM_WINDOW: usize = 5;
 const TRAIL_POINTS: usize = 5;
-const MAX_ENTITIES: usize = 12;
 const STD_EPSILON: f64 = 1e-9;
 
 pub fn classify_quadrant(rs_ratio: f64, rs_momentum: f64) -> MarketOverviewRrgQuadrant {
@@ -93,19 +92,23 @@ pub struct RrgInputs<'a> {
     pub themes_catalog: Option<&'a StoredCatalog>,
     pub intraday_themes: Option<&'a Loaded<IntradayThemesBody>>,
     pub overview_board: Option<&'a Loaded<OverviewBody>>,
+    pub sector_closes: &'a SectorDailyCloses,
 }
 
 pub fn build_rrg(inputs: &RrgInputs<'_>) -> Option<MarketOverviewRrg> {
     let (today_prices, overlay) = extract_today_overlay(inputs.combined, inputs.latest_day, inputs.catalog, inputs.scope);
     let dates = effective_dates(inputs.trading_days, inputs.latest_day, overlay);
-    let as_of = dates
-        .last()
-        .copied()
+    let themes = build_theme_series(inputs, &dates, &today_prices, overlay);
+    let sectors = build_sector_rrg_series(inputs.scope, inputs.sector_closes, inputs.overview_board);
+    let as_of = themes
+        .iter()
+        .chain(sectors.iter())
+        .filter_map(|series| series.points.last().map(|pt| pt.date.0))
+        .max()
+        .or_else(|| dates.last().copied())
         .or_else(|| inputs.combined.and_then(|loaded| KstDate::parse_yyyymmdd(&loaded.header.observation_date)))
         .or_else(|| inputs.overview_board.and_then(|loaded| KstDate::parse_yyyymmdd(&loaded.header.observation_date)))
         .or(inputs.latest_day);
-    let themes = build_theme_series(inputs, &dates, &today_prices, overlay);
-    let sectors = build_sector_series(inputs.scope, inputs.overview_board, as_of, inputs.latest_day);
     if themes.is_empty() && sectors.is_empty() {
         return None;
     }
@@ -270,7 +273,7 @@ fn build_theme_series(
             points,
         });
     }
-    sort_and_cap_series(&mut out);
+    sort_series(&mut out);
     out
 }
 
@@ -304,67 +307,126 @@ fn cumulative_index(sums: &[f64], counts: &[u32]) -> Vec<f64> {
     index
 }
 
-fn build_sector_series(
-    scope: MarketOverviewScope,
-    overview_board: Option<&Loaded<OverviewBody>>,
-    as_of: Option<KstDate>,
-    latest_day: Option<KstDate>,
-) -> Vec<MarketOverviewRrgSeries> {
-    let Some(board) = overview_board else {
-        return Vec::new();
-    };
-    let Some(date) = KstDate::parse_yyyymmdd(&board.header.observation_date).or(as_of) else {
-        return Vec::new();
-    };
-    if let Some(last) = latest_day
-        && date < last
-    {
-        return Vec::new();
-    }
-    let markets: &[Market] = match scope {
-        MarketOverviewScope::All => &[Market::Kospi, Market::Kosdaq],
-        MarketOverviewScope::Kospi => &[Market::Kospi],
-        MarketOverviewScope::Kosdaq => &[Market::Kosdaq],
-    };
-    let mut rows: Vec<&MarketOverviewSector> = Vec::new();
-    for &market in markets {
-        if let Some(card) = board.body.market(market).sectors.as_ref()
-            && let MarketOverviewPart::Ok { value } = &card.sectors
-        {
-            rows.extend(value.iter());
-        }
-    }
-    if rows.is_empty() {
-        return Vec::new();
-    }
-    let rates: Vec<f64> = rows.iter().map(|s| if s.change_rate.is_finite() { s.change_rate } else { 0.0 }).collect();
-    let mut out = Vec::with_capacity(rows.len());
-    for (sector, &rate) in rows.iter().zip(&rates) {
-        let rs_ratio = z_centered_100(&rates, rate);
-        let rs_momentum = 100.0;
-        out.push(MarketOverviewRrgSeries {
-            code: sector.code.clone(),
-            name: sector.name.clone(),
-            quadrant: classify_quadrant(rs_ratio, rs_momentum),
-            change_rate: rate,
-            member_count: 0,
-            points: vec![MarketOverviewRrgPoint { date: api::KstDate(date), rs_ratio, rs_momentum }],
-        });
-    }
-    sort_and_cap_series(&mut out);
-    out
-}
-
 fn distance_from_center(series: &MarketOverviewRrgSeries) -> f64 {
     series.points.last().map_or(0.0, |pt| ((pt.rs_ratio - 100.0).powi(2) + (pt.rs_momentum - 100.0).powi(2)).sqrt())
 }
 
-fn sort_and_cap_series(series: &mut Vec<MarketOverviewRrgSeries>) {
+pub(super) fn sort_series(series: &mut [MarketOverviewRrgSeries]) {
     series.sort_by(|a, b| {
         distance_from_center(b)
             .total_cmp(&distance_from_center(a))
             .then_with(|| b.change_rate.abs().total_cmp(&a.change_rate.abs()))
             .then_with(|| a.code.cmp(&b.code))
     });
-    series.truncate(MAX_ENTITIES);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{Broker, Market};
+    use crate::market_overview::dto::{
+        MarketOverviewBreadth, MarketOverviewContext, MarketOverviewIndex, MarketOverviewIndexCard,
+        MarketOverviewPart, MarketOverviewPhase, MarketOverviewSector, MarketOverviewSectorsCard,
+    };
+    use crate::shared_data::{DataKind as SharedDataKind, Header, MarketCards};
+    use domain::IndexCode;
+
+    fn sample_days(count: usize) -> Vec<KstDate> {
+        let mut out = Vec::with_capacity(count);
+        let mut cursor = KstDate::new(2026, 10, 1).unwrap();
+        while out.len() < count {
+            if !matches!(cursor.weekday(), domain::Weekday::Sat | domain::Weekday::Sun) {
+                out.push(cursor);
+            }
+            cursor = cursor.add_days(1);
+        }
+        out
+    }
+
+    #[test]
+    fn build_rrg_as_of_uses_latest_sector_date_when_stock_trading_days_lag() {
+        let days = sample_days(21);
+        let stored_days = &days[..20];
+        let today = days[20];
+        let mut by_code = HashMap::new();
+        by_code.insert(
+            IndexCode::KOSPI,
+            stored_days.iter().enumerate().map(|(i, &d)| (d, 2500.0 + i as f64)).collect(),
+        );
+        by_code.insert(
+            IndexCode::parse("013").unwrap(),
+            stored_days.iter().enumerate().map(|(i, &d)| (d, 1000.0 + i as f64 * 5.0)).collect(),
+        );
+        let sector_closes = SectorDailyCloses { by_code };
+        let ctx = MarketOverviewContext {
+            market: Market::Kospi,
+            phase: MarketOverviewPhase::Regular,
+            received_at: None,
+            source: Broker::Kiwoom,
+        };
+        let board = Loaded {
+            header: Header::new(SharedDataKind::MarketOverview, today, 1_794_186_000, 1_794_186_000, Vec::new()),
+            body: OverviewBody {
+                kospi: MarketCards {
+                    index: Some(MarketOverviewIndexCard {
+                        context: ctx.clone(),
+                        index: MarketOverviewPart::Ok {
+                            value: MarketOverviewIndex {
+                                code: "001".to_owned(),
+                                name: "코스피".to_owned(),
+                                level: 2530.0,
+                                change_rate: 0.4,
+                                breadth: MarketOverviewBreadth {
+                                    rising: None,
+                                    flat: None,
+                                    falling: None,
+                                    upper_limit: None,
+                                    lower_limit: None,
+                                },
+                                trade_value_eok: 80000.0,
+                                volatility: None,
+                                basis: None,
+                            },
+                        },
+                        investors: None,
+                    }),
+                    sectors: Some(MarketOverviewSectorsCard {
+                        context: ctx,
+                        sectors: MarketOverviewPart::Ok {
+                            value: vec![MarketOverviewSector {
+                                code: "013".to_owned(),
+                                name: "전기/전자".to_owned(),
+                                level: 1120.0,
+                                change_rate: 2.0,
+                                trade_value_eok: 500.0,
+                                part_of: None,
+                            }],
+                        },
+                        flows: MarketOverviewPart::Ok { value: Vec::new() },
+                    }),
+                    ..MarketCards::default()
+                },
+                kosdaq: MarketCards::default(),
+            },
+        };
+        let catalog = StockCatalog::default();
+        let closes = HashMap::new();
+        let live_rates = HashMap::new();
+        let rrg = build_rrg(&RrgInputs {
+            scope: MarketOverviewScope::Kospi,
+            catalog: &catalog,
+            closes: &closes,
+            latest_day: Some(stored_days[19]),
+            trading_days: stored_days,
+            combined: None,
+            live_rates: &live_rates,
+            themes_catalog: None,
+            intraday_themes: None,
+            overview_board: Some(&board),
+            sector_closes: &sector_closes,
+        })
+        .expect("rrg must be built");
+        assert_eq!(rrg.sectors[0].points.last().unwrap().date.0, today);
+        assert_eq!(rrg.as_of, Some(api::KstDate(today)));
+    }
 }

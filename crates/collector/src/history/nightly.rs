@@ -3,21 +3,25 @@ use std::future::Future;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use domain::{Feed, KstDate, KstTime, StockCode, Venue};
+use domain::{Feed, IndexCode, KstDate, KstTime, StockCode, Venue};
 use server::history::{
-    CreditDay, DailyBar, DataKind, FillBound, ForeignHoldingDay, HistoryWriter, InvestorDay, InvestorSide, InvestorUnit, MinuteDay, ProgramDay,
+    CreditDay, DataKind, FillBound, ForeignHoldingDay, HistoryWriter, InvestorDay, InvestorSide, InvestorUnit, MinuteDay, ProgramDay,
     Series,
 };
 use server::kiwoom::api::ListedMarket;
 use tokio::sync::watch;
 
 use crate::calendar::Calendar;
-use crate::history::adjust::{detect_daily_mismatch, record_detected_adjustment};
-use crate::history::backfill_plan::{index_feeds, stock_flow_series_ordered, stock_ohlcv_feeds_ordered};
-use crate::history::fetch::{FetchStop, MinuteFetchPlan, RunnerStop, fetch_minute_pages, fetch_paged, start_concurrent};
+use crate::history::backfill_plan::{
+    index_feeds, stock_flow_series_ordered, stock_ohlcv_feeds_ordered,
+};
+use crate::history::fetch::{
+    FetchStop, MinuteFetchPlan, RunnerStop, fetch_minute_pages, fetch_paged, start_concurrent,
+};
+use crate::history::nightly_daily::run_daily_kind;
 use crate::history::run::{FetchContext, UniverseStock, kind_name};
 use crate::history::schedule::{in_working_window, observation_days_between, retry_delay_for_attempt};
-use crate::history::status::{KindProgress, NightlyStatus};
+use crate::history::status::{KindProgress, NightlyStatus, SectorDailyStatus};
 use crate::history::wire::{HistoryPayload, HistoryRequestKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,6 +90,10 @@ impl ProgramScanKey {
 #[derive(Debug, Clone)]
 pub enum FailedTargets {
     Feeds(BTreeSet<Feed>),
+    Daily {
+        feeds: BTreeSet<Feed>,
+        sectors: BTreeSet<IndexCode>,
+    },
     InvestorScans(BTreeSet<InvestorScanKey>),
     StockVenues(BTreeSet<(StockCode, Venue)>),
     ProgramScans(BTreeSet<ProgramScanKey>),
@@ -122,7 +130,7 @@ impl NightlyRetryState {
             .retain(|&(day, kind), _| seals.get(&kind).is_none_or(|&sealed| sealed < day));
     }
 
-    fn get(&self, day: KstDate, kind: DataKind) -> Option<&KindRetry> {
+    pub(super) fn get(&self, day: KstDate, kind: DataKind) -> Option<&KindRetry> {
         self.entries.get(&(day, kind))
     }
 
@@ -130,7 +138,7 @@ impl NightlyRetryState {
         self.entries.remove(&(day, kind));
     }
 
-    fn record_failure(&mut self, day: KstDate, kind: DataKind, failed: FailedTargets, now: KstTime) -> KstTime {
+    pub(super) fn record_failure(&mut self, day: KstDate, kind: DataKind, failed: FailedTargets, now: KstTime) -> KstTime {
         let delay_attempt = self.entries.get(&(day, kind)).map_or(0, |entry| entry.attempt);
         let delay = retry_delay_for_attempt(delay_attempt);
         let next_retry_at = now.plus_secs(delay.as_secs() as i64);
@@ -152,6 +160,7 @@ pub struct NightlyScope<'a> {
 #[derive(Clone, Copy)]
 pub struct NightlyProgress<'a> {
     pub nightly: &'a NightlyStatus,
+    pub sector_daily: Option<&'a SectorDailyStatus>,
     pub seals: &'a BTreeMap<DataKind, KstDate>,
     pub unsealed_floors: &'a BTreeMap<DataKind, KstDate>,
 }
@@ -160,6 +169,7 @@ pub struct NightlyProgress<'a> {
 pub enum NightlyOutcome {
     Done {
         nightly: NightlyStatus,
+        sector_daily: Option<SectorDailyStatus>,
         next_retry_at: Option<KstTime>,
         last_error: Option<String>,
     },
@@ -176,7 +186,7 @@ fn runner_stop_into_outcome(stop: RunnerStop) -> NightlyOutcome {
     }
 }
 
-struct StepOutcome<K> {
+pub(super) struct StepOutcome<K> {
     progress: KindProgress,
     failed: BTreeSet<K>,
     stop: Option<RunnerStop>,
@@ -187,7 +197,7 @@ pub fn prune_sealed_floors(floors: &mut BTreeMap<DataKind, KstDate>, seals: &BTr
     floors.retain(|kind, floor| seals.get(kind).is_none_or(|&sealed| sealed < *floor));
 }
 
-fn record_unsealed_floor(floors: &mut BTreeMap<DataKind, KstDate>, seals: &BTreeMap<DataKind, KstDate>, kind: DataKind, target_day: KstDate) {
+pub(super) fn record_unsealed_floor(floors: &mut BTreeMap<DataKind, KstDate>, seals: &BTreeMap<DataKind, KstDate>, kind: DataKind, target_day: KstDate) {
     if !seals.contains_key(&kind) {
         floors.entry(kind).and_modify(|day| *day = (*day).min(target_day)).or_insert(target_day);
     }
@@ -233,7 +243,7 @@ pub fn unsealed_days(
     }
 }
 
-fn all_ohlcv_feeds(universe: &[UniverseStock]) -> Vec<Feed> {
+pub(super) fn all_ohlcv_feeds(universe: &[UniverseStock]) -> Vec<Feed> {
     let mut feeds = stock_ohlcv_feeds_ordered(universe);
     feeds.extend(index_feeds());
     feeds
@@ -255,43 +265,6 @@ fn match_single_day_page<T>(
         }
     }
     empty_response || oldest_in_page.is_some_and(|oldest| oldest <= target_day)
-}
-
-async fn fetch_daily_for_feed(
-    ctx: &FetchContext<'_>,
-    calendar: &Calendar,
-    feed: Feed,
-    target_day: KstDate,
-    latest_closed_day: KstDate,
-    mut shutdown: watch::Receiver<bool>,
-    aborted: &AtomicBool,
-) -> Result<Vec<DailyBar>, FetchStop> {
-    let kind = match feed {
-        Feed::Stock(code, venue) => HistoryRequestKind::Daily {
-            code: code.as_str().to_owned(),
-            venue,
-            base: latest_closed_day.yyyymmdd(),
-        },
-        Feed::Index(code) => HistoryRequestKind::IndexDaily {
-            code: code.as_str().to_owned(),
-            base: target_day.yyyymmdd(),
-        },
-    };
-    let single_page = matches!(feed, Feed::Index(_)) || target_day == latest_closed_day;
-    let by_day: BTreeMap<KstDate, DailyBar> = fetch_paged(ctx, Some(calendar), kind, true, &mut shutdown, aborted, |by_day: &mut BTreeMap<KstDate, DailyBar>, response| {
-        let (rows, empty_response) = match response.payload {
-            HistoryPayload::Daily { rows, empty_response } => (rows, empty_response),
-            other => return Err(FetchStop::Failed(format!("예상치 못한 일봉 응답 형식: {other:?}"))),
-        };
-        let mut oldest_in_page: Option<KstDate> = None;
-        for bar in rows {
-            oldest_in_page = Some(oldest_in_page.map_or(bar.day, |prev| prev.min(bar.day)));
-            by_day.entry(bar.day).or_insert(bar);
-        }
-        Ok(single_page || empty_response || oldest_in_page.is_some_and(|oldest| oldest <= target_day))
-    })
-    .await?;
-    Ok(by_day.into_values().collect())
 }
 
 async fn fetch_minute_for_feed(
@@ -448,7 +421,7 @@ async fn fetch_credit_for_stock(
     .await
 }
 
-async fn run_step<K, T, Fetch, FetchFut, Handle, HandleFut, Heartbeat>(
+pub(super) async fn run_step<K, T, Fetch, FetchFut, Handle, HandleFut, Heartbeat>(
     targets: Vec<K>,
     ctx: &FetchContext<'_>,
     shutdown: &watch::Receiver<bool>,
@@ -497,19 +470,21 @@ where
     })
 }
 
-struct PassState<'a> {
-    status: NightlyStatus,
-    blocked_kinds: BTreeSet<DataKind>,
-    last_error: Option<String>,
-    seals: BTreeMap<DataKind, KstDate>,
-    retry_state: &'a mut NightlyRetryState,
-    persistent_floors: BTreeMap<DataKind, KstDate>,
+pub(super) struct PassState<'a> {
+    pub(super) status: NightlyStatus,
+    pub(super) sector_daily: Option<SectorDailyStatus>,
+    pub(super) blocked_kinds: BTreeSet<DataKind>,
+    pub(super) last_error: Option<String>,
+    pub(super) seals: BTreeMap<DataKind, KstDate>,
+    pub(super) retry_state: &'a mut NightlyRetryState,
+    pub(super) persistent_floors: BTreeMap<DataKind, KstDate>,
 }
 
 impl PassState<'_> {
-    fn progress(&self) -> NightlyProgress<'_> {
+    pub(super) fn progress(&self) -> NightlyProgress<'_> {
         NightlyProgress {
             nightly: &self.status,
+            sector_daily: self.sector_daily.as_ref(),
             seals: &self.seals,
             unsealed_floors: &self.persistent_floors,
         }
@@ -521,6 +496,17 @@ impl PassState<'_> {
             && self.retry_state.get(target_day, kind).is_none_or(|entry| now >= entry.next_retry_at)
     }
 
+    pub(super) fn finish_step<K>(&mut self, target_day: KstDate, step: StepOutcome<K>) -> Result<(KindProgress, BTreeSet<K>), RunnerStop> {
+        if let Some(err) = step.last_error {
+            self.last_error = Some(err);
+        }
+        if let Some(stop) = step.stop {
+            record_all_unsealed_floors(&mut self.persistent_floors, &self.seals, target_day);
+            return Err(stop);
+        }
+        Ok((step.progress, step.failed))
+    }
+
     fn apply_step<K>(
         &mut self,
         target_day: KstDate,
@@ -528,20 +514,14 @@ impl PassState<'_> {
         step: StepOutcome<K>,
         wrap_failed: fn(BTreeSet<K>) -> FailedTargets,
         now: KstTime,
-    ) -> Result<bool, NightlyOutcome> {
-        self.status.kinds.insert(kind_name(kind).to_owned(), step.progress);
-        if let Some(err) = step.last_error {
-            self.last_error = Some(err);
-        }
-        if let Some(stop) = step.stop {
-            record_all_unsealed_floors(&mut self.persistent_floors, &self.seals, target_day);
-            return Err(runner_stop_into_outcome(stop));
-        }
-        if step.failed.is_empty() {
+    ) -> Result<bool, RunnerStop> {
+        let (progress, failed) = self.finish_step(target_day, step)?;
+        self.status.kinds.insert(kind_name(kind).to_owned(), progress);
+        if failed.is_empty() {
             Ok(true)
         } else {
             record_unsealed_floor(&mut self.persistent_floors, &self.seals, kind, target_day);
-            self.retry_state.record_failure(target_day, kind, wrap_failed(step.failed), now);
+            self.retry_state.record_failure(target_day, kind, wrap_failed(failed), now);
             self.blocked_kinds.insert(kind);
             Ok(false)
         }
@@ -621,6 +601,7 @@ where
     let days = unsealed_days(&seals, retry_state, &persistent_floors, calendar, latest_closed_day);
     let mut pass = PassState {
         status: NightlyStatus::default(),
+        sector_daily: None,
         blocked_kinds: BTreeSet::new(),
         last_error: None,
         seals,
@@ -630,6 +611,7 @@ where
     if days.is_empty() {
         return Ok(NightlyOutcome::Done {
             nightly: pass.status,
+            sector_daily: None,
             next_retry_at: pass.retry_state.earliest_retry_at(),
             last_error: None,
         });
@@ -668,38 +650,10 @@ where
         }
 
         if pass.is_eligible(DataKind::Daily, target_day, ctx.clock.now()) {
-            let targets = retry_feeds(pass.retry_state, target_day, DataKind::Daily, universe);
-            let progress_ref = pass.progress();
-            let step = run_step(
-                targets,
-                ctx,
-                shutdown,
-                |_| on_status(progress_ref),
-                |feed, rx, aborted| async move { fetch_daily_for_feed(ctx, calendar, feed, target_day, latest_closed_day, rx, &aborted).await },
-                |feed, bars| async move {
-                    if let Feed::Stock(code, _) = feed
-                        && let Some(oldest) = bars.iter().map(|bar| bar.day).min()
-                        && oldest < target_day
-                    {
-                        let stored = writer.reader().stored_daily_bars(feed, oldest, target_day.add_days(-1)).await.map_err(|err| err.to_string())?;
-                        if let Some((adjustment_day, ratio)) = detect_daily_mismatch(&stored, &bars, target_day) {
-                            let _ = record_detected_adjustment(writer, code, adjustment_day, ratio, target_day).await.map_err(|err| err.to_string())?;
-                        }
-                    }
-                    if let Some(bar) = bars.into_iter().find(|bar| bar.day == target_day) {
-                        writer.put_daily_bars_and_extend(feed, &[bar], bound).await.map_err(|err| err.to_string())?;
-                        Ok(false)
-                    } else {
-                        writer.extend_fill(Series::Daily(feed), bound).await.map_err(|err| err.to_string())?;
-                        Ok(true)
-                    }
-                },
-            )
-            .await?;
-            match pass.apply_step(target_day, DataKind::Daily, step, FailedTargets::Feeds, ctx.clock.now()) {
+            match run_daily_kind(writer, ctx, scope, target_day, &mut pass, shutdown, &mut on_status).await? {
                 Ok(true) => completed_kinds.push(DataKind::Daily),
                 Ok(false) => {}
-                Err(outcome) => return Ok(outcome),
+                Err(stop) => return Ok(runner_stop_into_outcome(stop)),
             }
             on_status(pass.progress());
         }
@@ -724,7 +678,7 @@ where
             match pass.apply_step(target_day, DataKind::Minute, step, FailedTargets::Feeds, ctx.clock.now()) {
                 Ok(true) => completed_kinds.push(DataKind::Minute),
                 Ok(false) => {}
-                Err(outcome) => return Ok(outcome),
+                Err(stop) => return Ok(runner_stop_into_outcome(stop)),
             }
             on_status(pass.progress());
         }
@@ -760,7 +714,7 @@ where
                         completed_kinds.push(DataKind::Investor);
                     }
                     Ok(false) => {}
-                    Err(outcome) => return Ok(outcome),
+                    Err(stop) => return Ok(runner_stop_into_outcome(stop)),
                 }
             } else {
                 let targets = match pass.retry_state.get(target_day, DataKind::Investor) {
@@ -787,7 +741,7 @@ where
                 match pass.apply_step(target_day, DataKind::Investor, step, FailedTargets::StockVenues, ctx.clock.now()) {
                     Ok(true) => completed_kinds.push(DataKind::Investor),
                     Ok(false) => {}
-                    Err(outcome) => return Ok(outcome),
+                    Err(stop) => return Ok(runner_stop_into_outcome(stop)),
                 }
             }
             on_status(pass.progress());
@@ -823,7 +777,7 @@ where
                     completed_kinds.push(DataKind::Program);
                 }
                 Ok(false) => {}
-                Err(outcome) => return Ok(outcome),
+                Err(stop) => return Ok(runner_stop_into_outcome(stop)),
             }
             on_status(pass.progress());
         }
@@ -848,7 +802,7 @@ where
             match pass.apply_step(target_day, DataKind::ForeignHolding, step, FailedTargets::Stocks, ctx.clock.now()) {
                 Ok(true) => completed_kinds.push(DataKind::ForeignHolding),
                 Ok(false) => {}
-                Err(outcome) => return Ok(outcome),
+                Err(stop) => return Ok(runner_stop_into_outcome(stop)),
             }
             on_status(pass.progress());
         }
@@ -873,7 +827,7 @@ where
             match pass.apply_step(target_day, DataKind::Credit, step, FailedTargets::Stocks, ctx.clock.now()) {
                 Ok(true) => completed_kinds.push(DataKind::Credit),
                 Ok(false) => {}
-                Err(outcome) => return Ok(outcome),
+                Err(stop) => return Ok(runner_stop_into_outcome(stop)),
             }
             on_status(pass.progress());
         }
@@ -890,6 +844,7 @@ where
 
     Ok(NightlyOutcome::Done {
         nightly: pass.status,
+        sector_daily: pass.sector_daily,
         next_retry_at: pass.retry_state.earliest_retry_at(),
         last_error: pass.last_error,
     })
