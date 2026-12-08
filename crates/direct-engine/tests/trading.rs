@@ -757,6 +757,32 @@ fn open_order_and_fill_queries_use_their_own_endpoints() {
 }
 
 #[test]
+fn a_single_bad_gateway_page_is_asked_again_after_a_short_pause_and_only_a_second_one_fails_the_query() {
+    let page = || HttpResult::Answered { status: 502, body: "<html><body>502 Bad Gateway</body></html>".to_owned(), next_key: None };
+    let mut rig = Rig::live();
+    let asked = rig.command(Command::QueryAccount { request: 1, target: target(), query: AccountQuery::OpenOrders });
+    let first = rig.reply(calls(&asked)[0].id, page());
+    assert!(calls(&first).is_empty() && query_result(&first, 1).is_empty());
+    let other = rig.command(Command::QueryAccount { request: 2, target: target(), query: AccountQuery::Fills });
+    assert_eq!(calls(&other).len(), 1);
+    rig.now += 499;
+    assert!(calls(&rig.send(Input::Tick)).is_empty());
+    rig.now += 1;
+    let again = rig.send(Input::Tick);
+    assert_eq!((calls(&again).len(), calls(&again)[0].api_id.as_str()), (1, "ka10075"));
+    let done = rig.reply(calls(&again)[0].id, answer(NO_OPEN));
+    assert_eq!(query_result(&done, 1), vec![GatewayOutcome::Ok { reply: GatewayReply::OpenOrders { items: vec![] } }]);
+
+    let asked = rig.command(Command::QueryAccount { request: 3, target: target(), query: AccountQuery::OpenOrders });
+    rig.reply(calls(&asked)[0].id, page());
+    rig.now += 500;
+    let again = rig.send(Input::Tick);
+    let failed = rig.reply(calls(&again)[0].id, page());
+    assert!(calls(&failed).is_empty());
+    assert_eq!(query_result(&failed, 3), vec![refused(GatewayErrorCode::BrokerUnavailable)]);
+}
+
+#[test]
 fn a_query_for_another_account_or_a_key_without_a_token_is_refused_without_a_call() {
     let mut rig = Rig::live();
     let other = BrokerAccountRef { broker: Broker::Kiwoom, broker_account: BrokerAccountNo::parse("60000001").unwrap() };

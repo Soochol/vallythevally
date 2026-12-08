@@ -391,9 +391,9 @@ async fn a_maintenance_page_on_every_lane_cools_the_lanes_stops_no_path_and_prob
     }
     assert_eq!(cooling_until(&harness).len(), 10);
     assert!(harness.pool.report().iter().all(|lane| lane.cooling_cause == Some(CoolingCause::UpstreamDown)), "한도 초과가 아니라 상류 응답 없음으로 쉰다");
-    assert_eq!(harness.kiwoom.sent().len(), 10, "차선마다 한 번씩만 보냈다");
+    assert_eq!(harness.kiwoom.sent().len(), 20, "차선마다 한 번 보내고 한 번만 확인했다");
     assert!(matches!(harness.call().await, Err(PoolError::Cooling { .. })));
-    assert_eq!(harness.kiwoom.sent().len(), 10, "모든 차선이 식는 동안에는 보내지 않는다");
+    assert_eq!(harness.kiwoom.sent().len(), 20, "모든 차선이 식는 동안에는 보내지 않는다");
     for lane in 0..10 {
         harness.kiwoom.reply(&token_of(lane), Reply::Answer);
     }
