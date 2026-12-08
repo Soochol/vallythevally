@@ -448,7 +448,11 @@ esac
 
 
 CADDY_IMAGE = "caddy:2.11.9-alpine"
-CADDY_TEST_GLOBALS = "\tlocal_certs\n\tskip_install_trust\n\tdefault_bind 127.0.0.1\n\thttp_port {http}\n\thttps_port {https}\n"
+CADDY_TEST_GLOBALS = "\tlocal_certs\n\tskip_install_trust\n\tdefault_bind 127.0.0.1\n\thttp_port {http}\n"
+CADDY_PUBLIC_ONLY = (
+    ("\tcert_issuer acme {\n\t\tdisable_http_challenge\n\t}\n", ""),
+    ("\tservers :{$TIKK_ENTRY_HTTPS_PORT:8444} {", "\tservers 127.0.0.1:{$TIKK_ENTRY_HTTPS_PORT:8444} {"),
+)
 
 
 def free_loopback_ports(count):
@@ -477,7 +481,7 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
 
     def _vault_block(self):
         text = self._caddy_text()
-        start = text.index("\nvault.tikk.trading {")
+        start = text.index("\n(vault-site) {")
         return text[start:text.index("\n}\n", start)]
 
     def _snippet_csp(self, name):
@@ -491,14 +495,19 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
         config = Path(self.temp.name) / "Caddyfile"
         text = self._caddy_text()
         self.assertTrue(text.startswith("{\n"))
-        http_port, port = free_loopback_ports(2)
-        config.write_text("{\n" + CADDY_TEST_GLOBALS.format(http=http_port, https=port) + text[2:], encoding="utf-8")
+        for public, local in CADDY_PUBLIC_ONLY:
+            self.assertIn(public, text)
+            text = text.replace(public, local)
+        http_port, port, tunnel_port = free_loopback_ports(3)
+        config.write_text("{\n" + CADDY_TEST_GLOBALS.format(http=http_port) + text[2:], encoding="utf-8")
         name = f"tikk-caddy-test-{os.getpid()}"
         self.addCleanup(subprocess.run, ["docker", "rm", "-f", "-v", name], capture_output=True)
         subprocess.run(
             [
                 "docker", "run", "-d", "--pull", "never", "--name", name, "--network", "host",
                 "-e", "TIKK_ACME_EMAIL=test@example.invalid",
+                "-e", f"TIKK_ENTRY_HTTPS_PORT={port}",
+                "-e", f"TIKK_ENTRY_TUNNEL_PORT={tunnel_port}",
                 "-v", f"{config}:/etc/caddy/Caddyfile:ro",
                 "-v", f"{web}:/opt/tikk/web:ro",
                 "-v", f"{vault}:/etc/tikk/vault:ro",
@@ -530,6 +539,7 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
 
     def test_app_vault_block_sets_cache_headers_before_the_desktop_matcher(self):
         block = self._vault_block()
+        self.assertEqual(self._caddy_text().count("\timport vault-site\n"), 2)
         self.assertIn("handle_path /app/*", block)
         self.assertNotIn("vault-app-direct", block)
         self.assertLess(block.index('header Cache-Control "private"'), block.index("handle @desktop_app"))
