@@ -561,7 +561,7 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
     const s = getComputedStyle(el);
     return { radius: s.borderRadius, outlineStyle: s.outlineStyle, outlineWidth: s.outlineWidth };
   });
-  expect(chipStyle.radius).toBe("0px");
+  expect(chipStyle.radius).toBe("4px");
   expect(chipStyle.outlineStyle).toBe("solid");
   expect(chipStyle.outlineWidth).toBe("2px");
 

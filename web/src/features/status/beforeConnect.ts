@@ -1,8 +1,6 @@
-import type { Broker } from "../../api/generated/Broker";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import { useFeedLink, useKiwoomLinkStore, useSourceBroker } from "../../stores/kiwoomLink";
-import { brokerSubject } from "../system-settings/brokers";
+import { useFeedLink, useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { KEPT_DISCONNECTED_NOTE } from "../system-settings/kiwoomPanel";
 import { type LinkAction, linkAction, STEP_NAMES } from "./linkAction";
 import { linkUserText } from "./linkText";
@@ -28,10 +26,10 @@ export const OPEN_SETTINGS_LABEL = "시스템 설정 열기";
 
 const base: BeforeConnect = { title: "", detail: "", next: null, steps: [], settingsLabel: OPEN_SETTINGS_LABEL, note: null, waitingUntil: null, action: null, canOpenSettings: false };
 
-function failedText(problem: KiwoomLinkStatus["problem"], name: string): Pick<BeforeConnect, "title" | "next"> {
+function failedText(problem: KiwoomLinkStatus["problem"]): Pick<BeforeConnect, "title" | "next"> {
   switch (problem) {
     case "authBlocked8050":
-      return { title: "이 PC의 IP가 거절되었습니다", next: `${name} 포털에서 이 PC의 공인 IP를 등록한 뒤 시스템 설정을 여세요.` };
+      return { title: "이 PC의 IP가 거절되었습니다", next: "증권사 포털에서 이 PC의 공인 IP를 등록한 뒤 시스템 설정을 여세요." };
     case "network":
       return { title: "시세 연결에 닿지 못했습니다", next: "네트워크를 확인한 뒤 다시 시도하세요." };
     case "upstreamNotAnswering":
@@ -50,17 +48,16 @@ function failedText(problem: KiwoomLinkStatus["problem"], name: string): Pick<Be
   }
 }
 
-export function beforeConnect(link: KiwoomLinkStatus | null, broker: Broker | null): BeforeConnect | null {
+export function beforeConnect(link: KiwoomLinkStatus | null): BeforeConnect | null {
   if (!link) return null;
-  const name = brokerSubject(broker);
   switch (link.state) {
     case "noKey":
       return {
         ...base,
-        title: `${name} 키를 넣으면 시세가 보입니다`,
-        detail: `세 걸음이면 ${name}에 연결합니다.`,
+        title: "시세 키를 넣으면 시세가 보입니다",
+        detail: "세 걸음이면 시세에 연결합니다.",
         steps: [
-          { title: `포털에서 앱키 받기`, body: `${name} 포털에서 앱키와 시크릿을 발급받습니다.` },
+          { title: "포털에서 앱키 받기", body: "증권사 포털에서 앱키와 시크릿을 발급받습니다." },
           { title: "공인 IP 등록", body: "포털에 이 PC의 공인 IP를 등록합니다." },
           { title: "키 붙여넣기", body: "시스템 설정에 앱키와 시크릿을 붙여넣으면 바로 연결합니다." },
         ],
@@ -80,7 +77,7 @@ export function beforeConnect(link: KiwoomLinkStatus | null, broker: Broker | nu
       return { ...base, title: "시세에 연결하는 중입니다", detail: link.step ? `단계 · ${STEP_NAMES[link.step]}` : "연결되면 차트가 보입니다." };
     case "failed": {
       const action = linkAction(link);
-      const cause = failedText(link.problem, name);
+      const cause = failedText(link.problem);
       return { ...base, ...cause, detail: cause.next === null ? linkUserText(link) ?? "" : "", action, canOpenSettings: action === null };
     }
     case "connected":
@@ -96,10 +93,10 @@ export const NOT_CONNECTED_FALLBACK: BeforeConnect = { ...base, title: "시세�
 
 export function useBeforeConnect(): BeforeConnect | null {
   const link = useKiwoomLinkStore((s) => s.status);
-  return beforeConnect(link, useSourceBroker());
+  return beforeConnect(link);
 }
 
 export function useFeedBeforeConnect(): BeforeConnect | null {
   const link = useFeedLink();
-  return beforeConnect(link, useSourceBroker());
+  return beforeConnect(link);
 }

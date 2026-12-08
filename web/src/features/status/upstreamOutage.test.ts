@@ -158,13 +158,11 @@ describe("연결 상태·끊김 문구", () => {
     const texts: string[] = [];
     for (const patch of links) {
       const link = { ...baseLink, ...patch };
-      for (const broker of ["kiwoom", "kis"] as const) texts.push(connectionView(open("live"), NOW, link, broker).text);
-      const guide = beforeConnect(link, "kis");
+      texts.push(connectionView(open("live"), NOW, link).text);
+      const guide = beforeConnect(link);
       if (guide) texts.push(guide.title, guide.note ?? "");
     }
-    for (const broker of ["kiwoom", "kis"] as const) {
-      for (const realtime of ["notConnected", "reconnecting", "halted"] as const) texts.push(connectionView(open(realtime), NOW, null, broker).text);
-    }
+    for (const realtime of ["notConnected", "reconnecting", "halted"] as const) texts.push(connectionView(open(realtime), NOW).text);
     texts.push(NOT_CONNECTED_FALLBACK.title, feedRejectionText("kiwoom_unavailable"), jumpNotice([{ period: "1m", outcome: "empty" }], "2026-01-05") ?? "", periodKeepNotice("empty", "2024-11-29", "5m") ?? "");
     for (const text of texts) expect(text).not.toMatch(FORBIDDEN);
   });

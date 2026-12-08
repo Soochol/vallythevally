@@ -9,17 +9,17 @@ async function openAtPausedClock(page: Page, path: string, now: number): Promise
   await page.goto(path);
 }
 
-test("차트 Topbar에 KST 시계와 장 상태가 표시되고 1초마다 갱신된다", async ({ page, scenario }) => {
+test("차트 Topbar에 초 없는 KST 시계와 장 상태가 표시되고 분이 바뀌면 갱신된다", async ({ page, scenario }) => {
   await openAtPausedClock(page, "/", scenario.now);
   const bar = page.getByRole("toolbar", { name: "차트 도구 막대" });
   const clock = bar.getByTestId("topbar-clock");
   await expect(clock).toBeVisible();
-  await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00:00");
+  await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00");
   await expect(clock.locator(".topbar-clock-session")).toHaveText("정규장");
   await expect(clock).toHaveAttribute("data-session", "regular");
 
-  await page.clock.runFor(1000);
-  await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00:01");
+  await page.clock.runFor(60_000);
+  await expect(clock.locator(".topbar-clock-time")).toHaveText("10:01");
 
   const searchBox = await bar.locator(".shell-search").boundingBox();
   const timeBox = await clock.locator(".topbar-clock-time").boundingBox();
@@ -33,7 +33,7 @@ test("PageTopbar에 KST 시계가 표시되고 좁은 폭에서는 장 상태 �
   const bar = page.getByRole("toolbar", { name: "페이지 도구 막대" });
   const clock = bar.getByTestId("topbar-clock");
   await expect(clock).toBeVisible();
-  await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00:00");
+  await expect(clock.locator(".topbar-clock-time")).toHaveText("10:00");
   await expect(clock.locator(".topbar-clock-session")).toBeVisible();
 
   await page.setViewportSize({ width: 1000, height: 900 });

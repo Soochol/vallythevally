@@ -13,8 +13,8 @@
 .page-rail-item[aria-current="page"] { background: var(--accent-soft); color: var(--text); font-weight: 600; }
 
 .desktop-topbar.page-topbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--size-8); }
-.page-topbar-start { display: flex; align-items: center; gap: var(--size-6); min-width: 0; overflow: hidden; }
-.page-topbar-start > .topbar-zone, .page-topbar-start > .tb-sep { flex: none; }
+.page-topbar-start { display: flex; align-items: center; gap: var(--s3); min-width: 0; overflow: hidden; }
+.page-topbar-start > .topbar-zone { flex: none; }
 .page-topbar-slot { display: contents; }
 .page-topbar-center { display: flex; align-items: center; justify-content: center; gap: var(--size-8); min-width: 0; }
 .desktop-topbar.page-topbar .page-find { flex: 0 1 auto; width: clamp(var(--size-120), 22vw, var(--size-320)); max-width: var(--size-320); min-width: var(--size-120); }
