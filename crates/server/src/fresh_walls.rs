@@ -452,7 +452,7 @@ impl FreshWallService {
         let Some(coverage) = index.stocks.get(stock_str) else {
             return Ok(None);
         };
-        let day_dir = dir.join("store").join(date_str);
+        let day_dir = crate::collected_store::warm::day_dir(dir, date_str);
         let config = FreshWallConfig::default().with_window_ms(window_ms);
         let spans = Arc::new(store_day_spans(&self.store, &day_dir, date, stock_str, index.buckets, &coverage.gaps, config)?);
         self.cache.lock().expect("fresh walls cache").insert(cache_key.clone(), stamp, Arc::clone(&spans));

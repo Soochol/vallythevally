@@ -1,0 +1,12 @@
+[Unit]
+Description=Vally R2 보관 캐시 맞추기 (collector warm cache)
+
+[Service]
+Type=oneshot
+Environment=VALLY_WARM_R2_CONFIG=%h/.config/vally/warm-r2-read
+Environment=RUST_LOG=info
+EnvironmentFile=-%h/.config/vally/warm.env
+WorkingDirectory=%h
+Nice=10
+IOSchedulingClass=idle
+ExecStart=%h/.local/bin/collector warm cache --data %h/vally-data/hoga

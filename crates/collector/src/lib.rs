@@ -27,5 +27,6 @@ pub mod turnover;
 pub mod universe;
 mod upstream;
 pub mod verify;
+pub mod warm;
 
 pub const DEFAULT_DATA_DIR: &str = "data/hoga";
