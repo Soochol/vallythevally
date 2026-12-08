@@ -57,6 +57,10 @@ taskset -c 0-1 python3 scripts/dev.py cargo test -p server --test <이름>
 
 가짜 transport는 대본에 없는 요청을 받으면 패닉하지 않고 `unscripted`에 기록한 뒤 전송 실패로 답한다. `Server`의 `wait_for_state`·`wait_until`·`connect`·`addr`와 `Hold::arrived`는 그 기록을 보면 바로 그 메시지로 실패하고, `Server::stop`도 기록이 있으면 실패한다. 서버를 띄운 시험마다 실제 시간 300초 상한이 걸린다(`spawn_with`의 `VALLY_TEST_TIME_LIMIT_SECS`로 바꾼다). 넘으면 기다리던 도우미, 보낸 요청, 연결 상태, 서버 로그 끝을 표준 오류에 내고 서버를 멈춰 시험을 실패시킨다. 멈춘 뒤 15초 안에 시험이 끝나지 않으면 프로세스를 끝낸다. 가짜 시계는 이 상한에 영향을 주지 않는다.
 
+## 번들 SQLite 빌드 설정
+
+[`.cargo/config.toml`](../.cargo/config.toml)의 `[env]`가 `LIBSQLITE3_FLAGS=-DHAVE_FDATASYNC=1`을 넣어 개발·시험·배포의 모든 Cargo 빌드에서 번들 SQLite가 `fdatasync`를 부른다([api 저장소](api-store.md)). 저장소 안에서 Cargo를 실행해야 이 설정을 읽는다. 셸에 같은 이름의 환경변수가 있으면 그 값이 이긴다. 값이 바뀌면 Cargo가 `libsqlite3-sys`를 다시 컴파일하고, 개발 실행 파일 캐시 키에도 `.cargo/`와 `LIBSQLITE3_*`가 들어 있어 옛 실행 파일을 복원하지 않는다.
+
 ## 시험 feature 통합
 
 `server`를 빌드하는 병합 검사 시험 단계들이 같은 `server` 산출물을 쓰도록, 단계마다 달라지는 feature를 [`crates/test-features`](../crates/test-features/Cargo.toml)에 모으고 해당 크레이트의 `[dev-dependencies]`에만 넣는다. 배포 빌드의 feature 해석에는 들어가지 않는다. 의존성을 바꾼 뒤에는 아래 검사를 돌린다. 컴파일 없이 단계별 해석만 비교하고, 어긋난 패키지와 feature를 알려 준다. 병합 검사는 `clippy` 단계에서 함께 돈다.
