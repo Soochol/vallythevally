@@ -157,7 +157,7 @@
   flex: none;
   align-items: stretch;
   align-self: center;
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0;
   gap: var(--size-1);
   border: none;
@@ -334,7 +334,7 @@
   display: inline-block;
   flex: none;
   width: 0;
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   align-self: center;
 }
 [data-jump-cal-trigger][aria-expanded="true"] {
@@ -363,8 +363,8 @@
 .chart-jump-cal-nav {
   display: grid;
   place-items: center;
-  width: var(--ctrl-xs);
-  height: var(--ctrl-xs);
+  width: var(--ctl-s);
+  height: var(--ctl-s);
   border-radius: var(--r-s);
   color: var(--text-2);
   transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -398,7 +398,7 @@
 .chart-jump-cal-day {
   display: grid;
   place-items: center;
-  height: var(--ctrl-s);
+  height: var(--ctl-s);
   border-radius: var(--r-s);
   color: var(--text);
   font-size: var(--ctrl-fs-sub);
@@ -443,7 +443,7 @@
   font-size: var(--ctrl-fs-sub);
 }
 .chart-jump-cal-today {
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--ctrl-pad-x);
   border: var(--size-1) solid var(--line-strong);
   border-radius: var(--r-m);

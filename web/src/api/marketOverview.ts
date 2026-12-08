@@ -15,6 +15,7 @@ import type { MarketOverviewViCard } from "./generated/MarketOverviewViCard";
 import type { Ranking } from "./generated/Ranking";
 import { getJson } from "./http";
 import { fetchRanking } from "./rankings";
+import { withReadableFailedParts } from "./readableErrorBodies";
 
 export const MARKET_REFRESH_MS = 60_000;
 
@@ -26,39 +27,41 @@ const path = (route: string, market: Market, period?: MarketOverviewPeriod) =>
 
 const scopedPath = (route: string, scope: MarketOverviewScope) => `/api/market-overview/${route}?scope=${scope}`;
 
+const getCard = async <T,>(url: string, signal: AbortSignal): Promise<T> => withReadableFailedParts(await getJson<T>(url, signal));
+
 export const marketIndexQuery = (market: Market) =>
-  queryOptions({ queryKey: ["market-overview", "index", market], queryFn: ({ signal }) => getJson<MarketOverviewIndexCard>(path("index", market), signal), ...refreshing });
+  queryOptions({ queryKey: ["market-overview", "index", market], queryFn: ({ signal }) => getCard<MarketOverviewIndexCard>(path("index", market), signal), ...refreshing });
 
 export const marketSectorsQuery = (market: Market) =>
-  queryOptions({ queryKey: ["market-overview", "sectors", market], queryFn: ({ signal }) => getJson<MarketOverviewSectorsCard>(path("sectors", market), signal), ...refreshing });
+  queryOptions({ queryKey: ["market-overview", "sectors", market], queryFn: ({ signal }) => getCard<MarketOverviewSectorsCard>(path("sectors", market), signal), ...refreshing });
 
 export const marketFlowQuery = (market: Market, period: MarketOverviewPeriod) =>
-  queryOptions({ queryKey: ["market-overview", "flow", market, period], queryFn: ({ signal }) => getJson<MarketOverviewFlowCard>(path("flow", market, period), signal), ...refreshing });
+  queryOptions({ queryKey: ["market-overview", "flow", market, period], queryFn: ({ signal }) => getCard<MarketOverviewFlowCard>(path("flow", market, period), signal), ...refreshing });
 
 export const marketIntradayQuery = (market: Market) =>
-  queryOptions({ queryKey: ["market-overview", "flow-intraday", market], queryFn: ({ signal }) => getJson<MarketOverviewIntradayFlow>(path("flow/intraday", market), signal), ...refreshing });
+  queryOptions({ queryKey: ["market-overview", "flow-intraday", market], queryFn: ({ signal }) => getCard<MarketOverviewIntradayFlow>(path("flow/intraday", market), signal), ...refreshing });
 
 export const marketTurnoverQuery = (market: Market, period: MarketOverviewPeriod) =>
-  queryOptions({ queryKey: ["market-overview", "turnover", market, period], queryFn: ({ signal }) => getJson<MarketOverviewTurnoverCard>(path("turnover", market, period), signal), ...refreshing });
+  queryOptions({ queryKey: ["market-overview", "turnover", market, period], queryFn: ({ signal }) => getCard<MarketOverviewTurnoverCard>(path("turnover", market, period), signal), ...refreshing });
 
 export const marketStreaksQuery = (market: Market) =>
-  queryOptions({ queryKey: ["market-overview", "streaks", market], queryFn: ({ signal }) => getJson<MarketOverviewStreaksCard>(path("streaks", market), signal), ...refreshing });
+  queryOptions({ queryKey: ["market-overview", "streaks", market], queryFn: ({ signal }) => getCard<MarketOverviewStreaksCard>(path("streaks", market), signal), ...refreshing });
 
 export const marketDerivedQuery = (scope: MarketOverviewScope) =>
   queryOptions({
     queryKey: ["market-overview", "derived", scope],
-    queryFn: ({ signal }) => getJson<MarketOverviewDerivedCard>(scopedPath("derived", scope), signal),
+    queryFn: ({ signal }) => getCard<MarketOverviewDerivedCard>(scopedPath("derived", scope), signal),
     ...refreshingBase,
     placeholderData: (previous) => (previous !== undefined && previous.scope === scope ? previous : undefined),
   });
 
 export const marketThemesQuery = () =>
-  queryOptions({ queryKey: ["market-overview", "themes"], queryFn: ({ signal }) => getJson<MarketOverviewThemesCard>("/api/market-overview/themes", signal), ...refreshing });
+  queryOptions({ queryKey: ["market-overview", "themes"], queryFn: ({ signal }) => getCard<MarketOverviewThemesCard>("/api/market-overview/themes", signal), ...refreshing });
 
 export const marketViQuery = (scope: MarketOverviewScope) =>
   queryOptions({
     queryKey: ["market-overview", "vi", scope],
-    queryFn: ({ signal }) => getJson<MarketOverviewViCard>(scopedPath("vi", scope), signal),
+    queryFn: ({ signal }) => getCard<MarketOverviewViCard>(scopedPath("vi", scope), signal),
     ...refreshingBase,
     placeholderData: (previous) => (previous !== undefined && previous.scope === scope ? previous : undefined),
   });
@@ -66,7 +69,7 @@ export const marketViQuery = (scope: MarketOverviewScope) =>
 export const marketProQuery = (scope: MarketOverviewScope) =>
   queryOptions({
     queryKey: ["market-overview", "pro", scope],
-    queryFn: ({ signal }) => getJson<MarketOverviewProCard>(scopedPath("pro", scope), signal),
+    queryFn: ({ signal }) => getCard<MarketOverviewProCard>(scopedPath("pro", scope), signal),
     ...refreshingBase,
     placeholderData: (previous) => (previous !== undefined && previous.scope === scope ? previous : undefined),
   });

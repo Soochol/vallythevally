@@ -637,7 +637,7 @@ test("목록 화면 바닥의 일봉에 모두 적용이 다른 일봉 차트 �
   }).toEqual([["ma", "rsi"], ["ma", "rsi"]]);
 });
 
-test("일목균형표 설정 화면에서 색상표를 펼쳐도 고정·덮기 패널과 Editorial·Bento에서 패널 밖으로 넘치지 않는다", async ({ page, scenario }) => {
+test("일목균형표 설정 화면에서 색상표를 펼쳐도 고정·덮기 패널에서 패널 밖으로 넘치지 않는다", async ({ page, scenario }) => {
   const ichimoku = line("i1", { kind: "ichimoku", conversion: 9, base: 26, spanB: 52, displacement: 26 }, "ind-1");
   seed(scenario, [ichimoku]);
   await page.setViewportSize({ width: 1280, height: 800 });

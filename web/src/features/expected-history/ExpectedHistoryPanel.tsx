@@ -55,7 +55,7 @@ function DockedExpectedBody({
 
   const panelTopH = Math.max(
     readDensityCssPx("--win-colhead-h", spec.winColheadPx),
-    readDensityCssPx("--ctrl-xs", spec.step >= 4 ? 28 : 24) + 2,
+    readDensityCssPx("--ctl-s", 24) + 2,
   );
   const panelFootH = readDensityCssPx("--win-chip-h", spec.winChipPx) + 2;
   const fallbackH = Math.max(MIN_CHART_H, dock.heightPx - PANEL_BORDER_H - panelTopH - (showDetails ? panelFootH : 0));

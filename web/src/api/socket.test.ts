@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import type { ScreenFeedEvent } from "../feed/lossGate";
 import type { SeriesKey } from "./bars";
 import type { ClientMessage } from "./generated/ClientMessage";
 import type { ConnectionStatus } from "./generated/ConnectionStatus";
 import type { ServerMessage } from "./generated/ServerMessage";
 import type { Quote } from "./generated/Quote";
-import { type Connection, type Connect, type FeedEvent, type FeedRequest, MarketSocket, type QuoteEvent, sameOriginWsUrl, type SubEvent, type TransportEvents, type ViEvent } from "./socket";
+import { type Connection, type Connect, type FeedRequest, MarketSocket, type QuoteEvent, sameOriginWsUrl, type SubEvent, type TransportEvents, type ViEvent } from "./socket";
 
 const LIVE: ConnectionStatus = { realtime: "live", since: 1_000, backfilling: false };
 const key: SeriesKey = { symbol: "005930", venue: "combined", period: "1m" };
@@ -270,7 +271,7 @@ describe("MarketSocket", () => {
     const { socket, last } = setup();
     socket.start();
     last().receive(hello());
-    const feed: FeedEvent[] = [];
+    const feed: ScreenFeedEvent[] = [];
     const bars: SubEvent[] = [];
     socket.subscribeFeed({ symbol: "005930", kind: "trades" }, (m) => feed.push(m));
     socket.subscribe(key, (m) => bars.push(m));
@@ -287,14 +288,14 @@ describe("MarketSocket", () => {
     const { socket, transports, last } = setup();
     socket.start();
     last().receive(hello());
-    const feed: FeedEvent[] = [];
+    const feed: ScreenFeedEvent[] = [];
     socket.subscribeFeed({ symbol: "005930", kind: "brokers" }, (m) => feed.push(m));
     last().drop();
     vi.advanceTimersByTime(1000);
     expect(transports).toHaveLength(2);
     last().receive(hello());
     expect(last().sent).toEqual([{ type: "subscribe_feed", sub: "s1", symbol: "005930", kind: "brokers", venue: null }]);
-    expect(feed).toEqual([{ type: "resync" }]);
+    expect(feed).toEqual([expect.objectContaining({ type: "resync" })]);
   });
 
   test("연결이 닫혀 있을 때 해지한 새 창 구독은 다시 연결돼도 보내지 않는다", () => {

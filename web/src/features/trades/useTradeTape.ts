@@ -8,7 +8,7 @@ import { getJson } from "../../api/http";
 import type { MarketSocketLike } from "../../api/socket";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useFeedDownSince } from "../market-window/feedStatus";
-import { createFeedGapGate, useFeedConnection } from "../status/feedLoss";
+import { recordFeedGap } from "../../feed/lossGate";
 import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "./tape";
 
 export type HistoryStatus = "loading" | "ready" | "failed";
@@ -98,31 +98,28 @@ export function useTradeTape(
       setLinkLive(true);
       setDownReason(null);
     }
-    const gaps = createFeedGapGate({
-      open: (at) => dispatch({ type: "link", live: false, at }),
-      close: (at) => dispatch({ type: "link", live: true, at }),
-    });
+    const gaps = {
+      open: (at: number) => dispatch({ type: "link", live: false, at }),
+      close: (at: number) => dispatch({ type: "link", live: true, at }),
+    };
     const stopWatch = socket.watch?.((connection) => setSocketOpen(connection.socket === "open"));
     const stopFeed = socket.subscribeFeed({ symbol: code, kind: "trades", venue }, (event) => {
       if (event.type === "feed_trades") {
         setLinkLive(true);
         setDownReason(null);
-        gaps.delivered();
         dispatch({ type: "live", trades: event.trades, receivedAt: Date.now() });
       } else if (event.type === "feed_link") {
-        setLinkLive(event.live);
-        setDownReason(event.live ? null : (event.reason ?? null));
-        if (event.live) gaps.restored(event.at);
-        else gaps.lost(event.at, event.reason);
+        setLinkLive(event.link !== "lost");
+        setDownReason(event.link === "lost" ? (event.reason ?? null) : null);
+        recordFeedGap(event, gaps);
       } else if (event.type === "resync") {
         setRejected(null);
         setDownReason(null);
-        gaps.resynced();
+        recordFeedGap(event, gaps);
       } else if (event.type === "feed_subscribed") {
         setLinkLive(true);
         setDownReason(null);
         setRejected(null);
-        gaps.subscribed();
       } else if (event.type === "sub_error") {
         setRejected(event.code);
       }
@@ -130,7 +127,6 @@ export function useTradeTape(
     return () => {
       stopWatch?.();
       stopFeed();
-      gaps.dispose();
     };
   }, [socket, code, venue, dispatch, resume, enabled]);
 
@@ -184,7 +180,7 @@ export function useTradeTape(
     return () => controller.abort();
   }, [code, venue, historyPages, dispatch, showFreshTape, attempt, enabled]);
 
-  const link = useFeedConnection(socketOpen, linkLive, linkLive ? null : downReason);
-  const downSince = useFeedDownSince(link.connected);
-  return { state, dispatch, history, historyDone, rejected, connected: link.connected, downSince, downReason: link.downReason, retry };
+  const connected = socketOpen && linkLive;
+  const downSince = useFeedDownSince(connected);
+  return { state, dispatch, history, historyDone, rejected, connected, downSince, downReason: linkLive ? null : downReason, retry };
 }

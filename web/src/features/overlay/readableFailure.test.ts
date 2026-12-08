@@ -67,3 +67,45 @@ test.each([
   expect(hasInternalAddress(message)).toBe(false);
   expect(readableFailure(message)).toBe(message);
 });
+
+test.each([
+  ["저장소를 열지 못했습니다: C:\\Users\\홍길동\\AppData\\Roaming\\vally\\data.db", "저장소를 열지 못했습니다"],
+  ["저장소를 열지 못했습니다: C:/Users/홍길동/AppData/Roaming/vally/data.db", "저장소를 열지 못했습니다"],
+  ["저장소를 열지 못했습니다 (/home/홍길동/.local/share/vally/data.db)", "저장소를 열지 못했습니다"],
+  ["저장소를 열지 못했습니다: file:///home/홍길동/vally/data.db", "저장소를 열지 못했습니다"],
+  ["저장소를 열지 못했습니다: C:\\Users\\홍길동", "저장소를 열지 못했습니다"],
+  ["저장소를 열지 못했습니다: \\\\서버\\공유\\보고서_최종", "저장소를 열지 못했습니다"],
+  ["/var/lib/vally/data.db를 읽지 못했습니다", "를 읽지 못했습니다"],
+])("한글이 든 경로도 통째로 지우고 뒤 조사는 남긴다: %s", (message, shown) => {
+  expect(readableFailure(message)).toBe(shown);
+});
+
+test.each([
+  ["조회 실패(http://[::1]:9100/api/rankings)했습니다", "조회 실패했습니다"],
+  ["tikk.trading/api/rankings 응답이 없습니다", "응답이 없습니다"],
+  ["10.0.0.4/api/rankings 응답이 없습니다", "응답이 없습니다"],
+])("주소에 이어 붙은 경로도 남기지 않는다: %s", (message, shown) => {
+  expect(readableFailure(message)).toBe(shown);
+  expect(hasInternalAddress(readableFailure(message))).toBe(false);
+});
+
+test.each([
+  "조건 PER:150 이하 종목이 없습니다",
+  "스크립트 strategy.main.py 를 찾지 못했습니다",
+  "스크립트 my.app.py 를 찾지 못했습니다",
+])("주소가 아닌 조각은 지우지 않는다: %s", (message) => {
+  expect(hasInternalAddress(message)).toBe(false);
+  expect(readableFailure(message)).toBe(message);
+});
+
+test.each([
+  "::ffff:10.0.0.4",
+  "unix:/run/user/1000/vally/screener-query.sock",
+  "C:/Users/dev/vally/data.db",
+  "server-pc:80",
+  "my_host:8787",
+  "redis:6379",
+  "api.example.co.uk",
+])("놓치던 주소를 잔해 없이 지운다: %s", (address) => {
+  expect(readableFailure(`연결하지 못했습니다: ${address}`)).toBe("연결하지 못했습니다");
+});

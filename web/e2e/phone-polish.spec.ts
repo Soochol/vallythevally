@@ -158,12 +158,9 @@ test("휴대폰 차트 지표 범례 줄은 높이 44px 한 덩어리 단추로 
   await expect(page.getByRole("dialog", { name: "지표 더하기" })).toBeVisible();
 });
 
-const THEME_COMBOS = [
-  { style: "editorial", theme: "dark" },
-  { style: "editorial", theme: "light" },
-] as const;
+const THEMES = ["dark", "light"] as const;
 
-test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 대비가 기준을 지킨다", async ({ page, scenario }) => {
+test("다크·화이트 두 테마에서 새 휴대폰 요소의 대비가 기준을 지킨다", async ({ page, scenario }) => {
   seedWatchlist(scenario);
   scenario.reply((url) => url.pathname === "/api/symbols/005930/fundamentals", {
     body: { symbol: "005930", upperLimit: 95_000, lowerLimit: 50_000, ...FUNDAMENTAL_FIGURES },
@@ -173,25 +170,24 @@ test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 �
   const watchSection = page.locator("section[aria-label='관심종목']");
   await expect(watchSection).toContainText("삼성전자");
 
-  for (const { style, theme } of THEME_COMBOS) {
-    await page.evaluate(({ s, t }) => {
-      document.documentElement.dataset.style = s;
+  for (const theme of THEMES) {
+    await page.evaluate((t) => {
       document.documentElement.dataset.theme = t;
-    }, { s: style, t: theme });
+    }, theme);
 
     const bgColor = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
 
     const activeTab = page.getByRole("navigation", { name: "휴대폰 탭" }).locator('[aria-current="page"]');
     const tabPairs = await inkAndFill(activeTab);
     const tabContrast = await contrastOf(page, tabPairs, bgColor);
-    expect(tabContrast[0], `${style}-${theme} active tab`).toBeGreaterThanOrEqual(4.5);
+    expect(tabContrast[0], `${theme} active tab`).toBeGreaterThanOrEqual(4.5);
 
     const firstRow = watchSection.locator('li[data-code="005930"]');
     await dispatchPointerDrag(firstRow.locator("[data-swipe-surface]"), -72, 2);
     const removeBtn = firstRow.getByRole("button", { name: "삼성전자 빼기", exact: true });
     await expect(removeBtn).toBeVisible();
     const removeContrast = await contrastOf(page, await inkAndFill(removeBtn), bgColor);
-    expect(removeContrast[0], `${style}-${theme} swipe remove`).toBeGreaterThanOrEqual(4.5);
+    expect(removeContrast[0], `${theme} swipe remove`).toBeGreaterThanOrEqual(4.5);
     await dispatchPointerDrag(firstRow.locator("[data-swipe-surface]"), 72, 0);
 
     await firstRow.locator("[data-main]").click();
@@ -207,7 +203,7 @@ test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 �
     });
     const [baseRgba, surfaceRgba, priceRgba] = await resolveColors(page, [bgColor, bookColors.surfaceBg, bookColors.priceColor]);
     const stockSurface = over(surfaceRgba!, baseRgba!);
-    expect(contrastRatio(over(priceRgba!, stockSurface), stockSurface), `${style}-${theme} book price`).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(over(priceRgba!, stockSurface), stockSurface), `${theme} book price`).toBeGreaterThanOrEqual(4.5);
 
     await page.getByRole("button", { name: "지표", exact: true }).click();
     const indicatorDialog = page.getByRole("dialog", { name: "지표 더하기" });
@@ -222,7 +218,7 @@ test("Editorial·Bento × Dark·Light 네 조합에서 새 휴대폰 요소의 �
     const [dialogRgba, handleRgba] = await resolveColors(page, [handleColors.dialogBg, handleColors.handleBg]);
     const dialogSurface = over(dialogRgba!, baseRgba!);
     const handleComposite = over(handleRgba!, dialogSurface);
-    expect(contrastRatio(handleComposite, dialogSurface), `${style}-${theme} sheet handle`).toBeGreaterThanOrEqual(1.2);
+    expect(contrastRatio(handleComposite, dialogSurface), `${theme} sheet handle`).toBeGreaterThanOrEqual(1.2);
     await page.keyboard.press("Escape");
     await expect(indicatorDialog).toHaveCount(0);
 

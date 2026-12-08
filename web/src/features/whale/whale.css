@@ -10,7 +10,7 @@
 .wh-head {
   box-sizing: border-box;
   flex: none;
-  height: max(var(--win-head-h), calc(var(--ctrl-s) + var(--size-6)));
+  height: max(var(--win-head-h), calc(var(--ctl-s) + var(--size-6)));
   border-bottom: var(--size-1) solid var(--line);
 }
 
@@ -60,7 +60,7 @@
 .wh-custom-input,
 .wh-search-input {
   min-height: 0;
-  height: var(--ctrl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--ctrl-pad-x);
   font-size: var(--ctrl-fs-sub);
   min-width: 0;

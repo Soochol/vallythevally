@@ -1,4 +1,4 @@
-import { isHexColor, type HexColor } from "./colors";
+import { isHexColor, normalizeHex, type HexColor } from "./colors";
 
 export const INDICATOR_MIN_CONTRAST = 3.5;
 
@@ -16,9 +16,9 @@ interface Oklch {
 }
 
 function parseHexRgb(value: string | undefined): Rgb | null {
-  if (typeof value !== "string") return null;
-  const clean = value.trim();
-  if (!isHexColor(clean)) return null;
+  const trimmed = typeof value === "string" ? value.trim() : "";
+  const clean = trimmed.startsWith("#") ? normalizeHex(trimmed) : null;
+  if (!clean) return null;
   return [
     Number.parseInt(clean.slice(1, 3), 16),
     Number.parseInt(clean.slice(3, 5), 16),
@@ -69,12 +69,7 @@ export function contrastRatioHex(foregroundHex: string, backgroundHex: string, a
 }
 
 export function isLightHex(hex: string | undefined): boolean {
-  if (!hex) return false;
-  const clean = hex.trim();
-  const full = /^#[0-9a-f]{3}$/i.test(clean)
-    ? `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`
-    : clean;
-  const rgb = parseHexRgb(full);
+  const rgb = parseHexRgb(hex);
   if (!rgb) return false;
   return luminanceOfRgb(rgb) > LIGHT_BACKGROUND_LUMINANCE;
 }

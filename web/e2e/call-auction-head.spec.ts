@@ -375,10 +375,10 @@ async function assertSlotNoOverflowOrOverlap(locator: ReturnType<Page["locator"]
   expect(result.problems).toEqual([]);
 }
 
-test.describe("좁은 폭 축약 규칙과 4개 테마 대비", () => {
+test.describe("좁은 폭 축약 규칙과 다크·화이트 대비", () => {
   test.use({ clockStart: "20261118085800" });
 
-  test("호가주문창과 10호가창은 480·410·360·320·272 폭과 10호가 최소 폭 220px에서 넘침과 겹침이 0이고 4개 테마 색 대비가 유지된다", async ({ page, scenario }) => {
+  test("호가주문창과 10호가창은 480·410·360·320·272 폭과 10호가 최소 폭 220px에서 넘침과 겹침이 0이고 다크·화이트 색 대비가 유지된다", async ({ page, scenario }) => {
     await page.clock.install({ time: scenario.now });
     await openOrderAndBook(page, scenario);
 
@@ -425,15 +425,10 @@ test.describe("좁은 폭 축약 규칙과 4개 테마 대비", () => {
     await page.clock.pauseAt(targetLateMs);
     await expect(orderAuction.getByTestId("order-auction-countdown")).toHaveAttribute("data-late", "");
 
-    const themes = [
-      { style: "editorial", theme: "dark" },
-      { style: "editorial", theme: "light" },
-    ] as const;
-    for (const { style, theme } of themes) {
-      await page.evaluate(({ s, t }) => {
-        document.documentElement.dataset.style = s;
+    for (const theme of ["dark", "light"] as const) {
+      await page.evaluate((t) => {
         document.documentElement.dataset.theme = t;
-      }, { s: style, t: theme });
+      }, theme);
       const contrast = await orderAuction.evaluate((el) => {
         const parse = (color: string): [number, number, number] => {
           const canvas = document.createElement("canvas");
@@ -467,9 +462,9 @@ test.describe("좁은 폭 축약 규칙과 4개 테마 대비", () => {
           rate: ratio(rate, bg),
         };
       });
-      expect(contrast.badge, `${style}-${theme} badge`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast.timer, `${style}-${theme} timer`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast.rate, `${style}-${theme} rate`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast.badge, `${theme} badge`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast.timer, `${theme} timer`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast.rate, `${theme} rate`).toBeGreaterThanOrEqual(4.5);
     }
   });
 });

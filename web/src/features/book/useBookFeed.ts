@@ -9,7 +9,6 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { daySummaryQuery } from "../../api/userData";
 import { useFrameFold } from "../../lib/useFrameFold";
-import { useFeedConnection } from "../status/feedLoss";
 import { marketSocket } from "../../stores/realtime";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { LastTrade } from "../trades/tape";
@@ -98,8 +97,9 @@ export function useBookFeed(
       else if (m.type === "feed_after_hours") update((state) => ({ ...heard(state), afterHours: acceptAfterHoursLive(m.totals) }));
       else if (m.type === "feed_subscribed") update((state) => (state.linkLive && state.downReason === null && state.rejected === null ? state : { ...state, linkLive: true, downReason: null, rejected: null }));
       else if (m.type === "feed_link") update((state) => {
-        const downReason = m.live ? null : (m.reason ?? null);
-        return state.linkLive === m.live && state.downReason === downReason ? state : { ...state, linkLive: m.live, downReason };
+        const linkLive = m.link !== "lost";
+        const downReason = linkLive ? null : (m.reason ?? null);
+        return state.linkLive === linkLive && state.downReason === downReason ? state : { ...state, linkLive, downReason };
       });
       else if (m.type === "sub_error") update((state) => (state.rejected === m.code && state.linkLive && state.downReason === null ? state : { ...state, linkLive: true, downReason: null, rejected: m.code }));
       else if (m.type === "resync") update((state) => (state.downReason === null && state.rejected === null ? state : { ...state, downReason: null, rejected: null }));
@@ -150,7 +150,9 @@ export function useBookFeed(
   const matched = sameTarget(live, code, venue);
   const book = matched ? live.book : EMPTY_BOOK;
   const afterHours = matched ? live.afterHours : null;
-  const { connected, downReason } = useFeedConnection(live.socketOpen, !matched || live.linkLive, matched && !live.linkLive ? live.downReason : null);
+  const linkLive = !matched || live.linkLive;
+  const connected = live.socketOpen && linkLive;
+  const downReason = linkLive ? null : live.downReason;
   const rejected = matched ? live.rejected : null;
   const retry = useCallback(() => { void snapshot.refetch(); }, [snapshot.refetch]);
   const quoted = summary.data?.price != null && summary.data.t != null ? { price: summary.data.price, t: summary.data.t } : null;

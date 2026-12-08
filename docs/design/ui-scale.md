@@ -24,8 +24,9 @@
 - 색을 `#`·`rgb()`·색 이름으로 직접 쓰지 않는다.
 - 숫자라는 이유로 색을 칠하지 않는다. 등락 방향이 없는 값은 글자색 3단이다.
 - 배경 흐림(`backdrop-filter`)을 쓰지 않는다. 뜨는 면은 불투명하다.
-- `--size-*`, 원시 px 간격, 700 이상 굵기, 숫자로 적은 `z-index`를 새로 쓰지 않는다.
-- `--glass*`, `--text-name`, `--text-price`, `--ctrl-xs`~`--ctrl-l`, `--ctl-xs`는 남은 별칭이다. 새로 쓰지 않는다.
+- `--size-*`, 원시 px 간격, 700 이상 굵기, 숫자로 적은 `z-index`를 새로 쓰지 않는다. 간격 척도 밖의 Tailwind 숫자 단계(`gap-1.5`, `p-px`)와 간격에 쓰는 사용자 속성에 담은 px도 원시 px 간격이다.
+- `--text-name`, `--text-price`는 남은 별칭이다. 새로 쓰지 않는다.
+- 지운 별칭(`--glass*`, `--ctrl-xs`~`--ctrl-l`, `--ctl-xs`)을 다시 만들지 않는다. 조작부 높이는 `--ctl-*`, 뜨는 면은 `--overlay`다.
 - 스타일 갈래(`data-style`)를 만들지 않는다.
 
 ## 공용 부품
@@ -43,7 +44,7 @@
 
 | 시험 | 지키는 것 |
 | --- | --- |
-| `src/styles/scaleRules.test.ts` | 척도 밖 값이 [`scaleBaseline.ts`](../../web/src/styles/scaleBaseline.ts)와 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다) |
+| `src/styles/scaleRules.test.ts` | 척도 밖 값이 [`scaleBaseline.ts`](../../web/src/styles/scaleBaseline.ts)와 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다). 기준은 손으로 고치지 않고 `cd web && WRITE_SCALE_BASELINE=1 pnpm exec vitest run src/styles/scaleBaseline.node.test.ts`로 다시 만든다 |
 | `src/styles/tokens.test.ts` | 새 값, 대비 4.5:1, 색약 구분 |
 | `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양 |
 | `src/styles/selRing.test.ts` | 고른 표시는 토큰으로만 |

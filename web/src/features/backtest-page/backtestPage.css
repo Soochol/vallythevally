@@ -104,7 +104,7 @@
 }
 
 .bt-rail-mini {
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--size-6);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
@@ -426,7 +426,7 @@
 }
 
 .bt-status-actions .bt-tool {
-  min-height: var(--ctl-xs);
+  min-height: var(--ctl-s);
   padding: 0 var(--size-8);
   font-size: var(--fs-xs);
 }
@@ -1790,7 +1790,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--size-4);
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--size-6);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
@@ -2022,7 +2022,7 @@
 .bt-run-memo-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--size-6);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
