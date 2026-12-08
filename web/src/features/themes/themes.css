@@ -8,7 +8,7 @@
 }
 .thm-head {
   box-sizing: border-box;
-  height: max(var(--win-head-h), calc(var(--ctrl-s) + var(--size-6)));
+  height: max(var(--win-head-h), calc(var(--ctl-s) + var(--size-6)));
   flex: none;
   display: flex;
   align-items: center;

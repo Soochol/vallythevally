@@ -12,7 +12,7 @@
   align-items: center;
   gap: var(--ctrl-gap-s);
   flex-wrap: wrap;
-  min-height: max(var(--win-head-h), calc(var(--ctrl-xs) + var(--s2)));
+  min-height: max(var(--win-head-h), calc(var(--ctl-s) + var(--s2)));
   height: auto;
   overflow: visible;
   padding-top: var(--s0);
@@ -37,7 +37,7 @@
 }
 
 .inv-seg-btn {
-  height: var(--ctrl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--ctrl-gap-s);
   border: 0;
   background: transparent;

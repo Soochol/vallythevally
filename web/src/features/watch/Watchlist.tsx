@@ -153,7 +153,7 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
   const [naming, setNaming] = useState<Naming | null>(null);
   const offline = useBeforeConnect() !== null;
   return (
-    <div className="flex h-[max(var(--win-head-h),calc(var(--ctrl-xs)+var(--s2)))] flex-none items-center gap-[var(--ctrl-gap-s)] border-b border-line pl-[var(--win-pad-xs)] pr-[var(--win-gap)] phone:h-[52px]">
+    <div className="flex h-[max(var(--win-head-h),calc(var(--ctl-s)+var(--s2)))] flex-none items-center gap-[var(--ctrl-gap-s)] border-b border-line pl-[var(--win-pad-xs)] pr-[var(--win-gap)] phone:h-[52px]">
       <h2 className="sr-only">관심종목</h2>
       {naming ? (
         <NameInput window={window} naming={naming} onDone={() => setNaming(null)} />
@@ -166,7 +166,7 @@ function WatchHead({ window, hidden, columnPlan, children, onNaming }: { window:
           <WatchColumnPicker hidden={hidden} />
           <button
             type="button"
-            className="inline-flex h-[var(--ctrl-s)] flex-none items-center gap-1 rounded-m pl-[var(--ctrl-gap-s)] pr-[var(--ctrl-pad-x)] text-[length:var(--ctrl-fs-s)] font-[500] text-text shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--accent)] phone:h-11 phone:pl-[9px] phone:pr-3"
+            className="inline-flex h-[var(--ctl-s)] flex-none items-center gap-1 rounded-m pl-[var(--ctrl-gap-s)] pr-[var(--ctrl-pad-x)] text-[length:var(--ctrl-fs-s)] font-[500] text-text shadow-[inset_0_0_0_1px_var(--line-strong)] hover:bg-[var(--hover)] hover:shadow-[inset_0_0_0_1px_var(--accent)] phone:h-11 phone:pl-[9px] phone:pr-3"
             title={`${list.name}에 넣기 (종목 검색)`}
             aria-label="관심종목에 넣기"
             aria-haspopup="dialog"
@@ -244,7 +244,7 @@ function ListMenu({ window, list, hidden, columnPlan, onName, onNaming }: { wind
       <button
         ref={button}
         type="button"
-        className="tb-btn h-[calc(var(--ctrl-xs)+var(--size-4))] min-w-0 max-w-full gap-1 px-[var(--ctrl-gap-s)] phone:h-11 phone:min-w-11"
+        className="tb-btn h-[calc(var(--ctl-s)+var(--size-4))] min-w-0 max-w-full gap-1 px-[var(--ctrl-gap-s)] phone:h-11 phone:min-w-11"
         title="관심종목 목록과 열"
         aria-label={`관심종목 목록: ${list.name}`}
         aria-haspopup="menu"

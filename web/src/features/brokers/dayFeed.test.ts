@@ -4,7 +4,7 @@ import type { FeedBrokers } from "../../api/generated/FeedBrokers";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { FeedEvent } from "../../api/socket";
-import { createFeedGapGate, type FeedGapDeps } from "../status/feedLoss";
+import { createFeedLossGate, type FeedLossDeps } from "../../feed/lossGate";
 import { createTodayBrokerFeed, FALLBACK_RECHECK_MS, TODAY_POLL_MS, type TodayBrokerFeedDeps } from "./dayFeed";
 
 const CODE = "005930" as SymbolCode;
@@ -40,7 +40,7 @@ function createHarness() {
   const socketListeners = new Set<(event: FeedEvent) => void>();
   let liveSubCount = 0;
   let gapClock = Date.parse("2026-11-09T10:00:00+09:00") / 1000;
-  const gapDeps: FeedGapDeps = { now: () => gapClock, closedToday: () => undefined, offline: () => false, setTimer: () => 0, clearTimer: () => {} };
+  const lossDeps: FeedLossDeps = { now: () => gapClock, closedToday: () => undefined, offline: () => false, setTimer: () => 0, clearTimer: () => {}, watch: () => () => {} };
 
   const deps: TodayBrokerFeedDeps = {
     fetchDay(code, date, after, signal, fallback) {
@@ -51,9 +51,11 @@ function createHarness() {
     },
     subscribeLive(_code, listener) {
       liveSubCount += 1;
-      socketListeners.add(listener);
+      const loss = createFeedLossGate(`s${liveSubCount}`, listener, lossDeps);
+      socketListeners.add(loss.receive);
       return () => {
-        socketListeners.delete(listener);
+        socketListeners.delete(loss.receive);
+        loss.dispose();
       };
     },
     setTimer(fn, ms) {
@@ -73,7 +75,6 @@ function createHarness() {
       frames.delete(id);
     },
     isDocumentVisible: () => visible,
-    createGapGate: (sink) => createFeedGapGate(sink, gapDeps),
     onVisibilityChange(listener) {
       visibilityListeners.add(listener);
       return () => visibilityListeners.delete(listener);

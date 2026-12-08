@@ -47,10 +47,7 @@
   position: sticky;
   top: 0;
   z-index: var(--z-chrome);
-  background: var(--glass);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border-bottom: 1px solid var(--line-subtle);
+  background: var(--overlay);  border-bottom: 1px solid var(--line-subtle);
 }
 
 .jrn-top-inner {

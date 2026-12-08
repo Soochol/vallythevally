@@ -23,7 +23,7 @@
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
-  min-height: var(--ctrl-xs);
+  min-height: var(--ctl-s);
   gap: var(--ctrl-gap);
   font-size: var(--ctrl-fs-sub);
 }

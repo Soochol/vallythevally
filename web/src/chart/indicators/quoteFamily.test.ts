@@ -6,7 +6,8 @@ import type { FreshWallsPage } from "../../api/generated/FreshWallsPage";
 import type { QuoteDepthPage } from "../../api/generated/QuoteDepthPage";
 import type { QuoteTotalsPage } from "../../api/generated/QuoteTotalsPage";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
-import type { FeedEvent, FeedRequest } from "../../api/socket";
+import type { FeedRequest } from "../../api/socket";
+import type { ScreenFeedEvent } from "../../feed/lossGate";
 import type { ShownVenue } from "../../lib/venue";
 import { FreshWallOverlay } from "../quotes/freshWalls";
 import type { IndicatorConfig } from "../settings";
@@ -167,9 +168,9 @@ describe("QuoteIndicatorController", () => {
       windowMs: windowMin === 20 ? 600_000 : windowMin * 60_000,
       walls: [{ wall: wall({}), endedMs: null, points: [{ recvMs: (T0 + 30) * 1000, qty: 7_000 }] }],
     }));
-    let feedHandler: ((m: FeedEvent) => void) | null = null;
+    let feedHandler: ((m: ScreenFeedEvent) => void) | null = null;
     const unsub = vi.fn();
-    const subscribeFeed = vi.fn((_req: FeedRequest, handler: (m: FeedEvent) => void) => {
+    const subscribeFeed = vi.fn((_req: FeedRequest, handler: (m: ScreenFeedEvent) => void) => {
       feedHandler = handler;
       return unsub;
     });
@@ -203,7 +204,7 @@ describe("QuoteIndicatorController", () => {
     const afterEnd = controller.freshWallRow(wallConfig, bar(2).t, TOKENS);
     expect(afterEnd.values.some((v) => v.text.startsWith("매도벽"))).toBe(false);
 
-    feedHandler!({ type: "resync" });
+    feedHandler!({ type: "resync", at: 0, missed: false });
     expect(wallFetch).toHaveBeenCalledTimes(2);
 
     controller.dispose();

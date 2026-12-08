@@ -1,5 +1,5 @@
 use broker_core::account::kst_noon_ms;
-use contract::gateway::{FillDay, GatewayOutcome, GatewayReply};
+use contract::gateway::{FillDay, GatewayOutcome, GatewayReply, UnservedPast};
 use domain::{KstDate, KstTime};
 use kis_core::account::{KisFillsPage, kis_fill_days};
 use kiwoom_core::account::{KiwoomFillsPage, kiwoom_fills};
@@ -38,20 +38,24 @@ pub(super) fn kis_oldest_served(now_ms: i64) -> KstDate {
     kst_today(now_ms).add_days(-KIS_MAX_LOOKBACK_DAYS)
 }
 
-pub(super) fn fills_reply(days: Vec<FillDay>, unserved_before: Option<KstDate>) -> GatewayReply {
-    GatewayReply::FillsRange { days, unserved_before: unserved_before.map(KstDate::yyyymmdd) }
+pub(super) fn fills_reply(days: Vec<FillDay>, unserved: Option<UnservedPast>) -> GatewayReply {
+    GatewayReply::FillsRange { days, unserved }
+}
+
+pub(super) fn served_from(oldest: KstDate) -> UnservedPast {
+    UnservedPast::ServedFrom { day: oldest.yyyymmdd() }
 }
 
 pub(super) fn kiwoom_day_without_rows(failure: &Failure, day: KstDate, now_ms: i64) -> Option<GatewayOutcome> {
     if failure.category() != Category::BusinessRejected {
         return None;
     }
-    let unserved_before = match failure.vendor_reason()?.number() {
+    let unserved = match failure.vendor_reason()?.number() {
         KIWOOM_MARKET_CLOSED_REASON => None,
-        KIWOOM_HISTORY_LIMIT_REASON if day < kst_today(now_ms) => Some(day.add_days(1)),
+        KIWOOM_HISTORY_LIMIT_REASON if day < kst_today(now_ms) => Some(UnservedPast::RefusedDay { day: day.yyyymmdd() }),
         _ => return None,
     };
-    Some(GatewayOutcome::Ok { reply: fills_reply(Vec::new(), unserved_before) })
+    Some(GatewayOutcome::Ok { reply: fills_reply(Vec::new(), unserved) })
 }
 
 pub(super) fn kiwoom_history(bodies: &[String], day: KstDate) -> Option<GatewayReply> {
@@ -63,5 +67,5 @@ pub(super) fn kiwoom_history(bodies: &[String], day: KstDate) -> Option<GatewayR
 pub(super) fn kis_history(bodies: &[String], requested: DaySpan, now_ms: i64) -> Option<GatewayReply> {
     let days = kis_fill_days(&pages::<KisFillsPage>(bodies)?, requested.single_day()).ok()?;
     let oldest = kis_oldest_served(now_ms);
-    Some(fills_reply(days, (requested.from < oldest).then_some(oldest)))
+    Some(fills_reply(days, (requested.from < oldest).then(|| served_from(oldest))))
 }

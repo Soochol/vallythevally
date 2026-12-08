@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { SCALE_BASELINE } from "./scaleBaseline";
-import { countScaleViolations, findScaleRegressions } from "./scaleRules";
+import { countScaleViolations, findScaleRegressions, isScaledSource, measureScaleBaseline, REGENERATE_SCALE_BASELINE } from "./scaleRules";
 
-const rawSources = import.meta.glob<string>(["/src/**/*.{css,ts,tsx}", "!/src/**/*.test.{ts,tsx}", "!/src/styles/*.ts", "!/src/styles/tokens.css"], { query: "?raw", import: "default", eager: true });
-const sources = Object.entries(rawSources).map(([path, text]) => ({ path, text }));
+const rawSources = import.meta.glob<string>("/src/**/*.{css,ts,tsx}", { query: "?raw", import: "default", eager: true });
+const sources = Object.entries(rawSources).filter(([path]) => isScaledSource(path)).map(([path, text]) => ({ path, text }));
+const lowered = (path: string, rule: string, found: number, allowed: number) => `${path} ${rule}: ${found}건 < 기준 ${allowed}건, 기준을 낮추세요 (${REGENERATE_SCALE_BASELINE})`;
 
 const css = (text: string) => countScaleViolations({ path: "/src/features/x/x.css", text });
 const tsx = (text: string) => countScaleViolations({ path: "/src/features/x/X.tsx", text });
@@ -22,8 +23,34 @@ describe("척도 밖 값 규칙", () => {
     expect(countScaleViolations({ path: "/src/chart/tool.ts", text: "const box = { padding: 4 };" })).toEqual({});
   });
 
+  it("척도에 없는 Tailwind 숫자 단계를 센다", () => {
+    expect(tsx('const a = "gap-1.5 p-px phone:-mt-5 space-y-2.5 px-11";')).toEqual({ "raw-spacing": 5 });
+    expect(tsx('const a = "p-0 gap-0.5 m-1 px-2 py-3 mt-4 mb-6 ml-8 -mx-2 mx-auto max-w-5 top-1.5 step-5 w-1/5";')).toEqual({});
+  });
+
+  it("style 직접 대입과 grid-gap을 센다", () => {
+    const script = (text: string) => countScaleViolations({ path: "/src/chart/tool.ts", text });
+    expect(script('el.style.padding = "3px"; el.style.marginTop="2px"; el.style.setProperty("padding-left", "5px");')).toEqual({ "raw-spacing": 3 });
+    expect(script('el.style.fontWeight = "750"; el.style.zIndex = "4"; el.style.setProperty("font-weight", "700"); el.style.setProperty("z-index", "4");')).toEqual({ "bold-weight": 2, "unnamed-z": 2 });
+    expect(script('el.style.padding = "0px"; el.style.gap = "var(--s1)"; el.style.width = "3px"; if (el.style.zIndex === "4") {}')).toEqual({});
+    expect(css(".a { grid-gap: 6px; grid-row-gap: 3px; grid-column-gap: var(--s1); }")).toEqual({ "raw-spacing": 2 });
+  });
+
+  it("간격에 쓰는 사용자 속성에 담은 원시 px를 센다", () => {
+    expect(css(".a { --pad: 6px; padding: var(--pad); }")).toEqual({ "raw-spacing": 1 });
+    expect(css(".a { --inner: 6px; --pad: var(--inner); margin: 0 var(--pad); --width: 220px; width: var(--width); }")).toEqual({ "raw-spacing": 1 });
+    expect(tsx('const a = <div className="[--pad:6px] p-[var(--pad)]" style={{ "--gap": "3px", gap: "var(--gap)" }} />; el.style.setProperty("--pad", "5px");')).toEqual({ "raw-spacing": 3 });
+    const files = [{ path: "/src/features/x/def.css", text: ".a { --pad: 6px; }" }, { path: "/src/features/x/use.css", text: ".b { padding: var(--pad); }" }];
+    expect(measureScaleBaseline(files)).toEqual({ "/src/features/x/def.css": { "raw-spacing": 1 } });
+  });
+
+  it("측정 대상은 시험 파일과 styles의 TypeScript·tokens.css를 뺀 소스다", () => {
+    expect(["/src/App.tsx", "/src/styles/ui.css", "/src/features/x/x.ts"].filter(isScaledSource)).toHaveLength(3);
+    expect(["/src/App.test.tsx", "/src/styles/scaleRules.ts", "/src/styles/tokens.css", "/src/a.json"].filter(isScaledSource)).toEqual([]);
+  });
+
   it("배경 흐림을 센다", () => {
-    expect(css(".a { backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: blur(4px); }")).toEqual({ "backdrop-filter": 2 });
+    expect(css(".a { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(4px); }")).toEqual({ "backdrop-filter": 2 });
     expect(css(".a { backdrop-filter: none; }")).toEqual({});
     expect(tsx('const a = "backdrop-blur-sm";')).toEqual({ "backdrop-filter": 1 });
   });
@@ -31,6 +58,8 @@ describe("척도 밖 값 규칙", () => {
   it("700 이상 굵기를 센다", () => {
     expect(css(".a { font-weight: 700; } .b { font: bold var(--fs-s) var(--font-sans); }")).toEqual({ "bold-weight": 2 });
     expect(css(".a { font-weight: 600; font: 500 var(--fs-s)/1 var(--font-sans); }")).toEqual({});
+    expect(css(".a { font-weight: 750; } .b { font-weight: 1000; }")).toEqual({ "bold-weight": 2 });
+    expect(tsx('const a = <b className="font-[750]" style={{ fontWeight: 750 }} />;')).toEqual({ "bold-weight": 2 });
     expect(tsx('const a = <b className="font-bold" style={{ fontWeight: 700 }} />;')).toEqual({ "bold-weight": 2 });
   });
 
@@ -48,18 +77,18 @@ describe("척도 밖 값 규칙", () => {
     const file = { path: "/src/features/x/x.css", text: ".a { z-index: 1; } .b { z-index: 2; }" };
     expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 2 } })).toEqual([]);
     expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 1 } })).toEqual(["/src/features/x/x.css unnamed-z: 2건 > 기준 1건"]);
-    expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 9 } })).toEqual(["/src/features/x/x.css unnamed-z: 2건 < 기준 9건, 기준을 낮추세요"]);
+    expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 9 } })).toEqual([lowered(file.path, "unnamed-z", 2, 9)]);
     expect(findScaleRegressions([file], {})).toEqual(["/src/features/x/x.css unnamed-z: 2건 > 기준 0건"]);
   });
 
   it("기준에 있는데 실측이 0인 규칙과 파일도 실패한다", () => {
     const file = { path: "/src/features/x/x.css", text: ".a { z-index: 1; }" };
-    expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 1, "bold-weight": 2 } })).toEqual(["/src/features/x/x.css bold-weight: 0건 < 기준 2건, 기준을 낮추세요"]);
+    expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 1, "bold-weight": 2 } })).toEqual([lowered(file.path, "bold-weight", 0, 2)]);
     expect(findScaleRegressions([file], { "/src/features/gone/gone.css": { "size-token": 3 } })).toEqual([
-      "/src/features/gone/gone.css size-token: 0건 < 기준 3건, 기준을 낮추세요",
+      lowered("/src/features/gone/gone.css", "size-token", 0, 3),
       "/src/features/x/x.css unnamed-z: 1건 > 기준 0건",
     ]);
-    expect(findScaleRegressions([{ path: file.path, text: ".a { color: red; }" }], { [file.path]: { "unnamed-z": 1 } })).toEqual(["/src/features/x/x.css unnamed-z: 0건 < 기준 1건, 기준을 낮추세요"]);
+    expect(findScaleRegressions([{ path: file.path, text: ".a { color: red; }" }], { [file.path]: { "unnamed-z": 1 } })).toEqual([lowered(file.path, "unnamed-z", 0, 1)]);
   });
 
   it("지금 저장소의 척도 밖 값은 기준 파일과 정확히 같다", () => {

@@ -90,6 +90,12 @@ describe("정의되지 않은 토큰 규칙", () => {
     ]);
   });
 
+  it("삭제한 별칭은 tokens.css에 없어 다시 쓰면 실패한다", () => {
+    const removed = ["--ctrl-xs", "--ctrl-s", "--ctrl-m", "--ctrl-l", "--ctl-xs", "--glass", "--glass-solid", "--glass-blur"];
+    const text = `.a { ${removed.map((name) => `width: var(${name});`).join(" ")} }`;
+    expect(findUndefinedTokens([{ path: "/src/features/a/a.css", text }], TOKENS_PATH, rawSources[TOKENS_PATH]!).map((violation) => violation.detail)).toEqual(removed);
+  });
+
   it("지금 저장소에서 정의되지 않은 토큰 사용이 0건이다", () => {
     const tokensText = rawSources[TOKENS_PATH];
     expect(tokensText).toBeDefined();
@@ -237,26 +243,26 @@ describe("밀도 표 정합", () => {
   it("조작 밀도 4묶음 토큰이 허용 글자 크기·24px 하한·0.8 비율·상한 일치 규칙을 어기면 잡는다", () => {
     const tokensText = rawSources[TOKENS_PATH]!;
     expect(findControlDensityViolations(TOKENS_PATH, tokensText, DENSITY_SCALE)).toEqual([]);
-    const brokenTarget = tokensText.replace("[data-density=\"micro\"] { --ctrl-row: 24px;", "[data-density=\"micro\"] { --ctrl-xs: 20px; --ctrl-row: 24px;");
-    expect(findControlDensityViolations(TOKENS_PATH, brokenTarget, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
+    const brokenTarget = tokensText.replace("[data-density=\"micro\"] { --ctrl-row: 24px;", "[data-density=\"micro\"] { --ctl-s: 20px; --ctrl-row: 24px;");
+    expect(findControlDensityViolations(TOKENS_PATH, brokenTarget, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctl-s: 20px < 24px");
     const brokenFont = tokensText.replace("[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: 10px;");
     expect(findControlDensityViolations(TOKENS_PATH, brokenFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-sub: 허용 밖 10px");
     const brokenRatio = tokensText.replace("[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-xs);", "[data-density=\"micro\"] { --ctrl-row: 24px; --ctrl-fs-sub: var(--fs-xs); --ctrl-fs-s: var(--fs-xs); --ctrl-fs-b: var(--fs-h);");
     expect(findControlDensityViolations(TOKENS_PATH, brokenRatio, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
-    const brokenFixedHeight = `${tokensText}\n[data-density="normal"], [data-density="spacious"], [data-density="relaxed"], [data-density="max"] { --ctrl-m: 34px; }`;
-    expect(findControlDensityViolations(TOKENS_PATH, brokenFixedHeight, DENSITY_SCALE).map((violation) => violation.detail)).toContain("compact→normal --ctrl-m: 고정 높이 28px !== 34px");
+    const brokenFixedHeight = `${tokensText}\n[data-density="normal"], [data-density="spacious"], [data-density="relaxed"], [data-density="max"] { --ctl-m: 34px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenFixedHeight, DENSITY_SCALE).map((violation) => violation.detail)).toContain("compact→normal --ctl-m: 고정 높이 28px !== 34px");
     const brokenCap = `${tokensText}\n[data-density="max"] { --ctrl-row: 44px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
-    const brokenMedia = tokensText.replace(":root, [data-density] { --ctrl-row: 32px;", ":root, [data-density] { --ctrl-xs: 22px; --ctrl-row: 32px;");
-    expect(findControlDensityViolations(TOKENS_PATH, brokenMedia, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) --ctrl-xs: 22px < 24px");
+    const brokenMedia = tokensText.replace(":root, [data-density] { --ctrl-row: 32px;", ":root, [data-density] { --ctl-s: 22px; --ctrl-row: 32px;");
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMedia, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 48rem), ((height < 30rem) and (pointer: coarse)) --ctl-s: 22px < 24px");
     const brokenMediaDensityFont = `${tokensText}\n@media (width < 60rem) { [data-density=micro] { --ctrl-fs-b: var(--fs-h); } }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaDensityFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
     const brokenMediaSiblingRoot = `${tokensText}\n@media (width < 60rem) { :root { --fs-xs: 9px; } [data-density="micro"] { --ctrl-fs-sub: var(--fs-xs); } }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaSiblingRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) --ctrl-fs-sub: 허용 밖 9px");
     const brokenSecondRoot = `${tokensText}\n:root { --fs-xs: 9px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenSecondRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-sub: 허용 밖 9px");
-    const brokenRootCompound = `${tokensText}\n:root[data-density="micro"] { --ctrl-xs: 20px; }`;
-    expect(findControlDensityViolations(TOKENS_PATH, brokenRootCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
+    const brokenRootCompound = `${tokensText}\n:root[data-density="micro"] { --ctl-s: 20px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenRootCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctl-s: 20px < 24px");
     const brokenHtmlCompound = `${tokensText}\nhtml[data-density="micro"] { --ctrl-fs-b: var(--fs-h); }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenHtmlCompound, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-fs-b/--ctrl-row: 20px > 24px * 0.8");
     const brokenStyleCompound = `${tokensText}\n[data-density="micro"][data-style="bento"] { --ctrl-fs-b: var(--fs-h); }`;
@@ -272,41 +278,41 @@ describe("밀도 표 정합", () => {
     const brokenMediaWindowChipViaFont = `${tokensText}\n@media (width < 40rem) { :root { --fs-xs: 12px; } }`;
     expect(findWindowDensityViolations(TOKENS_PATH, brokenMediaWindowChipViaFont, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 40rem) micro --win-chip-h: 12px > 14px * 0.8");
 
-    const brokenNotNormal = `${tokensText}\n:not([data-density="normal"]) { --ctrl-xs: 20px; }`;
+    const brokenNotNormal = `${tokensText}\n:not([data-density="normal"]) { --ctl-s: 20px; }`;
     const notNormalDetails = findControlDensityViolations(TOKENS_PATH, brokenNotNormal, DENSITY_SCALE).map((violation) => violation.detail);
-    expect(notNormalDetails).toContain("micro --ctrl-xs: 20px < 24px");
-    expect(notNormalDetails).not.toContain("normal --ctrl-xs: 20px < 24px");
+    expect(notNormalDetails).toContain("micro --ctl-s: 20px < 24px");
+    expect(notNormalDetails).not.toContain("normal --ctl-s: 20px < 24px");
 
-    const brokenSpecificityEarlierHtml = `${tokensText}\nhtml[data-density="micro"] { --ctrl-xs: 20px; }\n:root { --ctrl-xs: 24px; }`;
-    expect(findControlDensityViolations(TOKENS_PATH, brokenSpecificityEarlierHtml, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
+    const brokenSpecificityEarlierHtml = `${tokensText}\nhtml[data-density="micro"] { --ctl-s: 20px; }\n:root { --ctl-s: 24px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenSpecificityEarlierHtml, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctl-s: 20px < 24px");
 
-    const brokenTrailingRoot = `${tokensText}\n:root { --ctrl-xs: 20px; }`;
-    expect(findControlDensityViolations(TOKENS_PATH, brokenTrailingRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 20px < 24px");
+    const brokenTrailingRoot = `${tokensText}\n:root { --ctl-s: 20px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenTrailingRoot, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctl-s: 20px < 24px");
 
-    const brokenMediaSpecificity = `${tokensText}\n@media (width < 60rem) { html[data-density="micro"] { --ctrl-xs: 20px; } :root { --ctrl-xs: 24px; } }`;
-    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaSpecificity, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctrl-xs: 20px < 24px");
+    const brokenMediaSpecificity = `${tokensText}\n@media (width < 60rem) { html[data-density="micro"] { --ctl-s: 20px; } :root { --ctl-s: 24px; } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaSpecificity, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) micro --ctl-s: 20px < 24px");
 
     const brokenMediaCap = `${tokensText}\n@media (width < 60rem) { [data-density="max"] { --ctrl-row: 40px; } }`;
     expect(findControlDensityViolations(TOKENS_PATH, brokenMediaCap, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) max --ctrl-row: 40px !== normal 38px");
 
-    const brokenMediaMono = `${tokensText}\n@media (width < 60rem) { [data-density="normal"] { --ctrl-m: 26px; } }`;
-    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaMono, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) compact→normal --ctrl-m: 고정 높이 28px !== 26px");
+    const brokenMediaMono = `${tokensText}\n@media (width < 60rem) { [data-density="normal"] { --ctl-m: 26px; } }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenMediaMono, DENSITY_SCALE).map((violation) => violation.detail)).toContain("@media (width < 60rem) compact→normal --ctl-m: 고정 높이 28px !== 26px");
 
-    const brokenSizeRef = `${tokensText.replaceAll("--ctrl-xs: var(--ctl-s);", "--ctrl-xs: var(--size-24);")}\n.panel { --size-24: 18px; }`;
-    expect(findControlDensityViolations(TOKENS_PATH, brokenSizeRef, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctrl-xs: 18px < 24px");
+    const brokenSizeRef = `${tokensText.replace("--ctl-s: 24px;", "--ctl-s: var(--size-24);")}\n.panel { --size-24: 18px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, brokenSizeRef, DENSITY_SCALE).map((violation) => violation.detail)).toContain("micro --ctl-s: 18px < 24px");
   });
 
   it("단일 CSS 파서가 html[data-density=…]·후행 :root·@media·:is()/:where()·:not()·scoped 캐스케이드를 일관되게 처리한다", () => {
     const tokensText = rawSources[TOKENS_PATH]!;
 
-    const htmlUnquotedCtrl = `${tokensText}\nhtml[data-density=micro] { --ctrl-xs: 20px; }`;
-    expect(parseControlDensityTable(htmlUnquotedCtrl, DENSITY_SCALE).get("micro")?.["--ctrl-xs"]).toBe(20);
+    const htmlUnquotedCtrl = `${tokensText}\nhtml[data-density=micro] { --ctl-s: 20px; }`;
+    expect(parseControlDensityTable(htmlUnquotedCtrl, DENSITY_SCALE).get("micro")?.["--ctl-s"]).toBe(20);
 
-    const trailingRootCtrl = `${tokensText}\n:root { --ctrl-xs: 20px; }`;
-    expect(parseControlDensityTable(trailingRootCtrl, DENSITY_SCALE).get("micro")?.["--ctrl-xs"]).toBe(20);
+    const trailingRootCtrl = `${tokensText}\n:root { --ctl-s: 20px; }`;
+    expect(parseControlDensityTable(trailingRootCtrl, DENSITY_SCALE).get("micro")?.["--ctl-s"]).toBe(20);
 
-    const earlierHtmlBeatsTrailingRoot = `${tokensText}\nhtml[data-density=micro] { --ctrl-xs: 20px; }\n:root { --ctrl-xs: 24px; }`;
-    expect(parseControlDensityTable(earlierHtmlBeatsTrailingRoot, DENSITY_SCALE).get("micro")?.["--ctrl-xs"]).toBe(20);
+    const earlierHtmlBeatsTrailingRoot = `${tokensText}\nhtml[data-density=micro] { --ctl-s: 20px; }\n:root { --ctl-s: 24px; }`;
+    expect(parseControlDensityTable(earlierHtmlBeatsTrailingRoot, DENSITY_SCALE).get("micro")?.["--ctl-s"]).toBe(20);
 
     const htmlUnquotedWindow = `${tokensText}\nhtml[data-density=micro] { --win-colhead-h: 18px; }`;
     expect(findWindowDensityViolations(TOKENS_PATH, htmlUnquotedWindow, DENSITY_SCALE).map((v) => v.detail)).toContain("micro --win-colhead-h: CSS 18px !== density.ts 20px");
@@ -332,36 +338,36 @@ describe("밀도 표 정합", () => {
     const brokenMediaScaleRow = `${tokensText}\n@media (width < 60rem) { [data-density="micro"] { --row-h: 12px; } }`;
     expect(findDensityScaleViolations(TOKENS_PATH, brokenMediaScaleRow, DENSITY_SCALE).map((v) => v.detail)).toContain("@media (width < 60rem) micro --row-h: 11px > 12px * 0.8");
 
-    const isMultiDensity = `${tokensText}\n:is([data-density="micro"], [data-density="ultra"]) { --ctrl-xs: 20px; }`;
+    const isMultiDensity = `${tokensText}\n:is([data-density="micro"], [data-density="ultra"]) { --ctl-s: 20px; }`;
     const isMultiDetails = findControlDensityViolations(TOKENS_PATH, isMultiDensity, DENSITY_SCALE).map((v) => v.detail);
-    expect(isMultiDetails).toContain("micro --ctrl-xs: 20px < 24px");
-    expect(isMultiDetails).toContain("ultra --ctrl-xs: 20px < 24px");
-    expect(isMultiDetails).not.toContain("compact --ctrl-xs: 20px < 24px");
+    expect(isMultiDetails).toContain("micro --ctl-s: 20px < 24px");
+    expect(isMultiDetails).toContain("ultra --ctl-s: 20px < 24px");
+    expect(isMultiDetails).not.toContain("compact --ctl-s: 20px < 24px");
 
-    const whereLowerSpecificity = `${tokensText}\n:where([data-density="micro"], [data-density="ultra"]) { --ctrl-xs: 20px; }`;
+    const whereLowerSpecificity = `${tokensText}\n:where([data-density="micro"], [data-density="ultra"]) { --ctl-s: 20px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, whereLowerSpecificity, DENSITY_SCALE)).toEqual([]);
 
     const whereActive = tokensText
-      .replace(`--ctrl-xs: var(--ctl-s); `, "")
-      .concat(`\n:where([data-density="micro"], [data-density="ultra"]) { --ctrl-xs: 20px; }`);
+      .replace(`--ctl-s: 24px; `, "")
+      .concat(`\n:where([data-density="micro"], [data-density="ultra"]) { --ctl-s: 20px; }`);
     const whereActiveDetails = findControlDensityViolations(TOKENS_PATH, whereActive, DENSITY_SCALE).map((v) => v.detail);
-    expect(whereActiveDetails).toContain("micro --ctrl-xs: 20px < 24px");
-    expect(whereActiveDetails).toContain("ultra --ctrl-xs: 20px < 24px");
+    expect(whereActiveDetails).toContain("micro --ctl-s: 20px < 24px");
+    expect(whereActiveDetails).toContain("ultra --ctl-s: 20px < 24px");
 
-    const upperNotNormal = `${tokensText}\n:NOT([data-density="normal"]) { --ctrl-xs: 20px; }`;
+    const upperNotNormal = `${tokensText}\n:NOT([data-density="normal"]) { --ctl-s: 20px; }`;
     const upperNotDetails = findControlDensityViolations(TOKENS_PATH, upperNotNormal, DENSITY_SCALE).map((v) => v.detail);
-    expect(upperNotDetails).toContain("micro --ctrl-xs: 20px < 24px");
-    expect(upperNotDetails).not.toContain("normal --ctrl-xs: 20px < 24px");
+    expect(upperNotDetails).toContain("micro --ctl-s: 20px < 24px");
+    expect(upperNotDetails).not.toContain("normal --ctl-s: 20px < 24px");
 
-    const notAnyDensity = `${tokensText}\n:not([data-density]) { --ctrl-xs: 20px; }`;
+    const notAnyDensity = `${tokensText}\n:not([data-density]) { --ctl-s: 20px; }`;
     const notAnyDetails = findControlDensityViolations(TOKENS_PATH, notAnyDensity, DENSITY_SCALE).map((v) => v.detail);
-    expect(notAnyDetails).toContain(":root --ctrl-xs: 20 !== compact 24px");
-    expect(notAnyDetails).not.toContain("micro --ctrl-xs: 20px < 24px");
+    expect(notAnyDetails).toContain(":root --ctl-s: 20 !== compact 24px");
+    expect(notAnyDetails).not.toContain("micro --ctl-s: 20px < 24px");
 
-    const compoundNot = `${tokensText}\n:not([data-density="normal"][data-style="bento"]) { --ctrl-xs: 20px; }`;
+    const compoundNot = `${tokensText}\n:not([data-density="normal"][data-style="bento"]) { --ctl-s: 20px; }`;
     const compoundNotDetails = findControlDensityViolations(TOKENS_PATH, compoundNot, DENSITY_SCALE).map((v) => v.detail);
-    expect(compoundNotDetails).toContain("normal --ctrl-xs: 20px < 24px");
-    expect(compoundNotDetails).toContain("micro --ctrl-xs: 20px < 24px");
+    expect(compoundNotDetails).toContain("normal --ctl-s: 20px < 24px");
+    expect(compoundNotDetails).toContain("micro --ctl-s: 20px < 24px");
 
     const notNormalCap = `${tokensText}\n:not([data-density="normal"]) { --ctrl-row: 40px; }`;
     const notNormalCapDetails = findControlDensityViolations(TOKENS_PATH, notNormalCap, DENSITY_SCALE).map((v) => v.detail);
@@ -371,10 +377,10 @@ describe("밀도 표 정합", () => {
     const scopedCap = `${tokensText}\n[data-style="bento"][data-density="max"] { --ctrl-row: 44px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, scopedCap, DENSITY_SCALE).map((v) => v.detail)).toContain("max --ctrl-row: 44px !== normal 38px");
 
-    const scopedMono = `${tokensText}\n[data-style="bento"][data-density="normal"] { --ctrl-m: 26px; }`;
-    expect(findControlDensityViolations(TOKENS_PATH, scopedMono, DENSITY_SCALE).map((v) => v.detail)).toContain("compact→normal --ctrl-m: 고정 높이 28px !== 26px");
+    const scopedMono = `${tokensText}\n[data-style="bento"][data-density="normal"] { --ctl-m: 26px; }`;
+    expect(findControlDensityViolations(TOKENS_PATH, scopedMono, DENSITY_SCALE).map((v) => v.detail)).toContain("compact→normal --ctl-m: 고정 높이 28px !== 26px");
 
-    const scopedTrailingOverride = `${tokensText}\n[data-density="micro"][data-style="bento"] { --ctrl-xs: 20px; }\n[data-density="micro"][data-style="bento"] { --ctrl-xs: 24px; }\n.panel { --ctrl-xs: 20px; }\n.panel { --ctrl-xs: 24px; }`;
+    const scopedTrailingOverride = `${tokensText}\n[data-density="micro"][data-style="bento"] { --ctl-s: 20px; }\n[data-density="micro"][data-style="bento"] { --ctl-s: 24px; }\n.panel { --ctl-s: 20px; }\n.panel { --ctl-s: 24px; }`;
     expect(findControlDensityViolations(TOKENS_PATH, scopedTrailingOverride, DENSITY_SCALE)).toEqual([]);
 
     const topScopedPlusMedia = `${tokensText}\n[data-density="normal"][data-style="bento"], [data-density="spacious"][data-style="bento"], [data-density="relaxed"][data-style="bento"], [data-density="max"][data-style="bento"] { --ctrl-fs-b: var(--fs-h); }\n@media (width < 60rem) { :root, [data-density] { --ctrl-row: 24px; } }`;

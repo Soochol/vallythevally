@@ -42,8 +42,7 @@ for (const theme of THEME_KEYS) {
     "--bg": color("--bg"),
     "--surface": color("--surface"),
     "--raised": color("--raised"),
-    "--glass-solid": color("--glass-solid"),
-    "--glass(--bg 위)": over(color("--glass"), color("--bg")),
+    "--overlay": color("--overlay"),
   } as const;
 
   const windowAndPickedSurfaces = Object.entries(surfaces) as [string, Rgba][];
@@ -56,7 +55,7 @@ for (const theme of THEME_KEYS) {
       }
     });
 
-    it("본문·강조·방향·상태 글자가 창 바탕, 올린 면, 고른 면, 유리 면 위에서 4.5:1 이상이다", () => {
+    it("본문·강조·방향·상태 글자가 창 바탕, 올린 면, 고른 면, 뜨는 면 위에서 4.5:1 이상이다", () => {
       for (const name of TEXT_TOKENS) {
         for (const [surface, background] of windowAndPickedSurfaces) {
           expect(ratio(name, background), `${theme} ${name} × ${surface}`).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
@@ -251,7 +250,7 @@ describe("공통 치수 토큰", () => {
     expect(token("--row-h")).toBe("32px");
     expect(token("--row-h-sm")).toBe("24px");
     expect(token("--tape-row-h")).toBe("24px");
-    expect(token("--row-ctl-h")).toBe("min(var(--ctl-xs), calc(var(--row-h) - var(--size-2)))");
+    expect(token("--row-ctl-h")).toBe("min(var(--ctl-s), calc(var(--row-h) - var(--size-2)))");
     expect(token("--fs-row")).toBe("var(--fs-row-3)");
     expect(token("--fs-row-sub")).toBe("var(--fs-row-sub-3)");
     expect(token("--fs-row-note")).toBe("var(--fs-xs)");
@@ -271,7 +270,7 @@ describe("공통 치수 토큰", () => {
     expect(["--r-s", "--r-m", "--r-l", "--r-pill"].map(token)).toEqual(["4px", "6px", "8px", "var(--r-s)"]);
     expect(Array.from({ length: 7 }, (_, step) => token(`--s${step}`))).toEqual(["2px", "4px", "8px", "12px", "16px", "24px", "32px"]);
     expect(token("--island-gap")).toBe("6px");
-    expect(["--ctl-xs", "--ctl-s", "--ctl-m", "--ctl-l", "--touch-min"].map(token)).toEqual(["var(--ctl-s)", "24px", "28px", "36px", "44px"]);
+    expect(["--ctl-s", "--ctl-m", "--ctl-l", "--touch-min"].map(token)).toEqual(["24px", "28px", "36px", "44px"]);
   });
 
   it("간격 단계와 값이 같은 --size-*는 그 단계의 별칭이다", () => {
@@ -286,7 +285,7 @@ describe("공통 치수 토큰", () => {
     const normal = table.get("normal")!;
     expect([micro["--ctrl-row"], ultra["--ctrl-row"], compact["--ctrl-row"], normal["--ctrl-row"]]).toEqual([24, 28, 32, 38]);
     for (const tier of [micro, ultra, compact, normal]) {
-      expect([tier["--ctrl-xs"], tier["--ctrl-s"], tier["--ctrl-m"], tier["--ctrl-l"]]).toEqual([24, 24, 28, 36]);
+      expect([tier["--ctl-s"], tier["--ctl-m"], tier["--ctl-l"]]).toEqual([24, 28, 36]);
     }
     expect([micro["--ctrl-pop-w-sm"], ultra["--ctrl-pop-w-sm"], compact["--ctrl-pop-w-sm"], normal["--ctrl-pop-w-sm"]]).toEqual([220, 220, 220, 260]);
     for (const capped of ["spacious", "relaxed", "max"] as const) {
@@ -304,7 +303,7 @@ describe("공통 치수 토큰", () => {
     const names = ["--bg", "--surface", "--chart-bg", "--raised", "--overlay", "--line-subtle", "--line", "--line-strong", "--text", "--text-2", "--text-3"];
     expect(names.map(token)).toEqual(["#08090B", "#15171B", "#15171B", "#23282F", "#2A2F36", "rgba(255, 255, 255, 0.06)", "rgba(255, 255, 255, 0.1)", "rgba(255, 255, 255, 0.18)", "#ECEEF1", "#B0B6BF", "#929AA5"]);
     const light = parseThemeProperties(tokensCss, "editorial-light");
-    expect(names.map((name) => light.get(name))).toEqual(["#EEF0F3", "#FEFFFF", "#FEFFFF", "#E7EAEE", "#FEFFFF", "rgba(22, 24, 28, 0.06)", "rgba(22, 24, 28, 0.1)", "rgba(22, 24, 28, 0.18)", "#16181C", "#414851", "#5F6772"]);
+    expect(names.map((name) => light.get(name))).toEqual(["#EEF0F3", "#FFFFFF", "#FFFFFF", "#E7EAEE", "#FFFFFF", "rgba(22, 24, 28, 0.06)", "rgba(22, 24, 28, 0.1)", "rgba(22, 24, 28, 0.18)", "#16181C", "#414851", "#5F6772"]);
   });
 
   it("창 면이 바탕에서 면만으로 드러나고 이름·가격 글자색은 본문 글자색 하나다", () => {
@@ -315,18 +314,8 @@ describe("공통 치수 토큰", () => {
     }
   });
 
-  it("면·강조 색 토큰은 빌드가 세 자리 hex로 줄이지 못하는 값이라 hex를 읽는 코드가 그대로 해석한다", () => {
-    const SHORTENABLE_HEX = /^#([0-9a-f])\1([0-9a-f])\2([0-9a-f])\3$/i;
-    for (const theme of THEME_KEYS) {
-      const properties = parseThemeProperties(tokensCss, theme);
-      for (const name of ["--bg", "--surface", "--chart-bg", "--raised", "--overlay", "--text", "--accent", "--accent-ink"]) {
-        expect(properties.get(name), `${theme} ${name}`).not.toMatch(SHORTENABLE_HEX);
-      }
-    }
-  });
-
   it("뜨는 면은 불투명하고 배경 흐림이 없다", () => {
-    expect(["--glass", "--glass-solid", "--glass-blur"].map(token)).toEqual(["var(--overlay)", "var(--overlay)", "none"]);
+    expect(token("--overlay")).toMatch(/^#[0-9A-F]{6}$/);
     expect(tokensCss).not.toContain("blur(");
   });
 

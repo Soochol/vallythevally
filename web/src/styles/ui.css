@@ -1,5 +1,5 @@
 @layer components {
-.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:where(:not([data-window-kind="chart"])) { --ctl-xs:var(--ctrl-xs); --ctl-s:var(--ctrl-s); --ctl-m:var(--ctrl-m); --ctl-l:var(--ctrl-l); --ui-gap-s:var(--ctrl-gap-s); --ui-gap:var(--ctrl-gap); --ui-dlg-pad:var(--ctrl-dlg-pad); --ui-seg-min-w:var(--ctrl-xs); --ui-seg-px:var(--ctrl-pad-x); --ui-seg-px-sm:var(--ctrl-gap-s); --ui-seg-xs-h:var(--ctrl-xs); --ui-chip-min-w:var(--ctrl-xs); --ui-chip-px:var(--ctrl-pad-x); --ui-field-py:var(--ctrl-gap-s); --ui-field-px:var(--ctrl-pad-x); --ui-btn-px:var(--ctrl-pad); --ui-btn-sm-px:var(--ctrl-pad-x); --ui-notice-gap:var(--ctrl-gap); --ui-notice-px:var(--ctrl-pad); --ui-switch-min-h:var(--ctrl-xs); --ui-fs-sub:var(--ctrl-fs-sub); --ui-fs-s:var(--ctrl-fs-s); --ui-fs-b:var(--ctrl-fs-b); --ui-fs-m:var(--ctrl-fs-m); }
+.ui-popover:where(:not(.ui-toast-stack):not(.ui-tooltip):not(.ui-dialog-backdrop)), .ui-dialog, .crp-panel, .dock-window-host:where(:not([data-window-kind="chart"])) { --ui-gap-s:var(--ctrl-gap-s); --ui-gap:var(--ctrl-gap); --ui-dlg-pad:var(--ctrl-dlg-pad); --ui-seg-min-w:var(--ctl-s); --ui-seg-px:var(--ctrl-pad-x); --ui-seg-px-sm:var(--ctrl-gap-s); --ui-seg-xs-h:var(--ctl-s); --ui-chip-min-w:var(--ctl-s); --ui-chip-px:var(--ctrl-pad-x); --ui-field-py:var(--ctrl-gap-s); --ui-field-px:var(--ctrl-pad-x); --ui-btn-px:var(--ctrl-pad); --ui-btn-sm-px:var(--ctrl-pad-x); --ui-notice-gap:var(--ctrl-gap); --ui-notice-px:var(--ctrl-pad); --ui-switch-min-h:var(--ctl-s); --ui-fs-sub:var(--ctrl-fs-sub); --ui-fs-s:var(--ctrl-fs-s); --ui-fs-b:var(--ctrl-fs-b); --ui-fs-m:var(--ctrl-fs-m); }
 .ui-dialog-backdrop { padding:var(--size-24); align-items:center; }
 .ui-dialog { max-height:calc(100dvh - var(--size-48)); border:0; background:var(--overlay); box-shadow:var(--shadow); }
 .ui-dialog[data-size=compact] .ui-dialog-head { padding:var(--ui-dlg-pad); border-bottom:0; }
@@ -8,14 +8,14 @@
 .ui-dialog-head h2 { font-size:var(--fs-l); font-weight:600; }
 .ui-dialog-foot { display:flex; flex:none; align-items:center; gap:var(--ui-gap); padding:var(--ctrl-pad) calc(var(--ui-dlg-pad) + var(--ctrl-pad-x)); border-top:var(--size-1) solid var(--line-subtle); }
 .ui-dialog-row { display:grid; grid-template-columns:92px minmax(0, 1fr); align-items:start; gap:var(--ctrl-gap); }
-.ui-dialog-row-caption { color:var(--text-2); font-size:var(--ctrl-fs-s); line-height:var(--ctrl-m); }
+.ui-dialog-row-caption { color:var(--text-2); font-size:var(--ctrl-fs-s); line-height:var(--ctl-m); }
 .ui-field { flex-shrink:0; min-height:var(--ctl-l); border:var(--size-1) solid var(--line); border-radius:var(--r-s); background:var(--bg); padding:var(--ui-field-py, var(--size-8)) var(--ui-field-px, var(--size-8)); font-size:var(--ui-fs-b, inherit); outline:none; color:var(--text); transition:border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
 .ui-field:focus { border-color:var(--accent); box-shadow:0 0 0 var(--size-2) var(--accent-soft); }
 .ui-field:disabled { border-color:var(--line-subtle); background:transparent; color:var(--text-3); }
 .ui-field-cell .ui-field { padding-right:var(--size-120); }
 .ui-field[aria-invalid=true] { border-color:var(--warning); }
 .ui-tabs { display:flex; flex:none; gap:var(--size-24); padding:0 var(--size-24); border-bottom:var(--size-1) solid var(--line); }
-.ui-tabs button { min-height:var(--ctrl-l); padding:0 var(--size-6) var(--size-8); border-radius:var(--r-s) var(--r-s) 0 0; border-bottom:var(--size-2) solid transparent; color:var(--text-2); font-size:var(--ctrl-fs-b); white-space:nowrap; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.ui-tabs button { min-height:var(--ctl-l); padding:0 var(--size-6) var(--size-8); border-radius:var(--r-s) var(--r-s) 0 0; border-bottom:var(--size-2) solid transparent; color:var(--text-2); font-size:var(--ctrl-fs-b); white-space:nowrap; transition:background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .ui-tabs button:not([aria-selected=true]):not(:disabled):hover { background:var(--hover); color:var(--text); }
 .ui-tabs button:disabled { color:var(--text-3); cursor:not-allowed; }
 .ui-tabs [aria-selected=true] { border-color:var(--sel-edge); color:var(--text); font-weight:600; }
@@ -51,7 +51,7 @@
 .ui-popover[role=menu] { position:fixed; inset:auto; padding:var(--s1); max-width:min(var(--size-320), calc(100vw - var(--size-16))); }
 .ui-menu { display:flex; min-width:var(--size-120); flex-direction:column; white-space:nowrap; padding:var(--s1); font-size:var(--ctrl-fs-b); }
 .ui-menu-item { display:flex; min-height:var(--ctrl-row); flex-shrink:0; align-items:center; gap:var(--ctrl-gap); border-radius:var(--r-s); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); line-height:1.35; text-align:left; }
-.ui-menu-filter { margin-bottom:var(--ctrl-gap-s); height:var(--ctrl-m); flex:none; border-radius:var(--r-s); border:var(--size-1) solid var(--line); background:var(--bg); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); color:var(--text); outline:none; }
+.ui-menu-filter { margin-bottom:var(--ctrl-gap-s); height:var(--ctl-m); flex:none; border-radius:var(--r-s); border:var(--size-1) solid var(--line); background:var(--bg); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-b); color:var(--text); outline:none; }
 .ui-menu-heading { padding:var(--s2) var(--ctrl-pad-x) var(--s0); font-size:var(--fs-xs); color:var(--text-2); }
 .ui-menu-separator { margin-block:var(--s1); border-top:var(--size-1) solid var(--line-subtle); }
 .ui-menu-separator:has(+ .ui-menu-heading, + [role=group] > .ui-menu-heading) { margin-block:0; border-top:0; }
@@ -60,7 +60,7 @@
 .ui-pop-pad { padding:var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
 .ui-pop-head { display:flex; align-items:center; justify-content:space-between; gap:var(--ctrl-gap); margin-bottom:var(--ctrl-gap); font-size:var(--ctrl-fs-s); }
 .ui-pop-row { display:flex; min-height:var(--ctrl-row); align-items:center; gap:var(--ctrl-gap); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-s); }
-.ui-pop-chip { height:var(--ctrl-xs); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-sub); }
+.ui-pop-chip { height:var(--ctl-s); padding:0 var(--ctrl-pad-x); font-size:var(--ctrl-fs-sub); }
 .ui-pop-sub { font-size:var(--ctrl-fs-sub); }
 .ui-pop-card { padding:var(--ctrl-pad-x) var(--ctrl-pad); font-size:var(--ctrl-fs-s); }
 @media (width < 48rem), ((height < 30rem) and (pointer: coarse)) {

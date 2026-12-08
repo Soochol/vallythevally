@@ -330,7 +330,7 @@
   position: fixed;
   z-index: var(--z-notice);
   pointer-events: none;
-  background: var(--glass-solid);
+  background: var(--overlay);
   color: var(--text);
   border: 1px solid var(--line);
   border-radius: var(--r-m);
@@ -460,7 +460,7 @@
   top: 6px;
   padding: 9px 12px;
   border-radius: var(--r-m);
-  background: var(--glass-solid);
+  background: var(--overlay);
   box-shadow: var(--shadow-s);
   font-size: var(--fs-s);
   pointer-events: none;

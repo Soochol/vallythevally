@@ -62,11 +62,10 @@ test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이�
   const box = await cell(page).boundingBox();
   if (!box) throw new Error("차트 영역이 없습니다");
 
-  for (const [style, theme] of [["editorial", "dark"], ["editorial", "light"]] as const) {
-    await page.evaluate(([nextStyle, nextTheme]) => {
-      document.documentElement.dataset.style = nextStyle;
+  for (const theme of ["dark", "light"] as const) {
+    await page.evaluate((nextTheme) => {
       document.documentElement.dataset.theme = nextTheme;
-    }, [style, theme] as const);
+    }, theme);
 
     await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.2, { button: "right" });
     const chartMenu = page.getByRole("menu", { name: "드로잉 메뉴", exact: true });
