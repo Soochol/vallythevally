@@ -179,6 +179,10 @@ export class BarFeed {
     );
   }
 
+  get filling(): boolean {
+    return this.fill !== null;
+  }
+
   /** 왼쪽 끝이 가까워졌다. 받을 수 있으면 과거 페이지 하나를 받는다. */
   needOlder(): void {
     this.fillOlder(1);

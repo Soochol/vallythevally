@@ -96,6 +96,10 @@ export class JumpableFeed {
     this.normal.reload();
   }
 
+  get filling(): boolean {
+    return this.current.filling;
+  }
+
   needOlder(): void {
     this.current.needOlder();
   }

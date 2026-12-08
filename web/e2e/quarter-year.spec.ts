@@ -212,7 +212,7 @@ for (const { period, label } of PERIODS) {
     retry.reply({ body: reply(period, false, 2, 501) });
     await expect.poll(async () => Number(await chart.getAttribute("data-bar-count"))).toBeGreaterThan(501);
     await expect(alert).toBeHidden();
-    await expect(cell(page).getByRole("status")).toBeHidden();
+    await expect(cell(page).getByRole("status")).toHaveText("더 이전 봉이 없습니다");
   });
 }
 

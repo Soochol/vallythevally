@@ -812,7 +812,7 @@ test("호갑플레이 아카이브 날짜에서 틱 복기를 시작하면 KRX �
   await expect(chartHost(page)).toHaveAttribute("data-bar-count", "1");
   await expect(chartHost(page)).toHaveAttribute("data-last-close", "70200");
   await expect(tradesWin(page).getByTestId("trade-row")).toHaveCount(1);
-  await expect(cell(page).getByText("분봉은 최근 1년까지 볼 수 있습니다")).toHaveCount(0);
+  await expect(cell(page).getByText("더 이전 봉이 없습니다")).toHaveCount(0);
 });
 
 test("실시간 복귀 버튼, Esc 키, 연동 그룹 종목 변경으로 틱 복기가 즉시 종료되고 실시간으로 돌아온다", async ({ page, scenario }) => {
@@ -1026,7 +1026,7 @@ test("틱 복기 재생 중에 과거로 스크롤해도 1년 이내 과거 분�
 
   await expect.poll(() => olderRequests).toBeGreaterThanOrEqual(1);
   await expect(chartHost(page)).toHaveAttribute("data-bar-count", "85");
-  await expect(cell(page).getByText("분봉은 최근 1년까지 볼 수 있습니다")).toHaveCount(0);
+  await expect(cell(page).getByText("더 이전 봉이 없습니다")).toHaveCount(0);
 });
 
 test("틱 복기 재생 중 이동평균선(MA)이 깜빡이거나 사라지지 않고 체결·분봉 경계마다 증분 갱신된다", async ({ page, scenario }) => {
