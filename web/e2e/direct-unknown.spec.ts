@@ -63,9 +63,16 @@ test("주문 응답이 끊기면 확인 중 줄과 울타리 띠가 뜨고, 대�
   void owners;
   answering(kiwoom, (request) => (request.apiId === "kt10000" ? LOST : request.apiId === "ka10075" ? "reset" : undefined));
   await ready(page, scenario, context, kiwoom);
+  const ladder = win(page).locator(".od-ladder-wrap");
+  const footer = win(page).locator(".od-footer");
+  await expect(cellAt(page, "buy", BASE)).toBeVisible();
+  const before = { ladder: await ladder.boundingBox(), footer: await footer.boundingBox() };
   await cellAt(page, "buy", BASE).dblclick();
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).getByTestId("unresolved-checking")).toHaveText("결과 확인 중");
+  await expect(ladder.getByTestId("unresolved-order-row")).toBeVisible();
+  expect(await ladder.boundingBox()).toEqual(before.ladder);
+  expect(await footer.boundingBox()).toEqual(before.footer);
   await expect(bandOf(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: "조회로 확인" })).toHaveCount(0);
 

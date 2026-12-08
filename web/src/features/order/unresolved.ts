@@ -6,7 +6,7 @@ import type { OrderLedgerSnapshot } from "../../api/generated/contract/OrderLedg
 import type { OrderResolvedBy } from "../../api/generated/contract/OrderResolvedBy";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { accountRefOfRow, holdsOrders as ledgerHolds, ORDER_WINDOW_MS, takesLedger } from "../../vault/engine/orderLedger";
-import { CLOSED_SHOW_MS, advanceView, closedViewOf, openLinesOf, STAGE_SHOW_AFTER_MS, type ClosedView, type EngineView, type OpenStage } from "./orderStage";
+import { CLOSED_SHOW_MS, advanceView, closedViewOf, openLinesOf, shownYet, STAGE_SHOW_AFTER_MS, type ClosedView, type EngineView, type OpenStage } from "./orderStage";
 
 export type UnresolvedStage = OpenStage | "resolved";
 
@@ -84,6 +84,12 @@ const omit = <T,>(record: Readonly<Record<string, T>>, keys: readonly string[]):
   return next;
 };
 
+const drawnAsLine = (state: Pick<UnresolvedState, "closed" | "gone" | "firstSeen">, key: string, nowMs: number): boolean => {
+  if (state.closed[key] !== undefined || state.gone[key] !== undefined) return true;
+  const seen = state.firstSeen[key];
+  return seen !== undefined && shownYet(seen, nowMs);
+};
+
 const lineOfRow = (row: OrderIntentOpen, stage: UnresolvedStage, closed: ClosedView | null, by: OrderResolvedBy | null): UnresolvedLine | null => {
   const command = row.command;
   if (command.type !== "place") return null;
@@ -141,13 +147,14 @@ export const useUnresolvedStore = create<UnresolvedState>((set, get) => {
       }
       const repeated = held !== undefined && sameView(held.view, view);
       const shown = repeated && held.shown;
-      const known = { view, atMs: repeated ? held.atMs : nowMs, replaceable: serverMayReplace(result), shown: shown || row?.command.type === "place" };
+      const lineRow = row?.command.type === "place" && drawnAsLine(state, key, nowMs) ? row : null;
+      const known = { view, atMs: repeated ? held.atMs : nowMs, replaceable: serverMayReplace(result), shown: shown || lineRow !== null };
       if (repeated) knownResults.set(key, known);
       else remember(key, known);
       set({ gone: omit(state.gone, [key]) });
-      if (row === undefined || row.command.type !== "place" || shown) return;
+      if (lineRow === null || shown) return;
       const by = result.result === "resolved" ? result.by : null;
-      set((current) => ({ closed: { ...current.closed, [key]: { row, view, by } } }));
+      set((current) => ({ closed: { ...current.closed, [key]: { row: lineRow, view, by } } }));
       const previous = expiries.get(key);
       if (previous !== undefined) clearTimeout(previous);
       expiries.set(key, setTimeout(() => drop(key), CLOSED_SHOW_MS));

@@ -90,6 +90,7 @@ test("주문은 의도 감사를 먼저 남긴 뒤 한 번만 나가고 결과 �
   expect(intentsWhenOrdered).toBe(1);
   expect(marksWhenOrdered).toBe(1);
   await expect.poll(() => audits.of("result").length).toBe(1);
+  await expect(page.getByTestId("unresolved-order-row")).toHaveCount(0);
   expect(audits.sequence.filter((path) => path !== "ledger")).toEqual(["switch", "intent", "send-started", "result"]);
   expect(audits.of("send-started")[0]?.body).toEqual({ idempotencyKey: (audits.of("intent")[0]?.body as { order: { idempotencyKey: string } }).order.idempotencyKey });
   expect(orderGateway.seen).toEqual([]);
@@ -113,6 +114,7 @@ test("증권사가 주문 불가 종목으로 거절하면 중립 문구만 보�
   await readyWith(page, scenario, context, kiwoom);
   await cellAt(page, "buy", BASE).dblclick();
   await expect(status(page)).toContainText("이 종목은 선택한 시장에서 주문할 수 없습니다");
+  await expect(page.getByTestId("unresolved-order-row")).toHaveCount(0);
   const screen = (await page.locator("body").innerText()) + (await status(page).innerText());
   expect(screen).not.toContain("1904");
   expect(screen).not.toContain("NXT 주문 불가 종목입니다");

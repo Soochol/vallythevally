@@ -78,6 +78,26 @@ describe("탭 장부 캐시", () => {
     expect(closedResultOf("a")).toEqual({ kind: "placed", orderNo: "0000555" });
   });
 
+  test("1.5초 안에 받은 정상 접수·거절은 확정 줄을 만들지 않고 결과만 기억한다", () => {
+    store().applyLedger(snap(1, row("a"), row("b")), T0);
+    store().close("a", { result: "accepted", orderNo: "0000555" }, T0 + 40);
+    store().close("b", { result: "refused", code: "business_rejected" }, T0 + STAGE_SHOW_AFTER_MS - 1);
+    store().tick(T0 + STAGE_SHOW_AFTER_MS - 1);
+    expect(lines()).toEqual([]);
+    expect(store().closed).toEqual({});
+    expect(settledKey(store(), "a")).toBe(true);
+    expect(closedResultOf("b")).toEqual({ kind: "not_placed" });
+    store().applyLedger(snap(2), T0 + STAGE_SHOW_AFTER_MS - 1);
+    expect(store().gone).toEqual({});
+    expect(lines()).toEqual([]);
+  });
+
+  test("그려진 줄은 스냅샷에 남아 있는 채 결과를 받아도 확정 줄이 된다", () => {
+    store().applyLedger(snap(1, row("a")), T0);
+    store().close("a", { result: "accepted", orderNo: "0000555" }, T0 + STAGE_SHOW_AFTER_MS);
+    expect(store().closed["a"]?.view).toEqual({ kind: "placed", orderNo: "0000555" });
+  });
+
   test("다른 기기 주문의 사용자 확인은 확인함으로, 웹 주문의 번호 없는 확정은 주문되지 않음으로 남는다 (Q2)", () => {
     store().applyLedger(snap(1, row("app-key", "app"), row("web-key")), T0);
     store().close("app-key", { result: "resolved", by: "user" });
@@ -148,7 +168,7 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
   });
 
   test("F105 같은 결과를 다시 받아도 확정 줄의 만료와 다시 묻는 기한은 처음 확정부터 센다", () => {
-    store().applyLedger(snap(1, row("a")), T0);
+    store().applyLedger(snap(1, row("a")), T0 - STAGE_SHOW_AFTER_MS);
     const result = { result: "resolved", by: "probe" } as const;
     store().close("a", result, T0);
     vi.advanceTimersByTime(CLOSED_SHOW_MS - 5_000);
@@ -161,7 +181,7 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
   });
 
   test("F105 만료되거나 닫은 확정 줄은 같은 결과를 다시 받아도 되살아나지 않는다", () => {
-    store().applyLedger(snap(1, row("a"), row("b")), T0);
+    store().applyLedger(snap(1, row("a"), row("b")), T0 - STAGE_SHOW_AFTER_MS);
     const result = { result: "resolved", by: "probe" } as const;
     store().close("a", result, T0);
     store().close("b", result, T0);
@@ -183,7 +203,7 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
       setTimer: () => 0,
       clearTimer: () => undefined,
     });
-    store().applyLedger(snap(1, row("a")), T0);
+    store().applyLedger(snap(1, row("a")), T0 - STAGE_SHOW_AFTER_MS);
     store().close("a", result, T0);
     vi.advanceTimersByTime(CLOSED_SHOW_MS);
     await watch.refresh(["a"]);
@@ -192,7 +212,7 @@ describe("교차 실행에서 찾은 탭 장부 결함", () => {
   });
 
   test("F105 만료 뒤에 주문번호가 붙은 새 결과는 다시 보여 준다", () => {
-    store().applyLedger(snap(1, row("a")), T0);
+    store().applyLedger(snap(1, row("a")), T0 - STAGE_SHOW_AFTER_MS);
     store().close("a", { result: "resolved", by: "probe" }, T0);
     vi.advanceTimersByTime(CLOSED_SHOW_MS);
     store().close("a", { result: "resolved", orderNo: "0000906", by: "probe" }, T0 + CLOSED_SHOW_MS);

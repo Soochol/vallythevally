@@ -565,7 +565,7 @@ export class CrossRun {
       if (version !== undefined && (this.tabHeard.length === 0 || version > this.tabHeard.at(-1)!.version)) {
         this.tabHeard.push({ version, atMs: Date.now() });
       }
-      for (const key of Object.keys(state.closed)) {
+      for (const key of [...Object.keys(state.closed), ...[...this.server.rows.keys()].filter((known) => closedResultOf(known) !== undefined)]) {
         this.everClosed.add(key);
         if (!this.closedAt.has(key)) this.closedAt.set(key, Date.now());
       }
