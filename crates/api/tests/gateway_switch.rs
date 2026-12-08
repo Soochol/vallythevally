@@ -31,9 +31,9 @@ async fn error_code(response: reqwest::Response) -> (u16, String) {
 }
 
 #[test]
-fn the_gateway_switch_defaults_to_on_and_takes_only_on_or_off() {
+fn the_gateway_switch_defaults_to_off_and_takes_only_on_or_off() {
     let default = Settings::from_values(&settings_values(&[])).map_err(|error| error.to_string()).unwrap();
-    assert_eq!(default.config.gateway_tickets, GatewayTickets::On);
+    assert_eq!(default.config.gateway_tickets, GatewayTickets::Off);
     let on = Settings::from_values(&settings_values(&[("TIKK_API_GATEWAY", "on")])).map_err(|error| error.to_string()).unwrap();
     assert_eq!(on.config.gateway_tickets, GatewayTickets::On);
     let off = Settings::from_values(&settings_values(&[("TIKK_API_GATEWAY", "off")])).map_err(|error| error.to_string()).unwrap();

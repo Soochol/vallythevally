@@ -156,8 +156,8 @@ impl Settings {
             Some(_) => return Err(ConfigError("TIKK_API_ACCUMULATE는 on 또는 off여야 합니다".into())),
         };
         let gateway_tickets = match get("TIKK_API_GATEWAY").map(String::as_str) {
-            None | Some("on") => GatewayTickets::On,
-            Some("off") => GatewayTickets::Off,
+            None | Some("off") => GatewayTickets::Off,
+            Some("on") => GatewayTickets::On,
             Some(_) => return Err(ConfigError("TIKK_API_GATEWAY는 on 또는 off여야 합니다".into())),
         };
         let config = ApiConfig {

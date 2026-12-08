@@ -2621,13 +2621,13 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
     def test_app_vault_block_sets_cache_headers_before_the_desktop_matcher(self):
         block = self._vault_block()
         self.assertIn("handle_path /app/*", block)
-        self.assertIn("try_files /vault-app-direct", block)
+        self.assertNotIn("vault-app-direct", block)
         self.assertLess(block.index('header Cache-Control "private"'), block.index("handle @desktop_app"))
         self.assertLess(block.index('header Vary "User-Agent"'), block.index("handle @desktop_app"))
         self.assertIn("import vault-csp-direct-app", block)
         self.assertIn("import vault-worker-csp-app", block)
 
-    def test_app_vault_path_requires_desktop_user_agent_and_direct_mode(self):
+    def test_app_vault_path_requires_desktop_user_agent(self):
         web = Path(self.temp.name) / "web-root"
         vault = Path(self.temp.name) / "vault-etc"
         (web / "assets").mkdir(parents=True)
@@ -2636,8 +2636,6 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
         (web / "assets" / "worker.js").write_text("vault-worker", encoding="utf-8")
         (web / "vault-csp.caddy").write_text("import vault-csp-direct\n", encoding="utf-8")
         (vault / "vault-config.json").write_text('{"direct":true}', encoding="utf-8")
-        marker = web / "vault-app-direct"
-        marker.write_text("on\n", encoding="utf-8")
         port = self._start_caddy(web, vault)
 
         browser_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0"
@@ -2657,7 +2655,7 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
                 self.assertIn("User-Agent", headers.get_all("Vary"))
                 self.assertEqual(headers.get_all("Content-Security-Policy"), None if policy is None else [policy])
 
-        for path in ("/app/unknown", "/app/vault-csp.caddy", "/app/vault-app-direct"):
+        for path in ("/app/unknown", "/app/vault-csp.caddy"):
             with self.subTest(path):
                 self.assertEqual(self._vault_request(port, path, desktop_ua)[0], 404)
 
@@ -2674,12 +2672,7 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
         self.assertEqual(headers.get_all("Content-Security-Policy"), [self._snippet_csp("vault-csp-direct")])
         self.assertNotIn("127.0.0.1", headers["Content-Security-Policy"])
 
-        marker.unlink()
-        for path in app_paths:
-            with self.subTest(path=path, marker=False):
-                self.assertEqual(self._vault_request(port, path, desktop_ua)[0], 404)
-
-    def test_multiuser_install_writes_the_app_vault_marker_and_refuses_direct_off(self):
+    def test_multiuser_install_keeps_publishing_the_older_caddyfile_marker_and_refuses_direct_off(self):
         web_dir = Path(self.temp.name) / "tikk-web"
         web_dir.mkdir()
         dist = self.root / "web" / "dist"
