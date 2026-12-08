@@ -1022,7 +1022,7 @@ fn halt_error(halt: &Halt) -> SourceError {
     }
 }
 
-pub(crate) fn reason_of(category: Category) -> ApiErrorReason {
+fn reason_of(category: Category) -> ApiErrorReason {
     match category {
         Category::RateLimited => ApiErrorReason::RateLimited,
         Category::TokenInvalid => ApiErrorReason::TokenInvalid,
