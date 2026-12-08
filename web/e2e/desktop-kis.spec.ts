@@ -5,10 +5,11 @@ import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMet
 import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
 import { SyntheticKisBridge } from "./fixtures/kis-bridge";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
-import { mountVault, vault } from "./fixtures/vault-engine";
+import { mountVault, vault, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test as base, type Scenario } from "./harness";
 import { BASE, cellAt, openOrderWindow, pinQuote, SETTINGS, status, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
+import { turnOrdersOn } from "./order-switch";
 
 const KIS_ACCOUNT = "50112233-01";
 const KIS_KEY = {
@@ -103,11 +104,7 @@ async function enableOrders(page: Page, tail: string): Promise<void> {
   const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
   await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
   if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  const panel = page.getByTestId("gateway-orders");
-  await expect(panel).toContainText(`****-**${tail}`);
-  await panel.getByRole("textbox").fill(tail);
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
+  await turnOrdersOn(page, tail);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 }
@@ -154,11 +151,11 @@ test("앱 안에서는 한투 키만 있어도 잠금 띠와 웹 안내창 없�
   await expect.poll(() => kisBridge.sockets.some((sock) => sock.received.length > 0)).toBe(true);
   await expect(page.getByRole("alertdialog", { name: SUNSET_TITLE })).toHaveCount(0);
 
-  await enableOrders(page, KIS_ACCOUNT.slice(-2));
+  await enableOrders(page, userTail(KIS_ACCOUNT));
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
   await expect(page.getByTestId("order-lock-band")).toHaveCount(0);
-  await expect(win(page)).toContainText("****-**01");
+  await expect(win(page)).toContainText(`****-**${userTail(KIS_ACCOUNT)}`);
   await expect(win(page)).toHaveAttribute("data-writable", "");
 
   await expect

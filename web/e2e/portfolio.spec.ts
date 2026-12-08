@@ -6,6 +6,7 @@ import { ACCOUNT, KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, type Scenario } from "./harness";
 import { openOrderWindow, pinQuote, SETTINGS, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
+import { orderDialog, orderSwitch, submitOrderTail } from "./order-switch";
 
 const ACCOUNT_TWO = "5000000207";
 const KIS_ACCOUNT = "12345678-01";
@@ -197,12 +198,11 @@ async function enableOrders(page: Page): Promise<void> {
   const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
   await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
   if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  const panel = page.getByTestId("gateway-orders");
-  await expect(panel.locator("li").first()).toBeVisible();
-  const tail = /\*\*\*\*-\*\*(\d\d)/.exec(await panel.locator("li").first().innerText())![1]!;
-  await panel.getByRole("textbox").fill(tail);
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
+  await orderSwitch(page).click();
+  await expect(orderDialog(page)).toBeVisible();
+  const tail = /\*\*\*\*-\*\*(\d\d)/.exec(await orderDialog(page).innerText())![1]!;
+  await submitOrderTail(page, tail);
+  await expect(orderSwitch(page)).toBeChecked();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 }

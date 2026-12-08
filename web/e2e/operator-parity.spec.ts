@@ -27,7 +27,7 @@ import {
 } from "./fixtures/operator/parity";
 import { Scenario } from "./fixtures/scenario";
 import { highResult, readyStatus, screenerScenario } from "./fixtures/screener";
-import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
+import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, chartOf, expect, pollSaved, test } from "./harness";
 import { BASE, cellAt, openOrderWindow, status as orderStatus, win as orderWin } from "./order-window";
 import { openScreener, rows as screenerRows, runButton } from "./screener-page";
@@ -434,7 +434,7 @@ directTest.describe("주문 길", () => {
     await storeVaultKey(page, KEY_ONE);
     await page.reload();
     await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-    await enableDirectOrders(page, ACCOUNT.slice(-2));
+    await enableDirectOrders(page, userTail(ACCOUNT));
     await activateWindow(page, "호가주문");
     await expect(orderWin(page)).toBeVisible();
 
@@ -445,7 +445,7 @@ directTest.describe("주문 길", () => {
     expect(scenario.requests.filter((request) => new URL(request.url()).pathname.startsWith("/api/trading/"))).toEqual([]);
     expect(orderGateway.seen).toEqual([]);
     expect(gateway.gatewayRequests).toEqual([]);
-    await expect(orderWin(page).getByTestId("account-label")).toHaveText(`키움 ****-**${ACCOUNT.slice(-2)}`);
+    await expect(orderWin(page).getByTestId("account-label")).toHaveText(`키움 ****-**${userTail(ACCOUNT)}`);
     await assertNoForbiddenCopy(page, undefined, { excludeSelectors: ['[data-testid="account-label"]'] });
   });
 });

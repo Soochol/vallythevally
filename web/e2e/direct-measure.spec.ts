@@ -12,10 +12,11 @@ import {
 } from "../src/feed/direct/measureStats";
 import { ACK_OK, bookFrame, type SyntheticKiwoom, type SyntheticSocket } from "./fixtures/kiwoom-direct/synthetic";
 import { CODE, hubStreams, kstMs, marketLayout, postToEngine, registeredSymbols, showDirectMeta, storeVaultKey, test, timedTrade } from "./fixtures/direct-app";
-import { ACCOUNT, KEY_ONE, KEY_TWO, ownerOf } from "./fixtures/vault-engine";
+import { ACCOUNT, KEY_ONE, KEY_TWO, ownerOf, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
 import { BASE, openOrderWindow, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
+import { turnOrdersOn } from "./order-switch";
 
 const IDLE_COUNT = Number(process.env.VALLY_MEASURE_IDLE_COUNT ?? 100);
 const EVEN_COUNT = Number(process.env.VALLY_MEASURE_EVEN_COUNT ?? 100);
@@ -364,11 +365,7 @@ test("주문 200건 이상 분해 측정: 감사·보냄 시작 표시 왕복과
   const tab = dialog.getByRole("tab", { name: /^증권사 · 계좌/ });
   await expect(tab.or(page.getByTestId("key-connect")).first()).toBeVisible();
   if ((await tab.count()) > 0 && (await tab.getAttribute("aria-selected")) !== "true") await tab.click();
-  const panel = page.getByTestId("gateway-orders");
-  await expect(panel).toContainText(`****-**${ACCOUNT.slice(-2)}`);
-  await panel.getByRole("textbox").fill(ACCOUNT.slice(-2));
-  await panel.getByRole("button", { name: "주문 켜기" }).click();
-  await expect(panel.getByTestId("gateway-orders-state")).toContainText("주문 사용 켜짐");
+  await turnOrdersOn(page, userTail(ACCOUNT));
   await page.keyboard.press("Escape");
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
