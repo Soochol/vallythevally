@@ -2543,7 +2543,7 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
         start = text.index("\nvault.tikk.trading {")
         return text[start:text.index("\n}\n", start)]
 
-    def _app_vault_response(self, path, user_agent, direct_enabled):
+    def _app_vault_response(self, path, user_agent):
         block = self._vault_block()
         match = re.search(r"header_regexp User-Agent (\S+)", block)
         self.assertIsNotNone(match)
@@ -2557,7 +2557,7 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
             shared_headers["Cache-Control"] = "private"
         if 'header Vary "User-Agent"' in app_block[:desktop_idx]:
             shared_headers["Vary"] = "User-Agent"
-        if not (direct_enabled and ua_pattern.search(user_agent)):
+        if not ua_pattern.search(user_agent):
             return 404, shared_headers
         stripped = path[len("/app"):]
         if stripped == "/vault.html":
@@ -2568,10 +2568,10 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
             return 200, shared_headers
         return 404, shared_headers
 
-    def test_app_vault_path_requires_desktop_user_agent_and_direct_mode(self):
+    def test_app_vault_path_requires_desktop_user_agent(self):
         block = self._vault_block()
         self.assertIn("handle_path /app/*", block)
-        self.assertIn("try_files /vault-app-direct", block)
+        self.assertNotIn("vault-app-direct", block)
         self.assertIn('header Cache-Control "private"', block)
         self.assertIn('header Vary "User-Agent"', block)
         self.assertLess(block.index('header Cache-Control "private"'), block.index("handle @desktop_app"))
@@ -2582,25 +2582,25 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
         browser_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0"
         desktop_ua = f"{browser_ua} TikkDesktop/0.1.0"
 
-        browser_status, browser_headers = self._app_vault_response("/app/vault.html", browser_ua, True)
+        browser_status, browser_headers = self._app_vault_response("/app/vault.html", browser_ua)
         self.assertEqual(browser_status, 404)
         self.assertEqual(browser_headers.get("Cache-Control"), "private")
         self.assertEqual(browser_headers.get("Vary"), "User-Agent")
-        self.assertEqual(self._app_vault_response("/app/vault.html", "", True)[0], 404)
-        self.assertEqual(self._app_vault_response("/app/vault.html", desktop_ua, False)[0], 404)
-        status, headers = self._app_vault_response("/app/vault.html", desktop_ua, True)
+        self.assertEqual(self._app_vault_response("/app/vault.html", "")[0], 404)
+        status, headers = self._app_vault_response("/app/vault.html", desktop_ua)
         self.assertEqual(status, 200)
         self.assertEqual(headers["Cache-Control"], "private")
         self.assertEqual(headers["csp_snippet"], "vault-csp-direct-app")
 
-        worker_status, worker_headers = self._app_vault_response("/app/assets/worker.js", desktop_ua, True)
+        worker_status, worker_headers = self._app_vault_response("/app/assets/worker.js", desktop_ua)
         self.assertEqual(worker_status, 200)
         self.assertEqual(worker_headers["Cache-Control"], "private")
         self.assertEqual(worker_headers["csp_snippet"], "vault-worker-csp-app")
-        self.assertEqual(self._app_vault_response("/app/vault-config.json", desktop_ua, True)[0], 200)
-        self.assertEqual(self._app_vault_response("/app/unknown", desktop_ua, True)[0], 404)
+        self.assertEqual(self._app_vault_response("/app/vault-config.json", desktop_ua)[0], 200)
+        self.assertEqual(self._app_vault_response("/app/unknown", desktop_ua)[0], 404)
 
-    def test_multiuser_install_enables_app_vault_marker_only_when_direct_is_on(self):
+
+    def test_multiuser_install_keeps_publishing_the_marker_an_older_server_caddyfile_reads(self):
         web_dir = Path(self.temp.name) / "tikk-web"
         web_dir.mkdir()
         dist = self.root / "web" / "dist"

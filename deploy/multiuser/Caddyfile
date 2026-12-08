@@ -63,10 +63,6 @@ vault.tikk.trading {
 		header Vary "User-Agent"
 		@desktop_app {
 			header_regexp User-Agent (^|\s)TikkDesktop/[0-9A-Za-z._-]+(\s|$)
-			file {
-				root /opt/tikk/web
-				try_files /vault-app-direct
-			}
 		}
 		handle @desktop_app {
 			handle /vault-config.json {
