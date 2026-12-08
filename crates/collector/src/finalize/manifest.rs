@@ -10,8 +10,7 @@ use server::collected_store::manifest::{DayManifest, Difference, MANIFEST_FILE_N
 use super::check::VERIFY_FILE_NAME;
 use super::complete::read_verified_complete_json;
 use super::store_dir;
-use crate::fs_util::write_atomically_in_existing_folder;
-use crate::warm::hold_day_placement;
+use crate::fs_util::{hold_day_placement, write_atomically_in_existing_folder};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ManifestOutcome {

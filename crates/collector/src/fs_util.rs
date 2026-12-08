@@ -7,6 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tempfile::NamedTempFile;
 
 const LOCK_FILE: &str = ".lock";
+const PLACEMENT_LOCK_FOLDER: &str = "placement";
 
 pub struct ArchiveLock {
     _file: File,
@@ -20,6 +21,14 @@ impl ArchiveLock {
         rustix::fs::flock(&file, rustix::fs::FlockOperation::LockExclusive).map_err(io::Error::from)?;
         Ok(Self { _file: file })
     }
+}
+
+pub fn day_placement_lock_folder(data_dir: &Path) -> PathBuf {
+    data_dir.join("store").join(PLACEMENT_LOCK_FOLDER)
+}
+
+pub fn hold_day_placement(data_dir: &Path) -> io::Result<ArchiveLock> {
+    ArchiveLock::acquire(&day_placement_lock_folder(data_dir))
 }
 
 pub fn sync_dir(dir: &Path) -> io::Result<()> {

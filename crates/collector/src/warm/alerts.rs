@@ -42,6 +42,24 @@ impl FailureKind {
 }
 
 pub(super) fn settle(receipts: &Path, sender: Option<&Path>, failing: &BTreeSet<FailureKey>, resolved: impl Fn(u32) -> bool) -> io::Result<()> {
+    update_alerted(receipts, |alerted| {
+        alerted.retain(|key| failing.contains(key) || key.date.is_some_and(|date| !resolved(date)));
+        let fresh: Vec<FailureKey> = failing.difference(alerted).copied().collect();
+        match sender {
+            Some(sender) if !fresh.is_empty() => send(sender, &message(&fresh)).map(|()| alerted.extend(fresh)),
+            _ => Ok(()),
+        }
+    })
+}
+
+pub(super) fn forget_undated(receipts: &Path) -> io::Result<()> {
+    update_alerted(receipts, |alerted| {
+        alerted.retain(|key| key.date.is_some());
+        Ok(())
+    })
+}
+
+fn update_alerted(receipts: &Path, change: impl FnOnce(&mut BTreeSet<FailureKey>) -> io::Result<()>) -> io::Result<()> {
     let _lock = ArchiveLock::acquire(receipts)?;
     let path: PathBuf = receipts.join(ALERTED_FILE_NAME);
     let before: BTreeSet<FailureKey> = match fs::read(&path) {
@@ -50,16 +68,11 @@ pub(super) fn settle(receipts: &Path, sender: Option<&Path>, failing: &BTreeSet<
         Err(error) => return Err(error),
     };
     let mut alerted = before.clone();
-    alerted.retain(|key| failing.contains(key) || key.date.is_some_and(|date| !resolved(date)));
-    let fresh: Vec<FailureKey> = failing.difference(&alerted).copied().collect();
-    let delivery = match sender {
-        Some(sender) if !fresh.is_empty() => send(sender, &message(&fresh)).map(|()| alerted.extend(fresh)),
-        _ => Ok(()),
-    };
+    let outcome = change(&mut alerted);
     if alerted != before {
         write_atomically(&path, &serde_json::to_vec(&alerted).map_err(io::Error::other)?)?;
     }
-    delivery
+    outcome
 }
 
 fn send(sender: &Path, message: &str) -> io::Result<()> {

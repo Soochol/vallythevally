@@ -10,7 +10,7 @@ pub const WARM_ROOT_MARK_FILE_NAME: &str = ".vally-warm-root";
 pub const WARM_POINTER_FILE_NAME: &str = "warm.json";
 const WARM_POINTER_FORMAT_VERSION: u32 = 1;
 const STORE_FOLDER: &str = "store";
-const SEAL_FILE_NAME: &str = "complete.json";
+pub const SEAL_FILE_NAME: &str = "complete.json";
 
 #[derive(Serialize, Deserialize)]
 struct WarmPointer {

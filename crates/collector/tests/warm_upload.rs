@@ -576,6 +576,19 @@ async fn a_setup_failure_is_reported_again_after_a_run_without_a_config() {
 }
 
 #[tokio::test]
+async fn a_run_without_a_config_does_not_forget_which_days_were_reported() {
+    let site = Site::with_days(&[NEW]);
+    let r2 = FakeR2::start().await;
+    let config = r2.config(site.config.path(), "sealed");
+    let alerts = Alerts::at(&site.config.path().join("alert"));
+    damage(&site, NEW);
+
+    assert_eq!(alerts.run(&site, &config).await.len(), 1);
+    assert_eq!(alerts.run(&site, &site.config.path().join("absent")).await, Vec::<String>::new());
+    assert_eq!(alerts.run(&site, &config).await, Vec::<String>::new());
+}
+
+#[tokio::test]
 async fn an_unsafe_config_is_refused_before_any_request_and_without_echoing_values() {
     let site = Site::with_days(&[NEW]);
     let r2 = FakeR2::start().await;

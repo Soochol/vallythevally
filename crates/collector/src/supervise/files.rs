@@ -4,11 +4,10 @@ use std::path::Path;
 use serde::Deserialize;
 
 use super::wire::{CoverageDay, CoverageState, DayBytes, DiskUsage, Filesystem};
-use crate::finalize::{COMPLETE_FORMAT_VERSION, REPLACED_SUFFIX, VERIFY_FILE_NAME, store_dir, temporary_store_dir};
+use crate::finalize::{COMPLETE_FILE_NAME, COMPLETE_FORMAT_VERSION, REPLACED_SUFFIX, VERIFY_FILE_NAME, store_dir, temporary_store_dir};
 use crate::raw_write::raw_day_dir;
 
 pub const LISTED_DAYS: usize = 60;
-const COMPLETE_FILE: &str = "complete.json";
 
 #[derive(Deserialize)]
 struct CompleteFile {
@@ -83,7 +82,7 @@ fn coverage_of(data_dir: &Path, date: u32) -> CoverageDay {
     if !folder.is_dir() {
         return day_in(date, only_temporary_state(data_dir, date));
     }
-    let complete = folder.join(COMPLETE_FILE);
+    let complete = folder.join(COMPLETE_FILE_NAME);
     if fs::symlink_metadata(&complete).is_ok_and(|metadata| !metadata.is_file()) {
         return day_in(date, CoverageState::Unreadable);
     }
@@ -109,7 +108,7 @@ fn observe_day(data_dir: &Path, date: u32) -> (CoverageDay, bool) {
         return (day, true);
     }
     let sealed_meanwhile = matches!(day.state, CoverageState::Incomplete | CoverageState::InProgress | CoverageState::VerifyFailed)
-        && store_dir(data_dir, date).join(COMPLETE_FILE).is_file();
+        && store_dir(data_dir, date).join(COMPLETE_FILE_NAME).is_file();
     if sealed_meanwhile {
         return (coverage_of(data_dir, date), false);
     }

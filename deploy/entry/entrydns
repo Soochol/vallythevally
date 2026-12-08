@@ -21,7 +21,7 @@ TUNNEL_TARGET = re.compile(r"[0-9a-f-]{36}\.cfargotunnel\.com")
 DIRECT_TTL = 60
 PROXIED_TTL = 1
 TIMEOUT = 10
-ALERT_TIMEOUT = 20
+ALERT_TIMEOUT = 75
 USER_AGENT = "entry-dns/1"
 USAGE = "사용법: entrydns ddns | status[:이름] | on[:이름] | off[:이름]"
 

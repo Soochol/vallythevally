@@ -110,6 +110,7 @@ def local_copy_of(caddyfile):
 class DefaultImageTest(unittest.TestCase):
     def test_the_server_runs_the_image_these_tests_run(self):
         self.assertIn(f'image="${{TIKK_CADDY_IMAGE:-{IMAGE}}}"', (REPO / "deploy" / "entry" / "caddyctl").read_text().splitlines())
+        self.assertIn(f'CADDY_IMAGE = "{IMAGE}"', (REPO / "scripts" / "deploy_tests" / "operator_retire.py").read_text().splitlines())
 
 
 @unittest.skipUnless(image_available(), f"docker 이미지 {IMAGE}가 없습니다")

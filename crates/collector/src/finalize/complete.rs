@@ -16,7 +16,7 @@ use crate::keys::KeyRole;
 use crate::plan::{PlanFile, plan_path, read_plan};
 use crate::protocol::RealType;
 
-pub const COMPLETE_FILE_NAME: &str = "complete.json";
+pub const COMPLETE_FILE_NAME: &str = server::collected_store::warm::SEAL_FILE_NAME;
 pub const COMPLETE_FORMAT_VERSION: u32 = 1;
 pub const REPLACED_SUFFIX: &str = ".old-";
 const DATE_FOLDER_LEN: usize = 8;
