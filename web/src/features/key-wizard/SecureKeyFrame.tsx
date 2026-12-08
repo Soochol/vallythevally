@@ -5,7 +5,7 @@ export function SecureKeyFrame({ origin, place, visible, below, children }: { or
   return (
     <div className={visible ? `flex flex-col gap-2 rounded-m border border-dashed border-warning bg-bg p-3 ${below ? "order-last" : ""}` : "hidden"}>
       <div className="flex flex-wrap items-start gap-x-3">
-        <strong className="flex flex-1 items-center gap-1.5 text-s font-semibold text-text phone:min-h-11">
+        <strong className="flex flex-1 items-center gap-1 text-s font-semibold text-text phone:min-h-11">
           <Icon size={16} aria-hidden="true">
             <rect x="5" y="11" width="14" height="9" rx="1" />
             <path d="M8 11V8a4 4 0 0 1 8 0v3" />

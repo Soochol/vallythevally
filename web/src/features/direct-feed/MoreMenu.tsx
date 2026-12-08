@@ -17,7 +17,7 @@ export interface MoreAction {
   onSelect(): void;
 }
 
-const MENU_TEXT_INSET = "pl-[calc(var(--ctrl-pad-x)+var(--size-16)+var(--ctrl-gap))] pr-[var(--ctrl-pad-x)]";
+const MENU_TEXT_INSET = "pl-[calc(var(--ctrl-pad-x)+var(--s4)+var(--ctrl-gap))] pr-[var(--ctrl-pad-x)]";
 
 export function MoreMenu({ label, switches = [], switchesFirst = false, actions }: { label: string; switches?: readonly MoreSwitch[]; switchesFirst?: boolean; actions: readonly MoreAction[] }) {
   const [open, setOpen] = useState(false);

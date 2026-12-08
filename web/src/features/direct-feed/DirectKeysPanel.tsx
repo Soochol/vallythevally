@@ -107,7 +107,7 @@ export function DirectKeysPanel({ vault }: { vault: VaultLocation }) {
               <AccountRow key={row.keyId ?? row.rowId} row={row} open={setRequest} />
             ))}
           </ul>
-          <button type="button" className="btn-ghost mt-1 flex min-h-11 items-center gap-1.5 self-start" onClick={() => setRequest({ kind: "add" })}>
+          <button type="button" className="btn-ghost mt-1 flex min-h-11 items-center gap-1 self-start" onClick={() => setRequest({ kind: "add" })}>
             <PlusIcon />
             {CONNECT_ACCOUNT_ACTION}
           </button>
