@@ -10,6 +10,7 @@ import { Field } from "../ui/Field";
 import { SortHeader } from "./SortHeader";
 import { formatPercent, formatRealChange, maAlignedCount, type RankedHolding } from "./etfModel";
 import { type SortState, sortRows } from "./tableSort";
+import { TableHead } from "../ui/ColHead";
 
 const MA_PERIODS = [20, 60, 120] as const;
 const STATE_LABEL: Record<EtfMaState, string> = { above: "상회", equal: "일치", below: "하회" };
@@ -139,9 +140,9 @@ export function HoldingsTable({
       </div>
       {desktop ? (
         <table className="etf-table" aria-label="구성 종목 표">
-          <thead>
+          <TableHead data-surface="page">
             <tr>
-              <th scope="col" className="etf-num">순위</th>
+              <th scope="col" className="etf-num">#</th>
               {onSort ? (
                 <SortHeader columnKey="name" label="종목" sort={sort} onSort={onSort} />
               ) : (
@@ -170,7 +171,7 @@ export function HoldingsTable({
               )}
               {onReverseStock && <th scope="col" className="etf-num">동작</th>}
             </tr>
-          </thead>
+          </TableHead>
           <tbody>
             {shown.length === 0 ? (
               <tr className="etf-empty-row">

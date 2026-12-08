@@ -13,6 +13,7 @@ import {
   type OverlapPolicy,
   type SupportedDocumentKind,
 } from "./types";
+import { TableHead } from "../ui/ColHead";
 
 const POLICY_OPTIONS: readonly SegmentedOption<OverlapPolicy>[] = [
   { value: "skip", label: "건너뛰기" },
@@ -237,14 +238,14 @@ export function SetupBundleSection() {
             <strong className="text-m font-semibold text-text">가져오기 결과 · {phase.fileName}</strong>
             {phase.result.outcomes.length > 0 && (
               <table className="w-full text-left text-s font-num">
-                <thead>
-                  <tr className="border-b border-line text-text-2">
-                    <th className="py-1.5 pr-3 font-medium">종류</th>
-                    <th className="py-1.5 pr-3 font-medium text-right">쓴 수</th>
-                    <th className="py-1.5 pr-3 font-medium text-right">건너뛴 수</th>
-                    <th className="py-1.5 font-medium text-right">실패 수</th>
+                <TableHead data-surface="page">
+                  <tr>
+                    <th className="pr-3">종류</th>
+                    <th className="pr-3 text-right">쓴 수</th>
+                    <th className="pr-3 text-right">건너뛴 수</th>
+                    <th className="text-right">실패 수</th>
                   </tr>
-                </thead>
+                </TableHead>
                 <tbody className="divide-y divide-line">
                   {phase.result.outcomes.map((row) => (
                     <tr key={row.documentKind} data-result-kind={row.documentKind}>

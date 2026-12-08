@@ -20,6 +20,7 @@ import { CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge, PartVi
 import { formatViTime, MARKET_LABEL, viKindLabel } from "./derivedFormat";
 import { formatCount, formatEok, signedEok, signedRate, toneOf } from "./marketFormat";
 import type { StockTab } from "./marketUrlState";
+import { TableHead } from "../ui/ColHead";
 
 export type { StockTab };
 
@@ -73,7 +74,7 @@ function PhoneSymbolCell({ name, sub }: { name: string; sub: string }) {
 
 function RankingTable({ query, tab, desktop }: { query: UseQueryResult<RankingPage>; tab: "value" | "gainers" | "losers"; desktop: boolean }) {
   const head: readonly (readonly [string, Align])[] = desktop
-    ? [["순위", "num"], ["종목", "text"], ["현재가", "num"], ["등락률", "num"], [tab === "value" ? "거래대금" : "거래량", "num"]]
+    ? [["#", "num"], ["종목", "text"], ["현재가", "num"], ["등락률", "num"], [tab === "value" ? "거래대금" : "거래량", "num"]]
     : [["종목", "text"], ["현재가", "num"], ["등락률", "num"]];
   return (
     <Loaded query={query} label="종목 순위" skeleton={STOCK_SKELETON}>
@@ -127,9 +128,9 @@ function StockTable<T>({ kind, head, rows, emptyMessage = "순위가 비어 있�
   return (
     <div className="mk-table-wrap">
       <table className="mk-table" data-kind={kind}>
-        <thead>
+        <TableHead data-surface="page">
           <tr>{head.map(([label, align]) => <th key={label} className={align === "num" ? "mk-num" : undefined}>{label}</th>)}</tr>
-        </thead>
+        </TableHead>
         <tbody>{children(shown)}</tbody>
       </table>
       {rows.length > VISIBLE_ROWS && (

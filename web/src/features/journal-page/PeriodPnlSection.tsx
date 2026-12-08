@@ -24,6 +24,7 @@ import type {
   PeriodSortKey,
   PeriodTableRow,
 } from "./journalTypes";
+import { type HeadSort, SortHead, TableHead } from "../ui/ColHead";
 
 interface SparklineProps {
   readonly values: readonly number[];
@@ -232,11 +233,8 @@ export function PeriodPnlSection({
     }
   };
 
-  const sortArrow = (key: PeriodSortKey) =>
-    periodSortKey === key ? (periodSortDir < 0 ? " ↓" : " ↑") : "";
-
-  const ariaSortOf = (key: PeriodSortKey): "ascending" | "descending" | "none" =>
-    periodSortKey !== key ? "none" : periodSortDir < 0 ? "descending" : "ascending";
+  const directionOf = (key: PeriodSortKey): HeadSort | null =>
+    periodSortKey !== key ? null : periodSortDir < 0 ? "descending" : "ascending";
 
   const renderMetricCell = (
     colKey: Exclude<PeriodSortKey, "time">,
@@ -459,33 +457,29 @@ export function PeriodPnlSection({
             <>
               <div className="jrn-psec-tbl">
                 <table>
-                  <thead>
+                  <TableHead data-surface="page">
                     <tr>
-                      <th aria-sort={ariaSortOf("time")}>
-                        <button
-                          type="button"
-                          className="jrn-psec-sort-btn jrn-psec-sort-left"
-                          data-testid="period-pnl-sort-time"
-                          onClick={() => togglePeriodSort("time")}
-                        >
-                          {`${GRAIN_TIME_HEAD[effectiveGrain]}${sortArrow("time")}`}
-                        </button>
-                      </th>
+                      <SortHead
+                        direction={directionOf("time")}
+                        onSort={() => togglePeriodSort("time")}
+                        buttonProps={{ className: "jrn-psec-sort-btn", "data-testid": "period-pnl-sort-time" }}
+                      >
+                        {GRAIN_TIME_HEAD[effectiveGrain]}
+                      </SortHead>
                       {visibleCols.map((col) => (
-                        <th key={col.key} aria-sort={ariaSortOf(col.key)}>
-                          <button
-                            type="button"
-                            className="jrn-psec-sort-btn"
-                            data-testid={`period-pnl-sort-${col.key}`}
-                            onClick={() => togglePeriodSort(col.key)}
-                          >
-                            {`${col.label}${sortArrow(col.key)}`}
-                          </button>
-                        </th>
+                        <SortHead
+                          key={col.key}
+                          align="end"
+                          direction={directionOf(col.key)}
+                          onSort={() => togglePeriodSort(col.key)}
+                          buttonProps={{ className: "jrn-psec-sort-btn", "data-testid": `period-pnl-sort-${col.key}` }}
+                        >
+                          {col.label}
+                        </SortHead>
                       ))}
                       <th />
                     </tr>
-                  </thead>
+                  </TableHead>
                   <tbody>
                     {rows.map((row) => (
                       <tr
