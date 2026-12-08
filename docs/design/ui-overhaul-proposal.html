@@ -637,7 +637,79 @@ stop_loss(8)</pre></div>
   --track-after settings:1=parts:2 \
   --track-after phone:1=base:3 \
   --track-after phone:1=parts:2</pre>
-<h3>회귀 확인</h3>
+<h4>1차(확정) 선언</h4><pre>python3 /home/dev/.gemini/antigravity-cli/skills/bolt/bolt.py plan --task ui-overhaul-plan --series-total 10 \
+  --track base:3 \
+  --track shell:2 \
+  --track frame:2 \
+  --track parts:3 \
+  --track-touch 'base=web/src/styles/tokens.css' \
+  --track-touch 'base=web/src/styles/themes.css' \
+  --track-touch 'base=web/src/styles/index.css' \
+  --track-touch 'base=web/src/styles/motion.css' \
+  --track-touch 'base=web/src/styles/*.ts' \
+  --track-touch 'base=web/src/persist/**' \
+  --track-touch 'base=docs/design-system.md' \
+  --track-touch 'base=web/e2e/design-*.spec.ts' \
+  --track-touch 'base=web/e2e/theme*.spec.ts' \
+  --track-touch 'base=web/e2e/rules-baseline.json' \
+  --track-touch 'base=web/e2e/control-density.spec.ts' \
+  --track-touch 'base=web/e2e/window-density.spec.ts' \
+  --track-touch 'base=web/e2e/density-*.spec.ts' \
+  --track-touch 'base=web/e2e/ui-audit*.ts' \
+  --track-touch 'shell=web/src/styles/shell.css' \
+  --track-touch 'shell=web/src/features/topbar/**' \
+  --track-touch 'shell=web/src/features/status/**' \
+  --track-touch 'shell=web/src/features/page-rail/**' \
+  --track-touch 'shell=web/src/features/shell/**' \
+  --track-touch 'shell=web/src/features/account-menu/**' \
+  --track-touch 'shell=web/src/features/venue/**' \
+  --track-touch 'shell=web/src/features/session-moments/**' \
+  --track-touch 'shell=web/src/shell/**' \
+  --track-touch 'shell=web/e2e/topbar*.spec.ts' \
+  --track-touch 'shell=web/e2e/shell*.spec.ts' \
+  --track-touch 'shell=web/e2e/page-rail.spec.ts' \
+  --track-touch 'shell=web/e2e/account-menu.spec.ts' \
+  --track-touch 'shell=web/e2e/account-band.spec.ts' \
+  --track-touch 'shell=web/e2e/float-shell.spec.ts' \
+  --track-touch 'shell=web/e2e/session-*.spec.ts' \
+  --track-touch 'frame=web/src/styles/workspace.css' \
+  --track-touch 'frame=web/src/features/workspace/**' \
+  --track-touch 'frame=web/src/features/layouts/**' \
+  --track-touch 'frame=web/src/features/grid/**' \
+  --track-touch 'frame=web/src/features/surface/**' \
+  --track-touch 'frame=web/src/layout/**' \
+  --track-touch 'frame=web/e2e/win-add-palette.spec.ts' \
+  --track-touch 'frame=web/e2e/win-arrangement-undo.spec.ts' \
+  --track-touch 'frame=web/e2e/win-canvas.spec.ts' \
+  --track-touch 'frame=web/e2e/win-kinds.spec.ts' \
+  --track-touch 'frame=web/e2e/win-layouts.spec.ts' \
+  --track-touch 'frame=web/e2e/win-link.spec.ts' \
+  --track-touch 'frame=web/e2e/win-manage.spec.ts' \
+  --track-touch 'frame=web/e2e/win-multi.spec.ts' \
+  --track-touch 'frame=web/e2e/win-shell.spec.ts' \
+  --track-touch 'frame=web/e2e/win-journey.spec.ts' \
+  --track-touch 'frame=web/e2e/window-steps.spec.ts' \
+  --track-touch 'frame=web/e2e/workspace*.spec.ts' \
+  --track-touch 'parts=web/src/styles/components.css' \
+  --track-touch 'parts=web/src/styles/ui.css' \
+  --track-touch 'parts=web/src/features/ui/**' \
+  --track-touch 'parts=web/src/features/menu/**' \
+  --track-touch 'parts=web/src/features/overlay/**' \
+  --track-touch 'parts=web/src/features/dialog/**' \
+  --track-touch 'parts=web/src/features/toast/**' \
+  --track-touch 'parts=web/src/features/data-age/**' \
+  --track-touch 'parts=web/src/features/screen-dialog/**' \
+  --track-touch 'parts=web/e2e/feedback-copy.spec.ts' \
+  --track-touch 'parts=web/e2e/feedback-state.spec.ts' \
+  --track-touch 'parts=web/e2e/feedback-toast.spec.ts' \
+  --track-touch 'parts=web/e2e/feedback-tooltip.spec.ts' \
+  --track-touch 'parts=web/e2e/tooltip.spec.ts' \
+  --track-touch 'parts=web/e2e/float-menus.spec.ts' \
+  --track-touch 'parts=web/e2e/shared-overlays.spec.ts' \
+  --track-touch 'parts=web/e2e/tab-focus*.spec.ts' \
+  --track-after 'shell:1=base:3' \
+  --track-after 'frame:1=base:3' \
+  --track-after 'parts:1=base:3'</pre><h3>회귀 확인</h3>
 <div class="tw"><table>
 <tr><th>무엇을</th><th>어떻게</th><th>언제</th></tr>
 <tr><td class="k">수치 감사</td><td>이번 조사에 쓴 집계를 시험으로 굳힙니다: 기본 화면 테두리 변 수, 조작부 높이 가짓수, 등락색 글자 비율, 굵기 600 비율의 상한. base 1에서 지금 값으로 기준을 잡고 트랙이 끝날 때마다 상한을 낮춥니다.</td><td>모든 PR</td></tr>
@@ -666,7 +738,7 @@ stop_loss(8)</pre></div>
 </table></div>
 <p class="sub">확인은 지금 있는 프레임·렌더 측정 도구로 base 2, frame 1, market 1 앞뒤에 합니다(한 벌씩, 지연 주입 방식).</p>
 
-<h2 id="s7">7 결정할 것과 권장안</h2>
+<h2 id="s7">7 결정할 것과 권장안</h2><p class="note"><b>결정(2026-12-09):</b> 질문 1~7 모두 권장안 A로 확정했습니다. 1차는 base·shell·frame·parts 네 트랙 10개 PR이고, 배포해 화면을 본 뒤 나머지 7트랙을 이어 갑니다. 봉 주기·거래소 이동은 이 계획 뒤 별도 작업입니다.</p>
 <div class="q"><h4>질문 1 · 스타일을 하나로 합칠까요</h4><p>지금은 ‘잉크 원장’과 ‘소프트 카드’ 두 스타일에 다크·화이트가 곱해져 테마가 4개입니다. 모든 화면을 네 번 맞춰야 하고, 어느 쪽도 완전히 정돈되지 않았습니다.</p><p><span class="tag">A 하나로 합침(다크·화이트 2개)</span> <span class="tag">B 두 스타일 유지하고 둘 다 새 척도로</span></p><p class="rec">권장: A 하나로 합침 — 설정의 스타일 고르기가 사라지고, 소프트 카드를 쓰던 브라우저는 새 스타일로 넘어갑니다. 맞출 화면이 절반이 됩니다.</p></div><div class="q"><h4>질문 2 · 모서리를 얼마나 둥글게 할까요</h4><p>잉크 원장은 2px(각짐), 소프트 카드는 8~16px(둥긂)입니다.</p><p><span class="tag">A 4·6·8px(조작부·뜨는 면·창)</span> <span class="tag">B 지금처럼 2px 각짐</span> <span class="tag">C 8·12·16px 둥긂</span></p><p class="rec">권장: A 4·6·8px — 면으로 나눈 창이 또렷하면서 고밀도 화면에서 자리를 잃지 않습니다.</p></div><div class="q"><h4>질문 3 · 호가·체결 숫자의 색을 줄일까요</h4><p>지금은 가격·잔량·체결량·등락이 거의 다 빨강·파랑에 굵은 글씨입니다(글자의 35%).</p><p><span class="tag">A 호가 가격과 체결량만 색, 나머지는 중립색</span> <span class="tag">B 지금처럼 모두 색</span></p><p class="rec">권장: A — 호가창 가격의 전일 대비 색(관례)과 체결 방향 색은 남기고 잔량·체결가는 중립색으로. 큰 체결과 현재가가 눈에 띕니다.</p></div><div class="q"><h4>질문 4 · 창 머리의 고정·넓히기·닫기 아이콘을 평소에 숨길까요</h4><p>창마다 아이콘 3~5개가 늘 보여 창 6개면 20개 가까이 됩니다.</p><p><span class="tag">A 활성 창이거나 포인터를 올릴 때만 보임(터치 화면은 늘 보임)</span> <span class="tag">B 늘 보임, 색만 옅게</span></p><p class="rec">권장: A — 키보드 초점으로도 나타나므로 조작은 그대로이고 화면의 아이콘 수가 크게 줄어듭니다.</p></div><div class="q"><h4>질문 5 · 봉 주기·거래소 고르기를 차트 창 머리로 옮길까요</h4><p>지금은 상단 바에 있어 전역 조작처럼 보이지만 실제로는 활성 차트에만 듣습니다.</p><p><span class="tag">A 옮기되 이 계획이 끝난 뒤 별도 작업으로</span> <span class="tag">B 이 계획에 넣어 함께</span> <span class="tag">C 옮기지 않음</span></p><p class="rec">권장: A — 배치가 바뀌는 일이라 모양 정리와 섞지 않고, 창 틀·상단 바가 정리된 뒤 따로 합니다. 이번에는 상단 바 안에서 구역만 나눕니다.</p></div><div class="q"><h4>질문 6 · 모양이 틀어지지 않았는지 무엇으로 확인할까요</h4><p>저장소에 그림 비교 기준은 없습니다. 그림 비교는 글꼴·그래픽 장치에 따라 흔들립니다.</p><p><span class="tag">A 수치 감사 시험 + PR마다 갤러리 촬영 첨부</span> <span class="tag">B 그림 비교 기준을 저장소에 둠</span> <span class="tag">C 둘 다</span></p><p class="rec">권장: A — 테두리 변 수, 조작부 높이 가짓수, 색 글자 비율, 척도 밖 값 0건을 숫자로 시험하고, 사람은 전·후 촬영을 봅니다.</p></div><div class="q"><h4>질문 7 · 한 번에 다 할까요, 나눠서 볼까요</h4><p>전체는 11개 트랙 26개 PR입니다.</p><p><span class="tag">A 1차(기반·틀·창 틀·공용 부품 10개 PR)를 먼저 배포해 보고 나머지 7트랙 진행</span> <span class="tag">B 11트랙 모두 이어서</span></p><p class="rec">권장: A — 1차만으로 바탕·창·메뉴·버튼이 바뀌어 전체 인상이 드러납니다. 그 화면을 보고 나머지를 이어 갑니다.</p></div>
 <h3>바꾸지 않는 것</h3>
 <p>다크가 기본인 것, 강조색이 잉크(흰색 계열)인 것, 등락색·상태색·범주색, 밀도 7단과 기본 단계, 히트맵 테마 자료, 글꼴.</p>
