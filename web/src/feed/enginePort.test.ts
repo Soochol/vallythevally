@@ -131,6 +131,18 @@ describe("앱 쪽 엔진 포트(직통 MessagePort 브리지)", () => {
     ]);
   });
 
+  test("금고의 키 개수를 엔진을 켠 뒤에도 알리고, 답이 없으면 silent, 멈추면 unknown이다", () => {
+    const rig = new Rig();
+    const reports: unknown[] = [];
+    rig.port.subscribe({ vault: (report) => reports.push(report) });
+    rig.port.start();
+    rig.advance(ENGINE_READY_WAIT_MS);
+    rig.fromVault({ type: "ready", status: status(["kiwoom"]) });
+    rig.fromVault({ type: "changed", reason: "key_removed", status: status([]) });
+    rig.port.stop();
+    expect(reports).toEqual([{ type: "unknown" }, { type: "silent" }, { type: "keys", count: 1 }, { type: "keys", count: 0 }, { type: "unknown" }]);
+  });
+
   test("판이 다르거나 포트가 없거나 시간 초과되면 unavailable로 돌아간다", () => {
     const mismatch = new Rig();
     mismatch.port.start();

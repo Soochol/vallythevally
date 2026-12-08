@@ -3,7 +3,7 @@ import { bookFrame, IP_REJECTED, TOKEN_OK } from "./fixtures/kiwoom-direct/synth
 import { CODE, hubStreams, marketLayout, OTHER, postToEngine, registeredSymbols, sendTo, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
 import { KEY_ONE, KEY_TWO } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect } from "./harness";
-import { openSystemSettings } from "./system-menu";
+import { accountMenuButton, openSystemSettings } from "./system-menu";
 
 const BOOK_KEY = `book|combined|${CODE}`;
 const FORBIDDEN = /키움|한투|8005|8050|1904|점검|장애/;
@@ -163,6 +163,42 @@ test("가벼운 모드를 켜면 직결 구독이 풀리고 허브를 쓰며, �
   expect(await page.evaluate(() => localStorage.getItem("tikk.directLight"))).toBeNull();
 });
 
+const keyCard = (page: Page) => page.getByRole("menu", { name: "계정 메뉴" }).getByRole("region", { name: "시세 연결" });
+
+test("계정 메뉴의 키 카드는 키가 없으면 등록을 안내하고 저장한 키가 토큰을 받으면 연결됨이다", async ({ page, context, scenario, kiwoom }) => {
+  await showDirectMeta(context);
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await accountMenuButton(page).click();
+  await expect(keyCard(page)).toContainText("시세 연결 키 없음");
+  await expect(keyCard(page).getByRole("menuitem", { name: "키 등록 시작" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await storeVaultKey(page, KEY_ONE);
+  await page.reload();
+  await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+  await expect.poll(() => kiwoom.tokenRequests.length).toBe(1);
+  await accountMenuButton(page).click();
+  await expect(keyCard(page)).toContainText("시세 연결 연결됨");
+  await expect(keyCard(page).getByRole("menuitem")).toHaveCount(0);
+  expect(await keyCard(page).innerText()).not.toMatch(FORBIDDEN);
+});
+
+test("계정 메뉴의 키 카드는 발급이 막히면 오류를 보이고 고치기가 IP 카드를 연다", async ({ page, context, scenario, kiwoom }) => {
+  await showDirectMeta(context);
+  kiwoom.tokenBody = () => IP_REJECTED;
+  marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
+  await openWithKey(page);
+  await expect(page.getByTestId("direct-ip-chip")).toBeVisible();
+  await accountMenuButton(page).click();
+  await expect(keyCard(page)).toContainText("시세 연결 오류");
+  expect(await keyCard(page).innerText()).not.toMatch(FORBIDDEN);
+  await keyCard(page).getByRole("menuitem", { name: "고치기" }).click();
+  await expect(page.getByTestId("direct-ip-card")).toBeVisible();
+});
+
 test("meta tikk-direct가 없으면 새 화면이 하나도 없다", async ({ page, scenario, owners }) => {
   marketLayout(scenario, { chart: { symbol: CODE, period: "D" } });
   owners.answers.claim = { status: 409, body: { code: "key_in_use", place: "app", sinceMs: SINCE_MS } };
@@ -214,6 +250,9 @@ test("설정 패널에서 키를 더하고 지우면 새로고침 없이 직결 
 
   await expect(chip).toHaveText("실시간 · 계좌 1개 · 198×1");
   await expect.poll(() => kiwoom.tokenRequests.filter((request) => request.appKey === KEY_ONE.appKey).length).toBe(1);
+  await accountMenuButton(page).click();
+  await expect(keyCard(page)).toContainText("시세 연결 연결됨");
+  await page.keyboard.press("Escape");
 
   await storeVaultKey(page, KEY_TWO);
   await expect(chip).toHaveText("실시간 · 계좌 2개 · 198×2");
