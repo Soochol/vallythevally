@@ -155,7 +155,6 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-surface { container-type:inline-size; position:relative; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; overflow:hidden; contain:layout paint; border-radius:inherit; }
 .window-frame[data-always-on-top] { --frame-ring:color-mix(in srgb, var(--accent) 55%, var(--line-strong)); }
 .window-frame[data-always-on-top] .window-head { box-shadow:inset 0 var(--size-2) 0 var(--accent); }
-.window-frame[data-active-cell] { --frame-ring:var(--accent); }
 .canvas-stage:not([data-canvas-dragging]) .window-frame:is([data-front], [data-always-on-top]) { box-shadow:var(--shadow-s); }
 .window-head { container-type:inline-size; height:var(--size-34); min-height:var(--size-34); display:flex; align-items:center; gap:var(--s3); padding:0 var(--s3) 0 var(--s4); border-bottom:var(--size-1) solid var(--line); background:var(--strip-bg, var(--surface)); cursor:grab; user-select:none; touch-action:none; outline-offset:calc(-1 * var(--size-2)); }
 .window-head:focus-visible { outline:var(--size-2) solid var(--accent); }

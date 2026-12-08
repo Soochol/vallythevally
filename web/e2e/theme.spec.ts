@@ -1,8 +1,7 @@
-import type { Locator, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { activateWindowById, cell, DEFAULT_LAYOUT_ID, expect, test } from "./harness";
 import { openSystemSettings } from "./system-menu";
-import { resolveColors } from "./contrast";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -180,27 +179,43 @@ test("소프트 카드에서는 고른 상태 표기가 모두 같은 테두리 
   for (const shadow of bento) expect(shadow).toMatch(/0px 0px 0px 2px inset/);
 });
 
-async function paintedRingWidth(page: Page, frame: Locator, color: string): Promise<number> {
-  const box = (await frame.boundingBox())!;
-  const strip = await page.screenshot({ clip: { x: box.x - 4, y: Math.round(box.y + box.height / 2), width: 8, height: 1 }, scale: "device" });
-  const pixels = await page.evaluate(async (encoded) => {
-    const bytes = Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0));
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-    const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext("2d")!;
-    context.drawImage(bitmap, 0, 0);
-    return Array.from(context.getImageData(0, 0, bitmap.width, 1).data);
-  }, strip.toString("base64"));
-  const [ring] = await resolveColors(page, [color]);
-  return Array.from({ length: pixels.length / 4 }, (_, index) => pixels.slice(index * 4, index * 4 + 3))
-    .filter((pixel) => pixel.every((channel, part) => Math.abs(channel - ring![part]!) <= 8)).length;
-}
+const WINDOW_OUTLINE_SETTINGS = { v: 1, style: "candle", scale: "normal", indicators: [], compare: [], panels: [] };
 
-const ACTIVE_FRONT_LIFT = { "bento-dark": /0px 0px 0px 0\.5px, .+px/, "bento-light": /0px 4px 12px/ } as const;
+for (const theme of ["editorial-dark", "editorial-light", "bento-dark", "bento-light"] as const) {
+  test(`${theme}에서 차트 창의 포커스 외곽선은 체결창과 같다`, async ({ page, scenario }) => {
+    scenario.reply((url) => url.pathname === "/api/symbols/005930/trades", { body: { symbol: "005930", venue: "combined", trades: [], skippedRows: 0 } });
+    const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
+    const windows: LayoutWindow[] = [
+      { id: "cell-0", link: null, kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: WINDOW_OUTLINE_SETTINGS },
+      { id: "trades", link: null, kind: "trades", symbol: "005930" },
+    ];
+    const rects = { "cell-0": { x: 0.02, y: 0.04, w: 0.5, h: 0.8 }, trades: { x: 0.6, y: 0.04, w: 0.35, h: 0.8 } };
+    scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas: { rects, order: ["trades", "cell-0"] } }, revision: layout.revision + 1 });
+    await page.addInitScript((value) => localStorage.setItem("vally.theme", value), theme);
+    await page.goto("/");
+    await expect(cell(page)).toHaveAttribute("aria-busy", "false");
+    const frame = (id: string) => page.locator(`[data-canvas-window="${id}"]`);
+    const outline = (id: string) => frame(id).evaluate((el) => {
+      for (const animation of el.getAnimations()) animation.finish();
+      const style = getComputedStyle(el);
+      return [style.borderTopWidth, style.borderTopStyle, style.borderTopColor, style.boxShadow, style.outlineStyle].join(" / ");
+    });
+
+    await activateWindowById(page, "cell-0");
+    await expect(frame("cell-0")).toHaveAttribute("data-active-cell", "");
+    const chartFocused = await outline("cell-0");
+    const tradesIdle = await outline("trades");
+
+    await activateWindowById(page, "trades");
+    await expect(frame("cell-0")).toHaveAttribute("data-active-cell", "");
+    expect(await outline("trades")).toBe(chartFocused);
+    expect(await outline("cell-0")).toBe(tradesIdle);
+  });
+}
 
 for (const theme of ["bento-dark", "bento-light"] as const) {
   test.describe(theme, () => {
-  test.use({ deviceScaleFactor: 2 });
-  test(`${theme}의 캔버스 창은 늘 1px --line 테두리이고 맨 앞 창은 --line-strong, 활성 창은 --sel-edge다`, async ({ page, scenario }) => {
+  test(`${theme}의 캔버스 창은 늘 1px --line 테두리이고 맨 앞 창은 --line-strong, 활성 칸인 차트 창도 같은 규칙이다`, async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const rects = { "cell-0": { x: 0.02, y: 0.04, w: 0.45, h: 0.6 }, watchlist: { x: 0.2, y: 0.15, w: 0.35, h: 0.6 }, screener: { x: 0.35, y: 0.25, w: 0.4, h: 0.6 } };
     scenario.documents.saveLayout({ ...layout, placement: { v: 1, dock: null, canvas: { rects, order: ["cell-0", "watchlist", "screener"] } }, revision: layout.revision + 1 });
@@ -220,7 +235,7 @@ for (const theme of ["bento-dark", "bento-light"] as const) {
     await expect(frame("watchlist")).toHaveCSS("border-top-color", await token("--line"));
     await expect(frame("screener")).toHaveCSS("border-top-color", await token("--line-strong"));
     await expect(frame("cell-0")).toHaveAttribute("data-active-cell", "");
-    await expect(frame("cell-0")).toHaveCSS("border-top-color", await token("--sel-edge"));
+    await expect(frame("cell-0")).toHaveCSS("border-top-color", await token("--line"));
     const floatBorder = await page.evaluate(() => {
       const probe = document.body.appendChild(document.createElement("section"));
       probe.className = "window-frame";
@@ -230,12 +245,8 @@ for (const theme of ["bento-dark", "bento-light"] as const) {
       return color;
     });
     expect(floatBorder, "도킹 떠 있는 창은 캔버스 외곽선 밖").toBe("rgba(0, 0, 0, 0)");
-    const edge = await token("--sel-edge");
-    await expect.poll(() => paintedRingWidth(page, frame("cell-0"), edge)).toBe(3);
     await activateWindowById(page, "cell-0");
-    await expect(frame("cell-0")).toHaveAttribute("data-front", "");
-    await expect(frame("cell-0")).toHaveCSS("box-shadow", ACTIVE_FRONT_LIFT[theme]);
-    await expect.poll(() => paintedRingWidth(page, frame("cell-0"), edge)).toBe(3);
+    await expect(frame("cell-0")).toHaveCSS("border-top-color", await token("--line-strong"));
   });
   });
 }
