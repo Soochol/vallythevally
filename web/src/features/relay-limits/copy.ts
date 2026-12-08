@@ -19,7 +19,6 @@ export const RELAY_REGISTER_ACTION = "키 등록";
 export const NOT_REALTIME_TEXT = "실시간 아님";
 export const COMBINED_BOOK_ONLY_TEXT = "통합 호가만 실시간입니다";
 export const RELAY_DOWN_TEXT = "실시간 연결이 잠시 멈췄습니다. 마지막 값을 보이고 있습니다";
-export const RELAY_OFF_HOURS_TEXT = "지금은 실시간 시간이 아닙니다";
 
 const REASON_TEXT: Readonly<Record<RelayLimitReason, string>> = {
   not_collected: "오늘 실시간 대상 종목이 아닙니다",

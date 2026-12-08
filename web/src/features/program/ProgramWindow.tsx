@@ -21,6 +21,7 @@ import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { useFeedDownSince } from "../market-window/feedStatus";
+import { isRealFeedLossNow, useFeedConnection } from "../status/feedLoss";
 import { priceTone } from "../market-window/PriceLadder";
 import { formatQuantity, withSign } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
@@ -90,11 +91,11 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       } else if (m.type === "feed_link") {
         setLinkLive(m.live);
         setDownReason(m.live ? null : (m.reason ?? null));
-        if (!m.live && sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: m.at }));
+        if (!m.live && sawRow && isRealFeedLossNow(m.reason)) fold((state) => reduceProgramLive(state, { type: "gap", at: m.at }));
       } else if (m.type === "resync") {
         setRejected(null);
         setDownReason(null);
-        if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at: Math.floor(Date.now() / 1000) }));
+        if (sawRow && isRealFeedLossNow()) fold((state) => reduceProgramLive(state, { type: "gap", at: Math.floor(Date.now() / 1000) }));
       }
     });
     return () => {
@@ -102,9 +103,9 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       stopFeed();
     };
   }, [code, today, sourceRevision, active, fold, foldHeld]);
-  const connected = linkLive && socketOpen;
-  const downSince = useFeedDownSince(connected);
-  return { live: held.shownUntilHistory ?? held.live, connected, rejected, downSince, downReason: linkLive ? null : downReason, showFreshLive };
+  const link = useFeedConnection(socketOpen, linkLive, linkLive ? null : downReason);
+  const downSince = useFeedDownSince(link.connected);
+  return { live: held.shownUntilHistory ?? held.live, connected: link.connected, rejected, downSince, downReason: link.downReason, showFreshLive };
 }
 
 const priceText = (row: ProgramRow): string => (row.price === null ? "—" : formatPrice(row.price, false));

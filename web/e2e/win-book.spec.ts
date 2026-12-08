@@ -935,6 +935,22 @@ test("구독 직후 끊김이 오면 호가가 오기 전에도 끊김을 보이
   await expect(page.locator(".bk-ladder")).toHaveAttribute("data-stale", "");
 });
 
+test.describe("장 마감 뒤", () => {
+  test.use({ clockStart: "20261109213000" });
+
+  test("원천이 쉬는 끊김 알림에는 끊김 표시도 흐림도 없다", async ({ page, scenario }) => {
+    await open(page, scenario, 70000);
+    const bookSub = await subOf(scenario, "book");
+    scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 1 });
+    scenario.live.emit({ type: "feed_book", sub: await subOf(scenario, "book"), book: liveOf([[70100, 50]], [[70000, 80]], [50, 80]) });
+    scenario.live.emit({ type: "feed_link", sub: bookSub, live: false, at: 2 });
+    await expect(page.getByTestId("book-total-ask")).toContainText("50");
+    await expect(book(page)).toHaveAttribute("data-connected", "");
+    await expect(page.getByTestId("feed-down")).toHaveCount(0);
+    await expect(page.locator(".bk-ladder")).not.toHaveAttribute("data-stale");
+  });
+});
+
 test("자리 부족 안내는 같은 구독의 구독 복구에서만 사라지고 다른 구독의 응답은 지우지 않는다", async ({ page, scenario }) => {
   await open(page, scenario, 70000);
   const bookSub = await subOf(scenario, "book");

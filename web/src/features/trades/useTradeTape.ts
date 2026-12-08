@@ -8,6 +8,7 @@ import { getJson } from "../../api/http";
 import type { MarketSocketLike } from "../../api/socket";
 import { useFrameFold } from "../../lib/useFrameFold";
 import { useFeedDownSince } from "../market-window/feedStatus";
+import { isRealFeedLossNow, useFeedConnection } from "../status/feedLoss";
 import { emptyTape, MAX_TAPE_ROWS, type TapeAction, type TapeState, tapeReducer } from "./tape";
 
 export type HistoryStatus = "loading" | "ready" | "failed";
@@ -107,11 +108,11 @@ export function useTradeTape(
       } else if (event.type === "feed_link") {
         setLinkLive(event.live);
         setDownReason(event.live ? null : (event.reason ?? null));
-        dispatch({ type: "link", live: event.live, at: event.at });
+        if (event.live || isRealFeedLossNow(event.reason)) dispatch({ type: "link", live: event.live, at: event.at });
       } else if (event.type === "resync") {
         setRejected(null);
         setDownReason(null);
-        dispatch({ type: "resync", at: nowSeconds() });
+        dispatch(isRealFeedLossNow() ? { type: "resync", at: nowSeconds() } : { type: "link", live: true, at: nowSeconds() });
       } else if (event.type === "feed_subscribed") {
         setLinkLive(true);
         setDownReason(null);
@@ -176,7 +177,7 @@ export function useTradeTape(
     return () => controller.abort();
   }, [code, venue, historyPages, dispatch, showFreshTape, attempt, enabled]);
 
-  const connected = linkLive && socketOpen;
-  const downSince = useFeedDownSince(connected);
-  return { state, dispatch, history, historyDone, rejected, connected, downSince, downReason: linkLive ? null : downReason, retry };
+  const link = useFeedConnection(socketOpen, linkLive, linkLive ? null : downReason);
+  const downSince = useFeedDownSince(link.connected);
+  return { state, dispatch, history, historyDone, rejected, connected: link.connected, downSince, downReason: link.downReason, retry };
 }

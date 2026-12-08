@@ -70,6 +70,7 @@ function createHarness() {
       frames.delete(id);
     },
     isDocumentVisible: () => visible,
+    isRealFeedLoss: () => true,
     onVisibilityChange(listener) {
       visibilityListeners.add(listener);
       return () => visibilityListeners.delete(listener);
@@ -152,6 +153,19 @@ describe("createTodayBrokerFeed", () => {
 
     feed.dispose();
     expect(h.socketListeners.size).toBe(0);
+  });
+
+  it("장 밖의 끊김 알림과 재구독은 빠진 구간을 만들지 않는다", async () => {
+    const h = createHarness();
+    const feed = createTodayBrokerFeed(CODE, { ...h.deps, isRealFeedLoss: () => false });
+    feed.configure({ date: DATE, enabled: true, active: true });
+    await h.resolveFetch(replyOf({ source: "none" }));
+    h.emitSocket({ type: "feed_brokers", sub: "s1", brokers: snapshot(1000, 10) });
+    h.emitSocket({ type: "feed_link", sub: "s1", live: false, at: 1000 });
+    h.emitSocket({ type: "resync" });
+    h.flushFrames();
+    expect(feed.snapshot().state.gapPending).toBe(false);
+    feed.dispose();
   });
 
   it("초기 REST 조회가 실패하면 라이브 WS 모드로 폴백한다", async () => {

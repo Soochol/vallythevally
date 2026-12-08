@@ -33,6 +33,7 @@ export interface TodayBrokerFeedDeps {
   requestFrame(fn: () => void): number;
   cancelFrame(id: number): void;
   isDocumentVisible(): boolean;
+  isRealFeedLoss(reason?: FeedCloseReason): boolean;
   onVisibilityChange(listener: () => void): () => void;
 }
 
@@ -224,13 +225,13 @@ export function createTodayBrokerFeed(code: SymbolCode, deps: TodayBrokerFeedDep
       } else if (event.type === "feed_link") {
         const nextReason = event.live ? null : (event.reason ?? null);
         downReason = nextReason;
-        enqueueLive({ type: "link", live: event.live });
+        if (event.live || deps.isRealFeedLoss(event.reason)) enqueueLive({ type: "link", live: event.live });
         if (current.mode === "live" && (current.downReason ?? null) !== nextReason) {
           emit({ ...current, downReason: nextReason });
         }
       } else if (event.type === "resync") {
         downReason = null;
-        enqueueLive({ type: "resync" });
+        if (deps.isRealFeedLoss()) enqueueLive({ type: "resync" });
       } else if (event.type === "feed_subscribed") {
         downReason = null;
         if (current.mode === "live" && (current.failed || current.downReason != null)) {

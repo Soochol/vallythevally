@@ -10,6 +10,7 @@ import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { isIndexCode } from "../../lib/symbol";
 import { marketSocket } from "../../stores/realtime";
+import { isRealFeedLossNow } from "../status/feedLoss";
 import {
   type BrokerDayMode,
   type BrokerDaySnapshot,
@@ -56,6 +57,7 @@ const BROWSER_FEED_DEPS: TodayBrokerFeedDeps = {
   requestFrame: (fn) => requestAnimationFrame(fn),
   cancelFrame: (id) => cancelAnimationFrame(id),
   isDocumentVisible: () => document.visibilityState === "visible",
+  isRealFeedLoss: isRealFeedLossNow,
   onVisibilityChange(listener) {
     document.addEventListener("visibilitychange", listener);
     return () => document.removeEventListener("visibilitychange", listener);

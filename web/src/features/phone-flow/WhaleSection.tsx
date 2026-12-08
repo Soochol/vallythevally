@@ -5,6 +5,7 @@ import { useSymbolInfos } from "../../api/queries";
 import { formatWonShort } from "../../lib/won";
 import { usePhoneShellStore } from "../phone-shell/phoneState";
 import { Badge, EmptyState, PHONE_DENSITY_HEIGHT, PHONE_VIRTUAL_OVERSCAN, Skeleton, VirtualList } from "../phone-ui";
+import { useShownWhaleAvailability } from "../status/feedLoss";
 import { LiveStatus } from "../ui/LiveStatus";
 import { formatWhaleTime } from "../whale/whaleModel";
 import type { ScatterPointInput } from "./flowModel";
@@ -118,7 +119,7 @@ export function WhaleSection({ live, onOpenStock }: WhaleSectionProps) {
     [maxAmount, nameByCode, onOpenStock],
   );
 
-  const availability = stream.snapshot.availability;
+  const availability = useShownWhaleAvailability(stream.snapshot.availability);
   const streamEmpty = availability === "signed_out" ? (
     <EmptyState kind="none" title="로그인하면 고래 체결을 볼 수 있습니다" />
   ) : availability === "no_source" ? (

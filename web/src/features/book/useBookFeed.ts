@@ -9,6 +9,7 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import type { Venue } from "../../api/generated/Venue";
 import { daySummaryQuery } from "../../api/userData";
 import { useFrameFold } from "../../lib/useFrameFold";
+import { useFeedConnection } from "../status/feedLoss";
 import { marketSocket } from "../../stores/realtime";
 import type { DayPrices } from "../market-window/PriceLadder";
 import type { LastTrade } from "../trades/tape";
@@ -149,8 +150,7 @@ export function useBookFeed(
   const matched = sameTarget(live, code, venue);
   const book = matched ? live.book : EMPTY_BOOK;
   const afterHours = matched ? live.afterHours : null;
-  const connected = matched ? live.socketOpen && live.linkLive : live.socketOpen;
-  const downReason = matched && !live.linkLive ? live.downReason : null;
+  const { connected, downReason } = useFeedConnection(live.socketOpen, !matched || live.linkLive, matched && !live.linkLive ? live.downReason : null);
   const rejected = matched ? live.rejected : null;
   const retry = useCallback(() => { void snapshot.refetch(); }, [snapshot.refetch]);
   const quoted = summary.data?.price != null && summary.data.t != null ? { price: summary.data.price, t: summary.data.t } : null;
