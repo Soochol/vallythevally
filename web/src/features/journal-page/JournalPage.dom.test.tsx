@@ -6,7 +6,7 @@ import type { LinkView } from "../../gateway/client";
 import { GatewayRefused } from "../../gateway/orders";
 import * as gatewayStart from "../../gateway/start";
 import { useServerModeStore } from "../../public-mode/serverMode";
-import type { PastCoverage } from "../../api/trading";
+import type { BrokerPast } from "../../api/trading";
 import { useUiStore } from "../../stores/ui";
 import { renderWithProviders, stubFetch } from "../../test/domHarness";
 import { resetDomAfterEach } from "../../test/domSetup";
@@ -346,7 +346,7 @@ test("직결 계좌의 오늘 밖 기간 체결은 오류 띠 없이 오늘만 �
 test("증권사가 안 주는 지난 날이 있으면 빈 화면만 두지 않고 경계를 알리고 모두 받으면 안내가 없다", async () => {
   useServerModeStore.setState({ kind: "local" });
   useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: "kis:12345678-01" });
-  let past: PastCoverage = { kind: "cut", before: "2999-01-01" };
+  let past: BrokerPast = { kind: "served_from", day: "2999-01-01" };
   const executionHistory = vi.fn(async (_account: string | null, [from, to]: readonly [string, string]) => ({
     history: { accountRef: "kis:12345678-01", today: todayKstIso(), from, to, days: [], pendingDays: 0 },
     past,

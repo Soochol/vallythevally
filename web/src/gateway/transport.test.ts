@@ -217,7 +217,7 @@ describe("엔진 호출기", () => {
 
   test("기간 체결은 받은 구간을 나누지 않고 엔진 조회 하나로 바꿔 답을 그대로 돌려준다", async () => {
     const { caller, channel, answers } = engineRig();
-    answers.fills_range = ok({ type: "fills_range", days: [], unservedBefore: "20260903" });
+    answers.fills_range = ok({ type: "fills_range", days: [], unserved: { type: "served_from", day: "20260903" } });
     expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261123", to: "20261201" })).toEqual(answers.fills_range);
     expect(channel.requests.map((request) => request.message.query)).toEqual([{ type: "fills_range", from: "20261123", to: "20261201" }]);
   });

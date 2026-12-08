@@ -40,7 +40,7 @@ import type { TradingOrderable } from "../api/generated/TradingOrderable";
 import type { OrderSide } from "../api/generated/OrderSide";
 import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
-import type { ExecutionHistory, PastCoverage } from "../api/trading";
+import type { BrokerExecutionHistory, BrokerPast } from "../api/trading";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
 import type { OrderFence } from "../features/order/unresolved";
@@ -347,7 +347,7 @@ export class GatewayOrders {
     return { accountRef: accountRefOf(target), orders: await Promise.all(items.map((item) => this.openRow(item))) };
   }
 
-  async executionHistory(account: string | null, [from, to]: readonly [string, string]): Promise<ExecutionHistory> {
+  async executionHistory(account: string | null, [from, to]: readonly [string, string]): Promise<BrokerExecutionHistory> {
     const target = await this.target(account);
     const today = kstDay(this.deps.now());
     const last = to < today ? to : today;
@@ -363,11 +363,11 @@ export class GatewayOrders {
     return { history: { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0 }, past };
   }
 
-  private async fillsBetween(target: BrokerAccountRef, from: string, to: string): Promise<{ readonly fills: readonly FillDay[]; readonly past: PastCoverage }> {
+  private async fillsBetween(target: BrokerAccountRef, from: string, to: string): Promise<{ readonly fills: readonly FillDay[]; readonly past: BrokerPast }> {
     const compact = (day: string) => day.replaceAll("-", "");
     const reply = await this.askOrNetwork({ type: "fills_range", target, from: compact(from), to: compact(to) });
     if (reply.type !== "fills_range") throw new ApiRequestError("internal", "주문 서버 답이 기간 체결 내역이 아니다");
-    return { fills: reply.days, past: reply.unservedBefore === undefined ? { kind: "full" } : { kind: "cut", before: isoOfCompactDay(reply.unservedBefore) } };
+    return { fills: reply.days, past: reply.unserved === undefined ? { kind: "full" } : { kind: reply.unserved.type, day: isoOfCompactDay(reply.unserved.day) } };
   }
 
   async executions(account: string | null): Promise<TradingExecutions> {

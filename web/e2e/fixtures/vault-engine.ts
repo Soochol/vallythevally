@@ -5,7 +5,7 @@ import { cell, expect } from "../harness";
 import type { SyntheticKiwoom, SyntheticSocket } from "./kiwoom-direct/synthetic";
 import { VAULT_ORIGIN } from "./vault";
 
-export const ENGINE_VERSION = 2;
+export const ENGINE_VERSION = 3;
 export const KEY_ONE = { label: "주계좌", appKey: "SYNTH-APPKEY-engine-one", appSecret: "SYNTH-SECRET-engine-one" };
 export const KEY_TWO = { label: "보조계좌", appKey: "SYNTH-APPKEY-engine-two", appSecret: "SYNTH-SECRET-engine-two" };
 export const MARKET_TYPES = ["0B", "0D", "0w", "0F"];

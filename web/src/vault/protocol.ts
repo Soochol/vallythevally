@@ -34,7 +34,7 @@ export type GatewayOnlyCommand =
 
 export type VaultCommand = DirectVaultCommand | GatewayOnlyCommand;
 
-export const ENGINE_VERSION = 2;
+export const ENGINE_VERSION = 3;
 export const ENGINE_MAX_SYMBOLS = 1000;
 const ENGINE_SYMBOL = /^[A-Z0-9:]{1,12}$/;
 const ENGINE_KEY_ID = /^[A-Za-z0-9_-]{43}$/;
