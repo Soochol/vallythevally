@@ -58,8 +58,22 @@ async function settleUserKey(fallback: Promise<BarsPage>): Promise<BarsPage> {
   }
 }
 
+type LatestBarsObserver = (q: BarsQuery, page: Promise<BarsPage>) => void;
+
+let latestBarsObserver: LatestBarsObserver | null = null;
+
+export function observeLatestBars(observer: LatestBarsObserver): void {
+  latestBarsObserver = observer;
+}
+
 /** `GET /api/bars`. 봉은 React Query가 아니라 칸의 컨트롤러가 갖는다(frontend.md §5.2). */
-export async function fetchBarsPage(q: BarsQuery, signal?: AbortSignal): Promise<BarsPage> {
+export function fetchBarsPage(q: BarsQuery, signal?: AbortSignal): Promise<BarsPage> {
+  const page = requestBarsPage(q, signal);
+  if (q.before === undefined) latestBarsObserver?.(q, page);
+  return page;
+}
+
+async function requestBarsPage(q: BarsQuery, signal?: AbortSignal): Promise<BarsPage> {
   const params = new URLSearchParams({ symbol: q.symbol, period: q.period, limit: String(q.limit ?? 500) });
   if (q.venue !== null) params.set("venue", q.venue);
   if (q.before !== undefined) params.set("before", String(q.before));
