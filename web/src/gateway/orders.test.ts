@@ -194,8 +194,10 @@ describe("게이트웨이 주문 어댑터", () => {
   });
 
   test("증권사가 안 주는 날의 경계는 지난 날 범위 하나로 화면 형식으로 넘긴다", async () => {
-    const { orders } = harness(() => ok({ type: "fills_range", days: [], unservedBefore: "20251020" }));
-    expect((await orders.executionHistory(KIWOOM_REF, ["2025-10-01", "2025-11-30"])).past).toEqual({ kind: "cut", before: "2025-10-20" });
+    for (const type of ["served_from", "refused_day"] as const) {
+      const { orders } = harness(() => ok({ type: "fills_range", days: [], unserved: { type, day: "20251020" } }));
+      expect((await orders.executionHistory(KIWOOM_REF, ["2025-10-01", "2025-11-30"])).past).toEqual({ kind: type, day: "2025-10-20" });
+    }
   });
 
   test("기간 체결은 받은 구간을 나누지 않고 오늘까지로 잘라 한 번 묻고, 앞날뿐이면 묻지 않는다", async () => {

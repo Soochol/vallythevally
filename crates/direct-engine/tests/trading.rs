@@ -3,7 +3,7 @@ use contract::Broker;
 use contract::SymbolCode;
 use contract::audit::OrderResolvedBy;
 use contract::envelope::{BrokerKey, BrokerKeyFingerprint};
-use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, FillDay, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue};
+use contract::gateway::{AccountBalance, AccountUpdate, BrokerAccountNo, BrokerAccountRef, FillDay, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, UnservedPast};
 use contract::secret::SecretText;
 use direct_engine::call::FailStage;
 use direct_engine::{AccountQuery, Command, Engine, EngineEvent, HttpCall, HttpResult, Input, Output, RevivedOrder};
@@ -943,8 +943,8 @@ fn fills_on(request: u64, from: &str, to: &str) -> Command {
     Command::QueryAccount { request, target: target(), query: AccountQuery::FillsRange { from: from.to_owned(), to: to.to_owned() } }
 }
 
-fn history_ok(days: Vec<FillDay>, unserved_before: Option<&str>) -> GatewayOutcome {
-    GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved_before: unserved_before.map(str::to_owned) } }
+fn history_ok(days: Vec<FillDay>, refused_day: Option<&str>) -> GatewayOutcome {
+    GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved: refused_day.map(|day| UnservedPast::RefusedDay { day: day.to_owned() }) } }
 }
 
 fn business(reason: u32) -> String {
@@ -962,7 +962,7 @@ fn a_past_day_query_asks_that_day_and_stamps_the_fills_on_it() {
     assert_eq!(calls(&first)[0].continue_key.as_deref(), Some("P2"));
     let done = rig.reply(calls(&first)[0].id, answer(NO_FILLS));
     match &query_result(&done, 1)[..] {
-        [GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved_before: None } }] => {
+        [GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved: None } }] => {
             assert_eq!((days.len(), days[0].day.as_str(), days[0].items.len()), (1, "20261113", 1));
             assert_eq!(days[0].items[0].filled_at_ms, 1_794_528_300_000);
         }
@@ -971,14 +971,14 @@ fn a_past_day_query_asks_that_day_and_stamps_the_fills_on_it() {
 }
 
 #[test]
-fn a_closed_day_is_empty_and_the_history_limit_marks_where_serving_stops() {
+fn a_closed_day_is_empty_and_the_history_limit_names_the_refused_day() {
     let mut rig = history_rig();
     let closed = rig.command(fills_on(1, "20261113", "20261113"));
     let closed = rig.reply(calls(&closed)[0].id, answer(&business(571489)));
     assert_eq!(query_result(&closed, 1), vec![history_ok(Vec::new(), None)]);
     let old = rig.command(fills_on(2, "20260105", "20260105"));
     let old = rig.reply(calls(&old)[0].id, answer(&business(500001)));
-    assert_eq!(query_result(&old, 2), vec![history_ok(Vec::new(), Some("20260106"))]);
+    assert_eq!(query_result(&old, 2), vec![history_ok(Vec::new(), Some("20260105"))]);
     rig.now += 2_000;
     let today = rig.command(fills_on(3, "20261118", "20261118"));
     let today = rig.reply(calls(&today)[0].id, answer(&business(500001)));
@@ -986,6 +986,24 @@ fn a_closed_day_is_empty_and_the_history_limit_marks_where_serving_stops() {
     let plain = rig.command(Command::QueryAccount { request: 4, target: target(), query: AccountQuery::Fills });
     let plain = rig.reply(calls(&plain)[0].id, answer(&business(571489)));
     assert_eq!(query_result(&plain, 4), vec![refused(GatewayErrorCode::BusinessRejected)]);
+}
+
+#[test]
+fn a_history_query_follows_more_pages_than_a_plain_read_and_asks_a_bad_gateway_page_again() {
+    let mut rig = history_rig();
+    let page = HttpResult::Answered { status: 502, body: "<html><body>502 Bad Gateway</body></html>".to_owned(), next_key: None };
+    let asked = rig.command(fills_on(1, "20261113", "20261113"));
+    let held = rig.reply(calls(&asked)[0].id, page);
+    assert!(calls(&held).is_empty() && query_result(&held, 1).is_empty());
+    rig.now += 500;
+    let mut outputs = rig.send(Input::Tick);
+    for number in 0..25 {
+        let id = calls(&outputs)[0].id;
+        rig.now += 1_100;
+        outputs = rig.reply(id, answer_with_next(NO_FILLS, &format!("P{number}")));
+    }
+    let done = rig.reply(calls(&outputs)[0].id, answer(NO_FILLS));
+    assert_eq!(query_result(&done, 1), vec![history_ok(Vec::new(), None)]);
 }
 
 #[test]

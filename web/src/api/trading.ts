@@ -15,6 +15,13 @@ export interface ExecutionHistory {
   readonly past: PastCoverage;
 }
 
+export type BrokerPast = { readonly kind: "full" } | { readonly kind: "served_from" | "refused_day"; readonly day: string };
+
+export interface BrokerExecutionHistory {
+  readonly history: TradingExecutionHistory;
+  readonly past: BrokerPast;
+}
+
 const STALE_MS = 15_000;
 const GC_TIME_MS = 10 * 60 * 1000;
 

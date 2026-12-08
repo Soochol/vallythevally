@@ -25,7 +25,7 @@ use crate::call::{HttpCall, HttpHeader, HttpResult, Output};
 use crate::command::AccountQuery;
 use crate::event::EngineEvent;
 
-use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history};
+use super::history::{DaySpan, MAX_HISTORY_PAGES, fills_reply, kis_history, kis_oldest_served, kiwoom_day_without_rows, kiwoom_history, served_from};
 use super::key::{AccountPhase, KeyPhase};
 use super::lifecycle::Rejection;
 use super::origin::Sharers;
@@ -78,25 +78,27 @@ pub(super) struct Read {
 pub(super) enum Purpose {
     Account,
     Query { request: u64, query: AccountQuery, broker: Broker, account: BrokerAccountNo },
+    History { request: u64, span: DaySpan },
     Origin(Sharers),
     Open { entry: IdempotencyKey },
     Fills { entry: IdempotencyKey, open: Vec<OpenOrder> },
 }
 
-impl Read {
-    fn history_span(&self, now_ms: i64) -> Option<DaySpan> {
-        match &self.purpose {
-            Purpose::Query { query: AccountQuery::FillsRange { from, to }, .. } => DaySpan::parse(from, to, now_ms),
-            _ => None,
+impl Purpose {
+    fn asked(request: u64, history: Option<DaySpan>, query: AccountQuery, broker: Broker, account: BrokerAccountNo) -> Purpose {
+        match history {
+            Some(span) => Purpose::History { request, span },
+            None => Purpose::Query { request, query, broker, account },
         }
     }
+}
 
-    fn is_history(&self) -> bool {
-        matches!(self.purpose, Purpose::Query { query: AccountQuery::FillsRange { .. }, .. })
-    }
-
+impl Read {
     fn page_cap(&self) -> usize {
-        if self.is_history() { MAX_HISTORY_PAGES } else { MAX_READ_PAGES }
+        match self.purpose {
+            Purpose::History { .. } => MAX_HISTORY_PAGES,
+            _ => MAX_READ_PAGES,
+        }
     }
 
     pub(super) fn kiwoom(key: KeyId, api: TradingApiId, body: String, purpose: Purpose) -> Read {
@@ -126,24 +128,27 @@ impl Engine {
         };
         let read = match target.broker {
             Broker::Kiwoom => {
+                let mut history = None;
                 let (api, body) = match &query {
                     AccountQuery::Balance | AccountQuery::Holdings => (TradingApiId::Kt00018, KIWOOM_BALANCE_BODY.to_owned()),
                     AccountQuery::OpenOrders => (TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned()),
                     AccountQuery::Fills => (TradingApiId::Kt00007, kiwoom_fills_body(&kst_day_text(now_ms))),
                     AccountQuery::FillsRange { from, to } => {
-                        let Some(day) = DaySpan::parse(from, to, now_ms).and_then(DaySpan::single_day) else {
+                        let Some(span) = DaySpan::parse(from, to, now_ms).filter(|span| span.single_day().is_some()) else {
                             return refuse(GatewayErrorCode::Unsupported);
                         };
-                        (TradingApiId::Kt00007, kiwoom_fills_body(&day.yyyymmdd()))
+                        history = Some(span);
+                        (TradingApiId::Kt00007, kiwoom_fills_body(&span.from.yyyymmdd()))
                     }
                     AccountQuery::BuyingPower { symbol, price } => (TradingApiId::Kt00011, kiwoom_buying_power_body(symbol, *price)),
                 };
-                Read::kiwoom(owner, api, body, Purpose::Query { request, query, broker: Broker::Kiwoom, account: target.broker_account })
+                Read::kiwoom(owner, api, body, Purpose::asked(request, history, query, Broker::Kiwoom, target.broker_account))
             }
             Broker::Kis => {
                 let Ok(parts) = kis_account_parts(&target.broker_account) else {
                     return refuse(GatewayErrorCode::UnknownBrokerAccount);
                 };
+                let mut history = None;
                 let (api, kind) = match &query {
                     AccountQuery::Balance | AccountQuery::Holdings => (KisTradingApiId::Balance, KisReadKind::Balance),
                     AccountQuery::OpenOrders => (KisTradingApiId::Revisable, KisReadKind::OpenOrders),
@@ -154,14 +159,15 @@ impl Engine {
                         };
                         let oldest = kis_oldest_served(now_ms);
                         if span.to < oldest {
-                            let outcome = GatewayOutcome::Ok { reply: fills_reply(Vec::new(), Some(oldest)) };
+                            let outcome = GatewayOutcome::Ok { reply: fills_reply(Vec::new(), Some(served_from(oldest))) };
                             return out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome }));
                         }
+                        history = Some(span);
                         (KisTradingApiId::DailyFills, KisReadKind::Fills { from: span.from.max(oldest).yyyymmdd(), to: span.to.yyyymmdd() })
                     }
                     AccountQuery::BuyingPower { symbol, price } => (KisTradingApiId::Buyable, KisReadKind::BuyingPower { symbol: symbol.clone(), price: *price }),
                 };
-                Read::kis(owner, api, parts, kind, Purpose::Query { request, query, broker: Broker::Kis, account: target.broker_account })
+                Read::kis(owner, api, parts, kind, Purpose::asked(request, history, query, Broker::Kis, target.broker_account))
             }
         };
         self.send_read(now_ms, read, out);
@@ -175,7 +181,7 @@ impl Engine {
             let window = read.spec.window_key();
             match read.purpose {
                 Purpose::Origin(_) => entry.windows.try_send(window, Priority::Order, now_ms),
-                _ if read.is_history() => entry.windows.try_send_sparing(window, HISTORY_SPARE_SLOTS, now_ms),
+                Purpose::History { .. } => entry.windows.try_send_sparing(window, HISTORY_SPARE_SLOTS, now_ms),
                 _ => entry.windows.try_send(window, Priority::Recovery, now_ms),
             }
         });
@@ -217,7 +223,6 @@ impl Engine {
             HttpResult::Answered { status, body, next_key } => (status, body, next_key),
         };
         let page_cap = read.page_cap();
-        let history = read.history_span(now_ms);
         match &mut read.spec {
             ReadSpec::Kiwoom { api, cursor, seen, .. } => {
                 let api = *api;
@@ -246,16 +251,21 @@ impl Engine {
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
                         }
-                        _ if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. }) => {
+                        _ if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. } | Purpose::History { .. }) => {
                             read.confirming = true;
                             self.queued_reads.push((now_ms + CONFIRM_DELAY.as_millis() as i64, read));
                         }
                         category => match Rejection::kiwoom_call(&failure) {
                             Some(rejection) => self.read_rejected(now_ms, read, rejection, out),
-                            None => match (&read.purpose, history.and_then(|span| kiwoom_day_without_rows(&failure, span.from, now_ms))) {
-                                (Purpose::Query { request, .. }, Some(outcome)) => out.push(Output::Event(EngineEvent::AccountQueryResult { request: *request, outcome })),
-                                _ => self.read_failed(now_ms, read, kiwoom_code(category), out),
-                            },
+                            None => {
+                                if let Purpose::History { request, span } = read.purpose
+                                    && let Some(outcome) = kiwoom_day_without_rows(&failure, span.from, now_ms)
+                                {
+                                    out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome }));
+                                } else {
+                                    self.read_failed(now_ms, read, kiwoom_code(category), out);
+                                }
+                            }
                         },
                     },
                 }
@@ -358,7 +368,7 @@ impl Engine {
     pub(super) fn read_failed(&mut self, now_ms: i64, read: Read, code: GatewayErrorCode, out: &mut Vec<Output>) {
         match read.purpose {
             Purpose::Account => self.set_account_phase(read.key, AccountPhase::Backoff { until: now_ms + self.retry_ms }),
-            Purpose::Query { request, .. } => out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(code) })),
+            Purpose::Query { request, .. } | Purpose::History { request, .. } => out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome: failed(code) })),
             Purpose::Origin(sharers) => {
                 for change in sharers.into_changes() {
                     self.unsent(change.idempotency, code, out);
@@ -369,12 +379,16 @@ impl Engine {
     }
 
     fn read_done(&mut self, now_ms: i64, read: Read, out: &mut Vec<Output>) {
-        let Read { key, bodies, purpose, revoked, .. } = read;
+        let Read { key, spec, bodies, purpose, revoked, .. } = read;
         match purpose {
             Purpose::Account => self.account_found(now_ms, key, &bodies, out),
-            Purpose::Query { request, query, broker, account } => {
-                let outcome = account_reply(broker, &query, &account, &bodies, now_ms).map_or_else(|| failed(GatewayErrorCode::Unknown), |reply| GatewayOutcome::Ok { reply });
-                out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome }));
+            Purpose::Query { request, query, broker, account } => answer_query(request, account_reply(broker, &query, &account, &bodies, now_ms), out),
+            Purpose::History { request, span } => {
+                let reply = match spec {
+                    ReadSpec::Kiwoom { .. } => kiwoom_history(&bodies, span.from),
+                    ReadSpec::Kis { .. } => kis_history(&bodies, span, now_ms),
+                };
+                answer_query(request, reply, out);
             }
             Purpose::Origin(sharers) => self.origins_read(now_ms, key, revoked, sharers, &bodies, out),
             Purpose::Open { entry } => {
@@ -421,6 +435,11 @@ impl Engine {
     }
 }
 
+fn answer_query(request: u64, reply: Option<GatewayReply>, out: &mut Vec<Output>) {
+    let outcome = reply.map_or_else(|| failed(GatewayErrorCode::Unknown), |reply| GatewayOutcome::Ok { reply });
+    out.push(Output::Event(EngineEvent::AccountQueryResult { request, outcome }));
+}
+
 fn account_reply(broker: Broker, query: &AccountQuery, account: &BrokerAccountNo, bodies: &[String], now_ms: i64) -> Option<GatewayReply> {
     match broker {
         Broker::Kiwoom => match query {
@@ -428,16 +447,16 @@ fn account_reply(broker: Broker, query: &AccountQuery, account: &BrokerAccountNo
             AccountQuery::Holdings => Some(GatewayReply::Holdings { items: kiwoom_holdings(&pages::<KiwoomBalancePage>(bodies)?).ok()? }),
             AccountQuery::OpenOrders => Some(GatewayReply::OpenOrders { items: kiwoom_open_orders(&pages::<KiwoomOpenOrdersPage>(bodies)?, account, now_ms).ok()? }),
             AccountQuery::Fills => Some(GatewayReply::Fills { items: kiwoom_fills(&pages::<KiwoomFillsPage>(bodies)?, now_ms).ok()? }),
-            AccountQuery::FillsRange { from, to } => kiwoom_history(bodies, DaySpan::parse(from, to, now_ms)?.from),
             AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kiwoom_buying_power(pages::<KiwoomBuyingPage>(bodies)?.first()?).ok()? }),
+            AccountQuery::FillsRange { .. } => None,
         },
         Broker::Kis => match query {
             AccountQuery::Balance => Some(GatewayReply::Balance { balance: kis_balance(&pages::<KisBalancePage>(bodies)?).ok()? }),
             AccountQuery::Holdings => Some(GatewayReply::Holdings { items: kis_holdings(&pages::<KisBalancePage>(bodies)?).ok()? }),
             AccountQuery::OpenOrders => Some(GatewayReply::OpenOrders { items: kis_open_orders(&pages::<KisOpenOrdersPage>(bodies)?, now_ms).ok()? }),
             AccountQuery::Fills => Some(GatewayReply::Fills { items: kis_fills(&pages::<KisFillsPage>(bodies)?, now_ms).ok()? }),
-            AccountQuery::FillsRange { from, to } => kis_history(bodies, DaySpan::parse(from, to, now_ms)?, now_ms),
             AccountQuery::BuyingPower { .. } => Some(GatewayReply::BuyingPower { power: kis_buying_power(pages::<KisBuyingPage>(bodies)?.first()?).ok()? }),
+            AccountQuery::FillsRange { .. } => None,
         },
     }
 }
