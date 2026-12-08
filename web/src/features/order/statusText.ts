@@ -55,6 +55,7 @@ export interface OrderStatus {
   readonly unknown?: boolean;
   readonly fades?: boolean;
   readonly action?: { readonly label: string; readonly run: () => void };
+  readonly coversFillsOf?: readonly string[];
 }
 
 const describe = (command: OrderCommand): string => {

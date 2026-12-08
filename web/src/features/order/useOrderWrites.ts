@@ -396,8 +396,9 @@ export function useOrderWrites(
   const dismiss = useCallback(() => setStatusEntry(null), []);
 
   useEffect(() => subscribeOrderFills((report) => {
-    if (report.code === code) say(statusOfFill(report));
-  }), [code, say]);
+    if (report.code !== code) return;
+    setStatusEntry((prev) => (prev?.status.coversFillsOf?.includes(report.orderNo) ? prev : { status: statusOfFill(report), symbolCode: null, symbolName: null }));
+  }), [code]);
 
   const status: OrderStatus | null = statusEntry === null
     ? null
