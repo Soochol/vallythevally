@@ -1,5 +1,6 @@
 # 공용 서버의 공개 입구는 Cloudflare Tunnel로 여는 `https://tikk.trading`이다
 
+- (2026-12-07 사실 정정) 2026-11-30 개정이 적은 "`rt.`·`gw.`·`vault.`는 Cloudflare를 지나지 않고 서울 원본이 TLS를 직접 끝낸다"는 실제 배포에서 이뤄지지 않았다. 네 호스트 모두 Cloudflare Tunnel로 들어온다(2026-12-07 실측: KT 회선에서 Cloudflare LA 거점 경유, 요청 한 번에 0.28~0.46초). 그래서 엣지 평문 한계는 네 호스트 모두에 적용된다. 입구는 집 원본 직접 연결로 고치기로 했고(2026-12-07 결정, [`docs/cloud.md`](../cloud.md)), 전환할 때 이 ADR을 다시 개정한다.
 - (2026-11-30 개정) Cloudflare Tunnel과 `https://tikk.trading`은 정적 자산과 로그인·문서 API의 입구로 남는다. 실시간(`rt.`), 계좌·주문(`gw.`), 키 봉투, 금고 번들(`vault.`)은 Cloudflare를 지나지 않고 서울 원본이 TLS를 직접 끝낸다. 그래서 아래 받아들일 한계(엣지 평문)는 이 길에 미치지 않는다. [ADR 0060](0060-multi-user-service-splits-three-planes-with-gateway-cells-and-a-separate-vault-origin.md).
 
 [ADR 0040](0040-the-public-listener-serves-browser-logins-and-shared-data-apart-from-the-operator-listener.md)은 공개 리스너의 인터넷 입구로 Tailscale Funnel을 전제했고, [ADR 0036](0036-remote-access-goes-through-tailscale-serve-and-a-configured-tailnet-name.md)의 tailnet 이름 규칙과 맞물려 `*.ts.net` 호스트 이름을 쓰기로 했다. [ADR 0045](0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)와 [ADR 0048](0048-personal-engine-child-process-run-secret-keychain-and-loopback-login.md)에서 웹 공개판은 운영하지 않기로 정해, 공개 리스너는 데스크톱 앱이 붙는 **공용 서버**의 입구로 남는다.

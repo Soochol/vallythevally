@@ -1,5 +1,7 @@
 # 여러 사용자 서비스는 시세·계좌 주문·계정 문서 평면 셋으로 나누고, 사용자 키는 별도 출처 금고에 두며, 게이트웨이 셀은 토큰만 메모리에 쥔다
 
+- (2026-12-07 사실 정정) [ADR 0059](0059-public-entrance-is-tikk-trading-through-cloudflare-tunnel.md)의 2026-11-30 개정이 적은 "`rt.`·`gw.`·`vault.`는 Cloudflare를 지나지 않고 서울 원본이 TLS를 직접 끝낸다"는 실제 배포에서 이뤄지지 않았다. 네 호스트 모두 Cloudflare Tunnel로 들어온다(2026-12-07 실측: KT 회선에서 Cloudflare LA 거점 경유, 요청 한 번에 0.28~0.46초). 그래서 엣지 평문 한계는 네 호스트 모두에 적용된다. 입구는 집 원본 직접 연결로 고치기로 했고(2026-12-07 결정, [`docs/cloud.md`](../cloud.md)), 전환할 때 이 ADR을 다시 개정한다.
+
 불특정 다수가 `https://tikk.trading`에 Naver·Google로 로그인해 트레이딩 터미널의 모든 기능(실시간 시세·호가·체결, 차트, 스크리너, 계좌 조회, 키움·한투 실주문)을 쓰게 하는 구조다. 사용자가 2026-11-30 그린필드 제안(`proposal-greenfield-multiuser.html`)을 골랐다. 정할 것 D1~D8은 제안의 권장값을 따른다. 코드 사실의 기준은 main `50530b56`이다. 사용자는 설계에서 성능을 가장 중요하게 본다.
 
 [ADR 0045](0045-desktop-app-runs-a-personal-engine-and-the-server-keeps-login-and-shared-data.md)와 [ADR 0048](0048-personal-engine-child-process-run-secret-keychain-and-loopback-login.md)은 사용자 키와 키로 하는 일을 사용자 PC의 개인 엔진에 두었다. 웹 화면만 여는 사용자는 그 구조로 실주문까지 쓸 수 없다. 한투는 브라우저에서 직접 부를 수 없으므로(ADR 0045, 조사일 2026-11-22) 서버 쪽에 증권사 게이트웨이가 있어야 한다. 이 ADR은 기존 1인용 `vally-server`와 계정당 자식 프로세스 제약이 없다고 보고 구조를 새로 정한다. 증권사 호출, 한도 창([ADR 0035](0035-kiwoom-queue-counts-each-tr-per-second.md)), 오류 분류([ADR 0009](0009-kiwoom-errors-closed-categories.md)), 화면 창 컴포넌트는 옮겨 오고, 상태를 쥐는 구조는 새로 짠다.
