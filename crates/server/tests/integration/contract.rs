@@ -641,7 +641,7 @@ fn generated_typescript_matches_the_committed_files() {
     let mut committed: Vec<String> = git(&["ls-tree", "--name-only", "HEAD", &format!("{DIR}/")])
         .lines()
         .map(|l| l.trim_start_matches(&format!("{DIR}/")).to_owned())
-        .filter(|name| name != "contract" && name != "brokerProfiles.ts" && name != "orderNoLimit.ts")
+        .filter(|name| name != "contract" && name != "brokerProfiles.ts" && name != "orderNoLimit.ts" && name != "orderAnswerLimit.ts")
         .collect();
     committed.sort();
     let mut names: Vec<String> = ours.iter().map(|(f, _)| f.clone()).collect();
