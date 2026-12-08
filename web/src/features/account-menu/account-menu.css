@@ -33,7 +33,7 @@
 .acct-key .conn-dot[data-tone="gray"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--text-3); }
 
 .acct-items { display: flex; flex-direction: column; border-top: 1px solid var(--line-subtle); padding-top: var(--ctrl-gap-s); }
-.acct-item { display: flex; align-items: center; justify-content: space-between; gap: var(--ctrl-gap); min-height: var(--ctrl-l); padding: 0 var(--ctrl-pad-x); border: 0; border-radius: var(--r-s); background: transparent; color: var(--text); font-size: var(--ctrl-fs-b); text-align: left; cursor: pointer; }
+.acct-item { display: flex; align-items: center; justify-content: space-between; gap: var(--ctrl-gap); min-height: var(--ctl-l); padding: 0 var(--ctrl-pad-x); border: 0; border-radius: var(--r-s); background: transparent; color: var(--text); font-size: var(--ctrl-fs-b); text-align: left; cursor: pointer; }
 .acct-item:hover, .acct-item:focus-visible { background: var(--hover); outline: none; }
 .acct-item-label { display: inline-flex; align-items: center; gap: var(--ctrl-gap); }
 .acct-item kbd { color: var(--text-3); }

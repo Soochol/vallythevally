@@ -8,7 +8,7 @@
 .sim-head-btn {
   display: inline-flex;
   align-items: center;
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--s1);
   border-radius: var(--r-s);
   border: 1px solid var(--line);
@@ -76,7 +76,7 @@
   transform: translateX(-50%);
   padding: 2px var(--s1);
   border-radius: var(--r-pill);
-  background: var(--glass-solid);
+  background: var(--overlay);
   border: 1px solid var(--line-strong);
   color: var(--text);
   font-family: var(--font-mono);
@@ -129,7 +129,7 @@
   gap: var(--s1);
   padding: var(--s1) var(--s2);
   border-radius: var(--r-pill);
-  background: var(--glass);
+  background: var(--overlay);
   border: 1px solid var(--line-strong);
   color: var(--text);
   font-size: var(--fs-xs);
@@ -173,7 +173,7 @@
   transform: translateX(-50%);
   padding: 2px var(--s1);
   border-radius: var(--r-pill);
-  background: var(--glass-solid);
+  background: var(--overlay);
   border: 1px solid var(--case);
   color: var(--case);
   font-family: var(--font-mono);
@@ -197,7 +197,7 @@
 .sim-after-flow-label {
   padding: 1px var(--s1);
   border-radius: var(--r-pill);
-  background: var(--glass-solid);
+  background: var(--overlay);
   border: 1px solid var(--line);
   color: var(--text-3);
   font-size: var(--fs-xs);
@@ -224,7 +224,7 @@
   max-width: calc(100% - var(--s4));
   padding: var(--s0) var(--s1);
   border-radius: var(--r-pill);
-  background: var(--glass);
+  background: var(--overlay);
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-s);
   color: var(--text);
@@ -322,8 +322,8 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  min-width: var(--ctl-xs);
-  height: var(--ctl-xs);
+  min-width: var(--ctl-s);
+  height: var(--ctl-s);
   padding: 0 var(--s0);
   border: 1px solid transparent;
   border-radius: var(--r-s);
@@ -352,7 +352,7 @@
   align-items: center;
   gap: var(--s0);
   flex-shrink: 0;
-  height: var(--ctl-xs);
+  height: var(--ctl-s);
   padding: 0 var(--s1);
   border: 1px solid var(--line);
   border-radius: var(--r-s);

@@ -1,14 +1,12 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { expect, it } from "vitest";
-import { measureScaleBaseline, SCALE_RULES } from "./scaleRules";
+import { isScaledSource, measureScaleBaseline, SCALE_RULES } from "./scaleRules";
 
 const SOURCE_FOLDER = new URL("../", import.meta.url);
-const SCALED_SOURCE = /\.(?:css|ts|tsx)$/;
-const EXCLUDED_SOURCE = /\.test\.tsx?$|^styles\/(?:[^/]+\.ts|tokens\.css)$/;
 
 async function scaledSources() {
   const relativePaths = (await readdir(SOURCE_FOLDER, { recursive: true })).map((path) => path.replaceAll("\\", "/"));
-  const kept = relativePaths.filter((path) => SCALED_SOURCE.test(path) && !EXCLUDED_SOURCE.test(path));
+  const kept = relativePaths.filter((path) => isScaledSource(`/src/${path}`));
   return Promise.all(kept.map(async (path) => ({ path: `/src/${path}`, text: await readFile(new URL(path, SOURCE_FOLDER), "utf8") })));
 }
 
