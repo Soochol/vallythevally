@@ -960,7 +960,7 @@ test("우클릭과 관심종목 하위 메뉴를 닫으면 해당 줄로 초점�
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
 });
 
-test("순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커스 때 창 테두리 라인 효과가 생기지 않는다", async ({ page, scenario }) => {
+test("이미 활성인 창에서 순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커스를 해도 창 테두리가 달라지지 않는다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario, "a");
   await open(page);

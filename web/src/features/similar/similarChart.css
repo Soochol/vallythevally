@@ -130,7 +130,6 @@
   padding: var(--s1) var(--s2);
   border-radius: var(--r-pill);
   background: var(--glass);
-  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--line-strong);
   color: var(--text);
   font-size: var(--fs-xs);
@@ -226,7 +225,6 @@
   padding: var(--s0) var(--s1);
   border-radius: var(--r-pill);
   background: var(--glass);
-  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-s);
   color: var(--text);

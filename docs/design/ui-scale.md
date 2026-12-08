@@ -43,7 +43,7 @@
 
 | 시험 | 지키는 것 |
 | --- | --- |
-| `src/styles/scaleRules.test.ts` | 척도 밖 값이 [`scaleBaseline.ts`](../../web/src/styles/scaleBaseline.ts)보다 늘지 않는다 |
+| `src/styles/scaleRules.test.ts` | 척도 밖 값이 [`scaleBaseline.ts`](../../web/src/styles/scaleBaseline.ts)와 정확히 같다(늘면 회귀, 줄면 기준을 낮춘다) |
 | `src/styles/tokens.test.ts` | 새 값, 대비 4.5:1, 색약 구분 |
 | `src/styles/styleRules.test.ts` | 정의되지 않은 토큰, 밀도 표, 열 머리 모양 |
 | `src/styles/selRing.test.ts` | 고른 표시는 토큰으로만 |

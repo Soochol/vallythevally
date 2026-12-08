@@ -183,7 +183,7 @@ export class DrawingSurface implements ChartExtension {
       this.cleanup.push(() => media.removeEventListener("change", onMediaChange));
     }
     const observer = new MutationObserver(() => this.refresh());
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-style"] });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     this.cleanup.push(() => observer.disconnect());
   }
 

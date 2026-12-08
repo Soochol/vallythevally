@@ -55,14 +55,14 @@ for (const outside of ["거래량 영역", "가격축"] as const) {
   });
 }
 
-test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이트·글래스 테마 모두 불투명 --overlay 배경을 쓰고 kbd는 --raised로 구분된다", async ({ page, scenario }) => {
+test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이트 테마 모두 불투명 --overlay 배경을 쓰고 kbd는 --raised로 구분된다", async ({ page, scenario }) => {
   scenario.documents.saveWatchlists({ revision: 100, lists: [{ id: "default", name: "기본", symbols: ["005930"] }] });
   await page.goto("/?symbol=005930");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   const box = await cell(page).boundingBox();
   if (!box) throw new Error("차트 영역이 없습니다");
 
-  for (const [style, theme] of [["editorial", "dark"], ["editorial", "light"], ["glass", "dark"], ["forest", "dark"]] as const) {
+  for (const [style, theme] of [["editorial", "dark"], ["editorial", "light"]] as const) {
     await page.evaluate(([nextStyle, nextTheme]) => {
       document.documentElement.dataset.style = nextStyle;
       document.documentElement.dataset.theme = nextTheme;
@@ -82,7 +82,7 @@ test("차트·관심종목·드로잉 도구 우클릭 메뉴는 다크·라이�
     await expectOverlayMenu(page, toolMenu);
     const raised = await tokenColor(page, "--raised");
     const kbdBg = await toolMenu.locator("kbd").first().evaluate((el) => getComputedStyle(el).backgroundColor);
-    if (style !== "glass") expect(kbdBg).toBe(raised);
+    expect(kbdBg).toBe(raised);
     await page.keyboard.press("Escape");
     await expect(toolMenu).toBeHidden();
   }

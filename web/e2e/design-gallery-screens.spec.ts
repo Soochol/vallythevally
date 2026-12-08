@@ -35,7 +35,7 @@ async function capturePopup(page: Page, name: string, opened: Locator): Promise<
   await shot(page, name);
 }
 
-test("d01 작업 영역·풍선·창 더하기·계정 메뉴", async ({ page, scenario }) => {
+test("d01 작업 영역·풍선·창 더하기·계정 메뉴 @measure", async ({ page, scenario }) => {
   await openDefault(page, scenario);
   await shot(page, "d01-workspace");
   await addWindowButton(page).hover();
@@ -47,7 +47,7 @@ test("d01 작업 영역·풍선·창 더하기·계정 메뉴", async ({ page, s
   await capturePopup(page, "d01-account-menu", page.getByRole("menu", { name: "계정 메뉴" }));
 });
 
-test("d01 오른쪽 클릭 메뉴", async ({ page, scenario }) => {
+test("d01 오른쪽 클릭 메뉴 @measure", async ({ page, scenario }) => {
   await openDefault(page, scenario);
   const box = (await cell(page).boundingBox())!;
   await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * 0.45, { button: "right" });
@@ -57,7 +57,7 @@ test("d01 오른쪽 클릭 메뉴", async ({ page, scenario }) => {
   await capturePopup(page, "d01-watch-context", page.getByRole("menu").first());
 });
 
-test("d01 찾기·단축키 판·지표 더하기", async ({ page, scenario }) => {
+test("d01 찾기·단축키 판·지표 더하기 @measure", async ({ page, scenario }) => {
   await openDefault(page, scenario);
   await page.keyboard.press("/");
   const search = page.getByRole("dialog", { name: "종목 검색" });
@@ -75,7 +75,7 @@ test("d01 찾기·단축키 판·지표 더하기", async ({ page, scenario }) =
   await capturePopup(page, "d01-indicator-add", page.getByRole("dialog").first());
 });
 
-test("d02 차트·호가·체결·프로그램과 차트 설정", async ({ page, scenario }) => {
+test("d02 차트·호가·체결·프로그램과 차트 설정 @measure", async ({ page, scenario }) => {
   await useLook(page);
   seedWatchlist(scenario);
   serveMarketData(scenario);
@@ -90,7 +90,7 @@ test("d02 차트·호가·체결·프로그램과 차트 설정", async ({ page,
 });
 
 for (const theme of THEME_KEYS.filter((key) => key !== "editorial-dark")) {
-  test(`d03 테마 ${theme}`, async ({ page, scenario }) => {
+  test(`d03 테마 ${theme} @measure`, async ({ page, scenario }) => {
     await openTradingWorkspace(page, scenario, theme);
     await shot(page, `d03-${theme}`);
     await addWindowButton(page).click();
@@ -106,7 +106,7 @@ const WINDOW_BATCHES: Record<string, LayoutWindow["kind"][]> = {
 };
 
 for (const [batch, kinds] of Object.entries(WINDOW_BATCHES)) {
-  test(`d04 창 묶음 ${batch}`, async ({ page, scenario }) => {
+  test(`d04 창 묶음 ${batch} @measure`, async ({ page, scenario }) => {
     await useLook(page);
     seedWatchlist(scenario);
     serveMarketData(scenario);
@@ -125,7 +125,7 @@ for (const [batch, kinds] of Object.entries(WINDOW_BATCHES)) {
 
 const RANKING_WINDOW: LayoutWindow = { id: "w-ranking", link: null, kind: "ranking", ranking: { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false } };
 
-test("d04 창 묶음 a와 거래원·순위·스캐너 창", async ({ page, scenario }) => {
+test("d04 창 묶음 a와 거래원·순위·스캐너 창 @measure", async ({ page, scenario }) => {
   await useLook(page);
   seedWatchlist(scenario);
   serveMarketData(scenario);
@@ -142,7 +142,7 @@ test("d04 창 묶음 a와 거래원·순위·스캐너 창", async ({ page, scen
   }
 });
 
-test("d05 호가주문", async ({ page, scenario }) => {
+test("d05 호가주문 @measure", async ({ page, scenario }) => {
   await useLook(page);
   ordersOn(scenario);
   tradingApi(scenario);
@@ -151,7 +151,7 @@ test("d05 호가주문", async ({ page, scenario }) => {
   await shotOf(win(page), "d05-order-window");
 });
 
-test("e05 호가주문 미체결과 주문 설정", async ({ page, scenario }) => {
+test("e05 호가주문 미체결과 주문 설정 @measure", async ({ page, scenario }) => {
   await useLook(page);
   ordersOn(scenario);
   tradingApi(scenario, [openOrder("0000001", "sell", 70_500, 20), openOrder("0000002", "buy", 70_000, 10)]);
@@ -162,7 +162,7 @@ test("e05 호가주문 미체결과 주문 설정", async ({ page, scenario }) =
   await capturePopup(page, "e05-order-settings", page.getByRole("dialog").first());
 });
 
-test("d06 시스템 설정", async ({ page, scenario }) => {
+test("d06 시스템 설정 @measure", async ({ page, scenario }) => {
   await openDefault(page, scenario);
   await openSystemSettings(page);
   const dialog = settingsDialog(page);
@@ -177,7 +177,7 @@ test("d06 시스템 설정", async ({ page, scenario }) => {
   }
 });
 
-test("d07 토스트와 없는 종목", async ({ page }) => {
+test("d07 토스트와 없는 종목 @measure", async ({ page }) => {
   await useLook(page);
   await page.goto("/?symbol=999999");
   await expect(page.getByText("999999").first()).toBeVisible();
@@ -211,20 +211,20 @@ async function openPage(page: Page, scenario: Scenario, name: string, url: strin
 }
 
 for (const [name, url] of PAGES) {
-  test(`d08 페이지 ${name}`, async ({ page, scenario }) => {
+  test(`d08 페이지 ${name} @measure`, async ({ page, scenario }) => {
     await useLook(page);
     await openPage(page, scenario, name, url);
     await shot(page, `d08-${name}`);
   });
 }
 
-test("e06 시장 종합 화이트", async ({ page, scenario }) => {
+test("e06 시장 종합 화이트 @measure", async ({ page, scenario }) => {
   await useLook(page, "editorial-light");
   await openPage(page, scenario, "market", "/market");
   await shot(page, "e06-market-light");
 });
 
-test("d09 소개와 로그인", async ({ page, scenario }) => {
+test("d09 소개와 로그인 @measure", async ({ page, scenario }) => {
   scenario.live.account = { state: "signed_out" } as never;
   await page.goto("/");
   const login = page.getByRole("button", { name: "로그인", exact: true }).first();
@@ -235,7 +235,7 @@ test("d09 소개와 로그인", async ({ page, scenario }) => {
   await shot(page, "d09-login");
 });
 
-test("d10 공개 모드 계정 메뉴와 계정 설정", async ({ page, scenario }) => {
+test("d10 공개 모드 계정 메뉴와 계정 설정 @measure", async ({ page, scenario }) => {
   scenario.publicMode.enable({ provider: "google", createdAt: Date.parse("2026-11-09T09:30:00+09:00") / 1000, nickname: "하늘", email: "sky@example.test" } as never);
   await page.goto("/");
   await chartReady(page);
@@ -262,14 +262,14 @@ const CHART_POPUPS: readonly (readonly [string, (page: Page) => Locator, (page: 
 ];
 
 for (const [name, trigger, opened] of CHART_POPUPS) {
-  test(`${name} 팝오버`, async ({ page, scenario }) => {
+  test(`${name} 팝오버 @measure`, async ({ page, scenario }) => {
     await openDefault(page, scenario);
     await trigger(page).click();
     await capturePopup(page, name, opened(page));
   });
 }
 
-test("e01-minute 팝오버", async ({ page, scenario }) => {
+test("e01-minute 팝오버 @measure", async ({ page, scenario }) => {
   await openDefault(page, scenario);
   const minutes = page.getByRole("toolbar", { name: "차트 도구 막대" }).getByRole("button", { name: "분봉", exact: true });
   if ((await minutes.getAttribute("aria-pressed")) !== "true") await minutes.click();
@@ -279,7 +279,7 @@ test("e01-minute 팝오버", async ({ page, scenario }) => {
   await capturePopup(page, "e01-minute", page.getByRole("menu").first());
 });
 
-test("e01 호가 설정과 창 머리 오른쪽 클릭", async ({ page, scenario }) => {
+test("e01 호가 설정과 창 머리 오른쪽 클릭 @measure", async ({ page, scenario }) => {
   await openTradingWorkspace(page, scenario);
   await activateWindowById(page, "book");
   await page.getByTestId("book-settings-button").click();
@@ -291,7 +291,7 @@ test("e01 호가 설정과 창 머리 오른쪽 클릭", async ({ page, scenario
 
 const NO_KEY: KiwoomLinkStatus = { ...CONNECTED_KIWOOM, keySource: "none", appKeyTail: null, state: "noKey", message: "", realtimeRegistered: null, symbolCount: null };
 
-test("e02 키 없음 안내와 설정", async ({ page, scenario }) => {
+test("e02 키 없음 안내와 설정 @measure", async ({ page, scenario }) => {
   await useLook(page);
   scenario.live.kiwoomLink = NO_KEY;
   await page.goto("/?symbol=005930");
@@ -301,7 +301,7 @@ test("e02 키 없음 안내와 설정", async ({ page, scenario }) => {
   await capturePopup(page, "e02-no-key-settings", settingsDialog(page));
 });
 
-test("e03 시세 중단 띠와 차트 끊김", async ({ page, scenario }) => {
+test("e03 시세 중단 띠와 차트 끊김 @measure", async ({ page, scenario }) => {
   await useLook(page);
   scenario.reply("/api/bars", maintenanceReply(Date.parse("2026-11-09T10:00:30+09:00") / 1000));
   await page.goto("/");
@@ -324,7 +324,7 @@ test.describe("휴대폰", () => {
   ];
 
   for (const [name, url] of TABS) {
-    test(`p01 휴대폰 ${name}`, async ({ page, scenario }) => {
+    test(`p01 휴대폰 ${name} @measure`, async ({ page, scenario }) => {
       await useLook(page);
       seedWatchlist(scenario);
       serveMarketData(scenario);
@@ -336,7 +336,7 @@ test.describe("휴대폰", () => {
     });
   }
 
-  test("e07 휴대폰 찾기", async ({ page, scenario }) => {
+  test("e07 휴대폰 찾기 @measure", async ({ page, scenario }) => {
     await useLook(page);
     seedWatchlist(scenario);
     await page.goto("/?tab=home");
@@ -344,7 +344,7 @@ test.describe("휴대폰", () => {
     await capturePopup(page, "e07-phone-search", page.getByRole("dialog", { name: "종목 검색" }));
   });
 
-  test("e07 휴대폰 설정", async ({ page, scenario }) => {
+  test("e07 휴대폰 설정 @measure", async ({ page, scenario }) => {
     await useLook(page);
     seedWatchlist(scenario);
     await page.goto("/?tab=me");

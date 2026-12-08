@@ -587,7 +587,7 @@ test("6px 간격으로 붙은 인접 창과 NE 주변 테두리는 다른 창 �
   ];
   const canvas = { rects: { "cell-0": { x: .04, y: .08, w: .32, h: .5 }, "cell-1": { x: .52, y: .08, w: .32, h: .5 } }, order: ["cell-1", "cell-0"] };
   scenario.documents.saveLayout({ ...layout, windows, placement: { v: 1, dock: null, canvas }, revision: layout.revision + 1 });
-  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas", themeStyle: "bento" });
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), layoutMode: "canvas" });
   await page.goto("/");
   await expect(cell(page, 2)).toHaveAttribute("aria-busy", "false");
 

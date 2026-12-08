@@ -265,21 +265,18 @@ test("차트 설정·지표·우측 상단 메뉴·단축키·시스템 설정 �
     await expect(menu).toBeHidden();
   }
 
-  await page.evaluate(() => { document.documentElement.dataset.style = "glass"; });
-  const glassRaised = await resolvedRaised();
-
   await accountMenuButton(page).click();
   await page.getByRole("menu", { name: "계정 메뉴" }).getByRole("menuitem", { name: /단축키/ }).click();
   const hotkeys = page.getByRole("dialog", { name: "단축키", exact: true });
   await expect(hotkeys).toBeVisible();
-  expect(await bg(hotkeys)).toBe(glassRaised);
+  expect(await bg(hotkeys)).toBe(raised);
   await page.keyboard.press("Escape");
   await expect(hotkeys).toBeHidden();
 
   await openSystemSettings(page);
   const system = page.getByRole("dialog", { name: "시스템 설정", exact: true });
   await expect(system).toBeVisible();
-  expect(await bg(system)).toBe(glassRaised);
+  expect(await bg(system)).toBe(raised);
 });
 
 test("도킹된 지표 창에는 Esc 닫기 안내가 없고 Esc로 검색 입력을 지운다", async ({ page, scenario }) => {
@@ -673,17 +670,11 @@ test("일목균형표 설정 화면에서 색상표를 펼쳐도 고정·덮기 
     expect(overflow).toEqual([]);
   };
 
-  for (const styleName of ["editorial", "bento"] as const) {
-    await page.evaluate((s) => { document.documentElement.dataset.style = s; }, styleName);
-    await expect(rightPanel(page)).not.toHaveAttribute("data-overlay", "true");
-    await assertNoOverflow();
-  }
+  await expect(rightPanel(page)).not.toHaveAttribute("data-overlay", "true");
+  await assertNoOverflow();
 
   await page.setViewportSize({ width: 900, height: 800 });
   await expect(rightPanel(page)).toHaveAttribute("data-overlay", "true");
 
-  for (const styleName of ["editorial", "bento"] as const) {
-    await page.evaluate((s) => { document.documentElement.dataset.style = s; }, styleName);
-    await assertNoOverflow();
-  }
+  await assertNoOverflow();
 });

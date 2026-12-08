@@ -534,9 +534,6 @@ test("상단 작업영역 묶음 포커스 링·긴 이름 한 줄 유지·6줄 
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 
-  await page.evaluate(() => {
-    document.documentElement.setAttribute("data-style", "bento");
-  });
   const pillOverflow = await page.locator(".ws-cluster .ws-pill").evaluate((el) => getComputedStyle(el).overflow);
   expect(pillOverflow).toBe("visible");
 

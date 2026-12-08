@@ -608,10 +608,9 @@ for (const [width, expectedReplayW] of [[1920, 440], [1280, 320], [1024, 240], [
 }
 
 for (const variant of [
-  { name: "bento-dark 768px", width: 768, expectedReplayW: 220, theme: "bento-dark", mock: false, archive: true },
+  { name: "editorial 768px", width: 768, expectedReplayW: 220, theme: null, mock: false, archive: true },
   { name: "editorial MockBadge 832px", width: 832, expectedReplayW: 224, theme: null, mock: true, archive: true },
   { name: "editorial MockBadge 768px", width: 768, expectedReplayW: 220, theme: null, mock: true, archive: true },
-  { name: "bento-dark MockBadge 768px", width: 768, expectedReplayW: 220, theme: "bento-dark", mock: true, archive: true },
 ] as const) {
   test(`${variant.name}에서 KRX 단독·15틱/s 조합도 수축·겹침·잘림 없이 0px 오버플로우를 지킨다`, async ({ page, scenario }) => {
     seedReplayScenario(scenario, { archive: variant.archive, mock: variant.mock });
@@ -724,10 +723,10 @@ test("재생 설정 팝오버는 모프 전환 중 클릭 및 배속 라벨 폭 
 });
 
 for (const [width, expectedReplayW] of [[1280, 320], [1024, 240], [832, 224], [768, 220]] as const) {
-  test(`bento-dark ${width}px에서 MockBadge·지표·겹침·긴 레이아웃명이 공존해도 인접 구역과 0px 겹침을 유지한다`, async ({ page, scenario }) => {
+  test(`다크 ${width}px에서 MockBadge·지표·겹침·긴 레이아웃명이 공존해도 인접 구역과 0px 겹침을 유지한다`, async ({ page, scenario }) => {
     seedReplayScenario(scenario, { archive: true, mock: true, crowded: true, withGap: true });
     await page.addInitScript(() => {
-      localStorage.setItem("vally.theme", "bento-dark");
+      localStorage.setItem("vally.theme", "editorial-dark");
     });
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");

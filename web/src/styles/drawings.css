@@ -48,7 +48,7 @@
 .draw-separator { width:calc(var(--draw-btn-w) - var(--size-12)); height:var(--size-1); margin:var(--rail-sep) 0; background:var(--line); }
 .draw-toolbar-end { display:flex; flex:none; flex-direction:column; align-items:center; gap:var(--rail-gap); width:100%; margin:0; padding:var(--size-4) 0 var(--rail-pad); border-top:var(--size-1) solid var(--line); }
 
-.draw-fav-bar { position:absolute; z-index:var(--z-chart-quickbar); display:flex; align-items:center; gap:var(--size-2); padding:var(--size-3) var(--size-4); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--glass); backdrop-filter:var(--glass-blur); -webkit-backdrop-filter:var(--glass-blur); box-shadow:var(--shadow-s); pointer-events:auto; }
+.draw-fav-bar { position:absolute; z-index:var(--z-chart-quickbar); display:flex; align-items:center; gap:var(--size-2); padding:var(--size-3) var(--size-4); border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--glass); box-shadow:var(--shadow-s); pointer-events:auto; }
 .draw-fav-bar[data-vertical] { flex-direction:column; padding:var(--size-4) var(--size-3); }
 .draw-fav-bar[data-dragging] { border-color:var(--accent); box-shadow:var(--shadow); }
 .draw-fav-grip { display:grid; place-items:center; width:var(--size-16); height:var(--size-24); border-radius:var(--r-s); color:var(--text-3); cursor:grab; touch-action:none; }
@@ -63,7 +63,7 @@
 .draw-fav-mini { display:grid; place-items:center; width:var(--size-24); height:var(--size-24); border-radius:var(--r-s); color:var(--text-3); font-size:var(--fs-xs); }
 .draw-fav-mini:hover { background:var(--hover); color:var(--text); }
 
-.draw-tree { position:absolute; top:var(--size-8); right:var(--size-8); bottom:var(--size-30); z-index:var(--z-chart-panel); width:min(var(--size-260), calc(100% - var(--size-16))); display:flex; flex-direction:column; border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--glass); backdrop-filter:var(--glass-blur); -webkit-backdrop-filter:var(--glass-blur); box-shadow:var(--shadow); pointer-events:auto; overflow:hidden; }
+.draw-tree { position:absolute; top:var(--size-8); right:var(--size-8); bottom:var(--size-30); z-index:var(--z-chart-panel); width:min(var(--size-260), calc(100% - var(--size-16))); display:flex; flex-direction:column; border:var(--size-1) solid var(--line-strong); border-radius:var(--r-m); background:var(--glass); box-shadow:var(--shadow); pointer-events:auto; overflow:hidden; }
 .draw-tree-head { display:flex; align-items:center; justify-content:space-between; padding:var(--size-8) var(--size-10); border-bottom:var(--size-1) solid var(--line); }
 .draw-tree-head h3 { display:flex; align-items:center; gap:var(--size-6); font-size:var(--fs-s); font-weight:600; color:var(--text); }
 .draw-tree-count { padding:1px var(--size-6); border-radius:var(--r-pill); background:var(--raised); color:var(--text-2); font-family:var(--font-mono); font-size:var(--fs-xs); }

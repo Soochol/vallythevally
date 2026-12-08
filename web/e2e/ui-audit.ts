@@ -8,7 +8,7 @@ export interface UiMetrics {
 }
 
 export const UI_CEILINGS: UiMetrics = {
-  borderSides: 97,
+  borderSides: 58,
   controlHeights: 11,
   directionTextPercent: 37,
   semiboldTextPercent: 30,

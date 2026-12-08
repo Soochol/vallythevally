@@ -44,15 +44,25 @@ describe("척도 밖 값 규칙", () => {
     expect(css("/* z-index: 3; font-weight: 700 */ .a { color: var(--text); }")).toEqual({});
   });
 
-  it("기준보다 늘면 파일·규칙·건수를 알리고 같거나 줄면 통과한다", () => {
+  it("기준과 다르면 파일·규칙·건수를 알리고 같을 때만 통과한다", () => {
     const file = { path: "/src/features/x/x.css", text: ".a { z-index: 1; } .b { z-index: 2; }" };
-    expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 1 } })).toEqual(["/src/features/x/x.css unnamed-z: 2건 > 기준 1건"]);
     expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 2 } })).toEqual([]);
-    expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 9 } })).toEqual([]);
-    expect(findScaleRegressions([file], {})).toHaveLength(1);
+    expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 1 } })).toEqual(["/src/features/x/x.css unnamed-z: 2건 > 기준 1건"]);
+    expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 9 } })).toEqual(["/src/features/x/x.css unnamed-z: 2건 < 기준 9건, 기준을 낮추세요"]);
+    expect(findScaleRegressions([file], {})).toEqual(["/src/features/x/x.css unnamed-z: 2건 > 기준 0건"]);
   });
 
-  it("지금 저장소는 기준 파일보다 척도 밖 값을 늘리지 않는다", () => {
+  it("기준에 있는데 실측이 0인 규칙과 파일도 실패한다", () => {
+    const file = { path: "/src/features/x/x.css", text: ".a { z-index: 1; }" };
+    expect(findScaleRegressions([file], { [file.path]: { "unnamed-z": 1, "bold-weight": 2 } })).toEqual(["/src/features/x/x.css bold-weight: 0건 < 기준 2건, 기준을 낮추세요"]);
+    expect(findScaleRegressions([file], { "/src/features/gone/gone.css": { "size-token": 3 } })).toEqual([
+      "/src/features/gone/gone.css size-token: 0건 < 기준 3건, 기준을 낮추세요",
+      "/src/features/x/x.css unnamed-z: 1건 > 기준 0건",
+    ]);
+    expect(findScaleRegressions([{ path: file.path, text: ".a { color: red; }" }], { [file.path]: { "unnamed-z": 1 } })).toEqual(["/src/features/x/x.css unnamed-z: 0건 < 기준 1건, 기준을 낮추세요"]);
+  });
+
+  it("지금 저장소의 척도 밖 값은 기준 파일과 정확히 같다", () => {
     expect(findScaleRegressions(sources, SCALE_BASELINE)).toEqual([]);
   });
 });

@@ -63,13 +63,25 @@ export function countScaleViolations(file: SourceFile): ScaleCounts {
   return counts;
 }
 
-export function findScaleRegressions(files: readonly SourceFile[], baseline: ScaleBaseline): string[] {
-  return files.flatMap((file) => {
+export function measureScaleBaseline(files: readonly SourceFile[]): ScaleBaseline {
+  const measured: Record<string, ScaleCounts> = {};
+  for (const file of files) {
     const counts = countScaleViolations(file);
-    return SCALE_RULES.flatMap((rule) => {
-      const found = counts[rule] ?? 0;
-      const allowed = baseline[file.path]?.[rule] ?? 0;
-      return found > allowed ? [`${file.path} ${rule}: ${found}건 > 기준 ${allowed}건`] : [];
-    });
-  });
+    if (Object.keys(counts).length > 0) measured[file.path] = counts;
+  }
+  return measured;
+}
+
+export function findScaleRegressions(files: readonly SourceFile[], baseline: ScaleBaseline): string[] {
+  const measured = measureScaleBaseline(files);
+  const paths = [...new Set([...Object.keys(measured), ...Object.keys(baseline)])].sort();
+  return paths.flatMap((path) =>
+    SCALE_RULES.flatMap((rule) => {
+      const found = measured[path]?.[rule] ?? 0;
+      const allowed = baseline[path]?.[rule] ?? 0;
+      if (found > allowed) return [`${path} ${rule}: ${found}건 > 기준 ${allowed}건`];
+      if (found < allowed) return [`${path} ${rule}: ${found}건 < 기준 ${allowed}건, 기준을 낮추세요`];
+      return [];
+    }),
+  );
 }

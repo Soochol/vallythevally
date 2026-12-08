@@ -16,7 +16,10 @@ python3 scripts/web.py check src/chart/settings.test.ts
 ```sh
 python3 scripts/web.py e2e e2e/search.spec.ts
 python3 scripts/web.py e2e --grep '조건식' --workers=3
+python3 scripts/web.py e2e --grep @measure --workers=1 e2e/design-gallery-screens.spec.ts
 ```
+
+`@measure` 태그 시험은 기본 실행에서 빠진다. 갤러리 촬영(`design-gallery-screens.spec.ts`)은 마지막 줄처럼 `--grep @measure`로 단독 실행한다.
 
 frozen 의존성 설치, WASM 준비와 타입 검사, 현재 UI의 Vite 빌드가 성공한 뒤 실행별 정적 호스트와 Playwright를 시작한다. Rust 서버·DB·원천 수집을 준비하지 않는다. 각 시험의 `Scenario`가 생성된 애플리케이션 DTO 타입에 맞는 HTTP·WebSocket 응답과 문서 저장 상태를 제공한다. 알 수 없는 API·외부 통신은 실패한다. 준비 단계가 실패하면 시험을 실행하지 않는다.
 
