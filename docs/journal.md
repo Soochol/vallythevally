@@ -56,15 +56,15 @@
 
 ## 공개 모드 자료 흐름과 확정일 캐시
 
-공개 모드에서 `/journal`과 `/journal/analytics`는 운영자 서버 경로(`/api/trading/executions/*`)를 호출하지 않는다. 갈림은 `web/src/api/trading.ts` 한 곳에서 수행하며 `web/src/journal/**`와 `journal-wasm`은 공개 모드 일지 경로에서만 지연 로드된다.
+공개 모드에서 `/journal`과 `/journal/analytics`는 운영자 서버 경로(`/api/trading/executions/*`)를 호출하지 않는다. 갈림은 `web/src/api/trading.ts` 한 곳에서 수행하며 `web/src/journal/**`와 `journal-wasm`은 공개 모드 일지 경로에서만 지연 로드된다. 체결 이력만은 전송 런타임이 있으면 운영자 모드에서도 `publicHistory.ts`로 받는다.
 
-1. **체결 이력**: 키가 연결된 계좌가 준비되면 직결·전송 런타임(`orders.executionHistory`)으로 체결 내역을 조회한다. 키가 없으면 중립 안내만 보이고 조회하지 않으며, 오늘만 지원하는 계좌가 지난 기간을 요청하면 `TodayOnlyNotice`로, 증권사가 주지 않는 지난 날이 있으면 `PastUnavailableNotice`로 안내한다. 지난 날 조회 규칙은 [직결 주문](direct-trading.md)을 따른다.
+1. **체결 이력**: 키가 연결된 계좌가 준비되면 직결·전송 런타임(`orders.executionHistory`)으로 체결 내역을 조회한다. 키가 없으면 중립 안내만 보이고 조회하지 않으며, 오늘만 지원하는 계좌가 지난 기간을 요청하면 `TodayOnlyNotice`로, 증권사가 주지 않는 지난 날이 있으면 첫 제공일을 담아 `PastUnavailableNotice`로 안내한다. 지난 날 조회 규칙은 [직결 주문](direct-trading.md)을 따른다.
 2. **확정일 캐시(IndexedDB `tikk-journal-history-v1`)**:
    - 열쇠: `(accountId, opaqueAccountRef, day)`. 계좌 참조는 SHA-256 기반 불투명 값(`acc_<24hex>`)으로 바꾸어 계좌번호 원문을 저장하지 않는다.
    - 오늘(`today`) 이전의 확정일만 저장한다. 당일은 항상 새로 조회한다.
    - 다시 연 확정일은 엔진·증권사 호출 0건으로 캐시에서 즉시 읽는다.
-   - 미캐시 기간은 최신 구간부터 평일 5일 조각으로 순차 조회하고 조각마다 바로 저장한다. 한 번에 평일 20일까지 받고 남은 평일 수를 `pendingDays`로 돌려주면 화면이 진행을 보이며 이어 받는다.
-   - 증권사가 주지 않는 날(`unservedBefore`보다 앞)은 저장하지 않고 더 옛 조각은 묻지 않는다. 다음에 열 때 경계만 한 번 다시 확인한다.
+   - 미캐시 기간은 최신 날부터 순차 조회하고 답마다 바로 저장한다. 키움은 평일 하루씩, 한투는 구간 하나다. 한 번에 평일 20일까지 받고 남은 평일 수를 `pendingDays`로 돌려주면 화면이 진행을 보이며 이어 받는다.
+   - 증권사가 주지 않는 날(첫 제공일보다 앞)은 저장하지 않고 더 묻지 않는다. 첫 제공일은 날짜가 바뀌거나 새로고침하면 다시 확인한다.
    - 증권사 계좌마다 최대 400일을 유지하며 초과 시 오래된 날부터 삭제한다.
    - 로그아웃, 계정 전환, 키·계좌 삭제 시 해당 계정의 캐시를 즉시 비운다.
 3. **브라우저 WASM 포렌식**: 전용 Web Worker(`web/src/journal/forensicsWorker.ts`)가 `journal-wasm`을 로드해 계산하므로 메인 스레드를 막지 않으며, 날짜가 바뀌면 이전 계산을 폐기한다. 시세 입력은 공용 읽기(`/api/bars/jump`, `/api/symbols/{code}/program-series`, `/api/symbols/{code}/micro-events`)에서 종목당 최대 3건·동시 4건·React Query 열쇠 공유로 모은다. 해당 날짜의 공용 시세 자료가 없으면 포렌식 패널에 "이 날의 시세 자료가 없어 분석을 보여 줄 수 없습니다"를 보이고 체결 목록은 그대로 유지한다.

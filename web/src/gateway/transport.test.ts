@@ -191,19 +191,6 @@ function engineRig(rows: readonly EngineAccountRow[] = [{ target: KIWOOM, label:
   return { ...base, caller, answers };
 }
 
-const FILL = { orderNo: "0000123", symbol: "005930", side: "buy", quantity: 3, price: 71_500, filledAtMs: NOW, venue: "krx" } as const;
-
-function historyRig(answerFor: (from: string) => GatewayOutcome, rows?: readonly EngineAccountRow[]) {
-  const base = engineRig(rows);
-  const spans: string[] = [];
-  base.channel.onRequest = (id, message) => {
-    const query = message.query as { from: string; to: string };
-    spans.push(`${query.from}..${query.to}`);
-    queueMicrotask(() => base.channel.fromVault({ type: "query_result", id, outcome: answerFor(query.from) }));
-  };
-  return { ...base, history: () => spans };
-}
-
 describe("엔진 호출기", () => {
   test("조회 네 가지와 주문 가능 금액은 엔진 조회로 바꾼다", async () => {
     const { caller, channel, answers } = engineRig();
@@ -238,37 +225,11 @@ describe("엔진 호출기", () => {
     expect(channel.requests.map((request) => request.message.type)).toEqual(["order_switch"]);
   });
 
-  test("키움 기간 체결은 평일마다 최신 날부터 하루씩 묻고 날짜 순으로 모은다", async () => {
-    const { caller, channel, history } = historyRig((from) => ok({ type: "fills_range", days: from === "20261130" ? [] : [{ day: from, items: [FILL] }] }));
-    const answer = await caller.call({ type: "fills_range", target: KIWOOM, from: "20261127", to: "20261201" });
-    expect(history()).toEqual(["20261201..20261201", "20261130..20261130", "20261127..20261127"]);
-    expect(answer).toEqual(ok({ type: "fills_range", days: [{ day: "20261127", items: [FILL] }, { day: "20261201", items: [FILL] }] }));
-    expect(channel.requests.every((request) => (request.message.query as { type: string }).type === "fills_range")).toBe(true);
-  });
-
-  test("이력 한도에 닿으면 더 앞선 날은 묻지 않고 어디부터 못 받는지 알린다", async () => {
-    const { caller, history } = historyRig((from) => ok({ type: "fills_range", days: [], ...(from <= "20261127" ? { unservedBefore: "20261128" } : {}) }));
-    const answer = await caller.call({ type: "fills_range", target: KIWOOM, from: "20261123", to: "20261201" });
-    expect(history()).toEqual(["20261201..20261201", "20261130..20261130", "20261127..20261127"]);
-    expect(answer).toEqual(ok({ type: "fills_range", days: [], unservedBefore: "20261128" }));
-  });
-
-  test("한투 기간 체결은 구간 하나로 묻고, 중간에 실패하면 그 오류를 그대로 답한다", async () => {
-    const kis = historyRig(() => ok({ type: "fills_range", days: [], unservedBefore: "20260903" }), [{ target: KIS, label: "한투" }]);
-    expect(await kis.caller.call({ type: "fills_range", target: KIS, from: "20260801", to: "20261201" })).toEqual(ok({ type: "fills_range", days: [], unservedBefore: "20260903" }));
-    expect(kis.history()).toEqual(["20260801..20261201"]);
-    const failing = historyRig((from) => (from === "20261130" ? err("rate_limited") : ok({ type: "fills_range", days: [] })));
-    expect(await failing.caller.call({ type: "fills_range", target: KIWOOM, from: "20261127", to: "20261201" })).toEqual(err("rate_limited"));
-    expect(failing.history()).toEqual(["20261201..20261201", "20261130..20261130"]);
-  });
-
-  test("주말만 있는 구간은 증권사에 묻지 않고, 날짜는 호출기 시계로 자르지 않고 받은 대로 엔진에 맡긴다", async () => {
-    const weekend = historyRig(() => err("unknown"));
-    expect(await weekend.caller.call({ type: "fills_range", target: KIWOOM, from: "20261128", to: "20261129" })).toEqual(ok({ type: "fills_range", days: [] }));
-    expect(weekend.channel.requests).toEqual([]);
-    const ahead = historyRig(() => err("unsupported"));
-    expect(await ahead.caller.call({ type: "fills_range", target: KIWOOM, from: "20991201", to: "20991201" })).toEqual(err("unsupported"));
-    expect(ahead.history()).toEqual(["20991201..20991201"]);
+  test("기간 체결은 받은 구간을 나누지 않고 엔진 조회 하나로 바꿔 답을 그대로 돌려준다", async () => {
+    const { caller, channel, answers } = engineRig();
+    answers.fills_range = ok({ type: "fills_range", days: [], unservedBefore: "20260903" });
+    expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261123", to: "20261201" })).toEqual(answers.fills_range);
+    expect(channel.requests.map((request) => request.message.query)).toEqual([{ type: "fills_range", from: "20261123", to: "20261201" }]);
   });
 
   test("계좌 목록은 열쇠가 아는 계좌와 기능 집합이고, 구독 호출은 보낼 것이 없으며, 엔진에 없는 호출은 지원하지 않는다", async () => {

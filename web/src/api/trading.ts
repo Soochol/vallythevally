@@ -8,7 +8,12 @@ import { gatewayRuntime } from "../gateway/start";
 import { isPublicMode } from "../public-mode/serverMode";
 import { ApiRequestError, getJson } from "./http";
 
-export type ExecutionHistory = TradingExecutionHistory & { readonly unavailableDays?: number; readonly unservedBefore?: string };
+export type PastCoverage = { readonly kind: "full" } | { readonly kind: "cut"; readonly before: string };
+
+export interface ExecutionHistory {
+  readonly history: TradingExecutionHistory;
+  readonly past: PastCoverage;
+}
 
 const STALE_MS = 15_000;
 const GC_TIME_MS = 10 * 60 * 1000;
@@ -53,7 +58,7 @@ export async function fetchTradingExecutionHistory(
   range: readonly [string, string] | null,
   signal?: AbortSignal,
 ): Promise<ExecutionHistory> {
-  if (isPublicMode()) {
+  if (isPublicMode() || gatewayRuntime() !== null) {
     const { fetchPublicExecutionHistory } = await import("../journal/publicHistory");
     return fetchPublicExecutionHistory(accountRef, range, signal);
   }
@@ -64,7 +69,7 @@ export async function fetchTradingExecutionHistory(
   }
   if (accountRef !== null && accountRef !== "") params.set("account", accountRef);
   const query = params.toString();
-  return gatewayRuntime()?.orders.executionHistory(accountRef, range) ?? getJson<TradingExecutionHistory>(`/api/trading/executions/history${query === "" ? "" : `?${query}`}`, signal);
+  return { history: await getJson<TradingExecutionHistory>(`/api/trading/executions/history${query === "" ? "" : `?${query}`}`, signal), past: { kind: "full" } };
 }
 
 export function tradingExecutionHistoryQuery(
