@@ -34,24 +34,28 @@ pub(super) fn read_day<K: CollectedKind>(
     if targets.is_empty() {
         return Ok(StoreDay { snapshots: Vec::new(), gaps });
     }
-    let conn = store.connect()?;
+    let snapshots = store.read(|conn| query_snapshots::<K>(conn, &targets, date, stock_code))?;
+    Ok(StoreDay { snapshots, gaps })
+}
+
+fn query_snapshots<K: CollectedKind>(conn: &duckdb::Connection, targets: &[(String, PathBuf)], date: KstDate, stock_code: &str) -> Result<Vec<K::View>, String> {
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + 86_400_000;
     let fids = K::fids();
     let plus_fids = K::plus_sign_fids();
     let mut ordered: Vec<(i64, i64, K::View)> = Vec::new();
     let mut skipped: u64 = 0;
-    for (symbol, path) in &targets {
+    for (symbol, path) in targets {
         let path_text = path_str(path)?;
         let active_fids: Vec<u32> = fids
             .iter()
             .copied()
-            .filter(|fid| parquet_has_column(&conn, path_text, &format!("f{fid}")))
+            .filter(|fid| parquet_has_column(conn, path_text, &format!("f{fid}")))
             .collect();
         let active_plus: Vec<u32> = plus_fids
             .iter()
             .copied()
-            .filter(|fid| active_fids.contains(fid) && parquet_has_column(&conn, path_text, &format!("f{fid}_plus")))
+            .filter(|fid| active_fids.contains(fid) && parquet_has_column(conn, path_text, &format!("f{fid}_plus")))
             .collect();
         let sql = build_query(fids, &active_fids, &active_plus);
         let mut stmt = conn.prepare(&sql).map_err(|e| format!("수집 저장소 조회 준비 실패: {e}"))?;
@@ -80,8 +84,7 @@ pub(super) fn read_day<K: CollectedKind>(
     if skipped > 0 {
         tracing::warn!(type_code = K::TYPE_CODE, symbol = %stock_code, skipped, "수집 저장소 행을 읽지 못해 건너뛰었습니다");
     }
-    let snapshots = ordered.into_iter().map(|(_, _, view)| view).collect();
-    Ok(StoreDay { snapshots, gaps })
+    Ok(ordered.into_iter().map(|(_, _, view)| view).collect())
 }
 
 fn parquet_has_column(conn: &duckdb::Connection, path_text: &str, column: &str) -> bool {

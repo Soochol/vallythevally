@@ -47,6 +47,7 @@ const OTHER_RETRY_DELAYS: &[Duration] = &[Duration::from_secs(1), Duration::from
 const SCREEN_SEND_BUDGET: u8 = 4;
 const OTHER_SEND_BUDGET: u8 = 6;
 const GATE_WAIT: Duration = Duration::from_secs(30);
+const PROBE_YIELD: Duration = Duration::from_secs(30);
 const GATE_LONG_WAIT: Duration = Duration::from_secs(5 * 60);
 const GATE_MISSES_BEFORE_LONG_WAIT: u8 = 3;
 const PATH_GATE_WAITS: &[Duration] = &[
@@ -596,6 +597,11 @@ enum Gate {
     Probing { probe: u64, cause: Failure, misses: u8 },
 }
 
+struct ProbeTurn {
+    failed: Endpoint,
+    another_tr_waited: bool,
+}
+
 #[derive(Default)]
 struct Queue {
     #[cfg(test)]
@@ -619,6 +625,7 @@ struct Queue {
     long_path_strikes: HashMap<Endpoint, u8>,
     failed_once: HashSet<Endpoint>,
     gate: Gate,
+    probe_turn: Option<ProbeTurn>,
     down: DownRecord,
     upstream: Upstream,
     jitter: Jitter,
@@ -730,6 +737,17 @@ impl Queue {
         for id in ids {
             self.finish(id, Err(err.clone()));
         }
+    }
+
+    fn refuse_while_shared_gate_closed(&mut self, err: &KiwoomError) {
+        if let Some(turn) = &mut self.probe_turn {
+            turn.another_tr_waited |= self.lanes.iter().flatten().any(|id| self.jobs[id].key.api_id != turn.failed);
+        }
+        self.fail_queued(err);
+    }
+
+    fn tr_yielding_the_probe(&self) -> Option<Endpoint> {
+        self.probe_turn.as_ref().filter(|turn| turn.another_tr_waited).map(|turn| turn.failed)
     }
 
     fn stop_path(&mut self, failure: &Failure) {
@@ -1268,11 +1286,20 @@ impl Inner {
             match &q.gate {
                 Gate::Closed { opens, until, cause, .. } if now < *opens => {
                     let err = KiwoomError::Gated { until: *until, cause: GateCause::Failure(cause.clone()) };
-                    q.fail_queued(&err);
+                    q.refuse_while_shared_gate_closed(&err);
                     has_market = false;
                 }
+                Gate::Closed { opens, cause, .. } => {
+                    let yield_ends = *opens + PROBE_YIELD;
+                    if let Some(endpoint) = q.tr_yielding_the_probe().filter(|_| now < yield_ends) {
+                        let until = now_kst.plus_secs(yield_ends.duration_since(now).as_secs_f64().ceil() as i64);
+                        let err = KiwoomError::Gated { until, cause: GateCause::Failure(cause.clone()) };
+                        q.fail_endpoint_queued(endpoint, &err);
+                        has_market = q.has_market_work();
+                    }
+                }
                 Gate::Probing { .. } => has_market = false,
-                Gate::Open | Gate::Closed { .. } => {}
+                Gate::Open => {}
             }
         }
         if has_market {
@@ -1613,6 +1640,7 @@ impl Inner {
         let until = self.clock.now().plus_secs(wait.as_secs() as i64);
         tracing::warn!(api_id = cause.api_id().as_str(), category = ?cause.category(), misses, %until, "조회 관문을 닫습니다. 그 시각에 확인 요청 하나만 보냅니다");
         q.gate = Gate::Closed { opens: Instant::now() + wait, until, cause: cause.clone(), misses };
+        q.probe_turn = None;
         KiwoomError::Gated { until, cause: GateCause::Failure(cause) }
     }
 
@@ -1800,6 +1828,7 @@ impl Inner {
         if is_order_write && (order_write_resends || failure.policy().stop.closes_shared_gate()) {
             return self.market_failed(q, id, failure);
         }
+        let down_endpoint = failure.policy().stop.waits_for_second_answer().then(|| failure.api_id());
         let (err, pending_halt) = match (cause.policy().stop, failure.policy().stop) {
             (closed, again) if closed.closes_shared_gate() && again.closes_shared_gate() => (self.close_gate(q, failure, misses.saturating_add(1)), None),
             (_, again) if again.waits_for_second_answer() => (self.close_gate(q, failure, 0), None),
@@ -1810,6 +1839,10 @@ impl Inner {
             }
             _ => return self.market_failed(q, id, failure),
         };
+        if let Some(endpoint) = down_endpoint {
+            q.down.probe_unanswered(endpoint);
+            q.probe_turn = Some(ProbeTurn { failed: endpoint, another_tr_waited: false });
+        }
         Self::finish_or_defer_halt(q, id, err, pending_halt)
     }
 
@@ -3014,6 +3047,60 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(300)).await;
         tr_call(&rest, ApiId::Ka10081, "healed", Priority::Screen).await.unwrap();
         assert!(rest.gates().paths.is_empty() && rest.gates().shared.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shared_gate_hands_the_probe_to_another_tr_after_one_tr_fails_it() {
+        let (fake, _down) = only_the_daily_chart_is_down();
+        let rest = rest(&fake);
+        rest.set_jitter(Jitter::none());
+        tr_call(&rest, ApiId::Ka10081, "quiet", Priority::Screen).await.unwrap_err();
+        tokio::time::sleep(Duration::from_secs(gate_wait(&rest))).await;
+        tr_call(&rest, ApiId::Ka10081, "probe", Priority::Screen).await.unwrap_err();
+        tr_call(&rest, ApiId::Ka10099, "waited", Priority::Screen).await.unwrap_err();
+        tokio::time::sleep(Duration::from_secs(gate_wait(&rest))).await;
+        let before = sends_of(&fake, ApiId::Ka10081);
+        let yielded = tr_call(&rest, ApiId::Ka10081, "yielded", Priority::Screen).await.unwrap_err();
+        assert_eq!(gated_for(&rest, &yielded), Some(30));
+        assert_eq!(sends_of(&fake, ApiId::Ka10081), before, "방금 확인에 실패한 TR은 다른 TR에 차례를 넘긴다");
+        tr_call(&rest, ApiId::Ka10099, "takes-the-turn", Priority::Screen).await.unwrap();
+        let err = tr_call(&rest, ApiId::Ka10081, "after", Priority::Screen).await.unwrap_err();
+        assert!(matches!(&err, KiwoomError::Gated { cause: GateCause::EndpointDown(_), .. }), "{err:?}");
+        assert!(rest.gates().shared.is_none());
+        tr_call(&rest, ApiId::Ka10099, "flows", Priority::Screen).await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_tr_that_failed_the_probe_probes_again_when_the_other_tr_does_not_come_back() {
+        let (fake, down) = only_the_daily_chart_is_down();
+        let rest = rest(&fake);
+        rest.set_jitter(Jitter::none());
+        tr_call(&rest, ApiId::Ka10081, "quiet", Priority::Screen).await.unwrap_err();
+        tokio::time::sleep(Duration::from_secs(gate_wait(&rest))).await;
+        tr_call(&rest, ApiId::Ka10081, "probe", Priority::Screen).await.unwrap_err();
+        tr_call(&rest, ApiId::Ka10099, "waited", Priority::Screen).await.unwrap_err();
+        down.store(false, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_secs(gate_wait(&rest)) + PROBE_YIELD).await;
+        tr_call(&rest, ApiId::Ka10081, "alone", Priority::Screen).await.unwrap();
+        assert!(rest.gates().shared.is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn two_requests_of_one_tr_failing_together_wait_for_their_confirmations() {
+        let (fake, _down) = only_the_daily_chart_is_down();
+        let rest = rest(&fake);
+        rest.set_jitter(Jitter::none());
+        tr_call(&rest, ApiId::Ka10099, "before", Priority::Screen).await.unwrap();
+        let failing = rest.clone();
+        let failing = tokio::spawn(async move { tokio::join!(tr_call(&failing, ApiId::Ka10081, "a", Priority::Screen), tr_call(&failing, ApiId::Ka10081, "b", Priority::Screen)) });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        tr_call(&rest, ApiId::Ka10099, "between", Priority::Screen).await.unwrap();
+        let (first, second) = failing.await.unwrap();
+        first.unwrap_err();
+        second.unwrap_err();
+        let gates = rest.gates();
+        assert!(gates.shared.is_none(), "{gates:?}");
+        assert_eq!(gates.paths.iter().map(|path| path.api_id).collect::<Vec<_>>(), ["ka10081"]);
     }
 
     #[tokio::test(start_paused = true)]
