@@ -531,7 +531,7 @@ function intradayWithFutures() {
   }
   points.push(
     { at: dayStart + 930 * 60, individualEok: -550, foreignEok: 720, institutionEok: -170, programEok: 450, futuresIndividualEok: -480, futuresForeignEok: 1020, futuresInstitutionEok: -540 },
-    { at: dayStart + 945 * 60, individualEok: null, foreignEok: null, institutionEok: null, programEok: null, futuresIndividualEok: -510, futuresForeignEok: 1120, futuresInstitutionEok: -610 },
+    { at: dayStart + 970 * 60, individualEok: null, foreignEok: null, institutionEok: null, programEok: null, futuresIndividualEok: -510, futuresForeignEok: 1120, futuresInstitutionEok: -610 },
   );
   return { ...base, points };
 }
@@ -568,7 +568,7 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
     await expect(flow.locator('.mk-line[data-subject="futuresForeign"]')).toHaveAttribute("d", /^M/);
     await expect(flow.locator(".mk-lines-ext")).toHaveCount(2);
     await expect(flow.locator(".mk-lines-xaxis li").first()).toHaveText("08:45");
-    await expect(flow.locator(".mk-lines-xaxis li").last()).toHaveText("15:45");
+    await expect(flow.locator(".mk-lines-xaxis li").last()).toHaveText("16:10");
     await expect(flow.getByRole("list", { name: "누적선 범례" })).toContainText("선물 외국인");
 
     const pointer = flow.getByTestId("flow-pointer");

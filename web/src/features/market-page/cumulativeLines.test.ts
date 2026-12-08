@@ -59,7 +59,7 @@ describe("cumulativeLines", () => {
       point(525 * 60, null, null, null, null, 80),
       point(540 * 60, 10, 50, -60, 20, 120),
       point(930 * 60, 30, 180, -210, 90, 400),
-      point(945 * 60, null, null, null, null, 460),
+      point(970 * 60, null, null, null, null, 460),
     ];
     const spotOnly = cumulativeLines(withFutures)!;
     expect([spotOnly.from, spotOnly.to]).toEqual([540 * 60, 930 * 60]);
@@ -69,24 +69,24 @@ describe("cumulativeLines", () => {
     const onlyFutures = [point(525 * 60, null, null, null, null, 80)];
     expect(cumulativeLines(onlyFutures)).toBeNull();
   });
-  it("겹치기를 켜면 08:45~15:45로 축을 넓히고 연장 띠와 선물 경로를 계산한다", () => {
+  it("겹치기를 켜면 08:45~16:10으로 축을 넓히고 연장 띠와 선물 경로를 계산한다", () => {
     const withFutures = [
       point(525 * 60, null, null, null, null, 80),
       point(540 * 60, 10, 50, -60, 20, 120),
       point(930 * 60, 30, 180, -210, 90, 400),
-      point(945 * 60, null, null, null, null, 460),
+      point(970 * 60, null, null, null, null, 460),
     ];
     const overlay = cumulativeLines(withFutures, { includeFutures: true })!;
-    expect([overlay.from, overlay.to]).toEqual([525 * 60, 945 * 60]);
+    expect([overlay.from, overlay.to]).toEqual([525 * 60, 970 * 60]);
     expect(overlay.max).toBe(460);
     expect(lastFuturesValue(overlay)).toBe(460);
     expect(futuresValueAt(overlay, 525 * 60)).toBe(80);
-    expect(nearestTime(overlay, 944 * 60)).toBe(945 * 60);
-    expect(futuresLinePath(overlay, { width: 420, height: 100 })).toMatch(/^M0\.0 .+ L420\.0 0\.0$/);
-    const bands = extendedBands(overlay, { width: 420, height: 100 });
+    expect(nearestTime(overlay, 969 * 60)).toBe(970 * 60);
+    expect(futuresLinePath(overlay, { width: 445, height: 100 })).toMatch(/^M0\.0 .+ L445\.0 0\.0$/);
+    const bands = extendedBands(overlay, { width: 445, height: 100 });
     expect(bands).toEqual([
       { x: 0, width: 15 },
-      { x: 405, width: 15 },
+      { x: 405, width: 40 },
     ]);
   });
 });
