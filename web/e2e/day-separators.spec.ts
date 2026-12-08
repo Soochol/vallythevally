@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { UTCTimestamp } from "lightweight-charts";
 import type { Bar } from "../src/api/generated/Bar";
-import { type ChartSettings, DEFAULT_CHART_SETTINGS } from "../src/chart/settings";
+import { type ChartSettings, SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { type Scenario, cell, DEFAULT_LAYOUT_ID, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
 
@@ -28,7 +28,7 @@ function openMinute(scenario: Scenario, settings: Partial<ChartSettings> = {}) {
     { body: { symbol: "005930", venue: "combined", period: "3m", bars: minuteBars, current: null, nextBefore: null, seq: null } });
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "005930", venue: "combined", period: "3m",
-    chartSettings: { ...DEFAULT_CHART_SETTINGS, ...settings } }) });
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, ...settings } }) });
 }
 
 async function waitChartWidthStable(page: Page) {

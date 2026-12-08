@@ -1,6 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import type { CrosshairScope } from "../../api/generated/CrosshairScope";
-import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, DEFAULT_CHART_SETTINGS, type ExtremeBasis, PERIOD_PROFILE_LABEL, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
+import { CHART_STYLE_LABEL, type ChartSettings, type ChartStyle, clampVisibleBars, SAVED_CHART_BASE_SETTINGS, type ExtremeBasis, PERIOD_PROFILE_LABEL, periodProfileOf, type PriceScale, shownScale, VISIBLE_BARS_MAX, VISIBLE_BARS_MIN } from "../../chart/settings";
 import { useSymbolInfo } from "../../api/queries";
 import { PERIOD_LABEL } from "../../lib/symbol";
 import { useCell, useLayoutStore } from "../../stores/layout";
@@ -33,22 +33,22 @@ const CROSSHAIR_SCOPES = [
 
 function isSectionModified(sectionId: ChartSettingsSectionId, settings: ChartSettings): boolean {
   if (sectionId === "bars") {
-    return settings.style !== DEFAULT_CHART_SETTINGS.style
-      || settings.candlesOnTop !== DEFAULT_CHART_SETTINGS.candlesOnTop
-      || settings.showLegend !== DEFAULT_CHART_SETTINGS.showLegend
-      || settings.showOhlcChange !== DEFAULT_CHART_SETTINGS.showOhlcChange
-      || settings.showExtremes !== DEFAULT_CHART_SETTINGS.showExtremes
-      || settings.extremeBasis !== DEFAULT_CHART_SETTINGS.extremeBasis;
+    return settings.style !== SAVED_CHART_BASE_SETTINGS.style
+      || settings.candlesOnTop !== SAVED_CHART_BASE_SETTINGS.candlesOnTop
+      || settings.showLegend !== SAVED_CHART_BASE_SETTINGS.showLegend
+      || settings.showOhlcChange !== SAVED_CHART_BASE_SETTINGS.showOhlcChange
+      || settings.showExtremes !== SAVED_CHART_BASE_SETTINGS.showExtremes
+      || settings.extremeBasis !== SAVED_CHART_BASE_SETTINGS.extremeBasis;
   }
   if (sectionId === "axes") {
-    return settings.scale !== DEFAULT_CHART_SETTINGS.scale
-      || settings.scalePriceOnly !== DEFAULT_CHART_SETTINGS.scalePriceOnly
-      || settings.showHorzGrid !== DEFAULT_CHART_SETTINGS.showHorzGrid
-      || settings.showVertGrid !== DEFAULT_CHART_SETTINGS.showVertGrid;
+    return settings.scale !== SAVED_CHART_BASE_SETTINGS.scale
+      || settings.scalePriceOnly !== SAVED_CHART_BASE_SETTINGS.scalePriceOnly
+      || settings.showHorzGrid !== SAVED_CHART_BASE_SETTINGS.showHorzGrid
+      || settings.showVertGrid !== SAVED_CHART_BASE_SETTINGS.showVertGrid;
   }
-  return settings.visibleBars !== DEFAULT_CHART_SETTINGS.visibleBars
-    || settings.regularHoursOnly !== DEFAULT_CHART_SETTINGS.regularHoursOnly
-    || settings.showDaySeparators !== DEFAULT_CHART_SETTINGS.showDaySeparators;
+  return settings.visibleBars !== SAVED_CHART_BASE_SETTINGS.visibleBars
+    || settings.regularHoursOnly !== SAVED_CHART_BASE_SETTINGS.regularHoursOnly
+    || settings.showDaySeparators !== SAVED_CHART_BASE_SETTINGS.showDaySeparators;
 }
 
 export function isChartSettingsModified(settings: ChartSettings): boolean {
@@ -94,19 +94,19 @@ export function ChartSettingsSections({ cellId, onClose, embedded = false }: { c
     setDraft(null);
     setChartSettings(cellId, {
       ...settings,
-      style: DEFAULT_CHART_SETTINGS.style,
-      scale: locked ? settings.scale : DEFAULT_CHART_SETTINGS.scale,
-      visibleBars: DEFAULT_CHART_SETTINGS.visibleBars,
-      showLegend: DEFAULT_CHART_SETTINGS.showLegend,
-      showOhlcChange: DEFAULT_CHART_SETTINGS.showOhlcChange,
-      showExtremes: DEFAULT_CHART_SETTINGS.showExtremes,
-      extremeBasis: DEFAULT_CHART_SETTINGS.extremeBasis,
-      showHorzGrid: DEFAULT_CHART_SETTINGS.showHorzGrid,
-      showVertGrid: DEFAULT_CHART_SETTINGS.showVertGrid,
-      showDaySeparators: DEFAULT_CHART_SETTINGS.showDaySeparators,
-      regularHoursOnly: DEFAULT_CHART_SETTINGS.regularHoursOnly,
-      candlesOnTop: DEFAULT_CHART_SETTINGS.candlesOnTop,
-      scalePriceOnly: DEFAULT_CHART_SETTINGS.scalePriceOnly,
+      style: SAVED_CHART_BASE_SETTINGS.style,
+      scale: locked ? settings.scale : SAVED_CHART_BASE_SETTINGS.scale,
+      visibleBars: SAVED_CHART_BASE_SETTINGS.visibleBars,
+      showLegend: SAVED_CHART_BASE_SETTINGS.showLegend,
+      showOhlcChange: SAVED_CHART_BASE_SETTINGS.showOhlcChange,
+      showExtremes: SAVED_CHART_BASE_SETTINGS.showExtremes,
+      extremeBasis: SAVED_CHART_BASE_SETTINGS.extremeBasis,
+      showHorzGrid: SAVED_CHART_BASE_SETTINGS.showHorzGrid,
+      showVertGrid: SAVED_CHART_BASE_SETTINGS.showVertGrid,
+      showDaySeparators: SAVED_CHART_BASE_SETTINGS.showDaySeparators,
+      regularHoursOnly: SAVED_CHART_BASE_SETTINGS.regularHoursOnly,
+      candlesOnTop: SAVED_CHART_BASE_SETTINGS.candlesOnTop,
+      scalePriceOnly: SAVED_CHART_BASE_SETTINGS.scalePriceOnly,
     });
   };
 

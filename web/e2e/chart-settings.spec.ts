@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { type ChartSettings, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
+import { type ChartSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
 import type { Bar } from "../src/api/generated/Bar";
 import type { QuoteTotalsPage } from "../src/api/generated/QuoteTotalsPage";
 import { installChartProbe } from "./chart-probe";
@@ -440,7 +440,7 @@ const extremesSwitch = (page: Page) => popover(page).getByRole("switch", { name:
 const basisGroup = (page: Page) => popover(page).getByRole("group", { name: "최고·최저 등락률" });
 
 function openWith(scenario: Scenario, settings: Partial<ChartSettings>, bars: Bar[] = zigzagBars) {
-  openWithRaw(scenario, { ...DEFAULT_CHART_SETTINGS, ...settings }, bars);
+  openWithRaw(scenario, { ...SAVED_CHART_BASE_SETTINGS, ...settings }, bars);
 }
 
 function openWithRaw(scenario: Scenario, chartSettings: object, bars: Bar[] = zigzagBars) {
@@ -461,7 +461,7 @@ const ohlcCells = (bar: Bar, prev: Bar | null) =>
   ([["시", bar.o], ["고", bar.h], ["저", bar.l], ["종", bar.c]] as const).map(([k, v]) => `${k}${won(v)}${prev ? ` (${pct(prev.c, v)})` : ""}`);
 
 const PRICE_MA: IndicatorConfig = { id: "ma-price", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-2"], width: 1 } };
-const VOLUME_ID = DEFAULT_CHART_SETTINGS.indicators[0]!.id;
+const VOLUME_ID = SAVED_CHART_BASE_SETTINGS.indicators[0]!.id;
 const legendSwitch = (page: Page) => popover(page).getByRole("switch", { name: /^범례/ });
 const fallbackBadge = (page: Page) => cell(page).getByText("통합", { exact: true });
 
@@ -496,7 +496,7 @@ async function expectLegendOff(page: Page) {
 
 test("범례 스위치를 끄면 통합 표시와 봉 값 줄만 한 줄로 남기고, 다른 주기 프로필과 독립 보관하며 새로고침해도 꺼진 채다", async ({ page, scenario }) => {
   showFallbackBadge(scenario);
-  openWith(scenario, { indicators: [...DEFAULT_CHART_SETTINGS.indicators, PRICE_MA], compare: ["000660"] });
+  openWith(scenario, { indicators: [...SAVED_CHART_BASE_SETTINGS.indicators, PRICE_MA], compare: ["000660"] });
   await open(page);
   const rows = legendRows(page);
   for (const row of [...Object.values(rows), ohlc(page)]) await expect(row).toBeVisible();
@@ -560,7 +560,7 @@ test("범례를 끈 채 거래소 조회가 실패해도 위 막대에서 다른
 });
 
 test("showOhlc: false가 든 옛 설정은 봉 값 줄과 범례를 모두 보인다", async ({ page, scenario }) => {
-  const { showLegend: _legend, ...current } = DEFAULT_CHART_SETTINGS;
+  const { showLegend: _legend, ...current } = SAVED_CHART_BASE_SETTINGS;
   openWithRaw(scenario, { ...current, indicators: [...current.indicators, PRICE_MA], showOhlc: false });
   await open(page);
   for (const row of [legendRows(page).name, legendRows(page).priceRow, legendRows(page).maRow, ohlc(page)]) await expect(row).toBeVisible();
@@ -634,7 +634,7 @@ test("봉 값이 그대로면 크기가 바뀌어 다시 그려도 봉 값 줄�
 test("범례를 끈 지수는 통합 표시 자리 없이 봉 값이 범례 왼쪽 끝에서 시작한다", async ({ page, scenario }) => {
   const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
   scenario.documents.saveLayout({ ...layout, revision: layout.revision + 1, windows: withFirstChart(layout, { symbol: "IDX:001", venue: null, period: "D",
-    chartSettings: { ...DEFAULT_CHART_SETTINGS, showLegend: false } }) });
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, showLegend: false } }) });
   await page.goto("/");
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
   await expect(ohlc(page)).toBeVisible();
@@ -644,7 +644,7 @@ test("범례를 끈 지수는 통합 표시 자리 없이 봉 값이 범례 왼�
 });
 
 test("가격 패널에 겹친 거래량의 범례 줄도 범례를 끄면 숨는다", async ({ page, scenario }) => {
-  const volume = DEFAULT_CHART_SETTINGS.indicators[0]!;
+  const volume = SAVED_CHART_BASE_SETTINGS.indicators[0]!;
   openWith(scenario, { indicators: [{ ...volume, panel: "price" }], panels: [] });
   await open(page);
   const volumeRow = cell(page).locator(`[data-indicator-row="${volume.id}"]`);
@@ -670,9 +670,9 @@ test("390x844에서 범례를 끄면 봉 값 줄만 남고 휴대폰 머리의 �
       );
     },
     {
-      ...DEFAULT_CHART_SETTINGS,
+      ...SAVED_CHART_BASE_SETTINGS,
       showLegend: false,
-      indicators: [...DEFAULT_CHART_SETTINGS.indicators, PRICE_MA],
+      indicators: [...SAVED_CHART_BASE_SETTINGS.indicators, PRICE_MA],
       compare: ["000660"],
     },
   );
@@ -874,7 +874,7 @@ test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점�
     },
   );
 
-  const volPanelId = DEFAULT_CHART_SETTINGS.panels[0]!.id;
+  const volPanelId = SAVED_CHART_BASE_SETTINGS.panels[0]!.id;
   const quoteTotalsInd: IndicatorConfig = {
     id: "qt-left-axis",
     spec: { kind: "quoteTotals", unit: "density" },
@@ -891,10 +891,10 @@ test("분봉에서 좌측 가격축이 열려도 화면 내 최고·최저 점�
       venue: "combined",
       period: "5m",
       chartSettings: {
-        ...DEFAULT_CHART_SETTINGS,
+        ...SAVED_CHART_BASE_SETTINGS,
         visibleBars: 60,
         showExtremes: true,
-        indicators: [...DEFAULT_CHART_SETTINGS.indicators, quoteTotalsInd],
+        indicators: [...SAVED_CHART_BASE_SETTINGS.indicators, quoteTotalsInd],
       },
     }),
   });

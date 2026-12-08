@@ -23,7 +23,7 @@ import type { WatchView } from "../api/generated/WatchView";
 import {
   applyPeriodSettings,
   type ChartSettings,
-  DEFAULT_CHART_SETTINGS,
+  SAVED_CHART_BASE_SETTINGS,
   DEFAULT_PERIOD_CHART_SETTINGS,
   extractPeriodSettings,
   PERIOD_PROFILES,
@@ -177,7 +177,7 @@ export const DEFAULT_LAYOUT: EditableLayout = {
   name: "기본",
   sync: { crosshair: true, scroll: true, crosshairScope: "all" },
   windows: [
-    { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+    { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
     { id: windowId("watchlist"), link: "a", kind: "watchlist" },
     { id: windowId("screener"), link: "a", kind: "screener" },
   ],

@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { FinancialsPage } from "../src/api/generated/FinancialsPage";
 import type { Layout } from "../src/api/generated/Layout";
 import type { Scenario } from "./fixtures/scenario";
-import { DEFAULT_CHART_SETTINGS, extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
+import { SAVED_CHART_BASE_SETTINGS, extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
 import { openAdd } from "./indicator-ui";
@@ -55,7 +55,7 @@ async function refresh(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-const DEFAULT_MA_ROWS = DEFAULT_CHART_SETTINGS.indicators.filter((indicator) => indicator.spec.kind === "ma").length;
+const DEFAULT_MA_ROWS = SAVED_CHART_BASE_SETTINGS.indicators.filter((indicator) => indicator.spec.kind === "ma").length;
 
 for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표" : "데스크톱 재무지표", () => {
   test.use({ ...(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}) });

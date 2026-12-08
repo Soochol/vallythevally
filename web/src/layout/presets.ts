@@ -1,5 +1,5 @@
 import type { LayoutSync } from "../api/generated/LayoutSync";
-import { DEFAULT_CHART_SETTINGS } from "../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import type { EditableLayout, WindowState } from "../stores/layout";
 import { windowId, type WindowId } from "./kinds";
 import type { DockNode, Placement, Rect } from "./placement";
@@ -43,7 +43,7 @@ export const LAYOUT_PRESETS: readonly LayoutPreset[] = Object.freeze([
     summary: "차트와 관심종목·스크리너를 나란히 봅니다",
     sync: DEFAULT_SYNC,
     windows: [
-      { id: DEFAULT_CHART, link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+      { id: DEFAULT_CHART, link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
       { id: WATCHLIST, link: "a", kind: "watchlist" },
       { id: SCREENER, link: "a", kind: "screener" },
     ],

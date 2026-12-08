@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { DEFAULT_CHART_SETTINGS, extractPeriodSettings } from "../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS, extractPeriodSettings } from "../chart/settings";
 import { normalizeHex } from "../lib/colors";
 import { detachWindow, moveFloat } from "../layout/dock/floats";
 import { useUiStore } from "./ui";
@@ -75,7 +75,7 @@ test("배치 반영은 같은 배치면 저장하지 않는다", () => {
 });
 
 const chart = (id: string, link: LinkColor | null, symbol: SymbolCode, period: ChartWindowState["period"]): ChartWindowState =>
-  ({ id: windowId(id), link, kind: "chart", symbol, period, chartSettings: DEFAULT_CHART_SETTINGS });
+  ({ id: windowId(id), link, kind: "chart", symbol, period, chartSettings: SAVED_CHART_BASE_SETTINGS });
 
 function linked(...extra: WindowState[]) {
   const layout = structuredClone(DEFAULT_LAYOUT);
@@ -217,7 +217,7 @@ test("색을 맞추면 앞선 차트의 종목을 따른다", () => {
 });
 
 test("차트 더하기는 원본 칸의 종목·봉 주기·차트 설정·연동 색을 복사해 원본 옆 묶음에 놓고, 8개가 차면 더하지 않는다", () => {
-  const source = { ...firstChart(), symbol: "005930", period: "W" as const, link: "b" as const, chartSettings: { ...DEFAULT_CHART_SETTINGS, style: "line" as const, visibleBars: 120 } };
+  const source = { ...firstChart(), symbol: "005930", period: "W" as const, link: "b" as const, chartSettings: { ...SAVED_CHART_BASE_SETTINGS, style: "line" as const, visibleBars: 120 } };
   useLayoutStore.setState({ layout: { ...state().layout, windows: state().layout.windows.map((w) => (w.id === source.id ? source : w)) } });
   const id = state().addChart(source.id, room);
   if (!id) throw new Error("차트 창을 더하지 못했습니다");
@@ -1268,7 +1268,7 @@ test("모두 적용으로 전역 템플릿과 같아진 칸이 다른 주기로 
   expect(chartWindow(state().layout, c1).settingsByPeriod?.D?.style).toBe("line");
   expect(chartWindow(state().layout, c2).settingsByPeriod?.D?.style).toBe("line");
 
-  useUiStore.getState().setChartPeriodTemplate("D", extractPeriodSettings({ ...DEFAULT_CHART_SETTINGS, style: "area" }));
+  useUiStore.getState().setChartPeriodTemplate("D", extractPeriodSettings({ ...SAVED_CHART_BASE_SETTINGS, style: "area" }));
   state().setPeriod(c1, "D");
   state().setPeriod(c2, "D");
   expect(chartWindow(state().layout, c1).chartSettings.style).toBe("line");
@@ -1368,7 +1368,7 @@ test("지표만 같은 주기에 모두 적용은 연동 색과 무관하게 모
 test("지표만 같은 주기에 모두 적용은 기존 기본 템플릿의 표시 설정을 유지하고 지표 0개 상태도 적용·복구한다", () => {
   useUiStore.getState().load(DEFAULT_UI_PREFS, {});
   const existingTemplate = extractPeriodSettings({
-    ...DEFAULT_CHART_SETTINGS,
+    ...SAVED_CHART_BASE_SETTINGS,
     style: "area",
     scale: "log",
     showDaySeparators: true,

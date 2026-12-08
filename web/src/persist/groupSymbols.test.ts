@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DEFAULT_CHART_SETTINGS } from "../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import { windowId } from "../layout/kinds";
 import { DEFAULT_LAYOUT, linkedWindowSymbol, useLayoutStore, watchedSymbol, type EditableLayout } from "../stores/layout";
 import { usePersistStore } from "../stores/persist";
@@ -14,7 +14,7 @@ function layoutWith(id: string, windows: EditableLayout["windows"]): EditableLay
 
 function chartlessLayout(id = DEFAULT_LAYOUT.id): EditableLayout {
   return layoutWith(id, [
-    { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+    { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
     { id: windowId("program"), link: "c", kind: "program" },
     { id: windowId("book"), link: "d", kind: "book" },
     { id: windowId("watchlist"), link: "e", kind: "watchlist" },

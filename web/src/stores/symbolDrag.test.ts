@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_CHART_SETTINGS } from "../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import { windowId } from "../layout/kinds";
 import { DEFAULT_LAYOUT, linkedWindowSymbol, useLayoutStore } from "./layout";
 import { applySymbolDrop, isSymbolDropKind, useSymbolDragStore } from "./symbolDrag";
@@ -21,12 +21,12 @@ describe("symbolDrag", () => {
     useLayoutStore.getState().load({
       ...DEFAULT_LAYOUT,
       windows: [
-        { id: windowId("chart-a1"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
-        { id: windowId("chart-a2"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
-        { id: windowId("chart-b1"), link: "b", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("chart-a1"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
+        { id: windowId("chart-a2"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
+        { id: windowId("chart-b1"), link: "b", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("order-b"), link: "b", kind: "order", venue: "krx" },
         { id: windowId("book-b-pinned"), link: "b", kind: "book", symbol: "035420" },
-        { id: windowId("chart-none"), link: null, kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("chart-none"), link: null, kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("brokers-none"), link: null, kind: "brokers" },
         { id: windowId("watchlist"), link: "a", kind: "watchlist" },
         { id: windowId("scanner"), link: null, kind: "scanner" },
@@ -110,7 +110,7 @@ describe("symbolDrag", () => {
     useLayoutStore.getState().load({
       ...DEFAULT_LAYOUT,
       windows: [
-        { id: windowId("chart-a1"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("chart-a1"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("book-c1"), link: "c", kind: "book" },
         { id: windowId("brokers-c1"), link: "c", kind: "brokers" },
         { id: windowId("scanner-c"), link: "c", kind: "scanner" },
