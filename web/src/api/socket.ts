@@ -1,4 +1,5 @@
 import type { BarRoute, FeedRoute } from "../feed/legacy";
+import { browserFeedLossDeps, createFeedLossGate, createWhaleLossGate, type FeedLossDeps, type ScreenFeedEvent, type WhaleLossGate } from "../feed/lossGate";
 import type { SeriesKey } from "./bars";
 import type { AccountStatus } from "./generated/AccountStatus";
 import type { ClientMessage } from "./generated/ClientMessage";
@@ -37,7 +38,7 @@ export type WhaleUnavailableReason = Exclude<WhaleAvailability, "ready">;
 
 export type WhaleSocketEvent =
   | Extract<ServerMessage, { type: "whale_snapshot" | "whale_tick" }>
-  | { readonly type: "whale_unavailable"; readonly reason: WhaleUnavailableReason }
+  | { readonly type: "whale_unavailable"; readonly reason: WhaleUnavailableReason; readonly quiet?: boolean }
   | { readonly type: "whale_restored" };
 
 export type TradingAccountChange = Extract<ServerMessage, { type: "trading_account_changed" }>;
@@ -55,7 +56,7 @@ export type Connection = { socket: "connecting" | "closed" } | { socket: "open";
 
 export interface MarketSocketLike {
   subscribe(key: SeriesKey, handler: (m: SubEvent) => void): () => void;
-  subscribeFeed(request: FeedRequest, handler: (m: FeedEvent) => void): () => void;
+  subscribeFeed(request: FeedRequest, handler: (m: ScreenFeedEvent) => void): () => void;
   /** 지금 연결 상태로 한 번 부르고, 바뀔 때마다 부른다. */
   watch(listener: (c: Connection) => void): () => void;
   /** 지금 보이는 관심종목 전체, 위에서부터. 마지막 것이 비어 있지 않으면 새 `hello`마다 다시 보낸다. */
@@ -116,7 +117,7 @@ function parseServerMessage(text: string): ServerMessage | null {
 
 interface FeedSubscription {
   request: FeedRequest;
-  handler: (m: FeedEvent) => void;
+  receive: (m: FeedEvent) => void;
 }
 
 interface Subscription {
@@ -154,8 +155,13 @@ export class MarketSocket implements MarketSocketLike {
   private socketless = false;
   private readonly routedBars = new Set<string>();
   private readonly routedFeeds = new Set<string>();
+  private readonly whaleLoss: WhaleLossGate;
 
-  constructor(private readonly opts: { url: () => string; connect?: Connect; onKiwoomLink?: (status: KiwoomLinkStatus) => void; onMarketSource?: (status: MarketSourceStatus) => void; onAccount?: (status: AccountStatus) => void; onSetupChanged?: (kinds: readonly DocumentKind[]) => void; onCollectorDaemon?: (judgment: DaemonJudgment, at: UnixSeconds) => void }) {}
+  constructor(private readonly opts: { url: () => string; connect?: Connect; onKiwoomLink?: (status: KiwoomLinkStatus) => void; onMarketSource?: (status: MarketSourceStatus) => void; onAccount?: (status: AccountStatus) => void; onSetupChanged?: (kinds: readonly DocumentKind[]) => void; onCollectorDaemon?: (judgment: DaemonJudgment, at: UnixSeconds) => void; feedLoss?: FeedLossDeps }) {
+    this.whaleLoss = createWhaleLossGate((event) => {
+      for (const handler of this.whaleHandlers) handler(event);
+    }, opts.feedLoss ?? browserFeedLossDeps);
+  }
 
   start(): void {
     if (this.running) return;
@@ -231,6 +237,7 @@ export class MarketSocket implements MarketSocketLike {
     const prevRoute = this.whaleRoute;
     this.stopWhaleRoute?.();
     this.stopWhaleRoute = null;
+    this.whaleLoss.dispose();
     this.whaleRoute = route;
     this.whaleUnavailableReason = unavailableReason;
     if (route === null) {
@@ -249,21 +256,25 @@ export class MarketSocket implements MarketSocketLike {
     }
   }
 
-  subscribeFeed(request: FeedRequest, handler: (m: FeedEvent) => void): () => void {
+  subscribeFeed(request: FeedRequest, handler: (m: ScreenFeedEvent) => void): () => void {
     const sub = `s${this.nextSub++}`;
+    const loss = createFeedLossGate(sub, handler, this.opts.feedLoss ?? browserFeedLossDeps);
     if (this.feedRoute?.handles(request)) {
       this.routedFeeds.add(sub);
       const stop = this.feedRoute.subscribe(request, sub, (m) => {
-        handler(m);
+        loss.receive(m);
         if (m.type !== "resync") for (const tap of this.feedTaps) tap(request, m, sub);
       });
       return () => {
-        if (this.routedFeeds.delete(sub)) stop();
+        if (!this.routedFeeds.delete(sub)) return;
+        stop();
+        loss.dispose();
       };
     }
-    this.feeds.set(sub, { request, handler });
+    this.feeds.set(sub, { request, receive: loss.receive });
     if (this.connection.socket === "open") this.sendSubscribeFeed(sub, request);
     return () => {
+      loss.dispose();
       if (this.feeds.delete(sub) && this.connection.socket === "open") this.send({ type: "unsubscribe", sub });
     };
   }
@@ -316,6 +327,7 @@ export class MarketSocket implements MarketSocketLike {
     return () => {
       if (!this.whaleHandlers.delete(handler)) return;
       if (this.whaleHandlers.size === 0) {
+        this.whaleLoss.dispose();
         if (this.stopWhaleRoute !== null) {
           this.stopWhaleRoute();
           this.stopWhaleRoute = null;
@@ -378,7 +390,7 @@ export class MarketSocket implements MarketSocketLike {
         return;
       case "sub_error": {
         const feed = this.feeds.get(m.sub);
-        if (feed) feed.handler(m);
+        if (feed) feed.receive(m);
         else this.subs.get(m.sub)?.handler(m);
         return;
       }
@@ -394,7 +406,7 @@ export class MarketSocket implements MarketSocketLike {
       case "feed_link": {
         const feed = this.feeds.get(m.sub);
         if (feed) {
-          feed.handler(m);
+          feed.receive(m);
           for (const tap of this.feedTaps) tap(feed.request, m, m.sub);
         }
         return;
@@ -446,7 +458,7 @@ export class MarketSocket implements MarketSocketLike {
     for (const [sub, { handler }] of subs) if (this.subs.has(sub)) handler({ type: "resync" });
     const feeds = [...this.feeds];
     for (const [sub, { request }] of feeds) this.sendSubscribeFeed(sub, request);
-    for (const [sub, { handler }] of feeds) if (this.feeds.has(sub)) handler({ type: "resync" });
+    for (const [sub, { receive }] of feeds) if (this.feeds.has(sub)) receive({ type: "resync" });
     if (this.watchSymbols.length > 0) this.sendWatch();
     if (this.whaleHandlers.size > 0 && this.whaleRoute === null) this.send({ type: "subscribe_whales" });
     this.emitQuotes({ type: "resync" });
@@ -465,7 +477,7 @@ export class MarketSocket implements MarketSocketLike {
   }
 
   private emitWhale(e: WhaleSocketEvent): void {
-    for (const h of this.whaleHandlers) h(e);
+    this.whaleLoss.receive(e);
   }
 
   private sendSubscribe(sub: string, key: SeriesKey): void {

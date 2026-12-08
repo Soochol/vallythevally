@@ -16,6 +16,9 @@ import {
   legacyWhaleSummary,
   mergeWhaleFrame,
 } from "./whale";
+import { browserFeedLossDeps, type FeedLossDeps } from "./lossGate";
+
+const inSession: FeedLossDeps = { ...browserFeedLossDeps, now: () => Date.parse("2026-11-09T10:00:00+09:00") / 1000 };
 
 function fakeFeed() {
   const subs: { ref: StreamRef; handler: (event: HubEvent) => void; live: boolean }[] = [];
@@ -134,7 +137,7 @@ describe("허브 고래 경로", () => {
 
   test("link(live:false)는 기존 고래 행을 남기고 interrupted로 바꾸며, rejected는 no_source로 비운다", () => {
     const { feed, subs } = fakeFeed();
-    const socket = new MarketSocket({ url: () => "ws://test/api/ws" });
+    const socket = new MarketSocket({ url: () => "ws://test/api/ws", feedLoss: inSession });
     const book = new WhaleBook(socket);
     socket.serveWithoutSocket(1_795_000_000);
     socket.routeWhales(hubWhaleRoute(feed));
@@ -161,7 +164,7 @@ describe("허브 고래 경로", () => {
 
   test("bindPublicWhaleRoute는 로그아웃 시 signed_out, 로그인·원천 없음 시 no_source, 로그인·허브 연결 시 WHALE:ALL을 구독한다", () => {
     const { feed, subs } = fakeFeed();
-    const socket = new MarketSocket({ url: () => "ws://test/api/ws" });
+    const socket = new MarketSocket({ url: () => "ws://test/api/ws", feedLoss: inSession });
     const book = new WhaleBook(socket);
     socket.serveWithoutSocket(1_795_000_000);
     const unsubBook = book.subscribe(() => {});
@@ -209,7 +212,7 @@ describe("허브 고래 경로", () => {
   test("일시 WS 끊김 뒤 동일 epoch 재구독 시 기존 행과 epoch을 유지한 채 ready로 복귀한다", async () => {
     const WHALES: StreamRef = { channel: "whales", venue: "combined", symbol: WHALE_STREAM_SYMBOL };
     const h = createConnectedFeedHarness();
-    const socket = new MarketSocket({ url: () => "ws://test/api/ws" });
+    const socket = new MarketSocket({ url: () => "ws://test/api/ws", feedLoss: inSession });
     const book = new WhaleBook(socket);
     socket.serveWithoutSocket(1_795_000_000);
     socket.routeWhales(hubWhaleRoute(h.feed));

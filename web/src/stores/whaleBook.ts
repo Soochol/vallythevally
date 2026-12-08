@@ -283,8 +283,9 @@ export class WhaleBook {
         if (event.reason === "interrupted") {
           this.cancelPendingFrame();
           const applied = this.applyPending();
-          if (!applied && this.initialized && this.availability === "interrupted") return;
-          this.availability = "interrupted";
+          const shown = event.quiet ? "ready" : "interrupted";
+          if (!applied && this.initialized && this.availability === shown) return;
+          this.availability = shown;
           this.initialized = true;
           this.publish();
           return;

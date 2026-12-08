@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { WhaleSocketEvent } from "../../api/socket";
+import { createWhaleLossGate } from "../../feed/lossGate";
 import type { WindowId } from "../../layout/kinds";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 
@@ -499,10 +500,12 @@ test("장 마감 뒤 수집이 쉬는 동안에는 수집 끊김 배지를 보�
       <WhaleWindow id={"whale-off-hours" as WindowId} />
     </QueryClientProvider>,
   );
+  const loss = createWhaleLossGate((event) => hoisted.emitWhale?.(event));
   act(() => {
-    hoisted.emitWhale?.({ type: "whale_snapshot", watchedCount: 2_731, events: [], summaries: [] });
-    hoisted.emitWhale?.({ type: "whale_unavailable", reason: "interrupted" });
+    loss.receive({ type: "whale_snapshot", watchedCount: 2_731, events: [], summaries: [] });
+    loss.receive({ type: "whale_unavailable", reason: "interrupted" });
   });
   expect(screen.queryByTestId("whale-status-badge")).toBeNull();
+  loss.dispose();
   expect(screen.getByTestId("whale-watched-count").textContent).toContain("2,731");
 });

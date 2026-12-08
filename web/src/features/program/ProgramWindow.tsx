@@ -21,7 +21,7 @@ import { MarketWindowGate } from "../market-window/MarketWindowGate";
 import { MarketSymbolName, useDayQuote } from "../market-window/MarketHead";
 import { MarketFeedStatusBar } from "../market-window/MarketStatusBar";
 import { useFeedDownSince } from "../market-window/feedStatus";
-import { createFeedGapGate, useFeedConnection } from "../status/feedLoss";
+import { recordFeedGap } from "../../feed/lossGate";
 import { priceTone } from "../market-window/PriceLadder";
 import { formatQuantity, withSign } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
@@ -75,17 +75,16 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
       setDownReason(null);
     }
     let sawRow = false;
-    const gaps = createFeedGapGate({
-      open: (at) => {
+    const gaps = {
+      open: (at: number) => {
         if (sawRow) fold((state) => reduceProgramLive(state, { type: "gap", at }));
       },
-    });
+    };
     const stopWatch = marketSocket.watch((connection) => setSocketOpen(connection.socket === "open"));
     const stopFeed = marketSocket.subscribeFeed({ symbol: code, kind: "program" }, (m) => {
       if (m.type === "feed_program") {
         setLinkLive(true);
         setDownReason(null);
-        gaps.delivered();
         if (kstDateOf(m.row.t * 1000) !== today) return;
         sawRow = true;
         fold((state) => reduceProgramLive(state, { type: "row", row: m.row }));
@@ -93,29 +92,26 @@ function useLiveProgram(code: SymbolCode, today: string, sourceRevision: number,
         setLinkLive(true);
         setDownReason(null);
         setRejected(null);
-        gaps.subscribed();
       } else if (m.type === "sub_error") {
         setRejected(m.code);
       } else if (m.type === "feed_link") {
-        setLinkLive(m.live);
-        setDownReason(m.live ? null : (m.reason ?? null));
-        if (m.live) gaps.restored(m.at);
-        else gaps.lost(m.at, m.reason);
+        setLinkLive(m.link !== "lost");
+        setDownReason(m.link === "lost" ? (m.reason ?? null) : null);
+        recordFeedGap(m, gaps);
       } else if (m.type === "resync") {
         setRejected(null);
         setDownReason(null);
-        gaps.resynced();
+        recordFeedGap(m, gaps);
       }
     });
     return () => {
       stopWatch();
       stopFeed();
-      gaps.dispose();
     };
   }, [code, today, sourceRevision, active, fold, foldHeld]);
-  const link = useFeedConnection(socketOpen, linkLive, linkLive ? null : downReason);
-  const downSince = useFeedDownSince(link.connected);
-  return { live: held.shownUntilHistory ?? held.live, connected: link.connected, rejected, downSince, downReason: link.downReason, showFreshLive };
+  const connected = socketOpen && linkLive;
+  const downSince = useFeedDownSince(connected);
+  return { live: held.shownUntilHistory ?? held.live, connected, rejected, downSince, downReason: linkLive ? null : downReason, showFreshLive };
 }
 
 const priceText = (row: ProgramRow): string => (row.price === null ? "—" : formatPrice(row.price, false));
