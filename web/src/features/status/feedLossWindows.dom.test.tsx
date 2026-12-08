@@ -2,7 +2,7 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
-import type { FeedEvent, FeedRequest } from "../../api/socket";
+import { type FeedEvent, MarketSocket } from "../../api/socket";
 import { jsonResponse, stubFetch } from "../../test/domHarness";
 import { installDomShims, resetDomAfterEach } from "../../test/domSetup";
 import { useTradeTape } from "../trades/useTradeTape";
@@ -19,7 +19,9 @@ function mountTape() {
   installDomShims();
   stubFetch(() => jsonResponse({ symbol: CODE, venue: "combined", trades: [], skippedRows: 0 }));
   let emit!: (event: FeedEvent) => void;
-  const socket = { subscribeFeed: (_request: FeedRequest, handler: (event: FeedEvent) => void) => ((emit = handler), () => {}) };
+  const socket = new MarketSocket({ url: () => "ws://test/api/ws" });
+  socket.serveWithoutSocket(1);
+  socket.routeFeeds({ handles: () => true, subscribe: (_request, _sub, handler) => ((emit = handler), () => {}) });
   let tape!: ReturnType<typeof useTradeTape>;
   function Probe() {
     tape = useTradeTape(socket, CODE, "combined");

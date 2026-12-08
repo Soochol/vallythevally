@@ -11,7 +11,8 @@ import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { fetchFreshWalls } from "../../api/freshWalls";
 import { kstYyyymmdd } from "../../api/microEvents";
 import { fetchQuoteDepth, fetchQuoteTotals } from "../../api/quoteMinutes";
-import type { FeedEvent, FeedRequest } from "../../api/socket";
+import type { FeedRequest } from "../../api/socket";
+import type { ScreenFeedEvent } from "../../feed/lossGate";
 import { formatPrice, formatVolume } from "../../lib/format";
 import { isIndexCode } from "../../lib/symbol";
 import type { ShownVenue } from "../../lib/venue";
@@ -46,7 +47,7 @@ export interface QuoteFamilyDeps {
   readonly fetchQuoteTotals?: (key: QuoteKey, range: QuoteRange, signal: AbortSignal) => Promise<QuoteTotalsPage>;
   readonly fetchQuoteDepth?: (key: QuoteKey, range: QuoteRange, signal: AbortSignal) => Promise<QuoteDepthPage>;
   readonly fetchFreshWalls?: (symbol: SymbolCode, date: string, windowMin: number, signal: AbortSignal) => Promise<FreshWallsPage>;
-  readonly subscribeFeed?: (request: FeedRequest, handler: (m: FeedEvent) => void) => () => void;
+  readonly subscribeFeed?: (request: FeedRequest, handler: (m: ScreenFeedEvent) => void) => () => void;
   readonly now?: () => UnixSeconds;
 }
 
@@ -112,7 +113,7 @@ export class QuoteIndicatorController {
   private readonly totalsFeed: QuoteFeed<QuoteTotalPoint>;
   private readonly depthFeeds = new Map<string, QuoteFeed<QuoteDepthPoint>>();
   private readonly fetchDepth: (key: QuoteKey, range: QuoteRange, signal: AbortSignal) => Promise<QuoteDepthPage>;
-  private readonly subscribeMicroFeed: (request: FeedRequest, handler: (m: FeedEvent) => void) => () => void;
+  private readonly subscribeMicroFeed: (request: FeedRequest, handler: (m: ScreenFeedEvent) => void) => () => void;
   private readonly now: () => UnixSeconds;
   private readonly heatmap: QuoteDepthHeatmap;
   private readonly wallOverlay: FreshWallOverlay;

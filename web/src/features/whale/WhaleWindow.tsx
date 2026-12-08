@@ -16,7 +16,6 @@ import { useWindowedRows } from "../market-window/useWindowedRows";
 import { Popover } from "../overlay/Popover";
 import { EmptyState, Skeleton } from "../overlay/State";
 import { dropPendingOpen, openResult } from "../screener/resultActions";
-import { useShownWhaleAvailability } from "../status/feedLoss";
 import { Badge } from "../ui/Badge";
 import { Chip } from "../ui/Chip";
 import { Segmented, type SegmentedOption } from "../ui/Segmented";
@@ -260,7 +259,7 @@ export function WhaleWindow({ id }: { id: WindowId }) {
     paused ? NOOP_SUBSCRIBE : subscribeWhaleBook,
     () => (paused ? frozenSnapshot : whaleBook.getSnapshot()),
   );
-  const availability = useShownWhaleAvailability(snapshot.availability);
+  const availability = snapshot.availability;
   const [presetMinWon, setPresetMinWon] = useState<number>(DEFAULT_WHALE_MIN_WON);
   const [minWon, setMinWon] = useState<number>(DEFAULT_WHALE_MIN_WON);
   const [customInput, setCustomInput] = useState("");
