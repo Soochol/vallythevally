@@ -59,7 +59,7 @@ fn failure_of(error: &KisError) -> LinkFailure {
         KisError::Stopped(failure) | KisError::Failed(failure) => match failure.category() {
             Category::AuthBlocked => (Problem::KeyNeedsCheck, None),
             Category::TokenInvalid | Category::IssueLimited => (Problem::AuthUncertain, None),
-            Category::RateLimited | Category::SeatsExceeded | Category::InUseElsewhere => (Problem::Network, None),
+            Category::RateLimited | Category::Transient | Category::SeatsExceeded | Category::InUseElsewhere => (Problem::Network, None),
             Category::BusinessRejected | Category::Unknown => (Problem::PathStopped, None),
         },
         KisError::TokenFile(_) => (Problem::TokenFileUnusable, None),

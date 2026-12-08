@@ -1031,6 +1031,7 @@ pub(crate) fn failure_of(error: &KisError) -> SourceError {
             Category::IssueLimited => ApiErrorReason::IssueInterval,
             Category::BusinessRejected => ApiErrorReason::BusinessRejected,
             Category::AuthBlocked => ApiErrorReason::AuthBlocked,
+            Category::Transient => ApiErrorReason::KiwoomUnreachable,
             Category::Unknown | Category::SeatsExceeded | Category::InUseElsewhere => ApiErrorReason::UnknownFailure,
         }),
         KisError::Stopped(failure) if matches!(failure.category(), Category::AuthBlocked | Category::TokenInvalid) => {

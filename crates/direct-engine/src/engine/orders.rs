@@ -221,7 +221,7 @@ impl Engine {
                         sent.resends += 1;
                         self.send_order(now_ms, sent, out);
                     }
-                    KisCategory::Unknown => self.unknown(now_ms, sent, out),
+                    KisCategory::Transient | KisCategory::Unknown => self.unknown(now_ms, sent, out),
                     KisCategory::AuthBlocked => {
                         if !sent.revoked {
                             self.block(now_ms, sent.key, BlockReason::TokenRejected, out);

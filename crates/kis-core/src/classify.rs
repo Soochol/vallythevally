@@ -10,7 +10,7 @@ pub fn kis_code(category: KisCategory) -> GatewayErrorCode {
         KisCategory::AuthBlocked => GatewayErrorCode::AuthBlocked,
         KisCategory::BusinessRejected => GatewayErrorCode::BusinessRejected,
         KisCategory::InUseElsewhere => GatewayErrorCode::KeyInUse,
-        KisCategory::Unknown | KisCategory::SeatsExceeded => GatewayErrorCode::Unknown,
+        KisCategory::Transient | KisCategory::Unknown | KisCategory::SeatsExceeded => GatewayErrorCode::Unknown,
     }
 }
 
