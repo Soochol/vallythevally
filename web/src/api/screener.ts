@@ -10,6 +10,7 @@ import type { ScreenerStatus } from "./generated/ScreenerStatus";
 import type { ScreenerUpdateRequest } from "./generated/ScreenerUpdateRequest";
 import type { Screens } from "./generated/Screens";
 import { ApiRequestError, getJson, putJson, sendJson } from "./http";
+import { withReadableUpdateError } from "./readableErrorBodies";
 
 const SCREENS_KEY = ["screens"] as const;
 const STATUS_KEY = ["screener", "status"] as const;
@@ -40,7 +41,7 @@ export async function saveScreens(client: QueryClient, screens: Screen[], base: 
 export const screenerStatusQuery = (pollWhileUpdatingMs: number) =>
   queryOptions({
     queryKey: STATUS_KEY,
-    queryFn: ({ signal }) => getJson<ScreenerStatus>("/api/screener/status", signal),
+    queryFn: async ({ signal }) => withReadableUpdateError(await getJson<ScreenerStatus>("/api/screener/status", signal)),
     refetchInterval: (query) =>
       isUpdating(query.state.data) || query.state.data?.writer?.state === "updating"
         ? pollWhileUpdatingMs
@@ -52,7 +53,7 @@ export const useScreenerStatus = (pollWhileUpdatingMs: number) => useQuery(scree
 
 export function screenerCommands(client: QueryClient) {
   const command = async (path: string, body: string) => {
-    const status = await sendJson<ScreenerStatus>("POST", path, body);
+    const status = withReadableUpdateError(await sendJson<ScreenerStatus>("POST", path, body));
     await client.cancelQueries({ queryKey: STATUS_KEY });
     client.setQueryData(STATUS_KEY, status);
     void client.invalidateQueries({ queryKey: STATUS_KEY });

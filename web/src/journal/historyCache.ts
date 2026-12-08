@@ -67,8 +67,8 @@ function recordOf(
 export function createMemoryHistoryStore(now: () => number = () => Date.now(), maxDays = MAX_CACHED_DAYS_PER_ACCOUNT): JournalHistoryStore {
   const rows = new Map<string, CachedDayRecord>();
 
-  const enforceCap = (accountId: string) => {
-    const owned = [...rows.values()].filter((row) => row.accountId === accountId);
+  const enforceCap = (accountId: string, opaqueAccountRef: string) => {
+    const owned = [...rows.values()].filter((row) => row.accountId === accountId && row.opaqueAccountRef === opaqueAccountRef);
     if (owned.length <= maxDays) return;
     owned.sort((a, b) => a.day.localeCompare(b.day) || a.savedAtMs - b.savedAtMs || a.key.localeCompare(b.key));
     const excess = owned.length - maxDays;
@@ -91,7 +91,7 @@ export function createMemoryHistoryStore(now: () => number = () => Date.now(), m
       if (!isConfirmedDay(day, today)) return false;
       const entry = recordOf(accountId, opaqueAccountRef, day, executions, now());
       rows.set(entry.key, entry);
-      enforceCap(accountId);
+      enforceCap(accountId, opaqueAccountRef);
       return true;
     },
     async putConfirmedBatch(accountId, opaqueAccountRef, entries, today) {
@@ -103,7 +103,7 @@ export function createMemoryHistoryStore(now: () => number = () => Date.now(), m
         rows.set(entry.key, entry);
         written += 1;
       }
-      if (written > 0) enforceCap(accountId);
+      if (written > 0) enforceCap(accountId, opaqueAccountRef);
       return written;
     },
     async clearAccount(accountId) {
@@ -209,7 +209,7 @@ export function createIndexedDbHistoryStore(
         const tx = db.transaction(STORE_NAME, "readwrite");
         const store = tx.objectStore(STORE_NAME);
         store.put(recordOf(accountId, opaqueAccountRef, day, executions, now()));
-        const owned = (await requestPromise(store.index("by_account").getAll(accountId))) as CachedDayRecord[];
+        const owned = ((await requestPromise(store.index("by_account").getAll(accountId))) as CachedDayRecord[]).filter((row) => row.opaqueAccountRef === opaqueAccountRef);
         if (owned.length > maxDays) {
           owned.sort((a, b) => a.day.localeCompare(b.day) || a.savedAtMs - b.savedAtMs || a.key.localeCompare(b.key));
           const excess = owned.length - maxDays;
@@ -233,7 +233,7 @@ export function createIndexedDbHistoryStore(
         for (const item of confirmed) {
           store.put(recordOf(accountId, opaqueAccountRef, item.day, item.executions, savedAt));
         }
-        const owned = (await requestPromise(store.index("by_account").getAll(accountId))) as CachedDayRecord[];
+        const owned = ((await requestPromise(store.index("by_account").getAll(accountId))) as CachedDayRecord[]).filter((row) => row.opaqueAccountRef === opaqueAccountRef);
         if (owned.length > maxDays) {
           owned.sort((a, b) => a.day.localeCompare(b.day) || a.savedAtMs - b.savedAtMs || a.key.localeCompare(b.key));
           const excess = owned.length - maxDays;

@@ -320,7 +320,7 @@ fn failure_of_source(error: &SourceError) -> LinkFailure {
             ApiErrorReason::AuthBlocked => Problem::KeyNeedsCheck,
             ApiErrorReason::IssueInterval => Problem::IssueIntervalWait,
             ApiErrorReason::TokenFile => Problem::TokenFileUnusable,
-            ApiErrorReason::KiwoomUnreachable | ApiErrorReason::KiwoomTimeout | ApiErrorReason::RateLimited | ApiErrorReason::NotConnected => Problem::Network,
+            ApiErrorReason::KiwoomUnreachable | ApiErrorReason::KiwoomTimeout | ApiErrorReason::RateLimited | ApiErrorReason::NotConnected | ApiErrorReason::UnknownFailure => Problem::Network,
             _ => Problem::PathStopped,
         },
         SourceError::UnknownSymbol | SourceError::Malformed(_) => Problem::PathStopped,
@@ -432,5 +432,11 @@ mod tests {
             let wanted = feed.wanted.lock().unwrap().desired.clone();
             assert_eq!(watched, wanted);
         }
+    }
+
+    #[test]
+    fn an_unrecognised_source_failure_does_not_ask_for_a_server_restart() {
+        let failure = crate::market_source::SourceFailure::new(crate::api::ApiErrorCode::KiwoomUnavailable, ApiErrorReason::UnknownFailure, "FAKE");
+        assert_eq!(failure_of_source(&SourceError::Failed(failure)).problem, Problem::Network);
     }
 }

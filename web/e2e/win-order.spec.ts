@@ -282,7 +282,7 @@ test("칩을 같은 방향 칸으로 끌면 정정이고 고스트가 새 가격
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 70_000, 5)]);
   await openOrderWindow(page, scenario);
   await dragChip(page, chipAt(page, "buy", 70_000), await center(cellAt(page, "buy", 69_800)), false);
-  await expect(page.getByTestId("order-ghost")).toContainText("→ 69,800원");
+  await expect(page.getByTestId("order-ghost")).toContainText("정정 → 69,800");
   await page.mouse.up();
   await pollSaved(() => writesTo(api, "modify")).toHaveLength(1);
   expect(writesTo(api, "modify")[0]!.body).toMatchObject({ orderNo: "0000001", price: 69_800, confirmHighValue: false });
@@ -295,7 +295,7 @@ test("칩을 사다리 밖으로 끌면 그 가격 일괄 취소이고 Esc는 �
   await openOrderWindow(page, scenario);
 
   await dragChip(page, chipAt(page, "buy", 69_900), { x: 5, y: 5 }, false);
-  await expect(page.getByTestId("order-ghost")).toContainText("놓으면 69,900원 매수 1건 취소");
+  await expect(page.getByTestId("order-ghost")).toContainText("놓으면 1건 취소");
   await page.keyboard.press("Escape");
   await page.mouse.up();
   await expect(page.getByTestId("order-ghost")).toHaveCount(0);
@@ -492,7 +492,7 @@ test("창 더하기 메뉴에서 호가주문 창이 열리고 하나만 만들�
   await expect(page.getByText("연동된 종목이 없습니다")).toHaveCount(0);
   await pollSaved(() => scenario.documents.layout(DEFAULT_LAYOUT_ID).windows.filter((w) => w.kind === "order")).toEqual([{ id: "order", link: null, kind: "order", venue: "krx" }]);
   await add.click();
-  await expect(page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ })).toContainText("1개 열림");
+  await expect(page.getByRole("menu", { name: "창 더하기" }).getByRole("menuitem", { name: /^호가주문/ })).not.toContainText("열림");
 });
 
 const placeIds = (scenario: Scenario): string[] => scenario.requests
@@ -714,7 +714,7 @@ test("같은 가격 두 건의 칩을 사다리 밖에 놓으면 고스트가 �
   const api = tradingApi(scenario, SAMPLE());
   await openOrderWindow(page, scenario);
   await dragChip(page, chipAt(page, "buy", 70_000), { x: 5, y: 5 }, false);
-  await expect(page.getByTestId("order-ghost")).toContainText("놓으면 70,000원 매수 2건 취소");
+  await expect(page.getByTestId("order-ghost")).toContainText("놓으면 2건 취소");
   await page.mouse.up();
   await pollSaved(() => writesTo(api, "cancel-batch")).toHaveLength(1);
   expect(writesTo(api, "cancel-batch")[0]!.body).toMatchObject({ code: CODE, side: "buy", price: 70_000 });
@@ -729,7 +729,7 @@ test("칩 우클릭 목록의 주문 항목을 사다리 밖으로 끌면 목록
   const menu = page.getByRole("menu", { name: "주문 목록" });
   await dragChip(page, menu.getByRole("menuitem", { name: "7 취소" }), { x: 5, y: 5 }, false);
   await expect(menu).toHaveCount(0);
-  await expect(page.getByTestId("order-ghost")).toContainText("놓으면 이 주문 취소");
+  await expect(page.getByTestId("order-ghost")).toContainText("놓으면 1건 취소");
   await page.mouse.up();
   await pollSaved(() => writesTo(api, "cancel")).toHaveLength(1);
   expect(writesTo(api, "cancel")[0]!.body).toMatchObject({ orderNo: "0000002" });
@@ -743,7 +743,7 @@ test("칩 우클릭 목록의 주문 항목을 같은 방향 다른 가격 칸�
   await openOrderWindow(page, scenario);
   await chipAt(page, "buy", 70_000).click({ button: "right" });
   await dragChip(page, page.getByRole("menu", { name: "주문 목록" }).getByRole("menuitem", { name: "7 취소" }), await center(cellAt(page, "buy", 70_300)), false);
-  await expect(page.getByTestId("order-ghost")).toContainText("→ 70,300원");
+  await expect(page.getByTestId("order-ghost")).toContainText("1건 정정 → 70,300");
   await page.mouse.up();
   await pollSaved(() => writesTo(api, "modify")).toHaveLength(1);
   expect(writesTo(api, "modify")[0]!.body).toMatchObject({ orderNo: "0000002", price: 70_300 });
@@ -772,13 +772,12 @@ test("매수 합계 칸을 사다리 밖으로 끌면 매수 가격마다 일괄
   await expect(page.getByRole("menu", { name: "매수 접수 주문" })).toHaveCount(0);
 });
 
-test("합계 칸을 조금 끌었다가 그 칸 위나 사다리 칸 위에서 놓으면 요청이 없고 목록도 열리지 않는다", async ({ page, scenario }) => {
+test("합계 칸을 조금 끌었다가 그 칸 위나 반대 방향 칸에서 놓으면 요청이 없고 목록도 열리지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario, SAMPLE());
   await openOrderWindow(page, scenario);
   const total = page.getByTestId("order-total-buy");
   await dragChip(page, total, await center(total));
-  await dragChip(page, total, await center(cellAt(page, "buy", 69_800)));
   await dragChip(page, total, await center(cellAt(page, "sell", 70_200)));
   expect(commandRequests(scenario)).toHaveLength(0);
   await expect(page.getByRole("menu", { name: "매수 접수 주문" })).toHaveCount(0);

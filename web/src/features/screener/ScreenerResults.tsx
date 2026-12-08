@@ -408,7 +408,7 @@ function ResultInfo({ screen, result, refetch }: { screen: Screen; result: Scree
   const mixedShortCircuit = result.minuteBasis !== undefined && hasCalendarConditions(screen) && result.excluded.historyShort > 0;
   return (
     <>
-      <button ref={button} type="button" data-chart-control className="icon-btn h-[var(--ctl-xs)] w-[var(--ctl-xs)] flex-none phone:h-11 phone:w-11" aria-label={RESULT_INFO} title={RESULT_INFO} aria-expanded={open} aria-describedby={id} onClick={toggle}>
+      <button ref={button} type="button" data-chart-control className="icon-btn h-[var(--ctl-s)] w-[var(--ctl-s)] flex-none phone:h-11 phone:w-11" aria-label={RESULT_INFO} title={RESULT_INFO} aria-expanded={open} aria-describedby={id} onClick={toggle}>
         <InfoIcon size={14} />
       </button>
       <div ref={pop} id={id} popover="auto" role="tooltip" aria-label="결과 자료" className="ui-popover ui-tooltip" onToggle={(event) => setOpen((event.nativeEvent as ToggleEvent).newState === "open")}>
@@ -582,7 +582,7 @@ function ResultList({
         </div>
       )}
       {rows.length > 0 && (
-        <div className="flex min-h-[calc(var(--ctrl-xs)+4px)] flex-none items-center gap-[var(--ctrl-gap-s)] border-t border-line-subtle bg-bg px-[var(--win-pad-xs)] phone:h-auto phone:py-1.5">
+        <div className="flex min-h-[calc(var(--ctl-s)+4px)] flex-none items-center gap-[var(--ctrl-gap-s)] border-t border-line-subtle bg-bg px-[var(--win-pad-xs)] phone:h-auto phone:py-1.5">
           <label className="relative flex min-w-0 flex-1 items-center">
             <span className="pointer-events-none absolute left-1.5 text-text-3"><SearchIcon size={12} /></span>
             <input
@@ -591,7 +591,7 @@ function ResultList({
               placeholder="종목명·코드"
               value={filter.query}
               onChange={(e) => filter.onQuery(e.target.value)}
-              className="h-[var(--ctrl-xs)] w-full min-w-0 rounded-s border border-line-strong bg-bg pl-6 pr-5 text-[var(--ctrl-fs-sub)] text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:pr-11 phone:text-l"
+              className="h-[var(--ctl-s)] w-full min-w-0 rounded-s border border-line-strong bg-bg pl-6 pr-5 text-[var(--ctrl-fs-sub)] text-text outline-none placeholder:text-text-3 focus:border-accent phone:h-11 phone:pr-11 phone:text-l"
             />
             {filter.query && (
               <button
@@ -608,7 +608,7 @@ function ResultList({
             type="button"
             aria-pressed={filter.onlyRising}
             onClick={filter.onToggleRising}
-            className={`h-[var(--ctrl-xs)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
+            className={`h-[var(--ctl-s)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
               filter.onlyRising
                 ? "bg-up-soft text-up shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--up)_35%,transparent)]"
                 : "border border-line bg-bg text-text-2 hover:bg-hover hover:text-text"
@@ -621,7 +621,7 @@ function ResultList({
               type="button"
               aria-pressed={filter.onlyBothBuy}
               onClick={filter.onToggleBothBuy}
-              className={`h-[var(--ctrl-xs)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
+              className={`h-[var(--ctl-s)] flex-none rounded-s px-[var(--ctrl-pad-x)] text-[var(--ctrl-fs-sub)] font-[500] phone:h-11 phone:min-w-11 phone:px-3 phone:text-s ${
                 filter.onlyBothBuy
                   ? "bg-accent-soft text-accent shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_35%,transparent)]"
                   : "border border-line bg-bg text-text-2 hover:bg-hover hover:text-text"

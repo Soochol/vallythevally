@@ -10,6 +10,7 @@ pub fn kis_code(category: KisCategory) -> GatewayErrorCode {
         KisCategory::AuthBlocked => GatewayErrorCode::AuthBlocked,
         KisCategory::BusinessRejected => GatewayErrorCode::BusinessRejected,
         KisCategory::InUseElsewhere => GatewayErrorCode::KeyInUse,
+        KisCategory::Transient => GatewayErrorCode::BrokerUnavailable,
         KisCategory::Unknown | KisCategory::SeatsExceeded => GatewayErrorCode::Unknown,
     }
 }
@@ -17,7 +18,7 @@ pub fn kis_code(category: KisCategory) -> GatewayErrorCode {
 pub fn kis_refusal(failure: &Failure) -> Option<BrokerRefusal> {
     match failure.category() {
         KisCategory::AuthBlocked => Some(BrokerRefusal::KeyRejected),
-        _ if failure.status().is_some_and(|status| status >= 500) => Some(BrokerRefusal::BrokerDown),
+        KisCategory::Transient => Some(BrokerRefusal::BrokerDown),
         _ => None,
     }
 }

@@ -1,5 +1,4 @@
 import { create } from "zustand";
-import type { Broker } from "../api/generated/Broker";
 import type { KiwoomLinkStatus } from "../api/generated/KiwoomLinkStatus";
 import type { MarketSourceStatus } from "../api/generated/MarketSourceStatus";
 
@@ -87,7 +86,6 @@ export const receiveMarketSourcePush = (source: MarketSourceStatus) => useKiwoom
 
 export const useMarketSource = (): MarketSourceStatus | null => useKiwoomLinkStore((s) => s.source);
 export const useMarketSourceRevision = (): number => useKiwoomLinkStore((s) => s.sourceRevision);
-export const useSourceBroker = (): Broker | null => useKiwoomLinkStore((s) => s.source?.broker ?? null);
 const kiwoomReceivesFeed = (s: Pick<KiwoomLinkStore, "source">): boolean => s.source !== null && s.source.broker !== "kiwoom" && s.source.feedBroker?.broker === "kiwoom";
 export const useFeedLink = (): KiwoomLinkStatus | null => useKiwoomLinkStore((s) => (kiwoomReceivesFeed(s) ? null : s.status));
 export const useKiwoomOnlyLink = (): KiwoomLinkStatus | null => useKiwoomLinkStore((s) => s.kiwoom);

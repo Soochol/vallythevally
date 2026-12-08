@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import type { WindowState } from "../../stores/layout";
 import { describeLinkSwatch } from "./LinkSwatchMenu";
 
-const CHART: WindowState = { id: windowId("c1"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS };
+const CHART: WindowState = { id: windowId("c1"), link: "a", kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS };
 const ORDER: WindowState = { id: windowId("order"), link: "a", kind: "order", venue: "krx" };
 const ORPHAN_ORDER: WindowState = { id: windowId("order"), link: "d", kind: "order", venue: "krx" };
 const PINNED_ORDER_B: WindowState = { id: windowId("order"), link: "b", kind: "order", venue: "krx", symbol: "035420" };

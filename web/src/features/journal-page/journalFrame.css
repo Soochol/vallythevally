@@ -14,6 +14,20 @@
   padding: 40px 28px;
 }
 
+.jrn-past-unavailable {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 8px 28px;
+  border-bottom: 1px solid var(--line-subtle);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+
+.jrn-past-unavailable b { color: var(--text); }
+
 .jrn-shell {
   min-height: 100%;
   display: flex;
@@ -33,10 +47,7 @@
   position: sticky;
   top: 0;
   z-index: var(--z-chrome);
-  background: var(--glass);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border-bottom: 1px solid var(--line-subtle);
+  background: var(--overlay);  border-bottom: 1px solid var(--line-subtle);
 }
 
 .jrn-top-inner {

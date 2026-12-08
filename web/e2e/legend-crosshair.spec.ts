@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
 import type { Period } from "../src/api/generated/Period";
-import { type ChartSettings, DEFAULT_CHART_SETTINGS } from "../src/chart/settings";
+import { type ChartSettings, SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { fromChartTime, toChartTime } from "../src/chart/time";
 import { formatPrice } from "../src/lib/format";
 import { installChartProbe } from "./chart-probe";
@@ -20,7 +20,7 @@ function movingAverages(count: number): ChartSettings["indicators"] {
 
 function seed(scenario: Scenario, count: number) {
   const layout = scenario.documents.layout();
-  scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "D", chartSettings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, indicators: movingAverages(count), panels: [], compare: [] } }], placement: {} });
+  scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "D", chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 40, indicators: movingAverages(count), panels: [], compare: [] } }], placement: {} });
 }
 
 async function frames(page: Page, count: number) {
@@ -120,7 +120,7 @@ function seedGuardPeriod(scenario: Scenario, period: Period) {
       venue: "combined",
       period,
       chartSettings: {
-        ...DEFAULT_CHART_SETTINGS,
+        ...SAVED_CHART_BASE_SETTINGS,
         visibleBars: 40,
         indicators: [{ id: "ma5", spec: { kind: "ma", method: "sma", period: 5 }, panel: "price", visible: true, style: { colors: ["ind-1"], width: 1 } }],
         panels: [],

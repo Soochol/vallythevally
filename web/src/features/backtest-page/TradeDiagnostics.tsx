@@ -6,6 +6,7 @@ import { direction } from "./compare";
 import { dotsOf, findings, histogramOf, holdByReason, tenThousands, wholePercent, yearByRegime, type Dot, type Grid } from "./diagnostics";
 import { REASON_LABEL } from "./trades";
 import "./diagnostics.css";
+import { TableHead } from "../ui/ColHead";
 
 const W = 640;
 const H = 320;
@@ -196,16 +197,16 @@ function GridTable({ grid, label, rowsLabel }: { grid: Grid; label: string; rows
   return (
     <div className="bt-scroll">
       <table className="bt-diag-grid" aria-label={label}>
-        <thead>
+        <TableHead data-surface="page">
           <tr>
             <th scope="col">{rowsLabel}</th>
-            {grid.cols.map((col) => (
-              <th key={col} scope="col">
+            {grid.cols.map((col, index) => (
+              <th key={col} scope="col" data-group-edge={index === 0 ? "" : undefined}>
                 {col}
               </th>
             ))}
           </tr>
-        </thead>
+        </TableHead>
         <tbody>
           {grid.rows.map((row, r) => (
             <tr key={row}>

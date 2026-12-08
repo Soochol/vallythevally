@@ -5,7 +5,7 @@ import type { KstDate } from "../../api/generated/KstDate";
 import type { Period } from "../../api/generated/Period";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { JumpOutcome } from "../../chart/barJump";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { useJumpBadgeStore } from "../../stores/jumpBadge";
 import { useLayoutStore } from "../../stores/layout";
@@ -38,7 +38,7 @@ function seedLayoutPeriod(period: Period) {
           kind: "chart",
           symbol: "005930" as SymbolCode,
           period,
-          chartSettings: DEFAULT_CHART_SETTINGS,
+          chartSettings: SAVED_CHART_BASE_SETTINGS,
         },
       ],
     },

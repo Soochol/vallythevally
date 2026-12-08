@@ -4,7 +4,7 @@ import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import type { ProgramSeriesPage } from "../src/api/generated/ProgramSeriesPage";
 import type { TickCvdPage } from "../src/api/generated/TickCvdPage";
 import { KINDS } from "../src/chart/indicators/kinds";
-import { type ChartSettings, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
+import { type ChartSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
 import { toChartTime } from "../src/chart/time";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings, settingsPanel } from "./chart-settings-menu";
@@ -54,7 +54,7 @@ function seedChart(scenario: Scenario, period: "3m" | "D", settings: Partial<Cha
       symbol: "005930",
       venue: "combined",
       period,
-      chartSettings: { ...DEFAULT_CHART_SETTINGS, ...settings },
+      chartSettings: { ...SAVED_CHART_BASE_SETTINGS, ...settings },
     }),
   });
 }
@@ -79,7 +79,7 @@ test("분봉에서 정규장만 보기를 켜면 정규장 봉만 남기고 배�
   );
   seedChart(scenario, "3m", {
     visibleBars: 240,
-    indicators: [...DEFAULT_CHART_SETTINGS.indicators, SMA5_INDICATOR],
+    indicators: [...SAVED_CHART_BASE_SETTINGS.indicators, SMA5_INDICATOR],
     compare: ["000660"],
   });
 
@@ -313,7 +313,7 @@ test("바로가기 첫 페이지가 장외 봉뿐이어도 이전 페이지에�
     symbol: "005930",
     venue: "combined",
     period: "D",
-    chartSettings: { ...DEFAULT_CHART_SETTINGS, indicators: [], panels: [], visibleBars: 50 },
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, indicators: [], panels: [], visibleBars: 50 },
   };
   const minuteWindow: LayoutWindow = {
     id: "cell-1",
@@ -322,7 +322,7 @@ test("바로가기 첫 페이지가 장외 봉뿐이어도 이전 페이지에�
     symbol: "005930",
     venue: "combined",
     period: "5m",
-    chartSettings: { ...DEFAULT_CHART_SETTINGS, indicators: [], panels: [], visibleBars: 50, regularHoursOnly: true },
+    chartSettings: { ...SAVED_CHART_BASE_SETTINGS, indicators: [], panels: [], visibleBars: 50, regularHoursOnly: true },
   };
   scenario.documents.saveLayout({
     ...layout,

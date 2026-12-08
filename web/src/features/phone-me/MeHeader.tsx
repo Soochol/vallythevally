@@ -3,6 +3,7 @@ import { useAccountStore } from "../../stores/account";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useRealtimeStore } from "../../stores/realtime";
 import { AccountAvatar } from "../account-menu/AccountAvatar";
+import { usePublicQuoteLink } from "../account-menu/publicQuoteLink";
 import { useAccountMenuView } from "../account-menu/useAccountMenuView";
 import { CogIcon, SearchIcon } from "../icons";
 import { openSystemSettings } from "../system-settings/open";
@@ -18,8 +19,9 @@ export function MeHeader({ onOpenSearch }: MeHeaderProps) {
   const link = useKiwoomLinkStore((state) => state.status);
   const account = useAccountStore((state) => state.status);
   const publicMode = usePublicMode();
+  const publicLink = usePublicQuoteLink();
 
-  const status = formatMeHeaderStatus({ connection, link, account, publicMode });
+  const status = formatMeHeaderStatus({ connection, link, publicLink, account, publicMode });
   const mark = view?.trigger.mark ?? { kind: "local" as const };
 
   return (

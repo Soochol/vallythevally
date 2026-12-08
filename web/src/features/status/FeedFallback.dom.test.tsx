@@ -6,7 +6,7 @@ import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { MarketSourceStatus } from "../../api/generated/MarketSourceStatus";
 import type { Ranking } from "../../api/generated/Ranking";
 import type { ScreenerStatus } from "../../api/generated/ScreenerStatus";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { EMPTY_REFETCH_STATUS } from "../../lib/screener";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
@@ -106,7 +106,7 @@ test("한투 연결이 실패해도 키움이 feedBroker이면 시장 종합·�
     layout: {
       ...s.layout,
       windows: [
-        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("rk-1"), link: null, kind: "ranking", ranking: { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false } },
       ],
     },
@@ -149,7 +149,7 @@ test("한투 연결이 실패했고 feedBroker도 없으면 시장 종합·순�
     layout: {
       ...s.layout,
       windows: [
-        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("rk-1"), link: null, kind: "ranking", ranking: { kind: "tradeAmount", market: "all", venue: "combined", excludes: { etfEtn: true, preferred: false }, excludeManaged: false } },
       ],
     },
@@ -185,7 +185,7 @@ test("한투가 받는 예상체결 순위는 관리종목 빼기가 꺼지고 �
     layout: {
       ...s.layout,
       windows: [
-        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+        { id: windowId("cell-0"), link: "a", kind: "chart", symbol: "005930", venue: "combined", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
         { id: windowId("rk-exp"), link: null, kind: "ranking", ranking: EXPECTED_RANKING },
       ],
     },

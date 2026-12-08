@@ -4,17 +4,15 @@ import { SUPPORTED_KIND_SPECS, type SupportedDocumentKind } from "../src/feature
 import { chartPoint, mirror, pickTool } from "./drawing-probe";
 import { APP_ORIGIN, BROKER_BROWSER_ARGS, showDirectMeta, storeVaultKey, test as directTest } from "./fixtures/direct-app";
 import { FakeFeedHub, showFeedHubMeta } from "./fixtures/feed-hub";
-import { showGatewayMeta } from "./fixtures/gateway";
+import { kiwoomFillsOf, openDirectJournal } from "./fixtures/journal-direct";
 import { ACK_OK } from "./fixtures/kiwoom-direct/synthetic";
-import { assertNoForbiddenCopy, PUBLIC_BASE_SESSION, setupPublicOpsSession } from "./fixtures/operator/opsData";
+import { assertNoForbiddenCopy, setupPublicOpsSession } from "./fixtures/operator/opsData";
 import {
   BIG_POWER,
   createJournalSampleDay,
   installOperatorContextRoutes,
   OPERATOR_CONVERTED_SCREEN,
   OPERATOR_SAMPLE_SCREEN,
-  routeOperatorJournalApi,
-  startOperatorJournalGateway,
   overlayOperatorDirectSession,
   SAMPLE_WHALE_SNAPSHOT,
   setupOperatorBacktest,
@@ -67,57 +65,47 @@ test("백테스트: 전략 실행과 스크리너에서 백테스트로 열기 �
   await assertNoForbiddenCopy(page);
 });
 
-test("매매 복기: 지난 날 체결·포렌식·메모 저장과 새로고침 유지 및 금지어 없음", async ({ page, context, scenario }) => {
+directTest("매매 복기: 직결 지난 날 체결·포렌식·메모 저장과 새로고침 유지 및 금지어 없음", async ({ page, context, scenario, kiwoom, gateway }) => {
   const day = createJournalSampleDay();
-  const gateway = await startOperatorJournalGateway(day.fillDays);
-  try {
-    scenario.publicMode.enable(PUBLIC_BASE_SESSION);
-    await showGatewayMeta(context, gateway.url);
-    await routeOperatorJournalApi(context, gateway);
-    setupOperatorJournalRoutes(scenario, day);
+  await overlayOperatorDirectSession(context, APP_ORIGIN, gateway);
+  await showDirectMeta(context, gateway);
+  kiwoom.apiAnswer = kiwoomFillsOf(day.fillDays);
+  setupOperatorJournalRoutes(scenario, day);
 
-    await page.setViewportSize({ width: 1600, height: 900 });
-    await page.goto("/journal");
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await openDirectJournal(page, kiwoom);
 
-    const periodGroup = page.getByRole("group", { name: "기간 단위" });
-    await expect(periodGroup).toBeVisible();
-    await periodGroup.getByRole("button", { name: "일", exact: true }).click();
-    await page.getByRole("button", { name: "이전 기간" }).click();
+  const periodGroup = page.getByRole("group", { name: "기간 단위" });
+  await expect(periodGroup).toBeVisible();
+  await periodGroup.getByRole("button", { name: "일", exact: true }).click();
+  await page.getByRole("button", { name: "이전 기간" }).click();
 
-    await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
-    const forensicsPanel = page.getByTestId("journal-forensics-panel");
-    await expect(forensicsPanel).toBeVisible();
-    await expect(forensicsPanel).toContainText("체결 후 최대 상승");
-    await expect(forensicsPanel).toContainText("프로그램 순매수");
-    await assertNoForbiddenCopy(page);
+  await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
+  const forensicsPanel = page.getByTestId("journal-forensics-panel");
+  await expect(forensicsPanel).toBeVisible();
+  await expect(forensicsPanel).toContainText("체결 후 최대 상승");
+  await expect(forensicsPanel).toContainText("프로그램 순매수");
+  await assertNoForbiddenCopy(page);
 
-    const memoInput = page.getByTestId("journal-memo-input");
-    const putDone = page.waitForResponse(
-      (res) =>
-        res.request().method() === "PUT" &&
-        new URL(res.url()).pathname === `/v1/documents/journal/${day.pastMonth}` &&
-        res.status() === 200,
-    );
-    await memoInput.fill("운영자 복기 메모");
-    await memoInput.blur();
-    await putDone;
+  const memoInput = page.getByTestId("journal-memo-input");
+  const putDone = page.waitForResponse(
+    (res) => res.request().method() === "PUT" && new URL(res.url()).pathname === `/v1/documents/journal/${day.pastMonth}` && res.status() === 200,
+  );
+  await memoInput.fill("운영자 복기 메모");
+  await memoInput.blur();
+  await putDone;
 
-    await page.reload();
-    await expect(periodGroup).toBeVisible();
-    await periodGroup.getByRole("button", { name: "일", exact: true }).click();
-    await expect.poll(() => gateway.calls("fills_range").some((call) => call.from === call.to)).toBe(true);
-    await page.getByRole("button", { name: "이전 기간" }).click();
-    await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
-    await expect(page.getByTestId("journal-memo-input")).toHaveValue("운영자 복기 메모");
+  await page.reload();
+  await expect(periodGroup).toBeVisible();
+  await periodGroup.getByRole("button", { name: "일", exact: true }).click();
+  await page.getByRole("button", { name: "이전 기간" }).click();
+  await expect(page.getByTestId("journal-detail-name")).toHaveText("삼성전자");
+  await expect(page.getByTestId("journal-memo-input")).toHaveValue("운영자 복기 메모");
 
-    const legacyExecutionCalls = scenario.requests
-      .map((req) => new URL(req.url()).pathname)
-      .filter((pathname) => pathname.startsWith("/api/trading/executions"));
-    expect(legacyExecutionCalls).toEqual([]);
-    await assertNoForbiddenCopy(page);
-  } finally {
-    await gateway.close();
-  }
+  const legacyExecutionCalls = scenario.requests.map((req) => new URL(req.url()).pathname).filter((pathname) => pathname.startsWith("/api/trading/executions"));
+  expect(legacyExecutionCalls).toEqual([]);
+  expect(gateway.gatewayRequests).toEqual([]);
+  await assertNoForbiddenCopy(page);
 });
 
 test("히트맵: 테마에 종목 추가·저장 뒤 서버 공용 카탈로그 게시 성공 및 금지어 없음", async ({ page, scenario }) => {

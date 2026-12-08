@@ -159,7 +159,7 @@ async fn the_startup_list_retry_waits_for_the_shared_gate() {
 }
 
 #[tokio::test]
-async fn a_gateway_outage_on_the_startup_list_sends_once_stops_nothing_and_waits_for_the_outage_gate() {
+async fn a_gateway_outage_on_the_startup_list_is_confirmed_once_stops_nothing_and_waits_for_the_outage_gate() {
     let fake = ScriptedTransport::new();
     fake.respond_with("ka10099", 503, json!({}));
     let tmp = tempfile::tempdir().unwrap();
@@ -168,7 +168,7 @@ async fn a_gateway_outage_on_the_startup_list_sends_once_stops_nothing_and_waits
     tokio::time::sleep(Duration::from_secs(12)).await;
     let logs = server.stop().await;
     let list_requests = fake.api_ids().iter().filter(|id| *id == "ka10099").count();
-    assert_eq!(list_requests, 1, "점검 응답은 다시 보내지 않고 바깥 타이머도 Outage 관문을 기다린다\n{logs}");
+    assert_eq!(list_requests, 2, "점검 응답은 한 번만 다시 확인하고 바깥 타이머도 Outage 관문을 기다린다\n{logs}");
     assert!(!logs.contains("서버를 다시 켤"), "점검 응답으로 경로를 멈추지 않는다\n{logs}");
 }
 
@@ -292,6 +292,23 @@ fn spawn_with_saved_days_and(fake: &ScriptedTransport, root: &std::path::Path, m
 }
 
 const MAINTENANCE_PAGE: &str = "<!DOCTYPE html><html><body>서비스 점검 중입니다 MARKER-PAGE</body></html>";
+
+#[tokio::test]
+async fn a_single_bad_gateway_page_on_a_chart_request_still_answers_with_broker_bars_and_closes_nothing() {
+    let fake = ScriptedTransport::new();
+    fake.script_raw("ka10081", vec![(502, MAINTENANCE_PAGE)]);
+    let tmp = tempfile::tempdir().unwrap();
+    let (server, _) = spawn_with_saved_days(&fake, tmp.path());
+    let base = format!("http://{}", server.addr().await);
+    let client = reqwest::Client::new();
+    let (status, page) = get(&client, &base, "/api/bars?symbol=005930&period=D&venue=combined&limit=10").await;
+    let (_, health) = get(&client, &base, "/api/system/kiwoom/health").await;
+    server.stop().await;
+    assert_eq!(status, 200, "{page}");
+    assert_ne!(page["source"], json!("saved"), "{page}");
+    assert_eq!(health["gates"]["shared"], Value::Null, "{health}");
+    assert_eq!(fake.api_ids().iter().filter(|id| *id == "ka10081").count(), 2);
+}
 
 #[tokio::test]
 async fn a_closed_upstream_answers_chart_bars_from_saved_days_with_their_provenance() {
@@ -496,7 +513,7 @@ async fn a_user_disconnect_or_key_replacement_during_the_reconnect_wait_stops_th
 #[tokio::test]
 async fn a_symbol_list_maintenance_page_closes_the_link_so_chart_bars_answer_from_saved_days() {
     let fake = ScriptedTransport::new();
-    fake.script_raw("ka10099", vec![(200, MAINTENANCE_PAGE)]);
+    fake.script_raw("ka10099", vec![(200, MAINTENANCE_PAGE); 2]);
     let tmp = tempfile::tempdir().unwrap();
     let (server, dates) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
     let base = format!("http://{}", server.addr().await);
@@ -513,7 +530,7 @@ async fn a_symbol_list_maintenance_page_closes_the_link_so_chart_bars_answer_fro
 async fn a_maintenance_page_while_connecting_tells_the_system_page_the_broker_is_not_answering() {
     for tr in ["au10001", "ka10099"] {
         let fake = ScriptedTransport::new();
-        fake.script_raw(tr, vec![(200, MAINTENANCE_PAGE)]);
+        fake.script_raw(tr, vec![(200, MAINTENANCE_PAGE); 2]);
         let tmp = tempfile::tempdir().unwrap();
         let (server, _) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
         let base = format!("http://{}", server.addr().await);
@@ -535,7 +552,7 @@ fn failure_of_link(server: &Server) -> server::kiwoom::link::LinkFailure {
 #[tokio::test]
 async fn a_symbol_list_maintenance_page_reconnects_when_the_issue_interval_ends_and_says_so() {
     let fake = ScriptedTransport::new();
-    fake.script_raw("ka10099", vec![(200, MAINTENANCE_PAGE)]);
+    fake.script_raw("ka10099", vec![(200, MAINTENANCE_PAGE); 2]);
     let tmp = tempfile::tempdir().unwrap();
     let (server, _) = spawn_with_saved_days_and(&fake, tmp.path(), &[("VALLY_CLOCK_START", "20261207100000")]);
     server.addr().await;
@@ -551,7 +568,7 @@ async fn a_symbol_list_maintenance_page_reconnects_when_the_issue_interval_ends_
     server.clock().jump(wait - 5);
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(server.link_state(), server::kiwoom::link::LinkState::Failed(first.clone()), "발급 간격이 끝나기 전에는 다시 연결하지 않는다");
-    assert_eq!(fake.api_ids().iter().filter(|id| *id == "ka10099").count(), 1);
+    assert_eq!(fake.api_ids().iter().filter(|id| *id == "ka10099").count(), 2);
 
     server.clock().jump(10);
     server.wait_until("다시 연결 시도", || server.logs().contains("닫아 둔 연결을 다시 엽니다")).await;

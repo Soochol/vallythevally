@@ -543,7 +543,7 @@ test("등락률을 끈 10호가 창을 최소 폭 220px로 줄여도 잔량·총
   expect(await cutTexts(book)).toEqual([]);
 });
 
-test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×394까지 줄어들고 300px 아래에서는 정보 카드를 숨기며 체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
+test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×388까지 줄어들고 300px 아래에서는 정보 카드를 숨기며 체결강도와 프리셋이 잘리지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   const api = tradingApi(scenario, [openOrder("0000001", "buy", 69_900, 10)]);
   api.holdings = [HOLDING];
@@ -574,13 +574,13 @@ test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×3
     const box = (await orderFrame.boundingBox())!;
     return { w: Math.round(box.width), h: Math.round(box.height) };
   };
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 
   await openSettings(page);
   await pickLadderSpacing(page.getByTestId("order-settings"), "ultra");
   await page.keyboard.press("Escape");
   await expect(win(page)).toHaveAttribute("data-ladder-density", "ultra");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
 
   const assertCompactLayout = async (label: string) => {
     const ladderBox = (await page.getByTestId("price-ladder").boundingBox())!;
@@ -635,13 +635,13 @@ test("호가주문 창은 호가 간격·등락률 설정과 무관하게 280×3
   await openSettings(page);
   await page.getByRole("checkbox", { name: "등락률 표시" }).uncheck();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
   await assertCompactLayout("ultra 280px rate off");
 
   await openSettings(page);
   await page.getByRole("checkbox", { name: "등락률 표시" }).check();
   await page.keyboard.press("Escape");
-  await expect.poll(frameSize).toEqual({ w: 280, h: 394 });
+  await expect.poll(frameSize).toEqual({ w: 280, h: 388 });
   await orderFrame.evaluate((element) => { element.style.width = "420px"; });
   await expect.poll(async () => Math.round((await orderFrame.boundingBox())!.width)).toBe(420);
   await assertCompactLayout("ultra 420px rate on");
@@ -1238,7 +1238,7 @@ test("단일가 호가에서 칩을 끄는 도중 단 가격이 바뀌어도 놓
   await expect(ladderRows(page).nth(10).locator(".mw-px-num")).toHaveText("69,500");
   await expect(chipAt(page, "buy", 69_500)).toBeVisible();
   await dragChip(page, chipAt(page, "buy", 69_500), await center(cellAt(page, "buy", 69_400)), false);
-  await expect(page.getByTestId("order-ghost")).toContainText("→ 69,400원");
+  await expect(page.getByTestId("order-ghost")).toContainText("1건 정정 → 69,400");
   await emitSingleBook(scenario, SINGLE_PRICE_ASKS.map((l) => ({ ...l, price: l.price + 100 })), [{ price: 69_600, qty: 11 }, { price: 69_500, qty: 777 }, { price: 69_400, qty: 22 }]);
   await expect(ladderRows(page).nth(10).locator(".mw-qty[data-side=bid] .mw-qty-value")).toHaveText("777");
   await expect(ladderRows(page).nth(10).locator(".mw-px-num")).toHaveText("69,500");

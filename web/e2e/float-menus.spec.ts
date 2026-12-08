@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { DEFAULT_CHART_SETTINGS } from "../src/chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { cell, expect, test, firstChart, withFirstChart, pollSaved } from "./harness";
 import { openAdd } from "./indicator-ui";
 
@@ -175,7 +175,7 @@ test("지표 설정은 색 격자·굵기 견본·기간을 우측 패널에 두
   scenario.documents.saveLayout({
     ...layout,
     revision: layout.revision + 1,
-    windows: withFirstChart(layout, { chartSettings: { ...DEFAULT_CHART_SETTINGS, indicators: [], panels: [] } }),
+    windows: withFirstChart(layout, { chartSettings: { ...SAVED_CHART_BASE_SETTINGS, indicators: [], panels: [] } }),
   });
   await open(page);
   await openAdd(page);

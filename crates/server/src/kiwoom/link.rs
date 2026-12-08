@@ -40,7 +40,7 @@ fn failure_of(error: &KiwoomError) -> LinkFailure {
 fn failure_retrying_at(error: &KiwoomError, retry_at: Option<KstTime>) -> LinkFailure {
     let problem = match error {
         KiwoomError::Gated { cause: GateCause::IssueInterval, .. } => Problem::IssueIntervalWait,
-        KiwoomError::Gated { cause: GateCause::Failure(f), .. } => match f.category() {
+        KiwoomError::Gated { cause: GateCause::Failure(f) | GateCause::EndpointDown(f), .. } => match f.category() {
             Category::AuthIndeterminate => Problem::AuthUncertain,
             Category::UpstreamDown => Problem::UpstreamNotAnswering,
             _ => Problem::Network,

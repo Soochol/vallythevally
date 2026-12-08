@@ -66,7 +66,6 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
           .getState()
           .keys.filter((key) => key.account !== null && isBrokerDirectHere(key.broker))
           .map((key) => ({ target: { broker: key.broker, brokerAccount: key.account! }, label: key.alias })),
-      now,
     }),
   );
   const ledger = watchLedger({
@@ -88,6 +87,7 @@ export function startEnginePort(vault: VaultLocation, now: () => number = Date.n
   const owner = new KeyOwnerCoordinator(browserKeyOwnerDeps(browserDeviceSigner()), port, (id, who, detail) => presence.getState().setOwner(id, who, detail), (version) => ledger.versionHeard(version), () => void ledger.refresh());
   installDirectControls(createDirectControls(owner, port, { setTimer: (run, ms) => setTimeout(run, ms), clearTimer: (handle) => clearTimeout(handle as number) }));
   port.subscribe({
+    vault: (report) => presence.getState().setVault(report),
     state: (state) => {
       presence.getState().setEngine(state);
       owner.engineState(state);

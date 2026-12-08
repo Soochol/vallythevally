@@ -220,7 +220,7 @@ export function Menu({ id, label, items, onClose, root, focusTarget: explicitFoc
     if (item.kind === "separator") {
       currentRunRow = null;
       currentRunCol = 0;
-      return <div key={key} role="separator" className={`my-1 border-t border-line ${isGrid ? "col-span-full" : ""}`} />;
+      return <div key={key} role="separator" className={`ui-menu-separator ${isGrid ? "col-span-full" : ""}`} />;
     }
     if (item.kind === "heading") {
       currentRunRow = null;

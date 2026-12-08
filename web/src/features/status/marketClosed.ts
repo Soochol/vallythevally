@@ -12,12 +12,15 @@ export function resolveServerClosedToday(
   return undefined;
 }
 
+const liveClosedOf = ({ connection }: ReturnType<typeof useRealtimeStore.getState>): boolean | undefined =>
+  connection.socket === "open" && typeof connection.status.marketClosedToday === "boolean" ? connection.status.marketClosedToday : undefined;
+
+export function serverMarketClosedNow(): boolean | undefined {
+  return resolveServerClosedToday(liveClosedOf(useRealtimeStore.getState()), useServerModeStore.getState().marketClosedToday);
+}
+
 export function useServerMarketClosed(): boolean | undefined {
-  const liveClosed = useRealtimeStore((s) =>
-    s.connection.socket === "open" && typeof s.connection.status.marketClosedToday === "boolean"
-      ? s.connection.status.marketClosedToday
-      : undefined,
-  );
+  const liveClosed = useRealtimeStore(liveClosedOf);
   const modeClosed = useServerModeStore((s) => s.marketClosedToday);
   return resolveServerClosedToday(liveClosed, modeClosed);
 }

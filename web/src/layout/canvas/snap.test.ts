@@ -56,7 +56,7 @@ describe("옮기기", () => {
   });
 
   test("창 머리 규칙에 걸리는 후보를 건너뛰고 8px 안의 다른 후보에 달라붙는다", () => {
-    const blockedLow = { x: 100, y: 380, w: 300, h: 200 };
+    const blockedLow = { x: 100, y: 383, w: 300, h: 200 };
     const validLow = { x: 100, y: 374, w: 300, h: 200 };
     expect(moveRect({ x: 600, y: 100, w: 300, h: 200 }, { x: 0, y: 485 }, [blockedLow, validLow], AREA)).toEqual({ rect: { x: 600, y: 580, w: 300, h: 200 }, guides: { x: null, y: 580 } });
     const blockedWide = { x: 800, y: 300, w: 372, h: 200 };

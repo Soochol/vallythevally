@@ -321,7 +321,7 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
 
 `deploy/multiuser/Caddyfile`이 호스트별 처리와 헤더를 맡는다. 입구는 둘이다. 직접 TLS(`:8444`)와 루프백 평문(`:8081`, `cloudflared` 터널)이며 호스트별 처리는 같다. 서버 PC에 적용하는 절차, 클라이언트 IP 헤더, DDNS·방패 모드는 [공개 입구](cloud-entry.md)를 따른다. 파일을 서버에 손으로 복사하지 않는다. 헤더 값은 `web/src/vault/headers.test.ts`가 `headers.ts`와 대조하고, 두 입구의 동작은 `scripts/test-entry-caddy.py`가 로컬 Docker의 Caddy로 확인한다.
 
-- `tikk.trading`: 정적 번들(`/opt/tikk/web`)과 `api`(`/v1/*`, `/api/*`). `/internal/*`과 `/vault.html`은 404다. 앱 CSP는 `rt.`·금고 출처를 연다(남은 `gw.` CSP 정리는 2차 작업).
+- `tikk.trading`: 정적 번들(`/opt/tikk/web`)과 `api`(`/v1/*`, `/api/*`). `/internal/*`과 `/vault.html`은 404다. 앱 CSP는 `rt.`·금고 출처를 연다. 퇴역한 `gw.tikk.trading`에는 사이트가 없다.
 - `vault.tikk.trading`: `vault.html`·`/assets/*`·`vault-config.json`(`/etc/tikk/vault`)만 내준다. 금고 CSP와 `Origin-Agent-Cluster: ?1`은 금고 문서에 건다.
 - `rt.tikk.trading`: `/v1/feed`만 시세 노드(`127.0.0.1:8792`)로 넘긴다.
 - `api`의 공용 읽기에는 계정별 한도가 있다([`shared-reads.md`](shared-reads.md)).

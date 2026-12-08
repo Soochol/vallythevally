@@ -49,7 +49,7 @@ let wake: Option<i64> = engine.next_wake_ms();
 | `PlaceOrder { key, command }` | 주문·정정·취소(`Place`·`Amend`·`Cancel`, 아래 참고) |
 | `ResolveOrder { key, order_no }` | 결과를 모르는 주문을 사용자가 확정한다. `order_no`가 없으면 "내지 않았다"이다 |
 | `ReviveOrders { orders, claimed }` | 서버 감사에 남은 결과 없는 의도를 되살린다. `claimed`는 이미 다른 의도가 가진 주문번호다 |
-| `QueryAccount { request, target, query }` | 계좌 조회. `query`는 `balance`·`holdings`·`open_orders`·`fills`·`buying_power { symbol, price }`다. 키움(`kt00018`·`ka10075`·`kt00007`·`kt00011`)과 한투(`TTTC8434R`·`TTTC0084R`·`TTTC0081R`·`TTTC8908R`) 모두 지원한다 |
+| `QueryAccount { request, target, query }` | 계좌 조회. `query`는 `balance`·`holdings`·`open_orders`·`fills`·`fills_range { from, to }`·`buying_power { symbol, price }`다. `fills_range`(YYYYMMDD, 오늘 이하)는 키움에서는 하루(`from` = `to`)만, 한투에서는 오늘에서 89일 앞까지의 기간을 받고 `Recovery`보다 뒤에 오도록 한도 창의 두 칸을 남기고 보낸다. 키움(`kt00018`·`ka10075`·`kt00007`·`kt00011`)과 한투(`TTTC8434R`·`TTTC0084R`·`TTTC0081R`·`TTTC8908R`) 모두 지원한다 |
 
 ## 출력 `Output`
 

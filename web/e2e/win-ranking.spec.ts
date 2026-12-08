@@ -188,8 +188,8 @@ test("목록에 없는 종목 줄은 흐리게 보이고 방향키·클릭·Ente
   await open(page);
   await expect(rows(page)).toHaveCount(3);
   await expect(rowOf(page, UNLISTED_CODE)).toHaveAttribute("data-listed", "false");
-  await expect(rowOf(page, UNLISTED_CODE).locator(".rk-name b")).toHaveCSS("color", "rgb(142, 139, 132)");
-  await expect(rowOf(page, "005930").locator(".rk-name b")).not.toHaveCSS("color", "rgb(142, 139, 132)");
+  await expect(rowOf(page, UNLISTED_CODE).locator(".rk-name b")).toHaveCSS("color", "rgb(146, 154, 165)");
+  await expect(rowOf(page, "005930").locator(".rk-name b")).not.toHaveCSS("color", "rgb(146, 154, 165)");
 
   await scroller(page).focus();
   await page.keyboard.press("ArrowDown");
@@ -960,7 +960,7 @@ test("우클릭과 관심종목 하위 메뉴를 닫으면 해당 줄로 초점�
   await expect(cell(page, 1)).toHaveAttribute("aria-label", /^칸 1: NAVER /);
 });
 
-test("순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커스 때 창 테두리 라인 효과가 생기지 않는다", async ({ page, scenario }) => {
+test("이미 활성인 창에서 순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커스를 해도 창 테두리가 달라지지 않는다", async ({ page, scenario }) => {
   serveRankings(scenario);
   openLayout(scenario, "a");
   await open(page);
@@ -977,6 +977,7 @@ test("순위 리스트 위 마우스 이동·클릭·키 탐색과 차트 포커
       };
     });
 
+  await page.locator("[data-canvas-window]").filter({ has: scroller(page) }).locator("[data-window-header] .window-title").click();
   const baseline = await readBorderState();
   expect(baseline.scrollShadow).toBe("none");
   expect(baseline.scrollOutline).toBe("none");

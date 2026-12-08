@@ -179,7 +179,7 @@ function engineRig(rows: readonly EngineAccountRow[] = [{ target: KIWOOM, label:
       else base.channel.fromVault({ type: "done", id });
     });
   };
-  const caller = new EngineCaller(base.transport, { rows: () => rows, now: () => NOW });
+  const caller = new EngineCaller(base.transport, { rows: () => rows });
   return { ...base, caller, answers };
 }
 
@@ -215,15 +215,11 @@ describe("엔진 호출기", () => {
     expect(channel.requests).toHaveLength(0);
   });
 
-  test("기간 체결은 오늘 하루만 답하고 과거 날짜가 섞인 구간은 지원하지 않는다", async () => {
-    const { caller, answers, channel } = engineRig();
-    const fill = { orderNo: "0000123", symbol: "005930", side: "buy", quantity: 3, price: 71_500, filledAtMs: NOW, venue: "krx" } as const;
-    answers.fills = ok({ type: "fills", items: [fill] });
-    expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261201", to: "20261201" })).toEqual(ok({ type: "fills_range", days: [{ day: "20261201", items: [fill] }] }));
-    expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261101", to: "20261201" })).toEqual(err("unsupported"));
-    expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261101", to: "20261130" })).toEqual(err("unsupported"));
-    expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261202", to: "20261203" })).toEqual(err("unsupported"));
-    expect(channel.requests).toHaveLength(1);
+  test("기간 체결은 받은 구간을 나누지 않고 엔진 조회 하나로 바꿔 답을 그대로 돌려준다", async () => {
+    const { caller, channel, answers } = engineRig();
+    answers.fills_range = ok({ type: "fills_range", days: [], unservedBefore: "20260903" });
+    expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261123", to: "20261201" })).toEqual(answers.fills_range);
+    expect(channel.requests.map((request) => request.message.query)).toEqual([{ type: "fills_range", from: "20261123", to: "20261201" }]);
   });
 
   test("계좌 목록은 열쇠가 아는 계좌와 기능 집합이고, 구독 호출은 보낼 것이 없으며, 엔진에 없는 호출은 지원하지 않는다", async () => {

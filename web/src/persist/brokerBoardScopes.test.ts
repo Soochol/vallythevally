@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DEFAULT_CHART_SETTINGS } from "../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../chart/settings";
 import { windowId } from "../layout/kinds";
 import type { EditableLayout } from "../stores/layout";
 import { brokerBoardScopesKey, clearBrokerBoardScopes, hydrateBrokerBoardScopes, readBrokerBoardScopes, writeBrokerBoardScopes } from "./brokerBoardScopes";
@@ -21,7 +21,7 @@ function sampleLayout(id: string, windows: EditableLayout["windows"]): EditableL
     name: id,
     sync: { crosshair: true, scroll: true, crosshairScope: "all" },
     windows: [
-      { id: windowId("cell-0"), link: null, kind: "chart", symbol: "005930", period: "D", chartSettings: DEFAULT_CHART_SETTINGS },
+      { id: windowId("cell-0"), link: null, kind: "chart", symbol: "005930", period: "D", chartSettings: SAVED_CHART_BASE_SETTINGS },
       ...windows,
     ],
     placement: { v: 1, dock: null, canvas: null },

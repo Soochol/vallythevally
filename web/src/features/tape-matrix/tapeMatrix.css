@@ -20,7 +20,7 @@
 
 .tm-head {
   box-sizing: border-box;
-  height: max(var(--win-head-h), calc(var(--ctrl-xs) + var(--s3)));
+  height: max(var(--win-head-h), calc(var(--ctl-s) + var(--s2)));
   flex: none;
   display: flex;
   align-items: center;
@@ -36,7 +36,7 @@
 }
 .tm-tb-btn {
   flex: none;
-  height: var(--ctrl-xs);
+  height: var(--ctl-s);
   display: inline-flex;
   align-items: center;
   gap: var(--ctrl-gap-s);
@@ -75,8 +75,8 @@
 }
 .tm-tb-icon {
   flex: none;
-  width: var(--ctrl-xs);
-  height: var(--ctrl-xs);
+  width: var(--ctl-s);
+  height: var(--ctl-s);
   display: inline-grid;
   place-items: center;
   border-radius: var(--r-s);
@@ -246,8 +246,8 @@
 }
 .tm-pop-plus {
   flex: none;
-  min-width: var(--ctrl-xs);
-  height: var(--ctrl-xs);
+  min-width: var(--ctl-s);
+  height: var(--ctl-s);
   padding: 0 var(--size-6);
   border: var(--size-1) solid var(--line-strong);
   border-radius: var(--r-s);
@@ -342,8 +342,8 @@
 }
 .tm-card-act {
   flex: none;
-  width: var(--ctrl-xs);
-  height: var(--ctrl-xs);
+  width: var(--ctl-s);
+  height: var(--ctl-s);
   display: inline-grid;
   place-items: center;
   border-radius: var(--r-s);

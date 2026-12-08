@@ -7,7 +7,6 @@ import type { SignedOrder } from "../api/generated/contract/SignedOrder";
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { capabilitiesOf } from "../features/order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
-import { KST_OFFSET_SECONDS } from "../lib/kst";
 import { isBrokerAppOnlyHere } from "../shell";
 import { ORDER_WAIT_MS } from "../vault/engine/orderBudget";
 import type { DeskEvent, EngineAccountQuery, EngineAccountTarget } from "../vault/engine/types";
@@ -15,8 +14,8 @@ import { GatewayUnanswered } from "./client";
 import type { GatewayCaller } from "./orders";
 
 export const QUERY_WAIT_MS = 15_000;
+export const HISTORY_WAIT_MS = 60_000;
 export { ORDER_WAIT_MS };
-const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 
 export type EngineChannel = Pick<EnginePort, "request" | "subscribe"> & { readonly isMeasuring?: boolean };
 
@@ -58,7 +57,7 @@ export class EngineTransport {
   }
 
   query(target: EngineAccountTarget, query: EngineAccountQuery): Promise<EngineAnswer> {
-    return this.send("query", { type: "query", target, query }, QUERY_WAIT_MS, false);
+    return this.send("query", { type: "query", target, query }, query.type === "fills_range" ? HISTORY_WAIT_MS : QUERY_WAIT_MS, false);
   }
 
   order(order: SignedOrder): Promise<EngineAnswer> {
@@ -133,14 +132,11 @@ export interface EngineAccountRow {
 
 export interface EngineCallerDeps {
   readonly rows: () => readonly EngineAccountRow[];
-  readonly now: () => number;
 }
 
 const unsupported = (): GatewayOutcome => failure("unsupported");
 const done: GatewayOutcome = { status: "ok", reply: { type: "done" } };
 const accountKey = (target: EngineAccountTarget): string => `${target.broker}:${target.brokerAccount}`;
-const kstCompact = (atMs: number): string => new Date(atMs + KST_OFFSET_MS).toISOString().slice(0, 10).replaceAll("-", "");
-
 export class EngineCaller implements GatewayCaller {
   private readonly notes = new Map<string, string>();
 
@@ -187,7 +183,7 @@ export class EngineCaller implements GatewayCaller {
       case "resolve_order":
         return unsupported();
       case "fills_range":
-        return this.fillsToday(call);
+        return (await this.transport.query(call.target, { type: "fills_range", from: call.from, to: call.to })).outcome;
       case "accounts":
         return { status: "ok", reply: { type: "accounts", items: this.items(), orderSwitch: true } };
       case "watch_account":
@@ -202,15 +198,6 @@ export class EngineCaller implements GatewayCaller {
 
   private items(): GatewayAccount[] {
     return this.deps.rows().map((row) => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
-  }
-
-  private async fillsToday(call: Extract<GatewayCall, { type: "fills_range" }>): Promise<GatewayOutcome> {
-    const today = kstCompact(this.deps.now());
-    if (call.from !== today || call.to !== today) return unsupported();
-    const answer = (await this.transport.query(call.target, { type: "fills" })).outcome;
-    if (answer.status === "err") return answer;
-    if (answer.reply.type !== "fills") return failure("unknown");
-    return { status: "ok", reply: { type: "fills_range", days: [{ day: today, items: answer.reply.items }] } };
   }
 }
 

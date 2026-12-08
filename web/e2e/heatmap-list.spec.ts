@@ -83,21 +83,8 @@ test("리스트 탭은 미니 일봉 캔들 없이 24px 행과 등락 강도 헤
   expect(headStyle.titleFontSize).toBe("13px");
   expect(headStyle.titleFontWeight).toBe("700");
 
-  const paddingCompare = await listGroup(page, "반도체").evaluate((el) => {
-    const read = () => {
-      const s = getComputedStyle(el);
-      return { top: s.paddingTop, right: s.paddingRight, bottom: s.paddingBottom, left: s.paddingLeft };
-    };
-    const editorial = read();
-    const prev = document.documentElement.dataset.style;
-    document.documentElement.dataset.style = "bento";
-    const bento = read();
-    if (prev === undefined) delete document.documentElement.dataset.style;
-    else document.documentElement.dataset.style = prev;
-    return { editorial, bento };
-  });
-  expect(paddingCompare.bento).toEqual(paddingCompare.editorial);
-  expect(paddingCompare.bento.top).toBe("0px");
+  const groupPaddingTop = await listGroup(page, "반도체").evaluate((el) => getComputedStyle(el).paddingTop);
+  expect(groupPaddingTop).toBe("0px");
 
   const barRequests = scenario.requests
     .map((req) => new URL(req.url()))

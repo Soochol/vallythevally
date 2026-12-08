@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { workArea } from "../../layout/canvas/geometry";
 import { windowId } from "../../layout/kinds";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import type { WindowState } from "../../stores/layout";
 import {
   applyArrowGeometry,
@@ -222,7 +222,7 @@ describe("applyArrowGeometry", () => {
       kind: "chart",
       symbol: "005930",
       period: "D",
-      chartSettings: DEFAULT_CHART_SETTINGS,
+      chartSettings: SAVED_CHART_BASE_SETTINGS,
     };
     const area = workArea(1200, 800)!;
     const moved = applyArrowGeometry({ x: 100, y: 100, w: 500, h: 400 }, chart, [], area, { x: 16, y: 0 }, false);

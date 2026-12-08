@@ -4,7 +4,8 @@ import type { FreshWallsPage } from "../../api/generated/FreshWallsPage";
 import type { SymbolCode } from "../../api/generated/SymbolCode";
 import type { UnixSeconds } from "../../api/generated/UnixSeconds";
 import { kstYyyymmdd } from "../../api/microEvents";
-import type { FeedEvent, FeedRequest } from "../../api/socket";
+import type { FeedRequest } from "../../api/socket";
+import type { ScreenFeedEvent } from "../../feed/lossGate";
 import type { ShownVenue } from "../../lib/venue";
 import { FRESH_WALL_MAX_CACHED_DATES, FreshWallBook } from "./freshWalls";
 
@@ -12,7 +13,7 @@ export type FreshWallFeedState = "loading" | "ready" | "empty" | "failed";
 
 export interface FreshWallFeedDeps {
   fetch(symbol: SymbolCode, date: string, windowMin: number, signal: AbortSignal): Promise<FreshWallsPage>;
-  subscribe(request: FeedRequest, handler: (m: FeedEvent) => void): () => void;
+  subscribe(request: FeedRequest, handler: (m: ScreenFeedEvent) => void): () => void;
   now(): UnixSeconds;
   changed(): void;
   maxCachedDates?: number;

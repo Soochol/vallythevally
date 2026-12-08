@@ -1,15 +1,15 @@
 .sim-head-tools {
   display: inline-flex;
   align-items: center;
-  gap: var(--s1);
-  margin-right: var(--s1);
+  gap: var(--s0);
+  margin-right: var(--s0);
 }
 
 .sim-head-btn {
   display: inline-flex;
   align-items: center;
-  height: var(--ctl-xs);
-  padding: 0 var(--s2);
+  height: var(--ctl-s);
+  padding: 0 var(--s1);
   border-radius: var(--r-s);
   border: 1px solid var(--line);
   background: transparent;
@@ -71,12 +71,12 @@
 
 .sim-sel-tag {
   position: absolute;
-  top: var(--s2);
+  top: var(--s1);
   left: 50%;
   transform: translateX(-50%);
-  padding: 2px var(--s2);
+  padding: 2px var(--s1);
   border-radius: var(--r-pill);
-  background: var(--glass-solid);
+  background: var(--overlay);
   border: 1px solid var(--line-strong);
   color: var(--text);
   font-family: var(--font-mono);
@@ -122,15 +122,14 @@
 .sim-onboarding-pill {
   position: absolute;
   left: 50%;
-  bottom: var(--s5);
+  bottom: var(--s4);
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: var(--s2);
-  padding: var(--s2) var(--s3);
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
   border-radius: var(--r-pill);
-  background: var(--glass);
-  backdrop-filter: var(--glass-blur);
+  background: var(--overlay);
   border: 1px solid var(--line-strong);
   color: var(--text);
   font-size: var(--fs-xs);
@@ -169,12 +168,12 @@
 
 .sim-case-tag {
   position: absolute;
-  bottom: var(--s2);
+  bottom: var(--s1);
   left: 50%;
   transform: translateX(-50%);
-  padding: 2px var(--s2);
+  padding: 2px var(--s1);
   border-radius: var(--r-pill);
-  background: var(--glass-solid);
+  background: var(--overlay);
   border: 1px solid var(--case);
   color: var(--case);
   font-family: var(--font-mono);
@@ -192,13 +191,13 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding-bottom: var(--s2);
+  padding-bottom: var(--s1);
 }
 
 .sim-after-flow-label {
-  padding: 1px var(--s2);
+  padding: 1px var(--s1);
   border-radius: var(--r-pill);
-  background: var(--glass-solid);
+  background: var(--overlay);
   border: 1px solid var(--line);
   color: var(--text-3);
   font-size: var(--fs-xs);
@@ -216,17 +215,16 @@
 
 .sim-nav-bar {
   position: absolute;
-  top: var(--s3);
+  top: var(--s2);
   left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: var(--s2);
-  max-width: calc(100% - var(--s5));
-  padding: var(--s1) var(--s2);
+  gap: var(--s1);
+  max-width: calc(100% - var(--s4));
+  padding: var(--s0) var(--s1);
   border-radius: var(--r-pill);
-  background: var(--glass);
-  backdrop-filter: var(--glass-blur);
+  background: var(--overlay);
   border: 1px solid var(--line-strong);
   box-shadow: var(--shadow-s);
   color: var(--text);
@@ -236,7 +234,7 @@
 }
 
 .sim-nav-bar[data-below-hud="true"] {
-  top: calc(var(--s3) + var(--ctl-l));
+  top: calc(var(--s2) + var(--ctl-l));
 }
 
 .sim-nav-bar-case {
@@ -250,7 +248,7 @@
 .sim-nav-stepper {
   display: inline-flex;
   align-items: center;
-  gap: var(--s1);
+  gap: var(--s0);
   flex-shrink: 0;
 }
 
@@ -258,16 +256,16 @@
   font-family: var(--font-mono);
   font-weight: 600;
   color: var(--text);
-  padding: 0 var(--s1);
+  padding: 0 var(--s0);
 }
 
 .sim-nav-info {
   display: inline-flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--s1);
   min-width: 0;
   overflow: hidden;
-  padding: 0 var(--s1);
+  padding: 0 var(--s0);
 }
 
 .sim-nav-swatch {
@@ -299,10 +297,10 @@
 .sim-nav-free-msg {
   display: inline-flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--s1);
   min-width: 0;
   overflow: hidden;
-  padding: 0 var(--s1);
+  padding: 0 var(--s0);
 }
 
 .sim-nav-dot {
@@ -324,9 +322,9 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  min-width: var(--ctl-xs);
-  height: var(--ctl-xs);
-  padding: 0 var(--s1);
+  min-width: var(--ctl-s);
+  height: var(--ctl-s);
+  padding: 0 var(--s0);
   border: 1px solid transparent;
   border-radius: var(--r-s);
   background: transparent;
@@ -352,10 +350,10 @@
 .sim-nav-btn {
   display: inline-flex;
   align-items: center;
-  gap: var(--s1);
+  gap: var(--s0);
   flex-shrink: 0;
-  height: var(--ctl-xs);
-  padding: 0 var(--s2);
+  height: var(--ctl-s);
+  padding: 0 var(--s1);
   border: 1px solid var(--line);
   border-radius: var(--r-s);
   background: var(--raised);

@@ -5,6 +5,7 @@ import type { SubErrorCode } from "../api/generated/SubErrorCode";
 import type { UnixSeconds } from "../api/generated/UnixSeconds";
 import { ApiRequestError } from "../api/http";
 import type { MarketSocketLike, SubEvent } from "../api/socket";
+import { FILL_PARTIAL_MS, MAX_FILL_PAGES, olderPageLimit } from "./olderCover";
 import { isRegularHours } from "./time";
 
 /** 칸 하나가 지금 가진 봉. bars는 확정 봉(t 오름차순), current는 진행 중 구간의 봉. */
@@ -30,13 +31,16 @@ export function historyFromLatest(page: BarsPage): History {
  * 과거 페이지를 앞에 붙인다. 이미 가진 첫 봉보다 이른 봉만 받는다.
  * 이미 가진 봉과 같거나 늦은 t는 덮어쓰지 않는다(D1).
  */
-export function prependOlder(h: History, page: BarsPage): { history: History; added: number } {
-  const first = h.bars[0] ?? h.current;
-  const older = first ? page.bars.filter((b) => b.t < first.t) : page.bars;
+export function prependOlder(h: History, page: Pick<BarsPage, "bars" | "nextBefore">): { history: History; added: number } {
+  const older = barsBefore(page.bars, h.bars[0] ?? h.current);
   return {
     history: { bars: older.concat(h.bars), current: h.current, nextBefore: page.nextBefore },
     added: older.length,
   };
+}
+
+function barsBefore(bars: Bar[], first: Bar | null | undefined): Bar[] {
+  return first ? bars.filter((b) => b.t < first.t) : bars;
 }
 
 const displayCache = new WeakMap<History, Bar[]>();
@@ -81,13 +85,15 @@ function withConfirmed(h: History, b: Bar): History {
   return { ...h, bars, current: h.current && h.current.t <= b.t ? null : h.current };
 }
 
-export type FetchPage = (q: BarsQuery, signal: AbortSignal) => Promise<BarsPage>;
+export type FetchedPage = BarsPage & { readonly seeking?: boolean };
+
+export type FetchPage = (q: BarsQuery, signal: AbortSignal) => Promise<FetchedPage>;
 
 export interface FeedListener {
   /** 새 세대의 최신 페이지가 왔다. */
   reset(history: History): void;
   /** 과거 페이지를 앞에 붙였다. added는 실제로 붙은 봉 수. */
-  prepended(history: History, added: number): void;
+  prepended(history: History, added: number, more?: boolean): void;
   /** 최신 페이지를 받지 못했다. */
   failed(error: ApiRequestError): void;
   /** 과거 페이지를 받지 못했다. 가진 봉은 그대로다. `retryOlder`나 다시 열기 전까지 과거 페이지를 받지 않는다. */
@@ -102,6 +108,14 @@ export interface FeedListener {
 
 type StreamMessage = Extract<SubEvent, { seq: number }>;
 
+interface OlderFill {
+  wanted: number;
+  bars: Bar[];
+  nextBefore: UnixSeconds;
+  pages: number;
+  partial: ReturnType<typeof setTimeout> | null;
+}
+
 /**
  * 칸 하나의 봉 받기. 종목·거래소·봉 주기를 열 때마다 세대를 올리고, 이전 세대의 응답은 버린다(D1).
  * 과거 페이지는 한 번에 하나만 받는다. 실패하면 스크롤로 다시 보내지 않는다.
@@ -114,7 +128,7 @@ export class BarFeed {
   private buffer: StreamMessage[] | null = null;
   private seqFloor: number | null = null;
   private unsubscribe: (() => void) | null = null;
-  private olderInFlight = false;
+  private fill: OlderFill | null = null;
   private olderFailed = false;
   private abort = new AbortController();
   private readonly olderWaiters = new Set<() => void>();
@@ -139,11 +153,11 @@ export class BarFeed {
     this.abort.abort();
     this.abort = new AbortController();
     const gen = ++this.generation;
+    this.dropFill();
     this.settleOlder();
     this.history = null;
     this.buffer = [];
     this.seqFloor = null;
-    this.olderInFlight = false;
     this.olderFailed = false;
     if (this.socket && !this.unsubscribe) this.unsubscribe = this.socket.subscribe(key, (m) => this.onSocket(m));
     this.fetchPage(key, this.abort.signal).then(
@@ -167,30 +181,27 @@ export class BarFeed {
     );
   }
 
+  get filling(): boolean {
+    return this.fill !== null;
+  }
+
   /** 왼쪽 끝이 가까워졌다. 받을 수 있으면 과거 페이지 하나를 받는다. */
   needOlder(): void {
+    this.fillOlder(1);
+  }
+
+  fillOlder(need: number): void {
+    if (need <= 0) return;
+    if (this.fill) {
+      this.fill.wanted = Math.max(this.fill.wanted, need);
+      return;
+    }
     const { key, history } = this;
-    if (!key || !history || history.nextBefore === null || this.olderInFlight || this.olderFailed) return;
-    const gen = this.generation;
-    this.olderInFlight = true;
+    if (!key || !history || history.nextBefore === null || this.olderFailed) return;
+    const fill: OlderFill = { wanted: need, bars: [], nextBefore: history.nextBefore, pages: 0, partial: null };
+    this.fill = fill;
     this.listener.olderLoading?.();
-    this.fetchPage({ ...key, before: history.nextBefore }, this.abort.signal).then(
-      (page) => {
-        if (gen !== this.generation || !this.history) return;
-        this.olderInFlight = false;
-        const { history: next, added } = prependOlder(this.history, page);
-        this.history = next;
-        this.listener.prepended(next, added);
-        this.settleOlder();
-      },
-      (e: unknown) => {
-        if (gen !== this.generation) return;
-        this.olderInFlight = false;
-        this.olderFailed = true;
-        this.listener.olderFailed(e instanceof ApiRequestError ? e : new ApiRequestError("internal", String(e)));
-        this.settleOlder();
-      },
-    );
+    this.fetchOlder(key, fill);
   }
 
   /** 실패한 과거 페이지를 다시 받는다(`다시 시도`). */
@@ -224,11 +235,65 @@ export class BarFeed {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.generation++;
+    this.dropFill();
     this.settleOlder();
     this.key = null;
     this.history = null;
     this.buffer = null;
     this.abort.abort();
+  }
+
+  private fetchOlder(key: SeriesKey, fill: OlderFill): void {
+    if (this.fill !== fill) return;
+    const limit = olderPageLimit(fill.wanted - fill.bars.length);
+    this.fetchPage({ ...key, before: fill.nextBefore, limit }, this.abort.signal).then(
+      (page) => {
+        if (this.fill !== fill || !this.history) return;
+        const older = barsBefore(page.bars, fill.bars[0] ?? this.history.bars[0] ?? this.history.current);
+        const stalled = older.length === 0 && page.nextBefore === fill.nextBefore;
+        const nextBefore = stalled && !page.seeking ? null : page.nextBefore;
+        fill.bars = older.concat(fill.bars);
+        fill.pages++;
+        if (nextBefore !== null) fill.nextBefore = nextBefore;
+        if (stalled || nextBefore === null || fill.pages >= MAX_FILL_PAGES || fill.bars.length >= fill.wanted) {
+          this.dropFill();
+          this.deliver(fill, nextBefore, false);
+          this.settleOlder();
+          return;
+        }
+        fill.partial ??= setTimeout(() => this.deliverPartial(fill), FILL_PARTIAL_MS);
+        this.fetchOlder(key, fill);
+      },
+      (e: unknown) => {
+        if (this.fill !== fill) return;
+        this.dropFill();
+        this.olderFailed = true;
+        if (fill.bars.length > 0) this.deliver(fill, fill.nextBefore, false);
+        if (this.fill !== null || !this.olderFailed) return;
+        this.listener.olderFailed(e instanceof ApiRequestError ? e : new ApiRequestError("internal", String(e)));
+        this.settleOlder();
+      },
+    );
+  }
+
+  private deliverPartial(fill: OlderFill): void {
+    if (this.fill !== fill || fill.bars.length === 0) return;
+    this.deliver(fill, fill.nextBefore, true);
+    this.settleOlder();
+  }
+
+  private deliver(fill: OlderFill, nextBefore: UnixSeconds | null, more: boolean): void {
+    if (!this.history) return;
+    const { history, added } = prependOlder(this.history, { bars: fill.bars, nextBefore });
+    this.history = history;
+    fill.wanted = Math.max(0, fill.wanted - fill.bars.length);
+    fill.bars = [];
+    this.listener.prepended(history, added, more);
+  }
+
+  private dropFill(): void {
+    if (this.fill?.partial != null) clearTimeout(this.fill.partial);
+    this.fill = null;
   }
 
   private settleOlder(): void {

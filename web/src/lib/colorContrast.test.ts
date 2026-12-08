@@ -46,6 +46,15 @@ describe("colorContrast", () => {
     expect(contrastRatioHex(adapted, "#FFFFFF", 0.85)).toBeGreaterThanOrEqual(INDICATOR_MIN_CONTRAST);
   });
 
+  it("빌드가 세 자리로 줄인 hex 배경에서도 여섯 자리와 같게 보정한다", () => {
+    const yellow = "#FACC15" as HexColor;
+    expect(adaptHexForBackground(yellow, " #fff ")).toBe(adaptHexForBackground(yellow, "#FFFFFF"));
+    expect(adaptHexForBackground(yellow, "#fff")).not.toBe(yellow);
+    expect(contrastRatioHex("#000", "#fff")).toBe(contrastRatioHex("#000000", "#FFFFFF"));
+    expect(isLightHex("#fff")).toBe(true);
+    expect(adaptHexForBackground(yellow, "fff")).toBe(yellow);
+  });
+
   it("배경이 비었거나 유효하지 않으면 원본을 유지한다", () => {
     expect(adaptHexForBackground("#FACC15" as HexColor, "")).toBe("#FACC15");
     expect(adaptHexForBackground("#FACC15" as HexColor, undefined)).toBe("#FACC15");

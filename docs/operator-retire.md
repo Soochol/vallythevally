@@ -124,6 +124,7 @@ tailscale serve status
    `is-active`가 `inactive`여야 한다.
 2. **배포 설정 변경**: `orch` PC의 `~/.claude/orch/deploy.json` `env`에 `VALLY_DEPLOY_OPERATOR_SERVER=off`를 넣어 `deploy/server-install`과 `deploy/restart`가 `vally-server.service`를 건너뛰게 한다. 공개용 묶음(`multiuser-build`, `web-build`, `multiuser-install`)과 수집기(`collector-build`, `collector-install`, `collector-restart`) 배포는 그대로 돈다.
 3. **30일 보관**: `~/vally-data/server/vally.db`, 주문 명령 저널, `~/vally-data/server/screener.duckdb` 원본, `server.env` 백업은 최소 30일 동안 지우지 않는다.
+4. **hoga 보관소는 지우지 않는다**: `~/vally-data/hoga-archive`는 퇴역 정리 대상이 아니고 보관 기한도 없다(§7).
 
 ### 5.3 단계 B 되돌리기
 
@@ -144,7 +145,33 @@ tailscale serve status
 - 서버 PC 프리뷰(`vally-dev.service`, `tailscale serve :8443 -> 127.0.0.1:8082`, `VALLY_TAILNET_HOSTS`는 프리뷰 유닛에만 남음)
 - 히트맵 테마 CLI의 SSH 포워드
 
-## 7. 하지 않은 것
+## 7. hoga 보관소는 퇴역과 무관하다
+
+옛 호가·체결·거래원 보관소(`~/vally-data/hoga-archive`, 아래 `<보관소>`)는 `tikk-api`가 `TIKK_API_HOGA_ARCHIVE_DIR`로 직접 읽는다. `vally-server`를 거치지 않으므로 단계 A·B 뒤에도 정문에서 그대로 보인다.
+
+- **유일본이다.** 약 97G, 2024-08-27 ~ 2026-11-13의 532일이다. hogaplay에서 받아 만든 Parquet이라 다시 받을 수 없고, 개발 PC에도 서버 밖에도 사본이 없다. 사본(R2)은 만들지 않기로 했다(2026-12-08). 옛 서버 자료로 보고 지우지 않는다.
+- **자료 공백**: 2026-11-14 ~ 11-19는 보관소에도 수집 저장소에도 없고 되살릴 원천이 없다.
+- **KRX 단독**이고 **프로그램매매가 없다**. 보관소 날의 프로그램매매 칸이 비는 것은 퇴역 탓이 아니다.
+- HDD로 옮기는 순서는 [옛 보관소 옮기기](cloud.md#옛-보관소-옮기기)다.
+
+### 확인 방법
+
+단계 B 전에 한 번, 단계 B 뒤에 한 번 확인한다. 분 호가까지 보려면 `tikk-api`가 분 호가의 보관소 읽기가 든 판이어야 한다.
+
+1. 서버 PC에서 `tikk-api`가 읽는 env 파일(`<api env>`)에 경로 키가 있는지 개수만 확인하고(`1`), 보관소가 그 자리에 있는지 본다. 첫 명령은 env 파일을 지정한 줄만 보여 준다.
+
+   ```sh
+   systemctl --user cat tikk-api.service | grep -E 'EnvironmentFile=|TIKK_API_ENV_FILE='
+   grep -c '^TIKK_API_HOGA_ARCHIVE_DIR=' <api env>
+   ls <보관소>/20261113 | head -n 3
+   ```
+
+2. 정문(`tikk.trading`)에 로그인해 위에서 본 종목의 2026-11-13 호가 복기를 연다. 호가가 나오고 **KRX 단독** 표시가 붙어야 한다. 이날은 수집 저장소에 없으므로 보관소에서 읽은 것이다.
+3. 같은 종목·날의 호가 총잔량·깊이 지표가 그려지는지 본다.
+
+2번이 비어 있으면 env 경로와 폴더 권한을 확인하고 `tikk-api`를 장외에 다시 띄운다. 폴더가 없는 상태로 첫 조회를 받은 프로세스는 빈 목록을 다시 띄울 때까지 들고 있다. 해결되지 않으면 단계 B를 진행하지 않는다.
+
+## 8. 하지 않은 것
 
 - 이 절차는 서버 PC의 `vally-server.service` 퇴역만 다룬다. 데스크톱 앱 개인 엔진과 로컬 개발용 `crates/server` 코드는 그대로 둔다.
 - 프리뷰(`vally-dev.service`) 흐름은 바꾸지 않는다.

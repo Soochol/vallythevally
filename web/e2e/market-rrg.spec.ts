@@ -212,8 +212,11 @@ test("테마 60개에서 상위 12 궤적과 나머지 48 흐린 점을 그리�
   await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(48);
 
   const targetRest = rrg.locator('.mk-rrg-rest[data-code="T040"]');
-  await targetRest.click();
-  await expect(rrg.locator('.mk-rrg-series[data-code="T040"]')).toBeVisible();
+  const promoted = rrg.locator('.mk-rrg-series[data-code="T040"]');
+  await targetRest.hover();
+  await expect(promoted).toHaveAttribute("data-active", "true");
+  await expect(targetRest).toHaveCount(0);
+  await promoted.locator(".mk-rrg-hit").click();
   await expect(rrg.locator('.mk-rrg-chip[data-code="T040"]')).toHaveAttribute("aria-pressed", "true");
   await expect(rrg.locator(".mk-rrg-trail")).toHaveCount(13);
   await expect(rrg.locator(".mk-rrg-rest")).toHaveCount(47);

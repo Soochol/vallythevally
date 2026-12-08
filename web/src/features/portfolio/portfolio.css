@@ -32,7 +32,7 @@
   grid-template-columns: minmax(var(--size-120), 1.6fr) repeat(3, minmax(var(--size-72), 1fr)) minmax(var(--size-120), 1.2fr);
   align-items: center;
   gap: var(--size-6);
-  padding: var(--size-4) var(--s3);
+  padding: var(--size-4) var(--s2);
   min-height: var(--size-32);
 }
 
@@ -128,7 +128,7 @@
 
 .pf-pick {
   margin: 0;
-  padding: var(--size-4) var(--s3);
+  padding: var(--size-4) var(--s2);
   list-style: none;
   background: var(--surface);
   border-bottom: var(--size-1) solid var(--line);

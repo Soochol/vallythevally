@@ -78,15 +78,13 @@
   border-radius: var(--r-m);
 }
 
-:root:not([data-style]) .acc-kpis,
-[data-style="editorial"] .acc-kpis {
+:root .acc-kpis {
   border-top: var(--size-1) solid var(--line-strong);
   border-bottom: var(--size-1) solid var(--line);
   padding: var(--size-10) 0;
 }
 
-:root:not([data-style]) .acc-kpi,
-[data-style="editorial"] .acc-kpi {
+:root .acc-kpi {
   background: transparent;
   border: 0;
   border-left: var(--size-1) solid var(--line);
@@ -94,8 +92,7 @@
   padding: var(--size-4) var(--size-14);
 }
 
-:root:not([data-style]) .acc-kpi:first-child,
-[data-style="editorial"] .acc-kpi:first-child {
+:root .acc-kpi:first-child {
   border-left: 0;
   padding-left: var(--size-2);
 }
@@ -225,8 +222,7 @@
   min-width: 0;
 }
 
-:root:not([data-style]) .acc-rule,
-[data-style="editorial"] .acc-rule {
+:root .acc-rule {
   background: transparent;
   border: 0;
   border-bottom: var(--size-1) solid var(--line);
@@ -709,8 +705,7 @@ button.acc-badge:hover:not(:disabled) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  :root:not([data-style]) .acc-kpi:nth-child(odd),
-  [data-style="editorial"] .acc-kpi:nth-child(odd) {
+  :root .acc-kpi:nth-child(odd) {
     border-left: 0;
     padding-left: var(--size-2);
   }

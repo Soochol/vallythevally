@@ -382,6 +382,27 @@ impl Rig {
 }
 
 #[test]
+fn a_kis_place_answered_by_a_server_error_stays_unresolved_instead_of_failed() {
+    for status in [500, 502, 503, 504] {
+        let mut rig = Rig::live();
+        let sent = rig.command(Command::PlaceOrder { key: idem("down"), command: kis_place(account_plain(), 1) });
+        let answered = rig.reply(calls(&sent)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None });
+        assert!(events(&answered).contains(&&EngineEvent::OrderUnresolved { key: idem("down") }), "{status}");
+        assert!(calls(&answered).is_empty(), "{status}: 주문은 다시 보내지 않는다");
+    }
+}
+
+#[test]
+fn a_kis_account_read_answered_by_a_server_error_says_the_broker_is_unavailable() {
+    for status in [500, 502, 503, 504] {
+        let mut rig = Rig::live();
+        let asked = rig.command(Command::QueryAccount { request: 7, target: target(account_plain()), query: AccountQuery::Balance });
+        let answered = rig.reply(calls(&asked)[0].id, HttpResult::Answered { status, body: String::new(), next_key: None });
+        assert_eq!(query_result(&answered, 7), vec![refused(GatewayErrorCode::BrokerUnavailable)], "{status}");
+    }
+}
+
+#[test]
 fn a_lost_kis_place_fences_dashed_and_plain_targets_probes_open_and_fills_and_lifts_when_found() {
     let mut rig = Rig::live();
     rig.lost_kis_place("lost1", account_plain(), 2);
@@ -610,4 +631,29 @@ fn a_kis_call_answered_with_an_invalid_token_blocks_the_key_unless_the_call_was_
     let late = revoked.reply(calls(&sent)[0].id, denial());
     assert!(kis_view(&late).is_empty());
     assert_eq!(results(&late, &idem("late")), vec![refused(GatewayErrorCode::TokenInvalid)]);
+}
+
+fn kis_history(request: u64, from: &str, to: &str) -> Command {
+    Command::QueryAccount { request, target: target(account_dashed()), query: AccountQuery::FillsRange { from: from.to_owned(), to: to.to_owned() } }
+}
+
+#[test]
+fn a_kis_history_query_reads_the_range_in_one_chain_within_the_lookback() {
+    let mut rig = Rig::live();
+    rig.now = 1_794_963_600_000;
+    let asked = rig.command(kis_history(1, "20260101", "20261113"));
+    let call = calls(&asked)[0];
+    assert_eq!(call.api_id, "TTTC0081R");
+    assert!(call.path.contains("INQR_STRT_DT=20260821") && call.path.contains("INQR_END_DT=20261113"), "{}", call.path);
+    let done = rig.reply(call.id, answer(r#"{"rt_cd":"0","msg_cd":"MCA00000","output1":[{"ord_dt":"20261113","odno":"0000501","pdno":"005930","sll_buy_dvsn_cd":"02","tot_ccld_qty":"2","avg_prvs":"70000","ord_tmd":"091005","excg_id_dvsn_Cd":"KRX"},{"ord_dt":"20261110","odno":"0000502","pdno":"005930","sll_buy_dvsn_cd":"01","tot_ccld_qty":"1","avg_prvs":"71000","ord_tmd":"101005","excg_id_dvsn_Cd":"KRX"}]}"#));
+    match &query_result(&done, 1)[..] {
+        [GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days, unserved_before } }] => {
+            assert_eq!(days.iter().map(|day| day.day.as_str()).collect::<Vec<_>>(), ["20261110", "20261113"]);
+            assert_eq!(unserved_before.as_deref(), Some("20260821"));
+        }
+        other => panic!("{other:?}"),
+    }
+    let older = rig.command(kis_history(2, "20260101", "20260131"));
+    assert!(calls(&older).is_empty());
+    assert_eq!(query_result(&older, 2), vec![GatewayOutcome::Ok { reply: GatewayReply::FillsRange { days: Vec::new(), unserved_before: Some("20260821".to_owned()) } }]);
 }

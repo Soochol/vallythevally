@@ -6,6 +6,7 @@ import { failureText } from "./failureText";
 import { emptyGrid, metricText, metricValue, shades, SWEEP_METRICS, verdict, type Grid, type SweepMetric } from "./sensitivity";
 import { terrainOfSweep, type TerrainSummary } from "./verdict";
 import { newId } from "./drawer";
+import { TableHead } from "../ui/ColHead";
 
 interface Props {
   source: string;
@@ -158,16 +159,16 @@ export function SweepPanel({ source, params, current, onApply, onTerrain }: Prop
       {map && shaded && (
         <div className="bt-sweep-scroll">
           <table className="bt-sweep-grid" aria-label={`${map.y ? `${map.y.label} × ` : ""}${map.x.label} 감도`}>
-            <thead>
+            <TableHead data-surface="page">
               <tr>
                 <th scope="col">{map.y ? `${map.y.label} ↓ · ${map.x.label} →` : map.x.label}</th>
-                {map.x.values.map((v) => (
-                  <th key={v} scope="col" className="bt-num">
+                {map.x.values.map((v, index) => (
+                  <th key={v} scope="col" className="bt-num" data-group-edge={index === 0 ? "" : undefined}>
                     {v}
                   </th>
                 ))}
               </tr>
-            </thead>
+            </TableHead>
             <tbody>
               {map.grid.map((row, cy) => (
                 <tr key={cy}>

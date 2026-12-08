@@ -10,12 +10,17 @@ import type { VaultLocation } from "../vault-client/config";
 
 export type EngineState = "off" | "starting" | "ready" | "unavailable";
 
+export type VaultReport = { readonly type: "unknown" } | { readonly type: "silent" } | { readonly type: "keys"; readonly count: number };
+
+export const VAULT_UNKNOWN: VaultReport = { type: "unknown" };
+
 export const ENGINE_READY_WAIT_MS = 10_000;
 export const HIDDEN_RELEASE_MS = 60_000;
 
 const KEY_ID = /^[A-Za-z0-9_-]{43}$/;
 
 export interface EngineSink {
+  vault?(report: VaultReport): void;
   state?(state: EngineState): void;
   keys?(keys: readonly EngineKeyListing[], appOnly?: readonly AppOnlyAccountListing[]): void;
   event?(event: EngineAppEvent): void;
@@ -126,6 +131,8 @@ export class EnginePort {
   private released = false;
   private readyTimer: unknown = null;
   private hiddenTimer: unknown = null;
+  private vaultTimer: unknown = null;
+  private vaultReport: VaultReport = VAULT_UNKNOWN;
   private bridgePromise: Promise<KisBridgeConfig | null> | null = null;
   private bridgeResolved = false;
   private bridgeValue: KisBridgeConfig | null = null;
@@ -143,6 +150,7 @@ export class EnginePort {
 
   subscribe(sink: EngineSink): () => void {
     this.sinks.add(sink);
+    sink.vault?.(this.vaultReport);
     sink.state?.(this.current);
     return () => this.sinks.delete(sink);
   }
@@ -164,6 +172,10 @@ export class EnginePort {
     this.stopListening = this.deps.listen((event) => this.receiveFrame(event));
     this.stopVisibility = this.deps.visibility.onChange(() => this.visibilityChanged());
     this.frame = this.deps.mountFrame(this.deps.vault.url);
+    this.vaultTimer = this.deps.setTimer(() => {
+      this.vaultTimer = null;
+      this.reportVault({ type: "silent" });
+    }, ENGINE_READY_WAIT_MS);
   }
 
   stop(): void {
@@ -178,6 +190,7 @@ export class EnginePort {
     this.frame = null;
     this.released = false;
     this.lastWants = [];
+    this.reportVault(VAULT_UNKNOWN);
     this.setState("off");
   }
 
@@ -226,7 +239,20 @@ export class EnginePort {
     for (const sink of [...this.sinks]) sink.state?.(next);
   }
 
+  private reportVault(next: VaultReport): void {
+    const previous = this.vaultReport;
+    if (previous.type === next.type && (previous.type !== "keys" || (next.type === "keys" && previous.count === next.count))) return;
+    this.vaultReport = next;
+    for (const sink of [...this.sinks]) sink.vault?.(next);
+  }
+
+  private clearVaultTimer(): void {
+    if (this.vaultTimer !== null) this.deps.clearTimer(this.vaultTimer);
+    this.vaultTimer = null;
+  }
+
   private clearTimers(): void {
+    this.clearVaultTimer();
     if (this.readyTimer !== null) this.deps.clearTimer(this.readyTimer);
     if (this.hiddenTimer !== null) this.deps.clearTimer(this.hiddenTimer);
     this.readyTimer = null;
@@ -246,6 +272,9 @@ export class EnginePort {
       case "ready":
       case "changed":
         return this.vaultStatus(reply.status);
+      case "unavailable":
+        this.clearVaultTimer();
+        return this.reportVault({ type: "silent" });
       case "engine_port": {
         const port = event.ports?.[0];
         if (!port || reply.version !== ENGINE_VERSION) return this.unavailable();
@@ -312,7 +341,10 @@ export class EnginePort {
   }
 
   private vaultStatus(status: VaultStatus | undefined): void {
-    if (this.current !== "off" || !status || !(status.keys > 0)) return;
+    if (!status) return;
+    this.clearVaultTimer();
+    this.reportVault({ type: "keys", count: status.keys });
+    if (this.current !== "off" || !(status.keys > 0)) return;
     this.setState("starting");
     this.readyTimer = this.deps.setTimer(() => {
       this.readyTimer = null;

@@ -169,6 +169,8 @@ export function parseAccountTarget(value: unknown): EngineAccountTarget | null {
   return isBroker(broker) && isBrokerAccount(brokerAccount) ? { broker, brokerAccount } : null;
 }
 
+const isCompactDay = (value: unknown): value is string => typeof value === "string" && /^\d{8}$/.test(value);
+
 export function parseAccountQuery(value: unknown): EngineAccountQuery | null {
   if (!isRecord(value)) return null;
   switch (value.type) {
@@ -177,6 +179,8 @@ export function parseAccountQuery(value: unknown): EngineAccountQuery | null {
     case "open_orders":
     case "fills":
       return { type: value.type };
+    case "fills_range":
+      return isCompactDay(value.from) && isCompactDay(value.to) ? { type: "fills_range", from: value.from, to: value.to } : null;
     case "buying_power":
       return typeof value.symbol === "string" && ORDER_SYMBOL.test(value.symbol) && isUnsigned(value.price, U32_MAX) ? { type: "buying_power", symbol: value.symbol, price: value.price } : null;
     default:

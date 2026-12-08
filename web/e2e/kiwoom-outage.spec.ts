@@ -9,6 +9,7 @@ const SESSION: PublicSession = { provider: "google", createdAt: Date.parse("2026
 const banner = (page: import("@playwright/test").Page) => page.locator('[data-testid="shell-banner"][data-banner="outage"]');
 
 test("시세 중단 응답이면 칸과 전역 배너가 알리고, 닫으면 배너만 사라진다", async ({ page, scenario }) => {
+  scenario.live.status({ realtime: "reconnecting", since: NOW_SECONDS, backfilling: false });
   scenario.reply("/api/bars", maintenanceReply(NOW_SECONDS + 30));
   await page.goto("/");
   const overlay = cell(page).getByRole("alert");
@@ -20,6 +21,17 @@ test("시세 중단 응답이면 칸과 전역 배너가 알리고, 닫으면 �
   await banner(page).getByRole("button", { name: "닫기" }).click();
   await expect(banner(page)).toHaveCount(0);
   await expect(overlay).toBeVisible();
+});
+
+test("조회만 막히고 실시간이 살아 있으면 시세 멈춤이라 하지 않고, 실시간도 끊기면 멈춤으로 바꾼다", async ({ page, scenario }) => {
+  scenario.reply("/api/bars", maintenanceReply(NOW_SECONDS + 30));
+  await page.goto("/");
+  await expect(banner(page)).toContainText("일부 조회가 잠시 늦습니다(10:00부터). 실시간 시세는 계속 들어옵니다.");
+  await expect(banner(page)).not.toContainText(/멈췄습니다|쉽니다|키움|점검/);
+  await expect(page.getByRole("contentinfo")).toContainText("실시간 연결됨");
+  scenario.live.status({ realtime: "reconnecting", since: NOW_SECONDS, backfilling: false });
+  await expect(banner(page)).toContainText("실시간 시세가 잠시 멈췄습니다(10:00부터)");
+  await expect(banner(page)).toContainText("실시간 호가·주문은 잠시 쉽니다");
 });
 
 test("공개 모드에서도 시세 중단 배너가 보인다", async ({ page, scenario }) => {
@@ -64,7 +76,7 @@ test("저장 자료로 받으면 배지·종가선·마감 표시가 보이고 �
   await expect(savedBadge(page)).toHaveText("저장 자료 · 12/04(금) 마감 · KRX 기준");
   await expect(cell(page).locator("[data-closed-tag]")).toBeVisible();
   await expect(cell(page).getByTestId("saved-edge")).toContainText("이전은 복구 뒤");
-  await expect(banner(page)).toContainText("저장된 자료로 보여 드립니다");
+  await expect(banner(page)).toContainText("일부 차트는 저장된 자료입니다");
   await expect(cell(page).getByText("조회 값")).toBeHidden();
   await savedBadge(page).click();
   const detail = page.getByTestId("saved-badge-detail");

@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { LayoutWindow } from "../src/api/generated/LayoutWindow";
 import { parsePlacement } from "../src/layout/placement";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, type Scenario, test, pollSaved } from "./harness";
+import { overlapCount, runCommand } from "./fixtures/layout-commands";
 
 test.use({ clockStart: "20261109100000", actionTimeout: 10_000 });
 
@@ -62,16 +63,17 @@ test("겹쳐 가려진 창을 열린 창 목록에서 눌러 맨 위로 올리�
   await expect(frame(page, "cell-0")).toHaveAttribute("data-front", "");
 });
 
-test("가지런히 놓기와 핀·닫기 단추가 목록 안에서 동작한다", async ({ page, scenario }) => {
+test("목록 안의 핀·닫기 단추와 명령 찾기의 가지런히 놓기가 동작한다", async ({ page, scenario }) => {
   seed(scenario);
   await page.goto("/");
   await expect(cell(page, 3)).toHaveAttribute("aria-busy", "false");
   const target = await box(frame(page, "cell-0"));
   await dragHeadTo(page, head(page, "cell-1"), { x: target.x + 80, y: target.y + 20 });
 
+  await expect.poll(() => overlapCount(page)).toBeGreaterThan(0);
+
   await chip(page).click();
-  const tidy = menu(page).getByRole("button", { name: /^가지런히 놓기/ });
-  await expect(tidy).toContainText("겹침");
+  await expect(menu(page).getByRole("button", { name: /^가지런히 놓기/ })).toHaveCount(0);
   const row1 = menu(page).locator("[data-window-row=cell-1]");
   const tagBeforeHover = await box(row1.locator(".ow-tag"));
   await row1.hover();
@@ -79,10 +81,11 @@ test("가지런히 놓기와 핀·닫기 단추가 목록 안에서 동작한다
   expect(Math.abs(tagAfterHover.x - tagBeforeHover.x)).toBeLessThan(1);
   await menu(page).getByRole("button", { name: "차트 2 항상 위" }).click();
   await expect(frame(page, "cell-1")).toHaveAttribute("data-always-on-top", "");
-  await tidy.click();
+  await page.keyboard.press("Escape");
   await expect(menu(page)).toBeHidden();
+  await runCommand(page, "가지런히 놓기");
+  await expect.poll(() => overlapCount(page)).toBe(0);
   await chip(page).click();
-  await expect(menu(page).getByRole("button", { name: /^가지런히 놓기/ })).not.toContainText("겹침");
 
   await menu(page).locator("[data-window-row=cell-2]").hover();
   await menu(page).getByRole("button", { name: "차트 3 닫기" }).click();
