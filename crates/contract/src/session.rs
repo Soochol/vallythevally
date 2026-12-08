@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::ops::Role;
 use crate::ticket::AccountId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -40,6 +41,8 @@ pub struct SessionView {
     pub device_key_bound: bool,
     #[serde(default)]
     pub catalog_editor: bool,
+    #[serde(default)]
+    pub roles: Vec<Role>,
     #[serde(default)]
     pub nickname: Option<String>,
     #[serde(default)]

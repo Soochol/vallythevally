@@ -71,6 +71,7 @@ async fn mutate(state: &AppState, headers: &HeaderMap, kind: &str, id: &str, mut
             DocumentKind::HeatmapThemes => verified_heatmap_themes(body)?,
             DocumentKind::SimilarPatterns => server::shared_reads::check_similar_pattern_document(id, body).map_err(ApiError::invalid_request_message)?,
             DocumentKind::Strategies => server::shared_reads::check_strategy_document(id, body).map_err(ApiError::invalid_request_message)?,
+            DocumentKind::Journal => contract::documents::check_journal_month(id, body).map(|_| ()).map_err(ApiError::invalid_request_message)?,
             _ => {}
         }
     }

@@ -4,13 +4,15 @@ import { DESKTOP_QUERY, useMediaQuery } from "../lib/media";
 import { DialogFrame } from "../features/dialog/DialogParts";
 import { useReplayCoachTour } from "../features/coach/useReplayCoachTour";
 import { CollectorBoard } from "../features/collector-board/CollectorBoard";
-import { ChartIcon, ChevronIcon, CloseIcon, CogIcon, KeyboardIcon, UserIcon } from "../features/icons";
+import { ChartIcon, ChevronIcon, CloseIcon, CogIcon, DatabaseIcon, KeyboardIcon, UserIcon } from "../features/icons";
+import { SetupBundleSection } from "../features/setup-bundle/SetupBundleSection";
 import { DensitySection } from "../features/system-settings/DensitySection";
 import { HotkeysMenuContent } from "../features/system-settings/HotkeysMenuContent";
 import { ThemeSection } from "../features/system-settings/ThemeSection";
 import { ZoomHintSection } from "../features/system-settings/ZoomHintSection";
 import { cancelHotkeyRecording } from "../features/system-settings/hotkeyRecording";
 import { shortcutMenu, type SystemMenuId } from "../features/system-settings/menus";
+import { useAccountStore } from "../stores/account";
 import { useSelectionStore } from "../stores/selection";
 import { DirectIpCard } from "../features/direct-feed/DirectIpCard";
 import { DirectKeysPanel } from "../features/direct-feed/DirectKeysPanel";
@@ -18,11 +20,12 @@ import { KeyConnectPanel } from "../vault-client/KeyConnectPanel";
 import { readVaultLocation } from "../vault-client/config";
 import { PublicAccountMenu } from "./PublicAccountMenu";
 
-type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "collector" | "account" | "kiwoom">;
+type PublicMenuId = Extract<SystemMenuId, "general" | "hotkeys" | "data" | "collector" | "account" | "kiwoom">;
 
 const MENUS: readonly { id: PublicMenuId; label: string; icon: ReactNode }[] = [
   { id: "general", label: "일반", icon: <CogIcon /> },
   { id: "hotkeys", label: "단축키", icon: <KeyboardIcon /> },
+  { id: "data", label: "데이터", icon: <DatabaseIcon /> },
   { id: "collector", label: "수집 현황판", icon: <ChartIcon size={16} /> },
   { id: "account", label: "계정", icon: <UserIcon /> },
   { id: "kiwoom", label: "증권사 · 계좌", icon: <UserIcon /> },
@@ -58,6 +61,8 @@ function renderMenuContent(
       );
     case "hotkeys":
       return <HotkeysMenuContent />;
+    case "data":
+      return <SetupBundleSection />;
     case "collector":
       return <CollectorBoard />;
     case "account":
@@ -83,8 +88,9 @@ export function PublicSystemSettings({ menu }: { menu: SystemMenuId | null }) {
   const replayCoachTour = useReplayCoachTour();
   const desktop = useMediaQuery(DESKTOP_QUERY);
   const ids = useId();
+  const signedIn = useAccountStore((s) => s.status?.state === "signed_in");
   const collector = collectorAllowed(useCollectorAccess());
-  const menus = MENUS.filter((m) => (m.id !== "collector" || collector) && (m.id !== "kiwoom" || vault !== null));
+  const menus = MENUS.filter((m) => (m.id !== "data" || signedIn) && (m.id !== "collector" || collector) && (m.id !== "kiwoom" || vault !== null));
   const [selected, setSelected] = useState<PublicMenuId>(() => MENUS.find((m) => m.id === (menu ?? shortcutMenu(true)))?.id ?? "general");
   const [view, setView] = useState<"list" | "content">(() => (menu !== null ? "content" : "list"));
   const title = useRef<HTMLHeadingElement>(null);

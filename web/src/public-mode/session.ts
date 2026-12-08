@@ -1,12 +1,13 @@
 import { create } from "zustand";
 import type { AccountProvider } from "../api/generated/AccountProvider";
 import type { AccountStatus } from "../api/generated/AccountStatus";
+import type { Role } from "../api/generated/contract/Role";
 import type { SyncStatus } from "../api/generated/SyncStatus";
 import { ApiRequestError } from "../api/http";
 import { RATE_LIMITED_TEXT } from "../features/account/loginFailure";
 import { normalizeProviderNickname } from "../persist/profile";
 import { useAccountStore } from "../stores/account";
-import { usePublicMode } from "./serverMode";
+import { isPublicMode, usePublicMode } from "./serverMode";
 
 export const SESSION_PATH = "/v1/session";
 export const LOGOUT_PATH = "/v1/session/logout";
@@ -47,13 +48,35 @@ const NO_SYNC: SyncStatus = { state: "running", lastSuccessAt: null, pendingDocu
 
 const isProvider = (value: unknown): value is AccountProvider => value === "google" || value === "naver";
 
+const KNOWN_ROLES = ["operator", "catalog_editor"] as const satisfies readonly Role[];
+
+const _allRolesListed: Exclude<Role, (typeof KNOWN_ROLES)[number]> extends never ? true : never = true;
+void _allRolesListed;
+
+const isRole = (value: unknown): value is Role => typeof value === "string" && (KNOWN_ROLES as readonly string[]).includes(value);
+
+export function parseRoles(value: unknown): readonly Role[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<Role>();
+  const roles: Role[] = [];
+  for (const item of value) {
+    if (isRole(item) && !seen.has(item)) {
+      seen.add(item);
+      roles.push(item);
+    }
+  }
+  return roles;
+}
+
 interface SessionCapabilitiesStore {
   catalogEditor: boolean;
+  roles: readonly Role[];
   accountId: string | null;
 }
 
 export const useSessionCapabilitiesStore = create<SessionCapabilitiesStore>()(() => ({
   catalogEditor: false,
+  roles: [],
   accountId: null,
 }));
 
@@ -69,6 +92,7 @@ export const useSessionProfileStore = create<SessionProfile>()(() => NO_PROFILE)
 interface ParsedSession {
   readonly status: Extract<AccountStatus, { state: "signed_in" }>;
   readonly catalogEditor: boolean;
+  readonly roles: readonly Role[];
   readonly profile: SessionProfile;
 }
 
@@ -81,11 +105,12 @@ function rateLimitMessage(body: unknown): string {
 
 export function parseSessionView(body: unknown): ParsedSession | null {
   if (typeof body !== "object" || body === null) return null;
-  const { provider, createdAt, account, catalogEditor, nickname, email } = body as {
+  const { provider, createdAt, account, catalogEditor, roles, nickname, email } = body as {
     provider?: unknown;
     createdAt?: unknown;
     account?: unknown;
     catalogEditor?: unknown;
+    roles?: unknown;
     nickname?: unknown;
     email?: unknown;
   };
@@ -99,6 +124,7 @@ export function parseSessionView(body: unknown): ParsedSession | null {
       sync: NO_SYNC,
     },
     catalogEditor: catalogEditor === true,
+    roles: parseRoles(roles),
     profile: {
       nickname: normalizeProviderNickname(typeof nickname === "string" ? nickname : null),
       email: textOrNull(email),
@@ -110,19 +136,40 @@ export function statusOfSession(body: unknown): AccountStatus | null {
   return parseSessionView(body)?.status ?? null;
 }
 
+function capabilitiesMatchAccount(
+  publicMode: boolean,
+  account: ReturnType<typeof useAccountStore.getState>["status"],
+  caps: SessionCapabilitiesStore,
+): boolean {
+  if (!publicMode || account?.state !== "signed_in") return false;
+  if (caps.accountId !== null && account.accountId !== "" && caps.accountId !== account.accountId) return false;
+  return true;
+}
+
 export function useCatalogEditor(): boolean {
   const publicMode = usePublicMode();
   const account = useAccountStore((state) => state.status);
   const caps = useSessionCapabilitiesStore();
-  if (!publicMode || account?.state !== "signed_in") return false;
-  if (caps.accountId !== null && account.accountId !== "" && caps.accountId !== account.accountId) return false;
-  return caps.catalogEditor;
+  return capabilitiesMatchAccount(publicMode, account, caps) && caps.catalogEditor;
+}
+
+export function useIsOperator(): boolean {
+  const publicMode = usePublicMode();
+  const account = useAccountStore((state) => state.status);
+  const caps = useSessionCapabilitiesStore();
+  return capabilitiesMatchAccount(publicMode, account, caps) && caps.roles.includes("operator");
+}
+
+export function isOperator(): boolean {
+  const account = useAccountStore.getState().status;
+  const caps = useSessionCapabilitiesStore.getState();
+  return capabilitiesMatchAccount(isPublicMode(), account, caps) && caps.roles.includes("operator");
 }
 
 export async function readSession(fetcher: typeof fetch = fetch): Promise<AccountStatus> {
   const res = await fetcher(SESSION_PATH, { method: "GET", headers: { Accept: "application/json" } });
   if (res.status === 401) {
-    useSessionCapabilitiesStore.setState({ catalogEditor: false, accountId: null });
+    useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
     useSessionProfileStore.setState(NO_PROFILE);
     return { state: "signed_out" };
   }
@@ -133,7 +180,7 @@ export async function readSession(fetcher: typeof fetch = fetch): Promise<Accoun
   if (!res.ok) throw new ApiRequestError("internal", `로그인 상태를 읽지 못했습니다 (HTTP ${res.status})`);
   const parsed = parseSessionView(await res.json());
   if (parsed === null) throw new ApiRequestError("internal", "로그인 상태 응답이 올바르지 않습니다");
-  useSessionCapabilitiesStore.setState({ catalogEditor: parsed.catalogEditor, accountId: parsed.status.accountId });
+  useSessionCapabilitiesStore.setState({ catalogEditor: parsed.catalogEditor, roles: parsed.roles, accountId: parsed.status.accountId });
   useSessionProfileStore.setState(parsed.profile);
   return parsed.status;
 }

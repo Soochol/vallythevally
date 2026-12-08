@@ -1,5 +1,7 @@
 # 히트맵 추천 테마는 `tikk-api` Postgres의 버전 붙은 싱글톤 카탈로그로 두고 개인 문서로 복사해 쓴다
 
+- (2026-12-06 개정) 운영자 리스너 퇴역에 따라 히트맵 테마 큐레이션 작업 공간을 `vally.db`에서 운영자 계정의 `heatmap_themes/main` 문서(`/internal/v1/heatmap/workspace`)로 옮긴다. 게시 스냅샷과 작업 공간 분리 원칙은 유지한다. [ADR 0087](0087-operators-use-the-front-door-with-read-only-ops-routes-and-ssh-admin-channel.md).
+
 공개 모드(`tikk.trading`)의 새 사용자는 히트맵을 열면 비어 있는 화면을 만난다. 운영자가 매일 정리하는 테마 묶음(51개 테마, 469종목, 약 8.4 KB)을 로그인한 사용자에게 **추천 테마**로 내주되, 운영자의 편집 중간 상태가 노출되거나 카탈로그 갱신이 사용자 개인 테마를 덮어쓰지 않아야 한다.
 
 ## 정한 것
