@@ -1,3 +1,4 @@
+import type { FillDay } from "../api/generated/contract/FillDay";
 import type { GatewayCall } from "../api/generated/contract/GatewayCall";
 import type { GatewayAccount } from "../api/generated/contract/GatewayAccount";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
@@ -16,6 +17,7 @@ import { GatewayUnanswered } from "./client";
 import type { GatewayCaller } from "./orders";
 
 export const QUERY_WAIT_MS = 15_000;
+export const HISTORY_WAIT_MS = 60_000;
 export { ORDER_WAIT_MS };
 const KST_OFFSET_MS = KST_OFFSET_SECONDS * 1000;
 
@@ -65,7 +67,7 @@ export class EngineTransport {
   }
 
   query(target: EngineAccountTarget, query: EngineAccountQuery): Promise<EngineAnswer> {
-    return this.send("query", { type: "query", target, query }, QUERY_WAIT_MS, false);
+    return this.send("query", { type: "query", target, query }, query.type === "fills_range" ? HISTORY_WAIT_MS : QUERY_WAIT_MS, false);
   }
 
   order(order: SignedOrder): Promise<EngineAnswer> {
@@ -154,7 +156,28 @@ export interface EngineCallerDeps {
 const unsupported = (): GatewayOutcome => failure("unsupported");
 const done: GatewayOutcome = { status: "ok", reply: { type: "done" } };
 const accountKey = (target: EngineAccountTarget): string => `${target.broker}:${target.brokerAccount}`;
-const kstCompact = (atMs: number): string => new Date(atMs + KST_OFFSET_MS).toISOString().slice(0, 10).replaceAll("-", "");
+const compactDay = (utcMs: number): string => new Date(utcMs).toISOString().slice(0, 10).replaceAll("-", "");
+const kstCompact = (atMs: number): string => compactDay(atMs + KST_OFFSET_MS);
+const utcMsOf = (day: string): number => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(4, 6)) - 1, Number(day.slice(6, 8)));
+
+interface DaySpan {
+  readonly from: string;
+  readonly to: string;
+}
+
+function weekdaysNewestFirst({ from, to }: DaySpan): DaySpan[] {
+  const spans: DaySpan[] = [];
+  for (let at = utcMsOf(to); at >= utcMsOf(from); at -= 86_400_000) {
+    const weekday = new Date(at).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) spans.push({ from: compactDay(at), to: compactDay(at) });
+  }
+  return spans;
+}
+
+function historySpans(broker: BrokerAccountRef["broker"], span: DaySpan): DaySpan[] {
+  if (span.from > span.to) return [];
+  return broker === "kiwoom" ? weekdaysNewestFirst(span) : [span];
+}
 
 export class EngineCaller implements GatewayCaller {
   private readonly notes = new Map<string, string>();
@@ -203,7 +226,7 @@ export class EngineCaller implements GatewayCaller {
       case "resolve_order":
         return unsupported();
       case "fills_range":
-        return this.fillsToday(call);
+        return this.fillsRange(call);
       case "accounts":
         return { status: "ok", reply: { type: "accounts", items: this.items(), orderSwitch: this.transport.orderSwitch ?? false } };
       case "watch_account":
@@ -220,13 +243,20 @@ export class EngineCaller implements GatewayCaller {
     return this.deps.rows().map((row) => ({ target: row.target, label: row.label, capabilities: capabilitiesOf(row.target.broker) }));
   }
 
-  private async fillsToday(call: Extract<GatewayCall, { type: "fills_range" }>): Promise<GatewayOutcome> {
+  private async fillsRange(call: Extract<GatewayCall, { type: "fills_range" }>): Promise<GatewayOutcome> {
     const today = kstCompact(this.deps.now());
-    if (call.from !== today || call.to !== today) return unsupported();
-    const answer = (await this.transport.query(call.target, { type: "fills" })).outcome;
-    if (answer.status === "err") return answer;
-    if (answer.reply.type !== "fills") return failure("unknown");
-    return { status: "ok", reply: { type: "fills_range", days: [{ day: today, items: answer.reply.items }] } };
+    const days: FillDay[] = [];
+    let unservedBefore: string | undefined;
+    for (const span of historySpans(call.target.broker, { from: call.from, to: call.to < today ? call.to : today })) {
+      if (unservedBefore !== undefined && span.to < unservedBefore) break;
+      const answer = (await this.transport.query(call.target, { type: "fills_range", ...span })).outcome;
+      if (answer.status === "err") return answer;
+      if (answer.reply.type !== "fills_range") return failure("unknown");
+      days.push(...answer.reply.days);
+      unservedBefore = answer.reply.unservedBefore ?? unservedBefore;
+    }
+    days.sort((a, b) => a.day.localeCompare(b.day));
+    return { status: "ok", reply: { type: "fills_range", days, ...(unservedBefore === undefined ? {} : { unservedBefore }) } };
   }
 }
 
