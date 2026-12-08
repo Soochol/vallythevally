@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use domain::KstDate;
-use duckdb::params;
+use duckdb::{Connection, params};
 
 use crate::api;
 use crate::clock::kst;
@@ -99,7 +99,10 @@ pub fn read_brokers_day(store: &CollectedStore, hogaplay_dir: &Path, date: KstDa
     }
     let path_text = path_str(&path)?;
     let day_start_sec = kst(date, 0, 0, 0).unix();
-    let conn = store.connect()?;
+    store.read(|conn| query_brokers_day(conn, path_text, day_start_sec))
+}
+
+fn query_brokers_day(conn: &Connection, path_text: &str, day_start_sec: i64) -> Result<Vec<api::FeedBrokers>, String> {
     let mut stmt = conn.prepare(BROKERS_QUERY).map_err(|e| format!("아카이브 거래원 조회 준비 실패({path_text}): {e}"))?;
     let mut rows = stmt.query(params![path_text]).map_err(|e| format!("아카이브 거래원 조회 실행 실패({path_text}): {e}"))?;
 

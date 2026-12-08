@@ -19,6 +19,22 @@ pub(crate) use cache::StampLru;
 pub(crate) use day_index::{DayIndexCache, DayIndexState, FileStamp, StockCoverage, read_path_stamp, read_stamp};
 
 const MAX_CONCURRENT_QUERIES: usize = 2;
+const INVALIDATED_DATABASE: &str = "database has been invalidated";
+
+pub(crate) trait StoreReadError {
+    fn unavailable(reason: String) -> Self;
+    fn reason(&self) -> Option<&str>;
+}
+
+impl StoreReadError for String {
+    fn unavailable(reason: String) -> Self {
+        reason
+    }
+
+    fn reason(&self) -> Option<&str> {
+        Some(self)
+    }
+}
 
 pub struct CollectedStore {
     day_index: DayIndexCache,
@@ -43,20 +59,38 @@ impl CollectedStore {
         })
     }
 
+    pub(crate) fn read<T, E: StoreReadError>(&self, query: impl Fn(&Connection) -> Result<T, E>) -> Result<T, E> {
+        let shared = self.connect().map_err(E::unavailable)?;
+        self.read_on(shared, query)
+    }
+
+    pub(crate) fn read_on<T, E: StoreReadError>(&self, shared: Connection, query: impl Fn(&Connection) -> Result<T, E>) -> Result<T, E> {
+        match query(&shared) {
+            Err(error) if error.reason().is_some_and(|reason| reason.contains(INVALIDATED_DATABASE)) => {
+                self.discard_invalidated();
+                query(&self.connect_isolated().map_err(E::unavailable)?)
+            }
+            outcome => outcome,
+        }
+    }
+
     pub(crate) fn connect(&self) -> Result<Connection, String> {
+        let mut guard = self.db.lock().expect("수집 저장소 DuckDB 잠금");
+        if let Some(Ok(connection)) = guard.as_ref().map(Connection::try_clone) {
+            return Ok(connection);
+        }
+        guard
+            .insert(open_in_memory(self.duckdb_threads)?)
+            .try_clone()
+            .map_err(|e| format!("DuckDB 연결 복제 실패: {e}"))
+    }
+
+    fn discard_invalidated(&self) {
         let mut guard = self.db.lock().expect("수집 저장소 DuckDB 잠금");
         if let Some(Err(error)) = guard.as_ref().map(|db| db.execute_batch("SELECT 1")) {
             tracing::warn!(%error, "수집 저장소 DuckDB가 쓸 수 없게 되어 새로 엽니다");
             *guard = None;
         }
-        if guard.is_none() {
-            *guard = Some(open_in_memory(self.duckdb_threads)?);
-        }
-        guard
-            .as_ref()
-            .expect("수집 저장소 DuckDB 초기화됨")
-            .try_clone()
-            .map_err(|e| format!("DuckDB 연결 복제 실패: {e}"))
     }
 
     pub(crate) fn connect_isolated(&self) -> Result<Connection, String> {

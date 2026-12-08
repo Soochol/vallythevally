@@ -208,24 +208,17 @@ pub(super) fn read_day_meta(
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + MS_PER_DAY;
 
-    let mut book_by_min = BTreeMap::new();
-    let mut trade_by_min = BTreeMap::new();
-    let mut program_by_min = BTreeMap::new();
-    let mut previous_close = None;
-
-    if has_books || has_trades || has_program {
-        let conn = store.connect()?;
-        if has_books {
-            book_by_min = query_book_meta(&conn, &book_path, &symbol, day_start_ms, day_end_ms)?;
-        }
-        if has_trades {
-            trade_by_min = query_trade_meta(&conn, &trade_path, &symbol, day_start_ms, day_end_ms)?;
-        }
-        if has_program {
-            program_by_min = query_program_meta(&conn, &program_path, &symbol, day_start_ms, day_end_ms)?;
-        }
-        previous_close = super::reference::read_store_previous_close(&conn, day_dir, date, stock.as_str(), buckets)?;
-    }
+    let (book_by_min, trade_by_min, program_by_min, previous_close) = if has_books || has_trades || has_program {
+        store.read(|conn| {
+            let book_by_min = if has_books { query_book_meta(conn, &book_path, &symbol, day_start_ms, day_end_ms)? } else { BTreeMap::new() };
+            let trade_by_min = if has_trades { query_trade_meta(conn, &trade_path, &symbol, day_start_ms, day_end_ms)? } else { BTreeMap::new() };
+            let program_by_min = if has_program { query_program_meta(conn, &program_path, &symbol, day_start_ms, day_end_ms)? } else { BTreeMap::new() };
+            let previous_close = super::reference::read_store_previous_close(conn, day_dir, date, stock.as_str(), buckets)?;
+            Ok::<_, String>((book_by_min, trade_by_min, program_by_min, previous_close))
+        })?
+    } else {
+        (BTreeMap::new(), BTreeMap::new(), BTreeMap::new(), None)
+    };
 
     let first_book_minute = book_by_min.keys().next().copied();
     let covered = compute_covered(day_start_ms, first_book_minute, coverage.end_minute_exclusive, &coverage.gaps);
@@ -344,25 +337,29 @@ pub(super) fn read_span(
     let from_ms = day_start_ms + i64::from(start_minute) * MS_PER_MINUTE;
     let to_ms = from_ms + i64::from(SPAN_MINUTES) * MS_PER_MINUTE;
 
-    let mut streams = Vec::new();
-    if has_books || has_trades || has_program {
-        let conn = store.connect()?;
-        if has_books
-            && let Some(stream) = query_book_span(&conn, &book_path, &symbol, day_start_ms, from_ms, to_ms)?
-        {
-            streams.push(stream);
-        }
-        if has_trades
-            && let Some(stream) = query_trade_span(&conn, &trade_path, &symbol, day_start_ms, from_ms, to_ms)?
-        {
-            streams.push(stream);
-        }
-        if has_program
-            && let Some(stream) = query_program_span(&conn, &program_path, &symbol, day_start_ms, from_ms, to_ms)?
-        {
-            streams.push(stream);
-        }
-    }
+    let mut streams = if has_books || has_trades || has_program {
+        store.read(|conn| {
+            let mut streams = Vec::new();
+            if has_books
+                && let Some(stream) = query_book_span(conn, &book_path, &symbol, day_start_ms, from_ms, to_ms)?
+            {
+                streams.push(stream);
+            }
+            if has_trades
+                && let Some(stream) = query_trade_span(conn, &trade_path, &symbol, day_start_ms, from_ms, to_ms)?
+            {
+                streams.push(stream);
+            }
+            if has_program
+                && let Some(stream) = query_program_span(conn, &program_path, &symbol, day_start_ms, from_ms, to_ms)?
+            {
+                streams.push(stream);
+            }
+            Ok::<_, String>(streams)
+        })?
+    } else {
+        Vec::new()
+    };
 
     let rel_from = i64::from(start_minute) * MS_PER_MINUTE;
     let rel_to = rel_from + i64::from(SPAN_MINUTES) * MS_PER_MINUTE;
