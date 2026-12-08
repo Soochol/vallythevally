@@ -101,6 +101,12 @@ class MultiuserInstallTest(unittest.TestCase):
         self.systemctl_restart_fails = base / "systemctl-restart-fails"
         self.gw_list_units = base / "gw-list-units"
         self.gw_list_unit_files = base / "gw-list-unit-files"
+        self.system_gw_list_units = base / "system-gw-list-units"
+        self.system_gw_list_unit_files = base / "system-gw-list-unit-files"
+        self.gw_stop_fails = base / "gw-stop-fails"
+        self.gw_disable_fails = base / "gw-disable-fails"
+        self.real_unit_root = base / "unit-root"
+        self.real_systemctl = shutil.which("systemctl")
         self.curl_fails = base / "curl-fails"
         self.rsync_fails_once = base / "rsync-fails-once"
         self.live_caddy_csp = base / "live-caddy-csp"
@@ -122,6 +128,22 @@ class MultiuserInstallTest(unittest.TestCase):
             "systemctl",
             f'echo "systemctl $*" >> "{self.calls}"\n'
             f'case "$*" in\n'
+            f'  "--user list-unit-files "*|"--user disable "*)\n'
+            f'    if [ -d "{self.real_unit_root}" ]; then shift; exec "{self.real_systemctl}" --root="{self.real_unit_root}" --global "$@"; fi ;;\n'
+            f'esac\n'
+            f'case "$*" in\n'
+            f'  "list-units "*)\n'
+            f'    [ -f "{self.system_gw_list_units}" ] && cat "{self.system_gw_list_units}"\n'
+            f'    exit 0 ;;\n'
+            f'  "list-unit-files "*)\n'
+            f'    [ -f "{self.system_gw_list_unit_files}" ] && cat "{self.system_gw_list_unit_files}"\n'
+            f'    exit 0 ;;\n'
+            f'  "--user stop tikk-gw"*)\n'
+            f'    if [ -e "{self.gw_stop_fails}" ]; then exit 5; fi\n'
+            f'    exit 0 ;;\n'
+            f'  "--user disable tikk-gw"*)\n'
+            f'    if [ -e "{self.gw_disable_fails}" ]; then exit 1; fi\n'
+            f'    exit 0 ;;\n'
             f'  *" list-units "*)\n'
             f'    [ -f "{self.gw_list_units}" ] && cat "{self.gw_list_units}"\n'
             f'    exit 0 ;;\n'
@@ -484,8 +506,8 @@ class MultiuserInstallTest(unittest.TestCase):
             "tikk-gw.service loaded failed failed Tikk Gateway\n"
         )
         self.gw_list_unit_files.write_text(
-            "tikk-gw@0.service enabled enabled\n"
-            "tikk-gw@.service static -\n"
+            "tikk-gw.service enabled enabled\n"
+            "tikk-gw@.service indirect enabled\n"
         )
         result = self.install()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -495,11 +517,54 @@ class MultiuserInstallTest(unittest.TestCase):
         )
         self.assertEqual(
             self.disabled(),
-            ["systemctl --user disable tikk-gw@0.service"],
+            ["systemctl --user disable tikk-gw.service", "systemctl --user disable tikk-gw@.service"],
         )
+        self.assertNotIn("sudo", result.stderr)
+
+    @unittest.skipUnless(shutil.which("systemctl"), "systemctl이 없는 환경")
+    def test_enabled_gateway_instances_are_really_disabled_by_systemd(self):
+        self.admin_socket.touch()
+        units = self.real_unit_root / "etc" / "systemd" / "user"
+        units.mkdir(parents=True)
+        (units / "tikk-gw@.service").write_text("[Service]\nExecStart=/bin/true\n[Install]\nWantedBy=default.target\n")
+        systemctl = [self.real_systemctl, f"--root={self.real_unit_root}", "--global"]
+        subprocess.run([*systemctl, "enable", "tikk-gw@0.service", "tikk-gw@1.service"], check=True, capture_output=True)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(units.rglob("*.wants/tikk-gw@*")), [])
+
+    def test_a_failed_gateway_stop_or_disable_still_finishes_the_install_and_then_reports_failure(self):
+        self.admin_socket.touch()
+        self.gw_list_units.write_text("tikk-gw@0.service loaded active running Tikk Gateway Cell 0\n")
+        self.gw_list_unit_files.write_text("tikk-gw@.service indirect enabled\n")
+        tools_dir = Path(self.temp.name) / ".local" / "bin"
+        units = self.user_units(["tikk-backup.service"])
+        for marker in (self.gw_stop_fails, self.gw_disable_fails):
+            marker.touch()
+            shutil.rmtree(tools_dir, ignore_errors=True)
+            (units / "tikk-backup.service").write_text("old\n")
+            self.calls.unlink(missing_ok=True)
+            result = self.install(VALLY_SYSTEMD_USER_DIR=str(units))
+            self.assertEqual(result.returncode, 1, marker.name)
+            self.assertIn("tikk-gw", result.stderr)
+            self.assertEqual(self.disabled(), ["systemctl --user disable tikk-gw@.service"])
+            self.assertTrue((tools_dir / "tikk-api-restore").exists())
+            self.assertNotEqual((units / "tikk-backup.service").read_text(), "old\n")
+            self.assertIn('name="tikk-direct"', self.published())
+            marker.unlink()
+
+    def test_leftover_system_gateway_units_are_reported_without_being_changed(self):
+        self.admin_socket.touch()
+        self.system_gw_list_units.write_text("tikk-gw@0.service loaded active running Tikk Gateway Cell 0\n")
+        self.system_gw_list_unit_files.write_text("tikk-gw@.service indirect enabled\n")
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("sudo systemctl disable tikk-gw@.service", result.stderr)
+        self.assertEqual(self.stopped(), [])
+        self.assertEqual(self.disabled(), [])
 
     def test_tikk_services_containing_tikk_gw_is_refused_before_publishing(self):
-        for bad_services in ("tikk-api.service tikk-gw.service", "tikk-api.service tikk-gw@0.service"):
+        for bad_services in ("tikk-api.service tikk-gw.service", "tikk-api.service tikk-gw@0.service", "tikk-api.service tikk-gw"):
             result = self.install(TIKK_SERVICES=bad_services)
             self.assertEqual(result.returncode, 1, bad_services)
             self.assertIn("tikk-gw", result.stderr)

@@ -26,7 +26,7 @@ case "$direct" in
 esac
 for service in $services; do
     case "$service" in
-        tikk-gw.service|tikk-gw@*)
+        tikk-gw|tikk-gw.service|tikk-gw@*)
             echo "vally-deploy multiuser-install: 퇴역한 게이트웨이 서비스($service)는 TIKK_SERVICES에 넣을 수 없습니다" >&2
             exit 1
             ;;
@@ -59,6 +59,34 @@ sync_user_units() {
     done
     [ "$synced" = 0 ] || systemctl --user daemon-reload || return 1
     [ ! -f "$unit_dir/tikk-litestream.service" ] || systemctl --user try-restart tikk-litestream.service
+}
+list_gateway_units() {
+    systemctl "$@" list-units --all --plain --no-legend --no-pager 'tikk-gw.service' 'tikk-gw@*.service' 2>/dev/null \
+        | awk '$1 ~ /^tikk-gw(@[^[:space:]]+)?\.service$/ { print $1, $3 }' | sort -u || true
+}
+enabled_gateway_unit_files() {
+    systemctl "$@" list-unit-files --no-legend --no-pager 'tikk-gw.service' 'tikk-gw@*.service' 2>/dev/null \
+        | awk '$1 ~ /^tikk-gw(@[^[:space:]]*)?\.service$/ && ($2 ~ /^enabled/ || $2 == "indirect") { print $1 }' | sort -u || true
+}
+retire_user_gateway_units() {
+    retire_failed=0
+    for unit in $(list_gateway_units --user | awk '{ print $1 }'); do
+        systemctl --user stop "$unit" || retire_failed=1
+    done
+    for unit in $(enabled_gateway_unit_files --user); do
+        systemctl --user disable "$unit" || retire_failed=1
+    done
+    [ "$retire_failed" = 0 ]
+}
+warn_system_gateway_units() {
+    system_gateway_units="$(
+        {
+            list_gateway_units | awk '$2 == "active" || $2 == "activating" || $2 == "reloading" { print $1 }'
+            enabled_gateway_unit_files
+        } | sort -u | tr '\n' ' '
+    )"
+    [ -n "$system_gateway_units" ] || return 0
+    echo "vally-deploy multiuser-install: 퇴역한 게이트웨이의 시스템 유닛이 남아 있습니다($system_gateway_units). 설치는 시스템 유닛을 바꾸지 않습니다. sudo systemctl stop 'tikk-gw@*.service' 뒤 sudo systemctl disable tikk-gw@.service 를 실행하고, tikk-gw.service가 있으면 sudo systemctl disable --now tikk-gw.service 도 실행하세요" >&2
 }
 dist="$root/web/dist"
 for bin in tikk-api tikk-api-restore feed-hub; do
@@ -96,7 +124,6 @@ if tr '\r\n' '  ' < "$stage/index.html" | grep -Eiq '(^|[^[:alnum:]_-])name[[:sp
     exit 1
 fi
 printf 'import vault-csp-direct\n' > "$stage/vault-csp.caddy"
-printf 'on\n' > "$stage/vault-app-direct"
 csp_applied="$web_dir.csp-applied"
 csp_changed=1
 if [ -f "$csp_applied" ] && [ -f "$web_dir/vault-csp.caddy" ] \
@@ -203,20 +230,9 @@ while :; do
         if [ "$csp_changed" = 1 ]; then
             cp "$stage/vault-csp.caddy" "$csp_applied"
         fi
-        active_gw_units="$(
-            systemctl --user list-units --all --plain --no-legend --no-pager 'tikk-gw.service' 'tikk-gw@*.service' 2>/dev/null \
-                | awk '$1 ~ /^tikk-gw(@[^[:space:]]+)?\.service$/ { print $1 }' | sort -u || true
-        )"
-        for unit in $active_gw_units; do
-            systemctl --user stop "$unit"
-        done
-        enabled_gw_units="$(
-            systemctl --user list-unit-files --no-legend --no-pager 'tikk-gw.service' 'tikk-gw@*.service' 2>/dev/null \
-                | awk '$1 ~ /^tikk-gw(@[^[:space:]]*)?\.service$/ && $2 ~ /^enabled/ { print $1 }' | sort -u || true
-        )"
-        for unit in $enabled_gw_units; do
-            systemctl --user disable "$unit"
-        done
+        gateway_retired=1
+        retire_user_gateway_units || gateway_retired=0
+        warn_system_gateway_units
         echo "공개 서비스($services)가 ${waited}초 만에 응답합니다"
         if ! install_tools; then
             echo "vally-deploy multiuser-install: 서비스와 화면은 새 판이지만 $tools_dir에 api 도구를 놓지 못했습니다. 권한과 디스크를 확인한 뒤 다시 실행하세요" >&2
@@ -224,6 +240,10 @@ while :; do
         fi
         if ! sync_user_units; then
             echo "vally-deploy multiuser-install: 서비스와 화면은 새 판이지만 $unit_dir의 사용자 유닛을 맞추지 못했습니다. 권한과 systemctl --user daemon-reload를 확인한 뒤 다시 실행하세요" >&2
+            exit 1
+        fi
+        if [ "$gateway_retired" = 0 ]; then
+            echo "vally-deploy multiuser-install: 서비스와 화면은 새 판이지만 퇴역한 tikk-gw 사용자 유닛을 중지·비활성화하지 못했습니다. systemctl --user list-units --all 'tikk-gw*' 와 systemctl --user list-unit-files 'tikk-gw*' 로 확인해 직접 내리세요" >&2
             exit 1
         fi
         exit 0

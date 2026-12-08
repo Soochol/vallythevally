@@ -40,14 +40,14 @@
 
 ## api 운영 설정
 
-- `TIKK_API_GATEWAY=off`로 둔다(`deploy/multiuser/api.env.example` 기본값). 기존 `/etc/tikk/api.env`에 남아 있는 `TIKK_API_GATEWAY_INTERNAL_URL`은 지운다(`TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로 `/internal/v1/signup`·`/internal/v1/ai/limits` 및 `tikk-watch`용으로만 유지). `TIKK_API_GATEWAY=on`인 채 죽은 `TIKK_API_GATEWAY_INTERNAL_URL`이 남아 있으면 `account_cells` 행이 있는 계정의 `DELETE /v1/account`·`DELETE /v1/accumulate/lease`가 `503 gateway_unavailable`로 실패한다.
+- `TIKK_API_GATEWAY=off`로 둔다(`deploy/multiuser/api.env.example` 기본값. 줄이 없어도 `off`이며, `off`에서 `TIKK_API_GATEWAY_INTERNAL_URL`이 남아 있으면 클라이언트를 만들지 않고 시작 때 경고한다). 기존 `/etc/tikk/api.env`에 남아 있는 `TIKK_API_GATEWAY_INTERNAL_URL`은 지운다(`TIKK_API_INTERNAL_TOKEN`은 운영 내부 경로 `/internal/v1/signup`·`/internal/v1/ai/limits` 및 `tikk-watch`용으로만 유지). `TIKK_API_GATEWAY=on`인 채 죽은 `TIKK_API_GATEWAY_INTERNAL_URL`이 남아 있으면 `account_cells` 행이 있는 계정의 `DELETE /v1/account`·`DELETE /v1/accumulate/lease`가 `503 gateway_unavailable`로 실패한다.
 - `TIKK_API_ACCUMULATE`는 기본이 꺼짐이다. 게이트웨이 퇴역으로 웹 모으기 예약 실행은 쓰지 않으므로 끈 채로 둔다.
 
 ### 기존 게이트웨이 셀 호스트 정리
 
 기존 운영 호스트에서 `broker-gw`가 돌던 경우 업그레이드 때 다음을 정리한다(비밀값 원문은 저장소·보고·로그에 남기지 않는다).
 
-1. 실행 중이거나 활성화된 `tikk-gw@*.service`(및 `tikk-gw.service`)를 중지·비활성화한다(`systemctl --user disable --now 'tikk-gw@*.service'`, 시스템 유닛이면 `sudo systemctl disable --now 'tikk-gw@*.service'`). `deploy/multiuser-install`도 남은 사용자 `tikk-gw` 유닛을 자동으로 중지·비활성화한다.
+1. 실행 중이거나 활성화된 `tikk-gw` 유닛을 중지·비활성화한다: `systemctl --user stop 'tikk-gw@*.service'` 뒤 `systemctl --user disable tikk-gw@.service`(템플릿을 끄면 모든 인스턴스가 비활성화된다). `tikk-gw.service`가 있으면 `systemctl --user disable --now tikk-gw.service`도 실행한다. 시스템 유닛이면 같은 명령을 `--user` 대신 `sudo systemctl`로 실행한다. `disable`에는 `tikk-gw@*.service` 같은 glob을 주지 않는다(경고만 내고 성공으로 끝나며 아무것도 꺼지지 않는다). 끝나면 `systemctl --user list-units --all 'tikk-gw*'`와 `systemctl --user list-unit-files 'tikk-gw*'`(시스템 유닛은 `--user` 없이)에 `active`·`enabled`·`indirect`가 없는지 확인한다. `deploy/multiuser-install`은 남은 사용자 `tikk-gw` 유닛만 자동으로 중지·비활성화하고, 시스템 유닛은 경고만 낸다.
 2. `/opt/tikk/bin/broker-gw`, `/etc/tikk/gw*.env`, 기존 `tikk-gw@.service` 유닛 파일을 삭제하고 `systemctl daemon-reload`(사용자 유닛은 `systemctl --user daemon-reload`)를 실행한다.
 3. `/etc/tikk/api.env`에서 `TIKK_API_GATEWAY_INTERNAL_URL`을 제거하고 `TIKK_API_GATEWAY=off`를 넣은 뒤 `tikk-api`를 다시 띄운다.
 

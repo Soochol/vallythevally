@@ -45,9 +45,6 @@ tikk.trading {
 	handle /vault-csp.caddy {
 		respond 404
 	}
-	handle /vault-app-direct {
-		respond 404
-	}
 	handle {
 		root * /opt/tikk/web
 		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' wss://rt.tikk.trading https://gw.tikk.trading wss://gw.tikk.trading; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; frame-src https://vault.tikk.trading"
@@ -63,10 +60,6 @@ vault.tikk.trading {
 		header Vary "User-Agent"
 		@desktop_app {
 			header_regexp User-Agent (^|\s)TikkDesktop/[0-9A-Za-z._-]+(\s|$)
-			file {
-				root /opt/tikk/web
-				try_files /vault-app-direct
-			}
 		}
 		handle @desktop_app {
 			handle /vault-config.json {
