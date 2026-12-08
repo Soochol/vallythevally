@@ -31,7 +31,6 @@ import type { OrderReconciliation } from "../api/generated/OrderReconciliation";
 import type { OrderRejectReason } from "../api/generated/OrderRejectReason";
 import type { OrdersAccountCheck } from "../api/generated/OrdersAccountCheck";
 import type { OrdersStatus } from "../api/generated/OrdersStatus";
-import type { OrdersSwitchInput } from "../api/generated/OrdersSwitchInput";
 import type { TradingAccountNumber } from "../api/generated/TradingAccountNumber";
 import type { TradingBalance } from "../api/generated/TradingBalance";
 import type { TradingExecutions } from "../api/generated/TradingExecutions";
@@ -46,7 +45,7 @@ import { base64url, type DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
 import type { OrderFence } from "../features/order/unresolved";
 import { confirmByUser, type OrderAudit } from "../vault/engine/orderAudit";
-import { signOrder, signResolution, signSwitch } from "./signing";
+import { signOrder, signResolution } from "./signing";
 
 export interface GatewayCaller {
   call(call: GatewayCall): Promise<GatewayOutcome>;
@@ -275,21 +274,10 @@ export class GatewayOrders {
     }
     if (reply.type !== "accounts") throw new ApiRequestError("internal", "주문 서버 답이 계좌 목록이 아니다");
     this.accounts = reply.items;
-    const state = reply.orderSwitch ? "on" : "off";
+    const state = reply.items.length > 0 ? "on" : "off";
     const accounts = reply.items.map((item) => ({ keyId: accountRefOf(item.target), broker: item.target.broker, alias: item.label, market: false, state, accountRef: accountRefOf(item.target), accountTail: userAccountTail(item.target.brokerAccount) }) as const);
     const first = accounts[0];
     return { state, accountRef: first?.accountRef ?? null, accountTail: first?.accountTail ?? null, message: first ? "" : NOT_CONNECTED_TEXT, accounts };
-  }
-
-  async switchOrders(input: OrdersSwitchInput): Promise<OrdersStatus> {
-    if (input.enabled && input.confirmAccountTail === null) throw new ApiRequestError("bad_request", "주문을 켜려면 계좌번호 끝자리를 확인해야 합니다");
-    if (input.enabled && input.confirmAccountTail !== null) {
-      if (this.accounts.length === 0) await this.status();
-      const chosen = input.keyId ? this.accounts.find((item) => accountRefOf(item.target) === input.keyId) : this.accounts[0];
-      if (!chosen || userAccountTail(chosen.target.brokerAccount) !== input.confirmAccountTail) throw new ApiRequestError("conflict", "계좌번호 끝자리가 맞지 않습니다", { reason: "account_changed" });
-    }
-    await this.askOrNetwork({ type: "order_switch", switch: await signSwitch(this.deps.signer, input.enabled, this.deps.now()) });
-    return this.status();
   }
 
   async checkAccount(keyId: string): Promise<OrdersAccountCheck> {

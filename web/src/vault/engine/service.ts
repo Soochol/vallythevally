@@ -107,7 +107,6 @@ function makeTarget(port: AppPort, measure: () => boolean): PortTarget {
         ...(measure() && timing !== undefined ? { timing } : {}),
       }),
     queryResult: (id, outcome) => port.postMessage({ type: "query_result", id, outcome }),
-    done: (id) => port.postMessage({ type: "done", id }),
     failed: (id, code: VaultFailure) => port.postMessage({ type: "failed", id, code }),
   };
 }
@@ -222,8 +221,6 @@ export class EngineService {
       case "order":
         if (!this.orderDesk) return state.target.orderResult(message.id, message.order.idempotencyKey, NOT_CONNECTED);
         return this.orderDesk.place(state.target, message.id, message.order, state.measure ? message.tClick : undefined);
-      case "order_switch":
-        return state.target.done(message.id);
       case "order_ledger_heard":
         return this.orderDesk?.heard(message.version);
       case "query":
@@ -765,7 +762,6 @@ export class EngineService {
           this.internalTargets.delete(internal);
           resolve(outcome);
         },
-        done: () => undefined,
         failed: () => undefined,
       };
       this.internalTargets.add(internal);
@@ -784,7 +780,6 @@ export class EngineService {
           resolve(text === undefined ? { key, outcome } : { key, outcome, text });
         },
         queryResult: () => undefined,
-        done: () => undefined,
         failed: () => {
           this.internalTargets.delete(internal);
           resolve({ key: order.idempotencyKey, outcome: NOT_CONNECTED });

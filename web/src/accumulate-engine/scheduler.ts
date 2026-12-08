@@ -63,7 +63,6 @@ function dayNumber(yyyymmdd: string): number {
 }
 
 const PERMANENT_ACCOUNT_ERRORS: ReadonlySet<GatewayErrorCode> = new Set([
-  "order_switch_off",
   "unknown_broker_account",
   "invalid_keys",
   "auth_blocked",

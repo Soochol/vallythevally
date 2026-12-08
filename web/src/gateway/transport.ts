@@ -4,7 +4,6 @@ import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRe
 import type { GatewayError } from "../api/generated/contract/GatewayError";
 import type { GatewayOutcome } from "../api/generated/contract/GatewayOutcome";
 import type { SignedOrder } from "../api/generated/contract/SignedOrder";
-import type { SignedOrderSwitch } from "../api/generated/contract/SignedOrderSwitch";
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import { capabilitiesOf } from "../features/order/orderCapabilities";
 import type { EnginePort, EngineReply } from "../feed/enginePort";
@@ -31,11 +30,10 @@ export interface TransportDeps {
   readonly clearTimer: (handle: unknown) => void;
 }
 
-type PendingKind = "query" | "order" | "switch";
+type PendingKind = "query" | "order";
 
 interface Pending {
   readonly kind: PendingKind;
-  readonly enabled: boolean;
   readonly sentOnTimeout: boolean;
   readonly resolve: (answer: EngineAnswer) => void;
   readonly timer: unknown;
@@ -68,10 +66,6 @@ export class EngineTransport {
     return this.send("order", tClick === undefined ? { type: "order", order } : { type: "order", order, tClick }, ORDER_WAIT_MS, true);
   }
 
-  orderSwitchTo(signed: SignedOrderSwitch): Promise<EngineAnswer> {
-    return this.send("switch", { type: "order_switch", signed }, ORDER_WAIT_MS, true, signed.enabled);
-  }
-
   heard(version: number): void {
     this.channel.request({ type: "order_ledger_heard", version });
   }
@@ -81,7 +75,7 @@ export class EngineTransport {
     return () => this.handlers.delete(handler);
   }
 
-  private send(kind: PendingKind, message: Record<string, unknown>, waitMs: number, sentOnTimeout: boolean, enabled = false): Promise<EngineAnswer> {
+  private send(kind: PendingKind, message: Record<string, unknown>, waitMs: number, sentOnTimeout: boolean): Promise<EngineAnswer> {
     const id = this.channel.request(message);
     if (id === null) return Promise.reject(new GatewayUnanswered(false));
     return new Promise((resolve, reject) => {
@@ -89,17 +83,17 @@ export class EngineTransport {
         this.pending.delete(id);
         reject(new GatewayUnanswered(sentOnTimeout));
       }, waitMs);
-      this.pending.set(id, { kind, enabled, sentOnTimeout, resolve, timer });
+      this.pending.set(id, { kind, sentOnTimeout, resolve, timer });
     });
   }
 
-  private settle(id: unknown, kinds: readonly PendingKind[], answer: (pending: Pending) => EngineAnswer): boolean {
+  private settle(id: unknown, kinds: readonly PendingKind[], answer: () => EngineAnswer): boolean {
     if (typeof id !== "number") return false;
     const pending = this.pending.get(id);
     if (!pending || !kinds.includes(pending.kind)) return false;
     this.pending.delete(id);
     this.deps.clearTimer(pending.timer);
-    pending.resolve(answer(pending));
+    pending.resolve(answer());
     return true;
   }
 
@@ -113,11 +107,8 @@ export class EngineTransport {
         this.settle(reply.id, ["order"], () => (typeof reply.text === "string" ? { outcome, text: reply.text } : { outcome }));
         return;
       }
-      case "done":
-        this.settle(reply.id, ["switch"], (pending) => ({ outcome: { status: "ok", reply: { type: "order_switch", enabled: pending.enabled } } }));
-        return;
       case "failed":
-        this.settle(reply.id, ["query", "order", "switch"], () => ({ outcome: failure(VAULT_FAILURE_CODES[String(reply.code)] ?? "unknown") }));
+        this.settle(reply.id, ["query", "order"], () => ({ outcome: failure(VAULT_FAILURE_CODES[String(reply.code)] ?? "unknown") }));
         return;
       case "order_event":
         return this.event(reply.event);
@@ -193,7 +184,6 @@ export class EngineCaller implements GatewayCaller {
         return answer.outcome;
       }
       case "order_switch":
-        return (await this.transport.orderSwitchTo(call.switch)).outcome;
       case "resolve_order":
         return unsupported();
       case "fills_range":
@@ -260,7 +250,6 @@ export class DirectCaller implements GatewayCaller {
       case "accounts":
         return this.accounts(engine);
       case "order_switch":
-        return ready ? engine.call(call) : failure("not_connected");
       case "resolve_order":
       case "lease":
       case "bars":

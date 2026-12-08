@@ -23,6 +23,8 @@
 
 (2026-11-29 개정) **주식 모으기**([ADR 0052](0052-stock-accumulation-runs-in-the-server-scheduler.md))를 위해 신규 주문 입력(`OrderPlaceInput`)에 `orderType`(`limit` 기본, `market`, `best_limit`)을 더한다. 키움 `trde_tp`(`"0"`·`"3"`·`"6"`, 단가 없는 유형은 `ord_uv = ""`)와 한투 `ORD_DVSN`(`"00"`·`"01"`·`"03"`, 단가 없는 유형은 `ORD_UNPR = "0"`)의 근거는 [`docs/sources/broker-order-types.md`](../sources/broker-order-types.md)에 적는다. `market`과 `best_limit`은 주문 가격이 없으므로 호가 단위 검사를 건너뛰고, 1회 상한·고액 확인·매수 가능 금액 검사는 그날의 상한가(`fetch_price_band`의 위쪽)로 어림한다. `order_commands.price`는 `NULL`로 남기고, 정정 대상 제한(`ordinary_limit`)과 호가주문창 UI는 그대로 둔다.
 
+(2026-12-08 개정) 직결(웹·데스크톱 앱) 주문에는 "주문 사용" 스위치가 없고, 연결된 계좌는 늘 주문할 수 있다. 아래의 "켜기"와 주문 사용 검사는 로컬 서버에만 남는다. [ADR 0088](0088-registered-accounts-are-always-orderable-and-the-order-switch-is-removed.md).
+
 ## 결정
 
 - **할 수 있는 것**

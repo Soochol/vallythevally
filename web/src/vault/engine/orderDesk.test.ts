@@ -23,13 +23,9 @@ const err = (code: "not_connected" | "unknown" | "unknown_pending" | "idempotenc
 
 class Port implements OrderTarget {
   readonly results: { id: number; key: string; outcome: GatewayOutcome; text?: string }[] = [];
-  readonly dones: number[] = [];
   readonly fails: [number, VaultFailure][] = [];
   orderResult(id: number, key: string, outcome: GatewayOutcome, text?: string): void {
     this.results.push(text === undefined ? { id, key, outcome } : { id, key, outcome, text });
-  }
-  done(id: number): void {
-    this.dones.push(id);
   }
   failed(id: number, code: VaultFailure): void {
     this.fails.push([id, code]);
