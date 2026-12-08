@@ -1,7 +1,6 @@
 //! 브라우저 WebSocket `/api/ws`(backend.md §8.3, §8.4). 읽기는 이 태스크가, 쓰기는 연결마다의 쓰기 태스크가 한다.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::extract::State;
@@ -25,63 +24,61 @@ const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 pub(crate) const WS_PEER_CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 pub(crate) const WS_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 
-struct WritePauseGate {
-    matches: Box<dyn Fn(&ServerMessage) -> bool + Send + Sync>,
-    arrived: tokio::sync::Notify,
-    arrived_count: AtomicUsize,
-    gate: tokio::sync::Semaphore,
-}
-
 #[derive(Clone)]
-pub struct WsWriteHook {
-    gate: Arc<WritePauseGate>,
+pub struct WsSeams {
+    pub(crate) peer_close_timeout: Duration,
+    pub(crate) write_hook: Option<testing::WsWriteHook>,
 }
 
-impl WsWriteHook {
-    async fn after_send(&self, msg: &ServerMessage) {
-        if !self.gate.gate.is_closed() && (self.gate.matches)(msg) {
-            self.gate.arrived_count.fetch_add(1, Ordering::SeqCst);
-            self.gate.arrived.notify_waiters();
-            let _ = self.gate.gate.acquire().await;
-        }
+impl Default for WsSeams {
+    fn default() -> Self {
+        Self { peer_close_timeout: WS_PEER_CLOSE_TIMEOUT, write_hook: None }
     }
 }
 
-pub struct WsWritePause {
-    gate: Arc<WritePauseGate>,
-}
+pub mod testing {
+    use std::sync::Arc;
+    use std::time::Duration;
 
-impl WsWritePause {
-    pub fn after(matches: impl Fn(&ServerMessage) -> bool + Send + Sync + 'static) -> (WsWriteHook, Self) {
-        let gate = Arc::new(WritePauseGate {
-            matches: Box::new(matches),
-            arrived: tokio::sync::Notify::new(),
-            arrived_count: AtomicUsize::new(0),
-            gate: tokio::sync::Semaphore::new(0),
-        });
-        (WsWriteHook { gate: gate.clone() }, Self { gate })
+    use crate::api::ServerMessage;
+    use crate::pause_gate::{Pause, PauseGate};
+    use crate::system_routes::SystemStartup;
+
+    #[derive(Clone)]
+    pub struct WsWriteHook {
+        matches: Arc<dyn Fn(&ServerMessage) -> bool + Send + Sync>,
+        gate: Arc<PauseGate>,
     }
 
-    pub async fn arrived(&self) {
-        loop {
-            let notified = self.gate.arrived.notified();
-            tokio::pin!(notified);
-            notified.as_mut().enable();
-            if self.gate.arrived_count.load(Ordering::SeqCst) > 0 {
-                return;
+    impl WsWriteHook {
+        pub(super) async fn after_send(&self, msg: &ServerMessage) {
+            if !self.gate.is_released() && (self.matches)(msg) {
+                self.gate.arrive();
+                self.gate.wait_for_release().await;
             }
-            notified.await;
         }
     }
 
-    pub fn release(&self) {
-        self.gate.gate.close();
+    pub fn pause_writes_after(matches: impl Fn(&ServerMessage) -> bool + Send + Sync + 'static) -> (WsWriteHook, Pause) {
+        let (gate, pause) = PauseGate::new();
+        (WsWriteHook { matches: Arc::new(matches), gate }, pause)
     }
-}
 
-impl Drop for WsWritePause {
-    fn drop(&mut self) {
-        self.release();
+    pub trait WsStartupSeams {
+        fn with_ws_peer_close_timeout(self, timeout: Duration) -> Self;
+        fn with_ws_write_hook(self, hook: WsWriteHook) -> Self;
+    }
+
+    impl WsStartupSeams for SystemStartup {
+        fn with_ws_peer_close_timeout(mut self, timeout: Duration) -> Self {
+            self.ws_seams.peer_close_timeout = timeout;
+            self
+        }
+
+        fn with_ws_write_hook(mut self, hook: WsWriteHook) -> Self {
+            self.ws_seams.write_hook = Some(hook);
+            self
+        }
     }
 }
 
@@ -237,7 +234,7 @@ async fn send_account(st: &AppState, hub: &HubHandle, conn: ConnId) {
     }
 }
 
-async fn write(mut sink: SplitSink<WebSocket, Message>, outbox: Arc<Outbox>, write_hook: Option<WsWriteHook>) {
+async fn write(mut sink: SplitSink<WebSocket, Message>, outbox: Arc<Outbox>, write_hook: Option<testing::WsWriteHook>) {
     let mut tick = tokio::time::interval(BAR_FLUSH);
     loop {
         let with_bars = tokio::select! {

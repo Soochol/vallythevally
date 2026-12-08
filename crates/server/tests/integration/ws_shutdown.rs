@@ -14,7 +14,7 @@ use server::market_source::stream::{DesiredFeeds, StreamEvent};
 use server::screener::store::Store;
 use server::symbols::SymbolDirectory;
 use server::system_routes::{SystemStartup, SystemState};
-use server::ws::WsWritePause;
+use server::ws::testing::{WsStartupSeams, pause_writes_after};
 use tokio::net::TcpListener;
 use tokio_tungstenite::tungstenite::Message;
 
@@ -134,7 +134,7 @@ async fn websocket_connecting_after_shutdown_started_closes_immediately() {
 #[tokio::test]
 async fn shutdown_waits_for_active_websocket_drain_before_returning() {
     const QUEUED_AFTER_FIRST: usize = 19;
-    let (write_hook, write_pause) = WsWritePause::after(|msg| {
+    let (write_hook, write_pause) = pause_writes_after(|msg| {
         matches!(msg, server::api::ServerMessage::SubError { sub, .. } if sub == "bad-0")
     });
     let (ready_tx, ready_rx) =
@@ -254,7 +254,7 @@ async fn shutdown_waits_for_active_websocket_drain_before_returning() {
     state.begin_shutdown();
     drop(state);
 
-    tokio::task::spawn_blocking(move || axum_done_rx.recv_timeout(Duration::from_secs(2)))
+    tokio::task::spawn_blocking(move || axum_done_rx.recv_timeout(Duration::from_secs(1)))
         .await
         .unwrap()
         .expect("axum::serve must finish promptly after shutdown");
