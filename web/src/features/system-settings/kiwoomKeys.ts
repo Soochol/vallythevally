@@ -108,7 +108,7 @@ function removeConsequences(keys: readonly KiwoomKey[], removing: KiwoomKey): st
 
 export const reasonTone = (link: KiwoomLinkStatus): "danger" | "warning" => (linkDotTone(link) === "red" ? "danger" : "warning");
 
-export function linkStateText(link: KiwoomLinkStatus): string {
+export function linkStateText(link: Pick<KiwoomLinkStatus, "state">): string {
   switch (link.state) {
     case "noKey":
       return "키 없음";
@@ -127,7 +127,7 @@ export function linkStateText(link: KiwoomLinkStatus): string {
   }
 }
 
-export const systemButtonSentence = (link: KiwoomLinkStatus | null): string => (link === null ? "시세 연결 상태를 불러오는 중입니다" : `시세 연결 ${linkStateText(link)}`);
+export const systemButtonSentence = (link: Pick<KiwoomLinkStatus, "state"> | null): string => (link === null ? "시세 연결 상태를 불러오는 중입니다" : `시세 연결 ${linkStateText(link)}`);
 
 export function addResult(link: KiwoomLinkStatus, now: number, broker: Broker): { tone: "ok" | "wait" | "error"; text: string } {
   if (link.state === "connected") return { tone: "ok", text: "토큰 받음" };

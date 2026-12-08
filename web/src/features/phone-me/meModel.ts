@@ -1,6 +1,7 @@
 import type { AccountStatus } from "../../api/generated/AccountStatus";
 import type { KiwoomLinkStatus } from "../../api/generated/KiwoomLinkStatus";
 import type { Connection } from "../../api/socket";
+import type { QuoteLink } from "../account-menu/accountMenuView";
 import type { ConnectionTone } from "../status/connectionView";
 import { syncView } from "../status/syncView";
 
@@ -35,17 +36,38 @@ export interface MeHeaderStatus {
 export interface MeHeaderStatusInput {
   readonly connection: Connection;
   readonly link: KiwoomLinkStatus | null;
+  readonly publicLink?: QuoteLink | null;
   readonly account: AccountStatus | null;
   readonly publicMode: boolean;
+}
+
+function publicConnectionState(state: QuoteLink["state"] | null): MeHeaderStatus {
+  switch (state) {
+    case "connected":
+      return { tone: "mint", text: "연결됨" };
+    case "connecting":
+      return { tone: "amber", text: "연결 중" };
+    case "failed":
+      return { tone: "red", text: "연결 안 됨" };
+    case "noKey":
+    case "disconnected":
+    case null:
+      return { tone: "gray", text: "실시간 아님" };
+    default: {
+      const _exhaustive: never = state;
+      return _exhaustive;
+    }
+  }
 }
 
 function neutralConnectionState(
   connection: Connection,
   link: KiwoomLinkStatus | null,
   publicMode: boolean,
+  publicLink: QuoteLink | null,
 ): MeHeaderStatus {
   if (publicMode) {
-    return { tone: "gray", text: "실시간 아님" };
+    return publicConnectionState(publicLink?.state ?? null);
   }
   if (connection.socket !== "open") {
     return connection.socket === "closed"
@@ -98,10 +120,11 @@ function neutralSyncLabel(account: AccountStatus | null): string | null {
 export function formatMeHeaderStatus({
   connection,
   link,
+  publicLink = null,
   account,
   publicMode,
 }: MeHeaderStatusInput): MeHeaderStatus {
-  const conn = neutralConnectionState(connection, link, publicMode);
+  const conn = neutralConnectionState(connection, link, publicMode, publicLink);
   const syncLabel = neutralSyncLabel(account);
   if (syncLabel === null) return conn;
   return {
