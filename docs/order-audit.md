@@ -15,8 +15,8 @@
 | `POST /v1/orders/send-started` | `{idempotencyKey}` → `204`. `409 order_intent_closed`, `404 order_intent_not_found`(아래 「보냄 시작 표시」) |
 | `POST /v1/orders/diagnostic` | `{idempotencyKey, diagnostic}` → `204`. `404 order_intent_not_found`(아래 「결과 모름 진단」) |
 | `POST /v1/orders/switch` | `SignedOrderSwitch` → `204` |
-| `GET /v1/orders/ledger?results=k1,k2` | `{version, open: [{origin, idempotencyKey, command, atMs, sendStarted, unknownReported}], claimed: [orderNo], results: [{idempotencyKey, result}]}` |
-| `GET /v1/orders/unresolved` | `{orders: [{origin, idempotencyKey, command, atMs, sendStarted, unknownReported}], claimed: [orderNo]}` |
+| `GET /v1/orders/ledger?results=k1,k2` | `{version, open: [{origin, idempotencyKey, command, atMs, sendStarted, unknownReported, answerLeftMs}], claimed: [orderNo], results: [{idempotencyKey, result}]}` |
+| `GET /v1/orders/unresolved` | `{orders: [{origin, idempotencyKey, command, atMs, sendStarted, unknownReported, answerLeftMs}], claimed: [orderNo]}` |
 
 `ledger=1`이 없는 응답은 예전 모양 그대로라 데스크톱 앱이 그대로 쓴다. 웹 주문 데스크는 늘 `ledger=1`로 부른다.
 
@@ -42,7 +42,7 @@
 | `Amend`·`Cancel` | 보고 즉시 의도를 닫음 | 막지 않음 | 제외 |
 
 - 의도는 24시간 창(`ORDER_LEDGER_WINDOW_MS`)만 지킨다. 열린 행은 연 시각(`at_ms`)이 창을 벗어나면 열린 목록과 울타리에서 빠지고, 닫힌 행은 확정 시각(`settled_at_ms`)이 창을 벗어날 때까지 주문번호(`claimed`)와 `?results` 답을 위해 남는다. 지우기는 다음 의도 기록 때 `COALESCE(settled_at_ms, at_ms)` 기준으로 한다.
-- 응답 마감은 워커가 주문을 받은 때부터 엔진 답이 올 수 있는 가장 늦은 시간(`orderBudget.ts`의 `ENGINE_ANSWER_LATEST_MS`)이고, 서버와 웹이 같은 값을 쓰는지 시험이 확인한다. 결과 보고가 서버에 닿지 못한 주문은 마감 뒤에 막기 시작한다. 마감이 지나는 것만으로는 장부 버전이 오르지 않으며, 클라이언트가 `atMs`로 스스로 계산한다.
+- 응답 마감은 워커가 주문을 받은 때부터 엔진 답이 올 수 있는 가장 늦은 시간(`orderBudget.ts`의 `ENGINE_ANSWER_LATEST_MS`)이고, 서버와 웹이 같은 값을 쓰는지 시험이 확인한다. 결과 보고가 서버에 닿지 못한 주문은 마감 뒤에 막기 시작한다. 마감이 지나는 것만으로는 장부 버전이 오르지 않으며, 클라이언트가 스스로 계산한다. 열린 행의 `answerLeftMs`는 서버가 읽은 순간 마감까지 남은 시간(지났으면 0)이다. 클라이언트는 응답을 받은 자기 시각에 이 값을 더해 마감으로 삼아, PC 시계가 서버와 달라도 서버 울타리와 같은 답을 낸다. 이 값이 없는 응답은 `atMs`에 마감 시간을 더해 잰다.
 - 동시에 온 두 `Place`는 둘 다 진행 중이면 둘 다 기록한다.
 
 ## 보냄 시작 표시
@@ -73,7 +73,7 @@
 
 ## 결과 모름 진단
 
-주문이 왜 결과 모름이 되었는지는 `OrderDiagnostic { idempotencyKey, diagnostic: {cause, elapsedMs} }` 감사 사건으로 남긴다. 장부 행·버전·울타리는 바꾸지 않는다. `elapsedMs`는 처음 보낸 때부터 판정까지다.
+주문이 왜 결과 모름이 되었는지는 `OrderDiagnostic { idempotencyKey, diagnostic: {cause, elapsedMs} }` 감사 사건으로 남긴다. 장부 버전·울타리는 바꾸지 않는다. `elapsedMs`는 처음 보낸 때부터 판정까지다. 의도가 있으면 `Place`·정정·취소 모두, 결과 보고보다 먼저 닿아도 받는다. 같은 키의 같은 진단을 다시 보내면 `204`로 답하되 다시 남기지 않는다(`order_intents.diagnostics`, 마이그레이션 `0030_order_diagnostics.sql`·SQLite `0006`).
 
 | `cause.type` | 언제 | 함께 남는 값 |
 |---|---|---|

@@ -19,7 +19,7 @@ use serde::Deserialize;
 
 use crate::app::{AppState, Shared, parse_body};
 use crate::error::ApiError;
-use crate::store::{NewOrderIntent, OrderIntentOutcome, OrderResultOutcome, OrderSendStartOutcome, SessionRecord};
+use crate::store::{NewOrderIntent, OrderDiagnosticOutcome, OrderIntentOutcome, OrderResultOutcome, OrderSendStartOutcome, SessionRecord};
 
 const ORDER_BODY_LIMIT: usize = 8192;
 
@@ -204,15 +204,11 @@ async fn diagnostic_inner(state: &AppState, headers: &HeaderMap, body: &Bytes) -
     let (_, record) = state.session(headers).await?;
     state.admit_write(record.account, crate::admission::AccountWrite::Order)?;
     let request: OrderDiagnosticRequest = parse_body(body)?;
-    let key = request.idempotency_key;
-    let now_ms = state.clock.now_ms();
-    let read = state.store.order_ledger(record.account, std::slice::from_ref(&key), now_ms).await?;
-    if read.result_of(&key).is_none() && !read.snapshot.open.iter().any(|row| row.idempotency_key == key) {
-        return Err(ApiError::order_intent_not_found());
-    }
     let device_key = record.device_key.map(|key| key.fingerprint());
-    state.store.append_audit(record.account, now_ms, device_key, AuditEvent::OrderDiagnostic { idempotency_key: key, diagnostic: request.diagnostic }).await?;
-    Ok(StatusCode::NO_CONTENT)
+    match state.store.record_order_diagnostic(record.account, device_key, &request.idempotency_key, request.diagnostic, state.clock.now_ms()).await? {
+        OrderDiagnosticOutcome::Recorded | OrderDiagnosticOutcome::Repeated => Ok(StatusCode::NO_CONTENT),
+        OrderDiagnosticOutcome::NotFound => Err(ApiError::order_intent_not_found()),
+    }
 }
 
 async fn switch(State(state): Shared, headers: HeaderMap, body: Bytes) -> Response {

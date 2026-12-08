@@ -10,6 +10,7 @@ import type { OrderSendStartRequest } from "../../api/generated/contract/OrderSe
 import type { SignedOrderResolution } from "../../api/generated/contract/SignedOrderResolution";
 import type { SignedOrderSwitch } from "../../api/generated/contract/SignedOrderSwitch";
 import { parseOrderCommand } from "../protocol";
+import { onThisClock } from "./orderLedger";
 import { INTENT_TIMEOUT_MS, LEDGER_TIMEOUT_MS, MARK_TIMEOUT_MS, RESOLVE_TIMEOUT_MS, SWITCH_TIMEOUT_MS } from "./orderBudget";
 
 export const LEDGER_RESULT_KEYS_MAX = 32;
@@ -45,6 +46,7 @@ export interface HttpAuditDeps {
   readonly fetch: (input: string, init?: RequestInit) => Promise<Pick<Response, "status" | "text">>;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
+  readonly now?: () => number;
 }
 
 interface Answer {
@@ -177,8 +179,15 @@ export class HttpOrderAudit implements OrderAudit {
     }
   }
 
+  private timed({ status, body }: Answer): Answer {
+    const receivedMs = (this.deps.now ?? Date.now)();
+    if (isLedgerSnapshot(body)) return { status, body: onThisClock(body, receivedMs) };
+    if (isRecord(body) && isLedgerSnapshot(body.ledger)) return { status, body: { ...body, ledger: onThisClock(body.ledger, receivedMs) } };
+    return { status, body };
+  }
+
   async intent(request: OrderIntentRequest): Promise<IntentVerdict> {
-    return intentVerdictOf(await this.call("POST", "/v1/orders/intent?ledger=1", INTENT_TIMEOUT_MS, request));
+    return intentVerdictOf(this.timed(await this.call("POST", "/v1/orders/intent?ledger=1", INTENT_TIMEOUT_MS, request)));
   }
 
   async sendStarted(key: string): Promise<SendStartVerdict> {
@@ -187,7 +196,7 @@ export class HttpOrderAudit implements OrderAudit {
   }
 
   async result(request: OrderAuditResultRequest): Promise<ResultVerdict> {
-    return resultVerdictOf(await this.call("POST", "/v1/orders/result?ledger=1", RESOLVE_TIMEOUT_MS, request));
+    return resultVerdictOf(this.timed(await this.call("POST", "/v1/orders/result?ledger=1", RESOLVE_TIMEOUT_MS, request)));
   }
 
   async ledger(keys: readonly string[] = []): Promise<OrderLedgerView | null> {
@@ -204,7 +213,7 @@ export class HttpOrderAudit implements OrderAudit {
   }
 
   private async ledgerPart(keys: readonly string[]): Promise<OrderLedgerView | null> {
-    const { status, body } = await this.call("GET", ledgerPath(keys), LEDGER_TIMEOUT_MS);
+    const { status, body } = this.timed(await this.call("GET", ledgerPath(keys), LEDGER_TIMEOUT_MS));
     return status === 200 && isLedgerView(body) ? body : null;
   }
 

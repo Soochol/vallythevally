@@ -1,10 +1,11 @@
-use super::order_intents::{NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, Settlement, answer_overdue_before, command_text, needs_fence, push_claimed, result_text, window_start};
+use super::order_intents::{NewOrderIntent, OrderDiagnosticOutcome, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, Settlement, answer_left_ms, answer_overdue_before, command_text, diagnostics_with, needs_fence, push_claimed, result_text, window_start};
 use super::audit_sqlite::append_audit_in;
 use super::sqlite::SqliteStore;
 use super::sqlite_writer::Verdict;
 use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
 use contract::gateway::IdempotencyKey;
+use contract::order_diagnostic::OrderDiagnostic;
 use contract::orders_user::{OrderIntentOpen, OrderLedgerResult};
 use contract::ticket::AccountId;
 use sqlx::{Row, SqliteConnection};
@@ -24,6 +25,10 @@ const MARK_SEND_STARTED: &str = "UPDATE order_intents SET send_started_at_ms = $
 
 const MARK_UNKNOWN_REPORTED: &str = "UPDATE order_intents SET unknown_reported = TRUE
     WHERE account_id = $1 AND idempotency_key = $2 AND result IS NULL AND kind = 'place' AND NOT lapsed AND NOT unknown_reported";
+
+const HELD_DIAGNOSTICS: &str = "SELECT diagnostics FROM order_intents WHERE account_id = $1 AND idempotency_key = $2";
+
+const KEEP_DIAGNOSTICS: &str = "UPDATE order_intents SET diagnostics = $3 WHERE account_id = $1 AND idempotency_key = $2";
 
 const OPEN_FOR_SEND: &str = "SELECT result IS NULL AND NOT lapsed AND at_ms >= $3 FROM order_intents WHERE account_id = $1 AND idempotency_key = $2";
 
@@ -63,7 +68,8 @@ struct LedgerRows {
     expired_open: bool,
 }
 
-async fn ledger_in(executor: impl sqlx::SqliteExecutor<'_>, owner: &[u8], asked: &[String], since_ms: i64) -> Result<LedgerRows, sqlx::Error> {
+async fn ledger_in(executor: impl sqlx::SqliteExecutor<'_>, owner: &[u8], asked: &[String], now_ms: i64) -> Result<LedgerRows, sqlx::Error> {
+    let since_ms = window_start(now_ms);
     let asked_keys = serde_json::to_string(asked).map_err(encode_error)?;
     let rows = sqlx::query(LEDGER).bind(owner).bind(since_ms).bind(asked_keys).fetch_all(executor).await?;
     let mut read = OrderLedgerRead::default();
@@ -97,6 +103,7 @@ async fn ledger_in(executor: impl sqlx::SqliteExecutor<'_>, owner: &[u8], asked:
             at_ms,
             send_started: row.try_get::<Option<i64>, _>("send_started_at_ms")?.is_some(),
             unknown_reported: row.try_get("unknown_reported")?,
+            answer_left_ms: Some(answer_left_ms(at_ms, now_ms)),
         });
     }
     settled.sort_by(|(a_at, a_key, _), (b_at, b_key, _)| (a_at, a_key).cmp(&(b_at, b_key)));
@@ -183,6 +190,16 @@ async fn record_result_in(connection: &mut SqliteConnection, account: AccountId,
     Ok(Verdict::Commit(outcome))
 }
 
+async fn record_diagnostic_in(connection: &mut SqliteConnection, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: IdempotencyKey, diagnostic: OrderDiagnostic, at_ms: i64) -> Result<Verdict<OrderDiagnosticOutcome>, sqlx::Error> {
+    let owner = account.as_bytes().as_slice();
+    let held: Option<String> = sqlx::query_scalar(HELD_DIAGNOSTICS).bind(owner).bind(key.as_str()).fetch_optional(&mut *connection).await?;
+    let Some(held) = held else { return Ok(Verdict::Commit(OrderDiagnosticOutcome::NotFound)) };
+    let Some(kept) = diagnostics_with(&held, diagnostic).map_err(encode_error)? else { return Ok(Verdict::Commit(OrderDiagnosticOutcome::Repeated)) };
+    sqlx::query(KEEP_DIAGNOSTICS).bind(owner).bind(key.as_str()).bind(kept).execute(&mut *connection).await?;
+    append_audit_in(connection, account, at_ms, device_key, AuditEvent::OrderDiagnostic { idempotency_key: key, diagnostic }).await?;
+    Ok(Verdict::Commit(OrderDiagnosticOutcome::Recorded))
+}
+
 async fn mark_send_started_in(connection: &mut SqliteConnection, account: AccountId, key: IdempotencyKey, at_ms: i64) -> Result<Verdict<OrderSendStartOutcome>, sqlx::Error> {
     let owner = account.as_bytes().as_slice();
     let since_ms = window_start(at_ms);
@@ -216,6 +233,11 @@ impl SqliteStore {
         self.synced(move |connection| Box::pin(mark_send_started_in(connection, account, key, at_ms))).await
     }
 
+    pub async fn record_order_diagnostic(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, diagnostic: OrderDiagnostic, at_ms: i64) -> Result<OrderDiagnosticOutcome, sqlx::Error> {
+        let key = key.clone();
+        self.synced(move |connection| Box::pin(record_diagnostic_in(connection, account, device_key, key, diagnostic, at_ms))).await
+    }
+
     pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
         self.synced(move |connection| {
             Box::pin(async move {
@@ -231,7 +253,7 @@ impl SqliteStore {
     pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
         let asked: Vec<String> = asked.iter().map(|key| key.as_str().to_owned()).collect();
         let since_ms = window_start(now_ms);
-        let rows = ledger_in(&self.readers, account.as_bytes().as_slice(), &asked, since_ms).await?;
+        let rows = ledger_in(&self.readers, account.as_bytes().as_slice(), &asked, now_ms).await?;
         if !rows.expired_open {
             return Ok(rows.read);
         }
@@ -239,7 +261,7 @@ impl SqliteStore {
             Box::pin(async move {
                 let owner = account.as_bytes().as_slice();
                 lapse_in(connection, owner, now_ms).await?;
-                Ok(Verdict::Commit(ledger_in(&mut *connection, owner, &asked, since_ms).await?.read))
+                Ok(Verdict::Commit(ledger_in(&mut *connection, owner, &asked, now_ms).await?.read))
             })
         })
         .await

@@ -5,7 +5,7 @@ use contract::audit::{AuditEvent, AuditPage, GatewayAuditRecord, OrderAuditOrigi
 use contract::gateway::{BrokerAccountNo, BrokerAccountRef, GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo, OrderPrice, OrderSide, OrderVenue, SignedOrder, SignedOrderResolution};
 use contract::key_owner::{KeyOwnerBeatReply, KeyOwnerClaim, KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerPlace};
 use contract::order_diagnostic::{OrderAnswerStage, OrderDiagnostic, OrderDiagnosticRequest, OrderUnknownCause};
-use contract::orders_user::{OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpenList, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
+use contract::orders_user::{ORDER_ANSWER_LATEST_MS, OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpenList, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
 use contract::session::SessionView;
 use contract::ticket::AccountId;
 use contract::{Broker, SymbolCode};
@@ -322,7 +322,8 @@ async fn the_unresolved_list_and_the_fence_read_the_same_rows() {
     harness.clock.advance_ms(contract::orders_user::ORDER_ANSWER_LATEST_MS);
     let (status, fenced) = refusal(seat.intent(&harness, place(1), "order-key-000000002").await).await;
     assert_eq!(status, 409);
-    assert_eq!(fenced.ledger.open, view.open);
+    let overdue: Vec<_> = view.open.into_iter().map(|row| contract::orders_user::OrderIntentOpen { answer_left_ms: Some(0), ..row }).collect();
+    assert_eq!(fenced.ledger.open, overdue);
 }
 
 #[tokio::test]
@@ -540,6 +541,59 @@ async fn an_unknown_diagnostic_is_appended_to_the_audit_of_its_own_row_and_leave
         _ => None,
     }).collect();
     assert_eq!(kept, vec![("order-key-000000001".to_owned(), diagnostic), ("order-key-000000002".to_owned(), diagnostic)]);
+}
+
+async fn kept_diagnostics(seat: &mut Seat) -> Vec<(String, OrderDiagnostic)> {
+    let url = format!("{}/v1/audit", seat.browser.base);
+    let page: AuditPage = seat.browser.get(&url).await.json().await.unwrap();
+    page.records.iter().filter_map(|record| match record.entry().unwrap().event {
+        AuditEvent::OrderDiagnostic { idempotency_key, diagnostic } => Some((idempotency_key.as_str().to_owned(), diagnostic)),
+        _ => None,
+    }).collect()
+}
+
+#[tokio::test]
+async fn a_cancel_diagnostic_that_arrives_before_its_result_is_kept() {
+    let harness = Harness::start().await;
+    let mut owner = seat(&harness, "ledger-diagnostic-early").await;
+    intent_reply(owner.intent(&harness, cancel(), "order-key-000000001").await).await;
+    let diagnostic = OrderDiagnostic { cause: OrderUnknownCause::UnreadableAck { status: 200, resends: 0 }, elapsed_ms: 900 };
+    let body = serde_json::to_string(&OrderDiagnosticRequest { idempotency_key: key("order-key-000000001"), diagnostic }).unwrap();
+
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body).await.status(), 204);
+    assert_eq!(kept_diagnostics(&mut owner).await, vec![("order-key-000000001".to_owned(), diagnostic)]);
+}
+
+#[tokio::test]
+async fn the_same_diagnostic_sent_again_is_answered_but_recorded_once() {
+    let harness = Harness::start().await;
+    let mut owner = seat(&harness, "ledger-diagnostic-again").await;
+    intent_reply(owner.intent(&harness, place(1), "order-key-000000001").await).await;
+    let first = OrderDiagnostic { cause: OrderUnknownCause::NoResponse { stage: OrderAnswerStage::ReadBody, timed_out: true, resends: 0 }, elapsed_ms: 10_000 };
+    let later = OrderDiagnostic { cause: OrderUnknownCause::ManyCandidates, elapsed_ms: 12_000 };
+    let body = |diagnostic| serde_json::to_string(&OrderDiagnosticRequest { idempotency_key: key("order-key-000000001"), diagnostic }).unwrap();
+
+    for _ in 0..3 {
+        assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body(first)).await.status(), 204);
+    }
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body(later)).await.status(), 204);
+    assert_eq!(owner.browser.post("/v1/orders/diagnostic", &body(first)).await.status(), 204);
+
+    assert_eq!(kept_diagnostics(&mut owner).await, vec![("order-key-000000001".to_owned(), first), ("order-key-000000001".to_owned(), later)]);
+}
+
+#[tokio::test]
+async fn every_open_row_tells_how_long_its_answer_deadline_still_has_on_the_server_clock() {
+    let harness = Harness::start().await;
+    let mut seat = seat(&harness, "ledger-answer-left").await;
+    let opened = intent_reply(seat.intent(&harness, place(1), "order-key-000000001").await).await;
+    assert_eq!(opened.ledger.open[0].answer_left_ms, Some(ORDER_ANSWER_LATEST_MS));
+
+    harness.clock.advance_ms(5_000);
+    assert_eq!(seat.view("").await.open[0].answer_left_ms, Some(ORDER_ANSWER_LATEST_MS - 5_000));
+
+    harness.clock.advance_ms(ORDER_ANSWER_LATEST_MS);
+    assert_eq!(seat.view("").await.open[0].answer_left_ms, Some(0));
 }
 
 #[tokio::test]

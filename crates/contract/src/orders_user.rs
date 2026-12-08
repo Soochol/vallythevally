@@ -58,6 +58,9 @@ pub struct OrderIntentOpen {
     pub send_started: bool,
     #[serde(default)]
     pub unknown_reported: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub answer_left_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -148,7 +151,7 @@ mod tests {
 
     #[test]
     fn an_open_row_from_a_server_without_the_send_start_mark_reads_as_unmarked() {
-        let mut row = serde_json::to_value(OrderIntentOpen { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-0000000001"), command: place(), at_ms: 5, send_started: true, unknown_reported: false }).unwrap();
+        let mut row = serde_json::to_value(OrderIntentOpen { origin: OrderAuditOrigin::App, idempotency_key: key("order-key-0000000001"), command: place(), at_ms: 5, send_started: true, unknown_reported: false, answer_left_ms: None }).unwrap();
         row.as_object_mut().unwrap().remove("sendStarted");
         assert!(!serde_json::from_value::<OrderIntentOpen>(row).unwrap().send_started);
     }

@@ -1,9 +1,10 @@
 use super::PgStore;
-use super::order_intents::{NewOrderIntent, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, Settlement, answer_overdue_before, command_text, needs_fence, push_claimed, result_text, window_start};
+use super::order_intents::{NewOrderIntent, OrderDiagnosticOutcome, OrderIntentOutcome, OrderLedgerRead, OrderResultOutcome, OrderSendStartOutcome, Settlement, answer_left_ms, answer_overdue_before, command_text, diagnostics_with, needs_fence, push_claimed, result_text, window_start};
 use super::postgres::append_audit_in;
 use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
 use contract::gateway::IdempotencyKey;
+use contract::order_diagnostic::OrderDiagnostic;
 use contract::orders_user::{OrderIntentOpen, OrderLedgerResult};
 use contract::ticket::AccountId;
 use sqlx::Row;
@@ -23,6 +24,10 @@ const MARK_SEND_STARTED: &str = "UPDATE order_intents SET send_started_at_ms = $
 
 const MARK_UNKNOWN_REPORTED: &str = "UPDATE order_intents SET unknown_reported = TRUE
     WHERE account_id = $1 AND idempotency_key = $2 AND result IS NULL AND kind = 'place' AND NOT lapsed AND NOT unknown_reported";
+
+const HELD_DIAGNOSTICS: &str = "SELECT diagnostics FROM order_intents WHERE account_id = $1 AND idempotency_key = $2";
+
+const KEEP_DIAGNOSTICS: &str = "UPDATE order_intents SET diagnostics = $3 WHERE account_id = $1 AND idempotency_key = $2";
 
 const OPEN_FOR_SEND: &str = "SELECT result IS NULL AND NOT lapsed AND at_ms >= $3 FROM order_intents WHERE account_id = $1 AND idempotency_key = $2";
 
@@ -59,7 +64,8 @@ struct LedgerRows {
     expired_open: bool,
 }
 
-async fn ledger_in(executor: impl sqlx::PgExecutor<'_>, owner: &[u8], asked: &[&str], since_ms: i64) -> Result<LedgerRows, sqlx::Error> {
+async fn ledger_in(executor: impl sqlx::PgExecutor<'_>, owner: &[u8], asked: &[&str], now_ms: i64) -> Result<LedgerRows, sqlx::Error> {
+    let since_ms = window_start(now_ms);
     let rows = sqlx::query(LEDGER).bind(owner).bind(since_ms).bind(asked).fetch_all(executor).await?;
     let mut read = OrderLedgerRead::default();
     let mut expired_open = false;
@@ -92,6 +98,7 @@ async fn ledger_in(executor: impl sqlx::PgExecutor<'_>, owner: &[u8], asked: &[&
             at_ms,
             send_started: row.try_get::<Option<i64>, _>("send_started_at_ms")?.is_some(),
             unknown_reported: row.try_get("unknown_reported")?,
+            answer_left_ms: Some(answer_left_ms(at_ms, now_ms)),
         });
     }
     settled.sort_by(|(a_at, a_key, _), (b_at, b_key, _)| (a_at, a_key).cmp(&(b_at, b_key)));
@@ -207,6 +214,26 @@ impl PgStore {
         Ok(outcome)
     }
 
+    pub async fn record_order_diagnostic(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, diagnostic: OrderDiagnostic, at_ms: i64) -> Result<OrderDiagnosticOutcome, sqlx::Error> {
+        let owner = account.as_bytes().as_slice();
+        let mut transaction = self.pool.begin().await?;
+        lock_ledger_in(&mut transaction, owner, at_ms).await?;
+        let held: Option<String> = sqlx::query_scalar(HELD_DIAGNOSTICS).bind(owner).bind(key.as_str()).fetch_optional(&mut *transaction).await?;
+        let outcome = match held {
+            None => OrderDiagnosticOutcome::NotFound,
+            Some(held) => match diagnostics_with(&held, diagnostic).map_err(|error| decode_error(format!("주문 진단을 읽을 수 없다: {error}")))? {
+                None => OrderDiagnosticOutcome::Repeated,
+                Some(kept) => {
+                    sqlx::query(KEEP_DIAGNOSTICS).bind(owner).bind(key.as_str()).bind(kept).execute(&mut *transaction).await?;
+                    append_audit_in(&mut transaction, account, at_ms, device_key, AuditEvent::OrderDiagnostic { idempotency_key: key.clone(), diagnostic }).await?;
+                    OrderDiagnosticOutcome::Recorded
+                }
+            },
+        };
+        transaction.commit().await?;
+        Ok(outcome)
+    }
+
     pub async fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) -> Result<(), sqlx::Error> {
         let mut transaction = self.pool.begin().await?;
         lock_ledger_in(&mut transaction, account.as_bytes().as_slice(), at_ms).await?;
@@ -219,13 +246,13 @@ impl PgStore {
         let owner = account.as_bytes().as_slice();
         let asked: Vec<&str> = asked.iter().map(IdempotencyKey::as_str).collect();
         let since_ms = window_start(now_ms);
-        let rows = ledger_in(&self.pool, owner, &asked, since_ms).await?;
+        let rows = ledger_in(&self.pool, owner, &asked, now_ms).await?;
         if !rows.expired_open {
             return Ok(rows.read);
         }
         let mut transaction = self.pool.begin().await?;
         lock_ledger_in(&mut transaction, owner, now_ms).await?;
-        let rows = ledger_in(&mut *transaction, owner, &asked, since_ms).await?;
+        let rows = ledger_in(&mut *transaction, owner, &asked, now_ms).await?;
         transaction.commit().await?;
         Ok(rows.read)
     }

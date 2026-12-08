@@ -2,6 +2,7 @@ use super::MemoryStore;
 use contract::audit::{AuditEvent, OrderAuditOrigin, OrderAuditResult, OrderIntentKind};
 use contract::device::DeviceKeyFingerprint;
 use contract::gateway::{IdempotencyKey, OrderCommand, OrderNo};
+use contract::order_diagnostic::OrderDiagnostic;
 use contract::orders_user::{ORDER_ANSWER_LATEST_MS, OrderIntentOpen, OrderLedgerResult, OrderLedgerSnapshot};
 use contract::ticket::AccountId;
 use std::collections::HashMap;
@@ -34,6 +35,13 @@ pub enum OrderResultOutcome {
 pub enum OrderSendStartOutcome {
     Marked,
     Closed,
+    NotFound,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrderDiagnosticOutcome {
+    Recorded,
+    Repeated,
     NotFound,
 }
 
@@ -90,6 +98,19 @@ pub(super) fn answer_overdue_before(now_ms: i64) -> i64 {
     now_ms.saturating_sub(ORDER_ANSWER_LATEST_MS)
 }
 
+pub(super) fn answer_left_ms(at_ms: i64, now_ms: i64) -> i64 {
+    at_ms.saturating_add(ORDER_ANSWER_LATEST_MS).saturating_sub(now_ms).max(0)
+}
+
+pub(super) fn diagnostics_with(held: &str, diagnostic: OrderDiagnostic) -> Result<Option<String>, serde_json::Error> {
+    let mut kept: Vec<OrderDiagnostic> = serde_json::from_str(held)?;
+    if kept.contains(&diagnostic) {
+        return Ok(None);
+    }
+    kept.push(diagnostic);
+    serde_json::to_string(&kept).map(Some)
+}
+
 pub(super) fn window_start(now_ms: i64) -> i64 {
     now_ms.saturating_sub(ORDER_LEDGER_WINDOW_MS)
 }
@@ -111,11 +132,12 @@ struct IntentRow {
     lapsed: bool,
     send_started_at_ms: Option<i64>,
     unknown_reported: bool,
+    diagnostics: Vec<OrderDiagnostic>,
 }
 
 impl IntentRow {
     fn new(key: IdempotencyKey, origin: OrderAuditOrigin, command: OrderCommand, at_ms: i64) -> Self {
-        IntentRow { key, origin, kind: OrderIntentKind::of(&command), command, at_ms, result: None, settled_at_ms: None, lapsed: false, send_started_at_ms: None, unknown_reported: false }
+        IntentRow { key, origin, kind: OrderIntentKind::of(&command), command, at_ms, result: None, settled_at_ms: None, lapsed: false, send_started_at_ms: None, unknown_reported: false, diagnostics: Vec::new() }
     }
 
     fn open_place(&self) -> bool {
@@ -196,7 +218,7 @@ impl OrderTable {
                 Some(OrderLedgerResult { idempotency_key: key.clone(), result: row.result.clone()? })
             })
             .collect();
-        let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms, send_started: row.send_started_at_ms.is_some(), unknown_reported: row.unknown_reported }).collect();
+        let open = open.into_iter().map(|row| OrderIntentOpen { origin: row.origin, idempotency_key: row.key.clone(), command: row.command.clone(), at_ms: row.at_ms, send_started: row.send_started_at_ms.is_some(), unknown_reported: row.unknown_reported, answer_left_ms: Some(answer_left_ms(row.at_ms, now_ms)) }).collect();
         OrderLedgerRead { snapshot: OrderLedgerSnapshot { version: self.version_of(account), open, claimed: self.claimed(account, now_ms) }, results }
     }
 
@@ -264,6 +286,17 @@ impl MemoryStore {
             table.bump(account);
         }
         OrderSendStartOutcome::Marked
+    }
+
+    pub fn record_order_diagnostic(&self, account: AccountId, device_key: Option<DeviceKeyFingerprint>, key: &IdempotencyKey, diagnostic: OrderDiagnostic, at_ms: i64) -> OrderDiagnosticOutcome {
+        let mut table = self.order_rows();
+        let Some(row) = table.row_mut(account, key) else { return OrderDiagnosticOutcome::NotFound };
+        if row.diagnostics.contains(&diagnostic) {
+            return OrderDiagnosticOutcome::Repeated;
+        }
+        row.diagnostics.push(diagnostic);
+        self.append_audit(account, at_ms, device_key, AuditEvent::OrderDiagnostic { idempotency_key: key.clone(), diagnostic });
+        OrderDiagnosticOutcome::Recorded
     }
 
     pub fn record_gateway_audit(&self, account: AccountId, at_ms: i64, device_key: Option<DeviceKeyFingerprint>, event: AuditEvent) {
