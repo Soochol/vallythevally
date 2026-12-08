@@ -252,7 +252,6 @@ impl SqliteStore {
 
     pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
         let asked: Vec<String> = asked.iter().map(|key| key.as_str().to_owned()).collect();
-        let since_ms = window_start(now_ms);
         let rows = ledger_in(&self.readers, account.as_bytes().as_slice(), &asked, now_ms).await?;
         if !rows.expired_open {
             return Ok(rows.read);

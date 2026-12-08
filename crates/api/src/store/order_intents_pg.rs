@@ -245,7 +245,6 @@ impl PgStore {
     pub async fn order_ledger(&self, account: AccountId, asked: &[IdempotencyKey], now_ms: i64) -> Result<OrderLedgerRead, sqlx::Error> {
         let owner = account.as_bytes().as_slice();
         let asked: Vec<&str> = asked.iter().map(IdempotencyKey::as_str).collect();
-        let since_ms = window_start(now_ms);
         let rows = ledger_in(&self.pool, owner, &asked, now_ms).await?;
         if !rows.expired_open {
             return Ok(rows.read);
