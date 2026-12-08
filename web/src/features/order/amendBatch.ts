@@ -177,11 +177,13 @@ export function statusOfAmendBatch(batch: AmendBatch, { outcomes }: AmendBatchRe
       ...(unanswered.length > 0 ? [`${unanswered.length}건은 서버의 답을 받지 못했습니다. 다시 보내면 같은 명령으로 보냅니다`] : []),
     ];
   const text = parts.join(" · ");
+  const filled = outcomes.flatMap((outcome) => (outcome.kind === "excluded" && outcome.why === "filled" ? [outcome.order.orderNo] : []));
+  const covered = filled.length > 0 ? { coversFillsOf: filled } : {};
   if (unanswered.length > 0 && resend) {
     const orders = [...unanswered, ...failed].map((outcome) => outcome.order);
-    return { tone: "error", text, action: { label: resend.label, run: once(() => resend.run(orders)) } };
+    return { tone: "error", text, action: { label: resend.label, run: once(() => resend.run(orders)) }, ...covered };
   }
-  if (failed.length === 0) return { tone: excluded + unknown + unanswered.length > 0 ? "warn" : "ok", text };
+  if (failed.length === 0) return { tone: excluded + unknown + unanswered.length > 0 ? "warn" : "ok", text, ...covered };
   const run = once(() => batch.retry(new Set(failed.map((outcome) => outcome.order.orderNo))));
-  return { tone: "error", text, action: { label: nothingMoved ? RETRY_LABEL : `${failed.length}건 ${RETRY_LABEL}`, run } };
+  return { tone: "error", text, action: { label: nothingMoved ? RETRY_LABEL : `${failed.length}건 ${RETRY_LABEL}`, run }, ...covered };
 }
