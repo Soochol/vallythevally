@@ -5,7 +5,7 @@ import { APP_ORIGIN, KeyOwnerDesk, OrderAuditDesk, PUBLIC_SESSION, showDirectMet
 import { FakeGateway, showGatewayMeta } from "./fixtures/gateway";
 import { SyntheticKisBridge } from "./fixtures/kis-bridge";
 import { SyntheticGateway, VAULT_ORIGIN } from "./fixtures/vault";
-import { BROKER_BROWSER_ARGS, mountVault, vault } from "./fixtures/vault-engine";
+import { mountVault, vault } from "./fixtures/vault-engine";
 import { activateWindow, cell, DEFAULT_LAYOUT_ID, expect, test as base, type Scenario } from "./harness";
 import { BASE, cellAt, openOrderWindow, pinQuote, SETTINGS, status, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
@@ -62,8 +62,6 @@ const test = base.extend<{
     await fake.close();
   },
 });
-
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 async function installDesktopShell(context: BrowserContext, bridge: SyntheticKisBridge): Promise<void> {
   await context.addInitScript(

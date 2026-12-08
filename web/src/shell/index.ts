@@ -1,7 +1,6 @@
 import type { AccountProvider } from "../api/generated/AccountProvider";
 import { BROKER_PROFILE } from "../api/generated/brokerProfiles";
 import type { Broker } from "../api/generated/contract/Broker";
-import { readDirectEnabled } from "../feed/direct/config";
 
 export type ShellCommand = "begin_login" | "shell_info";
 
@@ -20,7 +19,7 @@ export interface ShellHost {
 
 const APP_VAULT_PREFIX = "/app/";
 const BRIDGE_TICKET = /^[A-Za-z0-9._-]{1,256}$/;
-const bridgeAvailability = new WeakMap<ShellHost, boolean>();
+const hostsWithoutBridge = new WeakSet<ShellHost>();
 
 declare global {
   interface Window {
@@ -102,19 +101,16 @@ export async function readShellInfo(host: ShellHost | null = defaultHost()): Pro
   if (!isDesktopApp(host) || host === null) return null;
   try {
     const parsed = parseShellInfo(await invokeShellCommand("shell_info", undefined, host));
-    bridgeAvailability.set(host, parsed !== null);
+    if (parsed === null) hostsWithoutBridge.add(host);
+    else hostsWithoutBridge.delete(host);
     return parsed;
   } catch {
-    bridgeAvailability.set(host, false);
+    hostsWithoutBridge.add(host);
     return null;
   }
 }
 
-export function resolveVaultUrl(
-  rawUrl: string,
-  host: ShellHost | null = defaultHost(),
-  directEnabled: boolean = readDirectEnabled(),
-): string {
+export function resolveVaultUrl(rawUrl: string, host: ShellHost | null = defaultHost(), directEnabled: boolean): string {
   if (!isDesktopApp(host) || !directEnabled) return rawUrl;
   try {
     const parsed = new URL(rawUrl);
@@ -128,7 +124,7 @@ export function resolveVaultUrl(
 
 export function isBrokerAppOnlyHere(broker: Broker, host: ShellHost | null = defaultHost()): boolean {
   const placement = BROKER_PROFILE[broker].placement;
-  const appAvailable = isDesktopApp(host) && (host === null || bridgeAvailability.get(host) !== false);
+  const appAvailable = isDesktopApp(host) && !(host !== null && hostsWithoutBridge.has(host));
   return (appAvailable ? placement.app : placement.web) === "app_only";
 }
 

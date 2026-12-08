@@ -1,11 +1,10 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use contract::audit::UNRESOLVED_ORDER_WINDOW_MS;
-use contract::gateway::{BrokerAccountRef, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo};
+use contract::gateway::{BrokerAccountRef, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderNo, same_account_digits};
 
 pub fn same_account(left: &BrokerAccountRef, right: &BrokerAccountRef) -> bool {
-    left.broker == right.broker
-        && left.broker_account.as_str().bytes().filter(|&b| b != b'-').eq(right.broker_account.as_str().bytes().filter(|&b| b != b'-'))
+    left.broker == right.broker && same_account_digits(left.broker_account.as_str(), right.broker_account.as_str())
 }
 
 pub const MAX_ORDER_RECORDS: usize = 10_000;
