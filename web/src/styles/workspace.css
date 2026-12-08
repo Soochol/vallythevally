@@ -172,6 +172,10 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-action[aria-pressed=true] { background:var(--accent-soft); color:var(--accent); box-shadow:var(--sel-ring); }
 .window-action.head-more[aria-expanded=true] { background:var(--hover); color:var(--text); }
 .window-action:disabled { opacity:.35; cursor:not-allowed; }
+@media (hover:hover) and (pointer:fine) {
+  .window-frame:not([data-active-window], :hover, :focus-within) .window-head:not(:has([aria-expanded=true])) .window-actions :is(.window-action, .sim-head-btn) { opacity:0; }
+  .window-frame:not([data-active-window], :hover, :focus-within) .window-resize-se::after { opacity:0; }
+}
 .head-tools { display:flex; flex:none; align-items:center; gap:inherit; }
 .head-tools-list { display:flex; align-items:center; gap:var(--size-4); padding:var(--size-4); }
 .window-panel { position:relative; display:flex; flex:1; flex-direction:column; min-width:0; min-height:0; background:transparent; }
@@ -188,7 +192,7 @@ html.dock-dragging[data-dock-cursor="nesw-resize"], html.dock-dragging[data-dock
 .window-resize-sw { bottom:calc(-1 * var(--size-4)); left:calc(-1 * var(--size-4)); cursor:nesw-resize; }
 .window-resize-se { bottom:calc(-1 * var(--size-4)); right:calc(-1 * var(--size-4)); cursor:nwse-resize; }
 .window-resize-ne { top:calc(-1 * var(--size-4)); right:calc(-1 * var(--size-4)); width:var(--size-12); height:var(--size-12); cursor:nesw-resize; }
-.window-resize-nw::after,.window-resize-ne::after,.window-resize-sw::after,.window-resize-se::after { content:""; position:absolute; width:var(--size-8); height:var(--size-8); pointer-events:none; opacity:0; transition:opacity var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease); }
+.window-resize-nw::after,.window-resize-ne::after,.window-resize-sw::after,.window-resize-se::after { content:""; position:absolute; width:var(--size-8); height:var(--size-8); pointer-events:none; opacity:0; transition:border-color var(--dur-fast) var(--ease); }
 .window-resize-nw::after { top:var(--size-3); left:var(--size-3); border-top:var(--size-2) solid var(--accent); border-left:var(--size-2) solid var(--accent); border-top-left-radius:var(--r-s); }
 .window-resize-ne::after { top:var(--size-3); right:var(--size-3); border-top:var(--size-2) solid var(--accent); border-right:var(--size-2) solid var(--accent); border-top-right-radius:var(--r-s); }
 .window-resize-sw::after { bottom:var(--size-3); left:var(--size-3); border-bottom:var(--size-2) solid var(--accent); border-left:var(--size-2) solid var(--accent); border-bottom-left-radius:var(--r-s); }
