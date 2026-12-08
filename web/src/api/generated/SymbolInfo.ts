@@ -10,4 +10,4 @@ export type SymbolInfo = { code: SymbolCode, name: string, kind: SymbolKind, mar
 /**
  * NXT를 고를 수 있는가. 지수는 false.
  */
-nxtEnabled: boolean, };
+nxtEnabled: boolean, tradingHalted?: boolean, };

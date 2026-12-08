@@ -21,8 +21,66 @@ use crate::market::{ConnId, SubId};
 /// 구독 하나에 `bar`는 초당 10회까지다.
 pub const BAR_FLUSH: Duration = Duration::from_millis(100);
 const WS_CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
-const WS_PEER_CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
+pub(crate) const WS_PEER_CLOSE_TIMEOUT: Duration = Duration::from_millis(250);
 pub(crate) const WS_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
+
+#[derive(Clone)]
+pub struct WsSeams {
+    pub(crate) peer_close_timeout: Duration,
+    pub(crate) write_hook: Option<testing::WsWriteHook>,
+}
+
+impl Default for WsSeams {
+    fn default() -> Self {
+        Self { peer_close_timeout: WS_PEER_CLOSE_TIMEOUT, write_hook: None }
+    }
+}
+
+pub mod testing {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use crate::api::ServerMessage;
+    use crate::pause_gate::{Pause, PauseGate};
+    use crate::system_routes::SystemStartup;
+
+    #[derive(Clone)]
+    pub struct WsWriteHook {
+        matches: Arc<dyn Fn(&ServerMessage) -> bool + Send + Sync>,
+        gate: Arc<PauseGate>,
+    }
+
+    impl WsWriteHook {
+        pub(super) async fn after_send(&self, msg: &ServerMessage) {
+            if !self.gate.is_released() && (self.matches)(msg) {
+                self.gate.arrive();
+                self.gate.wait_for_release().await;
+            }
+        }
+    }
+
+    pub fn pause_writes_after(matches: impl Fn(&ServerMessage) -> bool + Send + Sync + 'static) -> (WsWriteHook, Pause) {
+        let (gate, pause) = PauseGate::new();
+        (WsWriteHook { matches: Arc::new(matches), gate }, pause)
+    }
+
+    pub trait WsStartupSeams {
+        fn with_ws_peer_close_timeout(self, timeout: Duration) -> Self;
+        fn with_ws_write_hook(self, hook: WsWriteHook) -> Self;
+    }
+
+    impl WsStartupSeams for SystemStartup {
+        fn with_ws_peer_close_timeout(mut self, timeout: Duration) -> Self {
+            self.ws_seams.peer_close_timeout = timeout;
+            self
+        }
+
+        fn with_ws_write_hook(mut self, hook: WsWriteHook) -> Self {
+            self.ws_seams.write_hook = Some(hook);
+            self
+        }
+    }
+}
 
 enum LoopExit {
     DrainPeer,
@@ -45,7 +103,7 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
     let outbox = Outbox::new();
     let conn = hub.connect(outbox.clone());
     let (sink, mut incoming) = socket.split();
-    let mut writer = tokio::spawn(write(sink, outbox.clone()));
+    let mut writer = tokio::spawn(write(sink, outbox.clone(), st.ws_write_hook()));
     let mut link_changes = st.link.subscribe();
     let mut account_changes = st.system.account().subscribe();
     let mut setup_changes = st.system.account().subscribe_setup_changes();
@@ -131,7 +189,7 @@ async fn serve(mut socket: WebSocket, st: Arc<AppState>, hub: HubHandle, _guard:
             if tokio::time::timeout(WS_CLOSE_TIMEOUT, &mut writer).await.is_err() {
                 writer.abort();
             } else {
-                let _ = tokio::time::timeout(WS_PEER_CLOSE_TIMEOUT, drain_incoming(&mut incoming)).await;
+                let _ = tokio::time::timeout(st.ws_peer_close_timeout(), drain_incoming(&mut incoming)).await;
             }
         }
         LoopExit::CloseWriterOnly => {
@@ -176,7 +234,7 @@ async fn send_account(st: &AppState, hub: &HubHandle, conn: ConnId) {
     }
 }
 
-async fn write(mut sink: SplitSink<WebSocket, Message>, outbox: Arc<Outbox>) {
+async fn write(mut sink: SplitSink<WebSocket, Message>, outbox: Arc<Outbox>, write_hook: Option<testing::WsWriteHook>) {
     let mut tick = tokio::time::interval(BAR_FLUSH);
     loop {
         let with_bars = tokio::select! {
@@ -188,6 +246,9 @@ async fn write(mut sink: SplitSink<WebSocket, Message>, outbox: Arc<Outbox>) {
             let text = serde_json::to_string(m).expect("ServerMessage는 언제나 직렬화된다");
             if sink.send(Message::Text(text.into())).await.is_err() {
                 return;
+            }
+            if let Some(hook) = &write_hook {
+                hook.after_send(m).await;
             }
         }
         if batch.closed {

@@ -6,7 +6,7 @@
 
 meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라도 없으면 금고 창도, 키 주인 요청도, 토큰 발급도 없고 조립은 허브·REST 대체 경로 그대로다. 로그인 상태(`signed_in`)일 때만 엔진 포트를 열고, 로그아웃하면 닫는다.
 
-배포 HTML의 meta는 `deploy/multiuser-install`이 넣는다. `TIKK_DIRECT`(기본 `on`, `on`|`off`)가 `on`이면 `tikk-direct` meta를 더하고, `off`면 넣지 않는다. 주입 뒤 검사가 meta의 있고 없음이 값과 맞는지 확인하고 틀리면 배포를 멈춘다.
+배포 HTML의 meta는 `deploy/multiuser-install`이 넣는다. `tikk-direct` meta는 늘 더하며 `TIKK_DIRECT`는 `on`(기본)만 받고 `off`를 비롯한 다른 값이면 게시 전에 멈춘다. 주입 뒤 검사가 meta가 들어갔는지 확인하고 없으면 배포를 멈춘다.
 
 | `tikk-direct` | `tikk-vault` | `tikk-gw` | 런타임(`runtimeKindOf`) | 주문·조회 길 |
 | --- | --- | --- | --- | --- |
@@ -72,11 +72,13 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 | 계좌 | 조회·주문 길 |
 | --- | --- |
 | `placement.web=direct`(키움) | 엔진이 `ready`면 금고 엔진(`EngineCaller`가 엔진 포트의 `query`·`order` 요청으로 바꾼다). 아니면 `not_connected` |
-| `placement.web=app_only`(한투) | 막힘(`unsupported`). 호가는 보이고 주문 단추는 잠기며 띠에 "이 계좌는 데스크톱 앱에서 주문할 수 있습니다"가 뜬다 |
+| `placement.web=app_only`(한투) — 브라우저 | 막힘(`unsupported`). 호가는 보이고 주문 단추는 잠기며 띠에 "이 계좌는 데스크톱 앱에서 주문할 수 있습니다"가 뜬다 |
+| `placement.web=app_only`(한투) — 데스크톱 앱(한투 다리 준비) | 금고 엔진이 껍데기 한투 다리를 지나 직결한다(`place: "app"`, `origin: "app"`). 잠금 띠·웹 안내창 없이 조회·주문이 열리고, 다리가 없으면 `unsupported`로 남는다 |
 | `lease`·`bars`·`detach` | `unsupported` |
 
+- 실행 환경별 주문 가능 판정은 `web/src/shell/index.ts`의 `isBrokerAppOnlyHere`·`isBrokerDirectHere` 한 곳으로 모은다(브라우저는 `placement.web`, 데스크톱 앱은 `placement.app` 기준).
 - `web/src/gateway/transport.ts`의 `DirectCaller`가 `GatewayCaller` 자리를 대신한다. 주문 로직(`GatewayOrders`)은 그대로 쓰고, 멱등 키는 `commandId`다.
-- 계좌 목록은 기다리지 않고 바로 답한다. 엔진 행(`key_account`로 계좌를 배운 키움 키) 뒤에 앱 전용 행(금고 키 목록의 한투 계좌, `appOnlyRows`)을 이어 붙인다. 앱 전용 행은 포트폴리오 표시용이고 주문 스위치 대상이 아니다. 키 설정의 [주문 켜기](`GatewayOrderSwitch`)는 `webOrderLocked` 계좌를 제외한 계좌만 목록과 확인 입력에 쓰고, 앱 전용 계좌뿐이면 주문 켜기 칸을 만들지 않는다.
+- 계좌 목록은 기다리지 않고 바로 답한다. 엔진 행(직결 가능한 키: 키움은 `key_account`로 배우고, 앱의 한투 등 저장 계좌번호가 있는 키는 워커가 `key_account`로 즉시 전파) 뒤에 앱 전용 행(`appOnlyRows`)을 이어 붙인다. 브라우저에서 앱 전용 행은 포트폴리오 표시용이고 주문 스위치 대상이 아니다. 키 설정의 [주문 켜기](`GatewayOrderSwitch`)는 `webOrderLocked` 계좌를 제외한 계좌만 목록과 확인 입력에 쓰고, 잠긴 계좌뿐이면 주문 켜기 칸을 만들지 않는다. 데스크톱 앱에서는 한투 키만 있어도 `hasDirectAccount`가 참이 되어 `KeyGate`가 열리고 `SunsetNotice`는 뜨지 않는다.
 - 키 보유 스토어(`stores/keyPresence.ts`)의 키 `account`는 쓸 수 있는 키에서만 나온다. 키가 쓰지 않음·다른 곳 사용(`elsewhere`·`taken_over`, 보기 `in_use_elsewhere`)이면 배운 계좌를 키 목록에서 가리고, 다시 쓸 수 있게 되면 새 사건 없이 돌려놓는다. 토큰 거절·끊김(`token_rejected`·`token_lost`)은 가리지 않아 계좌 모아보기가 흐린 마지막 값과 "다시 연결 필요"를 보인다. 가려진 동안은 계좌 서명이 바뀌어 주문 계좌 목록을 다시 읽고 키 연결 게이트가 닫혀 주문창의 조회 폴링이 멈춘다. 토큰 거절·끊김으로 막힌 키만 가진 계좌는 목록에 남지만 주문 접근이 "연결되지 않아 주문할 수 없습니다"로 닫혀 주문창의 조회 폴링이 멈춘다.
 - 주문 스위치(`order_switch`)는 엔진에만 보낸다. 엔진이 준비되지 않았으면 `not_connected`다.
 - 기간 체결(`fills_range`)은 오늘만 준다. 범위가 오늘을 포함하면 당일 체결을 하루치로 감싸고, 아니면 `unsupported`다. 일지는 `unsupported`를 오류로 보이지 않고 "이 계좌의 체결 내역은 오늘 것만 볼 수 있습니다"와 [오늘로 돌아가기] 단추로 보인다(`TodayOnlyNotice`).
@@ -104,7 +106,7 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 - 계좌 목록: `GatewayOrders.status()`(직결이 켜져 있으면 엔진 행 뒤에 앱 전용 행, 꺼져 있으면 게이트웨이 행)를 그대로 쓴다. 새 길을 만들지 않는다. 키 보유 스토어의 계좌 서명이 바뀌거나 게이트웨이 링크가 열림으로 바뀌면(`usePortfolioAccounts`) 목록만 다시 읽고 새 계좌만 받는다.
 - 값 받기(`accounts.ts`): 처음 열 때 계좌마다 `balance`(보유·총평가·손익)를 병렬로 받고, 성공하면 보유 첫 종목(없으면 임시 종목)으로 `orderable`을 한 번 불러 예수금을 채운다. 실패한 계좌는 마지막 값을 남기고 `failed`이며 2초·5초·15초 간격으로 세 번까지만 다시 받는다(사건이 오면 처음부터 다시 센다). 성공한 뒤에는 폴링이 없다. 계좌 사건(엔진 길은 `EngineCaller.watch`, 게이트웨이 길은 `client.watch`)이 온 계좌만 250ms로 묶어 다시 받는다. 창을 닫으면 구독과 대기 타이머가 모두 사라진다.
-- 앱 전용(`placement.web=app_only`, meta `tikk-direct` 켜짐) 계좌는 목록에 넣되 `DirectCaller`가 어느 통로로도 보내지 않아(`unsupported`) 값이 없으면 "이 계좌는 데스크톱 앱에서 볼 수 있습니다" 한 줄만 보인다. 오류·연결 배지는 없다. 직결이 꺼져 있으면 이 처리가 없고 게이트웨이로 읽는다.
+- 브라우저에서 앱 전용(`isBrokerAppOnlyHere` 참, meta `tikk-direct` 켜짐) 계좌는 목록에 넣되 `DirectCaller`가 어느 통로로도 보내지 않아(`unsupported`) 값이 없으면 "이 계좌는 데스크톱 앱에서 볼 수 있습니다" 한 줄만 보인다. 오류·연결 배지는 없다. 데스크톱 앱에서는 한투 다리를 통해 직결 계좌처럼 잔고·예수금·보유 종목을 읽고 호가주문창으로 바로 열 수 있다. 직결이 꺼져 있으면 이 처리가 없고 게이트웨이로 읽는다.
 - 연결 배지(`connection.ts`): 엔진 길은 키 보유 스토어의 `view`·`pool`, 게이트웨이 길은 `GatewayClient.watchLink`와 세션 사건에서 나온다. 문구는 연결됨 / 다시 연결 중 / 다시 연결 필요 / 다른 곳에서 쓰는 중 / 이 PC에서는 직접 연결할 수 없습니다 / 연결 끊김 · mm:ss 전 값이다. 연결되지 않았거나 마지막 받기가 실패한 계좌의 값은 흐리게 남는다. 자료 나이는 계좌 줄마다 "{n}초 전"이고 1초 타이머 하나를 나이 글자만 구독한다.
 - 종목 합계(`fold.ts`): 같은 종목을 여러 계좌가 가지면 수량 합, 수량 가중 평균단가로 접는다. 현재가는 공용 시세(`quoteBook`, 보이는 종목만 `lease`)가 있으면 그 값, 없으면 보유 응답의 값이다. 행은 종목 코드로 `memo`하고 시세 갱신은 그 행만 다시 그린다. 정렬은 받은 값 기준 평가 큰 순이라 시세로 순서가 흔들리지 않는다.
 - 종목 줄을 누르면 가진 계좌가 하나일 때 바로, 둘 이상이면 계좌를 고른 뒤 호가주문창을 그 종목·계좌로 연다(`openOrder.ts`: 주문 설정의 계좌를 바꾸고 열린 호가주문창에 종목을 보낸다). 앱 전용 계좌는 목록에 보이되 고를 수 없다.
@@ -139,6 +141,8 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 `web/e2e/direct-feed.spec.ts`가 합성 키움과 합성 허브로 다음을 확인한다. 키 주인 성공 시 직결, 409면 허브, 자리 부족 종목의 허브 이동, 토큰 발급 거절 시 허브 이동과 마지막 값 유지, 직결 체결로 만든 1분봉, meta가 없을 때의 불변. 상위 100종목 칩이 직결에서 사라지는 것도 첫 시나리오에서 본다.
 
 `web/e2e/direct-full.spec.ts`는 `tikk-gw`가 있을 때와 없을 때 두 회차로 같은 여덟 장면을 돈다. 키 주인과 직결 호가, 직결 체결로 자라는 1분봉, 주문 왕복(의도 감사 → 주문 → 결과 감사, 정정, 취소)과 게이트웨이 주문 0건, 결과 모름의 자동 확정, 계좌 모아보기의 한투 줄, IP 거절 카드와 다시 연결, 두 번째 탭의 토큰 1건, 화면 전체의 금지 낱말을 본다. 문구 낱말은 `web/src/features/direct-feed/directCopy.test.ts`가 한곳에서 검사한다. 일지의 오늘만 안내는 이 e2e에서 닿을 수 없어 `JournalPage.dom.test.tsx`가 맡는다.
+
+`web/e2e/desktop-login.spec.ts`는 데스크톱 앱 로그인 넘겨주기(`begin_login` → `/v1/app-login/finish`)를, `web/e2e/desktop-kis.spec.ts`는 앱 안에서 한투 키만으로 호가주문창·계좌 모아보기를 열고 합성 한투 다리를 통해 조회·주문이 `place: "app"`·`origin: "app"`으로 왕복함을 확인한다.
 
 ## 측정
 
@@ -193,15 +197,15 @@ meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라
 
 ## 켠 첫날 점검표
 
-G2·G3(직결 켜기와 게이트웨이 비우기) 첫날에 서버 PC에서 차례로 확인한다. 명령은 [`broker-gw.md`](broker-gw.md)를 따른다.
+직결 배포 첫날에 서버 PC와 브라우저에서 차례로 확인한다. 게이트웨이 셀(`broker-gw`)은 [ADR 0085](adr/0085-gateway-cells-are-retired-and-orders-run-only-on-user-pcs.md)로 퇴역·삭제됐다.
 
-1. 배포 HTML에 `tikk-direct` meta가 있다(`TIKK_DIRECT=on`으로 `deploy/multiuser-install`을 돌린다).
-2. `TIKK_GW_KIWOOM=drain`, `TIKK_GW_KIS=drain`으로 게이트웨이를 새 연결 없이 비우는 방식으로 둔다.
+1. 배포 HTML에 `tikk-direct` meta가 있고 `tikk-gw` meta가 없다(`deploy/multiuser-install`은 `TIKK_DIRECT=on`만 허용하며 `tikk-gw` meta를 거절한다).
+2. `/etc/tikk/api.env`에 `TIKK_API_GATEWAY=off`가 설정돼 있고 `TIKK_API_GATEWAY_INTERNAL_URL`이 없으며, 기존 `tikk-gw@*.service`가 중지·비활성화돼 있다.
 3. 운영 계좌로 주문 한 건을 왕복한다. 의도 감사와 결과 감사 기록이 모두 남았는지 본다.
 4. 두 탭을 열어 한 탭에서 주문을 낸 직후 그 탭을 닫고, 남은 탭과 감사 기록에 의도·결과가 빠짐없이 남는지 확인한다.
 5. 개발자 도구 네트워크 탭에서 키 등록·시세·조회·주문 전 과정에 게이트웨이 호스트 요청이 0건인지 확인한다.
 6. 결과 모름 주문이 0건인지 본다(`GET /v1/orders/unresolved`).
-7. 한투 계좌는 잠금 띠가 보이고, G3 첫 방문 안내가 한 번 뜨는지 본다(retire-2의 `features/sunset/**`).
-8. 되돌리기: `TIKK_DIRECT=off`로 다시 배포하고 `TIKK_GW_KIWOOM=on`, `TIKK_GW_KIS=on`으로 게이트웨이를 켠다.
+7. 한투 계좌는 잠금 띠가 보이고, 첫 방문 안내가 기기마다 한 번 뜨는지 본다(retire-2의 `features/sunset/**`).
+8. 되돌리기: 설정 기반 게이트웨이 되돌리기는 폐지됐다. 되돌리려면 관련 변경을 `git revert`하는 PR을 chute로 머지·배포한다([직결 통합 배포 절차서](direct-rollout.md) 7절).
 
 통합 배포의 전체 순서와 시간 제약은 [직결 통합 배포 절차서](direct-rollout.md)가 맡는다.

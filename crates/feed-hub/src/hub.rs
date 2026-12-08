@@ -9,6 +9,7 @@ use contract::ticket::AccountId;
 
 use crate::outbox::{Outbound, Outbox};
 use crate::quota::{AccountQuota, DEFAULT_ACCOUNT_SYMBOLS, counts_toward_quota};
+use crate::stats::HubStats;
 use crate::stream::{Delivery, Stream};
 
 pub const MAX_EPOCH: u64 = (1 << 53) - 1;
@@ -79,6 +80,7 @@ pub struct Hub {
     streams_made: u64,
     quota: AccountQuota,
     collected: Option<Arc<HashSet<SymbolCode>>>,
+    stats: Arc<HubStats>,
 }
 
 fn text(message: &FeedServerMessage) -> Outbound {
@@ -98,7 +100,12 @@ impl Hub {
             streams_made: 0,
             quota: AccountQuota::new(config.account_symbols),
             collected: None,
+            stats: Arc::new(HubStats::new(config.whales_enabled)),
         }
+    }
+
+    pub fn stats(&self) -> Arc<HubStats> {
+        self.stats.clone()
     }
 
     pub fn connections(&self) -> usize {
@@ -107,6 +114,7 @@ impl Hub {
 
     pub fn connect(&mut self, id: ConnId, account: AccountId, outbox: Outbox) {
         self.conns.insert(id, Conn { account, outbox, cursors: HashMap::new(), lagging: 0 });
+        self.stats.set_connections(self.conns.len());
     }
 
     pub fn account_symbols(&self, account: AccountId) -> usize {
@@ -128,11 +136,13 @@ impl Hub {
                 self.demand_changed = true;
             }
         }
+        self.stats.set_collected_symbols(collected.len());
         self.collected = Some(collected);
     }
 
     pub fn disconnect(&mut self, id: ConnId) {
         let Some(conn) = self.conns.remove(&id) else { return };
+        self.stats.set_connections(self.conns.len());
         for key in conn.cursors.keys() {
             if let Some(stream) = self.streams.get_mut(key) {
                 stream.unwatch();
@@ -231,6 +241,7 @@ impl Hub {
                 } else {
                     self.sources.remove(&key);
                 }
+                self.stats.set_interrupted_streams(self.sources.values().filter(|state| **state == SourceState::Interrupted).count());
                 let message = text(&FeedServerMessage::Source { symbol_id: key.symbol, channel: key.channel, venue: key.venue, state });
                 for conn in self.conns.values().filter(|conn| conn.cursors.contains_key(&key)) {
                     conn.outbox.push(message.clone());
@@ -246,6 +257,7 @@ impl Hub {
             stream.seal(*key, config.ring_frames, config.recent_prints);
         }
         let mut slow = Vec::new();
+        let (mut sent, mut dropped) = (0u64, 0u64);
         for (id, conn) in &mut self.conns {
             if conn.outbox.bytes() >= config.outbox_bytes {
                 conn.lagging += 1;
@@ -261,16 +273,25 @@ impl Hub {
                 let seq = stream.seq();
                 let frames = match (*cursor, stream.delivery()) {
                     (Some(at), _) if at == seq => continue,
-                    (Some(at), Delivery::Ring) => stream.after(at).unwrap_or_else(|| stream.snapshot(*key)),
-                    (Some(_), Delivery::Latest) => stream.latest().into_iter().collect(),
+                    (Some(at), Delivery::Ring) => stream.after(at).unwrap_or_else(|| {
+                        dropped += seq.0 - at.0;
+                        stream.snapshot(*key)
+                    }),
+                    (Some(at), Delivery::Latest) => {
+                        dropped += seq.0 - at.0 - 1;
+                        stream.latest().into_iter().collect()
+                    }
                     (None, _) => stream.snapshot(*key),
                 };
+                sent += frames.len() as u64;
                 for frame in frames {
                     conn.outbox.push(Outbound::Binary(frame));
                 }
                 *cursor = Some(seq);
             }
         }
+        self.stats.count_batch(sent);
+        self.stats.count_dropped(dropped);
         for id in &slow {
             self.disconnect(*id);
         }

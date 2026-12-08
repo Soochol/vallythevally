@@ -125,11 +125,12 @@ impl PgStore {
 
     pub async fn ai_usage(&self, key: AiQuotaKey, now_ms: i64) -> Result<AiUsage, sqlx::Error> {
         let day = day_of(now_ms);
-        let mut connection = self.pool.acquire().await?;
-        let month = month_spent(&mut connection, &key, day).await?;
+        let mut snapshot = self.read_snapshot().await?;
+        let month = month_spent(&mut snapshot, &key, day).await?;
         let sql = format!("SELECT calls::bigint AS calls, {TOKENS}::bigint AS tokens, cost_micros FROM ai_usage_days WHERE quota_key = $1 AND day = ({EPOCH} + $2::int)");
-        let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key.as_bytes().as_slice()).bind(day_number(day)).fetch_optional(&mut *connection).await?;
-        let limits = limit_override(&mut connection, &key).await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(key.as_bytes().as_slice()).bind(day_number(day)).fetch_optional(&mut *snapshot).await?;
+        let limits = limit_override(&mut snapshot, &key).await?;
+        snapshot.commit().await?;
         let today = row.map_or_else(AiSpent::default, |row| AiSpent { calls: row.get("calls"), tokens: row.get("tokens"), cost_micros: row.get("cost_micros") });
         Ok(AiUsage { day: today, month, limits })
     }
@@ -214,6 +215,18 @@ impl PgStore {
             .fetch_optional(&self.pool)
             .await?;
         Ok(row.map_or_else(AiBudget::default, |row| AiBudget { cost_micros: row.get("cost_micros"), held_micros: row.get("held_micros"), calls: row.get("calls"), alerted: row.get("alerted") }))
+    }
+
+    pub async fn ai_budget_month(&self, now_ms: i64) -> Result<contract::ops::OpsAssistUsage, sqlx::Error> {
+        let day = day_of(now_ms);
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "SELECT COALESCE(SUM(calls), 0)::bigint AS calls, COALESCE(SUM(cost_micros), 0)::bigint AS cost_micros, COALESCE(SUM(held_micros), 0)::bigint AS held_micros FROM ai_budget_days WHERE day BETWEEN {EPOCH} + $1::int AND {EPOCH} + $2::int"
+        )))
+        .bind(day_number(day.first_of_month()))
+        .bind(day_number(day))
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(contract::ops::OpsAssistUsage { calls: row.get("calls"), cost_micros: row.get("cost_micros"), held_micros: row.get("held_micros") })
     }
 
     pub async fn ai_claim_budget_alert(&self, now_ms: i64, alert_percent: i64, budget_micros: i64) -> Result<bool, sqlx::Error> {

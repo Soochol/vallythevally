@@ -1,28 +1,49 @@
 use broker_core::capability::reject_unsupported;
 use broker_core::ledger::{OrderState, Unresolved};
-use broker_core::limit::Priority;
+use broker_core::limit::{KIS_WINDOW, Priority};
 use broker_core::reconcile::should_hold_unknown;
-use broker_core::seats::{BlockReason, KeyId, PoolStatus};
+use broker_core::seats::KeyId;
 use contract::Broker;
 use contract::gateway::{AccountUpdate, GatewayError, GatewayErrorCode, GatewayOutcome, GatewayReply, IdempotencyKey, OrderCommand, OrderPrice};
 use contract::secret::SecretText;
+use kis_core::account::{KisOrderAck, kis_account_parts};
+use kis_core::api_id::KisTradingApiId;
+use kis_core::auth::rest_headers;
+use kis_core::classify::kis_code;
+use kis_core::error::{Category as KisCategory, judge_market as kis_judge_market};
+use kis_core::order::place_request as kis_place_request;
 use kiwoom_core::account::{KIWOOM_OPEN_ORDERS_BODY, KiwoomOrderAck};
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
-use kiwoom_core::error::{Category, CodeKey, judge};
+use kiwoom_core::error::{Category, judge};
 use kiwoom_core::order::place_request;
 
-use crate::call::{FailStage, HttpCall, HttpResult, Output};
+use crate::call::{FailStage, HttpCall, HttpHeader, HttpResult, Output};
 use crate::event::EngineEvent;
 
+use super::lifecycle::Rejection;
 use super::reads::{Purpose, Read};
 use super::view::{as_duplicate, failed, unknown_outcome};
 use super::{Engine, MAX_UNSENT_MEMORY, ORDER_RATE_LIMIT_RESENDS, Pending};
 
+pub(super) enum OutboundApi {
+    Kiwoom(TradingApiId),
+    Kis(KisTradingApiId),
+}
+
+impl OutboundApi {
+    fn window_key(&self) -> &'static str {
+        match self {
+            OutboundApi::Kiwoom(api) => api.as_str(),
+            OutboundApi::Kis(_) => KIS_WINDOW,
+        }
+    }
+}
+
 pub(super) struct Outbound {
     pub(super) idempotency: IdempotencyKey,
     pub(super) key: KeyId,
-    pub(super) api: TradingApiId,
+    pub(super) api: OutboundApi,
     pub(super) body: String,
     pub(super) sent_at_ms: i64,
     pub(super) resends: u8,
@@ -31,7 +52,7 @@ pub(super) struct Outbound {
 }
 
 enum Plan {
-    Direct(TradingApiId, String),
+    Direct(OutboundApi, String),
     Lookup,
 }
 
@@ -39,17 +60,30 @@ impl Engine {
     pub(super) fn place_order(&mut self, now_ms: i64, key: IdempotencyKey, command: OrderCommand, out: &mut Vec<Output>) {
         let refuse = |out: &mut Vec<Output>, code| out.push(Output::Event(EngineEvent::OrderResult { key: key.clone(), outcome: failed(code) }));
         let target = command.target().clone();
-        if target.broker != Broker::Kiwoom {
+        if !self.states.supports(target.broker) {
             return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out);
         }
         if let Err(code) = reject_unsupported(&target.broker.profile().trading, &command) {
             return self.refuse_unsent(&key, failed(code), out);
         }
+        let kis_parts = match target.broker {
+            Broker::Kiwoom => None,
+            Broker::Kis => match kis_account_parts(&target.broker_account) {
+                Ok(parts) => Some(parts),
+                Err(_) => return self.refuse_unsent(&key, failed(GatewayErrorCode::UnknownBrokerAccount), out),
+            },
+        };
         let plan = match &command {
-            OrderCommand::Place { symbol, side, venue, price, quantity, .. } => {
-                let (api, body) = place_request(symbol, *side, *venue, *price, *quantity);
-                Plan::Direct(api, body.to_string())
-            }
+            OrderCommand::Place { symbol, side, venue, price, quantity, .. } => match target.broker {
+                Broker::Kiwoom => {
+                    let (api, body) = place_request(symbol, *side, *venue, *price, *quantity);
+                    Plan::Direct(OutboundApi::Kiwoom(api), body.to_string())
+                }
+                Broker::Kis => {
+                    let (api, body) = kis_place_request(kis_parts.as_ref().expect("한투 계좌"), symbol, *side, *venue, *price, *quantity);
+                    Plan::Direct(OutboundApi::Kis(api), body.to_string())
+                }
+            },
             OrderCommand::Amend { price: OrderPrice::Limit { .. }, .. } | OrderCommand::Cancel { .. } => Plan::Lookup,
             OrderCommand::Amend { .. } => return self.refuse_unsent(&key, failed(GatewayErrorCode::Unsupported), out),
         };
@@ -82,31 +116,48 @@ impl Engine {
         if quantity == Some(0) {
             return self.refuse_unsent(&key, failed(GatewayErrorCode::BusinessRejected), out);
         }
-        if self.pool.status() != PoolStatus::Running {
+        if self.states.awaits_ip_registration(target.broker) {
             return self.refuse_unsent(&key, GatewayOutcome::Err { error: GatewayError { code: GatewayErrorCode::AuthBlocked, retry_at_ms: None, manual_action_required: true } }, out);
         }
         let Some(owner) = self.owner_for(&target) else {
-            let known = self.keys.values().any(|entry| entry.key.account_no.as_ref() == Some(&target.broker_account));
-            return self.refuse_unsent(&key, failed(if known { GatewayErrorCode::NotConnected } else { GatewayErrorCode::UnknownBrokerAccount }), out);
+            return self.refuse_unsent(&key, failed(if self.account_known(&target) { GatewayErrorCode::NotConnected } else { GatewayErrorCode::UnknownBrokerAccount }), out);
         };
         self.unsent.retain(|held| *held != key);
         self.book.begin(key.clone(), command.clone(), ());
         match plan {
             Plan::Direct(api, body) => self.send_order(now_ms, Outbound { idempotency: key, key: owner, api, body, sent_at_ms: now_ms, resends: 0, place: true, revoked: false }, out),
-            Plan::Lookup => self.send_read(now_ms, Read::new(owner, TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned(), Purpose::Origin { idempotency: key, command }), out),
+            Plan::Lookup => {
+                let read = match target.broker {
+                    Broker::Kiwoom => Read::kiwoom(owner, TradingApiId::Ka10075, KIWOOM_OPEN_ORDERS_BODY.to_owned(), Purpose::Origin { idempotency: key, command }),
+                    Broker::Kis => Read::kis_open_orders(owner, kis_parts.expect("한투 계좌"), Purpose::Origin { idempotency: key, command }),
+                };
+                self.send_read(now_ms, read, out);
+            }
         }
     }
 
     pub(super) fn send_order(&mut self, now_ms: i64, sent: Outbound, out: &mut Vec<Output>) {
-        let Some(token) = self.authed_token(sent.key).filter(|_| !sent.revoked) else {
+        let Some((app_key, app_secret, token)) = self.authed_credentials(sent.key).filter(|_| !sent.revoked) else {
             return self.unsent(sent.idempotency, GatewayErrorCode::NotConnected, out);
         };
-        if let Err(at_ms) = self.windows.try_send(sent.api.as_str(), Priority::Order, now_ms) {
+        let limit_result = self.keys.get_mut(&sent.key).map(|entry| entry.windows.try_send(sent.api.window_key(), Priority::Order, now_ms));
+        if let Some(Err(at_ms)) = limit_result {
             self.queued.push((at_ms, sent));
             return;
         }
         let call_id = self.fresh_id();
-        out.push(Output::Http(HttpCall { id: call_id, path: sent.api.path().to_owned(), api_id: sent.api.as_str().to_owned(), token: Some(token), body: SecretText::new(sent.body.clone()), continue_key: None, order_key: sent.place.then(|| sent.idempotency.clone()) }));
+        let order_key = sent.place.then(|| sent.idempotency.clone());
+        let call = match sent.api {
+            OutboundApi::Kiwoom(api) => HttpCall::kiwoom(call_id, api.path().to_owned(), api.as_str().to_owned(), Some(token), SecretText::new(sent.body.clone()), None, order_key),
+            OutboundApi::Kis(api) => {
+                let headers = rest_headers(app_key.expose(), app_secret.expose(), token.expose(), api.tr_id(), false)
+                    .into_iter()
+                    .map(|(name, value)| HttpHeader::new(name, value))
+                    .collect();
+                HttpCall::kis_post(call_id, api.path().to_owned(), api.tr_id().to_owned(), Some(token), headers, SecretText::new(sent.body.clone()), order_key)
+            }
+        };
+        out.push(Output::Http(call));
         self.pending.insert(call_id, Pending::Order(sent));
     }
 
@@ -116,45 +167,63 @@ impl Engine {
             HttpResult::Failed { .. } => return self.unknown(now_ms, sent, out),
             HttpResult::Answered { status, body, .. } => (status, body),
         };
-        match judge(sent.api, status, &body) {
-            Ok(_) => match serde_json::from_str::<KiwoomOrderAck>(&body).ok().and_then(|ack| ack.order_no().ok()) {
-                Some(order_no) => self.settle(&sent.idempotency, GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no, duplicate: false } }, out),
-                None => self.unknown(now_ms, sent, out),
-            },
-            Err(failure) => match failure.category() {
-                Category::RateLimit if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
-                    self.windows.rate_limited(sent.api.as_str(), now_ms);
-                    if let Some(allowance) = failure.rate_allowance() {
-                        self.windows.set_limit(sent.api.as_str(), allowance);
-                    }
-                    sent.resends += 1;
-                    self.send_order(now_ms, sent, out);
-                }
-                Category::UpstreamDown | Category::Transient | Category::Protocol => self.unknown(now_ms, sent, out),
-                Category::AuthBlocked => {
-                    if !sent.revoked {
-                        if failure.detail() == Some(CodeKey::Rest(8050)) {
-                            self.reject_ip(now_ms, sent.key, out);
-                        } else {
-                            self.block(now_ms, sent.key, BlockReason::TokenRejected, out);
+        match sent.api {
+            OutboundApi::Kiwoom(api) => match judge(api, status, &body) {
+                Ok(_) => match serde_json::from_str::<KiwoomOrderAck>(&body).ok().and_then(|ack| ack.order_no().ok()) {
+                    Some(order_no) => self.settle(&sent.idempotency, GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no, duplicate: false } }, out),
+                    None => self.unknown(now_ms, sent, out),
+                },
+                Err(failure) => match failure.category() {
+                    Category::RateLimit if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
+                        if let Some(entry) = self.keys.get_mut(&sent.key) {
+                            entry.windows.rate_limited(api.as_str(), now_ms);
+                            if let Some(allowance) = failure.rate_allowance() {
+                                entry.windows.set_limit(api.as_str(), allowance);
+                            }
                         }
+                        sent.resends += 1;
+                        self.send_order(now_ms, sent, out);
                     }
-                    self.settle(&sent.idempotency, failed(GatewayErrorCode::AuthBlocked), out);
-                }
-                Category::TokenInvalid => {
-                    if !sent.revoked {
-                        self.block(now_ms, sent.key, BlockReason::TokenLost, out);
+                    Category::UpstreamDown | Category::Transient | Category::Protocol => self.unknown(now_ms, sent, out),
+                    category => match Rejection::kiwoom_call(&failure) {
+                        Some(rejection) => self.order_rejected(now_ms, sent, rejection, out),
+                        None => {
+                            if let Some(text) = failure.neutral_text() {
+                                out.push(Output::Event(EngineEvent::OrderRefusal { key: sent.idempotency.clone(), text: text.to_owned() }));
+                            }
+                            self.settle(&sent.idempotency, failed(kiwoom_code(category)), out)
+                        }
+                    },
+                },
+            },
+            OutboundApi::Kis(_) => match kis_judge_market(status, &body) {
+                None => match serde_json::from_str::<KisOrderAck>(&body).ok().and_then(|ack| ack.order_no().ok()) {
+                    Some(order_no) => self.settle(&sent.idempotency, GatewayOutcome::Ok { reply: GatewayReply::OrderAccepted { order_no, duplicate: false } }, out),
+                    None => self.unknown(now_ms, sent, out),
+                },
+                Some(failure) => match failure.category() {
+                    KisCategory::RateLimited if sent.resends < ORDER_RATE_LIMIT_RESENDS => {
+                        if let Some(entry) = self.keys.get_mut(&sent.key) {
+                            entry.windows.rate_limited(KIS_WINDOW, now_ms);
+                        }
+                        sent.resends += 1;
+                        self.send_order(now_ms, sent, out);
                     }
-                    self.settle(&sent.idempotency, failed(GatewayErrorCode::TokenInvalid), out);
-                }
-                category => {
-                    if let Some(text) = failure.neutral_text() {
-                        out.push(Output::Event(EngineEvent::OrderRefusal { key: sent.idempotency.clone(), text: text.to_owned() }));
-                    }
-                    self.settle(&sent.idempotency, failed(kiwoom_code(category)), out)
-                }
+                    KisCategory::Unknown => self.unknown(now_ms, sent, out),
+                    category => match Rejection::kis_call(category) {
+                        Some(rejection) => self.order_rejected(now_ms, sent, rejection, out),
+                        None => self.settle(&sent.idempotency, failed(kis_code(category)), out),
+                    },
+                },
             },
         }
+    }
+
+    fn order_rejected(&mut self, now_ms: i64, sent: Outbound, rejection: Rejection, out: &mut Vec<Output>) {
+        if !sent.revoked {
+            self.reject(now_ms, sent.key, rejection, out);
+        }
+        self.settle(&sent.idempotency, failed(rejection.error_code()), out);
     }
 
     pub(super) fn settle(&mut self, key: &IdempotencyKey, outcome: GatewayOutcome, out: &mut Vec<Output>) {

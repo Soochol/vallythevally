@@ -11,12 +11,14 @@ use crate::device::DeviceKeyFingerprint;
 use crate::envelope::BrokerKeyFingerprint;
 use crate::gateway::{GatewayErrorCode, IdempotencyKey, OrderCommand, OrderNo};
 use crate::key_owner::{KeyOwnerChange, KeyOwnerPlace};
+use crate::ops::OpsSurface;
 use crate::session::LoginProvider;
 use crate::ticket::{AccountId, Audience};
 use crate::wire::base64url_bytes;
 
 pub const MAX_AUDIT_PAGE: usize = 500;
 pub const TICKET_REFUSAL_AUDIT_WINDOW_MS: i64 = 10 * 60 * 1000;
+#[cfg(feature = "sign")]
 const AUDIT_HASH_CONTEXT: &[u8] = b"tikk-audit-v1\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -281,6 +283,7 @@ pub enum AuditEvent {
         changed: u16,
     },
     KeyOwner { broker: Broker, key_fingerprint_prefix: String, place: KeyOwnerPlace, change: KeyOwnerChange },
+    OpsViewed { surface: OpsSurface },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

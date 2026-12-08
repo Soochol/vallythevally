@@ -1,5 +1,6 @@
 pub mod admission;
 mod app;
+mod app_login;
 pub mod connector;
 pub mod accumulate;
 pub mod clock;
@@ -12,7 +13,9 @@ mod gateway_drain;
 mod idp;
 mod internal_orders;
 mod key_owner;
+pub mod ops;
 mod orders_user;
+mod roles;
 pub mod script_assist;
 mod secrets;
 pub mod settings;

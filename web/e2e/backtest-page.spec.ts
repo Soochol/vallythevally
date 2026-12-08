@@ -255,6 +255,7 @@ test("서버 답을 기다리지 않고 편집기 안에서 오류 줄을 바로
 
 test("이름을 치면 자동 완성이 뜨고 Enter로 넣으며 설명 말풍선이 따라온다", async ({ page, scenario }) => {
   serveBacktest(scenario);
+  await page.clock.install();
   await page.goto("/backtest");
   await expect(page.getByRole("button", { name: "서식 맞추기" })).toBeEnabled();
   const editor = code(page);
@@ -265,6 +266,7 @@ test("이름을 치면 자동 완성이 뜨고 Enter로 넣으며 설명 말풍�
   await expect(list.getByRole("option")).toHaveText([/^cross_upcross_up\(a, b\)$/, /^cross_downcross_down\(a, b\)$/]);
   await expect(list.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(".cm-completionInfo")).toContainText("직전 봉에 a ≤ b였고 이번 봉에 a > b.");
+  await page.clock.runFor(80);
   await page.keyboard.press("ArrowDown");
   await expect(page.locator(".cm-completionInfo")).toContainText("cross_down(a, b)");
   await page.keyboard.press("Enter");

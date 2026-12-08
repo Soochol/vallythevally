@@ -8,6 +8,8 @@ import type { CollectorDisk } from "../../api/generated/CollectorDisk";
 import type { CollectorStatus } from "../../api/generated/CollectorStatus";
 import type { CollectorStatusPage } from "../../api/generated/CollectorStatusPage";
 import type { DaemonJudgment } from "../../api/generated/DaemonJudgment";
+import { useServerModeStore } from "../../public-mode/serverMode";
+import { useSessionCapabilitiesStore } from "../../public-mode/session";
 import { useAccountStore } from "../../stores/account";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useSelectionStore } from "../../stores/selection";
@@ -111,6 +113,8 @@ function serveCollector(
 }
 
 beforeEach(() => {
+  useServerModeStore.setState({ kind: "local", marketClosedToday: null });
+  useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: null });
   useSelectionStore.setState({ dialog: null, toasts: [], toast: null });
   useKiwoomLinkStore.setState({ status: null });
   useAccountStore.setState({ status: { state: "local_only" } });
@@ -273,4 +277,71 @@ test("커버리지 실패, 모르는 판단 값, 범위 밖 received_at 및 오�
   } finally {
     consoleSpy.mockRestore();
   }
+});
+
+test("공개 모드에서는 /v1/ops/collector/*를 호출하고 설정 대화상자에서 수집 현황판 메뉴와 /api/collector/access 호출을 숨긴다", async () => {
+  useServerModeStore.setState({ kind: "public", marketClosedToday: null });
+  useAccountStore.setState({
+    status: {
+      state: "signed_in",
+      provider: "google",
+      accountId: "acct-op",
+      signedInAt: RECEIVED_AT,
+      sync: { state: "running", lastSuccessAt: null, pendingDocuments: 0, refusedDocuments: 0, lastError: null },
+    },
+  });
+  useSessionCapabilitiesStore.setState({ catalogEditor: true, roles: ["operator", "catalog_editor"], accountId: "acct-op" });
+
+  const requested: string[] = [];
+  stubFetch(({ pathname }) => {
+    requested.push(pathname);
+    if (pathname === "/v1/ops/collector/status") return { body: statusPage("healthy") };
+    if (pathname === "/v1/ops/collector/coverage") return { body: COVERAGE };
+    if (pathname === "/v1/ops/collector/disk") return { body: DISK };
+    return { status: 404, body: { code: "not_found", message: "없음" } };
+  });
+
+  const board = renderWithProviders(<CollectorBoard />);
+  expect(await screen.findByRole("table", { name: "키별 상태" })).toBeTruthy();
+  await waitFor(() => expect(screen.getByRole("region", { name: "디스크 사용량" }).textContent).toContain("800 GB"));
+  expect(requested).toContain("/v1/ops/collector/status");
+  expect(requested).toContain("/v1/ops/collector/coverage");
+  expect(requested).toContain("/v1/ops/collector/disk");
+  expect(requested).not.toContain("/api/collector/access");
+  expect(requested).not.toContain("/api/collector/status");
+  board.client.clear();
+  board.unmount();
+
+  useSelectionStore.setState({ dialog: { kind: "system-settings", menu: "general" } });
+  const settings = renderWithProviders(<SystemSettingsDialog />);
+  await screen.findByRole("tab", { name: "계정" });
+  expect(screen.queryByRole("tab", { name: "수집 현황판" })).toBeNull();
+  expect(requested).not.toContain("/api/collector/access");
+  settings.client.clear();
+  settings.unmount();
+
+  const opRedirect = renderWithProviders(
+    <Routes>
+      <Route path="/collector" element={<CollectorPage />} />
+      <Route path="/ops" element={<div data-testid="ops-home">ops</div>} />
+      <Route path="/" element={<div data-testid="chart-home">home</div>} />
+    </Routes>,
+    { route: "/collector" },
+  );
+  await waitFor(() => expect(screen.getByTestId("ops-home")).toBeTruthy());
+  opRedirect.client.clear();
+  opRedirect.unmount();
+
+  useSessionCapabilitiesStore.setState({ catalogEditor: false, roles: [], accountId: "acct-op" });
+  const userRedirect = renderWithProviders(
+    <Routes>
+      <Route path="/collector" element={<CollectorPage />} />
+      <Route path="/ops" element={<div data-testid="ops-home">ops</div>} />
+      <Route path="/" element={<div data-testid="chart-home">home</div>} />
+    </Routes>,
+    { route: "/collector" },
+  );
+  await waitFor(() => expect(screen.getByTestId("chart-home")).toBeTruthy());
+  expect(requested).not.toContain("/api/collector/access");
+  userRedirect.client.clear();
 });

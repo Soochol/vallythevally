@@ -382,7 +382,7 @@ impl StatusTracker {
         if let Ok(pending) = writer.reader().pending_adjustments().await {
             self.pending_adjustments = pending.len();
         }
-        if let Ok(progress) = writer.reader().fill_progress_all().await {
+        if let Ok(progress) = writer.reader().index_daily_fill_progress().await {
             self.sector_daily.filled_series = count_filled_sector_daily(&progress);
             if self.sector_daily.total == 0 {
                 self.sector_daily.total = sector_index_codes().len();

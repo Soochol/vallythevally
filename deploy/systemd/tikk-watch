@@ -24,7 +24,7 @@ WAIT_MIN_SAMPLES = 100
 SUSTAINED_RUNS = 5
 CAPACITY_PERCENT = 80
 KST_OFFSET = 9 * HOUR
-UNITS = "tikk-api.service tikk-feed.service tikk-gw.service cloudflared-tikk.service"
+UNITS = "tikk-api.service tikk-feed.service cloudflared-tikk.service"
 SQLITE_UNITS = "tikk-litestream.service tikk-backup.timer"
 OUTAGE = "P1 장애"
 WARNING = "P2 경고"
@@ -112,26 +112,28 @@ def wait_p99(bounds, counts):
     return None
 
 
-def check_storage(report, state, storage, now):
+def check_storage(report, state, storage):
     occupancy = storage["occupancyLastMinute"]
     report.note(f"쓰기 점유율(최근 1분): {occupancy:.1%}")
     sustained(report, state, "occupancy", occupancy > OCCUPANCY_LIMIT, WARNING, f"api 쓰기 점유율이 {occupancy:.0%}로 {SUSTAINED_RUNS}분 넘게 높습니다")
     waits = storage["writeWaitMicros"]
     previous = state.get("storage")
-    current = {"uptime": storage["uptimeMicros"], "counts": waits["counts"], "failed": storage["failedBatches"], "at": now}
+    current = {"instance": storage.get("instanceId"), "uptime": storage["uptimeMicros"], "counts": waits["counts"], "failed": storage["failedBatches"]}
     state["storage"] = current
+    instance_changed = (
+        previous is not None
+        and previous.get("instance") is not None
+        and current["instance"] is not None
+        and previous["instance"] != current["instance"]
+    )
     restarted = (
         not previous
+        or instance_changed
         or previous.get("uptime", 0) > current["uptime"]
         or len(previous.get("counts", [])) != len(current["counts"])
         or current["failed"] < previous.get("failed", 0)
         or any(now_c < prev_c for now_c, prev_c in zip(current["counts"], previous["counts"]))
     )
-    if not restarted and isinstance(previous.get("at"), (int, float)):
-        elapsed_wall = now - previous["at"]
-        elapsed_up = (current["uptime"] - previous["uptime"]) / 1_000_000
-        if elapsed_wall > 10 and elapsed_up >= 0 and elapsed_wall - elapsed_up > 10:
-            restarted = True
     if restarted:
         previous = {"counts": [0] * len(current["counts"]), "failed": 0}
     recent = [now_c - before for now_c, before in zip(current["counts"], previous["counts"])]
@@ -242,7 +244,8 @@ def check_restorable(report, state, now, act):
             not last
             or last.get("day") != day
             or last.get("name") != latest.name
-            or (bool(last.get("error")) and (stamp != last.get("stamp") or now - last.get("checked_at", 0) >= HOUR))
+            or stamp != last.get("stamp")
+            or (bool(last.get("error")) and now - last.get("checked_at", 0) >= HOUR)
         )
         if needs_check:
             folder = state_dir()
@@ -257,19 +260,46 @@ def check_restorable(report, state, now, act):
         report.add("snapshot-check", OUTAGE, f"스냅샷 {last['name']}이 tikk-api-restore check를 통과하지 못했습니다: {last['error']}")
 
 
-def check_replica(report, db):
-    replica = home_path("TIKK_LITESTREAM_DIR", "vally-data/backups/tikk-api/replica")
+def newest_ltx_in_dir(root_dir, names):
+    vanished = False
+    for name in sorted(names, reverse=True):
+        try:
+            return (Path(root_dir) / name).stat().st_mtime, vanished
+        except FileNotFoundError:
+            vanished = True
+    try:
+        fresh = [name for name in os.listdir(root_dir) if name.endswith(".ltx")]
+    except FileNotFoundError:
+        return None, True
+    for name in sorted(fresh, reverse=True):
+        try:
+            return (Path(root_dir) / name).stat().st_mtime, True
+        except FileNotFoundError:
+            continue
+    return None, True
+
+
+def scan_replica_mtime(replica):
     newest = None
+    vanished = False
     for root_dir, _, files in os.walk(replica):
         ltx = [name for name in files if name.endswith(".ltx")]
         if not ltx:
             continue
-        try:
-            stamp = (Path(root_dir) / max(ltx)).stat().st_mtime
-        except FileNotFoundError:
-            continue
-        if newest is None or stamp > newest:
+        stamp, dir_vanished = newest_ltx_in_dir(root_dir, ltx)
+        vanished = vanished or dir_vanished
+        if stamp is not None and (newest is None or stamp > newest):
             newest = stamp
+    return newest, vanished
+
+
+def check_replica(report, db):
+    replica = home_path("TIKK_LITESTREAM_DIR", "vally-data/backups/tikk-api/replica")
+    newest, vanished = scan_replica_mtime(replica)
+    if vanished:
+        rescan, _ = scan_replica_mtime(replica)
+        if rescan is not None and (newest is None or rescan > newest):
+            newest = rescan
     if newest is None:
         report.add("replica-lag", OUTAGE, f"로컬 복제본이 {replica}에 없습니다 | 조치: journalctl --user -u tikk-litestream -n 50")
         return
@@ -356,19 +386,19 @@ def collect(state, now, act):
     if signup:
         run_check(report, "accounts", lambda: check_accounts(report, signup))
     run_check(report, "connections", lambda: check_connections(report))
+    run_check(report, "assist-budget", lambda: check_assist_budget(report, api))
     uses_sqlite = storage is not None or bool(configured) or (not env_readable and not health_ok and bool(ops_path) and Path(ops_path).is_file())
     if not uses_sqlite:
-        report.note("api가 SQLite를 쓰지 않아 DB·백업·복제·AI 예산 점검을 건너뜁니다")
+        report.note("api가 SQLite를 쓰지 않아 DB·백업·복제 점검을 건너뜁니다")
         return report
     if configured and ops_path and Path(configured) != Path(ops_path):
         report.add("db-path", OUTAGE, f"api의 DB 경로({configured})와 백업·복제가 보는 경로({ops_path})가 다릅니다")
     run_check(report, "sqlite-units", lambda: check_units(report, setting("TIKK_WATCH_SQLITE_UNITS", SQLITE_UNITS)))
     if storage is not None:
-        run_check(report, "storage", lambda: check_storage(report, state, storage, now))
+        run_check(report, "storage", lambda: check_storage(report, state, storage))
     run_check(report, "files", lambda: check_files(report, db))
     run_check(report, "snapshots", lambda: check_snapshots(report, now))
     run_check(report, "replica", lambda: check_replica(report, db))
-    run_check(report, "assist-budget", lambda: check_assist_budget(report, api))
     run_check(report, "restorable", lambda: check_restorable(report, state, now, act))
     return report
 
@@ -446,4 +476,5 @@ def main(arguments):
         sys.exit(1)
 
 
-main(sys.argv[1:])
+if __name__ == "__main__":
+    main(sys.argv[1:])

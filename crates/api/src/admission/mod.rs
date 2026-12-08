@@ -180,13 +180,6 @@ impl Admission {
     }
 }
 
-pub(crate) fn require_operator(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
-    if state.admission.came_through_ingress(headers) {
-        return Err(ApiError::not_found());
-    }
-    state.require_internal(headers)
-}
-
 fn retry_after(mut response: Response, wait_ms: i64) -> Response {
     let seconds = ((wait_ms + 999) / 1_000).max(1);
     if let Ok(value) = HeaderValue::from_str(&seconds.to_string()) {

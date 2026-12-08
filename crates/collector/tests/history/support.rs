@@ -154,6 +154,8 @@ pub struct SyntheticState {
     pub minute_pages_override: HashMap<String, Vec<MinutePageSpec>>,
     pub investor_page_limit: HashMap<(String, String, String), usize>,
     pub empty_credit_codes: HashSet<String>,
+    pub empty_index_codes: HashSet<String>,
+    pub ka20006_page_size: Option<usize>,
     pub delay: Duration,
     pub stop_after_calls: Option<(usize, watch::Sender<bool>)>,
     pub clock_jump_per_call: Option<(Clock, i64)>,
@@ -180,6 +182,12 @@ impl SyntheticTransport {
 
 pub fn strip_venue_suffix(raw: &str) -> &str {
     raw.strip_suffix("_AL").or_else(|| raw.strip_suffix("_NX")).unwrap_or(raw)
+}
+
+pub fn synthetic_index_close_centi(inds_cd: &str, day: KstDate) -> u64 {
+    let code_num: u64 = inds_cd.parse().unwrap_or(0);
+    let day_num: u64 = (day.year() as u64 % 10) * 1000 + u64::from(day.month()) * 50 + u64::from(day.day());
+    100_000 + code_num * 100 + day_num
 }
 
 pub fn base_price_won(raw_code: &str, day: KstDate, split: Option<(u64, u64)>) -> u64 {
@@ -400,18 +408,45 @@ fn build_synthetic_response(st: &SyntheticState, api_id: &str, req: &Value, next
             }
         }
         "ka20006" => {
+            let inds_cd = req["inds_cd"].as_str().unwrap_or("001");
+            if st.empty_index_codes.contains(inds_cd) {
+                return HttpResponse {
+                    status: 200,
+                    next_key: None,
+                    body: json!({"return_code": 0, "return_msg": "정상", "inds_dt_pole_qry": []}).to_string(),
+                };
+            }
             let base = req["base_dt"].as_str().and_then(KstDate::parse_yyyymmdd);
             let filtered: Vec<KstDate> = days.into_iter().filter(|&d| base.is_none_or(|b| d <= b)).collect();
-            let rows: Vec<Value> = filtered
+            let (slice, next) = match st.ka20006_page_size {
+                Some(chunk) if chunk > 0 => {
+                    let page = next_key.and_then(|k| k.strip_prefix("p")).and_then(|n| n.parse::<usize>().ok()).unwrap_or(1);
+                    let start = (page - 1) * chunk;
+                    let end = (start + chunk).min(filtered.len());
+                    let slice = if start < filtered.len() { &filtered[start..end] } else { &[] };
+                    let next = (end < filtered.len()).then(|| format!("p{}", page + 1));
+                    (slice, next)
+                }
+                _ => (&filtered[..], None),
+            };
+            let rows: Vec<Value> = slice
                 .iter()
                 .map(|&day| {
-                    let level = 250_000 + u64::from(day.day()) * 100;
-                    json!({"dt": day.yyyymmdd(), "open_pric": level.to_string(), "high_pric": (level + 500).to_string(), "low_pric": (level - 500).to_string(), "cur_prc": (level + 200).to_string(), "trde_qty": "5000", "trde_prica": "300"})
+                    let close = synthetic_index_close_centi(inds_cd, day);
+                    json!({
+                        "dt": day.yyyymmdd(),
+                        "open_pric": (close - 50).to_string(),
+                        "high_pric": (close + 100).to_string(),
+                        "low_pric": (close - 100).to_string(),
+                        "cur_prc": close.to_string(),
+                        "trde_qty": "5000",
+                        "trde_prica": "300"
+                    })
                 })
                 .collect();
             HttpResponse {
                 status: 200,
-                next_key: None,
+                next_key: next,
                 body: json!({"return_code": 0, "return_msg": "정상", "inds_dt_pole_qry": rows}).to_string(),
             }
         }

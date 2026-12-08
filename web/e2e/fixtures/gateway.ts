@@ -11,6 +11,7 @@ import type { GatewayOutcome } from "../../src/api/generated/contract/GatewayOut
 import type { GatewayRequest } from "../../src/api/generated/contract/GatewayRequest";
 import type { BuyingPower } from "../../src/api/generated/contract/BuyingPower";
 import type { Fill } from "../../src/api/generated/contract/Fill";
+import type { FillDay } from "../../src/api/generated/contract/FillDay";
 import type { GatewayBar } from "../../src/api/generated/contract/GatewayBar";
 import type { OpenOrder } from "../../src/api/generated/contract/OpenOrder";
 import type { SignedOrder } from "../../src/api/generated/contract/SignedOrder";
@@ -96,6 +97,7 @@ export class FakeGateway {
   readonly forged: SignedOrder[] = [];
   open: OpenOrder[] = [];
   fills: Fill[] = [];
+  fillDays: readonly FillDay[] = [];
   bars: GatewayBar[] = [];
   buyingPower: BuyingPower = { cashWon: 100_000_000, cashQuantity: 1_000, depositWon: 100_000_000, unpaidWon: 0 };
   orderSwitch = true;
@@ -140,6 +142,10 @@ export class FakeGateway {
     const address = this.server.address();
     if (!address || typeof address === "string") throw new Error("게이트웨이 주소가 없다");
     return `ws://127.0.0.1:${address.port}/v1/gateway`;
+  }
+
+  get deviceKeyBound(): boolean {
+    return this.boundKey !== null;
   }
 
   live(): GatewayConnection[] {
@@ -200,6 +206,8 @@ export class FakeGateway {
         return { status: "ok", reply: { type: "open_orders", items: this.open } };
       case "fills":
         return { status: "ok", reply: { type: "fills", items: this.fills } };
+      case "fills_range":
+        return { status: "ok", reply: { type: "fills_range", days: this.fillDays.filter((entry) => entry.day >= call.from && entry.day <= call.to) } };
       case "bars": {
         const bars = this.bars.filter((bar) => call.cursor === null || bar.t < Number(call.cursor));
         return { status: "ok", reply: { type: "bars", bars, current: null, next: null, unknownSymbol: false } };

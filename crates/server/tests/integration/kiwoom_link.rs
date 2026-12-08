@@ -1119,7 +1119,11 @@ async fn restarting_again_and_again_issues_at_most_one_token_per_issue_interval(
     for round in 0..4 {
         let server = spawn(&fake, &env, &[START, ("VALLY_CLOCK_START", AT_TEN)]);
         server.addr().await;
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        if round == 0 {
+            server.wait_for_state(is_failed).await;
+        } else {
+            server.wait_for_state(is_issue_interval_wait).await;
+        }
         assert_eq!(fake.issued(), 1, "{round}번째 시작: {:?}", fake.api_ids());
         server.stop().await;
     }

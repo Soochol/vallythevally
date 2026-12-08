@@ -111,7 +111,7 @@ impl EngineHost {
         let (events, _) = broadcast::channel(EVENT_BACKLOG);
         let handle = EngineHandle { inbox: inbox.clone(), events: events.clone() };
         let actor = Actor {
-            engine: Engine::with_policy(clock.now_ms(), Policy { retry_ms: ENGINE_RETRY_MS, retry_token: false, learn_account: false }),
+            engine: Engine::with_policy(clock.now_ms(), Policy { retry_ms: ENGINE_RETRY_MS, retry_token: false, learn_account: false, ..Policy::default() }),
             clock,
             http,
             sockets,
@@ -253,7 +253,7 @@ impl Actor {
     fn execute(&mut self, output: Output) {
         match output {
             Output::Http(call) => self.http(call),
-            Output::WsOpen { key } => self.open(key),
+            Output::WsOpen { key, .. } => self.open(key),
             Output::WsSend { key, text } => {
                 if let Some(outgoing) = self.live.get(&key).and_then(|live| live.outgoing.as_ref()) {
                     let _ = outgoing.send(text.expose().to_owned());

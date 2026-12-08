@@ -1,8 +1,14 @@
 use super::*;
 
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) { self.0.abort(); }
+}
+
 struct ScheduledApp {
+    scheduler: AbortOnDrop,
     collector: collector::Collector,
-    scheduler: tokio::task::JoinHandle<()>,
     _listings: tokio::sync::watch::Sender<Option<Vec<domain::SymbolInfo>>>,
 }
 
@@ -11,14 +17,21 @@ impl std::ops::Deref for ScheduledApp {
     fn deref(&self) -> &Self::Target { &self.collector }
 }
 
-impl Drop for ScheduledApp { fn drop(&mut self) { self.scheduler.abort(); } }
-
 impl ScheduledApp {
     async fn launch(fake: &Fake, path: &std::path::Path, clock: Clock) -> Self {
-        let service = Financials::new(Some(fake.client()), Store::open(path).await.unwrap(), clock.clone());
+        let service = Financials::new(Some(fake.client()), open_test_store(path).await, clock.clone());
         let collector = collector::Collector::attach(service, clock, &[("005930", false)]);
         let (_listings, scheduler) = collector.start_automatic().await;
-        Self { collector, scheduler, _listings }
+        Self { scheduler: AbortOnDrop(scheduler), collector, _listings }
+    }
+
+    async fn stop(self) {
+        let Self { mut scheduler, collector, _listings } = self;
+        scheduler.0.abort();
+        let _ = (&mut scheduler.0).await;
+        let service = collector.service.clone();
+        drop(collector);
+        release(service).await;
     }
 }
 
@@ -57,7 +70,7 @@ async fn daily_confirmation_preempts_history_and_refreshes_old_corrections_befor
     let seed = ScheduledApp::launch(&fake, &path, Clock::fake(kst(KstDate::new(2015, 12, 31).unwrap(), 12, 0, 0))).await;
     listing_count(&fake, 1).await;
     assert_eq!(seed.finished(&fake).await["historyComplete"], true);
-    drop(seed);
+    seed.stop().await;
     {
         let mut state = fake.state.lock().unwrap();
         state.stream_paused_report = Some("11013".into());
@@ -114,7 +127,7 @@ async fn automatic_dates_and_restart_preserve_user_and_authentication_stops_unti
         clock.jump(2 * 86400);
         tokio::time::sleep(Duration::from_millis(600)).await;
         assert_eq!(fake.state.lock().unwrap().calls.len(), calls);
-        drop(app);
+        app.stop().await;
         let restarted = ScheduledApp::launch(&fake, &path, Clock::fake(kst(KstDate::new(2016, 1, 3).unwrap(), 12, 0, 0))).await;
         tokio::time::sleep(Duration::from_millis(600)).await;
         let saved = restarted.status().await;
@@ -147,7 +160,7 @@ async fn automatic_limit_confirmation_uses_one_request_and_waits_until_the_next_
     assert_eq!(limited["stopReason"], "rate_limited");
     assert_eq!(limited["nextCheckAt"], kst(KstDate::new(2016, 1, 1).unwrap(), 7, 0, 0).unix());
     assert_eq!(fake.state.lock().unwrap().calls.len(), calls + 1, "a limited confirmation must not release other work or retry itself");
-    drop(app);
+    app.stop().await;
     let clock = Clock::fake(kst(KstDate::new(2015, 12, 31).unwrap(), 8, 0, 0));
     let restarted = ScheduledApp::launch(&fake, &path, clock.clone()).await;
     tokio::time::sleep(Duration::from_millis(600)).await;
@@ -190,7 +203,7 @@ async fn automatic_storage_failure_keeps_progress_without_retry_loops_and_reopen
     let fake = Fake::start().await;
     let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
     let path = dir.path().join("f.db");
-    Store::open(&path).await.unwrap();
+    open_test_store(&path).await;
     let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
     sqlx::query("CREATE TRIGGER fail_auto BEFORE INSERT ON companies BEGIN SELECT RAISE(FAIL,'synthetic automatic checkpoint failure'); END").execute(&mut connection).await.unwrap();
     let clock = Clock::fake(kst(KstDate::new(2015, 12, 31).unwrap(), 12, 0, 0));
@@ -204,7 +217,7 @@ async fn automatic_storage_failure_keeps_progress_without_retry_loops_and_reopen
     clock.jump(86400);
     tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(fake.state.lock().unwrap().calls.len(), calls);
-    drop(app);
+    app.stop().await;
     sqlx::query("DROP TRIGGER fail_auto").execute(&mut connection).await.unwrap();
     let restarted = ScheduledApp::launch(&fake, &path, Clock::fake(kst(KstDate::new(2016, 1, 1).unwrap(), 12, 0, 0))).await;
     listing_count(&fake, 1).await;
@@ -219,7 +232,7 @@ async fn upgrading_an_old_completed_scope_checks_the_current_year_despite_a_rece
     let fake = Fake::start().await;
     let dir = tempfile::tempdir_in(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target")).unwrap();
     let path = dir.path().join("f.db");
-    Store::open(&path).await.unwrap();
+    open_test_store(&path).await;
     let now = kst(KstDate::new(2016, 1, 1).unwrap(), 12, 0, 0);
     let legacy = json!({"id":1,"status":"ready","phase":"complete","from_year":2015,"through_year":2015,"targets":[],"companies":{},"started_at":1451530800_i64,"checked_at":now.unix()});
     let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
@@ -243,7 +256,7 @@ async fn legacy_upgrade_uses_disclosure_confirmation_times_instead_of_the_end_of
         let seed = ScheduledApp::launch(&fake, &path, Clock::fake(kst(date, 6, 0, 0))).await;
             listing_count(&fake, 1).await;
         let previous = seed.finished(&fake).await;
-        drop(seed);
+        seed.stop().await;
         let mut connection = sqlx::SqliteConnection::connect_with(&sqlx::sqlite::SqliteConnectOptions::new().filename(&path)).await.unwrap();
         sqlx::query("UPDATE financial_update SET body = json_set(json_remove(body, '$.requested_for', '$.generation', '$.check_started_at'), '$.checked_at', ?)").bind(kst(date, 9, 0, 0).unix()).execute(&mut connection).await.unwrap();
         sqlx::query("UPDATE companies SET body = json_set(body, '$.last_checked_at', ?)").bind(kst(date, if checked_after_seven { 8 } else { 6 }, 0, 0).unix()).execute(&mut connection).await.unwrap();

@@ -36,15 +36,34 @@ export function combineDayExecutionsWithForensics(
   forensics: readonly ExecutionForensic[],
 ): readonly StoredDayExecutions[] {
   const normalizedForensicsDay = forensicsDay !== "" ? normalizeDayString(forensicsDay) : "";
-  const forensicByOrder = new Map<string, ExecutionForensic>();
-  for (const item of forensics) forensicByOrder.set(item.orderNo, item);
+  const forensicsByOrder = new Map<string, ExecutionForensic[]>();
+  for (const item of forensics) {
+    const queue = forensicsByOrder.get(item.orderNo);
+    if (queue !== undefined) queue.push(item);
+    else forensicsByOrder.set(item.orderNo, [item]);
+  }
+
+  const takeForensic = (ex: TradingExecution): ExecutionForensic | undefined => {
+    const queue = forensicsByOrder.get(ex.orderNo);
+    if (queue === undefined || queue.length === 0) return undefined;
+    const exactIdx = queue.findIndex(
+      (item) =>
+        item.code === ex.code &&
+        item.side === ex.side &&
+        item.time === ex.time &&
+        item.price === ex.price &&
+        item.quantity === ex.quantity,
+    );
+    if (exactIdx >= 0) return queue.splice(exactIdx, 1)[0];
+    return queue.shift();
+  };
 
   const byDay = new Map<string, StoredDayExecutions>();
   for (const [rawDay, executions] of daysByDate.entries()) {
     const day = normalizeDayString(rawDay);
     const matchesForensics = normalizedForensicsDay !== "" && day === normalizedForensicsDay;
     const records: StoredExecutionRecord[] = executions.map((ex) => {
-      const f = matchesForensics ? forensicByOrder.get(ex.orderNo) : undefined;
+      const f = matchesForensics ? takeForensic(ex) : undefined;
       return {
         orderNo: ex.orderNo,
         code: ex.code,

@@ -262,10 +262,11 @@ async fn a_cursor_past_the_head_still_receives_new_changes() {
 #[tokio::test]
 async fn a_full_account_reclaims_its_oldest_tombstones_for_new_documents_and_stays_bounded() {
     use api::documents::Mutation;
-    use api::store::{AccountSlot, DocumentOutcome};
+    use api::store::{DocumentOutcome, IdentityEntry, TermsVersion};
     use contract::session::LoginProvider;
     let store = common::fresh_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "many", 0, 10).await.unwrap() else { panic!() };
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "many", 0, 10, &terms).await.unwrap() else { panic!() };
     for index in 0..MAX_ACCOUNT_DOCUMENTS {
         let id = format!("l{index}");
         let outcome = store.mutate_document(account, DocumentKind::Layouts, &id, Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
@@ -286,10 +287,11 @@ async fn a_full_account_reclaims_its_oldest_tombstones_for_new_documents_and_sta
 #[tokio::test]
 async fn a_cursor_older_than_a_reclaimed_tombstone_must_resync_and_a_stale_write_to_it_is_refused() {
     use api::documents::Mutation;
-    use api::store::{AccountSlot, DocumentOutcome};
+    use api::store::{DocumentOutcome, IdentityEntry, TermsVersion};
     use contract::session::LoginProvider;
     let store = common::fresh_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "watermark", 0, 10).await.unwrap() else { panic!() };
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "watermark", 0, 10, &terms).await.unwrap() else { panic!() };
     for index in 0..MAX_ACCOUNT_DOCUMENTS {
         let id = format!("l{index}");
         let outcome = store.mutate_document(account, DocumentKind::Layouts, &id, Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
@@ -319,10 +321,11 @@ async fn a_cursor_older_than_a_reclaimed_tombstone_must_resync_and_a_stale_write
 #[tokio::test]
 async fn a_recreated_reclaimed_id_starts_above_every_version_a_device_could_have_read() {
     use api::documents::Mutation;
-    use api::store::{AccountSlot, DocumentOutcome};
+    use api::store::{DocumentOutcome, IdentityEntry, TermsVersion};
     use contract::session::LoginProvider;
     let store = common::fresh_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "restart", 0, 10).await.unwrap() else { panic!() };
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "restart", 0, 10, &terms).await.unwrap() else { panic!() };
     for index in 0..MAX_ACCOUNT_DOCUMENTS {
         let id = format!("l{index}");
         let outcome = store.mutate_document(account, DocumentKind::Layouts, &id, Mutation::Put { read_version: 0, body: json!({"by": "x-old"}) }, 0).await.unwrap();
@@ -552,10 +555,11 @@ async fn similar_patterns_are_per_account_documents_with_their_own_id_size_and_c
 #[tokio::test]
 async fn an_account_keeps_at_most_the_similar_pattern_limit_of_live_patterns_and_freed_slots_reopen() {
     use api::documents::Mutation;
-    use api::store::{AccountSlot, DocumentOutcome};
+    use api::store::{DocumentOutcome, IdentityEntry, TermsVersion};
     use contract::session::LoginProvider;
     let store = common::fresh_store().await;
-    let AccountSlot::Created(account) = store.account_for_identity(LoginProvider::Google, "patterns", 0, 10).await.unwrap() else { panic!() };
+    let terms = TermsVersion::parse("2026-12-07").unwrap();
+    let IdentityEntry::Created(account) = store.enter_identity(LoginProvider::Google, "patterns", 0, 10, &terms).await.unwrap() else { panic!() };
     let put_new = |id: String, read_version: i64| {
         let store = store.clone();
         async move { store.mutate_document(account, DocumentKind::SimilarPatterns, &id, Mutation::Put { read_version, body: similar_pattern(&id) }, 0).await.unwrap() }
@@ -571,4 +575,59 @@ async fn an_account_keeps_at_most_the_similar_pattern_limit_of_live_patterns_and
     assert!(matches!(put_new("p1".to_owned(), 2).await, DocumentOutcome::Invalid(_)), "지운 패턴을 되살리는 것도 상한을 센다");
     let layout = store.mutate_document(account, DocumentKind::Layouts, "home", Mutation::Put { read_version: 0, body: json!({}) }, 0).await.unwrap();
     assert!(matches!(layout, DocumentOutcome::Written(_)), "다른 종류는 이 상한과 무관하다");
+}
+
+fn journal_month(day: &str, memo: &str, revision: i64) -> Value {
+    json!({
+        "revision": revision,
+        "entries": [{
+            "accountRef": "acc_opaque_demo",
+            "day": day,
+            "orderNo": "0001001",
+            "code": "005930",
+            "memo": memo,
+            "tags": ["돌파"],
+            "chart": { "period": "5m", "indicators": ["vwap"] }
+        }]
+    })
+}
+
+#[tokio::test]
+async fn journal_documents_validate_id_body_conflicts_deletes_events_and_account_erasure() {
+    let harness = Harness::start().await;
+    let mut writer = harness.login("google", "journal-user").await;
+    let mut watcher = harness.login("google", "journal-user").await;
+    let mut stream = get(&mut watcher, "/v1/document-events").await;
+    assert_eq!(stream.status(), 200);
+
+    let first_body = journal_month("2026-11-09", "오전장 돌파", 1);
+    let first = written(put(&mut writer, "/v1/documents/journal/2026-11", 0, first_body.clone()).await).await;
+    assert_eq!((first.kind, first.id.as_str(), first.version, first.body), (DocumentKind::Journal, "2026-11", 1, Some(first_body.clone())));
+
+    let mut buffer = String::new();
+    let pushed = next_change(&mut stream, &mut buffer).await;
+    assert_eq!((pushed.kind, pushed.id.as_str(), pushed.version, pushed.deleted), (DocumentKind::Journal, "2026-11", 1, false));
+
+    let fetched: StoredDocument = get(&mut writer, "/v1/documents/journal/2026-11").await.json().await.unwrap();
+    assert_eq!(fetched.body, Some(first_body));
+
+    let stale = conflict(put(&mut writer, "/v1/documents/journal/2026-11", 0, journal_month("2026-11-09", "충돌", 2)).await).await;
+    assert_eq!(stale.code, "version_conflict");
+
+    assert_eq!(error_code(put(&mut writer, "/v1/documents/journal/2026-13", 0, journal_month("2026-11-09", "잘못된 월", 1)).await).await, (400, "invalid_request".to_owned()));
+    let mut forbidden = journal_month("2026-11-09", "금지 칸", 2);
+    forbidden["entries"][0]["price"] = json!(70_000);
+    assert_eq!(error_code(put(&mut writer, "/v1/documents/journal/2026-11", 1, forbidden).await).await, (400, "invalid_request".to_owned()));
+    assert_eq!(error_code(put(&mut writer, "/v1/documents/journal/2026-11", 1, journal_month("2026-12-01", "월 불일치", 2)).await).await, (400, "invalid_request".to_owned()));
+
+    let tombstone = written(writer.send(Method::DELETE, "/v1/documents/journal/2026-11", r#"{"readVersion":1}"#).await).await;
+    assert_eq!((tombstone.version, tombstone.deleted, tombstone.body), (2, true, None));
+    let revived = written(put(&mut writer, "/v1/documents/journal/2026-11", 2, journal_month("2026-11-10", "복원", 3)).await).await;
+    assert_eq!(revived.version, 3);
+
+    assert_eq!(writer.send(Method::DELETE, "/v1/account", "{}").await.status(), 204);
+    let mut after_erase = harness.login("google", "journal-user").await;
+    assert_eq!(error_code(get(&mut after_erase, "/v1/documents/journal/2026-11").await).await, (404, "document_not_found".to_owned()));
+    let listed: Vec<StoredDocument> = get(&mut after_erase, "/v1/documents/journal").await.json().await.unwrap();
+    assert!(listed.is_empty());
 }

@@ -17,7 +17,7 @@ async fn partial_first_page_is_a_retryable_source_failure_and_preserves_existing
         ] {
             let fake = source().await;
             let dir = tempdir();
-            let store = Store::open(&dir.path().join("financials.db")).await.unwrap();
+            let store = open_test_store(&dir.path().join("financials.db")).await;
             let service = Financials::new(Some(fake.client()),store.clone(),clock());
             let previous = if collected { Some(settled_stock(&service,COMMON,false).await.collection) } else { None };
             fake.state.lock().unwrap().discovery_search = Some(broken);
@@ -71,7 +71,7 @@ async fn conflicting_document_or_receipt_identity_never_persists_provenance() {
         let fake = source().await;
         fake.state.lock().unwrap().discovery_search = Some(search(&format!("{ENTRY}{other}"),2));
         let dir = tempdir();
-        let store = Store::open(&dir.path().join("financials.db")).await.unwrap();
+        let store = open_test_store(&dir.path().join("financials.db")).await;
         let service = Financials::new(Some(fake.client()),store.clone(),clock());
         let snapshot = settled_stock(&service,STOCK,true).await;
         assert_eq!(snapshot.state,ReadState::Unsupported);
@@ -89,12 +89,12 @@ async fn repeated_manual_start_during_mapping_coalesces_and_preserves_other_comp
         let fake = source().await;
         let dir = tempdir();
         let path = dir.path().join("run/financials.db");
-        let store = Store::open(&path).await.unwrap();
+        let store = open_test_store(&path).await;
         let yesterday = Clock::fake(kst(KstDate::new(2015,12,31).unwrap(),12,0,0));
         let service = Financials::new(Some(fake.client()),store.clone(),yesterday);
         let before = settled_stock(&service,COMMON,false).await.collection;
         let other = settled(&service).await.collection;
-        drop(service);
+        release(service).await;
         let collector = collector::Collector::open(&fake,dir.path(),"20160101120000",&[(STOCK,true),(COMMON,false),("005930",false)]).await;
         let stock_path = format!("/api/symbols/{STOCK}/financial-source");
         {

@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { useRef } from "react";
 import { describe, expect, test, vi } from "vitest";
 import type { AccountProvider } from "../../api/generated/AccountProvider";
+import { findForbiddenPublicCopy } from "../../lib/publicCopy";
 import { THEME_KEYS } from "../../persist/theme";
 import { parseThemeProperties } from "../../styles/colorMath";
 import tokensCss from "../../styles/tokens.css?raw";
@@ -11,12 +12,20 @@ import { LoginPopover } from "./LoginPopover";
 
 resetDomAfterEach();
 
-function Harness({ onLogin }: { onLogin(provider: AccountProvider): void }) {
+function Harness({
+  onLogin,
+  leaving = null,
+  desktopApp = false,
+}: {
+  onLogin(provider: AccountProvider): void;
+  leaving?: AccountProvider | null;
+  desktopApp?: boolean;
+}) {
   const anchor = useRef<HTMLButtonElement>(null);
   return (
     <>
       <button ref={anchor} type="button">열기</button>
-      <LoginPopover anchor={anchor} failure={null} leaving={null} error={null} onLogin={onLogin} onClose={() => {}} />
+      <LoginPopover anchor={anchor} failure={null} leaving={leaving} error={null} desktopApp={desktopApp} onLogin={onLogin} onClose={() => {}} />
     </>
   );
 }
@@ -53,6 +62,19 @@ describe("LoginPopover", () => {
     expect(termsLink.getAttribute("href")).toBe("/terms.html");
     expect(privacyLink.getAttribute("href")).toBe("/privacy.html");
     expect(termsLink.closest("p")?.textContent).toBe("로그인하면 이용약관과 개인정보처리방침에 동의합니다.");
+  });
+
+  test("데스크톱 앱과 브라우저에서 로그인 진행 안내 문구가 알맞고 금지어가 없다", () => {
+    installDomShims();
+    const { rerender } = render(<Harness onLogin={vi.fn()} leaving="google" desktopApp={false} />);
+    const webStatus = screen.getByRole("status").textContent ?? "";
+    expect(webStatus).toBe("Google 로그인 화면으로 이동합니다");
+    expect(findForbiddenPublicCopy(webStatus)).toBeNull();
+
+    rerender(<Harness onLogin={vi.fn()} leaving="naver" desktopApp />);
+    const desktopStatus = screen.getByRole("status").textContent ?? "";
+    expect(desktopStatus).toBe("기본 브라우저에서 네이버 로그인을 진행합니다");
+    expect(findForbiddenPublicCopy(desktopStatus)).toBeNull();
   });
 
   test("tokens.css가 모든 테마에서 네이버 공식 브랜드 색 토큰을 유지한다", () => {

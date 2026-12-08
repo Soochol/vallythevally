@@ -28,6 +28,7 @@ pub const MAX_BROKER_KEYS: usize = 10;
 pub const BROKER_KEY_LABEL_MAX_CHARS: usize = 20;
 pub const HTS_ID_MAX_CHARS: usize = 16;
 const AAD_CONTEXT: &[u8] = b"tikk-envelope-aad-v1\0";
+#[cfg(feature = "sign")]
 const BROKER_KEY_CONTEXT: &[u8] = b"tikk-broker-key-v1\0";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

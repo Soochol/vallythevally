@@ -1,5 +1,6 @@
 import type { EngineCommandWire, EngineEvent, EngineFailStage, EngineHttpCall, EngineHttpResult, EngineInput, EngineLike, EngineOutput } from "./types";
 import type { EngineEndpoints } from "./endpoints";
+import { buildKisHttpRequest, isKisOrderPath, kisBridgeWsTarget, kisNextPageKey, type KisBridgeConfig } from "./kisBridge";
 
 export const HTTP_TIMEOUT_MS = 10_000;
 const MAX_TIMER_MS = 2_147_483_647;
@@ -17,8 +18,9 @@ export interface HostSocket {
 export interface HostDeps {
   readonly engine: EngineLike;
   readonly endpoints: EngineEndpoints;
-  readonly fetch: (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ readonly status: number; readonly headers?: { get(name: string): string | null }; text(): Promise<string> }>;
-  readonly openSocket: (url: string) => HostSocket;
+  readonly kisBridge?: KisBridgeConfig | null;
+  readonly fetch: (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal: AbortSignal }) => Promise<{ readonly status: number; readonly headers?: { get(name: string): string | null }; text(): Promise<string> }>;
+  readonly openSocket: (url: string, protocols?: readonly string[]) => HostSocket;
   readonly now: () => number;
   readonly setTimer: (run: () => void, ms: number) => unknown;
   readonly clearTimer: (handle: unknown) => void;
@@ -41,11 +43,19 @@ export class EngineHost {
   private draining = false;
   private wake: unknown = null;
   private disposed = false;
+  private kisBridge: KisBridgeConfig | null;
 
   constructor(
     private readonly deps: HostDeps,
     private readonly onEvent: (event: EngineEvent, timing?: { readonly t1: number; readonly t2: number }) => void,
-  ) {}
+  ) {
+    this.kisBridge = deps.kisBridge ?? null;
+  }
+
+  setKisBridge(bridge: KisBridgeConfig | null): void {
+    this.kisBridge = bridge;
+    this.command({ type: "set_host_capabilities", kis: bridge !== null });
+  }
 
   command(command: EngineCommandWire): void {
     this.dispatch({ type: "command", value: command });
@@ -90,7 +100,7 @@ export class EngineHost {
       case "http":
         return this.http(output.value);
       case "ws_open":
-        return this.open(output.value.key);
+        return this.open(output.value.key, output.value.broker ?? "kiwoom");
       case "ws_send": {
         const socket = this.sockets.get(output.value.key);
         if (socket?.readyState === SOCKET_OPEN) socket.send(output.value.text);
@@ -116,10 +126,20 @@ export class EngineHost {
     socket.close();
   }
 
-  private open(key: string): void {
+  private open(key: string, broker: "kiwoom" | "kis"): void {
     const previous = this.sockets.get(key);
     if (previous) this.detach(previous);
-    const socket = this.deps.openSocket(this.deps.endpoints.wsUrl);
+    let socket: HostSocket;
+    if (broker === "kis") {
+      if (this.kisBridge === null) {
+        this.dispatch({ type: "ws_closed", value: { key } });
+        return;
+      }
+      const target = kisBridgeWsTarget(this.kisBridge);
+      socket = this.deps.openSocket(target.url, target.protocols);
+    } else {
+      socket = this.deps.openSocket(this.deps.endpoints.wsUrl);
+    }
     this.sockets.set(key, socket);
     const live = () => this.sockets.get(key) === socket;
     socket.onopen = () => live() && this.dispatch({ type: "ws_opened", value: { key } });
@@ -150,12 +170,33 @@ export class EngineHost {
   }
 
   private fetchCall(call: EngineHttpCall, orderKey?: string): void {
-    const headers: Record<string, string> = { "api-id": call.apiId, "content-type": "application/json;charset=UTF-8" };
-    if (call.token !== null) headers.authorization = `Bearer ${call.token}`;
-    if (call.continueKey !== undefined) {
-      headers["cont-yn"] = "Y";
-      headers["next-key"] = call.continueKey;
+    const isKis = call.broker === "kis";
+    let url: string;
+    let method: "GET" | "POST";
+    let headers: Record<string, string>;
+    let body: string | undefined;
+    if (isKis) {
+      if (this.kisBridge === null) {
+        this.dispatch({ type: "http", value: { id: call.id, result: failed("connect", false) } });
+        return;
+      }
+      const request = buildKisHttpRequest(this.kisBridge, call);
+      url = request.url;
+      method = request.method;
+      headers = request.headers;
+      body = request.body;
+    } else {
+      url = `${this.deps.endpoints.restUrl}${call.path}`;
+      method = "POST";
+      headers = { "api-id": call.apiId, "content-type": "application/json;charset=UTF-8" };
+      if (call.token !== null) headers.authorization = `Bearer ${call.token}`;
+      if (call.continueKey !== undefined) {
+        headers["cont-yn"] = "Y";
+        headers["next-key"] = call.continueKey;
+      }
+      body = call.body;
     }
+    const orderPath = isKis ? isKisOrderPath(call.path) : call.path === ORDER_PATH;
     const abort = new AbortController();
     let timedOut = false;
     const timer = this.deps.setTimer(() => {
@@ -164,18 +205,22 @@ export class EngineHost {
     }, HTTP_TIMEOUT_MS);
     if (orderKey !== undefined && this.deps.measure?.() && this.deps.epochNow) this.deps.onOrderSend?.(orderKey, this.deps.epochNow());
     void this.deps
-      .fetch(`${this.deps.endpoints.restUrl}${call.path}`, { method: "POST", headers, body: call.body, signal: abort.signal })
+      .fetch(url, { method, headers, ...(body === undefined ? {} : { body }), signal: abort.signal })
       .then(
         async (response): Promise<EngineHttpResult> => {
           try {
-            const body = await response.text();
-            const nextKey = response.headers?.get("cont-yn") === "Y" ? response.headers.get("next-key") : null;
-            return nextKey ? { type: "answered", status: response.status, body, nextKey } : { type: "answered", status: response.status, body };
+            const responseBody = await response.text();
+            const nextKey = isKis
+              ? kisNextPageKey(response.headers)
+              : response.headers?.get("cont-yn") === "Y"
+                ? response.headers.get("next-key")
+                : null;
+            return nextKey ? { type: "answered", status: response.status, body: responseBody, nextKey } : { type: "answered", status: response.status, body: responseBody };
           } catch {
             return failed(timedOut ? "await_response" : "read_body", timedOut);
           }
         },
-        (): EngineHttpResult => (timedOut ? failed("await_response", true) : failed(call.path === ORDER_PATH ? "await_response" : "connect", false)),
+        (): EngineHttpResult => (timedOut ? failed("await_response", true) : failed(orderPath ? "await_response" : "connect", false)),
       )
       .then((result) => {
         this.deps.clearTimer(timer);

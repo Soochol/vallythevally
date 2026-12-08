@@ -11,7 +11,7 @@ import type { DeviceSigner } from "../feed/ticket";
 import type { DeskEvent } from "../vault/engine/types";
 import { GatewayUnanswered } from "./client";
 import { GatewayOrders, memoryCommands } from "./orders";
-import { DirectCaller, type EngineChannel, EngineCaller, EngineTransport, ORDER_WAIT_MS, QUERY_WAIT_MS, type TransportDeps } from "./transport";
+import { DirectCaller, type EngineAccountRow, type EngineChannel, EngineCaller, EngineTransport, ORDER_WAIT_MS, QUERY_WAIT_MS, type TransportDeps } from "./transport";
 
 const NOW = Date.parse("2026-12-01T10:00:00+09:00");
 const KIWOOM = { broker: "kiwoom", brokerAccount: "5000000100" } as const;
@@ -175,7 +175,7 @@ describe("엔진 전송: 요청과 답 짝짓기", () => {
   });
 });
 
-function engineRig(rows = [{ target: KIWOOM, label: "주계좌" }]) {
+function engineRig(rows: readonly EngineAccountRow[] = [{ target: KIWOOM, label: "주계좌" }]) {
   const base = rig();
   const answers: Record<string, GatewayOutcome> = {};
   base.channel.onRequest = (id, message) => {
@@ -225,15 +225,15 @@ describe("엔진 호출기", () => {
     expect(channel.requests.map((request) => request.message.type)).toEqual(["order_switch"]);
   });
 
-  test("기간 체결은 오늘이 들어 있을 때만 오늘 체결로 답하고 그 밖은 지원하지 않는다", async () => {
+  test("기간 체결은 오늘 하루만 답하고 과거 날짜가 섞인 구간은 지원하지 않는다", async () => {
     const { caller, answers, channel } = engineRig();
     const fill = { orderNo: "0000123", symbol: "005930", side: "buy", quantity: 3, price: 71_500, filledAtMs: NOW, venue: "krx" } as const;
     answers.fills = ok({ type: "fills", items: [fill] });
     expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261201", to: "20261201" })).toEqual(ok({ type: "fills_range", days: [{ day: "20261201", items: [fill] }] }));
-    expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261101", to: "20261201" })).toEqual(ok({ type: "fills_range", days: [{ day: "20261201", items: [fill] }] }));
+    expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261101", to: "20261201" })).toEqual(err("unsupported"));
     expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261101", to: "20261130" })).toEqual(err("unsupported"));
     expect(await caller.call({ type: "fills_range", target: KIWOOM, from: "20261202", to: "20261203" })).toEqual(err("unsupported"));
-    expect(channel.requests).toHaveLength(2);
+    expect(channel.requests).toHaveLength(1);
   });
 
   test("계좌 목록은 열쇠가 아는 계좌와 기능 집합이고, 구독 호출은 보낼 것이 없으며, 엔진에 없는 호출은 지원하지 않는다", async () => {
@@ -364,5 +364,38 @@ describe("직결 전용 호출기(DirectCaller): 게이트웨이 폴백 없음",
       }),
     );
     expect(r.timers.items).toHaveLength(0);
+  });
+
+  test("앱 안에서는 다리가 준비된 한투 계좌의 조회·주문을 엔진으로 보내고, 다리가 없어 앱 전용 목록에만 남으면 unsupported로 거절한다", async () => {
+    const hadWindow = "window" in globalThis;
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    Object.defineProperty(globalThis, "window", { value: { __TAURI_INTERNALS__: {} }, configurable: true, writable: true });
+    try {
+      const appRig = engineRig([
+        { target: KIWOOM, label: "키움" },
+        { target: KIS, label: "한투" },
+      ]);
+      appRig.answers.balance = ok({ type: "balance", balance: { purchaseWon: 100, evaluationWon: 120, profitWon: 20 } });
+      appRig.answers.order = ok({ type: "order_accepted", orderNo: "KIS-001", duplicate: false });
+      const withBridge = new DirectCaller({
+        engine: () => appRig.caller,
+        engineReady: () => true,
+        appOnlyRows: () => [],
+      });
+      expect(await withBridge.call({ type: "balance", target: KIS })).toEqual(appRig.answers.balance);
+      expect(await withBridge.call({ type: "order", order: signedOrder(KIS), cashOnly: true })).toEqual(appRig.answers.order);
+
+      const noBridgeRig = engineRig([{ target: KIWOOM, label: "키움" }]);
+      const withoutBridge = new DirectCaller({
+        engine: () => noBridgeRig.caller,
+        engineReady: () => true,
+        appOnlyRows: () => [{ target: KIS, label: "한투" }],
+      });
+      expect(await withoutBridge.call({ type: "balance", target: KIS })).toEqual(err("unsupported"));
+      expect(await withoutBridge.call({ type: "order", order: signedOrder(KIS), cashOnly: true })).toEqual(err("unsupported"));
+    } finally {
+      if (hadWindow) Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true, writable: true });
+      else Reflect.deleteProperty(globalThis, "window");
+    }
   });
 });

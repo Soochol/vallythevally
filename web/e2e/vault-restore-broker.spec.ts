@@ -3,11 +3,8 @@ import { toBase64url } from "../src/vault/bytes";
 import { sealKeys } from "../src/vault/sync";
 import { showDirectMeta, test } from "./fixtures/direct-app";
 import type { SyntheticGateway } from "./fixtures/vault";
-import { BROKER_BROWSER_ARGS } from "./fixtures/vault-engine";
 import { cell, expect } from "./harness";
 import { openSystemSettings } from "./system-menu";
-
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 const PASSWORD = "합성-동기화-비밀번호-구름";
 const ACCOUNT = toBase64url(new Uint8Array(16).fill(1));

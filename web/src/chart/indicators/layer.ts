@@ -589,6 +589,7 @@ export class IndicatorLayer {
       this.rebuildSeries();
     }
     this.applyStretch();
+    if (!this.broken && configs.some((c) => c.visible && usesWorker(c))) this.port.warm?.();
     this.create(fresh);
     this.quotes.syncFeeds();
     this.micro.syncFeeds();

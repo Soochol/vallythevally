@@ -262,12 +262,61 @@ impl TradingDayCalendar {
         }
         !matches!(date.weekday(), Weekday::Sat | Weekday::Sun)
     }
+
+    pub fn snapshot_days(&self) -> (Vec<String>, Vec<String>) {
+        let mut closed: Vec<u32> = self.holidays.iter().copied().collect();
+        let mut open = Vec::new();
+        for (&date, &is_closed) in &self.overrides {
+            if is_closed {
+                closed.push(date);
+            } else {
+                open.push(date);
+            }
+        }
+        closed.sort_unstable();
+        closed.dedup();
+        open.sort_unstable();
+        open.dedup();
+        let format = |date: u32| format!("{date:08}");
+        (closed.into_iter().map(format).collect(), open.into_iter().map(format).collect())
+    }
 }
 
 pub fn is_trading_day(paths: &CollectorPaths, date: KstDate) -> bool {
     match is_closed_by_calendar_files(paths, date) {
         Some(closed) => !closed,
         None => is_weekday(date),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalendarSnapshot {
+    pub market_closed_today: bool,
+    pub closed_days: Option<Vec<String>>,
+    pub open_overrides: Option<Vec<String>>,
+}
+
+impl CalendarSnapshot {
+    pub fn weekdays_only(date: KstDate) -> Self {
+        Self { market_closed_today: !is_weekday(date), closed_days: None, open_overrides: None }
+    }
+
+    pub async fn load_async(paths: CollectorPaths, date: KstDate) -> Self {
+        if paths.hoga_dir().is_none() && paths.shared_dir().is_none() {
+            return Self::weekdays_only(date);
+        }
+        let year = date.year();
+        tokio::task::spawn_blocking(move || {
+            let calendar = TradingDayCalendar::load(&paths, [year - 1, year, year + 1]);
+            let (closed_days, open_overrides) = calendar.snapshot_days();
+            Self {
+                market_closed_today: !calendar.is_trading_day(date),
+                closed_days: (!closed_days.is_empty()).then_some(closed_days),
+                open_overrides: (!open_overrides.is_empty()).then_some(open_overrides),
+            }
+        })
+        .await
+        .unwrap_or_else(|_| Self::weekdays_only(date))
     }
 }
 

@@ -1,7 +1,5 @@
-import { BROKER_BROWSER_ARGS, showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
+import { showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
 import { cell, expect, fixedWait } from "./harness";
-
-test.use({ launchOptions: { chromiumSandbox: true, args: BROKER_BROWSER_ARGS } });
 
 const SEEN_KEY = "tikk.sunset.appOnlyOrders";
 const NOTICE = "이제 이 계좌의 주문은 데스크톱 앱에서 할 수 있습니다";

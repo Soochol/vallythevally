@@ -184,4 +184,20 @@ describe("키 보유 스토어", () => {
     expect(state().appOnlyAccounts).toHaveLength(2);
     expect(accountSignatureOf(state())).toBe("kis:12345678-01");
   });
+
+  test("데스크톱 앱 안에서는 한투 계좌만 있어도 hasDirectAccount가 참이다", () => {
+    state().setEngine("ready");
+    state().receiveKeys([{ id: A, broker: "kis", alias: "한투", disabled: false }]);
+    state().receiveEvent({ type: "key_account", key: A, account: "50112233-01" });
+    expect(hasDirectAccount(state())).toBe(false);
+    const hadWindow = "window" in globalThis;
+    const prevWindow = (globalThis as { window?: unknown }).window;
+    Object.defineProperty(globalThis, "window", { value: { __TAURI_INTERNALS__: {} }, configurable: true, writable: true });
+    try {
+      expect(hasDirectAccount(state())).toBe(true);
+    } finally {
+      if (hadWindow) Object.defineProperty(globalThis, "window", { value: prevWindow, configurable: true, writable: true });
+      else Reflect.deleteProperty(globalThis, "window");
+    }
+  });
 });

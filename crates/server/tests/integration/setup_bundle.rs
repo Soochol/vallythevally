@@ -508,3 +508,29 @@ async fn an_export_made_while_layouts_and_drawings_change_is_one_consistent_snap
         }
     }
 }
+
+#[tokio::test]
+async fn an_import_ignores_public_mode_journal_documents_without_failing() {
+    let (from, into) = (machine().await, machine().await);
+    fill(&from).await;
+    let mut bundle = from.export().await;
+    bundle["documents"].as_array_mut().unwrap().push(json!({
+        "kind": "journal",
+        "id": "2026-11",
+        "revision": 3,
+        "deleted": false,
+        "body": {
+            "entries": [{
+                "accountRef": "acc_opaque_1234",
+                "day": "2026-11-09",
+                "orderNo": "ord-1",
+                "code": "005930",
+                "memo": "돌파",
+                "tags": ["돌파"]
+            }]
+        }
+    }));
+    let (status, answer) = into.import(&bundle).await;
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(into.snapshot().await, from.snapshot().await);
+}

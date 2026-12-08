@@ -37,7 +37,7 @@ pub enum AskError {
     Unexpected(String),
 }
 
-fn ask(socket: &Path) -> Result<Reply, AskError> {
+pub(crate) fn ask(socket: &Path) -> Result<Reply, AskError> {
     let stream = UnixStream::connect(socket).map_err(|error| match error.kind() {
         io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused => AskError::DaemonOff,
         _ => AskError::Unexpected(format!("{}에 연결하지 못했습니다: {error}", socket.display())),

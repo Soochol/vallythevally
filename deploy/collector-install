@@ -124,7 +124,7 @@ for unit in vally-collector.service vally-collector-alert.service vally-history.
     prepare_target "$here/systemd/$unit" "$unit_dir/$unit" 644 yes || fail_staging "$@"
     [ "$stage_action" != skip ] && set -- "$@" "$stage_action" "$stage_real"
 done
-for unit in vally-financials.service vally-screener.service; do
+for unit in vally-financials.service vally-screener.service vally-etf.service vally-collector-alert-watch.service; do
     prepare_target "$here/systemd/$unit" "$unit_dir/$unit" 644 no || fail_staging "$@"
     [ "$stage_action" != skip ] && set -- "$@" "$stage_action" "$stage_real"
 done
