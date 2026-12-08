@@ -1449,7 +1449,7 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(cardHeight).toBe(160);
   });
 
-  test("초촘촘 10호가 창은 자유 배치에서 220×234까지 줄어들고 사다리 행이 밖으로 넘치지 않는다", async ({ page, scenario }) => {
+  test("초촘촘 10호가 창은 자유 배치에서 220×228까지 줄어들고 사다리 행이 밖으로 넘치지 않는다", async ({ page, scenario }) => {
     const layout = scenario.documents.layout(DEFAULT_LAYOUT_ID);
     const windows: LayoutWindow[] = [
       { id: "cell-0", link: null, kind: "chart", symbol: CODE, venue: "combined", period: "D", chartSettings: SETTINGS },
@@ -1471,7 +1471,7 @@ test.describe("10호가 창 높이 축소", () => {
     await expect.poll(async () => {
       const box = (await bookFrame.boundingBox())!;
       return { w: Math.round(box.width), h: Math.round(box.height) };
-    }).toEqual({ w: 220, h: 234 });
+    }).toEqual({ w: 220, h: 228 });
     await expect.poll(async () => (await ladderFit(page)).outside).toBe(0);
     const fit = await ladderFit(page);
     expect(fit.total).toBeGreaterThanOrEqual(4);

@@ -231,9 +231,9 @@ test("실제 머리 끌기는 안내선으로 가장자리에 붙고 크기 조�
   await page.mouse.up();
   const minimum = await boxOf(frame(page, "cell-1"));
   expect(minimum.width).toBe(280);
-  expect(minimum.height).toBe(194);
+  expect(minimum.height).toBe(188);
   expect(minimum.width).toBeLessThan(previous.width);
-  await expect(page.getByRole("status").filter({ hasText: "차트 2 창은 280×194" })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "차트 2 창은 280×188" })).toBeVisible();
   const east = await boxOf(frame(page, "cell-1").locator('[data-resize-handle="e"]'));
   await page.mouse.move(east.x + east.width / 2, east.y + east.height / 2);
   await page.mouse.down();
@@ -571,7 +571,7 @@ test("네 대각선 모서리 모두 가로·세로를 동시에 조절하고 �
   await page.mouse.up();
   const minimum = await boxOf(frame(page, "cell-0"));
   expect(minimum.width).toBe(280);
-  expect(minimum.height).toBe(194);
+  expect(minimum.height).toBe(188);
   expect(Math.abs((minimum.x + minimum.width) - (snapped.x + snapped.width))).toBeLessThanOrEqual(2);
   expect(Math.abs((minimum.y + minimum.height) - (snapped.y + snapped.height))).toBeLessThanOrEqual(2);
 
