@@ -1,0 +1,24 @@
+[package]
+name = "test-features"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+account-server = { path = "../account-server", features = ["fake-idp"] }
+futures-util = "0.3"
+rustix = { version = "1", features = ["process", "fs", "net"] }
+sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "postgres", "sqlite", "migrate", "macros"] }
+subtle = "2"
+tokio = { version = "1", features = ["test-util", "process", "io-util"] }
+tracing-log = "0.2"
+
+[build-dependencies]
+syn = { version = "3", features = ["visit-mut"] }
+
+[lints]
+workspace = true
