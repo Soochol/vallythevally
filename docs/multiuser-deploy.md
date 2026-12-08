@@ -45,17 +45,15 @@
 
 ### 서버 Caddyfile 교체와 vault-app-direct 표식
 
-`multiuser-install`은 서버의 Caddyfile을 바꾸지 않는다. root 소유의 `/etc/caddy/Caddyfile`은 배포 계정이 쓸 수 없고, 입구 변경은 사용자 확인 대상이다. 옛 판은 `/app/*`를 열 때 `vault-app-direct` 표식 파일을 보고(`try_files /vault-app-direct`) 저장소 판은 보지 않는다. 설치가 표식을 계속 게시하므로 두 판 모두에서 `/app/*`가 동작한다.
+`multiuser-install`은 서버의 Caddyfile을 바꾸지 않는다. 서버 PC가 쓰는 파일은 `/home/server/vally-data/tikk-caddy/Caddyfile`이며 `tikk-caddy` 컨테이너 안에 `/etc/caddy/Caddyfile`로 걸린다. 입구 변경은 사용자 확인 대상이다. 옛 판은 `/app/*`를 열 때 `vault-app-direct` 표식 파일을 보고(`try_files /vault-app-direct`) 저장소 판은 보지 않는다. 설치가 표식을 계속 게시하므로 두 판 모두에서 `/app/*`가 동작한다.
 
 교체는 사용자가 확인한 뒤 서버 PC의 저장소 폴더에서 한다.
 
-1. `diff /etc/caddy/Caddyfile deploy/multiuser/Caddyfile`로 서버에서만 고친 줄이 없는지 본다. 있으면 멈추고 먼저 저장소에 반영한다.
-2. 이전 파일을 남기고 바꾼다: `sudo cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.bak`, `sudo cp deploy/multiuser/Caddyfile /etc/caddy/Caddyfile`.
-3. 검사한다: `sudo caddy validate --config /etc/caddy/Caddyfile`. 실패하면 `.bak`을 되돌려 놓고 reload하지 않는다.
-4. 다시 읽힌다: `sudo caddy reload --config /etc/caddy/Caddyfile --address unix//tmp/caddy-admin.sock`. Caddy가 `tikk-caddy` 컨테이너로 돌면 3·4는 `docker exec tikk-caddy caddy validate --config /etc/caddy/Caddyfile`과 위 `TIKK_CADDY_RELOAD` 기본 명령을 쓰고, 컨테이너에 걸린 호스트 파일을 2에서 바꾼다.
-5. `curl -s -o /dev/null -w '%{http_code}' -A 'TikkDesktop/0.1.0' https://vault.tikk.trading/app/vault.html`이 200인지 본다.
+1. `diff /home/server/vally-data/tikk-caddy/Caddyfile deploy/multiuser/Caddyfile`로 서버에서만 고친 줄이 없는지 본다. 있으면 멈추고 먼저 저장소에 반영한다.
+2. 파일을 손으로 복사하지 않고 [공개 입구](cloud-entry.md)의 `전환 전 확인`과 `Caddy 전환` 절차(`deploy/entry/caddyctl check`, `apply`)로 바꾼다. 이 Caddyfile은 환경 파일과 추가 마운트가 필요해 파일만 바꿔 다시 읽히면 실패한다.
+3. `curl -s -o /dev/null -w '%{http_code}' -A 'TikkDesktop/0.1.0' https://vault.tikk.trading/app/vault.html`이 200인지 본다.
 
-표식은 다음이 모두 맞은 뒤 후속 PR에서 없앤다: 서버의 Caddyfile을 위 절차로 바꿨고, `grep -c 'try_files /vault-app-direct' /etc/caddy/Caddyfile`이 0이며, 5의 확인이 200이다. 후속 PR은 `deploy/multiuser-install`의 표식 쓰기, `Caddyfile`의 `handle /vault-app-direct`, 이를 확인하는 시험을 함께 지운다.
+표식은 다음이 모두 맞은 뒤 후속 PR에서 없앤다: 서버의 Caddyfile을 위 절차로 바꿨고, `grep -c 'try_files /vault-app-direct' /home/server/vally-data/tikk-caddy/Caddyfile`이 0이며, 3의 확인이 200이다. 후속 PR은 `deploy/multiuser-install`의 표식 쓰기, `Caddyfile`의 `handle /vault-app-direct`, 이를 확인하는 시험을 함께 지운다.
 
 ### 기존 게이트웨이 셀 호스트 정리
 
@@ -321,7 +319,7 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
 
 ## 원본 서버
 
-`deploy/multiuser/Caddyfile`이 호스트별 TLS와 헤더를 맡는다. 이 PC에는 Caddy가 없어 문법 검사(`caddy validate`)는 아직 돌리지 않았다. 헤더 값은 `web/src/vault/headers.test.ts`가 `headers.ts`와 대조한다.
+`deploy/multiuser/Caddyfile`이 호스트별 처리와 헤더를 맡는다. 입구는 둘이다. 직접 TLS(`:8444`)와 루프백 평문(`:8081`, `cloudflared` 터널)이며 호스트별 처리는 같다. 서버 PC에 적용하는 절차, 클라이언트 IP 헤더, DDNS·방패 모드는 [공개 입구](cloud-entry.md)를 따른다. 파일을 서버에 손으로 복사하지 않는다. 헤더 값은 `web/src/vault/headers.test.ts`가 `headers.ts`와 대조하고, 두 입구의 동작은 `scripts/test-entry-caddy.py`가 로컬 Docker의 Caddy로 확인한다.
 
 - `tikk.trading`: 정적 번들(`/opt/tikk/web`)과 `api`(`/v1/*`, `/api/*`). `/internal/*`과 `/vault.html`은 404다. 앱 CSP는 `rt.`·금고 출처를 연다(남은 `gw.` CSP 정리는 2차 작업).
 - `vault.tikk.trading`: `vault.html`·`/assets/*`·`vault-config.json`(`/etc/tikk/vault`)만 내준다. 금고 CSP와 `Origin-Agent-Cluster: ?1`은 금고 문서에 건다.
@@ -330,4 +328,4 @@ auth | curl --config - -s -H 'Content-Type: application/json' -d '{"signup":"pau
 
 ## 아직 정하지 않은 것
 
-- 공개 호스트 이름의 TLS 종료·L4 부하분산·고정 IP·Cloudflare 규칙은 운영 점검표에 이어 적는다.
+- 공개 호스트 이름의 L4 부하분산·고정 IP·Cloudflare 규칙은 운영 점검표에 이어 적는다. TLS 종료 위치는 [공개 입구](cloud-entry.md)에 있다.

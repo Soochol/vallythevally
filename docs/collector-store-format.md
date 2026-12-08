@@ -12,11 +12,17 @@ store/<YYYYMMDD>/            정리가 끝난 날. 앱이 읽는다.
   <타입>/<버킷 번호>.parquet   예: 0B/056.parquet
   verify.json               원문 대조 결과(아래 "verify.json")
   complete.json             정리 완료 표시(아래 "complete.json")
+  manifest.json             봉인일 목록(아래 "manifest.json")
 store/<YYYYMMDD>.old-<시각>/ 다시 정리하는 중 잠깐 있는 옛 폴더. 앱은 읽지 않는다.
 store/prune.log.jsonl        원문 지우기 기록(아래 "원문 지우기")
+store/warm.json              보관 뿌리 표지(아래 "보관 뿌리 표지")
+store/uploads/<YYYYMMDD>.json R2 올림 기록(아래 "R2 객체와 올림 기록")
+store/uploads/alerted.json   이미 알린 올리기 실패(날짜, 종류)
+store/placement/.lock        옮기기와 올리기가 같은 날을 동시에 다루지 않게 하는 잠금
 ```
 
-- 앱은 `store/<YYYYMMDD>/` 가운데 `complete.json`이 있는 날짜만 읽는다. `.tmp`와 `.old-<시각>` 폴더는 읽지 않는다.
+- 앱은 `store/<YYYYMMDD>/` 가운데 `complete.json`이 있는 날짜만 읽는다. `.tmp`, `.old-<시각>`, `.moved-<시각>` 폴더는 읽지 않는다.
+- 로컬에 없는 날짜는 보관 뿌리에서 읽는다([봉인일 보관 뿌리](collector-warm.md)).
 - `<타입>`은 키움 실시간 타입 코드다. 대소문자를 구분한다. 받는 열한 가지는 `0B`·`0D`·`0w`·`0F`·`1h`·`0H`·`0E`·`0g`·`0J`·`0U`·`0s`다. 그날 행이 없는 타입은 폴더가 없다.
 - `<버킷 번호>`는 세 자리 0 채움 정수다. 종목 하나의 행은 한 타입에서 파일 하나에만 있다. 행이 없는 버킷은 파일이 없다. 타입 폴더의 `*.parquet`를 모두 읽으면 그 타입의 전부다.
 - 버킷은 `symbol`의 UTF-8 바이트에 FNV-1a 64비트(오프셋 `0xcbf29ce484222325`, 소수 `0x100000001b3`)를 적용한 값을 버킷 수로 나눈 나머지다. 기본 버킷 수는 64다. 종목 하나의 파일만 읽으려면 이 규칙으로 번호를 구한다. 예를 들어 `005930_AL`은 64개일 때 56번이다.
@@ -148,6 +154,35 @@ store/prune.log.jsonl        원문 지우기 기록(아래 "원문 지우기")
 - 그날 뒤로 관측일이 보관 기간만큼 지났다. 기간은 지우기를 도는 날(`--date`)로 정한다. 처음 `complete.json`을 쓴 날(`store/` 아래 `complete.json`이 있는 가장 이른 날짜)을 포함한 10관측일 동안은 7관측일이고 그 뒤는 1관측일이다. 세 값은 `--keep-early`(7), `--keep`(1), `--early-period`(10)로 바꾼다. 관측일은 `collector-calendar`의 셈이고 휴장일은 들지 않는다. `calendar/`의 특일정보 캐시만 읽고 받지 않으므로, 캐시가 없어 관측일을 판단할 수 없으면 지우지 않는다. 달력은 처음 `complete.json`을 쓴 날이 속한 해부터 올해(12월이면 내년)까지 싣는다. 중간에 캐시가 없는 해가 끼면 그 해의 날은 판단 모름이라 지우지 않는데, 원문을 잃는 쪽이 아니라 남기는 쪽으로 실패하는 것이므로 옳고, 대신 그 해의 캐시를 채울 때까지 그 앞 원문이 계속 남는 것이 한계다.
 
 결과는 `store/prune.log.jsonl`에 줄마다 `run_date`, `date`, `action`(`deleted`·`kept`·`failed`)으로 덧붙인다. `deleted`에는 `bytes`, `kept`에는 `reason`이 있다. 까닭은 `no_complete`, `complete_unreadable`, `verification_failed`, `unfinalized_count_missing`, `unfinalized`(`total`과 종류별 `kinds`), `raw_fingerprint_missing`, `raw_changed_after_complete`(다른 파일 수 `files`와 그 가운데 앞 다섯 개의 경로 `examples`), `raw_has_unread_files`(정리가 읽지 않는 파일 수 `files`와 앞 다섯 개의 경로 `examples`), `raw_unreadable`(`detail`), `within_retention`(`keep_observation_days`), `observation_unknown`이다. 지우는 부분은 `raw/` 바로 아래 8자리 날짜 폴더가 아닌 경로를 거부한다.
+
+## manifest.json
+
+봉인일의 파일 목록이다. 보관 뿌리로 옮기거나 밖으로 올린 사본이 원본과 같은지 대조하는 기준이다. `finalize`가 `complete.json`을 쓴 뒤 `.tmp` 폴더를 갈아 끼우기 전에 쓴다. 쓰지 못하면 그날을 올리지 않는다. 시각은 적지 않는다.
+
+| 키 | 뜻 |
+|---|---|
+| `format_version`, `date` | 이 파일의 형식 버전(1), 날짜(`YYYYMMDD` 수) |
+| `files[]` | `manifest.json` 자신을 뺀 날짜 폴더의 모든 파일. `path`(날짜 폴더 기준 상대 경로, `/`로 잇는다), `bytes`, `sha256`(소문자 16진). `path` 순이다 |
+
+대조는 목록의 파일이 모두 있고 크기와 sha256이 같으며 목록에 없는 파일이 없을 때 통과한다.
+
+- `collector warm manifest [--data <폴더>] [--date YYYYMMDD]`는 목록이 없는 봉인일의 목록을 채운다. `complete.json`의 `verify.passed`가 `true`이고 `verify.json`의 `files`가 적은 Parquet 파일·크기가 지금 폴더와 같은 날만 쓴다. 이미 있는 목록은 다시 쓰지 않는다.
+- `collector warm verify [--data <폴더>] [--date YYYYMMDD]`는 봉인일을 목록과 대조한다. 목록이 없거나 다른 날이 하나라도 있으면 종료 코드 1이다.
+- 목록을 쓴 뒤 `finalize --verify-only`가 다른 내용의 `verify.json`을 쓰면 대조에 실패한다. 그날을 다시 정리하면 목록도 새로 쓴다.
+
+## 보관 뿌리 표지
+
+`store/warm.json`은 `{"format_version":1,"root":"<보관 뿌리 절대 경로>"}`다. 옮기기 명령이 표식 파일을 확인한 뒤, 첫 로컬 폴더를 지우기 전에 쓴다. 없거나 해석할 수 없으면 읽는 쪽은 로컬만 본다. 보관 뿌리의 날짜 폴더는 `<root>/store/<YYYYMMDD>/`이고 안의 구조는 로컬과 같다.
+
+## R2 객체와 올림 기록
+
+R2 객체 열쇠는 `store/v1/<YYYYMMDD>/<날짜 폴더 안의 상대 경로>`다. `manifest.json`과 그 목록의 모든 파일이 올라간다. `manifest.json`은 마지막에 올라가므로 이 객체가 있는 날짜만 온전하다.
+
+`store/uploads/<YYYYMMDD>.json`은 대조까지 끝난 날의 기록 `{"format_version":1,"date":…,"destination":…,"manifest_sha256":…,"files":…,"bytes":…}`다. `destination`은 endpoint와 bucket을 이은 글자의 sha256이다. 로컬 `manifest.json`의 sha256이 `manifest_sha256`과 다르면 아직 올리지 않은 것으로 본다.
+
+## R2 보관 캐시
+
+캐시 뿌리의 구조는 보관 뿌리와 같다. `<root>/cache.json`은 `{"format_version":1,"r2_config":"<R2 설정 파일 절대 경로>"}`이고, 이 파일이 있는 뿌리의 날짜 폴더에서는 읽는 쪽이 목록에 있고 로컬에 없는 파일을 R2에서 받는다. `<root>/.vally-warm-cache`는 사람이 만드는 표식 파일이다. 날짜 폴더는 `<YYYYMMDD>.tmp/`에 `manifest.json`, `complete.json`, `verify.json`을 받아 대조한 뒤 이름을 바꿔 만든다. 파일의 접근 시각(atime)이 비우기 순서다.
 
 ## 열 표
 

@@ -41,8 +41,12 @@ pub fn sync_tree(root: &Path) -> io::Result<()> {
 }
 
 pub fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    fs::create_dir_all(path.parent().expect("쓰는 경로에는 폴더가 있다"))?;
+    write_atomically_in_existing_folder(path, bytes)
+}
+
+pub fn write_atomically_in_existing_folder(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let folder = path.parent().expect("쓰는 경로에는 폴더가 있다");
-    fs::create_dir_all(folder)?;
     let mut temporary = NamedTempFile::new_in(folder)?;
     temporary.write_all(bytes)?;
     temporary.flush()?;

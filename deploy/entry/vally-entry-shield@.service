@@ -1,0 +1,9 @@
+[Unit]
+Description=공개 입구 방패 모드 %i
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/vally/tikk-entry.env
+EnvironmentFile=%h/.config/vally/cloudflare-dns.env
+ExecStart=/usr/bin/python3 -I %h/apps/vallythevally/deploy/entry/entrydns %i
+TimeoutStartSec=50
