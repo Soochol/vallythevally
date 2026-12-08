@@ -1,6 +1,5 @@
 import { useOutageStore } from "../features/status/outageStore";
 import type { FillDay } from "../api/generated/contract/FillDay";
-import type { TradingExecutionHistory } from "../api/generated/TradingExecutionHistory";
 import type { MarginPolicy } from "../api/generated/MarginPolicy";
 import type { OrdersMargin } from "../api/generated/OrdersMargin";
 import { marginLocked } from "../features/order/funds";
@@ -42,6 +41,7 @@ import type { TradingOrderable } from "../api/generated/TradingOrderable";
 import type { OrderSide } from "../api/generated/OrderSide";
 import type { Venue } from "../api/generated/Venue";
 import { ApiRequestError } from "../api/http";
+import type { ExecutionHistory } from "../api/trading";
 import { base64url, type DeviceSigner } from "../feed/ticket";
 import { GatewayUnanswered } from "./client";
 import type { OrderFence } from "../features/order/unresolved";
@@ -361,18 +361,18 @@ export class GatewayOrders {
     return { accountRef: accountRefOf(target), orders: await Promise.all(items.map((item) => this.openRow(item))) };
   }
 
-  async executionHistory(account: string | null, range: readonly [string, string] | null): Promise<TradingExecutionHistory> {
+  async executionHistory(account: string | null, range: readonly [string, string] | null): Promise<ExecutionHistory> {
     const target = await this.target(account);
     const today = kstDay(this.deps.now());
     const [from, to] = range ?? [kstDay(this.deps.now() - (MAX_FILL_RANGE_DAYS - 1) * DAY_MS), today];
     const last = to < today ? to : today;
     const fills: FillDay[] = [];
-    let pendingDays = 0;
+    let unavailableDays = 0;
     for (let start = from; start <= last; start = addDays(start, MAX_FILL_RANGE_DAYS)) {
       const chunkEnd = addDays(start, MAX_FILL_RANGE_DAYS - 1);
       const chunk = await this.servedFills(target, start, chunkEnd < last ? chunkEnd : last, today);
       fills.push(...chunk.days);
-      pendingDays += chunk.pendingDays;
+      unavailableDays += chunk.unavailableDays;
     }
     const days = await Promise.all(
       fills.map(async (day) => ({
@@ -382,17 +382,17 @@ export class GatewayOrders {
         ),
       })),
     );
-    return { accountRef: accountRefOf(target), today, from, to, days, pendingDays };
+    return { accountRef: accountRefOf(target), today, from, to, days, pendingDays: 0, unavailableDays };
   }
 
-  private async servedFills(target: BrokerAccountRef, from: string, to: string, today: string): Promise<{ readonly days: readonly FillDay[]; readonly pendingDays: number }> {
+  private async servedFills(target: BrokerAccountRef, from: string, to: string, today: string): Promise<{ readonly days: readonly FillDay[]; readonly unavailableDays: number }> {
     try {
-      return { days: await this.fillsBetween(target, from, to), pendingDays: 0 };
+      return { days: await this.fillsBetween(target, from, to), unavailableDays: 0 };
     } catch (error) {
       if (!(error instanceof GatewayRefused && error.error.code === "unsupported") || from === today) throw error;
       const askedDays = (Date.parse(to) - Date.parse(from)) / DAY_MS + 1;
-      if (to !== today) return { days: [], pendingDays: askedDays };
-      return { days: await this.fillsBetween(target, today, today), pendingDays: askedDays - 1 };
+      if (to !== today) return { days: [], unavailableDays: askedDays };
+      return { days: await this.fillsBetween(target, today, today), unavailableDays: askedDays - 1 };
     }
   }
 
