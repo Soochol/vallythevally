@@ -448,8 +448,16 @@ test("웹 변형 금고 헤더는 127.0.0.1 연결을 CSP로 막고, 앱 전용 
       observer.observe(document, { childList: true, subtree: true });
     }
   });
-  await startKeyConnect(appPage);
-  await expect.poll(() => iframeMetrics(appPage)).toMatchObject({ src: `${VAULT_ORIGIN}/app/vault.html?mode=manage` });
+  await appPage.setViewportSize({ width: 1440, height: 900 });
+  await appPage.goto("/");
+  await expect(cell(appPage)).toHaveAttribute("aria-busy", "false");
+  await openSystemSettings(appPage);
+  const settingsTab = dialog(appPage).getByRole("tab", { name: /^증권사 · 계좌/ });
+  const connectAccount = dialog(appPage).getByRole("button", { name: "계좌 연결" });
+  await expect(settingsTab.or(connectAccount).first()).toBeVisible();
+  if ((await connectAccount.count()) === 0) await settingsTab.click();
+  await connectAccount.click();
+  await expect.poll(() => iframeMetrics(appPage)).toMatchObject({ src: `${VAULT_ORIGIN}/app/vault.html` });
   const appVaultFrame = appPage.frames().find((frame) => frame.url().startsWith(`${VAULT_ORIGIN}/app/vault.html`))!;
   const appResult = await appVaultFrame.evaluate(async (port: number) => {
     const violations: string[] = [];

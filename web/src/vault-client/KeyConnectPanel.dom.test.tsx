@@ -1,10 +1,8 @@
 // @vitest-environment happy-dom
-import { act, fireEvent, screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { AccountStatus } from "../api/generated/AccountStatus";
-import { installDirectControls } from "../feed/direct/controls";
 import { useAccountStore } from "../stores/account";
-import { useKeyPresenceStore } from "../stores/keyPresence";
 import { renderWithProviders, stubFetch } from "../test/domHarness";
 import { resetDomAfterEach } from "../test/domSetup";
 import type { VaultReply } from "../vault/protocol";
@@ -124,115 +122,4 @@ test("ready가 끝내 오지 않으면 시간 제한 뒤 오류 문구를 보이
   } finally {
     vi.useRealTimers();
   }
-});
-
-test("직결 모드에서 KeyConnectPanel은 게이트웨이에 연결 단추와 gw 입장권 호출 없이 엔진 상태를 보이고 다시 연결은 컨트롤을 부른다", () => {
-  const direct = document.createElement("meta");
-  direct.name = "tikk-direct";
-  direct.content = "on";
-  document.head.append(direct);
-  const reconnect = vi.fn();
-  installDirectControls({ reconnect, takeover: vi.fn(), retry: vi.fn(), keepOff: vi.fn(), resume: vi.fn(), checkIp: async () => null });
-  const keyId = "C".repeat(43);
-  useKeyPresenceStore.getState().setEngine("off");
-  const api = stubFetch((call) => {
-    if (call.pathname === "/v1/session") return { body: { provider: "google", createdAt: 1, account: "acct-1" } };
-    return undefined;
-  });
-  try {
-    const { client, fakeWindow } = renderPanel();
-    const sent: unknown[] = [];
-    fakeWindow.postMessage = (message: unknown) => sent.push(message);
-    deliver(fakeWindow, { type: "ready", status: { keys: 1, brokers: ["kiwoom"], connected: false } });
-
-    expect(screen.queryByRole("button", { name: "주문 서버에 연결" })).toBeNull();
-    expect(document.body.textContent).not.toContain("게이트웨이");
-
-    act(() => {
-      useKeyPresenceStore.getState().setEngine("ready");
-      useKeyPresenceStore.getState().receiveKeys([{ id: keyId, broker: "kiwoom", alias: "주계좌", disabled: false }]);
-      useKeyPresenceStore.getState().receiveEvent({ type: "seats", subscribe: [], release: [], overflow: [], pool: { type: "ip_registration_needed", sinceMs: 1 } });
-    });
-    expect(screen.getByTestId("key-connect-status").textContent).toBe("이 PC의 IP 등록 필요");
-    fireEvent.click(screen.getByRole("button", { name: "다시 연결" }));
-    expect(reconnect).toHaveBeenCalledTimes(1);
-
-    act(() => {
-      useKeyPresenceStore.getState().receiveEvent({ type: "seats", subscribe: [], release: [], overflow: [], pool: { type: "running" } });
-      useKeyPresenceStore.getState().setOwner(keyId, "owned");
-      useKeyPresenceStore.getState().receiveEvent({ type: "key", key: keyId, view: { type: "ready" } });
-    });
-    expect(screen.getByTestId("key-connect-status").textContent).toBe("연결됨");
-    expect(sent.filter((message) => (message as { type?: string }).type === "connect")).toEqual([]);
-    expect(api.callsTo("POST", "/v1/tickets")).toHaveLength(0);
-    client.clear();
-  } finally {
-    installDirectControls(null);
-    useKeyPresenceStore.getState().setEngine("off");
-    direct.remove();
-  }
-});
-
-function withDirectMeta(run: () => void) {
-  const direct = document.createElement("meta");
-  direct.name = "tikk-direct";
-  direct.content = "on";
-  document.head.append(direct);
-  try {
-    run();
-  } finally {
-    useKeyPresenceStore.getState().setEngine("off");
-    direct.remove();
-  }
-}
-
-test("직결 모드에서 한투 키만 저장돼 있으면 연결 확인 중에 머물지 않고 앱에서 주문한다고 보인다", () => {
-  withDirectMeta(() => {
-    const { client, fakeWindow } = renderPanel();
-    deliver(fakeWindow, { type: "ready", status: { keys: 1, brokers: [], connected: false } });
-    act(() => {
-      useKeyPresenceStore.getState().setEngine("ready");
-      useKeyPresenceStore.getState().receiveKeys([], [{ broker: "kis", brokerAccount: "12345678-01", alias: "한투" }]);
-    });
-    expect(screen.getByTestId("key-connect-status").textContent).toBe("저장됨 · 데스크톱 앱에서 주문");
-    client.clear();
-  });
-});
-
-test("직결 모드에서 키움 키가 모두 비활성이면 연결 확인 중에 머물지 않는다", () => {
-  withDirectMeta(() => {
-    const { client, fakeWindow } = renderPanel();
-    deliver(fakeWindow, { type: "ready", status: { keys: 1, brokers: [], connected: false } });
-    act(() => {
-      useKeyPresenceStore.getState().setEngine("ready");
-      useKeyPresenceStore.getState().receiveKeys([{ id: "L".repeat(43), broker: "kiwoom", alias: "주계좌", disabled: true }]);
-    });
-    expect(screen.getByTestId("key-connect-status").textContent).toBe("사용 중지됨");
-    client.clear();
-  });
-});
-
-test("직결 모드에서 키움 키는 꺼져 있고 한투 키가 있으면 앱에서 주문한다고 보인다", () => {
-  withDirectMeta(() => {
-    const { client, fakeWindow } = renderPanel();
-    deliver(fakeWindow, { type: "ready", status: { keys: 2, brokers: [], connected: false } });
-    act(() => {
-      useKeyPresenceStore.getState().setEngine("ready");
-      useKeyPresenceStore.getState().receiveKeys([{ id: "L".repeat(43), broker: "kiwoom", alias: "주계좌", disabled: true }], [{ broker: "kis", brokerAccount: null, alias: "한투" }]);
-    });
-    expect(screen.getByTestId("key-connect-status").textContent).toBe("저장됨 · 데스크톱 앱에서 주문");
-    client.clear();
-  });
-});
-
-test("직결 모드의 마법사 안내에는 게이트웨이 시절의 출구 IP와 서버 저장 문구가 없다", () => {
-  withDirectMeta(() => {
-    const { client, fakeWindow } = renderPanel();
-    expect(screen.getByTestId("public-wizard-callout").textContent).not.toContain("출구");
-    deliver(fakeWindow, { type: "ready", status: { keys: 1, brokers: [], connected: false } });
-    const callout = screen.getByTestId("public-wizard-callout").textContent ?? "";
-    expect(callout).not.toContain("출구");
-    expect(callout).not.toContain("서버 저장");
-    client.clear();
-  });
 });

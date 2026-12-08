@@ -38,7 +38,7 @@ function memoryStorage() {
 describe("마법사 단계 구성", () => {
   test("공개는 4단계, 로컬은 3단계이며 셋업 고르기가 필요할 때만 로컬 끝에 끼운다", () => {
     expect(stepsFor("public").map((s) => s.id)).toEqual(["broker", "prepare", "keys", "connect"]);
-    expect(stepsFor("public").map((s) => s.label)).toEqual(["증권사", "준비", "키 입력", "연결 · 주문"]);
+    expect(stepsFor("public").map((s) => s.label)).toEqual(["증권사", "준비", "키 입력", "연결"]);
     expect(stepsFor("local").map((s) => s.id)).toEqual(["prepare", "keys", "connect"]);
     expect(stepsFor("local").map((s) => s.label)).toEqual(["준비·IP 등록", "키 입력", "연결 테스트"]);
     expect(stepsFor("local", true).map((s) => s.id)).toEqual(["prepare", "keys", "connect", "setup"]);
