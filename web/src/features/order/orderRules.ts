@@ -2,7 +2,6 @@ import type { MarginPolicy } from "../../api/generated/MarginPolicy";
 import type { OrderSide } from "../../api/generated/OrderSide";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import { formatPrice } from "../../lib/format";
 import type { PendingState, PendingWrite } from "./pendingWrites";
 
 export const HIGH_VALUE_WON = 100_000_000;
@@ -159,17 +158,6 @@ export function judgeDrag({ source, target, escaped }: DragJudgement): DragOutco
   const { side, price } = source.kind === "chip" ? source.group : source.order;
   if (target.kind === "cell" && target.side === side && target.price !== price) return { kind: "modify", price: target.price };
   return { kind: "abort" };
-}
-
-export const dragCancels = (target: DragTarget, source: DragSource): boolean => judgeDrag({ source, target, escaped: false }).kind === "cancel";
-
-export function dragGhostText(target: DragTarget, source: DragSource): string {
-  const outcome = judgeDrag({ source, target, escaped: false });
-  if (outcome.kind === "modify") return `→ ${formatPrice(outcome.price, false)}원`;
-  if (outcome.kind === "abort") return "";
-  if (source.kind === "chip") return `놓으면 ${formatPrice(source.group.price, false)}원 ${SIDE_LABEL[source.group.side]} ${dragOrderCount(source)}건 취소`;
-  if (source.kind === "order") return "놓으면 이 주문 취소";
-  return `놓으면 ${SIDE_LABEL[source.side]} ${dragOrderCount(source)}건 모두 취소`;
 }
 
 export const previewText = (side: OrderSide, quantity: number): string => `${SIDE_LABEL[side]} ${quantity}`;

@@ -1,13 +1,11 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef } from "react";
 import { createValueStore, type ValueStore } from "../../lib/valueStore";
+import { type DragView, dragVerdict, opensDropCells } from "./dragView";
 import { ghostTransform, type Viewport } from "./ghostPlacement";
-import { boxContains, type LadderGeometry, orderCellIn, readLadderGeometry } from "./nearestCell";
-import { type DragOutcome, type DragSource, type DragTarget, judgeDrag, sameDragTarget } from "./orderRules";
+import { blockedAt, type Box, boxContains, type LadderGeometry, orderCellIn, readLadderGeometry } from "./nearestCell";
+import { dragSide, type DragOutcome, type DragSource, type DragTarget, judgeDrag, sameDragTarget } from "./orderRules";
 
-export interface DragView {
-  readonly source: DragSource;
-  readonly target: DragTarget;
-}
+export type { DragView } from "./dragView";
 
 export interface DragStart {
   readonly source: DragSource;
@@ -30,14 +28,26 @@ interface ActiveDrag {
 }
 
 const MOVE_THRESHOLD_PX = 4;
+export const SLIP_RADIUS_PX = 12;
+export const ORIGIN_HALO_PX = 8;
 
 const viewportSize = (): Viewport => ({ width: window.innerWidth, height: window.innerHeight });
 
-function targetAt(geometry: LadderGeometry, origin: DOMRect | null, x: number, y: number): DragTarget {
-  if (origin && boxContains(origin, x, y)) return { kind: "origin" };
-  if (!boxContains(geometry.bounds, x, y)) return { kind: "outside" };
-  const resolved = orderCellIn(geometry, x, y);
-  return resolved === null ? { kind: "ladder" } : { kind: "cell", ...resolved };
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+const grown = (box: Box, by: number): Box => ({ left: box.left - by, right: box.right + by, top: box.top - by, bottom: box.bottom + by });
+
+function targetAt(geometry: LadderGeometry, origin: Box | null, start: Point, { x, y }: Point): DragTarget {
+  if (origin && Math.hypot(x - start.x, y - start.y) <= SLIP_RADIUS_PX) return { kind: "origin" };
+  if (boxContains(geometry.bounds, x, y)) {
+    if (blockedAt(geometry, x, y)) return { kind: "origin" };
+    const resolved = orderCellIn(geometry, x, y);
+    return resolved === null ? { kind: "ladder" } : { kind: "cell", ...resolved };
+  }
+  return origin && boxContains(grown(origin, ORIGIN_HALO_PX), x, y) ? { kind: "origin" } : { kind: "outside" };
 }
 
 function swallowNextClick(): void {
@@ -58,18 +68,22 @@ function swallowReleaseClick(): void {
   window.addEventListener("pointerdown", cancel, { capture: true, once: true });
 }
 
-export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (source: DragSource, outcome: DragOutcome) => void): OrderDrag {
+export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (source: DragSource, outcome: DragOutcome) => void, canModify = true): OrderDrag {
   const views = useMemo(() => createValueStore<DragView | null>(null), []);
   const active = useRef<ActiveDrag | null>(null);
   const ghost = useRef<HTMLElement | null>(null);
   const drop = useRef(onDrop);
+  const amendable = useRef(canModify);
   useEffect(() => { drop.current = onDrop; });
+  useEffect(() => { amendable.current = canModify; }, [canModify]);
   useEffect(() => () => active.current?.finish(true), []);
 
   const begin = useCallback(({ source, origin, onMoved }: DragStart, event: React.PointerEvent) => {
     if (event.button !== 0 || !ladder.current) return;
     active.current?.finish(true);
     const area = ladder.current;
+    const root = area.closest<HTMLElement>(".od");
+    const modifiable = amendable.current;
     const pointerId = event.pointerId;
     const start = { x: event.clientX, y: event.clientY };
     let pointer = start;
@@ -82,10 +96,22 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
     let observed = false;
     const retarget = () => {
       geometry ??= readLadderGeometry(area);
-      const next = targetAt(geometry, origin, pointer.x, pointer.y);
+      const next = targetAt(geometry, origin, start, pointer);
       if (views.get() !== null && sameDragTarget(target, next)) return;
       target = next;
-      views.set({ source, target });
+      const view = { source, target, canModify: modifiable };
+      mark(view);
+      views.set(view);
+    };
+    const mark = (view: DragView) => {
+      area.dataset.dragVerdict = dragVerdict(view);
+      if (opensDropCells(view)) area.dataset.dragSide = dragSide(source);
+      if (root) root.dataset.dragSource = source.kind;
+    };
+    const unmark = () => {
+      delete area.dataset.dragVerdict;
+      delete area.dataset.dragSide;
+      if (root) delete root.dataset.dragSource;
     };
     const place = () => {
       if (ghost.current) ghost.current.style.transform = ghostTransform(pointer.x, pointer.y, viewport);
@@ -107,6 +133,7 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
       finished = true;
       if (moved && !escaped) retarget();
       detach();
+      unmark();
       active.current = null;
       views.set(null);
       if (!moved) return;
