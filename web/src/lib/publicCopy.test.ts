@@ -225,7 +225,7 @@ describe("공개 화면 문구 전체 검사", () => {
       ["직결 키·자리·IP", directFeedCopy.DIRECT_TEXTS],
       ["결과 모름", [...unresolvedText.UNRESOLVED_TEXTS, unresolvedText.acceptedText("0001234")]],
       ["계좌 모아보기", portfolioConnection.PORTFOLIO_TEXTS],
-      ["오늘만 안내", [todayOnlyNotice.TODAY_ONLY_TEXT, todayOnlyNotice.BACK_TO_TODAY_TEXT]],
+      ["오늘만 안내", [todayOnlyNotice.TODAY_ONLY_TEXT, todayOnlyNotice.BACK_TO_TODAY_TEXT, todayOnlyNotice.PAST_UNAVAILABLE_TEXT, todayOnlyNotice.PAST_UNAVAILABLE_DETAIL_TEXT]],
       ["주문 잠금", [orderAccount.ORDER_LOCK_TEXT, orderAccount.FALLBACK_NOTICE, orderAccount.MANAGE_ACCOUNTS_TEXT]],
       ["주문 가능 여부 안내", orderCapabilityNotices()],
       ["모으기 안내", accumulateGuidanceTexts()],
