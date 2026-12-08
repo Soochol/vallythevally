@@ -8,6 +8,8 @@ import { gatewayRuntime } from "../gateway/start";
 import { isPublicMode } from "../public-mode/serverMode";
 import { ApiRequestError, getJson } from "./http";
 
+export type ExecutionHistory = TradingExecutionHistory & { readonly unavailableDays?: number };
+
 const STALE_MS = 15_000;
 const GC_TIME_MS = 10 * 60 * 1000;
 
@@ -50,7 +52,7 @@ export async function fetchTradingExecutionHistory(
   accountRef: string | null,
   range: readonly [string, string] | null,
   signal?: AbortSignal,
-): Promise<TradingExecutionHistory> {
+): Promise<ExecutionHistory> {
   if (isPublicMode()) {
     const { fetchPublicExecutionHistory } = await import("../journal/publicHistory");
     return fetchPublicExecutionHistory(accountRef, range, signal);

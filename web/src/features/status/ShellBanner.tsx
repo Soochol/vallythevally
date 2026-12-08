@@ -8,6 +8,7 @@ import { useConnectionView } from "./ConnectionIndicator";
 import { useConnectKiwoom } from "./useConnectKiwoom";
 import { retryAll, saveFailureText, useSaveView } from "./SaveStatus";
 import { useOutageStore } from "./outageStore";
+import { useRealtimeFlowing } from "./useRealtimeFlowing";
 import { outageBannerDetail, outageBannerText } from "./upstreamOutage";
 import { useServerTime } from "./useServerTime";
 
@@ -30,6 +31,7 @@ const TONE_FACE: Record<BannerTone, { face: string; icon: string }> = {
 function useBanner(): Banner | null {
   const stopped = useKiwoomStore((s) => s.stopped);
   const outage = useOutageStore((s) => s.outage);
+  const flowing = useRealtimeFlowing();
   const now = useServerTime("minute");
   const publicMode = usePublicMode();
   const connection = useConnectionView();
@@ -42,7 +44,7 @@ function useBanner(): Banner | null {
     return { id: "stopped", tone: "danger", text: "시세 조회가 멈췄습니다. 시스템 설정에서 확인하세요", detail: stopped, action: { label: "시스템 설정 열기", run: () => openSystemSettings("kiwoom") } };
   }
   if (outage && !outage.dismissed) {
-    return { id: "outage", tone: "warning", text: outageBannerText(outage), detail: outageBannerDetail(outage, now), action: null, dismiss: () => useOutageStore.getState().dismissOutage() };
+    return { id: "outage", tone: "warning", text: outageBannerText(outage, flowing), detail: outageBannerDetail(outage, now, flowing), action: null, dismiss: () => useOutageStore.getState().dismissOutage() };
   }
   if (!publicMode && connection.tone === "red") {
     return { id: "connection", tone: "danger", text: connection.text, detail: null, action: connection.action?.kind === "restart" ? { label: connection.action.label, run: restart } : null };

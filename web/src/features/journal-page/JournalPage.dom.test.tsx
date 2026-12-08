@@ -345,3 +345,44 @@ test("직결 계좌의 오늘 밖 기간 체결은 오류 띠 없이 오늘만 �
     spy.mockRestore();
   }
 });
+
+test("지난 날을 못 받은 일지는 빈 화면만 두지 않고 안내를 보이고 모두 받으면 안내가 없다", async () => {
+  useServerModeStore.setState({ kind: "local" });
+  useUiStore.getState().setOrderSettings({ ...useUiStore.getState().prefs.orderSettings, account: "kiwoom:5000000100" });
+  let unavailableDays = 14;
+  const executionHistory = vi.fn(async (_account: string | null, range: readonly [string, string] | null) => ({
+    accountRef: "kiwoom:5000000100",
+    today: todayKstIso(),
+    from: range?.[0] ?? todayKstIso(),
+    to: range?.[1] ?? todayKstIso(),
+    days: [],
+    pendingDays: 0,
+    unavailableDays,
+  }));
+  const status: OrdersStatus = { state: "on", accountRef: "kiwoom:5000000100", accountTail: "00", message: "", accounts: [{ keyId: "k1", broker: "kiwoom", alias: "주계좌", market: false, state: "on", accountRef: "kiwoom:5000000100", accountTail: "00" }] };
+  const spy = vi.spyOn(gatewayStart, "gatewayRuntime").mockReturnValue({
+    client: { watchLink: () => () => {} },
+    orders: { status: async () => status, executionHistory },
+  } as unknown as ReturnType<typeof gatewayStart.gatewayRuntime>);
+  stubFetch(() => ({ body: {} }));
+  try {
+    const blocked = renderWithProviders(<JournalPage />, { route: "/journal" });
+    const notice = await screen.findByTestId("journal-past-unavailable");
+    expect(notice.textContent).toContain("지금은 오늘 체결만 새로 받을 수 있습니다");
+    expect(screen.queryByTestId("journal-sync-status")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    blocked.unmount();
+    blocked.client.clear();
+
+    unavailableDays = 0;
+    executionHistory.mockClear();
+    const served = renderWithProviders(<JournalPage />, { route: "/journal" });
+    await screen.findByTestId("journal-summary-band");
+    await waitFor(() => expect(executionHistory).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByTestId("journal-sync-status")).toBeNull());
+    expect(screen.queryByTestId("journal-past-unavailable")).toBeNull();
+    served.client.clear();
+  } finally {
+    spy.mockRestore();
+  }
+});

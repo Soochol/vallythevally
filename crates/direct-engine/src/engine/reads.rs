@@ -18,7 +18,7 @@ use kis_core::query::{KisCursor, balance_query, buying_power_query, fills_query,
 use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomFillsPage, KiwoomOpenOrdersPage, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_fills, kiwoom_fills_body, kiwoom_holdings, kiwoom_open_orders};
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
-use kiwoom_core::error::{Category, judge};
+use kiwoom_core::error::{CONFIRM_DELAY, Category, judge};
 use serde::de::DeserializeOwned;
 
 use crate::call::{HttpCall, HttpHeader, HttpResult, Output};
@@ -69,6 +69,7 @@ pub(super) struct Read {
     pub(super) spec: ReadSpec,
     pub(super) bodies: Vec<String>,
     pub(super) resends: u8,
+    pub(super) confirming: bool,
     pub(super) revoked: bool,
     pub(super) purpose: Purpose,
 }
@@ -83,11 +84,11 @@ pub(super) enum Purpose {
 
 impl Read {
     pub(super) fn kiwoom(key: KeyId, api: TradingApiId, body: String, purpose: Purpose) -> Read {
-        Read { key, spec: ReadSpec::Kiwoom { api, body, cursor: None, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, revoked: false, purpose }
+        Read { key, spec: ReadSpec::Kiwoom { api, body, cursor: None, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, confirming: false, revoked: false, purpose }
     }
 
     pub(super) fn kis(key: KeyId, api: KisTradingApiId, account: KisAccountParts, kind: KisReadKind, purpose: Purpose) -> Read {
-        Read { key, spec: ReadSpec::Kis { api, account, kind, cursor: KisCursor::default(), next_page: false, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, revoked: false, purpose }
+        Read { key, spec: ReadSpec::Kis { api, account, kind, cursor: KisCursor::default(), next_page: false, seen: HashSet::new() }, bodies: Vec::new(), resends: 0, confirming: false, revoked: false, purpose }
     }
 
     pub(super) fn kis_open_orders(key: KeyId, account: KisAccountParts, purpose: Purpose) -> Read {
@@ -187,6 +188,7 @@ impl Engine {
                             Some(next) if read.bodies.len() < MAX_READ_PAGES && seen.insert(next.clone()) => {
                                 *cursor = Some(next);
                                 read.resends = 0;
+                                read.confirming = false;
                                 self.send_read(now_ms, read, out);
                             }
                             Some(_) => self.read_failed(now_ms, read, GatewayErrorCode::Unknown, out),
@@ -202,6 +204,10 @@ impl Engine {
                             }
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
+                        }
+                        _ if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. }) => {
+                            read.confirming = true;
+                            self.queued_reads.push((now_ms + CONFIRM_DELAY.as_millis() as i64, read));
                         }
                         category => match Rejection::kiwoom_call(&failure) {
                             Some(rejection) => self.read_rejected(now_ms, read, rejection, out),
