@@ -94,3 +94,34 @@ test("더 받을 과거가 없으면 첫 봉이 보일 때 끝을 알린다", as
   await expect(page.getByText(END)).toBeVisible();
   expect(olderLimits).toHaveLength(1);
 });
+
+const JOURNAL_END = Date.parse("2026-11-27T15:30:00+09:00") / 1000;
+const STEP: Record<string, number> = { "1m": 60, "3m": 180, "5m": 300, "10m": 600, D: 86_400 };
+
+test("일지 차트도 줌아웃하면 비는 만큼 과거 봉을 이어 받는다", async ({ page, scenario }) => {
+  const executions = [
+    { orderNo: "B1", code: "005930", name: "삼성전자", side: "buy", quantity: 20, price: 5000, time: "14:05:00", venue: "krx" },
+    { orderNo: "S1", code: "005930", name: "삼성전자", side: "sell", quantity: 20, price: 5100, time: "14:22:00", venue: "krx" },
+  ];
+  scenario.on((url) => url.pathname === "/api/trading/executions/history", () => ({
+    body: { accountRef: "acc-1", today: "2026-11-27", from: "2026-11-27", to: "2026-11-27", days: [{ day: "2026-11-27", executions }], pendingDays: 0 },
+  }));
+  scenario.on((url) => url.pathname === "/api/trading/executions/forensics", () => ({
+    body: { date: "20261127", account: "acc-1", items: [] },
+  }));
+  scenario.on((url) => url.pathname === "/api/bars", (request) => {
+    const url = new URL(request.url());
+    const step = STEP[url.searchParams.get("period")!]!;
+    const limit = Number(url.searchParams.get("limit") ?? FIRST_PAGE);
+    const end = Number(url.searchParams.get("before") ?? JOURNAL_END);
+    const bars = history(limit).map((b, i) => ({ ...b, t: end - (limit - i) * step }));
+    return { body: { symbol: "005930", venue: "krx", period: url.searchParams.get("period"), bars, current: null, nextBefore: bars[0]!.t, seq: null } };
+  });
+  await page.addInitScript(installChartProbe);
+  await page.goto("/journal");
+  const chart = page.getByTestId("journal-candle-chart");
+  await expect(chart).toHaveAttribute("data-bar-count", String(FIRST_PAGE));
+  await expect.poll(() => page.evaluate(() => Boolean(window.chartProbe))).toBe(true);
+  await zoomOutTo(page, 1200);
+  await expect.poll(() => spareScreens(page)).toBeGreaterThanOrEqual(1);
+});
