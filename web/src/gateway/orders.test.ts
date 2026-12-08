@@ -71,8 +71,8 @@ describe("게이트웨이 주문 어댑터", () => {
     const status = await orders.status();
     expect(status.state).toBe("on");
     expect(status.accounts.map((a) => [a.keyId, a.alias, a.accountTail, a.state])).toEqual([
-      [KIWOOM_REF, "키움", "90", "on"],
-      [KIS_REF, "한투", "01", "on"],
+      [KIWOOM_REF, "키움", "78", "on"],
+      [KIS_REF, "한투", "78", "on"],
     ]);
     expect(status.accountRef).toBe(KIWOOM_REF);
   });
@@ -323,11 +323,36 @@ describe("게이트웨이 주문 어댑터", () => {
 
   test("주문 켜기는 계좌 끝자리가 맞을 때만 서명해 보낸다", async () => {
     const { orders, calls } = harness(() => ok(ACCOUNTS));
-    await expect(orders.switchOrders({ enabled: true, confirmAccountTail: "00", keyId: KIS_REF })).rejects.toBeInstanceOf(ApiRequestError);
+    await expect(orders.switchOrders({ enabled: true, confirmAccountTail: "01", keyId: KIS_REF })).rejects.toBeInstanceOf(ApiRequestError);
     expect(calls.some((call) => call.type === "order_switch")).toBe(false);
-    await orders.switchOrders({ enabled: true, confirmAccountTail: "01", keyId: KIS_REF });
+    await orders.switchOrders({ enabled: true, confirmAccountTail: "78", keyId: KIS_REF });
     const switched = calls.find((call) => call.type === "order_switch");
     expect(switched).toMatchObject({ type: "order_switch", switch: { enabled: true, signedAtMs: 1_764_460_800_000 } });
+  });
+
+  test("끝 2자리는 8자리 계좌번호의 끝이라 상품 구분 2자리로는 켜지 않는다", async () => {
+    const split: GatewayReply = {
+      type: "accounts",
+      items: [
+        { target: { broker: "kiwoom", brokerAccount: "5012345611" }, label: "키움", capabilities: BROKERS.kiwoom.trading },
+        { target: { broker: "kis", brokerAccount: "50123478-01" }, label: "한투", capabilities: BROKERS.kis.trading },
+      ],
+      orderSwitch: false,
+    };
+    const { orders, calls } = harness(() => ok(split));
+    expect((await orders.status()).accounts.map((account) => account.accountTail)).toEqual(["56", "78"]);
+    expect((await orders.checkAccount("kiwoom:5012345611")).accountTail).toBe("56");
+    await expect(orders.switchOrders({ enabled: true, confirmAccountTail: "11", keyId: "kiwoom:5012345611" })).rejects.toMatchObject({ message: "계좌번호 끝자리가 맞지 않습니다" });
+    await expect(orders.switchOrders({ enabled: true, confirmAccountTail: "01", keyId: "kis:50123478-01" })).rejects.toBeInstanceOf(ApiRequestError);
+    expect(calls.some((call) => call.type === "order_switch")).toBe(false);
+    await orders.switchOrders({ enabled: true, confirmAccountTail: "56", keyId: "kiwoom:5012345611" });
+    await orders.switchOrders({ enabled: true, confirmAccountTail: "78", keyId: "kis:50123478-01" });
+    expect(calls.filter((call) => call.type === "order_switch")).toHaveLength(2);
+  });
+
+  test("증권사 거절 문구에는 내부 코드와 주문 서버 표현이 없다", async () => {
+    const { orders } = harness((call) => (call.type === "order_switch" ? err("broker_unavailable") : ok(ACCOUNTS)));
+    await expect(orders.switchOrders({ enabled: false, confirmAccountTail: null })).rejects.toMatchObject({ message: "요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요" });
   });
 
   test("보낸 뒤 끊긴 주문은 unknown으로 남아 모든 탭의 새 주문을 막고, 정정·취소와 같은 명령의 다시 보내기는 허락한다", async () => {
