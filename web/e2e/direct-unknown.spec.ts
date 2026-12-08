@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { OPEN_PAGE, OPEN_ROW, type SyntheticKiwoom } from "./fixtures/kiwoom-direct/synthetic";
 import { showDirectMeta, storeVaultKey, test } from "./fixtures/direct-app";
 import { VAULT_ORIGIN } from "./fixtures/vault";
-import { ACCOUNT, KEY_ONE } from "./fixtures/vault-engine";
+import { ACCOUNT, KEY_ONE, userTail } from "./fixtures/vault-engine";
 import { activateWindow, cell, expect, fixedWait } from "./harness";
 import { BASE, cellAt, chipAt, openOrderWindow, win } from "./order-window";
 import { openSystemSettings } from "./system-menu";
@@ -47,7 +47,7 @@ async function ready(page: Page, scenario: Parameters<typeof openOrderWindow>[1]
   await storeVaultKey(page, KEY_ONE);
   await page.reload();
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
-  await enableOrders(page, ACCOUNT.slice(-2));
+  await enableOrders(page, userTail(ACCOUNT));
   await activateWindow(page, "호가주문");
   await expect(win(page)).toBeVisible();
 }

@@ -114,6 +114,8 @@ export const wanted = (symbols: string[]) => symbols.flatMap((symbol) => MARKET_
 export const DEVICE_KEY = "D".repeat(43);
 export const SIGNATURE = "S".repeat(86);
 export const ACCOUNT = "5000000100";
+export const SPLIT_TAIL_ACCOUNT = "5012345611";
+export const userTail = (account: string): string => account.replace(/-/g, "").slice(6, 8);
 
 export const placeCommand = (overrides: Record<string, unknown> = {}) => ({
   type: "place",
