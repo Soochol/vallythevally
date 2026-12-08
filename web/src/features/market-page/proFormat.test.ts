@@ -115,7 +115,7 @@ describe("proFormat", () => {
     ];
     expect(sessionFuturesMaxAbsEok(withFutures)).toBe(840);
     expect(sessionFuturesWindowNote("nxtPre")).toBe("선물 08:45–");
-    expect(sessionFuturesWindowNote("krxClose")).toBe("선물 ~15:45");
+    expect(sessionFuturesWindowNote("krxClose")).toBe("선물 ~16:10");
     expect(sessionFuturesWindowNote("krxOpen")).toBe("");
     expect(sessionFuturesWindowNote("nxtMain")).toBe("");
   });

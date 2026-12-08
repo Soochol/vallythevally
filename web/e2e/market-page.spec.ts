@@ -531,7 +531,7 @@ function intradayWithFutures() {
   }
   points.push(
     { at: dayStart + 930 * 60, individualEok: -550, foreignEok: 720, institutionEok: -170, programEok: 450, futuresIndividualEok: -480, futuresForeignEok: 1020, futuresInstitutionEok: -540 },
-    { at: dayStart + 945 * 60, individualEok: null, foreignEok: null, institutionEok: null, programEok: null, futuresIndividualEok: -510, futuresForeignEok: 1120, futuresInstitutionEok: -610 },
+    { at: dayStart + 970 * 60, individualEok: null, foreignEok: null, institutionEok: null, programEok: null, futuresIndividualEok: -510, futuresForeignEok: 1120, futuresInstitutionEok: -610 },
   );
   return { ...base, points };
 }
@@ -539,7 +539,7 @@ function intradayWithFutures() {
 test.describe("지수선물 수급 (FlowCard 안 B)", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test("코스피에서 선물 콤팩트 구역·원장 배지·동조 칩·단위 전환·선물 겹치기와 툴팁이 동작한다", async ({ page, scenario }) => {
+  test("코스피에서 선물 콤팩트 구역·원장 배지·동조 칩·단위 전환·누적선 범례 칩과 툴팁이 동작한다", async ({ page, scenario }) => {
     scenario.reply((url) => url.pathname === "/api/market-overview/flow", { body: flowWithFutures("kospi") });
     scenario.reply((url) => url.pathname === "/api/market-overview/flow/intraday", { body: intradayWithFutures() });
 
@@ -553,23 +553,47 @@ test.describe("지수선물 수급 (FlowCard 안 B)", () => {
     await expect(futSection.getByRole("list", { name: "선물 주체별 순매수 막대" }).locator("li")).toHaveCount(3);
     await expect(futSection.locator('li[data-subject="foreign"] .mk-bar-value')).toHaveText("+1,300억");
 
-    const unitGroup = futSection.getByRole("group", { name: "선물 단위" });
-    const overlayGroup = flow.getByRole("group", { name: "선물 겹치기" });
-    await unitGroup.getByRole("button", { name: "계약" }).click();
-    await expect(futSection.locator('li[data-subject="foreign"] .mk-bar-value')).toHaveText("+1,220계약");
-    await expect(overlayGroup.getByRole("button", { name: "선물 겹치기" })).toBeDisabled();
-
-    await unitGroup.getByRole("button", { name: "억원" }).click();
-    await expect(overlayGroup.getByRole("button", { name: "선물 겹치기" })).toBeEnabled();
-    await expect(flow.locator(".mk-lines-xaxis li").first()).toHaveText("09:00");
-    await expect(flow.locator(".mk-lines-xaxis li").last()).toHaveText("15:30");
-
-    await overlayGroup.getByRole("button", { name: "선물 겹치기" }).click();
-    await expect(flow.locator('.mk-line[data-subject="futuresForeign"]')).toHaveAttribute("d", /^M/);
+    const legend = flow.getByRole("list", { name: "누적선 범례" });
+    const futuresChip = legend.getByRole("button", { name: "선물 외국인" });
+    const xaxis = flow.locator(".mk-lines-xaxis li");
+    const futuresLine = flow.locator('.mk-line[data-subject="futuresForeign"]');
+    await expect(flow.getByRole("group", { name: "선물 겹치기" })).toHaveCount(0);
+    await expect(legend.getByRole("button")).toHaveCount(5);
+    await expect(futuresChip).toHaveAttribute("aria-pressed", "true");
+    await expect(futuresLine).toHaveAttribute("d", /^M/);
     await expect(flow.locator(".mk-lines-ext")).toHaveCount(2);
-    await expect(flow.locator(".mk-lines-xaxis li").first()).toHaveText("08:45");
-    await expect(flow.locator(".mk-lines-xaxis li").last()).toHaveText("15:45");
-    await expect(flow.getByRole("list", { name: "누적선 범례" })).toContainText("선물 외국인");
+    await expect(xaxis.first()).toHaveText("08:45");
+    await expect(xaxis.last()).toHaveText("16:10");
+    const futuresEnd = flow.locator('.mk-lines-ends li[data-subject="futuresForeign"]');
+    await expect
+      .poll(async () => {
+        const [label, column] = await Promise.all([futuresEnd.boundingBox(), flow.locator(".mk-lines-ends").boundingBox()]);
+        return label!.x + label!.width - (column!.x + column!.width);
+      })
+      .toBeLessThanOrEqual(0);
+
+    await futSection.getByRole("group", { name: "선물 단위" }).getByRole("button", { name: "계약" }).click();
+    await expect(futSection.locator('li[data-subject="foreign"] .mk-bar-value')).toHaveText("+1,220계약");
+    await expect(futuresChip).toBeEnabled();
+    await expect(futuresLine).toHaveCount(1);
+
+    await futuresChip.click();
+    await expect(futuresChip).toHaveAttribute("aria-pressed", "false");
+    await expect(futuresLine).toHaveCount(0);
+    await expect(flow.locator(".mk-lines-ext")).toHaveCount(0);
+    await expect(xaxis.first()).toHaveText("09:00");
+    await expect(xaxis.last()).toHaveText("15:30");
+    await expect(flow.getByRole("list", { name: "선 끝 값" }).locator("li")).toHaveCount(4);
+
+    const topTick = flow.locator(".mk-lines-yaxis li").first();
+    await expect(topTick).toHaveText("+720억");
+    await legend.getByRole("button", { name: "외국인", exact: true }).click();
+    await expect(flow.locator('.mk-line[data-subject="foreign"]')).toHaveCount(0);
+    await expect(topTick).toHaveText("+450억");
+
+    await futuresChip.click();
+    await expect(futuresLine).toHaveAttribute("d", /^M/);
+    await expect(topTick).toHaveText("+1,120억");
 
     const pointer = flow.getByTestId("flow-pointer");
     await pointer.scrollIntoViewIfNeeded();

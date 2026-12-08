@@ -10,11 +10,11 @@ const fn at(hour: u32, minute: u32) -> TimeOfDay {
 }
 
 const TRADING_STARTS: TimeOfDay = at(8, 0);
-const FUTURES_OPENS: TimeOfDay = at(8, 45);
+pub(super) const FUTURES_OPENS: TimeOfDay = at(8, 45);
 const REGULAR_OPENS: TimeOfDay = at(9, 0);
 const REGULAR_CLOSES: TimeOfDay = at(15, 30);
-const FUTURES_CLOSES: TimeOfDay = at(15, 45);
-const FUTURES_CLOSE_CONFIRM: TimeOfDay = at(15, 46);
+const FUTURES_TRADING_ENDS: TimeOfDay = at(15, 45);
+pub(super) const FUTURES_TALLY_CLOSES: TimeOfDay = at(16, 10);
 const TRADING_ENDS: TimeOfDay = at(20, 0);
 const OBSERVATION_DAY_STARTS_SECS: i64 = (7 * 60 + 45) * 60;
 
@@ -44,7 +44,7 @@ pub fn is_sampling_minute(mark: KstTime) -> bool {
 
 pub fn is_futures_sampling_minute(mark: KstTime) -> bool {
     let time = mark.kst_time_of_day();
-    !matches!(mark.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && (FUTURES_OPENS..=FUTURES_CLOSE_CONFIRM).contains(&time)
+    !matches!(mark.kst_date().weekday(), Weekday::Sat | Weekday::Sun) && (FUTURES_OPENS..=FUTURES_TALLY_CLOSES).contains(&time)
 }
 
 pub fn is_futures_close_confirm_window(mark: KstTime) -> bool {
@@ -54,11 +54,11 @@ pub fn is_futures_close_confirm_window(mark: KstTime) -> bool {
 }
 
 pub fn futures_close_confirm_at(day: KstDate) -> KstTime {
-    KstTime::from_kst_civil(day, FUTURES_CLOSE_CONFIRM)
+    KstTime::from_kst_civil(day, FUTURES_TALLY_CLOSES)
 }
 
 pub fn futures_closing_sample_from(day: KstDate) -> KstTime {
-    KstTime::from_kst_civil(day, FUTURES_CLOSES)
+    KstTime::from_kst_civil(day, FUTURES_TRADING_ENDS)
 }
 
 pub(crate) fn premarket_open_at(day: KstDate) -> KstTime {
@@ -121,24 +121,26 @@ mod tests {
     }
 
     #[test]
-    fn futures_sampling_covers_0845_to_1546_on_weekdays_only() {
+    fn futures_sampling_covers_0845_to_1610_on_weekdays_only() {
         assert!(!is_futures_sampling_minute(at_time(9, 8, 44, 0)));
         assert!(is_futures_sampling_minute(at_time(9, 8, 45, 0)));
         assert!(is_futures_sampling_minute(at_time(9, 15, 45, 0)));
         assert!(is_futures_sampling_minute(at_time(9, 15, 46, 0)));
-        assert!(!is_futures_sampling_minute(at_time(9, 15, 47, 0)));
+        assert!(is_futures_sampling_minute(at_time(9, 16, 10, 0)));
+        assert!(!is_futures_sampling_minute(at_time(9, 16, 11, 0)));
         assert!(!is_futures_sampling_minute(at_time(14, 10, 0, 0)));
         assert!(!is_futures_sampling_minute(at_time(15, 10, 0, 0)));
-        assert!(!is_futures_close_confirm_window(at_time(9, 15, 45, 0)));
-        assert!(is_futures_close_confirm_window(at_time(9, 15, 46, 0)));
-        assert!(is_futures_close_confirm_window(at_time(9, 15, 47, 0)));
+        assert!(!is_futures_close_confirm_window(at_time(9, 15, 46, 0)));
+        assert!(!is_futures_close_confirm_window(at_time(9, 16, 9, 0)));
+        assert!(is_futures_close_confirm_window(at_time(9, 16, 10, 0)));
+        assert!(is_futures_close_confirm_window(at_time(9, 16, 11, 0)));
         assert!(is_futures_close_confirm_window(at_time(9, 23, 59, 0)));
         assert!(is_futures_close_confirm_window(at_time(10, 7, 44, 0)));
         assert!(!is_futures_close_confirm_window(at_time(10, 7, 45, 0)));
         assert!(is_futures_close_confirm_window(at_time(14, 7, 44, 0)));
         assert!(!is_futures_close_confirm_window(at_time(14, 7, 45, 0)));
-        assert!(!is_futures_close_confirm_window(at_time(14, 15, 46, 0)));
-        assert!(!is_futures_close_confirm_window(at_time(15, 15, 46, 0)));
+        assert!(!is_futures_close_confirm_window(at_time(14, 16, 10, 0)));
+        assert!(!is_futures_close_confirm_window(at_time(15, 16, 10, 0)));
         assert!(!is_futures_close_confirm_window(at_time(16, 7, 44, 0)));
     }
 
