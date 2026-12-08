@@ -6,7 +6,7 @@
 
 meta `tikk-direct`가 `on`이고 `tikk-vault`가 있을 때만 켠다. 하나라도 없으면 금고 창도, 키 주인 요청도, 토큰 발급도 없고 조립은 허브·REST 대체 경로 그대로다. 로그인 상태(`signed_in`)일 때만 엔진 포트를 열고, 로그아웃하면 닫는다.
 
-배포 HTML의 meta는 `deploy/multiuser-install`이 넣는다. `TIKK_DIRECT`(기본 `on`, `on`|`off`)가 `on`이면 `tikk-direct` meta를 더하고, `off`면 넣지 않는다. 주입 뒤 검사가 meta의 있고 없음이 값과 맞는지 확인하고 틀리면 배포를 멈춘다.
+배포 HTML의 meta는 `deploy/multiuser-install`이 넣는다. `tikk-direct` meta는 늘 더하며 `TIKK_DIRECT`는 `on`(기본)만 받고 `off`를 비롯한 다른 값이면 게시 전에 멈춘다. 주입 뒤 검사가 meta가 들어갔는지 확인하고 없으면 배포를 멈춘다.
 
 | `tikk-direct` | `tikk-vault` | `tikk-gw` | 런타임(`runtimeKindOf`) | 주문·조회 길 |
 | --- | --- | --- | --- | --- |

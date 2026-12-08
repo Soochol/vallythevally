@@ -186,6 +186,10 @@ impl Harness {
     }
 
     pub async fn second_instance_with(&self, mutate: impl FnOnce(&mut ApiConfig)) -> String {
+        self.second_instance_through(None, mutate).await
+    }
+
+    pub async fn second_instance_through(&self, gateway: Option<Arc<dyn api::accumulate::AccumulateGateway>>, mutate: impl FnOnce(&mut ApiConfig)) -> String {
         let store = match self.database.postgres_url() {
             Some(url) => Store::postgres(url).await.unwrap(),
             None => self.store.clone(),
@@ -195,7 +199,7 @@ impl Harness {
         let mut config = self.config.clone();
         config.public_url = PublicUrl::parse(&base).unwrap();
         mutate(&mut config);
-        let app = api::router(config, store, TicketSigner::from_seed(&TICKET_SEED).unwrap(), self.clock.clone());
+        let app = api::router_with_gateway(config, store, TicketSigner::from_seed(&TICKET_SEED).unwrap(), self.clock.clone(), None, gateway);
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
         base
     }
