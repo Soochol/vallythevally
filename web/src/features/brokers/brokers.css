@@ -97,7 +97,7 @@
 .br-swatch[data-kind=sell] { background:var(--down); }
 .br-tbl { display:flex; flex-direction:column; flex:1; min-height:0; background:var(--surface); font-variant-numeric:tabular-nums; }
 .br-tbl-head, .br-tbl-row { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(var(--size-42), 0.7fr) minmax(var(--size-54), 0.85fr) minmax(0, 1.15fr) minmax(var(--size-42), 0.7fr) minmax(var(--size-54), 0.85fr); align-items:center; font-size:var(--fs-row-sub); }
-.br-tbl-head { flex:none; height:var(--win-colhead-h); border-bottom:var(--size-1) solid var(--line); background:var(--strip-bg, var(--surface)); color:var(--text-3); font-weight:600; }
+.br-tbl-head { flex:none; padding-inline:0; }
 .br-tbl-head > span { padding:0 calc(var(--win-gap) + var(--size-2)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .br-tbl-side-sell { color:var(--down); }
 .br-tbl-side-buy { color:var(--up); }

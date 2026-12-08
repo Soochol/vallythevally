@@ -24,6 +24,7 @@ import { EmptyState, ErrorState, Skeleton } from "../overlay/State";
 import { useBeforeConnect } from "../status/beforeConnect";
 import { BeforeConnectCard } from "../status/BeforeConnectCard";
 import { VenueFallbackBadge } from "../venue/VenuePicker";
+import { ColHead } from "../ui/ColHead";
 
 const DIR_CLASS = { up: "text-up", down: "text-down", flat: "text-flat" } as const;
 const CLOCK_MS = 1000;
@@ -244,7 +245,8 @@ function StockBookLadder({
             variant="book"
           />
         ) : (
-          <div
+          <ColHead
+            data-surface="phone"
             className="phone-stock-book-colhead"
             role="row"
             data-testid="phone-book-colhead"
@@ -252,7 +254,7 @@ function StockBookLadder({
             <span role="columnheader" className="text-right">매도잔량</span>
             <span role="columnheader" className="text-center">호가</span>
             <span role="columnheader" className="text-left">매수잔량</span>
-          </div>
+          </ColHead>
         )}
       </div>
 

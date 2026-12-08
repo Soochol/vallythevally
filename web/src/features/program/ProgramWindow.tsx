@@ -26,6 +26,7 @@ import { formatQuantity, withSign } from "../market-window/format";
 import { useWindowedRows } from "../market-window/useWindowedRows";
 import { ErrorState, EmptyState, Skeleton } from "../overlay/State";
 import { useWindowVisible } from "../workspace/windowVisibility";
+import { ColHead } from "../ui/ColHead";
 import { boldKeys, type ColumnWidths, EMPTY_PROGRAM_LIVE, eokFromMillionWon, formatEokAmount, historyRows, isHistoryFresherThanLive, keepProgramHistory, nonZeroChangeLines, type ProgramLine, type ProgramLiveState, type ProgramRow, reduceProgramLive, rowsOf, sparklinePoints, widestSoFar } from "./program";
 
 const SPARK_WIDTH = 100;
@@ -178,7 +179,7 @@ const Table = memo(function Table({
   const truncatedText = droppedLines > 0 ? `이전 ${droppedLines}줄은 보이지 않습니다` : "이전 줄 중 일부는 보이지 않습니다";
   return (
     <div className="pg-table" role="table" aria-label="프로그램 체결" style={style}>
-      <div className="pg-tr pg-th" role="row"><span role="columnheader">시각</span><span role="columnheader" className="pg-price pg-num">현재가</span><span role="columnheader" className="pg-num">순매수 증감</span></div>
+      <ColHead className="pg-tr pg-th" role="row"><span role="columnheader">시각</span><span role="columnheader" className="pg-price pg-num">현재가</span><span role="columnheader" className="pg-num">순매수 증감</span></ColHead>
       <div ref={windowed.scroller} className="pg-body" onScroll={windowed.onScroll}>
         <div ref={windowed.list} className="pg-rows" style={windowed.spacing}>
           {visible.slice(windowed.range.start, windowed.range.end).map((line) =>

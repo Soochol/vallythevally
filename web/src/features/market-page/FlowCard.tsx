@@ -9,6 +9,7 @@ import { useMarketFlow, useMarketIntraday } from "../../api/marketOverview";
 import { formatKstClock } from "../../chart/time";
 import { useOverviewOn } from "../status/marketFeed";
 import { Badge } from "../ui/Badge";
+import { Chip } from "../ui/Chip";
 import { CardError, CardShell, EmptyNote, FeedUnavailable, Loaded, MarketBasisBadge, SnapshotBadge } from "./CardPart";
 import {
   cumulativeLines,
@@ -17,6 +18,8 @@ import {
   futuresValueAt,
   lastFuturesValue,
   lastValues,
+  LINE_KEYS,
+  LINE_LABEL,
   linePath,
   nearestTime,
   spreadLabels,
@@ -26,6 +29,7 @@ import {
   yFraction,
   zeroY,
   type CumulativeLines,
+  type LineKey,
   type Subject,
 } from "./cumulativeLines";
 import {
@@ -147,7 +151,7 @@ const LinesPlot = memo(function LinesPlot({ lines }: { lines: CumulativeLines })
         <line key={fraction} className="mk-lines-grid" x1={0} x2={FRAME.width} y1={fraction * FRAME.height} y2={fraction * FRAME.height} vectorEffect="non-scaling-stroke" />
       ))}
       <line className="mk-lines-zero" x1={0} x2={FRAME.width} y1={zero} y2={zero} />
-      {SUBJECTS.map((subject) => (
+      {SUBJECTS.filter((subject) => lines.visible.has(subject)).map((subject) => (
         <path key={subject} className="mk-line" data-subject={subject} d={linePath(lines, subject, FRAME)} vectorEffect="non-scaling-stroke" />
       ))}
       {lines.futuresForeign.length > 0 && (
@@ -171,7 +175,7 @@ function LineEnds({ lines }: { lines: CumulativeLines }) {
       .map((subject) => ({ key: subject, subject, label: SUBJECT_LABEL[subject], eok: last[subject]!, futures: false }));
     const futEnd = lastFuturesValue(lines);
     if (futEnd !== null) {
-      items.push({ key: "futuresForeign", subject: "futuresForeign", label: "선물 외국인", eok: futEnd, futures: true });
+      items.push({ key: "futuresForeign", subject: "futuresForeign", label: LINE_LABEL.futuresForeign, eok: futEnd, futures: true });
     }
     const spread = spreadLabels(items.map((item) => yFraction(lines, item.eok)), LABEL_GAP);
     return items.map((item, index) => ({ ...item, top: spread[index]! }));
@@ -204,15 +208,15 @@ function LinesPointer({ lines }: { lines: CumulativeLines }) {
           <span className="mk-lines-cursor" style={{ left: `${left}%` }} />
           <div className="mk-lines-tip" role="tooltip" data-side={left > 55 ? "left" : "right"} style={{ left: `${left}%` }}>
             <strong>{formatKstClock(at)}</strong>
-            {SUBJECTS.map((subject) => (
+            {SUBJECTS.filter((subject) => lines.visible.has(subject)).map((subject) => (
               <span key={subject} data-subject={subject}><i className="mk-swatch" data-series={subject} aria-hidden="true" />{SUBJECT_LABEL[subject]} {values[subject] === null ? "—" : signedEok(values[subject])}</span>
             ))}
             {lines.futuresForeign.length > 0 && (
               <>
-                <hr className="mk-lines-tip-sep" />
+                {SUBJECTS.some((subject) => lines.visible.has(subject)) && <hr className="mk-lines-tip-sep" />}
                 <span data-subject="futuresForeign" data-futures="true">
                   <i className="mk-swatch" data-series="foreign" data-futures="true" aria-hidden="true" />
-                  선물 외국인 {futuresVal === null ? "—" : signedEok(futuresVal)}
+                  {LINE_LABEL.futuresForeign} {futuresVal === null ? "—" : signedEok(futuresVal)}
                 </span>
               </>
             )}
@@ -223,58 +227,67 @@ function LinesPointer({ lines }: { lines: CumulativeLines }) {
   );
 }
 
+function LineLegend({ keys, visible, onToggle }: { keys: readonly LineKey[]; visible: ReadonlySet<LineKey>; onToggle: (key: LineKey) => void }) {
+  return (
+    <ul className="mk-legend" aria-label="누적선 범례">
+      {keys.map((key) => (
+        <li key={key} data-subject={key}>
+          <Chip size="xs" pressed={visible.has(key)} onPressedChange={() => onToggle(key)}>
+            <i
+              className="mk-swatch"
+              data-series={key === "futuresForeign" ? "foreign" : key}
+              data-futures={key === "futuresForeign" ? "true" : undefined}
+              aria-hidden="true"
+            />
+            {LINE_LABEL[key]}
+          </Chip>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function IntradayLines({
   query,
   on,
-  overlayAvailable,
-  overlayActive,
-  unit,
-  onOverlayChange,
+  futuresDrawable,
+  hidden,
+  onToggle,
 }: {
   query: ReturnType<typeof useMarketIntraday>;
   on: boolean;
-  overlayAvailable: boolean;
-  overlayActive: boolean;
-  unit: FuturesUnit;
-  onOverlayChange: (overlay: boolean) => void;
+  futuresDrawable: boolean;
+  hidden: ReadonlySet<LineKey>;
+  onToggle: (key: LineKey) => void;
 }) {
+  const keys: readonly LineKey[] = futuresDrawable ? LINE_KEYS : SUBJECTS;
+  const visible = new Set(keys.filter((key) => !hidden.has(key)));
   return (
     <section className="mk-flow-part mk-flow-lines" aria-label="오늘 누적선">
       <div className="mk-part-head">
         <h4>오늘 누적선</h4>
         <SnapshotBadge day={query.data?.snapshotDay} />
-        {overlayAvailable && (
-          <span className="mk-mini-seg mk-flow-overlay-seg" role="group" aria-label="선물 겹치기">
-            <button type="button" aria-pressed={!overlayActive} onClick={() => onOverlayChange(false)}>현물만</button>
-            <button
-              type="button"
-              aria-pressed={overlayActive}
-              disabled={unit === "contracts"}
-              title={unit === "contracts" ? "계약 단위는 현물 축에 겹치지 않습니다" : undefined}
-              onClick={() => onOverlayChange(true)}
-            >
-              선물 겹치기
-            </button>
-          </span>
-        )}
       </div>
       {!on ? (
         <FeedUnavailable />
       ) : (
         <Loaded query={query} label="장중 누적선" skeleton={LINES_SKELETON}>
           {(flow) => {
-            const lines = cumulativeLines(flow.points, { includeFutures: overlayActive });
+            const lines = cumulativeLines(flow.points, visible);
             if (lines === null) {
               return (
-                <EmptyNote>
-                  {flow.context.phase === "preMarket" ? "투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다" : "오늘 쌓인 장중 표본이 없습니다"}
-                </EmptyNote>
+                <>
+                  <EmptyNote>
+                    {flow.context.phase === "preMarket" ? "투자자·프로그램 장중 누적선은 09:00 개시 후 집계합니다" : "오늘 쌓인 장중 표본이 없습니다"}
+                  </EmptyNote>
+                  {futuresDrawable && <LineLegend keys={keys} visible={visible} onToggle={onToggle} />}
+                </>
               );
             }
             const ticks = [lines.max, (lines.max + lines.min) / 2, lines.min];
             const middle = Math.round((lines.from + lines.to) / 2);
             return (
-              <div className="mk-lines">
+              <div className="mk-lines" data-futures={lines.futuresForeign.length > 0 ? "true" : undefined}>
                 <ul className="mk-lines-yaxis" aria-hidden="true">
                   {ticks.map((eok, index) => <li key={index}>{signedEok(Math.round(eok))}</li>)}
                 </ul>
@@ -286,17 +299,7 @@ function IntradayLines({
                 <ul className="mk-lines-xaxis" aria-hidden="true">
                   {[lines.from, middle, lines.to].map((at) => <li key={at}>{formatKstClock(at)}</li>)}
                 </ul>
-                <ul className="mk-legend" aria-label="누적선 범례">
-                  {SUBJECTS.map((subject) => (
-                    <li key={subject} data-subject={subject}><i className="mk-swatch" data-series={subject} aria-hidden="true" />{SUBJECT_LABEL[subject]}</li>
-                  ))}
-                  {lines.futuresForeign.length > 0 && (
-                    <li data-subject="futuresForeign" data-futures="true">
-                      <i className="mk-swatch" data-series="foreign" data-futures="true" aria-hidden="true" />
-                      선물 외국인
-                    </li>
-                  )}
-                </ul>
+                <LineLegend keys={keys} visible={visible} onToggle={onToggle} />
               </div>
             );
           }}
@@ -324,7 +327,13 @@ export function FlowCard({
   const query = useMarketFlow(market, period, { enabled: enabled && on });
   const intradayQuery = useMarketIntraday(market, { enabled: enabled && intradayOn });
   const [unit, setUnit] = useState<FuturesUnit>("eok");
-  const [overlay, setOverlay] = useState(false);
+  const [hiddenLines, setHiddenLines] = useState<ReadonlySet<LineKey>>(() => new Set());
+  const toggleLine = (key: LineKey) =>
+    setHiddenLines((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
 
   const futuresPart = query.data?.futures;
   const futuresUnsupported = query.data !== undefined && isFuturesUnsupported(futuresPart);
@@ -335,8 +344,7 @@ export function FlowCard({
     [futuresPart, period],
   );
   const effectiveUnit: FuturesUnit = unit === "contracts" && hasContracts ? "contracts" : "eok";
-  const overlayAvailable = market === "kospi" && !futuresUnsupported && hasIntradayFutures(intradayPoints);
-  const overlayActive = overlayAvailable && overlay && effectiveUnit === "eok";
+  const futuresDrawable = market === "kospi" && !futuresUnsupported && hasIntradayFutures(intradayPoints);
 
   return (
     <CardShell
@@ -404,10 +412,9 @@ export function FlowCard({
         <IntradayLines
           query={intradayQuery}
           on={intradayOn}
-          overlayAvailable={overlayAvailable}
-          overlayActive={overlayActive}
-          unit={effectiveUnit}
-          onOverlayChange={setOverlay}
+          futuresDrawable={futuresDrawable}
+          hidden={hiddenLines}
+          onToggle={toggleLine}
         />
       </div>
     </CardShell>
