@@ -1,13 +1,12 @@
 import type { WindowId } from "../../layout/kinds";
 import { useCell } from "../../stores/layout";
 import { useSelectionStore } from "../../stores/selection";
-import { isChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
+import { useChartSettingsModified } from "../chart-settings/ChartSettingsDialog";
 import { CogIcon } from "../icons";
 
 export function ChartSettingsButton({ cellId, variant = "dock" }: { cellId: WindowId; variant?: "dock" | "window" }) {
   const open = useSelectionStore((s) => s.chartRightPanels[cellId] !== undefined);
-  const settings = useCell(cellId).chartSettings;
-  const modified = isChartSettingsModified(settings);
+  const modified = useChartSettingsModified(useCell(cellId));
   const className = variant === "dock" ? "dock-chart-settings phone:hidden" : "window-action window-chart-settings phone:hidden";
 
   return (

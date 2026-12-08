@@ -1,6 +1,6 @@
 import { FinancialFixture } from "./financial-update-helpers";
 import type { Page } from "@playwright/test";
-import { DEFAULT_CHART_SETTINGS } from "../src/chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { installAxisProbe } from "./axis-probe";
 import { chartDisplayOptions, seedChartDisplay } from "./chart-display-fixture";
 import { installChartProbe } from "./chart-probe";
@@ -20,7 +20,7 @@ function installPaintCounter() {
 }
 
 type BarShape = (daysAgo: number) => { price: number; volume: number };
-const defaultKindCount = (kind: string) => DEFAULT_CHART_SETTINGS.indicators.filter((indicator) => indicator.spec.kind === kind).length;
+const defaultKindCount = (kind: string) => SAVED_CHART_BASE_SETTINGS.indicators.filter((indicator) => indicator.spec.kind === kind).length;
 const PRICE_AND_VOLUME_SERIES = 1 + defaultKindCount("volume") * 2;
 const DEFAULT_PLOTTED_SERIES: Record<string, number> = { D: PRICE_AND_VOLUME_SERIES + defaultKindCount("ma"), Y: PRICE_AND_VOLUME_SERIES };
 const DEFAULT_SHAPE: BarShape = (daysAgo) => ({ price: 190500 - daysAgo * 100, volume: 1000000 });

@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
 import type { BarsPage } from "../src/api/generated/BarsPage";
-import { type ChartSettings, DEFAULT_CHART_SETTINGS } from "../src/chart/settings";
+import { type ChartSettings, SAVED_CHART_BASE_SETTINGS } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { openChartSettings } from "./chart-settings-menu";
 import { cell, chartOf, expect, pollSaved, type Scenario, test } from "./harness";
@@ -24,7 +24,7 @@ async function frames(page: Page, count: number) {
 
 function seed(scenario: Scenario, count: number): number {
   const layout = scenario.documents.layout();
-  scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "D", chartSettings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, indicators: AVERAGES, panels: [], compare: [], showOhlcChange: true } }], placement: {} });
+  scenario.documents.saveLayout({ ...layout, windows: [{ id: "cell-0", kind: "chart", link: null, symbol: "005930", venue: "combined", period: "D", chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 40, indicators: AVERAGES, panels: [], compare: [], showOhlcChange: true } }], placement: {} });
   const source = scenario.market.page({ symbol: "005930", venue: "combined", period: "D", limit: 3000 });
   const all = [...source.bars, ...(source.current ? [source.current] : [])];
   const first = all[0];
@@ -101,7 +101,7 @@ function seedWidthLayout(scenario: Scenario, settings: Partial<ChartSettings>) {
       symbol: "005930",
       venue: "combined",
       period: "D",
-      chartSettings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 40, indicators: AVERAGES, panels: [], compare: ["000660"], showOhlcChange: true, ...settings },
+      chartSettings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 40, indicators: AVERAGES, panels: [], compare: ["000660"], showOhlcChange: true, ...settings },
     }],
     placement: {},
   });

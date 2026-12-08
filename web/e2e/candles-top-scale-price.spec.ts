@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { Bar } from "../src/api/generated/Bar";
-import { type ChartSettings, DEFAULT_CHART_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
+import { type ChartSettings, extractPeriodSettings, SAVED_CHART_BASE_SETTINGS, type IndicatorConfig } from "../src/chart/settings";
 import { installChartProbe } from "./chart-probe";
 import { chooseSettingsMenu, closeChartSettings, openChartSettings, settingsPanel } from "./chart-settings-menu";
 import { addTyped, closeAdd } from "./indicator-ui";
@@ -39,7 +39,7 @@ function seedChart(scenario: Scenario, chartSettings: Partial<ChartSettings>, ba
       symbol: "005930",
       venue: "combined",
       period: "D",
-      chartSettings: { ...DEFAULT_CHART_SETTINGS, ...chartSettings },
+      chartSettings: { ...SAVED_CHART_BASE_SETTINGS, ...chartSettings },
     }),
   });
 }
@@ -306,6 +306,7 @@ test("Esc로 닫아도 바꾼 값이 남고, 기본값 복원과 구역 수정 �
   };
 
   seedChart(scenario, { indicators: [sma200], panels: [] }, makeStepBars(200, 130));
+  scenario.documents.saveUiState({ ...scenario.documents.uiState(), chartPeriodTemplates: { D: extractPeriodSettings(SAVED_CHART_BASE_SETTINGS) } });
   await openChart(page);
 
   await expect.poll(async () => {

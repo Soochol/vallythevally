@@ -18,7 +18,7 @@ import {
   restoreTapeMatrixFields,
   readLegacyTapeMatrixConfig,
 } from "../features/tape-matrix/tapeMatrixConfig";
-import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, type EditableLayout, type WindowState } from "../stores/layout";
+import { alignLinks, DEFAULT_LAYOUT, isInvestorView, isWatchView, normalizeInvestorView, normalizeWatchView, withDefaultChartSettings, type EditableLayout, type WindowState } from "../stores/layout";
 import { layoutPath, UI_STATE_PATH, WATCHLISTS_PATH } from "../api/userData";
 import { isStockCode } from "../lib/symbol";
 import { normalizeWatchlists, parseWatchlists, type WatchlistNormalizationNotice } from "../lib/watchlist";
@@ -131,7 +131,7 @@ export async function restore(src: RestoreSources): Promise<Restored> {
 
   const stored = await openLayout(src, ui.prefs.lastLayoutId);
   const restored = stored ? await restoreLayout(stored, src) : {
-    layout: DEFAULT_LAYOUT, dirty: true, serverCharts: [], revision: 0, serverRevision: 0,
+    layout: { ...DEFAULT_LAYOUT, windows: withDefaultChartSettings(DEFAULT_LAYOUT.windows, ui.prefs.chartPeriodTemplates) }, dirty: true, serverCharts: [], revision: 0, serverRevision: 0,
   };
   const { layout } = restored;
   const uiDocumentPresent = isFields(rawUi) && (serverUi > 0 || "lastLayoutId" in rawUi || "coach" in rawUi);

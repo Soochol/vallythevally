@@ -15,7 +15,7 @@ import type { TradingExecution } from "../../api/generated/TradingExecution";
 import type { TradingHolding } from "../../api/generated/TradingHolding";
 import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { TradingOrderable } from "../../api/generated/TradingOrderable";
-import { DEFAULT_CHART_SETTINGS } from "../../chart/settings";
+import { SAVED_CHART_BASE_SETTINGS } from "../../chart/settings";
 import { windowId } from "../../layout/kinds";
 import { useKiwoomLinkStore } from "../../stores/kiwoomLink";
 import { useLayoutStore } from "../../stores/layout";
@@ -30,7 +30,7 @@ import { pendingWrites } from "./pendingWrites";
 export const ACCOUNT = "ref-k1";
 export const CODE = "005930";
 export const BASE = 70_000;
-export const SETTINGS_CHART = DEFAULT_CHART_SETTINGS;
+export const SETTINGS_CHART = SAVED_CHART_BASE_SETTINGS;
 
 export const ORDER_BOOK: OrderBook = {
   symbol: CODE,

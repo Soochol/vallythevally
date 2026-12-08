@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import type { FinancialsPage } from "../src/api/generated/FinancialsPage";
 import type { Layout } from "../src/api/generated/Layout";
 import type { Scenario } from "./fixtures/scenario";
-import { DEFAULT_CHART_SETTINGS, extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
+import { CODE_DEFAULT_PERIOD_SETTINGS, SAVED_CHART_BASE_SETTINGS, extractPeriodSettings, parseChartSettings, type ChartSettings, type PeriodProfile, serializeChartSettingsBundle } from "../src/chart/settings";
 import { installFrameProbe } from "./frame-probe";
 import { cell, chartOf, DEFAULT_LAYOUT_ID, expect, SEARCH_BUTTON_TITLE, firstChart, withFirstChart, pickDesktopVenue, pollSaved } from "./harness";
 import { openAdd } from "./indicator-ui";
@@ -55,10 +55,13 @@ async function refresh(page: Page) {
   await expect(cell(page)).toHaveAttribute("aria-busy", "false");
 }
 
-const DEFAULT_MA_ROWS = DEFAULT_CHART_SETTINGS.indicators.filter((indicator) => indicator.spec.kind === "ma").length;
+const maRows = (indicators: ChartSettings["indicators"]) => indicators.filter((indicator) => indicator.spec.kind === "ma").length;
+const SAVED_MA_ROWS = maRows(SAVED_CHART_BASE_SETTINGS.indicators);
+const DEFAULT_MA_ROWS = maRows(CODE_DEFAULT_PERIOD_SETTINGS.D.indicators);
 
 for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표" : "데스크톱 재무지표", () => {
   test.use({ ...(phone ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}) });
+  const switchedMaRows = phone ? SAVED_MA_ROWS : DEFAULT_MA_ROWS;
 
   test("메뉴 6종 추가·Q/D/Y 숨김 복원·음수와 0·설정 재열기", async ({ page, scenario }, testInfo) => {
     const errors: string[] = [];
@@ -76,12 +79,12 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       await page.keyboard.press("Escape");
       await page.mouse.move(2, 2);
     }
-    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
+    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + switchedMaRows);
     await expect(page.locator("[data-indicator-row]").filter({ hasText: "DPS" })).toContainText("연간 전용");
     await choosePeriod(page, phone, "일");
-    await expect(page.locator("[data-indicator-row]")).toHaveCount(1 + DEFAULT_MA_ROWS);
+    await expect(page.locator("[data-indicator-row]")).toHaveCount(1 + SAVED_MA_ROWS);
     await choosePeriod(page, phone, "분기");
-    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
+    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + switchedMaRows);
     await choosePeriod(page, phone, "연");
     if (phone) {
       await addPhoneFinancials(page);
@@ -93,7 +96,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       await page.keyboard.press("Escape");
       await page.mouse.move(2, 2);
     }
-    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
+    await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + switchedMaRows);
     await expect.poll(() => page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type === "Histogram").flatMap((s) => s.data).some((p) => "value" in p && p.value < 0))).toBe(true);
     await expect.poll(() => page.evaluate(() => window.frameProbe.snapshot().filter((s) => s.type === "Histogram").flatMap((s) => s.data).some((p) => "value" in p && p.value === 0))).toBe(true);
     if (process.env.VALLY_E2E_SCREENSHOTS === "1") await page.screenshot({ path: testInfo.outputPath("financial-panels.png") });
@@ -135,7 +138,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
         }),
       ).toBe(false);
       await page.reload();
-      await expect(page.locator("[data-indicator-row]")).toHaveCount(6 + DEFAULT_MA_ROWS);
+      await expect(page.locator("[data-indicator-row]")).toHaveCount(6 + switchedMaRows);
       await expect(page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ })).toHaveCount(0);
     } else {
       await revenue.locator("[data-indicator-edit]").click();
@@ -151,7 +154,7 @@ for (const phone of [false, true]) test.describe(phone ? "휴대폰 재무지표
       }).toBe(false);
       const before: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
       await page.reload();
-      await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + DEFAULT_MA_ROWS);
+      await expect(page.locator("[data-indicator-row]")).toHaveCount(7 + switchedMaRows);
       await expect(page.locator("[data-indicator-row]").filter({ hasText: /^매출액/ }).getByRole("button", { name: /보이기/ })).toHaveCount(1);
       const after: Layout = await scenario.documents.layout(DEFAULT_LAYOUT_ID);
       expect(firstChart(after).chartSettings).toEqual(firstChart(before).chartSettings);

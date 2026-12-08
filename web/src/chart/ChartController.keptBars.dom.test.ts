@@ -12,7 +12,7 @@ import type { ChartSource } from "../features/grid/savedSource";
 import { useOutageStore } from "../features/status/outageStore";
 import { shownVenue } from "../lib/venue";
 import { installDomShims, resetDomAfterEach } from "../test/domSetup";
-import { DEFAULT_CHART_SETTINGS } from "./settings";
+import { SAVED_CHART_BASE_SETTINGS } from "./settings";
 import { readThemeTokens } from "./theme";
 
 interface CrosshairMoveArg {
@@ -155,7 +155,7 @@ function open(extra: Partial<ControllerDeps> = {}, period: Period = "D") {
     symbol: "005930",
     venue: shownVenue("005930", "combined", undefined),
     period,
-    settings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 10 },
+    settings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 10 },
     info: undefined,
     keepDateOnPeriodChange: false,
   };

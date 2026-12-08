@@ -10,7 +10,7 @@ import { installDomShims, resetDomAfterEach } from "../test/domSetup";
 import type { CellStatus, CellView, ChartController } from "./ChartController";
 import type { ToWorker } from "./indicators/protocol";
 import type { JumpBadgeState } from "./jumpBadge";
-import { DEFAULT_CHART_SETTINGS, type ChartSettings } from "./settings";
+import { SAVED_CHART_BASE_SETTINGS, type ChartSettings } from "./settings";
 import { readThemeTokens } from "./theme";
 
 export interface MockLogicalRange {
@@ -247,7 +247,7 @@ export function createChartControllerHarness(ControllerClass: typeof ChartContro
     symbol: "005930",
     venue: shownVenue("005930", "combined", undefined),
     period,
-    settings: { ...DEFAULT_CHART_SETTINGS, visibleBars: 10, ...settings },
+    settings: { ...SAVED_CHART_BASE_SETTINGS, visibleBars: 10, ...settings },
     info: undefined,
     keepDateOnPeriodChange: true,
     ...overrides,

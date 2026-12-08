@@ -39,7 +39,7 @@ function add(input: string) {
 
 test("입력으로 여러 지표를 계속 추가하고 확정한 설정만 저장·복원한다", async () => {
   for (const input of ["이평 20", "bb 20 2", "rsi", "이평 20"]) add(input);
-  expect(settings().indicators.map((config) => config.spec.kind)).toEqual(["volume", "ma", "ma", "ma", "ma", "ma", "bollinger", "rsi", "ma"]);
+  expect(settings().indicators.map((config) => config.spec.kind)).toEqual(["volume", "ma", "ma", "ma", "ma", "ma", "ma", "bollinger", "rsi", "ma"]);
   await vi.advanceTimersByTimeAsync(1100);
   expect(puts).toHaveLength(1);
   expect(puts[0]).toMatchObject({
@@ -47,8 +47,9 @@ test("입력으로 여러 지표를 계속 추가하고 확정한 설정만 저�
       {
         chartSettings: {
           indicators: [
-            { spec: { kind: "volume", maPeriod: 20 } },
+            { spec: { kind: "volume", maPeriod: null } },
             { spec: { kind: "ma", period: 5 } },
+            { spec: { kind: "ma", period: 10 } },
             { spec: { kind: "ma", period: 20 } },
             { spec: { kind: "ma", period: 60 } },
             { spec: { kind: "ma", period: 120 } },
