@@ -19,7 +19,7 @@ use kis_core::query::{KisCursor, balance_query, buying_power_query, fills_query,
 use kiwoom_core::account::{KIWOOM_ACCOUNT_NUMBER_BODY, KIWOOM_BALANCE_BODY, KIWOOM_OPEN_ORDERS_BODY, KiwoomAccountNumber, KiwoomBalancePage, KiwoomBuyingPage, KiwoomFillsPage, KiwoomOpenOrdersPage, kiwoom_balance, kiwoom_buying_power, kiwoom_buying_power_body, kiwoom_fills, kiwoom_fills_body, kiwoom_holdings, kiwoom_open_orders, kiwoom_order_origins};
 use kiwoom_core::api_id::TradingApiId;
 use kiwoom_core::classify::kiwoom_code;
-use kiwoom_core::error::{CONFIRM_DELAY, Category, Retry, judge};
+use kiwoom_core::error::{CONFIRM_DELAY, Category, judge};
 use kiwoom_core::order::{amend_request, cancel_request};
 use serde::de::DeserializeOwned;
 
@@ -214,7 +214,7 @@ impl Engine {
                             read.resends += 1;
                             self.send_read(now_ms, read, out);
                         }
-                        _ if failure.policy().retry == Retry::ConfirmOnce && !read.confirming && matches!(read.purpose, Purpose::Query { .. }) => {
+                        _ if failure.policy().stop.waits_for_second_answer() && !read.confirming && matches!(read.purpose, Purpose::Query { .. }) => {
                             read.confirming = true;
                             self.queued_reads.push((now_ms + CONFIRM_DELAY.as_millis() as i64, read));
                         }
