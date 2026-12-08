@@ -7,7 +7,7 @@ use hoga_format::{Span, Stream, StreamKind};
 
 use crate::api;
 use crate::clock::kst;
-use crate::collected_store::{CollectedStore, StockCoverage, bucket_file_name, file_exists, path_str};
+use crate::collected_store::{CollectedStore, StockCoverage, all_files_exist, bucket_file_name, path_str};
 
 use super::store::compute_covered;
 use super::symbol_code;
@@ -202,9 +202,7 @@ pub(super) fn read_day_meta(
     let book_path = day_dir.join("0D").join(&bucket_file);
     let trade_path = day_dir.join("0B").join(&bucket_file);
     let program_path = day_dir.join("0w").join(&bucket_file);
-    let has_books = file_exists(&book_path)?;
-    let has_trades = file_exists(&trade_path)?;
-    let has_program = file_exists(&program_path)?;
+    let [has_books, has_trades, has_program] = all_files_exist([&book_path, &trade_path, &program_path])?;
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let day_end_ms = day_start_ms + MS_PER_DAY;
 
@@ -329,9 +327,7 @@ pub(super) fn read_span(
     let book_path = day_dir.join("0D").join(&bucket_file);
     let trade_path = day_dir.join("0B").join(&bucket_file);
     let program_path = day_dir.join("0w").join(&bucket_file);
-    let has_books = file_exists(&book_path)?;
-    let has_trades = file_exists(&trade_path)?;
-    let has_program = file_exists(&program_path)?;
+    let [has_books, has_trades, has_program] = all_files_exist([&book_path, &trade_path, &program_path])?;
 
     let day_start_ms = kst(date, 0, 0, 0).unix() * 1000;
     let from_ms = day_start_ms + i64::from(start_minute) * MS_PER_MINUTE;

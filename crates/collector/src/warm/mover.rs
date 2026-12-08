@@ -131,16 +131,19 @@ fn publish_copy(local_dir: &Path, warm_dir: &Path, date: u32, manifest: &DayMani
 }
 
 fn remove_local(copy: VerifiedWarmCopy) -> io::Result<()> {
-    let VerifiedWarmCopy { local_dir, manifest } = copy;
-    let names: Vec<String> = day_files(&local_dir)?.into_iter().map(|(name, _)| name).collect();
-    if DayManifest::read(&local_dir)? != manifest || !names.iter().eq(manifest.files.iter().map(|entry| &entry.path)) {
+    remove_listed_day(&copy.local_dir, &copy.manifest)
+}
+
+pub(super) fn remove_listed_day(local_dir: &Path, manifest: &DayManifest) -> io::Result<()> {
+    let names: Vec<String> = day_files(local_dir)?.into_iter().map(|(name, _)| name).collect();
+    if DayManifest::read(local_dir)? != *manifest || !names.iter().eq(manifest.files.iter().map(|entry| &entry.path)) {
         return Err(refused(format!("{}가 대조 뒤에 바뀌어 지우지 않습니다", local_dir.display())));
     }
     let store = local_dir.parent().expect("로컬 날짜 폴더에는 부모가 있다").to_path_buf();
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_millis());
-    let mut doomed = local_dir.clone().into_os_string();
+    let mut doomed = local_dir.to_path_buf().into_os_string();
     doomed.push(format!("{MOVED_SUFFIX}{stamp}"));
-    fs::rename(&local_dir, &doomed)?;
+    fs::rename(local_dir, &doomed)?;
     sync_dir(&store)?;
     fs::remove_dir_all(&doomed)?;
     sync_dir(&store)
@@ -157,7 +160,7 @@ fn remove_leftover(root: &WarmRoot, date: u32, leftover: PathBuf) -> io::Result<
     sync_dir(copy.local_dir.parent().expect("남은 폴더에는 부모가 있다"))
 }
 
-fn interrupted_removals(data_dir: &Path) -> io::Result<Vec<(u32, PathBuf)>> {
+pub(super) fn interrupted_removals(data_dir: &Path) -> io::Result<Vec<(u32, PathBuf)>> {
     let entries = match fs::read_dir(data_dir.join("store")) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -209,7 +212,7 @@ fn require_mark(root: &Path) -> io::Result<()> {
     Err(refused(format!("표식 파일 {}이 없어 옮기지 않습니다. 디스크가 마운트됐는지 봅니다", mark.display())))
 }
 
-fn require_matching(day_dir: &Path, date: u32) -> io::Result<()> {
+pub(super) fn require_matching(day_dir: &Path, date: u32) -> io::Result<()> {
     let differences = check_manifest(day_dir, date)?;
     if differences.is_empty() {
         return Ok(());

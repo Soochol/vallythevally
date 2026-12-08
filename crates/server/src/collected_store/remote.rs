@@ -10,11 +10,14 @@ use futures::stream::{self, StreamExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
 
 use super::manifest::{DayManifest, ManifestEntry};
-use super::r2::{R2Bucket, sha256_hex};
+use super::r2::{R2Bucket, credentials_directory, sha256_hex};
 
 pub const CACHE_MARK_FILE_NAME: &str = ".vally-warm-cache";
 pub const CACHE_FILE_NAME: &str = "cache.json";
 const CACHE_FORMAT_VERSION: u32 = 1;
+pub const READER_CREDENTIAL_NAME: &str = "warm-r2-read";
+#[cfg(unix)]
+const READER_VISIBLE_MODE: u32 = 0o644;
 const STORE_FOLDER: &str = "store";
 const PARALLEL_FETCHES: usize = 8;
 const FETCH_WORKERS: usize = 2;
@@ -54,12 +57,57 @@ pub(crate) fn note_use(path: &Path) {
     }
 }
 
-pub(crate) fn fetch_file(path: &Path) -> Result<bool, String> {
-    let Some((day, relative)) = CachedDay::holding_file(path) else { return Ok(false) };
-    let wanted = day.listed(|entry| entry.path == relative)?;
-    let found = !wanted.is_empty();
-    day.fetch(wanted)?;
-    Ok(found)
+struct Missing {
+    bucket: Arc<R2Bucket>,
+    day_dir: PathBuf,
+    date: u32,
+    entry: ManifestEntry,
+}
+
+pub(crate) fn fetch_files(paths: &[&Path]) -> Vec<Result<bool, String>> {
+    let mut results: Vec<Result<bool, String>> = Vec::with_capacity(paths.len());
+    let mut wanted = Vec::new();
+    for (slot, path) in paths.iter().enumerate() {
+        results.push(match missing_listed(path) {
+            Ok(Some(missing)) => {
+                wanted.push((slot, missing));
+                Ok(true)
+            }
+            Ok(None) => Ok(false),
+            Err(error) => Err(error),
+        });
+    }
+    if wanted.is_empty() {
+        return results;
+    }
+    let slots: Vec<usize> = wanted.iter().map(|(slot, _)| *slot).collect();
+    let fetched = block_on_fetch_runtime(|| {
+        stream::iter(wanted)
+            .map(|(slot, missing)| async move { (slot, fetch_entry(&missing).await) })
+            .buffer_unordered(PARALLEL_FETCHES)
+            .collect::<Vec<_>>()
+    });
+    match fetched {
+        Ok(fetched) => {
+            for (slot, outcome) in fetched {
+                if let Err(error) = outcome {
+                    results[slot] = Err(error);
+                }
+            }
+        }
+        Err(error) => {
+            for slot in slots {
+                results[slot] = Err(error.clone());
+            }
+        }
+    }
+    results
+}
+
+fn missing_listed(path: &Path) -> Result<Option<Missing>, String> {
+    let Some((day, relative)) = CachedDay::holding_file(path) else { return Ok(None) };
+    let Some(entry) = day.listed(|entry| entry.path == relative)?.pop() else { return Ok(None) };
+    Ok(Some(Missing { bucket: bucket_of(&day.root)?, day_dir: day.day_dir, date: day.date, entry }))
 }
 
 pub(crate) fn fetch_folder(folder: &Path) -> Result<(), String> {
@@ -110,10 +158,10 @@ impl CachedDay {
             return Ok(());
         }
         let bucket = bucket_of(&self.root)?;
-        let (day_dir, date) = (self.day_dir.as_path(), self.date);
+        let wanted: Vec<Missing> = entries.into_iter().map(|entry| Missing { bucket: bucket.clone(), day_dir: self.day_dir.clone(), date: self.date, entry }).collect();
         block_on_fetch_runtime(|| async {
-            stream::iter(entries)
-                .map(|entry| fetch_entry(&bucket, day_dir, date, entry))
+            stream::iter(&wanted)
+                .map(fetch_entry)
                 .buffer_unordered(PARALLEL_FETCHES)
                 .try_collect::<()>()
                 .await
@@ -121,8 +169,9 @@ impl CachedDay {
     }
 }
 
-async fn fetch_entry(bucket: &R2Bucket, day_dir: &Path, date: u32, entry: ManifestEntry) -> Result<(), String> {
-    let key = R2Bucket::object_key(date, &entry.path);
+async fn fetch_entry(missing: &Missing) -> Result<(), String> {
+    let Missing { bucket, day_dir, date, entry } = missing;
+    let key = R2Bucket::object_key(*date, &entry.path);
     let bytes = tokio::time::timeout(FETCH_TIMEOUT, bucket.download(&key))
         .await
         .map_err(|_| format!("보관 자료 {key}를 {}초 안에 받지 못했습니다", FETCH_TIMEOUT.as_secs()))?
@@ -134,11 +183,23 @@ async fn fetch_entry(bucket: &R2Bucket, day_dir: &Path, date: u32, entry: Manife
     place(&day_dir.join(&entry.path), &bytes).map_err(|error| format!("{key}를 캐시에 쓰지 못했습니다: {error}"))
 }
 
+#[cfg(unix)]
+pub fn let_other_users_read(file: &Path) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(file, fs::Permissions::from_mode(READER_VISIBLE_MODE))
+}
+
+#[cfg(not(unix))]
+pub fn let_other_users_read(_file: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 fn place(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let folder = path.parent().expect("캐시 파일에는 폴더가 있다");
     fs::create_dir_all(folder)?;
     let mut temporary = tempfile::NamedTempFile::new_in(folder)?;
     temporary.write_all(bytes)?;
+    let_other_users_read(temporary.path())?;
     temporary.persist(path).map(|_| ()).map_err(|failure| failure.error)
 }
 
@@ -150,17 +211,22 @@ fn bucket_of(root: &Path) -> Result<Arc<R2Bucket>, String> {
     if file.format_version != CACHE_FORMAT_VERSION {
         return Err(described(format!("형식 버전 {}", file.format_version)));
     }
-    let modified = fs::metadata(&file.r2_config).and_then(|metadata| metadata.modified()).ok();
+    let config = reader_config(file.r2_config, credentials_directory().as_deref());
+    let modified = fs::metadata(&config).and_then(|metadata| metadata.modified()).ok();
     let mut buckets = BUCKETS.get_or_init(Buckets::default).lock().expect("보관 캐시 R2 설정 잠금");
-    if let Some((stamp, bucket)) = buckets.get(&file.r2_config)
+    if let Some((stamp, bucket)) = buckets.get(&config)
         && *stamp == modified
     {
         return Ok(bucket.clone());
     }
-    let loaded = R2Bucket::load(&file.r2_config).map_err(|error| described(error.to_string()))?;
+    let loaded = R2Bucket::load(&config).map_err(|error| described(error.to_string()))?;
     let bucket = Arc::new(loaded.ok_or_else(|| described("설정 파일이 없습니다".to_string()))?);
-    buckets.insert(file.r2_config, (modified, bucket.clone()));
+    buckets.insert(config, (modified, bucket.clone()));
     Ok(bucket)
+}
+
+fn reader_config(recorded: PathBuf, credentials: Option<&Path>) -> PathBuf {
+    credentials.map(|folder| folder.join(READER_CREDENTIAL_NAME)).filter(|delivered| delivered.is_file()).unwrap_or(recorded)
 }
 
 fn block_on_fetch_runtime<T: Send, F: Future<Output = T>>(work: impl FnOnce() -> F + Send) -> Result<T, String> {
@@ -190,6 +256,7 @@ mod tests {
     struct Served {
         objects: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
         requests: Arc<Mutex<Vec<String>>>,
+        gathering: Arc<Mutex<Option<Arc<tokio::sync::Barrier>>>>,
     }
 
     struct Cache {
@@ -206,6 +273,12 @@ mod tests {
                 let router = Router::new().fallback(|State(served): State<Served>, uri: Uri| async move {
                     let key = uri.path().trim_start_matches("/sealed/").to_string();
                     served.requests.lock().unwrap().push(key.clone());
+                    let gathering = served.gathering.lock().unwrap().clone();
+                    if let Some(gathering) = gathering
+                        && tokio::time::timeout(Duration::from_secs(5), gathering.wait()).await.is_err()
+                    {
+                        return StatusCode::GONE.into_response();
+                    }
                     match served.objects.lock().unwrap().get(&key) {
                         Some(object) => object.clone().into_response(),
                         None => StatusCode::NOT_FOUND.into_response(),
@@ -290,6 +363,30 @@ mod tests {
         assert_eq!(cache.requests(), ["store/v1/20261116/0B/000.parquet", "store/v1/20261116/0B/001.parquet"]);
         assert!(cache.day().join("0B/001.parquet").is_file());
         assert!(!cache.day().join("0D").exists());
+    }
+
+    #[test]
+    fn files_asked_for_together_are_in_flight_together() {
+        let cache = Cache::holding(&[("0D/000.parquet", "books"), ("0B/000.parquet", "trades"), ("0w/000.parquet", "program")]);
+        *cache.served.gathering.lock().unwrap() = Some(Arc::new(tokio::sync::Barrier::new(3)));
+        let paths = ["0D/000.parquet", "0B/000.parquet", "0w/000.parquet", "0B/001.parquet"].map(|path| cache.day().join(path));
+
+        let found = super::super::files_exist(&paths.each_ref().map(PathBuf::as_path));
+
+        assert_eq!(found, [Ok(true), Ok(true), Ok(true), Ok(false)]);
+        assert_eq!(cache.requests().len(), 3);
+        assert_eq!(fs::metadata(&paths[0]).unwrap().permissions().mode() & 0o777, 0o644);
+    }
+
+    #[test]
+    fn a_reader_prefers_the_token_systemd_delivered_to_it() {
+        let credentials = tempfile::tempdir().unwrap();
+        let recorded = PathBuf::from("/home/collector/.config/vally/warm-r2-read");
+
+        assert_eq!(reader_config(recorded.clone(), None), recorded);
+        assert_eq!(reader_config(recorded.clone(), Some(credentials.path())), recorded);
+        fs::write(credentials.path().join(READER_CREDENTIAL_NAME), "").unwrap();
+        assert_eq!(reader_config(recorded, Some(credentials.path())), credentials.path().join(READER_CREDENTIAL_NAME));
     }
 
     #[test]

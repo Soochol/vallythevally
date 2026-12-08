@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -305,14 +305,22 @@ pub fn plan_books(store: &CollectedStore, hoga: &Path, day: KstDate, wanted: &[(
         }
     };
     let book_dir = crate::collected_store::warm::day_dir(hoga, &date).join("0D");
-    let mut files: HashMap<String, Result<bool, String>> = HashMap::new();
-    for (slot, &(code, before_ms)) in wanted.iter().enumerate() {
-        let Some(coverage) = index.stocks.get(code.as_str()) else { continue };
-        let symbol = format!("{}_AL", code.as_str());
-        let file = crate::collected_store::bucket_file_name(&symbol, index.buckets);
-        let ask = BookAsk { slot, symbol, before_ms, coverage: coverage.clone() };
-        match files.entry(file.clone()).or_insert_with(|| crate::collected_store::file_exists(&book_dir.join(&file))) {
-            Ok(true) => plan.by_file.entry(book_dir.join(file)).or_default().push(ask),
+    let asks: Vec<(PathBuf, BookAsk)> = wanted
+        .iter()
+        .enumerate()
+        .filter_map(|(slot, &(code, before_ms))| {
+            let coverage = index.stocks.get(code.as_str())?;
+            let symbol = format!("{}_AL", code.as_str());
+            let path = book_dir.join(crate::collected_store::bucket_file_name(&symbol, index.buckets));
+            Some((path, BookAsk { slot, symbol, before_ms, coverage: coverage.clone() }))
+        })
+        .collect();
+    let paths: Vec<&Path> = asks.iter().map(|(path, _)| path.as_path()).collect::<BTreeSet<_>>().into_iter().collect();
+    let files: HashMap<PathBuf, Result<bool, String>> = paths.iter().map(|path| path.to_path_buf()).zip(crate::collected_store::files_exist(&paths)).collect();
+    for (path, ask) in asks {
+        let slot = ask.slot;
+        match &files[&path] {
+            Ok(true) => plan.by_file.entry(path).or_default().push(ask),
             Ok(false) => plan.reads[slot] = plan.unseen(&ask),
             Err(reason) => {
                 tracing::warn!(%reason, %day, "진입 호가 파일을 확인하지 못했습니다");

@@ -136,16 +136,31 @@ fn open_in_memory(threads: usize) -> Result<Connection, String> {
 }
 
 pub(crate) fn file_exists(path: &Path) -> Result<bool, String> {
-    match std::fs::metadata(path) {
-        Ok(meta) => {
-            if meta.is_file() {
-                remote::note_use(path);
+    files_exist(&[path]).pop().expect("경로 하나에는 결과 하나가 있다")
+}
+
+pub(crate) fn files_exist(paths: &[&Path]) -> Vec<Result<bool, String>> {
+    let local: Vec<Option<Result<bool, String>>> = paths
+        .iter()
+        .map(|path| match std::fs::metadata(path) {
+            Ok(meta) => {
+                if meta.is_file() {
+                    remote::note_use(path);
+                }
+                Some(Ok(meta.is_file()))
             }
-            Ok(meta.is_file())
-        }
-        Err(e) if e.kind() == ErrorKind::NotFound => remote::fetch_file(path),
-        Err(e) => Err(format!("{}를 확인할 수 없습니다: {e}", path.display())),
-    }
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) => Some(Err(format!("{}를 확인할 수 없습니다: {e}", path.display()))),
+        })
+        .collect();
+    let absent: Vec<&Path> = paths.iter().zip(&local).filter(|(_, known)| known.is_none()).map(|(path, _)| *path).collect();
+    let mut fetched = remote::fetch_files(&absent).into_iter();
+    local.into_iter().map(|known| known.unwrap_or_else(|| fetched.next().expect("없는 경로마다 결과가 하나다"))).collect()
+}
+
+pub(crate) fn all_files_exist<const N: usize>(paths: [&Path; N]) -> Result<[bool; N], String> {
+    let found = files_exist(&paths).into_iter().collect::<Result<Vec<_>, _>>()?;
+    Ok(found.try_into().expect("경로마다 결과가 하나다"))
 }
 
 pub(crate) fn path_str(path: &Path) -> Result<&str, String> {

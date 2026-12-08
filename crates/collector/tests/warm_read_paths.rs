@@ -16,7 +16,7 @@ use collector::keys::KeyRole;
 use collector::plan::{InputSummary, KeyShare, MARKET_TYPES, PlanFile, write_plan};
 use collector::protocol::KeyName;
 use collector::raw_write::{RawLine, RawWriter};
-use collector::warm::{CACHE_CAPACITY_VARIABLE, CACHE_DIR_VARIABLE, CacheReport, R2_CONFIG_VARIABLE, R2Bucket, move_sealed_days, sync_cache, upload_sealed_days};
+use collector::warm::{CACHE_CAPACITY_VARIABLE, CACHE_DIR_VARIABLE, CacheReport, LOCAL_KEEP_DAYS_VARIABLE, R2_CONFIG_VARIABLE, R2Bucket, move_sealed_days, sync_cache, trim_local_days, upload_sealed_days};
 use http_body_util::BodyExt;
 use serde_json::{Map, Value, json};
 use server::clock::{Clock, kst};
@@ -328,6 +328,70 @@ async fn a_day_filled_from_r2_on_first_read_answers_like_the_local_day() {
     assert_eq!(vm.downloads().len(), downloads);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn past_the_local_window_a_day_listed_in_r2_leaves_the_disk_and_still_answers() {
+    let vm = Vm::start();
+    write_day(vm.data.path(), MOVED);
+    write_day(vm.data.path(), KEPT);
+    let shared = vm.data.path().join("shared");
+    let before = answers(&router(vm.data.path(), &shared), moved_day_reads()).await;
+    vm.publish(vm.data.path(), MOVED);
+    vm.publish(vm.data.path(), KEPT);
+    vm.sync(PLENTY).await;
+
+    let report = trim_local_days(vm.data.path(), &vm.bucket(), 1).await.unwrap();
+
+    assert_eq!((report.removed, report.failed), (vec![MOVED], Vec::new()));
+    assert!(!store_dir(vm.data.path(), MOVED).exists());
+    assert!(store_dir(vm.data.path(), KEPT).is_dir());
+    for (((path, _), earlier), later) in moved_day_reads().into_iter().zip(&before).zip(answers(&router(vm.data.path(), &shared), moved_day_reads()).await) {
+        assert_eq!(&later, earlier, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_day_that_r2_does_not_list_or_lists_differently_stays_on_the_disk() {
+    let [unlisted, changed, differing, listed, newest] = [20_261_110, 20_261_111, 20_261_112, 20_261_113, 20_261_116];
+    let vm = Vm::start();
+    for date in [unlisted, changed, differing, listed, newest] {
+        seal(vm.data.path(), date);
+    }
+    assert!(trim_local_days(vm.data.path(), &vm.bucket(), 1).await.is_err());
+    for date in [changed, differing, listed, newest] {
+        vm.publish(vm.data.path(), date);
+    }
+    vm.sync(PLENTY).await;
+    fs::write(store_dir(vm.data.path(), changed).join(SYNTHETIC_FILES[0]), "0987654321").unwrap();
+    let other = store_dir(vm.data.path(), differing).join("manifest.json");
+    let relisted = fs::read_to_string(&other).unwrap() + "\n";
+    fs::write(&other, relisted).unwrap();
+
+    let report = trim_local_days(vm.data.path(), &vm.bucket(), 1).await.unwrap();
+
+    assert_eq!(report.removed, [listed]);
+    assert_eq!(report.failed.iter().map(|(date, _)| *date).collect::<Vec<_>>(), [unlisted, changed, differing]);
+    for date in [unlisted, changed, differing, newest] {
+        assert!(store_dir(vm.data.path(), date).join(SYNTHETIC_FILES[0]).is_file(), "{date}");
+    }
+    assert!(!store_dir(vm.data.path(), listed).exists());
+}
+
+#[tokio::test]
+async fn a_half_removed_day_is_finished_on_the_next_run() {
+    let vm = Vm::start();
+    seal(vm.data.path(), MOVED);
+    vm.publish(vm.data.path(), MOVED);
+    vm.sync(PLENTY).await;
+    let leftover = vm.data.path().join(format!("store/{MOVED}.moved-1"));
+    fs::rename(store_dir(vm.data.path(), MOVED), &leftover).unwrap();
+    fs::remove_file(leftover.join("manifest.json")).unwrap();
+
+    let report = trim_local_days(vm.data.path(), &vm.bucket(), 1).await.unwrap();
+
+    assert_eq!((report.cleaned, report.failed), (vec![MOVED], Vec::new()));
+    assert!(!leftover.exists());
+}
+
 #[tokio::test]
 async fn over_capacity_the_least_recently_read_files_go_first_and_listings_stay() {
     let source = tempdir().unwrap();
@@ -446,7 +510,7 @@ async fn the_cache_command_waits_for_a_folder_and_never_prints_the_secret() {
     vm.publish(source.path(), MOVED);
     let run = |cache: Option<PathBuf>, capacity: &str| {
         let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_collector"));
-        command.args(["warm", "cache", "--data"]).arg(vm.data.path()).env_remove(CACHE_DIR_VARIABLE).env(CACHE_CAPACITY_VARIABLE, capacity).env(R2_CONFIG_VARIABLE, &vm.config);
+        command.args(["warm", "cache", "--data"]).arg(vm.data.path()).env_remove(CACHE_DIR_VARIABLE).env_remove(LOCAL_KEEP_DAYS_VARIABLE).env(CACHE_CAPACITY_VARIABLE, capacity).env(R2_CONFIG_VARIABLE, &vm.config);
         if let Some(cache) = cache {
             command.env(CACHE_DIR_VARIABLE, cache);
         }
@@ -463,4 +527,20 @@ async fn the_cache_command_waits_for_a_folder_and_never_prints_the_secret() {
 
     assert_eq!(code, Some(0), "{said}");
     assert!(vm.cached(MOVED, "complete.json").is_file());
+    for readable in [vm.cache.path().join(CACHE_FILE_NAME), vm.data.path().join("store/warm.json")] {
+        assert_eq!(fs::metadata(&readable).unwrap().permissions().mode() & 0o777, 0o644, "{}", readable.display());
+    }
+
+    seal(vm.data.path(), MOVED);
+    seal(vm.data.path(), KEPT);
+    let with_window = |window: &str| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_collector"));
+        command.args(["warm", "cache", "--data"]).arg(vm.data.path()).env(CACHE_DIR_VARIABLE, vm.cache.path()).env(R2_CONFIG_VARIABLE, &vm.config).env(LOCAL_KEEP_DAYS_VARIABLE, window);
+        command.output().unwrap().status.code()
+    };
+    assert_eq!(with_window("0"), Some(2));
+    assert!(store_dir(vm.data.path(), MOVED).is_dir());
+    assert_eq!(with_window("1"), Some(0));
+    assert!(!store_dir(vm.data.path(), MOVED).exists());
+    assert!(store_dir(vm.data.path(), KEPT).is_dir());
 }
