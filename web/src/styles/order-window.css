@@ -71,6 +71,7 @@
 .od-chip[data-side=sell] { border:var(--size-1) solid var(--down); color:var(--down); box-shadow:none; }
 .od-chip[data-side=buy] { border:var(--size-1) solid var(--up); color:var(--up); box-shadow:none; }
 .od-chip[data-departing] { border-style:dashed; opacity:.6; }
+.od-chip[data-failed] { box-shadow:0 0 0 var(--size-2) var(--danger); }
 .od-ladder-wrap[data-orders-stale] .od-chip { border-style:dashed; border-color:var(--line-strong); color:var(--text-3); }
 .od-chip[data-disabled] { cursor:not-allowed; }
 .od-chip-state { font-weight:500; }
@@ -401,6 +402,7 @@ button.od-cellbtn:not(:disabled) small span { text-decoration:underline dotted; 
 .od-confirm-symbol span { margin-left:var(--s3); color:var(--text-2); font-family:var(--font-mono); font-size:var(--ctrl-fs-s); }
 .od-confirm > .od-confirm-line { display:flex; align-items:center; gap:var(--ctrl-gap); margin-top:var(--ctrl-gap); font-size:var(--ctrl-fs-b); font-variant-numeric:tabular-nums; }
 .od-confirm-side { display:inline-flex; align-items:center; height:var(--size-20); padding:0 var(--s3); border-radius:var(--r-s); font-size:var(--ctrl-fs-s); font-weight:700; color:var(--on-data); }
+.od-confirm-side:not([data-side]) { background:var(--text-2); }
 .od-confirm-side[data-side=buy] { background:var(--up); }
 .od-confirm-side[data-side=sell] { background:var(--down); }
 .od-confirm > .od-confirm-amount { margin-top:var(--ctrl-gap); color:var(--text-2); font-size:var(--ctrl-fs-s); }

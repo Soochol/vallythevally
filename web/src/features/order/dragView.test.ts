@@ -40,7 +40,7 @@ test("아무 일도 없는 곳은 이유를 말하고 놓을 수 없는 곳으�
 
 test("칸 위가 아니면 끄는 것과 할 수 있는 일을 알린다", () => {
   expect(pill(LISTED, { kind: "ladder" })).toEqual({ tone: "idle", title: "매수 7주", detail: "같은 쪽 칸에 놓으면 정정 · Esc 그만두기" });
-  expect(pill(TOTAL, { kind: "ladder" })).toEqual({ tone: "idle", title: "매수 3건 · 15주", detail: "밖에 놓으면 취소 · Esc 그만두기" });
+  expect(pill(TOTAL, { kind: "ladder" })).toEqual({ tone: "idle", title: "매수 3건 · 15주", detail: "같은 쪽 칸에 놓으면 모두 정정 · Esc 그만두기" });
 });
 
 test("사다리 밖은 취소할 건수와 수량을 알린다", () => {
@@ -63,6 +63,14 @@ test("놓인 뒤 모습은 놓을 수 있는 그 칸에만 있고 걸린 수량�
   expect(dropQuantityAt(dropping, "buy", 69_900, "buy:69900")).toBeNull();
   expect(dropText(LISTED, null, 7)).toBe("+7");
   expect(dropText(LISTED, 3, 7)).toBe("3 → 10");
+});
+
+test("합계 칸을 같은 쪽 칸에 올리면 옮길 건수와 가격별 건수를 알리고 이미 그 가격인 주문은 뺀다", () => {
+  expect(pill(TOTAL, cell("buy", 69_800))).toEqual({ tone: "modify", title: "매수 3건 모두 정정 → 69,800", detail: "15주 · 70,000 2건 · 69,900 1건" });
+  expect(pill(TOTAL, cell("buy", 69_900))).toEqual({ tone: "modify", title: "매수 2건 정정 → 69,900", detail: "12주 · 1건은 이미 이 가격" });
+  expect(dropQuantityAt(view(TOTAL, cell("buy", 69_900)), "buy", 69_900, "buy:69900")).toBe(12);
+  expect(dropText(TOTAL, 3, 12)).toBe("3 → 15");
+  expect(dropText(TOTAL, null, 15)).toBe("15");
 });
 
 test("떠난 자리는 끄는 칩이 통째로, 주문 하나면 남을 수량으로 표시된다", () => {

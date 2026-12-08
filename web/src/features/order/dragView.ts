@@ -1,6 +1,6 @@
 import type { OrderSide } from "../../api/generated/OrderSide";
 import { formatPrice } from "../../lib/format";
-import { dragOrderCount, dragQuantity, dragSide, type DragSource, type DragTarget, judgeDrag, SIDE_LABEL } from "./orderRules";
+import { dragOrderCount, dragQuantity, dragSide, type DragSource, type DragTarget, judgeDrag, movingGroups, orderCountOf, SIDE_LABEL } from "./orderRules";
 
 export interface DragView {
   readonly source: DragSource;
@@ -31,7 +31,10 @@ export const UNSUPPORTED_TEXT = "이 계좌는 정정할 수 없습니다";
 export const UNSUPPORTED_DETAIL = "밖에 놓으면 취소";
 export const MARKETABLE_TEXT = "바로 체결될 수 있는 가격";
 
-export const opensDropCells = (view: Pick<DragView, "source" | "canModify">): boolean => view.canModify && view.source.kind !== "total";
+const BREAKDOWN_PRICES = 3;
+
+const movingQuantity = (source: DragSource, to: number): number =>
+  source.kind === "total" ? movingGroups(source.groups, to).reduce((sum, group) => sum + group.quantity, 0) : dragQuantity(source);
 
 const outcomeOf = ({ source, target }: DragView) => judgeDrag({ source, target, escaped: false });
 
@@ -47,7 +50,7 @@ export function dropQuantityAt(view: DragView | null, side: OrderSide, price: nu
   const { target } = view;
   if (target.side !== side || target.price !== price) return null;
   if (target.rowKey !== undefined && target.rowKey !== rowKey) return null;
-  return dragVerdict(view) === "modify" ? dragQuantity(view.source) : null;
+  return dragVerdict(view) === "modify" ? movingQuantity(view.source, price) : null;
 }
 
 export const dropText = (source: DragSource, resting: number | null, moving: number): string => {
@@ -90,8 +93,29 @@ const marketable = (side: OrderSide, price: number, best: BestQuotes): boolean =
 
 function idlePill(view: DragView): DragPill {
   if (!view.canModify) return { tone: "stay", title: UNSUPPORTED_TEXT, detail: UNSUPPORTED_DETAIL };
-  const hint = opensDropCells(view) ? "같은 쪽 칸에 놓으면 정정" : "밖에 놓으면 취소";
+  const hint = view.source.kind === "total" ? "같은 쪽 칸에 놓으면 모두 정정" : "같은 쪽 칸에 놓으면 정정";
   return { tone: "idle", title: sourceText(view.source), detail: `${hint} · Esc 그만두기` };
+}
+
+type TotalSource = Extract<DragSource, { readonly kind: "total" }>;
+
+function priceBreakdown(source: TotalSource, to: number): string {
+  const moving = movingGroups(source.groups, to);
+  const shown = moving.slice(0, BREAKDOWN_PRICES).map((group) => `${priceText(group.price)} ${group.orders.length}건`);
+  const rest = orderCountOf(moving.slice(BREAKDOWN_PRICES));
+  return [...shown, ...(rest > 0 ? [`외 ${rest}건`] : [])].join(" · ");
+}
+
+function modifyPill(source: DragSource, to: number, best: BestQuotes): DragPill {
+  const side = SIDE_LABEL[dragSide(source)];
+  const quantity = shares(movingQuantity(source, to));
+  const count = source.kind === "total" ? orderCountOf(movingGroups(source.groups, to)) : dragOrderCount(source);
+  const staying = source.kind === "total" ? dragOrderCount(source) - count : 0;
+  const subject = source.kind !== "total" ? `${count}건` : staying === 0 ? `${side} ${count}건 모두` : `${side} ${count}건`;
+  const title = `${subject} 정정 → ${priceText(to)}`;
+  if (marketable(dragSide(source), to, best)) return { tone: "marketable", title, detail: MARKETABLE_TEXT };
+  if (source.kind !== "total") return { tone: "modify", title, detail: `${side} ${quantity}` };
+  return { tone: "modify", title, detail: `${quantity} · ${staying > 0 ? `${staying}건은 이미 이 가격` : priceBreakdown(source, to)}` };
 }
 
 export function dragPill(view: DragView, best: BestQuotes): DragPill {
@@ -102,7 +126,5 @@ export function dragPill(view: DragView, best: BestQuotes): DragPill {
   if (target.kind === "cell" && !view.canModify) return { tone: "stay", title: UNSUPPORTED_TEXT, detail: UNSUPPORTED_DETAIL };
   if (target.kind === "cell" && target.side !== dragSide(source)) return { tone: "stay", title: `${SIDE_LABEL[target.side]} 칸에는 놓을 수 없습니다`, detail: WRONG_SIDE_DETAIL };
   if (outcome.kind !== "modify") return { tone: "stay", title: STAY_TEXT, detail: null };
-  const title = `${dragOrderCount(source)}건 정정 → ${priceText(outcome.price)}`;
-  if (marketable(dragSide(source), outcome.price, best)) return { tone: "marketable", title, detail: MARKETABLE_TEXT };
-  return { tone: "modify", title, detail: `${SIDE_LABEL[dragSide(source)]} ${shares(dragQuantity(source))}` };
+  return modifyPill(source, outcome.price, best);
 }

@@ -772,13 +772,12 @@ test("매수 합계 칸을 사다리 밖으로 끌면 매수 가격마다 일괄
   await expect(page.getByRole("menu", { name: "매수 접수 주문" })).toHaveCount(0);
 });
 
-test("합계 칸을 조금 끌었다가 그 칸 위나 사다리 칸 위에서 놓으면 요청이 없고 목록도 열리지 않는다", async ({ page, scenario }) => {
+test("합계 칸을 조금 끌었다가 그 칸 위나 반대 방향 칸에서 놓으면 요청이 없고 목록도 열리지 않는다", async ({ page, scenario }) => {
   ordersOn(scenario);
   tradingApi(scenario, SAMPLE());
   await openOrderWindow(page, scenario);
   const total = page.getByTestId("order-total-buy");
   await dragChip(page, total, await center(total));
-  await dragChip(page, total, await center(cellAt(page, "buy", 69_800)));
   await dragChip(page, total, await center(cellAt(page, "sell", 70_200)));
   expect(commandRequests(scenario)).toHaveLength(0);
   await expect(page.getByRole("menu", { name: "매수 접수 주문" })).toHaveCount(0);
