@@ -1,12 +1,15 @@
 import fcntl
 import gzip
+import http.client
 import http.server
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import socket
 import sqlite3
+import ssl
 import stat
 import subprocess
 import tempfile
@@ -2534,6 +2537,30 @@ esac
                                 self.assertNotIn(bad, literals, f"curl 변경 요청 금지: {literals}")
 
 
+CADDY_IMAGE = "caddy:2.11.9-alpine"
+CADDY_TEST_GLOBALS = "\tlocal_certs\n\tskip_install_trust\n\tdefault_bind 127.0.0.1\n\thttp_port {http}\n\thttps_port {https}\n"
+
+
+def free_loopback_ports(count):
+    sockets = [socket.socket() for _ in range(count)]
+    try:
+        for reserved in sockets:
+            reserved.bind(("127.0.0.1", 0))
+        return [reserved.getsockname()[1] for reserved in sockets]
+    finally:
+        for reserved in sockets:
+            reserved.close()
+
+
+class VaultSiteConnection(http.client.HTTPSConnection):
+    def __init__(self, port):
+        super().__init__("vault.tikk.trading", port, context=ssl._create_unverified_context(), timeout=5)
+
+    def connect(self):
+        plain = socket.create_connection(("127.0.0.1", self.port), self.timeout)
+        self.sock = self._context.wrap_socket(plain, server_hostname=self.host)
+
+
 class MultiuserCaddyAppVaultTest(DeployScriptCase):
     def _caddy_text(self):
         return (DEPLOY / "multiuser" / "Caddyfile").read_text(encoding="utf-8")
@@ -2543,64 +2570,109 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
         start = text.index("\nvault.tikk.trading {")
         return text[start:text.index("\n}\n", start)]
 
-    def _app_vault_response(self, path, user_agent):
-        block = self._vault_block()
-        match = re.search(r"header_regexp User-Agent (\S+)", block)
-        self.assertIsNotNone(match)
-        ua_pattern = re.compile(match.group(1))
-        if not path.startswith("/app/"):
-            return 404, {}
-        shared_headers = {}
-        app_block = block[block.index("handle_path /app/*"):]
-        desktop_idx = app_block.index("handle @desktop_app")
-        if 'header Cache-Control "private"' in app_block[:desktop_idx]:
-            shared_headers["Cache-Control"] = "private"
-        if 'header Vary "User-Agent"' in app_block[:desktop_idx]:
-            shared_headers["Vary"] = "User-Agent"
-        if not ua_pattern.search(user_agent):
-            return 404, shared_headers
-        stripped = path[len("/app"):]
-        if stripped == "/vault.html":
-            return 200, {**shared_headers, "csp_snippet": "vault-csp-direct-app"}
-        if stripped.startswith("/assets/"):
-            return 200, {**shared_headers, "csp_snippet": "vault-worker-csp-app"}
-        if stripped == "/vault-config.json":
-            return 200, shared_headers
-        return 404, shared_headers
+    def _snippet_csp(self, name):
+        text = self._caddy_text()
+        start = text.index(f"\n({name}) {{")
+        return re.search(r'header Content-Security-Policy "([^"]*)"', text[start:text.index("\n}\n", start)]).group(1)
 
-    def test_app_vault_path_requires_desktop_user_agent(self):
+    def _start_caddy(self, web, vault):
+        if shutil.which("docker") is None or subprocess.run(["docker", "image", "inspect", CADDY_IMAGE], capture_output=True).returncode != 0:
+            self.skipTest(f"docker 이미지 {CADDY_IMAGE}가 없어 실제 Caddy 시험을 건너뜁니다")
+        config = Path(self.temp.name) / "Caddyfile"
+        text = self._caddy_text()
+        self.assertTrue(text.startswith("{\n"))
+        http_port, port = free_loopback_ports(2)
+        config.write_text("{\n" + CADDY_TEST_GLOBALS.format(http=http_port, https=port) + text[2:], encoding="utf-8")
+        name = f"tikk-caddy-test-{os.getpid()}"
+        self.addCleanup(subprocess.run, ["docker", "rm", "-f", "-v", name], capture_output=True)
+        subprocess.run(
+            [
+                "docker", "run", "-d", "--pull", "never", "--name", name, "--network", "host",
+                "-e", "TIKK_ACME_EMAIL=test@example.invalid",
+                "-v", f"{config}:/etc/caddy/Caddyfile:ro",
+                "-v", f"{web}:/opt/tikk/web:ro",
+                "-v", f"{vault}:/etc/tikk/vault:ro",
+                CADDY_IMAGE,
+            ],
+            check=True, capture_output=True, timeout=60,
+        )
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            running = subprocess.run(["docker", "inspect", "--format", "{{.State.Running}}", name], capture_output=True, text=True)
+            if running.stdout.strip() != "true":
+                break
+            try:
+                self._vault_request(port, "/", "")
+                return port
+            except OSError:
+                time.sleep(0.1)
+        logs = subprocess.run(["docker", "logs", name], capture_output=True, text=True)
+        self.fail(f"Caddy가 뜨지 않았습니다: {logs.stderr[-3000:]}")
+
+    def _vault_request(self, port, path, user_agent):
+        connection = VaultSiteConnection(port)
+        try:
+            connection.request("GET", path, headers={"User-Agent": user_agent})
+            response = connection.getresponse()
+            return response.status, response.headers, response.read().decode("utf-8")
+        finally:
+            connection.close()
+
+    def test_app_vault_block_sets_cache_headers_before_the_desktop_matcher(self):
         block = self._vault_block()
         self.assertIn("handle_path /app/*", block)
         self.assertNotIn("vault-app-direct", block)
-        self.assertIn('header Cache-Control "private"', block)
-        self.assertIn('header Vary "User-Agent"', block)
         self.assertLess(block.index('header Cache-Control "private"'), block.index("handle @desktop_app"))
         self.assertLess(block.index('header Vary "User-Agent"'), block.index("handle @desktop_app"))
         self.assertIn("import vault-csp-direct-app", block)
         self.assertIn("import vault-worker-csp-app", block)
 
+    def test_app_vault_path_requires_desktop_user_agent(self):
+        web = Path(self.temp.name) / "web-root"
+        vault = Path(self.temp.name) / "vault-etc"
+        (web / "assets").mkdir(parents=True)
+        vault.mkdir()
+        (web / "vault.html").write_text("vault-document", encoding="utf-8")
+        (web / "assets" / "worker.js").write_text("vault-worker", encoding="utf-8")
+        (web / "vault-csp.caddy").write_text("import vault-csp-direct\n", encoding="utf-8")
+        (vault / "vault-config.json").write_text('{"direct":true}', encoding="utf-8")
+        port = self._start_caddy(web, vault)
+
         browser_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0"
         desktop_ua = f"{browser_ua} TikkDesktop/0.1.0"
+        app_paths = ("/app/vault.html", "/app/assets/worker.js", "/app/vault-config.json")
 
-        browser_status, browser_headers = self._app_vault_response("/app/vault.html", browser_ua)
-        self.assertEqual(browser_status, 404)
-        self.assertEqual(browser_headers.get("Cache-Control"), "private")
-        self.assertEqual(browser_headers.get("Vary"), "User-Agent")
-        self.assertEqual(self._app_vault_response("/app/vault.html", "")[0], 404)
-        status, headers = self._app_vault_response("/app/vault.html", desktop_ua)
+        expected = {
+            "/app/vault.html": ("vault-document", self._snippet_csp("vault-csp-direct-app")),
+            "/app/assets/worker.js": ("vault-worker", self._snippet_csp("vault-worker-csp-app")),
+            "/app/vault-config.json": ('{"direct":true}', None),
+        }
+        for path, (body, policy) in expected.items():
+            with self.subTest(path):
+                status, headers, received = self._vault_request(port, path, desktop_ua)
+                self.assertEqual((status, received), (200, body))
+                self.assertEqual(headers.get_all("Cache-Control"), ["private"])
+                self.assertIn("User-Agent", headers.get_all("Vary"))
+                self.assertEqual(headers.get_all("Content-Security-Policy"), None if policy is None else [policy])
+
+        for path in ("/app/unknown", "/app/vault-csp.caddy"):
+            with self.subTest(path):
+                self.assertEqual(self._vault_request(port, path, desktop_ua)[0], 404)
+
+        for user_agent in (browser_ua, "", f"{browser_ua} NotTikkDesktop/0.1.0", f"{browser_ua} TikkDesktop/"):
+            for path in app_paths:
+                with self.subTest(path=path, user_agent=user_agent):
+                    status, headers, _ = self._vault_request(port, path, user_agent)
+                    self.assertEqual(status, 404)
+                    self.assertEqual(headers.get_all("Cache-Control"), ["private"])
+                    self.assertIn("User-Agent", headers.get_all("Vary"))
+
+        status, headers, _ = self._vault_request(port, "/vault.html", desktop_ua)
         self.assertEqual(status, 200)
-        self.assertEqual(headers["Cache-Control"], "private")
-        self.assertEqual(headers["csp_snippet"], "vault-csp-direct-app")
+        self.assertEqual(headers.get_all("Content-Security-Policy"), [self._snippet_csp("vault-csp-direct")])
+        self.assertNotIn("127.0.0.1", headers["Content-Security-Policy"])
 
-        worker_status, worker_headers = self._app_vault_response("/app/assets/worker.js", desktop_ua)
-        self.assertEqual(worker_status, 200)
-        self.assertEqual(worker_headers["Cache-Control"], "private")
-        self.assertEqual(worker_headers["csp_snippet"], "vault-worker-csp-app")
-        self.assertEqual(self._app_vault_response("/app/vault-config.json", desktop_ua)[0], 200)
-        self.assertEqual(self._app_vault_response("/app/unknown", desktop_ua)[0], 404)
-
-
-    def test_multiuser_install_keeps_publishing_the_marker_an_older_server_caddyfile_reads(self):
+    def test_multiuser_install_keeps_publishing_the_older_caddyfile_marker_and_refuses_direct_off(self):
         web_dir = Path(self.temp.name) / "tikk-web"
         web_dir.mkdir()
         dist = self.root / "web" / "dist"
@@ -2635,6 +2707,8 @@ class MultiuserCaddyAppVaultTest(DeployScriptCase):
             TIKK_CADDY_ADMIN_PROBE="true",
         )
         self.assertNotEqual(off_run.returncode, 0)
+        self.assertIn("TIKK_DIRECT=off는 게이트웨이 셀 퇴역으로 폐지됐습니다", off_run.stderr)
+        self.assertIn("받은 값: off", off_run.stderr)
         self.assertFalse((web_dir_off / "vault-app-direct").exists())
 
 

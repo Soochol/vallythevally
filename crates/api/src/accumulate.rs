@@ -202,6 +202,21 @@ async fn runs_inner(state: &AppState, headers: &HeaderMap) -> Result<Vec<Accumul
     Ok(state.store.accumulate_runs(session.account, MAX_RUN_HISTORY).await?)
 }
 
+async fn active_rule(state: &AppState, account: AccountId, rule_id: &contract::accumulate::AccumulateRuleId, now_ms: i64) -> Result<SignedAccumulateRule, ApiError> {
+    let document = state.store.document(account, DocumentKind::AccumulateRules, rule_id.as_str()).await?.filter(|doc| !doc.deleted).ok_or_else(ApiError::document_not_found)?;
+    let signed: SignedAccumulateRule = document
+        .body
+        .and_then(|value| serde_json::from_value(value).ok())
+        .ok_or_else(|| ApiError::invalid_request("모으기 규칙 형식이 맞지 않습니다"))?;
+    if signed.rule.id != *rule_id {
+        return Err(ApiError::invalid_request("모으기 규칙이 맞지 않습니다"));
+    }
+    if !signed.rule.active_at(now_ms) {
+        return Err(ApiError::invalid_request("만료된 모으기 규칙입니다"));
+    }
+    Ok(signed)
+}
+
 async fn claim_app_run(State(state): Shared, headers: HeaderMap, body: Bytes) -> Response {
     let response = match claim_app_run_inner(&state, &headers, &body).await {
         Ok(reply) => reply,
@@ -221,23 +236,8 @@ async fn claim_app_run_inner(state: &AppState, headers: &HeaderMap, body: &Bytes
     if request.plan.venue != OrderVenue::Krx {
         return Err(ApiError::invalid_request("모으기 주문 거래소는 KRX여야 합니다"));
     }
-    let document = state
-        .store
-        .document(session.account, DocumentKind::AccumulateRules, request.rule_id.as_str())
-        .await?
-        .filter(|doc| !doc.deleted)
-        .ok_or_else(ApiError::document_not_found)?;
-    let signed: SignedAccumulateRule = document
-        .body
-        .and_then(|value| serde_json::from_value(value).ok())
-        .ok_or_else(|| ApiError::invalid_request("모으기 규칙 형식이 맞지 않습니다"))?;
-    if signed.rule.id != request.rule_id {
-        return Err(ApiError::invalid_request("모으기 규칙이 맞지 않습니다"));
-    }
     let now_ms = state.clock.now_ms();
-    if !signed.rule.active_at(now_ms) {
-        return Err(ApiError::invalid_request("만료된 모으기 규칙입니다"));
-    }
+    let signed = active_rule(state, session.account, &request.rule_id, now_ms).await?;
     if signed.rule.order_for(&request.plan).is_err() {
         return Err(ApiError::invalid_request("규칙 범위를 벗어난 모으기 계획입니다"));
     }
@@ -248,7 +248,7 @@ async fn claim_app_run_inner(state: &AppState, headers: &HeaderMap, body: &Bytes
     if state.store.accumulate_run_recorded(session.account, request.rule_id.as_str(), &request.run_date).await? {
         return Ok(conflict_response("already_recorded", "이 회차는 이미 실행 기록이 있습니다"));
     }
-    let plan = match state.store.claim_accumulate_run(session.account, request.rule_id.as_str(), &request.run_date, AccumulateClaim { plan: request.plan, origin: ClaimOrigin::App }, None, now_ms).await? {
+    let plan = match state.store.claim_accumulate_run(session.account, request.rule_id.as_str(), &request.run_date, AccumulateClaim { plan: request.plan, origin: ClaimOrigin::App, claimant: session.device_key.map(|key| key.fingerprint()) }, None, now_ms).await? {
         ClaimOutcome::Claimed(plan) => plan,
         ClaimOutcome::OwnedByOther(_) => return Ok(conflict_response("already_claimed", "이 회차는 이미 선점되었습니다")),
     };
@@ -309,31 +309,19 @@ async fn record_app_run_inner(state: &AppState, headers: &HeaderMap, body: &Byte
         }
         return Ok(conflict_response("already_recorded", "이 회차는 이미 실행 기록이 있습니다"));
     }
-    let document = state
-        .store
-        .document(session.account, DocumentKind::AccumulateRules, request.rule_id.as_str())
-        .await?
-        .filter(|doc| !doc.deleted)
-        .ok_or_else(ApiError::document_not_found)?;
-    let signed: SignedAccumulateRule = document
-        .body
-        .and_then(|value| serde_json::from_value(value).ok())
-        .ok_or_else(|| ApiError::invalid_request("모으기 규칙 형식이 맞지 않습니다"))?;
-    if signed.rule.id != request.rule_id {
-        return Err(ApiError::invalid_request("모으기 규칙이 맞지 않습니다"));
-    }
-    if !signed.rule.active_at(now_ms) {
-        return Err(ApiError::invalid_request("만료된 모으기 규칙입니다"));
-    }
     let existing_claim = state.store.accumulate_claim(session.account, request.rule_id.as_str(), &request.run_date).await?;
+    let app_claimed = existing_claim.is_some_and(|claim| claim.origin == ClaimOrigin::App);
+    if !app_claimed {
+        active_rule(state, session.account, &request.rule_id, now_ms).await?;
+    }
     match &request.reply {
         AccumulateRunReply::Accepted { .. } | AccumulateRunReply::Refused { .. } => {
-            if !existing_claim.is_some_and(|claim| claim.origin == ClaimOrigin::App) {
+            if !app_claimed {
                 return Ok(conflict_response("claim_required", "앱 선점이 없는 회차는 주문 실행 결과를 기록할 수 없습니다"));
             }
         }
         AccumulateRunReply::Skipped { .. } => {
-            if existing_claim.is_some_and(|claim| claim.origin != ClaimOrigin::App) {
+            if existing_claim.is_some() && !app_claimed {
                 return Ok(conflict_response("already_claimed", "서버가 선점한 회차는 앱이 건너뜀으로 기록할 수 없습니다"));
             }
         }
@@ -511,7 +499,7 @@ impl AccumulateScheduler {
     async fn run_one(&self, account: AccountId, signed: SignedAccumulateRule, now_ms: i64, minute: u32, run_date: &str) -> Result<Option<(AccountId, AccumulateRunRecord)>, sqlx::Error> {
         let rule = &signed.rule;
         let slot = claim_slot_lock((account, rule.id.as_str().to_owned(), run_date.to_owned()));
-        let prepared = {
+        let request = {
             let _guard = slot.lock().await;
             if self.store.accumulate_run_recorded(account, rule.id.as_str(), run_date).await? {
                 return Ok(None);
@@ -521,36 +509,39 @@ impl AccumulateScheduler {
                 return Ok(None);
             }
             let server_plan = claimed.map(|claim| claim.plan);
-            if minute > u32::from(ACCUMULATE_LAST_MINUTE) && server_plan.is_none() {
+            let due = if minute > u32::from(ACCUMULATE_LAST_MINUTE) && server_plan.is_none() {
                 Due::Skip(AccumulateSkip::Missed)
             } else {
                 self.prepare(account, &signed, run_date, server_plan).await?
+            };
+            match due {
+                Due::ClaimedByApp => return Ok(None),
+                Due::Skip(reason) => return self.record(account, &signed, now_ms, run_date, AccumulateRunReply::Skipped { reason }).await,
+                Due::Run(request) => request,
             }
         };
-        let reply = match prepared {
-            Due::ClaimedByApp => return Ok(None),
-            Due::Skip(reason) => AccumulateRunReply::Skipped { reason },
-            Due::Run(request) => match tokio::time::timeout(GATEWAY_TIMEOUT, self.gateway.run(*request)).await {
-                Ok(Ok(reply)) => reply,
-                Ok(Err(error)) => {
-                    tracing::warn!(%error, rule = rule.id.as_str(), "모으기 실행을 게이트웨이에 보내지 못해 같은 계획으로 다시 보낸다");
-                    return Ok(None);
-                }
-                Err(_) => {
-                    tracing::warn!(rule = rule.id.as_str(), "게이트웨이가 제때 답하지 않아 같은 계획으로 다시 보낸다");
-                    return Ok(None);
-                }
-            },
+        let reply = match tokio::time::timeout(GATEWAY_TIMEOUT, self.gateway.run(*request)).await {
+            Ok(Ok(reply)) => reply,
+            Ok(Err(error)) => {
+                tracing::warn!(%error, rule = rule.id.as_str(), "모으기 실행을 게이트웨이에 보내지 못해 같은 계획으로 다시 보낸다");
+                return Ok(None);
+            }
+            Err(_) => {
+                tracing::warn!(rule = rule.id.as_str(), "게이트웨이가 제때 답하지 않아 같은 계획으로 다시 보낸다");
+                return Ok(None);
+            }
         };
         let _guard = slot.lock().await;
-        if self.store.accumulate_claim(account, rule.id.as_str(), run_date).await?.is_some_and(|claim| claim.origin == ClaimOrigin::App) {
-            return Ok(None);
-        }
-        let record = AccumulateRunRecord { rule_id: rule.id.clone(), run_date: run_date.to_owned(), at_ms: now_ms, reply: reply.clone() };
+        self.record(account, &signed, now_ms, run_date, reply).await
+    }
+
+    async fn record(&self, account: AccountId, signed: &SignedAccumulateRule, now_ms: i64, run_date: &str, reply: AccumulateRunReply) -> Result<Option<(AccountId, AccumulateRunRecord)>, sqlx::Error> {
+        let rule_id = &signed.rule.id;
+        let record = AccumulateRunRecord { rule_id: rule_id.clone(), run_date: run_date.to_owned(), at_ms: now_ms, reply: reply.clone() };
         if !self.store.record_accumulate_run(account, record.clone()).await? {
             return Ok(None);
         }
-        self.store.append_audit(account, now_ms, Some(signed.device_key), AuditEvent::AccumulateRun { rule_id: rule.id.clone(), run_date: run_date.to_owned(), reply }).await?;
+        self.store.append_audit(account, now_ms, Some(signed.device_key), AuditEvent::AccumulateRun { rule_id: rule_id.clone(), run_date: run_date.to_owned(), reply }).await?;
         Ok(Some((account, record)))
     }
 
@@ -571,7 +562,7 @@ impl AccumulateScheduler {
             CellSlot::Assigned(cell) => cell,
             CellSlot::Full => return Ok(Due::Skip(AccumulateSkip::CellsFull)),
         };
-        let plan = match self.store.claim_accumulate_run(account, signed.rule.id.as_str(), run_date, AccumulateClaim { plan, origin: ClaimOrigin::Server }, stale, now_ms).await? {
+        let plan = match self.store.claim_accumulate_run(account, signed.rule.id.as_str(), run_date, AccumulateClaim { plan, origin: ClaimOrigin::Server, claimant: None }, stale, now_ms).await? {
             ClaimOutcome::Claimed(plan) => plan,
             ClaimOutcome::OwnedByOther(_) => return Ok(Due::ClaimedByApp),
         };

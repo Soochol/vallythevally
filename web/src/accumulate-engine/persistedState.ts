@@ -1,6 +1,7 @@
+import type { AccumulateRunReply } from "../api/generated/contract/AccumulateRunReply";
 import type { BrokerAccountRef } from "../api/generated/contract/BrokerAccountRef";
 import type { SignedAccumulateRule } from "../api/generated/contract/SignedAccumulateRule";
-import { DEFAULT_DAILY_LIMIT_WON, type AccumulateSettingsState } from "./protocol";
+import { DEFAULT_DAILY_LIMIT_WON, isRecord, type AccumulateSettingsState } from "./protocol";
 
 export interface PendingOrderState {
   readonly ruleId: string;
@@ -25,6 +26,13 @@ export interface UnresolvedOrderState {
   readonly budgetWon: number;
 }
 
+export interface PendingRecordState {
+  readonly ruleId: string;
+  readonly runDate: string;
+  readonly reply: AccumulateRunReply;
+  readonly detailReason?: string;
+}
+
 export interface PersistedAccumulateState {
   readonly version: 1;
   readonly settings: AccumulateSettingsState;
@@ -32,10 +40,7 @@ export interface PersistedAccumulateState {
   readonly todayLiveSpentWon: number;
   readonly pendingOrders: readonly PendingOrderState[];
   readonly unresolvedOrders: readonly UnresolvedOrderState[];
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  readonly pendingRecords: readonly PendingRecordState[];
 }
 
 function isTarget(value: unknown): value is BrokerAccountRef {
@@ -117,6 +122,16 @@ function parseUnresolvedOrder(value: unknown): UnresolvedOrderState | null {
   };
 }
 
+function isRunReply(value: unknown): value is AccumulateRunReply {
+  return isRecord(value) && (value.type === "accepted" || value.type === "refused" || value.type === "skipped");
+}
+
+function parsePendingRecord(value: unknown): PendingRecordState | null {
+  if (!isRecord(value) || typeof value.ruleId !== "string" || typeof value.runDate !== "string" || !isRunReply(value.reply)) return null;
+  const record = { ruleId: value.ruleId, runDate: value.runDate, reply: value.reply };
+  return typeof value.detailReason === "string" ? { ...record, detailReason: value.detailReason } : record;
+}
+
 export function parsePersistedState(raw: unknown): PersistedAccumulateState | null {
   if (!isRecord(raw) || raw.version !== 1 || !isRecord(raw.settings)) return null;
   const paused = typeof raw.settings.paused === "boolean" ? raw.settings.paused : false;
@@ -135,6 +150,9 @@ export function parsePersistedState(raw: unknown): PersistedAccumulateState | nu
   const unresolvedOrders = Array.isArray(raw.unresolvedOrders)
     ? raw.unresolvedOrders.map(parseUnresolvedOrder).filter((item): item is UnresolvedOrderState => item !== null)
     : [];
+  const pendingRecords = Array.isArray(raw.pendingRecords)
+    ? raw.pendingRecords.map(parsePendingRecord).filter((item): item is PendingRecordState => item !== null)
+    : [];
   return {
     version: 1,
     settings: { paused, dailyLimitWon },
@@ -142,5 +160,6 @@ export function parsePersistedState(raw: unknown): PersistedAccumulateState | nu
     todayLiveSpentWon,
     pendingOrders,
     unresolvedOrders,
+    pendingRecords,
   };
 }

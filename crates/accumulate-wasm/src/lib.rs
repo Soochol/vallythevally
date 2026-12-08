@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use accumulate_core::{
-    AccountStatus, AccumulateSettings, Basis, Calendar, Evaluation, EvaluationInput, FillEntry, OrderKind, PendingRun, QuoteSnapshot, RuleConfig, RuleMode, RuleScheduleState, SettlementDecision, SkipReason, SymbolStatus, Won, aggregate_fills, classify_rule_at, deterministic_idempotency_key, evaluate, next_run_date, next_wake_time, plan_from_order, settle_pending,
+    AccountStatus, AccumulateSettings, Basis, Calendar, Evaluation, EvaluationInput, FillEntry, OrderKind, PendingRun, QuoteSnapshot, RuleConfig, RuleMode, RuleScheduleState, SettlementDecision, SkipReason, SymbolStatus, Won, aggregate_fills, classify_rule_at, evaluate, next_run_date, next_wake_time, plan_from_order, settle_pending,
 };
 use contract::accumulate::{AccumulateBasis, AccumulatePlan, AccumulateRuleId, AccumulateSkip, SignedAccumulateRule};
 use contract::gateway::{IdempotencyKey, OrderCommand};
@@ -196,7 +196,7 @@ pub fn accumulate_evaluate_core(input: &str) -> String {
                     price_won: price_won.get(),
                     amount_won: amount_won.get(),
                     plan,
-                    idempotency_key: deterministic_idempotency_key(&parsed.signed.rule.id, day),
+                    idempotency_key: parsed.signed.rule.run_key(&day.yyyymmdd()).expect("규칙 ID(8..=40)와 관측일(8)의 조합은 멱등 키 범위(16..=64) 안이다"),
                     command,
                 },
                 Err(contract_skip) => AccumulateEvaluateOutput::Skip {
