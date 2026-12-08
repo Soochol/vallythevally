@@ -203,7 +203,7 @@ impl Engine {
                         sent.resends += 1;
                         self.send_order(now_ms, sent, out);
                     }
-                    KisCategory::Unknown => self.unknown(now_ms, sent, out),
+                    KisCategory::Transient | KisCategory::Unknown => self.unknown(now_ms, sent, out),
                     category => match Rejection::kis_call(category) {
                         Some(rejection) => self.order_rejected(now_ms, sent, rejection, out),
                         None => self.settle(&sent.idempotency, failed(kis_code(category)), out),

@@ -9,6 +9,7 @@ pub enum Category {
     IssueLimited,
     AuthBlocked,
     BusinessRejected,
+    Transient,
     Unknown,
     SeatsExceeded,
     InUseElsewhere,
@@ -21,18 +22,20 @@ pub enum Policy {
     WaitIssueInterval,
     HaltAll,
     FailRequest,
-    HaltPath,
+    ResendThenGatePath,
+    GatePath,
     FailRegistration,
     CloseSession,
 }
 
-const POLICY_TABLE: [(Category, Policy); 8] = [
+const POLICY_TABLE: [(Category, Policy); 9] = [
     (Category::RateLimited, Policy::RetryAtWindowEnd),
     (Category::TokenInvalid, Policy::ReissueOnce),
     (Category::IssueLimited, Policy::WaitIssueInterval),
     (Category::AuthBlocked, Policy::HaltAll),
     (Category::BusinessRejected, Policy::FailRequest),
-    (Category::Unknown, Policy::HaltPath),
+    (Category::Transient, Policy::ResendThenGatePath),
+    (Category::Unknown, Policy::GatePath),
     (Category::SeatsExceeded, Policy::FailRegistration),
     (Category::InUseElsewhere, Policy::CloseSession),
 ];
@@ -61,6 +64,7 @@ impl Category {
             Category::IssueLimited => "접근토큰 발급 간격 제한",
             Category::AuthBlocked => "인증이 거절됨",
             Category::BusinessRejected => "업무 거절",
+            Category::Transient => "일시 장애",
             Category::Unknown => "알 수 없는 응답",
             Category::SeatsExceeded => "실시간 등록 자리 초과",
             Category::InUseElsewhere => "다른 곳에서 이 앱키로 실시간을 사용 중",
@@ -149,6 +153,7 @@ pub fn judge_market(status: u16, body: &str) -> Option<Failure> {
     let category = match code.as_deref().and_then(Category::of_code) {
         Some(category) => category,
         None if status == 200 && envelope.rt_cd.is_some() => Category::BusinessRejected,
+        None if status >= 500 => Category::Transient,
         None => Category::Unknown,
     };
     Some(Failure::new(category, Some(status), code))
@@ -164,6 +169,7 @@ pub fn judge_issue(status: u16, body: &str) -> Option<Failure> {
     let category = match known {
         Some(category) => category,
         None if (400..500).contains(&status) => Category::AuthBlocked,
+        None if status >= 500 => Category::Transient,
         None => Category::Unknown,
     };
     Some(Failure::new(category, Some(status), code))
@@ -182,12 +188,13 @@ pub fn judge_control(rt_cd: &str, msg_cd: &str) -> Option<Failure> {
 mod tests {
     use super::*;
 
-    const ALL: [Category; 8] = [
+    const ALL: [Category; 9] = [
         Category::RateLimited,
         Category::TokenInvalid,
         Category::IssueLimited,
         Category::AuthBlocked,
         Category::BusinessRejected,
+        Category::Transient,
         Category::Unknown,
         Category::SeatsExceeded,
         Category::InUseElsewhere,
@@ -222,9 +229,19 @@ mod tests {
     fn an_unlisted_code_is_a_business_rejection_only_when_the_envelope_says_so() {
         let rejected = judge_market(200, r#"{"rt_cd":"1","msg_cd":"APBK0919","msg1":"x"}"#).unwrap();
         assert_eq!(rejected.category(), Category::BusinessRejected);
-        for (status, body) in [(500, r#"{"rt_cd":"1","msg_cd":"APBK0919"}"#), (200, "not json"), (200, r#"{"output":{}}"#), (502, "")] {
+        for (status, body) in [(200, "not json"), (200, r#"{"output":{}}"#), (404, ""), (403, r#"{"rt_cd":"1","msg_cd":"APBK0919"}"#)] {
             assert_eq!(judge_market(status, body).unwrap().category(), Category::Unknown, "{status} {body}");
         }
+    }
+
+    #[test]
+    fn an_unlisted_server_error_is_transient_and_gates_the_path_instead_of_halting_it() {
+        for (status, body) in [(500, ""), (500, r#"{"rt_cd":"1","msg_cd":"APBK0919"}"#), (502, "<html></html>"), (503, ""), (504, "not json")] {
+            let failure = judge_market(status, body).unwrap();
+            assert_eq!((failure.category(), failure.policy()), (Category::Transient, Policy::ResendThenGatePath), "{status} {body}");
+            assert_eq!(judge_issue(status, body).unwrap().category(), Category::Transient, "{status} {body}");
+        }
+        assert_eq!(Category::Unknown.policy(), Policy::GatePath);
     }
 
     #[test]
@@ -240,7 +257,6 @@ mod tests {
         assert_eq!(issue_limited.category(), Category::IssueLimited);
         let blocked = judge_issue(403, r#"{"error_description":"x","error_code":"EGW00999"}"#).unwrap();
         assert_eq!(blocked.category(), Category::AuthBlocked);
-        assert_eq!(judge_issue(500, "").unwrap().category(), Category::Unknown);
         assert!(judge_issue(200, r#"{"access_token":"FAKE-TOKEN","expires_in":86400}"#).is_none());
     }
 

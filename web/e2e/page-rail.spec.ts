@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import type { AccountStatus } from "../src/api/generated/AccountStatus";
+import { inkAndFill } from "./contrast";
 import { serveMarketRankings } from "./fixtures/market-data";
 import { cell, expect, test, withFirstChart, type Scenario } from "./harness";
 import { accountMenuButton, openSystemSettings } from "./system-menu";
@@ -43,11 +44,17 @@ test("아바타 메뉴의 단축키 항목은 단축키 판을 연다", async ({
   await expect(page).toHaveURL(/\/market$/);
 });
 
-test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단추가 없으며 활성 메뉴에 왼쪽 2px 가장자리가 있다", async ({ page }) => {
+test("아바타 메뉴에서 시스템 설정을 열고 레일에는 설정 단추가 없으며 활성 메뉴는 가장자리 없이 면·글자색·굵기로 표시된다", async ({ page }) => {
   await page.goto("/");
   await expect(rail(page).getByRole("button", { name: "시스템 설정", exact: true })).toHaveCount(0);
   await expect(page.getByRole("toolbar", { name: "차트 도구 막대" }).getByTestId("account-menu-button")).toBeVisible();
-  await expect(railLink(page, "작업 영역")).toHaveCSS("box-shadow", /\s2px 0px 0px 0px inset$/);
+  const current = railLink(page, "작업 영역");
+  await expect(current).toHaveCSS("box-shadow", "none");
+  await expect(current).toHaveCSS("font-weight", "600");
+  const [selected] = await inkAndFill(current);
+  const [resting] = await inkAndFill(railLink(page, "시장 종합"));
+  expect(selected!.fill).not.toBe(resting!.fill);
+  expect(selected!.ink).not.toBe(resting!.ink);
   await openSystemSettings(page);
   await expect(page.getByRole("dialog", { name: "시스템 설정", exact: true })).toBeVisible();
 });
