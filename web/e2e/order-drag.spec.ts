@@ -256,7 +256,9 @@ test("일부가 거절되면 원래 가격에 남았다고 알리고 다시 보�
 test("그사이 체결되어 새 미체결 목록에 없는 주문은 보내지 않고 제외로 센다", async ({ page, scenario }) => {
   const api = await openWithOrders(page, scenario);
   await dragTotal(page, 69_800, false);
-  api.open = api.open.filter((order) => order.orderNo !== "0000002");
+  const filled = api.open.find((order) => order.orderNo === "0000002")!;
+  api.open = api.open.filter((order) => order !== filled);
+  api.executions = [{ orderNo: filled.orderNo, code: filled.code, name: filled.name, side: filled.side, quantity: filled.quantity, price: filled.price, time: "100100", venue: filled.venue }];
   await page.mouse.up();
   await expect(status(page)).toContainText("매수 2건 정정 접수 → 69,800 · 1건은 그사이 체결되어 제외");
   expect(modifies(api)).toEqual([["0000001", 69_800], ["0000003", 69_800]]);

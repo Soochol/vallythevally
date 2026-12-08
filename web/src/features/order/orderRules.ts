@@ -147,6 +147,7 @@ export interface DragJudgement {
   readonly source: DragSource;
   readonly target: DragTarget;
   readonly escaped: boolean;
+  readonly canModify: boolean;
 }
 
 export const dragSide = (source: DragSource): OrderSide =>
@@ -176,9 +177,10 @@ export function planAmendAll(groups: ReadonlyMap<string, PriceGroup>, writes: re
   return orders.length > 0 ? { kind: "ready", orders } : { kind: "empty" };
 }
 
-export function judgeDrag({ source, target, escaped }: DragJudgement): DragOutcome {
+export function judgeDrag({ source, target, escaped, canModify }: DragJudgement): DragOutcome {
   if (escaped) return { kind: "abort" };
   if (target.kind === "outside") return { kind: "cancel" };
+  if (!canModify) return { kind: "abort" };
   if (source.kind === "total") {
     return target.kind === "cell" && target.side === source.side && movingGroups(source.groups, target.price).length > 0 ? { kind: "modify", price: target.price } : { kind: "abort" };
   }

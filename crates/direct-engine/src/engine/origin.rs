@@ -29,6 +29,10 @@ impl Change {
     }
 }
 
+fn names(changes: &[Option<OrderNo>], number: &OrderNo) -> bool {
+    changes.iter().any(|changed| changed.as_ref().is_none_or(|changed| changed == number))
+}
+
 pub(super) struct Sharers {
     pub(super) asked: Vec<Change>,
     pub(super) joined: Vec<Change>,
@@ -129,8 +133,9 @@ impl Engine {
             }
             return;
         };
-        let Sharers { asked, joined, changed_meanwhile: mut outdated } = sharers;
-        let mut missed_after_joining = Vec::new();
+        let Sharers { asked, joined, changed_meanwhile } = sharers;
+        let mut sent = Vec::new();
+        let mut asked_again = Vec::new();
         let asked = asked.into_iter().map(|change| (change, false));
         for (change, joined) in asked.chain(joined.into_iter().map(|change| (change, true))) {
             let Some((original, symbol)) = change.original() else {
@@ -138,25 +143,26 @@ impl Engine {
                 continue;
             };
             match origins.iter().find(|origin| origin.order_no == *original && origin.symbol == *symbol) {
+                _ if joined && names(&changed_meanwhile, original) => asked_again.push(change),
                 Some(origin) => {
-                    outdated.push(Some(origin.order_no.clone()));
+                    sent.push(Some(origin.order_no.clone()));
                     self.send_change(now_ms, owner, revoked, origin, change, out);
                 }
-                None if joined => missed_after_joining.push(change),
+                None if joined => asked_again.push(change),
                 None => self.unsent(change.idempotency, GatewayErrorCode::BusinessRejected, out),
             }
         }
         if revoked {
-            for change in missed_after_joining {
+            for change in asked_again {
                 self.unsent(change.idempotency, GatewayErrorCode::NotConnected, out);
             }
             return;
         }
         if let Some(entry) = self.keys.get_mut(&owner).filter(|entry| entry.socket_is_live()) {
-            origins.retain(|origin| !outdated.iter().any(|changed| changed.as_ref().is_none_or(|changed| *changed == origin.order_no)));
+            origins.retain(|origin| !names(&changed_meanwhile, &origin.order_no) && !names(&sent, &origin.order_no));
             entry.origins.stock(now_ms, origins);
         }
-        self.read_origins(now_ms, owner, missed_after_joining, out);
+        self.read_origins(now_ms, owner, asked_again, out);
     }
 
     fn send_change(&mut self, now_ms: i64, key: KeyId, revoked: bool, origin: &OrderOrigin, change: Change, out: &mut Vec<Output>) {

@@ -7,15 +7,14 @@ import type { TradingOpenOrder } from "../../api/generated/TradingOpenOrder";
 import type { Venue } from "../../api/generated/Venue";
 import { invalidateOrdersOnStaleError, ORDERS_QUERY_KEY } from "../../api/system";
 import { EXECUTION_FORENSICS_QUERY_KEY } from "../../api/trading";
-import { batchCommandId } from "../../gateway/orders";
-import { type AmendBatch, type AmendBatchResult, type AmendOutcome, runAmendBatch, statusOfAmendBatch, statusOfAmendingAll } from "./amendBatch";
+import { type AmendBatch, type AmendBatchResult, type AmendOutcome, runAmendBatch, statusOfAmendBatch, statusOfAmendingAll, unansweredIdOf } from "./amendBatch";
 import { actionInAccount, amendBatchAction, cancelAction, cancelBatchAction, modifyAction, orderLedger, placeAction, type Settlement } from "./commandLedger";
 import { accountNumberText, type CurrentAccount, ORDER_LOCK_TEXT, webOrderLocked } from "./orderAccount";
-import { cancelOrder, cancelOrdersAtPrice, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
+import { cancelOrder, cancelOrdersAtPrice, fetchExecutions, fetchOpenOrders, modifyOrder, placeOrder, reconcileOrders } from "./orderApi";
 import { needsHighValueConfirm } from "./orderRules";
 import { playOrderSound, primeOrderSound, signalOrderRejected, subscribeOrderFills } from "./orderSound";
 import { type PendingDraft, pendingWrites } from "./pendingWrites";
-import { isUnanswered, type OrderStatus, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, withMargin } from "./statusText";
+import { isUnanswered, type OrderStatus, retryLabelOf, statusOfCanceling, statusOfCommand, statusOfFailure, statusOfFill, statusOfModifying, statusOfSending, withMargin } from "./statusText";
 import { holdsOrders, settledKey, useUnresolvedStore } from "./unresolved";
 import { AMEND_CANCEL_UNKNOWN_TEXT, UNRESOLVED_BAND_TEXT } from "./unresolvedText";
 
@@ -55,6 +54,7 @@ interface Plan<T> {
   call(id: string, report: (status: OrderStatus) => void): Promise<T>;
   describe(result: T): OrderStatus;
   settled(result: T): readonly PendingDraft[];
+  unansweredIn?(result: T): string | null;
   onResult?(result: T): void;
 }
 
@@ -217,8 +217,10 @@ export function useOrderWrites(
         });
         plan.onResult?.(result);
         pendingWrites.resolve(plan.mark.key, plan.settled(result));
-        if (writeScopeRef.current === callWriteScope) {
-          setForPlan(plan, plan.describe(result));
+        const unansweredId = plan.unansweredIn?.(result) ?? null;
+        if (unansweredId !== null) settlement = "unanswered";
+        if (unansweredId !== null || writeScopeRef.current === callWriteScope) {
+          setForPlan(plan, plan.describe(result), unansweredId !== null, unansweredId ?? undefined);
         }
       } catch (error) {
         invalidateOrdersOnStaleError(queryClient, error);
@@ -290,6 +292,7 @@ export function useOrderWrites(
 
   const amendAll = useCallback((batch: AmendBatch) => {
     const markOf = (order: TradingOpenOrder) => ({ kind: "modifying", key: amendKey(order.orderNo), code, orderNo: order.orderNo }) as const;
+    const commandKey = (order: TradingOpenOrder) => actionInAccount(modifyAction(order.orderNo, batch.price), accountRef);
     const [first, ...rest] = batch.orders;
     if (!first) return;
     for (const order of batch.orders) pendingWrites.resolve(failedKey(order.orderNo), []);
@@ -298,29 +301,37 @@ export function useOrderWrites(
       return outcome.kind === "failed" ? [{ kind: "failed", key: failedKey(outcome.order.orderNo), code, orderNo: outcome.order.orderNo }] : [];
     };
     enqueue<AmendBatchResult>({
-      action: amendBatchAction(code, batch.side, batch.price),
+      action: amendBatchAction(code, batch.side, batch.price, batch.orders.map((order) => order.orderNo)),
       symbolCode: code,
       symbolName,
       coalesce: true,
       mark: markOf(first),
       alsoMarks: rest.map(markOf),
       starting: statusOfAmendingAll(batch, 0),
-      call: (batchId, report) => runAmendBatch(batch, code, {
+      call: (_batchId, report) => runAmendBatch(batch, code, {
         openOrders: async () => (await fetchOpenOrders(accountRef)).orders,
-        amend: async (order) => modifyOrder({ ...accountField(accountRef), commandId: await batchCommandId(batchId, order.orderNo), orderNo: order.orderNo, price: batch.price, confirmHighValue: needsHighValueConfirm(batch.price, order.openQuantity) }),
+        executions: async () => (await fetchExecutions(accountRef)).executions,
+        awaitsAnswer: (order) => orderLedger.awaitsAnswer(commandKey(order)),
+        claim: (order) => {
+          const key = commandKey(order);
+          const issued = orderLedger.issue(key);
+          return issued.send ? { commandId: issued.id, settle: (settlement) => orderLedger.settle(key, settlement) } : null;
+        },
+        amend: (order, commandId) => modifyOrder({ ...accountField(accountRef), commandId, orderNo: order.orderNo, price: batch.price, confirmHighValue: needsHighValueConfirm(batch.price, order.openQuantity) }),
         refusal: () => (guardRef.current?.blocked ? guardRef.current.onBlocked().text : null),
         settled: (outcome, done) => {
           pendingWrites.resolve(amendKey(outcome.order.orderNo), draftsOf(outcome));
           report(statusOfAmendingAll(batch, done));
         },
       }),
-      describe: (result) => statusOfAmendBatch(batch, result),
+      describe: (result) => statusOfAmendBatch(batch, result, { label: retryLabelOf(accountText), run: (orders) => amendAll({ ...batch, orders }) }),
       settled: () => [],
+      unansweredIn: unansweredIdOf,
       onResult: (result) => {
         if (result.commands.some(commandStalesOrders)) void queryClient.invalidateQueries({ queryKey: ORDERS_QUERY_KEY });
       },
     });
-  }, [code, symbolName, enqueue, accountRef, queryClient]);
+  }, [code, symbolName, enqueue, accountRef, accountText, queryClient]);
 
   const cancelOne = useCallback((orderNo: string) => {
     const action = cancelAction(orderNo);

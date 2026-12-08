@@ -26,7 +26,7 @@ const chip = (price = 71_000, side: "buy" | "sell" = "buy"): DragSource => ({ ki
 const listed: DragSource = { kind: "order", order: order("0000002", "buy", 71_000, 7) };
 const total: DragSource = { kind: "total", side: "buy", groups: [chipGroup("buy", 71_000, [5, 7]), chipGroup("buy", 70_900, [3])] };
 const cell = (side: "buy" | "sell", price: number): DragTarget => ({ kind: "cell", side, price });
-const judge = (source: DragSource, target: DragTarget, escaped = false) => judgeDrag({ source, target, escaped });
+const judge = (source: DragSource, target: DragTarget, escaped = false, canModify = true) => judgeDrag({ source, target, escaped, canModify });
 
 test("칩: 사다리 밖이면 그 가격 취소, 같은 방향 다른 가격 칸이면 정정", () => {
   expect(judge(chip(), { kind: "outside" })).toEqual({ kind: "cancel" });
@@ -59,6 +59,10 @@ test("합계 칸: 사다리 밖이면 그 방향 전부 취소, 같은 방향 �
   expect(judge(total, cell("sell", 70_900))).toEqual({ kind: "abort" });
   expect(judge(total, { kind: "ladder" })).toEqual({ kind: "abort" });
   expect(judge(total, { kind: "outside" }, true)).toEqual({ kind: "abort" });
+  for (const source of [chip(), total]) {
+    expect(judge(source, cell("buy", 70_900), false, false)).toEqual({ kind: "abort" });
+    expect(judge(source, { kind: "outside" }, false, false)).toEqual({ kind: "cancel" });
+  }
 });
 
 test("고스트 수량은 끄는 대상의 잔량이다", () => {

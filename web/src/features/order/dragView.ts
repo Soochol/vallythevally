@@ -36,12 +36,12 @@ const BREAKDOWN_PRICES = 3;
 const movingQuantity = (source: DragSource, to: number): number =>
   source.kind === "total" ? movingGroups(source.groups, to).reduce((sum, group) => sum + group.quantity, 0) : dragQuantity(source);
 
-const outcomeOf = ({ source, target }: DragView) => judgeDrag({ source, target, escaped: false });
+const outcomeOf = ({ source, target, canModify }: DragView) => judgeDrag({ source, target, canModify, escaped: false });
 
 export function dragVerdict(view: DragView): DragVerdict {
   const outcome = outcomeOf(view);
   if (outcome.kind === "cancel") return "cancel";
-  if (outcome.kind === "modify") return view.canModify ? "modify" : "blocked";
+  if (outcome.kind === "modify") return "modify";
   return view.target.kind === "ladder" ? "idle" : "blocked";
 }
 

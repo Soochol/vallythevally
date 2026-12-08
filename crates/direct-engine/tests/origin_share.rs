@@ -276,6 +276,21 @@ fn a_fill_notice_arriving_while_the_lookup_is_out_keeps_that_row_from_being_kept
 }
 
 #[test]
+fn a_change_joining_for_an_order_a_fill_notice_named_is_looked_up_again_for_its_real_remainder() {
+    let mut rig = Rig::live();
+    let lookup = rig.lookup("asked", cancel(SIX[0]));
+    rig.frame(&fill_notice(SIX[1]));
+    assert!(calls(&rig.order("joined", cancel(SIX[1]))).is_empty());
+    let first = rig.reply(lookup, answer(&page_of(&[open_row(SIX[0], 3, "1"), open_row(SIX[1], 7, "1")])));
+    assert_eq!(apis(&first), vec!["kt10003", "ka10075"]);
+    assert_eq!(body_of(calls(&first)[0])["orig_ord_no"], SIX[0]);
+    let second = rig.reply(calls(&first)[1].id, answer(&page_of(&[open_row(SIX[1], 4, "1")])));
+    assert_eq!(apis(&second), vec!["kt10003"]);
+    assert_eq!((&body_of(calls(&second)[0])["orig_ord_no"], &body_of(calls(&second)[0])["cncl_qty"]), (&serde_json::json!(SIX[1]), &serde_json::json!("4")));
+    assert_eq!(rig.count("ka10075"), 2);
+}
+
+#[test]
 fn a_lost_notice_socket_drops_the_kept_lookup() {
     let mut rig = Rig::live();
     rig.stocked_after_amending(SIX[0], &SIX[..2]);

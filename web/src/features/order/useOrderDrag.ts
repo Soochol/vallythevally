@@ -142,7 +142,7 @@ export function useOrderDrag(ladder: RefObject<HTMLElement | null>, onDrop: (sou
         return;
       }
       swallowNextClick();
-      drop.current(source, judgeDrag({ source, target, escaped: false }));
+      drop.current(source, judgeDrag({ source, target, canModify: modifiable, escaped: false }));
     };
     const onMove = (e: PointerEvent) => {
       if (e.pointerId !== pointerId) return;
