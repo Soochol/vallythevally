@@ -94,6 +94,7 @@ export function tabForContentPage(page: PageId): PhoneShellTab {
     case "journal":
     case "backtest":
     case "accumulate":
+    case "ops":
       return "me";
     case "market":
     case "workspace":

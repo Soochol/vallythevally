@@ -87,6 +87,7 @@ pub struct Reads {
     financials: Option<Arc<Financials>>,
     catalog: CatalogStore,
     screener: Option<Arc<Screener>>,
+    screener_db: Option<PathBuf>,
     pattern: Arc<server::pattern_run::PatternService>,
     etf: Option<Arc<EtfReads>>,
     market: Option<Arc<MarketReads>>,
@@ -196,7 +197,7 @@ impl Reads {
         let collected = Arc::new(CollectedReads::new(paths.clone(), market.as_deref(), shared.clone(), symbols.clone(), screener.clone(), clock.clone()));
         let overview = MarketOverview::default();
         overview.set_financial_db_path(config.financial_db.clone());
-        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, collector_paths: paths, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
+        Ok(Arc::new(Reads { shared, symbols, loaded_symbols: Mutex::new(None), financials, catalog, screener, screener_db: config.screener_db.clone(), pattern: Arc::new(server::pattern_run::PatternService::default()), etf, market, quotes, collected, collector_paths: paths, shared_dir: config.shared_dir.clone(), quote_minutes: server::quote_minutes::QuoteCache::default(), clock, overview, overview_snapshots: MemorySnapshots::default(), query, backtest }))
     }
 
     pub fn start(self: &Arc<Self>, config: &ReadsConfig) -> Vec<tokio::task::JoinHandle<()>> {
@@ -304,11 +305,23 @@ impl Reads {
         &self.shared
     }
 
+    pub fn screener_copy(&self) -> Option<(&Screener, &std::path::Path)> {
+        self.screener.as_deref().zip(self.screener_db.as_deref())
+    }
+
+    pub fn backtest_service(&self) -> &BacktestService {
+        &self.backtest
+    }
+
+    pub fn source_phase(&self) -> Option<(server::market_source::health::HealthPhase, i64)> {
+        self.query.as_ref()?.source_phase()
+    }
+
     fn quote_sources(&self) -> server::quote_minutes::QuoteSources<'_> {
         server::quote_minutes::QuoteSources { symbols: &self.symbols, shared_dir: Some(&self.shared_dir), archive_dir: None, clock: &self.clock }
     }
 
-    fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {
+    pub fn directory(&self) -> Result<Arc<Directory>, ReadFailure> {
         self.symbols.updates().borrow().clone().ok_or_else(|| reads::not_prepared("수집기가 아직 종목 사전을 만들지 않았습니다"))
     }
 

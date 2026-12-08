@@ -58,7 +58,7 @@ class WebWorkflowTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
         files = {
-            "Cargo.toml": '[workspace]\nmembers = ["crates/indicators-wasm", "crates/script-wasm", "crates/engine-wasm", "crates/accumulate-wasm", "crates/engine"]\n',
+            "Cargo.toml": '[workspace]\nmembers = ["crates/indicators-wasm", "crates/script-wasm", "crates/engine-wasm", "crates/journal-wasm", "crates/accumulate-wasm", "crates/engine"]\n',
             "Cargo.lock": "locked dependencies",
             "crates/indicators-wasm/Cargo.toml": '[package]\nname = "indicators-wasm"\n[dependencies]\nengine = { path = "../engine" }\n',
             "crates/indicators-wasm/src/lib.rs": "wasm API",
@@ -66,6 +66,8 @@ class WebWorkflowTest(unittest.TestCase):
             "crates/script-wasm/src/lib.rs": "language service",
             "crates/engine-wasm/Cargo.toml": '[package]\nname = "engine-wasm"\n[dependencies]\nengine = { path = "../engine" }\n',
             "crates/engine-wasm/src/lib.rs": "engine shell",
+            "crates/journal-wasm/Cargo.toml": '[package]\nname = "journal-wasm"\n[dependencies]\nengine = { path = "../engine" }\n',
+            "crates/journal-wasm/src/lib.rs": "journal forensics",
             "crates/accumulate-wasm/Cargo.toml": '[package]\nname = "accumulate-wasm"\n[dependencies]\nengine = { path = "../engine" }\n',
             "crates/accumulate-wasm/src/lib.rs": "accumulate shell",
             "crates/engine/Cargo.toml": '[package]\nname = "engine"\n',
@@ -846,10 +848,15 @@ class E2ESelectorTests(unittest.TestCase):
                 self.assertIn(expected_spec, picked["specs"])
 
     def test_select_quick_leaves_measure_only_specs_out_of_the_capped_slots(self):
+        (self.root / "web/e2e/fixtures/broker-args.ts").write_text("export {};\n", encoding="utf-8")
+        for index in range(e2e_select.MAX_QUICK_AFFECTED - 2):
+            (self.root / f"web/e2e/direct-case-{index:02d}.spec.ts").write_text("import './fixtures/broker-args';\n", encoding="utf-8")
+        (self.root / "web/e2e/vault-restore-broker.spec.ts").write_text("import './fixtures/broker-args';\n", encoding="utf-8")
         for spec in e2e_select.MEASURE_ONLY_SPECS:
-            (self.root / "web" / spec).write_text("", encoding="utf-8")
+            (self.root / "web" / spec).write_text("import './fixtures/broker-args';\n", encoding="utf-8")
         self.assertFalse(set(e2e_select.MEASURE_ONLY_SPECS) & set(e2e_select.available_specs(self.root)))
-        picked = e2e_select.select_quick_e2e_specs(e2e_select.Path(__file__).resolve().parent.parent, changed=["web/e2e/fixtures/broker-args.ts"])
+        picked = e2e_select.select_quick_e2e_specs(self.root, changed=["web/e2e/fixtures/broker-args.ts"])
+        self.assertEqual(len(picked["domain"]), e2e_select.MAX_QUICK_AFFECTED)
         self.assertIn("e2e/vault-restore-broker.spec.ts", picked["specs"])
         self.assertFalse(picked["truncated"])
 

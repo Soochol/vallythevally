@@ -237,8 +237,8 @@ test("공개 모드 매매 복기는 준비 중 안내를 보이고 주문 창 �
 
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto("/journal");
-  const journalNotice = page.getByTestId("journal-page").getByTestId("public-unavailable");
-  await expect(journalNotice).toContainText("매매 복기는 준비 중입니다");
+  const journalNotice = page.getByTestId("journal-page").getByTestId("journal-no-keys");
+  await expect(journalNotice).toContainText("증권사 키를 등록하면 매매 복기를 볼 수 있습니다");
   await expect(page.getByTestId("journal-page").getByTestId("key-gate")).toHaveCount(0);
 
   await page.goto("/");
@@ -323,8 +323,8 @@ test("게이트웨이 일시 재연결 중에는 주문 창을 유지하고 매�
     expect(probe).toEqual({ sameNode: true, sawKeyGate: false, unmounted: false });
 
     await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "매매 복기", exact: true }).click();
-    const journalNotice = page.getByTestId("journal-page").getByTestId("public-unavailable");
-    await expect(journalNotice).toContainText("매매 복기는 준비 중입니다");
+    await expect(page.getByTestId("journal-page")).toBeVisible();
+    await expect(page.getByTestId("journal-page").getByTestId("journal-no-keys")).toHaveCount(0);
     await expect(page.getByTestId("journal-page").getByTestId("key-gate")).toHaveCount(0);
 
     await page.getByRole("navigation", { name: "페이지 메뉴" }).getByRole("link", { name: "작업 영역", exact: true }).click();

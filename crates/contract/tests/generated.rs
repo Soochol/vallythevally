@@ -9,6 +9,7 @@ use contract::envelope::*;
 use contract::feed::*;
 use contract::gateway::*;
 use contract::heatmap_catalog::*;
+use contract::ops::{OpsAccounts, OpsAssist, OpsAssistUsage, OpsBacktestQueue, OpsBoard, OpsBoardKind, OpsCell, OpsHubStatus, OpsQueryLanes, OpsReadClass, OpsReads, OpsRejections, OpsScreenerCopy, OpsSourcePhase, OpsStatus, OpsSurface, OpsTapStatus, OpsUpstream, Role};
 use contract::orders_user::{OrderAuditResultRequest, OrderIntentLedgerReply, OrderIntentOpen, OrderIntentOpenList, OrderIntentReply, OrderIntentRequest, OrderIntentState, OrderLedgerRefusal, OrderLedgerResult, OrderLedgerSnapshot, OrderLedgerView, OrderResultLedgerReply, OrderSendStartRequest};
 use contract::key_owner::{KeyOwnerFingerprint, KeyOwnerHolder, KeyOwnerBeat, KeyOwnerBeatReply, KeyOwnerChange, KeyOwnerClaim, KeyOwnerClaimed, KeyOwnerConflict, KeyOwnerErrorCode, KeyOwnerPlace, KeyOwnerState, KeyOwnerView};
 use contract::device::DeviceKeyBinding;
@@ -139,6 +140,9 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<DocumentConflict>(),
         generated::<DocumentChange>(),
         generated::<DocumentChanges>(),
+        generated::<JournalChartContext>(),
+        generated::<JournalEntry>(),
+        generated::<JournalMonth>(),
         generated::<VaultSyncAction>(),
         generated::<OrderAuditResult>(),
         generated::<OrderResolvedBy>(),
@@ -212,6 +216,25 @@ fn all_generated() -> Vec<(String, String)> {
         generated::<OrderIntentLedgerReply>(),
         generated::<OrderResultLedgerReply>(),
         generated::<OrderLedgerRefusal>(),
+        generated::<Role>(),
+        generated::<OpsSurface>(),
+        generated::<OpsCell<u32>>(),
+        generated::<OpsStatus>(),
+        generated::<OpsAccounts>(),
+        generated::<OpsReads>(),
+        generated::<OpsReadClass>(),
+        generated::<OpsRejections>(),
+        generated::<OpsQueryLanes>(),
+        generated::<OpsBacktestQueue>(),
+        generated::<OpsBoardKind>(),
+        generated::<OpsBoard>(),
+        generated::<OpsScreenerCopy>(),
+        generated::<OpsSourcePhase>(),
+        generated::<OpsUpstream>(),
+        generated::<OpsAssist>(),
+        generated::<OpsAssistUsage>(),
+        generated::<OpsHubStatus>(),
+        generated::<OpsTapStatus>(),
     ]
 }
 

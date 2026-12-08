@@ -1,10 +1,12 @@
+import { useEffect } from "react";
 import type { CollectorAlert } from "../../api/generated/CollectorAlert";
 import type { CollectorStatus } from "../../api/generated/CollectorStatus";
 import type { CollectorStatusPage } from "../../api/generated/CollectorStatusPage";
 import type { CollectorStock } from "../../api/generated/CollectorStock";
 import type { CollectorUniverseChanges } from "../../api/generated/CollectorUniverseChanges";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCollectorStatus } from "../../api/collector";
+import { isOpsDeniedError, useCollectorStatus } from "../../api/collector";
+import { usePublicMode } from "../../public-mode/serverMode";
 import { Skeleton, ErrorState } from "../overlay/State";
 import { useNotificationAccess } from "./alerts";
 import { BoardErrorBoundary } from "./BoardErrorBoundary";
@@ -12,18 +14,24 @@ import { CollectorStore } from "./CollectorStore";
 import { alertKindLabel, bannerOf, dateText, keyStateOf, keyRoleLabel, messageRateText, phaseLabel, receivedAtIso, receivedAtText, restText, verdictOf } from "./labels";
 import { Cell, Empty, Section, Status, Table, toneText } from "./parts";
 
-export function CollectorBoard() {
+export function CollectorBoard({ onDenied }: { readonly onDenied?: () => void } = {}) {
   const queryClient = useQueryClient();
   const dropBoardData = () => queryClient.removeQueries({ queryKey: ["collector"], predicate: (q) => q.queryKey[1] !== "access" });
   return (
     <BoardErrorBoundary onRetry={dropBoardData}>
-      <BoardContent />
+      <BoardContent onDenied={onDenied} />
     </BoardErrorBoundary>
   );
 }
 
-function BoardContent() {
+function BoardContent({ onDenied }: { readonly onDenied?: () => void }) {
+  const publicMode = usePublicMode();
   const status = useCollectorStatus();
+  const denied = publicMode && isOpsDeniedError(status.error);
+  useEffect(() => {
+    if (denied) onDenied?.();
+  }, [denied, onDenied]);
+  if (denied) return null;
   if (status.isPending) return <Skeleton label="수집 현황판을 불러오는 중" />;
   if (status.isError) return <ErrorState message="수집 현황을 불러오지 못했습니다" retry={() => void status.refetch()} />;
   const page = status.data;
@@ -35,7 +43,7 @@ function BoardContent() {
       {page.status && <Universe changes={page.status.universe_changes} alerts={page.status.alerts} />}
       {page.status && <Observation day={page.status.observation_day} />}
       {page.status && <Alerts alerts={page.status.alerts} />}
-      <CollectorStore />
+      <CollectorStore onDenied={onDenied} />
     </div>
   );
 }
